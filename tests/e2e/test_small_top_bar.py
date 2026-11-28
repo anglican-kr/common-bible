@@ -9,6 +9,8 @@
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
+import re
+
 import pytest
 
 from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, press_center
@@ -253,6 +255,33 @@ def test_open_calendar_puts_its_head_in_the_bar(browser, path, ready, title):
     assert page.locator("#page-title .cal-picker-title").count() == 0
     assert page.locator(".cal-picker-head > button.cal-picker-title").count() == 1
     assert _bar_controls(page) == before
+    ctx.close()
+
+
+@pytest.mark.parametrize("width, shown", [(390, r"^\d{4}-\d{4}년$"), (320, r"^\d{2}-\d{2}년$")], ids=["390px", "320px"])
+def test_year_picker_head_in_the_bar_stays_left_of_the_steps(browser, width, shown):
+    """④ 글자 24px에서 해 판의 머리도 한 줄로 ‹ › 앞에 들어간다. 날짜처럼 폭이 모자라면 두 자리 연도(「16-27년」)로 줄이고, 그래도 넓으면 글씨를
+    줄인다(코드 리뷰 2026-11-29, ADR-062 §4). 판 안에 있던 때는 판의 폭을 다 썼다."""
+    ctx = _context(browser, width=width, height=568, font=24)
+    page = ctx.new_page()
+    _open(page, "/lectionary/2027-01-02", ".lect-day")
+    press_center(page, "#page-title .cal-picker-trigger")
+    page.wait_for_selector(".cal-picker:not([hidden]) .cal-picker-day")
+    page.wait_for_timeout(400)
+    for _ in range(2):   # 날 판에서 달 판, 달 판에서 해 판으로
+        press_center(page, "#page-title > .lect-bar-title > button.cal-picker-title")
+        page.wait_for_timeout(200)
+    state = page.evaluate(
+        """() => { const h = document.querySelector('#page-title > .lect-bar-title > span.cal-picker-title:not([hidden])');
+            const step = document.querySelector('#page-title > .lect-bar-end > .cal-picker-step').getBoundingClientRect();
+            const len = [...h.querySelectorAll('.fit-len')].find((e) => e.getClientRects().length);
+            const r = len.getBoundingClientRect();
+            return { text: len.textContent, full: h.dataset.text, right: r.right, step: step.left, lines: len.getClientRects().length }; }"""
+    )
+    assert re.match(shown, state["text"]), state
+    assert re.match(r"^\d{4}-\d{4}년$", state["full"]), state   # 알리는 글은 늘 전체 해
+    assert state["lines"] == 1, state
+    assert state["right"] <= state["step"] + 0.5, state
     ctx.close()
 
 

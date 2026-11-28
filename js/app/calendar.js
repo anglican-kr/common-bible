@@ -851,7 +851,7 @@ function focusInPicker(target) {
 /** 판의 머리 글을 알린다 — 단계를 바꾸거나 ‹ ›로 옮겼을 때. */
 function announcePicker() {
   if (!picker) return;
-  announce(picker.title.hidden ? picker.heading.textContent || "" : picker.title.dataset.text || "");
+  announce(picker.title.hidden ? picker.heading.dataset.text || "" : picker.title.dataset.text || "");
 }
 
 /**
@@ -953,7 +953,16 @@ function renderPicker() {
   // 해 판의 머리는 더 올라갈 단계가 없어 글자만 둔다
   p.title.hidden = s.mode === "year";
   p.heading.hidden = s.mode !== "year";
-  if (s.mode === "year") p.heading.textContent = page.title;
+  if (s.mode === "year") {
+    // 해 판의 머리도 상단 바의 날짜처럼 폭이 모자라면 두 자리 연도로 줄인다(「2016-2027년」, 「16-27년」, ADR-062 §4). 작은 화면에서는 이 글이
+    // 상단 바에 있다(`mountPickerHead`). 판 안(큰 화면의 팝오버)에서는 줄이지 않는다
+    const range = /^(\d+)-(\d+)년$/.exec(page.title);
+    const yy = (/** @type {string} */ y) => String(Number(y) % 100).padStart(2, "0");
+    const lengths = range ? [page.title, `${yy(range[1])}-${yy(range[2])}년`] : [page.title];
+    clearNode(p.heading);
+    p.heading.dataset.text = page.title;
+    p.heading.appendChild(buildFitText(lengths, lengths));
+  }
   else {
     clearNode(p.title);
     // 날 판의 달은 상단 바의 달처럼 폭이 모자라면 「27년 1월」, 「1월」로 줄인다(ADR-062 §4). 작은 화면에서는 이 단추가 상단 바에 있다(`mountPickerHead`)
@@ -1373,7 +1382,7 @@ function mountPickerHead() {
   if (wasInBar) {
     p.head.prepend(p.title, p.heading);
     // 상단 바에서 줄인 표기(「1월」)를 판 안에서는 쓰지 않는다. 판 안의 머리는 줄이지 않는다(큰 화면의 팝오버와 같다)
-    for (const holder of p.title.querySelectorAll(".fit-text")) if (holder instanceof HTMLElement) holder.dataset.len = "0";
+    for (const holder of [...p.title.querySelectorAll(".fit-text"), ...p.heading.querySelectorAll(".fit-text")]) if (holder instanceof HTMLElement) holder.dataset.len = "0";
   }
   if (p.prev.parentElement !== p.steps) p.steps.append(p.prev, p.next);
   // 열린 채 상단 바가 날짜 줄이 아닌 화면(실패 화면)으로 바뀌었으면 머리는 판 안에 보인다(CSS). 거기서 포커스를 돌려준다

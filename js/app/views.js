@@ -662,6 +662,12 @@ function fitDateCell(cell) {
       const extra = box && cell.contains(box) ? box.getBoundingClientRect().width - holder.getBoundingClientRect().width : 0;
       fits = fitTextIn(holder, room - extra) && fits;
     }
+    // The open calendar's head without lengths — the month picker's year (「2027년 ⌄」) and the year picker's range (「2016-2027년」) —
+    // has one form only; when it is wider than the cell the font steps down too, or it runs under ‹ ›.
+    for (const head of cell.querySelectorAll(":scope > .cal-picker-title")) {
+      if (head.querySelector(".fit-text") || !head.getClientRects().length) continue;
+      if (head.getBoundingClientRect().width > room + 0.5) fits = false;
+    }
     return fits;
   };
   if (fitAll()) return;
