@@ -4272,9 +4272,12 @@ mark.search-highlight--cut-start {
     .resume-banner .resume-text-mobile { display: inline; }
   }
 }
-.resume-banner.bare .resume-text-full,
-.resume-banner.bare .resume-text-mobile { display: none; }
-.resume-banner.bare .resume-text-bare { display: inline; }
+/* The name alone is for the one-line pill only; the large layout's strip wraps instead (ADR-030 「적용 확장」). */
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  .resume-banner.bare .resume-text-full,
+  .resume-banner.bare .resume-text-mobile { display: none; }
+  .resume-banner.bare .resume-text-bare { display: inline; }
+}
 
 .resume-banner-close {
   display: flex;

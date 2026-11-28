@@ -865,6 +865,11 @@ function _observeResumeBanner(wrapper) {
         debounce.set(target, setTimeout(() => {
           debounce.delete(target);
           if (target.isConnected) applyResumeBannerCompactness(/** @type {HTMLElement} */ (target));
+          else if (target === _observedResumeBanner) {
+            // route() dropped it (other views have no banner): stop watching it now, not at the next render
+            _resumeBannerObs?.unobserve(target);
+            _observedResumeBanner = null;
+          }
         }, 50));
       }
     });

@@ -205,7 +205,7 @@ DOCK_CONTROLS = "#tab-bar .tab-item:not([hidden]), #tab-search"
     (PHONE_SE, 18, 0, "gen", 3),
     (PHONE, 18, 34, "gen", 3),
     (PHONE, 24, 34, "1john", 3),
-    (PHONE_SE, 24, 0, "cant", 4),   # 「이어읽기: 이사야 첫째 송가」가 들어가지 않아 한 줄에서 말줄임표로 끊는다
+    (PHONE_SE, 24, 0, "cant", 4),   # 「이어읽기: 이사야 첫째 송가」가 들어가지 않아 머리를 뺀 「이사야 첫째 송가」 한 줄이다
 ], ids=["320px", "390px-home-bar", "390px-24px", "320px-24px-long"])
 def test_portrait_resume_pill_floats_above_the_dock_row(browser, viewport, font, home_bar, book, chapter):
     """세로의 이어 읽기 알약은 탭 바와 검색 원형의 줄 바로 위, 8px(`--space-2`) 위에 있고, 양 끝이 첫 탭의 왼쪽 끝과 검색 원형의 오른쪽 끝이다.
