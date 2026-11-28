@@ -347,3 +347,25 @@ def test_redrawing_the_bar_keeps_the_focus_on_the_calendar_head(browser, path, r
     assert page.evaluate("""() => { const a = document.activeElement;
         return a.matches('#page-title > .lect-bar-end > .cal-picker-step') && a.getAttribute('aria-label') === '다음 달'; }""")
     ctx.close()
+
+
+def test_calendar_keeps_its_head_when_the_bar_stops_being_a_date_bar(browser):
+    """④ 달력이 열린 채 상단 바가 날짜 줄이 아닌 제목으로 바뀌면(받은 설정으로 다시 그린 화면이 실패 화면일 때) 머리는 판 안으로 돌아와 보인다.
+    달과 ‹ ›가 사라지지 않는다(코드 리뷰 2026-11-29)."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page, "/lectionary/2027-01-02", ".lect-day")
+    page.locator("#page-title .cal-picker-trigger").click()
+    page.wait_for_selector(".cal-picker:not([hidden]) .cal-picker-day")
+    page.wait_for_timeout(400)
+    page.evaluate("() => window.setTitle('전례독서')")   # 실패 화면의 머리와 같다(제목만 있는 상단 바)
+    page.wait_for_function("() => document.querySelector('.cal-picker .cal-picker-head button.cal-picker-title')")
+    head = page.locator(".cal-picker .cal-picker-head")
+    assert head.is_visible()
+    assert page.locator(".cal-picker .cal-picker-head button.cal-picker-title").is_visible()
+    steps = page.locator(".cal-picker .cal-picker-head .cal-picker-step")
+    assert steps.count() == 2 and steps.nth(1).is_visible()
+    steps.nth(1).click()
+    page.wait_for_timeout(200)
+    assert page.locator(".cal-picker .cal-picker-head button.cal-picker-title").get_attribute("aria-label") == "2027년 2월, 달 고르기"
+    ctx.close()

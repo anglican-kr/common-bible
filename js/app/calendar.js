@@ -1253,6 +1253,15 @@ function ensurePicker() {
   new MutationObserver(() => {
     if (panel.hidden) settlePush();
   }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+  // 작은 화면에서 달력이 열린 채 상단 바를 다시 그리면 머리가 옛 줄과 함께 문서에서 빠진다. 날짜 줄은 그린 뒤 머리를 다시 넣지만
+  // (`adoptPickerTrigger`), 받은 설정으로 다시 그린 화면이 실패 화면이면 그 줄이 없다. 상단 바의 내용이 바뀔 때마다 머리의 자리를 다시 정해, 새 줄에 넣거나
+  // 판 안으로 돌려놓는다(코드 리뷰 2026-11-29). 이미 제자리면 아무것도 하지 않는다
+  const titleRow = document.getElementById("page-title");
+  if (titleRow) {
+    new MutationObserver(() => {
+      if (overlay.isOpen && !large.matches) mountPickerHead();
+    }).observe(titleRow, { childList: true });
+  }
   // 판을 바꾸거나 달을 옮기거나 목록을 스크롤해 주 수가 다른 달로 넘어가 달력의 높이가 바뀌면, 밀려난 화면은 달력이 펼쳐질 때와 같은 움직임으로
   // 따라간다(CSS `html.cal-drop`의 전환, 사용자 결정 2026-11-28). 전에는 움직임 없이 한 주의 높이만큼 튀었다. 달력이 줄어 화면이 올라가는 동안
   // 달력과 화면 사이는 화면과 같이 움직이는 바탕(`.cal-picker-backing`, 높이는 새 길이)이 덮는다
@@ -1346,20 +1355,25 @@ function mountPickerHead() {
   const bar = document.getElementById("page-title");
   const cell = bar?.querySelector(":scope > .lect-bar-title");
   const end = bar?.querySelector(":scope > .lect-bar-end");
+  // 옛 줄과 함께 문서에서 빠진 머리 단추에 포커스가 있었으면 다시 넣은 뒤 돌려준다
+  const lost = pickerHeadFocus && !pickerHeadFocus.isConnected ? pickerHeadFocus : null;
+  const giveBack = () => {
+    const active = document.activeElement;
+    if (lost && lost.isConnected && !lost.hidden && (!active || active === document.body)) focusInPicker(lost);
+  };
   if (p.overlay.isOpen && !window.matchMedia(LARGE_LAYOUT_QUERY).matches && cell && end) {
-    // 옛 줄과 함께 문서에서 빠진 머리 단추에 포커스가 있었으면 새 줄에 넣은 뒤 돌려준다
-    const lost = pickerHeadFocus && !pickerHeadFocus.isConnected ? pickerHeadFocus : null;
     if (p.title.parentElement !== cell) cell.append(p.title, p.heading);
     if (p.prev.parentElement !== end) end.prepend(p.prev, p.next);
     applyTitleCompactness();
-    const active = document.activeElement;
-    if (lost && lost.isConnected && !lost.hidden && (!active || active === document.body)) focusInPicker(lost);
+    giveBack();
     return;
   }
-  pickerHeadFocus = null;
   const wasInBar = p.title.parentElement !== p.head;
   if (wasInBar) p.head.prepend(p.title, p.heading);
   if (p.prev.parentElement !== p.steps) p.steps.append(p.prev, p.next);
+  // 열린 채 상단 바가 날짜 줄이 아닌 화면(실패 화면)으로 바뀌었으면 머리는 판 안에 보인다(CSS). 거기서 포커스를 돌려준다
+  if (p.overlay.isOpen) giveBack();
+  else pickerHeadFocus = null;
   // 상단 바의 글자는 달력이 열린 동안 숨어 있어 표기를 고르지 않았다(views.js `fitDateCell`). 그사이 폭이나 글자 크기가 바뀌었을 수 있다
   if (wasInBar && bar?.querySelector(":scope > .lect-bar-title")) applyTitleCompactness();
 }
