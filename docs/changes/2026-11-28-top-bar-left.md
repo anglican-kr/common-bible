@@ -54,7 +54,7 @@ title: "feat: 작은 화면 상단 바의 제목을 왼쪽에, 단추를 오른�
 - `docs/topics/routing.md`: 작은 화면의 제목 왼쪽, 큰 화면의 짧은 표기, 「오늘」의 자리, 남은 일(장 고르기 판).
 - `DESIGN.md`: §6의 「날짜 이동 줄」과 「캘린더 날짜 고르기」.
 - `docs/design/responsive-composition.md`, `docs/design/daily-office.md`: 컨테이너 쿼리를 쓰던 설명과 그림의 날짜.
-- `docs/known-issues.md`, `docs/topics/liturgical.md`: §84(캘린더 목록의 날짜 칸 간격 e2e가 이 PR 전부터 실패한다), §85(팝오버 뒤 목록 스크롤 e2e가 자주 실패한다), §78에 2026-11-29에 실패하는 시험을 덧붙였다.
+- `docs/known-issues.md`, `docs/topics/liturgical.md`: §84(캘린더 목록의 날짜 칸 간격 e2e가 이 PR 전부터 실패한다), §85(팝오버 뒤 목록 스크롤 e2e가 자주 실패한다), §86(월간의 「목록으로 보기」로 다음 달 1일을 열면 상단 바의 달이 앞 달로 바뀐다), §78에 2026-11-29에 실패하는 시험을 덧붙였다.
 - `docs/topics/routing.md`: 「휴대폰의 긴 장 제목」의 폭과 글자 크기를 잰 값으로 고쳤다(제목이 왼쪽이라 자리가 넓어져 320px에서는 줄지 않는다).
 - `tests/README.md`: 바뀐 e2e 파일의 설명과 건수, 새 파일 `test_small_top_bar.py`.
 
@@ -85,3 +85,8 @@ dev 합치기(2026-11-29)
 5회차(자체 리뷰, 2026-11-29)
 
 - 메이저 버그는 없었다. 폭을 재는 숨긴 글(`.fit-probe`)에 마지막으로 잰 날짜가 남아 큰 화면의 단추 글에 섞이던 것을 고쳤다(잰 뒤 비운다). 「오늘」의 숫자는 ADR-062 §5대로 앱을 다시 볼 때 고친다.
+
+5회차 뒤 e2e(2026-11-29)
+
+- **닫을 때 판 안의 머리 줄이 잠깐 보였다(고침).** 4회차에서 판 안의 머리 줄을 「머리가 들어 있으면 보인다」로 바꾼 탓에, 닫으며 머리를 판으로 돌려놓는 동안 접혀 올라가는 판에 머리 줄이 나타났다(`test_dropped_calendar_slides_down_and_up_unless_motion_is_reduced`가 잡았다). 접히는 동안에는 감춘다.
+- `test_view_button_switches_between_month_and_list_keeping_the_month`가 세 번 가운데 두 번 실패한다. 이 PR 전의 dev에서도 같은 화면 문제가 있어 known-issues §86으로 남겼다.
