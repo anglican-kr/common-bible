@@ -1373,9 +1373,11 @@ function mountPickerHead() {
     if (lost && lost.isConnected && !lost.hidden && (!active || active === document.body)) focusInPicker(lost);
   };
   if (p.overlay.isOpen && !window.matchMedia(LARGE_LAYOUT_QUERY).matches && cell && end) {
+    const moved = p.title.parentElement !== cell || p.prev.parentElement !== end;
     if (p.title.parentElement !== cell) cell.append(p.title, p.heading);
     if (p.prev.parentElement !== end) end.prepend(p.prev, p.next);
-    applyTitleCompactness();
+    // Already in place (the bar's observer firing after `adoptPickerTrigger` did the move): nothing to fit again.
+    if (moved) applyTitleCompactness();
     giveBack();
     return;
   }
