@@ -961,7 +961,8 @@ function renderPicker() {
     const lengths = range ? [page.title, `${yy(range[1])}-${yy(range[2])}년`] : [page.title];
     clearNode(p.heading);
     p.heading.dataset.text = page.title;
-    p.heading.appendChild(buildFitText(lengths, lengths));
+    // 보이는 표기는 모두 스크린 리더에서 숨기므로(`buildFitText`) 전체 글을 숨긴 글로 둔다. 이 머리는 이름 있는 단추가 아니다
+    p.heading.appendChild(buildFitText(lengths, lengths, page.title));
   }
   else {
     clearNode(p.title);

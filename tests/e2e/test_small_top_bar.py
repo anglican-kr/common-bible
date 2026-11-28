@@ -276,10 +276,12 @@ def test_year_picker_head_in_the_bar_stays_left_of_the_steps(browser, width, sho
             const step = document.querySelector('#page-title > .lect-bar-end > .cal-picker-step').getBoundingClientRect();
             const len = [...h.querySelectorAll('.fit-len')].find((e) => e.getClientRects().length);
             const r = len.getBoundingClientRect();
-            return { text: len.textContent, full: h.dataset.text, right: r.right, step: step.left, lines: len.getClientRects().length }; }"""
+            return { text: len.textContent, full: h.dataset.text, sr: h.querySelector('.sr-only')?.textContent ?? null,
+                     right: r.right, step: step.left, lines: len.getClientRects().length }; }"""
     )
     assert re.match(shown, state["text"]), state
     assert re.match(r"^\d{4}-\d{4}년$", state["full"]), state   # 알리는 글은 늘 전체 해
+    assert state["sr"] == state["full"], state   # 스크린 리더는 머리를 전체 해로 읽는다(보이는 표기는 숨긴다, 코드 리뷰 2026-11-29)
     assert state["lines"] == 1, state
     assert state["right"] <= state["step"] + 0.5, state
     ctx.close()
