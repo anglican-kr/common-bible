@@ -1297,7 +1297,8 @@ function ensurePicker() {
   for (const b of [title, prev, next]) {
     b.addEventListener("focus", () => { pickerHeadFocus = b; });
     b.addEventListener("blur", () => {
-      queueMicrotask(() => { if (pickerHeadFocus === b && b.isConnected) pickerHeadFocus = null; });
+      // 문서에서 빠지며 온 blur 뒤 같은 작업 안에서 새 줄에 다시 넣고 포커스를 돌려줬으면(`mountPickerHead`) 지우지 않는다
+      queueMicrotask(() => { if (pickerHeadFocus === b && b.isConnected && document.activeElement !== b) pickerHeadFocus = null; });
     });
   }
   // 해를 고르면 그해의 달 판, 목록에서 달을 고르면 그달의 날 판으로 내려간다
@@ -1369,7 +1370,11 @@ function mountPickerHead() {
     return;
   }
   const wasInBar = p.title.parentElement !== p.head;
-  if (wasInBar) p.head.prepend(p.title, p.heading);
+  if (wasInBar) {
+    p.head.prepend(p.title, p.heading);
+    // 상단 바에서 줄인 표기(「1월」)를 판 안에서는 쓰지 않는다. 판 안의 머리는 줄이지 않는다(큰 화면의 팝오버와 같다)
+    for (const holder of p.title.querySelectorAll(".fit-text")) if (holder instanceof HTMLElement) holder.dataset.len = "0";
+  }
   if (p.prev.parentElement !== p.steps) p.steps.append(p.prev, p.next);
   // 열린 채 상단 바가 날짜 줄이 아닌 화면(실패 화면)으로 바뀌었으면 머리는 판 안에 보인다(CSS). 거기서 포커스를 돌려준다
   if (p.overlay.isOpen) giveBack();

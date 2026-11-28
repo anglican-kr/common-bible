@@ -349,10 +349,11 @@ def test_redrawing_the_bar_keeps_the_focus_on_the_calendar_head(browser, path, r
     ctx.close()
 
 
-def test_calendar_keeps_its_head_when_the_bar_stops_being_a_date_bar(browser):
+@pytest.mark.parametrize("width, font", [(390, None), (300, 24)], ids=["390px", "300px-24px"])
+def test_calendar_keeps_its_head_when_the_bar_stops_being_a_date_bar(browser, width, font):
     """④ 달력이 열린 채 상단 바가 날짜 줄이 아닌 제목으로 바뀌면(받은 설정으로 다시 그린 화면이 실패 화면일 때) 머리는 판 안으로 돌아와 보인다.
-    달과 ‹ ›가 사라지지 않는다(코드 리뷰 2026-11-29)."""
-    ctx = _context(browser)
+    달과 ‹ ›가 사라지지 않는다. 상단 바에서 줄였던 표기(「1월」)도 판 안에서는 전체 표기다(코드 리뷰 2026-11-29)."""
+    ctx = _context(browser, width=width, font=font)
     page = ctx.new_page()
     _open(page, "/lectionary/2027-01-02", ".lect-day")
     page.locator("#page-title .cal-picker-trigger").click()
@@ -362,6 +363,8 @@ def test_calendar_keeps_its_head_when_the_bar_stops_being_a_date_bar(browser):
     page.wait_for_function("() => document.querySelector('.cal-picker .cal-picker-head button.cal-picker-title')")
     head = page.locator(".cal-picker .cal-picker-head")
     assert head.is_visible()
+    shown = page.evaluate("""() => [...document.querySelectorAll('.cal-picker-head .fit-len')].find((e) => e.getClientRects().length)?.textContent""")
+    assert shown == "2027년 1월"
     assert page.locator(".cal-picker .cal-picker-head button.cal-picker-title").is_visible()
     steps = page.locator(".cal-picker .cal-picker-head .cal-picker-step")
     assert steps.count() == 2 and steps.nth(1).is_visible()
