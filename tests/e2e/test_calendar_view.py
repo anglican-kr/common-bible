@@ -13,7 +13,7 @@
   ⑦ 잘못된 달 · 자료 실패 · 데스크톱 상단 바의 입구(탭과 같은 곳으로)
   ⑧ 달 이동 뒤 키보드 포커스가 누른 컨트롤에 남는다
   ⑨ 세 화면의 같은 상단 바  ⑩ 목록 보기
-  ⑪ 날짜 고르기 — 작은 화면은 오른쪽 아이콘이 내리는 월간 달력(ADR-058 §3)이고 열린 동안 그 머리가 상단 바에 있다(ADR-061 §3), 큰 화면은 달 제목의
+  ⑪ 날짜 고르기 — 작은 화면은 오른쪽 아이콘이 내리는 월간 달력(ADR-058 §3)이고 열린 동안 그 머리가 상단 바에 있다(ADR-062 §3), 큰 화면은 달 제목의
      팝오버. 단계, 고른 곳, 포커스, 닫기, 폭이 바뀔 때
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
@@ -58,7 +58,7 @@ def _this_month():
 
 
 def _shown_month(page):
-    """상단 바에 보이는 달 — 표기 셋(「2027년 1월」, 「27년 1월」, 「1월」, ADR-061 §4) 가운데 보이는 것. 작은 화면은 스크린 리더가 읽는 전체
+    """상단 바에 보이는 달 — 표기 셋(「2027년 1월」, 「27년 1월」, 「1월」, ADR-062 §4) 가운데 보이는 것. 작은 화면은 스크린 리더가 읽는 전체
     이름을 숨긴 글로 따로 두어, `.cal-month`의 글을 그대로 읽으면 둘이 함께 나온다."""
     return page.evaluate("""() => { const e = [...document.querySelectorAll('#page-title .cal-month .fit-len')].find((x) => x.getClientRects().length);
         return e ? e.textContent : null; }""")
@@ -478,8 +478,8 @@ def _month_nav(page):
 
 
 def test_month_nav_starts_the_month_at_the_left_and_shortens_when_narrow(mobile_context):
-    """달의 글자는 상단 바의 왼쪽에서 시작하고, ‹ › 「오늘」 달력 단추는 그 오른쪽에 차례로 있다(ADR-061 §2). 가장 긴 달(「2027년 12월」)이
-    들어가지 않으면 모든 달을 두 자리 연도(「27년 12월」)로 줄이고, 달 앞에 0을 붙이지 않는다. 스크린 리더는 전체 이름을 읽는다(ADR-061 §4)."""
+    """달의 글자는 상단 바의 왼쪽에서 시작하고, ‹ › 「오늘」 달력 단추는 그 오른쪽에 차례로 있다(ADR-062 §2). 가장 긴 달(「2027년 12월」)이
+    들어가지 않으면 모든 달을 두 자리 연도(「27년 12월」)로 줄이고, 달 앞에 0을 붙이지 않는다. 스크린 리더는 전체 이름을 읽는다(ADR-062 §4)."""
     page = mobile_context.new_page()
     _open(page, "calendar/2027-12")
     for width in (320, 360, 390, 430):
@@ -533,7 +533,7 @@ def _bar(page):
 
 
 def test_list_and_lectionary_share_the_head_row(mobile_context):
-    """작은 화면의 목록과 전례독서의 상단 바는 같은 줄(왼쪽에 글자, 오른쪽에 ‹ › 「오늘」 달력 단추, ADR-061 §2)이고 단추가 같은 자리에 있다.
+    """작은 화면의 목록과 전례독서의 상단 바는 같은 줄(왼쪽에 글자, 오른쪽에 ‹ › 「오늘」 달력 단추, ADR-062 §2)이고 단추가 같은 자리에 있다.
     달력에서 날짜를 눌러도 단추가 움직이지 않는다. 「캘린더」 글자와 표 위의 달 이동 줄은 없고, 「캘린더」는 문서 제목에 남는다."""
     page = mobile_context.new_page()
     for width in (320, 390, 430):
@@ -1020,7 +1020,7 @@ def test_list_continues_below_and_the_bar_follows_the_top_row(mobile_context):
     _assert_consecutive(_dates(page))
     assert prev_btn.get_attribute("href") == "/calendar/list/2026-12-01"
     assert page.locator("#page-title a[data-focus-key='next']").get_attribute("href") == "/calendar/list/2027-02-01"
-    # 표기 셋과 스크린 리더가 읽는 숨긴 글이 함께 바뀐다(ADR-061 §4)
+    # 표기 셋과 스크린 리더가 읽는 숨긴 글이 함께 바뀐다(ADR-062 §4)
     assert page.evaluate("""() => [...document.querySelectorAll('#page-title .cal-month .fit-len, #page-title .cal-month .sr-only')]
         .map((e) => e.textContent)""") == ["2027년 1월", "27년 1월", "1월", "2027년 1월"]
     # 다시 그리지 않고 고치므로 단추와 포커스가 그대로다
@@ -1762,7 +1762,7 @@ def test_list_fits_narrow_screens_with_large_text(mobile_context):
 
 def _picker(page):
     """열린 판의 머리 글, 지금 보는 칸, 포커스, 칸 수, ‹ ›를 누를 수 있는지. 닫혔으면 None. 작은 화면에서 달력이 열린 동안 머리(제목과 ‹ ›)는
-    상단 바에 있다(ADR-061 §3). 날 판의 제목은 표기 셋(ADR-061 §4) 가운데 보이는 것을 읽는다."""
+    상단 바에 있다(ADR-062 §3). 날 판의 제목은 표기 셋(ADR-062 §4) 가운데 보이는 것을 읽는다."""
     return page.evaluate("""() => {
       const p = document.querySelector('.cal-picker');
       if (!p || p.hidden || p.classList.contains('cal-picker-closing')) return null;
@@ -2024,7 +2024,7 @@ def test_a_day_in_the_dropped_calendar_moves_the_list_below_and_keeps_it_open(mo
     assert page.locator(".cal-picker [aria-current='true']").count() == 1
     assert abs(_under_calendar(page, "2027-02-10")) <= 2
     assert page.evaluate("window.__said") == ["2월 10일 수요일 목록"]
-    _press(page, "#page-title .cal-picker-step >> nth=1")   # 달력이 열린 동안 상단 바의 ‹ ›는 달력의 것이다(ADR-061 §3)
+    _press(page, "#page-title .cal-picker-step >> nth=1")   # 달력이 열린 동안 상단 바의 ‹ ›는 달력의 것이다(ADR-062 §3)
     page.wait_for_timeout(150)
     assert _picker(page)["title"] == "2027년 3월"
     # ‹ ›로 바뀌는 것은 달력뿐이다. 상단 바의 달은 달력이 열린 동안 숨어 있으므로 스크린 리더가 읽는 이름으로 본다
@@ -2087,7 +2087,7 @@ def test_settings_from_another_device_redraw_the_list_under_the_open_calendar(mo
     assert page.url == f"{BASE}/calendar/list/2027-02-10"
     # 받은 설정이 그날의 색을 바꿨을 수 있어 열린 달력도 다시 그리고, 포커스는 같은 날에 둔다(코드 리뷰 2026-11-28)
     assert page.evaluate("() => !window.__day.isConnected && document.activeElement.dataset.date === '2027-02-10'")
-    # 달력의 머리는 다시 그린 상단 바에 그대로 있다(ADR-061 §3, 코드 리뷰 2026-11-28. 전에는 목록이 새 줄을 그리기 전에 머리를 옛 줄에 넣어,
+    # 달력의 머리는 다시 그린 상단 바에 그대로 있다(ADR-062 §3, 코드 리뷰 2026-11-28. 전에는 목록이 새 줄을 그리기 전에 머리를 옛 줄에 넣어,
     # 상단 바에 목록의 달과 그 ‹ ›가 돌아왔다)
     assert page.evaluate("""() => { const bar = document.getElementById('page-title');
         const head = bar.querySelector(':scope > .lect-bar-title > button.cal-picker-title');
@@ -2218,7 +2218,7 @@ def test_picker_title_steps_up_to_months_and_years_and_back_down(mobile_context)
     _freeze_today(page)
     _open_list(page, "calendar/list/2027-02-01")
     _open_picker(page)
-    _press(page, "#page-title button.cal-picker-title")   # 작은 화면에서 달력의 머리는 상단 바에 있다(ADR-061 §3)
+    _press(page, "#page-title button.cal-picker-title")   # 작은 화면에서 달력의 머리는 상단 바에 있다(ADR-062 §3)
     page.wait_for_timeout(150)
     state = _picker(page)
     assert (state["title"], state["cells"], state["current"]) == ("2027년", 12, "2월"), state
@@ -2310,7 +2310,7 @@ def test_picker_closes_without_moving_the_list_and_returns_focus(mobile_context)
 
 def test_dropped_calendar_slides_down_and_up_unless_motion_is_reduced(mobile_context):
     """달력은 상단 바 아래에서 펼쳐져 내려오고 위로 접혀 올라간다. 판은 옮기지 않고 아래 끝만 잘라 펼치며, 안의 칸이 미끄러진다. 머리는 상단 바에
-    있어(ADR-061 §3) 판 안의 머리 줄은 비어 숨는다. 움직임을 줄인 설정에서는 바로 나타나고 사라진다."""
+    있어(ADR-062 §3) 판 안의 머리 줄은 비어 숨는다. 움직임을 줄인 설정에서는 바로 나타나고 사라진다."""
     page = mobile_context.new_page()
     _freeze_today(page)
     _open_list(page, "calendar/list/2026-12-15")
@@ -2479,7 +2479,7 @@ def test_dropped_calendar_stays_above_the_home_indicator(mobile_context):
 
 
 def test_dropped_calendar_fits_a_short_screen_and_scrolls_only_its_cells(mobile_context):
-    """화면이 낮으면(휴대폰을 가로로 든 때) 내려온 달력은 화면 안에 있고 칸만 스크롤한다. 머리는 상단 바에 있어(ADR-061 §3) 칸을 스크롤해도 보인다.
+    """화면이 낮으면(휴대폰을 가로로 든 때) 내려온 달력은 화면 안에 있고 칸만 스크롤한다. 머리는 상단 바에 있어(ADR-062 §3) 칸을 스크롤해도 보인다.
     지금 보는 날과 마지막 주의 날을 고를 수 있다."""
     page = mobile_context.new_page()
     page.set_viewport_size({"width": 667, "height": 375})

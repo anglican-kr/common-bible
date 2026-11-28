@@ -156,7 +156,7 @@ function dateLabel(/** @type {string} */ dateStr) {
 }
 
 /**
- * 상단 바의 날짜와 달의 표기 셋(ADR-061 §4) — 기본, 두 자리 연도, 연도 없음. 날을 주면 전례독서의 날짜(「2027년 1월 2일」, 「27년 1월 2일」,
+ * 상단 바의 날짜와 달의 표기 셋(ADR-062 §4) — 기본, 두 자리 연도, 연도 없음. 날을 주면 전례독서의 날짜(「2027년 1월 2일」, 「27년 1월 2일」,
  * 「1월 2일」), 주지 않으면 캘린더의 달(「2027년 1월」, 「27년 1월」, 「1월」)이다. 달과 날 앞에는 0을 붙이지 않고 두 자리 연도는 붙인다(「07년」).
  * @param {number} y @param {number} m @param {number} [d]
  * @returns {[string, string, string]}
@@ -168,7 +168,7 @@ function titleDateLengths(y, m, d) {
 
 /**
  * 표기마다 가장 긴 글 — 두 자리 달과 두 자리 날(숫자는 폭이 같다, `tabular-nums`). 상단 바는 이 글이 들어가는 표기를 써서, 날을 옮겨도 같은 폭이면
- * 표기가 바뀌지 않는다(ADR-061 §4).
+ * 표기가 바뀌지 않는다(ADR-062 §4).
  * @param {number} y @param {boolean} withDay
  */
 function titleDateProbes(y, withDay) {
@@ -1332,7 +1332,7 @@ function pickAnotherDate(message) {
  * 날짜 이동 줄의 원형 단추 하나. 링크가 없으면(계산 범위 끝) 자리만 지켜 단추가 흔들리지 않게 한다. 방향이 글리프(‹ ›)와
  * 다시 그린 뒤 포커스를 돌려줄 자리(`data-focus-key` — `prev` · `next`, 라우터가 돌려준다 — helpers.js focusSpotOf)를 정한다.
  * 범위 끝으로 가 새 화면에 같은 단추가 없으면 「오늘」이 넘겨받는다(`data-focus-fallback`). 작은 화면의 ‹ ›는 내려오는 달력의 ‹ ›(calendar.js
- * `ensurePicker`)와 같은 그림이다. 달력이 열리면 그 단추가 이 자리에 들어오므로(ADR-061 §3) 모양이 같아야 한다.
+ * `ensurePicker`)와 같은 그림이다. 달력이 열리면 그 단추가 이 자리에 들어오므로(ADR-062 §3) 모양이 같아야 한다.
  * @param {"prev" | "next"} dir @param {string | null} href @param {string} label @param {boolean} small
  */
 function buildDateStep(dir, href, label, small) {
@@ -1349,7 +1349,7 @@ function todayIconLabel(now) {
 }
 
 /**
- * 「오늘」 — 탭 바의 캘린더 아이콘과 같은 그림(`#tab-glyph-calendar`)의 머리 줄 아래 네모 안에 오늘의 날을 적는다(ADR-061 §5). 크기와 선 굵기는
+ * 「오늘」 — 탭 바의 캘린더 아이콘과 같은 그림(`#tab-glyph-calendar`)의 머리 줄 아래 네모 안에 오늘의 날을 적는다(ADR-062 §5). 크기와 선 굵기는
  * 옆의 월간 달력 단추와 같다(사용자 결정 2026-11-28). 그 단추처럼 24칸 그림(helpers.js `headerIcon`)에 선 굵기 2로 그려, 네모가 x 4.5-19.5로 같은
  * 폭이다. 탭 바는 같은 그림을 18칸에 그려 더 크다. 머리 줄 아래 네모가 y 9.5-20이라 숫자의 가운데를 (12, 15)에 둔다.
  * @param {string} href
@@ -1381,7 +1381,7 @@ function buildTodayIcon(href) {
   }, svg);
 }
 
-// 앱을 켜 둔 채 날이 바뀌면 다시 볼 때 「오늘」의 숫자와 이름을 그날로 고친다(ADR-061 §5). 가는 곳(`/lectionary`, 오늘 줄)은 늘 그날이다.
+// 앱을 켜 둔 채 날이 바뀌면 다시 볼 때 「오늘」의 숫자와 이름을 그날로 고친다(ADR-062 §5). 가는 곳(`/lectionary`, 오늘 줄)은 늘 그날이다.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   const now = new Date();
@@ -1396,7 +1396,7 @@ document.addEventListener("visibilitychange", () => {
  * 캘린더와 전례독서의 머리(DESIGN.md §6 「날짜 이동 줄」). 화면마다 다른 것은 글자(날짜 `<time>` · 달)와 라벨, 단추가 가는 곳뿐이다. 모두 문장 안
  * 요소(`<a>` · `<span>` · `<button>`)라 머리의 `<h1>` 안에 넣을 수 있다. 「오늘」의 `data-focus-key`는 `today` — 앞뒤 단추가 자리만 남는 범위
  * 끝에서 포커스가 돌아갈 대체 자리다.
- * - 작은 화면(ADR-061 §2): 왼쪽 칸(`.lect-bar-title`)에 글자, 오른쪽 칸(`.lect-bar-end`)에 ‹ › 「오늘」 월간 달력 단추. 단추는 오른쪽 끝에서부터
+ * - 작은 화면(ADR-062 §2): 왼쪽 칸(`.lect-bar-title`)에 글자, 오른쪽 칸(`.lect-bar-end`)에 ‹ › 「오늘」 월간 달력 단추. 단추는 오른쪽 끝에서부터
  *   늘 같은 자리라 글자 칸의 폭을 고정하지 않는다. 내려오는 달력이 열리면 calendar.js `mountPickerHead`가 달력의 머리를 이 두 칸에 넣는다.
  * - 큰 화면(ADR-043 §1): ‹ 글자 › 「오늘」 보기 전환 단추가 한 덩어리로 가운데에 선다. 데스크톱에서 성서 목록으로 가는 길은 상단 바의 「성서」
  *   탭이다(ADR-043 §3).
@@ -1436,7 +1436,7 @@ function commitDateBar(o) {
     if (view) end.appendChild(view);
     $title.append(el("span", { className: "lect-bar-mid" }, prev, date, next), end);
   }
-  applyTitleCompactness();   // 글자 칸에 들어가는 표기를 고르고(ADR-061 §4), 데스크톱에서는 상단 바에 이 줄이 들어가는지 다시 잰다(views.js fitTopBar)
+  applyTitleCompactness();   // 글자 칸에 들어가는 표기를 고르고(ADR-062 §4), 데스크톱에서는 상단 바에 이 줄이 들어가는지 다시 잰다(views.js fitTopBar)
 }
 
 // 앱 화면의 크기가 작은 화면과 큰 화면의 경계를 넘으면(ADR-050 §2) 전례독서의 줄을 그 레이아웃으로 다시 그린다. 본문은 다시 그리지 않으므로 스크롤이
@@ -1462,7 +1462,7 @@ let titleModel = null;
 /**
  * 전례독서의 머리 — 제목 자리에 날짜 이동 줄을 그린다(사용자 결정 2026-11-03: 스크롤해도 날짜와 「오늘」이 보이고 하루씩 옮길
  * 수 있게. 그전엔 본문 맨 위 줄이었고, 머리에는 「전례독서」가 있었다). 「전례독서」는 문서 제목(setTitle)에 남는다. 날짜는 「2027년 1월 2일」이고
- * 폭이 모자라면 「27년 1월 2일」, 「1월 2일」로 줄인다(ADR-061 §4, `titleDateLengths`). 스크린 리더는 늘 요일까지 전체 날짜를 읽는다(작은 화면은
+ * 폭이 모자라면 「27년 1월 2일」, 「1월 2일」로 줄인다(ADR-062 §4, `titleDateLengths`). 스크린 리더는 늘 요일까지 전체 날짜를 읽는다(작은 화면은
  * 숨긴 글, 큰 화면은 날짜 단추의 이름). 오른쪽 단추는 마지막으로 쓴 보기의 그 날짜로 간다(ADR-038 §2).
  * 큰 화면의 날짜는 날짜 고르기 판을 여는 단추다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 캘린더의 달 제목과 같은 단추이고 펼침 표시는 없다.
  * @param {LectionaryModel} m

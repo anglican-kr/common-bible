@@ -441,7 +441,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     // Bulleted lines — the calendar's list view. Dots at the start keep it from reading as a menu (three plain lines).
     viewList: "M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01",
     // ‹ › of the small layout's date bar and of the date picker. The picker's own steps take the bar's place while the drop-down calendar
-    // is open (ADR-061 §3), so both draw the same chevrons.
+    // is open (ADR-062 §3), so both draw the same chevrons.
     stepPrev: "m15 18-6-6 6-6",
     stepNext: "m9 18 6-6-6-6",
   });

@@ -484,7 +484,7 @@ function applyTitleCompactness() {
     document.fonts?.addEventListener?.("loadingdone", () => applyTitleCompactness());
   }
 
-  // The date bar's month or date (ADR-061 §4) is fitted right away as well: drawn at its longest, it would overflow its cell for a frame.
+  // The date bar's month or date (ADR-062 §4) is fitted right away as well: drawn at its longest, it would overflow its cell for a frame.
   if ($title && $title.querySelector(".fit-text")) measureTitleCompactness();
   // Defer the actual measurement to the next frame. Several render paths append
   // the settings gear *after* calling setTitle/setTitleWithChapterPicker, and on
@@ -524,7 +524,7 @@ function measureTitleCompactness() {
   $title.classList.remove("compact");
   clearPhoneTitleFit();
 
-  // The calendar's and the lectionary's bar (ADR-061 §2): its month or date takes the longest length that fits the cell left of the
+  // The calendar's and the lectionary's bar (ADR-062 §2): its month or date takes the longest length that fits the cell left of the
   // buttons.
   const dateCell = $title.querySelector(":scope > .lect-bar-title");
   if (dateCell instanceof HTMLElement) {
@@ -532,7 +532,7 @@ function measureTitleCompactness() {
     return;
   }
 
-  // The title text starts at the left (ADR-061 §1) while the back / bookmark /
+  // The title text starts at the left (ADR-062 §1) while the back / bookmark /
   // settings buttons are absolute-positioned at the edges, so the room for the
   // text is what the buttons leave between them: clientWidth − left reservation
   // − right reservation. Measure the real buttons from the live DOM rather than
@@ -597,13 +597,13 @@ function measureTitleCompactness() {
   picker.style.maxWidth = `${Math.max(0, room)}px`;
 }
 
-// ── 상단 바의 날짜와 달(ADR-061 §4) ──
+// ── 상단 바의 날짜와 달(ADR-062 §4) ──
 
 /**
  * A month or a date of the calendar's and the lectionary's bar in its three lengths (lectionary.js `titleDateLengths`: 「2027년 1월 2일」,
  * 「27년 1월 2일」, 「1월 2일」). All three are drawn, hidden from screen readers (`sr` is what they read, when the holder is not inside a
  * named button); the bar shows the one in `data-len` (CSS `.fit-text`). Which one is chosen from `probes`, the longest text of each length
- * (two-digit month and day), so stepping a day keeps the length (ADR-061 §4). `widthProbes` — the date's probes on a month screen — set the
+ * (two-digit month and day), so stepping a day keeps the length (ADR-062 §4). `widthProbes` — the date's probes on a month screen — set the
  * width of the large layout's date cell, which keeps ‹ › in one place between the calendar and the lectionary (fitTopBar).
  * @param {string[]} lengths @param {string[]} probes @param {string} [sr] @param {string[]} [widthProbes]
  * @returns {HTMLElement}
@@ -699,7 +699,7 @@ function pickerNaturalWidth(picker) {
  * wider one's width, which keeps the title at the centre of the window; whatever is in the title cell — a chapter
  * title with its buttons, the date steps of the calendar and the lectionary, a search title — has the room that
  * is left. When it does not fit, the title takes its short form (`.compact` on the title — the short book name;
- * the calendar's month and the lectionary's date step through their lengths instead, ADR-061 §4). When that is not enough the bar gets tighter (`.tight` on the bar — the tabs keep
+ * the calendar's month and the lectionary's date step through their lengths instead, ADR-062 §4). When that is not enough the bar gets tighter (`.tight` on the bar — the tabs keep
  * only their icons and the search field narrows), and the title goes back to its full form if the tighter bar
  * has room for it. A title with no short form that still does not fit is cut with an ellipsis by CSS. Measured from the laid-out bar, so every button, gap and margin is counted as drawn.
  * @param {HTMLElement} bar  #app-header @param {CSSStyleDeclaration} barStyle
@@ -721,7 +721,7 @@ function fitTopBar(bar, barStyle) {
     contentWidth() <= inner - 2 * Math.max(widthOf("header-nav"), widthOf("header-actions")) - 2 * gap + 0.5;
   bar.classList.remove("tight");
   $title.classList.remove("compact");
-  // The calendar's and the lectionary's row steps through the lengths of its month or date (ADR-061 §4) — the tighter bar first gets the
+  // The calendar's and the lectionary's row steps through the lengths of its month or date (ADR-062 §4) — the tighter bar first gets the
   // full date back, as below.
   const dateText = $title.querySelector(".lect-date .fit-text");
   if (dateText instanceof HTMLElement) {
@@ -880,16 +880,15 @@ function renderResumeBanner(books) {
   const fullLabel = `이어읽기: ${where(lastBook.name_ko)}`;
   const mobileBookName = NT_MOBILE_NAME[lastBook.id];
   const mobileLabel = mobileBookName ? `이어읽기: ${where(mobileBookName)}` : null;
+  // 짧은 이름으로도 들어가지 않으면 머리 「이어읽기:」를 빼고 이름만 보인다(사용자 결정 2026-11-28, ADR-030 「적용 확장」). 폭 320px에 글자 20-24px의
+  // 작은 화면 알약이다. 그래도 넘치면 말줄임표다. 스크린 리더는 늘 전체 이름을 읽는다
+  const bareLabel = where(mobileBookName ?? lastBook.name_ko);
 
   const wrapper = el("div", { className: "resume-banner" });
-  const link = el("a", { className: "resume-banner-link", href });
-  if (mobileLabel) {
-    link.setAttribute("aria-label", fullLabel);
-    link.appendChild(el("span", { className: "resume-text-full", "aria-hidden": "true" }, fullLabel));
-    link.appendChild(el("span", { className: "resume-text-mobile", "aria-hidden": "true" }, mobileLabel));
-  } else {
-    link.textContent = fullLabel;
-  }
+  const link = el("a", { className: "resume-banner-link", href, "aria-label": fullLabel });
+  link.appendChild(el("span", { className: "resume-text-full", "aria-hidden": "true" }, fullLabel));
+  if (mobileLabel) link.appendChild(el("span", { className: "resume-text-mobile", "aria-hidden": "true" }, mobileLabel));
+  link.appendChild(el("span", { className: "resume-text-bare", "aria-hidden": "true" }, bareLabel));
   wrapper.appendChild(link);
 
   const closeBtn = el("button", {
@@ -906,10 +905,8 @@ function renderResumeBanner(books) {
 
   clearNode($resumeBannerSlot);
   $resumeBannerSlot.appendChild(wrapper);
-  if (mobileLabel) {
-    applyResumeBannerCompactness(wrapper);
-    _observeResumeBanner(wrapper);
-  }
+  applyResumeBannerCompactness(wrapper);
+  _observeResumeBanner(wrapper);
 }
 
 // Resume banner compactness — same measurement idea as book-list / title.
@@ -918,34 +915,39 @@ function renderResumeBanner(books) {
 // inner width, swap to the mobile-shortened label.
 /** @type {ResizeObserver | null} */
 let _resumeBannerObs = null;
+/** @type {HTMLElement | null} */
+let _observedResumeBanner = null;
 
-/** @param {HTMLElement} wrapper */
+/**
+ * The resume label in three lengths: 「이어읽기: 데살로니카인들에게 보낸 둘째 편지 3장」, the short book name 「이어읽기: 2데살로니카 3장」 (New
+ * Testament books only), and the name alone 「2데살로니카 3장」 when even the short one does not fit (사용자 결정 2026-11-28). `.compact` picks
+ * the short one (a phone in the small layout always shows it, CSS), `.bare` the name alone. Each is measured on one line against the link's
+ * inner width.
+ * @param {HTMLElement} wrapper
+ */
 function applyResumeBannerCompactness(wrapper) {
   const link = /** @type {HTMLElement | null} */ (wrapper.querySelector(".resume-banner-link"));
   const full = /** @type {HTMLElement | null} */ (wrapper.querySelector(".resume-text-full"));
-  const mobile = wrapper.querySelector(".resume-text-mobile");
-  if (!link || !full || !mobile) {
-    wrapper.classList.remove("compact");
-    return;
-  }
-  wrapper.classList.remove("compact");
+  const mobile = /** @type {HTMLElement | null} */ (wrapper.querySelector(".resume-text-mobile"));
+  wrapper.classList.remove("compact", "bare");
+  if (!link || !full) return;
 
-  const prevWs = full.style.whiteSpace;
-  const prevDisplay = full.style.display;
-  full.style.whiteSpace = "nowrap";
-  full.style.display = "inline-block";
-  const naturalWidth = full.offsetWidth;
-  full.style.whiteSpace = prevWs;
-  full.style.display = prevDisplay;
-
+  /** @param {HTMLElement} span */
+  const naturalWidth = (span) => {
+    const prev = span.style.cssText;
+    span.style.whiteSpace = "nowrap";
+    span.style.display = "inline-block";
+    const width = span.offsetWidth;
+    span.style.cssText = prev;
+    return width;
+  };
   const cs = getComputedStyle(link);
-  const padL = parseFloat(cs.paddingLeft) || 0;
-  const padR = parseFloat(cs.paddingRight) || 0;
-  const availableWidth = link.clientWidth - padL - padR;
+  const availableWidth = link.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
 
-  if (naturalWidth > availableWidth + 0.5) {
-    wrapper.classList.add("compact");
-  }
+  if (mobile && naturalWidth(full) > availableWidth + 0.5) wrapper.classList.add("compact");
+  // The label on show now: the short one when compact or when the phone media query forces it, else the full one
+  const shown = mobile && getComputedStyle(mobile).display !== "none" ? mobile : full;
+  if (naturalWidth(shown) > availableWidth + 0.5) wrapper.classList.add("bare");
 }
 
 /** @param {HTMLElement} wrapper */
@@ -956,17 +958,30 @@ function _observeResumeBanner(wrapper) {
     const debounce = new Map();
     _resumeBannerObs = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        const target = entry.target;
+        // The title row stands in for the font size: the pill of the small layout keeps its size when the text size changes (fixed
+        // height, ends fixed to the dock), so it is not seen to resize — the title row's height follows the root font size.
+        const target = entry.target.classList.contains("resume-banner") ? entry.target : $resumeBannerSlot.querySelector(".resume-banner");
+        if (!target) continue;
         const prev = debounce.get(target);
         if (prev) clearTimeout(prev);
         debounce.set(target, setTimeout(() => {
           debounce.delete(target);
           if (target.isConnected) applyResumeBannerCompactness(/** @type {HTMLElement} */ (target));
+          else if (target === _observedResumeBanner) {
+            // route() dropped it (other views have no banner): stop watching it now, not at the next render
+            _resumeBannerObs?.unobserve(target);
+            _observedResumeBanner = null;
+          }
         }, 50));
       }
     });
   }
+  // Each render builds a new banner and route() drops the old one; stop watching it so the observer does not keep
+  // every detached banner alive.
+  if (_observedResumeBanner && _observedResumeBanner !== wrapper) _resumeBannerObs.unobserve(_observedResumeBanner);
+  _observedResumeBanner = wrapper;
   _resumeBannerObs.observe(wrapper);
+  if ($title) _resumeBannerObs.observe($title);
 }
 
 /**

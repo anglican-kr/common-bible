@@ -733,7 +733,7 @@ function announceMonth(/** @type {CalendarMonth} */ model) {
  * @param {"month" | "list"} view  지금 보기. 오른쪽 단추는 다른 보기로 간다
  */
 function commitMonthBar(model, view) {
-  // 달은 「2027년 1월」이고 폭이 모자라면 「27년 1월」, 「1월」로 줄인다(ADR-061 §4). 스크린 리더는 전체 달을 읽는다(큰 화면은 단추의 이름,
+  // 달은 「2027년 1월」이고 폭이 모자라면 「27년 1월」, 「1월」로 줄인다(ADR-062 §4). 스크린 리더는 전체 달을 읽는다(큰 화면은 단추의 이름,
   // 작은 화면은 숨긴 글). 작은 화면의 달 제목은 글자이고, 오른쪽 단추가 월간 달력을 내린다(ADR-058 §3). 큰 화면은 달 제목이 판을 여는 단추다
   const small = isSmallLayout();
   const month = el("span", { className: "cal-month" },
@@ -771,7 +771,7 @@ function commitMonthBar(model, view) {
 
 /** 팝오버와 제목 사이, 팝오버와 화면 가장자리 사이(px). */
 const PICKER_POPOVER_GAP = 8;
-/** 판 머리의 그림: 펼침 표시와 ‹ ›. ‹ ›는 작은 화면의 상단 바와 같다(ADR-061 §3). */
+/** 판 머리의 그림: 펼침 표시와 ‹ ›. ‹ ›는 작은 화면의 상단 바와 같다(ADR-062 §3). */
 const PICKER_ICON = { down: "m6 9 6 6 6-6", prev: HEADER_ICON_PATHS.stepPrev, next: HEADER_ICON_PATHS.stepNext };
 
 /**
@@ -956,7 +956,7 @@ function renderPicker() {
   if (s.mode === "year") p.heading.textContent = page.title;
   else {
     clearNode(p.title);
-    // 날 판의 달은 상단 바의 달처럼 폭이 모자라면 「27년 1월」, 「1월」로 줄인다(ADR-061 §4). 작은 화면에서는 이 단추가 상단 바에 있다(`mountPickerHead`)
+    // 날 판의 달은 상단 바의 달처럼 폭이 모자라면 「27년 1월」, 「1월」로 줄인다(ADR-062 §4). 작은 화면에서는 이 단추가 상단 바에 있다(`mountPickerHead`)
     p.title.dataset.text = page.title;
     p.title.append(s.mode === "day" ? buildFitText(titleDateLengths(s.y, s.m), titleDateProbes(s.y, false)) : page.title, headerIcon(PICKER_ICON.down));
   }
@@ -1335,7 +1335,7 @@ function ensurePicker() {
 }
 
 /**
- * 작은 화면에서 달력이 열린 동안 달력의 머리(제목 단추와 ‹ ›)를 상단 바의 글자 칸과 ‹ › 자리에 넣는다(ADR-061 §3). 상단 바의 글자와 ‹ ›는
+ * 작은 화면에서 달력이 열린 동안 달력의 머리(제목 단추와 ‹ ›)를 상단 바의 글자 칸과 ‹ › 자리에 넣는다(ADR-062 §3). 상단 바의 글자와 ‹ ›는
  * 그동안 CSS가 숨긴다(`#page-title:has(.cal-picker-title)`). 판이 닫히면, 그리고 큰 화면의 팝오버에서는 판의 머리로 돌려놓는다. 상단 바를 다시 그리면
  * (목록의 범위 끝, 받은 설정) 새 줄에 다시 넣는다(`adoptPickerTrigger`). 다른 화면으로 가면 새 줄을 그리며 빠지고, 다음에 열 때 제자리로 돌아온다.
  * 요소를 옮기므로 처리기와 이름은 그대로다.

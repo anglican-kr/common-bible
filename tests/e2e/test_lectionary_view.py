@@ -1816,7 +1816,7 @@ def test_gospel_copy_bridges_verse_numbers_absent_in_translation(desktop_context
 # ── ⑧ 머리의 날짜 이동 줄 · 본문 색(사용자 결정 2026-11-03) ──
 
 def _title_date(page):
-    """머리에 보이는 날짜 글자(표기 셋 가운데 보이는 것, ADR-061 §4)와 「오늘」, 앞뒤 단추, 달력 단추의 자리. `start`는 상단 바의 글이 시작하는 자리다."""
+    """머리에 보이는 날짜 글자(표기 셋 가운데 보이는 것, ADR-062 §4)와 「오늘」, 앞뒤 단추, 달력 단추의 자리. `start`는 상단 바의 글이 시작하는 자리다."""
     return page.evaluate("""() => {
       const r = (s) => document.querySelector(s).getBoundingClientRect();
       const title = document.getElementById('page-title');
@@ -1833,14 +1833,14 @@ def _title_date(page):
 
 
 def test_title_row_is_the_date_nav_with_the_date_at_the_left(mobile_context):
-    """머리의 제목 자리가 날짜 이동 줄이고 본문 맨 위의 날짜 줄은 없다. 작은 화면은 왼쪽에 날짜, 오른쪽에 ‹ › 「오늘」 달력 단추다(ADR-061 §2).
-    보이는 날짜는 「2026년 12월 30일」이고 요일이 없으며, 스크린 리더는 전체 날짜를 읽는다(ADR-061 §4)."""
+    """머리의 제목 자리가 날짜 이동 줄이고 본문 맨 위의 날짜 줄은 없다. 작은 화면은 왼쪽에 날짜, 오른쪽에 ‹ › 「오늘」 달력 단추다(ADR-062 §2).
+    보이는 날짜는 「2026년 12월 30일」이고 요일이 없으며, 스크린 리더는 전체 날짜를 읽는다(ADR-062 §4)."""
     page = mobile_context.new_page()
     _open(page, "lectionary/2026-12-30")
     title = page.locator("#page-title")
     assert title.locator("a.lect-datenav-btn[aria-label='전날']").count() == 1
     assert title.locator("a.lect-datenav-btn[aria-label='다음날']").count() == 1
-    # 「오늘」은 오늘의 날을 적은 아이콘이고 이름은 「오늘, 11월 28일」이다(ADR-061 §5, test_small_top_bar.py ⑤)
+    # 「오늘」은 오늘의 날을 적은 아이콘이고 이름은 「오늘, 11월 28일」이다(ADR-062 §5, test_small_top_bar.py ⑤)
     assert title.locator("a.lect-today").get_attribute("title") == "오늘"
     assert title.locator("a.lect-today").get_attribute("aria-label").startswith("오늘, ")
     assert title.locator(".lect-date time").get_attribute("datetime") == "2026-12-30"
@@ -1930,7 +1930,7 @@ def test_single_candidate_day_has_no_choice_rows(mobile_context):
 
 
 def test_title_date_stays_on_one_line_with_the_largest_font_on_320px(mobile_context):
-    """글자 크기 24px(설정의 가장 큰 값)로 320px에서도 날짜와 단추가 한 줄에 다 보인다. 날짜는 연도 없는 「12월 30일」이고(ADR-061 §4)
+    """글자 크기 24px(설정의 가장 큰 값)로 320px에서도 날짜와 단추가 한 줄에 다 보인다. 날짜는 연도 없는 「12월 30일」이고(ADR-062 §4)
     앞뒤 단추와 겹치거나 가로로 넘치지 않는다."""
     page = mobile_context.new_page()
     page.set_viewport_size({"width": 320, "height": 700})
@@ -2594,7 +2594,7 @@ def _picker_state(page):
       const p = document.querySelector('.cal-picker');
       if (!p || p.hidden || p.classList.contains('cal-picker-closing')) return null;
       const a = document.activeElement;
-      // 작은 화면에서 달력이 열린 동안 머리는 상단 바에 있다(ADR-061 §3). 날 판의 제목은 표기 셋(ADR-061 §4) 가운데 보이는 것을 읽는다
+      // 작은 화면에서 달력이 열린 동안 머리는 상단 바에 있다(ADR-062 §3). 날 판의 제목은 표기 셋(ADR-062 §4) 가운데 보이는 것을 읽는다
       const head = document.querySelector('.cal-picker-title:not([hidden])');
       const len = [...head.querySelectorAll('.fit-len')].find((e) => e.getClientRects().length);
       return { name: p.getAttribute('aria-label'), title: (len ?? head).textContent,
@@ -2620,7 +2620,7 @@ def test_settings_from_another_device_redraw_the_lectionary_under_the_open_calen
     assert page.evaluate("""() => { const p = document.querySelector('.cal-picker'); return !p.hidden && !p.classList.contains('cal-picker-closing'); }""")
     assert page.evaluate("document.documentElement.classList.contains('cal-drop')")
     assert page.get_attribute(btn, "aria-expanded") == "true"
-    # 달력의 머리는 다시 그린 상단 바에 그대로 있다(ADR-061 §3)
+    # 달력의 머리는 다시 그린 상단 바에 그대로 있다(ADR-062 §3)
     assert page.evaluate("""() => { const bar = document.getElementById('page-title');
         const head = bar.querySelector(':scope > .lect-bar-title > button.cal-picker-title');
         return !!head && head.getClientRects().length > 0 && bar.querySelectorAll(':scope > .lect-bar-end > .cal-picker-step').length === 2
@@ -2751,7 +2751,7 @@ def test_title_date_opens_the_picker_as_a_popover_on_desktop(desktop_context):
     _open(page, "lectionary/2027-05-02")
     btn = "#page-title .lect-date > .cal-title-btn"
     # 스크린 리더는 날짜 단추의 이름으로 전체 날짜를 읽는다. 이름이 전체 날짜로 시작해 보이는 표기(「2027년 5월 2일」, 「27년 5월 2일」,
-    # 「5월 2일」, ADR-061 §4)가 모두 그 안에 있다(WCAG 2.5.3). 펼침 표시는 없다
+    # 「5월 2일」, ADR-062 §4)가 모두 그 안에 있다(WCAG 2.5.3). 펼침 표시는 없다
     assert page.get_attribute(btn, "aria-label") == "2027년 5월 2일 (일), 날짜 고르기"
     assert page.get_attribute(btn, "aria-haspopup") == "dialog"
     assert page.locator(f"{btn} time[datetime='2027-05-02']").count() == 1

@@ -104,7 +104,7 @@ test("dateLabel · monthDayLabel: 요일 포함 · 깨진 날짜는 그대로", 
   assert.strictEqual(ctx.monthDayLabel("2026-08-09"), "8월 9일");
 });
 
-test("titleDateLengths · titleDateProbes: 상단 바의 날짜와 달의 표기 셋 — 연도, 두 자리 연도, 연도 없음(ADR-061 §4)", () => {
+test("titleDateLengths · titleDateProbes: 상단 바의 날짜와 달의 표기 셋 — 연도, 두 자리 연도, 연도 없음(ADR-062 §4)", () => {
   // 달과 날 앞에는 0을 붙이지 않고, 두 자리 연도는 붙인다
   assert.deepStrictEqual([...ctx.titleDateLengths(2027, 1, 2)], ["2027년 1월 2일", "27년 1월 2일", "1월 2일"]);
   assert.deepStrictEqual([...ctx.titleDateLengths(2027, 12)], ["2027년 12월", "27년 12월", "12월"]);

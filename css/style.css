@@ -668,7 +668,7 @@ a.lect-datenav-btn:focus-visible { background: var(--bg-card); }
 @media (hover: hover) {
   a.lect-datenav-btn:hover { background: var(--bg-card); }
 }
-/* 캘린더와 전례독서의 머리(DESIGN.md §6 「날짜 이동 줄」). 작은 화면은 왼쪽에 달이나 날짜, 오른쪽에 ‹ › 「오늘」 월간 달력 단추이고(ADR-061 §2,
+/* 캘린더와 전례독서의 머리(DESIGN.md §6 「날짜 이동 줄」). 작은 화면은 왼쪽에 달이나 날짜, 오른쪽에 ‹ › 「오늘」 월간 달력 단추이고(ADR-062 §2,
    아래 작은 화면 블록), 큰 화면은 ‹ 글자 › 「오늘」 보기 전환이 한 덩어리로 가운데에 선다(ADR-043 §1, 큰 화면 블록). */
 .lect-bar-mid {
   display: flex;
@@ -701,7 +701,7 @@ a.lect-datenav-btn:focus-visible { background: var(--bg-card); }
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-/* 달과 날짜의 표기 셋(ADR-061 §4) 가운데 `data-len`의 것만 보인다. 어느 것인지는 views.js가 표기마다 가장 긴 글(`.fit-probe`)을 재어 정한다. */
+/* 달과 날짜의 표기 셋(ADR-062 §4) 가운데 `data-len`의 것만 보인다. 어느 것인지는 views.js가 표기마다 가장 긴 글(`.fit-probe`)을 재어 정한다. */
 .fit-text { white-space: nowrap; }
 .fit-len { display: none; }
 .fit-text[data-len="0"] > .fit-len-0,
@@ -734,7 +734,7 @@ a.lect-datenav-btn:focus-visible { background: var(--bg-card); }
   .title-view-btn:hover { opacity: 0.7; }
 }
 .title-view-btn:active { opacity: 0.4; }
-/* 「오늘」 — 탭 바의 캘린더 아이콘 안에 오늘의 날을 적은 아이콘 단추(ADR-061 §5, lectionary.js `buildTodayIcon`). 그림은 월간 달력 단추와 같은
+/* 「오늘」 — 탭 바의 캘린더 아이콘 안에 오늘의 날을 적은 아이콘 단추(ADR-062 §5, lectionary.js `buildTodayIcon`). 그림은 월간 달력 단추와 같은
    크기(1.45rem, 24칸)다. 숫자의 크기는 그림의 좌표 단위다. */
 .lect-today {
   display: inline-flex;
@@ -4255,19 +4255,29 @@ mark.search-highlight--cut-start {
   text-align: center;
 }
 
-.resume-banner-link:hover {
-  opacity: 0.85;
+@media (hover: hover) {
+  .resume-banner-link:hover {
+    opacity: 0.85;
+  }
 }
 
-/* Resume-banner name swap — same swap pattern as book-list / page-title. */
-.resume-text-mobile { display: none; }
+/* Resume-banner name swap — same swap pattern as book-list / page-title. The name alone (.bare, without 「이어읽기:」) comes last,
+   when even the short name does not fit (사용자 결정 2026-11-28); it outranks the phone's forced short name. */
+.resume-text-mobile,
+.resume-text-bare { display: none; }
 .resume-banner.compact .resume-text-full { display: none; }
 .resume-banner.compact .resume-text-mobile { display: inline; }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   @media (hover: none) and (pointer: coarse) {
-    .resume-banner .resume-text-full { display: none; }
+    .resume-banner:has(.resume-text-mobile) .resume-text-full { display: none; }
     .resume-banner .resume-text-mobile { display: inline; }
   }
+}
+/* The name alone is for the one-line pill only; the large layout's strip wraps instead (ADR-030 「적용 확장」). */
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  .resume-banner.bare .resume-text-full,
+  .resume-banner.bare .resume-text-mobile { display: none; }
+  .resume-banner.bare .resume-text-bare { display: inline; }
 }
 
 .resume-banner-close {
@@ -4286,29 +4296,74 @@ mark.search-highlight--cut-start {
   flex-shrink: 0;
 }
 
-.resume-banner-close:hover {
-  background: color-mix(in srgb, var(--bg) 15%, transparent);
+@media (hover: hover) {
+  .resume-banner-close:hover {
+    background: color-mix(in srgb, var(--bg) 15%, transparent);
+  }
 }
 
-/* ── ADR-030 개정(가로): 이어읽기 배너 → 하단 dock pill ─────────────────────────
-   가로는 헤더 + 배너 띠 + 탭이 세로로 쌓여 본문을 많이 가린다. 가로에서만 이어읽기
-   배너를 sticky 그룹 띠에서 빼내 하단 dock 행(미니 오디오와 동일 자리 — 탭바 우측~검색
-   사이, --tab-bar-w 재사용)에 pill 로 띄운다. 책 목록 뷰 전용이라 오디오(chapter 뷰)와
-   같은 자리를 다른 뷰에서 공유 — 충돌 없음. 테마색 솔리드 채움은 유지(주요 CTA 강조).
-   세로는 무변경. 큰 화면은 탭 바와 dock 이 없어 제외한다. 가로로 든 휴대폰은 폭이 넓어도 높이가
-   600px보다 낮아 작은 화면이다(ADR-050 §2, ADR-030 가로 오디오 규칙과 같은 조건). */
+/* ── ADR-030 「적용 확장」: 작은 화면의 이어 읽기 배너 → 하단 알약 ──────────────────
+   작은 화면에서는 이어 읽기 배너를 상단 바 묶음의 띠에서 빼내 화면 아래에 알약으로 띄운다.
+   상단 바, 배너 띠, 구분 탭이 세로로 쌓여 책 목록을 가리던 것을 덜어 낸다. 테마색 솔리드 채움은
+   그대로 둔다(주요 행동을 강조하고, 글래스 캡슐 사이에서 색 있는 알약으로 보인다). 큰 화면은 탭
+   바가 없어 헤더 아래의 띠 그대로다. 가로로 든 휴대폰은 폭이 넓어도 높이가 600px보다 낮아 작은
+   화면이다(ADR-050 §2, ADR-030 가로 오디오 규칙과 같은 조건).
+   - 가로(2026-06-10): 탭 바와 검색 원형 사이의 독 줄. 미니 오디오와 같은 자리이고(--tab-bar-w),
+     배너는 책 목록에, 오디오는 장 화면에 나와 부딪치지 않는다.
+   - 세로(2026-11-28, 사용자 결정): 독 줄 바로 위의 따로 된 줄. 양 끝은 독 줄과 같다(--dock-left,
+     --dock-right). 세로의 탭 넷과 검색 원형 사이는 390px에서 40px, 320px에서 8px뿐이라 글을 넣을
+     수 없다. */
 @media not all and (min-width: 700px) and (min-height: 600px) {
+  .resume-banner {
+    position: fixed;
+    height: var(--dock-control);
+    margin: 0;
+    /* dock 캡슐(탭바·검색·미니 오디오)과 동일 — 둥근 사각 --radius 대신 반원 캡 pill. */
+    border-radius: var(--radius-pill);
+    z-index: var(--nav-z);
+  }
+  /* 닫기 × — 세로 구분선 제거 + × 키움 + 중심을 우측 반원 캡 중심에 정렬.
+     버튼 폭을 --dock-control(60px)로 두고 × 를 가운데 정렬하면 × 중심 = 버튼 중심 =
+     pill 우측 끝 −30px = 반원 캡(반지름 --dock-control/2=30px) 중심과 일치. */
+  .resume-banner-close {
+    align-self: stretch;
+    border-left: none;
+    width: var(--dock-control);
+    font-size: var(--font-2xl);
+  }
+  /* One line, cut with an ellipsis, in both orientations. The pill is one --dock-control tall, so a label that
+     wrapped was clipped top and bottom: portrait 320px at 20-24px text (「이어읽기: 이사야 첫째 송가」, 「이어읽기:
+     2데살로니카 3장」 even after the short-name swap), and landscape 568px at every text size and 667px at 22-24px
+     (the pill between the tab bar and the search circle). The strip it replaced grew instead. min-width: 0 lets
+     the flex item shrink below its unwrapped text, which keeps the × in view and the compact measurement (link
+     width) meaningful. Screen readers still get the whole label (aria-label, or the text itself). */
+  .resume-banner-link {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (orientation: portrait) {
+    /* The dock row sits at --space-1 above the bottom (plus the home indicator, like #tab-dock) and is
+       --dock-control tall; the pill keeps --space-2 above it. Nothing of #tab-dock reaches up here, so the
+       landscape pointer-events pass-through below is not needed. */
+    .resume-banner {
+      bottom: calc(var(--space-1) + var(--dock-control) + var(--space-2) + env(safe-area-inset-bottom) * 0.75);
+      left: var(--dock-left);
+      right: var(--dock-right);
+    }
+    /* The pill adds a row above the dock, so the list keeps that much more room at its bottom: the last
+       book cards (and chapter cells) scroll up clear of the pill as they clear the tab bar today. Beats
+       `body:not(.verse-select-active) #app` by specificity (2 ids). */
+    body:has(#resume-banner-slot .resume-banner) #app {
+      padding-bottom: calc(var(--tabbar-reserve) + var(--dock-control) + var(--space-2));
+    }
+  }
   @media (orientation: landscape) {
     .resume-banner {
-      position: fixed;
       bottom: calc(var(--space-1) + env(safe-area-inset-bottom) * 0.75);
       left: calc(var(--dock-left) + var(--tab-bar-w, calc(var(--dock-control) * 4)) + var(--space-2));
       right: calc(var(--dock-right) + var(--dock-control) + var(--space-2));
-      height: var(--dock-control);
-      margin: 0;
-      /* dock 캡슐(탭바·검색·미니 오디오)과 동일 — 둥근 사각 --radius 대신 반원 캡 pill. */
-      border-radius: var(--radius-pill);
-      z-index: var(--nav-z);
     }
     /* 배치만 맡는 투명한 `#tab-dock` 요소가 가운데 빈 영역의 클릭을 가로채, 그 아래의 이어 읽기
        알약 단추(링크와 ×)가 눌리지 않았다. `#tab-dock` 요소는 DOM 순서로 배너보다 뒤에 있고 쌓임
@@ -4321,15 +4376,6 @@ mark.search-highlight--cut-start {
     body:has(#resume-banner-slot .resume-banner) #tab-dock { pointer-events: none; }
     body:has(#resume-banner-slot .resume-banner) #tab-bar,
     body:has(#resume-banner-slot .resume-banner) #tab-search-dock { pointer-events: auto; }
-    /* 닫기 × — 세로 구분선 제거 + × 키움 + 중심을 우측 반원 캡 중심에 정렬.
-       버튼 폭을 --dock-control(60px)로 두고 × 를 가운데 정렬하면 × 중심 = 버튼 중심 =
-       pill 우측 끝 −30px = 반원 캡(반지름 --dock-control/2=30px) 중심과 일치. */
-    .resume-banner-close {
-      align-self: stretch;
-      border-left: none;
-      width: var(--dock-control);
-      font-size: var(--font-2xl);
-    }
   }
 }
 
@@ -6219,7 +6265,7 @@ html.cite-sheet-open {
     margin-block: -3px;
   }
   /* 캘린더와 전례독서: ‹ 글자 › 오늘 [보기 전환] 이 한 덩어리로 가운데에 온다(「오늘」은 › 오른쪽, 사용자 결정 2026-11-14). 들어가지 않으면
-     views.js fitTopBar 가 달과 날짜를 짧은 표기로 바꾼다(ADR-061 §4). */
+     views.js fitTopBar 가 달과 날짜를 짧은 표기로 바꾼다(ADR-062 §4). */
   #page-title:has(> .lect-bar-mid) {
     display: flex;
     justify-content: center;
@@ -6288,7 +6334,7 @@ html.cite-sheet-open {
   /* 「전체 선택」은 글자 단추라 안쪽 여백만큼 민다 */
   #page-title > .bm-select-allbtn { right: calc(-1 * var(--space-2)); }
 
-  /* 제목은 왼쪽에서 시작하고 단추는 오른쪽 끝에 모인다(ADR-061 §1). 단추는 제목 줄의 양 끝에 겹쳐 놓이므로(position: absolute), 긴 제목이
+  /* 제목은 왼쪽에서 시작하고 단추는 오른쪽 끝에 모인다(ADR-062 §1). 단추는 제목 줄의 양 끝에 겹쳐 놓이므로(position: absolute), 긴 제목이
      그 밑으로 들어가지 않게 그만큼 안쪽 여백을 둔다. 장 제목은 views.js measureTitleCompactness가 단추 사이의 폭으로 잰다. */
   #page-title { text-align: start; }
   #page-title:has(> .title-back-btn) { padding-inline-start: calc(var(--icon-btn-touch) + var(--space-2)); }
@@ -6300,7 +6346,7 @@ html.cite-sheet-open {
   /* 장 고르기는 제목 아래 왼쪽에 맞춘다 */
   .chapter-popover { left: 0; transform: none; }
 
-  /* 캘린더와 전례독서(ADR-061 §2): 왼쪽 칸이 남는 폭을 다 쓰고 단추 칸은 오른쪽 끝이다. 글자 칸의 폭은 고정하지 않는다. 단추가 늘 같은 자리다 */
+  /* 캘린더와 전례독서(ADR-062 §2): 왼쪽 칸이 남는 폭을 다 쓰고 단추 칸은 오른쪽 끝이다. 글자 칸의 폭은 고정하지 않는다. 단추가 늘 같은 자리다 */
   #page-title:has(> .lect-bar-title) {
     display: flex;
     align-items: center;
@@ -6317,7 +6363,7 @@ html.cite-sheet-open {
     text-align: start;
   }
   .lect-bar-end { flex-shrink: 0; }
-  /* 달력이 열린 동안에는 달력의 머리가 상단 바의 글자와 ‹ › 자리에 들어온다(ADR-061 §3, calendar.js `mountPickerHead`). 판 안의 머리 줄은 비어 있어 감춘다 */
+  /* 달력이 열린 동안에는 달력의 머리가 상단 바의 글자와 ‹ › 자리에 들어온다(ADR-062 §3, calendar.js `mountPickerHead`). 판 안의 머리 줄은 비어 있어 감춘다 */
   #page-title:has(> .lect-bar-title > .cal-picker-title) > .lect-bar-title > .lect-date,
   #page-title:has(> .lect-bar-end > .cal-picker-step) > .lect-bar-end > .lect-datenav-btn { display: none; }
   .cal-picker-head { display: none; }

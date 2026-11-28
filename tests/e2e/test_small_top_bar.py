@@ -1,4 +1,4 @@
-"""E2E: 작은 화면의 상단 바 — 제목은 왼쪽, 단추는 오른쪽 (ADR-061).
+"""E2E: 작은 화면의 상단 바 — 제목은 왼쪽, 단추는 오른쪽 (ADR-062).
 
   ① 모든 화면에서 제목은 왼쪽에서 시작하고 단추는 오른쪽 끝이다. 맨 오른쪽 그림은 제목과 같은 여백에서 끝난다(§1)
   ② 캘린더와 전례독서: 왼쪽에 달이나 날짜, 오른쪽에 ‹ › 「오늘」 월간 달력 단추. 두 화면에서 단추의 자리가 같다(§2)
@@ -86,7 +86,7 @@ def _open(page, path, ready):
     ("/bookmarks", "#app .title-actions, .title-actions", ".title-actions"),
 ])
 def test_title_starts_at_the_left_and_buttons_stand_at_the_right(browser, path, ready, button):
-    """① 제목의 첫 글자가 상단 바의 왼쪽 끝에 있고, 단추는 오른쪽 끝에 있다(ADR-061 §1)."""
+    """① 제목의 첫 글자가 상단 바의 왼쪽 끝에 있고, 단추는 오른쪽 끝에 있다(ADR-062 §1)."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page, path, ready)
@@ -152,7 +152,7 @@ def test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right(browser)
     (320, "/calendar/list/2027-01-15", ".cal-list .cal-row", "2027년 1월"),
 ])
 def test_date_length_follows_the_width(browser, width, path, ready, shown):
-    """③ 들어가는 가장 긴 표기를 보인다. 스크린 리더는 전체를 읽는다(ADR-061 §4)."""
+    """③ 들어가는 가장 긴 표기를 보인다. 스크린 리더는 전체를 읽는다(ADR-062 §4)."""
     ctx = _context(browser, width=width)
     page = ctx.new_page()
     _open(page, path, ready)
@@ -205,7 +205,7 @@ def test_date_shrinks_its_font_when_even_the_shortest_length_does_not_fit(browse
     ("/calendar/list/2027-01-15", ".cal-list .cal-row", "2027년 1월"),
 ])
 def test_open_calendar_puts_its_head_in_the_bar(browser, path, ready, title):
-    """④ 달력을 내리면 머리가 상단 바로 올라오고, ‹ ›는 달력만 옮기며, 닫으면 상단 바가 돌아온다(ADR-061 §3)."""
+    """④ 달력을 내리면 머리가 상단 바로 올라오고, ‹ ›는 달력만 옮기며, 닫으면 상단 바가 돌아온다(ADR-062 §3)."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page, path, ready)

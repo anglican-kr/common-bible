@@ -132,7 +132,7 @@ test("buildMonthGrid: 2026년 10월 — 1일(목)이 있는 주의 일요일 9.2
   const calls = [];
   const m = ctx.buildMonthGrid(2026, 10, "2026-10-15", (d) => { calls.push(d); return plainDay(d); });
   assert.strictEqual(m.title, "2026년 10월");
-  same(m.lengths, ["2026년 10월", "26년 10월", "10월"]);   // 폭이 모자랄 때의 표기(ADR-061 §4)
+  same(m.lengths, ["2026년 10월", "26년 10월", "10월"]);   // 폭이 모자랄 때의 표기(ADR-062 §4)
   assert.strictEqual(m.weeks.length, 6);
   for (const w of m.weeks) assert.strictEqual(w.length, 7);
   const cells = m.weeks.flat();
