@@ -625,7 +625,11 @@ function fitProbeWidth(holder, text) {
     holder.appendChild(probe);
   }
   probe.textContent = text;
-  return probe.getBoundingClientRect().width;
+  const width = probe.getBoundingClientRect().width;
+  // Empty it again: a hidden absolute span still widens its containing block's scrollable overflow, and its text would sit in the
+  // date button's text content.
+  probe.textContent = "";
+  return width;
 }
 
 /**
