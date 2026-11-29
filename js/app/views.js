@@ -167,13 +167,15 @@ function ensureChapterPicker() {
       if (!large.matches) drop.push(panel);
       else window.appCitations?.hideNoteTooltip();
       // Land on the currently-open chapter (falling back to the first link, e.g. when arriving from the prologue).
-      // preventScroll keeps the browser from scrolling the page; we then center it within the panel's own scroll box —
-      // the panel is position:fixed, so children's offsetTop is relative to it and the page never moves.
+      // preventScroll keeps the browser from scrolling the page; we then center it within the grid's own scroll box —
+      // the grid is the scroller (not the panel, whose bottom divider would scroll away with the content) and is
+      // position:relative, so its items' offsetTop is relative to it and the page never moves.
       const current = /** @type {HTMLElement | null} */ (panel.querySelector(".popover-item.current"));
       const target = current || /** @type {HTMLElement | null} */ (panel.querySelector("a[href]"));
       if (target) target.focus({ preventScroll: true });
-      if (current) {
-        panel.scrollTop = current.offsetTop - (panel.clientHeight - current.offsetHeight) / 2;
+      const scroller = current?.parentElement;
+      if (current && scroller) {
+        scroller.scrollTop = current.offsetTop - (scroller.clientHeight - current.offsetHeight) / 2;
       }
     },
     onClose: () => {

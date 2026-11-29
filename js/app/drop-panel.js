@@ -160,7 +160,10 @@
    */
   function track(panel, isOpen) {
     new MutationObserver(() => {
-      if (panel.hidden) settle();
+      if (!panel.hidden) return;
+      // 밀기는 판들이 함께 쓴다. 이 판이 접히는 사이 다른 판이 열려 화면을 밀었으면(장 고르기 판이 접히는 동안 캘린더로 가 달력을 연 때) 그 밀기를 풀지 않는다
+      const other = [...document.querySelectorAll(".drop-panel:not([hidden]):not(.drop-closing)")].some((p) => p !== panel);
+      if (!other) settle();
     }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     if (typeof ResizeObserver !== "function") return;
     new ResizeObserver(() => {

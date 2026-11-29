@@ -2622,10 +2622,21 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   margin-inline: auto;
   max-width: var(--max-width);
   padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right)) var(--space-3) max(var(--space-3), env(safe-area-inset-left));
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  /* 판이 아니라 안의 격자가 스크롤한다. 판이 스크롤하면 판 맨 아래의 구분선(.drop-panel::after)이 내용과 함께 올라가 판의 아래 끝에 남지 않는다 */
+  display: flex;
+  flex-direction: column;
 }
 .chapter-popover[hidden] { display: none; }
+/* 칸의 포커스 테두리가 스크롤 상자에 잘리지 않게 안쪽 여백을 두고, 같은 크기의 바깥 여백을 음수로 두어 자리는 그대로 둔다(.cal-picker-body와 같다).
+   views.js가 지금 장을 가운데에 두려고 칸의 offsetTop을 격자 기준으로 재므로 격자가 위치 기준(position: relative)이다 */
+.chapter-popover > .popover-grid {
+  position: relative;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  margin: -4px;
+}
 @media (min-width: 700px) and (min-height: 600px) {
   .chapter-popover {
     /* 화면보다 넓지 않게 — 너비 320px에 글자 크기 24이면 15rem이 360px라 양옆이 잘렸다(2026-11-19) */
@@ -6277,7 +6288,7 @@ html.cite-sheet-open {
      where the chapter picker hangs from the title (it would be clipped; those titles have a short form) and not
      the date row (its focus rings would be clipped; fitTopBar makes room for it). The padding keeps the focus
      rings of the buttons inside the clip. */
-  #page-title:not(:has(> .chapter-popover, > .lect-bar-mid)) {
+  #page-title:not(:has(> .title-picker-btn:not(.cal-title-btn), > .lect-bar-mid)) {
     overflow: hidden;
     text-overflow: ellipsis;
     padding: 3px var(--space-1);
