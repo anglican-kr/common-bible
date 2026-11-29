@@ -989,7 +989,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         // the user reconnects or keeps the file (the snackbar at the time was gone in seconds).
         if (!driveAuthed && window.driveSync.isDeletePending()) {
           systemSection.appendChild(el("p", { className: "settings-drive-note" },
-            "Drive에 동기화 파일이 남아 있을 수 있습니다. 지우려면 다시 연결한 뒤 「해제」에서 「파일도 삭제」를 눌러 주세요."));
+            "Drive에 동기화 파일이 남아 있을 수 있습니다. 지우려면 다시 연결한 뒤 ‘해제’에서 ‘파일도 삭제’를 눌러 주세요."));
         }
 
         // Info row — description always present; email line + diag button only

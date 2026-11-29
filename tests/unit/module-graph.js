@@ -1,7 +1,7 @@
 // ── 페이지의 모듈 그래프 읽기 — 유닛 테스트가 함께 쓰는 공용 모듈 ──────────────
-// sw.test.js(오프라인 목록과 부팅 그래프)와 tsconfig.test.js(TypeScript의 모듈 판정)가 함께 쓴다. 사본을 두면 곧
-// 어긋나므로 한 벌만 둔다. 이름이 `*.test.js`가 아니라 테스트 러너는 이 파일을 직접 실행하지 않는다(harness.js,
-// docs-anchors.js와 같다). 경로는 사이트 기준 절대 경로(`/js/app.js`)로 다룬다.
+// sw.test.js(오프라인 목록과 부팅 그래프), tsconfig.test.js(TypeScript의 모듈 판정), screen-text.test.js(화면의 글에
+// 쓴 낫표)가 함께 쓴다. 사본을 두면 곧 어긋나므로 한 벌만 둔다. 이름이 `*.test.js`가 아니라 테스트 러너는 이 파일을
+// 직접 실행하지 않는다(harness.js, docs-anchors.js와 같다). 경로는 사이트 기준 절대 경로(`/js/app.js`)로 다룬다.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -15,13 +15,16 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 // not an edge; reading the raw text counted those, which could hide a computed specifier from invariant 5 (PR #355
 // review, 2026-10-18). A `/` starts a regex literal where an expression can start (after an operator, an opening
 // bracket or a keyword like `return`), else it divides — the usual heuristic; the "codeView" cases below pin it.
+// With `keepLiterals` the literal text stays and only comments are blanked — for checks on what the literals say
+// (screen-text.test.js), where a word in a comment must not count.
 const REGEX_AFTER_WORD = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await",
 ]);
 
-export function codeView(src) {
+export function codeView(src, { keepLiterals = false } = {}) {
   const out = src.split("");
   const blank = (from, to) => { for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " "; };
+  const blankText = keepLiterals ? () => {} : blank;   // the text of a string, template or regex literal
   const subs = [];   // brace depth at which each open template substitution `${` began
   let depth = 0;     // depth of { } in code
   let prev = "";     // the last code character that isn't white space
@@ -46,7 +49,7 @@ export function codeView(src) {
     if (c === '"' || c === "'") {
       let j = i + 1;
       while (j < src.length && src[j] !== c && src[j] !== "\n") j += src[j] === "\\" ? 2 : 1;
-      blank(i + 1, j);
+      blankText(i + 1, j);
       i = j + 1;
       prev = c;
       word = "";
@@ -57,7 +60,7 @@ export function codeView(src) {
       if (c === "}") subs.pop();
       let j = i + 1;
       while (j < src.length && src[j] !== "`" && !(src[j] === "$" && src[j + 1] === "{")) j += src[j] === "\\" ? 2 : 1;
-      blank(i + 1, j);
+      blankText(i + 1, j);
       if (src[j] === "$") {
         subs.push(depth);
         i = j + 2;
@@ -79,7 +82,7 @@ export function codeView(src) {
         j++;
       }
       if (src[j] === "/") {   // a regex literal — a line break first means it was a division after all
-        blank(i + 1, j);
+        blankText(i + 1, j);
         i = j + 1;
         prev = "/";
         word = "";

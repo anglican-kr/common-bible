@@ -318,7 +318,7 @@ def test_missing_chapter_shows_the_book_head(browser):
         page.evaluate("() => window.navigate('/john/99')")
         assert _failure(page) == {
             "title": "요한의 복음서에는 99장이 없습니다",
-            "subtitle": "「장 목록」을 눌러 다른 장을 골라 주세요.",
+            "subtitle": "‘장 목록’을 눌러 다른 장을 골라 주세요.",
             "action": "장 목록",
             "href": "/john",
         }
@@ -346,7 +346,7 @@ def test_missing_psalm_says_pyeon(browser):
         page.goto(f"{BASE}/ps/151")
         assert _failure(page) == {
             "title": "시편에는 151편이 없습니다",
-            "subtitle": "「편 목록」을 눌러 다른 편을 골라 주세요.",
+            "subtitle": "‘편 목록’을 눌러 다른 편을 골라 주세요.",
             "action": "편 목록",
             "href": "/ps",
         }
@@ -365,7 +365,7 @@ def test_unknown_path_shows_the_book_list_head(browser):
         page.evaluate("() => window.navigate('/xyz')")
         assert _failure(page) == {
             "title": "없는 주소입니다",
-            "subtitle": "「성서 목록」을 눌러 책을 골라 주세요.",
+            "subtitle": "‘성서 목록’을 눌러 책을 골라 주세요.",
             "action": "성서 목록",
             "href": "/",
         }
@@ -396,7 +396,7 @@ def test_no_such_page_in_a_book(browser, path):
         page.goto(f"{BASE}/{path}")
         assert _failure(page) == {
             "title": "없는 주소입니다",
-            "subtitle": "「장 목록」을 눌러 장을 골라 주세요.",
+            "subtitle": "‘장 목록’을 눌러 장을 골라 주세요.",
             "action": "장 목록",
             "href": "/john",
         }
@@ -417,7 +417,7 @@ def test_chapter_not_received_shows_reload(browser):
         page.evaluate("() => window.navigate('/john/4')")
         assert _failure(page) == {
             "title": "성서 자료를 불러오지 못했습니다",
-            "subtitle": "네트워크 연결을 확인한 뒤 「다시 불러오기」를 눌러 주세요.",
+            "subtitle": "네트워크 연결을 확인한 뒤 ‘다시 불러오기’를 눌러 주세요.",
             "action": "다시 불러오기",
             "href": None,
         }

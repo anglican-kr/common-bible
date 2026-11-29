@@ -350,7 +350,7 @@ def test_invalid_month_shows_notice_with_link_to_this_month(desktop_context):
     for bad in ("calendar/2026-13", "calendar/1500-01", "calendar/abc"):
         _open(page, bad)
         assert "잘못된 날짜입니다" in page.inner_text(".calendar")
-        assert page.inner_text(".empty-state-subtitle").endswith("「이번 달 캘린더」를 눌러 주세요.")
+        assert page.inner_text(".empty-state-subtitle").endswith("‘이번 달 캘린더’를 눌러 주세요.")
     link = page.locator(".state-action a")
     assert link.inner_text() == "이번 달 캘린더"
     assert link.bounding_box()["height"] >= 44
@@ -370,7 +370,7 @@ def test_preload_failure_shows_calendar_error(browser):
         page = ctx.new_page()
         _open(page, "calendar/2027-03")
         assert "교회력 자료를 불러오지 못했습니다" in page.inner_text(".calendar")
-        assert page.inner_text(".empty-state-subtitle") == "네트워크 연결을 확인한 뒤 「다시 불러오기」를 눌러 주세요."
+        assert page.inner_text(".empty-state-subtitle") == "네트워크 연결을 확인한 뒤 ‘다시 불러오기’를 눌러 주세요."
         assert page.locator(".cal-grid").count() == 0
         ctx.unroute("**/data/lectionary/sanctoral.json")
         page.locator(".state-action button").click()

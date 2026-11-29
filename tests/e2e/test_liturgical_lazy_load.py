@@ -193,7 +193,7 @@ def test_calendar_module_failure_shows_reload_that_recovers(browser):
         _calendar_tab(page).click()
         page.wait_for_selector(".calendar .empty-state-title", timeout=20_000)
         assert page.inner_text(".empty-state-title") == "교회력 자료를 불러오지 못했습니다"
-        assert page.inner_text(".empty-state-subtitle") == "네트워크 연결을 확인한 뒤 「다시 불러오기」를 눌러 주세요."
+        assert page.inner_text(".empty-state-subtitle") == "네트워크 연결을 확인한 뒤 ‘다시 불러오기’를 눌러 주세요."
         assert page.evaluate("() => document.getElementById('page-title').textContent") == "캘린더"
         assert page.evaluate("() => document.title").startswith("캘린더")
         page.wait_for_function("() => document.getElementById('audio-bar').hidden === true")

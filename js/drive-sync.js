@@ -146,13 +146,13 @@ const POLL_THROTTLE_MS = 15_000;
 function _redirectErrorMessage(reason) {
   switch (reason) {
     case "access_denied":
-      return "Google 인증이 취소되었습니다. 다시 시도하려면 \"연결\"을 눌러 주세요.";
+      return "Google 인증이 취소되었습니다. 다시 시도하려면 ‘연결’을 눌러 주세요.";
     case "state_expired":
-      return "인증 시간이 초과됐습니다. 다시 \"연결\"을 눌러 주세요.";
+      return "인증 시간이 초과됐습니다. 다시 ‘연결’을 눌러 주세요.";
     case "state_mismatch":
     case "no_state":
     case "bad_state":
-      return "보안 검증에 실패했습니다. 다시 \"연결\"을 눌러 주세요.";
+      return "보안 검증에 실패했습니다. 다시 ‘연결’을 눌러 주세요.";
     default:
       return "Google 인증에 실패했습니다. 잠시 후 다시 시도해 주세요.";
   }
