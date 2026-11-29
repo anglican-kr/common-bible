@@ -2142,7 +2142,7 @@ function renderLoading() {
 const RELOAD_LABEL = "다시 불러오기";
 const BOOK_LIST_LABEL = "성서 목록";
 // 자료나 화면 모듈을 받지 못했을 때의 부제. 캘린더, 전례독서, 성서 화면이 같다.
-const RELOAD_SUBTITLE = `네트워크 연결을 확인한 뒤 「${RELOAD_LABEL}」를 눌러 주세요.`;
+const RELOAD_SUBTITLE = `네트워크 연결을 확인한 뒤 ‘${RELOAD_LABEL}’를 눌러 주세요.`;
 
 /** @typedef {"no-page" | "no-chapter" | "load"} BibleFailureKind */
 
@@ -2168,7 +2168,7 @@ function bibleFailureText(kind, book, chapter) {
   if (!book) {
     return {
       message: "없는 주소입니다",
-      subtitle: `「${BOOK_LIST_LABEL}」을 눌러 책을 골라 주세요.`,
+      subtitle: `‘${BOOK_LIST_LABEL}’을 눌러 책을 골라 주세요.`,
       link: { label: BOOK_LIST_LABEL, href: "/" },
     };
   }
@@ -2179,11 +2179,11 @@ function bibleFailureText(kind, book, chapter) {
   if (kind === "no-chapter") {
     return {
       message: missingChapterText(book.id, book.name_ko, chapter ?? 0),
-      subtitle: `「${link.label}」을 눌러 다른 ${unitObject} 골라 주세요.`,
+      subtitle: `‘${link.label}’을 눌러 다른 ${unitObject} 골라 주세요.`,
       link,
     };
   }
-  return { message: "없는 주소입니다", subtitle: `「${link.label}」을 눌러 ${unitObject} 골라 주세요.`, link };
+  return { message: "없는 주소입니다", subtitle: `‘${link.label}’을 눌러 ${unitObject} 골라 주세요.`, link };
 }
 
 // 검색이 결과를 받지 못했을 때의 글(ADR-048 §6). 제목은 「성서 자료」, 「교회력 자료」와 같은 틀이고, 부제와 다음 행동 「다시 불러오기」는

@@ -1324,7 +1324,7 @@ async function loadSlotChapters(slots) {
  */
 function pickAnotherDate(message) {
   return renderLiturgicalFailure("lectionary", {
-    message, subtitle: `「${THIS_MONTH_LABEL}」를 눌러 다른 날짜를 골라 주세요.`, action: "this-month",
+    message, subtitle: `‘${THIS_MONTH_LABEL}’를 눌러 다른 날짜를 골라 주세요.`, action: "this-month",
   });
 }
 

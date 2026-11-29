@@ -1534,7 +1534,7 @@ test("bibleFailureText: 없는 장은 「요한의 복음서에는 99장이 없�
   const { bibleFailureText } = loadFailureText();
   assert.deepEqual(bibleFailureText("no-chapter", JOHN, 99), {
     message: "요한의 복음서에는 99장이 없습니다",
-    subtitle: "「장 목록」을 눌러 다른 장을 골라 주세요.",
+    subtitle: "‘장 목록’을 눌러 다른 장을 골라 주세요.",
     link: { label: "장 목록", href: "/john" },
   });
 });
@@ -1544,10 +1544,10 @@ test("bibleFailureText: 시편은 장 대신 편이다(chUnit — 장 선택 단
   const psalms = { id: "ps", name_ko: "시편" };
   assert.deepEqual(bibleFailureText("no-chapter", psalms, 151), {
     message: "시편에는 151편이 없습니다",
-    subtitle: "「편 목록」을 눌러 다른 편을 골라 주세요.",
+    subtitle: "‘편 목록’을 눌러 다른 편을 골라 주세요.",
     link: { label: "편 목록", href: "/ps" },
   });
-  assert.equal(bibleFailureText("no-page", psalms).subtitle, "「편 목록」을 눌러 편을 골라 주세요.");
+  assert.equal(bibleFailureText("no-page", psalms).subtitle, "‘편 목록’을 눌러 편을 골라 주세요.");
 });
 
 test("bibleFailureText: 송가는 「14번 송가가 없습니다」와 「송가 목록」이다(ADR-047 §3)", () => {
@@ -1555,17 +1555,17 @@ test("bibleFailureText: 송가는 「14번 송가가 없습니다」와 「송�
   const canticles = { id: "cant", name_ko: "성무일과 송가" };
   assert.deepEqual(bibleFailureText("no-chapter", canticles, 14), {
     message: "성무일과 송가에는 14번 송가가 없습니다",
-    subtitle: "「송가 목록」을 눌러 다른 송가를 골라 주세요.",
+    subtitle: "‘송가 목록’을 눌러 다른 송가를 골라 주세요.",
     link: { label: "송가 목록", href: "/cant" },
   });
-  assert.equal(bibleFailureText("no-page", canticles).subtitle, "「송가 목록」을 눌러 송가를 골라 주세요.");
+  assert.equal(bibleFailureText("no-page", canticles).subtitle, "‘송가 목록’을 눌러 송가를 골라 주세요.");
 });
 
 test("bibleFailureText: 책을 모르는 없는 주소(/xyz)는 「성서 목록」으로 보낸다", () => {
   const { bibleFailureText } = loadFailureText();
   assert.deepEqual(bibleFailureText("no-page", null), {
     message: "없는 주소입니다",
-    subtitle: "「성서 목록」을 눌러 책을 골라 주세요.",
+    subtitle: "‘성서 목록’을 눌러 책을 골라 주세요.",
     link: { label: "성서 목록", href: "/" },
   });
 });
@@ -1574,14 +1574,14 @@ test("bibleFailureText: 책은 있고 그 뒤가 없는 주소(/john/abc · 머�
   const { bibleFailureText } = loadFailureText();
   assert.deepEqual(bibleFailureText("no-page", JOHN), {
     message: "없는 주소입니다",
-    subtitle: "「장 목록」을 눌러 장을 골라 주세요.",
+    subtitle: "‘장 목록’을 눌러 장을 골라 주세요.",
     link: { label: "장 목록", href: "/john" },
   });
 });
 
 test("bibleFailureText: 자료를 받지 못하면 링크 없이 「다시 불러오기」 — 부제는 캘린더 · 전례독서와 같은 글이다", () => {
   const { bibleFailureText, RELOAD_SUBTITLE } = loadFailureText();
-  assert.equal(RELOAD_SUBTITLE, "네트워크 연결을 확인한 뒤 「다시 불러오기」를 눌러 주세요.");
+  assert.equal(RELOAD_SUBTITLE, "네트워크 연결을 확인한 뒤 ‘다시 불러오기’를 눌러 주세요.");
   for (const book of [JOHN, null]) {
     assert.deepEqual(bibleFailureText("load", book), {
       message: "성서 자료를 불러오지 못했습니다",
@@ -1595,7 +1595,7 @@ test("SEARCH_FAILURE_TEXT: 검색이 결과를 받지 못하면 「검색 자료
   const { SEARCH_FAILURE_TEXT, RELOAD_SUBTITLE } = loadFailureText();
   assert.deepEqual(SEARCH_FAILURE_TEXT, {
     message: "검색 자료를 불러오지 못했습니다",
-    subtitle: "네트워크 연결을 확인한 뒤 「다시 불러오기」를 눌러 주세요.",
+    subtitle: "네트워크 연결을 확인한 뒤 ‘다시 불러오기’를 눌러 주세요.",
   });
   assert.equal(SEARCH_FAILURE_TEXT.subtitle, RELOAD_SUBTITLE);
 });

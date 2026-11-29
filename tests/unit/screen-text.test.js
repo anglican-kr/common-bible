@@ -1,0 +1,60 @@
+// ── 화면의 글에는 낫표를 쓰지 않는다 ─────────────────────────────────────────
+// Run with: node --test tests/unit/screen-text.test.js
+//
+// 낫표(「」, 『』)는 개발 문서와 코드 주석이 인용과 화면의 글자를 묶는 표기다. 앱 화면의 글에서는 단추와 메뉴 이름을
+// 작은따옴표(‘다시 불러오기’)로, 화면의 문장과 책 이름을 큰따옴표로 묶는다(docs/writing.md pitfalls §29와 「릴리스 노트」,
+// 사용자 결정 2026-11-30). 화면의 글은 js/의 문자열과 index.html의 글자에서 나오므로, 주석을 뺀 나머지에 낫표가
+// 없는지 본다. 화면에 나오지 않는 문자열(기록, 오류 이름)도 함께 걸리지만, 그런 문자열에 낫표를 쓸 까닭이 없다.
+//
+// 주석과 문자열을 구분하는 코드는 sw.test.js, tsconfig.test.js와 함께 쓰는 module-graph.js의 codeView다.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { codeView, listJsFiles } from "./module-graph.js";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+
+const CORNER_BRACKETS = /[「」『』]/;
+
+// Lines of `text` that hold a corner bracket, as "file:line: text".
+const cornerLines = (file, text) => text.split("\n").flatMap((line, i) =>
+  CORNER_BRACKETS.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : []);
+
+// The site's scripts: everything under js/ and the scripts at the root (the service worker and its version).
+const SCRIPTS = [
+  ...listJsFiles("js"),
+  ...fs.readdirSync(REPO_ROOT).filter((name) => name.endsWith(".js")),
+].sort();
+
+// HTML comments blanked at the same line breaks, so a reported line is the file's line.
+const withoutHtmlComments = (html) => html.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, " "));
+
+test("codeView(keepLiterals): 주석만 지우고 문자열, 템플릿, 정규식의 글자는 남긴다", () => {
+  const src = [
+    'const a = "「가」"; // 「나」',
+    "/* 「다」",
+    "   「라」 */ const b = `「마」${c /* 「바」 */}「사」`;",
+    "const d = '「아」', e = /「자」/;",
+  ].join("\n");
+  const view = codeView(src, { keepLiterals: true });
+  assert.equal(view.length, src.length);
+  assert.deepEqual(view.match(/[가-힣]/g), ["가", "마", "사", "아", "자"]);
+  // 기본 보기는 문자열의 글자도 지운다. 두 보기가 같아지면 아래 검사가 아무것도 보지 않는다
+  assert.equal(codeView(src).match(/[가-힣]/g), null);
+});
+
+test("화면의 글: js/와 루트의 스크립트는 주석 밖에 낫표가 없다", () => {
+  assert.ok(SCRIPTS.includes("js/app/views.js") && SCRIPTS.includes("sw.js"), "스크립트 목록을 읽지 못했다");
+  const found = SCRIPTS.flatMap((file) => cornerLines(file, codeView(read(file), { keepLiterals: true })));
+  assert.deepEqual(found, [], "화면의 글에서 단추와 메뉴 이름은 작은따옴표(‘ ’)로 묶는다");
+});
+
+test("화면의 글: index.html은 주석 밖에 낫표가 없다", () => {
+  const html = read("index.html");
+  assert.match(html, /<!--[\s\S]*?[「『][\s\S]*?-->/, "index.html의 주석에 낫표가 없으면 이 검사가 주석을 빼고 보는지 알 수 없다");
+  assert.deepEqual(cornerLines("index.html", withoutHtmlComments(html)), [], "화면의 글에서 단추와 메뉴 이름은 작은따옴표(‘ ’)로 묶는다");
+});
