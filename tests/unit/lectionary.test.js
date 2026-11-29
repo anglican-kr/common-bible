@@ -1619,6 +1619,11 @@ test("lectionaryTabs: 감사성찬례는 그날의 주소 그대로이고, 아�
   const today = ctx.lectionaryTabs("/lectionary", "evening");
   same(today.map((t) => t.href), ["/lectionary", "/lectionary?office=morning", "/lectionary?office=evening"]);
   same(today.map((t) => t.active), [false, false, true]);
+  // 고른 감사성찬례 탭은 이 화면의 주소라 다시 눌러도 고른 전례일과 트랙이 그대로다. 다른 탭에서는 쿼리 없는 그날의 주소다
+  const here = "/lectionary/2026-11-22?obs=x&track=2";
+  same(ctx.lectionaryTabs("/lectionary/2026-11-22", null, here).map((t) => t.href),
+    [here, "/lectionary/2026-11-22?office=morning", "/lectionary/2026-11-22?office=evening"]);
+  assert.strictEqual(ctx.lectionaryTabs("/lectionary/2026-11-22", "morning", here)[0].href, "/lectionary/2026-11-22");
 });
 
 test("stepHref: 아침기도와 저녁기도 탭에서는 날을 옮겨도 같은 탭이다", () => {

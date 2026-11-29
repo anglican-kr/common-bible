@@ -2241,7 +2241,7 @@ async function renderListView(param, today, isStale) {
   try {
     // 성무일과 독서 표는 감사성찬례 독서 묶음과 함께 받는다. 그 표만 받지 못하면 줄에서 아침기도와 저녁기도만 뺀다(ADR-056 §5). 개편 전에
     // 오프라인 저장을 마친 기기에는 이 표가 없어, 실패로 두면 통신 없이 열리던 목록이 열리지 않는다
-    await Promise.all([preloadCalendar(), preloadLectionary(), preloadOffice().catch(() => null)]);
+    await Promise.all([preloadCalendar(), preloadLectionary(), preloadOffice().catch((err) => { console.error(err); return null; })]);
   } catch (err) {
     if (isStale()) return PAGE_TITLE;
     console.error(err);

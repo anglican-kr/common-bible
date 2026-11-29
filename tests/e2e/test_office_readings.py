@@ -124,6 +124,33 @@ def test_pressed_tab_is_marked_before_its_body_arrives(mobile_context):
     assert [t[2] for t in _tabs(page)] == [None, None, "page"]
 
 
+def test_pressing_the_chosen_eucharist_tab_keeps_the_chosen_day(mobile_context):
+    """고른 감사성찬례 탭은 이 화면의 주소라, 다시 눌러도 고른 전례일이 그대로이고 방문 기록이 늘지 않는다. 다른 탭으로 가면 고른 것은 주소에
+    남지 않고, 뒤로 가기가 고른 화면으로 돌아온다."""
+    page = mobile_context.new_page()
+    _open(page, "lectionary/2026-08-09")
+    page.locator(".lect-choice", has_text="주의 변모").click()
+    page.wait_for_url("**/lectionary/2026-08-09?obs=*")
+    page.wait_for_function("() => document.querySelector('.lect-day')?.textContent.includes('주의 변모')")
+    here = page.evaluate("location.pathname + location.search")
+    assert _tabs(page)[0][1:] == [here, "page"]
+    count = page.evaluate("history.length")
+    press_center(page, "#lect-tabs-slot .lect-tab[aria-current='page']")
+    page.wait_for_timeout(500)
+    assert page.evaluate("location.pathname + location.search") == here
+    assert page.evaluate("history.length") == count
+    assert "주의 변모" in page.inner_text(".lect-day")
+    assert page.evaluate("document.activeElement.dataset.focusKey") == "tab:eucharist"
+    press_center(page, "#lect-tabs-slot .lect-tab[href$='office=morning']")
+    page.wait_for_url(f"{BASE}/lectionary/2026-08-09?office=morning")
+    page.wait_for_selector(".lect-reading .verse")
+    assert _tabs(page)[0][1] == "/lectionary/2026-08-09"
+    page.go_back()
+    page.wait_for_url(f"{BASE}{here}")
+    page.wait_for_selector(".lect-collects")
+    assert "주의 변모" in page.inner_text(".lect-day")
+
+
 def test_tabs_stay_visible_while_scrolling_and_a_new_tab_starts_from_the_top(mobile_context):
     """탭 줄은 스크롤해도 상단 바에 보인다. 읽던 자리에서 다른 탭을 누르면 새 탭은 맨 위부터다."""
     page = mobile_context.new_page()
@@ -338,6 +365,8 @@ def test_office_tab_says_so_when_only_its_table_fails(mobile_context):
     page.route(OFFICE_TABLE, lambda route: route.abort())
     _open(page, "lectionary/2026-11-26?office=evening")
     assert page.inner_text(".empty-state-title") == "성무일과 독서를 불러오지 못했습니다"
+    # 화면 낭독기에도 받지 못한 것을 함께 알린다. 그날의 이름만 들리면 성공한 화면과 구별되지 않는다
+    page.wait_for_function("() => document.getElementById('a11y-announce').textContent.endsWith('저녁기도 — 성무일과 독서를 불러오지 못했습니다')")
     assert page.inner_text(".state-action button") == "다시 불러오기"
     assert [t[2] for t in _tabs(page)] == [None, None, "page"]
     assert page.inner_text(".lect-day") == "연중 34주 목요일"

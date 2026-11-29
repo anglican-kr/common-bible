@@ -925,12 +925,13 @@ function stepHref(date, n, office = null) {
 /**
  * 세 탭의 링크(ADR-060 §1). `path`는 그날의 전례독서 주소이고 오늘은 날짜 없이 `/lectionary`다. 감사성찬례는 그 주소 그대로라 이미 공유된 주소가
  * 감사성찬례를 연다. 탭을 바꾸면 감사성찬례 탭에서 고른 전례일과 독서 세트는 주소에 남기지 않고, 뒤로 가기가 그 화면으로 돌아간다.
- * @param {string} path @param {"morning" | "evening" | null} active
+ * 고른 감사성찬례 탭은 `here`(이 화면의 주소, 고른 전례일과 독서 세트가 든 쿼리까지)로 가서, 다시 눌러도 고른 것이 그대로다.
+ * @param {string} path @param {"morning" | "evening" | null} active @param {string} [here]
  * @returns {LectionaryTab[]}
  */
-function lectionaryTabs(path, active) {
+function lectionaryTabs(path, active, here = path) {
   return [
-    { key: "eucharist", name: EUCHARIST_NAME, href: path, active: active === null },
+    { key: "eucharist", name: EUCHARIST_NAME, href: active === null ? here : path, active: active === null },
     ...(/** @type {const} */ (["morning", "evening"])).map((key) => ({ key, name: OFFICE_NAME[key], href: `${path}?office=${key}`, active: active === key })),
   ];
 }
@@ -2445,7 +2446,8 @@ function commitOffice(o, tabs, chapters) {
   }
   $app.appendChild(root);
   if (fromTop && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
-  announce(`${dateLabel(o.date)} — ${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}`);
+  // 받지 못했으면 안 된 것도 함께 읽힌다. 제목만 들리면 성공한 화면과 귀로 구별되지 않는다(views.js `commitFailure`와 같다)
+  announce(`${dateLabel(o.date)} — ${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}${o.loaded ? "" : ` — ${OFFICE_LOAD_FAILURE}`}`);
 }
 
 /**
@@ -2565,7 +2567,8 @@ async function renderLectionaryView(parsed) {
   markTab(office ?? "eucharist");
   // 성무일과 독서 표는 감사성찬례 독서 묶음과 따로 받는다(ADR-056 §5). 그 탭을 열었으면 기다리고, 받지 못하면 그 탭에 받지 못했다고 적는다.
   // 감사성찬례 탭에서는 기다리지 않고 미리 받아 두어, 탭을 바꿀 때 바로 그린다
-  const officeReady = preloadOffice().then(() => true, () => false);
+  // 받지 못한 까닭(통신, 전례일 id가 없는 옛 표)은 콘솔에 남긴다. 화면은 그 탭에 받지 못했다고만 적는다
+  const officeReady = preloadOffice().then(() => true, (err) => { console.error(err); return false; });
   try {
     await Promise.all([preloadCalendar(), preloadLectionary()]);
   } catch (err) {
@@ -2582,7 +2585,7 @@ async function renderLectionaryView(parsed) {
   const resolved = resolveDate(date);
   if (!resolved) return pickAnotherDate("이 날짜는 교회력에 없습니다");
   // 오늘의 주소에는 날짜가 없다. 탭도 그 주소에 붙여, 다음 날 다시 열면 그날의 같은 탭이다
-  const tabs = lectionaryTabs(parsed.date ? `/lectionary/${date}` : "/lectionary", office);
+  const base = parsed.date ? `/lectionary/${date}` : "/lectionary";
   if (office) {
     const loaded = await officeReady;
     if (isStale()) return PAGE_TITLE;
@@ -2593,7 +2596,7 @@ async function renderLectionaryView(parsed) {
     const pieces = tab.readings.flatMap((r) => [r, ...(r.or || [])]);
     const officeChapters = await loadSlotChapters(pieces);
     if (isStale()) return PAGE_TITLE;
-    commitOffice(tab, tabs, officeChapters);
+    commitOffice(tab, lectionaryTabs(base, office), officeChapters);
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
   }
   const model = lectionaryModelOf(resolved, parsed);
@@ -2601,14 +2604,13 @@ async function renderLectionaryView(parsed) {
 
   const chapters = await loadSlotChapters(model.slots);
   if (isStale()) return PAGE_TITLE;
-  commit(model, tabs, chapters);
   // 트랙이 있는 날은 고른 트랙(URL > 기억 > 1)을 지금 history 항목에 적는다 — 이 항목의 화면이 나중에 기억이 바뀌어도
   // 그대로 돌아오고(뒤로 가기), 공유한 주소가 받는 사람의 기억과 무관하게 같은 화면이며, 스크롤 기억(ADR-031 — 경로
   // 키)도 이 주소로 잡힌다. route() 의 onRouteEnd 가 이 뒤에 지금 경로를 읽는다(자체 리뷰 2026-10-13).
-  if (model.tracks.length > 1 && model.track) {
-    const search = withTrack(location.search, model.track);
-    if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);
-  }
+  const search = model.tracks.length > 1 && model.track ? withTrack(location.search, model.track) : location.search;
+  // 고른 감사성찬례 탭은 이 화면의 주소다. 다시 눌러도 고른 전례일과 독서 세트, 트랙이 그대로이고 방문 기록이 늘지 않는다(코드 리뷰 2026-11-30)
+  commit(model, lectionaryTabs(base, null, location.pathname + search), chapters);
+  if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);
   // 문서 제목도 머리처럼 고른 전례일의 이름이다(2026-11-04, buildHeader). 다만 소속교회의 축성일과 세례명 줄이면 「전례독서」뿐이다. 문서 제목은
   // Google Analytics의 방문 기록(`page_title`)으로 나가므로 교회 이름과 세례명을 싣지 않는다(ADR-041 §8)
   if (model.privateSelection) return PAGE_TITLE;
