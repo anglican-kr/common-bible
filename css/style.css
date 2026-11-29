@@ -179,8 +179,9 @@
      큰 폰트에서는 rem 으로 함께 커진다(§8). 고정 px --touch-target 과 달리 rem
      스케일. .title-back-btn, .title-bookmark-btn, #cite-sheet-back이 쓰고, 인용 시트의 「닫기」는 높이만 같게 둔다. */
   --icon-btn-touch: 2.45rem;
-  /* 상단 바 아이콘의 그림 크기(24칸 그림). 뒤로, 북마크, 더 보기, 설정, ‹ ›, 「오늘」, 보기 전환과 달력 단추가 모두 이 크기다. 단추 상자는
-     그대로라 상단 바의 높이는 바뀌지 않는다. 탭 바 아이콘보다 한 단계 작다(사용자 결정 2026-11-29. 그전에는 1.45rem).
+  /* 상단 바 아이콘의 그림 크기(24칸 그림). 뒤로, 북마크, 더 보기, 설정, ‹ ›, 「오늘」, 보기 전환과 달력 단추가 모두 이 크기다. 작은 화면의
+     단추 상자는 그대로다. 큰 화면의 설정 단추는 그림에 여백을 더한 크기라 함께 커지지만(글자 24px에서 40px이 47px) 검색창보다 낮아 상단 바의
+     높이는 그대로다. 탭 바 아이콘보다 한 단계 작다(사용자 결정 2026-11-29. 그전에는 1.45rem).
      --bar-stroke는 선 그림 아이콘의 선 굵기(24칸 단위)이고 탭 바 아이콘과 화면에서 같은 굵기다(사용자 결정 2026-11-29. 그전에는 2).
      탭 바는 1.7rem 그림의 24칸에서 1.8칸이라 1.8 × 1.7 / 1.75 ≈ 1.75다. 그림 크기를 바꾸면 이 값도 다시 셈한다 */
   --bar-icon: 1.75rem;
@@ -6338,14 +6339,23 @@ html.cite-sheet-open {
   }
 
   /* 오른쪽 끝 단추의 그림이 제목의 왼쪽 끝과 같은 여백에서 끝나게 단추를 그만큼 바깥으로 민다(사용자 결정 2026-11-28). 그림(--bar-icon, 24칸)은 단추
-     가운데에 있고 24칸의 4.5칸 안쪽에서 시작하며 선 굵기(--bar-stroke)의 절반이 그 밖에 그려진다. 누르는 영역은 그대로이고 상단 바의 바깥 여백(16px)으로
-     넓어진다. --bar-icon-shift는 44px 단추(날짜 이동 줄), --bar-icon-shift-sm은 2.45rem 단추(북마크, 안내, 더 보기)의 것이다 */
+     가운데에 있다. 누르는 영역은 그대로이고 상단 바의 바깥 여백(16px)으로 넓어진다.
+     --bar-icon-shift는 44px 단추(날짜 이동 줄)의 것이다. 맨 오른쪽의 달력 그림은 24칸의 4.5칸 안쪽에서 끝나고 선 굵기(--bar-stroke)의 절반이 그 밖에
+     그려진다. --bar-icon-shift-sm은 2.45rem 단추(북마크, 안내, 더 보기)의 것이다. 이 그림들은 채운 그림이라 선이 없고, 북마크는 4칸, 더 보기의 점은
+     4.4칸 안쪽에서 끝난다. 북마크에 맞춘다(--bar-glyph-inset-fill). 선 굵기를 바꾸어도 움직이지 않는다 */
   #app-header {
     --bar-glyph-inset: calc(var(--bar-icon) * (4.5 - var(--bar-stroke) / 2) / 24);
+    --bar-glyph-inset-fill: calc(var(--bar-icon) * 4 / 24);
     --bar-icon-shift: calc((var(--touch-target) - var(--bar-icon)) / 2 + var(--bar-glyph-inset));
-    --bar-icon-shift-sm: calc((var(--icon-btn-touch) - var(--bar-icon)) / 2 + var(--bar-glyph-inset));
+    --bar-icon-shift-sm: calc((var(--icon-btn-touch) - var(--bar-icon)) / 2 + var(--bar-glyph-inset-fill));
   }
-  .lect-bar-end { margin-inline-end: calc(-1 * var(--bar-icon-shift)); }
+  /* 그림을 1.75rem으로 키우면서(2026-11-29) 맨 오른쪽 그림이 단추 안에서 0.1rem쯤 오른쪽으로 가 단추를 그만큼 덜 민다. ‹의 누르는 영역이 날짜 칸과
+     그만큼 겹쳐 날짜 칸의 폭을 그전과 같게 둔다. 날짜 칸은 누르는 곳이 아니고 ‹ 그림은 단추의 왼쪽 끝에서 15px 넘게 안쪽에 있어 글자를 덮지 않는다.
+     겹치지 않으면 글자 24px의 폭 320px에서 「12월 28일」의 글씨가 한 단계 줄었다 */
+  .lect-bar-end {
+    margin-inline-start: -0.1rem;
+    margin-inline-end: calc(-1 * var(--bar-icon-shift));
+  }
   #page-title > .title-bookmark-btn,
   #page-title > .title-actions { right: calc(-1 * var(--bar-icon-shift-sm)); }
   /* 「전체 선택」은 글자 단추라 안쪽 여백만큼 민다 */

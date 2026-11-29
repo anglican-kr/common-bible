@@ -46,6 +46,13 @@ GLYPH_RIGHT = """(sel) => {
   return m.a * (box.x + box.width + stroke / 2) + m.e;
 }"""
 
+# 선 그림 단추(‹ 등) 안의 그림의 왼쪽 끝 — 도형의 끝에서 선 굵기의 절반을 뺀다
+GLYPH_LEFT = """(sel) => {
+  const g = document.querySelector(sel).querySelector('svg');
+  const shape = g.querySelector('path') ?? g;
+  return g.getScreenCTM().a * (g.getBBox().x - parseFloat(getComputedStyle(shape).strokeWidth) / 2) + g.getScreenCTM().e;
+}"""
+
 # 날짜 이동 줄의 보이는 달이나 날짜 — 표기 셋 가운데 보이는 것
 SHOWN_DATE = """() => {
   const len = [...document.querySelectorAll('#page-title .fit-len')].find((e) => e.getClientRects().length);
@@ -142,8 +149,12 @@ def test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right(browser)
         assert [c["kind"] for c in controls] == ["prev", "next", "today", "calendar"], path
         assert all(a["right"] <= b["left"] + 0.5 for a, b in zip(controls, controls[1:])), path
         assert abs(page.evaluate(GLYPH_RIGHT, "#page-title .cal-picker-trigger") - right) <= 1.5, path
-        # 글자 칸은 단추 앞에서 끝난다
-        assert _box(page, "#page-title > .lect-bar-title")["right"] <= controls[0]["left"] + 0.5, path
+        # 글자 칸은 ‹의 누르는 영역과 0.1rem만 겹치고(그림을 키우며 줄어든 칸의 폭을 되찾는다, 사용자 결정 2026-11-29) ‹ 그림보다 8px 넘게 앞에서
+        # 끝난다
+        cell = _box(page, "#page-title > .lect-bar-title")["right"]
+        rem = page.evaluate("() => parseFloat(getComputedStyle(document.documentElement).fontSize)")
+        assert abs(cell - controls[0]["left"] - 0.1 * rem) <= 0.5, path
+        assert cell + 8 <= page.evaluate(GLYPH_LEFT, "#page-title > .lect-bar-end > a.lect-datenav-btn"), path
         seen.append(controls)
     assert seen[0] == seen[1]
     ctx.close()
@@ -153,8 +164,7 @@ def test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right(browser)
     (390, "/lectionary/2027-01-02", ".lect-day", "2027년 1월 2일"),
     (320, "/lectionary/2027-01-02", ".lect-day", "1월 2일"),
     (390, "/calendar/list/2027-01-15", ".cal-list .cal-row", "2027년 1월"),
-    # 상단 바 아이콘을 키운 뒤로(2026-11-29) 오른쪽 끝 단추를 덜 밀어 글자 칸이 1.8px 좁다. 320px에서 「2027년 12월」이 들어가지 않는다
-    (320, "/calendar/list/2027-01-15", ".cal-list .cal-row", "27년 1월"),
+    (320, "/calendar/list/2027-01-15", ".cal-list .cal-row", "2027년 1월"),
 ])
 def test_date_length_follows_the_width(browser, width, path, ready, shown):
     """③ 들어가는 가장 긴 표기를 보인다. 스크린 리더는 전체를 읽는다(ADR-062 §4)."""
@@ -165,13 +175,13 @@ def test_date_length_follows_the_width(browser, width, path, ready, shown):
     full = "2027년 1월 2일 (토)" if "lectionary" in path else "2027년 1월"
     assert page.locator("#page-title .lect-date .sr-only").text_content() == full
     assert page.locator("#page-title .cal-picker-trigger").get_attribute("aria-label").startswith(full)
-    # 한 줄이고 단추 앞에서 끝난다
+    # 한 줄이고 날짜 칸 안에서 끝난다. 칸은 ‹ 그림 앞에서 끝난다(`test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right`)
     text = page.evaluate(
         """() => { const e = [...document.querySelectorAll('#page-title .fit-len')].find((x) => x.getClientRects().length);
             return { rects: e.getClientRects().length, right: e.getBoundingClientRect().right }; }"""
     )
     assert text["rects"] == 1
-    assert text["right"] <= _box(page, "#page-title > .lect-bar-end")["left"] + 0.5
+    assert text["right"] <= _box(page, "#page-title > .lect-bar-title")["right"] + 0.5
     ctx.close()
 
 
@@ -185,16 +195,20 @@ def test_date_length_is_chosen_by_the_longest_date(browser):
     ctx.close()
 
 
-# 2026-11-28에 잰 폭이다. 글자 24px의 「12월 28일」은 폭 320px에는 들어가고, 318-305px에서 한 단계, 300px에서 두 단계를 줄인다
-@pytest.mark.parametrize("width, step", [(310, "title-shrink-1"), (300, "title-shrink-2")])
+# 2026-11-29에 다시 잰 폭이다. 글자 24px의 「12월 28일」은 폭 320px에는 들어가고, 319-305px에서 한 단계, 304-296px에서 두 단계를 줄인다.
+# 320px은 상단 바 아이콘을 키운 뒤에도(2026-11-29) 줄이지 않는다. ‹가 날짜 칸과 겹치지 않으면 한 단계 줄였다
+@pytest.mark.parametrize("width, step", [(320, None), (310, "title-shrink-1"), (300, "title-shrink-2")])
 def test_date_shrinks_its_font_when_even_the_shortest_length_does_not_fit(browser, width, step):
-    """③ 글자 24px에서 폭 320px보다 좁으면 「12월 28일」도 들어가지 않아 장 제목처럼 제목 글씨를 한 단계씩 줄인다. 잘리지 않는다."""
+    """③ 글자 24px에서 폭 320px은 「12월 28일」이 그대로 들어가고, 그보다 좁으면 장 제목처럼 제목 글씨를 한 단계씩 줄인다. 잘리지 않는다."""
     ctx = _context(browser, width=width, height=568, font=24)
     page = ctx.new_page()
     _open(page, "/lectionary/2027-12-28", ".lect-day")
     assert page.evaluate(SHOWN_DATE) == "12월 28일"
     classes = page.evaluate("() => [...document.getElementById('page-title').classList]")
-    assert step in classes, classes
+    if step:
+        assert step in classes, classes
+    else:
+        assert not [c for c in classes if c.startswith("title-shrink")], classes
     date = page.evaluate(
         """() => { const e = [...document.querySelectorAll('#page-title .fit-len')].find((x) => x.getClientRects().length);
             const cell = e.closest('.lect-date'); return { right: e.getBoundingClientRect().right, cell: cell.getBoundingClientRect().right,

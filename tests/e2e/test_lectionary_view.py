@@ -1816,7 +1816,9 @@ def test_gospel_copy_bridges_verse_numbers_absent_in_translation(desktop_context
 # ── ⑧ 머리의 날짜 이동 줄 · 본문 색(사용자 결정 2026-11-03) ──
 
 def _title_date(page):
-    """머리에 보이는 날짜 글자(표기 셋 가운데 보이는 것, ADR-062 §4)와 「오늘」, 앞뒤 단추, 달력 단추의 자리. `start`는 상단 바의 글이 시작하는 자리다."""
+    """머리에 보이는 날짜 글자(표기 셋 가운데 보이는 것, ADR-062 §4)와 「오늘」, 앞뒤 단추, 달력 단추의 자리. `start`는 상단 바의 글이 시작하는 자리다.
+    `cell`은 날짜 칸의 오른쪽 끝이다. 칸은 ‹의 누르는 영역과 0.1rem 겹치므로(2026-11-29) 글자는 ‹ 단추가 아니라 칸 안에서 끝나는지 본다. 칸이 ‹
+    그림 앞에서 끝나는 것은 `test_small_top_bar.py`가 본다."""
     return page.evaluate("""() => {
       const r = (s) => document.querySelector(s).getBoundingClientRect();
       const title = document.getElementById('page-title');
@@ -1825,7 +1827,7 @@ def _title_date(page):
       return { text: shown.textContent, left: d.left, right: d.right, top: d.top, bottom: d.bottom, lines: shown.getClientRects().length,
                start: title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft),
                todayLeft: t.left, todayRight: t.right, todayMid: (t.top + t.bottom) / 2,
-               prev: r("#page-title a.lect-datenav-btn[aria-label='전날']").left,
+               prev: r("#page-title a.lect-datenav-btn[aria-label='전날']").left, cell: r('#page-title > .lect-bar-title').right,
                next: r("#page-title a.lect-datenav-btn[aria-label='다음날']").right,
                view: r('#page-title .title-view-btn').left,
                height: r('#page-title').height, scrollWidth: document.documentElement.scrollWidth };
@@ -1866,7 +1868,7 @@ def test_title_row_is_the_date_nav_with_the_date_at_the_left(mobile_context):
         page.wait_for_timeout(100)
         state = _title_date(page)
         assert abs(state["left"] - state["start"]) <= 1, (width, state)   # 날짜는 왼쪽에서 시작한다
-        assert state["right"] <= state["prev"] + 0.5 and state["next"] <= state["todayLeft"] + 0.5, (width, state)
+        assert state["right"] <= state["cell"] + 0.5 and state["next"] <= state["todayLeft"] + 0.5, (width, state)
         assert state["todayRight"] <= state["view"] + 0.5, (width, state)
     _open(page, "lectionary/2027-01-02")   # 달과 날 앞에 0을 붙이지 않는다
     assert _title_date(page)["text"] == "2027년 1월 2일"
@@ -1939,7 +1941,7 @@ def test_title_date_stays_on_one_line_with_the_largest_font_on_320px(mobile_cont
     page.wait_for_timeout(300)   # 제목 줄의 크기 감시가 다시 잰다
     state = _title_date(page)
     assert state["text"] == "12월 30일" and state["lines"] == 1, state
-    assert state["right"] <= state["prev"] + 0.5, state   # 날짜가 ‹ 와 겹치지 않는다
+    assert state["right"] <= state["cell"] + 0.5, state   # 날짜가 칸 안에 있어 ‹ 그림과 겹치지 않는다
     assert state["next"] <= state["todayLeft"] + 0.5 and state["todayRight"] <= state["view"] + 0.5, state   # 단추끼리 겹치지 않는다
     assert state["top"] <= state["todayMid"] <= state["bottom"], state   # 「오늘」은 날짜와 같은 줄
     assert state["scrollWidth"] == 320, state
