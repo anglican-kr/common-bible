@@ -2,6 +2,7 @@
 date: 2026-11-29
 branch: feat/office-readings
 title: "feat: 성무일과 독서를 전례독서의 탭과 캘린더 목록에"
+pr: 704
 ---
 
 ## 요약
