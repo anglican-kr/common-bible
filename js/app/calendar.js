@@ -649,12 +649,15 @@ function keyScrollDir(e) {
  *   돌리기 직전의 자리다. 끝에서 재면 그 스크롤이 끝나기 전에 아래로 돌린 휠을 위로 돌린 것으로 본다. 주지 않으면 `from`이다
  * @param {number} [known]  입력이 알려 준 움직인 쪽(아래 1, 위 -1). 휠의 방향과 화살표, Page 키가 그렇다. 있으면 스크롤 값으로 재지 않는다.
  *   맞추는 스크롤이 위로 가는 순간에 아래로 돌린 휠이 오면, 스크롤 값은 그 스크롤이 움직인 쪽(위)을 가리킨다. 그대로 재면 휠을 아래로 돌리는데 목록이
- *   한 줄씩 위로 간다(줄이 길수록 맞추는 스크롤이 길어 자주 겹친다, 2026-11-29)
+ *   한 줄씩 위로 간다(줄이 길수록 맞추는 스크롤이 길어 자주 겹친다, 2026-11-29).
+ *   다만 화면이 움직이기 전의 자리에서 그 반대쪽에 와 있고 스크롤 값도 반대쪽으로 움직였으면 스크롤 값을 따른다. 이어진 스크롤 하나에서 이것은
+ *   마지막 입력의 방향뿐이다. 아래로 여러 줄 내린 끝에 조금 되돌렸을 때 이것만 보면 움직이기 전의 자리보다 위의 줄로 돌아간다(코드 리뷰 2026-11-29)
  * @returns {number | null}  맞출 스크롤 값. 이미 맞았으면 null
  */
 function listSnapOf(stops, at, from, toward = from, known = 0) {
-  const dir = from === null ? 0
-    : known || (toward !== null && Math.abs(at - toward) > LIST_SNAP_SLACK_PX ? Math.sign(at - toward) : 0);
+  const measured = toward !== null && Math.abs(at - toward) > LIST_SNAP_SLACK_PX ? Math.sign(at - toward) : 0;
+  const reversed = known !== 0 && from !== null && (at - from) * known < -LIST_SNAP_SLACK_PX && measured === -known;
+  const dir = from === null ? 0 : (known && !reversed ? known : measured);
   const ahead = dir && from !== null ? stops.filter((s) => (s - from) * dir > LIST_SNAP_SLACK_PX) : stops;
   /** @type {number | null} */
   let best = null;

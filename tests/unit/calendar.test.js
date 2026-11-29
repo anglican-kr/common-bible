@@ -684,7 +684,7 @@ test("listSnapOf: 맞추는 스크롤(끝 1120)을 1060에서 끊은 휠은 끊�
   assert.strictEqual(ctx.listSnapOf(stops, 1020, 1120, 1060), 1000);   // 위로 돌렸으면 위 줄이다
 });
 
-test("listSnapOf: 휠이나 키가 알려 준 쪽이 있으면 스크롤 값으로 재지 않는다", () => {
+test("listSnapOf: 휠이나 키가 알려 준 쪽이 있으면 스크롤 값으로 재지 않는다. 화면이 움직이기 전 자리의 반대쪽에 와 있고 스크롤 값도 반대쪽으로 움직였을 때만 스크롤 값을 따른다", () => {
   const stops = [0, 1000, 1120, 1265, 1400, 5000];
   // 맞추는 스크롤이 1160에서 1120으로 올라가 끝난 순간에 아래로 돌린 휠이 왔다. 스크롤 값은 위로 움직였지만(1125 → 1120) 다음 줄로 간다
   assert.strictEqual(ctx.listSnapOf(stops, 1120, 1120, 1125, 1), 1265);
@@ -697,6 +697,17 @@ test("listSnapOf: 휠이나 키가 알려 준 쪽이 있으면 스크롤 값으�
   assert.strictEqual(ctx.listSnapOf([0, 1000], 1000, 1000, 1000, 1), null);
   // 손가락(움직이기 전의 자리가 없다)은 알려 준 쪽을 쓰지 않는다
   assert.strictEqual(ctx.listSnapOf(stops, 1050, null, null, 1), 1000);
+  // 이어진 스크롤 하나의 끝에 방향을 바꿨다. 1000에서 아래로 여러 줄 내린 뒤 조금 되돌렸으면(마지막 휠은 위) 움직이기 전의 자리보다 위의
+  // 줄(0)이 아니라 지금 자리에서 가장 가까운 줄이다. 알려 준 쪽은 마지막 입력의 방향뿐이라, 화면이 그 반대쪽에 와 있고 스크롤 값도 반대쪽으로
+  // 움직였으면 스크롤 값을 따른다
+  assert.strictEqual(ctx.listSnapOf(stops, 1390, 1000, 1000, -1), 1400);
+  assert.strictEqual(ctx.listSnapOf(stops, 1300, 1000, 1000, -1), 1265);
+  assert.strictEqual(ctx.listSnapOf(stops, 1010, 1400, 1400, 1), 1000, "위로 올라간 끝에 아래로 조금 되돌린 때도 같다");
+  // 맞추는 스크롤(끝 1265)이 아래로 가는 도중(1150)에 위로 돌린 휠은 화면이 그 끝의 위쪽에 있으므로 알려 준 쪽을 쓴다
+  assert.strictEqual(ctx.listSnapOf(stops, 1150, 1265, 1160, -1), 1120);
+  // 같은 도중에 아래로 돌린 휠은 화면이 그 끝의 위쪽에 있어도 스크롤 값이 위로 움직이지 않았으므로 알려 준 쪽이다(끝의 다음 줄)
+  assert.strictEqual(ctx.listSnapOf(stops, 1150, 1265, 1150, 1), 1400);
+  assert.strictEqual(ctx.listSnapOf(stops, 1170, 1265, 1150, 1), 1400);
 });
 
 test("keyScrollDir: 스크롤하는 키가 가리키는 쪽. 그 밖의 키는 0이다", () => {

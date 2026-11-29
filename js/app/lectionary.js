@@ -1673,6 +1673,21 @@ function commitTabs(tabs) {
 }
 
 /**
+ * 누른 탭을 바로 고른 탭으로 보인다. 전례독서 화면 안에서 옮기는 동안 탭 줄은 앞 화면의 것이 남아 있다(라우터가 비우지 않는다. 비우면 상단 바의
+ * 높이가 흔들린다). 그대로 두면 느린 통신에서 누른 탭이 본문을 받을 때까지 고른 표시를 받지 못한다(코드 리뷰 2026-11-29). 탭의 주소(날짜)는 새
+ * 화면을 그릴 때 바뀐다(`commitTabs`). 탭 줄이 아직 없으면 아무 일도 없다.
+ * @param {LectionaryTabKey} key
+ */
+function markTab(key) {
+  for (const a of $tabs.querySelectorAll(".lect-tab")) {
+    const on = a.getAttribute("data-focus-key") === `tab:${key}`;
+    a.classList.toggle("is-active", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+}
+
+/**
  * 머리의 전례색. 감사성찬례 탭과 성무일과 탭이 같이 쓴다.
  * @param {{ colors: string[], colorAlt: string[], ownColor: boolean, colorsOr: boolean }} m
  */
@@ -2547,6 +2562,7 @@ async function renderLectionaryView(parsed) {
   if (!isComputableDate(date)) return pickAnotherDate("교회력을 계산할 수 없는 날짜입니다");
   // 탭(ADR-060 §1). 주소에 `office`가 없으면 감사성찬례다
   const office = parsed.office ?? null;
+  markTab(office ?? "eucharist");
   // 성무일과 독서 표는 감사성찬례 독서 묶음과 따로 받는다(ADR-056 §5). 그 탭을 열었으면 기다리고, 받지 못하면 그 탭에 받지 못했다고 적는다.
   // 감사성찬례 탭에서는 기다리지 않고 미리 받아 두어, 탭을 바꿀 때 바로 그린다
   const officeReady = preloadOffice().then(() => true, () => false);

@@ -100,6 +100,30 @@ def test_tab_switch_changes_address_body_and_back_returns(mobile_context):
     assert [t[2] for t in _tabs(page)] == ["page", None, None]
 
 
+def test_pressed_tab_is_marked_before_its_body_arrives(mobile_context):
+    """탭을 누르면 본문을 받기 전에 그 탭이 고른 탭이 된다. 느린 통신에서 누른 탭이 본문을 받을 때까지 그대로면 눌렸는지 알 수 없다."""
+    page = mobile_context.new_page()
+    _open(page, "lectionary/2026-11-26?office=morning")
+    page.wait_for_selector(".lect-reading[data-slot='first'] .verse")
+
+    def slow(route):
+        page.wait_for_timeout(700)
+        route.continue_()
+
+    page.route("**/data/bible/**", slow)   # 저녁기도의 시편과 독서는 아직 받지 않았다
+    press_center(page, "#lect-tabs-slot .lect-tab[href$='office=evening']")
+    page.wait_for_url(f"{BASE}/lectionary/2026-11-26?office=evening")
+    early = page.evaluate("""() => ({
+      tabs: [...document.querySelectorAll('#lect-tabs-slot .lect-tab')].map((a) => a.getAttribute('aria-current')),
+      active: [...document.querySelectorAll('#lect-tabs-slot .lect-tab.is-active')].map((a) => a.textContent),
+      body: [...document.querySelectorAll('.lect-reading')].map((s) => s.dataset.slot),
+    })""")
+    assert "gospel" not in early["body"], early   # 저녁기도의 본문은 아직 오지 않았다
+    assert early["tabs"] == [None, None, "page"] and early["active"] == ["저녁기도"], early
+    page.wait_for_selector(".lect-reading[data-slot='gospel'] .verse", timeout=20_000)
+    assert [t[2] for t in _tabs(page)] == [None, None, "page"]
+
+
 def test_tabs_stay_visible_while_scrolling_and_a_new_tab_starts_from_the_top(mobile_context):
     """탭 줄은 스크롤해도 상단 바에 보인다. 읽던 자리에서 다른 탭을 누르면 새 탭은 맨 위부터다."""
     page = mobile_context.new_page()
