@@ -191,7 +191,9 @@ window.requireAppUpdate = requireAppUpdate;
 
 /**
  * Switch to the new app: the waiting service worker takes over (controllerchange reloads the page), an installing one
- * is applied by showUpdateToast when it is waiting, and otherwise look for one now and again when back online.
+ * is applied by showUpdateToast when it is waiting, and otherwise look for one now. A look that finds nothing or fails
+ * (offline, a server error while online, an install that fails) looks again when the device is back online or the
+ * page is shown again, so the app does not wait for the hourly check.
  * @param {ServiceWorkerRegistration} reg
  */
 function applyRequiredUpdate(reg) {
@@ -200,9 +202,26 @@ function applyRequiredUpdate(reg) {
     return;
   }
   if (reg.installing) return;
-  reg.update().catch(() => {
-    window.addEventListener("online", () => applyRequiredUpdate(reg), { once: true });
+  reg.update().catch(() => {}).then(() => {
+    // Found one: updatefound → trackInstalling → showUpdateToast applies it.
+    if (!reg.installing && !reg.waiting) retryRequiredUpdateLater(reg);
   });
+}
+
+let requiredUpdateRetryPending = false;
+/** @param {ServiceWorkerRegistration} reg */
+function retryRequiredUpdateLater(reg) {
+  if (requiredUpdateRetryPending) return;
+  requiredUpdateRetryPending = true;
+  const again = () => {
+    if (document.visibilityState !== "visible" || navigator.onLine === false) return;
+    window.removeEventListener("online", again);
+    document.removeEventListener("visibilitychange", again);
+    requiredUpdateRetryPending = false;
+    applyRequiredUpdate(reg);
+  };
+  window.addEventListener("online", again);
+  document.addEventListener("visibilitychange", again);
 }
 
 // ── Service Worker Registration & Update ──
@@ -282,8 +301,11 @@ function registerServiceWorker() {
   /** @param {ServiceWorkerRegistration} reg */
   function trackInstalling(reg) {
     if (!reg.installing) return;
-    reg.installing.addEventListener("statechange", () => {
+    const worker = reg.installing;
+    worker.addEventListener("statechange", () => {
       if (reg.waiting) showUpdateToast(reg.waiting);
+      // An install that failed leaves nothing to switch to: look again later (ADR-063 §5).
+      else if (appUpdateRequired && worker.state === "redundant") retryRequiredUpdateLater(reg);
     });
   }
 
