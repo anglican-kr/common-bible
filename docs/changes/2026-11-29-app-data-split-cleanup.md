@@ -1,4 +1,5 @@
 ---
+pr: 695
 date: 2026-11-29
 branch: claude/pensive-goodall-wxwd13
 title: "chore: 앱과 데이터 배포를 나눈 뒤의 정리"
