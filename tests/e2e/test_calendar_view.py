@@ -815,7 +815,7 @@ def test_list_shows_every_day_with_the_lectionary_head_text(mobile_context):
     assert plain.locator(".cal-row-meta").count() == 0   # 색 이름과 해는 적지 않는다
     assert plain.locator(".cal-row-bar.lit-swatch--green").count() == 1
     assert "녹색" in plain.get_attribute("aria-label")
-    assert plain.locator(".cal-row-office").inner_text() == "감사성찬례"
+    assert plain.locator(".cal-row-office").all_inner_texts() == ["감사성찬례", "아침기도", "저녁기도"]   # 세 독서의 장절(ADR-060 §2)
     assert "›" not in plain.inner_text()
     # 주간 라벨은 주일 줄과 달 묶음의 첫 줄 위에만 있다
     heads = page.evaluate("""() => [...document.querySelectorAll("section[data-month='2026-11'] .cal-week-group")]
@@ -1955,7 +1955,8 @@ def test_list_stops_at_the_ends_of_the_computable_range(mobile_context):
     page = mobile_context.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    _open_list(page, "calendar/list/1583-01-20")
+    # 처음에 주소의 날짜 앞 2주를 그린다. 세 독서의 장절을 적은 줄은 길어, 20일의 줄에서는 범위의 첫날이 줄을 더하는 거리 밖에 있다
+    _open_list(page, "calendar/list/1583-01-10")
     prev_btn = page.locator("#page-title a[data-focus-key='prev']")
     assert prev_btn.count() == 0
     page.wait_for_selector("li[data-date='1583-01-01']", state="attached", timeout=20_000)
@@ -1979,7 +1980,8 @@ def test_list_keeps_focus_when_the_bar_redraws_at_the_range_end(mobile_context):
     page = mobile_context.new_page()
     focused = "() => document.activeElement.dataset.focusKey"
     for key, expected in (("date-picker-title", "date-picker-title"), ("prev", "today")):
-        _open_list(page, "calendar/list/1583-02-15")
+        # 2월 3일의 줄 앞에 처음 그린 2주는 1월 20일부터라, 맨 위로 올리면 1월이다
+        _open_list(page, "calendar/list/1583-02-03")
         page.locator(f"#page-title [data-focus-key='{key}']").focus()
         page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
         _wait_month(page, "1583년 1월")

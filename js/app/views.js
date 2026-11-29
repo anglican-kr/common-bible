@@ -42,6 +42,7 @@ const $title = _$("page-title");
 const $audioBar = _$("audio-bar");
 const $resumeBannerSlot = _$("resume-banner-slot");
 const $divisionTabsSlot = _$("division-tabs-slot");
+const $lectTabsSlot = _$("lect-tabs-slot");
 const $searchInput = /** @type {HTMLInputElement} */ (_$("search-input"));
 const $searchClear = _$("search-clear");
 const $searchBar = _$("search-bar");
@@ -2285,6 +2286,8 @@ const THIS_MONTH_LABEL = "이번 달 캘린더";
 function commitLiturgicalTitle(view) {
   setTitle(LITURGICAL_VIEWS[view].title);
   hideAudioBar();
+  // 전례독서의 탭 줄(ADR-060 §1)은 그 화면이 이 뒤에 다시 그린다. 실패 화면과 캘린더에는 탭이 없다
+  clearNode($lectTabsSlot);
 }
 
 /**
@@ -2363,4 +2366,6 @@ export {
   renderLoading, renderBibleFailure,
   appendVerses, appendVersesWithAids, RESPONSORY_MARK,
   LITURGICAL_VIEWS, THIS_MONTH_LABEL, commitLiturgicalTitle, applyTitleCompactness, buildFitText, renderLiturgicalFailure, renderLiturgicalLoadFailure,
+  // 전례독서의 성무일과 탭이 그 탭만 받지 못했을 때 같은 부제와 같은 단추를 쓴다(ADR-060 §1)
+  RELOAD_SUBTITLE, buildReloadButton,
 };

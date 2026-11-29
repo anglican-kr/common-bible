@@ -112,6 +112,19 @@ def test_a11y_lectionary_switcher(browser):
         ctx.close()
 
 
+def test_a11y_lectionary_office_tab(browser):
+    """전례독서의 아침기도 탭(탭 줄 · 시편마다의 제목 · 「생략할 수 있음」 · 〔 〕 안내, ADR-060 §1) — critical/serious 위반 0건."""
+    for path in ("lectionary/2026-11-26?office=morning", "lectionary/2026-12-05?office=morning", "lectionary/2027-02-18?office=evening"):
+        ctx, page = _open(browser, path)
+        try:
+            page.wait_for_selector(".lectionary .lect-reading .verse", timeout=20_000)
+            page.wait_for_selector("#lect-tabs-slot .lect-tab[aria-current='page']")
+            v = _violations(page)
+            assert not v, f"Office tab {path}: {len(v)} violation(s):\n{_fmt(v)}"
+        finally:
+            ctx.close()
+
+
 def test_a11y_calendar_list(browser):
     """캘린더 목록(2026년 12월 — 줄 · 상단 바의 전환 단추) — critical/serious 위반 0."""
     ctx, page = _open(browser, "calendar/list/2026-12-07")

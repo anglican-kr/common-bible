@@ -26,6 +26,7 @@
 
 /** @typedef {import("../types.js").ResolvedDate} ResolvedDate */
 /** @typedef {import("../types.js").Candidate} Candidate */
+/** @typedef {import("../types.js").OfficeDay} OfficeDay */
 
 import {
   parseDate, toKey, addDays, dayOfWeek, liturgicalYearOf, preloadCalendar, preloadLectionary, resolveDate,
@@ -37,8 +38,9 @@ import {
 } from "./views.js";
 import {
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
-  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME,
+  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME,
 } from "./lectionary.js";
+import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
 
 // barBottom: 상단 바의 아래쪽(화면 위에서 잰 값).
 const {
@@ -331,11 +333,13 @@ function listPathOf(date, today) {
 /**
  * 그날의 전례독서 주소. 오늘은 날짜 없이 `/lectionary`라 다음 날 다시 열면 그날의 독서다(`listPathOf`와 같은 규칙). 전례독서 화면의 날짜
  * 고르기가 쓴다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 고른 전례일과 독서 세트(`?obs=` 등)는 붙이지 않아 그날의 기본 독서다.
+ * 아침기도나 저녁기도 탭에서 열었으면 그날의 같은 탭이다(ADR-060 §1).
  * @param {string} date  "YYYY-MM-DD"
  * @param {string} today  "YYYY-MM-DD"
+ * @param {"morning" | "evening" | null} [office]
  */
-function lectionaryPathOf(date, today) {
-  return date === today ? "/lectionary" : `/lectionary/${date}`;
+function lectionaryPathOf(date, today, office = null) {
+  return `${date === today ? "/lectionary" : `/lectionary/${date}`}${office ? `?office=${office}` : ""}`;
 }
 
 /**
@@ -489,13 +493,16 @@ function rowTitleOf(title, all, week) {
 /**
  * 목록 줄 하나(ADR-060 §2, ADR-038 §2 「목록 보기」). 글은 전례독서 제목 영역과 같고(`headLinesOf`), 주간 라벨과 같은 평일 이름은 적지 않는다(`rowTitleOf`).
  * 해(「짝수해」, 「나해 시작」)와 색 이름은 줄에 적지 않는다. 색은 날짜 칸의 막대이고, 색 이름은 링크 이름에 싣는다. 선택 대체색은 싣지 않는다
- * (DESIGN.md §2). 장절은 전례독서 화면이 처음 보이는 독서(기본 전례일, 첫째 세트, 기억한 트랙)다.
+ * (DESIGN.md §2). 장절은 전례독서 화면이 처음 보이는 독서(기본 전례일, 첫째 세트, 기억한 트랙)다. 그 아래에 아침기도와 저녁기도의 장절을 엔진이
+ * 낸 대로 적는다(ADR-056 §3). 생략할 수 있는 시편의 표시는 기도서 표의 글자 그대로이고, 「또는」이 있는 칸은 앞의 것만 적는다(감사성찬례의
+ * 줄과 같다). 그날 그 기도의 독서가 없거나 성무일과 독서 표를 받지 못했으면(`office`가 null) 그 줄을 뺀다.
  * @param {LectionaryModel} m
  * @param {string} today  "YYYY-MM-DD"
  * @param {string} week  그날이 속한 주의 이름(`weekLabelOf`)
+ * @param {OfficeDay | null} [office]  그날의 아침기도와 저녁기도
  * @returns {ListRow}
  */
-function listRowOf(m, today, week) {
+function listRowOf(m, today, week, office = null) {
   const { date } = m;
   const head = headLinesOf(m);
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(date));
@@ -521,6 +528,10 @@ function listRowOf(m, today, week) {
   const readings = slots.length
     ? [{ name: "감사성찬례", note: m.track ? TRACK_NAME[m.track] : null, refs: slots.map((s) => s.label).filter(Boolean) }]
     : [];
+  for (const key of /** @type {const} */ (["morning", "evening"])) {
+    const refs = office ? office[key].readings.map((r) => r.label).filter(Boolean) : [];
+    if (refs.length) readings.push({ name: OFFICE_NAME[key], note: null, refs });
+  }
   const level = rowLevelOf(m) || (shown.raised ? "minor" : "");
   return {
     date, day: p.d, weekday: WEEKDAY_KO[weekday], isSunday: weekday === 0, week, href: `/lectionary/${date}`, isToday,
@@ -889,8 +900,11 @@ function buildPickerDay(c, m, today, view) {
   const month = c.outside ? Number(c.date.slice(5, 7)) : m;
   const label = [c.isToday ? "오늘" : null, `${month}월 ${c.day}일 ${CAL_WEEKDAY_FULL[c.weekday]}`, c.colors.length ? colorNames(c.colors) : null]
     .filter(Boolean).join(", ");
+  // 전례독서의 아침기도, 저녁기도 탭에서 연 달력은 그날의 같은 탭으로 간다(ADR-060 §1)
+  const here = view === "lectionary" ? window.parsePath?.() : null;
+  const office = here && here.view === "lectionary" ? here.office ?? null : null;
   const a = el("a", {
-    className: cls.join(" "), href: view === "lectionary" ? lectionaryPathOf(c.date, today) : listPathOf(c.date, today), "aria-label": label,
+    className: cls.join(" "), href: view === "lectionary" ? lectionaryPathOf(c.date, today, office) : listPathOf(c.date, today), "aria-label": label,
     "data-date": c.date, "data-focus-key": DATE_PICKER_FOCUS_KEY,
   });
   if (c.isCurrent) a.setAttribute("aria-current", "true");
@@ -1791,7 +1805,7 @@ function saveTopRow(list) {
   selectPickerDay(date);
 }
 
-/** 경계가 화면에서 이만큼(줄 25개쯤) 가까워지면 줄을 더한다. */
+/** 경계가 화면에서 이만큼(작은 화면에서 줄 12개쯤. 세 독서의 장절을 적은 줄은 150px 안팎이다) 가까워지면 줄을 더한다. */
 const LIST_EDGE_MARGIN_PX = 2000;
 /** 스크롤 이벤트가 이만큼 없으면 멈춘 것으로 본다. Safari 27 전의 iOS는 관성의 끝자락에 고쳐도 관성이 끊기므로 넉넉히 둔다. */
 const LIST_SETTLE_MS = 200;
@@ -2197,7 +2211,9 @@ async function renderListView(param, today, isStale) {
     });
   }
   try {
-    await Promise.all([preloadCalendar(), preloadLectionary()]);
+    // 성무일과 독서 표는 감사성찬례 독서 묶음과 함께 받는다. 그 표만 받지 못하면 줄에서 아침기도와 저녁기도만 뺀다(ADR-056 §5). 개편 전에
+    // 오프라인 저장을 마친 기기에는 이 표가 없어, 실패로 두면 통신 없이 열리던 목록이 열리지 않는다
+    await Promise.all([preloadCalendar(), preloadLectionary(), preloadOffice().catch(() => null)]);
   } catch (err) {
     if (isStale()) return PAGE_TITLE;
     console.error(err);
@@ -2213,7 +2229,8 @@ async function renderListView(param, today, isStale) {
     const resolveIn = (/** @type {string | null} */ d) => (d === date ? resolved : (d !== null && isComputableDate(d) ? resolveDate(d) : null));
     const sundayOf = () => resolveIn(sundayDate);
     const mondayOf = () => resolveIn(sundayDate !== null ? addDays(sundayDate, 1) : null);
-    return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf));
+    // 줄을 더할 때마다 다시 본다. 처음에 받지 못한 표를 뒤에서 받았으면 그 뒤에 더하는 줄부터 싣는다
+    return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf), isOfficeLoaded() ? findOffice(date) : null);
   }, isStale);
   window.tabHistory?.rememberCalendarView();
   return listTitleOf(month);

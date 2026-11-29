@@ -877,6 +877,59 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   color: var(--text-secondary);
 }
 
+/* ── 전례독서의 탭 줄(ADR-060 §1): 감사성찬례, 아침기도, 저녁기도 ──
+   상단 바(#sticky-group)의 둘째 줄이라 스크롤해도 보인다. 자리(#lect-tabs-slot)는 본문과 같은 폭과 좌우 여백이다. 탭은 글자만 있는 링크이고,
+   고른 탭은 글자색과 아래의 짧은 밑줄로 알린다. 탭 줄과 본문 사이에는 가는 선을 둔다. 줄 높이는 40px이다(탭 하나의 폭이 96px을 넘어 누르는
+   자리는 넉넉하다). */
+#lect-tabs-slot {
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+}
+#lect-tabs-slot:empty { display: none; }
+#sticky-group:has(#lect-tabs-slot:not(:empty))::after {
+  content: "";
+  display: block;
+  height: 1px;
+  background: var(--border);
+}
+.lect-tabs {
+  display: flex;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+}
+/* 탭 너비는 셋이 같다. 글자를 키워 「감사성찬례」가 제 칸을 넘으면 그 탭이 이름만큼 넓어지고 나머지가 남은 폭을 나눈다(폭 320px에 글자 24px). */
+.lect-tab {
+  position: relative;
+  flex: 1 1 0;
+  min-width: max-content;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 0 var(--space-1);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  color: var(--text-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.lect-tab.is-active { color: var(--text); }
+.lect-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 28%;
+  right: 28%;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+@media (hover: hover) {
+  .lect-tab:hover { color: var(--text); }
+}
+
 /* Sections: 본기도 → 제1독서 → 시편 → 제2독서 → 복음. */
 .lect-section { margin: var(--space-8) 0; }
 .lect-section-head {
@@ -899,6 +952,34 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-size: var(--font-sm);
   color: var(--text-secondary);
 }
+/* 성무일과 탭의 시편 칸: 시편이 여럿이면 시편마다 작은 제목을 단다(ADR-060 §1). 생략할 수 있는 시편(기도서 표의 [ ])은 제목 옆에 그렇게 적는다. */
+.lect-psalm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  margin: var(--space-5) 0 var(--space-1);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  color: var(--text-secondary);
+}
+.lect-section-head + .lect-psalm { margin-top: 0; }
+.lect-psalm-optional {
+  font-size: var(--font-2xs);
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+/* 「또는」: 기도서 표가 둘을 함께 적은 칸은 둘 다 싣고 그 사이에 적는다. 뒤의 칸에 붙여 둔다. */
+.lect-or {
+  margin: var(--space-8) 0 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.lect-or + .lect-section { margin-top: var(--space-2); }
 /* 본기도 대체안 번호 — 제목 옆 같은 줄(사용자 결정 2026-11-05). 칸은 44px이고, 음수 여백으로 제목 줄 높이를 늘리지 않는다.
    고른 번호는 --accent로 채운 원에 --bg 글자와 굵은 글씨다. */
 .lect-collect-head { align-items: center; column-gap: var(--space-1); }

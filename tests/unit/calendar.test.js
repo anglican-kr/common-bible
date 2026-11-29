@@ -531,6 +531,37 @@ test("rowTextOf: 절기와 주 번호로 만든 평일 이름에서만 요일을
   }
 });
 
+test("listRowOf: 아침기도와 저녁기도의 장절을 감사성찬례 아래에 적는다. 「또는」은 앞의 것만, 생략 표시는 표의 글자 그대로다(ADR-060 §2)", () => {
+  const cell = (label, extra = {}) => ({ slot: "psalm", bookId: "lps", label, refs: [], ...extra });
+  const office = {
+    date: "2026-10-15", cycle: 2,
+    morning: { row: null, readings: [cell("시편 [120], 121, 122, 123"), cell("즈가 11:4-17")] },
+    evening: { row: null, readings: [cell("시편 [59, 60]", { or: [cell("시편 19, 46")] }), cell("1고린 3:10-23"), cell("루가 18:31-43")] },
+  };
+  const m = headModel("2026-10-15", plainDay("2026-10-15"), { slots: [{ label: "묵시 14:14-19" }, { label: "시편 96" }], track: null });
+  const r = ctx.listRowOf(m, "2026-01-01", "연중 28주", office);
+  same(r.readings, [
+    { name: "감사성찬례", note: null, refs: ["묵시 14:14-19", "시편 96"] },
+    { name: "아침기도", note: null, refs: ["시편 [120], 121, 122, 123", "즈가 11:4-17"] },
+    { name: "저녁기도", note: null, refs: ["시편 [59, 60]", "1고린 3:10-23", "루가 18:31-43"] },
+  ]);
+  // 링크 이름에 보이는 글을 모두 싣는다(WCAG 2.5.3)
+  assert.match(r.label, /아침기도 시편 \[120\], 121, 122, 123, 즈가 11:4-17, 저녁기도 시편 \[59, 60\], 1고린 3:10-23, 루가 18:31-43$/);
+  // 줄 전체는 여전히 감사성찬례 탭으로 가는 링크 하나다
+  assert.strictEqual(r.href, "/lectionary/2026-10-15");
+});
+
+test("listRowOf: 성무일과 독서 표를 받지 못했거나 그 기도의 독서가 없으면 그 줄을 뺀다(ADR-056 §5)", () => {
+  const m = headModel("2026-10-15", plainDay("2026-10-15"), { slots: [{ label: "묵시 14:14-19" }], track: null });
+  same(ctx.listRowOf(m, "2026-01-01", "연중 28주", null).readings.map((x) => x.name), ["감사성찬례"]);
+  same(ctx.listRowOf(m, "2026-01-01", "연중 28주").readings.map((x) => x.name), ["감사성찬례"]);
+  const onlyEvening = {
+    date: "2026-10-15", cycle: 2, morning: { row: null, readings: [] },
+    evening: { row: null, readings: [{ slot: "psalm", bookId: "lps", label: "시편 4", refs: [] }] },
+  };
+  same(ctx.listRowOf(m, "2026-01-01", "연중 28주", onlyEvening).readings.map((x) => x.name), ["감사성찬례", "저녁기도"]);
+});
+
 test("listRowOf: 굵기 — 주일과 대축일, 주요축일은 major, 축일은 minor", () => {
   const level = (candidate, coord = WEEKDAY) => ctx.listRowOf(headModel("2026-10-15", resolvedOf("2026-10-15", [candidate], { coord })), "2026-01-01", "연중 28주").level;
   assert.strictEqual(level(grid("ordinary-28", "연중 28주일"), SUNDAY(28)), "major");
@@ -584,6 +615,9 @@ test("listPathOf: 오늘 줄에는 날짜를 적지 않고, 다른 날은 날짜
 test("lectionaryPathOf: 전례독서 화면의 날짜 고르기 — 오늘은 날짜 없이 /lectionary, 다른 날은 그 날짜(ADR-038 §2, 2026-11-18)", () => {
   assert.strictEqual(ctx.lectionaryPathOf("2026-11-18", "2026-11-18"), "/lectionary");
   assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18"), "/lectionary/2027-05-10");
+  // 아침기도나 저녁기도 탭에서 열었으면 그날의 같은 탭이다(ADR-060 §1)
+  assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", "evening"), "/lectionary/2027-05-10?office=evening");
+  assert.strictEqual(ctx.lectionaryPathOf("2026-11-18", "2026-11-18", "morning"), "/lectionary?office=morning");
 });
 
 test("monthPathOf: 이번 달에는 날짜를 적지 않고, 다른 달은 그 달을 적는다", () => {
