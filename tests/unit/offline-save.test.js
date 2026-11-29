@@ -25,6 +25,7 @@ const SIZES = {
     "search-ot.json": 300,
     "lectionary/sanctoral.json": 50,
     "lectionary/office-readings.json": 999,
+    "lectionary/daily-office.json": 888,
   },
   gzip_sizes: {
     "bible/gen-1.json": 30,
@@ -32,6 +33,7 @@ const SIZES = {
     "search-ot.json": 90,
     "lectionary/sanctoral.json": 10,
     "lectionary/office-readings.json": 300,
+    "lectionary/daily-office.json": 250,
   },
 };
 
@@ -155,6 +157,7 @@ test("켜면 아직 저장하지 않은 파일만 받고, 모두 저장하면 �
   assert.equal(s.total, 650);
   assert.deepEqual(calls.data.sort(), ["bible/gen-2.json", "lectionary/sanctoral.json", "search-ot.json"]);
   assert.ok(!calls.data.includes("lectionary/office-readings.json"));
+  assert.ok(!calls.data.includes("lectionary/daily-office.json"));
   for (const key of calls.data) assert.ok(caches.has("data", key), key);
   assert.equal(storage.get("bible-offline-save"), "1");
   assert.equal(calls.persist, 1, "켤 때 오래 보관을 요청한다");
