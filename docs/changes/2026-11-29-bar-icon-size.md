@@ -1,4 +1,5 @@
 ---
+pr: 691
 date: 2026-11-29
 branch: claude/pensive-darwin-1ltiww
 title: "style: 상단 바 아이콘을 키우고 선 굵기를 탭 바와 맞춤"
