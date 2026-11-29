@@ -948,7 +948,7 @@ export interface ParishGroup {
   churches: { id: string; name: string }[];
 }
 
-/** 배포한 빌드의 식별자(ADR-052) — version.json 사본의 `app_commit`, `data_commit`. 저장소의 version.json에는 없어 빈 문자열이다. */
+/** 배포한 빌드의 식별자(ADR-052) — version.json 사본의 `app_commit`과 데이터 커밋(`/data/data-version.json`의 `commit`, 옛 빌드는 `data_commit`). 저장소의 version.json에는 없어 빈 문자열이다. */
 export interface AppBuild {
   app: string;
   data: string;

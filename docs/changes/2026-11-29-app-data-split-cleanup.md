@@ -25,7 +25,7 @@ ADR-061 §8의 4, 곧 전환을 마친 뒤 앱 저장소에서 할 정리다. �
 
 - `node --test tests/unit/*.test.js`: 2020 통과(데이터 포인터 `e123d73`, 실데이터와 문서 검사 포함).
 - `npm run typecheck`: 오류 0건.
-- `python -m unittest scripts/test_release.py scripts/test_changelog.py`: 통과(새 동기화 제목과 PR 번호가 붙은 제목 추가. 번호가 붙은 제목은 고치기 전의 정규식에서 실패한다).
+- `scripts/`에서 `python -m unittest test_release test_changelog`: 47 통과(새 동기화 제목과 PR 번호가 붙은 제목 추가. 번호가 붙은 제목은 고치기 전의 정규식에서 실패한다). 저장소 루트에서 파일 경로로 부르면 `changelog` 모듈을 찾지 못한다.
 - `deploy-dev.yml`, `sync-data.yml`: YAML 파싱만 확인했다. 두 워크플로는 머지한 뒤 다음 데이터 동기화와 다음 pre-release에서 처음 돈다.
 - e2e: 화면 코드를 바꾸지 않아(`bookmark-core.js`는 주석만) 돌리지 않았다.
 
@@ -37,7 +37,9 @@ ADR-061 §8의 4, 곧 전환을 마친 뒤 앱 저장소에서 할 정리다. �
 - `docs/topics/cache-release.md`: 「앱과 데이터를 따로 배포하기」(데이터 CI 키 설치), 빌드 식별자, 남은 일(데이터 배포의 릴리스 노트)
 - `docs/decisions/061-separate-app-and-data-deploys.md`: 상태를 구현 완료로
 - `docs/decisions/051-dev-and-main-branches.md`: §2의 데이터 운영 문장, §3의 대체 문장과 데이터만 바뀐 경우
-- `docs/decisions/052-build-ids-and-prereleases.md`: §4의 데이터만 바뀐 dev 배포
+- `docs/decisions/052-build-ids-and-prereleases.md`: §1의 서브모듈 없는 빌드, §2의 사이트맵과 데이터 커밋, §4의 데이터만 바뀐 dev 배포
+- `docs/decisions/009-history-api-routing.md`, `020-monorepo-split.md`, `021-pwa-versioning-content-hash.md`: 사이트맵을 데이터 배포가 만든다는 대체 문장
+- `js/app/helpers.js`, `js/types.d.ts`: 버전 줄의 데이터 커밋 출처(주석만)
 - `README.md`: 디렉터리 구조의 사이트맵과 워크플로
 
 ## 이어받아 고친 것 (2026-11-29)
@@ -54,3 +56,9 @@ ADR-061 §8의 4, 곧 전환을 마친 뒤 앱 저장소에서 할 정리다. �
 - `changelog.py`의 동기화 PR 거르기가 스쿼시 머지가 붙이는 ` (#N)`를 받지 않아, 동기화 PR이 릴리스 노트의 앱 변경에 섞여 나왔다(이 PR 전부터). dev의 `changelog.py`로 돌리면 2.2.8..2.2.9에 #688이, 2.1.0..2.2.9에 18건이 나온다. 끝의 번호를 받게 하고 시험 둘을 더했다. 고친 뒤에는 두 범위 모두 0건이다. dev 기록의 `data: 서브모듈 포인터`로 시작하는 제목 72개 중 68개가 걸러지고, 남은 넷(#245, #324, #330, #422)은 사람이 쓴 데이터 커밋이라 지금처럼 남긴다.
 - `cache-release.md` 「빌드 식별자」: 새 빌드에는 `data_commit`이 없으므로 배포 뒤 검증은 앱 커밋을 비교하고 옛 빌드로 되돌릴 때만 `data_commit`도 본다. `app_commit`은 7자리다(서버 `lib/build-ids.sh`의 `--short=7`).
 - 원장의 「닿다」 두 곳을 「접속할 수 있어」, 「접속할 수 없었다」로 바꿨다.
+
+## 리뷰 반영 (code-review medium, 2회차)
+
+- **중요**: ADR-052 §1과 §2가 이 PR이 고친 규칙과 어긋난 채였다. §1은 데이터 서브모듈을 받지 않은 폴더에서는 빌드가 멈춘다고 하고(2.2.10 운영 반영은 그런 폴더로 promote했다), §2는 `sitemap.xml`을 앱 저장소 파일로 다뤘다. 두 곳에 ADR-061 §6, §7이 대체했다는 문장을 넣었다. 1회차의 ADR-051과 같은 종류라, 사이트맵을 앱 저장소의 것으로 적은 ADR-009, ADR-020, ADR-021에도 대체 문장을 넣었다.
+- 버전 줄 주석(`helpers.js`의 `versionFooter` 위, `types.d.ts`의 `AppBuild`)이 데이터 커밋을 `version.json`의 `data_commit`에서 읽는다고 했다(이 PR 전부터). `/data/data-version.json`의 `commit`으로 고치고, `data_commit`은 옛 빌드의 대체값이라고 적었다.
+- 원장의 Python 검증 명령을 실제로 통과하는 꼴(`scripts/`에서 모듈 이름으로)로 고쳤다.
