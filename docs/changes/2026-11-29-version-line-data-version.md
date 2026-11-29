@@ -1,5 +1,5 @@
 ---
-pr: null
+pr: 700
 date: 2026-11-29
 branch: feat/version-line-builds
 title: "feat: 버전 줄에 앱과 데이터의 빌드를, 앱이 데이터 형식을 확인"
