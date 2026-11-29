@@ -32,10 +32,14 @@ const SCRIPTS = [
 
 // Comments blanked at the same line breaks, so a reported line is the file's line.
 const blankMatches = (text, re) => text.replace(re, (c) => c.replace(/[^\n]/g, " "));
-const withoutHtmlComments = (html) => blankMatches(html, /<!--[\s\S]*?-->/g);
 // CSS has only block comments. codeView would take the `//` of an unquoted `url(https://…)` for a line comment and
 // blank the rest of that line.
 const withoutCssComments = (css) => blankMatches(css, /\/\*[\s\S]*?\*\//g);
+// HTML comments, and the comments of inline scripts and styles (privacy.html sets its colours in a script, both pages
+// have a <style>): a script's or a style's comment is not screen text.
+const withoutHtmlComments = (html) => blankMatches(html, /<!--[\s\S]*?-->/g)
+  .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (_, open, body, close) => open + codeView(body, { keepLiterals: true }) + close)
+  .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, open, body, close) => open + withoutCssComments(body) + close);
 
 test("codeView(keepLiterals): 주석만 지우고 문자열, 템플릿, 정규식의 글자는 남긴다", () => {
   const src = [
