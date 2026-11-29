@@ -684,6 +684,29 @@ test("listSnapOf: 맞추는 스크롤(끝 1120)을 1060에서 끊은 휠은 끊�
   assert.strictEqual(ctx.listSnapOf(stops, 1020, 1120, 1060), 1000);   // 위로 돌렸으면 위 줄이다
 });
 
+test("listSnapOf: 휠이나 키가 알려 준 쪽이 있으면 스크롤 값으로 재지 않는다", () => {
+  const stops = [0, 1000, 1120, 1265, 1400, 5000];
+  // 맞추는 스크롤이 1160에서 1120으로 올라가 끝난 순간에 아래로 돌린 휠이 왔다. 스크롤 값은 위로 움직였지만(1125 → 1120) 다음 줄로 간다
+  assert.strictEqual(ctx.listSnapOf(stops, 1120, 1120, 1125, 1), 1265);
+  assert.strictEqual(ctx.listSnapOf(stops, 1120, 1120, 1125), 1000, "알려 준 쪽이 없으면 스크롤 값이 움직인 쪽(위)이다");
+  assert.strictEqual(ctx.listSnapOf(stops, 1120, 1120, 1115, -1), 1000);   // 위로 돌린 휠
+  // 실제로 움직였을 때는 전과 같다
+  assert.strictEqual(ctx.listSnapOf(stops, 1040, 1000, 1000, 1), 1120);
+  assert.strictEqual(ctx.listSnapOf(stops, 1290, 1000, 1000, 1), 1265);
+  // 알려 준 쪽에 자리가 없으면(문서 끝) 가장 가까운 자리다
+  assert.strictEqual(ctx.listSnapOf([0, 1000], 1000, 1000, 1000, 1), null);
+  // 손가락(움직이기 전의 자리가 없다)은 알려 준 쪽을 쓰지 않는다
+  assert.strictEqual(ctx.listSnapOf(stops, 1050, null, null, 1), 1000);
+});
+
+test("keyScrollDir: 스크롤하는 키가 가리키는 쪽. 그 밖의 키는 0이다", () => {
+  const dir = (key, shiftKey = false) => ctx.keyScrollDir({ key, shiftKey });
+  same(["ArrowDown", "PageDown", "End", " "].map((k) => dir(k)), [1, 1, 1, 1]);
+  same(["ArrowUp", "PageUp", "Home"].map((k) => dir(k)), [-1, -1, -1]);
+  assert.strictEqual(dir(" ", true), -1);   // Shift와 함께 누른 스페이스는 위로 간다
+  same(["Tab", "Enter", "a", "Escape"].map((k) => dir(k)), [0, 0, 0, 0]);
+});
+
 // ── 날짜 고르기(ADR-038 §2 「날짜 고르기」) ─────────────────────────────────────────
 
 test("daysInMonth: 그레고리력의 날 수 — 윤년 2월(4년마다, 100년은 빼고 400년은 넣는다)", () => {

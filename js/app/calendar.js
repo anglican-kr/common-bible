@@ -627,6 +627,18 @@ function listTrimOf(total, topIndex) {
 const LIST_SNAP_SLACK_PX = 1;
 
 /**
+ * 스크롤하는 키가 가리키는 쪽: 아래 1, 위 -1. 스크롤하지 않거나 알 수 없는 키는 0이다(Tab으로 옮긴 포커스가 일으킨 스크롤 등은 스크롤 값으로 잰다).
+ * @param {{ key: string, shiftKey: boolean }} e
+ * @returns {number}
+ */
+function keyScrollDir(e) {
+  if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === "End") return 1;
+  if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "Home") return -1;
+  if (e.key === " ") return e.shiftKey ? -1 : 1;
+  return 0;
+}
+
+/**
  * 스크롤이 멈춘 자리에서 맞출 자리를 고른다(ADR-060 §2 「스크롤이 멈추면」). 손가락으로 밀었으면 가장 가까운 자리다. 휠과 키보드는 한 번에 움직이는
  * 거리가 정해져 있어(40-100px) 줄 높이의 절반보다 짧으면 가장 가까운 자리가 움직이기 전의 자리라 제자리로 돌아온다. 그래서 움직인 쪽으로 움직이기 전의
  * 자리를 넘는 자리 가운데 가장 가까운 자리로 간다.
@@ -635,10 +647,14 @@ const LIST_SNAP_SLACK_PX = 1;
  * @param {number | null} from  휠이나 키보드로 움직이기 전의 스크롤 값. 손가락이면 null
  * @param {number | null} [toward]  움직인 쪽을 재는 스크롤 값. 맞추는 스크롤이 가는 도중에 휠을 돌렸으면 `from`은 그 스크롤의 끝이고 이것은 휠을
  *   돌리기 직전의 자리다. 끝에서 재면 그 스크롤이 끝나기 전에 아래로 돌린 휠을 위로 돌린 것으로 본다. 주지 않으면 `from`이다
+ * @param {number} [known]  입력이 알려 준 움직인 쪽(아래 1, 위 -1). 휠의 방향과 화살표, Page 키가 그렇다. 있으면 스크롤 값으로 재지 않는다.
+ *   맞추는 스크롤이 위로 가는 순간에 아래로 돌린 휠이 오면, 스크롤 값은 그 스크롤이 움직인 쪽(위)을 가리킨다. 그대로 재면 휠을 아래로 돌리는데 목록이
+ *   한 줄씩 위로 간다(줄이 길수록 맞추는 스크롤이 길어 자주 겹친다, 2026-11-29)
  * @returns {number | null}  맞출 스크롤 값. 이미 맞았으면 null
  */
-function listSnapOf(stops, at, from, toward = from) {
-  const dir = from !== null && toward !== null && Math.abs(at - toward) > LIST_SNAP_SLACK_PX ? Math.sign(at - toward) : 0;
+function listSnapOf(stops, at, from, toward = from, known = 0) {
+  const dir = from === null ? 0
+    : known || (toward !== null && Math.abs(at - toward) > LIST_SNAP_SLACK_PX ? Math.sign(at - toward) : 0);
   const ahead = dir && from !== null ? stops.filter((s) => (s - from) * dir > LIST_SNAP_SLACK_PX) : stops;
   /** @type {number | null} */
   let best = null;
@@ -1874,6 +1890,8 @@ function startListScroll(list) {
   /** 마지막 입력: "touch"(손가락), "step"(휠과 키보드), "drag"(마우스로 스크롤 막대 끌기 등)와 그때. @type {string | null} */
   let input = null;
   let inputAt = 0;
+  /** 마지막 휠이나 키가 가리킨 쪽(아래 1, 위 -1). 모르면 0이고 그때는 스크롤 값으로 잰다(`listSnapOf`의 `known`). */
+  let stepDir = 0;
   /** 독자가 입력으로 일으킨 스크롤이면 그 입력. 앱이 옮긴 스크롤은 null이라 멈춰도 맞추지 않는다(`snapTop`). @type {string | null} */
   let readerScroll = null;
   /**
@@ -1981,7 +1999,8 @@ function startListScroll(list) {
     let target = null;
     if (kind) {
       input = null;   // 이 입력은 여기서 다 썼다. 맞추는 스크롤은 독자의 스크롤이 아니다
-      target = listSnapOf(stops, y, from, toward);
+      target = listSnapOf(stops, y, from, toward, kind === "step" ? stepDir : 0);
+      stepDir = 0;
     } else if (pending !== null) {
       // 맞추는 스크롤이 끝까지 가지 못했다. 가는 동안 위쪽 줄이 더해지면 Chrome이 그 스크롤을 멈춘다. 옮겨 둔 끝(`shiftRest`)으로 이어 간다
       const end = Math.min(Math.max(pending, 0), max);
@@ -2106,9 +2125,14 @@ function startListScroll(list) {
     inputAt = performance.now();
   };
   window.addEventListener("wheel", (e) => {
-    if (e.deltaY && !e.ctrlKey) noteInput("step");   // ctrl과 함께 돌리면 확대다
+    if (!e.deltaY || e.ctrlKey) return;   // ctrl과 함께 돌리면 확대다
+    noteInput("step");
+    stepDir = Math.sign(e.deltaY);
   }, { passive: true, signal });
-  window.addEventListener("keydown", () => noteInput("step"), { passive: true, signal });
+  window.addEventListener("keydown", (e) => {
+    noteInput("step");
+    stepDir = keyScrollDir(e);
+  }, { passive: true, signal });
   window.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "touch") return;   // 손가락은 touchstart가 맡는다
     noteInput("drag");
