@@ -464,7 +464,9 @@ def test_month_nav_keeps_keyboard_focus_on_the_pressed_control(desktop_context):
 
 
 def _month_nav(page):
-    """달 이동 줄에 보이는 달 글자와 ‹ ›, 「오늘」, 달력을 내리는 단추의 자리. `start`는 상단 바의 글이 시작하는 자리다."""
+    """달 이동 줄에 보이는 달 글자와 ‹ ›, 「오늘」, 달력을 내리는 단추의 자리. `start`는 상단 바의 글이 시작하는 자리다. `cell`은 달 칸의 오른쪽
+    끝이다. 칸은 ‹의 누르는 영역과 0.1rem 겹치므로(2026-11-29) 글자는 ‹ 단추가 아니라 칸 안에서 끝나는지 본다. 칸이 ‹ 그림 앞에서 끝나는 것은
+    `test_small_top_bar.py`가 본다."""
     return page.evaluate("""() => {
       const t = document.getElementById('page-title');
       const shown = [...t.querySelectorAll('.cal-month .fit-len')].find((e) => e.getClientRects().length);
@@ -473,6 +475,7 @@ def _month_nav(page):
       return { text: shown.textContent, left: m.left, right: m.right, top: m.top, bottom: m.bottom, lines: shown.getClientRects().length,
                start: t.getBoundingClientRect().left + parseFloat(getComputedStyle(t).paddingLeft),
                prev: box("a.lect-datenav-btn[data-focus-key='prev']").left, next: box("a.lect-datenav-btn[data-focus-key='next']").right,
+               cell: box('.lect-bar-title').right,
                todayLeft: today.left, todayRight: today.right, todayMid: (today.top + today.bottom) / 2, drop: box('.cal-picker-trigger').left,
                scrollWidth: document.documentElement.scrollWidth };
     }""")
@@ -489,7 +492,7 @@ def test_month_nav_starts_the_month_at_the_left_and_shortens_when_narrow(mobile_
         state = _month_nav(page)
         assert state["text"] == "2027년 12월", (width, state)
         assert abs(state["left"] - state["start"]) <= 1, (width, state)
-        assert state["right"] <= state["prev"] + 0.5 and state["next"] <= state["todayLeft"] + 0.5, (width, state)
+        assert state["right"] <= state["cell"] + 0.5 and state["next"] <= state["todayLeft"] + 0.5, (width, state)
         assert state["todayRight"] <= state["drop"] + 0.5, (width, state)
         assert state["scrollWidth"] == width, (width, state)
     page.set_viewport_size({"width": 320, "height": 844})
@@ -497,7 +500,7 @@ def test_month_nav_starts_the_month_at_the_left_and_shortens_when_narrow(mobile_
     page.wait_for_timeout(300)   # 제목 줄의 크기 감시가 다시 잰다
     state = _month_nav(page)
     assert state["text"] == "27년 12월", state
-    assert abs(state["left"] - state["start"]) <= 1 and state["right"] <= state["prev"] + 0.5, state
+    assert abs(state["left"] - state["start"]) <= 1 and state["right"] <= state["cell"] + 0.5, state
     assert page.locator("#page-title .cal-month .sr-only").text_content() == "2027년 12월"   # 줄였어도 전체 이름을 읽는다
     assert page.evaluate("() => [...document.querySelectorAll('#page-title .cal-month .fit-len')].every((e) => e.getAttribute('aria-hidden') === 'true')")
     page.evaluate("() => { document.documentElement.style.fontSize = ''; }")
@@ -516,7 +519,7 @@ def test_month_nav_stays_on_one_line_with_the_largest_font_on_320px(mobile_conte
     page.wait_for_timeout(300)   # 제목 줄의 크기 감시가 다시 잰다
     state = _month_nav(page)
     assert state["text"] == "27년 12월", state
-    assert state["lines"] == 1 and state["right"] <= state["prev"] + 0.5, state
+    assert state["lines"] == 1 and state["right"] <= state["cell"] + 0.5, state
     assert state["top"] <= state["todayMid"] <= state["bottom"], state
     assert state["scrollWidth"] == 320, state
 

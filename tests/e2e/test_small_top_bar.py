@@ -5,7 +5,8 @@
   ③ 달과 날짜의 표기 — 폭에 따라 「2027년 1월 2일」, 「27년 1월 2일」, 「1월 2일」. 가장 긴 날짜로 정해 날을 옮겨도 같다. 가장 큰 글자에
      320px보다 좁은 화면에서는 제목 글씨를 줄인다(§4)
   ④ 달력을 내리면 달력의 머리가 상단 바의 글자와 ‹ › 자리에 들어가고, ‹ ›는 달력만 옮기며, 닫으면 돌아온다(§3)
-  ⑤ 「오늘」은 오늘의 날을 적은 캘린더 아이콘이고 월간 달력 단추와 크기가 같다(§5). 큰 화면의 ‹ ›는 캘린더와 전례독서에서 같은 자리다
+  ⑤ 「오늘」은 오늘의 날을 적은 캘린더 아이콘이고 월간 달력 단추와 크기가 같다(§5). ‹ ›의 그림도 같은 크기다. 큰 화면의 ‹ ›는 캘린더와
+     전례독서에서 같은 자리다
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -33,15 +34,23 @@ TITLE_TEXT_LEFT = """() => {
   return null;
 }"""
 
-# 단추 안에서 보이는 마지막 그림의 오른쪽 끝 — 도형의 끝에 선 굵기의 절반을 더한다(채운 그림은 선이 없다).
+# 단추 안에서 보이는 마지막 그림의 오른쪽 끝 — 도형의 끝에 선 굵기의 절반을 더한다(채운 그림은 선이 없다). 선 굵기는 CSS가 속성을 덮으므로
+# 계산된 값을 읽는다(--bar-stroke).
 GLYPH_RIGHT = """(sel) => {
   const svgs = [...document.querySelector(sel).querySelectorAll('svg')].filter((g) => g.getClientRects().length);
   const g = svgs[svgs.length - 1];
   const box = g.getBBox();
   const m = g.getScreenCTM();
   const shape = g.querySelector('[stroke-width]') ?? g;
-  const stroke = parseFloat(shape.getAttribute('stroke-width') || '0') || (g.querySelector('[stroke]') ? 2 : 0);
+  const stroke = g.querySelector('[stroke]') || g.getAttribute('stroke') ? parseFloat(getComputedStyle(shape).strokeWidth) : 0;
   return m.a * (box.x + box.width + stroke / 2) + m.e;
+}"""
+
+# 선 그림 단추(‹ 등) 안의 그림의 왼쪽 끝 — 도형의 끝에서 선 굵기의 절반을 뺀다
+GLYPH_LEFT = """(sel) => {
+  const g = document.querySelector(sel).querySelector('svg');
+  const shape = g.querySelector('path') ?? g;
+  return g.getScreenCTM().a * (g.getBBox().x - parseFloat(getComputedStyle(shape).strokeWidth) / 2) + g.getScreenCTM().e;
 }"""
 
 # 날짜 이동 줄의 보이는 달이나 날짜 — 표기 셋 가운데 보이는 것
@@ -140,8 +149,12 @@ def test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right(browser)
         assert [c["kind"] for c in controls] == ["prev", "next", "today", "calendar"], path
         assert all(a["right"] <= b["left"] + 0.5 for a, b in zip(controls, controls[1:])), path
         assert abs(page.evaluate(GLYPH_RIGHT, "#page-title .cal-picker-trigger") - right) <= 1.5, path
-        # 글자 칸은 단추 앞에서 끝난다
-        assert _box(page, "#page-title > .lect-bar-title")["right"] <= controls[0]["left"] + 0.5, path
+        # 글자 칸은 ‹의 누르는 영역과 0.1rem만 겹치고(그림을 키우며 줄어든 칸의 폭을 되찾는다, 사용자 결정 2026-11-29) ‹ 그림보다 8px 넘게 앞에서
+        # 끝난다
+        cell = _box(page, "#page-title > .lect-bar-title")["right"]
+        rem = page.evaluate("() => parseFloat(getComputedStyle(document.documentElement).fontSize)")
+        assert abs(cell - controls[0]["left"] - 0.1 * rem) <= 0.5, path
+        assert cell + 8 <= page.evaluate(GLYPH_LEFT, "#page-title > .lect-bar-end > a.lect-datenav-btn"), path
         seen.append(controls)
     assert seen[0] == seen[1]
     ctx.close()
@@ -162,13 +175,13 @@ def test_date_length_follows_the_width(browser, width, path, ready, shown):
     full = "2027년 1월 2일 (토)" if "lectionary" in path else "2027년 1월"
     assert page.locator("#page-title .lect-date .sr-only").text_content() == full
     assert page.locator("#page-title .cal-picker-trigger").get_attribute("aria-label").startswith(full)
-    # 한 줄이고 단추 앞에서 끝난다
+    # 한 줄이고 날짜 칸 안에서 끝난다. 칸은 ‹ 그림 앞에서 끝난다(`test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right`)
     text = page.evaluate(
         """() => { const e = [...document.querySelectorAll('#page-title .fit-len')].find((x) => x.getClientRects().length);
             return { rects: e.getClientRects().length, right: e.getBoundingClientRect().right }; }"""
     )
     assert text["rects"] == 1
-    assert text["right"] <= _box(page, "#page-title > .lect-bar-end")["left"] + 0.5
+    assert text["right"] <= _box(page, "#page-title > .lect-bar-title")["right"] + 0.5
     ctx.close()
 
 
@@ -182,16 +195,20 @@ def test_date_length_is_chosen_by_the_longest_date(browser):
     ctx.close()
 
 
-# 2026-11-28에 잰 폭이다. 글자 24px의 「12월 28일」은 폭 320px에는 들어가고, 318-305px에서 한 단계, 300px에서 두 단계를 줄인다
-@pytest.mark.parametrize("width, step", [(310, "title-shrink-1"), (300, "title-shrink-2")])
+# 2026-11-29에 다시 잰 폭이다. 글자 24px의 「12월 28일」은 폭 320px에는 들어가고, 319-305px에서 한 단계, 304-296px에서 두 단계를 줄인다.
+# 320px은 상단 바 아이콘을 키운 뒤에도(2026-11-29) 줄이지 않는다. ‹가 날짜 칸과 겹치지 않으면 한 단계 줄였다
+@pytest.mark.parametrize("width, step", [(320, None), (310, "title-shrink-1"), (300, "title-shrink-2")])
 def test_date_shrinks_its_font_when_even_the_shortest_length_does_not_fit(browser, width, step):
-    """③ 글자 24px에서 폭 320px보다 좁으면 「12월 28일」도 들어가지 않아 장 제목처럼 제목 글씨를 한 단계씩 줄인다. 잘리지 않는다."""
+    """③ 글자 24px에서 폭 320px은 「12월 28일」이 그대로 들어가고, 그보다 좁으면 장 제목처럼 제목 글씨를 한 단계씩 줄인다. 잘리지 않는다."""
     ctx = _context(browser, width=width, height=568, font=24)
     page = ctx.new_page()
     _open(page, "/lectionary/2027-12-28", ".lect-day")
     assert page.evaluate(SHOWN_DATE) == "12월 28일"
     classes = page.evaluate("() => [...document.getElementById('page-title').classList]")
-    assert step in classes, classes
+    if step:
+        assert step in classes, classes
+    else:
+        assert not [c for c in classes if c.startswith("title-shrink")], classes
     date = page.evaluate(
         """() => { const e = [...document.querySelectorAll('#page-title .fit-len')].find((x) => x.getClientRects().length);
             const cell = e.closest('.lect-date'); return { right: e.getBoundingClientRect().right, cell: cell.getBoundingClientRect().right,
@@ -321,11 +338,47 @@ def test_today_icon_shows_the_day(browser):
                 const g = document.querySelector('#page-title ' + sel + ' svg'); const r = g.getBoundingClientRect();
                 const m = g.getScreenCTM(); const shape = g.querySelector('[stroke-width]');
                 return { svg: [Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10],
-                         rect: Math.round(m.a * g.getBBox().width * 10) / 10, stroke: m.a * parseFloat(shape.getAttribute('stroke-width')) }; })"""
+                         rect: Math.round(m.a * g.getBBox().width * 10) / 10, stroke: m.a * parseFloat(getComputedStyle(shape).strokeWidth) }; })"""
         )
         assert sizes[0]["svg"] == sizes[1]["svg"]
         assert abs(sizes[0]["rect"] - sizes[1]["rect"]) <= 0.5
         assert abs(sizes[0]["stroke"] - sizes[1]["stroke"]) <= 0.01
+    ctx.close()
+
+
+# 화면에서의 선 굵기(px) — CSS가 속성을 덮으므로 계산된 값을 읽는다. 탭 바 아이콘은 svg에 굵기가 있다
+SCREEN_STROKE = """(g) => { const shape = g.querySelector('[stroke-width]') ?? g;
+  return Math.round(g.getScreenCTM().a * parseFloat(getComputedStyle(shape).strokeWidth) * 100) / 100; }"""
+# 상단 바 오른쪽 칸의 보이는 그림마다 상자 크기와 화면에서의 선 굵기
+BAR_ICON_SIZES = f"""() => {{ const stroke = {SCREEN_STROKE};
+  return [...document.querySelectorAll('#page-title > .lect-bar-end svg')].filter((g) => g.getClientRects().length)
+    .map((g) => {{ const r = g.getBoundingClientRect();
+      return {{ svg: [Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10], stroke: stroke(g) }}; }}); }}"""
+
+
+@pytest.mark.parametrize("path, ready", BARS)
+def test_steps_are_the_same_size_as_the_other_bar_icons(browser, path, ready):
+    """⑤ ‹ ›의 그림은 「오늘」, 월간 달력 단추와 크기와 선 굵기가 같다. 달력이 열려 그 ‹ ›가 들어와도 같다. 선은 탭 바 아이콘과 같은 굵기이고,
+    그림은 탭 바 아이콘보다 작다(사용자 결정 2026-11-29)."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page, path, ready)
+    closed = page.evaluate(BAR_ICON_SIZES)
+    assert len(closed) == 4
+    assert all(s == closed[-1] for s in closed), closed
+    tab = page.evaluate(f"() => ({SCREEN_STROKE})(document.querySelector('#tab-bar .tab-icon'))")
+    assert abs(closed[0]["stroke"] - tab) <= 0.05, (closed[0], tab)
+    # 탭 바의 달력 그림(18칸 그림의 15칸)이 상단 바의 달력 그림(24칸 그림의 15칸)보다 크다
+    widths = page.evaluate(
+        """() => ['#tab-bar .tab-item[data-tab="calendar"] .tab-icon', '#page-title .lect-today-icon']
+            .map((sel) => { const g = document.querySelector(sel); return g.getScreenCTM().a * 15; })"""
+    )
+    assert widths[1] < widths[0], widths
+    press_center(page, "#page-title .cal-picker-trigger")
+    page.wait_for_selector("#page-title > .lect-bar-end > .cal-picker-step")
+    page.wait_for_timeout(400)
+    opened = page.evaluate(BAR_ICON_SIZES)
+    assert opened == closed
     ctx.close()
 
 
