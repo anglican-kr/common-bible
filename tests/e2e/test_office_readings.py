@@ -277,7 +277,7 @@ def test_optional_verses_are_bracketed_with_a_note(mobile_context):
     }""")
     assert marked["ps20"] == [] and marked["ps21"] == [8, 9, 10, 11, 12, 13], marked
     assert marked["brackets"] >= 2, marked
-    # 〔 〕는 화면 낭독기에 숨기므로 묶음의 처음과 끝을 글로 알린다. 보이는 안내와 같은 말이다
+    # 〔 〕는 스크린 리더에 숨기므로 묶음의 처음과 끝을 글로 알린다. 보이는 안내와 같은 말이다
     spoken = page.eval_on_selector_all(".lect-reading[data-slot='psalm'] .lect-optional-sr", "els => els.map(e => e.textContent.trim())")
     assert spoken == ["생략할 수 있는 절 시작.", "생략할 수 있는 절 끝."], spoken
     assert page.locator(".lect-reading[data-slot='first'] .lect-optional-note").count() == 0
@@ -365,7 +365,7 @@ def test_office_tab_says_so_when_only_its_table_fails(mobile_context):
     page.route(OFFICE_TABLE, lambda route: route.abort())
     _open(page, "lectionary/2026-11-26?office=evening")
     assert page.inner_text(".empty-state-title") == "성무일과 독서를 불러오지 못했습니다"
-    # 화면 낭독기에도 받지 못한 것을 함께 알린다. 그날의 이름만 들리면 성공한 화면과 구별되지 않는다
+    # 스크린 리더에도 받지 못한 것을 함께 알린다. 그날의 이름만 들리면 성공한 화면과 구별되지 않는다
     page.wait_for_function("() => document.getElementById('a11y-announce').textContent.endsWith('저녁기도 — 성무일과 독서를 불러오지 못했습니다')")
     assert page.inner_text(".state-action button") == "다시 불러오기"
     assert [t[2] for t in _tabs(page)] == [None, None, "page"]

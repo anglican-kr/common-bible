@@ -167,7 +167,7 @@ const OFFICE_OPTIONAL_LABEL = "생략할 수 있음";
 // 일러두기가 「포함하거나 생략할 수 있는」 것으로 적어 같은 말이 아니다. 어느 쪽으로도 읽히게 감사성찬례 탭의 낱말 「선택 구절」을 쓴다(ADR-060 §1).
 /** @type {Record<string, string>} */
 const OFFICE_OPTIONAL_NOTE = { psalm: `〔 〕 안은 ${OFFICE_OPTIONAL_LABEL}`, reading: "〔 〕 안은 선택 구절" };
-// 〔 〕는 화면 낭독기에 숨기고 묶음의 처음과 끝을 글로 알린다(`markOptionalVerses`). 시편 칸에서는 보이는 안내와 같은 말로 알린다
+// 〔 〕는 스크린 리더에 숨기고 묶음의 처음과 끝을 글로 알린다(`markOptionalVerses`). 시편 칸에서는 보이는 안내와 같은 말로 알린다
 const OFFICE_PSALM_OPTIONAL_NOUN = "생략할 수 있는 절";
 
 // 송영 3종 — 고른 본기도(대체안은 번호로 택1) 끝에 **1회**, 그 본기도의 `ending` 코드로(ADR-036 §3 ·
@@ -1932,7 +1932,7 @@ function buildGloria() {
  * 운문 칩 줄의 〕는 칩의 일부라 마우스를 올리면 칩 배경에 들고 누르면 인용 시트가 열린다. 운문 칩은 줄 전체가 칩이라
  * 그 줄의 다른 빈자리도 같다.
  * @param {HTMLElement} article @param {number} chapter @param {(chapter: number, n: number) => boolean} isOptional
- * @param {string} [noun]  화면 낭독기에 알리는 묶음의 이름. 칸의 머리에 보이는 안내와 같은 말이다(감사성찬례와 성무일과의 독서는 「선택 구절」,
+ * @param {string} [noun]  스크린 리더에 알리는 묶음의 이름. 칸의 머리에 보이는 안내와 같은 말이다(감사성찬례와 성무일과의 독서는 「선택 구절」,
  *   성무일과의 시편은 「생략할 수 있는 절」)
  */
 function markOptionalVerses(article, chapter, isOptional, noun = "선택 구절") {
