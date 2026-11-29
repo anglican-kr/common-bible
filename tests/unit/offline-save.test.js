@@ -280,6 +280,7 @@ test("저장한 크기는 받을 목록 가운데 캐시에 있는 것만 센다
   const { os, caches } = load();
   caches.seed("data", "bible/gen-2.json");
   caches.seed("data", "lectionary/office-readings.json");
+  caches.seed("data", "lectionary/daily-office.json");
   assert.equal(await os.savedBytes(), 200);
 });
 
