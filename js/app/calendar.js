@@ -1996,6 +1996,8 @@ function startListScroll(list) {
   let restY = window.scrollY;
   /** 맞추는 스크롤이 가는 값. 가는 동안의 스크롤 값은 `restY`에 적지 않는다. @type {number | null} */
   let snapTo = null;
+  /** 맞추는 스크롤을 시작한 뒤 스크롤 사건이 왔는가. 오지 않았으면 스크롤 값이 움직이지 않은 것이라 이어 가지 않는다. */
+  let snapScrolled = false;
   /** 직전 스크롤 사건의 스크롤 값. */
   let lastY = window.scrollY;
   /** 독자가 맞추는 스크롤을 도중에 끊었으면 끊기 직전의 스크롤 값. 움직인 쪽을 여기서 잰다(`listSnapOf`의 `toward`). @type {number | null} */
@@ -2092,7 +2094,7 @@ function startListScroll(list) {
     } else if (pending !== null) {
       // 맞추는 스크롤이 끝까지 가지 못했다. 가는 동안 위쪽 줄이 더해지면 Chrome이 그 스크롤을 멈춘다. 옮겨 둔 끝(`shiftRest`)으로 이어 간다
       const end = Math.min(Math.max(pending, 0), max);
-      if (Math.abs(end - y) > LIST_SNAP_SLACK_PX) target = end;
+      if (snapScrolled && Math.abs(end - y) > LIST_SNAP_SLACK_PX) target = end;
     }
     if (target === null) return false;
     const focused = document.activeElement;
@@ -2104,8 +2106,11 @@ function startListScroll(list) {
     }
     restY = target;
     snapTo = target;
+    snapScrolled = false;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: target, behavior: reduce ? "instant" : "smooth" });
+    // 스크롤 값이 움직이지 않으면(잰 끝과 실제 끝이 다르면) 스크롤 사건도 `scrollend`도 오지 않는다. 멈춘 뒤의 일을 그대로 두지 않게 다시 잰다
+    armSettle();
     return true;
   };
   const settled = () => {
@@ -2167,6 +2172,7 @@ function startListScroll(list) {
     }
     if (HAS_SCROLLEND) moving = true;
     lastScrollAt = performance.now();
+    if (snapTo !== null) snapScrolled = true;
     if (input && (touching || lastScrollAt - inputAt < LIST_INPUT_MS)) {
       if (!readerScroll && snapTo !== null) cutY = lastY;   // 맞추는 스크롤을 끊었다
       readerScroll = input;
@@ -2234,7 +2240,9 @@ function startListScroll(list) {
   window.addEventListener("touchstart", () => {
     touching = true;
     noteInput("touch");
-    snapTo = null;   // 맞추는 스크롤은 손가락이 멈춘다
+    // 맞추는 스크롤은 손가락이 멈춘다. 멈춘 자리는 줄 사이일 수 있어, 스크롤 사건이 더 오지 않아도 손을 떼면 가장 가까운 자리로 다시 맞춘다
+    if (snapTo !== null) readerScroll = "touch";
+    snapTo = null;
   }, { passive: true, signal });
   window.addEventListener("touchend", release, { passive: true, signal });
   window.addEventListener("touchcancel", release, { passive: true, signal });
