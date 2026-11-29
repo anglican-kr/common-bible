@@ -39,15 +39,16 @@
 ## 릴리스
 
 - 태그는 annotated로 만들고(`git tag -a 1.0.x -m "..."`), 이름에 `v`를 붙이지 않는다(1.0.5부터). 메시지에 그 버전의 주요 변경을 적고 `git push origin <태그>`로 올린다. 태그 1.6.4와 1.5.12는 lightweight로 만들어져 이 규칙과 어긋난다.
-- **pre-release**(ADR-052 §4): 정식 태그가 아직 없는 버전을 dev.anglican.kr에 올릴 때는 서버 저장소의 `prerelease.sh <초안>`을 실행한다. 빌드 식별자(`X.Y.Z-<app_commit>`)를 이름으로 HEAD에 annotated 태그를 달고(메시지에 데이터 커밋과 HEAD), push한 뒤 `gh release create --prerelease`로 pre-release를 만든다. 노트는 릴리스 PR의 릴리스 노트 초안이다. pre-release가 나오면 CI `deploy-dev.yml`이 그 태그를 dev.anglican.kr에 올린다. 진행은 `gh run list --workflow deploy-dev.yml`로 본다.
-  - `prerelease.sh`는 HEAD가 `origin/dev`에 없거나, 정식 태그(`X.Y.Z`)가 이미 있거나, 같은 이름의 pre-release가 이미 있으면(데이터만 바뀐 경우) 멈춘다. 뒤의 둘은 `deploy.sh dev`로 손으로 올린다.
-  - `deploy.sh promote`는 `APP_ROOT`(origin/main을 체크아웃하고 데이터 서브모듈을 받은 폴더)에서 빌드한 파일과 dev 빌드 폴더의 파일을 견주어, 다르면 운영을 바꾸지 않는다. 빌드 폴더 이름은 CI 키로도 만들 수 있어 증명이 되지 않는다(2026-11-28).
+- **pre-release**(ADR-052 §4): 정식 태그가 아직 없는 버전을 dev.anglican.kr에 올릴 때는 서버 저장소의 `prerelease.sh <초안>`을 실행한다. 빌드 식별자(`X.Y.Z-<app_commit>`)를 이름으로 HEAD에 annotated 태그를 달고(메시지에 앱 커밋과 HEAD), push한 뒤 `gh release create --prerelease`로 pre-release를 만든다. 노트는 릴리스 PR의 릴리스 노트 초안이다. pre-release가 나오면 CI `deploy-dev.yml`이 그 태그를 dev.anglican.kr에 올린다. 진행은 `gh run list --workflow deploy-dev.yml`로 본다.
+  - `prerelease.sh`는 HEAD가 `origin/dev`에 없거나, 정식 태그(`X.Y.Z`)가 이미 있거나, 같은 이름의 pre-release가 이미 있으면(앱 파일이 바뀌지 않은 경우) 멈춘다. 뒤의 둘은 `deploy.sh dev`로 손으로 올린다.
+  - `deploy.sh promote`는 `APP_ROOT`(origin/main을 체크아웃한 폴더)에서 빌드한 파일과 dev 빌드 폴더의 파일을 견주어, 다르면 운영을 바꾸지 않는다. 빌드 폴더 이름은 CI 키로도 만들 수 있어 증명이 되지 않는다(2026-11-28).
   - CI가 검증에서 실패하면 새 빌드가 올라간 채다. 로그의 안내대로 `deploy.sh rollback dev`를 실행한다. 같은 태그를 다시 올리려면 그 실행을 Re-run 한다. Re-run은 태그가 가리키는 커밋의 워크플로를 실행하므로, 워크플로를 고친 뒤에는 고친 내용이 적용되지 않는다(2026-11-28).
-  - 같은 버전에 앱 수정을 더해 다시 올려 빌드 식별자가 바뀌면 새로 만든다. 그 수정 PR이 버전을 올리지 않았어도 만든다. 데이터만 바뀌어 식별자가 같으면 만들지 않는다. 정식 태그가 이미 있는 버전을 올리는 시험 배포에는 만들지 않는다.
+  - 같은 버전에 앱 수정을 더해 다시 올려 빌드 식별자가 바뀌면 새로 만든다. 그 수정 PR이 버전을 올리지 않았어도 만든다. 데이터 포인터만 바뀌어 식별자가 같으면 만들지 않는다. 정식 태그가 이미 있는 버전을 올리는 시험 배포에는 만들지 않는다.
   - 정식 태그와 Release는 운영에 낼 때 main을 앞당긴 커밋에 새로 만든다. pre-release 태그는 옮기거나 고치지 않는다.
   - `changelog.py`의 이전 태그와 노트 끝의 비교 링크는 직전 정식 태그다. pre-release 태그가 아니다.
 - 릴리스 PR(`pre-release: X.Y.Z`, 사용자 결정 2026-11-28. 2.2.5부터 2.2.9까지는 `release: X.Y.Z 릴리스`, 2.2.4까지는 `chore`)의 본문에는 둘을 함께 채운다. `python scripts/changelog.py <이전 태그> HEAD`의 출력을 그대로 옮긴 「변경 사항」(앱 PR과 본문 데이터 PR을 나눈 형식)과, 그것을 일상 언어로 다듬은 릴리스 노트 초안이다(`writing.md` 「릴리스 노트」). 초안은 머지 뒤 `gh release create <태그> --notes`에 그대로 쓸 수 있게 완성형으로 쓴다.
 - 배포 순서는 CLAUDE.md 「데이터 수정과 릴리스」에 있다. 배포 시점은 사용자가 정한다.
+- **데이터는 앱과 따로 낸다**(ADR-061). 서버 저장소의 `deploy-data.sh`가 데이터 빌드를 `/var/www/data-<커밋>`에 올리고 데이터 링크만 옮긴다. 앱 릴리스는 데이터를 담지 않고, 데이터 배포는 앱 버전과 태그를 바꾸지 않는다. 릴리스 노트의 「본문 데이터」(`changelog.py`)는 앞 정식 태그 이후 앱 저장소의 데이터 포인터가 옮겨 간 범위이고, 그 사이에 데이터만 따로 운영에 나갔을 수 있다.
 - 운영에 낼 때는 dev에서 main으로 PR을 열어 검사만 통과시키고, main을 그 커밋으로 앞당긴다(ADR-051 §3). 이 PR은 머지 단추로 머지하지 않는다. squash 머지는 main에 새 커밋을 만들어 dev와 갈라지게 한다. 태그는 main을 앞당긴 뒤 그 커밋에 단다. 그래서 태그, main, dev.anglican.kr에서 확인한 빌드의 커밋이 모두 같다.
 
 ## 도구와 훅
@@ -98,13 +99,14 @@
   - **e2e 서버**: 8080에서는 원래 폴더의 서버가 실행 중일 수 있다(`readlink /proc/<pid>/cwd`로 어느 폴더의 서버인지 본다). 작업 폴더의 서버는 다른 포트에 pyenv의 Python 3.14로 띄운다(`~/.pyenv/versions/3.14.6/bin/python scripts/serve.py 8091`). 시스템 `python3`(3.13)은 255자가 넘는 경로에서 `Path.exists()`가 예외를 내서, 긴 주소를 여는 e2e가 실패한다.
   - **e2e 사본**: e2e 테스트는 파일마다 주소 `localhost:8080`을 적어 두었다. 그래서 `tests/e2e`를 임시 폴더에 복사하고 포트만 바꿔 돌린다(`sed -i 's/localhost:8080/localhost:8091/' <임시>/x/e2e/*.py`). 반절 표(`half-verses.json`)를 읽는 `test_lectionary_view.py`는 테스트 파일에서 두 단계 위 폴더의 `data/`를 읽는다. 그래서 그 자리에 작업 폴더의 `data`로 가는 링크를 둔다(`<임시>/x/e2e/`에 복사했으면 `<임시>/data`). e2e는 구글 애널리틱스로 요청을 보내지 않는다. `conftest.py`가 막는다(2026-11-24, known-issues §61). `tests/e2e/test_analytics_guard.py`가 없는 브랜치는 그 변경이 들어오기 전에 딴 것이다. `dev`를 합친 뒤에 돌린다. 그대로 돌리면 `localhost`의 방문이 실제 통계에 섞인다.
   - **PR 열기**: 작업 폴더에서는 원장 훅이 PR 생성 명령을 막는다(위 「Claude Code 훅」). 훅이 보는 조건을 작업 폴더에서 직접 확인한다. 원장을 커밋했는지, dev에 없는 새 파일인지, `title:`과 「요약」이 있는지, 코드가 바뀐 PR이면 「갱신한 문서」에 항목이 있는지다. 그다음 REST로 연다(`gh api -X POST repos/anglican-kr/common-bible/pulls -f title=… -f head=<브랜치> -f base=dev -F body=@<본문 파일>`). 본문 파일은 `bash scripts/pr_body.sh <원장>`의 출력에 Claude Code 표시 줄을 붙여 만든다. 훅이 하던 대로 원장의 `date:` 줄 위에 `pr: N`을 직접 적고 커밋해 push한다(2026-11-02, PR #462).
+- **앱 PR이 데이터 포인터를 되돌리지 않게 한다**(2026-11-29, #687). 작업 폴더의 `data/`가 기록된 커밋보다 옛것인 채 `git add -A`나 `git commit -a`를 하면 그 옛 커밋이 포인터로 기록되고, squash가 그사이 자동 PR이 올린 포인터를 되돌린다. #687이 #688의 `e123d73`을 `82c056b`로 되돌렸다. PR을 열기 전에 `git diff origin/dev --stat -- data`가 비었는지 본다. 포인터를 일부러 올리는 PR만 여기에 무언가 나온다.
 - **쌓은 브랜치의 squash 메시지**: 아직 머지하지 않은 PR의 브랜치 위에서 새 브랜치를 시작했는데 앞 PR이 squash로 머지되면, 앞 PR의 원래 커밋은 dev의 조상이 아니다. 그래서 CLAUDE.md 「작업 표준 흐름」의 `git log --no-merges origin/dev..<브랜치>`가 앞 PR의 커밋까지 모은다. 이때는 앞 PR 브랜치의 마지막 커밋부터 이 브랜치의 줄기만 모은다(`git log --reverse --first-parent --no-merges --format='* %s%n%n%b' <앞 PR의 마지막 커밋>..<브랜치> | cat -s`). `--first-parent`를 빼면 dev를 합친 커밋을 거쳐 들어온 다른 PR의 커밋까지 모인다(2026-11-08, PR #524. 그때는 main).
 - **data 저장소** 작업은 별도 클론(`~/projects/common-bible-data`)에서 한다. 앱의 `data/` 서브모듈 안에서 커밋하지 않는다. 그 저장소에는 원장이 없고 main이 보호되지 않는다. 서브모듈 운영은 README 「git 서브모듈 운영」.
 - **data 저장소의 파이프라인 코드(`src/**`)를 바꾼 PR은 다시 만든 산출물과 `bible-manifest.json`도 올린다**(2026-11-07, data#61). 그 저장소의 `pipeline.yml`이 PR에서 파이프라인을 돌려 커밋된 산출물(`bible/`, `search-*.json` 등)과 비교하고, 이어서 `gen_manifests.py --check`로 매니페스트의 해시를 비교한다. 산출물만 올리면 매니페스트가 이어서 걸린다. 바꾼 단계를 돌리고(`python src/search_indexer.py`) `python scripts/gen_manifests.py`를 돌려 둘 다 커밋한다. 입력(`source/*.md`)만 고친 PR은 머지 뒤 CI가 채우므로 drift가 빨개도 정상이다(data 저장소 README 「자동 빌드」).
 - **앱 `sync-data.yml`의 실패**는 대개 설계서의 사실 블록 대조 때문이다. 데이터가 문서의 실측치를 바꾸면 실패한다(2026-10-12, 10-13, 10-15).
-- **데이터 PR이 `lectionary/`에 파일을 더하거나 표기 형식을 바꾸면, 머지하기 전에 앱 유닛 전체를 그 데이터로 돌린다**(2026-11-11, data#72). 앱의 실데이터 시험은 `data/lectionary/`의 JSON을 모두 읽는데, 데이터 PR의 검사는 앱 시험을 돌리지 않는다. 성무일과 파일이 머지된 뒤에야 `sync-data.yml`이 실패해 앱의 데이터 포인터가 멈췄다. 앱 작업 폴더에서 `git -C data fetch origin <브랜치>`와 `git -C data checkout --detach <SHA>`로 포인터를 잠시 그 브랜치에 맞추고 `node --test tests/unit/*.test.js`를 돌린 뒤, 포인터를 원래대로 되돌린다(커밋에 넣지 않는다).
+- **데이터 PR이 `lectionary/`에 파일을 더하거나 표기 형식을 바꾸면, 머지하기 전에 앱 유닛 전체를 그 데이터로 돌린다**(2026-11-11, data#72). 앱의 실데이터 시험은 `data/lectionary/`의 JSON을 모두 읽는데, 2026-11-29부터는 데이터 저장소의 `compat.yml`이 PR에서 앱 dev와 main의 실데이터 유닛(`*.data.test.js`, `sw.test.js`)을 돌린다(ADR-061 §4). 문서의 실측치 대조(`docs-data-consistency.test.js`)는 거기에 없어 앱 `sync-data.yml`에서 처음 돈다. 성무일과 파일이 머지된 뒤에야 `sync-data.yml`이 실패해 앱의 데이터 포인터가 멈췄다. 앱 작업 폴더에서 `git -C data fetch origin <브랜치>`와 `git -C data checkout --detach <SHA>`로 포인터를 잠시 그 브랜치에 맞추고 `node --test tests/unit/*.test.js`를 돌린 뒤, 포인터를 원래대로 되돌린다(커밋에 넣지 않는다).
 - **데이터 저장소의 `build.yml`을 고치는 PR**은 머지만으로 빌드가 실행된다. 그 워크플로의 `paths`에 자기 파일이 있기 때문이다. 손으로 다시 실행하면 동기화도 두 번 실행된다(2026-10-26, #439와 #440). 겹쳐 실행되어도 `sync-data.yml`의 동시 실행 제한과 같은 포인터 PR 확인이 자동 PR을 하나로 줄인다.
-- **배포 목록**: 새 데이터 디렉터리나 `data/` 바로 아래의 새 파일을 만들면 server 저장소의 `scripts/deploy-manifest.txt`에도 더한다. 목록에 없는 파일은 빌드가 조용히 빼고 성공한다(server#1). 크기 목록 `bible-sizes.json`도 목록에 없어 함께 더했다(2026-11-18).
+- **배포 목록**: 새 데이터 디렉터리나 `data/` 바로 아래의 새 파일을 만들면 server 저장소의 `scripts/data-deploy-manifest.txt`에 더한다(2026-11-29부터. 그전에는 앱의 `deploy-manifest.txt`였다, ADR-061). 목록에 없는 파일은 빌드가 조용히 빼고 성공한다(server#1). 크기 목록 `bible-sizes.json`도 목록에 없어 함께 더했다(2026-11-18).
 
 ## 함정
 
