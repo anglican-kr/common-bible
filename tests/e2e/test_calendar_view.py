@@ -27,6 +27,7 @@ import pytest
 from .conftest import (
     CLEAR_APP_STORAGE,
     IPHONE_UA,
+    MOBILE_VIEWPORT,
     emulate_side_safe_areas,
     emulate_status_bar,
     press_center,
@@ -1267,6 +1268,249 @@ def test_list_waits_for_scrollend_before_treating_the_scroll_as_stopped(mobile_c
     moved = page.evaluate("() => location.pathname")
     page.evaluate("() => { window.__passScrollend = true; window.dispatchEvent(new Event('scrollend')); }")
     page.wait_for_function("p => location.pathname !== p", arg=moved, timeout=600)   # scrollend 뒤에는 바로(200ms) 적는다
+
+
+# ── 스크롤이 멈추면 맨 위 줄을 맞춘다(ADR-060 §2 「스크롤이 멈추면」, 사용자 결정 2026-11-29) ──
+
+TOP_ROW = """() => {
+    const head = document.querySelector('.cal-week');
+    const t = getComputedStyle(document.querySelector('main#app')).transform;
+    const push = t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0;
+    const line = parseFloat(getComputedStyle(head).top) + push + head.getBoundingClientRect().height;
+    const rows = [...document.querySelectorAll('li[data-date]')];
+    const i = rows.findIndex((li) => li.getBoundingClientRect().bottom > line + 8);
+    const box = rows[i].getBoundingClientRect();
+    return { date: rows[i].dataset.date, next: rows[i + 1]?.dataset.date, gap: box.top - line, height: box.height, push,
+             month: rows[i].closest('section').getBoundingClientRect().top - (line - head.getBoundingClientRect().height) };
+}"""
+
+
+def _top_row(page):
+    """맨 위 줄(고정된 주간 라벨 바로 아래의 줄)의 날짜, 다음 줄의 날짜, 그 줄 위쪽과 라벨 아래쪽의 거리(gap), 줄 높이, 그 줄의 달 묶음 위쪽과
+    상단 바 아래쪽의 거리(month). 작은 화면의 달력이 목록을 밀어 냈으면 라벨과 줄 모두 그만큼(push) 아래다."""
+    return page.evaluate(TOP_ROW)
+
+
+def _wait_scroll_still(page):
+    """맞추는 스크롤이 끝날 때까지 — 스크롤 값이 400ms 동안 그대로일 때까지 기다린다."""
+    page.wait_for_timeout(300)
+    page.evaluate("""async () => {
+        let y = scrollY, since = performance.now();
+        while (performance.now() - since < 400) {
+            await new Promise(requestAnimationFrame);
+            if (scrollY !== y) { y = scrollY; since = performance.now(); }
+        }
+    }""")
+
+
+def _touch_page(browser):
+    """손가락으로 스크롤하는 아이폰 화면. CDP 터치 사건이 실제 스크롤을 일으킨다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    return ctx, page, ctx.new_cdp_session(page)
+
+
+def _drag(page, cdp, dy, y0=600):
+    """손가락으로 dy(px)만큼 끌어 올리고(양수면 아래 날로 간다) 잠시 멈춘 뒤 뗀다. 관성은 없다. 손을 떼기 직전의 맨 위 줄을 낸다."""
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 200, "y": y0}]})
+    for i in range(1, 13):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": 200, "y": y0 - dy * i / 12}]})
+        page.wait_for_timeout(30)
+    page.wait_for_timeout(150)
+    held = _top_row(page)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    _wait_scroll_still(page)
+    return held
+
+
+@pytest.mark.parametrize("size, step", [((390, 844), 40), ((1280, 800), 100)], ids=["phone-wheel-40", "desktop-wheel-100"])
+def test_list_wheel_step_moves_one_row_and_stops_with_it_under_the_week_head(browser, size, step):
+    """휠 한 번(맥 40px, 윈도 100px)은 줄의 절반보다 짧을 수 있다. 가장 가까운 자리로 맞추면 제자리로 돌아오므로, 움직인 쪽의 다음 줄을 라벨 바로
+    아래에 맞춘다. 키보드의 화살표도 같다."""
+    ctx = browser.new_context(viewport={"width": size[0], "height": size[1]})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    start = _top_row(page)
+    assert start["date"] == "2026-12-15" and abs(start["gap"]) <= 1, start
+    page.mouse.move(size[0] / 2, size[1] / 2)
+    page.mouse.wheel(0, step)
+    _wait_scroll_still(page)
+    down = _top_row(page)
+    assert down["date"] == start["next"] and abs(down["gap"]) <= 1, down
+    page.wait_for_url(f"{BASE}/calendar/list/{down['date']}")   # 주소와 달력이 따르는 맨 위 줄도 그 줄이다
+    page.mouse.wheel(0, -step)
+    _wait_scroll_still(page)
+    up = _top_row(page)
+    assert up["date"] == "2026-12-15" and abs(up["gap"]) <= 1, up
+    page.keyboard.press("ArrowDown")
+    _wait_scroll_still(page)
+    key = _top_row(page)
+    assert key["date"] == start["next"] and abs(key["gap"]) <= 1, key
+    ctx.close()
+
+
+def test_list_wheel_up_moves_one_row_at_a_time_while_rows_are_added_above(mobile_context):
+    """위로 휠을 돌리다 위쪽 줄이 더해지면 보던 줄은 그 자리에 있고 스크롤 값만 커진다. 움직이기 전의 자리도 그만큼 옮겨, 그때도 한 줄씩 올라간다."""
+    page = mobile_context.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(1000)   # 처음의 위쪽 채우기를 기다린다
+    first = _dates(page)[0]
+    page.mouse.move(195, 422)
+    date = _top_row(page)["date"]
+    for _ in range(16):
+        page.mouse.wheel(0, -40)
+        _wait_scroll_still(page)
+        row = _top_row(page)
+        expected = (datetime.date.fromisoformat(date) - datetime.timedelta(days=1)).isoformat()
+        # 달의 첫 줄 위에서는 달 이름이 보이는 자리에 한 번 더 선다
+        assert row["date"] == expected or (row["date"] == date and abs(row["month"]) <= 1), (date, row)
+        assert abs(row["gap"]) <= 1 or abs(row["month"]) <= 1, row
+        date = row["date"]
+    assert _dates(page)[0] < first   # 그사이 위쪽 줄이 더해졌다
+
+
+def test_list_touch_drag_stops_at_the_nearest_row(browser):
+    """손가락으로 끌다 놓으면 가장 가까운 자리로 맞춘다. 맨 위 줄이 절반 넘게 보이면 그 줄을, 절반 넘게 가렸으면 다음 줄을 라벨 바로 아래에 둔다."""
+    ctx, page, cdp = _touch_page(browser)
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    for dy in (45, 110, -45, -110):
+        held = _drag(page, cdp, dy)
+        hidden = -held["gap"]
+        expected = held["date"] if hidden <= held["height"] / 2 else held["next"]
+        after = _top_row(page)
+        assert after["date"] == expected and abs(after["gap"]) <= 1, (dy, held, after)
+    ctx.close()
+
+
+def test_list_scrolls_the_app_makes_are_left_alone(mobile_context):
+    """앱이 옮긴 스크롤(날짜의 줄로 가기, 위쪽 줄을 더한 뒤의 고침)은 맞추지 않는다. 독자의 손가락, 휠, 키보드가 일으킨 스크롤만 맞춘다."""
+    page = mobile_context.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    page.evaluate("() => window.scrollBy({ top: 50, behavior: 'instant' })")
+    _wait_scroll_still(page)
+    assert abs(_top_row(page)["gap"] + 50) <= 1
+
+
+# 스크롤이 끝났다는 사건(`scrollend`)이 없는 브라우저(Safari 26.2 전)를 흉내 낸다. 앱은 스크롤 사건이 잠시 없으면 멈춘 것으로 본다
+NO_SCROLLEND = """
+delete window.onscrollend;
+delete Window.prototype.onscrollend;
+window.addEventListener('scrollend', (e) => e.stopImmediatePropagation(), true);
+"""
+
+
+@pytest.mark.parametrize("scrollend", [True, False], ids=["scrollend", "no-scrollend"])
+def test_list_wheel_right_after_a_scroll_the_app_made_starts_from_there(mobile_context, scrollend):
+    """앱이 스크롤을 옮긴 직후에 휠을 돌려도, 움직인 쪽은 앱이 옮긴 자리에서 잰다. 그 전의 자리에서 재면 위로 돌렸는데 아래 줄로 간다."""
+    if not scrollend:
+        mobile_context.add_init_script(NO_SCROLLEND)
+    page = mobile_context.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    assert page.evaluate("'onscrollend' in window") is scrollend
+    page.wait_for_timeout(1500)
+    page.mouse.move(195, 422)
+    page.evaluate("() => window.scrollBy({ top: 50, behavior: 'instant' })")
+    page.wait_for_timeout(50)
+    page.mouse.wheel(0, -40)
+    page.wait_for_timeout(500)   # scrollend가 없으면 스크롤 사건이 200ms 없을 때 맞춘다
+    _wait_scroll_still(page)
+    row = _top_row(page)
+    assert row["date"] == "2026-12-15" and abs(row["gap"]) <= 1, row
+
+
+def test_list_snap_holds_under_the_dropped_calendar_when_its_height_changes(mobile_context):
+    """작은 화면의 달력이 열린 동안에도 맞춘다. 맨 위 줄의 달이 바뀌면 달력의 주 수가 바뀌어(2026년 12월 5주, 2027년 1월 6주) 목록을 밀어 낸
+    길이가 바뀌지만, 고정된 주간 라벨과 줄이 함께 움직여 맞춘 자리는 그대로다(사용자 지적 2026-11-29). 달의 첫 줄 위에서 멈추면 달 이름이 보이는
+    자리(날짜의 줄로 갈 때와 같다)에 맞춘다."""
+    page = mobile_context.new_page()
+    _freeze_today(page)
+    _open_list(page, "calendar/list/2026-12-31")
+    _open_picker(page)
+    page.mouse.move(195, 760)
+    december = _top_row(page)
+    assert december["date"] == "2026-12-31" and abs(december["gap"]) <= 1, december
+    page.mouse.wheel(0, 40)
+    _wait_scroll_still(page)
+    page.wait_for_timeout(300)   # 달력이 1월로 바뀌고 밀어 낸 길이가 따라간다
+    heading = _top_row(page)
+    assert heading["date"] == "2027-01-01" and abs(heading["month"]) <= 1, heading   # 「2027년 1월」이 달력 바로 아래
+    assert _picker(page)["title"] == "2027년 1월"
+    assert heading["push"] > december["push"] + 20, (december, heading)   # 한 주 더 높다
+    page.mouse.wheel(0, 40)
+    _wait_scroll_still(page)
+    first = _top_row(page)
+    assert first["date"] == "2027-01-01" and abs(first["gap"]) <= 1, first
+    page.mouse.wheel(0, -40)
+    _wait_scroll_still(page)
+    page.mouse.wheel(0, -40)
+    _wait_scroll_still(page)
+    page.wait_for_timeout(300)
+    back = _top_row(page)
+    assert back["date"] == "2026-12-31" and abs(back["gap"]) <= 1, back
+    assert abs(back["push"] - december["push"]) <= 1, (december, back)
+    assert _picker(page)["title"] == "2026년 12월"
+
+
+def test_list_snap_keeps_the_keyboard_focus_on_screen(mobile_context):
+    """키보드로 옮긴 포커스가 맞추면서 화면 밖으로 나가게 되면 맞추지 않는다(WCAG 2.4.7)."""
+    page = mobile_context.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    # 화면 맨 아래에서 15px 위에 끝나는 줄에 포커스를 둔다. 그 자리에서 맨 위 줄은 40px 넘게 라벨에 가려 있어, 위로 10px 돌린 뒤 그 줄로 맞추면
+    # 화면이 30px 넘게 내려가 포커스가 있는 줄이 화면 아래로 밀려난다. 그런 자리를 12월 줄 가운데서 찾는다
+    found = page.evaluate("""() => {
+        const head = document.querySelector('.cal-week');
+        const line = parseFloat(getComputedStyle(head).top) + head.getBoundingClientRect().height;
+        const rows = [...document.querySelectorAll('li[data-date^="2026-12"]')].map((li) => {
+            const r = li.getBoundingClientRect();
+            return { li, top: r.top + scrollY, h: r.height };
+        });
+        for (const r of rows) {
+            const y = r.top + r.h - (innerHeight - 15);
+            const cover = rows.find((x) => x.top <= y + line && x.top + x.h > y + line);
+            const hidden = cover ? y + line - cover.top : 0;
+            if (!cover || cover === rows[0] || hidden < 40 || hidden > cover.h - 20) continue;
+            window.scrollTo({ top: y, behavior: 'instant' });
+            r.li.querySelector('a').focus({ preventScroll: true });
+            return { date: r.li.dataset.date };
+        }
+        return null;
+    }""")
+    assert found, "포커스를 둘 줄이 없다"
+    _wait_scroll_still(page)
+    y = page.evaluate("scrollY")   # 위쪽 줄이 더해졌으면 스크롤 값만 바뀌었다
+    page.mouse.move(195, 400)
+    page.mouse.wheel(0, -10)
+    _wait_scroll_still(page)
+    box = page.evaluate("""d => document.querySelector(`li[data-date="${d}"]`).getBoundingClientRect().toJSON()""", found["date"])
+    assert box["bottom"] <= page.viewport_size["height"] + 1, box
+    assert abs(page.evaluate("scrollY") - (y - 10)) <= 1   # 맞추지 않고 휠이 옮긴 자리에 둔다
+
+
+def test_list_snap_is_instant_with_reduced_motion(browser):
+    """움직임을 줄이는 설정이면 맞추는 스크롤도 움직임 없이 한 번에 간다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, reduced_motion="reduce")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script("""
+        const scrollTo = window.scrollTo.bind(window);
+        window.__snaps = [];
+        window.scrollTo = (...args) => { window.__snaps.push(args[0]?.behavior); return scrollTo(...args); };
+    """)
+    page = ctx.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    page.evaluate("() => { window.__snaps.length = 0; }")
+    page.mouse.move(195, 400)
+    page.mouse.wheel(0, 40)
+    _wait_scroll_still(page)
+    assert page.evaluate("window.__snaps") == ["instant"]
+    assert abs(_top_row(page)["gap"]) <= 1
+    ctx.close()
 
 
 # 앱이 방문 기록으로 보낸 것(`trackPageView` — gtag-init.js가 dataLayer에 쌓는다)
