@@ -67,6 +67,7 @@ const SHELL_FILES = [
   // 에 들어가므로, 오프라인에서 열리는 것은 온라인에서 한 번 연 화면이다) —
   // tests/unit/sw.test.js의 닫힘 검사가 import()도 따라간다.
   "/js/app/liturgical-engine.js",
+  "/js/app/office-engine.js",
   "/js/app/lectionary.js",
   "/js/app/calendar.js",
   "/js/app/routing.js",

@@ -133,6 +133,7 @@ jobs:
                       tests/unit/sw.test.js \
                       tests/unit/liturgical-engine.data.test.js \
                       tests/unit/liturgical-fixtures.data.test.js \
+                      tests/unit/office-engine.data.test.js \
                       tests/unit/lectionary.data.test.js \
                       tests/unit/calendar.data.test.js \
                       tests/unit/citations.data.test.js \

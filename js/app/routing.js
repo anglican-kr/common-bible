@@ -53,6 +53,7 @@ const { readingContext } = window;
 const $app = _$("app");
 const $resumeBannerSlot = _$("resume-banner-slot");
 const $divisionTabsSlot = _$("division-tabs-slot");
+const $lectTabsSlot = _$("lect-tabs-slot");
 const $searchInput = /** @type {HTMLInputElement} */ (_$("search-input"));
 const $searchClear = _$("search-clear");
 const $searchBar = _$("search-bar");
@@ -199,6 +200,8 @@ function parsePath() {
       return Number.isSafeInteger(n) ? n : null;   // 자릿수가 넘쳐 Infinity · 근사값이 되는 것도 계약 밖(Copilot 리뷰 10회차)
     };
     const track = positive("track");
+    // 탭(ADR-060 §1). 없거나 다른 값이면 감사성찬례라, 이미 공유된 주소가 그대로 감사성찬례를 연다
+    const office = query.get("office");
     // 보조 주소의 시작 날짜(ADR-044 §1). 날짜의 모양만 보고, 없는 날짜(2026-02-31)는 화면이 엔진으로 거른다
     const from = query.get("from") ?? "";
     return {
@@ -210,6 +213,7 @@ function parsePath() {
       track: track === 1 || track === 2 ? track : null,
       set: positive("set"),
       collect: positive("collect"),
+      office: slug === null && (office === "morning" || office === "evening") ? office : null,
     };
   }
 
@@ -356,16 +360,16 @@ async function loadViewModule(load) {
 // group saves nothing. tests/unit/sw.test.js reads these lists — each must be exactly the first module's static
 // imports minus the boot graph, and every specifier a string literal (it follows them to check the offline precache).
 const loadCalendarView = () => Promise.all([
-  import("./calendar.js"), import("./lectionary.js"), import("./liturgical-engine.js"),
+  import("./calendar.js"), import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"),
 ]).then(([mod]) => mod.renderCalendarView);
 const loadLectionaryView = () => Promise.all([
-  import("./lectionary.js"), import("./liturgical-engine.js"),
+  import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"),
 ]).then(([mod]) => mod.renderLectionaryView);
 
 /** @type {Record<"calendar" | "lectionary", string>} */
 const LAZY_VIEW_DESCRIPTIONS = {
   calendar: "대한성공회 캘린더 — 교회력 · 전례독서",
-  lectionary: "대한성공회 감사성찬례 전례독서 — 본기도 · 제1독서 · 시편 · 제2독서 · 복음",
+  lectionary: "대한성공회 전례독서 — 감사성찬례의 본기도와 독서, 아침기도와 저녁기도의 시편과 독서",
 };
 
 // The render function of each view module already loaded, kept so a redraw (the calendar's month steps, the
@@ -480,6 +484,9 @@ async function route(opts) {
   if (_scrollTrackCleanup) _scrollTrackCleanup();
   clearNode($resumeBannerSlot);
   clearNode($divisionTabsSlot);
+  // 전례독서의 탭 줄은 그 화면 안에서 옮기는 동안(날짜, 탭) 그대로 둔다. 여기서 비우면 새 화면을 그릴 때까지 상단 바가 탭 줄만큼 낮아졌다가
+  // 다시 높아진다. 새 화면이 탭을 다시 그리고, 실패 화면은 비운다(views.js `commitLiturgicalTitle`)
+  if (target.view !== "lectionary") clearNode($lectTabsSlot);
   if (readingContext.verseSelectMode) exitVerseSelectMode();
   // Leaving the bookmarks view mid-select must drop the select bar too (self-
   // guards when not in select mode).

@@ -1606,3 +1606,126 @@ test("headLinesOf: 빈 칸은 빠진다 — 이름이 없으면 줄표", () => {
   });
   same(out, { title: "—", meta: [], notes: [], names: [], others: [] });
 });
+
+// ── 탭과 성무일과 탭의 모델(ADR-060 §1) ──────────────────────────────────────
+
+test("lectionaryTabs: 감사성찬례는 그날의 주소 그대로이고, 아침기도와 저녁기도는 ?office=를 붙인다", () => {
+  same(ctx.lectionaryTabs("/lectionary/2026-11-26", null), [
+    { key: "eucharist", name: "감사성찬례", href: "/lectionary/2026-11-26", active: true },
+    { key: "morning", name: "아침기도", href: "/lectionary/2026-11-26?office=morning", active: false },
+    { key: "evening", name: "저녁기도", href: "/lectionary/2026-11-26?office=evening", active: false },
+  ]);
+  // 오늘의 주소에는 날짜가 없다. 탭도 그 주소에 붙는다
+  const today = ctx.lectionaryTabs("/lectionary", "evening");
+  same(today.map((t) => t.href), ["/lectionary", "/lectionary?office=morning", "/lectionary?office=evening"]);
+  same(today.map((t) => t.active), [false, false, true]);
+  // 고른 감사성찬례 탭은 이 화면의 주소라 다시 눌러도 고른 전례일과 트랙이 그대로다. 다른 탭에서는 쿼리 없는 그날의 주소다
+  const here = "/lectionary/2026-11-22?obs=x&track=2";
+  same(ctx.lectionaryTabs("/lectionary/2026-11-22", null, here).map((t) => t.href),
+    [here, "/lectionary/2026-11-22?office=morning", "/lectionary/2026-11-22?office=evening"]);
+  assert.strictEqual(ctx.lectionaryTabs("/lectionary/2026-11-22", "morning", here)[0].href, "/lectionary/2026-11-22");
+});
+
+test("stepHref: 아침기도와 저녁기도 탭에서는 날을 옮겨도 같은 탭이다", () => {
+  assert.strictEqual(ctx.stepHref("2026-11-26", 1), "/lectionary/2026-11-27");
+  assert.strictEqual(ctx.stepHref("2026-11-26", 1, "evening"), "/lectionary/2026-11-27?office=evening");
+  assert.strictEqual(ctx.stepHref("2026-11-26", -1, "morning"), "/lectionary/2026-11-25?office=morning");
+  assert.strictEqual(ctx.stepHref("9999-12-31", 1, "morning"), null, "계산 범위 끝");
+});
+
+/** 그날의 기본 독서의 모델 가운데 성무일과 탭이 읽는 곳만. */
+const dayModel = (date, extra = {}) => ({ date, dayName: "연중 34주 목요일", colors: ["green"], colorAlt: [], ownColor: false, colorsOr: false, ...extra });
+const officeReading = (slotName, label, refs, extra = {}) => ({ slot: slotName, bookId: slotName === "psalm" ? "lps" : "x", label, refs, ...extra });
+const officeDay = (morning, evening) => ({ date: "2026-11-26", cycle: 2, morning, evening });
+const officeRow = (id, extra = {}) => ({ id, title: id, name: null, cycle: 2, eve: false, ...extra });
+
+test("buildOfficeTabModel: 머리는 그날의 이름과 색, 그 기도에 쓴 줄의 해다. 날짜 이동과 「오늘」은 같은 탭으로 간다", () => {
+  const psalm = officeReading("psalm", "시편 131, 132, [133]", [{ chapter: 131, verseSpec: "all" }]);
+  const office = officeDay(
+    { row: officeRow("ordinary-34-thu-c2"), readings: [psalm] },
+    { row: officeRow("ordinary-34-thu-c2"), readings: [] },
+  );
+  const m = ctx.buildOfficeTabModel(dayModel("2026-11-26"), "morning", office, true);
+  assert.strictEqual(m.dayName, "연중 34주 목요일");
+  same(m.colors, ["green"]);
+  assert.strictEqual(m.cycle, "해 2");
+  assert.strictEqual(m.eveName, null);
+  assert.strictEqual(m.loaded, true);
+  same(m.readings, [psalm]);
+  same(m.hrefs, { prev: "/lectionary/2026-11-25?office=morning", next: "/lectionary/2026-11-27?office=morning", today: "/lectionary?office=morning" });
+});
+
+test("buildOfficeTabModel: 해가 정해지지 않은 줄에는 해가 없고, 전일과 전야의 저녁에는 그 이름을 적는다", () => {
+  // 12월 24일: 아침은 해 1의 줄, 저녁은 해가 없는 성탄 전일의 줄(ADR-057 §3)
+  const office = {
+    date: "2026-12-24", cycle: 1,
+    morning: { row: officeRow("d1224-c1", { cycle: 1, title: "12월 24일" }), readings: [] },
+    evening: { row: officeRow("eve-성탄-전일", { cycle: null, eve: true, title: "성탄 전일", name: "성탄 전일" }), readings: [] },
+  };
+  const day = dayModel("2026-12-24", { dayName: "12월 24일", colors: ["violet"] });
+  const morning = ctx.buildOfficeTabModel(day, "morning", office, true);
+  assert.strictEqual(morning.cycle, "해 1");
+  assert.strictEqual(morning.eveName, null);
+  const evening = ctx.buildOfficeTabModel(day, "evening", office, true);
+  assert.strictEqual(evening.cycle, null);
+  assert.strictEqual(evening.eveName, "성탄 전일");
+  // 주요축일의 줄도 해가 없다
+  const feast = officeDay({ row: officeRow("d0806-주의-변모", { cycle: null }), readings: [] }, { row: null, readings: [] });
+  assert.strictEqual(ctx.buildOfficeTabModel(dayModel("2026-08-06"), "morning", feast, true).cycle, null);
+});
+
+test("buildOfficeTabModel: 성무일과 독서 표를 받지 못했으면 독서 없이 그 사실만 싣는다", () => {
+  const m = ctx.buildOfficeTabModel(dayModel("2026-11-26"), "evening", null, false);
+  assert.strictEqual(m.loaded, false);
+  same(m.readings, []);
+  assert.strictEqual(m.cycle, null);
+  assert.strictEqual(m.hrefs.today, "/lectionary?office=evening");
+});
+
+test("officeOptionalTest: 생략할 수 있는 절은 그 절만, 시편이 아닌 칸의 「all」은 그 조각 전체다", () => {
+  // 「시편 20, 21:1-7(8-13)」
+  const psalm = officeReading("psalm", "시편 20, 21:1-7(8-13)", [{ chapter: 20, verseSpec: "all" }, { chapter: 21, verseSpec: "1-13", optional: "8-13" }]);
+  const inPsalm = ctx.officeOptionalTest(psalm, "psalm");
+  assert.strictEqual(inPsalm(21, 7), false);
+  assert.strictEqual(inPsalm(21, 8), true);
+  assert.strictEqual(inPsalm(21, 13), true);
+  assert.strictEqual(inPsalm(20, 8), false, "다른 시편의 같은 절 번호");
+  // 「마태 (1:1-17)3:1-6」
+  const gospel = officeReading("gospel", "마태 (1:1-17)3:1-6", [{ chapter: 1, verseSpec: "1-17", optional: "all" }, { chapter: 3, verseSpec: "1-6" }]);
+  const inGospel = ctx.officeOptionalTest(gospel, "gospel");
+  assert.strictEqual(inGospel(1, 1), true);
+  assert.strictEqual(inGospel(1, 17), true);
+  assert.strictEqual(inGospel(3, 1), false);
+});
+
+test("officeOptionalTest: 생략할 수 있는 시편 한 편은 절마다 묶지 않는다. 생략할 수 있는 절이 없으면 null이다", () => {
+  const bracketed = officeReading("psalm", "시편 131, [133]", [{ chapter: 131, verseSpec: "all" }, { chapter: 133, verseSpec: "all", optional: "all" }]);
+  assert.strictEqual(ctx.officeOptionalTest(bracketed, "psalm"), null);
+  assert.strictEqual(ctx.officeOptionalTest(officeReading("first", "즈가 13:1-9", [{ chapter: 13, verseSpec: "1-9" }]), "first"), null);
+});
+
+test("officePsalmHeads: 시편이 여럿이면 시편마다 제목을 달고, 생략할 수 있는 시편을 표시한다", () => {
+  const three = officeReading("psalm", "시편 131, 132, [133]", [
+    { chapter: 131, verseSpec: "all" }, { chapter: 132, verseSpec: "all" }, { chapter: 133, verseSpec: "all", optional: "all" },
+  ]);
+  same(ctx.officePsalmHeads(three, "psalm"), [
+    { text: "시편 131", optional: false }, { text: "시편 132", optional: false }, { text: "시편 133", optional: true },
+  ]);
+  // 절은 칸의 표기에 있으므로 제목에는 적지 않는다
+  const partial = officeReading("psalm", "시편 107:31-43, 108", [{ chapter: 107, verseSpec: "31-43" }, { chapter: 108, verseSpec: "all" }]);
+  same(ctx.officePsalmHeads(partial, "psalm").map((h) => h.text), ["시편 107", "시편 108"]);
+});
+
+test("officePsalmHeads: 시편이 하나뿐이면 달지 않는다. 그 하나가 생략할 수 있는 시편이면 단다", () => {
+  assert.strictEqual(ctx.officePsalmHeads(officeReading("psalm", "시편 119:1-24", [{ chapter: 119, verseSpec: "1-24" }]), "psalm"), null);
+  same(ctx.officePsalmHeads(officeReading("psalm", "시편 [53]", [{ chapter: 53, verseSpec: "all", optional: "all" }]), "psalm"),
+    [{ text: "시편 53", optional: true }]);
+  // 독서 칸에는 달지 않는다
+  assert.strictEqual(ctx.officePsalmHeads(officeReading("first", "이사 1:1-9", [{ chapter: 1, verseSpec: "1-9" }, { chapter: 2, verseSpec: "1-3" }]), "first"), null);
+});
+
+test("성무일과 탭의 이름: 독서는 구약, 서신, 복음이고 해는 「해 1」, 「해 2」다(ADR-057 §2, §3)", () => {
+  same(K("OFFICE_SLOT_LABEL"), { psalm: "성시", first: "구약", second: "서신", gospel: "복음" });
+  same(K("OFFICE_CYCLE_LABEL"), { 1: "해 1", 2: "해 2" });
+  same(K("OFFICE_NAME"), { morning: "아침기도", evening: "저녁기도" });
+});

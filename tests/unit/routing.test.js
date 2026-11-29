@@ -149,15 +149,27 @@ test("parsePath: /read/<id> percent-encoding 디코드", () => {
 
 test("parsePath: /lectionary → lectionary 뷰, date null(오늘), 상태 전부 null", () => {
   assert.deepEqual(parse("/lectionary"), {
-    view: "lectionary", date: null, slug: null, from: null, obs: null, track: null, set: null, collect: null,
+    view: "lectionary", date: null, slug: null, from: null, obs: null, track: null, set: null, collect: null, office: null,
   });
 });
 
 test("parsePath: /lectionary/YYYY-MM-DD + 쿼리 네 키 파싱", () => {
   const r = parse("/lectionary/2026-04-05", "?obs=grid:easter-1-sunday&track=2&set=2&collect=3");
   assert.deepEqual(r, {
-    view: "lectionary", date: "2026-04-05", slug: null, from: null, obs: "grid:easter-1-sunday", track: 2, set: 2, collect: 3,
+    view: "lectionary", date: "2026-04-05", slug: null, from: null, obs: "grid:easter-1-sunday", track: 2, set: 2, collect: 3, office: null,
   });
+});
+
+test("parsePath: lectionary의 탭은 ?office=morning과 evening뿐이고, 없거나 다른 값이면 감사성찬례(null)다(ADR-060 §1)", () => {
+  assert.equal(parse("/lectionary/2026-11-26", "?office=morning").office, "morning");
+  assert.equal(parse("/lectionary/2026-11-26", "?office=evening").office, "evening");
+  assert.equal(parse("/lectionary", "?office=evening").office, "evening", "오늘의 주소에도 붙는다");
+  assert.equal(parse("/lectionary", "?office=evening").date, null);
+  for (const q of ["", "?office=", "?office=noon", "?office=Morning", "?office=morning%20"]) {
+    assert.equal(parse("/lectionary/2026-11-26", q).office, null, q);
+  }
+  // 검색 결과의 보조 주소는 날짜 주소로 바뀐 뒤에 그리므로 탭을 읽지 않는다
+  assert.equal(parse("/lectionary/d/advent-1-mon-B-t1-s1", "?office=morning").office, null);
 });
 
 test("parsePath: lectionary 쿼리의 범위 밖 값은 null(track 3 · set 0 · 빈 obs)", () => {

@@ -531,6 +531,37 @@ test("rowTextOf: 절기와 주 번호로 만든 평일 이름에서만 요일을
   }
 });
 
+test("listRowOf: 아침기도와 저녁기도의 장절을 감사성찬례 아래에 적는다. 「또는」은 앞의 것만, 생략 표시는 표의 글자 그대로다(ADR-060 §2)", () => {
+  const cell = (label, extra = {}) => ({ slot: "psalm", bookId: "lps", label, refs: [], ...extra });
+  const office = {
+    date: "2026-10-15", cycle: 2,
+    morning: { row: null, readings: [cell("시편 [120], 121, 122, 123"), cell("즈가 11:4-17")] },
+    evening: { row: null, readings: [cell("시편 [59, 60]", { or: [cell("시편 19, 46")] }), cell("1고린 3:10-23"), cell("루가 18:31-43")] },
+  };
+  const m = headModel("2026-10-15", plainDay("2026-10-15"), { slots: [{ label: "묵시 14:14-19" }, { label: "시편 96" }], track: null });
+  const r = ctx.listRowOf(m, "2026-01-01", "연중 28주", office);
+  same(r.readings, [
+    { name: "감사성찬례", note: null, refs: ["묵시 14:14-19", "시편 96"] },
+    { name: "아침기도", note: null, refs: ["시편 [120], 121, 122, 123", "즈가 11:4-17"] },
+    { name: "저녁기도", note: null, refs: ["시편 [59, 60]", "1고린 3:10-23", "루가 18:31-43"] },
+  ]);
+  // 링크 이름에 보이는 글을 모두 싣는다(WCAG 2.5.3)
+  assert.match(r.label, /아침기도 시편 \[120\], 121, 122, 123, 즈가 11:4-17, 저녁기도 시편 \[59, 60\], 1고린 3:10-23, 루가 18:31-43$/);
+  // 줄 전체는 여전히 감사성찬례 탭으로 가는 링크 하나다
+  assert.strictEqual(r.href, "/lectionary/2026-10-15");
+});
+
+test("listRowOf: 성무일과 독서 표를 받지 못했거나 그 기도의 독서가 없으면 그 줄을 뺀다(ADR-056 §5)", () => {
+  const m = headModel("2026-10-15", plainDay("2026-10-15"), { slots: [{ label: "묵시 14:14-19" }], track: null });
+  same(ctx.listRowOf(m, "2026-01-01", "연중 28주", null).readings.map((x) => x.name), ["감사성찬례"]);
+  same(ctx.listRowOf(m, "2026-01-01", "연중 28주").readings.map((x) => x.name), ["감사성찬례"]);
+  const onlyEvening = {
+    date: "2026-10-15", cycle: 2, morning: { row: null, readings: [] },
+    evening: { row: null, readings: [{ slot: "psalm", bookId: "lps", label: "시편 4", refs: [] }] },
+  };
+  same(ctx.listRowOf(m, "2026-01-01", "연중 28주", onlyEvening).readings.map((x) => x.name), ["감사성찬례", "저녁기도"]);
+});
+
 test("listRowOf: 굵기 — 주일과 대축일, 주요축일은 major, 축일은 minor", () => {
   const level = (candidate, coord = WEEKDAY) => ctx.listRowOf(headModel("2026-10-15", resolvedOf("2026-10-15", [candidate], { coord })), "2026-01-01", "연중 28주").level;
   assert.strictEqual(level(grid("ordinary-28", "연중 28주일"), SUNDAY(28)), "major");
@@ -584,6 +615,9 @@ test("listPathOf: 오늘 줄에는 날짜를 적지 않고, 다른 날은 날짜
 test("lectionaryPathOf: 전례독서 화면의 날짜 고르기 — 오늘은 날짜 없이 /lectionary, 다른 날은 그 날짜(ADR-038 §2, 2026-11-18)", () => {
   assert.strictEqual(ctx.lectionaryPathOf("2026-11-18", "2026-11-18"), "/lectionary");
   assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18"), "/lectionary/2027-05-10");
+  // 아침기도나 저녁기도 탭에서 열었으면 그날의 같은 탭이다(ADR-060 §1)
+  assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", "evening"), "/lectionary/2027-05-10?office=evening");
+  assert.strictEqual(ctx.lectionaryPathOf("2026-11-18", "2026-11-18", "morning"), "/lectionary?office=morning");
 });
 
 test("monthPathOf: 이번 달에는 날짜를 적지 않고, 다른 달은 그 달을 적는다", () => {
@@ -648,6 +682,40 @@ test("listSnapOf: 맞추는 스크롤(끝 1120)을 1060에서 끊은 휠은 끊�
   // 아래로 40px 돌려 1100에 멈췄다. 끝(1120)에서 재면 위로 움직인 것으로 보아 1000으로 돌아간다
   assert.strictEqual(ctx.listSnapOf(stops, 1100, 1120, 1060), 1265);
   assert.strictEqual(ctx.listSnapOf(stops, 1020, 1120, 1060), 1000);   // 위로 돌렸으면 위 줄이다
+});
+
+test("listSnapOf: 휠이나 키가 알려 준 쪽이 있으면 스크롤 값으로 재지 않는다. 화면이 움직이기 전 자리의 반대쪽에 와 있고 스크롤 값도 반대쪽으로 움직였을 때만 스크롤 값을 따른다", () => {
+  const stops = [0, 1000, 1120, 1265, 1400, 5000];
+  // 맞추는 스크롤이 1160에서 1120으로 올라가 끝난 순간에 아래로 돌린 휠이 왔다. 스크롤 값은 위로 움직였지만(1125 → 1120) 다음 줄로 간다
+  assert.strictEqual(ctx.listSnapOf(stops, 1120, 1120, 1125, 1), 1265);
+  assert.strictEqual(ctx.listSnapOf(stops, 1120, 1120, 1125), 1000, "알려 준 쪽이 없으면 스크롤 값이 움직인 쪽(위)이다");
+  assert.strictEqual(ctx.listSnapOf(stops, 1120, 1120, 1115, -1), 1000);   // 위로 돌린 휠
+  // 실제로 움직였을 때는 전과 같다
+  assert.strictEqual(ctx.listSnapOf(stops, 1040, 1000, 1000, 1), 1120);
+  assert.strictEqual(ctx.listSnapOf(stops, 1290, 1000, 1000, 1), 1265);
+  // 알려 준 쪽에 자리가 없으면(문서 끝) 가장 가까운 자리다
+  assert.strictEqual(ctx.listSnapOf([0, 1000], 1000, 1000, 1000, 1), null);
+  // 손가락(움직이기 전의 자리가 없다)은 알려 준 쪽을 쓰지 않는다
+  assert.strictEqual(ctx.listSnapOf(stops, 1050, null, null, 1), 1000);
+  // 이어진 스크롤 하나의 끝에 방향을 바꿨다. 1000에서 아래로 여러 줄 내린 뒤 조금 되돌렸으면(마지막 휠은 위) 움직이기 전의 자리보다 위의
+  // 줄(0)이 아니라 지금 자리에서 가장 가까운 줄이다. 알려 준 쪽은 마지막 입력의 방향뿐이라, 화면이 그 반대쪽에 와 있고 스크롤 값도 반대쪽으로
+  // 움직였으면 스크롤 값을 따른다
+  assert.strictEqual(ctx.listSnapOf(stops, 1390, 1000, 1000, -1), 1400);
+  assert.strictEqual(ctx.listSnapOf(stops, 1300, 1000, 1000, -1), 1265);
+  assert.strictEqual(ctx.listSnapOf(stops, 1010, 1400, 1400, 1), 1000, "위로 올라간 끝에 아래로 조금 되돌린 때도 같다");
+  // 맞추는 스크롤(끝 1265)이 아래로 가는 도중(1150)에 위로 돌린 휠은 화면이 그 끝의 위쪽에 있으므로 알려 준 쪽을 쓴다
+  assert.strictEqual(ctx.listSnapOf(stops, 1150, 1265, 1160, -1), 1120);
+  // 같은 도중에 아래로 돌린 휠은 화면이 그 끝의 위쪽에 있어도 스크롤 값이 위로 움직이지 않았으므로 알려 준 쪽이다(끝의 다음 줄)
+  assert.strictEqual(ctx.listSnapOf(stops, 1150, 1265, 1150, 1), 1400);
+  assert.strictEqual(ctx.listSnapOf(stops, 1170, 1265, 1150, 1), 1400);
+});
+
+test("keyScrollDir: 스크롤하는 키가 가리키는 쪽. 그 밖의 키는 0이다", () => {
+  const dir = (key, shiftKey = false) => ctx.keyScrollDir({ key, shiftKey });
+  same(["ArrowDown", "PageDown", "End", " "].map((k) => dir(k)), [1, 1, 1, 1]);
+  same(["ArrowUp", "PageUp", "Home"].map((k) => dir(k)), [-1, -1, -1]);
+  assert.strictEqual(dir(" ", true), -1);   // Shift와 함께 누른 스페이스는 위로 간다
+  same(["Tab", "Enter", "a", "Escape"].map((k) => dir(k)), [0, 0, 0, 0]);
 });
 
 // ── 날짜 고르기(ADR-038 §2 「날짜 고르기」) ─────────────────────────────────────────

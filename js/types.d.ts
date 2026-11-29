@@ -671,6 +671,8 @@ export interface LectionaryRoute {
   track: 1 | 2 | null;
   set: number | null;
   collect: number | null;
+  /** 탭(ADR-060 §1): `?office=morning`은 아침기도, `?office=evening`은 저녁기도다. 없거나 다른 값이면 감사성찬례(null)다. */
+  office?: "morning" | "evening" | null;
 }
 
 export type Route =
@@ -915,6 +917,44 @@ export interface ReadingGroup {
   set_note: string | null;
   readings: ReadingSlot[];
   common: string | null;
+}
+
+// ── Daily Office engine (js/app/office-engine.js, ADR-056) ───────────────────
+
+/**
+ * 성무일과 표의 한 칸(데이터 `lectionary/office-readings.json`의 `readings[]`, ADR-042 §3). `refs[].optional`은 생략할 수 있는 절(「8-13」)이나
+ * 생략할 수 있는 시편 한 편(「all」)이고, `or`는 「또는」 뒤의 칸, `partial`은 인쇄된 「중」(절의 일부, 경계는 정하지 않았다)이다.
+ */
+export interface OfficeReading {
+  slot: "psalm" | "first" | "second" | "gospel";
+  bookId: string;
+  label: string;
+  refs: Array<{ chapter: number; verseSpec: string; optional?: string }>;
+  or?: Array<{ bookId: string; label: string; refs: Array<{ chapter: number; verseSpec: string; optional?: string }> }>;
+  partial?: true;
+}
+
+/** 기도에 쓴 표의 줄. `cycle`이 null이면 두 해에 같이 쓰는 줄이고(주요축일, 전일과 전야 등), `eve`는 전일이나 전야의 줄이다. */
+export interface OfficeRowInfo {
+  id: string;
+  title: string;
+  name: string | null;
+  cycle: 1 | 2 | null;
+  eve: boolean;
+}
+
+/** 아침기도나 저녁기도 하나. 표에 그날의 줄이 없으면 `row`가 null이고 `readings`가 비어 있다. */
+export interface OfficePrayer {
+  row: OfficeRowInfo | null;
+  readings: OfficeReading[];
+}
+
+/** `findOffice`의 반환. `cycle`은 그날의 성무일과의 해(ADR-056 §1)다. */
+export interface OfficeDay {
+  date: string;
+  cycle: 1 | 2;
+  morning: OfficePrayer;
+  evening: OfficePrayer;
 }
 
 /** 본기도 하나 — 같은 전례일의 자유선택 대체안이 `collect_no` 로 갈린다. 송영은 코드만(ADR-036 §3). */

@@ -34,12 +34,14 @@
 /** @typedef {import("../types.js").CollectOption} CollectOption */
 /** @typedef {import("../types.js").CandidateCollects} CandidateCollects */
 /** @typedef {import("../types.js").BibleChapter} BibleChapter */
+/** @typedef {import("../types.js").OfficeDay} OfficeDay */
+/** @typedef {import("../types.js").OfficeReading} OfficeReading */
 
 import { loadChapter, loadBooks, getBooksCache } from "./data-fetch.js";
 import {
   appendVersesWithAids, bindCopyAttribution, absentVerseNumbers, RESPONSORY_MARK,
   LITURGICAL_VIEWS, THIS_MONTH_LABEL, commitLiturgicalTitle, renderLiturgicalFailure, renderLiturgicalLoadFailure,
-  applyTitleCompactness, buildFitText,
+  applyTitleCompactness, buildFitText, RELOAD_SUBTITLE, buildReloadButton,
 } from "./views.js";
 import { specCoversVerse, parseVerseSpec, verseInstanceKeys, citationSource, formatVerseRanges, halfVerseMark } from "./verse-spec.js";
 import {
@@ -47,6 +49,7 @@ import {
   preloadCalendar, preloadLectionary, resolveDate, findReadings, findCollects, findHalfVerse, findDedications, findFoundings, findSaintFeasts, fastOf, isEmber,
   optionalDestOf, knownSlugIds, findReadingDay, headerColors,
 } from "./liturgical-engine.js";
+import { preloadOffice, findOffice } from "./office-engine.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
@@ -57,8 +60,12 @@ const { loadLectionaryTrack, saveLectionaryTrack, loadLectionaryCardsFolded, sav
 const $app = _$("app");
 // 머리의 제목(<h1>) — 이 화면은 그 자리에 날짜 이동 줄을 그린다(commitTitleDateNav).
 const $title = _$("page-title");
+// 상단 바 둘째 줄의 탭 자리(ADR-060 §1). 다른 화면으로 가면 라우터가 비운다(routing.js).
+const $tabs = _$("lect-tabs-slot");
 /** 마지막으로 그린 날짜 — 날짜가 바뀐 다시 그리기만 맨 위에서 시작한다(commit). @type {string | null} */
 let committedDate = null;
+/** 마지막으로 그린 탭. 탭을 바꾸면 새 탭도 맨 위에서 시작한다(`startsFromTop`). @type {LectionaryTabKey | null} */
+let committedTab = null;
 /**
  * 「오늘」을 눌러 가는 주소와 그 누름이 여는 라우트의 순번. 그 라우트의 그리기는 같은 날이어도 맨 위에서 시작한다(commit, 사용자 결정 2026-11-28).
  * 순번이 다르면 그 라우트가 그리지 못하고 끝난 것이라(실패, 다른 화면으로 감) 뒤의 다시 그리기에 남기지 않는다.
@@ -67,11 +74,27 @@ let committedDate = null;
 let topOnNextDraw = null;
 // 이름은 views.js에 있다 — 이 모듈을 받지 못했을 때 라우터가 같은 제목으로 실패 화면을 그린다.
 const PAGE_TITLE = LITURGICAL_VIEWS.lectionary.title;
+// 성무일과 독서 표만 받지 못했을 때 그 탭에 적는 제목(ADR-060 §1). 「교회력 자료」, 「전례독서 자료」와 같은 틀이고, 부제와 다음 행동은 다른 실패
+// 화면의 것을 그대로 쓴다(views.js `RELOAD_SUBTITLE`, `buildReloadButton`)
+const OFFICE_LOAD_FAILURE = "성무일과 독서를 불러오지 못했습니다";
 // 이 화면의 링크(날짜 이동 · 전례독서 목록 · 독서 카드)는 #app을 통째로 다시 그린다 — 그 링크들은 `data-focus-key`만 달고, 라우터가
 // 누른 자리를 재 두었다가 새 화면의 같은 컨트롤로 포커스를 돌려준다(WCAG 2.4.3 — routing.js, 캘린더 · 구분 탭 · 검색과 같다).
 
 /** parsePath가 /lectionary에서 내는 서술자(routing.js PARSE_PATH — 정의는 types.d.ts `Route`). @typedef {import("../types.js").LectionaryRoute} LectionaryRoute */
 /** URL 쿼리에서 온 상태 — 넷 다 없을 수 있다. @typedef {{ obs: string | null, track: 1 | 2 | null, set: number | null, collect: number | null }} LectionaryQuery */
+/** 전례독서 화면의 탭(ADR-060 §1). @typedef {"eucharist" | "morning" | "evening"} LectionaryTabKey */
+/** 탭 줄의 탭 하나. 탭은 링크라 방문 기록에 남고 뒤로 가기가 앞의 탭으로 돌아간다. @typedef {{ key: LectionaryTabKey, name: string, href: string, active: boolean }} LectionaryTab */
+/** 날짜 이동 줄이 읽는 것. 감사성찬례 탭의 모델과 성무일과 탭의 모델이 모두 이 칸을 갖는다. @typedef {{ date: string, hrefs: { prev: string | null, next: string | null, today: string } }} DateNavModel */
+/**
+ * 아침기도나 저녁기도 탭이 그리는 것 — 순수 함수 `buildOfficeTabModel`의 반환(ADR-060 §1, ADR-057 §3). `cycle`은 성무일과의 해이고 그 기도에 쓴 줄의
+ * 해가 정해져 있을 때만 있다. `eveName`은 저녁이 전일이나 전야의 줄일 때 그 이름이다. `loaded`가 거짓이면 성무일과 독서 표를 받지 못한 것이다.
+ * @typedef {{
+ *   date: string, tab: "morning" | "evening", dayName: string,
+ *   colors: string[], colorAlt: string[], ownColor: boolean, colorsOr: boolean,
+ *   cycle: string | null, eveName: string | null, loaded: boolean, readings: OfficeReading[],
+ *   hrefs: { prev: string | null, next: string | null, today: string },
+ * }} OfficeTabModel
+ */
 /** 제목 아래 전례독서 목록의 줄 하나(후보 하나, 세트와 본기도가 짝지어진 후보는 세트 하나) — `name`은 괄호 설명을 뗀 이름, `suffix`는 상태 표시. @typedef {{ candidate: Candidate, name: string, suffix: string, title: string, href: string, active: boolean }} LectionaryChoice */
 /** 화면의 「독서」 선택지 하나 — `short` 는 괄호 선택 구절 세트에 합쳐진 짧은 바탕 세트(〔 〕 표시의 기준). @typedef {{ group: ReadingGroup, short: ReadingGroup | null, label: string }} ReadingOption */
 /**
@@ -126,6 +149,26 @@ const BRACKET_NOTE = "괄호 선택 구절 포함";
 // 연중 주일 트랙의 이름 — 앞쪽은 구약 연속 독서, 뒤쪽은 복음 주제에 따른 독서다(2024 책자 일러두기, 기도서 471쪽, 사용자 결정 2026-11-05).
 /** @type {Record<1 | 2, string>} */
 const TRACK_NAME = { 1: "연속 독서", 2: "복음 주제" };
+// 전례독서 화면의 세 탭(ADR-060 §1). 주소의 `?office=` 값이 아침기도와 저녁기도의 키이고, 감사성찬례는 그 값이 없다. 캘린더 목록의 줄도 같은 이름을 쓴다.
+const EUCHARIST_NAME = "감사성찬례";
+/** @type {Record<"morning" | "evening", string>} */
+const OFFICE_NAME = { morning: "아침기도", evening: "저녁기도" };
+// 성무일과 탭의 독서 이름. 기도서 508쪽 「1독서 구약, 2독서 서신, 그리고 복음」을 따른다(ADR-057 §2). 예식문의 자리(1독서, 2독서)는 아침기도와
+// 저녁기도가 달라(ADR-056 §3) 여기에 쓰지 않는다.
+/** @type {Record<string, string>} */
+const OFFICE_SLOT_LABEL = { psalm: "성시", first: "구약", second: "서신", gospel: "복음" };
+// 성무일과의 해(ADR-056 §1). 감사성찬례의 해(가해, 짝수해)와 다른 축이라 한 머리에 함께 적지 않는다(ADR-057 §3).
+/** @type {Record<1 | 2, string>} */
+const OFFICE_CYCLE_LABEL = { 1: "해 1", 2: "해 2" };
+// 생략할 수 있는 시편과 절의 안내. 기도서 표의 `[ ]`와 `( )`다(ADR-042 §3). 기도서가 뜻을 적지 않아, 표가 따온 미국 성공회 1979년 기도서를 따라
+// 「생략할 수 있는」 것으로 보이고 본문은 모두 싣는다(935쪽 "to indicate Psalms and verses of Psalms which may be omitted", 사용자 결정 2026-11-29).
+const OFFICE_OPTIONAL_LABEL = "생략할 수 있음";
+// 칸의 머리에 적는 안내. 시편의 괄호는 그 기도서대로 「생략할 수 있음」이다. 독서의 괄호는 그 기도서가 「길게 읽을 수 있는 권장 구절」로, 「전례독서」 책자의
+// 일러두기가 「포함하거나 생략할 수 있는」 것으로 적어 같은 말이 아니다. 어느 쪽으로도 읽히게 감사성찬례 탭의 낱말 「선택 구절」을 쓴다(ADR-060 §1).
+/** @type {Record<string, string>} */
+const OFFICE_OPTIONAL_NOTE = { psalm: `〔 〕 안은 ${OFFICE_OPTIONAL_LABEL}`, reading: "〔 〕 안은 선택 구절" };
+// 〔 〕는 스크린 리더에 숨기고 묶음의 처음과 끝을 글로 알린다(`markOptionalVerses`). 시편 칸에서는 보이는 안내와 같은 말로 알린다
+const OFFICE_PSALM_OPTIONAL_NOUN = "생략할 수 있는 절";
 
 // 송영 3종 — 고른 본기도(대체안은 번호로 택1) 끝에 **1회**, 그 본기도의 `ending` 코드로(ADR-036 §3 ·
 // ADR-038 §3 「구현」 — 다른 전례일의 본기도는 열거하지 않는다). 데이터 eucharist-collects.json
@@ -871,11 +914,77 @@ function endingCodeOf(/** @type {CollectOption | null | undefined} */ last) {
  * 전날 · 다음날 링크 — 교회력을 계산하는 날짜(엔진 `isComputableDate` — 1583~9999) 밖이면 null 이라 단추가 자리만 남는다
  * (캘린더의 이전 · 다음 달과 같다). 범위 끝에서 누르면 「계산할 수 없는 날짜」 화면이었고, 다시 그린 뒤 포커스를 돌려줄
  * 같은 단추도 「오늘」도 없었다.
- * @param {string} date @param {number} n @returns {string | null}
+ * 아침기도와 저녁기도 탭에서는 옮겨도 같은 탭이다(ADR-060 §1).
+ * @param {string} date @param {number} n @param {"morning" | "evening" | null} [office] @returns {string | null}
  */
-function stepHref(date, n) {
+function stepHref(date, n, office = null) {
   const d = addDays(date, n);
-  return d && isComputableDate(d) ? `/lectionary/${d}` : null;
+  return d && isComputableDate(d) ? `/lectionary/${d}${office ? `?office=${office}` : ""}` : null;
+}
+
+/**
+ * 세 탭의 링크(ADR-060 §1). `path`는 그날의 전례독서 주소이고 오늘은 날짜 없이 `/lectionary`다. 감사성찬례는 그 주소 그대로라 이미 공유된 주소가
+ * 감사성찬례를 연다. 탭을 바꾸면 감사성찬례 탭에서 고른 전례일과 독서 세트는 주소에 남기지 않고, 뒤로 가기가 그 화면으로 돌아간다.
+ * 고른 감사성찬례 탭은 `here`(이 화면의 주소, 고른 전례일과 독서 세트가 든 쿼리까지)로 가서, 다시 눌러도 고른 것이 그대로다.
+ * @param {string} path @param {"morning" | "evening" | null} active @param {string} [here]
+ * @returns {LectionaryTab[]}
+ */
+function lectionaryTabs(path, active, here = path) {
+  return [
+    { key: "eucharist", name: EUCHARIST_NAME, href: active === null ? here : path, active: active === null },
+    ...(/** @type {const} */ (["morning", "evening"])).map((key) => ({ key, name: OFFICE_NAME[key], href: `${path}?office=${key}`, active: active === key })),
+  ];
+}
+
+/**
+ * 아침기도나 저녁기도 탭의 모델(ADR-060 §1). 머리는 그날의 이름과 전례색, 성무일과의 해다(ADR-057 §3). 이름과 색은 소속교회와 세례명을 넣지 않은
+ * 그날의 기본 독서의 것이다(`day`). 해는 그 기도에 쓴 줄의 해이고, 해가 정해지지 않은 줄(주요축일, 12월 26-28일, 부활주일, 전일과 전야)에는 없다.
+ * 아침과 저녁이 탭으로 나뉘어, 아침은 해 1의 줄이고 저녁은 성탄 전일인 12월 24일도 탭마다 제 줄의 해를 보인다. 저녁이 전일이나 전야의 줄이면 그
+ * 이름을 적는다. 그날의 줄과 다른 독서가 나오는 까닭을 알리려는 것이다. 날짜 이동과 「오늘」은 같은 탭으로 간다.
+ * @param {LectionaryModel} day  그날의 기본 독서의 모델(전례일도 독서 세트도 고르지 않은 것)
+ * @param {"morning" | "evening"} tab
+ * @param {OfficeDay | null} office  그날의 아침기도와 저녁기도. 성무일과 독서 표를 받지 못했으면 null
+ * @param {boolean} loaded  성무일과 독서 표를 받았는가
+ * @returns {OfficeTabModel}
+ */
+function buildOfficeTabModel(day, tab, office, loaded) {
+  const prayer = office ? office[tab] : null;
+  const row = prayer ? prayer.row : null;
+  return {
+    date: day.date, tab, dayName: day.dayName,
+    colors: day.colors, colorAlt: day.colorAlt, ownColor: day.ownColor, colorsOr: day.colorsOr,
+    cycle: row && row.cycle ? OFFICE_CYCLE_LABEL[row.cycle] : null,
+    eveName: row && row.eve ? row.title : null,
+    loaded,
+    readings: prayer ? prayer.readings : [],
+    hrefs: { prev: stepHref(day.date, -1, tab), next: stepHref(day.date, 1, tab), today: `/lectionary?office=${tab}` },
+  };
+}
+
+/**
+ * 성무일과 칸에서 생략할 수 있는 절의 판정(데이터 `refs[].optional`, ADR-042 §3). 절 구간(「8-13」)이면 그 절들이고, 시편이 아닌 칸의 「all」은 그 조각
+ * 전체다(「마태 (1:1-17)3:1-6」의 1장). 생략할 수 있는 시편 한 편(「[133]」)은 절마다 묶지 않고 시편 제목에 적는다(`officePsalmHeads`). 생략할 수 있는
+ * 절이 없으면 null이다.
+ * @param {OfficeReading | NonNullable<OfficeReading["or"]>[number]} reading @param {string} slot
+ * @returns {((chapter: number, n: number) => boolean) | null}
+ */
+function officeOptionalTest(reading, slot) {
+  const marks = (reading.refs || []).filter((r) => r.optional && !(slot === "psalm" && r.optional === "all"));
+  if (!marks.length) return null;
+  return (chapter, n) => marks.some((r) => r.chapter === chapter && specCoversVerse(r.optional === "all" ? r.verseSpec : String(r.optional), n));
+}
+
+/**
+ * 시편 칸에서 시편마다 다는 제목(「시편 131」)과 생략할 수 있는 시편의 표시. 칸의 조각(`refs`)마다 하나다. 시편이 하나뿐이고 생략할 수 있는 시편이
+ * 아니면 칸의 표기(「시편 100」)가 곧 제목이라 달지 않는다(null). 절은 칸의 표기에 있으므로 제목에는 적지 않는다.
+ * @param {OfficeReading | NonNullable<OfficeReading["or"]>[number]} reading @param {string} slot
+ * @returns {Array<{ text: string, optional: boolean }> | null}
+ */
+function officePsalmHeads(reading, slot) {
+  const refs = reading.refs || [];
+  if (slot !== "psalm" || reading.bookId !== "lps") return null;
+  if (new Set(refs.map((r) => r.chapter)).size < 2 && !refs.some((r) => r.optional === "all")) return null;
+  return refs.map((r) => ({ text: `시편 ${r.chapter}`, optional: r.optional === "all" }));
 }
 
 /**
@@ -1294,7 +1403,7 @@ async function cachedChapter(bookId, chapter) {
 
 /**
  * Load every chapter the shown slots reference (deduped, in parallel).
- * @param {ReadingSlot[]} slots
+ * @param {Array<{ bookId: string, refs: Array<{ chapter: number }> }>} slots  감사성찬례의 독서 자리나 성무일과의 칸
  * @returns {Promise<Map<string, BibleChapter | null>>}
  */
 async function loadSlotChapters(slots) {
@@ -1457,7 +1566,7 @@ if (typeof window.matchMedia === "function") {
   });
 }
 
-/** 날짜 이동 줄에 그린 전례독서. 레이아웃이 바뀌면 같은 줄을 다시 그린다. @type {LectionaryModel | null} */
+/** 날짜 이동 줄에 그린 전례독서. 레이아웃이 바뀌면 같은 줄을 다시 그린다. @type {DateNavModel | null} */
 let titleModel = null;
 
 /**
@@ -1466,7 +1575,8 @@ let titleModel = null;
  * 폭이 모자라면 「27년 1월 2일」, 「1월 2일」로 줄인다(ADR-062 §4, `titleDateLengths`). 스크린 리더는 늘 요일까지 전체 날짜를 읽는다(작은 화면은
  * 숨긴 글, 큰 화면은 날짜 단추의 이름). 오른쪽 단추는 마지막으로 쓴 보기의 그 날짜로 간다(ADR-038 §2).
  * 큰 화면의 날짜는 날짜 고르기 판을 여는 단추다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 캘린더의 달 제목과 같은 단추이고 펼침 표시는 없다.
- * @param {LectionaryModel} m
+ * 세 탭의 줄이 같다(ADR-060 §1). 아침기도와 저녁기도 탭에서는 ‹ ›와 「오늘」이 같은 탭으로 간다(모델의 `hrefs`).
+ * @param {DateNavModel} m
  */
 function commitTitleDateNav(m) {
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(m.date));
@@ -1547,6 +1657,68 @@ function buildColorMark(/** @type {string} */ color, /** @type {boolean} */ alt)
   return wrap;
 }
 
+/**
+ * 탭 줄을 그린다(ADR-060 §1). 상단 바의 둘째 줄이고 탭은 글자만 있는 링크다. 고른 탭은 `aria-current`로 알리고 아래에 짧은 밑줄을 둔다
+ * (style.css `.lect-tab`). 다시 그린 뒤 포커스는 누른 탭으로 돌아온다(`data-focus-key`, 라우터).
+ * @param {LectionaryTab[]} tabs
+ */
+function commitTabs(tabs) {
+  const nav = el("nav", { className: "lect-tabs", "aria-label": "전례" });
+  for (const t of tabs) {
+    const a = el("a", { className: t.active ? "lect-tab is-active" : "lect-tab", href: t.href, "data-focus-key": `tab:${t.key}` }, t.name);
+    if (t.active) a.setAttribute("aria-current", "page");
+    nav.appendChild(a);
+  }
+  clearNode($tabs);
+  $tabs.appendChild(nav);
+}
+
+/**
+ * 누른 탭을 바로 고른 탭으로 보인다. 전례독서 화면 안에서 옮기는 동안 탭 줄은 앞 화면의 것이 남아 있다(라우터가 비우지 않는다. 비우면 상단 바의
+ * 높이가 흔들린다). 그대로 두면 느린 통신에서 누른 탭이 본문을 받을 때까지 고른 표시를 받지 못한다(코드 리뷰 2026-11-29). 탭의 주소(날짜)는 새
+ * 화면을 그릴 때 바뀐다(`commitTabs`). 탭 줄이 아직 없으면 아무 일도 없다.
+ * @param {LectionaryTabKey} key
+ */
+function markTab(key) {
+  for (const a of $tabs.querySelectorAll(".lect-tab")) {
+    const on = a.getAttribute("data-focus-key") === `tab:${key}`;
+    a.classList.toggle("is-active", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+}
+
+/**
+ * 머리의 전례색. 감사성찬례 탭과 성무일과 탭이 같이 쓴다.
+ * @param {{ colors: string[], colorAlt: string[], ownColor: boolean, colorsOr: boolean }} m
+ */
+function buildColors(m) {
+  const colors = el("span", { className: m.ownColor ? "lect-colors lect-colors--own" : "lect-colors", role: "group", "aria-label": "전례색" });
+  // 성인 축일이 둘 이상이고 색이 다르면 「적색 또는 백색」(colorsOr) — 그 밖에 둘이면 함께 적는 색(사계재 날 [자, 백])
+  m.colors.forEach((c, i) => {
+    if (i > 0 && m.colorsOr) colors.appendChild(el("span", { className: "lect-color-or" }, "또는"));
+    colors.appendChild(buildColorMark(c, false));
+  });
+  for (const c of m.colorAlt) colors.appendChild(buildColorMark(c, true));
+  return colors;
+}
+
+/**
+ * 아침기도와 저녁기도 탭의 머리(ADR-057 §3): 그날의 이름, 전례색, 성무일과의 해. 감사성찬례의 해와 본기도, 다른 전례일의 줄은 싣지 않는다.
+ * 저녁이 전일이나 전야의 줄이면 그 이름을 한 줄 적는다.
+ * @param {OfficeTabModel} o
+ */
+function buildOfficeHeader(o) {
+  const head = el("header", { className: "lect-head" });
+  head.appendChild(el("h2", { className: "lect-day" }, o.dayName || "—"));
+  const meta = el("p", { className: "lect-meta" });
+  meta.appendChild(buildColors(o));
+  if (o.cycle) meta.appendChild(el("span", { className: "lect-meta-item" }, o.cycle));
+  head.appendChild(meta);
+  if (o.eveName) head.appendChild(el("p", { className: "lect-day-note" }, o.eveName));
+  return head;
+}
+
 /** @param {LectionaryModel} m */
 function buildHeader(m) {
   const head = el("header", { className: "lect-head" });
@@ -1559,14 +1731,7 @@ function buildHeader(m) {
 
   // 전례색과 해(가해 … , 짝수해 · 홀수해)는 제목 바로 아래, 회색 설명 줄들보다 먼저(사용자 결정 2026-11-03)
   const meta = el("p", { className: "lect-meta" });
-  const colors = el("span", { className: m.ownColor ? "lect-colors lect-colors--own" : "lect-colors", role: "group", "aria-label": "전례색" });
-  // 성인 축일이 둘 이상이고 색이 다르면 「적색 또는 백색」(colorsOr) — 그 밖에 둘이면 함께 적는 색(사계재 날 [자, 백])
-  m.colors.forEach((c, i) => {
-    if (i > 0 && m.colorsOr) colors.appendChild(el("span", { className: "lect-color-or" }, "또는"));
-    colors.appendChild(buildColorMark(c, false));
-  });
-  for (const c of m.colorAlt) colors.appendChild(buildColorMark(c, true));
-  meta.appendChild(colors);
+  meta.appendChild(buildColors(m));
   for (const item of lines.meta) {
     meta.appendChild(el("span", { className: item.kind === "cycle" ? "lect-meta-item" : `lect-meta-item lect-${item.kind}` }, item.text));
   }
@@ -1767,8 +1932,10 @@ function buildGloria() {
  * 운문 칩 줄의 〕는 칩의 일부라 마우스를 올리면 칩 배경에 들고 누르면 인용 시트가 열린다. 운문 칩은 줄 전체가 칩이라
  * 그 줄의 다른 빈자리도 같다.
  * @param {HTMLElement} article @param {number} chapter @param {(chapter: number, n: number) => boolean} isOptional
+ * @param {string} [noun]  스크린 리더에 알리는 묶음의 이름. 칸의 머리에 보이는 안내와 같은 말이다(감사성찬례와 성무일과의 독서는 「선택 구절」,
+ *   성무일과의 시편은 「생략할 수 있는 절」)
  */
-function markOptionalVerses(article, chapter, isOptional) {
+function markOptionalVerses(article, chapter, isOptional, noun = "선택 구절") {
   const spans = /** @type {HTMLElement[]} */ ([...article.querySelectorAll(".verse[data-vref]")]);
   const optAt = (/** @type {number} */ i) => {
     const n = parseInt(spans[i].getAttribute("data-vref") || "", 10);
@@ -1797,20 +1964,20 @@ function markOptionalVerses(article, chapter, isOptional) {
       if (lead !== span && !span.classList.contains("verse-poetry")) lead.before(open);
       else if (hang && mark) mark.after(open);
       else span.insertBefore(open, span.firstChild);
-      (open.parentNode === span ? lead : open).before(spoken("선택 구절 시작. "));
+      (open.parentNode === span ? lead : open).before(spoken(`${noun} 시작. `));
     }
     if (i === spans.length - 1 || !optAt(i + 1)) {
       const chip = span.nextElementSibling;
       const close = bracket("〕");
-      if (!chip || !chip.classList.contains("cite-chip")) { span.appendChild(close); span.after(spoken(" 선택 구절 끝.")); }
+      if (!chip || !chip.classList.contains("cite-chip")) { span.appendChild(close); span.after(spoken(` ${noun} 끝.`)); }
       else if (chip.classList.contains("cite-chip--poetry")) {
         span.appendChild(bracket("〕", " lect-bracket--chips-off"));
         chip.classList.add("lect-chip-closes");
-        chip.after(spoken(" 선택 구절 끝."));
+        chip.after(spoken(` ${noun} 끝.`));
       } else {
         const gap = chip.nextSibling;
         (gap && gap.nodeType === Node.TEXT_NODE && /^\s+$/.test(gap.textContent || "") ? gap : chip).after(close);
-        close.after(spoken(" 선택 구절 끝."));
+        close.after(spoken(` ${noun} 끝.`));
       }
     }
   });
@@ -2045,14 +2212,59 @@ function cutLineText(span, text, keepTail) {
 }
 
 /**
+ * 감사성찬례 탭의 독서 한 자리. 괄호 선택 구절 세트에 합쳐진 자리는 긴 본문을 싣고 짧은 본문이 어디까지인지 적는다.
  * @param {LectionaryModel} m @param {ReadingSlot} slot @param {Map<string, BibleChapter | null>} chapters
  */
 function buildReading(m, slot, chapters) {
+  const shortRaw = m.shortGroup ? m.shortGroup.readings.find((r) => r && r.slot === slot.slot) || null : null;
+  return buildReadingSection(slot, chapters, { shortSlot: shortRaw && shortRaw.label !== slot.label ? shortRaw : null });
+}
+
+/**
+ * 성무일과 탭의 한 칸(ADR-060 §1). 본문은 감사성찬례 독서와 같은 방식으로 그린다(`buildReadingSection`). 이름은 구약, 서신, 복음이고
+ * (`OFFICE_SLOT_LABEL`), 생략할 수 있는 절은 〔 〕로 묶고, 시편이 여럿이면 시편마다 제목을 단다. 「또는」이 있는 칸은 앞의 것과 「또는」 뒤의 것을
+ * 모두 싣는다(설계 문서 §7의 6). 기도서 표가 둘을 함께 적고 고르는 규칙을 적지 않아, 표가 따온 미국 성공회 1979년 기도서처럼 둘 다 보인다
+ * (935쪽: 대괄호로 묶인 시편과 대체 시편을 함께 싣고, 시편 전체를 읽으려는 사람은 대괄호의 것을 쓴다. 사용자 결정 2026-11-29).
+ * @param {OfficeReading} reading @param {Map<string, BibleChapter | null>} chapters
+ * @returns {HTMLElement[]}
+ */
+function buildOfficeReading(reading, chapters) {
+  const pieces = [reading, ...(reading.or || [])];
+  /** @type {HTMLElement[]} */
+  const out = [];
+  pieces.forEach((piece, i) => {
+    /** @type {ReadingSlot} */
+    const slot = { slot: reading.slot, bookId: piece.bookId, label: piece.label, refs: piece.refs };
+    if (i > 0) out.push(el("p", { className: "lect-or" }, "또는"));
+    const isOptional = officeOptionalTest(piece, reading.slot);
+    out.push(buildReadingSection(slot, chapters, {
+      slotLabel: OFFICE_SLOT_LABEL[reading.slot] || reading.slot,
+      isOptional, optionalNote: isOptional ? OFFICE_OPTIONAL_NOTE[reading.slot === "psalm" ? "psalm" : "reading"] : null,
+      optionalNoun: reading.slot === "psalm" ? OFFICE_PSALM_OPTIONAL_NOUN : undefined,
+      psalmHeads: officePsalmHeads(piece, reading.slot),
+      // 「또는」 뒤의 칸은 앞의 칸과 자리와 책, 장이 같을 수 있어 절 `id`의 접두를 따로 준다
+      idTag: i > 0 ? `${reading.slot}-or${i}` : reading.slot,
+    }));
+  });
+  return out;
+}
+
+/**
+ * 독서 한 자리의 구역: 이름과 표기, 본문. 감사성찬례 탭과 성무일과 탭이 같이 쓴다.
+ * @param {ReadingSlot} slot @param {Map<string, BibleChapter | null>} chapters
+ * @param {{
+ *   slotLabel?: string, shortSlot?: ReadingSlot | null,
+ *   isOptional?: ((chapter: number, n: number) => boolean) | null, optionalNote?: string | null,
+ *   psalmHeads?: Array<{ text: string, optional: boolean }> | null, idTag?: string, optionalNoun?: string,
+ * }} [o]  `shortSlot`은 괄호 선택 구절 세트의 짧은 바탕이고(감사성찬례), `isOptional`과 `optionalNote`는 데이터가 적은 생략할 수 있는 절과 그 안내다
+ *   (성무일과). `psalmHeads`는 조각(`refs`)마다 다는 시편 제목이다. `idTag`는 절 `id`의 접두에 쓰는 자리 이름이다.
+ */
+function buildReadingSection(slot, chapters, o = {}) {
   const section = el("section", { className: "lect-section lect-reading", "data-slot": slot.slot });
   // 복사 출처(copyCitation)가 읽는 표지 — 전례시편 · 송가는 기도서 번역이라 「(대한성공회 기도서)」로 적는다(ADR-037 §1 · §3 · 사용자 결정 2026-10-13)
   if (slot.bookId === "lps" || slot.bookId === "cant") section.setAttribute("data-liturgical", "");
   const head = el("div", { className: "lect-section-head" });
-  head.appendChild(el("h3", { className: "lect-slot" }, SLOT_LABEL[slot.slot] || slot.slot));
+  head.appendChild(el("h3", { className: "lect-slot" }, o.slotLabel || SLOT_LABEL[slot.slot] || slot.slot));
   head.appendChild(el("span", { className: "lect-ref" }, slot.label || ""));
   const refs = slot.refs || [];
   const lastRef = refs.length ? refs[refs.length - 1] : null;
@@ -2066,20 +2278,27 @@ function buildReading(m, slot, chapters) {
     if (title) section.setAttribute("data-canticle", title);
   }
   // 괄호 선택 구절 세트에 합쳐진 슬롯 — 긴 본문을 싣고 짧은 본문이 어디까지인지 적는다.
-  const shortRaw = m.shortGroup ? m.shortGroup.readings.find((r) => r && r.slot === slot.slot) || null : null;
-  const shortSlot = shortRaw && shortRaw.label !== slot.label ? shortRaw : null;
-  if (shortSlot) head.appendChild(el("span", { className: "lect-caption lect-optional-note" }, `〔 〕 안은 선택 구절 — 짧게 읽으면 ${shortSlot.label}`));
-  const isOptional = optionalVerseTest(slot, shortSlot);
+  const shortSlot = o.shortSlot || null;
+  const note = shortSlot ? `〔 〕 안은 선택 구절 — 짧게 읽으면 ${shortSlot.label}` : o.optionalNote || null;
+  if (note) head.appendChild(el("span", { className: "lect-caption lect-optional-note" }, note));
+  const isOptional = o.isOptional || optionalVerseTest(slot, shortSlot);
+  const marksOptional = !!shortSlot || !!o.isOptional;
   section.appendChild(head);
 
   // ref 마다 한 <article> — 같은 장의 ref 둘이 겹치면 한 번만(키는 장 + 절 인스턴스, `slotVerseRuns`).
-  for (const run of slotVerseRuns(slot, (ch) => chapters.get(`${slot.bookId}:${ch}`))) {
+  slotVerseRuns(slot, (ch) => chapters.get(`${slot.bookId}:${ch}`)).forEach((run, i) => {
+    const psalm = o.psalmHeads ? o.psalmHeads[i] : null;
+    if (psalm) {
+      const title = el("h4", { className: "lect-psalm" }, psalm.text);
+      if (psalm.optional) title.appendChild(el("span", { className: "lect-psalm-optional" }, OFFICE_OPTIONAL_LABEL));
+      section.appendChild(title);
+    }
     if (!run.data) {
       // 안쪽 책 id 대신 독서 라벨, 화면을 그릴 때 함께 나오는 정적 문구라 live region 이 아니다(자체 리뷰 2026-10-13)
       section.appendChild(el("p", { className: "lect-missing" }, `본문을 불러오지 못했습니다 — ${slot.label || ""}`));
-      continue;
+      return;
     }
-    if (!run.verses.length) continue;
+    if (!run.verses.length) return;
     // `data-chapter-last` = 그 장의 실제 마지막 절(병합 절은 끝 번호) — 복사 참조가 장 경계에서 정말 이어지는지 가리는 기준
     const chapterLast = run.data.verses.reduce((mx, v) => Math.max(mx, Number(v.range_end) || v.number), 0);
     const article = el("article", { className: "chapter-text", lang: "ko", "data-chapter": String(run.chapter), "data-chapter-last": String(chapterLast), "data-book": run.data.book_name_ko || slot.bookId });
@@ -2092,14 +2311,16 @@ function buildReading(m, slot, chapters) {
     // 이 `article`은 한 장의 절만 담는다(주석은 절 번호로 짝짓는다).
     // 한 화면에 슬롯과 장이 여럿이라 절 `id`에 슬롯, 책, 장의 접두를 붙여 문서 안에서 유일하게 한다(Copilot 리뷰 7회차).
     appendVersesWithAids(article, run.verses, run.data, {
-      instanceKeys: run.keys, idPrefix: `${slot.slot}-${slot.bookId}-${run.chapter}-`,
+      instanceKeys: run.keys, idPrefix: `${o.idTag || slot.slot}-${slot.bookId}-${run.chapter}-`,
     });
     trimHalfVerses(article, run.spec, slot.bookId, run.chapter);
     dropReadingMarks(article, slot.bookId);
-    if (shortSlot) markOptionalVerses(article, run.chapter, mergedVerseTest(isOptional, slot, run.verses));
+    if (marksOptional) markOptionalVerses(article, run.chapter, mergedVerseTest(isOptional, slot, run.verses), o.optionalNoun);
     section.appendChild(article);
-  }
-  if (shortSlot) joinOptionalRuns(section);
+  });
+  if (marksOptional) joinOptionalRuns(section);
+  // 생략할 수 있는 절을 하나도 묶지 못했으면(읽지 못한 장) 안내도 두지 않는다
+  if (o.optionalNote && !section.querySelector(".lect-optional")) section.querySelector(".lect-optional-note")?.remove();
   // 표기만 다르고 절이 같은 짧은 본문(장 전체와 그 장의 모든 절)은 빼는 절이 없다. 그때는 주석을 두지 않는다. 짧은 본문이
   // 긴 본문의 일부가 아니거나, 반절이 있어 절 번호로 가릴 수 없거나, 읽지 못한 장이 있으면 주석을 남긴다(리뷰 2026-11-14).
   if (shortSlot && slotWithin(shortSlot, slot) && !hasHalfVerse(slot) && !hasHalfVerse(shortSlot) && !section.querySelector(".lect-optional, .lect-missing")) {
@@ -2179,23 +2400,68 @@ function announceDay(m) {
 }
 
 /**
+ * 이번 그리기를 맨 위에서 시작하는가. 그린 날짜와 탭을 기억한다.
+ * 날짜가 바뀌면 새 날은 맨 위부터 — 날짜 이동은 스크롤해도 보이는 머리에 있어 읽던 자리에서 누른다. 자료가 이미 있으면
+ * 스켈레톤이 그려지기 전에 이 화면이 들어와 스크롤이 그대로 남았다. 같은 날의 전례독서 목록 · 독서 카드는 누른 자리로 돌아오고(라우터),
+ * 뒤로 가기는 이 뒤에 떠날 때의 스크롤을 되살린다(tab-history.js onRouteEnd). 「오늘」은 오늘을 보고 있었어도, 같은 날을 전에 그렸어도
+ * 늘 맨 위부터다(사용자 결정 2026-11-28, ADR-038 §3). 같은 날이면 위의 규칙으로는 스크롤이 남는다.
+ * 탭도 스크롤해도 보이는 머리에 있어 읽던 자리에서 누른다. 탭을 바꾸면 본문이 통째로 바뀌므로 새 탭도 맨 위부터다(ADR-060 §1).
+ * @param {string} date @param {LectionaryTabKey} tab
+ */
+function startsFromTop(date, tab) {
+  const fromTop = date !== committedDate || tab !== committedTab
+    || (topOnNextDraw?.path === location.pathname && (topOnNextDraw.seq === null || topOnNextDraw.seq === window.routeSeq?.()));
+  committedDate = date;
+  committedTab = tab;
+  topOnNextDraw = null;
+  return fromTop;
+}
+
+/**
+ * 아침기도나 저녁기도 탭을 그린다(ADR-060 §1) — 동기. `commit`처럼 받을 것을 모두 받고 이 라우트가 아직 지금 것일 때만 부른다.
+ * 머리 아래에 그 기도의 시편과 독서를 차례로 싣는다. 본기도는 싣지 않는다(ADR-057 §3). 성무일과 독서 표를 받지 못했거나 그날의 독서가 없으면
+ * 그 사실을 적고, 탭 줄은 그대로 둔다. 탭이 날마다 나타났다 사라지면 자리가 흔들린다.
+ * @param {OfficeTabModel} o @param {LectionaryTab[]} tabs @param {Map<string, BibleChapter | null>} chapters
+ */
+function commitOffice(o, tabs, chapters) {
+  commitLiturgicalTitle("lectionary");
+  commitTitleDateNav(o);
+  commitTabs(tabs);
+  clearNode($app);
+  const fromTop = startsFromTop(o.date, o.tab);
+  const root = el("div", { className: "lectionary" });
+  root.appendChild(buildOfficeHeader(o));
+  if (!o.loaded) {
+    // 이 탭만 그리지 못했다. 감사성찬례 탭은 그대로 열린다(ADR-056 §5). 다음 행동은 다른 실패 화면과 같은 「다시 불러오기」다
+    root.appendChild(emptyState({ icon: null, title: OFFICE_LOAD_FAILURE, subtitle: RELOAD_SUBTITLE }));
+    root.appendChild(el("p", { className: "state-action" }, buildReloadButton()));
+  } else if (!o.readings.length) {
+    root.appendChild(emptyState({ icon: null, title: "독서 없음", subtitle: `이날 ${OFFICE_NAME[o.tab]}에 정한 독서가 없습니다.` }));
+  } else {
+    for (const reading of o.readings) root.append(...buildOfficeReading(reading, chapters));
+    bindCopyAttribution(root, copyCitation, {
+      unitSelector: ".lect-reading", bailoutSelector: ".lect-head, .lect-or", strictRoot: true,
+      tail: { selector: ".lect-gloria", text: gloriaCopyText },
+    });
+  }
+  $app.appendChild(root);
+  if (fromTop && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
+  // 받지 못했으면 안 된 것도 함께 읽힌다. 제목만 들리면 성공한 화면과 귀로 구별되지 않는다(views.js `commitFailure`와 같다)
+  announce(`${dateLabel(o.date)} — ${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}${o.loaded ? "" : ` — ${OFFICE_LOAD_FAILURE}`}`);
+}
+
+/**
  * Commit the whole view — synchronous, called only after every await resolved
  * and the route is still current.
- * @param {LectionaryModel} m @param {Map<string, BibleChapter | null>} chapters
+ * @param {LectionaryModel} m @param {LectionaryTab[]} tabs @param {Map<string, BibleChapter | null>} chapters
  */
-function commit(m, chapters) {
+function commit(m, tabs, chapters) {
   // 문서 제목 「전례독서」 · 오디오 바(views.js), 머리의 제목 자리에는 날짜 이동 줄(사용자 결정 2026-11-03).
   commitLiturgicalTitle("lectionary");
   commitTitleDateNav(m);
+  commitTabs(tabs);
   clearNode($app);
-  // 날짜가 바뀌면 새 날은 맨 위부터 — 날짜 이동은 스크롤해도 보이는 머리에 있어 읽던 자리에서 누른다. 자료가 이미 있으면
-  // 스켈레톤이 그려지기 전에 이 화면이 들어와 스크롤이 그대로 남았다. 같은 날의 전례독서 목록 · 독서 카드는 누른 자리로 돌아오고(라우터),
-  // 뒤로 가기는 이 뒤에 떠날 때의 스크롤을 되살린다(tab-history.js onRouteEnd). 「오늘」은 오늘을 보고 있었어도, 같은 날을 전에 그렸어도
-  // 늘 맨 위부터다(사용자 결정 2026-11-28, ADR-038 §3). 같은 날이면 위의 규칙으로는 스크롤이 남는다
-  const fromTop = m.date !== committedDate
-    || (topOnNextDraw?.path === location.pathname && (topOnNextDraw.seq === null || topOnNextDraw.seq === window.routeSeq?.()));
-  committedDate = m.date;
-  topOnNextDraw = null;
+  const fromTop = startsFromTop(m.date, "eucharist");
 
   const root = el("div", { className: "lectionary" });
   // 붙이기 · 알리기 — 빈 전례일 화면도 같은 끝이다. 누른 컨트롤로 포커스를 돌려주는 것은 그 뒤 라우터의 몫이다(routing.js).
@@ -2253,9 +2519,11 @@ function commit(m, chapters) {
  * 그날의 모델 — 두 묶음을 받은 뒤에 동기로 만든다. 전례독서 화면과 캘린더의 목록 줄이 같이 쓴다.
  * @param {ResolvedDate} resolved
  * @param {LectionaryQuery} query
+ * @param {boolean} [personal]  소속교회와 세례명을 넣는가. 성무일과 탭의 머리는 넣지 않은 그날의 이름과 색을 쓴다. 성무일과는 표에 없는 축일의 날에
+ *   그날의 줄을 읽으므로(ADR-056 §2) 소속교회의 축성일이 머리의 이름이 되지 않는다
  * @returns {LectionaryModel | null}
  */
-function lectionaryModelOf(resolved, query) {
+function lectionaryModelOf(resolved, query, personal = true) {
   const date = resolved.date;
   /** @type {Map<string, ReadingGroup[]>} */
   const groupsCache = new Map();
@@ -2268,12 +2536,12 @@ function lectionaryModelOf(resolved, query) {
   const dedications = findDedications(date);
   // 소속교회는 늘 기기에 저장된 값으로 읽는다(ADR-041 §8). 그날이 그 교회의 축성일이면 후보를 한 번 만들어, 본기도(공통 「성당 축성일」)를
   // 엔진에서 받고 화면 모델에도 같은 후보를 넘긴다
-  const parish = loadParish();
-  const mine = myDedicationOf(dedications, parish);
+  const parish = personal ? loadParish() : "";
+  const mine = personal ? myDedicationOf(dedications, parish) : null;
   const collectEntries = findCollects(mine ? { ...resolved, candidates: [mine.candidate, ...resolved.candidates] } : resolved);
   // 세례명도 기기에 저장된 값으로 읽는다(ADR-041 §5, §8)
   return buildLectionaryModel(resolved, query, groupsOf, collectEntries, loadLectionaryTrack(), dedications, loadLectionaryAltShow(), findFoundings(date, parish), mine,
-    findSaintFeasts(loadBaptismalSaint()));
+    findSaintFeasts(personal ? loadBaptismalSaint() : ""));
 }
 
 /**
@@ -2294,6 +2562,13 @@ async function renderLectionaryView(parsed) {
   // 교회력을 계산하는 연도(엔진 — 1583-9999) 밖이면 자료를 받기 전에 알린다. 엔진의 `resolveDate`도 범위 밖에 null을
   // 낸다(그전엔 0100년대에서 날짜 이동이 같은 날을 돌려줘 탭이 멈췄다 — 자체 리뷰 2026-10-13).
   if (!isComputableDate(date)) return pickAnotherDate("교회력을 계산할 수 없는 날짜입니다");
+  // 탭(ADR-060 §1). 주소에 `office`가 없으면 감사성찬례다
+  const office = parsed.office ?? null;
+  markTab(office ?? "eucharist");
+  // 성무일과 독서 표는 감사성찬례 독서 묶음과 따로 받는다(ADR-056 §5). 그 탭을 열었으면 기다리고, 받지 못하면 그 탭에 받지 못했다고 적는다.
+  // 감사성찬례 탭에서는 기다리지 않고 미리 받아 두어, 탭을 바꿀 때 바로 그린다
+  // 받지 못한 까닭(통신, 전례일 id가 없는 옛 표)은 콘솔에 남긴다. 화면은 그 탭에 받지 못했다고만 적는다
+  const officeReady = preloadOffice().then(() => true, (err) => { console.error(err); return false; });
   try {
     await Promise.all([preloadCalendar(), preloadLectionary()]);
   } catch (err) {
@@ -2309,19 +2584,33 @@ async function renderLectionaryView(parsed) {
 
   const resolved = resolveDate(date);
   if (!resolved) return pickAnotherDate("이 날짜는 교회력에 없습니다");
+  // 오늘의 주소에는 날짜가 없다. 탭도 그 주소에 붙여, 다음 날 다시 열면 그날의 같은 탭이다
+  const base = parsed.date ? `/lectionary/${date}` : "/lectionary";
+  if (office) {
+    const loaded = await officeReady;
+    if (isStale()) return PAGE_TITLE;
+    const day = lectionaryModelOf(resolved, { obs: null, track: null, set: null, collect: null }, false);
+    if (!day) return pickAnotherDate("이 날짜는 교회력에 없습니다");
+    const tab = buildOfficeTabModel(day, office, loaded ? findOffice(date) : null, loaded);
+    // 「또는」 뒤의 칸도 함께 싣는다(`buildOfficeReading`)
+    const pieces = tab.readings.flatMap((r) => [r, ...(r.or || [])]);
+    const officeChapters = await loadSlotChapters(pieces);
+    if (isStale()) return PAGE_TITLE;
+    commitOffice(tab, lectionaryTabs(base, office), officeChapters);
+    return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
+  }
   const model = lectionaryModelOf(resolved, parsed);
   if (!model) return pickAnotherDate("이 날짜는 교회력에 없습니다");
 
   const chapters = await loadSlotChapters(model.slots);
   if (isStale()) return PAGE_TITLE;
-  commit(model, chapters);
   // 트랙이 있는 날은 고른 트랙(URL > 기억 > 1)을 지금 history 항목에 적는다 — 이 항목의 화면이 나중에 기억이 바뀌어도
   // 그대로 돌아오고(뒤로 가기), 공유한 주소가 받는 사람의 기억과 무관하게 같은 화면이며, 스크롤 기억(ADR-031 — 경로
   // 키)도 이 주소로 잡힌다. route() 의 onRouteEnd 가 이 뒤에 지금 경로를 읽는다(자체 리뷰 2026-10-13).
-  if (model.tracks.length > 1 && model.track) {
-    const search = withTrack(location.search, model.track);
-    if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);
-  }
+  const search = model.tracks.length > 1 && model.track ? withTrack(location.search, model.track) : location.search;
+  // 고른 감사성찬례 탭은 이 화면의 주소다. 다시 눌러도 고른 전례일과 독서 세트, 트랙이 그대로이고 방문 기록이 늘지 않는다(코드 리뷰 2026-11-30)
+  commit(model, lectionaryTabs(base, null, location.pathname + search), chapters);
+  if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);
   // 문서 제목도 머리처럼 고른 전례일의 이름이다(2026-11-04, buildHeader). 다만 소속교회의 축성일과 세례명 줄이면 「전례독서」뿐이다. 문서 제목은
   // Google Analytics의 방문 기록(`page_title`)으로 나가므로 교회 이름과 세례명을 싣지 않는다(ADR-041 §8)
   if (model.privateSelection) return PAGE_TITLE;
@@ -2378,5 +2667,5 @@ function nextReadingHref(found) {
 export {
   renderLectionaryView, buildLectionaryModel,
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
-  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME,
+  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME,
 };

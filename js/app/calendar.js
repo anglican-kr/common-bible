@@ -26,6 +26,7 @@
 
 /** @typedef {import("../types.js").ResolvedDate} ResolvedDate */
 /** @typedef {import("../types.js").Candidate} Candidate */
+/** @typedef {import("../types.js").OfficeDay} OfficeDay */
 
 import {
   parseDate, toKey, addDays, dayOfWeek, liturgicalYearOf, preloadCalendar, preloadLectionary, resolveDate,
@@ -37,8 +38,9 @@ import {
 } from "./views.js";
 import {
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
-  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME,
+  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME,
 } from "./lectionary.js";
+import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
 
 // barBottom: 상단 바의 아래쪽(화면 위에서 잰 값).
 const {
@@ -331,11 +333,13 @@ function listPathOf(date, today) {
 /**
  * 그날의 전례독서 주소. 오늘은 날짜 없이 `/lectionary`라 다음 날 다시 열면 그날의 독서다(`listPathOf`와 같은 규칙). 전례독서 화면의 날짜
  * 고르기가 쓴다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 고른 전례일과 독서 세트(`?obs=` 등)는 붙이지 않아 그날의 기본 독서다.
+ * 아침기도나 저녁기도 탭에서 열었으면 그날의 같은 탭이다(ADR-060 §1).
  * @param {string} date  "YYYY-MM-DD"
  * @param {string} today  "YYYY-MM-DD"
+ * @param {"morning" | "evening" | null} [office]
  */
-function lectionaryPathOf(date, today) {
-  return date === today ? "/lectionary" : `/lectionary/${date}`;
+function lectionaryPathOf(date, today, office = null) {
+  return `${date === today ? "/lectionary" : `/lectionary/${date}`}${office ? `?office=${office}` : ""}`;
 }
 
 /**
@@ -489,13 +493,16 @@ function rowTitleOf(title, all, week) {
 /**
  * 목록 줄 하나(ADR-060 §2, ADR-038 §2 「목록 보기」). 글은 전례독서 제목 영역과 같고(`headLinesOf`), 주간 라벨과 같은 평일 이름은 적지 않는다(`rowTitleOf`).
  * 해(「짝수해」, 「나해 시작」)와 색 이름은 줄에 적지 않는다. 색은 날짜 칸의 막대이고, 색 이름은 링크 이름에 싣는다. 선택 대체색은 싣지 않는다
- * (DESIGN.md §2). 장절은 전례독서 화면이 처음 보이는 독서(기본 전례일, 첫째 세트, 기억한 트랙)다.
+ * (DESIGN.md §2). 장절은 전례독서 화면이 처음 보이는 독서(기본 전례일, 첫째 세트, 기억한 트랙)다. 그 아래에 아침기도와 저녁기도의 장절을 엔진이
+ * 낸 대로 적는다(ADR-056 §3). 생략할 수 있는 시편의 표시는 기도서 표의 글자 그대로이고, 「또는」이 있는 칸은 앞의 것만 적는다(감사성찬례의
+ * 줄과 같다). 그날 그 기도의 독서가 없거나 성무일과 독서 표를 받지 못했으면(`office`가 null) 그 줄을 뺀다.
  * @param {LectionaryModel} m
  * @param {string} today  "YYYY-MM-DD"
  * @param {string} week  그날이 속한 주의 이름(`weekLabelOf`)
+ * @param {OfficeDay | null} [office]  그날의 아침기도와 저녁기도
  * @returns {ListRow}
  */
-function listRowOf(m, today, week) {
+function listRowOf(m, today, week, office = null) {
   const { date } = m;
   const head = headLinesOf(m);
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(date));
@@ -521,6 +528,10 @@ function listRowOf(m, today, week) {
   const readings = slots.length
     ? [{ name: "감사성찬례", note: m.track ? TRACK_NAME[m.track] : null, refs: slots.map((s) => s.label).filter(Boolean) }]
     : [];
+  for (const key of /** @type {const} */ (["morning", "evening"])) {
+    const refs = office ? office[key].readings.map((r) => r.label).filter(Boolean) : [];
+    if (refs.length) readings.push({ name: OFFICE_NAME[key], note: null, refs });
+  }
   const level = rowLevelOf(m) || (shown.raised ? "minor" : "");
   return {
     date, day: p.d, weekday: WEEKDAY_KO[weekday], isSunday: weekday === 0, week, href: `/lectionary/${date}`, isToday,
@@ -616,6 +627,18 @@ function listTrimOf(total, topIndex) {
 const LIST_SNAP_SLACK_PX = 1;
 
 /**
+ * 스크롤하는 키가 가리키는 쪽: 아래 1, 위 -1. 스크롤하지 않거나 알 수 없는 키는 0이다(Tab으로 옮긴 포커스가 일으킨 스크롤 등은 스크롤 값으로 잰다).
+ * @param {{ key: string, shiftKey: boolean }} e
+ * @returns {number}
+ */
+function keyScrollDir(e) {
+  if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === "End") return 1;
+  if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "Home") return -1;
+  if (e.key === " ") return e.shiftKey ? -1 : 1;
+  return 0;
+}
+
+/**
  * 스크롤이 멈춘 자리에서 맞출 자리를 고른다(ADR-060 §2 「스크롤이 멈추면」). 손가락으로 밀었으면 가장 가까운 자리다. 휠과 키보드는 한 번에 움직이는
  * 거리가 정해져 있어(40-100px) 줄 높이의 절반보다 짧으면 가장 가까운 자리가 움직이기 전의 자리라 제자리로 돌아온다. 그래서 움직인 쪽으로 움직이기 전의
  * 자리를 넘는 자리 가운데 가장 가까운 자리로 간다.
@@ -624,10 +647,17 @@ const LIST_SNAP_SLACK_PX = 1;
  * @param {number | null} from  휠이나 키보드로 움직이기 전의 스크롤 값. 손가락이면 null
  * @param {number | null} [toward]  움직인 쪽을 재는 스크롤 값. 맞추는 스크롤이 가는 도중에 휠을 돌렸으면 `from`은 그 스크롤의 끝이고 이것은 휠을
  *   돌리기 직전의 자리다. 끝에서 재면 그 스크롤이 끝나기 전에 아래로 돌린 휠을 위로 돌린 것으로 본다. 주지 않으면 `from`이다
+ * @param {number} [known]  입력이 알려 준 움직인 쪽(아래 1, 위 -1). 휠의 방향과 화살표, Page 키가 그렇다. 있으면 스크롤 값으로 재지 않는다.
+ *   맞추는 스크롤이 위로 가는 순간에 아래로 돌린 휠이 오면, 스크롤 값은 그 스크롤이 움직인 쪽(위)을 가리킨다. 그대로 재면 휠을 아래로 돌리는데 목록이
+ *   한 줄씩 위로 간다(줄이 길수록 맞추는 스크롤이 길어 자주 겹친다, 2026-11-29).
+ *   다만 화면이 움직이기 전의 자리에서 그 반대쪽에 와 있고 스크롤 값도 반대쪽으로 움직였으면 스크롤 값을 따른다. 이어진 스크롤 하나에서 이것은
+ *   마지막 입력의 방향뿐이다. 아래로 여러 줄 내린 끝에 조금 되돌렸을 때 이것만 보면 움직이기 전의 자리보다 위의 줄로 돌아간다(코드 리뷰 2026-11-29)
  * @returns {number | null}  맞출 스크롤 값. 이미 맞았으면 null
  */
-function listSnapOf(stops, at, from, toward = from) {
-  const dir = from !== null && toward !== null && Math.abs(at - toward) > LIST_SNAP_SLACK_PX ? Math.sign(at - toward) : 0;
+function listSnapOf(stops, at, from, toward = from, known = 0) {
+  const measured = toward !== null && Math.abs(at - toward) > LIST_SNAP_SLACK_PX ? Math.sign(at - toward) : 0;
+  const reversed = known !== 0 && from !== null && (at - from) * known < -LIST_SNAP_SLACK_PX && measured === -known;
+  const dir = from === null ? 0 : (known && !reversed ? known : measured);
   const ahead = dir && from !== null ? stops.filter((s) => (s - from) * dir > LIST_SNAP_SLACK_PX) : stops;
   /** @type {number | null} */
   let best = null;
@@ -889,8 +919,11 @@ function buildPickerDay(c, m, today, view) {
   const month = c.outside ? Number(c.date.slice(5, 7)) : m;
   const label = [c.isToday ? "오늘" : null, `${month}월 ${c.day}일 ${CAL_WEEKDAY_FULL[c.weekday]}`, c.colors.length ? colorNames(c.colors) : null]
     .filter(Boolean).join(", ");
+  // 전례독서의 아침기도, 저녁기도 탭에서 연 달력은 그날의 같은 탭으로 간다(ADR-060 §1)
+  const here = view === "lectionary" ? window.parsePath?.() : null;
+  const office = here && here.view === "lectionary" ? here.office ?? null : null;
   const a = el("a", {
-    className: cls.join(" "), href: view === "lectionary" ? lectionaryPathOf(c.date, today) : listPathOf(c.date, today), "aria-label": label,
+    className: cls.join(" "), href: view === "lectionary" ? lectionaryPathOf(c.date, today, office) : listPathOf(c.date, today), "aria-label": label,
     "data-date": c.date, "data-focus-key": DATE_PICKER_FOCUS_KEY,
   });
   if (c.isCurrent) a.setAttribute("aria-current", "true");
@@ -1468,11 +1501,12 @@ function buildRowReadings(readings) {
     const name = el("span", { className: "cal-row-office" }, r.name);
     if (r.note) name.appendChild(el("span", { className: "cal-row-track" }, r.note));
     const refs = el("span", { className: "cal-row-refs" });
-    // 가운뎃점은 앞 장절에 붙여 줄 머리에 오지 않게 하고, 그 뒤의 빈칸에서 줄을 바꾼다
+    // 가운뎃점은 앞 장절에 붙여 줄 머리에 오지 않게 하고, 그 뒤의 빈칸에서 줄을 바꾼다. 장절과 가운뎃점 사이는 줄을 바꾸지 않는 빈칸이다.
+    // 보통 빈칸이면 한 줄보다 긴 장절이 그 안에서 줄을 바꿀 때 가운뎃점만 다음 줄로 넘어간다(코드 리뷰 2026-11-29)
     r.refs.forEach((ref, i) => {
       const item = el("span", { className: "cal-row-ref" }, ref);
       if (i < r.refs.length - 1) {
-        item.appendChild(el("span", { className: "cal-row-sep", "aria-hidden": "true" }, " ·"));
+        item.appendChild(el("span", { className: "cal-row-sep", "aria-hidden": "true" }, "\u00A0·"));
         refs.append(item, " ");
       } else refs.appendChild(item);
     });
@@ -1791,7 +1825,7 @@ function saveTopRow(list) {
   selectPickerDay(date);
 }
 
-/** 경계가 화면에서 이만큼(줄 25개쯤) 가까워지면 줄을 더한다. */
+/** 경계가 화면에서 이만큼(작은 화면에서 줄 12개쯤. 세 독서의 장절을 적은 줄은 150px 안팎이다) 가까워지면 줄을 더한다. */
 const LIST_EDGE_MARGIN_PX = 2000;
 /** 스크롤 이벤트가 이만큼 없으면 멈춘 것으로 본다. Safari 27 전의 iOS는 관성의 끝자락에 고쳐도 관성이 끊기므로 넉넉히 둔다. */
 const LIST_SETTLE_MS = 200;
@@ -1801,6 +1835,19 @@ const HAS_SCROLLEND = "onscrollend" in window;
 const LIST_MOVING_LIMIT_MS = 1000;
 /** 휠, 키보드, 마우스를 쓴 뒤 이만큼 안에 시작한 스크롤만 독자의 스크롤로 본다. 손가락이 닿아 있거나 마우스 단추를 누르고 있는 동안의 스크롤은 늘 독자의 것이다. */
 const LIST_INPUT_MS = 500;
+
+/**
+ * 그 키가 페이지를 스크롤할 수 있는가. 다른 처리가 막은 키, 글을 쓰는 칸(입력 칸, 고르기 상자)의 키, 단추를 누르는 스페이스는 스크롤하지 않는다.
+ * 그런 키가 움직인 쪽(`keyScrollDir`)을 남기면, 그 뒤 앱이 일으킨 스크롤을 맞출 때 움직이지 않은 목록이 한 줄 넘어간다(코드 리뷰 2026-11-30)
+ * @param {KeyboardEvent} e
+ */
+function keyMayScroll(e) {
+  if (e.defaultPrevented) return false;
+  const target = e.target instanceof Element ? e.target : null;
+  if (!target) return true;
+  if (target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return false;
+  return !(e.key === " " && target.closest("button, summary, [role='button']"));
+}
 
 /**
  * 맞출 수 있는 스크롤 값(ADR-060 §2 「스크롤이 멈추면」): 줄의 위 끝이 고정된 주간 라벨 바로 아래에 오는 값, 달 묶음의 위 끝(달 이름)이 상단 바 바로
@@ -1860,6 +1907,8 @@ function startListScroll(list) {
   /** 마지막 입력: "touch"(손가락), "step"(휠과 키보드), "drag"(마우스로 스크롤 막대 끌기 등)와 그때. @type {string | null} */
   let input = null;
   let inputAt = 0;
+  /** 마지막 휠이나 키가 가리킨 쪽(아래 1, 위 -1). 모르면 0이고 그때는 스크롤 값으로 잰다(`listSnapOf`의 `known`). */
+  let stepDir = 0;
   /** 독자가 입력으로 일으킨 스크롤이면 그 입력. 앱이 옮긴 스크롤은 null이라 멈춰도 맞추지 않는다(`snapTop`). @type {string | null} */
   let readerScroll = null;
   /**
@@ -1967,7 +2016,8 @@ function startListScroll(list) {
     let target = null;
     if (kind) {
       input = null;   // 이 입력은 여기서 다 썼다. 맞추는 스크롤은 독자의 스크롤이 아니다
-      target = listSnapOf(stops, y, from, toward);
+      target = listSnapOf(stops, y, from, toward, kind === "step" ? stepDir : 0);
+      stepDir = 0;
     } else if (pending !== null) {
       // 맞추는 스크롤이 끝까지 가지 못했다. 가는 동안 위쪽 줄이 더해지면 Chrome이 그 스크롤을 멈춘다. 옮겨 둔 끝(`shiftRest`)으로 이어 간다
       const end = Math.min(Math.max(pending, 0), max);
@@ -2092,9 +2142,14 @@ function startListScroll(list) {
     inputAt = performance.now();
   };
   window.addEventListener("wheel", (e) => {
-    if (e.deltaY && !e.ctrlKey) noteInput("step");   // ctrl과 함께 돌리면 확대다
+    if (!e.deltaY || e.ctrlKey) return;   // ctrl과 함께 돌리면 확대다
+    noteInput("step");
+    stepDir = Math.sign(e.deltaY);
   }, { passive: true, signal });
-  window.addEventListener("keydown", () => noteInput("step"), { passive: true, signal });
+  window.addEventListener("keydown", (e) => {
+    noteInput("step");
+    stepDir = keyMayScroll(e) ? keyScrollDir(e) : 0;
+  }, { passive: true, signal });
   window.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "touch") return;   // 손가락은 touchstart가 맡는다
     noteInput("drag");
@@ -2197,7 +2252,9 @@ async function renderListView(param, today, isStale) {
     });
   }
   try {
-    await Promise.all([preloadCalendar(), preloadLectionary()]);
+    // 성무일과 독서 표는 감사성찬례 독서 묶음과 함께 받는다. 그 표만 받지 못하면 줄에서 아침기도와 저녁기도만 뺀다(ADR-056 §5). 개편 전에
+    // 오프라인 저장을 마친 기기에는 이 표가 없어, 실패로 두면 통신 없이 열리던 목록이 열리지 않는다
+    await Promise.all([preloadCalendar(), preloadLectionary(), preloadOffice().catch((err) => { console.error(err); return null; })]);
   } catch (err) {
     if (isStale()) return PAGE_TITLE;
     console.error(err);
@@ -2213,7 +2270,8 @@ async function renderListView(param, today, isStale) {
     const resolveIn = (/** @type {string | null} */ d) => (d === date ? resolved : (d !== null && isComputableDate(d) ? resolveDate(d) : null));
     const sundayOf = () => resolveIn(sundayDate);
     const mondayOf = () => resolveIn(sundayDate !== null ? addDays(sundayDate, 1) : null);
-    return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf));
+    // 줄을 더할 때마다 다시 본다. 처음에 받지 못한 표를 뒤에서 받았으면 그 뒤에 더하는 줄부터 싣는다
+    return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf), isOfficeLoaded() ? findOffice(date) : null);
   }, isStale);
   window.tabHistory?.rememberCalendarView();
   return listTitleOf(month);

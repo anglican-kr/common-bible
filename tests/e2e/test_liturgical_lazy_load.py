@@ -1,20 +1,20 @@
 """E2E: 캘린더 · 전례독서 모듈의 지연 로드 (ADR-038 §2 「구현」 · known-issues §6 — 2026-10-17).
 
-교회력 엔진 · 전례독서 뷰 · 캘린더(js/app/liturgical-engine.js · lectionary.js · calendar.js)는 index.html에
+교회력 엔진 · 성무일과 엔진 · 전례독서 뷰 · 캘린더(js/app/liturgical-engine.js · office-engine.js · lectionary.js · calendar.js)는 index.html에
 태그가 없고, routing.js가 /calendar · /lectionary에 처음 갈 때 import()로 불러온다(그 주소로 바로 들어와도 같다 —
 미리 받기는 WebKit에서 실패한 미리 받기가 그 탭을 막아 되돌렸다, ADR-038 「검토한 대안 — 모듈 로드」 E). 유닛
 (tests/unit/sw.test.js)은 부팅 그래프 · 오프라인 목록 · 한꺼번에 묶음의 글자만 본다 — 요청이 실제로 언제 나가는지,
 받지 못했을 때 어떤 화면이 되는지는 여기서 본다.
 
-  ① 성서 화면(성서 목록 · 장 · 장 사이 이동)에서는 셋을 요청하지 않는다
-  ② 캘린더 탭은 셋을, 전례독서는 엔진과 뷰 둘을(캘린더 없이) 받는다 — 화면을 옮겨도 다시 받지 않고, 다시 그릴 때
+  ① 성서 화면(성서 목록 · 장 · 장 사이 이동)에서는 넷을 요청하지 않는다
+  ② 캘린더 탭은 넷을, 전례독서는 두 엔진과 뷰 셋을(캘린더 없이) 받는다 — 화면을 옮겨도 다시 받지 않고, 다시 그릴 때
      「불러오는 중…」을 한 프레임도 그리지 않는다
   ③ 모듈을 받지 못하거나 그리다 던지면 그 뷰의 제목 · 머리와 「다시 불러오기」(DESIGN.md §6 「전체 화면 실패」) —
      누르면 새로 고쳐 열린다
   ④ 늦게 끝난 실패 · 늦게 도착한 모듈 · 늦게 던진 오류는 그사이 연 화면을 덮지 않는다(route()의 isStale 검사 —
      openLazyView의 받은 뒤 · catch, 공용 catch까지)
 
-서비스 워커는 막는다 — 설치가 SHELL_FILES(셋 포함)를 미리 받아 요청 기록을 흐리고, page.route는 서비스 워커가
+서비스 워커는 막는다 — 설치가 SHELL_FILES(넷 포함)를 미리 받아 요청 기록을 흐리고, page.route는 서비스 워커가
 처리한 요청을 가로채지 못한다(conftest의 공용 컨텍스트는 막지 않아 따로 둔다). 실데이터(data/ 서브모듈)가 필요하다 —
 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -25,9 +25,10 @@ from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT
 
 BASE = "http://localhost:8080"
 ENGINE = "/js/app/liturgical-engine.js"
+OFFICE = "/js/app/office-engine.js"   # 성무일과 엔진(ADR-056) — 캘린더와 전례독서가 정적으로 import한다
 LECTIONARY = "/js/app/lectionary.js"
 CALENDAR = "/js/app/calendar.js"
-LAZY = (ENGINE, LECTIONARY, CALENDAR)
+LAZY = (ENGINE, OFFICE, LECTIONARY, CALENDAR)
 
 # 프레임마다(rAF — 그리기 직전) #app에 「불러오는 중…」(.loading)이 있는지 센다. 있었으면 그 프레임에 그려졌다.
 WATCH_LOADING_FRAMES = """() => {
@@ -51,7 +52,7 @@ def _context(browser, mobile=False):
 
 
 def _record_lazy_requests(page):
-    """지연 모듈 셋 가운데 페이지가 요청한 것의 경로를 차례로 모은다."""
+    """지연 모듈 넷 가운데 페이지가 요청한 것의 경로를 차례로 모은다."""
     seen = []
 
     def on_request(request):
@@ -79,7 +80,7 @@ def _calendar_tab(page):
 # ── ① 성서 화면 ──
 
 def test_bible_screens_do_not_request_liturgical_modules(browser):
-    """성서 목록 · 장 · 장 사이 이동에서는 엔진 · 전례독서 · 캘린더를 요청하지 않는다(main은 어느 화면에서나 셋을 받았다)."""
+    """성서 목록 · 장 · 장 사이 이동에서는 두 엔진 · 전례독서 · 캘린더를 요청하지 않는다(main은 어느 화면에서나 셋을 받았다)."""
     ctx = _context(browser)
     page = ctx.new_page()
     try:
@@ -99,8 +100,8 @@ def test_bible_screens_do_not_request_liturgical_modules(browser):
 
 # ── ② 캘린더 · 전례독서 ──
 
-def test_calendar_tab_loads_the_three_modules_once(browser):
-    """캘린더 탭을 처음 누르면 셋을 한 번씩 받는다 — 달을 넘기거나 전례독서로 가도 다시 받지 않는다."""
+def test_calendar_tab_loads_the_four_modules_once(browser):
+    """캘린더 탭을 처음 누르면 넷을 한 번씩 받는다 — 달을 넘기거나 전례독서로 가도 다시 받지 않는다."""
     ctx = _context(browser, mobile=True)
     page = ctx.new_page()
     try:
@@ -160,8 +161,8 @@ def test_redraw_does_not_paint_loading_frame(browser):
         ctx.close()
 
 
-def test_lectionary_loads_engine_and_view_without_calendar(browser):
-    """전례독서로 바로 열면 엔진과 뷰 둘만 받는다 — 캘린더 모듈은 그 화면에 필요 없다."""
+def test_lectionary_loads_engines_and_view_without_calendar(browser):
+    """전례독서로 바로 열면 두 엔진과 뷰 셋만 받는다 — 캘린더 모듈은 그 화면에 필요 없다."""
     ctx = _context(browser)
     page = ctx.new_page()
     try:
@@ -169,7 +170,7 @@ def test_lectionary_loads_engine_and_view_without_calendar(browser):
         page.goto(f"{BASE}/lectionary/2026-10-18")
         page.wait_for_selector(".lect-reading", timeout=20_000)
         page.wait_for_load_state("networkidle")
-        assert sorted(seen) == sorted([ENGINE, LECTIONARY]), seen
+        assert sorted(seen) == sorted([ENGINE, OFFICE, LECTIONARY]), seen
     finally:
         ctx.close()
 
