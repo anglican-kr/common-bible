@@ -1,4 +1,5 @@
 ---
+pr: 692
 date: 2026-11-29
 branch: claude/clever-planck-nzaiqm
 title: "fix: dev 배포의 서버 접속 정보를 시크릿으로"
@@ -19,7 +20,7 @@ title: "fix: dev 배포의 서버 접속 정보를 시크릿으로"
 ## 검증
 
 - 지운 로그: 6개 실행의 작업 로그를 다시 받으면 404가 나온다(4번 실행의 첫 시도 포함).
-- 유닛: `node --test tests/unit/*.test.js`
+- 유닛: `node --test tests/unit/*.test.js` 통과(1778, 데이터 서브모듈이 없어 실데이터 케이스 242는 건너뜀)
 - 바뀐 워크플로는 다음 pre-release에서 실제로 실행해 「SSH 키와 호스트 키」 단계의 `env:`에 세 값이 `***`로 찍히는지 본다. 그 전에는 실행할 방법이 없다(release 이벤트로만 실행된다).
 
 ## 갱신한 문서
