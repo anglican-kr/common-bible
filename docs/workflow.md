@@ -67,7 +67,8 @@
 - CI(`.github/workflows/`)
   - `test.yml`: 필수 검사 「Unit tests」. Node 24로 `node --test tests/unit/*.test.js`와 `npm run typecheck`를 돌린다(ADR-012, 013). `pull_request` 이벤트로 실행되고, dev에 머지된 커밋에서 한 번 더 실행된다.
   - `prose.yml`: 문장 검사. PR이 고친 줄만 보고 경고만 낸다. 필수 검사가 아니다(`tools/prose/README.md`).
-  - `deploy-dev.yml`: pre-release를 내면 그 태그를 dev.anglican.kr에 올린다(ADR-052 §4). 서버 저장소의 `deploy.sh dev-ci`를 실행하고, 빌드 식별자가 태그 이름과 다르면 멈춘다. 키와 서버 주소는 GitHub 환경 `dev`에 있고, 서버 키는 dev 말고는 바꾸지 못한다.
+  - `deploy-dev.yml`: pre-release를 내면 그 태그를 dev.anglican.kr에 올린다(ADR-052 §4). 서버 저장소의 `deploy.sh dev-ci`를 실행하고, 빌드 식별자가 태그 이름과 다르면 멈춘다. 키와 서버 주소는 GitHub 환경 `dev`의 시크릿에 있고, 서버 키는 dev 말고는 바꾸지 못한다.
+    - 이 저장소는 공개라 워크플로의 실행 로그를 누구나 본다. 로그에 남기지 않을 값은 키가 아니어도 변수(`vars`)가 아니라 시크릿에 둔다. 변수는 로그에 값이 그대로 찍히고, 시크릿은 `***`로 가려진다(2026-11-29).
   - `ledger.yml`: 필수 검사 「Change ledger」. dev나 main으로 가는 PR에 새 원장이 있는지 보고, 머지된 원장의 변경을 막는다. `sync/` 자동 PR은 면제한다. dev에서 main으로 가는 PR(운영 반영)은 새 원장을 요구하지 않고 머지된 원장을 고쳤는지만 본다. 원장은 작업 PR이 dev에 이미 넣었고, 데이터 자동 PR만 모아 운영에 낼 때는 새 원장이 없다.
 - Claude Code 훅(`.claude/hooks/`)
   - `typecheck-js.sh`: JS를 고친 뒤 tsc를 돌린다. 여러 파일을 고치는 도중의 오류 보고는 정상이니, 끝에서 `npm run typecheck`를 다시 본다.
