@@ -53,7 +53,7 @@ Google Drive 동기화와 OAuth는 외부 서비스에 의존한다. 서버가 �
         ┌────────────────────────────────────────────────────────────┐
         │  브라우저 (PWA)                                            │
         │                                                            │
-        │   ┌─ index.html (<script src> 31개) ─────┐                 │
+        │   ┌─ index.html (<script src> 33개) ─────┐                 │
         │   │  app.js + app/* 20개 (화면)          │                 │
         │   │   + import 전용 app/* 5개(bookmark-*)│                 │
         │   │   + 처음 갈 때 import() 3개(교회력)  │                 │
@@ -164,13 +164,13 @@ scripts/gen_manifests.py  ← 콘텐츠 해시 매니페스트 (ADR-021)
 
 ## 4. 런타임: 클라이언트 모듈 지도
 
-런타임 코드는 자바스크립트 파일 40개로 나뉜다(`js/` 7개, `js/app/` 28개, `js/sync/` 5개). 메인 스레드에서 쓰는 파일이 39개이고, 그 안에 `index.html`의 `<script src>` 31개, `import`로만 불러오는 `bookmark-*` 5개, 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 3개가 든다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
+런타임 코드는 자바스크립트 파일 43개로 나뉜다(`js/` 8개, `js/app/` 30개, `js/sync/` 5개). 메인 스레드에서 쓰는 파일이 42개이고, 그 안에 `index.html`의 `<script src>` 33개, `import`로만 불러오는 `bookmark-*` 5개, 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 4개가 든다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
 
 ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메인 모듈 8개로 나뉘었고, 남은 `app.js`에는 부트스트랩과 서비스 워커 등록 정도만 있다. 자세한 분할 결과는 [`docs/archive/design/app-modularization.md`](archive/design/app-modularization.md). 분할과 함께 ADR-019로 모듈 시스템을 **ESM으로 한꺼번에 전환**했다(2026-05-09 · 05-10). 이후 ADR-022(인용과 주석), ADR-027, ADR 030-035, ADR-037, ADR-038이 모듈을 더했다. ADR-034 2차 분할과 그 뒤의 `bookmark.js` 분할이 커진 모듈을 나눠, 지금 `js/app/` 도메인 모듈은 **28개**다(교회력 엔진 `liturgical-engine.js`, 전례독서 뷰 `lectionary.js`, 캘린더 탭 `calendar.js` 포함).
 
 ### 로드 방식
 
-`index.html`이 `<script src>` 태그 31개(로컬 JS)를 의존성이 있는 순서대로 **명시적으로 나열**한다(ADR-019 §"채택 방식"). 이 밖에 Google 태그 외부 스크립트(`async`) 1개와 JSON-LD 데이터 블록 1개가 있다. 진입점 하나를 두고 ESM `import` 그래프가 불러오게 하는 구조가 **아니다**. 모듈 대부분이 자기 `<script>` 태그를 가지며, 브라우저는 태그를 만나는 순서대로 불러온다. 예외는 아래 여덟이다. `bookmark-*` 5개는 태그 없이 `bookmark.js`의 `import`를 따라 부팅할 때 불러온다. 교회력 셋(`liturgical-engine.js`, `lectionary.js`, `calendar.js`)은 부팅할 때 싣지 않고, `/calendar`와 `/lectionary`에 처음 갈 때 `routing.js`의 `import()`로 불러온다(ADR-038 §2 「구현」).
+`index.html`이 `<script src>` 태그 33개(로컬 JS)를 의존성이 있는 순서대로 **명시적으로 나열**한다(ADR-019 §"채택 방식"). 이 밖에 Google 태그 외부 스크립트(`async`) 1개와 JSON-LD 데이터 블록 1개가 있다. 진입점 하나를 두고 ESM `import` 그래프가 불러오게 하는 구조가 **아니다**. 모듈 대부분이 자기 `<script>` 태그를 가지며, 브라우저는 태그를 만나는 순서대로 불러온다. 예외는 아래 아홉이다. `bookmark-*` 5개는 태그 없이 `bookmark.js`의 `import`를 따라 부팅할 때 불러온다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)은 부팅할 때 싣지 않고, `/calendar`와 `/lectionary`에 처음 갈 때 `routing.js`의 `import()`로 불러온다(ADR-038 §2 「구현」).
 
 | 로드 모드                                | 파일 수 | 비고                                                                                                                 |
 | ---------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -178,7 +178,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `<script defer>` (classic)               | 3       | `audio-cache.js`, `manifest-sync.js`, `offline-save.js`. `sw.js`도 `audio-cache.js`를 `importScripts()`로 불러오므로 classic이어야 한다(ADR-019 §"예외"). 나머지 둘도 classic이지만 `sw.js`는 불러오지 않는다 |
 | `<script>` (head, 즉시 실행)             | 1       | `pre-fetch.js`. `<head>`에서 즉시 `data/books.json` 내려받기를 시작한다. `type="module"`은 자동으로 지연 실행되어 요청이 늦어진다 |
 
-`<script>` 태그가 없는 런타임 파일이 9개 더 있다. `search-worker.js`는 `new Worker()`로 따로 만드는 독립 컨텍스트이다. `bookmark-{tree,gestures,select,menu,verse-select}.js` 5개는 `bookmark.js`가 ESM `import`로 끌어오며, 브라우저가 `import` 그래프를 따라 받는다. 교회력 셋은 `routing.js`가 그 화면에 처음 갈 때 동적 `import()`로 불러온다. 검색 화면도 전례일 결과가 처음 나올 때 엔진을 같은 방식으로 불러온다(ADR-044 §1). 캘린더 탭은 셋을, 전례독서 화면은 뷰와 엔진 둘을 한꺼번에 요청한다. 차례로 받으면 왕복이 한 번 더 든다(Chromium. WebKit은 앱 안에서 처음 갈 때 의존 모듈을 한 번 더 요청한다. [`known-issues.md`](known-issues.md) §13). 성서만 읽는 세션은 셋(원본 약 210KB, gzip 약 70KB)을 불러오지 않고, 서비스 워커는 오프라인용으로 셋을 미리 받는다(§4.6). 이득과 대가는 서비스 워커 캐시가 없는 첫 방문에만 있다. 첫 화면은 느린 4G에서 0.39초 빨라지고, 첫 방문에 성서 화면에서 캘린더 탭을 열면 0.53초, 그 주소로 바로 들어오면 0.16-0.2초 늦어진다. 바로 열기를 미리 받는 `modulepreload`는 넣지 않았다. WebKit에서 실패한 미리 받기가 그 탭을 막기 때문이다(ADR-038 「검토한 대안 — 모듈 로드」 E). 재방문의 부팅 시간은 어느 쪽이든 측정 오차 안이다(ADR-038 §2 「구현」의 실측). 받지 못하면 라우터가 그 뷰의 제목으로 실패 화면을 그리고 「다시 불러오기」(페이지 새로 고침)를 단다. 지정자는 글자 그대로 둔다. `tests/unit/sw.test.js`가 그 지정자를 따라가 오프라인 목록과 대조하고, 셋이 부팅 그래프 밖에 있는지도 확인한다.
+`<script>` 태그가 없는 런타임 파일이 10개 더 있다. `search-worker.js`는 `new Worker()`로 따로 만드는 독립 컨텍스트이다. `bookmark-{tree,gestures,select,menu,verse-select}.js` 5개는 `bookmark.js`가 ESM `import`로 끌어오며, 브라우저가 `import` 그래프를 따라 받는다. 교회력 넷은 `routing.js`가 그 화면에 처음 갈 때 동적 `import()`로 불러온다. 검색 화면도 전례일 결과가 처음 나올 때 엔진을 같은 방식으로 불러온다(ADR-044 §1). 캘린더 탭은 넷을, 전례독서 화면은 뷰와 두 엔진을 한꺼번에 요청한다. 차례로 받으면 왕복이 한 번 더 든다(Chromium. WebKit은 앱 안에서 처음 갈 때 의존 모듈을 한 번 더 요청한다. [`known-issues.md`](known-issues.md) §13). 성서만 읽는 세션은 셋(원본 약 210KB, gzip 약 70KB)을 불러오지 않고, 서비스 워커는 오프라인용으로 셋을 미리 받는다(§4.6). 이득과 대가는 서비스 워커 캐시가 없는 첫 방문에만 있다. 첫 화면은 느린 4G에서 0.39초 빨라지고, 첫 방문에 성서 화면에서 캘린더 탭을 열면 0.53초, 그 주소로 바로 들어오면 0.16-0.2초 늦어진다. 바로 열기를 미리 받는 `modulepreload`는 넣지 않았다. WebKit에서 실패한 미리 받기가 그 탭을 막기 때문이다(ADR-038 「검토한 대안 — 모듈 로드」 E). 재방문의 부팅 시간은 어느 쪽이든 측정 오차 안이다(ADR-038 §2 「구현」의 실측). 받지 못하면 라우터가 그 뷰의 제목으로 실패 화면을 그리고 「다시 불러오기」(페이지 새로 고침)를 단다. 지정자는 글자 그대로 둔다. `tests/unit/sw.test.js`가 그 지정자를 따라가 오프라인 목록과 대조하고, 셋이 부팅 그래프 밖에 있는지도 확인한다.
 
 모듈 사이의 의존은 여전히 `window.X` 공개 인터페이스(파사드. `window.driveSync`, `window.appHelpers` 같은 전역 객체)가 주류이고, ADR-019는 이를 **점진적으로 폐기할 대상**으로 정했다. 새 코드는 `import`와 `export`로 작성하기를 권한다.
 
@@ -211,6 +211,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/app/reading-context.js`        | 현재 책과 장, 절 선택 모드의 공유 상태                                                                                                                                        | ~35     |
 | `js/app/verse-spec.js`             | 절 스펙의 파싱, 비교, 직렬화, 병합. 북마크에 저장하는 표기 `verseNumberSpec`, 옛 버전 표기를 옮기는 `wholeVerseSpec`(ADR-010 「옛 저장값」), `verseInstanceKey`, 바깥에서 들어온 절 범위를 검사하는 `isWellFormedSpec`(가져오기 파일과 주소가 함께 쓴다. ADR-040). 다른 모듈에 의존하지 않는다(leaf. ADR-034). ADR-038 §3의 렌더 기반이다            | ~455    |
 | `js/app/liturgical-engine.js`      | 교회력 엔진(다른 모듈에 의존하지 않는다. ADR-037 §6). 계산(A1-a, 설계서 §4)은 부활절 계산(computus), 절기 구간, 연중 주차, 주기, 기간 축이다. 조회(A1-b, 설계서 §5)는 두 묶음 프리로드, `resolveDate` 후보 집합, `findReadings`, `findCollects`, `findHalfVerse`다. 우선순위, 지정 전례일, 전례색, 재일, 옮김(B1, 설계서 §6)은 범주 순서, 재분류, `fastOf`, 연도 단위 옮김 계산 `computeTransfers`, 선택 봉헌 `setActivatedOptionals`다. 교회력을 계산하는 범위(1583-9999. `MIN_YEAR`, `MAX_YEAR`, `isComputableYear`, `isComputableDate`)의 기준이며, `resolveDate`는 범위 밖이면 `null`을 돌려준다. 부팅할 때 싣지 않는다. 전례독서와 캘린더가 `import`하고, 그 둘을 `routing.js`가 그 화면에 처음 갈 때 `import()`로 불러온다 | ~2,180 |
+| `js/app/office-engine.js`          | 성무일과 엔진(ADR-056). 교회력 엔진이 정한 그날의 전례일을 기도서 「성무일과 전례독서」 표(`office-readings.json`)에 이어, 그날의 줄을 찾고 아침기도(시편과 구약)와 저녁기도(시편과 서신과 복음)로 나눈다. 순수 함수는 `OFFICE_LOOKUP` 마커 블록이고(`buildOfficeIndex`, `officeCycleOf`, `officeDayIn`), 표를 받는 `preloadOffice`와 `findOffice`가 캘린더 목록과 전례독서의 아침기도, 저녁기도 탭에 값을 준다. DOM을 쓰지 않는다 | ~220    |
 | `js/app/lectionary.js`             | 전례독서 뷰. `/lectionary[/YYYY-MM-DD]`를 맡는다. 순수 모델 `buildLectionaryModel`은 초기 선택, 트랙, 대안 세트 네 갈래(「또는」, 조건부, 괄호 선택 구절 합침, 앞 본문의 일부인 「또는」 합침), 독서 카드, 본기도, 전례독서 목록, 헤더 색, URL 상태를 만든다(`LECTIONARY_MODEL` 마커 블록). DOM은 본기도와 그다음 독서 네 슬롯(`appendVerses`로 계응 시편과 영광송 1회, 선택 구절 〔 〕), 전례독서 목록, 독서 카드, 「독서 · 본기도」 세그먼트, 본기도 번호를 그리고, 머리의 제목 자리에 날짜 이동 줄(`commitTitleDateNav`. 세 칸은 `commitDateBar`가 그리고 캘린더와 공유한다)을 그린다. 다시 그리는 링크는 포커스 키만 단다(포커스는 라우터가 돌려준다). 엔진을 처음 쓰는 화면이다([ADR-038](decisions/038-calendar-lectionary-ui.md) §3). 머리와 실패 화면은 `views.js`의 것을 쓴다. 부팅할 때 싣지 않는다. `/lectionary`(또는 캘린더 탭)에 처음 갈 때 `routing.js`가 `import()`로 불러온다 | ~1,680 |
 | `js/app/calendar.js`               | 캘린더 탭. `/calendar[/YYYY-MM]` 월간 표와 `/calendar/list[/YYYY-MM-DD]` 목록을 맡는다. 순수 모델 `buildMonthGrid`와 `calendarDay`는 6주 × 7일 칸을 만들고, 칸마다 이름 하나(대표. 격자 평일이면 사계재, 기념일, 번호 주일 「연중29주」), 그날의 전례색 `colors`, 전례년 첫날 표지, 링크 이름을 정한다(`CALENDAR_MODEL` 마커 블록). DOM은 `<table>` 7열이고, 머리의 날짜 이동 줄은 전례독서와 같다. 월간은 캘린더 묶음만, 목록은 줄의 글이 전례독서 모델에서 오므로(`listRowOf`, `headLinesOf`) 독서 묶음도 프리로드한다. 목록은 위아래로 이어져, 경계 요소 둘을 `IntersectionObserver`로 보며 줄을 한 주씩 더하고 먼 줄을 내린다(`startListScroll`). 스크롤이 멈추면 맨 위 줄의 날짜를 주소에 남긴다(`saveTopRow`). 이름, 날짜, 색 함수와 날짜 이동 줄은 `lectionary.js`에서, 계산 범위 판정은 엔진에서, 머리와 실패 화면은 `views.js`에서 `import`한다([ADR-038](decisions/038-calendar-lectionary-ui.md) §1, §2). 부팅할 때 싣지 않는다. `/calendar`에 처음 갈 때 `routing.js`가 `import()`로 불러온다 | ~1,010 |
 | `js/app/bookmark-core.js`          | DOM이 없는 북마크 로직(트리 조회, 삽입, 삭제, href와 공유, 정렬과 최근 본 순서, 활성 경로 판정 함수, 옛 버전 절 범위 옮기기 `migrateLegacyBookmark`). `window` 파사드 없이 다른 모듈이 `import`로 쓴다(자기 `<script>` 태그는 있다. ADR-034) | ~455    |
@@ -231,7 +232,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/app/routing.js`                | URL 파싱(`parsePath`. `/lectionary`의 쿼리 상태를 포함하고, 여러 구간의 절 범위는 앱이 쓰는 표기만 강조한다. 앞뒤 쉼표는 떼고 `verse-spec.js isWellFormedSpec`으로 검사한다), SPA 내비게이션(`navigate`), `route()` 조정 함수, 페이지 메타 정보와 분석, 읽기 위치 스크롤 추적, 링크 클릭과 `popstate` 리스너(ADR-034 PR5a). 링크 클릭 인터셉터가 같은 화면을 다시 그리는 링크의 자리를 재 두었다가 `route()`의 `finally`에서 돌려주고(ADR-031 §5), 페이지 안 링크(「본문 바로가기」)는 라우트하지 않고 대상으로 포커스만 옮긴다. 캘린더와 전례독서 모듈은 그 분기에서 처음 갈 때 `import()`로 한꺼번에 받고(`openLazyView`. 받은 모듈은 기억해 두어 다시 그릴 때 기다리지 않는다), 받지 못하거나 그리다 오류가 나면 `views.js`의 실패 화면(그 뷰의 제목, 머리, 「다시 불러오기」. [ADR-038](decisions/038-calendar-lectionary-ui.md) §2 「구현」)을 그린다. 성서 화면의 없는 장, 없는 주소, 받지 못한 자료도 `views.js`의 실패 화면이다(`showBibleFailure`, ADR-024 §6). 공용 `catch`도 낡은 `route()`의 실패는 버린다 | ~780 |
 | `js/app/tabbar.js`                 | 탭 바. 활성 상태, 슬라이딩 인디케이터(ADR-034 PR3), 스크롤 축소, 검색 원형(검색 화면으로 가기와 위쪽 입력창 포커스, ADR-048) ([ADR-030](decisions/030-morphing-tab-bar.md))                    | ~580    |
 
-`bookmark-{tree,gestures,select,menu,verse-select}.js` 5개는 `index.html`에 `<script>` 태그가 없다. `bookmark.js`가 ESM `import`로 끌어온다. 교회력 셋(`liturgical-engine.js`, `lectionary.js`, `calendar.js`)도 태그가 없다(위 「로드 방식」).
+`bookmark-{tree,gestures,select,menu,verse-select}.js` 5개는 `index.html`에 `<script>` 태그가 없다. `bookmark.js`가 ESM `import`로 끌어온다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)도 태그가 없다(위 「로드 방식」).
 
 **`js/sync/` 동기화 계층:**
 
@@ -602,10 +603,10 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [053](decisions/053-poetry-line-wrap.md) | 운문의 행은 띄어쓰기 자리에서 줄을 바꾸고(한 줄보다 긴 낱말만 낱말 안에서 끊는다), 넘어간 줄의 들여쓰기는 ADR-054가 대체했다. 따옴표와 선창 끝의 ◯는 옆 글자와 같은 줄에 둔다. 산문은 글자 단위 그대로다. 장 화면, 전례독서(영광송 포함), 북마크 모아 읽기, 인용 시트에 같다 |
 | [054](decisions/054-poetry-first-line-indent.md) | 운문의 행은 모두 첫 줄을 반 글자 들여 쓰고, 화면 끝에서 넘어간 줄은 들여 쓰지 않는다(ADR-053 §1을 대체). 절 번호와 ¶ 표시는 절 번호 자리의 왼쪽 끝 그대로다 |
 | [055](decisions/055-rem-widths.md) | 글자를 담는 칸(본문 칸, 헤더, 시트, 막대, 옆 패널, 대화상자)의 폭은 rem으로 적어 글자 크기 설정을 따른다(ADR-050 §4를 대체). 본문 칸은 40rem이라 넓은 화면에서 한 줄은 어느 글자 크기에서나 한글 40자다. 화면 폭의 상한을 함께 적고, 본문 칸은 좌우 안전 영역(가로로 든 아이폰의 다이내믹 아일랜드 쪽)도 넘지 않는다. 레이아웃 결정 조건, 테두리, 누르는 자리, 아이콘과 스위치, 여백은 px다. 본문 칸의 폭은 실제 기기에서 써 본 뒤 확정한다 |
-| [056](decisions/056-daily-office-engine.md) | 성무일과는 날짜에서 기도서 표의 줄을 찾는다. 그날의 줄은 지키는 주요축일, 이름 있는 날, 날짜, 절기와 주와 요일의 차례로 찾고, 전일과 전야는 그 전날 저녁기도의 줄이다. 하루의 독서 셋은 아침에 구약, 저녁에 서신과 복음을 싣는다(구현 대기) |
-| [057](decisions/057-daily-office-readings-screen.md) | 성무일과 독서는 감사성찬례 독서와 따로 된 화면(`/office/YYYY-MM-DD`)에 아침기도(시편과 구약)와 저녁기도(시편과 서신과 복음) 두 구역을 싣는다. 들어가는 길은 캘린더 목록의 줄이다(구현 대기. §1, §2는 ADR-060이 대체) |
+| [056](decisions/056-daily-office-engine.md) | 성무일과는 날짜에서 기도서 표의 줄을 찾는다. 그날의 줄은 지키는 주요축일, 이름 있는 날, 날짜, 절기와 주와 요일의 차례로 찾고, 전일과 전야는 그 전날 저녁기도의 줄이다. 하루의 독서 셋은 아침에 구약, 저녁에 서신과 복음을 싣는다(구현 완료 2026-11-29, `js/app/office-engine.js`) |
+| [057](decisions/057-daily-office-readings-screen.md) | 성무일과 독서는 감사성찬례 독서와 따로 된 화면(`/office/YYYY-MM-DD`)에 아침기도(시편과 구약)와 저녁기도(시편과 서신과 복음) 두 구역을 싣는다. 들어가는 길은 캘린더 목록의 줄이다(§1, §2는 ADR-060이 대체. §3의 머리와 본기도는 탭에 구현 완료 2026-11-29) |
 | [058](decisions/058-calendar-list-only.md) | 캘린더 목록의 줄마다 그날의 감사성찬례와 성무일과의 장절을 적고 각각 그 독서 화면으로 간다. 작은 화면의 캘린더는 목록 하나이고 월간 달력은 상단 바에서 내려온다. 큰 화면은 월간과 목록을 그대로 두고 월간 칸을 누르면 목록의 그날 줄로 간다(ADR-038 §1, §2, §3, §3-1의 일부를 대체. 구현 중. §2는 ADR-060이 대체) |
-| [060](decisions/060-lectionary-tabs-week-list.md) | 전례독서 화면의 상단 바 둘째 줄에 감사성찬례, 아침기도, 저녁기도 탭을 두고 처음 여는 탭은 감사성찬례다. 캘린더 목록은 주일마다 주간 라벨을 두고 날마다 링크 하나인 줄에 전례색 막대와 세 독서의 장절을 적는다(ADR-057 §1, §2와 ADR-058 §2를 대체. 구현 중) |
+| [060](decisions/060-lectionary-tabs-week-list.md) | 전례독서 화면의 상단 바 둘째 줄에 감사성찬례, 아침기도, 저녁기도 탭을 두고 처음 여는 탭은 감사성찬례다. 캘린더 목록은 주일마다 주간 라벨을 두고 날마다 링크 하나인 줄에 전례색 막대와 세 독서의 장절을 적는다(ADR-057 §1, §2와 ADR-058 §2를 대체. 구현 완료 2026-11-29) |
 | [061](decisions/061-separate-app-and-data-deploys.md) | 데이터를 앱 빌드와 따로 서버의 데이터 폴더(`/var/www/data-<커밋>`)에 올리고 링크 `data-dev`와 `data-prod`로 두 사이트의 데이터를 정한다. 데이터는 `data-version.json`의 형식 번호를, 앱은 `version.json`의 `data_formats`를 밝히고, 배포 스크립트가 둘이 맞을 때만 올린다. 데이터는 CI가 dev에 올리고 사람이 `deploy-data.sh promote`로 운영에 낸다(ADR-052 §5를 대체. 구현 중) |
 | [062](decisions/062-small-top-bar-title-start.md) | 작은 화면의 상단 바는 제목을 왼쪽에, 단추를 오른쪽에 둔다. 캘린더와 전례독서는 ‹ › 「오늘」 월간 달력 단추가 오른쪽이고, 내려온 달력의 머리는 상단 바에 들어간다. 날짜는 「2027년 1월 2일」, 「오늘」은 날짜를 넣은 달력 아이콘이다. 장 고르기는 상단 바 아래로 내려오는 판이다(ADR-038 §2, ADR-058 §3의 일부를 대체. 구현 중) |
 | [063](decisions/063-build-ids-everywhere-and-data-version.md) | 설정 맨 아래의 버전 줄은 dev와 운영 모두 「공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052」다. 데이터 버전은 데이터 커밋의 한국 시간 날짜다. `data-version.json`은 네트워크에서 먼저 받고, 데이터만 낸 업데이트는 알리지 않는다. 앱은 시작할 때 데이터 형식을 확인해 읽지 못하면 새 앱으로 바꾼다(ADR-052 §3을 대체) |
@@ -619,7 +620,8 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 - 본문 그리기, 화면 그리기 함수, 렌더 헬퍼, 캘린더와 전례독서의 머리와 실패 화면: `js/app/views.js`
 - 데이터 가져오기(books, version, chapter, prologue와 캐시): `js/app/data-fetch.js`
 - 교회력 계산, 조회, 우선순위, 옮김 (부활절 계산, 절기 구간, 연중 주차, 주기, 기간 축 / 프리로드, `resolveDate`, `findReadings`, `findCollects`, `findHalfVerse` / 지정 전례일, 재분류, 전례색, `fastOf` / 옮김 계산, 선택 봉헌): `js/app/liturgical-engine.js`
-- 전례독서 뷰 (`/lectionary`. 전례독서 목록, 본기도, 독서 카드, 독서 네 슬롯, 영광송): `js/app/lectionary.js`
+- 성무일과 엔진 (날짜에서 기도서 표의 줄, 아침기도와 저녁기도의 시편과 독서, 해 1과 해 2): `js/app/office-engine.js`
+- 전례독서 뷰 (`/lectionary`. 감사성찬례, 아침기도, 저녁기도 탭. 전례독서 목록, 본기도, 독서 카드, 독서 네 슬롯, 영광송, 성무일과의 시편과 독서): `js/app/lectionary.js`
 - 캘린더 탭 (`/calendar`. 월간 표, 칸 이름, 전례색 점, 전례년 표지, 링크 이름): `js/app/calendar.js`
 - 오디오 플레이어 (장별 mp3 UI, 재생 상태, `#audio-bar`): `js/app/audio-player.js`
 - 검색 UI, 결과 화면, 이력 패널: `js/app/search.js`
