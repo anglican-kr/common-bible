@@ -1,4 +1,5 @@
 ---
+pr: 707
 date: 2026-11-30
 branch: docs/office-rites-adr
 title: "docs: 성무일과 예식문의 결정을 ADR-059로"
