@@ -619,6 +619,37 @@ test("listTrimOf: 줄이 196개 이하면 내리지 않고, 넘으면 먼 쪽부
   assert.strictEqual(both.below % 7, 0);
 });
 
+test("listSnapOf: 손가락이면 가장 가까운 자리, 이미 맞았으면(1px 안) 그대로다", () => {
+  const stops = [0, 1000, 1120, 1265, 1400, 5000];
+  assert.strictEqual(ctx.listSnapOf(stops, 1050, null), 1000);   // 줄의 절반 넘게 보이면 그 줄
+  assert.strictEqual(ctx.listSnapOf(stops, 1090, null), 1120);   // 절반 넘게 가렸으면 다음 줄
+  assert.strictEqual(ctx.listSnapOf(stops, 1120.6, null), null);
+  assert.strictEqual(ctx.listSnapOf(stops, 12, null), 0);   // 문서의 맨 위도 맞춘 자리다
+  assert.strictEqual(ctx.listSnapOf([], 300, null), null);
+});
+
+test("listSnapOf: 휠과 키보드는 움직인 쪽으로 움직이기 전의 자리를 넘는 가장 가까운 자리다", () => {
+  const stops = [0, 1000, 1120, 1265, 1400, 5000];
+  // 휠 한 번(40px)은 줄의 절반보다 짧다. 가장 가까운 자리는 제자리(1000)지만 다음 줄로 간다
+  assert.strictEqual(ctx.listSnapOf(stops, 1040, 1000), 1120);
+  assert.strictEqual(ctx.listSnapOf(stops, 1225, 1265), 1120);   // 위로도 같다
+  // 여러 번 돌려 멀리 갔으면 넘은 자리 가운데 가장 가까운 자리다. 조금 되돌아올 수 있다
+  assert.strictEqual(ctx.listSnapOf(stops, 1290, 1000), 1265);
+  assert.strictEqual(ctx.listSnapOf(stops, 1400, 1000), null);   // 맞은 자리에 멈췄다
+  // 움직이지 않았으면(1px 안) 가장 가까운 자리다
+  assert.strictEqual(ctx.listSnapOf(stops, 1000.5, 1000), null);
+  assert.strictEqual(ctx.listSnapOf(stops, 1030, 1029.5), 1000);
+  // 움직인 쪽에 자리가 없으면(문서 끝) 가장 가까운 자리다
+  assert.strictEqual(ctx.listSnapOf([0, 1000], 1030, 1000), 1000);
+});
+
+test("listSnapOf: 맞추는 스크롤(끝 1120)을 1060에서 끊은 휠은 끊은 자리에서 움직인 쪽을 잰다", () => {
+  const stops = [0, 1000, 1120, 1265, 1400, 5000];
+  // 아래로 40px 돌려 1100에 멈췄다. 끝(1120)에서 재면 위로 움직인 것으로 보아 1000으로 돌아간다
+  assert.strictEqual(ctx.listSnapOf(stops, 1100, 1120, 1060), 1265);
+  assert.strictEqual(ctx.listSnapOf(stops, 1020, 1120, 1060), 1000);   // 위로 돌렸으면 위 줄이다
+});
+
 // ── 날짜 고르기(ADR-038 §2 「날짜 고르기」) ─────────────────────────────────────────
 
 test("daysInMonth: 그레고리력의 날 수 — 윤년 2월(4년마다, 100년은 빼고 400년은 넣는다)", () => {

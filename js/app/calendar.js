@@ -612,6 +612,29 @@ function listTrimOf(total, topIndex) {
   return cut;
 }
 
+/** 맞춘 자리로 치는 오차(px). 줄의 위치와 스크롤 값이 소수 자리라 맞춘 자리에서도 조금 어긋난다. */
+const LIST_SNAP_SLACK_PX = 1;
+
+/**
+ * 스크롤이 멈춘 자리에서 맞출 자리를 고른다(ADR-060 §2 「스크롤이 멈추면」). 손가락으로 밀었으면 가장 가까운 자리다. 휠과 키보드는 한 번에 움직이는
+ * 거리가 정해져 있어(40-100px) 줄 높이의 절반보다 짧으면 가장 가까운 자리가 움직이기 전의 자리라 제자리로 돌아온다. 그래서 움직인 쪽으로 움직이기 전의
+ * 자리를 넘는 자리 가운데 가장 가까운 자리로 간다.
+ * @param {number[]} stops  맞출 수 있는 스크롤 값
+ * @param {number} at  지금의 스크롤 값
+ * @param {number | null} from  휠이나 키보드로 움직이기 전의 스크롤 값. 손가락이면 null
+ * @param {number | null} [toward]  움직인 쪽을 재는 스크롤 값. 맞추는 스크롤이 가는 도중에 휠을 돌렸으면 `from`은 그 스크롤의 끝이고 이것은 휠을
+ *   돌리기 직전의 자리다. 끝에서 재면 그 스크롤이 끝나기 전에 아래로 돌린 휠을 위로 돌린 것으로 본다. 주지 않으면 `from`이다
+ * @returns {number | null}  맞출 스크롤 값. 이미 맞았으면 null
+ */
+function listSnapOf(stops, at, from, toward = from) {
+  const dir = from !== null && toward !== null && Math.abs(at - toward) > LIST_SNAP_SLACK_PX ? Math.sign(at - toward) : 0;
+  const ahead = dir && from !== null ? stops.filter((s) => (s - from) * dir > LIST_SNAP_SLACK_PX) : stops;
+  /** @type {number | null} */
+  let best = null;
+  for (const s of ahead.length ? ahead : stops) if (best === null || Math.abs(s - at) < Math.abs(best - at)) best = s;
+  return best === null || Math.abs(best - at) <= LIST_SNAP_SLACK_PX ? null : best;
+}
+
 // 날짜 고르기(ADR-038 §2 「날짜 고르기」): 상단 바의 달 제목이 여는 판의 세 단계. 날 판은 목록이 날까지 고를 때, 달 판은 월간이 처음 열 때와 날 판의
 // 머리를 눌렀을 때, 해 판은 달 판의 머리를 눌렀을 때다. 캘린더의 계산 범위(1583-9999년) 밖으로는 옮기지 않는다.
 
@@ -1897,6 +1920,45 @@ const LIST_SETTLE_MS = 200;
 const HAS_SCROLLEND = "onscrollend" in window;
 /** `scrollend`가 오지 않아도 스크롤 이벤트가 이만큼 없으면 멈춘 것으로 본다. */
 const LIST_MOVING_LIMIT_MS = 1000;
+/** 휠, 키보드, 마우스를 쓴 뒤 이만큼 안에 시작한 스크롤만 독자의 스크롤로 본다. 손가락이 닿아 있거나 마우스 단추를 누르고 있는 동안의 스크롤은 늘 독자의 것이다. */
+const LIST_INPUT_MS = 500;
+
+/**
+ * 맞출 수 있는 스크롤 값(ADR-060 §2 「스크롤이 멈추면」): 줄의 위 끝이 고정된 주간 라벨 바로 아래에 오는 값, 달 묶음의 위 끝(달 이름)이 상단 바 바로
+ * 아래에 오는 값(`scrollToRow`와 같다), 문서의 맨 위와 맨 아래다. 지금 화면에서 한 화면 거리 안의 줄만 잰다. 라벨이 실제로 고정되는 자리
+ * (`--top-bar-h`)에 맞추고, 작은 화면의 달력이 목록을 밀어 냈으면 그만큼 아래다(`pushedBy`).
+ * @param {HTMLElement} root
+ * @returns {{ stops: number[], line: number, max: number }}  `line`은 줄을 맞추는 화면의 선, `max`는 스크롤 값의 끝
+ */
+function listSnapStops(root) {
+  const scroller = document.scrollingElement ?? document.documentElement;
+  const max = Math.max(scroller.scrollHeight - window.innerHeight, 0);
+  const head = root.querySelector(".cal-week");
+  const top = (head ? parseFloat(getComputedStyle(head).top) || 0 : barBottom()) + pushedBy();
+  const line = top + (head?.getBoundingClientRect().height ?? 0);
+  const y = window.scrollY;
+  const reach = window.innerHeight;
+  const stops = [0, max];
+  // Sections and rows are in document order: skip the ones far above, stop at the first one far below.
+  for (const section of root.querySelectorAll("section")) {
+    const box = section.getBoundingClientRect();
+    if (box.bottom < line - reach) continue;
+    if (box.top > line + reach) break;
+    stops.push(y + box.top - top);
+    for (const li of section.querySelectorAll("li[data-date]")) {
+      const at = li.getBoundingClientRect().top;
+      if (at < line - reach) continue;
+      if (at > line + reach) break;
+      stops.push(y + at - line);
+    }
+  }
+  return { stops: stops.map((s) => Math.min(Math.max(s, 0), max)), line, max };
+}
+
+/** 작은 화면의 달력이 목록을 밀어 내거나 되돌리는 중인가. 그동안은 `pushedBy`가 중간값이다. */
+function pushMoving() {
+  return ($app.getAnimations?.() ?? []).some((a) => "transitionProperty" in a && a.playState === "running");
+}
 
 /** 지금 목록의 이어 붙이기를 멈춘다 — 목록을 다시 그리거나 월간으로 갈 때. @type {(() => void) | null} */
 let stopList = null;
@@ -1921,6 +1983,27 @@ function startListScroll(list) {
   let markFrame = 0;
   /** @type {ResizeObserver | null} */
   let barObserver = null;
+  /** 마지막 입력: "touch"(손가락), "step"(휠과 키보드), "drag"(마우스로 스크롤 막대 끌기 등)와 그때. @type {string | null} */
+  let input = null;
+  let inputAt = 0;
+  /** 독자가 입력으로 일으킨 스크롤이면 그 입력. 앱이 옮긴 스크롤은 null이라 멈춰도 맞추지 않는다(`snapTop`). @type {string | null} */
+  let readerScroll = null;
+  /**
+   * 독자가 움직이기 전의 스크롤 값. 휠이나 키보드로 움직이기 전의 자리(`listSnapOf`의 `from`)로 쓴다. 앱이 옮긴 스크롤과 맞추고 난 자리를 적고,
+   * 맞추는 스크롤이 가는 중이면 그 끝이다. 위쪽 줄을 더하거나 내려 스크롤 값이 바뀌면 함께 옮긴다(`shiftRest`). 휠 사건이 올 때의 값은 쓰지 않는다.
+   * Chrome은 스크롤을 막지 않는 휠 처리기를 기다리지 않아, 그때는 이미 움직였을 수 있다.
+   */
+  let restY = window.scrollY;
+  /** 맞추는 스크롤이 가는 값. 가는 동안의 스크롤 값은 `restY`에 적지 않는다. @type {number | null} */
+  let snapTo = null;
+  /** 맞추는 스크롤을 시작한 뒤 스크롤 사건이 왔는가. 오지 않았으면 스크롤 값이 움직이지 않은 것이라 이어 가지 않는다. */
+  let snapScrolled = false;
+  /** 직전 스크롤 사건의 스크롤 값. */
+  let lastY = window.scrollY;
+  /** 독자가 맞추는 스크롤을 도중에 끊었으면 끊기 직전의 스크롤 값. 움직인 쪽을 여기서 잰다(`listSnapOf`의 `toward`). @type {number | null} */
+  let cutY = null;
+  /** 마우스나 펜의 단추를 누르고 있는가. 스크롤 막대를 잡고 있는 동안에는 맞추지 않는다. */
+  let pressing = false;
 
   /** 콜백은 한 번 나온 뒤 경계가 계속 가까워도 다시 나오지 않으므로, 다시 관찰해 다음 프레임의 콜백을 받는다. @param {HTMLElement} edge */
   const observeAgain = (edge) => {
@@ -1942,8 +2025,25 @@ function startListScroll(list) {
       observer.unobserve(above);
       return;
     }
-    keepRowInPlace(root, () => addListRows(list, dates, true));
+    shiftRest(() => keepRowInPlace(root, () => addListRows(list, dates, true)));
     observeAgain(above);
+  };
+  /**
+   * 위쪽 줄을 더하거나 내리면 보던 줄은 그 자리에 있고 스크롤 값만 바뀐다(`keepRowInPlace`). 독자가 움직이기 전의 자리와 맞추는 중인 자리도 같은 만큼
+   * 옮긴다. 옮기지 않으면 휠을 위로 돌리는 동안 위쪽 줄이 더해질 때 움직인 쪽을 아래로 잘못 보고 제자리로 돌아온다.
+   * @template T
+   * @param {() => T} change
+   * @returns {T}
+   */
+  const shiftRest = (change) => {
+    const before = window.scrollY;
+    const result = change();
+    const moved = window.scrollY - before;
+    restY += moved;
+    lastY += moved;
+    if (snapTo !== null) snapTo += moved;
+    if (cutY !== null) cutY += moved;
+    return result;
   };
   const stop = () => {
     listeners.abort();
@@ -1962,6 +2062,60 @@ function startListScroll(list) {
     }
     if (!list.isStale()) saveTopRow(list);
   };
+  /**
+   * 독자가 스크롤을 멈추면 맨 위 줄을 고정된 주간 라벨 바로 아래에 맞춘다(ADR-060 §2 「스크롤이 멈추면」). 줄이 라벨에 반쯤 가린 채 남으면 보이는
+   * 날짜와 달력이 고른 날(맨 위 줄)이 어긋나 보인다(사용자 보고 2026-11-29). 앱이 옮긴 스크롤(날짜의 줄로 가기, 위쪽 줄을 더한 뒤의 고침)은 이미
+   * 맞춘 자리라 건드리지 않는다. 키보드로 옮긴 포커스가 맞추면서 화면 밖으로 나가게 되면 맞추지 않는다(WCAG 2.4.7).
+   * @returns {boolean}  맞추는 스크롤을 시작했거나 달력이 움직이기를 마치기를 기다리면 true. 멈춘 뒤의 나머지 일은 그 뒤로 미룬다
+   */
+  const snapTop = () => {
+    if (!root.isConnected || list.isStale()) return false;
+    const kind = readerScroll;
+    // 작은 화면의 달력이 화면을 밀어 내는 중이거나, `scrollend`가 없는 브라우저(Safari 26.2 전)에서 손가락으로 민 관성이 아직 남았을 수 있으면
+    // 기다린다. 관성의 끝자락은 스크롤 사건이 띄엄띄엄 와서 200ms만 없어도 멈춘 것으로 보이는데, 그 iOS는 관성 중에 스크롤 값을 바꾸면 관성이
+    // 끊긴다(WebKit 버그 187449). 그래서 손가락 스크롤은 사건이 LIST_MOVING_LIMIT_MS 동안 없을 때 맞춘다
+    if (kind && (pushMoving() || (kind === "touch" && !HAS_SCROLLEND && performance.now() - lastScrollAt < LIST_MOVING_LIMIT_MS))) {
+      armSettle();
+      return true;
+    }
+    if (kind === "drag" && pressing) return false;   // 단추를 놓으면 다시 온다
+    readerScroll = null;
+    const pending = snapTo;
+    snapTo = null;
+    const from = kind === "step" ? restY : null;
+    const toward = kind === "step" ? cutY ?? restY : null;
+    cutY = null;
+    const y = window.scrollY;
+    restY = y;
+    const { stops, line, max } = listSnapStops(root);
+    if (y < 0 || y > max + LIST_SNAP_SLACK_PX) return false;   // iOS에서 끝을 지나 튕기는 중
+    /** @type {number | null} */
+    let target = null;
+    if (kind) {
+      input = null;   // 이 입력은 여기서 다 썼다. 맞추는 스크롤은 독자의 스크롤이 아니다
+      target = listSnapOf(stops, y, from, toward);
+    } else if (pending !== null) {
+      // 맞추는 스크롤이 끝까지 가지 못했다. 가는 동안 위쪽 줄이 더해지면 Chrome이 그 스크롤을 멈춘다. 옮겨 둔 끝(`shiftRest`)으로 이어 간다
+      const end = Math.min(Math.max(pending, 0), max);
+      if (snapScrolled && Math.abs(end - y) > LIST_SNAP_SLACK_PX) target = end;
+    }
+    if (target === null) return false;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && root.contains(focused)) {
+      const box = focused.getBoundingClientRect();
+      /** @param {number} shift */
+      const seen = (shift) => box.top - shift >= line - LIST_SNAP_SLACK_PX && box.bottom - shift <= window.innerHeight + LIST_SNAP_SLACK_PX;
+      if (seen(0) && !seen(target - y)) return false;
+    }
+    restY = target;
+    snapTo = target;
+    snapScrolled = false;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: target, behavior: reduce ? "instant" : "smooth" });
+    // 스크롤 값이 움직이지 않으면(잰 끝과 실제 끝이 다르면) 스크롤 사건도 `scrollend`도 오지 않는다. 멈춘 뒤의 일을 그대로 두지 않게 다시 잰다
+    armSettle();
+    return true;
+  };
   const settled = () => {
     if (!root.isConnected) {
       stop();
@@ -1975,11 +2129,12 @@ function startListScroll(list) {
       return;
     }
     moving = false;
+    if (snapTop()) return;   // 맞추는 스크롤이 멈추면 다시 온다
     if (wantAbove) {
       wantAbove = false;
       growAbove();
     }
-    if (trimList(list)) {
+    if (shiftRest(() => trimList(list))) {
       // 범위 끝에서 관찰을 멈췄을 수 있다. 이미 관찰 중이면 아무 일도 없다.
       observer.observe(above);
       observer.observe(below);
@@ -2020,6 +2175,12 @@ function startListScroll(list) {
     }
     if (HAS_SCROLLEND) moving = true;
     lastScrollAt = performance.now();
+    if (snapTo !== null) snapScrolled = true;
+    if (input && (touching || (input === "drag" && pressing) || lastScrollAt - inputAt < LIST_INPUT_MS)) {
+      if (!readerScroll && snapTo !== null) cutY = lastY;   // 맞추는 스크롤을 끊었다
+      readerScroll = input;
+    } else if (!readerScroll && snapTo === null) restY = window.scrollY;   // 앱이 옮긴 스크롤
+    lastY = window.scrollY;
     armSettle();
     frame ||= requestAnimationFrame(() => {
       frame = 0;
@@ -2047,14 +2208,45 @@ function startListScroll(list) {
   }
   window.addEventListener("scrollend", () => {
     moving = false;
+    // 손을 뗀 뒤 멈췄으면 기다리지 않고 맞춘다. 맞추는 스크롤의 스크롤 이벤트가 멈춤 판단을 다시 시작한다
+    if (!touching && snapTop()) return;
     armSettle();
   }, { passive: true, signal });
+  /** @param {string} kind */
+  const noteInput = (kind) => {
+    input = kind;
+    inputAt = performance.now();
+  };
+  window.addEventListener("wheel", (e) => {
+    if (e.deltaY && !e.ctrlKey) noteInput("step");   // ctrl과 함께 돌리면 확대다
+  }, { passive: true, signal });
+  window.addEventListener("keydown", () => noteInput("step"), { passive: true, signal });
+  window.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") return;   // 손가락은 touchstart가 맡는다
+    noteInput("drag");
+    pressing = true;
+  }, { passive: true, signal });
+  /** 단추를 놓았다. 스크롤 막대를 끌다 놓은 뒤에는 pointerup이 오지 않는 브라우저가 있어, 단추 없이 움직여도 놓은 것으로 본다. @param {PointerEvent} e */
+  const unpress = (e) => {
+    if (!pressing || (e.type === "pointermove" && e.buttons)) return;
+    pressing = false;
+    if (readerScroll === "drag") armSettle();
+  };
+  window.addEventListener("pointerup", unpress, { passive: true, signal });
+  window.addEventListener("pointercancel", unpress, { passive: true, signal });
+  window.addEventListener("pointermove", unpress, { passive: true, signal });
   /** 손가락 하나를 떼도 이벤트가 나온다. 남은 손가락이 있으면 계속 기다린다. @param {TouchEvent} e */
   const release = (e) => {
     touching = e.touches.length > 0;
     if (!touching) armSettle();
   };
-  window.addEventListener("touchstart", () => { touching = true; }, { passive: true, signal });
+  window.addEventListener("touchstart", () => {
+    touching = true;
+    noteInput("touch");
+    // 맞추는 스크롤은 손가락이 멈춘다. 멈춘 자리는 줄 사이일 수 있어, 스크롤 사건이 더 오지 않아도 손을 떼면 가장 가까운 자리로 다시 맞춘다
+    if (snapTo !== null) readerScroll = "touch";
+    snapTo = null;
+  }, { passive: true, signal });
   window.addEventListener("touchend", release, { passive: true, signal });
   window.addEventListener("touchcancel", release, { passive: true, signal });
   // 스크롤이 멈추기 전에 누르거나, 화면을 떠나거나, 동기화로 받은 설정이 다시 그려도 남긴다. 캡처 단계라 링크가 주소를 옮기기 전에 지금 항목에 적는다.
