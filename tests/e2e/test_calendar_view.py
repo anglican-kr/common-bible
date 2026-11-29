@@ -1418,6 +1418,7 @@ def test_list_touch_without_scrollend_waits_for_the_momentum_to_end(browser):
     assert after["date"] == held["date"] and abs(after["gap"]) <= 1, (held, after)   # 절반 넘게 보이는 줄로 맞췄다
     ctx.close()
 
+
 def test_list_scrolls_the_app_makes_are_left_alone(mobile_context):
     """앱이 옮긴 스크롤(날짜의 줄로 가기, 위쪽 줄을 더한 뒤의 고침)은 맞추지 않는다. 독자의 손가락, 휠, 키보드가 일으킨 스크롤만 맞춘다."""
     page = mobile_context.new_page()
