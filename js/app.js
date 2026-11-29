@@ -177,7 +177,7 @@ let appUpdateRequired = false;
 /** @type {ServiceWorkerRegistration | null} */
 let swRegistration = null;
 
-const APP_UPDATE_REQUIRED_TEXT = "새 버전이 필요합니다. 받는 대로 다시 엽니다.";
+const APP_UPDATE_REQUIRED_TEXT = "새 버전으로 업데이트하는 중입니다. 잠시 기다려 주세요.";
 
 function requireAppUpdate() {
   if (appUpdateRequired) return;
