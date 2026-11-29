@@ -31,7 +31,8 @@ const cell = (r) => ({ slot: r.slot, label: r.label, or: (r.or || []).map((/** @
 const prayer = (p) => ({ row: p.row ? p.row.id : null, title: p.row ? p.row.title : null, eve: !!(p.row && p.row.eve), readings: p.readings.map(cell) });
 
 const result = [];
-for (let d = from; d <= to; d = engine.addDays(d, 1)) {
+// 9999-12-31의 다음 날은 다섯 자리 해(「10000-01-01」)라 문자열로는 끝날보다 앞선다. 날짜가 아닌 값에서 멈춘다
+for (let d = from; engine.parseDate(d) && d <= to; d = engine.addDays(d, 1)) {
   const o = office.findOffice(d);
   const r = engine.resolveDate(d);
   if (!o || !r) { result.push({ date: d, error: "unresolved" }); continue; }

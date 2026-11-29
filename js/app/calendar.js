@@ -1498,11 +1498,12 @@ function buildRowReadings(readings) {
     const name = el("span", { className: "cal-row-office" }, r.name);
     if (r.note) name.appendChild(el("span", { className: "cal-row-track" }, r.note));
     const refs = el("span", { className: "cal-row-refs" });
-    // 가운뎃점은 앞 장절에 붙여 줄 머리에 오지 않게 하고, 그 뒤의 빈칸에서 줄을 바꾼다
+    // 가운뎃점은 앞 장절에 붙여 줄 머리에 오지 않게 하고, 그 뒤의 빈칸에서 줄을 바꾼다. 장절과 가운뎃점 사이는 줄을 바꾸지 않는 빈칸이다.
+    // 보통 빈칸이면 한 줄보다 긴 장절이 그 안에서 줄을 바꿀 때 가운뎃점만 다음 줄로 넘어간다(코드 리뷰 2026-11-29)
     r.refs.forEach((ref, i) => {
       const item = el("span", { className: "cal-row-ref" }, ref);
       if (i < r.refs.length - 1) {
-        item.appendChild(el("span", { className: "cal-row-sep", "aria-hidden": "true" }, " ·"));
+        item.appendChild(el("span", { className: "cal-row-sep", "aria-hidden": "true" }, "\u00A0·"));
         refs.append(item, " ");
       } else refs.appendChild(item);
     });

@@ -226,6 +226,9 @@ def test_optional_verses_are_bracketed_with_a_note(mobile_context):
     }""")
     assert marked["ps20"] == [] and marked["ps21"] == [8, 9, 10, 11, 12, 13], marked
     assert marked["brackets"] >= 2, marked
+    # 〔 〕는 화면 낭독기에 숨기므로 묶음의 처음과 끝을 글로 알린다. 보이는 안내와 같은 말이다
+    spoken = page.eval_on_selector_all(".lect-reading[data-slot='psalm'] .lect-optional-sr", "els => els.map(e => e.textContent.trim())")
+    assert spoken == ["생략할 수 있는 절 시작.", "생략할 수 있는 절 끝."], spoken
     assert page.locator(".lect-reading[data-slot='first'] .lect-optional-note").count() == 0
     # 2027-02-11(재의 수요일 뒤 목요일, 해 1)의 독서에는 괄호가 없다. 해 2의 「하바 3:1-10(11-15)16-18」은 2026-02-19 아침이다
     _open(page, "lectionary/2026-02-19?office=morning")
@@ -234,6 +237,8 @@ def test_optional_verses_are_bracketed_with_a_note(mobile_context):
     first = page.evaluate("""() => [...new Set([...document.querySelectorAll(".lect-reading[data-slot='first'] .verse.lect-optional")]
       .map((v) => parseInt(v.dataset.vref, 10)))]""")
     assert first == [11, 12, 13, 14, 15], first
+    spoken = page.eval_on_selector_all(".lect-reading[data-slot='first'] .lect-optional-sr", "els => els.map(e => e.textContent.trim())")
+    assert spoken == ["선택 구절 시작.", "선택 구절 끝."], spoken
 
 
 def test_alternatives_are_both_shown_with_or_between(mobile_context):
@@ -266,6 +271,8 @@ def test_date_steps_and_today_keep_the_tab(mobile_context):
     assert [t[1] for t in _tabs(page)] == ["/lectionary/2026-11-27", "/lectionary/2026-11-27?office=morning", "/lectionary/2026-11-27?office=evening"]
     press_center(page, "#page-title a.lect-datenav-btn[aria-label='전날']")
     page.wait_for_url(f"{BASE}/lectionary/2026-11-26?office=evening")
+    # 주소는 누르자마자 바뀌고 머리는 본문을 받은 뒤에 다시 그린다. 새 머리를 기다리지 않으면 다시 그리는 순간에 사라지는 옛 단추를 잰다
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-26']")
     press_center(page, "#page-title a.lect-today")
     page.wait_for_url(f"{BASE}/lectionary?office=evening")
     page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-17']")
@@ -275,6 +282,8 @@ def test_date_steps_and_today_keep_the_tab(mobile_context):
     # 감사성찬례 탭에서는 그대로 탭 없는 주소다
     press_center(page, "#lect-tabs-slot .lect-tab[href='/lectionary']")
     page.wait_for_url(f"{BASE}/lectionary")
+    # 감사성찬례 탭의 본문(그날의 독서)을 받은 뒤에 머리와 탭 줄을 다시 그린다. 그 전의 ›는 저녁기도 탭의 다음 날로 간다
+    page.wait_for_selector("#lect-tabs-slot .lect-tab[href='/lectionary'][aria-current='page']")
     press_center(page, "#page-title a.lect-datenav-btn[aria-label='다음날']")
     page.wait_for_url(f"{BASE}/lectionary/2026-11-18")
 
@@ -374,6 +383,20 @@ def test_list_row_lists_eucharist_morning_and_evening_citations(mobile_context):
     assert row["href"] == "/lectionary/2026-11-23" and row["links"] == 1, row
     assert "아침기도 시편 106:1-18, 즈가 10:1-12" in row["label"] and "저녁기도 시편 106:19-48, 갈라 6:1-10, 루가 18:15-30" in row["label"], row
     assert row["over"] == 0, row
+    # 가운뎃점은 앞 장절에 붙어 있고 줄 머리에 오지 않는다. 한 줄보다 긴 장절이 안에서 줄을 바꿔도 같다(2027-11-15 「마카상 1:10-15, 41-43, 54-57, 62-64」)
+    page.goto(f"{BASE}/calendar/list/2027-11-15")
+    page.wait_for_selector(".cal-list li[data-date='2027-11-15']")
+    orphans = page.evaluate("""() => [...document.querySelectorAll('.cal-row-sep')].filter((sep) => {
+      const dot = sep.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(sep.previousSibling);
+      const rects = [...range.getClientRects()];
+      const last = rects[rects.length - 1];
+      return Math.abs(dot.top - last.top) > 4;   // 가운뎃점이 앞 글자의 마지막 줄과 다른 줄에 있다
+    }).map((sep) => sep.parentElement.textContent)""")
+    assert orphans == [], orphans
+    page.goto(f"{BASE}/calendar/list/2026-11-23")
+    page.wait_for_selector(".cal-list li[data-date='2026-11-23']")
     # 생략 표시는 표의 글자 그대로다(11월 24일 「시편 [120], 121, 122, 123」)
     tue = page.eval_on_selector_all("li[data-date='2026-11-24'] .cal-row-ref", "els => els.map(e => e.firstChild.textContent)")
     assert "시편 [120], 121, 122, 123" in tue and "시편 124, 125, 126, [127]" in tue, tue
