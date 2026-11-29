@@ -44,8 +44,8 @@
 ### 빌드 식별자와 pre-release (ADR-052)
 
 - **배포한 빌드의 `version.json`에는 앱 커밋이 더 있다.** 서버 저장소의 `build-deploy.sh`가 zip에 넣는 사본에 `app_commit`을 적는다. 데이터 커밋은 데이터 빌드의 `/data/data-version.json`에 있다(ADR-061). 데이터를 따로 배포하기 전에 만든 빌드에는 `data_commit`도 있다.
-  - `app_commit`: 배포 목록(`deploy-manifest.txt`)의 경로를 마지막으로 바꾼 커밋의 짧은 해시(7자리 이상). 배포 목록에 `data/`가 없으므로 데이터 포인터만 옮긴 자동 PR은 앱 커밋을 바꾸지 않는다(서버 저장소 `lib/build-ids.sh`의 `last_app_commit`).
-- **`deploy.sh`의 배포 뒤 검증이 두 커밋도 비교한다.** dev와 운영 배포는 zip에 넣은 값과, promote와 되돌리기는 대상 빌드의 `version.json`에 적힌 값과 비교한다. 식별자가 없는 옛 빌드는 버전만 본다. dev 배포는 끝에 `Build id: 2.2.4-9985216 (app HEAD 9985216)`처럼 빌드 식별자를 출력한다.
+  - `app_commit`: 배포 목록(`deploy-manifest.txt`)의 경로를 마지막으로 바꾼 커밋의 짧은 해시(7자리). 배포 목록에 `data/`가 없으므로 데이터 포인터만 옮긴 자동 PR은 앱 커밋을 바꾸지 않는다(서버 저장소 `lib/build-ids.sh`의 `last_app_commit`).
+- **`deploy.sh`의 배포 뒤 검증이 앱 커밋도 비교한다**(데이터를 따로 배포하기 전의 빌드로 되돌릴 때는 `data_commit`도). dev와 운영 배포는 zip에 넣은 값과, promote와 되돌리기는 대상 빌드의 `version.json`에 적힌 값과 비교한다. 식별자가 없는 옛 빌드는 버전만 본다. dev 배포는 끝에 `Build id: 2.2.4-9985216 (app HEAD 9985216)`처럼 빌드 식별자를 출력한다.
 - **설정 맨 아래의 버전 줄**은 `versionFooter`(`js/app/helpers.js`)가 만든다. `loadVersion()`(`js/app/data-fetch.js`)이 두 커밋을 `window.appBuild`에 옮겨 두고, dev 호스트에서 앱 커밋이 있으면 "공동번역성서 2.2.4-9985216 · 데이터 1de377e"와 앱 커밋 링크를, 아니면 "공동번역성서 2.2.4"와 그 버전의 Release 링크를 보인다. dev 호스트는 `sw.js`의 `IS_DEV`와 같은 셋(dev.anglican.kr, localhost, 127.0.0.1)이고, `helpers.test.js`가 두 목록을 비교한다. 로컬 서버는 저장소의 `version.json`을 내주므로 해시가 보이지 않는다.
 - **설정 화면을 버전보다 먼저 그리면 버전이 도착한 뒤 줄을 채운다.** 설정 화면에서 앱을 열거나 새로 고치면 `loadVersion()`이 끝나기 전에 그려진다. 전에는 이때 버전 없이 "공동번역성서"만 남았다(2026-11-23 e2e에서 발견).
 - **pre-release를 내면 CI가 dev.anglican.kr에 올린다.** 서버 저장소의 `prerelease.sh`가 빌드 식별자로 태그를 달고 pre-release를 만들면, `deploy-dev.yml`이 `deploy.sh dev-ci`로 그 태그를 올린다. 식별자가 태그 이름과 다르면 빌드하기 전에 멈춘다(2026-11-28). 순서는 `docs/workflow.md` "릴리스"에 있다.

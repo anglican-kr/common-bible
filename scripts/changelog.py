@@ -48,8 +48,8 @@ GITMODULES = ROOT / ".gitmodules"
 # version (a squash PR number, a habitual "릴리스") still mark the bump commit.
 RELEASE_COMMIT_RE = re.compile(r"^(?:(?:release|chore): \d+\.\d+\.\d+ 릴리스|pre-release: \d+\.\d+\.\d+\b)")
 # The data sync PR (sync-data.yml). It also rebuilt sitemap.xml until the data deploy took that over
-# (ADR-061 §6, 2026-11-29); older history keeps the old title.
-SYNC_COMMIT_RE = re.compile(r"^data: 서브모듈 포인터(?: \+ sitemap)? 갱신$")
+# (ADR-061 §6, 2026-11-29); older history keeps the old title. The squash merge appends " (#N)".
+SYNC_COMMIT_RE = re.compile(r"^data: 서브모듈 포인터(?: \+ sitemap)? 갱신(?: \(#\d+\))?$")
 SKIP_CI_MARKER = "[skip ci]"
 # common-bible-data 의 build.yml 이 파이프라인 산출물을 자동 커밋백할 때 쓰는
 # 고정 subject. 사용자가 손으로 쓴 commit 이 아니므로 changelog 에서 제외.
