@@ -62,3 +62,8 @@ ADR-061 §8의 4, 곧 전환을 마친 뒤 앱 저장소에서 할 정리다. �
 - **중요**: ADR-052 §1과 §2가 이 PR이 고친 규칙과 어긋난 채였다. §1은 데이터 서브모듈을 받지 않은 폴더에서는 빌드가 멈춘다고 하고(2.2.10 운영 반영은 그런 폴더로 promote했다), §2는 `sitemap.xml`을 앱 저장소 파일로 다뤘다. 두 곳에 ADR-061 §6, §7이 대체했다는 문장을 넣었다. 1회차의 ADR-051과 같은 종류라, 사이트맵을 앱 저장소의 것으로 적은 ADR-009, ADR-020, ADR-021에도 대체 문장을 넣었다.
 - 버전 줄 주석(`helpers.js`의 `versionFooter` 위, `types.d.ts`의 `AppBuild`)이 데이터 커밋을 `version.json`의 `data_commit`에서 읽는다고 했다(이 PR 전부터). `/data/data-version.json`의 `commit`으로 고치고, `data_commit`은 옛 빌드의 대체값이라고 적었다.
 - 원장의 Python 검증 명령을 실제로 통과하는 꼴(`scripts/`에서 모듈 이름으로)로 고쳤다.
+
+## 리뷰 반영 (code-review medium, 3회차)
+
+- ADR-052의 상태 줄과 요약 1이 여전히 앱 빌드에 `data_commit`을 적는다고 읽혔다. §1, §2 본문에만 대체 문장이 있어, 상태 줄에 ADR-061 §6, §7이 대체했다는 문장을 더했다.
+- CLAUDE.md 「앱」 2가 `deploy.sh dev`로 손으로 올리는 경우를 정식 태그가 있을 때만 적었다. `prerelease.sh`는 같은 이름의 pre-release가 이미 있을 때(앱 파일이 바뀌지 않았을 때)도 멈추므로 `workflow.md` 「릴리스」와 같게 그 경우를 더했다.
