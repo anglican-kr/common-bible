@@ -1,4 +1,5 @@
 ---
+pr: 706
 date: 2026-11-30
 branch: fix/screen-text-quotes
 title: "fix: 화면 글의 낫표를 작은따옴표로"
