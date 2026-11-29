@@ -135,7 +135,7 @@ git branch -D <topic-branch>   # squash 커밋은 브랜치 커밋과 이어지�
 **데이터**
 
 1. 데이터 저장소에서 `source/*.md` 등을 고치고 PR로 그 저장소의 main에 머지한다(데이터 저장소에는 dev가 없다. ADR-051 「검토한 대안」 4).
-2. 데이터 저장소 main의 `build.yml`이 파이프라인과 매니페스트를 다시 만들고 검증(ADR-004)한 뒤 자동으로 커밋한다. 같은 실행이 앱 dev와 main으로 호환 검사(형식 번호와 앱의 실데이터 유닛 테스트)를 돌리고, 앱 dev로 통과하면 dev.anglican.kr의 데이터만 바꾼다(`deploy-data.sh dev-ci`). 서버에 데이터 CI 키를 설치하기 전에는 데이터 저장소를 그 커밋에 두고 `deploy-data.sh dev`로 올린다.
+2. 데이터 저장소 main의 `build.yml`이 파이프라인과 매니페스트를 다시 만들고 검증(ADR-004)한 뒤 자동으로 커밋한다. 같은 실행이 앱 dev와 main으로 호환 검사(형식 번호와 앱의 실데이터 유닛 테스트)를 돌리고, 앱 dev로 통과하면 dev.anglican.kr의 데이터만 바꾼다(`deploy-data.sh dev-ci`). CI가 dev에 올리지 못했으면(배포 잡이 실패하거나 건너뛰었으면) 데이터 저장소를 그 커밋에 두고 `deploy-data.sh dev`로 올린다.
 3. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다.
 4. 데이터 저장소를 dev가 쓰는 커밋에 두고(`DATA_ROOT`) 서버 저장소의 `deploy-data.sh promote`로 운영의 데이터를 바꾼다. 앱 버전, 릴리스 PR, main 앞당기기를 거치지 않고 업데이트 알림도 뜨지 않는다. 되돌리기는 `deploy-data.sh rollback prod`다.
 

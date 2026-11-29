@@ -56,7 +56,7 @@
 - **`books.json`과 `search-meta.json`은 운영에서 캐시의 사본을 먼저 내고 뒤에서 새로 받는다**(`sw.js`의 `handleShellDataRefresh`). 설치 때 셸 캐시에 미리 받는 것은 그대로이고, 뒤에서 받은 파일이 정상(2xx)일 때만 셸 캐시의 사본을 바꾼다. 데이터만 낸 배포 뒤 다음 실행부터 새 파일을 쓴다. dev 호스트는 다른 셸 파일처럼 네트워크 우선이다. 화면 없는 Chromium의 e2e는 서비스 워커를 막고 돌아 이 길을 지나지 않으므로 `sw.test.js`가 블록을 실행해 본다.
 - **dev의 버전 줄은 데이터 커밋을 `/data/data-version.json`의 `commit`에서 읽는다**(`data-fetch.js`의 `fetchDataCommit`). 그 파일이 없거나(전환 전 서버) JSON이 아니면(로컬 서버는 없는 파일에 `index.html`을 낸다) `version.json`의 `data_commit`을 쓴다. 운영은 지금처럼 버전만 보인다.
 - **데이터는 앱 빌드에 없다.** 서버 저장소의 `deploy-data.sh`가 데이터 저장소의 커밋을 `/var/www/data-<커밋 7자>`에 풀고 링크 `data-dev`, `data-prod`를 옮긴다. nginx가 `/data/` 아래의 JSON과 `/sitemap.xml`을 사이트의 데이터 링크에서, `/data/audio/`를 `/var/www/audio`에서 내준다. 앱이 부르는 주소는 그대로다.
-- **데이터는 CI가 dev에 올리고 사람이 운영에 낸다.** 데이터 저장소 `build.yml`이 빌드한 커밋을 앱 dev와 main으로 확인하고(`compat.yml`: 형식 번호, `tests/unit/*.data.test.js`, `sw.test.js`), 앱 dev로 통과하면 `deploy-data.sh dev-ci`로 올린다. `deploy-data.sh promote`가 운영의 데이터 링크를 옮긴다. 순서는 CLAUDE.md 「데이터 수정과 릴리스」.
+- **데이터는 CI가 dev에 올리고 사람이 운영에 낸다.** 데이터 저장소 `build.yml`이 빌드한 커밋을 앱 dev와 main으로 확인하고(`compat.yml`: 형식 번호, `tests/unit/*.data.test.js`, `sw.test.js`), 앱 dev로 통과하면 `deploy-data.sh dev-ci`로 올린다(데이터 CI 키는 2026-11-29 설치, 서버 저장소 README 「데이터 CI 키 설치」). `deploy-data.sh promote`가 운영의 데이터 링크를 옮긴다. 순서는 CLAUDE.md 「데이터 수정과 릴리스」.
 - **사이트맵은 데이터 배포가 만든다**(데이터 저장소 `scripts/build_sitemap.py`). 이 저장소에는 `sitemap.xml`이 없고, `sync-data.yml`의 자동 PR은 데이터 포인터만 올린다(제목 `data: 서브모듈 포인터 갱신`).
 
 ## 결정
@@ -102,7 +102,6 @@ DATA_CACHE와 AUDIO_CACHE의 이름은 더 이상 올리지 않는다(`"data"`, 
 
 ## 남은 일
 
-- **데이터 CI 키**(ADR-061 §5). 서버에 데이터 CI 키와 `bible-data-dev-receive`를 설치하고 데이터 저장소에 시크릿과 변수를 넣기 전에는, 데이터 저장소 `build.yml`이 dev 배포를 건너뛰므로 사람이 `deploy-data.sh dev`로 올린다(서버 저장소 README 「데이터 CI 키 설치」).
 - **데이터만 운영에 낸 것의 릴리스 노트**. 데이터 배포에는 버전과 Release가 없다. 앱 릴리스 노트의 「본문 데이터」는 앞 정식 태그 이후 데이터 포인터가 옮겨 간 범위라, 그 사이 따로 나간 데이터 수정도 함께 적힌다. 데이터 배포를 사용자에게 어떻게 알릴지는 정하지 않았다.
 - **known-issues §6.1** **서비스 워커 설치와 오프라인 동작은 확인하지 못했다.** 화면 없이 돌리는 테스트용 브라우저(헤드리스 Chromium)에서는 파일을 동시에 10개 넘게 받는 설치 단계가 멈춰서(main의 `sw.js`도 같다) 브라우저로 볼 수 없었다. 설치 때 받을 파일(`SHELL_FILES`) 54개가 모두 정상(200)으로 응답하는 것만 curl로 확인했다. 배포 전에 실기기에서 한 번 확인한다.
   - **오프라인 저장이 서비스 워커를 거치는 길은 dev에서 확인했다**(2026-11-18, `bible-2.1.0-caf6627`). 화면 없는 Chromium의 e2e는 서비스 워커를 막고 돌려 이 길을 지나지 않아서, dev에서 화면 없는 Chromium에 아이폰 사용자 에이전트를 주고 따로 확인했다. 그때의 파일 1,506개를 5.1초에 모두 받았고, 크기 목록 `bible-sizes.json`은 셸 캐시가 아니라 DATA_CACHE에 있었다. 인터넷을 끊은 뒤 요한 묵시록 22장, 마카베오하 15장, 검색 「사랑」(709건), 캘린더, 2027-03-21의 전례독서가 열렸다. `navigator.storage.persisted()`는 false였다. 화면 없는 브라우저는 오래 보관을 허락하지 않으므로 예상한 값이다.
