@@ -2,8 +2,11 @@ name: Sync data submodule
 
 # data 저장소의 build.yml 이 산출물을 data 의 main 에 푸시한 직후 호출하는
 # workflow_dispatch 를 받아, data 서브모듈 포인터를 data 의 최신 main 으로
-# 업데이트하고 sitemap 을 재생성한다. 앱 쪽 대상은 dev 다(ADR-051) — 체크아웃도
+# 업데이트한다. 앱 쪽 대상은 dev 다(ADR-051) — 체크아웃도
 # PR 의 base 도 dev 로 고정해, 호출하는 쪽이 어느 ref 로 실행하든 dev 를 기준으로 본다.
+#
+# 이 포인터는 앱을 개발하고 시험하는 데이터다. 운영의 데이터는 앱과 따로 서버의 데이터 링크가 정하고
+# (ADR-061 §7), 사이트맵도 데이터 배포가 만든다(ADR-061 §6). 그래서 이 PR은 포인터만 올린다.
 #
 # 브랜치 보호(main 은 2026-05-29 적용, dev 는 ADR-051) 때문에 직접 push 가 거부된다.
 # 따라서 sync/data-<run_id> 토픽 브랜치로 push 한 뒤 PR 을 만들고,
@@ -72,8 +75,7 @@ jobs:
         env:
           DATA_DEPLOY_KEY: ${{ secrets.DATA_DEPLOY_KEY }}
           AUDIO_DEPLOY_KEY: ${{ secrets.AUDIO_DEPLOY_KEY }}
-          # audio mp3 바이너리는 필요 없음 — release.py 가 더 이상 호출되지
-          # 않고 sitemap 생성에도 LFS 본 바이트가 필요 없음.
+          # audio mp3 바이너리는 필요 없음 — 아래 테스트는 오디오를 읽지 않는다.
           GIT_LFS_SKIP_SMUDGE: "1"
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
@@ -111,9 +113,6 @@ jobs:
       - name: 데이터 서브모듈 포인터 최신화
         run: git submodule update --remote data
 
-      - name: sitemap.xml 재생성
-        run: python scripts/build_sitemap.py
-
       # 데이터 포인터가 올라가면 설계서의 실측 수치가 낡을 수 있다. 서브모듈이 실제로
       # 체크아웃되는 자리가 여기뿐이라(공개 저장소의 Unit tests 잡은 비공개 서브모듈을
       # 못 받는다) 문서↔데이터 대조를 여기서 돌린다. 어긋나면 PR 을 열기 전에 멈춘다 —
@@ -148,7 +147,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet data sitemap.xml; then
+          if git diff --quiet data; then
             echo "변경 없음 — 워크플로 종료"
             echo "changed=false" >> $GITHUB_OUTPUT
             exit 0
@@ -172,8 +171,8 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           BRANCH="sync/data-${{ github.run_id }}"
           git checkout -b "$BRANCH"
-          git add data sitemap.xml
-          git commit -m 'data: 서브모듈 포인터 + sitemap 갱신'
+          git add data
+          git commit -m 'data: 서브모듈 포인터 갱신'
           git push -u origin "$BRANCH"
           echo "BRANCH=$BRANCH" >> $GITHUB_ENV
 
@@ -185,7 +184,7 @@ jobs:
           gh pr create \
             --base dev \
             --head "$BRANCH" \
-            --title 'data: 서브모듈 포인터 + sitemap 갱신' \
+            --title 'data: 서브모듈 포인터 갱신' \
             --body 'data 저장소 build.yml 산출물 commit 직후 자동 생성된 PR. Unit tests 통과 시 자동 squash 머지.'
           # --delete-branch 는 클라이언트 측 작업이라 --auto 의 서버 비동기 머지
           # 시점에는 동작하지 않는다. 브랜치 정리는 repo 설정

@@ -73,6 +73,8 @@ class NoiseFilterTest(unittest.TestCase):
         self.assertTrue(
             changelog.is_app_noise("data: 서브모듈 포인터 + sitemap 갱신")
         )
+        # Since the data deploy builds the sitemap (ADR-061 §6) the sync PR moves only the pointer.
+        self.assertTrue(changelog.is_app_noise("data: 서브모듈 포인터 갱신"))
 
     def test_hand_authored_data_commit_is_not_app_noise(self):
         """Manual data: commits with any other message must pass through."""
