@@ -179,6 +179,12 @@
      큰 폰트에서는 rem 으로 함께 커진다(§8). 고정 px --touch-target 과 달리 rem
      스케일. .title-back-btn, .title-bookmark-btn, #cite-sheet-back이 쓰고, 인용 시트의 「닫기」는 높이만 같게 둔다. */
   --icon-btn-touch: 2.45rem;
+  /* 상단 바 아이콘의 그림 크기(24칸 그림). 뒤로, 북마크, 더 보기, 설정, ‹ ›, 「오늘」, 보기 전환과 달력 단추가 모두 이 크기다. 단추 상자는
+     그대로라 상단 바의 높이는 바뀌지 않는다. 탭 바 아이콘보다 한 단계 작다(사용자 결정 2026-11-29. 그전에는 1.45rem).
+     --bar-stroke는 선 그림 아이콘의 선 굵기(24칸 단위)이고 탭 바 아이콘과 화면에서 같은 굵기다(사용자 결정 2026-11-29. 그전에는 2).
+     탭 바는 1.7rem 그림의 24칸에서 1.8칸이라 1.8 × 1.7 / 1.75 ≈ 1.75다. 그림 크기를 바꾸면 이 값도 다시 셈한다 */
+  --bar-icon: 1.75rem;
+  --bar-stroke: 1.75;
   /* 플로팅 dock 컨트롤 — 탭바를 기준점으로 한 공통 크기. 탭 pill 높이·검색/취소 원형
      지름·오디오 바 높이·절/북마크 선택 바 pill·원형이 모두 이 크기(60px)를 공유한다.
      --dock-icon 은 그 안에 들어가는 아이콘(탭 아이콘 기준). ADR-028 §컨트롤. */
@@ -692,7 +698,6 @@ a.lect-datenav-btn:focus-visible { background: var(--bg-card); }
 }
 .lect-bar-mid > :first-child { margin-inline-end: -8px; }
 .lect-bar-mid > :last-child { margin-inline-start: -8px; }
-.lect-datenav-btn .title-back-icon { width: 1.1rem; height: 1.1rem; }
 /* 큰 화면의 글자 칸은 가운데 맞춤이고, 폭은 views.js `setDateRowLength`가 그 표기의 가장 긴 날짜에 맞춘다. 달이 바뀌어도, 캘린더와 전례독서를 오가도
    ‹ ›가 움직이지 않는다. */
 .lect-date {
@@ -735,7 +740,7 @@ a.lect-datenav-btn:focus-visible { background: var(--bg-card); }
 }
 .title-view-btn:active { opacity: 0.4; }
 /* 「오늘」 — 탭 바의 캘린더 아이콘 안에 오늘의 날을 적은 아이콘 단추(ADR-062 §5, lectionary.js `buildTodayIcon`). 그림은 월간 달력 단추와 같은
-   크기(1.45rem, 24칸)다. 숫자의 크기는 그림의 좌표 단위다. */
+   크기(--bar-icon, 24칸)다. 숫자의 크기는 그림의 좌표 단위다. */
 .lect-today {
   display: inline-flex;
   align-items: center;
@@ -747,7 +752,7 @@ a.lect-datenav-btn:focus-visible { background: var(--bg-card); }
   color: var(--accent);
   text-decoration: none;
 }
-.lect-today-icon { width: 1.45rem; height: 1.45rem; overflow: visible; }
+.lect-today-icon { width: var(--bar-icon); height: var(--bar-icon); overflow: visible; }
 .lect-today-num {
   font-size: 9px;
   font-weight: 700;
@@ -1654,6 +1659,9 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   cursor: pointer;
 }
 .cal-picker-step .title-back-icon { width: 1.1rem; height: 1.1rem; }
+/* 판의 머리 그림은 상단 바 아이콘보다 작아 선 굵기 2를 그대로 둔다(상단 바 아이콘은 --bar-stroke) */
+.cal-picker-title .title-back-icon path,
+.cal-picker-step .title-back-icon path { stroke-width: 2; }
 .cal-picker-step:focus-visible { background: var(--bg-card); }
 @media (hover: hover) {
   .cal-picker-step:hover { background: var(--bg-card); }
@@ -2541,13 +2549,22 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
    rem so they scale together with the user's font-size setting (applyFontSize
    sets the root font-size). Sizing lives in CSS only — the SVGs must NOT carry
    width/height attributes in JS, or they'd lock to px and drift from the text
-   scale, leaving the three icons mismatched at large font sizes. */
+   scale, leaving the three icons mismatched at large font sizes. The small screen's ‹ › (headerIcon) take this
+   size too, the same as 「오늘」 and the calendar button (사용자 결정 2026-11-29; they were 1.1rem). */
 .title-back-icon,
 .title-bookmark-btn svg,
 .settings-btn svg,
 .title-view-btn svg {
-  width: 1.45rem;
-  height: 1.45rem;
+  width: var(--bar-icon);
+  height: var(--bar-icon);
+}
+/* Stroked header icons draw their lines as thick as the tab bar's (--bar-stroke). The JS sets stroke-width="2" as a
+   presentation attribute, which any CSS rule overrides. The bookmark, info and ⋯ icons are filled shapes and keep
+   their weight. The date picker's head is smaller and keeps 2 (.cal-picker-title, .cal-picker-step). */
+.title-back-icon path,
+.settings-btn svg,
+.lect-today-icon > g {
+  stroke-width: var(--bar-stroke);
 }
 
 /* ── Chapter Picker ── */
@@ -6320,13 +6337,13 @@ html.cite-sheet-open {
     display: none;
   }
 
-  /* 오른쪽 끝 단추의 그림이 제목의 왼쪽 끝과 같은 여백에서 끝나게 단추를 그만큼 바깥으로 민다(사용자 결정 2026-11-28). 그림(1.45rem, 24칸)은 단추
-     가운데에 있고 24칸의 4.5칸 안쪽에서 시작하며 선 굵기의 절반(1칸)이 그 밖에 그려진다. 누르는 영역은 그대로이고 상단 바의 바깥 여백(16px)으로
+  /* 오른쪽 끝 단추의 그림이 제목의 왼쪽 끝과 같은 여백에서 끝나게 단추를 그만큼 바깥으로 민다(사용자 결정 2026-11-28). 그림(--bar-icon, 24칸)은 단추
+     가운데에 있고 24칸의 4.5칸 안쪽에서 시작하며 선 굵기(--bar-stroke)의 절반이 그 밖에 그려진다. 누르는 영역은 그대로이고 상단 바의 바깥 여백(16px)으로
      넓어진다. --bar-icon-shift는 44px 단추(날짜 이동 줄), --bar-icon-shift-sm은 2.45rem 단추(북마크, 안내, 더 보기)의 것이다 */
   #app-header {
-    --bar-glyph-inset: calc(1.45rem * 3.5 / 24);
-    --bar-icon-shift: calc((var(--touch-target) - 1.45rem) / 2 + var(--bar-glyph-inset));
-    --bar-icon-shift-sm: calc((var(--icon-btn-touch) - 1.45rem) / 2 + var(--bar-glyph-inset));
+    --bar-glyph-inset: calc(var(--bar-icon) * (4.5 - var(--bar-stroke) / 2) / 24);
+    --bar-icon-shift: calc((var(--touch-target) - var(--bar-icon)) / 2 + var(--bar-glyph-inset));
+    --bar-icon-shift-sm: calc((var(--icon-btn-touch) - var(--bar-icon)) / 2 + var(--bar-glyph-inset));
   }
   .lect-bar-end { margin-inline-end: calc(-1 * var(--bar-icon-shift)); }
   #page-title > .title-bookmark-btn,
@@ -6387,6 +6404,9 @@ html.cite-sheet-open {
     flex-shrink: 0;
     margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2);
   }
+  /* 상단 바에 들어온 달력의 ‹ ›는 상단 바의 ‹ ›와 같은 크기와 선 굵기다. 큰 화면의 팝오버 안에서는 1.1rem에 선 굵기 2 그대로다 */
+  .lect-bar-end > .cal-picker-step .title-back-icon { width: var(--bar-icon); height: var(--bar-icon); }
+  .lect-bar-end > .cal-picker-step .title-back-icon path { stroke-width: var(--bar-stroke); }
 }
 
 @media (max-width: 480px) {
@@ -6690,8 +6710,8 @@ html.cite-sheet-open {
 }
 
 .title-action-btn svg {
-  width: 1.45rem;
-  height: 1.45rem;
+  width: var(--bar-icon);
+  height: var(--bar-icon);
 }
 
 .title-action-btn:active {
