@@ -1389,7 +1389,7 @@ def test_info_close_button_sits_beside_the_first_line(browser):
         ctx.close()
 
 
-# ── 버전 줄 (ADR-052 §3) ─────────────────────────────────────────────────────
+# ── 버전 줄 (ADR-063 §1) ─────────────────────────────────────────────────────
 
 def _version_link(page):
     link = page.locator(".settings-view .settings-about a").last
@@ -1398,18 +1398,20 @@ def _version_link(page):
 
 
 def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320px(browser):
-    """배포한 빌드의 version.json 사본에는 빌드 식별자가 있다. dev 호스트(로컬 포함)에서는 설정 맨 아래 버전 줄이 앱과 데이터의 커밋을
-    보이고 앱 커밋의 GitHub 페이지로 링크한다. 320px 화면에서도 가로로 넘치지 않는다."""
+    """배포한 빌드의 version.json 사본에는 앱의 빌드 식별자가, 데이터 빌드의 data-version.json에는 데이터 커밋과 데이터 버전이 있다.
+    설정 맨 아래 버전 줄이 둘을 보이고, dev 호스트(로컬 포함)에서는 앱 커밋의 GitHub 페이지로 링크한다(ADR-063 §1). 가장 긴 줄도
+    320px 화면에서 가로로 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
-    ctx.route("**/version.json", _fulfill_json('{"version": "2.2.4", "app_commit": "9985216", "data_commit": "1de377e"}'))
+    ctx.route("**/version.json", _fulfill_json('{"version": "2.2.11", "data_formats": [1], "app_commit": "f3da15e"}'))
+    ctx.route("**/data/data-version.json", _fulfill_json('{"format": 1, "commit": "c03e052", "version": "2026.11.29"}'))
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/settings")
         link = _version_link(page)
-        page.wait_for_function("() => /9985216/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "공동번역성서 2.2.4-9985216 · 데이터 1de377e"
-        assert link.get_attribute("href") == "https://github.com/anglican-kr/common-bible/commit/9985216"
+        page.wait_for_function("() => /c03e052/.test(document.querySelector('.settings-view .settings-about').textContent)")
+        assert link.inner_text().strip() == "공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052"
+        assert link.get_attribute("href") == "https://github.com/anglican-kr/common-bible/commit/f3da15e"
         about = page.evaluate("""() => { const a = document.querySelector('.settings-view .settings-about');
           return { scroll: a.scrollWidth, client: a.clientWidth, page: document.documentElement.scrollWidth }; }""")
         assert about["scroll"] <= about["client"]
@@ -1420,7 +1422,7 @@ def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320p
 
 def test_version_line_reads_the_data_commit_from_the_data_build(browser):
     """데이터는 앱과 따로 배포한다(ADR-061 §6). 데이터 커밋은 데이터 빌드의 data-version.json이 알려 주고, 앱 빌드의
-    version.json에 적힌 값보다 앞선다."""
+    version.json에 적힌 값보다 앞선다. 데이터 버전이 없는 데이터 빌드(ADR-063 전에 만든 것)는 데이터 해시만 보인다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.route("**/version.json", _fulfill_json('{"version": "2.3.0", "data_formats": [1], "app_commit": "9985216"}'))
@@ -1431,6 +1433,42 @@ def test_version_line_reads_the_data_commit_from_the_data_build(browser):
         link = _version_link(page)
         page.wait_for_function("() => /82c056b/.test(document.querySelector('.settings-view .settings-about').textContent)")
         assert link.inner_text().strip() == "공동번역성서 2.3.0-9985216 · 데이터 82c056b"
+    finally:
+        ctx.close()
+
+
+def test_data_of_a_format_this_app_cannot_read_shows_the_update_notice(browser):
+    """앱은 시작할 때 서버 데이터의 형식 번호를 자기 version.json의 data_formats와 견주고, 읽지 못하면 새 앱으로 바꾼다
+    (ADR-063 §5). e2e는 서비스 워커를 쓰지 않으므로 바꿀 새 앱이 없어, 안내만 남는다. 320px에서도 넘치지 않는다."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA, service_workers="block")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.route("**/version.json", _fulfill_json('{"version": "2.2.11", "data_formats": [1], "app_commit": "f3da15e"}'))
+    ctx.route("**/data/data-version.json", _fulfill_json('{"format": 2, "commit": "c03e052", "version": "2026.11.29"}'))
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/gen/1")
+        notice = page.locator("#notice-stack #app-update-required")
+        notice.wait_for(state="visible")
+        assert notice.inner_text().strip() == "새 버전으로 업데이트하는 중입니다. 잠시 기다려 주세요."
+        page.wait_for_function("() => document.getElementById('a11y-announce').textContent.includes('새 버전으로 업데이트하는 중입니다')")
+        box = notice.bounding_box()
+        assert box and box["x"] >= 0 and box["x"] + box["width"] <= 320, box
+        assert page.evaluate("() => document.documentElement.scrollWidth") <= 320
+    finally:
+        ctx.close()
+
+
+def test_data_this_app_reads_shows_no_update_notice(browser):
+    """형식 번호를 읽는 데이터면 안내가 없다(ADR-063 §5). 버전 줄이 데이터 버전을 받은 뒤에 본다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, service_workers="block")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.route("**/version.json", _fulfill_json('{"version": "2.2.11", "data_formats": [1], "app_commit": "f3da15e"}'))
+    ctx.route("**/data/data-version.json", _fulfill_json('{"format": 1, "commit": "c03e052", "version": "2026.11.29"}'))
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_function("() => /2026\\.11\\.29-c03e052/.test(document.querySelector('.settings-view .settings-about').textContent)")
+        assert page.locator("#app-update-required").count() == 0
     finally:
         ctx.close()
 

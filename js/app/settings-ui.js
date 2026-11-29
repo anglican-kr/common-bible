@@ -1124,7 +1124,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }, "개인정보처리방침");
     aboutRow.appendChild(privacyLink);
     aboutRow.appendChild(el("br"));
-    // dev shows the build ids and links the app commit; production shows the version and its release (ADR-052 §3).
+    // Every host shows the app and data builds; dev links the app commit, production the version's release (ADR-063 §1).
     const { label: versionLabel, href: releaseHref } = versionFooter(window.appVersion, window.appBuild, location.hostname);
     const githubLink = el("a", { href: releaseHref, target: "_blank", rel: "noopener noreferrer" });
     const ns = "http://www.w3.org/2000/svg";

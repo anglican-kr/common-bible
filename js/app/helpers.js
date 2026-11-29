@@ -779,35 +779,39 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       }));
   }
 
-  // ── 설정 맨 아래의 버전 줄(ADR-052) ──
+  // ── 설정 맨 아래의 버전 줄(ADR-063 §1) ──
   // 배포한 빌드의 version.json 사본에는 app_commit(배포하는 앱 파일을 마지막으로 바꾼 커밋)이 더 있다(서버 저장소
-  // build-deploy.sh). 데이터 커밋은 데이터 빌드의 /data/data-version.json에 있고, 데이터를 따로 배포하기 전(ADR-061)의
-  // 빌드에만 version.json의 data_commit이 있다. 저장소의 version.json에는 둘 다 없다. dev에서만 해시를 보이고
-  // 링크는 그 앱 커밋으로 간다. 운영은 버전과 릴리스 태그 그대로다. 운영은 셸을 캐시에서 먼저 꺼내므로, 데이터만 낸 배포
-  // 뒤에는 옛 해시가 남아 서버의 빌드와 어긋난다. 호스트 목록은 sw.js의 IS_DEV와 같다(helpers.test.js가 비교한다).
+  // build-deploy.sh, ADR-052). 데이터 커밋과 데이터 버전(그 커밋의 한국 시간 날짜, ADR-063 §2)은 데이터 빌드의
+  // /data/data-version.json에 있고, 데이터를 따로 배포하기 전(ADR-061)의 빌드에만 version.json의 data_commit이 있다.
+  // 저장소의 version.json에는 둘 다 없다. dev와 운영 모두 해시를 보인다: 데이터만 낸 배포는 version.json을 바꾸지 않으므로
+  // 기기의 version.json은 그 기기에서 돌고 있는 앱의 것이고, data-version.json은 서비스 워커가 네트워크에서 먼저 받는다.
+  // 링크만 다르다. dev는 앱 커밋, 운영은 그 버전의 Release다. 호스트 목록은 sw.js의 IS_DEV와 같다(helpers.test.js가 비교한다).
   const DEV_HOSTS = ["dev.anglican.kr", "localhost", "127.0.0.1"];
   const COMMIT_RE = /^[0-9a-f]{7,40}$/;
+  const DATA_VERSION_RE = /^\d{4}\.\d{2}\.\d{2}$/;
   const REPO_URL = "https://github.com/anglican-kr/common-bible";
 
   /**
-   * 버전 줄의 글과 링크. dev에서 앱 해시가 있으면 "공동번역성서 2.2.4-9985216 · 데이터 1de377e"와 그 앱 커밋, 아니면
-   * "공동번역성서 2.2.4"와 그 버전의 Release다. 짧은 해시의 형식(16진수 7-40자)이 아닌 값은 없는 것으로 본다.
+   * 버전 줄의 글과 링크. 「공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052」처럼 제품 버전과 앱 해시, 데이터 버전과
+   * 데이터 해시를 잇고, 없는 것은 뺀다(데이터 버전이 없는 데이터 빌드는 「데이터 c03e052」). 링크는 dev 호스트에서 앱 해시가
+   * 있으면 그 앱 커밋, 아니면 그 버전의 Release다. 짧은 해시의 형식(16진수 7-40자)이나 날짜의 형식(YYYY.MM.DD)이 아닌 값은
+   * 없는 것으로 본다.
    * @param {string | null | undefined} version
-   * @param {{ app: string, data: string } | null | undefined} build
+   * @param {{ app: string, data: string, dataVersion?: string } | null | undefined} build
    * @param {string} hostname
    * @returns {{ label: string, href: string }}
    */
   function versionFooter(version, build, hostname) {
     if (!version) return { label: "공동번역성서", href: `${REPO_URL}/releases` };
     const app = build && COMMIT_RE.test(build.app) ? build.app : "";
-    if (app && DEV_HOSTS.includes(hostname)) {
-      const data = build && COMMIT_RE.test(build.data) ? build.data : "";
-      return {
-        label: `공동번역성서 ${version}-${app}` + (data ? ` · 데이터 ${data}` : ""),
-        href: `${REPO_URL}/commit/${app}`,
-      };
-    }
-    return { label: `공동번역성서 ${version}`, href: `${REPO_URL}/releases/tag/${encodeURIComponent(version)}` };
+    const data = build && COMMIT_RE.test(build.data) ? build.data : "";
+    const dataVersion = data && build && DATA_VERSION_RE.test(build.dataVersion ?? "") ? build.dataVersion : "";
+    const label = `공동번역성서 ${version}` + (app ? `-${app}` : "")
+      + (data ? ` · 데이터 ${dataVersion ? `${dataVersion}-` : ""}${data}` : "");
+    const href = app && DEV_HOSTS.includes(hostname)
+      ? `${REPO_URL}/commit/${app}`
+      : `${REPO_URL}/releases/tag/${encodeURIComponent(version)}`;
+    return { label, href };
   }
 
   return {
