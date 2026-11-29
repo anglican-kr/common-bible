@@ -1,0 +1,262 @@
+// ── office-engine 실데이터 대조 — data/ 서브모듈이 있어야 돈다 ────────────────
+// Run with: node --test tests/unit/office-engine.data.test.js
+//
+// 성무일과 엔진(ADR-056)이 기도서 표(`data/lectionary/office-readings.json`)와 달력 표 위에서 내는 값을 본다.
+// 공개 저장소의 필수 `Unit tests` 잡에는 `data/`가 없어 건너뛰고, engine-data.yml과 sync-data.yml에서 돈다
+// (liturgical-engine.data.test.js와 같다). 합성 표로 잡을 수 있는 것은 office-engine.test.js에 둔다.
+
+import test from "node:test";
+import assert from "node:assert";
+import vm from "node:vm";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "../..");
+const ENGINE = fs.readFileSync(path.join(ROOT, "js/app/liturgical-engine.js"), "utf8");
+const SOURCE = fs.readFileSync(path.join(ROOT, "js/app/office-engine.js"), "utf8");
+
+function extractBlock(name, source) {
+  const begin = `// ── BEGIN ${name} ──`;
+  const end = `// ── END ${name} ──`;
+  const startIdx = source.indexOf(begin);
+  const endIdx = source.indexOf(end);
+  if (startIdx < 0 || endIdx < 0) throw new Error(`marker block ${name} not found`);
+  return source.slice(startIdx, endIdx + end.length);
+}
+
+const ctx = { Object, Array, Set, Map, String, Number, Boolean, Math, JSON, console, Error, parseInt, isNaN, Date, NaN };
+vm.createContext(ctx);
+vm.runInContext("const anchorCache = new Map(); const spansCache = new Map(); const transferCache = new Map(); const activatedOptionals = new Set();",
+  ctx, { filename: "prelude" });
+vm.runInContext(extractBlock("LITURGICAL_CORE", ENGINE), ctx, { filename: "liturgical-engine.js" });
+vm.runInContext(extractBlock("LITURGICAL_LOOKUP", ENGINE), ctx, { filename: "liturgical-engine.js#lookup" });
+vm.runInContext(extractBlock("OFFICE_LOOKUP", SOURCE), ctx, { filename: "office-engine.js" });
+
+const LECTIONARY = path.join(ROOT, "data", "lectionary");
+// 체크아웃 여부만 본다(liturgical-engine.data.test.js와 같은 이유). 파일 누락은 읽기 실패로 드러나게 둔다.
+const haveData = fs.existsSync(LECTIONARY);
+const SKIP = haveData ? false : "data/ 서브모듈 미체크아웃 — 로컬과 engine-data.yml·sync-data.yml 에서 돈다";
+const read = (p) => JSON.parse(fs.readFileSync(path.join(LECTIONARY, p), "utf8"));
+const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+
+/** @type {{ table: any, oix: any, office: (date: string) => any, resolve: (date: string) => any } | null} */
+let loaded = null;
+function load() {
+  if (loaded) return loaded;
+  const cal = ctx.buildCalendarIndex({
+    sanctoral: read("sanctoral.json"), temporal: read("temporal-feasts.json"), periods: read("periods.json"),
+    ordinalWeeks: read("ordinal-weeks.json"), kasi: read("kasi-lunar.json"),
+  });
+  const table = read("office-readings.json");
+  const oix = ctx.buildOfficeIndex(table);
+  const resolve = (date) => (ctx.isComputableDate(date) ? ctx.resolveDateIn(cal, date, ctx.transfersOf(cal, Number(date.slice(0, 4)))) : null);
+  loaded = { table, oix, resolve, office: (date) => ctx.officeDayIn(oix, date, resolve) };
+  return loaded;
+}
+/** 한 기도의 표기들. 「또는」 뒤의 칸은 「또는」으로 잇는다. */
+const labels = (prayer) => prayer.readings.map((r) => [r.label, ...(r.or || []).map((o) => o.label)].join(" 또는 "));
+const eachDay = (from, to, fn) => { for (let d = from; d <= to; d = ctx.addDays(d, 1)) fn(d); };
+/** 1900-2100년의 모든 날의 기도. 전수 시험 셋이 함께 쓰도록 한 번만 계산한다. @type {Array<[string, any]> | null} */
+let sweep = null;
+function allDays() {
+  if (sweep) return sweep;
+  const { office } = load();
+  sweep = [];
+  eachDay("1900-01-01", "2100-12-31", (d) => { /** @type {Array<[string, any]>} */ (sweep).push([d, office(d)]); });
+  return sweep;
+}
+
+// ── 표와 색인 ──
+
+test("달력 표의 전례일에 이어진 줄은 모두 실제 전례일을 가리킨다(ADR-056 §4)", { skip: SKIP }, () => {
+  const { table } = load();
+  const known = new Set([...read("sanctoral.json").entries, ...read("temporal-feasts.json").entries].map((e) => e.id));
+  const linked = table.entries.filter((e) => e.observance_ids);
+  assert.ok(linked.length >= 60, `이어진 줄 ${linked.length}개`);
+  for (const e of linked) for (const id of e.observance_ids) assert.ok(known.has(id), `${e.id} → ${id}`);
+  // 전일과 전야는 모두 이어져 있다. 이어지지 않은 전야는 어느 저녁에도 나오지 않는다
+  for (const e of table.entries) if (e.type === "eve") assert.ok(e.observance_ids && e.observance_ids.length, e.id);
+});
+
+test("색인은 줄을 하나도 버리지 않는다", { skip: SKIP }, () => {
+  const { table, oix } = load();
+  const indexed = new Set();
+  for (const map of [oix.byObservance, oix.byDate, oix.byCoord]) for (const rows of map.values()) for (const r of rows) indexed.add(r.id);
+  for (const r of oix.eveByObservance.values()) indexed.add(r.id);
+  assert.deepStrictEqual(table.entries.filter((e) => !indexed.has(e.id)).map((e) => e.id), []);
+});
+
+// ── 견본(설계 문서 §4, ADR-056 §2와 §3의 예) ──
+
+const SAMPLES = [
+  // [날짜, 해, 아침, 저녁, 저녁의 줄]
+  ["2026-11-24", 2, ["시편 [120], 121, 122, 123", "즈가 11:4-17"], ["시편 124, 125, 126, [127]", "1고린 3:10-23", "루가 18:31-43"], "ordinary-34-tue-c2"],
+  ["2026-11-29", 1, ["시편 146, 147", "이사 1:1-9"], ["시편 111, 112, 113", "2베드 3:1-10", "마태 25:1-13"], "advent-1-sun-c1"],
+  // 저녁 시편이 없는 줄: 아침에 독서 셋, 저녁은 성탄 전일
+  ["2026-12-24", 1, ["시편 45, 46", "이사 35:1-10", "묵시 22:12-17, 21", "루가 1:67-79"], ["시편 89:1-18", "이사 59:15-21", "필립 2:5-11"], "eve-성탄-전일"],
+  // 주요축일: 인쇄된 아침과 저녁
+  ["2026-08-06", 2, ["시편 2, 24", "출애 24:12-18", "2고린 4:1-6"], ["시편 72", "다니 7:9-10, 13-14", "요한 12:27-36상"], "d0806-주의-변모"],
+  // 주일 저녁에 놓인 전야(옮긴 성모수태고지)
+  ["2027-04-04", 1, ["시편 146, 147", "이사 43:8-13"], ["시편 8, 138", "창세 3:1-15", "로마 5:12-21 또는 갈라 4:1-7"], "eve-성모수태고지-전야"],
+  // 성 삼위일체주일 저녁의 성모 방문 전야
+  ["2026-05-31", 2, ["시편 146, 147", "욥기 38:1-11, 42:1-5"], ["시편 132", "이사 11:1-10", "히브 2:11-18"], "eve-성모-방문-전야"],
+  // 성 금요일은 복음만, 성 토요일은 2독서만 아침과 저녁을 따로 정했다
+  ["2027-03-26", 1, ["시편 22", "지혜 1:16-2:1, 12-22 또는 창세 22:1-14", "요한 13:36-38"], ["시편 40:1-13(14-17), 54", "1베드 1:10-20", "요한 19:38-42"], "lent-6-fri-c1"],
+  ["2027-03-27", 1, ["시편 88", "욥기 19:21-27상", "히브 4:1-16"], ["시편 27", "로마 8:1-11"], "lent-6-sat-c1"],
+];
+
+for (const [date, cycle, morning, evening, eveningRow] of SAMPLES) {
+  test(`견본 ${date}: 해 ${cycle}, 저녁의 줄 ${eveningRow}`, { skip: SKIP }, () => {
+    const o = load().office(date);
+    assert.strictEqual(o.cycle, cycle);
+    assert.deepStrictEqual(plain(labels(o.morning)), morning);
+    assert.deepStrictEqual(plain(labels(o.evening)), evening);
+    assert.strictEqual(o.evening.row.id, eveningRow);
+    assert.strictEqual(o.evening.row.eve, eveningRow.startsWith("eve-"));
+  });
+}
+
+test("12월 26-28일의 축일이 주일에 밀리면 그 주일은 성탄 1주일, 옮긴 날은 축일의 줄이다(2026년)", { skip: SKIP }, () => {
+  const { office } = load();
+  assert.strictEqual(office("2026-12-26").morning.row.id, "d1226-성-스테파노");
+  assert.strictEqual(office("2026-12-27").morning.row.id, "christmas-1-sun-c1");
+  assert.strictEqual(office("2026-12-28").morning.row.id, "d1227-사도-성-요한");
+  assert.strictEqual(office("2026-12-29").morning.row.id, "d1228-죄-없는-아기들의-순교");
+  assert.strictEqual(office("2026-12-30").morning.row.id, "d1230-c1");
+});
+
+test("옮긴 축일은 옮긴 날에, 전야는 그 전날 저녁에 온다. 본래 날짜는 그날의 줄이다(2027년 성모수태고지)", { skip: SKIP }, () => {
+  const { office } = load();
+  assert.strictEqual(office("2027-03-25").morning.row.id, "lent-6-thu-c1", "성 목요일");
+  assert.strictEqual(office("2027-03-24").evening.row.id, "lent-6-wed-c1", "인쇄된 날짜(3월 24일)의 저녁은 전야가 아니다");
+  assert.strictEqual(office("2027-04-05").morning.row.id, "d0325-성모수태고지");
+  assert.strictEqual(office("2027-04-05").evening.row.id, "d0325-성모수태고지");
+});
+
+test("1월 1일이 주일이면 성탄 1주일이 아니라 거룩한 이름 예수의 줄이다(2023년)", { skip: SKIP }, () => {
+  const { office } = load();
+  assert.strictEqual(office("2023-01-01").morning.row.id, "거룩한-이름-예수-c1");
+  assert.strictEqual(office("2022-12-31").evening.row.id, "eve-거룩한-이름-예수-전야");
+});
+
+test("12월 17일 뒤의 대림 주일은 날짜의 줄이다(2023년 12월 17일, 대림 3주일)", { skip: SKIP }, () => {
+  assert.strictEqual(load().office("2023-12-17").morning.row.id, "d1217-c2");
+});
+
+test("가까운 주일로 옮겨 지킬 수 있는 축일은 본래 날짜에 쓴다(주의 봉헌, 공현일, 모든 성인의 날)", { skip: SKIP }, () => {
+  const { office } = load();
+  for (const y of [2025, 2026, 2027, 2028]) {
+    assert.strictEqual(office(`${y}-02-02`).morning.row.id, "d0202-주의-봉헌", String(y));
+    assert.strictEqual(office(`${y}-02-01`).evening.row.id, "eve-주의-봉헌-전야", String(y));
+    assert.match(office(`${y}-01-06`).morning.row.id, /^공현일-c[12]$/, String(y));
+    assert.strictEqual(office(`${y}-01-05`).evening.row.id, "eve-공현일-전일", String(y));
+    assert.strictEqual(office(`${y}-11-01`).morning.row.id, "d1101-모든-성인의-날", String(y));
+    assert.strictEqual(office(`${y}-10-31`).evening.row.id, "eve-모든-성인의-날-전야", String(y));
+  }
+});
+
+test("성령강림주일과 성 삼위일체주일 다음의 평일은 그 날짜의 연중 주의 줄이다(2027년)", { skip: SKIP }, () => {
+  const { office } = load();
+  assert.strictEqual(office("2027-05-16").morning.row.id, "성령강림주일-c1");
+  assert.strictEqual(office("2027-05-17").morning.row.id, "ordinary-7-mon-c1");
+  assert.strictEqual(office("2027-05-22").evening.row.id, "eve-성-삼위일체주일-전일");
+  assert.strictEqual(office("2027-05-23").morning.row.id, "성-삼위일체주일-c1");
+  assert.strictEqual(office("2027-05-24").morning.row.id, "ordinary-8-mon-c1");
+  assert.strictEqual(office("2027-05-26").evening.row.id, "eve-그리스도의-성체-전야");
+});
+
+test("조건이 달린 시편 칸: 12월 29일이 토요일이면 저녁 시편은 23, 27편이다(2018년)", { skip: SKIP }, () => {
+  const { office } = load();
+  assert.strictEqual(labels(office("2018-12-29").evening)[0], "시편 23, 27");
+  assert.strictEqual(labels(office("2026-12-29").evening)[0], "시편 19, 126", "2026년은 옮겨 온 죄 없는 아기들의 순교");
+  assert.strictEqual(labels(office("2023-12-29").evening)[0], "시편 18:20-50", "2023년은 금요일이고 옮겨 온 축일이 없다");
+});
+
+// ── 전수 ──
+
+test("1900-2100년의 모든 날이 아침과 저녁의 줄, 시편, 독서를 얻는다(줄을 찾지 못하는 날 0)", { skip: SKIP }, () => {
+  const bad = [];
+  /** 아침과 저녁에 놓이는 칸의 조합. 새 조합이 나오면 나눔 규칙이 바뀐 것이다 */
+  const shapes = new Set();
+  for (const [d, o] of allDays()) {
+    if (!o || !o.morning.row || !o.evening.row) { bad.push(`${d} 줄 없음`); continue; }
+    const shape = [o.morning, o.evening].map((p) => p.readings.map((r) => r.slot[0]).join("")).join("/");
+    shapes.add(shape);
+    for (const [name, p] of [["아침", o.morning], ["저녁", o.evening]]) {
+      if (p.readings.filter((r) => r.slot === "psalm").length !== 1) bad.push(`${d} ${name} 시편 칸이 하나가 아니다`);
+      if (p.readings.length < 2) bad.push(`${d} ${name} 독서 없음`);
+      if (p.row.cycle !== null && p.row.cycle !== o.cycle) bad.push(`${d} ${name} 다른 해의 줄 ${p.row.id}`);
+    }
+    if (o.morning.row.eve) bad.push(`${d} 아침에 전야의 줄`);
+  }
+  assert.strictEqual(allDays().length, 73414);
+  assert.deepStrictEqual(bad.slice(0, 20), []);
+  // p 시편, f 1독서, s 2독서, g 복음. 「pf/psg」가 평일이고 나머지는 저녁 시편이 없는 줄, 인쇄된 아침과 저녁, 전일과 전야다
+  assert.deepStrictEqual([...shapes].sort(), ["pf/pfg", "pf/pfs", "pf/psg", "pfg/pfg", "pfg/pfs", "pfg/psg", "pfs/pfg", "pfs/pfs", "pfs/ps", "pfsg/pfs"]);
+});
+
+test("표의 모든 줄이 1900-2100년의 어느 날엔가 쓰인다(찾지 못하는 줄 0)", { skip: SKIP }, () => {
+  const { table } = load();
+  const used = new Set();
+  for (const [, o] of allDays()) for (const p of [o.morning, o.evening]) if (p.row) used.add(p.row.id);
+  assert.deepStrictEqual(table.entries.filter((e) => !used.has(e.id)).map((e) => e.id), []);
+});
+
+test("저녁 시편이 없는 줄을 쓰는 날의 저녁은 언제나 전일의 줄이다(1900-2100년)", { skip: SKIP }, () => {
+  const { table } = load();
+  const noEvening = new Set(table.entries
+    .filter((e) => e.type !== "eve" && !e.readings.some((r) => r.slot === "psalm" && r.office === "evening"))
+    .map((e) => e.id));
+  // 기도서 표의 다섯 줄(해마다 둘씩): 12월 24일, 1월 5일, 1월 12일, 부활 6주 수요일, 부활 7주 토요일(ADR-056 §3)
+  assert.deepStrictEqual([...noEvening].map((id) => id.replace(/-c[12]$/, "")).filter((id, i, a) => a.indexOf(id) === i).sort(),
+    ["d0105", "d0112", "d1224", "easter-6-wed", "easter-7-sat"]);
+  const bad = allDays().filter(([, o]) => noEvening.has(o.morning.row.id) && !o.evening.row.eve).map(([d]) => d);
+  assert.deepStrictEqual(bad, []);
+});
+
+test("전일과 전야는 가리키는 축일을 지키는 날의 전날 저녁에만 온다(2025-2050년)", { skip: SKIP }, () => {
+  const { office, resolve, table } = load();
+  const eves = new Map(table.entries.filter((e) => e.type === "eve").map((e) => [e.id, e]));
+  const seen = new Map();
+  eachDay("2025-01-01", "2050-12-31", (d) => {
+    const row = office(d).evening.row;
+    if (!row.eve) return;
+    const next = resolve(ctx.addDays(d, 1));
+    assert.ok(eves.get(row.id).observance_ids.includes(next.official.observance.id), `${d} ${row.id} → ${next.official.observance.id}`);
+    seen.set(row.id, (seen.get(row.id) || 0) + 1);
+  });
+  // 열다섯 줄이 해마다 한 번씩 온다(26년)
+  assert.strictEqual(seen.size, 15);
+  for (const [id, n] of seen) assert.strictEqual(n, 26, id);
+});
+
+// ── 책자 대조의 덤프 ──
+
+// 도구는 두 엔진 모듈을 그대로 불러와 도는 별도 스크립트라, 엔진이 내는 값의 이름을 바꿔도 다른 시험이 알아채지 못한다
+// (lectionary.data.test.js의 engine-dump.mjs 시험과 같은 이유). 전일이 놓인 12월 24일과 성탄절을 실제로 실행해 본다.
+test("책자 대조의 덤프(tools/booklet/office-dump.mjs)가 끝까지 돌고 아침과 저녁의 줄과 표기를 낸다", { skip: SKIP }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "office-dump-"));
+  try {
+    const out = path.join(dir, "office.json");
+    execFileSync(process.execPath, [path.join(ROOT, "tools/booklet/office-dump.mjs"), "2026-12-24", "2026-12-25", out], { cwd: ROOT, stdio: "pipe" });
+    const days = JSON.parse(fs.readFileSync(out, "utf8"));
+    assert.deepStrictEqual(days.map((d) => d.date), ["2026-12-24", "2026-12-25"]);
+    for (const d of days) {
+      assert.ok(!d.error, d.date);
+      assert.strictEqual(d.cycle, 1, d.date);
+      for (const prayer of [d.morning, d.evening]) {
+        assert.ok(typeof prayer.row === "string" && prayer.readings.length >= 2, `${d.date} ${prayer.row}`);
+        for (const r of prayer.readings) assert.ok(r.slot && r.label && Array.isArray(r.or), `${d.date} ${prayer.row}`);
+      }
+    }
+    assert.deepStrictEqual([days[0].evening.row, days[0].evening.eve], ["eve-성탄-전일", true]);
+    assert.strictEqual(days[1].morning.row, "성탄절-c1");
+    assert.strictEqual(days[1].official.id, "d1225-성탄-낮");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
