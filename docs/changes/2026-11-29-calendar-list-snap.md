@@ -27,7 +27,7 @@ title: "feat: 캘린더 목록이 멈추면 맨 위 줄을 주간 라벨 아래�
 - 유닛 `node --test tests/unit/*.test.js`: 2019건 통과(`listSnapOf` 2건 추가). `npm run typecheck` 통과.
 - e2e 새 시험 10건(`test_calendar_view.py`): 휠 40px(작은 화면)과 100px(큰 화면)에 한 줄씩, 화살표 키, 손가락으로 끌다 놓기(CDP 터치 사건), 앱이 옮긴 스크롤은 그대로, 앱이 옮긴 직후의 휠(`scrollend`가 있을 때와 없을 때), 위로 휠을 돌리다 위쪽 줄이 더해질 때, 달력이 열린 채 12월과 1월을 오갈 때, 포커스 지키기, 움직임 줄이기.
 - 변이 검사: 포커스 지키기, 움직인 쪽 보기, 앱이 옮긴 스크롤 뒤의 자리 적기, 독자의 스크롤만 맞추기, 움직임 줄이기, 밀어 낸 길이, 달 이름 자리, 자리 옮기기(`shiftRest`), 이어 가기, 입력 다 쓰기를 하나씩 빼면 새 시험이 각각 실패한다.
-- e2e `test_calendar_view.py`, `test_small_top_bar.py`, `test_liturgical_lazy_load.py`: (결과를 채운다)
+- e2e `test_calendar_view.py`, `test_small_top_bar.py`, `test_liturgical_lazy_load.py`: 실행 중. 결과와 고친 것은 이 절에 더한다.
 
 ## 갱신한 문서
 
