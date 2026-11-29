@@ -1,4 +1,5 @@
 ---
+pr: 701
 date: 2026-11-29
 branch: docs/daily-office-canticle-decisions
 title: "docs: 성무일과 설계의 송가 배정표 미결에 데이터로 정한 것 적기"
