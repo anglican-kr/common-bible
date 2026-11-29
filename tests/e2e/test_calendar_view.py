@@ -1310,10 +1310,12 @@ def _wait_scroll_still(page):
     }""")
 
 
-def _touch_page(browser):
-    """손가락으로 스크롤하는 아이폰 화면. CDP 터치 사건이 실제 스크롤을 일으킨다."""
+def _touch_page(browser, *scripts):
+    """손가락으로 스크롤하는 아이폰 화면. CDP 터치 사건이 실제 스크롤을 일으킨다. `scripts`는 앱보다 먼저 실행할 스크립트다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
+    for script in scripts:
+        ctx.add_init_script(script)
     page = ctx.new_page()
     return ctx, page, ctx.new_cdp_session(page)
 
@@ -1392,6 +1394,29 @@ def test_list_touch_drag_stops_at_the_nearest_row(browser):
         assert after["date"] == expected and abs(after["gap"]) <= 1, (dy, held, after)
     ctx.close()
 
+
+def test_list_touch_without_scrollend_waits_for_the_momentum_to_end(browser):
+    """`scrollend`가 없는 브라우저(Safari 26.2 전)에서는 손가락으로 민 스크롤을 사건이 1초 동안 없을 때 맞춘다. 관성의 끝자락은 사건이 띄엄띄엄
+    와서 200ms만 없어도 멈춘 것으로 보이고, 그 iOS는 관성 중에 스크롤 값을 바꾸면 관성이 끊긴다(WebKit 버그 187449)."""
+    ctx, page, cdp = _touch_page(browser, NO_SCROLLEND)
+    _open_list(page, "calendar/list/2026-12-15")
+    assert page.evaluate("'onscrollend' in window") is False
+    page.wait_for_timeout(1500)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 200, "y": 600}]})
+    for i in range(1, 13):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": 200, "y": 600 - 45 * i / 12}]})
+        page.wait_for_timeout(30)
+    page.wait_for_timeout(150)
+    held = _top_row(page)
+    assert abs(held["gap"]) > 5, held   # 줄 사이에서 멈췄다
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_timeout(500)
+    assert abs(_top_row(page)["gap"] - held["gap"]) <= 1   # 아직 맞추지 않는다
+    page.wait_for_timeout(1000)
+    _wait_scroll_still(page)
+    after = _top_row(page)
+    assert after["date"] == held["date"] and abs(after["gap"]) <= 1, (held, after)   # 절반 넘게 보이는 줄로 맞췄다
+    ctx.close()
 
 def test_list_scrolls_the_app_makes_are_left_alone(mobile_context):
     """앱이 옮긴 스크롤(날짜의 줄로 가기, 위쪽 줄을 더한 뒤의 고침)은 맞추지 않는다. 독자의 손가락, 휠, 키보드가 일으킨 스크롤만 맞춘다."""

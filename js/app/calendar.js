@@ -623,7 +623,7 @@ const LIST_SNAP_SLACK_PX = 1;
  * @param {number} at  지금의 스크롤 값
  * @param {number | null} from  휠이나 키보드로 움직이기 전의 스크롤 값. 손가락이면 null
  * @param {number | null} [toward]  움직인 쪽을 재는 스크롤 값. 맞추는 스크롤이 가는 도중에 휠을 돌렸으면 `from`은 그 스크롤의 끝이고 이것은 휠을
- *   돌리기 직전의 자리다. 끝에서 재면 끝에 닿기 전에 아래로 돌린 휠을 위로 돌린 것으로 본다. 주지 않으면 `from`이다
+ *   돌리기 직전의 자리다. 끝에서 재면 그 스크롤이 끝나기 전에 아래로 돌린 휠을 위로 돌린 것으로 본다. 주지 않으면 `from`이다
  * @returns {number | null}  맞출 스크롤 값. 이미 맞았으면 null
  */
 function listSnapOf(stops, at, from, toward = from) {
@@ -1920,7 +1920,7 @@ const LIST_SETTLE_MS = 200;
 const HAS_SCROLLEND = "onscrollend" in window;
 /** `scrollend`가 오지 않아도 스크롤 이벤트가 이만큼 없으면 멈춘 것으로 본다. */
 const LIST_MOVING_LIMIT_MS = 1000;
-/** 휠, 키보드, 마우스를 쓴 뒤 이만큼 안에 시작한 스크롤만 독자의 스크롤로 본다. 손가락이 닿아 있는 동안의 스크롤은 늘 독자의 것이다. */
+/** 휠, 키보드, 마우스를 쓴 뒤 이만큼 안에 시작한 스크롤만 독자의 스크롤로 본다. 손가락이 닿아 있거나 마우스 단추를 누르고 있는 동안의 스크롤은 늘 독자의 것이다. */
 const LIST_INPUT_MS = 500;
 
 /**
@@ -2071,7 +2071,10 @@ function startListScroll(list) {
   const snapTop = () => {
     if (!root.isConnected || list.isStale()) return false;
     const kind = readerScroll;
-    if (kind && pushMoving()) {
+    // 작은 화면의 달력이 화면을 밀어 내는 중이거나, `scrollend`가 없는 브라우저(Safari 26.2 전)에서 손가락으로 민 관성이 아직 남았을 수 있으면
+    // 기다린다. 관성의 끝자락은 스크롤 사건이 띄엄띄엄 와서 200ms만 없어도 멈춘 것으로 보이는데, 그 iOS는 관성 중에 스크롤 값을 바꾸면 관성이
+    // 끊긴다(WebKit 버그 187449). 그래서 손가락 스크롤은 사건이 LIST_MOVING_LIMIT_MS 동안 없을 때 맞춘다
+    if (kind && (pushMoving() || (kind === "touch" && !HAS_SCROLLEND && performance.now() - lastScrollAt < LIST_MOVING_LIMIT_MS))) {
       armSettle();
       return true;
     }
@@ -2173,7 +2176,7 @@ function startListScroll(list) {
     if (HAS_SCROLLEND) moving = true;
     lastScrollAt = performance.now();
     if (snapTo !== null) snapScrolled = true;
-    if (input && (touching || lastScrollAt - inputAt < LIST_INPUT_MS)) {
+    if (input && (touching || (input === "drag" && pressing) || lastScrollAt - inputAt < LIST_INPUT_MS)) {
       if (!readerScroll && snapTo !== null) cutY = lastY;   // 맞추는 스크롤을 끊었다
       readerScroll = input;
     } else if (!readerScroll && snapTo === null) restY = window.scrollY;   // 앱이 옮긴 스크롤
