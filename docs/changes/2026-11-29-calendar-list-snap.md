@@ -1,4 +1,5 @@
 ---
+pr: 689
 date: 2026-11-29
 branch: feat/calendar-scroll-snap
 title: "feat: 캘린더 목록이 멈추면 맨 위 줄을 주간 라벨 아래에 맞춤"
