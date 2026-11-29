@@ -35,6 +35,7 @@ vm.runInContext("const anchorCache = new Map(); const spansCache = new Map(); co
 vm.runInContext(extractBlock("LITURGICAL_CORE", ENGINE), ctx, { filename: "liturgical-engine.js" });
 vm.runInContext(extractBlock("LITURGICAL_LOOKUP", ENGINE), ctx, { filename: "liturgical-engine.js#lookup" });
 vm.runInContext(extractBlock("OFFICE_LOOKUP", SOURCE), ctx, { filename: "office-engine.js" });
+vm.runInContext(extractBlock("OFFICE_RITE", SOURCE), ctx, { filename: "office-engine.js#rite" });
 
 const LECTIONARY = path.join(ROOT, "data", "lectionary");
 // 체크아웃 여부만 본다(liturgical-engine.data.test.js와 같은 이유). 파일 누락은 읽기 실패로 드러나게 둔다.
@@ -259,4 +260,99 @@ test("책자 대조의 덤프(tools/booklet/office-dump.mjs)가 끝까지 돌고
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ── 예식문의 조립(ADR-059 §3, data/lectionary/daily-office.json) ──
+
+/** @type {Map<string, any> | null} */
+let rites = null;
+function rite(tab) {
+  rites ??= new Map(read("daily-office.json").offices.map((o) => [o.id, o]));
+  return rites.get(tab);
+}
+const riteOf = (date, tab) => plain(ctx.buildRite(rite(tab), load().office(date)[tab], date));
+const sectionsOf = (blocks) => blocks.filter((b) => b.kind === "section").map((b) => b.title);
+const titlesOf = (blocks) => blocks.filter((b) => b.kind === "title").map((b) => b.text);
+const isSong = (it) => it.type === "psalm" || it.type === "canticle";
+
+test("예식문 데이터: 아침기도와 저녁기도에 채우는 자리 넷이 있고, 독서 후 송가의 짝은 본문을 송가에서 읽는다", { skip: SKIP }, () => {
+  for (const tab of ["morning", "evening"]) {
+    const office = rite(tab);
+    assert.deepStrictEqual(office.sections.map((s) => s.fill).filter(Boolean), ["psalms", "readings", "canticles", "collect"], tab);
+    const pairs = office.sections.find((s) => s.fill === "canticles").items.filter(isSong);
+    assert.deepStrictEqual(pairs.map((p) => p.n), [1, 2], tab);
+    for (const p of pairs) assert.strictEqual(p.ref.bookId, "cant", `${tab} ${p.title}`);
+    // 독서를 알리는 틀과 독서 뒤에 하는 말
+    const printed = office.sections.find((s) => s.fill === "readings").items.filter((it) => it.type === "text").map((it) => it.lines[0]);
+    assert.deepStrictEqual(printed, ["1(2)독서는 (   )의 말씀입니다.", "주님의 말씀입니다.", "하느님께 감사합니다."], tab);
+  }
+});
+
+test("예식문 데이터: 본문을 따로 읽는 시편과 송가에는 송영이 하나씩 있고, 기간의 끝은 엔진이 아는 날이다", { skip: SKIP }, () => {
+  for (const tab of ["morning", "evening"]) {
+    for (const section of rite(tab).sections) {
+      for (const it of section.items.filter(isSong)) {
+        if (it.ref) assert.strictEqual(it.body.filter((b) => (b.lines || [])[0]?.startsWith("영광이 성부와 성자와 성령께")).length, 1, `${tab} ${it.title}`);
+        if (it.when) {
+          assert.notStrictEqual(ctx.riteDayOf(it.when.from, 2026), null, `${it.title} from ${it.when.from}`);
+          assert.notStrictEqual(ctx.riteDayOf(it.when.to, 2026), null, `${it.title} to ${it.when.to}`);
+        }
+      }
+    }
+  }
+});
+
+test("예식문 2026-11-26(연중 34주 목요일): 소제목의 차례와 그날의 시편, 독서, 송가", { skip: SKIP }, () => {
+  const evening = riteOf("2026-11-26", "evening");
+  assert.deepStrictEqual(sectionsOf(evening), [
+    "시작송가", "오늘의 시편", "성서독서", "독서 후 송가", "성서독서", "독서 후 송가",
+    "사도신경", "주의 기도", "오늘의 본기도", "평화를 위한 기도", "보호를 구하는 기도", "마침기도",
+  ]);
+  assert.deepStrictEqual(evening.filter((b) => b.kind === "psalms").map((b) => b.reading.label), ["시편 134, 135"]);
+  assert.deepStrictEqual(evening.filter((b) => b.kind === "reading").map((b) => `${b.n} ${b.reading.label}`), ["1 에페 1:15-23", "2 루가 19:11-27"]);
+  assert.deepStrictEqual(titlesOf(evening), ["은혜로운 빛이여", "성모 마리아송가", "시므온송가"]);
+  assert.deepStrictEqual(evening.filter((b) => b.kind === "song").map((b) => `${b.ref.bookId} ${b.ref.chapter}`), ["cant 12", "cant 13"]);
+  assert.strictEqual(evening.filter((b) => b.kind === "collect").length, 1);
+
+  const morning = riteOf("2026-11-26", "morning");
+  assert.deepStrictEqual(sectionsOf(morning), [
+    "시작송가", "오늘의 시편", "성서독서", "독서 후 송가",
+    "사도신경", "주의 기도", "오늘의 본기도", "은혜를 구하는 기도", "선교를 위한 기도", "마침기도",
+  ]);
+  assert.deepStrictEqual(titlesOf(morning), ["시편 95:1-7", "시편 100편", "즈가리야송가"]);
+  assert.strictEqual(morning.filter((b) => b.kind === "or").length, 1, "초대 시편 둘 사이의 「또는」");
+  assert.deepStrictEqual(morning.filter((b) => b.kind === "song").map((b) => `${b.ref.bookId} ${b.ref.chapter}:${b.ref.verseSpec}`),
+    ["lps 95:1-7", "lps 100:all", "cant 11:all"]);
+});
+
+test("예식문: 부활절기의 아침은 부활송가이고(8절), 아침에 독서가 셋인 날은 둘째 독서까지만 송가가 있다", { skip: SKIP }, () => {
+  const easter = riteOf("2026-04-20", "morning");
+  assert.deepStrictEqual(titlesOf(easter).slice(0, 1), ["부활송가"]);
+  assert.strictEqual(easter.find((b) => b.kind === "verses").verses.length, 8);
+  assert.ok(!titlesOf(easter).includes("시편 95:1-7"));
+  // 12월 24일: 구약, 송가, 서신, 송가, 복음(ADR-056 §3, ADR-059 §3)
+  const eve = riteOf("2026-12-24", "morning");
+  const order = eve.filter((b) => b.kind === "reading" || b.kind === "title").map((b) => (b.kind === "reading" ? `${b.n}독서` : b.text));
+  assert.deepStrictEqual(order.slice(-5), ["1독서", "즈가리야송가", "2독서", "이사야 첫째 송가", "3독서"]);
+});
+
+test("예식문: 2026-2028년의 모든 날에 아침과 저녁의 예식문이 시편 칸과 본기도의 자리를 낸다", { skip: SKIP }, () => {
+  const { office } = load();
+  let days = 0;
+  for (let d = "2026-01-01"; d <= "2028-12-31"; d = ctx.addDays(d, 1)) {
+    const day = office(d);
+    for (const tab of ["morning", "evening"]) {
+      const blocks = ctx.buildRite(rite(tab), day[tab], d);
+      const count = (kind) => blocks.filter((b) => b.kind === kind).length;
+      assert.ok(count("psalms") >= 1, `${d} ${tab} 시편`);
+      assert.strictEqual(count("collect"), 1, `${d} ${tab} 본기도`);
+      const lessons = day[tab].readings.filter((r) => r.slot !== "psalm").length;
+      assert.strictEqual(count("reading"), lessons, `${d} ${tab} 독서`);
+      // 송가의 수: 독서가 하나면 하나, 둘 이상이면 둘
+      const canticles = blocks.filter((b) => b.kind === "song" && b.ref.bookId === "cant").length;
+      assert.strictEqual(canticles, Math.min(lessons, 2), `${d} ${tab} 송가`);
+    }
+    days++;
+  }
+  assert.strictEqual(days, 1096);
 });
