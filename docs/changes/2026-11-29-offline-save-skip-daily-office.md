@@ -1,4 +1,5 @@
 ---
+pr: 697
 date: 2026-11-29
 branch: fix/offline-save-skip-daily-office
 title: "fix: 오프라인 저장이 아직 쓰지 않는 성무일과 예식문을 받지 않게"
