@@ -1235,14 +1235,14 @@ def test_offline_save_saves_every_file_of_the_size_list(browser):
                                timeout=120_000)
         expected = page.evaluate("""async () => {
           const list = await (await fetch('/data/bible-sizes.json')).json();
-          const unused = ['lectionary/office-readings.json', 'lectionary/daily-office.json'];
+          const unused = ['lectionary/daily-office.json'];
           return Object.keys(list.sizes).filter((k) => !unused.includes(k)).sort();
         }""")
         assert len(expected) > 1500
         saved = set(page.evaluate(DATA_CACHE_KEYS))
         assert [k for k in expected if k not in saved] == []
-        assert "lectionary/office-readings.json" not in saved
-        assert "lectionary/daily-office.json" not in saved
+        assert "lectionary/office-readings.json" in saved   # 캘린더 목록과 아침기도, 저녁기도 탭이 읽는다(ADR-056 §5)
+        assert "lectionary/daily-office.json" not in saved   # 예식문 화면이 생길 때까지 받지 않는다
         assert _ls(page, "bible-offline-save") == "1"
         done = _caption(pop).inner_text()
         assert re.fullmatch(r"\d+\.\dMB 모두 저장됨", done)
