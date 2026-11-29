@@ -784,16 +784,14 @@ function commitMonthBar(model, view) {
 
 // ── 날짜 고르기(ADR-038 §2 「날짜 고르기」, ADR-058 §3, DESIGN.md §6) ──
 // 큰 화면에서는 상단 바의 달 제목이 여는 팝오버이고, 작은 화면에서는 오른쪽 단추가 상단 바 아래로 내리는 월간 달력이다. 같은 요소를 CSS가 바꾼다.
-// 팝오버는 뒤를 막는다. 작은 화면의 달력은 뒤를 막지 않고, 그 아래의 화면(#app)을 달력 맨 아래 구분선의 위 끝까지 밀어 낸다(`dropLength`). 밀려난 화면은 그대로 스크롤하고 누를 수
-// 있다(사용자 결정 2026-11-28, `pushScreen`). 전례독서 화면도 같은 판을 연다(lectionary.js `openDatePicker`가 이 모듈의 `openCalendarPicker`를 부른다,
+// 팝오버는 뒤를 막는다. 작은 화면의 달력은 뒤를 막지 않고, 그 아래의 화면(#app)을 달력 맨 아래 구분선의 위 끝까지 밀어 낸다(drop-panel.js). 밀려난 화면은 그대로 스크롤하고 누를 수
+// 있다(사용자 결정 2026-11-28). 전례독서 화면도 같은 판을 연다(lectionary.js `openDatePicker`가 이 모듈의 `openCalendarPicker`를 부른다,
 // 2026-11-18). 판은 한 번에 한 단계만 보인다. 날과 월간의 달은 링크라 고르면 라우터가 그 화면을 그리고(route()가 열린 판을 닫는다), 해와 목록,
 // 전례독서의 달은 단추라 판 안에서 한 단계 아래로 내려간다. 다만 작은 화면의 캘린더 목록에서 날을 고르면 판을 닫지 않고 그 아래 목록을 그날로
 // 옮긴다(`showDateInList`). 판은 상단 바(#sticky-group) 바로 뒤에 한 번 만들어 두고 다시 쓴다. 작은 화면의 달력은 Tab을 가두지 않아 문서의 차례대로
 // 가므로 상단 바, 달력, 화면의 차례여야 한다. 제목 칸(#page-title)에는 두지 않는다. 그 칸에 `container-type`이 있으면
 // 고정 위치(position: fixed)가 화면이 아니라 그 칸을 기준으로 잡힌다(2026-11-28까지 그랬다).
 
-/** 팝오버와 제목 사이, 팝오버와 화면 가장자리 사이(px). */
-const PICKER_POPOVER_GAP = 8;
 /** 판 머리의 그림: 펼침 표시와 ‹ ›. ‹ ›는 작은 화면의 상단 바와 같다(ADR-062 §3). */
 const PICKER_ICON = { down: "m6 9 6 6 6-6", prev: HEADER_ICON_PATHS.stepPrev, next: HEADER_ICON_PATHS.stepNext };
 
@@ -812,7 +810,7 @@ let pickerState = null;
 /**
  * 한 번 만들어 두는 판의 요소와 오버레이 제어기(ADR-032).
  * @type {{
- *   panel: HTMLElement, backing: HTMLElement, head: HTMLElement, steps: HTMLElement, title: HTMLButtonElement, heading: HTMLElement,
+ *   panel: HTMLElement, head: HTMLElement, steps: HTMLElement, title: HTMLButtonElement, heading: HTMLElement,
  *   prev: HTMLButtonElement, next: HTMLButtonElement, body: HTMLElement,
  *   overlay: { open: (returnFocusEl?: HTMLElement | null) => void, close: () => void, readonly isOpen: boolean },
  * } | null}
@@ -1026,110 +1024,18 @@ function stepPicker(dir) {
 
 /**
  * 판의 자리. 큰 화면의 팝오버는 제목 아래 가운데에 두고 화면 밖으로 나가지 않게 당긴다. 작은 화면의 달력과 밀려난 화면을 덮는 바탕은 상단 바의 아래
- * 끝에서 시작한다. 화면이 낮으면 판을 화면 안에 두고 판의 칸만 스크롤한다(CSS `.cal-picker-body`).
+ * 끝에서 시작한다(drop-panel.js `place`). 화면이 낮으면 판을 화면 안에 두고 판의 칸만 스크롤한다(CSS `.cal-picker-body`).
  */
 function placePicker() {
   const s = pickerState;
   const p = picker;
   if (!s || !p) return;
-  if (!window.matchMedia(LARGE_LAYOUT_QUERY).matches) {
-    // 판은 내림으로 잰다. 올림하면 상단 바의 아래 끝(예: 60.6px)과 판 사이에 1px이 안 되는 틈이 생겨 판이 내려오는 동안 선처럼 보였다(사용자
-    // 보고 2026-11-27). 판이 상단 바를 1px 안쪽으로 덮는 것은 보이지 않는다
-    const bar = Math.max(barBottom(), 0);
-    const top = Math.floor(bar);
-    p.panel.style.left = "";
-    p.panel.style.top = `${top}px`;
-    // 바탕은 내림하지 않는다. 바탕의 아래 끝(위 끝과 밀어 낸 길이)이 밀려난 화면의 위 끝(상단 바의 아래 끝과 같은 길이)과 같아야, 달력의 높이가
-    // 바뀌어 화면이 따라가는 동안 둘 사이로 상단 바에 가려져 있던 줄이 비치지 않는다. 바탕의 위 끝은 상단 바 뒤라 보이지 않는다
-    p.backing.style.top = `${bar}px`;
-    // 화면이 낮으면 판이 화면 아래까지 온다. 홈 표시줄의 자리는 비운다
-    p.panel.style.maxHeight = `calc(${Math.max(window.innerHeight - top - PICKER_POPOVER_GAP, 0)}px - env(safe-area-inset-bottom, 0px))`;
-    // 밀어 낸 길이는 상단 바의 아래 끝의 소수 자리에 따라 달라진다(`dropLength`). 상단 바만 바뀌면(다시 그리거나 창 크기가 바뀔 때) 판의 크기는 그대로라
-    // ResizeObserver가 부르지 않으므로 여기서도 다시 잰다
-    const root = document.documentElement;
-    if (root.classList.contains("cal-drop")) root.style.setProperty(DROP_HEIGHT_VAR, `${dropLength(p.panel)}px`);
-    return;
-  }
-  const r = s.trigger.getBoundingClientRect();
-  const half = p.panel.offsetWidth / 2;
-  const center = Math.min(Math.max(r.left + r.width / 2, half + PICKER_POPOVER_GAP), window.innerWidth - half - PICKER_POPOVER_GAP);
-  const top = Math.round(r.bottom + PICKER_POPOVER_GAP);
-  p.panel.style.top = `${top}px`;
-  p.panel.style.left = `${Math.round(center)}px`;
-  p.panel.style.maxHeight = `${Math.max(window.innerHeight - top - PICKER_POPOVER_GAP, 0)}px`;
+  window.appDropPanel.place(p.panel, s.trigger);
 }
 
-/** 자리와 높이 제한을 지운다. 다음에 열 때 다시 잰다. @param {HTMLElement} panel */
-function clearPickerPlace(panel) {
-  panel.style.top = "";
-  panel.style.left = "";
-  panel.style.maxHeight = "";
-}
-
-// ── 작은 화면의 달력이 밀어 낸 화면(ADR-058 §3, 사용자 결정 2026-11-28) ──
-// 상단 바와 달력이 맨 위 층이고, 그 아래 층인 화면(#app)은 달력이 내려오면 달력 맨 아래 구분선의 위 끝까지 아래로 밀려난다(`dropLength`).
-// 옮기기(transform)라 문서의 배치, 스크롤 값, 스크롤 고정은 그대로다. 그래서 맨 위 줄은 여전히 배치에서 상단 바 바로 아래에 있는 줄이고, 화면에서는 그 줄이 달력 바로 아래에 보인다. 줄의 자리를
-// 화면에서 잴 때(getBoundingClientRect)는 밀어 낸 길이가 더해져 있으므로 `pushedBy`를 더해 견준다. 움직임은 CSS의 전환(transition)이 달력이 펼쳐지고
-// 접히는 것과 같은 시간과 속도로 맡는다(CSS `html.cal-drop`).
-
-/** 달력이 화면을 밀어 낸 길이를 CSS에 알리는 변수. 값은 `dropLength`다. */
-const DROP_HEIGHT_VAR = "--cal-drop-h";
-
-/**
- * 화면을 밀어 낼 길이(px): 상단 바의 아래 끝에서 달력 맨 아래 구분선(CSS `.cal-picker::after`)의 위 끝까지. 화면의 맨 위 1px은 구분선 밑에 들어간다.
- * 두 끝을 맞닿게만 두면 브라우저가 소수 자리의 두 끝을 따로 화면의 점에 맞춰 한 점까지 벌어지고, 그 틈으로 상단 바에 가려져 있던 줄의 글자가
- * 비쳤다(사용자 보고 2026-11-28). 달력의 위 끝은 상단 바의 아래 끝을 내림한 자리라(`placePicker`) 이 길이는 달력의 높이와 같지 않다. 판은 옮기지
- * 않으므로(자르기만 움직인다) 펼치는 중에도 다 펼친 판의 아래 끝을 잰다.
- * @param {HTMLElement} panel
- */
-function dropLength(panel) {
-  const line = parseFloat(getComputedStyle(panel, "::after").height) || 0;
-  return Math.max(panel.getBoundingClientRect().bottom - line - barBottom(), 0);
-}
-
-/** 작은 화면의 달력이 지금 화면을 밀어 낸 길이(px). 움직이는 중에는 그 순간의 값이다. */
-function pushedBy() {
-  const t = getComputedStyle($app).transform;
-  return t && t !== "none" ? new DOMMatrixReadOnly(t).m42 : 0;
-}
-
-/** 화면과 그 위를 덮는 바탕이 움직이는 중이면 끝으로 보낸다. 달력의 높이가 바뀌거나 판이 숨을 때 화면이 움직이지 않고 따라가게 한다. */
-function finishPushMotion() {
-  for (const node of [$app, picker?.backing]) {
-    for (const a of node?.getAnimations?.() ?? []) if ("transitionProperty" in a) a.finish();
-  }
-}
-
-/**
- * 작은 화면의 달력이 화면을 밀어 내거나(`on`) 제자리로 올린다. 올리는 움직임이 끝나거나 판이 숨으면 `settlePush`가 정리한다.
- * @param {boolean} on
- */
-function pushScreen(on) {
-  const root = document.documentElement;
-  if (on && picker) root.style.setProperty(DROP_HEIGHT_VAR, `${dropLength(picker.panel)}px`);
-  root.classList.toggle("cal-drop", on);
-  dropNoteTooltip();
-}
-
-/**
- * 밀려난 화면의 주석 툴팁을 닫는다. 툴팁은 창에 고정된 자리라 스크롤만 따라가고, 화면을 옮기기로 밀거나 올리면 어절에서 떨어져 남는다(달력을 열면
- * 달력 밑에 가리고, 닫으면 엉뚱한 줄 위에 뜬다. 코드 리뷰 2026-11-28). 아이콘을 누르는 것은 툴팁 바깥을 누르는 것이기도 하다. 다만 아이콘의 그림(SVG)을
- * 누르면 citations.js의 바깥 누르기 처리가 HTML 요소만 보아 닫지 않는다. 포커스는 옮기지 않는다(판이나 아이콘이 받는다).
- */
-function dropNoteTooltip() {
-  window.appCitations?.hideNoteTooltip();
-}
-
-/** 판이 숨었다(접힌 뒤, 움직임 없이 닫을 때, 라우터가 다른 화면으로 가며 판을 바로 숨길 때). 화면을 움직임 없이 제자리에 두어, 새 화면이 올라가는 움직임을 이어받지 않는다. */
-function settlePush() {
-  const root = document.documentElement;
-  // 움직임 없이 닫으면(움직임을 줄인 설정, 경계를 넘을 때) `pushScreen(false)`를 거치지 않고 여기서 화면이 올라간다
-  const pushed = root.classList.contains("cal-drop");
-  root.classList.remove("cal-drop");
-  finishPushMotion();
-  root.style.removeProperty(DROP_HEIGHT_VAR);
-  if (pushed) dropNoteTooltip();
-}
+// 작은 화면의 달력이 밀어 낸 화면(ADR-058 §3, 사용자 결정 2026-11-28)은 장 고르기 판과 함께 쓰는 drop-panel.js가 맡는다. 줄의 자리를 화면에서 잴
+// 때(getBoundingClientRect)는 밀어 낸 길이가 더해져 있으므로 `pushedBy`를 더해 견준다
+const { pushedBy, pushMoving, finishPushMotion } = window.appDropPanel;
 
 /**
  * 작은 화면의 달력에서 고른 날의 줄을 달력 바로 아래(밀려난 목록의 맨 위)에 둔다. 달력은 열어 둔다(ADR-058 §3, 사용자 결정 2026-11-28). 그려 둔 줄이면
@@ -1188,11 +1094,7 @@ function selectPickerDay(date) {
 /** 판의 요소와 오버레이 제어기를 처음 쓸 때 만든다. */
 function ensurePicker() {
   if (picker) return picker;
-  // 밀려난 화면을 덮는 바탕. 화면이 밀려나면 상단 바에 가려져 있던 줄이 상단 바 아래로 나온다. 달력이 그 자리를 덮지만, 좁은 판의 양옆(가로 화면),
-  // 펼치는 동안 판의 자르기보다 화면의 옮기기가 앞서는 프레임(아이폰 Safari는 옮기기를 합성 스레드에서 움직인다, design-system.md
-  // pitfalls §44)에는 그 줄이 비친다. 바탕은 화면과 같은 옮기기로 움직여 아래 끝이 늘 밀려난 화면의 위 끝에 있다. 쉴 때는 높이가 0이다(CSS)
-  const backing = el("div", { className: "cal-picker-backing", "aria-hidden": "true" });
-  const panel = el("div", { className: "cal-picker", role: "dialog", "aria-label": "날짜 고르기" });
+  const panel = el("div", { className: "cal-picker drop-panel", role: "dialog", "aria-label": "날짜 고르기" });
   panel.hidden = true;
   const title = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "cal-picker-title" }));
   const heading = el("span", { className: "cal-picker-title" });
@@ -1204,23 +1106,13 @@ function ensurePicker() {
   const body = el("div", { className: "cal-picker-body" });
   // 「닫기」 단추는 두지 않는다. 작은 화면의 달력은 아이콘을 다시 누르거나 Esc로 닫고, 팝오버는 바깥을 누르거나 Esc로 닫는다(사용자 결정 2026-11-28)
   panel.append(head, body);
-  const bar = document.getElementById("sticky-group");
-  if (bar) bar.after(backing, panel);
-  else document.body.append(backing, panel);
+  window.appDropPanel.mount(panel);
 
   // 큰 화면 레이아웃이면 팝오버다. 다른 시트가 오른쪽 패널로 바뀌는 조건과 같다(helpers.js, ADR-050 §2, DESIGN.md §6)
   const large = window.matchMedia(LARGE_LAYOUT_QUERY);
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  let closeTimer;
-  /** 시트가 닫히는 움직임이 끝나면 숨기는 처리. 움직임 중에 다시 열면 지운다. @type {(() => void) | null} */
-  let closeDone = null;
-  const cancelClosing = () => {
-    clearTimeout(closeTimer);
-    if (closeDone) panel.removeEventListener("animationend", closeDone);
-    closeDone = null;
-    panel.classList.remove("cal-picker-closing");
-  };
+  /** 접히는 중이면 멈추는 함수(drop-panel.js `foldUp`). 움직임 중에 다시 열면 부른다. @type {(() => void) | null} */
+  let cancelClosing = null;
   const overlay = window.appOverlay.createOverlay({
     panel,
     // 큰 화면의 팝오버만 뒤를 막는다. 작은 화면의 달력은 밀려난 화면을 그대로 쓰게 두어, 막지 않고 Tab을 가두지 않으며 바깥을 눌러도 닫지 않는다
@@ -1233,14 +1125,15 @@ function ensurePicker() {
     ariaExpanded: ".cal-picker-trigger",
     // 처음 포커스와 닫은 뒤의 포커스는 여기서 옮긴다. 제어기의 기본(`focus()`)은 스크롤하고 탭한 뒤에도 테두리를 그린다(`focusInPicker`)
     onOpen: () => {
-      cancelClosing();
+      cancelClosing?.();
+      cancelClosing = null;
       panel.setAttribute("aria-modal", String(large.matches));
       mountPickerHead();
       placePicker();
       // 큰 화면의 팝오버는 뒤를 막으므로 그 뒤의 주석 툴팁도 닫는다. 남겨 두면 Esc가 팝오버보다 가려진 툴팁을 먼저 닫는다(app.js). 제목 단추를
       // 누르는 것이 툴팁 바깥을 누르는 것이라 대개 이미 닫혀 있지만, 그 처리(citations.js)는 HTML 요소를 누른 것만 보므로 여기서도 닫아 둔다
-      if (!large.matches) pushScreen(true);
-      else dropNoteTooltip();
+      if (!large.matches) window.appDropPanel.push(panel);
+      else window.appCitations?.hideNoteTooltip();
       requestAnimationFrame(() => {
         if (overlay.isOpen) focusInPicker(pickerFocusTarget());
       });
@@ -1260,32 +1153,24 @@ function ensurePicker() {
     // 다른 화면으로 가면(라우터가 닫으면) 판을 바로 숨기지 않고 새 화면 위에서 접혀 올라가게 한다. 새 화면은 밀려나지 않은 제자리에 바로 그린다
     // (사용자 결정 2026-11-28). 판이 열려 있었든 접히는 중이었든 라우터가 이것을 부른다. 화면이 올라가는 움직임을 끝으로 보내지 않으면 새 화면이
     // 아래에서 올라온다. 판의 링크를 눌러 떠날 때는 판의 처리기가 먼저 닫고(아래) 같은 누름에서 라우터가 이것을 부른다
-    onNavigateAway: settlePush,
+    onNavigateAway: window.appDropPanel.settle,
     closeTransition: (p, finalizeHide) => {
       if (layoutSwitching || large.matches || reduceMotion.matches) {
         finalizeHide();
-        clearPickerPlace(p);
+        window.appDropPanel.clearPlace(p);
         return;
       }
-      p.classList.add("cal-picker-closing");
-      // 밀려난 화면도 함께 올라간다. 판이 숨거나 다른 화면으로 가면 `settlePush`가 정리한다
-      pushScreen(false);
-      /** @param {Event} [e] */
-      const done = (e) => {
-        // 안의 머리와 칸이 올라가는 움직임(cal-picker-slide-out)의 끝도 판으로 올라온다. 판 자신의 움직임이 끝날 때 숨긴다
-        if (e instanceof Event && e.target !== p) return;
-        cancelClosing();
+      // 밀려난 화면도 함께 올라간다. 판이 숨거나 다른 화면으로 가면 drop-panel.js `settle`이 정리한다
+      cancelClosing = window.appDropPanel.foldUp(p, "drop-closing", () => {
+        cancelClosing = null;
         finalizeHide();
-      };
-      closeDone = done;
-      p.addEventListener("animationend", done);
-      closeTimer = setTimeout(done, 350);
+      });
     },
   });
 
-  new MutationObserver(() => {
-    if (panel.hidden) settlePush();
-  }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+  // 판이 숨으면 화면을 제자리에 둔다. 판을 바꾸거나 달을 옮기거나 목록을 스크롤해 주 수가 다른 달로 넘어가 달력의 높이가 바뀌면, 밀려난 화면은
+  // 달력이 펼쳐질 때와 같은 움직임으로 따라간다(drop-panel.js `track`, 사용자 결정 2026-11-28)
+  window.appDropPanel.track(panel, () => overlay.isOpen);
   // 작은 화면에서 달력이 열린 채 상단 바를 다시 그리면 머리가 옛 줄과 함께 문서에서 빠진다. 날짜 줄은 그린 뒤 머리를 다시 넣지만
   // (`adoptPickerTrigger`), 받은 설정으로 다시 그린 화면이 실패 화면이면 그 줄이 없다. 상단 바의 내용이 바뀔 때마다 머리의 자리를 다시 정해, 새 줄에 넣거나
   // 판 안으로 돌려놓는다(코드 리뷰 2026-11-29). 이미 제자리면 아무것도 하지 않는다
@@ -1294,20 +1179,6 @@ function ensurePicker() {
     new MutationObserver(() => {
       if (overlay.isOpen && !large.matches) mountPickerHead();
     }).observe(titleRow, { childList: true });
-  }
-  // 판을 바꾸거나 달을 옮기거나 목록을 스크롤해 주 수가 다른 달로 넘어가 달력의 높이가 바뀌면, 밀려난 화면은 달력이 펼쳐질 때와 같은 움직임으로
-  // 따라간다(CSS `html.cal-drop`의 전환, 사용자 결정 2026-11-28). 전에는 움직임 없이 한 주의 높이만큼 튀었다. 달력이 줄어 화면이 올라가는 동안
-  // 달력과 화면 사이는 화면과 같이 움직이는 바탕(`.cal-picker-backing`, 높이는 새 길이)이 덮는다
-  if (typeof ResizeObserver === "function") {
-    new ResizeObserver(() => {
-      const root = document.documentElement;
-      if (!overlay.isOpen || !root.classList.contains("cal-drop")) return;
-      // 1px이 안 되는 차이도 따라간다. 화면의 위 끝이 달력의 아래 끝에서 떨어지면 그 틈이 비친다
-      const h = dropLength(panel);
-      if (Math.abs(h - (parseFloat(root.style.getPropertyValue(DROP_HEIGHT_VAR)) || 0)) < 0.01) return;
-      root.style.setProperty(DROP_HEIGHT_VAR, `${h}px`);
-      dropNoteTooltip();
-    }).observe(panel);
   }
   // 마지막 입력을 적어 둔다. 닫은 뒤 제목 단추의 포커스 테두리는 연 입력이 아니라 이것으로 정한다(`focusInPicker`)
   document.addEventListener("pointerdown", () => { if (overlay.isOpen && pickerState) pickerState.pointer = true; }, true);
@@ -1381,7 +1252,7 @@ function ensurePicker() {
       if (overlay.isOpen && large.matches) placePicker();
     }).observe(searchBar);
   }
-  picker = { panel, backing, head, steps, title, heading, prev, next, body, overlay };
+  picker = { panel, head, steps, title, heading, prev, next, body, overlay };
   return picker;
 }
 
@@ -1961,11 +1832,6 @@ function listSnapStops(root) {
     }
   }
   return { stops: stops.map((s) => Math.min(Math.max(s, 0), max)), line, max };
-}
-
-/** 작은 화면의 달력이 목록을 밀어 내거나 되돌리는 중인가. 그동안은 `pushedBy`가 중간값이다. */
-function pushMoving() {
-  return ($app.getAnimations?.() ?? []).some((a) => "transitionProperty" in a && a.playState === "running");
 }
 
 /** 지금 목록의 이어 붙이기를 멈춘다 — 목록을 다시 그리거나 월간으로 갈 때. @type {(() => void) | null} */

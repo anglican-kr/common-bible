@@ -489,6 +489,52 @@ def test_chapter_picker_opens_and_navigates(browser):
         ctx.close()
 
 
+
+def test_chapter_picker_drops_below_bar_on_phone(browser):
+    """작은 화면의 장 고르기 판은 상단 바 바로 아래로 화면 폭에 내려와 본문을 밀어 내고, 장을 고르면 새 장이 제자리에 그려진 채 접혀 올라간다
+    (ADR-062 §6). 판이 열린 동안 본문을 눌러도 닫히지 않고, 제목을 다시 누르면 닫힌다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, is_mobile=True, has_touch=True)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/gen/1")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.locator(".title-picker-btn").click()
+        page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
+        page.wait_for_timeout(400)
+        box = page.evaluate("""() => {
+            const p = document.querySelector('.chapter-popover').getBoundingClientRect();
+            const bar = document.getElementById('sticky-group').getBoundingClientRect();
+            const shift = new DOMMatrixReadOnly(getComputedStyle(document.getElementById('app')).transform).m42;
+            return { top: p.top, barBottom: bar.bottom, left: p.left, width: p.width, vw: innerWidth, bottom: p.bottom, shift,
+                     pushed: document.documentElement.classList.contains('drop-push'),
+                     inTitle: !!document.querySelector('#page-title .chapter-popover') }; }""")
+        assert not box["inTitle"]
+        assert abs(box["top"] - box["barBottom"]) < 1
+        assert box["left"] == 0 and box["width"] == box["vw"]
+        assert box["pushed"]
+        # 본문의 위 끝이 판의 아래 끝(구분선 1px 안쪽)까지 밀려났다
+        assert abs(box["barBottom"] + box["shift"] - (box["bottom"] - 1)) < 1
+
+        # 밀려난 본문을 눌러도 닫히지 않는다
+        page.mouse.click(box["vw"] / 2, box["bottom"] + 40)
+        assert page.locator(".chapter-popover").is_visible()
+
+        # 제목을 다시 누르면 접혀 올라가고 본문이 제자리로 온다
+        page.locator(".title-picker-btn").click()
+        page.wait_for_selector(".chapter-popover", state="hidden", timeout=2_000)
+        page.wait_for_function("() => getComputedStyle(document.getElementById('app')).transform === 'none'", timeout=2_000)
+
+        # 장을 고르면 그 장으로 가고, 새 장은 밀려나지 않은 자리에 그린다
+        page.locator(".title-picker-btn").click()
+        page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
+        page.locator(".chapter-popover .popover-item[href='/gen/5']").click()
+        page.wait_for_function("() => location.pathname === '/gen/5'", timeout=5_000)
+        assert not page.evaluate("document.documentElement.classList.contains('drop-push')")
+        page.wait_for_selector(".chapter-popover", state="hidden", timeout=2_000)
+        assert page.locator(".title-picker-btn").get_attribute("aria-expanded") == "false"
+    finally:
+        ctx.close()
+
 # ── 방문 기록(known-issues §46) ─────────────────────────────────────────────
 
 # 구글 태그(gtag.js) 대신 싣는 흉내. 진짜 태그처럼 앱이 쌓은 명령(`dataLayer`)을 읽어, 방문 기록(page_view)으로 보낼 것을 `window.__pageViews`에

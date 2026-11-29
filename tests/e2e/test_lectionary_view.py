@@ -2594,7 +2594,7 @@ def test_collect_number_and_fold_keep_their_color_after_a_tap(browser, touch):
 def _picker_state(page):
     return page.evaluate("""() => {
       const p = document.querySelector('.cal-picker');
-      if (!p || p.hidden || p.classList.contains('cal-picker-closing')) return null;
+      if (!p || p.hidden || p.classList.contains('drop-closing')) return null;
       const a = document.activeElement;
       // 작은 화면에서 달력이 열린 동안 머리는 상단 바에 있다(ADR-062 §3). 날 판의 제목은 표기 셋(ADR-062 §4) 가운데 보이는 것을 읽는다
       const head = document.querySelector('.cal-picker-title:not([hidden])');
@@ -2619,8 +2619,8 @@ def test_settings_from_another_device_redraw_the_lectionary_under_the_open_calen
     page.evaluate("() => { localStorage.setItem('bible-lectionary-alt-show', '1'); window.redrawIfSyncedSettingsChanged(); }")
     page.wait_for_function("() => !window.__mark.isConnected && document.querySelector('#page-title button.title-view-btn')")
     page.wait_for_timeout(400)
-    assert page.evaluate("""() => { const p = document.querySelector('.cal-picker'); return !p.hidden && !p.classList.contains('cal-picker-closing'); }""")
-    assert page.evaluate("document.documentElement.classList.contains('cal-drop')")
+    assert page.evaluate("""() => { const p = document.querySelector('.cal-picker'); return !p.hidden && !p.classList.contains('drop-closing'); }""")
+    assert page.evaluate("document.documentElement.classList.contains('drop-push')")
     assert page.get_attribute(btn, "aria-expanded") == "true"
     # 달력의 머리는 다시 그린 상단 바에 그대로 있다(ADR-062 §3)
     assert page.evaluate("""() => { const bar = document.getElementById('page-title');
@@ -2769,7 +2769,7 @@ def test_title_date_opens_the_picker_as_a_popover_on_desktop(desktop_context):
         return { gap: p.top - t.bottom, mid: (p.left + p.right) / 2 - (t.left + t.right) / 2 }; }""", btn)
     assert 0 < box["gap"] <= 12 and abs(box["mid"]) <= 1, box
     # 팝오버는 뒤를 막고 화면을 밀어 내지 않는다
-    assert page.evaluate("""() => [getComputedStyle(document.getElementById('app')).transform, getComputedStyle(document.querySelector('.cal-picker-backing')).display,
+    assert page.evaluate("""() => [getComputedStyle(document.getElementById('app')).transform, getComputedStyle(document.querySelector('.drop-backing')).display,
         document.getElementById('app').inert, document.querySelector('.cal-picker').getAttribute('aria-modal')]""") == ["none", "none", True, "true"]
     page.keyboard.press("Escape")
     page.wait_for_timeout(200)
