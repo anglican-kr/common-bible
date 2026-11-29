@@ -1,4 +1,5 @@
 ---
+pr: 694
 date: 2026-11-29
 branch: feat/chapter-drop-panel
 title: "feat: 작은 화면의 장 고르기를 상단 바 아래로 내려오는 판으로"
