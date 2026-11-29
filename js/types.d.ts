@@ -1091,6 +1091,22 @@ export interface OverlayController {
   readonly isOpen: boolean;
 }
 
+// 상단 바 아래로 내려오는 판(drop-panel.js, ADR-058 §3, ADR-062 §6). 작은 화면의 달력과 장 고르기 판이 함께 쓴다.
+export interface AppDropPanel {
+  POPOVER_GAP: number;
+  mount: (panel: HTMLElement) => void;
+  place: (panel: HTMLElement, trigger: HTMLElement | null, maxHeight?: number) => void;
+  clearPlace: (panel: HTMLElement) => void;
+  dropLength: (panel: HTMLElement) => number;
+  pushedBy: () => number;
+  pushMoving: () => boolean;
+  finishPushMotion: () => void;
+  push: (panel: HTMLElement | null) => void;
+  settle: () => void;
+  track: (panel: HTMLElement, isOpen: () => boolean) => void;
+  foldUp: (panel: HTMLElement, closingClass: string, finalizeHide: () => void) => () => void;
+}
+
 export interface AppOverlay {
   createOverlay: (opts: OverlayOptions) => OverlayController;
   // Dismiss every currently-open overlay (route() calls this on navigation).
@@ -1433,6 +1449,7 @@ declare global {
     // App-layer module facades (ADR-018, see docs/archive/design/app-modularization.md).
     appHelpers: AppHelpers;
     appOverlay: AppOverlay;
+    appDropPanel: AppDropPanel;
     appStorage: AppStorage;
     appSettings: AppSettings;
     appBookmark: AppBookmark;

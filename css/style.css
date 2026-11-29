@@ -1480,64 +1480,66 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
 }
 .lect-date > .cal-title-btn::after { content: none; }
 
-/* 내려오는 달력: 상단 바의 아래 끝에서 시작해 높이는 내용만큼이다. 자리(top)와 높이 제한(max-height)은 calendar.js `placePicker`가 상단 바를 재어
-   준다. 뒤를 어둡게 가리지 않고, 그 아래의 화면(#app)을 달력 맨 아래 구분선의 위 끝까지 밀어 낸다(ADR-058 §3, 사용자 결정 2026-11-28). 상단 바와
-   달력이 맨 위 층이고 밀려난 화면이 그 아래 층이다. 밀어 낸 길이(--cal-drop-h)는 calendar.js `dropLength`가 달력을 재어 준다. 옮기기(transform)라 문서의 배치와 스크롤
+/* 내려오는 판(작은 화면의 월간 달력과 장 고르기 판, ADR-062 §6): 상단 바의 아래 끝에서 시작해 높이는 내용만큼이다. 자리(top)와 높이 제한(max-height)은
+   drop-panel.js `place`가 상단 바를 재어 준다. 뒤를 어둡게 가리지 않고, 그 아래의 화면(#app)을 달력 맨 아래 구분선의 위 끝까지 밀어 낸다(ADR-058 §3, 사용자 결정 2026-11-28). 상단 바와
+   달력이 맨 위 층이고 밀려난 화면이 그 아래 층이다. 밀어 낸 길이(--drop-h)는 drop-panel.js `dropLength`가 판을 재어 준다. 옮기기(transform)라 문서의 배치와 스크롤
    값은 그대로이고, 움직임은 달력이 펼쳐지고 접히는 것과 같은 시간과 속도다. 화면을 옮기면 상단 바에 가려져 있던 줄이 상단 바 아래로 나오는데, 달력과
-   그 뒤의 바탕(.cal-picker-backing)이 덮는다. 바탕은 화면과 같은 옮기기로 움직여, 쉴 때는 상단 바 뒤에 있고 아래 끝이 늘 밀려난 화면의 위 끝에 있다.
+   그 뒤의 바탕(.drop-backing)이 덮는다. 바탕은 화면과 같은 옮기기로 움직여, 쉴 때는 상단 바 뒤에 있고 아래 끝이 늘 밀려난 화면의 위 끝에 있다.
    좁은 판의 양옆(가로 화면)과 판의 자르기보다 화면의 옮기기가 앞서는 프레임(아이폰 Safari, pitfalls §44)에 그 줄이 비치지 않는다. 달력의 아래
    모서리는 둥글리지 않고 그림자도 두지 않는다. 상단 바와 달력이 한 층이고 그 아래에 밀려난 화면이 맞닿기 때문이다(사용자 결정 2026-11-28). */
-.cal-picker-backing {
+.drop-backing {
   position: fixed;
   left: 0;
   right: 0;
   /* 화면(#app) 위, 상단 바(#sticky-group, 20) 아래 */
   z-index: 19;
-  height: var(--cal-drop-h, 0px);
-  margin-top: calc(-1 * var(--cal-drop-h, 0px));
+  height: var(--drop-h, 0px);
+  margin-top: calc(-1 * var(--drop-h, 0px));
   background: var(--bg);
   pointer-events: none;
 }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   main#app,
-  .cal-picker-backing { transition: transform var(--duration-base) ease-in; }
-  html.cal-drop main#app,
-  html.cal-drop .cal-picker-backing {
-    transform: translateY(var(--cal-drop-h, 0px));
+  .drop-backing { transition: transform var(--duration-base) ease-in; }
+  html.drop-push main#app,
+  html.drop-push .drop-backing {
+    transform: translateY(var(--drop-h, 0px));
     transition-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   }
-  /* 키보드로 옮긴 포커스가 화면 아래로 밀려난 자리나 달력에 가려진 자리에 가지 않게 한다. 밀려난 화면의 줄은 화면에서 밀어 낸 길이(--cal-drop-h)만큼 아래에 있다.
+  /* 키보드로 옮긴 포커스가 화면 아래로 밀려난 자리나 달력에 가려진 자리에 가지 않게 한다. 밀려난 화면의 줄은 화면에서 밀어 낸 길이(--drop-h)만큼 아래에 있다.
      위쪽 여백은 포커스가 밀려난 화면(#app) 안에 있을 때만 늘린다. 상단 바의 단추는 여백 안에 있어, 그 단추로 포커스가 가면 브라우저가 단추를
      가려진 것으로 보고 늘린 만큼 페이지를 스크롤했다(known-issues §56, 코드 리뷰 2026-11-28) */
-  html.cal-drop { scroll-padding-bottom: var(--cal-drop-h, 0px); }
-  html.cal-drop:has(main#app:focus-within) { scroll-padding-top: calc(var(--top-bar-h, 0px) + var(--cal-drop-h, 0px)); }
-  html.cal-drop:has(main#app:focus-within):has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week-h) + 8px + var(--cal-drop-h, 0px)); }
+  html.drop-push { scroll-padding-bottom: var(--drop-h, 0px); }
+  html.drop-push:has(main#app:focus-within) { scroll-padding-top: calc(var(--top-bar-h, 0px) + var(--drop-h, 0px)); }
+  html.drop-push:has(main#app:focus-within):has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week-h) + 8px + var(--drop-h, 0px)); }
 }
 .cal-picker[hidden],
 .cal-picker-title[hidden] { display: none; }
-.cal-picker {
+.drop-panel {
   position: fixed;
   left: 0;
   right: 0;
+  z-index: 71;
+  background: var(--bg);
+  border-radius: 0;
+}
+.cal-picker {
   margin-inline: auto;
   max-width: var(--max-width);
-  z-index: 71;
   padding: var(--space-1) max(var(--space-3), env(safe-area-inset-right)) var(--space-3) max(var(--space-3), env(safe-area-inset-left));
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   font-size: var(--font-base);
   line-height: var(--leading-snug);
   color: var(--text);
-  background: var(--bg);
-  border-radius: 0;
   /* 화면이 낮으면(휴대폰을 가로로 든 때) 판을 화면 안에 두고 판의 칸만 스크롤한다 */
   display: flex;
   flex-direction: column;
 }
-/* 작은 화면의 달력과 밀려난 화면 사이의 구분선. 상단 바 아래의 선(#app-header::after)처럼 양 끝으로 갈수록 투명해진다(ADR-058 §3, 사용자 결정
-   2026-11-28). 그림자가 아니라 달력의 맨 아래 1px 안에 그린 선이고, 밀려난 화면의 위 끝은 이 선 밑에 들어간다(calendar.js `dropLength`, pitfalls
+/* 작은 화면의 판과 밀려난 화면 사이의 구분선. 상단 바 아래의 선(#app-header::after)처럼 양 끝으로 갈수록 투명해진다(ADR-058 §3, 사용자 결정
+   2026-11-28). 그림자가 아니라 달력의 맨 아래 1px 안에 그린 선이고, 밀려난 화면의 위 끝은 이 선 밑에 들어간다(drop-panel.js `dropLength`, pitfalls
    §45). 판의 자르기 안에 있어 다 펼쳐질 때 나타나고 접히기 시작하면 사라진다. 큰 화면의 팝오버는 테두리가 있어 긋지 않는다 */
 @media not all and (min-width: 700px) and (min-height: 600px) {
-  .cal-picker::after {
+  .drop-panel::after {
     content: "";
     position: absolute;
     left: 0;
@@ -1563,32 +1565,32 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
    판째로 옮기면서(transform) 위쪽을 같은 만큼 잘라 위 끝을 맞추던 때는, 아이폰 Safari가 옮기기는 합성 스레드에서, 자르기는 메인 스레드에서 움직여 한두
    프레임 어긋났다. 어긋난 만큼 판과 상단 바 사이에 뒤 가림이 비쳐, 열 때 어두운 선이 생겼다가 얇아지며 사라졌다(사용자 보고 2026-11-28). 이제 위 끝을
    정하는 값은 움직이지 않으므로 두 움직임이 어긋나도 틈이 생기지 않는다 */
-@keyframes cal-picker-in-down {
+@keyframes drop-panel-in-down {
   from { clip-path: inset(0 0 100% 0); }
   to { clip-path: inset(0); }
 }
-@keyframes cal-picker-out-up {
+@keyframes drop-panel-out-up {
   from { clip-path: inset(0); }
   to { clip-path: inset(0 0 100% 0); }
 }
-@keyframes cal-picker-slide-in {
+@keyframes drop-panel-slide-in {
   from { transform: translateY(-16px); }
 }
-@keyframes cal-picker-slide-out {
+@keyframes drop-panel-slide-out {
   to { transform: translateY(-16px); }
 }
-.cal-picker:not([hidden]):not(.cal-picker-closing) {
-  animation: cal-picker-in-down var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) backwards;
+.drop-panel:not([hidden]):not(.drop-closing) {
+  animation: drop-panel-in-down var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) backwards;
 }
-.cal-picker:not([hidden]):not(.cal-picker-closing) > * {
-  animation: cal-picker-slide-in var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) backwards;
+.drop-panel:not([hidden]):not(.drop-closing) > * {
+  animation: drop-panel-slide-in var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) backwards;
 }
-.cal-picker.cal-picker-closing {
-  animation: cal-picker-out-up var(--duration-base) ease-in both;
+.drop-panel.drop-closing {
+  animation: drop-panel-out-up var(--duration-base) ease-in both;
   pointer-events: none;
 }
-.cal-picker.cal-picker-closing > * {
-  animation: cal-picker-slide-out var(--duration-base) ease-in both;
+.drop-panel.drop-closing > * {
+  animation: drop-panel-slide-out var(--duration-base) ease-in both;
 }
 /* 바텀 시트와 사이드 패널의 「닫기」 글자 단추. 인용 시트, 북마크 패널, 책 고르기 시트가 같이 쓰고 자리는 머리의 오른쪽 끝이다
    (DESIGN.md 「시트 vs 모달」, 사용자 결정 2026-11-17). 글자 크기와 색, 최소 크기(44px)가 모두 같다. 모달은 ×를 그대로 둔다. */
@@ -1806,32 +1808,34 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 }
 
 /* 마우스를 쓰는 넓은 화면: 제목 아래 팝오버(장 고르기 팝오버 .chapter-popover와 같은 반경, 그림자, 테두리). 다른 시트는 이 조건에서 오른쪽
-   패널로 바뀌지만, 이 판은 작아서 팝오버로 둔다(DESIGN.md §6). 자리(top, left)는 calendar.js placePicker가 제목 단추로 잰다. */
+   패널로 바뀌지만, 이 판은 작아서 팝오버로 둔다(DESIGN.md §6). 자리(top, left)는 drop-panel.js `place`가 제목 단추로 잰다. 장 고르기 판도 큰 화면에서는 같은 팝오버다. */
 @media (min-width: 700px) and (min-height: 600px) {
-  .cal-picker-backing { display: none; }
-  .cal-picker {
+  .drop-backing { display: none; }
+  .drop-panel {
     right: auto;
     bottom: auto;
-    width: 22rem;
     max-width: calc(100vw - 16px);
     margin: 0;
-    padding: var(--space-2) var(--space-3) var(--space-3);
     transform: translateX(-50%);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-2);
   }
-  .cal-picker:not([hidden]):not(.cal-picker-closing),
-  .cal-picker:not([hidden]):not(.cal-picker-closing) > * { animation: none; }
+  .cal-picker {
+    width: 22rem;
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+  .drop-panel:not([hidden]):not(.drop-closing),
+  .drop-panel:not([hidden]):not(.drop-closing) > * { animation: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cal-picker:not([hidden]):not(.cal-picker-closing),
-  .cal-picker:not([hidden]):not(.cal-picker-closing) > *,
-  .cal-picker.cal-picker-closing,
-  .cal-picker.cal-picker-closing > * { animation: none; }
+  .drop-panel:not([hidden]):not(.drop-closing),
+  .drop-panel:not([hidden]):not(.drop-closing) > *,
+  .drop-panel.drop-closing,
+  .drop-panel.drop-closing > * { animation: none; }
   main#app,
-  .cal-picker-backing { transition: none; }
+  .drop-backing { transition: none; }
 }
 
 /* In-page search input (mirrors the header #search-bar, used in #app). */
@@ -2610,26 +2614,35 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   }
 }
 
+/* 장 고르기 판(ADR-062 §6). 작은 화면에서는 상단 바 아래로 화면 폭의 판이 내려오고 본문을 밀어 낸다(.drop-panel, 내려오는 달력과 같다). 큰 화면에서는
+   제목 아래의 팝오버다. 자리와 높이 제한은 drop-panel.js `place`가 잰다. 장 목록 화면과 같이 카드(--bg-card)가 판의 바탕(--bg) 위에서 도드라진다.
+   판이 제목 칸 밖에 있어 글꼴은 본문의 것을 물려받으므로 달력의 판과 같이 정해 둔다 */
 .chapter-popover {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 20;
-  /* 장 목록 화면과 동일한 figure/ground: 카드(--bg-card)가 격자 배경(--bg) 위에서 도드라지도록 */
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-2);
-  padding: var(--space-2);
-  margin-top: var(--space-2);
-  max-height: 60vh;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  margin-inline: auto;
+  max-width: var(--max-width);
+  padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right)) var(--space-3) max(var(--space-3), env(safe-area-inset-left));
+  /* 판이 아니라 안의 격자가 스크롤한다. 판이 스크롤하면 판 맨 아래의 구분선(.drop-panel::after)이 내용과 함께 올라가 판의 아래 끝에 남지 않는다 */
+  display: flex;
+  flex-direction: column;
+}
+.chapter-popover[hidden] { display: none; }
+/* 칸의 포커스 테두리가 스크롤 상자에 잘리지 않게 안쪽 여백을 두고, 같은 크기의 바깥 여백을 음수로 두어 자리는 그대로 둔다(.cal-picker-body와 같다).
+   views.js가 지금 장을 가운데에 두려고 칸의 offsetTop을 격자 기준으로 재므로 격자가 위치 기준(position: relative)이다 */
+.chapter-popover > .popover-grid {
+  position: relative;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* 화면보다 넓지 않게 — 너비 320px에 글자 크기 24이면 15rem이 360px라 양옆이 잘렸다(2026-11-19). 제목이 화면 가운데에
-     있으므로 가운데 맞춘 목록도 화면 안에 있다. */
-  min-width: min(15rem, calc(100vw - 2 * var(--space-4)));
-  max-width: calc(100vw - 2 * var(--space-4));
+  padding: 4px;
+  margin: -4px;
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  .chapter-popover {
+    /* 화면보다 넓지 않게 — 너비 320px에 글자 크기 24이면 15rem이 360px라 양옆이 잘렸다(2026-11-19) */
+    width: min(15rem, calc(100vw - 2 * var(--space-4)));
+    padding: var(--space-2);
+  }
 }
 
 /* 장 목록 화면(.chapter-grid)과 동일한 카드 격자 언어를 공유 — 셀 크기만 팝오버 폭에 맞춤 */
@@ -2646,9 +2659,8 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   justify-content: center;
   aspect-ratio: 1;
   font-size: var(--font-base);
-  /* Reset the bold inherited from the #page-title <h1> (font-weight 700) — the
-     장 picker shares the .chapter-grid card look, where numbers read at normal
-     weight. The current chapter is set apart by the filled accent + ring, not weight. */
+  /* Numbers read at normal weight, as on the .chapter-grid cards. The current chapter is set apart by the filled
+     accent + ring, not weight. */
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   text-decoration: none;
@@ -6276,7 +6288,7 @@ html.cite-sheet-open {
      where the chapter picker hangs from the title (it would be clipped; those titles have a short form) and not
      the date row (its focus rings would be clipped; fitTopBar makes room for it). The padding keeps the focus
      rings of the buttons inside the clip. */
-  #page-title:not(:has(> .chapter-popover, > .lect-bar-mid)) {
+  #page-title:not(:has(> .title-picker-btn:not(.cal-title-btn), > .lect-bar-mid)) {
     overflow: hidden;
     text-overflow: ellipsis;
     padding: 3px var(--space-1);
@@ -6370,8 +6382,6 @@ html.cite-sheet-open {
      채 두 줄로 꺾이지 않는다(폭 250-310px에 글자 22-24px에서 25px 어긋났다). 그림 사이의 틈은 단추 상자의 안쪽에 있다 */
   #page-title:has(> .title-bookmark-btn:not(.has-bookmark, .is-list)) { padding-inline-end: calc(var(--icon-btn-touch) - var(--bar-icon-shift-sm)); }
   #page-title:has(> .title-actions) { padding-inline-end: calc(var(--icon-btn-touch) * 2 + var(--space-1) - var(--bar-icon-shift-sm)); }
-  /* 장 고르기는 제목 아래 왼쪽에 맞춘다 */
-  .chapter-popover { left: 0; transform: none; }
 
   /* 캘린더와 전례독서(ADR-062 §2): 왼쪽 칸이 남는 폭을 다 쓰고 단추 칸은 오른쪽 끝이다. 글자 칸의 폭은 고정하지 않는다. 단추가 늘 같은 자리다 */
   #page-title:has(> .lect-bar-title) {
@@ -6396,7 +6406,7 @@ html.cite-sheet-open {
   /* 판 안의 머리 줄은 머리가 상단 바로 갔으면 비어 감춘다. 열린 채 상단 바가 날짜 줄이 아닌 화면(실패 화면)으로 바뀌면 머리가 판으로 돌아와 보인다.
      닫을 때도 머리가 판으로 돌아오지만(`mountPickerHead`), 접혀 올라가는 동안에는 감춘다 */
   .cal-picker-head:not(:has(.cal-picker-step)),
-  .cal-picker.cal-picker-closing .cal-picker-head { display: none; }
+  .cal-picker.drop-closing .cal-picker-head { display: none; }
   .lect-bar-title > .cal-picker-title {
     padding: 0;
     font-size: inherit;

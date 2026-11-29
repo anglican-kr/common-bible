@@ -2045,7 +2045,7 @@ def _picker(page):
     상단 바에 있다(ADR-062 §3). 날 판의 제목은 표기 셋(ADR-062 §4) 가운데 보이는 것을 읽는다."""
     return page.evaluate("""() => {
       const p = document.querySelector('.cal-picker');
-      if (!p || p.hidden || p.classList.contains('cal-picker-closing')) return null;
+      if (!p || p.hidden || p.classList.contains('drop-closing')) return null;
       const name = (n) => n && (n.getAttribute('href') || n.textContent);
       const steps = document.querySelectorAll('.cal-picker-step');
       const head = document.querySelector('.cal-picker-title:not([hidden])');
@@ -2192,7 +2192,7 @@ def _freeze_today(page):
 
 def _under_calendar(page, date):
     """그 날짜의 줄 위쪽과, 내려온 달력 맨 아래 구분선의 위 끝에 고정된 주간 라벨의 높이를 더한 자리의 거리. 달력이 목록을 밀어 내면 맨 위 줄은 달력
-    바로 아래다. 목록의 위 끝은 구분선 밑에 들어간다(calendar.js `dropLength`)."""
+    바로 아래다. 목록의 위 끝은 구분선 밑에 들어간다(drop-panel.js `dropLength`)."""
     return page.evaluate("""d => { const p = document.querySelector('.cal-picker');
         return document.querySelector(`li[data-date="${d}"]`).getBoundingClientRect().top
             - (p.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(p, '::after').height) || 0)
@@ -2242,8 +2242,8 @@ def test_list_icon_drops_the_month_calendar_and_pushes_the_list_below_it(mobile_
     assert page.locator(".cal-picker table caption").inner_text() == "2027년 2월"
     # 문서의 차례가 상단 바, 달력, 화면이라 Tab이 그 차례로 간다
     assert page.evaluate("""() => { const p = document.querySelector('.cal-picker');
-        return p.previousElementSibling.matches('.cal-picker-backing') && p.nextElementSibling.matches('main#app')
-            && document.getElementById('sticky-group').nextElementSibling.matches('.cal-picker-backing'); }""")
+        return p.previousElementSibling.matches('.drop-backing') && p.nextElementSibling.matches('main#app')
+            && document.getElementById('sticky-group').nextElementSibling.matches('.drop-backing'); }""")
 
 
 def test_the_stuck_week_label_tucks_under_the_divider_without_a_gap(mobile_context):
@@ -2263,7 +2263,7 @@ def test_the_stuck_week_label_tucks_under_the_divider_without_a_gap(mobile_conte
         const head = document.querySelector('li[data-date="2027-03-08"]').closest('.cal-week-group').querySelector('.cal-week').getBoundingClientRect();
         return { frac: document.getElementById('sticky-group').getBoundingClientRect().bottom % 1,
                  head: head.top - (p.getBoundingClientRect().bottom - line),
-                 backing: document.querySelector('.cal-picker-backing').getBoundingClientRect().bottom - head.top }; }"""
+                 backing: document.querySelector('.drop-backing').getBoundingClientRect().bottom - head.top }; }"""
     state = page.evaluate(measure)
     assert 0.1 < state["frac"] < 0.9, state
     assert abs(state["head"]) < 0.01 and abs(state["backing"]) < 0.01, state
@@ -2276,7 +2276,7 @@ def test_the_stuck_week_label_tucks_under_the_divider_without_a_gap(mobile_conte
     assert abs(moved["head"]) < 0.01 and abs(moved["backing"]) < 0.01, moved
     _press(page, "#page-title button.cal-picker-title")   # 날 판(다섯 주)에서 달 판(세 줄)으로 줄어든다. 머리는 상단 바에 있다
     page.wait_for_timeout(60)
-    gap = page.evaluate("""() => { const app = document.getElementById('app'); const back = document.querySelector('.cal-picker-backing');
+    gap = page.evaluate("""() => { const app = document.getElementById('app'); const back = document.querySelector('.drop-backing');
         const push = [...app.getAnimations(), ...back.getAnimations()]; push.forEach(a => a.pause());
         const out = { pushes: push.length, gap: back.getBoundingClientRect().bottom - (document.getElementById('sticky-group').getBoundingClientRect().bottom
             + new DOMMatrixReadOnly(getComputedStyle(app).transform).m42) };
@@ -2338,7 +2338,7 @@ def test_a_day_tapped_while_the_calendar_still_unfolds_comes_to_the_top(mobile_c
     page.wait_for_selector(".cal-picker:not([hidden])")
     page.wait_for_timeout(60)   # 펼치는 움직임(250ms)의 앞부분
     moving = page.evaluate("""() => new DOMMatrixReadOnly(getComputedStyle(document.getElementById('app')).transform).m42
-        < parseFloat(document.documentElement.style.getPropertyValue('--cal-drop-h')) - 1""")
+        < parseFloat(document.documentElement.style.getPropertyValue('--drop-h')) - 1""")
     page.evaluate("() => document.querySelector(\".cal-picker a[href='/calendar/list/2027-02-17']\").click()")
     page.wait_for_timeout(700)
     assert moving   # 누른 때 화면은 아직 밀려나는 중이었다
@@ -2362,7 +2362,7 @@ def test_settings_from_another_device_redraw_the_list_under_the_open_calendar(mo
     page.wait_for_timeout(400)
     state = _picker(page)
     assert state is not None and state["current"] == "/calendar/list/2027-02-10" and state["expanded"] == "true", state
-    assert page.evaluate("document.documentElement.classList.contains('cal-drop')")
+    assert page.evaluate("document.documentElement.classList.contains('drop-push')")
     assert abs(_under_calendar(page, "2027-02-10")) <= 2
     assert page.url == f"{BASE}/calendar/list/2027-02-10"
     # 받은 설정이 그날의 색을 바꿨을 수 있어 열린 달력도 다시 그리고, 포커스는 같은 날에 둔다(코드 리뷰 2026-11-28)
@@ -2430,7 +2430,7 @@ def test_the_dropped_calendar_follows_the_list_scrolled_below_it(mobile_context)
     page.wait_for_selector(".lect-head")
     assert_calendar_folds_over_the_new_screen(page, row["href"])
     assert _picker(page) is None
-    assert page.evaluate("[getComputedStyle(document.getElementById('app')).transform, document.documentElement.classList.contains('cal-drop')]") == ["none", False]
+    assert page.evaluate("[getComputedStyle(document.getElementById('app')).transform, document.documentElement.classList.contains('drop-push')]") == ["none", False]
 
 
 def test_leaving_while_the_calendar_folds_up_draws_the_new_screen_in_place(mobile_context):
@@ -2537,7 +2537,7 @@ def test_month_title_opens_the_month_picker_as_a_popover_and_goes_to_the_month(d
         return { gap: p.top - t.bottom, mid: (p.left + p.right) / 2 - (t.left + t.right) / 2 }; }""")
     assert 0 < box["gap"] <= 12 and abs(box["mid"]) <= 1, box
     # 팝오버는 뒤를 막고 화면을 밀어 내지 않는다
-    assert page.evaluate("""() => [getComputedStyle(document.getElementById('app')).transform, getComputedStyle(document.querySelector('.cal-picker-backing')).display,
+    assert page.evaluate("""() => [getComputedStyle(document.getElementById('app')).transform, getComputedStyle(document.querySelector('.drop-backing')).display,
         document.getElementById('app').inert, document.querySelector('.cal-picker').getAttribute('aria-modal')]""") == ["none", "none", True, "true"]
     # 팝오버는 테두리가 있어 작은 화면 달력의 구분선을 긋지 않는다
     assert page.evaluate("getComputedStyle(document.querySelector('.cal-picker'), '::after').content") == "none"
@@ -2601,7 +2601,7 @@ def test_dropped_calendar_slides_down_and_up_unless_motion_is_reduced(mobile_con
     names = lambda: page.evaluate("""() => { const p = document.querySelector('.cal-picker');
         return [p.getAnimations().map(a => a.animationName),
                 [...p.children].filter(c => c.getClientRects().length).map(c => c.getAnimations().map(a => a.animationName).join())]; }""")
-    assert names() == [["cal-picker-in-down"], ["cal-picker-slide-in"]]
+    assert names() == [["drop-panel-in-down"], ["drop-panel-slide-in"]]
     assert page.evaluate("getComputedStyle(document.querySelector('.cal-picker-head')).display") == "none"
     # 움직이는 동안 보이는 위 끝이 상단 바의 아래 끝에 있다. 바를 덮지 않고(코드 리뷰 2026-11-26), 바와 판 사이에 틈도 없다.
     # 판은 옮기지 않아(transform 없음) 위 끝이 판의 움직임에 기대지 않는다. 아이폰 Safari는 옮기기를 자르기보다 앞서 움직여, 판째로 옮기던 때는
@@ -2620,7 +2620,7 @@ def test_dropped_calendar_slides_down_and_up_unless_motion_is_reduced(mobile_con
         assert -1 < r["gap"] <= 0.5 and not r["moved"], (t, r)
     page.wait_for_timeout(500)
     page.keyboard.press("Escape")
-    assert names() == [["cal-picker-out-up"], ["cal-picker-slide-out"]]
+    assert names() == [["drop-panel-out-up"], ["drop-panel-slide-out"]]
     for t in (0.25, 0.5, 0.75, 1):
         r = page.evaluate(visible_top, t)
         assert -1 < r["gap"] <= 0.5 and not r["moved"], (t, r)
@@ -2652,7 +2652,7 @@ def test_the_list_moves_with_the_unfolding_calendar_and_never_shows_what_was_und
     _press(page, ".cal-picker-trigger")
     page.wait_for_selector(".cal-picker:not([hidden])")
     at = """([t, lead]) => { const p = document.querySelector('.cal-picker'); const app = document.getElementById('app');
-        const back = document.querySelector('.cal-picker-backing'); const own = p.getAnimations({ subtree: true });
+        const back = document.querySelector('.drop-backing'); const own = p.getAnimations({ subtree: true });
         const push = [...app.getAnimations(), ...back.getAnimations()]; [...own, ...push].forEach(a => a.pause());
         const d = own[0].effect.getTiming().duration; own.forEach(a => { a.currentTime = d * t; });
         push.forEach(a => { a.currentTime = Math.min(d * (t + lead), d); });
@@ -2675,7 +2675,7 @@ def test_the_list_moves_with_the_unfolding_calendar_and_never_shows_what_was_und
     page.wait_for_selector(".cal-picker", state="hidden")
     page.wait_for_timeout(100)
     assert page.evaluate("""[getComputedStyle(document.getElementById('app')).transform,
-        document.querySelector('.cal-picker-backing').getBoundingClientRect().height]""") == ["none", 0]
+        document.querySelector('.drop-backing').getBoundingClientRect().height]""") == ["none", 0]
     page.emulate_media(reduced_motion="reduce")
     _press(page, ".cal-picker-trigger")
     page.wait_for_selector(".cal-picker:not([hidden])")
@@ -2834,7 +2834,7 @@ def test_picker_popover_closes_in_place_when_the_window_narrows(desktop_context)
     page.set_viewport_size({"width": 600, "height": 800})
     page.wait_for_timeout(50)
     state = page.evaluate("""() => { const p = document.querySelector('.cal-picker');
-        return { hidden: p.hidden, closing: p.classList.contains('cal-picker-closing'), top: p.style.top, left: p.style.left }; }""")
+        return { hidden: p.hidden, closing: p.classList.contains('drop-closing'), top: p.style.top, left: p.style.left }; }""")
     assert state == {"hidden": True, "closing": False, "top": "", "left": ""}, state
     page.wait_for_selector(".cal-rows", timeout=20_000)   # 월간은 작은 화면에서 목록으로 다시 그려진다
     _open_picker(page)

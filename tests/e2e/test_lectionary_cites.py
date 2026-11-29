@@ -116,7 +116,7 @@ def test_a_sheet_opened_under_the_dropped_calendar_closes_the_calendar(mobile_co
     page.evaluate("() => document.querySelector(\".lect-reading[data-slot='gospel'] .cite-chip\").click()")
     page.wait_for_selector("#cite-sheet:not([hidden])", timeout=8_000)
     page.wait_for_timeout(400)
-    assert page.evaluate("""() => { const p = document.querySelector('.cal-picker'); return [p.hidden || p.classList.contains('cal-picker-closing'),
+    assert page.evaluate("""() => { const p = document.querySelector('.cal-picker'); return [p.hidden || p.classList.contains('drop-closing'),
         document.querySelector('.cal-picker-trigger').getAttribute('aria-expanded')]; }""") == [True, "false"]
     page.keyboard.press("Escape")
     page.wait_for_function("() => document.getElementById('cite-sheet').hidden")
@@ -141,7 +141,7 @@ def test_one_escape_closes_the_note_tooltip_before_the_dropped_calendar(mobile_c
     box = anchor.bounding_box()
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.wait_for_function(NOTE_TOOLTIP_OPEN)
-    calendar_open = "() => { const p = document.querySelector('.cal-picker'); return !p.hidden && !p.classList.contains('cal-picker-closing'); }"
+    calendar_open = "() => { const p = document.querySelector('.cal-picker'); return !p.hidden && !p.classList.contains('drop-closing'); }"
     assert page.evaluate(calendar_open)
     page.keyboard.press("Escape")
     page.wait_for_timeout(300)

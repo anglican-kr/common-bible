@@ -26,7 +26,7 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
-  emptyState, scrollUnderBar, wrapQuoteRuns, holdResponsoryMarks,
+  emptyState, scrollUnderBar, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY,
 } = window.appHelpers;
 const { createOverlay } = window.appOverlay;
 const {
@@ -79,9 +79,149 @@ function setTitle(text, mobileText) {
 // ── END TITLE ──
 
 // ── BEGIN POPOVER ──
-// Exercised by tests/unit/views.test.js. setTitleWithChapterPicker
-// renders a button that toggles a popover (focus trap inside,
-// click-outside-to-close, click-on-link-to-close).
+// Exercised by tests/unit/views.test.js. setTitleWithChapterPicker renders the title button; the chapter picker it
+// toggles is one panel kept right after the top bar (ensureChapterPicker) and refilled from the current book on open.
+// 장 고르기 판(ADR-062 §6): 작은 화면에서는 상단 바 아래로 화면 폭의 판이 내려오고 본문을 판의 아래 끝까지 밀어 낸다. 내려오는 달력과 같이 뒤를
+// 막지 않고, 제목을 다시 누르거나 Esc를 누르면 접혀 올라간다(drop-panel.js). 큰 화면에서는 제목 아래의 팝오버다. 판은 제목 칸 밖에 둔다. 제목 칸은
+// 고정 위치(position: fixed)의 기준이 되고(drop-panel.js 머리 주석), 장을 옮겨 제목을 다시 그려도 판이 새 화면 위에서 접혀 올라가야 한다.
+
+/** 작은 화면의 판이 화면에서 차지하는 높이의 상한(창 높이에 대한 비율). 시편 150편의 판이 본문을 모두 밀어 내지 않게 한다. */
+const CHAPTER_DROP_MAX = 0.6;
+
+/**
+ * @typedef {{ book: BookEntry, ch: number, btn: HTMLButtonElement }} ChapterPickerTarget
+ * @typedef {{ panel: HTMLElement, overlay: { open: () => void, close: () => void, readonly isOpen: boolean },
+ *   target: ChapterPickerTarget | null }} ChapterPicker
+ */
+/** @type {ChapterPicker | null} */
+let chapterPicker = null;
+
+/**
+ * 판의 칸을 그 책의 장으로 채운다. 지금 장에는 표시를 단다.
+ * @param {HTMLElement} panel
+ * @param {BookEntry} book
+ * @param {number} currentCh
+ */
+function fillChapterPicker(panel, book, currentCh) {
+  clearNode(panel);
+  // 송가는 숫자 격자 대신 송가 이름의 목록이다(ADR-047 §2). 이름이 하나라도 있으면 이름 칸이고, 이름이 없는 번호는 숫자다.
+  const named = Object.keys(book.titles ?? {}).length > 0;
+  const grid = el("div", { className: named ? "popover-grid popover-names" : "popover-grid" });
+  if (book.has_prologue) {
+    grid.appendChild(
+      el("a", { className: "popover-item popover-prologue", href: `/${book.id}/prologue` }, "머리말")
+    );
+  }
+  for (let i = 1; i <= book.chapter_count; i++) {
+    const isCurrent = i === currentCh;
+    const item = el(
+      "a",
+      { className: isCurrent ? "popover-item current" : "popover-item", href: `/${book.id}/${i}` },
+      chapterTitle(book, i) ?? String(i)
+    );
+    if (isCurrent) item.setAttribute("aria-current", "true");
+    grid.appendChild(item);
+  }
+  panel.appendChild(grid);
+}
+
+/** 장 고르기 판을 한 번 만들어 상단 바 바로 뒤에 둔다. @returns {ChapterPicker} */
+function ensureChapterPicker() {
+  if (chapterPicker) return chapterPicker;
+  const drop = window.appDropPanel;
+  const panel = el("div", { className: "chapter-popover drop-panel", role: "listbox" });
+  panel.hidden = true;
+  drop.mount(panel);
+  // 큰 화면 레이아웃이면 팝오버다. 내려오는 달력과 같은 조건이다(helpers.js, ADR-050 §2)
+  const large = window.matchMedia(LARGE_LAYOUT_QUERY);
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let layoutSwitching = false;
+  /** 접히는 중이면 멈추는 함수(drop-panel.js `foldUp`). 움직임 중에 다시 열면 부른다. @type {(() => void) | null} */
+  let cancelFold = null;
+  const place = () => {
+    const t = picker.target;
+    drop.place(panel, t?.btn.isConnected ? t.btn : null, window.innerHeight * CHAPTER_DROP_MAX);
+  };
+  // Overlay lifecycle (hidden toggle, focus-trap, outside-click, focus restore) is owned by the shared controller
+  // (ADR-032). closeOnEsc stays off: app.js's central Escape coordinator routes Escape via window.closeChapterPopover.
+  // aria-expanded is set on the current title button in onOpen/onClose. outsideIgnore is the toggle button itself.
+  const overlay = createOverlay({
+    panel,
+    // 큰 화면의 팝오버만 Tab을 가두고 바깥을 누르면 닫힌다. 작은 화면의 판은 밀려난 본문을 그대로 쓰게 두어 막지 않는다(ADR-062 §6)
+    modal: () => large.matches,
+    closeOnOutside: true,
+    outsideIgnore: ".title-picker-btn",
+    // 포커스는 onClose가 돌려준다. 작은 화면에서 판이 열린 동안 본문으로 옮긴 포커스는 그 자리에 둔다
+    returnFocus: false,
+    onOpen: () => {
+      cancelFold?.();
+      cancelFold = null;
+      const t = picker.target;
+      if (t) {
+        fillChapterPicker(panel, t.book, t.ch);
+        panel.setAttribute("aria-label", `${chUnitNoun(t.book.id)} 선택`);
+        t.btn.setAttribute("aria-expanded", "true");
+      }
+      place();
+      // 큰 화면의 팝오버는 Tab을 가두므로 그 뒤의 주석 툴팁을 닫는다. 남겨 두면 Esc가 팝오버보다 가려진 툴팁을 먼저 닫는다(app.js). 작은 화면은 밀면서 닫는다
+      if (!large.matches) drop.push(panel);
+      else window.appCitations?.hideNoteTooltip();
+      // Land on the currently-open chapter (falling back to the first link, e.g. when arriving from the prologue).
+      // preventScroll keeps the browser from scrolling the page; we then center it within the grid's own scroll box —
+      // the grid is the scroller (not the panel, whose bottom divider would scroll away with the content) and is
+      // position:relative, so its items' offsetTop is relative to it and the page never moves.
+      const current = /** @type {HTMLElement | null} */ (panel.querySelector(".popover-item.current"));
+      const target = current || /** @type {HTMLElement | null} */ (panel.querySelector("a[href]"));
+      if (target) target.focus({ preventScroll: true });
+      const scroller = current?.parentElement;
+      if (current && scroller) {
+        scroller.scrollTop = current.offsetTop - (scroller.clientHeight - current.offsetHeight) / 2;
+      }
+    },
+    onClose: () => {
+      const btn = picker.target?.btn;
+      btn?.setAttribute("aria-expanded", "false");
+      const active = document.activeElement;
+      if (btn?.isConnected && (!active || active === document.body || panel.contains(active))) btn.focus();
+    },
+    // 장을 고르면 판이 새 장의 화면 위에서 접혀 올라가고, 새 화면은 밀려나지 않은 제자리에 바로 그린다(내려오는 달력과 같다, ADR-058 §3)
+    onNavigateAway: drop.settle,
+    // 작은 화면의 판은 위로 접히며 닫힌다. 팝오버, 움직임을 줄인 설정, 작은 화면과 큰 화면의 경계를 넘을 때는 바로 닫는다
+    closeTransition: (p, finalizeHide) => {
+      if (layoutSwitching || large.matches || reduceMotion.matches) {
+        finalizeHide();
+        drop.clearPlace(p);
+        return;
+      }
+      cancelFold = drop.foldUp(p, "drop-closing", () => {
+        cancelFold = null;
+        finalizeHide();
+      });
+    },
+  });
+  drop.track(panel, () => overlay.isOpen);
+  panel.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t instanceof Element && t.tagName === "A") overlay.close();
+  });
+  // 창 크기가 바뀌면 자리를 다시 잡는다. 레이아웃의 경계를 넘으면 판을 움직임 없이 닫는다. 판의 모양과 막는 범위가 레이아웃마다 다르다
+  window.addEventListener("resize", () => {
+    if (overlay.isOpen) place();
+  });
+  large.addEventListener("change", () => {
+    if (!overlay.isOpen) return;
+    layoutSwitching = true;
+    overlay.close();
+    layoutSwitching = false;
+  });
+  /** @type {ChapterPicker} */
+  const picker = { panel, overlay, target: null };
+  chapterPicker = picker;
+  // Exposed for app.js's Escape coordinator + route() nav dismissal (ADR-032).
+  window.closeChapterPopover = () => overlay.close();
+  return picker;
+}
+
 /**
  * @param {BookEntry} book
  * @param {number} currentCh
@@ -113,72 +253,16 @@ function setTitleWithChapterPicker(book, currentCh) {
   }
   btn.appendChild(label);
 
-  const popover = el("div", { className: "chapter-popover", role: "listbox", "aria-label": `${unit} 선택` });
-  popover.hidden = true;
-
-  // 송가는 숫자 격자 대신 송가 이름의 목록이다(ADR-047 §2). 이름이 하나라도 있으면 이름 칸이고, 이름이 없는 번호는 숫자다.
-  const named = Object.keys(book.titles ?? {}).length > 0;
-  const grid = el("div", { className: named ? "popover-grid popover-names" : "popover-grid" });
-  if (book.has_prologue) {
-    grid.appendChild(
-      el("a", { className: "popover-item popover-prologue", href: `/${book.id}/prologue` }, "머리말")
-    );
-  }
-  for (let i = 1; i <= book.chapter_count; i++) {
-    const isCurrent = i === currentCh;
-    const item = el(
-      "a",
-      { className: isCurrent ? "popover-item current" : "popover-item", href: `/${book.id}/${i}` },
-      chapterTitle(book, i) ?? String(i)
-    );
-    if (isCurrent) item.setAttribute("aria-current", "true");
-    grid.appendChild(item);
-  }
-  popover.appendChild(grid);
-
-  // Overlay lifecycle (hidden toggle, focus-trap, outside-click, focus restore)
-  // is owned by the shared controller (ADR-032). closeOnEsc stays off: app.js's
-  // central Escape coordinator routes Escape via window.closeChapterPopover.
-  // aria-expanded is set on the specific btn in onOpen/onClose (per-instance, so
-  // a document-wide ariaExpanded selector isn't needed). outsideIgnore is the
-  // toggle btn itself; clicking the settings gear (outside the popover, not the
-  // toggle) closes the picker — the controller's "outside panel" rule subsumes
-  // the old explicit settings-gear clause.
-  const chapterOverlay = createOverlay({
-    panel: popover,
-    closeOnOutside: true,
-    outsideIgnore: ".title-picker-btn",
-    returnFocus: true,
-    onOpen: () => {
-      btn.setAttribute("aria-expanded", "true");
-      // Land on the currently-open chapter (falling back to the first link, e.g.
-      // when arriving from the prologue). preventScroll keeps the browser from
-      // jumping the element to the viewport edge; we then center it within the
-      // popover's own scroll box — popover is position:absolute, so children's
-      // offsetTop is relative to it and the page never moves.
-      const current = /** @type {HTMLElement | null} */ (popover.querySelector(".popover-item.current"));
-      const target = current || /** @type {HTMLElement | null} */ (popover.querySelector('a[href]'));
-      if (target) target.focus({ preventScroll: true });
-      if (current) {
-        popover.scrollTop = current.offsetTop - (popover.clientHeight - current.offsetHeight) / 2;
-      }
-    },
-    onClose: () => { btn.setAttribute("aria-expanded", "false"); },
-  });
-  // Exposed for app.js's Escape coordinator + route() nav dismissal (ADR-032).
-  window.closeChapterPopover = () => chapterOverlay.close();
-
+  const picker = ensureChapterPicker();
+  // 판이 열린 채(키보드로 연 판에서 Tab으로 본문의 링크를 눌러) 다른 장으로 오면 라우터가 판을 닫는다. 판은 다음에 열 때 이 장으로 다시 채운다
+  picker.target = { book, ch: currentCh, btn: /** @type {HTMLButtonElement} */ (btn) };
+  // 같은 주소를 다시 그리면 뒤를 막지 않는 판은 열려 있다(overlay.js `closeAllOverlays`의 keepNonBlocking). 새 단추도 열린 상태를 알린다
+  if (picker.overlay.isOpen) btn.setAttribute("aria-expanded", "true");
   btn.addEventListener("click", () => {
-    if (chapterOverlay.isOpen) chapterOverlay.close(); else chapterOverlay.open();
-  });
-
-  popover.addEventListener("click", (e) => {
-    const t = e.target;
-    if (t instanceof Element && t.tagName === "A") chapterOverlay.close();
+    if (picker.overlay.isOpen) picker.overlay.close(); else picker.overlay.open();
   });
 
   $title.appendChild(btn);
-  $title.appendChild(popover);
   $title.appendChild(buildBookmarkHeaderBtn(book.id, currentCh));
   if (mobileText) $title.setAttribute("aria-label", fullText);
   // Measured with or without a short name: a phone title that still does not fit takes a smaller font.
