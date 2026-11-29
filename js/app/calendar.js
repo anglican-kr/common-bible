@@ -1837,6 +1837,19 @@ const LIST_MOVING_LIMIT_MS = 1000;
 const LIST_INPUT_MS = 500;
 
 /**
+ * 그 키가 페이지를 스크롤할 수 있는가. 다른 처리가 막은 키, 글을 쓰는 칸(입력 칸, 고르기 상자)의 키, 단추를 누르는 스페이스는 스크롤하지 않는다.
+ * 그런 키가 움직인 쪽(`keyScrollDir`)을 남기면, 그 뒤 앱이 일으킨 스크롤을 맞출 때 움직이지 않은 목록이 한 줄 넘어간다(코드 리뷰 2026-11-30)
+ * @param {KeyboardEvent} e
+ */
+function keyMayScroll(e) {
+  if (e.defaultPrevented) return false;
+  const target = e.target instanceof Element ? e.target : null;
+  if (!target) return true;
+  if (target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return false;
+  return !(e.key === " " && target.closest("button, summary, [role='button']"));
+}
+
+/**
  * 맞출 수 있는 스크롤 값(ADR-060 §2 「스크롤이 멈추면」): 줄의 위 끝이 고정된 주간 라벨 바로 아래에 오는 값, 달 묶음의 위 끝(달 이름)이 상단 바 바로
  * 아래에 오는 값(`scrollToRow`와 같다), 문서의 맨 위와 맨 아래다. 지금 화면에서 한 화면 거리 안의 줄만 잰다. 라벨이 실제로 고정되는 자리
  * (`--top-bar-h`)에 맞추고, 작은 화면의 달력이 목록을 밀어 냈으면 그만큼 아래다(`pushedBy`).
@@ -2135,7 +2148,7 @@ function startListScroll(list) {
   }, { passive: true, signal });
   window.addEventListener("keydown", (e) => {
     noteInput("step");
-    stepDir = keyScrollDir(e);
+    stepDir = keyMayScroll(e) ? keyScrollDir(e) : 0;
   }, { passive: true, signal });
   window.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "touch") return;   // 손가락은 touchstart가 맡는다

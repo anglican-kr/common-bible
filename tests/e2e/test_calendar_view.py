@@ -1459,6 +1459,40 @@ def test_list_wheel_right_after_a_scroll_the_app_made_starts_from_there(mobile_c
     assert row["date"] == "2026-12-15" and abs(row["gap"]) <= 1, row
 
 
+def test_list_key_that_does_not_scroll_leaves_no_direction(browser):
+    """페이지를 스크롤하지 않는 키(단추의 스페이스, 입력 칸의 End, 다른 처리가 막은 화살표)는 움직인 쪽을 남기지 않는다(`keyMayScroll`). 그 뒤
+    0.5초 안에 앱이 스크롤을 옮겼다가 제자리로 돌려도(위쪽 줄을 더한 뒤 보던 줄을 제자리에 두는 고침과 같다) 목록은 그대로다. 남기면 움직이지 않은
+    목록이 한 줄 넘어간다(코드 리뷰 2026-11-30)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(1500)
+    start = _top_row(page)
+    assert start["date"] == "2026-12-15" and abs(start["gap"]) <= 1, start
+    keys = {
+        "단추의 스페이스": """() => {
+            const b = document.querySelector('#page-title button');
+            b.focus();
+            b.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+        }""",
+        "입력 칸의 End": """() => document.getElementById('search-input')
+            .dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))""",
+        "막은 화살표": """() => {
+            document.body.addEventListener('keydown', (e) => e.preventDefault(), { once: true });
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+        }""",
+    }
+    for name, press in keys.items():
+        page.evaluate(press)
+        page.evaluate("() => { scrollBy({ top: 30, behavior: 'instant' }); scrollBy({ top: -30, behavior: 'instant' }); }")
+        page.wait_for_timeout(600)
+        _wait_scroll_still(page)
+        row = _top_row(page)
+        assert row["date"] == "2026-12-15" and abs(row["gap"]) <= 1, (name, row)
+    ctx.close()
+
+
 def test_list_snap_holds_under_the_dropped_calendar_when_its_height_changes(mobile_context):
     """작은 화면의 달력이 열린 동안에도 맞춘다. 맨 위 줄의 달이 바뀌면 달력의 주 수가 바뀌어(2026년 12월 5주, 2027년 1월 6주) 목록을 밀어 낸
     길이가 바뀌지만, 고정된 주간 라벨과 줄이 함께 움직여 맞춘 자리는 그대로다(사용자 지적 2026-11-29). 달의 첫 줄 위에서 멈추면 달 이름이 보이는
@@ -1959,6 +1993,12 @@ def test_list_stops_at_the_ends_of_the_computable_range(mobile_context):
     _open_list(page, "calendar/list/1583-01-10")
     prev_btn = page.locator("#page-title a[data-focus-key='prev']")
     assert prev_btn.count() == 0
+    page.wait_for_selector("li[data-date='1583-01-01']", state="attached", timeout=20_000)
+    page.wait_for_timeout(500)
+    assert _dates(page)[0] == "1583-01-01"
+    # 위쪽으로 줄을 더하다 범위의 첫날에서 멈추는 길도 본다. 20일에서 열면 처음 그린 줄은 6일부터라, 맨 위로 올려야 첫 주를 더한다
+    _open_list(page, "calendar/list/1583-01-20")
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
     page.wait_for_selector("li[data-date='1583-01-01']", state="attached", timeout=20_000)
     page.wait_for_timeout(500)
     assert _dates(page)[0] == "1583-01-01"
