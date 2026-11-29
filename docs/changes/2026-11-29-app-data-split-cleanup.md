@@ -1,0 +1,39 @@
+---
+date: 2026-11-29
+branch: claude/pensive-goodall-wxwd13
+title: "chore: 앱과 데이터 배포를 나눈 뒤의 정리"
+---
+
+## 요약
+
+ADR-061 §8의 4, 곧 전환을 마친 뒤 앱 저장소에서 할 정리다. **서버의 전환(서버 저장소 README 「전환」 4-10)을 마친 뒤에 머지한다.** 그 전에 머지하면 CLAUDE.md가 아직 쓰지 않는 순서를 적게 된다.
+
+- 사이트맵: 데이터 배포가 만들므로(ADR-061 §6) `sitemap.xml`과 `scripts/build_sitemap.py`를 지웠다. `sync-data.yml`은 데이터 포인터만 올리고 `data: 서브모듈 포인터 갱신`으로 커밋한다. `changelog.py`는 옛 제목과 새 제목을 모두 거른다.
+- `deploy-dev.yml`: 앱 빌드에 데이터가 없으므로 데이터 서브모듈을 받지 않고 `DATA_DEPLOY_KEY`를 쓰지 않는다.
+- 규칙 문서: CLAUDE.md 「데이터 수정과 릴리스」를 「데이터」와 「앱」으로 나눴다. 데이터는 CI가 dev에 올리고 사람이 `deploy-data.sh promote`로 운영에 낸다. `workflow.md`, `architecture.md` §3과 §8, `cache-release.md`를 전환 뒤의 동작으로 고쳤다. ADR-061을 구현 완료로, ADR-051 §3의 「전환 전에는」 문장을 고쳤다.
+- 데이터 포인터: #687이 #688의 포인터 `e123d73`을 `82c056b`로 되돌려 놓아, 데이터 저장소 main인 `e123d73`으로 다시 올렸다(따로 된 `data:` 커밋).
+
+## 확정 · 근거
+
+- 전환에 필요한 작업을 진행하라는 요청(2026-11-29)을 받았다. 서버의 nginx와 seoul의 SSH는 사용자 컴퓨터에서만 닿아 이 세션에서는 할 수 없었다. 그래서 서버 없이 할 수 있는 앱 쪽 정리를 이 PR로 준비했다.
+- #687의 squash 커밋(`de47cc4`)이 `data`를 `e123d73`에서 `82c056b`로 바꿨다. 그 브랜치가 #688보다 먼저 땄고, 작업 폴더의 옛 `data/`가 커밋에 들어간 것으로 보인다. 앱 dev는 그동안 `data-version.json`이 없는 데이터로 시험됐다. 다시 생기지 않게 `workflow.md` 「작업 중 함정」에 PR을 열기 전 `git diff origin/dev --stat -- data`를 보라고 적었다.
+- 릴리스 노트의 「본문 데이터」(`changelog.py`)는 그대로 두었다. 앞 정식 태그 이후 데이터 포인터가 옮겨 간 범위라, 그 사이 따로 운영에 나간 데이터 수정도 함께 적힌다. 데이터 배포를 사용자에게 어떻게 알릴지는 정하지 않아 `cache-release.md` 「남은 일」에 적었다.
+- ADR-061의 상태 날짜는 2026-11-29로 적었다. 전환을 다른 날 마치면 머지하기 전에 그날로 고친다.
+
+## 검증
+
+- `node --test tests/unit/*.test.js`: 2020 통과(데이터 포인터 `e123d73`, 실데이터와 문서 검사 포함).
+- `npm run typecheck`: 오류 0건.
+- `python -m unittest scripts/test_release.py scripts/test_changelog.py`: 통과(새 동기화 제목 1건 추가).
+- `deploy-dev.yml`, `sync-data.yml`: YAML 파싱만 확인했다. 두 워크플로는 머지한 뒤 다음 데이터 동기화와 다음 pre-release에서 처음 돈다.
+- e2e: 화면 코드를 바꾸지 않아(`bookmark-core.js`는 주석만) 돌리지 않았다.
+
+## 갱신한 문서
+
+- `CLAUDE.md`: 「데이터 수정과 릴리스」를 「데이터」와 「앱」으로, 「브랜치 보호」의 그 절 가리킴
+- `docs/workflow.md`: 「릴리스」(데이터는 따로, pre-release 태그 메시지, promote의 `APP_ROOT`), 「작업 중 함정」(포인터를 되돌린 PR, 데이터 PR의 앱 시험, 배포 목록)
+- `docs/architecture.md`: §3 자동화, §8 빌드와 배포(데이터 링크, `deploy-data.sh`, 앱 배포의 데이터 확인)
+- `docs/topics/cache-release.md`: 「앱과 데이터를 따로 배포하기」, 빌드 식별자, 남은 일(데이터 CI 키, 데이터 배포의 릴리스 노트)
+- `docs/decisions/061-separate-app-and-data-deploys.md`: 상태를 구현 완료로
+- `docs/decisions/051-dev-and-main-branches.md`: §3의 대체 문장
+- `README.md`: 디렉터리 구조의 사이트맵과 워크플로
