@@ -1,7 +1,7 @@
 // ── 페이지의 모듈 그래프 읽기 — 유닛 테스트가 함께 쓰는 공용 모듈 ──────────────
-// sw.test.js(오프라인 목록과 부팅 그래프)와 tsconfig.test.js(TypeScript의 모듈 판정)가 함께 쓴다. 사본을 두면 곧
-// 어긋나므로 한 벌만 둔다. 이름이 `*.test.js`가 아니라 테스트 러너는 이 파일을 직접 실행하지 않는다(harness.js,
-// docs-anchors.js와 같다). 경로는 사이트 기준 절대 경로(`/js/app.js`)로 다룬다.
+// sw.test.js(오프라인 목록과 부팅 그래프), tsconfig.test.js(TypeScript의 모듈 판정), screen-text.test.js(화면의 글에
+// 쓴 낫표)가 함께 쓴다. 사본을 두면 곧 어긋나므로 한 벌만 둔다. 이름이 `*.test.js`가 아니라 테스트 러너는 이 파일을
+// 직접 실행하지 않는다(harness.js, docs-anchors.js와 같다). 경로는 사이트 기준 절대 경로(`/js/app.js`)로 다룬다.
 
 import fs from "node:fs";
 import path from "node:path";
