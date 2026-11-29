@@ -54,3 +54,8 @@ title: "style: 상단 바 아이콘을 키우고 선 굵기를 탭 바와 맞춤
 - **큰 화면의 설정 단추(문서를 고침).** 단추 상자가 그림에 여백을 더한 크기라 함께 커진다. 상단 바의 높이는 dev와 같다(1280px, 글자 16-24px에서 잼). 「단추 상자는 그대로」라는 문장을 CSS 주석, `routing.md`, 이 원장에서 고쳤다.
 - **창을 줄이면 큰 화면의 날짜 고르기 판이 제목 단추에서 6px 벗어났다(고침, 리뷰가 찾지 못한 것).** 관련 e2e를 돌리다 `test_picker_stays_open_on_a_modified_click_and_follows_a_rebuilt_bar`가 처음 판에서도 실패해 찾았다. 판은 창 크기가 바뀐 순간에 자리를 잡는데, 검색창의 넓이가 전환 효과로 바뀌는 동안 가운데 칸이 옮겨 간다. dev에서도 1px 어긋났고, 설정 단추가 커져 6px이 되었다. 검색창의 크기가 바뀔 때마다 판의 자리를 다시 잡는다(`calendar.js`, ResizeObserver). 지우면 그 시험이 실패한다. 작은 화면에서 상단 바의 높이만 바뀔 때의 같은 문제(known-issues §83)는 지켜볼 대상이 달라 그대로 두었다.
 - 검증: 유닛 2020건 통과, `npm run typecheck` 통과. e2e는 상단 바와 날짜 줄, 판을 그리는 파일 여덟(`test_small_top_bar.py`, `test_top_bar.py`, `test_cite_sheet.py`, `test_calendar_view.py`, `test_lectionary_view.py`, `test_rem_widths.py`, `test_bookmark_select_delete.py`, `test_navigation.py`) 425건을 돌려 7건이 실패했다. 겹침 때문에 실패한 3건과 판의 자리 1건을 고친 뒤 `test_calendar_view.py`, `test_lectionary_view.py`, `test_small_top_bar.py` 288건을 다시 돌려 286건이 통과했다. 실패 2건은 dev에서도 실패한다(`test_advent_sunday_marks_the_new_liturgical_year`는 known-issues §78, `test_list_date_cell_keeps_date_bar_and_weekday_together_with_even_spacing`은 §84).
+
+2회차(자체 리뷰 `/code-review medium --fix`, 2026-11-29). 고칠 것은 없었다.
+
+- 북마크 탭의 더 보기(⋯) 그림은 여백보다 0.5-0.7px 안쪽에서 끝난다. 채운 그림을 미는 길이를 북마크에 맞춘 결과라 그대로 둔다(1회차).
+- 큰 화면 설정 단추의 `:hover`가 `@media (hover: hover)` 밖에 있다. 이 PR 전부터이고 known-issues §72에 있다.
