@@ -73,7 +73,7 @@ node --test tests/unit/storage.test.js    # 개별 파일
 | `liturgical-fixtures.data.test.js` | 픽스처 전례일 식별자(`id`·`displacedBy`·`official`·`neverDeparts`·`activated`) ↔ `data/lectionary` 실재 — 옮겨 적기 오류를 잡는 유일한 기계 검사(`data/` 없으면 건너뜀, `engine-data.yml`·`sync-data.yml`에서 실행) | 2 |
 | `debug-log.test.js` | 동기화 진단 로그 — 복사하는 「동기화 진단 정보」에 멈춘 자리(`at`) · 결과(`ok`) · 상태 0(네트워크 실패)이 찍힌다. 병합 기록의 `baseWouldDrop`은 0이 아닐 때 찍힌다 | 3 |
 | `csp.test.js` | `index.html` CSP 인라인 해시 일관성 | 2 |
-| `screen-text.test.js` | 화면의 글에 낫표(「」, 『』)가 없다(`docs/writing.md` pitfalls §29). `js/`와 루트의 스크립트는 주석을 뺀 나머지에서, `index.html`은 HTML 주석을 뺀 나머지에서 본다. 주석만 걸러 내는 보기(`codeView`의 `keepLiterals`)가 문자열, 템플릿, 정규식의 글자를 남기는지도 본다 | 3 |
+| `screen-text.test.js` | 화면의 글에 낫표(「」, 『』)가 없다(`docs/writing.md` pitfalls §29). `js/`와 루트의 스크립트, `css/`는 주석을 뺀 나머지에서, `index.html`과 `privacy.html`은 HTML 주석을 뺀 나머지에서, `manifest.webmanifest`는 그대로 본다. 주석만 걸러 내는 보기(`codeView`의 `keepLiterals`)가 문자열, 템플릿, 정규식의 글자를 남기는지도 본다 | 4 |
 | `gtag-init.test.js` | 구글 태그 설정 — 첫 화면의 방문을 태그가 스스로 보내지 않는다(`send_page_view: false`, known-issues §46), `index.html`이 불러오는 태그와 `config`의 측정 ID가 같다(PR #648), 앱이 호출하는 `gtag`가 같은 대기열에 쌓는다 | 3 |
 
 ## 2. 타입 검사: `tsc`
