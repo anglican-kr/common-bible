@@ -137,7 +137,9 @@ const SIZE_LIST_PATH = "/data/bible-sizes.json";
 
 // The data build's ids — format number, commit, data version (ADR-061 §2, ADR-063 §2). Network first like the
 // manifests on every host, the cached copy only offline (ADR-063 §3): the version line and the app's format check
-// must see the data the server has now, and a data-only deploy leaves the shell cache as it is.
+// must see the data the server has now, and a data-only deploy leaves the shell cache as it is. The copy is kept in
+// DATA_CACHE like the size list, since an app update deletes the old shell cache and an offline start right after it
+// would have none.
 const DATA_VERSION_PATH = "/data/data-version.json";
 
 // 「오프라인 저장」이 받는 요청에 붙는 머리글(js/offline-save.js). 페이지가 응답을 받아 직접 저장하고 그
@@ -148,8 +150,8 @@ const OFFLINE_SAVE_HEADER = "X-Offline-Save";
 // the server currently advertises so js/manifest-sync.js can detect drift
 // and invalidate stale Cache API entries. Fall back to the precached copy
 // in SHELL_CACHE when offline so the app still boots. The size list takes the
-// same path with DATA_CACHE as its store, and data-version.json with
-// SHELL_CACHE (ADR-063 §3).
+// same path with DATA_CACHE as its store, and so does data-version.json
+// (ADR-063 §3).
 function handleManifest(event, pathname, cacheName = SHELL_CACHE) {
   event.respondWith((async () => {
     try {
@@ -409,7 +411,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (pathname === DATA_VERSION_PATH) {
-    handleManifest(event, pathname);
+    handleManifest(event, pathname, DATA_CACHE);
     return;
   }
 

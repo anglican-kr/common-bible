@@ -401,8 +401,9 @@ test("셸 데이터 갱신: 운영에서만 쓰고, dev 호스트는 다른 셸 
 test("데이터 버전 파일: 모든 호스트에서 캐시보다 네트워크를 먼저 본다", () => {
   assert.match(SW_SOURCE, /const DATA_VERSION_PATH = "\/data\/data-version\.json";/);
   const handler = SW_SOURCE.slice(SW_SOURCE.indexOf('self.addEventListener("fetch"'));
-  const route = handler.indexOf("if (pathname === DATA_VERSION_PATH) {\n    handleManifest(event, pathname);");
-  assert.ok(route > 0, "the fetch handler must send data-version.json to handleManifest (network first, cached copy offline)");
+  const route = handler.indexOf("if (pathname === DATA_VERSION_PATH) {\n    handleManifest(event, pathname, DATA_CACHE);");
+  assert.ok(route > 0, "the fetch handler must send data-version.json to handleManifest (network first, the DATA_CACHE copy offline: "
+    + "an app update deletes the shell cache)");
   assert.ok(route < handler.indexOf("if (IS_DEV && targetCache === SHELL_CACHE)"), "before the dev-only branch: every host");
   assert.ok(route < handler.indexOf("const targetCache = cacheNameFor(pathname);"),
     "before the cache-first branch, which would otherwise serve the copy cached at first use until the next release");

@@ -1449,7 +1449,7 @@ def test_data_of_a_format_this_app_cannot_read_shows_the_update_notice(browser):
         page.goto(f"{BASE}/gen/1")
         notice = page.locator("#notice-stack #app-update-required")
         notice.wait_for(state="visible")
-        assert notice.inner_text().strip() == "새 버전이 필요합니다. 인터넷에 연결되면 자동으로 업데이트합니다."
+        assert notice.inner_text().strip() == "새 버전이 필요합니다. 받는 대로 다시 엽니다."
         page.wait_for_function("() => document.getElementById('a11y-announce').textContent.includes('새 버전이 필요합니다')")
         box = notice.bounding_box()
         assert box and box["x"] >= 0 and box["x"] + box["width"] <= 320, box

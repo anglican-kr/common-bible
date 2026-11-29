@@ -378,12 +378,12 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | 본문, 검색, 교회력(`/data/bible/*`, `/data/search-{ot,nt,dc,lit}.json`, `/data/lectionary/*`) | 캐시 우선, `DATA_CACHE`에 저장(이름은 `"data"`로 고정)                     | 누적 캐시이고, 콘텐츠 해시 매니페스트를 비교해 항목 단위로 갱신한다        |
 | 오디오 (`/data/audio/*`)                                                | 캐시 우선, `AUDIO_CACHE`에 저장(이름은 `"audio"`로 고정). 넣을 때 용량 상한을 적용한다([ADR-016](decisions/016-audio-cache-lru.md)) | 필요할 때 내려받고, 콘텐츠 해시 매니페스트를 비교해 항목 단위로 갱신한다 |
 | 매니페스트 (`/data/{bible,audio}-manifest.json`)                        | **네트워크 우선**. 실패하면 `SHELL_CACHE`에 미리 받아 둔 사본으로 폴백 | 최신 상태가 핵심이다                                               |
-| 데이터 버전 (`/data/data-version.json`)                                  | **네트워크 우선**. 실패하면 `SHELL_CACHE`에 받아 둔 사본으로 폴백([ADR-063](decisions/063-build-ids-everywhere-and-data-version.md) §3) | 버전 줄과 앱의 형식 확인이 지금 서버의 데이터를 봐야 한다. 데이터만 낸 배포는 셸 캐시를 바꾸지 않는다 |
+| 데이터 버전 (`/data/data-version.json`)                                  | **네트워크 우선**. 실패하면 `DATA_CACHE`에 받아 둔 사본으로 폴백([ADR-063](decisions/063-build-ids-everywhere-and-data-version.md) §3) | 버전 줄과 앱의 형식 확인이 지금 서버의 데이터를 봐야 한다. 셸 캐시는 앱이 바뀔 때 지워지므로 사본은 데이터 캐시에 둔다 |
 
 캐시는 네 가지 이름으로 나뉜다(`sw.js`):
 
 - `SHELL_CACHE`(예: 저장소에서 `shell-2.0.0`, 배포 빌드에서 `shell-2.0.0-<앱 커밋>`, ADR-052 §1): 셸과 부팅에 필요한 메타 정보, 그리고 부팅할 때 싣지 않는 교회력 모듈 셋을 담는다. 교회력 모듈 셋은 설치할 때 미리 받는다. 교회력 표는 처음 쓸 때 `DATA_CACHE`에 들어가므로, 오프라인에서 열리는 캘린더와 전례독서는 온라인에서 한 번 연 화면이다. 이름은 `importScripts('/sw-version.js')`로 `self.APP_VERSION`을 읽어 `"shell-" + APP_VERSION`으로 정한다. 릴리스마다 갱신한다.
-- `DATA_CACHE`(`"data"`): 본문 장 JSON(73권 1328장, 머리말, 전례시편 150, 송가 13), 검색 청크 넷, 교회력 표, 전례독서 표, 크기 목록(`bible-sizes.json`)을 담는다. 이름은 고정이고, 항목별 무효화는 `js/manifest-sync.js`가 맡는다(ADR-021). 설정의 「오프라인 저장」을 켜면 `js/offline-save.js`가 이 캐시에 모두 받아 둔다(ADR-045).
+- `DATA_CACHE`(`"data"`): 본문 장 JSON(73권 1328장, 머리말, 전례시편 150, 송가 13), 검색 청크 넷, 교회력 표, 전례독서 표, 크기 목록(`bible-sizes.json`), 데이터 버전(`data-version.json`)을 담는다. 이름은 고정이고, 항목별 무효화는 `js/manifest-sync.js`가 맡는다(ADR-021). 설정의 「오프라인 저장」을 켜면 `js/offline-save.js`가 이 캐시에 모두 받아 둔다(ADR-045).
 - `AUDIO_CACHE`(`"audio"`): 장별 mp3를 담는다. 무효화 방식은 `DATA_CACHE`와 같다.
 - `FONT_CACHE`(`"fonts"`): Google Font 파일을 담는다. 콘텐츠 주소를 기준으로 하므로 사실상 영구하다.
 

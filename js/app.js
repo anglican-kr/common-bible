@@ -177,7 +177,7 @@ let appUpdateRequired = false;
 /** @type {ServiceWorkerRegistration | null} */
 let swRegistration = null;
 
-const APP_UPDATE_REQUIRED_TEXT = "새 버전이 필요합니다. 인터넷에 연결되면 자동으로 업데이트합니다.";
+const APP_UPDATE_REQUIRED_TEXT = "새 버전이 필요합니다. 받는 대로 다시 엽니다.";
 
 function requireAppUpdate() {
   if (appUpdateRequired) return;
