@@ -114,7 +114,7 @@ def scenarios(base):
         ("설정", goto(base, "/settings", "main", 2000)),
         ("북마크", goto(base, "/bookmarks", "main", 1500)),
         ("검색 탭", goto(base, "/search", "main", 1500)),
-        ("캘린더 탭", click("#tab-bar [data-tab='calendar']", ".cal-grid", 1500)),
+        ("캘린더 탭", click("#tab-bar [data-tab='calendar']", ".cal-rows", 1500)),
         ("떠나기", leave),
     ]
     return [("데스크톱", {"viewport": {"width": 1280, "height": 900}}, desktop),
