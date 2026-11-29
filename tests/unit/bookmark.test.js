@@ -2807,11 +2807,11 @@ test("_importRefusal: a refused press names the way that fits, or only 「취소
   }
   // Three refusals, each asking for a button that is left: 덮어쓰기 after 병합, 병합 after 덮어쓰기, else only 취소.
   assert.equal(new Set([h.IMPORT_NO_ROOM_REFUSAL, h.IMPORT_MERGE_REFUSAL, h.IMPORT_OVERWRITE_REFUSAL]).size, 3);
-  assert.match(h.IMPORT_MERGE_REFUSAL, /「덮어쓰기」/);
-  assert.doesNotMatch(h.IMPORT_MERGE_REFUSAL, /「병합」/);
-  assert.match(h.IMPORT_OVERWRITE_REFUSAL, /「병합」/);
-  assert.doesNotMatch(h.IMPORT_NO_ROOM_REFUSAL, /「병합」|「덮어쓰기」/);
-  for (const said of [h.IMPORT_NO_ROOM_REFUSAL, h.IMPORT_MERGE_REFUSAL, h.IMPORT_OVERWRITE_REFUSAL]) assert.match(said, /「취소」/);
+  assert.match(h.IMPORT_MERGE_REFUSAL, /‘덮어쓰기’/);
+  assert.doesNotMatch(h.IMPORT_MERGE_REFUSAL, /‘병합’/);
+  assert.match(h.IMPORT_OVERWRITE_REFUSAL, /‘병합’/);
+  assert.doesNotMatch(h.IMPORT_NO_ROOM_REFUSAL, /‘병합’|‘덮어쓰기’/);
+  for (const said of [h.IMPORT_NO_ROOM_REFUSAL, h.IMPORT_MERGE_REFUSAL, h.IMPORT_OVERWRITE_REFUSAL]) assert.match(said, /‘취소’/);
 });
 
 // The case the review found (PR #460 4회차 리뷰): a file holding this device's ids with longer notes passes the budget on

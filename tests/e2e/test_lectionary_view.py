@@ -1120,7 +1120,7 @@ def test_preload_failure_shows_lectionary_error_not_previous_header(browser):
         assert page.locator(".error").count() == 0
         # 다음 행동은 「다시 불러오기」 — 그날을 다시 연다(그전엔 단추가 없었다 — PR #355 리뷰). 머리에는 컨트롤이 없다 — 캘린더로는
         # 탭 바로 간다(사용자 결정 2026-11-03 — 그전엔 「캘린더로」 꺾쇠).
-        assert page.inner_text(".empty-state-subtitle") == "네트워크 연결을 확인한 뒤 「다시 불러오기」를 눌러 주세요."
+        assert page.inner_text(".empty-state-subtitle") == "네트워크 연결을 확인한 뒤 ‘다시 불러오기’를 눌러 주세요."
         assert page.locator(".state-action button").inner_text() == "다시 불러오기"
         assert page.locator("#page-title a").count() == 0
     finally:
@@ -1132,7 +1132,7 @@ def test_year_outside_gregorian_range_is_rejected_not_hung(desktop_context):
     page = desktop_context.new_page()
     _open(page, "lectionary/0100-06-01")
     assert page.inner_text(".empty-state-title") == "교회력을 계산할 수 없는 날짜입니다"
-    assert page.inner_text(".empty-state-subtitle") == "「이번 달 캘린더」를 눌러 다른 날짜를 골라 주세요."
+    assert page.inner_text(".empty-state-subtitle") == "‘이번 달 캘린더’를 눌러 다른 날짜를 골라 주세요."
     assert page.locator(".state-action a").get_attribute("href") == "/calendar"
 
 
@@ -1713,7 +1713,7 @@ def test_invalid_date_shows_notice_not_crash(desktop_context):
     assert page.locator(".lect-reading").count() == 0
     fonts = page.eval_on_selector_all(".empty-state-title, .empty-state-subtitle", "els => els.map(e => getComputedStyle(e).fontFamily)")
     assert fonts and all("Noto Sans KR" in f and "Serif" not in f for f in fonts), fonts
-    assert page.inner_text(".empty-state-subtitle") == "「이번 달 캘린더」를 눌러 다른 날짜를 골라 주세요."
+    assert page.inner_text(".empty-state-subtitle") == "‘이번 달 캘린더’를 눌러 다른 날짜를 골라 주세요."
     link = page.locator(".state-action a")
     assert link.inner_text() == "이번 달 캘린더"
     link.click()

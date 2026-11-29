@@ -904,9 +904,9 @@ function _makeRoomForImport(store, measure, giveUp) {
 // What the dialog says when the pressed way does not fit — one for each case, kept here together. The words are a
 // stand-in: they are to be settled later with the button names, the dialog's sentences and the notices after a save
 // (사용자 결정 2026-11-02, known-issues §44).
-const IMPORT_NO_ROOM_REFUSAL = "저장 공간이 부족해 북마크를 가져올 수 없습니다. 「취소」를 눌러 주세요.";
-const IMPORT_MERGE_REFUSAL = "합친 목록이 너무 커서 병합할 수 없습니다. 「덮어쓰기」나 「취소」를 눌러 주세요.";
-const IMPORT_OVERWRITE_REFUSAL = "저장 공간이 부족해 「덮어쓰기」로는 가져올 수 없습니다. 「병합」이나 「취소」를 눌러 주세요.";
+const IMPORT_NO_ROOM_REFUSAL = "저장 공간이 부족해 북마크를 가져올 수 없습니다. ‘취소’를 눌러 주세요.";
+const IMPORT_MERGE_REFUSAL = "합친 목록이 너무 커서 병합할 수 없습니다. ‘덮어쓰기’나 ‘취소’를 눌러 주세요.";
+const IMPORT_OVERWRITE_REFUSAL = "저장 공간이 부족해 ‘덮어쓰기’로는 가져올 수 없습니다. ‘병합’이나 ‘취소’를 눌러 주세요.";
 // Said when the sync store did not load (store-v2.js alone failed): the import would be saved to the legacy key alone,
 // and the next start, reading the sync store's list, would show the list from before it (PR #460 5회차 리뷰, 사용자
 // 결정 2026-11-02).
@@ -1086,7 +1086,7 @@ $bmImportInput.addEventListener("change", () => {
     try {
       books = await window.loadBooks();
     } catch (_) {
-      _importStopped("성서 목록을 불러오지 못해 가져오지 않았습니다. 연결을 확인한 뒤 「가져오기」를 다시 눌러 주세요.");
+      _importStopped("성서 목록을 불러오지 못해 가져오지 않았습니다. 연결을 확인한 뒤 ‘가져오기’를 다시 눌러 주세요.");
       return;
     }
     // The kind each id has in the current list. A list the sync store cannot read (a broken entry in the stored

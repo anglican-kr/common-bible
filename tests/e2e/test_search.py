@@ -633,7 +633,7 @@ def test_keyword_with_comma_still_searches_text(page, base_url):
 
 SEARCH_FAILURE = {
     "title": "검색 자료를 불러오지 못했습니다",
-    "subtitle": "네트워크 연결을 확인한 뒤 「다시 불러오기」를 눌러 주세요.",
+    "subtitle": "네트워크 연결을 확인한 뒤 ‘다시 불러오기’를 눌러 주세요.",
     "action": "다시 불러오기",
     "tag": "BUTTON",
 }

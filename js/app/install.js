@@ -524,13 +524,13 @@ function buildInstallBody(platform) {
       {
         img: "/assets/install-guide/install-step-2.webp",
         alt: "··· 메뉴에서 공유 선택",
-        caption: "메뉴에서 '공유'를 선택합니다.",
+        caption: "메뉴에서 ‘공유’를 선택합니다.",
         objectPosition: "50% 45%",
       },
       {
         img: "/assets/install-guide/install-step-3.webp",
         alt: "공유 시트에서 홈 화면에 추가 선택",
-        caption: "'홈 화면에 추가'를 누르면 홈 화면에 아이콘이 생깁니다.",
+        caption: "‘홈 화면에 추가’를 누르면 홈 화면에 아이콘이 생깁니다.",
         objectPosition: "50% 20%",
       },
     ];
@@ -655,14 +655,14 @@ function buildInstallBody(platform) {
       /OPiOS/.test(ua) ? "Opera" :
       "브라우저";
     $installModalBody.appendChild(el("p", {},
-      `${browserName}에서 공유 메뉴를 열고 '홈 화면에 추가'를 선택하면 앱처럼 실행됩니다.`));
+      `${browserName}에서 공유 메뉴를 열고 ‘홈 화면에 추가’를 선택하면 앱처럼 실행됩니다.`));
     const list = el("ol", { className: "install-step-list" });
     list.appendChild(el("li", {}, "주소창 또는 메뉴(···)에서 공유 버튼을 누릅니다."));
-    list.appendChild(el("li", {}, "공유 시트에서 '홈 화면에 추가'를 선택합니다."));
-    list.appendChild(el("li", {}, "오른쪽 위 '추가'를 누르면 홈 화면에 아이콘이 생깁니다."));
+    list.appendChild(el("li", {}, "공유 시트에서 ‘홈 화면에 추가’를 선택합니다."));
+    list.appendChild(el("li", {}, "오른쪽 위 ‘추가’를 누르면 홈 화면에 아이콘이 생깁니다."));
     $installModalBody.appendChild(list);
     $installModalBody.appendChild(el("p", { className: "install-note" },
-      "메뉴에 '홈 화면에 추가'가 없으면 브라우저를 최신 버전으로 업데이트한 뒤 다시 시도해 주세요."));
+      "메뉴에 ‘홈 화면에 추가’가 없으면 브라우저를 최신 버전으로 업데이트한 뒤 다시 시도해 주세요."));
     $installModalBody.appendChild(_buildNeverShowRow());
     return;
   }

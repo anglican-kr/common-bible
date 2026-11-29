@@ -184,7 +184,7 @@ $driveDisconnectDelete.addEventListener("click", async () => {
   // The disconnect goes ahead either way — say so when the file stayed on Drive (false; null = there was
   // nothing to delete, e.g. already disconnected). Settings keeps a note until it is deleted.
   if (deleted === false) {
-    window._showSyncSnackbar?.("연결은 해제했지만 Drive의 동기화 파일은 삭제하지 못했습니다. 다시 연결한 뒤 「파일도 삭제」를 눌러 주세요.");
+    window._showSyncSnackbar?.("연결은 해제했지만 Drive의 동기화 파일은 삭제하지 못했습니다. 다시 연결한 뒤 ‘파일도 삭제’를 눌러 주세요.");
   }
 });
 // $bmImport* modal refs moved to bookmark-modals.js (PR5d).
