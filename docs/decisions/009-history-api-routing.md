@@ -60,6 +60,8 @@ ADR-001에서 SPA를 채택할 때 SEO에 불리하지만 PWA이므로 받아들
 
 ### sitemap.xml
 
+사이트맵을 만드는 스크립트와 `sitemap.xml`은 데이터 저장소와 데이터 배포로 옮겼다(ADR-061 §6이 대체했다, 2026-11-29). 아래의 `scripts/build_sitemap.py`는 데이터 저장소의 것이다.
+
 처음에는 루트 1개에서 73권 × 모든 장 + 머리말 = 1,403개 URL로 늘렸다. 실제는 1,404개다(root + privacy.html + 73 book-index + 1,328 chapter + 집회서 prologue). 2026-05-23에 숫자를 바로잡았다.
 
 2026-05-23에 손으로 쓰던 sitemap.xml을 스크립트로 바꿨다. Google Search Console을 점검하니, 사이트맵은 「성공」으로 읽히는데 1,404개 URL 가운데 하나도 색인 대기열에 들어가지 않았다. 옛 URL 형식(`/genesis-N.html`, 4개)만 옛 크롤 기록으로 남아 「크롤링됨 - 색인 안 됨」으로 분류돼 있었다. 원인은 사이트맵의 `<url>` 항목마다 `<lastmod>`가 없어, Google이 다시 크롤할 우선순위를 매기지 못한 것이다.

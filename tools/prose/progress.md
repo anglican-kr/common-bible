@@ -146,7 +146,6 @@
 | `js/sync/state-machine.js` | 18 | 대기 |
 | `js/sync/store-v2.js` | 3 | 대기 |
 | `js/sync/transport.js` | 5 | 대기 |
-| `scripts/build_sitemap.py` | 1 | 대기 |
 | `scripts/changelog.py` | 4 | 대기 |
 | `scripts/csp_hashes.py` | 17 | 대기 |
 | `scripts/docs_facts_snapshot.py` | 74 | 대기 |

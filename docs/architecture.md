@@ -158,7 +158,7 @@ scripts/gen_manifests.py  ← 콘텐츠 해시 매니페스트 (ADR-021)
 - **운문 본문 형식**: 마크다운 블록 인용(`>`)으로 적는다. 절 안의 산문과 운문은 `segments` 배열(`type: "prose"|"poetry"`)로 나누고, 연(스탠자)은 절 사이의 `stanza_break: true`나 절 안 텍스트의 `\n\n`으로 나눈다. 단락은 `segments` 항목의 `paragraph_break: true`로 나눈다. 자세한 내용은 [ADR-006](decisions/006-poetry-source-format.md).
 - **교회력 데이터**: 교회력 정의 표가 「그날이 어떤 전례일인가」를 정하는 기준이며, 표에는 등급과 전례색이 있다. 전례독서와 본기도는 이름, 날짜, 절기 위치로 그 표에 조인되는 본문 표다. 독서와 본기도 파서는 전례일 키를 읽는 코드를 함께 쓴다([ADR-036](decisions/036-liturgical-calendar-data-model.md)과 [ADR-037](decisions/037-eucharist-lectionary-data-and-engine.md)). 이동 축일(temporal)의 규칙 문자열(`easter-46` 등)은 파서가 빌드할 때 구조화해 두므로 앱 엔진은 다시 파싱하지 않는다.
 
-**자동화**: 데이터 저장소 main에 파이프라인 입력이 push되면 `build.yml`이 파이프라인, 매니페스트, 전체 pytest를 실행해 산출물을 main에 커밋하고, 앱 저장소의 `sync-data.yml`을 실행하도록 요청한다. `sync-data.yml`은 서브모듈 포인터와 `sitemap.xml`을 올리고 실데이터 테스트를 실행한다. 통과하면 dev로 가는 `sync/data-<run_id>` PR을 열고, Unit tests 검사가 끝난 뒤 자동으로 스쿼시 머지한다(버전은 올리지 않는다). 그 포인터는 운영에 낼 때 main에 간다(ADR-051). 실데이터 테스트에는 교회력 설계서의 사실 블록과 대조하는 검사가 들어 있다. 데이터가 바뀌어 문서의 실측치와 달라지면 이 자동 PR은 만들어지지 않고, 문서를 함께 고친 앱 PR이 포인터를 올린다.
+**자동화**: 데이터 저장소 main에 파이프라인 입력이 push되면 `build.yml`이 파이프라인, 매니페스트, 전체 pytest를 실행해 산출물을 main에 커밋하고, 앱 저장소의 `sync-data.yml`을 실행하도록 요청한다. `sync-data.yml`은 서브모듈 포인터를 올리고 실데이터 테스트를 실행한다. 통과하면 dev로 가는 `sync/data-<run_id>` PR을 열고, Unit tests 검사가 끝난 뒤 자동으로 스쿼시 머지한다(버전은 올리지 않는다). 이 포인터는 앱을 개발하고 시험하는 데이터다. 운영의 데이터는 앱과 따로 배포한다. 같은 `build.yml` 실행이 앱 dev와 main으로 호환 검사를 돌린 뒤 dev.anglican.kr에 올리고, 사람이 `deploy-data.sh promote`로 운영에 낸다([ADR-061](decisions/061-separate-app-and-data-deploys.md)). 실데이터 테스트에는 교회력 설계서의 사실 블록과 대조하는 검사가 들어 있다. 데이터가 바뀌어 문서의 실측치와 달라지면 이 자동 PR은 만들어지지 않고, 문서를 함께 고친 앱 PR이 포인터를 올린다.
 
 자세한 실행 명령은 [README §데이터 파이프라인 실행](../README.md#데이터-파이프라인-실행).
 
@@ -460,7 +460,7 @@ E2E는 의도적으로 CI에서 제외한다. 본문 텍스트가 있는 환경�
 
 ## 8. 빌드, 배포, 릴리스
 
-배포 대상은 운영 도메인 `bible.anglican.kr`과 개발 도메인 `dev.anglican.kr` 둘이고, 같은 nginx 호스트에서 가상 호스트로 나뉜다. 각 문서 루트는 `/var/www/{bible,dev}` 심볼릭 링크가 가리키는 버전 디렉터리이고, 배포와 롤백은 심볼릭 링크 교체 한 번으로 끝난다(원자적).
+배포 대상은 운영 도메인 `bible.anglican.kr`과 개발 도메인 `dev.anglican.kr` 둘이고, 같은 nginx 호스트에서 가상 호스트로 나뉜다. 각 문서 루트는 `/var/www/{bible,dev}` 심볼릭 링크가 가리키는 앱 빌드 디렉터리이고, 배포와 롤백은 심볼릭 링크 교체 한 번으로 끝난다(원자적). 데이터는 앱과 따로 배포한다([ADR-061](decisions/061-separate-app-and-data-deploys.md)). nginx가 `/data/` 아래의 JSON과 `/sitemap.xml`을 사이트의 데이터 링크(`/var/www/data-{dev,prod}`)가 가리키는 데이터 빌드(`/var/www/data-<커밋>`)에서, `/data/audio/`를 `/var/www/audio`에서 내준다.
 
 릴리스 단계(`release.py`)는 앱 저장소에 남아 있고, 빌드와 배포 단계(`build-deploy.sh`, `deploy.sh`)는 `common-bible-server` 저장소로 옮겼다(ADR-020).
 
@@ -476,15 +476,20 @@ python scripts/release.py patch                       # 또는 minor / major / X
 ~/projects/common-bible-server/scripts/deploy.sh prod     # 동일하게 생성 + /var/www/bible 교체 (확인 프롬프트)
 ~/projects/common-bible-server/scripts/deploy.sh promote  # /var/www/bible -> readlink(/var/www/dev), 재빌드 X
 ~/projects/common-bible-server/scripts/deploy.sh rollback dev|prod  # -previous와 swap (reversible)
+
+# 3. 데이터 배포 (앱과 따로, ADR-061. $DATA_ROOT는 common-bible-data 클론)
+~/projects/common-bible-server/scripts/deploy-data.sh dev       # /var/www/data-{sha} 생성 + /var/www/data-dev 교체 (보통은 데이터 저장소 CI가 한다)
+~/projects/common-bible-server/scripts/deploy-data.sh promote   # /var/www/data-prod -> readlink(/var/www/data-dev), 내용 대조와 앱 main의 실데이터 테스트 뒤
+~/projects/common-bible-server/scripts/deploy-data.sh rollback dev|prod
 ```
 
 `release.py`는 `version.json`과 `sw-version.js`의 `APP_VERSION`을 함께 갱신하고 자동으로 커밋한다. 한쪽만 바뀌어 서비스 워커가 새 셸을 가져오지 못하는 일을 막기 위해서다. `DATA_CACHE`와 `AUDIO_CACHE`는 ADR-021 이후 이름이 고정이다. 콘텐츠 무효화는 `common-bible-data` 저장소 CI가 `bible-manifest.json`과 `audio-manifest.json`을 자동으로 갱신하고, `js/manifest-sync.js`가 앱을 부팅할 때 항목 단위로 처리한다.
 
-`deploy.sh`는 `bible-{version}-{shortsha}` 형식으로 디렉터리 이름을 붙인다. 그래서 `dev`에서 같은 버전을 여러 번 배포해도 덮어쓰지 않고, `promote`할 때 `dev`에서 검증한 디렉터리를 운영 심볼릭 링크가 그대로 가리킨다. 빌드하기 전에 origin을 새로 받아, `dev`는 `origin/dev`에 들어 있는 커밋만, `prod`는 `origin/main`과 같은 커밋만 받고, 커밋하지 않은 변경이나 배포 목록 경로 아래에 git이 추적하지 않는 파일이 있으면 멈춘다. `promote`는 dev가 가리키는 빌드의 커밋이 `origin/main`과 같을 때만 운영을 바꾼다(ADR-051 §4). `build-deploy.sh`는 zip에 넣는 `version.json` 사본에 앱 커밋(`app_commit`)과 데이터 커밋(`data_commit`)을 적고, dev 배포는 끝에 빌드 식별자 `X.Y.Z-<app_commit>`을 출력한다(ADR-052).
+`deploy.sh`는 `bible-{version}-{shortsha}` 형식으로 디렉터리 이름을 붙인다. 그래서 `dev`에서 같은 버전을 여러 번 배포해도 덮어쓰지 않고, `promote`할 때 `dev`에서 검증한 디렉터리를 운영 심볼릭 링크가 그대로 가리킨다. 빌드하기 전에 origin을 새로 받아, `dev`는 `origin/dev`에 들어 있는 커밋만, `prod`는 `origin/main`과 같은 커밋만 받고, 커밋하지 않은 변경이나 배포 목록 경로 아래에 git이 추적하지 않는 파일이 있으면 멈춘다. `promote`는 dev가 가리키는 빌드의 커밋이 `origin/main`과 같을 때만 운영을 바꾼다(ADR-051 §4). `build-deploy.sh`는 zip에 넣는 `version.json` 사본에 앱 커밋(`app_commit`)을 적고, dev 배포는 끝에 빌드 식별자 `X.Y.Z-<app_commit>`을 출력한다(ADR-052). 앱 빌드에는 데이터가 없으므로, `deploy.sh`는 그 사이트가 데이터 빌드를 내고 있고 그 형식(`/data/data-version.json`)을 앱의 `data_formats`가 읽을 때만 올린다(ADR-061 §4).
 
-링크를 교체하거나 `promote`, `rollback`을 실행한 직후마다 자동 검증 11종이 실행된다. 검증은 `/version.json`의 버전과 빌드 식별자 일치(식별자가 없는 옛 빌드는 버전만), `/sw.js`의 200과 Content-Type, `/index.html`의 200과 ETag, `/data/books.json`, `/sw-version.js`, 매니페스트 2종, 교회력 묶음 하나와 전례독서 묶음 하나(`lectionary/sanctoral.json`, `lectionary/eucharist-readings.json`), 크기 목록(`bible-sizes.json`), 성시 색인(`search-lit.json`)의 200이다. 실패하면 수동 롤백 안내를 출력한다. zip 파일에 넣을 경로는 `scripts/deploy-manifest.txt`가 정하고, 목록의 항목이 없으면 `build-deploy.sh`가 멈춘다. 목록에 없는 새 경로는 검사되지 않으므로 데이터 디렉터리를 더하면 목록도 고친다. 보호 심볼릭 링크 4개(`dev`, `bible`, `dev-previous`, `bible-previous`)와 `BUILD_RETENTION`(기본 3)개를 넘는 옛 빌드 디렉터리는 자동으로, 또는 확인한 뒤 정리한다. 자세한 흐름은 `common-bible-server/scripts/deploy.sh`의 헤더 주석에 있다.
+링크를 교체하거나 `promote`, `rollback`을 실행한 직후마다 자동 검증 11종이 실행된다. 검증은 `/version.json`의 버전과 빌드 식별자 일치(식별자가 없는 옛 빌드는 버전만), `/sw.js`의 200과 Content-Type, `/index.html`의 200과 ETag, `/data/books.json`, `/sw-version.js`, 매니페스트 2종, 교회력 묶음 하나와 전례독서 묶음 하나(`lectionary/sanctoral.json`, `lectionary/eucharist-readings.json`), 크기 목록(`bible-sizes.json`), 성시 색인(`search-lit.json`)의 200이다. 실패하면 수동 롤백 안내를 출력한다. zip 파일에 넣을 경로는 `scripts/deploy-manifest.txt`가 정하고, 목록의 항목이 없으면 `build-deploy.sh`가 멈춘다. 목록에 없는 새 경로는 검사되지 않으므로 앱 디렉터리를 더하면 목록도 고친다. 데이터 디렉터리를 더하면 서버 저장소의 `data-deploy-manifest.txt`를 고친다. 보호 심볼릭 링크 4개(`dev`, `bible`, `dev-previous`, `bible-previous`)와 `BUILD_RETENTION`(기본 3)개를 넘는 옛 빌드 디렉터리는 자동으로, 또는 확인한 뒤 정리한다. 자세한 흐름은 `common-bible-server/scripts/deploy.sh`의 헤더 주석에 있다.
 
-릴리스 순서의 기준은 `CLAUDE.md` 「데이터 수정과 릴리스」 4번이다. `release.py patch`는 버전 커밋까지만 만들고, 그 커밋은 릴리스 PR로 dev에 들어간다(원장이 릴리스 노트 초안이다). dev의 그 커밋에 `prerelease.sh`로 pre-release를 만들면 CI가 dev에 올리고(ADR-052 §4), 확인한 뒤 main을 그 커밋으로 앞당기고 정식 태그와 GitHub Release를 만들고 `deploy.sh promote`를 실행한다(ADR-051 §3). 변경 목록은 `scripts/changelog.py`가 만든다(`--generate-notes`를 대신한다).
+릴리스 순서의 기준은 `CLAUDE.md` 「데이터 수정과 릴리스」의 「앱」이다. `release.py patch`는 버전 커밋까지만 만들고, 그 커밋은 릴리스 PR로 dev에 들어간다(원장이 릴리스 노트 초안이다). dev의 그 커밋에 `prerelease.sh`로 pre-release를 만들면 CI가 dev에 올리고(ADR-052 §4), 확인한 뒤 main을 그 커밋으로 앞당기고 정식 태그와 GitHub Release를 만들고 `deploy.sh promote`를 실행한다(ADR-051 §3). 변경 목록은 `scripts/changelog.py`가 만든다(`--generate-notes`를 대신한다).
 
 업데이트 토스트 흐름:
 

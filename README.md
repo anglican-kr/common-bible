@@ -174,7 +174,7 @@ sw.js                   ← 서비스 워커 (오프라인, 루트 필수)
 sw-version.js           ← 셸 캐시 이름의 버전 — release.py가 갱신, sw.js가 importScripts (ADR-021)
 manifest.webmanifest    ← PWA 매니페스트
 favicon.ico             ← 파비콘 (루트 필수)
-robots.txt / sitemap.xml
+robots.txt              ← sitemap.xml은 데이터 배포가 만들어 데이터와 함께 낸다 (ADR-061 §6)
 version.json            ← 앱 버전 (release.py로 관리)
 tsconfig.json           ← TypeScript 설정 (--noEmit · checkJs — js/ 전체 기본 검사, ADR-012)
 tsconfig.worker.json    ← Web Worker 전용 tsconfig
@@ -212,7 +212,6 @@ scripts/
   release.py            ← version.json + sw-version.js bump (셸 캐시 식별자, ADR-021)
   changelog.py          ← 릴리스 노트용 변경 목록 (앱 git log + data 서브모듈 비교)
   serve.py              ← SPA-aware 로컬 개발 서버
-  build_sitemap.py      ← sitemap.xml 생성 (장별 lastmod)
   csp_hashes.py         ← index.html CSP 인라인 해시 검사 · 갱신
   generate_splash.py    ← iOS 스플래시 PNG 생성 (cairosvg + Pillow)
   lock_merged_ledgers.sh ← 머지된 변경 원장을 로컬에서 읽기 전용으로
@@ -230,7 +229,8 @@ tools/
     test.yml            ← CI 「Unit tests」: JS 유닛 + 타입 검사 (PR 필수)
     ledger.yml          ← CI 「Change ledger」: PR의 변경 원장 검사 (PR 필수)
     engine-data.yml     ← 교회력 엔진 ↔ 실데이터 테스트
-    sync-data.yml       ← data 서브모듈 포인터 · sitemap 자동 갱신
+    sync-data.yml       ← data 서브모듈 포인터 자동 갱신 (개발과 시험용 데이터, ADR-061 §7)
+    deploy-dev.yml      ← pre-release를 dev.anglican.kr에 올린다 (ADR-052 §4)
 docs/
   architecture.md       ← 아키텍처 개요 · ADR 인덱스
   decisions/            ← 아키텍처 결정 기록 (ADR)

@@ -33,7 +33,7 @@ deny() {
 }
 
 branch=$(git branch --show-current)
-# dev → main PR(운영 반영)은 원장을 쓰지 않으므로 이 명령이 아니라 REST 로 연다(CLAUDE.md 「데이터 수정과 릴리스」 4).
+# dev → main PR(운영 반영)은 원장을 쓰지 않으므로 이 명령이 아니라 REST 로 연다(CLAUDE.md 「데이터 수정과 릴리스」의 「앱」).
 case "$branch" in ""|main|dev) deny "main 이나 dev 에서는 PR 을 만들 수 없습니다. 토픽 브랜치로 옮기세요." ;; esac
 
 # base: 작업 PR 의 대상인 origin/dev(ADR-051). 없는 클론에서는 origin/main, 그다음 main.

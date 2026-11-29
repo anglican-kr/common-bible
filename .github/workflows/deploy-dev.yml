@@ -17,7 +17,6 @@ name: Deploy dev
 #     `bible-dev-receive`만 실행하게 묶는다. 그 스크립트는 /var/www/dev만 바꾸고,
 #     이미 있는 빌드 폴더(운영이 쓰는 것일 수 있다)는 다시 쓰지 않는다.
 #   - SERVER_DEPLOY_KEY: 비공개 서버 저장소(common-bible-server)의 읽기 전용 배포 키.
-#   - DATA_DEPLOY_KEY: 데이터 서브모듈의 읽기 전용 배포 키(sync-data.yml과 같은 것).
 #   - DEPLOY_SSH_HOST, DEPLOY_SSH_PORT, DEPLOY_SSH_KNOWN_HOSTS: 서버 주소와 포트,
 #     호스트 키 한 줄(`[호스트]:포트 ssh-ed25519 …`). 호스트 키를 고정해 두어
 #     `ssh-keyscan`처럼 그때 받은 키를 믿지 않는다. 키가 아니어도 셋 다 **시크릿**에
@@ -61,18 +60,16 @@ jobs:
 
       - name: SSH 키와 호스트 키
         env:
-          DATA_DEPLOY_KEY: ${{ secrets.DATA_DEPLOY_KEY }}
           SERVER_DEPLOY_KEY: ${{ secrets.SERVER_DEPLOY_KEY }}
           DEV_DEPLOY_SSH_KEY: ${{ secrets.DEV_DEPLOY_SSH_KEY }}
           DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
           DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
           DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
         run: |
-          for v in DATA_DEPLOY_KEY SERVER_DEPLOY_KEY DEV_DEPLOY_SSH_KEY DEPLOY_SSH_HOST DEPLOY_SSH_PORT DEPLOY_SSH_KNOWN_HOSTS; do
+          for v in SERVER_DEPLOY_KEY DEV_DEPLOY_SSH_KEY DEPLOY_SSH_HOST DEPLOY_SSH_PORT DEPLOY_SSH_KNOWN_HOSTS; do
             if [ -z "${!v}" ]; then echo "::error::환경 dev에 $v 가 없습니다"; exit 1; fi
           done
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$DATA_DEPLOY_KEY"    > ~/.ssh/data_key
           printf '%s\n' "$SERVER_DEPLOY_KEY"  > ~/.ssh/server_key
           printf '%s\n' "$DEV_DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/*_key
@@ -82,11 +79,6 @@ jobs:
             >> ~/.ssh/known_hosts
           printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
           cat >> ~/.ssh/config <<SSHCFG
-          Host github-data
-            HostName github.com
-            User git
-            IdentityFile ~/.ssh/data_key
-            IdentitiesOnly yes
           Host github-server
             HostName github.com
             User git
@@ -102,15 +94,10 @@ jobs:
             BatchMode yes
           SSHCFG
 
-      - name: 데이터 서브모듈과 서버 저장소 받기
-        run: |
-          # --global이어야 한다. 서브모듈은 따로 실행되는 `git clone`이 받아서 상위 저장소의
-          # 로컬 설정(`git -C common-bible config`)을 읽지 않는다(2026-11-28 첫 실행이 이것으로 실패).
-          git config --global \
-            url."git@github-data:anglican-kr/common-bible-data".insteadOf \
-            "git@github.com:anglican-kr/common-bible-data"
-          git -C common-bible submodule update --init data
-          git clone -q --depth 1 git@github-server:anglican-kr/common-bible-server.git common-bible-server
+      # 앱 빌드에는 데이터가 없어(ADR-061 §1) 데이터 서브모듈을 받지 않는다. 데이터는 서버의 데이터 링크가
+      # 정하고, deploy.sh가 dev.anglican.kr이 데이터 빌드를 내고 있는지 본다.
+      - name: 서버 저장소 받기
+        run: git clone -q --depth 1 git@github-server:anglican-kr/common-bible-server.git common-bible-server
 
       - name: deploy.sh dev-ci
         env:

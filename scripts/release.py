@@ -11,10 +11,8 @@ invalidation is driven by content-hash manifests in the data submodule
 (bible-manifest.json, audio-manifest.json) and applied by
 js/manifest-sync.js on the client. See ADR-021.
 
-sitemap.xml is intentionally NOT touched here. The webhook workflow
-(.github/workflows/sync-data.yml) regenerates and commits it on every
-data sync — bumping the user-facing version for a sitemap-only change
-would push a meaningless SW update toast (sitemap is not in SHELL_CACHE).
+sitemap.xml is not in this repo: the data deploy builds it from the data
+repo's history and serves it beside the data (ADR-061 §6).
 
 version.json keeps its other keys (`data_formats`, ADR-061 §2): only
 `version` changes.
