@@ -18,9 +18,11 @@ name: Deploy dev
 #     이미 있는 빌드 폴더(운영이 쓰는 것일 수 있다)는 다시 쓰지 않는다.
 #   - SERVER_DEPLOY_KEY: 비공개 서버 저장소(common-bible-server)의 읽기 전용 배포 키.
 #   - DATA_DEPLOY_KEY: 데이터 서브모듈의 읽기 전용 배포 키(sync-data.yml과 같은 것).
-#   - 변수 DEPLOY_SSH_HOST, DEPLOY_SSH_PORT, DEPLOY_SSH_KNOWN_HOSTS: 서버 주소와 포트,
+#   - DEPLOY_SSH_HOST, DEPLOY_SSH_PORT, DEPLOY_SSH_KNOWN_HOSTS: 서버 주소와 포트,
 #     호스트 키 한 줄(`[호스트]:포트 ssh-ed25519 …`). 호스트 키를 고정해 두어
-#     `ssh-keyscan`처럼 그때 받은 키를 믿지 않는다.
+#     `ssh-keyscan`처럼 그때 받은 키를 믿지 않는다. 키가 아니어도 셋 다 **시크릿**에
+#     둔다. 이 저장소는 공개라 실행 로그를 누구나 보는데, 변수(`vars`)는 로그에 값이
+#     그대로 찍히고 시크릿은 `***`로 가려진다(2026-11-29).
 #
 # 실패하면 dev.anglican.kr에는 앞 빌드가 남거나(올리기 전 실패), 새 빌드가 올라간 채
 # 검증만 실패한다. 뒤의 경우 로그의 안내대로 `deploy.sh rollback dev`를 실행한다.
@@ -62,9 +64,9 @@ jobs:
           DATA_DEPLOY_KEY: ${{ secrets.DATA_DEPLOY_KEY }}
           SERVER_DEPLOY_KEY: ${{ secrets.SERVER_DEPLOY_KEY }}
           DEV_DEPLOY_SSH_KEY: ${{ secrets.DEV_DEPLOY_SSH_KEY }}
-          DEPLOY_SSH_HOST: ${{ vars.DEPLOY_SSH_HOST }}
-          DEPLOY_SSH_PORT: ${{ vars.DEPLOY_SSH_PORT }}
-          DEPLOY_SSH_KNOWN_HOSTS: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
         run: |
           for v in DATA_DEPLOY_KEY SERVER_DEPLOY_KEY DEV_DEPLOY_SSH_KEY DEPLOY_SSH_HOST DEPLOY_SSH_PORT DEPLOY_SSH_KNOWN_HOSTS; do
             if [ -z "${!v}" ]; then echo "::error::환경 dev에 $v 가 없습니다"; exit 1; fi
