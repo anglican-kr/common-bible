@@ -948,10 +948,11 @@ export interface ParishGroup {
   churches: { id: string; name: string }[];
 }
 
-/** 배포한 빌드의 식별자(ADR-052) — version.json 사본의 `app_commit`과 데이터 커밋(`/data/data-version.json`의 `commit`, 옛 빌드는 `data_commit`). 저장소의 version.json에는 없어 빈 문자열이다. */
+/** 배포한 빌드의 식별자(ADR-052, ADR-063) — version.json 사본의 `app_commit`, 데이터 커밋(`/data/data-version.json`의 `commit`, 옛 빌드는 `data_commit`), 데이터 버전(`data-version.json`의 `version`, 그 커밋의 한국 시간 날짜). 저장소의 version.json에는 없어 빈 문자열이다. */
 export interface AppBuild {
   app: string;
   data: string;
+  dataVersion?: string;
 }
 
 export interface AppHelpers {
@@ -960,7 +961,7 @@ export interface AppHelpers {
   churchName: (name: string) => string;
   /** 본당 표(`local-observances.json`)로 소속교회 목록을 만든다. 북한에 있던 성당, 교구나 식별자가 없는 줄은 뺀다(ADR-041 §6). */
   parishGroups: (table: any) => ParishGroup[];
-  /** 설정 맨 아래 버전 줄의 글과 링크 — dev에서만 빌드 해시를 보인다(ADR-052). */
+  /** 설정 맨 아래 버전 줄의 글과 링크 — dev와 운영 모두 앱과 데이터의 빌드를 보이고, 링크만 다르다(ADR-063 §1). */
   versionFooter: (version: string | null | undefined, build: AppBuild | null | undefined, hostname: string) => { label: string; href: string };
   _$: (id: string) => HTMLElement;
   chUnit: (bookId: string) => string;
@@ -1486,7 +1487,7 @@ declare global {
     // App version mirror — set by views.js's loadVersion() (Phase 7a
     // owner). Read by settings-ui.js's version footer.
     appVersion?: string | null;
-    // Build ids of the deployed build (ADR-052), set by loadVersion() next to appVersion; null when version.json failed.
+    // Build ids of the deployed app and data builds (ADR-052, ADR-063 §2), set by loadVersion() next to appVersion; null when version.json failed.
     appBuild?: AppBuild | null;
 
     // Install carousel object (Phase 4 owner: js/app/install.js). The module
@@ -1549,6 +1550,9 @@ declare global {
     // so it can capture the registration and reuse showUpdateToast(). Returns
     // a status object the caller can surface as transient feedback.
     checkForUpdates?: () => Promise<{ ok: boolean; status?: string; reason?: string }>;
+    // 형식 확인(ADR-063 §5) — set by app.js at module load. data-fetch.js's loadVersion() calls it when this app
+    // cannot read the server's data format: switch to the waiting service worker at once, or find one.
+    requireAppUpdate?: () => void;
   }
 
   // App-layer functions still owned by app.js as of Phase 5 (ADR-018). Each

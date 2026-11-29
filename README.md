@@ -46,23 +46,18 @@ git submodule update --init --recursive
 
 ### data 변경 반영 (마크다운, 파이프라인, 빌드 산출물)
 
-```bash
-# 1. common-bible-data 저장소에서 작업 후 push
-cd data
-# ... 마크다운 수정 → 파이프라인 재실행 → 산출물 ...
-git commit -am "data: ..."
-git push
+데이터는 앱과 따로 배포한다(ADR-061). 이 저장소의 데이터 포인터는 앱을 개발하고 시험하는 데이터이고, 사이트가 쓰는 데이터는 서버의 데이터 링크가 정한다. 순서의 기준은 CLAUDE.md 「데이터 수정과 릴리스」의 「데이터」다.
 
-# 2. 앱 저장소에서 서브모듈 포인터 bump
-cd ..
-git submodule update --remote data
-git commit -am "data: 서브모듈 포인터 bump"
-git push
-```
+1. `common-bible-data` 저장소에서 브랜치를 따서 고치고, PR로 그 저장소의 main에 머지한다.
+2. 데이터 저장소의 `build.yml`이 산출물을 다시 만들어 커밋하고, 앱 dev와 main으로 호환 검사를 돌린 뒤 dev.anglican.kr의 데이터를 바꾼다.
+3. 같은 실행이 이 저장소의 `sync-data.yml`을 실행해, 데이터 포인터를 올리는 자동 PR(`data: 서브모듈 포인터 갱신`)이 dev로 열리고 검사가 통과하면 머지된다. 포인터를 손으로 올려 커밋하지 않는다.
+4. 운영에는 서버 저장소의 `deploy-data.sh promote`로 낸다. 앱 버전과 릴리스는 거치지 않고, 사용자에게 알림도 띄우지 않는다(ADR-063 §4). 설정 맨 아래 버전 줄의 데이터 버전(그 커밋의 한국 시간 날짜)이 바뀐다.
+
+자동 PR이 머지되기 전에 로컬에서 새 데이터로 앱을 시험하려면 `git submodule update --remote data`로 포인터를 옮겨 본다. 그 변경은 커밋하지 않는다.
 
 ### audio 변경 반영 (이중 hop)
 
-audio는 data 안에 중첩된 서브모듈이라, audio에서 data로, data에서 앱으로 두 번 포인터를 올려야 한다.
+audio는 data 안에 중첩된 서브모듈이다. 새 mp3를 오디오 저장소에 올리고, 데이터 저장소에서 audio 포인터를 올리는 PR을 머지한다. 그러면 데이터 저장소의 CI가 `audio-manifest.json`을 다시 만들고, 앱 쪽 포인터는 위 3의 자동 PR이 올린다.
 
 ```bash
 # 1. common-bible-audio에 새 mp3 push (LFS)
@@ -71,18 +66,15 @@ cd data/audio
 git commit -am "..."
 git push
 
-# 2. data 저장소에서 audio 서브모듈 포인터 bump
+# 2. 데이터 저장소에서 audio 서브모듈 포인터를 올리는 브랜치를 PR로 머지한다
 cd ..
+git switch -c chore/audio-pointer
 git submodule update --remote audio
-git commit -am "chore: audio 서브모듈 포인터 bump"
-git push
-
-# 3. 앱 저장소에서 data 서브모듈 포인터 bump
-cd ..
-git submodule update --remote data
-git commit -am "data: 서브모듈 포인터 bump (audio 갱신)"
-git push
+git commit -am "chore: audio 서브모듈 포인터 갱신"
+git push -u origin chore/audio-pointer
 ```
+
+dev.anglican.kr과 운영의 mp3는 서버의 `/var/www/audio`에서 나간다(서버 저장소 README). 데이터 배포(`deploy-data.sh`)는 mp3를 올리지 않는다.
 
 ### 브랜치 switch 시 서브모듈 충돌 해소
 
@@ -244,7 +236,7 @@ docs/
   changes/              ← 변경 원장 (변경 하나에 파일 하나, PR 본문의 원본)
 ```
 
-배포 설정(nginx·deploy.sh)은 `common-bible-server` 저장소로 분리(ADR-020).
+배포 설정(nginx, 앱 배포 `deploy.sh`, 데이터 배포 `deploy-data.sh`)은 `common-bible-server` 저장소에 있다(ADR-020). 앱과 데이터는 따로 배포한다(ADR-061).
 
 ## 데이터 파이프라인 실행
 

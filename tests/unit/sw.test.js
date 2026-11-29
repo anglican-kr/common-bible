@@ -395,3 +395,16 @@ test("셸 데이터 갱신: 운영에서만 쓰고, dev 호스트는 다른 셸 
   assert.ok(refresh < handler.indexOf("const targetCache = cacheNameFor(pathname);"),
     "the refresh must come before the cache-first branch, which would otherwise serve the stale copy");
 });
+// ── 데이터 버전 파일 (ADR-063 §3) ─────────────────────────────────────────────
+// /data/data-version.json은 dev와 운영 모두 매니페스트처럼 네트워크에서 먼저 받는다. 셸 캐시에서 먼저 내면 데이터만 낸
+// 배포 뒤에도 다음 앱 릴리스까지 처음 받은 값이 남아, 버전 줄과 형식 확인(ADR-063 §5)이 옛 데이터를 본다.
+test("데이터 버전 파일: 모든 호스트에서 캐시보다 네트워크를 먼저 본다", () => {
+  assert.match(SW_SOURCE, /const DATA_VERSION_PATH = "\/data\/data-version\.json";/);
+  const handler = SW_SOURCE.slice(SW_SOURCE.indexOf('self.addEventListener("fetch"'));
+  const route = handler.indexOf("if (pathname === DATA_VERSION_PATH) {\n    handleManifest(event, pathname);");
+  assert.ok(route > 0, "the fetch handler must send data-version.json to handleManifest (network first, cached copy offline)");
+  assert.ok(route < handler.indexOf("if (IS_DEV && targetCache === SHELL_CACHE)"), "before the dev-only branch: every host");
+  assert.ok(route < handler.indexOf("const targetCache = cacheNameFor(pathname);"),
+    "before the cache-first branch, which would otherwise serve the copy cached at first use until the next release");
+});
+

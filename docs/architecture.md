@@ -378,6 +378,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | 본문, 검색, 교회력(`/data/bible/*`, `/data/search-{ot,nt,dc,lit}.json`, `/data/lectionary/*`) | 캐시 우선, `DATA_CACHE`에 저장(이름은 `"data"`로 고정)                     | 누적 캐시이고, 콘텐츠 해시 매니페스트를 비교해 항목 단위로 갱신한다        |
 | 오디오 (`/data/audio/*`)                                                | 캐시 우선, `AUDIO_CACHE`에 저장(이름은 `"audio"`로 고정). 넣을 때 용량 상한을 적용한다([ADR-016](decisions/016-audio-cache-lru.md)) | 필요할 때 내려받고, 콘텐츠 해시 매니페스트를 비교해 항목 단위로 갱신한다 |
 | 매니페스트 (`/data/{bible,audio}-manifest.json`)                        | **네트워크 우선**. 실패하면 `SHELL_CACHE`에 미리 받아 둔 사본으로 폴백 | 최신 상태가 핵심이다                                               |
+| 데이터 버전 (`/data/data-version.json`)                                  | **네트워크 우선**. 실패하면 `SHELL_CACHE`에 받아 둔 사본으로 폴백([ADR-063](decisions/063-build-ids-everywhere-and-data-version.md) §3) | 버전 줄과 앱의 형식 확인이 지금 서버의 데이터를 봐야 한다. 데이터만 낸 배포는 셸 캐시를 바꾸지 않는다 |
 
 캐시는 네 가지 이름으로 나뉜다(`sw.js`):
 
@@ -607,6 +608,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [060](decisions/060-lectionary-tabs-week-list.md) | 전례독서 화면의 상단 바 둘째 줄에 감사성찬례, 아침기도, 저녁기도 탭을 두고 처음 여는 탭은 감사성찬례다. 캘린더 목록은 주일마다 주간 라벨을 두고 날마다 링크 하나인 줄에 전례색 막대와 세 독서의 장절을 적는다(ADR-057 §1, §2와 ADR-058 §2를 대체. 구현 중) |
 | [061](decisions/061-separate-app-and-data-deploys.md) | 데이터를 앱 빌드와 따로 서버의 데이터 폴더(`/var/www/data-<커밋>`)에 올리고 링크 `data-dev`와 `data-prod`로 두 사이트의 데이터를 정한다. 데이터는 `data-version.json`의 형식 번호를, 앱은 `version.json`의 `data_formats`를 밝히고, 배포 스크립트가 둘이 맞을 때만 올린다. 데이터는 CI가 dev에 올리고 사람이 `deploy-data.sh promote`로 운영에 낸다(ADR-052 §5를 대체. 구현 중) |
 | [062](decisions/062-small-top-bar-title-start.md) | 작은 화면의 상단 바는 제목을 왼쪽에, 단추를 오른쪽에 둔다. 캘린더와 전례독서는 ‹ › 「오늘」 월간 달력 단추가 오른쪽이고, 내려온 달력의 머리는 상단 바에 들어간다. 날짜는 「2027년 1월 2일」, 「오늘」은 날짜를 넣은 달력 아이콘이다. 장 고르기는 상단 바 아래로 내려오는 판이다(ADR-038 §2, ADR-058 §3의 일부를 대체. 구현 중) |
+| [063](decisions/063-build-ids-everywhere-and-data-version.md) | 설정 맨 아래의 버전 줄은 dev와 운영 모두 「공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052」다. 데이터 버전은 데이터 커밋의 한국 시간 날짜다. `data-version.json`은 네트워크에서 먼저 받고, 데이터만 낸 업데이트는 알리지 않는다. 앱은 시작할 때 데이터 형식을 확인해 읽지 못하면 새 앱으로 바꾼다(ADR-052 §3을 대체) |
 
 026은 main에 없다. 1.6.0 노트와 캘린더 설계는 개발을 멈춘 `release/1.6.0` 브랜치에만 있다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL)은 그 저장소의 `docs/decisions/`에 있다.
 

@@ -46,7 +46,7 @@
 - **배포한 빌드의 `version.json`에는 앱 커밋이 더 있다.** 서버 저장소의 `build-deploy.sh`가 zip에 넣는 사본에 `app_commit`을 적는다. 데이터 커밋은 데이터 빌드의 `/data/data-version.json`에 있다(ADR-061). 데이터를 따로 배포하기 전에 만든 빌드에는 `data_commit`도 있다.
   - `app_commit`: 배포 목록(`deploy-manifest.txt`)의 경로를 마지막으로 바꾼 커밋의 짧은 해시(7자리). 배포 목록에 `data/`가 없으므로 데이터 포인터만 옮긴 자동 PR은 앱 커밋을 바꾸지 않는다(서버 저장소 `lib/build-ids.sh`의 `last_app_commit`).
 - **`deploy.sh`의 배포 뒤 검증이 앱 커밋도 비교한다**(데이터를 따로 배포하기 전의 빌드로 되돌릴 때는 `data_commit`도). dev와 운영 배포는 zip에 넣은 값과, promote와 되돌리기는 대상 빌드의 `version.json`에 적힌 값과 비교한다. 식별자가 없는 옛 빌드는 버전만 본다. dev 배포는 끝에 `Build id: 2.2.4-9985216 (app HEAD 9985216)`처럼 빌드 식별자를 출력한다.
-- **설정 맨 아래의 버전 줄**은 `versionFooter`(`js/app/helpers.js`)가 만든다. `loadVersion()`(`js/app/data-fetch.js`)이 두 커밋을 `window.appBuild`에 옮겨 두고, dev 호스트에서 앱 커밋이 있으면 "공동번역성서 2.2.4-9985216 · 데이터 1de377e"와 앱 커밋 링크를, 아니면 "공동번역성서 2.2.4"와 그 버전의 Release 링크를 보인다. dev 호스트는 `sw.js`의 `IS_DEV`와 같은 셋(dev.anglican.kr, localhost, 127.0.0.1)이고, `helpers.test.js`가 두 목록을 비교한다. 로컬 서버는 저장소의 `version.json`을 내주므로 해시가 보이지 않는다.
+- **설정 맨 아래의 버전 줄**은 `versionFooter`(`js/app/helpers.js`)가 만든다(ADR-063 §1). `loadVersion()`(`js/app/data-fetch.js`)이 앱 커밋, 데이터 커밋, 데이터 버전을 `window.appBuild`에 옮겨 두면, dev와 운영 모두 "공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052"처럼 보이고 없는 것은 뺀다(데이터 버전이 없는 데이터 빌드는 "데이터 c03e052"). 링크는 dev 호스트에서 앱 커밋, 그 밖에서는 그 버전의 Release다. dev 호스트는 `sw.js`의 `IS_DEV`와 같은 셋(dev.anglican.kr, localhost, 127.0.0.1)이고, `helpers.test.js`가 두 목록을 비교한다. 로컬 서버는 저장소의 `version.json`과 형식 번호만 든 `data-version.json`을 내주므로 해시가 보이지 않는다.
 - **설정 화면을 버전보다 먼저 그리면 버전이 도착한 뒤 줄을 채운다.** 설정 화면에서 앱을 열거나 새로 고치면 `loadVersion()`이 끝나기 전에 그려진다. 전에는 이때 버전 없이 "공동번역성서"만 남았다(2026-11-23 e2e에서 발견).
 - **pre-release를 내면 CI가 dev.anglican.kr에 올린다.** 서버 저장소의 `prerelease.sh`가 빌드 식별자로 태그를 달고 pre-release를 만들면, `deploy-dev.yml`이 `deploy.sh dev-ci`로 그 태그를 올린다. 식별자가 태그 이름과 다르면 빌드하기 전에 멈춘다(2026-11-28). 순서는 `docs/workflow.md` "릴리스"에 있다.
 
@@ -54,13 +54,16 @@
 
 - **`version.json`에 `data_formats`가 있다.** 이 앱이 읽을 수 있는 데이터 형식 번호의 목록이다(지금 `[1]`). 데이터 저장소의 `data-version.json`이 데이터의 형식 번호(`format`)를 적고, 배포 스크립트가 둘을 견준다(ADR-061 §2, §4). `release.py`는 버전만 바꾸고 이 칸은 그대로 둔다(`write_version_json`).
 - **`books.json`과 `search-meta.json`은 운영에서 캐시의 사본을 먼저 내고 뒤에서 새로 받는다**(`sw.js`의 `handleShellDataRefresh`). 설치 때 셸 캐시에 미리 받는 것은 그대로이고, 뒤에서 받은 파일이 정상(2xx)일 때만 셸 캐시의 사본을 바꾼다. 데이터만 낸 배포 뒤 다음 실행부터 새 파일을 쓴다. dev 호스트는 다른 셸 파일처럼 네트워크 우선이다. 화면 없는 Chromium의 e2e는 서비스 워커를 막고 돌아 이 길을 지나지 않으므로 `sw.test.js`가 블록을 실행해 본다.
-- **dev의 버전 줄은 데이터 커밋을 `/data/data-version.json`의 `commit`에서 읽는다**(`data-fetch.js`의 `fetchDataCommit`). 그 파일이 없거나(전환 전 서버) JSON이 아니면(로컬 서버는 없는 파일에 `index.html`을 낸다) `version.json`의 `data_commit`을 쓴다. 운영은 지금처럼 버전만 보인다.
+- **버전 줄의 데이터 커밋과 데이터 버전은 `/data/data-version.json`에서 읽는다**(`data-fetch.js`의 `fetchDataInfo`). 데이터 버전(`version`)은 그 데이터 커밋의 한국 시간 날짜(`YYYY.MM.DD`)이고, 서버 저장소의 데이터 빌드가 적는다(ADR-063 §2). 그 파일이 없거나(전환 전 서버) JSON이 아니면(로컬 서버는 없는 파일에 `index.html`을 낸다) `version.json`의 `data_commit`을 쓴다. 서비스 워커는 이 파일을 dev와 운영 모두 매니페스트처럼 네트워크에서 먼저 받고, 오프라인에서만 셸 캐시의 사본을 낸다(`sw.js`의 `DATA_VERSION_PATH`, ADR-063 §3). 전에는 운영에서 셸 캐시에 처음 받은 값이 다음 앱 릴리스까지 남았다.
+- **앱은 시작할 때 서버 데이터의 형식을 확인한다**(ADR-063 §5). `loadVersion()`이 `data-version.json`의 `format`을 이 앱의 `version.json` `data_formats`와 견주고(`readsDataFormat`, 목록이 없으면 1만 읽는다), 읽지 못하면 `window.requireAppUpdate()`(`js/app.js`)를 부른다. 이 함수는 안내("새 버전이 필요합니다. 인터넷에 연결되면 자동으로 업데이트합니다.", `#app-update-required`, 스낵바 모양)를 띄우고 live region에도 읽힌다. 기다리는 서비스 워커가 있으면 업데이트 알림 없이 바로 `SKIP_WAITING`을 보내 다시 열고, 없으면 `reg.update()`로 찾는다. 찾지 못하면(오프라인) 다시 연결될 때 한 번 더 찾는다. 서비스 워커 등록이 끝나기 전에 불리면 등록이 끝날 때 이어서 한다.
+- **데이터만 낸 업데이트는 알리지 않는다**(ADR-063 §4). 앱을 열 때 `js/manifest-sync.js`가 매니페스트를 견주어 바뀐 파일을 지우고, 오프라인 저장이 켜져 있으면 그 뒤 `offlineSave.resume()`이 다시 받는다(ADR-045 §4). 운영에서 셸 캐시에 묶인 데이터 파일은 `books.json`, `search-meta.json`(뒤에서 새로 받는다)과 `data-version.json`(네트워크 우선)뿐이고, `book_mappings.json`은 앱이 읽지 않는다(2026-11-29 확인).
 - **데이터는 앱 빌드에 없다.** 서버 저장소의 `deploy-data.sh`가 데이터 저장소의 커밋을 `/var/www/data-<커밋 7자>`에 풀고 링크 `data-dev`, `data-prod`를 옮긴다. nginx가 `/data/` 아래의 JSON과 `/sitemap.xml`을 사이트의 데이터 링크에서, `/data/audio/`를 `/var/www/audio`에서 내준다. 앱이 부르는 주소는 그대로다.
 - **데이터는 CI가 dev에 올리고 사람이 운영에 낸다.** 데이터 저장소 `build.yml`이 빌드한 커밋을 앱 dev와 main으로 확인하고(`compat.yml`: 형식 번호, `tests/unit/*.data.test.js`, `sw.test.js`), 앱 dev로 통과하면 `deploy-data.sh dev-ci`로 올린다(데이터 CI 키는 2026-11-29 설치, 서버 저장소 README 「데이터 CI 키 설치」). `deploy-data.sh promote`가 운영의 데이터 링크를 옮긴다. 순서는 CLAUDE.md 「데이터 수정과 릴리스」.
 - **사이트맵은 데이터 배포가 만든다**(데이터 저장소 `scripts/build_sitemap.py`). 이 저장소에는 `sitemap.xml`이 없고, `sync-data.yml`의 자동 PR은 데이터 포인터만 올린다(제목 `data: 서브모듈 포인터 갱신`).
 
 ## 결정
 
+- ADR-063 "버전 줄에 앱과 데이터의 빌드를 보이고, 앱이 데이터 형식을 확인한다"
 - ADR-061 "앱과 데이터를 따로 배포하고, 데이터 형식 번호로 둘을 맞춘다"
 - ADR-052 "배포한 빌드에 앱과 데이터의 커밋을 적고, 운영에 내기 전에 pre-release를 만든다"
 - ADR-021 「PWA 버전 식별자를 콘텐츠 해시 매니페스트로」
@@ -102,7 +105,7 @@ DATA_CACHE와 AUDIO_CACHE의 이름은 더 이상 올리지 않는다(`"data"`, 
 
 ## 남은 일
 
-- **데이터만 운영에 낸 것의 릴리스 노트**. 데이터 배포에는 버전과 Release가 없다. 앱 릴리스 노트의 「본문 데이터」는 앞 정식 태그 이후 데이터 포인터가 옮겨 간 범위라, 그 사이 따로 나간 데이터 수정도 함께 적힌다. 데이터 배포를 사용자에게 어떻게 알릴지는 정하지 않았다.
+- **앱 릴리스 노트의 「본문 데이터」**. 데이터 배포에는 Release가 없고, 데이터만 낸 것은 사용자에게 알리지 않는다(ADR-063 §4). 그런데 앱 릴리스 노트의 「본문 데이터」(`changelog.py`)는 앞 정식 태그 이후 데이터 포인터가 옮겨 간 범위라, 그 사이 따로 운영에 나간 데이터 수정도 함께 적힌다. 이 절을 앱 릴리스 노트에 계속 둘지는 정하지 않았다.
 - **known-issues §6.1** **서비스 워커 설치와 오프라인 동작은 확인하지 못했다.** 화면 없이 돌리는 테스트용 브라우저(헤드리스 Chromium)에서는 파일을 동시에 10개 넘게 받는 설치 단계가 멈춰서(main의 `sw.js`도 같다) 브라우저로 볼 수 없었다. 설치 때 받을 파일(`SHELL_FILES`) 54개가 모두 정상(200)으로 응답하는 것만 curl로 확인했다. 배포 전에 실기기에서 한 번 확인한다.
   - **오프라인 저장이 서비스 워커를 거치는 길은 dev에서 확인했다**(2026-11-18, `bible-2.1.0-caf6627`). 화면 없는 Chromium의 e2e는 서비스 워커를 막고 돌려 이 길을 지나지 않아서, dev에서 화면 없는 Chromium에 아이폰 사용자 에이전트를 주고 따로 확인했다. 그때의 파일 1,506개를 5.1초에 모두 받았고, 크기 목록 `bible-sizes.json`은 셸 캐시가 아니라 DATA_CACHE에 있었다. 인터넷을 끊은 뒤 요한 묵시록 22장, 마카베오하 15장, 검색 「사랑」(709건), 캘린더, 2027-03-21의 전례독서가 열렸다. `navigator.storage.persisted()`는 false였다. 화면 없는 브라우저는 오래 보관을 허락하지 않으므로 예상한 값이다.
   - **아이폰에서 오프라인 저장을 켜고 내려받기가 끝나는 것을 확인했다**(사용자 실기기 2026-11-19). 서비스 워커가 실기기에서 설치되고 파일을 받는 것은 이것으로 확인됐다. 인터넷을 끊고 여는 확인은 아직 듣지 못해 이 항목을 닫지 않는다.

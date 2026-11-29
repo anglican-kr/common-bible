@@ -62,16 +62,19 @@ async function loadVersion() {
 /** @returns {Promise<string>} */
 async function fetchVersion() {
   try {
-    const [res, dataCommit] = await Promise.all([fetch("/version.json"), fetchDataCommit()]);
+    const [res, dataInfo] = await Promise.all([fetch("/version.json"), fetchDataInfo()]);
     const data = await res.json();
     appVersion = data.version;
     // Build ids (ADR-052): only the copy zipped by the server repo's build-deploy.sh has them.
-    // 데이터는 앱과 따로 배포한다(ADR-061 §6). 데이터 커밋은 데이터 빌드의 data-version.json이 알려 주고,
-    // 그 파일이 없는 사이트(전환 전)에서는 앱 빌드의 version.json에 적힌 값을 쓴다.
+    // 데이터는 앱과 따로 배포한다(ADR-061 §6). 데이터 커밋과 데이터 버전(ADR-063 §2)은 데이터 빌드의 data-version.json이
+    // 알려 주고, 그 파일이 없는 사이트(전환 전)에서는 앱 빌드의 version.json에 적힌 커밋을 쓴다.
     window.appBuild = {
       app: typeof data.app_commit === "string" ? data.app_commit : "",
-      data: dataCommit ?? (typeof data.data_commit === "string" ? data.data_commit : ""),
+      data: dataInfo?.commit ?? (typeof data.data_commit === "string" ? data.data_commit : ""),
+      dataVersion: dataInfo?.version ?? "",
     };
+    // 형식 확인(ADR-063 §5): 서버의 데이터를 이 앱이 읽지 못하면 새 앱으로 바꾼다(app.js).
+    if (dataInfo?.format != null && !readsDataFormat(data.data_formats, dataInfo.format)) window.requireAppUpdate?.();
   } catch {
     appVersion = "";
     window.appBuild = null;
@@ -82,19 +85,40 @@ async function fetchVersion() {
 }
 
 /**
- * The data build's commit from /data/data-version.json (ADR-061 §2), or null when the site has no such file
- * (before the split, or a local server: the repo's copy carries the format only) or it cannot be read.
- * @returns {Promise<string | null>}
+ * The data build's ids from /data/data-version.json (ADR-061 §2, ADR-063 §2): its format number, commit and data
+ * version. Null when the site has no such file (before the split, or a local server that answers a missing file
+ * with index.html) or it cannot be read; a field the file lacks or holds in another shape is null (the repo's copy
+ * carries the format only, and data builds made before ADR-063 have no version; the version is a date, YYYY.MM.DD). The service worker fetches this file network first
+ * (ADR-063 §3), so it names the data the server has now.
+ * @returns {Promise<{ format: number | null, commit: string | null, version: string | null } | null>}
  */
-async function fetchDataCommit() {
+async function fetchDataInfo() {
   try {
     const res = await fetch(`${DATA_DIR}/data-version.json`);
     if (!res.ok) return null;
     const info = await res.json();
-    return info && typeof info.commit === "string" ? info.commit : null;
+    if (!info || typeof info !== "object") return null;
+    return {
+      format: Number.isInteger(info.format) && info.format > 0 ? info.format : null,
+      commit: typeof info.commit === "string" ? info.commit : null,
+      version: typeof info.version === "string" && /^\d{4}\.\d{2}\.\d{2}$/.test(info.version) ? info.version : null,
+    };
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether an app whose version.json lists `dataFormats` reads data of `format` (ADR-061 §2). An app without a valid
+ * list reads format 1 only.
+ * @param {unknown} dataFormats  version.json's data_formats
+ * @param {number} format  the data build's format number
+ * @returns {boolean}
+ */
+function readsDataFormat(dataFormats, format) {
+  const formats = Array.isArray(dataFormats) && dataFormats.length > 0
+    && dataFormats.every((f) => Number.isInteger(f) && f > 0) ? dataFormats : [1];
+  return formats.includes(format);
 }
 
 /**

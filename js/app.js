@@ -168,6 +168,43 @@ window.appCitations?.initCiteSheet();
 window.appParallels?.initParallels();
 
 
+// ── 데이터 형식 확인(ADR-063 §5) ──
+// data-fetch.js의 loadVersion()은 서버 데이터의 형식 번호를 이 앱의 version.json `data_formats`와 견주고, 읽지 못하면
+// requireAppUpdate()를 부른다. 그 데이터를 읽는 새 앱은 이미 운영에 나가 있으므로(ADR-061 §3) 업데이트 알림을 띄우지
+// 않고 바로 새 앱(기다리는 서비스 워커)으로 바꾼다. 아직 받지 않았으면 안내를 띄우고 찾는다. loadVersion()과
+// registerServiceWorker()는 같은 idle 콜백에서 시작하므로, 등록이 끝나기 전에 불리면 등록이 끝날 때 이어서 한다.
+let appUpdateRequired = false;
+/** @type {ServiceWorkerRegistration | null} */
+let swRegistration = null;
+
+const APP_UPDATE_REQUIRED_TEXT = "새 버전이 필요합니다. 인터넷에 연결되면 자동으로 업데이트합니다.";
+
+function requireAppUpdate() {
+  if (appUpdateRequired) return;
+  appUpdateRequired = true;
+  announce(APP_UPDATE_REQUIRED_TEXT);
+  (document.getElementById("notice-stack") ?? document.body).appendChild(
+    el("div", { id: "app-update-required", className: "snackbar" }, APP_UPDATE_REQUIRED_TEXT));
+  if (swRegistration) applyRequiredUpdate(swRegistration);
+}
+window.requireAppUpdate = requireAppUpdate;
+
+/**
+ * Switch to the new app: the waiting service worker takes over (controllerchange reloads the page), an installing one
+ * is applied by showUpdateToast when it is waiting, and otherwise look for one now and again when back online.
+ * @param {ServiceWorkerRegistration} reg
+ */
+function applyRequiredUpdate(reg) {
+  if (reg.waiting) {
+    reg.waiting.postMessage({ type: "SKIP_WAITING" });
+    return;
+  }
+  if (reg.installing) return;
+  reg.update().catch(() => {
+    window.addEventListener("online", () => applyRequiredUpdate(reg), { once: true });
+  });
+}
+
 // ── Service Worker Registration & Update ──
 // Invoked from the deferred startup hook (DOMContentLoaded → requestIdleCallback)
 // so SW lookup, update checks, and shell pre-caching never block first paint.
@@ -209,6 +246,11 @@ function registerServiceWorker() {
 
   /** @param {ServiceWorker} waitingSW */
   async function showUpdateToast(waitingSW) {
+    // This app cannot read the server's data (ADR-063 §5): switch without asking.
+    if (appUpdateRequired) {
+      waitingSW.postMessage({ type: "SKIP_WAITING" });
+      return;
+    }
     // Prevent duplicate toasts — checked again after the version round-trip (up to 1.5 s): a second call (the
     // settings panel's 「업데이트 지금 확인」, or another statechange) that arrives meanwhile also passes the first
     // check, and both would append a toast with the same ids (PR #353 리뷰, 2026-10-17).
@@ -267,6 +309,7 @@ function registerServiceWorker() {
   }
 
   navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((reg) => {
+    swRegistration = reg;
     // A waiting SW already exists (e.g. installed on a previous visit)
     if (reg.waiting) showUpdateToast(reg.waiting);
     // A new SW is being installed right now
@@ -274,6 +317,8 @@ function registerServiceWorker() {
     // Listen for future updates — fired when reg.update() finds a new SW too
     reg.addEventListener("updatefound", () => trackInstalling(reg));
     schedulePeriodicUpdate(reg);
+    // loadVersion() found data this app cannot read before the registration was ready (ADR-063 §5).
+    if (appUpdateRequired && !reg.waiting && !reg.installing) applyRequiredUpdate(reg);
 
     // Manual check trigger — settings panel's "업데이트 지금 확인" button calls
     // this. Returns a small status object so the caller can render transient
