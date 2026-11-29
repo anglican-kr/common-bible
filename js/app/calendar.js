@@ -622,10 +622,12 @@ const LIST_SNAP_SLACK_PX = 1;
  * @param {number[]} stops  맞출 수 있는 스크롤 값
  * @param {number} at  지금의 스크롤 값
  * @param {number | null} from  휠이나 키보드로 움직이기 전의 스크롤 값. 손가락이면 null
+ * @param {number | null} [toward]  움직인 쪽을 재는 스크롤 값. 맞추는 스크롤이 가는 도중에 휠을 돌렸으면 `from`은 그 스크롤의 끝이고 이것은 휠을
+ *   돌리기 직전의 자리다. 끝에서 재면 끝에 닿기 전에 아래로 돌린 휠을 위로 돌린 것으로 본다. 주지 않으면 `from`이다
  * @returns {number | null}  맞출 스크롤 값. 이미 맞았으면 null
  */
-function listSnapOf(stops, at, from) {
-  const dir = from !== null && Math.abs(at - from) > LIST_SNAP_SLACK_PX ? Math.sign(at - from) : 0;
+function listSnapOf(stops, at, from, toward = from) {
+  const dir = from !== null && toward !== null && Math.abs(at - toward) > LIST_SNAP_SLACK_PX ? Math.sign(at - toward) : 0;
   const ahead = dir && from !== null ? stops.filter((s) => (s - from) * dir > LIST_SNAP_SLACK_PX) : stops;
   /** @type {number | null} */
   let best = null;
@@ -1994,6 +1996,12 @@ function startListScroll(list) {
   let restY = window.scrollY;
   /** 맞추는 스크롤이 가는 값. 가는 동안의 스크롤 값은 `restY`에 적지 않는다. @type {number | null} */
   let snapTo = null;
+  /** 직전 스크롤 사건의 스크롤 값. */
+  let lastY = window.scrollY;
+  /** 독자가 맞추는 스크롤을 도중에 끊었으면 끊기 직전의 스크롤 값. 움직인 쪽을 여기서 잰다(`listSnapOf`의 `toward`). @type {number | null} */
+  let cutY = null;
+  /** 마우스나 펜의 단추를 누르고 있는가. 스크롤 막대를 잡고 있는 동안에는 맞추지 않는다. */
+  let pressing = false;
 
   /** 콜백은 한 번 나온 뒤 경계가 계속 가까워도 다시 나오지 않으므로, 다시 관찰해 다음 프레임의 콜백을 받는다. @param {HTMLElement} edge */
   const observeAgain = (edge) => {
@@ -2030,7 +2038,9 @@ function startListScroll(list) {
     const result = change();
     const moved = window.scrollY - before;
     restY += moved;
+    lastY += moved;
     if (snapTo !== null) snapTo += moved;
+    if (cutY !== null) cutY += moved;
     return result;
   };
   const stop = () => {
@@ -2063,10 +2073,13 @@ function startListScroll(list) {
       armSettle();
       return true;
     }
+    if (kind === "drag" && pressing) return false;   // 단추를 놓으면 다시 온다
     readerScroll = null;
     const pending = snapTo;
     snapTo = null;
     const from = kind === "step" ? restY : null;
+    const toward = kind === "step" ? cutY ?? restY : null;
+    cutY = null;
     const y = window.scrollY;
     restY = y;
     const { stops, line, max } = listSnapStops(root);
@@ -2075,7 +2088,7 @@ function startListScroll(list) {
     let target = null;
     if (kind) {
       input = null;   // 이 입력은 여기서 다 썼다. 맞추는 스크롤은 독자의 스크롤이 아니다
-      target = listSnapOf(stops, y, from);
+      target = listSnapOf(stops, y, from, toward);
     } else if (pending !== null) {
       // 맞추는 스크롤이 끝까지 가지 못했다. 가는 동안 위쪽 줄이 더해지면 Chrome이 그 스크롤을 멈춘다. 옮겨 둔 끝(`shiftRest`)으로 이어 간다
       const end = Math.min(Math.max(pending, 0), max);
@@ -2154,8 +2167,11 @@ function startListScroll(list) {
     }
     if (HAS_SCROLLEND) moving = true;
     lastScrollAt = performance.now();
-    if (input && (touching || lastScrollAt - inputAt < LIST_INPUT_MS)) readerScroll = input;
-    else if (!readerScroll && snapTo === null) restY = window.scrollY;   // 앱이 옮긴 스크롤
+    if (input && (touching || lastScrollAt - inputAt < LIST_INPUT_MS)) {
+      if (!readerScroll && snapTo !== null) cutY = lastY;   // 맞추는 스크롤을 끊었다
+      readerScroll = input;
+    } else if (!readerScroll && snapTo === null) restY = window.scrollY;   // 앱이 옮긴 스크롤
+    lastY = window.scrollY;
     armSettle();
     frame ||= requestAnimationFrame(() => {
       frame = 0;
@@ -2197,8 +2213,19 @@ function startListScroll(list) {
   }, { passive: true, signal });
   window.addEventListener("keydown", () => noteInput("step"), { passive: true, signal });
   window.addEventListener("pointerdown", (e) => {
-    if (e.pointerType !== "touch") noteInput("drag");   // 손가락은 touchstart가 맡는다
+    if (e.pointerType === "touch") return;   // 손가락은 touchstart가 맡는다
+    noteInput("drag");
+    pressing = true;
   }, { passive: true, signal });
+  /** 단추를 놓았다. 스크롤 막대를 끌다 놓은 뒤에는 pointerup이 오지 않는 브라우저가 있어, 단추 없이 움직여도 놓은 것으로 본다. @param {PointerEvent} e */
+  const unpress = (e) => {
+    if (!pressing || (e.type === "pointermove" && e.buttons)) return;
+    pressing = false;
+    if (readerScroll === "drag") armSettle();
+  };
+  window.addEventListener("pointerup", unpress, { passive: true, signal });
+  window.addEventListener("pointercancel", unpress, { passive: true, signal });
+  window.addEventListener("pointermove", unpress, { passive: true, signal });
   /** 손가락 하나를 떼도 이벤트가 나온다. 남은 손가락이 있으면 계속 기다린다. @param {TouchEvent} e */
   const release = (e) => {
     touching = e.touches.length > 0;

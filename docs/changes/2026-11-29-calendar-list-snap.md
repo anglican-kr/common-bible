@@ -20,19 +20,27 @@ title: "feat: 캘린더 목록이 멈추면 맨 위 줄을 주간 라벨 아래�
   - 휠을 돌리기 전의 자리를 휠 사건에서 읽으면, Chrome이 휠 처리기를 기다리지 않고 먼저 스크롤해 둔 경우 움직이지 않은 것으로 보고 제자리로 돌아왔다(모바일 흉내에서 재현). 마지막으로 멈춘 자리를 적어 쓴다.
   - 위로 휠을 돌리는 동안 위쪽 줄이 더해지면 스크롤 값이 수백 px 커진다. 적어 둔 자리도 함께 옮기지 않으면 아래로 움직인 것으로 보았다(`shiftRest`).
   - 맞추는 스크롤 도중 위쪽 줄이 더해지면 Chrome이 그 스크롤을 중간에 멈추고, 그 자리를 휠의 스크롤로 보아 아래 줄로 되돌렸다. 맞추는 스크롤을 시작하면 입력을 다 쓴 것으로 하고, 중간에 멈췄으면 옮겨 둔 끝으로 이어 간다.
+- 자체 리뷰에서 고친 것 둘.
+  - 맞추는 스크롤이 가는 도중에 휠을 아래로 돌리면, 움직인 쪽을 그 스크롤의 끝에서 재어 위로 돌린 것으로 보고 앞 줄로 돌아갔다. 끊기 직전의 자리에서 잰다(`listSnapOf`의 `toward`).
+  - 마우스로 스크롤 막대를 잡고 멈춰 있으면 잡은 채로 맞추는 스크롤이 시작되었다. 단추를 놓은 뒤에 맞춘다.
 - 키보드로 옮긴 포커스가 맞추면서 화면 밖으로 나가게 되면 맞추지 않는다. 움직임을 줄이는 설정이면 움직임 없이 한 번에 맞춘다.
 - 실제 아이폰에서 관성 스크롤 끝의 움직임은 확인하지 못했다. Chromium의 터치 사건으로는 끌다 놓는 것까지만 확인했다.
 
 ## 검증
 
-- 유닛 `node --test tests/unit/*.test.js`: 2019건 통과(`listSnapOf` 2건 추가). `npm run typecheck` 통과.
+- 유닛 `node --test tests/unit/*.test.js`: 2020건 통과(`listSnapOf` 3건 추가). `npm run typecheck` 통과.
 - e2e 새 시험 10건(`test_calendar_view.py`): 휠 40px(작은 화면)과 100px(큰 화면)에 한 줄씩, 화살표 키, 손가락으로 끌다 놓기(CDP 터치 사건), 앱이 옮긴 스크롤은 그대로, 앱이 옮긴 직후의 휠(`scrollend`가 있을 때와 없을 때), 위로 휠을 돌리다 위쪽 줄이 더해질 때, 달력이 열린 채 12월과 1월을 오갈 때, 포커스 지키기, 움직임 줄이기.
 - 변이 검사: 포커스 지키기, 움직인 쪽 보기, 앱이 옮긴 스크롤 뒤의 자리 적기, 독자의 스크롤만 맞추기, 움직임 줄이기, 밀어 낸 길이, 달 이름 자리, 자리 옮기기(`shiftRest`), 이어 가기, 입력 다 쓰기를 하나씩 빼면 새 시험이 각각 실패한다.
-- e2e `test_calendar_view.py`, `test_small_top_bar.py`, `test_liturgical_lazy_load.py`: 실행 중. 결과와 고친 것은 이 절에 더한다.
+- e2e `test_calendar_view.py`, `test_small_top_bar.py`, `test_liturgical_lazy_load.py` 182건(자체 리뷰 전): 177건 통과, 5건 실패.
+  - 전부터 있던 실패 셋: 날짜에 따라 실패하는 대림 첫 주일 시험(§78, 오늘 11-29), 날짜 칸 간격(§84), 「목록으로 보기」의 달(§86).
+  - 가짜 터치 사건으로 스크롤하는 `test_list_without_scroll_anchoring_adds_rows_above_after_scrolling_stops`: 손을 뗀 뒤 맨 위 줄을 맞추며 줄이 32px 움직였다. 시험이 보는 것은 위쪽 줄을 더할 때 줄이 그 자리에 있는지라, 손을 떼기 전에 맨 위 줄을 맞춰 두게 고쳤다(`_align_top_row`).
+  - `test_the_popover_does_not_follow_the_list_scrolled_behind_it`(§85): dev에서도 3번 가운데 2번 실패하던 시험이 이 PR에서 4번 모두 실패했다. 시험의 `window.scrollBy`는 CSS `scroll-behavior: smooth`를 따라 0.5초쯤 걸리고 주소는 그 뒤 200ms에 적히는데, 시험은 700ms만 기다렸다. 맞추는 스크롤이 130ms쯤 더해 늘 넘겼다. 팝오버가 목록을 따라가지는 않았다(시간에 따라 잰 기록: 750ms에 dev, 1000ms에 이 PR이 주소를 적었고 보던 달은 그대로). 주소가 바뀔 때까지 기다리게 고쳐 3번 모두 통과하고, §85를 해소로 적었다.
+- 자체 리뷰 뒤 같은 세 파일 182건: 180건 통과. 실패 둘은 전부터 있던 §78(날짜)과 §84다. §86은 이번에는 통과했다.
 
 ## 갱신한 문서
 
 - `docs/decisions/060-lectionary-tabs-week-list.md`: §2 「스크롤이 멈추면」, 검토한 대안 둘(CSS 스크롤 맞춤, 휠도 가장 가까운 자리).
 - `docs/topics/liturgical.md`: 목록의 스크롤 맞춤.
 - `DESIGN.md`: 캘린더 목록 행에 맞춤 한 문장.
-- `tests/README.md`: 유닛 2019건, e2e 1073건, `calendar.test.js`와 `test_calendar_view.py`의 범위와 건수(`calendar.test.js`는 실제 건수 52로 고침).
+- `docs/known-issues.md`, `docs/topics/liturgical.md`: §85 해소.
+- `tests/README.md`: 유닛 2020건, e2e 1073건, `calendar.test.js`와 `test_calendar_view.py`의 범위와 건수(`calendar.test.js`는 실제 건수 53으로 고침).

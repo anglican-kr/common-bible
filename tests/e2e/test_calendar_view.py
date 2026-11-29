@@ -1071,6 +1071,7 @@ def test_list_without_scroll_anchoring_adds_rows_above_after_scrolling_stops(mob
     _touch(page, "touchend", 1)   # 두 손가락 가운데 하나만 뗀다
     page.wait_for_timeout(500)
     assert _dates(page)[0] == first
+    _align_top_row(page)
     row = _dates(page)[40]
     before = _viewport_top(page, row)
     _touch(page, "touchend", 0)
@@ -1078,6 +1079,12 @@ def test_list_without_scroll_anchoring_adds_rows_above_after_scrolling_stops(mob
     page.wait_for_timeout(100)
     assert abs(_viewport_top(page, row) - before) <= 2
     _assert_consecutive(_dates(page))
+
+
+def _align_top_row(page):
+    """맨 위 줄을 주간 라벨 바로 아래에 둔다. 손을 뗀 뒤 맨 위 줄을 맞추는 스크롤(ADR-060 §2 「스크롤이 멈추면」)이 줄을 옮기지 않게 한다."""
+    page.evaluate(f"() => window.scrollBy({{ top: ({TOP_ROW})().gap, behavior: 'instant' }})")
+    page.wait_for_timeout(50)
 
 
 def test_list_at_the_very_top_adds_rows_above_only_after_scrolling_stops(mobile_context):
@@ -2425,8 +2432,9 @@ def test_the_popover_does_not_follow_the_list_scrolled_behind_it(desktop_context
     page.wait_for_timeout(150)
     assert _picker(page)["title"] == "2027년 1월"
     page.evaluate("() => window.scrollBy(0, 900)")
-    page.wait_for_timeout(700)   # 스크롤이 멈추면 맨 위 줄을 주소에 남긴다
-    assert page.evaluate("location.pathname") != "/calendar/list/2026-12-15"
+    # 스크롤이 멈추면 맨 위 줄을 주소에 남긴다. 이 스크롤은 부드럽게 움직여(CSS `scroll-behavior`) 0.5초쯤 걸리고, 맨 위 줄을 맞춘 뒤 200ms에
+    # 적는다. 정한 시간만 기다리면 자주 실패했다(known-issues §85)
+    page.wait_for_function("() => location.pathname !== '/calendar/list/2026-12-15'", timeout=3000)
     assert _picker(page)["title"] == "2027년 1월"   # 보던 달이 그대로다
     _press(page, ".cal-picker .cal-picker-step >> nth=0")
     page.wait_for_timeout(150)
