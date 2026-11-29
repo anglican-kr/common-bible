@@ -38,8 +38,8 @@ const withoutCssComments = (css) => blankMatches(css, /\/\*[\s\S]*?\*\//g);
 // HTML comments, and the comments of inline scripts and styles (privacy.html sets its colours in a script, both pages
 // have a <style>): a script's or a style's comment is not screen text.
 const withoutHtmlComments = (html) => blankMatches(html, /<!--[\s\S]*?-->/g)
-  .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (_, open, body, close) => open + codeView(body, { keepLiterals: true }) + close)
-  .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, open, body, close) => open + withoutCssComments(body) + close);
+  .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script\b[^>]*>)/gi, (_, open, body, close) => open + codeView(body, { keepLiterals: true }) + close)
+  .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\b[^>]*>)/gi, (_, open, body, close) => open + withoutCssComments(body) + close);
 
 test("codeView(keepLiterals): 주석만 지우고 문자열, 템플릿, 정규식의 글자는 남긴다", () => {
   const src = [
