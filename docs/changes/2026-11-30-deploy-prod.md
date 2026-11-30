@@ -23,7 +23,7 @@ title: "feat: 정식 Release를 내면 운영에 배포하는 CI"
 
 ## 검증
 
-- 수신 스크립트: 경로만 바꾼 사본을 임시 폴더의 가짜 `/var/www`와 가짜 GitHub 저장소(annotated 태그, lightweight 태그, 다른 커밋의 태그)로 돌렸다. 31건 통과(잘못된 이름, main이 아닌 커밋, 태그 없음, 태그가 다른 커밋, GitHub를 읽지 못함, dev가 다른 빌드, 빈 목록, 목록과 다른 파일, 폴더에 더 있는 파일, `version.json`의 버전이 다름, 빌드 폴더 자리의 심볼릭 링크, 성공과 `bible-previous`, 옛 빌드 정리, 다시 실행). 진짜 GitHub(main과 태그 2.2.10이 `29fff01`)로도 한 번 통과했다. 확인 12곳을 하나씩 지운 변이는 모두 테스트가 잡았다.
+- 수신 스크립트: 경로만 바꾼 사본을 임시 폴더의 가짜 `/var/www`와 가짜 GitHub 저장소(annotated 태그, lightweight 태그, 다른 커밋의 태그)로 돌렸다. 36건 통과(잘못된 이름, main이 아닌 커밋, 태그 없음, 태그가 다른 커밋, GitHub를 읽지 못함, dev가 다른 빌드, 빈 목록, 목록과 다른 파일, 폴더에 더 있는 파일, `version.json`의 버전이 다름, 빌드 폴더 자리의 심볼릭 링크, 성공과 `bible-previous`, 옛 빌드 정리, 다시 실행, dev가 다음 빌드로 옮겨진 뒤 다시 실행). 진짜 GitHub(main과 태그 2.2.10이 `29fff01`)로도 한 번 통과했다. 확인 12곳을 하나씩 지운 변이는 모두 테스트가 잡았다.
 - `deploy.sh promote-ci`: 가짜 `ssh`로 수신 스크립트 사본을 실행해 끝까지 돌렸다. 태그 2.2.10을 체크아웃한 폴더에서 빌드하고, 첫 SSH 연결 오류 뒤 20초 뒤에 다시 보내 운영 링크를 옮기고, 실제 bible.anglican.kr의 11종 검증을 통과했다(지금 운영이 2.2.10-29fff01). `EXPECT_VERSION` 없음과 형식 오류, 태그가 체크아웃한 커밋이 아님, 태그가 main이 아님, 서버가 거절(exit 3, 다시 시도하지 않음), 키 거절(exit 255, 다시 시도하지 않음)도 멈추는 것을 보았다.
 - `deploy.sh dev-ci`: SSH 재시도를 함수(`ci_send`)로 꺼낸 뒤 af5aa43을 가짜 `ssh`로 보내 실제 dev.anglican.kr 검증까지 통과했다.
 - `shellcheck`: 새 스크립트는 경고 없음. `deploy.sh`의 경고 둘은 `origin/main`에도 있다.
@@ -34,3 +34,9 @@ title: "feat: 정식 Release를 내면 운영에 배포하는 CI"
 - `docs/decisions/064-release-deploys-prod.md`(새 ADR), `docs/architecture.md` 부록 A의 ADR 인덱스와 릴리스 명령
 - `docs/decisions/052-build-ids-and-prereleases.md` 상태와 §4, `docs/decisions/051-dev-and-main-branches.md` §3의 5에 「ADR-064가 대체했다」
 - `CLAUDE.md` 「데이터 수정과 릴리스」의 「앱」 5, `docs/workflow.md` 「릴리스」와 CI 목록, `docs/topics/cache-release.md` 「빌드 식별자와 pre-release」와 「결정」, `README.md`의 워크플로 목록
+
+## 리뷰 반영
+
+- 1회차(서버 #18, code-review xhigh): 운영이 이미 그 빌드인데 dev가 다음 빌드로 옮겨진 뒤 다시 실행하면 수신 스크립트가 「운영을 바꾸지 않았다」로 실패했다. 운영 링크를 한 번 읽어, 이미 그 빌드면 dev 확인을 건너뛰고(파일 대조는 그대로) 아무것도 옮기지 않게 고쳤다. 같은 회차에 `git ls-remote`가 stdin을 받지 않게 하고, 링크 둘을 옮긴 뒤에 출력하고, `ci_send`가 ssh 실패와 원격 거절을 다른 문구로 알리게 했다. 되돌린 뒤 Re-run 하면 되돌린 빌드를 다시 내므로 `deploy-prod.yml` 주석, ADR-064 §3, `workflow.md`에 하지 말라고 적었다.
+- 1회차(이 PR, code-review medium): 환경 `prod`의 태그 규칙 `*.*.*`는 pre-release 태그에도 맞는다고 `deploy-prod.yml` 주석과 ADR-064 §1에 적고, ADR-051 §4의 확인 표에 `promote-ci`를 더했다. `data/README.md`의 운영 배포 안내(손 promote)는 데이터 저장소 몫이라, seoul 설치를 마친 뒤 데이터 저장소에서 고친다.
+- 남김(사용자 결정 기다림): dev 키와 운영 키가 함께 새는 경우의 서술(ADR-064 검토한 대안 4, 서버 README). main과 태그가 가리키는 커밋의 빌드 폴더가 seoul에 없으면 「정상 dev 배포가 멈춰 알아챈다」가 맞지 않는다.
