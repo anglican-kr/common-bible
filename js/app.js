@@ -13,7 +13,7 @@
 
 const { _$, el, publishBarHeight } = window.appHelpers;
 const {
-  loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwake,
+  loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes,
 } = window.appStorage;
 const {
   initSettings, applyFontSize, applyTheme, applyColorScheme, applyCiteShow, applyKeepAwake,
@@ -163,7 +163,7 @@ applyFontSize(loadFontSize());
 applyTheme(loadTheme());
 applyColorScheme(loadColorScheme());
 applyCiteShow(loadCiteShow());
-applyKeepAwake(loadKeepAwake());
+applyKeepAwake(loadKeepAwakeMinutes());
 initSettings();
 window.appCitations?.initCiteSheet();
 window.appParallels?.initParallels();

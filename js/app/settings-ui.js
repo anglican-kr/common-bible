@@ -25,7 +25,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const { _$, el, clearNode, parishGroups, versionFooter, barShift } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
-    FONT_SIZES, DEFAULT_FONT_SIZE, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES,
     loadFontSize, saveFontSize,
     loadStartupBehavior, saveStartupBehavior,
     loadStartPage, saveStartPage,
@@ -37,81 +37,118 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadBookOrder, saveBookOrder,
     loadCiteShow, saveCiteShow,
     loadAudioShow, saveAudioShow,
-    loadKeepAwake, saveKeepAwake,
+    loadKeepAwakeMinutes, saveKeepAwakeMinutes,
   } = window.appStorage;
 
   const $settingsAnchor = _$("settings-anchor");
 
   // ── BEGIN KEEP_AWAKE ──
-  // 설정 「화면 꺼짐 방지」(ADR-065 §5). Exercised by tests/unit/settings-ui.test.js. While wanted, holds a screen
-  // wake lock whenever the page is visible. The browser releases the lock as the page hides, so it is asked for again
-  // on `visibilitychange`. A refused request (low power mode, or a browser that wants a user gesture) is retried on
-  // the next `pointerup`: a touch grants user activation on pointerup, not pointerdown (HTML 「activation-triggering
-  // input event」). The capture listener on the document sees every tap, even one a control stops from bubbling.
+  // 설정 「화면 꺼짐 방지」(ADR-065 §2, §5). Exercised by tests/unit/settings-ui.test.js. Holds a screen wake lock while
+  // the page is visible until the chosen minutes pass since the last use (a press, a scroll, a wheel turn, a key, or
+  // the page becoming visible again); a timer then releases it, and the next use asks again. The browser releases
+  // the lock as the page hides. A refused request (low power mode, or a browser that wants a user gesture) waits for
+  // the next use: a touch grants user activation on pointerup, not pointerdown (HTML 「activation-triggering input
+  // event」), so both are listened to. Capture listeners on the document see every use, even one a control stops from
+  // bubbling, and scroll events, which do not bubble.
   /**
    * @param {{ wakeLock?: WakeLock }} nav
    * @param {Pick<Document, "visibilityState" | "addEventListener">} doc
-   * @returns {{ supported: boolean, apply: (on: boolean) => void }}
+   * @param {{ now: () => number, setTimeout: (fn: () => void, ms: number) => number, clearTimeout: (id: number) => void }} clock
+   * @returns {{ supported: boolean, apply: (minutes: number) => void }}
    */
-  function createKeepAwake(nav, doc) {
+  function createKeepAwake(nav, doc, clock) {
     const wakeLock = nav.wakeLock;
     const supported = !!wakeLock && typeof wakeLock.request === "function";
-    let wanted = false;
+    let limit = 0;      // ms the lock is held after the last use; 0 = 끔
+    let lastUse = 0;
+    /** @type {number | null} */
+    let timer = null;
     let pending = false;
     let listening = false;
     /** @type {WakeLockSentinel | null} */
     let sentinel = null;
 
+    const idle = () => clock.now() - lastUse >= limit;
+
+    function drop() {
+      const s = sentinel;
+      sentinel = null;
+      s?.release().catch(() => {});
+    }
+
     function acquire() {
       // A lock the browser released whose 「release」 event has not run yet still counts as gone.
       if (sentinel?.released) sentinel = null;
-      if (!wakeLock || !supported || !wanted || sentinel || pending || doc.visibilityState !== "visible") return;
+      if (!wakeLock || !supported || !limit || sentinel || pending || doc.visibilityState !== "visible" || idle()) return;
       pending = true;
       /** @type {Promise<WakeLockSentinel>} */
       let req;
       try { req = wakeLock.request("screen"); } catch { pending = false; return; }
       req.then((s) => {
         pending = false;
-        // Switched off while the request was pending.
-        if (!wanted) { s.release().catch(() => {}); return; }
+        // Switched off, or the time ran out, while the request was pending.
+        if (!limit || idle()) { s.release().catch(() => {}); return; }
         sentinel = s;
         s.addEventListener("release", () => { if (sentinel === s) sentinel = null; });
       }, () => { pending = false; });
     }
 
-    /** @param {boolean} on */
-    function apply(on) {
-      wanted = on;
+    // One timer at a time: when it fires early (a use came in between) it re-arms for the rest of the time.
+    function check() {
+      timer = null;
+      if (!limit) return;
+      const left = limit - (clock.now() - lastUse);
+      if (left > 0) timer = clock.setTimeout(check, left);
+      else drop();
+    }
+
+    function use() {
+      if (!limit) return;
+      lastUse = clock.now();
+      if (timer === null) timer = clock.setTimeout(check, limit);
+      acquire();
+    }
+
+    /** @param {number} minutes */
+    function apply(minutes) {
+      limit = minutes * 60_000;
       if (!supported) return;
-      if (on) {
-        if (!listening) {
-          listening = true;
-          doc.addEventListener("visibilitychange", acquire);
-          doc.addEventListener("pointerup", acquire, true);
-        }
-        acquire();
-        return;
+      if (timer !== null) { clock.clearTimeout(timer); timer = null; }
+      if (!limit) { drop(); return; }
+      if (!listening) {
+        listening = true;
+        for (const type of ["pointerdown", "pointerup", "keydown"]) doc.addEventListener(type, use, true);
+        for (const type of ["wheel", "scroll"]) doc.addEventListener(type, use, { capture: true, passive: true });
+        doc.addEventListener("visibilitychange", () => { if (doc.visibilityState === "visible") use(); });
       }
-      const s = sentinel;
-      sentinel = null;
-      s?.release().catch(() => {});
+      use();
     }
 
     return { supported, apply };
   }
   // ── END KEEP_AWAKE ──
 
-  const keepAwake = createKeepAwake(navigator, document);
-  // Another tab of the app turned the setting on or off: follow it, or this tab would keep the screen on (or off)
-  // against the saved value the next time it is shown.
-  window.addEventListener("storage", (e) => {
-    if (e.key === "bible-keep-awake" || e.key === null) keepAwake.apply(loadKeepAwake());
+  const keepAwake = createKeepAwake(navigator, document, {
+    now: () => Date.now(),
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (id) => window.clearTimeout(id),
   });
 
-  /** @param {boolean} on */
-  function applyKeepAwake(on) {
-    keepAwake.apply(on);
+  /** @param {number} minutes  0 (끔) or one of KEEP_AWAKE_STOPS */
+  function applyKeepAwake(minutes) {
+    keepAwake.apply(minutes);
   }
+
+  // Another tab of the app chose another time (ADR-065 §5): follow it, both the lock and any slider drawn here, or this
+  // tab would keep the screen on (or let it go off) against the saved value the next time it is shown.
+  window.addEventListener("storage", (e) => {
+    if (e.key !== null && e.key !== "bible-keep-awake-minutes") return;
+    const minutes = loadKeepAwakeMinutes();
+    keepAwake.apply(minutes);
+    for (const input of document.querySelectorAll('[data-setting="keep-awake"]')) {
+      showKeepAwake(/** @type {HTMLInputElement} */ (input), KEEP_AWAKE_STOPS.indexOf(minutes));
+    }
+  });
 
   // ── Font size ──
   /** @param {number | string} size */
@@ -341,28 +378,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   let _toggleIdSeq = 0;
 
   /**
-   * The switch the toggle rows share: a checkbox with role="switch" over a drawn track. role="switch" should toggle
-   * on Enter as well as Space (a native checkbox only handles Space), so Enter mirrors Space.
-   * @param {Record<string, string>} attrs  the input's attributes besides type, role and class
-   * @returns {{ sw: HTMLElement, input: HTMLInputElement }}
-   */
-  function makeSwitch(attrs) {
-    const sw = el("span", { className: "switch" });
-    const input = el("input", { type: "checkbox", role: "switch", className: "switch-input", ...attrs });
-    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
-    track.appendChild(el("span", { className: "switch-thumb" }));
-    sw.append(input, track);
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        input.checked = !input.checked;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    });
-    return { sw, input };
-  }
-
-  /**
    * Build a settings row: text label (+ optional dynamic caption) on the left,
    * an OS-styled toggle switch on the right. The entire row is the tap target —
    * the <label> wraps both text and switch, so a click anywhere toggles it. The
@@ -393,11 +408,16 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }
     label.appendChild(textWrap);
 
+    const sw = el("span", { className: "switch" });
     /** @type {Record<string, string>} */
-    const inputAttrs = { "aria-label": labelText };
+    const inputAttrs = { type: "checkbox", role: "switch", className: "switch-input", "aria-label": labelText };
     if (captionId) inputAttrs["aria-describedby"] = captionId;
-    const { sw, input } = makeSwitch(inputAttrs);
+    const input = el("input", inputAttrs);
     input.checked = !!checked;
+    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
+    track.appendChild(el("span", { className: "switch-thumb" }));
+    sw.appendChild(input);
+    sw.appendChild(track);
     label.appendChild(sw);
     row.appendChild(label);
 
@@ -405,6 +425,15 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       const on = input.checked;
       if (captionEl && getCaption) captionEl.textContent = getCaption(on);
       onToggle(on);
+    });
+    // role="switch" should toggle on Enter as well as Space (native checkbox
+    // only handles Space). Mirror the Space behaviour for Enter.
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.checked = !input.checked;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
     });
 
     return row;
@@ -544,25 +573,68 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     return row;
   }
 
+  // ── 화면 꺼짐 방지 (ADR-065 §1, §6) ──
+  /** @param {number} minutes @returns {string} 끔, 5분, …, 1시간, 2시간 */
+  function keepAwakeText(minutes) {
+    if (!minutes) return "끔";
+    return minutes < 60 ? `${minutes}분` : `${minutes / 60}시간`;
+  }
+
   /**
-   * A switch row with an ⓘ description below it (ADR-041 §7), laid out like 「오프라인 저장」: the label and the ⓘ button
-   * on the left, the switch on the right. The ⓘ button is named 「<label> 안내」.
-   * @param {{ labelText: string, infoText: string, checked: boolean, onToggle: (on: boolean) => void }} opts
+   * Show the stop at `index` on a 「화면 꺼짐 방지」 slider and the time beside its label. The stop is also kept on the
+   * input, so a stop set from another tab is not taken for the user's next move.
+   * @param {HTMLInputElement} input @param {number} index
+   */
+  function showKeepAwake(input, index) {
+    const text = keepAwakeText(KEEP_AWAKE_STOPS[index]);
+    input.value = String(index);
+    input.dataset.stop = String(index);
+    input.setAttribute("aria-valuetext", text);
+    const value = input.closest(".keep-awake-row")?.querySelector(".keep-awake-value");
+    if (value) value.textContent = text;
+  }
+
+  /** A short vibration as the slider settles on another stop (ADR-065 §6). */
+  function stopHaptic() {
+    if (typeof navigator.vibrate === "function") navigator.vibrate(10);
+  }
+
+  /**
+   * The 「화면 꺼짐 방지」 row: the label, the ⓘ button and the chosen time on top; below, a slider whose value is the
+   * index of a stop in KEEP_AWAKE_STOPS, a tick under each stop, and 끔 and 2시간 at the two ends.
    * @returns {HTMLElement[]} the row and its description
    */
-  function makeInfoToggleRow({ labelText, infoText, checked, onToggle }) {
-    const id = `settings-toggle-${++_toggleIdSeq}`;
-    const row = el("div", { className: "settings-row" });
+  function makeKeepAwakeRows() {
+    const id = `settings-keep-awake-${++_toggleIdSeq}`;
+    const row = el("div", { className: "settings-row keep-awake-row" });
     const labelWrap = el("span", { className: "settings-label" });
-    labelWrap.appendChild(el("label", { for: id }, labelText));
-    const infoBtn = makeInfoButton(`${labelText} 안내`);
+    labelWrap.appendChild(el("label", { for: id }, "화면 꺼짐 방지"));
+    const infoBtn = makeInfoButton("화면 꺼짐 방지 안내");
     labelWrap.appendChild(infoBtn);
-    row.appendChild(labelWrap);
-    const { sw, input } = makeSwitch({ id });
-    input.checked = checked;
-    input.addEventListener("change", () => onToggle(input.checked));
-    row.appendChild(sw);
-    return [row, makeInfoRow(infoBtn, infoText)];
+    const value = el("span", { className: "keep-awake-value", "aria-hidden": "true" });
+    const last = KEEP_AWAKE_STOPS.length - 1;
+    const input = el("input", {
+      type: "range", id, className: "keep-awake-range", min: "0", max: String(last), step: "1", "data-setting": "keep-awake",
+    });
+    const ticks = el("div", { className: "keep-awake-ticks", "aria-hidden": "true" });
+    for (let i = 0; i <= last; i++) ticks.appendChild(el("span", { className: "keep-awake-tick" }));
+    const ends = el("div", { className: "keep-awake-ends", "aria-hidden": "true" },
+      el("span", { className: "keep-awake-end" }, keepAwakeText(KEEP_AWAKE_STOPS[0])),
+      el("span", { className: "keep-awake-end" }, keepAwakeText(KEEP_AWAKE_STOPS[last])));
+    row.append(labelWrap, value, el("div", { className: "keep-awake-slider" }, input, ticks, ends));
+    showKeepAwake(input, Math.max(0, KEEP_AWAKE_STOPS.indexOf(loadKeepAwakeMinutes())));
+
+    input.addEventListener("input", () => {
+      const index = Number(input.value);
+      if (index === Number(input.dataset.stop)) return;
+      showKeepAwake(input, index);
+      stopHaptic();
+      saveKeepAwakeMinutes(KEEP_AWAKE_STOPS[index]);
+      applyKeepAwake(KEEP_AWAKE_STOPS[index]);
+    });
+    input.addEventListener("change", () => announce(`화면 꺼짐 방지 ${input.getAttribute("aria-valuetext")}`));
+
+    return [row, makeInfoRow(infoBtn, "마지막으로 사용한 뒤 정한 시간 동안 화면이 꺼지지 않게 합니다. 배터리를 더 빨리 소모합니다.")];
   }
 
   // ── 오프라인 저장 (ADR-045 §2, §6) ──
@@ -618,7 +690,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     labelWrap.appendChild(infoBtn);
     row.appendChild(labelWrap);
 
-    const { sw, input } = makeSwitch({ id, "aria-describedby": `${id}-cap` });
+    const sw = el("span", { className: "switch" });
+    const input = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", role: "switch", className: "switch-input", id, "aria-describedby": `${id}-cap` }));
+    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
+    track.appendChild(el("span", { className: "switch-thumb" }));
+    sw.append(input, track);
     row.appendChild(sw);
 
     const caption = el("span", { className: "settings-toggle-caption offline-caption", id: `${id}-cap` });
@@ -674,6 +750,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         confirmLabel: "삭제",
         onConfirm: () => { os.disable(); },
       });
+    });
+    // role="switch" toggles on Enter as well as Space (same as makeToggleRow).
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.checked = !input.checked;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
     });
 
     return [row, infoRow];
@@ -1039,20 +1123,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }
     colorRow.appendChild(swatches);
     appearanceSection.appendChild(colorRow);
-
     // 화면 꺼짐 방지(ADR-065 §1): 「색상」 다음, 섹션의 마지막 행. 화면 켜 두기 기능이 없는 브라우저에서는 두지 않는다(§4).
-    if (keepAwake.supported) {
-      for (const node of makeInfoToggleRow({
-        labelText: "화면 꺼짐 방지",
-        infoText: "독서나 기도 중에 화면이 꺼지지 않게 합니다. 배터리를 더 빨리 소모합니다.",
-        checked: loadKeepAwake(),
-        onToggle: (on) => {
-          saveKeepAwake(on);
-          applyKeepAwake(on);
-          announce(on ? "화면 꺼짐 방지 켜기" : "화면 꺼짐 방지 끄기");
-        },
-      })) appearanceSection.appendChild(node);
-    }
+    if (keepAwake.supported) for (const node of makeKeepAwakeRows()) appearanceSection.appendChild(node);
     target.appendChild(appearanceSection);
 
     // ── Section: 시스템 (install, offline save, drive sync, update, cache) ──

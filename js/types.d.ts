@@ -1269,6 +1269,8 @@ export interface AppStorage {
   // history panel controller in Phase 5).
   readonly FONT_SIZES: ReadonlyArray<number>;
   readonly DEFAULT_FONT_SIZE: number;
+  /** 「화면 꺼짐 방지」 슬라이더의 눈금(분). 0은 끔이다(ADR-065 §1). */
+  readonly KEEP_AWAKE_STOPS: ReadonlyArray<number>;
   readonly COLOR_SCHEMES: ReadonlyArray<ColorSchemeEntry>;
   readonly SEARCH_HISTORY_MAX: number;
 
@@ -1334,9 +1336,9 @@ export interface AppStorage {
   // 전례독서의 독서 카드를 접어 두었는가(ADR-038 §3). 한 번 접으면 모든 날에 접힌 채로 보인다(사용자 결정 2026-11-05). 로컬 전용.
   loadLectionaryCardsFolded: () => boolean;
   saveLectionaryCardsFolded: (folded: boolean) => void;
-  /** 설정 「화면 꺼짐 방지」(ADR-065). 기기마다 따로라 동기화하지 않는다. */
-  loadKeepAwake: () => boolean;
-  saveKeepAwake: (on: boolean) => void;
+  /** 설정 「화면 꺼짐 방지」의 분(ADR-065). 0은 끔이고, 기기마다 따로라 동기화하지 않는다. */
+  loadKeepAwakeMinutes: () => number;
+  saveKeepAwakeMinutes: (minutes: number) => void;
   // 전례독서 목록에 대체 독서의 줄을 보이는가(ADR-038 §3). 처음에는 숨긴다(사용자 결정 2026-11-05).
   loadLectionaryAltShow: () => boolean;
   saveLectionaryAltShow: (on: boolean) => void;
@@ -1441,8 +1443,8 @@ export interface AppSettings {
   applyTheme: (theme: string) => void;
   applyColorScheme: (schemeName: string) => void;
   applyCiteShow: (on: boolean) => void;
-  /** 설정 「화면 꺼짐 방지」를 적용한다(ADR-065 §5). 브라우저에 그 기능이 없으면 아무것도 하지 않는다. */
-  applyKeepAwake: (on: boolean) => void;
+  /** 설정 「화면 꺼짐 방지」의 분을 적용한다(ADR-065 §5). 0은 끔이다. 브라우저에 그 기능이 없으면 아무것도 하지 않는다. */
+  applyKeepAwake: (minutes: number) => void;
   dismissLaunchScreen: () => void;
   /** 설정의 교회 목록(교구별 묶음, ADR-041 §6). 검색 결과의 안내 카드도 쓴다(ADR-044 §3). 받지 못하면 오류로 끝나고 다음 호출에 다시 받는다. */
   loadParishOptions: () => Promise<SelectOption[]>;

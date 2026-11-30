@@ -2,10 +2,11 @@
 // Run with: node --test tests/unit/settings-ui.test.js
 //
 // One BEGIN/END block covers the testable surface:
-//   - KEEP_AWAKE: createKeepAwake(nav, doc) — the screen wake lock behind the
-//     설정 「화면 꺼짐 방지」 (ADR-065 §5). A fake navigator.wakeLock whose
-//     requests the test resolves or rejects, and a fake document (an
-//     EventTarget with visibilityState).
+//   - KEEP_AWAKE: createKeepAwake(nav, doc, clock) — the screen wake lock behind
+//     the 설정 「화면 꺼짐 방지」 slider (ADR-065 §2, §5): held until the chosen
+//     minutes pass since the last use. A fake navigator.wakeLock whose requests
+//     the test resolves or rejects, a fake document (an EventTarget with
+//     visibilityState), and a fake clock the test moves forward.
 //
 // Out of scope: the settings rows themselves (DOM-heavy) — tests/e2e/test_settings.py.
 
@@ -90,59 +91,83 @@ function setVisibility(doc, state) {
 
 const tap = (doc) => doc.dispatchEvent(new Event("pointerup"));
 const settle = () => new Promise(setImmediate);
+const MIN = 60_000;
+
+/** A clock whose timers run only when the test moves time forward. */
+function makeClock() {
+  let t = 0;
+  let seq = 0;
+  const timers = new Map();
+  return {
+    now: () => t,
+    setTimeout: (fn, ms) => { timers.set(++seq, { at: t + ms, fn }); return seq; },
+    clearTimeout: (id) => { timers.delete(id); },
+    advance(ms) {
+      const end = t + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, v]) => v.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        timers.delete(due[0]);
+        t = due[1].at;
+        due[1].fn();
+      }
+      t = end;
+    },
+  };
+}
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
-test("wakeLock이 없는 브라우저에서는 supported가 거짓이고, 켜도 예외 없이 아무것도 하지 않는다(ADR-065 §4)", async () => {
+test("wakeLock이 없는 브라우저에서는 supported가 거짓이고, 시간을 정해도 예외 없이 아무것도 하지 않는다(ADR-065 §4)", async () => {
   const createKeepAwake = loadCreateKeepAwake();
   const doc = makeDoc();
-  const k = createKeepAwake({}, doc);
+  const k = createKeepAwake({}, doc, makeClock());
   assert.equal(k.supported, false);
-  assert.doesNotThrow(() => k.apply(true));
+  assert.doesNotThrow(() => k.apply(30));
   setVisibility(doc, "visible");
   tap(doc);
   await settle();
 });
 
-test("켜면 화면이 보일 때 \"screen\"을 한 번 요청한다", async () => {
+test("시간을 정하면 화면이 보일 때 \"screen\"을 한 번 요청한다", async () => {
   const createKeepAwake = loadCreateKeepAwake();
   const { nav, requests } = makeNav();
-  const k = createKeepAwake(nav, makeDoc());
+  const k = createKeepAwake(nav, makeDoc(), makeClock());
   assert.equal(k.supported, true);
-  k.apply(true);
+  k.apply(30);
   assert.deepEqual(requests.map((r) => r.type), ["screen"]);
 });
 
-test("요청하는 동안에 다시 켜도, 받은 뒤에 다시 켜도 요청은 한 번이다", async () => {
+test("요청하는 동안에 다시 정해도, 받은 뒤에 다시 정해도 요청은 한 번이다", async () => {
   const createKeepAwake = loadCreateKeepAwake();
   const { nav, requests } = makeNav();
-  const k = createKeepAwake(nav, makeDoc());
-  k.apply(true);
-  k.apply(true);
+  const k = createKeepAwake(nav, makeDoc(), makeClock());
+  k.apply(30);
+  k.apply(30);
   requests[0].grant();
   await settle();
-  k.apply(true);
+  k.apply(30);
   assert.equal(requests.length, 1);
 });
 
-test("끄면 받은 잠금을 푼다(ADR-065 §5)", async () => {
+test("끔을 고르면 받은 잠금을 푼다(ADR-065 §5)", async () => {
   const createKeepAwake = loadCreateKeepAwake();
   const { nav, requests } = makeNav();
-  const k = createKeepAwake(nav, makeDoc());
-  k.apply(true);
+  const k = createKeepAwake(nav, makeDoc(), makeClock());
+  k.apply(30);
   const s = requests[0].grant();
   await settle();
-  k.apply(false);
+  k.apply(0);
   assert.equal(s.releaseCalls, 1);
 });
 
-test("요청하는 동안에 껐으면 늦게 받은 잠금을 바로 풀고, 그 뒤에 눌러도 요청하지 않는다", async () => {
+test("요청하는 동안에 끔을 골랐으면 늦게 받은 잠금을 바로 풀고, 그 뒤에 눌러도 요청하지 않는다", async () => {
   const createKeepAwake = loadCreateKeepAwake();
   const { nav, requests } = makeNav();
   const doc = makeDoc();
-  const k = createKeepAwake(nav, doc);
-  k.apply(true);
-  k.apply(false);
+  const k = createKeepAwake(nav, doc, makeClock());
+  k.apply(30);
+  k.apply(0);
   const s = requests[0].grant();
   await settle();
   assert.equal(s.releaseCalls, 1);
@@ -154,8 +179,8 @@ test("숨은 화면에서는 요청하지 않고, 화면이 보이게 되면 요
   const createKeepAwake = loadCreateKeepAwake();
   const { nav, requests } = makeNav();
   const doc = makeDoc("hidden");
-  const k = createKeepAwake(nav, doc);
-  k.apply(true);
+  const k = createKeepAwake(nav, doc, makeClock());
+  k.apply(30);
   assert.equal(requests.length, 0);
   setVisibility(doc, "visible");
   assert.deepEqual(requests.map((r) => r.type), ["screen"]);
@@ -165,8 +190,8 @@ test("브라우저가 앱이 가려질 때 잠금을 풀면, 다시 보일 때 �
   const createKeepAwake = loadCreateKeepAwake();
   const { nav, requests } = makeNav();
   const doc = makeDoc();
-  const k = createKeepAwake(nav, doc);
-  k.apply(true);
+  const k = createKeepAwake(nav, doc, makeClock());
+  k.apply(30);
   const s = requests[0].grant();
   await settle();
   doc.visibilityState = "hidden";
@@ -185,8 +210,8 @@ test("거절되면 다음에 화면을 누를 때(pointerup) 다시 요청하고
   const onUnhandled = (reason) => unhandled.push(reason);
   process.on("unhandledRejection", onUnhandled);
   try {
-    const k = createKeepAwake(nav, doc);
-    k.apply(true);
+    const k = createKeepAwake(nav, doc, makeClock());
+    k.apply(30);
     requests[0].deny();
     await settle();
     tap(doc);
@@ -202,15 +227,15 @@ test("거절되면 다음에 화면을 누를 때(pointerup) 다시 요청하고
   }
 });
 
-test("끈 뒤에는 화면이 다시 보여도, 눌러도 요청하지 않는다", async () => {
+test("끔을 고른 뒤에는 화면이 다시 보여도, 눌러도 요청하지 않는다", async () => {
   const createKeepAwake = loadCreateKeepAwake();
   const { nav, requests } = makeNav();
   const doc = makeDoc();
-  const k = createKeepAwake(nav, doc);
-  k.apply(true);
+  const k = createKeepAwake(nav, doc, makeClock());
+  k.apply(30);
   requests[0].grant();
   await settle();
-  k.apply(false);
+  k.apply(0);
   setVisibility(doc, "hidden");
   setVisibility(doc, "visible");
   tap(doc);
@@ -221,8 +246,8 @@ test("브라우저가 이미 푼 잠금은 「release」 이벤트가 오기 전
   const createKeepAwake = loadCreateKeepAwake();
   const { nav, requests } = makeNav();
   const doc = makeDoc();
-  const k = createKeepAwake(nav, doc);
-  k.apply(true);
+  const k = createKeepAwake(nav, doc, makeClock());
+  k.apply(30);
   const s = requests[0].grant();
   await settle();
   s.released = true;   // released, but its 「release」 event has not run yet
@@ -231,7 +256,7 @@ test("브라우저가 이미 푼 잠금은 「release」 이벤트가 오기 전
   assert.equal(requests.length, 2);
 });
 
-test("요청이 그 자리에서 예외를 내도 켜기가 예외 없이 끝나고, 다음에 누를 때 다시 요청한다", async () => {
+test("요청이 그 자리에서 예외를 내도 시간 정하기가 예외 없이 끝나고, 다음에 누를 때 다시 요청한다", async () => {
   const createKeepAwake = loadCreateKeepAwake();
   const { nav, requests } = makeNav();
   const doc = makeDoc();
@@ -242,9 +267,95 @@ test("요청이 그 자리에서 예외를 내도 켜기가 예외 없이 끝나
     if (calls === 1) throw new TypeError("not supported");
     return request(type);
   };
-  const k = createKeepAwake(nav, doc);
-  assert.doesNotThrow(() => k.apply(true));
+  const k = createKeepAwake(nav, doc, makeClock());
+  assert.doesNotThrow(() => k.apply(30));
   tap(doc);
   assert.equal(calls, 2);
   assert.deepEqual(requests.map((r) => r.type), ["screen"]);
+});
+
+test("마지막 사용 뒤 정한 시간이 지나면 잠금을 풀고, 다음에 사용할 때 다시 요청한다(ADR-065 §2, §5)", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const doc = makeDoc();
+  const clock = makeClock();
+  const k = createKeepAwake(nav, doc, clock);
+  k.apply(5);
+  const s = requests[0].grant();
+  await settle();
+  clock.advance(5 * MIN - 1);
+  assert.equal(s.releaseCalls, 0);
+  clock.advance(1);
+  assert.equal(s.releaseCalls, 1);
+  doc.dispatchEvent(new Event("pointerdown"));
+  assert.equal(requests.length, 2);
+});
+
+test("사용할 때마다 시간을 새로 센다: 누르기, 스크롤, 휠, 키 입력", async () => {
+  for (const type of ["pointerdown", "pointerup", "scroll", "wheel", "keydown"]) {
+    const createKeepAwake = loadCreateKeepAwake();
+    const { nav, requests } = makeNav();
+    const doc = makeDoc();
+    const clock = makeClock();
+    const k = createKeepAwake(nav, doc, clock);
+    k.apply(5);
+    const s = requests[0].grant();
+    await settle();
+    clock.advance(4 * MIN);
+    doc.dispatchEvent(new Event(type));
+    clock.advance(4 * MIN);
+    assert.equal(s.releaseCalls, 0, type);
+    clock.advance(1 * MIN);
+    assert.equal(s.releaseCalls, 1, type);
+    assert.equal(requests.length, 1, type);
+  }
+});
+
+test("시간이 지난 뒤에 늦게 받은 잠금은 바로 푼다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const clock = makeClock();
+  const k = createKeepAwake(nav, makeDoc(), clock);
+  k.apply(5);
+  clock.advance(5 * MIN);
+  const s = requests[0].grant();
+  await settle();
+  assert.equal(s.releaseCalls, 1);
+});
+
+test("시간을 바꾸면 그때부터 새 시간으로 센다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const clock = makeClock();
+  const k = createKeepAwake(nav, makeDoc(), clock);
+  k.apply(30);
+  const s = requests[0].grant();
+  await settle();
+  clock.advance(10 * MIN);
+  k.apply(5);
+  clock.advance(5 * MIN - 1);
+  assert.equal(s.releaseCalls, 0);
+  clock.advance(1);
+  assert.equal(s.releaseCalls, 1);
+});
+
+test("다시 보이게 되면 사용한 것으로 보고 시간을 새로 센다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const doc = makeDoc();
+  const clock = makeClock();
+  const k = createKeepAwake(nav, doc, clock);
+  k.apply(5);
+  const s = requests[0].grant();
+  await settle();
+  doc.visibilityState = "hidden";
+  s.release();
+  doc.dispatchEvent(new Event("visibilitychange"));
+  clock.advance(10 * MIN);
+  setVisibility(doc, "visible");
+  assert.equal(requests.length, 2);
+  const s2 = requests[1].grant();
+  await settle();
+  clock.advance(5 * MIN - 1);
+  assert.equal(s2.releaseCalls, 0);
 });
