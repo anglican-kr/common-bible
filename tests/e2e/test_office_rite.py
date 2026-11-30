@@ -519,6 +519,38 @@ def test_info_button_opens_and_closes_the_note(mobile_context):
         assert page.evaluate("() => document.activeElement.classList.contains('lect-info-btn')")
 
 
+def test_info_note_explains_the_rite_marks_only_for_the_rite(mobile_context):
+    """예식문으로 볼 때 ⓘ 안내는 기호의 뜻을 적는다. ○ 인도자, ⦿ ● 회중이고, 기호는 본문과 같은 크기의 원이다. ◯(반절 표시)는 인도자의
+    기호와 비슷해 보여 적지 않는다. 독서만 볼 때는 적지 않는다. 스크린 리더는 기호 대신 「인도자」, 「회중」을 들으므로 이 설명은 숨긴다
+    (ADR-059 §2, 사용자 결정 2026-11-30)."""
+    page = mobile_context.new_page()
+    _open_rite(page, f"{DAY}?office=morning&rite=1")
+    press_center(page, ".lect-info-btn")
+    # 형식 안내와 가는 선으로 나누고, 무엇의 설명인지 알리는 문장 뒤에 기호를 둔다(사용자 결정 2026-11-30)
+    legend = page.locator(".lect-info-legend")
+    assert legend.get_attribute("aria-hidden") == "true"
+    assert legend.locator(".lect-info-legend-lead").inner_text() == "예식문의 줄 앞 기호는 누가 읽는지 알려 줍니다."
+    assert legend.evaluate("e => getComputedStyle(e).borderTopWidth") == "1px"
+    # 선 위(형식 안내 문단과의 사이)는 16px, 선 아래(이끄는 문장까지)는 12px이다(사용자 요청 2026-11-30)
+    gaps = page.evaluate("""() => { const l = document.querySelector('.lect-info-legend');
+      const above = l.getBoundingClientRect().top - document.querySelector('.lect-info-desc').getBoundingClientRect().bottom;
+      const below = l.querySelector('.lect-info-legend-lead').getBoundingClientRect().top - l.getBoundingClientRect().top - 1;
+      return [Math.round(above), Math.round(below)]; }""")
+    assert gaps == [16, 12], gaps
+    rows = legend.locator(".lect-info-marks li").evaluate_all("""els => els.map(li => [
+      [...li.querySelectorAll('.rite-mark, .responsory-mark')].map(m => m.classList.contains('responsory-mark') ? 'big' : m.className.replace(/.*rite-mark--/, '')),
+      li.querySelector('.lect-info-mark-name').textContent])""")
+    assert rows == [[["ring"], "인도자"], [["dot", "fill"], "회중"]], rows
+    sizes = page.evaluate("""() => [document.querySelector('.lect-info-marks .rite-mark--ring'),
+      document.querySelector('.rite-line .rite-mark--ring')].map(m => Math.round(m.getBoundingClientRect().width * 10) / 10)""")
+    assert sizes[0] == sizes[1], sizes
+    _open(page, f"{DAY}?office=morning")
+    page.wait_for_selector(".lect-info-btn")
+    press_center(page, ".lect-info-btn")
+    assert page.locator(".lect-info-desc").is_visible()
+    assert page.locator(".lect-info-legend").count() == 0
+
+
 # ── ⑥ 예식문만 받지 못했을 때 ──
 
 def test_rite_tab_says_so_when_only_the_rite_fails(mobile_context):
@@ -529,6 +561,8 @@ def test_rite_tab_says_so_when_only_the_rite_fails(mobile_context):
     page.wait_for_selector(".lectionary .empty-state", timeout=20_000)
     assert "예식문을 불러오지 못했습니다" in page.inner_text(".lectionary .empty-state")
     assert page.locator(".lectionary .state-action button").count() == 1
+    # 화면에 기호가 없으므로 ⓘ 안내는 기호의 뜻을 적지 않는다(ADR-059 §2)
+    assert page.locator(".lect-info-legend").count() == 0
     assert len(_tabs(page)) == 3
     page.wait_for_function("() => document.getElementById('a11y-announce').textContent.endsWith('저녁기도 — 예식문을 불러오지 못했습니다')")
     _open(page, f"{DAY}?office=evening")
