@@ -1,6 +1,6 @@
 # ADR-064: 정식 Release를 만들면 CI가 운영에 배포한다
 
-- 상태: 승인됨 — 구현 완료(2026-11-30). 이 저장소의 `deploy-prod.yml`은 #715, 서버 저장소의 `deploy.sh promote-ci`와 수신 스크립트 `bible-prod-promote`는 common-bible-server#18이다. seoul에 수신 스크립트와 운영용 키를 설치하고, 환경 `prod`(태그 `*.*.*`, Secret 다섯)와 저장소 규칙 `version-tags-admin-only`를 만들었다. Release 이벤트는 태그가 가리키는 커밋의 워크플로를 실행하므로 #715 뒤의 커밋으로 만든 정식 Release부터 돈다
+- 상태: 승인됨 — 구현 완료(2026-11-30). 이 저장소의 `deploy-prod.yml`은 #715, 서버 저장소의 `deploy.sh promote-ci`와 수신 스크립트 `bible-prod-promote`는 common-bible-server#18이다. seoul에 수신 스크립트와 운영용 키를 설치하고, 환경 `prod`(태그 `*.*.*`, Secret 다섯)와 저장소 규칙 `version-tags-admin-only`를 만들었다. Release 이벤트는 태그가 가리키는 커밋의 워크플로를 실행하므로 #715 이후의 커밋으로 만든 정식 Release부터 돈다
 - 관련: ADR-052(빌드 식별자와 pre-release. §4의 「운영 배포는 사람이 한다」를 이 ADR이 대체한다), ADR-051(dev와 main. §3의 5에서 Release 다음에 하던 promote를 CI가 한다), ADR-061(앱과 데이터를 따로 배포한다)
 
 ## 요약
