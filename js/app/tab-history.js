@@ -64,15 +64,19 @@ window.tabHistory = (() => {
    * @param {string} lastView  마지막 캘린더 보기
    * @param {boolean} large  큰 화면인가(ADR-050 §2)
    * @param {string | null} readingDate  전례독서 화면이 그린 날("YYYY-MM-DD"). 그리지 못한 화면(잘못된 날짜)이면 null이라 오늘이다
+   * @param {string} today  "YYYY-MM-DD"
    * @returns {string}
    */
-  function pickCalendarTabDest(current, lastInTab, lastView, large, readingDate) {
+  function pickCalendarTabDest(current, lastInTab, lastView, large, readingDate, today) {
     if (tabOf(current) !== "calendar") return lastInTab;
     if (/^\/lectionary(?:[/?#]|$)/.test(current)) {
       // 작은 화면에는 월간이 없다(ADR-058 §1). 저장한 보기가 없을 때의 `/calendar`도 큰 화면에서는 월간이다
       const month = large && !isCalendarListPath(lastView);
-      if (!readingDate) return month ? "/calendar" : "/calendar/list";
-      return month ? `/calendar/${readingDate.slice(0, 7)}` : `/calendar/list/${readingDate}`;
+      const date = readingDate ?? today;
+      // 오늘 줄과 이번 달에는 날짜를 적지 않는다(calendar.js `listPathOf`, `monthPathOf`). 그 주소가 마지막 보기로 저장되어, 다음 달에 앱을
+      // 다시 열어도 그때의 이번 달이 열린다
+      if (month) return date.slice(0, 7) === today.slice(0, 7) ? "/calendar" : `/calendar/${date.slice(0, 7)}`;
+      return date === today ? "/calendar/list" : `/calendar/list/${date}`;
     }
     return isCalendarListPath(current) ? "/calendar/list" : "/calendar";
   }
@@ -101,7 +105,7 @@ window.tabHistory = (() => {
   // popstate 핸들러와 탭 전환 직전에 세우고, onRouteEnd 가 소비한다(1회성).
   let restoreNext = false;
   // 지금 전례독서 화면이 그린 날("YYYY-MM-DD"). 거기서 캘린더 탭을 누르면 그날로 간다(ADR-038 §1). 라우트가 시작할 때 지워, 그리지
-  // 못한 화면(잘못된 날짜, 자료를 받지 못함)에는 앞 화면의 날이 남지 않는다.
+  // 못한 화면(잘못된 날짜, 전례독서 자료를 받지 못함)에는 앞 화면의 날이 남지 않는다. 성무일과 탭은 표를 받지 못해도 상단 바를 그려 그날이다.
   /** @type {string | null} */
   let readingDate = null;
 
@@ -188,7 +192,9 @@ window.tabHistory = (() => {
   /** @returns {string} 캘린더 탭을 누르면 갈 곳(ADR-038 §1, `pickCalendarTabDest`). */
   function calendarTabDest() {
     const large = window.appHelpers?.isLargeLayout() ?? false;
-    return pickCalendarTabDest(fullPath(), lastPathForTab.calendar, lastCalendarView, large, readingDate);
+    const now = new Date();   // 기기의 날짜다. 전례독서와 캘린더의 오늘(lectionary.js `todayKey`)과 같다
+    const today = `${String(now.getFullYear()).padStart(4, "0")}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    return pickCalendarTabDest(fullPath(), lastPathForTab.calendar, lastCalendarView, large, readingDate, today);
   }
 
   return {

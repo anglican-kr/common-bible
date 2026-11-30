@@ -1663,7 +1663,9 @@ function commitTitleDateNav(m) {
     next: { href: m.hrefs.next, label: "다음날" },
     view: toList
       ? { href: `/calendar/list/${m.date}`, label: "목록으로 보기", icon: HEADER_ICON_PATHS.viewList }
-      : { href: `/calendar/${m.date.slice(0, 7)}`, label: "월간으로 보기", icon: HEADER_ICON_PATHS.viewMonth },
+      // 이번 달에는 날짜를 적지 않는다(calendar.js `monthPathOf`). 마지막 보기로 저장되어 다음 달에도 그때의 이번 달을 연다. 캘린더 탭도 같은 곳이다(tab-history.js `pickCalendarTabDest`)
+      : { href: m.date.slice(0, 7) === todayKey(new Date()).slice(0, 7) ? "/calendar" : `/calendar/${m.date.slice(0, 7)}`,
+        label: "월간으로 보기", icon: HEADER_ICON_PATHS.viewMonth },
   });
 }
 

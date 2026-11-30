@@ -312,8 +312,10 @@ def test_calendar_tab_from_the_start_reading_goes_to_todays_row(mobile_context):
 
 def test_desktop_calendar_tab_keeps_the_month_view(desktop_context):
     """큰 화면에서 월간을 보다 다른 화면에 다녀오면 그 달이다. 그 달의 독서에서 날짜를 넘겨 다음 달로 가면 탭은 넘긴 날의 달이고(마지막으로 쓴
-    보기가 월간, 사용자 결정 2026-11-30), 월간에서 다시 누르면 이번 달이다."""
+    보기가 월간, 사용자 결정 2026-11-30), 월간에서 다시 누르면 이번 달이다. 이번 달의 독서에서 누르면 날짜 없는 이번 달 주소다(머리의 오른쪽 단추도).
+    오늘을 2026-11-17로 고정한다."""
     page = desktop_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open(page, "calendar/2027-03")
     page.evaluate("navigate('/')")
     page.wait_for_selector(".book-list")
@@ -330,7 +332,14 @@ def test_desktop_calendar_tab_keeps_the_month_view(desktop_context):
     page.wait_for_selector(".cal-month:has-text('2027년 1월')")
     page.locator("#header-calendar").click()
     page.wait_for_url(f"{BASE}/calendar")
-    page.wait_for_selector(f".cal-month:has-text('{_this_month()[1]}')")
+    page.wait_for_selector(".cal-month:has-text('2026년 11월')")
+    page.evaluate("navigate('/lectionary/2026-11-20')")
+    page.wait_for_selector(".lect-day", timeout=20_000)
+    assert page.get_attribute("#page-title a.title-view-btn", "href") == "/calendar"
+    page.locator("#header-calendar").click()
+    page.wait_for_url(f"{BASE}/calendar")
+    page.wait_for_selector(".cal-month:has-text('2026년 11월')")
+    assert page.evaluate("() => localStorage.getItem('bible-calendar-last-view')") == "/calendar"
 
 
 def test_last_calendar_view_survives_reopening_the_app(desktop_context):
