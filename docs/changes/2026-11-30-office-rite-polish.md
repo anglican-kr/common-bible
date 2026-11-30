@@ -1,4 +1,5 @@
 ---
+pr: 717
 date: 2026-11-30
 branch: fix/office-rite-polish
 title: "fix: 예식문의 칩 글꼴, 지시문, 기도문 줄 바꿈"
