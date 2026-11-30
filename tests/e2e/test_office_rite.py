@@ -531,6 +531,12 @@ def test_info_note_explains_the_rite_marks_only_for_the_rite(mobile_context):
     assert legend.get_attribute("aria-hidden") == "true"
     assert legend.locator(".lect-info-legend-lead").inner_text() == "예식문의 줄 앞 기호는 누가 읽는지 알려 줍니다."
     assert legend.evaluate("e => getComputedStyle(e).borderTopWidth") == "1px"
+    # 선 위(형식 안내 문단과의 사이)는 16px, 선 아래(이끄는 문장까지)는 12px이다(사용자 요청 2026-11-30)
+    gaps = page.evaluate("""() => { const l = document.querySelector('.lect-info-legend');
+      const above = l.getBoundingClientRect().top - document.querySelector('.lect-info-desc').getBoundingClientRect().bottom;
+      const below = l.querySelector('.lect-info-legend-lead').getBoundingClientRect().top - l.getBoundingClientRect().top - 1;
+      return [Math.round(above), Math.round(below)]; }""")
+    assert gaps == [16, 12], gaps
     rows = legend.locator(".lect-info-marks li").evaluate_all("""els => els.map(li => [
       [...li.querySelectorAll('.rite-mark, .responsory-mark')].map(m => m.classList.contains('responsory-mark') ? 'big' : m.className.replace(/.*rite-mark--/, '')),
       li.querySelector('.lect-info-mark-name').textContent])""")
