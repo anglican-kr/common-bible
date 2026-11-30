@@ -386,6 +386,15 @@ test("buildRite: 차례는 소제목 그대로이고 그날의 시편, 독서, �
   ]);
 });
 
+test("buildRite: 성서독서 자리에서 알리는 틀 앞의 글은 첫 독서에만 싣는다", () => {
+  const office = { id: "morning", title: "아침기도", sections: [
+    { title: "성서독서", fill: "readings", items: [rubricItem("표에 없는 안내다."), leader("1(2)독서는 (   )의 말씀입니다."), leader("주님의 말씀입니다.")] },
+    { title: "독서 후 송가", fill: "canticles", items: [] },
+  ] };
+  const out = brief(ctx.buildRite(office, prayerOf(lesson("first", "이사 1"), lesson("second", "로마 1")), ORDINARY));
+  assert.deepStrictEqual(out, ["# 성서독서", "[표에 없는 안내다.]", "<1독서 이사 1>", "○주님의 말씀입니다.", "# 성서독서", "<2독서 로마 1>", "○주님의 말씀입니다."]);
+});
+
 test("buildRite: 시편 칸은 인쇄된 송영의 행을 받아 가고, 송영을 따로 싣지 않는다", () => {
   const blocks = plain(ctx.buildRite(RITE, prayerOf(PSALM), ORDINARY));
   const psalms = blocks.filter((b) => b.kind === "psalms");
