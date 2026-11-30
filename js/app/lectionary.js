@@ -1624,8 +1624,6 @@ let titleModel = null;
  * @param {DateNavModel} m
  */
 function commitTitleDateNav(m) {
-  // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, tab-history.js `pickCalendarTabDest`)
-  window.tabHistory?.rememberReadingDate(m.date);
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(m.date));
   const full = dateLabel(m.date);
   const label = el("time", { className: "lect-date-label", datetime: m.date },
@@ -2751,6 +2749,9 @@ function commitOffice(o, tabs, chapters, rite) {
   if (fromTop && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
   // 받지 못했으면 안 된 것도 함께 읽힌다. 제목만 들리면 성공한 화면과 귀로 구별되지 않는다(views.js `commitFailure`와 같다)
   announce(`${dateLabel(o.date)} — ${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}${failure ? ` — ${failure}` : ""}`);
+  // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, tab-history.js `pickCalendarTabDest`). 화면을 다 그린 뒤에 적는다. 그리다 던지면 실패
+  // 화면이라 오늘이고, 크기가 바뀌어 상단 바만 다시 그릴 때(`commitTitleDateNav`)는 이 라우트가 그린 것으로 치지 않는다
+  window.tabHistory?.rememberReadingDate(o.date);
 }
 
 /**
@@ -2772,6 +2773,8 @@ function commit(m, tabs, chapters) {
     $app.appendChild(root);
     if (fromTop && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
     announceDay(m);
+    // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다)
+    window.tabHistory?.rememberReadingDate(m.date);
   };
   root.appendChild(buildHeader(m));
 

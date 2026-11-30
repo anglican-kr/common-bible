@@ -106,10 +106,10 @@ window.tabHistory = (() => {
   let restoreNext = false;
   // 지금 보이는 전례독서 화면이 그린 날("YYYY-MM-DD"). 거기서 캘린더 탭을 누르면 그날로 간다(ADR-038 §1). 다음 화면을 받는 동안에는 앞
   // 화면이 그대로 보이므로 그 날을 둔다. 라우트가 끝날 때 그 라우트가 그리지 않았으면 지워, 그리지 못한 화면(잘못된 날짜, 전례독서 자료를
-  // 받지 못함)에서는 오늘이다. 성무일과 탭은 표를 받지 못해도 상단 바를 그려 그날이다.
+  // 받지 못함, 그리다 던짐)에서는 오늘이다. 성무일과 탭은 표를 받지 못해도 그 사실을 적은 화면을 그려 그날이다.
   /** @type {string | null} */
   let readingDate = null;
-  // 이번 라우트가 전례독서의 상단 바를 그렸는가(`rememberReadingDate`). `onRouteStart`가 내리고 `onRouteEnd`가 본다
+  // 이번 라우트가 전례독서 화면을 다 그렸는가(`rememberReadingDate`). `onRouteStart`가 내리고 `onRouteEnd`가 본다
   let readingDrawn = false;
 
   // 다음 라우트에서 저장된 스크롤을 복원하도록 요청. 뒤로/앞으로(popstate)와 탭 전환
@@ -121,6 +121,11 @@ window.tabHistory = (() => {
 
   function fullPath() {
     return location.pathname + location.search;
+  }
+
+  /** @returns {string} 지금 보이는 화면의 경로 — 마지막으로 다 그린 라우트다. 다음 화면을 받는 동안에는 주소(`fullPath`)와 다르다. */
+  function shownPath() {
+    return currentPath;
   }
 
   // route() 시작 시 호출 — 떠나는 경로(currentPath)의 스크롤을 기억한다. DOM 이 아직
@@ -186,7 +191,7 @@ window.tabHistory = (() => {
   }
 
   /**
-   * 전례독서 화면이 그린 날을 적는다. 그 화면의 상단 바를 그릴 때 부른다(lectionary.js `commitTitleDateNav`).
+   * 전례독서 화면이 그린 날을 적는다. 그 화면을 다 그린 뒤에 부른다(lectionary.js `commit`, `commitOffice`).
    * @param {string} date  "YYYY-MM-DD"
    */
   function rememberReadingDate(date) {
@@ -194,17 +199,23 @@ window.tabHistory = (() => {
     readingDrawn = true;
   }
 
-  /** @returns {string} 캘린더 탭을 누르면 갈 곳(ADR-038 §1, `pickCalendarTabDest`). */
+  /**
+   * 캘린더 탭을 누르면 갈 곳(ADR-038 §1, `pickCalendarTabDest`). 지금 보이는 화면(`currentPath`, 마지막으로 다 그린 라우트)으로 정한다. 다음
+   * 화면을 받는 동안에는 주소가 먼저 바뀌어도 앞 화면이 보이기 때문이다. 홈에서 전례독서 링크를 누르고 받는 동안 탭을 누르면 다른 탭에서 누른
+   * 것이라 마지막 캘린더 화면이다(코드 리뷰 2026-11-30)
+   * @returns {string}
+   */
   function calendarTabDest() {
     const large = window.appHelpers?.isLargeLayout() ?? false;
     const now = new Date();   // 기기의 날짜다. 전례독서와 캘린더의 오늘(lectionary.js `todayKey`)과 같다
     const today = `${String(now.getFullYear()).padStart(4, "0")}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    return pickCalendarTabDest(fullPath(), lastPathForTab.calendar, lastCalendarView, large, readingDate, today);
+    return pickCalendarTabDest(currentPath, lastPathForTab.calendar, lastCalendarView, large, readingDate, today);
   }
 
   return {
     tabOf,
     fullPath,
+    shownPath,
     onRouteStart,
     onRouteEnd,
     requestRestore,

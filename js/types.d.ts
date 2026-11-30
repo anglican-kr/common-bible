@@ -1542,6 +1542,7 @@ declare global {
     tabHistory?: {
       tabOf: (path: string) => "home" | "search" | "bookmarks" | "settings" | "calendar";
       fullPath: () => string;
+      shownPath: () => string;
       onRouteStart: () => void;
       onRouteEnd: () => void;
       requestRestore: () => void;

@@ -125,8 +125,9 @@ function enterCalendarTab(e) {
   e.preventDefault();
   const here = th.fullPath();
   // 다른 탭에서 오면 뒤로 가기처럼 그 화면의 스크롤을 복원한다(POP 의미론). 목록은 스크롤 값을 저장하지 않아 주소의 날짜 줄로 간다.
-  // 캘린더 탭 안에서 누르면 복원하지 않는다. 오늘 줄이나 이번 달, 독서의 날로 가는 것이라 뷰가 정한 자리에서 시작한다
-  if (th.tabOf(here) !== "calendar") th.requestRestore();
+  // 캘린더 탭 안에서 누르면 복원하지 않는다. 오늘 줄이나 이번 달, 독서의 날로 가는 것이라 뷰가 정한 자리에서 시작한다. 갈 곳처럼 지금 보이는
+  // 화면으로 가린다(다음 화면을 받는 동안에는 주소가 먼저 바뀐다)
+  if (th.tabOf(th.shownPath()) !== "calendar") th.requestRestore();
   // 이미 그 주소면 다시 그리기만 한다 — 같은 주소가 방문 기록에 쌓이면 뒤로 가기가 같은 화면을 되풀이한다(routing.js의 링크 처리와 같다).
   if (dest === here) W.route?.();
   else W.navigate(dest);
