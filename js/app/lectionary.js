@@ -2582,6 +2582,7 @@ function buildRiteRow(line) {
 
 /**
  * 예식문의 본문을 읽으려고 받을 장들(ADR-059 §3): 오늘의 시편과 독서(「또는」 뒤의 칸까지), 전례시편이나 송가에서 읽는 시편과 송가.
+ * 초대 시편 칩의 고르지 않은 시편도 받아, 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다.
  * @param {RiteBlock[]} blocks @returns {ReadingSlot[]}
  */
 function riteSlots(blocks) {
@@ -2592,6 +2593,10 @@ function riteSlots(blocks) {
       for (const p of [b.reading, ...(b.reading.or || [])]) out.push({ slot: b.reading.slot, bookId: p.bookId, label: p.label, refs: p.refs });
     } else if (b.kind === "song") {
       out.push({ slot: "psalm", bookId: b.ref.bookId, label: b.label, refs: [{ chapter: b.ref.chapter, verseSpec: b.ref.verseSpec }] });
+    } else if (b.kind === "choice") {
+      b.refs.forEach((ref, k) => {
+        if (ref) out.push({ slot: "psalm", bookId: ref.bookId, label: b.titles[k], refs: [{ chapter: ref.chapter, verseSpec: ref.verseSpec }] });
+      });
     }
   }
   return out;
@@ -2600,7 +2605,7 @@ function riteSlots(blocks) {
 /**
  * 예식문 전체(ADR-059 §3, §5). 조각(`buildRite`)을 차례대로 그린다. 소제목마다 구역 하나이고, 시편과 독서와 송가의 본문은 독서 탭과 같은 방식으로
  * 그린다(`buildReadingSection`의 `bare`). 오늘의 시편은 한 편마다 영광송을 붙이고, 독서마다 그 앞에 독서를 알리는 말을 둔다. 본기도는 감사성찬례 탭과 같은
- * 부품이고(`buildCollects`), 찾지 못하면 인쇄된 안내를 보인다.
+ * 부품이고(`buildCollects`), 찾지 못하면 안내를 보인다.
  * 고르는 시편의 칩(`choice`)은 감사성찬례 탭의 독서 목록을 접었을 때 남는 이름 칩과 같은 부품이다(ADR-059 §3).
  * @param {RiteBlock[]} blocks @param {Map<string, BibleChapter | null>} chapters
  * @param {LectionaryModel | null} collects  본기도를 찾은 모델. 대체안 번호의 주소는 이 탭의 주소다

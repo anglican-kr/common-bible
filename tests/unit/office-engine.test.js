@@ -422,6 +422,9 @@ test("buildRite: 초대 시편은 주소의 차례로 고르고, 범위 밖이�
   assert.deepStrictEqual(opening(ORDINARY, 3), first, "칩의 수를 넘는 값");
   assert.deepStrictEqual(opening(ORDINARY, null), first);
   assert.deepStrictEqual(opening(ORDINARY), first);
+  // 칩의 조각은 고르지 않은 시편의 본문 자리도 실어, 화면이 미리 받아 둔다(연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다)
+  assert.deepStrictEqual(plain(ctx.buildRite(RITE, prayerOf(PSALM), ORDINARY)).find((b) => b.kind === "choice").refs,
+    [{ bookId: "lps", chapter: 95, verseSpec: "1-7" }, { bookId: "lps", chapter: 100, verseSpec: "all" }]);
   const easter = plain(ctx.buildRite(RITE, prayerOf(PSALM), EASTERTIDE, 2));
   assert.ok(!easter.some((b) => b.kind === "choice"));
   assert.ok(brief(easter).includes("## 부활송가"));

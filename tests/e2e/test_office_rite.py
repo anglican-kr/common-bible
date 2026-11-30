@@ -369,6 +369,22 @@ def test_invitatory_chip_switches_the_psalm_in_place(mobile_context):
     assert "invitatory" not in page.get_attribute(".lect-datenav-btn[data-focus-key=next]", "href")
 
 
+def test_invitatory_chip_shows_the_other_psalm_after_going_offline(mobile_context):
+    """아침 예식문을 연 뒤 연결이 끊겨도 다른 초대 시편의 칩을 누르면 그 본문이 보인다. 고르지 않은 초대 시편의 장도 예식문을 열 때
+    받아 둔다(ADR-059 §3). 칩으로 하나만 싣기 전에는 두 시편을 모두 실어 두 장을 받았다."""
+    page = mobile_context.new_page()
+    _open_rite(page, f"{DAY}?office=morning&rite=1")
+    mobile_context.set_offline(True)
+    try:
+        page.locator(".rite-choice .lect-collect-num").nth(1).click()
+        page.wait_for_selector(".rite-choice .lect-collect-num.active[aria-label='시편 100편']", timeout=20_000)
+        opening = page.locator(".rite-section").first
+        assert opening.locator(".lect-missing").count() == 0
+        assert opening.locator("article[data-chapter]").evaluate_all("els => els.map(e => e.dataset.chapter)") == ["100"]
+    finally:
+        mobile_context.set_offline(False)
+
+
 def test_invitatory_and_collect_choices_keep_each_other(mobile_context):
     """초대 시편과 본기도 대체안의 주소는 서로 고른 것을 이어 간다. 주소의 차례는 `invitatory` 다음 `collect`다(ADR-059 §3, §4)."""
     page = mobile_context.new_page()

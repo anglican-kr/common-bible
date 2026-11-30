@@ -324,7 +324,10 @@ test("예식문 2026-11-26(연중 34주 목요일): 소제목의 차례와 그�
   ]);
   // 초대 시편 둘은 제목의 칩으로 고르고, 고른 하나(처음에는 첫째)만 싣는다(사용자 결정 2026-11-30)
   assert.deepStrictEqual(titlesOf(morning), ["즈가리야송가"]);
-  assert.deepStrictEqual(morning.filter((b) => b.kind === "choice"), [{ kind: "choice", titles: ["시편 95:1-7", "시편 100편"], selected: 0 }]);
+  assert.deepStrictEqual(morning.filter((b) => b.kind === "choice"), [{
+    kind: "choice", titles: ["시편 95:1-7", "시편 100편"], selected: 0,
+    refs: [{ bookId: "lps", chapter: 95, verseSpec: "1-7" }, { bookId: "lps", chapter: 100, verseSpec: "all" }],
+  }]);
   assert.deepStrictEqual(morning.filter((b) => b.kind === "song").map((b) => `${b.ref.bookId} ${b.ref.chapter}:${b.ref.verseSpec}`),
     ["lps 95:1-7", "cant 11:all"]);
   const second = plain(ctx.buildRite(rite("morning"), load().office("2026-11-26").morning, "2026-11-26", 2));
@@ -367,10 +370,15 @@ test("예식문: 2026-2028년의 모든 날에 아침과 저녁의 예식문이 
       // 송가의 수: 독서가 하나면 하나, 둘 이상이면 둘
       const canticles = blocks.filter((b) => b.kind === "song" && b.ref.bookId === "cant").length;
       assert.strictEqual(canticles, Math.min(lessons, 2), `${d} ${tab} 송가`);
-      // 안내는 모두 표의 경어체 글이다(본기도를 찾지 못한 화면의 안내도). 표에 없는 안내가 생기면 인쇄된 한다체로 보인다(ADR-059 §5)
-      for (const b of blocks) {
-        const text = b.kind === "rubric" ? b.text : b.kind === "collect" ? b.rubric : null;
-        if (text !== null) assert.ok(SHOWN_RUBRICS.has(text), `${d} ${tab} 표에 없는 안내: ${text}`);
+      // 안내는 모두 표의 경어체 글이다(본기도를 찾지 못한 화면의 안내도). 표에 없는 안내가 생기면 인쇄된 한다체로 보인다(ADR-059 §5).
+      // 초대 시편 칩의 다른 시편을 고른 예식문도 본다. 고른 시편의 본문 안 안내는 그 시편을 고를 때만 실린다
+      const choice = blocks.find((b) => b.kind === "choice");
+      const picks = choice ? choice.titles.slice(1).map((_, k) => ctx.buildRite(rite(tab), day[tab], d, k + 2)) : [];
+      for (const [k, variant] of [blocks, ...picks].entries()) {
+        for (const b of variant) {
+          const text = b.kind === "rubric" ? b.text : b.kind === "collect" ? b.rubric : null;
+          if (text !== null) assert.ok(SHOWN_RUBRICS.has(text), `${d} ${tab} 칩 ${k + 1} 표에 없는 안내: ${text}`);
+        }
       }
       // 고르는 묶음은 아침기도의 초대 시편 하나다. 묶음이 더 생기면 주소의 `invitatory`를 어느 묶음에 쓸지 다시 정한다(ADR-059 §3)
       assert.ok(count("choice") <= (tab === "morning" ? 1 : 0), `${d} ${tab} 고르는 묶음`);

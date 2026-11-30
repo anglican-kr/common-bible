@@ -430,7 +430,9 @@ function buildRite(office, prayer, dateStr, invitatory = null) {
       if (kept.length && from > i) out.push(...riteLineBlocks(/** @type {RiteLine} */ (it)));
       if (kept.length > 1) {
         const selected = invitatory !== null && invitatory >= 1 && invitatory <= kept.length ? invitatory - 1 : 0;
-        out.push({ kind: "choice", titles: kept.map((x) => x.title), selected });
+        // 고르지 않은 것의 본문 자리도 실어, 화면이 미리 받아 둔다. 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다
+        const refs = kept.map((x) => (x.ref ? { ...x.ref, verseSpec: x.ref.verseSpec || "all" } : null));
+        out.push({ kind: "choice", titles: kept.map((x) => x.title), selected, refs });
         out.push(...riteSongBlocks(kept[selected]).filter((b) => b.kind !== "title"));
       } else {
         for (const x of kept) out.push(...riteSongBlocks(x));
