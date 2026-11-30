@@ -1,4 +1,5 @@
 ---
+pr: 722
 date: 2026-11-30
 branch: fix/settings-office-label
 title: "fix: 설정의 아침기도와 저녁기도 줄 이름을 성무일과로"
