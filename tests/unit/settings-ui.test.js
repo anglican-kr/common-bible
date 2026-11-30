@@ -216,3 +216,35 @@ test("끈 뒤에는 화면이 다시 보여도, 눌러도 요청하지 않는다
   tap(doc);
   assert.equal(requests.length, 1);
 });
+
+test("브라우저가 이미 푼 잠금은 「release」 이벤트가 오기 전이라도 없는 것으로 보고, 다시 보일 때 다시 요청한다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const doc = makeDoc();
+  const k = createKeepAwake(nav, doc);
+  k.apply(true);
+  const s = requests[0].grant();
+  await settle();
+  s.released = true;   // released, but its 「release」 event has not run yet
+  setVisibility(doc, "hidden");
+  setVisibility(doc, "visible");
+  assert.equal(requests.length, 2);
+});
+
+test("요청이 그 자리에서 예외를 내도 켜기가 예외 없이 끝나고, 다음에 누를 때 다시 요청한다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const doc = makeDoc();
+  const request = nav.wakeLock.request;
+  let calls = 0;
+  nav.wakeLock.request = (type) => {
+    calls++;
+    if (calls === 1) throw new TypeError("not supported");
+    return request(type);
+  };
+  const k = createKeepAwake(nav, doc);
+  assert.doesNotThrow(() => k.apply(true));
+  tap(doc);
+  assert.equal(calls, 2);
+  assert.deepEqual(requests.map((r) => r.type), ["screen"]);
+});

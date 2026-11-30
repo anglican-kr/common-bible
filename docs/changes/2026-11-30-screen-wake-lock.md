@@ -22,8 +22,8 @@ pr: 723
 
 ## 검증
 
-- 유닛: `node --test tests/unit/*.test.js` → 2137 통과(이 PR의 추가 12건 포함, 저장 3과 `settings-ui.test.js` 9). `npm run typecheck` 오류 0. 표시 구간에 타입 오류를 일부러 넣어 검사가 잡는지 확인했다.
-- e2e: `test_settings.py` 61건 통과(새 시험 6건 포함). 스위치 부품을 묶었으므로 `test_a11y_axe.py`, `test_a11y_keyboard.py`, `test_drive_sync.py`, `test_lectionary_cites.py`, `test_audio.py`도 함께 돌려 여섯 파일 143건을 확인했다. 처음 돌렸을 때 ⓘ 누르는 영역 시험(`test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers_nothing_else`) 하나가 실패했다. 그 시험은 다른 ⓘ 행의 컨트롤을 모두 선택 상자로 보아, 큰 글자에서는 아랫줄로 내려간다고 기대했다. 새 행의 스위치는 320px과 글자 24px에서도 라벨과 같은 줄이라 기대값을 더했고, 다시 돌려 통과했다.
+- 유닛: `node --test tests/unit/*.test.js` → 2139 통과(이 PR의 추가 14건 포함, 저장 3과 `settings-ui.test.js` 11). `npm run typecheck` 오류 0. 표시 구간에 타입 오류를 일부러 넣어 검사가 잡는지 확인했다.
+- e2e: `test_settings.py` 62건 통과(새 시험 7건 포함). 스위치 부품을 묶었으므로 `test_a11y_axe.py`, `test_a11y_keyboard.py`, `test_drive_sync.py`, `test_lectionary_cites.py`, `test_audio.py`도 함께 돌려 여섯 파일 143건을 확인했다. 처음 돌렸을 때 ⓘ 누르는 영역 시험(`test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers_nothing_else`) 하나가 실패했다. 그 시험은 다른 ⓘ 행의 컨트롤을 모두 선택 상자로 보아, 큰 글자에서는 아랫줄로 내려간다고 기대했다. 새 행의 스위치는 320px과 글자 24px에서도 라벨과 같은 줄이라 기대값을 더했고, 다시 돌려 통과했다.
 - 헤드리스 Chromium이 실제 요청을 거절함을 확인했다(`NotAllowedError: Wake Lock permission request denied`). 그래서 e2e는 가짜 `navigator.wakeLock`으로 요청과 해제의 차례를 본다.
 
 ## 갱신한 문서
@@ -32,3 +32,11 @@ pr: 723
 - `docs/decisions/041-settings-structure-and-lectionary-preferences.md`: §1 섹션 표의 「모양」에 이 항목
 - `docs/topics/design-system.md`: 「지금 동작」에 화면 꺼짐 방지, 「결정」에 ADR-065
 - `docs/architecture.md`: 모듈 표의 `settings-ui.js` 줄, 영속 데이터 표의 `bible-keep-awake`, 부록 A의 ADR-065
+
+## 리뷰 반영
+
+1회차(`/code-review medium --fix`): 세 건을 고쳤다. 리뷰 도구는 시험 없이 고쳤으므로 건마다 시험을 더하고, 고침을 되돌리면 그 시험이 실패하는지 확인했다.
+
+- 같은 기기의 다른 탭에서 끈 설정을 이 탭이 따르지 않아, 이 탭이 다시 보일 때 화면을 켜 두었다. `storage` 이벤트로 저장값을 따른다(ADR-065 §5 표에 한 줄을 더했다). 시험: e2e `test_keep_awake_follows_the_switch_in_another_tab`.
+- 브라우저가 풀었다고 표시했지만 「release」 이벤트가 아직 오지 않은 화면 켜 두기를 남아 있다고 보아 다시 요청하지 않을 수 있었다. 시험: 유닛 「브라우저가 이미 푼 잠금은…」.
+- 요청이 그 자리에서 예외를 내면 요청 중 표시가 남아 다시 요청하지 않고, 예외가 스위치까지 올라갔다. 시험: 유닛 「요청이 그 자리에서 예외를 내도…」.

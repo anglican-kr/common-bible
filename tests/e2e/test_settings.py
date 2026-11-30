@@ -1619,6 +1619,32 @@ def test_keep_awake_requests_on_launch_only_when_saved_on(browser):
             ctx.close()
 
 
+def test_keep_awake_follows_the_switch_in_another_tab(browser):
+    """다른 탭에서 끄면 이 탭도 화면 켜 두기를 풀고, 다시 켜면 다시 요청한다. 그러지 않으면 이 탭이 다시 보일 때 꺼 둔 설정을
+    거슬러 화면을 켜 둔다(ADR-065 §5)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    a = ctx.new_page()
+    a.add_init_script(CLEAR_APP_STORAGE)   # 첫 탭에만. 두 번째 탭은 첫 탭이 켠 값을 읽는다
+    try:
+        _open(a)
+        open_settings(a).get_by_role("switch", name="화면 꺼짐 방지").click()
+        a.wait_for_function("() => window.__wakeLog.length === 1")
+        b = ctx.new_page()
+        b.goto(BASE)
+        b.wait_for_selector("#search-input")
+        b.wait_for_function("() => window.__wakeLog.length === 1")
+        sw = a.locator(".settings-popover").get_by_role("switch", name="화면 꺼짐 방지")
+        sw.click()
+        b.wait_for_function("() => window.__wakeLog.length === 2")
+        assert _wake_log(b) == ["request:screen", "release"]
+        sw.click()
+        b.wait_for_function("() => window.__wakeLog.length === 3")
+        assert _wake_log(b) == ["request:screen", "release", "request:screen"]
+    finally:
+        ctx.close()
+
+
 def test_keep_awake_row_is_hidden_without_wake_lock(browser):
     """화면 켜 두기 기능이 없는 브라우저에서는 데스크톱 팝오버와 모바일 설정 화면 모두에 이 행이 없다. 켜 둔 저장값이
     남아 있어도 앱은 오류 없이 열린다(ADR-065 §4)."""

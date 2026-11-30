@@ -63,9 +63,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     let sentinel = null;
 
     function acquire() {
+      // A lock the browser released whose 「release」 event has not run yet still counts as gone.
+      if (sentinel?.released) sentinel = null;
       if (!wakeLock || !supported || !wanted || sentinel || pending || doc.visibilityState !== "visible") return;
       pending = true;
-      wakeLock.request("screen").then((s) => {
+      /** @type {Promise<WakeLockSentinel>} */
+      let req;
+      try { req = wakeLock.request("screen"); } catch { pending = false; return; }
+      req.then((s) => {
         pending = false;
         // Switched off while the request was pending.
         if (!wanted) { s.release().catch(() => {}); return; }
@@ -97,6 +102,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // ── END KEEP_AWAKE ──
 
   const keepAwake = createKeepAwake(navigator, document);
+  // Another tab of the app turned the setting on or off: follow it, or this tab would keep the screen on (or off)
+  // against the saved value the next time it is shown.
+  window.addEventListener("storage", (e) => {
+    if (e.key === "bible-keep-awake" || e.key === null) keepAwake.apply(loadKeepAwake());
+  });
 
   /** @param {boolean} on */
   function applyKeepAwake(on) {
