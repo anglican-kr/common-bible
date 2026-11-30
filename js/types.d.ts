@@ -1024,7 +1024,8 @@ export type RiteBlock =
   | { kind: "title"; text: string; source: string | null }
   | { kind: "song"; ref: { bookId: string; chapter: number; verseSpec: string }; label: string }
   | { kind: "verses"; verses: Array<{ n: number; lines: string[] }> }
-  | { kind: "or" }
+  /** 고르는 시편이나 송가의 제목 칩(ADR-059 §3). `selected`는 고른 것의 차례(0부터)이고, 뒤에 고른 것의 조각이 온다. */
+  | { kind: "choice"; titles: string[]; selected: number }
   | { kind: "psalms"; reading: OfficeReading; gloria: { role: "leader" | "people" | null; mark: string | null; lines: string[] } | null }
   | { kind: "reading"; n: number; reading: OfficeReading; announce: string | null }
   | { kind: "collect"; rubric: string | null };

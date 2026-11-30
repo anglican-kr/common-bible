@@ -274,6 +274,9 @@ const riteOf = (date, tab) => plain(ctx.buildRite(rite(tab), load().office(date)
 const sectionsOf = (blocks) => blocks.filter((b) => b.kind === "section").map((b) => b.title);
 const titlesOf = (blocks) => blocks.filter((b) => b.kind === "title").map((b) => b.text);
 const isSong = (it) => it.type === "psalm" || it.type === "canticle";
+/** 화면에 보일 안내의 표(ADR-059 §5). 블록의 `const`는 컨텍스트의 속성이 아니라 이름으로 읽는다. */
+const RUBRIC_TEXT = vm.runInContext("RITE_RUBRIC_TEXT", ctx);
+const SHOWN_RUBRICS = new Set([...RUBRIC_TEXT.values()].filter((v) => v !== null));
 
 test("예식문 데이터: 아침기도와 저녁기도에 채우는 자리 넷이 있고, 독서 후 송가의 짝은 본문을 송가에서 읽는다", { skip: SKIP }, () => {
   for (const tab of ["morning", "evening"]) {
@@ -319,10 +322,13 @@ test("예식문 2026-11-26(연중 34주 목요일): 소제목의 차례와 그�
     "시작송가", "오늘의 시편", "성서독서", "독서 후 송가",
     "사도신경", "주의 기도", "오늘의 본기도", "은혜를 구하는 기도", "선교를 위한 기도", "마침기도",
   ]);
-  assert.deepStrictEqual(titlesOf(morning), ["시편 95:1-7", "시편 100편", "즈가리야송가"]);
-  assert.strictEqual(morning.filter((b) => b.kind === "or").length, 1, "초대 시편 둘 사이의 「또는」");
+  // 초대 시편 둘은 제목의 칩으로 고르고, 고른 하나(처음에는 첫째)만 싣는다(사용자 결정 2026-11-30)
+  assert.deepStrictEqual(titlesOf(morning), ["즈가리야송가"]);
+  assert.deepStrictEqual(morning.filter((b) => b.kind === "choice"), [{ kind: "choice", titles: ["시편 95:1-7", "시편 100편"], selected: 0 }]);
   assert.deepStrictEqual(morning.filter((b) => b.kind === "song").map((b) => `${b.ref.bookId} ${b.ref.chapter}:${b.ref.verseSpec}`),
-    ["lps 95:1-7", "lps 100:all", "cant 11:all"]);
+    ["lps 95:1-7", "cant 11:all"]);
+  const second = plain(ctx.buildRite(rite("morning"), load().office("2026-11-26").morning, "2026-11-26", 2));
+  assert.deepStrictEqual(second.filter((b) => b.kind === "song").map((b) => `${b.ref.bookId} ${b.ref.chapter}`), ["lps 100", "cant 11"]);
 });
 
 test("예식문: 부활절기의 아침은 부활송가이고(8절), 아침에 독서가 셋인 날은 둘째 독서까지만 송가가 있다", { skip: SKIP }, () => {
@@ -334,6 +340,16 @@ test("예식문: 부활절기의 아침은 부활송가이고(8절), 아침에 �
   const eve = riteOf("2026-12-24", "morning");
   const order = eve.filter((b) => b.kind === "reading" || b.kind === "title").map((b) => (b.kind === "reading" ? `${b.n}독서` : b.text));
   assert.deepStrictEqual(order.slice(-5), ["1독서", "즈가리야송가", "2독서", "이사야 첫째 송가", "3독서"]);
+});
+
+test("예식문 데이터: 안내의 표에 적은 글은 모두 아침기도나 저녁기도에 인쇄된 안내다(ADR-059 §5)", { skip: SKIP }, () => {
+  const printed = new Set();
+  for (const tab of ["morning", "evening"]) {
+    const office = rite(tab);
+    const items = [...(office.intro || []), ...office.sections.flatMap((s) => s.items.flatMap((it) => [it, ...(it.body || [])]))];
+    for (const it of items) if (it.type === "rubric") printed.add(it.text || (it.lines || []).join(" "));
+  }
+  for (const key of RUBRIC_TEXT.keys()) assert.ok(printed.has(key), `데이터에 없는 안내: ${key}`);
 });
 
 test("예식문: 2026-2028년의 모든 날에 아침과 저녁의 예식문이 시편 칸과 본기도의 자리를 낸다", { skip: SKIP }, () => {
@@ -351,6 +367,13 @@ test("예식문: 2026-2028년의 모든 날에 아침과 저녁의 예식문이 
       // 송가의 수: 독서가 하나면 하나, 둘 이상이면 둘
       const canticles = blocks.filter((b) => b.kind === "song" && b.ref.bookId === "cant").length;
       assert.strictEqual(canticles, Math.min(lessons, 2), `${d} ${tab} 송가`);
+      // 안내는 모두 표의 경어체 글이다(본기도를 찾지 못한 화면의 안내도). 표에 없는 안내가 생기면 인쇄된 한다체로 보인다(ADR-059 §5)
+      for (const b of blocks) {
+        const text = b.kind === "rubric" ? b.text : b.kind === "collect" ? b.rubric : null;
+        if (text !== null) assert.ok(SHOWN_RUBRICS.has(text), `${d} ${tab} 표에 없는 안내: ${text}`);
+      }
+      // 고르는 묶음은 아침기도의 초대 시편 하나다. 묶음이 더 생기면 주소의 `invitatory`를 어느 묶음에 쓸지 다시 정한다(ADR-059 §3)
+      assert.ok(count("choice") <= (tab === "morning" ? 1 : 0), `${d} ${tab} 고르는 묶음`);
     }
     days++;
   }

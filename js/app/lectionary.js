@@ -2641,8 +2641,6 @@ function buildRiteBody(blocks, chapters, collects) {
         box.appendChild(p);
       }
       add(box);
-    } else if (b.kind === "or") {
-      add(el("p", { className: "lect-or" }, "또는"));
     } else if (b.kind === "psalms") {
       for (const node of buildOfficeReading(b.reading, chapters, { bare: true, gloriaEach: true, gloriaPrinted: b.gloria, idTag: `rite${i}` })) add(node);
     } else if (b.kind === "reading") {
