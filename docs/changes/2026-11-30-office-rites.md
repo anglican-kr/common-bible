@@ -1,4 +1,5 @@
 ---
+pr: 709
 date: 2026-11-30
 branch: feat/office-rites
 title: "feat: 아침기도와 저녁기도의 예식문"
