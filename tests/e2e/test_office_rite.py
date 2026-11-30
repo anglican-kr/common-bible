@@ -253,13 +253,15 @@ RITE_TEXT_EDGES = r"""() => {
       c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; digitsRight = num.getBoundingClientRect().left + c.measureText(num.dataset.v).width; }
     return { n: num ? num.dataset.v : null, starts: [...lefts.values()], digitsRight };
   });
-  return { rite, em, rows, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+  const prose = (sel) => { const el = document.querySelector(sel); const b = el && firstLetter(el); return b ? b.left : null; };
+  return { rite, em, rows, collect: prose('.rite-section .lect-collect-text'), ending: prose('.rite-section .lect-ending'),
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
 }"""
 
 
 def test_psalm_and_canticle_text_starts_where_the_rite_lines_start(browser):
     """예식문 안의 시편과 송가 본문은 인도자와 회중의 단락과 같은 자리에서 시작한다. 둘 다 행의 첫 줄을 반 글자 들여 쓰고, 화면 끝에서
-    넘어간 줄은 앞 칸 바로 뒤에서 시작한다(장 화면의 운문과 같다, ADR-054). 절 번호는 기호와 같은 앞 칸에 서고 세 자리 번호(시편
+    넘어간 줄은 앞 칸 바로 뒤에서 시작한다(장 화면의 운문과 같다, ADR-054). 본기도와 끝맺는 말의 첫 글자도 같은 자리다. 절 번호는 기호와 같은 앞 칸에 서고 세 자리 번호(시편
     119:100-120)도 본문과 겹치지 않는다. 폭 320px에 글자 24px에서도 같다(사용자 요청과 결정 2026-11-30)."""
     for width, font in ((390, 18), (320, 24)):
         ctx = browser.new_context(viewport={"width": width, "height": 844}, is_mobile=True, has_touch=True)
@@ -279,12 +281,25 @@ def test_psalm_and_canticle_text_starts_where_the_rite_lines_start(browser):
                     assert row["digitsRight"] < row["starts"][0] - 2, (width, font, row)
             assert any(r["n"] and len(r["n"]) == 3 for r in facts["rows"]), "세 자리 절 번호가 있는 날이다"
             assert any(len(r["starts"]) > 1 for r in facts["rows"]), "넘어간 줄이 있다"
+            # 본기도와 끝맺는 말도 첫 글자가 같은 자리다(ADR-059 §5)
+            for key in ("collect", "ending"):
+                assert facts[key] is not None and abs(facts[key] - facts["rite"]) < 1, (width, font, key, facts[key], facts["rite"])
             # 예식문의 단락도 넘어간 줄은 앞 칸 바로 뒤다
-            row = page.evaluate("""() => { const t = [...document.querySelectorAll('.rite-section .rite-line .rite-row')].find((r) => r.getClientRects().length > 1);
-              if (!t) return null; const rects = [...t.getClientRects()]; const box = t.closest('.rite-text').getBoundingClientRect();
-              return { first: rects[0].left - box.left, next: rects[1].left - box.left }; }""")
-            if row:
-                assert abs(row["first"] - 0.5 * facts["em"]) < 1 and abs(row["next"]) < 1, (width, font, row)
+            # A block's getClientRects() is its one box, so the lines are read from a range over its contents
+            row = page.evaluate("""() => {
+              const linesOf = (r) => { const lefts = new Map(); const w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT); let n;
+                while ((n = w.nextNode())) { if (n.parentElement.closest('.responsory-mark')) continue;
+                  const g = document.createRange(); g.selectNodeContents(n);
+                  for (const b of g.getClientRects()) { if (!b.width) continue; const y = Math.round(b.top / 6);
+                    if (!lefts.has(y) || b.left < lefts.get(y)) lefts.set(y, b.left); } }
+                return [...lefts.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]); };
+              for (const t of document.querySelectorAll('.rite-section .rite-line .rite-row')) {
+                const lines = linesOf(t); if (lines.length < 2) continue;
+                const box = t.closest('.rite-text').getBoundingClientRect();
+                return { first: lines[0] - box.left, next: lines[1] - box.left }; }
+              return null; }""")
+            assert row, (width, font, "넘어간 예식문 단락이 있다")
+            assert abs(row["first"] - 0.5 * facts["em"]) < 1 and abs(row["next"]) < 1, (width, font, row)
         finally:
             ctx.close()
 
