@@ -37,6 +37,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadBookOrder, saveBookOrder,
     loadCiteShow, saveCiteShow,
     loadAudioShow, saveAudioShow,
+    loadKeepAwake, saveKeepAwake,
   } = window.appStorage;
 
   const $settingsAnchor = _$("settings-anchor");
@@ -330,6 +331,28 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   let _toggleIdSeq = 0;
 
   /**
+   * The switch the toggle rows share: a checkbox with role="switch" over a drawn track. role="switch" should toggle
+   * on Enter as well as Space (a native checkbox only handles Space), so Enter mirrors Space.
+   * @param {Record<string, string>} attrs  the input's attributes besides type, role and class
+   * @returns {{ sw: HTMLElement, input: HTMLInputElement }}
+   */
+  function makeSwitch(attrs) {
+    const sw = el("span", { className: "switch" });
+    const input = el("input", { type: "checkbox", role: "switch", className: "switch-input", ...attrs });
+    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
+    track.appendChild(el("span", { className: "switch-thumb" }));
+    sw.append(input, track);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.checked = !input.checked;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    return { sw, input };
+  }
+
+  /**
    * Build a settings row: text label (+ optional dynamic caption) on the left,
    * an OS-styled toggle switch on the right. The entire row is the tap target —
    * the <label> wraps both text and switch, so a click anywhere toggles it. The
@@ -360,16 +383,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }
     label.appendChild(textWrap);
 
-    const sw = el("span", { className: "switch" });
     /** @type {Record<string, string>} */
-    const inputAttrs = { type: "checkbox", role: "switch", className: "switch-input", "aria-label": labelText };
+    const inputAttrs = { "aria-label": labelText };
     if (captionId) inputAttrs["aria-describedby"] = captionId;
-    const input = el("input", inputAttrs);
+    const { sw, input } = makeSwitch(inputAttrs);
     input.checked = !!checked;
-    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
-    track.appendChild(el("span", { className: "switch-thumb" }));
-    sw.appendChild(input);
-    sw.appendChild(track);
     label.appendChild(sw);
     row.appendChild(label);
 
@@ -377,15 +395,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       const on = input.checked;
       if (captionEl && getCaption) captionEl.textContent = getCaption(on);
       onToggle(on);
-    });
-    // role="switch" should toggle on Enter as well as Space (native checkbox
-    // only handles Space). Mirror the Space behaviour for Enter.
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        input.checked = !input.checked;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      }
     });
 
     return row;
@@ -525,6 +534,27 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     return row;
   }
 
+  /**
+   * A switch row with an ⓘ description below it (ADR-041 §7), laid out like 「오프라인 저장」: the label and the ⓘ button
+   * on the left, the switch on the right. The ⓘ button is named 「<label> 안내」.
+   * @param {{ labelText: string, infoText: string, checked: boolean, onToggle: (on: boolean) => void }} opts
+   * @returns {HTMLElement[]} the row and its description
+   */
+  function makeInfoToggleRow({ labelText, infoText, checked, onToggle }) {
+    const id = `settings-toggle-${++_toggleIdSeq}`;
+    const row = el("div", { className: "settings-row" });
+    const labelWrap = el("span", { className: "settings-label" });
+    labelWrap.appendChild(el("label", { for: id }, labelText));
+    const infoBtn = makeInfoButton(`${labelText} 안내`);
+    labelWrap.appendChild(infoBtn);
+    row.appendChild(labelWrap);
+    const { sw, input } = makeSwitch({ id });
+    input.checked = checked;
+    input.addEventListener("change", () => onToggle(input.checked));
+    row.appendChild(sw);
+    return [row, makeInfoRow(infoBtn, infoText)];
+  }
+
   // ── 오프라인 저장 (ADR-045 §2, §6) ──
   /** @param {number} bytes @returns {string} 1MB = 1,000,000 bytes, like the phone's storage screen */
   function formatMB(bytes) {
@@ -578,11 +608,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     labelWrap.appendChild(infoBtn);
     row.appendChild(labelWrap);
 
-    const sw = el("span", { className: "switch" });
-    const input = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", role: "switch", className: "switch-input", id, "aria-describedby": `${id}-cap` }));
-    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
-    track.appendChild(el("span", { className: "switch-thumb" }));
-    sw.append(input, track);
+    const { sw, input } = makeSwitch({ id, "aria-describedby": `${id}-cap` });
     row.appendChild(sw);
 
     const caption = el("span", { className: "settings-toggle-caption offline-caption", id: `${id}-cap` });
@@ -638,14 +664,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         confirmLabel: "삭제",
         onConfirm: () => { os.disable(); },
       });
-    });
-    // role="switch" toggles on Enter as well as Space (same as makeToggleRow).
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        input.checked = !input.checked;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      }
     });
 
     return [row, infoRow];
@@ -1011,6 +1029,20 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }
     colorRow.appendChild(swatches);
     appearanceSection.appendChild(colorRow);
+
+    // 화면 꺼짐 방지(ADR-065 §1): 「색상」 다음, 섹션의 마지막 행. 화면 켜 두기 기능이 없는 브라우저에서는 두지 않는다(§4).
+    if (keepAwake.supported) {
+      for (const node of makeInfoToggleRow({
+        labelText: "화면 꺼짐 방지",
+        infoText: "독서나 기도 중에 화면이 꺼지지 않게 합니다. 배터리를 더 빨리 소모합니다.",
+        checked: loadKeepAwake(),
+        onToggle: (on) => {
+          saveKeepAwake(on);
+          applyKeepAwake(on);
+          announce(on ? "화면 꺼짐 방지 켜기" : "화면 꺼짐 방지 끄기");
+        },
+      })) appearanceSection.appendChild(node);
+    }
     target.appendChild(appearanceSection);
 
     // ── Section: 시스템 (install, offline save, drive sync, update, cache) ──

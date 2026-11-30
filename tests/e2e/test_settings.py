@@ -530,8 +530,10 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
                         assert abs(f["width"] - info_w) < 0.2 and abs(f["height"] - info_h) < 0.2, (where, f["width"], f["height"])
                         assert f["iconOnLabelLine"], where
                         assert f["overText"] < 0.05, (where, f["overText"])
-                        # 오프라인 저장의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2)
-                        on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True}.get(
+                        # 오프라인 저장의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2). 화면 꺼짐 방지의 스위치도
+                        # 가장 좁은 폭과 가장 큰 글자에서 라벨과 같은 줄에 들어간다(ADR-065 §1)
+                        on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True,
+                                         "화면 꺼짐 방지 안내": True}.get(
                             f["name"], select_on_label_line)
                         assert on_label_line is None or f["controlOnLabelLine"] is on_label_line, where
                     else:
@@ -1487,5 +1489,181 @@ def test_version_line_without_build_ids_shows_the_version_and_its_release(browse
         page.wait_for_function(f"() => document.querySelector('.settings-view .settings-about').textContent.includes({version!r})")
         assert link.inner_text().strip() == f"공동번역성서 {version}"
         assert link.get_attribute("href") == f"https://github.com/anglican-kr/common-bible/releases/tag/{version}"
+    finally:
+        ctx.close()
+
+
+# ── 화면 꺼짐 방지 (ADR-065) ─────────────────────────────────────────────────
+
+# 화면 켜 두기(navigator.wakeLock)를 가짜로 바꾼다. 요청과 해제를 window.__wakeLog에 적는다. 헤드리스 Chromium의 진짜 요청은
+# 권한이 없어 거절되므로 요청과 해제의 차례를 이것으로 본다.
+FAKE_WAKE_LOCK = """
+(() => {
+  window.__wakeLog = [];
+  const wakeLock = {
+    request: async (type) => {
+      window.__wakeLog.push('request:' + type);
+      const s = new EventTarget();
+      s.released = false;
+      s.type = type;
+      s.release = async () => {
+        if (s.released) return;
+        s.released = true;
+        window.__wakeLog.push('release');
+        s.dispatchEvent(new Event('release'));
+      };
+      return s;
+    },
+  };
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: wakeLock });
+})();
+"""
+NO_WAKE_LOCK = "delete Navigator.prototype.wakeLock;"
+KEEP_AWAKE_INFO = "독서나 기도 중에 화면이 꺼지지 않게 합니다. 배터리를 더 빨리 소모합니다."
+APPEARANCE_LABELS = ["글자 크기", "테마", "색상"]
+
+
+def _appearance_labels(page, root):
+    section = page.locator(root).locator(".settings-section", has=page.locator("h2", has_text="모양"))
+    return section.locator(".settings-label").all_inner_texts()
+
+
+def _wake_log(page):
+    return page.evaluate("() => window.__wakeLog")
+
+
+def test_keep_awake_row_is_last_in_appearance_and_off_by_default(browser):
+    """「화면 꺼짐 방지」는 「모양」의 「색상」 다음, 마지막 행이고 처음에는 꺼져 있다. 꺼져 있으면 요청하지 않는다(ADR-065 §1)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    page = ctx.new_page()
+    try:
+        _open(page)
+        pop = open_settings(page)
+        assert _appearance_labels(page, ".settings-popover") == APPEARANCE_LABELS + ["화면 꺼짐 방지"]
+        assert pop.get_by_role("switch", name="화면 꺼짐 방지").is_checked() is False
+        assert _ls(page, "bible-keep-awake") is None
+        assert _wake_log(page) == []
+    finally:
+        ctx.close()
+
+
+def test_keep_awake_info_button_opens_the_description(browser):
+    """라벨 옆 ⓘ 단추가 행 아래에 설명을 열고, 닫기 단추가 닫으며 포커스를 ⓘ 단추로 돌린다(ADR-065 §1, ADR-041 §7)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    page = ctx.new_page()
+    try:
+        _open(page)
+        pop = open_settings(page)
+        btn = pop.get_by_role("button", name="화면 꺼짐 방지 안내", exact=True)
+        desc = pop.locator(f"#{btn.get_attribute('aria-controls')}")
+        assert desc.is_hidden()
+        btn.click()
+        assert desc.is_visible()
+        assert desc.locator(".settings-drive-info-desc").inner_text() == KEEP_AWAKE_INFO
+        # 설명은 그 행 바로 아래다
+        assert page.evaluate("(d) => d.previousElementSibling.querySelector(`[aria-controls='${d.id}']`) !== null", desc.element_handle())
+        desc.get_by_role("button", name="화면 꺼짐 방지 안내 닫기", exact=True).click()
+        assert desc.is_hidden()
+        assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "화면 꺼짐 방지 안내"
+    finally:
+        ctx.close()
+
+
+def test_keep_awake_switch_requests_and_releases_the_screen_lock(browser):
+    """켜면 화면 켜 두기를 요청하고 기기에 저장하며, 끄면 풀고 저장을 지운다. 글자 크기를 바꿔 설정을 다시 그려도
+    켠 채이고 다시 요청하지 않는다(ADR-065 §1, §5)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    page = ctx.new_page()
+    try:
+        _open(page)
+        pop = open_settings(page)
+        pop.get_by_role("switch", name="화면 꺼짐 방지").click()
+        page.wait_for_function("() => window.__wakeLog.length === 1")
+        assert _wake_log(page) == ["request:screen"]
+        assert _ls(page, "bible-keep-awake") == "1"
+        pop.get_by_role("button", name="글자 크게").click()
+        sw = pop.get_by_role("switch", name="화면 꺼짐 방지")
+        assert sw.is_checked() is True
+        assert _wake_log(page) == ["request:screen"]
+        sw.click()
+        page.wait_for_function("() => window.__wakeLog.length === 2")
+        assert _wake_log(page) == ["request:screen", "release"]
+        assert _ls(page, "bible-keep-awake") is None
+        assert sw.is_checked() is False
+    finally:
+        ctx.close()
+
+
+def test_keep_awake_requests_on_launch_only_when_saved_on(browser):
+    """앱을 열 때 설정이 켜져 있으면 요청하고, 꺼져 있으면 요청하지 않는다(ADR-065 §5)."""
+    for saved, expected in ((True, ["request:screen"]), (False, [])):
+        ctx = browser.new_context()
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        ctx.add_init_script(FAKE_WAKE_LOCK)
+        if saved:
+            ctx.add_init_script("localStorage.setItem('bible-keep-awake', '1')")
+        page = ctx.new_page()
+        try:
+            _open(page)
+            if saved:
+                page.wait_for_function("() => window.__wakeLog.length === 1")
+            assert _wake_log(page) == expected
+            assert open_settings(page).get_by_role("switch", name="화면 꺼짐 방지").is_checked() is saved
+        finally:
+            ctx.close()
+
+
+def test_keep_awake_row_is_hidden_without_wake_lock(browser):
+    """화면 켜 두기 기능이 없는 브라우저에서는 데스크톱 팝오버와 모바일 설정 화면 모두에 이 행이 없다. 켜 둔 저장값이
+    남아 있어도 앱은 오류 없이 열린다(ADR-065 §4)."""
+    for kwargs, url, root in (({}, BASE, ".settings-popover"),
+                              ({"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}, f"{BASE}/settings", ".settings-view")):
+        ctx = browser.new_context(**kwargs)
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        ctx.add_init_script(NO_WAKE_LOCK)
+        ctx.add_init_script("localStorage.setItem('bible-keep-awake', '1')")
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            page.goto(url)
+            if root == ".settings-popover":
+                page.wait_for_selector("#search-input")
+                open_settings(page)
+            else:
+                page.wait_for_selector(".settings-view .btn-group")
+            assert _appearance_labels(page, root) == APPEARANCE_LABELS
+            assert page.locator(root).get_by_text("화면 꺼짐 방지").count() == 0
+            assert errors == []
+        finally:
+            ctx.close()
+
+
+def test_keep_awake_row_fits_one_line_at_320px(browser):
+    """320px 폭의 모바일 설정 화면에서 라벨, ⓘ 단추, 스위치가 한 줄에 있고 행이 가로로 넘치지 않는다."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        facts = page.evaluate("""() => {
+          const input = [...document.querySelectorAll('.settings-view [role=switch]')]
+            .find((i) => i.labels[0]?.textContent === '화면 꺼짐 방지');
+          const row = input.closest('.settings-row');
+          const mid = (el) => { const b = el.getBoundingClientRect(); return (b.top + b.bottom) / 2; };
+          return { label: mid(input.labels[0]), info: mid(row.querySelector('.settings-drive-info-btn')),
+                   sw: mid(row.querySelector('.switch')), over: row.scrollWidth - row.clientWidth };
+        }""")
+        assert abs(facts["label"] - facts["info"]) <= 4
+        assert abs(facts["label"] - facts["sw"]) <= 4
+        assert facts["over"] <= 0
     finally:
         ctx.close()
