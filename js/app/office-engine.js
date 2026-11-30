@@ -11,16 +11,23 @@
 //   3. the row of the season, week and weekday
 // and the evening takes the eve row whenever tomorrow's official observance has one.
 //
-// Two blocks, as in liturgical-engine.js:
+// Three blocks, as in liturgical-engine.js:
 //   OFFICE_LOOKUP  — pure functions over an index and a `resolve` function. Sliced by the vm test harness after the
 //                    engine's LITURGICAL_CORE block (parseDate, addDays, dayOfWeek, liturgicalYearOf, yearAnchors).
-//   OFFICE_PRELOAD — fetch + promise-cached preload and the public wrapper that reads module state.
+//   OFFICE_RITE    — pure: puts the day's psalms, lessons and canticles into the printed order of Morning or Evening
+//                    Prayer (data `lectionary/daily-office.json`, ADR-059 §3). Sliced after OFFICE_LOOKUP.
+//   OFFICE_PRELOAD — fetch + promise-cached preloads and the public wrappers that read module state.
 
 /** @typedef {import("../types.js").ResolvedDate} ResolvedDate */
 /** @typedef {import("../types.js").OfficeReading} OfficeReading */
 /** @typedef {import("../types.js").OfficeRowInfo} OfficeRowInfo */
 /** @typedef {import("../types.js").OfficePrayer} OfficePrayer */
 /** @typedef {import("../types.js").OfficeDay} OfficeDay */
+/** @typedef {import("../types.js").RiteLine} RiteLine */
+/** @typedef {import("../types.js").RiteSong} RiteSong */
+/** @typedef {import("../types.js").RiteSection} RiteSection */
+/** @typedef {import("../types.js").RiteOffice} RiteOffice */
+/** @typedef {import("../types.js").RiteBlock} RiteBlock */
 
 /**
  * 표의 한 줄(데이터 레코드). 읽는 칸만 적는다.
@@ -44,6 +51,10 @@ const DATA_DIR = "/data";   // data-fetch.js does not export it (liturgical-engi
 let officeIndex = null;
 /** @type {Promise<OfficeIndex> | null} */
 let officePromise = null;
+/** @type {Map<string, RiteOffice> | null} */
+let riteOffices = null;
+/** @type {Promise<Map<string, RiteOffice>> | null} */
+let ritePromise = null;
 
 // ── BEGIN OFFICE_LOOKUP ──
 // Exercised by tests/unit/office-engine.test.js (synthetic rows) and, against the real tables,
@@ -210,6 +221,185 @@ function officeDayIn(oix, dateStr, resolve) {
 }
 // ── END OFFICE_LOOKUP ──
 
+// ── BEGIN OFFICE_RITE ──
+// Exercised by tests/unit/office-engine.test.js (synthetic offices) and, against the real rite,
+// tests/unit/office-engine.data.test.js.
+
+/** 송영의 첫머리. 본문을 전례시편이나 송가에서 읽는 시편과 송가는 인쇄된 글(`body`)의 송영 앞이 본문의 자리다. */
+const RITE_GLORIA_START = "영광이 성부와 성자와 성령께";
+/** 예식문 데이터가 기간(`when`)의 처음과 끝에 적는 날의 이름과 그해의 날짜(`yearAnchors`의 칸). */
+const RITE_ANCHORS = /** @type {const} */ ({ "t-부활대축일": "easter", "t-성령강림대축일": "pentecost" });
+
+/**
+ * 기간의 한쪽 끝(달력 표의 id나 「월.일」)이 그해의 어느 날인가. 모르는 이름이면 null이다.
+ * @param {string} key @param {number} year @returns {string | null}
+ */
+function riteDayOf(key, year) {
+  const md = /^(\d\d)\.(\d\d)$/.exec(key);
+  if (md) return `${String(year).padStart(4, "0")}-${md[1]}-${md[2]}`;
+  const anchor = Object.hasOwn(RITE_ANCHORS, key) ? RITE_ANCHORS[/** @type {keyof typeof RITE_ANCHORS} */ (key)] : null;
+  return anchor ? yearAnchors(year)[anchor] : null;
+}
+
+/**
+ * 그날이 그 기간(처음과 끝을 모두 포함)에 있는가. 기간은 한 해 안에 있다(부활주일부터 성령강림주일까지). 끝을 모르면 쓰지 않는 기간으로 본다.
+ * @param {{ from: string, to: string }} when @param {string} dateStr "YYYY-MM-DD"
+ */
+function riteWhenCovers(when, dateStr) {
+  const year = Number(dateStr.slice(0, 4));
+  const from = riteDayOf(when.from, year);
+  const to = riteDayOf(when.to, year);
+  return from !== null && to !== null && from <= dateStr && dateStr <= to;
+}
+
+/** @param {RiteLine | RiteSong | undefined} it @returns {it is RiteSong} */
+function isRiteSong(it) {
+  return !!it && (it.type === "psalm" || it.type === "canticle");
+}
+
+/** 인쇄된 단락 하나. 안내는 이은 문단(`text`)으로, 기도와 시는 인쇄된 행(`lines`)으로 싣는다. @param {RiteLine} it @returns {RiteBlock} */
+function riteLineBlock(it) {
+  if (it.type === "rubric") return { kind: "rubric", text: it.text || (it.lines || []).join(" ") };
+  return { kind: "line", role: it.role || null, mark: it.mark || null, lines: it.lines || (it.text ? [it.text] : []), continues: !!it.continues };
+}
+
+/**
+ * 시편이나 송가 하나: 이름, 인쇄된 글, 본문. 본문을 전례시편이나 송가에서 읽는 것(`ref`)은 인쇄된 글의 송영 앞에 본문을 둔다. 시므온송가는
+ * 후렴, 본문, 송영, 후렴의 차례다(165쪽). 송영이 없으면 인쇄된 글 뒤다. 절로 인쇄된 본문(부활송가)은 한 덩이로 묶는다.
+ * @param {RiteSong} song @returns {RiteBlock[]}
+ */
+function riteSongBlocks(song) {
+  /** @type {RiteBlock[]} */
+  const out = [{ kind: "title", text: song.title, source: song.source || null }];
+  const body = song.body || [];
+  const gloriaAt = body.findIndex((b) => (b.lines || [])[0]?.startsWith(RITE_GLORIA_START));
+  const textAt = !song.ref ? -1 : gloriaAt < 0 ? body.length : gloriaAt;
+  /** @type {Array<{ n: number, lines: string[] }>} */
+  let verses = [];
+  const flush = () => {
+    if (verses.length) out.push({ kind: "verses", verses });
+    verses = [];
+  };
+  body.forEach((b, i) => {
+    // 본문 앞에 인쇄된 절은 본문보다 먼저다
+    if (i === textAt && song.ref) {
+      flush();
+      out.push({ kind: "song", ref: { ...song.ref, verseSpec: song.ref.verseSpec || "all" }, label: song.title });
+    }
+    if (b.type === "verse") {
+      verses.push({ n: b.n || verses.length + 1, lines: b.lines || [] });
+      return;
+    }
+    flush();
+    out.push(riteLineBlock(b));
+  });
+  flush();
+  if (song.ref && textAt === body.length) out.push({ kind: "song", ref: { ...song.ref, verseSpec: song.ref.verseSpec || "all" }, label: song.title });
+  return out;
+}
+
+/**
+ * 독서 뒤에 하는 송가(기도서 182쪽 「모든 독서 후에는 송가를 한다」, 「독서가 하나일 경우 첫 번째 송가를 한다」). 독서가 하나면 첫째 송가만,
+ * 둘이면 독서마다 하나다. 셋이면 구약, 송가, 서신, 송가, 복음이고 복음 뒤에는 없다(ADR-059 §3).
+ * @param {number} i  몇째 독서인가(0부터) @param {RiteSong[]} pairs  예식문에 인쇄된 송가의 짝(번호 차례)
+ * @returns {RiteSong | null}
+ */
+function riteCanticleAfter(i, pairs) {
+  return i < 2 && i < pairs.length ? pairs[i] : null;
+}
+
+/**
+ * 독서를 알리는 말. 인쇄된 틀 「1(2)독서는 (   )의 말씀입니다.」에 몇째 독서인지와 책의 이름을 넣는다. 틀이 그 모양이 아니면 같은 문장을 새로 쓴다.
+ * @param {string} template @param {number} n @param {string} book
+ */
+function riteAnnounce(template, n, book) {
+  const filled = template.replace(/^\d+\(\d+\)독서/, `${n}독서`).replace(/\(\s*\)/, book);
+  return filled !== template && filled.includes(book) && filled.startsWith(`${n}독서`) ? filled : `${n}독서는 ${book}의 말씀입니다.`;
+}
+
+/**
+ * 아침기도나 저녁기도의 예식문을 그날의 것으로 채운다(ADR-059 §3). 차례는 데이터의 소제목 차례 그대로이고, 채우는 자리는 넷이다(`fill`).
+ * - 시편(`psalms`): 그날의 시편 칸. 인쇄된 송영은 따로 싣지 않고 칸에 넘겨(기호와 말하는 사람까지), 화면이 시편 한 편이 끝날 때마다 싣는다.
+ * - 독서(`readings`)와 송가(`canticles`): 독서 하나 뒤에 송가 하나를 번갈아 싣는다. 독서 자리의 인쇄된 글(안내, 알리는 틀, 독서 뒤에 하는 말)은
+ *   독서마다 되풀이하고, 첫 안내(「성서독서는 하나 또는 둘을 할 수 있다」)는 첫 독서에만 둔다. 송가 자리의 안내(고르는 법)는 싣지 않는다.
+ * - 본기도(`collect`): 인쇄된 「기도합시다」 뒤가 본기도의 자리다. 본기도를 찾으라는 안내는 조각에 실어, 그날의 본기도를 찾지 못한 화면만 보인다.
+ * 그 밖의 자리에서 시편이나 송가가 이어 인쇄되어 있으면 고르는 것이다. 모두 싣고 사이에 「또는」을 둔다. 쓰는 기간이 정해진 것(`when`)은 그
+ * 기간에만 싣고, 그때는 대신하는 것(`replaces`)을 뺀다. 묶음이 통째로 빠지면 바로 앞의 안내도 뺀다.
+ * @param {RiteOffice} office @param {OfficePrayer} prayer @param {string} dateStr "YYYY-MM-DD"
+ * @returns {RiteBlock[]}
+ */
+function buildRite(office, prayer, dateStr) {
+  /** @type {RiteBlock[]} */
+  const out = [];
+  for (const it of office.intro || []) out.push(riteLineBlock(it));
+  const psalms = prayer.readings.filter((r) => r.slot === "psalm");
+  const lessons = prayer.readings.filter((r) => r.slot !== "psalm");
+  const readingsSection = office.sections.find((s) => s.fill === "readings") || null;
+
+  for (const section of office.sections) {
+    const items = section.items || [];
+    if (section.fill === "readings") continue;
+    if (section.fill === "canticles") {
+      const printed = readingsSection ? /** @type {RiteLine[]} */ (readingsSection.items.filter((it) => !isRiteSong(it))) : [];
+      const announceAt = printed.findIndex((it) => it.type === "text");
+      const announce = announceAt < 0 ? null : printed[announceAt];
+      const pairs = items.filter(isRiteSong).sort((a, b) => (a.n || 0) - (b.n || 0));
+      lessons.forEach((reading, i) => {
+        out.push({ kind: "section", title: readingsSection ? readingsSection.title : "성서독서" });
+        if (i === 0) for (const it of printed.slice(0, Math.max(announceAt, 0))) out.push(riteLineBlock(it));
+        out.push({ kind: "reading", n: i + 1, reading, announce: announce ? (announce.lines || [])[0] || null : null });
+        for (const it of printed.slice(announceAt + 1)) out.push(riteLineBlock(it));
+        const canticle = riteCanticleAfter(i, pairs);
+        if (canticle) out.push({ kind: "section", title: section.title }, ...riteSongBlocks(canticle));
+      });
+      continue;
+    }
+    if (section.fill === "psalms") {
+      const lines = /** @type {RiteLine[]} */ (items.filter((it) => !isRiteSong(it)));
+      const gloria = lines.find((it) => it.type === "text") || null;
+      out.push({ kind: "section", title: section.title });
+      for (const it of lines) if (it !== gloria) out.push(riteLineBlock(it));
+      // 인쇄된 송영의 기호와 말하는 사람도 넘겨, 화면이 시편마다 붙이는 송영에 그대로 보인다(ADR-059 §5)
+      const printed = gloria ? { role: gloria.role || null, mark: gloria.mark || null, lines: gloria.lines || [] } : null;
+      for (const reading of psalms) out.push({ kind: "psalms", reading, gloria: printed });
+      continue;
+    }
+    out.push({ kind: "section", title: section.title });
+    if (section.fill === "collect") {
+      const lines = /** @type {RiteLine[]} */ (items.filter((it) => !isRiteSong(it)));
+      for (const it of lines) if (it.type !== "rubric") out.push(riteLineBlock(it));
+      const rubric = lines.find((it) => it.type === "rubric");
+      out.push({ kind: "collect", rubric: rubric ? rubric.text || (rubric.lines || []).join(" ") || null : null });
+      continue;
+    }
+    const songs = items.filter(isRiteSong);
+    const inSeason = songs.filter((x) => x.when && riteWhenCovers(x.when, dateStr));
+    const replaced = new Set(inSeason.flatMap((x) => x.replaces || []));
+    /** @param {RiteSong} x */
+    const shown = (x) => (x.when ? inSeason.includes(x) : !(x.n !== undefined && replaced.has(x.n)));
+    for (let i = 0; i < items.length;) {
+      const it = items[i];
+      const from = isRiteSong(it) ? i : it.type === "rubric" && isRiteSong(items[i + 1]) ? i + 1 : -1;
+      if (from < 0) {
+        out.push(riteLineBlock(/** @type {RiteLine} */ (it)));
+        i++;
+        continue;
+      }
+      let to = from;
+      while (isRiteSong(items[to])) to++;
+      const kept = /** @type {RiteSong[]} */ (items.slice(from, to)).filter(shown);
+      if (kept.length && from > i) out.push(riteLineBlock(/** @type {RiteLine} */ (it)));
+      kept.forEach((x, k) => {
+        if (k) out.push({ kind: "or" });
+        out.push(...riteSongBlocks(x));
+      });
+      i = to;
+    }
+  }
+  return out;
+}
+// ── END OFFICE_RITE ──
+
 // ── BEGIN OFFICE_PRELOAD ──
 /**
  * 성무일과 독서 표를 받는다(ADR-056 §5). 캐시 규칙은 엔진의 `preloadCalendar`와 같다. 받는 약속을 캐시하고, 실패하면 비워 다음 호출이 다시
@@ -252,6 +442,44 @@ function findOffice(dateStr) {
   // 다음 날이 계산 범위 밖이면(9999-12-31) 전야를 찾지 않는다
   return officeDayIn(officeIndex, dateStr, (d) => (isComputableDate(d) ? resolveDate(d) : null));
 }
+
+/**
+ * 예식문 데이터를 받는다(ADR-059 §3). 캐시 규칙은 `preloadOffice`와 같다. 그날의 것을 넣는 자리(`fill`, data#97)가 없는 옛 파일은 받지 못한
+ * 것으로 둔다. 자리를 모르면 예식문에 시편과 독서를 넣지 못한다.
+ * @returns {Promise<Map<string, RiteOffice>>}
+ */
+function preloadRite() {
+  return (ritePromise ??= fetch(`${DATA_DIR}/lectionary/daily-office.json`)
+    .then((res) => {
+      if (!res.ok) throw new Error("Failed to load lectionary/daily-office.json");
+      return res.json();
+    })
+    .then((data) => {
+      /** @type {Map<string, RiteOffice>} */
+      const offices = new Map(((data && data.offices) || []).map((/** @type {RiteOffice} */ o) => [o.id, o]));
+      for (const id of ["morning", "evening"]) {
+        const fills = new Set((offices.get(id)?.sections || []).map((s) => s.fill));
+        if (!["psalms", "readings", "canticles", "collect"].every((f) => fills.has(/** @type {RiteSection["fill"]} */ (f)))) {
+          throw new Error(`lectionary/daily-office.json has no fill slots for ${id}`);
+        }
+      }
+      return (riteOffices = offices);
+    })
+    .catch((e) => { ritePromise = null; throw e; }));
+}
+
+/**
+ * 그날의 아침기도나 저녁기도 예식문 — 동기. `preloadOffice`와 `preloadRite`를 받은 뒤에 부른다(받기 전이면 예외). 잘못된 날짜와 계산 범위 밖은
+ * null이다.
+ * @param {string} dateStr "YYYY-MM-DD" @param {"morning" | "evening"} tab
+ * @returns {RiteBlock[] | null}
+ */
+function findRite(dateStr, tab) {
+  if (!riteOffices) throw new Error("preloadRite() must be awaited before findRite()");
+  const day = findOffice(dateStr);
+  const office = riteOffices.get(tab);
+  return day && office ? buildRite(office, day[tab], dateStr) : null;
+}
 // ── END OFFICE_PRELOAD ──
 
-export { buildOfficeIndex, officeCycleOf, officeDayIn, preloadOffice, isOfficeLoaded, findOffice };
+export { buildOfficeIndex, officeCycleOf, officeDayIn, preloadOffice, isOfficeLoaded, findOffice, buildRite, riteAnnounce, preloadRite, findRite };

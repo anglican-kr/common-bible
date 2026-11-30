@@ -250,10 +250,12 @@ test("applyToLegacyKeys는 시작 화면과 대체 독서 표시를 앱이 읽�
     settings: {
       startPage: { v: "lectionary", _u: 1 },
       lectionaryAltShow: { v: true, _u: 1 },
+      officeBody: { v: "rite", _u: 1 },
     },
   }));
   assert.equal(localStorage.getItem("bible-start-page"), "lectionary");
   assert.equal(localStorage.getItem("bible-lectionary-alt-show"), "true");
+  assert.equal(localStorage.getItem("bible-office-body"), "rite");
 });
 
 test("applyToLegacyKeys는 소속교회 식별자를 그대로 쓰고, 해제(빈 문자열)도 쓴다(ADR-041 §8)", () => {

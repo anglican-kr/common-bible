@@ -20,15 +20,17 @@
 window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").ColorSchemeEntry} ColorSchemeEntry */
   /** @typedef {import("../types.js").StartPage} StartPage */
+  /** @typedef {import("../types.js").OfficeBody} OfficeBody */
 
   const { _$, el, clearNode, parishGroups, versionFooter } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
-    FONT_SIZES, DEFAULT_FONT_SIZE, COLOR_SCHEMES, START_PAGES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES,
     loadFontSize, saveFontSize,
     loadStartupBehavior, saveStartupBehavior,
     loadStartPage, saveStartPage,
     loadLectionaryAltShow, saveLectionaryAltShow,
+    loadOfficeBody, saveOfficeBody,
     loadParish, saveParish, loadBaptismalSaint, saveBaptismalSaint,
     loadColorScheme, saveColorScheme,
     loadTheme, saveTheme,
@@ -849,6 +851,20 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         // redraw closes the popover, as the 외경 toggle does over the book list.
         const here = parsePath();
         if (here.view === "lectionary" || (here.view === "calendar" && here.mode === "list")) redrawThenAnnounce(result);
+        else announce(result);
+      },
+    }));
+    // 아침기도와 저녁기도 탭을 여는 형식(ADR-059 §1, 사용자 결정 2026-11-30). 데스크톱 팝오버가 전례독서 화면 위에 열렸으면 그 화면의 탭 링크와
+    // 설정을 따라 연 탭이 바뀌므로 다시 그린다(대체 독서 표시와 같다)
+    lectionarySection.appendChild(makeSegmentRow({
+      labelText: "아침기도와 저녁기도",
+      value: loadOfficeBody(),
+      options: Object.entries(OFFICE_BODIES).map(([value, { label }]) => [value, label]),
+      onChange: (value) => {
+        const officeBody = /** @type {OfficeBody} */ (value);
+        saveOfficeBody(officeBody);
+        const result = `아침기도와 저녁기도는 ${OFFICE_BODIES[officeBody].label}`;
+        if (parsePath().view === "lectionary") redrawThenAnnounce(result);
         else announce(result);
       },
     }));

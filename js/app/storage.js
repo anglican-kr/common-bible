@@ -31,6 +31,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   /** @typedef {import("../types.js").SaveOutcome} SaveOutcome */
   /** @typedef {import("../types.js").InstallNudgeState} InstallNudgeState */
   /** @typedef {import("../types.js").StartPage} StartPage */
+  /** @typedef {import("../types.js").OfficeBody} OfficeBody */
   // ── Storage keys (private to this module) ──
   const STORAGE_KEY = "bible-last-read";
   const FONT_SIZE_KEY = "bible-font-size";
@@ -52,6 +53,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 채로 보인다(사용자 결정 2026-11-05). 로컬 전용.
   const LECTIONARY_CARDS_FOLDED_KEY = "bible-lectionary-cards-folded";
   const LECTIONARY_ALT_SHOW_KEY = "bible-lectionary-alt-show"; // "1"/"0" or "true"/"false" via sync; default OFF when unset
+  const OFFICE_BODY_KEY = "bible-office-body"; // "readings" | "rite"; unset = "readings" (ADR-059 §1)
   // 소속교회(ADR-041 §6, §8). 값은 데이터 본당 표의 교회 식별자(`church_id`, 무작위 6자)이고 빈 문자열은 선택 안 함이다.
   // 해제도 빈 문자열로 저장한다. 동기화가 기기에 쓸 때 `null`은 건너뛰어(`applyToLegacyKeys`) 해제가 다른 기기로 가지 않는다.
   const PARISH_KEY = "bible-parish";
@@ -276,6 +278,15 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
       if (window.driveSync) window.driveSync.scheduleUpload();
     } catch (_) {}
   }
+
+  /**
+   * 「아침기도와 저녁기도」 설정의 값마다 단추에 보일 이름(ADR-059 §1, 사용자 결정 2026-11-30).
+   * @type {Record<OfficeBody, { label: string }>}
+   */
+  const OFFICE_BODIES = {
+    readings: { label: "독서만" },
+    rite: { label: "예식문 전체" },
+  };
 
   // ── Cite/note visibility (ADR-022) ──
 
@@ -635,6 +646,29 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
+   * 아침기도와 저녁기도 탭을 여는 형식(ADR-059 §1). 그날의 시편과 독서만(`readings`)이거나 예식문 전체(`rite`)다. 처음에는 독서만이고,
+   * 표에 없는 값도 독서만이다.
+   * @returns {OfficeBody}
+   */
+  function loadOfficeBody() {
+    try {
+      const body = localStorage.getItem(OFFICE_BODY_KEY);
+      return body !== null && Object.hasOwn(OFFICE_BODIES, body) ? /** @type {OfficeBody} */ (body) : "readings";
+    } catch {
+      return "readings";
+    }
+  }
+
+  /** @param {OfficeBody} body */
+  function saveOfficeBody(body) {
+    try {
+      localStorage.setItem(OFFICE_BODY_KEY, body);
+      window.syncStoreV2?.saveSetting("officeBody", body);
+      if (window.driveSync) window.driveSync.scheduleUpload();
+    } catch (_) {}
+  }
+
+  /**
    * 소속교회의 교회 식별자. 고르지 않았으면 빈 문자열이다(ADR-041 §6).
    * @returns {string}
    */
@@ -677,7 +711,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   return {
-    FONT_SIZES, DEFAULT_FONT_SIZE, COLOR_SCHEMES, SEARCH_HISTORY_MAX, START_PAGES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, COLOR_SCHEMES, SEARCH_HISTORY_MAX, START_PAGES, OFFICE_BODIES,
     saveReadingPosition, loadReadingPosition, clearReadingPosition,
     saveAudioTime, loadAudioTime, clearAudioTime,
     normalizeSearchQuery, loadSearchHistory, loadSearchHistoryEntries, saveSearchHistory,
@@ -694,6 +728,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadLectionaryTrack, saveLectionaryTrack,
     loadLectionaryCardsFolded, saveLectionaryCardsFolded,
     loadLectionaryAltShow, saveLectionaryAltShow,
+    loadOfficeBody, saveOfficeBody,
     loadBaptismalSaint, saveBaptismalSaint,
     loadParish, saveParish,
     loadCalendarLastView, saveCalendarLastView,

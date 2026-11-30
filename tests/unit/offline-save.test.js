@@ -132,12 +132,12 @@ function load(opts = {}) {
   return { os, storage, caches, calls, navigator, fire, statuses, settle, until };
 }
 
-test("크기 목록의 저장할 파일을 더하고, 앱이 쓰지 않는 성무일과 예식문은 뺀다. 성무일과 독서표는 받는다(ADR-056 §5)", () => {
+test("크기 목록의 저장할 파일을 더한다. 성무일과 독서표와 예식문도 받는다(ADR-056 §5, ADR-059 §3)", () => {
   const { os } = load();
   const list = os._parseSizeList(SIZES);
   assert.deepEqual([...list.files.keys()].sort(),
-    ["bible/gen-1.json", "bible/gen-2.json", "lectionary/office-readings.json", "lectionary/sanctoral.json", "search-ot.json"]);
-  assert.equal(list.summary.total, 1649);
+    ["bible/gen-1.json", "bible/gen-2.json", "lectionary/daily-office.json", "lectionary/office-readings.json", "lectionary/sanctoral.json", "search-ot.json"]);
+  assert.equal(list.summary.total, 2537);
 });
 
 test("형식이 맞지 않는 크기 목록은 쓰지 않는다", () => {
@@ -153,10 +153,10 @@ test("켜면 아직 저장하지 않은 파일만 받고, 모두 저장하면 �
   os.enable();
   const s = await settle();
   assert.equal(s.status, "done");
-  assert.equal(s.saved, 1649);
-  assert.equal(s.total, 1649);
-  assert.deepEqual(calls.data.sort(), ["bible/gen-2.json", "lectionary/office-readings.json", "lectionary/sanctoral.json", "search-ot.json"]);
-  assert.ok(!calls.data.includes("lectionary/daily-office.json"));
+  assert.equal(s.saved, 2537);
+  assert.equal(s.total, 2537);
+  // 성무일과 예식문도 받는다. 아침기도와 저녁기도 탭을 예식문 전체로 볼 때 읽는다(ADR-059 §3)
+  assert.deepEqual(calls.data.sort(), ["bible/gen-2.json", "lectionary/daily-office.json", "lectionary/office-readings.json", "lectionary/sanctoral.json", "search-ot.json"]);
   for (const key of calls.data) assert.ok(caches.has("data", key), key);
   assert.equal(storage.get("bible-offline-save"), "1");
   assert.equal(calls.persist, 1, "켤 때 오래 보관을 요청한다");
@@ -200,7 +200,7 @@ test("인터넷이 끊기면 멈추고, 다시 연결되면 남은 것만 받는
   fire("online");
   const s = await until("done");
   assert.equal(s.status, "done");
-  assert.equal(s.saved, 1649);
+  assert.equal(s.saved, 2537);
 });
 
 test("저장이 공간 부족으로 실패하면 스위치를 끄고 받은 것은 남긴다", async () => {
@@ -280,7 +280,7 @@ test("저장한 크기는 받을 목록 가운데 캐시에 있는 것만 센다
   caches.seed("data", "bible/gen-2.json");
   caches.seed("data", "lectionary/office-readings.json");
   caches.seed("data", "lectionary/daily-office.json");
-  assert.equal(await os.savedBytes(), 1199, "성서 한 장과 성무일과 독서표. 예식문은 받을 목록에 없다");
+  assert.equal(await os.savedBytes(), 2087, "성서 한 장, 성무일과 독서표, 성무일과 예식문");
 });
 
 test("캐시 초기화는 스위치를 끈다", () => {

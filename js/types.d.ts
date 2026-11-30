@@ -72,6 +72,8 @@ export interface SyncFlatItem {
 // ── Settings ─────────────────────────────────────────────────────────────────
 
 export type StartPage = "bible" | "lectionary";
+/** 아침기도와 저녁기도 탭을 여는 형식(ADR-059 §1). 그날의 시편과 독서만이거나 예식문 전체다. */
+export type OfficeBody = "readings" | "rite";
 
 export type SettingKey =
   | "fontSize"
@@ -83,6 +85,7 @@ export type SettingKey =
   | "citeShow"
   | "audioShow"
   | "lectionaryAltShow"
+  | "officeBody"
   | "baptismalSaint"
   | "parish";
 
@@ -673,6 +676,8 @@ export interface LectionaryRoute {
   collect: number | null;
   /** 탭(ADR-060 §1): `?office=morning`은 아침기도, `?office=evening`은 저녁기도다. 없거나 다른 값이면 감사성찬례(null)다. */
   office?: "morning" | "evening" | null;
+  /** 예식문(ADR-059 §1): 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있으면 그 탭이 예식문 전체다. 없으면 독서만이라 칸이 없다. */
+  rite?: true;
 }
 
 export type Route =
@@ -957,6 +962,73 @@ export interface OfficeDay {
   evening: OfficePrayer;
 }
 
+/**
+ * 예식문 데이터(`lectionary/daily-office.json`, 기도서 148-191쪽)의 인쇄된 단락 하나. 안내(`rubric`)는 이은 문단 `text`를, 기도와 시(`text`)와
+ * 절로 인쇄된 송가의 절(`verse`)은 인쇄된 행 `lines`를 쓴다. `mark`는 인쇄된 기호(○ 인도자, ⦿와 ● 회중)이고, `continues`는 앞 단락과 같은
+ * 사람이 잇는 다음 연이다.
+ */
+export interface RiteLine {
+  type: "text" | "rubric" | "verse";
+  role?: "leader" | "people";
+  mark?: string;
+  lines?: string[];
+  text?: string;
+  continues?: boolean;
+  n?: number;
+}
+
+/**
+ * 예식문에 인쇄된 시편이나 송가. `ref`가 있으면 본문을 전례시편(`lps`)이나 성무일과 송가(`cant`)에서 읽고, 없으면 `body`에 본문이 있다(부활송가,
+ * 「은혜로운 빛이여」). `n`은 고르는 번호이거나 몇째 독서 뒤인지이고, `when`은 쓰는 기간, `replaces`는 그 기간에 대신하는 번호다.
+ */
+export interface RiteSong {
+  type: "psalm" | "canticle";
+  n?: number;
+  title: string;
+  ref?: { bookId: string; chapter: number; verseSpec?: string };
+  source?: string;
+  body?: RiteLine[];
+  when?: { from: string; to: string };
+  replaces?: number[];
+}
+
+/** 예식문의 소제목 하나. `fill`은 그날의 것을 넣는 자리다(ADR-059 §3). */
+export interface RiteSection {
+  title: string;
+  fill?: "psalms" | "readings" | "canticles" | "collect";
+  items: Array<RiteLine | RiteSong>;
+}
+
+/** 예식 하나(아침기도, 저녁기도 등). */
+export interface RiteOffice {
+  id: string;
+  title: string;
+  intro?: RiteLine[];
+  sections: RiteSection[];
+}
+
+/**
+ * 그날의 것으로 채운 예식문의 한 조각(`buildRite`, ADR-059 §3). 화면이 차례대로 그린다.
+ * - `section`: 소제목.
+ * - `rubric`: 안내. `line`: 인쇄된 기도나 시의 단락. `title`: 시편이나 송가의 이름.
+ * - `song`: 전례시편이나 성무일과 송가에서 읽는 본문. `verses`: 절로 인쇄된 송가의 본문.
+ * - `or`: 고르는 것 사이의 「또는」.
+ * - `psalms`: 그날의 시편 칸. `gloria`는 시편 한 편이 끝날 때마다 싣는 인쇄된 송영(기호, 말하는 사람, 행).
+ * - `reading`: 몇째 독서인지와 그 칸. `announce`는 독서를 알리는 인쇄된 틀.
+ * - `collect`: 오늘의 본기도가 들어갈 자리. `rubric`은 그 자리의 인쇄된 안내(그날의 본기도를 찾지 못했을 때 보인다).
+ */
+export type RiteBlock =
+  | { kind: "section"; title: string }
+  | { kind: "rubric"; text: string }
+  | { kind: "line"; role: "leader" | "people" | null; mark: string | null; lines: string[]; continues: boolean }
+  | { kind: "title"; text: string; source: string | null }
+  | { kind: "song"; ref: { bookId: string; chapter: number; verseSpec: string }; label: string }
+  | { kind: "verses"; verses: Array<{ n: number; lines: string[] }> }
+  | { kind: "or" }
+  | { kind: "psalms"; reading: OfficeReading; gloria: { role: "leader" | "people" | null; mark: string | null; lines: string[] } | null }
+  | { kind: "reading"; n: number; reading: OfficeReading; announce: string | null }
+  | { kind: "collect"; rubric: string | null };
+
 /** 본기도 하나 — 같은 전례일의 자유선택 대체안이 `collect_no` 로 갈린다. 송영은 코드만(ADR-036 §3). */
 export interface CollectOption {
   id: number | string;
@@ -1227,6 +1299,7 @@ export interface AppStorage {
   loadStartupBehavior: () => string;
   saveStartupBehavior: (val: string) => void;
   START_PAGES: Record<StartPage, { label: string; path: string }>;
+  OFFICE_BODIES: Record<OfficeBody, { label: string }>;
   loadStartPage: () => StartPage;
   saveStartPage: (page: StartPage) => void;
   loadFontSize: () => number;
@@ -1258,6 +1331,8 @@ export interface AppStorage {
   // 전례독서 목록에 대체 독서의 줄을 보이는가(ADR-038 §3). 처음에는 숨긴다(사용자 결정 2026-11-05).
   loadLectionaryAltShow: () => boolean;
   saveLectionaryAltShow: (on: boolean) => void;
+  loadOfficeBody: () => OfficeBody;
+  saveOfficeBody: (body: OfficeBody) => void;
   // 세례명의 성인 식별자(ADR-041 §5, 데이터 `sanctoral.json`의 `saints[].id`). 빈 문자열은 선택 안 함이다. Drive 동기화 대상.
   loadBaptismalSaint: () => string;
   saveBaptismalSaint: (saintId: string) => void;

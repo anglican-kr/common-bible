@@ -32,6 +32,7 @@ vm.runInContext("const anchorCache = new Map(); const spansCache = new Map(); co
 // 날짜 계산(parseDate, addDays, dayOfWeek, liturgicalYearOf, yearAnchors)은 엔진의 진짜 함수다
 vm.runInContext(extractBlock("LITURGICAL_CORE", ENGINE), ctx, { filename: "liturgical-engine.js" });
 vm.runInContext(extractBlock("OFFICE_LOOKUP", SOURCE), ctx, { filename: "office-engine.js" });
+vm.runInContext(extractBlock("OFFICE_RITE", SOURCE), ctx, { filename: "office-engine.js#rite" });
 
 const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
@@ -314,4 +315,150 @@ test("인쇄된 「중」(partial)과 생략할 수 있는 절의 표시는 그�
   const o = ctx.officeDayIn(ctx.buildOfficeIndex({ entries: [row] }), "2027-02-09", resolverOf([]));
   assert.deepStrictEqual(plain(o.morning.readings[0].refs), [{ chapter: 120, verseSpec: "all", optional: "all" }, { chapter: 121, verseSpec: "all" }]);
   assert.strictEqual(o.morning.readings[1].partial, true);
+});
+
+// ── 예식문의 조립(ADR-059 §3) ──
+
+const GLORIA = { type: "text", role: "people", mark: "⦿", lines: ["영광이 성부와 성자와 성령께 ◯", "처음과 같이 지금도 그리고 영원히, 아멘."] };
+const leader = (text) => ({ type: "text", role: "leader", mark: "○", lines: [text] });
+const people = (text) => ({ type: "text", role: "people", mark: "⦿", lines: [text] });
+const rubricItem = (text) => ({ type: "rubric", text });
+const RITE = {
+  id: "morning", title: "아침기도",
+  intro: [rubricItem("성호경으로 시작할 수 있다.")],
+  sections: [
+    { title: "시작송가", items: [
+      leader("주여, 우리 입을 열어주소서."), people("우리가 주님을 찬미하리이다."),
+      rubricItem("아래의 시편 중에 하나를 선택한다."),
+      { type: "psalm", n: 1, title: "시편 95:1-7", ref: { bookId: "lps", chapter: 95, verseSpec: "1-7" }, body: [GLORIA] },
+      { type: "psalm", n: 2, title: "시편 100편", ref: { bookId: "lps", chapter: 100 }, body: [GLORIA] },
+      rubricItem("부활주일에서 성령강림주일까지는 아래의 송가를 사용한다."),
+      { type: "canticle", n: 3, title: "부활송가", source: "1고린 5:7-8", when: { from: "t-부활대축일", to: "t-성령강림대축일" }, replaces: [1, 2],
+        body: [{ type: "verse", n: 1, lines: ["알렐루야. ◯", "지킵시다."] }, { type: "verse", n: 2, lines: ["묵은 누룩을 ◯", "새 빵을"] }, GLORIA] },
+    ] },
+    { title: "오늘의 시편", fill: "psalms", items: [rubricItem("성시 끝마다 아래 송영을 한다."), GLORIA] },
+    { title: "성서독서", fill: "readings", items: [
+      rubricItem("성서독서는 하나 또는 둘을 할 수 있다."), leader("1(2)독서는 (   )의 말씀입니다."),
+      rubricItem("독서 후 다음과 같이 말한다."), leader("주님의 말씀입니다."), people("하느님께 감사합니다."),
+    ] },
+    { title: "독서 후 송가", fill: "canticles", items: [
+      rubricItem("독서 후 아래의 송가 중 하나를 한다."),
+      { type: "canticle", n: 1, title: "즈가리야송가", ref: { bookId: "cant", chapter: 11 }, source: "루가 1:68-79", body: [GLORIA] },
+      { type: "canticle", n: 2, title: "시므온송가", ref: { bookId: "cant", chapter: 13 },
+        body: [people("참 빛이 있으니"), { type: "text", role: "people", lines: GLORIA.lines }, people("참 빛이 있으니")] },
+    ] },
+    { title: "오늘의 본기도", fill: "collect", items: [leader("기도합시다."), rubricItem("교회력에 따른 오늘의 본기도를 드린다.")] },
+    { title: "마침기도", items: [leader("주님을 찬미합시다."), people("하느님, 감사합니다."), rubricItem("마감성가를 부를 수 있다.")] },
+  ],
+};
+const lesson = (slot, label) => ({ slot, bookId: "x", label, refs: [{ chapter: 1, verseSpec: "all" }] });
+const PSALM = { slot: "psalm", bookId: "lps", label: "시편 134, 135", refs: [{ chapter: 134, verseSpec: "all" }, { chapter: 135, verseSpec: "all" }] };
+const prayerOf = (...readings) => ({ row: null, readings });
+/** 조각을 한 줄 글로: 눈으로 차례를 읽는다. */
+const brief = (blocks) => plain(blocks).map((b) => {
+  if (b.kind === "section") return `# ${b.title}`;
+  if (b.kind === "rubric") return `[${b.text}]`;
+  if (b.kind === "line") return `${b.mark || ""}${b.lines[0]}`;
+  if (b.kind === "title") return `## ${b.text}`;
+  if (b.kind === "song") return `<${b.ref.bookId} ${b.ref.chapter}:${b.ref.verseSpec}>`;
+  if (b.kind === "verses") return `<절 ${b.verses.length}>`;
+  if (b.kind === "psalms") return `<시편 칸 ${b.reading.label}>`;
+  if (b.kind === "reading") return `<${b.n}독서 ${b.reading.label}>`;
+  return `<${b.kind}>`;
+});
+const ORDINARY = "2026-11-26";   // 부활절기 밖
+const EASTERTIDE = "2026-04-20"; // 2026년 부활주일은 4월 5일, 성령강림주일은 5월 24일
+
+test("buildRite: 차례는 소제목 그대로이고 그날의 시편, 독서, 송가, 본기도가 제자리에 들어간다", () => {
+  const out = brief(ctx.buildRite(RITE, prayerOf(PSALM, lesson("second", "에페 1:15-23"), lesson("gospel", "루가 19:11-27")), ORDINARY));
+  assert.deepStrictEqual(out, [
+    "[성호경으로 시작할 수 있다.]",
+    "# 시작송가", "○주여, 우리 입을 열어주소서.", "⦿우리가 주님을 찬미하리이다.",
+    "[아래의 시편 중에 하나를 선택한다.]", "## 시편 95:1-7", "<lps 95:1-7>", "⦿영광이 성부와 성자와 성령께 ◯",
+    "<or>", "## 시편 100편", "<lps 100:all>", "⦿영광이 성부와 성자와 성령께 ◯",
+    "# 오늘의 시편", "[성시 끝마다 아래 송영을 한다.]", "<시편 칸 시편 134, 135>",
+    "# 성서독서", "[성서독서는 하나 또는 둘을 할 수 있다.]", "<1독서 에페 1:15-23>", "[독서 후 다음과 같이 말한다.]", "○주님의 말씀입니다.", "⦿하느님께 감사합니다.",
+    "# 독서 후 송가", "## 즈가리야송가", "<cant 11:all>", "⦿영광이 성부와 성자와 성령께 ◯",
+    "# 성서독서", "<2독서 루가 19:11-27>", "[독서 후 다음과 같이 말한다.]", "○주님의 말씀입니다.", "⦿하느님께 감사합니다.",
+    "# 독서 후 송가", "## 시므온송가", "⦿참 빛이 있으니", "<cant 13:all>", "영광이 성부와 성자와 성령께 ◯", "⦿참 빛이 있으니",
+    "# 오늘의 본기도", "○기도합시다.", "<collect>",
+    "# 마침기도", "○주님을 찬미합시다.", "⦿하느님, 감사합니다.", "[마감성가를 부를 수 있다.]",
+  ]);
+});
+
+test("buildRite: 시편 칸은 인쇄된 송영의 행을 받아 가고, 송영을 따로 싣지 않는다", () => {
+  const blocks = plain(ctx.buildRite(RITE, prayerOf(PSALM), ORDINARY));
+  const psalms = blocks.filter((b) => b.kind === "psalms");
+  assert.strictEqual(psalms.length, 1);
+  assert.deepStrictEqual(psalms[0].gloria, { role: "people", mark: "⦿", lines: GLORIA.lines });
+  assert.strictEqual(psalms[0].reading.label, "시편 134, 135");
+  const at = blocks.findIndex((b) => b.kind === "psalms");
+  assert.strictEqual(blocks[at - 1].kind, "rubric", "송영의 단락은 칸에 넘기고 안내만 남는다");
+});
+
+test("buildRite: 부활주일부터 성령강림주일까지는 초대 시편 둘과 그 안내 대신 부활송가와 그 안내만 싣는다", () => {
+  const opening = (date) => {
+    const out = brief(ctx.buildRite(RITE, prayerOf(PSALM), date));
+    return out.slice(out.indexOf("# 시작송가") + 3, out.indexOf("# 오늘의 시편"));
+  };
+  const easter = ["[부활주일에서 성령강림주일까지는 아래의 송가를 사용한다.]", "## 부활송가", "<절 2>", "⦿영광이 성부와 성자와 성령께 ◯"];
+  assert.deepStrictEqual(opening(EASTERTIDE), easter);
+  assert.deepStrictEqual(opening("2026-04-05"), easter, "부활주일");
+  assert.deepStrictEqual(opening("2026-05-24"), easter, "성령강림주일");
+  assert.strictEqual(opening("2026-04-04")[1], "## 시편 95:1-7", "성 토요일");
+  assert.strictEqual(opening("2026-05-25")[1], "## 시편 95:1-7", "성령강림주일 다음 날");
+  const verses = plain(ctx.buildRite(RITE, prayerOf(PSALM), EASTERTIDE)).find((b) => b.kind === "verses");
+  assert.deepStrictEqual(verses.verses, [{ n: 1, lines: ["알렐루야. ◯", "지킵시다."] }, { n: 2, lines: ["묵은 누룩을 ◯", "새 빵을"] }]);
+});
+
+test("buildRite: 독서가 하나면 첫째 송가만, 셋이면 셋째 독서 뒤에는 송가가 없다", () => {
+  const songs = (...lessons) => brief(ctx.buildRite(RITE, prayerOf(PSALM, ...lessons), ORDINARY))
+    .filter((x) => /^<\d독서|^## (즈가리야|시므온)/.test(x));
+  assert.deepStrictEqual(songs(lesson("first", "구약")), ["<1독서 구약>", "## 즈가리야송가"]);
+  assert.deepStrictEqual(songs(lesson("first", "구약"), lesson("second", "서신")), ["<1독서 구약>", "## 즈가리야송가", "<2독서 서신>", "## 시므온송가"]);
+  assert.deepStrictEqual(songs(lesson("first", "구약"), lesson("second", "서신"), lesson("gospel", "복음")),
+    ["<1독서 구약>", "## 즈가리야송가", "<2독서 서신>", "## 시므온송가", "<3독서 복음>"]);
+  // 독서가 없는 기도는 독서의 자리도 송가의 자리도 두지 않는다
+  const none = brief(ctx.buildRite(RITE, prayerOf(PSALM), ORDINARY));
+  assert.ok(!none.includes("# 성서독서") && !none.includes("# 독서 후 송가"));
+});
+
+test("buildRite: 독서를 알리는 틀은 조각에 실려 가고, 송가를 고르라는 안내와 본기도를 찾으라는 안내는 싣지 않는다", () => {
+  const blocks = plain(ctx.buildRite(RITE, prayerOf(PSALM, lesson("first", "구약")), ORDINARY));
+  assert.strictEqual(blocks.find((b) => b.kind === "reading").announce, "1(2)독서는 (   )의 말씀입니다.");
+  const rubrics = blocks.filter((b) => b.kind === "rubric").map((b) => b.text);
+  assert.ok(!rubrics.includes("독서 후 아래의 송가 중 하나를 한다."));
+  assert.ok(!rubrics.includes("교회력에 따른 오늘의 본기도를 드린다."), "본기도를 찾으라는 안내는 본기도의 자리에 실린다");
+  assert.strictEqual(blocks.find((b) => b.kind === "collect").rubric, "교회력에 따른 오늘의 본기도를 드린다.");
+  assert.ok(!blocks.some((b) => b.kind === "line" && b.lines[0].startsWith("1(2)독서")), "틀을 기도의 줄로 싣지 않는다");
+});
+
+test("buildRite: 본문을 따로 읽는 송가에 송영이 없으면 인쇄된 글 뒤에 본문을 두고, 기호 없는 단락과 잇는 연을 그대로 전한다", () => {
+  const office = { id: "evening", title: "저녁기도", sections: [{ title: "시작송가", items: [
+    { type: "canticle", title: "은혜로운 빛이여", body: [people("은혜로운 빛이여,"), { type: "text", role: "people", continues: true, lines: ["해 저무는 이 때에,"] }] },
+    { type: "canticle", title: "후렴만 있는 송가", ref: { bookId: "cant", chapter: 5 }, body: [people("후렴")] },
+  ] }] };
+  const blocks = plain(ctx.buildRite(office, prayerOf(), ORDINARY));
+  assert.deepStrictEqual(brief(blocks), ["# 시작송가", "## 은혜로운 빛이여", "⦿은혜로운 빛이여,", "해 저무는 이 때에,", "<or>", "## 후렴만 있는 송가", "⦿후렴", "<cant 5:all>"]);
+  assert.deepStrictEqual(blocks[3], { kind: "line", role: "people", mark: null, lines: ["해 저무는 이 때에,"], continues: true });
+});
+
+test("buildRite: 본문을 따로 읽는 송가의 인쇄된 절은 본문 앞이고, 본문은 송영 앞이다", () => {
+  const office = { id: "morning", title: "아침기도", sections: [{ title: "시작송가", items: [
+    { type: "canticle", title: "절이 인쇄된 송가", ref: { bookId: "cant", chapter: 5 }, body: [{ type: "verse", n: 1, lines: ["알렐루야."] }, GLORIA] },
+  ] }] };
+  assert.deepStrictEqual(brief(ctx.buildRite(office, prayerOf(), ORDINARY)),
+    ["# 시작송가", "## 절이 인쇄된 송가", "<절 1>", "<cant 5:all>", "⦿영광이 성부와 성자와 성령께 ◯"]);
+});
+
+test("riteWhenCovers: 모르는 날의 이름이 든 기간은 쓰지 않는 기간이고, 월과 일로 적은 끝도 읽는다", () => {
+  assert.strictEqual(ctx.riteWhenCovers({ from: "t-모르는-날", to: "t-성령강림대축일" }, EASTERTIDE), false);
+  assert.strictEqual(ctx.riteWhenCovers({ from: "12.17", to: "12.24" }, "2026-12-20"), true);
+  assert.strictEqual(ctx.riteWhenCovers({ from: "12.17", to: "12.24" }, "2026-12-25"), false);
+});
+
+test("riteAnnounce: 인쇄된 틀에 몇째 독서인지와 책의 이름을 넣고, 틀이 다르면 같은 문장을 새로 쓴다", () => {
+  assert.strictEqual(ctx.riteAnnounce("1(2)독서는 (   )의 말씀입니다.", 1, "에페소인들에게 보낸 편지"), "1독서는 에페소인들에게 보낸 편지의 말씀입니다.");
+  assert.strictEqual(ctx.riteAnnounce("1(2)독서는 (   )의 말씀입니다.", 3, "루가의 복음서"), "3독서는 루가의 복음서의 말씀입니다.");
+  assert.strictEqual(ctx.riteAnnounce("독서를 듣겠습니다.", 2, "루가의 복음서"), "2독서는 루가의 복음서의 말씀입니다.");
 });

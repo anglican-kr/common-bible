@@ -1,0 +1,369 @@
+"""E2E: 성무일과 예식문 — 아침기도와 저녁기도 탭을 예식문 전체로 볼 때(ADR-059).
+
+성무일과 엔진(js/app/office-engine.js `buildRite`)이 조립한 예식문을 전례독서 화면(js/app/lectionary.js)이 어떻게 그리는지,
+설정과 주소가 형식을 어떻게 정하는지 본다. 유닛이 보지 못하는 것들이다.
+
+  ① 설정 「아침기도와 저녁기도」와 탭의 링크
+  ② 주소의 rite=1이 형식을 정하고, 날짜 이동과 「오늘」과 달력이 형식을 이어 간다
+  ③ 설정을 따라 연 탭은 설정을 바꾸면 따라가고, 받은 링크는 그대로다
+  ④ 예식문의 차례와 그날의 시편, 독서, 송가, 본기도. 부활절기, 전야, 셋째 독서
+  ⑤ ⓘ 단추와 그 안내
+  ⑥ 예식문만 받지 못했을 때
+
+실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
+"""
+import datetime
+import json
+
+from .conftest import RECORD_ANNOUNCEMENTS, press_center
+
+BASE = "http://localhost:8080"
+RITE_FILE = "**/data/lectionary/daily-office.json"
+OFFICE_BODY_KEY = "bible-office-body"
+DAY = "lectionary/2026-11-26"
+EVENING_RITE = f"{DAY}?office=evening&rite=1"
+
+
+def _open(page, path):
+    page.goto(f"{BASE}/{path}")
+    page.wait_for_selector(".lectionary", timeout=20_000)
+    page.wait_for_timeout(100)
+
+
+def _open_rite(page, path):
+    _open(page, path)
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+
+
+def _tabs(page):
+    return page.eval_on_selector_all("#lect-tabs-slot .lect-tab", "els => els.map(a => a.getAttribute('href'))")
+
+
+def _here(page):
+    return page.evaluate("() => location.pathname + location.search")
+
+
+def _rite_sections(page):
+    return page.eval_on_selector_all(".rite-section > .rite-h", "els => els.map(e => e.textContent)")
+
+
+def _set_body(page, body):
+    page.evaluate(f"() => localStorage.setItem('{OFFICE_BODY_KEY}', '{body}')")
+
+
+# ── ① 설정과 탭의 링크 ──
+
+def test_setting_row_saves_the_body_and_tab_links_follow_it(mobile_context):
+    """설정의 전례독서 섹션에 「아침기도와 저녁기도」가 있고 처음에는 「독서만」이다. 「예식문 전체」를 고르면 저장하고 알리며, 감사성찬례 탭에서
+    아침기도와 저녁기도 탭의 링크가 예식문 주소가 된다(ADR-059 §1)."""
+    page = mobile_context.new_page()
+    _open(page, DAY)
+    assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning", f"/{DAY}?office=evening"]
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view")
+    group = page.get_by_role("group", name="아침기도와 저녁기도")
+    assert group.locator("button").all_inner_texts() == ["독서만", "예식문 전체"]
+    assert group.locator("button[aria-pressed='true']").inner_text() == "독서만"
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    group.get_by_role("button", name="예식문 전체").click()
+    assert page.evaluate(f"() => localStorage.getItem('{OFFICE_BODY_KEY}')") == "rite"
+    page.wait_for_function("() => window.__said.includes('아침기도와 저녁기도는 예식문 전체')")
+    _open(page, DAY)
+    assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning&rite=1", f"/{DAY}?office=evening&rite=1"]
+    press_center(page, "#lect-tabs-slot .lect-tab[href$='office=evening&rite=1']")
+    page.wait_for_url(f"{BASE}/{EVENING_RITE}")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    # 예식문으로 보던 탭에서는 다른 성무일과 탭도 예식문이고, 감사성찬례 탭은 형식이 없다
+    assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning&rite=1", f"/{EVENING_RITE}"]
+
+
+# ── ② 주소가 형식을 정한다 ──
+
+def test_address_decides_the_body_whatever_the_setting(mobile_context):
+    """rite=1이 있으면 설정이 「독서만」이어도 예식문이고, 없으면 설정이 「예식문 전체」여도 독서만이다. 링크를 받은 사람이 보낸 사람과 같은 형식으로
+    본다(ADR-059 §1, ADR-041 §4)."""
+    page = mobile_context.new_page()
+    _open_rite(page, EVENING_RITE)
+    assert _rite_sections(page)[0] == "시작송가"
+    _set_body(page, "rite")
+    _open(page, f"{DAY}?office=evening")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.locator(".rite-section").count() == 0
+    assert _here(page) == f"/{DAY}?office=evening"
+
+
+def test_date_steps_today_and_drop_calendar_keep_the_rite(mobile_context):
+    """예식문으로 보던 탭에서 ‹ ›, 「오늘」, 내려오는 달력의 날짜는 예식문으로 간다(ADR-059 §1)."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    _open_rite(page, EVENING_RITE)
+    press_center(page, "#page-title a.lect-datenav-btn[aria-label='다음날']")
+    page.wait_for_url(f"{BASE}/lectionary/2026-11-27?office=evening&rite=1")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-27']")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_url(f"{BASE}/lectionary?office=evening&rite=1")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-17']")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    page.locator(".title-view-btn, .cal-title-btn").first.click()
+    page.wait_for_selector(".cal-picker a[data-date='2026-11-20']")
+    assert page.get_attribute(".cal-picker a[data-date='2026-11-20']", "href") == "/lectionary/2026-11-20?office=evening&rite=1"
+
+
+# ── ③ 설정을 바꾸면 ──
+
+def test_tab_opened_by_the_setting_follows_a_changed_setting(mobile_context):
+    """설정을 따라 연 탭(독서만)에서 ⓘ의 「설정 열기」로 설정을 「예식문 전체」로 바꾸고 뒤로 오면, 그 탭이 예식문이 되고 주소도 바뀐다(ADR-059 §1)."""
+    page = mobile_context.new_page()
+    _open(page, f"{DAY}?office=evening")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    press_center(page, ".lect-info-btn")
+    press_center(page, ".lect-info-link")
+    page.wait_for_url(f"{BASE}/settings")
+    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="예식문 전체").click()
+    page.go_back()
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert _here(page) == f"/{EVENING_RITE}"
+    # 다시 「독서만」으로 바꾸고 뒤로 오면 독서만으로 돌아간다
+    page.go_forward()
+    page.wait_for_selector(".settings-view")
+    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="독서만").click()
+    page.go_back()
+    page.wait_for_function("() => !document.querySelector('.rite-section') && document.querySelector('.lect-reading .verse')")
+    assert _here(page) == f"/{DAY}?office=evening"
+
+
+def test_rewritten_address_keeps_other_query_parameters(mobile_context):
+    """탭이 주소를 고쳐 쓸 때(형식, 본기도 대체안) 이 화면이 쓰지 않는 쿼리는 차례 그대로 남는다. 감사성찬례 탭과 같다."""
+    page = mobile_context.new_page()
+    _open_rite(page, f"{EVENING_RITE}&utm_source=letter&utm_medium=email")
+    assert _here(page) == f"/{EVENING_RITE}&utm_source=letter&utm_medium=email"
+    assert _tabs(page)[2] == f"/{EVENING_RITE}&utm_source=letter&utm_medium=email"
+
+
+def test_received_link_keeps_its_body_when_the_setting_changes(mobile_context):
+    """설정과 다른 형식으로 연 주소(받은 링크)는 설정을 바꿔도 그대로다(ADR-059 §1)."""
+    page = mobile_context.new_page()
+    _open_rite(page, EVENING_RITE)   # 설정은 「독서만」
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view")
+    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="예식문 전체").click()
+    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="독서만").click()
+    page.go_back()
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert _here(page) == f"/{EVENING_RITE}"
+    # 설정이 그 형식과 같아진 채 다시 그려도 받은 링크는 설정을 따라 연 탭이 되지 않는다. 설정을 다시 바꿔도 그대로다
+    page.go_forward()
+    page.wait_for_selector(".settings-view")
+    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="예식문 전체").click()
+    page.go_back()
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    page.go_forward()
+    page.wait_for_selector(".settings-view")
+    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="독서만").click()
+    page.go_back()
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert _here(page) == f"/{EVENING_RITE}"
+
+
+def test_settings_link_opens_the_popover_in_place_on_a_large_screen(desktop_context):
+    """큰 화면에서 「설정 열기」는 보던 탭을 떠나지 않고 설정 팝오버를 연다. 거기서 형식을 바꾸면 탭이 바로 그 형식으로 다시 그려진다(ADR-059 §2)."""
+    page = desktop_context.new_page()
+    _open(page, f"{DAY}?office=evening")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    page.click(".lect-info-btn")
+    page.click(".lect-info-link")
+    pop = page.locator(".settings-popover")
+    pop.wait_for(state="visible")
+    assert _here(page) == f"/{DAY}?office=evening"
+    pop.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="예식문 전체").click()
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert _here(page) == f"/{EVENING_RITE}"
+
+
+# ── ④ 예식문의 차례 ──
+
+def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
+    """2026-11-26 저녁기도: 기도서의 소제목 차례에 그날의 시편 둘(한 편마다 영광송), 서신과 복음(각각 알리는 말), 성모 마리아송가와 시므온송가,
+    연중 34주간의 본기도와 맺음말이 들어간다(ADR-059 §3, §4)."""
+    page = mobile_context.new_page()
+    _open_rite(page, EVENING_RITE)
+    assert _rite_sections(page) == [
+        "시작송가", "오늘의 시편", "성서독서", "독서 후 송가", "성서독서", "독서 후 송가",
+        "사도신경", "주의 기도", "오늘의 본기도", "평화를 위한 기도", "보호를 구하는 기도", "마침기도",
+    ]
+    psalms = page.locator(".rite-section").nth(1)
+    assert psalms.locator(".lect-psalm").all_inner_texts() == ["시편 134", "시편 135"]
+    assert psalms.locator(".lect-gloria").count() == 2
+    # 시편 뒤 송영도 인쇄된 대로 ⦿(회중)를 줄 앞에 보이고 스크린 리더에는 「회중:」을 읽힌다(ADR-059 §5, 151, 164쪽)
+    assert psalms.locator(".lect-gloria > .rite-mark").all_inner_texts() == ["⦿", "⦿"]
+    assert psalms.locator(".lect-gloria > .rite-role").all_text_contents() == ["회중: ", "회중: "]
+    # 기호는 첫 행과 같은 줄의 앞 칸에 선다
+    mark, line = psalms.locator(".lect-gloria").first.evaluate(
+        "g => [g.querySelector('.rite-mark').getBoundingClientRect(), g.querySelector('.lect-gloria-line').getBoundingClientRect()]"
+        ".map(r => ({ top: r.top, left: r.left, right: r.right }))")
+    assert abs(mark["top"] - line["top"]) < 4 and mark["right"] <= line["left"] + 1
+    assert psalms.locator(".lect-ref").inner_text() == "시편 134, 135"
+    leads = page.eval_on_selector_all(".rite-line .rite-row", "els => els.map(e => e.textContent).filter(t => /독서는/.test(t))")
+    assert leads == ["1독서는 에페소인들에게 보낸 편지의 말씀입니다.", "2독서는 루가의 복음서의 말씀입니다."]
+    titles = page.eval_on_selector_all(".rite-title", "els => els.map(e => e.firstChild.textContent)")
+    assert titles == ["은혜로운 빛이여", "성모 마리아송가", "시므온송가"]
+    assert page.locator(".rite-section .lect-reading[data-canticle] .verse").count() > 0
+    collect = page.locator(".rite-section .lect-collects")
+    assert collect.locator(".lect-collect-text").inner_text().startswith("주 하느님, 비오니, 우리의 마음을 일깨우시어")
+    assert collect.locator(".lect-ending").inner_text().startswith("성부와 성령과 함께 한 분 하느님이신")
+    # 안내는 붉은 글자이고, 기호는 스크린 리더에 숨기고 누구의 말인지를 읽힌다(§5)
+    assert page.eval_on_selector(".rite-rubric", "e => getComputedStyle(e).color") == "rgb(163, 64, 44)"
+    first = page.locator(".rite-line").first
+    assert first.locator(".rite-mark").get_attribute("aria-hidden") == "true"
+    assert first.locator(".sr-only").text_content() == "인도자: "
+    # 인쇄된 행의 ◯(송가 뒤의 송영, 시므온송가의 후렴)는 전례시편과 같은 표지다. 절 번호 색이고 스크린 리더에 숨기며, 앞 낱말과 한 줄에
+    # 둔다(ADR-053 §2). 데이터는 ◯를 글자로 적는다
+    marks = page.eval_on_selector_all(".rite-row", """els => els.filter(e => e.textContent.includes('◯')).map(e =>
+      [...e.childNodes].some(n => n.nodeType === 3 && n.data.includes('◯')) ? 'raw'
+        : e.querySelector('.responsory-hold > .responsory-mark[aria-hidden=true]') ? 'held' : 'loose')""")
+    assert marks == ["held"] * 4, marks
+
+
+def test_easter_morning_uses_the_easter_canticle_instead_of_the_invitatory(mobile_context):
+    """부활주일부터 성령강림주일까지 아침기도는 초대 시편 둘 대신 부활송가다. 그 밖에는 시편 95편과 100편을 「또는」으로 싣는다(ADR-059 §3)."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2026-04-20?office=morning&rite=1")
+    opening = page.locator(".rite-section").first
+    assert opening.locator(".rite-title").first.evaluate("e => e.firstChild.textContent") == "부활송가"
+    assert opening.locator(".rite-verses .rite-line").count() == 8
+    _open_rite(page, f"{DAY}?office=morning&rite=1")
+    opening = page.locator(".rite-section").first
+    assert opening.locator(".rite-title").evaluate_all("els => els.map(e => e.firstChild.textContent)") == ["시편 95:1-7", "시편 100편"]
+    assert opening.locator(".lect-or").count() == 1
+
+
+def test_eve_evening_prays_the_collect_of_the_next_feast(mobile_context):
+    """전야의 줄을 쓰는 저녁(2026-02-01, 주의 봉헌 전야)은 다음 날 축일의 본기도다(ADR-059 §4, 사용자 결정 2026-11-30)."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2026-02-01?office=evening&rite=1")
+    assert page.inner_text(".lect-day-note") == "주의 봉헌 전야"
+    assert "성전에 봉헌되셨나이다" in page.inner_text(".rite-section .lect-collect-text")
+
+
+def test_three_morning_readings_and_collect_alternatives(mobile_context):
+    """아침에 독서가 셋인 날(12월 24일)은 구약, 송가, 서신, 송가, 복음이다. 본기도 대체안의 번호는 이 탭의 주소로 간다(ADR-059 §3, §4)."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2026-12-24?office=morning&rite=1")
+    order = page.eval_on_selector_all(
+        ".rite-section > .rite-h", "els => els.map(e => e.textContent).filter(t => t === '성서독서' || t === '독서 후 송가')")
+    assert order == ["성서독서", "독서 후 송가", "성서독서", "독서 후 송가", "성서독서"]
+    nums = page.eval_on_selector_all(".rite-section .lect-collect-num", "els => els.map(a => a.getAttribute('href'))")
+    assert nums == ["/lectionary/2026-12-24?office=morning&rite=1", "/lectionary/2026-12-24?office=morning&rite=1&collect=2"]
+    first = page.inner_text(".rite-section .lect-collect-text")
+    page.locator(".rite-section .lect-collect-num[href$='collect=2']").click()
+    page.wait_for_url(f"{BASE}/lectionary/2026-12-24?office=morning&rite=1&collect=2")
+    page.wait_for_function("(t) => document.querySelector('.rite-section .lect-collect-text')?.textContent !== t", arg=first)
+    assert page.get_attribute(".rite-section .lect-collect-num.active", "href").endswith("collect=2")
+    # 고른 탭은 이 화면의 주소다. 다시 눌러도 고른 대체안이 그대로다
+    assert _tabs(page)[1] == "/lectionary/2026-12-24?office=morning&rite=1&collect=2"
+
+
+def test_copy_across_psalms_keeps_each_gloria_after_its_psalm(desktop_context):
+    """오늘의 시편 둘을 함께 고르면 복사한 글에 시편마다 그 뒤의 영광송이 제자리에 실린다(ADR-059 §3). 인쇄된 단락은 브라우저가 복사하고,
+    그 글에도 ◯가 남으며 화면에 없는 「인도자:」, 「회중:」은 실리지 않는다."""
+    desktop_context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page = desktop_context.new_page()
+    _open_rite(page, EVENING_RITE)
+    got = page.evaluate("""() => {
+      const sec = document.querySelectorAll('.rite-section')[1].querySelector('.lect-reading');
+      const first = sec.querySelector('.verse[data-vref]');
+      const second = sec.querySelectorAll('article.chapter-text')[1].querySelector('.verse[data-vref]');
+      const resp = [...sec.querySelectorAll('.lect-gloria .verse-response')].pop().firstChild;
+      const r = document.createRange(); r.setStart(first, 0); r.setEnd(resp, resp.length);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      const dt = new DataTransfer();
+      first.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: dt }));
+      return { text: dt.getData('text/plain'), second: second.textContent.replace(/[\\u2060\\d]/g, '').trim().slice(0, 5) };
+    }""")
+    text = got["text"]
+    gloria = "영광이 성부와 성자와 성령께 ◯\n처음과 같이 지금도 그리고 영원히, 아멘."
+    assert text.count(gloria) == 2, text
+    # 시편 134, 영광송, 시편 135, 영광송의 차례이고 출처는 맨 끝이다
+    first_gloria, psalm_135, last_gloria = text.index(gloria), text.index(got["second"]), text.rindex(gloria)
+    assert first_gloria < psalm_135 < last_gloria, text
+    assert text.endswith("(대한성공회 기도서)") and "— 전례시편 134:" in text, text
+    # 인쇄된 단락: 시작송가의 인도자와 회중의 두 단락, 송가 뒤의 송영
+    for start, end, want in (
+        ("l[0]", "l[1]", ["주여, 우리 입을 열어주소서.", "우리가 주님을 찬미하리이다."]),
+        ("l.find((p) => p.querySelector('.responsory-mark'))", None,
+         ["영광이 성부와 성자와 성령께 ◯", "처음과 같이 지금도 그리고 영원히, 아멘."]),
+    ):
+        page.evaluate(f"""() => {{
+          const l = [...document.querySelectorAll('.rite-line')];
+          const r = document.createRange(); r.setStartBefore({start}); r.setEndAfter({end or start});
+          const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }}""")
+        page.keyboard.press("Control+c")
+        copied = page.evaluate("async () => await navigator.clipboard.readText()").replace(" ", " ")
+        assert [line for line in copied.split("\n") if line] == want, copied
+
+
+# ── ⑤ ⓘ 단추 ──
+
+def test_info_button_opens_and_closes_the_note(mobile_context):
+    """두 탭의 머리 오른쪽 끝의 ⓘ는 형식을 설정에서 바꿀 수 있다는 안내를 연다. ✕로 닫으면 단추로 돌아온다. 감사성찬례 탭에는 없다(ADR-059 §2)."""
+    page = mobile_context.new_page()
+    _open(page, DAY)
+    assert page.locator(".lect-info-btn").count() == 0
+    for path in (f"{DAY}?office=morning", EVENING_RITE):
+        _open(page, path)
+        page.wait_for_selector(".lect-info-btn")
+        btn = page.locator(".lect-info-btn")
+        assert btn.get_attribute("aria-expanded") == "false"
+        assert page.locator(".lect-info").is_hidden()
+        assert btn.bounding_box()["width"] >= 44 and btn.bounding_box()["height"] >= 44
+        press_center(page, ".lect-info-btn")
+        assert btn.get_attribute("aria-expanded") == "true"
+        assert page.inner_text(".lect-info-desc") == (
+            "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. "
+            "설정의 ‘아침기도와 저녁기도’에서 바꿉니다. 설정 열기")
+        press_center(page, ".lect-info-close")
+        assert page.locator(".lect-info").is_hidden()
+        assert page.evaluate("() => document.activeElement.classList.contains('lect-info-btn')")
+        # Esc도 닫는다. 앱 전체의 Esc는 펼친 단추의 aria-expanded만 거두고, 안내는 그 값을 따른다(설정 화면의 ⓘ와 같다, ADR-041 §7)
+        press_center(page, ".lect-info-btn")
+        page.keyboard.press("Escape")
+        page.wait_for_function("() => document.querySelector('.lect-info').hidden")
+        assert btn.get_attribute("aria-expanded") == "false"
+        assert page.evaluate("() => document.activeElement.classList.contains('lect-info-btn')")
+
+
+# ── ⑥ 예식문만 받지 못했을 때 ──
+
+def test_rite_tab_says_so_when_only_the_rite_fails(mobile_context):
+    """예식문 데이터만 받지 못하면 그 탭에 받지 못했다고 적고 다시 불러오는 단추를 둔다. 탭 줄은 그대로이고 독서만 보는 탭은 열린다(ADR-059 §3)."""
+    page = mobile_context.new_page()
+    page.route(RITE_FILE, lambda route: route.abort())
+    page.goto(f"{BASE}/{EVENING_RITE}")
+    page.wait_for_selector(".lectionary .empty-state", timeout=20_000)
+    assert "예식문을 불러오지 못했습니다" in page.inner_text(".lectionary .empty-state")
+    assert page.locator(".lectionary .state-action button").count() == 1
+    assert len(_tabs(page)) == 3
+    page.wait_for_function("() => document.getElementById('a11y-announce').textContent.endsWith('저녁기도 — 예식문을 불러오지 못했습니다')")
+    _open(page, f"{DAY}?office=evening")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    # 본기도 대체안을 고른 주소는 그대로 남아, 「다시 불러오기」가 고른 본기도로 돌아온다(ADR-059 §4)
+    chosen = "/lectionary/2026-12-24?office=morning&rite=1&collect=2"
+    page.goto(f"{BASE}{chosen}")
+    page.wait_for_selector(".lectionary .empty-state", timeout=20_000)
+    assert _here(page) == chosen
+    page.unroute(RITE_FILE)
+    page.click(".lectionary .state-action button")
+    page.wait_for_selector(".rite-section .lect-collect-num.active", timeout=20_000)
+    assert _here(page) == chosen
+    assert page.get_attribute(".rite-section .lect-collect-num.active", "href") == chosen
+
+
+def test_old_rite_file_without_fill_slots_counts_as_not_loaded(mobile_context):
+    """그날의 것을 넣는 자리(`fill`)가 없는 옛 예식문 데이터는 받지 못한 것으로 둔다. 시편과 독서를 넣을 수 없다(ADR-059 §3)."""
+    page = mobile_context.new_page()
+    page.route(RITE_FILE, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"offices": []})))
+    page.goto(f"{BASE}/{EVENING_RITE}")
+    page.wait_for_selector(".lectionary .empty-state", timeout=20_000)
+    assert "예식문을 불러오지 못했습니다" in page.inner_text(".lectionary .empty-state")

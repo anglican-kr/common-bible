@@ -125,6 +125,19 @@ def test_a11y_lectionary_office_tab(browser):
             ctx.close()
 
 
+def test_a11y_lectionary_office_rite(browser):
+    """아침기도와 저녁기도의 예식문(인도자와 회중의 단락, 붉은 안내, 시편마다의 영광송, 본기도, ⓘ 안내, ADR-059) — critical/serious 위반 0건."""
+    for path in ("lectionary/2026-11-26?office=evening&rite=1", "lectionary/2026-04-20?office=morning&rite=1"):
+        ctx, page = _open(browser, path)
+        try:
+            page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+            page.click(".lect-info-btn")
+            v = _violations(page)
+            assert not v, f"Office rite {path}: {len(v)} violation(s):\n{_fmt(v)}"
+        finally:
+            ctx.close()
+
+
 def test_a11y_calendar_list(browser):
     """캘린더 목록(2026년 12월 — 줄 · 상단 바의 전환 단추) — critical/serious 위반 0."""
     ctx, page = _open(browser, "calendar/list/2026-12-07")

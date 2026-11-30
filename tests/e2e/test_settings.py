@@ -50,8 +50,10 @@ def test_popover_has_labeled_sections_in_order(browser):
         lectionary = pop.locator(".settings-section", has=page.locator("h2", has_text="전례독서"))
         assert lectionary.get_by_role("switch", name="대체 독서 표시").is_checked() is False
         assert lectionary.get_by_label("소속교회", exact=True).count() == 1
-        # 대체 독서 표시, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14)
-        assert lectionary.locator(".settings-label").all_inner_texts() == ["대체 독서 표시", "소속교회", "세례명"]
+        # 대체 독서 표시, 아침기도와 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1)
+        assert lectionary.locator(".settings-label").all_inner_texts() == ["대체 독서 표시", "아침기도와 저녁기도", "소속교회", "세례명"]
+        office = lectionary.get_by_role("group", name="아침기도와 저녁기도")
+        assert office.locator("button[aria-pressed='true']").inner_text() == "독서만"
         appearance = pop.locator(".settings-section", has=page.locator("h2", has_text="모양"))
         assert appearance.get_by_role("button", name="글자 크게").count() == 1
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
@@ -132,7 +134,8 @@ SEGMENT_WIDTHS = """(root) => [...document.querySelector(root).querySelectorAll(
 
 
 def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
-    """시작 화면, 글자 크기, 테마의 묶음은 폭과 오른쪽 끝이 같고, 단추는 묶음 안에서 폭이 같다. 글자를 키워도 같다."""
+    """시작 화면, 아침기도와 저녁기도, 글자 크기, 테마의 묶음은 폭과 오른쪽 끝이 같고, 단추는 묶음 안에서 폭이 같다. 글자를 키워도 같다.
+    「아침기도와 저녁기도」는 이름이 길어 묶음이 다음 줄로 내려가도 오른쪽 끝에 붙는다."""
     for root, options, font in (
         (".settings-popover", {}, 18),
         (".settings-view", {"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}, 18),
@@ -149,7 +152,7 @@ def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
                 page.goto(f"{BASE}/settings")
                 page.wait_for_selector(".settings-view .btn-group")
             groups = page.evaluate(SEGMENT_WIDTHS, root)
-            assert [len(g["buttons"]) for g in groups] == [2, 3, 3], root
+            assert [len(g["buttons"]) for g in groups] == [2, 2, 3, 3], root
             assert len({g["width"] for g in groups}) == 1, groups
             assert len({g["right"] for g in groups}) == 1, groups
             for g in groups:
@@ -1235,14 +1238,13 @@ def test_offline_save_saves_every_file_of_the_size_list(browser):
                                timeout=120_000)
         expected = page.evaluate("""async () => {
           const list = await (await fetch('/data/bible-sizes.json')).json();
-          const unused = ['lectionary/daily-office.json'];
-          return Object.keys(list.sizes).filter((k) => !unused.includes(k)).sort();
+          return Object.keys(list.sizes).sort();
         }""")
         assert len(expected) > 1500
         saved = set(page.evaluate(DATA_CACHE_KEYS))
         assert [k for k in expected if k not in saved] == []
         assert "lectionary/office-readings.json" in saved   # 캘린더 목록과 아침기도, 저녁기도 탭이 읽는다(ADR-056 §5)
-        assert "lectionary/daily-office.json" not in saved   # 예식문 화면이 생길 때까지 받지 않는다
+        assert "lectionary/daily-office.json" in saved   # 아침기도와 저녁기도 탭을 예식문 전체로 볼 때 읽는다(ADR-059 §3)
         assert _ls(page, "bible-offline-save") == "1"
         done = _caption(pop).inner_text()
         assert re.fullmatch(r"\d+\.\dMB 모두 저장됨", done)
