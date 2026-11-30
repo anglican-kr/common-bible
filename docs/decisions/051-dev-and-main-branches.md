@@ -61,6 +61,7 @@
 | `deploy.sh dev` | 앱 폴더의 커밋이 `origin/dev`에 들어 있고, 커밋하지 않은 변경과 배포 목록 경로 아래의 추적하지 않는 파일이 없을 때 |
 | `deploy.sh prod` | 앱 폴더의 커밋이 `origin/main`과 같고, 커밋하지 않은 변경과 배포 목록 경로 아래의 추적하지 않는 파일이 없을 때 |
 | `deploy.sh promote` | dev.anglican.kr이 가리키는 빌드의 커밋이 `origin/main`과 같을 때 |
+| `deploy.sh promote-ci` | promote의 조건에 더해, 정식 태그 `X.Y.Z`가 체크아웃한 커밋과 `origin/main`을 가리킬 때. CI `deploy-prod.yml`이 실행한다(ADR-064) |
 | `deploy.sh rollback` | 확인하지 않는다. 되돌리는 일은 막지 않는다 |
 
 - 까닭: 순서를 잊어도 main에 없는 코드가 운영에 가지 않고, dev에 없는 코드가 dev.anglican.kr에 가지 않는다.
