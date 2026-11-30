@@ -2,6 +2,7 @@
 date: 2026-11-30
 branch: feat/office-canticle-schedule
 title: "feat: 성무일과 예식문의 요일별 송가"
+pr: 727
 ---
 
 ## 요약
