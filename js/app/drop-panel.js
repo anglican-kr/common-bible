@@ -13,7 +13,7 @@
 // IIFE + window 이름 공간은 helpers.js와 같다(ADR-018). 끝의 export는 ESM 표시다(ADR-019).
 
 (() => {
-  const { barBottom, LARGE_LAYOUT_QUERY } = window.appHelpers;
+  const { barBottom, barShift, LARGE_LAYOUT_QUERY } = window.appHelpers;
 
   /** 판이 화면을 밀어 낸 길이를 CSS에 알리는 변수. 값은 `dropLength`다. */
   const DROP_HEIGHT_VAR = "--drop-h";
@@ -67,7 +67,9 @@
     if (!window.matchMedia(LARGE_LAYOUT_QUERY).matches) {
       // 판은 내림으로 잰다. 올림하면 상단 바의 아래 끝(예: 60.6px)과 판 사이에 1px이 안 되는 틈이 생겨 판이 내려오는 동안 선처럼 보였다(사용자
       // 보고 2026-11-27). 판이 상단 바를 1px 안쪽으로 덮는 것은 보이지 않는다
-      const bar = Math.max(barBottom(), 0);
+      // iOS가 보이는 영역을 내린 동안(known-issues §88)은 상단 바가 그만큼 내려가 있다. 그 길이를 빼고 자리를 잡으면 CSS가 판과 바탕을
+      // 상단 바와 같은 길이(--vv-shift)만큼 옮겨, 스크롤해 그 길이가 바뀌어도 판이 상단 바를 따라간다
+      const bar = Math.max(barBottom() - barShift(), 0);
       const top = Math.floor(bar);
       panel.style.left = "";
       panel.style.top = `${top}px`;
@@ -88,7 +90,8 @@
     const r = trigger.getBoundingClientRect();
     const half = panel.offsetWidth / 2;
     const center = Math.min(Math.max(r.left + r.width / 2, half + POPOVER_GAP), window.innerWidth - half - POPOVER_GAP);
-    const top = Math.round(r.bottom + POPOVER_GAP);
+    // 판을 여는 단추는 상단 바 안에 있다. 작은 화면처럼 상단 바가 내려간 길이를 빼고, CSS가 그만큼 옮긴다
+    const top = Math.round(r.bottom - barShift() + POPOVER_GAP);
     panel.style.top = `${top}px`;
     panel.style.left = `${Math.round(center)}px`;
     panel.style.maxHeight = `${Math.min(Math.max(window.innerHeight - top - POPOVER_GAP, 0), maxHeight)}px`;

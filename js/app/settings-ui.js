@@ -6,7 +6,7 @@
 //
 // Module pattern: IIFE + window.appSettings, mirrors helpers/storage.
 // Cross-module dependencies:
-//   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter
+//   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, barShift
 //   - window.appStorage: load/save × Settings + COLOR_SCHEMES/FONT_SIZES
 //   - app.js (still global, will modularize): announce, openInstallModal,
 //     openDriveDisconnectModal, clearAllCaches, parsePath, route, install
@@ -22,7 +22,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").StartPage} StartPage */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
 
-  const { _$, el, clearNode, parishGroups, versionFooter } = window.appHelpers;
+  const { _$, el, clearNode, parishGroups, versionFooter, barShift } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
     FONT_SIZES, DEFAULT_FONT_SIZE, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES,
@@ -1266,7 +1266,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
     function positionPopover() {
       const rect = activeAnchor.getBoundingClientRect();
-      popover.style.top = `${rect.bottom + 4}px`;
+      // The gear sits in the top bar, which is moved down while iOS has slid the visible page (known-issues §88). Leave that
+      // out here: CSS moves the popover by the same `--vv-shift`, so it keeps following the bar as the shift changes.
+      popover.style.top = `${rect.bottom - barShift() + 4}px`;
       popover.style.right = `${window.innerWidth - rect.right}px`;
     }
 

@@ -217,7 +217,8 @@ test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리�
   const decl = (needle) => [...rules].filter(([sel]) => sel.includes(needle)).map(([, d]) => d.replace(/\s+/g, " "));
   assert.ok(decl("#sticky-group").some((d) => /top: var\(--vv-shift\)/.test(d)), "#sticky-group top");
   assert.ok(decl(".cal-week").some((d) => /top: calc\(var\(--top-bar-h, 0px\) \+ var\(--vv-shift\)\)/.test(d)), ".cal-week top");
-  for (const bar of ["#tab-dock", "#audio-bar", "#verse-select-bar", "#bm-select-bar", ".resume-banner"]) {
+  // 상단 바 아래에 두는 판(내려오는 판과 그 뒤의 바탕, 설정 팝오버)도 같은 옮기기로 상단 바를 따라간다. 자리는 barShift()를 빼고 잡는다.
+  for (const bar of ["#tab-dock", "#audio-bar", "#verse-select-bar", "#bm-select-bar", ".resume-banner", ".drop-panel", ".drop-backing", ".settings-popover"]) {
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), bar);
   }
 });

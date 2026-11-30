@@ -397,6 +397,11 @@ html.vv-shifted .cal-week { top: calc(var(--top-bar-h, 0px) + var(--vv-shift)); 
 html.vv-shifted #tab-dock,
 html.vv-shifted #verse-select-bar,
 html.vv-shifted #bm-select-bar { translate: 0 var(--vv-shift); }
+/* 상단 바 아래에 두는 판(내려오는 판과 그 뒤의 바탕, 설정 팝오버)은 자리를 잡을 때 그 길이를 빼고(drop-panel.js `place`, settings-ui.js,
+   helpers.js `barShift`) 여기서 상단 바와 같이 옮긴다. 열 때의 길이로 자리를 잡아 두면 스크롤해 길이가 바뀔 때 상단 바에서 떨어진다 */
+html.vv-shifted .drop-panel,
+html.vv-shifted .drop-backing,
+html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   html.vv-shifted .resume-banner,
   html.vv-shifted #audio-bar { translate: 0 var(--vv-shift); }
