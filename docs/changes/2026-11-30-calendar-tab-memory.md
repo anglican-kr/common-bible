@@ -31,8 +31,8 @@ pr: 721
 - 유닛 `node --test tests/unit/*.test.js` 2129건 통과, `npm run typecheck` 통과. `tab-history.test.js`의 갈 곳 시험을 다섯 건(다른 탭, 작은 화면과 큰 화면의 전례독서, 그리지 못한 전례독서, 목록과 월간)으로 바꿨다.
 - e2e(작업 폴더 서버 8095): 새 시험 셋(`test_calendar_tab_steps_from_another_tab_to_the_reading_its_day_and_today`, `test_calendar_tab_from_the_start_reading_goes_to_todays_row`, `test_desktop_calendar_tab_keeps_the_month_view`)이 오늘 줄로만 가던 시험 둘을 대신한다. 탭의 갈 곳을 보던 시험(칸에서 독서, 독서의 탭 소속, 데스크톱 입구, 앱 다시 열기, 작은 화면에서 저장한 보기로 가는 경우 둘, 상단 바 둘)을 새 동작에 맞췄고, 뒤로 가기로 돌아오던 시험 둘은 탭으로 돌아오게 되돌렸다.
 - 탭을 지나는 파일 다섯(`test_calendar_view.py`, `test_top_bar.py`, `test_liturgical_lazy_load.py`, `test_note_tooltip.py`, `test_lectionary_view.py`의 탭 바 시험)을 돌려 221건 가운데 218건이 통과했다. 실패 3건은 이 변경과 상관없다.
-  - `test_view_button_switches_between_month_and_list_keeping_the_month`는 묶어 돌릴 때만 실패하고 따로 돌리면 통과한다(#674 원장에 적은 것과 같다).
-  - `test_list_date_cell_keeps_date_bar_and_weekday_together_with_even_spacing`(known-issues §84)과 `test_the_dropped_calendar_fills_the_first_and_last_weeks_with_faded_neighbouring_days`(1월 31일 줄이 달력 아래 끝에서 5.6px 어긋남)는 dev(`414d54fd`)에서도 같은 값으로 실패한다.
+  - `test_view_button_switches_between_month_and_list_keeping_the_month`는 known-issues §86이다. 12월 1일 줄로 연 목록이 스크롤이 멈춘 뒤 맨 위 줄을 11월 28일로 다시 적어 「월간으로 보기」가 이번 달로 바뀐다. 따로 돌려도 이 브랜치에서 여섯 번 가운데 세 번 실패했다. 시험보다 빨리 누르는 스크립트로는 dev(`414d54fd`)에서도 네 번 가운데 세 번 같은 주소 변경이 나왔다.
+  - `test_list_date_cell_keeps_date_bar_and_weekday_together_with_even_spacing`(known-issues §84)과 `test_the_dropped_calendar_fills_the_first_and_last_weeks_with_faded_neighbouring_days`(새 known-issues §90)는 dev(`414d54fd`)에서도 같은 값으로 실패한다.
 - 변이 검사: 전례독서가 날을 적는 줄을 빼면 바꾼 시험 다섯이 실패했다.
 - 실제 아이폰 확인은 dev 배포 뒤에 한다.
 
@@ -44,3 +44,11 @@ pr: 721
 - `docs/topics/routing.md` 「탭별 위치 복원」
 - `docs/architecture.md`(`tab-history.js`, `bible-calendar-last-view`)
 - `tests/README.md`(`test_calendar_view.py` 149건)
+- `docs/known-issues.md` §90, `docs/topics/liturgical.md` 「남은 일」(범위 밖에서 찾은 e2e 실패)
+
+## 리뷰 반영
+
+1회차(`/code-review medium --fix`, 4건)
+- 고침: 큰 화면에서 이번 달 날짜의 독서에서 누르면 `/calendar/2026-11`처럼 날짜가 붙은 달로 가, 그 주소가 마지막 보기로 저장되면 다음 달에 앱을 다시 열어도 지난달이 열렸다. 탭과 머리의 오른쪽 단추 모두 이번 달이면 `/calendar`, 오늘이면 `/calendar/list`로 간다(`pickCalendarTabDest`에 오늘을 넘긴다). 유닛 두 건과 e2e(`test_desktop_calendar_tab_keeps_the_month_view`, 시계를 2026-11-17로 고정)에 이번 달의 경우를 더했다. 오른쪽 단추는 전부터 그랬지만, 탭이 같은 곳으로 가므로 함께 고쳤다.
+- 고침: ADR-031과 ADR-058에 넣은 시점 이력 문장을 지웠다(이력은 ADR-038 「검토한 대안」 F에 있다). `readingDate`의 주석을 실제 동작(성무일과 표를 받지 못해도 상단 바를 그려 그날이다)에 맞췄다.
+- 고치지 않음: 그리지 못한 화면(잘못된 날짜, 자료를 받지 못한 화면)을 보다 다른 탭에 다녀오면 캘린더 탭이 그 주소로 돌아간다. 탭은 그 주소를 다시 그리므로, 자료를 받지 못했던 화면은 다시 받아 열리고 잘못된 날짜는 같은 안내를 다시 보인다. 홈 탭이 읽던 장으로 돌아가는 것과 같고, 11월 27일 전에도 그랬다.

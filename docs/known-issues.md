@@ -617,3 +617,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 ## 89. 예식문의 기호(○, ⦿, ●, 십자가)를 한꺼번에 정리한다 (2026-11-30)
 
 - §89 → [topics/liturgical.md](topics/liturgical.md)
+
+---
+
+## 90. 작은 화면 달력에서 앞 달의 흐린 날을 누르면 그날 줄이 달력 아래 끝에서 몇 px 어긋난다 (2026-11-30)
+
+- §90 → [topics/liturgical.md](topics/liturgical.md)
