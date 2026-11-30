@@ -1751,12 +1751,13 @@ function buildColors(m) {
  * 아침기도와 저녁기도 탭의 머리(ADR-057 §3): 그날의 이름, 전례색, 성무일과의 해. 감사성찬례의 해와 본기도, 다른 전례일의 줄은 싣지 않는다.
  * 저녁이 전일이나 전야의 줄이면 그 이름을 한 줄 적는다.
  * @param {OfficeTabModel} o
+ * @param {boolean} [marks]  안내(ⓘ)에 기호의 뜻을 적는가. 예식문을 그릴 때만이다(받지 못했으면 화면에 기호가 없다)
  */
-function buildOfficeHeader(o) {
+function buildOfficeHeader(o, marks = false) {
   const head = el("header", { className: "lect-head" });
   const row = el("div", { className: "lect-head-row" });
   row.appendChild(el("h2", { className: "lect-day" }, o.dayName || "—"));
-  const info = buildOfficeInfo(o.rite);
+  const info = buildOfficeInfo(marks);
   row.appendChild(info.button);
   head.appendChild(row);
   const meta = el("p", { className: "lect-meta" });
@@ -2719,8 +2720,8 @@ function commitOffice(o, tabs, chapters, rite) {
   clearNode($app);
   const fromTop = startsFromTop(o.date, o.tab, o.rite);
   const root = el("div", { className: "lectionary" });
-  root.appendChild(buildOfficeHeader(o));
   const failure = !o.loaded ? OFFICE_LOAD_FAILURE : o.rite && !(rite && rite.blocks) ? RITE_LOAD_FAILURE : null;
+  root.appendChild(buildOfficeHeader(o, o.rite && !failure));
   if (failure) {
     // 이 탭만 그리지 못했다. 감사성찬례 탭은 그대로 열린다(ADR-056 §5). 다음 행동은 다른 실패 화면과 같은 「다시 불러오기」다
     root.appendChild(emptyState({ icon: null, title: failure, subtitle: RELOAD_SUBTITLE }));

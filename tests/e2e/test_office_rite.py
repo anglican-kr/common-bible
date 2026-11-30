@@ -551,6 +551,8 @@ def test_rite_tab_says_so_when_only_the_rite_fails(mobile_context):
     page.wait_for_selector(".lectionary .empty-state", timeout=20_000)
     assert "예식문을 불러오지 못했습니다" in page.inner_text(".lectionary .empty-state")
     assert page.locator(".lectionary .state-action button").count() == 1
+    # 화면에 기호가 없으므로 ⓘ 안내는 기호의 뜻을 적지 않는다(ADR-059 §2)
+    assert page.locator(".lect-info-marks").count() == 0
     assert len(_tabs(page)) == 3
     page.wait_for_function("() => document.getElementById('a11y-announce').textContent.endsWith('저녁기도 — 예식문을 불러오지 못했습니다')")
     _open(page, f"{DAY}?office=evening")

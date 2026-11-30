@@ -27,3 +27,7 @@ title: "feat: 예식문 ⓘ 안내에 기호의 뜻"
 
 - `docs/decisions/059-daily-office-rite.md`: §2(예식문의 ⓘ 안내에 기호의 뜻)
 - `docs/topics/liturgical.md`: known-issues §89(기호의 뜻을 ⓘ 안내가 적는다, 정할 것에서 뺌)
+
+## 리뷰 반영
+
+- 1회차(`/code-review medium --fix`): 예식문을 받지 못해 「예식문을 불러오지 못했습니다」만 보이는 화면에서도 ⓘ 안내가 기호의 뜻을 적었다. 그 화면에는 기호가 없으므로, 머리를 그리기 전에 실패 여부를 보고 예식문을 그릴 때만 적는다(`buildOfficeHeader`의 둘째 인자). 받지 못한 화면에 설명이 없는지 보는 e2e 검사를 더했다(고치기 전 코드로 실패를 확인).
