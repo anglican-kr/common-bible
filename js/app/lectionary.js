@@ -2325,8 +2325,8 @@ function buildReading(m, slot, chapters) {
  * (`OFFICE_SLOT_LABEL`), 생략할 수 있는 절은 〔 〕로 묶고, 시편이 여럿이면 시편마다 제목을 단다. 「또는」이 있는 칸은 앞의 것과 「또는」 뒤의 것을
  * 모두 싣는다(설계 문서 §7의 6). 기도서 표가 둘을 함께 적고 고르는 규칙을 적지 않아, 표가 따온 미국 성공회 1979년 기도서처럼 둘 다 보인다
  * (935쪽: 대괄호로 묶인 시편과 대체 시편을 함께 싣고, 시편 전체를 읽으려는 사람은 대괄호의 것을 쓴다. 사용자 결정 2026-11-29).
- * 예식문 안에서는(`o.bare`) 자리 이름을 적지 않고, 시편은 한 편마다 영광송을 붙이며(`o.gloriaEach`), 조각마다 그 앞에 `o.lead`가 낸 줄(독서를 알리는
- * 말)을 둔다(ADR-059 §3).
+ * 성무일과의 시편은 독서만 보든 예식문으로 보든 한 편마다 영광송을 붙인다(`o.gloriaEach`, ADR-060 §1). 예식문 안에서는(`o.bare`) 자리 이름을
+ * 적지 않고, 조각마다 그 앞에 `o.lead`가 낸 줄(독서를 알리는 말)을 둔다(ADR-059 §3).
  * @param {OfficeReading} reading @param {Map<string, BibleChapter | null>} chapters
  * @param {{
  *   bare?: boolean, gloriaEach?: boolean, gloriaPrinted?: { role: "leader" | "people" | null, mark: string | null } | null,
@@ -2370,7 +2370,7 @@ function buildOfficeReading(reading, chapters, o = {}) {
  * }} [o]  `shortSlot`은 괄호 선택 구절 세트의 짧은 바탕이고(감사성찬례), `isOptional`과 `optionalNote`는 데이터가 적은 생략할 수 있는 절과 그 안내다
  *   (성무일과). `psalmHeads`는 조각(`refs`)마다 다는 시편 제목이다. `idTag`는 절 `id`의 접두에 쓰는 자리 이름이다.
  *   `bare`는 예식문 안의 본문이다(ADR-059 §3). 자리 이름과 송가 이름을 머리에 적지 않고(예식문의 소제목과 제목이 맡는다) 표기가 없으면 머리를
- *   두지 않으며, 영광송을 붙이지 않는다. `gloriaEach`는 예식문의 오늘의 시편처럼 시편 한 편이 끝날 때마다 영광송을 붙인다.
+ *   두지 않으며, 영광송을 붙이지 않는다. `gloriaEach`는 성무일과의 시편처럼 시편 한 편이 끝날 때마다 영광송을 붙인다.
  */
 function buildReadingSection(slot, chapters, o = {}) {
   const section = el("section", { className: "lect-section lect-reading", "data-slot": slot.slot });
@@ -2714,7 +2714,8 @@ function commitOffice(o, tabs, chapters, rite) {
   } else if (!o.readings.length) {
     root.appendChild(emptyState({ icon: null, title: "독서 없음", subtitle: `이날 ${OFFICE_NAME[o.tab]}에 정한 독서가 없습니다.` }));
   } else {
-    for (const reading of o.readings) root.append(...buildOfficeReading(reading, chapters));
+    // 영광송은 시편 한 편이 끝날 때마다다. 예식문의 오늘의 시편과 같다(ADR-060 §1, 사용자 결정 2026-11-30)
+    for (const reading of o.readings) root.append(...buildOfficeReading(reading, chapters, { gloriaEach: true }));
     bindCopyAttribution(root, copyCitation, {
       unitSelector: ".lect-reading", bailoutSelector: ".lect-head, .lect-or", strictRoot: true,
       tail: { selector: ".lect-gloria", text: gloriaCopyText },
