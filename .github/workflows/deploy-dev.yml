@@ -9,7 +9,7 @@ name: Deploy dev
 # **왜 release 이벤트인가.** Release는 저장소에 쓰기 권한이 있는 사람만 만들 수 있다.
 # 포크의 PR은 이 워크플로를 실행하지 못하므로 시크릿이 포크 코드에 닿지 않는다.
 # 정식 Release(`--prerelease` 없이)는 운영에 낼 때 만드는 것이라 여기서 받지 않는다
-# (`prereleased` 형식만). 운영은 지금처럼 사람이 `deploy.sh promote`로 낸다.
+# (`prereleased` 형식만). 운영은 `deploy-prod.yml`이 정식 Release를 받아 낸다(ADR-064).
 #
 # 자격증명은 저장소가 아니라 **환경 `dev`** 에 둔다. 환경의 배포 규칙이 태그
 # `*.*.*-*`만 받게 해 두면, 다른 이벤트나 브랜치에서는 이 키를 꺼내지 못한다.

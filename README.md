@@ -223,6 +223,7 @@ tools/
     engine-data.yml     ← 교회력 엔진 ↔ 실데이터 테스트
     sync-data.yml       ← data 서브모듈 포인터 자동 갱신 (개발과 시험용 데이터, ADR-061 §7)
     deploy-dev.yml      ← pre-release를 dev.anglican.kr에 올린다 (ADR-052 §4)
+    deploy-prod.yml     ← 정식 Release를 운영에 낸다 (ADR-064)
 docs/
   architecture.md       ← 아키텍처 개요 · ADR 인덱스
   decisions/            ← 아키텍처 결정 기록 (ADR)

@@ -50,6 +50,10 @@
 - 배포 순서는 CLAUDE.md 「데이터 수정과 릴리스」에 있다. 배포 시점은 사용자가 정한다.
 - **데이터는 앱과 따로 낸다**(ADR-061). 서버 저장소의 `deploy-data.sh`가 데이터 빌드를 `/var/www/data-<커밋>`에 올리고 데이터 링크만 옮긴다. 앱 릴리스는 데이터를 담지 않고, 데이터 배포는 앱 버전과 태그를 바꾸지 않는다. 릴리스 노트의 「본문 데이터」(`changelog.py`)는 앞 정식 태그 이후 앱 저장소의 데이터 포인터가 옮겨 간 범위이고, 그 사이에 데이터만 따로 운영에 나갔을 수 있다.
 - 운영에 낼 때는 dev에서 main으로 PR을 열어 검사만 통과시키고, main을 그 커밋으로 앞당긴다(ADR-051 §3). 이 PR은 머지 단추로 머지하지 않는다. squash 머지는 main에 새 커밋을 만들어 dev와 갈라지게 한다. 태그는 main을 앞당긴 뒤 그 커밋에 단다. 그래서 태그, main, dev.anglican.kr에서 확인한 빌드의 커밋이 모두 같다.
+- **정식 Release를 내면 CI가 운영에 낸다**(ADR-064). `deploy-prod.yml`이 그 태그를 체크아웃해 서버 저장소의 `deploy.sh promote-ci`를 실행한다. 진행은 `gh run list --workflow deploy-prod.yml`로 본다.
+  - main을 앞당기기 전에 Release를 냈으면 CI가 멈춘다. main을 앞당긴 뒤 그 실행을 Re-run 한다.
+  - 새 앱이 운영에 아직 없는 데이터를 읽으면 Release를 내기 전에 `deploy-data.sh promote`로 데이터를 먼저 낸다. CI는 형식 번호만 견준다.
+  - 검증이 실패하면 새 빌드가 운영에 올라간 채다. 로그를 보고 `deploy.sh rollback prod`를 실행한다. CI를 쓸 수 없으면 그 커밋을 체크아웃한 작업 폴더에서 `deploy.sh promote`를 손으로 실행한다.
 
 ## 도구와 훅
 
@@ -70,6 +74,7 @@
   - `prose.yml`: 문장 검사. PR이 고친 줄만 보고 경고만 낸다. 필수 검사가 아니다(`tools/prose/README.md`).
   - `deploy-dev.yml`: pre-release를 내면 그 태그를 dev.anglican.kr에 올린다(ADR-052 §4). 서버 저장소의 `deploy.sh dev-ci`를 실행하고, 빌드 식별자가 태그 이름과 다르면 멈춘다. 키와 서버 주소는 GitHub 환경 `dev`의 시크릿에 있고, 서버 키는 dev 말고는 바꾸지 못한다.
     - 이 저장소는 공개라 워크플로의 실행 로그를 누구나 본다. 로그에 남기지 않을 값은 키가 아니어도 변수(`vars`)가 아니라 시크릿에 둔다. 변수는 로그에 값이 그대로 찍히고, 시크릿은 `***`로 가려진다(2026-11-29).
+  - `deploy-prod.yml`: 정식 Release를 내면 그 태그를 운영에 낸다(ADR-064). 서버 저장소의 `deploy.sh promote-ci`를 실행하고, 태그가 `X.Y.Z` 형식이 아니면 멈춘다. 키와 서버 주소는 GitHub 환경 `prod`의 시크릿에 있다. 서버 키는 운영 링크만 옮기고, 서버가 GitHub에서 main과 태그를 직접 읽어 main과 정식 태그가 가리키는 dev 빌드만 받는다.
   - `ledger.yml`: 필수 검사 「Change ledger」. dev나 main으로 가는 PR에 새 원장이 있는지 보고, 머지된 원장의 변경을 막는다. `sync/` 자동 PR은 면제한다. dev에서 main으로 가는 PR(운영 반영)은 새 원장을 요구하지 않고 머지된 원장을 고쳤는지만 본다. 원장은 작업 PR이 dev에 이미 넣었고, 데이터 자동 PR만 모아 운영에 낼 때는 새 원장이 없다.
 - Claude Code 훅(`.claude/hooks/`)
   - `typecheck-js.sh`: JS를 고친 뒤 tsc를 돌린다. 여러 파일을 고치는 도중의 오류 보고는 정상이니, 끝에서 `npm run typecheck`를 다시 본다.
