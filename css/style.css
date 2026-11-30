@@ -1071,7 +1071,6 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-size: var(--font-md);
 }
 .lect-info-marks .rite-mark { margin-top: 0; }
-.lect-info-marks .responsory-mark { margin-left: 0; }
 .lect-info-close {
   position: relative;
   flex-shrink: 0;

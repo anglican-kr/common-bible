@@ -190,11 +190,11 @@ const riteMarkClass = (mark) => (mark && RITE_MARK_SHAPE[mark] ? `rite-mark ${RI
 const OFFICE_INFO_LABEL = "아침기도와 저녁기도 안내";
 const OFFICE_INFO_TEXT = "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. 설정의 ‘아침기도와 저녁기도’에서 바꿉니다.";
 const OFFICE_INFO_LINK = "설정 열기";
-// 예식문의 ⓘ 안내에 적는 기호의 뜻(ADR-059 §2, 사용자 결정 2026-11-30). 기도서를 옮겨 적은 데이터의 안내를 따른다
+// 예식문의 ⓘ 안내에 적는 기호의 뜻(ADR-059 §2, 사용자 결정 2026-11-30). 기도서를 옮겨 적은 데이터의 안내를 따른다.
+// ◯(반절 표시)는 인도자의 ○와 같은 원으로 그려 비슷해 보이므로 적지 않는다
 const OFFICE_INFO_MARKS = /** @type {const} */ ([
   { marks: ["○"], name: "인도자" },
   { marks: ["⦿", "●"], name: "회중" },
-  { marks: ["◯"], name: "반절 표시" },
 ]);
 
 // 송영 3종 — 고른 본기도(대체안은 번호로 택1) 끝에 **1회**, 그 본기도의 `ending` 코드로(ADR-036 §3 ·
@@ -1802,12 +1802,11 @@ function buildOfficeInfo(rite = false) {
   const body = el("div", { className: "lect-info-body" });
   body.appendChild(desc);
   if (rite) {
-    // 기호는 본문과 같은 원으로 그린다(`riteMarkClass`, ◯는 `.responsory-mark`). 스크린 리더는 기호 대신 「인도자」, 「회중」을 듣고 ◯는
-    // 듣지 않으므로(ADR-059 §5) 이 설명은 숨긴다
+    // 기호는 본문과 같은 원으로 그린다(`riteMarkClass`). 스크린 리더는 기호 대신 「인도자」, 「회중」을 들으므로(ADR-059 §5) 이 설명은 숨긴다
     const legend = el("ul", { className: "lect-info-marks", "aria-hidden": "true" });
     for (const row of OFFICE_INFO_MARKS) {
       const glyphs = el("span", { className: "lect-info-mark-glyphs" });
-      for (const mark of row.marks) glyphs.appendChild(el("span", { className: mark === "◯" ? "responsory-mark" : riteMarkClass(mark) }, mark));
+      for (const mark of row.marks) glyphs.appendChild(el("span", { className: riteMarkClass(mark) }, mark));
       legend.appendChild(el("li", {}, glyphs, el("span", { className: "lect-info-mark-name" }, row.name)));
     }
     body.appendChild(legend);
