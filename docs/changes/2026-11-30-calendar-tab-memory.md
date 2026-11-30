@@ -56,3 +56,6 @@ pr: 721
 2회차(`/code-review medium --fix`, 2건)
 - 되돌림: 1회차에서 머리의 오른쪽 단추도 이번 달이면 `/calendar`로 바꿨는데, 주소를 그릴 때 정해 두므로 자정을 넘긴 뒤 누르면 독서의 달이 아니라 새 이번 달이 열렸다. 단추는 전처럼 `/calendar/YYYY-MM`이다. 탭은 누를 때 오늘을 보므로 그대로 둔다. e2e가 단추의 주소를 본다.
 - 고침: ›로 다음 날을 받는 동안 탭을 누르면 오늘 줄로 갔다. 라우트가 시작할 때 그린 날을 지웠기 때문이다. 이제 그 날을 그리지 않은 라우트가 끝날 때 지운다. 받는 동안에는 상단 바에 앞 날이 보이므로 그 날의 줄로 간다. 12월 24일에서 ›를 누르고 자료를 붙잡아 둔 채 탭을 누르는 스크립트로 `/calendar/list/2026-12-24`, 잘못된 날짜에서는 `/calendar/list`를 확인했다. 유닛 2129건, 타입 검사, e2e(`test_calendar_view.py`의 탭 시험 18건, 전례독서 둘, `test_top_bar.py`와 `test_liturgical_lazy_load.py` 57건) 통과.
+
+3회차(`/code-review medium --fix`, 1건)
+- 고침: 새 동작에 맞춘 e2e 네 건이 고정 날짜(2026년 12월, 12월 25일)를 쓰면서 실제 오늘로 돌아, 그 날이 이번 달이나 오늘이 되면(2026-12-01부터) 탭이 날짜 없는 주소로 가서 실패했다. 네 시험의 오늘을 2026-11-17로 고정했다(`test_cell_opens_the_row_of_the_day_and_the_tab_returns_there`, `test_reading_belongs_to_the_calendar_tab`, `test_calendar_tab_steps_from_another_tab_to_the_reading_its_day_and_today`, `test_desktop_header_calendar_entry_goes_where_the_tab_goes`). 탭 시험 여섯 건을 다시 돌려 통과했다.
