@@ -93,6 +93,8 @@
   --danger-strong: #a93226;
   --danger-text: #c0392b;
   --danger-border: #e6a9a4;
+  /* 예식문의 안내(기도서의 붉은 글자, ADR-059 §5). 배경과의 대비는 5.9:1이다 */
+  --rubric: #a3402c;
   /* 전례색(ADR-036 §8 · DESIGN.md §2 「전례색」) — chrome 색이 아니라 그날의 색 자체라 테마 · 스킴 ·
      다크와 무관한 고정값. 색 점으로만 쓴다(글자 색 금지). 테두리만 다크에서 밝게 적응한다. */
   --lit-white: #f7f5f0;
@@ -262,6 +264,7 @@
      표면 위 텍스트·아웃라인만 밝은 빨강으로 적응해 어두운 배경에서 가독성 확보. */
   --danger-text: #ee8888;
   --danger-border: #884444;
+  --rubric: #d4806b;   /* 배경과의 대비 5.4:1, 카드 위 5.0:1 */
   --lit-swatch-border: rgba(255, 255, 255, 0.35);
   --cal-date-bg: #2a2a48;
   --cal-today-bg: var(--accent);
@@ -980,6 +983,118 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   color: var(--text-secondary);
 }
 .lect-or + .lect-section { margin-top: var(--space-2); }
+
+/* ── 성무일과 예식문(ADR-059) ──
+   소제목마다 구역 하나다. 안의 시편, 독서, 송가는 독서 탭과 같은 부품이라 그 구역의 위아래 여백만 줄인다. */
+.lect-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+/* ⓘ 단추(§2): 그날 머리 줄의 오른쪽 끝. 누르는 자리는 44px이고, 음수 여백으로 제목 줄 높이와 오른쪽 여백을 늘리지 않는다. */
+.lect-info-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  margin: calc((var(--font-xl) * var(--leading-snug) - var(--touch-target)) / 2) calc(-1 * var(--space-3)) 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.lect-info-btn svg { width: 1.3rem; height: 1.3rem; }
+.lect-info-btn[aria-expanded="true"] { color: var(--text); }
+.lect-info-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 50%; }
+.lect-info {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+}
+.lect-info[hidden] { display: none; }
+.lect-info-desc {
+  margin: 0;
+  font-size: var(--font-xs);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+  word-break: keep-all;
+}
+.lect-info-link { color: var(--accent); text-decoration: underline; white-space: nowrap; }
+.lect-info-close {
+  position: relative;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 0 0.1em;
+  border: 0;
+  background: none;
+  color: var(--text);
+  opacity: 0.55;
+  font-size: var(--font-md);
+  line-height: 1;
+  cursor: pointer;
+}
+/* 닫기 단추의 누르는 자리를 44px로 넓힌다 */
+.lect-info-close::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  transform: translate(-50%, -50%);
+}
+@media (hover: hover) {
+  .lect-info-btn:hover { color: var(--text); }
+  .lect-info-close:hover { opacity: 0.85; }
+}
+
+.rite-section { margin: var(--space-8) 0; }
+.rite-section .lect-section,
+.rite-section .lect-or { margin: var(--space-2) 0; }
+.rite-h { margin-bottom: var(--space-2); }
+/* 안내(기도서의 붉은 글자, §5): 본문보다 작은 고딕 글씨 */
+.rite-rubric {
+  margin: var(--space-2) 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: var(--font-sm);
+  line-height: var(--leading-snug);
+  color: var(--rubric);
+  word-break: keep-all;
+}
+/* 인도자와 회중의 단락: 앞 칸에 인쇄된 기호, 뒤 칸에 인쇄된 행. 넘치는 행은 이어지는 줄을 들여 쓴다. */
+.rite-line {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr);
+  margin: 0.35em 0;
+  font-size: var(--font-md);
+  line-height: var(--leading-loose);
+}
+.rite-line--continues { margin-top: 0.9em; }
+.rite-mark {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  color: var(--theme);
+  user-select: none;
+}
+.rite-vnum { font-size: var(--font-2xs); padding-top: 0.35em; }
+.rite-row {
+  display: block;
+  padding-left: 1em;
+  text-indent: -1em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.rite-title { margin-top: var(--space-4); }
+.rite-source { font-weight: 400; color: var(--text-tertiary); }
+.rite-section .lect-collects { margin: var(--space-2) 0 0 1.6rem; }
 /* 본기도 대체안 번호 — 제목 옆 같은 줄(사용자 결정 2026-11-05). 칸은 44px이고, 음수 여백으로 제목 줄 높이를 늘리지 않는다.
    고른 번호는 --accent로 채운 원에 --bg 글자와 굵은 글씨다. */
 .lect-collect-head { align-items: center; column-gap: var(--space-1); }

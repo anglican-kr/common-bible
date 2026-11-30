@@ -318,7 +318,7 @@ function riteAnnounce(template, n, book) {
  * - 시편(`psalms`): 그날의 시편 칸. 인쇄된 송영은 따로 싣지 않고 칸에 넘겨, 화면이 시편 한 편이 끝날 때마다 싣는다.
  * - 독서(`readings`)와 송가(`canticles`): 독서 하나 뒤에 송가 하나를 번갈아 싣는다. 독서 자리의 인쇄된 글(안내, 알리는 틀, 독서 뒤에 하는 말)은
  *   독서마다 되풀이하고, 첫 안내(「성서독서는 하나 또는 둘을 할 수 있다」)는 첫 독서에만 둔다. 송가 자리의 안내(고르는 법)는 싣지 않는다.
- * - 본기도(`collect`): 인쇄된 「기도합시다」 뒤가 본기도의 자리다. 본기도를 찾으라는 안내는 싣지 않는다.
+ * - 본기도(`collect`): 인쇄된 「기도합시다」 뒤가 본기도의 자리다. 본기도를 찾으라는 안내는 조각에 실어, 그날의 본기도를 찾지 못한 화면만 보인다.
  * 그 밖의 자리에서 시편이나 송가가 이어 인쇄되어 있으면 고르는 것이다. 모두 싣고 사이에 「또는」을 둔다. 쓰는 기간이 정해진 것(`when`)은 그
  * 기간에만 싣고, 그때는 대신하는 것(`replaces`)을 뺀다. 묶음이 통째로 빠지면 바로 앞의 안내도 뺀다.
  * @param {RiteOffice} office @param {OfficePrayer} prayer @param {string} dateStr "YYYY-MM-DD"
@@ -353,15 +353,17 @@ function buildRite(office, prayer, dateStr) {
     if (section.fill === "psalms") {
       const lines = /** @type {RiteLine[]} */ (items.filter((it) => !isRiteSong(it)));
       const gloria = lines.find((it) => it.type === "text") || null;
-      out.push({ kind: "section", title: section.title, ...(psalms.length ? { ref: psalms.map((p) => p.label).join(", ") } : {}) });
+      out.push({ kind: "section", title: section.title });
       for (const it of lines) if (it !== gloria) out.push(riteLineBlock(it));
       for (const reading of psalms) out.push({ kind: "psalms", reading, gloria: gloria ? gloria.lines || [] : [] });
       continue;
     }
     out.push({ kind: "section", title: section.title });
     if (section.fill === "collect") {
-      for (const it of items) if (!isRiteSong(it) && it.type !== "rubric") out.push(riteLineBlock(it));
-      out.push({ kind: "collect" });
+      const lines = /** @type {RiteLine[]} */ (items.filter((it) => !isRiteSong(it)));
+      for (const it of lines) if (it.type !== "rubric") out.push(riteLineBlock(it));
+      const rubric = lines.find((it) => it.type === "rubric");
+      out.push({ kind: "collect", rubric: rubric ? rubric.text || (rubric.lines || []).join(" ") || null : null });
       continue;
     }
     const songs = items.filter(isRiteSong);

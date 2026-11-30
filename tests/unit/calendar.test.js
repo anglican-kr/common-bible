@@ -618,6 +618,9 @@ test("lectionaryPathOf: 전례독서 화면의 날짜 고르기 — 오늘은 �
   // 아침기도나 저녁기도 탭에서 열었으면 그날의 같은 탭이다(ADR-060 §1)
   assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", "evening"), "/lectionary/2027-05-10?office=evening");
   assert.strictEqual(ctx.lectionaryPathOf("2026-11-18", "2026-11-18", "morning"), "/lectionary?office=morning");
+  // 예식문으로 보던 탭에서 연 달력은 예식문으로 간다(ADR-059 §1). 감사성찬례 탭에는 형식이 없다
+  assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", "evening", true), "/lectionary/2027-05-10?office=evening&rite=1");
+  assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", null, true), "/lectionary/2027-05-10");
 });
 
 test("monthPathOf: 이번 달에는 날짜를 적지 않고, 다른 달은 그 달을 적는다", () => {

@@ -44,7 +44,7 @@ import {
 const { _$, clearNode, chapterLabel, isModifiedClick, focusSpotOf, restoreFocusSpot, barBottom } = window.appHelpers;
 const {
   START_PAGES, loadStartupBehavior, loadStartPage, loadReadingPosition, saveReadingPosition, loadBookOrder,
-  loadLectionaryAltShow, loadParish, loadBaptismalSaint,
+  loadLectionaryAltShow, loadParish, loadBaptismalSaint, loadOfficeBody,
 } = window.appStorage;
 const { dismissLaunchScreen } = window.appSettings;
 const { readingContext } = window;
@@ -202,6 +202,7 @@ function parsePath() {
     const track = positive("track");
     // 탭(ADR-060 §1). 없거나 다른 값이면 감사성찬례라, 이미 공유된 주소가 그대로 감사성찬례를 연다
     const office = query.get("office");
+    const officeTab = slug === null && (office === "morning" || office === "evening") ? office : null;
     // 보조 주소의 시작 날짜(ADR-044 §1). 날짜의 모양만 보고, 없는 날짜(2026-02-31)는 화면이 엔진으로 거른다
     const from = query.get("from") ?? "";
     return {
@@ -213,7 +214,9 @@ function parsePath() {
       track: track === 1 || track === 2 ? track : null,
       set: positive("set"),
       collect: positive("collect"),
-      office: slug === null && (office === "morning" || office === "evening") ? office : null,
+      office: officeTab,
+      // 예식문(ADR-059 §1). 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있을 때만이고, 없으면 독서만이다
+      ...(officeTab && query.get("rite") === "1" ? { rite: /** @type {const} */ (true) } : {}),
     };
   }
 
@@ -421,7 +424,9 @@ function isFreshLaunch() {
 }
 
 // 지금 화면을 그릴 때 읽은 설정. 동기화로 받은 값이 화면을 바꾸는지 redrawIfSyncedSettingsChanged가 이 값과 견준다.
-const drawnSettings = () => ({ altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder() });
+const drawnSettings = () => ({
+  altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder(), officeBody: loadOfficeBody(),
+});
 let _drawnWith = drawnSettings();
 
 /**
@@ -436,6 +441,8 @@ function redrawIfSyncedSettingsChanged() {
   const parishChanged = loadParish() !== _drawnWith.parish;
   const changed = here.view === "lectionary" || (here.view === "calendar" && here.mode === "list")   // 목록 줄도 전례독서 목록의 글을 싣는다
     ? loadLectionaryAltShow() !== _drawnWith.altShow || parishChanged || loadBaptismalSaint() !== _drawnWith.saint
+      // 아침기도와 저녁기도의 형식은 전례독서 화면의 탭 링크와 설정을 따라 연 탭이 쓴다(ADR-059 §1)
+      || (here.view === "lectionary" && loadOfficeBody() !== _drawnWith.officeBody)
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
     : (here.view === "search" && here.query !== "" && parishChanged)
       || ($app.querySelector(".book-list") !== null && loadBookOrder() !== _drawnWith.bookOrder);

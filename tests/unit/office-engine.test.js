@@ -356,7 +356,7 @@ const PSALM = { slot: "psalm", bookId: "lps", label: "시편 134, 135", refs: [{
 const prayerOf = (...readings) => ({ row: null, readings });
 /** 조각을 한 줄 글로: 눈으로 차례를 읽는다. */
 const brief = (blocks) => plain(blocks).map((b) => {
-  if (b.kind === "section") return `# ${b.title}${b.ref ? ` (${b.ref})` : ""}`;
+  if (b.kind === "section") return `# ${b.title}`;
   if (b.kind === "rubric") return `[${b.text}]`;
   if (b.kind === "line") return `${b.mark || ""}${b.lines[0]}`;
   if (b.kind === "title") return `## ${b.text}`;
@@ -376,7 +376,7 @@ test("buildRite: 차례는 소제목 그대로이고 그날의 시편, 독서, �
     "# 시작송가", "○주여, 우리 입을 열어주소서.", "⦿우리가 주님을 찬미하리이다.",
     "[아래의 시편 중에 하나를 선택한다.]", "## 시편 95:1-7", "<lps 95:1-7>", "⦿영광이 성부와 성자와 성령께 ◯",
     "<or>", "## 시편 100편", "<lps 100:all>", "⦿영광이 성부와 성자와 성령께 ◯",
-    "# 오늘의 시편 (시편 134, 135)", "[성시 끝마다 아래 송영을 한다.]", "<시편 칸 시편 134, 135>",
+    "# 오늘의 시편", "[성시 끝마다 아래 송영을 한다.]", "<시편 칸 시편 134, 135>",
     "# 성서독서", "[성서독서는 하나 또는 둘을 할 수 있다.]", "<1독서 에페 1:15-23>", "[독서 후 다음과 같이 말한다.]", "○주님의 말씀입니다.", "⦿하느님께 감사합니다.",
     "# 독서 후 송가", "## 즈가리야송가", "<cant 11:all>", "⦿영광이 성부와 성자와 성령께 ◯",
     "# 성서독서", "<2독서 루가 19:11-27>", "[독서 후 다음과 같이 말한다.]", "○주님의 말씀입니다.", "⦿하느님께 감사합니다.",
@@ -399,7 +399,7 @@ test("buildRite: 시편 칸은 인쇄된 송영의 행을 받아 가고, 송영�
 test("buildRite: 부활주일부터 성령강림주일까지는 초대 시편 둘과 그 안내 대신 부활송가와 그 안내만 싣는다", () => {
   const opening = (date) => {
     const out = brief(ctx.buildRite(RITE, prayerOf(PSALM), date));
-    return out.slice(out.indexOf("# 시작송가") + 3, out.indexOf("# 오늘의 시편 (시편 134, 135)"));
+    return out.slice(out.indexOf("# 시작송가") + 3, out.indexOf("# 오늘의 시편"));
   };
   const easter = ["[부활주일에서 성령강림주일까지는 아래의 송가를 사용한다.]", "## 부활송가", "<절 2>", "⦿영광이 성부와 성자와 성령께 ◯"];
   assert.deepStrictEqual(opening(EASTERTIDE), easter);
@@ -428,7 +428,8 @@ test("buildRite: 독서를 알리는 틀은 조각에 실려 가고, 송가를 �
   assert.strictEqual(blocks.find((b) => b.kind === "reading").announce, "1(2)독서는 (   )의 말씀입니다.");
   const rubrics = blocks.filter((b) => b.kind === "rubric").map((b) => b.text);
   assert.ok(!rubrics.includes("독서 후 아래의 송가 중 하나를 한다."));
-  assert.ok(!rubrics.includes("교회력에 따른 오늘의 본기도를 드린다."));
+  assert.ok(!rubrics.includes("교회력에 따른 오늘의 본기도를 드린다."), "본기도를 찾으라는 안내는 본기도의 자리에 실린다");
+  assert.strictEqual(blocks.find((b) => b.kind === "collect").rubric, "교회력에 따른 오늘의 본기도를 드린다.");
   assert.ok(!blocks.some((b) => b.kind === "line" && b.lines[0].startsWith("1(2)독서")), "틀을 기도의 줄로 싣지 않는다");
 });
 

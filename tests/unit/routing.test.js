@@ -160,6 +160,16 @@ test("parsePath: /lectionary/YYYY-MM-DD + 쿼리 네 키 파싱", () => {
   });
 });
 
+test("parsePath: 아침기도와 저녁기도 탭의 rite=1은 예식문 전체이고, 다른 값이나 감사성찬례 탭에서는 없다(ADR-059 §1)", () => {
+  assert.equal(parse("/lectionary/2026-11-26", "?office=evening&rite=1").rite, true);
+  assert.equal(parse("/lectionary", "?office=morning&rite=1").rite, true, "오늘의 주소에도 붙는다");
+  assert.equal(parse("/lectionary/2026-11-26", "?office=evening&rite=1&collect=2").collect, 2, "본기도 대체안과 함께 쓴다");
+  for (const q of ["?office=evening", "?office=evening&rite=0", "?office=evening&rite=true", "?office=evening&rite=", "?rite=1", "?office=noon&rite=1"]) {
+    assert.equal("rite" in parse("/lectionary/2026-11-26", q), false, q);
+  }
+  assert.equal("rite" in parse("/lectionary/d/advent-1-mon-B-t1-s1", "?office=morning&rite=1"), false, "보조 주소는 탭을 읽지 않는다");
+});
+
 test("parsePath: lectionary의 탭은 ?office=morning과 evening뿐이고, 없거나 다른 값이면 감사성찬례(null)다(ADR-060 §1)", () => {
   assert.equal(parse("/lectionary/2026-11-26", "?office=morning").office, "morning");
   assert.equal(parse("/lectionary/2026-11-26", "?office=evening").office, "evening");
