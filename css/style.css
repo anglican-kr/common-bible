@@ -1085,7 +1085,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   color: var(--theme);
   user-select: none;
 }
-/* 인쇄된 기호 ○(인도자), ⦿(회중), ●(회중의 응답)도 ◯와 같은 지름의 원으로 그린다(위 `.responsory-mark`의 까닭). 첫 행의 가운데에 선다 */
+/* 인쇄된 기호 ○(인도자), ⦿(회중), ●(회중의 응답)도 ◯와 같은 지름의 원으로 그린다(뒤의 `.responsory-mark`에 적은 까닭). 첫 행의 가운데에 선다 */
 .rite-mark--ring,
 .rite-mark--dot,
 .rite-mark--fill {
