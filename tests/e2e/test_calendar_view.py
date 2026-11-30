@@ -8,7 +8,7 @@
   ② 달 이동 — 이전/다음/오늘이 링크(뒤로 가기 · 주소 그대로)
   ③ 큰 화면의 칸 → 목록의 그날 줄 → 전례독서, 탭 → 그 줄(ADR-058 §1)
   ④ 칸의 이름 · 색 점 · 링크 이름(사용자 결정 2026-10-15 의 날짜 예 — 링크 이름은 칸에 보이는 이름 그대로)
-  ⑤ 탭 복원 — 다른 탭에 다녀오면 마지막 캘린더 화면, 탭을 다시 누르면 이번 달 · 수정 키 클릭은 새 탭 몫
+  ⑤ 탭 복원 — 다른 탭에 다녀오면 마지막 캘린더 화면, 독서에서 누르면 그 날, 목록에서는 오늘 줄, 월간에서는 이번 달 · 수정 키 클릭은 새 탭 몫
   ⑥ 320px 폭에서 가로 넘침 없음(1.6.0 달력의 넘침 재발 방지)
   ⑦ 잘못된 달 · 자료 실패 · 데스크톱 상단 바의 입구(탭과 같은 곳으로)
   ⑧ 달 이동 뒤 키보드 포커스가 누른 컨트롤에 남는다
@@ -150,9 +150,10 @@ def test_grid_is_six_weeks_from_sunday(desktop_context):
 # ── ③ 칸 → 전례독서 → 위 단계 ──
 
 def test_cell_opens_the_row_of_the_day_and_the_tab_returns_there(desktop_context):
-    """큰 화면의 12월 25일 칸을 누르면 목록의 그날 줄이다(ADR-058 §1). 줄을 누르면 전례독서이고, 캘린더 탭은 오늘 줄의 목록으로 간다
-    (사용자 결정 2026-11-27). 뒤로 가기는 월간이다."""
+    """큰 화면의 12월 25일 칸을 누르면 목록의 그날 줄이다(ADR-058 §1). 줄을 누르면 전례독서이고, 캘린더 탭은 마지막으로 쓴 보기(목록)의 그날
+    줄로 간다(사용자 결정 2026-11-30). 뒤로 가기는 월간이다. 오늘을 2026-11-17로 고정한다(12월 25일이 오늘이면 탭이 날짜 없는 오늘 줄로 간다)."""
     page = desktop_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open(page, "calendar/2026-12")
     _cell(page, "2026-12-25").click()
     page.wait_for_url(f"{BASE}/calendar/list/2026-12-25")
@@ -171,13 +172,15 @@ def test_cell_opens_the_row_of_the_day_and_the_tab_returns_there(desktop_context
     assert page.locator("#page-title .title-home-btn").count() == 0   # 성서 목록의 입구는 상단 바의 「성서」 탭이다(ADR-043 §3)
     assert page.get_attribute("#page-title .lect-date time", "datetime") == "2026-12-25"
     page.locator("#header-calendar").click()
-    page.wait_for_url(f"{BASE}/calendar/list")
-    page.wait_for_selector(f".cal-month:has-text('{_this_month()[1]}')")
+    page.wait_for_url(f"{BASE}/calendar/list/2026-12-25")
+    page.wait_for_selector(".cal-month:has-text('2026년 12월')")
 
 
 def test_reading_belongs_to_the_calendar_tab(mobile_context):
-    """작은 화면에서 줄을 눌러 들어간 전례독서는 캘린더 탭 소속이고, 탭은 오늘 줄의 목록으로 간다(사용자 결정 2026-11-27)."""
+    """작은 화면에서 줄을 눌러 들어간 전례독서는 캘린더 탭 소속이고, 탭은 그 독서의 날이 맨 위인 목록으로 간다(사용자 결정 2026-11-30).
+    오늘을 2026-11-17로 고정한다."""
     page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open_list(page, "calendar/list/2026-12-25")
     _press(page, 'li[data-date="2026-12-25"] a.cal-row')
     page.wait_for_url("**/lectionary/2026-12-25")
@@ -185,8 +188,8 @@ def test_reading_belongs_to_the_calendar_tab(mobile_context):
     assert page.locator("#page-title a.lect-datenav-btn[aria-label='전날']").is_visible()
     assert page.get_attribute("#tab-bar [data-tab='calendar']", "aria-current") == "page"
     page.locator("#tab-bar [data-tab='calendar']").click()
-    page.wait_for_url(f"{BASE}/calendar/list")
-    page.wait_for_selector(f".cal-month:has-text('{_this_month()[1]}')")
+    page.wait_for_url(f"{BASE}/calendar/list/2026-12-25")
+    page.wait_for_selector(".cal-month:has-text('2026년 12월')")
 
 
 # ── ④ 칸의 이름 · 색 점 · 링크 이름 ──
@@ -236,50 +239,118 @@ def test_advent_sunday_marks_the_new_liturgical_year(desktop_context):
 
 # ── ⑤ 탭 복원 ──
 
-def test_calendar_tab_always_goes_to_the_list_at_today(mobile_context):
-    """캘린더 탭은 어디서 누르든 오늘 줄이 맨 위인 목록이다(사용자 결정 2026-11-27). 줄을 눌러 연 전례독서, 다른 탭, 스크롤한 목록, 날짜를 넘긴
-    전례독서, 저장해 둔 보기가 있어도 같다. 전에는 마지막으로 본 화면이나 보기로 돌아갔다(ADR-038 §1 「검토한 대안」 A)."""
+def test_calendar_tab_steps_from_another_tab_to_the_reading_its_day_and_today(mobile_context):
+    """작은 화면(ADR-038 §1, 사용자 결정 2026-11-30). 목록의 12.24 줄에서 독서를 열고 ›로 12.25까지 옮긴 뒤 북마크 탭에 다녀오면 캘린더 탭은
+    그 독서로 돌아온다. 다시 누르면 들어가기 전의 12.24 줄이 아니라 보던 독서의 날인 12.25 줄이 맨 위인 목록이고, 한 번 더 누르면 오늘 줄이다.
+    스크롤한 목록을 두고 다른 탭에 다녀오면 그 줄로 돌아온다. 저장한 보기(2027-03-15)는 이 흐름에 끼어들지 않는다. 오늘을 2026-11-17로
+    고정한다(12월 25일이 오늘이면 탭이 날짜 없는 오늘 줄로 간다)."""
     mobile_context.add_init_script("localStorage.setItem('bible-calendar-last-view', '/calendar/list/2027-03-15');")
     page = mobile_context.new_page()
-    today = datetime.date.today().isoformat()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    today = "2026-11-17"
     tab = lambda: page.locator("#tab-bar [data-tab='calendar']").click()
 
-    def at_today():
-        page.wait_for_url(f"{BASE}/calendar/list")
-        page.wait_for_selector(f".cal-month:has-text('{_this_month()[1]}')")
+    def at_top(date):
         page.wait_for_timeout(300)
-        assert abs(_row_top_under_head(page, today)) <= 2   # 오늘 줄이 맨 위다
-        assert _row(page, today).get_attribute("aria-current") == "date"
+        assert abs(_row_top_under_head(page, date)) <= 2, date
 
-    _open_list(page, "calendar/list/2026-12-25")
-    _press(page, 'li[data-date="2026-12-25"] a.cal-row')
-    page.wait_for_url("**/lectionary/2026-12-25")
+    _open_list(page, "calendar/list/2026-12-24")
+    _press(page, 'li[data-date="2026-12-24"] a.cal-row')
+    page.wait_for_url("**/lectionary/2026-12-24")
     page.wait_for_selector(".lect-day", timeout=20_000)
-    page.locator("#page-title a.lect-datenav-btn[aria-label='다음날']").click()   # 날짜를 넘긴 전례독서
-    page.wait_for_url("**/lectionary/2026-12-26*")
-    page.wait_for_selector(".lect-day", timeout=20_000)
-    tab()
-    at_today()
-    _scroll_down_until(page, (datetime.date.today() + datetime.timedelta(days=40)).isoformat())   # 스크롤한 목록
-    tab()
-    at_today()
-    page.locator("#tab-bar [data-tab='bookmarks']").click()   # 다른 탭
+    page.locator("#page-title a.lect-datenav-btn[aria-label='다음날']").click()
+    page.wait_for_url("**/lectionary/2026-12-25*")
+    page.wait_for_selector(".lect-day:has-text('성탄 낮')", timeout=20_000)
+    reading = page.url
+    page.locator("#tab-bar [data-tab='bookmarks']").click()
     page.wait_for_url("**/bookmarks")
     tab()
-    at_today()
-
-
-def test_calendar_tab_on_the_desktop_month_also_goes_to_the_list(desktop_context):
-    """큰 화면의 월간에서 헤더의 캘린더 단추를 눌러도 오늘 줄의 목록이다(사용자 결정 2026-11-27)."""
-    page = desktop_context.new_page()
-    _open(page, "calendar/2027-03")
-    page.locator("#header-calendar").click()
+    page.wait_for_url(reading)
+    page.wait_for_selector(".lect-day:has-text('성탄 낮')", timeout=20_000)
+    tab()
+    page.wait_for_url(f"{BASE}/calendar/list/2026-12-25")
+    page.wait_for_selector(".cal-month:has-text('2026년 12월')")
+    at_top("2026-12-25")
+    tab()
     page.wait_for_url(f"{BASE}/calendar/list")
-    page.wait_for_selector(f".cal-month:has-text('{_this_month()[1]}')")
+    page.wait_for_selector(".cal-month:has-text('2026년 11월')")
+    at_top(today)
+    assert _row(page, today).get_attribute("aria-current") == "date"
+    later = "2026-12-27"   # 오늘에서 40일 뒤
+    _scroll_down_until(page, later)
+    page.wait_for_url(f"{BASE}/calendar/list/{later}")
+    page.locator("#tab-bar [data-tab='settings']").click()
+    page.wait_for_url("**/settings")
+    tab()
+    page.wait_for_url(f"{BASE}/calendar/list/{later}")
+    at_top(later)
+
+
+def test_calendar_tab_from_the_start_reading_goes_to_todays_row(mobile_context):
+    """시작 화면으로 연 오늘의 전례독서에서 탭을 누르면 오늘 줄이다. 저장해 둔 며칠 전의 자리(2027-03-15)가 아니다(사용자 결정 2026-11-30).
+    다른 탭에서는 앱을 다시 열어도 저장한 보기로 간다. 잘못된 날짜의 전례독서에서는 오늘 줄이다. 오늘을 2026-11-17로 고정한다."""
+    mobile_context.add_init_script("""
+      localStorage.setItem('bible-start-page', 'lectionary');
+      localStorage.setItem('bible-calendar-last-view', '/calendar/list/2027-03-15');
+    """)
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    today = "2026-11-17"
+    page.goto(f"{BASE}/")
+    page.wait_for_selector(".lect-day", timeout=20_000)
+    page.locator("#tab-bar [data-tab='calendar']").click()
+    page.wait_for_url(f"{BASE}/calendar/list")   # 오늘 줄의 주소에는 날짜가 없다
+    page.wait_for_selector(".cal-month:has-text('2026년 11월')")
+    page.wait_for_timeout(300)
+    assert abs(_row_top_under_head(page, today)) <= 2
+    # 앱을 다시 연다. 시작 스크립트가 저장한 보기를 다시 2027-03-15로 둔다. 전례독서는 앱을 쓰는 동안만 기억해, 다른 탭에서 누르면 저장한 보기다
+    page.goto(f"{BASE}/bookmarks")
+    page.wait_for_selector("#tab-bar [data-tab='calendar']")
+    page.locator("#tab-bar [data-tab='calendar']").click()
+    page.wait_for_url(f"{BASE}/calendar/list/2027-03-15")
+    page.wait_for_selector(".cal-month:has-text('2027년 3월')")
+    page.goto(f"{BASE}/lectionary/2026-02-31")
+    page.wait_for_selector(".empty-state-title:has-text('잘못된 날짜입니다')", timeout=20_000)
+    page.locator("#tab-bar [data-tab='calendar']").click()
+    page.wait_for_url(f"{BASE}/calendar/list")
+    page.wait_for_selector(".cal-rows", timeout=20_000)
+
+
+def test_desktop_calendar_tab_keeps_the_month_view(desktop_context):
+    """큰 화면에서 월간을 보다 다른 화면에 다녀오면 그 달이다. 그 달의 독서에서 날짜를 넘겨 다음 달로 가면 탭은 넘긴 날의 달이고(마지막으로 쓴
+    보기가 월간, 사용자 결정 2026-11-30), 월간에서 다시 누르면 이번 달이다. 이번 달의 독서에서 누르면 날짜 없는 이번 달 주소다.
+    오늘을 2026-11-17로 고정한다."""
+    page = desktop_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    _open(page, "calendar/2027-03")
+    page.evaluate("navigate('/')")
+    page.wait_for_selector(".book-list")
+    page.locator("#header-calendar").click()
+    page.wait_for_url(f"{BASE}/calendar/2027-03")
+    page.wait_for_selector(".cal-month:has-text('2027년 3월')")
+    page.evaluate("navigate('/lectionary/2026-12-31')")
+    page.wait_for_selector(".lect-day", timeout=20_000)
+    page.locator("#page-title a.lect-datenav-btn[aria-label='다음날']").click()
+    page.wait_for_url("**/lectionary/2027-01-01*")
+    page.wait_for_selector(".lect-day", timeout=20_000)
+    page.locator("#header-calendar").click()
+    page.wait_for_url(f"{BASE}/calendar/2027-01")
+    page.wait_for_selector(".cal-month:has-text('2027년 1월')")
+    page.locator("#header-calendar").click()
+    page.wait_for_url(f"{BASE}/calendar")
+    page.wait_for_selector(".cal-month:has-text('2026년 11월')")
+    page.evaluate("navigate('/lectionary/2026-11-20')")
+    page.wait_for_selector(".lect-day", timeout=20_000)
+    # 머리의 오른쪽 단추는 그린 때의 달을 적는다. 날짜 없는 주소는 자정을 넘기면 다른 달을 연다
+    assert page.get_attribute("#page-title a.title-view-btn", "href") == "/calendar/2026-11"
+    page.locator("#header-calendar").click()   # 탭은 누를 때 이번 달인지 본다
+    page.wait_for_url(f"{BASE}/calendar")
+    page.wait_for_selector(".cal-month:has-text('2026년 11월')")
+    assert page.evaluate("() => localStorage.getItem('bible-calendar-last-view')") == "/calendar"
 
 
 def test_last_calendar_view_survives_reopening_the_app(desktop_context):
-    """마지막 캘린더 보기는 앱을 다시 열어도 남는다(전례독서 머리의 오른쪽 단추가 쓴다). 전례독서 화면과 잘못된 주소는 기억하지 않는다(ADR-038 §1)."""
+    """마지막 캘린더 보기는 앱을 다시 열어도 남아, 캘린더 탭이 그리로 간다. 전례독서 화면과 잘못된 주소는 기억하지 않는다(ADR-038 §1)."""
     page = desktop_context.new_page()
     _open(page, "calendar/2027-03")
     page.evaluate("navigate('/lectionary/2027-03-21')")
@@ -289,10 +360,13 @@ def test_last_calendar_view_survives_reopening_the_app(desktop_context):
     page.goto(BASE)
     page.wait_for_selector(".book-list")
     assert page.evaluate("() => localStorage.getItem('bible-calendar-last-view')") == "/calendar/2027-03"
+    page.locator("#header-calendar").click()
+    page.wait_for_url(f"{BASE}/calendar/2027-03")
+    page.wait_for_selector(".cal-month:has-text('2027년 3월')")
 
 
 def test_modifier_click_on_calendar_tab_leaves_this_page_alone(mobile_context):
-    """⌘ · Ctrl-클릭은 새 탭 몫 — 지금 화면(북마크)은 캘린더 목록으로 옮겨 가지 않는다(PR #348 리뷰: 그전엔
+    """⌘ · Ctrl-클릭은 새 탭 몫 — 지금 화면(북마크)은 마지막 캘린더 화면으로 옮겨 가지 않는다(PR #348 리뷰: 그전엔
     preventDefault 뒤 같은 탭에서 독서 화면으로 이동해 새 탭 열기를 무시했다)."""
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2026-12-25")
@@ -390,9 +464,9 @@ def test_desktop_top_bar_has_calendar_and_bible_tabs(desktop_context):
     btn = page.locator("#header-calendar")
     assert btn.is_visible()
     assert btn.inner_text().strip() == "캘린더"
-    btn.click()   # 탭과 같이 오늘 줄의 목록으로 간다(사용자 결정 2026-11-27)
-    page.wait_for_url(f"{BASE}/calendar/list")
-    page.wait_for_selector(".cal-rows")
+    btn.click()   # 처음 여는 캘린더는 이번 달이다(ADR-038 §1)
+    page.wait_for_url(f"{BASE}/calendar")
+    page.wait_for_selector(".cal-grid")
     assert btn.get_attribute("aria-current") == "page"
     home = page.locator("#header-home")
     assert home.is_visible() and home.inner_text().strip() == "성서"
@@ -402,17 +476,29 @@ def test_desktop_top_bar_has_calendar_and_bible_tabs(desktop_context):
 
 
 def test_desktop_header_calendar_entry_goes_where_the_tab_goes(desktop_context):
-    """헤더의 캘린더 단추는 탭과 같은 곳, 곧 어디서 누르든 오늘 줄의 목록으로 간다(사용자 결정 2026-10-15, 2026-11-27)."""
+    """헤더의 캘린더 단추는 탭과 같은 곳으로 — 다른 화면에서는 마지막 캘린더 화면(독서 포함), 독서에서는 마지막으로 쓴 보기(월간)의 그 달,
+    달력에서는 이번 달(사용자 결정 2026-10-15, 2026-11-30 · PR #348 리뷰 — 그전엔 정적 href 라 늘 이번 달이었다). 오늘을 2026-11-17로
+    고정한다(2026년 12월이 이번 달이면 탭이 날짜 없는 이번 달 주소로 간다)."""
     page = desktop_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open(page, "calendar/2026-12")
     page.evaluate("navigate('/lectionary/2026-12-25')")
     page.wait_for_selector(".lect-day", timeout=20_000)
-    for start in ("/", "/lectionary/2026-12-25"):
-        page.evaluate(f"navigate('{start}')")
-        page.wait_for_selector(".book-list" if start == "/" else ".lect-day", timeout=20_000)
-        page.locator("#header-calendar").click()
-        page.wait_for_url(f"{BASE}/calendar/list")
-        page.wait_for_selector(f".cal-month:has-text('{_this_month()[1]}')")
+    page.evaluate("navigate('/')")   # 다른 화면으로(링크 이동과 같은 PUSH)
+    page.wait_for_selector(".book-list")
+    page.locator("#header-calendar").click()
+    page.wait_for_url("**/lectionary/2026-12-25")
+    page.wait_for_selector(".lect-day:has-text('성탄 낮')", timeout=20_000)
+    page.locator("#header-calendar").click()
+    page.wait_for_url(f"{BASE}/calendar/2026-12")
+    page.wait_for_selector(".cal-month:has-text('2026년 12월')")
+    # 「성서」 탭으로 성서 목록에 가고, 「캘린더」 탭을 누르면 그 달로 돌아온다
+    page.locator("#header-home").click()
+    page.wait_for_url(f"{BASE}/")
+    page.wait_for_selector(".book-list")
+    page.locator("#header-calendar").click()
+    page.wait_for_url("**/calendar/2026-12")
+    page.wait_for_selector(".cal-month:has-text('2026년 12월')")
 
 
 def test_header_calendar_entry_hidden_on_mobile(mobile_context):
@@ -1766,7 +1852,7 @@ def test_tab_does_not_reuse_the_scroll_value_of_the_list(mobile_context):
     assert len(_dates(page)) > 43   # 위쪽 줄이 늘었다
     page.locator("#tab-bar [data-tab='bookmarks']").click()
     page.wait_for_url(f"{BASE}/bookmarks")
-    page.go_back()   # 캘린더 탭은 오늘 줄로 가므로(사용자 결정 2026-11-27) 뒤로 가기로 돌아온다
+    page.locator("#tab-bar [data-tab='calendar']").click()   # 다른 탭에서 누르면 보던 줄이다(ADR-038 §1)
     page.wait_for_url(f"{BASE}/calendar/list/2026-12-15")
     page.wait_for_selector(".cal-rows")
     page.wait_for_timeout(100)
@@ -1815,7 +1901,7 @@ def test_setting_toggle_in_the_settings_tab_keeps_the_top_row(mobile_context):
     page.wait_for_url(f"{BASE}/settings")
     page.get_by_role("switch", name="대체 독서 표시").click()
     assert page.evaluate("() => localStorage.getItem('bible-lectionary-alt-show')") == "1"
-    page.go_back()   # 캘린더 탭은 오늘 줄로 가므로(사용자 결정 2026-11-27) 뒤로 가기로 돌아온다
+    page.locator("#tab-bar [data-tab='calendar']").click()   # 다른 탭에서 누르면 보던 줄이다(ADR-038 §1)
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-15")
     page.wait_for_selector(".cal-rows")
     page.wait_for_timeout(100)
@@ -1859,11 +1945,12 @@ def test_leaving_for_a_slow_screen_does_not_overwrite_its_address(mobile_context
 @pytest.mark.parametrize(("width", "saved", "destination"), [
     (320, None, "/calendar/list"),
     (390, None, "/calendar/list"),
-    (320, "/calendar/2027-03", "/calendar/list"),   # 저장한 보기가 있어도 오늘 줄이다(사용자 결정 2026-11-27)
-    (390, "/calendar/list/2027-03-15", "/calendar/list"),
+    (320, "/calendar/2027-03", "/calendar/list/2027-03-01"),
+    (390, "/calendar/list/2027-03-15", "/calendar/list/2027-03-15"),
 ])
 def test_calendar_tab_always_opens_the_list_on_small_screens(browser, width, saved, destination):
-    """작은 화면의 캘린더는 목록 하나다(ADR-058 §1). 탭은 저장한 보기와 상관없이 오늘 줄의 목록으로 간다(사용자 결정 2026-11-27)."""
+    """작은 화면의 캘린더는 목록 하나다(ADR-058 §1). 다른 탭에서 누르면 저장한 보기로 간다(ADR-038 §1). 저장한 보기가 없으면 오늘 줄이고,
+    큰 화면에서 저장한 월간이면 그 달 1일의 줄이다."""
     ctx = browser.new_context(viewport={"width": width, "height": 640}, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     if saved:

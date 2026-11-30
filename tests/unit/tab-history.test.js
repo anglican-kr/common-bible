@@ -13,6 +13,7 @@
 //   - tabOf: 첫 세그먼트 분류 — search/bookmarks/settings 각 탭, lectionary/calendar 는
 //     calendar(ADR-038 §3), 그 외(읽기 스택)는 home
 //   - 쿼리스트링·해시·선행 슬래시 변형에도 첫 세그먼트만 본다
+//   - pickCalendarTabDest: 캘린더 탭을 누르면 갈 곳(ADR-038 §1) — 다른 탭, 전례독서(화면 크기와 마지막 보기), 목록, 월간
 
 import test from "node:test";
 import assert from "node:assert";
@@ -42,7 +43,7 @@ const TABOF_BLOCK = extractBlock("TABOF");
 const ctx = { module: { exports: {} } };
 vm.createContext(ctx);
 vm.runInContext(`${TABOF_BLOCK}\nmodule.exports = { tabOf, pickCalendarTabDest, isCalendarListPath };`, ctx);
-/** @type {{ tabOf: (p: string) => string, pickCalendarTabDest: () => string }} */
+/** @type {{ tabOf: (p: string) => string, pickCalendarTabDest: (current: string, lastInTab: string, lastView: string, large: boolean, readingDate: string | null, today: string) => string, isCalendarListPath: (p: string) => boolean }} */
 const { tabOf, pickCalendarTabDest, isCalendarListPath } = ctx.module.exports;
 
 test("tabOf: 루트('/')는 home", () => {
@@ -103,8 +104,55 @@ test("tabOf: /lectionary 와 /calendar 는 calendar(ADR-038 §1 · §3 — 캘�
   assert.equal(tabOf("/lectionaryx"), "home");
 });
 
-test("pickCalendarTabDest: 어디서 누르든 오늘 줄의 목록이다(사용자 결정 2026-11-27)", () => {
-  assert.equal(pickCalendarTabDest(), "/calendar/list");
+// ADR-038 §1(사용자 결정 2026-11-30). 인자는 지금 경로, 이 탭의 마지막 화면, 마지막 캘린더 보기, 큰 화면인가, 전례독서가 그린 날, 오늘이다
+const TODAY = "2026-11-30";
+test("pickCalendarTabDest: 다른 탭에서는 이 탭의 마지막 화면(전례독서 포함)", () => {
+  for (const here of ["/", "/john/3", "/search?q=사랑", "/bookmarks", "/settings"]) {
+    for (const large of [false, true]) {
+      assert.equal(pickCalendarTabDest(here, "/lectionary/2026-12-25?office=morning", "/calendar/list/2026-12-20", large, null, TODAY),
+        "/lectionary/2026-12-25?office=morning", here);
+      assert.equal(pickCalendarTabDest(here, "/calendar/list/2026-12-20", "/calendar/list/2026-12-20", large, null, TODAY), "/calendar/list/2026-12-20", here);
+    }
+  }
+});
+
+test("pickCalendarTabDest: 작은 화면의 전례독서에서는 보던 독서의 날이 맨 위인 목록", () => {
+  // 목록의 12월 20일 줄에서 24일 독서를 열고 ›로 25일까지 옮겼다. 들어가기 전의 자리(20일)가 아니라 25일이다
+  assert.equal(pickCalendarTabDest("/lectionary/2026-12-25", "/lectionary/2026-12-25", "/calendar/list/2026-12-20", false, "2026-12-25", TODAY),
+    "/calendar/list/2026-12-25");
+  // 탭과 형식이 붙은 주소도 그린 날이다. 오늘의 줄에는 날짜를 적지 않는다(calendar.js `listPathOf`)
+  assert.equal(pickCalendarTabDest("/lectionary/2026-12-25?office=evening&rite=1", "/x", "/calendar/list", false, "2026-12-25", TODAY),
+    "/calendar/list/2026-12-25");
+  assert.equal(pickCalendarTabDest("/lectionary", "/lectionary", "/calendar/list/2027-03-01", false, TODAY, TODAY), "/calendar/list");
+  assert.equal(pickCalendarTabDest("/lectionary/2026-11-30", "/x", "/calendar/list/2027-03-01", false, TODAY, TODAY), "/calendar/list");
+  // 작은 화면에는 월간이 없다. 저장한 보기가 없거나(`/calendar`) 큰 화면에서 쓴 월간이어도 목록이다
+  for (const lastView of ["/calendar", "/calendar/2026-10"]) {
+    assert.equal(pickCalendarTabDest("/lectionary/2026-12-25", "/x", lastView, false, "2026-12-25", TODAY), "/calendar/list/2026-12-25", lastView);
+  }
+});
+
+test("pickCalendarTabDest: 큰 화면의 전례독서에서는 마지막으로 쓴 보기의 그날", () => {
+  assert.equal(pickCalendarTabDest("/lectionary/2026-12-25", "/x", "/calendar/list/2026-12-20", true, "2026-12-25", TODAY), "/calendar/list/2026-12-25");
+  assert.equal(pickCalendarTabDest("/lectionary/2026-12-25", "/x", "/calendar/2026-10", true, "2026-12-25", TODAY), "/calendar/2026-12");
+  assert.equal(pickCalendarTabDest("/lectionary/2026-12-25", "/x", "/calendar", true, "2026-12-25", TODAY), "/calendar/2026-12");
+  // 이번 달에는 날짜를 적지 않는다(calendar.js `monthPathOf`). 그 주소가 마지막 보기로 저장되어 다음 달에도 그때의 이번 달을 연다
+  assert.equal(pickCalendarTabDest("/lectionary/2026-11-17", "/x", "/calendar/2026-10", true, "2026-11-17", TODAY), "/calendar");
+  assert.equal(pickCalendarTabDest("/lectionary/2026-11-30", "/x", "/calendar/list/2026-12-20", true, TODAY, TODAY), "/calendar/list");
+});
+
+test("pickCalendarTabDest: 그리지 못한 전례독서(잘못된 날짜)에서는 오늘", () => {
+  assert.equal(pickCalendarTabDest("/lectionary/2026-02-31", "/lectionary/2026-02-31", "/calendar/list/2026-12-20", false, null, TODAY), "/calendar/list");
+  assert.equal(pickCalendarTabDest("/lectionary/2026-02-31", "/x", "/calendar/list/2026-12-20", true, null, TODAY), "/calendar/list");
+  assert.equal(pickCalendarTabDest("/lectionary/2026-02-31", "/x", "/calendar/2026-10", true, null, TODAY), "/calendar");
+});
+
+test("pickCalendarTabDest: 목록에서는 오늘 줄, 월간에서는 이번 달", () => {
+  for (const here of ["/calendar/list", "/calendar/list/2027-03-01"]) {
+    for (const large of [false, true]) assert.equal(pickCalendarTabDest(here, here, here, large, null, TODAY), "/calendar/list", here);
+  }
+  for (const here of ["/calendar", "/calendar/2027-03"]) assert.equal(pickCalendarTabDest(here, here, here, true, null, TODAY), "/calendar", here);
+  // 앞 화면에서 남은 날(전례독서의 날)은 캘린더 보기에서 쓰지 않는다
+  assert.equal(pickCalendarTabDest("/calendar/list/2027-03-01", "/x", "/x", false, "2026-12-25", TODAY), "/calendar/list");
 });
 
 test("isCalendarListPath: 목록 주소만 맞다", () => {

@@ -2749,6 +2749,9 @@ function commitOffice(o, tabs, chapters, rite) {
   if (fromTop && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
   // 받지 못했으면 안 된 것도 함께 읽힌다. 제목만 들리면 성공한 화면과 귀로 구별되지 않는다(views.js `commitFailure`와 같다)
   announce(`${dateLabel(o.date)} — ${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}${failure ? ` — ${failure}` : ""}`);
+  // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, tab-history.js `pickCalendarTabDest`). 화면을 다 그린 뒤에 적는다. 그리다 던지면 실패
+  // 화면이라 오늘이고, 크기가 바뀌어 상단 바만 다시 그릴 때(`commitTitleDateNav`)는 이 라우트가 그린 것으로 치지 않는다
+  window.tabHistory?.rememberReadingDate(o.date);
 }
 
 /**
@@ -2978,6 +2981,9 @@ async function renderLectionaryView(parsed) {
   // 고른 감사성찬례 탭은 이 화면의 주소다. 다시 눌러도 고른 전례일과 독서 세트, 트랙이 그대로이고 방문 기록이 늘지 않는다(코드 리뷰 2026-11-30)
   commit(model, lectionaryTabs(base, null, location.pathname + search, loadOfficeBody() === "rite"), chapters);
   if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);
+  // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다). 주소를 고쳐 쓴 뒤에 적는다. WebKit은 기록 예산을 넘기면
+  // `replaceState`에서 던져 실패 화면이 되는데, 그 앞에서 적으면 실패 화면에서도 이 날로 간다
+  window.tabHistory?.rememberReadingDate(model.date);
   // 문서 제목도 머리처럼 고른 전례일의 이름이다(2026-11-04, buildHeader). 다만 소속교회의 축성일과 세례명 줄이면 「전례독서」뿐이다. 문서 제목은
   // Google Analytics의 방문 기록(`page_title`)으로 나가므로 교회 이름과 세례명을 싣지 않는다(ADR-041 §8)
   if (model.privateSelection) return PAGE_TITLE;
