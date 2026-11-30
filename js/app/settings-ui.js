@@ -854,16 +854,16 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         else announce(result);
       },
     }));
-    // 아침기도와 저녁기도 탭을 여는 형식(ADR-059 §1, 사용자 결정 2026-11-30). 데스크톱 팝오버가 전례독서 화면 위에 열렸으면 그 화면의 탭 링크와
+    // 아침기도와 저녁기도 탭을 여는 형식(ADR-059 §1, 사용자 결정 2026-11-30). 설정의 이름은 「성무일과」다. 데스크톱 팝오버가 전례독서 화면 위에 열렸으면 그 화면의 탭 링크와
     // 설정을 따라 연 탭이 바뀌므로 다시 그린다(대체 독서 표시와 같다)
     lectionarySection.appendChild(makeSegmentRow({
-      labelText: "아침기도와 저녁기도",
+      labelText: "성무일과",
       value: loadOfficeBody(),
       options: Object.entries(OFFICE_BODIES).map(([value, { label }]) => [value, label]),
       onChange: (value) => {
         const officeBody = /** @type {OfficeBody} */ (value);
         saveOfficeBody(officeBody);
-        const result = `아침기도와 저녁기도는 ${OFFICE_BODIES[officeBody].label}`;
+        const result = `성무일과는 ${OFFICE_BODIES[officeBody].label}`;
         if (parsePath().view === "lectionary") redrawThenAnnounce(result);
         else announce(result);
       },

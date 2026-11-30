@@ -188,7 +188,7 @@ const RITE_MARK_SHAPE = { "○": "rite-mark--ring", "⦿": "rite-mark--dot", "�
 const riteMarkClass = (mark) => (mark && RITE_MARK_SHAPE[mark] ? `rite-mark ${RITE_MARK_SHAPE[mark]}` : "rite-mark");
 // 두 탭의 ⓘ 단추가 여는 안내(§2, 사용자 결정 2026-11-30)
 const OFFICE_INFO_LABEL = "아침기도와 저녁기도 안내";
-const OFFICE_INFO_TEXT = "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. 설정의 ‘아침기도와 저녁기도’에서 바꿉니다.";
+const OFFICE_INFO_TEXT = "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. 설정의 ‘성무일과’에서 바꿉니다.";
 const OFFICE_INFO_LINK = "설정 열기";
 // 예식문의 ⓘ 안내에 적는 기호의 뜻(ADR-059 §2, 사용자 결정 2026-11-30). 기도서를 옮겨 적은 데이터의 안내를 따른다.
 // ◯(반절 표시)는 인도자의 ○와 같은 원으로 그려 비슷해 보이므로 적지 않는다. 기호 앞에 무엇의 설명인지 알리는 문장을 둔다

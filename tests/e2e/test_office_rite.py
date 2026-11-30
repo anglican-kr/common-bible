@@ -3,7 +3,7 @@
 성무일과 엔진(js/app/office-engine.js `buildRite`)이 조립한 예식문을 전례독서 화면(js/app/lectionary.js)이 어떻게 그리는지,
 설정과 주소가 형식을 어떻게 정하는지 본다. 유닛이 보지 못하는 것들이다.
 
-  ① 설정 「아침기도와 저녁기도」와 탭의 링크
+  ① 설정 「성무일과」와 탭의 링크
   ② 주소의 rite=1이 형식을 정하고, 날짜 이동과 「오늘」과 달력이 형식을 이어 간다
   ③ 설정을 따라 연 탭은 설정을 바꾸면 따라가고, 받은 링크는 그대로다
   ④ 예식문의 차례와 그날의 시편, 독서, 송가, 본기도. 초대 시편 칩, 부활절기, 전야, 셋째 독서
@@ -54,20 +54,20 @@ def _set_body(page, body):
 # ── ① 설정과 탭의 링크 ──
 
 def test_setting_row_saves_the_body_and_tab_links_follow_it(mobile_context):
-    """설정의 전례독서 섹션에 「아침기도와 저녁기도」가 있고 처음에는 「독서만」이다. 「예식문 전체」를 고르면 저장하고 알리며, 감사성찬례 탭에서
+    """설정의 전례독서 섹션에 「성무일과」가 있고 처음에는 「독서만」이다. 「예식문 전체」를 고르면 저장하고 알리며, 감사성찬례 탭에서
     아침기도와 저녁기도 탭의 링크가 예식문 주소가 된다(ADR-059 §1)."""
     page = mobile_context.new_page()
     _open(page, DAY)
     assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning", f"/{DAY}?office=evening"]
     page.goto(f"{BASE}/settings")
     page.wait_for_selector(".settings-view")
-    group = page.get_by_role("group", name="아침기도와 저녁기도")
+    group = page.get_by_role("group", name="성무일과")
     assert group.locator("button").all_inner_texts() == ["독서만", "예식문 전체"]
     assert group.locator("button[aria-pressed='true']").inner_text() == "독서만"
     page.evaluate(RECORD_ANNOUNCEMENTS)
     group.get_by_role("button", name="예식문 전체").click()
     assert page.evaluate(f"() => localStorage.getItem('{OFFICE_BODY_KEY}')") == "rite"
-    page.wait_for_function("() => window.__said.includes('아침기도와 저녁기도는 예식문 전체')")
+    page.wait_for_function("() => window.__said.includes('성무일과는 예식문 전체')")
     _open(page, DAY)
     assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning&rite=1", f"/{DAY}?office=evening&rite=1"]
     press_center(page, "#lect-tabs-slot .lect-tab[href$='office=evening&rite=1']")
@@ -120,14 +120,14 @@ def test_tab_opened_by_the_setting_follows_a_changed_setting(mobile_context):
     press_center(page, ".lect-info-btn")
     press_center(page, ".lect-info-link")
     page.wait_for_url(f"{BASE}/settings")
-    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="예식문 전체").click()
+    page.get_by_role("group", name="성무일과").get_by_role("button", name="예식문 전체").click()
     page.go_back()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _here(page) == f"/{EVENING_RITE}"
     # 다시 「독서만」으로 바꾸고 뒤로 오면 독서만으로 돌아간다
     page.go_forward()
     page.wait_for_selector(".settings-view")
-    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="독서만").click()
+    page.get_by_role("group", name="성무일과").get_by_role("button", name="독서만").click()
     page.go_back()
     page.wait_for_function("() => !document.querySelector('.rite-section') && document.querySelector('.lect-reading .verse')")
     assert _here(page) == f"/{DAY}?office=evening"
@@ -147,20 +147,20 @@ def test_received_link_keeps_its_body_when_the_setting_changes(mobile_context):
     _open_rite(page, EVENING_RITE)   # 설정은 「독서만」
     page.goto(f"{BASE}/settings")
     page.wait_for_selector(".settings-view")
-    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="예식문 전체").click()
-    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="독서만").click()
+    page.get_by_role("group", name="성무일과").get_by_role("button", name="예식문 전체").click()
+    page.get_by_role("group", name="성무일과").get_by_role("button", name="독서만").click()
     page.go_back()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _here(page) == f"/{EVENING_RITE}"
     # 설정이 그 형식과 같아진 채 다시 그려도 받은 링크는 설정을 따라 연 탭이 되지 않는다. 설정을 다시 바꿔도 그대로다
     page.go_forward()
     page.wait_for_selector(".settings-view")
-    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="예식문 전체").click()
+    page.get_by_role("group", name="성무일과").get_by_role("button", name="예식문 전체").click()
     page.go_back()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     page.go_forward()
     page.wait_for_selector(".settings-view")
-    page.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="독서만").click()
+    page.get_by_role("group", name="성무일과").get_by_role("button", name="독서만").click()
     page.go_back()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _here(page) == f"/{EVENING_RITE}"
@@ -176,7 +176,7 @@ def test_settings_link_opens_the_popover_in_place_on_a_large_screen(desktop_cont
     pop = page.locator(".settings-popover")
     pop.wait_for(state="visible")
     assert _here(page) == f"/{DAY}?office=evening"
-    pop.get_by_role("group", name="아침기도와 저녁기도").get_by_role("button", name="예식문 전체").click()
+    pop.get_by_role("group", name="성무일과").get_by_role("button", name="예식문 전체").click()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _here(page) == f"/{EVENING_RITE}"
 
@@ -507,7 +507,7 @@ def test_info_button_opens_and_closes_the_note(mobile_context):
         assert btn.get_attribute("aria-expanded") == "true"
         assert page.inner_text(".lect-info-desc") == (
             "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. "
-            "설정의 ‘아침기도와 저녁기도’에서 바꿉니다. 설정 열기")
+            "설정의 ‘성무일과’에서 바꿉니다. 설정 열기")
         press_center(page, ".lect-info-close")
         assert page.locator(".lect-info").is_hidden()
         assert page.evaluate("() => document.activeElement.classList.contains('lect-info-btn')")
