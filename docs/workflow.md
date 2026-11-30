@@ -53,7 +53,7 @@
 - **정식 Release를 내면 CI가 운영에 낸다**(ADR-064). `deploy-prod.yml`이 그 태그를 체크아웃해 서버 저장소의 `deploy.sh promote-ci`를 실행한다. 진행은 `gh run list --workflow deploy-prod.yml`로 본다.
   - main을 앞당기기 전에 Release를 냈으면 CI가 멈춘다. main을 앞당긴 뒤 그 실행을 Re-run 한다.
   - 새 앱이 운영에 아직 없는 데이터를 읽으면 Release를 내기 전에 `deploy-data.sh promote`로 데이터를 먼저 낸다. CI는 형식 번호만 견준다.
-  - 검증이 실패하면 새 빌드가 운영에 올라간 채다. 로그를 보고 `deploy.sh rollback prod`를 실행한다. CI를 쓸 수 없으면 그 커밋을 체크아웃한 작업 폴더에서 `deploy.sh promote`를 손으로 실행한다.
+  - 검증이 실패하면 새 빌드가 운영에 올라간 채다. 로그를 보고 `deploy.sh rollback prod`를 실행한다. 되돌린 뒤에는 그 실행을 Re-run 하지 않는다. main, 태그, dev가 그대로라 되돌린 빌드를 다시 낸다. CI를 쓸 수 없으면 그 커밋을 체크아웃한 작업 폴더에서 `deploy.sh promote`를 손으로 실행한다.
 
 ## 도구와 훅
 
