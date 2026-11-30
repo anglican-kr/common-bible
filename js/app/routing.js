@@ -206,6 +206,7 @@ function parsePath() {
     // 보조 주소의 시작 날짜(ADR-044 §1). 날짜의 모양만 보고, 없는 날짜(2026-02-31)는 화면이 엔진으로 거른다
     const from = query.get("from") ?? "";
     const rite = officeTab !== null && query.get("rite") === "1";
+    const canticles = rite && query.get("canticles") === "1";
     const invitatory = rite ? positive("invitatory") : null;
     return {
       view: "lectionary",
@@ -219,6 +220,8 @@ function parsePath() {
       office: officeTab,
       // 예식문(ADR-059 §1). 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있을 때만이고, 없으면 독서만이다
       ...(rite ? { rite: /** @type {const} */ (true) } : {}),
+      // 요일별 송가(ADR-059 §1, §3). 예식문 주소에 `canticles=1`이 있을 때만이다
+      ...(canticles ? { canticles: /** @type {const} */ (true) } : {}),
       // 예식문의 초대 시편(ADR-059 §3). 고른 시편의 차례이고, 예식문이 아니면 읽지 않는다
       ...(invitatory !== null ? { invitatory } : {}),
     };

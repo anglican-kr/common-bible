@@ -76,6 +76,11 @@ export type StartPage = "bible" | "lectionary";
 export type OfficeBody = "readings" | "rite";
 /** 예식문의 독서 후 송가(ADR-059 §1, §3). 인쇄된 짝이거나 송가 배정표의 요일별 송가다. */
 export type OfficeCanticles = "printed" | "weekly";
+/**
+ * 아침기도와 저녁기도 탭이 보이는 형식(ADR-059 §1). 독서만, 예식문(인쇄된 송가), 요일별 송가의 예식문이다. 주소는 차례로 쿼리 없음,
+ * `rite=1`, `rite=1&canticles=1`이고, 설정을 따라 연 방문 기록에는 그때의 값을 적는다(`history.state.officeBody`).
+ */
+export type OfficeForm = "readings" | "rite" | "weekly";
 
 export type SettingKey =
   | "fontSize"
@@ -681,6 +686,8 @@ export interface LectionaryRoute {
   office?: "morning" | "evening" | null;
   /** 예식문(ADR-059 §1): 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있으면 그 탭이 예식문 전체다. 없으면 독서만이라 칸이 없다. */
   rite?: true;
+  /** 요일별 송가(ADR-059 §1, §3): 예식문 주소에 `canticles=1`이 있으면 독서 후 송가가 송가 배정표를 따른다. 예식문 주소에만 있다. */
+  canticles?: true;
   /** 예식문의 초대 시편(ADR-059 §3): `?invitatory=N`은 아침기도 시작송가의 칩에서 고른 시편의 차례(1부터)다. 예식문 주소에만 있다. */
   invitatory?: number;
 }

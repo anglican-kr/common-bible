@@ -337,10 +337,11 @@ function listPathOf(date, today) {
  * @param {string} date  "YYYY-MM-DD"
  * @param {string} today  "YYYY-MM-DD"
  * @param {"morning" | "evening" | null} [office]
- * @param {boolean} [rite]  그 탭을 예식문으로 보고 있었는가. 보던 형식을 이어 간다(ADR-059 §1)
+ * @param {import("../types.js").OfficeForm} [form]  그 탭의 형식. 보던 형식을 이어 간다(ADR-059 §1). 쿼리는 lectionary.js `officeQuery`와 같다
  */
-function lectionaryPathOf(date, today, office = null, rite = false) {
-  return `${date === today ? "/lectionary" : `/lectionary/${date}`}${office ? `?office=${office}${rite ? "&rite=1" : ""}` : ""}`;
+function lectionaryPathOf(date, today, office = null, form = "readings") {
+  const query = office ? `?office=${office}${form === "readings" ? "" : "&rite=1"}${form === "weekly" ? "&canticles=1" : ""}` : "";
+  return `${date === today ? "/lectionary" : `/lectionary/${date}`}${query}`;
 }
 
 /**
@@ -923,9 +924,9 @@ function buildPickerDay(c, m, today, view) {
   // 전례독서의 아침기도, 저녁기도 탭에서 연 달력은 그날의 같은 탭으로, 보던 형식으로 간다(ADR-060 §1, ADR-059 §1)
   const here = view === "lectionary" ? window.parsePath?.() : null;
   const office = here && here.view === "lectionary" ? here.office ?? null : null;
-  const rite = !!(here && here.view === "lectionary" && here.rite);
+  const form = here && here.view === "lectionary" && here.rite ? (here.canticles ? "weekly" : "rite") : "readings";
   const a = el("a", {
-    className: cls.join(" "), href: view === "lectionary" ? lectionaryPathOf(c.date, today, office, rite) : listPathOf(c.date, today), "aria-label": label,
+    className: cls.join(" "), href: view === "lectionary" ? lectionaryPathOf(c.date, today, office, form) : listPathOf(c.date, today), "aria-label": label,
     "data-date": c.date, "data-focus-key": DATE_PICKER_FOCUS_KEY,
   });
   if (c.isCurrent) a.setAttribute("aria-current", "true");
