@@ -38,6 +38,10 @@ on:
       - '.github/workflows/engine-data.yml'
   workflow_dispatch:
 
+# 실행의 토큰은 /meta 요청에만 쓴다(아래 「data 서브모듈을 배포 키로 클론」). 저장소를 읽는 권한만 준다.
+permissions:
+  contents: read
+
 jobs:
   engine-data:
     name: 엔진 ↔ 실데이터
