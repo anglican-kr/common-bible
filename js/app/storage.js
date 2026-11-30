@@ -280,7 +280,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
-   * 「아침기도와 저녁기도」 설정의 값마다 단추에 보일 이름(ADR-059 §1, 사용자 결정 2026-11-30).
+   * 「성무일과」 설정의 값마다 단추에 보일 이름(ADR-059 §1, 사용자 결정 2026-11-30).
    * @type {Record<OfficeBody, { label: string }>}
    */
   const OFFICE_BODIES = {

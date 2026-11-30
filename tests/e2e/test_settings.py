@@ -50,9 +50,9 @@ def test_popover_has_labeled_sections_in_order(browser):
         lectionary = pop.locator(".settings-section", has=page.locator("h2", has_text="전례독서"))
         assert lectionary.get_by_role("switch", name="대체 독서 표시").is_checked() is False
         assert lectionary.get_by_label("소속교회", exact=True).count() == 1
-        # 대체 독서 표시, 아침기도와 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1)
-        assert lectionary.locator(".settings-label").all_inner_texts() == ["대체 독서 표시", "아침기도와 저녁기도", "소속교회", "세례명"]
-        office = lectionary.get_by_role("group", name="아침기도와 저녁기도")
+        # 대체 독서 표시, 성무일과, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1)
+        assert lectionary.locator(".settings-label").all_inner_texts() == ["대체 독서 표시", "성무일과", "소속교회", "세례명"]
+        office = lectionary.get_by_role("group", name="성무일과")
         assert office.locator("button[aria-pressed='true']").inner_text() == "독서만"
         appearance = pop.locator(".settings-section", has=page.locator("h2", has_text="모양"))
         assert appearance.get_by_role("button", name="글자 크게").count() == 1
@@ -134,8 +134,8 @@ SEGMENT_WIDTHS = """(root) => [...document.querySelector(root).querySelectorAll(
 
 
 def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
-    """시작 화면, 아침기도와 저녁기도, 글자 크기, 테마의 묶음은 폭과 오른쪽 끝이 같고, 단추는 묶음 안에서 폭이 같다. 글자를 키워도 같다.
-    「아침기도와 저녁기도」는 이름이 길어 묶음이 다음 줄로 내려가도 오른쪽 끝에 붙는다."""
+    """시작 화면, 성무일과, 글자 크기, 테마의 묶음은 폭과 오른쪽 끝이 같고, 단추는 묶음 안에서 폭이 같다. 글자를 키워도 같다.
+    320px에서 글자를 키우면 네 묶음이 모두 다음 줄로 내려가는데, 그래도 오른쪽 끝에 붙는다."""
     for root, options, font in (
         (".settings-popover", {}, 18),
         (".settings-view", {"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}, 18),
