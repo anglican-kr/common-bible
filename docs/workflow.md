@@ -54,7 +54,7 @@
   - main을 앞당기기 전에 Release를 만들었으면 CI가 멈춘다. main을 앞당긴 뒤 그 실행을 Re-run 한다.
   - 운영에 나가지 못한 Release는 dev에 다음 빌드를 올리기 전에 고쳐 Re-run 하거나, Release와 태그를 지운다. 그 빌드 폴더가 dev 배포로 정리되면 두 키가 함께 샐 때 그 이름으로 다른 내용을 배포할 수 있다(ADR-064 §2).
   - 버전 태그(`*.*.*`, pre-release 태그 포함)는 저장소 규칙 `version-tags-admin-only`로 관리자만 만들고 옮기고 지운다(2026-11-30).
-  - 새 앱이 운영에 아직 없는 데이터를 읽으면 Release를 만들기 전에 `deploy-data.sh promote`로 데이터를 먼저 배포한다. CI는 형식 번호만 견준다.
+  - 새 앱이 운영에 아직 없는 데이터를 읽으면 Release를 만들기 전에 `deploy-data.sh promote`로 데이터를 먼저 배포한다. CI는 형식 번호만 비교한다.
   - 검증이 실패하면 새 빌드가 운영에 올라간 채다. 로그를 보고 `deploy.sh rollback prod`를 실행한다. 되돌린 뒤에는 그 실행을 Re-run 하지 않는다. main, 태그, dev가 그대로라 되돌린 빌드를 다시 배포한다. CI를 쓸 수 없으면 그 커밋을 체크아웃한 작업 폴더에서 `deploy.sh promote`를 손으로 실행한다.
 
 ## 도구와 훅
