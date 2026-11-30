@@ -1,4 +1,5 @@
 ---
+pr: 711
 date: 2026-11-30
 branch: style/office-marks
 title: "style: 계응 표지와 예식문 기호를 같은 크기의 원으로"
