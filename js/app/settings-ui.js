@@ -51,8 +51,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // request waits for the next press: a touch grants user activation on pointerup, not pointerdown (HTML
   // 「activation-triggering input event」), so both are listened to. The browser releases the lock as the page hides.
   // Capture listeners on the document see every use, even one a control stops from bubbling, and scroll events,
-  // which do not bubble. Uses are recorded while the setting is 끔 too, so a time set from another tab counts from
-  // this tab's last use.
+  // which do not bubble. Once the setting has been on in this tab, uses are recorded while it is 끔 too, so a time set
+  // from another tab counts from this tab's last use; a tab that has never had it on starts counting when it is set.
   /**
    * @param {{ wakeLock?: WakeLock }} nav
    * @param {Pick<Document, "visibilityState" | "addEventListener">} doc
