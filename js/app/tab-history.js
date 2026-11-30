@@ -104,10 +104,13 @@ window.tabHistory = (() => {
   // 다음 onRouteEnd 에서 스크롤을 복원할지(POP/탭 전환만 true). requestRestore() 가
   // popstate 핸들러와 탭 전환 직전에 세우고, onRouteEnd 가 소비한다(1회성).
   let restoreNext = false;
-  // 지금 전례독서 화면이 그린 날("YYYY-MM-DD"). 거기서 캘린더 탭을 누르면 그날로 간다(ADR-038 §1). 라우트가 시작할 때 지워, 그리지
-  // 못한 화면(잘못된 날짜, 전례독서 자료를 받지 못함)에는 앞 화면의 날이 남지 않는다. 성무일과 탭은 표를 받지 못해도 상단 바를 그려 그날이다.
+  // 지금 보이는 전례독서 화면이 그린 날("YYYY-MM-DD"). 거기서 캘린더 탭을 누르면 그날로 간다(ADR-038 §1). 다음 화면을 받는 동안에는 앞
+  // 화면이 그대로 보이므로 그 날을 둔다. 라우트가 끝날 때 그 라우트가 그리지 않았으면 지워, 그리지 못한 화면(잘못된 날짜, 전례독서 자료를
+  // 받지 못함)에서는 오늘이다. 성무일과 탭은 표를 받지 못해도 상단 바를 그려 그날이다.
   /** @type {string | null} */
   let readingDate = null;
+  // 이번 라우트가 전례독서의 상단 바를 그렸는가(`rememberReadingDate`). `onRouteStart`가 내리고 `onRouteEnd`가 본다
+  let readingDrawn = false;
 
   // 다음 라우트에서 저장된 스크롤을 복원하도록 요청. 뒤로/앞으로(popstate)와 탭 전환
   // (다른 탭→홈·캘린더·검색·북마크·설정)에서만 호출 — 일반 링크 이동(PUSH)은 호출하지 않아
@@ -125,7 +128,7 @@ window.tabHistory = (() => {
   // 스크롤 값으로 위치를 되살릴 수 없어 저장하지 않는다. 뷰가 주소의 날짜 줄로 둔다(ADR-038 §1).
   function onRouteStart() {
     if (!isCalendarListPath(currentPath)) scrollMemory.set(currentPath, window.scrollY || 0);
-    readingDate = null;
+    readingDrawn = false;
   }
 
   // route()가 새 경로 렌더를 마친 직후 호출(중복/리다이렉트는 route의 시퀀스 검사가
@@ -136,6 +139,7 @@ window.tabHistory = (() => {
     const path = fullPath();
     currentPath = path;
     lastPathForTab[tabOf(path)] = path;
+    if (!readingDrawn) readingDate = null;
     const doRestore = restoreNext;
     restoreNext = false; // 1회성 소비
     if (!doRestore) return;
@@ -187,6 +191,7 @@ window.tabHistory = (() => {
    */
   function rememberReadingDate(date) {
     readingDate = date;
+    readingDrawn = true;
   }
 
   /** @returns {string} 캘린더 탭을 누르면 갈 곳(ADR-038 §1, `pickCalendarTabDest`). */
