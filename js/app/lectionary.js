@@ -181,6 +181,11 @@ const RITE_LOAD_FAILURE = "예식문을 불러오지 못했습니다";
 // 인쇄된 기호(○, ⦿, ●)는 스크린 리더에 숨기고 누구의 말인지를 읽힌다(§5)
 /** @type {Record<"leader" | "people", string>} */
 const RITE_ROLE = { leader: "인도자", people: "회중" };
+// 인쇄된 기호마다 CSS가 그리는 원의 모양. 글꼴마다 크기가 달라 글자로 그리지 않는다(css/style.css `.rite-mark--ring`)
+/** @type {Record<string, string>} */
+const RITE_MARK_SHAPE = { "○": "rite-mark--ring", "⦿": "rite-mark--dot", "●": "rite-mark--fill" };
+/** @param {string | null} mark @returns {string} */
+const riteMarkClass = (mark) => (mark && RITE_MARK_SHAPE[mark] ? `rite-mark ${RITE_MARK_SHAPE[mark]}` : "rite-mark");
 // 두 탭의 ⓘ 단추가 여는 안내(§2, 사용자 결정 2026-11-30)
 const OFFICE_INFO_LABEL = "아침기도와 저녁기도 안내";
 const OFFICE_INFO_TEXT = "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. 설정의 ‘아침기도와 저녁기도’에서 바꿉니다.";
@@ -2002,7 +2007,7 @@ function gloriaCopyText(box) {
 function buildGloria(printed = null) {
   const box = el("div", { className: printed && printed.mark ? "lect-gloria rite-gloria" : "lect-gloria", lang: "ko", role: "group", "aria-label": "영광송" });
   if (printed && printed.mark) {
-    box.appendChild(el("span", { className: "rite-mark", "aria-hidden": "true" }, printed.mark));
+    box.appendChild(el("span", { className: riteMarkClass(printed.mark), "aria-hidden": "true" }, printed.mark));
     if (printed.role) box.appendChild(el("span", { className: "sr-only rite-role" }, `${RITE_ROLE[printed.role]}: `));
   }
   const v = el("span", { className: "lect-gloria-line" }, GLORIA.versicle);
@@ -2546,7 +2551,7 @@ function startsFromTop(date, tab, rite = false) {
  */
 function buildRiteLine(b) {
   const p = el("p", { className: b.continues ? "rite-line rite-line--continues" : "rite-line" });
-  p.appendChild(el("span", { className: "rite-mark", "aria-hidden": "true" }, b.mark || ""));
+  p.appendChild(el("span", { className: riteMarkClass(b.mark), "aria-hidden": "true" }, b.mark || ""));
   const text = el("span", { className: "rite-text" });
   // 화면에 없는 글이라 복사한 글에도 넣지 않는다(`.rite-role`의 `user-select: none`, 생략할 수 있는 절의 `lect-optional-sr`와 같다)
   if (b.role && !b.continues) text.appendChild(el("span", { className: "sr-only rite-role" }, `${RITE_ROLE[b.role]}: `));

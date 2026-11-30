@@ -1085,6 +1085,28 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   color: var(--theme);
   user-select: none;
 }
+/* 인쇄된 기호 ○(인도자), ⦿(회중), ●(회중의 응답)도 ◯와 같은 지름의 원으로 그린다(뒤의 `.responsory-mark`에 적은 까닭). 첫 행의 가운데에 선다 */
+.rite-mark--ring,
+.rite-mark--dot,
+.rite-mark--fill {
+  justify-self: start;
+  align-self: start;
+  box-sizing: border-box;
+  width: var(--mark-size);
+  height: var(--mark-size);
+  margin-top: calc((var(--leading-loose) * 1em - var(--mark-size)) / 2);
+  border: var(--mark-stroke) solid var(--theme);
+  border-radius: 50%;
+  overflow: hidden;
+  color: transparent;
+  font-size: inherit;
+  line-height: var(--mark-size);
+}
+.rite-mark--dot { background: radial-gradient(circle, var(--theme) 0 26%, transparent 29%); }
+.rite-mark--fill { background: var(--theme); }
+/* Printing leaves backgrounds out by default (Chrome and Safari), which would print ⦿ and ● as rings like ○ */
+.rite-mark--dot,
+.rite-mark--fill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .rite-vnum { font-size: var(--font-2xs); padding-top: 0.35em; }
 .rite-row {
   display: block;
@@ -4969,12 +4991,38 @@ mark.search-highlight--cut-start {
 /* 응답 반행(.verse-response): 회중이 받는 줄. 선창과 같은 색이고, 선창 끝의 ◯ 가
    경계를 보인다(사용자 결정 2026-11-03 — 그전엔 --text-secondary로 흐리게 했다). */
 
-/* 선창 끝의 계응 표지. 글자와 붙지 않게 앞 여백만 준다. */
+/* 선창 끝의 계응 표지 ◯. 글자와 붙지 않게 앞 여백만 준다.
+   ◯, ○, ⦿, ●는 글꼴마다 크기가 달라(아이폰에서는 셋이 모두 다른 글꼴로 그려진다, 사용자 보고 2026-11-30) 글자로 그리지 않고
+   CSS로 같은 지름의 원을 그린다. 글자는 DOM에 남겨(투명) 복사한 글에 ◯가 남는다(사용자 결정 2026-10-13). */
+:root {
+  --mark-size: 0.7em;     /* 원의 지름. 한글 글자 몸통과 비슷한 높이다 */
+  --mark-stroke: 0.085em; /* 원의 선 굵기 */
+}
 .responsory-mark {
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  color: var(--theme);
-  margin-left: 0.25em;
+  display: inline-block;
+  box-sizing: border-box;
+  width: var(--mark-size);
+  height: var(--mark-size);
+  margin-left: 0.3em;   /* 그린 원에는 글자의 옆 여백이 없어 글자로 그릴 때(0.25em)보다 조금 띄운다 */
+  border: var(--mark-stroke) solid var(--theme);
+  border-radius: 50%;
+  overflow: hidden;
+  color: transparent;
+  font-size: inherit;
+  /* 투명한 글자를 원의 가운데에 둔다. 글자의 자리(복사, 선택, 줄을 재는 시험)가 그 줄의 글자와 같은 높이다 */
+  line-height: var(--mark-size);
+  text-indent: 0;
+  vertical-align: -0.02em;
   user-select: none;
+}
+/* Forced colors (Windows high contrast) would turn the transparent glyph visible over the ring, drop the gradient that
+   tells ⦿ from ○ and paint ● with the page colour, so these drawn marks opt out and draw in the text's system colour
+   (--theme stays the app theme's colour, which can be dark on a dark high-contrast page). */
+@media (forced-colors: active) {
+  .responsory-mark,
+  .rite-mark--ring,
+  .rite-mark--dot,
+  .rite-mark--fill { forced-color-adjust: none; --theme: CanvasText; }
 }
 
 /* ◯ and the last letter before it stay on one line (helpers.js holdResponsoryMarks, ADR-053 §2). */

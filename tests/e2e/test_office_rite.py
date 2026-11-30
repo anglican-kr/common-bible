@@ -198,11 +198,14 @@ def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
     # 시편 뒤 송영도 인쇄된 대로 ⦿(회중)를 줄 앞에 보이고 스크린 리더에는 「회중:」을 읽힌다(ADR-059 §5, 151, 164쪽)
     assert psalms.locator(".lect-gloria > .rite-mark").all_inner_texts() == ["⦿", "⦿"]
     assert psalms.locator(".lect-gloria > .rite-role").all_text_contents() == ["회중: ", "회중: "]
-    # 기호는 첫 행과 같은 줄의 앞 칸에 선다
-    mark, line = psalms.locator(".lect-gloria").first.evaluate(
-        "g => [g.querySelector('.rite-mark').getBoundingClientRect(), g.querySelector('.lect-gloria-line').getBoundingClientRect()]"
-        ".map(r => ({ top: r.top, left: r.left, right: r.right }))")
-    assert abs(mark["top"] - line["top"]) < 4 and mark["right"] <= line["left"] + 1
+    # 기호는 첫 행의 가운데 높이에, 그 앞 칸에 선다. 원의 크기는 줄 끝의 ◯와 같다(글꼴에 맡기지 않고 CSS로 그린다)
+    facts = psalms.locator(".lect-gloria").first.evaluate("""g => {
+      const m = g.querySelector('.rite-mark').getBoundingClientRect(), l = g.querySelector('.lect-gloria-line');
+      const lr = l.getBoundingClientRect(), o = g.querySelector('.responsory-mark').getBoundingClientRect();
+      return { markMid: m.top + m.height / 2, lineMid: lr.top + parseFloat(getComputedStyle(l).lineHeight) / 2,
+               markRight: m.right, lineLeft: lr.left, mark: [m.width, m.height], circle: [o.width, o.height] }; }""")
+    assert abs(facts["markMid"] - facts["lineMid"]) < 2 and facts["markRight"] <= facts["lineLeft"] + 1, facts
+    assert facts["mark"] == facts["circle"], facts
     assert psalms.locator(".lect-ref").inner_text() == "시편 134, 135"
     leads = page.eval_on_selector_all(".rite-line .rite-row", "els => els.map(e => e.textContent).filter(t => /독서는/.test(t))")
     assert leads == ["1독서는 에페소인들에게 보낸 편지의 말씀입니다.", "2독서는 루가의 복음서의 말씀입니다."]
