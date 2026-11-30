@@ -1,13 +1,13 @@
 name: Deploy prod
 
-# 정식 Release를 내면 그 태그의 빌드를 bible.anglican.kr에 낸다(ADR-064). 하는 일은
+# 정식 Release를 만들면 그 태그의 빌드를 bible.anglican.kr에 배포한다(ADR-064). 하는 일은
 # 서버 저장소의 `deploy.sh promote`와 같고, 여기서는 그 CI 형식인 `deploy.sh promote-ci`를
 # 실행한다. 순서는 main을 그 커밋으로 앞당긴 뒤 정식 태그(`X.Y.Z`)와 Release를 만드는
-# 것이다(ADR-051 §3). main을 앞당기기 전에 Release를 냈으면 이 실행이 멈추고, 앞당긴 뒤
+# 것이다(ADR-051 §3). main을 앞당기기 전에 Release를 만들었으면 이 실행이 멈추고, 앞당긴 뒤
 # Re-run 한다.
 #
-# **무엇을 받는가.** `released`는 정식 Release를 낼 때와 pre-release를 정식으로 바꿀 때
-# 온다. 뒤의 경우 태그가 `X.Y.Z-<앱 커밋>`이라 첫 단계에서 멈춘다. 초안(draft)은 낼 때까지
+# **무엇을 받는가.** `released`는 정식 Release를 만들 때와 pre-release를 정식으로 바꿀 때
+# 온다. 뒤의 경우 태그가 `X.Y.Z-<앱 커밋>`이라 첫 단계에서 멈춘다. 초안(draft)은 공개할 때까지
 # 오지 않는다. 버전 태그(`*.*.*`)는 저장소 규칙 `version-tags-admin-only`로 관리자만 만들고
 # 옮기고 지운다(ADR-064 §2). 포크의 PR은 이 워크플로를 실행하지 못한다.
 #
@@ -15,7 +15,7 @@ name: Deploy prod
 # 보낸다. seoul의 `bible-prod-promote`가 GitHub에서 main과 태그를 직접 읽어 그 커밋인지,
 # /var/www/dev가 그 빌드인지, 폴더의 파일이 목록과 같은지 보고 /var/www/bible만 옮긴다.
 # 그래서 키가 새어도 main과 정식 태그가 이미 가리키고 dev에 올라가 있는 빌드 말고는
-# 운영에 낼 수 없다.
+# 운영에 배포할 수 없다.
 #
 # 자격증명은 **환경 `prod`** 에 둔다. 환경의 배포 규칙은 태그(`*.*.*`)만 받는다. pre-release
 # 태그(`X.Y.Z-<앱 커밋>`)도 이 패턴에 맞으므로, 정식 태그인지는 첫 단계가 본다.
@@ -27,7 +27,7 @@ name: Deploy prod
 #
 # 실패하면 운영에는 앞 빌드가 남거나(옮기기 전 실패), 새 빌드가 올라간 채 검증만 실패한다.
 # 뒤의 경우 로그를 보고 사람이 `deploy.sh rollback prod`를 실행한다. 되돌린 뒤에는 이 실행을
-# Re-run 하지 않는다. main, 태그, dev가 그대로라 되돌린 빌드를 다시 낸다. CI를 쓸 수 없으면
+# Re-run 하지 않는다. main, 태그, dev가 그대로라 되돌린 빌드를 다시 배포한다. CI를 쓸 수 없으면
 # 그 커밋을 체크아웃한 폴더에서 `deploy.sh promote`를 손으로 실행한다. Re-run은 태그가
 # 가리키는 커밋의 워크플로를 실행하므로, 이 파일을 고친 내용은 이미 만든 태그에 적용되지
 # 않는다.
@@ -46,7 +46,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: bible.anglican.kr에 내기
+    name: bible.anglican.kr에 배포
     runs-on: ubuntu-latest
     environment:
       name: prod
@@ -108,7 +108,7 @@ jobs:
           SSHCFG
 
       # 앱 빌드에는 데이터가 없어(ADR-061 §1) 데이터 서브모듈을 받지 않는다. deploy.sh가
-      # 운영이 이 앱이 읽는 형식의 데이터를 내고 있는지 본다.
+      # 운영에 이 앱이 읽는 형식의 데이터가 배포되어 있는지 본다.
       - name: 서버 저장소 받기
         run: git clone -q --depth 1 git@github-server:anglican-kr/common-bible-server.git common-bible-server
 

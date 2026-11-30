@@ -477,7 +477,7 @@ python scripts/release.py patch                       # 또는 minor / major / X
 ~/projects/common-bible-server/scripts/prerelease.sh <초안>  # 태그 + pre-release → CI deploy-dev.yml이 dev에 올림
 ~/projects/common-bible-server/scripts/deploy.sh dev      # /var/www/bible-{ver}-{sha} 생성 + /var/www/dev 교체 (pre-release 없는 배포)
 ~/projects/common-bible-server/scripts/deploy.sh prod     # 동일하게 생성 + /var/www/bible 교체 (확인 프롬프트)
-~/projects/common-bible-server/scripts/deploy.sh promote  # /var/www/bible -> readlink(/var/www/dev), 재빌드 X (보통은 정식 Release를 내면 CI deploy-prod.yml이 promote-ci로 한다, ADR-064)
+~/projects/common-bible-server/scripts/deploy.sh promote  # /var/www/bible -> readlink(/var/www/dev), 재빌드 X (보통은 정식 Release를 만들면 CI deploy-prod.yml이 promote-ci로 한다, ADR-064)
 ~/projects/common-bible-server/scripts/deploy.sh rollback dev|prod  # -previous와 swap (reversible)
 
 # 3. 데이터 배포 (앱과 따로, ADR-061. $DATA_ROOT는 common-bible-data 클론)
@@ -492,7 +492,7 @@ python scripts/release.py patch                       # 또는 minor / major / X
 
 링크를 교체하거나 `promote`, `rollback`을 실행한 직후마다 자동 검증 11종이 실행된다. 검증은 `/version.json`의 버전과 빌드 식별자 일치(식별자가 없는 옛 빌드는 버전만), `/sw.js`의 200과 Content-Type, `/index.html`의 200과 ETag, `/data/books.json`, `/sw-version.js`, 매니페스트 2종, 교회력 묶음 하나와 전례독서 묶음 하나(`lectionary/sanctoral.json`, `lectionary/eucharist-readings.json`), 크기 목록(`bible-sizes.json`), 성시 색인(`search-lit.json`)의 200이다. 실패하면 수동 롤백 안내를 출력한다. zip 파일에 넣을 경로는 `scripts/deploy-manifest.txt`가 정하고, 목록의 항목이 없으면 `build-deploy.sh`가 멈춘다. 목록에 없는 새 경로는 검사되지 않으므로 앱 디렉터리를 더하면 목록도 고친다. 데이터 디렉터리를 더하면 서버 저장소의 `data-deploy-manifest.txt`를 고친다. 보호 심볼릭 링크 4개(`dev`, `bible`, `dev-previous`, `bible-previous`)와 `BUILD_RETENTION`(기본 3)개를 넘는 옛 빌드 디렉터리는 자동으로, 또는 확인한 뒤 정리한다. 자세한 흐름은 `common-bible-server/scripts/deploy.sh`의 헤더 주석에 있다.
 
-릴리스 순서의 기준은 `CLAUDE.md` 「데이터 수정과 릴리스」의 「앱」이다. `release.py patch`는 버전 커밋까지만 만들고, 그 커밋은 릴리스 PR로 dev에 들어간다(원장이 릴리스 노트 초안이다). dev의 그 커밋에 `prerelease.sh`로 pre-release를 만들면 CI가 dev에 올리고(ADR-052 §4), 확인한 뒤 main을 그 커밋으로 앞당기고 정식 태그와 GitHub Release를 만들면 CI `deploy-prod.yml`이 운영에 낸다(ADR-051 §3, ADR-064). 변경 목록은 `scripts/changelog.py`가 만든다(`--generate-notes`를 대신한다).
+릴리스 순서의 기준은 `CLAUDE.md` 「데이터 수정과 릴리스」의 「앱」이다. `release.py patch`는 버전 커밋까지만 만들고, 그 커밋은 릴리스 PR로 dev에 들어간다(원장이 릴리스 노트 초안이다). dev의 그 커밋에 `prerelease.sh`로 pre-release를 만들면 CI가 dev에 올리고(ADR-052 §4), 확인한 뒤 main을 그 커밋으로 앞당기고 정식 태그와 GitHub Release를 만들면 CI `deploy-prod.yml`이 운영에 배포한다(ADR-051 §3, ADR-064). 변경 목록은 `scripts/changelog.py`가 만든다(`--generate-notes`를 대신한다).
 
 업데이트 토스트 흐름:
 
@@ -608,10 +608,10 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [058](decisions/058-calendar-list-only.md) | 캘린더 목록의 줄마다 그날의 감사성찬례와 성무일과의 장절을 적고 각각 그 독서 화면으로 간다. 작은 화면의 캘린더는 목록 하나이고 월간 달력은 상단 바에서 내려온다. 큰 화면은 월간과 목록을 그대로 두고 월간 칸을 누르면 목록의 그날 줄로 간다(ADR-038 §1, §2, §3, §3-1의 일부를 대체. 구현 중. §2는 ADR-060이 대체) |
 | [059](decisions/059-daily-office-rite.md) | 아침기도와 저녁기도의 예식문은 따로 된 화면 없이 전례독서 화면의 두 탭에 보인다. 설정의 「아침기도와 저녁기도」가 탭을 여는 형식(「독서만」, 「예식문 전체」)을 정하고 기본은 독서만이다. 예식문은 주소에 `rite=1`이 있어 링크가 형식을 전한다. 그날의 시편, 독서, 송가, 본기도를 기도서의 차례에 넣고, 전일과 전야의 줄을 쓰는 저녁에만 다음 날 축일의 본기도를 쓴다 |
 | [060](decisions/060-lectionary-tabs-week-list.md) | 전례독서 화면의 상단 바 둘째 줄에 감사성찬례, 아침기도, 저녁기도 탭을 두고 처음 여는 탭은 감사성찬례다. 캘린더 목록은 주일마다 주간 라벨을 두고 날마다 링크 하나인 줄에 전례색 막대와 세 독서의 장절을 적는다(ADR-057 §1, §2와 ADR-058 §2를 대체. 구현 완료 2026-11-29) |
-| [061](decisions/061-separate-app-and-data-deploys.md) | 데이터를 앱 빌드와 따로 서버의 데이터 폴더(`/var/www/data-<커밋>`)에 올리고 링크 `data-dev`와 `data-prod`로 두 사이트의 데이터를 정한다. 데이터는 `data-version.json`의 형식 번호를, 앱은 `version.json`의 `data_formats`를 밝히고, 배포 스크립트가 둘이 맞을 때만 올린다. 데이터는 CI가 dev에 올리고 사람이 `deploy-data.sh promote`로 운영에 낸다(ADR-052 §5를 대체. 구현 중) |
-| [062](decisions/062-small-top-bar-title-start.md) | 작은 화면의 상단 바는 제목을 왼쪽에, 단추를 오른쪽에 둔다. 캘린더와 전례독서는 ‹ › 「오늘」 월간 달력 단추가 오른쪽이고, 내려온 달력의 머리는 상단 바에 들어간다. 날짜는 「2027년 1월 2일」, 「오늘」은 날짜를 넣은 달력 아이콘이다. 장 고르기는 상단 바 아래로 내려오는 판이다(ADR-038 §2, ADR-058 §3의 일부를 대체. 구현 중) |
+| [061](decisions/061-separate-app-and-data-deploys.md) | 데이터를 앱 빌드와 따로 서버의 데이터 폴더(`/var/www/data-<커밋>`)에 올리고 링크 `data-dev`와 `data-prod`로 두 사이트의 데이터를 정한다. 데이터는 `data-version.json`의 형식 번호를, 앱은 `version.json`의 `data_formats`를 밝히고, 배포 스크립트가 둘이 맞을 때만 올린다. 데이터는 CI가 dev에 올리고 사람이 `deploy-data.sh promote`로 운영에 낸다(ADR-052 §5를 대체) |
+| [062](decisions/062-small-top-bar-title-start.md) | 작은 화면의 상단 바는 제목을 왼쪽에, 단추를 오른쪽에 둔다. 캘린더와 전례독서는 ‹ › 「오늘」 월간 달력 단추가 오른쪽이고, 내려온 달력의 머리는 상단 바에 들어간다. 날짜는 「2027년 1월 2일」, 「오늘」은 날짜를 넣은 달력 아이콘이다. 장 고르기는 상단 바 아래로 내려오는 판이다(ADR-038 §2, ADR-058 §3의 일부를 대체) |
 | [063](decisions/063-build-ids-everywhere-and-data-version.md) | 설정 맨 아래의 버전 줄은 dev와 운영 모두 「공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052」다. 데이터 버전은 데이터 커밋의 한국 시간 날짜다. `data-version.json`은 네트워크에서 먼저 받고, 데이터만 낸 업데이트는 알리지 않는다. 앱은 시작할 때 데이터 형식을 확인해 읽지 못하면 새 앱으로 바꾼다(ADR-052 §3을 대체) |
-| [064](decisions/064-release-deploys-prod.md) | 정식 Release(`X.Y.Z`)를 내면 CI `deploy-prod.yml`이 그 태그의 dev 빌드를 운영에 낸다. 하는 일은 `deploy.sh promote`와 같다. 운영용 키는 seoul의 수신 스크립트 하나만 실행하고, 그 스크립트가 GitHub에서 main과 태그를 직접 읽어 main과 정식 태그가 가리키고 dev에 올라가 있는 빌드만 받는다. 데이터 promote와 되돌리기는 사람이 한다(ADR-052 §4의 「운영 배포는 사람이 한다」를 대체. 구현 중) |
+| [064](decisions/064-release-deploys-prod.md) | 정식 Release(`X.Y.Z`)를 만들면 CI `deploy-prod.yml`이 그 태그의 dev 빌드를 운영에 배포한다. 하는 일은 `deploy.sh promote`와 같다. 운영용 키는 seoul의 수신 스크립트 하나만 실행하고, 그 스크립트가 GitHub에서 main과 태그를 직접 읽어 main과 정식 태그가 가리키고 dev에 올라가 있는 빌드만 받는다. 데이터 promote와 되돌리기는 사람이 한다(ADR-052 §4의 「운영 배포는 사람이 한다」를 대체) |
 
 026은 main에 없다. 1.6.0 노트와 캘린더 설계는 개발을 멈춘 `release/1.6.0` 브랜치에만 있다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL)은 그 저장소의 `docs/decisions/`에 있다.
 
