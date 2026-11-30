@@ -1,4 +1,5 @@
 ---
+pr: 720
 date: 2026-11-30
 branch: fix/ci-meta-token
 title: "fix: CI가 GitHub 호스트 키를 받을 때 토큰을 붙이기"
