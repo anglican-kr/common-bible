@@ -1092,11 +1092,12 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   color: var(--rubric);
   word-break: keep-all;
 }
-/* 인도자와 회중의 단락: 앞 칸에 인쇄된 기호, 뒤 칸에 인쇄된 행. 행의 들여쓰기는 `.rite-row`에 있다. */
+/* 인도자와 회중의 단락: 앞 칸에 인쇄된 기호, 뒤 칸에 인쇄된 행. 행의 들여쓰기는 `.rite-row`에 있다.
+   단락 사이를 따로 띄우지 않아 시편의 절과 같은 간격이다(사용자 요청 2026-11-30, ADR-059 §5) */
 .rite-line {
   display: grid;
   grid-template-columns: var(--rite-gutter) minmax(0, 1fr);
-  margin: 0.35em 0;
+  margin: 0;
   font-size: var(--font-md);
   line-height: var(--leading-loose);
 }

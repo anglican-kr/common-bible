@@ -308,6 +308,22 @@ def test_psalm_and_canticle_text_starts_where_the_rite_lines_start(browser):
             ctx.close()
 
 
+def test_responsory_lines_are_spaced_like_psalm_lines(mobile_context):
+    """인도자와 회중의 단락(시작송가의 계응 등)은 시편의 행과 같은 간격이다. 시편의 절 사이처럼 단락 사이를 따로 띄우지 않는다
+    (사용자 요청 2026-11-30, ADR-059 §5)."""
+    page = mobile_context.new_page()
+    _open_rite(page, f"{DAY}?office=morning&rite=1")
+    facts = page.evaluate("""() => {
+      const opening = document.querySelector('.rite-section');
+      const tops = [...opening.querySelectorAll(':scope > .rite-line')].slice(0, 6).map((e) => e.getBoundingClientRect().top);
+      const verses = [...opening.querySelectorAll('.verse.verse-poetry')].slice(0, 2).map((e) => e.getBoundingClientRect());
+      return { gaps: tops.slice(1).map((t, i) => t - tops[i]), verseGap: verses[1].top - verses[0].bottom,
+               lh: parseFloat(getComputedStyle(opening.querySelector('.verse.verse-poetry')).lineHeight) };
+    }""")
+    assert len(facts["gaps"]) == 5 and all(abs(g - facts["lh"]) < 1 for g in facts["gaps"]), facts
+    assert abs(facts["verseGap"]) < 1, facts
+
+
 def test_easter_morning_uses_the_easter_canticle_instead_of_the_invitatory(mobile_context):
     """부활주일부터 성령강림주일까지 아침기도는 초대 시편 둘 대신 부활송가이고 칩이 없다. 받은 주소의 `invitatory`는 주소에서 뺀다.
     그 밖에는 시편 95편과 100편의 제목 칩을 두고 고른 하나만 싣는다. 처음에는 95편이다(ADR-059 §3)."""
