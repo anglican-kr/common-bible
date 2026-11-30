@@ -1,4 +1,5 @@
 ---
+pr: 712
 date: 2026-11-30
 branch: style/rite-psalm-indent
 title: "style: 예식문의 시편과 송가 본문을 다른 단락과 같은 자리에서"
