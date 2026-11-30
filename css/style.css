@@ -2644,6 +2644,8 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   flex-basis: 100%;
 }
 .keep-awake-range {
+  /* Where the filled part of the track ends: the thumb's centre at this stop. --keep-awake-at (0..1) is set by script. */
+  --keep-awake-fill: calc(var(--keep-awake-thumb) / 2 + (100% - var(--keep-awake-thumb)) * var(--keep-awake-at, 0));
   -webkit-appearance: none;
   appearance: none;
   display: block;
@@ -2656,12 +2658,17 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 .keep-awake-range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
-  background: var(--switch-off-track);
+  background: linear-gradient(to right, var(--accent) var(--keep-awake-fill), var(--switch-off-track) var(--keep-awake-fill));
 }
 .keep-awake-range::-moz-range-track {
   height: 4px;
   border-radius: 2px;
   background: var(--switch-off-track);
+}
+.keep-awake-range::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 .keep-awake-range::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -2669,7 +2676,9 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   width: var(--keep-awake-thumb);
   height: var(--keep-awake-thumb);
   margin-top: calc((4px - var(--keep-awake-thumb)) / 2);
-  border: 0;
+  box-sizing: border-box;
+  /* The border, not the white, sets the thumb off a white card: 3:1 against the background (WCAG 2.1 1.4.11). */
+  border: 2px solid var(--accent);
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
@@ -2677,7 +2686,8 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 .keep-awake-range::-moz-range-thumb {
   width: var(--keep-awake-thumb);
   height: var(--keep-awake-thumb);
-  border: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);

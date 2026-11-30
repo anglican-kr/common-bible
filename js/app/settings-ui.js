@@ -64,6 +64,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     /** @type {number | null} */
     let timer = null;
     let pending = false;
+    let retry = false;  // a use came in while a request was pending
     let listening = false;
     /** @type {WakeLockSentinel | null} */
     let sentinel = null;
@@ -79,8 +80,12 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     function acquire() {
       // A lock the browser released whose 「release」 event has not run yet still counts as gone.
       if (sentinel?.released) sentinel = null;
-      if (!wakeLock || !supported || !limit || sentinel || pending || doc.visibilityState !== "visible" || idle()) return;
+      if (!wakeLock || !supported || !limit || sentinel || doc.visibilityState !== "visible" || idle()) return;
+      // A use while a request is out (a touch's pointerup after its pointerdown asked without user activation) asks
+      // again if that request is refused, so the activation the pointerup brings is not lost.
+      if (pending) { retry = true; return; }
       pending = true;
+      retry = false;
       /** @type {Promise<WakeLockSentinel>} */
       let req;
       try { req = wakeLock.request("screen"); } catch { pending = false; return; }
@@ -90,7 +95,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         if (!limit || idle()) { s.release().catch(() => {}); return; }
         sentinel = s;
         s.addEventListener("release", () => { if (sentinel === s) sentinel = null; });
-      }, () => { pending = false; });
+      }, () => {
+        pending = false;
+        if (retry) { retry = false; acquire(); }
+      });
     }
 
     // One timer at a time: when it fires early (a use came in between) it re-arms for the rest of the time.
@@ -590,6 +598,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     input.value = String(index);
     input.dataset.stop = String(index);
     input.setAttribute("aria-valuetext", text);
+    input.style.setProperty("--keep-awake-at", String(index / (KEEP_AWAKE_STOPS.length - 1)));
     const value = input.closest(".keep-awake-row")?.querySelector(".keep-awake-value");
     if (value) value.textContent = text;
   }

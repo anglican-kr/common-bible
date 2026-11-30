@@ -227,6 +227,23 @@ test("거절되면 다음에 화면을 누를 때(pointerup) 다시 요청하고
   }
 });
 
+test("요청하는 동안 손을 떼고(pointerup) 그 요청이 거절되면 바로 다시 요청한다, 받으면 다시 요청하지 않는다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const doc = makeDoc();
+  const k = createKeepAwake(nav, doc, makeClock());
+  k.apply(30);
+  tap(doc);
+  assert.equal(requests.length, 1);
+  requests[0].deny();
+  await settle();
+  assert.equal(requests.length, 2);
+  tap(doc);
+  requests[1].grant();
+  await settle();
+  assert.equal(requests.length, 2);
+});
+
 test("끔을 고른 뒤에는 화면이 다시 보여도, 눌러도 요청하지 않는다", async () => {
   const createKeepAwake = loadCreateKeepAwake();
   const { nav, requests } = makeNav();

@@ -1611,6 +1611,8 @@ def test_keep_awake_slider_stops_save_request_release_and_vibrate(browser):
         assert _vibrations(page) == 6          # 끝에서 한 번 더 눌러도 눈금이 바뀌지 않아 진동하지 않는다
         assert _ls(page, "bible-keep-awake-minutes") == "120"
         assert _wake_log(page) == ["request:screen"]
+        # 고른 구간의 트랙을 강조색으로 채우는 끝(0은 끔, 1은 2시간)
+        assert slider.evaluate("(i) => i.style.getPropertyValue('--keep-awake-at')") == "1"
         pop.get_by_role("button", name="글자 크게").click()
         assert _shown_value(page, root) == ("2시간", "2시간")
         assert _wake_log(page) == ["request:screen"]
