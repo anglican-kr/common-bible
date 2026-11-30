@@ -26,8 +26,8 @@ pr: 723
 
 ## 검증
 
-- 유닛: `node --test tests/unit/*.test.js` → 2146 통과(저장 +4, `settings-ui.test.js` +17). `npm run typecheck` 오류 0. 처음 표시 구간을 만들 때 타입 오류를 일부러 넣어 검사가 그 구간을 보는지 확인했다.
-- e2e: `test_settings.py` 63건(새 시험 8건 포함)과 `test_a11y_axe.py`, `test_a11y_keyboard.py`, `test_drive_sync.py`를 합쳐 118건 통과. 처음에는 ⓘ 누르는 영역 시험(`test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers_nothing_else`)이 실패했다. 슬라이더를 라벨 줄에 바짝 붙였더니 ⓘ 단추의 넓힌 누르는 영역이 슬라이더를 덮었다. 두 줄 사이를 8px로 두어 통과했다. 이 시험은 새 ⓘ 단추도 재므로, 라벨 줄에 컨트롤이 없는 행이라는 기대값만 더했다.
+- 유닛: `node --test tests/unit/*.test.js` → 2151 통과(저장 +4, `settings-ui.test.js` +22). `npm run typecheck` 오류 0. 처음 표시 구간을 만들 때 타입 오류를 일부러 넣어 검사가 그 구간을 보는지 확인했다.
+- e2e: `test_settings.py` 63건(새 시험 8건 포함. 4회차 뒤 64건)과 `test_a11y_axe.py`, `test_a11y_keyboard.py`, `test_drive_sync.py`를 합쳐 118건 통과. 처음에는 ⓘ 누르는 영역 시험(`test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers_nothing_else`)이 실패했다. 슬라이더를 라벨 줄에 바짝 붙였더니 ⓘ 단추의 넓힌 누르는 영역이 슬라이더를 덮었다. 두 줄 사이를 8px로 두어 통과했다. 이 시험은 새 ⓘ 단추도 재므로, 라벨 줄에 컨트롤이 없는 행이라는 기대값만 더했다.
 - 화면 켜 두기 처리의 변이 검사: 시간이 지난 뒤 늦게 받은 잠금 풀기, 다시 보일 때 시간 새로 세기, 사용 뒤 타이머 다시 맞추기를 하나씩 되돌리면 그 시험이 실패한다.
 - 헤드리스 Chromium이 실제 요청을 거절함을 확인했다(`NotAllowedError: Wake Lock permission request denied`). 그래서 e2e는 가짜 `navigator.wakeLock`과 `navigator.vibrate`로 요청, 해제, 진동의 차례를 보고, 시간이 지나는 것은 Playwright의 시계로 앞당긴다.
 - 폭 320px(밝은 화면, 글자 24px)과 390px(어두운 화면, 글자 18px)의 「모양」 섹션을 찍어 눈금이 손잡이 아래에 있는지, 손잡이와 채운 구간이 두 테마에서 보이는지 보았다.
@@ -59,3 +59,9 @@ pr: 723
 - 밝은 테마에서 흰 손잡이가 흰 카드 위에서 거의 보이지 않았다(WCAG 2.1 1.4.11). 손잡이에 강조색 테두리를 두고, 고른 구간의 트랙을 강조색으로 채웠다. 시험: e2e가 채움의 끝 값을 본다. 두 테마를 찍어 확인했다.
 - ADR §1이 눈금마다 값을 적는다고 했으나 구현은 양 끝만 적는다. 폭 320px과 큰 글자에서 겹치므로 구현을 따라 ADR의 그림과 글을 고치고, 버린 안을 「검토한 대안」에 남겼다.
 - 모듈 표의 `storage.js` 줄 수를 ~660에서 ~770으로 고쳤다.
+
+4회차(`/code-review medium --fix`, 슬라이더 구현): 큰 버그는 없었고 작은 지적 세 건이었다. 리뷰 반복은 여기서 마쳤다. 두 건은 사용자 승인을 받아 고쳤다(2026-11-30).
+
+- 거절이 계속되면(저전력 모드 등) 스크롤하는 동안 이벤트마다 다시 요청했다. 스크롤과 휠은 마지막 사용 시각만 새로 하고, 다시 요청은 누르기, 키 입력, 다시 보일 때만 한다(ADR-065 §5 표). 휴대폰의 스크롤은 누르기로 시작하므로 다시 요청할 기회는 그대로다. 시험: 유닛 「거절이 계속되어도 스크롤과 휠은…」(고침을 되돌리면 실패함을 확인).
+- 다른 탭에서 시간을 바꾸면 이 탭을 만지지 않았어도 시간을 처음부터 다시 셌다. 이제 새 시간을 이 탭의 마지막 사용부터 세고, 이미 그보다 오래 쓰지 않았으면 바로 푼다. 끔인 동안의 사용도 기록한다. 시험: 유닛 넷과 e2e `test_keep_awake_time_from_another_tab_counts_from_this_tabs_last_use`(두 탭과 Playwright 시계, 고침을 되돌리면 실패함을 확인).
+- 화면 읽기 프로그램이 슬라이더 값을 두 번 읽을 수 있다는 지적은 그대로 두었다. 다른 설정 스위치도 바뀐 결과를 알리는 관례를 따른다.

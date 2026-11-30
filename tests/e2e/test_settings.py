@@ -1704,6 +1704,35 @@ def test_keep_awake_follows_the_slider_in_another_tab(browser):
         ctx.close()
 
 
+def test_keep_awake_time_from_another_tab_counts_from_this_tabs_last_use(browser):
+    """다른 탭에서 시간을 바꾸면 이 탭은 새 시간을 이 탭의 마지막 사용부터 센다. 다른 탭의 변경을 이 탭의 사용으로 세면
+    만지지 않은 탭이 시간을 처음부터 다시 세어 화면을 더 오래 켜 둔다(ADR-065 §5)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    a = ctx.new_page()
+    a.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        a.clock.install()
+        _open(a)
+        open_settings(a)
+        _slider(a, ".settings-popover").focus()
+        a.keyboard.press("ArrowRight")                     # 5분
+        b = ctx.new_page()
+        b.goto(BASE)
+        b.wait_for_selector("#search-input")
+        b.wait_for_function("() => window.__wakeLog.length === 1")   # 열 때 요청(이 탭의 마지막 사용)
+        b.clock.fast_forward("04:00")
+        a.keyboard.press("ArrowRight")                     # 10분, 이 탭에서는 사용이 아니다
+        b.wait_for_function("() => document.readyState === 'complete'")
+        b.clock.fast_forward("05:00")                      # 마지막 사용 뒤 9분
+        assert _wake_log(b) == ["request:screen"]
+        b.clock.fast_forward("01:01")                      # 10분을 넘김
+        b.wait_for_function("() => window.__wakeLog.length === 2")
+        assert _wake_log(b) == ["request:screen", "release"]
+    finally:
+        ctx.close()
+
+
 def test_keep_awake_row_is_hidden_without_wake_lock(browser):
     """화면 켜 두기 기능이 없는 브라우저에서는 데스크톱 팝오버와 모바일 설정 화면 모두에 이 행이 없다. 시간을 정해 둔 저장값이
     남아 있어도 앱은 오류 없이 열린다(ADR-065 §4)."""

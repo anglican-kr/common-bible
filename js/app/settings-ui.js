@@ -45,16 +45,19 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // ── BEGIN KEEP_AWAKE ──
   // 설정 「화면 꺼짐 방지」(ADR-065 §2, §5). Exercised by tests/unit/settings-ui.test.js. Holds a screen wake lock while
   // the page is visible until the chosen minutes pass since the last use (a press, a scroll, a wheel turn, a key, or
-  // the page becoming visible again); a timer then releases it, and the next use asks again. The browser releases
-  // the lock as the page hides. A refused request (low power mode, or a browser that wants a user gesture) waits for
-  // the next use: a touch grants user activation on pointerup, not pointerdown (HTML 「activation-triggering input
-  // event」), so both are listened to. Capture listeners on the document see every use, even one a control stops from
-  // bubbling, and scroll events, which do not bubble.
+  // the page becoming visible again); a timer then releases it, and the next press, key or return asks again. A
+  // scroll or a wheel turn only moves the last use on: they come many times a second, and a device that keeps
+  // refusing (low power mode) would get a request on each; a touch scroll starts with a press anyway. A refused
+  // request waits for the next press: a touch grants user activation on pointerup, not pointerdown (HTML
+  // 「activation-triggering input event」), so both are listened to. The browser releases the lock as the page hides.
+  // Capture listeners on the document see every use, even one a control stops from bubbling, and scroll events,
+  // which do not bubble. Uses are recorded while the setting is 끔 too, so a time set from another tab counts from
+  // this tab's last use.
   /**
    * @param {{ wakeLock?: WakeLock }} nav
    * @param {Pick<Document, "visibilityState" | "addEventListener">} doc
    * @param {{ now: () => number, setTimeout: (fn: () => void, ms: number) => number, clearTimeout: (id: number) => void }} clock
-   * @returns {{ supported: boolean, apply: (minutes: number) => void }}
+   * @returns {{ supported: boolean, apply: (minutes: number, opts?: { countAsUse?: boolean }) => void }}
    */
   function createKeepAwake(nav, doc, clock) {
     const wakeLock = nav.wakeLock;
@@ -110,26 +113,40 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       else drop();
     }
 
-    function use() {
-      if (!limit) return;
+    /** Move the last use on, without asking for the lock. */
+    function touch() {
       lastUse = clock.now();
-      if (timer === null) timer = clock.setTimeout(check, limit);
+      if (limit && timer === null) timer = clock.setTimeout(check, limit);
+    }
+
+    function use() {
+      touch();
       acquire();
     }
 
-    /** @param {number} minutes */
-    function apply(minutes) {
+    /** @returns {boolean} whether the listeners were added just now */
+    function listen() {
+      if (listening) return false;
+      listening = true;
+      for (const type of ["pointerdown", "pointerup", "keydown"]) doc.addEventListener(type, use, true);
+      for (const type of ["wheel", "scroll"]) doc.addEventListener(type, touch, { capture: true, passive: true });
+      doc.addEventListener("visibilitychange", () => { if (doc.visibilityState === "visible") use(); });
+      return true;
+    }
+
+    /**
+     * @param {number} minutes
+     * @param {{ countAsUse?: boolean }} [opts]  false when another tab chose the time: count from this tab's last use
+     */
+    function apply(minutes, { countAsUse = true } = {}) {
       limit = minutes * 60_000;
       if (!supported) return;
       if (timer !== null) { clock.clearTimeout(timer); timer = null; }
       if (!limit) { drop(); return; }
-      if (!listening) {
-        listening = true;
-        for (const type of ["pointerdown", "pointerup", "keydown"]) doc.addEventListener(type, use, true);
-        for (const type of ["wheel", "scroll"]) doc.addEventListener(type, use, { capture: true, passive: true });
-        doc.addEventListener("visibilitychange", () => { if (doc.visibilityState === "visible") use(); });
-      }
-      use();
+      // A tab that was not recording uses has none to count from, so it starts now.
+      if (listen() || countAsUse) { use(); return; }
+      check();   // re-arm from the last use, or release when it is already longer ago than the new time
+      acquire();
     }
 
     return { supported, apply };
@@ -152,7 +169,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   window.addEventListener("storage", (e) => {
     if (e.key !== null && e.key !== "bible-keep-awake-minutes") return;
     const minutes = loadKeepAwakeMinutes();
-    keepAwake.apply(minutes);
+    keepAwake.apply(minutes, { countAsUse: false });
     for (const input of document.querySelectorAll('[data-setting="keep-awake"]')) {
       showKeepAwake(/** @type {HTMLInputElement} */ (input), KEEP_AWAKE_STOPS.indexOf(minutes));
     }

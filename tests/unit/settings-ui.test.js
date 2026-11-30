@@ -376,3 +376,82 @@ test("다시 보이게 되면 사용한 것으로 보고 시간을 새로 센다
   clock.advance(5 * MIN - 1);
   assert.equal(s2.releaseCalls, 0);
 });
+
+test("거절이 계속되어도 스크롤과 휠은 다시 요청하지 않고, 누르기와 키 입력은 다시 요청한다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const doc = makeDoc();
+  const k = createKeepAwake(nav, doc, makeClock());
+  k.apply(30);
+  requests[0].deny();
+  await settle();
+  doc.dispatchEvent(new Event("scroll"));
+  doc.dispatchEvent(new Event("wheel"));
+  assert.equal(requests.length, 1);
+  doc.dispatchEvent(new Event("keydown"));
+  assert.equal(requests.length, 2);
+});
+
+test("다른 탭에서 바꾼 시간(countAsUse: false)은 이 탭의 마지막 사용부터 센다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const clock = makeClock();
+  const k = createKeepAwake(nav, makeDoc(), clock);
+  k.apply(5);
+  const s = requests[0].grant();
+  await settle();
+  clock.advance(4 * MIN);
+  k.apply(60, { countAsUse: false });
+  clock.advance(56 * MIN - 1);
+  assert.equal(s.releaseCalls, 0);
+  clock.advance(1);
+  assert.equal(s.releaseCalls, 1);
+  assert.equal(requests.length, 1);
+});
+
+test("다른 탭에서 더 짧은 시간으로 바꾸면, 이미 그만큼 쓰지 않은 탭은 바로 푼다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const clock = makeClock();
+  const k = createKeepAwake(nav, makeDoc(), clock);
+  k.apply(30);
+  const s = requests[0].grant();
+  await settle();
+  clock.advance(10 * MIN);
+  k.apply(5, { countAsUse: false });
+  assert.equal(s.releaseCalls, 1);
+  assert.equal(requests.length, 1);
+});
+
+test("끔인 동안의 사용도 기록해, 다른 탭에서 시간을 정하면 그 사용부터 센다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const doc = makeDoc();
+  const clock = makeClock();
+  const k = createKeepAwake(nav, doc, clock);
+  k.apply(5);
+  requests[0].grant();
+  await settle();
+  k.apply(0);
+  clock.advance(10 * MIN);
+  doc.dispatchEvent(new Event("pointerdown"));
+  clock.advance(2 * MIN);
+  k.apply(5, { countAsUse: false });
+  assert.equal(requests.length, 2);
+  const s = requests[1].grant();
+  await settle();
+  clock.advance(3 * MIN - 1);
+  assert.equal(s.releaseCalls, 0);
+  clock.advance(1);
+  assert.equal(s.releaseCalls, 1);
+});
+
+test("다른 탭의 변경을 처음 받는 탭은 사용 기록이 없으므로 지금부터 센다", async () => {
+  const createKeepAwake = loadCreateKeepAwake();
+  const { nav, requests } = makeNav();
+  const clock = makeClock();
+  clock.advance(60 * MIN);
+  const k = createKeepAwake(nav, makeDoc(), clock);
+  k.apply(5, { countAsUse: false });
+  assert.equal(requests.length, 1);
+});
