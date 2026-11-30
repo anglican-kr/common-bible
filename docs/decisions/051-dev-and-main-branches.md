@@ -46,7 +46,7 @@
 2. dev의 그 커밋을 dev.anglican.kr에 올리고 실제 기기에서 확인한다. 그 버전에 정식 태그가 아직 없으면 그 빌드의 pre-release를 만들고, CI가 그것을 올린다(ADR-052 §4). 정식 태그가 이미 있으면 `deploy.sh dev`로 올린다.
 3. dev에서 main으로 PR을 연다. 필수 검사가 그 커밋에서 실행된다.
 4. 검사가 통과하면 main을 그 커밋으로 앞당긴다(`git push origin <커밋>:main`). GitHub는 그 PR을 머지된 것으로 닫는다.
-5. 버전을 올렸으면 그 커밋에 정식 태그와 GitHub Release를 만든다. 그다음 `deploy.sh promote`를 실행한다.
+5. 버전을 올렸으면 그 커밋에 정식 태그와 GitHub Release를 만든다. 그다음 `deploy.sh promote`를 실행한다(ADR-064가 대체했다, 2026-11-30. Release를 내면 CI가 promote와 같은 일을 한다).
 
 - main은 앞당기기만 한다. 머지 커밋도 squash도 쓰지 않는다. 까닭: main과 dev의 커밋이 같아야, dev에서 확인한 빌드 디렉터리(`bible-{version}-{shortsha}`)를 promote가 그대로 운영에 가리킬 수 있다.
 - 브랜치 보호는 PR에서 필수 검사를 통과한 커밋을 그대로 앞당기는 push를 받아들인다(#354와 data#33에서 확인했다).
@@ -61,6 +61,7 @@
 | `deploy.sh dev` | 앱 폴더의 커밋이 `origin/dev`에 들어 있고, 커밋하지 않은 변경과 배포 목록 경로 아래의 추적하지 않는 파일이 없을 때 |
 | `deploy.sh prod` | 앱 폴더의 커밋이 `origin/main`과 같고, 커밋하지 않은 변경과 배포 목록 경로 아래의 추적하지 않는 파일이 없을 때 |
 | `deploy.sh promote` | dev.anglican.kr이 가리키는 빌드의 커밋이 `origin/main`과 같을 때 |
+| `deploy.sh promote-ci` | promote의 조건에 더해, 정식 태그 `X.Y.Z`가 체크아웃한 커밋과 `origin/main`을 가리킬 때. CI `deploy-prod.yml`이 실행한다(ADR-064) |
 | `deploy.sh rollback` | 확인하지 않는다. 되돌리는 일은 막지 않는다 |
 
 - 까닭: 순서를 잊어도 main에 없는 코드가 운영에 가지 않고, dev에 없는 코드가 dev.anglican.kr에 가지 않는다.
