@@ -190,6 +190,12 @@ const riteMarkClass = (mark) => (mark && RITE_MARK_SHAPE[mark] ? `rite-mark ${RI
 const OFFICE_INFO_LABEL = "아침기도와 저녁기도 안내";
 const OFFICE_INFO_TEXT = "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. 설정의 ‘아침기도와 저녁기도’에서 바꿉니다.";
 const OFFICE_INFO_LINK = "설정 열기";
+// 예식문의 ⓘ 안내에 적는 기호의 뜻(ADR-059 §2, 사용자 결정 2026-11-30). 기도서를 옮겨 적은 데이터의 안내를 따른다
+const OFFICE_INFO_MARKS = /** @type {const} */ ([
+  { marks: ["○"], name: "인도자" },
+  { marks: ["⦿", "●"], name: "회중" },
+  { marks: ["◯"], name: "반절 표시" },
+]);
 
 // 송영 3종 — 고른 본기도(대체안은 번호로 택1) 끝에 **1회**, 그 본기도의 `ending` 코드로(ADR-036 §3 ·
 // ADR-038 §3 「구현」 — 다른 전례일의 본기도는 열거하지 않는다). 데이터 eucharist-collects.json
@@ -1750,7 +1756,7 @@ function buildOfficeHeader(o) {
   const head = el("header", { className: "lect-head" });
   const row = el("div", { className: "lect-head-row" });
   row.appendChild(el("h2", { className: "lect-day" }, o.dayName || "—"));
-  const info = buildOfficeInfo();
+  const info = buildOfficeInfo(o.rite);
   row.appendChild(info.button);
   head.appendChild(row);
   const meta = el("p", { className: "lect-meta" });
@@ -1765,10 +1771,11 @@ function buildOfficeHeader(o) {
 /**
  * 아침기도와 저녁기도 탭의 ⓘ 단추와 그 안내(ADR-059 §2). 단추는 그날 머리의 오른쪽 끝이고, 누르면 머리 아래에 안내가 열린다. 안내는 형식을 설정에서
  * 바꿀 수 있다고 알리고 「설정 열기」를 둔다. 작은 화면은 설정 화면으로 가고, 큰 화면은 설정이 팝오버라 보던 탭을 떠나지 않고 그 자리에서 연다.
- * 모양과 동작은 설정 화면의 ⓘ와 같다(ADR-041 §7).
+ * 모양과 동작은 설정 화면의 ⓘ와 같다(ADR-041 §7). 예식문으로 볼 때는 안내 아래에 기호의 뜻을 적는다(`OFFICE_INFO_MARKS`, ADR-059 §2).
+ * @param {boolean} [rite]  예식문 전체로 보는가
  * @returns {{ button: HTMLButtonElement, panel: HTMLElement }}
  */
-function buildOfficeInfo() {
+function buildOfficeInfo(rite = false) {
   const panelId = "lect-office-info";
   const button = /** @type {HTMLButtonElement} */ (el("button", {
     className: "lect-info-btn", type: "button", "aria-label": OFFICE_INFO_LABEL, "aria-expanded": "false", "aria-controls": panelId,
@@ -1791,7 +1798,20 @@ function buildOfficeInfo() {
     gear.click();
   });
   desc.appendChild(link);
-  panel.appendChild(desc);
+  const body = el("div", { className: "lect-info-body" });
+  body.appendChild(desc);
+  if (rite) {
+    // 기호는 본문과 같은 원으로 그린다(`riteMarkClass`, ◯는 `.responsory-mark`). 스크린 리더는 기호 대신 「인도자」, 「회중」을 듣고 ◯는
+    // 듣지 않으므로(ADR-059 §5) 이 설명은 숨긴다
+    const legend = el("ul", { className: "lect-info-marks", "aria-hidden": "true" });
+    for (const row of OFFICE_INFO_MARKS) {
+      const glyphs = el("span", { className: "lect-info-mark-glyphs" });
+      for (const mark of row.marks) glyphs.appendChild(el("span", { className: mark === "◯" ? "responsory-mark" : riteMarkClass(mark) }, mark));
+      legend.appendChild(el("li", {}, glyphs, el("span", { className: "lect-info-mark-name" }, row.name)));
+    }
+    body.appendChild(legend);
+  }
+  panel.appendChild(body);
   const close = el("button", { className: "lect-info-close", type: "button", "aria-label": `${OFFICE_INFO_LABEL} 닫기` }, "✕");
   panel.appendChild(close);
   // The button's `aria-expanded` is the one source of truth, as in the settings ⓘ (settings-ui.js `makeInfoRow`): the

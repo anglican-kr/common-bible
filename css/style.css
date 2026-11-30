@@ -1049,6 +1049,29 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   word-break: keep-all;
 }
 .lect-info-link { color: var(--accent); text-decoration: underline; white-space: nowrap; }
+.lect-info-body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+/* 예식문의 기호와 그 뜻(ADR-059 §2). 기호는 본문과 같은 크기의 원이라 본문의 글자 크기에서 그린다 */
+.lect-info-marks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-xs);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+}
+.lect-info-marks li { display: flex; align-items: center; }
+.lect-info-mark-glyphs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  min-width: 2.4em;
+  font-size: var(--font-md);
+}
+.lect-info-marks .rite-mark { margin-top: 0; }
+.lect-info-marks .responsory-mark { margin-left: 0; }
 .lect-info-close {
   position: relative;
   flex-shrink: 0;
