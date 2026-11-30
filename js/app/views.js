@@ -1318,11 +1318,12 @@ function citePieceSpace(seg, next, chipShows) {
 
 /**
  * The ◯ that closes a cantor's half-line (ADR-039 계응), as drawn by the psalm and the lectionary's 영광송.
- * The U+2060 word joiner in front keeps ◯ on the line of the word right before it where no space comes between
- * (영광송): a poetry line breaks only at spaces (ADR-053 §2), and ◯ is a symbol the browser may break before.
- * The psalm's space before ◯ is made a no-break space where the mark is drawn (appendVerses). Both hold in Chromium,
- * not in every Safari, so ◯ and the letter before it are also drawn in a box that does not wrap (helpers.js
- * holdResponsoryMarks). Copies drop U+2060 (verse-spec.js serializeVerseRange, lectionary.js gloriaCopyText).
+ * The U+2060 word joiner in front was meant to keep ◯ on the line of the word right before it where no space comes
+ * between (영광송): a poetry line breaks only at spaces (ADR-053 §2). Since ◯ is drawn as an inline-block circle
+ * (css/style.css .responsory-mark, 2026-11-30) the joiner sits inside that atomic box and no longer joins it to the
+ * letter before, so the box that does not wrap (helpers.js holdResponsoryMarks) is what keeps the two together.
+ * The psalm's space before ◯ is made a no-break space where the mark is drawn (appendVerses), which still forbids a
+ * break before the box. Copies drop U+2060 (verse-spec.js serializeVerseRange, lectionary.js gloriaCopyText).
  */
 const RESPONSORY_MARK = "\u2060◯";
 

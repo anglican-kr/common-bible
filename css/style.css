@@ -1104,6 +1104,9 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 }
 .rite-mark--dot { background: radial-gradient(circle, var(--theme) 0 26%, transparent 29%); }
 .rite-mark--fill { background: var(--theme); }
+/* Printing leaves backgrounds out by default (Chrome and Safari), which would print ⦿ and ● as rings like ○ */
+.rite-mark--dot,
+.rite-mark--fill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .rite-vnum { font-size: var(--font-2xs); padding-top: 0.35em; }
 .rite-row {
   display: block;
@@ -5011,6 +5014,15 @@ mark.search-highlight--cut-start {
   text-indent: 0;
   vertical-align: -0.02em;
   user-select: none;
+}
+/* Forced colors (Windows high contrast) would turn the transparent glyph visible over the ring, drop the gradient that
+   tells ⦿ from ○ and paint ● with the page colour, so these drawn marks opt out and draw in the text's system colour
+   (--theme stays the app theme's colour, which can be dark on a dark high-contrast page). */
+@media (forced-colors: active) {
+  .responsory-mark,
+  .rite-mark--ring,
+  .rite-mark--dot,
+  .rite-mark--fill { forced-color-adjust: none; --theme: CanvasText; }
 }
 
 /* ◯ and the last letter before it stay on one line (helpers.js holdResponsoryMarks, ADR-053 §2). */
