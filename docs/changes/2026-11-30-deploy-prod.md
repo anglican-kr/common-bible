@@ -1,4 +1,5 @@
 ---
+pr: 715
 date: 2026-11-30
 branch: feat/deploy-prod
 title: "feat: 정식 Release를 내면 운영에 배포하는 CI"
