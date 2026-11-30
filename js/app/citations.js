@@ -467,7 +467,10 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const vh = window.innerHeight;
     const GAP = 8;
     const drop = isSmallLayout() ? document.querySelector(".drop-panel:not([hidden]):not(.drop-closing)") : null;
-    const dropBottom = drop ? drop.getBoundingClientRect().bottom : 0;
+    // The lectionary's tab row is pushed down under the calendar with the screen (ADR-058 §3), so it is the lower edge there.
+    const dropBottom = drop
+      ? Math.max(drop.getBoundingClientRect().bottom, document.getElementById("lect-tabs-slot")?.getBoundingClientRect().bottom ?? 0)
+      : 0;
     const minTop = Math.max(0, barBottom(), dropBottom) + GAP;   // helpers.js — measured on every call
     let top = aRect.top - ttRect.height - GAP;
     let placedAbove = true;

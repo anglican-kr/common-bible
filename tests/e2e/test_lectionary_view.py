@@ -2634,9 +2634,17 @@ def test_settings_from_another_device_redraw_the_lectionary_under_the_open_calen
     assert page.evaluate("getComputedStyle(document.getElementById('app')).transform") == "none"
 
 
+# 내려온 달력과 그 아래 층의 자리. panel: 달력의 위 끝과 첫째 줄의 아래 끝의 거리, screen: 밀려난 본문의 위 끝과 밀려난 탭 줄의 아래 끝의 거리.
+_DROP_STACK = """() => { const head = document.getElementById('app-header').getBoundingClientRect().bottom;
+    const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
+    const t = getComputedStyle(document.getElementById('app')).transform;
+    return { panel: document.querySelector('.cal-picker').getBoundingClientRect().top - head,
+             screen: bar + (t === 'none' ? 0 : new DOMMatrixReadOnly(t).m42) - document.getElementById('lect-tabs-slot').getBoundingClientRect().bottom }; }"""
+
+
 def test_title_icon_drops_the_month_calendar_and_a_day_opens_its_lectionary(mobile_context):
-    """작은 화면의 전례독서에서 오른쪽 아이콘은 캘린더와 같은 월간 달력을 내린다(ADR-058 §3). 그달의 날 판이 상단 바 아래로 내려오고 지금 보는 날이
-    골라져 있다. 뒤를 가리지 않고 전례독서를 달력의 높이만큼 밀어 낸다(사용자 결정 2026-11-28). 날을 고르면 그날의 전례독서가 열리고(고른
+    """작은 화면의 전례독서에서 오른쪽 아이콘은 캘린더와 같은 월간 달력을 내린다(ADR-058 §3). 그달의 날 판이 상단 바의 첫째 줄 아래로 내려오고 지금
+    보는 날이 골라져 있다. 뒤를 가리지 않고 탭 줄과 전례독서를 달력의 높이만큼 밀어 낸다(사용자 결정 2026-11-28, 탭 줄은 2026-11-30). 날을 고르면 그날의 전례독서가 열리고(고른
     전례일과 독서 세트는 남기지 않는다), 새 화면은 처음부터 제자리에 그리며 달력만 그 위에서 접혀 올라간다. 포커스는 새 화면의 아이콘으로 돌아온다. 오늘은 날짜 없이
     /lectionary다. 달력이 열린 동안 아이콘을 다시 누르면 닫힌다."""
     page = mobile_context.new_page()
@@ -2647,15 +2655,15 @@ def test_title_icon_drops_the_month_calendar_and_a_day_opens_its_lectionary(mobi
     press_center(page, btn)
     page.wait_for_selector(".cal-picker:not([hidden])")
     page.wait_for_timeout(400)   # 판을 불러와 달력이 내려오고 포커스가 옮겨 간다
-    gap = page.evaluate("document.querySelector('.cal-picker').getBoundingClientRect().top - document.getElementById('sticky-group').getBoundingClientRect().bottom")
-    assert abs(gap) <= 1, gap
+    stack = page.evaluate(_DROP_STACK)
+    assert abs(stack["panel"]) <= 1 and abs(stack["screen"]) < 0.01, stack   # 첫째 줄, 달력, 탭 줄, 본문의 차례다
     assert _picker_state(page) == {"name": "날짜 고르기", "title": "2027년 5월", "current": "/lectionary/2027-05-02",
                                    "focus": "/lectionary/2027-05-02"}, _picker_state(page)
     assert page.get_attribute(btn, "aria-expanded") == "true"
     pushed = page.evaluate("""() => ({ scrim: document.querySelectorAll('.cal-picker-scrim').length, inert: document.getElementById('app').inert })""")
     assert pushed["scrim"] == 0 and pushed["inert"] is False, pushed
     under = page.evaluate(SCREEN_UNDER_DIVIDER)
-    assert abs(under) < 0.01, under   # 화면의 위 끝이 달력 맨 아래 구분선 밑에 들어간다
+    assert abs(under) < 0.01, under   # 탭 줄의 위 끝이 달력 맨 아래 구분선 밑에 들어간다
     page.evaluate(RECORD_FRAMES)
     press_center(page, ".cal-picker a[href='/lectionary/2027-05-10']")
     page.wait_for_url(f"{BASE}/lectionary/2027-05-10")
@@ -2673,12 +2681,46 @@ def test_title_icon_drops_the_month_calendar_and_a_day_opens_its_lectionary(mobi
     assert _picker_state(page) is None
     assert page.get_attribute(btn, "aria-expanded") == "false"
     assert page.evaluate("getComputedStyle(document.getElementById('app')).transform") == "none"
+    assert page.evaluate("getComputedStyle(document.getElementById('lect-tabs-slot')).transform") == "none"
     # 오늘은 날짜 없는 주소다
     _open(page, "lectionary/2026-11-20")
     press_center(page, btn)
     page.wait_for_selector(".cal-picker:not([hidden])")
     page.wait_for_timeout(400)
     assert page.locator(".cal-picker a[href='/lectionary']").get_attribute("aria-label").startswith("오늘, 11월 17일")
+
+
+def test_pushed_tab_row_keeps_its_scroll_shadow_and_still_switches_tabs(mobile_context):
+    """스크롤한 전례독서에서 달력을 내리면 탭 줄이 달력 아래로 밀려나고, 스크롤 그림자는 탭 줄과 함께 밀려나 본문과의 경계에 남는다. 달력에는
+    그림자가 없다(ADR-058 §3, 사용자 결정 2026-11-30). 밀려난 탭은 그대로 누를 수 있고, 누르면 새 탭은 제자리에 그려지며 달력만 접힌다."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    _open(page, "lectionary/2027-05-02")
+    page.evaluate("window.scrollTo({ top: 400, behavior: 'instant' })")
+    page.wait_for_function("() => document.getElementById('sticky-group').classList.contains('scrolled')")
+    page.wait_for_timeout(300)
+    shadow = """() => ({ bar: getComputedStyle(document.getElementById('sticky-group')).boxShadow,
+        tabs: getComputedStyle(document.getElementById('lect-tabs-slot')).boxShadow,
+        panel: getComputedStyle(document.querySelector('.cal-picker') ?? document.body).boxShadow })"""
+    rest = page.evaluate(shadow)
+    assert rest["bar"] == "none" and rest["tabs"] != "none", rest   # 탭 줄이 상단 바 묶음의 맨 아래라 그림자를 진다
+    press_center(page, "#page-title button.title-view-btn")
+    page.wait_for_selector(".cal-picker:not([hidden])")
+    page.wait_for_timeout(400)
+    opened = page.evaluate(shadow)
+    assert opened["bar"] == "none" and opened["tabs"] == rest["tabs"] and opened["panel"] == "none", opened
+    stack = page.evaluate(_DROP_STACK)
+    assert abs(stack["panel"]) <= 1 and abs(stack["screen"]) < 0.01, stack
+    # 밀려난 탭은 달력에 가리지 않고 누를 수 있다
+    hit = page.evaluate("""() => { const r = document.querySelector(".lect-tab[href$='office=evening']").getBoundingClientRect();
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".lect-tab[href$='office=evening']"); }""")
+    assert hit
+    press_center(page, ".lect-tab[href$='office=evening']")
+    page.wait_for_url(f"{BASE}/lectionary/2027-05-02?office=evening")
+    page.wait_for_timeout(400)
+    assert _picker_state(page) is None
+    assert page.evaluate("getComputedStyle(document.getElementById('lect-tabs-slot')).transform") == "none"
+    assert page.evaluate("getComputedStyle(document.getElementById('app')).transform") == "none"
 
 
 def test_keyboard_focus_with_the_calendar_open_neither_jumps_nor_hides(mobile_context):

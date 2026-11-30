@@ -17,7 +17,7 @@ import datetime
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, press_center, pseudo_session, style_in_state
+from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, SCREEN_UNDER_DIVIDER, press_center, pseudo_session, style_in_state
 
 BASE = "http://localhost:8080"
 OFFICE_TABLE = "**/data/lectionary/office-readings.json"
@@ -373,15 +373,17 @@ def test_date_steps_and_today_keep_the_tab(mobile_context):
 
 
 def test_drop_calendar_opens_the_same_tab_of_the_picked_day(mobile_context):
-    """아침기도 탭에서 내린 달력의 날은 그날의 아침기도 탭으로 간다. 달력은 탭 줄 아래로 내려온다."""
+    """아침기도 탭에서 내린 달력의 날은 그날의 아침기도 탭으로 간다. 달력은 첫째 줄과 탭 줄 사이로 내려오고 탭 줄은 달력 아래로 밀려난다
+    (ADR-058 §3, 사용자 결정 2026-11-30)."""
     page = mobile_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open(page, "lectionary/2027-05-02?office=morning")
     press_center(page, "#page-title button.title-view-btn")
     page.wait_for_selector(".cal-picker:not([hidden])")
     page.wait_for_timeout(400)
-    gap = page.evaluate("document.querySelector('.cal-picker').getBoundingClientRect().top - document.getElementById('sticky-group').getBoundingClientRect().bottom")
+    gap = page.evaluate("document.querySelector('.cal-picker').getBoundingClientRect().top - document.getElementById('app-header').getBoundingClientRect().bottom")
     assert abs(gap) <= 1, gap
+    assert abs(page.evaluate(SCREEN_UNDER_DIVIDER)) < 0.01   # 탭 줄의 위 끝이 달력 맨 아래 구분선 밑에 들어간다
     assert page.locator(".cal-picker a[href='/lectionary/2027-05-10?office=morning']").count() == 1
     assert page.locator(".cal-picker a[href='/lectionary/2027-05-10']").count() == 0
     press_center(page, ".cal-picker a[href='/lectionary/2027-05-10?office=morning']")
