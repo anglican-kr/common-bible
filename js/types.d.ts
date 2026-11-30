@@ -1127,6 +1127,8 @@ export interface AppHelpers {
   restoreFocusSpot: (spot: FocusSpot | null, root: Element | null) => HTMLElement | null;
   /** 상단 바(`#sticky-group`)의 아래쪽 — 화면 위에서 잰 px. 그 위는 상단 바가 가린다. 호출할 때마다 잰다. */
   barBottom: () => number;
+  /** iOS가 보이는 영역을 내린 동안 상단 바를 내린 길이(`--vv-shift`, px). 어긋나지 않았으면 0이다(known-issues §88). `barBottom()`에 들어 있다. */
+  barShift: () => number;
   /**
    * 그 요소의 위쪽이 상단 바 바로 아래에 오게 스크롤한다. 데스크톱은 윗줄이 접힌 뒤 한 번 더 맞추고, 그사이 독자가 스크롤을 시작하면 맞추지 않는다.
    * 캘린더 목록의 주소 줄과 이어 읽기의 절이 쓴다.

@@ -23,6 +23,7 @@
 //   - isModifiedClick (modifier / non-primary clicks the page leaves to the browser)
 //   - focusSpotOf · restoreFocusSpot (the router puts focus back on the pressed control after a redraw)
 //   - barBottom · publishBarHeight (the top bar's measured bottom for JS, its height as `--top-bar-h` for CSS)
+//   - barShift (how far the top bar is moved down while iOS has slid the visible page, known-issues §88)
 //   - isFormerNorthChurch · parishGroups (the 소속교회 list from the parish table, ADR-041 §6)
 //   - LARGE_LAYOUT_QUERY (the layout condition is written once in JS and only as two queries in CSS, ADR-050 §2)
 //   - versionFooter (the settings version line: app and data builds on every host, ADR-063 §1)
@@ -1223,6 +1224,21 @@ test("barBottom: 상단 바 묶음(#sticky-group)의 아래쪽을 호출할 때�
 
 test("barBottom: 상단 바가 없으면 0 — 가린 곳이 없다", () => {
   assert.equal(loadHelpers().helpers.barBottom(), 0);
+});
+
+test("barShift: iOS가 보이는 영역을 내린 동안 tabbar.js가 :root 에 넣은 --vv-shift(px) — 상단 바 아래에 두는 판은 barBottom()에서 이만큼 뺀다(known-issues §88)", () => {
+  const h = loadHelpers();
+  const props = /** @type {Record<string, string>} */ ({ "--vv-shift": "142px" });
+  h.dom.document.documentElement.style = { getPropertyValue: (k) => props[k] ?? "" };
+  assert.equal(h.helpers.barShift(), 142);
+  props["--vv-shift"] = "24.5px";
+  assert.equal(h.helpers.barShift(), 24.5);
+});
+
+test("barShift: 어긋나지 않았으면(--vv-shift 없음) 0", () => {
+  const h = loadHelpers();
+  h.dom.document.documentElement.style = { getPropertyValue: () => "" };
+  assert.equal(h.helpers.barShift(), 0);
 });
 
 test("publishBarHeight: 상단 바의 높이를 :root 의 --top-bar-h 에 넣고 높이가 바뀔 때마다 고친다 — 테두리 상자를 지켜봐 상태 표시줄 여백도 센다", () => {

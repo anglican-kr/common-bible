@@ -452,6 +452,76 @@ if ($notices) {
   watch(); // a snackbar drive-sync.js showed before this module ran
 }
 
+// ── 상단 바와 하단 막대를 보이는 화면에 붙잡기(known-issues §88) ──
+// iOS 26의 Safari와 홈 화면 앱은 이따금 보이는 영역(visual viewport)만 스크롤하고, 고정 위치와 고정되는 상단 바가 기준으로 삼는
+// 영역(layout viewport)은 그대로 둔다. 그러면 상단 바와 탭 바가 본문과 함께 올라가고 화면 아래가 빈다(사용자 보고 2026-11-30,
+// 성서 목록을 끝까지 내린 아이폰 화면에서 142pt). 키보드를 띄웠다 내린 뒤에 생긴다는 보고가 많다(WebKit 297779, Apple 포럼 800125).
+// 그 차이(visualViewport.offsetTop)만큼 상단 바의 고정 자리(top)를 내리고 하단 막대를 옮겨(translate) 화면에 붙잡는다. 어긋나지
+// 않은 동안은 아무것도 하지 않는다.
+// ── BEGIN VIEWPORT ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
+const NO_KEYBOARD_INPUTS = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image", "hidden"]);
+/**
+ * Whether focus on `el` brings up the keyboard (or the select picker), during which iOS rightly scrolls the visual viewport
+ * inside the layout viewport to keep the field in view.
+ * @param {{ tagName: string, type?: string, isContentEditable?: boolean } | null | undefined} el
+ */
+function isTextEntry(el) {
+  if (!el) return false;
+  if (el.isContentEditable) return true;
+  if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+  if (el.tagName === "INPUT") return !NO_KEYBOARD_INPUTS.has(String(el.type || "text").toLowerCase());
+  return false;
+}
+/**
+ * How far (px) the visible page sits below the layout viewport that fixed and sticky boxes are laid out against, when that is
+ * the bug and not pinch zoom or the keyboard: the bars are moved down by this much.
+ * @param {{ offsetTop: number, scale: number } | null | undefined} vv  window.visualViewport
+ * @param {boolean} editing  a field that brings up the keyboard has focus (or just lost it)
+ * @returns {number}
+ */
+function viewportShift(vv, editing) {
+  if (!vv || editing) return 0;
+  // Pinch zoom pans the visual viewport over a still layout viewport by design.
+  if (Math.abs(vv.scale - 1) > 0.01) return 0;
+  return vv.offsetTop >= 1 ? vv.offsetTop : 0;
+}
+// ── END VIEWPORT ──
+
+// The keyboard takes a moment to slide away after the field loses focus, and iOS scrolls the visual viewport back meanwhile.
+// That offset is real, so wait for it to settle before reading any leftover offset as the bug.
+const KEYBOARD_SETTLE_MS = 600;
+let _keyboardSettleUntil = 0;
+let _viewportFrame = 0;
+let _viewportShift = 0;
+function applyViewportShift() {
+  _viewportFrame = 0;
+  const editing = isTextEntry(/** @type {HTMLElement | null} */ (document.activeElement))
+    || performance.now() < _keyboardSettleUntil;
+  const shift = viewportShift(window.visualViewport, editing);
+  if (shift === _viewportShift) return;
+  _viewportShift = shift;
+  const root = document.documentElement;
+  if (shift) root.style.setProperty("--vv-shift", `${shift}px`);
+  else root.style.removeProperty("--vv-shift");
+  root.classList.toggle("vv-shifted", shift > 0);
+}
+// A rAF requested from a scroll event runs in the same frame (scroll steps come before animation frame callbacks).
+function scheduleViewportShift() {
+  if (!_viewportFrame) _viewportFrame = requestAnimationFrame(applyViewportShift);
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("scroll", scheduleViewportShift, { passive: true });
+  window.visualViewport.addEventListener("resize", scheduleViewportShift, { passive: true });
+  window.addEventListener("scroll", scheduleViewportShift, { passive: true });
+  document.addEventListener("focusin", scheduleViewportShift);
+  document.addEventListener("focusout", (e) => {
+    if (!isTextEntry(/** @type {HTMLElement | null} */ (e.target))) return;
+    _keyboardSettleUntil = performance.now() + KEYBOARD_SETTLE_MS;
+    setTimeout(scheduleViewportShift, KEYBOARD_SETTLE_MS);
+  });
+  scheduleViewportShift();
+}
+
 // route() (views) calls this on each navigation (facade, see cycle note).
 W.syncTabBarActive = syncTabBarActive;
 export {};

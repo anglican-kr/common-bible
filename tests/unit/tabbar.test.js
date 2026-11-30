@@ -10,6 +10,7 @@
 //   - nextScrollCollapsed (SCROLL): 스크롤 축소의 접기와 펴기
 //   - syncHeaderNav (HEADER_NAV): 데스크톱 상단 바의 목적지 탭 표시
 //   - noticeBottom (NOTICE): 하단 알림 열을 화면 아래 막대 가운데 가장 위의 것보다 위에 두는 거리
+//   - viewportShift, isTextEntry (VIEWPORT): iOS가 상단 바와 하단 막대를 화면에서 밀어 낸 길이(known-issues §88)
 // The bottom-dock keyboard handling (KEYBOARD) went with the search morph (ADR-048).
 
 import test from "node:test";
@@ -144,4 +145,80 @@ test("noticeBottom: 화면 아래에 막대가 없으면(데스크톱) null — 
   const { noticeBottom } = noticeCtx();
   assert.equal(noticeBottom([], 800), null);
   assert.equal(noticeBottom([box(0, 0)], 800), null);
+});
+
+// ── VIEWPORT — iOS가 상단 바와 하단 막대를 화면에서 밀어 낸 길이(known-issues §88) ──────────
+// 순수 함수 — 자유 변수 없이 vm 에서 단독 실행.
+
+function viewportCtx() {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(extractBlock("VIEWPORT"), ctx, { filename: "tabbar-viewport.js" });
+  return ctx;
+}
+
+test("viewportShift: 확대하지 않았고 입력 중이 아닌데 보이는 영역이 내려가 있으면 그 길이 — 2026-11-30 아이폰 보고의 142px", () => {
+  const { viewportShift } = viewportCtx();
+  assert.equal(viewportShift({ offsetTop: 142, scale: 1 }, false), 142);
+  assert.equal(viewportShift({ offsetTop: 24.5, scale: 1 }, false), 24.5);
+});
+
+test("viewportShift: 어긋나지 않았으면 0 — 1px 아래의 차이는 셈하지 않는다", () => {
+  const { viewportShift } = viewportCtx();
+  assert.equal(viewportShift({ offsetTop: 0, scale: 1 }, false), 0);
+  assert.equal(viewportShift({ offsetTop: 0.4, scale: 1 }, false), 0);
+});
+
+test("viewportShift: 입력 중이면 0 — 키보드가 떠 있을 때 iOS가 입력창을 보이려고 내린 것은 정상이다", () => {
+  const { viewportShift } = viewportCtx();
+  assert.equal(viewportShift({ offsetTop: 300, scale: 1 }, true), 0);
+});
+
+test("viewportShift: 손가락으로 확대한 동안은 0 — 확대한 화면을 옮기면 막대는 제자리에 있는 것이 맞다", () => {
+  const { viewportShift } = viewportCtx();
+  assert.equal(viewportShift({ offsetTop: 300, scale: 1.5 }, false), 0);
+  assert.equal(viewportShift({ offsetTop: 300, scale: 1.005 }, false), 300);
+});
+
+test("viewportShift: visualViewport가 없는 브라우저는 0", () => {
+  const { viewportShift } = viewportCtx();
+  assert.equal(viewportShift(null, false), 0);
+  assert.equal(viewportShift(undefined, false), 0);
+});
+
+test("isTextEntry: 키보드나 고르기 판을 띄우는 칸만 — 글자 입력, 검색, 여러 줄, 편집 가능한 영역, 고르기", () => {
+  const { isTextEntry } = viewportCtx();
+  const input = (type) => ({ tagName: "INPUT", type, isContentEditable: false });
+  for (const type of ["text", "search", "email", "number", "url", "password", ""]) assert.equal(isTextEntry(input(type)), true, type);
+  assert.equal(isTextEntry({ tagName: "TEXTAREA", isContentEditable: false }), true);
+  assert.equal(isTextEntry({ tagName: "SELECT", isContentEditable: false }), true);
+  assert.equal(isTextEntry({ tagName: "DIV", isContentEditable: true }), true);
+});
+
+test("isTextEntry: 키보드를 띄우지 않는 칸과 단추, 포커스가 없을 때는 거짓", () => {
+  const { isTextEntry } = viewportCtx();
+  const input = (type) => ({ tagName: "INPUT", type, isContentEditable: false });
+  for (const type of ["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image", "hidden"]) {
+    assert.equal(isTextEntry(input(type)), false, type);
+  }
+  assert.equal(isTextEntry({ tagName: "BUTTON", isContentEditable: false }), false);
+  assert.equal(isTextEntry({ tagName: "BODY", isContentEditable: false }), false);
+  assert.equal(isTextEntry(null), false);
+});
+
+// 상단 바와 화면 아래의 막대가 모두 같은 길이만큼 내려와야 한다. 하나라도 빠지면 그것만 제자리에서 떨어져 보인다.
+test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리를, 하단 막대는 옮기기를 그 길이만큼 내린다", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "../../css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  /** @type {Map<string, string>} selector → declarations, for every rule whose selector names html.vv-shifted */
+  const rules = new Map();
+  for (const m of css.matchAll(/([^{}]*html\.vv-shifted[^{}]*)\{([^{}]*)\}/g)) {
+    for (const sel of m[1].split(",")) rules.set(sel.trim(), m[2]);
+  }
+  const decl = (needle) => [...rules].filter(([sel]) => sel.includes(needle)).map(([, d]) => d.replace(/\s+/g, " "));
+  assert.ok(decl("#sticky-group").some((d) => /top: var\(--vv-shift\)/.test(d)), "#sticky-group top");
+  assert.ok(decl(".cal-week").some((d) => /top: calc\(var\(--top-bar-h, 0px\) \+ var\(--vv-shift\)\)/.test(d)), ".cal-week top");
+  // 상단 바 아래에 두는 판(내려오는 판과 그 뒤의 바탕, 설정 팝오버)도 같은 옮기기로 상단 바를 따라간다. 자리는 barShift()를 빼고 잡는다.
+  for (const bar of ["#tab-dock", "#audio-bar", "#verse-select-bar", "#bm-select-bar", ".resume-banner", ".drop-panel", ".drop-backing", ".settings-popover"]) {
+    assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), bar);
+  }
 });

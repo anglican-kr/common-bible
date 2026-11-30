@@ -592,6 +592,17 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
+   * How far (px) tabbar.js has moved the top bar down (`--vv-shift`) to keep it on screen while iOS has slid the visible page
+   * inside the layout viewport (known-issues §88); 0 otherwise. `barBottom()` includes it. A panel placed under the top bar
+   * subtracts it from its `top` and moves by `--vv-shift` in CSS like the bars, so it follows the bar when the shift changes on
+   * the next scroll frame without being placed again.
+   * @returns {number}
+   */
+  function barShift() {
+    return parseFloat(document.documentElement.style.getPropertyValue("--vv-shift")) || 0;
+  }
+
+  /**
    * Scroll the page so the top of `target` sits right under the top bar — the calendar list's row of the address
    * (calendar.js), the verse a resumed chapter goes back to (views.js renderChapter). Placed again on the next
    * frame, once the layout of the new view has settled — unless the reader has started to scroll by then (wheel,
@@ -816,7 +827,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
 
   return {
     _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
-    HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, SCROLL_ANCHORING, barBottom, scrollUnderBar,
+    HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, SCROLL_ANCHORING, barBottom, barShift, scrollUnderBar,
     publishBarHeight, isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS,
     DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter,
