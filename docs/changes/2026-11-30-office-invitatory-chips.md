@@ -1,4 +1,5 @@
 ---
+pr: 716
 date: 2026-11-30
 branch: feat/office-invitatory-chips
 title: "feat: 예식문의 초대 시편 칩과 경어체 안내"
