@@ -38,6 +38,10 @@ on:
       - '.github/workflows/engine-data.yml'
   workflow_dispatch:
 
+# 실행의 토큰은 /meta 요청에만 쓴다(아래 「data 서브모듈을 배포 키로 클론」). 저장소를 읽는 권한만 준다.
+permissions:
+  contents: read
+
 jobs:
   engine-data:
     name: 엔진 ↔ 실데이터
@@ -55,12 +59,15 @@ jobs:
       - name: data 서브모듈을 배포 키로 클론
         env:
           DATA_DEPLOY_KEY: ${{ secrets.DATA_DEPLOY_KEY }}
+          # /meta의 요청 한도. 토큰 없이 부르면 실행기 IP마다 시간당 60번이라 다른 저장소의 작업과 함께 한도가 차 403이 난다
+          # (2026-11-30 deploy-dev 2.2.11-241a395). 이 실행의 토큰으로 저장소의 한도를 쓴다. /meta는 권한이 필요 없다
+          META_TOKEN: ${{ github.token }}
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$DATA_DEPLOY_KEY" > ~/.ssh/data_key
           chmod 600 ~/.ssh/data_key
           # 호스트 키는 TLS 로 인증된 경로에서 받는다(ssh-keyscan 은 TOFU 라 위험).
-          curl -fsS https://api.github.com/meta \
+          curl -fsS -H "Authorization: Bearer $META_TOKEN" https://api.github.com/meta \
             | python3 -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
             >> ~/.ssh/known_hosts
           cat >> ~/.ssh/config <<'SSHCFG'

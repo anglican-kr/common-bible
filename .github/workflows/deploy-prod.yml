@@ -78,6 +78,9 @@ jobs:
           DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
           DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
           DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          # /meta의 요청 한도. 토큰 없이 부르면 실행기 IP마다 시간당 60번이라 다른 저장소의 작업과 함께 한도가 차 403이 난다
+          # (2026-11-30 deploy-dev 2.2.11-241a395). 이 실행의 토큰으로 저장소의 한도를 쓴다. /meta는 권한이 필요 없다
+          META_TOKEN: ${{ github.token }}
         run: |
           for v in SERVER_DEPLOY_KEY PROD_DEPLOY_SSH_KEY DEPLOY_SSH_HOST DEPLOY_SSH_PORT DEPLOY_SSH_KNOWN_HOSTS; do
             if [ -z "${!v}" ]; then echo "::error::환경 prod에 $v 가 없습니다"; exit 1; fi
@@ -87,7 +90,7 @@ jobs:
           printf '%s\n' "$PROD_DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/*_key
           # GitHub 호스트 키는 TLS로 받은 /meta에서(deploy-dev.yml과 같은 까닭).
-          curl -fsS https://api.github.com/meta \
+          curl -fsS -H "Authorization: Bearer $META_TOKEN" https://api.github.com/meta \
             | python3 -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
             >> ~/.ssh/known_hosts
           printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts

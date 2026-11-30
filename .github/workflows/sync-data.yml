@@ -77,6 +77,9 @@ jobs:
           AUDIO_DEPLOY_KEY: ${{ secrets.AUDIO_DEPLOY_KEY }}
           # audio mp3 바이너리는 필요 없음 — 아래 테스트는 오디오를 읽지 않는다.
           GIT_LFS_SKIP_SMUDGE: "1"
+          # /meta의 요청 한도. 토큰 없이 부르면 실행기 IP마다 시간당 60번이라 다른 저장소의 작업과 함께 한도가 차 403이 난다
+          # (2026-11-30 deploy-dev 2.2.11-241a395). 이 실행의 토큰으로 저장소의 한도를 쓴다. /meta는 권한이 필요 없다
+          META_TOKEN: ${{ github.token }}
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$DATA_DEPLOY_KEY"  > ~/.ssh/data_key
@@ -87,7 +90,7 @@ jobs:
           # 키가 known_hosts 에 박히고 그 뒤로 서브모듈을 통째로 신뢰하게 된다.
           # 지문을 코드에 박지 않는 이유는 GitHub 가 실제로 키를 교체하기
           # 때문이다(2023 RSA 교체) — /meta 는 교체를 따라간다.
-          curl -fsS https://api.github.com/meta \
+          curl -fsS -H "Authorization: Bearer $META_TOKEN" https://api.github.com/meta \
             | python3 -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
             >> ~/.ssh/known_hosts
           cat >> ~/.ssh/config <<'SSHCFG'

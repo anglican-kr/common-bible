@@ -76,6 +76,7 @@
   - `prose.yml`: 문장 검사. PR이 고친 줄만 보고 경고만 낸다. 필수 검사가 아니다(`tools/prose/README.md`).
   - `deploy-dev.yml`: pre-release를 내면 그 태그를 dev.anglican.kr에 올린다(ADR-052 §4). 서버 저장소의 `deploy.sh dev-ci`를 실행하고, 빌드 식별자가 태그 이름과 다르면 멈춘다. 키와 서버 주소는 GitHub 환경 `dev`의 시크릿에 있고, 서버 키는 dev 말고는 바꾸지 못한다.
     - 이 저장소는 공개라 워크플로의 실행 로그를 누구나 본다. 로그에 남기지 않을 값은 키가 아니어도 변수(`vars`)가 아니라 시크릿에 둔다. 변수는 로그에 값이 그대로 찍히고, 시크릿은 `***`로 가려진다(2026-11-29).
+    - SSH로 GitHub에 접속하는 워크플로(`deploy-dev.yml`, `deploy-prod.yml`, `sync-data.yml`, `engine-data.yml`)는 GitHub의 호스트 키를 `api.github.com/meta`에서 받는다. 이 요청에는 그 실행의 토큰(`github.token`)을 붙인다. 토큰 없이는 실행기 IP마다 시간당 60번이라 다른 저장소의 작업과 함께 한도가 차서 403으로 멈춘 적이 있다(2026-11-30, `2.2.11-241a395`의 dev 배포). 새 비밀값은 필요 없고, `/meta`는 권한도 필요 없다.
   - `deploy-prod.yml`: 정식 Release를 만들면 그 태그를 운영에 배포한다(ADR-064). 서버 저장소의 `deploy.sh promote-ci`를 실행하고, 태그가 `X.Y.Z` 형식이 아니면 멈춘다. 키와 서버 주소는 GitHub 환경 `prod`의 시크릿에 있다. 서버 키는 운영 링크만 옮기고, 서버가 GitHub에서 main과 태그를 직접 읽어 main과 정식 태그가 가리키는 dev 빌드만 받는다.
   - `ledger.yml`: 필수 검사 「Change ledger」. dev나 main으로 가는 PR에 새 원장이 있는지 보고, 머지된 원장의 변경을 막는다. `sync/` 자동 PR은 면제한다. dev에서 main으로 가는 PR(운영 반영)은 새 원장을 요구하지 않고 머지된 원장을 고쳤는지만 본다. 원장은 작업 PR이 dev에 이미 넣었고, 데이터 자동 PR만 모아 운영에 낼 때는 새 원장이 없다.
 - Claude Code 훅(`.claude/hooks/`)
