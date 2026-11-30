@@ -1050,7 +1050,22 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 }
 .lect-info-link { color: var(--accent); text-decoration: underline; white-space: nowrap; }
 .lect-info-body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-/* 예식문의 기호와 그 뜻(ADR-059 §2). 기호는 본문과 같은 크기의 원이라 본문의 글자 크기에서 그린다 */
+/* 예식문의 기호와 그 뜻(ADR-059 §2). 형식 안내와 가는 선으로 나누고, 무엇의 설명인지 알리는 문장 뒤에 둔다.
+   기호는 본문과 같은 크기의 원이라 본문의 글자 크기에서 그린다 */
+.lect-info-legend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.lect-info-legend-lead {
+  margin: 0;
+  font-size: var(--font-xs);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+  word-break: keep-all;
+}
 .lect-info-marks {
   display: flex;
   flex-direction: column;

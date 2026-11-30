@@ -526,9 +526,12 @@ def test_info_note_explains_the_rite_marks_only_for_the_rite(mobile_context):
     page = mobile_context.new_page()
     _open_rite(page, f"{DAY}?office=morning&rite=1")
     press_center(page, ".lect-info-btn")
-    legend = page.locator(".lect-info-marks")
+    # 형식 안내와 가는 선으로 나누고, 무엇의 설명인지 알리는 문장 뒤에 기호를 둔다(사용자 결정 2026-11-30)
+    legend = page.locator(".lect-info-legend")
     assert legend.get_attribute("aria-hidden") == "true"
-    rows = legend.locator("li").evaluate_all("""els => els.map(li => [
+    assert legend.locator(".lect-info-legend-lead").inner_text() == "예식문의 줄 앞 기호는 누가 읽는지 알려 줍니다."
+    assert legend.evaluate("e => getComputedStyle(e).borderTopWidth") == "1px"
+    rows = legend.locator(".lect-info-marks li").evaluate_all("""els => els.map(li => [
       [...li.querySelectorAll('.rite-mark, .responsory-mark')].map(m => m.classList.contains('responsory-mark') ? 'big' : m.className.replace(/.*rite-mark--/, '')),
       li.querySelector('.lect-info-mark-name').textContent])""")
     assert rows == [[["ring"], "인도자"], [["dot", "fill"], "회중"]], rows
@@ -539,7 +542,7 @@ def test_info_note_explains_the_rite_marks_only_for_the_rite(mobile_context):
     page.wait_for_selector(".lect-info-btn")
     press_center(page, ".lect-info-btn")
     assert page.locator(".lect-info-desc").is_visible()
-    assert page.locator(".lect-info-marks").count() == 0
+    assert page.locator(".lect-info-legend").count() == 0
 
 
 # ── ⑥ 예식문만 받지 못했을 때 ──
@@ -553,7 +556,7 @@ def test_rite_tab_says_so_when_only_the_rite_fails(mobile_context):
     assert "예식문을 불러오지 못했습니다" in page.inner_text(".lectionary .empty-state")
     assert page.locator(".lectionary .state-action button").count() == 1
     # 화면에 기호가 없으므로 ⓘ 안내는 기호의 뜻을 적지 않는다(ADR-059 §2)
-    assert page.locator(".lect-info-marks").count() == 0
+    assert page.locator(".lect-info-legend").count() == 0
     assert len(_tabs(page)) == 3
     page.wait_for_function("() => document.getElementById('a11y-announce').textContent.endsWith('저녁기도 — 예식문을 불러오지 못했습니다')")
     _open(page, f"{DAY}?office=evening")
