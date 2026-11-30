@@ -264,6 +264,21 @@ test("START_PAGES: 시작 화면의 값마다 이름과 주소가 있고, 성서
   assert.deepEqual({ ...START_PAGES.lectionary }, { label: "전례독서", path: "/lectionary" });
 });
 
+test("loadOfficeBody/saveOfficeBody: 처음에는 독서만, 모르는 값도 독서만이고, 저장하면 동기화에 알린다(ADR-059 §1)", () => {
+  const h = loadStorage();
+  assert.equal(h.appStorage.loadOfficeBody(), "readings");
+  h.appStorage.saveOfficeBody("rite");
+  assert.equal(h.appStorage.loadOfficeBody(), "rite");
+  assert.equal(h.localStorage.getItem("bible-office-body"), "rite");
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, [{ key: "officeBody", val: "rite" }]);
+  assert.equal(h.driveSync._calls.scheduleUpload, 1);
+  assert.equal(loadStorage({ localStorageInit: { "bible-office-body": "compline" } }).appStorage.loadOfficeBody(), "readings");
+  assert.equal(loadStorage({ localStorageInit: { "bible-office-body": "constructor" } }).appStorage.loadOfficeBody(), "readings");
+  const { OFFICE_BODIES } = h.appStorage;
+  assert.deepEqual(Object.keys(OFFICE_BODIES), ["readings", "rite"]);
+  assert.deepEqual([OFFICE_BODIES.readings.label, OFFICE_BODIES.rite.label], ["독서만", "예식문 전체"]);
+});
+
 test("loadLectionaryAltShow/saveLectionaryAltShow: 처음에는 숨기고, 동기화가 쓰는 true/false도 읽는다(ADR-041 §4)", () => {
   const h = loadStorage();
   assert.equal(h.appStorage.loadLectionaryAltShow(), false);
