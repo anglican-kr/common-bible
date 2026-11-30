@@ -330,6 +330,16 @@ test("예식문 2026-11-26(연중 34주 목요일): 소제목의 차례와 그�
   }]);
   assert.deepStrictEqual(morning.filter((b) => b.kind === "song").map((b) => `${b.ref.bookId} ${b.ref.chapter}:${b.ref.verseSpec}`),
     ["lps 95:1-7", "cant 11:all"]);
+  // 본기도와 같은 자리의 네 기도는 인쇄된 행을 이어 쓰고, 함께 읽는 사도신경과 마침기도는 인쇄된 행대로다(ADR-059 §5)
+  const rowsIn = (blocks, title) => {
+    const at = blocks.findIndex((b) => b.kind === "section" && b.title === title);
+    const end = blocks.findIndex((b, i) => i > at && b.kind === "section");
+    return blocks.slice(at + 1, end < 0 ? undefined : end).filter((b) => b.kind === "line").map((b) => b.lines.length);
+  };
+  for (const [blocks, title] of [[morning, "은혜를 구하는 기도"], [morning, "선교를 위한 기도"], [evening, "평화를 위한 기도"], [evening, "보호를 구하는 기도"]]) {
+    assert.ok(rowsIn(blocks, title).every((n) => n === 1), title);
+  }
+  assert.ok(rowsIn(morning, "사도신경").some((n) => n > 1) && rowsIn(evening, "마침기도").some((n) => n > 1));
   const second = plain(ctx.buildRite(rite("morning"), load().office("2026-11-26").morning, "2026-11-26", 2));
   assert.deepStrictEqual(second.filter((b) => b.kind === "song").map((b) => `${b.ref.bookId} ${b.ref.chapter}`), ["lps 100", "cant 11"]);
 });

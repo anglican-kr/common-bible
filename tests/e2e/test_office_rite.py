@@ -220,7 +220,7 @@ def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
     # 안내는 경어체이고, 송영이 시편마다 붙어 가리키는 「아래」가 없는 안내와 독서 뒤에 하는 말 앞의 안내는 싣지 않는다(§3, §5)
     rubrics = page.eval_on_selector_all(".rite-rubric", "els => els.map(e => e.textContent)")
     assert rubrics and all(t.endswith("니다.") for t in rubrics), rubrics
-    assert not any("성시 끝마다" in t or "독서자는 말" in t for t in rubrics), rubrics
+    assert not any("성시 끝마다" in t or "독서자는 말" in t or t.startswith("성서독서는") for t in rubrics), rubrics
     first = page.locator(".rite-line").first
     assert first.locator(".rite-mark").get_attribute("aria-hidden") == "true"
     assert first.locator(".sr-only").text_content() == "인도자: "
@@ -322,6 +322,26 @@ def test_responsory_lines_are_spaced_like_psalm_lines(mobile_context):
     }""")
     assert len(facts["gaps"]) == 5 and all(abs(g - facts["lh"]) < 1 for g in facts["gaps"]), facts
     assert abs(facts["verseGap"]) < 1, facts
+    # 단락 뒤의 안내는 위를 16px 띄운다. 사도신경 뒤의 「여기서 특별한 의향의 기도를…」(사용자 요청 2026-11-30)
+    gap = page.evaluate("""() => {
+      const creed = [...document.querySelectorAll('.rite-section')].find((s) => s.querySelector('.rite-h').textContent === '사도신경');
+      const rubric = creed.querySelector('.rite-line + .rite-rubric');
+      return rubric.getBoundingClientRect().top - rubric.previousElementSibling.getBoundingClientRect().bottom;
+    }""")
+    assert abs(gap - 16) < 1, gap
+
+
+def test_collect_like_prayers_run_as_one_paragraph(mobile_context):
+    """은혜를 구하는 기도, 선교를 위한 기도(아침)와 평화를 위한 기도, 보호를 구하는 기도(저녁)는 인쇄된 행을 이어 한 문단으로 보인다.
+    마침기도는 인쇄된 행대로다(ADR-059 §5, 사용자 결정 2026-11-30)."""
+    page = mobile_context.new_page()
+    rows = """(titles) => titles.map((t) => {
+      const sec = [...document.querySelectorAll('.rite-section')].find((s) => s.querySelector('.rite-h').textContent === t);
+      return sec.querySelector('.rite-line').querySelectorAll('.rite-row').length; })"""
+    _open_rite(page, f"{DAY}?office=morning&rite=1")
+    assert page.evaluate(rows, ["은혜를 구하는 기도", "선교를 위한 기도", "마침기도"]) == [1, 1, 12]
+    _open_rite(page, EVENING_RITE)
+    assert page.evaluate(rows, ["평화를 위한 기도", "보호를 구하는 기도", "마침기도"]) == [1, 1, 6]
 
 
 def test_easter_morning_uses_the_easter_canticle_instead_of_the_invitatory(mobile_context):
@@ -339,6 +359,10 @@ def test_easter_morning_uses_the_easter_canticle_instead_of_the_invitatory(mobil
     assert opening.locator(".rite-choice .lect-collect-num-mark").all_text_contents() == ["시편 95:1-7", "시편 100편"]
     assert opening.locator(".rite-choice .lect-collect-num.active").get_attribute("aria-label") == "시편 95:1-7"
     assert opening.locator(".rite-choice").get_attribute("aria-label") == "초대 시편"
+    # 칩의 글자는 본문 사이에 있어도 소제목과 같은 산세리프다(사용자 요청 2026-11-30)
+    fonts = page.evaluate("""() => [getComputedStyle(document.querySelector('.rite-choice .lect-collect-num-mark')).fontFamily,
+                                     getComputedStyle(document.querySelector('.rite-h')).fontFamily]""")
+    assert fonts[0] == fonts[1] and fonts[0].endswith("sans-serif"), fonts
     # 칩이 시편의 이름을 보이므로 제목 줄과 「또는」은 없고, 고른 하나의 본문만 있다
     assert opening.locator(".rite-title").count() == 0
     assert opening.locator(".lect-or").count() == 0
