@@ -19,7 +19,7 @@ title: "feat: 책을 누르면 장 목록 대신 1장으로"
 ## 검증
 
 - `node --test tests/unit/*.test.js` 2,171건 통과, `npm run typecheck` 통과.
-- e2e(포트 8080): 새 시험 `test_book_list_click_opens_first_chapter`(창세기, 집회서, 유다서)를 코드를 고치기 전에 돌려 3건 모두 실패하는 것을 보고, 고친 뒤 통과를 확인했다. 방문 기록 시험은 성서 목록, 1장, 2장으로 옮기고, 장 목록은 처음 연 화면 목록(`chapters`)으로 옮겼다. `test_navigation.py`, `test_book_name_swap.py`, `test_tabbar.py` 88건 가운데 87건 통과. 남은 1건 `test_multi_segment_spec_the_app_does_not_write_opens_chapter[repeated-segments]`은 이 변경과 상관없다. 이 클라우드 컨테이너에서는 시험 서버(`scripts/serve.py`)가 8,000자 주소를 파일 이름으로 열려다 「File name too long」 오류로 빈 응답을 보내, 앱 코드가 실행되기 전에 실패한다.
+- e2e(포트 8080): 새 시험 `test_book_list_click_opens_first_chapter`(창세기, 집회서, 유다서)를 코드를 고치기 전에 돌려 3건 모두 실패하는 것을 보고, 고친 뒤 통과를 확인했다. 방문 기록 시험은 성서 목록, 1장, 2장으로 옮기고, 장 목록은 처음 연 화면 목록(`chapters`)으로 옮겼다. 장 목록에서 장을 눌러 본문이 열리는지는 새 시험 `test_chapter_list_click_loads_chapter`가 본다(지운 시험이 보던 것이다). 두 새 시험 4건 통과. `test_navigation.py`, `test_book_name_swap.py`, `test_tabbar.py` 88건 가운데 87건 통과. 남은 1건 `test_multi_segment_spec_the_app_does_not_write_opens_chapter[repeated-segments]`은 이 변경과 상관없다. 이 클라우드 컨테이너에서는 시험 서버(`scripts/serve.py`)가 8,000자 주소를 파일 이름으로 열려다 「File name too long」 오류로 빈 응답을 보내, 앱 코드가 실행되기 전에 실패한다.
 
 ## 갱신한 문서
 

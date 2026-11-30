@@ -230,6 +230,20 @@ def test_book_list_click_opens_first_chapter(browser, division, book_id):
         ctx.close()
 
 
+def test_chapter_list_click_loads_chapter(browser):
+    """장 목록(`/gen`)은 성서 목록에서 가지 않지만 실패 화면의 「장 목록」과 공유된 주소로 온다. 그 목록에서 장을 누르면 본문이 열린다."""
+    ctx = browser.new_context()
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/gen")
+        page.wait_for_selector(".chapter-grid")
+        page.locator(".chapter-grid a[href='/gen/2']").click()
+        page.wait_for_selector("article.chapter-text .verse", timeout=5_000)
+        assert page.evaluate("() => location.pathname") == "/gen/2"
+    finally:
+        ctx.close()
+
+
 def test_home_btn_focuses_book_just_read(browser):
     """장(gen/1)에서 상단 바의 「성서」 탭 클릭 → 책 목록의 창세기 항목에 포커스(ADR-043 §3 — 그전엔 제목 줄의 집 단추)."""
     ctx = browser.new_context()
