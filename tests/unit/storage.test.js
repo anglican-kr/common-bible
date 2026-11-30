@@ -225,6 +225,32 @@ test("loadLectionaryCardsFolded/saveLectionaryCardsFolded: 처음에는 펼치�
   assert.equal(loadStorage({ localStorageInit: { "bible-lectionary-cards-folded": "0" } }).appStorage.loadLectionaryCardsFolded(), false);
 });
 
+test("loadKeepAwake/saveKeepAwake: 처음에는 끄고, 켜면 \"1\"을 저장하며, 끄면 키를 지운다(ADR-065 §1)", () => {
+  const h = loadStorage();
+  assert.equal(h.appStorage.loadKeepAwake(), false);
+  h.appStorage.saveKeepAwake(true);
+  assert.equal(h.localStorage.getItem("bible-keep-awake"), "1");
+  assert.equal(h.appStorage.loadKeepAwake(), true);
+  h.appStorage.saveKeepAwake(false);
+  assert.equal(h.localStorage.getItem("bible-keep-awake"), null);
+  assert.equal(h.appStorage.loadKeepAwake(), false);
+});
+
+test("saveKeepAwake: 기기마다 따로라 동기화를 부르지 않는다(ADR-065 §3)", () => {
+  const h = loadStorage();
+  h.appStorage.saveKeepAwake(true);
+  h.appStorage.saveKeepAwake(false);
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
+  assert.equal(h.driveSync._calls.scheduleUpload, 0);
+});
+
+test("loadKeepAwake/saveKeepAwake: localStorage가 예외를 내면 끈 것으로 읽고, 저장은 예외 없이 넘어간다", () => {
+  const h = loadStorage({ localStorageThrowOn: "all" });
+  assert.doesNotThrow(() => h.appStorage.saveKeepAwake(true));
+  h.localStorage.getItem = () => { throw new Error("SecurityError"); };
+  assert.equal(h.appStorage.loadKeepAwake(), false);
+});
+
 test("loadCalendarLastView/saveCalendarLastView: 마지막 캘린더 보기의 주소를 기억하고, 캘린더 주소가 아니면 없는 것으로 읽는다(ADR-038 §1)", () => {
   const h = loadStorage();
   assert.equal(h.appStorage.loadCalendarLastView(), null);
