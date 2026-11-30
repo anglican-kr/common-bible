@@ -204,8 +204,8 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/app/helpers.js`                | 공통 DOM 헬퍼(`_$`/`el`/`clearNode`/`setInert`/`trapFocus`)와 `emptyState` 빌더. 헤더 아이콘을 그리는 `headerIcon`과 `HEADER_ICON_PATHS`(헤더 아이콘 SVG 규격 하나와 글리프마다 path 하나. 집 단추와 인용 시트 뒤로 단추가 함께 쓴다). 새 탭에서 열리는 클릭인지 판정하는 `isModifiedClick`(전역 `<a>` 인터셉터와 탭 처리기가 함께 쓴다). 같은 화면을 다시 그린 뒤 누른 컨트롤로 포커스와 화면 위치를 돌려주는 `focusSpotOf`와 `restoreFocusSpot`(라우터가 연결한다. 캘린더 목록은 스크롤 중에 상단 바를 다시 그릴 때 직접 쓴다. 포커스를 잃었을 때만 돌려주고, `#app` 밖의 고정된 컨트롤은 포커스만 돌려준다. ADR-031 §5). 브라우저에 스크롤 고정이 있는지를 나타내는 `SCROLL_ANCHORING`. 상단 바(`#sticky-group`)의 아래쪽을 그때 재는 `barBottom`, 요소를 상단 바 바로 아래에 두는 스크롤 `scrollUnderBar`(데스크톱에서 윗줄이 접힌 뒤 다시 맞춘다. 캘린더 목록과 이어 읽기가 쓴다), 그 높이를 CSS 변수 `--top-bar-h`에 넣어 두는 `publishBarHeight`(앱이 시작할 때 `app.js`가 호출한다) | ~440    |
 | `js/app/overlay.js`                | 오버레이 생명주기를 한 곳에서 맡는 컨트롤러 `createOverlay`(scrim, `trapFocus`, Esc 키, `inert`, 포커스 복원, 애니메이션을 거친 닫기), 시트 팩토리, 열린 오버레이를 모두 닫는 `closeAllOverlays()`와 그 등록부 ([ADR-032](decisions/032-component-view-layer.md), ADR-034 PR5b) | ~330    |
 | `js/app/drop-panel.js`             | 상단 바 아래로 내려오는 판(작은 화면의 월간 달력과 장 고르기 판)이 화면(`#app`)을 밀어 내고 되돌리는 일: 판의 자리, 밀어 낸 길이, 밀려난 화면을 덮는 바탕, 접히는 움직임 ([ADR-058](decisions/058-calendar-list-only.md) §3, [ADR-062](decisions/062-small-top-bar-title-start.md) §6) | ~210    |
-| `js/app/storage.js`                | localStorage 헬퍼, UI 공유 상수, 북마크 두 사본을 수정 시각을 올리지 않고 고쳐 쓰는 `rewriteBookmarks`, 전례독서 트랙 기억(`bible-lectionary-track`)과 독서 카드 접힘 기억(`bible-lectionary-cards-folded`), 마지막 캘린더 보기(`bible-calendar-last-view`)                                      | ~660    |
-| `js/app/settings-ui.js`            | 설정 팝오버와 모바일 설정 화면(섹션 다섯, ADR-041), 외관 적용, 인용과 주석 토글, Drive 줄(연결, 해제, 진단 복사, 끝나지 않은 삭제를 알리는 `.settings-drive-note`). 로그인 상태가 바뀌면 두 화면을 모두 다시 그린다 | ~1200   |
+| `js/app/storage.js`                | localStorage 헬퍼, UI 공유 상수, 북마크 두 사본을 수정 시각을 올리지 않고 고쳐 쓰는 `rewriteBookmarks`, 전례독서 트랙 기억(`bible-lectionary-track`)과 독서 카드 접힘 기억(`bible-lectionary-cards-folded`), 마지막 캘린더 보기(`bible-calendar-last-view`)                                      | ~770    |
+| `js/app/settings-ui.js`            | 설정 팝오버와 모바일 설정 화면(섹션 다섯, ADR-041), 외관 적용, 인용과 주석 토글, 화면 꺼짐 방지(시간 슬라이더, 마지막 사용 뒤의 화면 켜 두기 요청과 해제, [ADR-065](decisions/065-keep-screen-awake.md)), Drive 줄(연결, 해제, 진단 복사, 끝나지 않은 삭제를 알리는 `.settings-drive-note`). 로그인 상태가 바뀌면 두 화면을 모두 다시 그린다 | ~1540   |
 | `js/app/install.js`                | PWA 설치 감지, 인앱브라우저 자동 전환, 안내 모달, 설치 안내 넛지                                                                                                                                          | ~845    |
 | `js/app/search.js`                 | 검색 워커 연결, 결과 그리기, 이력 패널, 시트([ADR-033](decisions/033-search-options.md)). 쪽 링크는 포커스 키를 달고(라우터가 포커스를 돌려준다. ADR-031 §5), 쪽이 바뀌면 라이브 영역이 말로 알린다. 결과 건수 줄은 `h2`다 | ~1,595  |
 | `js/app/reading-context.js`        | 현재 책과 장, 절 선택 모드의 공유 상태                                                                                                                                        | ~35     |
@@ -413,6 +413,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-bookmark-sort`, `bible-bookmark-sort-dir`, `bible-bookmark-viewed` | 북마크 정렬 기준, 방향, 최근 본 시각 | 로컬 전용 |
 | `localStorage` | `bible-install-nudge`, `bible-cite-coachmark-seen` | 설치 안내 넛지 상태, 인용 칩 안내를 봤는지 여부 | 로컬 전용 |
 | `localStorage` | `bible-offline-save` | 설정 「오프라인 저장」의 스위치(`1`이면 켬, [ADR-045](decisions/045-offline-save.md) §7) | 로컬 전용 |
+| `localStorage` | `bible-keep-awake-minutes` | 설정 「화면 꺼짐 방지」의 분(5, 10, 15, 30, 60, 120. 끔이면 키를 지운다, [ADR-065](decisions/065-keep-screen-awake.md) §3) | 로컬 전용 |
 | `sessionStorage` | `bible-drive-redirect-state-pkce` | PKCE `{nonce, verifier, returnTo, ts, flow}` (10분 TTL) | 임시 |
 | `sessionStorage` | `bible-drive-back-nav-context` | 리디렉션 전의 기록 길이 (돌아온 뒤 뒤로 가기 보정) | 임시 |
 | `IndexedDB` | `bible-drive-sync` (`keys`, `tokens`) | AES-GCM으로 암호화한 갱신 토큰(암호화 키는 꺼낼 수 없는 상태로 저장한다. `extractable: false`) | 로컬 전용 |
@@ -612,6 +613,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [062](decisions/062-small-top-bar-title-start.md) | 작은 화면의 상단 바는 제목을 왼쪽에, 단추를 오른쪽에 둔다. 캘린더와 전례독서는 ‹ › 「오늘」 월간 달력 단추가 오른쪽이고, 내려온 달력의 머리는 상단 바에 들어간다. 날짜는 「2027년 1월 2일」, 「오늘」은 날짜를 넣은 달력 아이콘이다. 장 고르기는 상단 바 아래로 내려오는 판이다(ADR-038 §2, ADR-058 §3의 일부를 대체) |
 | [063](decisions/063-build-ids-everywhere-and-data-version.md) | 설정 맨 아래의 버전 줄은 dev와 운영 모두 「공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052」다. 데이터 버전은 데이터 커밋의 한국 시간 날짜다. `data-version.json`은 네트워크에서 먼저 받고, 데이터만 낸 업데이트는 알리지 않는다. 앱은 시작할 때 데이터 형식을 확인해 읽지 못하면 새 앱으로 바꾼다(ADR-052 §3을 대체) |
 | [064](decisions/064-release-deploys-prod.md) | 정식 Release(`X.Y.Z`)를 만들면 CI `deploy-prod.yml`이 그 태그의 dev 빌드를 운영에 배포한다. 하는 일은 `deploy.sh promote`와 같다. 운영용 키는 seoul의 수신 스크립트 하나만 실행하고, 그 스크립트가 GitHub에서 main과 태그를 직접 읽어 main과 정식 태그가 가리키고 dev에 올라가 있는 빌드만 받는다. 데이터 promote와 되돌리기는 사람이 한다(ADR-052 §4의 「운영 배포는 사람이 한다」를 대체) |
+| [065](decisions/065-keep-screen-awake.md) | 설정 「모양」의 마지막 행 「화면 꺼짐 방지」는 눈금 일곱(끔, 5분, 10분, 15분, 30분, 1시간, 2시간)에만 멈추는 슬라이더다. 기본은 끔이다. 마지막으로 사용한 뒤 고른 시간 동안 브라우저의 화면 켜 두기(Screen Wake Lock)를 요청하고, 시간이 지나면 푼다. 기기마다 따로이고 동기화하지 않는다. 기능이 없는 브라우저에서는 행을 숨기고 동영상 우회는 쓰지 않는다. 눈금마다 진동한다(Android만) |
 
 026은 main에 없다. 1.6.0 노트와 캘린더 설계는 개발을 멈춘 `release/1.6.0` 브랜치에만 있다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL)은 그 저장소의 `docs/decisions/`에 있다.
 

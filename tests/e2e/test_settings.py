@@ -530,8 +530,10 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
                         assert abs(f["width"] - info_w) < 0.2 and abs(f["height"] - info_h) < 0.2, (where, f["width"], f["height"])
                         assert f["iconOnLabelLine"], where
                         assert f["overText"] < 0.05, (where, f["overText"])
-                        # 오프라인 저장의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2)
-                        on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True}.get(
+                        # 오프라인 저장의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2). 화면 꺼짐 방지는 라벨 줄에
+                        # 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
+                        on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True,
+                                         "화면 꺼짐 방지 안내": None}.get(
                             f["name"], select_on_label_line)
                         assert on_label_line is None or f["controlOnLabelLine"] is on_label_line, where
                     else:
@@ -1489,3 +1491,311 @@ def test_version_line_without_build_ids_shows_the_version_and_its_release(browse
         assert link.get_attribute("href") == f"https://github.com/anglican-kr/common-bible/releases/tag/{version}"
     finally:
         ctx.close()
+
+
+# ── 화면 꺼짐 방지 (ADR-065) ─────────────────────────────────────────────────
+
+# 화면 켜 두기(navigator.wakeLock)와 진동(navigator.vibrate)을 가짜로 바꾼다. 요청과 해제를 window.__wakeLog에, 진동을
+# window.__vibrateLog에 적는다. 헤드리스 Chromium의 진짜 요청은 권한이 없어 거절되므로 요청과 해제의 차례를 이것으로 본다.
+FAKE_WAKE_LOCK = """
+(() => {
+  window.__wakeLog = [];
+  window.__vibrateLog = [];
+  const wakeLock = {
+    request: async (type) => {
+      window.__wakeLog.push('request:' + type);
+      const s = new EventTarget();
+      s.released = false;
+      s.type = type;
+      s.release = async () => {
+        if (s.released) return;
+        s.released = true;
+        window.__wakeLog.push('release');
+        s.dispatchEvent(new Event('release'));
+      };
+      return s;
+    },
+  };
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: wakeLock });
+  Object.defineProperty(navigator, 'vibrate', { configurable: true, value: (p) => { window.__vibrateLog.push(p); return true; } });
+})();
+"""
+NO_WAKE_LOCK = "delete Navigator.prototype.wakeLock;"
+KEEP_AWAKE_INFO = "마지막으로 사용한 뒤 정한 시간 동안 화면이 꺼지지 않게 합니다. 배터리를 더 빨리 소모합니다."
+APPEARANCE_LABELS = ["글자 크기", "테마", "색상"]
+
+
+def _appearance_labels(page, root):
+    section = page.locator(root).locator(".settings-section", has=page.locator("h2", has_text="모양"))
+    return section.locator(".settings-label").all_inner_texts()
+
+
+def _slider(page, root):
+    return page.locator(root).get_by_role("slider", name="화면 꺼짐 방지")
+
+
+def _shown_value(page, root):
+    slider = _slider(page, root)
+    return slider.get_attribute("aria-valuetext"), page.locator(root).locator(".keep-awake-value").inner_text()
+
+
+def _wake_log(page):
+    return page.evaluate("() => window.__wakeLog")
+
+
+def _vibrations(page):
+    return page.evaluate("() => window.__vibrateLog.length")
+
+
+def test_keep_awake_row_is_last_in_appearance_and_off_by_default(browser):
+    """「화면 꺼짐 방지」는 「모양」의 「색상」 다음, 마지막 행이고 처음에는 끔이다. 끔이면 요청하지 않는다(ADR-065 §1)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    page = ctx.new_page()
+    try:
+        _open(page)
+        open_settings(page)
+        root = ".settings-popover"
+        assert _appearance_labels(page, root) == APPEARANCE_LABELS + ["화면 꺼짐 방지"]
+        assert _shown_value(page, root) == ("끔", "끔")
+        assert _slider(page, root).get_attribute("min") == "0" and _slider(page, root).get_attribute("max") == "6"
+        assert _ls(page, "bible-keep-awake-minutes") is None
+        assert _wake_log(page) == []
+    finally:
+        ctx.close()
+
+
+def test_keep_awake_info_button_opens_the_description(browser):
+    """라벨 옆 ⓘ 단추가 행 아래에 설명을 열고, 닫기 단추가 닫으며 포커스를 ⓘ 단추로 돌린다(ADR-065 §1, ADR-041 §7)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    page = ctx.new_page()
+    try:
+        _open(page)
+        pop = open_settings(page)
+        btn = pop.get_by_role("button", name="화면 꺼짐 방지 안내", exact=True)
+        desc = pop.locator(f"#{btn.get_attribute('aria-controls')}")
+        assert desc.is_hidden()
+        btn.click()
+        assert desc.is_visible()
+        assert desc.locator(".settings-drive-info-desc").inner_text() == KEEP_AWAKE_INFO
+        # 설명은 그 행 바로 아래다
+        assert page.evaluate("(d) => d.previousElementSibling.querySelector(`[aria-controls='${d.id}']`) !== null", desc.element_handle())
+        desc.get_by_role("button", name="화면 꺼짐 방지 안내 닫기", exact=True).click()
+        assert desc.is_hidden()
+        assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "화면 꺼짐 방지 안내"
+    finally:
+        ctx.close()
+
+
+def test_keep_awake_slider_stops_save_request_release_and_vibrate(browser):
+    """슬라이더는 눈금 일곱(끔, 5분, 10분, 15분, 30분, 1시간, 2시간)에만 멈춘다. 눈금을 옮길 때마다 진동하고, 기기에 저장하며,
+    끔이 아니면 요청하고 끔이면 푼다. 글자 크기를 바꿔 설정을 다시 그려도 값이 남고 다시 요청하지 않는다(ADR-065 §1, §5, §6)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    page = ctx.new_page()
+    try:
+        _open(page)
+        pop = open_settings(page)
+        root = ".settings-popover"
+        slider = _slider(page, root)
+        slider.focus()
+        shown = []
+        for _ in range(7):
+            shown.append(_shown_value(page, root)[1])
+            page.keyboard.press("ArrowRight")
+        assert shown == ["끔", "5분", "10분", "15분", "30분", "1시간", "2시간"]
+        assert _vibrations(page) == 6          # 끝에서 한 번 더 눌러도 눈금이 바뀌지 않아 진동하지 않는다
+        assert _ls(page, "bible-keep-awake-minutes") == "120"
+        assert _wake_log(page) == ["request:screen"]
+        # 고른 구간의 트랙을 강조색으로 채우는 끝(0은 끔, 1은 2시간)
+        assert slider.evaluate("(i) => i.style.getPropertyValue('--keep-awake-at')") == "1"
+        pop.get_by_role("button", name="글자 크게").click()
+        assert _shown_value(page, root) == ("2시간", "2시간")
+        assert _wake_log(page) == ["request:screen"]
+        _slider(page, root).focus()
+        page.keyboard.press("Home")
+        page.wait_for_function("() => window.__wakeLog.length === 2")
+        assert _wake_log(page) == ["request:screen", "release"]
+        assert _shown_value(page, root) == ("끔", "끔")
+        assert _ls(page, "bible-keep-awake-minutes") is None
+        assert _vibrations(page) == 7
+    finally:
+        ctx.close()
+
+
+def test_keep_awake_releases_after_the_chosen_minutes_since_last_use(browser):
+    """마지막 사용 뒤 정한 시간(5분)이 지나면 화면 켜 두기를 풀고, 다시 사용하면 다시 요청한다. 그 사이에 사용하면 시간을 새로
+    센다(ADR-065 §2, §5)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    ctx.add_init_script("localStorage.setItem('bible-keep-awake-minutes', '5')")
+    page = ctx.new_page()
+    try:
+        page.clock.install()
+        _open(page)
+        page.wait_for_function("() => window.__wakeLog.length === 1")
+        page.clock.fast_forward("04:00")
+        page.keyboard.press("Shift")          # 사용
+        page.clock.fast_forward("04:00")
+        assert _wake_log(page) == ["request:screen"]
+        page.clock.fast_forward("01:01")
+        page.wait_for_function("() => window.__wakeLog.length === 2")
+        assert _wake_log(page) == ["request:screen", "release"]
+        page.keyboard.press("Shift")
+        page.wait_for_function("() => window.__wakeLog.length === 3")
+        assert _wake_log(page) == ["request:screen", "release", "request:screen"]
+    finally:
+        ctx.close()
+
+
+def test_keep_awake_requests_on_launch_only_when_set(browser):
+    """앱을 열 때 시간이 정해져 있으면 요청하고, 끔이면 요청하지 않는다(ADR-065 §5)."""
+    for saved, expected, shown in (("30", ["request:screen"], "30분"), (None, [], "끔")):
+        ctx = browser.new_context()
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        ctx.add_init_script(FAKE_WAKE_LOCK)
+        if saved:
+            ctx.add_init_script(f"localStorage.setItem('bible-keep-awake-minutes', '{saved}')")
+        page = ctx.new_page()
+        try:
+            _open(page)
+            if saved:
+                page.wait_for_function("() => window.__wakeLog.length === 1")
+            assert _wake_log(page) == expected
+            open_settings(page)
+            assert _shown_value(page, ".settings-popover") == (shown, shown)
+        finally:
+            ctx.close()
+
+
+def test_keep_awake_follows_the_slider_in_another_tab(browser):
+    """다른 탭에서 끔을 고르면 이 탭도 화면 켜 두기를 풀고 열어 둔 슬라이더도 끔이 된다. 다시 시간을 고르면 다시 요청한다.
+    그러지 않으면 이 탭이 다시 보일 때 저장값을 거슬러 화면을 켜 둔다(ADR-065 §5)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    a = ctx.new_page()
+    a.add_init_script(CLEAR_APP_STORAGE)   # 첫 탭에만. 두 번째 탭은 첫 탭이 정한 값을 읽는다
+    try:
+        _open(a)
+        open_settings(a)
+        _slider(a, ".settings-popover").focus()
+        a.keyboard.press("End")
+        a.wait_for_function("() => window.__wakeLog.length === 1")
+        b = ctx.new_page()
+        b.goto(BASE)
+        b.wait_for_selector("#search-input")
+        b.wait_for_function("() => window.__wakeLog.length === 1")
+        open_settings(b)
+        assert _shown_value(b, ".settings-popover") == ("2시간", "2시간")
+        _slider(a, ".settings-popover").focus()
+        a.keyboard.press("Home")
+        b.wait_for_function("() => window.__wakeLog.length === 2")
+        assert _wake_log(b) == ["request:screen", "release"]
+        assert _shown_value(b, ".settings-popover") == ("끔", "끔")
+        a.keyboard.press("ArrowRight")
+        b.wait_for_function("() => window.__wakeLog.length === 3")
+        assert _shown_value(b, ".settings-popover") == ("5분", "5분")
+    finally:
+        ctx.close()
+
+
+def test_keep_awake_time_from_another_tab_counts_from_this_tabs_last_use(browser):
+    """다른 탭에서 시간을 바꾸면 이 탭은 새 시간을 이 탭의 마지막 사용부터 센다. 다른 탭의 변경을 이 탭의 사용으로 세면
+    만지지 않은 탭이 시간을 처음부터 다시 세어 화면을 더 오래 켜 둔다(ADR-065 §5)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    a = ctx.new_page()
+    a.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        a.clock.install()
+        _open(a)
+        open_settings(a)
+        _slider(a, ".settings-popover").focus()
+        a.keyboard.press("ArrowRight")                     # 5분
+        b = ctx.new_page()
+        b.goto(BASE)
+        b.wait_for_selector("#search-input")
+        b.wait_for_function("() => window.__wakeLog.length === 1")   # 열 때 요청(이 탭의 마지막 사용)
+        b.clock.fast_forward("04:00")
+        a.keyboard.press("ArrowRight")                     # 10분, 이 탭에서는 사용이 아니다
+        b.wait_for_function("() => document.readyState === 'complete'")
+        b.clock.fast_forward("05:00")                      # 마지막 사용 뒤 9분
+        assert _wake_log(b) == ["request:screen"]
+        b.clock.fast_forward("01:01")                      # 10분을 넘김
+        b.wait_for_function("() => window.__wakeLog.length === 2")
+        assert _wake_log(b) == ["request:screen", "release"]
+    finally:
+        ctx.close()
+
+
+def test_keep_awake_row_is_hidden_without_wake_lock(browser):
+    """화면 켜 두기 기능이 없는 브라우저에서는 데스크톱 팝오버와 모바일 설정 화면 모두에 이 행이 없다. 시간을 정해 둔 저장값이
+    남아 있어도 앱은 오류 없이 열린다(ADR-065 §4)."""
+    for kwargs, url, root in (({}, BASE, ".settings-popover"),
+                              ({"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}, f"{BASE}/settings", ".settings-view")):
+        ctx = browser.new_context(**kwargs)
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        ctx.add_init_script(NO_WAKE_LOCK)
+        ctx.add_init_script("localStorage.setItem('bible-keep-awake-minutes', '30')")
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            page.goto(url)
+            if root == ".settings-popover":
+                page.wait_for_selector("#search-input")
+                open_settings(page)
+            else:
+                page.wait_for_selector(".settings-view .btn-group")
+            assert _appearance_labels(page, root) == APPEARANCE_LABELS
+            assert page.locator(root).get_by_text("화면 꺼짐 방지").count() == 0
+            assert errors == []
+        finally:
+            ctx.close()
+
+
+KEEP_AWAKE_LAYOUT = """() => {
+  const input = document.querySelector('.settings-view [data-setting="keep-awake"]');
+  const row = input.closest('.settings-row');
+  const box = (el) => el.getBoundingClientRect();
+  const mid = (el) => { const b = box(el); return (b.top + b.bottom) / 2; };
+  const label = row.querySelector('label');
+  const thumb = parseFloat(getComputedStyle(input).getPropertyValue('--keep-awake-thumb'));
+  const i = box(input);
+  const ticks = [...row.querySelectorAll('.keep-awake-tick')].map((t) => { const b = box(t); return (b.left + b.right) / 2; });
+  const ends = [...row.querySelectorAll('.keep-awake-end')].map((e) => { const b = box(e); return { l: b.left, r: b.right }; });
+  return {
+    label: mid(label), info: mid(row.querySelector('.settings-drive-info-btn')), value: mid(row.querySelector('.keep-awake-value')),
+    labelBottom: box(label).bottom, sliderTop: i.top,
+    ticks, expected: [0, 1, 2, 3, 4, 5, 6].map((k) => i.left + thumb / 2 + k * (i.width - thumb) / 6),
+    ends, rowLeft: box(row).left, rowRight: box(row).right,
+    over: row.scrollWidth - row.clientWidth,
+    page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  };
+}"""
+
+
+def test_keep_awake_row_fits_at_320px(browser):
+    """폭 320px의 모바일 설정 화면에서 글자 크기 16px과 24px 모두, 라벨과 ⓘ 단추와 고른 값이 한 줄이고 슬라이더는 그 아래다.
+    눈금 일곱은 손잡이가 멈추는 자리에 있고, 양 끝의 「끔」과 「2시간」은 행 안에 있으며, 가로로 넘치지 않는다."""
+    for font in (16, 24):
+        ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA)
+        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}')")
+        ctx.add_init_script(FAKE_WAKE_LOCK)
+        page = ctx.new_page()
+        try:
+            page.goto(f"{BASE}/settings")
+            page.wait_for_selector(".settings-view .btn-group")
+            f = page.evaluate(KEEP_AWAKE_LAYOUT)
+            assert abs(f["label"] - f["info"]) <= 4 and abs(f["label"] - f["value"]) <= 4, (font, f)
+            assert f["sliderTop"] >= f["labelBottom"] - 1, (font, f)
+            assert len(f["ticks"]) == 7 and all(abs(a - b) <= 1 for a, b in zip(f["ticks"], f["expected"])), (font, f)
+            assert [ (e["l"] >= f["rowLeft"] - 0.5 and e["r"] <= f["rowRight"] + 0.5) for e in f["ends"]] == [True, True], (font, f)
+            assert f["over"] <= 0 and f["page"] <= 0, (font, f)
+        finally:
+            ctx.close()

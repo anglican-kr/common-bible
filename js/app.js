@@ -13,10 +13,10 @@
 
 const { _$, el, publishBarHeight } = window.appHelpers;
 const {
-  loadFontSize, loadTheme, loadColorScheme, loadCiteShow,
+  loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes,
 } = window.appStorage;
 const {
-  initSettings, applyFontSize, applyTheme, applyColorScheme, applyCiteShow,
+  initSettings, applyFontSize, applyTheme, applyColorScheme, applyCiteShow, applyKeepAwake,
 } = window.appSettings;
 
 // Re-expose on window so the sync layer (state-machine.js) can apply Drive
@@ -163,6 +163,7 @@ applyFontSize(loadFontSize());
 applyTheme(loadTheme());
 applyColorScheme(loadColorScheme());
 applyCiteShow(loadCiteShow());
+applyKeepAwake(loadKeepAwakeMinutes());
 initSettings();
 window.appCitations?.initCiteSheet();
 window.appParallels?.initParallels();

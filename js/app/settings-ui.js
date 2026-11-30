@@ -25,7 +25,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const { _$, el, clearNode, parishGroups, versionFooter, barShift } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
-    FONT_SIZES, DEFAULT_FONT_SIZE, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES,
     loadFontSize, saveFontSize,
     loadStartupBehavior, saveStartupBehavior,
     loadStartPage, saveStartPage,
@@ -37,9 +37,143 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadBookOrder, saveBookOrder,
     loadCiteShow, saveCiteShow,
     loadAudioShow, saveAudioShow,
+    loadKeepAwakeMinutes, saveKeepAwakeMinutes,
   } = window.appStorage;
 
   const $settingsAnchor = _$("settings-anchor");
+
+  // ── BEGIN KEEP_AWAKE ──
+  // 설정 「화면 꺼짐 방지」(ADR-065 §2, §5). Exercised by tests/unit/settings-ui.test.js. Holds a screen wake lock while
+  // the page is visible until the chosen minutes pass since the last use (a press, a scroll, a wheel turn, a key, or
+  // the page becoming visible again); a timer then releases it, and the next press, key or return asks again. A
+  // scroll or a wheel turn only moves the last use on: they come many times a second, and a device that keeps
+  // refusing (low power mode) would get a request on each; a touch scroll starts with a press anyway. A refused
+  // request waits for the next press: a touch grants user activation on pointerup, not pointerdown (HTML
+  // 「activation-triggering input event」), so both are listened to. The browser releases the lock as the page hides.
+  // Capture listeners on the document see every use, even one a control stops from bubbling, and scroll events,
+  // which do not bubble. Once the setting has been on in this tab, uses are recorded while it is 끔 too, so a time set
+  // from another tab counts from this tab's last use; a tab that has never had it on starts counting when it is set.
+  /**
+   * @param {{ wakeLock?: WakeLock }} nav
+   * @param {Pick<Document, "visibilityState" | "addEventListener">} doc
+   * @param {{ now: () => number, setTimeout: (fn: () => void, ms: number) => number, clearTimeout: (id: number) => void }} clock
+   * @returns {{ supported: boolean, apply: (minutes: number, opts?: { countAsUse?: boolean }) => void }}
+   */
+  function createKeepAwake(nav, doc, clock) {
+    const wakeLock = nav.wakeLock;
+    const supported = !!wakeLock && typeof wakeLock.request === "function";
+    let limit = 0;      // ms the lock is held after the last use; 0 = 끔
+    let lastUse = 0;
+    /** @type {number | null} */
+    let timer = null;
+    let pending = false;
+    let retry = false;  // a use came in while a request was pending
+    let listening = false;
+    /** @type {WakeLockSentinel | null} */
+    let sentinel = null;
+
+    const idle = () => clock.now() - lastUse >= limit;
+
+    function drop() {
+      const s = sentinel;
+      sentinel = null;
+      s?.release().catch(() => {});
+    }
+
+    function acquire() {
+      // A lock the browser released whose 「release」 event has not run yet still counts as gone.
+      if (sentinel?.released) sentinel = null;
+      if (!wakeLock || !supported || !limit || sentinel || doc.visibilityState !== "visible" || idle()) return;
+      // A use while a request is out (a touch's pointerup after its pointerdown asked without user activation) asks
+      // again if that request is refused, so the activation the pointerup brings is not lost.
+      if (pending) { retry = true; return; }
+      pending = true;
+      retry = false;
+      /** @type {Promise<WakeLockSentinel>} */
+      let req;
+      try { req = wakeLock.request("screen"); } catch { pending = false; return; }
+      req.then((s) => {
+        pending = false;
+        // Switched off, or the time ran out, while the request was pending.
+        if (!limit || idle()) { s.release().catch(() => {}); return; }
+        sentinel = s;
+        s.addEventListener("release", () => { if (sentinel === s) sentinel = null; });
+      }, () => {
+        pending = false;
+        if (retry) { retry = false; acquire(); }
+      });
+    }
+
+    // One timer at a time: when it fires early (a use came in between) it re-arms for the rest of the time.
+    function check() {
+      timer = null;
+      if (!limit) return;
+      const left = limit - (clock.now() - lastUse);
+      if (left > 0) timer = clock.setTimeout(check, left);
+      else drop();
+    }
+
+    /** Move the last use on, without asking for the lock. */
+    function touch() {
+      lastUse = clock.now();
+      if (limit && timer === null) timer = clock.setTimeout(check, limit);
+    }
+
+    function use() {
+      touch();
+      acquire();
+    }
+
+    /** @returns {boolean} whether the listeners were added just now */
+    function listen() {
+      if (listening) return false;
+      listening = true;
+      for (const type of ["pointerdown", "pointerup", "keydown"]) doc.addEventListener(type, use, true);
+      for (const type of ["wheel", "scroll"]) doc.addEventListener(type, touch, { capture: true, passive: true });
+      doc.addEventListener("visibilitychange", () => { if (doc.visibilityState === "visible") use(); });
+      return true;
+    }
+
+    /**
+     * @param {number} minutes
+     * @param {{ countAsUse?: boolean }} [opts]  false when another tab chose the time: count from this tab's last use
+     */
+    function apply(minutes, { countAsUse = true } = {}) {
+      limit = minutes * 60_000;
+      if (!supported) return;
+      if (timer !== null) { clock.clearTimeout(timer); timer = null; }
+      if (!limit) { drop(); return; }
+      // A tab that was not recording uses has none to count from, so it starts now.
+      if (listen() || countAsUse) { use(); return; }
+      check();   // re-arm from the last use, or release when it is already longer ago than the new time
+      acquire();
+    }
+
+    return { supported, apply };
+  }
+  // ── END KEEP_AWAKE ──
+
+  const keepAwake = createKeepAwake(navigator, document, {
+    now: () => Date.now(),
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (id) => window.clearTimeout(id),
+  });
+
+  /** @param {number} minutes  0 (끔) or one of KEEP_AWAKE_STOPS */
+  function applyKeepAwake(minutes) {
+    keepAwake.apply(minutes);
+  }
+
+  // Another tab of the app chose another time (ADR-065 §5): follow it, both the lock and any slider drawn here, or this
+  // tab would keep the screen on (or let it go off) against the saved value the next time it is shown.
+  window.addEventListener("storage", (e) => {
+    if (e.key !== null && e.key !== "bible-keep-awake-minutes") return;
+    const minutes = loadKeepAwakeMinutes();
+    keepAwake.apply(minutes, { countAsUse: false });
+    for (const input of document.querySelectorAll('[data-setting="keep-awake"]')) {
+      showKeepAwake(/** @type {HTMLInputElement} */ (input), KEEP_AWAKE_STOPS.indexOf(minutes));
+    }
+  });
 
   // ── Font size ──
   /** @param {number | string} size */
@@ -462,6 +596,71 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     new MutationObserver(() => { row.hidden = infoBtn.getAttribute("aria-expanded") !== "true"; })
       .observe(infoBtn, { attributes: true, attributeFilter: ["aria-expanded"] });
     return row;
+  }
+
+  // ── 화면 꺼짐 방지 (ADR-065 §1, §6) ──
+  /** @param {number} minutes @returns {string} 끔, 5분, …, 1시간, 2시간 */
+  function keepAwakeText(minutes) {
+    if (!minutes) return "끔";
+    return minutes < 60 ? `${minutes}분` : `${minutes / 60}시간`;
+  }
+
+  /**
+   * Show the stop at `index` on a 「화면 꺼짐 방지」 slider and the time beside its label. The stop is also kept on the
+   * input, so a stop set from another tab is not taken for the user's next move.
+   * @param {HTMLInputElement} input @param {number} index
+   */
+  function showKeepAwake(input, index) {
+    const text = keepAwakeText(KEEP_AWAKE_STOPS[index]);
+    input.value = String(index);
+    input.dataset.stop = String(index);
+    input.setAttribute("aria-valuetext", text);
+    input.style.setProperty("--keep-awake-at", String(index / (KEEP_AWAKE_STOPS.length - 1)));
+    const value = input.closest(".keep-awake-row")?.querySelector(".keep-awake-value");
+    if (value) value.textContent = text;
+  }
+
+  /** A short vibration as the slider settles on another stop (ADR-065 §6). */
+  function stopHaptic() {
+    if (typeof navigator.vibrate === "function") navigator.vibrate(10);
+  }
+
+  /**
+   * The 「화면 꺼짐 방지」 row: the label, the ⓘ button and the chosen time on top; below, a slider whose value is the
+   * index of a stop in KEEP_AWAKE_STOPS, a tick under each stop, and 끔 and 2시간 at the two ends.
+   * @returns {HTMLElement[]} the row and its description
+   */
+  function makeKeepAwakeRows() {
+    const id = `settings-keep-awake-${++_toggleIdSeq}`;
+    const row = el("div", { className: "settings-row keep-awake-row" });
+    const labelWrap = el("span", { className: "settings-label" });
+    labelWrap.appendChild(el("label", { for: id }, "화면 꺼짐 방지"));
+    const infoBtn = makeInfoButton("화면 꺼짐 방지 안내");
+    labelWrap.appendChild(infoBtn);
+    const value = el("span", { className: "keep-awake-value", "aria-hidden": "true" });
+    const last = KEEP_AWAKE_STOPS.length - 1;
+    const input = el("input", {
+      type: "range", id, className: "keep-awake-range", min: "0", max: String(last), step: "1", "data-setting": "keep-awake",
+    });
+    const ticks = el("div", { className: "keep-awake-ticks", "aria-hidden": "true" });
+    for (let i = 0; i <= last; i++) ticks.appendChild(el("span", { className: "keep-awake-tick" }));
+    const ends = el("div", { className: "keep-awake-ends", "aria-hidden": "true" },
+      el("span", { className: "keep-awake-end" }, keepAwakeText(KEEP_AWAKE_STOPS[0])),
+      el("span", { className: "keep-awake-end" }, keepAwakeText(KEEP_AWAKE_STOPS[last])));
+    row.append(labelWrap, value, el("div", { className: "keep-awake-slider" }, input, ticks, ends));
+    showKeepAwake(input, Math.max(0, KEEP_AWAKE_STOPS.indexOf(loadKeepAwakeMinutes())));
+
+    input.addEventListener("input", () => {
+      const index = Number(input.value);
+      if (index === Number(input.dataset.stop)) return;
+      showKeepAwake(input, index);
+      stopHaptic();
+      saveKeepAwakeMinutes(KEEP_AWAKE_STOPS[index]);
+      applyKeepAwake(KEEP_AWAKE_STOPS[index]);
+    });
+    input.addEventListener("change", () => announce(`화면 꺼짐 방지 ${input.getAttribute("aria-valuetext")}`));
+
+    return [row, makeInfoRow(infoBtn, "마지막으로 사용한 뒤 정한 시간 동안 화면이 꺼지지 않게 합니다. 배터리를 더 빨리 소모합니다.")];
   }
 
   // ── 오프라인 저장 (ADR-045 §2, §6) ──
@@ -950,6 +1149,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }
     colorRow.appendChild(swatches);
     appearanceSection.appendChild(colorRow);
+    // 화면 꺼짐 방지(ADR-065 §1): 「색상」 다음, 섹션의 마지막 행. 화면 켜 두기 기능이 없는 브라우저에서는 두지 않는다(§4).
+    if (keepAwake.supported) for (const node of makeKeepAwakeRows()) appearanceSection.appendChild(node);
     target.appendChild(appearanceSection);
 
     // ── Section: 시스템 (install, offline save, drive sync, update, cache) ──
@@ -1352,6 +1553,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     applyTheme,
     applyColorScheme,
     applyCiteShow,
+    applyKeepAwake,
     dismissLaunchScreen,
     loadParishOptions,
     fillSelect,

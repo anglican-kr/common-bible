@@ -2627,6 +2627,101 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   color: var(--text-secondary);
 }
 
+/* 「화면 꺼짐 방지」 (ADR-065 §1): the label, ⓘ and the chosen time on one line, the slider across the row below. The
+   slider is drawn here, not by the browser, so the ticks can sit exactly under the stops: the thumb's centre runs from
+   half a thumb in from the left to half a thumb in from the right, and so do the ticks. */
+/* The input's own 44px (the touch target) already spaces the track from the label line; the 8px keeps the ⓘ button's
+   wider hit area (ADR-041 §7) off the slider. */
+.keep-awake-row { row-gap: var(--space-2); }
+.keep-awake-value {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.keep-awake-slider {
+  --keep-awake-thumb: 28px;
+  position: relative;
+  flex-basis: 100%;
+}
+.keep-awake-range {
+  /* Where the filled part of the track ends: the thumb's centre at this stop. --keep-awake-at (0..1) is set by script. */
+  --keep-awake-fill: calc(var(--keep-awake-thumb) / 2 + (100% - var(--keep-awake-thumb)) * var(--keep-awake-at, 0));
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.keep-awake-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--keep-awake-fill), var(--switch-off-track) var(--keep-awake-fill));
+}
+.keep-awake-range::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--switch-off-track);
+}
+.keep-awake-range::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.keep-awake-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--keep-awake-thumb);
+  height: var(--keep-awake-thumb);
+  margin-top: calc((4px - var(--keep-awake-thumb)) / 2);
+  box-sizing: border-box;
+  /* The border, not the white, sets the thumb off a white card: 3:1 against the background (WCAG 2.1 1.4.11). */
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.keep-awake-range::-moz-range-thumb {
+  width: var(--keep-awake-thumb);
+  height: var(--keep-awake-thumb);
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.keep-awake-range:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-pill);
+}
+/* Under the thumb's lowest edge, inside the input's 44px. */
+.keep-awake-ticks {
+  position: absolute;
+  top: calc(22px + var(--keep-awake-thumb) / 2 + 1px);
+  left: calc(var(--keep-awake-thumb) / 2);
+  right: calc(var(--keep-awake-thumb) / 2);
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.keep-awake-tick {
+  width: 2px;
+  height: 5px;
+  margin: 0 -1px;
+  border-radius: 1px;
+  background: var(--text-secondary);
+}
+.keep-awake-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--font-xs);
+  line-height: var(--leading-tight);
+  color: var(--text-secondary);
+}
+
 /* 「오프라인 저장」 (ADR-045 §2): label and switch on one line, the caption and the progress bar below,
    each across the row. */
 .offline-row {

@@ -54,6 +54,9 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const LECTIONARY_CARDS_FOLDED_KEY = "bible-lectionary-cards-folded";
   const LECTIONARY_ALT_SHOW_KEY = "bible-lectionary-alt-show"; // "1"/"0" or "true"/"false" via sync; default OFF when unset
   const OFFICE_BODY_KEY = "bible-office-body"; // "readings" | "rite"; unset = "readings" (ADR-059 §1)
+  // 설정 「화면 꺼짐 방지」(ADR-065). 값은 마지막 사용 뒤 화면을 켜 둘 분이고, 끔(0)이면 키를 지운다. 기기마다 따로라
+  // 동기화하지 않는다(§3).
+  const KEEP_AWAKE_KEY = "bible-keep-awake-minutes";
   // 소속교회(ADR-041 §6, §8). 값은 데이터 본당 표의 교회 식별자(`church_id`, 무작위 6자)이고 빈 문자열은 선택 안 함이다.
   // 해제도 빈 문자열로 저장한다. 동기화가 기기에 쓸 때 `null`은 건너뛰어(`applyToLegacyKeys`) 해제가 다른 기기로 가지 않는다.
   const PARISH_KEY = "bible-parish";
@@ -66,6 +69,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
 
   // ── UI-shared constants (consumed by settings-ui in Phase 3) ──
   const FONT_SIZES = [16, 18, 20, 22, 24];
+  // 「화면 꺼짐 방지」 슬라이더의 눈금(분). 0은 끔이다(ADR-065 §1).
+  const KEEP_AWAKE_STOPS = [0, 5, 10, 15, 30, 60, 120];
   const DEFAULT_FONT_SIZE = 18;
   /** @type {ReadonlyArray<ColorSchemeEntry>} */
   const COLOR_SCHEMES = [
@@ -605,6 +610,28 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
+   * 설정 「화면 꺼짐 방지」의 분 — 처음에는 끔(0)이다(ADR-065 §1). 눈금이 아닌 값이거나 읽기에 실패하면 끔으로 본다.
+   * @returns {number}
+   */
+  function loadKeepAwakeMinutes() {
+    try {
+      const raw = localStorage.getItem(KEEP_AWAKE_KEY);
+      const v = raw === null ? 0 : Number(raw);
+      return KEEP_AWAKE_STOPS.includes(v) ? v : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  /** @param {number} minutes  one of KEEP_AWAKE_STOPS; 0 (끔) removes the key */
+  function saveKeepAwakeMinutes(minutes) {
+    try {
+      if (minutes > 0) localStorage.setItem(KEEP_AWAKE_KEY, String(minutes));
+      else localStorage.removeItem(KEEP_AWAKE_KEY);
+    } catch { /* quota / private mode */ }
+  }
+
+  /**
    * 마지막으로 본 캘린더 보기의 주소. 없거나 캘린더 주소가 아니면 null이고, 그때 탭은 이번 달로 간다. 좁은 화면은 오늘 줄의 목록이다(ADR-038 §1).
    * @returns {string | null}
    */
@@ -711,7 +738,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   return {
-    FONT_SIZES, DEFAULT_FONT_SIZE, COLOR_SCHEMES, SEARCH_HISTORY_MAX, START_PAGES, OFFICE_BODIES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, SEARCH_HISTORY_MAX, START_PAGES, OFFICE_BODIES,
     saveReadingPosition, loadReadingPosition, clearReadingPosition,
     saveAudioTime, loadAudioTime, clearAudioTime,
     normalizeSearchQuery, loadSearchHistory, loadSearchHistoryEntries, saveSearchHistory,
@@ -727,6 +754,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     generateId, loadBookmarks, saveBookmarks, rewriteBookmarks, projectedStorageChars,
     loadLectionaryTrack, saveLectionaryTrack,
     loadLectionaryCardsFolded, saveLectionaryCardsFolded,
+    loadKeepAwakeMinutes, saveKeepAwakeMinutes,
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody,
     loadBaptismalSaint, saveBaptismalSaint,

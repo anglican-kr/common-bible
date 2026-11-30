@@ -225,6 +225,42 @@ test("loadLectionaryCardsFolded/saveLectionaryCardsFolded: 처음에는 펼치�
   assert.equal(loadStorage({ localStorageInit: { "bible-lectionary-cards-folded": "0" } }).appStorage.loadLectionaryCardsFolded(), false);
 });
 
+test("loadKeepAwakeMinutes/saveKeepAwakeMinutes: 처음에는 끔(0)이고, 눈금의 분을 저장하며, 끔이면 키를 지운다(ADR-065 §1)", () => {
+  const h = loadStorage();
+  assert.deepEqual([...h.appStorage.KEEP_AWAKE_STOPS], [0, 5, 10, 15, 30, 60, 120]);
+  assert.equal(h.appStorage.loadKeepAwakeMinutes(), 0);
+  h.appStorage.saveKeepAwakeMinutes(30);
+  assert.equal(h.localStorage.getItem("bible-keep-awake-minutes"), "30");
+  assert.equal(h.appStorage.loadKeepAwakeMinutes(), 30);
+  h.appStorage.saveKeepAwakeMinutes(120);
+  assert.equal(h.appStorage.loadKeepAwakeMinutes(), 120);
+  h.appStorage.saveKeepAwakeMinutes(0);
+  assert.equal(h.localStorage.getItem("bible-keep-awake-minutes"), null);
+  assert.equal(h.appStorage.loadKeepAwakeMinutes(), 0);
+});
+
+test("loadKeepAwakeMinutes: 눈금이 아닌 저장값은 끔(0)으로 읽는다", () => {
+  for (const raw of ["7", "1", "-5", "240", "abc", ""]) {
+    const h = loadStorage({ localStorageInit: { "bible-keep-awake-minutes": raw } });
+    assert.equal(h.appStorage.loadKeepAwakeMinutes(), 0, raw);
+  }
+});
+
+test("saveKeepAwakeMinutes: 기기마다 따로라 동기화를 부르지 않는다(ADR-065 §3)", () => {
+  const h = loadStorage();
+  h.appStorage.saveKeepAwakeMinutes(30);
+  h.appStorage.saveKeepAwakeMinutes(0);
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
+  assert.equal(h.driveSync._calls.scheduleUpload, 0);
+});
+
+test("loadKeepAwakeMinutes/saveKeepAwakeMinutes: localStorage가 예외를 내면 끔(0)으로 읽고, 저장은 예외 없이 넘어간다", () => {
+  const h = loadStorage({ localStorageThrowOn: "all" });
+  assert.doesNotThrow(() => h.appStorage.saveKeepAwakeMinutes(30));
+  h.localStorage.getItem = () => { throw new Error("SecurityError"); };
+  assert.equal(h.appStorage.loadKeepAwakeMinutes(), 0);
+});
+
 test("loadCalendarLastView/saveCalendarLastView: 마지막 캘린더 보기의 주소를 기억하고, 캘린더 주소가 아니면 없는 것으로 읽는다(ADR-038 §1)", () => {
   const h = loadStorage();
   assert.equal(h.appStorage.loadCalendarLastView(), null);
