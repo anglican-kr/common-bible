@@ -191,7 +191,7 @@ window.tabHistory = (() => {
   }
 
   /**
-   * 전례독서 화면이 그린 날을 적는다. 그 화면을 다 그린 뒤에 부른다(lectionary.js `commit`, `commitOffice`).
+   * 전례독서 화면이 그린 날을 적는다. 그 화면을 다 그린 뒤에 부른다(lectionary.js 감사성찬례는 `commit`과 주소를 고쳐 쓴 뒤, 성무일과는 `commitOffice`의 끝).
    * @param {string} date  "YYYY-MM-DD"
    */
   function rememberReadingDate(date) {

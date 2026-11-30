@@ -288,18 +288,19 @@ def test_calendar_tab_steps_from_another_tab_to_the_reading_its_day_and_today(mo
 
 def test_calendar_tab_from_the_start_reading_goes_to_todays_row(mobile_context):
     """시작 화면으로 연 오늘의 전례독서에서 탭을 누르면 오늘 줄이다. 저장해 둔 며칠 전의 자리(2027-03-15)가 아니다(사용자 결정 2026-11-30).
-    다른 탭에서는 앱을 다시 열어도 저장한 보기로 간다. 잘못된 날짜의 전례독서에서는 오늘 줄이다."""
+    다른 탭에서는 앱을 다시 열어도 저장한 보기로 간다. 잘못된 날짜의 전례독서에서는 오늘 줄이다. 오늘을 2026-11-17로 고정한다."""
     mobile_context.add_init_script("""
       localStorage.setItem('bible-start-page', 'lectionary');
       localStorage.setItem('bible-calendar-last-view', '/calendar/list/2027-03-15');
     """)
     page = mobile_context.new_page()
-    today = datetime.date.today().isoformat()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    today = "2026-11-17"
     page.goto(f"{BASE}/")
     page.wait_for_selector(".lect-day", timeout=20_000)
     page.locator("#tab-bar [data-tab='calendar']").click()
     page.wait_for_url(f"{BASE}/calendar/list")   # 오늘 줄의 주소에는 날짜가 없다
-    page.wait_for_selector(f".cal-month:has-text('{_this_month()[1]}')")
+    page.wait_for_selector(".cal-month:has-text('2026년 11월')")
     page.wait_for_timeout(300)
     assert abs(_row_top_under_head(page, today)) <= 2
     # 앱을 다시 연다. 시작 스크립트가 저장한 보기를 다시 2027-03-15로 둔다. 전례독서는 앱을 쓰는 동안만 기억해, 다른 탭에서 누르면 저장한 보기다
