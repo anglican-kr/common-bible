@@ -501,6 +501,99 @@ test("riteWhenCovers: 모르는 날의 이름이 든 기간은 쓰지 않는 기
   assert.strictEqual(ctx.riteWhenCovers({ from: "12.17", to: "12.24" }, "2026-12-25"), false);
 });
 
+// ── 요일별 송가(ADR-059 §3) ──
+
+/** 183-191쪽의 송가 하나. 번호(`n`)는 장 번호와 같게 둔다. */
+const cant = (chapter, title, body = [GLORIA]) => ({ type: "canticle", n: chapter, title, ref: { bookId: "cant", chapter }, body });
+const CANTICLES = {
+  id: "canticles", title: "성무일과 송가",
+  sections: [
+    cant(1, "모세송가", [rubricItem("특별히 부활절기에 알맞다."), GLORIA]),
+    cant(7, "참회송가", [rubricItem("특별히 사순절기나 참회 전례에 사용한다.")]),
+    cant(9, "구원송가"),
+  ],
+  schedule: [
+    { n: 2, key: "mon", offices: { morning: { default: [{ after: 1, title: "참회송가", chapter: 7 }, { after: 2, title: "구원송가", chapter: 9 }] } } },
+    { n: 5, key: "thu", offices: { morning: {
+      default: [{ after: 1, title: "모세송가", chapter: 1 }], advent: [{ after: 2, title: "구원송가", chapter: 9 }],
+    } } },
+    { n: 8, key: "feast", offices: { morning: { default: [{ after: 1, title: "즈가리야송가", chapter: 11 }, { after: 2, title: "시므온송가", chapter: 13 }] } } },
+  ],
+  schedule_seasons: { advent: { from: "t-대림1주일", to: "12.24" }, lent: { from: "t-재의-수요일", to: "t-성-토요일" }, easter: { from: "t-부활대축일", to: "t-성령강림대축일" } },
+};
+const OFFICES = new Map([["morning", RITE], ["canticles", CANTICLES]]);
+const FERIA = { id: "grid:x", rank: "feria" };
+/** 그날과 다음 날의 지정 전례일을 주는 합성 `resolve`. */
+const resolveWith = (byDate = {}) => (d) => ({ official: { observance: byDate[d] ?? FERIA } });
+const titles = (songs) => plain(songs).map((s) => s.title);
+
+test("riteScheduleKey: 전야는 다음 날이 대축일이나 주요축일(가)이면 feast, 주일은 sun, 그날이 그런 축일이면 feast, 나머지는 요일", () => {
+  const pentecost = { id: "t-성령강림대축일", rank: "principal" };
+  assert.strictEqual(ctx.riteScheduleKey("2027-05-15", true, FERIA, pentecost), "feast", "토요일의 성령강림 전일");
+  assert.strictEqual(ctx.riteScheduleKey("2027-03-28", false, { id: "t-부활대축일", rank: "principal" }, null), "sun", "부활주일은 주일 줄");
+  assert.strictEqual(ctx.riteScheduleKey("2026-11-30", false, { id: "d0325-x", rank: "major_feast", priority_group: "A" }, null), "feast");
+  assert.strictEqual(ctx.riteScheduleKey("2026-11-30", false, { id: "d1130-x", rank: "major_feast", priority_group: "B" }, null), "mon", "주요축일(나)는 요일 줄");
+  assert.strictEqual(ctx.riteScheduleKey("2027-03-25", false, { id: "t-성-목요일", rank: "principal" }, null), "thu", "성 목요일은 대축일 목록에 없다");
+  assert.strictEqual(ctx.riteScheduleKey("2026-11-26", true, FERIA, null), "thu", "다음 날을 모르는 전야는 그날의 줄");
+  assert.strictEqual(ctx.riteScheduleKey("2027-09-13", true, FERIA, { id: "d0914-x", rank: "major_feast", priority_group: "B" }), "mon");
+});
+
+test("riteScheduleSeason: 대림 1주일부터 12월 24일, 재의 수요일부터 성 토요일, 부활주일부터 성령강림주일", () => {
+  const season = (d) => ctx.riteScheduleSeason(CANTICLES.schedule_seasons, d);
+  assert.deepStrictEqual(
+    ["2026-11-28", "2026-11-29", "2026-12-24", "2026-12-25", "2027-02-09", "2027-02-10", "2027-03-27", "2027-03-28", "2027-05-16", "2027-05-17"].map(season),
+    [null, "advent", "advent", null, null, "lent", "lent", "easter", "easter", null]);
+});
+
+test("riteCanticlesOf: 절기 줄은 같은 자리만 대신하고, 표가 비운 자리는 예식문에 인쇄된 짝이다", () => {
+  const of = (d, byDate) => titles(ctx.riteCanticlesOf(OFFICES, "morning", d, prayerOf(), resolveWith(byDate)));
+  assert.deepStrictEqual(of("2026-11-26"), ["모세송가", "시므온송가"], "목요일 통상: 2독서 뒤는 인쇄된 둘째");
+  assert.deepStrictEqual(of("2026-12-03"), ["모세송가", "구원송가"], "목요일 대림절: 2독서 뒤만 바뀐다");
+  assert.deepStrictEqual(of("2026-11-30", { "2026-11-30": { id: "d0325-x", rank: "major_feast", priority_group: "A" } }), ["즈가리야송가", "시므온송가"]);
+  // 인쇄된 짝에 있는 송가는 그 예식에 인쇄된 것을 쓴다(제목과 출처, 송영)
+  const feast = plain(ctx.riteCanticlesOf(OFFICES, "morning", "2026-11-30", prayerOf(), resolveWith({ "2026-11-30": { id: "t-부활대축일", rank: "principal" } })));
+  assert.strictEqual(feast[0].source, "루가 1:68-79");
+});
+
+test("riteCanticlesOf: 전야의 저녁은 다음 날의 전례일로 줄을 고른다", () => {
+  const evening = { ...RITE, id: "evening" };
+  const canticles = { ...CANTICLES, schedule: [
+    { n: 6, key: "thu", offices: { evening: { default: [{ after: 1, title: "참회송가", chapter: 7 }, { after: 2, title: "구원송가", chapter: 9 }] } } },
+    { n: 8, key: "feast", offices: { evening: { default: [{ after: 1, title: "모세송가", chapter: 1 }, { after: 2, title: "시므온송가", chapter: 13 }] } } },
+  ] };
+  const offices = new Map([["evening", evening], ["canticles", canticles]]);
+  const eve = { row: { id: "eve-x", title: "성탄 전일", name: "성탄 전일", cycle: null, eve: true }, readings: [] };
+  const christmas = resolveWith({ "2026-12-25": { id: "d1225-성탄-낮", rank: "principal" } });
+  assert.deepStrictEqual(titles(ctx.riteCanticlesOf(offices, "evening", "2026-12-24", eve, christmas)), ["모세송가", "시므온송가"]);
+  assert.deepStrictEqual(titles(ctx.riteCanticlesOf(offices, "evening", "2026-12-24", prayerOf(), christmas)), ["참회송가", "구원송가"], "전야 줄이 아니면 그날의 요일");
+});
+
+test("riteCanticlesOf: 배정표가 없으면 null", () => {
+  assert.strictEqual(ctx.riteCanticlesOf(new Map([["morning", RITE]]), "morning", "2026-11-26", prayerOf(), resolveWith()), null);
+  const bare = { ...CANTICLES };
+  delete bare.schedule;
+  assert.strictEqual(ctx.riteCanticlesOf(new Map([["morning", RITE], ["canticles", bare]]), "morning", "2026-11-26", prayerOf(), resolveWith()), null);
+});
+
+test("buildRite: 받은 송가가 있으면 인쇄된 짝 대신 싣고, 183-191쪽 송가 앞의 안내는 싣지 않는다", () => {
+  const songs = [CANTICLES.sections[0], CANTICLES.sections[1]];
+  const out = brief(ctx.buildRite(RITE, prayerOf(PSALM, lesson("first", "구약"), lesson("second", "서신")), ORDINARY, null, songs));
+  assert.deepStrictEqual(out.filter((x) => x.startsWith("## ") || x.startsWith("<cant")), ["## 모세송가", "<cant 1:all>", "## 참회송가", "<cant 7:all>"]);
+  assert.ok(!out.some((x) => x.startsWith("[특별히")), out.join("\n"));
+});
+
+test("buildRite: 받은 송가가 빈 목록이면 인쇄된 짝을 싣는다", () => {
+  const out = brief(ctx.buildRite(RITE, prayerOf(PSALM, lesson("first", "구약")), ORDINARY, null, []));
+  assert.ok(out.includes("## 즈가리야송가"), out.join("\n"));
+});
+
+test("riteCanticlesOf: 배정표의 장은 송가 책의 장이라, 송가 자리에 같은 번호의 시편이 있어도 고르지 않는다", () => {
+  const withPsalm = { ...RITE, sections: RITE.sections.map((s) => (s.fill === "canticles"
+    ? { ...s, items: [{ type: "psalm", n: 5, title: "시편 1편", ref: { bookId: "lps", chapter: 1 } }, ...s.items] } : s)) };
+  const offices = new Map([["morning", withPsalm], ["canticles", CANTICLES]]);
+  assert.deepStrictEqual(titles(ctx.riteCanticlesOf(offices, "morning", "2026-11-26", prayerOf(), resolveWith())), ["모세송가", "시므온송가"]);
+});
+
 test("riteAnnounce: 인쇄된 틀에 몇째 독서인지와 책의 이름을 넣고, 틀이 다르면 같은 문장을 새로 쓴다", () => {
   assert.strictEqual(ctx.riteAnnounce("1(2)독서는 (   )의 말씀입니다.", 1, "에페소인들에게 보낸 편지"), "1독서는 에페소인들에게 보낸 편지의 말씀입니다.");
   assert.strictEqual(ctx.riteAnnounce("1(2)독서는 (   )의 말씀입니다.", 3, "루가의 복음서"), "3독서는 루가의 복음서의 말씀입니다.");

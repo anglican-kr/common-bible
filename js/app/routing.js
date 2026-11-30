@@ -44,7 +44,7 @@ import {
 const { _$, clearNode, chapterLabel, isModifiedClick, focusSpotOf, restoreFocusSpot, barBottom } = window.appHelpers;
 const {
   START_PAGES, loadStartupBehavior, loadStartPage, loadReadingPosition, saveReadingPosition, loadBookOrder,
-  loadLectionaryAltShow, loadParish, loadBaptismalSaint, loadOfficeBody,
+  loadLectionaryAltShow, loadParish, loadBaptismalSaint, loadOfficeBody, loadOfficeCanticles,
 } = window.appStorage;
 const { dismissLaunchScreen } = window.appSettings;
 const { readingContext } = window;
@@ -206,6 +206,7 @@ function parsePath() {
     // 보조 주소의 시작 날짜(ADR-044 §1). 날짜의 모양만 보고, 없는 날짜(2026-02-31)는 화면이 엔진으로 거른다
     const from = query.get("from") ?? "";
     const rite = officeTab !== null && query.get("rite") === "1";
+    const canticles = rite && query.get("canticles") === "1";
     const invitatory = rite ? positive("invitatory") : null;
     return {
       view: "lectionary",
@@ -219,6 +220,8 @@ function parsePath() {
       office: officeTab,
       // 예식문(ADR-059 §1). 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있을 때만이고, 없으면 독서만이다
       ...(rite ? { rite: /** @type {const} */ (true) } : {}),
+      // 요일별 송가(ADR-059 §1, §3). 예식문 주소에 `canticles=1`이 있을 때만이다
+      ...(canticles ? { canticles: /** @type {const} */ (true) } : {}),
       // 예식문의 초대 시편(ADR-059 §3). 고른 시편의 차례이고, 예식문이 아니면 읽지 않는다
       ...(invitatory !== null ? { invitatory } : {}),
     };
@@ -430,6 +433,7 @@ function isFreshLaunch() {
 // 지금 화면을 그릴 때 읽은 설정. 동기화로 받은 값이 화면을 바꾸는지 redrawIfSyncedSettingsChanged가 이 값과 견준다.
 const drawnSettings = () => ({
   altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder(), officeBody: loadOfficeBody(),
+  officeCanticles: loadOfficeCanticles(),
 });
 let _drawnWith = drawnSettings();
 
@@ -445,8 +449,9 @@ function redrawIfSyncedSettingsChanged() {
   const parishChanged = loadParish() !== _drawnWith.parish;
   const changed = here.view === "lectionary" || (here.view === "calendar" && here.mode === "list")   // 목록 줄도 전례독서 목록의 글을 싣는다
     ? loadLectionaryAltShow() !== _drawnWith.altShow || parishChanged || loadBaptismalSaint() !== _drawnWith.saint
-      // 아침기도와 저녁기도의 형식은 전례독서 화면의 탭 링크와 설정을 따라 연 탭이 쓴다(ADR-059 §1)
-      || (here.view === "lectionary" && loadOfficeBody() !== _drawnWith.officeBody)
+      // 아침기도와 저녁기도의 형식과 요일별 송가는 전례독서 화면의 탭 링크와 설정을 따라 연 탭이 쓴다(ADR-059 §1). 요일별 송가는 예식문 전체일 때만 쓴다
+      || (here.view === "lectionary" && (loadOfficeBody() !== _drawnWith.officeBody
+        || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)))
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
     : (here.view === "search" && here.query !== "" && parishChanged)
       || ($app.querySelector(".book-list") !== null && loadBookOrder() !== _drawnWith.bookOrder);

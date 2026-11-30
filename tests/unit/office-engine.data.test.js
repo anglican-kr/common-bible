@@ -355,14 +355,92 @@ test("예식문: 부활절기의 아침은 부활송가이고(8절), 아침에 �
   assert.deepStrictEqual(order.slice(-5), ["1독서", "즈가리야송가", "2독서", "이사야 첫째 송가", "3독서"]);
 });
 
-test("예식문 데이터: 안내의 표에 적은 글은 모두 아침기도나 저녁기도에 인쇄된 안내다(ADR-059 §5)", { skip: SKIP }, () => {
+test("예식문 데이터: 안내의 표에 적은 글은 모두 아침기도, 저녁기도, 성무일과 송가에 인쇄된 안내다(ADR-059 §5)", { skip: SKIP }, () => {
   const printed = new Set();
   for (const tab of ["morning", "evening"]) {
     const office = rite(tab);
     const items = [...(office.intro || []), ...office.sections.flatMap((s) => s.items.flatMap((it) => [it, ...(it.body || [])]))];
     for (const it of items) if (it.type === "rubric") printed.add(it.text || (it.lines || []).join(" "));
   }
+  // 요일별 송가가 싣는 183-191쪽 송가의 안내(ADR-059 §3). 이 예식의 `sections`는 송가 항목이다
+  for (const song of rite("canticles").sections) for (const it of song.body || []) if (it.type === "rubric") printed.add(it.text || (it.lines || []).join(" "));
   for (const key of RUBRIC_TEXT.keys()) assert.ok(printed.has(key), `데이터에 없는 안내: ${key}`);
+});
+
+// ── 요일별 송가(ADR-059 §3) ──
+
+/** 그날 그 기도의 요일별 송가, 송가 책(`cant`)의 장 번호로. */
+const weeklyOf = (date, tab) => {
+  rite("morning");
+  const { office, resolve } = load();
+  return plain(ctx.riteCanticlesOf(rites, tab, date, office(date)[tab], resolve)).map((s) => s.ref.chapter);
+};
+
+test("요일별 송가: 견본 날의 송가(ADR-059 §3)", { skip: SKIP }, () => {
+  const cases = [
+    ["2026-11-30", "morning", [4, 9], "월, 사도 성 안드레아: 주요축일(나)는 요일 줄"],
+    ["2027-07-22", "morning", [1, 4], "목, 성 막달라 마리아: 2독서 뒤는 인쇄된 짝"],
+    ["2026-12-24", "morning", [1, 9], "목, 대림절: 2독서 뒤만 절기 줄"],
+    ["2026-12-24", "evening", [12, 13], "성탄 전일: 다음 날의 대축일 줄"],
+    ["2027-05-15", "evening", [12, 13], "토, 성령강림 전일: 다음 날이 주일이어도 대축일 줄"],
+    ["2027-01-09", "evening", [12, 13], "토, 주의 세례 전일"],
+    ["2027-05-16", "morning", [1, 2], "성령강림주일: 주일 줄의 부활절 송가"],
+    ["2027-03-28", "morning", [1, 2], "부활주일: 주일 줄의 부활절 송가"],
+    ["2027-04-05", "morning", [11, 2], "옮겨 온 성모수태고지: 주요축일(가)"],
+    ["2026-12-25", "morning", [11, 2], "성탄일"],
+    ["2027-02-10", "morning", [7, 11], "재의 수요일: 수요일 사순절"],
+    ["2027-03-25", "morning", [1, 9], "성 목요일: 목요일 사순절"],
+    ["2027-09-13", "evening", [1, 13], "성 십자가 전야: 다음 날이 주요축일(나)라 그날의 요일 줄"],
+    ["2027-02-15", "evening", [7, 13], "월, 사순절: 1독서 뒤만 절기 줄"],
+  ];
+  for (const [date, tab, chapters, why] of cases) assert.deepStrictEqual(weeklyOf(date, tab), chapters, `${date} ${tab} ${why}`);
+});
+
+test("요일별 송가: 183-191쪽 송가는 그 쪽에 인쇄된 대로 싣고 앞의 안내는 싣지 않는다", { skip: SKIP }, () => {
+  const { office, resolve } = load();
+  const blocks = plain(ctx.buildRite(rite("evening"), office("2027-02-15").evening, "2027-02-15", null,
+    ctx.riteCanticlesOf(rites, "evening", "2027-02-15", office("2027-02-15").evening, resolve)));
+  assert.deepStrictEqual(titlesOf(blocks).slice(1), ["참회송가", "시므온송가"]);
+  assert.ok(!blocks.some((b) => b.kind === "rubric" && b.text.startsWith("특별히")));
+  // 참회송가에는 송영이 인쇄되어 있지 않다(189쪽)
+  const at = blocks.findIndex((b) => b.kind === "title" && b.text === "참회송가");
+  const next = blocks.findIndex((b, i) => i > at && b.kind === "section");
+  assert.ok(!blocks.slice(at, next).some((b) => b.kind === "line" && b.lines[0].startsWith("영광이 성부와")));
+});
+
+test("요일별 송가 데이터: 대축일의 전례일 id는 모두 principal이고, principal 가운데 나머지는 재의 수요일, 성 목·금·토요일, 부활밤뿐이다", { skip: SKIP }, () => {
+  const principal = vm.runInContext("RITE_SCHEDULE_PRINCIPAL", ctx);
+  const entries = [...read("sanctoral.json").entries, ...read("temporal-feasts.json").entries];
+  const ranked = new Set(entries.filter((e) => e.rank === "principal").map((e) => e.id));
+  for (const id of principal) assert.ok(ranked.has(id), `principal이 아니거나 없는 id: ${id}`);
+  assert.deepStrictEqual([...ranked].filter((id) => !principal.has(id)).sort(), ["t-부활밤", "t-성-금요일", "t-성-목요일", "t-성-토요일", "t-재의-수요일"]);
+  assert.strictEqual(entries.filter((e) => e.rank === "major_feast" && e.priority_group === "A").length, 11, "주요축일(가) 열하나");
+});
+
+test("요일별 송가 데이터: 배정표의 송가는 모두 찾을 수 있고, 기간의 끝은 엔진이 아는 날이다", { skip: SKIP }, () => {
+  const canticles = rite("canticles");
+  assert.deepStrictEqual(canticles.schedule.map((r) => r.key), ["sun", "mon", "tue", "wed", "thu", "fri", "sat", "feast"]);
+  const chapters = (tab) => new Set([
+    ...rite(tab).sections.find((s) => s.fill === "canticles").items.filter(isSong).map((it) => it.ref.chapter),
+    ...canticles.sections.map((it) => it.ref.chapter),
+  ]);
+  for (const row of canticles.schedule) {
+    for (const [tab, cells] of Object.entries(row.offices)) {
+      for (const [season, list] of Object.entries(cells)) {
+        assert.ok(season === "default" || Object.hasOwn(canticles.schedule_seasons, season), `${row.key} ${tab} ${season}`);
+        for (const e of list) assert.ok(chapters(tab).has(e.chapter), `${row.key} ${tab} ${season} ${e.title}`);
+      }
+    }
+  }
+  for (const [season, when] of Object.entries(canticles.schedule_seasons)) {
+    for (const end of [when.from, when.to]) assert.notStrictEqual(ctx.riteDayOf(end, 2027), null, `${season} ${end}`);
+  }
+});
+
+test("요일별 송가: 2026-2028년의 모든 날에 아침과 저녁의 송가가 둘이다", { skip: SKIP }, () => {
+  for (let d = "2026-01-01"; d <= "2028-12-31"; d = ctx.addDays(d, 1)) {
+    for (const tab of ["morning", "evening"]) assert.strictEqual(weeklyOf(d, tab).length, 2, `${d} ${tab}`);
+  }
 });
 
 test("예식문: 2026-2028년의 모든 날에 아침과 저녁의 예식문이 시편 칸과 본기도의 자리를 낸다", { skip: SKIP }, () => {

@@ -50,14 +50,41 @@ def test_popover_has_labeled_sections_in_order(browser):
         lectionary = pop.locator(".settings-section", has=page.locator("h2", has_text="전례독서"))
         assert lectionary.get_by_role("switch", name="대체 독서 표시").is_checked() is False
         assert lectionary.get_by_label("소속교회", exact=True).count() == 1
-        # 대체 독서 표시, 성무일과, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1)
-        assert lectionary.locator(".settings-label").all_inner_texts() == ["대체 독서 표시", "성무일과", "소속교회", "세례명"]
+        # 대체 독서 표시, 성무일과, 요일별 송가, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1)
+        assert lectionary.locator(".settings-label").all_inner_texts() == ["대체 독서 표시", "성무일과", "요일별 송가", "소속교회", "세례명"]
         office = lectionary.get_by_role("group", name="성무일과")
         assert office.locator("button[aria-pressed='true']").inner_text() == "독서만"
         appearance = pop.locator(".settings-section", has=page.locator("h2", has_text="모양"))
         assert appearance.get_by_role("button", name="글자 크게").count() == 1
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
         assert system.get_by_role("button", name="업데이트 지금 확인").count() == 1
+    finally:
+        ctx.close()
+
+
+def test_weekly_canticles_row_follows_the_office_row(browser):
+    """「요일별 송가」는 「성무일과」 다음의 켜고 끄는 줄이고, 작은 글씨가 상태를 알리며 고른 값을 저장한다(ADR-059 §1).
+    가장 좁은 폭(320px)에서도 줄이 넘치지 않는다."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 700}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        page.evaluate(RECORD_ANNOUNCEMENTS)
+        lectionary = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="전례독서"))
+        assert lectionary.locator(".settings-label").all_inner_texts()[1:3] == ["성무일과", "요일별 송가"]
+        switch = lectionary.get_by_role("switch", name="요일별 송가")
+        row = lectionary.locator(".settings-toggle-row", has=page.get_by_role("switch", name="요일별 송가"))
+        assert switch.is_checked() is False
+        assert row.locator(".settings-toggle-caption").inner_text() == "예식문에 인쇄된 송가"
+        switch.click()
+        assert switch.is_checked() is True
+        assert row.locator(".settings-toggle-caption").inner_text() == "요일과 절기에 맞춘 송가"
+        assert _ls(page, "bible-office-canticles") == "weekly"
+        page.wait_for_function("() => (window.__said || []).includes('요일별 송가 켜기')")
+        assert row.evaluate("(r) => r.scrollWidth <= r.clientWidth")
+        assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
     finally:
         ctx.close()
 

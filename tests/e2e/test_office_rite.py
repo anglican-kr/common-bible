@@ -9,13 +9,14 @@
   ④ 예식문의 차례와 그날의 시편, 독서, 송가, 본기도. 초대 시편 칩, 부활절기, 전야, 셋째 독서
   ⑤ ⓘ 단추와 그 안내
   ⑥ 예식문만 받지 못했을 때
+  ⑦ 요일별 송가: 주소의 canticles=1, 설정을 따라 연 탭, 이어 가는 링크, 전야와 183-191쪽 송가
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
 import datetime
 import json
 
-from .conftest import RECORD_ANNOUNCEMENTS, press_center
+from .conftest import RECORD_ANNOUNCEMENTS, open_settings, press_center
 
 BASE = "http://localhost:8080"
 RITE_FILE = "**/data/lectionary/daily-office.json"
@@ -587,3 +588,118 @@ def test_old_rite_file_without_fill_slots_counts_as_not_loaded(mobile_context):
     page.goto(f"{BASE}/{EVENING_RITE}")
     page.wait_for_selector(".lectionary .empty-state", timeout=20_000)
     assert "예식문을 불러오지 못했습니다" in page.inner_text(".lectionary .empty-state")
+
+
+# ── ⑦ 요일별 송가(ADR-059 §1, §3) ──
+
+CANTICLES_KEY = "bible-office-canticles"
+
+
+def _canticles(page):
+    """독서 후 송가 자리의 송가 이름, 차례대로."""
+    return page.eval_on_selector_all(
+        ".rite-section", "els => els.filter(s => s.querySelector(':scope > .rite-h')?.textContent === '독서 후 송가')"
+        ".map(s => s.querySelector('.rite-title')?.firstChild?.textContent)")   # 제목 뒤의 출처(span)는 빼고
+
+
+def test_weekly_canticles_follow_the_schedule(mobile_context):
+    """주소에 canticles=1이 있으면 독서 후 송가가 송가 배정표를 따른다. 2026-11-30(월, 사도 성 안드레아)은 주요축일(나)라 월요일 줄이다."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2026-11-30?office=morning&rite=1&canticles=1")
+    assert _canticles(page) == ["이사야 첫째 송가", "구원송가"]
+    page.wait_for_selector(".rite-section article[data-chapter='9'] .verse", timeout=20_000)
+    _open_rite(page, "lectionary/2026-11-30?office=morning&rite=1")
+    assert _canticles(page) == ["즈가리야송가", "이사야 첫째 송가"]
+
+
+def test_received_canticle_link_keeps_its_canticles(mobile_context):
+    """받은 링크의 canticles=1은 받는 사람의 설정이 꺼져 있어도 요일별 송가이고, 설정을 켰다 꺼도 그대로다. rite=1 없이 canticles=1만
+    있으면 없는 것으로 보고 주소에서 뺀다(ADR-059 §1)."""
+    page = mobile_context.new_page()
+    here = "/lectionary/2026-11-30?office=morning&rite=1&canticles=1"
+    _open_rite(page, here[1:])
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view")
+    switch = page.get_by_role("switch", name="요일별 송가")
+    switch.click()
+    switch.click()
+    page.go_back()
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert _here(page) == here
+    assert _canticles(page) == ["이사야 첫째 송가", "구원송가"]
+    _open(page, "lectionary/2026-11-30?office=morning&canticles=1")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.locator(".rite-section").count() == 0
+    assert _here(page) == "/lectionary/2026-11-30?office=morning"
+
+
+def test_tab_opened_by_the_setting_follows_the_canticle_setting(mobile_context):
+    """설정이 「예식문 전체」일 때 감사성찬례 탭에서 연 아침기도 탭은, 설정에서 요일별 송가를 켜고 뒤로 오면 요일별 송가가 되고 주소에
+    canticles=1이 붙는다. 탭의 링크도 그 형식이다(ADR-059 §1)."""
+    page = mobile_context.new_page()
+    _open(page, DAY)
+    _set_body(page, "rite")
+    _open(page, DAY)
+    press_center(page, "#lect-tabs-slot .lect-tab[href$='office=morning&rite=1']")
+    page.wait_for_url(f"{BASE}/{DAY}?office=morning&rite=1")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert _canticles(page) == ["즈가리야송가"]
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view")
+    page.get_by_role("switch", name="요일별 송가").click()
+    assert page.evaluate(f"() => localStorage.getItem('{CANTICLES_KEY}')") == "weekly"
+    page.go_back()
+    page.wait_for_function("() => location.search.includes('canticles=1')")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert _here(page) == f"/{DAY}?office=morning&rite=1&canticles=1"
+    # 2026-11-26(목) 아침: 목요일 줄의 모세송가
+    assert _canticles(page) == ["모세송가"]
+    assert _tabs(page)[2] == f"/{DAY}?office=evening&rite=1&canticles=1"
+
+
+def test_date_steps_and_choices_keep_the_canticles(mobile_context):
+    """요일별 송가로 보던 탭의 ‹ ›, 「오늘」, 초대 시편 칩, 본기도 번호, 내려오는 달력의 날짜는 canticles=1을 이어 간다(ADR-059 §1)."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    here = "/lectionary/2026-12-24?office=morning&rite=1&canticles=1"
+    _open_rite(page, here[1:])
+    assert page.get_attribute(".lect-datenav-btn[data-focus-key=next]", "href") == "/lectionary/2026-12-25?office=morning&rite=1&canticles=1"
+    assert page.get_attribute("#page-title a.lect-today", "href") == "/lectionary?office=morning&rite=1&canticles=1"
+    assert page.eval_on_selector_all(".rite-choice .lect-collect-num", "els => els.map(a => a.getAttribute('href'))") == [here, f"{here}&invitatory=2"]
+    assert page.eval_on_selector_all(".rite-section .lect-collects .lect-collect-num", "els => els.map(a => a.getAttribute('href'))") == [here, f"{here}&collect=2"]
+    page.locator(".title-view-btn, .cal-title-btn").first.click()
+    page.wait_for_selector(".cal-picker a[data-date='2026-12-20']")
+    assert page.get_attribute(".cal-picker a[data-date='2026-12-20']", "href") == "/lectionary/2026-12-20?office=morning&rite=1&canticles=1"
+
+
+def test_weekly_canticles_toggle_keeps_the_popover_open_while_reading_only(desktop_context):
+    """큰 화면에서 「성무일과」가 독서만일 때 전례독서 화면 위 팝오버에서 「요일별 송가」를 바꾸면, 바뀌는 화면이 없으므로 다시 그리지 않아
+    팝오버가 열린 채다(ADR-059 §1). 다시 그리면 열린 창이 모두 닫힌다."""
+    page = desktop_context.new_page()
+    _open(page, f"{DAY}?office=morning")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    pop = open_settings(page)
+    switch = pop.get_by_role("switch", name="요일별 송가")
+    switch.click()
+    page.wait_for_timeout(500)
+    assert pop.is_visible()
+    assert switch.is_checked() is True
+    assert page.evaluate(f"() => localStorage.getItem('{CANTICLES_KEY}')") == "weekly"
+    # 팝오버를 닫을 때도 다시 그리지 않는다(routing.js `redrawIfSyncedSettingsChanged`). 그린 화면에 단 표지가 남는다
+    page.evaluate("() => { document.querySelector('.lectionary').dataset.mark = 'kept'; }")
+    page.keyboard.press("Escape")
+    pop.wait_for(state="hidden")
+    page.wait_for_timeout(500)
+    assert page.evaluate("() => document.querySelector('.lectionary')?.dataset.mark") == "kept"
+
+
+def test_eve_evening_and_183_191_canticles_in_the_weekly_rite(mobile_context):
+    """전일의 줄을 쓰는 저녁(2026-12-24, 성탄 전일)은 다음 날 대축일의 송가이고(목요일 줄이면 이사야 셋째 송가, 성모 마리아송가), 183-191쪽
+    송가(2027-02-15 월요일 사순절 저녁의 참회송가)는 본문이 실리고 앞의 안내는 싣지 않는다(ADR-059 §3)."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2026-12-24?office=evening&rite=1&canticles=1")
+    assert _canticles(page) == ["성모 마리아송가", "시므온송가"]
+    _open_rite(page, "lectionary/2027-02-15?office=evening&rite=1&canticles=1")
+    assert _canticles(page) == ["참회송가", "시므온송가"]
+    page.wait_for_selector(".rite-section article[data-chapter='7'] .verse", timeout=20_000)
+    assert not any(t.startswith("특별히") for t in page.locator(".rite-rubric").all_inner_texts())

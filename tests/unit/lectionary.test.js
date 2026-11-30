@@ -1628,14 +1628,17 @@ test("lectionaryTabs: 감사성찬례는 그날의 주소 그대로이고, 아�
 
 test("lectionaryTabs: 아침기도와 저녁기도 탭은 주어진 형식으로 열고, 고른 탭은 이 화면의 주소다(ADR-059 §1)", () => {
   // 감사성찬례 탭에서 설정이 예식문 전체면 두 탭이 예식문으로 연다
-  same(ctx.lectionaryTabs("/lectionary/2026-11-26", null, null, true).map((t) => t.href),
+  same(ctx.lectionaryTabs("/lectionary/2026-11-26", null, null, "rite").map((t) => t.href),
     ["/lectionary/2026-11-26", "/lectionary/2026-11-26?office=morning&rite=1", "/lectionary/2026-11-26?office=evening&rite=1"]);
+  // 요일별 송가도 켰으면 두 탭의 주소에 canticles=1이 붙는다
+  same(ctx.lectionaryTabs("/lectionary/2026-11-26", null, null, "weekly").map((t) => t.href),
+    ["/lectionary/2026-11-26", "/lectionary/2026-11-26?office=morning&rite=1&canticles=1", "/lectionary/2026-11-26?office=evening&rite=1&canticles=1"]);
   // 예식문으로 보던 저녁기도 탭: 아침기도 탭도 예식문이고, 고른 탭은 이 화면의 주소(본기도 대체안까지)다
   const here = "/lectionary/2026-11-26?office=evening&rite=1&collect=2";
-  same(ctx.lectionaryTabs("/lectionary/2026-11-26", "evening", here, true).map((t) => t.href),
+  same(ctx.lectionaryTabs("/lectionary/2026-11-26", "evening", here, "rite").map((t) => t.href),
     ["/lectionary/2026-11-26", "/lectionary/2026-11-26?office=morning&rite=1", here]);
   // 독서만으로 보던 탭은 독서만이다
-  same(ctx.lectionaryTabs("/lectionary", "morning", null, false).map((t) => t.href),
+  same(ctx.lectionaryTabs("/lectionary", "morning", null, "readings").map((t) => t.href),
     ["/lectionary", "/lectionary?office=morning", "/lectionary?office=evening"]);
 });
 
@@ -1645,8 +1648,17 @@ test("stepHref: 아침기도와 저녁기도 탭에서는 날을 옮겨도 같�
   assert.strictEqual(ctx.stepHref("2026-11-26", -1, "morning"), "/lectionary/2026-11-25?office=morning");
   assert.strictEqual(ctx.stepHref("9999-12-31", 1, "morning"), null, "계산 범위 끝");
   // 예식문으로 보고 있었으면 예식문으로 간다(ADR-059 §1). 감사성찬례 탭에는 형식이 없다
-  assert.strictEqual(ctx.stepHref("2026-11-26", 1, "evening", true), "/lectionary/2026-11-27?office=evening&rite=1");
-  assert.strictEqual(ctx.stepHref("2026-11-26", 1, null, true), "/lectionary/2026-11-27");
+  assert.strictEqual(ctx.stepHref("2026-11-26", 1, "evening", "rite"), "/lectionary/2026-11-27?office=evening&rite=1");
+  assert.strictEqual(ctx.stepHref("2026-11-26", 1, "evening", "weekly"), "/lectionary/2026-11-27?office=evening&rite=1&canticles=1");
+  assert.strictEqual(ctx.stepHref("2026-11-26", 1, null, "weekly"), "/lectionary/2026-11-27");
+});
+
+test("officeQuery: 독서만, 예식문, 요일별 송가의 예식문(ADR-059 §1)", () => {
+  assert.strictEqual(ctx.officeQuery("morning", "readings"), "?office=morning");
+  assert.strictEqual(ctx.officeQuery("morning", "rite"), "?office=morning&rite=1");
+  assert.strictEqual(ctx.officeQuery("evening", "weekly"), "?office=evening&rite=1&canticles=1");
+  assert.strictEqual(ctx.officeQuery("morning"), "?office=morning");
+  assert.strictEqual(ctx.officeQuery(null, "weekly"), "");
 });
 
 /** 그날의 기본 독서의 모델 가운데 성무일과 탭이 읽는 곳만. */
@@ -1671,9 +1683,16 @@ test("buildOfficeTabModel: 머리는 그날의 이름과 색, 그 기도에 쓴 
   same(m.hrefs, { prev: "/lectionary/2026-11-25?office=morning", next: "/lectionary/2026-11-27?office=morning", today: "/lectionary?office=morning" });
   assert.strictEqual(m.rite, false);
   // 예식문으로 보면 날짜 이동과 「오늘」도 예식문이다(ADR-059 §1)
-  const r = ctx.buildOfficeTabModel(dayModel("2026-11-26"), "evening", office, true, true);
+  const r = ctx.buildOfficeTabModel(dayModel("2026-11-26"), "evening", office, true, "rite");
   assert.strictEqual(r.rite, true);
   same(r.hrefs, { prev: "/lectionary/2026-11-25?office=evening&rite=1", next: "/lectionary/2026-11-27?office=evening&rite=1", today: "/lectionary?office=evening&rite=1" });
+  // 요일별 송가로 보면 그것도 이어 간다
+  const w = ctx.buildOfficeTabModel(dayModel("2026-11-26"), "evening", office, true, "weekly");
+  assert.strictEqual(w.rite, true);
+  same(w.hrefs, {
+    prev: "/lectionary/2026-11-25?office=evening&rite=1&canticles=1", next: "/lectionary/2026-11-27?office=evening&rite=1&canticles=1",
+    today: "/lectionary?office=evening&rite=1&canticles=1",
+  });
 });
 
 test("buildOfficeTabModel: 해가 정해지지 않은 줄에는 해가 없고, 전일과 전야의 저녁에는 그 이름을 적는다", () => {

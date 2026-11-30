@@ -28,6 +28,10 @@
 /** @typedef {import("../types.js").RiteSection} RiteSection */
 /** @typedef {import("../types.js").RiteOffice} RiteOffice */
 /** @typedef {import("../types.js").RiteBlock} RiteBlock */
+/** @typedef {import("../types.js").Observance} Observance */
+/** @typedef {import("../types.js").RiteScheduleKey} RiteScheduleKey */
+/** @typedef {import("../types.js").RiteScheduleSeason} RiteScheduleSeason */
+/** @typedef {import("../types.js").RiteScheduleEntry} RiteScheduleEntry */
 
 /**
  * 표의 한 줄(데이터 레코드). 읽는 칸만 적는다.
@@ -227,8 +231,14 @@ function officeDayIn(oix, dateStr, resolve) {
 
 /** 송영의 첫머리. 본문을 전례시편이나 송가에서 읽는 시편과 송가는 인쇄된 글(`body`)의 송영 앞이 본문의 자리다. */
 const RITE_GLORIA_START = "영광이 성부와 성자와 성령께";
-/** 예식문 데이터가 기간(`when`)의 처음과 끝에 적는 날의 이름과 그해의 날짜(`yearAnchors`의 칸). */
-const RITE_ANCHORS = /** @type {const} */ ({ "t-부활대축일": "easter", "t-성령강림대축일": "pentecost" });
+/**
+ * 예식문 데이터가 기간(`when`, `schedule_seasons`)의 처음과 끝에 적는 날의 이름과 그해의 날짜(`yearAnchors`의 칸, 그 날에서 며칠).
+ * 성 토요일은 부활주일 전날이다.
+ */
+const RITE_ANCHORS = /** @type {const} */ ({
+  "t-대림1주일": ["advent1", 0], "t-재의-수요일": ["ash", 0], "t-성-토요일": ["easter", -1],
+  "t-부활대축일": ["easter", 0], "t-성령강림대축일": ["pentecost", 0],
+});
 
 /**
  * 기간의 한쪽 끝(달력 표의 id나 「월.일」)이 그해의 어느 날인가. 모르는 이름이면 null이다.
@@ -237,8 +247,9 @@ const RITE_ANCHORS = /** @type {const} */ ({ "t-부활대축일": "easter", "t-�
 function riteDayOf(key, year) {
   const md = /^(\d\d)\.(\d\d)$/.exec(key);
   if (md) return `${String(year).padStart(4, "0")}-${md[1]}-${md[2]}`;
-  const anchor = Object.hasOwn(RITE_ANCHORS, key) ? RITE_ANCHORS[/** @type {keyof typeof RITE_ANCHORS} */ (key)] : null;
-  return anchor ? yearAnchors(year)[anchor] : null;
+  if (!Object.hasOwn(RITE_ANCHORS, key)) return null;
+  const [anchor, offset] = RITE_ANCHORS[/** @type {keyof typeof RITE_ANCHORS} */ (key)];
+  return addDays(yearAnchors(year)[anchor], offset);
 }
 
 /**
@@ -279,6 +290,9 @@ const RITE_RUBRIC_TEXT = new Map([
   ["위의 기도 대신에 아래 별세자를 위한 기도를 드릴 수 있다.", "위의 기도 대신에 아래 별세자를 위한 기도를 드릴 수 있습니다."],
   ["마감성가를 부를 수 있다.", "마감성가를 부를 수 있습니다."],
   ["마침성가를 부를 수 있다.", "마침성가를 부를 수 있습니다."],
+  // 183-191쪽 송가 앞의 안내. 요일별 송가는 배정표가 이미 그날의 송가를 골랐다(ADR-059 §3, 2026-11-30)
+  ["특별히 부활절기에 알맞다.", null],
+  ["특별히 사순절기나 참회 전례에 사용한다.", null],
 ]);
 
 /**
@@ -354,6 +368,96 @@ function riteCanticleAfter(i, pairs) {
 }
 
 /**
+ * 송가 배정표의 「대축일, 주의 축일」 줄을 쓰는 전례일(ADR-059 §3, 사용자 결정 2026-11-30). 기도서의 대축일 일곱(성탄일은 세 미사의 전례일)과
+ * 주요축일(가)(교회력 데이터의 `major_feast` A, 「그리스도의 생애와 관련있는 축일」)이다. 재의 수요일, 성 목요일, 성 금요일, 성 토요일, 부활밤은
+ * 데이터의 등급이 같은 `principal`이지만 기도서의 대축일 목록에 없다.
+ */
+const RITE_SCHEDULE_PRINCIPAL = new Set([
+  "d1225-성탄-밤", "d1225-성탄-새벽", "d1225-성탄-낮", "d0106-공현대축일", "t-부활대축일", "t-승천대축일", "t-성령강림대축일",
+  "t-성삼위일체대축일", "d1101-모든-성인의-날",
+]);
+/** `dayOfWeek`의 값(0 = 주일) 차례의 배정표 요일 키. */
+const RITE_WEEKDAYS = /** @type {const} */ (["sun", "mon", "tue", "wed", "thu", "fri", "sat"]);
+
+/** 「대축일, 주의 축일」 줄을 쓰는 전례일인가(`RITE_SCHEDULE_PRINCIPAL`). @param {Observance | null | undefined} obs */
+function riteScheduleFeast(obs) {
+  return !!obs && (RITE_SCHEDULE_PRINCIPAL.has(obs.id) || (obs.rank === "major_feast" && obs.priority_group === "A"));
+}
+
+/**
+ * 송가 배정표의 어느 줄인가(ADR-059 §3). 전일이나 전야의 줄을 쓰는 저녁은 다음 날이 「대축일, 주의 축일」이면 그 줄이다(다음 날이 주일이어도.
+ * 본기도와 같은 규칙). 그 밖에는 주일이면 주일 줄이고(주일의 통상 송가는 그 줄과 같고 절기 줄만 다르다. 부활주일과 성령강림주일은 부활절 송가),
+ * 그날이 「대축일, 주의 축일」이면 그 줄, 나머지는 요일 줄이다.
+ * @param {string} dateStr "YYYY-MM-DD" @param {boolean} eve  전일이나 전야의 줄을 쓰는 저녁인가
+ * @param {Observance | null} today  그날의 지정 전례일 @param {Observance | null} next  다음 날의 지정 전례일(전야가 아니면 읽지 않는다)
+ * @returns {RiteScheduleKey}
+ */
+function riteScheduleKey(dateStr, eve, today, next) {
+  if (eve && riteScheduleFeast(next)) return "feast";
+  const weekday = RITE_WEEKDAYS[dayOfWeek(dateStr)];
+  if (weekday === "sun") return "sun";
+  return riteScheduleFeast(today) ? "feast" : weekday;
+}
+
+/**
+ * 그날 쓰는 절기 줄(데이터의 `schedule_seasons`). 대림절, 사순절, 부활절 밖이면 null이다.
+ * @param {Partial<Record<RiteScheduleSeason, { from: string, to: string }>>} seasons @param {string} dateStr
+ * @returns {RiteScheduleSeason | null}
+ */
+function riteScheduleSeason(seasons, dateStr) {
+  for (const season of /** @type {const} */ (["advent", "lent", "easter"])) {
+    const when = seasons[season];
+    if (when && riteWhenCovers(when, dateStr)) return season;
+  }
+  return null;
+}
+
+/**
+ * 요일별 송가(ADR-059 §3). 1독서 뒤와 2독서 뒤의 송가를 차례로 낸다. 자리마다 절기 줄(같은 `after`), 통상 줄, 예식문에 인쇄된 짝의 차례로
+ * 찾는다(표가 비운 자리는 인쇄된 짝. 목요일 아침의 2독서 뒤가 그렇다). 송가는 그 예식에 인쇄된 짝에 있으면 그것을, 없으면 183-191쪽의 것을
+ * 쓴다(제목, 출처, 인쇄된 송영). 데이터에 배정표가 없으면(옛 파일) null이고, 부르는 쪽은 인쇄된 짝을 쓴다.
+ * @param {Map<string, RiteOffice>} offices @param {"morning" | "evening"} tab @param {string} dateStr "YYYY-MM-DD"
+ * @param {OfficePrayer} prayer  그 기도의 독서(전일이나 전야의 줄인지 본다)
+ * @param {(date: string) => ResolvedDate | null} resolve  그날의 전례(엔진의 `resolveDate`)
+ * @returns {RiteSong[] | null}
+ */
+function riteCanticlesOf(offices, tab, dateStr, prayer, resolve) {
+  const office = offices.get(tab);
+  const canticles = offices.get("canticles");
+  if (!office || !canticles || !canticles.schedule || !canticles.schedule_seasons) return null;
+  /** @param {string | null} d */
+  const observanceOf = (d) => {
+    const r = d ? resolve(d) : null;
+    return r && r.official ? r.official.observance : null;
+  };
+  const eve = tab === "evening" && !!prayer.row && prayer.row.eve;
+  const key = riteScheduleKey(dateStr, eve, observanceOf(dateStr), eve ? observanceOf(addDays(dateStr, 1)) : null);
+  const cells = canticles.schedule.find((r) => r.key === key)?.offices[tab] || {};
+  const season = riteScheduleSeason(canticles.schedule_seasons, dateStr);
+  const printed = /** @type {RiteSong[]} */ ((office.sections.find((s) => s.fill === "canticles")?.items || []).filter(isRiteSong));
+  // 이 예식의 `sections`는 소제목이 아니라 송가 항목이다(183-191쪽)
+  const pages = /** @type {RiteSong[]} */ (/** @type {unknown} */ (canticles.sections)).filter(isRiteSong);
+  /** @param {number} chapter */
+  const songOf = (chapter) => {
+    // The schedule names a chapter of the canticle book only; a psalm printed in the same section must not match
+    /** @param {RiteSong} x */
+    const is = (x) => !!x.ref && x.ref.bookId === "cant" && x.ref.chapter === chapter;
+    return printed.find(is) || pages.find(is) || null;
+  };
+  /** @type {RiteSong[]} */
+  const out = [];
+  for (const after of [1, 2]) {
+    /** @param {RiteScheduleEntry[] | undefined} list */
+    const at = (list) => (list || []).find((e) => e.after === after) || null;
+    const entry = (season && at(cells[season])) || at(cells.default);
+    const song = (entry && songOf(entry.chapter)) || printed.find((x) => x.n === after) || null;
+    if (!song) break;   // keep positions aligned: a gap would shift the second canticle under the first lesson
+    out.push(song);
+  }
+  return out;
+}
+
+/**
  * 독서를 알리는 말. 인쇄된 틀 「1(2)독서는 (   )의 말씀입니다.」에 몇째 독서인지와 책의 이름을 넣는다. 틀이 그 모양이 아니면 같은 문장을 새로 쓴다.
  * @param {string} template @param {number} n @param {string} book
  */
@@ -376,9 +480,10 @@ function riteAnnounce(template, n, book) {
  * 안내는 화면의 글(경어체)로 바꾸고, 싣지 않는 안내는 뺀다(`RITE_RUBRIC_TEXT`).
  * @param {RiteOffice} office @param {OfficePrayer} prayer @param {string} dateStr "YYYY-MM-DD"
  * @param {number | null} [invitatory]  고르는 묶음의 몇째인가(1부터, 주소의 `invitatory`). 없거나 묶음의 수를 넘으면 첫째다
+ * @param {RiteSong[] | null} [canticles]  독서 후 송가(1독서 뒤, 2독서 뒤). 요일별 송가(`riteCanticlesOf`)이고, 없으면 예식문에 인쇄된 짝이다
  * @returns {RiteBlock[]}
  */
-function buildRite(office, prayer, dateStr, invitatory = null) {
+function buildRite(office, prayer, dateStr, invitatory = null, canticles = null) {
   /** @type {RiteBlock[]} */
   const out = [];
   for (const it of office.intro || []) out.push(...riteLineBlocks(it));
@@ -393,7 +498,8 @@ function buildRite(office, prayer, dateStr, invitatory = null) {
       const printed = readingsSection ? /** @type {RiteLine[]} */ (readingsSection.items.filter((it) => !isRiteSong(it))) : [];
       const announceAt = printed.findIndex((it) => it.type === "text");
       const announce = announceAt < 0 ? null : printed[announceAt];
-      const pairs = items.filter(isRiteSong).sort((a, b) => (a.n || 0) - (b.n || 0));
+      // An empty list would drop every canticle; fall back to the printed pairs as for null
+      const pairs = canticles && canticles.length ? canticles : items.filter(isRiteSong).sort((a, b) => (a.n || 0) - (b.n || 0));
       lessons.forEach((reading, i) => {
         out.push({ kind: "section", title: readingsSection ? readingsSection.title : "성서독서" });
         if (i === 0) for (const it of printed.slice(0, Math.max(announceAt, 0))) out.push(...riteLineBlocks(it));
@@ -528,13 +634,17 @@ function preloadRite() {
  * null이다.
  * @param {string} dateStr "YYYY-MM-DD" @param {"morning" | "evening"} tab
  * @param {number | null} [invitatory]  주소의 `invitatory`(초대 시편의 몇째, `buildRite`)
+ * @param {boolean} [weekly]  요일별 송가로 보는가(주소의 `canticles=1`, ADR-059 §1)
  * @returns {RiteBlock[] | null}
  */
-function findRite(dateStr, tab, invitatory = null) {
+function findRite(dateStr, tab, invitatory = null, weekly = false) {
   if (!riteOffices) throw new Error("preloadRite() must be awaited before findRite()");
   const day = findOffice(dateStr);
   const office = riteOffices.get(tab);
-  return day && office ? buildRite(office, day[tab], dateStr, invitatory) : null;
+  if (!day || !office) return null;
+  // 다음 날이 계산 범위 밖이면(9999-12-31의 전야) 다음 날의 전례일을 모르는 것으로 본다
+  const canticles = weekly ? riteCanticlesOf(riteOffices, tab, dateStr, day[tab], (d) => (isComputableDate(d) ? resolveDate(d) : null)) : null;
+  return buildRite(office, day[tab], dateStr, invitatory, canticles);
 }
 // ── END OFFICE_PRELOAD ──
 

@@ -74,6 +74,13 @@ export interface SyncFlatItem {
 export type StartPage = "bible" | "lectionary";
 /** 아침기도와 저녁기도 탭을 여는 형식(ADR-059 §1). 그날의 시편과 독서만이거나 예식문 전체다. */
 export type OfficeBody = "readings" | "rite";
+/** 예식문의 독서 후 송가(ADR-059 §1, §3). 인쇄된 짝이거나 송가 배정표의 요일별 송가다. */
+export type OfficeCanticles = "printed" | "weekly";
+/**
+ * 아침기도와 저녁기도 탭이 보이는 형식(ADR-059 §1). 독서만, 예식문(인쇄된 송가), 요일별 송가의 예식문이다. 주소는 차례로 쿼리 없음,
+ * `rite=1`, `rite=1&canticles=1`이고, 설정을 따라 연 방문 기록에는 그때의 값을 적는다(`history.state.officeBody`).
+ */
+export type OfficeForm = "readings" | "rite" | "weekly";
 
 export type SettingKey =
   | "fontSize"
@@ -86,6 +93,7 @@ export type SettingKey =
   | "audioShow"
   | "lectionaryAltShow"
   | "officeBody"
+  | "officeCanticles"
   | "baptismalSaint"
   | "parish";
 
@@ -678,6 +686,8 @@ export interface LectionaryRoute {
   office?: "morning" | "evening" | null;
   /** 예식문(ADR-059 §1): 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있으면 그 탭이 예식문 전체다. 없으면 독서만이라 칸이 없다. */
   rite?: true;
+  /** 요일별 송가(ADR-059 §1, §3): 예식문 주소에 `canticles=1`이 있으면 독서 후 송가가 송가 배정표를 따른다. 예식문 주소에만 있다. */
+  canticles?: true;
   /** 예식문의 초대 시편(ADR-059 §3): `?invitatory=N`은 아침기도 시작송가의 칩에서 고른 시편의 차례(1부터)다. 예식문 주소에만 있다. */
   invitatory?: number;
 }
@@ -1007,6 +1017,28 @@ export interface RiteOffice {
   title: string;
   intro?: RiteLine[];
   sections: RiteSection[];
+  /** 성무일과 송가 예식(`id: "canticles"`, 182-191쪽)만: 송가 배정표와 절기 줄을 쓰는 기간(data#97, ADR-059 §3). 이 예식의 `sections`는 송가 항목이다. */
+  schedule?: RiteScheduleRow[];
+  schedule_seasons?: Partial<Record<RiteScheduleSeason, { from: string; to: string }>>;
+}
+
+/** 송가 배정표의 줄을 고르는 값. 요일이나 「대축일, 주의 축일」(ADR-059 §3). */
+export type RiteScheduleKey = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "feast";
+/** 절기 줄. 데이터의 `schedule_seasons`가 기간을 적는다. */
+export type RiteScheduleSeason = "advent" | "lent" | "easter";
+/** 배정표 한 칸: 몇째 독서 뒤(`after`)에 어느 송가(`cant`의 장)인가. */
+export interface RiteScheduleEntry {
+  after: number;
+  title: string;
+  chapter: number;
+}
+/** 송가 배정표 한 줄. 예식마다 통상(`default`)과 절기의 칸이 있다. */
+export interface RiteScheduleRow {
+  n: number;
+  key: RiteScheduleKey;
+  day: string;
+  page: number;
+  offices: Partial<Record<"morning" | "evening", Partial<Record<"default" | RiteScheduleSeason, RiteScheduleEntry[]>>>>;
 }
 
 /**
@@ -1344,6 +1376,8 @@ export interface AppStorage {
   saveLectionaryAltShow: (on: boolean) => void;
   loadOfficeBody: () => OfficeBody;
   saveOfficeBody: (body: OfficeBody) => void;
+  loadOfficeCanticles: () => OfficeCanticles;
+  saveOfficeCanticles: (value: OfficeCanticles) => void;
   // 세례명의 성인 식별자(ADR-041 §5, 데이터 `sanctoral.json`의 `saints[].id`). 빈 문자열은 선택 안 함이다. Drive 동기화 대상.
   loadBaptismalSaint: () => string;
   saveBaptismalSaint: (saintId: string) => void;

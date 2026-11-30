@@ -31,6 +31,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadStartPage, saveStartPage,
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody,
+    loadOfficeCanticles, saveOfficeCanticles,
     loadParish, saveParish, loadBaptismalSaint, saveBaptismalSaint,
     loadColorScheme, saveColorScheme,
     loadTheme, saveTheme,
@@ -1064,6 +1065,20 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         saveOfficeBody(officeBody);
         const result = `성무일과는 ${OFFICE_BODIES[officeBody].label}`;
         if (parsePath().view === "lectionary") redrawThenAnnounce(result);
+        else announce(result);
+      },
+    }));
+    // 예식문의 독서 후 송가(ADR-059 §1, §3, 사용자 결정 2026-11-30). 켜면 송가 배정표의 요일별 송가다. 독서만 볼 때는 화면이 바뀌지 않지만 줄은 늘
+    // 보인다. 「성무일과」가 예식문 전체이면 설정을 따라 연 탭과 탭 링크가 바뀌므로 「성무일과」 줄과 같이 다시 그린다. 독서만이면 바뀌는 것이 없어
+    // 다시 그리지 않는다(다시 그리면 큰 화면의 설정 팝오버가 닫힌다)
+    lectionarySection.appendChild(makeToggleRow({
+      labelText: "요일별 송가",
+      checked: loadOfficeCanticles() === "weekly",
+      getCaption: (on) => (on ? "요일과 절기에 맞춘 송가" : "예식문에 인쇄된 송가"),
+      onToggle: (on) => {
+        saveOfficeCanticles(on ? "weekly" : "printed");
+        const result = on ? "요일별 송가 켜기" : "요일별 송가 끄기";
+        if (parsePath().view === "lectionary" && loadOfficeBody() === "rite") redrawThenAnnounce(result);
         else announce(result);
       },
     }));
