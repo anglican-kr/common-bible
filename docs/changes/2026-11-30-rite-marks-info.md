@@ -1,4 +1,5 @@
 ---
+pr: 718
 date: 2026-11-30
 branch: feat/rite-marks-info
 title: "feat: 예식문 ⓘ 안내에 기호의 뜻"
