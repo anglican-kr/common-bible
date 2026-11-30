@@ -155,7 +155,8 @@ def test_one_escape_closes_the_note_tooltip_before_the_dropped_calendar(mobile_c
 
 def test_note_tooltip_opens_below_the_dropped_calendar_not_under_it(mobile_context):
     """작은 화면에서 달력을 연 채 달력 바로 아래의 주석 어절을 누르면, 툴팁은 어절 위(달력에 가려지는 자리)가 아니라
-    달력의 아래 끝 밑에 열려 보인다(코드 리뷰 2026-11-28). 달력은 툴팁보다 위 층이다(ADR-058 §3)."""
+    달력의 아래 끝 밑에 열려 보인다(코드 리뷰 2026-11-28). 달력은 툴팁보다 위 층이다(ADR-058 §3). 달력 아래로 밀려난 탭 줄에도 가리지 않는다
+    (사용자 결정 2026-11-30)."""
     page = mobile_context.new_page()
     _open(page, "lectionary/2026-07-19")
     page.evaluate("() => document.querySelector('#page-title button.title-view-btn').click()")
@@ -163,7 +164,7 @@ def test_note_tooltip_opens_below_the_dropped_calendar_not_under_it(mobile_conte
     page.wait_for_timeout(400)
     anchor = page.locator(".lect-reading[data-slot='first'] article.chapter-text .note-anchor")
     # 어절이 달력 바로 아래(툴팁이 어절 위에 들어갈 만큼 떨어지지 않은 자리)에 보이게 직접 스크롤한다
-    anchor.evaluate("""e => window.scrollBy({ top: e.getBoundingClientRect().top - (document.querySelector('.cal-picker').getBoundingClientRect().bottom + 40),
+    anchor.evaluate("""e => window.scrollBy({ top: e.getBoundingClientRect().top - (document.getElementById('lect-tabs-slot').getBoundingClientRect().bottom + 40),
         behavior: 'instant' })""")
     page.wait_for_timeout(200)
     box = anchor.bounding_box()
@@ -173,9 +174,10 @@ def test_note_tooltip_opens_below_the_dropped_calendar_not_under_it(mobile_conte
         const tip = document.querySelector('#note-tooltip').getBoundingClientRect();
         const cal = document.querySelector('.cal-picker').getBoundingClientRect();
         const hit = document.elementFromPoint(tip.left + tip.width / 2, tip.top + Math.min(tip.height / 2, 12));
-        return { tipTop: tip.top, calBottom: cal.bottom, shown: !!hit && !!hit.closest('#note-tooltip') };
+        const tabs = document.getElementById('lect-tabs-slot').getBoundingClientRect();
+        return { tipTop: tip.top, calBottom: cal.bottom, tabsBottom: tabs.bottom, shown: !!hit && !!hit.closest('#note-tooltip') };
     }""")
-    assert m["tipTop"] >= m["calBottom"], m
+    assert m["tipTop"] >= m["tabsBottom"] > m["calBottom"], m
     assert m["shown"], m
 
 
@@ -201,7 +203,7 @@ def test_note_tooltip_closes_when_the_calendar_moves_the_screen(mobile_context):
     page.wait_for_timeout(500)
     assert not page.evaluate(NOTE_TOOLTIP_OPEN)
 
-    anchor.evaluate("""e => window.scrollBy({ top: e.getBoundingClientRect().top - (document.querySelector('.cal-picker').getBoundingClientRect().bottom + 40),
+    anchor.evaluate("""e => window.scrollBy({ top: e.getBoundingClientRect().top - (document.getElementById('lect-tabs-slot').getBoundingClientRect().bottom + 40),
         behavior: 'instant' })""")
     page.wait_for_timeout(200)
     tap(anchor)

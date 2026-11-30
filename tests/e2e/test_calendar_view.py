@@ -2195,8 +2195,9 @@ def test_picker_marks_whole_day_squares_and_one_fading_line_under_the_weekdays(m
     page = mobile_context.new_page()
     _freeze_today(page)
     _open_list(page, "calendar/list/2026-11-05")
-    # 아이폰처럼 상단 바의 아래 끝을 소수 자리(…0.6px)로 만든다. 정수면 반올림과 내림이 같아 틈을 재현하지 못한다
-    page.evaluate("() => { document.getElementById('sticky-group').style.paddingBottom = '0.6px'; }")
+    # 아이폰처럼 상단 바의 아래 끝을 소수 자리(…0.6px)로 만든다. 정수면 반올림과 내림이 같아 틈을 재현하지 못한다. 달력은 첫째 줄의 아래 끝을
+    # 재므로(drop-panel.js `place`) 첫째 줄을 늘인다
+    page.evaluate("() => { document.getElementById('app-header').style.paddingBottom = '0.6px'; }")
     page.wait_for_timeout(100)
     assert page.evaluate("() => document.getElementById('sticky-group').getBoundingClientRect().bottom % 1") > 0.1
     _open_picker(page)
@@ -2383,8 +2384,8 @@ def test_the_stuck_week_label_tucks_under_the_divider_without_a_gap(mobile_conte
     page = mobile_context.new_page()
     _freeze_today(page)
     _open_list(page, "calendar/list/2027-03-08")
-    # 아이폰의 상단 바는 글꼴과 상태 표시줄 때문에 아래 끝이 소수 자리다
-    bar_pad = "px => document.getElementById('sticky-group').style.setProperty('padding-bottom', px, 'important')"
+    # 아이폰의 상단 바는 글꼴과 상태 표시줄 때문에 아래 끝이 소수 자리다. 달력은 첫째 줄의 아래 끝을 잰다(drop-panel.js `rowBottom`)
+    bar_pad = "px => document.getElementById('app-header').style.setProperty('padding-bottom', px, 'important')"
     page.evaluate(bar_pad, "0.3px")
     page.wait_for_timeout(100)
     _open_picker(page)

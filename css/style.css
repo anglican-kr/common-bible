@@ -900,23 +900,24 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 }
 
 /* ── 전례독서의 탭 줄(ADR-060 §1): 감사성찬례, 아침기도, 저녁기도 ──
-   상단 바(#sticky-group)의 둘째 줄이라 스크롤해도 보인다. 자리(#lect-tabs-slot)는 본문과 같은 폭과 좌우 여백이다. 탭은 글자만 있는 링크이고,
+   상단 바(#sticky-group)의 둘째 줄이라 스크롤해도 보인다. 탭(.lect-tabs)은 본문과 같은 폭과 좌우 여백이다. 탭은 글자만 있는 링크이고,
    고른 탭은 글자색과 아래의 짧은 밑줄로 알린다. 탭 줄과 본문 사이에는 가는 선을 둔다. 줄 높이는 40px이다(탭 하나의 폭이 96px을 넘어 누르는
-   자리는 넉넉하다). */
+   자리는 넉넉하다).
+   자리는 화면 폭이고 바탕, 아래의 선, 스크롤 그림자를 스스로 진다. 작은 화면의 달력은 첫째 줄과 탭 줄 사이로 내려오고 탭 줄을 본문과 함께 밀어
+   내는데(ADR-058 §3, 사용자 결정 2026-11-30), 그때 셋이 탭 줄과 같이 움직인다. 탭 줄은 상단 바 묶음의 맨 아래라 쉴 때는 묶음이 지던 자리와 같다 */
 #lect-tabs-slot {
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  transition: box-shadow var(--duration-fast) ease;
+}
+#lect-tabs-slot:empty { display: none; }
+#sticky-group:has(> #lect-tabs-slot:not(:empty)).scrolled { box-shadow: none; }
+#sticky-group.scrolled > #lect-tabs-slot { box-shadow: var(--shadow-3); }
+.lect-tabs {
+  display: flex;
   max-width: var(--max-width);
   margin: 0 auto;
   padding: 0 var(--space-4);
-}
-#lect-tabs-slot:empty { display: none; }
-#sticky-group:has(#lect-tabs-slot:not(:empty))::after {
-  content: "";
-  display: block;
-  height: 1px;
-  background: var(--border);
-}
-.lect-tabs {
-  display: flex;
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 }
 /* 탭 너비는 셋이 같다. 글자를 키워 「감사성찬례」가 제 칸을 넘으면 그 탭이 이름만큼 넓어지고 나머지가 남은 폭을 나눈다(폭 320px에 글자 24px). */
@@ -1796,13 +1797,15 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
 }
 .lect-date > .cal-title-btn::after { content: none; }
 
-/* 내려오는 판(작은 화면의 월간 달력과 장 고르기 판, ADR-062 §6): 상단 바의 아래 끝에서 시작해 높이는 내용만큼이다. 자리(top)와 높이 제한(max-height)은
-   drop-panel.js `place`가 상단 바를 재어 준다. 뒤를 어둡게 가리지 않고, 그 아래의 화면(#app)을 달력 맨 아래 구분선의 위 끝까지 밀어 낸다(ADR-058 §3, 사용자 결정 2026-11-28). 상단 바와
-   달력이 맨 위 층이고 밀려난 화면이 그 아래 층이다. 밀어 낸 길이(--drop-h)는 drop-panel.js `dropLength`가 판을 재어 준다. 옮기기(transform)라 문서의 배치와 스크롤
+/* 내려오는 판(작은 화면의 월간 달력과 장 고르기 판, ADR-062 §6): 상단 바의 첫째 줄(#app-header)의 아래 끝에서 시작해 높이는 내용만큼이다. 자리(top)와 높이 제한(max-height)은
+   drop-panel.js `place`가 첫째 줄을 재어 준다. 뒤를 어둡게 가리지 않고, 그 아래의 화면(#app)을 달력 맨 아래 구분선의 위 끝까지 밀어 낸다(ADR-058 §3, 사용자 결정 2026-11-28). 첫째 줄과
+   달력이 맨 위 층이고 밀려난 화면이 그 아래 층이다. 전례독서의 탭 줄(#lect-tabs-slot, 상단 바의 둘째 줄)도 아래 층이라 화면과 같은 길이만큼 밀려나
+   달력 바로 아래에 온다(사용자 결정 2026-11-30). 탭 줄은 상단 바 묶음(#sticky-group, 20) 안이라 밀려나도 화면과 바탕보다 위에 그려진다. 밀어 낸 길이(--drop-h)는 drop-panel.js `dropLength`가 판을 재어 준다. 옮기기(transform)라 문서의 배치와 스크롤
    값은 그대로이고, 움직임은 달력이 펼쳐지고 접히는 것과 같은 시간과 속도다. 화면을 옮기면 상단 바에 가려져 있던 줄이 상단 바 아래로 나오는데, 달력과
    그 뒤의 바탕(.drop-backing)이 덮는다. 바탕은 화면과 같은 옮기기로 움직여, 쉴 때는 상단 바 뒤에 있고 아래 끝이 늘 밀려난 화면의 위 끝에 있다.
    좁은 판의 양옆(가로 화면)과 판의 자르기보다 화면의 옮기기가 앞서는 프레임(아이폰 Safari, pitfalls §44)에 그 줄이 비치지 않는다. 달력의 아래
-   모서리는 둥글리지 않고 그림자도 두지 않는다. 상단 바와 달력이 한 층이고 그 아래에 밀려난 화면이 맞닿기 때문이다(사용자 결정 2026-11-28). */
+   모서리는 둥글리지 않고 그림자도 두지 않는다. 첫째 줄과 달력이 한 층이고 그 아래에 밀려난 화면이 맞닿기 때문이다(사용자 결정 2026-11-28). 스크롤한
+   전례독서에서는 밀려난 탭 줄 아래의 스크롤 그림자가 본문과의 경계를 맡는다(사용자 결정 2026-11-30). */
 .drop-backing {
   position: fixed;
   left: 0;
@@ -1817,7 +1820,9 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
 @media not all and (min-width: 700px) and (min-height: 600px) {
   main#app,
   .drop-backing { transition: transform var(--duration-base) ease-in; }
+  #lect-tabs-slot { transition: transform var(--duration-base) ease-in, box-shadow var(--duration-fast) ease; }
   html.drop-push main#app,
+  html.drop-push #lect-tabs-slot,
   html.drop-push .drop-backing {
     transform: translateY(var(--drop-h, 0px));
     transition-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
@@ -2151,6 +2156,7 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   .drop-panel.drop-closing,
   .drop-panel.drop-closing > * { animation: none; }
   main#app,
+  #lect-tabs-slot,
   .drop-backing { transition: none; }
 }
 
