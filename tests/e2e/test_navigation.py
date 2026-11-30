@@ -210,24 +210,22 @@ def test_in_app_navigation_to_huge_range_draws_chapter(browser):
 
 # ── 보강: 책 목록 / 장 이동 / 장 선택 팝오버 ─────────────────────────────────
 
-def test_book_list_click_then_chapter_loads(browser):
-    """홈 → 책 목록 창세기 클릭 → /gen(장 목록) → 1장 클릭 → 본문 로드."""
+@pytest.mark.parametrize(("division", "book_id"), [
+    pytest.param("old_testament", "gen", id="many-chapters"),
+    pytest.param("deuterocanon", "sir", id="prologue"),   # 머리말이 있는 책도 1장이다(ADR-024 §1)
+    pytest.param("new_testament", "jude", id="one-chapter"),
+])
+def test_book_list_click_opens_first_chapter(browser, division, book_id):
+    """성서 목록에서 책을 누르면 장 목록을 거치지 않고 그 책의 1장 본문이 열린다(ADR-024 §1, 사용자 결정 2026-11-30)."""
     ctx = browser.new_context()
     page = ctx.new_page()
     try:
-        page.goto(BASE)
+        page.goto(f"{BASE}/{division}")
         page.wait_for_selector(".book-list")
-
-        # Click Genesis → chapters list page
-        page.locator(".book-list a[href='/gen']").first.click()
-        page.wait_for_function("() => location.pathname === '/gen'", timeout=3_000)
-
-        # Chapters page has a link to gen/1
-        page.locator("a[href='/gen/1']").first.click()
+        page.locator(f".book-list a[data-book-id='{book_id}']").click()
         page.wait_for_selector("article.chapter-text .verse", timeout=5_000)
-
-        current = page.evaluate("() => location.pathname")
-        assert current == "/gen/1", f"Expected /gen/1, got {current!r}"
+        assert page.evaluate("() => location.pathname") == f"/{book_id}/1"
+        assert page.locator(".chapter-grid").count() == 0
     finally:
         ctx.close()
 
@@ -581,29 +579,33 @@ def test_each_screen_sends_one_page_view_with_its_title_and_address(browser):
         page.goto(BASE)
         page.wait_for_selector(".book-list")
         books = {"title": "공동번역성서", "location": f"{BASE}/"}
-        gen = {"title": "창세기 — 공동번역성서", "location": f"{BASE}/gen"}
         gen1 = {"title": "창세기 1장 — 공동번역성서", "location": f"{BASE}/gen/1"}
+        gen2 = {"title": "창세기 2장 — 공동번역성서", "location": f"{BASE}/gen/2"}
         assert _sent(page, 1) == [books]
-        page.locator(".book-list a[href='/gen']").first.click()
-        page.wait_for_selector(".chapter-grid")
-        assert _sent(page, 2) == [books, gen]
-        page.locator("a[href='/gen/1']").first.click()
+        page.locator(".book-list a[data-book-id='gen']").click()
         page.wait_for_selector("article.chapter-text .verse")
-        assert _sent(page, 3) == [books, gen, gen1]
+        assert _sent(page, 2) == [books, gen1]
+        page.locator(".chapter-nav a[href='/gen/2']").click()
+        page.wait_for_function("() => location.pathname === '/gen/2'")
+        page.wait_for_selector("article.chapter-text .verse")
+        assert _sent(page, 3) == [books, gen1, gen2]
         page.go_back()
-        page.wait_for_selector(".chapter-grid")
-        assert _sent(page, 4) == [books, gen, gen1, gen]
-        page.go_forward()
+        page.wait_for_function("() => location.pathname === '/gen/1'")
         page.wait_for_selector("article.chapter-text .verse")
-        assert _sent(page, 5) == [books, gen, gen1, gen, gen1]
+        assert _sent(page, 4) == [books, gen1, gen2, gen1]
+        page.go_forward()
+        page.wait_for_function("() => location.pathname === '/gen/2'")
+        page.wait_for_selector("article.chapter-text .verse")
+        assert _sent(page, 5) == [books, gen1, gen2, gen1, gen2]
     finally:
         ctx.close()
 
 
 # `route()`의 갈래마다 처음 연 화면: 주소, 다 그린 화면의 제목, 휴대폰 폭인가. 태그가 스스로 보내는 기록을 껐으므로 갈래 하나가
-# `trackPageView`를 빠뜨리면 그 화면의 방문은 0건이다. 성서 목록, 장 목록, 장은 위 시험이 본다.
+# `trackPageView`를 빠뜨리면 그 화면의 방문은 0건이다. 성서 목록과 장은 위 시험이 본다.
 @pytest.mark.parametrize(("path", "title", "mobile"), [
     pytest.param("old_testament", "구약 — 공동번역성서", False, id="division"),
+    pytest.param("gen", "창세기 — 공동번역성서", False, id="chapters"),   # 장 목록은 성서 목록에서 가지 않는다(ADR-024 §1)
     pytest.param("sir/prologue", "집회서 머리말 — 공동번역성서", False, id="prologue"),
     pytest.param("john/99", "요한의 복음서 — 공동번역성서", False, id="no-chapter"),
     pytest.param("xyz", "공동번역성서", False, id="no-page"),

@@ -451,13 +451,15 @@ const NT_MOBILE_NAME = {
 // exists, emits two spans (.book-name-full / .book-name-mobile) and sets the
 // anchor's aria-label to the canonical name so screen readers always speak
 // the formal title regardless of which span is visually shown.
+// 책을 누르면 장 목록을 거치지 않고 1장으로 간다. 머리말이 있는 집회서도 1장이다(ADR-024 §1, 사용자 결정 2026-11-30).
 /** @param {BookEntry} b @returns {HTMLLIElement} */
 function buildBookListItem(b) {
   const mobile = NT_MOBILE_NAME[b.id];
+  const href = `/${b.id}/1`;
   if (!mobile) {
-    return el("li", null, el("a", { href: `/${b.id}`, "data-book-id": b.id }, b.name_ko));
+    return el("li", null, el("a", { href, "data-book-id": b.id }, b.name_ko));
   }
-  const a = el("a", { href: `/${b.id}`, "data-book-id": b.id, "aria-label": b.name_ko });
+  const a = el("a", { href, "data-book-id": b.id, "aria-label": b.name_ko });
   a.appendChild(el("span", { className: "book-name-full" }, b.name_ko));
   a.appendChild(el("span", { className: "book-name-mobile" }, mobile));
   return el("li", null, a);

@@ -31,7 +31,7 @@ def _book_list_link_state(page, book_id: str) -> dict:
     return page.evaluate(
         """
         (id) => {
-          const a = document.querySelector(`.book-list a[href="/${id}"]`);
+          const a = document.querySelector(`.book-list a[data-book-id="${id}"]`);
           if (!a) return null;
           const full = a.querySelector('.book-name-full');
           const mob  = a.querySelector('.book-name-mobile');
