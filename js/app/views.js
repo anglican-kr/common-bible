@@ -1652,7 +1652,8 @@ function appendVersesWithAids(article, verses, chapter, opts = {}) {
  * and spans moved in from another chapter or Greek-only additions count only when nothing else was selected — then
  * `chapterRef` is the chapter moved-in verses come from (「이사야 41:6-7」 — 사용자 결정 2026-10-21).
  * `tail` (the lectionary's 영광송 after a psalm) is extra text inside a unit that is not a verse: when the selection
- * covers it, its text follows the unit's verses, before the reference.
+ * covers it, its text goes where it stands among the unit's verses, before the reference. A unit can hold several —
+ * the office rite's psalms put one after each psalm (ADR-059 §3).
  * @param {HTMLElement} root
  * @param {(unit: HTMLElement, runs: Array<{ article: HTMLElement, ranges: import("../types.js").VerseRun[], atStart: boolean, atEnd: boolean, chapterRef: number | null }>) => string} citeOf
  *   the text after 「— 」 for one unit; `runs` = per article in document order — `ranges` the selected verses as runs
@@ -1673,22 +1674,27 @@ function bindCopyAttribution(root, citeOf, opts = {}) {
     const items = [...root.querySelectorAll(tail ? `.verse[data-vref], ${tail.selector}` : ".verse[data-vref]")]
       .filter((n) => range.intersectsNode(n) && overlapsText(range, n));
     if (!items.some((n) => n.matches(".verse[data-vref]"))) return;
-    /** @type {Array<{ unit: HTMLElement, articles: Array<{ article: HTMLElement, spans: Element[] }>, tail: Element | null }>} */
+    /** @typedef {{ article: HTMLElement, spans: Element[] }} ArticlePick */
+    /** @type {Array<{ unit: HTMLElement, articles: ArticlePick[], parts: Array<ArticlePick | Element> }>} */
     const units = [];
     for (const v of items) {
       const unit = /** @type {HTMLElement} */ ((opts.unitSelector && v.closest(opts.unitSelector)) || root);
       let u = units[units.length - 1];
-      if (!u || u.unit !== unit) units.push(u = { unit, articles: [], tail: null });
-      if (tail && v.matches(tail.selector)) { u.tail = v; continue; }
+      if (!u || u.unit !== unit) units.push(u = { unit, articles: [], parts: [] });
+      // The tail keeps its place in document order: after a psalm, before the next one
+      if (tail && v.matches(tail.selector)) { u.parts.push(v); continue; }
       const article = /** @type {HTMLElement} */ (v.closest("article") || unit);
       let a = u.articles[u.articles.length - 1];
-      if (!a || a.article !== article) u.articles.push(a = { article, spans: [] });
+      if (!a || a.article !== article) {
+        u.articles.push(a = { article, spans: [] });
+        u.parts.push(a);
+      }
       a.spans.push(v);
     }
-    const blocks = units.map(({ unit, articles, tail: tailEl }) => {
-      const parts = articles.map(({ spans }) => window.serializeVerseRange(spans[0], spans[spans.length - 1]));
-      if (tail && tailEl) parts.push(tail.text(tailEl));
-      const text = parts.join("\n\n");
+    const blocks = units.map(({ unit, articles, parts }) => {
+      const text = parts.map((p) => ("spans" in p
+        ? window.serializeVerseRange(p.spans[0], p.spans[p.spans.length - 1])
+        : tail ? tail.text(p) : "")).join("\n\n");
       if (!articles.length) return text;   // 영광송만 걸친 단위 — 본문 절이 없으니 출처도 없다
       const runs = articles.map(({ article, spans }) => {
         const picked = new Set(spans.map((s) => s.getAttribute("data-vkey") ?? ""));

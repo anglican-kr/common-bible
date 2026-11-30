@@ -443,6 +443,14 @@ test("buildRite: 본문을 따로 읽는 송가에 송영이 없으면 인쇄된
   assert.deepStrictEqual(blocks[3], { kind: "line", role: "people", mark: null, lines: ["해 저무는 이 때에,"], continues: true });
 });
 
+test("buildRite: 본문을 따로 읽는 송가의 인쇄된 절은 본문 앞이고, 본문은 송영 앞이다", () => {
+  const office = { id: "morning", title: "아침기도", sections: [{ title: "시작송가", items: [
+    { type: "canticle", title: "절이 인쇄된 송가", ref: { bookId: "cant", chapter: 5 }, body: [{ type: "verse", n: 1, lines: ["알렐루야."] }, GLORIA] },
+  ] }] };
+  assert.deepStrictEqual(brief(ctx.buildRite(office, prayerOf(), ORDINARY)),
+    ["# 시작송가", "## 절이 인쇄된 송가", "<절 1>", "<cant 5:all>", "⦿영광이 성부와 성자와 성령께 ◯"]);
+});
+
 test("riteWhenCovers: 모르는 날의 이름이 든 기간은 쓰지 않는 기간이고, 월과 일로 적은 끝도 읽는다", () => {
   assert.strictEqual(ctx.riteWhenCovers({ from: "t-모르는-날", to: "t-성령강림대축일" }, EASTERTIDE), false);
   assert.strictEqual(ctx.riteWhenCovers({ from: "12.17", to: "12.24" }, "2026-12-20"), true);

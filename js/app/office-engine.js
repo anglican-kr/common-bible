@@ -281,7 +281,11 @@ function riteSongBlocks(song) {
     verses = [];
   };
   body.forEach((b, i) => {
-    if (i === textAt && song.ref) out.push({ kind: "song", ref: { ...song.ref, verseSpec: song.ref.verseSpec || "all" }, label: song.title });
+    // 본문 앞에 인쇄된 절은 본문보다 먼저다
+    if (i === textAt && song.ref) {
+      flush();
+      out.push({ kind: "song", ref: { ...song.ref, verseSpec: song.ref.verseSpec || "all" }, label: song.title });
+    }
     if (b.type === "verse") {
       verses.push({ n: b.n || verses.length + 1, lines: b.lines || [] });
       return;

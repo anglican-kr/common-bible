@@ -1000,7 +1000,8 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   justify-content: center;
   width: var(--touch-target);
   height: var(--touch-target);
-  margin: calc((var(--font-xl) * var(--leading-snug) - var(--touch-target)) / 2) calc(-1 * var(--space-3)) 0 0;
+  margin: calc((var(--font-xl) * var(--leading-snug) - var(--touch-target)) / 2) calc(-1 * var(--space-3))
+    calc((var(--font-xl) * var(--leading-snug) - var(--touch-target)) / 2) 0;
   padding: 0;
   border: 0;
   background: none;

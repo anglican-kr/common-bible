@@ -70,6 +70,8 @@ const $tabs = _$("lect-tabs-slot");
 let committedDate = null;
 /** 마지막으로 그린 탭. 탭을 바꾸면 새 탭도 맨 위에서 시작한다(`startsFromTop`). @type {LectionaryTabKey | null} */
 let committedTab = null;
+/** 마지막으로 그린 성무일과 탭이 예식문 전체였는가. 형식을 바꾸면 본문이 통째로 바뀌어 맨 위에서 시작한다(`startsFromTop`, ADR-059 §1). */
+let committedRite = false;
 /**
  * 「오늘」을 눌러 가는 주소와 그 누름이 여는 라우트의 순번. 그 라우트의 그리기는 같은 날이어도 맨 위에서 시작한다(commit, 사용자 결정 2026-11-28).
  * 순번이 다르면 그 라우트가 그리지 못하고 끝난 것이라(실패, 다른 화면으로 감) 뒤의 다시 그리기에 남기지 않는다.
@@ -1787,16 +1789,17 @@ function buildOfficeInfo() {
   panel.appendChild(desc);
   const close = el("button", { className: "lect-info-close", type: "button", "aria-label": `${OFFICE_INFO_LABEL} 닫기` }, "✕");
   panel.appendChild(close);
+  // The button's `aria-expanded` is the one source of truth, as in the settings ⓘ (settings-ui.js `makeInfoRow`): the
+  // app-wide Escape fallback (app.js) only resets that attribute, and the observer hides the panel with it.
   /** @param {boolean} open */
-  const show = (open) => {
-    panel.hidden = !open;
-    button.setAttribute("aria-expanded", String(open));
-  };
-  button.addEventListener("click", () => show(!!panel.hidden));
+  const setOpen = (open) => button.setAttribute("aria-expanded", String(open));
+  button.addEventListener("click", () => setOpen(button.getAttribute("aria-expanded") !== "true"));
   close.addEventListener("click", () => {
-    show(false);
+    setOpen(false);
     button.focus();
   });
+  new MutationObserver(() => { panel.hidden = button.getAttribute("aria-expanded") !== "true"; })
+    .observe(button, { attributes: true, attributeFilter: ["aria-expanded"] });
   return { button, panel };
 }
 
@@ -2389,7 +2392,8 @@ function buildReadingSection(slot, chapters, o = {}) {
     }
     if (!run.data) {
       // 안쪽 책 id 대신 독서 라벨, 화면을 그릴 때 함께 나오는 정적 문구라 live region 이 아니다(자체 리뷰 2026-10-13)
-      section.appendChild(el("p", { className: "lect-missing" }, `본문을 불러오지 못했습니다 — ${slot.label || ""}`));
+      // 예식문의 송가 칸은 표기가 없다(이름은 위의 제목이 맡는다). 그때는 줄표 없이 적는다
+      section.appendChild(el("p", { className: "lect-missing" }, `본문을 불러오지 못했습니다${slot.label ? ` — ${slot.label}` : ""}`));
       return;
     }
     if (!run.verses.length) return;
@@ -2411,8 +2415,8 @@ function buildReadingSection(slot, chapters, o = {}) {
     dropReadingMarks(article, slot.bookId);
     if (marksOptional) markOptionalVerses(article, run.chapter, mergedVerseTest(isOptional, slot, run.verses), o.optionalNoun);
     section.appendChild(article);
-    // 같은 시편의 조각 둘(「68:1-20, 24-34」)은 한 편이라 끝에 한 번이다
-    if (o.gloriaEach && (i === runs.length - 1 || runs[i + 1].chapter !== run.chapter)) section.appendChild(buildGloria());
+    // 같은 시편의 조각 둘(「68:1-20, 24-34」)은 한 편이라 끝에 한 번이다. 붙이는 책은 칸 끝의 영광송과 같다(`wantsGloria`)
+    if (o.gloriaEach && (i === runs.length - 1 || runs[i + 1].chapter !== run.chapter) && wantsGloria(slot, run.data)) section.appendChild(buildGloria());
   });
   if (marksOptional) joinOptionalRuns(section);
   // 생략할 수 있는 절을 하나도 묶지 못했으면(읽지 못한 장) 안내도 두지 않는다
@@ -2487,6 +2491,15 @@ function withTrack(search, track) {
 }
 
 /**
+ * 쿼리에서 `keys`를 뺀 나머지를 `&`로 이은 꼬리. 아침기도와 저녁기도 탭이 주소를 고쳐 쓸 때 이 화면이 쓰지 않는 쿼리를 차례 그대로 남긴다.
+ * @param {string} search `location.search` @param {string[]} keys @returns {string}
+ */
+function otherQuery(search, keys) {
+  const rest = [...new URLSearchParams(search)].filter(([k]) => !keys.includes(k));
+  return rest.length ? `&${new URLSearchParams(rest).toString()}` : "";
+}
+
+/**
  * 화면 안에서 날짜 · 전례일이 바뀌면 고정 문구 「전례독서」(setTitle) 대신 그날을 읽힌다 — 장 이동이 「창세기 2장」을
  * 읽는 것과 같은 몫(자체 리뷰 2026-10-13).
  * @param {LectionaryModel} m
@@ -2502,13 +2515,15 @@ function announceDay(m) {
  * 뒤로 가기는 이 뒤에 떠날 때의 스크롤을 되살린다(tab-history.js onRouteEnd). 「오늘」은 오늘을 보고 있었어도, 같은 날을 전에 그렸어도
  * 늘 맨 위부터다(사용자 결정 2026-11-28, ADR-038 §3). 같은 날이면 위의 규칙으로는 스크롤이 남는다.
  * 탭도 스크롤해도 보이는 머리에 있어 읽던 자리에서 누른다. 탭을 바꾸면 본문이 통째로 바뀌므로 새 탭도 맨 위부터다(ADR-060 §1).
- * @param {string} date @param {LectionaryTabKey} tab
+ * 아침기도와 저녁기도 탭의 형식(독서만, 예식문 전체)이 바뀌어도 본문이 통째로 바뀌므로 맨 위부터다(ADR-059 §1).
+ * @param {string} date @param {LectionaryTabKey} tab @param {boolean} [rite]  예식문 전체로 그리는가
  */
-function startsFromTop(date, tab) {
-  const fromTop = date !== committedDate || tab !== committedTab
+function startsFromTop(date, tab, rite = false) {
+  const fromTop = date !== committedDate || tab !== committedTab || rite !== committedRite
     || (topOnNextDraw?.path === location.pathname && (topOnNextDraw.seq === null || topOnNextDraw.seq === window.routeSeq?.()));
   committedDate = date;
   committedTab = tab;
+  committedRite = rite;
   topOnNextDraw = null;
   return fromTop;
 }
@@ -2523,10 +2538,27 @@ function buildRiteLine(b) {
   p.appendChild(el("span", { className: "rite-mark", "aria-hidden": "true" }, b.mark || ""));
   const text = el("span", { className: "rite-text" });
   if (b.role && !b.continues) text.appendChild(el("span", { className: "sr-only" }, `${RITE_ROLE[b.role]}: `));
-  for (const line of b.lines) text.appendChild(el("span", { className: "rite-row" }, line));
+  for (const line of b.lines) text.appendChild(buildRiteRow(line));
   p.appendChild(text);
   holdResponsoryMarks(p);
   return p;
+}
+
+/**
+ * 예식문의 인쇄된 행 하나. 데이터는 계응 표지 ◯를 글자로 적는다. 전례시편의 ◯와 같은 표지로 그려(`responsory-mark`, views.js
+ * `appendVerses`) 절 번호 색이고 스크린 리더에 숨기며, 앞 공백을 줄바꿈 없는 공백으로 바꿔 `holdResponsoryMarks`가 앞 낱말과 한 줄에 둔다(ADR-053 §2).
+ * @param {string} line
+ */
+function buildRiteRow(line) {
+  const row = el("span", { className: "rite-row" });
+  const parts = line.split("◯");
+  parts.forEach((part, i) => {
+    const last = i === parts.length - 1;
+    const text = !last && part.endsWith(" ") ? `${part.slice(0, -1)}\u00a0` : part;
+    if (text) row.appendChild(document.createTextNode(text));
+    if (!last) row.appendChild(el("span", { className: "responsory-mark", "aria-hidden": "true" }, RESPONSORY_MARK));
+  });
+  return row;
 }
 
 /**
@@ -2584,7 +2616,7 @@ function buildRiteBody(blocks, chapters, collects) {
         const p = el("p", { className: "rite-line" });
         p.appendChild(el("span", { className: "rite-mark rite-vnum", "aria-hidden": "true" }, String(v.n)));
         const text = el("span", { className: "rite-text" });
-        for (const line of v.lines) text.appendChild(el("span", { className: "rite-row" }, line));
+        for (const line of v.lines) text.appendChild(buildRiteRow(line));
         p.appendChild(text);
         holdResponsoryMarks(p);
         box.appendChild(p);
@@ -2624,7 +2656,7 @@ function commitOffice(o, tabs, chapters, rite) {
   commitTitleDateNav(o);
   commitTabs(tabs);
   clearNode($app);
-  const fromTop = startsFromTop(o.date, o.tab);
+  const fromTop = startsFromTop(o.date, o.tab, o.rite);
   const root = el("div", { className: "lectionary" });
   root.appendChild(buildOfficeHeader(o));
   const failure = !o.loaded ? OFFICE_LOAD_FAILURE : o.rite && !(rite && rite.blocks) ? RITE_LOAD_FAILURE : null;
@@ -2751,6 +2783,8 @@ function lectionaryModelOf(resolved, query, personal = true) {
  * 아침기도나 저녁기도 탭을 어느 형식으로 그릴지(ADR-059 §1). 주소가 정한다(`rite=1`이면 예식문 전체). 다만 설정을 따라 연 기록(그 기록의 `officeBody`가
  * 그때의 설정)이면, 설정이 바뀐 뒤 다시 보일 때 새 설정을 따른다. 설정 화면에서 바꾸고 뒤로 왔을 때, 큰 화면에서 팝오버로 바꿨을 때가 그렇다.
  * 설정과 다른 형식으로 연 주소(받은 링크)는 설정을 바꿔도 그대로다. `state`는 이 기록에 남길 값이다.
+ * 설정을 따라 연 기록인지는 그 기록을 처음 그릴 때 정한다. 받은 링크의 기록(`officeBody: null`)은 나중에 설정이 그 형식과 같아진 채 다시 그려도
+ * 설정을 따라 연 기록이 되지 않는다. 그러면 설정을 다시 바꿀 때 받은 링크의 형식이 바뀐다.
  * @param {boolean} urlRite  주소에 `rite=1`이 있는가
  * @returns {{ rite: boolean, state: Record<string, unknown> }}
  */
@@ -2759,8 +2793,10 @@ function officeBodyOf(urlRite) {
   const prev = history.state && typeof history.state === "object" ? /** @type {Record<string, unknown>} */ (history.state) : {};
   const followed = prev.officeBody;
   const form = urlRite ? "rite" : "readings";
-  const rite = (followed === "rite" || followed === "readings") && followed === form && followed !== setting ? setting === "rite" : urlRite;
-  return { rite, state: { ...prev, officeBody: (rite ? "rite" : "readings") === setting ? setting : null } };
+  const follows = (followed === "rite" || followed === "readings") && followed === form;
+  const rite = follows && followed !== setting ? setting === "rite" : urlRite;
+  const officeBody = Object.hasOwn(prev, "officeBody") ? (follows ? setting : null) : form === setting ? setting : null;
+  return { rite, state: { ...prev, officeBody } };
 }
 
 /**
@@ -2840,9 +2876,15 @@ async function renderLectionaryView(parsed) {
     if (isStale()) return PAGE_TITLE;
     const collects = blocks ? riteCollectsOf(resolved, date, officeDay, office, parsed.collect ?? null, here) : null;
     // 바뀐 형식은 주소에 적고, 설정을 따라 연 기록인지를 이 기록에 남긴다(ADR-059 §1)
-    const collectQuery = blocks && collects && collects.collectIndex > 0 ? `&collect=${collects.collectIndex + 1}` : "";
-    history.replaceState(body.state, "", `${here}${collectQuery}`);
-    commitOffice(tab, lectionaryTabs(base, office, here, body.rite), officeChapters, { blocks, collects });
+    // 세트와 짝지어진 본기도(`collectsLinked`)는 주소의 `collect`를 읽지 않으므로 적지 않는다
+    // 예식문을 받지 못해 본기도를 고르지 못했으면 주소의 대체안을 그대로 둔다. 「다시 불러오기」가 같은 주소를 다시 열어 고른 본기도로 돌아온다
+    const collectQuery = !blocks ? (body.rite && parsed.collect ? `&collect=${parsed.collect}` : "")
+      : collects && !collects.collectsLinked && collects.collectIndex > 0 ? `&collect=${collects.collectIndex + 1}` : "";
+    // 이 화면이 쓰지 않는 쿼리(캠페인 표지 등)는 남긴다. 감사성찬례 탭이 주소를 고쳐 쓸 때와 같다(`withTrack`)
+    const address = `${here}${collectQuery}${otherQuery(location.search, ["office", "rite", "collect"])}`;
+    history.replaceState(body.state, "", address);
+    // 고른 탭은 이 화면의 주소(본기도 대체안까지)다. 다시 눌러도 고른 대체안이 그대로이고 방문 기록이 늘지 않는다
+    commitOffice(tab, lectionaryTabs(base, office, address, body.rite), officeChapters, { blocks, collects });
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
   }
   const model = lectionaryModelOf(resolved, parsed);
