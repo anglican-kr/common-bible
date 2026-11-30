@@ -41,6 +41,67 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   const $settingsAnchor = _$("settings-anchor");
 
+  // ── BEGIN KEEP_AWAKE ──
+  // 설정 「화면 꺼짐 방지」(ADR-065 §5). Exercised by tests/unit/settings-ui.test.js. While wanted, holds a screen
+  // wake lock whenever the page is visible. The browser releases the lock as the page hides, so it is asked for again
+  // on `visibilitychange`. A refused request (low power mode, or a browser that wants a user gesture) is retried on
+  // the next `pointerup`: a touch grants user activation on pointerup, not pointerdown (HTML 「activation-triggering
+  // input event」). The capture listener on the document sees every tap, even one a control stops from bubbling.
+  /**
+   * @param {{ wakeLock?: WakeLock }} nav
+   * @param {Pick<Document, "visibilityState" | "addEventListener">} doc
+   * @returns {{ supported: boolean, apply: (on: boolean) => void }}
+   */
+  function createKeepAwake(nav, doc) {
+    const wakeLock = nav.wakeLock;
+    const supported = !!wakeLock && typeof wakeLock.request === "function";
+    let wanted = false;
+    let pending = false;
+    let listening = false;
+    /** @type {WakeLockSentinel | null} */
+    let sentinel = null;
+
+    function acquire() {
+      if (!wakeLock || !supported || !wanted || sentinel || pending || doc.visibilityState !== "visible") return;
+      pending = true;
+      wakeLock.request("screen").then((s) => {
+        pending = false;
+        // Switched off while the request was pending.
+        if (!wanted) { s.release().catch(() => {}); return; }
+        sentinel = s;
+        s.addEventListener("release", () => { if (sentinel === s) sentinel = null; });
+      }, () => { pending = false; });
+    }
+
+    /** @param {boolean} on */
+    function apply(on) {
+      wanted = on;
+      if (!supported) return;
+      if (on) {
+        if (!listening) {
+          listening = true;
+          doc.addEventListener("visibilitychange", acquire);
+          doc.addEventListener("pointerup", acquire, true);
+        }
+        acquire();
+        return;
+      }
+      const s = sentinel;
+      sentinel = null;
+      s?.release().catch(() => {});
+    }
+
+    return { supported, apply };
+  }
+  // ── END KEEP_AWAKE ──
+
+  const keepAwake = createKeepAwake(navigator, document);
+
+  /** @param {boolean} on */
+  function applyKeepAwake(on) {
+    keepAwake.apply(on);
+  }
+
   // ── Font size ──
   /** @param {number | string} size */
   function applyFontSize(size) {
@@ -1352,6 +1413,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     applyTheme,
     applyColorScheme,
     applyCiteShow,
+    applyKeepAwake,
     dismissLaunchScreen,
     loadParishOptions,
     fillSelect,

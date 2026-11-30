@@ -1441,6 +1441,8 @@ export interface AppSettings {
   applyTheme: (theme: string) => void;
   applyColorScheme: (schemeName: string) => void;
   applyCiteShow: (on: boolean) => void;
+  /** 설정 「화면 꺼짐 방지」를 적용한다(ADR-065 §5). 브라우저에 그 기능이 없으면 아무것도 하지 않는다. */
+  applyKeepAwake: (on: boolean) => void;
   dismissLaunchScreen: () => void;
   /** 설정의 교회 목록(교구별 묶음, ADR-041 §6). 검색 결과의 안내 카드도 쓴다(ADR-044 §3). 받지 못하면 오류로 끝나고 다음 호출에 다시 받는다. */
   loadParishOptions: () => Promise<SelectOption[]>;
