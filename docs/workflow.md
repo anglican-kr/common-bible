@@ -52,6 +52,8 @@
 - 운영에 낼 때는 dev에서 main으로 PR을 열어 검사만 통과시키고, main을 그 커밋으로 앞당긴다(ADR-051 §3). 이 PR은 머지 단추로 머지하지 않는다. squash 머지는 main에 새 커밋을 만들어 dev와 갈라지게 한다. 태그는 main을 앞당긴 뒤 그 커밋에 단다. 그래서 태그, main, dev.anglican.kr에서 확인한 빌드의 커밋이 모두 같다.
 - **정식 Release를 내면 CI가 운영에 낸다**(ADR-064). `deploy-prod.yml`이 그 태그를 체크아웃해 서버 저장소의 `deploy.sh promote-ci`를 실행한다. 진행은 `gh run list --workflow deploy-prod.yml`로 본다.
   - main을 앞당기기 전에 Release를 냈으면 CI가 멈춘다. main을 앞당긴 뒤 그 실행을 Re-run 한다.
+  - 운영에 나가지 못한 Release는 dev에 다음 빌드를 올리기 전에 고쳐 Re-run 하거나, Release와 태그를 지운다. 그 빌드 폴더가 dev 배포로 정리되면 두 키가 함께 샐 때 그 이름으로 다른 내용을 낼 수 있다(ADR-064 §2).
+  - 버전 태그(`*.*.*`, pre-release 태그 포함)는 저장소 규칙 `version-tags-admin-only`로 관리자만 만들고 옮기고 지운다(2026-11-30).
   - 새 앱이 운영에 아직 없는 데이터를 읽으면 Release를 내기 전에 `deploy-data.sh promote`로 데이터를 먼저 낸다. CI는 형식 번호만 견준다.
   - 검증이 실패하면 새 빌드가 운영에 올라간 채다. 로그를 보고 `deploy.sh rollback prod`를 실행한다. 되돌린 뒤에는 그 실행을 Re-run 하지 않는다. main, 태그, dev가 그대로라 되돌린 빌드를 다시 낸다. CI를 쓸 수 없으면 그 커밋을 체크아웃한 작업 폴더에서 `deploy.sh promote`를 손으로 실행한다.
 
