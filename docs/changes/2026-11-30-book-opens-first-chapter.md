@@ -1,4 +1,5 @@
 ---
+pr: 729
 date: 2026-11-30
 branch: claude/elegant-fermi-3s6mmk
 title: "feat: 책을 누르면 장 목록 대신 1장으로"
