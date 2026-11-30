@@ -2,6 +2,7 @@
 date: 2026-11-30
 branch: feat/screen-wake-lock
 title: "feat: 화면 꺼짐 방지 설정"
+pr: 723
 ---
 
 ## 요약
