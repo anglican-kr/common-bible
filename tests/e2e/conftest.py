@@ -321,8 +321,11 @@ def open_settings(page):
 
 # 밀려난 화면(#app)의 위 끝에서 작은 화면 달력의 맨 아래 구분선(.drop-panel::after)의 위 끝까지의 거리. 화면의 위 끝은 구분선 밑에 들어가
 # 0이다(drop-panel.js `dropLength`, ADR-058 §3). 달력과 화면이 맞닿기만 하면 브라우저가 두 끝을 따로 화면의 점에 맞춰 틈이 비친다(사용자 보고 2026-11-28).
+# 전례독서에서는 탭 줄이 화면과 함께 밀려나 달력 바로 아래에 오므로 탭 줄의 위 끝을 잰다(사용자 결정 2026-11-30). 화면은 탭 줄 아래다.
 SCREEN_UNDER_DIVIDER = """() => { const p = document.querySelector('.cal-picker');
     const line = parseFloat(getComputedStyle(p, '::after').height) || 0;
+    const tabs = document.getElementById('lect-tabs-slot');
+    if (tabs.getClientRects().length) return tabs.getBoundingClientRect().top - (p.getBoundingClientRect().bottom - line);
     const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
     const t = getComputedStyle(document.getElementById('app')).transform;
     return bar + (t === 'none' ? 0 : new DOMMatrixReadOnly(t).m42) - (p.getBoundingClientRect().bottom - line); }"""
