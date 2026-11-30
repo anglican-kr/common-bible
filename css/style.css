@@ -1102,6 +1102,8 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   line-height: var(--leading-loose);
 }
 .rite-line--continues { margin-top: 0.9em; }
+/* 단락 뒤의 안내는 위를 더 띄워 앞의 기도와 붙어 보이지 않게 한다(사도신경 뒤의 「여기서 특별한 의향의 기도를…」, 사용자 요청 2026-11-30) */
+.rite-line + .rite-rubric { margin-top: var(--space-4); }
 .rite-mark {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   color: var(--theme);
@@ -1179,6 +1181,8 @@ body.cites-shown .rite-section .cite-chip--poetry { padding-left: var(--rite-gut
 .lect-collect-nums {
   display: inline-flex;
   flex-wrap: wrap;
+  /* 제목 줄 밖(예식문의 초대 시편 칩)에서도 산세리프다(사용자 요청 2026-11-30) */
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   margin-block: calc((var(--font-md) * var(--leading-relaxed) - var(--touch-target)) / 2);
 }
 .lect-collect-num {

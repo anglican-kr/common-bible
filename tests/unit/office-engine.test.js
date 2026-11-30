@@ -377,7 +377,7 @@ test("buildRite: 차례는 소제목 그대로이고 그날의 시편, 독서, �
     "# 시작송가", "○주여, 우리 입을 열어주소서.", "⦿우리가 주님을 찬미하리이다.",
     "[아래의 시편 중에 하나를 선택합니다.]", "<칩 *시편 95:1-7 | 시편 100편>", "<lps 95:1-7>", "⦿영광이 성부와 성자와 성령께 ◯",
     "# 오늘의 시편", "<시편 칸 시편 134, 135>",
-    "# 성서독서", "[성서독서는 하나 또는 둘을 할 수 있습니다.]", "<1독서 에페 1:15-23>", "○주님의 말씀입니다.", "⦿하느님께 감사합니다.",
+    "# 성서독서", "<1독서 에페 1:15-23>", "○주님의 말씀입니다.", "⦿하느님께 감사합니다.",
     "# 독서 후 송가", "## 즈가리야송가", "<cant 11:all>", "⦿영광이 성부와 성자와 성령께 ◯",
     "# 성서독서", "<2독서 루가 19:11-27>", "○주님의 말씀입니다.", "⦿하느님께 감사합니다.",
     "# 독서 후 송가", "## 시므온송가", "⦿참 빛이 있으니", "<cant 13:all>", "영광이 성부와 성자와 성령께 ◯", "⦿참 빛이 있으니",
@@ -428,6 +428,15 @@ test("buildRite: 초대 시편은 주소의 차례로 고르고, 범위 밖이�
   const easter = plain(ctx.buildRite(RITE, prayerOf(PSALM), EASTERTIDE, 2));
   assert.ok(!easter.some((b) => b.kind === "choice"));
   assert.ok(brief(easter).includes("## 부활송가"));
+});
+
+test("buildRite: 본기도와 같은 자리의 기도는 인쇄된 행을 이어 한 문단으로 싣고, 다른 소제목의 행은 그대로다(ADR-059 §5)", () => {
+  const office = { id: "morning", title: "아침기도", sections: [
+    { title: "은혜를 구하는 기도", items: [{ type: "text", lines: ["주님의 뜻을 이루도록", "이끌어주시고,"] }, people("아멘")] },
+    { title: "마침기도", items: [{ type: "text", role: "leader", mark: "○", lines: ["전능하시며,", "자비로우신 하느님,"] }] },
+  ] };
+  const lines = plain(ctx.buildRite(office, prayerOf(), ORDINARY)).filter((b) => b.kind === "line").map((b) => b.lines);
+  assert.deepStrictEqual(lines, [["주님의 뜻을 이루도록 이끌어주시고,"], ["아멘"], ["전능하시며,", "자비로우신 하느님,"]]);
 });
 
 test("buildRite: 표에 없는 안내는 인쇄된 글 그대로다", () => {

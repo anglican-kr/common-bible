@@ -259,7 +259,8 @@ function isRiteSong(it) {
 
 /**
  * 화면에 보일 안내의 글(ADR-059 §5). 데이터는 기도서에 인쇄된 대로 두고, 화면에는 끝만 바꾼 경어체로 보인다(사용자 결정 2026-11-30).
- * 값이 null인 안내는 싣지 않는다(§3): 송영이 시편마다 붙어 가리키는 「아래」가 없는 안내와, 뒤의 두 줄이 기호로 말하는 사람을 보이는 안내다.
+ * 값이 null인 안내는 싣지 않는다(§3): 송영이 시편마다 붙어 가리키는 「아래」가 없는 안내, 뒤의 두 줄이 기호로 말하는 사람을 보이는 안내,
+ * 화면에 그날의 독서가 이미 실려 있는 성서독서의 첫 안내다.
  * 표에 없는 안내는 인쇄된 글 그대로다. 아침기도와 저녁기도가 싣는 안내가 모두 표에 있는지는 실데이터 유닛이 본다.
  * @type {ReadonlyMap<string, string | null>}
  */
@@ -268,8 +269,8 @@ const RITE_RUBRIC_TEXT = new Map([
   ["아래의 시편 중에 하나를 선택한다.", "아래의 시편 중에 하나를 선택합니다."],
   ["부활주일에서 성령강림주일까지는 아래의 송가를 사용한다.", "부활주일에서 성령강림주일까지는 아래의 송가를 사용합니다."],
   ["성시 끝마다 아래 송영을 한다.", null],
-  ["성서독서는 하나 또는 둘을 할 수 있다.", "성서독서는 하나 또는 둘을 할 수 있습니다."],
-  ["성서독서는 하나 또는 둘을 읽을 수 있다.", "성서독서는 하나 또는 둘을 읽을 수 있습니다."],
+  ["성서독서는 하나 또는 둘을 할 수 있다.", null],
+  ["성서독서는 하나 또는 둘을 읽을 수 있다.", null],
   ["독서 후 다음과 같이 말한다.", null],
   ["성서낭독 후에 독서자는 말한다.", null],
   ["여기서 특별한 의향의 기도를 드릴 수 있다.", "여기서 특별한 의향의 기도를 드릴 수 있습니다."],
@@ -280,6 +281,13 @@ const RITE_RUBRIC_TEXT = new Map([
   ["마침성가를 부를 수 있다.", "마침성가를 부를 수 있습니다."],
 ]);
 
+/**
+ * 인쇄된 행을 이어 한 문단으로 싣는 소제목(ADR-059 §5, 사용자 결정 2026-11-30). 오늘의 본기도와 같은 자리의 기도이고, 인쇄된 행은 지면의 폭에서
+ * 넘어간 것이다. 계응, 사도신경, 주의 기도, 마침기도는 함께 읽는 자리라 인쇄된 행대로 둔다.
+ * @type {ReadonlySet<string>}
+ */
+const RITE_PROSE_SECTIONS = new Set(["은혜를 구하는 기도", "선교를 위한 기도", "평화를 위한 기도", "보호를 구하는 기도"]);
+
 /** 인쇄된 안내를 화면의 글로(`RITE_RUBRIC_TEXT`). 싣지 않는 안내는 null이다. @param {RiteLine} it @returns {string | null} */
 function riteRubricText(it) {
   const printed = it.text || (it.lines || []).join(" ");
@@ -287,15 +295,17 @@ function riteRubricText(it) {
 }
 
 /**
- * 인쇄된 단락 하나. 안내는 이은 문단(`text`)으로, 기도와 시는 인쇄된 행(`lines`)으로 싣는다. 싣지 않는 안내는 빈 목록이다.
- * @param {RiteLine} it @returns {RiteBlock[]}
+ * 인쇄된 단락 하나. 안내는 이은 문단(`text`)으로, 기도와 시는 인쇄된 행(`lines`)으로 싣는다. 싣지 않는 안내는 빈 목록이다. `prose`면 행을
+ * 이어 한 문단으로 싣는다(`RITE_PROSE_SECTIONS`).
+ * @param {RiteLine} it @param {boolean} [prose] @returns {RiteBlock[]}
  */
-function riteLineBlocks(it) {
+function riteLineBlocks(it, prose = false) {
   if (it.type === "rubric") {
     const text = riteRubricText(it);
     return text === null ? [] : [{ kind: "rubric", text }];
   }
-  return [{ kind: "line", role: it.role || null, mark: it.mark || null, lines: it.lines || (it.text ? [it.text] : []), continues: !!it.continues }];
+  const lines = it.lines || (it.text ? [it.text] : []);
+  return [{ kind: "line", role: it.role || null, mark: it.mark || null, lines: prose && lines.length > 1 ? [lines.join(" ")] : lines, continues: !!it.continues }];
 }
 
 /**
@@ -420,7 +430,7 @@ function buildRite(office, prayer, dateStr, invitatory = null) {
       const it = items[i];
       const from = isRiteSong(it) ? i : it.type === "rubric" && isRiteSong(items[i + 1]) ? i + 1 : -1;
       if (from < 0) {
-        out.push(...riteLineBlocks(/** @type {RiteLine} */ (it)));
+        out.push(...riteLineBlocks(/** @type {RiteLine} */ (it), RITE_PROSE_SECTIONS.has(section.title)));
         i++;
         continue;
       }
