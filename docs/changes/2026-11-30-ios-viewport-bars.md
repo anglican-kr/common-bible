@@ -1,4 +1,5 @@
 ---
+pr: 713
 date: 2026-11-30
 branch: claude/keen-curie-obrsn1
 title: "fix: iOS에서 상단 바와 탭 바가 본문과 함께 올라가는 문제"
