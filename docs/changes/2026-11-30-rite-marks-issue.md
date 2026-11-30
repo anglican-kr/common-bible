@@ -1,4 +1,5 @@
 ---
+pr: 714
 date: 2026-11-30
 branch: docs/rite-marks-issue
 title: "docs: 예식문 기호 정리를 known-issues §89로"
