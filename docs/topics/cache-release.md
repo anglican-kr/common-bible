@@ -51,7 +51,7 @@
 - **설정 맨 아래의 버전 줄**은 `versionFooter`(`js/app/helpers.js`)가 만든다(ADR-063 §1). `loadVersion()`(`js/app/data-fetch.js`)이 앱 커밋, 데이터 커밋, 데이터 버전을 `window.appBuild`에 옮겨 두면, dev와 운영 모두 "공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052"처럼 보이고 없는 것은 뺀다(데이터 버전이 없는 데이터 빌드는 "데이터 c03e052"). 링크는 dev 호스트에서 앱 커밋, 그 밖에서는 그 버전의 Release다. dev 호스트는 `sw.js`의 `IS_DEV`와 같은 셋(dev.anglican.kr, localhost, 127.0.0.1)이고, `helpers.test.js`가 두 목록을 비교한다. 로컬 서버는 저장소의 `version.json`과 형식 번호만 든 `data-version.json`을 내주므로 해시가 보이지 않는다.
 - **설정 화면을 버전보다 먼저 그리면 버전이 도착한 뒤 줄을 채운다.** 설정 화면에서 앱을 열거나 새로 고치면 `loadVersion()`이 끝나기 전에 그려진다. 전에는 이때 버전 없이 "공동번역성서"만 남았다(2026-11-23 e2e에서 발견).
 - **pre-release를 내면 CI가 dev.anglican.kr에 올린다.** 서버 저장소의 `prerelease.sh`가 빌드 식별자로 태그를 달고 pre-release를 만들면, `deploy-dev.yml`이 `deploy.sh dev-ci`로 그 태그를 올린다. 식별자가 태그 이름과 다르면 빌드하기 전에 멈춘다(2026-11-28). 순서는 `docs/workflow.md` "릴리스"에 있다.
-- **정식 Release를 내면 CI가 운영에 낸다**(ADR-064). `deploy-prod.yml`이 `deploy.sh promote-ci`로 그 태그의 빌드를 만들어 파일 목록을 seoul에 보내면, 수신 스크립트(`bible-prod-promote`)가 GitHub에서 main과 태그를 직접 읽고 `/var/www/dev`가 그 빌드이며 파일이 목록과 같을 때만 `/var/www/bible`을 옮긴다. 운영용 키는 dev 키와 따로이고, 키가 새어도 main과 정식 태그가 가리키고 dev에 올라가 있는 빌드 말고는 운영에 낼 수 없다. 버전 태그는 저장소 규칙으로 관리자만 만든다. 데이터 promote와 되돌리기는 사람이 한다.
+- **정식 Release를 만들면 CI가 운영에 배포한다**(ADR-064). `deploy-prod.yml`이 `deploy.sh promote-ci`로 그 태그의 빌드를 만들어 파일 목록을 seoul에 보내면, 수신 스크립트(`bible-prod-promote`)가 GitHub에서 main과 태그를 직접 읽고 `/var/www/dev`가 그 빌드이며 파일이 목록과 같을 때만 `/var/www/bible`을 옮긴다. 운영용 키는 dev 키와 따로이고, 키가 새어도 main과 정식 태그가 가리키고 dev에 올라가 있는 빌드 말고는 운영에 배포할 수 없다. 버전 태그는 저장소 규칙으로 관리자만 만든다. 데이터 promote와 되돌리기는 사람이 한다.
 
 ### 앱과 데이터를 따로 배포하기 (ADR-061)
 
@@ -66,7 +66,7 @@
 
 ## 결정
 
-- ADR-064 "정식 Release를 내면 CI가 운영에 낸다"
+- ADR-064 "정식 Release를 만들면 CI가 운영에 배포한다"
 - ADR-063 "버전 줄에 앱과 데이터의 빌드를 보이고, 앱이 데이터 형식을 확인한다"
 - ADR-061 "앱과 데이터를 따로 배포하고, 데이터 형식 번호로 둘을 맞춘다"
 - ADR-052 "배포한 빌드에 앱과 데이터의 커밋을 적고, 운영에 내기 전에 pre-release를 만든다"
