@@ -37,3 +37,12 @@ pr: 727
 - `docs/design/daily-office.md`: 상태, §3의 6, §6의 표, §7의 1을 닫음.
 - `docs/topics/liturgical.md`: 「아침기도와 저녁기도의 예식문」에 요일별 송가, 결정 목록, 남은 일.
 - `docs/decisions/015-storage-strategy.md`, `docs/architecture.md` §5: 저장 키 `bible-office-canticles`.
+
+## 리뷰 반영
+
+1회차(`/code-review xhigh`, 2026-11-30). 큰 버그는 없었고 작은 지적 넷을 모두 고쳤다. 고친 것마다 고치기 전 코드에서 실패하는 시험을 더했다.
+
+- 큰 화면에서 「성무일과」가 독서만일 때 팝오버의 「요일별 송가」를 바꾸면 화면은 그대로인데 팝오버가 닫혔다. 독서만이면 요일별 송가가 바꾸는 화면이 없으므로, 설정 줄과 팝오버를 닫을 때의 다시 그리기(`redrawIfSyncedSettingsChanged`)가 「성무일과」가 예식문 전체일 때만 요일별 송가의 변경을 본다(e2e `test_weekly_canticles_toggle_keeps_the_popover_open_while_reading_only`).
+- 엔진이 빈 송가 목록을 넘기면 독서 후 송가가 모두 빠졌다. 빈 목록이면 인쇄된 짝이다.
+- 배정표는 송가 책(`cant`)의 장만 적는데, 송가 찾기가 장 번호만 보아 같은 번호의 시편을 고를 수 있었다. 송가 책의 장만 찾는다.
+- 새로 쓴 문장의 「견주다」를 「비교하다」로 고쳤다(`docs/writing.md` 「용어」).

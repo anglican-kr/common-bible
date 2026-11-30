@@ -449,8 +449,9 @@ function redrawIfSyncedSettingsChanged() {
   const parishChanged = loadParish() !== _drawnWith.parish;
   const changed = here.view === "lectionary" || (here.view === "calendar" && here.mode === "list")   // 목록 줄도 전례독서 목록의 글을 싣는다
     ? loadLectionaryAltShow() !== _drawnWith.altShow || parishChanged || loadBaptismalSaint() !== _drawnWith.saint
-      // 아침기도와 저녁기도의 형식과 요일별 송가는 전례독서 화면의 탭 링크와 설정을 따라 연 탭이 쓴다(ADR-059 §1)
-      || (here.view === "lectionary" && (loadOfficeBody() !== _drawnWith.officeBody || loadOfficeCanticles() !== _drawnWith.officeCanticles))
+      // 아침기도와 저녁기도의 형식과 요일별 송가는 전례독서 화면의 탭 링크와 설정을 따라 연 탭이 쓴다(ADR-059 §1). 요일별 송가는 예식문 전체일 때만 쓴다
+      || (here.view === "lectionary" && (loadOfficeBody() !== _drawnWith.officeBody
+        || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)))
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
     : (here.view === "search" && here.query !== "" && parishChanged)
       || ($app.querySelector(".book-list") !== null && loadBookOrder() !== _drawnWith.bookOrder);

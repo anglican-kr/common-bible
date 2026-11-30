@@ -438,7 +438,12 @@ function riteCanticlesOf(offices, tab, dateStr, prayer, resolve) {
   // 이 예식의 `sections`는 소제목이 아니라 송가 항목이다(183-191쪽)
   const pages = /** @type {RiteSong[]} */ (/** @type {unknown} */ (canticles.sections)).filter(isRiteSong);
   /** @param {number} chapter */
-  const songOf = (chapter) => printed.find((x) => x.ref && x.ref.chapter === chapter) || pages.find((x) => x.ref && x.ref.chapter === chapter) || null;
+  const songOf = (chapter) => {
+    // The schedule names a chapter of the canticle book only; a psalm printed in the same section must not match
+    /** @param {RiteSong} x */
+    const is = (x) => !!x.ref && x.ref.bookId === "cant" && x.ref.chapter === chapter;
+    return printed.find(is) || pages.find(is) || null;
+  };
   /** @type {RiteSong[]} */
   const out = [];
   for (const after of [1, 2]) {
@@ -493,7 +498,8 @@ function buildRite(office, prayer, dateStr, invitatory = null, canticles = null)
       const printed = readingsSection ? /** @type {RiteLine[]} */ (readingsSection.items.filter((it) => !isRiteSong(it))) : [];
       const announceAt = printed.findIndex((it) => it.type === "text");
       const announce = announceAt < 0 ? null : printed[announceAt];
-      const pairs = canticles || items.filter(isRiteSong).sort((a, b) => (a.n || 0) - (b.n || 0));
+      // An empty list would drop every canticle; fall back to the printed pairs as for null
+      const pairs = canticles && canticles.length ? canticles : items.filter(isRiteSong).sort((a, b) => (a.n || 0) - (b.n || 0));
       lessons.forEach((reading, i) => {
         out.push({ kind: "section", title: readingsSection ? readingsSection.title : "성서독서" });
         if (i === 0) for (const it of printed.slice(0, Math.max(announceAt, 0))) out.push(...riteLineBlocks(it));

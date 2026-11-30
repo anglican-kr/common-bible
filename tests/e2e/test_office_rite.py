@@ -16,7 +16,7 @@
 import datetime
 import json
 
-from .conftest import RECORD_ANNOUNCEMENTS, press_center
+from .conftest import RECORD_ANNOUNCEMENTS, open_settings, press_center
 
 BASE = "http://localhost:8080"
 RITE_FILE = "**/data/lectionary/daily-office.json"
@@ -670,6 +670,27 @@ def test_date_steps_and_choices_keep_the_canticles(mobile_context):
     page.locator(".title-view-btn, .cal-title-btn").first.click()
     page.wait_for_selector(".cal-picker a[data-date='2026-12-20']")
     assert page.get_attribute(".cal-picker a[data-date='2026-12-20']", "href") == "/lectionary/2026-12-20?office=morning&rite=1&canticles=1"
+
+
+def test_weekly_canticles_toggle_keeps_the_popover_open_while_reading_only(desktop_context):
+    """큰 화면에서 「성무일과」가 독서만일 때 전례독서 화면 위 팝오버에서 「요일별 송가」를 바꾸면, 바뀌는 화면이 없으므로 다시 그리지 않아
+    팝오버가 열린 채다(ADR-059 §1). 다시 그리면 열린 창이 모두 닫힌다."""
+    page = desktop_context.new_page()
+    _open(page, f"{DAY}?office=morning")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    pop = open_settings(page)
+    switch = pop.get_by_role("switch", name="요일별 송가")
+    switch.click()
+    page.wait_for_timeout(500)
+    assert pop.is_visible()
+    assert switch.is_checked() is True
+    assert page.evaluate(f"() => localStorage.getItem('{CANTICLES_KEY}')") == "weekly"
+    # 팝오버를 닫을 때도 다시 그리지 않는다(routing.js `redrawIfSyncedSettingsChanged`). 그린 화면에 단 표지가 남는다
+    page.evaluate("() => { document.querySelector('.lectionary').dataset.mark = 'kept'; }")
+    page.keyboard.press("Escape")
+    pop.wait_for(state="hidden")
+    page.wait_for_timeout(500)
+    assert page.evaluate("() => document.querySelector('.lectionary')?.dataset.mark") == "kept"
 
 
 def test_eve_evening_and_183_191_canticles_in_the_weekly_rite(mobile_context):

@@ -582,6 +582,18 @@ test("buildRite: 받은 송가가 있으면 인쇄된 짝 대신 싣고, 183-191
   assert.ok(!out.some((x) => x.startsWith("[특별히")), out.join("\n"));
 });
 
+test("buildRite: 받은 송가가 빈 목록이면 인쇄된 짝을 싣는다", () => {
+  const out = brief(ctx.buildRite(RITE, prayerOf(PSALM, lesson("first", "구약")), ORDINARY, null, []));
+  assert.ok(out.includes("## 즈가리야송가"), out.join("\n"));
+});
+
+test("riteCanticlesOf: 배정표의 장은 송가 책의 장이라, 송가 자리에 같은 번호의 시편이 있어도 고르지 않는다", () => {
+  const withPsalm = { ...RITE, sections: RITE.sections.map((s) => (s.fill === "canticles"
+    ? { ...s, items: [{ type: "psalm", n: 5, title: "시편 1편", ref: { bookId: "lps", chapter: 1 } }, ...s.items] } : s)) };
+  const offices = new Map([["morning", withPsalm], ["canticles", CANTICLES]]);
+  assert.deepStrictEqual(titles(ctx.riteCanticlesOf(offices, "morning", "2026-11-26", prayerOf(), resolveWith())), ["모세송가", "시므온송가"]);
+});
+
 test("riteAnnounce: 인쇄된 틀에 몇째 독서인지와 책의 이름을 넣고, 틀이 다르면 같은 문장을 새로 쓴다", () => {
   assert.strictEqual(ctx.riteAnnounce("1(2)독서는 (   )의 말씀입니다.", 1, "에페소인들에게 보낸 편지"), "1독서는 에페소인들에게 보낸 편지의 말씀입니다.");
   assert.strictEqual(ctx.riteAnnounce("1(2)독서는 (   )의 말씀입니다.", 3, "루가의 복음서"), "3독서는 루가의 복음서의 말씀입니다.");
