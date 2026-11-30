@@ -17,8 +17,9 @@
 //     충분하지만, 스크롤 복원은 scrollMemory 가 경로 키로 처리한다. 홈 탭 버튼은 정적
 //     href(「/」)라, tabbar.js 가 다른 탭에서 올 때 클릭을 가로채 lastPath 로 보낸다(이미
 //     그 탭이면 기존대로 정적 href 로 pop-to-root). 캘린더 탭은 calendarTabDest 가 갈 곳을
-//     정한다(언제나 오늘 줄의 목록, 2026-11-27). 마지막 캘린더 보기(lastCalendarView)는 저장해 앱을 다시 열어도
-//     이어 가고, 전례독서 머리의 오른쪽 단추가 쓴다(ADR-038 §1).
+//     정한다(다른 탭에서는 이 탭의 마지막 화면, 전례독서에서는 보던 독서의 날, 2026-11-30). 마지막 캘린더 보기
+//     (lastCalendarView)는 저장해 앱을 다시 열어도 이어 가고, 큰 화면에서 전례독서의 날을 월간과 목록 가운데 어느 보기로
+//     보일지 정한다(ADR-038 §1).
 //
 // 왜 history.scrollRestoration = "manual" 인가: 기본값 auto 면 popstate(뒤로/앞으로)
 // 시 브라우저가 먼저 스크롤을 옮겨, onRouteStart 가 "떠나는 페이지"의 실제 scrollY 를
@@ -54,18 +55,32 @@ window.tabHistory = (() => {
   }
 
   /**
-   * 캘린더 탭(데스크톱은 헤더의 캘린더 단추)을 누르면 갈 곳(ADR-038 §1). 어디서 누르든 오늘 줄이 맨 위인 목록이다(사용자 결정
-   * 2026-11-27). 전에는 다른 탭에서 이 탭의 마지막 화면, 전례독서에서 마지막 캘린더 보기로 돌아갔다.
+   * 캘린더 탭(데스크톱은 헤더의 캘린더 단추)을 누르면 갈 곳(ADR-038 §1, 사용자 결정 2026-11-30). 다른 탭에서는 이 탭의 마지막
+   * 화면(전례독서 포함)이다. 전례독서에서는 보던 독서의 날이다. 작은 화면은 그날의 줄이 맨 위인 목록이고, 큰 화면은 마지막으로 쓴
+   * 보기(월간이면 그 달)라 머리의 오른쪽 단추와 같은 곳이다. 목록에서는 오늘 줄, 월간에서는 이번 달이다.
+   * 2026-11-27부터 11-30까지는 어디서 누르든 오늘 줄의 목록이었다.
+   * @param {string} current  지금 경로
+   * @param {string} lastInTab  이 탭의 마지막 화면
+   * @param {string} lastView  마지막 캘린더 보기
+   * @param {boolean} large  큰 화면인가(ADR-050 §2)
+   * @param {string | null} readingDate  전례독서 화면이 그린 날("YYYY-MM-DD"). 그리지 못한 화면(잘못된 날짜)이면 null이라 오늘이다
    * @returns {string}
    */
-  function pickCalendarTabDest() {
-    return "/calendar/list";
+  function pickCalendarTabDest(current, lastInTab, lastView, large, readingDate) {
+    if (tabOf(current) !== "calendar") return lastInTab;
+    if (/^\/lectionary(?:[/?#]|$)/.test(current)) {
+      // 작은 화면에는 월간이 없다(ADR-058 §1). 저장한 보기가 없을 때의 `/calendar`도 큰 화면에서는 월간이다
+      const month = large && !isCalendarListPath(lastView);
+      if (!readingDate) return month ? "/calendar" : "/calendar/list";
+      return month ? `/calendar/${readingDate.slice(0, 7)}` : `/calendar/list/${readingDate}`;
+    }
+    return isCalendarListPath(current) ? "/calendar/list" : "/calendar";
   }
   // ── END TABOF ──
 
   /** @type {Map<string, number>} */
   const scrollMemory = new Map();
-  // 마지막으로 본 캘린더 보기(달이나 목록). 전례독서 머리의 오른쪽 단추가 이 보기로 간다(탭은 2026-11-27부터 쓰지 않는다). 앱을 다시 열어도 이어지도록 저장해 둔 값으로
+  // 마지막으로 본 캘린더 보기(달이나 목록). 큰 화면에서 전례독서 머리의 오른쪽 단추와 캘린더 탭이 이 보기로 간다. 앱을 다시 열어도 이어지도록 저장해 둔 값으로
   // 시작한다. 저장한 값이 없으면 이번 달이고, 작은 화면에서는 같은 주소가 오늘 줄의 목록으로 열린다(ADR-058 §1). 모듈 스크립트는 문서
   // 순서로 실행되므로 storage.js가 먼저다.
   let lastCalendarView = window.appStorage?.loadCalendarLastView() ?? "/calendar";
@@ -75,7 +90,8 @@ window.tabHistory = (() => {
     search: "/search",
     bookmarks: "/bookmarks",
     settings: "/settings",
-    // 캘린더 탭은 이 값으로 돌아가지 않는다(calendarTabDest, 2026-11-27). 다른 탭과 같이 기록만 한다.
+    // 다른 탭에서 캘린더 탭을 누르면 이 화면으로 돌아온다(ADR-038 §1). 전례독서(/lectionary/…)를 보다 다른 탭에 다녀오면 그 독서
+    // 화면이다 — 홈 탭이 읽던 장으로 돌아오는 것과 같다. 전례독서는 앱을 쓰는 동안만 기억하고, 앱을 다시 열면 마지막 캘린더 보기다.
     calendar: lastCalendarView,
   };
   // 가장 최근 완료된 라우트 경로(= 지금 화면). onRouteStart 가 이 경로의 스크롤을
@@ -84,6 +100,10 @@ window.tabHistory = (() => {
   // 다음 onRouteEnd 에서 스크롤을 복원할지(POP/탭 전환만 true). requestRestore() 가
   // popstate 핸들러와 탭 전환 직전에 세우고, onRouteEnd 가 소비한다(1회성).
   let restoreNext = false;
+  // 지금 전례독서 화면이 그린 날("YYYY-MM-DD"). 거기서 캘린더 탭을 누르면 그날로 간다(ADR-038 §1). 라우트가 시작할 때 지워, 그리지
+  // 못한 화면(잘못된 날짜, 자료를 받지 못함)에는 앞 화면의 날이 남지 않는다.
+  /** @type {string | null} */
+  let readingDate = null;
 
   // 다음 라우트에서 저장된 스크롤을 복원하도록 요청. 뒤로/앞으로(popstate)와 탭 전환
   // (다른 탭→홈·캘린더·검색·북마크·설정)에서만 호출 — 일반 링크 이동(PUSH)은 호출하지 않아
@@ -101,6 +121,7 @@ window.tabHistory = (() => {
   // 스크롤 값으로 위치를 되살릴 수 없어 저장하지 않는다. 뷰가 주소의 날짜 줄로 둔다(ADR-038 §1).
   function onRouteStart() {
     if (!isCalendarListPath(currentPath)) scrollMemory.set(currentPath, window.scrollY || 0);
+    readingDate = null;
   }
 
   // route()가 새 경로 렌더를 마친 직후 호출(중복/리다이렉트는 route의 시퀀스 검사가
@@ -156,9 +177,18 @@ window.tabHistory = (() => {
     return lastCalendarView;
   }
 
-  /** @returns {string} 캘린더 탭을 누르면 갈 곳 — 언제나 오늘 줄의 목록이다(사용자 결정 2026-11-27). */
+  /**
+   * 전례독서 화면이 그린 날을 적는다. 그 화면의 상단 바를 그릴 때 부른다(lectionary.js `commitTitleDateNav`).
+   * @param {string} date  "YYYY-MM-DD"
+   */
+  function rememberReadingDate(date) {
+    readingDate = date;
+  }
+
+  /** @returns {string} 캘린더 탭을 누르면 갈 곳(ADR-038 §1, `pickCalendarTabDest`). */
   function calendarTabDest() {
-    return pickCalendarTabDest();
+    const large = window.appHelpers?.isLargeLayout() ?? false;
+    return pickCalendarTabDest(fullPath(), lastPathForTab.calendar, lastCalendarView, large, readingDate);
   }
 
   return {
@@ -170,6 +200,7 @@ window.tabHistory = (() => {
     lastPath,
     recordPath,
     rememberCalendarView,
+    rememberReadingDate,
     lastCalendarView: getLastCalendarView,
     isCalendarListPath,
     calendarTabDest,

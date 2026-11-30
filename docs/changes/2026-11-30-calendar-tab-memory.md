@@ -1,0 +1,45 @@
+---
+date: 2026-11-30
+branch: feat/calendar-tab-memory
+title: "feat: 캘린더 탭이 보던 화면을 기억"
+---
+
+## 요약
+
+탭 바의 캘린더 탭(데스크톱은 상단 바의 「캘린더」)이 이전에 보던 화면을 기억한다(ADR-038 §1). 2026-11-27부터는 어디서 누르든 오늘 줄의 목록으로 가서, 다른 탭에 다녀오면 보던 목록이나 독서를 잃었다.
+
+| 지금 있는 곳 | 가는 곳 |
+| --- | --- |
+| 다른 탭 | 캘린더 탭에서 마지막으로 본 화면(목록의 그 줄, 월간의 그 달, 전례독서) |
+| 전례독서 | 보던 독서의 날. 작은 화면은 그날의 줄이 맨 위인 목록, 큰 화면은 마지막으로 쓴 보기(월간이면 그 달) |
+| 목록 | 오늘 줄(지금과 같다) |
+| 월간(큰 화면) | 이번 달 |
+
+- 전례독서 화면은 상단 바를 그릴 때 그 날을 탭 기록에 적고(`rememberReadingDate`), 라우트가 시작할 때 지운다. 그리지 못한 화면(잘못된 날짜)에서 누르면 오늘이다.
+- 다른 탭에서 올 때만 스크롤을 되살린다. 캘린더 탭 안에서 누르면 가는 화면이 정한 자리(오늘 줄, 이번 달, 독서의 날)에서 시작한다.
+
+## 확정 · 근거
+
+- 사용자 결정(2026-11-30): 다른 탭에서는 이전에 보던 캘린더나 독서, 전례독서에서는 캘린더 목록. 목록의 어느 줄인지는 세 안(보던 독서의 날, 들어가기 전의 자리, 오늘 줄)을 날짜 예로 보이고 물어, 보던 독서의 날로 정했다. 들어가기 전의 자리(11월 27일 전의 동작)는 시작 화면이나 검색으로 독서를 열었을 때 며칠 전에 보던 자리가 나온다.
+- 사용자 결정(2026-11-30): 큰 화면에서는 전례독서에서 눌러도 마지막으로 쓴 보기를 지킨다(머리의 오른쪽 단추와 같은 곳).
+- 큰 화면의 월간에서 누르면 이번 달로 가게 한 것은 위 결정에서 이끈 것이다. 지금처럼 오늘 줄의 목록으로 보내면 월간을 쓰는 사람의 보기가 목록으로 바뀌어, 마지막으로 쓴 보기를 지킨다는 결정과 어긋난다. 11월 27일 전에도 이번 달이었다.
+- 목록에서 누르면 오늘 줄로 가는 동작은 그대로 두었다. 「오늘」이 오늘의 전례독서로 가므로(2026-11-27) 오늘 줄로 가는 길이 이것이다.
+
+## 검증
+
+- 유닛 `node --test tests/unit/*.test.js` 2129건 통과, `npm run typecheck` 통과. `tab-history.test.js`의 갈 곳 시험을 다섯 건(다른 탭, 작은 화면과 큰 화면의 전례독서, 그리지 못한 전례독서, 목록과 월간)으로 바꿨다.
+- e2e(작업 폴더 서버 8095): 새 시험 셋(`test_calendar_tab_steps_from_another_tab_to_the_reading_its_day_and_today`, `test_calendar_tab_from_the_start_reading_goes_to_todays_row`, `test_desktop_calendar_tab_keeps_the_month_view`)이 오늘 줄로만 가던 시험 둘을 대신한다. 탭의 갈 곳을 보던 시험(칸에서 독서, 독서의 탭 소속, 데스크톱 입구, 앱 다시 열기, 작은 화면에서 저장한 보기로 가는 경우 둘, 상단 바 둘)을 새 동작에 맞췄고, 뒤로 가기로 돌아오던 시험 둘은 탭으로 돌아오게 되돌렸다.
+- 탭을 지나는 파일 다섯(`test_calendar_view.py`, `test_top_bar.py`, `test_liturgical_lazy_load.py`, `test_note_tooltip.py`, `test_lectionary_view.py`의 탭 바 시험)을 돌려 221건 가운데 218건이 통과했다. 실패 3건은 이 변경과 상관없다.
+  - `test_view_button_switches_between_month_and_list_keeping_the_month`는 묶어 돌릴 때만 실패하고 따로 돌리면 통과한다(#674 원장에 적은 것과 같다).
+  - `test_list_date_cell_keeps_date_bar_and_weekday_together_with_even_spacing`(known-issues §84)과 `test_the_dropped_calendar_fills_the_first_and_last_weeks_with_faded_neighbouring_days`(1월 31일 줄이 달력 아래 끝에서 5.6px 어긋남)는 dev(`414d54fd`)에서도 같은 값으로 실패한다.
+- 변이 검사: 전례독서가 날을 적는 줄을 빼면 바꾼 시험 다섯이 실패했다.
+- 실제 아이폰 확인은 dev 배포 뒤에 한다.
+
+## 갱신한 문서
+
+- `docs/decisions/038-calendar-lectionary-ui.md` §1(갈 곳의 표, 검토한 대안 G, F, H), §2 「구현」
+- `docs/decisions/031-tab-history-restore.md`, `057-daily-office-readings-screen.md`, `058-calendar-list-only.md`, `041-settings-structure-and-lectionary-preferences.md`(기본 캘린더 설정을 두지 않는 근거)
+- `docs/topics/liturgical.md` 「캘린더 탭과 상단 바」, 「캘린더 목록 보기」
+- `docs/topics/routing.md` 「탭별 위치 복원」
+- `docs/architecture.md`(`tab-history.js`, `bible-calendar-last-view`)
+- `tests/README.md`(`test_calendar_view.py` 149건)

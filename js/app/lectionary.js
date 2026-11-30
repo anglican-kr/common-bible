@@ -1624,6 +1624,8 @@ let titleModel = null;
  * @param {DateNavModel} m
  */
 function commitTitleDateNav(m) {
+  // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, tab-history.js `pickCalendarTabDest`)
+  window.tabHistory?.rememberReadingDate(m.date);
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(m.date));
   const full = dateLabel(m.date);
   const label = el("time", { className: "lect-date-label", datetime: m.date },
