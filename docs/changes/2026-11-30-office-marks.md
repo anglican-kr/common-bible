@@ -30,3 +30,13 @@ title: "style: 계응 표지와 예식문 기호를 같은 크기의 원으로"
 
 - ADR-059 §5: 기호를 CSS로 같은 지름의 원으로 그린다.
 - `docs/topics/liturgical.md` 「아침기도와 저녁기도의 예식문」, `docs/topics/design-system.md` 「운문의 줄바꿈」: 같은 내용.
+
+## 리뷰 반영 1회차
+
+PR을 연 뒤 `/code-review medium`을 돌렸다(2026-11-30). 중요한 지적 하나를 고쳤다.
+
+- **강제 색 모드**(Windows 고대비, 중요): 브라우저가 색을 바꿔 투명한 글자가 원 위에 드러나고, ⦿의 점이 지워지고 ●가 바탕색으로 칠해졌다. 네 기호는 강제 색을 받지 않고 시스템 글자색(`CanvasText`)으로 그린다. 앱 테마의 색을 그대로 두면 밝은 테마를 고른 채 어두운 고대비를 쓸 때 남색 원이 검은 바탕에 묻혔다(대비 약 1.3:1).
+- **인쇄**: 브라우저가 인쇄할 때 배경을 빼서 ⦿의 점과 ●의 채움이 빠지고 세 기호가 모두 ○로 나왔다. 그 둘은 배경을 그대로 인쇄한다(`print-color-adjust: exact`).
+- **◯ 앞의 낱말 잇기 문자**: ◯가 원 상자가 되면서 그 문자는 상자 안에 있어 앞 글자와 잇지 못한다. 「께」와 ◯는 줄바꿈하지 않는 상자(`.responsory-hold`)가 한 줄에 둔다(그 상자를 빼면 Chromium에서도 ◯만 넘어간다). `RESPONSORY_MARK`의 주석과 `design-system.md`를 고쳤다.
+- 리뷰는 부활송가의 절 번호, 폭 320px과 글자 16, 18, 24px에서 줄 앞 기호의 높이(첫 행 가운데와 1px 안)와 크기(줄 끝 ◯와 같다), 어두운 화면과 색 테마, 복사한 글의 ◯를 다시 재어 맞았다고 했다.
+- 고친 뒤: 유닛 2,109건과 `npm run typecheck` 통과. e2e는 `test_office_rite.py`, `test_poetry_wrap.py`, `test_liturgical_render.py`, `test_copy.py` 90건과 `test_a11y_axe.py` 20건이 통과했다. 강제 색 모드와 인쇄는 Playwright로 흉내 내어 화면과 PDF로 확인했고 e2e는 두지 않았다.
