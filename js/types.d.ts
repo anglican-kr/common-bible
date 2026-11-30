@@ -1007,6 +1007,28 @@ export interface RiteOffice {
   title: string;
   intro?: RiteLine[];
   sections: RiteSection[];
+  /** 성무일과 송가 예식(`id: "canticles"`, 182-191쪽)만: 송가 배정표와 절기 줄을 쓰는 기간(data#97, ADR-059 §3). 이 예식의 `sections`는 송가 항목이다. */
+  schedule?: RiteScheduleRow[];
+  schedule_seasons?: Partial<Record<RiteScheduleSeason, { from: string; to: string }>>;
+}
+
+/** 송가 배정표의 줄을 고르는 값. 요일이나 「대축일, 주의 축일」(ADR-059 §3). */
+export type RiteScheduleKey = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "feast";
+/** 절기 줄. 데이터의 `schedule_seasons`가 기간을 적는다. */
+export type RiteScheduleSeason = "advent" | "lent" | "easter";
+/** 배정표 한 칸: 몇째 독서 뒤(`after`)에 어느 송가(`cant`의 장)인가. */
+export interface RiteScheduleEntry {
+  after: number;
+  title: string;
+  chapter: number;
+}
+/** 송가 배정표 한 줄. 예식마다 통상(`default`)과 절기의 칸이 있다. */
+export interface RiteScheduleRow {
+  n: number;
+  key: RiteScheduleKey;
+  day: string;
+  page: number;
+  offices: Partial<Record<"morning" | "evening", Partial<Record<"default" | RiteScheduleSeason, RiteScheduleEntry[]>>>>;
 }
 
 /**
