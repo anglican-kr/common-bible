@@ -40,3 +40,4 @@ title: "feat: 예식문의 초대 시편 칩과 경어체 안내"
 - `docs/decisions/059-daily-office-rite.md`: 요약, §3(초대 시편 칩, 싣지 않는 안내), §5(안내의 문체, 단락 사이의 간격), 검토한 대안 넷
 - `docs/decisions/060-lectionary-tabs-week-list.md`: §1(영광송을 시편마다), 검토한 대안 하나
 - `docs/topics/liturgical.md`: 아침기도와 저녁기도 탭의 영광송, 예식문의 지금 동작(초대 시편 칩, 경어체 안내, 단락 사이의 간격), 성무일과 엔진의 조립 규칙
+- `docs/design/daily-office.md`: §6 조립 표의 초대 시편 칸(칩으로 고른다)
