@@ -230,6 +230,28 @@ def test_book_list_click_opens_first_chapter(browser, division, book_id):
         ctx.close()
 
 
+@pytest.mark.parametrize(("saved", "book_id", "expected"), [
+    pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "matt", "/matt/5", id="last-read-book"),
+    pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "mark", "/mark/1", id="other-book"),
+    pytest.param("{bookId: 'matt', chapter: 99}", "matt", "/matt/1", id="chapter-out-of-range"),
+    pytest.param("{bookId: 'matt', chapter: 'prologue'}", "matt", "/matt/1", id="prologue-not-in-book"),
+])
+def test_book_list_last_read_book_resumes_its_chapter(browser, saved, book_id, expected):
+    """읽던 책만은 1장이 아니라 읽던 장으로 간다. 장을 열면 읽던 위치로 저장되므로 1장으로 보내면 읽던 자리를 잃는다(ADR-024 §1,
+    사용자 결정 2026-11-30). 읽던 장이 그 책에 없으면 1장이다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-last-read', JSON.stringify({saved}));")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/new_testament")
+        page.wait_for_selector(".book-list")
+        page.locator(f".book-list a[data-book-id='{book_id}']").click()
+        page.wait_for_selector("article.chapter-text .verse", timeout=5_000)
+        assert page.evaluate("() => location.pathname") == expected
+    finally:
+        ctx.close()
+
+
 def test_chapter_list_click_loads_chapter(browser):
     """장 목록(`/gen`)은 성서 목록에서 가지 않지만 실패 화면의 「장 목록」과 공유된 주소로 온다. 그 목록에서 장을 누르면 본문이 열린다."""
     ctx = browser.new_context()

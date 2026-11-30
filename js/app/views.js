@@ -13,6 +13,7 @@
 /** @typedef {import("../types.js").BibleChapter} BibleChapter */
 /** @typedef {import("../types.js").BiblePrologue} BiblePrologue */
 /** @typedef {import("../types.js").BibleVerse} BibleVerse */
+/** @typedef {import("../types.js").ReadingPosition} ReadingPosition */
 /** @typedef {import("../types.js").ChapterParallel} ChapterParallel */
 
 // Audio Player lives in its own module (ADR-034 PR1). Explicit ESM import —
@@ -452,10 +453,23 @@ const NT_MOBILE_NAME = {
 // anchor's aria-label to the canonical name so screen readers always speak
 // the formal title regardless of which span is visually shown.
 // 책을 누르면 장 목록을 거치지 않고 1장으로 간다. 머리말이 있는 집회서도 1장이다(ADR-024 §1, 사용자 결정 2026-11-30).
-/** @param {BookEntry} b @returns {HTMLLIElement} */
-function buildBookListItem(b) {
+// 읽던 책만은 이어 읽기 배너와 같은 주소로 읽던 장과 절에 간다. 장을 열면 읽던 위치로 저장되므로, 1장으로 보내면 읽던 자리를 잃는다.
+/** @param {BookEntry} b @param {ReadingPosition | null} pos @returns {string} */
+function bookListHref(b, pos) {
+  if (pos && pos.bookId === b.id) {
+    const { chapter } = pos;
+    const inBook = chapter === "prologue"
+      ? Boolean(b.has_prologue)
+      : Number.isSafeInteger(chapter) && chapter >= 1 && chapter <= b.chapter_count;
+    if (inBook) return `/${b.id}/${chapter}?resume=1`;
+  }
+  return `/${b.id}/1`;
+}
+
+/** @param {BookEntry} b @param {ReadingPosition | null} pos @returns {HTMLLIElement} */
+function buildBookListItem(b, pos) {
   const mobile = NT_MOBILE_NAME[b.id];
-  const href = `/${b.id}/1`;
+  const href = bookListHref(b, pos);
   if (!mobile) {
     return el("li", null, el("a", { href, "data-book-id": b.id }, b.name_ko));
   }
@@ -922,8 +936,9 @@ function renderBookList(books, activeDivision) {
   // Flat list for every division — OT is no longer split into 오경/역사서/etc.
   // subcategories, so all three tabs share one consistent layout.
   const ul = el("ul", { className: "book-list", role: "list" });
+  const pos = loadReadingPosition();
   for (const b of list) {
-    ul.appendChild(buildBookListItem(b));
+    ul.appendChild(buildBookListItem(b, pos));
   }
   panel.appendChild(ul);
   $app.appendChild(panel);
