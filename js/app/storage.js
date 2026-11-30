@@ -32,6 +32,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   /** @typedef {import("../types.js").InstallNudgeState} InstallNudgeState */
   /** @typedef {import("../types.js").StartPage} StartPage */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
+  /** @typedef {import("../types.js").OfficeCanticles} OfficeCanticles */
   // ── Storage keys (private to this module) ──
   const STORAGE_KEY = "bible-last-read";
   const FONT_SIZE_KEY = "bible-font-size";
@@ -54,6 +55,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const LECTIONARY_CARDS_FOLDED_KEY = "bible-lectionary-cards-folded";
   const LECTIONARY_ALT_SHOW_KEY = "bible-lectionary-alt-show"; // "1"/"0" or "true"/"false" via sync; default OFF when unset
   const OFFICE_BODY_KEY = "bible-office-body"; // "readings" | "rite"; unset = "readings" (ADR-059 §1)
+  const OFFICE_CANTICLES_KEY = "bible-office-canticles"; // "printed" | "weekly"; unset = "printed" (ADR-059 §1, 요일별 송가)
   // 설정 「화면 꺼짐 방지」(ADR-065). 값은 마지막 사용 뒤 화면을 켜 둘 분이고, 끔(0)이면 키를 지운다. 기기마다 따로라
   // 동기화하지 않는다(§3).
   const KEEP_AWAKE_KEY = "bible-keep-awake-minutes";
@@ -696,6 +698,28 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
+   * 예식문의 독서 후 송가(ADR-059 §1, §3). 인쇄된 짝(`printed`)이거나 송가 배정표의 요일별 송가(`weekly`)다. 처음에는 인쇄된 짝이고,
+   * 모르는 값도 그렇다.
+   * @returns {OfficeCanticles}
+   */
+  function loadOfficeCanticles() {
+    try {
+      return localStorage.getItem(OFFICE_CANTICLES_KEY) === "weekly" ? "weekly" : "printed";
+    } catch {
+      return "printed";
+    }
+  }
+
+  /** @param {OfficeCanticles} value */
+  function saveOfficeCanticles(value) {
+    try {
+      localStorage.setItem(OFFICE_CANTICLES_KEY, value);
+      window.syncStoreV2?.saveSetting("officeCanticles", value);
+      if (window.driveSync) window.driveSync.scheduleUpload();
+    } catch (_) {}
+  }
+
+  /**
    * 소속교회의 교회 식별자. 고르지 않았으면 빈 문자열이다(ADR-041 §6).
    * @returns {string}
    */
@@ -757,6 +781,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadKeepAwakeMinutes, saveKeepAwakeMinutes,
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody,
+    loadOfficeCanticles, saveOfficeCanticles,
     loadBaptismalSaint, saveBaptismalSaint,
     loadParish, saveParish,
     loadCalendarLastView, saveCalendarLastView,

@@ -35,6 +35,7 @@ const _SETTING_LS_KEYS = {
   audioShow:       "bible-audio-show",
   lectionaryAltShow: "bible-lectionary-alt-show",
   officeBody:      "bible-office-body",
+  officeCanticles: "bible-office-canticles",
   baptismalSaint:  "bible-baptismal-saint",
   parish:          "bible-parish",
 };
@@ -270,6 +271,7 @@ function _emptyDoc() {
       audioShow:       { v: null, _u: 0 },
       lectionaryAltShow: { v: null, _u: 0 },
       officeBody:      { v: null, _u: 0 },
+      officeCanticles: { v: null, _u: 0 },
       baptismalSaint:  { v: null, _u: 0 },
       parish:          { v: null, _u: 0 },
     },

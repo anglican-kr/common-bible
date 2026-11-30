@@ -300,6 +300,19 @@ test("START_PAGES: 시작 화면의 값마다 이름과 주소가 있고, 성서
   assert.deepEqual({ ...START_PAGES.lectionary }, { label: "전례독서", path: "/lectionary" });
 });
 
+test("loadOfficeCanticles/saveOfficeCanticles: 처음에는 인쇄된 송가, 모르는 값도 인쇄된 송가이고, 저장하면 동기화에 알린다(ADR-059 §1)", () => {
+  const h = loadStorage();
+  assert.equal(h.appStorage.loadOfficeCanticles(), "printed");
+  h.appStorage.saveOfficeCanticles("weekly");
+  assert.equal(h.appStorage.loadOfficeCanticles(), "weekly");
+  assert.equal(h.localStorage.getItem("bible-office-canticles"), "weekly");
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, [{ key: "officeCanticles", val: "weekly" }]);
+  assert.equal(h.driveSync._calls.scheduleUpload, 1);
+  for (const raw of ["true", "constructor", ""]) {
+    assert.equal(loadStorage({ localStorageInit: { "bible-office-canticles": raw } }).appStorage.loadOfficeCanticles(), "printed", raw);
+  }
+});
+
 test("loadOfficeBody/saveOfficeBody: 처음에는 독서만, 모르는 값도 독서만이고, 저장하면 동기화에 알린다(ADR-059 §1)", () => {
   const h = loadStorage();
   assert.equal(h.appStorage.loadOfficeBody(), "readings");

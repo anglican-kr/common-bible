@@ -74,6 +74,8 @@ export interface SyncFlatItem {
 export type StartPage = "bible" | "lectionary";
 /** 아침기도와 저녁기도 탭을 여는 형식(ADR-059 §1). 그날의 시편과 독서만이거나 예식문 전체다. */
 export type OfficeBody = "readings" | "rite";
+/** 예식문의 독서 후 송가(ADR-059 §1, §3). 인쇄된 짝이거나 송가 배정표의 요일별 송가다. */
+export type OfficeCanticles = "printed" | "weekly";
 
 export type SettingKey =
   | "fontSize"
@@ -86,6 +88,7 @@ export type SettingKey =
   | "audioShow"
   | "lectionaryAltShow"
   | "officeBody"
+  | "officeCanticles"
   | "baptismalSaint"
   | "parish";
 
@@ -1366,6 +1369,8 @@ export interface AppStorage {
   saveLectionaryAltShow: (on: boolean) => void;
   loadOfficeBody: () => OfficeBody;
   saveOfficeBody: (body: OfficeBody) => void;
+  loadOfficeCanticles: () => OfficeCanticles;
+  saveOfficeCanticles: (value: OfficeCanticles) => void;
   // 세례명의 성인 식별자(ADR-041 §5, 데이터 `sanctoral.json`의 `saints[].id`). 빈 문자열은 선택 안 함이다. Drive 동기화 대상.
   loadBaptismalSaint: () => string;
   saveBaptismalSaint: (saintId: string) => void;
