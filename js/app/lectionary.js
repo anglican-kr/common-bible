@@ -1995,8 +1995,16 @@ function gloriaCopyText(box) {
   }).join("\n");
 }
 
-function buildGloria() {
-  const box = el("div", { className: "lect-gloria", lang: "ko", role: "group", "aria-label": "영광송" });
+/**
+ * @param {{ role: "leader" | "people" | null, mark: string | null } | null} [printed]  예식문의 오늘의 시편에서는 기도서에 인쇄된 송영의 기호와 말하는
+ *   사람(⦿ 회중, 151, 164쪽)을 줄 앞에 보인다. 예식문의 다른 단락과 같다(ADR-059 §5). 복사한 글(`gloriaCopyText`)은 행만 읽어 그대로다
+ */
+function buildGloria(printed = null) {
+  const box = el("div", { className: printed && printed.mark ? "lect-gloria rite-gloria" : "lect-gloria", lang: "ko", role: "group", "aria-label": "영광송" });
+  if (printed && printed.mark) {
+    box.appendChild(el("span", { className: "rite-mark", "aria-hidden": "true" }, printed.mark));
+    if (printed.role) box.appendChild(el("span", { className: "sr-only rite-role" }, `${RITE_ROLE[printed.role]}: `));
+  }
   const v = el("span", { className: "lect-gloria-line" }, GLORIA.versicle);
   v.appendChild(el("span", { className: "responsory-mark", "aria-hidden": "true" }, RESPONSORY_MARK));
   box.appendChild(v);
@@ -2315,7 +2323,10 @@ function buildReading(m, slot, chapters) {
  * 예식문 안에서는(`o.bare`) 자리 이름을 적지 않고, 시편은 한 편마다 영광송을 붙이며(`o.gloriaEach`), 조각마다 그 앞에 `o.lead`가 낸 줄(독서를 알리는
  * 말)을 둔다(ADR-059 §3).
  * @param {OfficeReading} reading @param {Map<string, BibleChapter | null>} chapters
- * @param {{ bare?: boolean, gloriaEach?: boolean, lead?: (piece: OfficeReading | NonNullable<OfficeReading["or"]>[number]) => HTMLElement | null, idTag?: string }} [o]
+ * @param {{
+ *   bare?: boolean, gloriaEach?: boolean, gloriaPrinted?: { role: "leader" | "people" | null, mark: string | null } | null,
+ *   lead?: (piece: OfficeReading | NonNullable<OfficeReading["or"]>[number]) => HTMLElement | null, idTag?: string,
+ * }} [o]
  * @returns {HTMLElement[]}
  */
 function buildOfficeReading(reading, chapters, o = {}) {
@@ -2331,7 +2342,7 @@ function buildOfficeReading(reading, chapters, o = {}) {
     if (lead) out.push(lead);
     const isOptional = officeOptionalTest(piece, reading.slot);
     out.push(buildReadingSection(slot, chapters, {
-      bare: o.bare, gloriaEach: o.gloriaEach,
+      bare: o.bare, gloriaEach: o.gloriaEach, gloriaPrinted: o.gloriaPrinted,
       slotLabel: OFFICE_SLOT_LABEL[reading.slot] || reading.slot,
       isOptional, optionalNote: isOptional ? OFFICE_OPTIONAL_NOTE[reading.slot === "psalm" ? "psalm" : "reading"] : null,
       optionalNoun: reading.slot === "psalm" ? OFFICE_PSALM_OPTIONAL_NOUN : undefined,
@@ -2350,7 +2361,7 @@ function buildOfficeReading(reading, chapters, o = {}) {
  *   slotLabel?: string, shortSlot?: ReadingSlot | null,
  *   isOptional?: ((chapter: number, n: number) => boolean) | null, optionalNote?: string | null,
  *   psalmHeads?: Array<{ text: string, optional: boolean }> | null, idTag?: string, optionalNoun?: string,
- *   bare?: boolean, gloriaEach?: boolean,
+ *   bare?: boolean, gloriaEach?: boolean, gloriaPrinted?: { role: "leader" | "people" | null, mark: string | null } | null,
  * }} [o]  `shortSlot`은 괄호 선택 구절 세트의 짧은 바탕이고(감사성찬례), `isOptional`과 `optionalNote`는 데이터가 적은 생략할 수 있는 절과 그 안내다
  *   (성무일과). `psalmHeads`는 조각(`refs`)마다 다는 시편 제목이다. `idTag`는 절 `id`의 접두에 쓰는 자리 이름이다.
  *   `bare`는 예식문 안의 본문이다(ADR-059 §3). 자리 이름과 송가 이름을 머리에 적지 않고(예식문의 소제목과 제목이 맡는다) 표기가 없으면 머리를
@@ -2416,7 +2427,7 @@ function buildReadingSection(slot, chapters, o = {}) {
     if (marksOptional) markOptionalVerses(article, run.chapter, mergedVerseTest(isOptional, slot, run.verses), o.optionalNoun);
     section.appendChild(article);
     // 같은 시편의 조각 둘(「68:1-20, 24-34」)은 한 편이라 끝에 한 번이다. 붙이는 책은 칸 끝의 영광송과 같다(`wantsGloria`)
-    if (o.gloriaEach && (i === runs.length - 1 || runs[i + 1].chapter !== run.chapter) && wantsGloria(slot, run.data)) section.appendChild(buildGloria());
+    if (o.gloriaEach && (i === runs.length - 1 || runs[i + 1].chapter !== run.chapter) && wantsGloria(slot, run.data)) section.appendChild(buildGloria(o.gloriaPrinted || null));
   });
   if (marksOptional) joinOptionalRuns(section);
   // 생략할 수 있는 절을 하나도 묶지 못했으면(읽지 못한 장) 안내도 두지 않는다
@@ -2537,7 +2548,8 @@ function buildRiteLine(b) {
   const p = el("p", { className: b.continues ? "rite-line rite-line--continues" : "rite-line" });
   p.appendChild(el("span", { className: "rite-mark", "aria-hidden": "true" }, b.mark || ""));
   const text = el("span", { className: "rite-text" });
-  if (b.role && !b.continues) text.appendChild(el("span", { className: "sr-only" }, `${RITE_ROLE[b.role]}: `));
+  // 화면에 없는 글이라 복사한 글에도 넣지 않는다(`.rite-role`의 `user-select: none`, 생략할 수 있는 절의 `lect-optional-sr`와 같다)
+  if (b.role && !b.continues) text.appendChild(el("span", { className: "sr-only rite-role" }, `${RITE_ROLE[b.role]}: `));
   for (const line of b.lines) text.appendChild(buildRiteRow(line));
   p.appendChild(text);
   holdResponsoryMarks(p);
@@ -2547,6 +2559,8 @@ function buildRiteLine(b) {
 /**
  * 예식문의 인쇄된 행 하나. 데이터는 계응 표지 ◯를 글자로 적는다. 전례시편의 ◯와 같은 표지로 그려(`responsory-mark`, views.js
  * `appendVerses`) 절 번호 색이고 스크린 리더에 숨기며, 앞 공백을 줄바꿈 없는 공백으로 바꿔 `holdResponsoryMarks`가 앞 낱말과 한 줄에 둔다(ADR-053 §2).
+ * 예식문의 글은 브라우저가 복사한다(`commitOffice`의 `bailoutSelector`). 복사한 글에 ◯가 남게 이 표지는 고를 수 있고(`.rite-row .responsory-mark`),
+ * 보이지 않는 문자(U+2060) 없이 ◯만 적는다. 전례시편의 복사가 ◯를 남기는 것과 같다(사용자 결정 2026-10-13).
  * @param {string} line
  */
 function buildRiteRow(line) {
@@ -2556,7 +2570,7 @@ function buildRiteRow(line) {
     const last = i === parts.length - 1;
     const text = !last && part.endsWith(" ") ? `${part.slice(0, -1)}\u00a0` : part;
     if (text) row.appendChild(document.createTextNode(text));
-    if (!last) row.appendChild(el("span", { className: "responsory-mark", "aria-hidden": "true" }, RESPONSORY_MARK));
+    if (!last) row.appendChild(el("span", { className: "responsory-mark", "aria-hidden": "true" }, "◯"));
   });
   return row;
 }
@@ -2625,7 +2639,7 @@ function buildRiteBody(blocks, chapters, collects) {
     } else if (b.kind === "or") {
       add(el("p", { className: "lect-or" }, "또는"));
     } else if (b.kind === "psalms") {
-      for (const node of buildOfficeReading(b.reading, chapters, { bare: true, gloriaEach: true, idTag: `rite${i}` })) add(node);
+      for (const node of buildOfficeReading(b.reading, chapters, { bare: true, gloriaEach: true, gloriaPrinted: b.gloria, idTag: `rite${i}` })) add(node);
     } else if (b.kind === "reading") {
       const lead = (/** @type {{ bookId: string, refs: Array<{ chapter: number }> }} */ piece) => {
         const ref = piece.refs[0];
@@ -2882,7 +2896,13 @@ async function renderLectionaryView(parsed) {
       : collects && !collects.collectsLinked && collects.collectIndex > 0 ? `&collect=${collects.collectIndex + 1}` : "";
     // 이 화면이 쓰지 않는 쿼리(캠페인 표지 등)는 남긴다. 감사성찬례 탭이 주소를 고쳐 쓸 때와 같다(`withTrack`)
     const address = `${here}${collectQuery}${otherQuery(location.search, ["office", "rite", "collect"])}`;
-    history.replaceState(body.state, "", address);
+    // Only when something changed: every date step already pushes an entry, and WebKit throws (Chrome silently drops the
+    // call) once a page passes its pushState/replaceState budget, which would leave this render unfinished.
+    const current = history.state && typeof history.state === "object" ? history.state : null;
+    if (address !== location.pathname + location.search || !current || !Object.hasOwn(current, "officeBody")
+      || current.officeBody !== body.state.officeBody) {
+      history.replaceState(body.state, "", address);
+    }
     // 고른 탭은 이 화면의 주소(본기도 대체안까지)다. 다시 눌러도 고른 대체안이 그대로이고 방문 기록이 늘지 않는다
     commitOffice(tab, lectionaryTabs(base, office, address, body.rite), officeChapters, { blocks, collects });
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;

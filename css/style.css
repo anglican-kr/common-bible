@@ -1093,6 +1093,21 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+/* 예식문의 글은 브라우저가 복사한다. 인쇄된 ◯는 복사한 글에 남기고, 스크린 리더에만 읽히는 「인도자:」, 「회중:」은 뺀다 */
+.rite-row .responsory-mark { user-select: text; -webkit-user-select: text; }
+.rite-role { user-select: none; -webkit-user-select: none; }
+/* 예식문의 오늘의 시편 뒤 송영: 다른 단락처럼 앞 칸에 인쇄된 기호(⦿), 뒤 칸에 행. 넘치는 행은 이어지는 줄을 들여 쓴다 */
+/* `.lect-gloria`(뒤에 있는 display: block)를 이기도록 두 클래스로 쓴다 */
+.lect-gloria.rite-gloria {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr);
+}
+.lect-gloria.rite-gloria > .rite-mark { grid-column: 1; grid-row: 1; }
+.lect-gloria.rite-gloria > .lect-gloria-line {
+  grid-column: 2;
+  padding-left: 1em;
+  text-indent: -1em;
+}
 .rite-title { margin-top: var(--space-4); }
 .rite-source { font-weight: 400; color: var(--text-tertiary); }
 .rite-section .lect-collects { margin: var(--space-2) 0 0 1.6rem; }

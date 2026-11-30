@@ -319,7 +319,7 @@ function riteAnnounce(template, n, book) {
 
 /**
  * 아침기도나 저녁기도의 예식문을 그날의 것으로 채운다(ADR-059 §3). 차례는 데이터의 소제목 차례 그대로이고, 채우는 자리는 넷이다(`fill`).
- * - 시편(`psalms`): 그날의 시편 칸. 인쇄된 송영은 따로 싣지 않고 칸에 넘겨, 화면이 시편 한 편이 끝날 때마다 싣는다.
+ * - 시편(`psalms`): 그날의 시편 칸. 인쇄된 송영은 따로 싣지 않고 칸에 넘겨(기호와 말하는 사람까지), 화면이 시편 한 편이 끝날 때마다 싣는다.
  * - 독서(`readings`)와 송가(`canticles`): 독서 하나 뒤에 송가 하나를 번갈아 싣는다. 독서 자리의 인쇄된 글(안내, 알리는 틀, 독서 뒤에 하는 말)은
  *   독서마다 되풀이하고, 첫 안내(「성서독서는 하나 또는 둘을 할 수 있다」)는 첫 독서에만 둔다. 송가 자리의 안내(고르는 법)는 싣지 않는다.
  * - 본기도(`collect`): 인쇄된 「기도합시다」 뒤가 본기도의 자리다. 본기도를 찾으라는 안내는 조각에 실어, 그날의 본기도를 찾지 못한 화면만 보인다.
@@ -359,7 +359,9 @@ function buildRite(office, prayer, dateStr) {
       const gloria = lines.find((it) => it.type === "text") || null;
       out.push({ kind: "section", title: section.title });
       for (const it of lines) if (it !== gloria) out.push(riteLineBlock(it));
-      for (const reading of psalms) out.push({ kind: "psalms", reading, gloria: gloria ? gloria.lines || [] : [] });
+      // 인쇄된 송영의 기호와 말하는 사람도 넘겨, 화면이 시편마다 붙이는 송영에 그대로 보인다(ADR-059 §5)
+      const printed = gloria ? { role: gloria.role || null, mark: gloria.mark || null, lines: gloria.lines || [] } : null;
+      for (const reading of psalms) out.push({ kind: "psalms", reading, gloria: printed });
       continue;
     }
     out.push({ kind: "section", title: section.title });

@@ -195,6 +195,14 @@ def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
     psalms = page.locator(".rite-section").nth(1)
     assert psalms.locator(".lect-psalm").all_inner_texts() == ["시편 134", "시편 135"]
     assert psalms.locator(".lect-gloria").count() == 2
+    # 시편 뒤 송영도 인쇄된 대로 ⦿(회중)를 줄 앞에 보이고 스크린 리더에는 「회중:」을 읽힌다(ADR-059 §5, 151, 164쪽)
+    assert psalms.locator(".lect-gloria > .rite-mark").all_inner_texts() == ["⦿", "⦿"]
+    assert psalms.locator(".lect-gloria > .rite-role").all_text_contents() == ["회중: ", "회중: "]
+    # 기호는 첫 행과 같은 줄의 앞 칸에 선다
+    mark, line = psalms.locator(".lect-gloria").first.evaluate(
+        "g => [g.querySelector('.rite-mark').getBoundingClientRect(), g.querySelector('.lect-gloria-line').getBoundingClientRect()]"
+        ".map(r => ({ top: r.top, left: r.left, right: r.right }))")
+    assert abs(mark["top"] - line["top"]) < 4 and mark["right"] <= line["left"] + 1
     assert psalms.locator(".lect-ref").inner_text() == "시편 134, 135"
     leads = page.eval_on_selector_all(".rite-line .rite-row", "els => els.map(e => e.textContent).filter(t => /독서는/.test(t))")
     assert leads == ["1독서는 에페소인들에게 보낸 편지의 말씀입니다.", "2독서는 루가의 복음서의 말씀입니다."]
@@ -257,7 +265,9 @@ def test_three_morning_readings_and_collect_alternatives(mobile_context):
 
 
 def test_copy_across_psalms_keeps_each_gloria_after_its_psalm(desktop_context):
-    """오늘의 시편 둘을 함께 고르면 복사한 글에 시편마다 그 뒤의 영광송이 제자리에 실린다(ADR-059 §3)."""
+    """오늘의 시편 둘을 함께 고르면 복사한 글에 시편마다 그 뒤의 영광송이 제자리에 실린다(ADR-059 §3). 인쇄된 단락은 브라우저가 복사하고,
+    그 글에도 ◯가 남으며 화면에 없는 「인도자:」, 「회중:」은 실리지 않는다."""
+    desktop_context.grant_permissions(["clipboard-read", "clipboard-write"])
     page = desktop_context.new_page()
     _open_rite(page, EVENING_RITE)
     got = page.evaluate("""() => {
@@ -278,6 +288,20 @@ def test_copy_across_psalms_keeps_each_gloria_after_its_psalm(desktop_context):
     first_gloria, psalm_135, last_gloria = text.index(gloria), text.index(got["second"]), text.rindex(gloria)
     assert first_gloria < psalm_135 < last_gloria, text
     assert text.endswith("(대한성공회 기도서)") and "— 전례시편 134:" in text, text
+    # 인쇄된 단락: 시작송가의 인도자와 회중의 두 단락, 송가 뒤의 송영
+    for start, end, want in (
+        ("l[0]", "l[1]", ["주여, 우리 입을 열어주소서.", "우리가 주님을 찬미하리이다."]),
+        ("l.find((p) => p.querySelector('.responsory-mark'))", None,
+         ["영광이 성부와 성자와 성령께 ◯", "처음과 같이 지금도 그리고 영원히, 아멘."]),
+    ):
+        page.evaluate(f"""() => {{
+          const l = [...document.querySelectorAll('.rite-line')];
+          const r = document.createRange(); r.setStartBefore({start}); r.setEndAfter({end or start});
+          const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }}""")
+        page.keyboard.press("Control+c")
+        copied = page.evaluate("async () => await navigator.clipboard.readText()").replace(" ", " ")
+        assert [line for line in copied.split("\n") if line] == want, copied
 
 
 # ── ⑤ ⓘ 단추 ──

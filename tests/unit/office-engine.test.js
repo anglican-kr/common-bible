@@ -390,7 +390,7 @@ test("buildRite: 시편 칸은 인쇄된 송영의 행을 받아 가고, 송영�
   const blocks = plain(ctx.buildRite(RITE, prayerOf(PSALM), ORDINARY));
   const psalms = blocks.filter((b) => b.kind === "psalms");
   assert.strictEqual(psalms.length, 1);
-  assert.deepStrictEqual(psalms[0].gloria, GLORIA.lines);
+  assert.deepStrictEqual(psalms[0].gloria, { role: "people", mark: "⦿", lines: GLORIA.lines });
   assert.strictEqual(psalms[0].reading.label, "시편 134, 135");
   const at = blocks.findIndex((b) => b.kind === "psalms");
   assert.strictEqual(blocks[at - 1].kind, "rubric", "송영의 단락은 칸에 넘기고 안내만 남는다");
