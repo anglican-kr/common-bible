@@ -1,4 +1,5 @@
 ---
+pr: 725
 date: 2026-11-30
 branch: feat/lect-drop-above-tabs
 title: "feat: 전례독서의 월간 달력을 탭 줄 위로 내리기"
