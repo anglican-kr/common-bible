@@ -2601,11 +2601,13 @@ function riteSlots(blocks) {
  * 예식문 전체(ADR-059 §3, §5). 조각(`buildRite`)을 차례대로 그린다. 소제목마다 구역 하나이고, 시편과 독서와 송가의 본문은 독서 탭과 같은 방식으로
  * 그린다(`buildReadingSection`의 `bare`). 오늘의 시편은 한 편마다 영광송을 붙이고, 독서마다 그 앞에 독서를 알리는 말을 둔다. 본기도는 감사성찬례 탭과 같은
  * 부품이고(`buildCollects`), 찾지 못하면 인쇄된 안내를 보인다.
+ * 고르는 시편의 칩(`choice`)은 감사성찬례 탭의 독서 목록을 접었을 때 남는 이름 칩과 같은 부품이다(ADR-059 §3).
  * @param {RiteBlock[]} blocks @param {Map<string, BibleChapter | null>} chapters
  * @param {LectionaryModel | null} collects  본기도를 찾은 모델. 대체안 번호의 주소는 이 탭의 주소다
+ * @param {(k: number) => string} choiceHref  칩의 주소(`k`는 0부터)
  * @returns {HTMLElement[]}
  */
-function buildRiteBody(blocks, chapters, collects) {
+function buildRiteBody(blocks, chapters, collects, choiceHref) {
   /** @type {HTMLElement[]} */
   const out = [];
   /** @type {HTMLElement | null} */
@@ -2641,6 +2643,22 @@ function buildRiteBody(blocks, chapters, collects) {
         box.appendChild(p);
       }
       add(box);
+    } else if (b.kind === "choice") {
+      // 보이는 글자가 이름 전체라 접근 가능한 이름과 같다(WCAG 2.5.3). 누르면 이 화면을 다시 그리고 포커스를 같은 칩에 돌려준다
+      const nav = el("nav", { className: "lect-collect-nums lect-cards-pills rite-choice", "aria-label": "초대 시편" });
+      b.titles.forEach((title, k) => {
+        const active = k === b.selected;
+        const a = el("a", {
+          className: active ? "lect-collect-num active" : "lect-collect-num",
+          href: choiceHref(k),
+          "aria-label": title,
+          "data-focus-key": `invitatory:${k + 1}`,
+        });
+        if (active) a.setAttribute("aria-current", "page");
+        a.appendChild(el("span", { className: "lect-collect-num-mark" }, title));
+        nav.appendChild(a);
+      });
+      add(nav);
     } else if (b.kind === "psalms") {
       for (const node of buildOfficeReading(b.reading, chapters, { bare: true, gloriaEach: true, gloriaPrinted: b.gloria, idTag: `rite${i}` })) add(node);
     } else if (b.kind === "reading") {
@@ -2666,7 +2684,8 @@ function buildRiteBody(blocks, chapters, collects) {
  * (ADR-059). 성무일과 독서 표나 예식문을 받지 못했거나 그날의 독서가 없으면 그 사실을 적고, 탭 줄은 그대로 둔다. 탭이 날마다 나타났다 사라지면
  * 자리가 흔들린다.
  * @param {OfficeTabModel} o @param {LectionaryTab[]} tabs @param {Map<string, BibleChapter | null>} chapters
- * @param {{ blocks: RiteBlock[] | null, collects: LectionaryModel | null }} [rite]  예식문의 조각(받지 못했으면 null)과 본기도
+ * @param {{ blocks: RiteBlock[] | null, collects: LectionaryModel | null, choiceHref: (k: number) => string }} [rite]
+ *   예식문의 조각(받지 못했으면 null)과 본기도, 초대 시편 칩의 주소
  */
 function commitOffice(o, tabs, chapters, rite) {
   commitLiturgicalTitle("lectionary");
@@ -2682,9 +2701,9 @@ function commitOffice(o, tabs, chapters, rite) {
     root.appendChild(emptyState({ icon: null, title: failure, subtitle: RELOAD_SUBTITLE }));
     root.appendChild(el("p", { className: "state-action" }, buildReloadButton()));
   } else if (o.rite && rite && rite.blocks) {
-    root.append(...buildRiteBody(rite.blocks, chapters, rite.collects));
+    root.append(...buildRiteBody(rite.blocks, chapters, rite.collects, rite.choiceHref));
     bindCopyAttribution(root, copyCitation, {
-      unitSelector: ".lect-reading", bailoutSelector: ".lect-head, .lect-or, .rite-h, .rite-rubric, .rite-line, .rite-title, .rite-verses, .lect-collects",
+      unitSelector: ".lect-reading", bailoutSelector: ".lect-head, .lect-or, .rite-h, .rite-rubric, .rite-line, .rite-title, .rite-verses, .rite-choice, .lect-collects",
       strictRoot: true, tail: { selector: ".lect-gloria", text: gloriaCopyText },
     });
   } else if (!o.readings.length) {
@@ -2886,19 +2905,26 @@ async function renderLectionaryView(parsed) {
     const officeDay = loaded ? findOffice(date) : null;
     const tab = buildOfficeTabModel(day, office, officeDay, loaded, body.rite);
     const here = `${base}${officeQuery(office, body.rite)}`;
-    const blocks = body.rite && loaded && riteLoaded ? findRite(date, office) : null;
+    const blocks = body.rite && loaded && riteLoaded ? findRite(date, office, parsed.invitatory ?? null) : null;
     // 「또는」 뒤의 칸도 함께 싣는다(`buildOfficeReading`). 예식문은 전례시편과 송가에서 읽는 시편과 송가도 받는다
     const pieces = blocks ? riteSlots(blocks) : tab.readings.flatMap((r) => [r, ...(r.or || [])]);
     const officeChapters = await loadSlotChapters(pieces);
     if (isStale()) return PAGE_TITLE;
-    const collects = blocks ? riteCollectsOf(resolved, date, officeDay, office, parsed.collect ?? null, here) : null;
+    // 초대 시편(ADR-059 §3). 고른 차례는 첫째가 아닐 때만 적고, 고르는 묶음이 없는 날(부활절기)이나 범위 밖의 값은 뺀다.
+    // 예식문을 받지 못했으면 본기도처럼 주소의 값을 그대로 둔다. 본기도 번호의 주소도 고른 시편을 이어 간다
+    const choice = blocks ? blocks.find((b) => b.kind === "choice") : null;
+    const invitatoryQuery = !blocks ? (body.rite && parsed.invitatory ? `&invitatory=${parsed.invitatory}` : "")
+      : choice && choice.kind === "choice" && choice.selected > 0 ? `&invitatory=${choice.selected + 1}` : "";
+    const collects = blocks ? riteCollectsOf(resolved, date, officeDay, office, parsed.collect ?? null, `${here}${invitatoryQuery}`) : null;
     // 바뀐 형식은 주소에 적고, 설정을 따라 연 기록인지를 이 기록에 남긴다(ADR-059 §1)
     // 세트와 짝지어진 본기도(`collectsLinked`)는 주소의 `collect`를 읽지 않으므로 적지 않는다
     // 예식문을 받지 못해 본기도를 고르지 못했으면 주소의 대체안을 그대로 둔다. 「다시 불러오기」가 같은 주소를 다시 열어 고른 본기도로 돌아온다
     const collectQuery = !blocks ? (body.rite && parsed.collect ? `&collect=${parsed.collect}` : "")
       : collects && !collects.collectsLinked && collects.collectIndex > 0 ? `&collect=${collects.collectIndex + 1}` : "";
     // 이 화면이 쓰지 않는 쿼리(캠페인 표지 등)는 남긴다. 감사성찬례 탭이 주소를 고쳐 쓸 때와 같다(`withTrack`)
-    const address = `${here}${collectQuery}${otherQuery(location.search, ["office", "rite", "collect"])}`;
+    const address = `${here}${invitatoryQuery}${collectQuery}${otherQuery(location.search, ["office", "rite", "invitatory", "collect"])}`;
+    /** @param {number} k */
+    const choiceHref = (k) => `${here}${k > 0 ? `&invitatory=${k + 1}` : ""}${collectQuery}`;
     // Only when something changed: every date step already pushes an entry, and WebKit throws (Chrome silently drops the
     // call) once a page passes its pushState/replaceState budget, which would leave this render unfinished.
     const current = history.state && typeof history.state === "object" ? history.state : null;
@@ -2907,7 +2933,7 @@ async function renderLectionaryView(parsed) {
       history.replaceState(body.state, "", address);
     }
     // 고른 탭은 이 화면의 주소(본기도 대체안까지)다. 다시 눌러도 고른 대체안이 그대로이고 방문 기록이 늘지 않는다
-    commitOffice(tab, lectionaryTabs(base, office, address, body.rite), officeChapters, { blocks, collects });
+    commitOffice(tab, lectionaryTabs(base, office, address, body.rite), officeChapters, { blocks, collects, choiceHref });
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
   }
   const model = lectionaryModelOf(resolved, parsed);

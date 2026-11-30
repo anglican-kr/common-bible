@@ -6,7 +6,7 @@
   ① 설정 「아침기도와 저녁기도」와 탭의 링크
   ② 주소의 rite=1이 형식을 정하고, 날짜 이동과 「오늘」과 달력이 형식을 이어 간다
   ③ 설정을 따라 연 탭은 설정을 바꾸면 따라가고, 받은 링크는 그대로다
-  ④ 예식문의 차례와 그날의 시편, 독서, 송가, 본기도. 부활절기, 전야, 셋째 독서
+  ④ 예식문의 차례와 그날의 시편, 독서, 송가, 본기도. 초대 시편 칩, 부활절기, 전야, 셋째 독서
   ⑤ ⓘ 단추와 그 안내
   ⑥ 예식문만 받지 못했을 때
 
@@ -217,6 +217,10 @@ def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
     assert collect.locator(".lect-ending").inner_text().startswith("성부와 성령과 함께 한 분 하느님이신")
     # 안내는 붉은 글자이고, 기호는 스크린 리더에 숨기고 누구의 말인지를 읽힌다(§5)
     assert page.eval_on_selector(".rite-rubric", "e => getComputedStyle(e).color") == "rgb(163, 64, 44)"
+    # 안내는 경어체이고, 송영이 시편마다 붙어 가리키는 「아래」가 없는 안내와 독서 뒤에 하는 말 앞의 안내는 싣지 않는다(§3, §5)
+    rubrics = page.eval_on_selector_all(".rite-rubric", "els => els.map(e => e.textContent)")
+    assert rubrics and all(t.endswith("니다.") for t in rubrics), rubrics
+    assert not any("성시 끝마다" in t or "독서자는 말" in t for t in rubrics), rubrics
     first = page.locator(".rite-line").first
     assert first.locator(".rite-mark").get_attribute("aria-hidden") == "true"
     assert first.locator(".sr-only").text_content() == "인도자: "
@@ -305,16 +309,62 @@ def test_psalm_and_canticle_text_starts_where_the_rite_lines_start(browser):
 
 
 def test_easter_morning_uses_the_easter_canticle_instead_of_the_invitatory(mobile_context):
-    """부활주일부터 성령강림주일까지 아침기도는 초대 시편 둘 대신 부활송가다. 그 밖에는 시편 95편과 100편을 「또는」으로 싣는다(ADR-059 §3)."""
+    """부활주일부터 성령강림주일까지 아침기도는 초대 시편 둘 대신 부활송가이고 칩이 없다. 받은 주소의 `invitatory`는 주소에서 뺀다.
+    그 밖에는 시편 95편과 100편의 제목 칩을 두고 고른 하나만 싣는다. 처음에는 95편이다(ADR-059 §3)."""
     page = mobile_context.new_page()
-    _open_rite(page, "lectionary/2026-04-20?office=morning&rite=1")
+    _open_rite(page, "lectionary/2026-04-20?office=morning&rite=1&invitatory=2")
     opening = page.locator(".rite-section").first
     assert opening.locator(".rite-title").first.evaluate("e => e.firstChild.textContent") == "부활송가"
     assert opening.locator(".rite-verses .rite-line").count() == 8
+    assert opening.locator(".rite-choice").count() == 0
+    assert _here(page) == "/lectionary/2026-04-20?office=morning&rite=1"
     _open_rite(page, f"{DAY}?office=morning&rite=1")
     opening = page.locator(".rite-section").first
-    assert opening.locator(".rite-title").evaluate_all("els => els.map(e => e.firstChild.textContent)") == ["시편 95:1-7", "시편 100편"]
-    assert opening.locator(".lect-or").count() == 1
+    assert opening.locator(".rite-choice .lect-collect-num-mark").all_text_contents() == ["시편 95:1-7", "시편 100편"]
+    assert opening.locator(".rite-choice .lect-collect-num.active").get_attribute("aria-label") == "시편 95:1-7"
+    assert opening.locator(".rite-choice").get_attribute("aria-label") == "초대 시편"
+    # 칩이 시편의 이름을 보이므로 제목 줄과 「또는」은 없고, 고른 하나의 본문만 있다
+    assert opening.locator(".rite-title").count() == 0
+    assert opening.locator(".lect-or").count() == 0
+    assert opening.locator("article[data-chapter]").evaluate_all("els => els.map(e => e.dataset.chapter)") == ["95"]
+
+
+def test_invitatory_chip_switches_the_psalm_in_place(mobile_context):
+    """초대 시편 칩을 누르면 주소에 고른 차례가 적히고 보던 자리에서 본문만 바뀐다. 포커스는 누른 칩에 남는다. 고른 시편은 기억하지 않아
+    날짜 이동의 링크에는 적히지 않는다(ADR-059 §3)."""
+    page = mobile_context.new_page()
+    here = f"/{DAY}?office=morning&rite=1"
+    _open_rite(page, here[1:])
+    chips = page.locator(".rite-choice .lect-collect-num")
+    assert chips.evaluate_all("els => els.map(a => a.getAttribute('href'))") == [here, f"{here}&invitatory=2"]
+    # 칩이 화면 가운데쯤 오게 내려 둔다(맨 위면 「보던 자리」를 가릴 수 없다). 페이지가 부드럽게 스크롤하므로 바로 옮긴다
+    page.evaluate("""() => scrollTo({ top: scrollY + document.querySelector('.rite-choice').getBoundingClientRect().top - 300,
+                                       behavior: 'instant' })""")
+    before = page.evaluate("() => scrollY")
+    assert before > 0
+    chips.nth(1).click()
+    page.wait_for_url(f"{BASE}{here}&invitatory=2")
+    page.wait_for_function("() => document.querySelector('.rite-section article[data-chapter]')?.dataset.chapter === '100'")
+    active = page.locator(".rite-choice .lect-collect-num.active")
+    assert active.get_attribute("aria-label") == "시편 100편"
+    assert active.get_attribute("aria-current") == "page"
+    assert abs(page.evaluate("() => scrollY") - before) < 2
+    assert page.evaluate("() => document.activeElement && document.activeElement.dataset.focusKey") == "invitatory:2"
+    assert "invitatory" not in page.get_attribute(".lect-datenav-btn[data-focus-key=next]", "href")
+
+
+def test_invitatory_and_collect_choices_keep_each_other(mobile_context):
+    """초대 시편과 본기도 대체안의 주소는 서로 고른 것을 이어 간다. 주소의 차례는 `invitatory` 다음 `collect`다(ADR-059 §3, §4)."""
+    page = mobile_context.new_page()
+    here = "/lectionary/2026-12-24?office=morning&rite=1"
+    _open_rite(page, f"{here[1:]}&invitatory=2")
+    collect_hrefs = ".rite-section .lect-collects .lect-collect-num"
+    assert page.eval_on_selector_all(collect_hrefs, "els => els.map(a => a.getAttribute('href'))") == [f"{here}&invitatory=2", f"{here}&invitatory=2&collect=2"]
+    page.locator(f"{collect_hrefs}[href$='collect=2']").click()
+    page.wait_for_url(f"{BASE}{here}&invitatory=2&collect=2")
+    page.wait_for_selector(f"{collect_hrefs}.active[href$='collect=2']")
+    assert page.eval_on_selector_all(".rite-choice .lect-collect-num", "els => els.map(a => a.getAttribute('href'))") == [f"{here}&collect=2", f"{here}&invitatory=2&collect=2"]
+    assert page.get_attribute(".rite-choice .lect-collect-num.active", "aria-label") == "시편 100편"
 
 
 def test_eve_evening_prays_the_collect_of_the_next_feast(mobile_context):
@@ -332,13 +382,13 @@ def test_three_morning_readings_and_collect_alternatives(mobile_context):
     order = page.eval_on_selector_all(
         ".rite-section > .rite-h", "els => els.map(e => e.textContent).filter(t => t === '성서독서' || t === '독서 후 송가')")
     assert order == ["성서독서", "독서 후 송가", "성서독서", "독서 후 송가", "성서독서"]
-    nums = page.eval_on_selector_all(".rite-section .lect-collect-num", "els => els.map(a => a.getAttribute('href'))")
+    nums = page.eval_on_selector_all(".rite-section .lect-collects .lect-collect-num", "els => els.map(a => a.getAttribute('href'))")
     assert nums == ["/lectionary/2026-12-24?office=morning&rite=1", "/lectionary/2026-12-24?office=morning&rite=1&collect=2"]
     first = page.inner_text(".rite-section .lect-collect-text")
-    page.locator(".rite-section .lect-collect-num[href$='collect=2']").click()
+    page.locator(".rite-section .lect-collects .lect-collect-num[href$='collect=2']").click()
     page.wait_for_url(f"{BASE}/lectionary/2026-12-24?office=morning&rite=1&collect=2")
     page.wait_for_function("(t) => document.querySelector('.rite-section .lect-collect-text')?.textContent !== t", arg=first)
-    assert page.get_attribute(".rite-section .lect-collect-num.active", "href").endswith("collect=2")
+    assert page.get_attribute(".rite-section .lect-collects .lect-collect-num.active", "href").endswith("collect=2")
     # 고른 탭은 이 화면의 주소다. 다시 눌러도 고른 대체안이 그대로다
     assert _tabs(page)[1] == "/lectionary/2026-12-24?office=morning&rite=1&collect=2"
 
@@ -427,16 +477,17 @@ def test_rite_tab_says_so_when_only_the_rite_fails(mobile_context):
     page.wait_for_function("() => document.getElementById('a11y-announce').textContent.endsWith('저녁기도 — 예식문을 불러오지 못했습니다')")
     _open(page, f"{DAY}?office=evening")
     page.wait_for_selector(".lect-reading .verse", timeout=20_000)
-    # 본기도 대체안을 고른 주소는 그대로 남아, 「다시 불러오기」가 고른 본기도로 돌아온다(ADR-059 §4)
-    chosen = "/lectionary/2026-12-24?office=morning&rite=1&collect=2"
+    # 본기도 대체안과 초대 시편을 고른 주소는 그대로 남아, 「다시 불러오기」가 고른 본기도와 시편으로 돌아온다(ADR-059 §3, §4)
+    chosen = "/lectionary/2026-12-24?office=morning&rite=1&invitatory=2&collect=2"
     page.goto(f"{BASE}{chosen}")
     page.wait_for_selector(".lectionary .empty-state", timeout=20_000)
     assert _here(page) == chosen
     page.unroute(RITE_FILE)
     page.click(".lectionary .state-action button")
-    page.wait_for_selector(".rite-section .lect-collect-num.active", timeout=20_000)
+    page.wait_for_selector(".rite-section .lect-collects .lect-collect-num.active", timeout=20_000)
     assert _here(page) == chosen
-    assert page.get_attribute(".rite-section .lect-collect-num.active", "href") == chosen
+    assert page.get_attribute(".rite-section .lect-collects .lect-collect-num.active", "href") == chosen
+    assert page.get_attribute(".rite-choice .lect-collect-num.active", "aria-label") == "시편 100편"
 
 
 def test_old_rite_file_without_fill_slots_counts_as_not_loaded(mobile_context):

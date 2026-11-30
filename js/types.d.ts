@@ -678,6 +678,8 @@ export interface LectionaryRoute {
   office?: "morning" | "evening" | null;
   /** 예식문(ADR-059 §1): 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있으면 그 탭이 예식문 전체다. 없으면 독서만이라 칸이 없다. */
   rite?: true;
+  /** 예식문의 초대 시편(ADR-059 §3): `?invitatory=N`은 아침기도 시작송가의 칩에서 고른 시편의 차례(1부터)다. 예식문 주소에만 있다. */
+  invitatory?: number;
 }
 
 export type Route =
