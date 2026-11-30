@@ -248,8 +248,9 @@ def test_transferred_feast_and_its_eve_follow_the_kept_day(mobile_context):
 
 # ── ③ 생략할 수 있는 시편과 절, 「또는」 ──
 
-def test_psalms_get_a_heading_each_and_one_gloria(mobile_context):
-    """시편이 여럿이면 시편마다 제목을 달고, 생략할 수 있는 시편은 제목 옆에 그렇게 적는다. 영광송은 칸의 끝에 한 번이다."""
+def test_psalms_get_a_heading_and_a_gloria_each(mobile_context):
+    """시편이 여럿이면 시편마다 제목을 달고, 생략할 수 있는 시편은 제목 옆에 그렇게 적는다. 영광송은 시편 한 편이 끝날 때마다 둔다
+    (ADR-060 §1, 사용자 결정 2026-11-30)."""
     page = mobile_context.new_page()
     _open(page, "lectionary/2026-11-26?office=morning")
     heads = page.eval_on_selector_all(
@@ -257,11 +258,43 @@ def test_psalms_get_a_heading_each_and_one_gloria(mobile_context):
         "els => els.map(h => [h.firstChild.textContent, h.querySelector('.lect-psalm-optional')?.textContent ?? null])")
     assert heads == [["시편 131", None], ["시편 132", None], ["시편 133", "생략할 수 있음"]]
     assert page.locator(".lect-reading[data-slot='psalm'] article.chapter-text").count() == 3
-    assert page.locator(".lect-reading[data-slot='psalm'] .lect-gloria").count() == 1
+    # 제목, 본문, 영광송이 시편마다 그 차례다
+    order = page.eval_on_selector_all(
+        ".lect-reading[data-slot='psalm'] > .lect-psalm, .lect-reading[data-slot='psalm'] > article.chapter-text, .lect-reading[data-slot='psalm'] > .lect-gloria",
+        "els => els.map(e => e.classList.contains('lect-psalm') ? 'h' : e.classList.contains('lect-gloria') ? 'g' : 'a').join('')")
+    assert order == "hag" * 3, order
     assert page.locator(".lect-reading[data-slot='first'] .lect-psalm").count() == 0
     # 시편이 하나뿐인 칸에는 제목을 달지 않는다(2026-12-24 저녁 「시편 89:1-18」)
     _open(page, "lectionary/2026-12-24?office=evening")
     assert page.locator(".lect-psalm").count() == 0
+
+
+def test_copy_across_psalms_keeps_each_gloria_after_its_psalm(desktop_context):
+    """시편 셋을 함께 고르면 복사한 글에 시편마다 그 뒤의 영광송이 제자리에 실리고, 출처는 맨 끝이다(ADR-060 §1)."""
+    page = desktop_context.new_page()
+    _open(page, "lectionary/2026-11-26?office=morning")
+    got = page.evaluate("""() => {
+      const sec = document.querySelector('.lect-reading[data-slot="psalm"]');
+      const articles = sec.querySelectorAll('article.chapter-text');
+      const first = articles[0].querySelector('.verse[data-vref]');
+      const resp = [...sec.querySelectorAll('.lect-gloria .verse-response')].pop().firstChild;
+      const r = document.createRange(); r.setStart(first, 0); r.setEnd(resp, resp.length);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      const dt = new DataTransfer();
+      first.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: dt }));
+      const head = (a) => a.querySelector('.verse[data-vref]').textContent.replace(/[\\u2060\\d]/g, '').trim().slice(0, 5);
+      return { text: dt.getData('text/plain'), starts: [...articles].map(head) };
+    }""")
+    text = got["text"]
+    gloria = "영광이 성부와 성자와 성령께 ◯\n처음과 같이 지금도 그리고 영원히, 아멘."
+    assert text.count(gloria) == 3, text
+    # 시편 131, 영광송, 시편 132, 영광송, 시편 133, 영광송
+    at = [text.index(got["starts"][0]), text.index(gloria)]
+    for start in got["starts"][1:]:
+        at.append(text.index(start, at[-1]))
+        at.append(text.index(gloria, at[-1]))
+    assert at == sorted(at), (at, text)
+    assert text.endswith("(대한성공회 기도서)"), text
 
 
 def test_optional_verses_are_bracketed_with_a_note(mobile_context):

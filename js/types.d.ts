@@ -678,6 +678,8 @@ export interface LectionaryRoute {
   office?: "morning" | "evening" | null;
   /** 예식문(ADR-059 §1): 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있으면 그 탭이 예식문 전체다. 없으면 독서만이라 칸이 없다. */
   rite?: true;
+  /** 예식문의 초대 시편(ADR-059 §3): `?invitatory=N`은 아침기도 시작송가의 칩에서 고른 시편의 차례(1부터)다. 예식문 주소에만 있다. */
+  invitatory?: number;
 }
 
 export type Route =
@@ -1012,10 +1014,12 @@ export interface RiteOffice {
  * - `section`: 소제목.
  * - `rubric`: 안내. `line`: 인쇄된 기도나 시의 단락. `title`: 시편이나 송가의 이름.
  * - `song`: 전례시편이나 성무일과 송가에서 읽는 본문. `verses`: 절로 인쇄된 송가의 본문.
- * - `or`: 고르는 것 사이의 「또는」.
+ * - `choice`: 고르는 시편이나 송가의 제목 칩. `selected`는 고른 것의 차례(0부터)이고 뒤에 고른 것의 조각이 온다. `refs`는 칩마다 본문을 읽는
+ *   자리(인쇄된 글뿐이면 null)이고, 화면이 고르지 않은 것도 미리 받는다.
  * - `psalms`: 그날의 시편 칸. `gloria`는 시편 한 편이 끝날 때마다 싣는 인쇄된 송영(기호, 말하는 사람, 행).
  * - `reading`: 몇째 독서인지와 그 칸. `announce`는 독서를 알리는 인쇄된 틀.
- * - `collect`: 오늘의 본기도가 들어갈 자리. `rubric`은 그 자리의 인쇄된 안내(그날의 본기도를 찾지 못했을 때 보인다).
+ * - `collect`: 오늘의 본기도가 들어갈 자리. `rubric`은 그 자리의 안내를 화면의 글(경어체, `RITE_RUBRIC_TEXT`)로 바꾼 것이다(그날의 본기도를 찾지
+ *   못했을 때 보인다).
  */
 export type RiteBlock =
   | { kind: "section"; title: string }
@@ -1024,7 +1028,7 @@ export type RiteBlock =
   | { kind: "title"; text: string; source: string | null }
   | { kind: "song"; ref: { bookId: string; chapter: number; verseSpec: string }; label: string }
   | { kind: "verses"; verses: Array<{ n: number; lines: string[] }> }
-  | { kind: "or" }
+  | { kind: "choice"; titles: string[]; selected: number; refs: Array<{ bookId: string; chapter: number; verseSpec: string } | null> }
   | { kind: "psalms"; reading: OfficeReading; gloria: { role: "leader" | "people" | null; mark: string | null; lines: string[] } | null }
   | { kind: "reading"; n: number; reading: OfficeReading; announce: string | null }
   | { kind: "collect"; rubric: string | null };

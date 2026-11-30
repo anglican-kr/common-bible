@@ -257,10 +257,45 @@ function isRiteSong(it) {
   return !!it && (it.type === "psalm" || it.type === "canticle");
 }
 
-/** 인쇄된 단락 하나. 안내는 이은 문단(`text`)으로, 기도와 시는 인쇄된 행(`lines`)으로 싣는다. @param {RiteLine} it @returns {RiteBlock} */
-function riteLineBlock(it) {
-  if (it.type === "rubric") return { kind: "rubric", text: it.text || (it.lines || []).join(" ") };
-  return { kind: "line", role: it.role || null, mark: it.mark || null, lines: it.lines || (it.text ? [it.text] : []), continues: !!it.continues };
+/**
+ * 화면에 보일 안내의 글(ADR-059 §5). 데이터는 기도서에 인쇄된 대로 두고, 화면에는 끝만 바꾼 경어체로 보인다(사용자 결정 2026-11-30).
+ * 값이 null인 안내는 싣지 않는다(§3): 송영이 시편마다 붙어 가리키는 「아래」가 없는 안내와, 뒤의 두 줄이 기호로 말하는 사람을 보이는 안내다.
+ * 표에 없는 안내는 인쇄된 글 그대로다. 아침기도와 저녁기도가 싣는 안내가 모두 표에 있는지는 실데이터 유닛이 본다.
+ * @type {ReadonlyMap<string, string | null>}
+ */
+const RITE_RUBRIC_TEXT = new Map([
+  ["개회성가 또는 묵상으로 시작할 수 있다. 성호경으로 시작할 수 있다.", "개회성가 또는 묵상으로 시작할 수 있습니다. 성호경으로 시작할 수 있습니다."],
+  ["아래의 시편 중에 하나를 선택한다.", "아래의 시편 중에 하나를 선택합니다."],
+  ["부활주일에서 성령강림주일까지는 아래의 송가를 사용한다.", "부활주일에서 성령강림주일까지는 아래의 송가를 사용합니다."],
+  ["성시 끝마다 아래 송영을 한다.", null],
+  ["성서독서는 하나 또는 둘을 할 수 있다.", "성서독서는 하나 또는 둘을 할 수 있습니다."],
+  ["성서독서는 하나 또는 둘을 읽을 수 있다.", "성서독서는 하나 또는 둘을 읽을 수 있습니다."],
+  ["독서 후 다음과 같이 말한다.", null],
+  ["성서낭독 후에 독서자는 말한다.", null],
+  ["여기서 특별한 의향의 기도를 드릴 수 있다.", "여기서 특별한 의향의 기도를 드릴 수 있습니다."],
+  ["교회력에 따른 오늘의 본기도를 드린다.", "교회력에 따른 오늘의 본기도를 드립니다."],
+  ["앞에서 하지 않았다면 여기서 특별한 의향의 기도를 드릴 수 있다.", "앞에서 하지 않았다면 여기서 특별한 의향의 기도를 드릴 수 있습니다."],
+  ["위의 기도 대신에 아래 별세자를 위한 기도를 드릴 수 있다.", "위의 기도 대신에 아래 별세자를 위한 기도를 드릴 수 있습니다."],
+  ["마감성가를 부를 수 있다.", "마감성가를 부를 수 있습니다."],
+  ["마침성가를 부를 수 있다.", "마침성가를 부를 수 있습니다."],
+]);
+
+/** 인쇄된 안내를 화면의 글로(`RITE_RUBRIC_TEXT`). 싣지 않는 안내는 null이다. @param {RiteLine} it @returns {string | null} */
+function riteRubricText(it) {
+  const printed = it.text || (it.lines || []).join(" ");
+  return RITE_RUBRIC_TEXT.has(printed) ? RITE_RUBRIC_TEXT.get(printed) ?? null : printed;
+}
+
+/**
+ * 인쇄된 단락 하나. 안내는 이은 문단(`text`)으로, 기도와 시는 인쇄된 행(`lines`)으로 싣는다. 싣지 않는 안내는 빈 목록이다.
+ * @param {RiteLine} it @returns {RiteBlock[]}
+ */
+function riteLineBlocks(it) {
+  if (it.type === "rubric") {
+    const text = riteRubricText(it);
+    return text === null ? [] : [{ kind: "rubric", text }];
+  }
+  return [{ kind: "line", role: it.role || null, mark: it.mark || null, lines: it.lines || (it.text ? [it.text] : []), continues: !!it.continues }];
 }
 
 /**
@@ -291,7 +326,7 @@ function riteSongBlocks(song) {
       return;
     }
     flush();
-    out.push(riteLineBlock(b));
+    out.push(...riteLineBlocks(b));
   });
   flush();
   if (song.ref && textAt === body.length) out.push({ kind: "song", ref: { ...song.ref, verseSpec: song.ref.verseSpec || "all" }, label: song.title });
@@ -323,15 +358,19 @@ function riteAnnounce(template, n, book) {
  * - 독서(`readings`)와 송가(`canticles`): 독서 하나 뒤에 송가 하나를 번갈아 싣는다. 독서 자리의 인쇄된 글(안내, 알리는 틀, 독서 뒤에 하는 말)은
  *   독서마다 되풀이하고, 첫 안내(「성서독서는 하나 또는 둘을 할 수 있다」)는 첫 독서에만 둔다. 송가 자리의 안내(고르는 법)는 싣지 않는다.
  * - 본기도(`collect`): 인쇄된 「기도합시다」 뒤가 본기도의 자리다. 본기도를 찾으라는 안내는 조각에 실어, 그날의 본기도를 찾지 못한 화면만 보인다.
- * 그 밖의 자리에서 시편이나 송가가 이어 인쇄되어 있으면 고르는 것이다. 모두 싣고 사이에 「또는」을 둔다. 쓰는 기간이 정해진 것(`when`)은 그
- * 기간에만 싣고, 그때는 대신하는 것(`replaces`)을 뺀다. 묶음이 통째로 빠지면 바로 앞의 안내도 뺀다.
+ * 그 밖의 자리에서 시편이나 송가가 이어 인쇄되어 있으면 고르는 것이다. 둘 이상이면 제목의 칩(`choice`)을 두고 고른 하나만 싣는다. 칩이 이름을
+ * 보이므로 고른 것의 제목은 싣지 않는다(사용자 결정 2026-11-30). 예식문 데이터에서 그런 묶음은 아침기도 시작송가의 초대 시편뿐이라, 주소의
+ * 값(`invitatory`)이 그 묶음에서 고른다. 쓰는 기간이 정해진 것(`when`)은 그 기간에만 싣고, 그때는 대신하는 것(`replaces`)을 뺀다. 묶음이
+ * 통째로 빠지면 바로 앞의 안내도 뺀다.
+ * 안내는 화면의 글(경어체)로 바꾸고, 싣지 않는 안내는 뺀다(`RITE_RUBRIC_TEXT`).
  * @param {RiteOffice} office @param {OfficePrayer} prayer @param {string} dateStr "YYYY-MM-DD"
+ * @param {number | null} [invitatory]  고르는 묶음의 몇째인가(1부터, 주소의 `invitatory`). 없거나 묶음의 수를 넘으면 첫째다
  * @returns {RiteBlock[]}
  */
-function buildRite(office, prayer, dateStr) {
+function buildRite(office, prayer, dateStr, invitatory = null) {
   /** @type {RiteBlock[]} */
   const out = [];
-  for (const it of office.intro || []) out.push(riteLineBlock(it));
+  for (const it of office.intro || []) out.push(...riteLineBlocks(it));
   const psalms = prayer.readings.filter((r) => r.slot === "psalm");
   const lessons = prayer.readings.filter((r) => r.slot !== "psalm");
   const readingsSection = office.sections.find((s) => s.fill === "readings") || null;
@@ -346,9 +385,9 @@ function buildRite(office, prayer, dateStr) {
       const pairs = items.filter(isRiteSong).sort((a, b) => (a.n || 0) - (b.n || 0));
       lessons.forEach((reading, i) => {
         out.push({ kind: "section", title: readingsSection ? readingsSection.title : "성서독서" });
-        if (i === 0) for (const it of printed.slice(0, Math.max(announceAt, 0))) out.push(riteLineBlock(it));
+        if (i === 0) for (const it of printed.slice(0, Math.max(announceAt, 0))) out.push(...riteLineBlocks(it));
         out.push({ kind: "reading", n: i + 1, reading, announce: announce ? (announce.lines || [])[0] || null : null });
-        for (const it of printed.slice(announceAt + 1)) out.push(riteLineBlock(it));
+        for (const it of printed.slice(announceAt + 1)) out.push(...riteLineBlocks(it));
         const canticle = riteCanticleAfter(i, pairs);
         if (canticle) out.push({ kind: "section", title: section.title }, ...riteSongBlocks(canticle));
       });
@@ -358,7 +397,7 @@ function buildRite(office, prayer, dateStr) {
       const lines = /** @type {RiteLine[]} */ (items.filter((it) => !isRiteSong(it)));
       const gloria = lines.find((it) => it.type === "text") || null;
       out.push({ kind: "section", title: section.title });
-      for (const it of lines) if (it !== gloria) out.push(riteLineBlock(it));
+      for (const it of lines) if (it !== gloria) out.push(...riteLineBlocks(it));
       // 인쇄된 송영의 기호와 말하는 사람도 넘겨, 화면이 시편마다 붙이는 송영에 그대로 보인다(ADR-059 §5)
       const printed = gloria ? { role: gloria.role || null, mark: gloria.mark || null, lines: gloria.lines || [] } : null;
       for (const reading of psalms) out.push({ kind: "psalms", reading, gloria: printed });
@@ -367,9 +406,9 @@ function buildRite(office, prayer, dateStr) {
     out.push({ kind: "section", title: section.title });
     if (section.fill === "collect") {
       const lines = /** @type {RiteLine[]} */ (items.filter((it) => !isRiteSong(it)));
-      for (const it of lines) if (it.type !== "rubric") out.push(riteLineBlock(it));
+      for (const it of lines) if (it.type !== "rubric") out.push(...riteLineBlocks(it));
       const rubric = lines.find((it) => it.type === "rubric");
-      out.push({ kind: "collect", rubric: rubric ? rubric.text || (rubric.lines || []).join(" ") || null : null });
+      out.push({ kind: "collect", rubric: rubric ? riteRubricText(rubric) || null : null });
       continue;
     }
     const songs = items.filter(isRiteSong);
@@ -381,18 +420,23 @@ function buildRite(office, prayer, dateStr) {
       const it = items[i];
       const from = isRiteSong(it) ? i : it.type === "rubric" && isRiteSong(items[i + 1]) ? i + 1 : -1;
       if (from < 0) {
-        out.push(riteLineBlock(/** @type {RiteLine} */ (it)));
+        out.push(...riteLineBlocks(/** @type {RiteLine} */ (it)));
         i++;
         continue;
       }
       let to = from;
       while (isRiteSong(items[to])) to++;
       const kept = /** @type {RiteSong[]} */ (items.slice(from, to)).filter(shown);
-      if (kept.length && from > i) out.push(riteLineBlock(/** @type {RiteLine} */ (it)));
-      kept.forEach((x, k) => {
-        if (k) out.push({ kind: "or" });
-        out.push(...riteSongBlocks(x));
-      });
+      if (kept.length && from > i) out.push(...riteLineBlocks(/** @type {RiteLine} */ (it)));
+      if (kept.length > 1) {
+        const selected = invitatory !== null && invitatory >= 1 && invitatory <= kept.length ? invitatory - 1 : 0;
+        // 고르지 않은 것의 본문 자리도 실어, 화면이 미리 받아 둔다. 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다
+        const refs = kept.map((x) => (x.ref ? { ...x.ref, verseSpec: x.ref.verseSpec || "all" } : null));
+        out.push({ kind: "choice", titles: kept.map((x) => x.title), selected, refs });
+        out.push(...riteSongBlocks(kept[selected]).filter((b) => b.kind !== "title"));
+      } else {
+        for (const x of kept) out.push(...riteSongBlocks(x));
+      }
       i = to;
     }
   }
@@ -472,13 +516,14 @@ function preloadRite() {
  * 그날의 아침기도나 저녁기도 예식문 — 동기. `preloadOffice`와 `preloadRite`를 받은 뒤에 부른다(받기 전이면 예외). 잘못된 날짜와 계산 범위 밖은
  * null이다.
  * @param {string} dateStr "YYYY-MM-DD" @param {"morning" | "evening"} tab
+ * @param {number | null} [invitatory]  주소의 `invitatory`(초대 시편의 몇째, `buildRite`)
  * @returns {RiteBlock[] | null}
  */
-function findRite(dateStr, tab) {
+function findRite(dateStr, tab, invitatory = null) {
   if (!riteOffices) throw new Error("preloadRite() must be awaited before findRite()");
   const day = findOffice(dateStr);
   const office = riteOffices.get(tab);
-  return day && office ? buildRite(office, day[tab], dateStr) : null;
+  return day && office ? buildRite(office, day[tab], dateStr, invitatory) : null;
 }
 // ── END OFFICE_PRELOAD ──
 
