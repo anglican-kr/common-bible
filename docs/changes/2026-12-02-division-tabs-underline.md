@@ -43,3 +43,7 @@ pr: 741
 - `docs/architecture.md` — `views.js`의 탭 빌더
 - `docs/topics/routing.md` — ADR-024 이력 줄
 - `docs/design/responsive-composition.md` — `--max-width`를 쓰는 탭 줄의 이름
+
+## 리뷰 반영
+
+- 자체 리뷰 1회차(`/code-review medium --fix`): 고칠 결함 없음. 지적 1건은 시트 탭의 높이가 44px(`--touch-target`)에서 40px이 된 것이다. 전례독서 탭과 모양을 맞춘 결과라 그대로 두었다(위 「확정 · 근거」).
