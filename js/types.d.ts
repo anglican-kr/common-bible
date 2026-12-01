@@ -690,6 +690,8 @@ export interface LectionaryRoute {
   canticles?: true;
   /** 예식문의 초대 시편(ADR-059 §3): `?invitatory=N`은 아침기도 시작송가의 칩에서 고른 시편의 차례(1부터)다. 예식문 주소에만 있다. */
   invitatory?: number;
+  /** 「또는」이 있는 칸에서 고른 것(ADR-060 §1): `?gospel=2`처럼 칸의 이름이 키이고 값은 고른 차례(1부터)다. 아침기도나 저녁기도 탭의 주소에만 있다. */
+  picks?: Partial<Record<OfficeReading["slot"], number>>;
 }
 
 export type Route =

@@ -186,6 +186,17 @@ test("parsePath: 예식문 주소의 invitatory는 초대 시편의 차례이고
   }
 });
 
+test("parsePath: 성무일과 탭 주소의 psalm, first, second, gospel은 「또는」이 있는 칸에서 고른 차례다(ADR-060 §1)", () => {
+  // 값은 vm 컨텍스트의 객체라 펼쳐서 비교한다
+  assert.deepStrictEqual({ ...parse("/lectionary/2027-03-28", "?office=evening&psalm=2&gospel=2").picks }, { psalm: 2, gospel: 2 });
+  assert.deepStrictEqual({ ...parse("/lectionary/2027-03-28", "?office=evening&rite=1&invitatory=2&gospel=2&collect=2").picks }, { gospel: 2 }, "예식문과 함께 쓴다");
+  assert.deepStrictEqual({ ...parse("/lectionary", "?office=morning&first=3&second=1").picks }, { first: 3, second: 1 }, "범위는 화면이 본다");
+  // 감사성찬례 탭이거나 양의 정수가 아니면 없다
+  for (const q of ["?gospel=2", "?office=noon&gospel=2", "?office=evening&gospel=0", "?office=evening&psalm=2x", "?office=evening"]) {
+    assert.equal("picks" in parse("/lectionary/2027-03-28", q), false, q);
+  }
+});
+
 test("parsePath: lectionary의 탭은 ?office=morning과 evening뿐이고, 없거나 다른 값이면 감사성찬례(null)다(ADR-060 §1)", () => {
   assert.equal(parse("/lectionary/2026-11-26", "?office=morning").office, "morning");
   assert.equal(parse("/lectionary/2026-11-26", "?office=evening").office, "evening");

@@ -208,6 +208,15 @@ function parsePath() {
     const rite = officeTab !== null && query.get("rite") === "1";
     const canticles = rite && query.get("canticles") === "1";
     const invitatory = rite ? positive("invitatory") : null;
+    // 「또는」이 있는 칸에서 고른 것(ADR-060 §1). 칸의 이름이 키이고 값은 고른 차례(1부터)다. 아침기도나 저녁기도 탭에서만 읽고, 범위는 화면이 본다
+    /** @type {Partial<Record<"psalm" | "first" | "second" | "gospel", number>>} */
+    const picks = {};
+    if (officeTab !== null) {
+      for (const k of /** @type {const} */ (["psalm", "first", "second", "gospel"])) {
+        const v = positive(k);
+        if (v !== null) picks[k] = v;
+      }
+    }
     return {
       view: "lectionary",
       date: rest && slug === null ? decodeOrRaw(rest) : null,
@@ -224,6 +233,7 @@ function parsePath() {
       ...(canticles ? { canticles: /** @type {const} */ (true) } : {}),
       // 예식문의 초대 시편(ADR-059 §3). 고른 시편의 차례이고, 예식문이 아니면 읽지 않는다
       ...(invitatory !== null ? { invitatory } : {}),
+      ...(Object.keys(picks).length ? { picks } : {}),
     };
   }
 
