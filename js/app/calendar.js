@@ -554,7 +554,7 @@ function listRowOf(m, today, week, office = null) {
   const { subtitle, feasts, lines } = shown;
   // 사계재는 괄호 설명 바로 아래, 성인 축일과 소재일, 축성의 줄보다 먼저다. 그날의 색(자색)을 정하고 그날이 소재일인 까닭이며, 월간 칸도 성인 대신
   // 사계재를 적는다(사용자 결정 2026-12-02, ADR-060 §2)
-  const embers = head.embers;
+  const embers = head.embers.map((e) => short(rowTextOf(e)));
   const title = short(shown.title);
   const isToday = date === today;
   // 색은 그날의 색이다(월간 칸과 같은 `calendarColorsOf`). 사계재 날의 축일이면 자색과 축일 색을, 성인의 색이 다른 날은 「적색 또는 백색」을 그린다.
