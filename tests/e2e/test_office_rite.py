@@ -387,9 +387,8 @@ def test_easter_morning_uses_the_easter_canticle_instead_of_the_invitatory(mobil
     fonts = page.evaluate("""() => [getComputedStyle(document.querySelector('.rite-choice .lect-collect-num-mark')).fontFamily,
                                      getComputedStyle(document.querySelector('.rite-h')).fontFamily]""")
     assert fonts[0] == fonts[1] and fonts[0].endswith("sans-serif"), fonts
-    # 칩이 시편의 이름을 보이므로 제목 줄과 「또는」은 없고, 고른 하나의 본문만 있다
+    # 칩이 시편의 이름을 보이므로 제목 줄은 없고, 고른 하나의 본문만 있다
     assert opening.locator(".rite-title").count() == 0
-    assert opening.locator(".lect-or").count() == 0
     assert opening.locator("article[data-chapter]").evaluate_all("els => els.map(e => e.dataset.chapter)") == ["95"]
 
 
@@ -501,7 +500,9 @@ def test_alternatives_are_picked_with_chips_under_the_heading(mobile_context):
     ], chips
     gospel = page.locator(".rite-section").filter(has=page.locator(".office-choice[aria-label='복음']"))
     assert gospel.locator(".office-choice + .rite-line .rite-row").inner_text() == "2독서는 루가의 복음서의 말씀입니다."
-    assert page.locator(".lect-or").count() == 0
+    # 고른 하나만 싣는다: 「또는」이 있는 칸마다 본문 구역이 하나다(송가 본문도 `psalm` 구역이라 칩이 있는 소제목 안에서 센다)
+    assert page.locator(".rite-section:has(> .office-choice) .lect-reading").count() == 2
+    assert gospel.locator(".lect-reading[data-slot='gospel']").count() == 1
     assert page.locator(".rite-section .lect-reading .lect-ref").count() == 0
     # 복음의 칩이 화면 가운데쯤 오게 내려 두고 누른다
     page.evaluate("""() => scrollTo({ top: scrollY + document.querySelector('.office-choice[aria-label=복음]').getBoundingClientRect().top - 300,
