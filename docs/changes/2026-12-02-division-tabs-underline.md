@@ -24,8 +24,11 @@ title: "style: 성서 목록과 책 선택 시트의 탭을 전례독서 탭 모
 
 ## 검증
 
-- 유닛 `node --test tests/unit/*.test.js` 2174건 통과, 타입 검사(`tsconfig.json`, `tsconfig.worker.json`) 오류 없음.
-- e2e(작업 폴더 서버 8096): (결과를 적는다)
+- 유닛 `node --test tests/unit/*.test.js` 2175건 통과(dev #740을 받은 뒤), 타입 검사(`tsconfig.json`, `tsconfig.worker.json`) 오류 없음.
+- e2e(작업 폴더 서버 8096): 성서 목록과 상단 바를 그리는 `test_navigation.py`, `test_top_bar.py`, `test_small_top_bar.py`, `test_layout_tiers.py`, 전례독서 탭 줄의 `test_office_readings.py`, 탭의 대비를 보는 `test_a11y_axe.py`, 책 선택 시트의 `test_search.py`, 이어 읽기 배너의 `test_features.py` 17건, 구분 탭 포커스의 `test_a11y_keyboard.py` 1건, 모두 330건에서 327건 통과, 3건 실패.
+  - `test_search.py::test_unknown_book_leaves_no_recent_before_the_alias_map_loads`는 다시 돌리면 통과한다(때에 따라 흔들린다).
+  - `test_top_bar.py::test_bible_tab_returns_to_reading_then_to_the_book_list`(읽던 책 링크의 주소를 `/john`으로 기대한다. 11-30부터 `/john/3?resume=1`이다)와 `test_search.py::test_psalter_pages_stay_in_the_psalter`(성시 391건을 기대한다. 지금 394건이다)는 이 변경 전의 dev(d804bd50)에서도 같게 실패한다. 이 PR의 범위 밖이라 고치지 않았다.
+  - 새 시험: 성서 목록의 탭 줄이 전례독서의 탭 줄과 줄, 탭, 밑줄, 헤더 아래의 선까지 같은지(`test_navigation.py`), 시트의 고른 탭에 밑줄이 있고 권수 앞의 공백이 보이는지(`test_search.py`).
 - 화면: 390px, 320px, 1280px에서 밝은 화면과 어두운 화면, 스크롤 전후를 찍어 전례독서 탭과 비교했다. 320px에 글자 24px에서 성서 목록 탭 셋과 시트 탭 넷(권수 포함)이 가로 넘침 없이 들어가고 탭 높이는 40px이다.
 
 ## 갱신한 문서
