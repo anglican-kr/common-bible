@@ -326,85 +326,23 @@ function bookListPath(book) {
 // single tabbed view (구약 / 외경 / 신약); the tab set follows the active
 // book-order setting (vulgate drops the 외경 tab). Tabs are anchors to the
 // per-division routes (/old_testament etc.) so deep links, the back button,
-// and SEO indexing (ADR-009) keep working. CSS flexes them to fill the row.
-// Active-tab index of the most recent render, so the sliding indicator can
-// animate from the previously selected tab to the new one across re-renders
-// (each tab click is a full route change that rebuilds the nav).
-/** @type {number | null} */
-let _prevDivisionIdx = null;
-
-/**
- * Generic segmented tab row — the sliding-indicator pattern the division tabs
- * established, reusable by any "pick one of N" control that routes through a
- * link per option (the lectionary view's set / track segments,
- * ADR-038 §3). Options are anchors so deep links, the back button and keyboard
- * navigation keep working without bespoke handlers. `startIdx` is where the
- * indicator is painted first: pass the previously selected index to animate
- * the slide, or omit it to render the indicator directly under the active tab.
- * An item's `focusKey` becomes the anchor's `data-focus-key`, so when these
- * links redraw their own view the router puts focus back on the pressed option
- * (routing.js — helpers.js focusSpotOf / restoreFocusSpot).
- * @param {Array<{ label: string, href: string, active: boolean, title?: string, focusKey?: string }>} items
- * @param {{ ariaLabel: string, startIdx?: number | null, className?: string }} opts
- * @returns {HTMLElement}
- */
-function buildSegmentTabs(items, opts) {
-  const activeIdx = Math.max(0, items.findIndex((it) => it.active));
-  const startIdx = opts.startIdx != null && opts.startIdx !== activeIdx && opts.startIdx < items.length
-    ? opts.startIdx
-    : activeIdx;
-  const nav = el("nav", {
-    className: opts.className ? `division-tabs ${opts.className}` : "division-tabs",
-    "aria-label": opts.ariaLabel,
-  });
-  // Style is applied via the CSSOM (.style), not a `style` attribute: the app's
-  // CSP has no 'unsafe-inline' for style-src, so style attributes are blocked —
-  // but programmatic .style assignments are always allowed.
-  nav.style.setProperty("--tab-count", String(items.length));
-  // The sliding accent-outlined box that marks the active tab. The transform is
-  // set directly (not via a custom property) so `transition: transform` has a
-  // proper before/after value to interpolate.
-  const indicator = el("div", { className: "division-tab-indicator", "aria-hidden": "true" });
-  indicator.style.transform = `translateX(${startIdx * 100}%)`;
-  nav.appendChild(indicator);
-  for (const it of items) {
-    const a = el("a", { className: it.active ? "division-tab active" : "division-tab", href: it.href }, it.label);
-    if (it.title) a.setAttribute("title", it.title);
-    if (it.focusKey) a.setAttribute("data-focus-key", it.focusKey);
-    if (it.active) a.setAttribute("aria-current", "page");
-    nav.appendChild(a);
-  }
-  // Browser-only: slide from the previously-active tab (startIdx, set inline
-  // above) to the new one. Double rAF so the indicator is painted at startIdx in
-  // the first frame, then moved in the next — giving `transition: transform` a
-  // committed before/after pair to interpolate (a single frame can coalesce both
-  // into one paint and skip the animation). Guarded so the unit-test vm harness
-  // (no requestAnimationFrame) is unaffected.
-  if (startIdx !== activeIdx && typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        indicator.style.transform = `translateX(${activeIdx * 100}%)`;
-      });
-    });
-  }
-  return nav;
-}
+// and SEO indexing (ADR-009) keep working.
+// 탭의 모양은 전례독서의 탭 줄(lectionary.js `commitTabs`)과 같다(ADR-024 §1, 사용자 결정 2026-12-02). 두 줄이 같은
+// 클래스(style.css `.top-tabs`, `.top-tab`)를 쓰고, 고른 탭은 `is-active`와 `aria-current`로 알린다.
 
 /** @param {string} activeDivision @returns {HTMLElement} */
 function buildDivisionTabs(activeDivision) {
   const labels = divisionLabels();
-  const order = divisionOrder();
-  const activeIdx = Math.max(0, order.indexOf(activeDivision));
-  // Slide from the previous selection when one exists and differs; otherwise
-  // render the indicator already under the active tab (no animation).
-  // `focusKey`: route() clears this slot and redraws the list, so the router
-  // puts focus back on the pressed tab once the list is drawn (routing.js —
-  // WCAG 2.4.3; the slot lives outside #app, sticky, so no scroll restore).
-  const nav = buildSegmentTabs(
-    order.map((div) => ({ label: labels[div] ?? div, href: `/${div}`, active: div === activeDivision, focusKey: `div:${div}` })),
-    { ariaLabel: "구분", startIdx: _prevDivisionIdx },
-  );
-  _prevDivisionIdx = activeIdx;
+  const nav = el("nav", { className: "top-tabs", "aria-label": "구분" });
+  for (const div of divisionOrder()) {
+    const active = div === activeDivision;
+    // `data-focus-key`: route() clears this slot and redraws the list, so the router puts focus back on the
+    // pressed tab once the list is drawn (routing.js — WCAG 2.4.3; the slot lives outside #app, sticky, so no
+    // scroll restore).
+    const a = el("a", { className: active ? "top-tab is-active" : "top-tab", href: `/${div}`, "data-focus-key": `div:${div}` }, labels[div] ?? div);
+    if (active) a.setAttribute("aria-current", "page");
+    nav.appendChild(a);
+  }
   return nav;
 }
 // ── END DIVISION_TABS ──
@@ -2381,7 +2319,7 @@ window.renderSearchFailure = renderSearchFailure;
 // last is the liturgical view shell calendar.js · lectionary.js · routing.js share.
 export {
   setTitle, setTitleWithChapterPicker,
-  buildDivisionTabs, buildSegmentTabs, bindCopyAttribution, absentVerseNumbers, divisionLabels, divisionOrder, effectiveDivision,
+  buildDivisionTabs, bindCopyAttribution, absentVerseNumbers, divisionLabels, divisionOrder, effectiveDivision,
   bookListPath,
   initScrollElevation,
   _verseSelectionUnit, _verseRangeKeys,

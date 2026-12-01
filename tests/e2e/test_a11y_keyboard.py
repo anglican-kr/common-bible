@@ -170,16 +170,16 @@ def test_division_tab_redraw_keeps_keyboard_focus_on_the_pressed_tab(browser):
     다는 방식으로는 못 덮던 곳 — 라우터가 새 탭 줄의 같은 탭으로 돌려준다. 같은 주소(지금 탭)를 다시 눌러도 같다."""
     ctx, page = _open(browser, "old_testament")
     try:
-        page.wait_for_selector("#division-tabs-slot .division-tab.active", timeout=20_000)
-        page.locator("#division-tabs-slot .division-tab", has_text="신약").focus()
+        page.wait_for_selector("#division-tabs-slot .top-tab.is-active", timeout=20_000)
+        page.locator("#division-tabs-slot .top-tab", has_text="신약").focus()
         page.keyboard.press("Enter")
         page.wait_for_url("**/new_testament")
-        page.wait_for_selector("#division-tabs-slot .division-tab.active:has-text('신약')")
+        page.wait_for_selector("#division-tabs-slot .top-tab.is-active:has-text('신약')")
         assert _focus_key(page) == {"key": "div:new_testament", "visible": True}
         _mark_focused_for_redraw(page)
         page.keyboard.press("Enter")   # 지금 탭 — 같은 주소라 route() 만 다시 돈다
         page.wait_for_function("() => !document.querySelector('[data-probe=old]')")
-        page.wait_for_selector("#division-tabs-slot .division-tab.active:has-text('신약')")
+        page.wait_for_selector("#division-tabs-slot .top-tab.is-active:has-text('신약')")
         assert _focus_key(page) == {"key": "div:new_testament", "visible": True}
     finally:
         ctx.close()

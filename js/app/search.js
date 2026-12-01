@@ -2609,7 +2609,7 @@ function ensureBookSheet() {
   }
 
   // Show tab `idx`: only it is selected and in the Tab order (roving tabindex,
-  // WAI-ARIA tabs), only its panel is shown, the indicator slides under it, and
+  // WAI-ARIA tabs), only its panel is shown, the underline moves under it, and
   // its chips start from the top.
   /** @param {number} idx */
   function showTab(idx) {
@@ -2617,11 +2617,9 @@ function ensureBookSheet() {
       const on = i === idx;
       t.tab.setAttribute("aria-selected", on ? "true" : "false");
       t.tab.setAttribute("tabindex", on ? "0" : "-1");
-      t.tab.classList.toggle("active", on);
+      t.tab.classList.toggle("is-active", on);
       t.panel.hidden = !on;
     });
-    const indicator = /** @type {HTMLElement | null} */ (tabbar.querySelector(".division-tab-indicator"));
-    if (indicator) indicator.style.transform = `translateX(${idx * 100}%)`;
     body.scrollTop = 0;
   }
   tabbar.addEventListener("click", (e) => {
@@ -2774,9 +2772,9 @@ function renderBookFilterList(sheet, books) {
   const order = [...window.divisionOrder(), PSALTER_DIVISION];
   /** @type {Record<string, string>} */
   const labels = { ...window.divisionLabels(), [PSALTER_DIVISION]: "성시" };
-  // 성서 목록의 구분 탭과 같은 모양(.division-tabs와 미끄러지는 표시)이되, 주소를 바꾸지 않고 시트 안에서 바꾸는 단추다
-  const tablist = el("div", { className: "division-tabs book-filter-tabs", role: "tablist", "aria-label": "구분" });
-  tablist.appendChild(el("div", { className: "division-tab-indicator", "aria-hidden": "true" }));
+  // 성서 목록의 구분 탭, 전례독서의 탭 줄과 같은 모양(.top-tabs, 고른 탭 아래의 밑줄)이되, 주소를 바꾸지 않고 시트 안에서 바꾸는
+  // 단추다(ADR-033 「책 선택 시트의 구분 탭」, 사용자 결정 2026-12-02)
+  const tablist = el("div", { className: "top-tabs book-filter-tabs", role: "tablist", "aria-label": "구분" });
   tabbar.appendChild(tablist);
   for (const div of order) {
     const inDiv = books.filter((b) => window.effectiveDivision(b) === div);
@@ -2787,7 +2785,7 @@ function renderBookFilterList(sheet, books) {
     const count = el("span", { className: "book-filter-tab-count" });
     const tab = el("button", {
       type: "button",
-      className: "division-tab book-filter-tab",
+      className: "top-tab book-filter-tab",
       role: "tab",
       id: tabId,
       "aria-controls": panelId,
@@ -2825,7 +2823,6 @@ function renderBookFilterList(sheet, books) {
     tabPanel.appendChild(ul);
     body.appendChild(tabPanel);
   }
-  tablist.style.setProperty("--tab-count", String(tabs.length));
   // No tab row when the book list failed to load: an empty track would be all that shows.
   tabbar.hidden = !tabs.length;
   const firstChosen = tabs.findIndex((t) => t.panel.querySelector('.book-filter-option[aria-selected="true"]'));

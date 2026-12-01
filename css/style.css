@@ -407,19 +407,6 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
   html.vv-shifted #audio-bar { translate: 0 var(--vv-shift); }
 }
 
-/* Book-list page (ADR-025 개정 2026-06-09): a pinned bottom gap below the
-   division-tab strip. The gap lives in the sticky region (not in .book-list /
-   #app padding) so it survives scrolling — book cards tuck under a constant
-   16px --bg shelf instead of butting against the tab strip. With that gap in
-   place the standard scrolled --shadow-3 (above) now lands on the shelf↔content
-   boundary, away from the tabs, so the page no longer opts out of the elevation
-   shadow (the earlier "shadow reads as noise against the tabs" objection is
-   resolved by the gap). Book-list headers now elevate on scroll like every
-   other screen. */
-#sticky-group:has(#division-tabs-slot:not(:empty)) {
-  padding-bottom: var(--space-4);
-}
-
 #app-header {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   background: var(--bg);
@@ -433,25 +420,13 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
    원안은 hairline + fade + shadow 가 3중 신호라 시각 잡음이라고 봤으나,
    실측에서 그림자만으로는 scroll-top 정적 상태의 헤더 경계가 약하게 느껴졌다.
    hairline 을 always-on 경계로 유지하고, fade + shadow 는 스크롤 elevation
-   신호로 역할 분리. 책 목록 페이지(division tabs 슬롯)에서는 ADR-024 그대로
-   조건부 숨김. */
+   신호로 역할 분리. 책 목록 페이지에도 있다(2026-12-02부터, ADR-024 §1). */
 #app-header::after {
   content: "";
   display: block;
   height: 1px;
   margin-top: var(--space-3);
   background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
-}
-
-#sticky-group:has(#division-tabs-slot:not(:empty)) #app-header::after {
-  display: none;
-}
-
-/* Book-list page only: give the header row breathing room before the banner /
-   tab strip. Other screens leave padding-bottom at 0 so the hairline sits
-   tight against the title. */
-#sticky-group:has(#division-tabs-slot:not(:empty)) #app-header {
-  padding-bottom: var(--space-2);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -899,29 +874,37 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   color: var(--text-secondary);
 }
 
-/* ── 전례독서의 탭 줄(ADR-060 §1): 감사성찬례, 아침기도, 저녁기도 ──
-   상단 바(#sticky-group)의 둘째 줄이라 스크롤해도 보인다. 탭(.lect-tabs)은 본문과 같은 폭과 좌우 여백이다. 탭은 글자만 있는 링크이고,
-   고른 탭은 글자색과 아래의 짧은 밑줄로 알린다. 탭 줄과 본문 사이에는 가는 선을 둔다. 줄 높이는 40px이다(탭 하나의 폭이 96px을 넘어 누르는
-   자리는 넉넉하다).
-   자리는 화면 폭이고 바탕, 아래의 선, 스크롤 그림자를 스스로 진다. 작은 화면의 달력은 첫째 줄과 탭 줄 사이로 내려오고 탭 줄을 본문과 함께 밀어
-   내는데(ADR-058 §3, 사용자 결정 2026-11-30), 그때 셋이 탭 줄과 같이 움직인다. 탭 줄은 상단 바 묶음의 맨 아래라 쉴 때는 묶음이 지던 자리와 같다 */
-#lect-tabs-slot {
+/* ── 상단 바 맨 아래의 탭 줄: 전례독서의 감사성찬례, 아침기도, 저녁기도(ADR-060 §1)와 성서 목록의 구약, 외경, 신약(ADR-024 §1) ──
+   두 화면의 탭 줄은 모양이 같다(사용자 결정 2026-12-02). 상단 바(#sticky-group)의 맨 아래 줄이라 스크롤해도 보인다. 탭(.top-tabs)은
+   본문과 같은 폭과 좌우 여백이다. 탭은 글자만 있는 링크이고, 고른 탭은 글자색과 아래의 짧은 밑줄로 알린다. 탭 줄과 본문 사이에는 가는 선을
+   둔다. 줄 높이는 40px이다(탭 하나의 폭이 96px을 넘어 누르는 자리는 넉넉하다).
+   자리는 화면 폭이고 바탕, 아래의 선, 스크롤 그림자를 스스로 진다. 작은 화면의 달력은 전례독서의 첫째 줄과 탭 줄 사이로 내려오고 탭 줄을
+   본문과 함께 밀어 내는데(ADR-058 §3, 사용자 결정 2026-11-30), 그때 셋이 탭 줄과 같이 움직인다. 탭 줄은 상단 바 묶음의 맨 아래라(성서
+   목록에 이어 읽기 배너가 있으면 배너 아래다) 쉴 때는 묶음이 지던 자리와 같다 */
+#lect-tabs-slot,
+#division-tabs-slot {
   background: var(--bg);
   border-bottom: 1px solid var(--border);
   transition: box-shadow var(--duration-fast) ease;
 }
-#lect-tabs-slot:empty { display: none; }
-#sticky-group:has(> #lect-tabs-slot:not(:empty)).scrolled { box-shadow: none; }
-#sticky-group.scrolled > #lect-tabs-slot { box-shadow: var(--shadow-3); }
-.lect-tabs {
+#lect-tabs-slot:empty,
+#division-tabs-slot:empty { display: none; }
+#sticky-group:has(> #lect-tabs-slot:not(:empty)).scrolled,
+#sticky-group:has(> #division-tabs-slot:not(:empty)).scrolled { box-shadow: none; }
+#sticky-group.scrolled > #lect-tabs-slot,
+#sticky-group.scrolled > #division-tabs-slot { box-shadow: var(--shadow-3); }
+@media (prefers-reduced-motion: reduce) {
+  #division-tabs-slot { transition: none; }
+}
+.top-tabs {
   display: flex;
   max-width: var(--max-width);
   margin: 0 auto;
   padding: 0 var(--space-4);
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 }
-/* 탭 너비는 셋이 같다. 글자를 키워 「감사성찬례」가 제 칸을 넘으면 그 탭이 이름만큼 넓어지고 나머지가 남은 폭을 나눈다(폭 320px에 글자 24px). */
-.lect-tab {
+/* 탭 너비는 모두 같다. 글자를 키워 「감사성찬례」가 제 칸을 넘으면 그 탭이 이름만큼 넓어지고 나머지가 남은 폭을 나눈다(폭 320px에 글자 24px). */
+.top-tab {
   position: relative;
   flex: 1 1 0;
   min-width: max-content;
@@ -938,8 +921,8 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   text-decoration: none;
   white-space: nowrap;
 }
-.lect-tab.is-active { color: var(--text); }
-.lect-tab.is-active::after {
+.top-tab.is-active { color: var(--text); }
+.top-tab.is-active::after {
   content: "";
   position: absolute;
   left: 28%;
@@ -950,7 +933,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   background: var(--accent);
 }
 @media (hover: hover) {
-  .lect-tab:hover { color: var(--text); }
+  .top-tab:hover { color: var(--text); }
 }
 
 /* Sections: 본기도 → 제1독서 → 시편 → 제2독서 → 복음. */
@@ -3833,9 +3816,9 @@ a.scope-pill-main:active,
 }
 
 /* 구분 탭 줄(ADR-033 「책 선택 시트의 구분 탭」). 머리 아래에 늘 있고, 아래의 선이 스크롤되는 칩과 나눈다. 모양은 성서 목록의
-   구분 탭(.division-tabs, .division-tab, .division-tab-indicator)을 그대로 쓰고, 여기서는 자리와 단추의 기본 모양만 고친다. */
+   구분 탭, 전례독서의 탭 줄과 같은 .top-tabs, .top-tab이고(사용자 결정 2026-12-02), 고른 탭의 밑줄이 이 선 위에 놓인다. 여기서는 단추의
+   기본 모양만 지운다. */
 .book-filter-tabbar {
-  padding: 0 var(--space-4) var(--space-3);
   border-bottom: 1px solid var(--border);
 }
 
@@ -3845,13 +3828,7 @@ a.scope-pill-main:active,
   border-bottom: 1px solid var(--border);
 }
 
-/* 두 클래스로 쓴다: 뒤에 오는 .division-tabs의 위 여백(성서 목록 머리 아래의 간격)을 이겨야 한다 */
-.division-tabs.book-filter-tabs {
-  margin: 0;
-}
-
 .book-filter-tab {
-  min-height: var(--touch-target);
   font-family: inherit;
   background: none;
   border: none;
@@ -3859,10 +3836,12 @@ a.scope-pill-main:active,
   -webkit-tap-highlight-color: transparent;
 }
 
-/* 그 탭에서 고른 권수(「신약 2」). 탭 이름과 같은 크기로, 강조 색으로 보인다 */
+/* 그 탭에서 고른 권수(「신약 2」). 탭 이름과 같은 크기로, 강조 색으로 보인다. 탭(.top-tab)은 flex 상자라 이 칸이 따로 된
+   항목이 되어 글 앞의 공백(` 2`)이 접힌다. `pre`로 공백을 남긴다(줄은 .top-tab처럼 바꾸지 않는다) */
 .book-filter-tab-count {
   color: var(--accent);
   font-variant-numeric: tabular-nums;
+  white-space: pre;
 }
 
 /* Chip grid — books wrap as compact multi-select chips so a whole division fits
@@ -4677,8 +4656,8 @@ mark.search-highlight--cut-start {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   display: flex;
   align-items: center;
-  /* Gap to the division tabs below; only present when the banner is shown. */
-  margin-bottom: var(--space-4);
+  /* Gaps to the header line above and the division tab row below; only present when the banner is shown. */
+  margin: var(--space-3) 0;
   /* 테마색 솔리드 채움(중립화 전 --accent 채움을 --theme 으로 복원) — 바로 아래
      중립 카드/탭과 대비되는 컬러 강조 배너. 테두리 없이 elevation 으로만 띄운다. */
   background: var(--theme);
@@ -4822,110 +4801,16 @@ mark.search-highlight--cut-start {
 }
 
 /* ── Book List ── */
-/* Single tabbed page (구약 / 외경 / 신약). The tab strip fills the row width:
-   each tab flexes equally so the three (or two, in vulgate mode) segments span
-   the full content width. Anchors to per-division routes (deep-linkable). */
-/* The tab strip is pinned in #sticky-group (#division-tabs-slot), below the
-   header and resume banner. The slot mirrors #app's content width and side
-   padding so the tabs line up with the book grid beneath. */
-#division-tabs-slot {
-  max-width: var(--max-width);
-  margin: 0 auto;
-  padding: 0 var(--space-4);
-}
-
-#division-tabs-slot:empty {
-  display: none;
-}
-
-.division-tabs {
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  position: relative; /* positioning context for the sliding indicator */
-  display: flex;
-  /* Breathing room below the (now line-less) header — 8pt 그리드(16px). */
-  margin: var(--space-4) 0 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-card);
-  /* --tab-count / --active-idx are set inline by buildDivisionTabs. */
-}
-
-/* Raised chip that marks the active tab. Fills with the surface colour (same as
-   the track) and floats above it via an elevation shadow rather than an accent
-   outline. Width spans one tab slot and it slides between slots via translateX,
-   animating the selection change. */
-.division-tab-indicator {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: calc(100% / var(--tab-count, 3));
-  transform: translateX(0); /* overridden inline by buildDivisionTabs */
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-1);
-  box-sizing: border-box;
-  pointer-events: none;
-  transition: transform var(--duration-base) var(--ease-standard);
-}
-
-/* Dark theme: nudge the chip a touch lighter than the track so it still reads as
-   raised. The shadow itself is handled by --shadow-1, which already deepens in
-   dark (alpha 0.08 → 0.3), so no explicit box-shadow override is needed. */
-[data-theme="dark"] .division-tab-indicator {
-  background: color-mix(in srgb, var(--bg-card) 92%, #ffffff 8%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .division-tab-indicator {
-    transition: none;
-  }
-}
-
-.division-tab {
-  position: relative; /* sit above the indicator */
-  z-index: 1;
-  flex: 1 1 0;
-  min-width: 0;
-  text-align: center;
-  padding: var(--space-3) var(--space-2);
-  font-size: var(--font-base);
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-decoration: none;
-  white-space: nowrap;
-  transition: color var(--duration-fast);
-}
-
-.division-tab:hover,
-.division-tab:focus-visible {
-  color: #222222;
-}
-
-/* Active/hover use a hueless near-black grey, independent of both the theme
-   accent and --text (which carries a navy tint) — the raised chip already
-   signals selection. Dark theme flips to a near-white grey below. */
-.division-tab.active {
-  color: #222222;
-}
-
-[data-theme="dark"] .division-tab:hover,
-[data-theme="dark"] .division-tab:focus-visible,
-[data-theme="dark"] .division-tab.active {
-  color: #e6e6e6;
-}
-
+/* Single tabbed page (구약 / 외경 / 신약). The tab row is #division-tabs-slot at the bottom of #sticky-group, drawn
+   like the lectionary's tab row (.top-tabs above, ADR-024 §1). */
 .division-panel {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 }
 
-/* Book-list view only: the breathing room below the pinned division tabs now
-   lives in the sticky region (#sticky-group padding-bottom, ADR-025 개정
-   2026-06-09) so it survives scrolling. #app therefore zeroes its top padding
-   here — its default --space-8 (32px) top padding is for the reading view. */
+/* Book-list view only: the tab row's own line and scroll shadow end the sticky region, so the list starts 16px below
+   it. #app's default --space-8 (32px) top padding is for the reading view. */
 #app:has(.division-panel) {
-  padding-top: 0;
+  padding-top: var(--space-4);
 }
 
 .book-list {
@@ -6106,7 +5991,7 @@ html.cite-sheet-open {
 .tab-item:active .tab-icon-wrap { transform: scale(0.92); }
 
 /* ── 공유 슬라이딩 인디케이터 (ADR-030 후속⁵) ─────────────────────────────────
-   division-tab 슬라이드 패턴 미러링: 단일 absolute 요소를 JS(syncTabBarActive →
+   단일 absolute 요소를 JS(syncTabBarActive →
    positionTabIndicator)가 활성 탭 위치로 translateX. 56px 정원(바 60 − 상하 2px) +
    --accent 14% 틴트(색상 스킴 무관한 중립 크롬색 — 활성 아이콘만 --theme 추종) +
    liquid-glass 질감(sheen + 두께 inset). transform 만 애니메이트
@@ -6686,13 +6571,9 @@ html.cite-sheet-open {
     padding: var(--space-2) var(--space-6);
     border-bottom: 1px solid var(--border);
   }
-  /* The hairline is the header's own border here: a generated box would be a fourth grid cell. It is drawn on the
-     book list too, where the mobile header drops its hairline above the division tabs (ADR-024): a bar across
-     the whole window needs its edge on every screen (ADR-043 §1). */
+  /* The hairline is the header's own border here: a generated box would be a fourth grid cell. A bar across the
+     whole window needs its edge on every screen, the book list included (ADR-043 §1). */
   #app-header::after { display: none; }
-  #sticky-group:has(#division-tabs-slot:not(:empty)) #app-header {
-    margin-bottom: var(--space-3);
-  }
   #header-nav { justify-self: start; }
   #header-actions { justify-self: end; }
   /* The title cell: one line, centred, as wide as its content. The buttons of the title row stand in the line

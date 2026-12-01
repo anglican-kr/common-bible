@@ -292,7 +292,6 @@ function loadDivisionTabs(order = ["old_testament", "deuterocanon", "new_testame
   return {
     ctx,
     buildDivisionTabs: ctx.buildDivisionTabs,
-    buildSegmentTabs: ctx.buildSegmentTabs,
   };
 }
 
@@ -716,11 +715,10 @@ test("buildDivisionTabs: canonical → 3 tab anchors in order with labels", () =
   const h = loadDivisionTabs();
   const nav = h.buildDivisionTabs("old_testament");
   assert.equal(nav.tagName, "NAV");
-  assert.equal(nav.className, "division-tabs");
+  // 전례독서의 탭 줄과 같은 클래스다(ADR-024 §1). 미끄러지는 칩은 없고 자식은 탭 링크뿐이다.
+  assert.equal(nav.className, "top-tabs");
   assert.equal(nav.getAttribute("aria-label"), "구분");
-  // First child is the sliding indicator; the rest are the tab anchors.
-  const [indicator, ...tabs] = nav.children;
-  assert.equal(indicator.className, "division-tab-indicator");
+  const tabs = nav.children;
   assert.equal(tabs.length, 3);
   assert.deepEqual(tabs.map((a) => a.textContent), ["구약", "외경", "신약"]);
   assert.deepEqual(
@@ -733,7 +731,7 @@ test("buildDivisionTabs: canonical → 3 tab anchors in order with labels", () =
 test("buildDivisionTabs: vulgate → 2 tabs, 외경 dropped", () => {
   const h = loadDivisionTabs(["old_testament", "new_testament"]);
   const nav = h.buildDivisionTabs("old_testament");
-  const tabs = nav.children.filter((c) => c.tagName === "A");
+  const tabs = nav.children;
   assert.equal(tabs.length, 2);
   assert.deepEqual(tabs.map((a) => a.textContent), ["구약", "신약"]);
 });
@@ -741,29 +739,18 @@ test("buildDivisionTabs: vulgate → 2 tabs, 외경 dropped", () => {
 test("buildDivisionTabs: marks the active tab with class + aria-current", () => {
   const h = loadDivisionTabs();
   const nav = h.buildDivisionTabs("new_testament");
-  const [ot, dc, nt] = nav.children.filter((c) => c.tagName === "A");
-  assert.equal(ot.className, "division-tab");
-  assert.equal(dc.className, "division-tab");
-  assert.equal(nt.className, "division-tab active");
+  const [ot, dc, nt] = nav.children;
+  assert.equal(ot.className, "top-tab");
+  assert.equal(dc.className, "top-tab");
+  assert.equal(nt.className, "top-tab is-active");
   assert.equal(nt.getAttribute("aria-current"), "page");
   assert.equal(ot.getAttribute("aria-current"), null);
 });
 
 test("buildDivisionTabs: each tab carries a focus key — route() clears the slot, the router puts focus back on the pressed tab", () => {
   const h = loadDivisionTabs();
-  const tabs = h.buildDivisionTabs("old_testament").children.filter((c) => c.tagName === "A");
+  const tabs = h.buildDivisionTabs("old_testament").children;
   assert.deepEqual(tabs.map((a) => a.getAttribute("data-focus-key")), ["div:old_testament", "div:deuterocanon", "div:new_testament"]);
-});
-
-test("buildSegmentTabs: an item's focusKey becomes the anchor's data-focus-key — the redrawing view puts focus back on it", () => {
-  const h = loadDivisionTabs();
-  const nav = h.buildSegmentTabs([
-    { label: "본기도 1", href: "/lectionary/2026-04-05", active: true, focusKey: "collect:1" },
-    { label: "본기도 2", href: "/lectionary/2026-04-05?collect=2", active: false, focusKey: "collect:2" },
-    { label: "키 없음", href: "/x", active: false },
-  ], { ariaLabel: "본기도 대체안" });
-  const tabs = nav.children.filter((c) => c.tagName === "A");
-  assert.deepEqual(tabs.map((a) => a.getAttribute("data-focus-key")), ["collect:1", "collect:2", null]);
 });
 
 // ── Richer DOM stub for POPOVER + COMPACT_HEADER ─────────────────────────────

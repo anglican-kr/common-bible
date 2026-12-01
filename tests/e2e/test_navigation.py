@@ -230,6 +230,36 @@ def test_book_list_click_opens_first_chapter(browser, division, book_id):
         ctx.close()
 
 
+def test_book_list_tabs_look_like_the_lectionary_tabs(mobile_context):
+    """성서 목록의 구분 탭은 전례독서의 탭 줄과 모양이 같다. 상단 바 맨 아래의 화면 폭 줄이고 아래에 가는 선이 있으며, 탭은 글자만 있고
+    고른 탭 아래에 짧은 밑줄이 있다. 헤더 아래의 가는 선도 두 화면에 같이 있다(ADR-024 §1, 사용자 결정 2026-12-02). 전에는 테두리 있는
+    카드 안에서 떠 있는 칩이 고른 탭으로 미끄러졌고, 헤더 아래의 선은 숨겼다."""
+    page = mobile_context.new_page()
+
+    def look(path, slot):
+        page.goto(f"{BASE}{path}")
+        page.wait_for_selector(f"{slot} .top-tab.is-active", timeout=20_000)
+        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+        return page.evaluate("""slot => {
+          const s = document.querySelector(slot), bar = document.getElementById('sticky-group').getBoundingClientRect();
+          const box = s.getBoundingClientRect(), tab = s.querySelector('.top-tab'), on = s.querySelector('.top-tab.is-active');
+          const cs = (n, p) => getComputedStyle(n, p);
+          return {
+            row: [Math.round(box.width) === innerWidth, cs(s).borderBottomStyle, cs(s).borderBottomWidth, Math.round(bar.bottom - box.bottom)],
+            tab: [tab.getBoundingClientRect().height, cs(tab).fontSize, cs(tab).fontWeight, cs(tab).color, cs(on).color],
+            underline: [cs(on, '::after').content, cs(on, '::after').height, cs(on, '::after').backgroundColor],
+            hairline: cs(document.getElementById('app-header'), '::after').display,
+            chip: s.querySelectorAll('.division-tab-indicator').length,
+          };
+        }""", slot)
+
+    lect = look("/lectionary/2026-11-26", "#lect-tabs-slot")
+    books = look("/old_testament", "#division-tabs-slot")
+    assert books == lect, (books, lect)
+    assert books["row"] == [True, "solid", "1px", 0], books
+    assert books["tab"][0] >= 40 and books["underline"][1] == "2px" and books["hairline"] == "block" and books["chip"] == 0, books
+
+
 @pytest.mark.parametrize(("saved", "book_id", "expected"), [
     pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "matt", "/matt/5", id="last-read-book"),
     pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "mark", "/mark/1", id="other-book"),

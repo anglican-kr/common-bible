@@ -326,7 +326,7 @@ def test_large_layout_resume_banner_stays_under_the_header(browser):
     try:
         _open_list(page)
         assert page.evaluate("() => getComputedStyle(document.querySelector('.resume-banner')).position") == "static"
-        banner, tabs = _rect(page, ".resume-banner"), _rect(page, ".division-tabs")
+        banner, tabs = _rect(page, ".resume-banner"), _rect(page, "#division-tabs-slot")
         assert _rect(page, "#app-header")["bottom"] <= banner["top"] and banner["bottom"] <= tabs["top"], (banner, tabs)
     finally:
         ctx.close()

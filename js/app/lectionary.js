@@ -1713,13 +1713,14 @@ function buildColorMark(/** @type {string} */ color, /** @type {boolean} */ alt)
 
 /**
  * 탭 줄을 그린다(ADR-060 §1). 상단 바의 둘째 줄이고 탭은 글자만 있는 링크다. 고른 탭은 `aria-current`로 알리고 아래에 짧은 밑줄을 둔다
- * (style.css `.lect-tab`). 다시 그린 뒤 포커스는 누른 탭으로 돌아온다(`data-focus-key`, 라우터).
+ * (style.css `.top-tab`. 성서 목록의 구분 탭과 같은 모양이다, ADR-024 §1). `lect-tabs`와 `lect-tab`은 이 줄을 찾는 이름이다(`markTab`, e2e).
+ * 다시 그린 뒤 포커스는 누른 탭으로 돌아온다(`data-focus-key`, 라우터).
  * @param {LectionaryTab[]} tabs
  */
 function commitTabs(tabs) {
-  const nav = el("nav", { className: "lect-tabs", "aria-label": "전례" });
+  const nav = el("nav", { className: "top-tabs lect-tabs", "aria-label": "전례" });
   for (const t of tabs) {
-    const a = el("a", { className: t.active ? "lect-tab is-active" : "lect-tab", href: t.href, "data-focus-key": `tab:${t.key}` }, t.name);
+    const a = el("a", { className: t.active ? "top-tab lect-tab is-active" : "top-tab lect-tab", href: t.href, "data-focus-key": `tab:${t.key}` }, t.name);
     if (t.active) a.setAttribute("aria-current", "page");
     nav.appendChild(a);
   }

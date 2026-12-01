@@ -80,6 +80,16 @@ def test_book_filter_sheet_tabs(ctx_name, request):
     assert [t["selected"] for t in tabs] == [False, False, True, False], tabs
     assert [t["shown"] for t in tabs] == [False, False, True, False], tabs
     assert [t["tabindex"] for t in tabs] == ["-1", "-1", "0", "-1"], tabs
+    # 성서 목록의 구분 탭, 전례독서의 탭 줄과 같은 모양이다(고른 탭 아래의 밑줄, 사용자 결정 2026-12-02). 탭은 flex 상자라 권수 앞의
+    # 공백이 접히지 않아야 「신약 1」로 보인다(접히면 「신약1」)
+    look = page.evaluate("""() => {
+      const on = document.querySelector('#book-filter-sheet .top-tab.is-active'), count = on.querySelector('.book-filter-tab-count');
+      const space = document.createRange(); space.setStart(count.firstChild, 0); space.setEnd(count.firstChild, 1);
+      return { name: on.id, underline: getComputedStyle(on, '::after').height, chip: document.querySelectorAll('#book-filter-sheet .division-tab-indicator').length,
+               space: space.getBoundingClientRect().width };
+    }""")
+    assert look["name"] == "book-filter-tab-new_testament" and look["underline"] == "2px" and look["chip"] == 0, look
+    assert look["space"] > 1, look
 
     tab = lambda name: page.locator("#book-filter-sheet [role=tab]", has_text=name)
     tab("구약").click()
