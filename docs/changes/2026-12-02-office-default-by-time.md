@@ -40,8 +40,13 @@ pr: 746
 - `docs/decisions/060-lectionary-tabs-week-list.md`: 상태, 요약 1, §1 「처음 여는 탭」, 「검토한 대안」.
 - `docs/decisions/041-settings-structure-and-lectionary-preferences.md`: §2 시작 화면 「전례독서」의 탭.
 - `docs/topics/liturgical.md`: 전례독서 화면의 주소, 큰 화면에서 캘린더로 돌아갈 때의 탭, 「결정」에 ADR-066.
-- `docs/architecture.md`: 부록 A의 ADR 인덱스에 ADR-066.
+- `docs/architecture.md`: 부록 A의 ADR 인덱스에 ADR-066, ADR-060 줄의 「처음 여는 탭」.
+- `docs/decisions/059-daily-office-rite.md` §6, `docs/design/daily-office.md` 「정한 것」 4: 「처음 여는 탭은 늘 감사성찬례다」를 ADR-066에 맞췄다.
 
 ## 릴리스 노트에 더할 것
 
 - 캘린더에서 날을 누르면 시각에 맞는 기도가 먼저 열립니다. 0시부터 아침기도, 10시부터 감사성찬례, 17시부터 저녁기도입니다.
+
+## 리뷰 반영
+
+1회차(`/code-review medium`): 코드의 지적은 없었다. 「처음 여는 탭은 늘 감사성찬례다」를 옮겨 적은 곳(ADR-059 §6, 설계 문서 「정한 것」 4, ADR 인덱스의 ADR-060 줄)을 ADR-066에 맞췄다. ADR-059 §6의 「오후 5시부터 저녁기도」(시작 화면에 「성무일과」를 둘 때의 규칙, 지금 쓰는 자리 없음)와 같은 17시 경계임을 ADR-066의 관련 줄과 주제 문서에 적었다. 전례독서 자료를 받지 못한 실패 화면은 주소에 `office=auto`가 남아 「다시 불러오기」가 그때의 시각으로 다시 고른다. 아직 탭을 고르기 전이라 그대로 두었다.
