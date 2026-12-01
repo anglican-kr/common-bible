@@ -2,6 +2,7 @@
 date: 2026-12-01
 branch: feat/office-rite-heading-ref
 title: "feat: 예식문 소제목 옆에 그날의 장절"
+pr: 733
 ---
 
 ## 요약
