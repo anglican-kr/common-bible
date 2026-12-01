@@ -67,6 +67,8 @@ const ctx = load();
 // vm 이 만든 배열 · 객체는 realm 이 달라 deepStrictEqual 이 프로토타입에서 틀린다 — 양쪽을 정규화한다.
 const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const same = (a, b, msg) => assert.deepStrictEqual(plain(a), plain(b), msg);
+/** 캘린더 색(`{ code, or }`) 목록의 색 코드. */
+const codes = (colors) => colors.map((c) => c.code);
 
 // ── 합성 재료 ─────────────────────────────────────────────────────────────────
 
@@ -200,7 +202,7 @@ test("calendarDay: 대표가 성인 축일이면 그 이름 — 괄호 설명은
   assert.strictEqual(d.cellTitle, "아빌라의 데레사(1592년)");
   same(d.primary, { name: "아빌라의 데레사", title: "아빌라의 데레사(1592년)", suffix: "", away: false });
   same(d.others, []);   // 격자 후보(연중 28주 목요일)는 줄에도 싣지 않는다 — 독서 화면의 칩이 맡는다
-  same(d.colors, ["white"]);
+  same(codes(d.colors), ["white"]);
   assert.strictEqual(d.cycle, null);   // 평일은 주기를 싣지 않는다
   assert.strictEqual(d.href, "/calendar/list/2026-10-15");
 });
@@ -226,7 +228,7 @@ test("calendarDay: 대표가 이름 없는 평일이면 그날 지키는 이름 
   assert.strictEqual(d.cellName, "추계재");
   assert.strictEqual(d.primary.name, "연중 24주 금요일");   // 줄의 첫 이름은 그날의 대표
   same(d.others.map((o) => o.name), ["추계재"]);
-  same(d.colors, ["violet"]);
+  same(codes(d.colors), ["violet"]);
 
   const plain = ctx.calendarDay("2026-10-16", plainDay("2026-10-16"));
   assert.strictEqual(plain.cellName, "");
@@ -306,22 +308,48 @@ test("calendarDay: 색은 그날의 정식 색(병기 포함) — 선택 대체�
   const ninian = cand(obs("d0916-니니안", "니니안(갈로웨이의 주교)", { color: "white" }));
   const ember = cand(obs("t-추계재", "추계재", { color: "violet" }));
   const d = ctx.calendarDay("2026-09-16", resolvedOf("2026-09-16", [ninian, ember], { color: "white", colors: ["violet", "white"] }));
-  same(d.colors, ["violet", "white"]);
+  same(codes(d.colors), ["violet", "white"]);
   const gaudete = ctx.calendarDay("2026-12-13", resolvedOf("2026-12-13", [grid("advent-3-sunday", "대림 3주일")],
     { coord: SUNDAY(3, "B", "advent"), color: "violet", colors: ["violet"], colorAlt: ["rose", "blue"] }));
-  same(gaudete.colors, ["violet"]);
+  same(codes(gaudete.colors), ["violet"]);
   const legacy = ctx.calendarDay("2026-10-16", resolvedOf("2026-10-16", [grid("ordinary-28-weekday-fri", "연중 28주 금요일")],
     { color: "green", colors: [] }));
-  same(legacy.colors, ["green"]);
+  same(codes(legacy.colors), ["green"]);
 });
 
-test("calendarColorsOf: 월간 칸과 날짜 고르기 판이 같이 쓰는 색 — colors 의 복사본, 없으면 color 하나, 엔진이 못 푼 날은 빈 배열", () => {
+test("calendarColorsOf: 월간 칸과 날짜 고르기 판과 목록 줄이 같이 쓰는 색 — colors 그대로, 없으면 color 하나, 엔진이 못 푼 날은 빈 배열", () => {
   const ember = resolvedOf("2026-09-16", [cand(obs("t-추계재", "추계재", { color: "violet" }))], { color: "white", colors: ["violet", "white"] });
-  const colors = ctx.calendarColorsOf(ember);
-  same(colors, ["violet", "white"]);
-  assert.notStrictEqual(colors, ember.colors);   // 복사본이라 엔진의 값을 바꾸지 않는다
-  same(ctx.calendarColorsOf(resolvedOf("2026-10-16", [grid("ordinary-28-weekday-fri", "연중 28주 금요일")], { color: "green", colors: [] })), ["green"]);
+  same(ctx.calendarColorsOf(ember), [{ code: "violet", or: false }, { code: "white", or: false }]);
+  same(ctx.calendarColorsOf(resolvedOf("2026-10-16", [grid("ordinary-28-weekday-fri", "연중 28주 금요일")], { color: "green", colors: [] })), [{ code: "green", or: false }]);
   same(ctx.calendarColorsOf(null), []);
+});
+
+test("calendarColorsOf: 그날 지키는 성인 축일이 둘 이상이고 색이 다르면 성인 색을 모두 더하고 「또는」으로 잇는다(사용자 결정 2026-12-01, known-issues §92)", () => {
+  const valentine = cand(obs("d0214-발렌틴", "발렌틴(로마의 사제, 순교자, 269년)", { color: "red", sanctoral_class: "martyr" }));
+  const cyril = cand(obs("d0214-키릴과-메토디우스", "키릴과 메토디우스", { color: "white", sanctoral_class: "missionary" }));
+  const weekday = grid("ordinary-5-weekday-sat", "연중 5주 토요일");
+  // 2.14 — 엔진의 그날 색은 대표(발렌틴)의 적색 하나다
+  same(ctx.calendarColorsOf(resolvedOf("2026-02-14", [valentine, cyril, weekday], { color: "red", colors: ["red"] })),
+    [{ code: "red", or: false }, { code: "white", or: true }]);
+  // 춘계재와 겹친 해(2035-02-14) — 자색 · 적색 또는 백색
+  const ember = cand(obs("t-춘계재", "춘계재", { color: "violet" }));
+  same(ctx.calendarColorsOf(resolvedOf("2035-02-14", [valentine, cyril, ember, weekday], { color: "red", colors: ["violet", "red"] })),
+    [{ code: "violet", or: false }, { code: "red", or: false }, { code: "white", or: true }]);
+  // 후보 차례가 성인 유형 차례와 달라도 머리(memorialOf)와 같은 차례이고, 그날의 색에 이미 있는 성인 색 뒤의 색은 「또는」이다
+  same(ctx.calendarColorsOf(resolvedOf("2026-02-14", [cyril, valentine, weekday], { color: "white", colors: ["white"] })),
+    [{ code: "white", or: false }, { code: "red", or: true }]);
+  // 성인이 하나뿐인 날(3.1 — 대표는 삼일절, 데이빗 백색)은 더하지 않는다
+  const samil = cand(obs("d0301-삼일절", "삼일절", { color: "green", sanctoral_class: "national" }));
+  const david = cand(obs("d0301-데이빗", "데이빗(메네비아의 주교)", { color: "white", sanctoral_class: "pastor" }));
+  same(ctx.calendarColorsOf(resolvedOf("2027-03-01", [samil, david, weekday], { color: "green", colors: ["green"] })), [{ code: "green", or: false }]);
+  // 색이 같은 성인 둘(6.9 에프렘과 콜룸바), 기념만 하는 성인, 저녁 전례는 더하지 않는다
+  const ephrem = cand(obs("d0609-에프렘", "에프렘", { color: "white", sanctoral_class: "teacher" }));
+  const columba = cand(obs("d0609-콜룸바", "콜룸바", { color: "white", sanctoral_class: "monastic" }));
+  same(ctx.calendarColorsOf(resolvedOf("2026-06-09", [ephrem, columba, weekday], { color: "white", colors: ["white"] })), [{ code: "white", or: false }]);
+  const commemorated = cand(obs("d0214-키릴과-메토디우스", "키릴과 메토디우스", { color: "white", sanctoral_class: "missionary" }), "commemorated");
+  same(ctx.calendarColorsOf(resolvedOf("2026-02-14", [valentine, commemorated, weekday], { color: "red", colors: ["red"] })), [{ code: "red", or: false }]);
+  const evening = cand(obs("d0214-키릴과-메토디우스", "키릴과 메토디우스", { color: "white", sanctoral_class: "missionary" }), "proper", { evening: true });
+  same(ctx.calendarColorsOf(resolvedOf("2026-02-14", [valentine, evening, weekday], { color: "red", colors: ["red"] })), [{ code: "red", or: false }]);
 });
 
 test("calendarDay: 전례년 첫날(대림 1주일 — 엔진 liturgicalYearOf 가 바뀌는 날)에 「나해 시작」, 그 전날 · 다음 주일엔 없다", () => {
@@ -357,6 +385,12 @@ test("dayAriaLabel: 「오늘, 10월 15일 목요일, 아빌라의 데레사, �
     [cand(obs("d0916-니니안", "니니안(주교)", { color: "white" })), cand(obs("t-추계재", "추계재", { color: "violet" }))],
     { color: "white", colors: ["violet", "white"] }));
   assert.strictEqual(ctx.dayAriaLabel(ember, false), "9월 16일 수요일, 니니안, 자색 · 백색");
+  // 성인 색끼리는 「또는」이다(2.14, 사용자 결정 2026-12-01)
+  const both = ctx.calendarDay("2026-02-14", resolvedOf("2026-02-14",
+    [cand(obs("d0214-발렌틴", "발렌틴(순교자)", { color: "red", sanctoral_class: "martyr" })),
+      cand(obs("d0214-키릴과-메토디우스", "키릴과 메토디우스", { color: "white", sanctoral_class: "missionary" }))],
+    { color: "red", colors: ["red"] }));
+  assert.strictEqual(ctx.dayAriaLabel(both, false), "2월 14일 토요일, 발렌틴, 적색 또는 백색");
   const advent1 = ctx.calendarDay("2026-11-29", resolvedOf("2026-11-29", [cand(obs("t-대림1주일", "대림1주일"))],
     { coord: SUNDAY(1, "B", "advent"), color: "violet", colors: ["violet"] }));
   assert.strictEqual(ctx.dayAriaLabel(advent1, false), "11월 29일 일요일, 대림1주, 나해 시작, 자색");
@@ -591,9 +625,17 @@ test("listRowOf: 색은 그날의 색이다 — 함께 적는 색이 둘이면 �
   const both = ctx.listRowOf(headModel("2026-09-16", ember, { colors: ["white"], colorAlt: ["blue"] }), "2026-01-01", "연중 24주");
   same(both.colors.map((c) => [c.code, c.or]), [["violet", false], ["white", false]]);
   assert.ok(both.label.includes("자색 · 백색"), both.label);
-  const either = ctx.listRowOf(headModel("2026-10-15", plainDay("2026-10-15"), { colors: ["red", "white"], colorsOr: true }), "2026-01-01", "연중 28주");
+  // 성인의 색이 다른 날(2.14) — 줄도 그날의 색이고, 춘계재와 겹친 해(2035-02-14)는 자색이 앞에 붙는다(사용자 결정 2026-12-01, known-issues §92)
+  const valentine = cand(obs("d0214-발렌틴", "발렌틴(순교자)", { color: "red", sanctoral_class: "martyr" }));
+  const cyril = cand(obs("d0214-키릴과-메토디우스", "키릴과 메토디우스", { color: "white", sanctoral_class: "missionary" }));
+  const feb14 = resolvedOf("2026-02-14", [valentine, cyril, grid("ordinary-5-weekday-sat", "연중 5주 토요일")], { color: "red", colors: ["red"] });
+  const either = ctx.listRowOf(headModel("2026-02-14", feb14, { colors: ["red", "white"], colorsOr: true }), "2026-01-01", "연중 5주");
   same(either.colors.map((c) => [c.code, c.or]), [["red", false], ["white", true]]);
   assert.ok(either.label.includes("적색 또는 백색"), either.label);
+  const ember14 = resolvedOf("2035-02-14", [valentine, cyril, cand(obs("t-춘계재", "춘계재", { color: "violet" }))], { color: "red", colors: ["violet", "red"] });
+  const three = ctx.listRowOf(headModel("2035-02-14", ember14, { colors: ["red", "white"], colorsOr: true }), "2026-01-01", "사순 1주");
+  same(three.colors.map((c) => [c.code, c.or]), [["violet", false], ["red", false], ["white", true]]);
+  assert.ok(three.label.includes("자색 · 적색 또는 백색"), three.label);
 });
 
 test("listMonthOf: 앞뒤 달은 1일의 줄, 오른쪽 단추는 그 달", () => {
@@ -743,14 +785,14 @@ test("monthStep: 해를 넘어 달을 옮기고, 계산 범위(1583-9999년) 밖
 });
 
 test("pickerDays: 일요일부터 칸에 넣고 다른 달의 날은 비운다. 오늘, 지금 보는 날, 그날의 색을 싣는다", () => {
-  const colorsOf = (date) => (date === "2027-02-10" ? ["violet"] : ["green"]);
+  const colorsOf = (date) => [{ code: date === "2027-02-10" ? "violet" : "green", or: false }];
   const days = ctx.pickerDays(2027, 2, "2026-11-17", "2027-02-10", colorsOf);
   assert.strictEqual(days.title, "2027년 2월");
   // 2027-02-01은 월요일 — 맨 앞 한 칸이 빈다. 28일 + 앞 1칸 = 29칸, 7의 배수로 35칸
   assert.strictEqual(days.cells.length, 35);
   assert.strictEqual(days.cells[0], null);
-  same(days.cells[1], { date: "2027-02-01", day: 1, weekday: 1, colors: ["green"], isToday: false, isCurrent: false });
-  same(days.cells[10], { date: "2027-02-10", day: 10, weekday: 3, colors: ["violet"], isToday: false, isCurrent: true });
+  same(days.cells[1], { date: "2027-02-01", day: 1, weekday: 1, colors: [{ code: "green", or: false }], isToday: false, isCurrent: false });
+  same(days.cells[10], { date: "2027-02-10", day: 10, weekday: 3, colors: [{ code: "violet", or: false }], isToday: false, isCurrent: true });
   assert.ok(days.cells.slice(29).every((c) => c === null));
   same(days.prev, { y: 2027, m: 1 });
   same(days.next, { y: 2027, m: 3 });
@@ -763,11 +805,11 @@ test("pickerDays: 일요일부터 칸에 넣고 다른 달의 날은 비운다. 
 });
 
 test("pickerDays(adjacent): 작은 화면의 달력은 첫 주와 마지막 주의 빈 칸을 앞뒤 달의 날로 채운다(ADR-058 §3, 2026-11-28)", () => {
-  const colorsOf = (date) => (date === "2027-01-31" ? ["white"] : ["green"]);
+  const colorsOf = (date) => [{ code: date === "2027-01-31" ? "white" : "green", or: false }];
   // 2027-02-01은 월요일이고 28일은 일요일 — 앞에 1월 31일, 뒤에 3월 1-6일
   const days = ctx.pickerDays(2027, 2, "2027-01-31", "2027-01-31", colorsOf, true);
   assert.strictEqual(days.cells.length, 35);
-  same(days.cells[0], { date: "2027-01-31", day: 31, weekday: 0, colors: ["white"], isToday: false, isCurrent: false, outside: true });
+  same(days.cells[0], { date: "2027-01-31", day: 31, weekday: 0, colors: [{ code: "white", or: false }], isToday: false, isCurrent: false, outside: true });
   same(days.cells.slice(29).map((c) => [c.date, c.weekday, c.outside]), [
     ["2027-03-01", 1, true], ["2027-03-02", 2, true], ["2027-03-03", 3, true], ["2027-03-04", 4, true], ["2027-03-05", 5, true], ["2027-03-06", 6, true],
   ]);

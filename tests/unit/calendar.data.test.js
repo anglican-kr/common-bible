@@ -57,6 +57,8 @@ const read = (p) => JSON.parse(fs.readFileSync(path.join(LECTIONARY, p), "utf8")
 const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 // vm 이 만든 배열 · 객체는 realm 이 달라 deepStrictEqual 이 프로토타입에서 틀린다 — 양쪽을 정규화한다.
 const same = (a, b, msg) => assert.deepStrictEqual(plain(a), plain(b), msg);
+/** 캘린더 색(`{ code, or }`) 목록의 색 코드. */
+const codes = (colors) => colors.map((c) => c.code);
 
 const TABLES = () => ({
   sanctoral: read("sanctoral.json"), temporal: read("temporal-feasts.json"), periods: read("periods.json"),
@@ -75,21 +77,33 @@ test("2026-09-29 — 칸은 대표 하나(성 미카엘과 모든 천사들), �
   const d = day("2026-09-29");
   assert.strictEqual(d.cellName, "성 미카엘과 모든 천사들");
   same(others(d), ["대한성공회 설립기념일"]);
-  same(d.colors, ["white"]);
+  same(codes(d.colors), ["white"]);
 });
 
 test("사계재 — 2026-09-18 금(격자가 대표)은 칸 「추계재」 자색, 09-16 니니안(축일이 대표)은 자 · 백 병기", { skip: SKIP }, () => {
   const fri = day("2026-09-18");
   assert.strictEqual(fri.cellName, "추계재");
   assert.strictEqual(fri.primary.name, "연중 24주 금요일");
-  same(fri.colors, ["violet"]);
+  same(codes(fri.colors), ["violet"]);
   const wed = day("2026-09-16");
   assert.strictEqual(wed.cellName, "니니안");
   same(others(wed), ["추계재"]);
-  same(wed.colors, ["violet", "white"]);
+  same(codes(wed.colors), ["violet", "white"]);
   // 목록 줄도 그날의 색이다. 전례독서 머리는 고른 독서의 색 하나(백색)이지만 줄은 [자, 백]이다(사용자 결정 2026-12-01)
   same(rowOf("2026-09-16").colors.map((c) => c.code), ["violet", "white"]);
   same(rowOf("2027-09-15").colors.map((c) => c.code), ["violet", "white"]);
+});
+
+test("2.14 발렌틴(적색)과 키릴과 메토디우스(백색) — 칸과 목록 줄은 두 성인의 색 「적색 또는 백색」, 춘계재와 겹친 해는 자색도(사용자 결정 2026-12-01, known-issues §92)", { skip: SKIP }, () => {
+  const pairs = (colors) => colors.map((c) => [c.code, c.or]);
+  same(pairs(day("2026-02-14").colors), [["red", false], ["white", true]]);
+  same(pairs(day("2035-02-14").colors), [["violet", false], ["red", false], ["white", true]]);
+  same(pairs(day("2046-02-14").colors), [["violet", false], ["red", false], ["white", true]]);
+  same(pairs(rowOf("2026-02-14").colors), [["red", false], ["white", true]]);
+  same(pairs(rowOf("2035-02-14").colors), [["violet", false], ["red", false], ["white", true]]);
+  assert.ok(rowOf("2035-02-14").label.includes("자색 · 적색 또는 백색"), rowOf("2035-02-14").label);
+  // 성인이 하나뿐인 3.1(삼일절이 대표, 데이빗)은 그날의 색 하나다
+  same(codes(day("2027-03-01").colors), [resolve("2027-03-01").color]);
 });
 
 test("2027-07-26 — 옮겨 온 야고보가 칸 이름, 줄에 「7월 25일에서 옮겨 옴」 · 기념만 하는 안나와 요아킴은 이름만", { skip: SKIP }, () => {
@@ -97,7 +111,7 @@ test("2027-07-26 — 옮겨 온 야고보가 칸 이름, 줄에 「7월 25일에
   assert.strictEqual(d.cellName, "사도 성 장 야고보");
   assert.strictEqual(d.primary.suffix, " · 7월 25일에서 옮겨 옴");
   same(others(d), ["안나와 요아킴"]);
-  same(d.colors, ["red"]);
+  same(codes(d.colors), ["red"]);
 });
 
 test("선택 봉헌 — 2026-05-17 칸은 「부활7주」, 줄에 「승천대축일 · 5월 14일에서 옮겨 지킬 수 있음」; 08-09 평화통일주일 · 주의 변모", { skip: SKIP }, () => {
@@ -159,7 +173,7 @@ test("저녁 전례 — 평일 12.24 칸은 이름 없이(성탄 밤은 줄에 �
   for (const sat of ["2026-04-04", "2027-03-27", "2042-04-05"]) {
     const d = day(sat);
     assert.strictEqual(d.cellName, "성 토요일", sat);
-    same(d.colors, ["red"], sat);
+    same(codes(d.colors), ["red"], sat);
   }
 });
 
@@ -183,7 +197,7 @@ test("2025 ~ 2027 의 모든 월간 표 — 그달 칸은 링크 · 색이 있�
       assert.strictEqual(cells.length, 42);
       for (const c of cells.filter((x) => x.inMonth)) {
         assert.strictEqual(c.href, c.isToday ? "/calendar/list" : `/calendar/list/${c.date}`, c.date);
-        assert.ok(c.colors.length >= 1 && c.colors.every((k) => ["white", "red", "green", "violet"].includes(k)), `${c.date} ${c.colors}`);
+        assert.ok(c.colors.length >= 1 && c.colors.every((k) => ["white", "red", "green", "violet"].includes(k.code)), `${c.date} ${codes(c.colors)}`);
         if (c.weekday === 0) assert.ok(c.cellName, `${c.date} 주일 칸 이름이 비었다`);
         assert.ok(c.primary, `${c.date} 대표 없음`);
         if (c.cellName.length > longest.length) longest = c.cellName;

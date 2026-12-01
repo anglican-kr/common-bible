@@ -38,7 +38,7 @@ import {
 } from "./views.js";
 import {
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
-  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME,
+  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER,
 } from "./lectionary.js";
 import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
 
@@ -57,13 +57,14 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
  * 이름 하나 — 목록 줄의 이름 줄 원소. `away` 는 그날 지키지 않는 후보(옮겨 감 · 생략)라 흐리게 그린다.
  * @typedef {{ name: string, title: string, suffix: string, away: boolean }} CalendarName
  */
+/** 캘린더의 색 하나(`calendarColorsOf`). `or`이면 앞의 색과 「또는」으로 읽는다(성인의 색이 다른 날). @typedef {{ code: string, or: boolean }} CalendarColor */
 /**
  * 교회력 하루 — 월간 칸과 목록 줄이 같이 쓰는 표시 단위(`calendarDay` 의 반환).
  * @typedef {{
  *   date: string, day: number, weekday: number, href: string | null,
  *   cellName: string, cellTitle: string, cellSuffix: string,
  *   primary: CalendarName | null, others: CalendarName[],
- *   colors: string[], cycle: string | null, yearStart: string | null,
+ *   colors: CalendarColor[], cycle: string | null, yearStart: string | null,
  * }} CalendarDay
  */
 /** 월간 표의 칸 하나. @typedef {CalendarDay & { inMonth: boolean, isToday: boolean, label: string }} CalendarCell */
@@ -100,7 +101,7 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
 /** 전례독서 모델. @typedef {import("./lectionary.js").LectionaryModel} LectionaryModel */
 /**
  * 날짜 고르기의 날 판 칸 하나 — `pickerDays`의 반환. `weekday`는 일요일이 0이다. `outside`는 첫 주와 마지막 주의 빈 칸을 채운 앞뒤 달의 날이다.
- * @typedef {{ date: string, day: number, weekday: number, colors: string[], isToday: boolean, isCurrent: boolean, outside?: boolean }} PickerDay
+ * @typedef {{ date: string, day: number, weekday: number, colors: CalendarColor[], isToday: boolean, isCurrent: boolean, outside?: boolean }} PickerDay
  */
 /** 날 판 — 칸은 일요일부터 7칸씩이고 다른 달의 날은 null이다. 앞뒤 달이 계산 범위 밖이면 null. @typedef {{ y: number, m: number, title: string, cells: (PickerDay | null)[], prev: { y: number, m: number } | null, next: { y: number, m: number } | null }} PickerDays */
 /** 달 판과 해 판의 칸 하나(해 판은 `m`이 0). @typedef {{ y: number, m: number, label: string, isToday: boolean, isCurrent: boolean }} PickerCell */
@@ -185,13 +186,32 @@ function cellLabel(name) {
 
 /**
  * 그날의 정식 색. 사계재 날의 축일이면 자색과 백색을 함께 싣는다. `colors`가 없으면 `color` 하나다. 선택 대체색(장미, 청)은 싣지 않는다(DESIGN.md §2).
- * 월간 칸의 점(`calendarDay`)과 날짜 고르기 판의 점(`pickerColorsOf`)이 같이 쓴다. 엔진이 못 푼 날(null)은 색이 없다.
+ * 그날 지키는 성인 축일이 둘 이상이고 색이 다르면 성인들의 색을 전례독서 머리와 같은 차례(성인 유형 차례, 같으면 후보 차례)로 더하고, 성인 색끼리는 「또는」(`or`)이다. 2.14는 「적색 또는 백색」,
+ * 춘계재와 겹친 해는 「자색 · 적색 또는 백색」이다(사용자 결정 2026-12-01, known-issues §92). 두 성인 가운데 하나만 고를 수 없어 둘 다 고를 수 있는
+ * 색으로 본다. 성인은 전례독서 화면의 기리는 성인과 같이 성인 유형(`MEMORIAL_CLASS_ORDER`)이 있는 월별 축일이다.
+ * 월간 칸의 점(`calendarDay`), 날짜 고르기 판의 점(`pickerColorsOf`), 목록 줄(`listRowOf`)이 같이 쓴다. 엔진이 못 푼 날(null)은 색이 없다.
  * @param {ResolvedDate | null} resolved
- * @returns {string[]}
+ * @returns {CalendarColor[]}
  */
 function calendarColorsOf(resolved) {
   if (!resolved) return [];
-  return Array.isArray(resolved.colors) && resolved.colors.length ? resolved.colors.slice() : (resolved.color ? [resolved.color] : []);
+  const day = Array.isArray(resolved.colors) && resolved.colors.length ? resolved.colors : (resolved.color ? [resolved.color] : []);
+  /** @type {CalendarColor[]} */
+  const colors = day.map((code) => ({ code, or: false }));
+  const saints = resolved.candidates.filter((c) => c.status === "proper" && !c.evening && c.observance.kind === "sanctoral"
+    && typeof c.observance.sanctoral_class === "string" && MEMORIAL_CLASS_ORDER.includes(c.observance.sanctoral_class)
+    && typeof c.observance.color === "string");
+  // Same order as the lectionary header's colorsOr (memorialOf): class rank, then candidate order (sort is stable).
+  const rank = (/** @type {Candidate} */ c) => MEMORIAL_CLASS_ORDER.indexOf(/** @type {string} */ (c.observance.sanctoral_class));
+  const saintColors = [...new Set(saints.slice().sort((a, b) => rank(a) - rank(b)).map((c) => /** @type {string} */ (c.observance.color)))];
+  if (saintColors.length < 2) return colors;
+  for (const code of saintColors) {
+    if (colors.some((c) => c.code === code)) continue;
+    // 「또는」 when a saint colour already precedes it in the list — not by its index among the saint colours,
+    // which would read 「백색 · 적색」 when the first saint colour is already one of the day's colours further on.
+    colors.push({ code, or: colors.some((c) => saintColors.includes(c.code)) });
+  }
+  return colors;
 }
 
 /** 후보 → 줄의 이름 원소. @param {Candidate} c @returns {CalendarName} */
@@ -246,9 +266,9 @@ function calendarDay(date, resolved) {
   };
 }
 
-/** 색 코드 목록 → 「자색 · 백색」. @param {string[]} colors */
+/** 캘린더 색 목록 → 「자색 · 백색」, 성인의 색이 다른 날은 「적색 또는 백색」. @param {CalendarColor[]} colors */
 function colorNames(colors) {
-  return colors.map((c) => COLOR_LABEL[c] || c).join(" · ");
+  return colors.map((c, i) => (i > 0 ? (c.or ? " 또는 " : " · ") : "") + (COLOR_LABEL[c.code] || c.code)).join("");
 }
 
 /**
@@ -524,11 +544,11 @@ function listRowOf(m, today, week, office = null) {
   const { subtitle, feasts, lines } = shown;
   const title = short(shown.title);
   const isToday = date === today;
-  // 색은 그날의 색이다(월간 칸과 같은 `calendarColorsOf`). 사계재 날의 축일이면 자색과 축일 색을 함께 그린다. 전례독서 머리의 색(`m.colors`)은
-  // 고른 독서의 색 하나라 쓰지 않는다(사용자 결정 2026-12-01). 성인의 색이 다른 날의 「또는」과, 처음 화면이 자기 색을 가진 후보인 날(소속교회의
+  // 색은 그날의 색이다(월간 칸과 같은 `calendarColorsOf`). 사계재 날의 축일이면 자색과 축일 색을, 성인의 색이 다른 날은 「적색 또는 백색」을 그린다.
+  // 전례독서 머리의 색(`m.colors`)은 고른 독서의 색 하나라 쓰지 않는다(사용자 결정 2026-12-01). 처음 화면이 자기 색을 가진 후보인 날(소속교회의
   // 축성일은 그날이 평일이어도 백색, `ownColor`)은 머리의 색 그대로다
-  const dayColors = m.colorsOr || m.ownColor ? m.colors : calendarColorsOf(m.resolved);
-  const colorNamesText = dayColors.map((c) => COLOR_LABEL[c] || c).join(m.colorsOr ? " 또는 " : " · ");
+  const dayColors = m.ownColor ? m.colors.map((code) => ({ code, or: false })) : calendarColorsOf(m.resolved);
+  const colorNamesText = colorNames(dayColors);
   const slots = m.slots || [];
   /** @type {ListReading[]} */
   const readings = slots.length
@@ -543,7 +563,7 @@ function listRowOf(m, today, week, office = null) {
     date, day: p.d, weekday: WEEKDAY_KO[weekday], isSunday: weekday === 0, week, href: `/lectionary/${date}`, isToday,
     level,
     title, subtitle, feasts,
-    colors: dayColors.map((c, i) => ({ code: c, name: COLOR_LABEL[c] || c, or: m.colorsOr && i > 0 })),
+    colors: dayColors.map((c) => ({ code: c.code, name: COLOR_LABEL[c.code] || c.code, or: c.or })),
     meta, lines, readings,
     // 보이는 글을 모두 싣는다(WCAG 2.5.3). 색은 막대뿐이라 이름으로 싣는다.
     label: [
@@ -691,7 +711,7 @@ function daysInMonth(y, m) {
  * @param {number} y @param {number} m
  * @param {string} today  "YYYY-MM-DD"
  * @param {string | null} current  지금 보는 날
- * @param {(date: string) => string[]} colorsOf  그날의 색 코드
+ * @param {(date: string) => CalendarColor[]} colorsOf  그날의 색
  * @param {boolean} [adjacent]
  * @returns {PickerDays}
  */
@@ -869,7 +889,7 @@ function setPickerTrigger(trigger, model, view) {
   trigger.setAttribute("aria-label", `${model.title}, ${view === "month" ? "해와 달 고르기" : "날짜 고르기"}`);
 }
 
-/** 그날의 색 코드. 월간 칸의 점과 같은 함수로 정한다(`calendarColorsOf`). 교회력 자료는 캘린더 화면이 이미 받아 두었다. @param {string} date */
+/** 그날의 색. 월간 칸의 점과 같은 함수로 정한다(`calendarColorsOf`). 교회력 자료는 캘린더 화면이 이미 받아 두었다. @param {string} date @returns {CalendarColor[]} */
 function pickerColorsOf(date) {
   if (!isComputableDate(date)) return [];
   try {
@@ -937,7 +957,7 @@ function buildPickerDay(c, m, today, view) {
   a.appendChild(el("span", { className: "cal-picker-num" }, String(c.day)));
   // 전례색은 목록의 날짜 칸처럼 끝이 둥근 짧은 막대다(사용자 결정 2026-11-28)
   const bars = el("span", { className: "cal-picker-bars", "aria-hidden": "true" });
-  for (const color of c.colors) bars.appendChild(el("span", { className: `cal-picker-bar lit-swatch lit-swatch--${color}` }));
+  for (const color of c.colors) bars.appendChild(el("span", { className: `cal-picker-bar lit-swatch lit-swatch--${color.code}` }));
   a.appendChild(bars);
   return a;
 }
@@ -1419,10 +1439,10 @@ function rerenderPickerKeepingFocus() {
   if (i >= 0) focusInPicker(/** @type {HTMLElement | undefined} */ (focusables()[i]) ?? pickerFocusTarget());
 }
 
-/** 색 점 줄 — 장식(aria-hidden). 색 이름은 링크 이름이 싣는다. @param {string[]} colors */
+/** 색 점 줄 — 장식(aria-hidden). 색 이름은 링크 이름이 싣는다. @param {CalendarColor[]} colors */
 function buildDots(colors) {
   const dots = el("span", { className: "cal-dots", "aria-hidden": "true" });
-  for (const c of colors) dots.appendChild(el("span", { className: `cal-dot lit-swatch lit-swatch--${c}` }));
+  for (const c of colors) dots.appendChild(el("span", { className: `cal-dot lit-swatch lit-swatch--${c.code}` }));
   return dots;
 }
 
