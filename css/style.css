@@ -1195,9 +1195,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   padding-left: 0;
   text-indent: 0.5em;
 }
-/* `.rite-head`도 `.lect-section-head`라 `.lect-section-head + .lect-psalm`이 소제목 바로 아래 송가 제목의 위 여백을 없애지 않게 한다 */
-.rite-title,
-.rite-head + .rite-title { margin-top: var(--space-4); }
+.rite-title { margin-top: var(--space-4); }
 .rite-source { font-weight: 400; color: var(--text-tertiary); }
 .rite-section .lect-collects { margin: var(--space-2) 0 0 var(--rite-gutter); }
 /* 예식문 안의 본기도와 끝맺는 말도 "○ 기도합시다."처럼 첫 줄을 반 글자 들여 쓴다. 모든 행의 첫 글자가 같은 자리다(ADR-059 §5).

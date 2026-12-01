@@ -214,9 +214,11 @@ def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
                markRight: m.right, lineLeft: lr.left, mark: [m.width, m.height], circle: [o.width, o.height] }; }""")
     assert abs(facts["markMid"] - facts["lineMid"]) < 2 and facts["markRight"] <= facts["lineLeft"] + 1, facts
     assert facts["mark"] == facts["circle"], facts
-    # 오늘의 시편과 성서독서는 소제목 줄에 그날의 장절을 적는다. 독서는 책의 온 이름이고, 본문 위의 장절 줄은 없다(ADR-059 §5, 사용자 결정 2026-12-01)
+    # 오늘의 시편과 성서독서는 소제목 줄에 그날의 장절을, 독서 후 송가는 송가의 이름과 인쇄된 출처를 적는다. 독서는 책의 온 이름이고, 본문 위의
+    # 장절 줄과 송가의 제목 줄은 없다(ADR-059 §5, 사용자 결정 2026-12-01)
     assert _rite_head_refs(page) == [
-        ["오늘의 시편", "시편 134, 135"], ["성서독서", "에페소인들에게 보낸 편지 1:15-23"], ["성서독서", "루가의 복음서 19:11-27"],
+        ["오늘의 시편", "시편 134, 135"], ["성서독서", "에페소인들에게 보낸 편지 1:15-23"], ["독서 후 송가", "성모 마리아송가 루가 1:46-55"],
+        ["성서독서", "루가의 복음서 19:11-27"], ["독서 후 송가", "시므온송가 루가 2:29-32"],
     ]
     assert page.locator(".rite-section .lect-reading .lect-ref").count() == 0
     # 장절은 감사성찬례 탭의 「제1독서  이사 2:1-5」처럼 소제목과 한 줄에 서고, 작은 회색 글씨다
@@ -225,15 +227,14 @@ def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
       return { sameLine: r.top < t.bottom && t.top < r.bottom, after: r.left > t.right,
                smaller: parseFloat(getComputedStyle(h.querySelector('.lect-ref')).fontSize) < parseFloat(getComputedStyle(h.querySelector('.rite-h')).fontSize) }; }""")
     assert head == {"sameLine": True, "after": True, "smaller": True}, head
-    # 소제목 바로 아래의 송가 제목(독서 후 송가)은 소제목 줄에서 16px 띄운다(`.rite-title`). 소제목 줄이 독서 구역의 머리와 같은 부품이라
-    # 시편 제목의 위 여백을 없애는 규칙(`.lect-section-head + .lect-psalm`)이 송가 제목에도 맞았다(코드 리뷰 2026-12-01)
-    gaps = page.eval_on_selector_all(".rite-section > .rite-head + .rite-title",
-                                     "els => els.map(t => t.getBoundingClientRect().top - t.previousElementSibling.getBoundingClientRect().bottom)")
-    assert len(gaps) == 2 and all(abs(g - 16) < 0.5 for g in gaps), gaps
+    # 송가의 출처는 이름보다 옅은 글씨다(예전 제목 줄의 `.rite-source`와 같다)
+    shades = page.eval_on_selector_all(".rite-head .lect-ref:has(.rite-source)", """els => els.map(r =>
+      [getComputedStyle(r).color, getComputedStyle(r.querySelector('.rite-source')).color])""")
+    assert len(shades) == 2 and all(name != source for name, source in shades), shades
     leads = page.eval_on_selector_all(".rite-line .rite-row", "els => els.map(e => e.textContent).filter(t => /독서는/.test(t))")
     assert leads == ["1독서는 에페소인들에게 보낸 편지의 말씀입니다.", "2독서는 루가의 복음서의 말씀입니다."]
     titles = page.eval_on_selector_all(".rite-title", "els => els.map(e => e.firstChild.textContent)")
-    assert titles == ["은혜로운 빛이여", "성모 마리아송가", "시므온송가"]
+    assert titles == ["은혜로운 빛이여"]
     assert page.locator(".rite-section .lect-reading[data-canticle] .verse").count() > 0
     collect = page.locator(".rite-section .lect-collects")
     assert collect.locator(".lect-collect-text").inner_text().startswith("주 하느님, 비오니, 우리의 마음을 일깨우시어")
@@ -475,20 +476,22 @@ def test_three_morning_readings_and_collect_alternatives(mobile_context):
 def test_heading_ref_names_the_book_in_full_and_joins_alternatives(mobile_context):
     """소제목 줄의 장절(ADR-059 §5, 사용자 결정 2026-12-01). 독서는 표가 적은 줄인 이름 대신 책의 온 이름이고, 「또는」이 있는 칸은 둘을
     「또는」으로 잇는다. 2027-03-28(부활주일) 저녁은 시편과 복음에 「또는」이 있다. 2027-12-20 아침의 「사무상」은 책 목록의 줄인 이름(「1사무」)과
-    달라도 「사무엘상」이다."""
+    달라도 「사무엘상」이다. 독서 후 송가의 출처는 기도서에 인쇄된 대로 줄인 이름이다(「루가 1:46-55」)."""
     page = mobile_context.new_page()
     _open_rite(page, "lectionary/2027-03-28?office=evening&rite=1")
     assert _rite_head_refs(page) == [
         ["오늘의 시편", "시편 113, 114 또는 시편 118"],
         ["성서독서", "이사야 51:9-11"],
+        ["독서 후 송가", "성모 마리아송가 루가 1:46-55"],
         ["성서독서", "루가의 복음서 24:13-35 또는 요한의 복음서 20:19-23"],
+        ["독서 후 송가", "시므온송가 루가 2:29-32"],
     ]
     # 「또는」 뒤의 칸도 알리는 말로 시작하고, 본문 위에 장절 줄이 없다
     leads = page.eval_on_selector_all(".rite-line .rite-row", "els => els.map(e => e.textContent).filter(t => /독서는/.test(t))")
     assert leads == ["1독서는 이사야의 말씀입니다.", "2독서는 루가의 복음서의 말씀입니다.", "2독서는 요한의 복음서의 말씀입니다."]
     assert page.locator(".rite-section .lect-reading .lect-ref").count() == 0
     _open_rite(page, "lectionary/2027-12-20?office=morning&rite=1")
-    assert _rite_head_refs(page) == [["오늘의 시편", "시편 66, 67"], ["성서독서", "사무엘상 2:1-10"]]
+    assert _rite_head_refs(page) == [["오늘의 시편", "시편 66, 67"], ["성서독서", "사무엘상 2:1-10"], ["독서 후 송가", "즈가리야송가 루가 1:68-79"]]
 
 
 def test_copy_across_psalms_keeps_each_gloria_after_its_psalm(desktop_context):
@@ -637,10 +640,10 @@ CANTICLES_KEY = "bible-office-canticles"
 
 
 def _canticles(page):
-    """독서 후 송가 자리의 송가 이름, 차례대로."""
+    """독서 후 송가 자리의 송가 이름, 차례대로. 이름은 소제목 줄에 있다(ADR-059 §5)."""
     return page.eval_on_selector_all(
-        ".rite-section", "els => els.filter(s => s.querySelector(':scope > .rite-head > .rite-h')?.textContent === '독서 후 송가')"
-        ".map(s => s.querySelector('.rite-title')?.firstChild?.textContent)")   # 제목 뒤의 출처(span)는 빼고
+        ".rite-section > .rite-head", "els => els.filter(h => h.querySelector('.rite-h').textContent === '독서 후 송가')"
+        ".map(h => h.querySelector('.lect-ref')?.firstChild?.textContent)")   # 이름 뒤의 출처(span)는 빼고
 
 
 def test_weekly_canticles_follow_the_schedule(mobile_context):

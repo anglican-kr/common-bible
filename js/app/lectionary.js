@@ -2657,8 +2657,9 @@ function riteSlots(blocks) {
 
 /**
  * 예식문 전체(ADR-059 §3, §5). 조각(`buildRite`)을 차례대로 그린다. 소제목마다 구역 하나이고, 시편과 독서와 송가의 본문은 독서 탭과 같은 방식으로
- * 그린다(`buildReadingSection`의 `bare`). 오늘의 시편과 성서독서는 소제목 줄에 그날의 장절을 적는다(`riteHeadRef`). 오늘의 시편은 한 편마다 영광송을
- * 붙이고, 독서마다 그 앞에 독서를 알리는 말을 둔다. 본기도는 감사성찬례 탭과 같은 부품이고(`buildCollects`), 찾지 못하면 안내를 보인다.
+ * 그린다(`buildReadingSection`의 `bare`). 오늘의 시편과 성서독서는 소제목 줄에 그날의 장절을, 독서 후 송가는 송가의 이름과 출처를 적는다(`riteHeadRef`,
+ * 소제목 바로 뒤의 `title`). 오늘의 시편은 한 편마다 영광송을 붙이고, 독서마다 그 앞에 독서를 알리는 말을 둔다. 본기도는 감사성찬례 탭과 같은
+ * 부품이고(`buildCollects`), 찾지 못하면 안내를 보인다.
  * 고르는 시편의 칩(`choice`)은 감사성찬례 탭의 독서 목록을 접었을 때 남는 이름 칩과 같은 부품이다(ADR-059 §3).
  * @param {RiteBlock[]} blocks @param {Map<string, BibleChapter | null>} chapters
  * @param {LectionaryModel | null} collects  본기도를 찾은 모델. 대체안 번호의 주소는 이 탭의 주소다
@@ -2693,6 +2694,12 @@ function buildRiteBody(blocks, chapters, collects, choiceHref) {
       add(el("p", { className: "rite-rubric" }, b.text));
     } else if (b.kind === "line") {
       add(buildRiteLine(b));
+    } else if (b.kind === "title" && head && section && section.lastElementChild === head) {
+      // 소제목 바로 뒤의 송가(독서 후 송가)는 소제목 줄에 이름과 기도서에 인쇄된 출처를 적는다(「독서 후 송가  즈가리야송가 루가 1:68-79」.
+      // ADR-059 §5, 사용자 결정 2026-12-01). 출처는 성서독서와 달리 인쇄된 대로 줄인 이름이다
+      const ref = el("span", { className: "lect-ref" }, b.text);
+      if (b.source) ref.append(" ", el("span", { className: "rite-source" }, b.source));
+      head.appendChild(ref);
     } else if (b.kind === "title") {
       const title = el("h4", { className: "lect-psalm rite-title" }, b.text);
       if (b.source) title.appendChild(el("span", { className: "rite-source" }, b.source));

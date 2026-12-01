@@ -444,7 +444,7 @@ test("요일별 송가: 2026-2028년의 모든 날에 아침과 저녁의 송가
 });
 
 test("예식문: 2026-2028년의 모든 날에 아침과 저녁의 예식문이 시편 칸과 본기도의 자리를 낸다", { skip: SKIP }, () => {
-  const { office } = load();
+  const { office, resolve } = load();
   let days = 0;
   for (let d = "2026-01-01"; d <= "2028-12-31"; d = ctx.addDays(d, 1)) {
     const day = office(d);
@@ -470,6 +470,15 @@ test("예식문: 2026-2028년의 모든 날에 아침과 저녁의 예식문이 
       }
       // 고르는 묶음은 아침기도의 초대 시편 하나다. 묶음이 더 생기면 주소의 `invitatory`를 어느 묶음에 쓸지 다시 정한다(ADR-059 §3)
       assert.ok(count("choice") <= (tab === "morning" ? 1 : 0), `${d} ${tab} 고르는 묶음`);
+      // 소제목 바로 뒤의 송가 제목은 화면이 소제목 줄에 적는다(lectionary.js `buildRiteBody`, ADR-059 §5, 사용자 결정 2026-12-01). 그 자리는
+      // 독서 후 송가뿐이고, 독서 후 송가는 늘 송가 제목으로 시작한다. 요일별 송가를 켠 예식문도 같다
+      const canticleSection = rite(tab).sections.find((s) => s.fill === "canticles").title;
+      const weekly = ctx.buildRite(rite(tab), day[tab], d, null, ctx.riteCanticlesOf(rites, tab, d, day[tab], resolve));
+      for (const variant of [blocks, weekly]) {
+        variant.forEach((b, i) => {
+          if (b.kind === "section") assert.strictEqual(variant[i + 1]?.kind === "title", b.title === canticleSection, `${d} ${tab} ${b.title}`);
+        });
+      }
     }
     days++;
   }
