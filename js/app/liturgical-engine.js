@@ -2360,11 +2360,13 @@ function altList(v) {
 }
 
 /**
- * 전례독서 화면 머리의 색(ADR-038 §3 · 설계서 R-6.4-color-order) — **고른 본문의 색을 따른다**(사용자 결정 2026-10-12,
- * pitfalls §21): 고른 후보가 자기 색을 가진 **비격자** 후보이고 그 색이 그날의 대표색과 다르면 그 색 하나
- * (사계재 자 · 성 토요일 저녁의 부활밤 백 · 생략된 성인). 그 밖은 그날의 `colors`(병기) + `colorAlt`
- * 그대로 — 지정 전례일이나 색이 같은 후보를 누르면 사계재 날의 [자, 백] 병기가 남는다. 격자 후보는 자기
- * 색이 아니라 절기 바탕색을 들고 있어 제외. 「재일 독서를 읽을 때만 자색, 어차피 선택 독서」(2026-09-17)의 일반화.
+ * 전례독서 화면 머리의 색(ADR-038 §3 · 설계서 R-6.4-color-order) — **고른 본문의 색 하나를 따른다**(사용자 결정 2026-10-12,
+ * pitfalls §21, 2026-12-01): 고른 후보가 자기 색을 가진 **비격자** 후보이고 그 색이 그날의 대표색과 다르면 그 색 하나
+ * (사계재 자 · 성 토요일 저녁의 부활밤 백 · 생략된 성인). 그 밖은 그날의 대표색 `color` 하나 + `colorAlt` —
+ * 사계재 날에 추석이나 성인을 고르거나 평일을 고르면 축일 색 하나다. 함께 적는 색(`colors`, 사계재 날 축일의 [자, 백])은 고르기 전의
+ * 그날을 보이는 캘린더만 그린다(사용자 결정 2026-12-01 — 그전에는 머리도 [자, 백]이라 추석을 골라도 자색이 함께 보였다).
+ * 대체색(장미 · 청)은 원래 색과 함께 남는다. 격자 후보는 자기 색이 아니라 절기 바탕색을 들고 있어 제외.
+ * 「재일 독서를 읽을 때만 자색, 어차피 선택 독서」(2026-09-17)의 일반화.
  * 화면이 만든 후보(소속교회의 축성일)는 엔진이 그날 색을 계산할 때 넣지 않았으므로 색이 같아도 자기 색 하나다. 그날 함께 적는 색(사계재의
  * 자색)이나 대체색(성모 축일의 청색)을 받지 않는다(ADR-041 §6, PR #542 리뷰). 전례독서 화면과 검색 결과의 색 점(지키는 날의 표)이 함께
  * 쓴다(ADR-044 §1, 코드 리뷰 2026-11-16).
@@ -2377,9 +2379,7 @@ function headerColors(resolved, selected) {
     && (obs.color !== resolved.color || !resolved.candidates.includes(selected))) {
     return { colors: [obs.color], colorAlt: altList(obs.color_alt), ownColor: true };
   }
-  const colors = Array.isArray(resolved.colors) && resolved.colors.length ? resolved.colors.slice()
-    : (resolved.color ? [resolved.color] : []);
-  return { colors, colorAlt: altList(resolved.colorAlt), ownColor: false };
+  return { colors: resolved.color ? [resolved.color] : [], colorAlt: altList(resolved.colorAlt), ownColor: false };
 }
 
 /**

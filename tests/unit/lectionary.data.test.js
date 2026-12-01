@@ -332,11 +332,11 @@ test("A3 2026-04-05 부활대축일 — 본기도 대체안 셋이 세그먼트,
   assert.strictEqual(third.collectIndex, 2);
 });
 
-test("A3 2026-09-16 니니안 ∧ 추계재 — 초기 독서는 격자(미결25), 색 [자, 백], 추계재를 고르면 [자]와 세트 둘", { skip: SKIP }, () => {
+test("A3 2026-09-16 니니안 ∧ 추계재 — 초기 독서는 격자(미결25), 색은 니니안의 백색 하나, 추계재를 고르면 자색 하나와 세트 둘(사용자 결정 2026-12-01)", { skip: SKIP }, () => {
   const m = model("2026-09-16");
   assert.strictEqual(id(m.resolved.official), "d0916-니니안");
   assert.strictEqual(id(m.selected), "grid:ordinary-24-weekday-wed");
-  same(plain(m.colors), ["violet", "white"]);
+  same(plain(m.colors), ["white"]);
   assert.strictEqual(m.group.common, null);
   assert.strictEqual(m.collects.length, 1);   // 격자(연중 24주간) 본기도
   same(m.memorialCollects.map((c) => c.common), ["missionary"]);   // 그 뒤에 니니안(선교사 공통) 본기도(2026-11-03)
@@ -351,7 +351,22 @@ test("A3 2026-09-16 니니안 ∧ 추계재 — 초기 독서는 격자(미결25
   assert.ok(!m.choices.some((c) => id(c.candidate) === "d0916-니니안"));
   const saint = model("2026-09-16", { obs: "d0916-니니안" });
   assert.strictEqual(id(saint.selected), "grid:ordinary-24-weekday-wed");
-  same(plain(saint.colors), ["violet", "white"]);
+  same(plain(saint.colors), ["white"]);
+});
+
+test("A3 사계재 날의 축일 — 머리 색은 고른 독서의 색 하나다. 축일은 축일 색, 사계재는 자색, 평일은 그날 대표색(사용자 결정 2026-12-01)", { skip: SKIP }, () => {
+  // 2027-09-15 추석 명절 ∧ 추계재 수요일 — 그전에는 추석을 골라도 「자색 · 백색」이었다
+  const chuseok = model("2027-09-15");
+  assert.strictEqual(id(chuseok.selected), "lunar815-추석-명절");
+  same([plain(chuseok.colors), plain(chuseok.colorAlt)], [["white"], []]);
+  same(plain(model("2027-09-15", { obs: "t-추계재" }).colors), ["violet"]);
+  same(plain(model("2027-09-15", { obs: "grid:ordinary-24-weekday-wed" }).colors), ["white"]);
+  // 2029-09-21 사도 성 마태오 ∧ 추계재 금요일 — 적색 하나
+  same(plain(model("2029-09-21").colors), ["red"]);
+  // 2034-05-31 성모 방문 ∧ 하계재 수요일 — 백색 하나와 대체 청색(대체색은 원래 색과 함께 보인다)
+  const visitation = model("2034-05-31");
+  same([plain(visitation.colors), plain(visitation.colorAlt)], [["white"], ["blue"]]);
+  same([plain(model("2034-05-31", { obs: "t-하계재" }).colors), plain(model("2034-05-31", { obs: "t-하계재" }).colorAlt)], [["violet"], []]);
 });
 
 test("A3 2026-08-09 연중 19주일 — 트랙 토글, 평화통일주일은 전례독서 목록이 아니라 이름 줄(사용자 결정 2026-11-04)", { skip: SKIP }, () => {

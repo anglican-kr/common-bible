@@ -799,25 +799,30 @@ const transfig = (status = "proper", extra = {}) => cand(obs("d0806-주의-변�
   rank: "major_feast", precedence: 3, color: "white", transferable: true, transfer_to: "nearby_sunday",
 }), status, extra);
 
-test("headerColors: 기본은 그날의 colors(병기) + colorAlt(3형 → 배열)", () => {
+test("headerColors: 기본은 그날의 대표색 하나 + colorAlt(3형 → 배열) — 함께 적는 색(colors)은 싣지 않는다(사용자 결정 2026-12-01)", () => {
   const grid = cand(obs("grid:advent-3-sunday", "대림 3주일"));
   const r = resolvedOf("2026-12-13", [grid], grid, { color: "violet", colors: ["violet"], colorAlt: ["rose", "blue"] });
   same(plain(ctx.headerColors(r, grid)), { colors: ["violet"], colorAlt: ["rose", "blue"], ownColor: false });
   const r2 = resolvedOf("2026-12-08", [grid], grid, { color: "violet", colors: ["violet"], colorAlt: "blue" });
   same(plain(ctx.headerColors(r2, grid).colorAlt), ["blue"]);
   same(plain(ctx.headerColors(resolvedOf("2026-08-13", [grid], grid, { colors: [], color: "green" }), null).colors), ["green"]);
+  // 사계재 날에 성모 방문(백, 대체색 청)이 대표인 날(2034-05-31) — 백색 하나와 대체 청색. 사계재의 자색은 싣지 않는다
+  const r3 = resolvedOf("2034-05-31", [grid], grid, { color: "white", colors: ["violet", "white"], colorAlt: "blue" });
+  same(plain(ctx.headerColors(r3, grid)), { colors: ["white"], colorAlt: ["blue"], ownColor: false });
+  same(plain(ctx.headerColors(r3, null).colors), ["white"]);
 });
 
-test("headerColors: 고른 본문의 색 — 그날 대표색과 다른 비격자 후보면 그 색 하나(사계재 자 · 부활밤 백), 같으면 그날 병기 그대로", () => {
+test("headerColors: 고른 본문의 색 하나 — 그날 대표색과 다른 비격자 후보면 그 색(사계재 자 · 부활밤 백), 그 밖은 그날 대표색(사용자 결정 2026-12-01)", () => {
   const saint = cand(obs("d0916-니니안", "니니안", { color: "white" }));
   const ember = cand(obs("t-추계재", "추계재", { color: "violet", penitential: true }));
   const grid = cand(obs("grid:ordinary-24-weekday-wed", "연중 24주 수요일", { color: "green" }));
   const r = resolvedOf("2026-09-16", [saint, ember, grid], saint, { color: "white", colors: ["violet", "white"] });
   same(plain(ctx.headerColors(r, ember)), { colors: ["violet"], colorAlt: [], ownColor: true });
-  // 격자를 골라도 그날 색 그대로(격자는 절기 바탕색을 들고 있을 뿐이다) — 미결25 의 초기 선택이 색을 바꾸지 않는다.
-  same(plain(ctx.headerColors(r, grid).colors), ["violet", "white"]);
-  // 지정 전례일(색이 그날 대표색과 같다)을 고르면 그날 색(병기 포함).
-  same(plain(ctx.headerColors(r, saint)), { colors: ["violet", "white"], colorAlt: [], ownColor: false });
+  // 격자를 고르면 그날 대표색 하나(격자는 절기 바탕색을 들고 있을 뿐이다) — 미결25 의 초기 선택이 색을 바꾸지 않는다.
+  // 사계재의 자색은 사계재를 고를 때만 보인다(사용자 결정 2026-12-01 — 그전에는 [자, 백]을 함께 보였다).
+  same(plain(ctx.headerColors(r, grid).colors), ["white"]);
+  // 지정 전례일(색이 그날 대표색과 같다)을 고르면 그 색 하나.
+  same(plain(ctx.headerColors(r, saint)), { colors: ["white"], colorAlt: [], ownColor: false });
   // 성 토요일(사용자 결정 2026-10-12 · 10-15): 대표는 성 토요일 행(홍)이고 부활밤은 후보 끝의 저녁 전례(R-6.1-evening) —
   // 부활밤 전례독서 목록을 고르면 백, 성 토요일 후보면 그날 색 홍.
   const vigil = cand(obs("t-부활밤", "부활밤", { color: "white", precedence: 1 }), "proper", { evening: true });
@@ -978,12 +983,12 @@ function emberDay() {
   return { r, groupsOf, entries, saint, ember, grid };
 }
 
-test("buildLectionaryModel: 사계재 날 — 초기 선택은 격자, 색은 병기, 전례독서 목록 둘(공통 독서만 있는 성인은 감춤), 본기도는 격자 다음에 성인", () => {
+test("buildLectionaryModel: 사계재 날 — 초기 선택은 격자, 색은 그날 대표색(성인의 백색) 하나, 전례독서 목록 둘(공통 독서만 있는 성인은 감춤), 본기도는 격자 다음에 성인", () => {
   const { r, groupsOf, entries, grid } = emberDay();
   const m = ctx.buildLectionaryModel(r, { obs: null, track: null, set: null, collect: null }, groupsOf, entries, null);
   assert.strictEqual(m.selected, grid);
   assert.strictEqual(m.initial, grid);
-  same(plain(m.colors), ["violet", "white"]);
+  same(plain(m.colors), ["white"]);
   assert.strictEqual(m.ownColor, false);
   // 니니안은 공통 독서만 있어 당분간 전례독서 목록을 감춘다(HIDE_COMMON_READINGS, 사용자 결정 2026-11-03)
   same(m.choices.map((c) => [c.name, c.active]), [["성직자의 성소를 위한 추계재", false], ["연중 24주 수요일", true]]);   // 표의 이름이 아니라 본문의 제목(사용자 결정 2026-11-05)
@@ -1238,9 +1243,9 @@ test("buildLectionaryModel: 축성일 화면의 머리 색은 축성일의 백�
   const r = resolvedOf("2025-09-19", [grid], grid, { color: "white", colors: ["violet", "white"], colorAlt: "blue" });
   const m = dedicationModelOf(r, { "grid:ordinary-24-weekday-fri": [group("g", FOUR)] }, MINE);
   same([m.dayName, m.colors, m.colorAlt, m.ownColor], ["강릉성당 축성일", ["white"], [], true]);
-  // 평일 줄을 고르면 그날 색 그대로다
+  // 평일 줄을 고르면 그날 대표색 하나다(사용자 결정 2026-12-01)
   const w = dedicationModelOf(r, { "grid:ordinary-24-weekday-fri": [group("g", FOUR)] }, MINE, { obs: grid.observance.id });
-  same([w.colors, w.ownColor], [["violet", "white"], false]);
+  same([w.colors, w.colorAlt, w.ownColor], [["white"], ["blue"], false]);
 });
 
 test("buildLectionaryModel: 축성일이 먼저 열려도 그날의 기본 독서는 감추지 않는다 — 공통 독서뿐인 지정 전례일이 기본 독서인 날(PR #542 리뷰)", () => {

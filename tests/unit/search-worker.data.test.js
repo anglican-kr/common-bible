@@ -621,8 +621,8 @@ test("지키는 날의 표: 성탄 평일의 화면 이름은 이번 전례년�
 test("지키는 날의 표: 색은 그 전례일을 고른 전례독서 화면 머리의 색이다. 사계재의 평일은 절기 바탕색이 아니라 그날의 색(코드 리뷰 2026-11-16)", { skip: !haveData }, () => {
   const table = keptTable();
   const on = (id, date) => Array.from(table.byId.get(id).find((d) => d.date === date).colors);
-  // 2026-09-16은 추계재 수요일이고 니니안의 날이다. 연중24주 수요일(격자)을 고른 머리는 그날의 색(자색, 백색)이다
-  assert.deepStrictEqual(on("ordinary-24-wed-II-t1-s1", "2026-09-16"), ["violet", "white"]);
+  // 2026-09-16은 추계재 수요일이고 니니안의 날이다. 연중24주 수요일(격자)을 고른 머리는 그날의 대표색(니니안의 백색) 하나다(사용자 결정 2026-12-01)
+  assert.deepStrictEqual(on("ordinary-24-wed-II-t1-s1", "2026-09-16"), ["white"]);
   // 추계재 금요일(2026-09-18)은 자색 하나다. 고치기 전에는 둘 다 녹색이었다
   assert.deepStrictEqual(on("ordinary-24-fri-II-t1-s1", "2026-09-18"), ["violet"]);
 });
