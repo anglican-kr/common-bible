@@ -113,7 +113,7 @@ def test_a11y_lectionary_switcher(browser):
 
 
 def test_a11y_lectionary_office_tab(browser):
-    """전례독서의 아침기도 탭(탭 줄 · 시편마다의 제목 · 「생략할 수 있음」 · 〔 〕 안내, ADR-060 §1) — critical/serious 위반 0건."""
+    """전례독서의 아침기도 탭(탭 줄 · 시편마다의 제목 · 「생략할 수 있음」 · 〔 〕 안내 · 「또는」의 칩, ADR-060 §1) — critical/serious 위반 0건."""
     for path in ("lectionary/2026-11-26?office=morning", "lectionary/2026-12-05?office=morning", "lectionary/2027-02-18?office=evening"):
         ctx, page = _open(browser, path)
         try:
@@ -126,9 +126,10 @@ def test_a11y_lectionary_office_tab(browser):
 
 
 def test_a11y_lectionary_office_rite(browser):
-    """아침기도와 저녁기도의 예식문(인도자와 회중의 단락, 붉은 안내, 초대 시편 칩, 시편마다의 영광송, 본기도, ⓘ 안내, ADR-059) — critical/serious 위반 0건."""
+    """아침기도와 저녁기도의 예식문(인도자와 회중의 단락, 붉은 안내, 초대 시편 칩, 「또는」의 칩 둘, 시편마다의 영광송, 본기도, ⓘ 안내, ADR-059)
+    — critical/serious 위반 0건."""
     for path in ("lectionary/2026-11-26?office=evening&rite=1", "lectionary/2026-11-26?office=morning&rite=1&invitatory=2",
-                 "lectionary/2026-04-20?office=morning&rite=1"):
+                 "lectionary/2026-04-20?office=morning&rite=1", "lectionary/2027-03-28?office=evening&rite=1&gospel=2"):
         ctx, page = _open(browser, path)
         try:
             page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)

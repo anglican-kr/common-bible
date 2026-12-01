@@ -473,25 +473,52 @@ def test_three_morning_readings_and_collect_alternatives(mobile_context):
     assert _tabs(page)[1] == "/lectionary/2026-12-24?office=morning&rite=1&collect=2"
 
 
-def test_heading_ref_names_the_book_in_full_and_joins_alternatives(mobile_context):
-    """소제목 줄의 장절(ADR-059 §5, 사용자 결정 2026-12-01). 독서는 표가 적은 줄인 이름 대신 책의 온 이름이고, 「또는」이 있는 칸은 둘을
-    「또는」으로 잇는다. 2027-03-28(부활주일) 저녁은 시편과 복음에 「또는」이 있다. 2027-12-20 아침의 「사무상」은 책 목록의 줄인 이름(「1사무」)과
-    달라도 「사무엘상」이다. 독서 후 송가의 출처는 기도서에 인쇄된 대로 줄인 이름이다(「루가 1:46-55」)."""
+def test_heading_ref_names_the_book_in_full(mobile_context):
+    """소제목 줄의 장절(ADR-059 §5, 사용자 결정 2026-12-01). 독서는 표가 적은 줄인 이름 대신 책의 온 이름이다. 2027-12-20 아침의 「사무상」은
+    책 목록의 줄인 이름(「1사무」)과 달라도 「사무엘상」이다. 독서 후 송가의 출처는 기도서에 인쇄된 대로 줄인 이름이다(「루가 1:68-79」)."""
     page = mobile_context.new_page()
-    _open_rite(page, "lectionary/2027-03-28?office=evening&rite=1")
-    assert _rite_head_refs(page) == [
-        ["오늘의 시편", "시편 113, 114 또는 시편 118"],
-        ["성서독서", "이사야 51:9-11"],
-        ["독서 후 송가", "성모 마리아송가 루가 1:46-55"],
-        ["성서독서", "루가의 복음서 24:13-35 또는 요한의 복음서 20:19-23"],
-        ["독서 후 송가", "시므온송가 루가 2:29-32"],
-    ]
-    # 「또는」 뒤의 칸도 알리는 말로 시작하고, 본문 위에 장절 줄이 없다
-    leads = page.eval_on_selector_all(".rite-line .rite-row", "els => els.map(e => e.textContent).filter(t => /독서는/.test(t))")
-    assert leads == ["1독서는 이사야의 말씀입니다.", "2독서는 루가의 복음서의 말씀입니다.", "2독서는 요한의 복음서의 말씀입니다."]
-    assert page.locator(".rite-section .lect-reading .lect-ref").count() == 0
     _open_rite(page, "lectionary/2027-12-20?office=morning&rite=1")
     assert _rite_head_refs(page) == [["오늘의 시편", "시편 66, 67"], ["성서독서", "사무엘상 2:1-10"], ["독서 후 송가", "즈가리야송가 루가 1:68-79"]]
+
+
+def test_alternatives_are_picked_with_chips_under_the_heading(mobile_context):
+    """「또는」이 있는 칸은 소제목 아래의 칩으로 하나를 고른다(ADR-059 §3, ADR-060 §1, 사용자 결정 2026-12-01). 그 칸의 소제목 줄에는 장절이
+    없고, 칩의 글자는 소제목 줄의 장절처럼 독서는 책의 온 이름이다. 칩은 독서를 알리는 말 앞에 있다. 칩을 누르면 주소에 고른 차례가 적히고 보던
+    자리에서 본문만 바뀐다. 칸마다 따로 고르고, 다른 칩과 본기도 번호의 주소가 고른 것을 이어 간다. 2027-03-28(부활주일) 저녁은 시편과 복음에
+    「또는」이 있다."""
+    page = mobile_context.new_page()
+    here = "/lectionary/2027-03-28?office=evening&rite=1"
+    _open_rite(page, here[1:])
+    assert _rite_head_refs(page) == [
+        ["성서독서", "이사야 51:9-11"], ["독서 후 송가", "성모 마리아송가 루가 1:46-55"], ["독서 후 송가", "시므온송가 루가 2:29-32"],
+    ]
+    chips = page.eval_on_selector_all(".rite-section > .rite-head + .office-choice", """els => els.map(n => [
+      n.previousElementSibling.querySelector('.rite-h').textContent, n.getAttribute('aria-label'),
+      [...n.querySelectorAll('.lect-collect-num')].map(a => [a.textContent, a.getAttribute('href')])])""")
+    assert chips == [
+        ["오늘의 시편", "성시", [["시편 113, 114", here], ["시편 118", f"{here}&psalm=2"]]],
+        ["성서독서", "복음", [["루가의 복음서 24:13-35", here], ["요한의 복음서 20:19-23", f"{here}&gospel=2"]]],
+    ], chips
+    gospel = page.locator(".rite-section").filter(has=page.locator(".office-choice[aria-label='복음']"))
+    assert gospel.locator(".office-choice + .rite-line .rite-row").inner_text() == "2독서는 루가의 복음서의 말씀입니다."
+    assert page.locator(".lect-or").count() == 0
+    assert page.locator(".rite-section .lect-reading .lect-ref").count() == 0
+    # 복음의 칩이 화면 가운데쯤 오게 내려 두고 누른다
+    page.evaluate("""() => scrollTo({ top: scrollY + document.querySelector('.office-choice[aria-label=복음]').getBoundingClientRect().top - 300,
+                                       behavior: 'instant' })""")
+    before = page.evaluate("() => scrollY")
+    assert before > 0
+    gospel.locator(".lect-collect-num").nth(1).click()
+    page.wait_for_url(f"{BASE}{here}&gospel=2")
+    page.wait_for_function("""() => [...document.querySelectorAll('.rite-line .rite-row')].some((r) => r.textContent === '2독서는 요한의 복음서의 말씀입니다.')""")
+    assert abs(page.evaluate("() => scrollY") - before) < 2
+    assert page.evaluate("() => document.activeElement && document.activeElement.dataset.focusKey") == "pick-gospel:2"
+    # 시편의 칩과 본기도 번호의 주소는 고른 복음을 이어 간다
+    assert page.locator(".office-choice[aria-label='성시'] .lect-collect-num").evaluate_all(
+        "els => els.map(a => a.getAttribute('href'))") == [f"{here}&gospel=2", f"{here}&psalm=2&gospel=2"]
+    collect_links = page.locator(".rite-section .lect-collects .lect-collect-num").evaluate_all("els => els.map(a => a.getAttribute('href'))")
+    assert all("gospel=2" in h for h in collect_links), collect_links
+    assert "gospel" not in page.get_attribute(".lect-datenav-btn[data-focus-key=next]", "href")
 
 
 def test_copy_across_psalms_keeps_each_gloria_after_its_psalm(desktop_context):

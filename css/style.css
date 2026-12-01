@@ -994,15 +994,6 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-weight: 400;
   color: var(--text-tertiary);
 }
-/* 「또는」: 기도서 표가 둘을 함께 적은 칸은 둘 다 싣고 그 사이에 적는다. 뒤의 칸에 붙여 둔다. */
-.lect-or {
-  margin: var(--space-8) 0 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  font-size: var(--font-sm);
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.lect-or + .lect-section { margin-top: var(--space-2); }
 
 /* ── 성무일과 예식문(ADR-059) ──
    소제목마다 구역 하나다. 안의 시편, 독서, 송가는 독서 탭과 같은 부품이라 그 구역의 위아래 여백만 줄인다. */
@@ -1119,8 +1110,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 .rite-section { margin: var(--space-8) 0; }
 /* 예식문의 앞 칸: 인쇄된 기호(○, ⦿, ●), 부활송가의 절 번호, 시편과 송가 본문의 절 번호가 선다 */
 :root { --rite-gutter: 1.6rem; }
-.rite-section .lect-section,
-.rite-section .lect-or { margin: var(--space-2) 0; }
+.rite-section .lect-section { margin: var(--space-2) 0; }
 /* 소제목 줄(`.rite-head`)은 독서 구역의 머리(`.lect-section-head`)와 같은 모양이다. 오늘의 시편과 성서독서는 소제목 옆에 그날의 장절을 적고
    본문 위에는 장절 줄을 두지 않는다(ADR-059 §5, 사용자 결정 2026-12-01). 그래서 시편이 여럿일 때의 시편 제목이 구역의 첫 줄이 된다 */
 .rite-section .lect-reading > .lect-psalm:first-child { margin-top: 0; }
@@ -1274,6 +1264,9 @@ body.cites-shown .rite-section .cite-chip--poetry { padding-left: var(--rite-gut
   word-break: keep-all;
 }
 .lect-cards-pills .lect-collect-num.active .lect-collect-num-mark { border-color: var(--accent); }
+/* 성무일과 탭의 「또는」 칩(ADR-060 §1). 칸의 이름 아래 줄이라, 제목 줄 안의 칩처럼 위아래를 줄이면 아래의 본문이 칩에 붙는다 */
+.lect-reading > .office-choice { margin-bottom: var(--space-2); }
+.lect-reading > .office-choice + .lect-psalm { margin-top: 0; }
 /* 접기 단추 — 칸은 44px이고, 음수 여백으로 제목 줄 높이를 늘리지 않는다. 꺾쇠는 전례독서 목록의 ›와 같은 약화 글리프다. */
 .lect-cards-fold {
   display: inline-flex;

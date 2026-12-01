@@ -5,7 +5,7 @@
 
   ① 탭 줄 — 상단 바의 둘째 줄, 고른 탭, 주소, 뒤로 가기, 스크롤해도 보임, 다른 화면에서는 없음
   ② 탭의 본문 — 아침은 시편과 구약, 저녁은 시편과 서신과 복음. 머리의 해, 전야 이름
-  ③ 생략할 수 있는 시편과 절, 「또는」
+  ③ 생략할 수 있는 시편과 절, 「또는」의 칩
   ④ 날짜 이동과 「오늘」, 내려오는 달력이 같은 탭으로 간다
   ⑤ 성무일과 독서 표만 받지 못했을 때
   ⑥ 캘린더 목록 줄의 아침기도와 저녁기도 장절
@@ -36,10 +36,11 @@ def _tabs(page):
 
 
 def _sections(page):
-    """본문의 칸: [자리, 이름, 표기]."""
+    """본문의 칸: [자리, 이름, 표기]. 「또는」이 있는 칸은 칩의 표기를 「또는」으로 잇는다(ADR-060 §1)."""
     return page.eval_on_selector_all(
-        ".lect-reading",
-        "els => els.map(s => [s.dataset.slot, s.querySelector('.lect-slot').textContent, s.querySelector('.lect-ref').textContent])")
+        ".lect-reading", """els => els.map(s => [s.dataset.slot, s.querySelector('.lect-slot').textContent,
+          s.querySelector('.lect-ref')?.textContent
+            ?? [...s.querySelectorAll('.office-choice .lect-collect-num')].map((a) => a.textContent).join(' 또는 ')])""")
 
 
 def _meta(page):
@@ -240,13 +241,13 @@ def test_transferred_feast_and_its_eve_follow_the_kept_day(mobile_context):
     page = mobile_context.new_page()
     _open(page, "lectionary/2027-04-04?office=evening")
     assert page.inner_text(".lect-day-note") == "성모수태고지 전야"
-    assert [s[2] for s in _sections(page)] == ["시편 8, 138", "창세 3:1-15", "로마 5:12-21", "갈라 4:1-7"]
+    assert [s[2] for s in _sections(page)] == ["시편 8, 138", "창세 3:1-15", "로마 5:12-21 또는 갈라 4:1-7"]
     _open(page, "lectionary/2027-03-24?office=evening")
     assert page.locator(".lect-day-note").count() == 0
     assert [s[1] for s in _sections(page)] == ["성시", "서신", "복음"]
 
 
-# ── ③ 생략할 수 있는 시편과 절, 「또는」 ──
+# ── ③ 생략할 수 있는 시편과 절, 「또는」의 칩 ──
 
 def test_psalms_get_a_heading_and_a_gloria_each(mobile_context):
     """시편이 여럿이면 시편마다 제목을 달고, 생략할 수 있는 시편은 제목 옆에 그렇게 적는다. 영광송은 시편 한 편이 끝날 때마다 둔다
@@ -325,20 +326,45 @@ def test_optional_verses_are_bracketed_with_a_note(mobile_context):
     assert spoken == ["선택 구절 시작.", "선택 구절 끝."], spoken
 
 
-def test_alternatives_are_both_shown_with_or_between(mobile_context):
-    """「또는」이 있는 칸은 앞의 것과 뒤의 것을 모두 싣고 그 사이에 「또는」을 적는다(2027-02-18 저녁 「시편 [59, 60] 또는 시편 19, 46」)."""
+def test_alternatives_are_picked_with_chips(mobile_context):
+    """「또는」이 있는 칸은 칸 이름 아래의 칩으로 하나를 골라 싣는다(ADR-060 §1, 사용자 결정 2026-12-01). 처음에는 앞의 것이고, 칩을 누르면
+    주소에 고른 차례가 적히고 본문만 바뀐다. 포커스는 누른 칩에 남고, 고른 것은 기억하지 않아 날짜 이동의 링크에는 적히지 않는다.
+    2027-02-18 저녁은 「시편 [59, 60] 또는 시편 19, 46」이다."""
     page = mobile_context.new_page()
-    _open(page, "lectionary/2027-02-18?office=evening")
-    order = page.eval_on_selector_all(
-        ".lectionary > .lect-reading, .lectionary > .lect-or",
-        "els => els.map(e => e.classList.contains('lect-or') ? '또는' : e.querySelector('.lect-ref').textContent)")
-    assert order == ["시편 [59, 60]", "또는", "시편 19, 46", "히브 4:1-10", "요한 3:16-21"], order
-    heads = page.eval_on_selector_all(".lect-psalm", "els => els.map(h => h.textContent)")
-    assert heads == ["시편 59생략할 수 있음", "시편 60생략할 수 있음", "시편 19", "시편 46"]
+    here = "/lectionary/2027-02-18?office=evening"
+    _open(page, here[1:])
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    slots = page.eval_on_selector_all(".lectionary > .lect-reading", "els => els.map(s => s.dataset.slot)")
+    assert slots == ["psalm", "second", "gospel"], slots
+    psalm = page.locator(".lect-reading[data-slot='psalm']")
+    # 칸의 이름 옆에는 장절이 없고, 바로 아래의 칩이 둘의 장절을 표의 표기로 보인다. 다른 칸은 그대로 이름 옆에 장절이다
+    assert psalm.locator(".lect-ref").count() == 0
+    assert psalm.locator(".lect-section-head + .office-choice").count() == 1
+    assert psalm.locator(".office-choice").get_attribute("aria-label") == "성시"
+    chips = psalm.locator(".office-choice .lect-collect-num")
+    assert chips.evaluate_all("els => els.map(a => [a.textContent, a.getAttribute('href')])") == [
+        ["시편 [59, 60]", here], ["시편 19, 46", f"{here}&psalm=2"]]
+    assert psalm.locator(".lect-collect-num.active").get_attribute("aria-current") == "page"
+    assert psalm.locator(".lect-psalm").all_text_contents() == ["시편 59생략할 수 있음", "시편 60생략할 수 있음"]
+    assert page.inner_text(".lect-reading[data-slot='gospel'] .lect-ref") == "요한 3:16-21"
+    chips.nth(1).click()
+    page.wait_for_url(f"{BASE}{here}&psalm=2")
+    page.wait_for_function("""() => [...document.querySelectorAll('.lect-reading[data-slot=psalm] .lect-psalm')]
+      .map((h) => h.textContent).join() === '시편 19,시편 46'""")
+    active = page.locator(".lect-reading[data-slot='psalm'] .lect-collect-num.active")
+    assert active.get_attribute("aria-label") == "시편 19, 46"
+    assert page.evaluate("() => document.activeElement && document.activeElement.dataset.focusKey") == "pick-psalm:2"
+    assert page.locator(".lect-reading[data-slot='psalm'] .lect-gloria").count() == 2
+    assert "psalm" not in page.get_attribute(".lect-datenav-btn[data-focus-key=next]", "href")
     # 절의 id는 문서 안에서 유일하다
     dup = page.evaluate("""() => { const ids = [...document.querySelectorAll('.lectionary [id]')].map((e) => e.id);
       return ids.length - new Set(ids).size; }""")
     assert dup == 0
+    # 범위 밖의 값과 「또는」이 없는 칸의 값은 주소에서 뺀다
+    _open(page, f"{here[1:]}&psalm=3&gospel=2&utm_source=x")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.evaluate("() => location.pathname + location.search") == f"{here}&utm_source=x"
+    assert page.get_attribute(".lect-reading[data-slot='psalm'] .lect-collect-num.active", "aria-label") == "시편 [59, 60]"
 
 
 # ── ④ 날짜 이동, 「오늘」, 내려오는 달력 ──
