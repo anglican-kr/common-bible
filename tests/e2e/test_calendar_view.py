@@ -933,6 +933,13 @@ def test_list_shows_every_day_with_the_lectionary_head_text(mobile_context):
     # 소재일과 교회 축성일은 한 줄에 가운뎃점으로 잇는다(사용자 결정 2026-11-27). 가운뎃점은 앞 항목에 붙어 줄 머리에 오지 않는다
     assert leonard.locator(".cal-row-meta > span").all_inner_texts() == ["소재일", "삼흥리성당 축성"]   # 「축성일」은 「축성」으로 줄인다
     assert leonard.locator(".cal-row-meta").evaluate("m => getComputedStyle(m.children[0], '::after').content") == '"·"'
+    # 사계재는 제목 아래 첫 줄이고, 성인 축일과 소재일, 축성의 줄보다 먼저다(사용자 결정 2026-12-02)
+    _open_list(page, "calendar/list/2026-09-16")
+    ember = _row(page, "2026-09-16")
+    assert ember.locator(".cal-row-body > *").evaluate_all("els => els.map((e) => e.className.split(' ').pop())")[:3] == \
+        ["cal-row-line", "cal-row-line", "cal-row-meta"]
+    assert ember.locator(".cal-row-line").all_inner_texts()[:2] == \
+        ["성직자의 성소를 위한 추계재", "니니안(갈로웨이의 주교, 픽트의 선교사, 432년경)"]
     for date in ("2026-12-07", "2026-12-24"):
         _open_list(page, f"calendar/list/{date}")
         row = _row(page, date)

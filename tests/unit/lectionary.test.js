@@ -1584,7 +1584,7 @@ test("halfVerseRanges: 데이터의 반쪽 절 구간(「8ㄱ」)은 part 를 �
 
 // ── 제목 영역의 글(캘린더 목록 줄과 같이 쓴다, ADR-038 §2) ──
 
-test("headLinesOf: 제목, 해와 대재일과 기도 주간, 안내, 이름 줄, 다른 전례일의 차례", () => {
+test("headLinesOf: 제목, 해와 대재일과 기도 주간, 안내, 이름 줄, 사계재, 다른 전례일의 차례", () => {
   const out = ctx.headLinesOf({
     dayName: "연중 2주 수요일",
     cycle: "홀수해", fast: "minor", resolved: { periods: [{ name: "그리스도인 일치를 위한 기도 주간" }] },
@@ -1595,13 +1595,18 @@ test("headLinesOf: 제목, 해와 대재일과 기도 주간, 안내, 이름 줄
     commemorations: [cand(obs("c", "존 웨슬리(복음전도자)"))],
     textlessDays: [cand(obs("t", "가정주일"))],
     dedicationLines: ["강릉성당 축성일"],
-    choices: [{ name: "가", suffix: " · 저녁", active: false }, { name: "나", suffix: "", active: true }],
+    choices: [
+      { candidate: cand(obs("a", "가")), name: "가", suffix: " · 저녁", active: false },
+      { candidate: cand(obs("e", "추계재", { rule: { kind: "ember_wfs" } })), name: "성직자의 성소를 위한 추계재", suffix: "", active: false },
+      { candidate: cand(obs("b", "나")), name: "나", suffix: "", active: true },
+    ],
   });
   assert.strictEqual(out.title, "연중 2주 수요일");
   same(out.meta, [{ text: "홀수해", kind: "cycle" }, { text: "소재일", kind: "fast" }, { text: "그리스도인 일치를 위한 기도 주간", kind: "period" }]);
   same(out.notes, ["1월 17일에서 옮겨 옴", "누군가 축일을 1월 21일로 옮김"]);
   same(out.names, ["파비안(순교자) 축일", "성 십자가 발견", "1992년 9월 29일 관구설립일", "존 웨슬리(복음전도자) 기념일", "가정주일", "강릉성당 축성일"]);
-  same(out.others, ["가 · 저녁"]);
+  // 사계재는 다른 전례일에서 따로 낸다. 캘린더의 목록 줄이 제목 바로 아래에 둔다(사용자 결정 2026-12-02, ADR-060 §2). 이름이 아니라 규칙 종류로 가린다
+  same([out.embers, out.others], [["성직자의 성소를 위한 추계재"], ["가 · 저녁"]]);
 });
 
 test("headLinesOf: 빈 칸은 빠진다 — 이름이 없으면 줄표", () => {
@@ -1609,7 +1614,7 @@ test("headLinesOf: 빈 칸은 빠진다 — 이름이 없으면 줄표", () => {
     dayName: "", cycle: null, fast: null, resolved: {}, selectedNote: null, transferNotes: [],
     memorialSaints: [], passiveDays: [], foundingLines: [], commemorations: [], textlessDays: [], dedicationLines: [], choices: [],
   });
-  same(out, { title: "—", meta: [], notes: [], names: [], others: [] });
+  same(out, { title: "—", meta: [], notes: [], names: [], embers: [], others: [] });
 });
 
 // ── 탭과 성무일과 탭의 모델(ADR-060 §1) ──────────────────────────────────────
