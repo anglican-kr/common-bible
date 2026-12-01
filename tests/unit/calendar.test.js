@@ -403,11 +403,11 @@ test("calendarDay: 엔진이 못 푼 날(null)은 날짜만 — 링크 · 이름
 
 // ── 링크 이름(접근성) ─────────────────────────────────────────────────────────
 
-test("dayAriaLabel: 「오늘, 10월 15일 목요일, 아빌라의 데레사, 백색」 — 색 이름은 글자로(색만으로 전하지 않는다)", () => {
-  const teresa = cand(obs("d1015-아빌라의-데레사", "아빌라의 데레사(1592년)", { color: "white" }));
-  const d = ctx.calendarDay("2026-10-15", resolvedOf("2026-10-15", [teresa], { color: "white", colors: ["white"] }));
-  assert.strictEqual(ctx.dayAriaLabel(d, true), "오늘, 10월 15일 목요일, 아빌라의 데레사, 백색");
-  assert.strictEqual(ctx.dayAriaLabel(d, false), "10월 15일 목요일, 아빌라의 데레사, 백색");
+test("dayAriaLabel: 「오늘, 9월 21일 월요일, 사도 성 마태오, 적색」 — 색 이름은 글자로(색만으로 전하지 않는다)", () => {
+  const matthew = cand(obs("d0921-사도-성-마태오", "사도 성 마태오(복음사가)", { rank: "major_feast", color: "red", sanctoral_class: "evangelist" }));
+  const d = ctx.calendarDay("2026-09-21", resolvedOf("2026-09-21", [matthew], { color: "red", colors: ["red"] }));
+  assert.strictEqual(ctx.dayAriaLabel(d, true), "오늘, 9월 21일 월요일, 사도 성 마태오, 적색");
+  assert.strictEqual(ctx.dayAriaLabel(d, false), "9월 21일 월요일, 사도 성 마태오, 적색");
   // 이름 없는 평일도 링크 이름에는 그날의 이름이 있다 · 병기 색은 둘 다
   const ember = ctx.calendarDay("2026-09-16", resolvedOf("2026-09-16",
     [cand(obs("d0916-니니안", "니니안(주교)", { color: "white" })), cand(obs("t-추계재", "추계재", { color: "violet" }))],

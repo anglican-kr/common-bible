@@ -37,3 +37,7 @@ pr: 740
 - `docs/decisions/038-calendar-lectionary-ui.md`: §2 「월간 칸」의 이름, 「검토한 대안 — 캘린더 칸의 이름」 C.
 - `DESIGN.md`: 캘린더 목록의 제목과 굵기.
 - `docs/topics/liturgical.md`: 월간 칸의 이름, 목록 줄의 강조, 「월간 칸의 이름은 하나」.
+
+## 리뷰 반영
+
+1회차(`/code-review medium`): 동작 지적은 없었다. 옛 규칙을 적은 문서와 주석(주제 문서의 목록 줄과 월간 칸, `cellCandidateOf`와 `dayAriaLabel`의 설명, ADR-038의 11.6 예)을 지금 동작으로 고쳤다. 링크 이름의 예(「아빌라의 데레사, 백색」)는 이제 칸에 이름이 없는 날이라 「사도 성 마태오, 적색」으로 바꾸고 시험도 맞췄다. 검색 결과의 줄은 따로 굵기를 정해(search.js `LECT_BOLD_RANKS`) 축일을 굵게 보이는데, 검색한 그 전례일의 줄이라 이번 범위에서 고치지 않았다.
