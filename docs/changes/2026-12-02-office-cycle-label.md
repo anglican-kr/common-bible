@@ -2,6 +2,7 @@
 date: 2026-12-02
 branch: fix/office-cycle-label
 title: "fix: 성무일과의 해를 홀수해와 짝수해로 표기"
+pr: 744
 ---
 
 ## 요약
