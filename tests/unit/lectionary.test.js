@@ -1681,7 +1681,7 @@ test("buildOfficeTabModel: 머리는 그날의 이름과 색, 그 기도에 쓴 
   const m = ctx.buildOfficeTabModel(dayModel("2026-11-26"), "morning", office, true);
   assert.strictEqual(m.dayName, "연중 34주 목요일");
   same(m.colors, ["green"]);
-  assert.strictEqual(m.cycle, "해 2");
+  assert.strictEqual(m.cycle, "짝수해");
   assert.strictEqual(m.eveName, null);
   assert.strictEqual(m.loaded, true);
   same(m.readings, [psalm]);
@@ -1709,7 +1709,7 @@ test("buildOfficeTabModel: 해가 정해지지 않은 줄에는 해가 없고, �
   };
   const day = dayModel("2026-12-24", { dayName: "12월 24일", colors: ["violet"] });
   const morning = ctx.buildOfficeTabModel(day, "morning", office, true);
-  assert.strictEqual(morning.cycle, "해 1");
+  assert.strictEqual(morning.cycle, "홀수해");
   assert.strictEqual(morning.eveName, null);
   const evening = ctx.buildOfficeTabModel(day, "evening", office, true);
   assert.strictEqual(evening.cycle, null);
@@ -1769,8 +1769,8 @@ test("officePsalmHeads: 시편이 하나뿐이면 달지 않는다. 그 하나�
   assert.strictEqual(ctx.officePsalmHeads(officeReading("first", "이사 1:1-9", [{ chapter: 1, verseSpec: "1-9" }, { chapter: 2, verseSpec: "1-3" }]), "first"), null);
 });
 
-test("성무일과 탭의 이름: 독서는 구약, 서신, 복음이고 해는 「해 1」, 「해 2」다(ADR-057 §2, §3)", () => {
+test("성무일과 탭의 이름: 독서는 구약, 서신, 복음이고 해 1은 「홀수해」, 해 2는 「짝수해」다(ADR-057 §2, §3)", () => {
   same(K("OFFICE_SLOT_LABEL"), { psalm: "성시", first: "구약", second: "서신", gospel: "복음" });
-  same(K("OFFICE_CYCLE_LABEL"), { 1: "해 1", 2: "해 2" });
+  same(K("OFFICE_CYCLE_LABEL"), { 1: "홀수해", 2: "짝수해" });
   same(K("OFFICE_NAME"), { morning: "아침기도", evening: "저녁기도" });
 });

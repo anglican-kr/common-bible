@@ -172,9 +172,10 @@ const OFFICE_PICK_SLOTS = /** @type {const} */ (["psalm", "first", "second", "go
  *  「또는」이 있는 칸에서 고른 것(칸마다 0부터의 차례)과 칩의 주소 */
 /** @type {OfficePicks} */
 const NO_PICKS = { of: {}, href: () => "" };
-// 성무일과의 해(ADR-056 §1). 감사성찬례의 해(가해, 짝수해)와 다른 축이라 한 머리에 함께 적지 않는다(ADR-057 §3).
+// 성무일과의 해(ADR-056 §1). 해 1은 홀수해, 해 2는 짝수해로 적는다. 해 1의 전례년은 대림 1주일이 짝수 해에 있어 연중이 모두 홀수 해에 있으므로,
+// 감사성찬례 평일의 해와 이름이 같다(사용자 결정 2026-12-02). 감사성찬례의 해(가해 등)는 한 머리에 함께 적지 않는다(ADR-057 §3).
 /** @type {Record<1 | 2, string>} */
-const OFFICE_CYCLE_LABEL = { 1: "해 1", 2: "해 2" };
+const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
 // 생략할 수 있는 시편과 절의 안내. 기도서 표의 `[ ]`와 `( )`다(ADR-042 §3). 기도서가 뜻을 적지 않아, 표가 따온 미국 성공회 1979년 기도서를 따라
 // 「생략할 수 있는」 것으로 보이고 본문은 모두 싣는다(935쪽 "to indicate Psalms and verses of Psalms which may be omitted", 사용자 결정 2026-11-29).
 const OFFICE_OPTIONAL_LABEL = "생략할 수 있음";
