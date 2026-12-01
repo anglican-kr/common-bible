@@ -1779,3 +1779,7 @@ test("성무일과 탭의 이름: 독서는 구약, 서신, 복음이고 해 1�
   same(K("OFFICE_CYCLE_LABEL"), { 1: "홀수해", 2: "짝수해" });
   same(K("OFFICE_NAME"), { morning: "아침기도", evening: "저녁기도" });
 });
+
+test("officeTabAt: 0시부터 아침기도, 10시부터 감사성찬례, 17시부터 저녁기도다(ADR-066 §1)", () => {
+  same([0, 9, 10, 16, 17, 23].map((h) => ctx.officeTabAt(h)), ["morning", "morning", null, null, "evening", "evening"]);
+});

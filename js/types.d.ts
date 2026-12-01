@@ -684,6 +684,8 @@ export interface LectionaryRoute {
   collect: number | null;
   /** 탭(ADR-060 §1): `?office=morning`은 아침기도, `?office=evening`은 저녁기도다. 없거나 다른 값이면 감사성찬례(null)다. */
   office?: "morning" | "evening" | null;
+  /** 시각으로 고르는 탭(ADR-066 §2): `?office=auto`면 화면이 기기의 시각으로 탭을 고르고 주소를 그 탭의 주소로 고쳐 쓴다. 이때 `office`는 null이다. */
+  byTime?: true;
   /** 예식문(ADR-059 §1): 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있으면 그 탭이 예식문 전체다. 없으면 독서만이라 칸이 없다. */
   rite?: true;
   /** 요일별 송가(ADR-059 §1, §3): 예식문 주소에 `canticles=1`이 있으면 독서 후 송가가 송가 배정표를 따른다. 예식문 주소에만 있다. */

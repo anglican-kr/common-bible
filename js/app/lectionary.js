@@ -176,6 +176,14 @@ const NO_PICKS = { of: {}, href: () => "" };
 // 감사성찬례 평일의 해와 이름이 같다(사용자 결정 2026-12-02). 감사성찬례의 해(가해 등)는 한 머리에 함께 적지 않는다(ADR-057 §3).
 /** @type {Record<1 | 2, string>} */
 const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
+
+/**
+ * 시각으로 고르는 탭(ADR-066 §1). 0시부터 아침기도, 10시부터 감사성찬례(null), 17시부터 저녁기도다.
+ * @param {number} hour  기기 시각의 시(0-23) @returns {"morning" | "evening" | null}
+ */
+function officeTabAt(hour) {
+  return hour < 10 ? "morning" : hour < 17 ? null : "evening";
+}
 // 생략할 수 있는 시편과 절의 안내. 기도서 표의 `[ ]`와 `( )`다(ADR-042 §3). 기도서가 뜻을 적지 않아, 표가 따온 미국 성공회 1979년 기도서를 따라
 // 「생략할 수 있는」 것으로 보이고 본문은 모두 싣는다(935쪽 "to indicate Psalms and verses of Psalms which may be omitted", 사용자 결정 2026-11-29).
 const OFFICE_OPTIONAL_LABEL = "생략할 수 있음";
@@ -2579,6 +2587,15 @@ function withTrack(search, track) {
 }
 
 /**
+ * 쿼리에서 `keys`를 뺀 쿼리(`?`로 시작하거나 빈 문자열).
+ * @param {string} search `location.search` @param {string[]} keys @returns {string}
+ */
+function withoutQuery(search, keys) {
+  const rest = otherQuery(search, keys);
+  return rest ? `?${rest.slice(1)}` : "";
+}
+
+/**
  * 쿼리에서 `keys`를 뺀 나머지를 `&`로 이은 꼬리. 아침기도와 저녁기도 탭이 주소를 고쳐 쓸 때 이 화면이 쓰지 않는 쿼리를 차례 그대로 남긴다.
  * @param {string} search `location.search` @param {string[]} keys @returns {string}
  */
@@ -2993,11 +3010,13 @@ async function renderLectionaryView(parsed) {
   // 교회력을 계산하는 연도(엔진 — 1583-9999) 밖이면 자료를 받기 전에 알린다. 엔진의 `resolveDate`도 범위 밖에 null을
   // 낸다(그전엔 0100년대에서 날짜 이동이 같은 날을 돌려줘 탭이 멈췄다 — 자체 리뷰 2026-10-13).
   if (!isComputableDate(date)) return pickAnotherDate("교회력을 계산할 수 없는 날짜입니다");
-  // 탭(ADR-060 §1). 주소에 `office`가 없으면 감사성찬례다
-  const office = parsed.office ?? null;
+  // 탭(ADR-060 §1). 주소에 `office`가 없으면 감사성찬례다. `office=auto`면 기기의 시각으로 고르고(ADR-066), 아래에서 주소를 그 탭의 주소로
+  // 고쳐 쓴다
+  const office = parsed.byTime ? officeTabAt(new Date().getHours()) : parsed.office ?? null;
   markTab(office ?? "eucharist");
-  // 형식(ADR-059 §1). 주소가 정하고, 설정을 따라 연 기록은 설정이 바뀌었으면 새 설정을 따른다(`officeBodyOf`)
-  const body = office ? officeBodyOf(parsed.rite ? (parsed.canticles ? "weekly" : "rite") : "readings") : null;
+  // 형식(ADR-059 §1). 주소가 정하고, 설정을 따라 연 기록은 설정이 바뀌었으면 새 설정을 따른다(`officeBodyOf`). 시각으로 고른 성무일과 탭은
+  // 설정의 형식이다(탭 링크와 같다)
+  const body = office ? officeBodyOf(parsed.byTime ? settingForm() : parsed.rite ? (parsed.canticles ? "weekly" : "rite") : "readings") : null;
   const rite = !!body && body.form !== "readings";
   const riteReady = rite ? preloadRite().then(() => true, (err) => { console.error(err); return false; }) : null;
   // 성무일과 독서 표는 감사성찬례 독서 묶음과 따로 받는다(ADR-056 §5). 그 탭을 열었으면 기다리고, 받지 못하면 그 탭에 받지 못했다고 적는다.
@@ -3085,7 +3104,9 @@ async function renderLectionaryView(parsed) {
   // 트랙이 있는 날은 고른 트랙(URL > 기억 > 1)을 지금 history 항목에 적는다 — 이 항목의 화면이 나중에 기억이 바뀌어도
   // 그대로 돌아오고(뒤로 가기), 공유한 주소가 받는 사람의 기억과 무관하게 같은 화면이며, 스크롤 기억(ADR-031 — 경로
   // 키)도 이 주소로 잡힌다. route() 의 onRouteEnd 가 이 뒤에 지금 경로를 읽는다(자체 리뷰 2026-10-13).
-  const search = model.tracks.length > 1 && model.track ? withTrack(location.search, model.track) : location.search;
+  // 시각으로 고른 감사성찬례 탭은 주소에서 `office=auto`를 뺀다(ADR-066 §3). 다시 열어도 감사성찬례다
+  const own = parsed.byTime ? withoutQuery(location.search, ["office"]) : location.search;
+  const search = model.tracks.length > 1 && model.track ? withTrack(own, model.track) : own;
   // 고른 감사성찬례 탭은 이 화면의 주소다. 다시 눌러도 고른 전례일과 독서 세트, 트랙이 그대로이고 방문 기록이 늘지 않는다(코드 리뷰 2026-11-30)
   commit(model, lectionaryTabs(base, null, location.pathname + search, settingForm()), chapters);
   if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);

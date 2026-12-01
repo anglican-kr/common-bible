@@ -260,7 +260,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
    */
   const START_PAGES = {
     bible: { label: "성서", path: "/" },
-    lectionary: { label: "전례독서", path: "/lectionary" },
+    // 탭은 전례독서 화면이 기기의 시각으로 고른다(ADR-066 §2)
+    lectionary: { label: "전례독서", path: "/lectionary?office=auto" },
   };
 
   /**

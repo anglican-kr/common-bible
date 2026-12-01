@@ -146,7 +146,7 @@ test("buildMonthGrid: 2026년 10월 — 1일(목)이 있는 주의 일요일 9.2
   same(cells.filter((c) => c.isToday).map((c) => c.date), ["2026-10-15"]);
   for (let i = 0; i < 42; i++) assert.strictEqual(cells[i].weekday, i % 7, cells[i].date);   // 일요일 시작
   assert.strictEqual(calls.length, 42);   // 칸마다 한 번 — 앞뒤 달 칸도 엔진에 묻는다
-  same(m.hrefs, { prev: "/calendar/2026-09", next: "/calendar/2026-11", today: "/lectionary", view: "/calendar/list" });   // 이번 달은 오늘 줄로. 「오늘」은 오늘의 전례독서(사용자 결정 2026-11-27)
+  same(m.hrefs, { prev: "/calendar/2026-09", next: "/calendar/2026-11", today: "/lectionary?office=auto", view: "/calendar/list" });   // 이번 달은 오늘 줄로. 「오늘」은 오늘의 전례독서(사용자 결정 2026-11-27)이고 탭은 시각으로 고른다(ADR-066 §2)
   assert.strictEqual(cells[0].href, "/calendar/list/2026-09-27");   // 칸은 목록의 그날 줄로 간다(ADR-058 §1)
   assert.strictEqual(cells.find((c) => c.isToday).href, "/calendar/list");   // 오늘 줄의 주소에는 날짜를 적지 않는다
 });
@@ -169,7 +169,7 @@ test("buildMonthGrid: 윤년 2월(2028)은 29일까지 · 12월은 다음 해 1�
   assert.strictEqual(cells[0].date, "2026-11-29");
   assert.strictEqual(cells[41].date, "2027-01-09");
   assert.ok(cells.some((c) => c.date === "2027-01-01" && !c.inMonth));
-  same(dec.hrefs, { prev: "/calendar/2026-11", next: "/calendar/2027-01", today: "/lectionary", view: "/calendar/list/2026-12-01" });   // 다른 달은 1일의 줄로
+  same(dec.hrefs, { prev: "/calendar/2026-11", next: "/calendar/2027-01", today: "/lectionary?office=auto", view: "/calendar/list/2026-12-01" });   // 다른 달은 1일의 줄로
   assert.strictEqual(ctx.buildMonthGrid(2026, 12, "2026-11-17", plainDay).hrefs.prev, "/calendar");   // 이번 달로 가는 ‹는 날짜 없이
 });
 
@@ -509,7 +509,8 @@ test("listRowOf: 평범한 평일도 줄이 있고 보통 굵기다 — 평일 �
   assert.strictEqual(r.date, "2026-10-15");
   assert.strictEqual(r.day, 15);
   assert.strictEqual(r.weekday, "목");
-  assert.strictEqual(r.href, "/lectionary/2026-10-15");
+  // 줄을 누르면 그날 전례독서 화면이고, 탭은 시각으로 고른다(ADR-066 §2)
+  assert.strictEqual(r.href, "/lectionary/2026-10-15?office=auto");
   assert.strictEqual(r.isToday, false);
   assert.strictEqual(r.level, "");
   assert.strictEqual(r.title, "");   // 「연중 28주」는 주간 라벨에 있다
@@ -628,8 +629,8 @@ test("listRowOf: 아침기도와 저녁기도의 장절을 감사성찬례 아�
   ]);
   // 링크 이름에 보이는 글을 모두 싣는다(WCAG 2.5.3)
   assert.match(r.label, /아침기도 시편 \[120\], 121, 122, 123, 즈가 11:4-17, 저녁기도 시편 \[59, 60\], 1고린 3:10-23, 루가 18:31-43$/);
-  // 줄 전체는 여전히 감사성찬례 탭으로 가는 링크 하나다
-  assert.strictEqual(r.href, "/lectionary/2026-10-15");
+  // 줄 전체는 여전히 그날 전례독서 화면으로 가는 링크 하나다. 탭은 시각으로 고른다(ADR-066 §2)
+  assert.strictEqual(r.href, "/lectionary/2026-10-15?office=auto");
 });
 
 test("listRowOf: 성무일과 독서 표를 받지 못했거나 그 기도의 독서가 없으면 그 줄을 뺀다(ADR-056 §5)", () => {
@@ -689,7 +690,7 @@ test("listMonthOf: 앞뒤 달은 1일의 줄, 오른쪽 단추는 그 달", () =
   const m = ctx.listMonthOf(2028, 2, "2026-10-15");
   assert.strictEqual(m.title, "2028년 2월");
   same(m.lengths, ["2028년 2월", "28년 2월", "2월"]);
-  same(m.hrefs, { prev: "/calendar/list/2028-01-01", next: "/calendar/list/2028-03-01", today: "/lectionary", view: "/calendar/2028-02" });
+  same(m.hrefs, { prev: "/calendar/list/2028-01-01", next: "/calendar/list/2028-03-01", today: "/lectionary?office=auto", view: "/calendar/2028-02" });
   assert.strictEqual(ctx.listMonthOf(2026, 10, "2026-10-15").hrefs.view, "/calendar");   // 이번 달
   assert.strictEqual(ctx.listMonthOf(9999, 12, "2026-10-15").hrefs.next, null);   // 계산 범위 끝
   assert.strictEqual(ctx.listMonthOf(1583, 1, "2026-10-15").hrefs.prev, null);

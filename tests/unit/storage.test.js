@@ -297,7 +297,8 @@ test("START_PAGES: 시작 화면의 값마다 이름과 주소가 있고, 성서
   const { START_PAGES } = loadStorage().appStorage;
   assert.deepEqual(Object.keys(START_PAGES), ["bible", "lectionary"]);
   assert.deepEqual({ ...START_PAGES.bible }, { label: "성서", path: "/" });
-  assert.deepEqual({ ...START_PAGES.lectionary }, { label: "전례독서", path: "/lectionary" });
+  // 전례독서는 기기의 시각으로 탭을 고른다(ADR-066 §2)
+  assert.deepEqual({ ...START_PAGES.lectionary }, { label: "전례독서", path: "/lectionary?office=auto" });
 });
 
 test("loadOfficeCanticles/saveOfficeCanticles: 처음에는 인쇄된 송가, 모르는 값도 인쇄된 송가이고, 저장하면 동기화에 알린다(ADR-059 §1)", () => {
