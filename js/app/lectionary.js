@@ -2709,7 +2709,7 @@ function buildRiteBody(blocks, chapters, collects, choiceHref, picks = NO_PICKS)
   /** @param {OfficeReading} reading */
   const pickOf = (reading) => ({
     pick: picks.of[reading.slot] ?? 0,
-    pickHref: (/** @type {number} */ k) => picks.href(reading.slot, k),
+    pickHref: picks === NO_PICKS ? undefined : (/** @type {number} */ k) => picks.href(reading.slot, k),
   });
   /** @param {string} text */
   const addHeadRef = (text) => {
@@ -2812,7 +2812,9 @@ function commitOffice(o, tabs, chapters, rite) {
     // 「또는」이 있는 칸은 칩으로 하나를 고른다(ADR-060 §1). 칩의 글자는 이 탭의 머리처럼 표의 표기다
     for (const reading of o.readings) {
       root.append(...buildOfficeReading(reading, chapters, {
-        gloriaEach: true, pick: picks.of[reading.slot] ?? 0, pickHref: (k) => picks.href(reading.slot, k),
+        gloriaEach: true, pick: picks.of[reading.slot] ?? 0,
+        // Without picks there is no address for a chip, so show the first one without chips rather than links to ""
+        pickHref: picks === NO_PICKS ? undefined : (k) => picks.href(reading.slot, k),
       }));
     }
     bindCopyAttribution(root, copyCitation, {
@@ -3023,7 +3025,7 @@ async function renderLectionaryView(parsed) {
     const tab = buildOfficeTabModel(day, office, officeDay, loaded, body.form);
     const here = `${base}${officeQuery(office, body.form)}`;
     const blocks = rite && loaded && riteLoaded ? findRite(date, office, parsed.invitatory ?? null, body.form === "weekly") : null;
-    // 「또는」 뒤의 칸도 함께 싣는다(`buildOfficeReading`). 예식문은 전례시편과 송가에서 읽는 시편과 송가도 받는다
+    // 「또는」 뒤의 칸도 함께 받는다. 화면은 칩으로 하나만 싣지만(`buildOfficeReading`), 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다. 예식문은 전례시편과 송가에서 읽는 시편과 송가도 받는다
     const pieces = blocks ? riteSlots(blocks) : tab.readings.flatMap((r) => [r, ...(r.or || [])]);
     const officeChapters = await loadSlotChapters(pieces);
     if (isStale()) return PAGE_TITLE;
