@@ -27,7 +27,11 @@ title: "feat: 캘린더에서 연 전례독서는 시각으로 탭을 고르기"
 ## 검증
 
 - 유닛: `node --test tests/unit/*.test.js` 2179건 통과. 타입 검사 통과.
-- e2e(작업 폴더 서버 8098):
+- 유닛의 시각 경계(`officeTabAt`)를 17시 포함으로 바꾸면 그 시험이 실패한다.
+- e2e(작업 폴더 서버 8098): 캘린더 줄, 캘린더의 「오늘」, 시작 화면을 거치는 여섯 파일(`test_calendar_view.py`, `test_office_readings.py`, `test_small_top_bar.py`, `test_settings.py`, `test_navigation.py`, `test_features.py`)을 새벽 2시(아침기도 시각)에 돌렸다. 345건 가운데 21건이 실패했다.
+  - 15건은 이번 변경 때문이었다. 줄과 「오늘」의 주소를 확인하던 시험(5건)은 새 주소로 고쳤다. 시계를 고정하지 않고 줄이나 「오늘」을 눌러 감사성찬례 탭을 기대하던 시험(10건)은 오늘 낮 12시로 시계를 고정했다(`conftest.py`의 `fix_noon`). 고친 뒤 모두 통과한다.
+  - 6건은 dev(`4f2d8453`)에서도 같은 이름으로 실패한다. known-issues §84(1건), §91(`test_view_button_switches_between_month_and_list_keeping_the_month`, `test_desktop_list_from_the_month_keeps_the_address`의 두 경우)와, 12월에 열면 실패하는 `test_desktop_list_puts_the_row_under_the_bar`의 두 경우다.
+  - 새 시험 셋(`test_office_readings.py` ④-2: 7시에 다른 날의 줄은 아침기도이고 18시에 새로 고쳐도 그대로이며 다시 누르면 저녁기도, 12시의 「오늘」은 감사성찬례이고 주소에서 `office=auto`를 뺀다, 18시의 「오늘」은 설정에 따라 저녁기도 예식문)과, 18시에 탭 없는 주소가 감사성찬례인 것, 시작 화면이 18시에 저녁기도인 것을 더했다. 고친 파일의 관련 시험 29건이 통과한다.
 
 ## 갱신한 문서
 

@@ -328,7 +328,8 @@ def test_today_icon_shows_the_day(browser):
         today = page.locator("#page-title .lect-today")
         assert today.get_attribute("aria-label") == f"오늘, {m}월 {d}일"
         assert today.locator(".lect-today-num").text_content() == str(d)
-        assert today.get_attribute("href") == "/lectionary"
+        # 캘린더의 「오늘」은 시각으로 탭을 고르고(ADR-066 §2), 감사성찬례 탭의 「오늘」은 감사성찬례 탭이다(ADR-060 §1)
+        assert today.get_attribute("href") == ("/lectionary?office=auto" if path.startswith("/calendar") else "/lectionary")
         assert today.locator("use").get_attribute("href") == "#tab-glyph-calendar"
         box = _box(page, "#page-title .lect-today")
         assert box["width"] >= 44

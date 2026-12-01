@@ -4,6 +4,7 @@ Prerequisites: a dev server must be running at BASE_URL.
     python3 scripts/serve.py 8080
 """
 
+import datetime
 import os
 import re
 
@@ -346,6 +347,12 @@ def assert_calendar_folds_over_the_new_screen(page, path):
     assert after and all(f["pushed"] == 0 for f in after), after[:5]
     assert after[0]["shown"] and after[0]["closing"], after[:5]   # 바로 숨지 않고 접힌다
     assert not after[-1]["shown"], after[-3:]
+
+
+def fix_noon(page) -> None:
+    """시계를 오늘 낮 12시로 고정한다. 캘린더 목록의 줄과 캘린더의 「오늘」은 기기의 시각으로 전례독서의 탭을 고르므로(ADR-066), 감사성찬례 탭을
+    기대하는 시험이 돌리는 시각에 따라 달라지지 않게 한다. 날짜는 오늘 그대로다."""
+    page.clock.set_fixed_time(datetime.datetime.combine(datetime.date.today(), datetime.time(12)))
 
 
 def press_center(page, selector) -> None:

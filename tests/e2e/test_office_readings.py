@@ -556,7 +556,7 @@ def test_list_row_lists_eucharist_morning_and_evening_citations(mobile_context):
         ["시편 106:1-18", "즈가 10:1-12"],
         ["시편 106:19-48", "갈라 6:1-10", "루가 18:15-30"],
     ], row
-    assert row["href"] == "/lectionary/2026-11-23" and row["links"] == 1, row
+    assert row["href"] == "/lectionary/2026-11-23?office=auto" and row["links"] == 1, row   # 탭은 시각으로 고른다(ADR-066 §2)
     assert "아침기도 시편 106:1-18, 즈가 10:1-12" in row["label"] and "저녁기도 시편 106:19-48, 갈라 6:1-10, 루가 18:15-30" in row["label"], row
     assert row["over"] == 0, row
     # 가운뎃점은 앞 장절에 붙어 있고 줄 머리에 오지 않는다. 한 줄보다 긴 장절이 안에서 줄을 바꿔도 같다(2027-11-15 「마카상 1:10-15, 41-43, 54-57, 62-64」)
