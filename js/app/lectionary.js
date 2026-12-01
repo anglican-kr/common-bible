@@ -2357,14 +2357,14 @@ function buildReading(m, slot, chapters) {
  * 성무일과 탭의 한 칸(ADR-060 §1). 본문은 감사성찬례 독서와 같은 방식으로 그린다(`buildReadingSection`). 이름은 구약, 서신, 복음이고
  * (`OFFICE_SLOT_LABEL`), 생략할 수 있는 절은 〔 〕로 묶고, 시편이 여럿이면 시편마다 제목을 단다. 「또는」이 있는 칸은 칩으로 하나를 골라
  * 싣는다(사용자 결정 2026-12-01). 칩은 칸의 이름 바로 아래에 두고(예식문에서는 소제목 아래, 독서를 알리는 말 앞), 처음에는 앞의 것이다.
- * 칩의 글자는 `o.pickLabel`이 정하고(없으면 표의 표기), 주소는 `o.pickHref`가 낸다. 주소를 주지 않으면 칩 없이 고른 것만 싣는다.
+ * 칩의 글자는 표의 표기이고(「루가 24:13-35」), 주소는 `o.pickHref`가 낸다. 주소를 주지 않으면 칩 없이 고른 것만 싣는다.
  * 성무일과의 시편은 독서만 보든 예식문으로 보든 한 편마다 영광송을 붙인다(`o.gloriaEach`, ADR-060 §1). 예식문 안에서는(`o.bare`) 자리 이름을
  * 적지 않고, 본문 앞에 `o.lead`가 낸 줄(독서를 알리는 말)을 둔다(ADR-059 §3).
  * @param {OfficeReading} reading @param {Map<string, BibleChapter | null>} chapters
  * @param {{
  *   bare?: boolean, gloriaEach?: boolean, gloriaPrinted?: { role: "leader" | "people" | null, mark: string | null } | null,
  *   lead?: (piece: OfficePiece) => HTMLElement | null, idTag?: string,
- *   pick?: number, pickHref?: (k: number) => string, pickLabel?: (piece: OfficePiece) => string,
+ *   pick?: number, pickHref?: (k: number) => string,
  * }} [o]  `pick`은 「또는」이 있는 칸에서 고른 것의 차례(0부터)다. 범위 밖이면 앞의 것이다
  * @returns {HTMLElement[]}
  */
@@ -2373,9 +2373,8 @@ function buildOfficeReading(reading, chapters, o = {}) {
   const at = o.pick && o.pick > 0 && o.pick < pieces.length ? o.pick : 0;
   const piece = pieces[at];
   const pickHref = o.pickHref;
-  const pickLabel = o.pickLabel || ((/** @type {OfficePiece} */ x) => x.label);
   const nav = pieces.length > 1 && pickHref
-    ? buildChoiceNav(OFFICE_SLOT_LABEL[reading.slot] || reading.slot, pieces.map(pickLabel), at, pickHref, `pick-${reading.slot}`,
+    ? buildChoiceNav(OFFICE_SLOT_LABEL[reading.slot] || reading.slot, pieces.map((x) => x.label), at, pickHref, `pick-${reading.slot}`,
       o.bare ? "rite-choice office-choice" : "office-choice")
     : null;
   /** @type {HTMLElement[]} */
@@ -2649,26 +2648,14 @@ function buildRiteRow(line) {
 }
 
 /**
- * 성무일과 칸의 한 조각(앞의 것이나 「또는」 뒤의 것)이 읽는 책의 온 이름. 장의 데이터에 적힌 이름이고, 장을 받지 못했으면 책 목록의 이름이다.
+ * 성무일과 칸의 한 조각(앞의 것이나 「또는」 뒤의 것)이 읽는 책의 온 이름. 독서를 알리는 말이 쓴다(「2독서는 루가의 복음서의 말씀입니다.」).
+ * 장의 데이터에 적힌 이름이고, 장을 받지 못했으면 책 목록의 이름이다.
  * @param {OfficePiece} piece @param {Map<string, BibleChapter | null>} chapters
  */
 function officeBookName(piece, chapters) {
   const ref = piece.refs[0];
   return (ref && chapters.get(`${piece.bookId}:${ref.chapter}`)?.book_name_ko)
     || (getBooksCache() ?? []).find((x) => x.id === piece.bookId)?.name_ko || piece.bookId;
-}
-
-/**
- * 예식문에서 그날의 칸의 한 조각을 적는 장절(ADR-059 §5, 사용자 결정 2026-12-01). 소제목 줄과 「또는」이 있는 칸의 칩이 쓴다. 독서는 표의 표기에서
- * 책의 줄인 이름을 온 이름으로 바꾸고(「이사 1:21-31」은 「이사야 1:21-31」, 「사무상 3:1-10」은 「사무엘상 3:1-10」), 시편은 표의 표기
- * 그대로다(「시편 5, 6」. 전례시편의 온 이름은 「전례시편」이다).
- * @param {OfficePiece} piece @param {OfficeReading["slot"]} slot @param {Map<string, BibleChapter | null>} chapters
- */
-function ritePieceRef(piece, slot, chapters) {
-  const rest = slot === "psalm" ? null : /^\S+\s+(.+)$/.exec(piece.label);
-  const name = rest ? officeBookName(piece, chapters) : null;
-  // 장도 책 목록도 받지 못해 이름이 책 id(「isa」)로 남으면 표의 표기를 그대로 적는다
-  return rest && name !== piece.bookId ? `${name} ${rest[1]}` : piece.label;
 }
 
 /**
@@ -2715,15 +2702,14 @@ function buildRiteBody(blocks, chapters, collects, choiceHref, picks = NO_PICKS)
   let head = null;
   /** @param {HTMLElement} node */
   const add = (node) => { (section || (out.push(node), null))?.appendChild(node); };
-  // 소제목 옆의 장절. 감사성찬례 탭의 「제1독서  이사 2:1-5」와 같은 모양이다. 한 소제목에 칸이 둘이면 쉼표로 잇는다(실행 중에는 없다)
-  // 「또는」이 있는 칸은 소제목 줄에 장절을 적지 않고 소제목 아래의 칩이 보인다(ADR-059 §3, §5)
+  // 소제목 옆의 장절. 감사성찬례 탭의 「제1독서  이사 2:1-5」와 같은 모양이고, 표의 표기 그대로 줄인 이름이다(사용자 결정 2026-12-01).
+  // 한 소제목에 칸이 둘이면 쉼표로 잇는다(실행 중에는 없다). 「또는」이 있는 칸은 소제목 줄에 장절을 적지 않고 소제목 아래의 칩이 보인다(ADR-059 §3, §5)
   /** @param {OfficeReading} reading */
-  const riteHeadRef = (reading) => (reading.or && reading.or.length ? "" : ritePieceRef(reading, reading.slot, chapters));
+  const riteHeadRef = (reading) => (reading.or && reading.or.length ? "" : reading.label);
   /** @param {OfficeReading} reading */
   const pickOf = (reading) => ({
     pick: picks.of[reading.slot] ?? 0,
     pickHref: (/** @type {number} */ k) => picks.href(reading.slot, k),
-    pickLabel: (/** @type {OfficePiece} */ piece) => ritePieceRef(piece, reading.slot, chapters),
   });
   /** @param {string} text */
   const addHeadRef = (text) => {
@@ -2745,7 +2731,7 @@ function buildRiteBody(blocks, chapters, collects, choiceHref, picks = NO_PICKS)
       add(buildRiteLine(b));
     } else if (b.kind === "title" && head && section && section.lastElementChild === head) {
       // 소제목 바로 뒤의 송가(독서 후 송가)는 소제목 줄에 이름과 기도서에 인쇄된 출처를 적는다(「독서 후 송가  즈가리야송가 루가 1:68-79」.
-      // ADR-059 §5, 사용자 결정 2026-12-01). 출처는 성서독서와 달리 인쇄된 대로 줄인 이름이다
+      // ADR-059 §5, 사용자 결정 2026-12-01)
       const ref = el("span", { className: "lect-ref" }, b.text);
       if (b.source) ref.append(" ", el("span", { className: "rite-source" }, b.source));
       head.appendChild(ref);
