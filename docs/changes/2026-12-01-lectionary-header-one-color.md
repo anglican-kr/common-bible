@@ -2,6 +2,7 @@
 date: 2026-12-01
 branch: fix/lectionary-header-one-color
 title: "fix: 전례독서 머리의 전례색을 고른 독서의 색 하나로"
+pr: 737
 ---
 
 ## 요약
