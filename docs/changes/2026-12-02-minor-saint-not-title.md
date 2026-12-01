@@ -2,6 +2,7 @@
 date: 2026-12-02
 branch: fix/minor-saint-not-title
 title: "fix: 캘린더에서 주요축일이 아닌 성인 축일을 강조하지 않기"
+pr: 740
 ---
 
 ## 요약
