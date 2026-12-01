@@ -211,13 +211,13 @@ def test_office_head_shows_the_day_colour_and_office_year_only(mobile_context):
     page = mobile_context.new_page()
     _open(page, "lectionary/2026-11-26?office=morning")
     assert page.inner_text(".lect-day") == "연중 34주 목요일"
-    assert _meta(page) == ["녹색", "해 2"]
+    assert _meta(page) == ["녹색", "짝수해"]
     assert page.locator(".lect-choices, .lect-day-saints").count() == 0
-    # 2026-11-29(대림 1주일)부터 해 1이다. 감사성찬례 탭은 나해다
+    # 2026-11-29(대림 1주일)부터 해 1(홀수해)이다. 감사성찬례 탭은 나해다
     _open(page, "lectionary/2026-11-29?office=evening")
-    assert "해 1" in _meta(page) and "나해" not in " ".join(_meta(page))
+    assert "홀수해" in _meta(page) and "나해" not in " ".join(_meta(page))
     _open(page, "lectionary/2026-11-29")
-    assert "나해" in " ".join(_meta(page)) and "해 1" not in _meta(page)
+    assert "나해" in " ".join(_meta(page)) and "홀수해" not in _meta(page)
 
 
 def test_christmas_eve_morning_has_three_readings_and_evening_is_the_eve(mobile_context):
@@ -228,7 +228,7 @@ def test_christmas_eve_morning_has_three_readings_and_evening_is_the_eve(mobile_
         ["psalm", "성시", "시편 45, 46"], ["first", "구약", "이사 35:1-10"],
         ["second", "서신", "묵시 22:12-17, 21"], ["gospel", "복음", "루가 1:67-79"],
     ]
-    assert "해 1" in _meta(page)
+    assert "홀수해" in _meta(page)
     assert page.locator(".lect-day-note").count() == 0
     _open(page, "lectionary/2026-12-24?office=evening")
     assert _sections(page) == [["psalm", "성시", "시편 89:1-18"], ["first", "구약", "이사 59:15-21"], ["second", "서신", "필립 2:5-11"]]
