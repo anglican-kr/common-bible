@@ -18,7 +18,7 @@ ADR-050은 레이아웃 두 가지와 그 결정 조건만 정했다. 이 문서
 ### 2.1 함께 쓰는 폭 720px
 
 - `css/style.css`의 `--max-width: 720px`다. 첫 커밋(2026-03-27)부터 있던 값이고, 근거는 기록되어 있지 않다. `DESIGN.md` §4 「레이아웃」에는 「읽기 칼럼 폭」이라고만 적혀 있다.
-- 본문만 쓰는 값이 아니다. 앱 전체 칸(`#app`), 헤더(`#app-header`), 날짜 고르기 판(`.cal-picker`), 책 선택 시트(`.book-filter-sheet`), 이어 읽기 띠(`#resume-banner-slot`), 구분 탭 줄(`#division-tabs-slot`), 인용 시트(`#cite-sheet`), 오디오 막대(`#audio-bar`), 절 선택 막대와 북마크 선택 막대(`#verse-select-bar`, `#bm-select-bar`)의 9곳이 함께 쓴다.
+- 본문만 쓰는 값이 아니다. 앱 전체 칸(`#app`), 헤더(`#app-header`), 날짜 고르기 판(`.cal-picker`), 책 선택 시트(`.book-filter-sheet`), 이어 읽기 띠(`#resume-banner-slot`), 구분 탭 줄(`.top-tabs`), 인용 시트(`#cite-sheet`), 오디오 막대(`#audio-bar`), 절 선택 막대와 북마크 선택 막대(`#verse-select-bar`, `#bm-select-bar`)의 9곳이 함께 쓴다.
 - 폭을 px로 정해 두어, 한 줄에 들어가는 글자 수가 글자 크기 설정에 따라 바뀐다. 칸 안쪽(좌우 여백 16px씩을 뺀 688px)에 들어가는 한글은 다음과 같다.
 
   | 글자 크기 | 16px | 18px(기본값) | 20px | 22px | 24px |

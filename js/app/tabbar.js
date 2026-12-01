@@ -255,8 +255,7 @@ function syncTabBarActive() {
 }
 
 // ── ADR-030 후속⁵: 슬라이딩 인디케이터 ──
-// division-tab 슬라이드(buildDivisionTabs)와 동일 패턴 — 단일 absolute 요소를 활성
-// 탭의 실측 위치(offsetLeft/Width; space-between 60px 슬롯이라 비선형)로 translateX.
+// 단일 absolute 요소를 활성 탭의 실측 위치(offsetLeft/Width; space-between 60px 슬롯이라 비선형)로 translateX.
 // 탭 사이 이동일 때만 슬라이드(CSS transition), 처음 표시/리사이즈/감속선호는 스냅.
 // 축소(.collapsed) 중 숨김은 CSS(특이도)가 담당.
 /** @type {string | null} */
