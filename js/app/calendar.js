@@ -524,7 +524,10 @@ function listRowOf(m, today, week, office = null) {
   const { subtitle, feasts, lines } = shown;
   const title = short(shown.title);
   const isToday = date === today;
-  const colorNamesText = m.colors.map((c) => COLOR_LABEL[c] || c).join(m.colorsOr ? " 또는 " : " · ");
+  // 색은 그날의 색이다(월간 칸과 같은 `calendarColorsOf`). 사계재 날의 축일이면 자색과 축일 색을 함께 그린다. 전례독서 머리의 색(`m.colors`)은
+  // 고른 독서의 색 하나라 쓰지 않는다(사용자 결정 2026-12-01). 성인의 색이 다른 날의 「또는」은 머리와 같다
+  const dayColors = m.colorsOr ? m.colors : calendarColorsOf(m.resolved);
+  const colorNamesText = dayColors.map((c) => COLOR_LABEL[c] || c).join(m.colorsOr ? " 또는 " : " · ");
   const slots = m.slots || [];
   /** @type {ListReading[]} */
   const readings = slots.length
@@ -539,7 +542,7 @@ function listRowOf(m, today, week, office = null) {
     date, day: p.d, weekday: WEEKDAY_KO[weekday], isSunday: weekday === 0, week, href: `/lectionary/${date}`, isToday,
     level,
     title, subtitle, feasts,
-    colors: m.colors.map((c, i) => ({ code: c, name: COLOR_LABEL[c] || c, or: m.colorsOr && i > 0 })),
+    colors: dayColors.map((c, i) => ({ code: c, name: COLOR_LABEL[c] || c, or: m.colorsOr && i > 0 })),
     meta, lines, readings,
     // 보이는 글을 모두 싣는다(WCAG 2.5.3). 색은 막대뿐이라 이름으로 싣는다.
     label: [

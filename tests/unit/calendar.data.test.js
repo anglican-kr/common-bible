@@ -87,6 +87,9 @@ test("사계재 — 2026-09-18 금(격자가 대표)은 칸 「추계재」 자�
   assert.strictEqual(wed.cellName, "니니안");
   same(others(wed), ["추계재"]);
   same(wed.colors, ["violet", "white"]);
+  // 목록 줄도 그날의 색이다. 전례독서 머리는 고른 독서의 색 하나(백색)이지만 줄은 [자, 백]이다(사용자 결정 2026-12-01)
+  same(rowOf("2026-09-16").colors.map((c) => c.code), ["violet", "white"]);
+  same(rowOf("2027-09-15").colors.map((c) => c.code), ["violet", "white"]);
 });
 
 test("2027-07-26 — 옮겨 온 야고보가 칸 이름, 줄에 「7월 25일에서 옮겨 옴」 · 기념만 하는 안나와 요아킴은 이름만", { skip: SKIP }, () => {
