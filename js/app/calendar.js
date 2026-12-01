@@ -16,9 +16,9 @@
 // keyboard work unchanged — the same contract as the lectionary view.
 //
 // 사용자 결정(2026-10-15 — A2 계획의 잠정안 일괄 승인, coding-pitfalls §24):
-//   칸 이름은 하나 — 그날의 대표(엔진의 official). 대표가 이름 없는 평일(격자)이면 사계재 · 기념일처럼 이름 있는
+//   칸 이름은 하나 — 그날의 대표(엔진의 official). 대표가 이름 없는 평일(격자)이면 사계재처럼 이름 있는
 //   다른 후보, 주일 · 고유명 평일(성주간 월~수 · 재의 수요일 후 목~토)은 격자 이름. 나머지 후보는 목록 줄과
-//   전례독서 목록에서 본다.
+//   전례독서 목록에서 본다. 주요축일이 아닌 성인 축일과 기념일은 칸에 적지 않는다(사용자 결정 2026-12-02, `isQuietFeast`).
 //   선택 봉헌(「옮겨 지킬 수 있음」)은 월간 칸에 보이지 않는다 — 목록 줄의 보조 이름으로.
 //   전례년이 바뀌는 날(대림 1주일)에 「나해 시작」 같은 표지(설계서 미결3 — 엔진의 liturgicalYearOf로 가른다).
 //   독서 성구는 달력에 싣지 않는다(설계서 미결41) — 독서 묶음(1.6MB)을 달력에서 받지 않으려고.
@@ -63,7 +63,7 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
  * @typedef {{
  *   date: string, day: number, weekday: number, href: string | null,
  *   cellName: string, cellTitle: string, cellSuffix: string,
- *   primary: CalendarName | null, others: CalendarName[],
+ *   primary: CalendarName | null, others: CalendarName[], plainName: CalendarName | null,
  *   colors: CalendarColor[], cycle: string | null, yearStart: string | null,
  * }} CalendarDay
  */
@@ -155,7 +155,7 @@ function isAwayCandidate(/** @type {Candidate} */ c) {
 
 /**
  * 월간 칸에 이름을 다는 후보(사용자 결정 2026-10-15): 대표가 격자가 아니면 대표. 격자면 주일 · 고유명 평일은
- * 그 격자(「연중 29주일」 · 「성주간 월요일」), 그 밖의 평일은 그날 지키는 이름 있는 후보(사계재 · 기념일) — 없으면
+ * 그 격자(「연중 29주일」 · 「성주간 월요일」), 그 밖의 평일은 그날 지키는 이름 있는 후보(사계재) — 없으면
  * 이름 없는 평일이라 null(칸에는 날짜와 색 점만). 고유명 평일은 엔진이 격자 전례일에 단 표지(`properWeekday`)로
  * 가린다 — 절기 위치 (lent, null, weekday) 는 성 목 · 금 · 토의 격자와 같아 절기 위치로는 가를 수 없고,
  * 그 의미는 엔진의 몫이다
@@ -166,12 +166,30 @@ function isAwayCandidate(/** @type {Candidate} */ c) {
 function cellCandidateOf(resolved) {
   const official = resolved.official || null;
   if (!official) return null;
-  if (!isGrid(official)) return official;
-  if (resolved.coord && resolved.coord.type === "sunday") return official;
-  if (official.observance.properWeekday === true) return official;
+  if (!isGrid(official) && !isQuietFeast(official)) return official;
+  // 대표가 칸에 적지 않는 성인 축일이면 그날의 격자로 본다 — 그날 기본 독서가 평일이다(사용자 결정 2026-12-02, ADR-038 §2)
+  const grid = isGrid(official) ? official : resolved.candidates.find(isGrid) || null;
+  if (grid && resolved.coord && resolved.coord.type === "sunday") return grid;
+  if (grid && grid.observance.properWeekday === true) return grid;
   // 저녁 전례(성탄 밤 — 12.24 저녁)는 그날의 이름이 아니다(→ 설계서 R-6.1-evening — 그날 낮의 대표 · 색에 참여하지 않는다) —
   // 칸에 실으면 「성탄 밤」 이름에 그날 색(자) 점이 붙는다(PR #349 리뷰). 목록 줄에는 「· 저녁」 상태 표시로 남는다.
-  return resolved.candidates.find((c) => !isGrid(c) && !isAwayCandidate(c) && c.status !== "optional" && !c.evening) || null;
+  return resolved.candidates.find((c) => !isGrid(c) && !isQuietFeast(c) && !isAwayCandidate(c) && c.status !== "optional" && !c.evening) || null;
+}
+
+/**
+ * 칸의 이름으로 강조하지 않는 전례일 — 주요축일이 아닌 성인 축일 가운데 고유 본문(`has_proper`)이 없는 것과 기념일이다(사용자 결정
+ * 2026-12-02, ADR-038 §2). 그날 기본 독서가 평일인 날이라 목록 줄도 제목으로 올리지 않는다(`rowTitleOf`, ADR-060 §2). 성인은 성인 유형
+ * (`MEMORIAL_CLASS_ORDER`)이 있는 월별 축일이다. 칸은 독서 묶음 없이 그리므로 고유 독서가 아니라 고유 본문 표시로 가린다. 고유 본기도만 있는
+ * 12.3 프란시스 사베리오는 칸에 남는다.
+ * @param {Candidate} c
+ */
+function isQuietFeast(c) {
+  const o = c.observance;
+  if (o.kind !== "sanctoral") return false;
+  if (o.rank === "commemoration") return true;
+  // 고유 본문 표시가 없으면 고유로 본다. 엔진이 고유 본기도를 찾는 규칙(`collectsOf`의 `has_proper !== false`)과 같다
+  return o.rank === "minor_feast" && o.has_proper === false
+    && typeof o.sanctoral_class === "string" && MEMORIAL_CLASS_ORDER.includes(o.sanctoral_class);
 }
 
 /**
@@ -223,7 +241,7 @@ function nameOfCandidate(c) {
 /**
  * 하루의 표시 단위(순수). `resolved` 가 null 이면(계산 범위 밖 · 잘못된 날짜) 날짜만 있는 빈 하루 — 링크도 없다.
  * - 칸 이름: `cellCandidateOf` 하나 — 괄호 설명을 뗀 이름(전례독서 목록과 같은 `shortName`), 전체 이름은 `cellTitle`, 그 후보의
- *   상태 표시(「· 10월 18일에서 옮겨 옴」 · 「· 기념일」)는 `cellSuffix` — 칸에는 보이지 않고 링크 이름에 붙는다.
+ *   상태 표시(「· 10월 18일에서 옮겨 옴」)는 `cellSuffix` — 칸에는 보이지 않고 링크 이름에 붙는다.
  * - 줄: 첫 이름은 그날의 대표(격자 평일도 이름이 있다 — 「연중 28주 금요일」), 그 밖의 이름 있는 후보(격자 제외)를
  *   후보 순서대로 — 상태 표시(「· 10월 18일에서 옮겨 옴」 · 「· 옮겨 지킬 수 있음」)를 전례독서 목록과 같은 말로.
  * - 색: 그날의 정식 색(`colors` — 사계재 날 축일이면 [자, 백] 병기). 선택 대체색(장미 · 청)은 싣지 않는다(DESIGN.md §2).
@@ -238,7 +256,7 @@ function calendarDay(date, resolved) {
   const day = p ? p.d : Number(date.slice(-2)) || 0;
   const weekday = p ? dayOfWeek(date) : -1;
   if (!p || !resolved) {
-    return { date, day, weekday, href: null, cellName: "", cellTitle: "", cellSuffix: "", primary: null, others: [], colors: [], cycle: null, yearStart: null };
+    return { date, day, weekday, href: null, cellName: "", cellTitle: "", cellSuffix: "", primary: null, others: [], plainName: null, colors: [], cycle: null, yearStart: null };
   }
   const cell = cellCandidateOf(resolved);
   const official = resolved.official || null;
@@ -246,6 +264,9 @@ function calendarDay(date, resolved) {
     .filter((c) => !isGrid(c) && c !== official)
     .map(nameOfCandidate);
   const colors = calendarColorsOf(resolved);
+  // 칸이 비면 링크 이름은 그날의 평일 이름이다. 대표가 칸에 적지 않는 성인이면 그 성인이 아니라 격자다(2.14 「연중 5주 토요일」, 2026-12-02)
+  const gridCandidate = resolved.candidates.find(isGrid) || null;
+  const plain = official && isQuietFeast(official) && gridCandidate ? gridCandidate : official;
   const coord = resolved.coord;
   const cycleCode = coord && coord.type === "sunday" ? coord.year : null;
   const cycle = cycleCode && CYCLE_LABEL[cycleCode] ? CYCLE_LABEL[cycleCode] : null;
@@ -260,6 +281,7 @@ function calendarDay(date, resolved) {
     cellSuffix: cell ? statusSuffix(cell) : "",
     primary: official ? nameOfCandidate(official) : null,
     others,
+    plainName: plain ? nameOfCandidate(plain) : null,
     colors,
     cycle,
     yearStart,
@@ -272,10 +294,10 @@ function colorNames(colors) {
 }
 
 /**
- * 칸 링크의 접근 가능한 이름 — 「오늘, 10월 15일 목요일, 아빌라의 데레사, 백색」. 이름은 칸에 보이는 그대로다(주일 「연중24주」 ·
+ * 칸 링크의 접근 가능한 이름 — 「오늘, 9월 21일 월요일, 사도 성 마태오, 적색」. 이름은 칸에 보이는 그대로다(주일 「연중24주」 ·
  * 사계재 날 「추계재」) — 보이는 글자가 접근 가능한 이름 안에 있어야 음성 제어가 그 글자로 누르고 스크린 리더도 보이는 이름을
  * 읽는다(WCAG 2.5.3 Label in Name; 대표 이름을 싣던 때는 격자 평일 · 주일 칸이 어긋났다 — PR #348 리뷰). 이름 없는 평일 칸은
- * 대표(격자) 이름을 싣고, 색은 점뿐이라(DESIGN.md §2 — 색만으로 정보를 전하지 않는다) 전례년 표지 · 색 이름도 글자로 싣는다.
+ * 대표(격자) 이름을, 대표가 칸에 적지 않는 성인이면 그날의 격자 이름(`plainName`)을 싣고, 색은 점뿐이라(DESIGN.md §2 — 색만으로 정보를 전하지 않는다) 전례년 표지 · 색 이름도 글자로 싣는다.
  * @param {CalendarDay} d @param {boolean} isToday
  */
 function dayAriaLabel(d, isToday) {
@@ -284,7 +306,7 @@ function dayAriaLabel(d, isToday) {
   if (isToday) parts.push("오늘");
   parts.push(p ? `${p.m}월 ${p.d}일 ${CAL_WEEKDAY_FULL[d.weekday] || ""}`.trim() : d.date);
   if (d.cellName) parts.push(d.cellName + d.cellSuffix);
-  else if (d.primary) parts.push(d.primary.name + d.primary.suffix);
+  else if (d.plainName) parts.push(d.plainName.name + d.plainName.suffix);
   if (d.yearStart) parts.push(d.yearStart);
   if (d.colors.length) parts.push(colorNames(d.colors));
   return parts.join(", ");
@@ -477,39 +499,27 @@ function weekLabelOf(resolved, sundayOf, mondayOf) {
 }
 
 /**
- * 줄의 제목과 그 아래 줄(ADR-060 §2). 주간 라벨과 같은 평일 이름(「연중 34주」)은 적지 않고, 그 자리에 그날 기리는 성인이나 기념일을 올린다.
- * 올린 이름의 괄호 설명은 제목 아래 한 줄로 내린다(「클레멘트(로마의 주교, 순교자, 100년경) 축일」은 「클레멘트」와 「로마의 주교, 순교자,
- * 100년경」). 괄호가 둘 이상인 이름은 나누지 않는다. 대표가 아닌 줄은 순서를 그대로 두고 이름 뒤의 「축일」, 「기념일」만 뗀다. 다른 전례일로 내려간
- * 평일 이름이 주간 라벨과 같으면(축성일이 제목인 날의 「연중 3주」) 그 줄도 적지 않는다(사용자 결정 2026-11-27).
+ * 줄의 제목과 그 아래 줄(ADR-060 §2). 주간 라벨과 같은 평일 이름(「연중 34주」)은 적지 않고 제목 없이 둔다. 그날 기리는 성인과 기념일은 제목으로
+ * 올리지 않고 아래 줄에 둔다(사용자 결정 2026-12-02 — 주요축일이 아닌 성인 축일을 전례일로 강조하지 않는다. 2.14처럼 성인이 둘인 날 한 사람만
+ * 제목이 되지도 않는다). 아래 줄은 순서를 그대로 두고 이름 뒤의 「축일」, 「기념일」만 뗀다. 다른 전례일로 내려간 평일 이름이 주간 라벨과 같으면
+ * (축성일이 제목인 날의 「연중 3주」) 그 줄도 적지 않는다(사용자 결정 2026-11-27).
  * @param {string} title  요일을 뺀 제목
  * @param {string[]} all  제목 아래의 줄
  * @param {string} week  주간 라벨
- * @returns {{ title: string, subtitle: string | null, feasts: string[], lines: string[], raised: boolean }}
+ * @returns {{ title: string, subtitle: string | null, feasts: string[], lines: string[] }}
  */
 function rowTitleOf(title, all, week) {
-  // 이름 뒤의 「축일」, 「기념일」은 제목에도 아래 줄에도 적지 않는다(사용자 결정 2026-11-27). 어느 줄을 올릴지는 이 꼬리말로 고르므로 고른 뒤에 뗀다
+  // 이름 뒤의 「축일」, 「기념일」은 제목에도 아래 줄에도 적지 않는다(사용자 결정 2026-11-27). 축일 줄과 그 밖의 줄을 이 꼬리말로 가르므로 가른 뒤에 뗀다
   const bare = (/** @type {string} */ line) => line.replace(/ (?:축일|기념일)$/, "");
-  // 그날 기리는 다른 성인의 축일은 축성일, 기념일 줄보다 위에 둔다(사용자 결정 2026-11-27)
+  // 그날 기리는 성인의 축일은 축성일, 기념일 줄보다 위에 둔다(사용자 결정 2026-11-27)
   const isFeast = (/** @type {string} */ line) => / 축일$/.test(line);
   /** @param {string[]} from */
   const split = (from) => ({ feasts: from.filter(isFeast).map(bare), lines: from.filter((line) => !isFeast(line)).map(bare) });
   const lines = all.filter((line) => line !== week);
-  if (title !== week) {
-    // 제목의 괄호 설명도 제목 아래 첫 줄로 내린다(「성 니콜라(대한성공회 수호성인, 미라의 주교, 326년)」, 사용자 결정 2026-11-27)
-    const own = title.match(/^([^()]+)\(([^()]+)\)$/);
-    return { title: own ? own[1] : title, subtitle: own ? own[2] : null, ...split(lines), raised: false };
-  }
-  // 세례명의 성인은 이름 줄이 아니라 다른 전례일의 줄에 있으므로(ADR-041 §5) 차례와 상관없이 첫 축일 줄을 올린다. 축일이 없을 때만
-  // 기념일 줄을 올린다. 기념일 줄이 앞에 있어도 축일이 먼저다(사용자 결정 2026-11-27)
-  const feastAt = lines.findIndex(isFeast);
-  const at = feastAt >= 0 ? feastAt : lines.findIndex((line) => / 기념일$/.test(line));
-  if (at < 0) return { title: "", subtitle: null, ...split(lines), raised: false };
-  const rest = split(lines.filter((_, i) => i !== at));
-  // 괄호가 하나일 때만 나눈다. 둘이면(「바실(주교, 379년)과 나지안조의 그레고리(주교, 389년) 축일」) 이름 전체가 제목이다
-  const paren = lines[at].match(/^([^()]+)\(([^()]+)\) (?:축일|기념일)$/);
-  return paren
-    ? { title: paren[1], subtitle: paren[2], ...rest, raised: true }
-    : { title: bare(lines[at]), subtitle: null, ...rest, raised: true };
+  if (title === week) return { title: "", subtitle: null, ...split(lines) };
+  // 제목의 괄호 설명도 제목 아래 첫 줄로 내린다(「성 니콜라(대한성공회 수호성인, 미라의 주교, 326년)」, 사용자 결정 2026-11-27)
+  const own = title.match(/^([^()]+)\(([^()]+)\)$/);
+  return { title: own ? own[1] : title, subtitle: own ? own[2] : null, ...split(lines) };
 }
 
 /**
@@ -558,7 +568,7 @@ function listRowOf(m, today, week, office = null) {
     const refs = office ? office[key].readings.map((r) => r.label).filter(Boolean) : [];
     if (refs.length) readings.push({ name: OFFICE_NAME[key], note: null, refs });
   }
-  const level = rowLevelOf(m) || (shown.raised ? "minor" : "");
+  const level = rowLevelOf(m);
   return {
     date, day: p.d, weekday: WEEKDAY_KO[weekday], isSunday: weekday === 0, week, href: `/lectionary/${date}`, isToday,
     level,

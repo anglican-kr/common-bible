@@ -80,13 +80,14 @@ test("2026-09-29 — 칸은 대표 하나(성 미카엘과 모든 천사들), �
   same(codes(d.colors), ["white"]);
 });
 
-test("사계재 — 2026-09-18 금(격자가 대표)은 칸 「추계재」 자색, 09-16 니니안(축일이 대표)은 자 · 백 병기", { skip: SKIP }, () => {
+test("사계재 — 2026-09-18 금(격자가 대표)은 칸 「추계재」 자색, 09-16 니니안(축일이 대표)도 칸은 「추계재」이고 자 · 백 병기", { skip: SKIP }, () => {
   const fri = day("2026-09-18");
   assert.strictEqual(fri.cellName, "추계재");
   assert.strictEqual(fri.primary.name, "연중 24주 금요일");
   same(codes(fri.colors), ["violet"]);
   const wed = day("2026-09-16");
-  assert.strictEqual(wed.cellName, "니니안");
+  assert.strictEqual(wed.cellName, "추계재");   // 주요축일이 아닌 성인 축일은 칸에 적지 않는다(사용자 결정 2026-12-02)
+  assert.strictEqual(wed.primary.name, "니니안");
   same(others(wed), ["추계재"]);
   same(codes(wed.colors), ["violet", "white"]);
   // 목록 줄도 그날의 색이다. 전례독서 머리는 고른 독서의 색 하나(백색)이지만 줄은 [자, 백]이다(사용자 결정 2026-12-01)
@@ -220,7 +221,7 @@ test("2025 ~ 2027 — 칸에 보이는 이름은 늘 그 칸의 링크 이름 �
       }
     }
   }
-  assert.ok(named >= 400, `이름 단 칸 ${named}`);
+  assert.ok(named >= 300, `이름 단 칸 ${named}`);   // 2026-12-02부터 주요축일이 아닌 성인 축일과 기념일은 이름이 없어 356칸이다
   assert.strictEqual(ctx.dayAriaLabel(day("2026-09-18"), false), "9월 18일 금요일, 추계재, 자색");
   assert.strictEqual(ctx.dayAriaLabel(day("2026-09-13"), false), "9월 13일 일요일, 연중24주, 녹색");
 });
@@ -289,21 +290,21 @@ test("목록 줄. 세례명을 고르면 전례독서 화면처럼 그 성인의
   const leonard = read("sanctoral.json").saints.find((s) => s.title === "레오나드(은수자, 6세기)").id;
   const none = rowOf("2026-11-06");
   const mine = rowOf("2026-11-06", "", leonard);
-  // 세례명의 성인 줄은 다른 전례일의 줄에 있지만, 목록은 어느 쪽이든 그 축일을 제목으로 올린다(ADR-060 §2)
-  same([none.title, mine.title], ["레오나드", "레오나드"]);
-  same([none.subtitle, mine.subtitle], ["은수자, 6세기", "은수자, 6세기"]);
+  // 세례명의 성인 줄은 다른 전례일의 줄에 있지만, 목록은 어느 쪽이든 제목 없이 아래 줄에 둔다(ADR-060 §2, 사용자 결정 2026-12-02)
+  same([none.title, mine.title], ["", ""]);
+  same([none.feasts, mine.feasts], [["레오나드(은수자, 6세기)"], ["레오나드(은수자, 6세기)"]]);
   same([...mine.lines].sort(), [...none.lines].sort());   // 같은 글이 두 번 보이지 않고, 빠지는 글도 없다
 });
 
-test("목록 줄 — 11.6은 평일 이름 대신 레오나드가 제목이고, 괄호 설명은 그 아래 줄이다(ADR-060 §2)", { skip: SKIP }, () => {
+test("목록 줄 — 11.6은 제목 없이 레오나드가 아래 줄이고, 월간 칸도 이름이 없다(사용자 결정 2026-12-02, ADR-060 §2)", { skip: SKIP }, () => {
   const r = rowOf("2026-11-06");
   assert.strictEqual(r.week, "연중 31주");
-  assert.strictEqual(r.title, "레오나드");
-  assert.strictEqual(day("2026-11-06").cellName, "레오나드");   // 월간 칸은 그대로다
+  same([r.title, r.subtitle], ["", null]);
+  same(r.feasts, ["레오나드(은수자, 6세기)"]);
+  assert.strictEqual(day("2026-11-06").cellName, "");
   same(r.meta, ["소재일", "삼흥리성당 축성"]);   // 해는 적지 않는다. 축성일은 소재일과 한 줄이다(사용자 결정 2026-11-27)
-  assert.strictEqual(r.subtitle, "은수자, 6세기");
   same(r.lines, []);
-  assert.strictEqual(r.level, "minor");   // 올린 제목은 축일처럼 굵다
+  assert.strictEqual(r.level, "");   // 그날 기본 독서(평일)의 굵기다
   same(r.readings.map((x) => x.name), ["감사성찬례"]);
   assert.ok(r.readings[0].refs.length >= 3, r.readings[0].refs.join(" · "));
 });
@@ -332,7 +333,7 @@ test("목록 줄 — 주일, 전례년 첫날, 옮겨 온 축일, 저녁 전례,
   assert.ok(headModel("2026-12-13").colorAlt.length > 0);
 });
 
-test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영역과 같다(평일 이름은 주간 라벨로, 축일과 기념일은 제목으로, ADR-060 §2)", { skip: SKIP }, () => {
+test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영역과 같다(평일 이름은 주간 라벨로, 성인 축일과 기념일은 아래 줄로, ADR-060 §2)", { skip: SKIP }, () => {
   const keeps = new Set();   // 요일이 남은 제목
   const weeks = new Set();
   for (let d = "2025-01-01"; d <= "2030-12-31"; d = ctx.addDays(d, 1)) {
@@ -362,16 +363,8 @@ test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영�
     if (whole === short(base) && base !== week) same([r.feasts, r.lines], split(all), d);
     else {
       assert.strictEqual(base, week, d);   // 적지 않거나 바꾼 제목은 주간 라벨과 같은 평일 이름뿐이다
-      const raised = all.find((l) => / 축일$/.test(l)) ?? all.find((l) => / 기념일$/.test(l));   // 축일이 먼저다(사용자 결정 2026-11-27)
-      if (raised === undefined) same([r.title, r.feasts, r.lines], ["", ...split(all)], d);
-      else {
-        assert.ok(!/ (?:축일|기념일)$/.test(r.title), `${d}: ${r.title}`);   // 이름 뒤의 「축일」, 「기념일」은 뗀다(사용자 결정 2026-11-27)
-        same([r.feasts, r.lines], split(all.filter((_, i) => i !== all.indexOf(raised))), d);
-        // 제목과 설명에 떼어 낸 「축일」을 다시 붙이면 원래 줄이다. 괄호가 둘인 이름이 깨지면 여기서 걸린다
-        const kind = /** @type {RegExpMatchArray} */ (raised.match(/ (축일|기념일)$/))[1];
-        assert.strictEqual(r.subtitle ? `${r.title}(${r.subtitle}) ${kind}` : `${r.title} ${kind}`, raised, d);
-        if (r.subtitle) for (const t of [r.title, r.subtitle]) assert.ok(!/[()]/.test(t), `${d}: ${t}`);
-      }
+      // 성인 축일과 기념일도 제목으로 올리지 않는다(사용자 결정 2026-12-02)
+      same([r.title, r.subtitle, r.feasts, r.lines], ["", null, ...split(all)], d);
     }
     if (/[월화수목금토]요일/.test(r.title)) keeps.add(r.title.replace(/[월화수목금토]요일/g, "X요일"));
     assert.ok(r.colors.length > 0, d);

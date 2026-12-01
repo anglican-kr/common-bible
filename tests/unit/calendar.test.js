@@ -194,8 +194,8 @@ test("buildMonthGrid: 계산 범위 끝(1583년 1월 · 9999년 12월) — 범�
 
 // ── 칸의 이름 하나(사용자 결정 2026-10-15) ────────────────────────────────────
 
-test("calendarDay: 대표가 성인 축일이면 그 이름 — 괄호 설명은 떼고 전체 이름은 title", () => {
-  const teresa = cand(obs("d1015-아빌라의-데레사", "아빌라의 데레사(1592년)", { rank: "minor_feast", color: "white" }));
+test("calendarDay: 대표가 고유 본문이 있는 축일이면 그 이름 — 괄호 설명은 떼고 전체 이름은 title", () => {
+  const teresa = cand(obs("d1015-아빌라의-데레사", "아빌라의 데레사(1592년)", { rank: "minor_feast", color: "white", sanctoral_class: "saint", has_proper: true }));
   const d = ctx.calendarDay("2026-10-15", resolvedOf("2026-10-15", [teresa, grid("ordinary-28-weekday-thu", "연중 28주 목요일")],
     { color: "white", colors: ["white"] }));
   assert.strictEqual(d.cellName, "아빌라의 데레사");
@@ -221,7 +221,35 @@ test("calendarDay: 주일은 격자 이름을 「연중29주」처럼 줄인다(
   assert.strictEqual(ctx.cellLabel("연중 28주 목요일"), "연중 28주 목요일");
 });
 
-test("calendarDay: 대표가 이름 없는 평일이면 그날 지키는 이름 있는 후보 — 사계재 · 기념일, 없으면 빈 이름", () => {
+test("calendarDay: 주요축일이 아닌 성인 축일(고유 본문 없음)과 기념일은 칸에 적지 않는다(사용자 결정 2026-12-02, ADR-038 §2)", () => {
+  const valentine = cand(obs("d0214-발렌틴", "발렌틴(순교자)", { rank: "minor_feast", color: "red", sanctoral_class: "martyr", has_proper: false }));
+  const cyril = cand(obs("d0214-키릴과-메토디우스", "키릴과 메토디우스", { rank: "minor_feast", color: "white", sanctoral_class: "missionary", has_proper: false }));
+  const saturday = grid("ordinary-5-weekday-sat", "연중 5주 토요일");
+  // 2.14 — 대표는 발렌틴이지만 칸은 이름 없이, 링크 이름은 그날의 평일 이름이다
+  const feb14 = ctx.calendarDay("2026-02-14", resolvedOf("2026-02-14", [valentine, cyril, saturday], { color: "red", colors: ["red"] }));
+  same([feb14.cellName, feb14.cellTitle, feb14.primary.name, feb14.plainName.name], ["", "", "발렌틴", "연중 5주 토요일"]);
+  assert.strictEqual(ctx.dayAriaLabel(feb14, false), "2월 14일 토요일, 연중 5주 토요일, 적색 또는 백색");
+  // 사계재 날이면 사계재(2026-09-16 니니안과 추계재 수요일)
+  const ninian = cand(obs("d0916-니니안", "니니안(주교)", { rank: "minor_feast", color: "white", sanctoral_class: "missionary", has_proper: false }));
+  const ember = cand(obs("t-추계재", "추계재", { rank: "feria", color: "violet" }));
+  const sep16 = ctx.calendarDay("2026-09-16", resolvedOf("2026-09-16", [ninian, ember, grid("ordinary-24-weekday-wed", "연중 24주 수요일")], { color: "white", colors: ["violet", "white"] }));
+  assert.strictEqual(sep16.cellName, "추계재");
+  // 고유명 평일이면 그 평일(재의 수요일 후 금요일에 온 성인 — 2025-03-07 페르페투아)
+  const perpetua = cand(obs("d0307-페르페투아", "페르페투아와 동료들", { rank: "minor_feast", color: "red", sanctoral_class: "martyr", has_proper: false }));
+  const ashFri = cand(obs("grid:lent-0-weekday-fri", "재의 수요일 후 금요일", { properWeekday: true }));
+  assert.strictEqual(ctx.calendarDay("2025-03-07", resolvedOf("2025-03-07", [perpetua, ashFri], { color: "red", colors: ["red"] })).cellName, "재의 수요일 후 금요일");
+  // 고유 본문이 있는 축일(사도 성 베드로의 탈옥)은 적는다
+  const peter = cand(obs("d0801-사도-성-베드로의-탈옥", "사도 성 베드로의 탈옥", { rank: "minor_feast", color: "red", sanctoral_class: "apostle", has_proper: true }));
+  assert.strictEqual(ctx.calendarDay("2026-08-01", resolvedOf("2026-08-01", [peter, saturday], { color: "red", colors: ["red"] })).cellName, "사도 성 베드로의 탈옥");
+  // 성인이 아닌 축일(병자를 위한 기도일)은 고유 본문이 없어도 적는다
+  const sick = cand(obs("d0211-병자를-위한-기도일", "병자를 위한 기도일", { rank: "minor_feast", color: "violet", sanctoral_class: null }));
+  assert.strictEqual(ctx.calendarDay("2027-02-11", resolvedOf("2027-02-11", [sick, saturday], { color: "violet", colors: ["violet"] })).cellName, "병자를 위한 기도일");
+  // 격자 평일의 기념일(존 웨슬리)도 적지 않는다
+  const wesley = cand(obs("d0524-존-웨슬리", "존 웨슬리(사제)", { rank: "commemoration" }));
+  assert.strictEqual(ctx.calendarDay("2025-05-24", resolvedOf("2025-05-24", [grid("easter-5-weekday-sat", "부활 5주 토요일"), wesley], { color: "white", colors: ["white"] })).cellName, "");
+});
+
+test("calendarDay: 대표가 이름 없는 평일이면 그날 지키는 이름 있는 후보 — 사계재, 없으면 빈 이름", () => {
   const friday = grid("ordinary-24-weekday-fri", "연중 24주 금요일");
   const ember = cand(obs("t-추계재", "추계재", { rank: "feria", precedence: 8, color: "violet" }));
   const d = ctx.calendarDay("2026-09-18", resolvedOf("2026-09-18", [friday, ember], { color: "violet", colors: ["violet"] }));
@@ -369,17 +397,17 @@ test("calendarDay: 전례년 첫날(대림 1주일 — 엔진 liturgicalYearOf �
 test("calendarDay: 엔진이 못 푼 날(null)은 날짜만 — 링크 · 이름 · 색 없음", () => {
   same(ctx.calendarDay("1582-12-31", null), {
     date: "1582-12-31", day: 31, weekday: 5, href: null, cellName: "", cellTitle: "", cellSuffix: "",
-    primary: null, others: [], colors: [], cycle: null, yearStart: null,
+    primary: null, others: [], plainName: null, colors: [], cycle: null, yearStart: null,
   });
 });
 
 // ── 링크 이름(접근성) ─────────────────────────────────────────────────────────
 
-test("dayAriaLabel: 「오늘, 10월 15일 목요일, 아빌라의 데레사, 백색」 — 색 이름은 글자로(색만으로 전하지 않는다)", () => {
-  const teresa = cand(obs("d1015-아빌라의-데레사", "아빌라의 데레사(1592년)", { color: "white" }));
-  const d = ctx.calendarDay("2026-10-15", resolvedOf("2026-10-15", [teresa], { color: "white", colors: ["white"] }));
-  assert.strictEqual(ctx.dayAriaLabel(d, true), "오늘, 10월 15일 목요일, 아빌라의 데레사, 백색");
-  assert.strictEqual(ctx.dayAriaLabel(d, false), "10월 15일 목요일, 아빌라의 데레사, 백색");
+test("dayAriaLabel: 「오늘, 9월 21일 월요일, 사도 성 마태오, 적색」 — 색 이름은 글자로(색만으로 전하지 않는다)", () => {
+  const matthew = cand(obs("d0921-사도-성-마태오", "사도 성 마태오(복음사가)", { rank: "major_feast", color: "red", sanctoral_class: "evangelist" }));
+  const d = ctx.calendarDay("2026-09-21", resolvedOf("2026-09-21", [matthew], { color: "red", colors: ["red"] }));
+  assert.strictEqual(ctx.dayAriaLabel(d, true), "오늘, 9월 21일 월요일, 사도 성 마태오, 적색");
+  assert.strictEqual(ctx.dayAriaLabel(d, false), "9월 21일 월요일, 사도 성 마태오, 적색");
   // 이름 없는 평일도 링크 이름에는 그날의 이름이 있다 · 병기 색은 둘 다
   const ember = ctx.calendarDay("2026-09-16", resolvedOf("2026-09-16",
     [cand(obs("d0916-니니안", "니니안(주교)", { color: "white" })), cand(obs("t-추계재", "추계재", { color: "violet" }))],
@@ -408,13 +436,12 @@ test("dayAriaLabel: 이름은 칸에 보이는 그대로(WCAG 2.5.3) — 사계�
   // 주일 — 보이는 「연중29주」 그대로(앞의 「일요일」이 「주일」을 대신 말한다)
   const sunday = ctx.calendarDay("2026-10-18", resolvedOf("2026-10-18", [grid("ordinary-29-sunday", "연중 29주일")], { coord: SUNDAY(29) }));
   assert.strictEqual(ctx.dayAriaLabel(sunday, false), "10월 18일 일요일, 연중29주, 녹색");
-  // 격자 평일 칸의 기념일 — 칸 이름 + 칩과 같은 상태 표시 「· 기념일」
+  // 격자 평일 칸의 기념일 — 칸에 적지 않으므로(사용자 결정 2026-12-02) 링크 이름은 그날의 평일 이름이다
   const wesley = ctx.calendarDay("2025-05-24", resolvedOf("2025-05-24",
     [grid("easter-5-weekday-sat", "부활 5주 토요일"), cand(obs("d0524-존-웨슬리", "존 웨슬리(사제)", { rank: "commemoration" }))],
     { color: "white", colors: ["white"] }));
-  assert.strictEqual(wesley.cellName, "존 웨슬리");
-  assert.strictEqual(wesley.cellSuffix, " · 기념일");
-  assert.strictEqual(ctx.dayAriaLabel(wesley, false), "5월 24일 토요일, 존 웨슬리 · 기념일, 백색");
+  assert.strictEqual(wesley.cellName, "");
+  assert.strictEqual(ctx.dayAriaLabel(wesley, false), "5월 24일 토요일, 부활 5주 토요일, 백색");
   // 옮겨 온 대표 — 상태 표시 「· 7월 25일에서 옮겨 옴」은 칸에 안 보이고 링크 이름에 붙는다
   const james = cand(obs("d0725-사도-성-장-야고보", "사도 성 장 야고보", { rank: "major_feast", color: "red" }), "transferred_in", { from: "2027-07-25" });
   const moved = ctx.calendarDay("2027-07-26", resolvedOf("2027-07-26", [james], { color: "red", colors: ["red"] }));
@@ -526,34 +553,30 @@ test("listRowOf: 트랙이 있는 주일은 「감사성찬례」 아래에 트�
   assert.ok(r.label.includes("감사성찬례 복음 주제 열왕하 5:14-17"), r.label);
 });
 
-test("rowTitleOf: 주간 라벨과 같은 평일 이름 대신 첫 축일 줄(없으면 첫 기념일 줄)을 올리고 괄호 설명은 제목 바로 아래(subtitle)로 내린다(ADR-060 §2)", () => {
+test("rowTitleOf: 주간 라벨과 같은 평일 이름은 적지 않고, 성인 축일과 기념일은 제목으로 올리지 않고 아래 줄에 둔다(사용자 결정 2026-12-02, ADR-060 §2)", () => {
   same(ctx.rowTitleOf("연중 34주", ["클레멘트(로마의 주교, 순교자, 100년경) 축일"], "연중 34주"),
-    { title: "클레멘트", subtitle: "로마의 주교, 순교자, 100년경", feasts: [], lines: [], raised: true });
+    { title: "", subtitle: null, feasts: ["클레멘트(로마의 주교, 순교자, 100년경)"], lines: [] });
   same(ctx.rowTitleOf("연중 34주", ["알렉산드리아의 카타리나(순교자, 4세기) 축일", "원주성당 축성일"], "연중 34주"),
-    { title: "알렉산드리아의 카타리나", subtitle: "순교자, 4세기", feasts: [], lines: ["원주성당 축성일"], raised: true });
-  // 괄호가 둘이면 나누지 않는다 — 나누면 이름이 빠지고 아래 줄이 「랜더스), 와일스(1890년」이 된다(코드 리뷰 2026-11-27)
-  for (const name of ["바실(주교, 379년)과 나지안조의 그레고리(주교, 389년) 축일", "대한성공회 최초의 의료선교사 남득시(랜더스), 와일스(1890년) 기념일"]) {
-    same(ctx.rowTitleOf("연중 1주", [name], "연중 1주"), { title: name.replace(/ (?:축일|기념일)$/, ""), subtitle: null, feasts: [], lines: [], raised: true });
-  }
-  // 그날의 제목도 괄호 설명을 아래로 내린다(사용자 결정 2026-11-27). 괄호가 둘이면 그대로다
+    { title: "", subtitle: null, feasts: ["알렉산드리아의 카타리나(순교자, 4세기)"], lines: ["원주성당 축성일"] });
+  // 성인이 둘인 날(2.14)은 두 사람이 같은 자리다
+  same(ctx.rowTitleOf("연중 5주", ["발렌틴(사제, 의사, 순교자, 로마, 269년경) 축일", "키릴과 메토디우스(슬라브 선교사, 주교, 869년, 885년) 축일"], "연중 5주"),
+    { title: "", subtitle: null, feasts: ["발렌틴(사제, 의사, 순교자, 로마, 269년경)", "키릴과 메토디우스(슬라브 선교사, 주교, 869년, 885년)"], lines: [] });
+  same(ctx.rowTitleOf("연중 34주", ["성프란시스수녀회 설립 기념일"], "연중 34주"), { title: "", subtitle: null, feasts: [], lines: ["성프란시스수녀회 설립"] });
+  // 그날의 제목은 괄호 설명을 아래로 내린다(사용자 결정 2026-11-27). 괄호가 둘이면 그대로다
   same(ctx.rowTitleOf("성 니콜라(대한성공회 수호성인, 미라의 주교, 326년)", [], "대림 2주"),
-    { title: "성 니콜라", subtitle: "대한성공회 수호성인, 미라의 주교, 326년", feasts: [], lines: [], raised: false });
+    { title: "성 니콜라", subtitle: "대한성공회 수호성인, 미라의 주교, 326년", feasts: [], lines: [] });
   same(ctx.rowTitleOf("마틴 루터(종교개혁자, 1546년)와 종교개혁의 순교자들 기념일", [], "연중 30주"),
-    { title: "마틴 루터(종교개혁자, 1546년)와 종교개혁의 순교자들 기념일", subtitle: null, feasts: [], lines: [], raised: false });
+    { title: "마틴 루터(종교개혁자, 1546년)와 종교개혁의 순교자들 기념일", subtitle: null, feasts: [], lines: [] });
   // 제목이 다른 날도 주간 라벨과 같은 줄(다른 전례일로 내려간 평일)은 적지 않는다(사용자 결정 2026-11-27)
-  same(ctx.rowTitleOf("용인성당 축성일", ["연중 3주"], "연중 3주"), { title: "용인성당 축성일", subtitle: null, feasts: [], lines: [], raised: false });
-  same(ctx.rowTitleOf("연중 34주", ["성프란시스수녀회 설립 기념일"], "연중 34주"), { title: "성프란시스수녀회 설립", subtitle: null, feasts: [], lines: [], raised: true });
-  // 축성일과 옮김 안내는 올리지 않는다. 축일 줄이 뒤에 있으면 그것을 올린다(세례명의 성인 줄은 다른 전례일의 줄에 있다)
-  same(ctx.rowTitleOf("연중 34주", ["평택성당 축성일"], "연중 34주"), { title: "", subtitle: null, feasts: [], lines: ["평택성당 축성일"], raised: false });
+  same(ctx.rowTitleOf("용인성당 축성일", ["연중 3주"], "연중 3주"), { title: "용인성당 축성일", subtitle: null, feasts: [], lines: [] });
+  same(ctx.rowTitleOf("연중 34주", ["평택성당 축성일"], "연중 34주"), { title: "", subtitle: null, feasts: [], lines: ["평택성당 축성일"] });
+  // 성인의 축일은 축성일, 기념일 줄보다 위(feasts)다(사용자 결정 2026-11-27)
   same(ctx.rowTitleOf("연중 31주", ["삼흥리성당 축성일", "레오나드(은수자, 6세기) 축일"], "연중 31주"),
-    { title: "레오나드", subtitle: "은수자, 6세기", feasts: [], lines: ["삼흥리성당 축성일"], raised: true });
-  same(ctx.rowTitleOf("연중 34주", ["성 니콜라 축일을 12월 7일로 옮김"], "연중 34주"), { title: "", subtitle: null, feasts: [], lines: ["성 니콜라 축일을 12월 7일로 옮김"], raised: false });
-  // 기념일 줄이 앞에 있어도 축일을 올린다(사용자 결정 2026-11-27)
-  same(ctx.rowTitleOf("연중 2주", ["가 기념일", "나(사제, 300년) 축일"], "연중 2주"),
-    { title: "나", subtitle: "사제, 300년", feasts: [], lines: ["가"], raised: true });
-  // 주간 라벨과 다른 제목(주일, 축일, 「성탄 8일 전」)은 그대로다
-  same(ctx.rowTitleOf("연중 2주", ["누구 축일"], "연중 2주"), { title: "누구", subtitle: null, feasts: [], lines: [], raised: true });   // 이름 뒤의 「축일」, 「기념일」은 뗀다
-  same(ctx.rowTitleOf("성탄 8일 전", ["누구 축일"], "대림 3주"), { title: "성탄 8일 전", subtitle: null, feasts: ["누구"], lines: [], raised: false });   // 다른 성인의 축일은 축성일, 기념일 줄보다 위(feasts)다
+    { title: "", subtitle: null, feasts: ["레오나드(은수자, 6세기)"], lines: ["삼흥리성당 축성일"] });
+  same(ctx.rowTitleOf("연중 34주", ["성 니콜라 축일을 12월 7일로 옮김"], "연중 34주"), { title: "", subtitle: null, feasts: [], lines: ["성 니콜라 축일을 12월 7일로 옮김"] });
+  same(ctx.rowTitleOf("연중 2주", ["가 기념일", "나(사제, 300년) 축일"], "연중 2주"), { title: "", subtitle: null, feasts: ["나(사제, 300년)"], lines: ["가"] });
+  // 주간 라벨과 다른 제목(주일, 고유 독서가 있는 축일, 「성탄 8일 전」)은 그대로다
+  same(ctx.rowTitleOf("성탄 8일 전", ["누구 축일"], "대림 3주"), { title: "성탄 8일 전", subtitle: null, feasts: ["누구"], lines: [] });
 });
 
 test("rowTextOf: 절기와 주 번호로 만든 평일 이름에서만 요일을 뺀다(ADR-058 §2)", () => {
