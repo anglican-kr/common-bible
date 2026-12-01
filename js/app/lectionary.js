@@ -1396,9 +1396,13 @@ function buildLectionaryModel(resolved, query, groupsOf, collectEntries, storedT
  * 제목 영역의 글 — 전례독서의 제목 영역(`buildHeader`)과 캘린더의 목록 줄(calendar.js `listRowOf`)이 같이 쓴다. 줄과 누른 화면의 글이
  * 어긋나지 않게 하려는 것이다(사용자 결정 2026-11-07, ADR-038 §2 「목록 보기」).
  * @param {LectionaryModel} m
- * @returns {{ title: string, meta: { text: string, kind: "cycle" | "fast" | "period" }[], notes: string[], names: string[], others: string[] }}
+ * @returns {{ title: string, meta: { text: string, kind: "cycle" | "fast" | "period" }[], notes: string[], names: string[], embers: string[], others: string[] }}
  */
 function headLinesOf(m) {
+  // 전례독서 목록의 다른 후보 — 고른 후보는 제목이라 없다(buildChoices). 사계재는 따로 낸다. 캘린더의 목록 줄이 제목 바로 아래에 둔다
+  // (사용자 결정 2026-12-02, ADR-060 §2). 이름이 아니라 규칙 종류로 가린다(`isEmber`)
+  const away = m.choices.filter((c) => !c.active);
+  const text = (/** @type {LectionaryChoice} */ c) => c.name + c.suffix;
   return {
     title: m.dayName || "—",
     // 해(가해 … , 짝수해 · 홀수해), 대재일과 소재일, 기도 주간의 차례(사용자 결정 2026-11-03)
@@ -1423,8 +1427,8 @@ function headLinesOf(m) {
       ...m.textlessDays.map((c) => String(c.observance.name || "")),
       ...m.dedicationLines,
     ],
-    // 전례독서 목록의 다른 후보 — 고른 후보는 제목이라 없다(buildChoices)
-    others: m.choices.filter((c) => !c.active).map((c) => c.name + c.suffix),
+    embers: away.filter((c) => isEmber(c.candidate.observance)).map(text),
+    others: away.filter((c) => !isEmber(c.candidate.observance)).map(text),
   };
 }
 // ── END LECTIONARY_MODEL ──

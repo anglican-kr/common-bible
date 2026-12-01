@@ -530,7 +530,10 @@ test("listRowOf: 글의 차례 — 소재일과 축성일 한 줄, 이름 줄, �
     transferNotes: ["누군가 축일을 12월 8일로 옮김"],
     memorialSaints: [cand(obs("d1207", "암브로스(밀라노의 주교)"))],
     dedicationLines: ["서울산성당 축성일"],
-    choices: [{ name: "대림 2주 월요일", suffix: "", active: false }, { name: "성 니콜라", suffix: "", active: true }],
+    choices: [
+      { candidate: cand(obs("grid:advent-2-1", "대림 2주 월요일")), name: "대림 2주 월요일", suffix: "", active: false },
+      { candidate: resolved.candidates[0], name: "성 니콜라", suffix: "", active: true },
+    ],
     colors: ["white"], fast: "minor",
     slots: [{ label: "이사 61:1-3" }, { label: "시편 96" }, { label: "마태 9:35-38" }], track: null,
   }), "2026-12-07", "대림 2주");
@@ -541,6 +544,27 @@ test("listRowOf: 글의 차례 — 소재일과 축성일 한 줄, 이름 줄, �
   assert.ok(r.label.startsWith("오늘, 12월 7일 월요일, 성 니콜라, 대한성공회 수호성인, 백색, 암브로스(밀라노의 주교), 소재일, 서울산성당 축성"), r.label);
   same(r.readings, [{ name: "감사성찬례", note: null, refs: ["이사 61:1-3", "시편 96", "마태 9:35-38"] }]);
   assert.ok(r.label.endsWith("서울산성당 축성, 감사성찬례 이사 61:1-3, 시편 96, 마태 9:35-38"), r.label);
+});
+
+test("listRowOf: 사계재는 제목 아래 첫 줄이다 — 성인 축일과 소재일, 축성의 줄보다 위(사용자 결정 2026-12-02, ADR-060 §2)", () => {
+  const weekday = cand(obs("grid:ordinary-24-wed", "연중 24주 수요일"));
+  const ember = cand(obs("ember-autumn-wed", "추계재", { rule: { kind: "ember_wfs" }, color: "violet" }));
+  const resolved = resolvedOf("2026-09-16", [weekday, ember], { color: "violet", colors: ["violet"] });
+  const r = ctx.listRowOf(headModel("2026-09-16", resolved, {
+    dayName: "연중 24주 수요일",
+    memorialSaints: [cand(obs("d0916", "니니안(갈로웨이의 주교)"))],
+    commemorations: [cand(obs("c0916", "누군가 서품(1965년)"))],
+    dedicationLines: ["넙성성당 축성일"],
+    choices: [
+      { candidate: weekday, name: "연중 24주 수요일", suffix: "", active: true },
+      { candidate: ember, name: "성직자의 성소를 위한 추계재", suffix: "", active: false },
+    ],
+    fast: "minor",
+  }), "2026-01-01", "연중 24주");
+  same([r.title, r.embers, r.feasts, r.meta, r.lines],
+    ["", ["성직자의 성소를 위한 추계재"], ["니니안(갈로웨이의 주교)"], ["소재일", "넙성성당 축성"], ["누군가 서품(1965년)"]]);
+  // 링크 이름도 보이는 차례다
+  assert.strictEqual(r.label, "9월 16일 수요일, 자색, 성직자의 성소를 위한 추계재, 니니안(갈로웨이의 주교), 소재일, 넙성성당 축성, 누군가 서품(1965년)");
 });
 
 test("listRowOf: 트랙이 있는 주일은 「감사성찬례」 아래에 트랙 이름을 적는다", () => {

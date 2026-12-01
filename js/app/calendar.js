@@ -80,7 +80,7 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
  * 목록 줄 하나 — 순수 함수 `listRowOf` 의 반환.
  * @typedef {{
  *   date: string, day: number, weekday: string, isSunday: boolean, week: string, href: string, isToday: boolean, level: "major" | "minor" | "",
- *   title: string, subtitle: string | null, feasts: string[], colors: { code: string, name: string, or: boolean }[], meta: string[], lines: string[], readings: ListReading[], label: string,
+ *   title: string, subtitle: string | null, embers: string[], feasts: string[], colors: { code: string, name: string, or: boolean }[], meta: string[], lines: string[], readings: ListReading[], label: string,
  * }} ListRow
  */
 /**
@@ -552,6 +552,9 @@ function listRowOf(m, today, week, office = null) {
   // 다른 전례일로 내려간 소속교회의 축성일(주일, 축일과 겹친 날)도 「축성」으로 줄인다
   const shown = rowTitleOf(rowTextOf(head.title), [...optional, ...names, ...head.others.map((o) => short(rowTextOf(o)))], week);
   const { subtitle, feasts, lines } = shown;
+  // 사계재는 괄호 설명 바로 아래, 성인 축일과 소재일, 축성의 줄보다 먼저다. 그날의 색(자색)을 정하고 그날이 소재일인 까닭이며, 월간 칸도 성인 대신
+  // 사계재를 적는다(사용자 결정 2026-12-02, ADR-060 §2)
+  const embers = head.embers.map((e) => short(rowTextOf(e)));
   const title = short(shown.title);
   const isToday = date === today;
   // 색은 그날의 색이다(월간 칸과 같은 `calendarColorsOf`). 사계재 날의 축일이면 자색과 축일 색을, 성인의 색이 다른 날은 「적색 또는 백색」을 그린다.
@@ -572,12 +575,12 @@ function listRowOf(m, today, week, office = null) {
   return {
     date, day: p.d, weekday: WEEKDAY_KO[weekday], isSunday: weekday === 0, week, href: `/lectionary/${date}`, isToday,
     level,
-    title, subtitle, feasts,
+    title, subtitle, embers, feasts,
     colors: dayColors.map((c) => ({ code: c.code, name: COLOR_LABEL[c.code] || c.code, or: c.or })),
     meta, lines, readings,
     // 보이는 글을 모두 싣는다(WCAG 2.5.3). 색은 막대뿐이라 이름으로 싣는다.
     label: [
-      isToday ? "오늘" : null, `${p.m}월 ${p.d}일 ${CAL_WEEKDAY_FULL[weekday]}`, title, subtitle, colorNamesText, ...feasts, ...meta, ...lines,
+      isToday ? "오늘" : null, `${p.m}월 ${p.d}일 ${CAL_WEEKDAY_FULL[weekday]}`, title, subtitle, colorNamesText, ...embers, ...feasts, ...meta, ...lines,
       ...readings.map((r) => [r.name, r.note, r.refs.join(", ")].filter(Boolean).join(" ")),
     ].filter(Boolean).join(", "),
   };
@@ -1568,8 +1571,9 @@ function buildRow(row) {
   a.appendChild(date);
   const body = el("span", { className: "cal-row-body" });
   if (row.title) body.appendChild(el("span", { className: "cal-row-title" }, row.title));
-  // 성인의 설명은 제목 바로 아래, 소재일과 축성일 줄보다 먼저다(사용자 결정 2026-11-27)
+  // 성인의 설명은 제목 바로 아래, 소재일과 축성일 줄보다 먼저다(사용자 결정 2026-11-27). 그다음이 사계재다(사용자 결정 2026-12-02)
   if (row.subtitle) body.appendChild(el("span", { className: "cal-row-line cal-row-subtitle" }, row.subtitle));
+  for (const ember of row.embers) body.appendChild(el("span", { className: "cal-row-line" }, ember));
   for (const feast of row.feasts) body.appendChild(el("span", { className: "cal-row-line" }, feast));
   const meta = buildRowMeta(row);
   if (meta) body.appendChild(meta);

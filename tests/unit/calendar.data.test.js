@@ -95,6 +95,16 @@ test("사계재 — 2026-09-18 금(격자가 대표)은 칸 「추계재」 자�
   same(rowOf("2027-09-15").colors.map((c) => c.code), ["violet", "white"]);
 });
 
+test("목록 줄 — 사계재는 제목 아래 첫 줄이고, 성인 축일과 소재일, 축성의 줄보다 위다(사용자 결정 2026-12-02, ADR-060 §2)", { skip: SKIP }, () => {
+  const lines = (r) => [r.title, ...r.embers, ...r.feasts, r.meta.join(" · "), ...r.lines].filter(Boolean);
+  same(lines(rowOf("2026-12-16")), ["성직자의 성소를 위한 동계재", "소재일 · 석포리성당 축성"]);
+  same(lines(rowOf("2026-12-18")), ["성탄 7일 전", "성직후보자의 성소를 위한 동계재", "수도자의 성소를 위한 동계재", "소재일 · 안산성당 축성"]);
+  // 성인 축일과 겹친 날도 사계재가 먼저다. 월간 칸의 이름(「추계재」)과 색 점의 차례(자, 백)와 같다
+  same(lines(rowOf("2026-09-16")), ["성직자의 성소를 위한 추계재", "니니안(갈로웨이의 주교, 픽트의 선교사, 432년경)", "소재일 · 넙성성당, 의정부양주성당 축성"]);
+  // 기념일 같은 그 밖의 줄은 그대로 아래다
+  same(lines(rowOf("2029-12-21")), ["성탄 4일 전", "성직후보자의 성소를 위한 동계재", "수도자의 성소를 위한 동계재", "소재일", "대한성공회 첫 한인 사제 김희준 서품(1915년)"]);
+});
+
 test("2.14 발렌틴(적색)과 키릴과 메토디우스(백색) — 칸과 목록 줄은 두 성인의 색 「적색 또는 백색」, 춘계재와 겹친 해는 자색도(사용자 결정 2026-12-01, known-issues §92)", { skip: SKIP }, () => {
   const pairs = (colors) => colors.map((c) => [c.code, c.or]);
   same(pairs(day("2026-02-14").colors), [["red", false], ["white", true]]);
@@ -351,6 +361,8 @@ test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영�
     // 옮긴 안내는 적지 않고, 「옮겨 지킬 수 있음」은 남긴다(사용자 결정 2026-11-27)
     const optional = head.notes.filter((n) => / 옮겨 지킬 수 있음$/.test(n));
     const shownLines = [...r.feasts, ...r.lines];   // 다른 성인의 축일(feasts)은 소재일, 축성일 줄보다 위다(사용자 결정 2026-11-27)
+    // 사계재는 그 위다(사용자 결정 2026-12-02). 코드는 규칙 종류로 가르고, 여기서는 이름으로 대조한다
+    assert.ok(r.embers.every((l) => /계재$/.test(l)) && !shownLines.some((l) => /계재$/.test(l)), `${d}: ${r.embers} | ${shownLines}`);
     for (const note of head.notes) assert.strictEqual(shownLines.includes(note), optional.includes(note), `${d}: ${note}`);
     const all = [...optional, ...head.names.filter((l) => !dedications.includes(l)), ...head.others.map(ctx.rowTextOf)].filter((l) => l !== week);
     const bare = (/** @type {string} */ l) => l.replace(/ (?:축일|기념일)$/, "");   // 아래 줄의 「축일」, 「기념일」도 뗀다(사용자 결정 2026-11-27)
@@ -369,7 +381,7 @@ test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영�
     if (/[월화수목금토]요일/.test(r.title)) keeps.add(r.title.replace(/[월화수목금토]요일/g, "X요일"));
     assert.ok(r.colors.length > 0, d);
     assert.ok(!/undefined|null/.test(r.label), `${d}: ${r.label}`);
-    for (const text of [r.title, ...r.meta, ...r.lines, ...r.readings.flatMap((x) => x.refs)]) assert.ok(r.label.includes(text), `${d}: ${text}`);   // 보이는 글이 링크 이름에 있다(WCAG 2.5.3)
+    for (const text of [r.title, ...r.embers, ...r.feasts, ...r.meta, ...r.lines, ...r.readings.flatMap((x) => x.refs)]) assert.ok(r.label.includes(text), `${d}: ${text}`);   // 보이는 글이 링크 이름에 있다(WCAG 2.5.3)
     assert.ok(!r.meta.some((t) => /해$/.test(t)), `${d}: ${r.meta}`);   // 해는 적지 않는다
   }
   // 요일이 남는 제목은 ADR-058 §2가 든 날뿐이다. 새 이름이 생기면 요일을 뺄지 정해야 한다
