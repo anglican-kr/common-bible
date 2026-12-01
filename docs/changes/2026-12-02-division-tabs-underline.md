@@ -2,6 +2,7 @@
 date: 2026-12-02
 branch: style/division-tabs-underline
 title: "style: 성서 목록과 책 선택 시트의 탭을 전례독서 탭 모양으로"
+pr: 741
 ---
 
 ## 요약
