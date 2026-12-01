@@ -2627,7 +2627,9 @@ function officeBookName(piece, chapters) {
 function riteHeadRef(reading, chapters) {
   return [reading, ...(reading.or || [])].map((piece) => {
     const rest = reading.slot === "psalm" ? null : /^\S+\s+(.+)$/.exec(piece.label);
-    return rest ? `${officeBookName(piece, chapters)} ${rest[1]}` : piece.label;
+    const name = rest ? officeBookName(piece, chapters) : null;
+    // 장도 책 목록도 받지 못해 이름이 책 id(「isa」)로 남으면 표의 표기를 그대로 적는다
+    return rest && name !== piece.bookId ? `${name} ${rest[1]}` : piece.label;
   }).join(" 또는 ");
 }
 

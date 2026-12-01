@@ -30,3 +30,11 @@ pr: 733
 
 - `docs/decisions/059-daily-office-rite.md`: §3 「독서를 알리는 말」, §5 「소제목 줄의 장절」, 「검토한 대안」 둘
 - `docs/topics/liturgical.md`: 「아침기도와 저녁기도의 예식문」의 지금 동작
+
+## 리뷰 반영
+
+1회차(`/code-review medium`, 2026-12-01). 두 건 모두 고쳤다.
+
+- 독서 후 송가의 소제목과 송가 제목 사이가 16px에서 8px로 줄었다. 소제목 줄이 독서 구역의 머리와 같은 부품(`.lect-section-head`)이 되면서, 시편 제목의 위 여백을 없애는 규칙(`.lect-section-head + .lect-psalm`)이 송가 제목(`h4.lect-psalm.rite-title`)에도 맞았다. `.rite-head + .rite-title`의 위 여백을 16px로 되돌렸다. `test_office_rite.py`가 2026-11-26 저녁의 두 간격을 재고, 고친 규칙을 빼면 8px로 실패하는 것을 확인했다.
+- 장의 데이터도 책 목록도 받지 못하면 소제목 줄의 책 이름이 책 id(「isa 1:21-31」)로 나올 수 있었다. 그때는 표의 표기(「이사 1:21-31」)를 그대로 적는다(`riteHeadRef`).
+- 다시 돌린 검사: `npm run typecheck` 통과, 유닛 2171건 통과, `test_office_rite.py` 29건 통과.

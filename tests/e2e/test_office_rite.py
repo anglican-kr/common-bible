@@ -225,6 +225,11 @@ def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
       return { sameLine: r.top < t.bottom && t.top < r.bottom, after: r.left > t.right,
                smaller: parseFloat(getComputedStyle(h.querySelector('.lect-ref')).fontSize) < parseFloat(getComputedStyle(h.querySelector('.rite-h')).fontSize) }; }""")
     assert head == {"sameLine": True, "after": True, "smaller": True}, head
+    # 소제목 바로 아래의 송가 제목(독서 후 송가)은 소제목 줄에서 16px 띄운다(`.rite-title`). 소제목 줄이 독서 구역의 머리와 같은 부품이라
+    # 시편 제목의 위 여백을 없애는 규칙(`.lect-section-head + .lect-psalm`)이 송가 제목에도 맞았다(코드 리뷰 2026-12-01)
+    gaps = page.eval_on_selector_all(".rite-section > .rite-head + .rite-title",
+                                     "els => els.map(t => t.getBoundingClientRect().top - t.previousElementSibling.getBoundingClientRect().bottom)")
+    assert len(gaps) == 2 and all(abs(g - 16) < 0.5 for g in gaps), gaps
     leads = page.eval_on_selector_all(".rite-line .rite-row", "els => els.map(e => e.textContent).filter(t => /독서는/.test(t))")
     assert leads == ["1독서는 에페소인들에게 보낸 편지의 말씀입니다.", "2독서는 루가의 복음서의 말씀입니다."]
     titles = page.eval_on_selector_all(".rite-title", "els => els.map(e => e.firstChild.textContent)")
