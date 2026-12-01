@@ -1121,7 +1121,9 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 :root { --rite-gutter: 1.6rem; }
 .rite-section .lect-section,
 .rite-section .lect-or { margin: var(--space-2) 0; }
-.rite-h { margin-bottom: var(--space-2); }
+/* 소제목 줄(`.rite-head`)은 독서 구역의 머리(`.lect-section-head`)와 같은 모양이다. 오늘의 시편과 성서독서는 소제목 옆에 그날의 장절을 적고
+   본문 위에는 장절 줄을 두지 않는다(ADR-059 §5, 사용자 결정 2026-12-01). 그래서 시편이 여럿일 때의 시편 제목이 구역의 첫 줄이 된다 */
+.rite-section .lect-reading > .lect-psalm:first-child { margin-top: 0; }
 /* 안내(기도서의 붉은 글자, §5): 본문보다 작은 고딕 글씨 */
 .rite-rubric {
   margin: var(--space-2) 0;
