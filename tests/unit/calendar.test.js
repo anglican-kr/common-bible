@@ -462,7 +462,7 @@ test("listRowOf: 평범한 평일도 줄이 있고 보통 굵기다 — 평일 �
 });
 
 test("listRowOf: 글의 차례 — 소재일과 축성일 한 줄, 이름 줄, 다른 전례일. 옮김 안내는 적지 않는다", () => {
-  const resolved = resolvedOf("2026-12-07", [cand(obs("d1206", "성 니콜라", { rank: "major_feast" }))]);
+  const resolved = resolvedOf("2026-12-07", [cand(obs("d1206", "성 니콜라", { rank: "major_feast" }))], { color: "white", colors: ["white"] });
   const r = ctx.listRowOf(headModel("2026-12-07", resolved, {
     dayName: "성 니콜라(대한성공회 수호성인)",
     selectedNote: "12월 6일에서 옮겨 옴",
@@ -585,8 +585,10 @@ test("listRowOf: 전례년 첫날에도 해를 적지 않는다(ADR-060 §2)", (
   assert.ok(!r.label.includes("나해"), r.label);
 });
 
-test("listRowOf: 색이 둘이면 함께 적고, 성인의 색이 다르면 「또는」이다 — 선택 대체색은 싣지 않는다", () => {
-  const both = ctx.listRowOf(headModel("2026-10-15", plainDay("2026-10-15"), { colors: ["violet", "white"], colorAlt: ["blue"] }), "2026-01-01", "연중 28주");
+test("listRowOf: 색은 그날의 색이다 — 함께 적는 색이 둘이면 머리가 하나여도 둘 다 적고, 성인의 색이 다르면 「또는」이다. 선택 대체색은 싣지 않는다", () => {
+  // 사계재 날의 축일(2026-09-16 니니안과 추계재) — 전례독서 머리는 고른 독서의 색 하나(백색)이지만 목록 줄은 그날의 [자, 백]이다(사용자 결정 2026-12-01)
+  const ember = resolvedOf("2026-09-16", [grid("ordinary-24-weekday-wed", "연중 24주 수요일")], { color: "white", colors: ["violet", "white"], colorAlt: "blue" });
+  const both = ctx.listRowOf(headModel("2026-09-16", ember, { colors: ["white"], colorAlt: ["blue"] }), "2026-01-01", "연중 24주");
   same(both.colors.map((c) => [c.code, c.or]), [["violet", false], ["white", false]]);
   assert.ok(both.label.includes("자색 · 백색"), both.label);
   const either = ctx.listRowOf(headModel("2026-10-15", plainDay("2026-10-15"), { colors: ["red", "white"], colorsOr: true }), "2026-01-01", "연중 28주");

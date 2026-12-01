@@ -155,14 +155,15 @@ def test_collect_numbers_fit_narrow_screen_with_largest_text(mobile_context):
 # ── ② 전례일 스위처 ──
 
 def test_switcher_shows_every_candidate_and_changes_body_and_color(desktop_context):
-    """9.16 니니안 ∧ 추계재 — 초기 독서는 격자(미결25), 색 [자, 백]; 사계재 줄을 고르면 ?obs=, 제목은 본문의 제목(사용자 결정 2026-11-05), 색 [자], 그 독서."""
+    """9.16 니니안 ∧ 추계재 — 초기 독서는 격자(미결25), 색은 니니안의 백색 하나; 사계재 줄을 고르면 ?obs=, 제목은 본문의 제목(사용자 결정 2026-11-05),
+    색은 자색 하나(사용자 결정 2026-12-01), 그 독서."""
     page = desktop_context.new_page()
     _open(page, "lectionary/2026-09-16")
     assert page.inner_text(".lect-day") == "연중 24주 수요일"   # 기본 독서(격자)의 이름 — 지정 전례일은 니니안(2026-11-03)
     # 니니안은 전례독서 목록이 아니라 제목 아래 이름 줄(2026-11-03)
     assert page.inner_text(".lect-day-saints").startswith("니니안")
     assert _choices(page) == ["성직자의 성소를 위한 추계재"]
-    assert _colors(page) == ["자색", "백색"]
+    assert _colors(page) == ["백색"]
 
     page.locator(".lect-choice", has_text="추계재").click()
     page.wait_for_url("**obs=t-*")

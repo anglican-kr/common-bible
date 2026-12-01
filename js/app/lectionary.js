@@ -18,7 +18,7 @@
 // 뷰가 처음 부딪힌 설계서 §9 미결 — 사용자가 하나씩 확정했다(2026-10-12, coding-pitfalls §21 · 원장
 // docs/changes/2026-10-12-lectionary-view.md):
 //   미결25 고유 독서 없는 축일의 초기 독서 = 격자(그날의 주일 · 평일) 독서 — 책자대로. 헤더 제목은 고른 전례일, 색은 고른
-//          본문의 색(headerColors — 격자면 그날의 병기 colors + 대체색), 본기도는 고른 전례일의 것. (닫힘)
+//          본문의 색 하나(headerColors — 격자면 그날의 대표색 + 대체색, 2026-12-01), 본기도는 고른 전례일의 것. (닫힘)
 //   미결20 성 토요일 · 성탄 밤: 저녁 전례 — 엔진이 부활밤(성 토요일 저녁) · 성탄 밤(12.24 저녁)을 그날의 대표에서 빼고
 //          후보 끝에 `evening` 으로 싣는다(사용자 결정 2026-10-15, 닫힘). 전례독서 목록의 상태 표시 「· 저녁」, 헤더 색은 「고른 본문의 색」
 //          — 성 토요일(그날의 대표)은 홍, 부활밤을 누르면 백.
@@ -402,7 +402,7 @@ function textKeyOf(groups, collects) {
 /**
  * 초기 선택(ADR-038 §3 — `official` 이 초기 선택). 단 하나의 예외가 미결25(사용자 확정 2026-10-12, 닫힘)다: 지정 전례일의 독서가
  * 공통뿐이면(고유 독서 없는 축일) 책자대로 그날의 격자 독서를 먼저 보인다 — 헤더 제목과 본기도는 고른 전례일의 것이고 색은 고른
- * 본문의 색(`headerColors` — 격자면 그날의 병기 `colors` + 대체색)이다. 고유 독서가 대체 독서인 축일(`alternate_readings` — 2.11 병자를
+ * 본문의 색 하나(`headerColors` — 격자면 그날의 대표색 `color` + 대체색, 2026-12-01)이다. 고유 독서가 대체 독서인 축일(`alternate_readings` — 2.11 병자를
  * 위한 기도일, 사용자 결정 2026-11-07)도 격자를 먼저 보이고, 그 독서는 전례독서 목록의 줄로 고른다.
  * @param {ResolvedDate} resolved @param {(c: Candidate) => ReadingGroup[]} groupsOf
  * @returns {Candidate | null}
@@ -1748,7 +1748,7 @@ function markTab(key) {
  */
 function buildColors(m) {
   const colors = el("span", { className: m.ownColor ? "lect-colors lect-colors--own" : "lect-colors", role: "group", "aria-label": "전례색" });
-  // 성인 축일이 둘 이상이고 색이 다르면 「적색 또는 백색」(colorsOr) — 그 밖에 둘이면 함께 적는 색(사계재 날 [자, 백])
+  // 성인 축일이 둘 이상이고 색이 다르면 「적색 또는 백색」(colorsOr). 그 밖에는 고른 본문의 색 하나다(headerColors, 2026-12-01)
   m.colors.forEach((c, i) => {
     if (i > 0 && m.colorsOr) colors.appendChild(el("span", { className: "lect-color-or" }, "또는"));
     colors.appendChild(buildColorMark(c, false));

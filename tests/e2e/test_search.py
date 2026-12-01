@@ -1870,13 +1870,14 @@ _SWATCH_CODES = "els => els.map(e => e.className.match(/lit-swatch--(\\w+)/)[1])
 
 
 def test_row_dot_is_the_color_of_the_header_it_opens(page):
-    """줄의 색 점은 누르면 열리는 화면 머리의 색이다. 사계재 평일은 절기 바탕색(녹색)이 아니라 그날의 색이다(ADR-044 §1, 코드 리뷰 2026-11-16)."""
+    """줄의 색 점은 누르면 열리는 화면 머리의 색이다. 사계재 평일은 절기 바탕색(녹색)이 아니라 그날의 대표색 하나다(ADR-044 §1, 코드 리뷰 2026-11-16,
+    사용자 결정 2026-12-01). 2026-09-16은 니니안의 백색이다."""
     _fix_today(page)
     _goto_search(page, "연중24주 수요일")
     _wait_days(page)
     row = page.locator(".lect-rows > li").first
     dots = row.locator(".cal-row-dot").evaluate_all(_SWATCH_CODES)
-    assert dots == ["violet", "white"]
+    assert dots == ["white"]
     row.locator("a.cal-row").click()
     page.wait_for_function("() => location.pathname === '/lectionary/2026-09-16'", timeout=15_000)
     page.wait_for_selector(".lect-color", timeout=15_000)
