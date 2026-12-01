@@ -1,4 +1,5 @@
 """E2E: 설정 팝오버 — 섹션, 시작 화면, 읽던 페이지에서 시작, 소속교회, 책 순서, 글자 크기, 테마, 색상, 캐시, 영속성."""
+import datetime
 import re
 
 from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_ANNOUNCEMENTS, close_popovers, open_settings
@@ -211,10 +212,12 @@ def test_lectionary_start_page_opens_lectionary_only_on_launch(browser):
       localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: null }));
     """)
     page = ctx.new_page()
+    # 탭은 기기의 시각으로 고른다. 저녁이면 저녁기도다(ADR-066 §2)
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 18))
     try:
         page.goto(BASE)
         page.wait_for_selector(".lectionary", timeout=20_000)
-        assert page.evaluate("() => location.pathname") == "/lectionary"
+        page.wait_for_url(f"{BASE}/lectionary?office=evening")
         page.go_back()
         page.wait_for_selector(".book-list")
         assert page.evaluate("() => location.pathname") == "/"

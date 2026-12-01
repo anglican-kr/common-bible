@@ -209,6 +209,18 @@ test("parsePath: lectionary의 탭은 ?office=morning과 evening뿐이고, 없�
   assert.equal(parse("/lectionary/d/advent-1-mon-B-t1-s1", "?office=morning").office, null);
 });
 
+test("parsePath: ?office=auto는 시각으로 고르는 탭(byTime)이고, 그 밖의 주소에는 byTime이 없다(ADR-066 §2)", () => {
+  const r = parse("/lectionary/2026-11-26", "?office=auto");
+  assert.equal(r.byTime, true);
+  assert.equal(r.office, null, "탭은 화면이 고른다");
+  assert.equal(r.date, "2026-11-26");
+  assert.equal(parse("/lectionary", "?office=auto").byTime, true, "오늘의 주소에도 붙는다");
+  for (const q of ["", "?office=morning", "?office=evening", "?office=Auto", "?office=auto%20", "?auto=1"]) {
+    assert.equal("byTime" in parse("/lectionary/2026-11-26", q), false, q);
+  }
+  assert.equal("byTime" in parse("/lectionary/d/advent-1-mon-B-t1-s1", "?office=auto"), false, "검색 결과의 보조 주소는 감사성찬례다");
+});
+
 test("parsePath: lectionary 쿼리의 범위 밖 값은 null(track 3 · set 0 · 빈 obs)", () => {
   const r = parse("/lectionary/2026-04-05", "?obs=&track=3&set=0&collect=abc");
   assert.equal(r.obs, null);

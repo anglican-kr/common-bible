@@ -118,6 +118,12 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
 // addDays / liturgicalYearOf / shortName / statusSuffix are the real functions.
 // Names here must not collide with those blocks — they share one vm context.
 
+/**
+ * 오늘의 전례독서 주소. 탭은 전례독서 화면이 기기의 시각으로 고른다(ADR-066 §2). 오늘은 날짜 없이 `/lectionary`라 다음 날 다시 열면 그날이다.
+ * 목록의 줄도 같은 쿼리(`?office=auto`)를 붙인다.
+ */
+const LECTIONARY_TODAY_BY_TIME = "/lectionary?office=auto";
+
 /** 월간 표 — 6주 × 7일. 달마다 줄 수가 바뀌지 않아 이전/다음 달로 넘겨도 표가 뛰지 않는다(설계서 §4.9 의 42칸). */
 const CAL_WEEKS = 6;
 const CAL_WEEKDAY_FULL = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
@@ -355,8 +361,8 @@ function buildMonthGrid(y, m, today, resolve) {
   return {
     year: y, month: m, title: `${y}년 ${m}월`, lengths: titleDateLengths(y, m), weeks,
     hrefs: {
-      // 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 오늘 줄은 탭 바의 캘린더를 다시 누르면 간다
-      prev: monthStepPath(y, m, -1, today), next: monthStepPath(y, m, 1, today), today: "/lectionary",
+      // 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 탭은 시각으로 고른다(ADR-066 §2). 오늘 줄은 탭 바의 캘린더를 다시 누르면 간다
+      prev: monthStepPath(y, m, -1, today), next: monthStepPath(y, m, 1, today), today: LECTIONARY_TODAY_BY_TIME,
       // 보던 달을 유지한다. 이번 달은 오늘 줄이고 다른 달은 그 달 1일의 줄이다(ADR-038 §2).
       view: today.slice(0, 7) === key ? "/calendar/list" : `/calendar/list/${key}-01`,
     },
@@ -573,7 +579,7 @@ function listRowOf(m, today, week, office = null) {
   }
   const level = rowLevelOf(m);
   return {
-    date, day: p.d, weekday: WEEKDAY_KO[weekday], isSunday: weekday === 0, week, href: `/lectionary/${date}`, isToday,
+    date, day: p.d, weekday: WEEKDAY_KO[weekday], isSunday: weekday === 0, week, href: `/lectionary/${date}?office=auto`, isToday,
     level,
     title, subtitle, embers, feasts,
     colors: dayColors.map((c) => ({ code: c.code, name: COLOR_LABEL[c.code] || c.code, or: c.or })),
@@ -633,8 +639,8 @@ function listDatesAfter(date, n) {
 function listMonthOf(y, m, today) {
   return {
     year: y, month: m, title: `${y}년 ${m}월`, lengths: titleDateLengths(y, m),
-    // 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27)
-    hrefs: { prev: listStepPath(y, m, -1, today), next: listStepPath(y, m, 1, today), today: "/lectionary", view: monthPathOf(y, m, today) },
+    // 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 탭은 시각으로 고른다(ADR-066 §2)
+    hrefs: { prev: listStepPath(y, m, -1, today), next: listStepPath(y, m, 1, today), today: LECTIONARY_TODAY_BY_TIME, view: monthPathOf(y, m, today) },
   };
 }
 

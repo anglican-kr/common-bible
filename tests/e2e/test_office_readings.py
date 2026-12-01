@@ -50,9 +50,12 @@ def _meta(page):
 # ── ① 탭 줄 ──
 
 def test_tabs_sit_under_the_date_bar_and_open_eucharist_first(mobile_context):
-    """전례독서 화면은 감사성찬례 탭으로 열린다. 탭 줄은 상단 바 안의 둘째 줄이고 세 탭이 모두 링크다(ADR-060 §1)."""
+    """탭을 적지 않은 주소는 감사성찬례 탭으로 열린다. 탭 줄은 상단 바 안의 둘째 줄이고 세 탭이 모두 링크다(ADR-060 §1).
+    저녁 시각에 열어도 같다. 시각으로 고르는 것은 `office=auto`를 붙인 캘린더와 시작 화면의 링크뿐이다(ADR-066 §2)."""
     page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 18))
     _open(page, "lectionary/2026-11-26")
+    assert page.evaluate("() => location.search") == ""
     assert _tabs(page) == [
         ["감사성찬례", "/lectionary/2026-11-26", "page"],
         ["아침기도", "/lectionary/2026-11-26?office=morning", None],
@@ -418,6 +421,65 @@ def test_drop_calendar_opens_the_same_tab_of_the_picked_day(mobile_context):
     assert [t[2] for t in _tabs(page)] == [None, "page", None]
 
 
+# ── ④-2 캘린더에서 열면 시각으로 고르는 탭(ADR-066) ──
+
+def test_calendar_row_opens_the_tab_of_the_hour_and_writes_it_in_the_address(mobile_context):
+    """캘린더 목록의 줄은 기기의 시각으로 탭을 고른다. 오늘이 아닌 날도 같다. 고른 탭은 주소에 적어, 시각이 바뀐 뒤 새로 고쳐도 같은
+    탭이다(ADR-066 §1, §3)."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 7))
+    page.goto(f"{BASE}/calendar/list/2026-11-26")
+    page.wait_for_selector(".cal-rows", timeout=20_000)
+    row = 'li[data-date="2026-11-26"] a.cal-row'
+    assert page.get_attribute(row, "href") == "/lectionary/2026-11-26?office=auto"
+    press_center(page, row)
+    page.wait_for_url(f"{BASE}/lectionary/2026-11-26?office=morning")
+    page.wait_for_selector(".lect-reading[data-slot='first'] .verse", timeout=20_000)
+    assert [t[2] for t in _tabs(page)] == [None, "page", None]
+    # 주소에 적은 탭은 시각이 지나도 그대로다
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 18))
+    page.reload()
+    page.wait_for_selector(".lect-reading[data-slot='first'] .verse", timeout=20_000)
+    assert page.evaluate("() => location.pathname + location.search") == "/lectionary/2026-11-26?office=morning"
+    # 뒤로 가서 같은 줄을 다시 누르면 그때의 시각이다
+    page.go_back()
+    page.wait_for_selector(".cal-rows", timeout=20_000)
+    press_center(page, row)
+    page.wait_for_url(f"{BASE}/lectionary/2026-11-26?office=evening")
+    page.wait_for_selector(".lect-reading[data-slot='gospel'] .verse", timeout=20_000)
+    assert [t[2] for t in _tabs(page)] == [None, None, "page"]
+
+
+def test_calendar_today_opens_eucharist_in_the_daytime_without_the_query(mobile_context):
+    """10시부터 17시 전까지는 감사성찬례 탭이고, 주소에서 `office=auto`를 뺀다(ADR-066 §1, §3)."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    page.goto(f"{BASE}/calendar/list")
+    page.wait_for_selector(".cal-rows", timeout=20_000)
+    assert page.get_attribute("#page-title a.lect-today", "href") == "/lectionary?office=auto"
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_url(f"{BASE}/lectionary")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert [t[2] for t in _tabs(page)] == ["page", None, None]
+    assert page.get_attribute("#page-title .lect-date time", "datetime") == "2026-11-17"
+
+
+def test_calendar_today_in_the_evening_opens_the_rite_when_the_setting_says_so(mobile_context):
+    """설정이 「예식문 전체」면 시각으로 고른 저녁기도 탭도 예식문이다(ADR-066 §1, ADR-059 §1)."""
+    page = mobile_context.new_page()
+    page.add_init_script("try { localStorage.setItem('bible-office-body', 'rite') } catch (e) {}")
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 18))
+    page.goto(f"{BASE}/calendar/list")
+    page.wait_for_selector(".cal-rows", timeout=20_000)
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_url(f"{BASE}/lectionary?office=evening&rite=1")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert [t[2] for t in _tabs(page)] == [None, None, "page"]
+    # 뒤로 가면 캘린더 목록이다. 시각으로 고른 주소는 방문 기록에 하나만 남는다
+    page.go_back()
+    page.wait_for_url(f"{BASE}/calendar/list")
+
+
 # ── ⑤ 성무일과 독서 표만 받지 못했을 때 ──
 
 def test_office_tab_says_so_when_only_its_table_fails(mobile_context):
@@ -494,7 +556,7 @@ def test_list_row_lists_eucharist_morning_and_evening_citations(mobile_context):
         ["시편 106:1-18", "즈가 10:1-12"],
         ["시편 106:19-48", "갈라 6:1-10", "루가 18:15-30"],
     ], row
-    assert row["href"] == "/lectionary/2026-11-23" and row["links"] == 1, row
+    assert row["href"] == "/lectionary/2026-11-23?office=auto" and row["links"] == 1, row   # 탭은 시각으로 고른다(ADR-066 §2)
     assert "아침기도 시편 106:1-18, 즈가 10:1-12" in row["label"] and "저녁기도 시편 106:19-48, 갈라 6:1-10, 루가 18:15-30" in row["label"], row
     assert row["over"] == 0, row
     # 가운뎃점은 앞 장절에 붙어 있고 줄 머리에 오지 않는다. 한 줄보다 긴 장절이 안에서 줄을 바꿔도 같다(2027-11-15 「마카상 1:10-15, 41-43, 54-57, 62-64」)

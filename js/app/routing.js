@@ -203,6 +203,8 @@ function parsePath() {
     // 탭(ADR-060 §1). 없거나 다른 값이면 감사성찬례라, 이미 공유된 주소가 그대로 감사성찬례를 연다
     const office = query.get("office");
     const officeTab = slug === null && (office === "morning" || office === "evening") ? office : null;
+    // 시각으로 고르는 탭(ADR-066 §2). 캘린더 목록의 줄, 캘린더의 「오늘」, 시작 화면이 붙인다. 화면이 탭을 고른 뒤 그 탭의 주소로 고쳐 쓴다
+    const byTime = slug === null && office === "auto";
     // 보조 주소의 시작 날짜(ADR-044 §1). 날짜의 모양만 보고, 없는 날짜(2026-02-31)는 화면이 엔진으로 거른다
     const from = query.get("from") ?? "";
     const rite = officeTab !== null && query.get("rite") === "1";
@@ -227,6 +229,7 @@ function parsePath() {
       set: positive("set"),
       collect: positive("collect"),
       office: officeTab,
+      ...(byTime ? { byTime: /** @type {const} */ (true) } : {}),
       // 예식문(ADR-059 §1). 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있을 때만이고, 없으면 독서만이다
       ...(rite ? { rite: /** @type {const} */ (true) } : {}),
       // 요일별 송가(ADR-059 §1, §3). 예식문 주소에 `canticles=1`이 있을 때만이다

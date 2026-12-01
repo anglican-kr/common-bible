@@ -35,6 +35,7 @@ from .conftest import (
     RECORD_FRAMES,
     SCREEN_UNDER_DIVIDER,
     assert_calendar_folds_over_the_new_screen,
+    fix_noon,
 )
 
 BASE = "http://localhost:8080"
@@ -90,7 +91,7 @@ def test_calendar_tab_is_second_and_opens_todays_row(mobile_context):
     assert page.locator("#tab-bar .tab-indicator.is-shown").count() == 1
     current = page.locator(".cal-rows a.cal-row[aria-current='date']")
     assert current.count() == 1
-    assert current.get_attribute("href") == f"/lectionary/{today.isoformat()}"
+    assert current.get_attribute("href") == f"/lectionary/{today.isoformat()}?office=auto"   # 탭은 시각으로 고른다(ADR-066 §2)
     assert current.get_attribute("aria-label").startswith("오늘, ")
     assert page.title() == f"{title} 캘린더 목록 — 공동번역성서"
 
@@ -377,6 +378,7 @@ def test_modifier_click_on_calendar_tab_leaves_this_page_alone(mobile_context):
     """⌘ · Ctrl-클릭은 새 탭 몫 — 지금 화면(북마크)은 마지막 캘린더 화면으로 옮겨 가지 않는다(PR #348 리뷰: 그전엔
     preventDefault 뒤 같은 탭에서 독서 화면으로 이동해 새 탭 열기를 무시했다)."""
     page = mobile_context.new_page()
+    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-12-25")
     _press(page, 'li[data-date="2026-12-25"] a.cal-row')
     page.wait_for_url("**/lectionary/2026-12-25")
@@ -532,6 +534,7 @@ def test_month_nav_keeps_keyboard_focus_on_the_pressed_control(desktop_context):
     Enter 만 거듭 눌러 달을 넘긴다(WCAG 2.4.3 · PR #348 리뷰: 그전엔 누른 링크가 사라져 포커스가 body 로 빠졌다).
     계산 범위 끝(9999년 12월)에서 「다음 달」이 사라지면 「오늘」로."""
     page = desktop_context.new_page()
+    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open(page, "calendar/2026-12")
     page.locator(".lect-datenav-btn[aria-label='다음 달']").focus()
     page.keyboard.press("Enter")
@@ -899,6 +902,7 @@ def test_list_shows_every_day_with_the_lectionary_head_text(mobile_context):
     """평범한 평일도 줄이 있다. 평일 이름은 주간 라벨에만 있고, 그 밖의 줄의 글은 눌러서 간 전례독서의 제목 영역과 같다. 줄 끝에 ›를 두지
     않는다(ADR-060 §2)."""
     page = mobile_context.new_page()
+    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-11-12")
     assert page.locator("section[data-month='2026-11'] .cal-row").count() == 30
     plain = _row(page, "2026-11-12")
@@ -1047,6 +1051,7 @@ def test_row_marks_sunday_weight_year_start_and_keeps_alternate_colours_out(mobi
 def test_lectionary_button_returns_to_the_list_at_the_date_shown(desktop_context):
     """목록에서 들어간 전례독서의 오른쪽 단추는 목록 모양이고, 지금 보는 날짜의 줄로 돌아간다."""
     page = desktop_context.new_page()
+    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-12-15")
     _press(page, 'li[data-date="2026-12-15"] a.cal-row')
     page.wait_for_url("**/lectionary/2026-12-15")
@@ -1066,6 +1071,7 @@ def test_lectionary_button_returns_to_the_list_at_the_date_shown(desktop_context
 def test_list_month_steps_and_today(mobile_context):
     """목록의 ‹ ›는 앞뒤 달 1일의 줄로, 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 포커스는 누른 단추에 남는다."""
     page = mobile_context.new_page()
+    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-12-15")
     page.locator("#page-title a.lect-datenav-btn[data-focus-key='next']").click()
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-01")
@@ -1746,6 +1752,7 @@ def test_todays_date_uses_the_address_without_a_date(desktop_context):
     """오늘 날짜의 줄을 날짜 있는 주소로 열어도, 전례독서의 오른쪽 단추로 돌아와도 주소에는 날짜가 없어 다음 날 그날의 오늘 줄이 열린다(사용자 결정 2026-11-07)."""
     today = datetime.date.today().isoformat()
     page = desktop_context.new_page()
+    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     page.goto(f"{BASE}/calendar/list/{today}")
     page.wait_for_url(f"{BASE}/calendar/list")
     page.wait_for_selector(".cal-rows", timeout=20_000)
@@ -1797,6 +1804,7 @@ def test_list_left_open_overnight_uses_the_new_today_for_the_address(mobile_cont
 def test_back_to_the_list_returns_to_the_top_row_and_leaving_stops_the_list(mobile_context, anchoring):
     """뒤로 가기는 누른 줄이 아니라 맨 위 줄로 돌아온다. 떠난 뒤에는 목록이 상단 바를 건드리지 않는다."""
     page = _list_page(mobile_context, anchoring)
+    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-12-15")
     _scroll_down_until(page, "2027-01-15")
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-15")
@@ -1818,6 +1826,7 @@ def test_back_to_the_list_returns_to_the_top_row_and_leaving_stops_the_list(mobi
 def test_row_click_before_scrolling_stops_saves_the_top_row(mobile_context):
     """스크롤이 멈추기 전에 줄을 눌러도 맨 위 줄을 남겨, 뒤로 가기가 그 줄로 돌아온다."""
     page = mobile_context.new_page()
+    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-12-15")
     page.evaluate("""() => {
         const bar = (document.getElementById('sticky-group').getBoundingClientRect().bottom + (document.querySelector('.cal-week')?.getBoundingClientRect().height ?? 0));
@@ -2018,6 +2027,7 @@ def test_layout_redraw_sends_no_page_view(desktop_context):
     """경계를 넘어 월간을 목록으로 다시 그려도 방문은 보내지 않는다. 읽는 분이 화면을 연 것이 아니다(ADR-038 §2, 코드 리뷰 2026-11-26).
     그 뒤 줄을 눌러 전례독서로 가면 전처럼 방문 1건이다."""
     page = desktop_context.new_page()
+    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open(page, "calendar/2027-03")
     page.wait_for_function(f"() => ({APP_PAGE_VIEWS})().length === 1")   # 월간을 연 방문
     page.set_viewport_size({"width": 500, "height": 800})
@@ -2570,9 +2580,10 @@ def test_the_dropped_calendar_follows_the_list_scrolled_below_it(mobile_context)
         const r = a.getBoundingClientRect(); return { href: a.getAttribute('href'), x: r.left + r.width / 2, y: r.top + 10 }; }""")
     page.evaluate(RECORD_FRAMES)
     page.mouse.click(row["x"], row["y"])
-    page.wait_for_url(f"{BASE}{row['href']}")
+    # 낮 12시라 감사성찬례 탭이고, 화면이 주소에서 `office=auto`를 뺀다(ADR-066 §3). 프레임은 경로만 적는다
+    page.wait_for_url(f"{BASE}{row['href'].split('?')[0]}")
     page.wait_for_selector(".lect-head")
-    assert_calendar_folds_over_the_new_screen(page, row["href"])
+    assert_calendar_folds_over_the_new_screen(page, row["href"].split("?")[0])
     assert _picker(page) is None
     assert page.evaluate("[getComputedStyle(document.getElementById('app')).transform, document.documentElement.classList.contains('drop-push')]") == ["none", False]
 
@@ -2589,9 +2600,10 @@ def test_leaving_while_the_calendar_folds_up_draws_the_new_screen_in_place(mobil
     page.evaluate(RECORD_FRAMES)
     page.evaluate("""h => { document.querySelector('.cal-picker-trigger').click();
         requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`.cal-list a.cal-row[href="${h}"]`).click())); }""", href)
-    page.wait_for_url(f"{BASE}{href}")
+    # 낮 12시라 감사성찬례 탭이고, 화면이 주소에서 `office=auto`를 뺀다(ADR-066 §3). 프레임은 경로만 적는다
+    page.wait_for_url(f"{BASE}{href.split('?')[0]}")
     page.wait_for_selector(".lect-head")
-    assert_calendar_folds_over_the_new_screen(page, href)
+    assert_calendar_folds_over_the_new_screen(page, href.split("?")[0])
 
 
 def test_the_popover_does_not_follow_the_list_scrolled_behind_it(desktop_context):
