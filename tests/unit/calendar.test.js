@@ -230,12 +230,12 @@ test("calendarDay: 주요축일이 아닌 성인 축일(고유 본문 없음)과
   same([feb14.cellName, feb14.cellTitle, feb14.primary.name, feb14.plainName.name], ["", "", "발렌틴", "연중 5주 토요일"]);
   assert.strictEqual(ctx.dayAriaLabel(feb14, false), "2월 14일 토요일, 연중 5주 토요일, 적색 또는 백색");
   // 사계재 날이면 사계재(2026-09-16 니니안과 추계재 수요일)
-  const ninian = cand(obs("d0916-니니안", "니니안(주교)", { rank: "minor_feast", color: "white", sanctoral_class: "missionary" }));
+  const ninian = cand(obs("d0916-니니안", "니니안(주교)", { rank: "minor_feast", color: "white", sanctoral_class: "missionary", has_proper: false }));
   const ember = cand(obs("t-추계재", "추계재", { rank: "feria", color: "violet" }));
   const sep16 = ctx.calendarDay("2026-09-16", resolvedOf("2026-09-16", [ninian, ember, grid("ordinary-24-weekday-wed", "연중 24주 수요일")], { color: "white", colors: ["violet", "white"] }));
   assert.strictEqual(sep16.cellName, "추계재");
   // 고유명 평일이면 그 평일(재의 수요일 후 금요일에 온 성인 — 2025-03-07 페르페투아)
-  const perpetua = cand(obs("d0307-페르페투아", "페르페투아와 동료들", { rank: "minor_feast", color: "red", sanctoral_class: "martyr" }));
+  const perpetua = cand(obs("d0307-페르페투아", "페르페투아와 동료들", { rank: "minor_feast", color: "red", sanctoral_class: "martyr", has_proper: false }));
   const ashFri = cand(obs("grid:lent-0-weekday-fri", "재의 수요일 후 금요일", { properWeekday: true }));
   assert.strictEqual(ctx.calendarDay("2025-03-07", resolvedOf("2025-03-07", [perpetua, ashFri], { color: "red", colors: ["red"] })).cellName, "재의 수요일 후 금요일");
   // 고유 본문이 있는 축일(사도 성 베드로의 탈옥)은 적는다

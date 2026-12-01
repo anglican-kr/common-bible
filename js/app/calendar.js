@@ -16,7 +16,7 @@
 // keyboard work unchanged — the same contract as the lectionary view.
 //
 // 사용자 결정(2026-10-15 — A2 계획의 잠정안 일괄 승인, coding-pitfalls §24):
-//   칸 이름은 하나 — 그날의 대표(엔진의 official). 대표가 이름 없는 평일(격자)이면 사계재 · 기념일처럼 이름 있는
+//   칸 이름은 하나 — 그날의 대표(엔진의 official). 대표가 이름 없는 평일(격자)이면 사계재처럼 이름 있는
 //   다른 후보, 주일 · 고유명 평일(성주간 월~수 · 재의 수요일 후 목~토)은 격자 이름. 나머지 후보는 목록 줄과
 //   전례독서 목록에서 본다. 주요축일이 아닌 성인 축일과 기념일은 칸에 적지 않는다(사용자 결정 2026-12-02, `isQuietFeast`).
 //   선택 봉헌(「옮겨 지킬 수 있음」)은 월간 칸에 보이지 않는다 — 목록 줄의 보조 이름으로.
@@ -187,7 +187,8 @@ function isQuietFeast(c) {
   const o = c.observance;
   if (o.kind !== "sanctoral") return false;
   if (o.rank === "commemoration") return true;
-  return o.rank === "minor_feast" && o.has_proper !== true
+  // 고유 본문 표시가 없으면 고유로 본다. 엔진이 고유 본기도를 찾는 규칙(`collectsOf`의 `has_proper !== false`)과 같다
+  return o.rank === "minor_feast" && o.has_proper === false
     && typeof o.sanctoral_class === "string" && MEMORIAL_CLASS_ORDER.includes(o.sanctoral_class);
 }
 
@@ -240,7 +241,7 @@ function nameOfCandidate(c) {
 /**
  * 하루의 표시 단위(순수). `resolved` 가 null 이면(계산 범위 밖 · 잘못된 날짜) 날짜만 있는 빈 하루 — 링크도 없다.
  * - 칸 이름: `cellCandidateOf` 하나 — 괄호 설명을 뗀 이름(전례독서 목록과 같은 `shortName`), 전체 이름은 `cellTitle`, 그 후보의
- *   상태 표시(「· 10월 18일에서 옮겨 옴」 · 「· 기념일」)는 `cellSuffix` — 칸에는 보이지 않고 링크 이름에 붙는다.
+ *   상태 표시(「· 10월 18일에서 옮겨 옴」)는 `cellSuffix` — 칸에는 보이지 않고 링크 이름에 붙는다.
  * - 줄: 첫 이름은 그날의 대표(격자 평일도 이름이 있다 — 「연중 28주 금요일」), 그 밖의 이름 있는 후보(격자 제외)를
  *   후보 순서대로 — 상태 표시(「· 10월 18일에서 옮겨 옴」 · 「· 옮겨 지킬 수 있음」)를 전례독서 목록과 같은 말로.
  * - 색: 그날의 정식 색(`colors` — 사계재 날 축일이면 [자, 백] 병기). 선택 대체색(장미 · 청)은 싣지 않는다(DESIGN.md §2).
