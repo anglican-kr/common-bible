@@ -2,6 +2,7 @@
 date: 2026-12-02
 branch: fix/calendar-saint-colors
 title: "fix: 성인의 색이 다른 날 캘린더에 두 성인의 색"
+pr: 739
 ---
 
 ## 요약
