@@ -222,6 +222,10 @@ def test_cells_show_one_name_colour_dots_and_full_label(desktop_context):
     assert _cell(page, "2026-09-02").get_attribute("aria-label") == "9월 2일 수요일, 연중 22주 수요일, 녹색"
     # 칸 이름에 괄호 설명은 없고, 전체 이름은 title 로
     assert _cell(page, "2026-09-19").locator(".cal-name").get_attribute("title").startswith("탈수스의 데오도르(")
+    # 성인 축일이 둘이고 색이 다른 2.14(발렌틴 적색, 키릴과 메토디우스 백색)는 두 성인의 색이고 「또는」으로 읽는다(사용자 결정 2026-12-01, known-issues §92)
+    _open(page, "calendar/2026-02")
+    assert dots("2026-02-14") == ["red", "white"]
+    assert _cell(page, "2026-02-14").get_attribute("aria-label").endswith(", 적색 또는 백색")
 
 
 def test_advent_sunday_marks_the_new_liturgical_year(desktop_context):
