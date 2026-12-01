@@ -260,6 +260,8 @@ const churchIdOf = (name) => read("local-observances.json").parishes.find((p) =>
 test("목록 줄. 소속교회를 고르면 전례독서 화면처럼 축성일이 제목이고, 교구 설립일 줄이 생긴다(ADR-041 §6)", { skip: SKIP }, () => {
   const yongin = churchIdOf("용인성당");   // 서울교구, 축성일 01.31
   same([rowOf("2025-01-31").title, rowOf("2025-01-31", yongin).title], ["", "용인성당 축성"]);
+  // 색은 축성일의 백색이다. 그날의 색(평일 녹색)이 아니라 줄을 누르면 열리는 머리의 색이다(`ownColor`, 코드 리뷰 2026-12-01)
+  same([rowOf("2025-01-31").colors.map((c) => c.code), rowOf("2025-01-31", yongin).colors.map((c) => c.code)], [["green"], ["white"]]);
   // 주일과 겹쳐 다른 전례일로 내려간 해(2027-01-31 연중 4주일)도 「축성」으로 줄인다
   assert.ok(rowOf("2027-01-31", yongin).lines.includes("용인성당 축성"), rowOf("2027-01-31", yongin).lines.join(" | "));   // 목록은 「축성일」을 「축성」으로 줄인다(사용자 결정 2026-11-27). 평일 이름은 주간 라벨에만 있다(ADR-060 §2)
   assert.strictEqual(rowOf("2025-01-31", yongin).level, "");   // 굵기는 그날의 기본 독서(평일)를 따른다

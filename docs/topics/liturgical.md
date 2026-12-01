@@ -921,3 +921,15 @@ ADR-041 「검토한 대안 — 축성일 화면」의 F는 고른 전례일을 
 `test_calendar_view.py`의 `test_the_dropped_calendar_fills_the_first_and_last_weeks_with_faded_neighbouring_days`가 실패한다. 2027년 2월 달력에서 흐린 1월 31일을 누르면 목록은 그날 줄로 가지만, 그 줄의 위 끝이 달력의 아래 끝에서 5.6px(다른 캘린더 시험과 묶어 돌리면 10.6px) 떨어져 있다. 시험의 허용치는 2px다. 캘린더 탭 PR(#721)의 e2e에서 찾았고, 그 PR 전의 dev(`414d54fd`)에서도 같은 값으로 실패한다. 어느 변경부터인지는 찾지 않았다.
 
 - **할 일**: 흐린 날을 누를 때 달력이 그 달로 넘어가며 높이가 바뀌는 것(1월은 여섯 주, 2월은 다섯 주)과 목록이 줄을 두는 때의 순서를 기록해, 줄을 둔 뒤 달력의 높이가 바뀌는지 본다. 화면의 문제면 바뀐 높이에 맞춰 줄을 다시 두고, 시험의 문제면 달력의 움직임이 끝난 뒤에 잰다.
+
+### known-issues §91 — 캘린더 e2e 다섯 건이 2026년 12월에 실패한다 (2026-12-01)
+
+`test_calendar_view.py`의 네 시험(`test_view_button_switches_between_month_and_list_keeping_the_month`, `test_list_month_steps_and_today`, `test_list_continues_below_and_the_bar_follows_the_top_row`, `test_desktop_list_from_the_month_keeps_the_address`의 두 경우)이 2026년 12월 월간에서 목록으로 가면 `/calendar/list/2026-12-01`이 될 것을 기다린다. 오늘이 2026년 12월이면 이번 달이라 목록은 오늘 줄(`/calendar/list`)로 가서 실패한다. 2026-12-01에 dev(5ac087cd)와 PR #737에서 같은 다섯 건이 실패했다. 2027년 1월부터는 다시 통과한다.
+
+- **할 일**: 시험의 달을 오늘과 겹치지 않는 달로 바꾸거나 시계를 고정한다(`page.clock`).
+
+### known-issues §92 — 사계재 날에 색이 다른 성인 둘이 겹치면 월간 칸과 목록 줄의 색이 다르다 (2026-12-01)
+
+2035-02-14와 2046-02-14는 춘계재 수요일에 발렌틴(적색)과 키릴과 메토디우스(백색)가 겹친다. 월간 칸과 날짜 고르기는 그날의 색(`colors`) [자, 적]이고, 목록 줄과 전례독서 머리는 성인의 색에 따른 「적색 또는 백색」(`colorsOr`)이다. 백색은 칸에 없고 자색은 줄에 없다. PR #737 전부터 이랬다. 2025-2050년에 이 두 날뿐이다.
+
+- **정할 것**: 캘린더가 이날 보일 색. [자, 적, 백]을 모두 보일지, 칸도 「적색 또는 백색」에 자색을 더할지(사용자가 정한다).
