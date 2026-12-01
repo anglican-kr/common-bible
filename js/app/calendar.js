@@ -186,7 +186,7 @@ function cellLabel(name) {
 
 /**
  * 그날의 정식 색. 사계재 날의 축일이면 자색과 백색을 함께 싣는다. `colors`가 없으면 `color` 하나다. 선택 대체색(장미, 청)은 싣지 않는다(DESIGN.md §2).
- * 그날 지키는 성인 축일이 둘 이상이고 색이 다르면 성인들의 색을 후보 차례로 더하고, 성인 색끼리는 「또는」(`or`)이다. 2.14는 「적색 또는 백색」,
+ * 그날 지키는 성인 축일이 둘 이상이고 색이 다르면 성인들의 색을 전례독서 머리와 같은 차례(성인 유형 차례, 같으면 후보 차례)로 더하고, 성인 색끼리는 「또는」(`or`)이다. 2.14는 「적색 또는 백색」,
  * 춘계재와 겹친 해는 「자색 · 적색 또는 백색」이다(사용자 결정 2026-12-01, known-issues §92). 두 성인 가운데 하나만 고를 수 없어 둘 다 고를 수 있는
  * 색으로 본다. 성인은 전례독서 화면의 기리는 성인과 같이 성인 유형(`MEMORIAL_CLASS_ORDER`)이 있는 월별 축일이다.
  * 월간 칸의 점(`calendarDay`), 날짜 고르기 판의 점(`pickerColorsOf`), 목록 줄(`listRowOf`)이 같이 쓴다. 엔진이 못 푼 날(null)은 색이 없다.
@@ -201,11 +201,16 @@ function calendarColorsOf(resolved) {
   const saints = resolved.candidates.filter((c) => c.status === "proper" && !c.evening && c.observance.kind === "sanctoral"
     && typeof c.observance.sanctoral_class === "string" && MEMORIAL_CLASS_ORDER.includes(c.observance.sanctoral_class)
     && typeof c.observance.color === "string");
-  const saintColors = [...new Set(saints.map((c) => /** @type {string} */ (c.observance.color)))];
+  // Same order as the lectionary header's colorsOr (memorialOf): class rank, then candidate order (sort is stable).
+  const rank = (/** @type {Candidate} */ c) => MEMORIAL_CLASS_ORDER.indexOf(/** @type {string} */ (c.observance.sanctoral_class));
+  const saintColors = [...new Set(saints.slice().sort((a, b) => rank(a) - rank(b)).map((c) => /** @type {string} */ (c.observance.color)))];
   if (saintColors.length < 2) return colors;
-  saintColors.forEach((code, i) => {
-    if (!colors.some((c) => c.code === code)) colors.push({ code, or: i > 0 });
-  });
+  for (const code of saintColors) {
+    if (colors.some((c) => c.code === code)) continue;
+    // 「또는」 when a saint colour already precedes it in the list — not by its index among the saint colours,
+    // which would read 「백색 · 적색」 when the first saint colour is already one of the day's colours further on.
+    colors.push({ code, or: colors.some((c) => saintColors.includes(c.code)) });
+  }
   return colors;
 }
 

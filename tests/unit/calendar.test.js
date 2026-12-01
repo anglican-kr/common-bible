@@ -335,6 +335,9 @@ test("calendarColorsOf: 그날 지키는 성인 축일이 둘 이상이고 색�
   const ember = cand(obs("t-춘계재", "춘계재", { color: "violet" }));
   same(ctx.calendarColorsOf(resolvedOf("2035-02-14", [valentine, cyril, ember, weekday], { color: "red", colors: ["violet", "red"] })),
     [{ code: "violet", or: false }, { code: "red", or: false }, { code: "white", or: true }]);
+  // 후보 차례가 성인 유형 차례와 달라도 머리(memorialOf)와 같은 차례이고, 그날의 색에 이미 있는 성인 색 뒤의 색은 「또는」이다
+  same(ctx.calendarColorsOf(resolvedOf("2026-02-14", [cyril, valentine, weekday], { color: "white", colors: ["white"] })),
+    [{ code: "white", or: false }, { code: "red", or: true }]);
   // 성인이 하나뿐인 날(3.1 — 대표는 삼일절, 데이빗 백색)은 더하지 않는다
   const samil = cand(obs("d0301-삼일절", "삼일절", { color: "green", sanctoral_class: "national" }));
   const david = cand(obs("d0301-데이빗", "데이빗(메네비아의 주교)", { color: "white", sanctoral_class: "pastor" }));
