@@ -2,6 +2,7 @@
 date: 2026-12-02
 branch: feat/office-default-by-time
 title: "feat: 캘린더에서 연 전례독서는 시각으로 탭을 고르기"
+pr: 746
 ---
 
 ## 요약
