@@ -1499,6 +1499,40 @@ test("widths: boxes that hold text are sized in rem, so they follow the font-siz
   assert.deepEqual(px, [], "text boxes sized in px");
 });
 
+// ── Hover only where a pointer hovers (known-issues §72) ────────────────────
+
+test("hover: every :hover rule sits inside @media (hover: hover) or (pointer: fine), so a tap leaves no hover look", () => {
+  const root = path.resolve(__dirname, "../..");
+  const css = fs.readFileSync(path.join(root, "css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  // Hover rules that reveal a control with no other way to reach it by touch would stay unguarded and be listed here.
+  // None: the bookmark rows' hover edit/delete pair is display: none where touch swipes instead (ADR-050 §3).
+  const allowed = [];
+  const guards = ["@media (hover: hover)", "@media (pointer: fine)"];
+  // No CSS nesting in this file: a `{` opens an at-rule block or a style rule, and a style rule holds no braces.
+  const stack = [];
+  const unguarded = [];
+  let prelude = "";
+  for (const ch of css) {
+    if (ch === "{") {
+      const p = prelude.trim().replace(/\s+/g, " ");
+      if (!p.startsWith("@") && p.includes(":hover") && !stack.some((s) => guards.includes(s)) && !allowed.includes(p)) {
+        unguarded.push(p);
+      }
+      stack.push(p);
+      prelude = "";
+    } else if (ch === "}") {
+      stack.pop();
+      prelude = "";
+    } else if (ch === ";") {
+      prelude = "";
+    } else {
+      prelude += ch;
+    }
+  }
+  assert.equal(stack.length, 0, "braces balance");
+  assert.deepEqual(unguarded, [], "hover rules outside @media (hover: hover)");
+});
+
 // ── Version footer (ADR-063 §1) ─────────────────────────────────────────────
 
 const { versionFooter, isDevHost } = loadAppHelpers();
