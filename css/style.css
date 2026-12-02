@@ -5752,9 +5752,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   #tab-dock { display: none; }
 }
 
-/* 모바일에서는 설정 기어와 홈(성서 목록으로) 버튼이 탭 바에 있어 제목 줄에서 숨긴다. */
+/* 모바일에서는 홈(성서 목록으로) 버튼이 탭 바에 있어 제목 줄에서 숨긴다. */
 @media not all and (min-width: 700px) and (min-height: 600px) {
-  .title-settings-btn,
   .title-home-btn { display: none; }
 }
 
@@ -6551,23 +6550,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 /* ── Settings button placement (responsive) ──
    Desktop: the gear lives in the top bar (#settings-anchor) next to the search
-   bar (ADR-043). */
-.title-settings-btn {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 2.2rem;
-  height: 2.2rem;
-  padding: 0;
-}
-
-@media (min-width: 700px) and (min-height: 600px) {
-  .title-settings-btn {
-    display: none;
-  }
-}
-
+   bar (ADR-043). Mobile: the tab bar's settings tab (ADR-029). */
 @media not all and (min-width: 700px) and (min-height: 600px) {
   #settings-anchor {
     display: none;

@@ -1804,7 +1804,6 @@ declare global {
   const dataLayer: any[];
   function buildHomeBtn(target: string, ariaLabel: string): HTMLButtonElement;
   function setPendingBookFocus(bookId: string): void;
-  function buildSettingsTrigger(): HTMLButtonElement;
   function buildBookmarkHeaderBtn(bookId: string | null, chapter: number | null): HTMLButtonElement;
   function openBookmarkDrawer(bookId: string | null, chapter: number | null): void;
   function closeBookmarkDrawer(): void;
