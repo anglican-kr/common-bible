@@ -2,6 +2,7 @@
 date: 2026-12-02
 branch: feat/calendar-slide
 title: "feat: 내려오는 달력을 넘길 때 판이 미끄러지기"
+pr: 756
 ---
 
 ## 요약
