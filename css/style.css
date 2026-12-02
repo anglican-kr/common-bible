@@ -391,7 +391,8 @@ body:has(#app .calendar) #sticky-group.scrolled { box-shadow: none; }
 /* iOS가 보이는 영역만 스크롤하고 고정 위치의 기준 영역을 그대로 두는 동안(known-issues §88), tabbar.js가 html에 .vv-shifted와 그 차이
    --vv-shift를 붙인다. 상단 바와 고정되는 주간 라벨은 고정 자리(top)를, 화면 아래의 막대는 옮기기(translate)를 그만큼 내려 보이는 화면에 둔다.
    translate 속성은 transform 속성과 따로 더해져, 막대가 나타나는 움직임(transform)을 덮어쓰지 않는다. 이어 읽기 알약과 오디오 바는 작은 화면에서만
-   고정 위치다. 큰 화면에서는 상단 바 안이나 본문 아래에 있어, 옮기면 두 번 내려간다. 화면 아래에 늘 보이는 막대를 새로 만들면 여기에 더한다 */
+   고정 위치다. 큰 화면에서 이어 읽기 배너는 상단 바 안에 있어 상단 바와 함께 내려온다. 큰 화면의 오디오 바는 아래 끝에 고정되는(sticky) 막대라
+   상단 바처럼 고정 자리(bottom)를 내린다(맨 아래 규칙). 옮기면 본문 끝에 닿아 제자리에 있을 때도 내려간다. 화면 아래에 늘 보이는 막대를 새로 만들면 여기에 더한다 */
 html.vv-shifted #sticky-group { top: var(--vv-shift); }
 html.vv-shifted .cal-week { top: calc(var(--top-bar-h, 0px) + var(--vv-shift)); }
 html.vv-shifted #tab-dock,
@@ -405,6 +406,12 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   html.vv-shifted .resume-banner,
   html.vv-shifted #audio-bar { translate: 0 var(--vv-shift); }
+}
+/* A sticky `bottom` is measured from the bottom of the same layout viewport the header's `top` is, so it moves the bar
+   down to the visible bottom only while it is stuck; once the end of the page brings it to its own place it stays there.
+   iPad에서 오디오 바가 화면 가운데로 올라간 보고(2026-12-02) */
+@media (min-width: 700px) and (min-height: 600px) {
+  html.vv-shifted #audio-bar { bottom: calc(-1 * var(--vv-shift)); }
 }
 
 #app-header {

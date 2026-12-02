@@ -15,6 +15,9 @@ and the notice when the mp3 cannot load (ADR-016 D4, known-issues §26):
 
 and the books with no recordings (ADR-016 D4, 2026-11-19):
   - 전례시편 and 송가 show no audio bar and request no mp3, even when the player setting is switched on there
+
+and the large-screen bar while iOS has moved the visible page (known-issues §88, 2026-12-02):
+  - it follows the shift down while stuck to the bottom and stays in its own place at the end of the page
 """
 
 import json
@@ -274,4 +277,41 @@ def test_late_notice_does_not_cover_next_chapter(browser):
     page.wait_for_timeout(500)
     expect(page.locator(".audio-unavailable")).to_have_text(UNAVAILABLE_NOTICE)
     assert page.locator(".audio-unavailable").count() == 1
+    ctx.close()
+
+
+def test_large_screen_bar_follows_the_ios_viewport_shift_only_while_stuck(browser):
+    """On a large screen the bar is sticky to the bottom. While iOS has scrolled the visible page below the layout
+    viewport (known-issues §88, `html.vv-shifted` with `--vv-shift`), its bottom moves down by that much so it stays
+    at the visible bottom (an iPad report, 2026-12-02: the bar sat in the middle of the screen). At the end of the page
+    it is in its own place and stays there. Chromium cannot reproduce the iOS offset, so the class is set by hand."""
+    ctx = browser.new_context(service_workers="block", viewport={"width": 744, "height": 1133})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
+    page.goto(f"{BASE}/luke/21")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === false")
+    assert page.evaluate("() => getComputedStyle(document.getElementById('audio-bar')).position") == "sticky"
+
+    shift = 150
+    bottom = "() => Math.round(document.getElementById('audio-bar').getBoundingClientRect().bottom)"
+    set_shift = f"""(on) => {{
+        const root = document.documentElement;
+        root.classList.toggle('vv-shifted', on);
+        if (on) root.style.setProperty('--vv-shift', '{shift}px'); else root.style.removeProperty('--vv-shift');
+    }}"""
+
+    page.evaluate("() => window.scrollTo({ top: 600, behavior: 'instant' })")
+    page.wait_for_timeout(100)
+    inner = page.evaluate("() => window.innerHeight")
+    assert page.evaluate(bottom) == inner, "precondition: stuck to the bottom in mid-chapter"
+    page.evaluate(set_shift, True)
+    assert page.evaluate(bottom) == inner + shift, "while shifted, the stuck bar moves down by the shift"
+
+    page.evaluate("() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' })")
+    page.wait_for_timeout(100)
+    at_end = page.evaluate(bottom)
+    page.evaluate(set_shift, False)
+    assert page.evaluate(bottom) == at_end, "at the end of the page the bar stays in its own place"
     ctx.close()

@@ -209,10 +209,10 @@ test("isTextEntry: 키보드를 띄우지 않는 칸과 단추, 포커스가 없
 // 상단 바와 화면 아래의 막대가 모두 같은 길이만큼 내려와야 한다. 하나라도 빠지면 그것만 제자리에서 떨어져 보인다.
 test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리를, 하단 막대는 옮기기를 그 길이만큼 내린다", () => {
   const css = fs.readFileSync(path.resolve(__dirname, "../../css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  /** @type {Map<string, string>} selector → declarations, for every rule whose selector names html.vv-shifted */
-  const rules = new Map();
+  /** @type {Array<[string, string]>} [selector, declarations] for every rule whose selector names html.vv-shifted (a selector may have several, in different @media) */
+  const rules = [];
   for (const m of css.matchAll(/([^{}]*html\.vv-shifted[^{}]*)\{([^{}]*)\}/g)) {
-    for (const sel of m[1].split(",")) rules.set(sel.trim(), m[2]);
+    for (const sel of m[1].split(",")) rules.push([sel.trim(), m[2]]);
   }
   const decl = (needle) => [...rules].filter(([sel]) => sel.includes(needle)).map(([, d]) => d.replace(/\s+/g, " "));
   assert.ok(decl("#sticky-group").some((d) => /top: var\(--vv-shift\)/.test(d)), "#sticky-group top");
@@ -221,4 +221,31 @@ test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리�
   for (const bar of ["#tab-dock", "#audio-bar", "#verse-select-bar", "#bm-select-bar", ".resume-banner", ".drop-panel", ".drop-backing", ".settings-popover"]) {
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), bar);
   }
+});
+
+// 큰 화면의 오디오 바는 본문 아래에 고정되는(sticky, bottom: 0) 막대라, 상단 바처럼 고정 자리(bottom)를 그 길이만큼 내린다.
+// 옮기기(translate)는 본문 끝에 닿아 제자리에 있을 때도 내려 버린다. 빠지면 iPad에서 오디오 바가 화면 가운데로 올라간다(사용자 보고 2026-12-02).
+test("style.css: 큰 화면의 오디오 바는 어긋난 동안 아래 고정 자리를 그 길이만큼 내리고, 옮기지 않는다", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "../../css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  /** Bodies of the top-level @media blocks whose condition is exactly `cond`. */
+  const mediaBodies = (cond) => {
+    const bodies = [];
+    const head = `@media ${cond} {`;
+    for (let at = css.indexOf(head); at !== -1; at = css.indexOf(head, at + 1)) {
+      let depth = 0;
+      let i = at + head.length - 1;
+      for (; i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}" && --depth === 0) break;
+      }
+      bodies.push(css.slice(at + head.length, i));
+    }
+    return bodies;
+  };
+  const rulesIn = (body) => [...body.matchAll(/([^{}]*html\.vv-shifted[^{}]*)\{([^{}]*)\}/g)]
+    .filter((m) => m[1].split(",").some((sel) => sel.trim() === "html.vv-shifted #audio-bar"))
+    .map((m) => m[2].replace(/\s+/g, " "));
+  const large = mediaBodies("(min-width: 700px) and (min-height: 600px)").flatMap(rulesIn);
+  assert.ok(large.some((d) => /bottom: calc\(-1 \* var\(--vv-shift\)\)/.test(d)), "large-screen #audio-bar bottom");
+  assert.ok(!large.some((d) => /translate:/.test(d)), "large-screen #audio-bar must not translate");
 });
