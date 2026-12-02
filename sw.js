@@ -30,8 +30,9 @@ try {
 
 const KNOWN_CACHES = new Set([SHELL_CACHE, DATA_CACHE, AUDIO_CACHE, FONT_CACHE]);
 
+// No "/": every navigation, "/" included, is answered from "/index.html" (the fetch handler's navigate branch), so a
+// "/" copy was a second download of index.html on every install and never read.
 const SHELL_FILES = [
-  "/",
   "/index.html",
   "/privacy.html",
   "/js/app.js",
@@ -293,6 +294,32 @@ function handleFontFile(event) {
   );
 }
 
+// ── BEGIN FONT_CSS ──
+// Stale-while-revalidate for the Google Fonts stylesheet, kept in FONT_CACHE beside the files it names. index.html
+// loads it with crossorigin, so the response is readable and can be stored (an opaque one is not ok and was never
+// kept: every launch fetched the CSS again, about 116 KB gzipped, and offline the page had no @font-face at all).
+// Not cache-first like the woff2 files: the URL is fixed but Google may answer with new font versions (new woff2
+// URLs), and a copy kept forever would never see them. The refresh goes through the browser's HTTP cache (Google
+// sends max-age=86400), so on most launches it costs no download. ignoreVary: Google varies on Sec-Fetch-* headers,
+// which a Request object here never carries; there is one stylesheet per device either way.
+function handleFontCss(event) {
+  const refresh = fetch(event.request).then(async (res) => {
+    if (res.ok) {
+      const cache = await caches.open(FONT_CACHE);
+      await cache.put(event.request, res.clone());
+    }
+    return res;
+  });
+  // Keep the worker alive until the copy is stored; a failed refresh keeps the old copy.
+  event.waitUntil(refresh.catch(() => {}));
+  event.respondWith(
+    caches.open(FONT_CACHE)
+      .then((cache) => cache.match(event.request, { ignoreVary: true }))
+      .then((cached) => cached || refresh)
+  );
+}
+// ── END FONT_CSS ──
+
 // Cache-first for everything else, routed by pathname to shell/data/audio cache.
 // Revalidate via { cache: "reload" } so a long-lived HTTP cache entry does not
 // overwrite the SW cache with stale bytes during background refresh.
@@ -399,6 +426,11 @@ self.addEventListener("fetch", (event) => {
 
   if (hostname === "fonts.gstatic.com") {
     handleFontFile(event);
+    return;
+  }
+
+  if (hostname === "fonts.googleapis.com") {
+    handleFontCss(event);
     return;
   }
 

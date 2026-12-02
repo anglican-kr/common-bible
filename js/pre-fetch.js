@@ -6,7 +6,12 @@
 // `<script type="module">`) — see ADR-019 §"예외". `<head>` non-defer
 // loading lets the books.json fetch start before DOM parsing finishes; ESM
 // would force automatic deferred execution and lose that head-start.
-window.booksPromise = fetch("/data/books.json").then(res => {
+//
+// The request must match index.html's `<link rel="preload" as="fetch">` (no crossorigin) or the browser fetches the file
+// twice (known-issues §13.5). WebKit reuses the preload only for a no-cors fetch; Chromium also wants the credentials
+// mode the link gives a no-cors request ("include"). Measured in Playwright WebKit and Chromium, 2026-12-02: the old
+// pairing (crossorigin link, default fetch) cost WebKit two requests. A same-origin no-cors response is still readable.
+window.booksPromise = fetch("/data/books.json", { mode: "no-cors", credentials: "include" }).then(res => {
   if (!res.ok) throw new Error("Failed to pre-fetch books.json");
   return res.json();
 });

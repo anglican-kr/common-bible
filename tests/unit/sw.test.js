@@ -64,7 +64,7 @@
 // /data/* entries are intentionally excluded from the existence check: those
 // live in the common-bible-data submodule, which CI does not check out, and
 // build-deploy.sh already aborts on missing deploy-manifest entries at deploy
-// time. The "/" entry is the index.html route alias, not a file.
+// time. There is no "/" entry: navigations are answered from /index.html.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -107,7 +107,7 @@ const SHELL_SET = new Set(SHELL_FILES);
 
 test("SHELL_FILES가 파싱되며 핵심 셸 엔트리를 포함한다", () => {
   assert.ok(SHELL_FILES.length > 10, `expected a populated list, got ${SHELL_FILES.length}`);
-  for (const required of ["/", "/index.html", "/sw-version.js", "/css/style.css"]) {
+  for (const required of ["/index.html", "/sw-version.js", "/css/style.css"]) {
     assert.ok(SHELL_SET.has(required), `SHELL_FILES is missing ${required}`);
   }
 });
@@ -120,10 +120,25 @@ test("SHELL_FILES에 중복 엔트리가 없다", () => {
 // ── 디스크 존재 (앱 저장소 파일) ──────────────────────────────────────────────
 
 test("data/ 외 모든 SHELL_FILES 엔트리는 실제 파일로 존재한다", () => {
-  // "/" is the route alias for index.html; /data/* is the submodule (not in CI).
-  const checkable = SHELL_FILES.filter((p) => p !== "/" && !p.startsWith("/data/"));
+  // /data/* is the submodule (not in CI).
+  const checkable = SHELL_FILES.filter((p) => !p.startsWith("/data/"));
   const missing = checkable.filter((p) => !fs.existsSync(path.join(REPO_ROOT, p.slice(1))));
   assert.deepEqual(missing, [], `SHELL_FILES entries with no file on disk: ${missing}`);
+});
+
+// ── 이동 요청은 /index.html로 답한다 ─────────────────────────────────────────
+// 앱의 주소(/, /gen/1, /calendar …)로 이동하면 서비스 워커는 모두 셸 캐시의 /index.html을 낸다. 따로 열리는 페이지
+// (standalonePages)만 제 파일이다. 그래서 "/"를 따로 미리 받으면 설치 때마다 index.html을 한 번 더 받고 쓰지 않는다.
+test("이동 요청이 내는 파일은 모두 SHELL_FILES에 있고, 쓰지 않는 \"/\"는 없다", () => {
+  const handler = SW_SOURCE.slice(SW_SOURCE.indexOf('self.addEventListener("fetch"'));
+  const nav = handler.slice(handler.indexOf('if (event.request.mode === "navigate") {'));
+  const pages = nav.match(/const standalonePages = \[([^\]]*)\];/);
+  assert.ok(pages, "could not locate standalonePages in the navigate branch");
+  assert.match(nav, /const shellPath = standalonePages\.includes\(pathname\) \? pathname : "\/index\.html";/,
+    "every other navigation must be answered from /index.html");
+  const targets = ["/index.html", ...[...pages[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])];
+  assert.deepEqual(targets.filter((p) => !SHELL_SET.has(p)), [], "a navigation target missing from SHELL_FILES fails offline");
+  assert.ok(!SHELL_SET.has("/"), '"/" is never read (navigations get /index.html), so precaching it downloads index.html twice');
 });
 
 // ── index.html ↔ SHELL_FILES 패리티 ──────────────────────────────────────────
@@ -420,4 +435,76 @@ test("versionReply: GET_VERSION answers the installed version.json's version and
   assert.deepEqual(plain(ctx.__reply(null)), { version: "", app: "" });
   // The message handler sends this reply on both paths.
   assert.equal((SW_SOURCE.match(/port\.postMessage\(versionReply\(/g) || []).length, 2);
+});
+
+// ── 글꼴 스타일시트 (Google Fonts CSS) ───────────────────────────────────────
+// index.html이 crossorigin으로 불러야 응답을 읽을 수 있어 FONT_CACHE에 둘 수 있다. 미리 받기(preload)와 스타일시트의
+// crossorigin이 다르면 브라우저가 둘을 따로 받는다. 아래는 `// ── BEGIN/END FONT_CSS ──` 블록을 vm으로 실행한다.
+
+const fontLinks = (html) => [...html.matchAll(/<link\b[^>]*href="https:\/\/fonts\.googleapis\.com\/css2[^"]*"[^>]*>/g)].map((m) => m[0]);
+
+test("글꼴 스타일시트: index.html의 preload와 stylesheet가 모두 crossorigin이다", () => {
+  const links = fontLinks(INDEX_HTML);
+  assert.equal(links.length, 2, "expected the preload and the stylesheet link");
+  for (const link of links) {
+    assert.match(link, /\scrossorigin(\s|>|=)/, `without crossorigin the response is opaque and sw.js cannot keep it: ${link}`);
+    assert.doesNotMatch(link, /crossorigin="use-credentials"/, "anonymous: the two must match, and Google needs no cookies");
+  }
+  const preconnect = INDEX_HTML.match(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com"[^>]*>/);
+  assert.ok(preconnect && /\scrossorigin/.test(preconnect[0]), "the preconnect must open the anonymous connection the stylesheet uses");
+});
+
+function loadFontCss({ cached = null, network }) {
+  const stored = [];
+  const matched = [];
+  const ctx = vm.createContext({
+    FONT_CACHE: "fonts",
+    fetch: async (req) => network(req),
+    caches: {
+      open: async (name) => ({
+        match: async (req, opts) => { matched.push({ name, opts }); return cached; },
+        put: async (req, res) => { stored.push({ name, url: req.url, body: res.body }); },
+      }),
+    },
+  });
+  vm.runInContext(extractBlock("FONT_CSS", SW_SOURCE, "sw.js") + "\nglobalThis.__handle = handleFontCss;", ctx);
+  const run = async (url) => {
+    let response;
+    const waits = [];
+    ctx.__handle({ request: { url }, respondWith: (p) => { response = p; }, waitUntil: (p) => { waits.push(p); } });
+    const res = await response;
+    await Promise.all(waits);
+    return res;
+  };
+  return { run, stored, matched };
+}
+
+const FONT_CSS_URL = "https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@400;700&display=swap";
+
+test("글꼴 스타일시트: fetch 처리기가 fonts.googleapis.com을 handleFontCss로 보낸다", () => {
+  const handler = SW_SOURCE.slice(SW_SOURCE.indexOf('self.addEventListener("fetch"'));
+  const route = handler.indexOf('if (hostname === "fonts.googleapis.com") {\n    handleFontCss(event);');
+  assert.ok(route > 0, "the stylesheet must not fall into the shell branches (never stored, refetched with cache: reload)");
+  assert.ok(route < handler.indexOf("const targetCache = cacheNameFor(pathname);"));
+});
+
+test("글꼴 스타일시트: 사본이 있으면 사본을 내고 뒤에서 받은 것으로 FONT_CACHE를 바꾼다", async () => {
+  const h = loadFontCss({ cached: fakeRes("old css"), network: async () => fakeRes("new css") });
+  assert.equal((await h.run(FONT_CSS_URL)).body, "old css");
+  assert.deepEqual(h.stored, [{ name: "fonts", url: FONT_CSS_URL, body: "new css" }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.matched)), [{ name: "fonts", opts: { ignoreVary: true } }]);
+});
+
+test("글꼴 스타일시트: 사본이 없으면 네트워크의 응답을 내고 저장한다", async () => {
+  const h = loadFontCss({ network: async () => fakeRes("css") });
+  assert.equal((await h.run(FONT_CSS_URL)).body, "css");
+  assert.equal(h.stored.length, 1);
+});
+
+test("글꼴 스타일시트: 오프라인이거나 읽을 수 없는 응답(opaque)이면 사본을 그대로 둔다", async () => {
+  for (const network of [async () => { throw new TypeError("offline"); }, async () => fakeRes("opaque", false)]) {
+    const h = loadFontCss({ cached: fakeRes("old css"), network });
+    assert.equal((await h.run(FONT_CSS_URL)).body, "old css");
+    assert.deepEqual(h.stored, []);
+  }
 });
