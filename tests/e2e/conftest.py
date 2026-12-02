@@ -349,10 +349,16 @@ def assert_calendar_folds_over_the_new_screen(page, path):
     assert not after[-1]["shown"], after[-3:]
 
 
-def fix_noon(page) -> None:
-    """시계를 오늘 낮 12시로 고정한다. 캘린더 목록의 줄과 캘린더의 「오늘」은 기기의 시각으로 전례독서의 탭을 고르므로(ADR-066), 감사성찬례 탭을
-    기대하는 시험이 돌리는 시각에 따라 달라지지 않게 한다. 날짜는 오늘 그대로다."""
-    page.clock.set_fixed_time(datetime.datetime.combine(datetime.date.today(), datetime.time(12)))
+# 캘린더 시험의 오늘. 캘린더는 오늘에 따라 주소와 화면이 달라지므로(오늘 줄의 주소에는 날짜가 없다, 이번 달의 목록은 오늘 줄로 간다, 오늘 칸의
+# 링크 이름 앞에 「오늘,」), 시험을 돌리는 날에 따라 결과가 바뀌지 않게 브라우저의 시계를 이날 낮 12시로 고정한다(known-issues §59 · §78 · §91).
+# 고른 까닭: 시험이 고정해 쓰는 날짜(2026-12-15, 2026년 12월, 2027-03-01 등)와 다른 날이고 다른 달이며, 70일 뒤(2027-01-26)와 40일
+# 뒤(2026-12-27)가 달의 첫날이 아니다. 낮 12시는 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066). 날짜를 바꾸면 이 조건들을 다시 본다.
+TODAY = datetime.date(2026, 11, 17)
+
+
+def freeze_today(target, hour=12) -> None:
+    """브라우저의 시계를 `TODAY`의 `hour`시로 고정한다. `target`은 페이지나 컨텍스트다. 타이머는 그대로 흐르고 `Date`만 멈춘다."""
+    target.clock.set_fixed_time(datetime.datetime.combine(TODAY, datetime.time(hour)))
 
 
 def press_center(page, selector) -> None:

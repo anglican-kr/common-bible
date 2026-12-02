@@ -28,7 +28,7 @@ import re
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT
+from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, freeze_today
 
 BASE = "http://localhost:8080"
 
@@ -861,8 +861,9 @@ def test_each_screen_sends_one_page_view_with_its_title_and_address(browser):
 ])
 def test_first_screen_sends_one_page_view(browser, path, title, mobile):
     """처음 연 화면은 `route()`의 어느 갈래든 방문이 1건이고, 다 그린 화면의 제목과 주소다. 실패 화면과 처음 갈 때 모듈을 받는 화면(캘린더)도
-    같다."""
+    같다. 캘린더 목록은 오늘 날짜면 주소에서 날짜를 빼므로 오늘을 고정한다(conftest.py `TODAY`, known-issues §78)."""
     ctx = _page_view_context(browser, mobile)
+    freeze_today(ctx)
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/{path}")

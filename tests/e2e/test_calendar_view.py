@@ -37,13 +37,29 @@ from .conftest import (
     RECORD_FRAMES,
     SCREEN_UNDER_DIVIDER,
     assert_calendar_folds_over_the_new_screen,
-    fix_noon,
+    TODAY,
+    freeze_today,
 )
 
 BASE = "http://localhost:8080"
 
 
 _press = press_center   # 좌표로 누른다(conftest.py)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_today(browser, monkeypatch):
+    """이 파일의 모든 시험에서 브라우저의 오늘을 `TODAY`(2026-11-17) 낮 12시로 고정한다(conftest.py `TODAY`). 시험이 만드는 컨텍스트(`desktop_context`,
+    `mobile_context`, `browser.new_context`)가 모두 이 메서드로 만들어지므로 그 자리에서 고정한다. 다른 날이나 시각이 필요한 시험은 페이지에서
+    시계를 다시 고정한다. 시험이 기대하는 오늘도 `TODAY`로 계산해, 시험을 돌리는 날에 따라 결과가 바뀌지 않는다(known-issues §59 · §78 · §91)."""
+    new_context = browser.new_context
+
+    def frozen_new_context(*args, **kwargs):
+        ctx = new_context(*args, **kwargs)
+        freeze_today(ctx)
+        return ctx
+
+    monkeypatch.setattr(browser, "new_context", frozen_new_context)
 
 
 def _open(page, path):
@@ -57,8 +73,7 @@ def _cell(page, date):
 
 
 def _this_month():
-    t = datetime.date.today()
-    return t, f"{t.year}년 {t.month}월"
+    return TODAY, f"{TODAY.year}년 {TODAY.month}월"
 
 
 def _shown_month(page):
@@ -116,7 +131,6 @@ def test_month_nav_links_step_months_and_back_returns(desktop_context):
     """다음 달은 해를 넘고(2026-12 → 2027-01), 이전 · 오늘도 링크 — 뒤로 가기가 앞 달로 돌아온다. 이번 달로 가는 ‹ ›는 날짜 없이 /calendar다
     (ADR-038 §2 「이번 달의 주소」). 오늘을 2026-11-17로 고정한다."""
     page = desktop_context.new_page()
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open(page, "calendar/2026-12")
     assert page.inner_text(".cal-month") == "2026년 12월"
     page.locator(".lect-datenav-btn[aria-label='다음 달']").click()
@@ -156,7 +170,6 @@ def test_cell_opens_the_row_of_the_day_and_the_tab_returns_there(desktop_context
     """큰 화면의 12월 25일 칸을 누르면 목록의 그날 줄이다(ADR-058 §1). 줄을 누르면 전례독서이고, 캘린더 탭은 마지막으로 쓴 보기(목록)의 그날
     줄로 간다(사용자 결정 2026-11-30). 뒤로 가기는 월간이다. 오늘을 2026-11-17로 고정한다(12월 25일이 오늘이면 탭이 날짜 없는 오늘 줄로 간다)."""
     page = desktop_context.new_page()
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open(page, "calendar/2026-12")
     _cell(page, "2026-12-25").click()
     page.wait_for_url(f"{BASE}/calendar/list/2026-12-25")
@@ -183,7 +196,6 @@ def test_reading_belongs_to_the_calendar_tab(mobile_context):
     """작은 화면에서 줄을 눌러 들어간 전례독서는 캘린더 탭 소속이고, 탭은 그 독서의 날이 맨 위인 목록으로 간다(사용자 결정 2026-11-30).
     오늘을 2026-11-17로 고정한다."""
     page = mobile_context.new_page()
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open_list(page, "calendar/list/2026-12-25")
     _press(page, 'li[data-date="2026-12-25"] a.cal-row')
     page.wait_for_url("**/lectionary/2026-12-25")
@@ -257,7 +269,6 @@ def test_calendar_tab_steps_from_another_tab_to_the_reading_its_day_and_today(mo
     고정한다(12월 25일이 오늘이면 탭이 날짜 없는 오늘 줄로 간다)."""
     mobile_context.add_init_script("localStorage.setItem('bible-calendar-last-view', '/calendar/list/2027-03-15');")
     page = mobile_context.new_page()
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     today = "2026-11-17"
     tab = lambda: page.locator("#tab-bar [data-tab='calendar']").click()
 
@@ -305,7 +316,6 @@ def test_calendar_tab_from_the_start_reading_goes_to_todays_row(mobile_context):
       localStorage.setItem('bible-calendar-last-view', '/calendar/list/2027-03-15');
     """)
     page = mobile_context.new_page()
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     today = "2026-11-17"
     page.goto(f"{BASE}/")
     page.wait_for_selector(".lect-day", timeout=20_000)
@@ -332,7 +342,6 @@ def test_desktop_calendar_tab_keeps_the_month_view(desktop_context):
     보기가 월간, 사용자 결정 2026-11-30), 월간에서 다시 누르면 이번 달이다. 이번 달의 독서에서 누르면 날짜 없는 이번 달 주소다.
     오늘을 2026-11-17로 고정한다."""
     page = desktop_context.new_page()
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open(page, "calendar/2027-03")
     page.evaluate("navigate('/')")
     page.wait_for_selector(".book-list")
@@ -380,7 +389,6 @@ def test_modifier_click_on_calendar_tab_leaves_this_page_alone(mobile_context):
     """⌘ · Ctrl-클릭은 새 탭 몫 — 지금 화면(북마크)은 마지막 캘린더 화면으로 옮겨 가지 않는다(PR #348 리뷰: 그전엔
     preventDefault 뒤 같은 탭에서 독서 화면으로 이동해 새 탭 열기를 무시했다)."""
     page = mobile_context.new_page()
-    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-12-25")
     _press(page, 'li[data-date="2026-12-25"] a.cal-row')
     page.wait_for_url("**/lectionary/2026-12-25")
@@ -492,7 +500,6 @@ def test_desktop_header_calendar_entry_goes_where_the_tab_goes(desktop_context):
     달력에서는 이번 달(사용자 결정 2026-10-15, 2026-11-30 · PR #348 리뷰 — 그전엔 정적 href 라 늘 이번 달이었다). 오늘을 2026-11-17로
     고정한다(2026년 12월이 이번 달이면 탭이 날짜 없는 이번 달 주소로 간다)."""
     page = desktop_context.new_page()
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open(page, "calendar/2026-12")
     page.evaluate("navigate('/lectionary/2026-12-25')")
     page.wait_for_selector(".lect-day", timeout=20_000)
@@ -536,7 +543,6 @@ def test_month_nav_keeps_keyboard_focus_on_the_pressed_control(desktop_context):
     Enter 만 거듭 눌러 달을 넘긴다(WCAG 2.4.3 · PR #348 리뷰: 그전엔 누른 링크가 사라져 포커스가 body 로 빠졌다).
     계산 범위 끝(9999년 12월)에서 「다음 달」이 사라지면 「오늘」로."""
     page = desktop_context.new_page()
-    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open(page, "calendar/2026-12")
     page.locator(".lect-datenav-btn[aria-label='다음 달']").focus()
     page.keyboard.press("Enter")
@@ -602,11 +608,15 @@ def test_month_nav_starts_the_month_at_the_left_and_shortens_when_narrow(mobile_
     assert abs(state["left"] - state["start"]) <= 1 and state["right"] <= state["cell"] + 0.5, state
     assert page.locator("#page-title .cal-month .sr-only").text_content() == "2027년 12월"   # 줄였어도 전체 이름을 읽는다
     assert page.evaluate("() => [...document.querySelectorAll('#page-title .cal-month .fit-len')].every((e) => e.getAttribute('aria-hidden') === 'true')")
-    page.evaluate("() => { document.documentElement.style.fontSize = ''; }")
-    _open(page, "calendar/2027-05")   # 짧은 달도 같은 조건에서 같이 줄고, 달 앞에 0을 붙이지 않는다
-    page.evaluate("() => { document.documentElement.style.fontSize = '20px'; }")
-    page.wait_for_timeout(300)
+    # 짧은 달도 같은 조건에서 같이 줄고, 달 앞에 0을 붙이지 않는다. 글자 크기를 20px로 둔 채 그 달로 간다. 목록을 연 채 글자 크기를 바꾸면
+    # 맨 위 줄이 밀린다 — 따로 고친다. 밀린 줄의 달(4월)을 주소와 상단 바가 따라가 이 시험이 들쭉날쭉 실패했다(PR #768 리뷰).
+    page.evaluate("navigate('/calendar/2027-05')")
+    page.wait_for_url(f"{BASE}/calendar/list/2027-05-01")
+    page.wait_for_selector(".cal-rows")
+    _wait_month(page, "2027년 5월")
+    page.wait_for_timeout(300)   # 제목 줄의 크기 감시가 다시 잰다
     assert _month_nav(page)["text"] == "27년 5월"
+    assert page.url == f"{BASE}/calendar/list/2027-05-01"
 
 
 def test_month_nav_stays_on_one_line_with_the_largest_font_on_320px(mobile_context):
@@ -854,7 +864,7 @@ def test_this_month_switches_to_todays_row(desktop_context):
     page.locator("#page-title .title-view-btn").click()
     page.wait_for_url(f"{BASE}/calendar/list")
     page.wait_for_selector(".cal-rows")
-    today = datetime.date.today().isoformat()
+    today = TODAY.isoformat()
     row = _row(page, today)
     assert row.get_attribute("aria-current") == "date"
     assert row.get_attribute("aria-label").startswith("오늘, ")
@@ -904,7 +914,6 @@ def test_list_shows_every_day_with_the_lectionary_head_text(mobile_context):
     """평범한 평일도 줄이 있다. 평일 이름은 주간 라벨에만 있고, 그 밖의 줄의 글은 눌러서 간 전례독서의 제목 영역과 같다. 줄 끝에 ›를 두지
     않는다(ADR-060 §2)."""
     page = mobile_context.new_page()
-    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-11-12")
     assert page.locator("section[data-month='2026-11'] .cal-row").count() == 30
     plain = _row(page, "2026-11-12")
@@ -1053,7 +1062,6 @@ def test_row_marks_sunday_weight_year_start_and_keeps_alternate_colours_out(mobi
 def test_lectionary_button_returns_to_the_list_at_the_date_shown(desktop_context):
     """목록에서 들어간 전례독서의 오른쪽 단추는 목록 모양이고, 지금 보는 날짜의 줄로 돌아간다."""
     page = desktop_context.new_page()
-    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-12-15")
     _press(page, 'li[data-date="2026-12-15"] a.cal-row')
     page.wait_for_url("**/lectionary/2026-12-15")
@@ -1073,7 +1081,6 @@ def test_lectionary_button_returns_to_the_list_at_the_date_shown(desktop_context
 def test_list_month_steps_and_today(mobile_context):
     """목록의 ‹ ›는 앞뒤 달 1일의 줄로, 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 포커스는 누른 단추에 남는다."""
     page = mobile_context.new_page()
-    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-12-15")
     page.locator("#page-title a.lect-datenav-btn[data-focus-key='next']").click()
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-01")
@@ -1115,7 +1122,7 @@ def test_tab_in_list_does_not_add_history_entries_at_the_same_address(mobile_con
         page.wait_for_timeout(150)
     assert page.evaluate("() => history.length") == length
     assert page.locator(".cal-list").count() == 1
-    assert _row(page, datetime.date.today().isoformat()).is_visible()
+    assert _row(page, TODAY.isoformat()).is_visible()
     page.go_back()
     page.wait_for_url(f"{BASE}/bookmarks")
 
@@ -1606,7 +1613,6 @@ def test_list_snap_holds_under_the_dropped_calendar_when_its_height_changes(mobi
     길이가 바뀌지만, 고정된 주간 라벨과 줄이 함께 움직여 맞춘 자리는 그대로다(사용자 지적 2026-11-29). 달의 첫 줄 위에서 멈추면 달 이름이 보이는
     자리(날짜의 줄로 갈 때와 같다)에 맞춘다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2026-12-31")
     _open_picker(page)
     page.mouse.move(195, 760)
@@ -1752,9 +1758,8 @@ def test_desktop_list_from_the_month_keeps_the_address(desktop_context, anchorin
 
 def test_todays_date_uses_the_address_without_a_date(desktop_context):
     """오늘 날짜의 줄을 날짜 있는 주소로 열어도, 전례독서의 오른쪽 단추로 돌아와도 주소에는 날짜가 없어 다음 날 그날의 오늘 줄이 열린다(사용자 결정 2026-11-07)."""
-    today = datetime.date.today().isoformat()
+    today = TODAY.isoformat()
     page = desktop_context.new_page()
-    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     page.goto(f"{BASE}/calendar/list/{today}")
     page.wait_for_url(f"{BASE}/calendar/list")
     page.wait_for_selector(".cal-rows", timeout=20_000)
@@ -1770,7 +1775,7 @@ def test_todays_date_uses_the_address_without_a_date(desktop_context):
 
 def test_scrolling_back_to_today_drops_the_date_from_the_address(mobile_context):
     """맨 위 줄이 오늘로 돌아오면 날짜 없는 주소다."""
-    today = datetime.date.today()
+    today = TODAY
     later = (today + datetime.timedelta(days=40)).isoformat()
     page = mobile_context.new_page()
     _open_list(page, "calendar/list")
@@ -1806,7 +1811,6 @@ def test_list_left_open_overnight_uses_the_new_today_for_the_address(mobile_cont
 def test_back_to_the_list_returns_to_the_top_row_and_leaving_stops_the_list(mobile_context, anchoring):
     """뒤로 가기는 누른 줄이 아니라 맨 위 줄로 돌아온다. 떠난 뒤에는 목록이 상단 바를 건드리지 않는다."""
     page = _list_page(mobile_context, anchoring)
-    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-12-15")
     _scroll_down_until(page, "2027-01-15")
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-15")
@@ -1828,7 +1832,6 @@ def test_back_to_the_list_returns_to_the_top_row_and_leaving_stops_the_list(mobi
 def test_row_click_before_scrolling_stops_saves_the_top_row(mobile_context):
     """스크롤이 멈추기 전에 줄을 눌러도 맨 위 줄을 남겨, 뒤로 가기가 그 줄로 돌아온다."""
     page = mobile_context.new_page()
-    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open_list(page, "calendar/list/2026-12-15")
     page.evaluate("""() => {
         const bar = (document.getElementById('sticky-group').getBoundingClientRect().bottom + (document.querySelector('.cal-week')?.getBoundingClientRect().height ?? 0));
@@ -2029,7 +2032,6 @@ def test_layout_redraw_sends_no_page_view(desktop_context):
     """경계를 넘어 월간을 목록으로 다시 그려도 방문은 보내지 않는다. 읽는 분이 화면을 연 것이 아니다(ADR-038 §2, 코드 리뷰 2026-11-26).
     그 뒤 줄을 눌러 전례독서로 가면 전처럼 방문 1건이다."""
     page = desktop_context.new_page()
-    fix_noon(page)   # 줄과 「오늘」이 감사성찬례 탭을 열게 한다(ADR-066)
     _open(page, "calendar/2027-03")
     page.wait_for_function(f"() => ({APP_PAGE_VIEWS})().length === 1")   # 월간을 연 방문
     page.set_viewport_size({"width": 500, "height": 800})
@@ -2081,7 +2083,7 @@ def test_tab_in_scrolled_list_goes_back_to_today(mobile_context):
     """멀리 넘겨 둔 목록에서 탭을 누르면 오늘 줄로 간다. 방문 기록이 한 항목 늘어 뒤로 가기가 보던 줄로 돌아간다(ADR-038 §2)."""
     page = mobile_context.new_page()
     _open_list(page, "calendar/list")
-    today = datetime.date.today()
+    today = TODAY
     later = (today + datetime.timedelta(days=70)).isoformat()
     _scroll_down_until(page, later)
     page.wait_for_url(f"{BASE}/calendar/list/{later}")
@@ -2221,7 +2223,6 @@ def test_picker_marks_whole_day_squares_and_one_fading_line_under_the_weekdays(m
     있고 양 끝이 투명해진다. 주와 주 사이에는 선이 없다. 전례색은 끝이 둥근 짧은 막대이고 날짜와 함께 칸의 가운데에 있다(사용자 결정 2026-11-28). 판의 위 끝은 상단 바의 아래 끝보다 아래로 떨어지지 않는다(틈이 선처럼 보였다, 사용자 결정 2026-11-27). 뒤를 어둡게 가리지 않는다
     (사용자 결정 2026-11-28)."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2026-11-05")
     # 아이폰처럼 상단 바의 아래 끝을 소수 자리(…0.6px)로 만든다. 정수면 반올림과 내림이 같아 틈을 재현하지 못한다. 달력은 첫째 줄의 아래 끝을
     # 재므로(drop-panel.js `place`) 첫째 줄을 늘인다
@@ -2295,7 +2296,6 @@ def test_list_date_cell_keeps_date_bar_and_weekday_together_with_even_spacing(mo
     원이 있는 날도 한 주의 숫자 높이가 같다(사용자 결정 2026-11-28, ADR-060 §2). 전에는 날짜 아래가 12.75px, 요일 위가 4.5px였고 제목이 없는
     날은 요일 아래가 0이었다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     marks = """d => [...document.querySelectorAll(`li[data-date="${d}"] .cal-row-bar`)].map((b) => { const x = b.getBoundingClientRect();
         return { top: Math.round(x.top), w: x.width, h: x.height, round: getComputedStyle(b).borderRadius }; })"""
     _open_list(page, "calendar/list/2026-11-25")
@@ -2328,7 +2328,6 @@ def test_selected_white_day_keeps_its_ring_in_dark_mode(mobile_context):
     """다크 모드에서 고른 날이 백색인 날이어도 그 막대에 바탕색 테두리가 있다. 채운 사각형(옅은 차콜)과 흰 막대는 비슷해, 테두리가 없으면 막대가
     거의 보이지 않는다. 다크 모드의 흰 막대 규칙과 명시도가 같아, 고른 날의 규칙이 뒤에 와야 한다(코드 리뷰 2026-11-28)."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2026-12-25")   # 성탄일, 백색
     page.evaluate("() => document.documentElement.setAttribute('data-theme', 'dark')")
     _open_picker(page)
@@ -2348,11 +2347,6 @@ def _wait_slid(page):
     page.wait_for_function("() => !document.querySelector('.cal-picker-track.is-sliding')")
 
 
-def _freeze_today(page):
-    """오늘을 2026-11-17로 고정한다. 판의 오늘과 이번 달 링크는 주소에 날짜가 없어, 시험을 돌리는 날에 따라 링크가 바뀌지 않게 한다."""
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
-
-
 def _under_calendar(page, date):
     """그 날짜의 줄 위쪽과, 내려온 달력 맨 아래 구분선의 위 끝에 고정된 주간 라벨의 높이를 더한 자리의 거리. 달력이 목록을 밀어 내면 맨 위 줄은 달력
     바로 아래다. 목록의 위 끝은 구분선 밑에 들어간다(drop-panel.js `dropLength`)."""
@@ -2368,7 +2362,6 @@ def test_list_icon_drops_the_month_calendar_and_pushes_the_list_below_it(mobile_
     보인다(사용자 결정 2026-11-28). 스크롤 값과 주소는 그대로다. 밀려난 목록은 막지 않는다. 달력의 아래 모서리는 둥글리지 않고 그림자도 없으며,
     양 끝으로 갈수록 투명해지는 구분선이 있다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-02-01")
     assert page.locator("#page-title .cal-title-btn").count() == 0
     y = page.evaluate("scrollY")
@@ -2416,7 +2409,6 @@ def test_the_stuck_week_label_tucks_under_the_divider_without_a_gap(mobile_conte
     2026-11-28). 달력이 열린 채 상단 바의 아래 끝이 바뀌어도(다시 그리거나 창 크기가 바뀔 때) 다시 재어 틈이 생기지 않는다(코드 리뷰 2026-11-28). 달력이
     줄어 목록이 따라 올라가는 동안에도 화면 위를 덮는 바탕의 아래 끝이 목록의 위 끝에 있다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-03-08")
     # 아이폰의 상단 바는 글꼴과 상태 표시줄 때문에 아래 끝이 소수 자리다. 달력은 첫째 줄의 아래 끝을 잰다(drop-panel.js `rowBottom`)
     bar_pad = "px => document.getElementById('app-header').style.setProperty('padding-bottom', px, 'important')"
@@ -2455,7 +2447,6 @@ def test_a_day_in_the_dropped_calendar_moves_the_list_below_and_keeps_it_open(mo
     날도 그날로 바뀌고, 상단 바의 달과 주소가 맨 위 줄을 따른다. 방문 기록은 늘지 않는다. 그려 두지 않은 먼 날이면 목록을 다시 그린다. 아이콘을
     다시 누르면 달력이 올라가고 목록은 그 줄이 상단 바 바로 아래에 오게 제자리로 올라온다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-02-01")
     length = page.evaluate("() => history.length")
     _open_picker(page)
@@ -2497,7 +2488,6 @@ def test_a_day_tapped_while_the_calendar_still_unfolds_comes_to_the_top(mobile_c
     """달력이 펼쳐지는 동안(화면이 아직 밀려나는 중에) 날을 누르면, 움직이는 중의 밀린 길이로 재지 않고 움직임을 끝낸 뒤 잰다. 움직임이 끝난 뒤에도
     고른 줄이 달력 바로 아래이고 주소가 그날이다(코드 리뷰 2026-11-28)."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-02-01")
     page.evaluate("() => document.querySelector('.cal-picker-trigger').click()")
     page.wait_for_selector(".cal-picker:not([hidden])")
@@ -2516,7 +2506,6 @@ def test_settings_from_another_device_redraw_the_list_under_the_open_calendar(mo
     """작은 화면에서 달력을 연 채 다른 기기에서 받은 설정이 목록의 내용을 바꾸면, 목록은 다시 그리고 달력은 열린 채로 둔다. 맨 위 줄은 그대로
     달력 바로 아래다(ADR-058 §3, 코드 리뷰 2026-11-28. 전에는 같은 주소를 다시 그리는 라우터가 달력을 접었다)."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-02-10")
     _open_picker(page)
     page.evaluate("() => { window.__mark = document.querySelector('.cal-list'); window.__day = document.querySelector('.cal-picker a[data-date=\"2027-02-10\"]'); }")
@@ -2549,7 +2538,6 @@ def test_a_day_near_the_end_of_the_drawn_list_still_comes_to_the_top(mobile_cont
     """달력에서 고른 날이 그려 둔 목록의 아래 끝 가까이에 있으면 스크롤이 끝에 막혀 그 줄이 맨 위에 오지 못한다. 그때는 목록을 그날부터 다시 그려,
     맨 위 줄과 주소와 달력의 지금 보는 날이 모두 고른 날이다(코드 리뷰 2026-11-28. 전에는 몇 줄 위의 날이 맨 위에 남아 주소가 그날로 바뀌었다)."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-03-01")
     last = page.evaluate("() => [...document.querySelectorAll('li[data-date]')].pop().dataset.date")   # 그려 둔 마지막 줄
     assert last.startswith("2027-03"), last
@@ -2566,7 +2554,6 @@ def test_the_dropped_calendar_follows_the_list_scrolled_below_it(mobile_context)
     (ADR-058 §3). 목록을 누른다고 달력이 닫히지는 않는다. 줄을 누르면 그날의 전례독서로 간다. 새 화면은 처음부터 상단 바 아래 제자리에 그리고,
     달력만 그 위에서 접혀 올라간다(사용자 결정 2026-11-28)."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-02-24")
     _open_picker(page)
     page.mouse.move(195, 760)
@@ -2603,7 +2590,6 @@ def test_leaving_while_the_calendar_folds_up_draws_the_new_screen_in_place(mobil
     """달력을 닫아 접히는 동안(목록이 올라오는 중) 줄을 눌러 다른 화면으로 가도, 새 화면은 처음부터 제자리이고 달력만 마저 접힌다(ADR-058 §3,
     코드 리뷰 2026-11-28). 라우터가 접히는 중인 판을 만나도 밀어 낸 화면을 제자리에 둔다(overlay.js `onNavigateAway`)."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2026-12-15")
     _open_picker(page)
     href = page.evaluate("""() => { const p = document.querySelector('.cal-picker').getBoundingClientRect().bottom + 120;
@@ -2621,7 +2607,6 @@ def test_the_popover_does_not_follow_the_list_scrolled_behind_it(desktop_context
     """큰 화면의 팝오버는 뒤를 막으므로, 그 뒤에서 목록이 스크롤돼도 보던 판을 바꾸지 않는다(코드 리뷰 2026-11-28). 달력이 맨 위 줄을 따라가는 것은
     작은 화면의 내려오는 달력뿐이다(ADR-058 §3)."""
     page = desktop_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2026-12-15")
     _open_picker(page)
     _press(page, ".cal-picker .cal-picker-step >> nth=1")
@@ -2643,7 +2628,6 @@ def test_dropped_calendar_starts_under_the_status_bar_and_fits_320px(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
         page = ctx.new_page()
-        _freeze_today(page)
         _open_list(page, "calendar/list/2027-02-01")
         emulate_status_bar(page, 47)
         page.evaluate("() => { document.documentElement.style.fontSize = '20px'; }")
@@ -2663,7 +2647,6 @@ def test_picker_title_steps_up_to_months_and_years_and_back_down(mobile_context)
     """판은 한 번에 한 단계만 보인다. 날 판의 머리를 누르면 달 판, 달 판의 머리를 누르면 해 판(열두 해)이다. 해를 고르면 그해의 달 판,
     목록에서 달을 고르면 그달의 날 판으로 내려간다. 내려간 판은 처음 칸에 포커스를 둔다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-02-01")
     _open_picker(page)
     _press(page, "#page-title button.cal-picker-title")   # 작은 화면에서 달력의 머리는 상단 바에 있다(ADR-062 §3)
@@ -2692,7 +2675,6 @@ def test_picker_title_steps_up_to_months_and_years_and_back_down(mobile_context)
 def test_month_title_opens_the_month_picker_as_a_popover_and_goes_to_the_month(desktop_context):
     """월간의 달 제목은 달 판을 연다. 마우스를 쓰는 넓은 화면에서는 제목 아래 팝오버이고 뒤를 가리지 않는다. 달은 그 달로 가는 링크다."""
     page = desktop_context.new_page()
-    _freeze_today(page)
     _open(page, "calendar/2027-02")
     _open_picker(page)
     state = _picker(page)
@@ -2726,7 +2708,6 @@ def test_picker_closes_without_moving_the_list_and_returns_focus(mobile_context)
     올라오고 스크롤 값과 주소는 그대로다. 포커스 테두리는 닫은 입력으로 정해, 탭으로 열었어도 키보드로 닫으면 그리고 눌러 닫으면 그리지 않는다.
     포커스가 밀려난 목록에 있으면 Esc로 닫아도 그 자리에 둔다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2026-12-15")
     y = page.evaluate("scrollY")
     icon = page.locator(".cal-picker-trigger").bounding_box()
@@ -2761,7 +2742,6 @@ def test_dropped_calendar_slides_down_and_up_unless_motion_is_reduced(mobile_con
     """달력은 상단 바 아래에서 펼쳐져 내려오고 위로 접혀 올라간다. 판은 옮기지 않고 아래 끝만 잘라 펼치며, 안의 칸이 미끄러진다. 머리는 상단 바에
     있어(ADR-062 §3) 판 안의 머리 줄은 비어 숨는다. 움직임을 줄인 설정에서는 바로 나타나고 사라진다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2026-12-15")
     _press(page, ".cal-picker-trigger")
     page.wait_for_selector(".cal-picker:not([hidden])")
@@ -2815,7 +2795,6 @@ def test_the_list_moves_with_the_unfolding_calendar_and_never_shows_what_was_und
     펼쳐지는 달력과 그 뒤의 바탕이 덮는다. 아이폰 Safari는 옮기기(목록)를 자르기(달력)보다 앞서 움직이므로(design-system.md pitfalls §44), 목록이 앞서도
     바탕의 아래 끝은 목록의 위 끝에 있다. 움직임을 줄인 설정에서는 목록이 바로 밀려나고 바로 올라온다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2026-12-15")
     _press(page, ".cal-picker-trigger")
     page.wait_for_selector(".cal-picker:not([hidden])")
@@ -2859,7 +2838,6 @@ def test_the_list_follows_the_calendar_height_with_the_same_motion(mobile_contex
     """판을 바꾸거나 달을 옮겨 달력의 높이가 바뀌면 목록도 달력이 펼쳐질 때와 같은 움직임으로 그만큼 따라가, 움직임이 끝나면 맨 위 줄이 달력
     바로 아래에 있다(ADR-058 §3, 사용자 결정 2026-11-28. 그전에는 움직임 없이 튀었다)."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2026-12-15")
     _open_picker(page)
     gap = lambda: _under_calendar(page, "2026-12-15")
@@ -2884,7 +2862,6 @@ def test_the_dropped_calendar_fills_the_first_and_last_weeks_with_faded_neighbou
     """작은 화면의 달력은 첫 주와 마지막 주의 빈 칸을 앞뒤 달의 날로 흐리게 채우고, 누르면 그날로 간다(ADR-058 §3, 사용자 결정 2026-11-28).
     이름은 그날의 달로 읽는다. 누르면 목록이 그날의 줄을 달력 바로 아래에 두고 달력은 그 달로 넘어간다. 큰 화면의 팝오버는 그 칸을 비운다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-02-10")
     length = page.evaluate("() => history.length")
     _open_picker(page)
@@ -2906,7 +2883,6 @@ def test_the_dropped_calendar_fills_the_first_and_last_weeks_with_faded_neighbou
     assert page.evaluate("() => history.length") == length
 
     big = desktop_context.new_page()
-    _freeze_today(big)
     _open_list(big, "calendar/list/2027-02-10")
     _press(big, ".cal-picker-trigger")
     big.wait_for_selector(".cal-picker:not([hidden])")
@@ -2919,7 +2895,6 @@ def test_dropped_calendar_stays_above_the_home_indicator(mobile_context):
     """가로로 든 휴대폰에서 내려온 달력은 홈 표시줄의 자리(아래 안전 영역) 위에서 끝난다(코드 리뷰 2026-11-26)."""
     page = mobile_context.new_page()
     page.set_viewport_size({"width": 667, "height": 375})
-    _freeze_today(page)
     emulate_side_safe_areas(page, 0, 0, bottom=21)
     _open_list(page, "calendar/list/2027-01-30")   # 여섯 주인 달은 판이 최대 높이가 된다
     _open_picker(page)
@@ -2933,7 +2908,6 @@ def test_dropped_calendar_fits_a_short_screen_and_scrolls_only_its_cells(mobile_
     지금 보는 날과 마지막 주의 날을 고를 수 있다."""
     page = mobile_context.new_page()
     page.set_viewport_size({"width": 667, "height": 375})
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-01-30")   # 2027년 1월은 여섯 주이고, 30일은 마지막 주다
     _open_picker(page)
     state = page.evaluate("""() => { const p = document.querySelector('.cal-picker').getBoundingClientRect();
@@ -2967,7 +2941,6 @@ def test_month_title_keeps_its_text_color_after_a_tap(browser, touch):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _freeze_today(page)
         _open_list(page, "calendar/list/2027-05-01")
         box = page.locator(".cal-title-btn").bounding_box()
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
@@ -2997,7 +2970,6 @@ def test_month_title_keeps_its_text_color_after_a_tap(browser, touch):
 def test_picker_popover_closes_in_place_when_the_window_narrows(desktop_context):
     """팝오버를 연 채 창이 휴대폰 폭으로 좁아지면 미끄러지는 움직임 없이 바로 닫고 팝오버의 자리를 지운다. 다시 열면 상단 바 아래로 내려오는 달력이다(ADR-058 §3)."""
     page = desktop_context.new_page()
-    _freeze_today(page)
     _open(page, "calendar/2027-02")
     _open_picker(page)
     page.set_viewport_size({"width": 600, "height": 800})
@@ -3015,7 +2987,6 @@ def test_picker_stays_open_on_a_modified_click_and_follows_a_rebuilt_bar(desktop
     """수정 키를 누른 클릭은 새 탭에서 열리므로 판을 닫지 않는다. 팝오버 아래로 목록을 스크롤해 계산 범위 끝에서 상단 바를 다시 그려도, 판은 새 제목
     단추 아래에 자리를 잡고 닫으면 포커스가 새 제목 단추로 돌아간다."""
     page = desktop_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/9999-11-20")
     _open_picker(page)
     box = page.locator(".cal-picker a[href='/calendar/list/9999-11-10']").bounding_box()
@@ -3046,7 +3017,6 @@ def test_picker_stays_open_on_a_modified_click_and_follows_a_rebuilt_bar(desktop
 def test_picker_steps_stop_at_the_ends_of_the_calendar(desktop_context):
     """캘린더의 계산 범위(1583-9999년) 밖으로는 옮기지 않는다. 범위 끝이라 더 누를 수 없게 된 단추의 포커스는 맞은편 단추로 옮긴다."""
     page = desktop_context.new_page()
-    _freeze_today(page)
     _open(page, "calendar/1584-01")
     _open_picker(page)
     assert _picker(page)["prev"] is True
@@ -3068,7 +3038,6 @@ def test_picker_steps_stop_at_the_ends_of_the_calendar(desktop_context):
 def test_picker_works_with_the_keyboard(desktop_context):
     """키보드로 제목 단추를 열면 지금 보는 칸에 포커스가 가고, Tab과 Shift+Tab은 판 안에서만 돈다. 끝에서 처음으로 돌아온다. 이번 달은 날짜 없이 `/calendar`다. Enter로 고르면 그 달로 가고 제목 단추에 포커스가 돌아온다."""
     page = desktop_context.new_page()
-    _freeze_today(page)
     _open(page, "calendar/2026-11")
     page.evaluate("() => document.querySelector('.cal-title-btn').focus({ preventScroll: true })")
     page.keyboard.press("Enter")
@@ -3136,7 +3105,6 @@ def test_swiping_the_dropped_calendar_steps_like_the_arrows(browser):
     """전례독서 화면에서 내린 달력을 왼쪽으로 쓸면 ›, 오른쪽으로 쓸면 ‹와 같다. 달력만 옮기고 화면과 주소는 그대로다. 쓸어넘긴 손가락이 놓인 날은
     눌리지 않는다. 짧거나 세로로 움직인 손가락은 옮기지 않는다. 달 판에서는 한 해씩 옮기고, 쓸어넘긴 뒤에 날을 누르면 그날로 간다."""
     ctx, page, cdp = _touch_page(browser)
-    _freeze_today(page)
     page.goto(f"{BASE}/lectionary/2027-02-10")
     page.wait_for_selector(".cal-picker-trigger")
     page.wait_for_timeout(300)
@@ -3182,7 +3150,6 @@ def test_swiping_the_month_table_on_a_touch_screen_steps_the_month(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     cdp = ctx.new_cdp_session(page)
-    _freeze_today(page)
     _open(page, "calendar/2027-02")
     assert (_link_under_center(page, ".cal-grid") or "").startswith("/calendar/list/2027-02-")   # 칸 위에서 쓸기 시작한다
     _swipe(page, cdp, ".cal-grid", -200)
@@ -3223,7 +3190,6 @@ def test_a_pinch_zoomed_page_pans_instead_of_swiping(browser):
     """두 손가락으로 확대한 동안은 달력을 가로로 끌어도 넘어가지 않고, 가로 끌기를 브라우저에 돌려줘 확대된 화면을 옮기게 한다(WCAG 1.4.4). 확대를
     풀면 다시 쓸어넘길 수 있다. 크로뮴 흉내에서 확대된 화면이 옮겨 가는지는 누른 자리마다 달라, 화면 이동은 보지 않고 `touch-action`을 본다."""
     ctx, page, cdp = _touch_page(browser, LET_PINCH_ZOOM)
-    _freeze_today(page)
     page.goto(f"{BASE}/lectionary/2027-02-10")
     page.wait_for_selector(".cal-picker-trigger")
     page.wait_for_timeout(300)
@@ -3275,7 +3241,6 @@ SLIDE_STATE = """() => { const t = document.querySelector('.cal-picker-track');
 def _open_touch_picker(browser, path, *scripts):
     """손가락으로 쓰는 아이폰 화면에서 그 주소를 열고 내려오는 달력을 연다. 앞뒤 달을 미리 만들 시간을 준다."""
     ctx, page, cdp = _touch_page(browser, *scripts)
-    _freeze_today(page)
     page.goto(f"{BASE}/{path}")
     page.wait_for_selector(".cal-picker-trigger")
     page.wait_for_timeout(300)
@@ -3362,7 +3327,6 @@ def test_with_reduced_motion_the_calendar_turns_without_sliding(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     cdp = ctx.new_cdp_session(page)
-    _freeze_today(page)
     page.goto(f"{BASE}/lectionary/2027-02-10")
     page.wait_for_selector(".cal-picker-trigger")
     page.wait_for_timeout(300)
