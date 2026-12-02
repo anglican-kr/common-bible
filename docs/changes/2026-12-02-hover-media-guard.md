@@ -24,6 +24,8 @@ title: "fix: 호버 모양을 마우스를 쓰는 기기에만"
 - 새 유닛 시험(`helpers.test.js`, 「hover: every :hover rule sits inside …」)은 옛 CSS에서 실패하고 지금 통과한다. 리뷰가 `@supports` 안, 선택자 목록, 두 겹 블록, `@container`에 호버를 넣어 시험이 잡는 것을 확인했다.
 - `node --test tests/unit/*.test.js` 2,189개 통과, `npm run typecheck` 통과.
 - e2e(작업 폴더 서버 8099): `test_bookmark_swipe.py`, `test_tabbar.py`, `test_bookmark_save_failure.py`, `test_office_readings.py`, `test_lectionary_view.py`, `test_search.py`에서 321개 통과, 1개 실패. 실패는 데이터 수 때문에 dev에서도 실패하는 `test_search.py::test_psalter_pages_stay_in_the_psalter`(391건 기대, 지금 394건)다.
+- 누른 반응을 더한 뒤 `test_settings.py`, `test_audio_controls.py`, `test_a11y_axe.py`, `test_calendar_view.py`에서 245개 통과, 7개 실패. 실패한 7개는 모두 `test_calendar_view.py`이고, 정리 전 CSS(`origin/dev`)로 바꿔 돌려도 같은 7개가 실패했다(12월 날짜에 걸리는 시험, known-issues §84, §91).
+- 작은 CSS 어긋남(#759)을 합친 뒤에도, 누른 반응 구역을 빼면 마우스 기기의 규칙이 dev와 같다(1,514개).
 
 ## 갱신한 문서
 
