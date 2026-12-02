@@ -1,7 +1,7 @@
 ---
 date: 2026-12-02
 branch: fix/pageview-calendar-hometab
-title: "fix: 방문 기록의 화면, 달력의 상단 바 추적, 홈 탭 선택자 하나로"
+title: "fix: 방문 기록, 작은 달력 자리, 홈 탭 선택자"
 ---
 
 ## 요약
