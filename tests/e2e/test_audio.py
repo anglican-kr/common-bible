@@ -18,14 +18,19 @@ and the books with no recordings (ADR-016 D4, 2026-11-19):
 
 and the large-screen bar while iOS has moved the visible page (known-issues §88, 2026-12-02):
   - it follows the shift down while stuck to the bottom and stays in its own place at the end of the page
+
+and the portrait phone bar with large text (known-issues §82, 2026-12-02):
+  - the floating bar drops the time readout when every control does not fit and keeps play, progress and speed
+  - the scroll-collapsed mini keeps its progress inside the pill at 320px
 """
 
 import json
 from pathlib import Path
 
+import pytest
 from playwright.sync_api import expect
 
-from .conftest import CLEAR_APP_STORAGE
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA
 
 BASE = "http://localhost:8080"
 DATA = Path(__file__).resolve().parents[2] / "data"
@@ -314,4 +319,62 @@ def test_large_screen_bar_follows_the_ios_viewport_shift_only_while_stuck(browse
     at_end = page.evaluate(bottom)
     page.evaluate(set_shift, False)
     assert page.evaluate(bottom) == at_end, "at the end of the page the bar stays in its own place"
+    ctx.close()
+
+
+# An empty mp3 body fires 'error', which tears the audio bar down; drop that listener so the bar stays
+# (the same mock as test_audio_controls.py).
+_KEEP_AUDIO_BAR = """
+(() => {
+  const add = HTMLAudioElement.prototype.addEventListener;
+  HTMLAudioElement.prototype.addEventListener = function (type, listener, opts) {
+    if (type === 'error') return;
+    return add.call(this, type, listener, opts);
+  };
+})();
+"""
+
+_BAR_BOXES = """() => Object.fromEntries(['#audio-bar', '.audio-player', '.audio-progress', '.audio-time', '.audio-speed-btn']
+  .map((s) => {
+    const e = document.querySelector(s.startsWith('#') ? s : '#audio-bar ' + s), r = e.getBoundingClientRect();
+    return [s, { right: r.right, width: r.width, display: getComputedStyle(e).display, over: e.scrollWidth - e.clientWidth }];
+  }))"""
+
+
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize("width, font, time_shown", [
+    (320, 24, False),  # 전에는 속도 단추의 오른쪽 끝이 398px이었다. 시간을 숨겨도 진행 막대가 6rem보다 조금 짧다
+    (320, 16, False),  # 320px은 16px에서도 다 들어가지 않는다(전에는 속도 단추가 344px)
+    (375, 18, False),  # 기본 글자 크기에서도 시간을 숨긴다(전에는 속도 단추가 바의 안쪽 여백에 들어갔다)
+    (390, 18, True),
+    (440, 22, True),
+], ids=["320px-24px", "320px-16px", "375px-18px", "390px-18px", "440px-22px"])
+def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_shown):
+    """세로의 떠 있는 오디오 바는 컨트롤이 다 들어가지 않으면 시간 표시를 숨기고 재생, 진행 막대, 속도를 남긴다(known-issues §82,
+    ADR-030 §5). 범위 입력의 기본 폭(Chromium 129px)이 속도 단추를 바와 화면 밖으로 밀던 문제다. 시간은 분이 두 자리인 가장 긴
+    경우로 둔다. 시간을 보이면 진행 막대는 6rem 이상이다."""
+    ctx = browser.new_context(service_workers="block", viewport={"width": width, "height": 800}, is_mobile=True,
+                              has_touch=True, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"try {{ localStorage.setItem('bible-font-size', '{font}'); }} catch(_) {{}}")
+    ctx.add_init_script(_KEEP_AUDIO_BAR)
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.fulfill(status=200, body=b"", content_type="audio/mpeg"))
+    page.goto(f"{BASE}/gen/1")
+    page.wait_for_selector("#audio-bar:not([hidden]) .audio-progress", timeout=20_000)
+    assert page.evaluate("() => document.documentElement.style.fontSize") == f"{font}px"
+    page.evaluate("() => { document.querySelector('#audio-bar .audio-time').textContent = '23:45 / 25:10'; }")
+    page.wait_for_timeout(300)
+    b = page.evaluate(_BAR_BOXES)
+    bar, speed, progress, time = b["#audio-bar"], b[".audio-speed-btn"], b[".audio-progress"], b[".audio-time"]
+    assert b[".audio-player"]["over"] <= 1 and bar["right"] <= width, b
+    assert speed["display"] != "none" and speed["right"] <= bar["right"], b
+    assert (time["display"] != "none") == time_shown, b
+    if time_shown:
+        assert time["over"] <= 1 and progress["width"] >= 6 * font - 0.5, b
+
+    # Scroll-collapsed mini (ADR-030 §5): play and progress only, the progress inside the pill.
+    page.evaluate("() => { document.body.classList.add('tabbar-collapsed'); document.querySelector('#tab-dock').classList.add('collapsed'); }")
+    page.wait_for_timeout(400)
+    b = page.evaluate(_BAR_BOXES)
+    assert b[".audio-player"]["over"] <= 1 and b[".audio-progress"]["right"] <= b["#audio-bar"]["right"], b
     ctx.close()
