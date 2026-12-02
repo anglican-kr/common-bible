@@ -1094,8 +1094,12 @@ function renderPicker() {
   p.next.setAttribute("aria-label", stepLabels[1]);
 }
 
-/** ‹ ›: 날 판은 한 달, 달 판은 한 해, 해 판은 열두 해씩 옮긴다. @param {-1 | 1} dir */
-function stepPicker(dir) {
+/**
+ * ‹ ›: 날 판은 한 달, 달 판은 한 해, 해 판은 열두 해씩 옮긴다.
+ * @param {-1 | 1} dir
+ * @param {boolean} [swiped]  판을 쓸어넘겼다. 누른 단추가 없으므로 범위 끝에서 포커스를 맞은편 단추로 옮기지 않는다
+ */
+function stepPicker(dir, swiped = false) {
   const s = pickerState;
   const p = picker;
   if (!s || !p) return;
@@ -1114,9 +1118,24 @@ function stepPicker(dir) {
   }
   renderPicker();
   // 범위 끝이라 누른 단추를 더 누를 수 없게 되면 포커스가 사라지지 않게 맞은편 단추로 옮긴다
-  if ((dir < 0 ? p.prev : p.next).disabled) focusInPicker(dir < 0 ? p.next : p.prev);
+  if (!swiped && (dir < 0 ? p.prev : p.next).disabled) focusInPicker(dir < 0 ? p.next : p.prev);
   announcePicker();
 }
+
+/**
+ * The page is pinch-zoomed in (the same test as tabbar.js `viewportShift`). A sideways drag then pans the zoomed page
+ * as it does everywhere else: `onSwipeStep` steps nothing and the surfaces hand the drag back to the browser (CSS
+ * `html.page-zoomed`, kept by `markPageZoom`). iOS zooms whatever the viewport meta says.
+ */
+function isPageZoomed() {
+  const vv = window.visualViewport;
+  return !!vv && Math.abs(vv.scale - 1) > 0.01;
+}
+function markPageZoom() {
+  document.documentElement.classList.toggle("page-zoomed", isPageZoomed());
+}
+window.visualViewport?.addEventListener("resize", markPageZoom);
+markPageZoom();
 
 /**
  * 달력을 손가락으로 좌우로 쓸어넘기면 ‹ ›를 누른 것과 같다(사용자 결정 2026-12-02, ADR-058 §3, ADR-038 §2). 손가락을 뗄 때 `swipeStepOf`로
@@ -1125,7 +1144,8 @@ function stepPicker(dir) {
  * The surface carries `touch-action: pan-y pinch-zoom` (CSS), so a vertical drag still scrolls — the browser takes it
  * and sends `pointercancel` — while a sideways one stays with us. Touch pointers are implicitly captured to the
  * pressed element, so the release reaches the surface even when the finger ends outside it. A second finger (a pinch)
- * drops the gesture. Browsers synthesize no click once the finger moved past the tap slop, far below `SWIPE_STEP_PX`,
+ * drops the gesture, and so does a pinch-zoomed page (`isPageZoomed`): there the drag pans the zoomed page instead (WCAG
+ * 1.4.4). Browsers synthesize no click once the finger moved past the tap slop, far below `SWIPE_STEP_PX`,
  * so the day or cell the swipe started on is not pressed (the e2e swipes start on one).
  * @param {HTMLElement} surface
  * @param {(dir: -1 | 1) => void} step
@@ -1134,7 +1154,7 @@ function onSwipeStep(surface, step) {
   /** @type {{ id: number, x: number, y: number } | null} */
   let start = null;
   surface.addEventListener("pointerdown", (e) => {
-    start = e.pointerType === "touch" && e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+    start = e.pointerType === "touch" && e.isPrimary && !isPageZoomed() ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
   });
   surface.addEventListener("pointerup", (e) => {
     if (!start || e.pointerId !== start.id) return;
@@ -1327,7 +1347,7 @@ function ensurePicker() {
   onSwipeStep(panel, (dir) => {
     if (!overlay.isOpen) return;
     const active = document.activeElement;
-    stepPicker(dir);
+    stepPicker(dir, true);
     if (active instanceof HTMLElement && !active.isConnected) focusInPicker(pickerFocusTarget());
   });
   // 머리의 포커스를 기억한다. 문서에서 빠지며 잃은 포커스(blur가 오더라도 그 뒤 연결이 끊겨 있다)는 지우지 않는다

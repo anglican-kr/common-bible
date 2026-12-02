@@ -3102,7 +3102,11 @@ def _link_under_center(page, selector):
 def _swipe(page, cdp, selector, dx, dy=0):
     """요소의 가운데에서 손가락으로 (dx, dy)만큼 끌고 뗀다. CDP 터치 사건이라 누름인지 스크롤인지를 브라우저가 실제 손가락처럼 정한다."""
     box = page.locator(selector).first.bounding_box()
-    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    _swipe_at(page, cdp, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, dx, dy)
+
+
+def _swipe_at(page, cdp, x, y, dx, dy=0):
+    """화면의 (x, y)에서 손가락으로 (dx, dy)만큼 끌고 뗀다."""
     cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
     for i in range(1, 9):
         cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + dx * i / 8, "y": y + dy * i / 8}]})
@@ -3189,4 +3193,40 @@ def test_swiping_the_month_table_on_a_touch_screen_steps_the_month(browser):
     page.wait_for_timeout(300)
     assert page.url == f"{BASE}/calendar/2027-03"
     assert _shown_month(page) == "2027년 3월"
+    ctx.close()
+
+
+# iOS는 뷰포트의 `user-scalable=no`를 무시하고 확대한다. 크로뮴의 휴대폰 흉내는 그것을 지키므로 시험에서는 그 값을 뺀다
+LET_PINCH_ZOOM = """document.addEventListener('DOMContentLoaded', () => {
+  document.querySelector('meta[name=viewport]').content = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
+});"""
+
+
+@pytest.mark.only_browser("chromium")
+def test_a_pinch_zoomed_page_pans_instead_of_swiping(browser):
+    """두 손가락으로 확대한 동안은 달력을 가로로 끌어도 넘어가지 않고, 가로 끌기를 브라우저에 돌려줘 확대된 화면을 옮기게 한다(WCAG 1.4.4). 확대를
+    풀면 다시 쓸어넘길 수 있다. 크로뮴 흉내에서 확대된 화면이 옮겨 가는지는 누른 자리마다 달라, 화면 이동은 보지 않고 `touch-action`을 본다."""
+    ctx, page, cdp = _touch_page(browser, LET_PINCH_ZOOM)
+    _freeze_today(page)
+    page.goto(f"{BASE}/lectionary/2027-02-10")
+    page.wait_for_selector(".cal-picker-trigger")
+    page.wait_for_timeout(300)
+    _tap(page, ".cal-picker-trigger")
+    page.wait_for_selector(".cal-picker:not([hidden])")
+    page.wait_for_timeout(400)
+    box = page.locator(".cal-picker-body").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    state = """() => [visualViewport.scale > 1.5, document.documentElement.classList.contains('page-zoomed'),
+        getComputedStyle(document.querySelector('.cal-picker')).touchAction, getComputedStyle(document.querySelector('.cal-picker-body')).touchAction]"""
+    # 입력원을 터치로 주면 크로뮴이 확대하지 않는다. 기본 입력원으로 준다. 확대의 중심은 확대한 뒤에도 화면의 같은 자리라 그 자리는 여전히 달력의 날이다
+    cdp.send("Input.synthesizePinchGesture", {"x": x, "y": y, "scaleFactor": 2})
+    page.wait_for_timeout(300)
+    assert page.evaluate(state) == [True, True, "auto", "auto"]
+    _swipe_at(page, cdp, x, y, -120)
+    assert _picker(page)["title"] == "2027년 2월"   # 달력은 넘어가지 않았다
+    cdp.send("Input.synthesizePinchGesture", {"x": 100, "y": 100, "scaleFactor": 0.5})   # 자리는 확대된 화면 안이어야 한다
+    page.wait_for_timeout(300)
+    assert page.evaluate(state) == [False, False, "pan-y pinch-zoom", "pan-y pinch-zoom"]
+    _swipe(page, cdp, ".cal-picker-body", -150)
+    assert _picker(page)["title"] == "2027년 3월"
     ctx.close()

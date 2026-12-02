@@ -1406,10 +1406,15 @@ body.cites-shown .lect-bracket--chips-off { display: none; }
 .calendar {
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  /* 좌우로 쓸어넘기면 이전 달, 다음 달이다(calendar.js `onSwipeStep`, ADR-038 §2). 가로 움직임은 브라우저가 가져가지 않게 하고, 세로 스크롤과
-     두 손가락 확대는 그대로 둔다 */
-  touch-action: pan-y pinch-zoom;
 }
+/* 월간 표를 좌우로 쓸어넘기면 이전 달, 다음 달이다(calendar.js `onSwipeStep`, ADR-038 §2). 가로 움직임은 브라우저가 가져가지 않게 하고, 세로
+   스크롤과 두 손가락 확대는 그대로 둔다. 목록(.calendar.cal-list)은 쓸어넘기기가 없으므로 이 값을 받지 않는다 */
+.calendar:not(.cal-list) { touch-action: pan-y pinch-zoom; }
+/* 두 손가락으로 확대한 동안은 쓸어넘기지 않고, 가로로 끌면 다른 곳처럼 확대된 화면을 옮긴다(calendar.js `isPageZoomed`, WCAG 1.4.4). 내려오는
+   달력(.cal-picker, .cal-picker-body)도 같다 */
+html.page-zoomed .calendar:not(.cal-list),
+html.page-zoomed .cal-picker,
+html.page-zoomed .cal-picker-body { touch-action: auto; }
 #app:has(.calendar) { padding-top: var(--space-4); }
 /* 목록은 좌우 여백 없이 화면 끝까지 줄을 그린다. 날짜 칸이 화면 왼쪽 끝에 붙고, 글은 제 안쪽 여백(--space-4)만큼 들어간다(사용자 결정
    2026-11-27). 북마크 탭과 같다. */
