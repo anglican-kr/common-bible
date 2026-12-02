@@ -181,10 +181,10 @@ def test_error_state_then_chapter_change_no_errors(browser):
 # ── The notice when the mp3 cannot load (ADR-016 D4, known-issues §26) ──
 #
 # Offline, the service worker does two jobs these tests need: it answers chapter JSON from its data cache, and it keeps
-# a copy of audio-manifest.json in its manifest cache, which the check reads first. Chromium never finishes installing
-# sw.js against the local dev server (2026-11-07: 3 of the 58 shell requests reach the server, then the install waits;
-# dev and production answer over HTTP/2), so service workers stay blocked as in the other tests and the test does both
-# jobs itself: chapter JSON from disk through page.route, and the manifest saved into Cache Storage while online.
+# a copy of audio-manifest.json in its manifest cache, which the check reads first. Until 2026-12-02 Chromium never
+# finished installing sw.js against the local dev server (known-issues §80, fixed by reading each body as it arrives);
+# service workers still stay blocked as in the other tests, and the test does both jobs itself: chapter JSON from disk
+# through page.route, and the manifest saved into Cache Storage while online.
 
 
 def _serve_chapter_json(route):

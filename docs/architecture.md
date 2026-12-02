@@ -68,7 +68,7 @@ Google Drive 동기화와 OAuth는 외부 서비스에 의존한다. 서버가 �
         │   sw.js (오프라인 셸 · 캐시 우선 — 매니페스트는            │
         │          네트워크 우선, Google은 우회)                     │
         │                                                            │
-        │   localStorage · sessionStorage · IndexedDB 3 · 캐시 4     │
+        │   localStorage · sessionStorage · IndexedDB 3 · 캐시 5     │
         └──────────────────────────────────┬─────────────────────────┘
                                            │ HTTPS
                                            ▼
@@ -107,7 +107,7 @@ Google Drive 동기화와 OAuth는 외부 서비스에 의존한다. 서버가 �
 
 1. **저작권**: 원본 텍스트는 비공개 저장소(`common-bible-data`, ADR-020)의 `source/` 아래 마크다운으로 관리한다. 앱 저장소가 그 저장소를 `data/`에 서브모듈로 연결하므로 문서 루트 URL은 그대로 `/data/...`다. 빌드 산출물(`bible/`, `books.json`, `search-*.json`, `lectionary/`, 매니페스트 2종)도 데이터 저장소에 커밋되므로(main에 push되면 CI가 다시 만들어 커밋한다) 앱은 서브모듈 포인터로 버전을 고정하기만 한다. 파이프라인은 데이터 저장소에 접근할 수 있는 사용자만 실행할 수 있다.
 2. **비상업, 비영리**: 백엔드를 운영할 인력과 예산이 없다. 모든 상태는 클라이언트나 사용자의 Google Drive 앱 전용 폴더(`appDataFolder`)에 저장한다.
-3. **오프라인 우선**: 교회와 예배 환경의 불안정한 네트워크를 가정한다. PWA의 서비스 워커가 설치할 때 셸(JS, CSS, HTML, 아이콘, `books.json`, `search-meta.json`, 매니페스트 2종)을 받아 둔다. 본문 장, 검색 청크, 교회력 표, mp3는 처음 쓸 때 캐시하므로 그 뒤로는 오프라인에서도 열린다. 미리 전부 받지는 않는다(§4.6).
+3. **오프라인 우선**: 교회와 예배 환경의 불안정한 네트워크를 가정한다. PWA의 서비스 워커가 설치할 때 셸(JS, CSS, HTML, 아이콘, `books.json`, `search-meta.json`)을 받아 둔다. 업데이트 때는 바뀐 셸 파일만 받는다(ADR-021 §5). 본문 장, 검색 청크, 교회력 표, mp3는 처음 쓸 때 캐시하므로 그 뒤로는 오프라인에서도 열린다. 미리 전부 받지는 않는다(§4.6).
 4. **장기 유지보수성**: 1인 개발이 가능해야 한다. 프레임워크와 번들러를 쓰지 않고, 의존성을 최소로 하고, 테스트를 자동화하는 것이 핵심 안전장치다.
 
 이 네 제약이 SPA, Vanilla JS, Python 일회성 전처리, Drive 앱 전용 폴더, 정적 호스팅이라는 선택을 사실상 하나의 결론으로 정했다. 자세한 내용은 [ADR-001](decisions/001-spa-architecture.md).
@@ -376,20 +376,21 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | GET이 아닌 요청 (POST `/oauth/token` 등) | 서비스 워커를 거치지 않는다 | Cache API는 GET만 받는다 |
 | OAuth/Drive 4개 호스트                                                  | **항상 네트워크 직행**, 서비스 워커 우회                          | 캐시하면 토큰과 동기화 데이터가 깨진다                             |
 | 페이지 이동 요청 (HTML)                                                 | `/index.html`로 대체(단, `/privacy.html`은 통과). 운영은 캐시 우선, 개발 도메인과 localhost는 네트워크 우선 | SPA 라우팅                                                      |
-| 셸(JS, CSS, HTML, 아이콘, `books.json`, `search-meta.json`, 매니페스트 2종) | 캐시 우선, `SHELL_CACHE`에 저장(개발 도메인과 localhost는 네트워크 우선이고 캐시는 오프라인 폴백). `books.json`과 `search-meta.json`은 운영에서 캐시의 사본을 먼저 내고 뒤에서 새로 받아 바꾼다([ADR-061](decisions/061-separate-app-and-data-deploys.md) §6) | 코드와 강하게 묶여 있어 릴리스마다 함께 갱신한다. 그 두 파일은 데이터만 낸 배포에서도 바뀌어야 한다 |
+| 셸(JS, CSS, HTML, 아이콘, `books.json`, `search-meta.json`) | 캐시 우선, `SHELL_CACHE`에 저장(개발 도메인과 localhost는 네트워크 우선이고 캐시는 오프라인 폴백). `books.json`과 `search-meta.json`은 운영에서 캐시의 사본을 먼저 내고 뒤에서 새로 받아 바꾼다([ADR-061](decisions/061-separate-app-and-data-deploys.md) §6) | 코드와 강하게 묶여 있어 릴리스마다 함께 갱신한다. 그 두 파일은 데이터만 낸 배포에서도 바뀌어야 한다 |
 | 본문, 검색, 교회력(`/data/bible/*`, `/data/search-{ot,nt,dc,lit}.json`, `/data/lectionary/*`) | 캐시 우선, `DATA_CACHE`에 저장(이름은 `"data"`로 고정)                     | 누적 캐시이고, 콘텐츠 해시 매니페스트를 비교해 항목 단위로 갱신한다        |
 | 오디오 (`/data/audio/*`)                                                | 캐시 우선, `AUDIO_CACHE`에 저장(이름은 `"audio"`로 고정). 넣을 때 용량 상한을 적용한다([ADR-016](decisions/016-audio-cache-lru.md)) | 필요할 때 내려받고, 콘텐츠 해시 매니페스트를 비교해 항목 단위로 갱신한다 |
-| 매니페스트 (`/data/{bible,audio}-manifest.json`)                        | **네트워크 우선**. 실패하면 `SHELL_CACHE`에 미리 받아 둔 사본으로 폴백 | 최신 상태가 핵심이다                                               |
+| 매니페스트 (`/data/{bible,audio}-manifest.json`)                        | **네트워크 우선**. 받은 것을 `MANIFEST_CACHE`에 두고, 실패하면 그 사본으로 폴백(셸에 미리 받지 않는다, ADR-021 §2) | 최신 상태가 핵심이다. 사본은 앱 업데이트와 오프라인 저장 끄기가 지우지 않는 캐시에 둔다 |
 | 데이터 버전 (`/data/data-version.json`)                                  | **네트워크 우선**. 실패하면 `DATA_CACHE`에 받아 둔 사본으로 폴백([ADR-063](decisions/063-build-ids-everywhere-and-data-version.md) §3) | 버전 줄과 앱의 형식 확인이 지금 서버의 데이터를 봐야 한다. 셸 캐시는 앱이 바뀔 때 지워지므로 사본은 데이터 캐시에 둔다 |
 
-캐시는 네 가지 이름으로 나뉜다(`sw.js`):
+캐시는 다섯 가지 이름으로 나뉜다(`sw.js`):
 
-- `SHELL_CACHE`(예: 저장소에서 `shell-2.0.0`, 배포 빌드에서 `shell-2.0.0-<앱 커밋>`, ADR-052 §1): 셸과 부팅에 필요한 메타 정보, 그리고 부팅할 때 싣지 않는 교회력 모듈 넷을 담는다. 교회력 모듈 넷은 설치할 때 미리 받는다. 교회력 표는 처음 쓸 때 `DATA_CACHE`에 들어가므로, 오프라인에서 열리는 캘린더와 전례독서는 온라인에서 한 번 연 화면이다. 이름은 `importScripts('/sw-version.js')`로 `self.APP_VERSION`을 읽어 `"shell-" + APP_VERSION`으로 정한다. 릴리스마다 갱신한다.
+- `SHELL_CACHE`(예: 저장소에서 `shell-2.0.0`, 배포 빌드에서 `shell-2.0.0-<앱 커밋>`, ADR-052 §1): 셸과 부팅에 필요한 메타 정보, 그리고 부팅할 때 싣지 않는 교회력 모듈 넷을 담는다. 교회력 모듈 넷은 설치할 때 미리 받는다. 교회력 표는 처음 쓸 때 `DATA_CACHE`에 들어가므로, 오프라인에서 열리는 캘린더와 전례독서는 온라인에서 한 번 연 화면이다. 이름은 `importScripts('/sw-version.js')`로 `self.APP_VERSION`을 읽어 `"shell-" + APP_VERSION`으로 정한다. 릴리스마다 갱신한다. 항목마다 그 바이트의 내용 해시를 머리글(`X-Shell-Revision`)로 함께 저장하고, 다음 업데이트는 배포 빌드가 `sw-version.js`에 적은 해시 목록과 같은 항목을 옛 셸 캐시에서 옮긴다(ADR-021 §5).
 - `DATA_CACHE`(`"data"`): 본문 장 JSON(73권 1328장, 머리말, 전례시편 150, 송가 13), 검색 청크 넷, 교회력 표, 전례독서 표, 크기 목록(`bible-sizes.json`), 데이터 버전(`data-version.json`)을 담는다. 이름은 고정이고, 항목별 무효화는 `js/manifest-sync.js`가 맡는다(ADR-021). 설정의 「오프라인 저장」을 켜면 `js/offline-save.js`가 이 캐시에 모두 받아 둔다(ADR-045).
 - `AUDIO_CACHE`(`"audio"`): 장별 mp3를 담는다. 무효화 방식은 `DATA_CACHE`와 같다.
 - `FONT_CACHE`(`"fonts"`): Google Font 파일을 담는다. 콘텐츠 주소를 기준으로 하므로 사실상 영구하다. 스타일시트는 담지 않는다(위 표).
+- `MANIFEST_CACHE`(`"manifests"`): 콘텐츠 해시 매니페스트 2종의 오프라인 사본을 담는다. 앱 업데이트(셸 캐시 교체)와 「오프라인 저장」 끄기(`DATA_CACHE` 삭제)가 지우지 않는다. 이 캐시가 생기기 전의 빌드에서 업데이트하면, 새 서비스 워커가 작동을 시작할 때 옛 셸 캐시의 사본을 옮긴다(ADR-021 §2).
 
-`scripts/release.py`가 `version.json`과 `sw-version.js`를 한 번에 갱신하고 자동으로 커밋한다. `--bump-data`와 `--bump-audio` 같은 콘텐츠 캐시 버전 올림 플래그는 ADR-021 이후 사라졌다. 콘텐츠 무효화는 `common-bible-data` 저장소 CI가 만든 `bible-manifest.json`과 `audio-manifest.json`의 변화를 앱이 부팅할 때 비교해 항목 단위로 처리한다. 새 서비스 워커가 활성화되면 `KNOWN_CACHES`에 없는 옛 캐시만 삭제하므로, 셸만 갱신된 릴리스에서 사용자가 이미 받은 본문과 오디오는 보존된다. 사용자 동의 없이 즉시 활성화하는 `skipWaiting()`은 호출하지 않는다. 사용자가 "업데이트" 버튼을 눌러 클라이언트가 `SKIP_WAITING` 메시지를 보낼 때만 새 서비스 워커가 곧바로 활성화된다. 설치할 때 셸 파일은 `?v=<APP_VERSION>`과 `cache: "reload"`로 HTTP 캐시를 건너뛰어 받아 원래 URL로 저장하고, 활성화할 때 오디오 캐시와 그 LRU 기록(IndexedDB)을 맞춘다.
+`scripts/release.py`가 `version.json`과 `sw-version.js`를 한 번에 갱신하고 자동으로 커밋한다. `--bump-data`와 `--bump-audio` 같은 콘텐츠 캐시 버전 올림 플래그는 ADR-021 이후 사라졌다. 콘텐츠 무효화는 `common-bible-data` 저장소 CI가 만든 `bible-manifest.json`과 `audio-manifest.json`의 변화를 앱이 부팅할 때 비교해 항목 단위로 처리한다. 새 서비스 워커가 활성화되면 `KNOWN_CACHES`에 없는 옛 캐시만 삭제하므로, 셸만 갱신된 릴리스에서 사용자가 이미 받은 본문과 오디오는 보존된다. 사용자 동의 없이 즉시 활성화하는 `skipWaiting()`은 호출하지 않는다. 사용자가 "업데이트" 버튼을 눌러 클라이언트가 `SKIP_WAITING` 메시지를 보낼 때만 새 서비스 워커가 곧바로 활성화된다. 설치할 때 옛 셸 캐시에 같은 해시의 항목이 있는 셸 파일은 옮기고, 바뀌었거나 없는 파일만 `?v=<내용 해시>`(목록이 없는 빌드와 목록 밖의 파일은 `?v=<APP_VERSION>`)와 `cache: "reload"`로 HTTP 캐시를 건너뛰어 받아 원래 URL로 저장한다(ADR-021 §5). 그리고 활성화할 때 오디오 캐시와 그 LRU 기록(IndexedDB)을 맞춘다.
 
 ## 5. 영속 데이터: 어디에 무엇이 저장되는가
 
@@ -420,7 +421,8 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `IndexedDB` | `bible-drive-sync` (`keys`, `tokens`) | AES-GCM으로 암호화한 갱신 토큰(암호화 키는 꺼낼 수 없는 상태로 저장한다. `extractable: false`) | 로컬 전용 |
 | `IndexedDB` | `bible-audio-cache` / `entries` | 오디오 LRU 기록([ADR-016](decisions/016-audio-cache-lru.md)) | 로컬 전용 |
 | `IndexedDB` | `bible-manifest-sync` / `snapshots` | 직전 매니페스트 스냅샷(비교 기준) | 로컬 전용 |
-| Cache Storage | `shell-X.Y.Z` (SHELL_CACHE) | 앱 셸, `books.json`, `search-meta.json`, 매니페스트 2종 | (배포물) |
+| Cache Storage | `shell-X.Y.Z` (SHELL_CACHE) | 앱 셸, `books.json`, `search-meta.json`. 항목마다 내용 해시 머리글 | (배포물) |
+| Cache Storage | `manifests` (MANIFEST_CACHE) | 매니페스트 2종의 오프라인 사본 | (마지막으로 받은 것) |
 | Cache Storage | `data` (DATA_CACHE) | 본문 장 JSON(전례시편과 송가 포함), 검색 청크 넷, 교회력 표와 전례독서 표, 크기 목록 | (누적. 오프라인 저장을 켜면 모두) |
 | Cache Storage | `audio` (AUDIO_CACHE) | 장별 mp3 (필요 시 다운로드) | (누적) |
 | Cache Storage | `fonts` (FONT_CACHE) | Google Font 파일 | (영구) |
@@ -490,7 +492,7 @@ python scripts/release.py patch                       # 또는 minor / major / X
 
 `release.py`는 `version.json`과 `sw-version.js`의 `APP_VERSION`을 함께 갱신하고 자동으로 커밋한다. 한쪽만 바뀌어 서비스 워커가 새 셸을 가져오지 못하는 일을 막기 위해서다. `DATA_CACHE`와 `AUDIO_CACHE`는 ADR-021 이후 이름이 고정이다. 콘텐츠 무효화는 `common-bible-data` 저장소 CI가 `bible-manifest.json`과 `audio-manifest.json`을 자동으로 갱신하고, `js/manifest-sync.js`가 앱을 부팅할 때 항목 단위로 처리한다.
 
-`deploy.sh`는 `bible-{version}-{shortsha}` 형식으로 디렉터리 이름을 붙인다. 그래서 `dev`에서 같은 버전을 여러 번 배포해도 덮어쓰지 않고, `promote`할 때 `dev`에서 검증한 디렉터리를 운영 심볼릭 링크가 그대로 가리킨다. 빌드하기 전에 origin을 새로 받아, `dev`는 `origin/dev`에 들어 있는 커밋만, `prod`는 `origin/main`과 같은 커밋만 받고, 커밋하지 않은 변경이나 배포 목록 경로 아래에 git이 추적하지 않는 파일이 있으면 멈춘다. `promote`는 dev가 가리키는 빌드의 커밋이 `origin/main`과 같을 때만 운영을 바꾼다(ADR-051 §4). `build-deploy.sh`는 zip에 넣는 `version.json` 사본에 앱 커밋(`app_commit`)을 적고, dev 배포는 끝에 빌드 식별자 `X.Y.Z-<app_commit>`을 출력한다(ADR-052). 같은 스크립트가 앱 checkout의 `scripts/strip_deploy.mjs`로 JS와 CSS 사본에서 주석과 공백을 빼고, 결과를 확인하지 못하면 멈춘다(ADR-001 「배포 사본의 주석과 공백」, `docs/topics/cache-release.md`). 그래서 앱 checkout에 `npm ci`로 고정한 도구(terser, acorn)가 있어야 한다. 앱 빌드에는 데이터가 없으므로, `deploy.sh`는 그 사이트가 데이터 빌드를 내고 있고 그 형식(`/data/data-version.json`)을 앱의 `data_formats`가 읽을 때만 올린다(ADR-061 §4).
+`deploy.sh`는 `bible-{version}-{shortsha}` 형식으로 디렉터리 이름을 붙인다. 그래서 `dev`에서 같은 버전을 여러 번 배포해도 덮어쓰지 않고, `promote`할 때 `dev`에서 검증한 디렉터리를 운영 심볼릭 링크가 그대로 가리킨다. 빌드하기 전에 origin을 새로 받아, `dev`는 `origin/dev`에 들어 있는 커밋만, `prod`는 `origin/main`과 같은 커밋만 받고, 커밋하지 않은 변경이나 배포 목록 경로 아래에 git이 추적하지 않는 파일이 있으면 멈춘다. `promote`는 dev가 가리키는 빌드의 커밋이 `origin/main`과 같을 때만 운영을 바꾼다(ADR-051 §4). `build-deploy.sh`는 zip에 넣는 `version.json` 사본에 앱 커밋(`app_commit`)을 적고, dev 배포는 끝에 빌드 식별자 `X.Y.Z-<app_commit>`을 출력한다(ADR-052). 같은 스크립트가 앱 checkout의 `scripts/strip_deploy.mjs`로 JS와 CSS 사본에서 주석과 공백을 빼고, 결과를 확인하지 못하면 멈춘다(ADR-001 「배포 사본의 주석과 공백」, `docs/topics/cache-release.md`). 그래서 앱 checkout에 `npm ci`로 고정한 도구(terser, acorn)가 있어야 한다. 마지막으로 앱 checkout의 `scripts/shell_revisions.mjs`로 zip에 넣은 셸 파일의 내용 해시를 계산해 `sw-version.js` 사본에 목록으로 더한다(ADR-021 §5, ADR-052 §1). 앱 빌드에는 데이터가 없으므로, `deploy.sh`는 그 사이트가 데이터 빌드를 내고 있고 그 형식(`/data/data-version.json`)을 앱의 `data_formats`가 읽을 때만 올린다(ADR-061 §4).
 
 링크를 교체하거나 `promote`, `rollback`을 실행한 직후마다 자동 검증 11종이 실행된다. 검증은 `/version.json`의 버전과 빌드 식별자 일치(식별자가 없는 옛 빌드는 버전만), `/sw.js`의 200과 Content-Type, `/index.html`의 200과 ETag, `/data/books.json`, `/sw-version.js`, 매니페스트 2종, 교회력 묶음 하나와 전례독서 묶음 하나(`lectionary/sanctoral.json`, `lectionary/eucharist-readings.json`), 크기 목록(`bible-sizes.json`), 성시 색인(`search-lit.json`)의 200이다. 실패하면 수동 롤백 안내를 출력한다. zip 파일에 넣을 경로는 `scripts/deploy-manifest.txt`가 정하고, 목록의 항목이 없으면 `build-deploy.sh`가 멈춘다. 목록에 없는 새 경로는 검사되지 않으므로 앱 디렉터리를 더하면 목록도 고친다. 데이터 디렉터리를 더하면 서버 저장소의 `data-deploy-manifest.txt`를 고친다. 보호 심볼릭 링크 4개(`dev`, `bible`, `dev-previous`, `bible-previous`)와 `BUILD_RETENTION`(기본 3)개를 넘는 옛 빌드 디렉터리는 자동으로, 또는 확인한 뒤 정리한다. 자세한 흐름은 `common-bible-server/scripts/deploy.sh`의 헤더 주석에 있다.
 
