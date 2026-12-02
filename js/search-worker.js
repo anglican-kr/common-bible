@@ -36,7 +36,9 @@
  *     { type: "results", searchId, q, refMatch, results, total, psalter, page, pageSize,
  *       bookOnly, lectionary, lectionaryPending }
  *     { type: "lectionary", searchId, q, lectionary }
- *     { type: "error", message }
+ *     { type: "error", searchId, message }
+ *       — searchId: the search that failed. A failure in `init` posts nothing: the next
+ *         search loads the meta file again and reports its own failure.
  *       — bookOnly: the query is a book name alone ({ bookId, bookNameKo }) or null,
  *         book scope or not. A verse reference comes first: `요1` alone is John 1,
  *         not 1 John (ADR-044 §2).
@@ -329,7 +331,12 @@ async function loadMeta() {
       if (!r.ok) throw new Error("meta 로드 실패: " + r.status);
       return r.json();
     })
-    .then((data) => { meta = /** @type {SearchMeta} */ (data); });
+    .then((data) => { meta = /** @type {SearchMeta} */ (data); })
+    .catch((err) => {
+      // 받지 못한 요청은 지워 다음 검색이 다시 받게 한다(known-issues §66). 이 요청을 기다리던 검색은 모두 실패를 받는다.
+      metaPromise = null;
+      throw err;
+    });
   return metaPromise;
 }
 
@@ -344,7 +351,8 @@ function loadChunk(name, url) {
   if (name in loadedChunks) return Promise.resolve();
   if (name in loadingPromises) return loadingPromises[name];
 
-  loadingPromises[name] = fetch(url)
+  /** @type {Promise<void>} */
+  const request = fetch(url)
     .then((r) => {
       if (!r.ok) throw new Error(`${name} 청크 로드 실패: ${r.status}`);
       return r.json();
@@ -365,21 +373,31 @@ function loadChunk(name, url) {
         vArr: new Uint16Array(data.v),
         tArr: data.t,
       };
-    });
-  // 성시 색인(ADR-046)은 받지 못해도 성서 검색을 막지 않는다. 앱을 고친 뒤 처음 하는 오프라인 검색에는 이 색인이
-  // 아직 기기에 없다. 다음 검색이 다시 받는다(`ensureChunks`).
-  if (PSALTER_CHUNKS.has(name)) {
-    loadingPromises[name] = loadingPromises[name].catch((err) => {
-      console.warn("성시 색인을 받지 못했습니다", err);
+    })
+    .catch((err) => {
+      // 받지 못한 요청은 지워 다음 검색이 다시 받게 한다(`ensureChunks`, known-issues §66). 성서 색인은 이 요청을
+      // 기다리던 검색이 모두 실패를 받는다. 성시 색인(ADR-046)은 받지 못해도 성서 검색을 막지 않는다. 앱을 고친 뒤
+      // 처음 하는 오프라인 검색에는 이 색인이 아직 기기에 없다.
       delete loadingPromises[name];
+      if (!PSALTER_CHUNKS.has(name)) throw err;
+      console.warn("성시 색인을 받지 못했습니다", err);
     });
-  }
-  return loadingPromises[name];
+  // A search awaits the request later (`ensureChunks`), or none does (`init`): not an unhandled rejection meanwhile.
+  request.catch(() => {});
+  loadingPromises[name] = request;
+  return request;
 }
 
-/** Starts loading every chunk not loaded or loading — the first time, and again for an optional chunk that failed. */
+/**
+ * Starts loading every chunk not loaded or loading — the first time, and again for a chunk that failed.
+ * @returns {{ [name: string]: Promise<void> }}  one request per chunk (settled for a loaded one). A search waits on
+ *   these, not on `loadingPromises`: a request that fails leaves `loadingPromises` before the search gets to wait.
+ */
 function ensureChunks() {
-  for (const { name, url } of chunkConfig) loadChunk(name, url);
+  /** @type {{ [name: string]: Promise<void> }} */
+  const requests = {};
+  for (const { name, url } of chunkConfig) requests[name] = loadChunk(name, url);
+  return requests;
 }
 
 // ── Lectionary index loading ──
@@ -1471,8 +1489,9 @@ onmessage = /** @param {MessageEvent<IncomingMessage>} ev */ async (ev) => {
       loadLectionary();
       post("ready", {});
     } catch (err) {
-      // The init path has no searchId — drop it from the error payload.
-      post("error", { message: err instanceof Error ? err.message : String(err) });
+      // No error message: every search loads the meta file itself (`loadMeta`) and reports its own failure with its
+      // searchId. An error without one could end a newer search that would fetch the file again and succeed.
+      console.warn("검색 메타 파일을 받지 못했습니다", err);
     }
     return;
   }
@@ -1563,12 +1582,12 @@ onmessage = /** @param {MessageEvent<IncomingMessage>} ev */ async (ev) => {
         return names;
       };
 
-      // A 성시 chunk that failed to load is fetched again (loadChunk).
-      ensureChunks();
+      // A chunk that failed to load is fetched again (loadChunk).
+      const requests = ensureChunks();
       // Wait for first chunk (NT) if nothing is loaded yet
       const firstChunk = chunkConfig[0];
       if (!loadedChunks[firstChunk.name]) {
-        await loadingPromises[firstChunk.name];
+        await requests[firstChunk.name];
       }
 
       // Abort if a newer search has started
@@ -1594,7 +1613,7 @@ onmessage = /** @param {MessageEvent<IncomingMessage>} ev */ async (ev) => {
         });
 
         // Wait for remaining chunks. A 성시 chunk that fails resolves without loading (loadChunk).
-        await Promise.all(pendingNames.map((n) => loadingPromises[n]));
+        await Promise.all(pendingNames.map((n) => requests[n]));
         if (searchId !== currentSearchId) return;
       }
 
@@ -1606,7 +1625,8 @@ onmessage = /** @param {MessageEvent<IncomingMessage>} ev */ async (ev) => {
         bookOnly, ...(scoped ? NO_LECTIONARY : lectionaryFields(searchId, trimmed, findNames)) });
 
     } catch (err) {
-      post("error", { message: err instanceof Error ? err.message : String(err) });
+      // 검색 번호를 실어, 앱이 앞선 검색의 늦은 오류로 새 검색을 실패로 끝내지 않게 한다(known-issues §68)
+      post("error", { searchId, message: err instanceof Error ? err.message : String(err) });
     }
     return;
   }

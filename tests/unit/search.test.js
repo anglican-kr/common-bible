@@ -325,6 +325,7 @@ function loadWorkerBlock() {
       workerInstances.push(this);
     }
     postMessage(msg) { this.posts.push(msg); }
+    terminate() { this.terminated = true; }
     addEventListener(name, fn) {
       (this.listeners[name] = this.listeners[name] || []).push(fn);
     }
@@ -332,6 +333,10 @@ function loadWorkerBlock() {
     _emit(data) {
       const ev = { data };
       for (const fn of this.listeners.message) fn(ev);
+    }
+    /** Fire the worker's `error` event: its script did not load, or it threw outside its message handler. */
+    _fail() {
+      for (const fn of this.listeners.error || []) fn({ type: "error" });
     }
   }
 
@@ -354,6 +359,7 @@ function loadWorkerBlock() {
     ensureSearchWorker: ctx.ensureSearchWorker,
     doSearch: ctx.doSearch,
     nextLectionary: ctx.nextLectionary,
+    postLectNames: ctx.postLectNames,
   };
 }
 
@@ -986,6 +992,64 @@ test("doSearch: results with mismatched searchId are ignored", async () => {
   w._emit({ type: "results", searchId: 1, total: 7, results: [] });
   const r = await p;
   assert.strictEqual(r.total, 7);
+});
+
+// 앞선 검색이 늦게 낸 오류는 지금 검색을 실패로 끝내지 않는다. 워커가 오류에 검색 번호를 싣는다(known-issues §68).
+test("doSearch: 앞선 검색의 번호를 단 오류는 버리고, 지금 검색은 제 결과를 받는다", async () => {
+  const m = loadWorkerBlock();
+  const p1 = m.doSearch("q1", 1, 10, null);
+  const p2 = m.doSearch("q2", 1, 10, null);
+  const w = m.workerInstances[0];
+  w._emit({ type: "error", searchId: 1, message: "nt 청크 로드 실패: 500" });
+  w._emit({ type: "results", searchId: 2, total: 3, results: [] });
+  const r = await p2;
+  assert.ok(r, "실패로 끝나지 않는다");
+  assert.strictEqual(r.total, 3);
+  void p1;
+});
+
+// 워커의 스크립트를 받지 못하면 워커는 답하지 않는다. `error` 이벤트로 진행 중인 검색을 실패로 끝내고, 다음 검색은 새 워커를
+// 만들어 스크립트를 다시 받는다(known-issues §67).
+test("ensureSearchWorker: 워커가 `error` 이벤트를 내면 진행 중인 검색은 null로 끝나고, 다음 검색은 새 워커에 init부터 보낸다", async () => {
+  const m = loadWorkerBlock();
+  const p1 = m.doSearch("q1", 1, 10, null);
+  const first = m.workerInstances[0];
+  first._fail();
+  assert.strictEqual(await p1, null);
+  assert.strictEqual(first.terminated, true);
+
+  const p2 = m.doSearch("q2", 1, 10, null);
+  assert.strictEqual(m.workerInstances.length, 2, "새 워커를 만든다");
+  const second = m.workerInstances[1];
+  assert.deepStrictEqual(second.posts.map((x) => x.type), ["init", "search"]);
+  second._emit({ type: "results", searchId: second.posts[1].searchId, total: 1, results: [] });
+  assert.strictEqual((await p2).total, 1);
+  assert.strictEqual(first.posts.length, 2, "죽은 워커에는 더 보내지 않는다");
+});
+
+test("ensureSearchWorker: 워커가 `error` 이벤트를 내면 늦은 전례일을 기다리던 쪽도 null로 깨운다", async () => {
+  const m = loadWorkerBlock();
+  const p = m.doSearch("q", 1, 10, null);
+  const w = m.workerInstances[0];
+  w._emit({ type: "results", searchId: 1, total: 0, results: [], lectionaryPending: true });
+  await p;
+  const late = m.nextLectionary(1, Infinity);
+  w._fail();
+  assert.strictEqual(await late, null);
+});
+
+test("postLectNames: 성탄 평일 이름은 실패한 워커 대신 만든 새 워커에도 init 바로 뒤에 다시 보낸다(ADR-044 §3)", async () => {
+  const m = loadWorkerBlock();
+  m.postLectNames([["advent-1-mon-t1-s1", "성탄 1주 화요일"]]);
+  const first = m.workerInstances[0];
+  assert.deepStrictEqual(first.posts.map((x) => x.type), ["init", "lect-names"]);
+  const p = m.doSearch("성탄 1주 화요일", 1, 10, null);
+  first._fail();
+  await p;
+  m.doSearch("성탄 1주 화요일", 1, 10, null);
+  const second = m.workerInstances[1];
+  assert.deepStrictEqual(second.posts.map((x) => x.type), ["init", "lect-names", "search"]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(second.posts[1].names)), [["advent-1-mon-t1-s1", "성탄 1주 화요일"]]);
 });
 
 // ── HISTORY_CONTROLLER loader ────────────────────────────────────────────────

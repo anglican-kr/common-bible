@@ -1484,3 +1484,92 @@ test("메시지: 검색 도중 init이 색인을 바꾸면 마지막 결과는 �
   await flush();
   assert.deepStrictEqual(lectNames(w.results()[0]), [], "마지막 결과는 새 색인으로 찾는다");
 });
+
+// 받지 못한 메타 파일과 성서 색인은 다음 검색이 다시 받는다(known-issues §66, 사용자 결정 2026-12-02). 전에는 실패한 요청을
+// 기억해 두어 페이지를 새로 고칠 때까지 모든 검색이 실패했다.
+test("메시지: 메타 파일을 받지 못하면 init은 오류를 보내지 않고 남기며, 다음 검색이 메타 파일을 다시 받아 찾는다", async () => {
+  let metaTries = 0;
+  const w = startWorker({ ...WORKER_FILES, meta: () => (++metaTries === 1 ? "fail" : WORKER_FILES.meta) });
+  await w.send(INIT);
+  await flush();
+  assert.deepEqual(w.posted.filter((m) => m.type === "error"), [],
+    "번호 없는 오류는 그 뒤에 시작한 검색을 실패로 끝낼 수 있다(PR #766 리뷰)");
+  assert.ok(w.warned.some((m) => m.includes("검색 메타 파일을 받지 못했습니다")));
+
+  await w.send(search("보습"));
+  await flush();
+  assert.equal(metaTries, 2, "다시 받는다");
+  const [r] = w.results();
+  assert.equal(r.total, 1);
+  assert.equal(w.posted.filter((m) => m.type === "error").length, 0);
+});
+
+test("메시지: init이 메타 파일을 받는 동안 시작한 검색은 그 요청이 실패하면 제 번호의 오류 하나를 받는다", async () => {
+  const meta = deferred();
+  let metaTries = 0;
+  const w = startWorker({ ...WORKER_FILES, meta: () => (++metaTries === 1 ? meta.promise : WORKER_FILES.meta) });
+  w.send(INIT);
+  const a = search("보습");
+  w.send(a);
+  await flush();
+  meta.resolve("fail");
+  await flush();
+  assert.equal(metaTries, 1, "init과 검색이 요청 하나를 같이 기다린다");
+  assert.deepEqual(w.posted.filter((m) => m.type === "error").map((m) => m.searchId), [a.searchId]);
+});
+
+test("메시지: 성서 색인 요청 하나를 기다리던 검색은 모두 제 번호의 오류를 받고, 다음 검색이 색인을 다시 받는다", async () => {
+  const first = deferred();
+  let ntTries = 0;
+  const w = startWorker({ ...WORKER_FILES, nt: () => (++ntTries === 1 ? first.promise : WORKER_FILES.nt) });
+  await w.send(INIT);
+  await flush();
+  const a = search("보습");
+  const b = search("칼을");
+  w.send(a);
+  w.send(b);
+  await flush();
+  assert.equal(ntTries, 1, "받는 중인 요청 하나를 같이 기다린다");
+
+  first.resolve("fail");
+  await flush();
+  const errors = w.posted.filter((m) => m.type === "error");
+  assert.deepEqual(errors.map((m) => m.searchId).sort(), [a.searchId, b.searchId].sort(),
+    "오류마다 그 검색의 번호를 싣는다(known-issues §68)");
+  assert.deepEqual(w.results(), []);
+
+  const c = search("보습");
+  await w.send(c);
+  await flush();
+  assert.equal(ntTries, 2, "다음 검색이 다시 받는다");
+  const [r] = w.results();
+  assert.equal(r.searchId, c.searchId);
+  assert.equal(r.total, 1);
+});
+
+test("메시지: 첫 성서 색인을 기다리는 동안 다른 성서 색인이 실패하면, 그 색인을 빼고 찾지 않고 오류를 보낸다", async () => {
+  const nt = deferred();
+  const ot = deferred();
+  let otTries = 0;
+  const w = startWorker({
+    ...WORKER_FILES,
+    nt: () => nt.promise,
+    ot: () => (++otTries === 1 ? ot.promise : OT_CHUNK),
+  });
+  await w.send({ ...INIT, chunks: [{ name: "nt", url: "nt" }, { name: "ot", url: "ot" }] });
+  await flush();
+  const a = search("어둠");
+  w.send(a);
+  await flush();
+  ot.resolve("fail");
+  await flush();
+  nt.resolve(WORKER_FILES.nt);
+  await flush();
+  assert.deepEqual(w.results(), [], "구약 색인 없이 찾은 결과를 보내지 않는다");
+  assert.deepEqual(w.posted.filter((m) => m.type === "error").map((m) => m.searchId), [a.searchId]);
+
+  await w.send(search("어둠"));
+  await flush();
+  assert.equal(otTries, 2);
+  assert.equal(w.results()[0].total, 1);
+});
