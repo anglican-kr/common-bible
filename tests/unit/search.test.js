@@ -13,6 +13,7 @@
 //   - PURE HELPERS block (appendTextWithHighlight/highlightTextNodes/buildSnippet/
 //     buildSearchPagination) — minimal Element + el shim
 //   - IS_MOBILE block — isSmallLayout stub
+//   - FOCUS_FALLBACK block (focusFunnelOrHome) — HTMLElement stub and tabbar.js's `tabBarHome`
 //   - PAGE_SIZE block (searchPageSize) — window and barBottom stubs
 //   - AUTO_NAVIGATE block (consumeSearchAutoNavigate) — pure state
 //   - HISTORY_CONTROLLER block (createSearchHistoryController) — extended
@@ -745,6 +746,62 @@ test("isMobile: reads the one shared layout condition, not a copy of it (#612 re
   assert.match(block, /return isSmallLayout\(\);/);
   const helpers = fs.readFileSync(path.resolve(__dirname, "../../js/app/helpers.js"), "utf8");
   assert.match(helpers, /const LARGE_LAYOUT_QUERY = "\(min-width: 700px\) and \(min-height: 600px\)";/);
+});
+
+// ── focusFunnelOrHome ────────────────────────────────────────────────────────
+
+// A focusable stub: `focus()` moves the document's focus to it unless `refuses` (hidden, removed).
+function loadFocusFallback(home) {
+  class HTMLElement {
+    constructor(refuses = false) { this.refuses = refuses; this.calls = []; }
+    focus(options) { this.calls.push(options); if (!this.refuses) ctx.document.activeElement = this; }
+  }
+  const ctx = {
+    HTMLElement,
+    document: { activeElement: null },
+    window: home === undefined ? {} : { tabBarHome: () => home?.(HTMLElement) ?? null },
+    Object, console,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(extractBlock("FOCUS_FALLBACK"), ctx, { filename: "search-focus-fallback.js" });
+  return ctx;
+}
+
+test("focusFunnelOrHome: the funnel takes focus → the funnel, the home tab untouched", () => {
+  let home;
+  const ctx = loadFocusFallback((E) => (home ??= new E()));
+  const funnel = new ctx.HTMLElement();
+  assert.strictEqual(ctx.focusFunnelOrHome(funnel, { preventScroll: true }), funnel);
+  assert.strictEqual(ctx.document.activeElement, funnel);
+  assert.strictEqual(home, undefined);
+});
+
+test("focusFunnelOrHome: no funnel, or one that can't take focus → the tab bar's home tab, with the same options", () => {
+  let home;
+  const ctx = loadFocusFallback((E) => (home ??= new E()));
+  const options = { preventScroll: true, focusVisible: false };
+  assert.strictEqual(ctx.focusFunnelOrHome(null, options), home);
+  assert.strictEqual(ctx.document.activeElement, home);
+  assert.deepStrictEqual(home.calls, [options]);
+  ctx.document.activeElement = null;
+  assert.strictEqual(ctx.focusFunnelOrHome(new ctx.HTMLElement(true), options), home);
+});
+
+test("focusFunnelOrHome: neither takes focus, or tabbar.js gave no home tab → null, focus stays", () => {
+  const refusing = loadFocusFallback((E) => new E(true));
+  assert.strictEqual(refusing.focusFunnelOrHome(null, {}), null);
+  assert.strictEqual(refusing.document.activeElement, null);
+  assert.strictEqual(loadFocusFallback(() => null).focusFunnelOrHome(null, {}), null);
+  assert.strictEqual(loadFocusFallback(undefined).focusFunnelOrHome(null, {}), null);   // tabbar.js not loaded
+});
+
+test("focusFunnelOrHome: asks tabbar.js for the home tab instead of a copy of its selector (routing.md 「남은 일」, 2026-11-20)", () => {
+  // The tab bar's markup is tabbar.js's: a second selector here would silently find nothing once that markup changed.
+  assert.ok(!SEARCH_SOURCE.includes('data-tab="home"'), "search.js has no home-tab selector of its own");
+  assert.match(extractBlock("FOCUS_FALLBACK"), /window\.tabBarHome\?\.\(\)/);
+  const tabbar = fs.readFileSync(path.resolve(__dirname, "../../js/app/tabbar.js"), "utf8");
+  assert.match(tabbar, /const \$home = document\.querySelector\('#tab-bar \[data-tab="home"\]'\);/);
+  assert.match(tabbar, /W\.tabBarHome = \(\) => \$home;/);
 });
 
 // ── searchPageSize ───────────────────────────────────────────────────────────
