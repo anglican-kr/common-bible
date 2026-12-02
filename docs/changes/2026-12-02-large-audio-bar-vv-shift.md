@@ -1,4 +1,5 @@
 ---
+pr: 751
 date: 2026-12-02
 branch: fix/large-audio-bar-vv-shift
 title: "fix: iPad에서 오디오 바가 화면 가운데로 올라가는 문제"
