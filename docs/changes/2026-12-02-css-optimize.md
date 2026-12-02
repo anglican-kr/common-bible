@@ -45,6 +45,7 @@ title: "refactor: CSS 정리와 주석 줄이기"
 - e2e(작업 폴더 서버 8097): 북마크 7개 파일, `test_install_guide.py`, `test_drive_sync.py`, `test_cite_sheet.py`, `test_search.py`, `test_settings.py`, `test_rem_widths.py`, `test_top_bar.py`, `test_a11y_axe.py`. 첫 실행은 첫 실패에서 멈추게 돌려 270개 통과, 1개 실패였다. 그 시험을 빼고 `test_search.py`부터 다시 돌린 둘째 실행은 288개 통과, 1개 실패였다. 실패한 둘은 이 PR과 상관없다.
   - `test_search.py::test_psalter_pages_stay_in_the_psalter`: 시험은 「성시 391건」을 기다리는데 지금 데이터는 394건이다. 검색 결과 수라 CSS와 무관하다.
   - `test_top_bar.py::test_bible_tab_returns_to_reading_then_to_the_book_list`: 정리 전 CSS(`origin/dev`)로 바꿔 돌려도 같은 자리에서 시간 초과로 실패했다.
+- 탭 바 축소 규칙을 합친 뒤 `test_tabbar.py`와 `test_small_top_bar.py`를 돌려 54개 모두 통과했다.
 
 ## 갱신한 문서
 
