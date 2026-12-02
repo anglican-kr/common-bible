@@ -298,6 +298,45 @@ def test_import_partial_file_skips_bad_items_and_says_so(browser, tmp_path):
     ctx.close()
 
 
+def test_import_shortens_notes_past_64_and_says_so(browser, tmp_path):
+    """가져오는 파일의 메모가 64자를 넘으면 앞의 64자로 줄여 북마크째 들이고, 확인 대화상자가 줄인 개수를 뺀 개수 옆에 알린다
+    (사용자 결정 2026-12-02, known-issues §40). 64자 이하 메모는 그대로다."""
+    long = "말씀" * 50                                                     # 100자
+    incoming = {
+        "_version": 1,
+        "exportedAt": 0,
+        "bookmarks": [
+            {**_BM_A, "note": long},
+            {**_BM_B, "note": "짧은 메모"},
+            {**_BM_C, "id": "bm-bad-book", "bookId": "xyz", "note": long},  # 빠진다 — 줄인 개수에 들지 않는다
+        ],
+    }
+    import_file = tmp_path / "long-note.json"
+    import_file.write_text(json.dumps(incoming, ensure_ascii=False), encoding="utf-8")
+
+    ctx = browser.new_context()
+    page = ctx.new_page()
+    page.add_init_script("localStorage.removeItem('bible-bookmarks');")
+    _open_bookmark_drawer(page)
+    _set_bookmarks(page, [])
+
+    page.locator("#bm-import-input").set_input_files(str(import_file))
+    page.wait_for_selector("#bm-import-modal:not([hidden])")
+    lines = page.locator("#bm-import-body p").all_inner_texts()
+    assert lines == [
+        "북마크 2개를 현재 목록에 병합하거나 덮어쓸 수 있습니다.",
+        "올바르지 않은 항목 1개는 빼고 가져옵니다.",
+        "64자가 넘는 메모 1개는 앞의 64자만 가져옵니다.",
+    ]
+
+    page.locator("#bm-import-overwrite").click()
+    page.wait_for_selector("#bm-import-modal", state="hidden")
+    notes = {n["id"]: n.get("note") for n in _get_bookmarks(page)}
+    assert notes == {"bm-a": long[:64], "bm-b": "짧은 메모"}
+
+    ctx.close()
+
+
 def test_import_all_bad_items_stops_with_visible_notice(browser, tmp_path):
     """들일 항목이 하나도 없으면 대화상자를 열지 않고 스낵바로 알린다 — 목록은 그대로."""
     incoming = {"_version": 1, "exportedAt": 0, "bookmarks": [None, {"type": "bookmark", "id": "zz1"}]}
@@ -502,7 +541,8 @@ def _bookmarks(n: int, **over) -> list:
 def test_import_file_too_big_stops_before_the_dialog(browser, tmp_path):
     """들인 뒤의 저장량이 한도를 넘으면 대화상자를 열지 않고 스낵바로 알린다 — 저장이 조용히 실패해
     「덮어썼습니다」 뒤에도 옛 목록이 남던 결함(PR #359 리뷰 2회차)."""
-    incoming = {"_version": 1, "exportedAt": 0, "bookmarks": [{**_BM_B, "note": "x" * 1_400_000}]}
+    # 파일을 키우는 데 제목을 쓴다. 가져오는 메모는 64자로 줄어든다(2026-12-02, known-issues §40).
+    incoming = {"_version": 1, "exportedAt": 0, "bookmarks": [{**_BM_B, "label": "x" * 1_400_000}]}
     import_file = tmp_path / "huge.json"
     import_file.write_text(json.dumps(incoming), encoding="utf-8")
 
@@ -543,9 +583,10 @@ def test_import_measures_what_will_be_stored(browser, tmp_path):
 
 
 def test_import_restores_a_backup_of_long_notes_and_merges_onto_it(browser, tmp_path):
-    """메모가 긴 목록은 저장량이 목록 JSON의 두 배쯤이라, JSON이 60만 자를 넘어도 기기에 들어간다 — 고정 예산은
-    그 백업을 되살리는 것도, 그 위에 북마크 하나를 병합하는 것도 막았다(자체 리뷰)."""
-    backup = {"_version": 1, "exportedAt": 0, "bookmarks": _bookmarks(300, note="메" * 2000)}
+    """글이 긴 목록은 저장량이 목록 JSON의 두 배쯤이라, JSON이 60만 자를 넘어도 기기에 들어간다 — 고정 예산은
+    그 백업을 되살리는 것도, 그 위에 북마크 하나를 병합하는 것도 막았다(자체 리뷰). 그때는 긴 메모로 쟀다. 가져오는 메모는
+    2026-12-02부터 64자로 줄어들므로(known-issues §40) 긴 제목으로 잰다."""
+    backup = {"_version": 1, "exportedAt": 0, "bookmarks": _bookmarks(300, label="메" * 2000)}
     backup_file = tmp_path / "notes.json"
     backup_file.write_text(json.dumps(backup, ensure_ascii=False), encoding="utf-8")
     one_more = tmp_path / "one.json"
@@ -578,7 +619,8 @@ def test_import_merge_too_big_says_so_in_the_dialog(browser, tmp_path):
     """합친 목록이 너무 크면 병합하지 않고 대화상자 안에 까닭을 적은 채 열어 둔다 — 파일만으로는 들어가므로
     덮어쓰기는 된다. 스낵바로 알리던 때는 가로로 든 휴대폰에서 그것이 대화상자의 단추를 3.5초 덮었다(자체 리뷰).
     덮어쓴 목록은 새로 고친 뒤에도 남아야 한다."""
-    incoming = {"_version": 1, "exportedAt": 0, "bookmarks": [{**_BM_B, "note": "x" * 700_000}]}
+    # 파일 쪽은 제목으로 키운다. 가져오는 메모는 64자로 줄어든다(2026-12-02). 기기에 이미 있는 긴 메모는 그대로다.
+    incoming = {"_version": 1, "exportedAt": 0, "bookmarks": [{**_BM_B, "label": "x" * 700_000}]}
     import_file = tmp_path / "big.json"
     import_file.write_text(json.dumps(incoming), encoding="utf-8")
     refusal = _MERGE_REFUSAL   # 덮어쓰기는 들어가므로 「덮어쓰기」를 안내한다
@@ -617,7 +659,7 @@ def test_import_merge_too_big_says_so_in_the_dialog(browser, tmp_path):
     page.wait_for_selector("article.chapter-text .verse")
     store = _get_bookmarks(page)
     assert [n["id"] for n in store] == ["bm-b"]
-    assert len(store[0]["note"]) == 700_000
+    assert len(store[0]["label"]) == 700_000
 
     ctx.close()
 
@@ -836,14 +878,15 @@ def test_import_same_ids_with_longer_notes_merge_when_overwrite_does_not_fit(bro
 
     어느 쪽이든 「덮어쓰기」를 누르면 저장하지 않고 「병합」을 안내하며, 「병합」은 저장된다."""
     device = _bookmarks(20)
-    items = _bookmarks(20, note="메" * 2000) + [_BM_C]
+    # 메모는 64자까지만 들어온다(2026-12-02, known-issues §40). 그보다 길면 가져오기가 줄인 뒤에 재므로 64자로 둔다.
+    items = _bookmarks(20, note="메" * 64) + [_BM_C]
     import_file = _write_import(tmp_path, "notes.json", items)
 
     ctx = browser.new_context(service_workers="block")
     page = ctx.new_page()
     _open_bookmark_drawer(page)
     _save_both_copies(page, device)
-    # 덮어쓰기는 예산을 1,000자 넘는다. 병합은 메모 20개(4만 자)의 두 사본만큼 작아 들어간다.
+    # 덮어쓰기는 예산을 1,000자 넘는다. 병합은 메모 20개(1,280자)의 두 사본만큼 작아 들어간다.
     if grows == "before_read":
         _fill_storage(page, items, 1000)
 
@@ -869,7 +912,7 @@ def test_import_same_ids_with_longer_notes_merge_when_overwrite_does_not_fit(bro
 def test_import_a_list_the_store_cannot_read_stops_when_overwrite_does_not_fit(browser, tmp_path):
     """저장된 목록을 읽지 못하면 병합은 들어가지 않는 것으로 본다. 그래서 덮어쓰기도 넘는 파일은 읽을 때 안내하고 멈춘다.
     목록을 읽다 난 오류를 잡지 않으면 아무 안내 없이 멈췄다(PR #460 5회차 리뷰)."""
-    items = _bookmarks(20, note="메" * 2000)
+    items = _bookmarks(20, label="메" * 2000)   # 가져오는 메모는 64자로 줄어들어(2026-12-02) 제목으로 키운다
     import_file = _write_import(tmp_path, "big.json", items)
     ctx = browser.new_context(service_workers="block")
     page = ctx.new_page()

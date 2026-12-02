@@ -8,10 +8,10 @@ _BM_A = {"type": "bookmark", "id": "bm-a", "bookId": "gen", "chapter": 1,
           "label": "창세기 1장", "verseSpec": "all"}
 
 
-def _open_drawer(page):
+def _open_drawer(page, store=None):
     page.goto(f"{BASE}/gen/1")
     page.wait_for_selector("article.chapter-text .verse")
-    page.evaluate(f"() => window.syncStoreV2.saveBookmarks({json.dumps([_BM_A])})")
+    page.evaluate("(s) => window.syncStoreV2.saveBookmarks(s)", store if store is not None else [_BM_A])
     page.locator(".title-bookmark-btn").click()
     page.wait_for_selector("#bookmark-drawer:not([hidden])")
     page.wait_for_selector("li.bm-bookmark")
@@ -121,3 +121,131 @@ def test_edit_bookmark_cancel_discards_changes(browser):
             f"Label should be unchanged, got: {bm['label']}"
     finally:
         ctx.close()
+
+
+# ── 메모 64자(사용자 결정 2026-12-02, known-issues §40) ─────────────────────────
+
+def _note_count(page):
+    """메모 칸 아래 글자 수: 보이는 글("12/64")과 메모 칸의 설명으로 읽히는 글("64자 중 12자")."""
+    return page.evaluate("""() => {
+        const input = document.getElementById('bm-note-input');
+        const count = document.getElementById(input.getAttribute('aria-describedby'));
+        return {
+            shown: count.querySelector('[aria-hidden="true"]').textContent,
+            spoken: count.querySelector('.sr-only').textContent,
+            live: count.closest('[aria-live]') !== null || count.getAttribute('role') !== null,
+            visible: count.checkVisibility(),
+        };
+    }""")
+
+
+def test_note_typing_stops_at_64_and_the_counter_follows(browser):
+    """메모 칸은 64자에서 더 받지 않는다. 손으로 쳐도, 한꺼번에 넣어도 같다. 칸 아래의 글자 수가 따라 바뀌고, 저장하면 64자다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page)
+        _open_edit_modal(page)
+        assert page.get_attribute("#bm-note-input", "maxlength") == "64"
+        assert _note_count(page) == {"shown": "0/64", "spoken": "64자 중 0자", "live": False, "visible": True}
+
+        page.locator("#bm-note-input").click()
+        page.keyboard.type("가" * 10)
+        assert _note_count(page)["shown"] == "10/64"
+        page.keyboard.type("나" * 60)                     # 70자를 쳤다
+        assert page.input_value("#bm-note-input") == "가" * 10 + "나" * 54
+        assert _note_count(page)["shown"] == "64/64"
+        assert _note_count(page)["spoken"] == "64자 중 64자"
+
+        # 한꺼번에 넣는 글(붙여 넣기와 같은 입력)도 남은 자리만큼만 들어간다.
+        page.keyboard.press("Backspace")
+        page.keyboard.press("Backspace")
+        page.keyboard.insert_text("다" * 30)
+        assert page.input_value("#bm-note-input") == "가" * 10 + "나" * 52 + "다" * 2
+        assert _note_count(page)["shown"] == "64/64"
+
+        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.wait_for_selector("#bm-save-modal", state="hidden")
+        bm = next(b for b in _get_store(page) if b["id"] == "bm-a")
+        assert bm["note"] == "가" * 10 + "나" * 52 + "다" * 2
+    finally:
+        ctx.close()
+
+
+def test_note_longer_than_64_already_saved_opens_whole_and_saves_unchanged(browser):
+    """64자 제한 전에 저장한 100자 메모는 수정 대화상자에 다 보이고, 글자 수는 "100/64"다. 더 칠 수는 없고 지울 수는 있다.
+    늘리지 않았으면 그대로 저장된다(줄이지 않는다)."""
+    long = ("은혜와 평화를 빕니다. " * 10)[:100]                 # 100자(공백 포함)
+    assert len(long) == 100
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page, [{**_BM_A, "note": long}])
+        _open_edit_modal(page)
+        assert page.input_value("#bm-note-input") == long
+        assert _note_count(page)["shown"] == "100/64"
+        assert _note_count(page)["spoken"] == "64자 중 100자"
+
+        page.locator("#bm-note-input").click()
+        page.keyboard.press("End")
+        page.keyboard.type("더")
+        assert page.input_value("#bm-note-input") == long       # 더 들어가지 않는다
+
+        # 제목만 고쳐 저장해도 메모는 100자 그대로다.
+        page.fill("#bm-label-input", "제목만 고침")
+        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.wait_for_selector("#bm-save-modal", state="hidden")
+        bm = next(b for b in _get_store(page) if b["id"] == "bm-a")
+        assert bm["label"] == "제목만 고침"
+        assert bm["note"] == long
+
+        # 지우기는 된다.
+        _open_edit_modal(page)
+        page.locator("#bm-note-input").click()
+        page.keyboard.press("Control+End")
+        page.keyboard.press("Backspace")
+        assert page.input_value("#bm-note-input") == long[:-1]
+        assert _note_count(page)["shown"] == "99/64"
+    finally:
+        ctx.close()
+
+
+def test_note_counter_fits_320px_in_both_themes(browser):
+    """폭 320px에서 글자 수가 대화상자 안, 메모 칸 위 이름 줄의 오른쪽 끝에 있고 가로로 넘치지 않는다. 다크에서도 글자색이
+    배경과 다르다."""
+    for theme in ("light", "dark"):
+        ctx = browser.new_context(viewport={"width": 320, "height": 568}, has_touch=True, is_mobile=True)
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        ctx.add_init_script(f"localStorage.setItem('bible-theme', '{theme}');")
+        page = ctx.new_page()
+        try:
+            page.goto(f"{BASE}/gen/1")
+            page.wait_for_selector("article.chapter-text .verse")
+            page.wait_for_timeout(2500)                         # 시작 화면이 사라진 뒤
+            page.locator(".title-bookmark-btn").click()          # 작은 화면의 「이 장 추가」가 저장 대화상자를 연다
+            page.wait_for_selector("#bm-save-modal:not([hidden])")
+            page.locator("#bm-note-input").click()
+            page.keyboard.insert_text("가" * 64)
+            page.wait_for_timeout(300)
+            m = page.evaluate("""() => {
+                const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+                const modal = document.getElementById('bm-save-modal');
+                const count = document.getElementById('bm-note-count');
+                const cs = getComputedStyle(count);
+                return {
+                    theme: document.documentElement.getAttribute('data-theme'),
+                    modal: r('#bm-save-modal'), input: r('#bm-note-input'), count: r('#bm-note-count'),
+                    overflow: modal.scrollWidth - modal.clientWidth, docOverflow: document.documentElement.scrollWidth - innerWidth,
+                    color: cs.color, bg: getComputedStyle(modal).backgroundColor,
+                };
+            }""")
+            assert m["theme"] == theme, m
+            assert m["overflow"] <= 0 and m["docOverflow"] <= 0, m
+            assert m["modal"]["left"] <= m["count"]["left"] and m["count"]["right"] <= m["modal"]["right"], m
+            assert m["count"]["bottom"] <= m["input"]["top"], m
+            assert abs(m["count"]["right"] - m["input"]["right"]) <= 1, m
+            assert m["color"] != m["bg"], m
+        finally:
+            ctx.close()

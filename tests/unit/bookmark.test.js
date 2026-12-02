@@ -1405,6 +1405,9 @@ function loadImportExport({ syncStore = true } = {}) {
     _importRefusal: ctx._importRefusal,
     _importWays: ctx._importWays,
     _importOpens: ctx._importOpens,
+    _clampNote: ctx._clampNote,
+    _importShortenedNotice: ctx._importShortenedNotice,
+    BOOKMARK_NOTE_MAX: constant("BOOKMARK_NOTE_MAX"),
     IMPORT_NO_ROOM_REFUSAL: constant("IMPORT_NO_ROOM_REFUSAL"),
     IMPORT_MERGE_REFUSAL: constant("IMPORT_MERGE_REFUSAL"),
     IMPORT_OVERWRITE_REFUSAL: constant("IMPORT_OVERWRITE_REFUSAL"),
@@ -2154,7 +2157,7 @@ test("_sanitizeImportItems: a tree in the app's own shape comes through unchange
 
 test("_sanitizeImportItems: empty file → nothing kept, nothing skipped", () => {
   const h = loadImportExport();
-  assert.deepEqual(JSON.parse(JSON.stringify(h._sanitizeImportItems([], importChapterCountOf))), { nodes: [], skipped: 0 });
+  assert.deepEqual(JSON.parse(JSON.stringify(h._sanitizeImportItems([], importChapterCountOf))), { nodes: [], skipped: 0, shortened: 0 });
 });
 
 test("_sanitizeImportItems: each ill-formed bookmark is left out and counted", () => {
@@ -2280,6 +2283,93 @@ test("_sanitizeImportItems: what it keeps survives the sync store's save and rea
   const store = loadSyncStore();
   store.saveBookmarks(nodes);
   assert.deepEqual(JSON.parse(JSON.stringify(store.loadBookmarks())), JSON.parse(JSON.stringify(nodes)));
+});
+
+// ── 메모 64자(사용자 결정 2026-12-02, known-issues §40) ──
+// 가져오는 메모가 64자를 넘으면 64자로 줄여 북마크째 들이고, 줄인 개수를 대화상자가 알린다. 글자는 브라우저의 maxlength가
+// 세는 단위(UTF-16 코드 단위, JS `.length`)로 센다. 기기에 이미 있는 메모와 동기화로 받은 메모는 그대로 둔다.
+
+test("BOOKMARK_NOTE_MAX: 64 — the unit the browser's maxlength counts (UTF-16 code units)", () => {
+  const h = loadImportExport();
+  assert.equal(h.BOOKMARK_NOTE_MAX, 64);
+});
+
+test("_clampNote: up to 64 units as it is, past it the first 64 — a pair is never cut in half", () => {
+  const h = loadImportExport();
+  const ko64 = "가".repeat(64);
+  assert.equal(h._clampNote(""), "");
+  assert.equal(h._clampNote(ko64), ko64);
+  assert.equal(h._clampNote(ko64 + "나"), ko64);
+  assert.equal(h._clampNote("가".repeat(5000)), ko64);
+  // An emoji is a surrogate pair — 2 units. 62 + 🙏 ends on unit 64: kept whole.
+  assert.equal(h._clampNote("가".repeat(62) + "🙏" + "나"), "가".repeat(62) + "🙏");
+  // 63 + 🙏: the 64th unit is the pair's high half — the cut falls at 63, not leaving a lone half behind.
+  const cut = h._clampNote("가".repeat(63) + "🙏");
+  assert.equal(cut, "가".repeat(63));
+  assert.equal(cut.length, 63);
+  // All emoji: 40 of them are 80 units; 32 are kept, 64 units.
+  assert.equal(h._clampNote("🙏".repeat(40)), "🙏".repeat(32));
+  // Nothing left unpaired anywhere around the cut.
+  for (let pre = 0; pre < 6; pre++) {
+    const out = h._clampNote("a".repeat(pre) + "😀".repeat(60));
+    assert.ok(out.length <= 64 && out.length >= 63, `${pre}: ${out.length}`);
+    assert.ok(out.isWellFormed(), `${pre}: a lone surrogate`);
+  }
+});
+
+test("_sanitizeImportItems: a note past 64 is shortened, the bookmark comes in, and the count says how many", () => {
+  const h = loadImportExport();
+  const long = "말씀".repeat(60);   // 120
+  const items = [
+    appBookmark({ id: "a", note: long }),
+    { type: "folder", id: "f", name: "폴더", children: [
+      appBookmark({ id: "b", note: "가".repeat(65) }),
+      appBookmark({ id: "c", note: "가".repeat(64) }),   // at the limit — untouched, not counted
+    ] },
+    appBookmark({ id: "d" }),                               // note ""
+    appBookmark({ id: "e", note: undefined }),              // no note
+    appBookmark({ id: "x", bookId: "nope", note: long }),  // left out — skipped, not shortened
+  ];
+  const before = JSON.stringify(items);
+  const { nodes, skipped, shortened } = h._sanitizeImportItems(items, importChapterCountOf);
+  assert.equal(skipped, 1);
+  assert.equal(shortened, 2);
+  assert.equal(nodes[0].note, long.slice(0, 64));
+  assert.equal(nodes[1].children[0].note, "가".repeat(64));
+  assert.equal(nodes[1].children[1].note, "가".repeat(64));
+  assert.deepEqual(nodes.map((n) => n.id), ["a", "f", "d", "e"]);
+  // Everything else on the bookmark rides along; the file's own object is left as it was.
+  assert.deepEqual({ ...nodes[0], note: long }, items[0]);
+  assert.equal(JSON.stringify(items), before);
+});
+
+test("_sanitizeImportItems: a shortened note never ends on half a surrogate pair", () => {
+  const h = loadImportExport();
+  const { nodes, shortened } = h._sanitizeImportItems([appBookmark({ note: "가".repeat(63) + "🙏🙏" })], importChapterCountOf);
+  assert.equal(shortened, 1);
+  assert.equal(nodes[0].note, "가".repeat(63));
+});
+
+test("_importShortenedNotice: the dialog's sentence, beside the count of items left out", () => {
+  const h = loadImportExport();
+  assert.equal(h._importShortenedNotice(3), "64자가 넘는 메모 3개는 앞의 64자만 가져옵니다.");
+});
+
+test("메모 64자: a long note already on the device, or arriving by sync, is left as it is", () => {
+  const long = "은혜".repeat(50);   // 100
+  // On the device: the sync store saves and reads it whole (app start reads it the same way).
+  const here = loadSyncStore();
+  here.saveBookmarks([appBookmark({ id: "a", note: long })]);
+  assert.equal(here.loadBookmarks()[0].note, long);
+  // By sync: another device's payload merged into this one keeps it whole, through the tree the list draws.
+  const other = loadSyncStore();
+  other.saveBookmarks([appBookmark({ id: "b", note: long + "!" })]);
+  const remote = other.buildSyncPayload("other-device");
+  assert.ok(here.validateRemote(remote));
+  const merged = here.mergeDocs(here.loadLocal(), remote, "this-device");
+  here.saveLocal(merged);
+  const notes = Object.fromEntries(here.loadBookmarks().map((n) => [n.id, n.note]));
+  assert.deepEqual(notes, { a: long, b: long + "!" });
 });
 
 // ── PR #359 리뷰 2회차 — 검사가 타입만 보고, 그 값을 받는 코드가 다룰 수 있는 형식인지 보지 않아 샌 것들 ──

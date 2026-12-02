@@ -8013,6 +8013,28 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   min-height: 4rem;
 }
 
+/* 메모 칸의 이름과 글자 수를 한 줄에 둔다. 칸 아래에 두면 가로로 든 휴대폰에서 이미 화면보다 큰 대화상자가 더 커진다. */
+.bm-form-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
+.bm-form-label-row .bm-form-label {
+  margin-bottom: 0;
+}
+
+/* 메모 글자 수("12/64", known-issues §40). 넘은 메모("120/64")도 같은 색이다. 저장은 막지 않으므로 오류 색을 쓰지 않는다. */
+.bm-form-count {
+  margin: 0;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .bm-form-actions {
   display: flex;
   gap: var(--space-2);
