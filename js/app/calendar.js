@@ -1058,15 +1058,16 @@ function buildPickerCells(page, kind, today) {
 
 /** 판 한 쪽의 자리. 날 판은 `y`와 `m`, 달 판은 `y`, 해 판은 `yearStart`를 본다. @typedef {{ y: number, m: number, yearStart: number }} PickerSpot */
 /**
- * 만들어 둔 판 한 쪽. 자리, 칸의 모델, ‹ ›의 이름, 요소(`.cal-picker-page`)다. 문서 밖에서 만들 수 있어 앞뒤 쪽을 미리 만들어 둔다(`preparePickerBeside`).
- * @typedef {{ spot: PickerSpot, page: PickerDays | PickerMonths | PickerYears, labels: [string, string], el: HTMLElement }} PickerPage
+ * 만들어 둔 판 한 쪽. 자리, 그 쪽에 표시한 지금 보는 날이나 달(`pickerMarkOf`), 칸의 모델, ‹ ›의 이름, 요소(`.cal-picker-page`)다. 문서 밖에서 만들 수
+ * 있어 앞뒤 쪽을 미리 만들어 둔다(`preparePickerBeside`).
+ * @typedef {{ spot: PickerSpot, mark: string, page: PickerDays | PickerMonths | PickerYears, labels: [string, string], el: HTMLElement }} PickerPage
  */
 
 /** 지금 보이는 판 한 쪽. ‹ ›로 넘기면 판이 미끄러지기 전에 다음 쪽으로 바뀐다(`turnPickerPage`). @type {PickerPage | null} */
 let pickerShown = null;
 /**
  * 지금 쪽의 앞뒤 쪽. `undefined`는 아직 만들지 않았고, `null`은 계산 범위 밖이라 없다. 쓸어넘기거나 ‹ ›를 누를 때 만들어 둔 판을 옮기기만 하게 한다.
- * 한 달을 만드는 데 PC에서 약 17ms, CPU를 4배 느리게 하면 약 80ms가 걸려(2026-12-02 측정, 대부분 날마다 전례색을 계산하는 몫) 움직임의 한 장면 안에
+ * 한 달을 만드는 데 PC에서 약 17ms, CPU를 4배 느리게 하면 약 80ms가 걸려(2026-12-02 측정, 대부분 날마다 전례색을 계산하는 몫) 움직임의 한 프레임 안에
  * 끝나지 않는다.
  * @type {{ prev: PickerPage | null | undefined, next: PickerPage | null | undefined }}
  */
@@ -1077,18 +1078,34 @@ function pickerSpotOf(s) {
   return { y: s.y, m: s.m, yearStart: s.yearStart };
 }
 
+/**
+ * 그 쪽에 표시하는 지금 보는 날(날 판)이나 달(달 판, 해 판). 그 쪽 밖이면 빈 글이다. 앞뒤 쪽은 미리 만들어 두므로, 그 뒤 목록을 스크롤해 이것이
+ * 바뀌면(`selectPickerDay`) 다시 만든다(`pickerBesidePage`). 넘기기 전에는 넘길 때마다 새로 만들어 늘 지금 상태였다.
+ * @param {PickerState} s @param {PickerSpot} spot @returns {string}
+ */
+function pickerMarkOf(s, spot) {
+  if (s.mode === "day") {
+    const d = s.current ? parseDate(s.current) : null;
+    return d && d.y === spot.y && d.m === spot.m ? `${d.y}-${d.m}-${d.d}` : "";
+  }
+  const { y, m } = s.currentMonth;
+  if (s.mode === "month") return y === spot.y ? `${y}-${m}` : "";
+  return y >= spot.yearStart && y < spot.yearStart + PICKER_YEAR_PAGE ? String(y) : "";
+}
+
 /** 판 한 쪽을 만든다. 문서에 넣지 않는다. @param {PickerState} s @param {PickerSpot} spot @returns {PickerPage} */
 function buildPickerPage(s, spot) {
+  const mark = pickerMarkOf(s, spot);
   if (s.mode === "day") {
     const page = pickerDays(spot.y, spot.m, s.today, s.current, pickerColorsOf, isSmallLayout());
-    return { spot, page, labels: ["이전 달", "다음 달"], el: el("div", { className: "cal-picker-page" }, buildPickerDays(page, s.today, s.view)) };
+    return { spot, mark, page, labels: ["이전 달", "다음 달"], el: el("div", { className: "cal-picker-page" }, buildPickerDays(page, s.today, s.view)) };
   }
   if (s.mode === "month") {
     const page = pickerMonths(spot.y, s.today, s.currentMonth);
-    return { spot, page, labels: ["이전 해", "다음 해"], el: el("div", { className: "cal-picker-page" }, buildPickerCells(page, s.view === "month" ? "link" : "month", s.today)) };
+    return { spot, mark, page, labels: ["이전 해", "다음 해"], el: el("div", { className: "cal-picker-page" }, buildPickerCells(page, s.view === "month" ? "link" : "month", s.today)) };
   }
   const page = pickerYears(spot.yearStart, s.today, s.currentMonth.y);
-  return { spot, page, labels: ["이전 열두 해", "다음 열두 해"], el: el("div", { className: "cal-picker-page" }, buildPickerCells(page, "year", s.today)) };
+  return { spot, mark, page, labels: ["이전 열두 해", "다음 열두 해"], el: el("div", { className: "cal-picker-page" }, buildPickerCells(page, "year", s.today)) };
 }
 
 /**
@@ -1158,17 +1175,26 @@ const PICKER_BESIDE_DELAY_MS = 350;
 /** 미리 만들기의 차례. 판을 다시 그리거나 넘기면 늘어, 낡은 예약은 아무것도 하지 않는다. */
 let pickerBesideRound = 0;
 
-/** 그 쪽의 앞뒤 쪽. 만들어 두지 않았으면 지금 만든다. @param {-1 | 1} dir @returns {PickerPage | null} */
+/**
+ * 미리 만든 앞뒤 쪽을 다시 만들어야 한다. 아직 만들지 않았거나, 만든 뒤 지금 보는 날이나 달이 바뀌었다(`pickerMarkOf`).
+ * @param {PickerState} s @param {PickerPage | null | undefined} page
+ */
+function pickerBesideDue(s, page) {
+  return page === undefined || (page !== null && page.mark !== pickerMarkOf(s, page.spot));
+}
+
+/** 그 쪽의 앞뒤 쪽. 만들어 두지 않았거나 낡았으면 지금 만든다. @param {-1 | 1} dir @returns {PickerPage | null} */
 function pickerBesidePage(dir) {
   const s = pickerState;
   if (!s) return null;
   const key = dir < 0 ? "prev" : "next";
-  let page = pickerBeside[key];
-  if (page === undefined) {
-    const spot = pickerSpotStep(s, dir);
-    page = spot ? buildPickerPage(s, spot) : null;
-    pickerBeside[key] = page;
-  }
+  const made = pickerBeside[key];
+  if (made !== undefined && !pickerBesideDue(s, made)) return made;
+  // 낡은 쪽은 옆에서 뺀다. 앞뒤 쪽은 누를 수 없어(inert) 포커스가 없다
+  made?.el.remove();
+  const spot = pickerSpotStep(s, dir);
+  const page = spot ? buildPickerPage(s, spot) : null;
+  pickerBeside[key] = page;
   return page;
 }
 
@@ -1182,8 +1208,9 @@ function preparePickerBeside() {
   /** @param {() => void} fn */
   const later = (fn) => (typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 500 }) : setTimeout(fn, 50));
   const one = () => {
-    if (round !== pickerBesideRound || !picker?.overlay.isOpen || !pickerState || pickerSlide) return;
-    const dir = pickerBeside.next === undefined ? 1 : pickerBeside.prev === undefined ? -1 : 0;
+    const s = pickerState;
+    if (round !== pickerBesideRound || !picker?.overlay.isOpen || !s || pickerSlide) return;
+    const dir = pickerBesideDue(s, pickerBeside.next) ? 1 : pickerBesideDue(s, pickerBeside.prev) ? -1 : 0;
     if (!dir) return;
     const page = pickerBesidePage(dir);
     if (page) putPickerBeside(page, dir);
@@ -1235,7 +1262,7 @@ function pickerSpan() {
 
 /**
  * 판을 dir쪽의 다음 쪽으로 넘긴다. 상태는 바로 바꾸고, 판은 `from`(지금 옮겨 놓은 거리, px)에서 미끄러진 뒤 바꿔 끼운다(`landPickerPage`). 머리,
- * 포커스, 알림은 미끄러지기 시작한 다음 장면에서 바꾼다(`settleHead`). 머리의 글자를 바꾸면 글자 폭을 재느라 화면 배치를 다시 계산해, CPU를 4배
+ * 포커스, 알림은 미끄러지기 시작한 다음 프레임에서 바꾼다(`settleHead`). 머리의 글자를 바꾸면 글자 폭을 재느라 화면 배치를 다시 계산해, CPU를 4배
  * 느리게 하면 약 120ms가 걸린다(2026-12-02 측정). 먼저 하면 그동안 판이 손을 뗀 자리에 멈춰 있다. 미끄러지기는 브라우저가 화면 합성 단계에서 따로
  * 움직이므로 그 사이에 머리를 바꿔도 끊기지 않는다. 움직임을 줄이는 설정이면 바로 바꿔 끼운다. 넘길 쪽이 없으면(계산 범위 끝) false다.
  * @param {-1 | 1} dir @param {number} from
@@ -1298,6 +1325,8 @@ function landPickerPage(dir, old, next) {
   p.track.style.transform = "";
   p.track.classList.remove("is-sliding");
   p.body.scrollTop = 0;
+  // 미끄러지는 동안 Tab으로 새 쪽의 칸에 포커스가 가면 브라우저가 칸 상자를 가로로 스크롤한다(overflow-x: hidden도 스크롤은 된다). 사용자는 되돌릴 수 없다
+  p.body.scrollLeft = 0;
   pickerBeside = dir > 0 ? { prev: old, next: undefined } : { prev: undefined, next: old };
   preparePickerBeside();
 }
@@ -1308,6 +1337,7 @@ function restPickerTrack() {
   if (!p) return;
   p.track.style.transform = "";
   p.track.classList.remove("is-sliding");
+  p.body.scrollLeft = 0;
 }
 
 /**
@@ -1362,6 +1392,11 @@ function dragPickerPages(surface) {
   /** @type {{ id: number, x: number, y: number, offset: number, how: "wait" | "drag" | "plain" | "off", slide: typeof pickerSlide } | null} */
   let g = null;
   surface.addEventListener("pointerdown", (e) => {
+    // 끄는 중에 두 번째 손가락이 닿으면 끌기를 그만둔다. 판을 옮겨 둔 채 두지 않고 제자리로 돌려보낸다. 그 뒤의 pointercancel은 이 끌기를 보지 못한다
+    if (g?.how === "drag" && pickerSlide === g.slide) {
+      pickerSlide = null;
+      slidePickerTrack(g.offset, 0, restPickerTrack);
+    }
     g = e.pointerType === "touch" && e.isPrimary && !isPageZoomed() && picker?.overlay.isOpen
       ? { id: e.pointerId, x: e.clientX, y: e.clientY, offset: 0, how: "wait", slide: null }
       : null;
@@ -1412,7 +1447,7 @@ function dragPickerPages(surface) {
       if (pickerSlide !== gesture.slide) return;
       pickerSlide = null;
       if (!(dir && turnPickerPage(dir, gesture.offset, false))) slidePickerTrack(gesture.offset, 0, restPickerTrack);
-    } else if (dir && (gesture.how === "plain" || gesture.how === "wait")) {
+    } else if (dir && (gesture.how === "plain" || gesture.how === "wait") && picker?.overlay.isOpen) {
       settlePickerSlide();
       turnPickerPage(dir, 0, false);
     }
@@ -1525,6 +1560,8 @@ function selectPickerDay(date) {
   if (!s || !p?.overlay.isOpen || s.view !== "list" || s.current === date || !d || !isSmallLayout()) return;
   s.current = date;
   s.currentMonth = { y: d.y, m: d.m };
+  // 미리 만든 앞뒤 쪽이 옛 날이나 달을 표시하고 있으면 여유 있을 때 다시 만든다(`pickerBesideDue`). 아직 만들지 않은 쪽은 이미 예약되어 있다
+  if ([pickerBeside.prev, pickerBeside.next].some((page) => page && pickerBesideDue(s, page))) preparePickerBeside();
   if (s.mode !== "day") return;
   if (s.y === d.y && s.m === d.m) {
     // 판이 미끄러지는 동안 띠의 앞뒤 쪽에도 같은 날(첫 주와 마지막 주의 흐린 날)이 있어 지금 쪽에서만 바꾼다

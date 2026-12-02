@@ -3075,6 +3075,8 @@ def test_picker_works_with_the_keyboard(desktop_context):
     page.wait_for_selector(".cal-picker:not([hidden])")
     page.wait_for_timeout(200)
     assert _picker(page)["focus"] == "/calendar"   # 이번 달(2026년 11월)
+    # 넘길 때 미끄러질 앞뒤 해(inert)가 판 옆에 붙은 뒤에도 Tab이 판 안에서만 돈다(helpers.js `trapFocus`, 코드 리뷰 2026-12-02)
+    page.wait_for_function("() => document.querySelectorAll('.cal-picker-page.is-beside').length === 2")
     inside = "document.querySelector('.cal-picker').contains(document.activeElement)"
     seen = set()
     for _ in range(20):
@@ -3293,12 +3295,12 @@ def test_the_dropped_calendar_follows_the_finger_and_slides_on(browser):
     _touch_start(cdp, x, y)
     _touch_move(page, cdp, x, y, -100)
     state = page.evaluate(SLIDE_STATE)
-    assert state["sliding"] and -100 <= state["x"] <= -80, state   # 처음 8px은 끄는지 누르는지 정하는 거리다
+    assert state["sliding"] and -100 <= state["x"] <= -80, state   # 판은 손가락이 처음 닿은 자리부터 움직인 만큼 따라온다
     assert _picker(page)["title"] == "2027년 2월"   # 끄는 동안 머리는 그대로다
     _touch_end(cdp)
     page.wait_for_timeout(60)
     assert page.evaluate(SLIDE_STATE)["sliding"]   # 마저 미끄러지는 중이다
-    assert _picker(page)["title"] == "2027년 3월"   # 머리는 미끄러지기 시작한 다음 장면에 바뀐다
+    assert _picker(page)["title"] == "2027년 3월"   # 머리는 미끄러지기 시작한 다음 프레임에 바뀐다
     _wait_slid(page)
     state = page.evaluate(SLIDE_STATE)
     assert (state["x"], state["shown"]) == (0, "2027년 3월") and "2027년 2월" in state["beside"], state
@@ -3344,7 +3346,7 @@ def test_dragging_past_the_first_month_pulls_only_a_little(browser):
     _touch_start(cdp, x, y)
     _touch_move(page, cdp, x, y, 150)
     state = page.evaluate(SLIDE_STATE)
-    assert 20 <= state["x"] <= 60 and state["beside"] == ["1583년 2월"], state   # (150 - 8) x 0.3, 앞 달은 없다
+    assert 20 <= state["x"] <= 60 and state["beside"] == ["1583년 2월"], state   # 150 x 0.3, 앞 달은 없다
     _touch_end(cdp)
     _wait_slid(page)
     state = page.evaluate(SLIDE_STATE)
@@ -3387,7 +3389,7 @@ def test_with_reduced_motion_the_calendar_turns_without_sliding(browser):
     ctx.close()
 
 
-# 끄는 동안 화면이 그린 장면의 시각. 장면 사이가 길면 그동안 판이 손가락을 따라오지 못하고 멈춰 있었다
+# 끄는 동안 화면이 그린 프레임의 시각. 프레임 사이가 길면 그동안 판이 손가락을 따라오지 못하고 멈춰 있었다
 RECORD_FRAME_TIMES = """() => { window.__ts = []; window.__stop = false;
     const tick = (t) => { window.__ts.push(t); if (!window.__stop) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }"""
 
@@ -3395,7 +3397,7 @@ RECORD_FRAME_TIMES = """() => { window.__ts = []; window.__stop = false;
 @pytest.mark.only_browser("chromium")
 def test_the_months_beside_are_ready_before_the_finger_moves(browser):
     """앞뒤 달은 달력을 연 뒤 여유 있을 때 미리 만들어 판 옆에 넣어 둔다. 그래서 CPU가 느린 기기(4배 느리게)에서도 끌기를 시작할 때 판이 멈추지
-    않는다. 끌 때 앞뒤 달을 새로 만들면 그 기기에서 두 달에 160ms쯤 걸린다(2026-12-02 측정). 미리 넣어 두면 끄는 동안 가장 긴 장면 사이는 50-60ms였다."""
+    않는다. 끌 때 앞뒤 달을 새로 만들면 그 기기에서 두 달에 160ms쯤 걸린다(2026-12-02 측정). 미리 넣어 두면 끄는 동안 가장 긴 프레임 사이는 50-60ms였다."""
     ctx, page, cdp, x, y = _open_touch_picker(browser, "lectionary/2027-02-10")
     cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
     page.wait_for_timeout(2500)   # 느린 기기에서 앞뒤 달을 만들 시간
@@ -3410,4 +3412,43 @@ def test_the_months_beside_are_ready_before_the_finger_moves(browser):
     assert _picker(page)["title"] == "2027년 3월"
     gaps = [round(b - a) for a, b in zip(times, times[1:])]
     assert max(gaps) < 100, gaps
+    ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+def test_a_second_finger_puts_the_dragged_calendar_back(browser):
+    """끄는 중에 두 번째 손가락이 닿으면(두 손가락 확대) 끌기를 그만두고 판을 제자리로 돌려보낸다. 판이 옮겨진 채 남지 않는다(코드 리뷰 2026-12-02)."""
+    ctx, page, cdp, x, y = _open_touch_picker(browser, "lectionary/2027-02-10")
+    _touch_start(cdp, x, y)
+    _touch_move(page, cdp, x, y, -100)
+    assert page.evaluate(SLIDE_STATE)["x"] < -50
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x - 100, "y": y, "id": 0}, {"x": x + 60, "y": y + 40, "id": 1}]})
+    page.wait_for_timeout(50)
+    _wait_slid(page)
+    state = page.evaluate(SLIDE_STATE)
+    assert (state["x"], state["shown"]) == (0, "2027년 2월"), state
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_timeout(100)
+    _wait_slid(page)
+    assert _picker(page)["title"] == "2027년 2월"
+    ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+def test_the_months_beside_follow_the_day_picked_in_the_list(browser):
+    """미리 만든 앞뒤 달은 만든 때의 지금 보는 날을 표시한다. 그 뒤 목록에서 다른 날로 가면 다시 만들어, 넘겼을 때 옛 날이 지금 보는 날로 남지 않는다
+    (코드 리뷰 2026-12-02). 3월 10일 목록에서 달력을 4월로 넘기고 4월 2일을 고른 뒤 3월로 돌아오면 3월에는 지금 보는 날이 없다."""
+    ctx, page, cdp, x, y = _open_touch_picker(browser, "calendar/list/2027-03-10")
+    assert _picker(page)["current"] == "/calendar/list/2027-03-10"
+    _tap(page, "#page-title .cal-picker-step >> nth=1")
+    _wait_slid(page)
+    _tap(page, ".cal-picker-page:not(.is-beside) a[data-date='2027-04-02']")
+    page.wait_for_url(f"{BASE}/calendar/list/2027-04-02")
+    page.wait_for_timeout(1200)   # 앞뒤 달을 다시 만들 시간
+    assert _picker(page)["current"] == "/calendar/list/2027-04-02"
+    page.wait_for_timeout(400)   # 손을 뗀 바로 뒤에 누르면 크로뮴이 클릭을 만들지 않는다
+    _tap(page, "#page-title .cal-picker-step >> nth=0")
+    _wait_slid(page)
+    state = _picker(page)
+    assert (state["title"], state["current"]) == ("2027년 3월", None), state
     ctx.close()

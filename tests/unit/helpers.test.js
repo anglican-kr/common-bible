@@ -787,6 +787,26 @@ test("trapFocus: skips unrendered focusables when wrapping (display: none close 
   assert.equal(h.dom.getActive(), btn, "Tab from the last wraps to the first rendered stop");
 });
 
+test("trapFocus: skips focusables inside an inert subtree (the date picker's months kept beside the shown one)", () => {
+  const h = loadHelpers();
+  const link = h.helpers.el("a", { href: "/x" });
+  const btn = h.helpers.el("button");
+  const besideLink = h.helpers.el("a", { href: "/y" });
+  const beside = h.helpers.el("div", null, besideLink);
+  beside.setAttribute("inert", "");
+  const container = h.helpers.el("div", null, link, btn, beside);
+  btn.focus();  // last focusable outside the inert subtree
+  h.helpers.trapFocus(container);
+  const fwd = makeKeyEvent("Tab");
+  container._dispatch("keydown", fwd);
+  assert.equal(fwd._prevented, true);
+  assert.equal(h.dom.getActive(), link, "Tab from the last live stop wraps to the first");
+  const back = makeKeyEvent("Tab", { shiftKey: true });
+  container._dispatch("keydown", back);
+  assert.equal(back._prevented, true);
+  assert.equal(h.dom.getActive(), btn, "Shift+Tab from the first wraps to the last live stop, not the inert link");
+});
+
 test("trapFocus: Shift+Tab from the container itself wraps to the last", () => {
   const h = loadHelpers();
   const { container, inp } = buildFocusableContainer(h.helpers);
