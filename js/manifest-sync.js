@@ -3,8 +3,9 @@
 // Content-hash manifest sync. Replaces the prior DATA_CACHE / AUDIO_CACHE
 // rev-bump strategy with per-entry lazy invalidation (ADR-021).
 //
-// On boot, fetch /data/bible-manifest.json + /data/audio-manifest.json
-// (sw.js routes both network-first), diff against the previous snapshot
+// On boot, fetch /data/bible-manifest-v2.json + /data/audio-manifest-v2.json
+// (sw.js routes both network-first; 16-hex hashes, ADR-021 §2 「해시의 길이」 —
+// the 64-hex pair at the old names is for older apps), diff against the previous snapshot
 // stored in IndexedDB, and delete Cache API entries whose hash changed
 // since last sync. The user pulls fresh content on demand the next time
 // they navigate to that chapter or play that mp3.
@@ -18,8 +19,8 @@ window.manifestSync = (() => {
   const DB_VERSION = 1;
   const STORE = "snapshots";
 
-  const BIBLE_MANIFEST_URL = "/data/bible-manifest.json";
-  const AUDIO_MANIFEST_URL = "/data/audio-manifest.json";
+  const BIBLE_MANIFEST_URL = "/data/bible-manifest-v2.json";
+  const AUDIO_MANIFEST_URL = "/data/audio-manifest-v2.json";
   const DATA_CACHE = "data";
   const AUDIO_CACHE = "audio";
 

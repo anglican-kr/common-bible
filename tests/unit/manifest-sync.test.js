@@ -454,3 +454,31 @@ test("syncManifests: switching from 64-digit to 16-digit manifests evicts nothin
   assert.deepEqual(remaining.sort(), ["bible/gen-1.json", "lectionary/sanctoral.json"]);
   assert.equal(fakeCaches._store.get("audio").size, audioKeys.length);
 });
+
+test("syncManifests: fetches only the 16-digit manifests (the 64-digit pair is for older apps)", async () => {
+  const urls = [];
+  const fetchStub = async (url) => {
+    urls.push(typeof url === "string" ? url : url.url);
+    return { ok: true, json: async () => manifest({}) };
+  };
+  const { ms } = load({ fetchStub });
+  await ms.syncManifests();
+  assert.deepEqual(urls.sort(), ["/data/audio-manifest-v2.json", "/data/bible-manifest-v2.json"]);
+});
+
+test("syncManifests: a site without the 16-digit manifests (404) evicts nothing and keeps the old snapshot", async () => {
+  let site = { bible: manifest({ "bible/gen-1.json": LONG_A }), audio: manifest({}) };
+  const fetchStub = async (url) => {
+    const u = typeof url === "string" ? url : url.url;
+    const body = u.includes("audio") ? site.audio : site.bible;
+    return body ? { ok: true, json: async () => body } : { ok: false, status: 404, json: async () => { throw new Error("404"); } };
+  };
+  const { ms, fakeCaches, fakeIDB } = load({ fetchStub });
+  const dataCache = await fakeCaches.open("data");
+  await dataCache.put({ url: "https://example.test/data/bible/gen-1.json" });
+  await ms.syncManifests();
+  site = { bible: null, audio: null };
+  await ms.syncManifests();
+  assert.equal(fakeCaches._store.get("data").size, 1);
+  assert.equal((await readSnapshot(fakeIDB, "bible")).entries["bible/gen-1.json"], LONG_A);
+});

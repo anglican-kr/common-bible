@@ -78,12 +78,12 @@ const AUDIO_NOTICE_TEXT = {
   unavailable: "오디오 파일을 준비 중입니다.",
 };
 
-const AUDIO_MANIFEST_URL = "/data/audio-manifest.json";
+const AUDIO_MANIFEST_URL = "/data/audio-manifest-v2.json"; // 16-hex hashes; only the keys are read here (ADR-021 §2)
 // On a Wi-Fi with no internet a request can hang for a long time; past this, treat the server as unreachable.
 const NETWORK_WAIT_MS = 5000;
 
 /**
- * Key of a chapter's mp3 in `audio-manifest.json` entries. Chapter 0 is a book's prologue (`sir-0`).
+ * Key of a chapter's mp3 in the audio manifest's entries. Chapter 0 is a book's prologue (`sir-0`).
  * @param {string} bookId @param {number} chapter
  */
 function audioManifestKey(bookId, chapter) {
