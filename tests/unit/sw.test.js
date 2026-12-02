@@ -75,6 +75,7 @@ import { fileURLToPath } from "node:url";
 import {
   codeView, parseStaticImports, parseDynamicImports, resolveSpec, readSite, importClosure, listJsFiles,
 } from "./module-graph.js";
+import { inMap, revisionOf } from "../../scripts/shell_revisions.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
@@ -511,4 +512,309 @@ test("글꼴 스타일시트: preload와 stylesheet의 crossorigin이 같다", (
   assert.equal(links.length, 2, "expected the preload and the stylesheet link");
   const cors = links.map((l) => (l.match(/\scrossorigin(?:="([^"]*)")?/) || [null, "(none)"])[1] ?? "");
   assert.equal(cors[0], cors[1], "a preload whose crossorigin differs from the stylesheet's is fetched twice (pitfalls §8)");
+});
+
+// ── 바뀐 셸 파일만 받기 (ADR-021 §5) ─────────────────────────────────────────
+// 설치는 빌드의 해시 목록(sw-version.js의 self.SHELL_REVISIONS)과 셸 캐시 항목의 머리글(X-Shell-Revision)을 견주어,
+// 같은 항목은 옛 셸 캐시에서 옮기고 바뀐 파일만 받는다. 아래는 sw.js 전체를 vm으로 실행하고, 진짜 Response와
+// Web Crypto 위에 만든 작은 Cache Storage와 서버로 install, activate, fetch 처리기를 돌린다.
+
+const ORIGIN = "https://bible.anglican.kr";
+const REVISION_HEADER = "x-shell-revision";
+
+class FakeCache {
+  constructor() { /** @type {Map<string, {status: number, headers: [string, string][], body: ArrayBuffer}>} */ this.entries = new Map(); }
+  static key(req) { return new URL(typeof req === "string" ? req : req.url, ORIGIN).href; }
+  async match(req) {
+    const e = this.entries.get(FakeCache.key(req));
+    return e ? new Response(e.body.slice(0), { status: e.status, headers: e.headers }) : undefined;
+  }
+  async put(req, res) {
+    const body = await res.arrayBuffer();
+    this.entries.set(FakeCache.key(req), { status: res.status, headers: [...res.headers], body });
+  }
+  async keys() { return [...this.entries.keys()].map((url) => ({ url })); }
+  async delete(req) { return this.entries.delete(FakeCache.key(req)); }
+  /** Test helpers: body text and revision label of a path. */
+  text(p) { const e = this.entries.get(FakeCache.key(p)); return e && Buffer.from(e.body).toString(); }
+  label(p) { const e = this.entries.get(FakeCache.key(p)); return e && new Headers(e.headers).get(REVISION_HEADER); }
+}
+
+class FakeCacheStorage {
+  constructor() { /** @type {Map<string, FakeCache>} */ this.stores = new Map(); }
+  async open(name) { if (!this.stores.has(name)) this.stores.set(name, new FakeCache()); return this.stores.get(name); }
+  async keys() { return [...this.stores.keys()]; }
+  async delete(name) { return this.stores.delete(name); }
+  async has(name) { return this.stores.has(name); }
+  async match(req) {
+    for (const c of this.stores.values()) { const r = await c.match(req); if (r) return r; }
+    return undefined;
+  }
+}
+
+/** A Request that resolves a relative URL against the site, as in a worker. */
+class SiteRequest extends Request {
+  constructor(input, init) { super(typeof input === "string" ? new URL(input, ORIGIN) : input, init); }
+}
+
+/** Every SHELL_FILES path with a body for build `build`; `changed` paths get a body of their own. */
+function buildFiles(build, changed = []) {
+  const files = new Map();
+  for (const p of SHELL_FILES) files.set(p, `body of ${p}`);
+  for (const p of changed) files.set(p, `body of ${p} in ${build}`);
+  files.set("/sw-version.js", `self.APP_VERSION = "${build}";`);
+  files.set("/data/bible-manifest.json", `{"entries":{"bible/gen-1.json":"${build}"}}`);
+  files.set("/data/audio-manifest.json", `{"entries":{"audio/gen-1.mp3":"${build}"}}`);
+  return files;
+}
+
+/** The map the deploy build writes for these files (scripts/shell_revisions.mjs). */
+function revisionsFor(files) {
+  const map = {};
+  for (const p of SHELL_FILES.filter(inMap)) map[p] = revisionOf(Buffer.from(files.get(p)));
+  return map;
+}
+
+/** The site: serves `files`, records each request as path + query; `fail` paths answer 500, `offline` throws. */
+function makeServer(files, { fail = [], date = "Wed, 02 Dec 2026 12:00:00 GMT" } = {}) {
+  const server = { files, requests: [], offline: false };
+  server.fetch = async (input) => {
+    const url = new URL(typeof input === "string" ? input : input.url, ORIGIN);
+    server.requests.push(url.pathname + url.search);
+    if (server.offline) throw new TypeError("Failed to fetch");
+    if (fail.includes(url.pathname)) return new Response("error", { status: 500 });
+    if (!server.files.has(url.pathname)) return new Response("not found", { status: 404 });
+    const body = server.files.get(url.pathname);
+    return new Response(body, { status: 200, headers: {
+      "content-type": "text/plain", "content-encoding": "gzip", "content-length": "7", date,
+    } });
+  };
+  return server;
+}
+
+/** Run sw.js for one build; install() and activate() resolve when their waitUntil does. */
+function loadSw({ version, revisions = null, storage, server, hostname = "bible.anglican.kr" }) {
+  const listeners = {};
+  const ctx = {
+    importScripts: (url) => {
+      if (url !== "/sw-version.js") return;
+      ctx.APP_VERSION = version;
+      if (revisions) ctx.SHELL_REVISIONS = revisions;
+    },
+    location: { hostname },
+    navigator: { onLine: true },
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    caches: storage,
+    fetch: (input, init) => server.fetch(input, init),
+    Request: SiteRequest, Response, Headers, crypto: globalThis.crypto, URL, console,
+    clients: { claim: async () => {} },
+  };
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(SW_SOURCE, ctx, { filename: "sw.js" });
+  const run = (type) => {
+    let done = Promise.resolve();
+    listeners[type]({ waitUntil: (p) => { done = p; } });
+    return done;
+  };
+  /** Dispatch a GET; resolves to the response the worker answered with. */
+  const get = async (path) => {
+    let answer = null;
+    const waits = [];
+    listeners.fetch({
+      request: new Request(ORIGIN + path),
+      respondWith: (r) => { answer = r; },
+      waitUntil: (p) => { waits.push(p); },
+    });
+    const res = await answer;
+    await Promise.all(waits);
+    return res;
+  };
+  return { install: () => run("install"), activate: () => run("activate"), get };
+}
+
+/** Install build `build` into a storage; returns what the server was asked for. */
+async function installBuild(storage, build, files, { map = true, fail = [] } = {}) {
+  const server = makeServer(files, { fail });
+  const sw = loadSw({ version: build, revisions: map ? revisionsFor(files) : null, storage, server });
+  const stats = JSON.parse(JSON.stringify(await sw.install()));   // out of the vm's realm, for deepEqual
+  return { server, stats, sw };
+}
+
+const fetchedPaths = (server) => server.requests.map((r) => r.split("?")[0]).sort();
+const UNMAPPED = SHELL_FILES.filter((p) => !inMap(p)).sort();
+
+test("셸 설치: SW와 빌드 스크립트가 같은 해시를 쓴다(SHA-256 앞 16자리)", async () => {
+  const storage = new FakeCacheStorage();
+  const files = buildFiles("A");
+  await installBuild(storage, "shell-test", files);
+  const cache = storage.stores.get("shell-shell-test");
+  for (const p of SHELL_FILES) {
+    assert.equal(cache.label(p), revisionOf(Buffer.from(files.get(p))), `${p}: the stored label is the bytes' revision`);
+  }
+});
+
+test("셸 설치: 처음 설치하면 모두 받는다. 목록의 파일은 ?v=<해시>, 나머지는 ?v=<APP_VERSION>", async () => {
+  const storage = new FakeCacheStorage();
+  const files = buildFiles("A");
+  const map = revisionsFor(files);
+  const { server, stats } = await installBuild(storage, "2.4.0-aaaaaaa", files);
+  assert.deepEqual(stats, { fetched: SHELL_FILES.length, copied: 0, kept: 0 });
+  const want = SHELL_FILES.map((p) => p + "?v=" + (map[p] || "2.4.0-aaaaaaa")).sort();
+  assert.deepEqual([...server.requests].sort(), want);
+  const cache = storage.stores.get("shell-2.4.0-aaaaaaa");
+  for (const p of SHELL_FILES) assert.equal(cache.text(p), files.get(p), `${p} stored under the bare URL`);
+  const stored = cache.entries.get(ORIGIN + "/js/app.js");
+  const headers = new Headers(stored.headers);
+  assert.equal(headers.get("content-encoding"), null, "the stored body is decoded; the header would misdescribe it");
+  assert.equal(headers.get("content-length"), null);
+  assert.equal(headers.get("content-type"), "text/plain", "other headers are kept");
+});
+
+test("셸 설치: 업데이트에서 바뀐 파일 3개는 받고 나머지는 옛 셸 캐시에서 옮긴다", async () => {
+  const storage = new FakeCacheStorage();
+  await installBuild(storage, "2.4.0-aaaaaaa", buildFiles("A"));
+  const changed = ["/js/app.js", "/css/style.css", "/js/app/views.js"];
+  const filesB = buildFiles("B", changed);
+  const { server, stats } = await installBuild(storage, "2.4.0-bbbbbbb", filesB);
+  const mappedFetches = fetchedPaths(server).filter(inMap);
+  assert.deepEqual(mappedFetches, [...changed].sort(), "exactly the changed app files go to the network");
+  assert.deepEqual(fetchedPaths(server).filter((p) => !inMap(p)), UNMAPPED, "data files and sw-version.js are always fetched");
+  assert.deepEqual(stats, { fetched: changed.length + UNMAPPED.length, copied: SHELL_FILES.length - changed.length - UNMAPPED.length, kept: 0 });
+  const cache = storage.stores.get("shell-2.4.0-bbbbbbb");
+  for (const p of SHELL_FILES) assert.equal(cache.text(p), filesB.get(p), `${p}: the new shell cache holds build B`);
+  assert.equal(storage.stores.get("shell-2.4.0-aaaaaaa").text("/js/app.js"), "body of /js/app.js", "the old cache is untouched");
+});
+
+test("셸 설치: 옛 항목의 해시가 다르거나 항목이 없으면 받는다", async () => {
+  const storage = new FakeCacheStorage();
+  const files = buildFiles("A");
+  await installBuild(storage, "old", files);
+  const old = storage.stores.get("shell-old");
+  // A label that does not match (e.g. bytes from a server that moved on mid-install) and a missing entry.
+  const e = old.entries.get(ORIGIN + "/js/app/helpers.js");
+  e.headers = e.headers.map(([k, v]) => [k, k === REVISION_HEADER ? "0000000000000000" : v]);
+  await old.delete("/js/app/routing.js");
+  const { server } = await installBuild(storage, "new", files);
+  assert.deepEqual(fetchedPaths(server).filter(inMap), ["/js/app/helpers.js", "/js/app/routing.js"]);
+});
+
+test("셸 설치: 머리글이 없는 옛 항목(이 방식 전의 캐시, 실행 중에 넣은 응답)은 옮기지 않는다", async () => {
+  const storage = new FakeCacheStorage();
+  const files = buildFiles("A");
+  const old = await storage.open("shell-2.3.6-1234567");
+  for (const p of SHELL_FILES) await old.put(p, new Response(files.get(p)));   // what the previous sw.js stored
+  const { server, stats } = await installBuild(storage, "2.4.0-aaaaaaa", files);
+  assert.equal(stats.copied, 0, "the first rollout downloads everything once");
+  assert.deepEqual(fetchedPaths(server), [...SHELL_FILES].sort());
+});
+
+test("셸 설치: dev의 네트워크 우선이 덮어쓴 항목은 옮기지 않는다(색인이 아니라 항목의 머리글을 믿는 까닭)", async () => {
+  const storage = new FakeCacheStorage();
+  const filesA = buildFiles("A");
+  const { sw } = await installBuild(storage, "A", filesA);
+  // Build B changes app.js; the old worker, network-first on dev, stores B's bytes into its own cache…
+  const filesB = buildFiles("B", ["/js/app.js"]);
+  const devServer = makeServer(filesB);
+  const devSw = loadSw({ version: "A", revisions: revisionsFor(filesA), storage, server: devServer, hostname: "dev.anglican.kr" });
+  await devSw.get("/js/app.js");
+  await new Promise((r) => setTimeout(r, 10));   // that put is not awaited by the worker
+  assert.equal(storage.stores.get("shell-A").text("/js/app.js"), filesB.get("/js/app.js"));
+  // …and build C reverts it to A's bytes: the overwritten entry must not pass for A's revision.
+  const { server } = await installBuild(storage, "C", filesA);
+  assert.deepEqual(fetchedPaths(server).filter(inMap), ["/js/app.js"]);
+  assert.equal(storage.stores.get("shell-C").text("/js/app.js"), filesA.get("/js/app.js"));
+  void sw;
+});
+
+test("셸 설치: 목록이 없는 빌드(로컬 서버, 옛 빌드)는 전처럼 모두 ?v=<APP_VERSION>으로 받는다", async () => {
+  const storage = new FakeCacheStorage();
+  const files = buildFiles("A");
+  await installBuild(storage, "2.3.6", files);
+  const { server, stats } = await installBuild(storage, "2.3.7", files, { map: false });
+  assert.equal(stats.copied, 0);
+  assert.deepEqual([...server.requests].sort(), SHELL_FILES.map((p) => p + "?v=2.3.7").sort());
+});
+
+test("셸 설치: 받기가 하나라도 실패하면 설치가 실패하고 아무것도 넣지 않는다", async () => {
+  const storage = new FakeCacheStorage();
+  await installBuild(storage, "A", buildFiles("A"));
+  const before = [...storage.stores.get("shell-A").entries.keys()];
+  const filesB = buildFiles("B", ["/js/app.js", "/css/style.css"]);
+  await assert.rejects(installBuild(storage, "B", filesB, { fail: ["/css/style.css"] }), /Precache fetch failed: \/css\/style\.css\?v=/);
+  assert.deepEqual([...storage.stores.get("shell-A").entries.keys()], before, "the old shell cache is intact");
+  assert.equal(storage.stores.get("shell-A").text("/js/app.js"), "body of /js/app.js");
+  assert.equal(storage.stores.get("shell-B")?.entries.size ?? 0, 0, "nothing copied or fetched was put");
+});
+
+test("셸 설치: 같은 캐시 이름으로 다시 설치하면 맞는 항목은 그대로 두고 다른 것만 받는다", async () => {
+  // A rebuild with the same build id (only the build tools changed, ADR-052 §2) installs into the same cache name.
+  const storage = new FakeCacheStorage();
+  await installBuild(storage, "2.4.0-aaaaaaa", buildFiles("A"));
+  const { server, stats } = await installBuild(storage, "2.4.0-aaaaaaa", buildFiles("A2", ["/js/app.js"]));
+  assert.deepEqual(fetchedPaths(server).filter(inMap), ["/js/app.js"]);
+  assert.equal(stats.kept, SHELL_FILES.length - 1 - UNMAPPED.length);
+  assert.equal(storage.stores.get("shell-2.4.0-aaaaaaa").text("/js/app.js"), "body of /js/app.js in A2");
+});
+
+// ── 매니페스트의 오프라인 사본 (ADR-021 §2) ──────────────────────────────────
+
+test("매니페스트: 셸에 미리 받지 않는다", () => {
+  for (const p of ["/data/bible-manifest.json", "/data/audio-manifest.json"]) {
+    assert.ok(!SHELL_SET.has(p), `${p} is network-first; a precached copy was downloaded on every update and dropped with the shell cache`);
+  }
+});
+
+test("매니페스트: 받은 것을 매니페스트 캐시에 두고, 오프라인이면 그 사본을 낸다. 앱 업데이트와 오프라인 저장 끄기 뒤에도 남는다", async () => {
+  const storage = new FakeCacheStorage();
+  const files = buildFiles("A");
+  const { server, sw } = await installBuild(storage, "A", files);
+  const online = await sw.get("/data/audio-manifest.json");
+  assert.equal(await online.text(), files.get("/data/audio-manifest.json"));
+  assert.ok(storage.stores.get("manifests").text("/data/audio-manifest.json"), "stored in MANIFEST_CACHE");
+  assert.equal(storage.stores.get("shell-A").text("/data/audio-manifest.json"), undefined, "not in the shell cache");
+
+  // An app update: build B installs and activates, which deletes the old shell cache.
+  const B = await installBuild(storage, "B", buildFiles("B", ["/js/app.js"]));
+  await B.sw.activate();
+  assert.deepEqual([...storage.stores.keys()].sort(), ["manifests", "shell-B"]);
+  // Turning off 「오프라인 저장」 deletes DATA_CACHE only (js/offline-save.js disable, offline-save.test.js).
+  await storage.delete("data");
+
+  B.server.offline = true;
+  const offline = await B.sw.get("/data/audio-manifest.json");
+  assert.equal(offline.status, 200);
+  assert.equal(await offline.text(), files.get("/data/audio-manifest.json"));
+  void server;
+});
+
+test("매니페스트: activate가 지우지 않는 캐시에 매니페스트 캐시가 있다", async () => {
+  const storage = new FakeCacheStorage();
+  for (const name of ["shell-old", "data", "audio", "fonts", "manifests", "data-3"]) await storage.open(name);
+  const { sw } = await installBuild(storage, "new", buildFiles("A"));
+  await sw.activate();
+  assert.deepEqual([...storage.stores.keys()].sort(), ["audio", "data", "fonts", "manifests", "shell-new"]);
+});
+
+test("매니페스트: 옛 셸 캐시의 사본을 activate가 매니페스트 캐시로 옮긴다(가장 새 응답)", async () => {
+  const storage = new FakeCacheStorage();
+  const older = await storage.open("shell-2.3.5-1111111");
+  const newer = await storage.open("shell-2.3.6-2222222");
+  await older.put("/data/audio-manifest.json", new Response("older", { headers: { date: "Mon, 30 Nov 2026 00:00:00 GMT" } }));
+  await newer.put("/data/audio-manifest.json", new Response("newer", { headers: { date: "Wed, 02 Dec 2026 00:00:00 GMT" } }));
+  await older.put("/data/bible-manifest.json", new Response("bible", { headers: { date: "Mon, 30 Nov 2026 00:00:00 GMT" } }));
+  const { sw } = await installBuild(storage, "2.4.0-aaaaaaa", buildFiles("A"));
+  await sw.activate();
+  const manifests = storage.stores.get("manifests");
+  assert.equal(manifests.text("/data/audio-manifest.json"), "newer");
+  assert.equal(manifests.text("/data/bible-manifest.json"), "bible");
+  assert.ok(!storage.stores.has("shell-2.3.6-2222222"), "the old shell caches are still deleted");
+
+  // A copy the manifest cache already has is not replaced.
+  const again = new FakeCacheStorage();
+  await (await again.open("manifests")).put("/data/audio-manifest.json", new Response("current"));
+  await (await again.open("shell-old")).put("/data/audio-manifest.json", new Response("old"));
+  const B = await installBuild(again, "B", buildFiles("B"));
+  await B.sw.activate();
+  assert.equal(again.stores.get("manifests").text("/data/audio-manifest.json"), "current");
 });
