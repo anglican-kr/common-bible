@@ -54,6 +54,7 @@
 - ADR-018 「app.js 모듈 분할」
 - ADR-019 「ESM 모듈 시스템 채택」
 - ADR-034 「뷰·라우팅·북마크 2차 분할」
+- ADR-067 「첫 화면에 쓰지 않는 모듈은 부팅 뒤에 받는다」(1단계 검색 구현 완료, 남은 단계는 「남은 일」)
 - ADR-012 「TypeScript 점진 도입」
 - ADR-013 「클라이언트 JS 유닛 테스트 전략」
 - ADR-004 「데이터 파이프라인 테스트 전략」
@@ -118,6 +119,23 @@ index.html은 모듈(`<script type="module">`)을 적힌 순서대로 실행한�
 
 ## 남은 일
 
+- **부팅 모듈 지연 로드의 남은 단계**(2026-12-02, ADR-067 §5). 1단계로 검색 모듈만 부팅 뒤에 받는다(`topics/search.md` 「지금 동작」의 「검색 모듈은 필요할 때 받는다」). 다음 묶음은 한 PR에 하나씩, 태그를 뺀 사본으로 이득을 잰 뒤 옮긴다.
+  - **잰 값**(2026-12-02, 배포 사본, 서비스 워커 없음, 휴대폰 크기, 4배 느린 CPU, 7회 중앙값). 묶음의 태그만 빼서(앱이 일부 깨진 채) 첫 화면까지의 시간을 쟀다. 이득의 위쪽 한계다.
+
+    | 뺀 묶음(주석을 뺀 크기) | 첫 장 본문(`/gen/1`) | 성서 목록(`/`) |
+    | --- | --- | --- |
+    | 없음(그때의 dev) | 751ms | 696ms |
+    | 검색 `search.js`(83KB) | 719ms(-32) | 669ms(-27) |
+    | 동기화 다섯(42KB, `store-v2.js`는 남김) | 752ms(+1) | 680ms(-16) |
+    | 설치 안내 `install.js`(19KB) | 746ms(-5) | 680ms(-16) |
+    | 위 셋과 `bookmark-read.js` | 717ms(-34) | 667ms(-29) |
+
+  - 같은 조건의 CPU 프로파일에서 첫 본문까지 실행한 JS는 `views.js`(약 95ms), `tabbar.js`(약 50ms), `tab-history.js`(약 28ms)가 대부분이고, 위 후보 모듈은 하나에 3-6ms였다. 모듈을 읽는 일은 브라우저가 화면 스레드 밖에서 하므로, 남은 묶음의 이득은 검색보다 작다. 첫 화면을 더 당기려면 첫 화면을 그리는 코드 자체를 보는 편이 크다. 검색을 뺀 뒤에도 다시 여는 장 화면은 장을 그리기 전에 프레임 하나가 끼는지에 따라 빨라지기도 늦어지기도 했다(원장 `docs/changes/2026-12-02-lazy-boot-modules.md`). 다음 묶음도 처음 열 때와 다시 열 때를 함께 잰다.
+  - **2단계 북마크 UI**: 장 화면의 북마크 단추와 절 선택에 쓰는 함수를 부팅 모듈에 남기고 서랍, 모달, 트리, 북마크 탭, 모아 읽기를 뗀다.
+  - **3단계 설정 화면**: `settings-ui.js`에서 설정 화면과 팝오버를 그리는 부분만 뗀다. 글자 크기, 테마 적용은 첫 화면 전에 실행한다.
+  - **4단계 Drive 동기화**: Google 인증에서 돌아온 주소의 처리(`drive-sync.js`의 `_consumeRedirectIfPresent`)는 라우터보다 먼저 실행해야 하고, `store-v2.js`는 북마크와 설정의 저장소라 남는다. 동기화를 켠 사람(`bible-drive-sync=1`)만 상태 머신을 받게 하려면 이 둘을 먼저 나눈다.
+  - **5단계 설치 안내**: `beforeinstallprompt` 처리와 `data-display-mode` 표시는 부팅에 남기고 안내 모달만 뗀다.
+
 ### known-issues §2.1 — PR5c, 화면 등록 방식(`registerView`)으로 바꿀지 (2026-06-08 검토)
 
 `registerView`는 라우터가 화면 모듈을 직접 호출하는 대신, 각 화면 모듈이 자기 화면을 그리는 함수를 라우터의 목록(registry)에 등록하게 하는 방식이다. 호출하는 방향이 뒤집히므로 dispatch 역전이라고 불렀다.
@@ -125,7 +143,7 @@ index.html은 모듈(`<script type="module">`)을 적힌 순서대로 실행한�
 결론: **그것만 하는 PR로는 하지 않는다. Phase 2 라우트를 더하거나 설정 화면을 다시 짤 때 함께 한다.**
 
 **전제 (실측)**
-- PR5a 이후 routing.js는 search, bookmark, settings를 ESM import하지 않고 `window` facade로 호출한다. 그래서 **모듈끼리 import가 순환하는 문제(사이클)는 이미 없다.** registerView가 고칠 구조 문제(순환 import, 로드 순서, tsc 오류)는 없고, 남은 것은 전역 이름을 거치는 *논리적* 결합뿐이다.
+- PR5a 이후 routing.js는 search, bookmark, settings를 ESM import하지 않고 `window` facade로 호출한다(2026-12-02부터 search는 `import()`가 돌려준 모듈로 부르고, `isMobile`은 `helpers.js`의 `isSmallLayout`으로 바꿨다. ADR-067). 그래서 **모듈끼리 import가 순환하는 문제(사이클)는 이미 없다.** registerView가 고칠 구조 문제(순환 import, 로드 순서, tsc 오류)는 없고, 남은 것은 전역 이름을 거치는 *논리적* 결합뿐이다.
 - routing이 다른 모듈을 호출하는 곳은 9개다. 화면을 그리는 함수 3-4개(`renderSearchResults`, `renderSearchView`, `renderBookmarksView`, `renderSettingsView`)와 흐름을 조율하는 도우미 5개(`consumeSearchAutoNavigate`, `isMobile`, `openBookmarkDrawer`, `exitVerseSelectMode`, `exitBookmarkSelectMode`)다. registry는 화면을 그리는 함수만 대상이고, 도우미와 분기 로직은 그대로 남는다.
 - 반대 방향 호출은 **search가 routing을 호출하는 21회**, bookmark 5, settings 3이다. 결과를 누르면 `navigate()`, 다시 그릴 때 `route()`, 확인할 때 `parsePath`/`routeSeq`를 호출하는 것이라 없앨 수 없다.
 
