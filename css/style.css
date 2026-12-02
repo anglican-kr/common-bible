@@ -8675,3 +8675,15 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
     transition: none;
   }
 }
+
+/* ── 누른 반응 (DESIGN.md 「활성 피드백」) ──
+   호버를 마우스 기기로 한정해 터치에서 누른 반응이 없어진 단추 가운데, 눌러도 화면이 그대로인 것은 누르는 동안 흐리게 한다. */
+.settings-action-btn:active:not(:disabled),
+.bm-toolbar-btn:active:not(:disabled),
+.audio-speed-btn:active:not(:disabled),
+#search-clear:active,
+#search-history-toggle:active,
+.token-funnel:active,
+.title-bookmark-btn:active,
+.cache-clear-btn:active:not(:disabled) { opacity: 0.7; }
+.settings-drive-diag-btn:active { opacity: 0.75; }
