@@ -608,11 +608,15 @@ def test_month_nav_starts_the_month_at_the_left_and_shortens_when_narrow(mobile_
     assert abs(state["left"] - state["start"]) <= 1 and state["right"] <= state["cell"] + 0.5, state
     assert page.locator("#page-title .cal-month .sr-only").text_content() == "2027년 12월"   # 줄였어도 전체 이름을 읽는다
     assert page.evaluate("() => [...document.querySelectorAll('#page-title .cal-month .fit-len')].every((e) => e.getAttribute('aria-hidden') === 'true')")
-    page.evaluate("() => { document.documentElement.style.fontSize = ''; }")
-    _open(page, "calendar/2027-05")   # 짧은 달도 같은 조건에서 같이 줄고, 달 앞에 0을 붙이지 않는다
-    page.evaluate("() => { document.documentElement.style.fontSize = '20px'; }")
-    page.wait_for_timeout(300)
+    # 짧은 달도 같은 조건에서 같이 줄고, 달 앞에 0을 붙이지 않는다. 글자 크기를 20px로 둔 채 그 달로 간다. 목록을 연 채 글자 크기를 바꾸면
+    # 맨 위 줄이 밀린다 — 따로 고친다. 밀린 줄의 달(4월)을 주소와 상단 바가 따라가 이 시험이 들쭉날쭉 실패했다(PR #768 리뷰).
+    page.evaluate("navigate('/calendar/2027-05')")
+    page.wait_for_url(f"{BASE}/calendar/list/2027-05-01")
+    page.wait_for_selector(".cal-rows")
+    _wait_month(page, "2027년 5월")
+    page.wait_for_timeout(300)   # 제목 줄의 크기 감시가 다시 잰다
     assert _month_nav(page)["text"] == "27년 5월"
+    assert page.url == f"{BASE}/calendar/list/2027-05-01"
 
 
 def test_month_nav_stays_on_one_line_with_the_largest_font_on_320px(mobile_context):
