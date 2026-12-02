@@ -409,3 +409,15 @@ test("데이터 버전 파일: 모든 호스트에서 캐시보다 네트워크�
     "before the cache-first branch, which would otherwise serve the copy cached at first use until the next release");
 });
 
+// GET_VERSION의 답(`versionReply`)에 새 판의 앱 커밋이 있어야 dev의 업데이트 알림이 그 빌드의 pre-release를 연다(ADR-063 §1).
+test("versionReply: GET_VERSION answers the installed version.json's version and app commit", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(extractBlock("VERSION_REPLY", SW_SOURCE, "sw.js") + "\nglobalThis.__reply = versionReply;", ctx);
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  assert.deepEqual(plain(ctx.__reply({ version: "2.3.6", data_formats: [1], app_commit: "9874180" })), { version: "2.3.6", app: "9874180" });
+  // The repo's version.json (local server) has no app_commit; a missing or unreadable file answers nothing.
+  assert.deepEqual(plain(ctx.__reply({ version: "2.3.6", data_formats: [1] })), { version: "2.3.6", app: "" });
+  assert.deepEqual(plain(ctx.__reply(null)), { version: "", app: "" });
+  // The message handler sends this reply on both paths.
+  assert.equal((SW_SOURCE.match(/port\.postMessage\(versionReply\(/g) || []).length, 2);
+});

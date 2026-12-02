@@ -225,6 +225,15 @@ self.addEventListener("install", (event) => {
   })());
 });
 
+// ── BEGIN VERSION_REPLY ──
+// The GET_VERSION answer: the version and app commit of the version.json this SW installed. The update toast links
+// the build's release notes from them (app.js, ADR-063 §1). A build without app_commit (the repo's file) answers "".
+/** @param {{ version?: string, app_commit?: string } | null} data */
+function versionReply(data) {
+  return { version: (data && data.version) || "", app: (data && data.app_commit) || "" };
+}
+// ── END VERSION_REPLY ──
+
 // Allow the client to trigger skipWaiting via postMessage,
 // or to query this SW's bundled version for the update toast.
 // GET_VERSION reads /version.json from THIS SW's own SHELL_CACHE so the
@@ -242,8 +251,8 @@ self.addEventListener("message", (event) => {
       caches.open(SHELL_CACHE)
         .then((cache) => cache.match("/version.json"))
         .then((res) => (res ? res.json() : null))
-        .then((data) => port.postMessage({ version: (data && data.version) || "", app: (data && data.app_commit) || "" }))
-        .catch(() => port.postMessage({ version: "", app: "" }))
+        .then((data) => port.postMessage(versionReply(data)))
+        .catch(() => port.postMessage(versionReply(null)))
     );
   }
 });
