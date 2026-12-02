@@ -400,8 +400,10 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
   line-height: 1;
 }
 
-.settings-btn:hover {
-  opacity: 0.7;
+@media (hover: hover) {
+  .settings-btn:hover {
+    opacity: 0.7;
+  }
 }
 
 /* Desktop top bar's destination tabs (ADR-043 §1, §3, §4). aria-current="page" comes from tabbar.js syncTabBarActive;
@@ -435,10 +437,14 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
   height: 1.35rem;
   flex: none;
 }
-.header-nav-link:hover,
 .header-nav-link[aria-current="page"],
 .header-nav-link[aria-expanded="true"] {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+@media (hover: hover) {
+  .header-nav-link:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
 }
 .header-nav-link[aria-current="page"],
 .header-nav-link[aria-expanded="true"] {
@@ -2156,7 +2162,9 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   line-height: 1;
   flex-shrink: 0;
 }
-.settings-drive-info-close:hover { opacity: 0.8; }
+@media (hover: hover) {
+  .settings-drive-info-close:hover { opacity: 0.8; }
+}
 
 .settings-drive-info-email {
   font-size: var(--font-xs);
@@ -2196,7 +2204,9 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   text-underline-offset: 2px;
   align-self: flex-start;
 }
-.settings-drive-diag-btn:hover { opacity: 0.75; }
+@media (hover: hover) {
+  .settings-drive-diag-btn:hover { opacity: 0.75; }
+}
 
 /* ── Drive disconnect modal (the bookmark modals share these rules) ── */
 
@@ -2373,10 +2383,12 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   line-height: 1;
   white-space: nowrap;
 }
-.settings-action-btn:hover {
-  background: var(--accent);
-  color: var(--bg-card);
-  border-color: var(--accent);
+@media (hover: hover) {
+  .settings-action-btn:hover {
+    background: var(--accent);
+    color: var(--bg-card);
+    border-color: var(--accent);
+  }
 }
 
 .btn-group {
@@ -2437,10 +2449,12 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   transition: background var(--duration-fast);
 }
 
-.toolbar-btn:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--bg);
-  border-color: var(--accent);
+@media (hover: hover) {
+  .toolbar-btn:hover:not(:disabled) {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+  }
 }
 
 .toolbar-btn[aria-pressed="true"] {
@@ -2920,11 +2934,18 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   transition: background var(--duration-fast);
 }
 
-.popover-item:hover,
 .popover-item:focus-visible {
   background: var(--accent);
   color: var(--bg);
   border-color: var(--accent);
+}
+
+@media (hover: hover) {
+  .popover-item:hover {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+  }
 }
 
 /* 현재 보고 있는 장 */
@@ -2935,10 +2956,16 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-.popover-item.current:hover,
 .popover-item.current:focus-visible {
   background: var(--accent);
   color: var(--bg);
+}
+
+@media (hover: hover) {
+  .popover-item.current:hover {
+    background: var(--accent);
+    color: var(--bg);
+  }
 }
 
 /* 머리말: 숫자 격자 위의 전체 폭 행. .popover-item보다 뒤에 두어야 그 값을 덮어쓴다. */
@@ -2953,9 +2980,14 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   color: var(--accent);
 }
 
-.popover-prologue:hover,
 .popover-prologue:focus-visible {
   color: var(--bg);
+}
+
+@media (hover: hover) {
+  .popover-prologue:hover {
+    color: var(--bg);
+  }
 }
 
 /* 송가: 숫자 대신 송가 이름의 카드 두 줄(ADR-047 §2). 긴 이름은 낱말 단위로 줄을 바꾼다. */
@@ -3062,10 +3094,12 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 #search-history-toggle { right: 3.25rem; }
 #search-bar[data-clear-hidden="true"] #search-history-toggle { right: 0.25rem; }
 
-#search-clear:hover,
-#search-history-toggle:hover {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+@media (hover: hover) {
+  #search-clear:hover,
+  #search-history-toggle:hover {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
 }
 
 #search-clear:focus-visible,
@@ -3121,7 +3155,9 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   transform: translate(-50%, -50%);
 }
 .token-funnel.active { color: var(--accent); }
-.token-funnel:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+@media (hover: hover) {
+  .token-funnel:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+}
 .token-funnel:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent);
@@ -3265,9 +3301,14 @@ a.scope-pill-main:active,
   min-height: 44px;
 }
 
-.search-history-item-select[aria-selected="true"],
-.search-history-item-select:hover {
+.search-history-item-select[aria-selected="true"] {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+@media (hover: hover) {
+  .search-history-item-select:hover {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
 }
 
 .search-history-item-select:focus-visible {
@@ -3294,9 +3335,11 @@ a.scope-pill-main:active,
   margin-right: var(--space-1);
 }
 
-.search-history-item-remove:hover {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+@media (hover: hover) {
+  .search-history-item-remove:hover {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
 }
 
 .search-history-item-remove:focus-visible {
@@ -3328,12 +3371,14 @@ a.scope-pill-main:active,
   border-top: 1px solid var(--border);
 }
 
-.search-history-more:hover,
-.search-history-clear:hover {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-}
+@media (hover: hover) {
+  .search-history-more:hover,
+  .search-history-clear:hover {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+  }
 
-.search-history-clear:hover { color: var(--accent); }
+  .search-history-clear:hover { color: var(--accent); }
+}
 
 .search-history-more:focus-visible,
 .search-history-clear:focus-visible {
@@ -3375,8 +3420,10 @@ a.scope-pill-main:active,
   border-radius: var(--radius-sm);
 }
 
-.search-recents-clear:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+@media (hover: hover) {
+  .search-recents-clear:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
 }
 
 .search-recents-clear:focus-visible {
@@ -3436,8 +3483,10 @@ a.scope-pill-main:active,
   font-variant-numeric: tabular-nums;
 }
 
-.search-recent-select:hover {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+@media (hover: hover) {
+  .search-recent-select:hover {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+  }
 }
 
 .search-recent-select:focus-visible {
@@ -3463,9 +3512,11 @@ a.scope-pill-main:active,
   padding: 0;
 }
 
-.search-recent-remove:hover {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+@media (hover: hover) {
+  .search-recent-remove:hover {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
 }
 
 .search-recent-remove:focus-visible {
@@ -3595,8 +3646,10 @@ a.scope-pill-main:active,
   border-radius: var(--radius-sm);
 }
 
-.book-filter-reset:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+@media (hover: hover) {
+  .book-filter-reset:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
 }
 
 .book-filter-reset:focus-visible {
@@ -3685,11 +3738,14 @@ a.scope-pill-main:active,
   font-weight: 600;
 }
 
-.book-filter-option:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-}
-.book-filter-option[aria-selected="true"]:hover {
-  background: color-mix(in srgb, var(--accent) 88%, black);
+@media (hover: hover) {
+  .book-filter-option:hover {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  }
+
+  .book-filter-option[aria-selected="true"]:hover {
+    background: color-mix(in srgb, var(--accent) 88%, black);
+  }
 }
 
 .book-filter-option:focus-visible {
@@ -3702,8 +3758,10 @@ a.scope-pill-main:active,
   opacity: 0.4;
   cursor: default;
 }
-.book-filter-option[aria-disabled="true"]:hover {
-  border-color: var(--border);
+@media (hover: hover) {
+  .book-filter-option[aria-disabled="true"]:hover {
+    border-color: var(--border);
+  }
 }
 
 .book-filter-foot {
@@ -3736,13 +3794,21 @@ a.scope-pill-main:active,
   transition: opacity var(--duration-fast);
 }
 
-.book-filter-apply:hover { opacity: 0.88; }
+@media (hover: hover) {
+  .book-filter-apply:hover { opacity: 0.88; }
+}
 
 /* 다섯 권을 넘긴 채 연 시트(ADR-033 「책은 5권까지」) */
-.book-filter-apply[aria-disabled="true"],
-.book-filter-apply[aria-disabled="true"]:hover {
+.book-filter-apply[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
+}
+
+@media (hover: hover) {
+  .book-filter-apply[aria-disabled="true"]:hover {
+    opacity: 0.4;
+    cursor: default;
+  }
 }
 
 .book-filter-apply:focus-visible {
@@ -3808,9 +3874,11 @@ a.scope-pill-main:active,
   justify-content: center;
   cursor: pointer;
 }
-#install-modal-close:hover,
-#bm-save-close:hover,
-#bm-new-folder-close:hover { color: var(--text); }
+@media (hover: hover) {
+  #install-modal-close:hover,
+  #bm-save-close:hover,
+  #bm-new-folder-close:hover { color: var(--text); }
+}
 #install-modal-body p { margin: var(--space-2) 0; line-height: var(--leading-normal); }
 #install-modal-body ol { padding-left: var(--space-6); margin: var(--space-2) 0; }
 #install-modal-body ol li { margin: var(--space-2) 0; line-height: var(--leading-normal); }
@@ -3925,7 +3993,9 @@ a.scope-pill-main:active,
   display: block;
   margin-left: auto;
 }
-#install-modal-body .install-cta:hover { opacity: 0.9; }
+@media (hover: hover) {
+  #install-modal-body .install-cta:hover { opacity: 0.9; }
+}
 #install-modal-body .install-cta[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
@@ -4046,10 +4116,13 @@ a.scope-pill-main:active,
   text-decoration: none;
   cursor: pointer;
 }
-.state-action > a:hover,
 .state-action > a:focus-visible,
-.state-action > button:hover,
 .state-action > button:focus-visible { background: var(--bg-card); }
+
+@media (hover: hover) {
+  .state-action > a:hover,
+  .state-action > button:hover { background: var(--bg-card); }
+}
 
 /* 검색 방법 guide on the empty /search view (ADR-030 P3): example queries that run when tapped. Uses the neutral
    --accent (ADR-028). */
@@ -4086,9 +4159,13 @@ a.scope-pill-main:active,
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard);
 }
-.search-example-btn:hover,
 .search-example-btn:focus-visible {
   background: color-mix(in srgb, var(--accent) 8%, var(--bg-card));
+}
+@media (hover: hover) {
+  .search-example-btn:hover {
+    background: color-mix(in srgb, var(--accent) 8%, var(--bg-card));
+  }
 }
 .search-example-btn:focus-visible {
   outline: none;
@@ -4128,8 +4205,10 @@ a.scope-pill-main:active,
   transition: background var(--duration-instant);
 }
 
-.search-result-item a:hover {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+@media (hover: hover) {
+  .search-result-item a:hover {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+  }
 }
 
 .search-result-ref {
@@ -4333,8 +4412,10 @@ mark.search-highlight--cut-start {
   color: var(--text-secondary);
   text-decoration: none;
 }
-.lect-row-next:hover,
 .lect-row-next:focus-visible { background: var(--bg-card); }
+@media (hover: hover) {
+  .lect-row-next:hover { background: var(--bg-card); }
+}
 .lect-row-next-date {
   color: var(--accent);
   font-weight: 500;
@@ -4387,7 +4468,9 @@ mark.search-highlight--cut-start {
   font-weight: 500;
   cursor: pointer;
 }
-.search-local-pick-btn:hover { opacity: 0.88; }
+@media (hover: hover) {
+  .search-local-pick-btn:hover { opacity: 0.88; }
+}
 .search-local-pick-btn:disabled { opacity: 0.35; cursor: default; }
 
 .search-page-info {
@@ -4581,7 +4664,6 @@ mark.search-highlight--cut-start {
   transition: background var(--duration-fast);
 }
 
-.book-list a:hover,
 .book-list a:focus-visible,
 /* ADR-031: the book we were just reading, marked after pop-to-root. Programmatic
    focus() doesn't trigger :focus-visible, so this gives an explicit highlight. */
@@ -4589,6 +4671,14 @@ mark.search-highlight--cut-start {
   background: var(--accent);
   color: var(--bg);
   border-color: var(--accent);
+}
+
+@media (hover: hover) {
+  .book-list a:hover {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+  }
 }
 
 /* The accent fill is the focus indicator. iOS Safari paints the UA outline on programmatic focus (after pop-to-root,
@@ -4632,11 +4722,18 @@ mark.search-highlight--cut-start {
   transition: background var(--duration-fast);
 }
 
-.chapter-grid a:hover,
 .chapter-grid a:focus-visible {
   background: var(--accent);
   color: var(--bg);
   border-color: var(--accent);
+}
+
+@media (hover: hover) {
+  .chapter-grid a:hover {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+  }
 }
 
 .prologue-link {
@@ -4648,9 +4745,14 @@ mark.search-highlight--cut-start {
   border-style: solid !important;
 }
 
-.prologue-link:hover,
 .prologue-link:focus-visible {
   color: var(--bg) !important;
+}
+
+@media (hover: hover) {
+  .prologue-link:hover {
+    color: var(--bg) !important;
+  }
 }
 
 /* 송가 목록 화면: 숫자 격자 대신 송가 이름의 카드(ADR-047 §2). 책 목록(.book-list)과 같은 칸 너비와 글씨다. */
@@ -4899,12 +5001,18 @@ body.cites-shown .cite-chip--poetry {
   border-radius: 3px;
 }
 
-body.cites-shown .cite-chip:hover .cite-chip-label,
 body.cites-shown .cite-chip:focus-visible .cite-chip-label,
-body.cites-shown .cite-chip--poetry:hover,
 body.cites-shown .cite-chip--poetry:focus-visible {
   background: var(--border);
   color: var(--text);
+}
+
+@media (hover: hover) {
+  body.cites-shown .cite-chip:hover .cite-chip-label,
+  body.cites-shown .cite-chip--poetry:hover {
+    background: var(--border);
+    color: var(--text);
+  }
 }
 
 /* Poetry-segment chip: on its own line below the verse (ADR-022 §6 운문 예외). The gap above is padding, not
@@ -4971,10 +5079,16 @@ body.cites-shown .parallel-anchor {
   text-decoration: none;
 }
 
-body.cites-shown .parallel-anchor:hover,
 body.cites-shown .parallel-anchor:focus-visible {
   color: var(--accent-light);
   outline: none;
+}
+
+@media (hover: hover) {
+  body.cites-shown .parallel-anchor:hover {
+    color: var(--accent-light);
+    outline: none;
+  }
 }
 
 /* Source link inside the parallel tooltip: the bracketed part of "5:1-10 — [1역대 11:1-9] 참조". */
@@ -4992,10 +5106,16 @@ body.cites-shown .parallel-anchor:focus-visible {
   cursor: pointer;
 }
 
-.parallel-tooltip-ref:hover,
 .parallel-tooltip-ref:focus-visible {
   text-decoration-style: solid;
   outline: none;
+}
+
+@media (hover: hover) {
+  .parallel-tooltip-ref:hover {
+    text-decoration-style: solid;
+    outline: none;
+  }
 }
 
 /* Note anchor: a button that wraps the anchored word. With the setting off it reads as plain text
@@ -5019,10 +5139,16 @@ body.cites-shown .note-anchor {
   text-decoration-thickness: 1px;
 }
 
-body.cites-shown .note-anchor:hover,
 body.cites-shown .note-anchor:focus-visible {
   text-decoration-color: var(--accent);
   outline: none;
+}
+
+@media (hover: hover) {
+  body.cites-shown .note-anchor:hover {
+    text-decoration-color: var(--accent);
+    outline: none;
+  }
 }
 
 /* Variant marker (※): synthetic, for a note with no text anchor (textual variants). It is not part of the
@@ -5048,9 +5174,14 @@ body.cites-shown .note-anchor--variant {
   text-decoration: none;
 }
 
-body.cites-shown .note-anchor--variant:hover,
 body.cites-shown .note-anchor--variant:focus-visible {
   outline: none;
+}
+
+@media (hover: hover) {
+  body.cites-shown .note-anchor--variant:hover {
+    outline: none;
+  }
 }
 
 /* Note tooltip: placed by citations.js _positionNoteTooltip. z-index is below the header (20), so a
@@ -5273,10 +5404,16 @@ body.cites-shown .note-anchor--variant:focus-visible {
   border-radius: var(--radius-xs);
 }
 
-.cite-sheet-ref-expand:hover,
 .cite-sheet-ref-expand:focus-visible {
   background: var(--border);
   outline: none;
+}
+
+@media (hover: hover) {
+  .cite-sheet-ref-expand:hover {
+    background: var(--border);
+    outline: none;
+  }
 }
 
 /* Sheet body article: the body serif and .chapter-text styles, so cited passages match the main view. */
@@ -5357,11 +5494,18 @@ body.cites-shown .note-anchor--variant:focus-visible {
   border-radius: var(--radius-sm);
 }
 
-.cite-coachmark-close:hover,
 .cite-coachmark-close:focus-visible {
   background: var(--border);
   color: var(--text);
   outline: none;
+}
+
+@media (hover: hover) {
+  .cite-coachmark-close:hover {
+    background: var(--border);
+    color: var(--text);
+    outline: none;
+  }
 }
 
 /* Cross-chapter reference */
@@ -5400,9 +5544,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
   transition: background var(--duration-fast);
 }
 
-.chapter-nav a:hover {
-  background: var(--accent);
-  color: var(--bg);
+@media (hover: hover) {
+  .chapter-nav a:hover {
+    background: var(--accent);
+    color: var(--bg);
+  }
 }
 
 .chapter-nav .placeholder {
@@ -5429,8 +5575,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   padding: 0;
 }
 
-.color-swatch:hover {
-  transform: scale(1.15);
+@media (hover: hover) {
+  .color-swatch:hover {
+    transform: scale(1.15);
+  }
 }
 
 .color-swatch[aria-pressed="true"] {
@@ -5470,10 +5618,12 @@ body.cites-shown .note-anchor--variant:focus-visible {
   flex-shrink: 0;
 }
 
-.cache-clear-btn:hover {
-  background: var(--danger);
-  color: #fff;
-  border-color: var(--danger);
+@media (hover: hover) {
+  .cache-clear-btn:hover {
+    background: var(--danger);
+    color: #fff;
+    border-color: var(--danger);
+  }
 }
 
 .settings-about {
@@ -5493,8 +5643,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   text-decoration: none;
 }
 
-.settings-about a:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .settings-about a:hover {
+    text-decoration: underline;
+  }
 }
 
 /* dev 호스트에만 있는 화면 진단 단추와, 복사하지 못했을 때 손으로 고르게 두는 글(known-issues §93) */
@@ -5956,9 +6108,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
   box-shadow: var(--shadow-1);
 }
 
-.audio-play-btn:hover {
-  transform: scale(1.08);
-  box-shadow: var(--shadow-2);
+@media (hover: hover) {
+  .audio-play-btn:hover {
+    transform: scale(1.08);
+    box-shadow: var(--shadow-2);
+  }
 }
 
 .audio-play-btn:active {
@@ -6026,8 +6180,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   transition: height var(--duration-fast) ease;
 }
 
-.audio-progress:hover {
-  height: 5px;
+@media (hover: hover) {
+  .audio-progress:hover {
+    height: 5px;
+  }
 }
 
 .audio-progress::-webkit-slider-thumb {
@@ -6041,8 +6197,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   transition: box-shadow var(--duration-fast) ease;
 }
 
-.audio-progress:hover::-webkit-slider-thumb {
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 25%, transparent);
+@media (hover: hover) {
+  .audio-progress:hover::-webkit-slider-thumb {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
 }
 
 .audio-progress::-moz-range-thumb {
@@ -6085,8 +6243,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   transition: color var(--duration-fast) ease, border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
 }
 
-.audio-speed-btn:hover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+@media (hover: hover) {
+  .audio-speed-btn:hover {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
 }
 
 /* Unavailable message — sized to match .audio-player so the sticky bar
@@ -6485,15 +6645,17 @@ body.cites-shown .note-anchor--variant:focus-visible {
   transition: transform var(--duration-fast) ease, box-shadow var(--duration-fast) ease !important;
 }
 
-.search-result-ref-card:hover {
-  background: var(--accent) !important;
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-2);
-}
+@media (hover: hover) {
+  .search-result-ref-card:hover {
+    background: var(--accent) !important;
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-2);
+  }
 
-.search-result-ref-card:hover .search-result-ref-label,
-.search-result-ref-card:hover .search-result-ref-title {
-  color: var(--bg) !important;
+  .search-result-ref-card:hover .search-result-ref-label,
+  .search-result-ref-card:hover .search-result-ref-title {
+    color: var(--bg) !important;
+  }
 }
 
 .search-result-ref-label {
@@ -6536,8 +6698,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   padding: 0;
 }
 
-.title-bookmark-btn:hover {
-  opacity: 0.7;
+@media (hover: hover) {
+  .title-bookmark-btn:hover {
+    opacity: 0.7;
+  }
 }
 
 /* 모바일의 헤더 북마크는 이 장을 추가하는 단추일 뿐이다(목록과 관리는 탭 바의 북마크 탭).
@@ -6675,9 +6839,11 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
   animation: title-action-menu-in var(--duration-fast) var(--ease-standard);
 }
 
-.title-action-menu::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--text) 38%, transparent);
-  background-clip: padding-box;
+@media (hover: hover) {
+  .title-action-menu::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--text) 38%, transparent);
+    background-clip: padding-box;
+  }
 }
 
 @keyframes title-action-menu-in {
@@ -6738,10 +6904,16 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
   color: var(--text-secondary);
 }
 
-.title-action-menu-item:hover,
 .title-action-menu-item:focus-visible {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   outline: none;
+}
+
+@media (hover: hover) {
+  .title-action-menu-item:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    outline: none;
+  }
 }
 
 .title-action-menu-item:active {
@@ -6797,9 +6969,14 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
   cursor: not-allowed;
 }
 
-.title-action-menu-item:disabled:hover,
 .title-action-menu-item:disabled:active {
   background: none;
+}
+
+@media (hover: hover) {
+  .title-action-menu-item:disabled:hover {
+    background: none;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -6883,9 +7060,11 @@ body.verse-select-active .cite-chip {
   transition: background var(--duration-instant);
 }
 
-body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border-radius: var(--radius-sm);
+@media (hover: hover) {
+  body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    border-radius: var(--radius-sm);
+  }
 }
 
 /* Opaque (the 20% accent pre-mixed with --bg), not translucent: where the
@@ -7342,9 +7521,11 @@ body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
   transition: color var(--duration-fast), background var(--duration-fast);
 }
 
-.bm-toolbar-btn:hover {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+@media (hover: hover) {
+  .bm-toolbar-btn:hover {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
 }
 
 .bm-toolbar-btn:disabled {
@@ -7426,9 +7607,11 @@ body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
   display: none;
 }
 
-.bm-folder-row:hover,
-.bm-bookmark-row:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+@media (hover: hover) {
+  .bm-folder-row:hover,
+  .bm-bookmark-row:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
 }
 
 .bm-bookmark-row.bm-active {
@@ -7521,11 +7704,16 @@ body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
   flex-shrink: 0;
 }
 
-.bm-folder-row:hover .bm-item-actions,
-.bm-bookmark-row:hover .bm-item-actions,
 .bm-folder-row:focus-within .bm-item-actions,
 .bm-bookmark-row:focus-within .bm-item-actions {
   opacity: 1;
+}
+
+@media (hover: hover) {
+  .bm-folder-row:hover .bm-item-actions,
+  .bm-bookmark-row:hover .bm-item-actions {
+    opacity: 1;
+  }
 }
 
 /* Per-folder "읽기" button (ADR-035), always visible, unlike the hover edit/delete pair. */
@@ -7548,7 +7736,9 @@ body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
   height: var(--bm-row-icon);
 }
 
-.bm-folder-read-btn:hover { opacity: 0.7; }
+@media (hover: hover) {
+  .bm-folder-read-btn:hover { opacity: 0.7; }
+}
 
 body.bm-select-active .bm-folder-read-btn { display: none; }
 
@@ -7605,16 +7795,18 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   white-space: nowrap;
 }
 
-.bm-action-btn:hover {
-  background: var(--accent);
-  color: var(--bg);
-  border-color: var(--accent);
-}
+@media (hover: hover) {
+  .bm-action-btn:hover {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+  }
 
-.bm-delete-btn:hover {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: #fff;
+  .bm-delete-btn:hover {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #fff;
+  }
 }
 
 /* ── Save bookmark modal ── */
@@ -7765,9 +7957,14 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   cursor: pointer;
 }
 
-.bm-folder-combobox-option:hover,
 .bm-folder-combobox-option[aria-selected="true"] {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+@media (hover: hover) {
+  .bm-folder-combobox-option:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
 }
 
 .bm-folder-combobox-new {
@@ -7792,10 +7989,16 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   text-align: left;
 }
 
-.bm-folder-combobox-new-btn:hover,
 .bm-folder-combobox-new-btn:focus {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   outline: none;
+}
+
+@media (hover: hover) {
+  .bm-folder-combobox-new-btn:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    outline: none;
+  }
 }
 
 .bm-form-input:focus,
@@ -7835,8 +8038,10 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   transition: opacity var(--duration-fast);
 }
 
-.bm-btn-primary:hover {
-  opacity: 0.88;
+@media (hover: hover) {
+  .bm-btn-primary:hover {
+    opacity: 0.88;
+  }
 }
 
 .bm-btn-secondary {
@@ -7851,8 +8056,10 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   transition: background var(--duration-fast);
 }
 
-.bm-btn-secondary:hover {
-  background: var(--border);
+@media (hover: hover) {
+  .bm-btn-secondary:hover {
+    background: var(--border);
+  }
 }
 
 /* ── New folder modal (stacks above save modal) ── */
@@ -7956,8 +8163,10 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   color: var(--text);
 }
 
-.bm-merge-radio:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+@media (hover: hover) {
+  .bm-merge-radio:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
 }
 
 .bm-merge-radio input[type="radio"] {
@@ -8014,9 +8223,11 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   cursor: pointer;
 }
 
-#bm-confirm-ok:hover {
-  background: var(--danger-strong);
-  border-color: var(--danger-strong);
+@media (hover: hover) {
+  #bm-confirm-ok:hover {
+    background: var(--danger-strong);
+    border-color: var(--danger-strong);
+  }
 }
 
 /* ── Move-to-folder modal (선택 모드 → 이동) ──
@@ -8070,7 +8281,9 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   cursor: pointer;
 }
 
-.bm-move-item:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+@media (hover: hover) {
+  .bm-move-item:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+}
 .bm-move-item:active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
 .bm-move-icon {
@@ -8111,7 +8324,9 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   cursor: pointer;
 }
 
-.bm-move-newfolder:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+@media (hover: hover) {
+  .bm-move-newfolder:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+}
 .bm-move-newfolder:active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
 #bm-move-actions {
@@ -8141,13 +8356,15 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   cursor: pointer;
 }
 
-#bm-import-merge:hover {
-  opacity: 0.88;
-}
+@media (hover: hover) {
+  #bm-import-merge:hover {
+    opacity: 0.88;
+  }
 
-#bm-import-overwrite:hover,
-#bm-import-cancel:hover {
-  background: color-mix(in srgb, var(--text) 6%, transparent);
+  #bm-import-overwrite:hover,
+  #bm-import-cancel:hover {
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+  }
 }
 
 /* ── Drag & drop ── */
@@ -8288,9 +8505,11 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
     background: color-mix(in srgb, var(--accent) 12%, var(--bg));
   }
 
-  .bm-folder-row:hover,
-  .bm-bookmark-row:hover {
-    background: transparent;
+  @media (hover: hover) {
+    .bm-folder-row:hover,
+    .bm-bookmark-row:hover {
+      background: transparent;
+    }
   }
 
   /* Both actions sit full-bleed behind the sliding content so their color reaches the screen edge (ADR-010). */
@@ -8451,3 +8670,15 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
     transition: none;
   }
 }
+
+/* ── 누른 반응 (DESIGN.md 「활성 피드백」) ──
+   호버를 마우스 기기로 한정해 터치에서 누른 반응이 없어진 단추 가운데, 눌러도 화면이 그대로인 것은 누르는 동안 흐리게 한다. */
+.settings-action-btn:active:not(:disabled),
+.bm-toolbar-btn:active:not(:disabled),
+.audio-speed-btn:active:not(:disabled),
+#search-clear:active,
+#search-history-toggle:active,
+.token-funnel:active,
+.title-bookmark-btn:active,
+.cache-clear-btn:active:not(:disabled) { opacity: 0.7; }
+.settings-drive-diag-btn:active { opacity: 0.75; }
