@@ -43,6 +43,7 @@
   - `prerelease.sh`는 HEAD가 `origin/dev`에 없거나, 정식 태그(`X.Y.Z`)가 이미 있거나, 같은 이름의 pre-release가 이미 있으면(앱 파일이 바뀌지 않은 경우) 멈춘다. 뒤의 둘은 `deploy.sh dev`로 손으로 올린다.
   - `deploy.sh promote`는 `APP_ROOT`(origin/main을 체크아웃한 폴더)에서 빌드한 파일과 dev 빌드 폴더의 파일을 견주어, 다르면 운영을 바꾸지 않는다. 빌드 폴더 이름은 CI 키로도 만들 수 있어 증명이 되지 않는다(2026-11-28).
   - 빌드는 배포 사본의 JS와 CSS에서 주석과 공백을 뺀다(ADR-001 「배포 사본의 주석과 공백」). 손으로 `deploy.sh dev`, `prod`, `promote`를 실행할 때는 `APP_ROOT`에서 `npm ci`를 먼저 실행해 둔다. 고정한 도구가 없거나 버전이 다르면 빌드가 멈춘다. 작업 폴더의 `node_modules`가 원래 폴더의 것을 가리키는 심볼릭 링크이면, 원래 폴더의 `package-lock.json`이 그 커밋과 같은지 본다(2026-12-02).
+  - 주석 제거 스크립트와 도구 버전(`scripts/strip_deploy.mjs`, `package.json`, `package-lock.json`)만 바꾼 변경은 빌드 식별자(`app_commit`)를 바꾸지 않는다(ADR-052 §2). 그래서 `prerelease.sh`가 같은 pre-release가 있다며 멈추고, `deploy.sh dev`로 손으로 올린다. 이 처리를 들인 PR(#771)을 머지한 뒤의 첫 dev 배포도 그렇다. 같은 식별자가 다른 파일을 가리키게 되므로, 도구만 바꾼 빌드는 혼자 운영에 내지 않고 버전을 올리는 다음 릴리스와 함께 낸다. promote가 다시 빌드하는 곳의 도구 버전이 그 커밋의 고정 버전과 다르면 promote가 멈춘다. `APP_ROOT`에서 `npm ci`를 하고 다시 실행한다(2026-12-02).
   - CI가 검증에서 실패하면 새 빌드가 올라간 채다. 로그의 안내대로 `deploy.sh rollback dev`를 실행한다. 같은 태그를 다시 올리려면 그 실행을 Re-run 한다. Re-run은 태그가 가리키는 커밋의 워크플로를 실행하므로, 워크플로를 고친 뒤에는 고친 내용이 적용되지 않는다(2026-11-28).
   - 같은 버전에 앱 수정을 더해 다시 올려 빌드 식별자가 바뀌면 새로 만든다. 그 수정 PR이 버전을 올리지 않았어도 만든다. 데이터 포인터만 바뀌어 식별자가 같으면 만들지 않는다. 정식 태그가 이미 있는 버전을 올리는 시험 배포에는 만들지 않는다.
   - 정식 태그와 Release는 운영에 낼 때 main을 앞당긴 커밋에 새로 만든다. pre-release 태그는 옮기거나 고치지 않는다.
@@ -73,7 +74,7 @@
   - `csp/`: 릴리스 전에 주요 화면을 실제 브라우저로 돌며 콘솔의 CSP 위반을 모은다(README).
   - `prose/`: 문장 교정 도구다. `prose.py lint`는 문서와 코드 주석에서 기계로 찾을 수 있는 글쓰기 규칙 위반을 세고, `prose.py same-code`는 주석과 문서 말고 바뀐 코드가 없는지 본다(README). 교정할 파일의 순서와 상태는 `progress.md`에 있다.
 - CI(`.github/workflows/`)
-  - `test.yml`: 필수 검사 「Unit tests」. Node 24로 `npm ci` 뒤에 `node --test tests/unit/*.test.js`와 `npm run typecheck`를 돌린다(ADR-012, 013). 유닛 테스트 가운데 `strip_deploy.test.js`가 설치한 도구를 쓴다(2026-12-02). `pull_request` 이벤트로 실행되고, dev에 머지된 커밋에서 한 번 더 실행된다.
+  - `test.yml`: 필수 검사 「Unit tests」. Node 24로 `npm ci` 뒤에 `node --test tests/unit/*.test.js`와 `npm run typecheck`를 돌린다(ADR-012, 013). 유닛 테스트 가운데 `strip_deploy.test.js`가 설치한 도구를 쓴다(2026-12-02). 로컬에서도 `npm test` 전에 `npm ci`가 있어야 한다. `node_modules`를 원래 폴더로 이어 둔 작업 폴더는 #771이 머지된 뒤 원래 폴더에서 `npm ci`를 한 번 실행한다. 도구가 없으면 그 시험이 실행할 명령(`cd <앱 checkout> && npm ci`)을 적고 실패한다. `pull_request` 이벤트로 실행되고, dev에 머지된 커밋에서 한 번 더 실행된다.
   - `prose.yml`: 문장 검사. PR이 고친 줄만 보고 경고만 낸다. 필수 검사가 아니다(`tools/prose/README.md`).
   - `deploy-dev.yml`: pre-release를 내면 그 태그를 dev.anglican.kr에 올린다(ADR-052 §4). 그 checkout에서 `npm ci`로 주석 제거 도구를 받고(2026-12-02) 서버 저장소의 `deploy.sh dev-ci`를 실행하고, 빌드 식별자가 태그 이름과 다르면 멈춘다. 키와 서버 주소는 GitHub 환경 `dev`의 시크릿에 있고, 서버 키는 dev 말고는 바꾸지 못한다.
     - 이 저장소는 공개라 워크플로의 실행 로그를 누구나 본다. 로그에 남기지 않을 값은 키가 아니어도 변수(`vars`)가 아니라 시크릿에 둔다. 변수는 로그에 값이 그대로 찍히고, 시크릿은 `***`로 가려진다(2026-11-29).
