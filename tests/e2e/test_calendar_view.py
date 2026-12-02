@@ -2447,7 +2447,6 @@ def test_the_dropped_calendar_follows_the_top_bar_when_only_the_bar_grows(mobile
     밀려난 목록의 고정된 주간 라벨은 달력 맨 아래의 구분선 밑에 그대로 들어간다(known-issues §83). 전에는 창 크기가 바뀔 때만 다시 재어, 달력이
     상단 바와 겹치고 라벨이 구분선에서 상단 바가 자란 만큼 떨어졌다. 달력을 닫은 뒤에는 상단 바가 바뀌어도 화면을 밀지 않는다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-03-08")
     _open_picker(page)
     measure = """() => { const p = document.querySelector('.cal-picker'); const line = parseFloat(getComputedStyle(p, '::after').height);
