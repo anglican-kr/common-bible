@@ -311,6 +311,8 @@ def test_contexts_block_service_workers_unless_a_test_allows_them(browser, asked
         else:
             page.wait_for_timeout(5_000)   # 허용하면 2초 안팎에 넘겨받는다
             assert page.evaluate(SW_CONTROLLER) is False
-            assert page.evaluate("async () => (await navigator.serviceWorker.getRegistrations()).length") == 0
+            assert page.evaluate(
+                "async () => navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0"
+            ) == 0
     finally:
         ctx.close()

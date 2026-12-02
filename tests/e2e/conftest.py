@@ -268,7 +268,9 @@ def browser(browser, browser_name):
     워커를 막는 까닭: known-issues §80을 고친 뒤(2026-12-02) 로컬 서버에서도 워커가 처음 방문에 설치를 마치고 화면을 넘겨받는다.
     앱은 그때(`controllerchange`) 화면을 다시 불러, 시험 도중에 화면이 새로 고쳐지며 많은 시험이 아무 때나 실패했다. 워커가
     보내는 요청은 `route`가 잡지 못하므로, 막으면 Chromium이 아닌 브라우저에서 워커를 거쳐 구글로 가는 요청도 생기지 않는다
-    (known-issues §97). 워커가 필요한 시험은 `service_workers="allow"`를 직접 넘긴다. 넘긴 값은 `None`이라도 그대로 둔다."""
+    (known-issues §97). 워커가 필요한 시험은 `service_workers="allow"`를 직접 넘긴다. 넘긴 값은 `None`이라도 그대로 둔다.
+    시험이 `browser_type.launch`로 따로 띄운 브라우저는 이 감싸기를 거치지 않으므로, 앱을 열면 `service_workers="block"`을 직접
+    넘긴다(`test_safe_area_sides.py`)."""
     new_context = browser.new_context
     guard = browser_name != "chromium"
 

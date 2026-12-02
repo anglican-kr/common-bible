@@ -129,10 +129,11 @@ def test_dock_row_lines_up_in_a_desktop_window_that_shows_scrollbars(browser_typ
     `--dock-left`는 화면 폭(`100vw`)에서 본문 칸의 폭을 빼 셈하고, 본문 칸은 문서 폭의 가운데에 있다. 두 폭이 같은 것은 앱이
     스크롤바를 숨기기 때문이다(`scrollbar-width: none`). Playwright가 띄우는 Chromium은 스크롤바를 숨기는 인자(`--hide-scrollbars`)를
     기본으로 붙여, 그 규칙이 없어져도 다른 시험은 알지 못한다. 그래서 이 시험만 그 인자를 빼고 띄운다(통계 차단 인자는 그대로다).
+    따로 띄운 브라우저는 `conftest.py`의 `browser` 감싸기를 거치지 않으므로 서비스 워커를 직접 막는다.
     규칙을 지우면 스크롤바가 15px을 차지해 본문 글자가 288.5px에서 시작하고 첫 탭은 296px에 남는다."""
     b = browser_type.launch(**{**browser_type_launch_args, "ignore_default_args": ["--hide-scrollbars"]})
     try:
-        ctx = b.new_context(viewport={"width": 1280, "height": 500})
+        ctx = b.new_context(viewport={"width": 1280, "height": 500}, service_workers="block")
         ctx.add_init_script(CLEAR_APP_STORAGE + "try { localStorage.setItem('bible-font-size', '18'); } catch(_) {}")
         page = ctx.new_page()
         page.goto(f"{BASE_URL}/ps/23")
