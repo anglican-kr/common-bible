@@ -35,6 +35,12 @@
     - 마지막으로, 아무도 호출하지 않게 된 `window.close*Modal`과 QUERY facade, 쓰지 않는 import를 grep과 로드 검사로 확인한 뒤 지웠다.
   - **2라운드(2026-06-11)에서 마저 나눴다.** 제스처, 선택 삭제, 절 선택, ⋯ 메뉴, 트리 그리기를 `bookmark-{gestures,select,verse-select,menu,tree}.js`로 떼어 냈다. 그래서 `bookmark.js`가 **589줄**(처음 3,578줄보다 −84%)이 되고, 드로어와 헤더를 조율하는 일만 남았다. 이 과정에서 `views-routing.js`는 없어지고 `routing.js`, `views.js` 등으로 나뉘었다.
   - 남은 것은 PR5c 하나이고, 그것만 따로 진행하는 것은 보류한다. 자세한 것은 [ADR-034](../decisions/034-views-routing-second-split.md)의 개정에 있다.
+- **첫 화면에 쓰지 않는 모듈을 부팅 뒤에 받는 일은 하지 않는다** (사용자 결정 2026-12-03, PR #780을 닫음).
+  - 검토한 것: 부팅 때 실행하는 JS는 주석을 뺀 배포 사본으로 38개, 489KB다. 가장 큰 검색 모듈(`js/app/search.js`, 83KB)을 `index.html`의 태그에서 빼고, 검색 화면에 처음 갈 때 라우터가 `import()`로 받게 했다. 교회력 모듈을 그 화면에 처음 갈 때 받는 것(ADR-038 §2)과 같은 방식이다.
+  - 잰 효과: 부팅 때 실행하는 JS가 82KB(17%) 줄었다. 휴대폰 크기에 CPU를 4배 느리게 한 Chromium에서 장을 처음 여는 시간이 900ms에서 869ms로 31ms 줄었다. 성서 목록은 처음 열 때 3ms, 다시 열 때 21ms 줄었고, 다시 여는 장은 잴 때마다 -3ms에서 +36ms로 흔들렸다. 다른 후보(Drive 동기화 모듈 다섯, 설치 안내, 북마크 모아 읽기)는 검색을 뺀 뒤 더 빼도 2-4ms로 측정 오차 안이었다.
+  - 하지 않는 까닭: 이득에 비해 늘어나는 코드와 경계 상황이 크다. 모듈이 오기 전에 큰 화면의 검색 칸에서 확정한 검색을 붙잡아 두는 처리, 모듈을 받지 못한 검색 화면, 검색 결과가 여는 장(`?hl=`)에서 모듈을 함께 받는 일, 모듈이 오기 전에는 없는 `window` 이름을 모두 새로 다뤄야 했다. 모듈 파일을 읽는 일은 브라우저가 화면을 그리는 스레드 밖에서 하므로, 크기가 준 만큼 시간이 줄지 않는다.
+  - 부팅을 빠르게 하려면 다른 곳을 본다. 첫 본문까지 실행한 JS는 화면 그리기(`js/app/views.js`, 약 95ms), 탭 바(`js/app/tabbar.js`, 약 50ms), 탭 기록(`js/app/tab-history.js`, 약 28ms)이 대부분이었고, 늦게 받을 후보 모듈은 하나에 3-6ms였다(CPU 프로파일).
+  - 다시 볼 조건: 실제 기기에서 첫 화면이 느리다는 보고가 있을 때, 첫 화면에 쓰지 않는 모듈이 크게 자라 부팅 때 실행하는 시간에서 뚜렷한 몫을 차지할 때. 설계(ADR-067 초안), 측정 방법과 표는 닫은 PR #780의 원장과 남겨 둔 브랜치 `perf/lazy-boot-modules`에 있다. ADR-067 번호는 쓰지 않았다.
 - **보안 헤더 6종 통합** (2026-05-08). nginx의 server 수준 설정 조각(snippet)으로, dev와 prod 두 vhost에 모두 적용했다. `common-bible-server/nginx/security-headers.example.conf`를 본다.
 - **구글 애널리틱스 측정 ID는 `G-2Q4SRGVNQN`이다** (2026-11-23). 애널리틱스 관리 화면의 웹 스트림 「공동번역성서」(`https://bible.anglican.kr`, 스트림 ID 14348950825)의 것이다. `index.html`의 태그 주소와 `js/gtag-init.js`의 `config` 두 곳에 같은 값을 적는다. 2026-05-05부터 이 값으로 되돌린 판을 운영에 낼 때까지는 두 곳이 `G-CWVVPW11TE`여서 이 스트림에 데이터가 오지 않았다(원장 `docs/changes/2026-11-23-analytics-measurement-id.md`).
 - **이 측정 ID의 속성은 구글 시그널이 켜져 있다** (사용자 결정 2026-11-24). 구글 태그가 연령대, 성별, 관심 분야 보고서를 위해 `analytics.google.com`, `stats.g.doubleclick.net`, `www.google.co.kr`로도 요청을 보내고, CSP가 이 주소들을 허용하며 `privacy.html`이 그 사실을 밝힌다. `js/gtag-init.js`에서 시그널을 끄거나 측정 ID를 바꾸면 CSP와 `privacy.html`을 함께 맞춘다(`architecture.md` 「보안 모델」의 CSP 줄, 원장 `docs/changes/2026-11-24-csp-google-signals.md`).
