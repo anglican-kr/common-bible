@@ -219,6 +219,8 @@ function handleShellDataRefresh(event) {
 // stored — the install's and the runtime's (dev network-first, cache misses)
 // alike — so an entry the runtime overwrote is labelled with what it now holds.
 //
+// The navigation documents are always fetched (DOCUMENT_FILES below).
+//
 // Cache busting: a listed file is fetched as `?v=<revision>`, any other
 // (books.json and search-meta.json, which are data; sw-version.js, which holds
 // the map; every file when there is no map — local server, older builds) as
@@ -234,6 +236,12 @@ function handleShellDataRefresh(event) {
 // an installing worker, and responses left unread held up the remaining
 // requests).
 const REVISION_HEADER = "X-Shell-Revision";
+
+// The navigation documents are fetched on every install, never copied (~13 KB gzip): a copy keeps the response
+// headers it was stored with, and the server sends these documents headers of their own (X-Frame-Options, COOP,
+// Permissions-Policy, Referrer-Policy). Fetching them keeps a server header change reaching every device on its next
+// app update, as before. The fetch handler's navigate branch answers with exactly these (tests/unit/sw.test.js).
+const DOCUMENT_FILES = new Set(["/index.html", "/privacy.html"]);
 
 /** Revision of a body: the first 16 hex digits of its SHA-256, as scripts/shell_revisions.mjs writes them. */
 async function contentRevision(/** @type {ArrayBuffer} */ body) {
@@ -284,7 +292,7 @@ async function installShell() {
   await Promise.all(SHELL_FILES.map(async (url) => {
     const revision = revisions && Object.prototype.hasOwnProperty.call(revisions, url) && typeof revisions[url] === "string"
       ? revisions[url] : null;
-    if (revision) {
+    if (revision && !DOCUMENT_FILES.has(url)) {
       // Same cache name (a rebuild of the same build id, or a retried install): an entry already right stays.
       const present = await target.match(url);
       if (present && present.headers.get(REVISION_HEADER) === revision) { kept++; return; }

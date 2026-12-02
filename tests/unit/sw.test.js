@@ -643,6 +643,19 @@ async function installBuild(storage, build, files, { map = true, fail = [] } = {
 
 const fetchedPaths = (server) => server.requests.map((r) => r.split("?")[0]).sort();
 const UNMAPPED = SHELL_FILES.filter((p) => !inMap(p)).sort();
+// Fetched on every install, never copied: the server's document headers must reach devices on the next update.
+const DOCUMENTS = ["/index.html", "/privacy.html"];
+/** The listed files an install fetched, the always-fetched documents left out. */
+const fetchedListed = (server) => fetchedPaths(server).filter((p) => inMap(p) && !DOCUMENTS.includes(p));
+
+/** Wait for a store the worker does not await (runtime puts hash the body first); fails after about a second. */
+async function eventually(check, what) {
+  const deadline = Date.now() + 1000;
+  while (!check()) {
+    if (Date.now() > deadline) assert.fail(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+}
 
 test("셸 설치: SW와 빌드 스크립트가 같은 해시를 쓴다(SHA-256 앞 16자리)", async () => {
   const storage = new FakeCacheStorage();
@@ -677,13 +690,45 @@ test("셸 설치: 업데이트에서 바뀐 파일 3개는 받고 나머지는 �
   const changed = ["/js/app.js", "/css/style.css", "/js/app/views.js"];
   const filesB = buildFiles("B", changed);
   const { server, stats } = await installBuild(storage, "2.4.0-bbbbbbb", filesB);
-  const mappedFetches = fetchedPaths(server).filter(inMap);
-  assert.deepEqual(mappedFetches, [...changed].sort(), "exactly the changed app files go to the network");
+  assert.deepEqual(fetchedListed(server), [...changed].sort(), "exactly the changed app files go to the network");
   assert.deepEqual(fetchedPaths(server).filter((p) => !inMap(p)), UNMAPPED, "data files and sw-version.js are always fetched");
-  assert.deepEqual(stats, { fetched: changed.length + UNMAPPED.length, copied: SHELL_FILES.length - changed.length - UNMAPPED.length, kept: 0 });
+  assert.deepEqual(fetchedPaths(server).filter((p) => DOCUMENTS.includes(p)), DOCUMENTS, "so are the documents, unchanged");
+  const fetchedCount = changed.length + UNMAPPED.length + DOCUMENTS.length;
+  assert.deepEqual(stats, { fetched: fetchedCount, copied: SHELL_FILES.length - fetchedCount, kept: 0 });
   const cache = storage.stores.get("shell-2.4.0-bbbbbbb");
   for (const p of SHELL_FILES) assert.equal(cache.text(p), filesB.get(p), `${p}: the new shell cache holds build B`);
   assert.equal(storage.stores.get("shell-2.4.0-aaaaaaa").text("/js/app.js"), "body of /js/app.js", "the old cache is untouched");
+});
+
+test("셸 설치: 이동 요청이 내는 문서는 바뀌지 않아도 늘 받는다 — 서버가 바꾼 문서 머리글이 업데이트로 퍼진다", async () => {
+  const storage = new FakeCacheStorage();
+  const files = buildFiles("A");
+  await installBuild(storage, "A", files);
+  // The server now sends another header with the documents; the files themselves are unchanged.
+  const server = makeServer(files);
+  const plain = server.fetch;
+  server.fetch = async (input, init) => {
+    const res = await plain(input, init);
+    const headers = new Headers(res.headers);
+    headers.set("x-frame-options", "DENY");
+    return new Response(await res.arrayBuffer(), { status: res.status, headers });
+  };
+  const sw = loadSw({ version: "B", revisions: revisionsFor(files), storage, server });
+  await sw.install();
+  assert.deepEqual(fetchedPaths(server).filter(inMap), DOCUMENTS, "of the listed files only the documents are fetched");
+  const shellB = storage.stores.get("shell-B");
+  for (const p of DOCUMENTS) assert.equal(new Headers(shellB.entries.get(ORIGIN + p).headers).get("x-frame-options"), "DENY", p);
+  assert.equal(new Headers(shellB.entries.get(ORIGIN + "/js/app.js").headers).get("x-frame-options"), null, "copied files keep their headers");
+});
+
+test("셸 설치: 늘 받는 문서는 이동 요청이 내는 문서와 같다", () => {
+  const block = SW_SOURCE.match(/const DOCUMENT_FILES = new Set\(\[([^\]]*)\]\);/);
+  assert.ok(block, "DOCUMENT_FILES not found in sw.js");
+  const listed = [...block[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+  const nav = SW_SOURCE.slice(SW_SOURCE.indexOf('if (event.request.mode === "navigate") {'));
+  const pages = [...nav.match(/const standalonePages = \[([^\]]*)\];/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(listed, ["/index.html", ...pages].sort());
+  assert.deepEqual(listed, DOCUMENTS);
 });
 
 test("셸 설치: 옛 항목의 해시가 다르거나 항목이 없으면 받는다", async () => {
@@ -696,7 +741,7 @@ test("셸 설치: 옛 항목의 해시가 다르거나 항목이 없으면 받�
   e.headers = e.headers.map(([k, v]) => [k, k === REVISION_HEADER ? "0000000000000000" : v]);
   await old.delete("/js/app/routing.js");
   const { server } = await installBuild(storage, "new", files);
-  assert.deepEqual(fetchedPaths(server).filter(inMap), ["/js/app/helpers.js", "/js/app/routing.js"]);
+  assert.deepEqual(fetchedListed(server), ["/js/app/helpers.js", "/js/app/routing.js"]);
 });
 
 test("셸 설치: 머리글이 없는 옛 항목(이 방식 전의 캐시, 실행 중에 넣은 응답)은 옮기지 않는다", async () => {
@@ -718,16 +763,19 @@ test("셸 설치: 실행 중에 셸 캐시에 넣는 응답도 그 바이트의 
   // Build B changes app.js; the old worker, network-first on dev, stores B's bytes into its own cache…
   const filesB = buildFiles("B", ["/js/app.js"]);
   const devSw = loadSw({ version: "A", revisions: revisionsFor(filesA), storage, server: makeServer(filesB), hostname: "dev.anglican.kr" });
-  await devSw.get("/js/app.js");
-  await devSw.get("/index.html");
-  await new Promise((r) => setTimeout(r, 20));   // those puts are not awaited by the worker
   const shellA = storage.stores.get("shell-A");
-  assert.equal(shellA.text("/js/app.js"), filesB.get("/js/app.js"));
-  assert.equal(shellA.label("/js/app.js"), revisionOf(Buffer.from(filesB.get("/js/app.js"))), "labelled with what it now holds");
+  // Mark style.css so its runtime put (same bytes) is seen to replace the installed entry.
+  shellA.entries.get(ORIGIN + "/css/style.css").headers.push(["x-test", "installed"]);
+  await devSw.get("/js/app.js");
+  await devSw.get("/css/style.css");
+  const wantB = revisionOf(Buffer.from(filesB.get("/js/app.js")));
+  await eventually(() => shellA.label("/js/app.js") === wantB, "the runtime put of app.js");
+  await eventually(() => !new Headers(shellA.entries.get(ORIGIN + "/css/style.css").headers).has("x-test"), "the runtime put of style.css");
+  assert.equal(shellA.text("/js/app.js"), filesB.get("/js/app.js"), "labelled with what it now holds");
   // …and build C reverts it to A's bytes: the overwritten entry must not pass for A's revision. The unchanged
-  // index.html, stored at runtime too, is still copied.
+  // style.css, stored at runtime too, is still copied.
   const { server } = await installBuild(storage, "C", filesA);
-  assert.deepEqual(fetchedPaths(server).filter(inMap), ["/js/app.js"]);
+  assert.deepEqual(fetchedListed(server), ["/js/app.js"]);
   assert.equal(storage.stores.get("shell-C").text("/js/app.js"), filesA.get("/js/app.js"));
 });
 
@@ -736,8 +784,8 @@ test("셸 설치: 운영에서 캐시에 없던 셸 파일을 받아 넣을 때�
   const files = buildFiles("A");
   const sw = loadSw({ version: "A", revisions: revisionsFor(files), storage, server: makeServer(files) });
   await sw.get("/js/app/views.js");
-  await new Promise((r) => setTimeout(r, 20));
-  assert.equal(storage.stores.get("shell-A").label("/js/app/views.js"), revisionOf(Buffer.from(files.get("/js/app/views.js"))));
+  const want = revisionOf(Buffer.from(files.get("/js/app/views.js")));
+  await eventually(() => storage.stores.get("shell-A")?.label("/js/app/views.js") === want, "the cache-miss put of views.js");
 });
 
 test("셸 설치: 목록이 없는 빌드(로컬 서버, 옛 빌드)는 전처럼 모두 ?v=<APP_VERSION>으로 받는다", async () => {
@@ -765,8 +813,8 @@ test("셸 설치: 같은 캐시 이름으로 다시 설치하면 맞는 항목�
   const storage = new FakeCacheStorage();
   await installBuild(storage, "2.4.0-aaaaaaa", buildFiles("A"));
   const { server, stats } = await installBuild(storage, "2.4.0-aaaaaaa", buildFiles("A2", ["/js/app.js"]));
-  assert.deepEqual(fetchedPaths(server).filter(inMap), ["/js/app.js"]);
-  assert.equal(stats.kept, SHELL_FILES.length - 1 - UNMAPPED.length);
+  assert.deepEqual(fetchedListed(server), ["/js/app.js"]);
+  assert.equal(stats.kept, SHELL_FILES.length - 1 - UNMAPPED.length - DOCUMENTS.length);
   assert.equal(storage.stores.get("shell-2.4.0-aaaaaaa").text("/js/app.js"), "body of /js/app.js in A2");
 });
 
