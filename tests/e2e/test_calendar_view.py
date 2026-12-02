@@ -2442,6 +2442,36 @@ def test_the_stuck_week_label_tucks_under_the_divider_without_a_gap(mobile_conte
     assert abs(page.evaluate(SCREEN_UNDER_DIVIDER)) < 0.01
 
 
+def test_the_dropped_calendar_follows_the_top_bar_when_only_the_bar_grows(mobile_context):
+    """달력이 열린 채 창 크기는 그대로이고 상단 바의 높이만 바뀌어도(이어 읽기 배너, 구분 탭, 늦게 들어온 글꼴) 달력은 상단 바 바로 아래로 옮기고,
+    밀려난 목록의 고정된 주간 라벨은 달력 맨 아래의 구분선 밑에 그대로 들어간다(known-issues §83). 전에는 창 크기가 바뀔 때만 다시 재어, 달력이
+    상단 바와 겹치고 라벨이 구분선에서 상단 바가 자란 만큼 떨어졌다. 달력을 닫은 뒤에는 상단 바가 바뀌어도 화면을 밀지 않는다."""
+    page = mobile_context.new_page()
+    _freeze_today(page)
+    _open_list(page, "calendar/list/2027-03-08")
+    _open_picker(page)
+    measure = """() => { const p = document.querySelector('.cal-picker'); const line = parseFloat(getComputedStyle(p, '::after').height);
+        const head = document.querySelector('li[data-date="2027-03-08"]').closest('.cal-week-group').querySelector('.cal-week').getBoundingClientRect();
+        return { bar: document.getElementById('app-header').getBoundingClientRect().bottom, top: p.getBoundingClientRect().top,
+                 head: head.top - (p.getBoundingClientRect().bottom - line) }; }"""
+    state = page.evaluate(measure)
+    assert abs(state["top"] - state["bar"]) <= 1 and abs(state["head"]) < 0.01, state
+    # 창 크기 처리 없이 상단 바의 첫째 줄만 18.4px 키운다
+    page.evaluate("() => document.getElementById('app-header').style.setProperty('padding-bottom', '18.4px', 'important')")
+    page.wait_for_timeout(400)
+    grown = page.evaluate(measure)
+    assert grown["bar"] - state["bar"] > 18, (state, grown)
+    assert abs(grown["top"] - grown["bar"]) <= 1, grown   # 달력이 상단 바를 덮지 않고 바로 아래에 있다
+    assert abs(grown["head"]) < 0.01, grown
+    # 달력을 닫으면 상단 바를 더는 지켜보지 않는다. 바뀌어도 화면을 밀지 않는다
+    _press(page, ".cal-picker-trigger")
+    page.wait_for_selector(".cal-picker", state="hidden")
+    page.evaluate("() => document.getElementById('app-header').style.removeProperty('padding-bottom')")
+    page.wait_for_timeout(200)
+    assert page.evaluate("""() => !document.documentElement.classList.contains('drop-push')
+        && !document.documentElement.style.getPropertyValue('--drop-h')""")
+
+
 def test_a_day_in_the_dropped_calendar_moves_the_list_below_and_keeps_it_open(mobile_context):
     """달력에서 날을 누르면 달력은 열린 채로 있고, 그 아래의 목록이 그날의 줄을 달력 바로 아래에 둔다(ADR-058 §3, 사용자 결정 2026-11-28). 지금 보는
     날도 그날로 바뀌고, 상단 바의 달과 주소가 맨 위 줄을 따른다. 방문 기록은 늘지 않는다. 그려 두지 않은 먼 날이면 목록을 다시 그린다. 아이콘을

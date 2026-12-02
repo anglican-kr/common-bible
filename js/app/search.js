@@ -2442,10 +2442,11 @@ function focusRebuiltInpageBar(view, seq) {
   if (input instanceof HTMLElement) input.focus(want.options);
 }
 
+// ── BEGIN FOCUS_FALLBACK ──
 /**
  * Focus the mobile in-page bar's funnel, or the tab bar's home tab when the funnel can't take focus (missing, hidden),
  * so focus doesn't fall to <body> (ADR-048 §4, WCAG 2.4.3). Best effort: if the home tab can't take it either, focus
- * stays where it was.
+ * stays where it was. The home tab comes from tabbar.js (`tabBarHome`), which owns the tab bar's markup.
  * @param {Element | null} funnel @param {FocusOptions & { focusVisible?: boolean }} options
  * @returns {HTMLElement | null} the funnel or the home tab, whichever took focus
  */
@@ -2454,11 +2455,12 @@ function focusFunnelOrHome(funnel, options) {
     funnel.focus(options);
     if (document.activeElement === funnel) return funnel;
   }
-  const home = document.querySelector('#tab-bar [data-tab="home"]');
-  if (!(home instanceof HTMLElement)) return null;
+  const home = window.tabBarHome?.() ?? null;
+  if (!home) return null;
   home.focus(options);
   return document.activeElement === home ? home : null;
 }
+// ── END FOCUS_FALLBACK ──
 
 // ── Book pills under the search field (ADR-049) ──
 // The chosen books show as a row of pills right under the search field: under the mobile in-page bar, at the top of

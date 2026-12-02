@@ -1603,6 +1603,8 @@ declare global {
     syncTabIndicator?: () => void;
     // ADR-034 PR3: tabbar.js 가 노출, route()(views)가 라우트마다 호출.
     syncTabBarActive?: () => void;
+    // tabbar.js 가 노출하는 탭 바의 홈 탭. search.js 의 포커스 대비책(focusFunnelOrHome)이 포커스를 옮길 때 읽는다.
+    tabBarHome?: () => HTMLElement | null;
 
     // ADR-031: 탭 히스토리(탭별 위치 복원). tab-history.js 가 노출 — route() 가
     // onRouteStart/onRouteEnd 로 스크롤을 저장·복원하고, tabbar.js 가 lastPath/tabOf
