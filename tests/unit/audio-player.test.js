@@ -43,7 +43,7 @@ function extractBlock(name) {
 
 const BLOCK = extractBlock("AUDIO_ERROR_NOTICE");
 
-const MANIFEST_URL = "/data/audio-manifest.json";
+const MANIFEST_URL = "/data/audio-manifest-v2.json";
 const GEN_1 = "/data/audio/gen-1.mp3";
 const TOB_1 = "/data/audio/tob-1.mp3";
 const MANIFEST = { format: 1, entries: { "audio/gen-1.mp3": "sha256:a", "audio/sir-0.mp3": "sha256:b" } };

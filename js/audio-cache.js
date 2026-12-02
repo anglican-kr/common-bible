@@ -31,7 +31,7 @@
   const STORE = "entries";
 
   // Mirror sw.js. Name is fixed since ADR-021 — per-file invalidation is
-  // driven by audio-manifest.json hash diffs in js/manifest-sync.js, so
+  // driven by audio manifest hash diffs in js/manifest-sync.js, so
   // there is no rev to bump.
   const AUDIO_CACHE_NAME = "audio";
   const SOFT_CAP = 300 * 1024 * 1024; // 300 MB

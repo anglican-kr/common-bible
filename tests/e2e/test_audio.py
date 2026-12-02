@@ -181,7 +181,7 @@ def test_error_state_then_chapter_change_no_errors(browser):
 # ── The notice when the mp3 cannot load (ADR-016 D4, known-issues §26) ──
 #
 # Offline, the service worker does two jobs these tests need: it answers chapter JSON from its data cache, and it keeps
-# a copy of audio-manifest.json in its manifest cache, which the check reads first. Until 2026-12-02 Chromium never
+# a copy of audio-manifest-v2.json in its manifest cache, which the check reads first. Until 2026-12-02 Chromium never
 # finished installing sw.js against the local dev server (known-issues §80, fixed by reading each body as it arrives);
 # service workers still stay blocked as in the other tests, and the test does both jobs itself: chapter JSON from disk
 # through page.route, and the manifest saved into Cache Storage while online.
@@ -202,7 +202,7 @@ def _open_home_with_saved_manifest(browser):
     page.wait_for_selector("#search-input", state="attached")
     # The cache sw.js keeps it in (MANIFEST_CACHE). The check looks it up across all caches (caches.match), so builds
     # that kept it in the shell cache work too.
-    page.evaluate("async () => { const c = await caches.open('manifests'); await c.add('/data/audio-manifest.json'); }")
+    page.evaluate("async () => { const c = await caches.open('manifests'); await c.add('/data/audio-manifest-v2.json'); }")
     return ctx, page
 
 

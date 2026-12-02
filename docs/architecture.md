@@ -147,6 +147,7 @@ liturgical/*.py           ← 전례독서 · 연중 주간 · 본기도 · 교�
 scripts/gen_manifests.py  ← 콘텐츠 해시 매니페스트 (ADR-021)
            bible-manifest.json (bible/ · 검색 청크 넷 · lectionary/)
            audio-manifest.json (mp3 — LFS 포인터 OID)
+           bible-manifest-v2.json, audio-manifest-v2.json (같은 항목, 해시 앞 16자리. 앱은 이 둘만 읽는다, ADR-021 §2)
 ```
 
 (앱의 문서 루트에서는 같은 산출물이 `data/bible/...`와 `data/search-*.json` 위치에 보인다. 서브모듈 연결 때문에 `data/`가 앞에 붙는다.)

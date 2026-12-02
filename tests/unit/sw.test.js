@@ -320,14 +320,14 @@ test("cacheNameFor: 오디오·성서·전례 데이터가 각 캐시로 간다"
 test("bible-manifest 가 추적하는 모든 접두사가 DATA_CACHE 로 라우팅된다", (t) => {
   // data/ 는 비공개 서브모듈이라 CI 에 체크아웃되지 않는다. 없으면 이유를 남기고
   // 건너뛴다 — 로컬과 sync-data.yml 에서는 실제로 돈다.
-  const manifestPath = path.join(REPO_ROOT, "data", "bible-manifest.json");
+  const manifestPath = path.join(REPO_ROOT, "data", "bible-manifest-v2.json");
   if (!fs.existsSync(manifestPath)) {
     t.skip("data/ 서브모듈이 체크아웃되지 않았다 (비공개)");
     return;
   }
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const keys = Object.keys(manifest.entries);
-  assert.ok(keys.length > 0, "bible-manifest.json 에 entries 가 없다");
+  assert.ok(keys.length > 0, "bible-manifest-v2.json 에 entries 가 없다");
 
   // 매니페스트 키는 /data/ 아래의 상대 경로다(manifest-sync._urlToManifestKey).
   const misrouted = [...new Set(
@@ -565,8 +565,11 @@ function buildFiles(build, changed = []) {
   for (const p of SHELL_FILES) files.set(p, `body of ${p}`);
   for (const p of changed) files.set(p, `body of ${p} in ${build}`);
   files.set("/sw-version.js", `self.APP_VERSION = "${build}";`);
-  files.set("/data/bible-manifest.json", `{"entries":{"bible/gen-1.json":"${build}"}}`);
-  files.set("/data/audio-manifest.json", `{"entries":{"audio/gen-1.mp3":"${build}"}}`);
+  files.set("/data/bible-manifest-v2.json", `{"entries":{"bible/gen-1.json":"${build}"}}`);
+  files.set("/data/audio-manifest-v2.json", `{"entries":{"audio/gen-1.mp3":"${build}"}}`);
+  // The 64-hex pair older apps read; this worker must not route it as a manifest.
+  files.set("/data/bible-manifest.json", `{"entries":{"bible/gen-1.json":"long ${build}"}}`);
+  files.set("/data/audio-manifest.json", `{"entries":{"audio/gen-1.mp3":"long ${build}"}}`);
   return files;
 }
 
@@ -823,7 +826,7 @@ test("셸 설치: 같은 캐시 이름으로 다시 설치하면 맞는 항목�
 // ── 매니페스트의 오프라인 사본 (ADR-021 §2) ──────────────────────────────────
 
 test("매니페스트: 셸에 미리 받지 않는다", () => {
-  for (const p of ["/data/bible-manifest.json", "/data/audio-manifest.json"]) {
+  for (const p of ["/data/bible-manifest-v2.json", "/data/audio-manifest-v2.json", "/data/bible-manifest.json", "/data/audio-manifest.json"]) {
     assert.ok(!SHELL_SET.has(p), `${p} is network-first; a precached copy was downloaded on every update and dropped with the shell cache`);
   }
 });
@@ -832,10 +835,10 @@ test("매니페스트: 받은 것을 매니페스트 캐시에 두고, 오프라
   const storage = new FakeCacheStorage();
   const files = buildFiles("A");
   const { server, sw } = await installBuild(storage, "A", files);
-  const online = await sw.get("/data/audio-manifest.json");
-  assert.equal(await online.text(), files.get("/data/audio-manifest.json"));
-  assert.ok(storage.stores.get("manifests").text("/data/audio-manifest.json"), "stored in MANIFEST_CACHE");
-  assert.equal(storage.stores.get("shell-A").text("/data/audio-manifest.json"), undefined, "not in the shell cache");
+  const online = await sw.get("/data/audio-manifest-v2.json");
+  assert.equal(await online.text(), files.get("/data/audio-manifest-v2.json"));
+  assert.ok(storage.stores.get("manifests").text("/data/audio-manifest-v2.json"), "stored in MANIFEST_CACHE");
+  assert.equal(storage.stores.get("shell-A").text("/data/audio-manifest-v2.json"), undefined, "not in the shell cache");
 
   // An app update: build B installs and activates, which deletes the old shell cache.
   const B = await installBuild(storage, "B", buildFiles("B", ["/js/app.js"]));
@@ -845,9 +848,9 @@ test("매니페스트: 받은 것을 매니페스트 캐시에 두고, 오프라
   await storage.delete("data");
 
   B.server.offline = true;
-  const offline = await B.sw.get("/data/audio-manifest.json");
+  const offline = await B.sw.get("/data/audio-manifest-v2.json");
   assert.equal(offline.status, 200);
-  assert.equal(await offline.text(), files.get("/data/audio-manifest.json"));
+  assert.equal(await offline.text(), files.get("/data/audio-manifest-v2.json"));
   void server;
 });
 
@@ -859,25 +862,36 @@ test("매니페스트: activate가 지우지 않는 캐시에 매니페스트 �
   assert.deepEqual([...storage.stores.keys()].sort(), ["audio", "data", "fonts", "manifests", "shell-new"]);
 });
 
-test("매니페스트: 옛 셸 캐시의 사본을 activate가 매니페스트 캐시로 옮긴다(가장 새 응답)", async () => {
+test("매니페스트: 16자리 매니페스트만 매니페스트로 받는다(ADR-021 §2 「해시의 길이」)", async () => {
   const storage = new FakeCacheStorage();
-  const older = await storage.open("shell-2.3.5-1111111");
-  const newer = await storage.open("shell-2.3.6-2222222");
-  await older.put("/data/audio-manifest.json", new Response("older", { headers: { date: "Mon, 30 Nov 2026 00:00:00 GMT" } }));
-  await newer.put("/data/audio-manifest.json", new Response("newer", { headers: { date: "Wed, 02 Dec 2026 00:00:00 GMT" } }));
-  await older.put("/data/bible-manifest.json", new Response("bible", { headers: { date: "Mon, 30 Nov 2026 00:00:00 GMT" } }));
+  const files = buildFiles("A");
+  const { server, sw } = await installBuild(storage, "A", files);
+  server.requests.length = 0;
+  for (const p of ["/data/bible-manifest-v2.json", "/data/audio-manifest-v2.json"]) {
+    assert.equal(await (await sw.get(p)).text(), files.get(p));
+    assert.ok(storage.stores.get("manifests").text(p), `${p} stored in MANIFEST_CACHE`);
+  }
+  assert.deepEqual(server.requests, ["/data/bible-manifest-v2.json", "/data/audio-manifest-v2.json"], "network first, no query");
+});
+
+test("매니페스트: activate가 매니페스트 캐시에 남은 64자리 매니페스트의 사본을 지우고 16자리 사본은 둔다", async () => {
+  const storage = new FakeCacheStorage();
+  const manifests = await storage.open("manifests");
+  await manifests.put("/data/audio-manifest.json", new Response("long audio"));
+  await manifests.put("/data/bible-manifest.json", new Response("long bible"));
+  await manifests.put("/data/audio-manifest-v2.json", new Response("short audio"));
+  const old = await storage.open("shell-2.3.5-1111111");
+  await old.put("/data/audio-manifest.json", new Response("long audio in the old shell"));
   const { sw } = await installBuild(storage, "2.4.0-aaaaaaa", buildFiles("A"));
   await sw.activate();
-  const manifests = storage.stores.get("manifests");
-  assert.equal(manifests.text("/data/audio-manifest.json"), "newer");
-  assert.equal(manifests.text("/data/bible-manifest.json"), "bible");
-  assert.ok(!storage.stores.has("shell-2.3.6-2222222"), "the old shell caches are still deleted");
+  assert.equal(manifests.text("/data/audio-manifest.json"), undefined);
+  assert.equal(manifests.text("/data/bible-manifest.json"), undefined);
+  assert.equal(manifests.text("/data/audio-manifest-v2.json"), "short audio");
+  assert.ok(!storage.stores.has("shell-2.3.5-1111111"), "the old shell cache (and its copy) is deleted as before");
 
-  // A copy the manifest cache already has is not replaced.
-  const again = new FakeCacheStorage();
-  await (await again.open("manifests")).put("/data/audio-manifest.json", new Response("current"));
-  await (await again.open("shell-old")).put("/data/audio-manifest.json", new Response("old"));
-  const B = await installBuild(again, "B", buildFiles("B"));
+  // No manifest cache yet (a build before it): activate does not create one.
+  const fresh = new FakeCacheStorage();
+  const B = await installBuild(fresh, "B", buildFiles("B"));
   await B.sw.activate();
-  assert.equal(again.stores.get("manifests").text("/data/audio-manifest.json"), "current");
+  assert.ok(!fresh.stores.has("manifests"));
 });
