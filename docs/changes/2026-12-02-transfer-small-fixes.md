@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: perf/transfer-small-fixes
+pr: 767
 title: "fix: 글꼴 스타일시트 캐시와 중복 받기 줄이기"
 ---
 
