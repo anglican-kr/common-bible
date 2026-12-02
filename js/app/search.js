@@ -113,7 +113,8 @@ function ensureSearchWorker() {
     }
     if (msg.type === "results" || msg.type === "error") {
       // A failed search's error carries its searchId, so a late error of an older search is dropped (known-issues §68).
-      // An error in `init` has none: it is taken for the search in progress, which would wait forever otherwise.
+      // The worker sends every error with a searchId. One without (an older worker script, which numbered none) is
+      // taken for the search in progress, which would wait forever otherwise.
       const isCurrentSearch =
         msg.searchId == null ? msg.type === "error" : msg.searchId === activeSearchId;
       if (pendingSearchCb && isCurrentSearch) {

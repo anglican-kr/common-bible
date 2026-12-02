@@ -1487,21 +1487,35 @@ test("메시지: 검색 도중 init이 색인을 바꾸면 마지막 결과는 �
 
 // 받지 못한 메타 파일과 성서 색인은 다음 검색이 다시 받는다(known-issues §66, 사용자 결정 2026-12-02). 전에는 실패한 요청을
 // 기억해 두어 페이지를 새로 고칠 때까지 모든 검색이 실패했다.
-test("메시지: 메타 파일을 받지 못하면 init은 번호 없는 오류를 보내고, 다음 검색이 메타 파일을 다시 받아 찾는다", async () => {
+test("메시지: 메타 파일을 받지 못하면 init은 오류를 보내지 않고 남기며, 다음 검색이 메타 파일을 다시 받아 찾는다", async () => {
   let metaTries = 0;
   const w = startWorker({ ...WORKER_FILES, meta: () => (++metaTries === 1 ? "fail" : WORKER_FILES.meta) });
   await w.send(INIT);
   await flush();
-  const errors = w.posted.filter((m) => m.type === "error");
-  assert.equal(errors.length, 1);
-  assert.equal(errors[0].searchId, undefined, "init의 오류에는 검색 번호가 없다");
+  assert.deepEqual(w.posted.filter((m) => m.type === "error"), [],
+    "번호 없는 오류는 그 뒤에 시작한 검색을 실패로 끝낼 수 있다(PR #766 리뷰)");
+  assert.ok(w.warned.some((m) => m.includes("검색 메타 파일을 받지 못했습니다")));
 
   await w.send(search("보습"));
   await flush();
   assert.equal(metaTries, 2, "다시 받는다");
   const [r] = w.results();
   assert.equal(r.total, 1);
-  assert.equal(w.posted.filter((m) => m.type === "error").length, 1);
+  assert.equal(w.posted.filter((m) => m.type === "error").length, 0);
+});
+
+test("메시지: init이 메타 파일을 받는 동안 시작한 검색은 그 요청이 실패하면 제 번호의 오류 하나를 받는다", async () => {
+  const meta = deferred();
+  let metaTries = 0;
+  const w = startWorker({ ...WORKER_FILES, meta: () => (++metaTries === 1 ? meta.promise : WORKER_FILES.meta) });
+  w.send(INIT);
+  const a = search("보습");
+  w.send(a);
+  await flush();
+  meta.resolve("fail");
+  await flush();
+  assert.equal(metaTries, 1, "init과 검색이 요청 하나를 같이 기다린다");
+  assert.deepEqual(w.posted.filter((m) => m.type === "error").map((m) => m.searchId), [a.searchId]);
 });
 
 test("메시지: 성서 색인 요청 하나를 기다리던 검색은 모두 제 번호의 오류를 받고, 다음 검색이 색인을 다시 받는다", async () => {

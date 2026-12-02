@@ -37,8 +37,8 @@
  *       bookOnly, lectionary, lectionaryPending }
  *     { type: "lectionary", searchId, q, lectionary }
  *     { type: "error", searchId, message }
- *       — searchId: the search that failed. A failure in `init` has none (the app takes it
- *         for the search in progress).
+ *       — searchId: the search that failed. A failure in `init` posts nothing: the next
+ *         search loads the meta file again and reports its own failure.
  *       — bookOnly: the query is a book name alone ({ bookId, bookNameKo }) or null,
  *         book scope or not. A verse reference comes first: `요1` alone is John 1,
  *         not 1 John (ADR-044 §2).
@@ -1489,8 +1489,9 @@ onmessage = /** @param {MessageEvent<IncomingMessage>} ev */ async (ev) => {
       loadLectionary();
       post("ready", {});
     } catch (err) {
-      // The init path has no searchId — drop it from the error payload.
-      post("error", { message: err instanceof Error ? err.message : String(err) });
+      // No error message: every search loads the meta file itself (`loadMeta`) and reports its own failure with its
+      // searchId. An error without one could end a newer search that would fetch the file again and succeed.
+      console.warn("검색 메타 파일을 받지 못했습니다", err);
     }
     return;
   }
