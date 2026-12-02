@@ -46,6 +46,7 @@
   - 테스트: 유닛(`gtag-init.test.js`. 첫 화면 설정과 두 곳의 측정 ID가 같은지), e2e(`test_navigation.py`의 방문 기록. 구글 태그 대신 흉내를 실어, 링크와 뒤로 가기와 `route()`의 갈래마다 처음 연 화면에서 앱이 보내는 것을 센다).
   - e2e는 구글 애널리틱스로 요청을 보내지 않는다(2026-11-24). e2e가 띄우는 Chromium이 구글 태그와 그 요청이 가는 주소의 이름을 풀지 못해(`tests/e2e/conftest.py`의 `ANALYTICS_HOSTS`), 화면의 태그 요청이 바로 실패하고 앱은 `gtag-init.js`의 대기열(`dataLayer`)에만 쌓는다. 환경 변수나 브라우저를 띄우는 인자로 프록시를 정한 기기에서도 그 주소들은 프록시를 거치지 않아 같은 자리에서 실패한다. e2e는 시작할 때 이 차단이 듣는지 한 번 확인하고, 듣지 않는 기기(운영체제의 프록시 설정 등)에서는 멈춘다. 막는 주소는 `index.html`의 CSP가 허용한 구글 주소를 와일드카드까지 모두 덮어야 한다. CSP에 구글 주소를 더하면 그 목록에도 더한다(`test_analytics_guard.py`가 견준다). 릴리스 전의 CSP 점검(`tools/csp`)은 정책을 실제 요청으로 확인하는 도구라 구글에 진짜 요청을 보낸다.
 - **모노레포 4분할** (2026-05-11, ADR-020). 앱, 데이터, 오디오, 서버의 네 저장소로 나눴다. data는 본 저장소의 `data/`에 서브모듈로 붙고, audio는 data 안에 다시 서브모듈로 붙는다(nested). server는 따로 clone한다.
+- **`books.json`은 미리 받기와 `pre-fetch.js`가 한 요청으로 받는다**(2026-12-02, ADR-007 §5). `index.html`의 미리 받기 링크(`<link rel="preload" as="fetch">`)에는 `crossorigin`이 없고, `pre-fetch.js`의 `fetch()`는 no-cors와 자격 증명 `include`로 같은 요청을 보낸다. 둘이 다르면 WebKit과 Chromium이 파일을 한 번 더 받는다(known-issues §13.5 해소). 같은 출처의 no-cors 응답은 그대로 읽힌다.
 
 ## 결정
 
@@ -149,7 +150,6 @@ index.html은 모듈(`<script type="module">`)을 적힌 순서대로 실행한�
   - **고치는 법**: 서비스 워커 전용 설정(`include: ["sw.js"]`, WebWorker lib)을 두어 `npm run typecheck`에 한 줄을 더하고, `self`와 리스너 이벤트의 타입을 JSDoc으로 적는다. 서비스 워커는 캐시와 업데이트의 중심이므로, known-issues §6의 실기기 오프라인 확인과 함께 본다.
 - **known-issues §12.4** **pitfalls §31(영어 뒤 조사 붙여 쓰기) 전에 쓴 문서에 띄어 쓴 곳이 많다**(문서). #354는 그 PR에서 쓰거나 고친 줄만 고쳤다. 머지된 원장은 고칠 수 없으므로, 나머지(정리 층 문서와 코드 주석)를 따로 한꺼번에 정리할지 정한다.
 - **known-issues §12.5** **`architecture.md` §4.3 아래쪽 그림**(상태 머신, 전송, 저장 상자)의 테두리가 한글 폭 때문에 어긋나 있다. 내용은 맞다. 오래된 일이다.
-- **known-issues §13.5** **WebKit이 `books.json`을 두 번 받는다**(main부터). `index.html`의 `<link rel="preload" … as="fetch" crossorigin>`으로 미리 받은 것을 `pre-fetch.js`의 `fetch()`가 쓰지 못해, 「preloaded but not used」 경고가 난다. **고치는 법**: preload 링크의 요청 방식(credentials 등)을 `fetch()`와 맞추거나, 둘 중 하나만 둔다. WebKit과 Chromium 둘 다에서 요청 수로 확인한다.
 
 ### known-issues §30 — `coding-pitfalls.md`와 주제 문서의 긴 사례 고쳐 쓰기 (2026-10-24)
 

@@ -12,6 +12,9 @@
   - DATA_CACHE와 AUDIO_CACHE는 콘텐츠 해시 매니페스트(`bible-manifest.json`, `audio-manifest.json`)를 견줘, 바뀐 항목만 처음 쓸 때 무효화한다.
   - 데이터 저장소의 main에 변경이 머지되면, 그 저장소의 CI가 파이프라인과 매니페스트를 자동으로 빌드해 커밋한다. release.py는 git 커밋까지 자동으로 한다(M8 해소).
   - Phase 3(데이터 변경을 앱 저장소에 자동으로 반영하는 webhook, `sync-data.yml`)까지 끝났다. 남은 것은 Phase 4, 곧 dev 배포 뒤 DevTools로 캐시 동작을 확인하는 일이다(ADR-021 상태 줄).
+- **글꼴 스타일시트(Google Fonts CSS)도 `FONT_CACHE`에 둔다**(2026-12-02, ADR-001 「Google Fonts」). `index.html`이 스타일시트를 `crossorigin`으로 불러 응답을 읽을 수 있게 하고, 서비스 워커(`sw.js`의 `handleFontCss`)가 사본을 먼저 내고 뒤에서 새로 받아 바꾼다. 뒤에서 받는 요청은 브라우저의 HTTP 캐시를 거쳐(Google이 하루 동안 캐시하게 한다) 대개 내려받지 않는다. 글꼴 파일(woff2)은 전처럼 캐시 우선이다. 스타일시트는 주소가 그대로인 채 내용이 바뀔 수 있어 캐시 우선으로 두지 않았다.
+  - 전에는 응답을 읽을 수 없어(opaque) 저장하지 않았다. 그래서 앱을 열 때마다 스타일시트(gzip 약 116KB)를 HTTP 캐시도 건너뛰고 다시 받았고, 오프라인에서는 받지 못해 저장해 둔 글꼴 파일이 있어도 시스템 글꼴로 보였다. 잰 값은 원장 `docs/changes/2026-12-02-transfer-small-fixes.md`.
+- **설치 때 `/`를 따로 받지 않는다**(2026-12-02). 페이지 이동은 주소가 무엇이든 셸 캐시의 `/index.html`로 답하므로(`/privacy.html`만 제 파일), `/`의 사본은 쓰이지 않고 설치마다 `index.html`을 한 번 더 받게 했다. `sw.test.js`가 이동 요청이 내는 파일이 모두 `SHELL_FILES`에 있고 `/`는 없는지 확인한다.
 
 ### 오프라인 저장 (ADR-045)
 

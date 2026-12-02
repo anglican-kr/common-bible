@@ -100,6 +100,8 @@ History API SPA 라우팅에서는 모든 탐색 요청(`/bible/gen/1` 등)에 �
 
 `fonts.gstatic.com`의 파일은 내용으로 주소가 정해지는 불변 URL이라 따로 `FONT_CACHE`에 둔다. 다른 캐시를 갱신해도 지워지지 않아, 릴리스마다 폰트를 다시 받지 않는다.
 
+그 파일들을 적은 스타일시트(`fonts.googleapis.com/css2`)도 `FONT_CACHE`에 둔다(2026-12-02). 사본을 먼저 내고 뒤에서 새로 받아 바꾼다. 주소는 그대로인 채 Google이 새 글꼴 버전(새 파일 주소)을 낼 수 있어, 글꼴 파일처럼 한 번 받은 것을 계속 쓰지 않는다. 뒤에서 받는 요청은 브라우저의 HTTP 캐시를 거쳐(Google이 하루 동안 캐시하게 한다) 대개 내려받지 않는다. 저장하려면 응답을 읽을 수 있어야 하므로 `index.html`이 스타일시트를 `crossorigin`으로 부른다(ADR-007 §5). 전에는 응답을 읽을 수 없어 저장하지 않았고, 앱을 열 때마다 스타일시트를 다시 받았으며(gzip 약 116KB), 오프라인에서는 글꼴 규칙이 없어 저장한 글꼴 파일이 있어도 시스템 글꼴로 보였다.
+
 ### 캐시 식별자 운영
 
 `scripts/release.py`는 `version.json`과 `sw-version.js`를 올리고, 서비스 워커는 그 버전으로 `SHELL_CACHE` 이름을 정한다(ADR-021). 활성화(activate) 단계에서 활성 집합(`SHELL_CACHE`/`DATA_CACHE`/`AUDIO_CACHE`/`FONT_CACHE`)에 없는 캐시는 모두 지운다.
