@@ -1,6 +1,7 @@
 ---
 date: 2026-12-03
 branch: fix/e2e-block-service-workers
+pr: 781
 title: "fix: e2e 컨텍스트는 서비스 워커를 막고 시작"
 ---
 
