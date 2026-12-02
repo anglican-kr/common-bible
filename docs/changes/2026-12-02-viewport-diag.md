@@ -1,4 +1,5 @@
 ---
+pr: 752
 date: 2026-12-02
 branch: feat/viewport-diag
 title: "feat: dev 설정에 화면 진단 정보 복사 단추"
