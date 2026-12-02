@@ -512,9 +512,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 72. `:hover` 규칙 대부분이 `@media (hover: hover)` 밖에 있다 (2026-11-24)
+## 72. `:hover` 규칙 대부분이 `@media (hover: hover)` 밖에 있다 (2026-11-24) — 해소 (2026-12-02)
 
-- §72 → [topics/design-system.md](topics/design-system.md)
+- §72 → [topics/design-system.md](topics/design-system.md). 해소 기록은 그 절에 있다.
 
 ---
 
