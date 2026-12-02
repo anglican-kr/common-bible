@@ -338,3 +338,119 @@ test("syncManifests: removed manifest entry evicts cache entry on second boot", 
   assert.equal(remaining.length, 1);
   assert.ok(remaining[0].endsWith("/data/bible/gen-1.json"));
 });
+
+// ── 16-digit hashes (ADR-021 §2 「해시의 길이」) ─────────────────────────────
+// The data repo cuts the SHA-256 to 16 hex digits. A device's snapshot still
+// holds the 64-digit hashes from before, so a 64-digit hash and the 16-digit
+// one cut from it must read as the same content; otherwise the first boot on
+// the short manifests would evict every cached chapter and mp3.
+
+const LONG_A = "sha256:3a7f903fdb6f5953631a124ca9bc315967c78d42284e8f446a67ba164f806b3c";
+const LONG_B = "sha256:4c69b905b04dac013ffb96e68b320f502db2eedcfacb101e4518f211b2cf16cd";
+const short = (h) => h.slice(0, "sha256:".length + 16);
+
+test("_sameHash: a 64-digit hash and its 16-digit prefix are the same, in both directions", () => {
+  const { ms } = load();
+  assert.equal(ms._sameHash(LONG_A, short(LONG_A)), true);
+  assert.equal(ms._sameHash(short(LONG_A), LONG_A), true);
+});
+
+test("_sameHash: a 16-digit hash that is not the prefix differs", () => {
+  const { ms } = load();
+  assert.equal(ms._sameHash(LONG_A, short(LONG_B)), false);
+  // Same first 15 digits, last one differs.
+  const near = short(LONG_A).slice(0, -1) + (LONG_A.at(22) === "0" ? "1" : "0");
+  assert.equal(ms._sameHash(LONG_A, near), false);
+});
+
+test("_sameHash: two 16-digit hashes compare as equal strings", () => {
+  const { ms } = load();
+  assert.equal(ms._sameHash(short(LONG_A), short(LONG_A)), true);
+  assert.equal(ms._sameHash(short(LONG_A), short(LONG_B)), false);
+});
+
+test("_sameHash: a prefix shorter than 16 digits does not vouch for the content", () => {
+  const { ms } = load();
+  const fifteen = LONG_A.slice(0, "sha256:".length + 15);
+  assert.equal(ms._sameHash(LONG_A, fifteen), false);
+  assert.equal(ms._sameHash(fifteen, LONG_A), false);
+  assert.equal(ms._sameHash("sha256:3a7f", LONG_A), false);
+});
+
+test("_sameHash: another scheme, missing scheme, uppercase or non-hex values differ unless identical", () => {
+  const { ms } = load();
+  const hex = LONG_A.slice("sha256:".length);
+  assert.equal(ms._sameHash(`sha512:${hex}`, short(LONG_A)), false);
+  assert.equal(ms._sameHash(hex, short(LONG_A)), false);
+  assert.equal(ms._sameHash(LONG_A.toUpperCase(), short(LONG_A)), false);
+  assert.equal(ms._sameHash(`${short(LONG_A)}zz`, LONG_A), false);
+  assert.equal(ms._sameHash(undefined, short(LONG_A)), false);
+  assert.equal(ms._sameHash(42, 42), true, "identical values stay equal, as before");
+});
+
+test("_staleKeys: long snapshot against short manifest marks only the changed entry", () => {
+  const { ms } = load();
+  const prev = manifest({ "bible/gen-1.json": LONG_A, "bible/gen-2.json": LONG_B, "bible/gen-3.json": LONG_A });
+  const cur = manifest({
+    "bible/gen-1.json": short(LONG_A),
+    "bible/gen-2.json": short(LONG_A), // content changed
+    // gen-3 removed
+  });
+  assert.deepEqual([...ms._staleKeys(cur, prev)].sort(), ["bible/gen-2.json", "bible/gen-3.json"]);
+});
+
+test("_staleKeys: a mixed manifest (some long, some short) against either snapshot", () => {
+  const { ms } = load();
+  const mixed = manifest({ "bible/gen-1.json": LONG_A, "bible/gen-2.json": short(LONG_B) });
+  assert.equal(ms._staleKeys(mixed, manifest({ "bible/gen-1.json": short(LONG_A), "bible/gen-2.json": LONG_B })).size, 0);
+  assert.equal(ms._staleKeys(mixed, manifest({ "bible/gen-1.json": LONG_A, "bible/gen-2.json": short(LONG_B) })).size, 0);
+  // A short snapshot meeting the long manifests again (data rollback) is no change either.
+  assert.equal(ms._staleKeys(manifest({ "bible/gen-1.json": LONG_A }), manifest({ "bible/gen-1.json": short(LONG_A) })).size, 0);
+});
+
+/** The snapshot syncManifests stored under `key`, read through the same fake IndexedDB. */
+function readSnapshot(fakeIDB, key) {
+  return new Promise((resolve, reject) => {
+    const req = fakeIDB.open("bible-manifest-sync", 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const get = req.result.transaction("snapshots", "readonly").objectStore("snapshots").get(key);
+      get.onsuccess = () => resolve(get.result);
+      get.onerror = () => reject(get.error);
+    };
+  });
+}
+
+test("syncManifests: switching from 64-digit to 16-digit manifests evicts nothing, then only what changed", async () => {
+  const keys = ["bible/gen-1.json", "bible/gen-2.json", "lectionary/sanctoral.json"];
+  const audioKeys = ["audio/gen-1.mp3", "audio/gen-2.mp3"];
+  const longBible = manifest(Object.fromEntries(keys.map((k, i) => [k, i % 2 ? LONG_B : LONG_A])));
+  const longAudio = manifest(Object.fromEntries(audioKeys.map((k, i) => [k, i % 2 ? LONG_B : LONG_A])));
+  const shorten = (m) => manifest(Object.fromEntries(Object.entries(m.entries).map(([k, h]) => [k, short(h)])));
+  let current = { bible: longBible, audio: longAudio };
+  const fetchStub = async (url) => {
+    const u = typeof url === "string" ? url : url.url;
+    return { ok: true, json: async () => (u.includes("audio") ? current.audio : current.bible) };
+  };
+  const { ms, fakeCaches, fakeIDB } = load({ fetchStub });
+  const dataCache = await fakeCaches.open("data");
+  for (const k of keys) await dataCache.put({ url: `https://example.test/data/${k}` });
+  const audioCache = await fakeCaches.open("audio");
+  for (const k of audioKeys) await audioCache.put({ url: `https://example.test/data/${k}` });
+
+  await ms.syncManifests(); // boot on today's 64-digit manifests: snapshot is long
+
+  current = { bible: shorten(longBible), audio: shorten(longAudio) };
+  await ms.syncManifests(); // first boot on the 16-digit manifests
+  assert.equal(fakeCaches._store.get("data").size, keys.length, "no chapter evicted");
+  assert.equal(fakeCaches._store.get("audio").size, audioKeys.length, "no mp3 evicted");
+  assert.equal((await readSnapshot(fakeIDB, "bible")).entries["bible/gen-1.json"], short(LONG_A),
+               "the snapshot now holds the 16-digit hashes");
+
+  // One chapter's content changes under the 16-digit manifests.
+  current = { bible: manifest({ ...current.bible.entries, "bible/gen-2.json": short(LONG_A) }), audio: current.audio };
+  await ms.syncManifests();
+  const remaining = Array.from(fakeCaches._store.get("data").keys()).map((u) => u.replace("https://example.test/data/", ""));
+  assert.deepEqual(remaining.sort(), ["bible/gen-1.json", "lectionary/sanctoral.json"]);
+  assert.equal(fakeCaches._store.get("audio").size, audioKeys.length);
+});

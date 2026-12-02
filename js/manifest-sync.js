@@ -100,11 +100,42 @@ window.manifestSync = (() => {
     }
   }
 
+  // A content hash is "<scheme>:<lowercase hex>". The data repo writes 16 hex
+  // digits of the SHA-256 (ADR-021 §2 「해시의 길이」); manifests before that
+  // carried all 64. A device's snapshot can hold either length, so the two are
+  // compared by prefix: equal when the shorter one is long enough to identify
+  // the content and the longer one starts with it.
+  const HASH_RE = /^(sha256):([0-9a-f]+)$/;
+  const MIN_HASH_HEX = 16;
+
+  /**
+   * Do two manifest hashes name the same content? Equal strings always do (as
+   * before). Otherwise both must be `sha256:` hashes of lowercase hex, the
+   * shorter at least MIN_HASH_HEX digits, and the longer must start with it.
+   * Anything else — another scheme, malformed values, a prefix shorter than
+   * MIN_HASH_HEX — counts as different, so a doubtful value evicts the cached
+   * copy rather than keeping stale content.
+   * @param {unknown} a
+   * @param {unknown} b
+   * @returns {boolean}
+   */
+  function _sameHash(a, b) {
+    if (a === b) return true;
+    if (typeof a !== "string" || typeof b !== "string") return false;
+    const ma = HASH_RE.exec(a);
+    const mb = HASH_RE.exec(b);
+    if (!ma || !mb || ma[1] !== mb[1]) return false;
+    const [shorter, longer] = ma[2].length <= mb[2].length ? [ma[2], mb[2]] : [mb[2], ma[2]];
+    return shorter.length >= MIN_HASH_HEX && longer.startsWith(shorter);
+  }
+
   /**
    * Diff current vs previous manifest. Returns the manifest keys whose
    * hash should cause the corresponding cache entry to be evicted:
    *  - removed from current (file deleted)
-   *  - hash changed between previous and current (content changed)
+   *  - hash changed between previous and current (content changed; a
+   *    16-digit hash and the 64-digit one it was cut from are the same, see
+   *    _sameHash)
    *
    * Entries present in current but absent from previous are NOT invalidated:
    * the cached entry could have been written before the manifest existed
@@ -122,7 +153,7 @@ window.manifestSync = (() => {
       const newHash = current.entries[key];
       if (newHash === undefined) {
         stale.add(key);
-      } else if (newHash !== oldHash) {
+      } else if (!_sameHash(newHash, oldHash)) {
         stale.add(key);
       }
     }
@@ -191,6 +222,7 @@ window.manifestSync = (() => {
   return {
     syncManifests,
     // Internals exposed for unit tests; not part of the public surface.
+    _sameHash,
     _staleKeys,
     _urlToManifestKey,
   };
