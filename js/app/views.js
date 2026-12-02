@@ -1566,8 +1566,9 @@ function appendVerses(article, verses, opts = {}) {
     }
 
     // Search highlight: a match can run across this verse's pieces (a `<cite>` splits
-    // a verse; each line of a poem is a piece), so they are searched together.
-    if (hlQuery) window.highlightTextNodes(verseTextNodes, hlQuery);
+    // a verse; each line of a poem is a piece), so they are searched together. The highlighter is the search module's,
+    // which routing.js loads with a ?hl= chapter (ADR-067 §1); if it could not, the chapter is drawn unmarked.
+    if (hlQuery) window.highlightTextNodes?.(verseTextNodes, hlQuery);
 
     prevVerseEndType = segs[segs.length - 1]?.type;
     isFirst = false;
@@ -2232,6 +2233,18 @@ function renderSearchFailure(title, target) {
   commitFailure(title, { ...SEARCH_FAILURE_TEXT, action: buildReloadButton(), target });
 }
 
+/**
+ * 검색 모듈(`search.js`)을 받지 못했을 때의 검색 화면 실패를 그린다(ADR-067 §3). 그 모듈이 그리는 머리(휴대폰의 위쪽 입력창, 책 알약)는
+ * 없으므로 제목만 그 화면의 것으로 그리고, 본문은 결과를 받지 못했을 때(`renderSearchFailure`)와 같은 글과 「다시 불러오기」다.
+ * 사용자에게는 같은 일이기 때문이다.
+ * @param {string} title  머리의 제목(「"사랑" 검색」, 검색어가 없으면 「검색」)
+ */
+function renderSearchLoadFailure(title) {
+  setTitle(title);
+  hideAudioBar();
+  commitFailure(title, { ...SEARCH_FAILURE_TEXT, action: buildReloadButton() });
+}
+
 // ── Liturgical view shell (ADR-038) ──
 // 캘린더 탭 · 전례독서 화면의 껍데기 — 이름 · 바깥 상자 · 머리 · 전체 화면 실패. 두 화면의 모듈(calendar.js · lectionary.js)은
 // 처음 갈 때 받고(routing.js), 그 모듈을 받지 못하면 모듈 안의 것을 쓸 수 없으므로 라우터와 두 모듈이 같이 쓰는 것은 부팅
@@ -2339,7 +2352,7 @@ export {
   _verseSelectionUnit, _verseRangeKeys,
   DIVISION_LABELS,
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, renderPrologue,
-  renderLoading, renderBibleFailure,
+  renderLoading, renderBibleFailure, renderSearchLoadFailure,
   appendVerses, appendVersesWithAids, RESPONSORY_MARK,
   LITURGICAL_VIEWS, THIS_MONTH_LABEL, commitLiturgicalTitle, applyTitleCompactness, buildFitText, renderLiturgicalFailure, renderLiturgicalLoadFailure,
   // 전례독서의 성무일과 탭이 그 탭만 받지 못했을 때 같은 부제와 같은 단추를 쓴다(ADR-060 §1)

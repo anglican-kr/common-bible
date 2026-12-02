@@ -408,6 +408,8 @@ window.addEventListener("DOMContentLoaded", () => {
         .catch(() => { /* best-effort */ })
         .finally(() => window.offlineSave?.resume());
       maybeShowInstallNudge();
+      // The desktop header's search field works from the first paint, but its module loads only now (ADR-067 §2).
+      window.preloadSearchField?.();
       if (window.driveSync) window.driveSync.initDriveSync();
       // Last: an in-app browser hands the page to the device browser (ADR-008 §7).
       // Everything above is already under way if the hand-off stalls this document.

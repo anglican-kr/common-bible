@@ -429,7 +429,6 @@
   <script type="module" src="/js/app/storage.js"></script>
   <script type="module" src="/js/app/settings-ui.js"></script>
   <script type="module" src="/js/app/install.js"></script>
-  <script type="module" src="/js/app/search.js"></script>
   <script type="module" src="/js/app/reading-context.js"></script>
   <script type="module" src="/js/app/verse-spec.js"></script>
   <script type="module" src="/js/app/bookmark-core.js"></script>
@@ -454,7 +453,8 @@
   <script type="module" src="/js/app/views.js"></script>
   <!-- ADR-038 §2 「구현」: 캘린더 · 전례독서 · 교회력 엔진(calendar · lectionary · liturgical-engine)은 태그가 없다 —
        routing.js가 그 화면에 처음 갈 때 import()로 불러온다. 태그나 정적 import를 다시 달면 첫 방문의 부팅이
-       셋을 다시 받는다(tests/unit/sw.test.js가 막는다). -->
+       셋을 다시 받는다(tests/unit/sw.test.js가 막는다). 검색(search.js)도 태그가 없다 — routing.js가 그 화면, ?hl= 장,
+       큰 화면의 상단 바 검색 칸에 필요할 때 불러온다(ADR-067). -->
   <script type="module" src="/js/app/routing.js"></script>
   <script type="module" src="/js/app/bookmark-read.js"></script>
   <script type="module" src="/js/app/tabbar.js"></script>

@@ -1723,6 +1723,10 @@ declare global {
     // bookmark.js re-exposes the select-mode entry too (its comment says for e2e; no test reads it today).
     enterBookmarkSelectMode?: () => void;
     syncSearchFields?: () => void;
+    // search.js — marks a ?hl= query in a chapter's verses. Absent until routing.js has loaded the search module (ADR-067).
+    highlightTextNodes?: (nodes: ReadonlyArray<Text>, query: string | null) => void;
+    // routing.js — loads the search module after the first screen where the header search field shows (app.js idle, ADR-067 §2).
+    preloadSearchField?: () => void;
     // search.js — patches the /search URL keeping the rest of its state (the tab-bar pill's clear keeps the book scope).
     navigateSearch?: (patch: { q?: string; page?: number; filterBooks?: string[] }) => void;
     // Bookmark reading view (ADR-035, bookmark-read.js) — resolves to the page title.
@@ -1731,7 +1735,6 @@ declare global {
     // module load; route() in views.js calls them on the mobile branch.
     renderBookmarksView: () => void;
     renderSettingsView: () => void;
-    renderSearchView: (state?: { filterBooks?: string[] }) => Promise<void>;
     applyFontSize?: (size: number | string) => void;
     applyColorScheme?: (scheme: string) => void;
     applyTheme?: (theme: string) => void;
@@ -1756,7 +1759,7 @@ declare global {
   //   announce               → moves with $announce anchor (Phase 8 owner)
   //   openInstallModal       → install.js (Phase 4) — DONE
   //   maybeShowInstallNudge  → install.js (Phase 4) — DONE
-  //   renderSearchResults, renderSearchView → search.js (Phase 5) — DONE
+  //   renderSearchResults, renderSearchView → search.js (Phase 5) — DONE; routing.js imports them since ADR-067
   //   openDriveDisconnectModal → bookmark.js (Phase 6) or stays
   //   clearAllCaches         → settings-ui? or app-main (Phase 8)
   //   parsePath, route, navigate → views.js (Phase 7)
@@ -1824,11 +1827,6 @@ declare global {
   function updateVerseSelectBar(): void;
   function initBookmarkSheetDrag(): void;
   function initBookmarkDrawerResize(): void;
-  function renderSearchResults(query: string, page: number, autoNavigate?: boolean, opts?: { filterBooks?: string[]; group?: "psalter" | "lectionary" | null; book?: string | null }): Promise<void>;
-  function renderSearchView(state?: { filterBooks?: string[] }): Promise<void>;
-  function isMobile(): boolean;
-  function highlightTextNodes(nodes: ReadonlyArray<Text>, query: string | null): void;
-  function consumeSearchAutoNavigate(): boolean;
   function openDriveDisconnectModal(): void;
   function closeDriveDisconnectModal(): void;
   function clearAllCaches(): Promise<void>;

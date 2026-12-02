@@ -8,10 +8,13 @@
 //
 // route() dispatches to view renderers IMPORTED from views.js — the
 // dependency is one-directional (views never call route/navigate/parsePath,
-// verified). Search / bookmark / settings / citations view + overlay functions
+// verified). Bookmark / settings / citations view + overlay functions
 // are reached through the window facade because those modules call route /
 // navigate / parsePath back; that cycle stays on the facade per ADR-034
-// (registry inversion is a later step, PR5b).
+// (registry inversion is a later step, PR5b). The search view's renderers come
+// from the module import() resolves to (loadSearchModule, ADR-067): search.js
+// still calls route / navigate / parsePath through the window, but it loads
+// after this module, so no import cycle forms.
 
 /** @typedef {import("../types.js").BooksData} BooksData */
 /** @typedef {import("../types.js").BookEntry} BookEntry */
@@ -22,7 +25,7 @@ import { loadBooks, loadChapter, loadPrologue } from "./data-fetch.js";
 import { isWellFormedSpec } from "./verse-spec.js";
 import {
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, renderPrologue,
-  renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, renderLiturgicalLoadFailure,
+  renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, renderLiturgicalLoadFailure, renderSearchLoadFailure,
 } from "./views.js";
 // The calendar tab and the lectionary view (ADR-038 §1-§3) are not imported
 // here: route() loads them with import() the first time one of their routes
@@ -41,7 +44,9 @@ import {
 // header control, failure screen) lives in views.js. sw.js still precaches all
 // three for offline, and tests/unit/sw.test.js follows these import() calls.
 
-const { _$, clearNode, chapterLabel, isModifiedClick, focusSpotOf, restoreFocusSpot, barBottom } = window.appHelpers;
+const {
+  _$, clearNode, chapterLabel, isModifiedClick, focusSpotOf, restoreFocusSpot, barBottom, isSmallLayout, LARGE_LAYOUT_QUERY,
+} = window.appHelpers;
 const {
   START_PAGES, loadStartupBehavior, loadStartPage, loadReadingPosition, saveReadingPosition, loadBookOrder,
   loadLectionaryAltShow, loadParish, loadBaptismalSaint, loadOfficeBody, loadOfficeCanticles,
@@ -484,6 +489,52 @@ async function openLazyView(view, load, parsed, isStale) {
   }
 }
 
+// ── The search module (ADR-067 §1, §2) ──
+// js/app/search.js (the search view, the desktop header field's handlers, the ?hl= highlighter) is not a boot tag: the
+// first screen never needs it, and it was the largest module the boot evaluated. It loads on the first /search that
+// draws the search view, on a chapter address with ?hl=, and — where the header field shows (the large layout) — after
+// the first screen (app.js idle → preloadSearchField), when that field takes focus, or when the layout grows into it.
+// Like loadedViews above, the module is kept once loaded so a later search renders without awaiting import() again
+// (pitfalls §33), and a failure is not kept so the next visit tries again.
+/** @typedef {typeof import("./search.js")} SearchModule */
+/** @type {SearchModule | null} */
+let searchModule = null;
+
+/** @returns {Promise<SearchModule | null>} the module, or null when it could not be loaded */
+async function loadSearchModule() {
+  if (searchModule) return searchModule;
+  const mod = await loadViewModule(() => import("./search.js"));
+  if (mod) searchModule = mod;
+  return mod;
+}
+
+/** Loads the search module after the first screen when the header search field shows (app.js idle). */
+function preloadSearchField() {
+  if (!isSmallLayout()) void loadSearchModule();
+}
+
+// The header field takes focus before its module is in: load it now. A search confirmed before the module's own
+// handler exists (search.js sets `window.commitTopSearch` as it runs) is kept and run once the module is in — after its
+// `in:<alias>` table, so a typed `in:요한` still becomes a chosen book; if the module cannot be loaded, the search
+// address opens and shows the search view's failure screen.
+$searchBar.addEventListener("focusin", () => { void loadSearchModule(); });
+$searchInput.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || window.commitTopSearch) return;
+  e.preventDefault();
+  const typed = $searchInput.value;
+  void loadSearchModule().then(async (mod) => {
+    if (!mod) {
+      if (typed.trim()) navigate(`/search?q=${encodeURIComponent(typed.trim())}`);
+      return;
+    }
+    await mod.ensureAliasMap().catch(() => {});
+    mod.commitTopSearch(typed);
+  });
+});
+if (typeof window.matchMedia === "function") {
+  window.matchMedia(LARGE_LAYOUT_QUERY).addEventListener("change", (e) => { if (e.matches) void loadSearchModule(); });
+}
+
 /**
  * 앱을 새로 여는 탐색인가 — 새로고침과 뒤로 가기로 다시 불러온 페이지는 아니다. 그때는 보던 화면에 머문다(사용자 결정 2026-11-06, ADR-041 §2).
  * 자동 새로고침(서비스 워커 교체)과 당겨서 새로고침도 `reload`로 온다.
@@ -597,7 +648,7 @@ async function route(opts) {
 
   // Sync the desktop header search input with the current route. On mobile the
   // header bar is hidden and /search renders its own in-page input, so skip it.
-  if (view === "search" && !isMobile()) {
+  if (view === "search" && !isSmallLayout()) {
     $searchInput.value = parsed.query ?? "";
     $searchClear.hidden = !parsed.query;
     $searchBar.dataset.clearHidden = String(!parsed.query);
@@ -617,15 +668,32 @@ async function route(opts) {
   let book = null;
   try {
     if (view === "search") {
-      if (parsed.query) {
-        const autoNav = consumeSearchAutoNavigate();
+      // A query, or the empty view (the small layout, or chosen books), is drawn by the search module (ADR-067 §1). Until
+      // it is in, the screen being left stays — as it does while the view awaits the book names. A module that cannot
+      // be loaded gets the search view's failure screen with 「다시 불러오기」.
+      const drawsSearchView = !!parsed.query || isSmallLayout() || parsed.filterBooks.length > 0;
+      const search = drawsSearchView ? searchModule ?? await loadSearchModule() : null;
+      if (isStale()) return;
+      if (drawsSearchView && !search) {
+        const title = parsed.query ? `"${parsed.query}" 검색` : "검색";
+        renderSearchLoadFailure(title);
+        dismissLaunchScreen();
+        updatePageMeta({
+          title,
+          description: parsed.query ? `공동번역성서에서 "${parsed.query}" 검색 결과` : "공동번역성서 검색",
+        });
+        if (pageView) trackPageView();
+        return;
+      }
+      if (parsed.query && search) {
+        const autoNav = search.consumeSearchAutoNavigate();
         // ADR-031: search 탭의 마지막 경로를 미리 기록한다. verse-ref 검색이면
         // renderSearchResults 가 챕터로 auto-nav(replaceState+route 재진입)하며 바깥
         // onRouteEnd가 _routeSeq 검사로 건너뛰어, 안 하면 lastPathForTab.search가
         // 이전 검색에 머문다. 복원 시엔 autoNavigate=false 라 refMatch 가 클릭 카드로
         // 떠 바운스 없이 마지막 검색이 그대로 복원된다.
         window.tabHistory?.recordPath(location.pathname + location.search);
-        await renderSearchResults(parsed.query, parsed.page, autoNav, {
+        await search.renderSearchResults(parsed.query, parsed.page, autoNav, {
           filterBooks: parsed.filterBooks, group: parsed.group, book: parsed.book,
         });
         // renderSearchResults 가 verse-ref auto-nav 으로 inner route() 를 호출했으면
@@ -637,13 +705,13 @@ async function route(opts) {
           title: `"${parsed.query}" 검색${parsed.page > 1 && parsed.group !== "lectionary" ? `, ${parsed.page}쪽` : ""}`,
           description: `공동번역성서에서 "${parsed.query}" 검색 결과`,
         });
-      } else if (isMobile() || parsed.filterBooks.length) {
+      } else if (search) {
         // Empty-query /search: recent searches + the book-filter bar (ADR-033).
         // Mobile always shows this full-screen view. Desktop normally falls back
         // to the book list, but when the URL carries an active filter (in=)
         // we render the search view so the scope is visible/removable instead of
         // silently applied by a later header search (ADR-033, Bugbot).
-        await renderSearchView({ filterBooks: parsed.filterBooks });
+        await search.renderSearchView({ filterBooks: parsed.filterBooks });
         // renderSearchView 가 ensureBookMap await 중 _routeSeq 변경으로 일찍 빠져나갔거나
         // 그 사이 다른 뷰로 이동했으면 "검색" 제목·분석을 덮어쓰지 않는다 (ADR-033, Bugbot).
         if (isStale()) return;
@@ -665,7 +733,7 @@ async function route(opts) {
     // fall back to the least-surprising behavior: open the existing overlay
     // over the book list so a deep-link / resize-down never dead-ends.
     if (view === "bookmarks") {
-      if (isMobile()) {
+      if (isSmallLayout()) {
         // Ensure the books cache is populated so bookmark refs resolve to the
         // Korean short name (창세) instead of falling back to the raw id (gen).
         await loadBooks();
@@ -729,7 +797,7 @@ async function route(opts) {
     }
 
     if (view === "settings") {
-      if (isMobile()) {
+      if (isSmallLayout()) {
         window.renderSettingsView();
         dismissLaunchScreen();
         updatePageMeta({ title: "설정", description: "공동번역성서 설정" });
@@ -852,7 +920,12 @@ async function route(opts) {
 
     if (view === "chapter") {
       const { chapter } = parsed;   // checked above — a whole number within the book
-      const data = await loadChapter(bookId, chapter);
+      // A chapter opened from a search result marks the query (?hl=) with the search module's highlighter (ADR-067 §1):
+      // load it alongside the chapter. Without it the chapter is drawn unmarked.
+      const [data] = await Promise.all([
+        loadChapter(bookId, chapter),
+        parsed.highlightQuery && !searchModule ? loadSearchModule() : null,
+      ]);
       if (isStale()) return;
       const savedPos = loadReadingPosition();
       const autoRestore = isInitialLoad
@@ -990,6 +1063,8 @@ window.parsePath = parsePath;
 window.route = route;
 window.navigate = navigate;
 window.redrawIfSyncedSettingsChanged = redrawIfSyncedSettingsChanged;
+// app.js's idle step after the first screen (ADR-067 §2).
+window.preloadSearchField = preloadSearchField;
 // Monotonic route counter (ADR-031): async view renderers (search.js) read this
 // before awaiting and bail if it changed, so a late completion never overwrites
 // a newer view (ADR-033).

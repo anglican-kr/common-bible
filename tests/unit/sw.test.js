@@ -49,7 +49,8 @@
 //                 in test.yml.
 //   5. Lazy     — whatever a literal import() loads stays out of the boot graph
 //                 (tags + static imports): today the calendar, the lectionary
-//                 view and the liturgical engine (ADR-038 §2). A tag or static
+//                 view and the liturgical engine (ADR-038 §2), and the search
+//                 view (ADR-067). A tag or static
 //                 import coming back keeps the app working, so nothing else
 //                 would notice — the cold first visit's boot would carry them
 //                 again (Slow 4G DOMContentLoaded +390 ms, measured 2026-10-17).
@@ -220,8 +221,9 @@ test("js/의 import()는 모두 지정자가 글자 그대로다 — 오프라�
 test("import()로 불러오는 모듈은 부팅 그래프(태그 + 정적 import) 밖에 있다", () => {
   assert.ok(BOOT_GRAPH.staticEdges > 0, "정적 import 간선을 하나도 못 찾았다 — 파서가 깨졌을 가능성");
   const targets = dynamicTargets();
-  // 닻 — routing.js의 import()를 파서가 읽었는지. 이것이 없으면 아래 규칙은 아무것도 보지 않고 통과한다.
-  for (const view of ["/js/app/calendar.js", "/js/app/lectionary.js"]) {
+  // 닻 — routing.js의 import()를 파서가 읽었는지. 이것이 없으면 아래 규칙은 아무것도 보지 않고 통과한다. 검색(search.js)도
+  // 첫 화면에 필요할 때 불러온다(ADR-067) — 태그가 다시 생기면 아래 규칙이 막는다.
+  for (const view of ["/js/app/calendar.js", "/js/app/lectionary.js", "/js/app/search.js"]) {
     assert.ok(targets.has(view), `${view}가 import() 대상에 없다 — routing.js의 import()를 파서가 못 읽었다`);
   }
   assert.deepEqual([...targets].filter((t) => BOOT_GRAPH.reachable.has(t)), [],

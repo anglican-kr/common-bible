@@ -3502,7 +3502,8 @@ function commitTopSearch(rawQuery, opts = {}) {
   }
   // Absorb typed/example `in:<alias>` operators into the chosen books (pills) so the
   // operator doesn't linger as raw text in the field (token UI). The alias map
-  // is preloaded at boot (ensureAliasMap kick at module init), so this stays
+  // is preloaded when this module runs (ensureAliasMap kick at module init; a
+  // search confirmed before that waits for it in routing.js), so this stays
   // SYNCHRONOUS — no await, hence no stale/race surface to guard (the async
   // version needed routeSeq guards for each edge). If the map isn't ready yet
   // (cold start) or an alias is unknown, the in: token simply stays in `q` and
@@ -3574,6 +3575,13 @@ $searchInput.addEventListener("input", () => {
   $searchClear.hidden = !has;
   $searchBar.dataset.clearHidden = String(!has);
 });
+
+// Text typed into the header field before this module was in (it loads after the first screen, ADR-067 §2) shows its
+// clear button now, as the input handler above would have.
+if ($searchInput.value.trim()) {
+  $searchClear.hidden = false;
+  $searchBar.dataset.clearHidden = "false";
+}
 
 $searchClear.addEventListener("click", () => {
   $searchInput.value = "";
@@ -3973,13 +3981,12 @@ function consumeSearchAutoNavigate() {
 }
 // ── END AUTO_NAVIGATE ──
 
-// Window facade for legacy app.js callers (route handler invokes
-// renderSearchResults / renderSearchView / isMobile / consumeSearchAutoNavigate,
-// chapter renderer calls highlightTextNodes for ?hl= highlighting).
+// This module is not a boot tag: routing.js loads it with import() and calls the view renderers through the module it
+// gets back (ADR-067 §1). The window names below are for callers that run whether or not it is in, so each of them
+// calls with `?.`: route() refreshes the header field's tokens, the chapter view marks ?hl=, and routing.js's header-field
+// stand-in sees from `commitTopSearch` that this module's own Enter handler is in place.
 // 검색 입력 칸이 검색을 커밋할 때 쓴다(상단 바, 휴대폰의 위쪽 입력창).
 window.commitTopSearch = commitTopSearch;
-window.renderSearchResults = renderSearchResults;
-window.renderSearchView = renderSearchView;
 // Refresh in-field search tokens (book scope) from the URL —
 // called by route() (ADR-033 개정 B).
 window.syncSearchFields = syncSearchFields;
@@ -3987,11 +3994,9 @@ window.syncSearchFields = syncSearchFields;
 // clear and the book sheet use it to drop the query while KEEPING the book
 // scope (ADR-033 개정 B, Bugbot).
 window.navigateSearch = navigateSearch;
-window.isMobile = isMobile;
 window.highlightTextNodes = highlightTextNodes;
-window.consumeSearchAutoNavigate = consumeSearchAutoNavigate;
 
 export {
-  renderSearchResults, renderSearchView,
+  renderSearchResults, renderSearchView, commitTopSearch, ensureAliasMap,
   isMobile, highlightTextNodes, consumeSearchAutoNavigate,
 };
