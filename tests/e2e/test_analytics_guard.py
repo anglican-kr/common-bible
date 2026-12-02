@@ -10,6 +10,9 @@
       keeps queueing its page views without the tag
   - `guard_analytics` (the stand-in other browsers use) answers in place of Google, and a route a test adds
       later wins over it
+  - contexts block service workers unless a test allows them: a worker's requests skip `route`, so outside
+      Chromium they would skip `guard_analytics` too (known-issues §97), and a worker that takes over reloads the
+      screen in the middle of a test
 """
 
 import fnmatch
@@ -99,8 +102,8 @@ def test_guard_covers_every_analytics_address_the_csp_allows():
 @pytest.mark.parametrize("url", PROBES)
 def test_request_to_an_analytics_address_fails_before_leaving_the_browser(browser, url):
     """Chromium은 막는 주소의 이름을 풀지 못한다. 아무 `route`도 없는 컨텍스트에서 보낸 요청이 대답 없이 바로 실패한다.
-    서비스 워커가 보내는 요청도 같은 이름 풀이를 거친다. 워커가 화면을 넘겨받은 경우는 여기서 보지 못한다. 기본 설정의 로컬 서버에서는
-    워커가 설치를 끝내지 못한다(known-issues §80)."""
+    서비스 워커가 보내는 요청도 같은 이름 풀이를 거친다. 워커가 화면을 넘겨받은 경우는 여기서 보지 못한다. 컨텍스트는 워커를 막는다
+    (`conftest.py`의 `browser`)."""
     ctx = browser.new_context()
     page = ctx.new_page()
     try:
@@ -280,5 +283,30 @@ def test_guard_answers_in_place_of_analytics_and_yields_to_a_later_route(browser
         page.reload()
         wait_app_ready(page)
         page.wait_for_function("() => window.__ownTag === true")
+    finally:
+        ctx.close()
+
+
+# 워커가 화면을 넘겨받았는지. 넘겨받으면 앱이 화면을 다시 부르므로(`controllerchange`) 그 뒤의 화면에서 본다.
+SW_CONTROLLER = "() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)"
+
+
+@pytest.mark.parametrize("asked", [{}, {"service_workers": "allow"}], ids=["default", "allow"])
+def test_contexts_block_service_workers_unless_a_test_allows_them(browser, asked):
+    """`browser.new_context`가 만드는 컨텍스트는 따로 정하지 않으면 서비스 워커를 막는다(`conftest.py`의 `browser`). 워커가 보내는
+    요청은 `route`를 거치지 않고, 워커가 화면을 넘겨받으면 앱이 시험 도중에 화면을 다시 부른다. `service_workers="allow"`를 넘긴
+    시험에서는 워커가 설치를 마치고 화면을 넘겨받는다(known-issues §80을 고친 뒤). 이것이 이 시험이 막는 값을 보는지 확인한다."""
+    ctx = browser.new_context(**asked)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/")
+        wait_app_ready(page)
+        if asked:
+            page.wait_for_function(SW_CONTROLLER, timeout=30_000)
+        else:
+            page.wait_for_timeout(5_000)   # 허용하면 2초 안팎에 넘겨받는다
+            assert page.evaluate(SW_CONTROLLER) is False
+            assert page.evaluate("async () => (await navigator.serviceWorker.getRegistrations()).length") == 0
     finally:
         ctx.close()

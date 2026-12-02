@@ -45,8 +45,8 @@ def _fmt(violations: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _open(browser, path="", *, block_sw=False):
-    ctx = browser.new_context(service_workers="block" if block_sw else None)
+def _open(browser, path=""):
+    ctx = browser.new_context()   # 서비스 워커는 conftest의 기본값대로 막는다
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     url = f"{BASE}/{path}".rstrip("/") or BASE

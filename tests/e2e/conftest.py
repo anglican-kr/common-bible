@@ -145,11 +145,12 @@ def style_in_state(cdp, expression, prop, state="hover"):
 # 아래 두 장치가 e2e의 요청이 구글에 가지 않게 한다. 태그가 없어도 앱은 그대로 돈다. 방문 기록은 `gtag-init.js`의 대기열(`dataLayer`)에 쌓인다.
 #  - Chromium: 태그와 그 요청이 가는 주소의 이름을 풀지 못하게 한다(`browser_type_launch_args`). 서비스 워커가 보내는 요청까지
 #    막힌다. 이 앱의 워커는 넘겨받은 화면의 GET 요청을 모두 제가 받아 보내는데, Playwright의 `route`는 워커가 보낸 요청을 잡지
-#    못한다. 기본 설정의 로컬 서버에서는 워커가 설치를 끝내지 못해 화면을 넘겨받지 않지만(known-issues §80), 서버를 `--cache`로
-#    띄우면 넘겨받는다. 프록시를 거치는 요청은 프록시가 이름을 풀어 이 규칙이 적용되지 않는다. 그래서 환경 변수로 프록시를 정한
+#    못한다. 컨텍스트는 따로 정하지 않으면 워커를 막지만(`browser`), `service_workers="allow"`를 넘긴 시험에서는 워커가 화면을
+#    넘겨받는다(known-issues §80을 고친 2026-12-02부터는 기본 설정의 로컬 서버에서도). 프록시를 거치는 요청은 프록시가 이름을 풀어 이 규칙이 적용되지 않는다. 그래서 환경 변수로 프록시를 정한
 #    기기에서도 이 주소들은 프록시를 거치지 않게 한다(`no_proxy`).
 #  - 다른 브라우저: 이름 풀이를 바꿀 수 없어, 컨텍스트마다 `guard_analytics`로 대신 대답한다(`browser`). 워커가 넘겨받은
-#    화면에서 워커가 보내는 요청은 막지 못한다.
+#    화면에서 워커가 보내는 요청은 막지 못한다. 컨텍스트가 워커를 막는 기본값이 그 길을 닫는다. 워커를 허용한 시험에는 남는다
+#    (known-issues §97).
 #  - 어느 브라우저든 묶음을 시작할 때 한 번, 막는 주소로 보낸 요청이 정말 브라우저를 떠나지 않는지 본다
 #    (`analytics_guard_holds`). 떠나는 기기에서는 묶음을 멈춘다. 운영체제의 프록시 설정이나 자동 설정 파일처럼 위의 장치가
 #    손대지 못하는 경로가 있다.
@@ -260,17 +261,25 @@ def analytics_guard_holds(browser):
 
 @pytest.fixture(scope="session")
 def browser(browser, browser_name):
-    """Chromium이 아니면 `browser.new_context`가 만드는 컨텍스트마다 `guard_analytics`를 실행한다. 시험은 컨텍스트를 이 메서드로
-    직접 만들고(`desktop_context`와 `mobile_context`, pytest-playwright의 `context`도 이 메서드를 호출한다), 페이지를 바로 만드는 곳은 없다."""
-    if browser_name != "chromium":
-        new_context = browser.new_context
+    """`browser.new_context`가 만드는 컨텍스트는 따로 정하지 않으면 서비스 워커를 막는다(`service_workers="block"`). Chromium이
+    아니면 컨텍스트마다 `guard_analytics`도 실행한다. 시험은 컨텍스트를 이 메서드로 직접 만들고(`desktop_context`와
+    `mobile_context`, pytest-playwright의 `context`도 이 메서드를 호출한다), 페이지를 바로 만드는 곳은 없다.
 
-        def guarded_new_context(*args, **kwargs):
-            ctx = new_context(*args, **kwargs)
+    워커를 막는 까닭: known-issues §80을 고친 뒤(2026-12-02) 로컬 서버에서도 워커가 처음 방문에 설치를 마치고 화면을 넘겨받는다.
+    앱은 그때(`controllerchange`) 화면을 다시 불러, 시험 도중에 화면이 새로 고쳐지며 많은 시험이 아무 때나 실패했다. 워커가
+    보내는 요청은 `route`가 잡지 못하므로, 막으면 Chromium이 아닌 브라우저에서 워커를 거쳐 구글로 가는 요청도 생기지 않는다
+    (known-issues §97). 워커가 필요한 시험은 `service_workers="allow"`를 직접 넘긴다. 넘긴 값은 `None`이라도 그대로 둔다."""
+    new_context = browser.new_context
+    guard = browser_name != "chromium"
+
+    def guarded_new_context(*args, **kwargs):
+        kwargs.setdefault("service_workers", "block")
+        ctx = new_context(*args, **kwargs)
+        if guard:
             guard_analytics(ctx)
-            return ctx
+        return ctx
 
-        browser.new_context = guarded_new_context
+    browser.new_context = guarded_new_context
     return browser
 
 
