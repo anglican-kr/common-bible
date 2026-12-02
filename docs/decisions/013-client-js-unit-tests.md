@@ -135,7 +135,7 @@ jobs:
 
 ## 채택 이유 요약
 
-- **0 의존성**: Node에 들어 있는 것만 쓴다. 2026-05-06 당시에는 `package.json` 자체가 없었다(`dependencies`/`devDependencies`를 빈 채로 두는 원칙). 지금 `package.json`의 `devDependencies`에는 타입 검사용 `typescript` 하나뿐이고(ADR-012), 유닛 테스트가 쓰는 패키지는 없다.
+- **0 의존성**: Node에 들어 있는 것만 쓴다. 2026-05-06 당시에는 `package.json` 자체가 없었다(`dependencies`/`devDependencies`를 빈 채로 두는 원칙). 지금 `package.json`의 `devDependencies`는 타입 검사용 `typescript`(ADR-012)와 배포 사본의 주석을 빼는 `terser`, `acorn`(ADR-001 「배포 사본의 주석과 공백」)이다. 앱 코드의 유닛 테스트가 쓰는 패키지는 없다. 그 스크립트의 테스트(`strip_deploy.test.js`)만 스크립트를 거쳐 두 패키지를 쓰므로, CI는 유닛 테스트 전에 `npm ci`를 실행한다.
 - **결과가 늘 같다**: `node:vm` 컨텍스트 안에서 시간을 가상으로 다루고, DOM과 네트워크도 스텁으로 바꿔 떼어 낸다.
 - **빠르다**: PR #42의 30+ 케이스가 200ms 안에 끝났다.
 - **타입 검사와 함께 쓰기 좋다**: ADR-012의 JSDoc 타입을 그대로 가져올 수 있다(`@typedef {import("../../js/types")...}`). 테스트가 도메인 타입을 그대로 쓴다.
