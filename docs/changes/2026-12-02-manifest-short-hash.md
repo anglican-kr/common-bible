@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: feat/manifest-short-hash
+pr: 776
 title: "feat: 16자리 해시의 새 매니페스트 읽기"
 ---
 
