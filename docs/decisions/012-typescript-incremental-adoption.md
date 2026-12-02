@@ -5,7 +5,7 @@
 
 ## 결정
 
-빌드 단계를 두지 않고 TypeScript를 **타입 검사기로만** 쓴다. JSDoc 타입 주석, `js/types.d.ts`, `tsc --noEmit`으로 검사한다. 브라우저는 원본 `.js`를 그대로 받는다.
+빌드 단계를 두지 않고 TypeScript를 **타입 검사기로만** 쓴다. JSDoc 타입 주석, `js/types.d.ts`, `tsc --noEmit`으로 검사한다. 브라우저는 저장소의 `.js`를 받는다(배포 사본은 주석과 공백만 뺀다, ADR-001 「배포 사본의 주석과 공백」).
 
 - **대상은 `js/`의 모든 클라이언트 JS다**(`checkJs: true`). 파일에 지시문이 없어도 검사된다. 검사에서 빼야 하는 파일은 첫 줄을 `// @ts-nocheck`로 명시한다. 지금은 그런 파일이 없다(2026-10-18, 검사 밖이던 22개를 세 묶음으로 모두 들였다). 빼야 할 때는 같은 줄에 이유와 고칠 곳을 적고, 그 오류를 고치는 PR이 그 줄을 지운다.
 - 설정은 둘이다. `tsconfig.json`(DOM, 앱 모듈)과 `tsconfig.worker.json`(WebWorker, 검색 워커)이다. 서비스 워커 `sw.js`는 아직 어느 설정에도 없다(known-issues §7).
@@ -86,7 +86,7 @@ ADR-001은 "프레임워크 없는 Vanilla JS"를 선언했고, ADR-005, 010, 01
 ### 컴파일러 옵션
 
 - `allowJs: true`와 `checkJs: true`: `js/`의 모든 파일을 검사한다. 빼는 파일은 첫 줄에 `// @ts-nocheck`를 둔다
-- `noEmit: true`: 산출물이 없다. 브라우저는 원본 `.js`를 그대로 불러온다
+- `noEmit: true`: 산출물이 없다. 브라우저는 저장소의 `.js`를 불러온다(배포 사본은 주석과 공백만 뺀다)
 - `strict: true`, `noImplicitAny`, `strictNullChecks`: 새 코드는 엄격 모드
 - `skipLibCheck: true`: 외부 타입(특히 `lib.dom.d.ts`와 Web Worker의 충돌) 검사를 건너뛴다
 - `module`과 `moduleResolution`(모듈 경로를 찾는 규칙)은 `"nodenext"`다(2026-11-08). `js/package.json`의 `"type": "module"`과 함께, TypeScript가 `js/`의 `import` 경로를 ES 모듈 규칙으로 찾게 한다. 이 규칙은 상대 경로에 확장자를 꼭 쓰게 한다. 브라우저는 확장자 없는 경로의 파일을 찾지 못하므로, 그 실수를 타입 검사가 잡는다(TS2835). TypeScript 안내서가 번들러 없이 브라우저에서 실행하는 코드에 권하는 조합이다.
@@ -107,11 +107,11 @@ ADR-001은 "프레임워크 없는 Vanilla JS"를 선언했고, ADR-005, 010, 01
 - `npm run typecheck`: `tsc -p tsconfig.json --noEmit`과 `tsc -p tsconfig.worker.json --noEmit`. 오류 0건. CI 「Unit tests」 잡(`.github/workflows/test.yml`)과 로컬 편집 훅이 실행한다.
 - 설정이나 네임스페이스 객체의 반환 타입을 바꿀 때는 타입 오류를 일부러 하나 넣어, `npm run typecheck`가 그 파일에서 잡는지 본다.
 - 모듈 판정: 브라우저가 모듈로 부르는 파일과 TypeScript가 모듈로 보는 파일이 같은지 유닛 테스트 `tests/unit/tsconfig.test.js`가 CI에서 본다(2026-11-08). 모듈로 부르는 파일에 `import`나 `export`가 없거나, 일반 스크립트에 있거나, 어디서도 부르지 않는 파일이 생기면 실패한다.
-- 브라우저 동작: 바뀌지 않는다(원본 `.js`를 불러오고, JSDoc은 주석이다).
+- 브라우저 동작: 바뀌지 않는다(저장소의 `.js`를 불러오고, JSDoc은 주석이다. 배포 사본에서는 주석과 함께 빠진다).
 - 사각지대: 모듈에서 `import`를 빠뜨려도 그 이름이 전역으로 선언돼 있으면 통과한다. 이것은 로드 스모크와 e2e가 맡는다(`tests/README.md` §2, ADR-019).
 ## 채택 이유 요약
 
-- **빌드 파이프라인을 바꾸지 않는다**: ADR-001의 SPA 아키텍처를 해치지 않는다. 서비스 워커 캐시와 배포 파일(zip) 구성도 그대로다.
+- **빌드 파이프라인을 바꾸지 않는다**: ADR-001의 SPA 아키텍처를 해치지 않는다. 서비스 워커 캐시와 배포 파일(zip) 구성도 그대로다. 타입 검사는 배포 사본의 처리와 상관없다.
 - **조금씩 들일 수 있다**: 오류가 남은 파일은 `// @ts-nocheck` 한 줄로 빼 두고 묶음별 PR로 들인다. 도입하는 동안 깨지는 모듈이 없다.
 - **도메인 타입이 한 파일에 있다**: GIS 응답, MTimed 감싸개, BookmarkFlatRow 같은 핵심 도메인이 한 곳에 모여, ADR-011 데이터 스키마와 코드가 어긋나는 것을 막는다.
 - **유닛 테스트와 함께 쓰기 좋다**: ADR-013의 Node 자체 테스트 러너도 `--test`만으로 `.js`를 그대로 가져온다. TypeScript 빌드 산출물이 없어 테스트와 실행 코드가 같은 파일을 본다.
