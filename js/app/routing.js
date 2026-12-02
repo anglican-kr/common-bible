@@ -329,15 +329,19 @@ function updatePageMeta(opts = {}) {
   document.querySelector('link[rel="canonical"]')?.setAttribute("href", `https://bible.anglican.kr${location.pathname}`);
 }
 
+// The title and address are read now, when the screen has just been drawn, not when the idle callback runs: by then
+// the user may have moved on, and the earlier screen's visit would go out under the next screen's title and address
+// (known-issues §76 — iOS Safari has no requestIdleCallback, so the send waits 200 ms there).
 function trackPageView() {
   if (typeof gtag !== "function") return;
+  const params = {
+    page_title: document.title,
+    page_location: location.href,
+    page_path: location.pathname + location.search,
+  };
   const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
   idle(() => {
-    gtag("event", "page_view", {
-      page_title: document.title,
-      page_location: location.href,
-      page_path: location.pathname + location.search,
-    });
+    gtag("event", "page_view", params);
   });
 }
 

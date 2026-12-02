@@ -20,7 +20,8 @@ Covers:
       (chapter · books.json): the head of the screen, no audio bar, not saved as the reading position
   - page views (known-issues §46), counted by a stand-in for Google's tag: one per screen with the drawn screen's
       title and address — first screen, link, back, forward; the first screen of every route() branch (division,
-      prologue, failure screens, search, bookmarks, settings, bookmark read, calendar list)
+      prologue, failure screens, search, bookmarks, settings, bookmark read, calendar list); a screen left before its
+      page view goes out keeps its own title and address (known-issues §76)
 """
 
 import datetime
@@ -867,5 +868,40 @@ def test_first_screen_sends_one_page_view(browser, path, title, mobile):
     try:
         page.goto(f"{BASE}/{path}")
         assert _sent(page, 1) == [{"title": title, "location": f"{BASE}/{path}"}]
+    finally:
+        ctx.close()
+
+
+# 브라우저가 한가해질 때를 늦춘다. iOS Safari에는 `requestIdleCallback`이 없어 앱이 200ms 뒤에 보낸다(`trackPageView`). 여기서는 더 길게
+# 1초로 두어, 보내기 전에 다음 화면으로 옮기는 경우를 늘 만든다.
+SLOW_IDLE = "window.requestIdleCallback = (cb) => setTimeout(cb, 1000);"
+# 앱이 쌓은 방문 기록 명령의 값. 흉내 낸 태그가 받는 그대로다.
+PAGE_VIEW_PARAMS = ("() => (window.dataLayer || []).filter((a) => a[0] === 'event' && a[1] === 'page_view')"
+                    ".map((a) => ({ ...a[2] }))")
+
+
+def test_page_view_keeps_its_own_screen_when_the_next_screen_comes_before_it_is_sent(browser):
+    """방문은 화면을 다 그린 뒤 한가할 때 보낸다. 보내기 전에 다음 화면으로 옮겨도 앞 화면의 방문은 앞 화면의 제목과 주소다. 제목과 주소를
+    보낼 때 읽으면 두 건이 모두 뒤 화면(「레위기」, `/lev`)으로 나간다(known-issues §76)."""
+    ctx = _page_view_context(browser)
+    ctx.add_init_script(SLOW_IDLE)
+    page = ctx.new_page()
+    try:
+        # `load`까지 기다리면 그사이 앞 화면의 방문이 나갈 수 있다. 제목이 바뀌는 대로 본다
+        page.goto(f"{BASE}/exod", wait_until="commit")
+        page.wait_for_function("() => document.title === '출애굽기 — 공동번역성서'")
+        # 앞 화면의 방문이 아직 나가지 않았을 때(1초 안) 다음 화면으로 옮긴다
+        sent_before = page.evaluate("""() => new Promise((done) => setTimeout(() => {
+          const sent = window.__pageViews.length;
+          window.navigate('/lev');
+          done(sent);
+        }, 100))""")
+        assert sent_before == 0
+        page.wait_for_function("() => document.title === '레위기 — 공동번역성서'")
+        assert _sent(page, 2) == [
+            {"title": "출애굽기 — 공동번역성서", "location": f"{BASE}/exod"},
+            {"title": "레위기 — 공동번역성서", "location": f"{BASE}/lev"},
+        ]
+        assert [p["page_path"] for p in page.evaluate(PAGE_VIEW_PARAMS)] == ["/exod", "/lev"]
     finally:
         ctx.close()
