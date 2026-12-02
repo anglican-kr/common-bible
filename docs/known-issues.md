@@ -434,9 +434,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 59. 캘린더 목록의 뒤로 가기 e2e가 70일 뒤가 달의 첫날인 날 실패한다 (2026-11-23)
+## 59. 캘린더 목록의 뒤로 가기 e2e가 70일 뒤가 달의 첫날인 날 실패한다 (2026-11-23) — 해소 (2026-12-02)
 
-- §59 → [topics/liturgical.md](topics/liturgical.md)
+- §59 → [topics/liturgical.md](topics/liturgical.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -548,9 +548,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 78. 캘린더 e2e가 고정해 쓰는 날짜(2026-12-15)에 돌리면 실패한다 (2026-11-24)
+## 78. 캘린더 e2e가 고정해 쓰는 날짜(2026-12-15)에 돌리면 실패한다 (2026-11-24) — 해소 (2026-12-02)
 
-- §78 → [topics/liturgical.md](topics/liturgical.md)
+- §78 → [topics/liturgical.md](topics/liturgical.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -626,9 +626,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 91. 캘린더 e2e 다섯 건이 2026년 12월에 실패한다 (2026-12-01)
+## 91. 캘린더 e2e 다섯 건이 2026년 12월에 실패한다 (2026-12-01) — 해소 (2026-12-02)
 
-- §91 → [topics/liturgical.md](topics/liturgical.md)
+- §91 → [topics/liturgical.md](topics/liturgical.md). 해소 기록은 그 절에 있다.
 
 ---
 
