@@ -78,7 +78,7 @@ def test_weekly_canticles_row_follows_the_office_row(browser):
         switch = lectionary.get_by_role("switch", name="요일별 송가")
         row = lectionary.locator(".settings-toggle-row", has=page.get_by_role("switch", name="요일별 송가"))
         assert switch.is_checked() is False
-        assert row.locator(".settings-toggle-caption").inner_text() == "예식문에 인쇄된 송가"
+        assert row.locator(".settings-toggle-caption").inner_text() == "기본 송가만 사용"
         switch.click()
         assert switch.is_checked() is True
         assert row.locator(".settings-toggle-caption").inner_text() == "요일과 절기에 맞춘 송가"
