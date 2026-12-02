@@ -1,4 +1,5 @@
 ---
+pr: 764
 date: 2026-12-02
 branch: fix/dev-release-link
 title: "fix: dev의 버전 링크를 그 빌드의 릴리스 노트로"
