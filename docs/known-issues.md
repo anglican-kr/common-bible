@@ -242,9 +242,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 27. 제목 헤더의 설정 버튼이 어느 화면 폭에서도 보이지 않는다 (2026-10-23)
+## 27. 제목 헤더의 설정 버튼이 어느 화면 폭에서도 보이지 않는다 (2026-10-23) — 해소 (2026-12-02)
 
-- §27 → [topics/routing.md](topics/routing.md)
+- §27 → [topics/routing.md](topics/routing.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -512,9 +512,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 72. `:hover` 규칙 대부분이 `@media (hover: hover)` 밖에 있다 (2026-11-24)
+## 72. `:hover` 규칙 대부분이 `@media (hover: hover)` 밖에 있다 (2026-11-24) — 해소 (2026-12-02)
 
-- §72 → [topics/design-system.md](topics/design-system.md)
+- §72 → [topics/design-system.md](topics/design-system.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -572,9 +572,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 82. 세로 화면의 오디오 바에서 큰 글자일 때 속도 단추가 화면 밖으로 나간다 (2026-11-24)
+## 82. 세로 화면의 오디오 바에서 큰 글자일 때 속도 단추가 화면 밖으로 나간다 (2026-11-24) — 해소 (2026-12-02)
 
-- §82 → [topics/audio.md](topics/audio.md)
+- §82 → [topics/audio.md](topics/audio.md). 해소 기록은 그 절에 있다.
 
 ---
 

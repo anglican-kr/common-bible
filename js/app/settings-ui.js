@@ -1460,9 +1460,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     document.documentElement.classList.remove("os-ios", "os-android", "os-desktop");
     document.documentElement.classList.add(`os-${os}`);
 
-    // Build a fresh gear-icon trigger button. The same popover is shared by
-    // every trigger (desktop top-row + per-view mobile title-row button), so
-    // we can mint as many of these as needed.
+    // Build the gear-icon button that opens the popover (the desktop top row's
+    // #settings-anchor; on mobile the tab bar's settings tab takes its place).
     function makeGearBtn() {
       const b = el("button", { className: "settings-btn", type: "button", "aria-label": "설정", "aria-expanded": "false" });
       const settingsSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1505,14 +1504,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       }
     }
 
-    // The trigger that last opened the popover — drives positioning so the
-    // popover anchors under whichever button (desktop top-row or mobile
-    // title-row) was actually clicked.
-    /** @type {HTMLElement} */
-    let activeAnchor = btn;
-
     function positionPopover() {
-      const rect = activeAnchor.getBoundingClientRect();
+      const rect = btn.getBoundingClientRect();
       // The gear sits in the top bar, which is moved down while iOS has slid the visible page (known-issues §88). Leave that
       // out here: CSS moves the popover by the same `--vv-shift`, so it keeps following the bar as the shift changes.
       popover.style.top = `${rect.bottom - barShift() + 4}px`;
@@ -1542,13 +1535,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // Exposed so route() + app.js's Escape coordinator can dismiss it (ADR-029/032).
     window.closeSettings = closeSettings;
 
-    // Wire a gear button to the shared popover. Reused for the desktop button
-    // and every per-view mobile title-row button.
+    // Wire the gear button to the popover.
     /** @param {HTMLElement} triggerBtn */
     function wireTrigger(triggerBtn) {
       triggerBtn.addEventListener("click", (e) => {
         if (settingsOverlay.isOpen) { closeSettings(); return; }
-        activeAnchor = triggerBtn;
         rebuild();
         positionPopover();
         settingsOverlay.open();
@@ -1570,16 +1561,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     window.rebuildDriveSyncSection = () => {
       if (!popover.hidden) rebuild();
       _viewRerender?.();
-    };
-
-    // Per-view mobile trigger: the title row is re-rendered on every route, so
-    // views.js mints a fresh one (CSS hides it on desktop, where the
-    // top-row button is used instead). Shares this popover + open/close logic.
-    window.buildSettingsTrigger = () => {
-      const b = makeGearBtn();
-      b.classList.add("title-settings-btn");
-      wireTrigger(b);
-      return b;
     };
 
     wrapper.appendChild(btn);
