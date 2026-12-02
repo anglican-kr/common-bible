@@ -4,7 +4,9 @@ import json
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, emulate_side_safe_areas, emulate_status_bar
+from .conftest import (
+    CLEAR_APP_STORAGE, IPHONE_UA, MARK_READING_PLACE, READING_PROBE_GAP, emulate_side_safe_areas, emulate_status_bar, held_gap,
+)
 
 BASE = "http://localhost:8080"
 
@@ -86,31 +88,6 @@ def test_reading_position_is_the_verse_starting_just_under_the_top_bar(mobile_co
         assert _saved_verse(page) == verse, (inset, _gap_under_bar(page, verse))
 
 
-# 읽는 줄(상단 바 아래쪽에서 20px 아래, routing.js `READING_LINE_BELOW_BAR_PX`)에서 시작한 마지막 요소에 표시를 달고, 그 위쪽과 상단 바 아래쪽의 거리,
-# 높이, 글의 앞머리를 낸다
-MARK_READING_PLACE = """sel => {
-    const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
-    let found = null;
-    for (const n of document.querySelectorAll(sel)) {
-        if (!n.getClientRects().length) continue;
-        if (n.getBoundingClientRect().top > bar + 20) break;
-        found = n;
-    }
-    document.querySelector('[data-reading-probe]')?.removeAttribute('data-reading-probe');
-    found.setAttribute('data-reading-probe', '');
-    return { gap: found.getBoundingClientRect().top - bar, height: found.getBoundingClientRect().height, text: found.textContent.slice(0, 40) };
-}"""
-READING_PROBE_GAP = """() => {
-    const box = document.querySelector('[data-reading-probe]').getBoundingClientRect();
-    return { gap: box.top - document.getElementById('sticky-group').getBoundingClientRect().bottom, height: box.height };
-}"""
-
-
-def _held_gap(before, now):
-    """지켜야 할 거리. 상단 바 밑에서 시작한 요소는 가린 몫을 높이에 대한 비율로 지킨다(routing.js `holdReadingPlace`)."""
-    return before["gap"] * now["height"] / before["height"] if before["gap"] < 0 else before["gap"]
-
-
 def test_font_size_change_keeps_the_verse_under_the_top_bar(mobile_context):
     """장을 읽는 중에 글자 크기만 바뀌어도(다른 기기에서 동기화한 글자 크기, state-machine.js가 `applyFontSize`를 부른다) 상단 바 아래의 절이
     그대로다. 루트 글자 크기가 바뀌면 rem 값의 변화가 스크롤 고정을 꺼서, 고치기 전에는 스크롤 값이 그대로 남아 다른 절이 상단 바 아래에 왔다
@@ -126,7 +103,7 @@ def test_font_size_change_keeps_the_verse_under_the_top_bar(mobile_context):
         page.evaluate("s => window.applyFontSize(s)", size)
         page.wait_for_timeout(300)
         now = page.evaluate(READING_PROBE_GAP)
-        assert abs(now["gap"] - _held_gap(before, now)) <= 2, (size, before, now)
+        assert abs(now["gap"] - held_gap(before, now)) <= 2, (size, before, now)
         assert page.evaluate(MARK_READING_PLACE, "#app .verse[data-vref]")["text"] == before["text"], size   # 읽는 줄의 절이 그 절이다
     # 상단 바 바로 아래에서 시작한 절은 그 거리(px)를 지킨다
     page.evaluate("""() => {

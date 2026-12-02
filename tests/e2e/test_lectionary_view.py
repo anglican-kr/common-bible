@@ -26,7 +26,7 @@ import pytest
 
 from .conftest import (
     CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_FRAMES, SCREEN_UNDER_DIVIDER, SHOW_ALT_READINGS, assert_calendar_folds_over_the_new_screen,
-    emulate_status_bar, open_settings, press_center, pseudo_session, style_in_state,
+    MARK_READING_PLACE, READING_PROBE_GAP, emulate_status_bar, held_gap, open_settings, press_center, pseudo_session, style_in_state,
 )
 
 BASE = "http://localhost:8080"
@@ -2871,29 +2871,6 @@ def test_title_date_says_so_when_the_picker_cannot_load(browser):
         ctx.close()
 
 
-# 읽는 줄(상단 바 아래쪽에서 20px 아래, routing.js `READING_LINE_BELOW_BAR_PX`)에서 시작한 마지막 요소에 표시를 달고, 그 위쪽과 상단 바 아래쪽의 거리,
-# 높이, 글의 앞머리를 낸다
-MARK_READING_PLACE = """sel => {
-    const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
-    let found = null;
-    for (const n of document.querySelectorAll(sel)) {
-        if (!n.getClientRects().length) continue;
-        if (n.getBoundingClientRect().top > bar + 20) break;
-        found = n;
-    }
-    document.querySelector('[data-reading-probe]')?.removeAttribute('data-reading-probe');
-    found.setAttribute('data-reading-probe', '');
-    return { gap: found.getBoundingClientRect().top - bar, height: found.getBoundingClientRect().height, text: found.textContent.slice(0, 40) };
-}"""
-READING_PROBE_GAP = """() => {
-    const box = document.querySelector('[data-reading-probe]').getBoundingClientRect();
-    return { gap: box.top - document.getElementById('sticky-group').getBoundingClientRect().bottom, height: box.height };
-}"""
-
-
-def _held_gap(before, now):
-    """지켜야 할 거리. 상단 바 밑에서 시작한 요소는 가린 몫을 높이에 대한 비율로 지킨다(routing.js `holdReadingPlace`)."""
-    return before["gap"] * now["height"] / before["height"] if before["gap"] < 0 else before["gap"]
 LECTIONARY_PLACES = "#app :is(h2, h3, p, .verse[data-vref])"
 
 
@@ -2911,5 +2888,5 @@ def test_font_size_change_keeps_the_reading_under_the_top_bar(mobile_context):
         page.evaluate("s => window.applyFontSize(s)", size)
         page.wait_for_timeout(300)
         now = page.evaluate(READING_PROBE_GAP)
-        assert abs(now["gap"] - _held_gap(before, now)) <= 2, (size, before, now)
+        assert abs(now["gap"] - held_gap(before, now)) <= 2, (size, before, now)
         assert page.evaluate(MARK_READING_PLACE, LECTIONARY_PLACES)["text"] == before["text"], size   # 읽는 줄의 글이 그 글이다
