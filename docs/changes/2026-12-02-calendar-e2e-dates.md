@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: test/calendar-e2e-dates
+pr: 768
 title: "fix: 캘린더 e2e가 오늘 날짜에 따라 실패하지 않게"
 ---
 
