@@ -1,4 +1,5 @@
 ---
+pr: 761
 date: 2026-12-02
 branch: refactor/remove-title-settings-btn
 title: "refactor: 보이지 않는 제목 줄 설정 단추 코드 삭제"
