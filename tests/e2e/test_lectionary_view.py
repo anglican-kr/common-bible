@@ -2870,3 +2870,46 @@ def test_title_date_says_so_when_the_picker_cannot_load(browser):
     finally:
         ctx.close()
 
+
+# 읽는 줄(상단 바 아래쪽에서 20px 아래, routing.js `READING_LINE_BELOW_BAR_PX`)에서 시작한 마지막 요소에 표시를 달고, 그 위쪽과 상단 바 아래쪽의 거리,
+# 높이, 글의 앞머리를 낸다
+MARK_READING_PLACE = """sel => {
+    const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
+    let found = null;
+    for (const n of document.querySelectorAll(sel)) {
+        if (!n.getClientRects().length) continue;
+        if (n.getBoundingClientRect().top > bar + 20) break;
+        found = n;
+    }
+    document.querySelector('[data-reading-probe]')?.removeAttribute('data-reading-probe');
+    found.setAttribute('data-reading-probe', '');
+    return { gap: found.getBoundingClientRect().top - bar, height: found.getBoundingClientRect().height, text: found.textContent.slice(0, 40) };
+}"""
+READING_PROBE_GAP = """() => {
+    const box = document.querySelector('[data-reading-probe]').getBoundingClientRect();
+    return { gap: box.top - document.getElementById('sticky-group').getBoundingClientRect().bottom, height: box.height };
+}"""
+
+
+def _held_gap(before, now):
+    """지켜야 할 거리. 상단 바 밑에서 시작한 요소는 가린 몫을 높이에 대한 비율로 지킨다(routing.js `holdReadingPlace`)."""
+    return before["gap"] * now["height"] / before["height"] if before["gap"] < 0 else before["gap"]
+LECTIONARY_PLACES = "#app :is(h2, h3, p, .verse[data-vref])"
+
+
+def test_font_size_change_keeps_the_reading_under_the_top_bar(mobile_context):
+    """전례독서를 읽는 중에 글자 크기만 바뀌어도(다른 기기에서 동기화한 글자 크기, state-machine.js가 `applyFontSize`를 부른다) 상단 바 아래의
+    글이 그대로다. 고치기 전에는 스크롤 값이 그대로 남아 다른 절이 상단 바 아래에 왔다(2026-12-02)."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    _open(page, "lectionary/2026-11-17")
+    page.wait_for_timeout(2500)
+    page.evaluate("() => window.scrollTo({ top: 1500, behavior: 'instant' })")
+    page.wait_for_timeout(300)
+    before = page.evaluate(MARK_READING_PLACE, LECTIONARY_PLACES)
+    for size in (24, 16, 22):
+        page.evaluate("s => window.applyFontSize(s)", size)
+        page.wait_for_timeout(300)
+        now = page.evaluate(READING_PROBE_GAP)
+        assert abs(now["gap"] - _held_gap(before, now)) <= 2, (size, before, now)
+        assert page.evaluate(MARK_READING_PLACE, LECTIONARY_PLACES)["text"] == before["text"], size   # 읽는 줄의 글이 그 글이다
