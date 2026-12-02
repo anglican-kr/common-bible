@@ -37,14 +37,14 @@ title: "feat: 앱 업데이트에서 바뀐 셸 파일만 받기"
 
   | 경우 | 받은 파일 | 받은 양(원본, gzip) | 옮긴 항목 |
   | --- | --- | --- | --- |
-  | 처음 설치 | 55 | 1,028,144바이트, 약 319KB | 0 |
-  | 세 파일(`style.css`, `views.js`, `helpers.js`)을 바꾼 업데이트 | 7(바뀐 셋, `version.json`, `sw-version.js`, `books.json`, `search-meta.json`) | 264,555바이트, 약 53KB | 48 |
-  | 목록이 없는 빌드로 업데이트(전의 방식) | 55 | 1,025,943바이트, 약 318KB | 0 |
+  | 처음 설치 | 55 | 1,030,106바이트, 약 320KB | 0 |
+  | 세 파일(`style.css`, `views.js`, `helpers.js`)을 바꾼 업데이트 | 9(바뀐 셋, `index.html`, `privacy.html`, `version.json`, `sw-version.js`, `books.json`, `search-meta.json`) | 321,144바이트, 약 71KB | 46 |
+  | 목록이 없는 빌드로 업데이트(전의 방식) | 55 | 1,027,905바이트, 약 319KB | 0 |
 
-  - 전의 방식은 여기에 매니페스트 2종(gzip 65,289바이트와 56,780바이트)을 더 받았다. 그래서 이 경우의 업데이트는 약 440KB에서 약 53KB로 준다.
+  - 전의 방식은 여기에 매니페스트 2종(gzip 65,289바이트와 56,780바이트)을 더 받았다. 그래서 이 경우의 업데이트는 약 440KB에서 약 71KB로 준다. 표는 리뷰 반영(문서 둘을 늘 받기) 뒤에 다시 잰 값이다. 그 전에는 7개, 약 53KB, 48개를 옮겼다.
   - 두 업데이트 모두 새 셸 캐시의 55개가 빌드의 바이트와 같았고 머리글도 그 바이트의 해시였다. 업데이트 알림처럼 `SKIP_WAITING`을 보내 다시 연 뒤 캐시는 새 셸 캐시와 `manifests`, `data`, `audio`, `fonts`였고, 매니페스트 캐시에 두 매니페스트가 있었다.
-  - localhost는 dev 호스트라 실행 중에 셸 파일을 네트워크에서 받아 넣는다. 그 뒤의 업데이트도 48개를 옮겨, 실행 중의 저장이 해시를 다는 것을 확인했다.
-  - 플래그(`--disable-features=ThrottleInstallingServiceWorker`) 없이 같은 결과였다. 같은 조건에서 dev의 `sw.js`는 요청 3개에서 60초 넘게 멈췄고(known-issues §80 재현), 이 브랜치는 1.2초에 설치를 마쳤다.
+  - localhost는 dev 호스트라 실행 중에 셸 파일을 네트워크에서 받아 넣는다. 그 뒤의 업데이트도 46개를 옮겨, 실행 중의 저장이 해시를 다는 것을 확인했다.
+  - 플래그(`--disable-features=ThrottleInstallingServiceWorker`) 없이 같은 결과였다. 같은 조건에서 dev의 `sw.js`는 요청 3개에서 60초 넘게 멈췄고(known-issues §80 재현), 이 브랜치는 1.2-1.4초에 설치를 마쳤다.
 - e2e: `tests/e2e/test_audio.py`와 `test_update_toast.py` 30건 통과(작업 폴더 서버, 포트 8090). 실제 아이폰은 보지 않았다(주제 문서 「남은 일」).
 
 ## 배포 순서
@@ -55,10 +55,21 @@ title: "feat: 앱 업데이트에서 바뀐 셸 파일만 받기"
 
 ## 갱신한 문서
 
-- `docs/decisions/021-pwa-versioning-content-hash.md`: §2 매니페스트의 사본을 두는 캐시, §5 바뀐 파일만 받기, 상태 줄, 「검토한 대안」 7개
+- `docs/decisions/021-pwa-versioning-content-hash.md`: §2 매니페스트의 사본을 두는 캐시, §5 바뀐 파일만 받기, 상태 줄, 「검토한 대안」 8개(문서를 늘 받기는 리뷰 반영)
+- `docs/decisions/016-audio-cache-lru.md`: 오디오 목록의 사본을 읽는 곳
 - `docs/decisions/052-build-ids-and-prereleases.md`: §1 `sw-version.js` 사본의 해시 목록
 - `docs/decisions/001-spa-architecture.md`: 「배포 사본의 주석과 공백」의 `sw-version.js`
 - `docs/topics/cache-release.md`: 「바뀐 셸 파일만 받기」, 함정 §7의 표와 체크리스트, 남은 일(첫 dev 배포 확인, §6.1의 화면 없는 Chromium 설치)
 - `docs/topics/platform.md`, `docs/known-issues.md`: §80 해소
 - `docs/architecture.md`: 오프라인 우선, 캐시 전략 표, 캐시 이름 다섯, 업데이트, 영속 데이터 표, 배포 빌드
 - `tests/README.md`: `sw.test.js`, `shell_revisions.test.js`
+
+## 리뷰 반영
+
+1회차(코디네이터 리뷰, 2026-12-02)
+
+- **흔들리는 유닛 시험**: 실행 중의 저장(`putShell`, 본문의 SHA-256 계산 포함)은 워커가 기다리지 않는데, 시험 둘이 20ms를 고정해 기다려 전체 실행에서 가끔 머리글이 아직 없었다. 고정 대기를 없애고 머리글이 나타날 때까지 짧게 확인하는 `eventually`(1초 상한)로 바꿨다. 다른 고정 대기는 없었다. 덮어쓴 항목을 보이려고 쓰던 `index.html`은 아래 결정으로 늘 받게 되어 `style.css`로 바꿨다.
+- **이동 문서는 늘 받는다**(결정 2026-12-02). 옛 셸 캐시에서 옮긴 응답은 저장할 때의 HTTP 머리글을 그대로 가진다. nginx가 문서에 보내는 `X-Frame-Options`, COOP, `Permissions-Policy`, `Referrer-Policy`를 바꾸면, 전에는 다음 앱 업데이트로 모든 기기에 퍼졌지만 이 변경으로는 문서의 바이트가 바뀔 때만 퍼졌다. 그래서 `index.html`과 `privacy.html`(`DOCUMENT_FILES`)은 목록에 있어도 옮기지 않고 받는다(gzip 약 18KB). 버린 선택지는 ADR-021 「검토한 대안」 「문서도 바뀌었을 때만 받기」. 시험: 문서가 바뀌지 않은 업데이트도 문서를 받고 새 머리글을 저장한다, 늘 받는 문서는 이동 요청이 내는 문서와 같다. 변이 검사(조건을 빼면 3건 실패).
+- **문서**: ADR-016의 오디오 목록을 읽는 곳(매니페스트 캐시, `caches.match`), 주제 문서 §6.1의 「설치 방식을 바꿀지」를 지금 상태로 고쳤다.
+- 다시 잰 값은 위 표다. `npm test` 10회 모두 통과, 타입 검사와 `docs-*.test.js` 통과, `test_update_toast.py` 통과(포트 8090).
+
