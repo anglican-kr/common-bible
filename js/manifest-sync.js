@@ -197,6 +197,30 @@ window.manifestSync = (() => {
     try { await ac.removeEntries(urls); } catch { /* best-effort */ }
   }
 
+  // Snapshot keys. This app keeps the 16-hex manifests under keys of its own and
+  // never writes or deletes the old ones: apps before the -v2 manifests read
+  // "bible"/"audio" and compare with `!==`, so a 16-hex snapshot there would make
+  // an older app (a rollback of the app, an older dev build) evict everything.
+  // With no snapshot of its own yet, the first run takes the old app's 64-hex
+  // snapshot as the previous one; _sameHash makes that a no-op for unchanged
+  // files (ADR-021 §2 「해시의 길이」).
+  const SNAPSHOT_KEYS = {
+    bible: { key: "bible-v2", legacy: "bible" },
+    audio: { key: "audio-v2", legacy: "audio" },
+  };
+
+  /**
+   * The previous manifest for `kind`: this app's snapshot, else the older app's.
+   * @param {"bible" | "audio"} kind
+   * @returns {Promise<Manifest | null>}
+   */
+  async function _previous(kind) {
+    const { key, legacy } = SNAPSHOT_KEYS[kind];
+    const own = await _getSnapshot(key).catch(() => null);
+    if (own) return own;
+    return _getSnapshot(legacy).catch(() => null);
+  }
+
   /** Run one sync pass. Safe to call repeatedly; cheap when no diff. */
   async function syncManifests() {
     const [bibleCurrent, audioCurrent] = await Promise.all([
@@ -205,18 +229,18 @@ window.manifestSync = (() => {
     ]);
 
     if (bibleCurrent) {
-      const prev = await _getSnapshot("bible").catch(() => null);
+      const prev = await _previous("bible");
       const stale = _staleKeys(bibleCurrent, prev);
       await _invalidateCache(DATA_CACHE, stale);
-      await _putSnapshot("bible", bibleCurrent).catch(() => {});
+      await _putSnapshot(SNAPSHOT_KEYS.bible.key, bibleCurrent).catch(() => {});
     }
 
     if (audioCurrent) {
-      const prev = await _getSnapshot("audio").catch(() => null);
+      const prev = await _previous("audio");
       const stale = _staleKeys(audioCurrent, prev);
       await _invalidateCache(AUDIO_CACHE, stale);
       await _pruneAudioSidecar(stale);
-      await _putSnapshot("audio", audioCurrent).catch(() => {});
+      await _putSnapshot(SNAPSHOT_KEYS.audio.key, audioCurrent).catch(() => {});
     }
   }
 

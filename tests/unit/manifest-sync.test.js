@@ -139,9 +139,7 @@ function manifest(entries) {
 
 // ── Test harness ─────────────────────────────────────────────────────────────
 
-function load({ fetchStub } = {}) {
-  const fakeIDB = makeFakeIDB();
-  const fakeCaches = makeFakeCaches();
+function load({ fetchStub, fakeIDB = makeFakeIDB(), fakeCaches = makeFakeCaches() } = {}) {
   const win = {};
   const ctx = {
     window: win,
@@ -444,7 +442,7 @@ test("syncManifests: switching from 64-digit to 16-digit manifests evicts nothin
   await ms.syncManifests(); // first boot on the 16-digit manifests
   assert.equal(fakeCaches._store.get("data").size, keys.length, "no chapter evicted");
   assert.equal(fakeCaches._store.get("audio").size, audioKeys.length, "no mp3 evicted");
-  assert.equal((await readSnapshot(fakeIDB, "bible")).entries["bible/gen-1.json"], short(LONG_A),
+  assert.equal((await readSnapshot(fakeIDB, "bible-v2")).entries["bible/gen-1.json"], short(LONG_A),
                "the snapshot now holds the 16-digit hashes");
 
   // One chapter's content changes under the 16-digit manifests.
@@ -480,5 +478,112 @@ test("syncManifests: a site without the 16-digit manifests (404) evicts nothing 
   site = { bible: null, audio: null };
   await ms.syncManifests();
   assert.equal(fakeCaches._store.get("data").size, 1);
-  assert.equal((await readSnapshot(fakeIDB, "bible")).entries["bible/gen-1.json"], LONG_A);
+  assert.equal((await readSnapshot(fakeIDB, "bible-v2")).entries["bible/gen-1.json"], LONG_A);
+});
+
+
+// ── Older apps on the same device (rollback) ─────────────────────────────────
+// Apps before the -v2 manifests fetch the 64-hex pair, compare against the
+// snapshots "bible"/"audio" with `!==`, and overwrite them. If this app wrote a
+// 16-hex snapshot there, an app rollback (or an older dev build) would evict
+// every chapter and mp3. This app keeps its own keys and only reads the old ones.
+
+/** What js/manifest-sync.js did before the -v2 manifests (origin/dev 01743663), on the same storage. */
+async function oldAppSync(fakeIDB, fakeCaches, longSite) {
+  const db = await new Promise((resolve) => {
+    const r = fakeIDB.open("bible-manifest-sync", 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains("snapshots")) r.result.createObjectStore("snapshots"); };
+    r.onsuccess = () => resolve(r.result);
+  });
+  const get = (key) => new Promise((resolve) => {
+    const g = db.transaction("snapshots", "readonly").objectStore("snapshots").get(key);
+    g.onsuccess = () => resolve(g.result || null);
+  });
+  const put = (key, value) => new Promise((resolve) => {
+    const tx = db.transaction("snapshots", "readwrite");
+    tx.objectStore("snapshots").put(value, key);
+    tx.oncomplete = () => resolve();
+  });
+  for (const [kind, cacheName] of [["bible", "data"], ["audio", "audio"]]) {
+    const cur = longSite[kind];
+    const prev = await get(kind);
+    if (prev) {
+      const cache = await fakeCaches.open(cacheName);
+      for (const [key, oldHash] of Object.entries(prev.entries)) {
+        if (cur.entries[key] === undefined || cur.entries[key] !== oldHash) {
+          for (const req of await cache.keys()) if (req.url.endsWith(`/data/${key}`)) await cache.delete(req);
+        }
+      }
+    }
+    await put(kind, cur);
+  }
+}
+
+function deviceAcrossApps() {
+  const fakeIDB = makeFakeIDB();
+  const fakeCaches = makeFakeCaches();
+  const long = {
+    bible: manifest({ "bible/gen-1.json": LONG_A, "bible/gen-2.json": LONG_B }),
+    audio: manifest({ "audio/gen-1.mp3": LONG_A }),
+  };
+  const shorten = (m) => manifest(Object.fromEntries(Object.entries(m.entries).map(([k, h]) => [k, short(h)])));
+  const site = { long, short: { bible: shorten(long.bible), audio: shorten(long.audio) } };
+  const fetchStub = async (url) => {
+    const u = typeof url === "string" ? url : url.url;
+    const pair = u.includes("-v2") ? site.short : site.long;
+    return { ok: true, json: async () => (u.includes("audio") ? pair.audio : pair.bible) };
+  };
+  const { ms } = load({ fetchStub, fakeIDB, fakeCaches });
+  /** Change one chapter on the site: both pairs, as the data build writes them. */
+  const change = (key, hash) => {
+    site.long = { ...site.long, bible: manifest({ ...site.long.bible.entries, [key]: hash }) };
+    site.short = { ...site.short, bible: manifest({ ...site.short.bible.entries, [key]: short(hash) }) };
+  };
+  const seed = async () => {
+    const d = await fakeCaches.open("data");
+    for (const k of Object.keys(long.bible.entries)) await d.put({ url: `https://example.test/data/${k}` });
+    const a = await fakeCaches.open("audio");
+    for (const k of Object.keys(long.audio.entries)) await a.put({ url: `https://example.test/data/${k}` });
+  };
+  return { fakeIDB, fakeCaches, site, ms, change, seed,
+           oldApp: () => oldAppSync(fakeIDB, fakeCaches, site.long), newApp: () => ms.syncManifests() };
+}
+
+const dataKeys = (fakeCaches) => [...fakeCaches._store.get("data").keys()].map((u) => u.replace("https://example.test/data/", "")).sort();
+
+test("old app → new app → old app again (a rollback): nothing evicted, the old snapshot keeps 64 digits", async () => {
+  const d = deviceAcrossApps();
+  await d.oldApp();
+  await d.seed();
+  await d.newApp();
+  assert.deepEqual(dataKeys(d.fakeCaches), ["bible/gen-1.json", "bible/gen-2.json"]);
+  assert.equal((await readSnapshot(d.fakeIDB, "bible")).entries["bible/gen-1.json"], LONG_A, "old key untouched");
+  assert.equal((await readSnapshot(d.fakeIDB, "bible-v2")).entries["bible/gen-1.json"], short(LONG_A));
+  await d.oldApp();
+  assert.deepEqual(dataKeys(d.fakeCaches), ["bible/gen-1.json", "bible/gen-2.json"]);
+  assert.equal(d.fakeCaches._store.get("audio").size, 1);
+  await d.newApp(); // and forward again
+  assert.deepEqual(dataKeys(d.fakeCaches), ["bible/gen-1.json", "bible/gen-2.json"]);
+  assert.equal(d.fakeCaches._store.get("audio").size, 1);
+});
+
+test("old app → new app → (one chapter changes) → old app: only that chapter is evicted", async () => {
+  const d = deviceAcrossApps();
+  await d.oldApp();
+  await d.seed();
+  await d.newApp();
+  d.change("bible/gen-2.json", LONG_A);
+  await d.oldApp();
+  assert.deepEqual(dataKeys(d.fakeCaches), ["bible/gen-1.json"]);
+  assert.equal(d.fakeCaches._store.get("audio").size, 1);
+});
+
+test("old app → new app with one chapter changed in between: only that chapter is evicted", async () => {
+  const d = deviceAcrossApps();
+  await d.oldApp();
+  await d.seed();
+  d.change("bible/gen-1.json", LONG_B);
+  await d.newApp();
+  assert.deepEqual(dataKeys(d.fakeCaches), ["bible/gen-2.json"]);
+  assert.equal(d.fakeCaches._store.get("audio").size, 1);
 });
