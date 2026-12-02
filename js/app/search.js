@@ -2127,9 +2127,10 @@ async function ensureAliasMap() {
     .then((meta) => (meta && meta.aliases && meta.books ? meta : null))
     .catch(() => null);
   try {
-    // window.loadBooks (data-fetch.js) is defined by a module that loads AFTER
-    // search.js in index.html, so the boot-time preload kick can fire before it
-    // exists. Wait briefly for it instead of bailing once: a permanent bail left
+    // window.loadBooks (data-fetch.js) loaded AFTER search.js when search.js was
+    // a boot tag, so the preload kick could fire before it existed (search.js now
+    // loads after the first screen, ADR-067, but the wait stays harmless). Wait
+    // briefly for it instead of bailing once: a permanent bail left
     // _aliasMap null with no retry, which silently killed in:<alias> absorb in
     // commitTopSearch (regression from the #246 synchronous-absorb refactor).
     for (let i = 0; typeof window.loadBooks !== "function" && i < 60; i++) {
