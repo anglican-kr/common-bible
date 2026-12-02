@@ -1074,7 +1074,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     lectionarySection.appendChild(makeToggleRow({
       labelText: "요일별 송가",
       checked: loadOfficeCanticles() === "weekly",
-      getCaption: (on) => (on ? "요일과 절기에 맞춘 송가" : "예식문에 인쇄된 송가"),
+      getCaption: (on) => (on ? "요일과 절기에 맞춘 송가" : "기본 송가만 사용"),
       onToggle: (on) => {
         saveOfficeCanticles(on ? "weekly" : "printed");
         const result = on ? "요일별 송가 켜기" : "요일별 송가 끄기";
