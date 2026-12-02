@@ -214,10 +214,10 @@ function handleShellDataRefresh(event) {
 // file's revision in sw-version.js (self.SHELL_REVISIONS, written by
 // scripts/shell_revisions.mjs from the zipped bytes). A file whose revision an
 // older shell cache already holds is copied from there; the rest are fetched.
-// The header is trusted without re-hashing the copy: only this install writes
-// it, from the bytes it stores, and the runtime puts into SHELL_CACHE (dev
-// network-first, cache misses) store responses without it, so an entry they
-// overwrote is fetched again rather than copied.
+// The header is trusted without re-hashing the copy: every put into a shell
+// cache goes through withRevision, which computes it from the very bytes being
+// stored — the install's and the runtime's (dev network-first, cache misses)
+// alike — so an entry the runtime overwrote is labelled with what it now holds.
 //
 // Cache busting: a listed file is fetched as `?v=<revision>`, any other
 // (books.json and search-meta.json, which are data; sw-version.js, which holds
@@ -254,6 +254,11 @@ async function fetchShellFile(/** @type {string} */ url, /** @type {string | nul
   const bust = url + (url.includes("?") ? "&" : "?") + "v=" + encodeURIComponent(revision || self.APP_VERSION);
   const res = await fetch(bust, { cache: "reload" });
   if (!res.ok) throw new Error("Precache fetch failed: " + bust + " → " + res.status);
+  return withRevision(res);
+}
+
+/** The response to store in a shell cache: its body read, REVISION_HEADER set to that body's revision. */
+async function withRevision(/** @type {Response} */ res) {
   const body = await res.arrayBuffer();
   const headers = new Headers(res.headers);
   // The body is already decoded; a stored copy keeping these would describe bytes it does not have.
@@ -294,6 +299,10 @@ async function installShell() {
     /** @type {[string, Response]} */ ([url, await fetchShellFile(url, revision)])));
   await Promise.all([...copies, ...fetched].map(([url, res]) => target.put(new Request(url), res)));
   return { fetched: fetched.length, copied: copies.length, kept };
+}
+/** A runtime put into SHELL_CACHE (dev network-first, cache misses), labelled like the install's. */
+function putShell(/** @type {RequestInfo} */ request, /** @type {Response} */ res) {
+  return Promise.all([caches.open(SHELL_CACHE), withRevision(res)]).then(([cache, labelled]) => cache.put(request, labelled));
 }
 // ── END SHELL_INSTALL ──
 
@@ -546,7 +555,7 @@ self.addEventListener("fetch", (event) => {
         ? fetch(shellPath).then((res) => {
             if (res.ok) {
               const clone = res.clone();
-              caches.open(SHELL_CACHE).then((cache) => cache.put(shellPath, clone));
+              putShell(shellPath, clone).catch(() => {});
             }
             return res;
           }).catch(() => caches.match(shellPath))
@@ -568,7 +577,7 @@ self.addEventListener("fetch", (event) => {
       fetch(new Request(event.request, { cache: "reload" })).then((res) => {
         if (res.ok) {
           const clone = res.clone();
-          caches.open(SHELL_CACHE).then((cache) => cache.put(event.request, clone));
+          putShell(event.request, clone).catch(() => {});
         }
         return res;
       }).catch(() => caches.match(event.request))
@@ -584,7 +593,9 @@ self.addEventListener("fetch", (event) => {
           if (targetCache === AUDIO_CACHE) {
             event.waitUntil(_putAudioAndEnforceCap(event.request, clone).catch(() => {}));
           } else {
-            caches.open(targetCache).then((cache) => cache.put(event.request, clone));
+            const put = targetCache === SHELL_CACHE ? putShell(event.request, clone)
+              : caches.open(targetCache).then((cache) => cache.put(event.request, clone));
+            put.catch(() => {});
           }
         }
         return res;

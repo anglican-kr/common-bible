@@ -709,22 +709,35 @@ test("셸 설치: 머리글이 없는 옛 항목(이 방식 전의 캐시, 실�
   assert.deepEqual(fetchedPaths(server), [...SHELL_FILES].sort());
 });
 
-test("셸 설치: dev의 네트워크 우선이 덮어쓴 항목은 옮기지 않는다(색인이 아니라 항목의 머리글을 믿는 까닭)", async () => {
+test("셸 설치: 실행 중에 셸 캐시에 넣는 응답도 그 바이트의 해시를 단다 — 덮어쓴 항목이 옛 해시로 옮겨지지 않는다", async () => {
+  // Why a label on each entry and not an index of the install: on dev the old worker is network-first and stores
+  // whatever the server has now into its own cache.
   const storage = new FakeCacheStorage();
   const filesA = buildFiles("A");
-  const { sw } = await installBuild(storage, "A", filesA);
+  await installBuild(storage, "A", filesA);
   // Build B changes app.js; the old worker, network-first on dev, stores B's bytes into its own cache…
   const filesB = buildFiles("B", ["/js/app.js"]);
-  const devServer = makeServer(filesB);
-  const devSw = loadSw({ version: "A", revisions: revisionsFor(filesA), storage, server: devServer, hostname: "dev.anglican.kr" });
+  const devSw = loadSw({ version: "A", revisions: revisionsFor(filesA), storage, server: makeServer(filesB), hostname: "dev.anglican.kr" });
   await devSw.get("/js/app.js");
-  await new Promise((r) => setTimeout(r, 10));   // that put is not awaited by the worker
-  assert.equal(storage.stores.get("shell-A").text("/js/app.js"), filesB.get("/js/app.js"));
-  // …and build C reverts it to A's bytes: the overwritten entry must not pass for A's revision.
+  await devSw.get("/index.html");
+  await new Promise((r) => setTimeout(r, 20));   // those puts are not awaited by the worker
+  const shellA = storage.stores.get("shell-A");
+  assert.equal(shellA.text("/js/app.js"), filesB.get("/js/app.js"));
+  assert.equal(shellA.label("/js/app.js"), revisionOf(Buffer.from(filesB.get("/js/app.js"))), "labelled with what it now holds");
+  // …and build C reverts it to A's bytes: the overwritten entry must not pass for A's revision. The unchanged
+  // index.html, stored at runtime too, is still copied.
   const { server } = await installBuild(storage, "C", filesA);
   assert.deepEqual(fetchedPaths(server).filter(inMap), ["/js/app.js"]);
   assert.equal(storage.stores.get("shell-C").text("/js/app.js"), filesA.get("/js/app.js"));
-  void sw;
+});
+
+test("셸 설치: 운영에서 캐시에 없던 셸 파일을 받아 넣을 때도 해시를 단다", async () => {
+  const storage = new FakeCacheStorage();
+  const files = buildFiles("A");
+  const sw = loadSw({ version: "A", revisions: revisionsFor(files), storage, server: makeServer(files) });
+  await sw.get("/js/app/views.js");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(storage.stores.get("shell-A").label("/js/app/views.js"), revisionOf(Buffer.from(files.get("/js/app/views.js"))));
 });
 
 test("셸 설치: 목록이 없는 빌드(로컬 서버, 옛 빌드)는 전처럼 모두 ?v=<APP_VERSION>으로 받는다", async () => {
