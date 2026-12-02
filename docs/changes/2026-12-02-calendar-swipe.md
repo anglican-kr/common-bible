@@ -2,6 +2,7 @@
 date: 2026-12-02
 branch: feat/calendar-swipe
 title: "feat: 월간 달력을 좌우로 쓸어넘기기"
+pr: 754
 ---
 
 ## 요약
