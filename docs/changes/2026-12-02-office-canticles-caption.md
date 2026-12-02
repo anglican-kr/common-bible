@@ -1,4 +1,5 @@
 ---
+pr: 748
 date: 2026-12-02
 branch: fix/office-canticles-caption
 title: "fix: 요일별 송가를 끈 상태의 안내 문구 바꾸기"
