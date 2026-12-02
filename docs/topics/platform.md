@@ -180,7 +180,7 @@ index.html은 모듈(`<script type="module">`)을 적힌 순서대로 실행한�
 
 ### known-issues §65 — `tests/README.md`의 합계와 몇 줄의 건수가 실제와 다르다 (2026-11-24)
 
-> **해소됨 (2026-12-02).** dev의 `aebeec58`(데이터 포인터 `c7d7324`)에서 파일마다 다시 셌다. 유닛은 47파일 2,231건, e2e는 42파일 1,209건이다. 표의 줄마다 건수를 고치고, 표에 없던 세 파일(`offline-save.test.js`, `pre-fetch.test.js`, `test_layout_tiers.py`)의 줄을 더했다. 세는 방법은 `tests/README.md` 머리의 것 그대로이고, 센 명령은 원장 `docs/changes/2026-12-02-known-issues-94-100.md`. 아래는 그때의 기록이다.
+> **해소됨 (2026-12-02).** dev의 `aebeec58`(데이터 포인터 `c7d7324`)에서 파일마다 다시 셌다. 유닛은 47파일 2,231건, e2e는 42파일 1,209건이다. 표의 줄마다 건수를 고치고, 표에 없던 세 파일(`offline-save.test.js`, `pre-fetch.test.js`, `test_layout_tiers.py`)의 줄을 더했다. 세는 방법은 `tests/README.md` 머리의 것 그대로이고, 센 명령은 원장 `docs/changes/2026-12-02-known-issues-94-101.md`. 아래는 그때의 기록이다.
 
 `tests/README.md`의 표에 적힌 건수가 실제와 다르다. e2e는 `dev`의 `913b12a`에서 `pytest --collect-only -q`로 세었고(2026-11-24), 유닛은 데이터 서브모듈을 받은 작업 폴더에서 `node --test tests/unit/*.test.js`로 세었다(2026-11-23).
 
