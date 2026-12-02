@@ -798,8 +798,10 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     }
     // Same motion as the bottom tab bar's indicator (style.css `.tab-indicator`)
     const root = getComputedStyle(document.documentElement);
+    const base = root.getPropertyValue("--duration-base").trim();
+    const ms = parseFloat(base) * (base.endsWith("ms") ? 1 : 1000);
     const anim = tab.animate([{ transform: `translateX(${dx}px) scaleX(${s})` }, { transform: "none" }], {
-      duration: (parseFloat(root.getPropertyValue("--duration-base")) || 0.25) * 1000,
+      duration: ms > 0 ? ms : 250,
       easing: root.getPropertyValue("--ease-standard").trim() || "ease",
       pseudoElement: "::after",
     });

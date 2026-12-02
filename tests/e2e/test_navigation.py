@@ -337,7 +337,8 @@ def test_lectionary_tab_underline_keeps_sliding_when_the_row_is_drawn_again(mobi
     page.goto(f"{BASE}/lectionary/2026-11-26")
     page.wait_for_selector(".lectionary", timeout=20_000)
     page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
-    page.evaluate("document.documentElement.style.setProperty('--duration-base', '1.2s')")
+    # 본문의 장을 받는 동안 움직임이 끝나지 않게 길게 늘린다(받는 요청마다 0.5초 늦춘다)
+    page.evaluate("document.documentElement.style.setProperty('--duration-base', '4s')")
 
     def slow(route):
         page.wait_for_timeout(500)

@@ -337,11 +337,12 @@ let _divisionUnderlineFrom = null;
 
 /**
  * route()가 구분 탭 줄을 비우기 직전에 부른다. 성서 목록 안에서 옮기면(구분 탭, 뒤로 가기) 밑줄의 자리를 적고, 다른 화면으로 가면
- * 잊는다. 앞 목록을 그리기 전에 다시 옮겨 줄이 비어 있으면 앞에서 적은 자리를 그대로 둔다.
+ * 잊는다. 줄이 비어 있으면(다른 화면이나 실패 화면에서 온다) 적을 자리가 없다. 성서 목록을 한 번 그렸으면 `books.json`을 다시 받지 않아,
+ * 앞 목록을 그리기 전에 다음 탭을 누를 수는 없다.
  * @param {boolean} withinBookList
  */
 function holdDivisionUnderline(withinBookList) {
-  _divisionUnderlineFrom = withinBookList ? tabUnderlineSpot($divisionTabsSlot) ?? _divisionUnderlineFrom : null;
+  _divisionUnderlineFrom = withinBookList ? tabUnderlineSpot($divisionTabsSlot) : null;
 }
 
 /** @param {string} activeDivision @returns {HTMLElement} */
