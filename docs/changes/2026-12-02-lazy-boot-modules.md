@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: perf/lazy-boot-modules
+pr: 780
 title: "feat: 검색 모듈을 부팅 뒤에 필요할 때 받기"
 ---
 
