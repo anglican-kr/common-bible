@@ -463,15 +463,16 @@ function _showSaveModal(mode, bookId, chapter, verseSpec, existing) {
 
   const noteField = el("div", { className: "bm-form-field" });
   // 64자까지(BOOKMARK_NOTE_MAX, known-issues §40). A note saved before the limit, or synced from a device without it,
-  // can be longer: it opens in full and saves as it is — `maxlength` only stops it from growing, and deleting works.
-  // The counter shows the real length ("120/64"), tied to the field as its description, not a live region: a count
+  // can be longer: it opens in full and saves as it is. Its own length is the field's `maxlength` then — at 64 the
+  // browser took nothing in while the value stood over the limit, so replacing a character deleted it and typed
+  // nothing (PR #765 review). The note can be corrected but not grow past what it was. The counter shows the real length ("120/64"), tied to the field as its description, not a live region: a count
   // read out on every keystroke is noise. It sits on the label's row, not under the field: the dialog is already taller
   // than a phone held sideways, and a line under the field pushed its title further off the screen.
   const noteInput = /** @type {HTMLTextAreaElement} */ (el("textarea", {
     id: "bm-note-input",
     className: "bm-form-textarea",
     placeholder: "메모를 입력하세요",
-    maxlength: String(BOOKMARK_NOTE_MAX),
+    maxlength: String(Math.max(BOOKMARK_NOTE_MAX, existing?.note?.length ?? 0)),
     "aria-describedby": "bm-note-count",
   }, existing ? existing.note || "" : ""));
   const noteCountShown = el("span", { "aria-hidden": "true" });
@@ -696,10 +697,12 @@ function _clampNote(note) {
   return note.slice(0, last >= 0xd800 && last <= 0xdbff ? BOOKMARK_NOTE_MAX - 1 : BOOKMARK_NOTE_MAX);
 }
 
-// What the import dialog says when notes were shortened, beside the count of items left out (ADR-040).
+// What the import dialog says when notes were shortened, beside the count of items left out (ADR-040). It shows before
+// 병합 or 덮어쓰기 is picked, and 병합 keeps this device's copy of an id it already has — nothing of that note is taken
+// in, so the sentence counts the file's notes and says what happens to the ones that come in (PR #765 review).
 /** @param {number} count @returns {string} */
 function _importShortenedNotice(count) {
-  return `${BOOKMARK_NOTE_MAX}자가 넘는 메모 ${count}개는 앞의 ${BOOKMARK_NOTE_MAX}자만 가져옵니다.`;
+  return `파일에 ${BOOKMARK_NOTE_MAX}자가 넘는 메모가 ${count}개 있어, 가져오는 메모는 앞의 ${BOOKMARK_NOTE_MAX}자만 씁니다.`;
 }
 
 /** @param {unknown} data @returns {data is { bookmarks: unknown[] }} */

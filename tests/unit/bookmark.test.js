@@ -2352,7 +2352,7 @@ test("_sanitizeImportItems: a shortened note never ends on half a surrogate pair
 
 test("_importShortenedNotice: the dialog's sentence, beside the count of items left out", () => {
   const h = loadImportExport();
-  assert.equal(h._importShortenedNotice(3), "64자가 넘는 메모 3개는 앞의 64자만 가져옵니다.");
+  assert.equal(h._importShortenedNotice(3), "파일에 64자가 넘는 메모가 3개 있어, 가져오는 메모는 앞의 64자만 씁니다.");
 });
 
 test("메모 64자: a long note already on the device, or arriving by sync, is left as it is", () => {

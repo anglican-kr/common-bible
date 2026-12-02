@@ -126,7 +126,7 @@ def test_edit_bookmark_cancel_discards_changes(browser):
 # ── 메모 64자(사용자 결정 2026-12-02, known-issues §40) ─────────────────────────
 
 def _note_count(page):
-    """메모 칸 아래 글자 수: 보이는 글("12/64")과 메모 칸의 설명으로 읽히는 글("64자 중 12자")."""
+    """메모 칸 위 이름 줄의 글자 수: 보이는 글("12/64")과 메모 칸의 설명으로 읽히는 글("64자 중 12자")."""
     return page.evaluate("""() => {
         const input = document.getElementById('bm-note-input');
         const count = document.getElementById(input.getAttribute('aria-describedby'));
@@ -140,7 +140,8 @@ def _note_count(page):
 
 
 def test_note_typing_stops_at_64_and_the_counter_follows(browser):
-    """메모 칸은 64자에서 더 받지 않는다. 손으로 쳐도, 한꺼번에 넣어도 같다. 칸 아래의 글자 수가 따라 바뀌고, 저장하면 64자다."""
+    """메모 칸은 64자에서 더 받지 않는다. 손으로 쳐도, 한꺼번에 넣어도 같다. 칸 위 이름 줄의 글자 수가 따라 바뀌고, 저장하면
+    64자다."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -174,8 +175,8 @@ def test_note_typing_stops_at_64_and_the_counter_follows(browser):
 
 
 def test_note_longer_than_64_already_saved_opens_whole_and_saves_unchanged(browser):
-    """64자 제한 전에 저장한 100자 메모는 수정 대화상자에 다 보이고, 글자 수는 "100/64"다. 더 칠 수는 없고 지울 수는 있다.
-    늘리지 않았으면 그대로 저장된다(줄이지 않는다)."""
+    """64자 제한 전에 저장한 100자 메모는 수정 대화상자에 다 보이고, 글자 수는 "100/64"다. 칸의 한도는 그 메모의 길이(100)라
+    100자보다 늘릴 수는 없고 지울 수는 있다. 늘리지 않았으면 그대로 저장된다(줄이지 않는다)."""
     long = ("은혜와 평화를 빕니다. " * 10)[:100]                 # 100자(공백 포함)
     assert len(long) == 100
     ctx = browser.new_context()
@@ -208,6 +209,38 @@ def test_note_longer_than_64_already_saved_opens_whole_and_saves_unchanged(brows
         page.keyboard.press("Backspace")
         assert page.input_value("#bm-note-input") == long[:-1]
         assert _note_count(page)["shown"] == "99/64"
+    finally:
+        ctx.close()
+
+
+def test_note_longer_than_64_can_have_a_character_replaced(browser):
+    """64자보다 긴 기존 메모도 고칠 수 있다. 한 글자를 골라 다른 글자를 치면 바뀌고 길이는 그대로다. 칸의 한도가 64면
+    브라우저가 아무것도 넣지 않아, 고른 글자는 지워지고 친 글자는 들어가지 않았다(PR #765 리뷰). 새 메모의 한도는 64다."""
+    long = ("은혜와 평화를 빕니다. " * 10)[:100]
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page, [{**_BM_A, "note": long}])
+        _open_edit_modal(page)
+        assert page.get_attribute("#bm-note-input", "maxlength") == "100"
+        page.locator("#bm-note-input").click()
+        page.evaluate("() => document.getElementById('bm-note-input').setSelectionRange(0, 1)")   # 첫 글자 「은」
+        page.keyboard.type("X")
+        assert page.input_value("#bm-note-input") == "X" + long[1:]
+        # 한꺼번에 넣는 글(입력기가 조합을 마친 글과 같은 입력)도 고른 자리에 들어간다.
+        page.evaluate("() => document.getElementById('bm-note-input').setSelectionRange(5, 7)")
+        page.keyboard.insert_text("평안")
+        expected = "X" + long[1:5] + "평안" + long[7:]
+        assert page.input_value("#bm-note-input") == expected
+        assert _note_count(page)["shown"] == "100/64"
+        page.keyboard.type("더")                                      # 100자에서 더 늘지 않는다
+        assert page.input_value("#bm-note-input") == expected
+
+        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.wait_for_selector("#bm-save-modal", state="hidden")
+        bm = next(b for b in _get_store(page) if b["id"] == "bm-a")
+        assert bm["note"] == expected and len(bm["note"]) == 100
     finally:
         ctx.close()
 

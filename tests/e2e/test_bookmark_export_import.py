@@ -326,7 +326,7 @@ def test_import_shortens_notes_past_64_and_says_so(browser, tmp_path):
     assert lines == [
         "북마크 2개를 현재 목록에 병합하거나 덮어쓸 수 있습니다.",
         "올바르지 않은 항목 1개는 빼고 가져옵니다.",
-        "64자가 넘는 메모 1개는 앞의 64자만 가져옵니다.",
+        "파일에 64자가 넘는 메모가 1개 있어, 가져오는 메모는 앞의 64자만 씁니다.",
     ]
 
     page.locator("#bm-import-overwrite").click()
