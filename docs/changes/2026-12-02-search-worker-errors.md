@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: fix/search-worker-errors
+pr: 766
 title: "fix: 검색 워커의 실패에서 다음 검색이 회복되게"
 ---
 
