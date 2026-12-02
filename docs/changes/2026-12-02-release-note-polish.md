@@ -2,6 +2,7 @@
 date: 2026-12-02
 branch: docs/release-note-polish
 title: "docs: 같은 판의 새 기능을 다듬은 것은 릴리스 노트에 쓰지 않기"
+pr: 757
 ---
 
 ## 요약
