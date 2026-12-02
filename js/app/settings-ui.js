@@ -1388,6 +1388,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     if (isDevHost(location.hostname)) {
       const diagLabel = "화면 진단 정보 복사";
       const diagBtn = el("button", { className: "settings-viewport-diag-btn", type: "button" }, diagLabel);
+      let diagReset = 0;
       diagBtn.addEventListener("click", async () => {
         /** @type {{ report(): string } | undefined} */
         const viewportDiag = /** @type {any} */ (window).viewportDiag;
@@ -1395,7 +1396,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         try {
           await navigator.clipboard.writeText(text);
           diagBtn.textContent = "복사됨 ✓";
-          setTimeout(() => { diagBtn.textContent = diagLabel; }, 2000);
+          // A second press within the 2 s restarts the wait, so the first press's timer does not cut the second short.
+          clearTimeout(diagReset);
+          diagReset = window.setTimeout(() => { diagBtn.textContent = diagLabel; }, 2000);
         } catch {
           // No clipboard (refused, or not offered): leave the text to select and copy by hand.
           aboutRow.querySelector(".settings-viewport-diag-text")?.remove();

@@ -587,11 +587,21 @@ if (window.appHelpers.isDevHost(location.hostname)) {
   const diagLog = [];
   pushDiag(diagLog, sample("start"));
   // Sampled in an animation frame requested after the shift's own (scheduleViewportShift), so `shift` is the applied one.
+  // Events that arrive before the frame runs share its line, named together: frames stop while the page is hidden, so
+  // "hidden" and "visible" (the return from the background) land in one frame and neither name may be lost.
   let diagFrame = 0;
+  /** @type {string[]} */
+  let diagEvents = [];
   /** @param {string} ev */
   const record = (ev) => {
+    if (!diagEvents.includes(ev)) diagEvents.push(ev);
     if (diagFrame) return;
-    diagFrame = requestAnimationFrame(() => { diagFrame = 0; pushDiag(diagLog, sample(ev)); });
+    diagFrame = requestAnimationFrame(() => {
+      diagFrame = 0;
+      const evs = diagEvents.join("+");
+      diagEvents = [];
+      pushDiag(diagLog, sample(evs));
+    });
   };
   window.visualViewport?.addEventListener("resize", () => record("vv-resize"), { passive: true });
   window.visualViewport?.addEventListener("scroll", () => record("vv-scroll"), { passive: true });

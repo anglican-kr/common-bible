@@ -5884,6 +5884,9 @@ html.cite-sheet-open {
   font-family: ui-monospace, monospace;
   font-size: var(--font-2xs);
   resize: none;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
 }
 
 .github-icon {

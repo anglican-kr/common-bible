@@ -357,7 +357,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       // popover once hid its close button this way): they cannot take focus, so treating one as the first/last
       // stop lets Tab leave the dialog or makes the wrap-around focus() a no-op.
       const focusable = Array.from(/** @type {NodeListOf<HTMLElement>} */ (
-        container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
       )).filter((node) => node.getClientRects().length > 0);
       if (!focusable.length) return;
       const first = focusable[0];
