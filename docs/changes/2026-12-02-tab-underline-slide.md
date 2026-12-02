@@ -2,6 +2,7 @@
 date: 2026-12-02
 branch: style/tab-underline-slide
 title: "style: 탭을 누르면 밑줄이 누른 탭으로 미끄러지기"
+pr: 749
 ---
 
 ## 요약
