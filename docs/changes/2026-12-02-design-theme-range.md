@@ -1,4 +1,5 @@
 ---
+pr: 762
 date: 2026-12-02
 branch: docs/design-theme-range
 title: "docs: DESIGN.md의 테마색 범위를 코드에 맞춤"
