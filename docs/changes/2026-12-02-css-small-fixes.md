@@ -1,4 +1,5 @@
 ---
+pr: 759
 date: 2026-12-02
 branch: fix/css-small-fixes
 title: "fix: 작은 CSS 어긋남 다섯 고침"
