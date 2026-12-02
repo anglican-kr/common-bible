@@ -807,6 +807,23 @@ function pickerYearStep(start, dir) {
   if (dir < 0) return start > MIN_YEAR ? Math.max(start - PICKER_YEAR_PAGE, MIN_YEAR) : null;
   return start + PICKER_YEAR_PAGE - 1 < MAX_YEAR ? Math.min(start + PICKER_YEAR_PAGE, MAX_YEAR - PICKER_YEAR_PAGE + 1) : null;
 }
+
+/** A swipe has to travel this far sideways (px) to step — the install slider's 40px. */
+const SWIPE_STEP_PX = 40;
+/** …and this much more sideways than up or down, the bookmark rows' axis bias (bookmark-gestures.js `SWIPE_ANGLE_BIAS`). */
+const SWIPE_STEP_BIAS = 1.2;
+
+/**
+ * 손가락을 뗀 자리까지 움직인 거리로 쓸어넘기기를 정한다(사용자 결정 2026-12-02, ADR-058 §3). 왼쪽으로 쓸면 ›(1), 오른쪽으로 쓸면 ‹(-1)이고,
+ * 짧거나 비스듬하면 0이다. 제자리로 돌아와 뗀 손가락은 옮기지 않는다.
+ * @param {number} dx  가로로 움직인 거리(오른쪽이 +)
+ * @param {number} dy  세로로 움직인 거리
+ * @returns {-1 | 0 | 1}
+ */
+function swipeStepOf(dx, dy) {
+  if (!(Math.abs(dx) >= SWIPE_STEP_PX && Math.abs(dx) > Math.abs(dy) * SWIPE_STEP_BIAS)) return 0;
+  return dx < 0 ? 1 : -1;
+}
 // ── END CALENDAR_MODEL ──
 
 // ── DOM ──
@@ -1077,8 +1094,12 @@ function renderPicker() {
   p.next.setAttribute("aria-label", stepLabels[1]);
 }
 
-/** ‹ ›: 날 판은 한 달, 달 판은 한 해, 해 판은 열두 해씩 옮긴다. @param {-1 | 1} dir */
-function stepPicker(dir) {
+/**
+ * ‹ ›: 날 판은 한 달, 달 판은 한 해, 해 판은 열두 해씩 옮긴다.
+ * @param {-1 | 1} dir
+ * @param {boolean} [swiped]  판을 쓸어넘겼다. 누른 단추가 없으므로 범위 끝에서 포커스를 맞은편 단추로 옮기지 않는다
+ */
+function stepPicker(dir, swiped = false) {
   const s = pickerState;
   const p = picker;
   if (!s || !p) return;
@@ -1097,8 +1118,53 @@ function stepPicker(dir) {
   }
   renderPicker();
   // 범위 끝이라 누른 단추를 더 누를 수 없게 되면 포커스가 사라지지 않게 맞은편 단추로 옮긴다
-  if ((dir < 0 ? p.prev : p.next).disabled) focusInPicker(dir < 0 ? p.next : p.prev);
+  if (!swiped && (dir < 0 ? p.prev : p.next).disabled) focusInPicker(dir < 0 ? p.next : p.prev);
   announcePicker();
+}
+
+/**
+ * The page is pinch-zoomed in (the same test as tabbar.js `viewportShift`). A sideways drag then pans the zoomed page
+ * as it does everywhere else: `onSwipeStep` steps nothing and the surfaces hand the drag back to the browser (CSS
+ * `html.page-zoomed`, kept by `markPageZoom`). iOS zooms whatever the viewport meta says.
+ */
+function isPageZoomed() {
+  const vv = window.visualViewport;
+  return !!vv && Math.abs(vv.scale - 1) > 0.01;
+}
+function markPageZoom() {
+  document.documentElement.classList.toggle("page-zoomed", isPageZoomed());
+}
+window.visualViewport?.addEventListener("resize", markPageZoom);
+markPageZoom();
+
+/**
+ * 달력을 손가락으로 좌우로 쓸어넘기면 ‹ ›를 누른 것과 같다(사용자 결정 2026-12-02, ADR-058 §3, ADR-038 §2). 손가락을 뗄 때 `swipeStepOf`로
+ * 정해 한 번 옮긴다. 손가락만 본다. 마우스로 끄는 것은 글자 선택이다.
+ *
+ * The surface carries `touch-action: pan-y pinch-zoom` (CSS), so a vertical drag still scrolls — the browser takes it
+ * and sends `pointercancel` — while a sideways one stays with us. Touch pointers are implicitly captured to the
+ * pressed element, so the release reaches the surface even when the finger ends outside it. A second finger (a pinch)
+ * drops the gesture, and so does a pinch-zoomed page (`isPageZoomed`): there the drag pans the zoomed page instead (WCAG
+ * 1.4.4). Browsers synthesize no click once the finger moved past the tap slop, far below `SWIPE_STEP_PX`,
+ * so the day or cell the swipe started on is not pressed (the e2e swipes start on one).
+ * @param {HTMLElement} surface
+ * @param {(dir: -1 | 1) => void} step
+ */
+function onSwipeStep(surface, step) {
+  /** @type {{ id: number, x: number, y: number } | null} */
+  let start = null;
+  surface.addEventListener("pointerdown", (e) => {
+    start = e.pointerType === "touch" && e.isPrimary && !isPageZoomed() ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+  });
+  surface.addEventListener("pointerup", (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    const dir = swipeStepOf(e.clientX - start.x, e.clientY - start.y);
+    start = null;
+    if (dir) step(dir);
+  });
+  surface.addEventListener("pointercancel", (e) => {
+    if (start && e.pointerId === start.id) start = null;
+  });
 }
 
 /**
@@ -1276,6 +1342,14 @@ function ensurePicker() {
   });
   prev.addEventListener("click", () => stepPicker(-1));
   next.addEventListener("click", () => stepPicker(1));
+  // 판을 좌우로 쓸어넘기면 ‹ ›와 같다(사용자 결정 2026-12-02, ADR-058 §3). 쓸어넘긴 칸에 포커스가 있었으면 다시 그리며 빠졌으므로 새 판의 지금 칸이나
+  // 첫 칸에 둔다(단계를 바꿀 때와 같다)
+  onSwipeStep(panel, (dir) => {
+    if (!overlay.isOpen) return;
+    const active = document.activeElement;
+    stepPicker(dir, true);
+    if (active instanceof HTMLElement && !active.isConnected) focusInPicker(pickerFocusTarget());
+  });
   // 머리의 포커스를 기억한다. 문서에서 빠지며 잃은 포커스(blur가 오더라도 그 뒤 연결이 끊겨 있다)는 지우지 않는다
   for (const b of [title, prev, next]) {
     b.addEventListener("focus", () => { pickerHeadFocus = b; });
@@ -1519,6 +1593,11 @@ function commitMonth(model) {
   clearNode($app);
   const root = el("div", { className: "calendar" });
   root.appendChild(buildMonthTable(model));
+  // 표를 좌우로 쓸어넘기면 상단 바의 ‹ ›와 같은 주소로 간다(2026-12-02, ADR-038 §2). 계산 범위의 끝에서는 ‹ ›처럼 옮기지 않는다
+  onSwipeStep(root, (dir) => {
+    const href = dir < 0 ? model.hrefs.prev : model.hrefs.next;
+    if (href) window.navigate(href);
+  });
   $app.appendChild(root);
   // 달이 바뀌면 새 달은 맨 위부터 — 달 이동은 스크롤해도 보이는 머리에 있어 읽던 자리에서 누른다(전례독서의 날짜 이동과 같다).
   // 뒤로 가기와 탭 전환은 이 뒤에 떠날 때의 스크롤을 되살린다(tab-history.js onRouteEnd).

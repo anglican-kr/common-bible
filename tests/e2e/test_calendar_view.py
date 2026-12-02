@@ -15,6 +15,7 @@
   ⑨ 세 화면의 같은 상단 바  ⑩ 목록 보기
   ⑪ 날짜 고르기 — 작은 화면은 오른쪽 아이콘이 내리는 월간 달력(ADR-058 §3)이고 열린 동안 그 머리가 상단 바에 있다(ADR-062 §3), 큰 화면은 달 제목의
      팝오버. 단계, 고른 곳, 포커스, 닫기, 폭이 바뀔 때
+  ⑫ 좌우로 쓸어넘기기 — 내려온 달력은 ‹ ›처럼 판을, 큰 화면의 월간 표는 ‹ ›처럼 달을 옮긴다(손가락만)
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -3077,3 +3078,155 @@ def test_picker_works_with_the_keyboard(desktop_context):
     page.wait_for_url(f"{BASE}/calendar/2026-05")
     page.wait_for_timeout(300)
     assert page.evaluate("document.activeElement.classList.contains('cal-title-btn')")
+
+
+# ── ⑫ 좌우로 쓸어넘기기(사용자 결정 2026-12-02, ADR-058 §3, ADR-038 §2) ──
+
+# iPadOS Safari는 맥이라고 알린다(ADR-008). 큰 화면은 이것을 보지 않는다(ADR-050 §2)
+IPAD_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+           "(KHTML, like Gecko) Version/18.0 Safari/605.1.15")
+
+
+def _tap(page, selector):
+    """손가락으로 요소의 가운데를 누른다."""
+    box = page.locator(selector).first.bounding_box()
+    page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+
+def _link_under_center(page, selector):
+    """요소의 가운데에 있는 링크의 주소. 쓸어넘기기가 날이나 칸의 링크 위에서 시작하는지 본다."""
+    return page.evaluate("""s => { const r = document.querySelector(s).getBoundingClientRect();
+        return document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest('a[href]')?.getAttribute('href') ?? null; }""", selector)
+
+
+def _swipe(page, cdp, selector, dx, dy=0):
+    """요소의 가운데에서 손가락으로 (dx, dy)만큼 끌고 뗀다. CDP 터치 사건이라 누름인지 스크롤인지를 브라우저가 실제 손가락처럼 정한다."""
+    box = page.locator(selector).first.bounding_box()
+    _swipe_at(page, cdp, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, dx, dy)
+
+
+def _swipe_at(page, cdp, x, y, dx, dy=0):
+    """화면의 (x, y)에서 손가락으로 (dx, dy)만큼 끌고 뗀다."""
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    for i in range(1, 9):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + dx * i / 8, "y": y + dy * i / 8}]})
+        page.wait_for_timeout(16)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_timeout(250)
+
+
+@pytest.mark.only_browser("chromium")
+def test_swiping_the_dropped_calendar_steps_like_the_arrows(browser):
+    """전례독서 화면에서 내린 달력을 왼쪽으로 쓸면 ›, 오른쪽으로 쓸면 ‹와 같다. 달력만 옮기고 화면과 주소는 그대로다. 쓸어넘긴 손가락이 놓인 날은
+    눌리지 않는다. 짧거나 세로로 움직인 손가락은 옮기지 않는다. 달 판에서는 한 해씩 옮기고, 쓸어넘긴 뒤에 날을 누르면 그날로 간다."""
+    ctx, page, cdp = _touch_page(browser)
+    _freeze_today(page)
+    page.goto(f"{BASE}/lectionary/2027-02-10")
+    page.wait_for_selector(".cal-picker-trigger")
+    page.wait_for_timeout(300)
+    _tap(page, ".cal-picker-trigger")
+    page.wait_for_selector(".cal-picker:not([hidden])")
+    page.wait_for_timeout(400)   # 달력이 내려온다
+    assert _picker(page)["title"] == "2027년 2월"
+    url, length = page.url, page.evaluate("history.length")
+    assert _link_under_center(page, ".cal-picker-body") == "/lectionary/2027-02-17"   # 날 위에서 쓸기 시작한다
+    _swipe(page, cdp, ".cal-picker-body", -150)
+    state = _picker(page)
+    assert (state["title"], state["current"]) == ("2027년 3월", None), state
+    assert (page.url, page.evaluate("history.length")) == (url, length)   # 손가락이 놓인 날로 가지 않았다
+    assert state["focus"] is not None   # 다시 그리며 빠진 날의 포커스는 새 판에 둔다
+    _swipe(page, cdp, ".cal-picker-body", 150)
+    _swipe(page, cdp, ".cal-picker-body", 150)
+    assert _picker(page)["title"] == "2027년 1월"
+    # 짧게 움직였거나 세로로 움직였으면 옮기지 않는다
+    _swipe(page, cdp, ".cal-picker-body", -30)
+    _swipe(page, cdp, ".cal-picker-body", -60, 120)
+    state = _picker(page)
+    assert state is not None and state["title"] == "2027년 1월", state
+    assert page.url == url
+    # 달 판에서는 한 해씩이다
+    _tap(page, "#page-title button.cal-picker-title")
+    page.wait_for_timeout(150)
+    _swipe(page, cdp, ".cal-picker-body", -150)
+    assert _picker(page)["title"] == "2028년"
+    _tap(page, ".cal-picker button[data-month='3']")
+    page.wait_for_timeout(150)
+    assert _picker(page)["title"] == "2028년 3월"
+    # 쓸어넘긴 뒤의 누름은 그대로 날을 고른다
+    _tap(page, ".cal-picker a[data-date='2028-03-15']")
+    page.wait_for_url("**/lectionary/2028-03-15*")
+    ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+def test_swiping_the_month_table_on_a_touch_screen_steps_the_month(browser):
+    """큰 화면(iPad)의 월간 표를 손가락으로 왼쪽으로 쓸면 다음 달, 오른쪽으로 쓸면 이전 달이다. ‹ › 링크와 같은 주소로 가고 뒤로 가기로 돌아온다.
+    손가락이 놓인 칸의 목록으로 가지 않는다. 마우스로 끄는 것은 쓸어넘기기가 아니다."""
+    ctx = browser.new_context(viewport={"width": 1180, "height": 820}, user_agent=IPAD_UA, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    cdp = ctx.new_cdp_session(page)
+    _freeze_today(page)
+    _open(page, "calendar/2027-02")
+    assert (_link_under_center(page, ".cal-grid") or "").startswith("/calendar/list/2027-02-")   # 칸 위에서 쓸기 시작한다
+    _swipe(page, cdp, ".cal-grid", -200)
+    page.wait_for_url(f"{BASE}/calendar/2027-03")
+    _wait_month(page, "2027년 3월")
+    page.wait_for_timeout(200)
+    _swipe(page, cdp, ".cal-grid", 200)
+    page.wait_for_url(f"{BASE}/calendar/2027-02")
+    _wait_month(page, "2027년 2월")
+    page.go_back()
+    page.wait_for_url(f"{BASE}/calendar/2027-03")
+    _wait_month(page, "2027년 3월")
+    page.wait_for_timeout(200)
+    # 세로로 움직이면 옮기지 않는다
+    _swipe(page, cdp, ".cal-grid", -60, -150)
+    assert page.url == f"{BASE}/calendar/2027-03"
+    # 마우스로 끄는 것은 쓸어넘기기가 아니다. 칸은 링크라 끌면 브라우저가 링크 끌기로 가져가므로 링크가 아닌 요일 머리에서 끈다
+    box = page.locator(".cal-grid thead").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 200, y, steps=8)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert page.url == f"{BASE}/calendar/2027-03"
+    assert _shown_month(page) == "2027년 3월"
+    ctx.close()
+
+
+# iOS는 뷰포트의 `user-scalable=no`를 무시하고 확대한다. 크로뮴의 휴대폰 흉내는 그것을 지키므로 시험에서는 그 값을 뺀다
+LET_PINCH_ZOOM = """document.addEventListener('DOMContentLoaded', () => {
+  document.querySelector('meta[name=viewport]').content = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
+});"""
+
+
+@pytest.mark.only_browser("chromium")
+def test_a_pinch_zoomed_page_pans_instead_of_swiping(browser):
+    """두 손가락으로 확대한 동안은 달력을 가로로 끌어도 넘어가지 않고, 가로 끌기를 브라우저에 돌려줘 확대된 화면을 옮기게 한다(WCAG 1.4.4). 확대를
+    풀면 다시 쓸어넘길 수 있다. 크로뮴 흉내에서 확대된 화면이 옮겨 가는지는 누른 자리마다 달라, 화면 이동은 보지 않고 `touch-action`을 본다."""
+    ctx, page, cdp = _touch_page(browser, LET_PINCH_ZOOM)
+    _freeze_today(page)
+    page.goto(f"{BASE}/lectionary/2027-02-10")
+    page.wait_for_selector(".cal-picker-trigger")
+    page.wait_for_timeout(300)
+    _tap(page, ".cal-picker-trigger")
+    page.wait_for_selector(".cal-picker:not([hidden])")
+    page.wait_for_timeout(400)
+    box = page.locator(".cal-picker-body").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    state = """() => [visualViewport.scale > 1.5, document.documentElement.classList.contains('page-zoomed'),
+        getComputedStyle(document.querySelector('.cal-picker')).touchAction, getComputedStyle(document.querySelector('.cal-picker-body')).touchAction]"""
+    # 입력원을 터치로 주면 크로뮴이 확대하지 않는다. 기본 입력원으로 준다. 확대의 중심은 확대한 뒤에도 화면의 같은 자리라 그 자리는 여전히 달력의 날이다
+    cdp.send("Input.synthesizePinchGesture", {"x": x, "y": y, "scaleFactor": 2})
+    page.wait_for_timeout(300)
+    assert page.evaluate(state) == [True, True, "auto", "auto"]
+    _swipe_at(page, cdp, x, y, -120)
+    assert _picker(page)["title"] == "2027년 2월"   # 달력은 넘어가지 않았다
+    cdp.send("Input.synthesizePinchGesture", {"x": 100, "y": 100, "scaleFactor": 0.5})   # 자리는 확대된 화면 안이어야 한다
+    page.wait_for_timeout(300)
+    assert page.evaluate(state) == [False, False, "pan-y pinch-zoom", "pan-y pinch-zoom"]
+    _swipe(page, cdp, ".cal-picker-body", -150)
+    assert _picker(page)["title"] == "2027년 3월"
+    ctx.close()
