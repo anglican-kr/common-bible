@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: perf/sw-changed-files
+pr: 774
 title: "feat: 앱 업데이트에서 바뀐 셸 파일만 받기"
 ---
 
