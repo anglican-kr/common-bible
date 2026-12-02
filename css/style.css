@@ -442,7 +442,6 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
   }
 }
 
-
 #header-actions {
   display: flex;
   align-items: center;
@@ -547,10 +546,12 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
   display: block;
   width: 7px;
 }
-.settings-popover::-webkit-scrollbar-track {
+.settings-popover::-webkit-scrollbar-track,
+.title-action-menu::-webkit-scrollbar-track {
   background: transparent;
 }
-.settings-popover::-webkit-scrollbar-thumb {
+.settings-popover::-webkit-scrollbar-thumb,
+.title-action-menu::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--text) 24%, transparent);
   border: 2px solid transparent;
   background-clip: padding-box;
@@ -2362,7 +2363,8 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 
 /* ── Drive disconnect modal ── */
 
-#drive-disconnect-scrim {
+#drive-disconnect-scrim,
+#bm-move-scrim {
   display: none;
   position: fixed;
   inset: 0;
@@ -2388,13 +2390,26 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 }
 #drive-disconnect-modal:not([hidden]) { display: block; }
 
-#drive-disconnect-title { font-size: var(--font-md); font-weight: 700; margin: 0 0 var(--space-3); }
+#drive-disconnect-title,
+#bm-merge-title,
+#bm-confirm-title,
+#bm-move-title,
+#bm-import-title { font-size: var(--font-md); font-weight: 700; margin: 0 0 var(--space-3); }
 #drive-disconnect-body  { font-size: var(--font-sm); margin: 0 0 var(--space-3); color: var(--text-secondary); line-height: var(--leading-snug); }
 #drive-disconnect-file-question { font-size: var(--font-sm); margin: 0 0 var(--space-4); color: var(--text); line-height: var(--leading-snug); font-weight: 500; }
 
-#drive-disconnect-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
+#drive-disconnect-actions,
+#bm-merge-actions,
+#bm-confirm-actions,
+#bm-import-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
 
-#drive-disconnect-delete, #drive-disconnect-cancel {
+#drive-disconnect-delete,
+#drive-disconnect-cancel,
+#bm-merge-no,
+#bm-confirm-cancel,
+#bm-move-cancel,
+#bm-import-overwrite,
+#bm-import-cancel {
   padding: var(--space-2) var(--space-4);
   background: none;
   border: 1px solid var(--border);
@@ -2406,7 +2421,8 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 }
 #drive-disconnect-cancel { color: var(--text-secondary); }
 
-#drive-disconnect-keep {
+#drive-disconnect-keep,
+#bm-merge-yes {
   padding: var(--space-2) var(--space-4);
   background: var(--accent);
   color: var(--bg);
@@ -3756,28 +3772,6 @@ a.scope-pill-main:active,
 
 @media (min-width: 700px) and (min-height: 600px) {
   @media (pointer: fine) {
-    .book-filter-resize {
-      display: flex;
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: calc(0.22rem + 0.5rem * 2);
-      cursor: ew-resize;
-      align-items: center;
-      justify-content: center;
-      touch-action: none;
-      z-index: 1;
-    }
-
-    .book-filter-resize::after {
-      content: '';
-      width: 0.22rem;
-      height: 2.2rem;
-      background: var(--border);
-      border-radius: 2px;
-      transition: background var(--duration-fast);
-    }
 
     .book-filter-resize:hover::after {
       background: var(--accent);
@@ -4031,7 +4025,9 @@ a.scope-pill-main:active,
   font-size: var(--font-lg);
   font-weight: 700;
 }
-#install-modal-close {
+#install-modal-close,
+#bm-save-close,
+#bm-new-folder-close {
   position: absolute;
   top: 0.25rem;
   right: 0.25rem;
@@ -4047,24 +4043,12 @@ a.scope-pill-main:active,
   justify-content: center;
   cursor: pointer;
 }
-#install-modal-close:hover { color: var(--text); }
+#install-modal-close:hover,
+#bm-save-close:hover,
+#bm-new-folder-close:hover { color: var(--text); }
 #install-modal-body p { margin: var(--space-2) 0; line-height: var(--leading-normal); }
 #install-modal-body ol { padding-left: var(--space-6); margin: var(--space-2) 0; }
 #install-modal-body ol li { margin: var(--space-2) 0; line-height: var(--leading-normal); }
-#install-modal-body .install-figure {
-  margin: var(--space-3) 0;
-  text-align: center;
-}
-#install-modal-body .install-figure img {
-  max-width: 100%;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-}
-#install-modal-body .install-figure figcaption {
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-  margin-top: var(--space-1);
-}
 
 /* ── Install guide screenshot slider ── */
 .install-slider-wrap {
@@ -4241,7 +4225,6 @@ a.scope-pill-main:active,
   color: var(--text-secondary);
   margin-bottom: var(--space-4);
 }
-
 
 /* Empty state — one centered placeholder (icon + title + subtitle) shared by
    search (no query / 0 results) and the bookmark list (0 saved). Apple-Music
@@ -5170,13 +5153,6 @@ mark.search-highlight--cut-start {
 }
 
 /* Dual numbering (alt_ref) */
-.alt-ref {
-  /* 의도적으로 --font 스케일 floor(--font-2xs 0.7rem) 아래 — 자신이 주석하는
-     주 절 번호(.verse-num = --font-2xs)보다 작게 두어 종속 관계를 표현(스냅 예외). */
-  font-size: 0.6rem;
-  color: var(--accent-light);
-  margin-left: 0.1em;
-}
 
 .dual-numbering-note {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
@@ -5526,28 +5502,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 @media (min-width: 700px) and (min-height: 600px) {
   @media (pointer: fine) {
-    #cite-sheet-resize {
-      display: flex;
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: calc(0.22rem + 0.5rem * 2);
-      cursor: ew-resize;
-      align-items: center;
-      justify-content: center;
-      touch-action: none;
-      z-index: 1;
-    }
-
-    #cite-sheet-resize::after {
-      content: '';
-      width: 0.22rem;
-      height: 2.2rem;
-      background: var(--border);
-      border-radius: 2px;
-      transition: background var(--duration-fast);
-    }
 
     #cite-sheet-resize:hover::after {
       background: var(--accent);
@@ -5759,11 +5713,6 @@ html.cite-sheet-open {
 /* Cross-chapter reference */
 .verse-cross-ref {
   padding: 0 0.1em;
-}
-
-.cross-ref-tag {
-  font-size: 0.85em;
-  color: var(--accent-light);
 }
 
 /* ── Prologue ── */
@@ -6726,7 +6675,6 @@ html.cite-sheet-open {
     display: none;
   }
 
-
   /* The destination tabs, the search field and the settings gear belong to the desktop top bar (ADR-043);
      on mobile the tab bar has them, so only the title is left in the header. */
   #header-nav,
@@ -7203,15 +7151,6 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
 .title-action-menu::-webkit-scrollbar {
   width: 7px;
 }
-.title-action-menu::-webkit-scrollbar-track {
-  background: transparent;
-}
-.title-action-menu::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--text) 24%, transparent);
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  border-radius: 999px;
-}
 .title-action-menu::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--text) 38%, transparent);
   background-clip: padding-box;
@@ -7338,10 +7277,6 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
 
 /* Destructive 삭제 row: label + glyph read in the danger accent (the only
    action here that removes data). Disabled while the list is empty. */
-.title-action-menu-item--danger,
-.title-action-menu-item--danger svg {
-  color: var(--danger-text);
-}
 
 /* Disabled rows read greyed and inert — 삭제/선택 when the list is empty, and
    the 오름/내림 order rows under "직접 정렬" (manual has no direction). */
@@ -7412,7 +7347,6 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
 @media (prefers-reduced-motion: reduce) {
   .title-action-popover { animation: none; }
 }
-
 
 /* ── Verse selection mode ── */
 
@@ -7833,6 +7767,8 @@ body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
 
 @media (min-width: 700px) and (min-height: 600px) {
   @media (pointer: fine) {
+    .book-filter-resize,
+    #cite-sheet-resize,
     #bookmark-drawer-resize {
       display: flex;
       position: absolute;
@@ -7847,6 +7783,8 @@ body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
       z-index: 1;
     }
 
+    .book-filter-resize::after,
+    #cite-sheet-resize::after,
     #bookmark-drawer-resize::after {
       content: '';
       width: 0.22rem;
@@ -7944,7 +7882,6 @@ body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
   cursor: default;
   background: none;
 }
-
 
 .bm-new-folder-form {
   display: flex;
@@ -8072,7 +8009,6 @@ body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
   margin: 0;
   list-style: none;
 }
-
 
 .bm-folder[aria-expanded="false"] > .bm-folder-children {
   display: none;
@@ -8264,31 +8200,11 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   display: block;
 }
 
-#bm-save-title {
+#bm-save-title,
+#bm-new-folder-title {
   margin: 0 var(--space-8) var(--space-4) 0;
   font-size: var(--font-md);
   font-weight: 700;
-}
-
-#bm-save-close {
-  position: absolute;
-  top: 0.25rem;
-  right: 0.25rem;
-  background: transparent;
-  border: 0;
-  color: var(--text-secondary);
-  font-size: var(--font-2xl);
-  line-height: 1;
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-#bm-save-close:hover {
-  color: var(--text);
 }
 
 .bm-form-field {
@@ -8303,8 +8219,7 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 }
 
 .bm-form-input,
-.bm-form-textarea,
-.bm-form-select {
+.bm-form-textarea {
   width: 100%;
   font-family: inherit;
   font-size: var(--font-base);
@@ -8432,7 +8347,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 .bm-form-input:focus,
 .bm-form-textarea:focus,
-.bm-form-select:focus,
 .bm-folder-combobox-btn:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(30, 58, 95, 0.12);
@@ -8440,7 +8354,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 [data-theme="dark"] .bm-form-input:focus,
 [data-theme="dark"] .bm-form-textarea:focus,
-[data-theme="dark"] .bm-form-select:focus,
 [data-theme="dark"] .bm-folder-combobox-btn:focus {
   box-shadow: 0 0 0 2px rgba(138, 180, 216, 0.18);
 }
@@ -8491,7 +8404,9 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 /* ── New folder modal (stacks above save modal) ── */
 
-#bm-new-folder-scrim {
+#bm-new-folder-scrim,
+#bm-confirm-scrim,
+#bm-import-scrim {
   display: none;
   position: fixed;
   inset: 0;
@@ -8521,33 +8436,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 #bm-new-folder-modal:not([hidden]) {
   display: block;
-}
-
-#bm-new-folder-title {
-  margin: 0 var(--space-8) var(--space-4) 0;
-  font-size: var(--font-md);
-  font-weight: 700;
-}
-
-#bm-new-folder-close {
-  position: absolute;
-  top: 0.25rem;
-  right: 0.25rem;
-  background: transparent;
-  border: 0;
-  color: var(--text-secondary);
-  font-size: var(--font-2xl);
-  line-height: 1;
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-#bm-new-folder-close:hover {
-  color: var(--text);
 }
 
 /* ── Merge confirmation modal ── */
@@ -8584,13 +8472,9 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   display: block;
 }
 
-#bm-merge-title {
-  font-size: var(--font-md);
-  font-weight: 700;
-  margin: 0 0 var(--space-3);
-}
-
-#bm-merge-body {
+#bm-merge-body,
+#bm-confirm-body,
+#bm-import-body {
   font-size: var(--font-sm);
   margin: 0 0 var(--space-4);
   color: var(--text-secondary);
@@ -8628,35 +8512,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   flex-shrink: 0;
 }
 
-#bm-merge-actions {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-#bm-merge-yes {
-  padding: var(--space-2) var(--space-4);
-  background: var(--accent);
-  color: var(--bg);
-  border: none;
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-}
-
-#bm-merge-no {
-  padding: var(--space-2) var(--space-4);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-  color: var(--text);
-}
-
 #bm-merge-cancel {
   padding: var(--space-2) var(--space-4);
   background: none;
@@ -8670,19 +8525,12 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 /* ── Destructive confirm modal ── */
 
-#bm-confirm-scrim {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 76;
-  background: rgba(0, 0, 0, 0.45);
-}
-
 #bm-confirm-scrim:not([hidden]) {
   display: block;
 }
 
-#bm-confirm-modal {
+#bm-confirm-modal,
+#bm-import-modal {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   display: none;
   position: fixed;
@@ -8700,37 +8548,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 #bm-confirm-modal:not([hidden]) {
   display: block;
-}
-
-#bm-confirm-title {
-  font-size: var(--font-md);
-  font-weight: 700;
-  margin: 0 0 var(--space-3);
-}
-
-#bm-confirm-body {
-  font-size: var(--font-sm);
-  margin: 0 0 var(--space-4);
-  color: var(--text-secondary);
-  line-height: var(--leading-snug);
-}
-
-#bm-confirm-actions {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-#bm-confirm-cancel {
-  padding: var(--space-2) var(--space-4);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-  color: var(--text);
 }
 
 #bm-confirm-ok {
@@ -8752,13 +8569,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 /* ── Move-to-folder modal (선택 모드 → 이동) ──
    Folder picker: tapping a destination row moves the selection there immediately
    (no confirm button, iOS "Move to Album" pattern). */
-#bm-move-scrim {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 78;
-  background: rgba(0, 0, 0, 0.45);
-}
 
 #bm-move-scrim:not([hidden]) { display: block; }
 
@@ -8780,12 +8590,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 }
 
 #bm-move-modal:not([hidden]) { display: flex; flex-direction: column; }
-
-#bm-move-title {
-  font-size: var(--font-md);
-  font-weight: 700;
-  margin: 0 0 var(--space-3);
-}
 
 #bm-move-list {
   list-style: none;
@@ -8867,69 +8671,14 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   justify-content: flex-end;
 }
 
-#bm-move-cancel {
-  padding: var(--space-2) var(--space-4);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-  color: var(--text);
-}
-
 /* ── Import bookmarks modal ── */
-
-#bm-import-scrim {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 76;
-  background: rgba(0, 0, 0, 0.45);
-}
 
 #bm-import-scrim:not([hidden]) {
   display: block;
 }
 
-#bm-import-modal {
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  display: none;
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 77;
-  width: min(92vw, 20rem);
-  background: var(--bg-card);
-  color: var(--text);
-  border-radius: var(--radius-modal);
-  box-shadow: var(--shadow-4);
-  padding: var(--space-6);
-}
-
 #bm-import-modal:not([hidden]) {
   display: block;
-}
-
-#bm-import-title {
-  font-size: var(--font-md);
-  font-weight: 700;
-  margin: 0 0 var(--space-3);
-}
-
-#bm-import-body {
-  font-size: var(--font-sm);
-  margin: 0 0 var(--space-4);
-  color: var(--text-secondary);
-  line-height: var(--leading-snug);
-}
-
-#bm-import-actions {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  justify-content: flex-end;
 }
 
 #bm-import-merge {
@@ -8946,18 +8695,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 #bm-import-merge:hover {
   opacity: 0.88;
-}
-
-#bm-import-overwrite,
-#bm-import-cancel {
-  padding: var(--space-2) var(--space-4);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  color: var(--text);
-  cursor: pointer;
 }
 
 #bm-import-overwrite:hover,
