@@ -334,25 +334,18 @@ _KEEP_AUDIO_BAR = """
 })();
 """
 
-_BAR_BOXES = """() => Object.fromEntries(['#audio-bar', '.audio-player', '.audio-progress', '.audio-time', '.audio-speed-btn']
-  .map((s) => {
+_BAR_BOXES = """() => Object.fromEntries(['#audio-bar', '.audio-player', '.audio-play-btn', '.audio-progress', '.audio-time',
+  '.audio-speed-btn'].map((s) => {
     const e = document.querySelector(s.startsWith('#') ? s : '#audio-bar ' + s), r = e.getBoundingClientRect();
-    return [s, { right: r.right, width: r.width, display: getComputedStyle(e).display, over: e.scrollWidth - e.clientWidth }];
+    return [s, { left: r.left, right: r.right, width: r.width, height: r.height, display: getComputedStyle(e).display,
+      over: e.scrollWidth - e.clientWidth }];
   }))"""
 
+_LONG_TIME = "() => { document.querySelector('#audio-bar .audio-time').textContent = '23:45 / 25:10'; }"
 
-@pytest.mark.only_browser("chromium")
-@pytest.mark.parametrize("width, font, time_shown", [
-    (320, 24, False),  # 전에는 속도 단추의 오른쪽 끝이 398px이었다. 시간을 숨겨도 진행 막대가 6rem보다 조금 짧다
-    (320, 16, False),  # 320px은 16px에서도 다 들어가지 않는다(전에는 속도 단추가 344px)
-    (375, 18, False),  # 기본 글자 크기에서도 시간을 숨긴다(전에는 속도 단추가 바의 안쪽 여백에 들어갔다)
-    (390, 18, True),
-    (440, 22, True),
-], ids=["320px-24px", "320px-16px", "375px-18px", "390px-18px", "440px-22px"])
-def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_shown):
-    """세로의 떠 있는 오디오 바는 컨트롤이 다 들어가지 않으면 시간 표시를 숨기고 재생, 진행 막대, 속도를 남긴다(known-issues §82,
-    ADR-030 §5). 범위 입력의 기본 폭(Chromium 129px)이 속도 단추를 바와 화면 밖으로 밀던 문제다. 시간은 분이 두 자리인 가장 긴
-    경우로 둔다. 시간을 보이면 진행 막대는 6rem 이상이다."""
+
+def _portrait_bar(browser, width: int, font: int):
+    """A portrait phone at `font` px text with the audio bar showing the longest time a chapter has (two-digit minutes)."""
     ctx = browser.new_context(service_workers="block", viewport={"width": width, "height": 800}, is_mobile=True,
                               has_touch=True, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE + f"try {{ localStorage.setItem('bible-font-size', '{font}'); }} catch(_) {{}}")
@@ -362,15 +355,50 @@ def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_s
     page.goto(f"{BASE}/gen/1")
     page.wait_for_selector("#audio-bar:not([hidden]) .audio-progress", timeout=20_000)
     assert page.evaluate("() => document.documentElement.style.fontSize") == f"{font}px"
-    page.evaluate("() => { document.querySelector('#audio-bar .audio-time').textContent = '23:45 / 25:10'; }")
+    page.evaluate(_LONG_TIME)
     page.wait_for_timeout(300)
+    return ctx, page
+
+
+_ONE_ROW = {}
+
+
+def _one_row_height(browser) -> float:
+    """The bar's height at 440px and 16px text, where every control fits on one row."""
+    if "h" not in _ONE_ROW:
+        ctx, page = _portrait_bar(browser, 440, 16)
+        _ONE_ROW["h"] = page.evaluate(_BAR_BOXES)["#audio-bar"]["height"]
+        ctx.close()
+    return _ONE_ROW["h"]
+
+
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize("width, font, time_shown", [
+    (320, 24, False),  # 전에는 속도 단추의 오른쪽 끝이 398px이었다. 시간을 숨겨도 진행 막대가 6rem보다 조금 짧다
+    (320, 16, False),  # 320px은 16px에서도 다 들어가지 않는다(전에는 속도 단추가 344px)
+    (375, 18, False),  # 기본 글자 크기에서도 시간을 숨긴다(전에는 속도 단추가 바의 안쪽 여백에 들어갔다)
+    (402, 20, False),  # 전에는 속도 단추가 들어갔지만 시간이 두 줄로 꺾여 바가 6px 높아졌다
+    (390, 18, True),
+    (440, 22, True),
+], ids=["320px-24px", "320px-16px", "375px-18px", "402px-20px", "390px-18px", "440px-22px"])
+def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_shown):
+    """세로의 떠 있는 오디오 바는 컨트롤이 다 들어가지 않으면 시간 표시를 숨기고 재생, 진행 막대, 속도를 남긴다(known-issues §82,
+    ADR-030 §5). 범위 입력의 기본 폭(Chromium 129px)이 속도 단추를 바와 화면 밖으로 밀던 문제다. 시간은 분이 두 자리인 가장 긴
+    경우로 둔다. 바는 한 줄 높이 그대로다. 진행 막대는 시간을 보이면 6rem 이상, 숨기면 5rem 이상이다."""
+    one_row = _one_row_height(browser)
+    ctx, page = _portrait_bar(browser, width, font)
     b = page.evaluate(_BAR_BOXES)
-    bar, speed, progress, time = b["#audio-bar"], b[".audio-speed-btn"], b[".audio-progress"], b[".audio-time"]
+    bar, play, speed, progress, time = (b[k] for k in ("#audio-bar", ".audio-play-btn", ".audio-speed-btn", ".audio-progress",
+                                                         ".audio-time"))
     assert b[".audio-player"]["over"] <= 1 and bar["right"] <= width, b
-    assert speed["display"] != "none" and speed["right"] <= bar["right"], b
+    assert abs(bar["height"] - one_row) <= 2, (one_row, b)
+    assert play["display"] != "none" and play["width"] > 0 and play["left"] >= bar["left"] and play["right"] <= bar["right"], b
+    assert speed["display"] != "none" and speed["width"] > 0 and speed["right"] <= bar["right"], b
     assert (time["display"] != "none") == time_shown, b
     if time_shown:
         assert time["over"] <= 1 and progress["width"] >= 6 * font - 0.5, b
+    else:
+        assert progress["width"] >= 5 * font - 0.5, b
 
     # Scroll-collapsed mini (ADR-030 §5): play and progress only, the progress inside the pill.
     page.evaluate("() => { document.body.classList.add('tabbar-collapsed'); document.querySelector('#tab-dock').classList.add('collapsed'); }")
