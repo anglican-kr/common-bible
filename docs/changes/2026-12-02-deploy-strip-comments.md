@@ -48,8 +48,11 @@ title: "chore: 배포 사본의 JS와 CSS에서 주석과 공백 빼기"
   | CSS(1) | 275 → 172 | 65 → 26 | 51 → 21 |
   | 서비스 워커가 설치할 때 받는 JS와 CSS(45) | 2,172 → 892 | 693 → 252 | 577 → 220 |
 
-- e2e(전체, 주석을 뺀 트리): 결과를 기다린다.
-- 타입 검사와 전체 유닛: 결과를 기다린다.
+- e2e 전체(1,194건)를 주석을 뺀 트리로 돌렸다. 배포 목록의 파일을 복사하고 처리한 JS와 CSS를 덮어쓴 폴더를 `serve.py`로 열었다(포트 8095, 46분). 1,181건 통과, 13건 실패.
+  - 10건은 같은 시험을 처리하지 않은 작업 폴더로 돌려도 실패했다. 캘린더 화면 7건(`test_calendar_view.py`, known-issues §91의 12월 날짜 문제로 다른 작업이 고치는 중), `test_calendar_tab_loads_the_four_modules_once`, `test_psalter_pages_stay_in_the_psalter`, `test_bible_tab_returns_to_reading_then_to_the_book_list`다. 이 변경과 상관없다.
+  - 3건은 시험이 내려받은 `lectionary.js`의 원문 한 줄을 찾아 바꿔 끼우는 시험이었다(`const HIDE_COMMON_READINGS = true;`, `async function renderLectionaryView(parsed) {`). 처리한 파일에서는 공백이 빠져 그 줄을 찾지 못했다. 찾는 글을 처리한 표기(`=true;`, `(parsed){`)로 바꾼 사본으로 같은 트리에서 다시 돌리니 3건 모두 통과했다. e2e는 늘 저장소의 트리로 돌리므로 시험은 고치지 않았다.
+- 전체 유닛 `npm test` 2,205건 통과, 타입 검사 오류 없음, 문서 검사(`docs-*.test.js`) 통과.
+- 서버 저장소의 `build-deploy.sh`를 이 작업 폴더로 실행했다(배포는 하지 않음). zip의 83개 파일 가운데 JS와 CSS 45개가 처리한 사본과 같고, 36개는 원본과 같고, `version.json`과 `sw-version.js`는 빌드 식별자가 들어간 사본이었다. 두 번 빌드한 zip의 파일별 해시(`lib/tree_digest.py`)가 같았다. `node_modules`에서 terser를 치우거나 `package.json`의 acorn 버전을 바꾸면 한 줄 오류를 내고 `deploy.zip`을 남기지 않았다.
 - 하지 않은 것: 실제 배포, `prerelease.sh`, 서버에 접속하는 명령. dev에 처음 올린 뒤 실기기 확인은 주제 문서의 「남은 일」에 두었다.
 
 ## 갱신한 문서
