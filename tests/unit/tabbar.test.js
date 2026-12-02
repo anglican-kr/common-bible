@@ -11,6 +11,7 @@
 //   - syncHeaderNav (HEADER_NAV): 데스크톱 상단 바의 목적지 탭 표시
 //   - noticeBottom (NOTICE): 하단 알림 열을 화면 아래 막대 가운데 가장 위의 것보다 위에 두는 거리
 //   - viewportShift, isTextEntry (VIEWPORT): iOS가 상단 바와 하단 막대를 화면에서 밀어 낸 길이(known-issues §88)
+//   - pushDiag, diagLine (VIEWPORT_DIAG): dev의 화면 진단 기록 — 바뀐 값만 한 줄씩, 처음 줄과 최근 줄을 남긴다(known-issues §93)
 // The bottom-dock keyboard handling (KEYBOARD) went with the search morph (ADR-048).
 
 import test from "node:test";
@@ -252,3 +253,42 @@ test("style.css: 큰 화면의 오디오 바는 어긋난 동안 아래 고정 �
   assert.ok(large.some((d) => /bottom: calc\(-1 \* var\(--vv-shift\)\)/.test(d)), "large-screen #audio-bar bottom");
   assert.ok(!large.some((d) => /translate:/.test(d)), "large-screen #audio-bar must not translate");
 });
+
+// ── VIEWPORT_DIAG — dev의 화면 진단 기록(known-issues §93) ──────────
+
+function diagCtx() {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(extractBlock("VIEWPORT_DIAG"), ctx, { filename: "tabbar-viewport-diag.js" });
+  return ctx;
+}
+/** @param {number} t @param {Record<string, number | string>} [over] */
+const entry = (t, over = {}) => ({ t, ev: "vv-scroll", inner: 812, client: 812, vvH: 812, vvTop: 0, scale: 1, fixedTop: 0, fixedH: 812, shift: 0, scrollY: t, ...over });
+
+test("pushDiag: 스크롤만 바뀐 값은 적지 않고, 크기나 보이는 영역이나 기준 영역이 바뀌면 적는다", () => {
+  const { pushDiag } = diagCtx();
+  const log = [];
+  pushDiag(log, entry(0, { ev: "start" }));
+  pushDiag(log, entry(10));             // scrollY only
+  assert.equal(log.length, 1);
+  pushDiag(log, entry(20, { vvTop: 62 }));
+  pushDiag(log, entry(30, { vvTop: 62, fixedH: 874 }));
+  pushDiag(log, entry(40, { vvTop: 62, fixedH: 874, shift: 62 }));
+  pushDiag(log, entry(50, { vvTop: 62, fixedH: 874, shift: 62, ev: "resize" })); // same numbers, other event
+  assert.deepEqual(log.map((e) => e.t), [0, 20, 30, 40]);
+});
+
+test("pushDiag: 넘치면 처음 줄(앱을 연 직후)과 최근 줄을 남기고 그 사이를 버린다", () => {
+  const { pushDiag } = diagCtx();
+  const log = [];
+  for (let i = 0; i < 20; i++) pushDiag(log, entry(i, { inner: 800 + i }), 8, 3);
+  assert.deepEqual(log.map((e) => e.t), [0, 1, 2, 15, 16, 17, 18, 19]);
+});
+
+test("diagLine: 한 줄에 때, 까닭, 크기, 보이는 영역, 고정 위치의 기준 영역, 붙잡은 길이, 스크롤을 적는다", () => {
+  const { diagLine } = diagCtx();
+  assert.equal(diagLine(entry(1234, { ev: "load", vvTop: 62.5, fixedH: 874, shift: 62.5, scrollY: 300 })),
+    "1234ms load: inner 812 client 812 vv 812@62.5 fixed 0+874 shift 62.5 y 300");
+  assert.equal(diagLine(entry(5, { scale: 1.5 })), "5ms vv-scroll: inner 812 client 812 vv 812@0 ×1.5 fixed 0+812 shift 0 y 5");
+});
+

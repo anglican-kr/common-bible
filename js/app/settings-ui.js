@@ -6,7 +6,8 @@
 //
 // Module pattern: IIFE + window.appSettings, mirrors helpers/storage.
 // Cross-module dependencies:
-//   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, barShift
+//   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, isDevHost, barShift
+//   - window.viewportDiag (tabbar.js, dev hosts only): the screen diagnostic's report
 //   - window.appStorage: load/save × Settings + COLOR_SCHEMES/FONT_SIZES
 //   - app.js (still global, will modularize): announce, openInstallModal,
 //     openDriveDisconnectModal, clearAllCaches, parsePath, route, install
@@ -22,7 +23,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").StartPage} StartPage */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
 
-  const { _$, el, clearNode, parishGroups, versionFooter, barShift } = window.appHelpers;
+  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, barShift } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
     FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES,
@@ -1382,6 +1383,33 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       });
     }
     aboutRow.appendChild(githubLink);
+    // dev 호스트만: 탭 바나 오디오 바가 제자리에서 벗어났을 때 눌러 그때의 화면 값을 복사한다(known-issues §93, 사용자 결정 2026-12-02).
+    // The report is read on the press (tabbar.js keeps the log since the app was opened), so it is the state on screen then.
+    if (isDevHost(location.hostname)) {
+      const diagLabel = "화면 진단 정보 복사";
+      const diagBtn = el("button", { className: "settings-viewport-diag-btn", type: "button" }, diagLabel);
+      diagBtn.addEventListener("click", async () => {
+        /** @type {{ report(): string } | undefined} */
+        const viewportDiag = /** @type {any} */ (window).viewportDiag;
+        const text = viewportDiag?.report() ?? "(화면 진단 기록 없음)";
+        try {
+          await navigator.clipboard.writeText(text);
+          diagBtn.textContent = "복사됨 ✓";
+          setTimeout(() => { diagBtn.textContent = diagLabel; }, 2000);
+        } catch {
+          // No clipboard (refused, or not offered): leave the text to select and copy by hand.
+          aboutRow.querySelector(".settings-viewport-diag-text")?.remove();
+          const ta = el("textarea", {
+            className: "settings-viewport-diag-text", readOnly: true, rows: "8", "aria-label": "화면 진단 정보",
+          });
+          ta.value = text;
+          aboutRow.appendChild(ta);
+          ta.select();
+        }
+      });
+      aboutRow.appendChild(el("br"));
+      aboutRow.appendChild(diagBtn);
+    }
     target.appendChild(aboutRow);
   }
 
