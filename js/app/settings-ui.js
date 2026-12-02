@@ -180,7 +180,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // ── Font size ──
   /** @param {number | string} size */
   function applyFontSize(size) {
+    // 바꾸기 전과 뒤에 알려, 다시 그리지 않는 화면이 보던 자리를 지킨다(캘린더 목록의 맨 위 줄은 calendar.js `holdTopRow`, 성경 장과 전례독서는 routing.js `holdReadingPlace`)
+    window.dispatchEvent(new Event("font-size:before-change"));
     document.documentElement.style.fontSize = `${size}px`;
+    window.dispatchEvent(new Event("font-size:change"));
   }
 
   // ── Icon recoloring ──

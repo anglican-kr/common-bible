@@ -26,7 +26,7 @@ import pytest
 
 from .conftest import (
     CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_FRAMES, SCREEN_UNDER_DIVIDER, SHOW_ALT_READINGS, assert_calendar_folds_over_the_new_screen,
-    emulate_status_bar, open_settings, press_center, pseudo_session, style_in_state,
+    MARK_READING_PLACE, READING_PROBE_GAP, emulate_status_bar, held_gap, open_settings, press_center, pseudo_session, style_in_state,
 )
 
 BASE = "http://localhost:8080"
@@ -2870,3 +2870,23 @@ def test_title_date_says_so_when_the_picker_cannot_load(browser):
     finally:
         ctx.close()
 
+
+LECTIONARY_PLACES = "#app :is(h2, h3, p, .verse[data-vref])"
+
+
+def test_font_size_change_keeps_the_reading_under_the_top_bar(mobile_context):
+    """전례독서를 읽는 중에 글자 크기만 바뀌어도(다른 기기에서 동기화한 글자 크기, state-machine.js가 `applyFontSize`를 부른다) 상단 바 아래의
+    글이 그대로다. 고치기 전에는 스크롤 값이 그대로 남아 다른 절이 상단 바 아래에 왔다(2026-12-02)."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    _open(page, "lectionary/2026-11-17")
+    page.wait_for_timeout(2500)
+    page.evaluate("() => window.scrollTo({ top: 1500, behavior: 'instant' })")
+    page.wait_for_timeout(300)
+    before = page.evaluate(MARK_READING_PLACE, LECTIONARY_PLACES)
+    for size in (24, 16, 22):
+        page.evaluate("s => window.applyFontSize(s)", size)
+        page.wait_for_timeout(300)
+        now = page.evaluate(READING_PROBE_GAP)
+        assert abs(now["gap"] - held_gap(before, now)) <= 2, (size, before, now)
+        assert page.evaluate(MARK_READING_PLACE, LECTIONARY_PLACES)["text"] == before["text"], size   # 읽는 줄의 글이 그 글이다

@@ -78,6 +78,64 @@ let _pendingFocusSpot = null;
  * this margin at the default font size, so under a 62px status-bar inset it could save a verse the bar covered whole.
  */
 const READING_LINE_BELOW_BAR_PX = 20;
+/**
+ * The last of `items` (document order) that starts at or above the reading line: the verse being read
+ * (`startScrollTracking`) and the place a font-size change holds (`holdReadingPlace`).
+ * @param {Iterable<Element>} items
+ * @param {(item: Element) => boolean} [accept]  items that fail are skipped
+ * @returns {Element | null}
+ */
+function itemAtReadingLine(items, accept = () => true) {
+  const readingLine = barBottom() + READING_LINE_BELOW_BAR_PX;
+  /** @type {Element | null} */
+  let found = null;
+  for (const item of items) {
+    if (!accept(item)) continue;
+    if (item.getBoundingClientRect().top > readingLine) break;
+    found = item;
+  }
+  return found;
+}
+
+/** 지금 화면이 글자 크기 변화에서 읽던 자리를 지키는 동안의 이벤트 구독. 화면을 옮기면(`route`) 끊는다. @type {AbortController | null} */
+let _placeHold = null;
+/**
+ * 글자 크기만 바뀌어도(다른 기기에서 동기화한 글자 크기, settings-ui.js `applyFontSize`) 읽던 자리를 지킨다. 루트 글자 크기가 바뀌면 rem 값의
+ * 변화가 브라우저의 스크롤 고정을 꺼서 스크롤 값이 그대로 남고, 위쪽 글이 커진 만큼 읽던 곳이 아래로 밀린다(캘린더 목록의 `holdTopRow`와 같다).
+ * 바뀌기 전에 읽는 줄(`itemAtReadingLine`)의 요소와 상단 바 아래 끝 사이의 거리를 재고, 바뀐 뒤 같은 거리가 되게 스크롤한다. 요소가 상단 바 밑에서
+ * 시작했으면 가린 길이를 요소 높이에 대한 비율로 지킨다.
+ * @param {string} selector  자리를 재는 요소. 문서 차례로 위에서 아래로 놓인다
+ */
+function holdReadingPlace(selector) {
+  _placeHold?.abort();
+  const hold = new AbortController();
+  _placeHold = hold;
+  /** @type {(() => void) | null} */
+  let restore = null;
+  window.addEventListener("font-size:before-change", () => {
+    const item = itemAtReadingLine(document.querySelectorAll(selector), (n) => n.getClientRects().length > 0);
+    if (!item) {
+      restore = null;
+      return;
+    }
+    const box = item.getBoundingClientRect();
+    const before = box.top - barBottom();
+    restore = () => {
+      if (!item.isConnected) return;
+      const now = item.getBoundingClientRect();
+      // 상단 바 밑에서 시작한 절은 가린 몫(높이에 대한 비율)을 지킨다. 같은 px를 지키면 작아진 절의 끝을 지나 다음 절이 읽는 줄에 온다
+      const want = before < 0 && box.height > 0 ? before * (now.height / box.height) : before;
+      const moved = now.top - barBottom() - want;
+      if (moved) window.scrollBy({ top: moved, behavior: "instant" });
+    };
+  }, { signal: hold.signal });
+  window.addEventListener("font-size:change", () => {
+    const back = restore;
+    restore = null;
+    back?.();
+  }, { signal: hold.signal });
+}
+
 /** @param {string} bookId @param {number} chapter */
 function startScrollTracking(bookId, chapter) {
   if (_scrollTrackCleanup) _scrollTrackCleanup();
@@ -86,21 +144,10 @@ function startScrollTracking(bookId, chapter) {
   const handler = () => {
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(() => {
-      const verses = document.querySelectorAll(".verse[data-vref]");
-      const readingLine = barBottom() + READING_LINE_BELOW_BAR_PX;
-      /** @type {number | null} */
-      let currentVerse = null;
-      for (const v of verses) {
-        const n = parseInt(v.getAttribute("data-vref") ?? "", 10);
-        if (!Number.isFinite(n)) continue;
-        const top = v.getBoundingClientRect().top;
-        if (top <= readingLine) {
-          currentVerse = n;
-        } else {
-          break;
-        }
-      }
-      if (currentVerse !== null) saveReadingPosition(bookId, chapter, currentVerse);
+      /** @param {Element} v */
+      const verseNumber = (v) => parseInt(v.getAttribute("data-vref") ?? "", 10);
+      const verse = itemAtReadingLine(document.querySelectorAll(".verse[data-vref]"), (v) => Number.isFinite(verseNumber(v)));
+      if (verse) saveReadingPosition(bookId, chapter, verseNumber(verse));
     }, 500);
   };
   window.addEventListener("scroll", handler, { passive: true });
@@ -515,6 +562,8 @@ async function route(opts) {
   // Facade call: tabbar ↔ views is a cycle, so this stays on window.
   window.syncTabBarActive?.();
   if (_scrollTrackCleanup) _scrollTrackCleanup();
+  _placeHold?.abort();
+  _placeHold = null;
   clearNode($resumeBannerSlot);
   // 성서 목록 안에서 옮기면(구분 탭, 뒤로 가기) 새 탭 줄의 밑줄이 앞 탭의 자리에서 미끄러진다(ADR-024 §1). 비우기 전에 그 자리를 적는다
   holdDivisionUnderline(target.view === "books" || target.view === "division");
@@ -672,6 +721,8 @@ async function route(opts) {
         ? await openLazyView("calendar", loadCalendarView, parsed, isStale)
         : await openLazyView("lectionary", loadLectionaryView, parsed, isStale);
       if (title === null) return;
+      // 전례독서는 독서의 절 말고도 제목, 본기도, 독서 이름이 있다. 캘린더 목록은 스스로 맨 위 줄을 지킨다(calendar.js `holdTopRow`)
+      if (view === "lectionary") holdReadingPlace("#app :is(h2, h3, p, .verse[data-vref])");
       updatePageMeta({ title, description: LAZY_VIEW_DESCRIPTIONS[view] });
       if (pageView) trackPageView();
       return;
@@ -822,6 +873,7 @@ async function route(opts) {
       });
       saveReadingPosition(bookId, chapter, resumeVerse);
       startScrollTracking(bookId, chapter);
+      holdReadingPlace("#app .verse[data-vref]");
       // 송가는 송가 이름이다(「이사야 셋째 송가」, ADR-047 §2)
       const label = chapterLabel(book, chapter);
       updatePageMeta({ title: label, description: `${label} — 공동번역성서` });

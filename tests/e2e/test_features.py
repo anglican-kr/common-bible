@@ -4,7 +4,9 @@ import json
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, emulate_side_safe_areas, emulate_status_bar
+from .conftest import (
+    CLEAR_APP_STORAGE, IPHONE_UA, MARK_READING_PLACE, READING_PROBE_GAP, emulate_side_safe_areas, emulate_status_bar, held_gap,
+)
 
 BASE = "http://localhost:8080"
 
@@ -84,6 +86,39 @@ def test_reading_position_is_the_verse_starting_just_under_the_top_bar(mobile_co
         _read_up_to(page, verse, 390)
         assert page.evaluate("() => document.getElementById('sticky-group').getBoundingClientRect().bottom") > inset + 50
         assert _saved_verse(page) == verse, (inset, _gap_under_bar(page, verse))
+
+
+def test_font_size_change_keeps_the_verse_under_the_top_bar(mobile_context):
+    """장을 읽는 중에 글자 크기만 바뀌어도(다른 기기에서 동기화한 글자 크기, state-machine.js가 `applyFontSize`를 부른다) 상단 바 아래의 절이
+    그대로다. 루트 글자 크기가 바뀌면 rem 값의 변화가 스크롤 고정을 꺼서, 고치기 전에는 스크롤 값이 그대로 남아 다른 절이 상단 바 아래에 왔다
+    (2026-12-02)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE}/gen/1")
+    page.wait_for_selector(".verse[data-vref]")
+    page.wait_for_timeout(2500)
+    page.evaluate("() => window.scrollTo({ top: 1500, behavior: 'instant' })")
+    page.wait_for_timeout(300)
+    before = page.evaluate(MARK_READING_PLACE, "#app .verse[data-vref]")
+    for size in (24, 16, 22):
+        page.evaluate("s => window.applyFontSize(s)", size)
+        page.wait_for_timeout(300)
+        now = page.evaluate(READING_PROBE_GAP)
+        assert abs(now["gap"] - held_gap(before, now)) <= 2, (size, before, now)
+        assert page.evaluate(MARK_READING_PLACE, "#app .verse[data-vref]")["text"] == before["text"], size   # 읽는 줄의 절이 그 절이다
+    # 상단 바 바로 아래에서 시작한 절은 그 거리(px)를 지킨다
+    page.evaluate("""() => {
+        const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
+        window.scrollBy({ top: document.querySelector('.verse[data-vref="20"]').getBoundingClientRect().top - bar - 5, behavior: 'instant' });
+    }""")
+    page.wait_for_timeout(300)
+    before = page.evaluate(MARK_READING_PLACE, "#app .verse[data-vref]")
+    assert 0 < before["gap"] <= 20, before
+    for size in (18, 24):
+        page.evaluate("s => window.applyFontSize(s)", size)
+        page.wait_for_timeout(300)
+        now = page.evaluate(READING_PROBE_GAP)
+        assert abs(now["gap"] - before["gap"]) <= 2, (size, before, now)
+        assert page.evaluate(MARK_READING_PLACE, "#app .verse[data-vref]")["text"] == before["text"], size
 
 
 @pytest.mark.only_browser("chromium")

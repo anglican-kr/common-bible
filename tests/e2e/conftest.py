@@ -404,3 +404,28 @@ def emulate_side_safe_areas(page, left, right, bottom=21) -> None:
     cdp = page.context.new_cdp_session(page)
     cdp.send("Emulation.setSafeAreaInsetsOverride",
              {"insets": {"left": left, "right": right, "top": 0, "bottom": bottom}})
+
+
+# 읽는 줄(상단 바 아래쪽에서 20px 아래, routing.js `READING_LINE_BELOW_BAR_PX`)에서 시작한 마지막 요소에 표시를 달고, 그 위쪽과 상단 바 아래쪽의 거리,
+# 높이, 글의 앞머리를 낸다
+MARK_READING_PLACE = """sel => {
+    const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
+    let found = null;
+    for (const n of document.querySelectorAll(sel)) {
+        if (!n.getClientRects().length) continue;
+        if (n.getBoundingClientRect().top > bar + 20) break;
+        found = n;
+    }
+    document.querySelector('[data-reading-probe]')?.removeAttribute('data-reading-probe');
+    found.setAttribute('data-reading-probe', '');
+    return { gap: found.getBoundingClientRect().top - bar, height: found.getBoundingClientRect().height, text: found.textContent.slice(0, 40) };
+}"""
+READING_PROBE_GAP = """() => {
+    const box = document.querySelector('[data-reading-probe]').getBoundingClientRect();
+    return { gap: box.top - document.getElementById('sticky-group').getBoundingClientRect().bottom, height: box.height };
+}"""
+
+
+def held_gap(before, now):
+    """지켜야 할 거리. 상단 바 밑에서 시작한 요소는 가린 몫을 높이에 대한 비율로 지킨다(routing.js `holdReadingPlace`)."""
+    return before["gap"] * now["height"] / before["height"] if before["gap"] < 0 else before["gap"]
