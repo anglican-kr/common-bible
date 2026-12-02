@@ -1,6 +1,7 @@
 ---
 date: 2026-12-03
 branch: docs/lazy-boot-not-adopted
+pr: 782
 title: "docs: 부팅 모듈을 늦게 받지 않기로 한 결정, e2e 멈춤 기록"
 ---
 
