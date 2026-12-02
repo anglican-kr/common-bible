@@ -64,7 +64,7 @@
 // /data/* entries are intentionally excluded from the existence check: those
 // live in the common-bible-data submodule, which CI does not check out, and
 // build-deploy.sh already aborts on missing deploy-manifest entries at deploy
-// time. The "/" entry is the index.html route alias, not a file.
+// time. There is no "/" entry: navigations are answered from /index.html.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -107,7 +107,7 @@ const SHELL_SET = new Set(SHELL_FILES);
 
 test("SHELL_FILES가 파싱되며 핵심 셸 엔트리를 포함한다", () => {
   assert.ok(SHELL_FILES.length > 10, `expected a populated list, got ${SHELL_FILES.length}`);
-  for (const required of ["/", "/index.html", "/sw-version.js", "/css/style.css"]) {
+  for (const required of ["/index.html", "/sw-version.js", "/css/style.css"]) {
     assert.ok(SHELL_SET.has(required), `SHELL_FILES is missing ${required}`);
   }
 });
@@ -120,10 +120,25 @@ test("SHELL_FILES에 중복 엔트리가 없다", () => {
 // ── 디스크 존재 (앱 저장소 파일) ──────────────────────────────────────────────
 
 test("data/ 외 모든 SHELL_FILES 엔트리는 실제 파일로 존재한다", () => {
-  // "/" is the route alias for index.html; /data/* is the submodule (not in CI).
-  const checkable = SHELL_FILES.filter((p) => p !== "/" && !p.startsWith("/data/"));
+  // /data/* is the submodule (not in CI).
+  const checkable = SHELL_FILES.filter((p) => !p.startsWith("/data/"));
   const missing = checkable.filter((p) => !fs.existsSync(path.join(REPO_ROOT, p.slice(1))));
   assert.deepEqual(missing, [], `SHELL_FILES entries with no file on disk: ${missing}`);
+});
+
+// ── 이동 요청은 /index.html로 답한다 ─────────────────────────────────────────
+// 앱의 주소(/, /gen/1, /calendar …)로 이동하면 서비스 워커는 모두 셸 캐시의 /index.html을 낸다. 따로 열리는 페이지
+// (standalonePages)만 제 파일이다. 그래서 "/"를 따로 미리 받으면 설치 때마다 index.html을 한 번 더 받고 쓰지 않는다.
+test("이동 요청이 내는 파일은 모두 SHELL_FILES에 있고, 쓰지 않는 \"/\"는 없다", () => {
+  const handler = SW_SOURCE.slice(SW_SOURCE.indexOf('self.addEventListener("fetch"'));
+  const nav = handler.slice(handler.indexOf('if (event.request.mode === "navigate") {'));
+  const pages = nav.match(/const standalonePages = \[([^\]]*)\];/);
+  assert.ok(pages, "could not locate standalonePages in the navigate branch");
+  assert.match(nav, /const shellPath = standalonePages\.includes\(pathname\) \? pathname : "\/index\.html";/,
+    "every other navigation must be answered from /index.html");
+  const targets = ["/index.html", ...[...pages[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])];
+  assert.deepEqual(targets.filter((p) => !SHELL_SET.has(p)), [], "a navigation target missing from SHELL_FILES fails offline");
+  assert.ok(!SHELL_SET.has("/"), '"/" is never read (navigations get /index.html), so precaching it downloads index.html twice');
 });
 
 // ── index.html ↔ SHELL_FILES 패리티 ──────────────────────────────────────────
@@ -327,7 +342,7 @@ test("bible-manifest 가 추적하는 모든 접두사가 DATA_CACHE 로 라우�
 // 설치되지 않으므로, 운영에서 이 둘은 캐시의 사본을 먼저 내고 뒤에서 새로 받아 그 사본을 바꾼다. 아래는
 // `// ── BEGIN/END SHELL_DATA_REFRESH ──` 블록을 vm으로 실행해 그 동작을 본다(표시는 지우지 않는다).
 
-function loadShellDataRefresh({ cached = null, network }) {
+function loadShellDataRefresh({ cached = null, network, putFails = false }) {
   const stored = [];
   const ctx = vm.createContext({
     SHELL_CACHE: "shell-x",
@@ -336,7 +351,10 @@ function loadShellDataRefresh({ cached = null, network }) {
     fetch: async (req) => network(req),
     caches: {
       match: async () => cached,
-      open: async (name) => ({ put: async (req, res) => { stored.push({ name, url: req.url, body: res.body }); } }),
+      open: async (name) => ({ put: async (req, res) => {
+        if (putFails) throw new Error("QuotaExceededError");
+        stored.push({ name, url: req.url, body: res.body });
+      } }),
     },
   });
   vm.runInContext(extractBlock("SHELL_DATA_REFRESH", SW_SOURCE, "sw.js")
@@ -388,6 +406,14 @@ test("셸 데이터 갱신: 사본이 없으면 네트워크의 응답을 내고
   assert.equal(h.stored.length, 1);
 });
 
+test("셸 데이터 갱신: 저장에 실패해도(공간 부족) 받은 응답을 낸다", async () => {
+  const h = loadShellDataRefresh({ network: async () => fakeRes("new"), putFails: true });
+  assert.equal((await h.run("https://bible.anglican.kr/data/books.json")).body, "new");
+  assert.deepEqual(h.stored, []);
+  const kept = loadShellDataRefresh({ cached: fakeRes("old"), network: async () => fakeRes("new"), putFails: true });
+  assert.equal((await kept.run("https://bible.anglican.kr/data/books.json")).body, "old");
+});
+
 test("셸 데이터 갱신: 운영에서만 쓰고, dev 호스트는 다른 셸 파일처럼 네트워크 우선이다", () => {
   const handler = SW_SOURCE.slice(SW_SOURCE.indexOf('self.addEventListener("fetch"'));
   const refresh = handler.indexOf("if (!IS_DEV && SHELL_DATA_REFRESH_PATHS.has(pathname))");
@@ -420,4 +446,69 @@ test("versionReply: GET_VERSION answers the installed version.json's version and
   assert.deepEqual(plain(ctx.__reply(null)), { version: "", app: "" });
   // The message handler sends this reply on both paths.
   assert.equal((SW_SOURCE.match(/port\.postMessage\(versionReply\(/g) || []).length, 2);
+});
+
+// ── 글꼴 스타일시트 (Google Fonts CSS) ───────────────────────────────────────
+// 온라인이면 서비스 워커는 스타일시트에 답하지 않고 네트워크로 보내, 브라우저의 HTTP 캐시가 하루 동안 답한다(Google의
+// max-age=86400). 오프라인이면 실패시켜 화면 전체가 시스템 글꼴이다. HTTP 캐시는 오프라인에서도 답하고, 사본의 규칙이
+// 있으면 FONT_CACHE에 있는 글꼴 조각만 Noto로, 나머지는 시스템 글꼴로 그려 한 줄 안에서 글꼴이 섞인다(PR #767 리뷰,
+// 사용자 결정 2026-12-02).
+// 아래는 sw.js 전체를 vm으로 실행해 fetch 처리기에 요청을 보낸다.
+
+/** Run sw.js in a vm on the given host; returns its fetch listener. */
+function loadSwFetch(hostname, onLine = true) {
+  const listeners = {};
+  const ctx = {
+    importScripts: (url) => { if (url === "/sw-version.js") ctx.APP_VERSION = "9.9.9"; },
+    location: { hostname },
+    navigator: { onLine },
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    caches: { open: async () => ({ match: async () => undefined, put: async () => {} }), match: async () => undefined },
+    fetch: async () => ({ ok: true, clone() { return this; } }),
+    Request: class { constructor(req) { this.url = typeof req === "string" ? req : req.url; } },
+    Response: { error: () => ({ type: "error" }) },
+    URL, Set, Promise, console,
+  };
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(SW_SOURCE, ctx, { filename: "sw.js" });
+  return listeners.fetch;
+}
+
+/** Dispatch a GET to the fetch listener; what the worker answered with (respondWith), or null when it let it through. */
+function swAnswer(listener, url) {
+  let answer = null;
+  listener({
+    request: { method: "GET", url, mode: "no-cors", headers: { has: () => false } },
+    respondWith: (r) => { answer = r; },
+    waitUntil: () => {},
+  });
+  return answer;
+}
+
+const FONT_CSS_URL = "https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@400;700&display=swap";
+
+test("글꼴 스타일시트: 온라인이면 서비스 워커가 답하지 않고 네트워크(브라우저의 HTTP 캐시)로 보낸다", () => {
+  for (const host of ["bible.anglican.kr", "dev.anglican.kr", "localhost"]) {
+    const listener = loadSwFetch(host);
+    assert.equal(swAnswer(listener, FONT_CSS_URL), null,
+      `${host}: going through the worker skipped the HTTP cache (cache: reload) and refetched the stylesheet on every launch`);
+    // The harness does reach the worker: the woff2 files are still kept in FONT_CACHE.
+    assert.notEqual(swAnswer(listener, "https://fonts.gstatic.com/s/notoserifkr/v1/x.woff2"), null);
+  }
+});
+
+test("글꼴 스타일시트: 오프라인이면 실패시켜 화면 전체가 시스템 글꼴이다", () => {
+  for (const host of ["bible.anglican.kr", "localhost"]) {
+    const answer = swAnswer(loadSwFetch(host, false), FONT_CSS_URL);
+    assert.deepEqual(JSON.parse(JSON.stringify(answer)), { type: "error" },
+      `${host}: the HTTP cache would answer offline within the day, and the stylesheet's rules then mix Noto slices with the system font`);
+  }
+});
+
+test("글꼴 스타일시트: preload와 stylesheet의 crossorigin이 같다", () => {
+  const links = [...INDEX_HTML.matchAll(/<link\b[^>]*href="https:\/\/fonts\.googleapis\.com\/css2[^"]*"[^>]*>/g)].map((m) => m[0]);
+  assert.equal(links.length, 2, "expected the preload and the stylesheet link");
+  const cors = links.map((l) => (l.match(/\scrossorigin(?:="([^"]*)")?/) || [null, "(none)"])[1] ?? "");
+  assert.equal(cors[0], cors[1], "a preload whose crossorigin differs from the stylesheet's is fetched twice (pitfalls §8)");
 });

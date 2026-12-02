@@ -12,6 +12,11 @@
   - DATA_CACHE와 AUDIO_CACHE는 콘텐츠 해시 매니페스트(`bible-manifest.json`, `audio-manifest.json`)를 견줘, 바뀐 항목만 처음 쓸 때 무효화한다.
   - 데이터 저장소의 main에 변경이 머지되면, 그 저장소의 CI가 파이프라인과 매니페스트를 자동으로 빌드해 커밋한다. release.py는 git 커밋까지 자동으로 한다(M8 해소).
   - Phase 3(데이터 변경을 앱 저장소에 자동으로 반영하는 webhook, `sync-data.yml`)까지 끝났다. 남은 것은 Phase 4, 곧 dev 배포 뒤 DevTools로 캐시 동작을 확인하는 일이다(ADR-021 상태 줄).
+- **글꼴 스타일시트(Google Fonts CSS)는 브라우저의 HTTP 캐시가 답한다**(2026-12-02, ADR-001 「Google Fonts」). 서비스 워커(`sw.js`의 fetch 처리기)가 `fonts.googleapis.com`에는 답하지 않는다. Google이 하루 동안 캐시하게 해(`max-age=86400`, 비교할 값 없음) 하루 안에 다시 열면 받지 않고, 하루가 지나면 gzip 약 116KB를 다시 받는다. 오프라인(`navigator.onLine`이 false)이면 서비스 워커가 실패시켜 화면 전체가 시스템 글꼴이다(사용자 결정 2026-12-02). 글꼴 파일(woff2)은 전처럼 `FONT_CACHE`에 캐시 우선이다.
+  - 전에는 스타일시트가 셸 파일의 길로 떨어져 `cache: "reload"`로 HTTP 캐시를 건너뛰어, 앱을 열 때마다 다시 받았다. 첫 방문에도 서비스 워커가 넘겨받은 뒤 한 번 더 받았다. 잰 값은 원장 `docs/changes/2026-12-02-transfer-small-fixes.md`.
+  - 스타일시트를 저장해 오프라인에 내지 않는다. 받아 둔 글꼴 조각만 Noto라 한 줄 안에서 글꼴이 섞인다(ADR-001 「검토한 대안」).
+  - 연결은 있다고 나오는데 인터넷이 되지 않는 경우(`navigator.onLine`이 true)에는 하루 안이면 HTTP 캐시의 스타일시트가 쓰여 글꼴이 섞일 수 있다. 확인하지 않았다.
+- **설치 때 `/`를 따로 받지 않는다**(2026-12-02). 페이지 이동은 주소가 무엇이든 셸 캐시의 `/index.html`로 답하므로(`/privacy.html`만 제 파일), `/`의 사본은 쓰이지 않고 설치마다 `index.html`을 한 번 더 받게 했다. `sw.test.js`가 이동 요청이 내는 파일이 모두 `SHELL_FILES`에 있고 `/`는 없는지 확인한다.
 
 ### 오프라인 저장 (ADR-045)
 

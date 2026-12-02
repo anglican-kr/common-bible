@@ -98,13 +98,13 @@ HTML 파싱이 `<body>` 태그까지 진행됐지만 `<div id="launch-screen">` 
 
 ### 5. 렌더를 막는 리소스를 비동기로
 
-- Google Fonts 스타일시트: `preload as="style"`과 일반 `stylesheet` 링크로 `@font-face` 규칙을 첫 페인트 전에 확보한다(`d61f879`). `display=swap`을 써서 폰트를 다 받는 즉시 본문에 적용한다. 런치 스크린 오버레이가 다운로드 구간을 가려 FOUT은 보이지 않는다(2026-05-01에 `display=optional`을 되돌렸다. 「검토한 대안」 참고).
+- Google Fonts 스타일시트: `preload as="style"`과 일반 `stylesheet` 링크로 `@font-face` 규칙을 첫 페인트 전에 확보한다(`d61f879`). 두 링크의 `crossorigin`은 같아야 한다. 다르면 미리 받은 것을 쓰지 못하고 두 번 받는다. 스타일시트는 서비스 워커가 저장하지 않고 브라우저의 HTTP 캐시가 답하며, 오프라인에서는 실패해 시스템 글꼴로 그린다(ADR-001 「Google Fonts」). `display=swap`을 써서 폰트를 다 받는 즉시 본문에 적용한다. 런치 스크린 오버레이가 다운로드 구간을 가려 FOUT은 보이지 않는다(2026-05-01에 `display=optional`을 되돌렸다. 「검토한 대안」 참고).
 - 폰트가 도착하기를 기다려 런치 스크린을 닫는다(2026-05-01). 페이드아웃 시간(2.4s)은 보통 네트워크에서는 폰트 다운로드를 충분히 덮는다. 그러나 캐시가 비어 있는 상태로 느린 LTE나 3G에서 폰트가 페이드아웃이 끝난 뒤에 오면, 본문이 다 보인 상태에서 폰트가 바뀌어 FOUT(레이아웃 시프트 포함)이 보일 수 있다. 그래서 `dismissLaunchScreen()`을 `Promise.race([document.fonts.ready, timeout(1500ms)])`의 결과가 나온 뒤에 호출한다(`js/app/settings-ui.js`).
   - 캐시에 있으면 `document.fonts.ready`가 바로 끝나 지연이 없다.
   - 캐시에 폰트가 없으면 폰트가 올 때까지 런치 스크린이 본문을 가린 채 기다리다가 페이드아웃을 시작한다.
   - 1.5s 타임아웃은 아주 느린 네트워크에서 끝없이 기다리지 않게 하는 안전망이다. 이 경우에는 폰트 교체가 본문에 보이지만, 기존 동작과 같은 정도의 회귀로 그친다.
 - `app.js`, `gtag-init.js`: `defer` 속성을 단다.
-- `js/pre-fetch.js`: `<head>`에서 동기로 불러오는 짧은 스크립트다. `books.json` 받기를 앱 코드를 불러오는 것과 동시에 시작한다(`7d1b204`). iOS 홈 화면 앱에서는 런치 스크린의 십자가를 올릴 거리도 여기서 잰다(§8).
+- `js/pre-fetch.js`: `<head>`에서 동기로 불러오는 짧은 스크립트다. `books.json` 받기를 앱 코드를 불러오는 것과 동시에 시작한다(`7d1b204`). 바로 앞의 `<link rel="preload" as="fetch">`가 이 스크립트를 받는 동안 먼저 받기 시작하고, 스크립트의 `fetch()`가 그것을 쓴다. 둘은 같은 요청이어야 한다(2026-12-02). 링크에는 `crossorigin`이 없고 `fetch()`는 no-cors와 자격 증명 `include`다. WebKit은 no-cors 요청끼리만, Chromium은 요청 방식과 자격 증명이 모두 같을 때 미리 받은 것을 쓴다. 전에는 링크가 `crossorigin`이라 WebKit이 두 번 받았다(known-issues §13.5). iOS 홈 화면 앱에서는 런치 스크린의 십자가를 올릴 거리도 여기서 잰다(§8).
 
 ### 6. 런치 스크린을 일찍 닫고 부드럽게 전환하기
 

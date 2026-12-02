@@ -147,7 +147,7 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 - **known-issues §13.1** 성서 화면의 잘못된 주소가 본문만 바꾸는 오류 한 줄이라 앞 화면의 머리, 장 선택, 오디오 바가 남던 것은 2026-11-07에 고쳤다. 받지 못한 자료와 머리말이 없는 책의 머리말까지 캘린더와 같은 전체 화면 실패로 보인다(ADR-024 §6, 원장 `docs/changes/2026-11-07-bible-route-failure.md`).
 - §13.2 · §13.3 · §13.4 → [topics/liturgical.md](topics/liturgical.md)
-- §13.5 → [topics/platform.md](topics/platform.md)
+- **known-issues §13.5** WebKit이 `books.json`을 두 번 받던 것은 2026-12-02에 고쳤다(해소). `index.html`의 미리 받기 링크에서 `crossorigin`을 빼고 `pre-fetch.js`의 `fetch()`를 no-cors와 자격 증명 `include`로 맞췄다. WebKit은 no-cors 요청끼리만, Chromium은 요청 방식과 자격 증명이 모두 같을 때 미리 받은 것을 쓴다. 자격 증명만 맞추면 WebKit은 그대로 두 번 받았다(원장 `docs/changes/2026-12-02-transfer-small-fixes.md`).
 
 ---
 

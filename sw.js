@@ -30,8 +30,9 @@ try {
 
 const KNOWN_CACHES = new Set([SHELL_CACHE, DATA_CACHE, AUDIO_CACHE, FONT_CACHE]);
 
+// No "/": every navigation, "/" included, is answered from "/index.html" (the fetch handler's navigate branch), so a
+// "/" copy was a second download of index.html on every install and never read.
 const SHELL_FILES = [
-  "/",
   "/index.html",
   "/privacy.html",
   "/js/app.js",
@@ -187,8 +188,8 @@ const SHELL_DATA_REFRESH_PATHS = new Set([
 function handleShellDataRefresh(event) {
   const refresh = fetch(new Request(event.request, { cache: "no-cache" })).then(async (res) => {
     if (res.ok) {
-      const cache = await caches.open(SHELL_CACHE);
-      await cache.put(event.request, res.clone());
+      // A failed store (quota) keeps the old copy; it must not turn this good response into a failure.
+      await caches.open(SHELL_CACHE).then((cache) => cache.put(event.request, res.clone())).catch(() => {});
     }
     return res;
   });
@@ -399,6 +400,16 @@ self.addEventListener("fetch", (event) => {
 
   if (hostname === "fonts.gstatic.com") {
     handleFontFile(event);
+    return;
+  }
+
+  // The Google Fonts stylesheet goes to the network untouched, so the browser's HTTP cache answers it (Google sends
+  // max-age=86400): a launch within a day downloads nothing. Offline it must fail, so the whole page uses the system
+  // font (사용자 결정 2026-12-02): FONT_CACHE holds only the woff2 slices used online, and with the stylesheet's rules
+  // the other slices fall back one by one, mixing two fonts in a line. The HTTP cache would still answer offline
+  // within the day, hence the explicit failure.
+  if (hostname === "fonts.googleapis.com") {
+    if (self.navigator.onLine === false) event.respondWith(Response.error());
     return;
   }
 
