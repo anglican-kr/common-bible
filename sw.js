@@ -242,8 +242,8 @@ self.addEventListener("message", (event) => {
       caches.open(SHELL_CACHE)
         .then((cache) => cache.match("/version.json"))
         .then((res) => (res ? res.json() : null))
-        .then((data) => port.postMessage({ version: (data && data.version) || "" }))
-        .catch(() => port.postMessage({ version: "" }))
+        .then((data) => port.postMessage({ version: (data && data.version) || "", app: (data && data.app_commit) || "" }))
+        .catch(() => port.postMessage({ version: "", app: "" }))
     );
   }
 });

@@ -1535,17 +1535,31 @@ test("hover: every :hover rule sits inside @media (hover: hover) or (pointer: fi
 
 // ── Version footer (ADR-063 §1) ─────────────────────────────────────────────
 
-const { versionFooter, isDevHost } = loadAppHelpers();
+const { versionFooter, isDevHost, releaseUrl } = loadAppHelpers();
 const REPO = "https://github.com/anglican-kr/common-bible";
 const BUILD = { app: "f3da15e", data: "c03e052", dataVersion: "2026.11.29" };
 
-test("versionFooter: dev shows the app and data builds and links the app commit", () => {
+test("versionFooter: dev shows the app and data builds and links the build's pre-release notes", () => {
   assert.deepEqual(plainOf(versionFooter("2.2.11", BUILD, "dev.anglican.kr")), {
     label: "공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052",
-    href: `${REPO}/commit/f3da15e`,
+    href: `${REPO}/releases/tag/2.2.11-f3da15e`,
   });
   // No data id: the app part alone.
   assert.equal(versionFooter("2.2.4", { app: "9985216", data: "" }, "dev.anglican.kr").label, "공동번역성서 2.2.4-9985216");
+});
+
+test("releaseUrl: a dev host with the app commit opens that build's pre-release; otherwise the version's Release", () => {
+  assert.equal(releaseUrl("2.3.6", "9874180", "dev.anglican.kr"), `${REPO}/releases/tag/2.3.6-9874180`);
+  assert.equal(releaseUrl("2.3.6", "9874180", "localhost"), `${REPO}/releases/tag/2.3.6-9874180`);
+  // Production has no pre-release page for a build: the version's Release.
+  assert.equal(releaseUrl("2.3.6", "9874180", "bible.anglican.kr"), `${REPO}/releases/tag/2.3.6`);
+  // No app commit (the repo's version.json, a service worker that did not answer) or one that is not a short hash.
+  for (const app of ["", null, undefined, "ABCDEF1", "9874180/../x"]) {
+    assert.equal(releaseUrl("2.3.6", app, "dev.anglican.kr"), `${REPO}/releases/tag/2.3.6`, String(app));
+  }
+  for (const version of ["", null, undefined]) {
+    assert.equal(releaseUrl(version, "9874180", "dev.anglican.kr"), `${REPO}/releases`, String(version));
+  }
 });
 
 test("versionFooter: production shows the same builds and links the version's release", () => {
@@ -1592,13 +1606,13 @@ test("versionFooter: a value that is not a short hash or a date counts as missin
 });
 
 
-test("versionFooter: the hosts that link the app commit are sw.js's IS_DEV hosts", () => {
+test("versionFooter: the hosts that link the build's pre-release are sw.js's IS_DEV hosts", () => {
   const sw = fs.readFileSync(path.resolve(__dirname, "../../sw.js"), "utf8");
   const block = sw.match(/const IS_DEV =([\s\S]*?);/)?.[1] ?? "";
   const hosts = [...block.matchAll(/hostname === "([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(hosts, ["dev.anglican.kr", "localhost", "127.0.0.1"]);
   for (const host of hosts) {
-    assert.equal(versionFooter("2.2.11", BUILD, host).href, `${REPO}/commit/f3da15e`, host);
+    assert.equal(versionFooter("2.2.11", BUILD, host).href, `${REPO}/releases/tag/2.2.11-f3da15e`, host);
   }
   assert.equal(versionFooter("2.2.11", BUILD, "bible.anglican.kr").href, `${REPO}/releases/tag/2.2.11`);
 });

@@ -11,7 +11,7 @@
 // DOMContentLoaded bootstrap that kicks off route() and the deferred
 // init chain. Everything else lives in js/app/*.js or js/sync/*.js.
 
-const { _$, el, publishBarHeight } = window.appHelpers;
+const { _$, el, publishBarHeight, releaseUrl } = window.appHelpers;
 const {
   loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes,
 } = window.appStorage;
@@ -239,28 +239,28 @@ function registerServiceWorker() {
     window.location.reload();
   });
 
-  // Ask the waiting SW for the version it has cached, since loadVersion()
+  // Ask the waiting SW for the version (and app commit) it has cached, since loadVersion()
   // returns the version of the currently running app (served by the active SW).
   // Falls back to "" on timeout/error so the toast still renders.
-  /** @param {ServiceWorker} waitingSW @returns {Promise<string>} */
+  /** @param {ServiceWorker} waitingSW @returns {Promise<{ version: string, app: string }>} */
   function fetchWaitingVersion(waitingSW) {
     return new Promise((resolve) => {
       const channel = new MessageChannel();
       let settled = false;
-      /** @param {string | undefined} v — `version` of sw.js's GET_VERSION reply */
-      const finish = (v) => {
+      /** @param {{ version?: string, app?: string } | undefined} reply — sw.js's GET_VERSION reply */
+      const finish = (reply) => {
         if (settled) return;
         settled = true;
-        resolve(v || "");
+        resolve({ version: (reply && reply.version) || "", app: (reply && reply.app) || "" });
       };
-      channel.port1.onmessage = (e) => finish(e.data && e.data.version);
+      channel.port1.onmessage = (e) => finish(e.data);
       try {
         waitingSW.postMessage({ type: "GET_VERSION" }, [channel.port2]);
       } catch {
-        finish("");
+        finish(undefined);
         return;
       }
-      setTimeout(() => finish(""), 1500);
+      setTimeout(() => finish(undefined), 1500);
     });
   }
 
@@ -275,14 +275,12 @@ function registerServiceWorker() {
     // settings panel's 「업데이트 지금 확인」, or another statechange) that arrives meanwhile also passes the first
     // check, and both would append a toast with the same ids (PR #353 리뷰, 2026-10-17).
     if (document.getElementById("sw-update-toast")) return;
-    const version = await fetchWaitingVersion(waitingSW);
+    const { version, app } = await fetchWaitingVersion(waitingSW);
     if (document.getElementById("sw-update-toast")) return;
     const btn = el("button", { id: "sw-update-btn", "aria-label": "새 버전이 있습니다." }, "업데이트");
-    const releaseUrl = version
-      ? `https://github.com/anglican-kr/common-bible/releases/tag/${encodeURIComponent(version)}`
-      : "https://github.com/anglican-kr/common-bible/releases";
+    // The new build's release notes: its pre-release on dev, the version's Release elsewhere (ADR-063 §1).
     const versionLink = el("a", {
-      href: releaseUrl,
+      href: releaseUrl(version, app, location.hostname),
       target: "_blank",
       rel: "noopener noreferrer",
       id: "sw-update-release-link",

@@ -894,14 +894,15 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   // /data/data-version.json에 있고, 데이터를 따로 배포하기 전(ADR-061)의 빌드에만 version.json의 data_commit이 있다.
   // 저장소의 version.json에는 둘 다 없다. dev와 운영 모두 해시를 보인다: 데이터만 낸 배포는 version.json을 바꾸지 않으므로
   // 기기의 version.json은 그 기기에서 돌고 있는 앱의 것이고, data-version.json은 서비스 워커가 네트워크에서 먼저 받는다.
-  // 링크만 다르다. dev는 앱 커밋, 운영은 그 버전의 Release다. 호스트 목록은 sw.js의 IS_DEV와 같다(helpers.test.js가 비교한다).
+  // 링크만 다르다. dev는 그 빌드의 pre-release, 운영은 그 버전의 Release다(`releaseUrl`, 업데이트 알림도 같다). 호스트 목록은
+  // sw.js의 IS_DEV와 같다(helpers.test.js가 비교한다).
   const DEV_HOSTS = ["dev.anglican.kr", "localhost", "127.0.0.1"];
   const COMMIT_RE = /^[0-9a-f]{7,40}$/;
   const DATA_VERSION_RE = /^\d{4}\.\d{2}\.\d{2}$/;
   const REPO_URL = "https://github.com/anglican-kr/common-bible";
 
   /**
-   * Whether `hostname` is a dev host: the version line links the app commit, and the settings screen offers the
+   * Whether `hostname` is a dev host: version links open the build's pre-release, and the settings screen offers the
    * screen diagnostic (known-issues §93).
    * @param {string} hostname
    */
@@ -910,9 +911,23 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
+   * The release notes for a build (ADR-063 §1). A dev host with the app commit opens that build's pre-release, whose
+   * tag is the build id `X.Y.Z-<app commit>` (prerelease.sh); otherwise the version's Release, or the release list
+   * when the version is unknown. An app value that is not a short hash counts as missing.
+   * @param {string | null | undefined} version
+   * @param {string | null | undefined} app
+   * @param {string} hostname
+   */
+  function releaseUrl(version, app, hostname) {
+    if (!version) return `${REPO_URL}/releases`;
+    const tag = app && COMMIT_RE.test(app) && isDevHost(hostname) ? `${version}-${app}` : version;
+    return `${REPO_URL}/releases/tag/${encodeURIComponent(tag)}`;
+  }
+
+  /**
    * 버전 줄의 글과 링크. 「공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052」처럼 제품 버전과 앱 해시, 데이터 버전과
-   * 데이터 해시를 잇고, 없는 것은 뺀다(데이터 버전이 없는 데이터 빌드는 「데이터 c03e052」). 링크는 dev 호스트에서 앱 해시가
-   * 있으면 그 앱 커밋, 아니면 그 버전의 Release다. 짧은 해시의 형식(16진수 7-40자)이나 날짜의 형식(YYYY.MM.DD)이 아닌 값은
+   * 데이터 해시를 잇고, 없는 것은 뺀다(데이터 버전이 없는 데이터 빌드는 「데이터 c03e052」). 링크는 `releaseUrl`이다(dev 호스트에서
+   * 앱 해시가 있으면 그 빌드의 pre-release, 아니면 그 버전의 Release). 짧은 해시의 형식(16진수 7-40자)이나 날짜의 형식(YYYY.MM.DD)이 아닌 값은
    * 없는 것으로 본다.
    * @param {string | null | undefined} version
    * @param {{ app: string, data: string, dataVersion?: string } | null | undefined} build
@@ -926,10 +941,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     const dataVersion = data && build && DATA_VERSION_RE.test(build.dataVersion ?? "") ? build.dataVersion : "";
     const label = `공동번역성서 ${version}` + (app ? `-${app}` : "")
       + (data ? ` · 데이터 ${dataVersion ? `${dataVersion}-` : ""}${data}` : "");
-    const href = app && isDevHost(hostname)
-      ? `${REPO_URL}/commit/${app}`
-      : `${REPO_URL}/releases/tag/${encodeURIComponent(version)}`;
-    return { label, href };
+    return { label, href: releaseUrl(version, app, hostname) };
   }
 
   return {
@@ -937,7 +949,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, SCROLL_ANCHORING, barBottom, barShift, scrollUnderBar,
     publishBarHeight, isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS,
-    DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, isDevHost,
+    DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, isDevHost, releaseUrl,
   };
 })();
 
