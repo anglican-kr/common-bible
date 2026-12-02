@@ -3235,9 +3235,6 @@ a.scope-pill-main:active,
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-}
-
-#search-history {
   position: absolute;
   top: calc(100% + 0.4rem);
   left: 0;
@@ -3338,7 +3335,6 @@ a.scope-pill-main:active,
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
-.search-history-more:hover { color: var(--accent); }
 .search-history-clear:hover { color: var(--accent); }
 
 .search-history-more:focus-visible,
@@ -3548,7 +3544,6 @@ a.scope-pill-main:active,
 
 @media (min-width: 700px) and (min-height: 600px) {
   @media (pointer: fine) {
-
     .book-filter-resize:hover::after {
       background: var(--accent);
     }
@@ -5173,7 +5168,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 @media (min-width: 700px) and (min-height: 600px) {
   @media (pointer: fine) {
-
     #cite-sheet-resize:hover::after {
       background: var(--accent);
     }
@@ -5370,10 +5364,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
   outline: none;
 }
 
-html.cite-sheet-open {
-  /* No dimming: the page stays interactive; the sheet relies on a focus trap, not an overlay. */
-}
-
 /* Cross-chapter reference */
 .verse-cross-ref {
   padding: 0 0.1em;
@@ -5555,8 +5545,6 @@ html.cite-sheet-open {
   border: none;
   box-shadow: none;
 }
-#tab-dock::before,
-#tab-dock::after { content: none; }
 #tab-bar {
   /* 아이콘 슬롯 폭만큼만 차지하고 늘지 않는다. 340px보다 좁으면 탭 넷과 검색 원형이 들어가도록 줄어든다
      (슬롯은 .tab-item, 원은 tabbar.js sizeTabIndicator). */
@@ -5668,8 +5656,6 @@ html.cite-sheet-open {
   box-shadow: none;
   padding: 0;
 }
-#tab-search-dock::before,
-#tab-search-dock::after { content: none; }
 #tab-search {
   position: relative;
   width: var(--dock-control);
@@ -5730,13 +5716,10 @@ html.cite-sheet-open {
   overflow: hidden;
   pointer-events: none;
 }
-/* 원 안에 홈 아이콘을 가운데 두려고 활성 pill 폭을 푼다. */
-#tab-dock.collapsed .tab-item[data-tab="home"] { min-width: 0; }
-#tab-dock.collapsed .tab-item[data-tab="home"] .tab-icon-wrap { width: auto; }
-/* 축소 중에는 홈 아이콘을 늘 테마색으로 강조한다. */
-#tab-dock.collapsed .tab-item[data-tab="home"] { color: var(--theme); }
-/* 탭 바가 원형 캡슐이 되므로 안쪽 인디케이터 배경은 없앤다(이중 원 회피). */
-#tab-dock.collapsed .tab-item[data-tab="home"] .tab-icon-wrap { background: none; }
+/* 원 안에 홈 아이콘을 가운데 두려고 활성 pill 폭을 풀고, 축소 중에도 홈 아이콘을 테마색으로 강조한다.
+   탭 바가 원형 캡슐이 되므로 안쪽 인디케이터 배경은 없앤다(이중 원 회피). */
+#tab-dock.collapsed .tab-item[data-tab="home"] { min-width: 0; color: var(--theme); }
+#tab-dock.collapsed .tab-item[data-tab="home"] .tab-icon-wrap { width: auto; background: none; }
 
 /* 투명도 감소 / backdrop-filter 미지원 → 불투명 표면 폴백. */
 @media (prefers-reduced-transparency: reduce) {
@@ -6319,10 +6302,10 @@ html.cite-sheet-open {
     white-space: nowrap;
     border-radius: var(--radius-sm);
     margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2);
+    /* 펼침 표시를 판 안보다 작게, 글자에 가깝게 둔다. 폭 320px에서 닫힌 상단 바의 「27년 1월」이 열린 뒤에도 「27년 1월 ⌄」로 들어간다 */
+    gap: 2px;
   }
   .lect-bar-title > .cal-picker-title[hidden] { display: none; }
-  /* 펼침 표시를 판 안보다 작게, 글자에 가깝게 둔다. 폭 320px에서 닫힌 상단 바의 「27년 1월」이 열린 뒤에도 「27년 1월 ⌄」로 들어간다 */
-  .lect-bar-title > .cal-picker-title { gap: 2px; }
   .lect-bar-title > .cal-picker-title .title-back-icon { width: 0.7em; height: 0.7em; }
   .lect-bar-end > .cal-picker-step {
     flex-shrink: 0;
@@ -7223,10 +7206,6 @@ body.verse-select-active .verse[data-vref]:not(.verse-selected):hover {
   @keyframes bm-drawer-out-right {
     from { transform: translateX(0); }
     to   { transform: translateX(100%); }
-  }
-
-  #bookmark-drawer-header {
-    padding-top: var(--space-4);
   }
 
   /* Folder-row trailing order 수정 → 삭제 → 읽기 (user request, ADR-035); drawer only. */
@@ -8138,7 +8117,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 .bm-move-newfolder:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .bm-move-newfolder:active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.bm-move-newfolder .bm-move-icon { color: var(--accent); }
 
 #bm-move-actions {
   display: flex;
@@ -8465,9 +8443,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 /* ── Reduced motion ── */
 
 @media (prefers-reduced-motion: reduce) {
-  #bookmark-drawer {
-    transition: none;
-  }
   #bookmark-drawer:not([hidden]):not(.drawer-closing),
   #bookmark-drawer.drawer-closing {
     animation: none;
