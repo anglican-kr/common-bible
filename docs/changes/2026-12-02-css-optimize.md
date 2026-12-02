@@ -30,7 +30,7 @@ title: "refactor: CSS 정리와 주석 줄이기"
 - 코드와 어긋나 지우거나 고친 주석이 있다. 예: 다크 `--accent`를 옛 값(#8ab4d8)으로 적은 것, 스와이프 방향을 반대로 적은 것, 없는 `#app-header::before`를 가리킨 것, 「포인터 인식 미디어 쿼리」.
 - 설계 토큰 가운데 읽는 곳이 없는 것(`--control-h`, `--control-h-sm`, `--icon-btn`, `--tabbar-h`, `--tabbar-icon`, `--sidebar-w`, `--space-12`, `--ease-out`, `--shadow`)은 지우지 않았다. `DESIGN.md`와 ADR-028의 토큰 단계에 있다.
 - 일부러 고치지 않은 것. 고치면 화면이나 동작이 바뀌므로 이 PR에 넣지 않았다.
-  - 터치 기기에서 남는 호버: `@media (hover: hover)` 밖의 `:hover` 규칙이 77개다(설정 단추, 오디오 바, 책 목록, 검색 기록, 인용 칩 등). 큰 화면이나 `(pointer: fine)` 안에 있어 괜찮은 것도 섞여 있다.
+  - 터치 기기에서 남는 호버: `@media (hover: hover)` 밖의 `:hover` 규칙이 77개다(설정 단추, 오디오 바, 책 목록, 검색 기록, 인용 칩 등). 큰 화면이나 `(pointer: fine)` 안에 있어 괜찮은 것도 섞여 있다. known-issues §72가 이미 다룬다.
   - 다크 모드의 `[data-theme="dark"] #tab-bar`, `#tab-search`, `#tab-search.active`는 기본 규칙과 같은 반투명 바탕인데 우선순위가 높아, 「투명도 줄이기」와 흐림 효과를 모르는 브라우저의 불투명 대체 바탕을 다크 모드에서만 이긴다.
   - `.title-settings-btn`은 모든 화면 크기에서 `display: none`인데, `views.js`와 `search.js`는 여전히 만들어 제목 줄에 붙인다.
   - `.title-action-menu::-webkit-scrollbar`에 `display: block`이 없어, `scrollbar-width`를 모르는 Safari(18.2 전)에서는 전역 `*::-webkit-scrollbar { display: none }`이 이겨 메뉴의 스크롤바 모양이 적용되지 않는다.
@@ -40,8 +40,8 @@ title: "refactor: CSS 정리와 주석 줄이기"
 
 - 주석 정리 커밋은 주석을 뺀 CSS가 정리 전과 같다(문자열 안의 공백까지 비교). 주석은 파일을 여섯 조각으로 나눠 서브에이전트가 정리했고, 조각마다와 합친 파일에서 같은 검사를 했다.
 - 규칙을 지우고 합친 두 커밋은 브라우저(Chromium)의 CSS 해석과 같은 방식으로 규칙을 펼쳐 비교했다.
-  - 선택자와 조건(`@media`)마다 선언을 모아 정리 전후를 견주었다. 빠진 선언은 위 「지운 규칙」과 「효과가 없어 지운 선언」의 36개뿐이고, 새로 생긴 선언은 없다.
-  - 우선순위가 같고 속성이 겹치는 선언 쌍의 앞뒤 순서를 모두 견주었다. 순서가 바뀐 쌍은 모두 같은 요소에 맞을 수 없는 것이다. ID가 다르거나, 클래스 하나만 가진 `.book-filter-resize` 요소이거나, 서로 다른 메뉴의 스크롤바다.
+  - 선택자와 조건(`@media`)마다 선언을 모아 정리 전후를 비교했다. 빠진 선언은 위 「지운 규칙」과 「효과가 없어 지운 선언」의 36개뿐이고, 새로 생긴 선언은 없다.
+  - 우선순위가 같고 속성이 겹치는 선언 쌍의 앞뒤 순서를 모두 비교했다. 순서가 바뀐 쌍은 모두 같은 요소에 맞을 수 없는 것이다. ID가 다르거나, 클래스 하나만 가진 `.book-filter-resize` 요소이거나, 서로 다른 메뉴의 스크롤바다.
 - `node --test tests/unit/*.test.js` 2,188개 통과.
 - e2e(작업 폴더 서버 8097): 북마크 7개 파일, `test_install_guide.py`, `test_drive_sync.py`, `test_cite_sheet.py`, `test_search.py`, `test_settings.py`, `test_rem_widths.py`, `test_top_bar.py`, `test_a11y_axe.py`. 첫 실행은 첫 실패에서 멈추게 돌려 270개 통과, 1개 실패였다. 그 시험을 빼고 `test_search.py`부터 다시 돌린 둘째 실행은 288개 통과, 1개 실패였다. 실패한 둘은 이 PR과 상관없다.
   - `test_search.py::test_psalter_pages_stay_in_the_psalter`: 시험은 「성시 391건」을 기다리는데 지금 데이터는 394건이다. 검색 결과 수라 CSS와 무관하다.
