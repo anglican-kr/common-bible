@@ -814,6 +814,9 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       if (!from.run) return null;
       ({ dx, s, opening, t } = from.run);
     }
+    // A slide this tab played before (an opening one is longer, or paused under the launch screen) would show again once
+    // the new one ends, as it sits below it in the composite order: drop it.
+    underlineSlides.get(tab)?.anim.cancel();
     const root = getComputedStyle(document.documentElement);
     const anim = tab.animate([{ transform: `translateX(${dx}px) scaleX(${s})` }, { transform: "none" }], {
       duration: opening ? durationToken(root, "--duration-slow", 400) : durationToken(root, "--duration-base", 250),
