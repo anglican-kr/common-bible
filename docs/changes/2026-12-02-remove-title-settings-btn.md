@@ -10,7 +10,7 @@ title: "refactor: 보이지 않는 제목 줄 설정 단추 코드 삭제"
 
 - 단추를 만드는 `buildSettingsTrigger()`(`settings-ui.js`)와 그것을 부르는 여섯 곳(`views.js` 넷, `search.js` 둘), 타입 선언, 단추의 CSS(기본 모양과 숨기는 규칙 둘)를 지웠다. 작은 화면에서 홈 단추(`.title-home-btn`)를 숨기는 규칙은 그대로 둔다.
 - 설정 팝오버는 이제 위쪽 행의 단추 하나만 연다. 마지막으로 누른 단추 아래에 팝오버를 두던 변수(`activeAnchor`)를 지우고 그 단추의 자리를 바로 읽는다. 단추를 그리는 `makeGearBtn`과 클릭을 연결하는 `wireTrigger`는 위쪽 행의 단추가 계속 쓴다.
-- 제목 글자의 여백을 재는 `measureTitleCompactness`는 「뒤로」 단추와 북마크 단추만 센다. 그 주석이 적던 옛 배치(제목 행 오른쪽 끝의 기어, `right: 2.4rem`의 북마크)를 지금 재는 것으로 고쳤다.
+- 제목 글자의 여백을 재는 `measureTitleCompactness`는 「뒤로」 단추와 북마크 단추만 센다. 그 주석이 세던 설정 단추를 빼고, 지금 재는 단추로 고쳤다.
 
 ## 확정 · 근거
 
