@@ -21,7 +21,7 @@
 import { loadBooks, loadChapter, loadPrologue } from "./data-fetch.js";
 import { isWellFormedSpec } from "./verse-spec.js";
 import {
-  renderBookList, renderChapterList, renderChapter, renderPrologue,
+  renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, renderPrologue,
   renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, renderLiturgicalLoadFailure,
 } from "./views.js";
 // The calendar tab and the lectionary view (ADR-038 §1-§3) are not imported
@@ -512,6 +512,8 @@ async function route(opts) {
   window.syncTabBarActive?.();
   if (_scrollTrackCleanup) _scrollTrackCleanup();
   clearNode($resumeBannerSlot);
+  // 성서 목록 안에서 옮기면(구분 탭, 뒤로 가기) 새 탭 줄의 밑줄이 앞 탭의 자리에서 미끄러진다(ADR-024 §1). 비우기 전에 그 자리를 적는다
+  holdDivisionUnderline(target.view === "books" || target.view === "division");
   clearNode($divisionTabsSlot);
   // 전례독서의 탭 줄은 그 화면 안에서 옮기는 동안(날짜, 탭) 그대로 둔다. 여기서 비우면 새 화면을 그릴 때까지 상단 바가 탭 줄만큼 낮아졌다가
   // 다시 높아진다. 새 화면이 탭을 다시 그리고, 실패 화면은 비운다(views.js `commitLiturgicalTitle`)

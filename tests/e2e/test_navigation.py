@@ -260,6 +260,102 @@ def test_book_list_tabs_look_like_the_lectionary_tabs(mobile_context):
     assert books["tab"][0] >= 40 and books["underline"][1] == "2px" and books["hairline"] == "block" and books["chip"] == 0, books
 
 
+# 프레임마다 고른 탭 밑줄의 가운데(화면 x)를 적는다. 밑줄은 고른 탭의 ::after이고, 미끄러지는 동안에는 계산된 transform이 그 자리를 옮긴다.
+# 다시 그린 탭 줄도 같은 선택자로 찾는다.
+TRACE_UNDERLINE = """slot => {
+  window.__ul = []; window.__ulOn = true;
+  const loop = () => {
+    const on = document.querySelector(`${slot} .top-tab.is-active`), r = on && on.getBoundingClientRect();
+    if (r && r.width) {
+      const t = getComputedStyle(on, '::after').transform;
+      window.__ul.push(r.left + r.width / 2 + (t && t !== 'none' ? new DOMMatrixReadOnly(t).e : 0));
+    }
+    if (window.__ulOn) requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}"""
+CENTRE = "a => { const r = a.getBoundingClientRect(); return r.left + r.width / 2; }"
+
+
+def _open_book_sheet(page):
+    page.goto(f"{BASE}/search?q=%EC%82%AC%EB%9E%91&in=mark&in=lps")   # 「사랑」, 고른 책은 신약과 성시
+    page.locator(".token-funnel:visible").first.click(timeout=20_000)
+    page.wait_for_selector("#book-filter-sheet:not([hidden]) [role=tab].is-active", timeout=20_000)
+
+
+# 줄마다 (여는 일, 탭 줄, 누를 탭, 누른 뒤 기다릴 것)
+UNDERLINE_ROWS = {
+    "books": (lambda p: p.goto(f"{BASE}/old_testament"), "#division-tabs-slot", "a[href='/new_testament']",
+              "#division-tabs-slot a[href='/new_testament'][aria-current=page]"),
+    "lectionary": (lambda p: (p.goto(f"{BASE}/lectionary/2026-11-26"), p.wait_for_selector(".lectionary", timeout=20_000)),
+                   "#lect-tabs-slot", ".lect-tab[href$='office=morning']", ".lect-reading[data-slot='first'] .verse"),
+    "sheet": (_open_book_sheet, "#book-filter-sheet", "#book-filter-tab-old_testament", "#book-filter-panel-old_testament:not([hidden])"),
+}
+
+
+@pytest.mark.parametrize("reduced", [False, True], ids=["slide", "reduced-motion"])
+@pytest.mark.parametrize("row", list(UNDERLINE_ROWS))
+def test_tab_underline_slides_to_the_pressed_tab(mobile_context, row, reduced):
+    """탭을 누르면 고른 탭의 밑줄이 앞 탭에서 누른 탭으로 미끄러진다. 성서 목록, 전례독서, 책 선택 시트의 탭 줄이 같다(ADR-024 §1, 사용자
+    결정 2026-12-02). 성서 목록과 전례독서는 탭 줄을 다시 그리는데, 다시 그린 줄의 밑줄도 앞 탭의 자리에서 온다(전례독서는 누를 때 시작한
+    움직임을 이어 간다). 움직임 줄이기 설정이면 바로 옮긴다. 전에는 밑줄이 누른 탭 아래에 바로 나타났다."""
+    page = mobile_context.new_page()
+    if reduced:
+        page.emulate_media(reduced_motion="reduce")
+    open_row, slot, target, landed = UNDERLINE_ROWS[row]
+    open_row(page)
+    page.wait_for_selector(f"{slot} .top-tab.is-active", timeout=20_000)
+    # 움직임 줄이기 설정에서는 시작 화면이 사라지는 움직임이 없어 그 요소가 남는다(투명하고 누를 수 없다)
+    page.wait_for_selector("html.launch-done" if reduced else "#launch-screen", state="attached" if reduced else "detached", timeout=5_000)
+    # 프레임마다 볼 수 있게 움직임을 늘린다(--duration-base 0.25초 → 1.2초)
+    page.evaluate("document.documentElement.style.setProperty('--duration-base', '1.2s')")
+    old = page.eval_on_selector(f"{slot} .top-tab.is-active", CENTRE)
+    new = page.eval_on_selector(f"{slot} {target}", CENTRE)
+    page.evaluate(TRACE_UNDERLINE, slot)
+    page.wait_for_timeout(100)
+    page.locator(f"{slot} {target}").click()
+    page.wait_for_selector(landed, timeout=20_000)
+    page.wait_for_timeout(1_600)
+    trace = page.evaluate("() => { window.__ulOn = false; return window.__ul; }")
+    assert abs(trace[0] - old) < 1 and abs(trace[-1] - new) < 1, (old, new, trace[0], trace[-1])
+    steps = [b - a for a, b in zip(trace, trace[1:])]
+    between = [x for x in trace if min(old, new) + 2 < x < max(old, new) - 2]
+    if reduced:
+        assert not between, between
+        return
+    # 앞 탭에서 누른 탭 쪽으로만 움직이고(되돌아가거나 다시 시작하지 않는다), 한 번에 건너뛰지 않으며, 그 사이를 지난다
+    toward = 1 if new > old else -1
+    assert min(s * toward for s in steps) > -0.5, steps
+    assert max(abs(s) for s in steps) < abs(new - old) / 4, steps
+    assert len(between) >= 20, trace
+
+
+def test_lectionary_tab_underline_keeps_sliding_when_the_row_is_drawn_again(mobile_context):
+    """전례독서는 누른 탭을 바로 고른 탭으로 보이며 밑줄을 미끄러뜨리고(`markTab`), 본문을 받으면 탭 줄을 다시 그린다. 다시 그린 줄은 움직임을
+    처음부터 다시 시작하지 않고 누른 때 시작한 움직임을 이어 간다. 다시 시작하면 느린 통신에서 밑줄이 중간에 멈칫했다가 다시 출발한다."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE}/lectionary/2026-11-26")
+    page.wait_for_selector(".lectionary", timeout=20_000)
+    page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+    page.evaluate("document.documentElement.style.setProperty('--duration-base', '1.2s')")
+
+    def slow(route):
+        page.wait_for_timeout(500)
+        route.continue_()
+
+    page.route("**/data/bible/**", slow)   # 아침기도의 시편과 독서는 아직 받지 않았다
+    page.evaluate("() => { window.__pressedAt = document.timeline.currentTime; }")
+    page.locator("#lect-tabs-slot .lect-tab[href$='office=morning']").click()
+    page.wait_for_selector(".lect-reading[data-slot='first'] .verse", timeout=20_000)
+    slide = page.evaluate("""() => {
+      const on = document.querySelector('#lect-tabs-slot .top-tab.is-active');
+      const a = document.getAnimations().find((x) => x.effect && x.effect.target === on && x.effect.pseudoElement === '::after');
+      return a ? { startedAfterPress: a.startTime - window.__pressedAt, now: document.timeline.currentTime - window.__pressedAt } : null;
+    }""")
+    # 탭 줄은 누른 지 0.5초가 지나서 다시 그렸고, 그 줄의 밑줄은 누른 때 시작한 움직임 그대로다
+    assert slide and slide["now"] > 500 and slide["startedAfterPress"] < 200, slide
+
+
 @pytest.mark.parametrize(("saved", "book_id", "expected"), [
     pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "matt", "/matt/5", id="last-read-book"),
     pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "mark", "/mark/1", id="other-book"),

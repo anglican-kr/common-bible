@@ -1165,6 +1165,10 @@ export interface AppHelpers {
    * 포커스가 body 일 때만 — 다시 그리는 사이 독자가 다른 데(머리 검색 · 팝오버 · 탭 바)로 옮겼으면 아무것도 하지 않는다.
    */
   restoreFocusSpot: (spot: FocusSpot | null, root: Element | null) => HTMLElement | null;
+  /** 탭 줄의 밑줄이 지금 그려진 자리. 고른 탭이 없거나 줄이 보이지 않으면 null(ADR-024 §1). */
+  tabUnderlineSpot: (row: ParentNode | null | undefined) => TabUnderlineSpot | null;
+  /** 고른 탭의 밑줄을 `from`에서 제자리로 미끄러뜨린다. 같은 탭이거나 움직임 줄이기 설정이면 움직이지 않는다(ADR-024 §1). */
+  slideTabUnderline: (tab: Element | null | undefined, from: TabUnderlineSpot | null) => void;
   /** 상단 바(`#sticky-group`)의 아래쪽 — 화면 위에서 잰 px. 그 위는 상단 바가 가린다. 호출할 때마다 잰다. */
   barBottom: () => number;
   /** iOS가 보이는 영역을 내린 동안 상단 바를 내린 길이(`--vv-shift`, px). 어긋나지 않았으면 0이다(known-issues §88). `barBottom()`에 들어 있다. */
@@ -1208,6 +1212,20 @@ export interface FocusSpot {
   offset: number | null;
   /** 마우스 · 탭으로 눌렀다(`detail` > 0) — 복원한 포커스에 링을 그리지 않는다. Enter 는 false. */
   pointer: boolean;
+}
+
+/** 탭 줄(`.top-tabs`)의 밑줄이 그려진 자리 — 고른 탭을 바꾸기 전에 재고, 새 탭의 밑줄이 여기서 미끄러진다(helpers.js `slideTabUnderline`). */
+export interface TabUnderlineSpot {
+  /** 그때 고른 탭 */
+  tab: HTMLElement;
+  /** 그 탭이 줄의 몇째 탭인가(0부터). 다시 그린 줄에서 같은 탭을 알아본다 */
+  index: number;
+  /** 밑줄 가운데의 화면 x(px). 미끄러지는 중이면 그 순간의 자리다 */
+  x: number;
+  /** 밑줄이 쉬는 자리에서 이 길이가 되는 탭의 폭(px) — 밑줄은 탭 폭에 비례한다 */
+  w: number;
+  /** 미끄러지는 중이었으면 그 움직임(출발점의 이동 dx, 늘임 s, 지난 시간 t ms) */
+  run: { dx: number; s: number; t: number } | null;
 }
 
 // ── Overlay/dialog lifecycle controller (js/app/overlay.js, ADR-032) ─────────

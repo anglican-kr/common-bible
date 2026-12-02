@@ -14,6 +14,7 @@
 
 /** @typedef {import("../types.js").AppHelpers} AppHelpers */
 /** @typedef {import("../types.js").FocusSpot} FocusSpot */
+/** @typedef {import("../types.js").TabUnderlineSpot} TabUnderlineSpot */
 
 // The return type is declared so a helper missing from `AppHelpers` (types.d.ts) fails typecheck here, not
 // later in whichever module destructures it.
@@ -733,6 +734,79 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     return target;
   }
 
+  // ── 탭 줄(.top-tabs)의 밑줄이 누른 탭으로 미끄러진다(ADR-024 §1, ADR-060 §1, ADR-033, 사용자 결정 2026-12-02) ──
+  // The underline is the active tab's `::after` (style.css `.top-tab.is-active::after`): centred in the tab at a fixed share
+  // of its width, so CSS alone keeps it in place through resizes and font changes. A move is FLIP: before the active tab
+  // changes, note where the underline is drawn (`tabUnderlineSpot`, mid-slide included); after, play a transform on the new
+  // tab's underline from that spot to its own place (`slideTabUnderline`, Web Animations on the pseudo-element, Safari 14+).
+  // The spot is in viewport x, so it also carries over to a row drawn anew in the same place: route() rebuilds the book-list
+  // row and every lectionary commit rebuilds the lectionary row.
+
+  /** The slide each tab is playing, so a row rebuilt mid-slide plays the rest of it (`slideTabUnderline`). */
+  /** @type {WeakMap<Element, { dx: number, s: number, anim: Animation }>} */
+  const underlineSlides = new WeakMap();
+
+  /** @param {Element} tab */
+  function tabIndex(tab) {
+    return tab.parentElement ? Array.from(tab.parentElement.querySelectorAll(".top-tab")).indexOf(tab) : -1;
+  }
+
+  /**
+   * Where the row's underline is drawn now, to slide the next one from. Null without an active tab or when the row is
+   * not laid out (the book sheet's row before the sheet opens).
+   * @param {ParentNode | null | undefined} row
+   * @returns {TabUnderlineSpot | null}
+   */
+  function tabUnderlineSpot(row) {
+    const tab = row ? row.querySelector(".top-tab.is-active") : null;
+    if (!(tab instanceof HTMLElement)) return null;
+    const r = tab.getBoundingClientRect();
+    if (!r.width) return null;
+    // Mid-slide the running animation shifts and stretches the underline; its computed transform says by how much
+    // (translateX(dx) scaleX(s) about the centre is matrix(s, 0, 0, 1, dx, 0)).
+    const t = getComputedStyle(tab, "::after").transform;
+    const m = t && t !== "none" ? new DOMMatrixReadOnly(t) : null;
+    const run = underlineSlides.get(tab);
+    const time = run && run.anim.playState === "running" ? run.anim.currentTime : null;
+    return {
+      tab,
+      index: tabIndex(tab),
+      x: r.left + r.width / 2 + (m ? m.e : 0),
+      w: r.width * (m ? m.a : 1),
+      run: run && typeof time === "number" ? { dx: run.dx, s: run.s, t: time } : null,
+    };
+  }
+
+  /**
+   * Slide `tab`'s underline in from `from` (`tabUnderlineSpot` of its row before the change). `tab` is the row's active
+   * tab, in the document. Nothing moves without a spot, when the same tab stays active, or under reduced motion. When
+   * the row was drawn anew and its active tab is the one that was active before (same place in the row), the slide the
+   * old row was playing carries on rather than starting over — the lectionary marks the pressed tab at once (`markTab`)
+   * and redraws the row when the day is ready, maybe mid-slide.
+   * @param {Element | null | undefined} tab
+   * @param {TabUnderlineSpot | null} from
+   */
+  function slideTabUnderline(tab, from) {
+    if (!from || !(tab instanceof HTMLElement) || tab === from.tab || typeof tab.animate !== "function") return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const r = tab.getBoundingClientRect();
+    if (!r.width) return;
+    let dx = from.x - (r.left + r.width / 2), s = from.w / r.width, t = 0;
+    if (tabIndex(tab) === from.index) {
+      if (!from.run) return;
+      ({ dx, s, t } = from.run);
+    }
+    // Same motion as the bottom tab bar's indicator (style.css `.tab-indicator`)
+    const root = getComputedStyle(document.documentElement);
+    const anim = tab.animate([{ transform: `translateX(${dx}px) scaleX(${s})` }, { transform: "none" }], {
+      duration: (parseFloat(root.getPropertyValue("--duration-base")) || 0.25) * 1000,
+      easing: root.getPropertyValue("--ease-standard").trim() || "ease",
+      pseudoElement: "::after",
+    });
+    if (t) anim.currentTime = t;
+    underlineSlides.set(tab, { dx, s, anim });
+  }
+
   // ── 본당 표 (데이터 local-observances.json) ──
 
   /**
@@ -827,7 +901,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
 
   return {
     _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
-    HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, SCROLL_ANCHORING, barBottom, barShift, scrollUnderBar,
+    HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, SCROLL_ANCHORING, barBottom, barShift, scrollUnderBar,
     publishBarHeight, isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS,
     DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter,
