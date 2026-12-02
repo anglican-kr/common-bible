@@ -921,11 +921,10 @@ async function route(opts) {
     if (view === "chapter") {
       const { chapter } = parsed;   // checked above — a whole number within the book
       // A chapter opened from a search result marks the query (?hl=) with the search module's highlighter (ADR-067 §1):
-      // load it alongside the chapter. Without it the chapter is drawn unmarked.
-      const [data] = await Promise.all([
-        loadChapter(bookId, chapter),
-        parsed.highlightQuery && !searchModule ? loadSearchModule() : null,
-      ]);
+      // load it alongside the chapter. Without it the chapter is drawn unmarked. Any other chapter awaits only its data.
+      const data = parsed.highlightQuery && !searchModule
+        ? (await Promise.all([loadChapter(bookId, chapter), loadSearchModule()]))[0]
+        : await loadChapter(bookId, chapter);
       if (isStale()) return;
       const savedPos = loadReadingPosition();
       const autoRestore = isInitialLoad
