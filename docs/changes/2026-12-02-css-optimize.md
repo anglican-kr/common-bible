@@ -1,4 +1,5 @@
 ---
+pr: 758
 date: 2026-12-02
 branch: refactor/css-optimize
 title: "refactor: CSS 정리와 주석 줄이기"
