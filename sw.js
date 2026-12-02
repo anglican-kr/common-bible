@@ -188,8 +188,8 @@ const SHELL_DATA_REFRESH_PATHS = new Set([
 function handleShellDataRefresh(event) {
   const refresh = fetch(new Request(event.request, { cache: "no-cache" })).then(async (res) => {
     if (res.ok) {
-      const cache = await caches.open(SHELL_CACHE);
-      await cache.put(event.request, res.clone());
+      // A failed store (quota) keeps the old copy; it must not turn this good response into a failure.
+      await caches.open(SHELL_CACHE).then((cache) => cache.put(event.request, res.clone())).catch(() => {});
     }
     return res;
   });
@@ -293,32 +293,6 @@ function handleFontFile(event) {
     )
   );
 }
-
-// ── BEGIN FONT_CSS ──
-// Stale-while-revalidate for the Google Fonts stylesheet, kept in FONT_CACHE beside the files it names. index.html
-// loads it with crossorigin, so the response is readable and can be stored (an opaque one is not ok and was never
-// kept: every launch fetched the CSS again, about 116 KB gzipped, and offline the page had no @font-face at all).
-// Not cache-first like the woff2 files: the URL is fixed but Google may answer with new font versions (new woff2
-// URLs), and a copy kept forever would never see them. The refresh goes through the browser's HTTP cache (Google
-// sends max-age=86400), so on most launches it costs no download. ignoreVary: Google varies on Sec-Fetch-* headers,
-// which a Request object here never carries; there is one stylesheet per device either way.
-function handleFontCss(event) {
-  const refresh = fetch(event.request).then(async (res) => {
-    if (res.ok) {
-      const cache = await caches.open(FONT_CACHE);
-      await cache.put(event.request, res.clone());
-    }
-    return res;
-  });
-  // Keep the worker alive until the copy is stored; a failed refresh keeps the old copy.
-  event.waitUntil(refresh.catch(() => {}));
-  event.respondWith(
-    caches.open(FONT_CACHE)
-      .then((cache) => cache.match(event.request, { ignoreVary: true }))
-      .then((cached) => cached || refresh)
-  );
-}
-// ── END FONT_CSS ──
 
 // Cache-first for everything else, routed by pathname to shell/data/audio cache.
 // Revalidate via { cache: "reload" } so a long-lived HTTP cache entry does not
@@ -429,8 +403,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // The Google Fonts stylesheet goes to the network untouched, so the browser's HTTP cache answers it (Google sends
+  // max-age=86400): a launch within a day downloads nothing. Offline it must fail, so the whole page uses the system
+  // font (사용자 결정 2026-12-02): FONT_CACHE holds only the woff2 slices used online, and with the stylesheet's rules
+  // the other slices fall back one by one, mixing two fonts in a line. The HTTP cache would still answer offline
+  // within the day, hence the explicit failure.
   if (hostname === "fonts.googleapis.com") {
-    handleFontCss(event);
+    if (self.navigator.onLine === false) event.respondWith(Response.error());
     return;
   }
 

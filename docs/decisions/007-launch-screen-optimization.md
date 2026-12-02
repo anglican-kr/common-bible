@@ -98,7 +98,7 @@ HTML 파싱이 `<body>` 태그까지 진행됐지만 `<div id="launch-screen">` 
 
 ### 5. 렌더를 막는 리소스를 비동기로
 
-- Google Fonts 스타일시트: `preload as="style"`과 일반 `stylesheet` 링크로 `@font-face` 규칙을 첫 페인트 전에 확보한다(`d61f879`). 두 링크와 `fonts.googleapis.com`의 `preconnect`에 모두 `crossorigin`을 단다(2026-12-02). 서비스 워커가 응답을 읽어 오프라인용으로 저장하게 하려는 것이다(ADR-001 「Google Fonts」). 세 링크의 `crossorigin`이 다르면 미리 받기나 미리 연 연결을 쓰지 못한다. `display=swap`을 써서 폰트를 다 받는 즉시 본문에 적용한다. 런치 스크린 오버레이가 다운로드 구간을 가려 FOUT은 보이지 않는다(2026-05-01에 `display=optional`을 되돌렸다. 「검토한 대안」 참고).
+- Google Fonts 스타일시트: `preload as="style"`과 일반 `stylesheet` 링크로 `@font-face` 규칙을 첫 페인트 전에 확보한다(`d61f879`). 두 링크의 `crossorigin`은 같아야 한다. 다르면 미리 받은 것을 쓰지 못하고 두 번 받는다. 스타일시트는 서비스 워커가 저장하지 않고 브라우저의 HTTP 캐시가 답하며, 오프라인에서는 실패해 시스템 글꼴로 그린다(ADR-001 「Google Fonts」). `display=swap`을 써서 폰트를 다 받는 즉시 본문에 적용한다. 런치 스크린 오버레이가 다운로드 구간을 가려 FOUT은 보이지 않는다(2026-05-01에 `display=optional`을 되돌렸다. 「검토한 대안」 참고).
 - 폰트가 도착하기를 기다려 런치 스크린을 닫는다(2026-05-01). 페이드아웃 시간(2.4s)은 보통 네트워크에서는 폰트 다운로드를 충분히 덮는다. 그러나 캐시가 비어 있는 상태로 느린 LTE나 3G에서 폰트가 페이드아웃이 끝난 뒤에 오면, 본문이 다 보인 상태에서 폰트가 바뀌어 FOUT(레이아웃 시프트 포함)이 보일 수 있다. 그래서 `dismissLaunchScreen()`을 `Promise.race([document.fonts.ready, timeout(1500ms)])`의 결과가 나온 뒤에 호출한다(`js/app/settings-ui.js`).
   - 캐시에 있으면 `document.fonts.ready`가 바로 끝나 지연이 없다.
   - 캐시에 폰트가 없으면 폰트가 올 때까지 런치 스크린이 본문을 가린 채 기다리다가 페이드아웃을 시작한다.

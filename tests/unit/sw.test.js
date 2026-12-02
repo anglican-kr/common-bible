@@ -342,7 +342,7 @@ test("bible-manifest 가 추적하는 모든 접두사가 DATA_CACHE 로 라우�
 // 설치되지 않으므로, 운영에서 이 둘은 캐시의 사본을 먼저 내고 뒤에서 새로 받아 그 사본을 바꾼다. 아래는
 // `// ── BEGIN/END SHELL_DATA_REFRESH ──` 블록을 vm으로 실행해 그 동작을 본다(표시는 지우지 않는다).
 
-function loadShellDataRefresh({ cached = null, network }) {
+function loadShellDataRefresh({ cached = null, network, putFails = false }) {
   const stored = [];
   const ctx = vm.createContext({
     SHELL_CACHE: "shell-x",
@@ -351,7 +351,10 @@ function loadShellDataRefresh({ cached = null, network }) {
     fetch: async (req) => network(req),
     caches: {
       match: async () => cached,
-      open: async (name) => ({ put: async (req, res) => { stored.push({ name, url: req.url, body: res.body }); } }),
+      open: async (name) => ({ put: async (req, res) => {
+        if (putFails) throw new Error("QuotaExceededError");
+        stored.push({ name, url: req.url, body: res.body });
+      } }),
     },
   });
   vm.runInContext(extractBlock("SHELL_DATA_REFRESH", SW_SOURCE, "sw.js")
@@ -403,6 +406,14 @@ test("셸 데이터 갱신: 사본이 없으면 네트워크의 응답을 내고
   assert.equal(h.stored.length, 1);
 });
 
+test("셸 데이터 갱신: 저장에 실패해도(공간 부족) 받은 응답을 낸다", async () => {
+  const h = loadShellDataRefresh({ network: async () => fakeRes("new"), putFails: true });
+  assert.equal((await h.run("https://bible.anglican.kr/data/books.json")).body, "new");
+  assert.deepEqual(h.stored, []);
+  const kept = loadShellDataRefresh({ cached: fakeRes("old"), network: async () => fakeRes("new"), putFails: true });
+  assert.equal((await kept.run("https://bible.anglican.kr/data/books.json")).body, "old");
+});
+
 test("셸 데이터 갱신: 운영에서만 쓰고, dev 호스트는 다른 셸 파일처럼 네트워크 우선이다", () => {
   const handler = SW_SOURCE.slice(SW_SOURCE.indexOf('self.addEventListener("fetch"'));
   const refresh = handler.indexOf("if (!IS_DEV && SHELL_DATA_REFRESH_PATHS.has(pathname))");
@@ -438,73 +449,66 @@ test("versionReply: GET_VERSION answers the installed version.json's version and
 });
 
 // ── 글꼴 스타일시트 (Google Fonts CSS) ───────────────────────────────────────
-// index.html이 crossorigin으로 불러야 응답을 읽을 수 있어 FONT_CACHE에 둘 수 있다. 미리 받기(preload)와 스타일시트의
-// crossorigin이 다르면 브라우저가 둘을 따로 받는다. 아래는 `// ── BEGIN/END FONT_CSS ──` 블록을 vm으로 실행한다.
+// 온라인이면 서비스 워커는 스타일시트에 답하지 않고 네트워크로 보내, 브라우저의 HTTP 캐시가 하루 동안 답한다(Google의
+// max-age=86400). 오프라인이면 실패시켜 화면 전체가 시스템 글꼴이다. HTTP 캐시는 오프라인에서도 답하고, 사본의 규칙이
+// 있으면 FONT_CACHE에 있는 글꼴 조각만 Noto로, 나머지는 시스템 글꼴로 그려 한 줄 안에서 글꼴이 섞인다(PR #767 리뷰,
+// 사용자 결정 2026-12-02).
+// 아래는 sw.js 전체를 vm으로 실행해 fetch 처리기에 요청을 보낸다.
 
-const fontLinks = (html) => [...html.matchAll(/<link\b[^>]*href="https:\/\/fonts\.googleapis\.com\/css2[^"]*"[^>]*>/g)].map((m) => m[0]);
-
-test("글꼴 스타일시트: index.html의 preload와 stylesheet가 모두 crossorigin이다", () => {
-  const links = fontLinks(INDEX_HTML);
-  assert.equal(links.length, 2, "expected the preload and the stylesheet link");
-  for (const link of links) {
-    assert.match(link, /\scrossorigin(\s|>|=)/, `without crossorigin the response is opaque and sw.js cannot keep it: ${link}`);
-    assert.doesNotMatch(link, /crossorigin="use-credentials"/, "anonymous: the two must match, and Google needs no cookies");
-  }
-  const preconnect = INDEX_HTML.match(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com"[^>]*>/);
-  assert.ok(preconnect && /\scrossorigin/.test(preconnect[0]), "the preconnect must open the anonymous connection the stylesheet uses");
-});
-
-function loadFontCss({ cached = null, network }) {
-  const stored = [];
-  const matched = [];
-  const ctx = vm.createContext({
-    FONT_CACHE: "fonts",
-    fetch: async (req) => network(req),
-    caches: {
-      open: async (name) => ({
-        match: async (req, opts) => { matched.push({ name, opts }); return cached; },
-        put: async (req, res) => { stored.push({ name, url: req.url, body: res.body }); },
-      }),
-    },
-  });
-  vm.runInContext(extractBlock("FONT_CSS", SW_SOURCE, "sw.js") + "\nglobalThis.__handle = handleFontCss;", ctx);
-  const run = async (url) => {
-    let response;
-    const waits = [];
-    ctx.__handle({ request: { url }, respondWith: (p) => { response = p; }, waitUntil: (p) => { waits.push(p); } });
-    const res = await response;
-    await Promise.all(waits);
-    return res;
+/** Run sw.js in a vm on the given host; returns its fetch listener. */
+function loadSwFetch(hostname, onLine = true) {
+  const listeners = {};
+  const ctx = {
+    importScripts: (url) => { if (url === "/sw-version.js") ctx.APP_VERSION = "9.9.9"; },
+    location: { hostname },
+    navigator: { onLine },
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    caches: { open: async () => ({ match: async () => undefined, put: async () => {} }), match: async () => undefined },
+    fetch: async () => ({ ok: true, clone() { return this; } }),
+    Request: class { constructor(req) { this.url = typeof req === "string" ? req : req.url; } },
+    Response: { error: () => ({ type: "error" }) },
+    URL, Set, Promise, console,
   };
-  return { run, stored, matched };
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(SW_SOURCE, ctx, { filename: "sw.js" });
+  return listeners.fetch;
+}
+
+/** Dispatch a GET to the fetch listener; what the worker answered with (respondWith), or null when it let it through. */
+function swAnswer(listener, url) {
+  let answer = null;
+  listener({
+    request: { method: "GET", url, mode: "no-cors", headers: { has: () => false } },
+    respondWith: (r) => { answer = r; },
+    waitUntil: () => {},
+  });
+  return answer;
 }
 
 const FONT_CSS_URL = "https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@400;700&display=swap";
 
-test("글꼴 스타일시트: fetch 처리기가 fonts.googleapis.com을 handleFontCss로 보낸다", () => {
-  const handler = SW_SOURCE.slice(SW_SOURCE.indexOf('self.addEventListener("fetch"'));
-  const route = handler.indexOf('if (hostname === "fonts.googleapis.com") {\n    handleFontCss(event);');
-  assert.ok(route > 0, "the stylesheet must not fall into the shell branches (never stored, refetched with cache: reload)");
-  assert.ok(route < handler.indexOf("const targetCache = cacheNameFor(pathname);"));
-});
-
-test("글꼴 스타일시트: 사본이 있으면 사본을 내고 뒤에서 받은 것으로 FONT_CACHE를 바꾼다", async () => {
-  const h = loadFontCss({ cached: fakeRes("old css"), network: async () => fakeRes("new css") });
-  assert.equal((await h.run(FONT_CSS_URL)).body, "old css");
-  assert.deepEqual(h.stored, [{ name: "fonts", url: FONT_CSS_URL, body: "new css" }]);
-  assert.deepEqual(JSON.parse(JSON.stringify(h.matched)), [{ name: "fonts", opts: { ignoreVary: true } }]);
-});
-
-test("글꼴 스타일시트: 사본이 없으면 네트워크의 응답을 내고 저장한다", async () => {
-  const h = loadFontCss({ network: async () => fakeRes("css") });
-  assert.equal((await h.run(FONT_CSS_URL)).body, "css");
-  assert.equal(h.stored.length, 1);
-});
-
-test("글꼴 스타일시트: 오프라인이거나 읽을 수 없는 응답(opaque)이면 사본을 그대로 둔다", async () => {
-  for (const network of [async () => { throw new TypeError("offline"); }, async () => fakeRes("opaque", false)]) {
-    const h = loadFontCss({ cached: fakeRes("old css"), network });
-    assert.equal((await h.run(FONT_CSS_URL)).body, "old css");
-    assert.deepEqual(h.stored, []);
+test("글꼴 스타일시트: 온라인이면 서비스 워커가 답하지 않고 네트워크(브라우저의 HTTP 캐시)로 보낸다", () => {
+  for (const host of ["bible.anglican.kr", "dev.anglican.kr", "localhost"]) {
+    const listener = loadSwFetch(host);
+    assert.equal(swAnswer(listener, FONT_CSS_URL), null,
+      `${host}: going through the worker skipped the HTTP cache (cache: reload) and refetched the stylesheet on every launch`);
+    // The harness does reach the worker: the woff2 files are still kept in FONT_CACHE.
+    assert.notEqual(swAnswer(listener, "https://fonts.gstatic.com/s/notoserifkr/v1/x.woff2"), null);
   }
+});
+
+test("글꼴 스타일시트: 오프라인이면 실패시켜 화면 전체가 시스템 글꼴이다", () => {
+  for (const host of ["bible.anglican.kr", "localhost"]) {
+    const answer = swAnswer(loadSwFetch(host, false), FONT_CSS_URL);
+    assert.deepEqual(JSON.parse(JSON.stringify(answer)), { type: "error" },
+      `${host}: the HTTP cache would answer offline within the day, and the stylesheet's rules then mix Noto slices with the system font`);
+  }
+});
+
+test("글꼴 스타일시트: preload와 stylesheet의 crossorigin이 같다", () => {
+  const links = [...INDEX_HTML.matchAll(/<link\b[^>]*href="https:\/\/fonts\.googleapis\.com\/css2[^"]*"[^>]*>/g)].map((m) => m[0]);
+  assert.equal(links.length, 2, "expected the preload and the stylesheet link");
+  const cors = links.map((l) => (l.match(/\scrossorigin(?:="([^"]*)")?/) || [null, "(none)"])[1] ?? "");
+  assert.equal(cors[0], cors[1], "a preload whose crossorigin differs from the stylesheet's is fetched twice (pitfalls §8)");
 });
