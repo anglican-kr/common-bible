@@ -25,9 +25,9 @@ title: "fix: 방문 기록의 화면, 달력의 상단 바 추적, 홈 탭 선�
 
 ## 검증
 
-- 유닛 `node --test tests/unit/*.test.js`: (채움)
+- 유닛 `npm test`(`node --test tests/unit/*.test.js`): 2195건 통과. 새 유닛은 `search.test.js`의 `focusFunnelOrHome` 4건이다.
 - 타입 검사 `npm run typecheck`: 오류 없음.
-- e2e(작업 폴더 서버 8097): (채움)
+- e2e(작업 폴더 서버 8097, Chromium): `test_navigation.py`, `test_analytics_guard.py`, `test_tabbar.py`, `test_search.py`, `test_calendar_view.py`를 모두 돌려 388건 통과, 8건 실패. 실패 8건(`test_search.py`의 `test_psalter_pages_stay_in_the_psalter`, `test_calendar_view.py`의 `test_view_button_switches_between_month_and_list_keeping_the_month`, `test_desktop_list_puts_the_row_under_the_bar` 2건, `test_desktop_list_from_the_month_keeps_the_address` 2건, `test_list_date_cell_keeps_date_bar_and_weekday_together_with_even_spacing`(known-issues §84), `test_the_dropped_calendar_fills_the_first_and_last_weeks_with_faded_neighbouring_days`)은 이 PR의 JS 네 파일을 dev(`7a835455`)의 것으로 되돌려도 똑같이 실패해 이 변경과 상관없다. 방문 기록을 세는 `test_lectionary_view.py`와 `test_calendar_view.py`의 `page_view` 시험 4건도 통과했다.
 - 변이 검사
   - §76: `routing.js`를 dev의 것으로 되돌리면 새 시험이 실패한다(두 건 모두 「레위기」, `/lev`).
   - §83: `calendar.js`를 dev의 것으로 되돌리면 새 시험이 실패한다(상단 바의 아래 끝 78.5px, 달력의 위 끝 60px, 주간 라벨이 구분선에서 18.4px 떨어짐).
