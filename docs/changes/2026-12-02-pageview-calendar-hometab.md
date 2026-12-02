@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: fix/pageview-calendar-hometab
+pr: 770
 title: "fix: 방문 기록, 작은 달력 자리, 홈 탭 선택자"
 ---
 
