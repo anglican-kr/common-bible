@@ -348,16 +348,15 @@ export function stripCss(src) {
 export function checkCss(src, out) {
   /** @param {CssToken[]} toks */
   const significant = (toks) => {
-    /** @type {{ v: string, gapBefore: boolean, emptyComment: boolean }[]} */
+    /** @type {{ v: string, gapBefore: boolean }[]} */
     const list = [];
     let gap = false;
     for (const t of toks) {
       if (t.t === "ws" || t.t === "comment") {
         gap = true;
-        if (t.t === "comment" && t.v === "/**/" && list.length) list[list.length - 1].emptyComment = true;
         continue;
       }
-      list.push({ v: t.v, gapBefore: gap, emptyComment: false });
+      list.push({ v: t.v, gapBefore: gap });
       gap = false;
     }
     return list;
