@@ -23,11 +23,12 @@ jobs:
           node-version: "24"
           # 패키지 캐시를 켜지 않는다. v5부터 `package.json`의 `packageManager` 칸이 npm이면 저절로 켜진다.
           package-manager-cache: false
+      # devDependency(typescript, 배포 사본의 주석을 빼는 terser와 acorn)를 먼저 받는다. strip_deploy.test.js가
+      # scripts/strip_deploy.mjs를 불러오기 때문이다(ADR-001 「배포 사본의 주석과 공백」). 설치 스크립트는 돌리지 않는다.
+      - run: npm ci --ignore-scripts
       - run: node --test tests/unit/*.test.js
       # 타입 검사(ADR-012)도 이 잡에서 돈다 — 브랜치 보호의 필수 검사가 이 잡(「Unit tests」)이라, 여기 두어야
       # 타입 오류가 머지를 막는다. checkJs: true 라 js/ 의 모든 파일을 보고, 아직 고치지 못한 파일만 첫 줄
-      # `// @ts-nocheck` 로 빠진다(docs/known-issues.md §7). devDependency 는 typescript 하나 — 설치 스크립트는 돌리지 않는다.
+      # `// @ts-nocheck` 로 빠진다(docs/known-issues.md §7).
       - name: 타입 검사
-        run: |
-          npm ci --ignore-scripts
-          npm run typecheck
+        run: npm run typecheck
