@@ -20,7 +20,7 @@ import { verseNumberSpec } from "./verse-spec.js";
 
 const {
   _$, el, clearNode, chUnit, missingChapterText, emptyState, barBottom, churchName, SHEET_INERT_SELECTORS, isSmallLayout,
-  LARGE_LAYOUT_QUERY,
+  LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline,
 } = window.appHelpers;
 const {
   SEARCH_HISTORY_MAX,
@@ -2609,10 +2609,11 @@ function ensureBookSheet() {
   }
 
   // Show tab `idx`: only it is selected and in the Tab order (roving tabindex,
-  // WAI-ARIA tabs), only its panel is shown, the underline moves under it, and
+  // WAI-ARIA tabs), only its panel is shown, the underline slides under it (ADR-033, 사용자 결정 2026-12-02), and
   // its chips start from the top.
   /** @param {number} idx */
   function showTab(idx) {
+    const from = tabUnderlineSpot(tabbar);
     tabs.forEach((t, i) => {
       const on = i === idx;
       t.tab.setAttribute("aria-selected", on ? "true" : "false");
@@ -2620,6 +2621,7 @@ function ensureBookSheet() {
       t.tab.classList.toggle("is-active", on);
       t.panel.hidden = !on;
     });
+    slideTabUnderline(tabs[idx]?.tab, from);
     body.scrollTop = 0;
   }
   tabbar.addEventListener("click", (e) => {

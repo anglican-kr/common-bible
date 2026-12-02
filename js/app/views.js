@@ -27,7 +27,7 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
-  emptyState, scrollUnderBar, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY,
+  emptyState, scrollUnderBar, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline,
 } = window.appHelpers;
 const { createOverlay } = window.appOverlay;
 const {
@@ -329,6 +329,21 @@ function bookListPath(book) {
 // and SEO indexing (ADR-009) keep working.
 // 탭의 모양은 전례독서의 탭 줄(lectionary.js `commitTabs`)과 같다(ADR-024 §1, 사용자 결정 2026-12-02). 두 줄이 같은
 // 클래스(style.css `.top-tabs`, `.top-tab`)를 쓰고, 고른 탭은 `is-active`와 `aria-current`로 알린다.
+
+// 구분 탭을 누르면 밑줄이 누른 탭으로 미끄러진다(ADR-024 §1, 사용자 결정 2026-12-02). route()가 새 목록을 받기 전에 탭 줄을
+// 비우므로, 비우기 전에 밑줄의 자리를 적어 두고(`holdDivisionUnderline`) 새 목록의 탭 줄이 그 자리에서 옮겨 온다(`renderBookList`).
+/** @type {import("../types.js").TabUnderlineSpot | null} */
+let _divisionUnderlineFrom = null;
+
+/**
+ * route()가 구분 탭 줄을 비우기 직전에 부른다. 성서 목록 안에서 옮기면(구분 탭, 뒤로 가기) 밑줄의 자리를 적고, 다른 화면으로 가면
+ * 잊는다. 줄이 비어 있으면(다른 화면이나 실패 화면에서 온다) 적을 자리가 없다. 성서 목록을 한 번 그렸으면 `books.json`을 다시 받지 않아,
+ * 앞 목록을 그리기 전에 다음 탭을 누를 수는 없다.
+ * @param {boolean} withinBookList
+ */
+function holdDivisionUnderline(withinBookList) {
+  _divisionUnderlineFrom = withinBookList ? tabUnderlineSpot($divisionTabsSlot) : null;
+}
 
 /** @param {string} activeDivision @returns {HTMLElement} */
 function buildDivisionTabs(activeDivision) {
@@ -864,9 +879,14 @@ function renderBookList(books, activeDivision) {
 
   // Tabs live in the sticky group (after the resume banner) so they stay pinned
   // below the header — and below the banner whenever one is shown. route()
-  // clears this slot on every navigation.
+  // clears this slot on every navigation, noting first where the underline was (`holdDivisionUnderline`); a redraw
+  // without a route (a setting changed) still finds the old row here.
+  const underlineFrom = tabUnderlineSpot($divisionTabsSlot) ?? _divisionUnderlineFrom;
+  _divisionUnderlineFrom = null;
   clearNode($divisionTabsSlot);
-  $divisionTabsSlot.appendChild(buildDivisionTabs(active));
+  const tabRow = buildDivisionTabs(active);
+  $divisionTabsSlot.appendChild(tabRow);
+  slideTabUnderline(tabRow.querySelector(".top-tab.is-active"), underlineFrom);
 
   const panel = el("div", { className: "division-panel", role: "region", "aria-label": labels[active] });
   const list = books.filter((b) => effectiveDivision(b) === active);
@@ -2324,7 +2344,7 @@ export {
   initScrollElevation,
   _verseSelectionUnit, _verseRangeKeys,
   DIVISION_LABELS,
-  renderBookList, renderChapterList, renderChapter, renderPrologue,
+  renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, renderPrologue,
   renderLoading, renderBibleFailure,
   appendVerses, appendVersesWithAids, RESPONSORY_MARK,
   LITURGICAL_VIEWS, THIS_MONTH_LABEL, commitLiturgicalTitle, applyTitleCompactness, buildFitText, renderLiturgicalFailure, renderLiturgicalLoadFailure,
