@@ -5960,6 +5960,17 @@ body.cites-shown .note-anchor--variant:focus-visible {
   @media (orientation: portrait) {
     body.tabbar-collapsed #audio-bar:not([hidden]) .audio-time,
     body.tabbar-collapsed #audio-bar:not([hidden]) .audio-speed-btn { display: none; }
+    /* A range input's default width (129px in Chromium) is its min-content size, so without these the progress
+       pushes the speed button past the bar and the screen with large text, and the mini past its pill. */
+    #audio-bar:not([hidden]) .audio-progress-wrap,
+    #audio-bar:not([hidden]) .audio-progress { min-width: 0; }
+    /* When the floating bar is narrower than every control needs, 80px (play 44 + three 12px gaps) + 12.5rem
+       (progress at least 5, the longest time about 4.5, speed 3), drop the time readout and keep play, progress
+       and speed (ADR-030 §5). rem in a container query is the root's font size. */
+    body #audio-bar:not([hidden]) { container: audio-bar / inline-size; }
+    @container audio-bar (max-width: calc(80px + 12.5rem)) {
+      #audio-bar .audio-time { display: none; }
+    }
   }
   body.tabbar-collapsed #audio-bar:not([hidden]) .audio-player { width: 100%; gap: var(--space-2); }
   /* 축소 시 오디오는 dock 행에 들어오므로 #app 추가 하단 여유 불필요(탭 바 footprint 만). */
