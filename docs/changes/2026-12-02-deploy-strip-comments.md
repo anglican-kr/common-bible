@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: feat/deploy-strip-comments
+pr: 771
 title: "chore: 배포 사본의 JS와 CSS에서 주석과 공백 빼기"
 ---
 
