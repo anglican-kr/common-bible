@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: fix/calendar-list-fontsize-anchor
+pr: 773
 title: "fix: 글자 크기가 바뀌어도 읽던 자리 지키기"
 ---
 
