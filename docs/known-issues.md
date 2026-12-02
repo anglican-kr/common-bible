@@ -248,9 +248,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 28. `DESIGN.md` §2의 테마색 범위가 코드와 다르다 (2026-10-23)
+## 28. `DESIGN.md` §2의 테마색 범위가 코드와 다르다 (2026-10-23) — 해소 (2026-12-02)
 
-- §28 → [topics/design-system.md](topics/design-system.md)
+- §28 → [topics/design-system.md](topics/design-system.md). 해소 기록은 그 절에 있다.
 
 ---
 
