@@ -1,4 +1,5 @@
 ---
+pr: 760
 date: 2026-12-02
 branch: fix/hover-media-guard
 title: "fix: 호버 모양을 마우스를 쓰는 기기에만"
