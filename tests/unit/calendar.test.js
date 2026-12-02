@@ -917,3 +917,23 @@ test("pickerYearStep: 해 판의 ‹ ›는 열두 해씩 옮기고, 범위 끝�
   assert.strictEqual(ctx.pickerYearStep(9980, 1), 9988);
   assert.strictEqual(ctx.pickerYearStep(9988, 1), null);
 });
+
+test("swipeStepOf: 왼쪽으로 쓸면 ›(1), 오른쪽으로 쓸면 ‹(-1)이다", () => {
+  assert.strictEqual(ctx.swipeStepOf(-80, 0), 1);
+  assert.strictEqual(ctx.swipeStepOf(80, 0), -1);
+  // 가로 40px부터다
+  assert.strictEqual(ctx.swipeStepOf(-40, 0), 1);
+  assert.strictEqual(ctx.swipeStepOf(40, 10), -1);
+});
+
+test("swipeStepOf: 짧거나 비스듬하거나 제자리로 돌아온 손가락은 옮기지 않는다(0)", () => {
+  // 누름과 손이 떨린 정도
+  assert.strictEqual(ctx.swipeStepOf(0, 0), 0);
+  assert.strictEqual(ctx.swipeStepOf(-39, 0), 0);
+  assert.strictEqual(ctx.swipeStepOf(39, 0), 0);
+  // 세로 움직임의 1.2배를 넘어야 한다. 45도로 쓴 것과 세로 스크롤은 옮기지 않는다
+  assert.strictEqual(ctx.swipeStepOf(-60, 50), 0);
+  assert.strictEqual(ctx.swipeStepOf(-60, -60), 0);
+  assert.strictEqual(ctx.swipeStepOf(-61, 50), 1);
+  assert.strictEqual(ctx.swipeStepOf(10, 200), 0);
+});

@@ -1406,6 +1406,9 @@ body.cites-shown .lect-bracket--chips-off { display: none; }
 .calendar {
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  /* 좌우로 쓸어넘기면 이전 달, 다음 달이다(calendar.js `onSwipeStep`, ADR-038 §2). 가로 움직임은 브라우저가 가져가지 않게 하고, 세로 스크롤과
+     두 손가락 확대는 그대로 둔다 */
+  touch-action: pan-y pinch-zoom;
 }
 #app:has(.calendar) { padding-top: var(--space-4); }
 /* 목록은 좌우 여백 없이 화면 끝까지 줄을 그린다. 날짜 칸이 화면 왼쪽 끝에 붙고, 글은 제 안쪽 여백(--space-4)만큼 들어간다(사용자 결정
@@ -1840,6 +1843,9 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
   /* 화면이 낮으면(휴대폰을 가로로 든 때) 판을 화면 안에 두고 판의 칸만 스크롤한다 */
   display: flex;
   flex-direction: column;
+  /* 좌우로 쓸어넘기면 ‹ ›와 같다(calendar.js `onSwipeStep`, ADR-058 §3). 가로 움직임은 브라우저가 가져가지 않게 하고, 칸의 세로 스크롤과 두 손가락
+     확대는 그대로 둔다 */
+  touch-action: pan-y pinch-zoom;
 }
 /* 작은 화면의 판과 밀려난 화면 사이의 구분선. 상단 바 아래의 선(#app-header::after)처럼 양 끝으로 갈수록 투명해진다(ADR-058 §3, 사용자 결정
    2026-11-28). 그림자가 아니라 달력의 맨 아래 1px 안에 그린 선이고, 밀려난 화면의 위 끝은 이 선 밑에 들어간다(drop-panel.js `dropLength`, pitfalls
@@ -1862,6 +1868,8 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* 스크롤 상자라 브라우저가 판(.cal-picker)의 값을 이 안의 누름에 쓰지 않는다. 칸 위에서도 좌우로 쓸어넘길 수 있게 같은 값을 둔다 */
+  touch-action: pan-y pinch-zoom;
   padding: 4px;
   margin: -4px;
 }

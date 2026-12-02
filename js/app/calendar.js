@@ -807,6 +807,23 @@ function pickerYearStep(start, dir) {
   if (dir < 0) return start > MIN_YEAR ? Math.max(start - PICKER_YEAR_PAGE, MIN_YEAR) : null;
   return start + PICKER_YEAR_PAGE - 1 < MAX_YEAR ? Math.min(start + PICKER_YEAR_PAGE, MAX_YEAR - PICKER_YEAR_PAGE + 1) : null;
 }
+
+/** A swipe has to travel this far sideways (px) to step — the install slider's 40px. */
+const SWIPE_STEP_PX = 40;
+/** …and this much more sideways than up or down, the bookmark rows' axis bias (bookmark-gestures.js `SWIPE_ANGLE_BIAS`). */
+const SWIPE_STEP_BIAS = 1.2;
+
+/**
+ * 손가락을 뗀 자리까지 움직인 거리로 쓸어넘기기를 정한다(사용자 결정 2026-12-02, ADR-058 §3). 왼쪽으로 쓸면 ›(1), 오른쪽으로 쓸면 ‹(-1)이고,
+ * 짧거나 비스듬하면 0이다. 제자리로 돌아와 뗀 손가락은 옮기지 않는다.
+ * @param {number} dx  가로로 움직인 거리(오른쪽이 +)
+ * @param {number} dy  세로로 움직인 거리
+ * @returns {-1 | 0 | 1}
+ */
+function swipeStepOf(dx, dy) {
+  if (!(Math.abs(dx) >= SWIPE_STEP_PX && Math.abs(dx) > Math.abs(dy) * SWIPE_STEP_BIAS)) return 0;
+  return dx < 0 ? 1 : -1;
+}
 // ── END CALENDAR_MODEL ──
 
 // ── DOM ──
@@ -1101,6 +1118,51 @@ function stepPicker(dir) {
   announcePicker();
 }
 
+/** A click this soon (ms) after a swipe's release is that swipe's own tap, not a press of the cell under the finger. */
+const SWIPE_CLICK_GUARD_MS = 500;
+/** Until when a click is the last swipe's own (`onSwipeStep`). The next press clears it. */
+let swipeClickGuardUntil = 0;
+// Browsers do not synthesize a click once the finger moved past the tap slop, so this rarely fires. But after the step
+// the cell under the finger belongs to the new page (the month table is a new element altogether), so the guard sits
+// on the document, in the capture phase, ahead of the router's link interceptor and the picker's link handler.
+document.addEventListener("pointerdown", () => { swipeClickGuardUntil = 0; }, true);
+document.addEventListener("click", (e) => {
+  if (performance.now() >= swipeClickGuardUntil) return;
+  swipeClickGuardUntil = 0;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+
+/**
+ * 달력을 손가락으로 좌우로 쓸어넘기면 ‹ ›를 누른 것과 같다(사용자 결정 2026-12-02, ADR-058 §3, ADR-038 §2). 손가락을 뗄 때 `swipeStepOf`로
+ * 정해 한 번 옮긴다. 손가락만 본다. 마우스로 끄는 것은 글자 선택이다.
+ *
+ * The surface carries `touch-action: pan-y pinch-zoom` (CSS), so a vertical drag still scrolls — the browser takes it
+ * and sends `pointercancel` — while a sideways one stays with us. Touch pointers are implicitly captured to the
+ * pressed element, so the release reaches the surface even when the finger ends outside it. A second finger (a pinch)
+ * drops the gesture.
+ * @param {HTMLElement} surface
+ * @param {(dir: -1 | 1) => void} step
+ */
+function onSwipeStep(surface, step) {
+  /** @type {{ id: number, x: number, y: number } | null} */
+  let start = null;
+  surface.addEventListener("pointerdown", (e) => {
+    start = e.pointerType === "touch" && e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+  });
+  surface.addEventListener("pointerup", (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    const dir = swipeStepOf(e.clientX - start.x, e.clientY - start.y);
+    start = null;
+    if (!dir) return;
+    swipeClickGuardUntil = performance.now() + SWIPE_CLICK_GUARD_MS;
+    step(dir);
+  });
+  surface.addEventListener("pointercancel", (e) => {
+    if (start && e.pointerId === start.id) start = null;
+  });
+}
+
 /**
  * 판의 자리. 큰 화면의 팝오버는 제목 아래 가운데에 두고 화면 밖으로 나가지 않게 당긴다. 작은 화면의 달력과 밀려난 화면을 덮는 바탕은 상단 바의 아래
  * 끝에서 시작한다(drop-panel.js `place`). 화면이 낮으면 판을 화면 안에 두고 판의 칸만 스크롤한다(CSS `.cal-picker-body`).
@@ -1276,6 +1338,14 @@ function ensurePicker() {
   });
   prev.addEventListener("click", () => stepPicker(-1));
   next.addEventListener("click", () => stepPicker(1));
+  // 판을 좌우로 쓸어넘기면 ‹ ›와 같다(사용자 결정 2026-12-02, ADR-058 §3). 쓸어넘긴 칸에 포커스가 있었으면 다시 그리며 빠졌으므로 새 판의 지금 칸이나
+  // 첫 칸에 둔다(단계를 바꿀 때와 같다)
+  onSwipeStep(panel, (dir) => {
+    if (!overlay.isOpen) return;
+    const active = document.activeElement;
+    stepPicker(dir);
+    if (active instanceof HTMLElement && !active.isConnected) focusInPicker(pickerFocusTarget());
+  });
   // 머리의 포커스를 기억한다. 문서에서 빠지며 잃은 포커스(blur가 오더라도 그 뒤 연결이 끊겨 있다)는 지우지 않는다
   for (const b of [title, prev, next]) {
     b.addEventListener("focus", () => { pickerHeadFocus = b; });
@@ -1519,6 +1589,11 @@ function commitMonth(model) {
   clearNode($app);
   const root = el("div", { className: "calendar" });
   root.appendChild(buildMonthTable(model));
+  // 표를 좌우로 쓸어넘기면 상단 바의 ‹ ›와 같은 주소로 간다(2026-12-02, ADR-038 §2). 계산 범위의 끝에서는 ‹ ›처럼 옮기지 않는다
+  onSwipeStep(root, (dir) => {
+    const href = dir < 0 ? model.hrefs.prev : model.hrefs.next;
+    if (href) window.navigate(href);
+  });
   $app.appendChild(root);
   // 달이 바뀌면 새 달은 맨 위부터 — 달 이동은 스크롤해도 보이는 머리에 있어 읽던 자리에서 누른다(전례독서의 날짜 이동과 같다).
   // 뒤로 가기와 탭 전환은 이 뒤에 떠날 때의 스크롤을 되살린다(tab-history.js onRouteEnd).
