@@ -1118,21 +1118,6 @@ function stepPicker(dir) {
   announcePicker();
 }
 
-/** A click this soon (ms) after a swipe's release is that swipe's own tap, not a press of the cell under the finger. */
-const SWIPE_CLICK_GUARD_MS = 500;
-/** Until when a click is the last swipe's own (`onSwipeStep`). The next press clears it. */
-let swipeClickGuardUntil = 0;
-// Browsers do not synthesize a click once the finger moved past the tap slop, so this rarely fires. But after the step
-// the cell under the finger belongs to the new page (the month table is a new element altogether), so the guard sits
-// on the document, in the capture phase, ahead of the router's link interceptor and the picker's link handler.
-document.addEventListener("pointerdown", () => { swipeClickGuardUntil = 0; }, true);
-document.addEventListener("click", (e) => {
-  if (performance.now() >= swipeClickGuardUntil) return;
-  swipeClickGuardUntil = 0;
-  e.preventDefault();
-  e.stopPropagation();
-}, true);
-
 /**
  * 달력을 손가락으로 좌우로 쓸어넘기면 ‹ ›를 누른 것과 같다(사용자 결정 2026-12-02, ADR-058 §3, ADR-038 §2). 손가락을 뗄 때 `swipeStepOf`로
  * 정해 한 번 옮긴다. 손가락만 본다. 마우스로 끄는 것은 글자 선택이다.
@@ -1140,7 +1125,8 @@ document.addEventListener("click", (e) => {
  * The surface carries `touch-action: pan-y pinch-zoom` (CSS), so a vertical drag still scrolls — the browser takes it
  * and sends `pointercancel` — while a sideways one stays with us. Touch pointers are implicitly captured to the
  * pressed element, so the release reaches the surface even when the finger ends outside it. A second finger (a pinch)
- * drops the gesture.
+ * drops the gesture. Browsers synthesize no click once the finger moved past the tap slop, far below `SWIPE_STEP_PX`,
+ * so the day or cell the swipe started on is not pressed (the e2e swipes start on one).
  * @param {HTMLElement} surface
  * @param {(dir: -1 | 1) => void} step
  */
@@ -1154,9 +1140,7 @@ function onSwipeStep(surface, step) {
     if (!start || e.pointerId !== start.id) return;
     const dir = swipeStepOf(e.clientX - start.x, e.clientY - start.y);
     start = null;
-    if (!dir) return;
-    swipeClickGuardUntil = performance.now() + SWIPE_CLICK_GUARD_MS;
-    step(dir);
+    if (dir) step(dir);
   });
   surface.addEventListener("pointercancel", (e) => {
     if (start && e.pointerId === start.id) start = null;

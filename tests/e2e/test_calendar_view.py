@@ -3093,6 +3093,12 @@ def _tap(page, selector):
     page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
 
+def _link_under_center(page, selector):
+    """요소의 가운데에 있는 링크의 주소. 쓸어넘기기가 날이나 칸의 링크 위에서 시작하는지 본다."""
+    return page.evaluate("""s => { const r = document.querySelector(s).getBoundingClientRect();
+        return document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest('a[href]')?.getAttribute('href') ?? null; }""", selector)
+
+
 def _swipe(page, cdp, selector, dx, dy=0):
     """요소의 가운데에서 손가락으로 (dx, dy)만큼 끌고 뗀다. CDP 터치 사건이라 누름인지 스크롤인지를 브라우저가 실제 손가락처럼 정한다."""
     box = page.locator(selector).first.bounding_box()
@@ -3119,10 +3125,12 @@ def test_swiping_the_dropped_calendar_steps_like_the_arrows(browser):
     page.wait_for_timeout(400)   # 달력이 내려온다
     assert _picker(page)["title"] == "2027년 2월"
     url, length = page.url, page.evaluate("history.length")
+    assert _link_under_center(page, ".cal-picker-body") == "/lectionary/2027-02-17"   # 날 위에서 쓸기 시작한다
     _swipe(page, cdp, ".cal-picker-body", -150)
     state = _picker(page)
     assert (state["title"], state["current"]) == ("2027년 3월", None), state
     assert (page.url, page.evaluate("history.length")) == (url, length)   # 손가락이 놓인 날로 가지 않았다
+    assert state["focus"] is not None   # 다시 그리며 빠진 날의 포커스는 새 판에 둔다
     _swipe(page, cdp, ".cal-picker-body", 150)
     _swipe(page, cdp, ".cal-picker-body", 150)
     assert _picker(page)["title"] == "2027년 1월"
@@ -3156,6 +3164,7 @@ def test_swiping_the_month_table_on_a_touch_screen_steps_the_month(browser):
     cdp = ctx.new_cdp_session(page)
     _freeze_today(page)
     _open(page, "calendar/2027-02")
+    assert (_link_under_center(page, ".cal-grid") or "").startswith("/calendar/list/2027-02-")   # 칸 위에서 쓸기 시작한다
     _swipe(page, cdp, ".cal-grid", -200)
     page.wait_for_url(f"{BASE}/calendar/2027-03")
     _wait_month(page, "2027년 3월")
@@ -3170,8 +3179,8 @@ def test_swiping_the_month_table_on_a_touch_screen_steps_the_month(browser):
     # 세로로 움직이면 옮기지 않는다
     _swipe(page, cdp, ".cal-grid", -60, -150)
     assert page.url == f"{BASE}/calendar/2027-03"
-    # 마우스로 끄는 것은 쓸어넘기기가 아니다
-    box = page.locator(".cal-grid").bounding_box()
+    # 마우스로 끄는 것은 쓸어넘기기가 아니다. 칸은 링크라 끌면 브라우저가 링크 끌기로 가져가므로 링크가 아닌 요일 머리에서 끈다
+    box = page.locator(".cal-grid thead").bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     page.mouse.move(x, y)
     page.mouse.down()
