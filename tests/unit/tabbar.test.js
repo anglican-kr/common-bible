@@ -224,7 +224,7 @@ test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리�
 });
 
 // 큰 화면의 오디오 바는 본문 아래에 고정되는(sticky, bottom: 0) 막대라, 상단 바처럼 고정 자리(bottom)를 그 길이만큼 내린다.
-// 옮기기(translate)는 본문 끝에 닿아 제자리에 있을 때도 내려 버린다. 빠지면 iPad에서 오디오 바가 화면 가운데로 올라간다(사용자 보고 2026-12-02).
+// 옮기기(translate)는 본문 끝까지 스크롤해 제자리에 있을 때도 내려 버린다. 빠지면 iPad에서 오디오 바가 화면 가운데로 올라간다(사용자 보고 2026-12-02).
 test("style.css: 큰 화면의 오디오 바는 어긋난 동안 아래 고정 자리를 그 길이만큼 내리고, 옮기지 않는다", () => {
   const css = fs.readFileSync(path.resolve(__dirname, "../../css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   /** Bodies of the top-level @media blocks whose condition is exactly `cond`. */
@@ -232,6 +232,9 @@ test("style.css: 큰 화면의 오디오 바는 어긋난 동안 아래 고정 �
     const bodies = [];
     const head = `@media ${cond} {`;
     for (let at = css.indexOf(head); at !== -1; at = css.indexOf(head, at + 1)) {
+      // Skip a block nested in another (e.g. inside the small-screen query, where it could never apply).
+      const before = css.slice(0, at);
+      if ((before.match(/\{/g) || []).length !== (before.match(/\}/g) || []).length) continue;
       let depth = 0;
       let i = at + head.length - 1;
       for (; i < css.length; i++) {
