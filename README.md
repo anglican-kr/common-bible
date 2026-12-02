@@ -189,7 +189,7 @@ assets/
     icon-192.png · icon-512.png · icon-512-maskable.png
     skh-cross.svg       ← 성공회 십자가 SVG (스플래시 생성용 소스)
   install-guide/        ← iOS 설치 안내 스크린샷 (webp, 3단계)
-  splash/               ← iOS apple-touch-startup-image (13 디바이스)
+  splash/               ← iOS apple-touch-startup-image (22 화면 크기)
 data/                   ← 서브모듈: common-bible-data
   source/               ← 73권 마크다운 원본
   src/                  ← parser·split_bible·search_indexer

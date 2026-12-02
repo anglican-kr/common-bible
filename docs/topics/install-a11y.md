@@ -18,4 +18,8 @@ PWA 설치 안내와 런치 스크린(스플래시)을 다룬다. 접근성(WCAG
 
 ## 남은 일
 
-없음
+### known-issues §101 — 시작 이미지 생성기의 의존성이 `requirements.txt`에 없고, 돌릴 때마다 아이콘 파일을 바이트만 다르게 다시 쓴다 (2026-12-02)
+
+- 아이폰 시작 이미지를 만드는 `scripts/generate_splash.py`는 SVG를 그림으로 바꾸는 `cairosvg`와 그림을 다루는 `Pillow`를 쓴다. 개발용 의존성 목록 `requirements.txt`에는 둘 다 없어, 새 환경에서는 손으로 설치해야 돌아간다. README의 스크립트 목록에만 「cairosvg + Pillow」라고 적혀 있다. 2026-05-08 점검(`docs/archive/audit/2026-05-08-second-comprehensive.md`)도 같은 것을 적었다.
+- 생성기는 시작 이미지와 함께 아이콘 `assets/icons/icon-512-maskable.png`(Android의 마스크 아이콘, iOS의 재생 정보 그림)도 다시 쓴다. PR #769 작업(cairosvg 2.9.1, Pillow 13.0.0)에서 돌리니 픽셀은 같은데 파일이 13,479바이트에서 13,587바이트로 바뀌었다. 그 PR은 아이콘을 커밋하지 않고 되돌렸다(원장 `docs/changes/2026-12-02-splash-palette.md`). 시작 이미지만 고칠 때도 매번 아이콘을 되돌려야 한다.
+- **고치는 법**: 정하지 않았다. 의존성은 `requirements.txt`에 더하거나 생성기 머리에 적는다. 아이콘은 픽셀이 같으면 다시 쓰지 않게 하거나, 아이콘 만들기를 따로 부르게 나눈다.
