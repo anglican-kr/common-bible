@@ -20,7 +20,7 @@ title: "fix: 요일별 송가를 끈 상태의 안내 문구 바꾸기"
 
 ## 갱신한 문서
 
-- `docs/decisions/059-daily-office-rite.md`: §1 「요일별 송가」의 작은 글씨.
+- `docs/decisions/059-daily-office-rite.md`: §1 「요일별 송가」의 작은 글씨, 「검토한 대안」에 옛 글씨.
 - `docs/topics/liturgical.md`: 「요일별 송가」 줄의 작은 글씨.
 
 ## 릴리스 노트에 더할 것
