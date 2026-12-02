@@ -1174,7 +1174,7 @@ test("setTitleWithChapterPicker: clicking a grid <a> closes popover", () => {
   assert.equal(h.trapFocusCleanups.length, 1);
 });
 
-test("setTitleWithChapterPicker: clicking the mobile settings gear closes the chapter popover", () => {
+test("setTitleWithChapterPicker: clicking the title row's bookmark button closes the chapter popover", () => {
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 5, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 1);
@@ -1182,12 +1182,11 @@ test("setTitleWithChapterPicker: clicking the mobile settings gear closes the ch
   btn._dispatch("click", {});
   const popover = h.panel();  // open chapter popover
   assert.equal(popover.hidden, false);
-  // The mobile settings gear lives *inside* $title (appended per-view); a tap on
-  // it must still close the chapter popover so the two never overlap.
-  const gear = new h.dom.RichElement("button");
-  gear.className = "title-settings-btn";
-  h.$title.appendChild(gear);
-  h.dom.document._dispatch("click", { target: gear, composedPath: () => [gear, h.$title] });   // a browser click carries its dispatch path
+  // The bookmark button lives *inside* $title next to the picker; a tap on it
+  // must still close the chapter popover so the two never overlap.
+  const bookmark = h.$title.children[1];
+  assert.ok(bookmark, "setTitleWithChapterPicker appends the bookmark button");
+  h.dom.document._dispatch("click", { target: bookmark, composedPath: () => [bookmark, h.$title] });   // a browser click carries its dispatch path
   assert.equal(popover.hidden, true);
   assert.equal(btn.getAttribute("aria-expanded"), "false");
 });

@@ -3032,8 +3032,6 @@ async function renderSearchView(state) {
   await ensureBookMap();
   if ((window.routeSeq?.() ?? 0) !== seq) return;
   window.setTitle("검색");
-  const $title = _$("page-title");
-  $title.appendChild(window.buildSettingsTrigger());
   window.hideAudioBar();
   clearNode($app);
   const view = el("div", { className: "search-view" });
@@ -3112,11 +3110,6 @@ async function renderSearchResults(query, page, autoNavigate = false, opts = {})
 
   const title = `"${query}" 검색`;
   window.setTitle(title);
-  const $title = _$("page-title");
-  // Like every other main-header view, plant the mobile settings trigger so the
-  // gear stays reachable if the window is resized down to the mobile breakpoint
-  // while on this page (where #header-actions with #settings-anchor is hidden).
-  $title.appendChild(window.buildSettingsTrigger());
   window.hideAudioBar();
   clearNode($app);
 

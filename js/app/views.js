@@ -540,10 +540,10 @@ function applyTitleCompactness() {
 
   // The date bar's month or date (ADR-062 §4) is fitted right away as well: drawn at its longest, it would overflow its cell for a frame.
   if ($title && $title.querySelector(".fit-text")) measureTitleCompactness();
-  // Defer the actual measurement to the next frame. Several render paths append
-  // the settings gear *after* calling setTitle/setTitleWithChapterPicker, and on
-  // mobile that gear is part of the right-side reservation — measuring before
-  // it lands would undercount the reserved space. rAF also lets layout and web
+  // Defer the actual measurement to the next frame. Some render paths append
+  // the bookmark button *after* calling setTitle, and that button is part of
+  // the right-side reservation — measuring before it lands would undercount
+  // the reserved space. rAF also lets layout and web
   // fonts settle so offsetWidth reflects the final rendered title.
   if (typeof requestAnimationFrame === "function") {
     requestAnimationFrame(measureTitleCompactness);
@@ -586,10 +586,10 @@ function measureTitleCompactness() {
     return;
   }
 
-  // The title text starts at the left (ADR-062 §1) while the back / bookmark /
-  // settings buttons are absolute-positioned at the edges, so the room for the
-  // text is what the buttons leave between them: clientWidth − left reservation
-  // − right reservation. Measure the real buttons from the live DOM rather than
+  // The title text starts at the left (ADR-062 §1) while the back and bookmark
+  // buttons are absolute-positioned at the edges, so the room for the text is
+  // what they leave between them: clientWidth − left reservation − right
+  // reservation. Measure the real buttons from the live DOM rather than
   // hardcoding, because which buttons the row has differs by view.
   //
   // Use getBoundingClientRect, not getComputedStyle left/right: for an
@@ -601,9 +601,9 @@ function measureTitleCompactness() {
   const titleRect = $title.getBoundingClientRect();
   let leftReserve = 0;
   let rightReserve = 0;
-  for (const b of $title.querySelectorAll(".title-back-btn, .title-bookmark-btn, .title-settings-btn")) {
+  for (const b of $title.querySelectorAll(".title-back-btn, .title-bookmark-btn")) {
     const r = b.getBoundingClientRect();
-    if (r.width === 0) continue; // hidden at this breakpoint (e.g. desktop gear)
+    if (r.width === 0) continue; // hidden at this breakpoint (e.g. the mobile bookmark on a bookmarked chapter)
     if (r.left - titleRect.left <= titleRect.right - r.right) {
       leftReserve = Math.max(leftReserve, r.right - titleRect.left);
     } else {
@@ -857,12 +857,11 @@ function setPendingBookFocus(bookId) {
 }
 
 /**
- * 성서 목록의 머리를 그린다. 제목 「공동번역성서」와 설정 단추를 두고 오디오 바는 내린다. 성서 목록과, 책을 모르는 성서 화면의
+ * 성서 목록의 머리를 그린다. 제목 「공동번역성서」를 두고 오디오 바는 내린다. 성서 목록과, 책을 모르는 성서 화면의
  * 실패 화면이 같이 쓴다(ADR-024 §6).
  */
 function commitBookListTitle() {
   setTitle("공동번역성서");
-  $title.appendChild(buildSettingsTrigger());
   hideAudioBar();
 }
 
@@ -1062,7 +1061,6 @@ function _observeResumeBanner(wrapper) {
 function commitBookTitle(book) {
   setTitle(book.name_ko, NT_MOBILE_NAME[book.id]);
   $title.appendChild(buildBookmarkHeaderBtn(book.id, null));
-  $title.appendChild(buildSettingsTrigger());
   hideAudioBar();
 }
 
@@ -1787,9 +1785,6 @@ function renderChapter(data, book, opts) {
   }
 
   setTitleWithChapterPicker(book, ch);
-  // setTitleWithChapterPicker already prepends the home button; add the mobile
-  // settings trigger alongside the bookmark button it appended.
-  $title.appendChild(buildSettingsTrigger());
   clearNode($app);
 
   if (data.has_dual_numbering) {
@@ -2064,7 +2059,6 @@ function renderChapter(data, book, opts) {
 function renderPrologue(data, book) {
   const mobileBookName = NT_MOBILE_NAME[book.id];
   setTitle(`${book.name_ko} 머리말`, mobileBookName ? `${mobileBookName} 머리말` : undefined);
-  $title.appendChild(buildSettingsTrigger());
   clearNode($app);
 
   const article = el("article", { className: "prologue-text", lang: "ko" });
