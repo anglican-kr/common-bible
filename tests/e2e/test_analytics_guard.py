@@ -291,7 +291,11 @@ def test_guard_answers_in_place_of_analytics_and_yields_to_a_later_route(browser
 SW_CONTROLLER = "() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)"
 
 
-@pytest.mark.parametrize("asked", [{}, {"service_workers": "allow"}], ids=["default", "allow"])
+@pytest.mark.parametrize("asked", [
+    pytest.param({}, id="default"),
+    # 워커가 넘겨받은 화면에서 워커가 보내는 요청은 `guard_analytics`가 잡지 못한다(known-issues §97). Chromium만 이름 풀이로 막는다.
+    pytest.param({"service_workers": "allow"}, id="allow", marks=pytest.mark.only_browser("chromium")),
+])
 def test_contexts_block_service_workers_unless_a_test_allows_them(browser, asked):
     """`browser.new_context`가 만드는 컨텍스트는 따로 정하지 않으면 서비스 워커를 막는다(`conftest.py`의 `browser`). 워커가 보내는
     요청은 `route`를 거치지 않고, 워커가 화면을 넘겨받으면 앱이 시험 도중에 화면을 다시 부른다. `service_workers="allow"`를 넘긴
