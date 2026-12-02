@@ -101,7 +101,7 @@ navigator.serviceWorker.register = async function() {
         postMessage: function(msg, transfer) {
             window.__swMessages.push({ type: msg && msg.type });
             if (msg && msg.type === 'GET_VERSION' && transfer && transfer[0]) {
-                transfer[0].postMessage({ version: window.__stubVersion });
+                transfer[0].postMessage({ version: window.__stubVersion, app: window.__stubApp });
                 return;
             }
             if (msg && msg.type === 'SKIP_WAITING') {
@@ -127,6 +127,22 @@ def _make_page_with_responding_sw(browser, version):
     page = ctx.new_page()
     page.goto(BASE)
     return ctx, page
+
+
+def test_update_release_link_opens_the_dev_build_prerelease(browser):
+    """dev 호스트(이 시험의 localhost)에서 waiting SW가 앱 커밋도 알려 주면, 링크는 그 빌드의 pre-release 노트다(ADR-063 §1)."""
+    ctx = browser.new_context(service_workers="block")
+    ctx.add_init_script("window.__stubVersion = '2.3.6'; window.__stubApp = '9874180';")
+    ctx.add_init_script(_SW_WAITING_STUB_RESPONDING)
+    page = ctx.new_page()
+    page.goto(BASE)
+    try:
+        page.wait_for_selector("#sw-update-release-link", timeout=5_000)
+        assert page.text_content("#sw-update-release-link") == "2.3.6"
+        assert page.get_attribute("#sw-update-release-link", "href") == \
+            "https://github.com/anglican-kr/common-bible/releases/tag/2.3.6-9874180"
+    finally:
+        ctx.close()
 
 
 def test_update_toast_shows_waiting_sw_version(browser):

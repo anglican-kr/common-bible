@@ -1435,7 +1435,7 @@ def _version_link(page):
 
 def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320px(browser):
     """배포한 빌드의 version.json 사본에는 앱의 빌드 식별자가, 데이터 빌드의 data-version.json에는 데이터 커밋과 데이터 버전이 있다.
-    설정 맨 아래 버전 줄이 둘을 보이고, dev 호스트(로컬 포함)에서는 앱 커밋의 GitHub 페이지로 링크한다(ADR-063 §1). 가장 긴 줄도
+    설정 맨 아래 버전 줄이 둘을 보이고, dev 호스트(로컬 포함)에서는 그 빌드의 pre-release 노트로 링크한다(ADR-063 §1). 가장 긴 줄도
     320px 화면에서 가로로 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
@@ -1447,7 +1447,7 @@ def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320p
         link = _version_link(page)
         page.wait_for_function("() => /c03e052/.test(document.querySelector('.settings-view .settings-about').textContent)")
         assert link.inner_text().strip() == "공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052"
-        assert link.get_attribute("href") == "https://github.com/anglican-kr/common-bible/commit/f3da15e"
+        assert link.get_attribute("href") == "https://github.com/anglican-kr/common-bible/releases/tag/2.2.11-f3da15e"
         about = page.evaluate("""() => { const a = document.querySelector('.settings-view .settings-about');
           return { scroll: a.scrollWidth, client: a.clientWidth, page: document.documentElement.scrollWidth }; }""")
         assert about["scroll"] <= about["client"]

@@ -1116,6 +1116,8 @@ export interface AppHelpers {
   /** 설정 맨 아래 버전 줄의 글과 링크 — dev와 운영 모두 앱과 데이터의 빌드를 보이고, 링크만 다르다(ADR-063 §1). */
   versionFooter: (version: string | null | undefined, build: AppBuild | null | undefined, hostname: string) => { label: string; href: string };
   isDevHost: (hostname: string) => boolean;
+  /** 그 빌드의 릴리스 노트 주소 — dev 호스트에 앱 커밋이 있으면 pre-release(`X.Y.Z-<앱 커밋>`), 아니면 그 버전의 Release(ADR-063 §1). */
+  releaseUrl: (version: string | null | undefined, app: string | null | undefined, hostname: string) => string;
   _$: (id: string) => HTMLElement;
   chUnit: (bookId: string) => string;
   /** 단위를 이름으로 쓰는 자리의 낱말 — 「장」, 「편」, 송가는 「송가」(ADR-047 §3). */
