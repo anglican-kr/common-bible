@@ -49,7 +49,7 @@ try {
   ({ minify } = await import("terser"));
   acorn = await import("acorn");
 } catch (e) {
-  const msg = `terser or acorn is not installed in ${REPO_ROOT}: run npm ci there (${e instanceof Error ? e.message : e})`;
+  const msg = `terser or acorn is not installed in the app checkout. Run: cd ${REPO_ROOT} && npm ci (${e instanceof Error ? e.message : e})`;
   if (!IS_MAIN) throw new Error(msg);
   console.error(`ERROR: ${msg}`);
   process.exit(1);
@@ -72,9 +72,9 @@ export function checkToolVersions(root = REPO_ROOT) {
       throw new Error(`package.json must pin ${name} to an exact version (found ${JSON.stringify(want)})`);
     }
     const file = path.join(root, "node_modules", name, "package.json");
-    if (!fs.existsSync(file)) throw new Error(`${name} is not installed in ${root}: run npm ci there`);
+    if (!fs.existsSync(file)) throw new Error(`${name} is not installed in the app checkout. Run: cd ${root} && npm ci`);
     const have = JSON.parse(fs.readFileSync(file, "utf8")).version;
-    if (have !== want) throw new Error(`${name} ${have} is installed in ${root}, package.json pins ${want}: run npm ci there`);
+    if (have !== want) throw new Error(`${name} ${have} is installed, package.json pins ${want}. Run: cd ${root} && npm ci`);
   }
 }
 
@@ -135,11 +135,21 @@ export async function stripJs(code) {
 
 const POSITION_KEYS = new Set(["start", "end", "loc", "range", "raw"]);
 
+/** Node type → its key that holds a list of statements. */
+const STATEMENT_LISTS = /** @type {Record<string, string>} */ ({
+  Program: "body",
+  BlockStatement: "body",
+  StaticBlock: "body",
+  SwitchCase: "consequent",
+});
+
 /**
  * The syntax tree as plain data, without what the printer may spell differently: positions, the raw
  * text of literals (the value stays), the spelling of a plain property key (its string stays), the
- * shorthand flag of `{a}` / `{a: a}`, and the raw text of
- * untagged template parts (the cooked string stays; tagged templates keep raw, the tag can read it).
+ * shorthand flag of `{a}` / `{a: a}`, the raw text of untagged template parts (the cooked string
+ * stays; tagged templates keep raw, the tag can read it), and empty statements in a statement list
+ * (`};` or `x;;` — a printer may drop the stray `;`, and it does nothing there). An empty statement
+ * that is itself a body (`if (a);`, `for (;;);`) stays.
  */
 function normalize(node, tagged = false) {
   if (Array.isArray(node)) return node.map((n) => normalize(n, tagged));
@@ -151,7 +161,9 @@ function normalize(node, tagged = false) {
     // `{__proto__}` makes an own property, `{__proto__: __proto__}` sets the prototype.
     if (key === "shorthand" && !(node.key?.name === "__proto__" || node.key?.value === "__proto__")) continue;
     const v = node[key];
-    if (node.type === "TemplateElement" && key === "value") {
+    if (STATEMENT_LISTS[node.type] === key) {
+      out[key] = v.filter((n) => n.type !== "EmptyStatement").map((n) => normalize(n, false));
+    } else if (node.type === "TemplateElement" && key === "value") {
       out.cooked = v.cooked;
       if (tagged) out.rawText = v.raw;
     } else if (node.type === "TaggedTemplateExpression" && key === "quasi") {
@@ -170,25 +182,52 @@ function normalize(node, tagged = false) {
   return out;
 }
 
-/** First differing spot of two JSON strings, for the error message. */
-function firstDiff(a, b) {
-  let i = 0;
-  while (i < a.length && a[i] === b[i]) i++;
-  return `source …${a.slice(Math.max(0, i - 80), i + 60)}…\n  output …${b.slice(Math.max(0, i - 80), i + 60)}…`;
+/**
+ * Path of the first difference between two normalized trees, such as
+ * `Program.body[12](FunctionDeclaration).body.body[3](ReturnStatement).argument`, with both values.
+ * @param {unknown} a @param {unknown} b @param {string} at
+ * @returns {string | null}
+ */
+function firstDiff(a, b, at = "Program") {
+  if (a === b) return null;
+  const short = (v) => {
+    const t = JSON.stringify(v) ?? String(v);
+    return t.length > 120 ? `${t.slice(0, 120)}…` : t;
+  };
+  const here = () => `${at}\n  source ${short(a)}\n  output ${short(b)}`;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return here();
+  if (Array.isArray(a) !== Array.isArray(b)) return here();
+  if (Array.isArray(a) && Array.isArray(b)) {
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const type = /** @type {any} */ (a[i])?.type;
+      const d = firstDiff(a[i], b[i], `${at}[${i}]${type ? `(${type})` : ""}`);
+      if (d) return d;
+    }
+    return null;
+  }
+  const ra = /** @type {Record<string, unknown>} */ (a);
+  const rb = /** @type {Record<string, unknown>} */ (b);
+  for (const k of new Set([...Object.keys(ra), ...Object.keys(rb)])) {
+    const d = firstDiff(ra[k], rb[k], `${at}.${k}`);
+    if (d) return d;
+  }
+  return null;
 }
 
 /**
  * Throws unless `out` is the same program as `src`: same kind, same syntax tree, and it parses in
- * every mode the source parses in.
- * @param {string} src @param {string} out @param {"script"|"module"} kind
+ * every mode the source parses in. `name` (the file) leads the message.
+ * @param {string} src @param {string} out @param {"script"|"module"} kind @param {string} [name]
  */
-export function checkJsTree(src, out, kind) {
+export function checkJsTree(src, out, kind, name = "<input>") {
   for (const mode of /** @type {const} */ (["script", "module"])) {
-    if (parses(src, mode) && !parses(out, mode)) throw new Error(`the output does not parse as a ${mode}`);
+    if (parses(src, mode) && !parses(out, mode)) throw new Error(`${name}: the output does not parse as a ${mode}`);
   }
-  const a = JSON.stringify(normalize(parseAs(src, kind)));
-  const b = JSON.stringify(normalize(parseAs(out, kind)));
-  if (a !== b) throw new Error(`the output's syntax tree differs from the source's\n  ${firstDiff(a, b)}`);
+  const a = normalize(parseAs(src, kind));
+  const b = normalize(parseAs(out, kind));
+  if (JSON.stringify(a) !== JSON.stringify(b)) {
+    throw new Error(`${name}: the output's syntax tree differs from the source's at ${firstDiff(a, b)}`);
+  }
 }
 
 /**
@@ -417,7 +456,7 @@ export async function stripFile(rel, src) {
     return out;
   }
   const { code, kind } = await stripJs(src);
-  checkJsTree(src, code, kind);
+  checkJsTree(src, code, kind, rel);
   checkJsV8(code, kind, rel);
   return code;
 }
@@ -439,7 +478,8 @@ async function main(argv) {
     try {
       out = await stripFile(rel, src);
     } catch (e) {
-      errors.push(`${rel}: ${e instanceof Error ? e.message : e}`);
+      const msg = e instanceof Error ? e.message : String(e);
+      errors.push(msg.startsWith(`${rel}: `) ? msg : `${rel}: ${msg}`);
       continue;
     }
     const dst = path.join(outDir, rel);

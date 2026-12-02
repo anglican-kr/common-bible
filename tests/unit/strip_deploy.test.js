@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 import {
   KEEP_AS_IS,
   checkCss,
@@ -119,6 +120,19 @@ test("strip_deploy: 구문 트리가 다르면 checkJsTree가 멈춘다", () => 
   assert.throws(() => checkJsTree("({__proto__: __proto__})", "({__proto__})", "script"), /syntax tree differs/);
 });
 
+test("strip_deploy: 문장 목록의 빈 문장(`};`, `x;;`)은 견주지 않고, 본문인 빈 문장은 견준다", () => {
+  checkJsTree("function f() {};\nx;;\n{ ; }\nswitch (x) { case 1: ; }", "function f(){}x;{}switch(x){case 1:}", "script");
+  assert.throws(() => checkJsTree("if (a);", "if(a){}", "script"), /syntax tree differs/);
+  assert.throws(() => checkJsTree("for (;;);", "for(;;){}", "script"), /syntax tree differs/);
+});
+
+test("strip_deploy: 다르다는 오류는 파일 이름과 처음 다른 노드의 경로를 적는다", () => {
+  assert.throws(
+    () => checkJsTree("let q = 1;\na = 1;", "let q=1;a=2;", "script", "js/x.js"),
+    /^Error: js\/x\.js: the output's syntax tree differs from the source's at Program\.body\[1\]\(ExpressionStatement\)\.expression\.right\.value\n {2}source 1\n {2}output 2$/,
+  );
+});
+
 test("strip_deploy: 소스가 모듈로도 읽히면 출력도 모듈로 읽혀야 한다", () => {
   // `with` parses only as a sloppy classic script.
   assert.throws(() => checkJsTree("a;", "a;with(b){}", "script"), /does not parse as a module/);
@@ -198,8 +212,23 @@ test("strip_deploy: 배포 목록의 JS와 CSS만 고르고 sw-version.js는 그
 
 // ── 이 트리의 배포 파일 전부 ──
 
-test("strip_deploy: 이 트리의 배포 JS와 CSS가 모두 검사를 통과하고 작아진다", async () => {
-  const files = listFiles(ROOT, ["sw.js", "js/", "css/"]);
+/**
+ * Every JS and CSS file git tracks outside the dev-only folders: what the app can ship. The deploy
+ * manifest (server repo) picks from these, so checking them all covers whatever it picks; a file
+ * added to the app later is checked here without editing this test.
+ */
+function shippableFiles() {
+  const out = execFileSync("git", ["ls-files", "-z", "--", "*.js", "*.mjs", "*.css"], { cwd: ROOT, encoding: "utf8" });
+  return out
+    .split("\0")
+    .filter((f) => f && !/^(tests|tools|scripts|docs|data)\//.test(f) && !KEEP_AS_IS.has(f))
+    .sort();
+}
+
+test("strip_deploy: 앱이 배포할 수 있는 JS와 CSS가 모두 검사를 통과하고 작아진다", async () => {
+  const files = shippableFiles();
+  // listFiles over the manifest's code paths picks the same files (the manifest ships js/, css/, sw.js).
+  assert.deepEqual(listFiles(ROOT, ["sw.js", "sw-version.js", "js/", "css/"]), files);
   let before = 0;
   let after = 0;
   for (const rel of files) {
