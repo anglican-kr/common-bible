@@ -374,17 +374,19 @@ def _one_row_height(browser) -> float:
 
 @pytest.mark.only_browser("chromium")
 @pytest.mark.parametrize("width, font, time_shown", [
-    (320, 24, False),  # 전에는 속도 단추의 오른쪽 끝이 398px이었다. 시간을 숨겨도 진행 막대가 6rem보다 조금 짧다
+    (320, 24, False),  # 전에는 속도 단추의 오른쪽 끝이 398px이었다. 시간을 숨겨도 진행 막대가 126px(5.25rem)다
     (320, 16, False),  # 320px은 16px에서도 다 들어가지 않는다(전에는 속도 단추가 344px)
-    (375, 18, False),  # 기본 글자 크기에서도 시간을 숨긴다(전에는 속도 단추가 바의 안쪽 여백에 들어갔다)
-    (402, 20, False),  # 전에는 속도 단추가 들어갔지만 시간이 두 줄로 꺾여 바가 6px 높아졌다
-    (390, 18, True),
-    (440, 22, True),
-], ids=["320px-24px", "320px-16px", "375px-18px", "402px-20px", "390px-18px", "440px-22px"])
+    (375, 24, False),
+    (375, 18, True),   # 기본 글자 크기. 전에는 속도 단추가 바의 안쪽 여백에 들어갔다
+    (402, 20, True),   # 전에는 시간이 두 줄로 꺾여 바가 6px 높아졌다
+    (414, 22, True),
+    (430, 24, False),  # 전에는 시간이 두 줄로 꺾여 바가 78px이었다
+    (440, 24, True),
+], ids=["320px-24px", "320px-16px", "375px-24px", "375px-18px", "402px-20px", "414px-22px", "430px-24px", "440px-24px"])
 def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_shown):
     """세로의 떠 있는 오디오 바는 컨트롤이 다 들어가지 않으면 시간 표시를 숨기고 재생, 진행 막대, 속도를 남긴다(known-issues §82,
     ADR-030 §5). 범위 입력의 기본 폭(Chromium 129px)이 속도 단추를 바와 화면 밖으로 밀던 문제다. 시간은 분이 두 자리인 가장 긴
-    경우로 둔다. 바는 한 줄 높이 그대로다. 진행 막대는 시간을 보이면 6rem 이상, 숨기면 5rem 이상이다."""
+    경우로 둔다. 바는 한 줄 높이 그대로다. 진행 막대는 5rem 이상이다(사용자 결정 2026-12-02)."""
     one_row = _one_row_height(browser)
     ctx, page = _portrait_bar(browser, width, font)
     b = page.evaluate(_BAR_BOXES)
@@ -396,9 +398,8 @@ def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_s
     assert speed["display"] != "none" and speed["width"] > 0 and speed["right"] <= bar["right"], b
     assert (time["display"] != "none") == time_shown, b
     if time_shown:
-        assert time["over"] <= 1 and progress["width"] >= 6 * font - 0.5, b
-    else:
-        assert progress["width"] >= 5 * font - 0.5, b
+        assert time["over"] <= 1, b
+    assert progress["width"] >= 5 * font - 0.5, b
 
     # Scroll-collapsed mini (ADR-030 §5): play and progress only, the progress inside the pill.
     page.evaluate("() => { document.body.classList.add('tabbar-collapsed'); document.querySelector('#tab-dock').classList.add('collapsed'); }")
