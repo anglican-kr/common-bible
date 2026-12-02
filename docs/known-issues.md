@@ -218,9 +218,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 23. 디자인 시스템 초안에서 찾은 CSS 어긋남 셋 (2026-10-18)
+## 23. 디자인 시스템 초안에서 찾은 CSS 어긋남 셋 (2026-10-18) — 해소 (2026-12-02)
 
-- §23 → [topics/design-system.md](topics/design-system.md)
+- §23 → [topics/design-system.md](topics/design-system.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -506,9 +506,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 71. 빈 상태와 실패 화면의 글이 좁은 화면에서 낱말 가운데서 줄을 바꾼다 (2026-11-24)
+## 71. 빈 상태와 실패 화면의 글이 좁은 화면에서 낱말 가운데서 줄을 바꾼다 (2026-11-24) — 해소 (2026-12-02)
 
-- §71 → [topics/design-system.md](topics/design-system.md)
+- §71 → [topics/design-system.md](topics/design-system.md). 해소 기록은 그 절에 있다.
 
 ---
 
