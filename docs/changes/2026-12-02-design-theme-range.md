@@ -20,6 +20,7 @@ title: "docs: DESIGN.md의 테마색 범위를 코드에 맞춤"
 
 - `grep -n "var(--theme)" css/style.css`로 쓰는 곳을 모두 보고 위 목록과 하나씩 대조했다. 빠진 곳이 없다.
 - `node --test tests/unit/docs-*.test.js` 통과.
+- 사실 확인 리뷰(서브에이전트, Sonnet): `var(--theme)` 17곳이 모두 목록에 들고, 목록에 있는데 쓰지 않는 곳도 없다. JS와 `index.html`에는 직접 쓰는 곳이 없다. 고친 문장이 `DESIGN.md` §7, 탭 바 절과 어긋나지 않고, 예식문의 기호가 ADR-059 §5에서 왔다는 것도 맞다.
 
 ## 갱신한 문서
 
