@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: feat/bookmark-note-limit
+pr: 765
 title: "feat: 북마크 메모를 64자로 제한"
 ---
 
