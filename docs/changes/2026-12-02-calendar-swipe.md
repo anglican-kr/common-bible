@@ -21,7 +21,7 @@ title: "feat: 월간 달력을 좌우로 쓸어넘기기"
 
 - 유닛: `node --test tests/unit/*.test.js` 2186건 통과. 타입 검사(`tsc` 두 설정) 통과. 새 시험은 `swipeStepOf`의 방향, 40px 경계, 세로의 1.2배 경계다.
 - e2e(작업 폴더 서버 8093, CDP 터치 사건): 새 시험 둘(`test_swiping_the_dropped_calendar_steps_like_the_arrows`, `test_swiping_the_month_table_on_a_touch_screen_steps_the_month`) 통과. 고의로 망가뜨려 시험이 잡는지 보았다. `touch-action`을 빼면 두 건, 포커스 옮기기를 빼면 달력 시험, 손가락만 보는 조건을 빼면 월간 표 시험이 실패한다.
-- e2e `test_calendar_view.py` 전체: (결과를 적는다)
+- e2e `test_calendar_view.py` 전체 151건 가운데 145건 통과. 실패 6건은 known-issues §84(간격) 한 건과 §91(오늘이 2026년 12월이라 생기는 실패) 다섯 건이고, dev(0d51fd23)를 같은 방식으로 띄워 돌려도 같은 6건이 같은 자리에서 실패했다.
 
 ## 갱신한 문서
 
