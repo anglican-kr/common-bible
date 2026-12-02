@@ -824,6 +824,20 @@ function swipeStepOf(dx, dy) {
   if (!(Math.abs(dx) >= SWIPE_STEP_PX && Math.abs(dx) > Math.abs(dy) * SWIPE_STEP_BIAS)) return 0;
   return dx < 0 ? 1 : -1;
 }
+/**
+ * 지금 쪽에서 한 쪽 옮긴 자리. 날 판은 한 달, 달 판은 한 해, 해 판은 열두 해이고, 계산 범위 밖이면 null이다.
+ * @param {{ mode: "day" | "month" | "year", y: number, m: number, yearStart: number }} s @param {-1 | 1} dir
+ * @returns {{ y: number, m: number, yearStart: number } | null}
+ */
+function pickerSpotStep(s, dir) {
+  if (s.mode === "day") {
+    const to = monthStep(s.y, s.m, dir);
+    return to ? { y: to.y, m: to.m, yearStart: s.yearStart } : null;
+  }
+  if (s.mode === "month") return isComputableYear(s.y + dir) ? { y: s.y + dir, m: s.m, yearStart: s.yearStart } : null;
+  const to = pickerYearStep(s.yearStart, dir);
+  return to === null ? null : { y: s.y, m: s.m, yearStart: to };
+}
 // ── END CALENDAR_MODEL ──
 
 // ── DOM ──
@@ -903,7 +917,7 @@ let pickerState = null;
  * 한 번 만들어 두는 판의 요소와 오버레이 제어기(ADR-032).
  * @type {{
  *   panel: HTMLElement, head: HTMLElement, steps: HTMLElement, title: HTMLButtonElement, heading: HTMLElement,
- *   prev: HTMLButtonElement, next: HTMLButtonElement, body: HTMLElement,
+ *   prev: HTMLButtonElement, next: HTMLButtonElement, body: HTMLElement, track: HTMLElement,
  *   overlay: { open: (returnFocusEl?: HTMLElement | null) => void, close: () => void, readonly isOpen: boolean },
  * } | null}
  */
@@ -938,9 +952,10 @@ function pickerColorsOf(date) {
 
 /** 판이 포커스를 둘 칸 — 지금 보는 것, 없으면 첫 칸. */
 function pickerFocusTarget() {
-  const body = picker?.body;
-  if (!body) return null;
-  return /** @type {HTMLElement | null} */ (body.querySelector('[aria-current="true"]') || body.querySelector("a[href], button"));
+  // 판이 미끄러지는 동안 띠에는 앞뒤 쪽도 있다. 지금 쪽에서 찾는다
+  const root = pickerShown?.el ?? picker?.body;
+  if (!root) return null;
+  return /** @type {HTMLElement | null} */ (root.querySelector('[aria-current="true"]') || root.querySelector("a[href], button"));
 }
 
 /**
@@ -1041,32 +1056,68 @@ function buildPickerCells(page, kind, today) {
   return grid;
 }
 
-/** 판을 지금 단계로 다시 그린다. 머리의 단추 요소는 그대로 두어, 그 단추를 누른 포커스가 사라지지 않는다. */
-function renderPicker() {
-  const s = pickerState;
-  const p = picker;
-  if (!s || !p) return;
-  clearNode(p.body);
-  p.body.scrollTop = 0;
-  /** @type {PickerDays | PickerMonths | PickerYears} */
-  let page;
-  /** @type {[string, string]} */
-  let stepLabels;
+/** 판 한 쪽의 자리. 날 판은 `y`와 `m`, 달 판은 `y`, 해 판은 `yearStart`를 본다. @typedef {{ y: number, m: number, yearStart: number }} PickerSpot */
+/**
+ * 만들어 둔 판 한 쪽. 자리, 그 쪽에 표시한 지금 보는 날이나 달(`pickerMarkOf`), 칸의 모델, ‹ ›의 이름, 요소(`.cal-picker-page`)다. 문서 밖에서 만들 수
+ * 있어 앞뒤 쪽을 미리 만들어 둔다(`preparePickerBeside`).
+ * @typedef {{ spot: PickerSpot, mark: string, page: PickerDays | PickerMonths | PickerYears, labels: [string, string], el: HTMLElement }} PickerPage
+ */
+
+/** 지금 보이는 판 한 쪽. ‹ ›로 넘기면 판이 미끄러지기 전에 다음 쪽으로 바뀐다(`turnPickerPage`). @type {PickerPage | null} */
+let pickerShown = null;
+/**
+ * 지금 쪽의 앞뒤 쪽. `undefined`는 아직 만들지 않았고, `null`은 계산 범위 밖이라 없다. 쓸어넘기거나 ‹ ›를 누를 때 만들어 둔 판을 옮기기만 하게 한다.
+ * 한 달을 만드는 데 PC에서 약 17ms, CPU를 4배 느리게 하면 약 80ms가 걸려(2026-12-02 측정, 대부분 날마다 전례색을 계산하는 몫) 움직임의 한 프레임 안에
+ * 끝나지 않는다.
+ * @type {{ prev: PickerPage | null | undefined, next: PickerPage | null | undefined }}
+ */
+let pickerBeside = { prev: undefined, next: undefined };
+
+/** @param {PickerState} s @returns {PickerSpot} */
+function pickerSpotOf(s) {
+  return { y: s.y, m: s.m, yearStart: s.yearStart };
+}
+
+/**
+ * 그 쪽에 표시하는 지금 보는 날(날 판)이나 달(달 판, 해 판). 그 쪽 밖이면 빈 글이다. 앞뒤 쪽은 미리 만들어 두므로, 그 뒤 목록을 스크롤해 이것이
+ * 바뀌면(`selectPickerDay`) 다시 만든다(`pickerBesidePage`). 넘기기 전에는 넘길 때마다 새로 만들어 늘 지금 상태였다.
+ * @param {PickerState} s @param {PickerSpot} spot @returns {string}
+ */
+function pickerMarkOf(s, spot) {
   if (s.mode === "day") {
-    page = pickerDays(s.y, s.m, s.today, s.current, pickerColorsOf, isSmallLayout());
-    stepLabels = ["이전 달", "다음 달"];
-    p.body.appendChild(buildPickerDays(page, s.today, s.view));
-    p.title.setAttribute("aria-label", `${page.title}, 달 고르기`);
-  } else if (s.mode === "month") {
-    page = pickerMonths(s.y, s.today, s.currentMonth);
-    stepLabels = ["이전 해", "다음 해"];
-    p.body.appendChild(buildPickerCells(page, s.view === "month" ? "link" : "month", s.today));
-    p.title.setAttribute("aria-label", `${page.title}, 해 고르기`);
-  } else {
-    page = pickerYears(s.yearStart, s.today, s.currentMonth.y);
-    stepLabels = ["이전 열두 해", "다음 열두 해"];
-    p.body.appendChild(buildPickerCells(page, "year", s.today));
+    const d = s.current ? parseDate(s.current) : null;
+    return d && d.y === spot.y && d.m === spot.m ? `${d.y}-${d.m}-${d.d}` : "";
   }
+  const { y, m } = s.currentMonth;
+  if (s.mode === "month") return y === spot.y ? `${y}-${m}` : "";
+  return y >= spot.yearStart && y < spot.yearStart + PICKER_YEAR_PAGE ? String(y) : "";
+}
+
+/** 판 한 쪽을 만든다. 문서에 넣지 않는다. @param {PickerState} s @param {PickerSpot} spot @returns {PickerPage} */
+function buildPickerPage(s, spot) {
+  const mark = pickerMarkOf(s, spot);
+  if (s.mode === "day") {
+    const page = pickerDays(spot.y, spot.m, s.today, s.current, pickerColorsOf, isSmallLayout());
+    return { spot, mark, page, labels: ["이전 달", "다음 달"], el: el("div", { className: "cal-picker-page" }, buildPickerDays(page, s.today, s.view)) };
+  }
+  if (s.mode === "month") {
+    const page = pickerMonths(spot.y, s.today, s.currentMonth);
+    return { spot, mark, page, labels: ["이전 해", "다음 해"], el: el("div", { className: "cal-picker-page" }, buildPickerCells(page, s.view === "month" ? "link" : "month", s.today)) };
+  }
+  const page = pickerYears(spot.yearStart, s.today, s.currentMonth.y);
+  return { spot, mark, page, labels: ["이전 열두 해", "다음 열두 해"], el: el("div", { className: "cal-picker-page" }, buildPickerCells(page, "year", s.today)) };
+}
+
+/**
+ * 머리(달이나 해, ‹ ›의 이름과 누를 수 있는지)를 그 쪽에 맞춘다. 머리의 단추 요소는 그대로 두어, 그 단추를 누른 포커스가 사라지지 않는다.
+ * @param {PickerState} s @param {PickerPage} shown
+ */
+function applyPickerHead(s, shown) {
+  const p = picker;
+  if (!p) return;
+  const { page, labels, spot } = shown;
+  if (s.mode === "day") p.title.setAttribute("aria-label", `${page.title}, 달 고르기`);
+  else if (s.mode === "month") p.title.setAttribute("aria-label", `${page.title}, 해 고르기`);
   // 해 판의 머리는 더 올라갈 단계가 없어 글자만 둔다
   p.title.hidden = s.mode === "year";
   p.heading.hidden = s.mode !== "year";
@@ -1085,46 +1136,335 @@ function renderPicker() {
     clearNode(p.title);
     // 날 판의 달은 상단 바의 달처럼 폭이 모자라면 「27년 1월」, 「1월」로 줄인다(ADR-062 §4). 작은 화면에서는 이 단추가 상단 바에 있다(`mountPickerHead`)
     p.title.dataset.text = page.title;
-    p.title.append(s.mode === "day" ? buildFitText(titleDateLengths(s.y, s.m), titleDateProbes(s.y, false)) : page.title, headerIcon(PICKER_ICON.down));
+    p.title.append(s.mode === "day" ? buildFitText(titleDateLengths(spot.y, spot.m), titleDateProbes(spot.y, false)) : page.title, headerIcon(PICKER_ICON.down));
   }
   if (p.title.closest("#page-title")) applyTitleCompactness();
   p.prev.disabled = page.prev === null;
   p.next.disabled = page.next === null;
-  p.prev.setAttribute("aria-label", stepLabels[0]);
-  p.next.setAttribute("aria-label", stepLabels[1]);
+  p.prev.setAttribute("aria-label", labels[0]);
+  p.next.setAttribute("aria-label", labels[1]);
 }
 
-/**
- * ‹ ›: 날 판은 한 달, 달 판은 한 해, 해 판은 열두 해씩 옮긴다.
- * @param {-1 | 1} dir
- * @param {boolean} [swiped]  판을 쓸어넘겼다. 누른 단추가 없으므로 범위 끝에서 포커스를 맞은편 단추로 옮기지 않는다
- */
-function stepPicker(dir, swiped = false) {
+/** 판을 지금 단계로 다시 그린다. 미끄러지던 판은 끝으로 보내고, 만들어 둔 앞뒤 쪽은 버리고 다시 만든다. */
+function renderPicker() {
   const s = pickerState;
   const p = picker;
   if (!s || !p) return;
-  if (s.mode === "day") {
-    const to = monthStep(s.y, s.m, dir);
-    if (!to) return;
-    s.y = to.y;
-    s.m = to.m;
-  } else if (s.mode === "month") {
-    if (!isComputableYear(s.y + dir)) return;
-    s.y += dir;
-  } else {
-    const to = pickerYearStep(s.yearStart, dir);
-    if (to === null) return;
-    s.yearStart = to;
+  settlePickerSlide();
+  const shown = buildPickerPage(s, pickerSpotOf(s));
+  clearNode(p.track);
+  p.track.appendChild(shown.el);
+  p.body.scrollTop = 0;
+  pickerShown = shown;
+  applyPickerHead(s, shown);
+  pickerBeside = { prev: undefined, next: undefined };
+  preparePickerBeside();
+}
+
+/**
+ * ‹ ›: 날 판은 한 달, 달 판은 한 해, 해 판은 열두 해씩 옮긴다. 판은 쓸어넘길 때처럼 옆으로 미끄러져 넘어간다(사용자 결정 2026-12-02, ADR-058 §3).
+ * @param {-1 | 1} dir
+ */
+function stepPicker(dir) {
+  settlePickerSlide();
+  turnPickerPage(dir, 0, true);
+}
+
+/** 앞뒤 쪽을 미리 만들기 전에 기다리는 시간(ms). 판이 펼쳐지는 움직임(약 0.3초)과 겹치지 않게 한다. */
+const PICKER_BESIDE_DELAY_MS = 350;
+/** 미리 만들기의 차례. 판을 다시 그리거나 넘기면 늘어, 낡은 예약은 아무것도 하지 않는다. */
+let pickerBesideRound = 0;
+
+/**
+ * 미리 만든 앞뒤 쪽을 다시 만들어야 한다. 아직 만들지 않았거나, 만든 뒤 지금 보는 날이나 달이 바뀌었다(`pickerMarkOf`).
+ * @param {PickerState} s @param {PickerPage | null | undefined} page
+ */
+function pickerBesideDue(s, page) {
+  return page === undefined || (page !== null && page.mark !== pickerMarkOf(s, page.spot));
+}
+
+/** 그 쪽의 앞뒤 쪽. 만들어 두지 않았거나 낡았으면 지금 만든다. @param {-1 | 1} dir @returns {PickerPage | null} */
+function pickerBesidePage(dir) {
+  const s = pickerState;
+  if (!s) return null;
+  const key = dir < 0 ? "prev" : "next";
+  const made = pickerBeside[key];
+  if (made !== undefined && !pickerBesideDue(s, made)) return made;
+  // 낡은 쪽은 옆에서 뺀다. 앞뒤 쪽은 누를 수 없어(inert) 포커스가 없다
+  made?.el.remove();
+  const spot = pickerSpotStep(s, dir);
+  const page = spot ? buildPickerPage(s, spot) : null;
+  pickerBeside[key] = page;
+  return page;
+}
+
+/**
+ * 앞뒤 쪽을 여유 있을 때 한 쪽씩 만들어 지금 쪽의 옆에 넣어 둔다. 다음 쪽을 먼저 만든다. 판의 자르기 밖이라 보이지 않는다. 문서에 넣어 두어야 배치
+ * 계산까지 미리 끝나, 끌기를 시작할 때 띠를 옮기기만 한다. 판이 닫혔거나 미끄러지는 중이면 그만둔다(넘긴 뒤 다시 예약한다). iOS Safari에는
+ * `requestIdleCallback`이 없어 짧은 지연으로 대신한다.
+ */
+function preparePickerBeside() {
+  const round = ++pickerBesideRound;
+  /** @param {() => void} fn */
+  const later = (fn) => (typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 500 }) : setTimeout(fn, 50));
+  const one = () => {
+    const s = pickerState;
+    if (round !== pickerBesideRound || !picker?.overlay.isOpen || !s || pickerSlide) return;
+    const dir = pickerBesideDue(s, pickerBeside.next) ? 1 : pickerBesideDue(s, pickerBeside.prev) ? -1 : 0;
+    if (!dir) return;
+    const page = pickerBesidePage(dir);
+    if (page) putPickerBeside(page, dir);
+    later(one);
+  };
+  setTimeout(() => later(one), PICKER_BESIDE_DELAY_MS);
+}
+
+/** 판이 미끄러지는 시간(ms). 판의 너비를 다 갈 때 이만큼이고, 남은 거리에 비례한다(가장 짧게 120ms). */
+const PICKER_SLIDE_MS = 280;
+/** 손가락이 이만큼(px) 움직이기 전에는 끄는지 누르는지 정하지 않는다. 북마크 줄의 쓸어넘기기와 같다(bookmark-gestures.js `SWIPE_SLOP_PX`). */
+const PICKER_SLOP_PX = 8;
+/** 계산 범위의 끝 쪽으로 끌면 판은 손가락이 움직인 거리의 이만큼만 따라온다. */
+const PICKER_EDGE_PULL = 0.3;
+const pickerReduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+/**
+ * 지금 미끄러지는 판. 손가락으로 끄는 중이면 `anim`이 null이다. `done`은 움직임이 끝나면 판을 바꿔 끼우거나 제자리에 둔다.
+ * @type {{ anim: Animation | null, done: () => void } | null}
+ */
+let pickerSlide = null;
+
+/**
+ * 판 한 쪽을 지금 쪽의 옆(dir쪽)에 둔다. 자리는 CSS가 정한다(`.is-beside-prev`, `.is-beside-next`, 판의 너비만큼 옆). 지금 쪽 뒤에 넣어, 지금 쪽이 늘
+ * 띠의 첫 쪽이다. 누를 수 없고 스크린 리더도 읽지 않는다.
+ * @param {PickerPage} page @param {-1 | 1} dir
+ */
+function putPickerBeside(page, dir) {
+  const p = picker;
+  if (!p) return;
+  page.el.classList.add("is-beside");
+  page.el.classList.toggle("is-beside-prev", dir < 0);
+  page.el.classList.toggle("is-beside-next", dir > 0);
+  page.el.inert = true;
+  page.el.setAttribute("aria-hidden", "true");
+  if (page.el.parentElement !== p.track) p.track.appendChild(page.el);
+}
+
+/** 판 한 쪽을 누를 수 있게 하고 스크린 리더가 읽게 한다. 자리(옆)는 미끄러진 뒤에 옮긴다(`landPickerPage`). @param {PickerPage} page */
+function markPickerShown(page) {
+  page.el.inert = false;
+  page.el.removeAttribute("aria-hidden");
+}
+
+/** 판의 너비(px). 미끄러지는 판은 판의 가장자리까지 보이고(CSS `.cal-picker-body`의 좌우 여백), 앞뒤 쪽은 이만큼 떨어져 있다. */
+function pickerSpan() {
+  return Math.max(picker?.body.clientWidth ?? 0, 1);
+}
+
+/**
+ * 판을 dir쪽의 다음 쪽으로 넘긴다. 상태는 바로 바꾸고, 판은 `from`(지금 옮겨 놓은 거리, px)에서 미끄러진 뒤 바꿔 끼운다(`landPickerPage`). 머리,
+ * 포커스, 알림은 미끄러지기 시작한 다음 프레임에서 바꾼다(`settleHead`). 머리의 글자를 바꾸면 글자 폭을 재느라 화면 배치를 다시 계산해, CPU를 4배
+ * 느리게 하면 약 120ms가 걸린다(2026-12-02 측정). 먼저 하면 그동안 판이 손을 뗀 자리에 멈춰 있다. 미끄러지기는 브라우저가 화면 합성 단계에서 따로
+ * 움직이므로 그 사이에 머리를 바꿔도 끊기지 않는다. 움직임을 줄이는 설정이면 바로 바꿔 끼운다. 넘길 쪽이 없으면(계산 범위 끝) false다.
+ * @param {-1 | 1} dir @param {number} from
+ * @param {boolean} pressed  ‹ ›를 눌렀다. 범위 끝이라 그 단추를 더 누를 수 없게 되면 포커스가 사라지지 않게 맞은편 단추로 옮긴다
+ * @returns {boolean}
+ */
+function turnPickerPage(dir, from, pressed) {
+  const s = pickerState;
+  const p = picker;
+  const old = pickerShown;
+  if (!s || !p || !old) return false;
+  const next = pickerBesidePage(dir);
+  if (!next) return false;
+  putPickerBeside(next, dir);
+  const focusOnOld = old.el.contains(document.activeElement);
+  s.y = next.spot.y;
+  s.m = next.spot.m;
+  s.yearStart = next.spot.yearStart;
+  pickerShown = next;
+  ++pickerBesideRound;
+  let headDone = false;
+  const settleHead = () => {
+    if (headDone || pickerShown !== next) return;
+    headDone = true;
+    applyPickerHead(s, next);
+    // 넘긴 판의 칸에 포커스가 있었으면 새 쪽의 지금 칸이나 첫 칸에 둔다(단계를 바꿀 때와 같다). 옛 쪽은 미끄러져 나가는 동안 누를 수 없다
+    markPickerShown(next);
+    if (focusOnOld) focusInPicker(pickerFocusTarget());
+    old.el.inert = true;
+    old.el.setAttribute("aria-hidden", "true");
+    if (pressed && (dir < 0 ? p.prev : p.next).disabled) focusInPicker(dir < 0 ? p.next : p.prev);
+    announcePicker();
+  };
+  const land = () => {
+    settleHead();
+    landPickerPage(dir, old, next);
+  };
+  if (pickerReduceMotion.matches) {
+    land();
+    return true;
   }
-  renderPicker();
-  // 범위 끝이라 누른 단추를 더 누를 수 없게 되면 포커스가 사라지지 않게 맞은편 단추로 옮긴다
-  if (!swiped && (dir < 0 ? p.prev : p.next).disabled) focusInPicker(dir < 0 ? p.next : p.prev);
-  announcePicker();
+  slidePickerTrack(from, -dir * pickerSpan(), land);
+  requestAnimationFrame(() => requestAnimationFrame(settleHead));
+  return true;
+}
+
+/**
+ * 미끄러진 판을 바꿔 끼운다. 새 쪽이 제자리에 들어오고 옛 쪽은 빠져 반대편의 앞뒤 쪽으로 남는다. 판의 높이(주 수)는 이때 바뀌고, 밀려난 화면은
+ * 달력의 높이를 따라 움직인다(drop-panel.js `track`).
+ * @param {-1 | 1} dir @param {PickerPage} old @param {PickerPage} next
+ */
+function landPickerPage(dir, old, next) {
+  const p = picker;
+  if (!p) return;
+  // 두 쪽 떨어진 판은 빼고, 옛 쪽은 띠의 끝으로 옮겨 반대편 옆에 둔다. 새 쪽이 띠의 첫 쪽이 된다. 포커스는 새 쪽에 있으므로 옮기는 옛 쪽에는 없다
+  for (const child of [...p.track.children]) if (child !== next.el && child !== old.el) child.remove();
+  next.el.classList.remove("is-beside", "is-beside-prev", "is-beside-next");
+  p.track.appendChild(old.el);
+  putPickerBeside(old, dir > 0 ? -1 : 1);
+  p.track.style.transform = "";
+  p.track.classList.remove("is-sliding");
+  p.body.scrollTop = 0;
+  // 미끄러지는 동안 Tab으로 새 쪽의 칸에 포커스가 가면 브라우저가 칸 상자를 가로로 스크롤한다(overflow-x: hidden도 스크롤은 된다). 사용자는 되돌릴 수 없다
+  p.body.scrollLeft = 0;
+  pickerBeside = dir > 0 ? { prev: old, next: undefined } : { prev: undefined, next: old };
+  preparePickerBeside();
+}
+
+/** 끌던 판을 제자리에 둔다. 앞뒤 쪽은 옆에 그대로 둔다. */
+function restPickerTrack() {
+  const p = picker;
+  if (!p) return;
+  p.track.style.transform = "";
+  p.track.classList.remove("is-sliding");
+  p.body.scrollLeft = 0;
+}
+
+/**
+ * 판의 띠를 `from`에서 `to`(px)로 미끄러뜨리고 끝나면 `done`을 부른다. 옮기기(transform)만 움직여 브라우저가 그려 둔 그림을 옮기므로 기기의 성능을
+ * 거의 타지 않는다.
+ * @param {number} from @param {number} to @param {() => void} done
+ */
+function slidePickerTrack(from, to, done) {
+  const p = picker;
+  if (!p) return;
+  const duration = Math.max(120, PICKER_SLIDE_MS * Math.min(1, Math.abs(to - from) / pickerSpan()));
+  p.track.classList.add("is-sliding");
+  p.track.style.transform = `translateX(${to}px)`;
+  const anim = p.track.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
+    { duration, easing: "cubic-bezier(0.25, 0.46, 0.45, 0.94)" });
+  const slide = { anim, done };
+  pickerSlide = slide;
+  anim.onfinish = () => {
+    if (pickerSlide !== slide) return;
+    pickerSlide = null;
+    done();
+  };
+}
+
+/**
+ * 미끄러지는 판을 바로 끝으로 보낸다. 판을 다시 그리거나, 다시 넘기거나, 닫기 전에 부른다. 손가락으로 끄는 중이면 판을 제자리에 두고 그 끌기를
+ * 그만둔다.
+ */
+function settlePickerSlide() {
+  const slide = pickerSlide;
+  if (!slide) return;
+  pickerSlide = null;
+  slide.anim?.cancel();
+  slide.done();
+}
+
+/**
+ * 달력을 손가락으로 좌우로 끌면 판이 따라 움직이고 옆 달이 따라 들어온다. 손을 떼면 `swipeStepOf`가 넘길지 정하고, 넘기면 마저 미끄러지고 아니면
+ * 제자리로 돌아온다(사용자 결정 2026-12-02, ADR-058 §3). 손가락만 본다. 마우스로 끄는 것은 글자 선택이다. 움직임을 줄이는 설정이면 판은 따라오지 않고
+ * 손을 뗄 때 바로 바뀐다.
+ *
+ * The surface carries `touch-action: pan-y pinch-zoom` (CSS), so a vertical drag still scrolls — the browser takes it
+ * and sends `pointercancel` — while a sideways one stays with us. The first move past `PICKER_SLOP_PX` decides: sideways
+ * by `SWIPE_STEP_BIAS` drags the page, anything else is left alone. Touch pointers are implicitly captured to the pressed
+ * element, so the moves and the release reach the surface even when the finger leaves it. A second finger (a pinch)
+ * drops the gesture, and so does a pinch-zoomed page (`isPageZoomed`): there the drag pans the zoomed page instead (WCAG
+ * 1.4.4). Browsers synthesize no click once the finger moved past the tap slop, so the day the drag started on is not
+ * pressed (the e2e drags start on one).
+ * @param {HTMLElement} surface
+ */
+function dragPickerPages(surface) {
+  /** @type {{ id: number, x: number, y: number, offset: number, how: "wait" | "drag" | "plain" | "off", slide: typeof pickerSlide } | null} */
+  let g = null;
+  surface.addEventListener("pointerdown", (e) => {
+    // 끄는 중에 두 번째 손가락이 닿으면 끌기를 그만둔다. 판을 옮겨 둔 채 두지 않고 제자리로 돌려보낸다. 그 뒤의 pointercancel은 이 끌기를 보지 못한다
+    if (g?.how === "drag" && pickerSlide === g.slide) {
+      pickerSlide = null;
+      slidePickerTrack(g.offset, 0, restPickerTrack);
+    }
+    g = e.pointerType === "touch" && e.isPrimary && !isPageZoomed() && picker?.overlay.isOpen
+      ? { id: e.pointerId, x: e.clientX, y: e.clientY, offset: 0, how: "wait", slide: null }
+      : null;
+  });
+  surface.addEventListener("pointermove", (e) => {
+    const p = picker;
+    if (!g || !p || e.pointerId !== g.id || g.how === "off" || g.how === "plain") return;
+    const dx = e.clientX - g.x;
+    const dy = e.clientY - g.y;
+    if (g.how === "wait") {
+      if (Math.hypot(dx, dy) < PICKER_SLOP_PX) return;
+      if (Math.abs(dx) <= Math.abs(dy) * SWIPE_STEP_BIAS) {
+        g.how = "off";
+        return;
+      }
+      if (pickerReduceMotion.matches) {
+        g.how = "plain";
+        return;
+      }
+      // 끌기를 시작한다. 미끄러지던 판은 끝으로 보내고, 앞뒤 쪽을 옆에 둔다. 만들어 두지 않았으면 지금 만든다
+      settlePickerSlide();
+      for (const dir of /** @type {const} */ ([-1, 1])) {
+        const page = pickerBesidePage(dir);
+        if (page) putPickerBeside(page, dir);
+      }
+      p.track.classList.add("is-sliding");
+      g.slide = { anim: null, done: restPickerTrack };
+      pickerSlide = g.slide;
+      g.how = "drag";
+    }
+    // 다른 일(판을 다시 그리기, 닫기)이 끌기를 그만두게 했다
+    if (pickerSlide !== g.slide) {
+      g.how = "off";
+      return;
+    }
+    const span = pickerSpan();
+    const toward = dx < 0 ? pickerBeside.next : pickerBeside.prev;
+    const offset = Math.max(-span, Math.min(span, toward ? dx : dx * PICKER_EDGE_PULL));
+    g.offset = offset;
+    p.track.style.transform = `translateX(${offset}px)`;
+  });
+  surface.addEventListener("pointerup", (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const gesture = g;
+    g = null;
+    const dir = swipeStepOf(e.clientX - gesture.x, e.clientY - gesture.y);
+    if (gesture.how === "drag") {
+      if (pickerSlide !== gesture.slide) return;
+      pickerSlide = null;
+      if (!(dir && turnPickerPage(dir, gesture.offset, false))) slidePickerTrack(gesture.offset, 0, restPickerTrack);
+    } else if (dir && (gesture.how === "plain" || gesture.how === "wait") && picker?.overlay.isOpen) {
+      settlePickerSlide();
+      turnPickerPage(dir, 0, false);
+    }
+  });
+  surface.addEventListener("pointercancel", (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const gesture = g;
+    g = null;
+    if (gesture.how !== "drag" || pickerSlide !== gesture.slide) return;
+    pickerSlide = null;
+    slidePickerTrack(gesture.offset, 0, restPickerTrack);
+  });
 }
 
 /**
  * The page is pinch-zoomed in (the same test as tabbar.js `viewportShift`). A sideways drag then pans the zoomed page
- * as it does everywhere else: `onSwipeStep` steps nothing and the surfaces hand the drag back to the browser (CSS
+ * as it does everywhere else: `onSwipeStep` and `dragPickerPages` step nothing and the surfaces hand the drag back to the browser (CSS
  * `html.page-zoomed`, kept by `markPageZoom`). iOS zooms whatever the viewport meta says.
  */
 function isPageZoomed() {
@@ -1138,8 +1478,9 @@ window.visualViewport?.addEventListener("resize", markPageZoom);
 markPageZoom();
 
 /**
- * 달력을 손가락으로 좌우로 쓸어넘기면 ‹ ›를 누른 것과 같다(사용자 결정 2026-12-02, ADR-058 §3, ADR-038 §2). 손가락을 뗄 때 `swipeStepOf`로
- * 정해 한 번 옮긴다. 손가락만 본다. 마우스로 끄는 것은 글자 선택이다.
+ * 큰 화면의 월간 표를 손가락으로 좌우로 쓸어넘기면 ‹ ›를 누른 것과 같다(2026-12-02, ADR-038 §2). 손가락을 뗄 때 `swipeStepOf`로 정해 한 번
+ * 옮긴다. 표는 따라 움직이지 않는다. 넘길 때마다 화면 전체를 다시 그리기 때문이다. 내려오는 달력은 `dragPickerPages`다. 손가락만 본다. 마우스로
+ * 끄는 것은 글자 선택이다.
  *
  * The surface carries `touch-action: pan-y pinch-zoom` (CSS), so a vertical drag still scrolls — the browser takes it
  * and sends `pointercancel` — while a sideways one stays with us. Touch pointers are implicitly captured to the
@@ -1219,9 +1560,12 @@ function selectPickerDay(date) {
   if (!s || !p?.overlay.isOpen || s.view !== "list" || s.current === date || !d || !isSmallLayout()) return;
   s.current = date;
   s.currentMonth = { y: d.y, m: d.m };
+  // 미리 만든 앞뒤 쪽이 옛 날이나 달을 표시하고 있으면 여유 있을 때 다시 만든다(`pickerBesideDue`). 아직 만들지 않은 쪽은 이미 예약되어 있다
+  if ([pickerBeside.prev, pickerBeside.next].some((page) => page && pickerBesideDue(s, page))) preparePickerBeside();
   if (s.mode !== "day") return;
   if (s.y === d.y && s.m === d.m) {
-    for (const a of /** @type {NodeListOf<HTMLElement>} */ (p.body.querySelectorAll(".cal-picker-day"))) {
+    // 판이 미끄러지는 동안 띠의 앞뒤 쪽에도 같은 날(첫 주와 마지막 주의 흐린 날)이 있어 지금 쪽에서만 바꾼다
+    for (const a of /** @type {NodeListOf<HTMLElement>} */ ((pickerShown?.el ?? p.body).querySelectorAll(".cal-picker-day"))) {
       const on = a.dataset.date === date;
       a.classList.toggle("is-selected", on);
       if (on) a.setAttribute("aria-current", "true");
@@ -1248,7 +1592,9 @@ function ensurePicker() {
   const next = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "cal-picker-step" }, headerIcon(PICKER_ICON.next)));
   const steps = el("span", { className: "cal-picker-steps" }, prev, next);
   const head = el("div", { className: "cal-picker-head" }, title, heading, steps);
-  const body = el("div", { className: "cal-picker-body" });
+  // 판의 칸은 띠(track) 안에 있다. 넘길 때는 앞뒤 쪽을 띠의 옆에 두고 띠를 미끄러뜨린다(`turnPickerPage`)
+  const track = el("div", { className: "cal-picker-track" });
+  const body = el("div", { className: "cal-picker-body" }, track);
   // 「닫기」 단추는 두지 않는다. 작은 화면의 달력은 아이콘을 다시 누르거나 Esc로 닫고, 팝오버는 바깥을 누르거나 Esc로 닫는다(사용자 결정 2026-11-28)
   panel.append(head, body);
   window.appDropPanel.mount(panel);
@@ -1286,6 +1632,8 @@ function ensurePicker() {
     // 포커스가 판 안에 있었으면 판을 연 단추로 돌려준다. 작은 화면의 달력은 뒤를 막지 않으므로, 밀려난 화면에 있던 포커스는 그 자리에 둔다
     // 작은 화면에서 상단 바에 넣어 둔 머리(`mountPickerHead`)는 판의 머리로 돌려놓는다. 그 머리에 있던 포커스도 판을 연 단추로 간다
     onClose: () => {
+      // 미끄러지던 판은 끝으로 보낸다. 상태와 머리는 이미 넘긴 쪽이다
+      settlePickerSlide();
       const active = document.activeElement;
       const onHead = active === title || active === prev || active === next;
       mountPickerHead();
@@ -1342,14 +1690,8 @@ function ensurePicker() {
   });
   prev.addEventListener("click", () => stepPicker(-1));
   next.addEventListener("click", () => stepPicker(1));
-  // 판을 좌우로 쓸어넘기면 ‹ ›와 같다(사용자 결정 2026-12-02, ADR-058 §3). 쓸어넘긴 칸에 포커스가 있었으면 다시 그리며 빠졌으므로 새 판의 지금 칸이나
-  // 첫 칸에 둔다(단계를 바꿀 때와 같다)
-  onSwipeStep(panel, (dir) => {
-    if (!overlay.isOpen) return;
-    const active = document.activeElement;
-    stepPicker(dir, true);
-    if (active instanceof HTMLElement && !active.isConnected) focusInPicker(pickerFocusTarget());
-  });
+  // 판을 좌우로 끌면 판이 따라 움직이고, 손을 떼면 ‹ ›처럼 넘어간다(사용자 결정 2026-12-02, ADR-058 §3)
+  dragPickerPages(panel);
   // 머리의 포커스를 기억한다. 문서에서 빠지며 잃은 포커스(blur가 오더라도 그 뒤 연결이 끊겨 있다)는 지우지 않는다
   for (const b of [title, prev, next]) {
     b.addEventListener("focus", () => { pickerHeadFocus = b; });
@@ -1405,7 +1747,7 @@ function ensurePicker() {
       if (overlay.isOpen && large.matches) placePicker();
     }).observe(searchBar);
   }
-  picker = { panel, head, steps, title, heading, prev, next, body, overlay };
+  picker = { panel, head, steps, title, heading, prev, next, body, track, overlay };
   return picker;
 }
 
@@ -1524,7 +1866,9 @@ window.addEventListener("route:before-redraw", () => {
 function rerenderPickerKeepingFocus() {
   const p = picker;
   if (!p) return;
-  const focusables = () => [...p.body.querySelectorAll("a[href], button")];
+  settlePickerSlide();
+  // 띠에는 앞뒤 쪽도 있다. 지금 쪽에서 센다
+  const focusables = () => [...(pickerShown?.el ?? p.body).querySelectorAll("a[href], button")];
   const i = focusables().indexOf(/** @type {Element} */ (document.activeElement));
   const scroll = p.body.scrollTop;
   renderPicker();

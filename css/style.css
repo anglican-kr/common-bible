@@ -1838,9 +1838,12 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
   border-radius: 0;
 }
 .cal-picker {
+  /* 좌우 여백. 칸 상자(.cal-picker-body)가 이만큼 바깥으로 넓어져, 넘길 때 미끄러지는 달이 판의 가장자리까지 보인다 */
+  --picker-pad-left: max(var(--space-3), env(safe-area-inset-left));
+  --picker-pad-right: max(var(--space-3), env(safe-area-inset-right));
   margin-inline: auto;
   max-width: var(--max-width);
-  padding: var(--space-1) max(var(--space-3), env(safe-area-inset-right)) var(--space-3) max(var(--space-3), env(safe-area-inset-left));
+  padding: var(--space-1) var(--picker-pad-right) var(--space-3) var(--picker-pad-left);
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   font-size: var(--font-base);
   line-height: var(--leading-snug);
@@ -1868,16 +1871,32 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
   }
 }
 .cal-picker-head { flex-shrink: 0; }
-/* 칸의 포커스 테두리가 스크롤 상자에 잘리지 않게 안쪽 여백을 두고, 같은 크기의 바깥 여백을 음수로 두어 자리는 그대로 둔다 */
+/* 칸의 포커스 테두리가 스크롤 상자에 잘리지 않게 안쪽 여백을 두고, 같은 크기의 바깥 여백을 음수로 두어 자리는 그대로 둔다. 좌우는 판의 여백만큼이라
+   상자가 판의 가장자리까지 가고, 넘길 때 미끄러지는 달은 거기서 잘린다(calendar.js `turnPickerPage`). 가로로는 스크롤하지 않는다 */
 .cal-picker-body {
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   /* 스크롤 상자라 브라우저가 판(.cal-picker)의 값을 이 안의 누름에 쓰지 않는다. 칸 위에서도 좌우로 쓸어넘길 수 있게 같은 값을 둔다 */
   touch-action: pan-y pinch-zoom;
-  padding: 4px;
-  margin: -4px;
+  padding: 4px var(--picker-pad-right) 4px var(--picker-pad-left);
+  margin: -4px calc(-1 * var(--picker-pad-right)) -4px calc(-1 * var(--picker-pad-left));
 }
+/* 판의 칸을 담은 띠. 넘길 때 앞뒤 쪽(.is-beside)을 옆에 두고 띠째 옮긴다(사용자 결정 2026-12-02, ADR-058 §3). 앞뒤 쪽은 지금 쪽의 높이로 잘라
+   칸 상자의 스크롤 높이를 늘리지 않는다. 주 수가 다른 달은 넘긴 뒤에 판의 높이가 바뀐다 */
+.cal-picker-track { position: relative; }
+.cal-picker-track.is-sliding { will-change: transform; }
+.cal-picker-page.is-beside {
+  position: absolute;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+/* 판의 너비(칸 상자의 좌우 여백까지)만큼 옆이다. calendar.js `pickerSpan`과 같은 거리다 */
+.cal-picker-page.is-beside-prev { left: calc(-100% - var(--picker-pad-left) - var(--picker-pad-right)); }
+.cal-picker-page.is-beside-next { left: calc(100% + var(--picker-pad-left) + var(--picker-pad-right)); }
 /* 상단 바 아래에서 펼쳐져 내려오고 위로 접혀 올라간다. 판(.cal-picker)은 옮기지 않고 자르기(clip-path)의 아래 끝만 움직이며, 안의 머리와 칸이 16px 위에서
    미끄러져 내려온다. 판의 위 끝은 움직이지 않아 늘 상단 바의 아래 끝에 있고, 판 위로 나간 내용은 판의 자르기가 가린다. 보이는 아래
    끝은 상단 바의 아래 끝에서 시작해, 같은 속도로 밀려나는 화면의 위 끝과 함께 움직인다(어긋나면 위의 바탕이 덮는다).
@@ -2141,8 +2160,10 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
     box-shadow: var(--shadow-2);
   }
   .cal-picker {
+    --picker-pad-left: var(--space-3);
+    --picker-pad-right: var(--space-3);
     width: 22rem;
-    padding: var(--space-2) var(--space-3) var(--space-3);
+    padding: var(--space-2) var(--picker-pad-right) var(--space-3) var(--picker-pad-left);
   }
   .drop-panel:not([hidden]):not(.drop-closing),
   .drop-panel:not([hidden]):not(.drop-closing) > * { animation: none; }

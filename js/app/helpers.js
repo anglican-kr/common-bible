@@ -354,11 +354,12 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     function handler(e) {
       if (e.key !== "Tab") return;
       // Skip elements that are not rendered (display: none on them or an ancestor — the date picker's desktop
-      // popover once hid its close button this way): they cannot take focus, so treating one as the first/last
-      // stop lets Tab leave the dialog or makes the wrap-around focus() a no-op.
+      // popover once hid its close button this way) or sit in an inert subtree (the date picker's months kept beside
+      // the shown one for the slide, calendar.js `putPickerBeside`): they cannot take focus, so treating one as the
+      // first/last stop lets Tab leave the dialog or makes the wrap-around focus() a no-op.
       const focusable = Array.from(/** @type {NodeListOf<HTMLElement>} */ (
         container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
-      )).filter((node) => node.getClientRects().length > 0);
+      )).filter((node) => node.getClientRects().length > 0 && !node.closest("[inert]"));
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
