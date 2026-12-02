@@ -1,4 +1,5 @@
 ---
+pr: 763
 date: 2026-12-02
 branch: fix/audio-bar-portrait-fit
 title: "fix: 세로 화면 오디오 바가 큰 글자에서 넘치지 않게"
