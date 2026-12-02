@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: chore/splash-palette
+pr: 769
 title: "chore: 시작 이미지를 팔레트 PNG로 줄이기"
 ---
 
