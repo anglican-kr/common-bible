@@ -1,6 +1,7 @@
 ---
 date: 2026-12-02
 branch: fix/calendar-e2e-freeze-helper
+pr: 772
 title: "fix: 캘린더 e2e에서 지운 도우미 부르기 빼기"
 ---
 
