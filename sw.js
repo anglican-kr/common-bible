@@ -4,7 +4,7 @@
 // deploy build APP_VERSION is the build id "X.Y.Z-<app commit>" (ADR-052 §1),
 // so the shell cache is "shell-X.Y.Z-<app commit>" there.
 // DATA_CACHE / AUDIO_CACHE / FONT_CACHE / MANIFEST_CACHE names are fixed:
-// content-hash manifests (bible-manifest.json, audio-manifest.json) drive
+// content-hash manifests (bible-manifest-v2.json, audio-manifest-v2.json) drive
 // per-entry invalidation through js/manifest-sync.js — see ADR-021.
 // A deploy build's sw-version.js also sets self.SHELL_REVISIONS, the content
 // hash of every app shell file, so an update fetches only the changed ones
@@ -14,7 +14,7 @@ const SHELL_CACHE = "shell-" + self.APP_VERSION;
 const DATA_CACHE = "data";
 const AUDIO_CACHE = "audio"; // must equal js/audio-cache.js AUDIO_CACHE_NAME
 const FONT_CACHE = "fonts";
-// The offline copies of the two content-hash manifests (handleManifest). Not the shell cache, which every app update
+// The offline copies of the two content-hash manifests (handleManifest, MANIFEST_PATHS). Not the shell cache, which every app update
 // replaces, and not DATA_CACHE, which turning off 「오프라인 저장」 deletes (ADR-021 §2).
 const MANIFEST_CACHE = "manifests";
 
@@ -132,9 +132,11 @@ function cacheNameFor(pathname) {
 }
 // ── END CACHE_ROUTING ──
 
+// The 16-hex manifests (ADR-021 §2 「해시의 길이」). The data build also ships the 64-hex pair at the old names for
+// apps before this one; this app never requests those.
 const MANIFEST_PATHS = new Set([
-  "/data/bible-manifest.json",
-  "/data/audio-manifest.json",
+  "/data/bible-manifest-v2.json",
+  "/data/audio-manifest-v2.json",
 ]);
 
 // 설정의 「오프라인 저장」이 쓰는 크기 목록(ADR-045 §8). 매니페스트처럼 네트워크에서 먼저 받되, 셸 캐시가 아니라
@@ -361,33 +363,22 @@ self.addEventListener("message", (event) => {
 // could add an IDB row whose URL was orphan in reconcile's snapshot — step
 // (b)'s removeEntries would then delete the freshly added row, recreating
 // the drift we are trying to fix (Bugbot PR #67).
-// ── BEGIN MANIFEST_CACHE_SEED ──
-// Builds before MANIFEST_CACHE kept the manifests' offline copies in their shell cache, which activate deletes. Move
-// the copy over first, so a device that updates and then starts offline still has it (the audio notice reads it).
-// When several shell caches hold one, the newest response (Date header) wins: it is the one the old worker last
-// fetched, the one manifest-sync compared against.
-async function seedManifestCache(/** @type {string[]} */ names) {
-  const target = await caches.open(MANIFEST_CACHE);
-  for (const path of MANIFEST_PATHS) {
-    if (await target.match(path)) continue;
-    let best = null;
-    let bestTime = -Infinity;
-    for (const name of names) {
-      if (!name.startsWith("shell-")) continue;
-      const res = await (await caches.open(name)).match(path);
-      if (!res) continue;
-      const time = Date.parse(res.headers.get("date") || "") || 0;
-      if (!best || time > bestTime) { best = res; bestTime = time; }
-    }
-    if (best) await target.put(path, best);
-  }
+// ── BEGIN LEGACY_MANIFEST_COPIES ──
+// The 64-hex manifests' offline copies that builds before the -v2 names kept in MANIFEST_CACHE (dev builds from #774
+// on; earlier builds kept them in the shell cache, which activate deletes anyway). This app never reads them, and
+// nothing else would ever delete them from MANIFEST_CACHE (about 280KB). Drop them when this worker activates.
+const LEGACY_MANIFEST_PATHS = ["/data/bible-manifest.json", "/data/audio-manifest.json"];
+async function dropLegacyManifestCopies() {
+  if (!(await caches.has(MANIFEST_CACHE))) return;
+  const cache = await caches.open(MANIFEST_CACHE);
+  for (const path of LEGACY_MANIFEST_PATHS) await cache.delete(path);
 }
-// ── END MANIFEST_CACHE_SEED ──
+// ── END LEGACY_MANIFEST_COPIES ──
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await seedManifestCache(keys).catch(() => { /* best-effort: the next online start stores a fresh copy */ });
+    await dropLegacyManifestCopies().catch(() => { /* best-effort: a leftover copy is only unused storage */ });
     await Promise.all(keys.filter((k) => !KNOWN_CACHES.has(k)).map((k) => caches.delete(k)));
     await _reconcileAudioCache().catch(() => { /* best-effort */ });
     await self.clients.claim();

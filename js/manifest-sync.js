@@ -3,8 +3,9 @@
 // Content-hash manifest sync. Replaces the prior DATA_CACHE / AUDIO_CACHE
 // rev-bump strategy with per-entry lazy invalidation (ADR-021).
 //
-// On boot, fetch /data/bible-manifest.json + /data/audio-manifest.json
-// (sw.js routes both network-first), diff against the previous snapshot
+// On boot, fetch /data/bible-manifest-v2.json + /data/audio-manifest-v2.json
+// (sw.js routes both network-first; 16-hex hashes, ADR-021 §2 「해시의 길이」 —
+// the 64-hex pair at the old names is for older apps), diff against the previous snapshot
 // stored in IndexedDB, and delete Cache API entries whose hash changed
 // since last sync. The user pulls fresh content on demand the next time
 // they navigate to that chapter or play that mp3.
@@ -18,8 +19,8 @@ window.manifestSync = (() => {
   const DB_VERSION = 1;
   const STORE = "snapshots";
 
-  const BIBLE_MANIFEST_URL = "/data/bible-manifest.json";
-  const AUDIO_MANIFEST_URL = "/data/audio-manifest.json";
+  const BIBLE_MANIFEST_URL = "/data/bible-manifest-v2.json";
+  const AUDIO_MANIFEST_URL = "/data/audio-manifest-v2.json";
   const DATA_CACHE = "data";
   const AUDIO_CACHE = "audio";
 
@@ -100,11 +101,42 @@ window.manifestSync = (() => {
     }
   }
 
+  // A content hash is "<scheme>:<lowercase hex>". The data repo writes 16 hex
+  // digits of the SHA-256 (ADR-021 §2 「해시의 길이」); manifests before that
+  // carried all 64. A device's snapshot can hold either length, so the two are
+  // compared by prefix: equal when the shorter one is long enough to identify
+  // the content and the longer one starts with it.
+  const HASH_RE = /^(sha256):([0-9a-f]+)$/;
+  const MIN_HASH_HEX = 16;
+
+  /**
+   * Do two manifest hashes name the same content? Equal strings always do (as
+   * before). Otherwise both must be `sha256:` hashes of lowercase hex, the
+   * shorter at least MIN_HASH_HEX digits, and the longer must start with it.
+   * Anything else — another scheme, malformed values, a prefix shorter than
+   * MIN_HASH_HEX — counts as different, so a doubtful value evicts the cached
+   * copy rather than keeping stale content.
+   * @param {unknown} a
+   * @param {unknown} b
+   * @returns {boolean}
+   */
+  function _sameHash(a, b) {
+    if (a === b) return true;
+    if (typeof a !== "string" || typeof b !== "string") return false;
+    const ma = HASH_RE.exec(a);
+    const mb = HASH_RE.exec(b);
+    if (!ma || !mb || ma[1] !== mb[1]) return false;
+    const [shorter, longer] = ma[2].length <= mb[2].length ? [ma[2], mb[2]] : [mb[2], ma[2]];
+    return shorter.length >= MIN_HASH_HEX && longer.startsWith(shorter);
+  }
+
   /**
    * Diff current vs previous manifest. Returns the manifest keys whose
    * hash should cause the corresponding cache entry to be evicted:
    *  - removed from current (file deleted)
-   *  - hash changed between previous and current (content changed)
+   *  - hash changed between previous and current (content changed; a
+   *    16-digit hash and the 64-digit one it was cut from are the same, see
+   *    _sameHash)
    *
    * Entries present in current but absent from previous are NOT invalidated:
    * the cached entry could have been written before the manifest existed
@@ -122,7 +154,7 @@ window.manifestSync = (() => {
       const newHash = current.entries[key];
       if (newHash === undefined) {
         stale.add(key);
-      } else if (newHash !== oldHash) {
+      } else if (!_sameHash(newHash, oldHash)) {
         stale.add(key);
       }
     }
@@ -165,6 +197,30 @@ window.manifestSync = (() => {
     try { await ac.removeEntries(urls); } catch { /* best-effort */ }
   }
 
+  // Snapshot keys. This app keeps the 16-hex manifests under keys of its own and
+  // never writes or deletes the old ones: apps before the -v2 manifests read
+  // "bible"/"audio" and compare with `!==`, so a 16-hex snapshot there would make
+  // an older app (a rollback of the app, an older dev build) evict everything.
+  // With no snapshot of its own yet, the first run takes the old app's 64-hex
+  // snapshot as the previous one; _sameHash makes that a no-op for unchanged
+  // files (ADR-021 §2 「해시의 길이」).
+  const SNAPSHOT_KEYS = {
+    bible: { key: "bible-v2", legacy: "bible" },
+    audio: { key: "audio-v2", legacy: "audio" },
+  };
+
+  /**
+   * The previous manifest for `kind`: this app's snapshot, else the older app's.
+   * @param {"bible" | "audio"} kind
+   * @returns {Promise<Manifest | null>}
+   */
+  async function _previous(kind) {
+    const { key, legacy } = SNAPSHOT_KEYS[kind];
+    const own = await _getSnapshot(key).catch(() => null);
+    if (own) return own;
+    return _getSnapshot(legacy).catch(() => null);
+  }
+
   /** Run one sync pass. Safe to call repeatedly; cheap when no diff. */
   async function syncManifests() {
     const [bibleCurrent, audioCurrent] = await Promise.all([
@@ -173,24 +229,25 @@ window.manifestSync = (() => {
     ]);
 
     if (bibleCurrent) {
-      const prev = await _getSnapshot("bible").catch(() => null);
+      const prev = await _previous("bible");
       const stale = _staleKeys(bibleCurrent, prev);
       await _invalidateCache(DATA_CACHE, stale);
-      await _putSnapshot("bible", bibleCurrent).catch(() => {});
+      await _putSnapshot(SNAPSHOT_KEYS.bible.key, bibleCurrent).catch(() => {});
     }
 
     if (audioCurrent) {
-      const prev = await _getSnapshot("audio").catch(() => null);
+      const prev = await _previous("audio");
       const stale = _staleKeys(audioCurrent, prev);
       await _invalidateCache(AUDIO_CACHE, stale);
       await _pruneAudioSidecar(stale);
-      await _putSnapshot("audio", audioCurrent).catch(() => {});
+      await _putSnapshot(SNAPSHOT_KEYS.audio.key, audioCurrent).catch(() => {});
     }
   }
 
   return {
     syncManifests,
     // Internals exposed for unit tests; not part of the public surface.
+    _sameHash,
     _staleKeys,
     _urlToManifestKey,
   };
