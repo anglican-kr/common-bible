@@ -255,11 +255,15 @@ def test_a11y_calendar_date_picker(browser):
         page.evaluate("() => document.querySelector('.cal-picker-trigger').click()")
         page.wait_for_selector(".cal-picker:not([hidden]) .cal-picker-bar")
         page.wait_for_timeout(400)
+        # 넘길 때 미끄러질 앞뒤 달은 판 옆에 미리 넣어 둔다(ADR-058 §3). 누를 수 없고(inert) 읽지 않는(aria-hidden) 그 판까지 넣은 뒤에 검사한다
+        beside = "() => document.querySelectorAll('.cal-picker-page.is-beside').length === 2"
+        page.wait_for_function(beside)
         dropped = {"include": [[".cal-picker"], ["#page-title"]]}
         v = _violations(page, context=dropped)
         assert not v, f"Date picker (days): {len(v)} violation(s):\n{_fmt(v)}"
         page.evaluate("() => { const t = document.querySelector('#page-title button.cal-picker-title'); t.click(); t.click(); }")
         page.wait_for_selector(".cal-picker button[data-year]")
+        page.wait_for_function(beside)
         v = _violations(page, context=dropped)
         assert not v, f"Date picker (years): {len(v)} violation(s):\n{_fmt(v)}"
     finally:

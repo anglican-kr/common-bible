@@ -16,6 +16,7 @@
   ⑪ 날짜 고르기 — 작은 화면은 오른쪽 아이콘이 내리는 월간 달력(ADR-058 §3)이고 열린 동안 그 머리가 상단 바에 있다(ADR-062 §3), 큰 화면은 달 제목의
      팝오버. 단계, 고른 곳, 포커스, 닫기, 폭이 바뀔 때
   ⑫ 좌우로 쓸어넘기기 — 내려온 달력은 ‹ ›처럼 판을, 큰 화면의 월간 표는 ‹ ›처럼 달을 옮긴다(손가락만)
+  ⑬ 넘길 때 판이 미끄러진다 — 끄는 동안 따라오기, 손을 떼면 마저 넘어가거나 돌아오기, ‹ ›도 같다, 앞뒤 달을 미리 만들어 둔다
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -2204,10 +2205,12 @@ def _picker(page):
       const steps = document.querySelectorAll('.cal-picker-step');
       const head = document.querySelector('.cal-picker-title:not([hidden])');
       const len = [...head.querySelectorAll('.fit-len')].find((e) => e.getClientRects().length);
+      // 판이 미끄러지는 동안 띠에는 앞뒤 쪽도 있다. 지금 쪽(누를 수 있는 쪽)을 읽는다(ADR-058 §3)
+      const shown = p.querySelector('.cal-picker-page:not([inert])');
       return { title: (len ?? head).textContent,
-               current: name(p.querySelector('.cal-picker-body [aria-current="true"]')),
+               current: name(shown.querySelector('[aria-current="true"]')),
                focus: p.contains(document.activeElement) ? name(document.activeElement) : null,
-               cells: p.querySelectorAll('.cal-picker-day, .cal-picker-cell').length,
+               cells: shown.querySelectorAll('.cal-picker-day, .cal-picker-cell').length,
                prev: !steps[0].disabled, next: !steps[1].disabled,
                expanded: document.querySelector('.cal-picker-trigger').getAttribute('aria-expanded') };
     }""")
@@ -2340,6 +2343,11 @@ def _open_picker(page):
     page.wait_for_timeout(400)   # 달력이 내려오고 포커스가 옮겨 간다
 
 
+def _wait_slid(page):
+    """‹ ›나 쓸어넘기기로 미끄러지던 판이 멈출 때까지 기다린다(ADR-058 §3). 머리는 바로 바뀌지만 칸을 바꿔 끼우고 판의 높이를 바꾸는 것은 그 뒤다."""
+    page.wait_for_function("() => !document.querySelector('.cal-picker-track.is-sliding')")
+
+
 def _freeze_today(page):
     """오늘을 2026-11-17로 고정한다. 판의 오늘과 이번 달 링크는 주소에 날짜가 없어, 시험을 돌리는 날에 따라 링크가 바뀌지 않게 한다."""
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
@@ -2394,7 +2402,8 @@ def test_list_icon_drops_the_month_calendar_and_pushes_the_list_below_it(mobile_
     assert ash.get_attribute("aria-label") == "2월 10일 수요일, 자색"
     assert page.get_attribute(".cal-picker", "role") == "dialog"
     assert page.get_attribute(".cal-picker", "aria-label") == "날짜 고르기"
-    assert page.locator(".cal-picker table caption").inner_text() == "2027년 2월"
+    # 띠에는 미리 만든 앞뒤 달(.is-beside)도 있다. 지금 달을 읽는다
+    assert page.locator(".cal-picker-page:not(.is-beside) table caption").inner_text() == "2027년 2월"
     # 문서의 차례가 상단 바, 달력, 화면이라 Tab이 그 차례로 간다
     assert page.evaluate("""() => { const p = document.querySelector('.cal-picker');
         return p.previousElementSibling.matches('.drop-backing') && p.nextElementSibling.matches('main#app')
@@ -2464,6 +2473,7 @@ def test_a_day_in_the_dropped_calendar_moves_the_list_below_and_keeps_it_open(mo
     assert _picker(page)["title"] == "2027년 3월"
     # ‹ ›로 바뀌는 것은 달력뿐이다. 상단 바의 달은 달력이 열린 동안 숨어 있으므로 스크린 리더가 읽는 이름으로 본다
     assert page.locator("#page-title .cal-month .sr-only").text_content() == "2027년 2월"
+    _wait_slid(page)
     _press(page, ".cal-picker a[href='/calendar/list/2027-03-20']")   # 그려 두지 않은 날
     page.wait_for_url(f"{BASE}/calendar/list/2027-03-20")
     page.wait_for_timeout(300)
@@ -2702,6 +2712,7 @@ def test_month_title_opens_the_month_picker_as_a_popover_and_goes_to_the_month(d
     _press(page, ".cal-picker .cal-picker-step >> nth=1")
     page.wait_for_timeout(150)
     assert _picker(page)["title"] == "2028년"
+    _wait_slid(page)
     _press(page, ".cal-picker a[href='/calendar/2028-03']")
     page.wait_for_url(f"{BASE}/calendar/2028-03")
     page.wait_for_timeout(300)
@@ -2862,6 +2873,7 @@ def test_the_list_follows_the_calendar_height_with_the_same_motion(mobile_contex
     _press(page, ".cal-picker button[data-month='1']")   # 2026년 1월은 다섯 주, 2월은 네 주다
     page.wait_for_timeout(400)
     _press(page, "#page-title .cal-picker-step >> nth=1")
+    _wait_slid(page)   # 판은 미끄러진 뒤에 높이가 바뀐다
     page.wait_for_timeout(40)
     assert page.evaluate(moving)
     page.wait_for_timeout(400)
@@ -3112,7 +3124,9 @@ def _swipe_at(page, cdp, x, y, dx, dy=0):
         cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + dx * i / 8, "y": y + dy * i / 8}]})
         page.wait_for_timeout(16)
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-    page.wait_for_timeout(250)
+    page.wait_for_timeout(50)
+    _wait_slid(page)
+    page.wait_for_timeout(100)
 
 
 @pytest.mark.only_browser("chromium")
@@ -3229,4 +3243,171 @@ def test_a_pinch_zoomed_page_pans_instead_of_swiping(browser):
     assert page.evaluate(state) == [False, False, "pan-y pinch-zoom", "pan-y pinch-zoom"]
     _swipe(page, cdp, ".cal-picker-body", -150)
     assert _picker(page)["title"] == "2027년 3월"
+    ctx.close()
+
+
+# ── ⑬ 넘길 때 판이 미끄러진다(사용자 결정 2026-12-02, ADR-058 §3) ──
+
+def _touch_start(cdp, x, y):
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+
+
+def _touch_move(page, cdp, x, y, dx, steps=6):
+    for i in range(1, steps + 1):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + dx * i / steps, "y": y}]})
+        page.wait_for_timeout(16)
+
+
+def _touch_end(cdp):
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+
+# 판의 띠: 옮긴 거리, 미끄러지는 중인지, 지금 쪽의 달, 옆에 둔 앞뒤 쪽의 달. 앞뒤 쪽은 여유 있을 때 미리 넣어 둔다
+SLIDE_STATE = """() => { const t = document.querySelector('.cal-picker-track');
+    const cap = (e) => e.querySelector('caption').textContent;
+    return { x: Math.round(new DOMMatrix(getComputedStyle(t).transform).m41), sliding: t.classList.contains('is-sliding'),
+             shown: cap(t.querySelector('.cal-picker-page:not(.is-beside)')),
+             beside: [...t.querySelectorAll('.cal-picker-page.is-beside')].map(cap).sort() }; }"""
+
+
+def _open_touch_picker(browser, path, *scripts):
+    """손가락으로 쓰는 아이폰 화면에서 그 주소를 열고 내려오는 달력을 연다. 앞뒤 달을 미리 만들 시간을 준다."""
+    ctx, page, cdp = _touch_page(browser, *scripts)
+    _freeze_today(page)
+    page.goto(f"{BASE}/{path}")
+    page.wait_for_selector(".cal-picker-trigger")
+    page.wait_for_timeout(300)
+    _tap(page, ".cal-picker-trigger")
+    page.wait_for_selector(".cal-picker:not([hidden])")
+    page.wait_for_timeout(900)
+    box = page.locator(".cal-picker-body").bounding_box()
+    return ctx, page, cdp, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+@pytest.mark.only_browser("chromium")
+def test_the_dropped_calendar_follows_the_finger_and_slides_on(browser):
+    """달력을 끄는 동안 판이 손가락을 따라 움직이고 앞뒤 달이 옆에 있다. 손을 떼면 머리의 달이 곧 바뀌고 판은 마저 미끄러진 뒤 새 달이 제자리에
+    온다. 짧게 끌다 놓으면 제자리로 돌아온다."""
+    ctx, page, cdp, x, y = _open_touch_picker(browser, "lectionary/2027-02-10")
+    assert page.evaluate(SLIDE_STATE)["beside"] == ["2027년 1월", "2027년 3월"]   # 미리 만들어 옆에 넣어 두었다
+    _touch_start(cdp, x, y)
+    _touch_move(page, cdp, x, y, -100)
+    state = page.evaluate(SLIDE_STATE)
+    assert state["sliding"] and -100 <= state["x"] <= -80, state   # 처음 8px은 끄는지 누르는지 정하는 거리다
+    assert _picker(page)["title"] == "2027년 2월"   # 끄는 동안 머리는 그대로다
+    _touch_end(cdp)
+    page.wait_for_timeout(60)
+    assert page.evaluate(SLIDE_STATE)["sliding"]   # 마저 미끄러지는 중이다
+    assert _picker(page)["title"] == "2027년 3월"   # 머리는 미끄러지기 시작한 다음 장면에 바뀐다
+    _wait_slid(page)
+    state = page.evaluate(SLIDE_STATE)
+    assert (state["x"], state["shown"]) == (0, "2027년 3월") and "2027년 2월" in state["beside"], state
+    # 40px이 안 되게 끌다 놓으면 제자리로 돌아온다
+    _touch_start(cdp, x, y)
+    _touch_move(page, cdp, x, y, 30)
+    assert page.evaluate(SLIDE_STATE)["x"] > 10
+    _touch_end(cdp)
+    _wait_slid(page)
+    state = page.evaluate(SLIDE_STATE)
+    assert (state["x"], state["shown"]) == (0, "2027년 3월"), state
+    assert _picker(page)["title"] == "2027년 3월"
+    ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+def test_the_arrows_slide_the_dropped_calendar_too(browser):
+    """‹ ›를 눌러도 판이 미끄러져 넘어간다. 머리는 곧 바뀌고, 포커스는 누른 단추에 남는다. 미끄러지는 중에 다시 누르면 앞의 움직임을 끝내고 이어서
+    넘어간다."""
+    ctx, page, cdp, x, y = _open_touch_picker(browser, "lectionary/2027-02-10")
+    _tap(page, "#page-title .cal-picker-step >> nth=1")
+    page.wait_for_timeout(60)
+    state = page.evaluate(SLIDE_STATE)
+    assert state["sliding"] and state["x"] < 0, state
+    assert _picker(page)["title"] == "2027년 3월"
+    _tap(page, "#page-title .cal-picker-step >> nth=1")   # 미끄러지는 중에 다시 누른다
+    page.wait_for_timeout(60)
+    assert _picker(page)["title"] == "2027년 4월"
+    _wait_slid(page)
+    assert page.evaluate(SLIDE_STATE)["shown"] == "2027년 4월"
+    assert page.evaluate("document.activeElement === document.querySelectorAll('#page-title .cal-picker-step')[1]")
+    _tap(page, "#page-title .cal-picker-step >> nth=0")
+    _wait_slid(page)
+    assert page.evaluate(SLIDE_STATE)["shown"] == "2027년 3월"
+    ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+def test_dragging_past_the_first_month_pulls_only_a_little(browser):
+    """계산 범위의 첫 달(1583년 1월)에서 앞쪽으로 끌면 판이 손가락의 일부만 따라오다 제자리로 돌아오고 달은 그대로다."""
+    ctx, page, cdp, x, y = _open_touch_picker(browser, "calendar/list/1583-01-10")
+    assert _picker(page)["title"] == "1583년 1월"
+    _touch_start(cdp, x, y)
+    _touch_move(page, cdp, x, y, 150)
+    state = page.evaluate(SLIDE_STATE)
+    assert 20 <= state["x"] <= 60 and state["beside"] == ["1583년 2월"], state   # (150 - 8) x 0.3, 앞 달은 없다
+    _touch_end(cdp)
+    _wait_slid(page)
+    state = page.evaluate(SLIDE_STATE)
+    assert (state["x"], state["shown"]) == (0, "1583년 1월"), state
+    assert _picker(page)["title"] == "1583년 1월"
+    ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+def test_with_reduced_motion_the_calendar_turns_without_sliding(browser):
+    """움직임을 줄이는 설정이면 판은 손가락을 따라오지 않고, 쓸어넘기거나 ‹ ›를 누르면 바로 바뀐다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, is_mobile=True, has_touch=True, reduced_motion="reduce")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    cdp = ctx.new_cdp_session(page)
+    _freeze_today(page)
+    page.goto(f"{BASE}/lectionary/2027-02-10")
+    page.wait_for_selector(".cal-picker-trigger")
+    page.wait_for_timeout(300)
+    _tap(page, ".cal-picker-trigger")
+    page.wait_for_selector(".cal-picker:not([hidden])")
+    page.wait_for_timeout(300)
+    box = page.locator(".cal-picker-body").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    _touch_start(cdp, x, y)
+    _touch_move(page, cdp, x, y, -120)
+    state = page.evaluate(SLIDE_STATE)
+    assert (state["x"], state["sliding"]) == (0, False), state
+    _touch_end(cdp)
+    page.wait_for_timeout(30)
+    state = page.evaluate(SLIDE_STATE)
+    assert (state["sliding"], state["shown"]) == (False, "2027년 3월"), state
+    assert _picker(page)["title"] == "2027년 3월"
+    # 손을 뗀 바로 뒤(30ms)에 누르면 크로뮴이 클릭을 만들지 않는다(이 변경 전 dev에서도 같다). 사람처럼 잠깐 뒤에 누른다
+    page.wait_for_timeout(400)
+    _tap(page, "#page-title .cal-picker-step >> nth=1")
+    page.wait_for_timeout(30)
+    state = page.evaluate(SLIDE_STATE)
+    assert (state["sliding"], state["shown"]) == (False, "2027년 4월"), state
+    ctx.close()
+
+
+# 끄는 동안 화면이 그린 장면의 시각. 장면 사이가 길면 그동안 판이 손가락을 따라오지 못하고 멈춰 있었다
+RECORD_FRAME_TIMES = """() => { window.__ts = []; window.__stop = false;
+    const tick = (t) => { window.__ts.push(t); if (!window.__stop) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }"""
+
+
+@pytest.mark.only_browser("chromium")
+def test_the_months_beside_are_ready_before_the_finger_moves(browser):
+    """앞뒤 달은 달력을 연 뒤 여유 있을 때 미리 만들어 판 옆에 넣어 둔다. 그래서 CPU가 느린 기기(4배 느리게)에서도 끌기를 시작할 때 판이 멈추지
+    않는다. 끌 때 앞뒤 달을 새로 만들면 그 기기에서 두 달에 160ms쯤 걸린다(2026-12-02 측정). 미리 넣어 두면 끄는 동안 가장 긴 장면 사이는 50-60ms였다."""
+    ctx, page, cdp, x, y = _open_touch_picker(browser, "lectionary/2027-02-10")
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
+    page.wait_for_timeout(2500)   # 느린 기기에서 앞뒤 달을 만들 시간
+    page.evaluate(RECORD_FRAME_TIMES)
+    page.wait_for_timeout(100)
+    _touch_start(cdp, x, y)
+    _touch_move(page, cdp, x, y, -150)
+    times = page.evaluate("window.__stop = true, window.__ts")
+    _touch_end(cdp)
+    _wait_slid(page)
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+    assert _picker(page)["title"] == "2027년 3월"
+    gaps = [round(b - a) for a, b in zip(times, times[1:])]
+    assert max(gaps) < 100, gaps
     ctx.close()

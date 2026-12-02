@@ -937,3 +937,15 @@ test("swipeStepOf: 짧거나 비스듬하거나 제자리로 돌아온 손가락
   assert.strictEqual(ctx.swipeStepOf(-61, 50), 1);
   assert.strictEqual(ctx.swipeStepOf(10, 200), 0);
 });
+
+test("pickerSpotStep: 날 판은 한 달, 달 판은 한 해, 해 판은 열두 해씩 옮기고, 계산 범위 밖이면 null이다", () => {
+  same(ctx.pickerSpotStep({ mode: "day", y: 2027, m: 12, yearStart: 2023 }, 1), { y: 2028, m: 1, yearStart: 2023 });
+  same(ctx.pickerSpotStep({ mode: "day", y: 2027, m: 1, yearStart: 2023 }, -1), { y: 2026, m: 12, yearStart: 2023 });
+  assert.strictEqual(ctx.pickerSpotStep({ mode: "day", y: 1583, m: 1, yearStart: 1583 }, -1), null);
+  assert.strictEqual(ctx.pickerSpotStep({ mode: "day", y: 9999, m: 12, yearStart: 9988 }, 1), null);
+  same(ctx.pickerSpotStep({ mode: "month", y: 2027, m: 2, yearStart: 2023 }, 1), { y: 2028, m: 2, yearStart: 2023 });
+  assert.strictEqual(ctx.pickerSpotStep({ mode: "month", y: 1583, m: 2, yearStart: 1583 }, -1), null);
+  // 해 판은 첫 해만 옮기고 고른 해와 달은 그대로다
+  same(ctx.pickerSpotStep({ mode: "year", y: 2027, m: 2, yearStart: 2023 }, 1), { y: 2027, m: 2, yearStart: 2035 });
+  assert.strictEqual(ctx.pickerSpotStep({ mode: "year", y: 2027, m: 2, yearStart: 1583 }, -1), null);
+});
