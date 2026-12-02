@@ -1604,6 +1604,13 @@ function ensurePicker() {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   /** 접히는 중이면 멈추는 함수(drop-panel.js `foldUp`). 움직임 중에 다시 열면 부른다. @type {(() => void) | null} */
   let cancelClosing = null;
+  // 판이 열린 채 상단 바의 높이만 바뀌면(이어 읽기 배너나 구분 탭이 나타날 때, 글꼴이 늦게 들어올 때, 받은 설정으로 날짜 줄을 다시 그릴 때) 창 크기는
+  // 그대로라 아래의 창 크기 처리가 부르지 않는다. 판이 열린 동안 상단 바를 지켜 자리와 밀어 낸 길이를 다시 잰다(known-issues §83). 상단 바의 높이를
+  // CSS에 알리는 관찰(helpers.js `publishBarHeight`)과 같은 대상이다. 여는 때 지켜보기 시작하고 닫는 때 멈춘다
+  const stickyGroup = document.getElementById("sticky-group");
+  const barObserver = stickyGroup && typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => { if (overlay.isOpen) placePicker(); })
+    : null;
   const overlay = window.appOverlay.createOverlay({
     panel,
     // 큰 화면의 팝오버만 뒤를 막는다. 작은 화면의 달력은 밀려난 화면을 그대로 쓰게 두어, 막지 않고 Tab을 가두지 않으며 바깥을 눌러도 닫지 않는다
@@ -1621,6 +1628,7 @@ function ensurePicker() {
       panel.setAttribute("aria-modal", String(large.matches));
       mountPickerHead();
       placePicker();
+      if (stickyGroup) barObserver?.observe(stickyGroup, { box: "border-box" });
       // 큰 화면의 팝오버는 뒤를 막으므로 그 뒤의 주석 툴팁도 닫는다. 남겨 두면 Esc가 팝오버보다 가려진 툴팁을 먼저 닫는다(app.js). 제목 단추를
       // 누르는 것이 툴팁 바깥을 누르는 것이라 대개 이미 닫혀 있지만, 그 처리(citations.js)는 HTML 요소를 누른 것만 보므로 여기서도 닫아 둔다
       if (!large.matches) window.appDropPanel.push(panel);
@@ -1632,6 +1640,7 @@ function ensurePicker() {
     // 포커스가 판 안에 있었으면 판을 연 단추로 돌려준다. 작은 화면의 달력은 뒤를 막지 않으므로, 밀려난 화면에 있던 포커스는 그 자리에 둔다
     // 작은 화면에서 상단 바에 넣어 둔 머리(`mountPickerHead`)는 판의 머리로 돌려놓는다. 그 머리에 있던 포커스도 판을 연 단추로 간다
     onClose: () => {
+      barObserver?.disconnect();
       // 미끄러지던 판은 끝으로 보낸다. 상태와 머리는 이미 넘긴 쪽이다
       settlePickerSlide();
       const active = document.activeElement;

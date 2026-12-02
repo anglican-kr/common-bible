@@ -5,7 +5,8 @@ Covers:
   - verse reference auto-navigates to chapter when no lectionary day reads it
   - lectionary results (ADR-044): pills, rows, Enter rules, missing chapter, book name alone, slug landing
   - a search that gets no results (data not received, worker error) shows the full-screen failure in the results'
-    place, keeping the mobile in-page bar and the book pills (ADR-048 §6)
+    place, keeping the mobile in-page bar and the book pills (ADR-048 §6); the next search fetches failed data and a
+    worker script that failed to load again, and an earlier search's late error does not fail it
   - verse search URL on refresh auto-navigates (regression)
   - in: operator restricts to a book / supports OR / tolerates whitespace
 """
@@ -946,6 +947,119 @@ def test_search_failure_comes_back_with_the_search_tab(browser):
         page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '사랑'", timeout=5_000)
         _assert_search_failure(page)
         assert page.input_value("#search-inpage-input") == "사랑"
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("name", ["meta", "nt"])
+def test_search_fetches_failed_data_again_on_the_next_search(browser, name):
+    """검색 자료(메타 파일이나 첫 성서 색인)를 한 번 받지 못해 실패 화면이 나와도, 다음 검색은 그 자료를 다시 받아 새로 고치지 않고
+    결과를 보인다(known-issues §66, 사용자 결정 2026-12-02). 전에는 워커가 실패한 요청을 기억해 두어 새로 고칠 때까지 모든 검색이
+    실패했다."""
+    ctx = _search_failure_context(browser, viewport={"width": 1280, "height": 800})
+    # 앱도 메타 파일을 따로 받으므로(책의 별칭 표), 실패 화면이 나올 때까지는 모두 실패시키고 그 뒤에는 보낸다
+    failing = [True]
+    later = []
+
+    def fail_until_shown(route):
+        if failing[0]:
+            route.fulfill(status=500, body="boom")
+        else:
+            later.append(route.request.url)
+            route.continue_()
+
+    ctx.route(f"**/data/search-{name}.json", fail_until_shown)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
+        _assert_search_failure(page)
+        page.evaluate("() => { window.__samePage = true; }")
+        failing[0] = False
+
+        page.fill("#search-input", "믿음")
+        page.press("#search-input", "Enter")
+        page.wait_for_selector(".search-result-item", timeout=20_000)
+        assert page.locator("#app .empty-state").count() == 0
+        assert page.evaluate("() => window.__samePage === true"), "페이지를 새로 고치지 않았다"
+        assert later, "다음 검색이 다시 받았다"
+    finally:
+        ctx.close()
+
+
+def test_search_worker_script_that_fails_to_load_shows_the_failure(browser):
+    """검색 워커의 스크립트를 받지 못하면(404) 「검색 중…」에서 기다리지 않고 실패 화면을 보이며, 주소로 바로 열었어도 시작 화면이
+    내려간다(known-issues §67). 다음 검색은 워커를 새로 만들어 스크립트를 다시 받는다."""
+    ctx = _search_failure_context(browser, viewport={"width": 1280, "height": 800})
+    ctx.route("**/js/search-worker.js", lambda route: route.fulfill(status=404, body="not found"))
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
+        _assert_search_failure(page)
+        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+        assert page.locator("h2.search-count").count() == 0
+
+        ctx.unroute("**/js/search-worker.js")
+        page.fill("#search-input", "믿음")
+        page.press("#search-input", "Enter")
+        page.wait_for_selector(".search-result-item", timeout=20_000)
+        assert page.locator("#app .empty-state").count() == 0
+    finally:
+        ctx.close()
+
+
+# 「사랑」 검색의 메타 파일 읽기를 붙잡아 두었다가, 「믿음」 검색이 시작된 뒤 실패시킨다. 앞선 검색의 오류가 다음 검색이 아직 기다리는
+# 동안 늦게 오는 경우다. 성서 색인을 함께 붙잡아 「믿음」 검색이 그동안 끝나지 않게 한다.
+WORKER_LATE_ERROR = """
+;(() => {
+  const handle = onmessage;
+  const realLoadMeta = loadMeta;
+  let current = "";
+  let failEarlier = null;
+  loadMeta = () => current === "사랑"
+    ? new Promise((_, reject) => { failEarlier = () => reject(new Error("e2e: 앞선 검색의 늦은 오류")); })
+    : realLoadMeta();
+  onmessage = (ev) => {
+    current = ev.data && ev.data.type === "search" ? ev.data.q : "";
+    const done = handle(ev);
+    if (current === "믿음" && failEarlier) setTimeout(failEarlier, 300);
+    return done;
+  };
+})();
+"""
+
+
+def test_search_late_error_of_an_earlier_search_does_not_fail_the_next(browser):
+    """앞선 검색이 늦게 낸 오류는 그 뒤에 시작한 검색을 실패로 끝내지 않는다. 워커가 오류에 검색 번호를 싣고, 앱은 지금 검색의 번호가
+    아닌 오류를 버린다(known-issues §68)."""
+    ctx = _search_failure_context(browser, viewport={"width": 1280, "height": 800})
+
+    def patch(route):
+        resp = route.fetch()
+        route.fulfill(response=resp, body=resp.text() + WORKER_LATE_ERROR)
+
+    ctx.route("**/js/search-worker.js", patch)
+    held = []
+    ctx.route("**/data/search-nt.json", lambda route: held.append(route))
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
+        # 「사랑」 검색이 끝나지 않아 시작 화면은 남아 있다. 앱이 그려진 뒤 상단 바의 검색창으로 다음 검색을 한다
+        page.wait_for_selector("#app .search-view", state="attached", timeout=10_000)
+        page.wait_for_timeout(500)
+        page.fill("#search-input", "믿음")
+        page.press("#search-input", "Enter")
+        page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '믿음'", timeout=5_000)
+        page.wait_for_timeout(1_500)
+        assert page.locator("#app .empty-state").count() == 0, "앞선 검색의 오류로 실패하지 않는다"
+
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        while held:
+            held.pop().continue_()
+        page.wait_for_selector(".search-result-item", timeout=20_000)
+        assert page.locator("#app .empty-state").count() == 0
     finally:
         ctx.close()
 

@@ -13,6 +13,7 @@
 //   - PURE HELPERS block (appendTextWithHighlight/highlightTextNodes/buildSnippet/
 //     buildSearchPagination) — minimal Element + el shim
 //   - IS_MOBILE block — isSmallLayout stub
+//   - FOCUS_FALLBACK block (focusFunnelOrHome) — HTMLElement stub and tabbar.js's `tabBarHome`
 //   - PAGE_SIZE block (searchPageSize) — window and barBottom stubs
 //   - AUTO_NAVIGATE block (consumeSearchAutoNavigate) — pure state
 //   - HISTORY_CONTROLLER block (createSearchHistoryController) — extended
@@ -325,6 +326,7 @@ function loadWorkerBlock() {
       workerInstances.push(this);
     }
     postMessage(msg) { this.posts.push(msg); }
+    terminate() { this.terminated = true; }
     addEventListener(name, fn) {
       (this.listeners[name] = this.listeners[name] || []).push(fn);
     }
@@ -332,6 +334,10 @@ function loadWorkerBlock() {
     _emit(data) {
       const ev = { data };
       for (const fn of this.listeners.message) fn(ev);
+    }
+    /** Fire the worker's `error` event: its script did not load, or it threw outside its message handler. */
+    _fail() {
+      for (const fn of this.listeners.error || []) fn({ type: "error" });
     }
   }
 
@@ -354,6 +360,7 @@ function loadWorkerBlock() {
     ensureSearchWorker: ctx.ensureSearchWorker,
     doSearch: ctx.doSearch,
     nextLectionary: ctx.nextLectionary,
+    postLectNames: ctx.postLectNames,
   };
 }
 
@@ -747,6 +754,62 @@ test("isMobile: reads the one shared layout condition, not a copy of it (#612 re
   assert.match(helpers, /const LARGE_LAYOUT_QUERY = "\(min-width: 700px\) and \(min-height: 600px\)";/);
 });
 
+// ── focusFunnelOrHome ────────────────────────────────────────────────────────
+
+// A focusable stub: `focus()` moves the document's focus to it unless `refuses` (hidden, removed).
+function loadFocusFallback(home) {
+  class HTMLElement {
+    constructor(refuses = false) { this.refuses = refuses; this.calls = []; }
+    focus(options) { this.calls.push(options); if (!this.refuses) ctx.document.activeElement = this; }
+  }
+  const ctx = {
+    HTMLElement,
+    document: { activeElement: null },
+    window: home === undefined ? {} : { tabBarHome: () => home?.(HTMLElement) ?? null },
+    Object, console,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(extractBlock("FOCUS_FALLBACK"), ctx, { filename: "search-focus-fallback.js" });
+  return ctx;
+}
+
+test("focusFunnelOrHome: the funnel takes focus → the funnel, the home tab untouched", () => {
+  let home;
+  const ctx = loadFocusFallback((E) => (home ??= new E()));
+  const funnel = new ctx.HTMLElement();
+  assert.strictEqual(ctx.focusFunnelOrHome(funnel, { preventScroll: true }), funnel);
+  assert.strictEqual(ctx.document.activeElement, funnel);
+  assert.strictEqual(home, undefined);
+});
+
+test("focusFunnelOrHome: no funnel, or one that can't take focus → the tab bar's home tab, with the same options", () => {
+  let home;
+  const ctx = loadFocusFallback((E) => (home ??= new E()));
+  const options = { preventScroll: true, focusVisible: false };
+  assert.strictEqual(ctx.focusFunnelOrHome(null, options), home);
+  assert.strictEqual(ctx.document.activeElement, home);
+  assert.deepStrictEqual(home.calls, [options]);
+  ctx.document.activeElement = null;
+  assert.strictEqual(ctx.focusFunnelOrHome(new ctx.HTMLElement(true), options), home);
+});
+
+test("focusFunnelOrHome: neither takes focus, or tabbar.js gave no home tab → null, focus stays", () => {
+  const refusing = loadFocusFallback((E) => new E(true));
+  assert.strictEqual(refusing.focusFunnelOrHome(null, {}), null);
+  assert.strictEqual(refusing.document.activeElement, null);
+  assert.strictEqual(loadFocusFallback(() => null).focusFunnelOrHome(null, {}), null);
+  assert.strictEqual(loadFocusFallback(undefined).focusFunnelOrHome(null, {}), null);   // tabbar.js not loaded
+});
+
+test("focusFunnelOrHome: asks tabbar.js for the home tab instead of a copy of its selector (routing.md 「남은 일」, 2026-11-20)", () => {
+  // The tab bar's markup is tabbar.js's: a second selector here would silently find nothing once that markup changed.
+  assert.ok(!SEARCH_SOURCE.includes('data-tab="home"'), "search.js has no home-tab selector of its own");
+  assert.match(extractBlock("FOCUS_FALLBACK"), /window\.tabBarHome\?\.\(\)/);
+  const tabbar = fs.readFileSync(path.resolve(__dirname, "../../js/app/tabbar.js"), "utf8");
+  assert.match(tabbar, /const \$home = document\.querySelector\('#tab-bar \[data-tab="home"\]'\);/);
+  assert.match(tabbar, /W\.tabBarHome = \(\) => \$home;/);
+});
+
 // ── searchPageSize ───────────────────────────────────────────────────────────
 
 function loadPageSize(win, bar) {
@@ -986,6 +1049,64 @@ test("doSearch: results with mismatched searchId are ignored", async () => {
   w._emit({ type: "results", searchId: 1, total: 7, results: [] });
   const r = await p;
   assert.strictEqual(r.total, 7);
+});
+
+// 앞선 검색이 늦게 낸 오류는 지금 검색을 실패로 끝내지 않는다. 워커가 오류에 검색 번호를 싣는다(known-issues §68).
+test("doSearch: 앞선 검색의 번호를 단 오류는 버리고, 지금 검색은 제 결과를 받는다", async () => {
+  const m = loadWorkerBlock();
+  const p1 = m.doSearch("q1", 1, 10, null);
+  const p2 = m.doSearch("q2", 1, 10, null);
+  const w = m.workerInstances[0];
+  w._emit({ type: "error", searchId: 1, message: "nt 청크 로드 실패: 500" });
+  w._emit({ type: "results", searchId: 2, total: 3, results: [] });
+  const r = await p2;
+  assert.ok(r, "실패로 끝나지 않는다");
+  assert.strictEqual(r.total, 3);
+  void p1;
+});
+
+// 워커의 스크립트를 받지 못하면 워커는 답하지 않는다. `error` 이벤트로 진행 중인 검색을 실패로 끝내고, 다음 검색은 새 워커를
+// 만들어 스크립트를 다시 받는다(known-issues §67).
+test("ensureSearchWorker: 워커가 `error` 이벤트를 내면 진행 중인 검색은 null로 끝나고, 다음 검색은 새 워커에 init부터 보낸다", async () => {
+  const m = loadWorkerBlock();
+  const p1 = m.doSearch("q1", 1, 10, null);
+  const first = m.workerInstances[0];
+  first._fail();
+  assert.strictEqual(await p1, null);
+  assert.strictEqual(first.terminated, true);
+
+  const p2 = m.doSearch("q2", 1, 10, null);
+  assert.strictEqual(m.workerInstances.length, 2, "새 워커를 만든다");
+  const second = m.workerInstances[1];
+  assert.deepStrictEqual(second.posts.map((x) => x.type), ["init", "search"]);
+  second._emit({ type: "results", searchId: second.posts[1].searchId, total: 1, results: [] });
+  assert.strictEqual((await p2).total, 1);
+  assert.strictEqual(first.posts.length, 2, "죽은 워커에는 더 보내지 않는다");
+});
+
+test("ensureSearchWorker: 워커가 `error` 이벤트를 내면 늦은 전례일을 기다리던 쪽도 null로 깨운다", async () => {
+  const m = loadWorkerBlock();
+  const p = m.doSearch("q", 1, 10, null);
+  const w = m.workerInstances[0];
+  w._emit({ type: "results", searchId: 1, total: 0, results: [], lectionaryPending: true });
+  await p;
+  const late = m.nextLectionary(1, Infinity);
+  w._fail();
+  assert.strictEqual(await late, null);
+});
+
+test("postLectNames: 성탄 평일 이름은 실패한 워커 대신 만든 새 워커에도 init 바로 뒤에 다시 보낸다(ADR-044 §3)", async () => {
+  const m = loadWorkerBlock();
+  m.postLectNames([["advent-1-mon-t1-s1", "성탄 1주 화요일"]]);
+  const first = m.workerInstances[0];
+  assert.deepStrictEqual(first.posts.map((x) => x.type), ["init", "lect-names"]);
+  const p = m.doSearch("성탄 1주 화요일", 1, 10, null);
+  first._fail();
+  await p;
+  m.doSearch("성탄 1주 화요일", 1, 10, null);
+  const second = m.workerInstances[1];
+  assert.deepStrictEqual(second.posts.map((x) => x.type), ["init", "lect-names", "search"]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(second.posts[1].names)), [["advent-1-mon-t1-s1", "성탄 1주 화요일"]]);
 });
 
 // ── HISTORY_CONTROLLER loader ────────────────────────────────────────────────

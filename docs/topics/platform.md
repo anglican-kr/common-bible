@@ -39,13 +39,14 @@
 - **구글 애널리틱스 측정 ID는 `G-2Q4SRGVNQN`이다** (2026-11-23). 애널리틱스 관리 화면의 웹 스트림 「공동번역성서」(`https://bible.anglican.kr`, 스트림 ID 14348950825)의 것이다. `index.html`의 태그 주소와 `js/gtag-init.js`의 `config` 두 곳에 같은 값을 적는다. 2026-05-05부터 이 값으로 되돌린 판을 운영에 낼 때까지는 두 곳이 `G-CWVVPW11TE`여서 이 스트림에 데이터가 오지 않았다(원장 `docs/changes/2026-11-23-analytics-measurement-id.md`).
 - **이 측정 ID의 속성은 구글 시그널이 켜져 있다** (사용자 결정 2026-11-24). 구글 태그가 연령대, 성별, 관심 분야 보고서를 위해 `analytics.google.com`, `stats.g.doubleclick.net`, `www.google.co.kr`로도 요청을 보내고, CSP가 이 주소들을 허용하며 `privacy.html`이 그 사실을 밝힌다. `js/gtag-init.js`에서 시그널을 끄거나 측정 ID를 바꾸면 CSP와 `privacy.html`을 함께 맞춘다(`architecture.md` 「보안 모델」의 CSP 줄, 원장 `docs/changes/2026-11-24-csp-google-signals.md`).
 - **방문 기록(구글 애널리틱스)**. 앱이 화면마다 방문을 1건 보낸다.
-  - 화면을 다 그리고 문서 제목을 정한 뒤, 브라우저가 한가할 때 보낸다(`routing.js`의 `trackPageView`). 제목은 그 화면의 문서 제목이고 주소는 그때의 주소 전체다. `route()`의 모든 갈래와 실패 화면이 호출하므로 첫 화면, 링크로 옮긴 화면, 뒤로 가기와 앞으로 가기, 실패 화면이 모두 1건이다. 화면을 그리며 주소를 고치는 경우(절 범위를 장 끝으로 자르기, 트랙 적기, 검색의 구절 바로 열기)도 고친 주소로 1건이다.
+  - 화면을 다 그리고 문서 제목을 정한 뒤, 브라우저가 한가할 때 보낸다(`routing.js`의 `trackPageView`). 제목은 그 화면의 문서 제목이고 주소는 그때의 주소 전체다. 둘 다 화면을 다 그린 때 읽어 두므로, 보내기 전에 다음 화면으로 옮겨도 앞 화면의 방문은 앞 화면의 것이다(2026-12-02, known-issues §76). `route()`의 모든 갈래와 실패 화면이 호출하므로 첫 화면, 링크로 옮긴 화면, 뒤로 가기와 앞으로 가기, 실패 화면이 모두 1건이다. 화면을 그리며 주소를 고치는 경우(절 범위를 장 끝으로 자르기, 트랙 적기, 검색의 구절 바로 열기)도 고친 주소로 1건이다.
   - 구글 태그는 첫 화면을 스스로 보내지 않는다(`gtag-init.js`의 `send_page_view: false`). 기본값대로 두면 화면을 그리기 전의 제목(「공동번역성서」)과 처음 연 주소로 1건을 더 보낸다.
   - 주소가 바뀔 때 태그가 저절로 보내는 기록(애널리틱스 관리 화면의 Page changes based on browser history events)은 위 측정 ID의 스트림에서 꺼 두었다(pitfalls §43). 그래서 화면을 옮기지 않고 주소만 바꾸는 일(캘린더 목록이 스크롤이 멈출 때 적는 위치)은 방문을 보내지 않고, 캘린더 목록도 평범한 `history.replaceState`를 쓴다. 이 설정을 다시 켜거나 설정이 켜진 스트림으로 측정 ID를 바꾸면 화면을 옮길 때마다 1건, 목록의 스크롤이 멈출 때마다 1건이 더 기록된다.
   - 세례명 줄과 축성일 화면의 주소와 제목은 ADR-041 §8을 따른다.
   - 테스트: 유닛(`gtag-init.test.js`. 첫 화면 설정과 두 곳의 측정 ID가 같은지), e2e(`test_navigation.py`의 방문 기록. 구글 태그 대신 흉내를 실어, 링크와 뒤로 가기와 `route()`의 갈래마다 처음 연 화면에서 앱이 보내는 것을 센다).
   - e2e는 구글 애널리틱스로 요청을 보내지 않는다(2026-11-24). e2e가 띄우는 Chromium이 구글 태그와 그 요청이 가는 주소의 이름을 풀지 못해(`tests/e2e/conftest.py`의 `ANALYTICS_HOSTS`), 화면의 태그 요청이 바로 실패하고 앱은 `gtag-init.js`의 대기열(`dataLayer`)에만 쌓는다. 환경 변수나 브라우저를 띄우는 인자로 프록시를 정한 기기에서도 그 주소들은 프록시를 거치지 않아 같은 자리에서 실패한다. e2e는 시작할 때 이 차단이 듣는지 한 번 확인하고, 듣지 않는 기기(운영체제의 프록시 설정 등)에서는 멈춘다. 막는 주소는 `index.html`의 CSP가 허용한 구글 주소를 와일드카드까지 모두 덮어야 한다. CSP에 구글 주소를 더하면 그 목록에도 더한다(`test_analytics_guard.py`가 견준다). 릴리스 전의 CSP 점검(`tools/csp`)은 정책을 실제 요청으로 확인하는 도구라 구글에 진짜 요청을 보낸다.
 - **모노레포 4분할** (2026-05-11, ADR-020). 앱, 데이터, 오디오, 서버의 네 저장소로 나눴다. data는 본 저장소의 `data/`에 서브모듈로 붙고, audio는 data 안에 다시 서브모듈로 붙는다(nested). server는 따로 clone한다.
+- **`books.json`은 미리 받기와 `pre-fetch.js`가 한 요청으로 받는다**(2026-12-02, ADR-007 §5). `index.html`의 미리 받기 링크(`<link rel="preload" as="fetch">`)에는 `crossorigin`이 없고, `pre-fetch.js`의 `fetch()`는 no-cors와 자격 증명 `include`로 같은 요청을 보낸다. 둘이 다르면 WebKit과 Chromium이 파일을 한 번 더 받는다(known-issues §13.5 해소). 같은 출처의 no-cors 응답은 그대로 읽힌다.
 
 ## 결정
 
@@ -149,7 +150,6 @@ index.html은 모듈(`<script type="module">`)을 적힌 순서대로 실행한�
   - **고치는 법**: 서비스 워커 전용 설정(`include: ["sw.js"]`, WebWorker lib)을 두어 `npm run typecheck`에 한 줄을 더하고, `self`와 리스너 이벤트의 타입을 JSDoc으로 적는다. 서비스 워커는 캐시와 업데이트의 중심이므로, known-issues §6의 실기기 오프라인 확인과 함께 본다.
 - **known-issues §12.4** **pitfalls §31(영어 뒤 조사 붙여 쓰기) 전에 쓴 문서에 띄어 쓴 곳이 많다**(문서). #354는 그 PR에서 쓰거나 고친 줄만 고쳤다. 머지된 원장은 고칠 수 없으므로, 나머지(정리 층 문서와 코드 주석)를 따로 한꺼번에 정리할지 정한다.
 - **known-issues §12.5** **`architecture.md` §4.3 아래쪽 그림**(상태 머신, 전송, 저장 상자)의 테두리가 한글 폭 때문에 어긋나 있다. 내용은 맞다. 오래된 일이다.
-- **known-issues §13.5** **WebKit이 `books.json`을 두 번 받는다**(main부터). `index.html`의 `<link rel="preload" … as="fetch" crossorigin>`으로 미리 받은 것을 `pre-fetch.js`의 `fetch()`가 쓰지 못해, 「preloaded but not used」 경고가 난다. **고치는 법**: preload 링크의 요청 방식(credentials 등)을 `fetch()`와 맞추거나, 둘 중 하나만 둔다. WebKit과 Chromium 둘 다에서 요청 수로 확인한다.
 
 ### known-issues §30 — `coding-pitfalls.md`와 주제 문서의 긴 사례 고쳐 쓰기 (2026-10-24)
 
@@ -193,6 +193,8 @@ index.html은 모듈(`<script type="module">`)을 적힌 순서대로 실행한�
 - **고치는 법**: 열려 있는 PR #649, #650, #651이 건수를 더 바꾸므로, 그 PR들이 머지된 뒤 한꺼번에 다시 센다. 세는 방법은 `tests/README.md` 머리에 있다(파일마다 `node --test <파일>`과 `pytest <파일> --collect-only -q`).
 
 ### known-issues §76 — 화면을 빠르게 연달아 옮기면 앞 화면의 방문이 뒤 화면의 제목과 주소로 기록된다 (2026-11-24)
+
+> **해소됨 (2026-12-02).** `trackPageView`가 불릴 때 제목, 주소, 경로(`page_title`, `page_location`, `page_path`)를 읽어 두고, 한가할 때 그 값을 보낸다. 보내는 때와 건수는 그대로다(건수는 known-issues §77). e2e `test_navigation.py`가 보내는 때를 1초로 늦추고 `/exod`에서 100ms 뒤 `/lev`로 옮겨, 두 건이 저마다의 제목과 주소인지 본다. 고친 내용은 원장 `docs/changes/2026-12-02-pageview-calendar-hometab.md`. 아래는 그때의 기록이다.
 
 앱은 화면을 그린 뒤 한가할 때 방문을 보낸다(`routing.js`의 `trackPageView`가 `requestIdleCallback`으로, 그것이 없는 브라우저에서는 200ms 뒤에 보낸다). 제목과 주소는 이 함수를 부를 때가 아니라 보낼 때 읽는다. 그래서 보내기 전에 다음 화면으로 옮기면, 앞 화면의 방문이 뒤 화면의 제목과 주소로 나간다. 건수는 맞고 어느 화면인지가 틀린다.
 

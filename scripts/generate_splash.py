@@ -9,6 +9,8 @@ Output:
 The splash images draw the launch screen's own cross (the inline SVG in index.html's #launch-screen) at the launch
 screen's size (the width in vmin and the aspect-ratio of css/style.css `#launch-screen svg`), centered. iOS shows the image
 until the page paints #launch-screen over it, so any difference shows as the cross jumping at the handoff (ADR-007).
+The splash images are saved as palette PNGs when they have at most 256 colours (they do: one background, one cross
+colour and its anti-aliased edge), which keeps every pixel and halves the files.
 """
 
 import io
@@ -57,7 +59,7 @@ SVG_PATH = ROOT / "assets" / "icons" / "skh-cross.svg"  # the maskable icon's cr
 SVG_NATURAL_W = 494  # px (from SVG width attribute)
 SVG_NATURAL_H = 671  # px (from SVG height attribute)
 
-# Bumped whenever the images change, so a phone that cached the old image (max-age one day) fetches the new one
+# Bumped whenever the pictures change, so a phone that cached the old image (max-age one day) fetches the new one
 SPLASH_VERSION = 2
 
 
@@ -82,8 +84,32 @@ def launch_svg() -> str:
     return m.group(1)
 
 
+def save_png(img: Image.Image, out_path: Path) -> str:
+    """Save img as a PNG at Pillow's smallest lossless setting, as a palette PNG when it has at most 256 colours.
+    The palette holds exactly the image's colours, and the result is decoded back and compared, so a palette that
+    would change a pixel is never written: the image is then saved in its own mode (RGB or RGBA). Returns the mode
+    written and, for a fallback, why."""
+    opts = {"optimize": True, "compress_level": 9}
+    colors = img.getcolors(256)
+    if colors is None:
+        img.save(out_path, "PNG", **opts)
+        return f"{img.mode} (more than 256 colours)"
+    if img.mode == "RGB":
+        # Median cut with as many boxes as colours keeps each colour exactly. Mapping to a palette of the image's
+        # own colours (quantize(palette=...)) does not: Pillow looks colours up at reduced precision
+        p_img = img.convert("P", palette=Image.Palette.ADAPTIVE, colors=len(colors))
+    else:
+        # Median cut does not take alpha. Octree may merge colours; the check below then keeps the image as it is
+        p_img = img.quantize(colors=len(colors), method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    if p_img.convert(img.mode).tobytes() != img.tobytes():
+        img.save(out_path, "PNG", **opts)
+        return f"{img.mode} (the palette would change pixels)"
+    p_img.save(out_path, "PNG", **opts)
+    return f"P, {len(colors)} colours"
+
+
 def make_splash(px_w: int, px_h: int, css_w: int, css_h: int, dpr: int, bg: tuple,
-                svg: str, box: tuple[float, float], out_path: Path) -> None:
+                svg: str, box: tuple[float, float], out_path: Path) -> str:
     # The launch screen's box (launch_box) in device pixels, centered on the screen. The viewBox is fit
     # inside it and centered (preserveAspectRatio's default, xMidYMid meet). Drawn at the whole box, not the viewBox
     # alone: the cross reaches a little past the viewBox's sides, and the page paints that part inside the box.
@@ -104,7 +130,7 @@ def make_splash(px_w: int, px_h: int, css_w: int, css_h: int, dpr: int, bg: tupl
     y = (px_h - cross_h) // 2
 
     bg_img.paste(cross_img, (x, y), cross_img)
-    bg_img.save(out_path, "PNG", optimize=True)
+    return save_png(bg_img, out_path)
 
 
 def generate_html_tags() -> str:
@@ -163,9 +189,9 @@ def main():
     for px_w, px_h, css_w, css_h, dpr, label in DEVICES:
         for scheme, bg in themes:
             out_path = out_dir / f"{scheme}-{label}.png"
-            make_splash(px_w, px_h, css_w, css_h, dpr, bg, svg, box, out_path)
+            mode = make_splash(px_w, px_h, css_w, css_h, dpr, bg, svg, box, out_path)
             done += 1
-            print(f"[{done:>2}/{total}] {out_path.name}  ({px_w}×{px_h})")
+            print(f"[{done:>2}/{total}] {out_path.name}  ({px_w}×{px_h}, {mode})")
 
     maskable_path = Path(__file__).parent.parent / "assets" / "icons" / "icon-512-maskable.png"
     make_maskable_icon(svg_src, maskable_path)

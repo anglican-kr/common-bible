@@ -170,7 +170,7 @@ robots.txt              ← sitemap.xml은 데이터 배포가 만들어 데이�
 version.json            ← 앱 버전 (release.py로 관리)
 tsconfig.json           ← TypeScript 설정 (--noEmit · checkJs — js/ 전체 기본 검사, ADR-012)
 tsconfig.worker.json    ← Web Worker 전용 tsconfig
-package.json            ← devDependency는 typescript 하나 — npm run typecheck · npm test
+package.json            ← devDependency는 typescript(npm run typecheck)와 배포 사본의 주석 제거용 terser, acorn(버전 고정)
 DESIGN.md               ← 디자인 시스템 (토큰 · 컴포넌트 · 접근성)
 js/
   app.js                ← 부트스트랩 · 서비스 워커 등록 · 접근성 키보드 · 탭 복귀 처리
@@ -209,6 +209,7 @@ scripts/
   lock_merged_ledgers.sh ← 머지된 변경 원장을 로컬에서 읽기 전용으로
   pr_body.sh            ← 변경 원장에서 PR 본문 생성 (frontmatter 제외)
   docs_facts_snapshot.py ← 문서의 사실 토큰과 옮긴 줄을 리비전 간 비교
+  strip_deploy.mjs      ← 배포 사본의 JS · CSS에서 주석과 공백 빼기 (서버 build-deploy.sh가 실행, ADR-001)
 tests/
   unit/                 ← 클라이언트 JS 유닛 테스트 (Node --test, ADR-013)
   e2e/                  ← 브라우저 E2E 테스트 (로컬 전용)

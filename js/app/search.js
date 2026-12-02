@@ -68,10 +68,39 @@ let lateLectionary = null;
 /** @type {Array<(msg: any) => void>} */
 let lectionaryWaiters = [];
 
+// The last `lect-names` message (`postLectNames`), sent again to a worker made after the old one failed.
+/** @type {{ type: "lect-names", names: Array<[string, string]> } | null} */
+let lectNamesMsg = null;
+
+/**
+ * Ends the search in progress as failed (its callback gets null) and wakes the callers waiting for its late
+ * `lectionary` message with null.
+ */
+function failPendingSearch() {
+  if (pendingSearchCb) {
+    const cb = pendingSearchCb;
+    pendingSearchCb = null;
+    cb(null);
+  }
+  const waiters = lectionaryWaiters;
+  lectionaryWaiters = [];
+  for (const wake of waiters) wake(null);
+}
+
 function ensureSearchWorker() {
   if (searchWorker) return searchWorker;
-  searchWorker = new Worker("/js/search-worker.js");
-  searchWorker.addEventListener("message", (ev) => {
+  const worker = new Worker("/js/search-worker.js");
+  searchWorker = worker;
+  // The worker's script did not load (a 404, offline without the service worker) or the worker threw outside its
+  // message handler: it will not answer, so the search in progress fails (ADR-048 §6) instead of waiting forever at
+  // 「검색 중…」. The next search makes a new worker, which fetches the script again (known-issues §67).
+  worker.addEventListener("error", () => {
+    if (searchWorker !== worker) return;
+    worker.terminate();
+    searchWorker = null;
+    failPendingSearch();
+  });
+  worker.addEventListener("message", (ev) => {
     const msg = ev.data;
     if (msg.type === "partial-results" && msg.searchId === activeSearchId) {
       if (partialResultsCb) partialResultsCb(msg);
@@ -83,8 +112,9 @@ function ensureSearchWorker() {
       for (const wake of waiters) wake(msg);
     }
     if (msg.type === "results" || msg.type === "error") {
-      // Worker init/load failures may emit error without searchId in some browsers.
-      // Treat those as terminal for the current pending search to avoid stuck UI.
+      // A failed search's error carries its searchId, so a late error of an older search is dropped (known-issues §68).
+      // The worker sends every error with a searchId. One without (an older worker script, which numbered none) is
+      // taken for the search in progress, which would wait forever otherwise.
       const isCurrentSearch =
         msg.searchId == null ? msg.type === "error" : msg.searchId === activeSearchId;
       if (pendingSearchCb && isCurrentSearch) {
@@ -94,7 +124,7 @@ function ensureSearchWorker() {
       }
     }
   });
-  searchWorker.postMessage({
+  worker.postMessage({
     type: "init",
     metaUrl: `${DATA_DIR}/search-meta.json`,
     chunks: [
@@ -108,7 +138,19 @@ function ensureSearchWorker() {
     // 지역 축일(ADR-044 §3)을 찾는 본당 표. 전례독서 색인과 함께 받는다
     localUrl: `${DATA_DIR}/lectionary/local-observances.json`,
   });
-  return searchWorker;
+  if (lectNamesMsg) worker.postMessage(lectNamesMsg);
+  return worker;
+}
+
+/**
+ * Sends this liturgical year's names of the Christmas weekdays to the worker (ADR-044 §3), and keeps them for a worker
+ * made anew (`ensureSearchWorker`).
+ * @param {Array<[string, string]>} names
+ */
+function postLectNames(names) {
+  const worker = ensureSearchWorker();
+  lectNamesMsg = { type: "lect-names", names };
+  worker.postMessage(lectNamesMsg);
 }
 
 /**
@@ -1751,7 +1793,7 @@ async function sendChristmasNames(mod, today) {
   const names = await mod.findChristmasNames(today);
   // 날이 바뀌는 무렵에 어제의 계산이 늦게 끝나면 오늘 보낸 이름을 덮지 않는다
   if (_christmasNamesDay && _christmasNamesDay > today) return;
-  ensureSearchWorker().postMessage({ type: "lect-names", names: [...names] });
+  postLectNames([...names]);
   _christmasNamesDay = today;
 }
 
@@ -2400,10 +2442,11 @@ function focusRebuiltInpageBar(view, seq) {
   if (input instanceof HTMLElement) input.focus(want.options);
 }
 
+// ── BEGIN FOCUS_FALLBACK ──
 /**
  * Focus the mobile in-page bar's funnel, or the tab bar's home tab when the funnel can't take focus (missing, hidden),
  * so focus doesn't fall to <body> (ADR-048 §4, WCAG 2.4.3). Best effort: if the home tab can't take it either, focus
- * stays where it was.
+ * stays where it was. The home tab comes from tabbar.js (`tabBarHome`), which owns the tab bar's markup.
  * @param {Element | null} funnel @param {FocusOptions & { focusVisible?: boolean }} options
  * @returns {HTMLElement | null} the funnel or the home tab, whichever took focus
  */
@@ -2412,11 +2455,12 @@ function focusFunnelOrHome(funnel, options) {
     funnel.focus(options);
     if (document.activeElement === funnel) return funnel;
   }
-  const home = document.querySelector('#tab-bar [data-tab="home"]');
-  if (!(home instanceof HTMLElement)) return null;
+  const home = window.tabBarHome?.() ?? null;
+  if (!home) return null;
   home.focus(options);
   return document.activeElement === home ? home : null;
 }
+// ── END FOCUS_FALLBACK ──
 
 // ── Book pills under the search field (ADR-049) ──
 // The chosen books show as a row of pills right under the search field: under the mobile in-page bar, at the top of

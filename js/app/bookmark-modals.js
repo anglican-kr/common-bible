@@ -462,12 +462,32 @@ function _showSaveModal(mode, bookId, chapter, verseSpec, existing) {
   labelField.appendChild(labelInput);
 
   const noteField = el("div", { className: "bm-form-field" });
-  noteField.appendChild(el("label", { className: "bm-form-label", for: "bm-note-input" }, "메모 (선택)"));
-  const noteInput = el("textarea", {
+  // 64자까지(BOOKMARK_NOTE_MAX, known-issues §40). A note saved before the limit, or synced from a device without it,
+  // can be longer: it opens in full and saves as it is. Its own length is the field's `maxlength` then — at 64 the
+  // browser took nothing in while the value stood over the limit, so replacing a character deleted it and typed
+  // nothing (PR #765 review). The note can be corrected but not grow past what it was. The counter shows the real length ("120/64"), tied to the field as its description, not a live region: a count
+  // read out on every keystroke is noise. It sits on the label's row, not under the field: the dialog is already taller
+  // than a phone held sideways, and a line under the field pushed its title further off the screen.
+  const noteInput = /** @type {HTMLTextAreaElement} */ (el("textarea", {
     id: "bm-note-input",
     className: "bm-form-textarea",
     placeholder: "메모를 입력하세요",
-  }, existing ? existing.note || "" : "");
+    maxlength: String(Math.max(BOOKMARK_NOTE_MAX, existing?.note?.length ?? 0)),
+    "aria-describedby": "bm-note-count",
+  }, existing ? existing.note || "" : ""));
+  const noteCountShown = el("span", { "aria-hidden": "true" });
+  const noteCountSpoken = el("span", { className: "sr-only" });
+  const noteCount = el("p", { id: "bm-note-count", className: "bm-form-count" }, noteCountShown, noteCountSpoken);
+  const showNoteCount = () => {
+    const n = noteInput.value.length;
+    noteCountShown.textContent = `${n}/${BOOKMARK_NOTE_MAX}`;
+    noteCountSpoken.textContent = `${BOOKMARK_NOTE_MAX}자 중 ${n}자`;
+  };
+  showNoteCount();
+  noteInput.addEventListener("input", showNoteCount);
+  const noteHead = el("div", { className: "bm-form-label-row" },
+    el("label", { className: "bm-form-label", for: "bm-note-input" }, "메모 (선택)"), noteCount);
+  noteField.appendChild(noteHead);
   noteField.appendChild(noteInput);
 
   const folderField = el("div", { className: "bm-form-field" });
@@ -660,6 +680,31 @@ function openMergeDialog(candidates, incomingSpec, mode, fallbackContext = null)
 // (window.syncStoreV2.fitsStorage), which the test loads beside this block.
 // Structural only — the envelope, not the items (bookmark.test.js pins `{ bookmarks: [{}] }` → true),
 // so the predicate promises `unknown[]`; openImportModal is where the items are taken as nodes.
+// 북마크 메모는 64자까지다(사용자 결정 2026-12-02, known-issues §40). The unit is the one the browser's `maxlength` counts
+// — UTF-16 code units, JS `.length` — so an emoji outside the BMP counts 2. The 메모 field takes no more than this
+// (bookmark-modals.js _showSaveModal), and an import shortens a longer note to it (_sanitizeImportItems). A note already
+// on the device or arriving by sync is left as it is (사용자 결정 2026-12-02).
+const BOOKMARK_NOTE_MAX = 64;
+
+/**
+ * A note cut to BOOKMARK_NOTE_MAX code units, never splitting a surrogate pair: when the last unit kept would be the
+ * high half of a pair, the cut falls one unit earlier.
+ * @param {string} note @returns {string}
+ */
+function _clampNote(note) {
+  if (note.length <= BOOKMARK_NOTE_MAX) return note;
+  const last = note.charCodeAt(BOOKMARK_NOTE_MAX - 1);
+  return note.slice(0, last >= 0xd800 && last <= 0xdbff ? BOOKMARK_NOTE_MAX - 1 : BOOKMARK_NOTE_MAX);
+}
+
+// What the import dialog says when notes were shortened, beside the count of items left out (ADR-040). It shows before
+// 병합 or 덮어쓰기 is picked, and 병합 keeps this device's copy of an id it already has — nothing of that note is taken
+// in, so the sentence counts the file's notes and says what happens to the ones that come in (PR #765 review).
+/** @param {number} count @returns {string} */
+function _importShortenedNotice(count) {
+  return `파일에 ${BOOKMARK_NOTE_MAX}자가 넘는 메모가 ${count}개 있어, 가져오는 메모는 앞의 ${BOOKMARK_NOTE_MAX}자만 씁니다.`;
+}
+
 /** @param {unknown} data @returns {data is { bookmarks: unknown[] }} */
 function _validateImportData(data) {
   if (!data || typeof data !== "object") return false;
@@ -841,12 +886,15 @@ const IMPORT_MAX_FOLDER_DEPTH = 64;
  *   reused for the other kind (bookmark ↔ folder) is left out: the sync store merges record by record, last write
  *   wins, so a later edit of the old kind on another device brought it back with this item's children hidden under
  *   a bookmark on every device (PR #359 review).
- * @returns {{ nodes: BookmarkTreeNode[], skipped: number }}  `skipped` counts every node left out
+ * @returns {{ nodes: BookmarkTreeNode[], skipped: number, shortened: number }}  `skipped` counts every node left out,
+ *   `shortened` the kept bookmarks whose note was cut to BOOKMARK_NOTE_MAX (the bookmark itself comes in — 사용자 결정
+ *   2026-12-02). A shortened bookmark is a copy: the file's object is left as it was.
  */
 function _sanitizeImportItems(items, chapterCountOf, existingTypeOf = () => null) {
   /** @type {Set<string>} */
   const seen = new Set();
   let skipped = 0;
+  let shortened = 0;
   /** @param {unknown[]} list @param {number} depth @returns {BookmarkTreeNode[]} */
   function walk(list, depth) {
     /** @type {BookmarkTreeNode[]} */
@@ -861,14 +909,20 @@ function _sanitizeImportItems(items, chapterCountOf, existingTypeOf = () => null
         out.push({ ...x, children: walk(x.children, depth + 1) });
       } else if (_isWellFormedBookmark(x, chapterCountOf)) {
         seen.add(id);
-        out.push(x);
+        if (typeof x.note === "string" && x.note.length > BOOKMARK_NOTE_MAX) {
+          shortened += 1;
+          out.push({ ...x, note: _clampNote(x.note) });
+        } else {
+          out.push(x);
+        }
       } else {
         skipped += _nodeCount(x);
       }
     }
     return out;
   }
-  return { nodes: walk(items, 1), skipped };
+  const nodes = walk(items, 1);
+  return { nodes, skipped, shortened };
 }
 
 /**
@@ -1009,8 +1063,9 @@ function openImportFilePicker() {
 /**
  * @param {BookmarkTreeNode[]} items  the well-formed items (_sanitizeImportItems)
  * @param {number} skipped  items left out — said before 병합 · 덮어쓰기 so nobody takes a partial import for a whole one
+ * @param {number} [shortened]  notes cut to BOOKMARK_NOTE_MAX — said the same way, so a shortened note is no surprise
  */
-function openImportModal(items, skipped) {
+function openImportModal(items, skipped, shortened = 0) {
   const bmCount = _countBookmarks(items);
   clearNode($bmImportBody);
   $bmImportBody.appendChild(
@@ -1018,6 +1073,9 @@ function openImportModal(items, skipped) {
   );
   if (skipped > 0) {
     $bmImportBody.appendChild(el("p", {}, `올바르지 않은 항목 ${skipped}개는 빼고 가져옵니다.`));
+  }
+  if (shortened > 0) {
+    $bmImportBody.appendChild(el("p", {}, _importShortenedNotice(shortened)));
   }
 
   importOverlay.open();
@@ -1098,7 +1156,7 @@ $bmImportInput.addEventListener("change", () => {
       _walkBookmarks(loadBookmarks(), (item) => { existingTypes.set(item.id, item.type); });
     } catch (_) { /* nothing to compare */ }
     const chapterCounts = new Map(books.map((b) => [b.id, b.chapter_count]));
-    const { nodes, skipped } = _sanitizeImportItems(
+    const { nodes, skipped, shortened } = _sanitizeImportItems(
       data.bookmarks,
       (id) => chapterCounts.get(id) ?? null,
       (id) => existingTypes.get(id) ?? null,
@@ -1115,7 +1173,7 @@ $bmImportInput.addEventListener("change", () => {
       _importStopped("북마크를 가져오지 않았습니다. 목록이 너무 커서 저장할 수 없습니다.");
       return;
     }
-    openImportModal(nodes, skipped);
+    openImportModal(nodes, skipped, shortened);
   };
   reader.readAsText(file);
 });

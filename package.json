@@ -1,13 +1,15 @@
 {
   "name": "common-bible",
   "private": true,
-  "description": "공동번역성서 PWA — 타입 체크 및 유닛 테스트용 devDependency만 관리. 런타임 의존성 없음(ADR-001, ADR-012).",
+  "description": "공동번역성서 PWA — 타입 검사(typescript)와 배포 사본의 주석 제거(terser, acorn — 버전 고정, scripts/strip_deploy.mjs)용 devDependency만 관리. 런타임 의존성 없음(ADR-001, ADR-012).",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "pretest": "bash scripts/lock_merged_ledgers.sh",
     "test": "node --test tests/unit/*.test.js"
   },
   "devDependencies": {
+    "acorn": "8.19.0",
+    "terser": "5.51.4",
     "typescript": "^7.0.2"
   }
 }

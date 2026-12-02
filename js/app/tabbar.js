@@ -7,6 +7,7 @@
 
 const $dock = document.getElementById("tab-dock");
 const $searchBtn = document.getElementById("tab-search");
+/** @type {HTMLElement | null} */
 const $home = document.querySelector('#tab-bar [data-tab="home"]');
 
 /** @type {Window & typeof globalThis & Record<string, any>} */
@@ -683,4 +684,8 @@ if (window.appHelpers.isDevHost(location.hostname)) {
 
 // route() (views) calls this on each navigation (facade, see cycle note).
 W.syncTabBarActive = syncTabBarActive;
+// The tab bar's home tab, for search.js's focus fallback (`focusFunnelOrHome`): the tab bar is the one place that knows
+// its markup. A facade, not an import: tabbar.js loads after search.js, and an import would run it before search.js
+// (and before the modules it reads when its listeners fire). Callers read it when they focus, never at load (pitfalls §16).
+W.tabBarHome = () => $home;
 export {};

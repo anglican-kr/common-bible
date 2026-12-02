@@ -147,7 +147,7 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 - **known-issues §13.1** 성서 화면의 잘못된 주소가 본문만 바꾸는 오류 한 줄이라 앞 화면의 머리, 장 선택, 오디오 바가 남던 것은 2026-11-07에 고쳤다. 받지 못한 자료와 머리말이 없는 책의 머리말까지 캘린더와 같은 전체 화면 실패로 보인다(ADR-024 §6, 원장 `docs/changes/2026-11-07-bible-route-failure.md`).
 - §13.2 · §13.3 · §13.4 → [topics/liturgical.md](topics/liturgical.md)
-- §13.5 → [topics/platform.md](topics/platform.md)
+- **known-issues §13.5** WebKit이 `books.json`을 두 번 받던 것은 2026-12-02에 고쳤다(해소). `index.html`의 미리 받기 링크에서 `crossorigin`을 빼고 `pre-fetch.js`의 `fetch()`를 no-cors와 자격 증명 `include`로 맞췄다. WebKit은 no-cors 요청끼리만, Chromium은 요청 방식과 자격 증명이 모두 같을 때 미리 받은 것을 쓴다. 자격 증명만 맞추면 WebKit은 그대로 두 번 받았다(원장 `docs/changes/2026-12-02-transfer-small-fixes.md`).
 
 ---
 
@@ -320,9 +320,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 40. 북마크 메모의 길이에 제한이 없다 (2026-10-31)
+## 40. 북마크 메모의 길이에 제한이 없다 (2026-10-31) — 해소 (2026-12-02)
 
-- §40 → [topics/bookmark.md](topics/bookmark.md)
+- §40 → [topics/bookmark.md](topics/bookmark.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -434,9 +434,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 59. 캘린더 목록의 뒤로 가기 e2e가 70일 뒤가 달의 첫날인 날 실패한다 (2026-11-23)
+## 59. 캘린더 목록의 뒤로 가기 e2e가 70일 뒤가 달의 첫날인 날 실패한다 (2026-11-23) — 해소 (2026-12-02)
 
-- §59 → [topics/liturgical.md](topics/liturgical.md)
+- §59 → [topics/liturgical.md](topics/liturgical.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -476,21 +476,21 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 66. 검색 워커가 받지 못한 자료를 새로 고칠 때까지 다시 받지 않는다 (2026-11-24)
+## 66. 검색 워커가 받지 못한 자료를 새로 고칠 때까지 다시 받지 않는다 (2026-11-24) — 해소 (2026-12-02)
 
-- §66 → [topics/search.md](topics/search.md)
-
----
-
-## 67. 검색 워커의 스크립트를 받지 못하면 「검색 중…」에서 끝없이 기다린다 (2026-11-24)
-
-- §67 → [topics/search.md](topics/search.md)
+- §66 → [topics/search.md](topics/search.md). 해소 기록은 그 절에 있다.
 
 ---
 
-## 68. 검색 워커의 오류에 검색 번호가 없어 앞선 검색의 오류가 새 검색을 실패로 끝낼 수 있다 (2026-11-24)
+## 67. 검색 워커의 스크립트를 받지 못하면 「검색 중…」에서 끝없이 기다린다 (2026-11-24) — 해소 (2026-12-02)
 
-- §68 → [topics/search.md](topics/search.md)
+- §67 → [topics/search.md](topics/search.md). 해소 기록은 그 절에 있다.
+
+---
+
+## 68. 검색 워커의 오류에 검색 번호가 없어 앞선 검색의 오류가 새 검색을 실패로 끝낼 수 있다 (2026-11-24) — 해소 (2026-12-02)
+
+- §68 → [topics/search.md](topics/search.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -536,9 +536,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 76. 화면을 빠르게 연달아 옮기면 앞 화면의 방문이 뒤 화면의 제목과 주소로 기록된다 (2026-11-24)
+## 76. 화면을 빠르게 연달아 옮기면 앞 화면의 방문이 뒤 화면의 제목과 주소로 기록된다 (2026-11-24) — 해소 (2026-12-02)
 
-- §76 → [topics/platform.md](topics/platform.md)
+- §76 → [topics/platform.md](topics/platform.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -548,9 +548,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 78. 캘린더 e2e가 고정해 쓰는 날짜(2026-12-15)에 돌리면 실패한다 (2026-11-24)
+## 78. 캘린더 e2e가 고정해 쓰는 날짜(2026-12-15)에 돌리면 실패한다 (2026-11-24) — 해소 (2026-12-02)
 
-- §78 → [topics/liturgical.md](topics/liturgical.md)
+- §78 → [topics/liturgical.md](topics/liturgical.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -578,9 +578,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 83. 작은 화면 달력이 열린 채 상단 바의 높이만 바뀌면 달력의 자리와 밀어 낸 길이를 다시 재지 않는다 (2026-11-28)
+## 83. 작은 화면 달력이 열린 채 상단 바의 높이만 바뀌면 달력의 자리와 밀어 낸 길이를 다시 재지 않는다 (2026-11-28) — 해소 (2026-12-02)
 
-- §83 → [topics/liturgical.md](topics/liturgical.md)
+- §83 → [topics/liturgical.md](topics/liturgical.md). 해소 기록은 그 절에 있다.
 
 ---
 
@@ -626,9 +626,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 91. 캘린더 e2e 다섯 건이 2026년 12월에 실패한다 (2026-12-01)
+## 91. 캘린더 e2e 다섯 건이 2026년 12월에 실패한다 (2026-12-01) — 해소 (2026-12-02)
 
-- §91 → [topics/liturgical.md](topics/liturgical.md)
+- §91 → [topics/liturgical.md](topics/liturgical.md). 해소 기록은 그 절에 있다.
 
 ---
 
