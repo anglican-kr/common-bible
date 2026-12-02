@@ -23,6 +23,7 @@ Covers:
       prologue, failure screens, search, bookmarks, settings, bookmark read, calendar list)
 """
 
+import datetime
 import re
 
 import pytest
@@ -355,6 +356,82 @@ def test_lectionary_tab_underline_keeps_sliding_when_the_row_is_drawn_again(mobi
     }""")
     # 탭 줄은 누른 지 0.5초가 지나서 다시 그렸고, 그 줄의 밑줄은 누른 때 시작한 움직임 그대로다
     assert slide and slide["now"] > 500 and slide["startedAfterPress"] < 200, slide
+
+
+def _tab_centre(page, key):
+    return page.eval_on_selector(f"#lect-tabs-slot .lect-tab[data-focus-key='tab:{key}']", CENTRE)
+
+
+def _assert_slides(trace, old, new):
+    """밑줄의 가운데가 old에서 new 쪽으로만, 건너뛰지 않고 그 사이를 지나 움직였다."""
+    assert abs(trace[0] - old) < 1 and abs(trace[-1] - new) < 1, (old, new, trace[0], trace[-1])
+    steps = [b - a for a, b in zip(trace, trace[1:])]
+    toward = 1 if new > old else -1
+    assert min(s * toward for s in steps) > -0.5, steps
+    assert max(abs(s) for s in steps) < abs(new - old) / 4, steps
+    assert len([x for x in trace if min(old, new) + 2 < x < max(old, new) - 2]) >= 20, trace
+
+
+@pytest.mark.parametrize(("hour", "tab", "before"), [
+    pytest.param(7, "morning", "evening", id="morning"),
+    pytest.param(12, "eucharist", "morning", id="eucharist"),
+    pytest.param(18, "evening", "eucharist", id="evening"),
+])
+def test_lectionary_opened_by_the_hour_slides_from_the_hour_before(mobile_context, hour, tab, before):
+    """캘린더 목록의 줄로 연 전례독서는 탭 줄의 밑줄이 앞 시간대의 탭에서 시각으로 고른 탭으로 천천히 온다. 아침기도는 전날 밤의 저녁기도에서,
+    감사성찬례는 아침기도에서, 저녁기도는 감사성찬례에서 온다(ADR-066 §4, 사용자 결정 2026-12-02). 전에는 고른 탭 아래에 바로 나타났다."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, hour))
+    page.goto(f"{BASE}/calendar/list/2026-11-26")
+    page.wait_for_selector(".cal-rows", timeout=20_000)
+    page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+    page.evaluate("document.documentElement.style.setProperty('--duration-slow', '1.2s')")   # 0.4초 → 프레임마다 보게
+    page.evaluate(TRACE_UNDERLINE, "#lect-tabs-slot")
+    page.locator('li[data-date="2026-11-26"] a.cal-row').click()
+    page.wait_for_selector(f"#lect-tabs-slot .lect-tab[data-focus-key='tab:{tab}'].is-active", timeout=20_000)
+    old, new = _tab_centre(page, before), _tab_centre(page, tab)
+    page.wait_for_timeout(1_800)
+    _assert_slides(page.evaluate("() => { window.__ulOn = false; return window.__ul; }"), old, new)
+
+
+@pytest.mark.parametrize(("query", "slides"), [
+    pytest.param("office=auto", True, id="by-the-hour"),
+    pytest.param("office=evening", False, id="tab-in-the-address"),
+])
+def test_lectionary_start_page_slides_after_the_launch_screen(mobile_context, query, slides):
+    """시작 화면 「전례독서」로 앱을 열면(`office=auto`) 시작 화면이 사라진 뒤에 밑줄이 앞 시간대의 탭에서 온다. 시작 화면이 덮고 있는 동안
+    움직이면 보이지 않는다. 주소에 탭이 적혀 있으면(새로 고침, 받은 링크) 움직이지 않는다(ADR-066 §4)."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 18))
+    # 문서를 받자마자 프레임마다 적는다. 밑줄의 가운데와 그때 시작 화면이 있었는가
+    page.add_init_script("""(() => {
+      window.__ul = []; window.__ulOn = true;
+      const loop = () => {
+        // 문서가 막 생긴 때는 html 요소가 아직 없을 수 있다
+        document.documentElement?.style.setProperty('--duration-slow', '1.2s');
+        const on = document.querySelector('#lect-tabs-slot .top-tab.is-active'), r = on && on.getBoundingClientRect();
+        if (r && r.width) {
+          const t = getComputedStyle(on, '::after').transform;
+          window.__ul.push([r.left + r.width / 2 + (t && t !== 'none' ? new DOMMatrixReadOnly(t).e : 0), !!document.getElementById('launch-screen')]);
+        }
+        if (window.__ulOn) requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    })()""")
+    page.goto(f"{BASE}/lectionary/2026-11-26?{query}")
+    page.wait_for_selector("#lect-tabs-slot .lect-tab[data-focus-key='tab:evening'].is-active", timeout=20_000)
+    page.wait_for_selector("#launch-screen", state="detached", timeout=10_000)
+    old, new = _tab_centre(page, "eucharist"), _tab_centre(page, "evening")
+    page.wait_for_timeout(1_800)
+    trace = page.evaluate("() => { window.__ulOn = false; return window.__ul; }")
+    under_launch = [x for x, launch in trace if launch]
+    after = [x for x, launch in trace if not launch]
+    assert under_launch and after, trace
+    if not slides:
+        assert all(abs(x - new) < 1 for x, _ in trace), trace
+        return
+    assert all(abs(x - old) < 1 for x in under_launch), under_launch   # 시작 화면이 덮는 동안은 앞 시간대의 탭 아래에 있다
+    _assert_slides([x for x, _ in trace], old, new)
 
 
 @pytest.mark.parametrize(("saved", "book_id", "expected"), [

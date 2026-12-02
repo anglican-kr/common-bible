@@ -80,6 +80,16 @@ let committedRite = false;
  * @type {{ path: string, seq: number | null } | null}
  */
 let topOnNextDraw = null;
+/**
+ * 시각으로 고른 화면을 처음 그릴 때 밑줄이 출발하는 탭, 곧 앞 시간대의 탭(ADR-066 §4). 라우트를 시작할 때 정하고 탭 줄을 그리면 비운다(`commitTabs`).
+ * @type {LectionaryTabKey | null}
+ */
+let openingFrom = null;
+// 앞 시간대(ADR-066 §4). 아침기도의 앞은 전날 밤의 저녁기도다
+/** @type {Record<LectionaryTabKey, LectionaryTabKey>} */
+const HOUR_BEFORE = { morning: "evening", eucharist: "morning", evening: "eucharist" };
+// 시작 화면이 사라지기를 기다리는 가장 긴 시간(ms). 사라지는 움직임은 2초이고 글꼴을 받은 뒤에 시작한다(settings-ui.js)
+const LAUNCH_WAIT_MS = 4000;
 // 이름은 views.js에 있다 — 이 모듈을 받지 못했을 때 라우터가 같은 제목으로 실패 화면을 그린다.
 const PAGE_TITLE = LITURGICAL_VIEWS.lectionary.title;
 // 성무일과 독서 표만 받지 못했을 때 그 탭에 적는 제목(ADR-060 §1). 「교회력 자료」, 「전례독서 자료」와 같은 틀이고, 부제와 다음 행동은 다른 실패
@@ -1747,7 +1757,31 @@ function commitTabs(tabs, underlineFrom) {
   }
   clearNode($tabs);
   $tabs.appendChild(nav);
-  slideTabUnderline(active, underlineFrom);
+  // 시각으로 고른 화면을 처음 그리면 밑줄이 앞 시간대의 탭에서 온다(ADR-066 §4)
+  const hourBefore = !underlineFrom && openingFrom ? nav.querySelector(`.lect-tab[data-focus-key="tab:${openingFrom}"]`) : null;
+  openingFrom = null;
+  if (hourBefore) slideOpening(active, tabUnderlineSpot(nav, hourBefore));
+  else slideTabUnderline(active, underlineFrom);
+}
+
+/**
+ * 시각으로 고른 전례독서를 열 때 밑줄이 앞 시간대의 탭에서 천천히 온다(ADR-066 §4). 시작 화면이 덮고 있으면(시작 화면 「전례독서」로 앱을 열 때)
+ * 그것이 사라진 뒤에 움직인다. 시작 화면은 사라지는 움직임이 끝나면 빠진다(settings-ui.js). 그 끝을 알 수 없을 때를 위해 `LAUNCH_WAIT_MS` 뒤에는
+ * 그냥 움직인다.
+ * @param {HTMLElement | null} tab @param {import("../types.js").TabUnderlineSpot | null} from
+ */
+function slideOpening(tab, from) {
+  const anim = slideTabUnderline(tab, from, true);
+  const launch = document.getElementById("launch-screen");
+  if (!anim || !launch) return;
+  anim.pause();
+  const play = () => {
+    if (anim.playState === "paused") anim.play();
+  };
+  launch.addEventListener("animationend", (e) => {
+    if (e.target === launch) play();
+  });
+  setTimeout(play, LAUNCH_WAIT_MS);
 }
 
 /**
@@ -3022,6 +3056,7 @@ async function renderLectionaryView(parsed) {
   const entrySeq = typeof routeSeq === "function" ? routeSeq() : null;
   const isStale = () => entrySeq !== null && typeof routeSeq === "function" && routeSeq() !== entrySeq;
 
+  openingFrom = null;
   if (parsed.slug != null) return openNextReading(parsed.slug, isStale, parsed.from ?? null);
   const date = parsed.date || todayKey(new Date());
   if (!parseDate(date)) return pickAnotherDate("잘못된 날짜입니다");
@@ -3031,6 +3066,8 @@ async function renderLectionaryView(parsed) {
   // 탭(ADR-060 §1). 주소에 `office`가 없으면 감사성찬례다. `office=auto`면 기기의 시각으로 고르고(ADR-066), 아래에서 주소를 그 탭의 주소로
   // 고쳐 쓴다
   const office = parsed.byTime ? officeTabAt(new Date().getHours()) : parsed.office ?? null;
+  // 캘린더나 시작 화면에서 열면 탭 줄이 아직 없다. 그 줄의 밑줄은 앞 시간대의 탭에서 온다(ADR-066 §4). 탭 줄이 있으면 누른 탭처럼 앞 탭에서 온다
+  if (parsed.byTime && !$tabs.querySelector(".lect-tab")) openingFrom = HOUR_BEFORE[office ?? "eucharist"];
   markTab(office ?? "eucharist");
   // 형식(ADR-059 §1). 주소가 정하고, 설정을 따라 연 기록은 설정이 바뀌었으면 새 설정을 따른다(`officeBodyOf`). 시각으로 고른 성무일과 탭은
   // 설정의 형식이다(탭 링크와 같다)

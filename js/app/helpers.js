@@ -743,7 +743,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   // row and every lectionary commit rebuilds the lectionary row.
 
   /** The slide each tab is playing, so a row rebuilt mid-slide plays the rest of it (`slideTabUnderline`). */
-  /** @type {WeakMap<Element, { dx: number, s: number, anim: Animation }>} */
+  /** @type {WeakMap<Element, { dx: number, s: number, opening: boolean, anim: Animation }>} */
   const underlineSlides = new WeakMap();
 
   /** @param {Element} tab */
@@ -752,18 +752,31 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
+   * A time token of style.css in ms (`--duration-base: 0.25s`). `fallback` when it is missing or not a time.
+   * @param {CSSStyleDeclaration} root @param {string} name @param {number} fallback
+   */
+  function durationToken(root, name, fallback) {
+    const v = root.getPropertyValue(name).trim();
+    const ms = parseFloat(v) * (v.endsWith("ms") ? 1 : 1000);
+    return ms >= 0 ? ms : fallback;
+  }
+
+  /**
    * Where the row's underline is drawn now, to slide the next one from. Null without an active tab or when the row is
-   * not laid out (the book sheet's row before the sheet opens).
+   * not laid out (the book sheet's row before the sheet opens). With `under`, where it would rest under that tab of the
+   * row instead — the lectionary opens with the underline under the tab of the hour before (ADR-066 §4).
    * @param {ParentNode | null | undefined} row
+   * @param {Element | null} [under]
    * @returns {TabUnderlineSpot | null}
    */
-  function tabUnderlineSpot(row) {
-    const tab = row ? row.querySelector(".top-tab.is-active") : null;
+  function tabUnderlineSpot(row, under = null) {
+    const tab = under ?? (row ? row.querySelector(".top-tab.is-active") : null);
     if (!(tab instanceof HTMLElement)) return null;
     const r = tab.getBoundingClientRect();
     if (!r.width) return null;
     // Mid-slide the running animation shifts and stretches the underline; its computed transform says by how much
-    // (translateX(dx) scaleX(s) about the centre is matrix(s, 0, 0, 1, dx, 0)).
+    // (translateX(dx) scaleX(s) about the centre is matrix(s, 0, 0, 1, dx, 0)). A tab that is not active has no underline
+    // and no transform, so the spot is its resting place.
     const t = getComputedStyle(tab, "::after").transform;
     const m = t && t !== "none" ? new DOMMatrixReadOnly(t) : null;
     const run = underlineSlides.get(tab);
@@ -773,7 +786,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       index: tabIndex(tab),
       x: r.left + r.width / 2 + (m ? m.e : 0),
       w: r.width * (m ? m.a : 1),
-      run: run && typeof time === "number" ? { dx: run.dx, s: run.s, t: time } : null,
+      run: run && typeof time === "number" ? { dx: run.dx, s: run.s, opening: run.opening, t: time } : null,
     };
   }
 
@@ -783,30 +796,35 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
    * the row was drawn anew and its active tab is the one that was active before (same place in the row), the slide the
    * old row was playing carries on rather than starting over — the lectionary marks the pressed tab at once (`markTab`)
    * and redraws the row when the day is ready, maybe mid-slide.
+   * A press moves as the bottom tab bar's indicator does (style.css `.tab-indicator`: `--duration-base`). `opening` is
+   * the lectionary opening on the tab of the hour (ADR-066 §4): slower (`--duration-slow`), after resting at the start
+   * for `--duration-fast` so the eye finds where it comes from.
    * @param {Element | null | undefined} tab
    * @param {TabUnderlineSpot | null} from
+   * @param {boolean} [opening]
+   * @returns {Animation | null}  the slide, or null when nothing moves
    */
-  function slideTabUnderline(tab, from) {
-    if (!from || !(tab instanceof HTMLElement) || tab === from.tab || typeof tab.animate !== "function") return;
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  function slideTabUnderline(tab, from, opening = false) {
+    if (!from || !(tab instanceof HTMLElement) || tab === from.tab || typeof tab.animate !== "function") return null;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
     const r = tab.getBoundingClientRect();
-    if (!r.width) return;
+    if (!r.width) return null;
     let dx = from.x - (r.left + r.width / 2), s = from.w / r.width, t = 0;
     if (tabIndex(tab) === from.index) {
-      if (!from.run) return;
-      ({ dx, s, t } = from.run);
+      if (!from.run) return null;
+      ({ dx, s, opening, t } = from.run);
     }
-    // Same motion as the bottom tab bar's indicator (style.css `.tab-indicator`)
     const root = getComputedStyle(document.documentElement);
-    const base = root.getPropertyValue("--duration-base").trim();
-    const ms = parseFloat(base) * (base.endsWith("ms") ? 1 : 1000);
     const anim = tab.animate([{ transform: `translateX(${dx}px) scaleX(${s})` }, { transform: "none" }], {
-      duration: ms > 0 ? ms : 250,
+      duration: opening ? durationToken(root, "--duration-slow", 400) : durationToken(root, "--duration-base", 250),
+      delay: opening ? durationToken(root, "--duration-fast", 150) : 0,
+      fill: "backwards",   // the delay holds the underline at the start
       easing: root.getPropertyValue("--ease-standard").trim() || "ease",
       pseudoElement: "::after",
     });
     if (t) anim.currentTime = t;
-    underlineSlides.set(tab, { dx, s, anim });
+    underlineSlides.set(tab, { dx, s, opening, anim });
+    return anim;
   }
 
   // ── 본당 표 (데이터 local-observances.json) ──
