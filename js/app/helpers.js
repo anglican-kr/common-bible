@@ -357,7 +357,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       // popover once hid its close button this way): they cannot take focus, so treating one as the first/last
       // stop lets Tab leave the dialog or makes the wrap-around focus() a no-op.
       const focusable = Array.from(/** @type {NodeListOf<HTMLElement>} */ (
-        container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
       )).filter((node) => node.getClientRects().length > 0);
       if (!focusable.length) return;
       const first = focusable[0];
@@ -900,6 +900,15 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   const REPO_URL = "https://github.com/anglican-kr/common-bible";
 
   /**
+   * Whether `hostname` is a dev host: the version line links the app commit, and the settings screen offers the
+   * screen diagnostic (known-issues §93).
+   * @param {string} hostname
+   */
+  function isDevHost(hostname) {
+    return DEV_HOSTS.includes(hostname);
+  }
+
+  /**
    * 버전 줄의 글과 링크. 「공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052」처럼 제품 버전과 앱 해시, 데이터 버전과
    * 데이터 해시를 잇고, 없는 것은 뺀다(데이터 버전이 없는 데이터 빌드는 「데이터 c03e052」). 링크는 dev 호스트에서 앱 해시가
    * 있으면 그 앱 커밋, 아니면 그 버전의 Release다. 짧은 해시의 형식(16진수 7-40자)이나 날짜의 형식(YYYY.MM.DD)이 아닌 값은
@@ -916,7 +925,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     const dataVersion = data && build && DATA_VERSION_RE.test(build.dataVersion ?? "") ? build.dataVersion : "";
     const label = `공동번역성서 ${version}` + (app ? `-${app}` : "")
       + (data ? ` · 데이터 ${dataVersion ? `${dataVersion}-` : ""}${data}` : "");
-    const href = app && DEV_HOSTS.includes(hostname)
+    const href = app && isDevHost(hostname)
       ? `${REPO_URL}/commit/${app}`
       : `${REPO_URL}/releases/tag/${encodeURIComponent(version)}`;
     return { label, href };
@@ -927,7 +936,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, SCROLL_ANCHORING, barBottom, barShift, scrollUnderBar,
     publishBarHeight, isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS,
-    DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter,
+    DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, isDevHost,
   };
 })();
 

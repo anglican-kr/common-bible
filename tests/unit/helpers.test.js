@@ -27,6 +27,7 @@
 //   - isFormerNorthChurch · parishGroups (the 소속교회 list from the parish table, ADR-041 §6)
 //   - LARGE_LAYOUT_QUERY (the layout condition is written once in JS and only as two queries in CSS, ADR-050 §2)
 //   - versionFooter (the settings version line: app and data builds on every host, ADR-063 §1)
+//   - isDevHost (the dev hosts: the version line's commit link, the settings screen diagnostic, known-issues §93)
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -1480,7 +1481,7 @@ test("widths: boxes that hold text are sized in rem, so they follow the font-siz
 
 // ── Version footer (ADR-063 §1) ─────────────────────────────────────────────
 
-const { versionFooter } = loadAppHelpers();
+const { versionFooter, isDevHost } = loadAppHelpers();
 const REPO = "https://github.com/anglican-kr/common-bible";
 const BUILD = { app: "f3da15e", data: "c03e052", dataVersion: "2026.11.29" };
 
@@ -1546,4 +1547,9 @@ test("versionFooter: the hosts that link the app commit are sw.js's IS_DEV hosts
     assert.equal(versionFooter("2.2.11", BUILD, host).href, `${REPO}/commit/f3da15e`, host);
   }
   assert.equal(versionFooter("2.2.11", BUILD, "bible.anglican.kr").href, `${REPO}/releases/tag/2.2.11`);
+});
+
+test("isDevHost: sw.js의 IS_DEV 호스트만 dev다(설정의 화면 진단 단추, known-issues §93)", () => {
+  for (const host of ["dev.anglican.kr", "localhost", "127.0.0.1"]) assert.equal(isDevHost(host), true, host);
+  for (const host of ["bible.anglican.kr", "", "dev.anglican.kr.evil.example", "anglican.kr"]) assert.equal(isDevHost(host), false, host);
 });

@@ -525,6 +525,162 @@ if (window.visualViewport) {
   scheduleViewportShift();
 }
 
+// ── 화면 진단 기록(known-issues §93, dev 호스트만) ──
+// 아이폰 홈 화면 앱에서 업데이트 직후 탭 바가 상태 표시줄 높이만큼 아래로 밀렸다(사용자 보고 2026-12-02). 원인을 정하려면 그때의
+// 기기 값이 필요해 진단 단추로 먼저 받기로 했다(사용자 결정 2026-12-02). 앱을 연 때부터 화면 높이, 보이는 영역, 고정 위치의
+// 기준 영역, 붙잡은 길이가 바뀔 때마다 한 줄씩 적어 두고, 설정의 「화면 진단 정보 복사」(settings-ui.js)가 그때의 값과 함께 복사한다.
+// ── BEGIN VIEWPORT_DIAG ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
+/**
+ * @typedef {{ t: number, ev: string, inner: number, client: number, vvH: number, vvTop: number, scale: number,
+ *   fixedTop: number, fixedH: number, shift: number, scrollY: number }} DiagEntry
+ */
+const DIAG_LOG_MAX = 60;
+const DIAG_LOG_HEAD = 10;
+/**
+ * The numbers whose change is worth a line. Scrolling alone changes only `scrollY`.
+ * @param {DiagEntry} e
+ */
+function diagSignature(e) {
+  return [e.inner, e.client, e.vvH, e.vvTop, e.scale, e.fixedTop, e.fixedH, e.shift].join(",");
+}
+/**
+ * Append `entry` unless its numbers repeat the last line's. Past `max` lines, drop the oldest after the first `head` (the
+ * moments right after load, when an update's reload has gone wrong) so the latest ones stay too.
+ * @param {DiagEntry[]} log
+ * @param {DiagEntry} entry
+ */
+function pushDiag(log, entry, max = DIAG_LOG_MAX, head = DIAG_LOG_HEAD) {
+  const last = log[log.length - 1];
+  if (last && diagSignature(last) === diagSignature(entry)) return log;
+  log.push(entry);
+  if (log.length > max) log.splice(head, log.length - max);
+  return log;
+}
+/** @param {DiagEntry} e */
+function diagLine(e) {
+  const zoom = e.scale === 1 ? "" : ` ×${e.scale}`;
+  return `${e.t}ms ${e.ev}: inner ${e.inner} client ${e.client} vv ${e.vvH}@${e.vvTop}${zoom}`
+    + ` fixed ${e.fixedTop}+${e.fixedH} shift ${e.shift} y ${e.scrollY}`;
+}
+// ── END VIEWPORT_DIAG ──
+
+if (window.appHelpers.isDevHost(location.hostname)) {
+  // Laid out against the same rectangle as the position: fixed bars (top: 0; bottom: 0), so its box is that rectangle.
+  const probe = document.createElement("div");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText = "position:fixed;top:0;bottom:0;left:0;width:0;visibility:hidden;pointer-events:none";
+  document.body.appendChild(probe);
+  /** @param {number} n */
+  const r1 = (n) => Math.round(n * 10) / 10;
+  /** @param {string} ev @returns {DiagEntry} */
+  const sample = (ev) => {
+    const vv = window.visualViewport;
+    const box = probe.getBoundingClientRect();
+    return {
+      t: Math.round(performance.now()), ev,
+      inner: window.innerHeight, client: document.documentElement.clientHeight,
+      vvH: vv ? r1(vv.height) : -1, vvTop: vv ? r1(vv.offsetTop) : -1, scale: vv ? Math.round(vv.scale * 100) / 100 : 1,
+      fixedTop: r1(box.top), fixedH: r1(box.height), shift: _viewportShift, scrollY: Math.round(window.scrollY),
+    };
+  };
+  /** @type {DiagEntry[]} */
+  const diagLog = [];
+  pushDiag(diagLog, sample("start"));
+  // Sampled in an animation frame requested after the shift's own (scheduleViewportShift), so `shift` is the applied one.
+  // Events that arrive before the frame runs share its line, named together: frames stop while the page is hidden, so
+  // "hidden" and "visible" (the return from the background) land in one frame and neither name may be lost.
+  let diagFrame = 0;
+  /** @type {string[]} */
+  let diagEvents = [];
+  /** @param {string} ev */
+  const record = (ev) => {
+    if (!diagEvents.includes(ev)) diagEvents.push(ev);
+    if (diagFrame) return;
+    diagFrame = requestAnimationFrame(() => {
+      diagFrame = 0;
+      const evs = diagEvents.join("+");
+      diagEvents = [];
+      pushDiag(diagLog, sample(evs));
+    });
+  };
+  window.visualViewport?.addEventListener("resize", () => record("vv-resize"), { passive: true });
+  window.visualViewport?.addEventListener("scroll", () => record("vv-scroll"), { passive: true });
+  for (const ev of ["resize", "scroll", "orientationchange", "pageshow", "load"]) {
+    window.addEventListener(ev, () => record(ev), { passive: true });
+  }
+  document.addEventListener("visibilitychange", () => record(document.visibilityState));
+  document.addEventListener("focusin", () => record("focusin"));
+  document.addEventListener("focusout", () => record("focusout"));
+  for (const ms of [1000, 3000]) setTimeout(() => record(`${ms / 1000}s`), ms);
+
+  /** @param {string} height a CSS length */
+  const lengthOf = (height) => {
+    const box = document.createElement("div");
+    box.style.cssText = `position:absolute;top:0;left:0;width:0;visibility:hidden;height:${height}`;
+    document.body.appendChild(box);
+    const h = r1(box.getBoundingClientRect().height);
+    box.remove();
+    return h;
+  };
+  const safeArea = () => {
+    const box = document.createElement("div");
+    box.style.cssText = "position:absolute;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right)"
+      + " env(safe-area-inset-bottom) env(safe-area-inset-left)";
+    document.body.appendChild(box);
+    const cs = getComputedStyle(box);
+    const inset = { top: parseFloat(cs.paddingTop), right: parseFloat(cs.paddingRight), bottom: parseFloat(cs.paddingBottom), left: parseFloat(cs.paddingLeft) };
+    box.remove();
+    return inset;
+  };
+  /** @param {string} selector */
+  const barOf = (selector) => {
+    const bar = document.querySelector(selector);
+    if (!(bar instanceof HTMLElement) || bar.hidden) return null;
+    const box = bar.getBoundingClientRect();
+    const cs = getComputedStyle(bar);
+    return { top: r1(box.top), bottom: r1(box.bottom), height: r1(box.height), display: cs.display, position: cs.position, cssBottom: cs.bottom, translate: cs.translate };
+  };
+
+  W.viewportDiag = {
+    /** The numbers now and the log since the app was opened, as text to paste into a report. */
+    report() {
+      pushDiag(diagLog, sample("report"));
+      const root = document.documentElement;
+      const vv = window.visualViewport;
+      const nav = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType("navigation")[0]);
+      const fixed = probe.getBoundingClientRect();
+      const now = {
+        at: new Date().toISOString(),
+        path: location.pathname,
+        ua: navigator.userAgent,
+        standalone: /** @type {any} */ (navigator).standalone ?? null,
+        displayMode: root.dataset.displayMode ?? null,
+        displayModeQuery: matchMedia("(display-mode: standalone)").matches,
+        navigation: nav?.type ?? null,
+        sinceLoad: Math.round(performance.now()),
+        screen: `${screen.width}x${screen.height}`,
+        dpr: window.devicePixelRatio,
+        orientation: screen.orientation?.type ?? null,
+        inner: `${window.innerWidth}x${window.innerHeight}`,
+        client: `${root.clientWidth}x${root.clientHeight}`,
+        visualViewport: vv ? { width: r1(vv.width), height: r1(vv.height), offsetTop: r1(vv.offsetTop), pageTop: r1(vv.pageTop), scale: vv.scale } : null,
+        scrollY: Math.round(window.scrollY),
+        scrollHeight: document.scrollingElement?.scrollHeight ?? null,
+        units: { vh: lengthOf("100vh"), svh: lengthOf("100svh"), lvh: lengthOf("100lvh"), dvh: lengthOf("100dvh") },
+        safeArea: safeArea(),
+        fixed: { top: r1(fixed.top), height: r1(fixed.height) },
+        vvShifted: root.classList.contains("vv-shifted"),
+        vvShift: root.style.getPropertyValue("--vv-shift") || null,
+        tabDock: barOf("#tab-dock"),
+        stickyGroup: barOf("#sticky-group"),
+        audioBar: barOf("#audio-bar"),
+      };
+      const { label } = window.appHelpers.versionFooter(W.appVersion, W.appBuild, location.hostname);
+      return `화면 진단 ${label}\n${JSON.stringify(now, null, 1)}\n변화 기록(앱을 연 때부터):\n${diagLog.map(diagLine).join("\n")}\n`;
+    },
+  };
+}
+
 // route() (views) calls this on each navigation (facade, see cycle note).
 W.syncTabBarActive = syncTabBarActive;
 export {};

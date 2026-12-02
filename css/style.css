@@ -5865,6 +5865,30 @@ html.cite-sheet-open {
   text-decoration: underline;
 }
 
+/* dev 호스트에만 있는 화면 진단 단추와, 복사하지 못했을 때 손으로 고르게 두는 글(known-issues §93). 맨 아래 글과 같은 색이다 */
+.settings-viewport-diag-btn {
+  background: none;
+  border: none;
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-1);
+  font: inherit;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.settings-viewport-diag-text {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-2);
+  font-family: ui-monospace, monospace;
+  font-size: var(--font-2xs);
+  resize: none;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+
 .github-icon {
   vertical-align: middle;
   fill: currentColor;

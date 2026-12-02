@@ -1,10 +1,11 @@
-"""E2E: 설정 팝오버 — 섹션, 시작 화면, 읽던 페이지에서 시작, 소속교회, 책 순서, 글자 크기, 테마, 색상, 캐시, 영속성."""
+"""E2E: 설정 팝오버 — 섹션, 시작 화면, 읽던 페이지에서 시작, 소속교회, 책 순서, 글자 크기, 테마, 색상, 캐시, 영속성, dev의 화면 진단 정보 복사."""
 import datetime
 import re
 
 from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_ANNOUNCEMENTS, close_popovers, open_settings
 
 BASE = "http://localhost:8080"
+DIAG_BUTTON = "화면 진단 정보 복사"   # dev 호스트(localhost 포함)의 설정 맨 아래 단추(known-issues §93)
 
 
 def _open(page):
@@ -352,9 +353,10 @@ def test_keyboard_opens_on_first_control_and_focus_stays_trapped(browser):
         page.keyboard.press("Enter")
         page.wait_for_selector(".settings-popover:not([hidden])")
         assert page.evaluate("() => document.activeElement.textContent") == "성서"
-        page.keyboard.press("Shift+Tab")   # 첫 컨트롤에서 뒤로 — 팝오버의 마지막 링크로 돈다
+        page.keyboard.press("Shift+Tab")   # 첫 컨트롤에서 뒤로 — 팝오버의 마지막 컨트롤로 돈다
         assert page.evaluate("() => !!document.activeElement.closest('.settings-popover')")
-        assert page.evaluate("() => document.activeElement.tagName") == "A"
+        # localhost는 dev 호스트라 버전 링크 뒤에 화면 진단 단추가 있다(운영에서는 버전 링크가 마지막이다)
+        assert page.evaluate("() => document.activeElement.textContent") == DIAG_BUTTON
         page.keyboard.press("Tab")         # 마지막에서 앞으로 — 첫 단추로 돌아온다
         assert page.evaluate("() => document.activeElement.textContent") == "성서"
     finally:
@@ -1829,3 +1831,53 @@ def test_keep_awake_row_fits_at_320px(browser):
             assert f["over"] <= 0 and f["page"] <= 0, (font, f)
         finally:
             ctx.close()
+
+
+# ── 화면 진단 정보 복사 (dev 호스트만, known-issues §93) ──────────────────────
+
+
+def test_dev_settings_copies_the_screen_diagnostic(browser):
+    """On a dev host (localhost is one) the bottom of the settings screen copies the numbers on screen now and the log
+    kept since the app was opened. Other hosts have no button (helpers.test.js `isDevHost`)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA,
+                              permissions=["clipboard-read", "clipboard-write"])
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        button = page.locator(".settings-view").get_by_role("button", name=DIAG_BUTTON, exact=True)
+        button.click()
+        page.wait_for_function("() => [...document.querySelectorAll('.settings-viewport-diag-btn')].some((b) => b.textContent === '복사됨 ✓')")
+        text = page.evaluate("() => navigator.clipboard.readText()")
+        assert text.startswith("화면 진단 공동번역성서"), text[:80]
+        assert f'"inner": "{MOBILE_VIEWPORT["width"]}x{MOBILE_VIEWPORT["height"]}"' in text
+        for key in ('"visualViewport"', '"units"', '"safeArea"', '"fixed"', '"tabDock"', '"vvShifted": false'):
+            assert key in text, key
+        log = text.split("변화 기록(앱을 연 때부터):\n", 1)[1].splitlines()
+        assert re.fullmatch(rf"\d+ms start: inner {MOBILE_VIEWPORT['height']} client \d+ vv [\d.]+@0 fixed 0\+[\d.]+ shift 0 y 0", log[0]), log[0]
+        assert page.locator(".settings-viewport-diag-text").count() == 0
+    finally:
+        ctx.close()
+
+
+def test_screen_diagnostic_is_left_to_select_when_the_clipboard_refuses(browser):
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script("""Object.defineProperty(navigator.clipboard, "writeText",
+      { value: () => Promise.reject(new DOMException("refused", "NotAllowedError")) });""")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        button = page.locator(".settings-view").get_by_role("button", name=DIAG_BUTTON, exact=True)
+        button.click()
+        box = page.get_by_role("textbox", name="화면 진단 정보")
+        box.wait_for()
+        assert box.input_value().startswith("화면 진단 공동번역성서")
+        assert box.get_attribute("readonly") is not None
+        button.click()   # a second press replaces the box instead of adding one
+        assert page.locator(".settings-viewport-diag-text").count() == 1
+        assert button.text_content() == DIAG_BUTTON
+    finally:
+        ctx.close()
