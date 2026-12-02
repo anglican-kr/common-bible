@@ -3,14 +3,20 @@
 // byte-diff, which is how the SW update algorithm detects new releases. In a
 // deploy build APP_VERSION is the build id "X.Y.Z-<app commit>" (ADR-052 §1),
 // so the shell cache is "shell-X.Y.Z-<app commit>" there.
-// DATA_CACHE / AUDIO_CACHE / FONT_CACHE names are fixed: content-hash
-// manifests (bible-manifest.json, audio-manifest.json) drive per-entry
-// invalidation through js/manifest-sync.js — see ADR-021.
+// DATA_CACHE / AUDIO_CACHE / FONT_CACHE / MANIFEST_CACHE names are fixed:
+// content-hash manifests (bible-manifest.json, audio-manifest.json) drive
+// per-entry invalidation through js/manifest-sync.js — see ADR-021.
+// A deploy build's sw-version.js also sets self.SHELL_REVISIONS, the content
+// hash of every app shell file, so an update fetches only the changed ones
+// (SHELL_INSTALL below, ADR-021 §5).
 importScripts("/sw-version.js");
 const SHELL_CACHE = "shell-" + self.APP_VERSION;
 const DATA_CACHE = "data";
 const AUDIO_CACHE = "audio"; // must equal js/audio-cache.js AUDIO_CACHE_NAME
 const FONT_CACHE = "fonts";
+// The offline copies of the two content-hash manifests (handleManifest). Not the shell cache, which every app update
+// replaces, and not DATA_CACHE, which turning off 「오프라인 저장」 deletes (ADR-021 §2).
+const MANIFEST_CACHE = "manifests";
 
 // dev/로컬: 로컬은 APP_VERSION 이 고정이고 dev 도 앱 커밋이 같은 배포 사이에는 SHELL_CACHE 가
 // 무효화되지 않아 cache-first 가 옛 JS/CSS/HTML 을 계속 서빙한다(테스트 곤란). 이 호스트들에선 shell 파일을
@@ -28,10 +34,11 @@ try {
   importScripts("/js/audio-cache.js");
 } catch (_) { /* fall through; bibleAudioCache stays undefined */ }
 
-const KNOWN_CACHES = new Set([SHELL_CACHE, DATA_CACHE, AUDIO_CACHE, FONT_CACHE]);
+const KNOWN_CACHES = new Set([SHELL_CACHE, DATA_CACHE, AUDIO_CACHE, FONT_CACHE, MANIFEST_CACHE]);
 
 // No "/": every navigation, "/" included, is answered from "/index.html" (the fetch handler's navigate branch), so a
-// "/" copy was a second download of index.html on every install and never read.
+// "/" copy was a second download of index.html on every install and never read. No content-hash manifests either:
+// they are network-first and keep their offline copy in MANIFEST_CACHE (ADR-021 §2).
 const SHELL_FILES = [
   "/index.html",
   "/privacy.html",
@@ -91,8 +98,6 @@ const SHELL_FILES = [
   "/sw-version.js",
   "/data/books.json",
   "/data/search-meta.json",
-  "/data/bible-manifest.json",
-  "/data/audio-manifest.json",
   "/manifest.webmanifest",
   "/favicon.ico",
   "/assets/icons/icon-192.png",
@@ -102,10 +107,10 @@ const SHELL_FILES = [
 
 // ── BEGIN CACHE_ROUTING ──
 // Route /data/* paths to the appropriate cache.
-// Returns SHELL_CACHE for non-data paths and for shell-precached data files
-// (books.json, search-meta.json, *-manifest.json) that ship with the app shell.
-// The first two are refreshed in the background (SHELL_DATA_REFRESH below), the
-// manifests are network-first (handleManifest).
+// Returns SHELL_CACHE for non-data paths and for the shell-precached data files
+// (books.json, search-meta.json), which are refreshed in the background
+// (SHELL_DATA_REFRESH below). The manifests never get here: the fetch handler
+// sends them to handleManifest first (network-first, MANIFEST_CACHE).
 //
 // 여기 빠진 데이터 경로는 SHELL_CACHE 로 떨어지는데, 그러면 **콘텐츠 해시
 // 무효화를 못 받는다** — `manifest-sync.js` 는 낡은 항목을 DATA_CACHE 에서만
@@ -150,11 +155,11 @@ const OFFLINE_SAVE_HEADER = "X-Offline-Save";
 
 // Network-first for content-hash manifests. The manifest must reflect what
 // the server currently advertises so js/manifest-sync.js can detect drift
-// and invalidate stale Cache API entries. Fall back to the precached copy
-// in SHELL_CACHE when offline so the app still boots. The size list takes the
-// same path with DATA_CACHE as its store, and so does data-version.json
-// (ADR-063 §3).
-function handleManifest(event, pathname, cacheName = SHELL_CACHE) {
+// and invalidate stale Cache API entries. Each good response is stored in
+// MANIFEST_CACHE and that copy is the offline fallback (caches.match, so any
+// cache holding the path answers). The size list takes the same path with
+// DATA_CACHE as its store, and so does data-version.json (ADR-063 §3).
+function handleManifest(event, pathname, cacheName = MANIFEST_CACHE) {
   event.respondWith((async () => {
     try {
       const res = await fetch(new Request(event.request, { cache: "no-cache" }));
@@ -199,31 +204,118 @@ function handleShellDataRefresh(event) {
 }
 // ── END SHELL_DATA_REFRESH ──
 
+// ── BEGIN SHELL_INSTALL ──
 // Cache app shell on install — do NOT skipWaiting() automatically.
 // The client will send a SKIP_WAITING message after user confirms the update.
 //
-// Cache-busting strategy: fetch each shell URL with `?v=<APP_VERSION>` appended
-// and `{ cache: "reload" }`, then store the response under the ORIGINAL request
-// (no query) so the runtime fetch handler — which sees page requests without the
-// query — still finds it. `cache: "reload"` only bypasses the browser HTTP cache;
-// any CDN/origin layer that serves a stale 200 for the unversioned URL would
-// otherwise poison SHELL_CACHE with the previous release's bytes, leaving
-// version.json fresh (different bytes per release) but JS/CSS stale (same URL,
-// same etag, cached). The unique query forces every layer to revalidate.
+// Only the changed files are downloaded (ADR-021 §5). Every response the
+// install stores carries REVISION_HEADER: the revision of the very bytes
+// stored, computed from the body here. The deploy build lists each app shell
+// file's revision in sw-version.js (self.SHELL_REVISIONS, written by
+// scripts/shell_revisions.mjs from the zipped bytes). A file whose revision an
+// older shell cache already holds is copied from there; the rest are fetched.
+// The header is trusted without re-hashing the copy: every put into a shell
+// cache goes through withRevision, which computes it from the very bytes being
+// stored — the install's and the runtime's (dev network-first, cache misses)
+// alike — so an entry the runtime overwrote is labelled with what it now holds.
+//
+// The navigation documents are always fetched (DOCUMENT_FILES below).
+//
+// Cache busting: a listed file is fetched as `?v=<revision>`, any other
+// (books.json and search-meta.json, which are data; sw-version.js, which holds
+// the map; every file when there is no map — local server, older builds) as
+// `?v=<APP_VERSION>`, with `{ cache: "reload" }`. A CDN/origin layer that kept
+// an older 200 for the bare URL can't answer a query it has never seen, so
+// SHELL_CACHE never gets the previous release's bytes (the 1.5.4 incident).
+// The response is stored under the ORIGINAL request (no query) so the runtime
+// fetch handler finds it.
+//
+// Atomic like cache.addAll: every fetch completes before anything is put, so a
+// failed fetch fails the install and leaves the caches as they were. Each body
+// is read as soon as its response arrives (known-issues §80: Chromium throttles
+// an installing worker, and responses left unread held up the remaining
+// requests).
+const REVISION_HEADER = "X-Shell-Revision";
+
+// The navigation documents are fetched on every install, never copied (~13 KB gzip): a copy keeps the response
+// headers it was stored with, and the server sends these documents headers of their own (X-Frame-Options, COOP,
+// Permissions-Policy, Referrer-Policy). Fetching them keeps a server header change reaching every device on its next
+// app update, as before. The fetch handler's navigate branch answers with exactly these (tests/unit/sw.test.js).
+const DOCUMENT_FILES = new Set(["/index.html", "/privacy.html"]);
+
+/** Revision of a body: the first 16 hex digits of its SHA-256, as scripts/shell_revisions.mjs writes them. */
+async function contentRevision(/** @type {ArrayBuffer} */ body) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+  let hex = "";
+  for (let i = 0; i < 8; i++) hex += digest[i].toString(16).padStart(2, "0");
+  return hex;
+}
+
+/** The build's revision map, or null when sw-version.js has none (local server, older builds, the repo's file). */
+function shellRevisions() {
+  const map = self.SHELL_REVISIONS;
+  return map && typeof map === "object" ? map : null;
+}
+
+/** Fetch one shell file past every HTTP cache and return the response to store, labelled with its revision. */
+async function fetchShellFile(/** @type {string} */ url, /** @type {string | null} */ revision) {
+  const bust = url + (url.includes("?") ? "&" : "?") + "v=" + encodeURIComponent(revision || self.APP_VERSION);
+  const res = await fetch(bust, { cache: "reload" });
+  if (!res.ok) throw new Error("Precache fetch failed: " + bust + " → " + res.status);
+  return withRevision(res);
+}
+
+/** The response to store in a shell cache: its body read, REVISION_HEADER set to that body's revision. */
+async function withRevision(/** @type {Response} */ res) {
+  const body = await res.arrayBuffer();
+  const headers = new Headers(res.headers);
+  // The body is already decoded; a stored copy keeping these would describe bytes it does not have.
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  // The bytes' own revision, not the map's: a server that moved to another build mid-install, or a proxy that
+  // rewrote the file, gets a label that makes the next update fetch the file again.
+  headers.set(REVISION_HEADER, await contentRevision(body));
+  return new Response(body, { status: res.status, statusText: res.statusText, headers });
+}
+
+/** Fill SHELL_CACHE; returns how many files were fetched, copied from an older shell cache, and already there. */
+async function installShell() {
+  const revisions = shellRevisions();
+  const names = await caches.keys();
+  const target = await caches.open(SHELL_CACHE);
+  const sources = await Promise.all(names.filter((n) => n.startsWith("shell-") && n !== SHELL_CACHE).map((n) => caches.open(n)));
+  /** @type {Array<[string, Response]>} */
+  const copies = [];
+  /** @type {Array<[string, string | null]>} */
+  const toFetch = [];
+  let kept = 0;
+  await Promise.all(SHELL_FILES.map(async (url) => {
+    const revision = revisions && Object.prototype.hasOwnProperty.call(revisions, url) && typeof revisions[url] === "string"
+      ? revisions[url] : null;
+    if (revision && !DOCUMENT_FILES.has(url)) {
+      // Same cache name (a rebuild of the same build id, or a retried install): an entry already right stays.
+      const present = await target.match(url);
+      if (present && present.headers.get(REVISION_HEADER) === revision) { kept++; return; }
+      for (const source of sources) {
+        const old = await source.match(url);
+        if (old && old.headers.get(REVISION_HEADER) === revision) { copies.push([url, old]); return; }
+      }
+    }
+    toFetch.push([url, revision]);
+  }));
+  const fetched = await Promise.all(toFetch.map(async ([url, revision]) =>
+    /** @type {[string, Response]} */ ([url, await fetchShellFile(url, revision)])));
+  await Promise.all([...copies, ...fetched].map(([url, res]) => target.put(new Request(url), res)));
+  return { fetched: fetched.length, copied: copies.length, kept };
+}
+/** A runtime put into SHELL_CACHE (dev network-first, cache misses), labelled like the install's. */
+function putShell(/** @type {RequestInfo} */ request, /** @type {Response} */ res) {
+  return Promise.all([caches.open(SHELL_CACHE), withRevision(res)]).then(([cache, labelled]) => cache.put(request, labelled));
+}
+// ── END SHELL_INSTALL ──
+
 self.addEventListener("install", (event) => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(SHELL_CACHE);
-    // Fetch every shell file first (mirrors cache.addAll's atomicity: if any
-    // fetch fails, the whole install fails before any cache.put runs, leaving
-    // SHELL_CACHE in its prior state instead of half-updated).
-    const pairs = await Promise.all(SHELL_FILES.map(async (url) => {
-      const bust = url + (url.includes("?") ? "&" : "?") + "v=" + encodeURIComponent(self.APP_VERSION);
-      const res = await fetch(bust, { cache: "reload" });
-      if (!res.ok) throw new Error("Precache fetch failed: " + bust + " → " + res.status);
-      return /** @type {[string, Response]} */ ([url, res]);
-    }));
-    await Promise.all(pairs.map(([url, res]) => cache.put(new Request(url), res)));
-  })());
+  event.waitUntil(installShell());
 });
 
 // ── BEGIN VERSION_REPLY ──
@@ -269,9 +361,33 @@ self.addEventListener("message", (event) => {
 // could add an IDB row whose URL was orphan in reconcile's snapshot — step
 // (b)'s removeEntries would then delete the freshly added row, recreating
 // the drift we are trying to fix (Bugbot PR #67).
+// ── BEGIN MANIFEST_CACHE_SEED ──
+// Builds before MANIFEST_CACHE kept the manifests' offline copies in their shell cache, which activate deletes. Move
+// the copy over first, so a device that updates and then starts offline still has it (the audio notice reads it).
+// When several shell caches hold one, the newest response (Date header) wins: it is the one the old worker last
+// fetched, the one manifest-sync compared against.
+async function seedManifestCache(/** @type {string[]} */ names) {
+  const target = await caches.open(MANIFEST_CACHE);
+  for (const path of MANIFEST_PATHS) {
+    if (await target.match(path)) continue;
+    let best = null;
+    let bestTime = -Infinity;
+    for (const name of names) {
+      if (!name.startsWith("shell-")) continue;
+      const res = await (await caches.open(name)).match(path);
+      if (!res) continue;
+      const time = Date.parse(res.headers.get("date") || "") || 0;
+      if (!best || time > bestTime) { best = res; bestTime = time; }
+    }
+    if (best) await target.put(path, best);
+  }
+}
+// ── END MANIFEST_CACHE_SEED ──
+
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
+    await seedManifestCache(keys).catch(() => { /* best-effort: the next online start stores a fresh copy */ });
     await Promise.all(keys.filter((k) => !KNOWN_CACHES.has(k)).map((k) => caches.delete(k)));
     await _reconcileAudioCache().catch(() => { /* best-effort */ });
     await self.clients.claim();
@@ -447,7 +563,7 @@ self.addEventListener("fetch", (event) => {
         ? fetch(shellPath).then((res) => {
             if (res.ok) {
               const clone = res.clone();
-              caches.open(SHELL_CACHE).then((cache) => cache.put(shellPath, clone));
+              putShell(shellPath, clone).catch(() => {});
             }
             return res;
           }).catch(() => caches.match(shellPath))
@@ -469,7 +585,7 @@ self.addEventListener("fetch", (event) => {
       fetch(new Request(event.request, { cache: "reload" })).then((res) => {
         if (res.ok) {
           const clone = res.clone();
-          caches.open(SHELL_CACHE).then((cache) => cache.put(event.request, clone));
+          putShell(event.request, clone).catch(() => {});
         }
         return res;
       }).catch(() => caches.match(event.request))
@@ -485,7 +601,9 @@ self.addEventListener("fetch", (event) => {
           if (targetCache === AUDIO_CACHE) {
             event.waitUntil(_putAudioAndEnforceCap(event.request, clone).catch(() => {}));
           } else {
-            caches.open(targetCache).then((cache) => cache.put(event.request, clone));
+            const put = targetCache === SHELL_CACHE ? putShell(event.request, clone)
+              : caches.open(targetCache).then((cache) => cache.put(event.request, clone));
+            put.catch(() => {});
           }
         }
         return res;

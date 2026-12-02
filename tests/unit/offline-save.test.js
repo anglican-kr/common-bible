@@ -239,6 +239,15 @@ test("끄면 받기를 멈추고 DATA_CACHE를 지운다", async () => {
   assert.equal(storage.has("bible-offline-save"), false);
 });
 
+test("끄면 DATA_CACHE만 지운다. 매니페스트와 셸, 오디오의 캐시는 남는다(ADR-021 §2)", async () => {
+  const { os, caches, settle } = load();
+  for (const name of ["manifests", "shell-2.4.0-aaaaaaa", "audio", "fonts"]) await caches.open(name);
+  os.enable();
+  await settle();
+  await os.disable();
+  assert.deepEqual([...caches.stores.keys()].sort(), ["audio", "fonts", "manifests", "shell-2.4.0-aaaaaaa"]);
+});
+
 test("받는 중에 끄면 그 뒤로 상태를 바꾸지 않는다", async () => {
   const sizes = { sizes: {} };
   for (let i = 1; i <= 30; i++) sizes.sizes[`bible/gen-${i}.json`] = 10;
