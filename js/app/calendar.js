@@ -2166,6 +2166,29 @@ function keepRowInPlace(root, change) {
 }
 
 /**
+ * 글자 크기가 바뀌어도 맨 위 줄을 상단 바 아래 같은 자리에 두도록, 바뀌기 전의 자리를 잰다. 루트 글자 크기가 바뀌면 줄 안의 rem 값(줄의 최소 높이,
+ * 여백)도 바뀌는데, 이런 값의 변화는 브라우저의 스크롤 고정을 끈다(CSS Scroll Anchoring의 suppression trigger, 2026-12-02 Chromium 측정). 그래서
+ * 스크롤 값은 그대로이고 위쪽 줄이 커진 만큼 보던 줄이 아래로 밀린다. 상단 바와 주간 라벨도 함께 커지므로, 줄과 맨 위 줄의 선(상단 바와 라벨의 아래
+ * 끝) 사이의 거리를 지킨다. 달의 첫 줄이 달 이름과 함께 보이면(`scrollToRow`) 달 묶음의 위 끝과 상단 바 사이의 거리를 지킨다.
+ * @param {HTMLElement} root
+ * @returns {() => void}  바꾼 뒤에 부르면 그 거리로 되돌린다
+ */
+function holdTopRow(root) {
+  const row = rowUnderBar(root);
+  if (!row) return () => {};
+  const section = row.closest("section");
+  const titled = !!section && section.querySelector("li[data-date]") === row && section.getBoundingClientRect().top >= barBottom() + pushedBy() - 1;
+  const anchor = titled ? /** @type {HTMLElement} */ (section) : row;
+  const line = () => barBottom() + pushedBy() + (titled ? 0 : weekHeadHeight(root));
+  const before = anchor.getBoundingClientRect().top - line();
+  return () => {
+    if (!anchor.isConnected) return;
+    const moved = anchor.getBoundingClientRect().top - line() - before;
+    if (moved) window.scrollBy({ top: moved, behavior: "instant" });
+  };
+}
+
+/**
  * 먼 줄을 내린다. 포커스가 있는 줄은 지킨다.
  * @param {ListView} list
  * @returns {boolean}  내렸으면 true
@@ -2662,6 +2685,17 @@ function startListScroll(list) {
   window.addEventListener("pagehide", savePosition, { signal });
   document.addEventListener("visibilitychange", savePosition, { signal });
   window.addEventListener("route:before-redraw", savePosition, { signal });
+  // 글자 크기만 바뀌면(다른 기기에서 동기화한 글자 크기) 목록을 다시 그리지 않는다. 바뀌기 전의 맨 위 줄을 같은 자리에 둔다(settings-ui.js `applyFontSize`)
+  /** @type {(() => void) | null} */
+  let fontHold = null;
+  window.addEventListener("font-size:before-change", () => {
+    fontHold = root.isConnected && !list.isStale() ? holdTopRow(root) : null;
+  }, { signal });
+  window.addEventListener("font-size:change", () => {
+    const hold = fontHold;
+    fontHold = null;
+    if (hold) shiftRest(hold);
+  }, { signal });
   observer.observe(above);
   observer.observe(below);
   stopList = stop;

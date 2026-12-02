@@ -1904,6 +1904,41 @@ def test_redraw_after_a_synced_setting_keeps_the_top_row(mobile_context):
     assert page.url == f"{BASE}/calendar/list/2027-01-15"
 
 
+@both_anchorings
+def test_font_size_change_keeps_the_top_row(mobile_context, anchoring):
+    """목록을 연 채 글자 크기만 바뀌어도(다른 기기에서 동기화한 글자 크기, state-machine.js가 `applyFontSize`를 부른다) 맨 위 줄과 주소가
+    그대로다. 루트 글자 크기가 바뀌면 rem으로 정한 여백도 바뀌어 브라우저의 스크롤 고정이 보정하지 않는다. 고치기 전에는 2027-05-01이 2027-04-29로
+    밀리고 주소와 상단 바의 달도 따라갔다(PR #768 리뷰 2026-12-02)."""
+    page = _list_page(mobile_context, anchoring)
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    _open_list(page, "calendar/list/2027-05-01")
+    page.wait_for_timeout(500)
+
+    def check(date, key):
+        row = _top_row(page)
+        assert row["date"] == date, (size, row)
+        assert abs(row[key]) <= 2, (size, row)
+        assert page.url == f"{BASE}/calendar/list/{date}", size
+        assert page.locator("#page-title .cal-month .sr-only").text_content() == "2027년 5월", size
+
+    # 달의 첫 줄: 달 이름이 상단 바 바로 아래에 있다(`scrollToRow`)
+    size = 18
+    check("2027-05-01", "month")
+    for size in (24, 16, 22):
+        page.evaluate("s => window.applyFontSize(s)", size)
+        page.wait_for_timeout(600)   # 멈춤 판단(200ms)과 주소 적기가 지나도록
+        check("2027-05-01", "month")
+    # 달 중간의 줄: 줄이 고정된 주간 라벨 바로 아래에 있다
+    _scroll_down_until(page, "2027-05-12")
+    page.wait_for_url(f"{BASE}/calendar/list/2027-05-12")
+    size = 22
+    check("2027-05-12", "gap")
+    for size in (16, 24):
+        page.evaluate("s => window.applyFontSize(s)", size)
+        page.wait_for_timeout(600)
+        check("2027-05-12", "gap")
+
+
 def test_redraw_before_scrolling_stops_keeps_the_top_row(mobile_context):
     """스크롤이 멈추기 전에 동기화로 받은 설정이 목록을 다시 그려도 보던 줄이 그대로다. 라우터가 순번을 올리기 전에 맨 위 줄을 남긴다(PR #513 리뷰)."""
     page = mobile_context.new_page()
@@ -2447,7 +2482,6 @@ def test_the_dropped_calendar_follows_the_top_bar_when_only_the_bar_grows(mobile
     밀려난 목록의 고정된 주간 라벨은 달력 맨 아래의 구분선 밑에 그대로 들어간다(known-issues §83). 전에는 창 크기가 바뀔 때만 다시 재어, 달력이
     상단 바와 겹치고 라벨이 구분선에서 상단 바가 자란 만큼 떨어졌다. 달력을 닫은 뒤에는 상단 바가 바뀌어도 화면을 밀지 않는다."""
     page = mobile_context.new_page()
-    _freeze_today(page)
     _open_list(page, "calendar/list/2027-03-08")
     _open_picker(page)
     measure = """() => { const p = document.querySelector('.cal-picker'); const line = parseFloat(getComputedStyle(p, '::after').height);
