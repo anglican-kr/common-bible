@@ -1,6 +1,7 @@
 ---
 date: 2026-12-03
 branch: fix/bookmark-dialog-landscape
+pr: 787
 title: "fix: 가로 화면에서 북마크 대화상자가 잘리는 문제"
 ---
 
