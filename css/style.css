@@ -7827,7 +7827,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   transform: translate(-50%, -50%);
   z-index: 73;
   width: min(92vw, 23.3rem);
-  overflow: visible;
   background: var(--bg-card);
   color: var(--text);
   border-radius: var(--radius-modal);
@@ -7923,12 +7922,9 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   padding-left: var(--space-1);
 }
 
+/* The list opens in the dialog's flow, below the button, not over the dialog: the dialog scrolls inside when it is taller
+   than the screen (known-issues §94), and a list laid over it ran off the screen (landscape, and 320×568 portrait). */
 .bm-folder-combobox-list {
-  position: absolute;
-  z-index: 5;
-  left: 0;
-  right: 0;
-  top: 100%;
   margin: var(--space-1) 0 0 0;
   padding: var(--space-1) 0;
   list-style: none;
@@ -8358,6 +8354,26 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 #bm-import-modal:not([hidden]) {
   display: block;
+}
+
+/* The centered dialogs stay inside the visible screen and scroll inside when their content is taller (known-issues §94):
+   a phone held sideways (844×390, 667×375) cut the save dialog's title and buttons off the screen. The bound leaves
+   --space-4, or the safe area where it is larger (the home indicator below a landscape iPhone, the notch at the sides),
+   and the dialog moves by half the difference so it sits between the two. 100dvh follows the browser's toolbars; the
+   on-screen keyboard does not shrink it on iOS. The width bound is 92vw again unless a side safe area is wider than 4vw. */
+#drive-disconnect-modal,
+#bm-save-modal,
+#bm-new-folder-modal,
+#bm-merge-modal,
+#bm-confirm-modal,
+#bm-import-modal {
+  --dialog-gap-top: max(var(--space-4), env(safe-area-inset-top, 0px));
+  --dialog-gap-bottom: max(var(--space-4), env(safe-area-inset-bottom, 0px));
+  top: calc(50% + (var(--dialog-gap-top) - var(--dialog-gap-bottom)) / 2);
+  max-width: calc(100vw - 2 * max(4vw, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
+  max-height: calc(100dvh - var(--dialog-gap-top) - var(--dialog-gap-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 #bm-import-merge {
