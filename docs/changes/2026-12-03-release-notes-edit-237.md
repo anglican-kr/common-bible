@@ -1,6 +1,7 @@
 ---
 date: 2026-12-03
 branch: docs/release-notes-edit-237
+pr: 789
 title: "docs: 릴리스 노트는 맥락을 살리고 세부를 뺀다"
 ---
 
