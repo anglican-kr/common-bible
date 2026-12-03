@@ -11,6 +11,7 @@
 //   - syncHeaderNav (HEADER_NAV): 데스크톱 상단 바의 목적지 탭 표시
 //   - noticeBottom (NOTICE): 하단 알림 열을 화면 아래 막대 가운데 가장 위의 것보다 위에 두는 거리
 //   - viewportShift, isTextEntry (VIEWPORT): iOS가 상단 바와 하단 막대를 화면에서 밀어 낸 길이(known-issues §88)
+//   - layoutSurplus, bottomShift (VIEWPORT): 기준 영역이 보이는 화면보다 긴 동안 하단 막대를 옮기는 길이(known-issues §93)
 //   - pushDiag, diagLine (VIEWPORT_DIAG): dev의 화면 진단 기록 — 바뀐 값만 한 줄씩, 처음 줄과 최근 줄을 남긴다(known-issues §93)
 // The bottom-dock keyboard handling (KEYBOARD) went with the search morph (ADR-048).
 
@@ -187,6 +188,47 @@ test("viewportShift: visualViewport가 없는 브라우저는 0", () => {
   assert.equal(viewportShift(undefined, false), 0);
 });
 
+// 2026-12-03에 받은 아이폰 화면 진단(known-issues §93): innerHeight 812, 고정 위치의 기준 영역 874, 보이는 영역은 0과 62 사이를 오르내린다.
+// 그때 탭 바는 어느 자리에서든 보이는 화면의 아래 끝보다 62pt 아래에 있었다.
+test("layoutSurplus: 고정 위치의 기준 영역이 창보다 긴 만큼 — 받은 진단의 874와 812는 62", () => {
+  const { layoutSurplus } = viewportCtx();
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 812), 62);
+  assert.equal(layoutSurplus(null, 874, 812), 62);
+});
+
+test("layoutSurplus: 같거나 기준 영역이 짧으면 0 — 1px 아래의 차이는 셈하지 않는다", () => {
+  const { layoutSurplus } = viewportCtx();
+  assert.equal(layoutSurplus({ scale: 1 }, 812, 812), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 812.4, 812), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 760, 812), 0);
+});
+
+test("layoutSurplus: 손가락으로 확대한 동안과 높이를 재지 못한 때는 0", () => {
+  const { layoutSurplus } = viewportCtx();
+  assert.equal(layoutSurplus({ scale: 2 }, 874, 437), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 0, 812), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 0), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, NaN, 812), 0);
+});
+
+test("bottomShift: 하단 막대는 내려간 길이에서 기준 영역이 긴 만큼을 뺀다 — 받은 진단의 세 자리에서 모두 보이는 화면의 아래 끝", () => {
+  const { viewportShift, layoutSurplus, bottomShift } = viewportCtx();
+  // 보이는 화면의 아래 끝(기준 영역의 좌표) = offsetTop + 812, 옮긴 막대의 아래 끝 = 874 + bottomShift
+  for (const offsetTop of [0, 42, 62]) {
+    const vv = { offsetTop, scale: 1 };
+    const moved = bottomShift(viewportShift(vv, false), layoutSurplus(vv, 874, 812));
+    assert.equal(874 + moved, offsetTop + 812, `offsetTop ${offsetTop}`);
+  }
+  assert.equal(bottomShift(0, 62), -62);
+  assert.equal(bottomShift(62, 62), 0);
+});
+
+test("bottomShift: 기준 영역이 길지 않으면 상단 바와 같은 길이 — known-issues §88의 142px", () => {
+  const { bottomShift } = viewportCtx();
+  assert.equal(bottomShift(142, 0), 142);
+  assert.equal(bottomShift(0, 0), 0);
+});
+
 test("isTextEntry: 키보드나 고르기 판을 띄우는 칸만 — 글자 입력, 검색, 여러 줄, 편집 가능한 영역, 고르기", () => {
   const { isTextEntry } = viewportCtx();
   const input = (type) => ({ tagName: "INPUT", type, isContentEditable: false });
@@ -219,8 +261,13 @@ test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리�
   assert.ok(decl("#sticky-group").some((d) => /top: var\(--vv-shift\)/.test(d)), "#sticky-group top");
   assert.ok(decl(".cal-week").some((d) => /top: calc\(var\(--top-bar-h, 0px\) \+ var\(--vv-shift\)\)/.test(d)), ".cal-week top");
   // 상단 바 아래에 두는 판(내려오는 판과 그 뒤의 바탕, 설정 팝오버)도 같은 옮기기로 상단 바를 따라간다. 자리는 barShift()를 빼고 잡는다.
-  for (const bar of ["#tab-dock", "#audio-bar", "#verse-select-bar", "#bm-select-bar", ".resume-banner", ".drop-panel", ".drop-backing", ".settings-popover"]) {
+  for (const bar of [".drop-panel", ".drop-backing", ".settings-popover"]) {
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), bar);
+  }
+  // 화면 아래의 막대는 아래 값으로 옮긴다. 상단 바의 값으로 옮기면 기준 영역이 긴 동안 그 차이만큼 화면 밖에 놓인다(known-issues §93).
+  for (const bar of ["#tab-dock", "#audio-bar", "#verse-select-bar", "#bm-select-bar", ".resume-banner"]) {
+    assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-bottom-shift\)/.test(d)), bar);
+    assert.ok(!decl(bar).some((d) => /var\(--vv-shift\)/.test(d)), `${bar} must not read --vv-shift`);
   }
 });
 
@@ -250,7 +297,7 @@ test("style.css: 큰 화면의 오디오 바는 어긋난 동안 아래 고정 �
     .filter((m) => m[1].split(",").some((sel) => sel.trim() === "html.vv-shifted #audio-bar"))
     .map((m) => m[2].replace(/\s+/g, " "));
   const large = mediaBodies("(min-width: 700px) and (min-height: 600px)").flatMap(rulesIn);
-  assert.ok(large.some((d) => /bottom: calc\(-1 \* var\(--vv-shift\)\)/.test(d)), "large-screen #audio-bar bottom");
+  assert.ok(large.some((d) => /bottom: calc\(-1 \* var\(--vv-bottom-shift\)\)/.test(d)), "large-screen #audio-bar bottom");
   assert.ok(!large.some((d) => /translate:/.test(d)), "large-screen #audio-bar must not translate");
 });
 
@@ -263,7 +310,7 @@ function diagCtx() {
   return ctx;
 }
 /** @param {number} t @param {Record<string, number | string>} [over] */
-const entry = (t, over = {}) => ({ t, ev: "vv-scroll", inner: 812, client: 812, vvH: 812, vvTop: 0, scale: 1, fixedTop: 0, fixedH: 812, shift: 0, scrollY: t, ...over });
+const entry = (t, over = {}) => ({ t, ev: "vv-scroll", inner: 812, client: 812, vvH: 812, vvTop: 0, scale: 1, fixedTop: 0, fixedH: 812, shift: 0, bottom: 0, hidden: false, scrollY: t, ...over });
 
 test("pushDiag: 스크롤만 바뀐 값은 적지 않고, 크기나 보이는 영역이나 기준 영역이 바뀌면 적는다", () => {
   const { pushDiag } = diagCtx();
@@ -275,7 +322,21 @@ test("pushDiag: 스크롤만 바뀐 값은 적지 않고, 크기나 보이는 �
   pushDiag(log, entry(30, { vvTop: 62, fixedH: 874 }));
   pushDiag(log, entry(40, { vvTop: 62, fixedH: 874, shift: 62 }));
   pushDiag(log, entry(50, { vvTop: 62, fixedH: 874, shift: 62, ev: "resize" })); // same numbers, other event
-  assert.deepEqual(log.map((e) => e.t), [0, 20, 30, 40]);
+  pushDiag(log, entry(60, { vvTop: 62, fixedH: 874, shift: 62, bottom: -62 }));
+  assert.deepEqual(log.map((e) => e.t), [0, 20, 30, 40, 60]);
+});
+
+// 2026-12-03의 진단에서는 앱을 연 뒤 64초 동안 한 줄도 없었다. 화면이 가려져 있었는지를 값만으로는 알 수 없었다.
+test("pushDiag: 값이 같아도 화면이 가려지거나 다시 보이면 적는다", () => {
+  const { pushDiag, diagLine } = diagCtx();
+  const log = [];
+  pushDiag(log, entry(0, { ev: "start", hidden: true }));
+  pushDiag(log, entry(10, { ev: "1s", hidden: true }));
+  pushDiag(log, entry(20, { ev: "visible" }));
+  pushDiag(log, entry(30, { ev: "hidden", hidden: true }));
+  assert.deepEqual(log.map((e) => e.t), [0, 20, 30]);
+  assert.match(diagLine(log[0]), /^0ms start \(hidden\): /);
+  assert.match(diagLine(log[1]), /^20ms visible: /);
 });
 
 test("pushDiag: 넘치면 처음 줄(앱을 연 직후)과 최근 줄을 남기고 그 사이를 버린다", () => {
@@ -285,10 +346,11 @@ test("pushDiag: 넘치면 처음 줄(앱을 연 직후)과 최근 줄을 남기�
   assert.deepEqual(log.map((e) => e.t), [0, 1, 2, 15, 16, 17, 18, 19]);
 });
 
-test("diagLine: 한 줄에 때, 까닭, 크기, 보이는 영역, 고정 위치의 기준 영역, 붙잡은 길이, 스크롤을 적는다", () => {
+test("diagLine: 한 줄에 때, 까닭, 크기, 보이는 영역, 고정 위치의 기준 영역, 붙잡은 길이(상단 바와 하단 막대), 스크롤을 적는다", () => {
   const { diagLine } = diagCtx();
   assert.equal(diagLine(entry(1234, { ev: "load", vvTop: 62.5, fixedH: 874, shift: 62.5, scrollY: 300 })),
-    "1234ms load: inner 812 client 812 vv 812@62.5 fixed 0+874 shift 62.5 y 300");
-  assert.equal(diagLine(entry(5, { scale: 1.5 })), "5ms vv-scroll: inner 812 client 812 vv 812@0 ×1.5 fixed 0+812 shift 0 y 5");
+    "1234ms load: inner 812 client 812 vv 812@62.5 fixed 0+874 shift 62.5 bottom 0 y 300");
+  assert.equal(diagLine(entry(5, { scale: 1.5 })), "5ms vv-scroll: inner 812 client 812 vv 812@0 ×1.5 fixed 0+812 shift 0 bottom 0 y 5");
+  assert.equal(diagLine(entry(7, { fixedH: 874, bottom: -62 })), "7ms vv-scroll: inner 812 client 812 vv 812@0 fixed 0+874 shift 0 bottom -62 y 7");
 });
 

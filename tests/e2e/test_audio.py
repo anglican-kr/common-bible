@@ -287,7 +287,7 @@ def test_late_notice_does_not_cover_next_chapter(browser):
 
 def test_large_screen_bar_follows_the_ios_viewport_shift_only_while_stuck(browser):
     """On a large screen the bar is sticky to the bottom. While iOS has scrolled the visible page below the layout
-    viewport (known-issues §88, `html.vv-shifted` with `--vv-shift`), its bottom moves down by that much so it stays
+    viewport (known-issues §88, `html.vv-shifted` with `--vv-bottom-shift`), its bottom moves down by that much so it stays
     at the visible bottom (an iPad report, 2026-12-02: the bar sat in the middle of the screen). At the end of the page
     it is in its own place and stays there. Chromium cannot reproduce the iOS offset, so the class is set by hand."""
     ctx = browser.new_context(service_workers="block", viewport={"width": 744, "height": 1133})
@@ -304,7 +304,9 @@ def test_large_screen_bar_follows_the_ios_viewport_shift_only_while_stuck(browse
     set_shift = f"""(on) => {{
         const root = document.documentElement;
         root.classList.toggle('vv-shifted', on);
-        if (on) root.style.setProperty('--vv-shift', '{shift}px'); else root.style.removeProperty('--vv-shift');
+        for (const name of ['--vv-shift', '--vv-bottom-shift']) {{
+            if (on) root.style.setProperty(name, '{shift}px'); else root.style.removeProperty(name);
+        }}
     }}"""
 
     page.evaluate("() => window.scrollTo({ top: 600, behavior: 'instant' })")

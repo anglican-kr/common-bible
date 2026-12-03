@@ -462,6 +462,9 @@ if ($notices) {
 // 성서 목록을 끝까지 내린 아이폰 화면에서 142pt). 키보드를 띄웠다 내린 뒤에 생긴다는 보고가 많다(WebKit 297779, Apple 포럼 800125).
 // 그 차이(visualViewport.offsetTop)만큼 상단 바의 고정 자리(top)를 내리고 하단 막대를 옮겨(translate) 화면에 붙잡는다. 어긋나지
 // 않은 동안은 아무것도 하지 않는다.
+// 아이폰 홈 화면 앱은 기준 영역이 보이는 화면보다 상태 표시줄 높이만큼 긴 상태로 열리기도 한다(known-issues §93, 2026-12-03에 받은
+// 화면 진단: innerHeight 812, 고정 위치의 기준 영역과 100vh 874). 그동안 화면 아래의 막대는 그 차이(62pt)만큼 화면 밖에 놓이고,
+// 보이는 영역은 그 차이 안에서 오르내린다. 그래서 하단 막대는 내려간 길이에서 그 차이를 뺀 만큼 옮긴다(`bottomShift`).
 // ── BEGIN VIEWPORT ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
 const NO_KEYBOARD_INPUTS = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image", "hidden"]);
 /**
@@ -489,6 +492,31 @@ function viewportShift(vv, editing) {
   if (Math.abs(vv.scale - 1) > 0.01) return 0;
   return vv.offsetTop >= 1 ? vv.offsetTop : 0;
 }
+/**
+ * How much taller (px) the rectangle that fixed boxes are laid out against is than the window. 0 everywhere but in the iOS
+ * home screen app state below, where the bars at the bottom sit this far under the visible page.
+ * @param {{ scale: number } | null | undefined} vv  window.visualViewport
+ * @param {number} fixedHeight  height of a `position: fixed; top: 0; bottom: 0` box
+ * @param {number} innerHeight  window.innerHeight
+ * @returns {number}
+ */
+function layoutSurplus(vv, fixedHeight, innerHeight) {
+  // iOS reports the zoomed (smaller) height as innerHeight during pinch zoom.
+  if (vv && Math.abs(vv.scale - 1) > 0.01) return 0;
+  if (!(fixedHeight > 0) || !(innerHeight > 0)) return 0;
+  const surplus = fixedHeight - innerHeight;
+  return surplus >= 1 ? surplus : 0;
+}
+/**
+ * How far (px) the bars at the bottom move to sit at the bottom of the visible page: down with the top bar (`shift`), and up
+ * by the surplus. Negative moves them up.
+ * @param {number} shift  viewportShift()
+ * @param {number} surplus  layoutSurplus()
+ * @returns {number}
+ */
+function bottomShift(shift, surplus) {
+  return shift - surplus;
+}
 // ── END VIEWPORT ──
 
 // The keyboard takes a moment to slide away after the field loses focus, and iOS scrolls the visual viewport back meanwhile.
@@ -497,17 +525,33 @@ const KEYBOARD_SETTLE_MS = 600;
 let _keyboardSettleUntil = 0;
 let _viewportFrame = 0;
 let _viewportShift = 0;
+let _bottomShift = 0;
+// Laid out against the same rectangle as the position: fixed bars (top: 0; bottom: 0), so its box is that rectangle.
+const _fixedProbe = document.createElement("div");
+_fixedProbe.setAttribute("aria-hidden", "true");
+_fixedProbe.style.cssText = "position:fixed;top:0;bottom:0;left:0;width:0;visibility:hidden;pointer-events:none";
+document.body.appendChild(_fixedProbe);
 function applyViewportShift() {
   _viewportFrame = 0;
   const editing = isTextEntry(/** @type {HTMLElement | null} */ (document.activeElement))
     || performance.now() < _keyboardSettleUntil;
-  const shift = viewportShift(window.visualViewport, editing);
-  if (shift === _viewportShift) return;
+  const vv = window.visualViewport;
+  const shift = viewportShift(vv, editing);
+  const bottom = bottomShift(shift, layoutSurplus(vv, _fixedProbe.getBoundingClientRect().height, window.innerHeight));
+  if (shift === _viewportShift && bottom === _bottomShift) return;
   _viewportShift = shift;
+  _bottomShift = bottom;
   const root = document.documentElement;
-  if (shift) root.style.setProperty("--vv-shift", `${shift}px`);
-  else root.style.removeProperty("--vv-shift");
-  root.classList.toggle("vv-shifted", shift > 0);
+  const on = shift !== 0 || bottom !== 0;
+  // Both are set while either is: the rules under html.vv-shifted read both, and helpers.js `barShift` reads --vv-shift.
+  if (on) {
+    root.style.setProperty("--vv-shift", `${shift}px`);
+    root.style.setProperty("--vv-bottom-shift", `${bottom}px`);
+  } else {
+    root.style.removeProperty("--vv-shift");
+    root.style.removeProperty("--vv-bottom-shift");
+  }
+  root.classList.toggle("vv-shifted", on);
 }
 // A rAF requested from a scroll event runs in the same frame (scroll steps come before animation frame callbacks).
 function scheduleViewportShift() {
@@ -517,6 +561,7 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener("scroll", scheduleViewportShift, { passive: true });
   window.visualViewport.addEventListener("resize", scheduleViewportShift, { passive: true });
   window.addEventListener("scroll", scheduleViewportShift, { passive: true });
+  window.addEventListener("resize", scheduleViewportShift, { passive: true });
   document.addEventListener("focusin", scheduleViewportShift);
   document.addEventListener("focusout", (e) => {
     if (!isTextEntry(/** @type {HTMLElement | null} */ (e.target))) return;
@@ -533,16 +578,17 @@ if (window.visualViewport) {
 // ── BEGIN VIEWPORT_DIAG ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
 /**
  * @typedef {{ t: number, ev: string, inner: number, client: number, vvH: number, vvTop: number, scale: number,
- *   fixedTop: number, fixedH: number, shift: number, scrollY: number }} DiagEntry
+ *   fixedTop: number, fixedH: number, shift: number, bottom: number, hidden: boolean, scrollY: number }} DiagEntry
  */
 const DIAG_LOG_MAX = 60;
 const DIAG_LOG_HEAD = 10;
 /**
- * The numbers whose change is worth a line. Scrolling alone changes only `scrollY`.
+ * The numbers whose change is worth a line, and whether the page was hidden (a reload in the background starts hidden and
+ * says nothing else). Scrolling alone changes only `scrollY`.
  * @param {DiagEntry} e
  */
 function diagSignature(e) {
-  return [e.inner, e.client, e.vvH, e.vvTop, e.scale, e.fixedTop, e.fixedH, e.shift].join(",");
+  return [e.inner, e.client, e.vvH, e.vvTop, e.scale, e.fixedTop, e.fixedH, e.shift, e.bottom, e.hidden].join(",");
 }
 /**
  * Append `entry` unless its numbers repeat the last line's. Past `max` lines, drop the oldest after the first `head` (the
@@ -560,17 +606,13 @@ function pushDiag(log, entry, max = DIAG_LOG_MAX, head = DIAG_LOG_HEAD) {
 /** @param {DiagEntry} e */
 function diagLine(e) {
   const zoom = e.scale === 1 ? "" : ` ×${e.scale}`;
-  return `${e.t}ms ${e.ev}: inner ${e.inner} client ${e.client} vv ${e.vvH}@${e.vvTop}${zoom}`
-    + ` fixed ${e.fixedTop}+${e.fixedH} shift ${e.shift} y ${e.scrollY}`;
+  return `${e.t}ms ${e.ev}${e.hidden ? " (hidden)" : ""}: inner ${e.inner} client ${e.client} vv ${e.vvH}@${e.vvTop}${zoom}`
+    + ` fixed ${e.fixedTop}+${e.fixedH} shift ${e.shift} bottom ${e.bottom} y ${e.scrollY}`;
 }
 // ── END VIEWPORT_DIAG ──
 
 if (window.appHelpers.isDevHost(location.hostname)) {
-  // Laid out against the same rectangle as the position: fixed bars (top: 0; bottom: 0), so its box is that rectangle.
-  const probe = document.createElement("div");
-  probe.setAttribute("aria-hidden", "true");
-  probe.style.cssText = "position:fixed;top:0;bottom:0;left:0;width:0;visibility:hidden;pointer-events:none";
-  document.body.appendChild(probe);
+  const probe = _fixedProbe;
   /** @param {number} n */
   const r1 = (n) => Math.round(n * 10) / 10;
   /** @param {string} ev @returns {DiagEntry} */
@@ -581,7 +623,8 @@ if (window.appHelpers.isDevHost(location.hostname)) {
       t: Math.round(performance.now()), ev,
       inner: window.innerHeight, client: document.documentElement.clientHeight,
       vvH: vv ? r1(vv.height) : -1, vvTop: vv ? r1(vv.offsetTop) : -1, scale: vv ? Math.round(vv.scale * 100) / 100 : 1,
-      fixedTop: r1(box.top), fixedH: r1(box.height), shift: _viewportShift, scrollY: Math.round(window.scrollY),
+      fixedTop: r1(box.top), fixedH: r1(box.height), shift: _viewportShift, bottom: _bottomShift,
+      hidden: document.visibilityState === "hidden", scrollY: Math.round(window.scrollY),
     };
   };
   /** @type {DiagEntry[]} */
@@ -672,6 +715,7 @@ if (window.appHelpers.isDevHost(location.hostname)) {
         fixed: { top: r1(fixed.top), height: r1(fixed.height) },
         vvShifted: root.classList.contains("vv-shifted"),
         vvShift: root.style.getPropertyValue("--vv-shift") || null,
+        vvBottomShift: root.style.getPropertyValue("--vv-bottom-shift") || null,
         tabDock: barOf("#tab-dock"),
         stickyGroup: barOf("#sticky-group"),
         audioBar: barOf("#audio-bar"),

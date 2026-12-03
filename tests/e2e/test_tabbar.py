@@ -11,6 +11,7 @@ Covers:
   - 구분 탭이 없는 책(전례시편)에서 홈 탭 → 성서 목록 첫 화면(PR #353 리뷰)
   - 슬라이딩 인디케이터 크기 — 축소에서 펼칠 때 그대로 · 320px 에서 줄어든 슬롯에 맞춤(PR #348 리뷰)
   - 수정 키(⌘ · Ctrl) 탭 클릭은 새 탭 몫 — 이 화면에 스크롤 복원 요청을 남기지 않는다(PR #348 리뷰)
+  - 고정 위치의 기준 영역이 창보다 긴 동안 탭 바를 그 차이만큼 올린다(known-issues §93)
 
 큰 화면(앱 화면이 폭 700px 이상이고 높이 600px 이상, ADR-050 §2)에서는 탭 dock 이 숨겨지고 상단 바와 옆 패널을 쓴다.
 """
@@ -629,3 +630,40 @@ def test_modifier_click_on_tab_leaves_no_scroll_restore_behind(mobile_context):
     page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
     page.wait_for_timeout(400)
     assert page.evaluate("window.scrollY") == 0
+
+
+def test_tab_bar_moves_up_while_the_fixed_rectangle_is_taller_than_the_window(mobile_context):
+    """known-issues §93: an iPhone home screen app sometimes opens with the rectangle that fixed boxes are laid out
+    against taller than the window by the height of the status bar (the screen diagnostic of 2026-12-03: innerHeight
+    812, the fixed rectangle 874), and the tab bar sat 62pt below the visible bottom. tabbar.js moves the bars at the
+    bottom up by that surplus and leaves the top bar where it is. Chromium cannot make the two differ, so
+    `innerHeight` is replaced by hand."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/settings")
+    page.wait_for_selector(".settings-view .btn-group")
+    page.wait_for_selector("#tab-dock")
+
+    state = """() => {
+        const root = document.documentElement;
+        const top = (sel) => Math.round(document.querySelector(sel).getBoundingClientRect().top * 10) / 10;
+        return { on: root.classList.contains('vv-shifted'), shift: root.style.getPropertyValue('--vv-shift'),
+                 bottom: root.style.getPropertyValue('--vv-bottom-shift'), dock: top('#tab-dock'), bar: top('#sticky-group') };
+    }"""
+    before = page.evaluate(state)
+    assert before["on"] is False and before["shift"] == "" and before["bottom"] == "", before
+
+    surplus = 62
+    page.evaluate(f"""() => {{
+        const real = window.innerHeight;
+        Object.defineProperty(window, 'innerHeight', {{ get: () => real - {surplus}, configurable: true }});
+        window.dispatchEvent(new Event('resize'));
+    }}""")
+    page.wait_for_function("() => document.documentElement.classList.contains('vv-shifted')")
+    during = page.evaluate(state)
+    assert during["shift"] == "0px" and during["bottom"] == f"-{surplus}px", during
+    assert during["dock"] == before["dock"] - surplus, (before, during)
+    assert during["bar"] == before["bar"], "the top bar stays: only the bottom of the rectangle is off screen"
+
+    page.evaluate("() => { delete window.innerHeight; window.dispatchEvent(new Event('resize')); }")
+    page.wait_for_function("() => !document.documentElement.classList.contains('vv-shifted')")
+    assert page.evaluate(state) == before

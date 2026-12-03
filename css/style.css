@@ -328,14 +328,15 @@ body {
 body:has(#app .calendar) #sticky-group.scrolled { box-shadow: none; }
 
 /* iOS가 보이는 영역만 스크롤하고 고정 위치의 기준 영역을 그대로 두는 동안(known-issues §88), tabbar.js가 html에 .vv-shifted와 그 차이
-   --vv-shift를 붙인다. 상단 바와 고정되는 주간 라벨은 고정 자리(top)를, 화면 아래의 막대는 옮기기(translate)를 그만큼 내려 보이는 화면에 둔다.
-   translate 속성은 transform 속성과 따로 더해져, 막대가 나타나는 움직임(transform)을 덮어쓰지 않는다. 이어 읽기 알약과 오디오 바는 작은 화면에서만
-   고정 위치다. 화면 아래에 늘 보이는 막대를 새로 만들면 여기에 더한다 */
+   --vv-shift를 붙인다. 상단 바와 고정되는 주간 라벨은 고정 자리(top)를 그만큼 내려 보이는 화면에 둔다. 화면 아래의 막대는 옮기기(translate)를
+   --vv-bottom-shift만큼 내린다. 두 값은 대개 같고, 기준 영역이 보이는 화면보다 긴 동안(known-issues §93)에는 아래 값이 그 차이만큼 작다(음수면
+   올린다). translate 속성은 transform 속성과 따로 더해져, 막대가 나타나는 움직임(transform)을 덮어쓰지 않는다. 이어 읽기 알약과 오디오 바는
+   작은 화면에서만 고정 위치다. 화면 아래에 늘 보이는 막대를 새로 만들면 여기에 더한다 */
 html.vv-shifted #sticky-group { top: var(--vv-shift); }
 html.vv-shifted .cal-week { top: calc(var(--top-bar-h, 0px) + var(--vv-shift)); }
 html.vv-shifted #tab-dock,
 html.vv-shifted #verse-select-bar,
-html.vv-shifted #bm-select-bar { translate: 0 var(--vv-shift); }
+html.vv-shifted #bm-select-bar { translate: 0 var(--vv-bottom-shift); }
 /* 상단 바 아래에 두는 판은 자리를 잡을 때 그 길이를 빼고(drop-panel.js `place`, settings-ui.js, helpers.js `barShift`) 여기서
    상단 바와 같이 옮긴다. 그래야 스크롤해 길이가 바뀌어도 상단 바에 붙어 있다 */
 html.vv-shifted .drop-panel,
@@ -343,13 +344,13 @@ html.vv-shifted .drop-backing,
 html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   html.vv-shifted .resume-banner,
-  html.vv-shifted #audio-bar { translate: 0 var(--vv-shift); }
+  html.vv-shifted #audio-bar { translate: 0 var(--vv-bottom-shift); }
 }
 /* The large-screen audio bar is sticky. A sticky `bottom` is measured from the bottom of the same layout viewport the
    header's `top` is, so it moves the bar down to the visible bottom only while it is stuck; once the end of the page
    brings it to its own place it stays there, where a translate would still move it down. */
 @media (min-width: 700px) and (min-height: 600px) {
-  html.vv-shifted #audio-bar { bottom: calc(-1 * var(--vv-shift)); }
+  html.vv-shifted #audio-bar { bottom: calc(-1 * var(--vv-bottom-shift)); }
 }
 
 #app-header {
