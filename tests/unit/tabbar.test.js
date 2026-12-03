@@ -190,25 +190,40 @@ test("viewportShift: visualViewport가 없는 브라우저는 0", () => {
 
 // 2026-12-03에 받은 아이폰 화면 진단(known-issues §93): innerHeight 812, 고정 위치의 기준 영역 874, 보이는 영역은 0과 62 사이를 오르내린다.
 // 그때 탭 바는 어느 자리에서든 보이는 화면의 아래 끝보다 62pt 아래에 있었다.
-test("layoutSurplus: 고정 위치의 기준 영역이 창보다 긴 만큼 — 받은 진단의 874와 812는 62", () => {
+test("layoutSurplus: 홈 화면 앱에서 고정 위치의 기준 영역이 창보다 긴 만큼 — 받은 진단의 874와 812는 62", () => {
   const { layoutSurplus } = viewportCtx();
-  assert.equal(layoutSurplus({ scale: 1 }, 874, 812), 62);
-  assert.equal(layoutSurplus(null, 874, 812), 62);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 812, true, false), 62);
+  assert.equal(layoutSurplus(null, 874, 812, true, false), 62);
 });
 
 test("layoutSurplus: 같거나 기준 영역이 짧으면 0 — 1px 아래의 차이는 셈하지 않는다", () => {
   const { layoutSurplus } = viewportCtx();
-  assert.equal(layoutSurplus({ scale: 1 }, 812, 812), 0);
-  assert.equal(layoutSurplus({ scale: 1 }, 812.4, 812), 0);
-  assert.equal(layoutSurplus({ scale: 1 }, 760, 812), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 812, 812, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 812.4, 812, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 760, 812, true, false), 0);
+});
+
+// 값을 받은 곳은 아이폰 홈 화면 앱뿐이다. 브라우저 탭에서는 브라우저의 막대가, 입력 중에는 키보드가 같은 차이를 만들 수 있다.
+test("layoutSurplus: 홈 화면 앱이 아니거나 입력 중이면 0", () => {
+  const { layoutSurplus } = viewportCtx();
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 812, false, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 812, true, true), 0);
+});
+
+test("layoutSurplus: 상태 표시줄보다 큰 차이(100px 이상)는 이 상태가 아니다 — 키보드 높이 336은 0", () => {
+  const { layoutSurplus } = viewportCtx();
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 538, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 774, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 775, true, false), 99);
 });
 
 test("layoutSurplus: 손가락으로 확대한 동안과 높이를 재지 못한 때는 0", () => {
   const { layoutSurplus } = viewportCtx();
-  assert.equal(layoutSurplus({ scale: 2 }, 874, 437), 0);
-  assert.equal(layoutSurplus({ scale: 1 }, 0, 812), 0);
-  assert.equal(layoutSurplus({ scale: 1 }, 874, 0), 0);
-  assert.equal(layoutSurplus({ scale: 1 }, NaN, 812), 0);
+  assert.equal(layoutSurplus({ scale: 2 }, 874, 812, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 0, 812, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 0, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, NaN, 812, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, undefined, true, false), 0);
 });
 
 test("bottomShift: 하단 막대는 내려간 길이에서 기준 영역이 긴 만큼을 뺀다 — 받은 진단의 세 자리에서 모두 보이는 화면의 아래 끝", () => {
@@ -216,7 +231,7 @@ test("bottomShift: 하단 막대는 내려간 길이에서 기준 영역이 긴 
   // 보이는 화면의 아래 끝(기준 영역의 좌표) = offsetTop + 812, 옮긴 막대의 아래 끝 = 874 + bottomShift
   for (const offsetTop of [0, 42, 62]) {
     const vv = { offsetTop, scale: 1 };
-    const moved = bottomShift(viewportShift(vv, false), layoutSurplus(vv, 874, 812));
+    const moved = bottomShift(viewportShift(vv, false), layoutSurplus(vv, 874, 812, true, false));
     assert.equal(874 + moved, offsetTop + 812, `offsetTop ${offsetTop}`);
   }
   assert.equal(bottomShift(0, 62), -62);

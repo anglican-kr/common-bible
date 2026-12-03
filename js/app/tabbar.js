@@ -493,19 +493,24 @@ function viewportShift(vv, editing) {
   return vv.offsetTop >= 1 ? vv.offsetTop : 0;
 }
 /**
- * How much taller (px) the rectangle that fixed boxes are laid out against is than the window. 0 everywhere but in the iOS
- * home screen app state below, where the bars at the bottom sit this far under the visible page.
+ * How much taller (px) the rectangle that fixed boxes are laid out against is than the window, when that is the iOS home
+ * screen app state below and the bars at the bottom sit this far under the visible page. 0 everywhere else: the state was
+ * measured only there, and a browser's own bars or a keyboard may open the same gap for other reasons.
  * @param {{ scale: number } | null | undefined} vv  window.visualViewport
  * @param {number} fixedHeight  height of a `position: fixed; top: 0; bottom: 0` box
  * @param {number} innerHeight  window.innerHeight
+ * @param {boolean} standalone  the iOS home screen app (`navigator.standalone`)
+ * @param {boolean} editing  a field that brings up the keyboard has focus (or just lost it)
  * @returns {number}
  */
-function layoutSurplus(vv, fixedHeight, innerHeight) {
+function layoutSurplus(vv, fixedHeight, innerHeight, standalone, editing) {
+  if (!standalone || editing) return 0;
   // iOS reports the zoomed (smaller) height as innerHeight during pinch zoom.
   if (vv && Math.abs(vv.scale - 1) > 0.01) return 0;
   if (!(fixedHeight > 0) || !(innerHeight > 0)) return 0;
   const surplus = fixedHeight - innerHeight;
-  return surplus >= 1 ? surplus : 0;
+  // The surplus is the status bar, which is under 100px (pre-fetch.js `launchShift`); anything else is not this state.
+  return surplus >= 1 && surplus < 100 ? surplus : 0;
 }
 /**
  * How far (px) the bars at the bottom move to sit at the bottom of the visible page: down with the top bar (`shift`), and up
@@ -537,7 +542,9 @@ function applyViewportShift() {
     || performance.now() < _keyboardSettleUntil;
   const vv = window.visualViewport;
   const shift = viewportShift(vv, editing);
-  const bottom = bottomShift(shift, layoutSurplus(vv, _fixedProbe.getBoundingClientRect().height, window.innerHeight));
+  const standalone = /** @type {Navigator & { standalone?: boolean }} */ (navigator).standalone === true;
+  const surplus = layoutSurplus(vv, _fixedProbe.getBoundingClientRect().height, window.innerHeight, standalone, editing);
+  const bottom = bottomShift(shift, surplus);
   if (shift === _viewportShift && bottom === _bottomShift) return;
   _viewportShift = shift;
   _bottomShift = bottom;

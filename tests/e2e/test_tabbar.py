@@ -636,34 +636,56 @@ def test_tab_bar_moves_up_while_the_fixed_rectangle_is_taller_than_the_window(mo
     """known-issues §93: an iPhone home screen app sometimes opens with the rectangle that fixed boxes are laid out
     against taller than the window by the height of the status bar (the screen diagnostic of 2026-12-03: innerHeight
     812, the fixed rectangle 874), and the tab bar sat 62pt below the visible bottom. tabbar.js moves the bars at the
-    bottom up by that surplus and leaves the top bar where it is. Chromium cannot make the two differ, so
-    `innerHeight` is replaced by hand."""
-    page = mobile_context.new_page()
-    page.goto(f"{BASE_URL}/settings")
-    page.wait_for_selector(".settings-view .btn-group")
-    page.wait_for_selector("#tab-dock")
-
+    bottom up by that surplus and leaves the top bar where it is. Only in the home screen app (`navigator.standalone`),
+    where the state was measured. Chromium cannot make the two differ, so `innerHeight` is replaced by hand."""
     state = """() => {
         const root = document.documentElement;
         const top = (sel) => Math.round(document.querySelector(sel).getBoundingClientRect().top * 10) / 10;
         return { on: root.classList.contains('vv-shifted'), shift: root.style.getPropertyValue('--vv-shift'),
-                 bottom: root.style.getPropertyValue('--vv-bottom-shift'), dock: top('#tab-dock'), bar: top('#sticky-group') };
+                 bottom: root.style.getPropertyValue('--vv-bottom-shift'), dock: top('#tab-dock'), bar: top('#sticky-group'),
+                 inner: window.innerHeight };
     }"""
+    surplus = 62
+    shrink = f"""() => {{
+        const own = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+        const real = window.innerHeight;
+        Object.defineProperty(window, 'innerHeight', {{ get: () => real - {surplus}, configurable: true }});
+        window.__restoreInnerHeight = () => Object.defineProperty(window, 'innerHeight', own);
+        window.dispatchEvent(new Event('resize'));
+    }}"""
+    two_frames = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null))))"
+
+    def open_settings_page(standalone):
+        page = mobile_context.new_page()
+        if standalone:
+            page.add_init_script("Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true });")
+        page.goto(f"{BASE_URL}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        page.wait_for_selector("#tab-dock")
+        return page
+
+    page = open_settings_page(standalone=True)
     before = page.evaluate(state)
     assert before["on"] is False and before["shift"] == "" and before["bottom"] == "", before
 
-    surplus = 62
-    page.evaluate(f"""() => {{
-        const real = window.innerHeight;
-        Object.defineProperty(window, 'innerHeight', {{ get: () => real - {surplus}, configurable: true }});
-        window.dispatchEvent(new Event('resize'));
-    }}""")
+    page.evaluate(shrink)
     page.wait_for_function("() => document.documentElement.classList.contains('vv-shifted')")
     during = page.evaluate(state)
+    assert during["inner"] == before["inner"] - surplus, "precondition: the window reads shorter"
     assert during["shift"] == "0px" and during["bottom"] == f"-{surplus}px", during
     assert during["dock"] == before["dock"] - surplus, (before, during)
     assert during["bar"] == before["bar"], "the top bar stays: only the bottom of the rectangle is off screen"
 
-    page.evaluate("() => { delete window.innerHeight; window.dispatchEvent(new Event('resize')); }")
+    page.evaluate("() => { window.__restoreInnerHeight(); window.dispatchEvent(new Event('resize')); }")
     page.wait_for_function("() => !document.documentElement.classList.contains('vv-shifted')")
-    assert page.evaluate(state) == before
+    assert page.evaluate(state) == before, "back at the real height (not a missing one) nothing is moved"
+    page.close()
+
+    # A browser tab: the same numbers move nothing.
+    page = open_settings_page(standalone=False)
+    before = page.evaluate(state)
+    page.evaluate(shrink)
+    page.evaluate(two_frames)
+    during = page.evaluate(state)
+    assert during["inner"] == before["inner"] - surplus
+    assert {**during, "inner": before["inner"]} == before, during
