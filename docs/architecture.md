@@ -420,7 +420,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-keep-awake-minutes` | 설정 「화면 꺼짐 방지」의 분(5, 10, 15, 30, 60, 120. 끔이면 키를 지운다, [ADR-065](decisions/065-keep-screen-awake.md) §3) | 로컬 전용 |
 | `sessionStorage` | `bible-drive-redirect-state-pkce` | PKCE `{nonce, verifier, returnTo, ts, flow}` (10분 TTL) | 임시 |
 | `sessionStorage` | `bible-drive-back-nav-context` | 리디렉션 전의 기록 길이 (돌아온 뒤 뒤로 가기 보정) | 임시 |
-| `sessionStorage` | `bible-update-restore` | 업데이트로 다시 불러오기 직전의 주소, 탭마다 마지막 경로, 화면마다 스크롤 위치(최근 50개). 다시 불러온 화면이 한 번 읽고 지운다(ADR-031 §6, ADR-067 §4) | 임시 |
+| `sessionStorage` | `bible-update-restore` | 업데이트로 다시 불러오기 직전의 주소, 탭마다 마지막 경로, 화면마다 스크롤 위치(50개까지. 탭마다의 화면과 다시 열 주소는 늘 남기고 나머지는 최근에 쓴 것). 다시 불러온 화면이 한 번 읽고 지운다(ADR-031 §6, ADR-067 §4) | 임시 |
 | `IndexedDB` | `bible-drive-sync` (`keys`, `tokens`) | AES-GCM으로 암호화한 갱신 토큰(암호화 키는 꺼낼 수 없는 상태로 저장한다. `extractable: false`) | 로컬 전용 |
 | `IndexedDB` | `bible-audio-cache` / `entries` | 오디오 LRU 기록([ADR-016](decisions/016-audio-cache-lru.md)) | 로컬 전용 |
 | `IndexedDB` | `bible-manifest-sync` / `snapshots` | 직전 매니페스트 스냅샷(비교 기준) | 로컬 전용 |
@@ -505,7 +505,7 @@ python scripts/release.py patch                       # 또는 minor / major / X
 
 1. 페이지가 서비스 워커 업데이트를 확인한다. 화면에 보이고 온라인일 때 한 시간에 한 번까지(`reg.update()`), 탭에 돌아올 때와 `online` 이벤트 때, 자동 업데이트를 끈 설정의 「업데이트 지금 확인」을 누를 때(`checkForUpdates`) 확인한다. 새 서비스 워커는 설치 단계에 들어간다.
 2. 새 서비스 워커가 대기 상태(waiting)가 되면 `js/app.js`의 `onWaiting`이 갈래를 정한다.
-   - 설정 「자동 업데이트」가 켜져 있으면(기본값) 알리지 않는다. 화면이 가려져 있고 하던 일(오디오, 열린 창, 고른 절, `updateBlocked`)이 없을 때 `SKIP_WAITING_IF_IDLE`을 보낸다. 지금 보이면 다음에 가려질 때(`visibilitychange`) 다시 본다. 서비스 워커는 열린 창이 모두 가려져 있고 다른 창이 모두 `UPDATE_IDLE_QUERY`에 1초 안에 바꿔도 된다고 답할 때만 `skipWaiting()`을 호출한다.
+   - 설정 「자동 업데이트」가 켜져 있으면(기본값) 알리지 않는다. 화면이 가려져 있고 하던 일(재생 중인 오디오, 열린 창, 고른 절이나 북마크, 찾지 않은 검색어, `updateBlocked`)이 없을 때 `SKIP_WAITING_IF_IDLE`을 보낸다. 지금 보이면 다음에 가려질 때(`visibilitychange`) 다시 본다. 서비스 워커는 열린 창이 모두 가려져 있고 다른 창이 모두 `UPDATE_IDLE_QUERY`에 1초 안에 바꿔도 된다고 답할 때만 `skipWaiting()`을 호출한다.
    - 꺼져 있으면 `GET_VERSION` 메시지로 새 서비스 워커의 `version.json`을 조회하고 토스트를 보인다. 사용자가 "업데이트"를 누르면 `SKIP_WAITING` 메시지가 간다.
    - 서버 데이터를 읽지 못하는 앱(ADR-063 §5)은 설정과 상관없이 바로 `SKIP_WAITING`을 보낸다.
 3. 새 서비스 워커가 활성화되면(`controllerchange`) 탭 기억을 `sessionStorage`에 적고(`saveForUpdate`) 페이지를 새로 고친다. 새로 고친 화면이 보던 자리를 되살린다(ADR-031 §6).
