@@ -2974,11 +2974,15 @@ def test_the_day_picked_in_another_month_stays_under_the_calendar_when_the_next_
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2027-02-10")
     _open_picker(page)
-    page.evaluate("""() => { const raf = window.requestAnimationFrame; window.__raf = raf;
-        window.requestAnimationFrame = (cb) => setTimeout(() => raf(cb), 600); }""")
+    page.evaluate("""() => { const raf = window.requestAnimationFrame; window.__raf = raf; window.__late = { asked: 0, done: 0 };
+        window.requestAnimationFrame = (cb) => { const n = ++window.__late.asked;
+            return setTimeout(() => raf((t) => { window.__late.done = Math.max(window.__late.done, n); cb(t); }), 600); }; }""")
     _press(page, ".cal-picker-page:not(.is-beside) a[data-date='2027-01-31']")
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-31")
-    page.wait_for_timeout(900)   # 늦춘 다음 프레임이 지나간다
+    # 누른 뒤 늦춘 다음 프레임(줄을 다시 두는 것 포함)이 모두 지나갈 때까지 기다린다. 정해 둔 시간만 기다리면 기계가 바쁠 때 다시 두기 전에 재어
+    # 고치기 전의 코드도 통과할 수 있다
+    asked = page.evaluate("() => window.__late.asked")
+    page.wait_for_function("n => window.__late.done >= n", arg=asked)
     page.evaluate("() => { window.requestAnimationFrame = window.__raf; }")
     _wait_pushed(page)
     assert _picker(page)["title"] == "2027년 1월"
