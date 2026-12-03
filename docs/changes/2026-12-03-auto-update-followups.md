@@ -1,4 +1,5 @@
 ---
+pr: 803
 date: 2026-12-03
 branch: fix/auto-update-followups
 title: "fix: 업데이트로 다시 불러온 화면의 시작 화면, 이어읽기의 절, 설치 안내"
