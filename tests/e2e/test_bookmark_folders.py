@@ -246,6 +246,30 @@ def test_folder_rename_empty_name_keeps_the_dialog(browser):
         ctx.close()
 
 
+def test_folder_rename_enter_that_ends_ime_composition_does_not_submit(browser):
+    """한글 조합을 끝내는 Enter(`isComposing`, Safari는 `keyCode` 229)는 「수정」이 아니다. 대화상자가 남고 이름도 그대로다.
+    그 뒤의 Enter가 저장한다. 조합 중에 저장하면 마지막 글자가 빠진다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page)
+        _set_store(page, [_FOLDER_JOHN])
+        page.wait_for_selector("li.bm-folder")
+        _open_rename(page)
+        page.fill("#bm-new-folder-input", "성탄시기")
+        for init in ("{ key: 'Enter', isComposing: true }", "{ key: 'Enter', keyCode: 229 }"):
+            page.evaluate(f"""() => document.getElementById('bm-new-folder-input')
+                .dispatchEvent(new KeyboardEvent('keydown', {{ ...{init}, bubbles: true, cancelable: true }}))""")
+            assert page.locator("#bm-new-folder-modal").is_visible(), init
+            assert _get_store(page)[0]["name"] == "대림시기", init
+        page.press("#bm-new-folder-input", "Enter")
+        page.wait_for_selector("#bm-new-folder-modal", state="hidden")
+        assert _get_store(page)[0]["name"] == "성탄시기"
+    finally:
+        ctx.close()
+
+
 def test_folder_rename_takes_no_more_than_50(browser):
     """폴더 수정 칸도 새 폴더 칸처럼 50자보다 더 받지 않는다(사용자 결정 2026-12-03, known-issues §95)."""
     ctx = browser.new_context()

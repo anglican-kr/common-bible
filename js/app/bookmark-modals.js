@@ -765,7 +765,7 @@ function _importShortenedNotice(count) {
 // list already has, so this too counts the file's names and says what happens to the ones that come in.
 /** @param {number} count @returns {string} */
 function _importShortenedFolderNotice(count) {
-  return `파일에 ${FOLDER_NAME_MAX}자가 넘는 폴더 이름이 ${count}개 있어, 가져오는 폴더 이름은 앞의 ${FOLDER_NAME_MAX}자만 씁니다.`;
+  return `${FOLDER_NAME_MAX}자가 넘는 폴더 이름 ${count}개는 가져올 때 앞의 ${FOLDER_NAME_MAX}자만 씁니다.`;
 }
 
 /** @param {unknown} data @returns {data is { bookmarks: unknown[] }} */
@@ -1349,6 +1349,9 @@ $bmNewFolderScrim.addEventListener("click", closeNewFolderModal);
 $bmNewFolderCancel.addEventListener("click", closeNewFolderModal);
 $bmNewFolderConfirm.addEventListener("click", _commitNewFolder);
 $bmNewFolderInput.addEventListener("keydown", (e) => {
+  // Enter that confirms a Korean IME composition is not a submit — committing then would drop the last syllable.
+  // Safari can report it with isComposing false but keyCode 229 (same guard as search.js).
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === "Enter") { e.preventDefault(); _commitNewFolder(); }
 });
 $bmSaveClose.addEventListener("click", closeSaveModal);

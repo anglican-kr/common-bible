@@ -2434,7 +2434,7 @@ test("_sanitizeImportItems: notes and folder names are counted apart", () => {
 
 test("_importShortenedFolderNotice: the dialog's sentence for folder names", () => {
   const h = loadImportExport();
-  assert.equal(h._importShortenedFolderNotice(2), "파일에 50자가 넘는 폴더 이름이 2개 있어, 가져오는 폴더 이름은 앞의 50자만 씁니다.");
+  assert.equal(h._importShortenedFolderNotice(2), "50자가 넘는 폴더 이름 2개는 가져올 때 앞의 50자만 씁니다.");
 });
 
 // ── PR #359 리뷰 2회차 — 검사가 타입만 보고, 그 값을 받는 코드가 다룰 수 있는 형식인지 보지 않아 샌 것들 ──
