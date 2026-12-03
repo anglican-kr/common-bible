@@ -198,6 +198,28 @@ def test_compline_says_so_when_the_rite_fails(mobile_context):
     page.wait_for_function("() => document.getElementById('a11y-announce').textContent.endsWith('밤기도 — 예식문을 불러오지 못했습니다')")
 
 
+def test_compline_does_not_wait_for_the_office_readings_table(mobile_context):
+    """성무일과 독서 표를 받지 못해도 밤기도는 보인다. 밤기도는 그 표를 쓰지 않는다(ADR-068 §1). 다른 성무일과 탭이라면 「성무일과 독서를
+    불러오지 못했습니다」를 적는 경우다."""
+    page = mobile_context.new_page()
+    _set_rite(page)
+    page.route("**/lectionary/office-readings.json", lambda route: route.abort())
+    page.goto(f"{BASE}{COMPLINE}")
+    page.wait_for_selector(".lectionary", timeout=20_000)
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert "루가 2:29-32" in _section(page, "시므온송가").locator(".rite-head").inner_text()
+    assert page.locator(".rite-pick").count() == 2
+    assert _tab_names(page) == FOUR
+    assert _current_tab(page) == "밤기도"
+    assert page.locator(".lectionary .empty-state").count() == 0
+    assert "성무일과 독서를 불러오지 못했습니다" not in page.inner_text(".lectionary")
+    # 표를 정말 받지 못했다: 같은 문서에서 저녁기도 탭은 받지 못했다고 적는다
+    press_center(page, f"{TABS}[data-focus-key='tab:evening']")
+    page.wait_for_url(f"{BASE}/{DAY}?office=evening&rite=1")
+    page.wait_for_selector(".lectionary .empty-state", timeout=20_000)
+    assert "성무일과 독서를 불러오지 못했습니다" in page.inner_text(".lectionary .empty-state")
+
+
 def test_rite_data_without_compline_counts_as_not_loaded(mobile_context):
     """밤기도가 없는 옛 예식문 데이터는 밤기도 탭에서 받지 못한 것으로 둔다. 아침기도와 저녁기도의 예식문은 그대로 열린다."""
     page = mobile_context.new_page()
@@ -367,28 +389,34 @@ def test_opening_underline_comes_from_the_hour_before_with_compline(mobile_conte
     _assert_slides(page.evaluate("() => { window.__ulOn = false; return window.__ul; }"), old, new)
 
 
-def test_setting_flipped_on_compline_keeps_the_tab_and_the_scroll(browser):
+@pytest.mark.parametrize(("address", "current", "rows"), [
+    pytest.param(COMPLINE, "밤기도", (FOUR, FOUR), id="compline"),
+    pytest.param(f"/{DAY}", "감사성찬례", (THREE, FOUR), id="eucharist"),
+])
+def test_setting_flipped_in_the_popover_keeps_the_tab_and_the_scroll(browser, address, current, rows):
     """큰 화면에서 밤기도를 보다가 설정 팝오버에서 「성무일과」를 바꿔도 밤기도와 네 탭, 보던 자리가 그대로이고, 아침기도와 저녁기도 링크만 새
-    설정의 형식이 된다(ADR-068 §1)."""
+    설정의 형식이 된다. 감사성찬례 탭도 보던 자리가 그대로이고, 탭 줄은 설정을 따라 밤기도를 빼고 더한다(ADR-068 §1)."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
         page = ctx.new_page()
         _set_rite(page)   # 팝오버의 다시 그리기는 문서를 다시 열지 않아, 바꾼 설정이 그대로 남는다
-        _open_compline(page)
+        _open(page, address)
+        page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+        assert _tab_names(page) == FOUR
         morning = f"{TABS}[data-focus-key='tab:morning']"
         assert page.get_attribute(morning, "href") == f"/{DAY}?office=morning&rite=1"
         page.evaluate(RECORD_ANNOUNCEMENTS)
         page.evaluate("() => scrollTo({ top: 400, behavior: 'instant' })")
         page.wait_for_function("() => Math.abs(scrollY - 400) < 1")
-        for body, href in (("독서만", f"/{DAY}?office=morning"), ("예식문 전체", f"/{DAY}?office=morning&rite=1")):
+        for body, href, names in zip(("독서만", "예식문 전체"), (f"/{DAY}?office=morning", f"/{DAY}?office=morning&rite=1"), rows):
             open_settings(page).get_by_role("group", name="성무일과").get_by_role("button", name=body).click()
             # 다시 그린 뒤에 알린다(settings-ui.js `redrawThenAnnounce`). 스크롤은 그 전에 제자리로 돌아와 있다
             page.wait_for_function(f"() => window.__said.includes('성무일과는 {body}')")
             assert page.get_attribute(morning, "href") == href, body
-            assert _here(page) == COMPLINE, body
-            assert _current_tab(page) == "밤기도", body
-            assert _tab_names(page) == FOUR, body
+            assert _here(page) == address, body
+            assert _current_tab(page) == current, body
+            assert _tab_names(page) == names, body
             assert abs(page.evaluate("() => scrollY") - 400) <= 2, body
     finally:
         ctx.close()
@@ -588,6 +616,34 @@ def test_narrow_row_opened_by_the_hour_with_reduced_motion_is_in_place_at_once(b
         assert {round(f["s"]) for f in frames} == {round(frames[-1]["s"])}, [f["s"] for f in frames]
         assert (frames[-1]["s"] > 0) == scrolled, frames[-1]
         assert not [f for f in frames if f["anims"]], "움직임이 있었다"
+    finally:
+        ctx.close()
+
+
+def test_narrow_row_lets_a_hand_take_over_mid_move(browser):
+    """탭 줄이 옮겨 가는 동안 손으로 밀면 줄은 그 자리에 멈추고 손을 따른다. 밑줄은 그대로 고른 탭 아래로 간다(ADR-068 §1). 시각으로 연
+    화면으로 시험한다. 탭을 누르면 뒤이어 화면을 다시 그리며 고른 탭을 다시 드러낸다."""
+    ctx = _narrow_context(browser)
+    try:
+        page = ctx.new_page()
+        page.clock.set_fixed_time(datetime.datetime(2026, 12, 3, 21, 30))
+        page.goto(f"{BASE}/calendar/list/2026-12-10")
+        page.wait_for_selector(".cal-rows", timeout=20_000)
+        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+        page.evaluate("document.documentElement.style.setProperty('--duration-slow', '3s')")   # 손이 끼어들 틈
+        page.evaluate(TRACE_ROW)
+        page.locator('li[data-date="2026-12-10"] a.cal-row').click()
+        page.wait_for_function("() => (document.querySelector('#lect-tabs-slot .lect-tabs')?.scrollLeft ?? 0) >= 15", timeout=20_000)
+        # 줄은 48까지 오른쪽으로 옮겨 가는 중이다. 손은 왼쪽으로 민다
+        page.evaluate("() => { document.querySelector('#lect-tabs-slot .lect-tabs').scrollLeft = 5; window.__handAt = window.__row.length; }")
+        page.wait_for_timeout(3_500)
+        hand_at = page.evaluate("window.__handAt")
+        frames = _frames(page)
+        _row_overflows(frames[0])
+        assert frames[hand_at - 1]["p"] is not None and frames[hand_at - 1]["p"] < 0.9, frames[hand_at - 1]   # 움직이는 중에 밀었다
+        assert all(abs(f["s"] - 5) <= 1 for f in frames[hand_at:]), [f["s"] for f in frames[hand_at:]]
+        last = frames[-1]
+        assert last["p"] is None and abs(last["x"] - last["tabs"]["compline"][2]) < 1, last
     finally:
         ctx.close()
 

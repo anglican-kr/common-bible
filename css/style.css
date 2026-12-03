@@ -842,7 +842,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   .top-tab:hover { color: var(--text); }
 }
 /* 전례독서의 탭 줄은 넷까지라, 폭 320px에 큰 글자면 화면보다 넓다. 그때는 옆으로 밀어 보고, 고른 탭은 helpers.js `revealTopTab`이
-   드러낸다(ADR-068 §1 「탭 줄이 화면보다 넓을 때」). 스크롤 막대는 맨 위의 공통 규칙이 숨긴다. 다 들어가면 모양은 그대로다.
+   드러낸다(ADR-068 §1 「탭 줄이 화면보다 넓을 때」). 스크롤 막대는 맨 위의 공통 규칙이 숨긴다. 다 들어가면 탭의 자리와 너비는 그대로다.
    구분 탭(성서 목록, 책 선택 시트)과 검색의 탭 줄은 그대로다 */
 .lect-tabs {
   overflow-x: auto;
