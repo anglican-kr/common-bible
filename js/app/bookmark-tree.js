@@ -37,7 +37,7 @@ import { buildBmViewActions } from "./bookmark-menu.js";
 // Row actions: swipe-edit (수정) opens the save/edit modal, swipe-delete (삭제) the
 // destructive confirm. tree → modals is one-way (modals gets its render callbacks
 // injected from bookmark.js, not from here), so no cycle.
-import { openSaveModal, openConfirmModal } from "./bookmark-modals.js";
+import { openSaveModal, openConfirmModal, openRenameFolderModal } from "./bookmark-modals.js";
 
 // ── Dependency injection ──
 // bookmark.js (drawer/header orchestrator) injects these at startup so the
@@ -344,15 +344,11 @@ function _buildFolderItem(folder, depth) {
     if (found && found.item.type === "folder") { found.item.expanded = newExpanded; commitBookmarks(store); }
   });
 
+  // 폴더 수정 opens the new-folder dialog with the name (bookmark-modals.js openRenameFolderModal), which holds it to
+  // 50자 as 새 폴더 does (known-issues §95).
   const renameAction = () => {
     closeSwipedRow(null);
-    const newName = window.prompt("폴더 이름:", folder.name);
-    if (!newName || !newName.trim()) return;
-    const store = loadBookmarks();
-    const found = _findItemInStore(store, folder.id);
-    if (found) { found.item.name = newName.trim(); found.item.updatedAt = Date.now(); }
-    commitBookmarks(store);
-    _rerenderActiveBookmarkTree();
+    openRenameFolderModal(folder.id);
   };
   const deleteAction = () => {
     const childCount = folder.children ? folder.children.length : 0;

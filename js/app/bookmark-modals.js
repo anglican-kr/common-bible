@@ -58,6 +58,8 @@ const $bmNewFolderModal = _$("bm-new-folder-modal");
 const $bmNewFolderClose = _$("bm-new-folder-close");
 const $bmNewFolderInput = /** @type {HTMLInputElement} */ (_$("bm-new-folder-input"));
 const $bmNewFolderParent = _$("bm-new-folder-parent");
+const $bmNewFolderParentField = _$("bm-new-folder-parent-field");
+const $bmNewFolderTitle = _$("bm-new-folder-title");
 const $bmNewFolderConfirm = _$("bm-new-folder-confirm");
 const $bmNewFolderCancel = _$("bm-new-folder-cancel");
 const $bmSaveScrim = _$("bm-save-scrim");
@@ -321,6 +323,10 @@ function _buildFolderCombobox(folderOptions, selectedFolderId, opts = {}) {
 let _bmNewFolderCallback = null;
 /** @type {{ getValue: () => string|null, close: () => void } | null} */
 let _bmNewFolderParentCombo = null;
+// The folder 폴더 수정 renames in this dialog; null when it makes a new folder. The rename used the browser's prompt
+// until 2026-12-03, which takes any length — a field is what holds a name to FOLDER_NAME_MAX (known-issues §95).
+/** @type {string | null} */
+let _bmRenameFolderId = null;
 
 // Overlay lifecycle (scrim/hidden/focus-trap/focus-restore) is owned by the
 // shared controller (ADR-032). closeOnEsc stays off: Escape participates in the
@@ -331,6 +337,7 @@ const newFolderOverlay = createOverlay({
   initialFocus: () => $bmNewFolderInput,
   onClose: () => {
     _bmNewFolderCallback = null;
+    _bmRenameFolderId = null;
     if (_bmNewFolderParentCombo) _bmNewFolderParentCombo.close();
     _bmNewFolderParentCombo = null;
   },
@@ -345,8 +352,9 @@ const newFolderOverlay = createOverlay({
  *   the very selection it will receive (which would no-op the move and leave it empty).
  */
 function openNewFolderModal(onConfirm, presetParentId, opts = {}) {
-  $bmNewFolderInput.value = "";
-  $bmNewFolderInput.removeAttribute("aria-invalid");
+  _showFolderNameForm("새 폴더", "만들기", "", FOLDER_NAME_MAX);
+  $bmNewFolderParentField.hidden = false;
+  _bmRenameFolderId = null;
   _bmNewFolderCallback = onConfirm || null;
   // Parent-folder picker: same combobox as the save modal, but scoped ids and no
   // nested "+ 새 폴더" (it would re-open this very modal). 최상위 = create at root
@@ -364,6 +372,34 @@ function openNewFolderModal(onConfirm, presetParentId, opts = {}) {
   newFolderOverlay.open();
 }
 
+/**
+ * 폴더 수정: the same dialog with the folder's name and no 상위 폴더. A name saved before the limit, or synced from a
+ * device without it, can be longer than FOLDER_NAME_MAX: it opens in full and saves as it is, and its own length is the
+ * field's `maxlength` — at 50 the browser took nothing in while the value stood over it, as with notes (PR #765).
+ * @param {string} folderId
+ */
+function openRenameFolderModal(folderId) {
+  const found = _findItemInStore(loadBookmarks(), folderId);
+  if (!found || found.item.type !== "folder") return;
+  const name = found.item.name;
+  _showFolderNameForm("폴더 수정", "수정", name, Math.max(FOLDER_NAME_MAX, name.length));
+  $bmNewFolderParentField.hidden = true;
+  clearNode($bmNewFolderParent);
+  _bmNewFolderParentCombo = null;
+  _bmNewFolderCallback = null;
+  _bmRenameFolderId = folderId;
+  newFolderOverlay.open();
+}
+
+/** @param {string} title @param {string} confirmLabel @param {string} value @param {number} maxLength */
+function _showFolderNameForm(title, confirmLabel, value, maxLength) {
+  $bmNewFolderTitle.textContent = title;
+  $bmNewFolderConfirm.textContent = confirmLabel;
+  $bmNewFolderInput.maxLength = maxLength;
+  $bmNewFolderInput.value = value;
+  $bmNewFolderInput.removeAttribute("aria-invalid");
+}
+
 function closeNewFolderModal() {
   newFolderOverlay.close();
 }
@@ -377,6 +413,14 @@ function _commitNewFolder() {
   }
   $bmNewFolderInput.removeAttribute("aria-invalid");
   const store = loadBookmarks();
+  if (_bmRenameFolderId) {
+    const found = _findItemInStore(store, _bmRenameFolderId);
+    if (found && found.item.type === "folder") { found.item.name = name; found.item.updatedAt = Date.now(); }
+    if (!commitBookmarks(store)) return;   // refused: the dialog stays open with the typed name; the list keeps the stored one
+    _deps.rerenderActiveBookmarkTree();
+    closeNewFolderModal();
+    return;
+  }
   const id = generateId();
   const parentId = _bmNewFolderParentCombo ? _bmNewFolderParentCombo.getValue() : null;
   insertItem(store, parentId, { type: "folder", id, name, children: [], expanded: false, createdAt: Date.now() });
@@ -686,16 +730,28 @@ function openMergeDialog(candidates, incomingSpec, mode, fallbackContext = null)
 // on the device or arriving by sync is left as it is (사용자 결정 2026-12-02).
 const BOOKMARK_NOTE_MAX = 64;
 
+// 폴더 이름은 50자까지다(새 폴더 칸의 한도, 사용자 결정 2026-12-03 known-issues §95). Counted as the note is. Every field
+// that names a folder takes no more than this — 새 폴더 (the dialog and the drawer's field) and 폴더 수정
+// (openRenameFolderModal) — and an import shortens a longer name to it (_sanitizeImportItems). A name already on the
+// device or arriving by sync is left as it is, as notes are.
+const FOLDER_NAME_MAX = 50;
+
 /**
- * A note cut to BOOKMARK_NOTE_MAX code units, never splitting a surrogate pair: when the last unit kept would be the
- * high half of a pair, the cut falls one unit earlier.
- * @param {string} note @returns {string}
+ * Text cut to `max` code units, never splitting a surrogate pair: when the last unit kept would be the high half of a
+ * pair, the cut falls one unit earlier.
+ * @param {string} text @param {number} max @returns {string}
  */
-function _clampNote(note) {
-  if (note.length <= BOOKMARK_NOTE_MAX) return note;
-  const last = note.charCodeAt(BOOKMARK_NOTE_MAX - 1);
-  return note.slice(0, last >= 0xd800 && last <= 0xdbff ? BOOKMARK_NOTE_MAX - 1 : BOOKMARK_NOTE_MAX);
+function _clampText(text, max) {
+  if (text.length <= max) return text;
+  const last = text.charCodeAt(max - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 }
+
+/** A note cut to BOOKMARK_NOTE_MAX (_clampText). @param {string} note @returns {string} */
+function _clampNote(note) { return _clampText(note, BOOKMARK_NOTE_MAX); }
+
+/** A folder name cut to FOLDER_NAME_MAX (_clampText). @param {string} name @returns {string} */
+function _clampFolderName(name) { return _clampText(name, FOLDER_NAME_MAX); }
 
 // What the import dialog says when notes were shortened, beside the count of items left out (ADR-040). It shows before
 // 병합 or 덮어쓰기 is picked, and 병합 keeps this device's copy of an id it already has — nothing of that note is taken
@@ -703,6 +759,13 @@ function _clampNote(note) {
 /** @param {number} count @returns {string} */
 function _importShortenedNotice(count) {
   return `파일에 ${BOOKMARK_NOTE_MAX}자가 넘는 메모가 ${count}개 있어, 가져오는 메모는 앞의 ${BOOKMARK_NOTE_MAX}자만 씁니다.`;
+}
+
+// The same for folder names, on its own line after the notes' (known-issues §95). 병합 keeps the name of a folder the
+// list already has, so this too counts the file's names and says what happens to the ones that come in.
+/** @param {number} count @returns {string} */
+function _importShortenedFolderNotice(count) {
+  return `파일에 ${FOLDER_NAME_MAX}자가 넘는 폴더 이름이 ${count}개 있어, 가져오는 폴더 이름은 앞의 ${FOLDER_NAME_MAX}자만 씁니다.`;
 }
 
 /** @param {unknown} data @returns {data is { bookmarks: unknown[] }} */
@@ -886,15 +949,18 @@ const IMPORT_MAX_FOLDER_DEPTH = 64;
  *   reused for the other kind (bookmark ↔ folder) is left out: the sync store merges record by record, last write
  *   wins, so a later edit of the old kind on another device brought it back with this item's children hidden under
  *   a bookmark on every device (PR #359 review).
- * @returns {{ nodes: BookmarkTreeNode[], skipped: number, shortened: number }}  `skipped` counts every node left out,
- *   `shortened` the kept bookmarks whose note was cut to BOOKMARK_NOTE_MAX (the bookmark itself comes in — 사용자 결정
- *   2026-12-02). A shortened bookmark is a copy: the file's object is left as it was.
+ * @returns {{ nodes: BookmarkTreeNode[], skipped: number, shortened: number, shortenedFolders: number }}  `skipped`
+ *   counts every node left out, `shortened` the kept bookmarks whose note was cut to BOOKMARK_NOTE_MAX (the bookmark
+ *   itself comes in — 사용자 결정 2026-12-02), `shortenedFolders` the kept folders whose name was cut to FOLDER_NAME_MAX
+ *   (the folder comes in with what it holds — 사용자 결정 2026-12-03). A shortened item is a copy: the file's object is
+ *   left as it was.
  */
 function _sanitizeImportItems(items, chapterCountOf, existingTypeOf = () => null) {
   /** @type {Set<string>} */
   const seen = new Set();
   let skipped = 0;
   let shortened = 0;
+  let shortenedFolders = 0;
   /** @param {unknown[]} list @param {number} depth @returns {BookmarkTreeNode[]} */
   function walk(list, depth) {
     /** @type {BookmarkTreeNode[]} */
@@ -906,7 +972,9 @@ function _sanitizeImportItems(items, chapterCountOf, existingTypeOf = () => null
         skipped += _nodeCount(x);
       } else if (_isWellFormedFolder(x) && depth <= IMPORT_MAX_FOLDER_DEPTH) {
         seen.add(id);
-        out.push({ ...x, children: walk(x.children, depth + 1) });
+        const name = _clampFolderName(x.name);
+        if (name !== x.name) shortenedFolders += 1;
+        out.push({ ...x, name, children: walk(x.children, depth + 1) });
       } else if (_isWellFormedBookmark(x, chapterCountOf)) {
         seen.add(id);
         if (typeof x.note === "string" && x.note.length > BOOKMARK_NOTE_MAX) {
@@ -922,7 +990,7 @@ function _sanitizeImportItems(items, chapterCountOf, existingTypeOf = () => null
     return out;
   }
   const nodes = walk(items, 1);
-  return { nodes, skipped, shortened };
+  return { nodes, skipped, shortened, shortenedFolders };
 }
 
 /**
@@ -1064,8 +1132,9 @@ function openImportFilePicker() {
  * @param {BookmarkTreeNode[]} items  the well-formed items (_sanitizeImportItems)
  * @param {number} skipped  items left out — said before 병합 · 덮어쓰기 so nobody takes a partial import for a whole one
  * @param {number} [shortened]  notes cut to BOOKMARK_NOTE_MAX — said the same way, so a shortened note is no surprise
+ * @param {number} [shortenedFolders]  folder names cut to FOLDER_NAME_MAX — said the same way, on the next line
  */
-function openImportModal(items, skipped, shortened = 0) {
+function openImportModal(items, skipped, shortened = 0, shortenedFolders = 0) {
   const bmCount = _countBookmarks(items);
   clearNode($bmImportBody);
   $bmImportBody.appendChild(
@@ -1076,6 +1145,9 @@ function openImportModal(items, skipped, shortened = 0) {
   }
   if (shortened > 0) {
     $bmImportBody.appendChild(el("p", {}, _importShortenedNotice(shortened)));
+  }
+  if (shortenedFolders > 0) {
+    $bmImportBody.appendChild(el("p", {}, _importShortenedFolderNotice(shortenedFolders)));
   }
 
   importOverlay.open();
@@ -1156,7 +1228,7 @@ $bmImportInput.addEventListener("change", () => {
       _walkBookmarks(loadBookmarks(), (item) => { existingTypes.set(item.id, item.type); });
     } catch (_) { /* nothing to compare */ }
     const chapterCounts = new Map(books.map((b) => [b.id, b.chapter_count]));
-    const { nodes, skipped, shortened } = _sanitizeImportItems(
+    const { nodes, skipped, shortened, shortenedFolders } = _sanitizeImportItems(
       data.bookmarks,
       (id) => chapterCounts.get(id) ?? null,
       (id) => existingTypes.get(id) ?? null,
@@ -1173,7 +1245,7 @@ $bmImportInput.addEventListener("change", () => {
       _importStopped("북마크를 가져오지 않았습니다. 목록이 너무 커서 저장할 수 없습니다.");
       return;
     }
-    openImportModal(nodes, skipped, shortened);
+    openImportModal(nodes, skipped, shortened, shortenedFolders);
   };
   reader.readAsText(file);
 });
@@ -1306,6 +1378,7 @@ function closeTopmostModal(e) {
 export {
   initBookmarkModals, closeTopmostModal,
   openConfirmModal,
-  openNewFolderModal, openSaveModal,
+  openNewFolderModal, openRenameFolderModal, openSaveModal,
   openImportFilePicker, openMoveModal,
+  FOLDER_NAME_MAX,
 };
