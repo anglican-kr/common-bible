@@ -189,7 +189,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | `js/pre-fetch.js`     | 첫 페인트 직전에 `data/books.json`을 비동기로 미리 가져온다                                                                                    | ~10     |
 | `js/gtag-init.js`     | Google Analytics 초기화                                                                                                           | ~15     |
-| `js/app.js`           | 앱 부트스트랩, 접근성을 위한 `keydown` 이벤트 처리, 오디오 캐시 LRU 소프트캡, 서비스 워커 등록, 업데이트 확인(한 시간에 한 번까지. `checkForUpdates`), 업데이트 토스트, 탭에 돌아올 때 Drive `pollSync` 호출, `clearAllCaches` | ~330    |
+| `js/app.js`           | 앱 부트스트랩, 접근성을 위한 `keydown` 이벤트 처리, 오디오 캐시 LRU 소프트캡, 서비스 워커 등록, 업데이트 확인(한 시간에 한 번까지. `checkForUpdates`), 자동 업데이트(화면이 가려지고 하던 일이 없을 때 새 서비스 워커로 바꾸기. `updateBlocked`, [ADR-067](decisions/067-auto-update.md)), 업데이트 토스트(자동 업데이트를 껐을 때), 탭에 돌아올 때 Drive `pollSync` 호출, `clearAllCaches` | ~510    |
 | `js/audio-cache.js`   | 오디오 LRU 기록을 담는 IndexedDB ([ADR-016](decisions/016-audio-cache-lru.md))                                                        | ~190    |
 | `js/manifest-sync.js` | 부팅할 때 콘텐츠 해시 매니페스트를 이전 것과 비교해 `DATA_CACHE`와 `AUDIO_CACHE`를 항목 단위로 무효화 ([ADR-021](decisions/021-pwa-versioning-content-hash.md)) | ~200    |
 | `js/offline-save.js` | 설정의 「오프라인 저장」. 크기 목록(`bible-sizes.json`)대로 성서 본문, 검색 자료, 교회력 자료를 `DATA_CACHE`에 받고, 이어 받기와 공간 확인, 끄기를 맡는다 ([ADR-045](decisions/045-offline-save.md)) | ~300    |
@@ -203,10 +203,10 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | 파일                               | 역할                                                                                                                                                                       | 라인 수 |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | `js/app/helpers.js`                | 공통 DOM 헬퍼(`_$`/`el`/`clearNode`/`setInert`/`trapFocus`)와 `emptyState` 빌더. 헤더 아이콘을 그리는 `headerIcon`과 `HEADER_ICON_PATHS`(헤더 아이콘 SVG 규격 하나와 글리프마다 path 하나. 집 단추와 인용 시트 뒤로 단추가 함께 쓴다). 새 탭에서 열리는 클릭인지 판정하는 `isModifiedClick`(전역 `<a>` 인터셉터와 탭 처리기가 함께 쓴다). 같은 화면을 다시 그린 뒤 누른 컨트롤로 포커스와 화면 위치를 돌려주는 `focusSpotOf`와 `restoreFocusSpot`(라우터가 연결한다. 캘린더 목록은 스크롤 중에 상단 바를 다시 그릴 때 직접 쓴다. 포커스를 잃었을 때만 돌려주고, `#app` 밖의 고정된 컨트롤은 포커스만 돌려준다. ADR-031 §5). 탭 줄(`.top-tabs`)의 밑줄을 누른 탭으로 미끄러뜨리는 `tabUnderlineSpot`과 `slideTabUnderline`(고르기 전에 밑줄의 자리를 재고, 새 탭의 밑줄을 그 자리에서 옮겨 온다. 성서 목록, 전례독서, 책 선택 시트가 쓴다. ADR-024 §1. 시각으로 고른 전례독서를 열 때는 앞 시간대의 탭 아래에서 천천히 온다, ADR-066 §4). 브라우저에 스크롤 고정이 있는지를 나타내는 `SCROLL_ANCHORING`. 상단 바(`#sticky-group`)의 아래쪽을 그때 재는 `barBottom`, 요소를 상단 바 바로 아래에 두는 스크롤 `scrollUnderBar`(데스크톱에서 윗줄이 접힌 뒤 다시 맞춘다. 캘린더 목록과 이어 읽기가 쓴다), 그 높이를 CSS 변수 `--top-bar-h`에 넣어 두는 `publishBarHeight`(앱이 시작할 때 `app.js`가 호출한다) | ~440    |
-| `js/app/overlay.js`                | 오버레이 생명주기를 한 곳에서 맡는 컨트롤러 `createOverlay`(scrim, `trapFocus`, Esc 키, `inert`, 포커스 복원, 애니메이션을 거친 닫기), 시트 팩토리, 열린 오버레이를 모두 닫는 `closeAllOverlays()`와 그 등록부 ([ADR-032](decisions/032-component-view-layer.md), ADR-034 PR5b) | ~330    |
+| `js/app/overlay.js`                | 오버레이 생명주기를 한 곳에서 맡는 컨트롤러 `createOverlay`(scrim, `trapFocus`, Esc 키, `inert`, 포커스 복원, 애니메이션을 거친 닫기), 시트 팩토리, 열린 오버레이를 모두 닫는 `closeAllOverlays()`와 그 등록부, 열린 오버레이가 있는지 보는 `anyOverlayShown()`(자동 업데이트가 쓴다) ([ADR-032](decisions/032-component-view-layer.md), ADR-034 PR5b) | ~410    |
 | `js/app/drop-panel.js`             | 상단 바 아래로 내려오는 판(작은 화면의 월간 달력과 장 고르기 판)이 화면(`#app`)을 밀어 내고 되돌리는 일: 판의 자리, 밀어 낸 길이, 밀려난 화면을 덮는 바탕, 접히는 움직임 ([ADR-058](decisions/058-calendar-list-only.md) §3, [ADR-062](decisions/062-small-top-bar-title-start.md) §6) | ~210    |
-| `js/app/storage.js`                | localStorage 헬퍼, UI 공유 상수, 북마크 두 사본을 수정 시각을 올리지 않고 고쳐 쓰는 `rewriteBookmarks`, 전례독서 트랙 기억(`bible-lectionary-track`)과 독서 카드 접힘 기억(`bible-lectionary-cards-folded`), 마지막 캘린더 보기(`bible-calendar-last-view`)                                      | ~770    |
-| `js/app/settings-ui.js`            | 설정 팝오버와 모바일 설정 화면(섹션 다섯, ADR-041), 외관 적용, 인용과 주석 토글, 화면 꺼짐 방지(시간 슬라이더, 마지막 사용 뒤의 화면 켜 두기 요청과 해제, [ADR-065](decisions/065-keep-screen-awake.md)), Drive 줄(연결, 해제, 진단 복사, 끝나지 않은 삭제를 알리는 `.settings-drive-note`). 로그인 상태가 바뀌면 두 화면을 모두 다시 그린다 | ~1540   |
+| `js/app/storage.js`                | localStorage 헬퍼, UI 공유 상수, 북마크 두 사본을 수정 시각을 올리지 않고 고쳐 쓰는 `rewriteBookmarks`, 전례독서 트랙 기억(`bible-lectionary-track`)과 독서 카드 접힘 기억(`bible-lectionary-cards-folded`), 마지막 캘린더 보기(`bible-calendar-last-view`), 자동 업데이트 스위치(`bible-auto-update`)                                      | ~820    |
+| `js/app/settings-ui.js`            | 설정 팝오버와 모바일 설정 화면(섹션 다섯, ADR-041), 외관 적용, 인용과 주석 토글, 화면 꺼짐 방지(시간 슬라이더, 마지막 사용 뒤의 화면 켜 두기 요청과 해제, [ADR-065](decisions/065-keep-screen-awake.md)), Drive 줄(연결, 해제, 진단 복사, 끝나지 않은 삭제를 알리는 `.settings-drive-note`), 「자동 업데이트」 스위치와 끄면 보이는 「업데이트 지금 확인」 줄([ADR-067](decisions/067-auto-update.md) §3). 로그인 상태가 바뀌면 두 화면을 모두 다시 그린다 | ~1650   |
 | `js/app/install.js`                | PWA 설치 감지, 인앱브라우저 자동 전환, 안내 모달, 설치 안내 넛지                                                                                                                                          | ~845    |
 | `js/app/search.js`                 | 검색 워커 연결, 결과 그리기, 이력 패널, 시트([ADR-033](decisions/033-search-options.md)). 쪽 링크는 포커스 키를 달고(라우터가 포커스를 돌려준다. ADR-031 §5), 쪽이 바뀌면 라이브 영역이 말로 알린다. 결과 건수 줄은 `h2`다 | ~1,595  |
 | `js/app/reading-context.js`        | 현재 책과 장, 절 선택 모드의 공유 상태                                                                                                                                        | ~35     |
@@ -226,7 +226,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/app/bookmark-read.js`          | 북마크 모아 읽기. 폴더 단위 연속 읽기 화면이다(`appendVerses`로 절 부분집합을 그리고, 인접한 연속 본문은 합치고, 중첩 폴더는 소제목으로 나눈다) ([ADR-035](decisions/035-bookmark-reading-view.md)) | ~475    |
 | `js/app/citations.js`              | 인용 칩의 중복 제거와 그리기, 인용 본문 바텀 시트(확장 화면, 드래그로 크기 조절), 주석이 붙는 낱말의 위 첨자, 클릭 툴팁([ADR-022](decisions/022-citations-and-annotations.md)). 시트 머리의 뒤로 꺾쇠는 `headerIcon`으로 그린다 | ~1,135  |
 | `js/app/parallels.js`              | 단락 단위 병행 본문. `chapter.parallels`를 범위 시작 절의 ※ 표지로 그리고, 누르면 주석과 같은 모양의 툴팁이 나온다. 그 안의 출처를 누르면 `#cite-sheet`가 열린다 ([ADR-027](decisions/027-source-dsl-and-parallel-passages.md)) | ~295    |
-| `js/app/tab-history.js`            | 탭별 라우트와 스크롤 위치 복원. 뒤로 가기와 같은 방식(POP)으로 `popstate`와 탭 전환에서만 복원한다. `/lectionary`와 `/calendar`는 캘린더 탭이고, 전례독서에서 누르면 그 독서의 날로 간다. 마지막 캘린더 보기는 따로 기억한다 ([ADR-031](decisions/031-tab-history-restore.md))           | ~175    |
+| `js/app/tab-history.js`            | 탭별 라우트와 스크롤 위치 복원. 뒤로 가기와 같은 방식(POP)으로 `popstate`와 탭 전환에서만 복원한다. `/lectionary`와 `/calendar`는 캘린더 탭이고, 전례독서에서 누르면 그 독서의 날로 간다. 마지막 캘린더 보기는 따로 기억한다. 업데이트로 다시 불러올 때는 기억을 `sessionStorage`에 적어 이어 간다(`saveForUpdate`, ADR-067 §4) ([ADR-031](decisions/031-tab-history-restore.md))           | ~320    |
 | `js/app/data-fetch.js`             | 데이터 가져오기(books, version, chapter, prologue 요청과 `booksCache`, `appVersion` 캐시). 다른 모듈에 의존하지 않는다(ADR-034 PR2)                                                                   | ~90     |
 | `js/app/audio-player.js`           | 장별 mp3 플레이어 UI, 재생 상태, `#audio-bar` 생명주기(ADR-034 PR1). mp3를 불러오지 못하면 까닭을 확인해 안내를 고른다(ADR-016 D4)                                          | ~360    |
 | `js/app/views.js`                  | 렌더 헬퍼, 화면 그리기 함수(코드의 `Views` 구역), `appendVerses` 절 그리기, 성서 목록의 구분 탭 `buildDivisionTabs`(전례독서의 탭 줄과 같은 `.top-tabs`. 탭의 `data-focus-key`로 라우터가 다시 그린 뒤 포커스를 돌려준다), 책 이름과 헤더를 자동으로 짧게 표시하는 처리, 전체 화면 실패(본문은 `commitFailure` 하나가 그린다. 캘린더와 전례독서의 머리와 실패 화면은 `commitLiturgicalTitle`, `renderLiturgicalFailure`이고 두 화면 모듈과 라우터가 함께 쓴다. 화면 모듈을 받지 못해도 그릴 수 있게 부팅 모듈에 둔다. 성서 화면의 실패 화면은 `renderBibleFailure`이고, 머리는 장 목록과 성서 목록의 머리를 그리는 함수를 함께 쓴다. [ADR-024](decisions/024-book-list-tabs-and-header-nav.md) §6. 검색이 결과를 받지 못했을 때는 `renderSearchFailure`가 결과 자리에만 그린다. [ADR-048](decisions/048-mobile-search-input-on-top.md) §6). 데이터 가져오기는 data-fetch.js로, 오디오는 audio-player.js로, 탭 인디케이터는 tabbar.js로, 라우팅은 routing.js로 옮겼고, 당겨서 새로 고침(PTR)은 제거했다(ADR-034) | ~1,840 |
@@ -416,9 +416,11 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-bookmark-sort`, `bible-bookmark-sort-dir`, `bible-bookmark-viewed` | 북마크 정렬 기준, 방향, 최근 본 시각 | 로컬 전용 |
 | `localStorage` | `bible-install-nudge`, `bible-cite-coachmark-seen` | 설치 안내 넛지 상태, 인용 칩 안내를 봤는지 여부 | 로컬 전용 |
 | `localStorage` | `bible-offline-save` | 설정 「오프라인 저장」의 스위치(`1`이면 켬, [ADR-045](decisions/045-offline-save.md) §7) | 로컬 전용 |
+| `localStorage` | `bible-auto-update` | 설정 「자동 업데이트」의 스위치(켬이면 키가 없고 끔이면 `0`, [ADR-067](decisions/067-auto-update.md) §3) | 로컬 전용 |
 | `localStorage` | `bible-keep-awake-minutes` | 설정 「화면 꺼짐 방지」의 분(5, 10, 15, 30, 60, 120. 끔이면 키를 지운다, [ADR-065](decisions/065-keep-screen-awake.md) §3) | 로컬 전용 |
 | `sessionStorage` | `bible-drive-redirect-state-pkce` | PKCE `{nonce, verifier, returnTo, ts, flow}` (10분 TTL) | 임시 |
 | `sessionStorage` | `bible-drive-back-nav-context` | 리디렉션 전의 기록 길이 (돌아온 뒤 뒤로 가기 보정) | 임시 |
+| `sessionStorage` | `bible-update-restore` | 업데이트로 다시 불러오기 직전의 주소, 탭마다 마지막 경로, 화면마다 스크롤 위치(최근 50개). 다시 불러온 화면이 한 번 읽고 지운다(ADR-031 §6, ADR-067 §4) | 임시 |
 | `IndexedDB` | `bible-drive-sync` (`keys`, `tokens`) | AES-GCM으로 암호화한 갱신 토큰(암호화 키는 꺼낼 수 없는 상태로 저장한다. `extractable: false`) | 로컬 전용 |
 | `IndexedDB` | `bible-audio-cache` / `entries` | 오디오 LRU 기록([ADR-016](decisions/016-audio-cache-lru.md)) | 로컬 전용 |
 | `IndexedDB` | `bible-manifest-sync` / `snapshots` | 직전 매니페스트 스냅샷(비교 기준) | 로컬 전용 |
@@ -499,13 +501,16 @@ python scripts/release.py patch                       # 또는 minor / major / X
 
 릴리스 순서의 기준은 `CLAUDE.md` 「데이터 수정과 릴리스」의 「앱」이다. `release.py patch`는 버전 커밋까지만 만들고, 그 커밋은 릴리스 PR로 dev에 들어간다(원장이 릴리스 노트 초안이다). dev의 그 커밋에 `prerelease.sh`로 pre-release를 만들면 CI가 dev에 올리고(ADR-052 §4), 확인한 뒤 main을 그 커밋으로 앞당기고 정식 태그와 GitHub Release를 만들면 CI `deploy-prod.yml`이 운영에 배포한다(ADR-051 §3, ADR-064). 변경 목록은 `scripts/changelog.py`가 만든다(`--generate-notes`를 대신한다).
 
-업데이트 토스트 흐름:
+업데이트 흐름([ADR-067](decisions/067-auto-update.md)):
 
-1. 페이지가 서비스 워커 업데이트를 확인한다. 화면에 보이고 온라인일 때 한 시간에 한 번까지(`reg.update()`), 탭에 돌아올 때와 `online` 이벤트 때, 설정의 「업데이트 지금 확인」을 누를 때(`checkForUpdates`) 확인한다. 새 서비스 워커는 설치 단계에 들어간다.
-2. 새 서비스 워커가 대기 상태(waiting)가 되면 `js/app.js`가 `GET_VERSION` 메시지로 새 서비스 워커의 `version.json`을 조회하고 토스트를 보인다.
-3. 사용자가 "업데이트"를 누르면 `SKIP_WAITING` 메시지가 가고, 새 서비스 워커가 활성화되며, 페이지가 새로 고쳐진다.
+1. 페이지가 서비스 워커 업데이트를 확인한다. 화면에 보이고 온라인일 때 한 시간에 한 번까지(`reg.update()`), 탭에 돌아올 때와 `online` 이벤트 때, 자동 업데이트를 끈 설정의 「업데이트 지금 확인」을 누를 때(`checkForUpdates`) 확인한다. 새 서비스 워커는 설치 단계에 들어간다.
+2. 새 서비스 워커가 대기 상태(waiting)가 되면 `js/app.js`의 `onWaiting`이 갈래를 정한다.
+   - 설정 「자동 업데이트」가 켜져 있으면(기본값) 알리지 않는다. 화면이 가려져 있고 하던 일(오디오, 열린 창, 고른 절, `updateBlocked`)이 없을 때 `SKIP_WAITING_IF_IDLE`을 보낸다. 지금 보이면 다음에 가려질 때(`visibilitychange`) 다시 본다. 서비스 워커는 열린 창이 모두 가려져 있고 다른 창이 모두 `UPDATE_IDLE_QUERY`에 1초 안에 바꿔도 된다고 답할 때만 `skipWaiting()`을 호출한다.
+   - 꺼져 있으면 `GET_VERSION` 메시지로 새 서비스 워커의 `version.json`을 조회하고 토스트를 보인다. 사용자가 "업데이트"를 누르면 `SKIP_WAITING` 메시지가 간다.
+   - 서버 데이터를 읽지 못하는 앱(ADR-063 §5)은 설정과 상관없이 바로 `SKIP_WAITING`을 보낸다.
+3. 새 서비스 워커가 활성화되면(`controllerchange`) 탭 기억을 `sessionStorage`에 적고(`saveForUpdate`) 페이지를 새로 고친다. 새로 고친 화면이 보던 자리를 되살린다(ADR-031 §6).
 
-자동으로 `skipWaiting()`을 호출하지 않는 이유: 사용자가 본문을 읽고 있을 때 갑자기 페이지가 새로 고쳐지면 안 된다.
+화면이 보이는 동안 `skipWaiting()`을 호출하지 않는 이유: 사용자가 본문을 읽고 있을 때 갑자기 페이지가 새로 고쳐지면 안 된다.
 
 ## 9. 보안 모델
 
@@ -619,6 +624,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [064](decisions/064-release-deploys-prod.md) | 정식 Release(`X.Y.Z`)를 만들면 CI `deploy-prod.yml`이 그 태그의 dev 빌드를 운영에 배포한다. 하는 일은 `deploy.sh promote`와 같다. 운영용 키는 seoul의 수신 스크립트 하나만 실행하고, 그 스크립트가 GitHub에서 main과 태그를 직접 읽어 main과 정식 태그가 가리키고 dev에 올라가 있는 빌드만 받는다. 데이터 promote와 되돌리기는 사람이 한다(ADR-052 §4의 「운영 배포는 사람이 한다」를 대체) |
 | [065](decisions/065-keep-screen-awake.md) | 설정 「모양」의 마지막 행 「화면 꺼짐 방지」는 눈금 일곱(끔, 5분, 10분, 15분, 30분, 1시간, 2시간)에만 멈추는 슬라이더다. 기본은 끔이다. 마지막으로 사용한 뒤 고른 시간 동안 브라우저의 화면 켜 두기(Screen Wake Lock)를 요청하고, 시간이 지나면 푼다. 기기마다 따로이고 동기화하지 않는다. 기능이 없는 브라우저에서는 행을 숨기고 동영상 우회는 쓰지 않는다. 눈금마다 진동한다(Android만) |
 | [066](decisions/066-lectionary-tab-by-time.md) | 캘린더 목록의 줄, 캘린더의 「오늘」, 시작 화면 「전례독서」로 연 전례독서 화면은 기기의 시각으로 탭을 고른다(0시부터 아침기도, 10시부터 감사성찬례, 17시부터 저녁기도). 고른 뒤 주소를 그 탭의 주소로 고쳐 쓰고, 열어 둔 화면은 바꾸지 않는다. 탭을 적지 않은 주소(받은 링크, 북마크, 검색 결과)와 화면 안의 이동은 그대로다 |
+| [067](decisions/067-auto-update.md) | 새 버전을 받아 두었으면 앱 화면이 가려질 때 알리지 않고 바꾸고, 보던 화면과 탭마다의 화면, 스크롤 위치를 되살린다. 오디오, 열린 창, 고른 절이 있거나 같은 앱의 다른 탭이 보이면 미룬다. 설정 「시스템」의 「자동 업데이트」(기본 켬, 기기마다)를 끄면 전처럼 알리고 「업데이트 지금 확인」 줄이 보인다(구현 완료 2026-12-03) |
 
 026은 main에 없다. 1.6.0 노트와 캘린더 설계는 개발을 멈춘 `release/1.6.0` 브랜치에만 있다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL)은 그 저장소의 `docs/decisions/`에 있다.
 
@@ -647,7 +653,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 - 검색 워커 프로토콜: `js/search-worker.js:1` (헤더 주석)
 - 상태 머신 진입점: `js/sync/state-machine.js`의 `dispatch()`, 끄는 길은 `_stopSync()`
 - Drive 파사드 (PKCE 콜백, 로그아웃, 「파일도 삭제」, 다른 탭): `js/drive-sync.js`
-- 업데이트 확인과 토스트: `js/app.js`, 셸 캐시 버전: `sw-version.js` (`scripts/release.py`가 갱신)
+- 업데이트 확인, 자동 업데이트와 토스트: `js/app.js`, 셸 캐시 버전: `sw-version.js` (`scripts/release.py`가 갱신)
 - 머지 알고리즘: `js/sync/store-v2.js`의 `mergeDocs()`
 - SW 캐시 전략: `sw.js`의 `fetch` 리스너
 - Drive REST 호출: `js/sync/transport.js` (모든 요청이 이 한 파일을 거친다)

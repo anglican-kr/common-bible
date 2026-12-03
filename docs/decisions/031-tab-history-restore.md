@@ -59,12 +59,17 @@ ADR-029/030으로 모바일 하단 탭(홈, 북마크, 설정과 따로 떨어�
 
 같은 인터셉터가 **페이지 안 링크**(「본문 바로가기」 `#app`)를 먼저 가려낸다. 라우트가 아니므로 `route()`를 호출하지 않고 대상으로 포커스만 옮긴다(대화형이 아닌 `<main>`이라 처음 쓸 때 `tabindex="-1"`을 단다). 전에는 `route()`로 같은 화면을 다시 그리기만 하고 포커스는 본문으로 가지 않았다. 브라우저에 맡기지 않는 것은, 주소에 「#app」이 붙어 기록 항목이 하나 더 생기기 때문이다.
 
+### 6. 업데이트로 다시 불러올 때 이어 간다 (2026-12-03, ADR-067 §4)
+
+기억은 세션 동안만 있지만, 새 서비스 워커로 바뀌어 화면을 다시 불러올 때는 이어 간다. 다시 불러오기 직전에 `saveForUpdate()`가 지금 주소, 탭마다 마지막 경로, 화면마다 기억한 스크롤 위치(최근 50개)를 `sessionStorage`의 `bible-update-restore`에 적는다. 다시 불러온 모듈이 한 번 읽고 지운 뒤 기억에 넣고 첫 라우트에서 되살린다. 적은 주소와 지금 주소가 다르면 버린다. 첫 라우트는 떠나는 화면이 없으므로 `onRouteStart`가 스크롤을 적지 않는다(되살릴 값을 0으로 덮지 않으려는 것이다).
+
 ## 구현
 
 - `js/app/tab-history.js`(신규, `window.tabHistory`): `tabOf`·`onRouteStart`·`onRouteEnd`·`requestRestore`·`lastPath`·`recordPath`와 `scrollMemory`/`lastPathForTab`/`restoreNext`. 모듈을 불러올 때 `scrollRestoration="manual"`로 둔다.
 - `js/app/views-routing.js`: `route()` 머리에서 `onRouteStart()`와 `_routeSeq` 발급, `finally`에서 번호가 같으면 `onRouteEnd()`. `popstate` 핸들러가 `requestRestore()` 뒤에 `route()`를 호출한다. search 분기는 `renderSearchResults` 전에 `recordPath(현재 /search URL)`(auto-nav로 낡지 않게). `route()`는 지금 `js/app/routing.js`에 있다(§4).
 - `js/app/tabbar.js`: 홈 탭 클릭 가로채기(축소를 펼치고, 다른 탭에서 왔으면 되살리고 `requestRestore`, 아니면 루트), 북마크와 설정 탭으로 바꿀 때 `requestRestore`(가로채지 않는다), `openSearch()`가 `requestRestore` 뒤에 `lastPath("search")`로 들어간다.
 - `index.html`·`sw.js`: 모듈 스크립트 등록과 SHELL 미리 넣기 목록에 추가.
+- §6(2026-12-03): `js/app/tab-history.js`의 `UPDATE_RESTORE` 블록(`packUpdateRestore`, `parseUpdateRestore`)과 `saveForUpdate`. `js/app.js`의 `controllerchange` 처리기가 다시 불러오기 전에 호출한다. 테스트: `tab-history.test.js`(블록), e2e `test_auto_update.py`.
 - 테스트: `tests/unit/tab-history.test.js`(`tabOf` 분류 11 케이스, BEGIN/END TABOF 슬라이스. 캘린더 탭을 더해 지금은 12개). 스크롤 저장과 복원, 홈과 검색 복원의 연결은 DOM과 라우팅이라 e2e가 맡는다(ADR-013).
 - §5(2026-10-17): `js/app/routing.js`의 `_pendingFocusSpot`. 클릭 인터셉터가 `focusSpotOf`로 재고, `route()`가 시작할 때 꺼내 `finally`에서 `restoreFocusSpot`을 호출한다. 인터셉터는 페이지 안 링크(`inPageTargetId`, `IN_PAGE_LINK` 블록)를 먼저 가려 `focusInPageTarget`으로 보낸다. `js/app/helpers.js`의 두 함수가 위치, 대체, 「body일 때만」, 링을 맡는다. 뷰는 키만 단다.
   - `lectionary.js`: 날짜 이동, 전례독서 목록, 독서 카드, 세그먼트. 앞뒤 단추의 대체는 「오늘」.
