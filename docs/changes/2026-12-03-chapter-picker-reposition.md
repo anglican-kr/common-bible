@@ -1,6 +1,7 @@
 ---
 date: 2026-12-03
 branch: fix/chapter-picker-reposition
+pr: 783
 title: "fix: 장 고르기 판이 상단 바의 높이를 따라가게"
 ---
 
