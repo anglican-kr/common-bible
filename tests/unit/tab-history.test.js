@@ -15,7 +15,8 @@
 //   - 쿼리스트링·해시·선행 슬래시 변형에도 첫 세그먼트만 본다
 //   - pickCalendarTabDest: 캘린더 탭을 누르면 갈 곳(ADR-038 §1) — 다른 탭, 전례독서(화면 크기와 마지막 보기), 목록, 월간
 //   - packUpdateRestore / parseUpdateRestore: 업데이트로 다시 불러온 화면이 되살릴 기억(ADR-067 §4, UPDATE_RESTORE 블록) —
-//     왕복, 되살리지 않는 경우(없음, 깨진 JSON, 다른 판, 다른 주소), 어긋난 탭 · 스크롤 항목 빼기, 스크롤 항목 50개
+//     왕복(되살릴지 포함), 되살리지 않는 경우(없음, 깨진 JSON, 다른 판, 다른 주소), 어긋난 탭 · 스크롤 항목 빼기(다른 사이트로 읽히는 주소 포함),
+//     스크롤 항목 50개(다시 열 주소, 보이는 화면, 탭마다의 마지막 화면은 늘 남기고 나머지는 최근에 쓴 것)
 
 import test from "node:test";
 import assert from "node:assert";
@@ -46,7 +47,7 @@ const UPDATE_RESTORE_BLOCK = extractBlock("UPDATE_RESTORE");
 const ctx = { module: { exports: {} } };
 vm.createContext(ctx);
 vm.runInContext(`${TABOF_BLOCK}\n${UPDATE_RESTORE_BLOCK}\nmodule.exports = { tabOf, pickCalendarTabDest, isCalendarListPath, packUpdateRestore, parseUpdateRestore };`, ctx);
-/** @type {{ packUpdateRestore: (path: string, lastPaths: Record<string, string>, scroll: [string, number][]) => string, parseUpdateRestore: (raw: string | null, current: string) => { tabs: Record<string, string>, scroll: [string, number][] } | null }} */
+/** @type {{ packUpdateRestore: (path: string, shown: string, restore: boolean, lastPaths: Record<string, string>, scroll: [string, number][]) => string, parseUpdateRestore: (raw: string | null, current: string) => { restore: boolean, tabs: Record<string, string>, scroll: [string, number][] } | null }} */
 const { packUpdateRestore, parseUpdateRestore } = ctx.module.exports;
 // Out of the vm's realm, for deepEqual.
 const plain = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
@@ -168,18 +169,23 @@ test("isCalendarListPath: 목록 주소만 맞다", () => {
 });
 
 
-// ── 업데이트 뒤 되살리기 (ADR-067 §4) ──
+// ── 업데이트 뒤 되살리기 (ADR-067 §4, ADR-031 §6) ──
 const TABS = { home: "/john/3", search: "/search?q=사랑", bookmarks: "/bookmarks", settings: "/settings", calendar: "/lectionary/2026-12-25?office=morning" };
 
-test("packUpdateRestore → parseUpdateRestore: 주소가 같으면 탭마다의 마지막 화면과 스크롤 기억을 그대로 돌려준다", () => {
+test("packUpdateRestore → parseUpdateRestore: 주소가 같으면 되살릴지, 탭마다의 마지막 화면, 스크롤 기억을 그대로 돌려준다", () => {
   const scroll = [["/john/3", 1500], ["/calendar/2026-12", 0], ["/settings", 320.5]];
-  const raw = packUpdateRestore("/settings", TABS, scroll);
-  assert.deepEqual(JSON.parse(raw), { v: 1, path: "/settings", tabs: TABS, scroll });
-  assert.deepEqual(plain(parseUpdateRestore(raw, "/settings")), { tabs: TABS, scroll });
+  const raw = packUpdateRestore("/settings", "/settings", true, TABS, scroll);
+  assert.deepEqual(JSON.parse(raw), { v: 1, path: "/settings", restore: true, tabs: TABS, scroll });
+  assert.deepEqual(plain(parseUpdateRestore(raw, "/settings")), { restore: true, tabs: TABS, scroll });
+  // 라우트가 그리는 중에 적었으면 그 주소의 스크롤은 되살리지 않는다. 탭 기억과 스크롤 기억은 잇는다
+  const drawing = packUpdateRestore("/john/4", "/john/3", false, TABS, scroll);
+  assert.deepEqual(plain(parseUpdateRestore(drawing, "/john/4")), { restore: false, tabs: TABS, scroll });
+  // 되살릴지는 참일 때만 참이다(손으로 고친 저장값)
+  assert.equal(parseUpdateRestore(JSON.stringify({ ...JSON.parse(raw), restore: "yes" }), "/settings").restore, false);
 });
 
 test("parseUpdateRestore: 없음, 깨진 JSON, 다른 판, 다른 주소면 아무것도 되살리지 않는다", () => {
-  const raw = packUpdateRestore("/john/3", TABS, [["/john/3", 1500]]);
+  const raw = packUpdateRestore("/john/3", "/john/3", true, TABS, [["/john/3", 1500]]);
   assert.equal(parseUpdateRestore(null, "/john/3"), null);
   assert.equal(parseUpdateRestore("{not json", "/john/3"), null);
   assert.equal(parseUpdateRestore("null", "/john/3"), null);
@@ -200,11 +206,29 @@ test("parseUpdateRestore: 그 탭의 앱 안 주소가 아닌 탭 항목은 뺀�
     calendar: "/calendar/list/2026-12-20",
     extra: "/john/1",
   } });
-  assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { tabs: { calendar: "/calendar/list/2026-12-20" }, scroll: [] });
+  assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { restore: false, tabs: { calendar: "/calendar/list/2026-12-20" }, scroll: [] });
   // JSON 의 "__proto__" 키는 자기 속성이고 탭이 아니다
-  assert.deepEqual(plain(parseUpdateRestore('{"v":1,"path":"/","tabs":{"__proto__":{"home":"/john/1"}}}', "/")), { tabs: {}, scroll: [] });
+  assert.deepEqual(plain(parseUpdateRestore('{"v":1,"path":"/","tabs":{"__proto__":{"home":"/john/1"}}}', "/")), { restore: false, tabs: {}, scroll: [] });
   // 탭 항목이 객체가 아니어도 되살릴 수 있는 것은 되살린다
-  assert.deepEqual(plain(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: "x", scroll: [["/", 10]] }), "/")), { tabs: {}, scroll: [["/", 10]] });
+  assert.deepEqual(plain(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: "x", scroll: [["/", 10]] }), "/")), { restore: false, tabs: {}, scroll: [["/", 10]] });
+});
+
+test("parseUpdateRestore: 주소 해석기가 다른 사이트로 읽는 주소(역슬래시, 제어 문자)는 탭 항목에서도 스크롤 항목에서도 뺀다", () => {
+  // URL 해석기는 "/\evil.example/x"를 "//evil.example/x"로 읽고 "/\t/evil.example/x"에서 탭을 지워 같은 곳으로 간다
+  const bad = ["/\\evil.example/x", "/\t/evil.example/x", "/\n/evil.example/x", "/\r/evil.example/x", "/john/3\u0000", "/john\u007f/3", "/john\\3"];
+  for (const p of bad) {
+    const raw = JSON.stringify({ v: 1, path: "/", tabs: { home: p }, scroll: [[p, 10], ["/john/3", 20]] });
+    assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { restore: false, tabs: {}, scroll: [["/john/3", 20]] }, JSON.stringify(p));
+  }
+  // 그 해석이 정말 다른 사이트인지 확인해 둔다(이 시험이 지키는 까닭)
+  assert.equal(new URL("/\\evil.example/x", "https://bible.anglican.kr").host, "evil.example");
+  assert.equal(new URL("/\t/evil.example/x", "https://bible.anglican.kr").host, "evil.example");
+  // 앱의 보통 주소는 그대로다
+  const ok = ["/", "/john/3", "/search?q=%EC%82%AC%EB%9E%91&page=2", "/calendar/list/2026-12-20", "/lectionary/2026-12-25?office=morning&rite=1"];
+  for (const p of ok) {
+    const raw = JSON.stringify({ v: 1, path: "/", tabs: {}, scroll: [[p, 10]] });
+    assert.deepEqual(plain(parseUpdateRestore(raw, "/")).scroll, [[p, 10]], p);
+  }
 });
 
 test("parseUpdateRestore: [문자열, 0 이상의 유한한 수]가 아닌 스크롤 항목은 뺀다", () => {
@@ -212,16 +236,32 @@ test("parseUpdateRestore: [문자열, 0 이상의 유한한 수]가 아닌 스�
     ["/a", 10], ["/b", -1], ["/c", "20"], [3, 30], ["/d"], ["/e", 1, 2], "x", null, ["/f", null], ["/g", 0],
   ] });
   // 1e999 는 JSON 이 Infinity 를 적지 못해 null 이 된다 — 위의 ["/f", null] 과 같다
-  assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { tabs: {}, scroll: [["/a", 10], ["/g", 0]] });
-  assert.deepEqual(plain(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: {}, scroll: { "/a": 1 } }), "/")), { tabs: {}, scroll: [] });
+  assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { restore: false, tabs: {}, scroll: [["/a", 10], ["/g", 0]] });
+  assert.deepEqual(plain(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: {}, scroll: { "/a": 1 } }), "/")), { restore: false, tabs: {}, scroll: [] });
 });
 
-test("packUpdateRestore: 스크롤 기억은 가장 최근의 50개만 적는다", () => {
+test("packUpdateRestore: 스크롤 기억은 50개까지, 최근에 쓴 것부터 남긴다", () => {
   const scroll = Array.from({ length: 60 }, (_, i) => [`/p/${i}`, i * 10]);
-  const packed = JSON.parse(packUpdateRestore("/", TABS, scroll)).scroll;
+  const packed = JSON.parse(packUpdateRestore("/p/59", "/p/59", true, { ...TABS, home: "/p/59" }, scroll)).scroll;
   assert.equal(packed.length, 50);
   assert.deepEqual(packed[0], ["/p/10", 100]);
   assert.deepEqual(packed.at(-1), ["/p/59", 590]);
   // 읽을 때도 50개를 넘기지 않는다(손으로 고친 저장값)
   assert.equal(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: {}, scroll }), "/").scroll.length, 50);
+});
+
+test("packUpdateRestore: 다시 열 주소, 보이는 화면, 탭마다의 마지막 화면의 스크롤은 다른 화면이 아무리 많아도 남긴다", () => {
+  // 홈 탭의 /ps/119를 1500까지 읽고 캘린더 탭에서 전례독서 55곳을 본 뒤 설정에서 업데이트했다(코드 리뷰 2026-12-03)
+  const days = Array.from({ length: 55 }, (_, i) => [`/lectionary/2027-01-${String(i % 28 + 1).padStart(2, "0")}?n=${i}`, i]);
+  const scroll = [["/ps/119", 1500], ["/search?q=사랑", 700], ...days, ["/settings", 40]];
+  const tabs = { home: "/ps/119", search: "/search?q=사랑", bookmarks: "/bookmarks", settings: "/settings", calendar: days.at(-1)[0] };
+  // 보이는 화면(다시 열 주소와 다르다: 라우트가 그리는 중)도 남긴다
+  const packed = JSON.parse(packUpdateRestore("/settings", "/john/1", false, tabs, [["/john/1", 900], ...scroll])).scroll;
+  assert.equal(packed.length, 50);
+  const keys = packed.map(([p]) => p);
+  for (const p of ["/ps/119", "/search?q=사랑", "/settings", "/john/1", days.at(-1)[0]]) assert.ok(keys.includes(p), p);
+  // 나머지 자리는 가장 최근에 쓴 다른 화면이 채우고, 차례는 쓴 차례 그대로다
+  assert.deepEqual(keys.filter((p) => p.startsWith("/lectionary/")), days.slice(-46).map(([p]) => p));
+  assert.deepEqual(packed[0], ["/john/1", 900]);
+  assert.deepEqual(packed[1], ["/ps/119", 1500]);
 });

@@ -180,6 +180,130 @@ def test_plain_reload_restores_nothing(browser):
         ctx.close()
 
 
+def _navigate(page, path):
+    """앱 안의 링크처럼 옮기고(PUSH) 그 화면을 다 그릴 때까지 기다린다."""
+    page.evaluate("(p) => window.navigate(p)", path)
+    page.wait_for_function("(p) => window.tabHistory.shownPath() === p", arg=path)
+
+
+def test_restore_keeps_each_tabs_screen_after_many_other_screens(browser):
+    """홈 탭의 긴 장을 1500px까지 읽고 캘린더 탭에서 전례독서 55곳을 본 뒤 업데이트해도, 홈 탭으로 가면 그 자리다. 기억은 50개까지만
+    적지만 탭마다의 마지막 화면은 늘 남긴다(ADR-031 §6, 코드 리뷰 2026-12-03)."""
+    ctx = _mobile(browser)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page)
+        _scroll_to(page, 1500)
+        _tab(page, "calendar")
+        page.wait_for_function("() => window.tabHistory.shownPath().startsWith('/calendar')")
+        for i in range(55):
+            day = f"2027-{1 + i // 28:02d}-{1 + i % 28:02d}"
+            page.evaluate("(p) => window.navigate(p)", f"/lectionary/{day}")
+            page.wait_for_function("(d) => window.tabHistory.shownPath().startsWith('/lectionary/' + d)", arg=day)
+        _tab(page, "settings")
+        page.wait_for_function("() => window.tabHistory.shownPath() === '/settings'")
+        with page.expect_navigation():
+            page.evaluate("() => { window.tabHistory.saveForUpdate(); location.reload(); }")
+        page.wait_for_selector(".settings-view")
+        _tab(page, "home")
+        page.wait_for_function(f"() => location.pathname === '{LONG_CHAPTER}'")
+        page.wait_for_selector("article.chapter-text .verse")
+        _wait_scroll_near(page, 1500)
+    finally:
+        ctx.close()
+
+
+def test_restore_keeps_the_most_recently_used_screens(browser):
+    """50개를 넘으면 가장 최근에 쓴 화면을 남긴다. 다시 찾은 화면은 처음 본 때가 아니라 다시 본 때로 센다(떠날 때 `onRouteStart`가,
+    업데이트 때 보이는 화면은 `saveForUpdate`가 다시 넣는다)."""
+    ctx = _mobile(browser)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/1")
+        for c in range(1, 50):
+            _navigate(page, f"/gen/{c}")
+        _navigate(page, "/john/1")
+        _scroll_to(page, 600)
+        _navigate(page, "/gen/50")
+        _navigate(page, "/exo/1")      # 홈 탭의 마지막 화면. /john/1은 탭의 마지막 화면이 아니다
+        page.evaluate("() => window.tabHistory.saveForUpdate()")
+        snap = page.evaluate("() => JSON.parse(sessionStorage.getItem('bible-update-restore'))")
+        keys = [k for k, _ in snap["scroll"]]
+        assert len(keys) == 50, keys
+        assert "/john/1" in keys, keys
+        assert "/gen/1" not in keys and "/gen/2" not in keys, keys
+        # 보이는 화면은 가장 최근에 쓴 것으로 적는다. 다시 불러온 화면은 이 차례로 기억을 이어 받아 다음 업데이트 때도 최근 것을 남긴다
+        _navigate(page, "/gen/50")
+        page.evaluate("() => window.tabHistory.saveForUpdate()")
+        snap = page.evaluate("() => JSON.parse(sessionStorage.getItem('bible-update-restore'))")
+        assert [k for k, _ in snap["scroll"]][-2:] == ["/exo/1", "/gen/50"], snap["scroll"][-3:]
+    finally:
+        ctx.close()
+
+
+# 장 JSON을 늦게 내는 기기. sessionStorage에 '__slow'로 적은 장을 2.5초 늦게 받는다.
+_SLOW_CHAPTER = """
+(() => {
+    const plain = window.fetch.bind(window);
+    window.fetch = function(input, init) {
+        const url = String((input && input.url) || input);
+        const slow = sessionStorage.getItem('__slow');
+        if (slow && url.endsWith('/bible/' + slow + '.json')) return new Promise((r) => setTimeout(r, 2500)).then(() => plain(input, init));
+        return plain(input, init);
+    };
+})();
+"""
+
+
+def test_restore_is_dropped_when_a_link_is_followed_before_the_screen_opens(browser):
+    """업데이트로 다시 불러온 화면을 받는 동안 다른 장으로 가는 링크를 누르면, 그 장은 링크로 간 것이라 기억한 스크롤을 되살리지
+    않는다(ADR-031 §1). 되살리기는 다시 연 주소의 첫 화면에만 쓴다."""
+    ctx = _mobile(browser, _SLOW_CHAPTER)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/4")
+        _scroll_to(page, 2500)
+        _navigate(page, "/john/3")
+        page.evaluate("() => sessionStorage.setItem('__slow', 'john-3')")
+        with page.expect_navigation():
+            page.evaluate("() => { window.tabHistory.saveForUpdate(); location.reload(); }")
+        page.wait_for_function("() => typeof window.navigate === 'function' && window.routeSeq() >= 1")
+        page.evaluate("() => window.navigate('/john/4')")
+        page.wait_for_function("() => window.tabHistory.shownPath() === '/john/4'")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.wait_for_timeout(3_000)     # 늦게 끝난 /john/3이 무엇도 바꾸지 않는지
+        assert _path(page) == "/john/4"
+        assert page.evaluate("() => window.scrollY") < 50
+    finally:
+        ctx.close()
+
+
+def test_update_while_a_link_opens_does_not_restore_the_new_address(browser):
+    """링크로 다른 장을 받는 동안 새 버전으로 바뀌면, 다시 연 그 장은 링크로 간 곳이라 전에 기억한 스크롤을 되살리지 않는다. 탭 기억과
+    스크롤 기억은 잇는다."""
+    ctx = _mobile(browser, _SW_NONE_STUB, _SLOW_CHAPTER)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/4")
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        _scroll_to(page, 2500)
+        _navigate(page, "/john/3")
+        _scroll_to(page, 800)
+        page.evaluate("() => sessionStorage.setItem('__slow', 'john-4')")
+        page.evaluate("() => window.navigate('/john/4')")
+        page.wait_for_function("() => location.pathname === '/john/4'")
+        with page.expect_navigation():
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_function("() => window.tabHistory && window.tabHistory.shownPath() === '/john/4'", timeout=10_000)
+        page.wait_for_selector("article.chapter-text .verse")
+        page.wait_for_timeout(800)
+        assert page.evaluate("() => window.scrollY") < 50
+        # 기억은 이었다: 떠난 /john/3의 자리가 있다
+        assert page.evaluate("() => window.tabHistory._scrollMemory.get('/john/3')") == pytest.approx(800, abs=2)
+    finally:
+        ctx.close()
+
+
 # ── 자동 업데이트 켬(기본값): 알림 없이 가려질 때 바꾼다 (ADR-067 §1, §2) ──
 
 def _hide(page):
@@ -466,7 +590,7 @@ def test_auto_update_switch_defaults_on_and_hides_the_manual_check(browser):
 
 
 def test_auto_update_switch_off_saves_and_shows_the_manual_check(browser):
-    """끄면 기기에 "0"을 두고 바로 아래에 「업데이트」 줄이 보이며, 「지금 확인」이 전처럼 확인한다. 다시 켜면 줄이 숨고 키가 없다."""
+    """끄면 기기에 "0"을 두고 스위치 줄 아래에 「업데이트」 줄이 보이며, 「지금 확인」이 전처럼 확인한다. 다시 켜면 줄이 숨고 키가 없다."""
     ctx, page = _settings_page(browser, _SW_NONE_STUB)
     try:
         page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
