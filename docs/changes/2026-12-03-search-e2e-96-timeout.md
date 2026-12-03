@@ -1,6 +1,7 @@
 ---
 date: 2026-12-03
 branch: fix/search-e2e-96-timeout
+pr: 784
 title: "fix: 성시 검색 e2e의 건수, e2e가 멈춘 곳 출력"
 ---
 
