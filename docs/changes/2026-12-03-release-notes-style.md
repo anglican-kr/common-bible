@@ -1,6 +1,7 @@
 ---
 date: 2026-12-03
 branch: docs/release-notes-style
+pr: 788
 title: "docs: 릴리스 노트는 맨 앞 요약과 짧은 문장으로"
 ---
 
