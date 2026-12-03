@@ -207,8 +207,10 @@ function handleShellDataRefresh(event) {
 // ── END SHELL_DATA_REFRESH ──
 
 // ── BEGIN SHELL_INSTALL ──
-// Cache app shell on install — do NOT skipWaiting() automatically.
-// The client will send a SKIP_WAITING message after user confirms the update.
+// Cache app shell on install — do NOT skipWaiting() here. The new worker waits until a page asks it to take over
+// (message handler below): SKIP_WAITING when the user taps the update toast or the app cannot read the server's data
+// (ADR-063 §5), SKIP_WAITING_IF_IDLE when a page with 「자동 업데이트」 on is hidden — then only if every window is
+// hidden and has nothing in progress (ADR-067 §1, §2). Closing every window also switches, as the browser does.
 //
 // Only the changed files are downloaded (ADR-021 §5). Every response the
 // install stores carries REVISION_HEADER: the revision of the very bytes
@@ -329,6 +331,59 @@ function versionReply(data) {
 }
 // ── END VERSION_REPLY ──
 
+// ── BEGIN IDLE_SWITCH ──
+// 자동 업데이트(ADR-067 §2): 가려진 페이지가 바꿔도 되는지 물으면, 같은 앱의 창이 모두 가려져 있고 모두 하던 일이 없다고 답할 때만
+// 바꾼다. 화면이 보이는 창이 있으면 묻지 않고, 정한 시간 안에 답하지 않은 창이 있으면 바꾸지 않는다.
+
+/**
+ * Ask one window whether it can be reloaded now. True only for a reply `{ idle: true }` within `timeoutMs`.
+ * @param {{ postMessage: (message: unknown, transfer: Transferable[]) => void }} client
+ * @param {number} timeoutMs
+ * @returns {Promise<boolean>}
+ */
+function askClientIdle(client, timeoutMs) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    let settled = false;
+    /** @param {boolean} idle */
+    const finish = (idle) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(idle);
+    };
+    channel.port1.onmessage = (e) => finish(!!(e.data && e.data.idle === true));
+    try {
+      client.postMessage({ type: "UPDATE_IDLE_QUERY" }, [channel.port2]);
+    } catch {
+      finish(false);
+      return;
+    }
+    timer = setTimeout(() => finish(false), timeoutMs);
+  });
+}
+
+/**
+ * Whether every app window is hidden and answers idle. `/privacy.html` does not run the app (no answer, nothing to lose),
+ * so it is left out. A visible window refuses without asking anyone.
+ * @param {{ url: string, visibilityState?: string }[]} clientList
+ * @param {(client: any) => Promise<boolean>} ask
+ * @returns {Promise<boolean>}
+ */
+function allWindowsIdle(clientList, ask) {
+  const windows = clientList.filter((c) => {
+    try { return new URL(c.url).pathname !== "/privacy.html"; } catch { return true; }
+  });
+  if (windows.some((c) => c.visibilityState !== "hidden")) return Promise.resolve(false);
+  return Promise.all(windows.map((c) => ask(c).catch(() => false))).then((answers) => answers.every(Boolean));
+}
+// ── END IDLE_SWITCH ──
+
+const IDLE_REPLY_TIMEOUT_MS = 1000;
+
 // Allow the client to trigger skipWaiting via postMessage,
 // or to query this SW's bundled version for the update toast.
 // GET_VERSION reads /version.json from THIS SW's own SHELL_CACHE so the
@@ -337,6 +392,20 @@ function versionReply(data) {
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
+    return;
+  }
+  if (event.data && event.data.type === "SKIP_WAITING_IF_IDLE") {
+    // The page that asks has just checked itself (hidden, nothing in progress) and may be suspended right after
+    // being hidden (iOS), so it is not asked again; it must still be hidden when the windows are listed.
+    const source = /** @type {{ id?: string } | null} */ (event.source);
+    event.waitUntil(
+      self.clients.matchAll({ type: "window", includeUncontrolled: true })
+        .then((list) => allWindowsIdle(list, (c) => (source && source.id && c.id === source.id
+          ? Promise.resolve(true)
+          : askClientIdle(c, IDLE_REPLY_TIMEOUT_MS))))
+        .then((idle) => (idle ? self.skipWaiting() : undefined))
+        .catch(() => { /* not switching now: the next hide asks again */ })
+    );
     return;
   }
   if (event.data && event.data.type === "GET_VERSION") {
