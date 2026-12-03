@@ -90,3 +90,4 @@ title: "feat: 자동 업데이트"
 - **서랍을 연 채 화면을 떠나면 그 화면의 스크롤 기억이 0이 됐다**(`tab-history.js`, 전부터 있던 문제): `onRouteStart`도 같은 함수로 읽는다. 뒤로 가기가 해당한다.
 - e2e `test_restore_takes_the_scroll_under_an_open_drawer`와 `test_leaving_under_an_open_drawer_remembers_the_scroll_before_it`가 고치기 전 코드에서 실패한다. 유닛 전체(2299개)와 타입 검사, e2e `test_auto_update.py`, `test_tabbar.py`, `test_bookmark.py`, `test_install_guide.py`, `test_navigation.py`를 돌렸다.
 - **고치지 않은 다섯 건**: 가려진 채 다시 불러온 화면에 남는 시작 화면, 다시 불러온 화면을 방문 한 번으로 세는 설치 안내, 이 기능이 없던 빌드로 되돌렸을 때 열어 둔 기기에 적용되지 않는 것, 「읽던 페이지에서 시작」을 끈 기기에서 이어읽기의 절이 지워지는 것, 첫 화면을 그리는 중인 탭이 다시 불러오지 않는 것(전부터 있던 문제).
+- 머지 전에 dev(밤기도 탭 #794, 2.3.8 #795)를 합쳤다. `docs/architecture.md`의 모듈 표와 ADR 인덱스가 충돌해 양쪽을 모두 남겼다. 합친 트리에서 유닛 전체(2318개)와 타입 검사, e2e `test_auto_update.py`, `test_office_compline.py`, `test_settings.py`, `test_update_toast.py` 154개가 통과했다. `tests/README.md`의 건수는 합친 트리의 값이다.
