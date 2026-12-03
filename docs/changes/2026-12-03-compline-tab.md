@@ -2,6 +2,7 @@
 date: 2026-12-03
 branch: feat/compline-tab
 title: "feat: 전례독서 화면에 밤기도 탭"
+pr: 794
 ---
 
 ## 요약
