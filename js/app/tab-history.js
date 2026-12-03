@@ -238,10 +238,26 @@ window.tabHistory = (() => {
       if (updateRestorePath !== fullPath()) updateRestorePath = null;
       if (drawn && !isCalendarListPath(currentPath)) {
         scrollMemory.delete(currentPath);
-        scrollMemory.set(currentPath, window.scrollY || 0);
+        scrollMemory.set(currentPath, pageScrollY());
       }
     }
     readingDrawn = false;
+  }
+
+  /**
+   * The page's scroll position. While the bookmark drawer or the install window locks the page behind it (`position: fixed`
+   * on the body, bookmark.js and install.js), `window.scrollY` reads 0 and the place before the lock is in
+   * `document.body.dataset.scrollY`. An update can reload the page with such a window open: the toast's button, another
+   * tab's switch, data this app cannot read (ADR-063 §5).
+   * @returns {number}
+   */
+  function pageScrollY() {
+    const body = document.body;
+    if (body.style.position === "fixed") {
+      const locked = parseInt(body.dataset.scrollY ?? "", 10);
+      if (Number.isFinite(locked) && locked >= 0) return locked;
+    }
+    return window.scrollY || 0;
   }
 
   /**
@@ -254,7 +270,7 @@ window.tabHistory = (() => {
       const here = fullPath();
       if (!routing && !isCalendarListPath(here)) {
         scrollMemory.delete(here);
-        scrollMemory.set(here, window.scrollY || 0);
+        scrollMemory.set(here, pageScrollY());
       }
       // 그리는 중이어도 같은 주소를 다시 그리는 중이면(동기화로 받은 설정, 화면 크기) 링크로 간 곳이 아니라 되살린다. 라우트를 시작할 때
       // 적은 이 주소의 스크롤이 기억에 있다. 업데이트로 다시 연 화면을 받는 중에는 이 함수가 불리지 않는다(app.js가 첫 라우트가 끝난 뒤에

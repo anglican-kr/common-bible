@@ -165,6 +165,46 @@ def test_restore_takes_the_scroll_at_the_switch_not_at_the_request(browser):
         ctx.close()
 
 
+def test_restore_takes_the_scroll_under_an_open_drawer(browser):
+    """북마크 서랍이 열려 있으면 뒤의 스크롤을 막느라 `window.scrollY`가 0이다. 알림의 단추나 다른 탭이 서비스 워커를 바꿔 그때
+    다시 불러와도, 되살리는 자리는 서랍을 열기 전의 자리다."""
+    ctx = _mobile(browser, _SW_NONE_STUB)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page)
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        _scroll_to(page, 1500)
+        page.evaluate("() => window.openBookmarkDrawer(null, null)")
+        page.wait_for_function("() => document.body.style.position === 'fixed' && window.scrollY === 0")
+        with page.expect_navigation():
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_selector("article.chapter-text .verse")
+        _wait_scroll_near(page, 1500)
+    finally:
+        ctx.close()
+
+
+def test_leaving_under_an_open_drawer_remembers_the_scroll_before_it(browser):
+    """서랍이 열린 채 뒤로 가도 떠나는 화면의 기억은 서랍을 열기 전의 자리다(`onRouteStart`). 앞으로 가면 그 자리로 돌아온다."""
+    ctx = _mobile(browser)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/3")
+        _navigate(page, LONG_CHAPTER)
+        page.wait_for_selector("article.chapter-text .verse")
+        _scroll_to(page, 1500)
+        page.evaluate("() => window.openBookmarkDrawer(null, null)")
+        page.wait_for_function("() => document.body.style.position === 'fixed' && window.scrollY === 0")
+        page.evaluate("() => history.back()")
+        page.wait_for_function("() => window.tabHistory.shownPath() === '/john/3'")
+        page.evaluate("() => history.forward()")
+        page.wait_for_function(f"() => window.tabHistory.shownPath() === '{LONG_CHAPTER}'")
+        page.wait_for_selector("article.chapter-text .verse")
+        _wait_scroll_near(page, 1500)
+    finally:
+        ctx.close()
+
+
 def test_plain_reload_restores_nothing(browser):
     """기억 없이 손으로 새로 고치면 전처럼 장의 맨 위다."""
     ctx = _mobile(browser)
