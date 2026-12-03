@@ -43,6 +43,7 @@ import {
   openConfirmModal,
   openNewFolderModal, openSaveModal,
   openImportFilePicker, openMoveModal,
+  FOLDER_NAME_MAX,
 } from "./bookmark-modals.js";
 
 // Gesture engine (drag-to-reorder + swipe-to-reveal) split out to
@@ -424,7 +425,7 @@ $bmAddFolderBtn.addEventListener("click", () => {
     type: "text",
     className: "bm-new-folder-input",
     placeholder: "예: 대림1주일",
-    maxlength: "50",
+    maxlength: String(FOLDER_NAME_MAX),
   });
   const confirmBtn = el("button", { type: "button", className: "bm-toolbar-btn" }, "추가");
   const cancelBtn = el("button", { type: "button", className: "bm-toolbar-btn" }, "취소");

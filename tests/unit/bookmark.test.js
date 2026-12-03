@@ -1407,7 +1407,10 @@ function loadImportExport({ syncStore = true } = {}) {
     _importOpens: ctx._importOpens,
     _clampNote: ctx._clampNote,
     _importShortenedNotice: ctx._importShortenedNotice,
+    _clampFolderName: ctx._clampFolderName,
+    _importShortenedFolderNotice: ctx._importShortenedFolderNotice,
     BOOKMARK_NOTE_MAX: constant("BOOKMARK_NOTE_MAX"),
+    FOLDER_NAME_MAX: constant("FOLDER_NAME_MAX"),
     IMPORT_NO_ROOM_REFUSAL: constant("IMPORT_NO_ROOM_REFUSAL"),
     IMPORT_MERGE_REFUSAL: constant("IMPORT_MERGE_REFUSAL"),
     IMPORT_OVERWRITE_REFUSAL: constant("IMPORT_OVERWRITE_REFUSAL"),
@@ -2157,7 +2160,7 @@ test("_sanitizeImportItems: a tree in the app's own shape comes through unchange
 
 test("_sanitizeImportItems: empty file → nothing kept, nothing skipped", () => {
   const h = loadImportExport();
-  assert.deepEqual(JSON.parse(JSON.stringify(h._sanitizeImportItems([], importChapterCountOf))), { nodes: [], skipped: 0, shortened: 0 });
+  assert.deepEqual(JSON.parse(JSON.stringify(h._sanitizeImportItems([], importChapterCountOf))), { nodes: [], skipped: 0, shortened: 0, shortenedFolders: 0 });
 });
 
 test("_sanitizeImportItems: each ill-formed bookmark is left out and counted", () => {
@@ -2370,6 +2373,69 @@ test("메모 64자: a long note already on the device, or arriving by sync, is l
   here.saveLocal(merged);
   const notes = Object.fromEntries(here.loadBookmarks().map((n) => [n.id, n.note]));
   assert.deepEqual(notes, { a: long, b: long + "!" });
+});
+
+// ── 폴더 이름 64자(사용자 결정 2026-12-03, known-issues §95) ──
+// 메모와 같은 64자를 새 폴더, 이름 바꾸기, 가져오기에 쓴다(같은 날 50자에서 바꿨다). 가져오는 이름이 64자를 넘으면 메모처럼 앞의
+// 64자로 줄여 폴더째 들이고, 줄인 개수를 대화상자가 알린다. 기기에 이미 있는 이름과 동기화로 받은 이름은 그대로 둔다.
+
+test("FOLDER_NAME_MAX: 64 — the same limit as a note, in the unit the browser's maxlength counts", () => {
+  const h = loadImportExport();
+  assert.equal(h.FOLDER_NAME_MAX, 64);
+  assert.equal(h.FOLDER_NAME_MAX, h.BOOKMARK_NOTE_MAX);
+});
+
+test("_clampFolderName: up to 64 units as it is, past it the first 64 — a pair is never cut in half", () => {
+  const h = loadImportExport();
+  const ko64 = "가".repeat(64);
+  assert.equal(h._clampFolderName(ko64), ko64);
+  assert.equal(h._clampFolderName(ko64 + "나"), ko64);
+  assert.equal(h._clampFolderName("가".repeat(5000)), ko64);
+  // 62 + 🙏 ends on unit 64: kept whole. 63 + 🙏: the 64th unit is the pair's high half — the cut falls at 63.
+  assert.equal(h._clampFolderName("가".repeat(62) + "🙏" + "나"), "가".repeat(62) + "🙏");
+  assert.equal(h._clampFolderName("가".repeat(63) + "🙏"), "가".repeat(63));
+  for (let pre = 0; pre < 4; pre++) {
+    const out = h._clampFolderName("a".repeat(pre) + "😀".repeat(40));
+    assert.ok(out.length <= 64 && out.length >= 63, `${pre}: ${out.length}`);
+    assert.ok(out.isWellFormed(), `${pre}: a lone surrogate`);
+  }
+});
+
+test("_sanitizeImportItems: a folder name past 64 is shortened, the folder comes in with its children, and the count says how many", () => {
+  const h = loadImportExport();
+  const long = "대림시기".repeat(18);   // 72
+  const items = [
+    { type: "folder", id: "f1", name: long, children: [
+      appBookmark({ id: "a" }),
+      { type: "folder", id: "f2", name: "가".repeat(65), children: [] },
+      { type: "folder", id: "f3", name: "가".repeat(64), children: [] },   // at the limit — untouched, not counted
+    ] },
+    { type: "folder", id: "f4", name: long, children: "nope" },              // left out — skipped, not shortened
+  ];
+  const before = JSON.stringify(items);
+  const { nodes, skipped, shortened, shortenedFolders } = h._sanitizeImportItems(items, importChapterCountOf);
+  assert.equal(skipped, 1);
+  assert.equal(shortened, 0);
+  assert.equal(shortenedFolders, 2);
+  assert.equal(nodes[0].name, long.slice(0, 64));
+  assert.deepEqual(nodes[0].children.map((n) => n.id), ["a", "f2", "f3"]);
+  assert.equal(nodes[0].children[1].name, "가".repeat(64));
+  assert.equal(nodes[0].children[2].name, "가".repeat(64));
+  assert.equal(JSON.stringify(items), before);
+});
+
+test("_sanitizeImportItems: notes and folder names are counted apart", () => {
+  const h = loadImportExport();
+  const items = [{ type: "folder", id: "f", name: "가".repeat(63) + "🙏", children: [appBookmark({ id: "a", note: "가".repeat(65) })] }];
+  const { nodes, shortened, shortenedFolders } = h._sanitizeImportItems(items, importChapterCountOf);
+  assert.equal(shortened, 1);
+  assert.equal(shortenedFolders, 1);
+  assert.equal(nodes[0].name, "가".repeat(63));
+});
+
+test("_importShortenedFolderNotice: the dialog's sentence for folder names", () => {
+  const h = loadImportExport();
+  assert.equal(h._importShortenedFolderNotice(2), "64자가 넘는 폴더 이름 2개는 가져올 때 앞의 64자만 씁니다.");
 });
 
 // ── PR #359 리뷰 2회차 — 검사가 타입만 보고, 그 값을 받는 코드가 다룰 수 있는 형식인지 보지 않아 샌 것들 ──
