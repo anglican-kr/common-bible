@@ -231,32 +231,57 @@ function retryRequiredUpdateLater(reg) {
 // 바꾼다(UPDATE_IDLE_QUERY, sw.js `allWindowsIdle`). 하던 일이 있으면 다음에 가려질 때 다시 묻는다.
 
 // ── BEGIN AUTO_UPDATE ── (tests/unit/app.test.js 가 슬라이스해 검증)
-// Windows the overlay controller does not track: the bookmark list's 「⋯」 menu and add-help popover
-// (bookmark-menu.js), and a settings row's ⓘ description (settings-ui.js `makeInfoRow`). Selected verses (`.verse-selected`,
-// views.js) would be lost too.
+// Things in progress the overlay controller does not track: the bookmark list's 「⋯」 menu and add-help popover
+// (bookmark-menu.js), a settings row's ⓘ description (settings-ui.js `makeInfoRow`), the note tooltip (citations.js),
+// selected verses (views.js) and the bookmark list's select mode (bookmark-select.js).
 const UPDATE_BLOCKING_SELECTOR = ".verse-selected, .title-action-menu:not([hidden]), .title-action-popover:not([hidden]), "
-  + ".settings-drive-info-row:not([hidden])";
+  + ".settings-drive-info-row:not([hidden]), #note-tooltip:not([hidden]), body.bm-select-active";
+// The header search field (large layout) and the search screen's own field (small layout).
+const UPDATE_SEARCH_FIELD_SELECTOR = "#search-input, #search-inpage-input";
 
 /**
- * Whether reloading now would lose something the user has in progress (ADR-067 §2): audio playing or paused part-way,
- * an open window (`overlayShown`: any window of the overlay controller, overlay.js `anyOverlayShown` — dialogs, sheets,
- * drawers, popovers, the small layout's drop-down panels — and the few the selector above lists), or selected verses.
- * @param {Pick<Document, "querySelector">} doc
- * @param {Pick<HTMLAudioElement, "paused" | "currentTime" | "ended"> | null} audio
+ * Whether the element is rendered. A match inside something not displayed — a ⓘ description left open in the settings
+ * popover after it closed, the header search field the small layout hides — is nothing the user sees, so it never blocks.
+ * @param {Element} node
+ */
+function updateRendered(node) {
+  return typeof node.checkVisibility === "function" ? node.checkVisibility() : node.getClientRects().length > 0;
+}
+
+/**
+ * Whether reloading now would lose something the user has in progress (ADR-067 §2): audio playing, an open window
+ * (`overlayShown`: any window of the overlay controller, overlay.js `anyOverlayShown` — dialogs, sheets, drawers,
+ * popovers, the small layout's drop-down panels — and the ones the selector above lists), selected verses or
+ * bookmarks, or a search field holding text not searched yet. A position paused part-way is not lost: the player saves
+ * it on the device (`bible-audio-pos`) and restores it after the reload.
+ * @param {Pick<Document, "querySelectorAll">} doc
+ * @param {Pick<HTMLAudioElement, "paused"> | null} audio
  * @param {boolean} overlayShown
+ * @param {string} searchedQuery  the query the shown screen searched ("" off the search screen)
  * @returns {boolean}
  */
-function updateBlocked(doc, audio, overlayShown) {
-  if (audio && (!audio.paused || (audio.currentTime > 0 && !audio.ended))) return true;
+function updateBlocked(doc, audio, overlayShown, searchedQuery) {
+  if (audio && !audio.paused) return true;
   if (overlayShown) return true;
-  return doc.querySelector(UPDATE_BLOCKING_SELECTOR) !== null;
+  for (const node of doc.querySelectorAll(UPDATE_BLOCKING_SELECTOR)) if (updateRendered(node)) return true;
+  for (const field of doc.querySelectorAll(UPDATE_SEARCH_FIELD_SELECTOR)) {
+    const typed = /** @type {HTMLInputElement} */ (field).value.trim();
+    if (typed !== searchedQuery.trim() && updateRendered(field)) return true;
+  }
+  return false;
 }
 // ── END AUTO_UPDATE ──
 
 /** @returns {boolean} the app is hidden and nothing is in progress, so it may reload now */
 function idleForUpdate() {
   return document.visibilityState === "hidden"
-    && !updateBlocked(document, window.getCurrentAudio?.() ?? null, window.appOverlay?.anyOverlayShown() ?? false);
+    && !updateBlocked(document, window.getCurrentAudio?.() ?? null, window.appOverlay?.anyOverlayShown() ?? false, searchedQuery());
+}
+
+/** @returns {string} the query the shown search screen searched; "" on any other screen (routing.js sets the fields so) */
+function searchedQuery() {
+  const here = window.parsePath?.();
+  return here && here.view === "search" ? here.query ?? "" : "";
 }
 
 // ── Service Worker Registration & Update ──

@@ -7,8 +7,8 @@
 // with minimal fakes.
 //
 // Coverage:
-//   - updateBlocked: 하던 일이 하나씩 있을 때(오디오 재생, 중간에 멈춘 오디오, 열린 창, 컨트롤러 밖의 창 셋, 고른 절) 막고,
-//     아무것도 없거나 처음 자리에서 멈췄거나 끝난 오디오면 막지 않는다
+//   - updateBlocked: 하던 일이 하나씩 있을 때(오디오 재생, 열린 창, 컨트롤러 밖의 창, 고른 절, 북마크 선택 모드, 찾지 않은 검색어) 막고,
+//     아무것도 없거나, 멈춘 오디오이거나, 보이지 않는 것이면 막지 않는다
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -30,49 +30,89 @@ function extractBlock(name) {
 }
 
 const ctx = vm.createContext({});
-vm.runInContext(`${extractBlock("AUTO_UPDATE")}\nglobalThis.__exports = { updateBlocked, UPDATE_BLOCKING_SELECTOR };`, ctx);
-const { updateBlocked, UPDATE_BLOCKING_SELECTOR } = ctx.__exports;
+vm.runInContext(`${extractBlock("AUTO_UPDATE")}\nglobalThis.__exports = { updateBlocked, UPDATE_BLOCKING_SELECTOR, UPDATE_SEARCH_FIELD_SELECTOR };`, ctx);
+const { updateBlocked, UPDATE_BLOCKING_SELECTOR, UPDATE_SEARCH_FIELD_SELECTOR } = ctx.__exports;
 
 /**
- * A document whose querySelector matches when the selector list names one of `present` — enough for the one selector
- * list the block queries (each listed part is matched by its exact text).
- * @param {string[]} present
+ * An element: `shown` says whether it is rendered; `value` is a field's text. Half of them have `checkVisibility`
+ * (the browsers that lack it answer through `getClientRects`).
+ * @param {{ shown?: boolean, value?: string, legacy?: boolean }} [o]
  */
-function fakeDoc(present = []) {
+function fakeEl({ shown = true, value, legacy = false } = {}) {
+  const node = { value, getClientRects: () => (shown ? [{}] : []) };
+  if (!legacy) node.checkVisibility = () => shown;
+  return node;
+}
+
+/**
+ * A document whose querySelectorAll returns, for a selector list, the elements given for each listed part
+ * (matched by its exact text).
+ * @param {Record<string, object[]>} [present]
+ */
+function fakeDoc(present = {}) {
   return {
-    querySelector(selector) {
-      const parts = selector.split(",").map((p) => p.trim());
-      return parts.some((p) => present.includes(p)) ? {} : null;
+    querySelectorAll(selector) {
+      return selector.split(",").map((p) => p.trim()).flatMap((p) => present[p] ?? []);
     },
   };
 }
 
-const AUDIO_AT_START = { paused: true, currentTime: 0, ended: false };
+const BLOCKING_PARTS = [
+  ".verse-selected", ".title-action-menu:not([hidden])", ".title-action-popover:not([hidden])", ".settings-drive-info-row:not([hidden])",
+  "#note-tooltip:not([hidden])", "body.bm-select-active",
+];
 
 test("updateBlocked: 하던 일이 없으면 막지 않는다", () => {
-  assert.equal(updateBlocked(fakeDoc(), null, false), false);
-  assert.equal(updateBlocked(fakeDoc(), AUDIO_AT_START, false), false);
+  assert.equal(updateBlocked(fakeDoc(), null, false, ""), false);
+  assert.equal(updateBlocked(fakeDoc(), { paused: true, currentTime: 0, ended: false }, false, ""), false);
 });
 
-test("updateBlocked: 오디오가 재생 중이거나 중간에 멈춰 있으면 막는다", () => {
-  assert.equal(updateBlocked(fakeDoc(), { paused: false, currentTime: 0, ended: false }, false), true);
-  assert.equal(updateBlocked(fakeDoc(), { paused: false, currentTime: 42, ended: false }, false), true);
-  assert.equal(updateBlocked(fakeDoc(), { paused: true, currentTime: 42, ended: false }, false), true);
-});
-
-test("updateBlocked: 처음 자리에서 멈췄거나 끝난 오디오는 막지 않는다", () => {
-  assert.equal(updateBlocked(fakeDoc(), AUDIO_AT_START, false), false);
-  assert.equal(updateBlocked(fakeDoc(), { paused: true, currentTime: 300, ended: true }, false), false);
+test("updateBlocked: 오디오는 재생 중일 때만 막는다", () => {
+  assert.equal(updateBlocked(fakeDoc(), { paused: false, currentTime: 0, ended: false }, false, ""), true);
+  assert.equal(updateBlocked(fakeDoc(), { paused: false, currentTime: 42, ended: false }, false, ""), true);
+  // 중간에 멈춘 자리는 기기에 저장되어 다시 불러온 뒤에도 그 자리다(bible-audio-pos). 저장한 자리를 되살린 장도 같다
+  assert.equal(updateBlocked(fakeDoc(), { paused: true, currentTime: 42, ended: false }, false, ""), false);
+  assert.equal(updateBlocked(fakeDoc(), { paused: true, currentTime: 300, ended: true }, false, ""), false);
 });
 
 test("updateBlocked: 창이 열려 있으면 막는다(오버레이 컨트롤러의 창)", () => {
-  assert.equal(updateBlocked(fakeDoc(), null, true), true);
+  assert.equal(updateBlocked(fakeDoc(), null, true, ""), true);
 });
 
-test("updateBlocked: 컨트롤러 밖의 창(북마크의 ⋯ 메뉴와 안내 팝오버, 설정의 ⓘ 설명)과 고른 절도 막는다", () => {
-  const parts = UPDATE_BLOCKING_SELECTOR.split(",").map((p) => p.trim());
-  assert.deepEqual(parts, [
-    ".verse-selected", ".title-action-menu:not([hidden])", ".title-action-popover:not([hidden])", ".settings-drive-info-row:not([hidden])",
-  ]);
-  for (const part of parts) assert.equal(updateBlocked(fakeDoc([part]), null, false), true, part);
+test("updateBlocked: 컨트롤러 밖의 창(⋯ 메뉴, 안내 팝오버, ⓘ 설명, 노트 풍선)과 고른 절, 북마크 선택 모드도 보일 때 막는다", () => {
+  assert.deepEqual(UPDATE_BLOCKING_SELECTOR.split(",").map((p) => p.trim()), BLOCKING_PARTS);
+  for (const part of BLOCKING_PARTS) {
+    for (const legacy of [false, true]) {
+      assert.equal(updateBlocked(fakeDoc({ [part]: [fakeEl({ legacy })] }), null, false, ""), true, part);
+    }
+  }
+});
+
+test("updateBlocked: 보이지 않는 것은 막지 않는다(닫힌 설정 팝오버 안에 펼친 채 남은 ⓘ 설명)", () => {
+  for (const part of BLOCKING_PARTS) {
+    for (const legacy of [false, true]) {
+      assert.equal(updateBlocked(fakeDoc({ [part]: [fakeEl({ shown: false, legacy })] }), null, false, ""), false, part);
+      // 보이는 것이 하나라도 있으면 막는다
+      assert.equal(updateBlocked(fakeDoc({ [part]: [fakeEl({ shown: false, legacy }), fakeEl({ legacy })] }), null, false, ""), true, part);
+    }
+  }
+});
+
+test("updateBlocked: 검색칸에 찾지 않은 글이 있으면 막는다", () => {
+  assert.deepEqual(UPDATE_SEARCH_FIELD_SELECTOR.split(",").map((p) => p.trim()), ["#search-input", "#search-inpage-input"]);
+  for (const part of ["#search-input", "#search-inpage-input"]) {
+    const doc = (value, shown = true) => fakeDoc({ [part]: [fakeEl({ value, shown })] });
+    assert.equal(updateBlocked(doc(""), null, false, ""), false, part);
+    assert.equal(updateBlocked(doc("  "), null, false, ""), false, part);
+    // 성서 화면에서 쓰기 시작했다
+    assert.equal(updateBlocked(doc("사랑"), null, false, ""), true, part);
+    // 검색 화면이 찾은 글 그대로다. 앞뒤 공백은 보지 않는다
+    assert.equal(updateBlocked(doc("사랑"), null, false, "사랑"), false, part);
+    assert.equal(updateBlocked(doc("사랑 "), null, false, " 사랑"), false, part);
+    // 찾은 뒤 고쳤거나 지웠다
+    assert.equal(updateBlocked(doc("사랑 in:요한"), null, false, "사랑"), true, part);
+    assert.equal(updateBlocked(doc(""), null, false, "사랑"), true, part);
+    // 지금 레이아웃이 숨긴 칸(작은 화면의 머리 검색칸)은 보지 않는다
+    assert.equal(updateBlocked(doc("사랑", false), null, false, ""), false, part);
+  }
 });
