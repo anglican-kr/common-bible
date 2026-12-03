@@ -1368,6 +1368,17 @@ test("scrollUnderBar: 다음 프레임에 상단 바의 높이가 달라져 있�
   assert.equal(env.target.getBoundingClientRect().top, 72);
 });
 
+test("scrollUnderBar: 남길 거리를 함수로 주면 둘 때마다 다시 읽는다(달력이 밀어 낸 길이가 다음 프레임 전에 바뀐다, known-issues §90)", () => {
+  const h = loadHelpers();
+  const env = scrollEnv(h);
+  let below = 40;
+  h.helpers.scrollUnderBar(env.target, () => below);
+  assert.equal(env.target.getBoundingClientRect().top, 100);
+  below = 86;
+  env.frames[0]();
+  assert.equal(env.target.getBoundingClientRect().top, 146);
+});
+
 test("scrollUnderBar: 그사이 독자가 스크롤을 시작했으면(휠 · 터치 · 포인터 · 키) 다시 맞추지 않는다", () => {
   for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
     const h = loadHelpers();

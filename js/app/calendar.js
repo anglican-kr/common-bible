@@ -2057,10 +2057,10 @@ function joinsGroup(group, li, after) {
 function scrollToRow(date) {
   const row = $app.querySelector(`li[data-date="${date}"]`);
   if (!row) return;
-  const push = pushedBy();
+  // 밀어 낸 길이는 둘 때마다 다시 잰다. 다음 프레임에 다시 둘 때는 달력이 주 수가 다른 달로 넘어가 길이가 바뀌어 있을 수 있다(known-issues §90)
   const section = row.closest("section");
-  if (section && section.querySelector("li[data-date]") === row) scrollUnderBar(section, push);
-  else scrollUnderBar(row, weekHeadHeight(row.closest(".cal-list") ?? $app) + push);
+  if (section && section.querySelector("li[data-date]") === row) scrollUnderBar(section, pushedBy);
+  else scrollUnderBar(row, () => weekHeadHeight(row.closest(".cal-list") ?? $app) + pushedBy());
 }
 
 /** 달 하나의 묶음 — 달 이름과 주 묶음들. @param {string} ym  "YYYY-MM" @param {string} title */
