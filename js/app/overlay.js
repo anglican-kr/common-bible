@@ -106,6 +106,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     return _overlayRegistry.some(({ panel, controller, blocking }) => panel.isConnected && controller.isOpen && blocking());
   }
 
+  // 뒤를 막지 않는 판까지 열린 창을 모두 센다. 자동 업데이트는 창이 하나라도 열려 있으면 화면을 다시 불러오지 않는다(ADR-067 §2).
+  function anyOverlayShown() {
+    return _overlayRegistry.some(({ panel, controller }) => panel.isConnected && controller.isOpen);
+  }
+
   function flushWhenClear() {
     if (anyOverlayOpen()) return;
     for (const fn of _whenClear.splice(0)) fn();
@@ -396,7 +401,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     });
   }
 
-  return { createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, attachSheetDrag, attachSheetResize };
+  return { createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize };
 })();
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that

@@ -13,7 +13,7 @@
 
 const { _$, el, publishBarHeight, releaseUrl } = window.appHelpers;
 const {
-  loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes,
+  loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes, loadAutoUpdate,
 } = window.appStorage;
 const {
   initSettings, applyFontSize, applyTheme, applyColorScheme, applyCiteShow, applyKeepAwake,
@@ -192,7 +192,7 @@ window.requireAppUpdate = requireAppUpdate;
 
 /**
  * Switch to the new app: the waiting service worker takes over (controllerchange reloads the page), an installing one
- * is applied by showUpdateToast when it is waiting, and otherwise look for one now. A look that finds nothing or fails
+ * is applied by onWaiting when it is waiting, and otherwise look for one now. A look that finds nothing or fails
  * (offline, a server error while online, an install that fails) looks again when the device is back online or the
  * page is shown again, so the app does not wait for the hourly check.
  * @param {ServiceWorkerRegistration} reg
@@ -204,7 +204,7 @@ function applyRequiredUpdate(reg) {
   }
   if (reg.installing) return;
   reg.update().catch(() => {}).then(() => {
-    // Found one: updatefound → trackInstalling → showUpdateToast applies it.
+    // Found one: updatefound → trackInstalling → onWaiting applies it.
     if (!reg.installing && !reg.waiting) retryRequiredUpdateLater(reg);
   });
 }
@@ -223,6 +223,40 @@ function retryRequiredUpdateLater(reg) {
   };
   window.addEventListener("online", again);
   document.addEventListener("visibilitychange", again);
+}
+
+// ── 자동 업데이트(ADR-067) ──
+// 설정 「자동 업데이트」가 켜져 있으면(기본값) 새 버전을 받아 두어도 알리지 않고, 앱 화면이 가려질 때 기다리는 서비스 워커에
+// 바꿔 달라고 한다(SKIP_WAITING_IF_IDLE). 서비스 워커는 같은 앱의 창이 모두 가려져 있고 모두 하던 일이 없다고 답할 때만
+// 바꾼다(UPDATE_IDLE_QUERY, sw.js `allWindowsIdle`). 하던 일이 있으면 다음에 가려질 때 다시 묻는다.
+
+// ── BEGIN AUTO_UPDATE ── (tests/unit/app.test.js 가 슬라이스해 검증)
+// Windows the overlay controller does not track: the bookmark list's 「⋯」 menu and add-help popover
+// (bookmark-menu.js), and a settings row's ⓘ description (settings-ui.js `makeInfoRow`). Selected verses (`.verse-selected`,
+// views.js) would be lost too.
+const UPDATE_BLOCKING_SELECTOR = ".verse-selected, .title-action-menu:not([hidden]), .title-action-popover:not([hidden]), "
+  + ".settings-drive-info-row:not([hidden])";
+
+/**
+ * Whether reloading now would lose something the user has in progress (ADR-067 §2): audio playing or paused part-way,
+ * an open window (`overlayShown`: any window of the overlay controller, overlay.js `anyOverlayShown` — dialogs, sheets,
+ * drawers, popovers, the small layout's drop-down panels — and the few the selector above lists), or selected verses.
+ * @param {Pick<Document, "querySelector">} doc
+ * @param {Pick<HTMLAudioElement, "paused" | "currentTime" | "ended"> | null} audio
+ * @param {boolean} overlayShown
+ * @returns {boolean}
+ */
+function updateBlocked(doc, audio, overlayShown) {
+  if (audio && (!audio.paused || (audio.currentTime > 0 && !audio.ended))) return true;
+  if (overlayShown) return true;
+  return doc.querySelector(UPDATE_BLOCKING_SELECTOR) !== null;
+}
+// ── END AUTO_UPDATE ──
+
+/** @returns {boolean} the app is hidden and nothing is in progress, so it may reload now */
+function idleForUpdate() {
+  return document.visibilityState === "hidden"
+    && !updateBlocked(document, window.getCurrentAudio?.() ?? null, window.appOverlay?.anyOverlayShown() ?? false);
 }
 
 // ── Service Worker Registration & Update ──
@@ -267,19 +301,39 @@ function registerServiceWorker() {
     });
   }
 
-  /** @param {ServiceWorker} waitingSW */
-  async function showUpdateToast(waitingSW) {
-    // This app cannot read the server's data (ADR-063 §5): switch without asking.
+  /**
+   * The one entry point for "a new worker is waiting": registration, an install that finished, the settings' manual
+   * check. Data this app cannot read switches at once (ADR-063 §5). With 「자동 업데이트」 on there is no toast; a page
+   * already hidden asks to switch now, a visible one when it is hidden (ADR-067 §1). Off: the toast, as before.
+   * @param {ServiceWorker} waitingSW
+   */
+  function onWaiting(waitingSW) {
     if (appUpdateRequired) {
       waitingSW.postMessage({ type: "SKIP_WAITING" });
       return;
     }
+    if (loadAutoUpdate()) requestIdleSwitch(waitingSW);
+    else showUpdateToast(waitingSW);
+  }
+
+  /** @param {ServiceWorker} waitingSW */
+  function requestIdleSwitch(waitingSW) {
+    if (!idleForUpdate()) return;
+    try {
+      waitingSW.postMessage({ type: "SKIP_WAITING_IF_IDLE" });
+    } catch { /* the worker went away (another update replaced it): nothing to switch to */ }
+  }
+
+  /** @param {ServiceWorker} waitingSW */
+  async function showUpdateToast(waitingSW) {
     // Prevent duplicate toasts — checked again after the version round-trip (up to 1.5 s): a second call (the
     // settings panel's 「업데이트 지금 확인」, or another statechange) that arrives meanwhile also passes the first
     // check, and both would append a toast with the same ids (PR #353 리뷰, 2026-10-17).
     if (document.getElementById("sw-update-toast")) return;
     const { version, app } = await fetchWaitingVersion(waitingSW);
     if (document.getElementById("sw-update-toast")) return;
+    // 「자동 업데이트」 was switched on, or the data check required the update, during the round-trip.
+    if (loadAutoUpdate() || appUpdateRequired) return;
     const btn = el("button", { id: "sw-update-btn", "aria-label": "새 버전이 있습니다." }, "업데이트");
     // The new build's release notes: its pre-release on dev, the version's Release elsewhere (ADR-063 §1).
     const versionLink = el("a", {
@@ -305,7 +359,7 @@ function registerServiceWorker() {
     if (!reg.installing) return;
     const worker = reg.installing;
     worker.addEventListener("statechange", () => {
-      if (reg.waiting) showUpdateToast(reg.waiting);
+      if (reg.waiting) onWaiting(reg.waiting);
       // An install that failed leaves nothing to switch to: look again later (ADR-063 §5).
       else if (appUpdateRequired && worker.state === "redundant") retryRequiredUpdateLater(reg);
     });
@@ -332,10 +386,38 @@ function registerServiceWorker() {
     window.addEventListener("online", tick);
   }
 
+  // The waiting worker asks every window whether it may switch (sw.js SKIP_WAITING_IF_IDLE, ADR-067 §2).
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (!event.data || event.data.type !== "UPDATE_IDLE_QUERY") return;
+    const port = event.ports && event.ports[0];
+    if (port) port.postMessage({ idle: idleForUpdate() });
+  });
+  // Messages queue until the page starts them; the document is parsed by now, which starts them too.
+  navigator.serviceWorker.startMessages?.();
+
+  // The app is hidden: the moment to switch to a version waiting since it came (ADR-067 §1).
+  document.addEventListener("visibilitychange", () => {
+    const waiting = swRegistration?.waiting;
+    if (document.visibilityState !== "hidden" || !waiting || appUpdateRequired || !loadAutoUpdate()) return;
+    requestIdleSwitch(waiting);
+  });
+
+  // The settings switch 「자동 업데이트」 changed (settings-ui.js, ADR-067 §3): on removes the toast and follows §1; off
+  // shows the toast for a version already waiting.
+  window.applyAutoUpdateSetting = () => {
+    const waiting = swRegistration?.waiting;
+    if (loadAutoUpdate()) {
+      document.getElementById("sw-update-toast")?.remove();
+      if (waiting) requestIdleSwitch(waiting);
+    } else if (waiting && !appUpdateRequired) {
+      showUpdateToast(waiting);
+    }
+  };
+
   navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((reg) => {
     swRegistration = reg;
     // A waiting SW already exists (e.g. installed on a previous visit)
-    if (reg.waiting) showUpdateToast(reg.waiting);
+    if (reg.waiting) onWaiting(reg.waiting);
     // A new SW is being installed right now
     else if (reg.installing) trackInstalling(reg);
     // Listen for future updates — fired when reg.update() finds a new SW too
@@ -345,20 +427,20 @@ function registerServiceWorker() {
     if (appUpdateRequired && !reg.waiting && !reg.installing) applyRequiredUpdate(reg);
 
     // Manual check trigger — settings panel's "업데이트 지금 확인" button calls
-    // this. Returns a small status object so the caller can render transient
-    // feedback ("최신 버전" / "업데이트 발견" / "오류"). The actual update
+    // this (shown only while 「자동 업데이트」 is off, ADR-067 §3). Returns a small status object so the caller can
+    // render transient feedback ("최신 버전" / "업데이트 발견" / "오류"). The actual update
     // banner is the same toast the automatic flow uses.
     /** @returns {Promise<{ok: boolean, status?: string, reason?: string}>} */
     window.checkForUpdates = async () => {
       try {
         if (reg.waiting) {
-          showUpdateToast(reg.waiting);
+          onWaiting(reg.waiting);
           return { ok: true, status: "waiting" };
         }
         if (reg.installing) return { ok: true, status: "installing" };
         await reg.update();
         if (reg.waiting) {
-          showUpdateToast(reg.waiting);
+          onWaiting(reg.waiting);
           return { ok: true, status: "waiting" };
         }
         if (reg.installing) return { ok: true, status: "installing" };
