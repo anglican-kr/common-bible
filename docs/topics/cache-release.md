@@ -78,6 +78,7 @@
 - **설정 화면을 버전보다 먼저 그리면 버전이 도착한 뒤 줄을 채운다.** 설정 화면에서 앱을 열거나 새로 고치면 `loadVersion()`이 끝나기 전에 그려진다. 전에는 이때 버전 없이 "공동번역성서"만 남았다(2026-11-23 e2e에서 발견).
 - **pre-release를 내면 CI가 dev.anglican.kr에 올린다.** 서버 저장소의 `prerelease.sh`가 빌드 식별자로 태그를 달고 pre-release를 만들면, `deploy-dev.yml`이 `deploy.sh dev-ci`로 그 태그를 올린다. 식별자가 태그 이름과 다르면 빌드하기 전에 멈춘다(2026-11-28). 순서는 `docs/workflow.md` "릴리스"에 있다.
 - **정식 Release를 만들면 CI가 운영에 배포한다**(ADR-064). `deploy-prod.yml`이 `deploy.sh promote-ci`로 그 태그의 빌드를 만들어 파일 목록을 seoul에 보내면, 수신 스크립트(`bible-prod-promote`)가 GitHub에서 main과 태그를 직접 읽고 `/var/www/dev`가 그 빌드이며 파일이 목록과 같을 때만 `/var/www/bible`을 옮긴다. 운영용 키는 dev 키와 따로이고, 키가 새어도 main과 정식 태그가 가리키고 dev에 올라가 있는 빌드 말고는 운영에 배포할 수 없다. 버전 태그는 저장소 규칙으로 관리자만 만든다. 데이터 promote와 되돌리기는 사람이 한다.
+- **배포 CI는 연결 실패만 새 실행기에서 한 번 더 실행한다**(2026-12-03). 서버 저장소의 배포 스크립트가 서버나 GitHub의 응답을 받지 못해서만 멈추면 종료 코드 75로 끝나고, `deploy-dev.yml`과 `deploy-prod.yml`의 `retry` 잡이 같은 단계를 새 실행기에서 실행한다. 내용이나 버전이 틀린 실패는 다시 실행하지 않는다. 데이터 저장소의 `build.yml`도 같다. 순서는 `docs/workflow.md` "릴리스"에 있다.
 
 ### 배포 사본의 주석과 공백 (ADR-001)
 

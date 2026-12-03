@@ -27,6 +27,15 @@ name: Deploy dev
 # 검증만 실패한다. 뒤의 경우 로그의 안내대로 `deploy.sh rollback dev`를 실행한다.
 # 같은 태그를 다시 올리려면 이 실행을 Re-run 한다. Re-run은 태그가 가리키는 커밋의
 # 워크플로를 실행하므로, 이 파일을 고친 내용은 그 태그에 적용되지 않는다.
+#
+# **연결 실패는 새 실행기에서 한 번 더 실행한다**(2026-12-03). 실행기가 서버나 GitHub에 연결하지
+# 못해서만 멈추면 서버 저장소의 스크립트가 종료 코드 75로 끝난다. 내용, 버전, 브랜치 확인에서
+# 멈춘 것은 1이다. 75면 `retry` 잡이 같은 단계를 새 실행기에서 한 번 더 실행한다. 원인이
+# 실행기의 IP라서 같은 잡 안에서 다시 시도해서는 소용이 없다. 실행기가 서버에 연결하지 못하는
+# 일이 가끔 있었다(원인은 2026-12-03에 서버에서 찾아 고쳤다).
+# 다시 실행해도 안전하다. 같은 이름의 빌드 폴더가 같은 파일로 있으면 서버는 dev 링크만
+# 옮긴다. 첫 잡은 경고를 남기고 통과로 끝나므로 실행 전체의 결과는 retry 잡의 결과다. 두 잡의
+# 단계와 환경은 YAML 앵커(`&deploy-steps`, `&deploy-environment`)로 한 번만 적는다.
 
 on:
   release:
@@ -44,10 +53,12 @@ jobs:
   deploy:
     name: dev.anglican.kr에 올리기
     runs-on: ubuntu-latest
-    environment:
+    environment: &deploy-environment
       name: dev
       url: https://dev.anglican.kr
-    steps:
+    outputs:
+      unreachable: ${{ steps.deploy.outputs.unreachable }}
+    steps: &deploy-steps
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ github.event.release.tag_name }}
@@ -115,7 +126,32 @@ jobs:
         run: git clone -q --depth 1 git@github-server:anglican-kr/common-bible-server.git common-bible-server
 
       - name: deploy.sh dev-ci
+        id: deploy
         env:
           APP_ROOT: ${{ github.workspace }}/common-bible
           EXPECT_BUILD_ID: ${{ github.event.release.tag_name }}
-        run: common-bible-server/scripts/deploy.sh dev-ci
+        run: |
+          rc=0
+          common-bible-server/scripts/deploy.sh dev-ci || rc=$?
+          # 75: 서버나 GitHub의 응답을 받지 못해서만 멈췄다(서버 저장소 scripts/lib/reach.sh). retry 잡이 이 출력을 읽는다.
+          if [ "$rc" -eq 75 ]; then
+            if [ "$GITHUB_JOB" = deploy ]; then
+              # 첫 잡은 통과로 끝내 실행 전체의 결과가 다시 실행한 잡의 결과가 되게 한다. 연결 실패는 이 경고로 남는다
+              echo "unreachable=true" >> "$GITHUB_OUTPUT"
+              echo "::warning::실행기가 서버나 GitHub의 응답을 받지 못해 멈췄습니다(종료 코드 75). 새 실행기에서 배포를 한 번 더 실행합니다."
+              exit 0
+            else
+              echo "::warning::새 실행기에서도 서버나 GitHub의 응답을 받지 못했습니다(종료 코드 75). 로그를 확인한 뒤 Re-run 해 주세요."
+            fi
+          fi
+          exit "$rc"
+
+  # 첫 잡이 서버나 GitHub의 응답을 받지 못해서만(종료 코드 75) 멈췄을 때, 같은 단계를 새 실행기에서
+  # 한 번 더 실행한다. 동시 실행 제한(deploy-dev)은 워크플로 전체에 적용되므로 이 잡도 다른 배포와 겹쳐 실행되지 않는다.
+  retry:
+    name: dev.anglican.kr에 올리기(새 실행기에서 다시)
+    needs: deploy
+    if: needs.deploy.outputs.unreachable == 'true'
+    runs-on: ubuntu-latest
+    environment: *deploy-environment
+    steps: *deploy-steps
