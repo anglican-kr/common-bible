@@ -278,6 +278,48 @@ def test_restore_is_dropped_when_a_link_is_followed_before_the_screen_opens(brow
         ctx.close()
 
 
+def test_restore_keeps_the_reopened_screens_memory_when_another_tab_is_opened_first(browser):
+    """업데이트로 다시 불러온 화면을 받는 동안 다른 화면으로 가도, 다시 연 주소의 이어 온 스크롤 기억은 남는다. 아직 아무것도 그리지
+    않은 화면의 스크롤(0)로 덮지 않는다(ADR-067 §4, 코드 리뷰 2026-12-03)."""
+    ctx = _mobile(browser, _SLOW_CHAPTER)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/3")
+        _scroll_to(page, 2500)
+        page.evaluate("() => sessionStorage.setItem('__slow', 'john-3')")
+        with page.expect_navigation():
+            page.evaluate("() => { window.tabHistory.saveForUpdate(); location.reload(); }")
+        page.wait_for_function("() => typeof window.navigate === 'function' && window.routeSeq() >= 1")
+        page.evaluate("() => window.navigate('/bookmarks')")
+        page.wait_for_function("() => window.tabHistory.shownPath() === '/bookmarks'")
+        assert page.evaluate("() => window.tabHistory._scrollMemory.get('/john/3')") == pytest.approx(2500, abs=2)
+        assert page.evaluate("() => window.tabHistory.lastPath('home')") == "/john/3"
+    finally:
+        ctx.close()
+
+
+def test_update_while_the_same_screen_redraws_still_restores(browser):
+    """같은 주소를 다시 그리는 중에(동기화로 받은 설정, 화면 크기) 새 버전으로 바뀌어도 보던 자리를 되살린다. 링크로 간 곳이
+    아니다(코드 리뷰 2026-12-03)."""
+    ctx = _mobile(browser, _SW_NONE_STUB, _SLOW_CHAPTER)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/3")
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        _scroll_to(page, 2500)
+        with page.expect_navigation():
+            page.evaluate("""() => {
+                const seq = window.routeSeq();
+                window.route();                      // 같은 주소를 다시 그리기 시작한다
+                if (window.routeSeq() === seq) throw new Error('route did not start');
+                navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+            }""")
+        page.wait_for_selector("article.chapter-text .verse", timeout=10_000)
+        _wait_scroll_near(page, 2500)
+    finally:
+        ctx.close()
+
+
 def test_update_while_a_link_opens_does_not_restore_the_new_address(browser):
     """링크로 다른 장을 받는 동안 새 버전으로 바뀌면, 다시 연 그 장은 링크로 간 곳이라 전에 기억한 스크롤을 되살리지 않는다. 탭 기억과
     스크롤 기억은 잇는다."""

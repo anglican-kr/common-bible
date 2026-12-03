@@ -380,6 +380,19 @@ function allWindowsIdle(clientList, ask) {
   if (windows.some((c) => c.visibilityState !== "hidden")) return Promise.resolve(false);
   return Promise.all(windows.map((c) => ask(c).catch(() => false))).then((answers) => answers.every(Boolean));
 }
+
+/**
+ * Whether to switch now: every window is hidden and idle, and all are still hidden once the answers are in. The answers
+ * take time (up to the timeout), and a window shown again meanwhile must not be reloaded in view (ADR-067 §1).
+ * @param {() => Promise<{ url: string, visibilityState?: string }[]>} listWindows
+ * @param {(client: any) => Promise<boolean>} ask
+ * @returns {Promise<boolean>}
+ */
+function idleAfterAsking(listWindows, ask) {
+  return listWindows()
+    .then((list) => allWindowsIdle(list, ask))
+    .then((idle) => (idle ? listWindows().then((list) => allWindowsIdle(list, () => Promise.resolve(true))) : false));
+}
 // ── END IDLE_SWITCH ──
 
 const IDLE_REPLY_TIMEOUT_MS = 1000;
@@ -399,10 +412,10 @@ self.addEventListener("message", (event) => {
     // being hidden (iOS), so it is not asked again; it must still be hidden when the windows are listed.
     const source = /** @type {{ id?: string } | null} */ (event.source);
     event.waitUntil(
-      self.clients.matchAll({ type: "window", includeUncontrolled: true })
-        .then((list) => allWindowsIdle(list, (c) => (source && source.id && c.id === source.id
-          ? Promise.resolve(true)
-          : askClientIdle(c, IDLE_REPLY_TIMEOUT_MS))))
+      idleAfterAsking(
+        () => self.clients.matchAll({ type: "window", includeUncontrolled: true }),
+        (c) => (source && source.id && c.id === source.id ? Promise.resolve(true) : askClientIdle(c, IDLE_REPLY_TIMEOUT_MS)),
+      )
         .then((idle) => (idle ? self.skipWaiting() : undefined))
         .catch(() => { /* not switching now: the next hide asks again */ })
     );

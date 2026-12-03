@@ -32,9 +32,9 @@ title: "feat: 자동 업데이트"
 
 ## 검증
 
-- 유닛 `node --test tests/unit/*.test.js`: 2297개 모두 통과. 이 변경에서 더한 것은 `storage.test.js` +4(130), `tab-history.test.js` +7(25), `sw.test.js` +7(47), 새 `app.test.js` 6이다.
+- 유닛 `node --test tests/unit/*.test.js`: 2298개 모두 통과. 이 변경에서 더한 것은 `storage.test.js` +4(130), `tab-history.test.js` +7(25), `sw.test.js` +8(48), 새 `app.test.js` 6이다.
 - 타입 검사 `npm run typecheck`: 통과.
-- e2e(작업 폴더 서버, 8080이 아닌 포트): `test_auto_update.py` 34개, `test_update_toast.py` 10개, `test_settings.py` 67개, `test_tabbar.py` 26개, 모두 137개 통과. 전체 e2e는 돌리지 않았다(관련 파일만). `calendar.js`는 고치지 않아 캘린더 e2e는 돌리지 않았다.
+- e2e(작업 폴더 서버, 8080이 아닌 포트): `test_auto_update.py` 36개, `test_update_toast.py` 10개, `test_settings.py` 67개, `test_tabbar.py` 26개, 모두 139개 통과. 전체 e2e는 돌리지 않았다(관련 파일만). `calendar.js`는 고치지 않아 캘린더 e2e는 돌리지 않았다.
 - 코드 리뷰(2026-12-03)가 고친 것마다 고치기 전 코드로 돌려 새 시험이 실패하는 것을 보았다. 리뷰어가 남긴 변이도 모두 시험이 잡는다: 데이터 형식 때문의 업데이트에서 자동 업데이트가 켜져 있으면 바로 바꾸지 않는 것, 설치가 끝날 때 알림을 바로 띄우는 것, `onRouteStart`와 `saveForUpdate`가 기억을 다시 넣지 않는 것, 다시 열 주소를 마지막으로 그린 화면으로 적는 것, 목록에 맨 위 줄을 적게 하지 않는 것.
 - **실제 서비스 워커로 한 확인**(저장소에 넣지 않은 Playwright 스크립트, 화면 없는 Chromium, 구글 애널리틱스는 conftest처럼 막음). 트리의 사본을 따로 띄우고, 장을 열어 스크롤한 뒤 사본의 `sw-version.js`를 바꿔 `reg.update()`로 새 서비스 워커를 설치했다. 13개 확인이 모두 맞았다. 코드 리뷰를 반영한 뒤 다시 돌려 13개가 모두 맞았다(캘린더 목록과 링크로 간 화면은 이 스크립트에 없고 e2e가 본다).
   - 자동 켬: 알림이 뜨지 않고, 보이는 동안 옛 서비스 워커가 그대로다. 가리면 새 서비스 워커로 바뀌고 같은 주소로 다시 불러오며, 스크롤(1800에 둔 화면이 1760, 위의 장 맞춤)을 되살리고 적은 값을 지운다. 바뀐 뒤에도 알림이 없다.
@@ -55,3 +55,13 @@ title: "feat: 자동 업데이트"
 - `docs/architecture.md`: 모듈 표(`app.js`, `overlay.js`, `storage.js`, `settings-ui.js`, `tab-history.js`), §5의 두 키, §8의 업데이트 흐름, 부록 A의 ADR-067, 부록 B.
 - `DESIGN.md`: 업데이트 토스트와 업데이트 흐름.
 - `tests/README.md`: 건수와 새 파일 둘.
+
+## 리뷰 반영
+
+1회차 — `/code-review medium`(2026-12-03, PR을 연 뒤). 네 건 가운데 셋을 고쳤고 하나는 일어나지 않는 경우다.
+
+- **답을 기다리는 사이 다시 보인 창**(`sw.js`): 서비스 워커가 창 목록을 한 번만 읽어, 다른 탭의 답(최대 1초)을 기다리는 사이 사용자가 돌아오면 보고 있는 화면이 다시 불러와졌다. 답을 받은 뒤 창을 다시 읽어 모두 가려져 있을 때만 바꾼다(`idleAfterAsking`). 유닛 시험 하나를 더했다.
+- **다시 연 화면을 받는 동안 다른 화면으로 가면 이어 온 기억이 0이 된다**(`tab-history.js`): 화면을 한 번도 다 그리지 않았으면 라우트를 시작할 때 스크롤을 적지 않는다. e2e `test_restore_keeps_the_reopened_screens_memory_when_another_tab_is_opened_first`가 고치기 전 코드에서 실패한다.
+- **같은 주소를 다시 그리는 중의 업데이트**(`tab-history.js`): 그리는 중이면 모두 링크로 간 것으로 보아 되살리지 않았다. 그리는 주소가 보이는 화면의 주소와 같으면 되살린다. e2e `test_update_while_the_same_screen_redraws_still_restores`가 고치기 전 코드에서 실패한다.
+- **서비스 워커가 연달아 두 번 바뀌는 경우**: 고치지 않았다. `app.js`가 첫 라우트가 끝난 뒤에 서비스 워커를 등록하므로, 다시 연 화면을 받는 중에는 `controllerchange` 처리기가 없어 그 경우가 생기지 않는다.
+- 고친 뒤 유닛 전체와 타입 검사, e2e 네 파일(위 「검증」의 수)을 다시 돌렸다.

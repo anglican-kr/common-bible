@@ -907,7 +907,7 @@ test("매니페스트: activate가 매니페스트 캐시에 남은 64자리 매
 
 function loadIdleSwitch() {
   const ctx = vm.createContext({ MessageChannel, setTimeout, clearTimeout, URL, Promise });
-  vm.runInContext(extractBlock("IDLE_SWITCH", SW_SOURCE, "sw.js") + "\nglobalThis.__sw = { askClientIdle, allWindowsIdle };", ctx);
+  vm.runInContext(extractBlock("IDLE_SWITCH", SW_SOURCE, "sw.js") + "\nglobalThis.__sw = { askClientIdle, allWindowsIdle, idleAfterAsking };", ctx);
   return ctx.__sw;
 }
 const idleSwitch = loadIdleSwitch();
@@ -1009,4 +1009,26 @@ test("SKIP_WAITING_IF_IDLE: 모든 창이 바꿔도 될 때만 skipWaiting, 묻�
   const sw = loadSw({ version: "A", storage, server, windows: [fakeWindow({ visibilityState: "visible" })], onSkipWaiting: () => { skipped++; } });
   await sw.message({ type: "SKIP_WAITING" });
   assert.equal(skipped, 1);
+});
+
+test("idleAfterAsking: 답을 기다리는 사이 다시 보인 창이 있으면 바꾸지 않는다", async () => {
+  const { idleAfterAsking } = idleSwitch;
+  const a = fakeWindow();
+  const b = fakeWindow();
+  // 모두 가려져 있고 모두 바꿔도 된다고 답했으며, 답이 온 뒤에도 가려져 있다
+  assert.equal(await idleAfterAsking(() => Promise.resolve([a, b]), () => Promise.resolve(true)), true);
+  // 물을 때는 가려져 있던 창이 답을 기다리는 사이 다시 보인다(사용자가 돌아왔다)
+  let listed = 0;
+  const lists = () => Promise.resolve(++listed === 1 ? [a, b] : [{ ...a, visibilityState: "visible" }, b]);
+  assert.equal(await idleAfterAsking(lists, () => Promise.resolve(true)), false);
+  assert.equal(listed, 2);
+  // 바꾸면 안 된다는 답이 있으면 창을 다시 읽지 않는다
+  listed = 0;
+  const once = () => { listed += 1; return Promise.resolve([a, b]); };
+  assert.equal(await idleAfterAsking(once, (c) => Promise.resolve(c !== b)), false);
+  assert.equal(listed, 1);
+  // 답을 기다리는 사이 새로 열린 창도 가려져 있어야 한다
+  listed = 0;
+  const grows = () => Promise.resolve(++listed === 1 ? [a] : [a, fakeWindow({ visibilityState: "visible" })]);
+  assert.equal(await idleAfterAsking(grows, () => Promise.resolve(true)), false);
 });

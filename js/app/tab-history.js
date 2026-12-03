@@ -170,6 +170,9 @@ window.tabHistory = (() => {
   let restoreNext = false;
   // 첫 라우트는 떠나는 화면이 없다. 그때 `onRouteStart`가 기억을 적으면 업데이트 뒤 되살린 이 주소의 스크롤을 0으로 덮는다.
   let firstRoute = true;
+  // 화면을 한 번이라도 다 그렸는가. 그 전에는 떠나는 화면이 없어 `window.scrollY`가 0이다. 첫 라우트가 끝나기 전에 다른 라우트가
+  // 시작해도(받는 동안 누른 링크) 그 0으로 업데이트 뒤 이은 이 주소의 기억을 덮지 않는다.
+  let drawn = false;
   // 라우트가 화면을 그리는 중인가(`onRouteStart`부터 `onRouteEnd`까지). 그 사이의 주소는 링크로 간 곳이라 업데이트 뒤에도 스크롤을 되살리지 않는다.
   let routing = false;
   // 업데이트로 다시 불러온 화면에서 첫 라우트가 되살릴 주소. 첫 라우트가 이 주소를 다 그릴 때만 되살리고, 그 전에 다른 라우트가 시작하면
@@ -225,7 +228,7 @@ window.tabHistory = (() => {
     if (firstRoute) firstRoute = false;
     else {
       updateRestorePath = null;
-      if (!isCalendarListPath(currentPath)) {
+      if (drawn && !isCalendarListPath(currentPath)) {
         scrollMemory.delete(currentPath);
         scrollMemory.set(currentPath, window.scrollY || 0);
       }
@@ -236,7 +239,7 @@ window.tabHistory = (() => {
   /**
    * 업데이트로 화면을 다시 불러오기 직전에 부른다(app.js의 `controllerchange`, ADR-067 §4). 다 그린 화면이면 그 주소의 지금 스크롤을
    * 기억에 넣고(주소를 고쳐 쓴 화면이면 고친 주소로), 주소, 탭마다 마지막 화면, 스크롤 기억을 sessionStorage에 적는다. 라우트가 그리는
-   * 중이면 스크롤을 적지 않고 되살리지도 않게 적는다. 다시 불러오기를 막지 않도록 예외를 내지 않는다.
+   * 중이면 스크롤을 적지 않고, 링크로 가는 중이면 되살리지도 않게 적는다. 다시 불러오기를 막지 않도록 예외를 내지 않는다.
    */
   function saveForUpdate() {
     try {
@@ -245,7 +248,11 @@ window.tabHistory = (() => {
         scrollMemory.delete(here);
         scrollMemory.set(here, window.scrollY || 0);
       }
-      sessionStorage.setItem(UPDATE_RESTORE_KEY, packUpdateRestore(here, currentPath, !routing, lastPathForTab, [...scrollMemory]));
+      // 그리는 중이어도 같은 주소를 다시 그리는 중이면(동기화로 받은 설정, 화면 크기) 링크로 간 곳이 아니라 되살린다. 라우트를 시작할 때
+      // 적은 이 주소의 스크롤이 기억에 있다. 업데이트로 다시 연 화면을 받는 중에는 이 함수가 불리지 않는다(app.js가 첫 라우트가 끝난 뒤에
+      // 서비스 워커를 등록한다).
+      const restore = !routing || currentPath === here;
+      sessionStorage.setItem(UPDATE_RESTORE_KEY, packUpdateRestore(here, currentPath, restore, lastPathForTab, [...scrollMemory]));
     } catch { /* storage blocked or full: the update reloads without restoring */ }
   }
 
@@ -257,6 +264,7 @@ window.tabHistory = (() => {
     const path = fullPath();
     currentPath = path;
     routing = false;
+    drawn = true;
     lastPathForTab[tabOf(path)] = path;
     if (!readingDrawn) readingDate = null;
     const doRestore = restoreNext || (updateRestorePath !== null && updateRestorePath === path);
