@@ -292,6 +292,10 @@ function searchedQuery() {
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
 
+  // Whether a service worker already controls this page. On a first visit none does: the new worker takes the page when
+  // it activates (sw.js `clients.claim()`), which reloads it like an update does — but the user has just opened that
+  // page, so the reload is recorded as a first takeover, not an update (tab-history.js `reopenedForUpdate`).
+  const controlled = !!navigator.serviceWorker.controller;
   let refreshing = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (refreshing) return;
@@ -301,7 +305,7 @@ function registerServiceWorker() {
     // 캘린더 목록은 스크롤 값이 아니라 주소로 자리를 잇는다(ADR-038 §2). 같은 주소를 다시 그리기 전과 같이 알려 목록이 맨 위 줄을 주소에
     // 적게 한 뒤(calendar.js `savePosition`) 그 주소를 기억에 적는다. 알림의 단추로 바꿀 때와 돌아와 스크롤한 뒤 바뀔 때도 그 줄로 열린다.
     window.dispatchEvent(new Event("route:before-redraw"));
-    window.tabHistory?.saveForUpdate();
+    window.tabHistory?.saveForUpdate(!controlled);
     window.location.reload();
   });
 

@@ -1653,7 +1653,7 @@ declare global {
       onRouteStart: () => void;
       onRouteEnd: () => void;
       // 업데이트로 다시 불러오기 직전에 보던 자리를 sessionStorage에 적는다(ADR-067 §4).
-      saveForUpdate: () => void;
+      saveForUpdate: (first?: boolean) => void;
       // 지금 그린 화면이 업데이트로 다시 연, 이미 방문을 보낸 화면인가(한 번만 참, ADR-067 §4).
       takeUpdateReopen: () => boolean;
       reopenedForUpdate: () => boolean;

@@ -236,8 +236,8 @@ def _wait_hidden(page, expression, timeout=10_000):
 
 
 def test_update_reload_drops_the_launch_screen_without_its_fade(browser):
-    """업데이트로 다시 불러온 화면은 시작 화면을 옅어지는 2초 없이 바로 없앤다(ADR-067 §1). 가려진 채 다시 불러온 화면은
-    그리기가 멈춰 있어, 옅어지기를 기다리면 사용자가 돌아온 뒤에야 시작 화면이 사라진다."""
+    """업데이트로 다시 불러온 화면은 런치 스크린을 옅어지는 2초 없이 바로 없앤다(ADR-067 §1). 가려진 채 다시 불러온 화면은
+    그리기가 멈춰 있어, 옅어지기를 기다리면 사용자가 돌아온 뒤에야 런치 스크린이 사라진다."""
     ctx = _mobile(browser, _HIDDEN_AFTER_RELOAD_STUB)
     page = ctx.new_page()
     try:
@@ -251,7 +251,7 @@ def test_update_reload_drops_the_launch_screen_without_its_fade(browser):
 
 
 def test_plain_reload_keeps_the_launch_screens_fade(browser):
-    """손으로 한 새로 고침은 전과 같이 시작 화면이 옅어지며 사라진다."""
+    """손으로 한 새로 고침은 전과 같이 런치 스크린이 옅어지며 사라진다."""
     ctx = _mobile(browser)
     page = ctx.new_page()
     try:
@@ -319,8 +319,8 @@ def test_update_reload_is_not_a_visit_for_the_install_guide(browser):
     try:
         page.goto(f"{BASE}/settings")
         page.wait_for_selector(".settings-view .settings-section")
-        # 다음 방문에 안내가 열리는 값으로 둔다
-        page.evaluate("() => localStorage.setItem('bible-install-nudge', JSON.stringify({ visits: 1, nextShow: 2, neverShow: false }))")
+        # 첫 방문을 센 뒤에 다시 불러온다. 안내는 두 번째 방문에 열린다
+        page.wait_for_function(f"() => {{ const s = ({state})(); return !!s && s.visits === 1 && s.nextShow === 2; }}")
         _update_reload(page)
         page.wait_for_selector(".settings-view .settings-section")
         page.wait_for_timeout(2_500)   # 방문은 첫 화면을 그린 뒤 한가할 때 세고, 안내는 그 1.5초 뒤에 열린다
@@ -331,6 +331,32 @@ def test_update_reload_is_not_a_visit_for_the_install_guide(browser):
         page.wait_for_selector(".settings-view .settings-section")
         page.wait_for_function(f"() => ({state})().visits === 2")
         page.locator("#install-modal").wait_for(state="visible", timeout=4_000)
+    finally:
+        ctx.close()
+
+
+# 이 페이지를 서비스 워커가 이미 맡고 있는 것으로 보이게 한다. e2e의 컨텍스트는 서비스 워커를 막아 `controller`가 늘 `null`이다.
+_SW_CONTROLLED_STUB = """
+Object.defineProperty(navigator.serviceWorker, 'controller', { configurable: true, get() { return {}; } });
+"""
+
+
+@pytest.mark.parametrize("controlled", [True, False])
+def test_first_takeover_reload_is_not_an_update_reopen(browser, controlled):
+    """서비스 워커가 페이지를 처음 맡을 때(처음 방문)도 앱은 화면을 다시 불러오고 보던 자리를 되살린다. 그 화면은 사용자가 방금 연
+    화면이라 업데이트로 다시 연 화면으로 다루지 않는다: 런치 스크린이 전처럼 옅어지고 설치 안내의 방문으로 센다. 이미 맡고 있던
+    서비스 워커가 바뀔 때만 업데이트다."""
+    ctx = _mobile(browser, _SW_NONE_STUB, _SW_CONTROLLED_STUB if controlled else "")
+    page = ctx.new_page()
+    try:
+        _open_chapter(page)
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        _scroll_to(page, 1500)
+        with page.expect_navigation():
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_selector("article.chapter-text .verse")
+        assert page.evaluate("() => window.tabHistory.reopenedForUpdate()") is controlled
+        _wait_scroll_near(page, 1500)
     finally:
         ctx.close()
 
