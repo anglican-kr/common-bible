@@ -681,8 +681,8 @@ def test_narrow_row_follows_the_pressed_tab(browser):
     pytest.param("evening&rite=1", 30, id="evening-pushed-by-hand"),
 ])
 def test_narrow_row_keeps_its_place_through_a_date_step(browser, office, scroll):
-    """날짜를 옮기면 탭 줄을 새로 그리지만, 탭 줄은 보던 자리 그대로이고 왼쪽 끝으로 돌아갔다 오지 않는다. 손으로 밀어 둔 자리도
-    그대로다(ADR-068 §1)."""
+    """날짜를 옮기면 탭 줄을 새로 그리지만, 탭 줄은 보던 자리 그대로이고 왼쪽 끝으로 돌아갔다 오지 않는다. 고른 탭이 다 보이는 한
+    손으로 밀어 둔 자리도 그대로다(ADR-068 §1)."""
     ctx = _narrow_context(browser)
     try:
         page = ctx.new_page()

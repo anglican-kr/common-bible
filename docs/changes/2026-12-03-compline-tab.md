@@ -36,8 +36,8 @@ title: "feat: 전례독서 화면에 밤기도 탭"
 ## 검증
 
 - 유닛 `node --test tests/unit/*.test.js` 2293건 통과, 타입 검사 `npm run typecheck` 통과.
-- e2e는 관련 파일만 돌렸다. `test_office_compline.py`(새 파일, 31건), `test_office_rite.py`, `test_office_readings.py`, `test_navigation.py` 159건 통과, `test_settings.py`를 더한 묶음 152건 통과(시험 셋을 더하기 전). 전체 e2e는 돌리지 않았다.
-  - 4번 작업 때 탭을 쓰는 다른 화면의 파일까지 돌린 436건 가운데 `test_search.py::test_unknown_book_leaves_no_recent_before_the_alias_map_loads` 한 건이 한 번 실패했다. 검색 화면이 성서 자료를 받지 못한 실패이고 따로 돌리면 세 번 모두 통과했다. 이 변경은 검색을 건드리지 않는다.
+- e2e는 관련 파일만 돌렸다. 마지막 커밋에서 `test_office_compline.py`(새 파일, 31건), `test_office_rite.py`, `test_office_readings.py`, `test_navigation.py` 네 파일 159건이 통과했다. 그 전에(시험 셋을 더하기 전) `test_office_compline.py`, `test_office_rite.py`, `test_office_readings.py`, `test_settings.py` 네 파일 152건이 통과했다. 전체 e2e는 돌리지 않았다.
+  - 탭 줄을 구현한 뒤 탭을 쓰는 다른 화면의 파일까지(`test_small_top_bar.py`, `test_features.py`, `test_search.py`, `test_a11y_keyboard.py`, `test_lectionary_view.py`) 돌린 436건 가운데 `test_search.py::test_unknown_book_leaves_no_recent_before_the_alias_map_loads` 한 건이 한 번 실패했다. 검색 화면이 성서 자료를 받지 못한 실패이고 따로 돌리면 세 번 모두 통과했다. 이 변경은 검색을 건드리지 않는다.
 - 새 시험은 구현 전 코드에서 실패하는 것을 확인했다. 탭 줄 시험은 구현을 일부러 망가뜨려(자리 이어받기를 뺌, 늘 바로 옮김, 밑줄의 시작 자리를 먼저 잼, 손에 넘기는 줄을 뺌) 실패하는 것도 보았다.
 - 번호 단추의 자리는 폭 320px과 390px, 밝은 화면과 어두운 화면에서 화면을 찍어 보았다. 안내가 한 줄이면 그 줄의 오른쪽 끝이고, 폭 320px의 긴 안내에서는 아래 줄의 오른쪽 끝이다. 누르는 자리는 44px이고 가로로 넘치지 않는다.
 - 탭 줄이 넘치는 조건은 폭 320, 344, 360, 375, 390px과 글자 18, 20, 22, 24px의 조합으로 쟀다(「확정 · 근거」).
