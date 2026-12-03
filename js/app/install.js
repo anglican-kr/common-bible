@@ -775,6 +775,11 @@ function closeInstallModal() { installOverlay.close(); }
 $installModalClose.addEventListener("click", closeInstallModal);
 $installScrim.addEventListener("click", closeInstallModal);
 
+/** @returns {boolean} an app update reloaded this page — the user did not open it (tab-history.js, ADR-067 §4) */
+function reopenedForUpdate() {
+  return window.tabHistory?.reopenedForUpdate() ?? false;
+}
+
 // ── Install nudge (auto-show) ──
 // ── BEGIN NUDGE ──
 // Exercised by tests/unit/install.test.js. Decides whether to auto-open
@@ -788,6 +793,8 @@ function maybeShowInstallNudge() {
     platform === "in-app";
   if (!nudgeable) return;
   if (_loadNudgeState().neverShow) return;
+  // A page an app update reloaded is the visit already counted, and the user may be away: count nothing, open nothing.
+  if (reopenedForUpdate()) return;
 
   // A page reloaded from a hand-off URL is the same visit as the one that
   // tried the hand-off — and proof that it failed.

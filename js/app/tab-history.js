@@ -185,6 +185,8 @@ window.tabHistory = (() => {
   // `takeUpdateReopen`). 사용자가 화면을 연 것이 아니기 때문이다.
   /** @type {string | null} */
   let updateSeenPath = null;
+  // 이 페이지가 업데이트로 다시 불러온 페이지인가. 페이지가 열려 있는 동안 바뀌지 않는다(`reopenedForUpdate`).
+  let updateReopened = false;
   // 업데이트로 다시 불러온 화면이면 그 전의 탭 기억과 스크롤 기억을 잇고, 첫 라우트에서 이 주소의 스크롤을 되살린다(ADR-067 §4).
   // 키는 읽자마자 지워 뒤의 손으로 한 새로 고침은 아무것도 되살리지 않는다.
   {
@@ -196,6 +198,7 @@ window.tabHistory = (() => {
     } catch { /* storage blocked: nothing to restore */ }
     const restored = parseUpdateRestore(raw, currentPath);
     if (restored) {
+      updateReopened = true;
       Object.assign(lastPathForTab, restored.tabs);
       for (const [p, y] of restored.scroll) scrollMemory.set(p, y);
       if (restored.restore) updateRestorePath = currentPath;
@@ -291,6 +294,24 @@ window.tabHistory = (() => {
     return seen !== null && seen === fullPath();
   }
 
+  /**
+   * 이 페이지가 업데이트로 다시 불러온 페이지인가(ADR-067 §4). 사용자가 연 것이 아니라서 시작 화면을 옅어지는 시간 없이 없애고
+   * (settings-ui.js `dismissLaunchScreen`), 설치 안내의 방문으로 세지 않는다(install.js `maybeShowInstallNudge`).
+   * @returns {boolean}
+   */
+  function reopenedForUpdate() {
+    return updateReopened;
+  }
+
+  /**
+   * 지금 그리는 화면이 업데이트로 다시 열어 스크롤을 되살릴 화면인가. `onRouteEnd`가 되살리기 전, 라우트가 그리는 동안에만 참이다.
+   * 장 화면이 묻고, 참이면 이어읽기가 기억한 절을 지우지 않는다(routing.js, ADR-067 §4). 되살릴 스크롤이 그 절의 자리다.
+   * @returns {boolean}
+   */
+  function restoresForUpdate() {
+    return updateRestorePath !== null && updateRestorePath === fullPath();
+  }
+
   // route()가 새 경로 렌더를 마친 직후 호출(중복/리다이렉트는 route의 시퀀스 검사가
   // 거른다) — 새 경로를 해당 탭의 마지막 경로로 기록하고, **복원이 요청된 경우에만**
   // 기억된 스크롤을 복원한다. 일반 링크 이동(PUSH)에선 복원하지 않아 뷰가 정한
@@ -378,6 +399,8 @@ window.tabHistory = (() => {
     onRouteEnd,
     saveForUpdate,
     takeUpdateReopen,
+    reopenedForUpdate,
+    restoresForUpdate,
     requestRestore,
     lastPath,
     recordPath,

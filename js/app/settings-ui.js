@@ -364,6 +364,15 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         return;
       }
 
+      // A page an app update reloaded drops the launch screen at once (ADR-067 §1): the user did not open the app, so
+      // there is no start to show. The reload usually happens while the app is hidden, where requestAnimationFrame
+      // callbacks do not run — the fade below would start only when the user is back, and run for its 2 s then.
+      if (window.tabHistory?.reopenedForUpdate()) {
+        elNode.remove();
+        document.documentElement.classList.add("launch-done");
+        return;
+      }
+
       // Decouple from heavy rendering task for smoother start
       requestAnimationFrame(() => {
         elNode.classList.add("fade-out");

@@ -1656,6 +1656,8 @@ declare global {
       saveForUpdate: () => void;
       // 지금 그린 화면이 업데이트로 다시 연, 이미 방문을 보낸 화면인가(한 번만 참, ADR-067 §4).
       takeUpdateReopen: () => boolean;
+      reopenedForUpdate: () => boolean;
+      restoresForUpdate: () => boolean;
       requestRestore: () => void;
       lastPath: (tab: "home" | "search" | "bookmarks" | "settings" | "calendar") => string;
       recordPath: (path: string) => void;

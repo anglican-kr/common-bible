@@ -205,6 +205,136 @@ def test_leaving_under_an_open_drawer_remembers_the_scroll_before_it(browser):
         ctx.close()
 
 
+# 가려진 화면을 흉내 낸다(다시 불러온 뒤에만, `sessionStorage`의 표시로 켠다). 가려진 페이지에서는 브라우저가 그리기를 멈춰
+# `requestAnimationFrame` 콜백을 실행하지 않고 스크롤 사건도 보내지 않는다.
+_HIDDEN_AFTER_RELOAD_STUB = """
+try {
+    if (sessionStorage.getItem('__hidden_reload')) {
+        window.requestAnimationFrame = function() { return 0; };
+        window.addEventListener('scroll', function(e) { e.stopImmediatePropagation(); }, true);
+    }
+} catch (_) {}
+"""
+# 설치 안내만 막는다. `CLEAR_APP_STORAGE`는 불러올 때마다 읽던 위치와 설치 안내의 방문 수도 지워, 그 값을 보는 시험에는 쓰지 않는다.
+_NO_NUDGE = ("try { localStorage.setItem('bible-install-nudge', "
+             "JSON.stringify({ visits: 0, nextShow: 9999, neverShow: true })); } catch (_) {}")
+
+
+def _update_reload(page, hidden=False):
+    with page.expect_navigation():
+        page.evaluate("""(hidden) => {
+            if (hidden) sessionStorage.setItem('__hidden_reload', '1');
+            window.tabHistory.saveForUpdate();
+            location.reload();
+        }""", hidden)
+
+
+def _wait_hidden(page, expression, timeout=10_000):
+    """가려진 것을 흉내 낸 화면에서 기다린다. Playwright는 따로 정하지 않으면 `requestAnimationFrame`마다 조건을 보는데,
+    그 화면에서는 콜백이 실행되지 않아 0.1초마다 보게 한다."""
+    page.wait_for_function(expression, polling=100, timeout=timeout)
+
+
+def test_update_reload_drops_the_launch_screen_without_its_fade(browser):
+    """업데이트로 다시 불러온 화면은 시작 화면을 옅어지는 2초 없이 바로 없앤다(ADR-067 §1). 가려진 채 다시 불러온 화면은
+    그리기가 멈춰 있어, 옅어지기를 기다리면 사용자가 돌아온 뒤에야 시작 화면이 사라진다."""
+    ctx = _mobile(browser, _HIDDEN_AFTER_RELOAD_STUB)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page)
+        _update_reload(page, hidden=True)
+        _wait_hidden(page, "() => !!document.querySelector('article.chapter-text .verse')")
+        _wait_hidden(page, "() => !document.getElementById('launch-screen')", timeout=3_000)
+        assert page.evaluate("() => document.documentElement.classList.contains('launch-done')")
+    finally:
+        ctx.close()
+
+
+def test_plain_reload_keeps_the_launch_screens_fade(browser):
+    """손으로 한 새로 고침은 전과 같이 시작 화면이 옅어지며 사라진다."""
+    ctx = _mobile(browser)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page)
+        page.add_init_script("""
+            new MutationObserver(function() {
+                const el = document.getElementById('launch-screen');
+                if (el && el.classList.contains('fade-out')) window.__faded = true;
+            }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
+        """)
+        page.reload()
+        page.wait_for_selector("article.chapter-text .verse")
+        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+        assert page.evaluate("() => window.__faded === true")
+    finally:
+        ctx.close()
+
+
+def test_update_reload_keeps_the_verse_being_read(browser):
+    """「읽던 페이지에서 시작」을 끈 기기에서 장을 읽다 업데이트로 다시 불러와도, 이어읽기가 기억한 절이 남는다. 가려진 채
+    다시 불러온 화면에는 스크롤 사건이 오지 않아, 장을 열 때 절을 지우면 돌아오기 전에 앱이 종료됐을 때 이어읽기가 장의 맨 위로 간다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(_NO_NUDGE + "try { localStorage.setItem('bible-startup', 'home'); } catch (_) {}"
+                        + _HIDDEN_AFTER_RELOAD_STUB)
+    page = ctx.new_page()
+    read = "() => JSON.parse(localStorage.getItem('bible-last-read') || 'null')"
+    try:
+        page.goto(f"{BASE}/")
+        page.evaluate("() => localStorage.removeItem('bible-last-read')")
+        _open_chapter(page)
+        _scroll_to(page, 1500)
+        page.wait_for_function("() => (JSON.parse(localStorage.getItem('bible-last-read') || 'null') || {}).verse > 1")
+        before = page.evaluate(read)
+        _update_reload(page, hidden=True)
+        _wait_hidden(page, "() => !!document.querySelector('article.chapter-text .verse')")
+        _wait_hidden(page, "() => window.tabHistory.shownPath() === '/ps/119' && Math.abs(window.scrollY - 1500) <= 50")
+        page.wait_for_timeout(800)   # 스크롤을 따라 절을 적는 처리(0.5초 뒤)가 실행됐다면 지났을 시간
+        assert page.evaluate(read) == before
+    finally:
+        ctx.close()
+
+
+def test_plain_reload_forgets_the_verse_being_read(browser):
+    """손으로 한 새로 고침은 장의 맨 위로 열리므로, 「읽던 페이지에서 시작」을 끈 기기에서는 전과 같이 절을 지운다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(_NO_NUDGE + "try { localStorage.setItem('bible-startup', 'home'); } catch (_) {}")
+    page = ctx.new_page()
+    try:
+        _open_chapter(page)
+        _scroll_to(page, 1500)
+        page.wait_for_function("() => (JSON.parse(localStorage.getItem('bible-last-read') || 'null') || {}).verse > 1")
+        page.reload()
+        page.wait_for_selector("article.chapter-text .verse")
+        page.wait_for_function("() => window.tabHistory.shownPath() === '/ps/119'")
+        assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-last-read')).verse") is None
+    finally:
+        ctx.close()
+
+
+def test_update_reload_is_not_a_visit_for_the_install_guide(browser):
+    """업데이트로 다시 불러온 화면은 설치 안내의 방문으로 세지 않고, 안내 창도 열지 않는다. 사용자가 없는 사이에 열리지 않게 한다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    page = ctx.new_page()
+    state = "() => JSON.parse(localStorage.getItem('bible-install-nudge') || 'null')"
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .settings-section")
+        # 다음 방문에 안내가 열리는 값으로 둔다
+        page.evaluate("() => localStorage.setItem('bible-install-nudge', JSON.stringify({ visits: 1, nextShow: 2, neverShow: false }))")
+        _update_reload(page)
+        page.wait_for_selector(".settings-view .settings-section")
+        page.wait_for_timeout(2_500)   # 방문은 첫 화면을 그린 뒤 한가할 때 세고, 안내는 그 1.5초 뒤에 열린다
+        assert page.evaluate(state)["visits"] == 1
+        assert page.locator("#install-modal").is_hidden()
+        # 손으로 한 새로 고침은 방문이다
+        page.reload()
+        page.wait_for_selector(".settings-view .settings-section")
+        page.wait_for_function(f"() => ({state})().visits === 2")
+        page.locator("#install-modal").wait_for(state="visible", timeout=4_000)
+    finally:
+        ctx.close()
+
+
 def test_plain_reload_restores_nothing(browser):
     """기억 없이 손으로 새로 고치면 전처럼 장의 맨 위다."""
     ctx = _mobile(browser)
