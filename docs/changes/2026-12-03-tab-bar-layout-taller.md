@@ -1,4 +1,5 @@
 ---
+pr: 799
 date: 2026-12-03
 branch: fix/tab-bar-layout-taller
 title: "fix: 기준 영역이 창보다 긴 동안 탭 바를 화면 안으로 올린다"
