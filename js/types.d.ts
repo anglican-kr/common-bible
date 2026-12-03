@@ -1399,6 +1399,9 @@ export interface AppStorage {
   /** 설정 「화면 꺼짐 방지」의 분(ADR-065). 0은 끔이고, 기기마다 따로라 동기화하지 않는다. */
   loadKeepAwakeMinutes: () => number;
   saveKeepAwakeMinutes: (minutes: number) => void;
+  /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
+  loadAutoUpdate: () => boolean;
+  saveAutoUpdate: (on: boolean) => void;
   // 전례독서 목록에 대체 독서의 줄을 보이는가(ADR-038 §3). 처음에는 숨긴다(사용자 결정 2026-11-05).
   loadLectionaryAltShow: () => boolean;
   saveLectionaryAltShow: (on: boolean) => void;

@@ -254,6 +254,40 @@ test("saveKeepAwakeMinutes: 기기마다 따로라 동기화를 부르지 않는
   assert.equal(h.driveSync._calls.scheduleUpload, 0);
 });
 
+test("loadAutoUpdate/saveAutoUpdate: 처음에는 켬이고, 끄면 \"0\"을 두며, 켜면 키를 지운다(ADR-067 §3)", () => {
+  const h = loadStorage();
+  assert.equal(h.appStorage.loadAutoUpdate(), true);
+  h.appStorage.saveAutoUpdate(false);
+  assert.equal(h.localStorage.getItem("bible-auto-update"), "0");
+  assert.equal(h.appStorage.loadAutoUpdate(), false);
+  h.appStorage.saveAutoUpdate(true);
+  assert.equal(h.localStorage.getItem("bible-auto-update"), null);
+  assert.equal(h.appStorage.loadAutoUpdate(), true);
+});
+
+test("loadAutoUpdate: \"0\"이 아닌 저장값은 켬으로 읽는다", () => {
+  for (const raw of ["1", "x", "", "false"]) {
+    assert.equal(loadStorage({ localStorageInit: { "bible-auto-update": raw } }).appStorage.loadAutoUpdate(), true, raw);
+  }
+});
+
+test("saveAutoUpdate: 기기마다 따로라 동기화를 부르지 않는다(ADR-067 §3)", () => {
+  const h = loadStorage();
+  h.appStorage.saveAutoUpdate(false);
+  h.appStorage.saveAutoUpdate(true);
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
+  assert.equal(h.driveSync._calls.scheduleUpload, 0);
+});
+
+test("loadAutoUpdate/saveAutoUpdate: localStorage가 예외를 내면 켬으로 읽고, 저장은 예외 없이 넘어간다", () => {
+  const h = loadStorage({ localStorageThrowOn: "all" });
+  assert.doesNotThrow(() => h.appStorage.saveAutoUpdate(false));
+  h.localStorage.getItem = () => { throw new Error("SecurityError"); };
+  h.localStorage.removeItem = () => { throw new Error("SecurityError"); };
+  assert.doesNotThrow(() => h.appStorage.saveAutoUpdate(true));
+  assert.equal(h.appStorage.loadAutoUpdate(), true);
+});
+
 test("loadKeepAwakeMinutes/saveKeepAwakeMinutes: localStorage가 예외를 내면 끔(0)으로 읽고, 저장은 예외 없이 넘어간다", () => {
   const h = loadStorage({ localStorageThrowOn: "all" });
   assert.doesNotThrow(() => h.appStorage.saveKeepAwakeMinutes(30));

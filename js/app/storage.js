@@ -59,6 +59,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 설정 「화면 꺼짐 방지」(ADR-065). 값은 마지막 사용 뒤 화면을 켜 둘 분이고, 끔(0)이면 키를 지운다. 기기마다 따로라
   // 동기화하지 않는다(§3).
   const KEEP_AWAKE_KEY = "bible-keep-awake-minutes";
+  // 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이라 키가 없고, 끄면 "0"을 둔다. 기기마다 따로라 동기화하지 않는다.
+  const AUTO_UPDATE_KEY = "bible-auto-update";
   // 소속교회(ADR-041 §6, §8). 값은 데이터 본당 표의 교회 식별자(`church_id`, 무작위 6자)이고 빈 문자열은 선택 안 함이다.
   // 해제도 빈 문자열로 저장한다. 동기화가 기기에 쓸 때 `null`은 건너뛰어(`applyToLegacyKeys`) 해제가 다른 기기로 가지 않는다.
   const PARISH_KEY = "bible-parish";
@@ -635,6 +637,26 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
+   * 설정 「자동 업데이트」 — 처음에는 켬이다(ADR-067 §3). 저장값이 정확히 "0"일 때만 끔이고, 읽기에 실패하면 켬으로 본다.
+   * @returns {boolean}
+   */
+  function loadAutoUpdate() {
+    try {
+      return localStorage.getItem(AUTO_UPDATE_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  }
+
+  /** @param {boolean} on  켬이면 키를 지운다 */
+  function saveAutoUpdate(on) {
+    try {
+      if (on) localStorage.removeItem(AUTO_UPDATE_KEY);
+      else localStorage.setItem(AUTO_UPDATE_KEY, "0");
+    } catch { /* quota / private mode */ }
+  }
+
+  /**
    * 마지막으로 본 캘린더 보기의 주소. 없거나 캘린더 주소가 아니면 null이고, 그때 탭은 이번 달로 간다. 좁은 화면은 오늘 줄의 목록이다(ADR-038 §1).
    * @returns {string | null}
    */
@@ -780,6 +802,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadLectionaryTrack, saveLectionaryTrack,
     loadLectionaryCardsFolded, saveLectionaryCardsFolded,
     loadKeepAwakeMinutes, saveKeepAwakeMinutes,
+    loadAutoUpdate, saveAutoUpdate,
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody,
     loadOfficeCanticles, saveOfficeCanticles,
