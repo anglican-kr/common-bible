@@ -3,6 +3,7 @@
 - 설정 「자동 업데이트」가 켜져 있으면(기본값) 새 버전이 기다려도 업데이트 알림이 없고, 앱 화면이 가려질 때 하던 일이 없으면
   기다리는 서비스 워커에 `SKIP_WAITING_IF_IDLE`을 보낸다. 서비스 워커가 묻는 `UPDATE_IDLE_QUERY`에는 가려져 있고 하던 일이
   없을 때만 `{ idle: true }`로 답한다(§1, §2). 데이터 형식 때문에 하는 업데이트는 설정과 상관없다(§5).
+- 설정 「시스템」의 스위치 「자동 업데이트」. 끄면 기기에 "0"을 두고, 업데이트 알림과 그 아래 「업데이트」 줄이 돌아온다(§3).
 - 업데이트로 화면을 다시 불러오면 보던 화면, 그 스크롤, 탭마다 마지막 화면을 되살린다(§4). 다시 불러오기 직전에
   `controllerchange` 처리기가 `window.tabHistory.saveForUpdate()`로 sessionStorage에 적고, 다시 불러온 화면이 읽고 지운다.
 
@@ -12,7 +13,7 @@ e2e의 컨텍스트는 서비스 워커를 막는다(conftest.py `browser`). 그
 
 import pytest
 
-from conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT
+from conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_settings
 
 BASE = "http://localhost:8080"
 LONG_CHAPTER = "/ps/119"
@@ -267,5 +268,146 @@ def test_required_update_switches_regardless_of_the_setting(browser, auto):
     try:
         page.evaluate("() => window.requireAppUpdate()")
         assert "SKIP_WAITING" in _sent(page)
+    finally:
+        ctx.close()
+
+
+# ── 설정 「자동 업데이트」 (ADR-067 §3) ──
+
+INFO_TEXT = "새 버전이 있으면 앱을 쓰지 않는 동안 자동으로 업데이트합니다. 끄면 새 버전이 있을 때 알려 줍니다."
+
+
+def _system(page):
+    return page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="시스템"))
+
+
+def _settings_page(browser, *scripts, width=390):
+    ctx = browser.new_context(viewport={"width": width, "height": 800}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "\n".join(scripts))
+    page = ctx.new_page()
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view .settings-section")
+    return ctx, page
+
+
+def test_auto_update_switch_defaults_on_and_hides_the_manual_check(browser):
+    """스위치는 「백업 & 동기화」와 「캐시」 사이에 있고 처음에는 켜져 있다. 「지금 확인」 줄은 숨어 있고, ⓘ가 설명을 연다."""
+    ctx, page = _settings_page(browser, _SW_NONE_STUB)
+    try:
+        system = _system(page)
+        labels = system.locator(".settings-label:visible").all_inner_texts()
+        assert labels.index("자동 업데이트") == labels.index("백업 & 동기화") + 1
+        assert labels[labels.index("자동 업데이트") + 1] == "캐시"
+        switch = system.get_by_role("switch", name="자동 업데이트")
+        assert switch.is_checked() is True
+        assert system.get_by_role("button", name="업데이트 지금 확인").count() == 0
+        assert page.locator(".settings-view button[aria-label='업데이트 지금 확인']").is_hidden()
+        assert page.evaluate("() => localStorage.getItem('bible-auto-update')") is None
+        system.get_by_role("button", name="자동 업데이트 안내").click()
+        assert system.get_by_text(INFO_TEXT, exact=True).is_visible()
+    finally:
+        ctx.close()
+
+
+def test_auto_update_switch_off_saves_and_shows_the_manual_check(browser):
+    """끄면 기기에 "0"을 두고 바로 아래에 「업데이트」 줄이 보이며, 「지금 확인」이 전처럼 확인한다. 다시 켜면 줄이 숨고 키가 없다."""
+    ctx, page = _settings_page(browser, _SW_NONE_STUB)
+    try:
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        system = _system(page)
+        switch = system.get_by_role("switch", name="자동 업데이트")
+        switch.click()
+        assert switch.is_checked() is False
+        assert page.evaluate("() => localStorage.getItem('bible-auto-update')") == "0"
+        check = system.get_by_role("button", name="업데이트 지금 확인")
+        check.wait_for(state="visible")
+        check.click()
+        page.wait_for_function("() => document.querySelector(\".settings-view button[aria-label='업데이트 지금 확인']\").textContent === '최신 버전'")
+        switch.click()
+        assert switch.is_checked() is True
+        assert check.is_hidden()
+        assert page.evaluate("() => localStorage.getItem('bible-auto-update')") is None
+        # 다시 열어도 끈 값은 이 기기에 남는다
+        switch.click()
+        page.reload()
+        page.wait_for_selector(".settings-view .settings-section")
+        assert _system(page).get_by_role("switch", name="자동 업데이트").is_checked() is False
+        assert _system(page).get_by_role("button", name="업데이트 지금 확인").is_visible()
+    finally:
+        ctx.close()
+
+
+def test_auto_update_switch_with_a_waiting_version_toggles_the_toast(browser):
+    """새 버전이 기다리는 동안 끄면 업데이트 알림이 뜨고, 다시 켜면 알림이 사라지고 다음에 가려질 때 바꿔 달라고 한다."""
+    ctx, page = _settings_page(browser, _VISIBILITY_STUB, _SW_WAITING_STUB)
+    try:
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        assert page.locator("#sw-update-toast").count() == 0
+        switch = _system(page).get_by_role("switch", name="자동 업데이트")
+        switch.click()
+        page.wait_for_selector("#sw-update-toast", timeout=5_000)
+        _hide(page)
+        assert "SKIP_WAITING_IF_IDLE" not in _sent(page)     # 끈 동안에는 가려져도 바꾸지 않는다(GET_VERSION은 알림이 보낸 것)
+        _show(page)
+        switch.click()
+        page.wait_for_selector("#sw-update-toast", state="detached")
+        assert page.evaluate("() => localStorage.getItem('bible-auto-update')") is None
+        _hide(page)
+        assert [m for m in _sent(page) if m != "GET_VERSION"] == ["SKIP_WAITING_IF_IDLE"]
+    finally:
+        ctx.close()
+
+
+def test_auto_update_off_on_during_the_version_question_shows_no_toast(browser):
+    """끈 뒤 알림이 새 버전을 묻는 동안(답하지 않는 가짜 워커는 1.5초) 다시 켜면 알림을 띄우지 않는다."""
+    ctx, page = _settings_page(browser, _VISIBILITY_STUB, _SW_WAITING_STUB)
+    try:
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        switch = _system(page).get_by_role("switch", name="자동 업데이트")
+        switch.click()
+        switch.click()
+        page.wait_for_timeout(2_500)
+        assert page.locator("#sw-update-toast").count() == 0
+    finally:
+        ctx.close()
+
+
+def test_auto_update_desktop_popover_matches(browser):
+    """데스크톱의 설정 팝오버도 같다. 끄면 「지금 확인」이 보인다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE + _SW_NONE_STUB)
+    page = ctx.new_page()
+    try:
+        page.goto(BASE)
+        page.wait_for_selector("#search-input")
+        pop = open_settings(page)
+        system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
+        switch = system.get_by_role("switch", name="자동 업데이트")
+        assert switch.is_checked() is True
+        assert system.get_by_role("button", name="업데이트 지금 확인").count() == 0
+        switch.click()
+        assert system.get_by_role("button", name="업데이트 지금 확인").is_visible()
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("auto", ["on", "off"])
+def test_auto_update_rows_fit_320px(browser, auto):
+    """폭 320px에서 「자동 업데이트」 줄과 「업데이트」 줄이 넘치지 않는다. 큰 글자(24px)도 본다."""
+    ctx, page = _settings_page(browser, _SW_NONE_STUB, AUTO_OFF if auto == "off" else "", "localStorage.setItem('bible-font-size', '24');", width=320)
+    try:
+        row = page.locator(".settings-view .auto-update-row")
+        row.wait_for()
+        facts = page.evaluate("""() => {
+            const r = document.querySelector('.settings-view .auto-update-row');
+            const sw = r.querySelector('.switch').getBoundingClientRect();
+            const box = r.getBoundingClientRect();
+            return { page: document.documentElement.scrollWidth, row: r.scrollWidth - r.clientWidth, swRight: sw.right, rowRight: box.right };
+        }""")
+        assert facts["page"] <= 320, facts
+        assert facts["row"] <= 0, facts
+        assert facts["swRight"] <= facts["rowRight"] + 0.5, facts
+        if auto == "off":
+            assert _system(page).get_by_role("button", name="업데이트 지금 확인").is_visible()
     finally:
         ctx.close()

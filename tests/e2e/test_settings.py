@@ -59,7 +59,9 @@ def test_popover_has_labeled_sections_in_order(browser):
         appearance = pop.locator(".settings-section", has=page.locator("h2", has_text="모양"))
         assert appearance.get_by_role("button", name="글자 크게").count() == 1
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
-        assert system.get_by_role("button", name="업데이트 지금 확인").count() == 1
+        # 「자동 업데이트」가 켜져 있으면(기본값) 「업데이트」 줄은 숨는다(ADR-067 §3). 켜고 끄는 것은 test_auto_update.py가 본다
+        assert system.get_by_role("switch", name="자동 업데이트").is_checked() is True
+        assert system.get_by_role("button", name="업데이트 지금 확인").count() == 0
     finally:
         ctx.close()
 
@@ -562,10 +564,10 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
                         assert abs(f["width"] - info_w) < 0.2 and abs(f["height"] - info_h) < 0.2, (where, f["width"], f["height"])
                         assert f["iconOnLabelLine"], where
                         assert f["overText"] < 0.05, (where, f["overText"])
-                        # 오프라인 저장의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2). 화면 꺼짐 방지는 라벨 줄에
+                        # 오프라인 저장과 자동 업데이트의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2, ADR-067 §3). 화면 꺼짐 방지는 라벨 줄에
                         # 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
                         on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True,
-                                         "화면 꺼짐 방지 안내": None}.get(
+                                         "자동 업데이트 안내": True, "화면 꺼짐 방지 안내": None}.get(
                             f["name"], select_on_label_line)
                         assert on_label_line is None or f["controlOnLabelLine"] is on_label_line, where
                     else:

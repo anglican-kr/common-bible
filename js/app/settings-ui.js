@@ -40,6 +40,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadCiteShow, saveCiteShow,
     loadAudioShow, saveAudioShow,
     loadKeepAwakeMinutes, saveKeepAwakeMinutes,
+    loadAutoUpdate, saveAutoUpdate,
   } = window.appStorage;
 
   const $settingsAnchor = _$("settings-anchor");
@@ -794,6 +795,98 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     return [row, infoRow];
   }
 
+  // ── 자동 업데이트 (ADR-067 §3) ──
+  /**
+   * The manual check row: 「업데이트」 with 「지금 확인」. Reuses the update toast flow via window.checkForUpdates; the
+   * button itself just renders transient status text.
+   * @returns {HTMLDivElement}
+   */
+  function makeUpdateCheckRow() {
+    const updateRow = el("div", { className: "settings-row" });
+    updateRow.appendChild(el("span", { className: "settings-label" }, "업데이트"));
+    const updateBtn = el("button", {
+      className: "settings-action-btn",
+      type: "button",
+      "aria-label": "업데이트 지금 확인",
+    }, "지금 확인");
+    let updateBusy = false;
+    updateBtn.addEventListener("click", async () => {
+      if (updateBusy) return;
+      updateBusy = true;
+      updateBtn.disabled = true;
+      const restore = () => {
+        setTimeout(() => {
+          updateBusy = false;
+          updateBtn.disabled = false;
+          updateBtn.textContent = "지금 확인";
+        }, 2500);
+      };
+      updateBtn.textContent = "확인 중…";
+      try {
+        const result = await (window.checkForUpdates?.() ?? Promise.resolve({ ok: false, reason: "not-ready" }));
+        if (!result.ok) {
+          updateBtn.textContent = "오류";
+        } else if (result.status === "up-to-date") {
+          updateBtn.textContent = "최신 버전";
+        } else {
+          // "waiting" or "installing" — toast is (or will be) on screen.
+          updateBtn.textContent = "업데이트 발견";
+        }
+      } catch (_) {
+        updateBtn.textContent = "오류";
+      } finally {
+        restore();
+      }
+    });
+    updateRow.appendChild(updateBtn);
+    return updateRow;
+  }
+
+  /**
+   * The 「자동 업데이트」 switch row (built like 「오프라인 저장」), its ⓘ description, and the manual check row right
+   * below, shown only while the switch is off (ADR-067 §3, 사용자 결정 2026-12-03). The setting stays on this device.
+   * @returns {HTMLElement[]}
+   */
+  function makeAutoUpdateRows() {
+    const id = `settings-auto-update-${++_toggleIdSeq}`;
+    const row = el("div", { className: "settings-row auto-update-row" });
+
+    const labelWrap = el("span", { className: "settings-label" });
+    labelWrap.appendChild(el("label", { for: id }, "자동 업데이트"));
+    const infoBtn = makeInfoButton("자동 업데이트 안내");
+    labelWrap.appendChild(infoBtn);
+    row.appendChild(labelWrap);
+
+    const sw = el("span", { className: "switch" });
+    const input = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", role: "switch", className: "switch-input", id }));
+    input.checked = loadAutoUpdate();
+    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
+    track.appendChild(el("span", { className: "switch-thumb" }));
+    sw.append(input, track);
+    row.appendChild(sw);
+
+    const infoRow = makeInfoRow(infoBtn, "새 버전이 있으면 앱을 쓰지 않는 동안 자동으로 업데이트합니다. 끄면 새 버전이 있을 때 알려 줍니다.");
+    // A hidden row is neither focusable nor announced (`.settings-row[hidden]` is display: none).
+    const checkRow = makeUpdateCheckRow();
+    checkRow.hidden = input.checked;
+
+    input.addEventListener("change", () => {
+      saveAutoUpdate(input.checked);
+      checkRow.hidden = input.checked;
+      window.applyAutoUpdateSetting?.();
+    });
+    // role="switch" toggles on Enter as well as Space (same as makeToggleRow).
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.checked = !input.checked;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+
+    return [row, infoRow, checkRow];
+  }
+
   // ── 목록에서 고르는 설정: 세례명, 소속교회 (ADR-041 §5, §6, §7, §9) ──
   // 응답 없이 멈춘 요청(연결은 됐지만 답이 오지 않는 망)을 이 시간 뒤에 받지 못한 것으로 본다. 서비스 워커는 캐시에
   // 없으면 시간 제한 없이 네트워크로 요청한다.
@@ -1267,48 +1360,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         }
       }
 
+      // 「백업 & 동기화」와 「캐시」 사이(ADR-067 §3). 서비스 워커를 쓸 수 없는 브라우저에서는 두지 않는다.
       if (showUpdateCheck) {
-        // Manual SW update check (sits between 백업 & 동기화 and 캐시).
-        // Reuses the existing showUpdateToast flow via window.checkForUpdates;
-        // the button itself just renders transient status text.
-        const updateRow = el("div", { className: "settings-row" });
-        updateRow.appendChild(el("span", { className: "settings-label" }, "업데이트"));
-        const updateBtn = el("button", {
-          className: "settings-action-btn",
-          type: "button",
-          "aria-label": "업데이트 지금 확인",
-        }, "지금 확인");
-        let updateBusy = false;
-        updateBtn.addEventListener("click", async () => {
-          if (updateBusy) return;
-          updateBusy = true;
-          updateBtn.disabled = true;
-          const restore = () => {
-            setTimeout(() => {
-              updateBusy = false;
-              updateBtn.disabled = false;
-              updateBtn.textContent = "지금 확인";
-            }, 2500);
-          };
-          updateBtn.textContent = "확인 중…";
-          try {
-            const result = await (window.checkForUpdates?.() ?? Promise.resolve({ ok: false, reason: "not-ready" }));
-            if (!result.ok) {
-              updateBtn.textContent = "오류";
-            } else if (result.status === "up-to-date") {
-              updateBtn.textContent = "최신 버전";
-            } else {
-              // "waiting" or "installing" — toast is (or will be) on screen.
-              updateBtn.textContent = "업데이트 발견";
-            }
-          } catch (_) {
-            updateBtn.textContent = "오류";
-          } finally {
-            restore();
-          }
-        });
-        updateRow.appendChild(updateBtn);
-        systemSection.appendChild(updateRow);
+        for (const node of makeAutoUpdateRows()) systemSection.appendChild(node);
       }
 
       if (showCache) {

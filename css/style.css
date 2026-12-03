@@ -2595,8 +2595,10 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   color: var(--text-secondary);
 }
 
-/* 「오프라인 저장」 (ADR-045 §2): the caption and the progress bar go across the row below. */
-.offline-row {
+/* 「오프라인 저장」 (ADR-045 §2): the caption and the progress bar go across the row below. 「자동 업데이트」 (ADR-067 §3)
+   has no caption; the grid keeps its switch on the label line too, where the wrapping flex row would drop it below. */
+.offline-row,
+.auto-update-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -2605,7 +2607,8 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 }
 /* .settings-row > :last-child's margin-left: auto would push the caption or the bar to the right. */
 .offline-row > :last-child { margin-left: 0; }
-.offline-row .switch { justify-self: end; }
+.offline-row .switch,
+.auto-update-row .switch { justify-self: end; }
 .offline-caption {
   grid-column: 1 / -1;
   line-height: var(--leading-normal);
