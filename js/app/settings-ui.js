@@ -865,7 +865,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     sw.append(input, track);
     row.appendChild(sw);
 
-    const infoRow = makeInfoRow(infoBtn, "새 버전이 있으면 앱을 쓰지 않는 동안 자동으로 업데이트합니다. 끄면 새 버전이 있을 때 알려 줍니다.");
+    const infoRow = makeInfoRow(infoBtn, "앱을 쓰지 않는 동안 새 버전으로 업데이트합니다. 끄면 새 버전을 알려 줍니다.");
     // A hidden row is neither focusable nor announced (`.settings-row[hidden]` is display: none).
     const checkRow = makeUpdateCheckRow();
     checkRow.hidden = input.checked;

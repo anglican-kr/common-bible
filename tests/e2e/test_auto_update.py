@@ -274,7 +274,7 @@ def test_required_update_switches_regardless_of_the_setting(browser, auto):
 
 # ── 설정 「자동 업데이트」 (ADR-067 §3) ──
 
-INFO_TEXT = "새 버전이 있으면 앱을 쓰지 않는 동안 자동으로 업데이트합니다. 끄면 새 버전이 있을 때 알려 줍니다."
+INFO_TEXT = "앱을 쓰지 않는 동안 새 버전으로 업데이트합니다. 끄면 새 버전을 알려 줍니다."
 
 
 def _system(page):
