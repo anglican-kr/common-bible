@@ -297,6 +297,9 @@ function registerServiceWorker() {
     refreshing = true;
     // 보던 화면, 스크롤, 탭마다 마지막 화면을 다시 불러온 화면이 되살린다(ADR-067 §4). 요청한 때가 아니라 지금 적는다.
     // iOS는 가려진 화면을 멈춰 두었다가 사용자가 돌아온 뒤에 이 처리를 실행할 수 있다.
+    // 캘린더 목록은 스크롤 값이 아니라 주소로 자리를 잇는다(ADR-038 §2). 같은 주소를 다시 그리기 전과 같이 알려 목록이 맨 위 줄을 주소에
+    // 적게 한 뒤(calendar.js `savePosition`) 그 주소를 기억에 적는다. 알림의 단추로 바꿀 때와 돌아와 스크롤한 뒤 바뀔 때도 그 줄로 열린다.
+    window.dispatchEvent(new Event("route:before-redraw"));
     window.tabHistory?.saveForUpdate();
     window.location.reload();
   });

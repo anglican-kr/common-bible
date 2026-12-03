@@ -66,6 +66,7 @@ ADR-029/030으로 모바일 하단 탭(홈, 북마크, 설정과 따로 떨어�
 - **적기.** 다시 불러오기 직전에 `saveForUpdate()`가 지금 주소, 탭마다 마지막 경로, 화면마다 기억한 스크롤 위치를 `sessionStorage`의 `bible-update-restore`에 적는다. 스크롤 위치는 50개까지다. 다시 열 주소, 보이는 화면, 탭마다 마지막 경로의 위치는 늘 남기고, 나머지 자리는 가장 최근에 쓴 화면이 채운다. 최근에 쓴 차례가 되도록 `onRouteStart`와 `saveForUpdate()`가 기억을 고칠 때 지우고 다시 넣는다(`Map`은 있는 키를 고쳐도 차례가 그대로다).
 - **되살리기.** 다시 불러온 모듈이 한 번 읽고 지운 뒤 기억에 넣는다. 적은 주소와 지금 주소가 다르면 버린다. 스크롤은 첫 라우트가 그 주소를 다 그릴 때만 되살린다. 그 전에 다른 라우트가 시작하면(받는 동안 누른 링크) 되살리지 않는다. 링크로 간 곳이기 때문이다(§1). 라우트가 화면을 그리는 동안(링크를 누르고 받는 중) 바뀌었으면 그 주소의 스크롤을 적지도 되살리지도 않고, 탭 기억과 스크롤 기억만 잇는다.
 - 첫 라우트는 떠나는 화면이 없으므로 `onRouteStart`가 스크롤을 적지 않는다(되살릴 값을 0으로 덮지 않으려는 것이다).
+- 캘린더 목록은 스크롤 값이 아니라 주소(맨 위 줄의 날짜)로 자리를 잇는다(ADR-038 §2). 다시 불러오기 직전에 목록이 맨 위 줄을 주소에 적고(`route:before-redraw` 사건), 그 주소를 기억에 적는다.
 - 탭 경로와 스크롤 기억의 키는 앱 안의 주소만 받는다. 슬래시 둘로 시작하거나, 역슬래시나 제어 문자가 있는 주소는 버린다. 브라우저의 주소 해석기가 그런 주소를 다른 사이트로 읽어 `pushState`가 예외를 내고 그 탭이 움직이지 않게 되기 때문이다.
 
 ## 구현
@@ -74,7 +75,7 @@ ADR-029/030으로 모바일 하단 탭(홈, 북마크, 설정과 따로 떨어�
 - `js/app/views-routing.js`: `route()` 머리에서 `onRouteStart()`와 `_routeSeq` 발급, `finally`에서 번호가 같으면 `onRouteEnd()`. `popstate` 핸들러가 `requestRestore()` 뒤에 `route()`를 호출한다. search 분기는 `renderSearchResults` 전에 `recordPath(현재 /search URL)`(auto-nav로 낡지 않게). `route()`는 지금 `js/app/routing.js`에 있다(§4).
 - `js/app/tabbar.js`: 홈 탭 클릭 가로채기(축소를 펼치고, 다른 탭에서 왔으면 되살리고 `requestRestore`, 아니면 루트), 북마크와 설정 탭으로 바꿀 때 `requestRestore`(가로채지 않는다), `openSearch()`가 `requestRestore` 뒤에 `lastPath("search")`로 들어간다.
 - `index.html`·`sw.js`: 모듈 스크립트 등록과 SHELL 미리 넣기 목록에 추가.
-- §6(2026-12-03): `js/app/tab-history.js`의 `UPDATE_RESTORE` 블록(`packUpdateRestore`, `parseUpdateRestore`)과 `saveForUpdate`. `js/app.js`의 `controllerchange` 처리기가 다시 불러오기 전에 호출한다. 테스트: `tab-history.test.js`(블록), e2e `test_auto_update.py`.
+- §6(2026-12-03): `js/app/tab-history.js`의 `UPDATE_RESTORE` 블록(`packUpdateRestore`, `parseUpdateRestore`)과 `saveForUpdate`. `js/app.js`의 `controllerchange` 처리기가 `route:before-redraw`를 보낸 뒤 다시 불러오기 전에 호출한다. 테스트: `tab-history.test.js`(블록), e2e `test_auto_update.py`.
 - 테스트: `tests/unit/tab-history.test.js`(`tabOf` 분류 11 케이스, BEGIN/END TABOF 슬라이스. 캘린더 탭을 더해 지금은 12개). 스크롤 저장과 복원, 홈과 검색 복원의 연결은 DOM과 라우팅이라 e2e가 맡는다(ADR-013).
 - §5(2026-10-17): `js/app/routing.js`의 `_pendingFocusSpot`. 클릭 인터셉터가 `focusSpotOf`로 재고, `route()`가 시작할 때 꺼내 `finally`에서 `restoreFocusSpot`을 호출한다. 인터셉터는 페이지 안 링크(`inPageTargetId`, `IN_PAGE_LINK` 블록)를 먼저 가려 `focusInPageTarget`으로 보낸다. `js/app/helpers.js`의 두 함수가 위치, 대체, 「body일 때만」, 링을 맡는다. 뷰는 키만 단다.
   - `lectionary.js`: 날짜 이동, 전례독서 목록, 독서 카드, 세그먼트. 앞뒤 단추의 대체는 「오늘」.

@@ -304,6 +304,48 @@ def test_update_while_a_link_opens_does_not_restore_the_new_address(browser):
         ctx.close()
 
 
+_TOP_ROW_DATE = """() => {
+    const head = document.querySelector('.cal-week');
+    const t = getComputedStyle(document.querySelector('main#app')).transform;
+    const push = t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0;
+    const line = parseFloat(getComputedStyle(head).top) + push + head.getBoundingClientRect().height;
+    const row = [...document.querySelectorAll('li[data-date]')].find((li) => li.getBoundingClientRect().bottom > line + 8);
+    return row && row.dataset.date;
+}"""
+
+
+def test_update_reload_opens_the_calendar_list_at_its_top_row(browser):
+    """캘린더 목록은 자리를 스크롤 값이 아니라 주소(맨 위 줄의 날짜)로 잇는다. 스크롤한 뒤 주소에 적기 전에 새 버전으로 바뀌어도(알림의
+    단추, 돌아와 스크롤한 뒤) 다시 연 목록의 맨 위 줄은 그 줄이다(ADR-067 §4, ADR-038 §2)."""
+    ctx = _mobile(browser, _SW_NONE_STUB)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/calendar/list")
+        page.wait_for_selector("li[data-date]")
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        page.wait_for_timeout(500)
+        start = page.evaluate(_TOP_ROW_DATE)
+        # 스크롤이 멈추면 목록이 맨 위 줄을 주소에 적는다. 그 전에(같은 태스크 안에서) 새 버전으로 바뀐다
+        with page.expect_navigation():
+            before = page.evaluate(f"""() => {{
+                window.scrollBy({{ top: 4000, behavior: 'instant' }});
+                const top = ({_TOP_ROW_DATE})();
+                const path = location.pathname;
+                navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+                return {{ top, path }};
+            }}""")
+        top = before["top"]
+        assert top and top > start, (start, before)
+        assert before["path"] == "/calendar/list", before       # 주소에 아직 적지 않았다
+        page.wait_for_selector("li[data-date]")
+        page.wait_for_timeout(800)
+        assert _path(page) == f"/calendar/list/{top}"
+        assert page.evaluate(_TOP_ROW_DATE) == top
+        assert page.evaluate("() => window.tabHistory.lastPath('calendar')") == f"/calendar/list/{top}"
+    finally:
+        ctx.close()
+
+
 # ── 자동 업데이트 켬(기본값): 알림 없이 가려질 때 바꾼다 (ADR-067 §1, §2) ──
 
 def _hide(page):
