@@ -28,6 +28,7 @@
 //   - LARGE_LAYOUT_QUERY (the layout condition is written once in JS and only as two queries in CSS, ADR-050 §2)
 //   - versionFooter (the settings version line: app and data builds on every host, ADR-063 §1)
 //   - isDevHost (the dev hosts: the version line's commit link, the settings screen diagnostic, known-issues §93)
+//   - revealScrollLeft (where a tab row that scrolls sideways stops to show the chosen tab, ADR-068 §1)
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -1631,4 +1632,34 @@ test("versionFooter: the hosts that link the build's pre-release are sw.js's IS_
 test("isDevHost: sw.js의 IS_DEV 호스트만 dev다(설정의 화면 진단 단추, known-issues §93)", () => {
   for (const host of ["dev.anglican.kr", "localhost", "127.0.0.1"]) assert.equal(isDevHost(host), true, host);
   for (const host of ["bible.anglican.kr", "", "dev.anglican.kr.evil.example", "anglican.kr"]) assert.equal(isDevHost(host), false, host);
+});
+
+// ── revealScrollLeft (ADR-068 §1 「탭 줄이 화면보다 넓을 때」) ─────────────────────
+
+const { revealScrollLeft } = loadAppHelpers();
+// 폭 320px, 글자 24px의 네 탭(e2e test_office_compline.py에서 잰 값): 안쪽 여백 16px, 내용 368px, 가장 큰 scrollLeft 48.
+// 탭마다 [여백을 뺀 왼쪽, 여백을 더한 오른쪽]
+const ROW_TABS = { eucharist: [0, 135], morning: [103, 219], evening: [187, 303], compline: [271, 368] };
+const reveal = (start, key, view = 320, max = 48) => revealScrollLeft(start, ...ROW_TABS[key], view, max);
+
+test("revealScrollLeft: 다 보이는 탭은 줄을 옮기지 않는다", () => {
+  assert.equal(reveal(0, "eucharist"), 0);
+  assert.equal(reveal(0, "evening"), 0);
+  assert.equal(reveal(48, "morning"), 48);   // 밤기도에서 아침기도로(ADR-068 §2): 이미 보인다
+  assert.equal(reveal(20, "evening"), 20);   // 손으로 밀어 둔 자리
+});
+
+test("revealScrollLeft: 오른쪽에 가려진 탭은 그 끝(여백까지)이 줄의 오른쪽 끝에 오도록, 왼쪽에 가려진 탭은 그 처음이 왼쪽 끝에 오도록 가장 적게 옮긴다", () => {
+  assert.equal(reveal(0, "compline"), 48);
+  assert.equal(reveal(20, "compline"), 48);
+  assert.equal(reveal(48, "eucharist"), 0);
+  assert.equal(revealScrollLeft(60, 40, 100, 200, 300), 40);
+  assert.equal(revealScrollLeft(0, 250, 300, 200, 300), 100);
+});
+
+test("revealScrollLeft: 줄의 범위(0부터 max까지) 밖으로 옮기지 않고, 줄보다 넓은 탭은 처음을 보인다", () => {
+  assert.equal(revealScrollLeft(0, 300, 400, 200, 150), 150);   // 끝의 여백이 스크롤 범위에 들지 않는 엔진
+  assert.equal(revealScrollLeft(30, -16, 50, 200, 150), 0);
+  assert.equal(revealScrollLeft(0, 100, 400, 200, 500), 100);   // 탭이 줄보다 넓다
+  assert.equal(revealScrollLeft(0, 10, 50, 200, -1), 0);
 });

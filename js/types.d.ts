@@ -682,8 +682,8 @@ export interface LectionaryRoute {
   track: 1 | 2 | null;
   set: number | null;
   collect: number | null;
-  /** 탭(ADR-060 §1): `?office=morning`은 아침기도, `?office=evening`은 저녁기도다. 없거나 다른 값이면 감사성찬례(null)다. */
-  office?: "morning" | "evening" | null;
+  /** 탭(ADR-060 §1, ADR-068 §1): `?office=morning`은 아침기도, `?office=evening`은 저녁기도, `?office=compline`은 밤기도다. 없거나 다른 값이면 감사성찬례(null)다. */
+  office?: "morning" | "evening" | "compline" | null;
   /** 시각으로 고르는 탭(ADR-066 §2): `?office=auto`면 화면이 기기의 시각으로 탭을 고르고 주소를 그 탭의 주소로 고쳐 쓴다. 이때 `office`는 null이다. */
   byTime?: true;
   /** 예식문(ADR-059 §1): 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있으면 그 탭이 예식문 전체다. 없으면 독서만이라 칸이 없다. */
@@ -694,6 +694,8 @@ export interface LectionaryRoute {
   invitatory?: number;
   /** 「또는」이 있는 칸에서 고른 것(ADR-060 §1): `?gospel=2`처럼 칸의 이름이 키이고 값은 고른 차례(1부터)다. 아침기도나 저녁기도 탭의 주소에만 있다. */
   picks?: Partial<Record<OfficeReading["slot"], number>>;
+  /** 밤기도에서 고른 것(ADR-068 §3): `?psalm=2&lesson=4&collect=3&prayer=2`처럼 고른 차례(1부터)다. 밤기도 주소에만 있다. */
+  complinePicks?: RitePicks;
 }
 
 export type Route =
@@ -1008,11 +1010,18 @@ export interface RiteSong {
   replaces?: number[];
 }
 
+/** 밤기도에 인쇄된 고르는 것 하나(성서소구 하나, 본기도 하나). `n`은 인쇄된 번호이고 `items`는 그 글이다(ADR-068 §3). */
+export interface RiteOption {
+  type: "option";
+  n: number;
+  items: RiteLine[];
+}
+
 /** 예식문의 소제목 하나. `fill`은 그날의 것을 넣는 자리다(ADR-059 §3). */
 export interface RiteSection {
   title: string;
   fill?: "psalms" | "readings" | "canticles" | "collect";
-  items: Array<RiteLine | RiteSong>;
+  items: Array<RiteLine | RiteSong | RiteOption>;
 }
 
 /** 예식 하나(아침기도, 저녁기도 등). */
@@ -1056,18 +1065,28 @@ export interface RiteScheduleRow {
  * - `reading`: 몇째 독서인지와 그 칸. `announce`는 독서를 알리는 인쇄된 틀.
  * - `collect`: 오늘의 본기도가 들어갈 자리. `rubric`은 그 자리의 안내를 화면의 글(경어체, `RITE_RUBRIC_TEXT`)로 바꾼 것이다(그날의 본기도를 찾지
  *   못했을 때 보인다).
+ * - `numbers`: 밤기도 본기도 묶음의 번호 단추(`buildFixedRite`, ADR-068 §3). `count`개 가운데 `selected`(0부터)를 고르고, 뒤에 고른 기도가 온다.
+ *   `rubric`은 번호 단추를 놓는 안내 줄의 화면의 글이다.
+ * `section`의 `source`는 소제목 줄에 적는 인쇄된 출처(밤기도의 시므온송가)이고, `choice`와 `numbers`의 `param`은 고른 것을 적는 주소의 값,
+ * `name`은 스크린 리더에 들리는 묶음의 이름이다.
  */
 export type RiteBlock =
-  | { kind: "section"; title: string }
+  | { kind: "section"; title: string; source?: string | null }
   | { kind: "rubric"; text: string }
   | { kind: "line"; role: "leader" | "people" | null; mark: string | null; lines: string[]; continues: boolean }
   | { kind: "title"; text: string; source: string | null }
   | { kind: "song"; ref: { bookId: string; chapter: number; verseSpec: string }; label: string }
   | { kind: "verses"; verses: Array<{ n: number; lines: string[] }> }
-  | { kind: "choice"; titles: string[]; selected: number; refs: Array<{ bookId: string; chapter: number; verseSpec: string } | null> }
+  | { kind: "choice"; param: RitePickParam; name: string; titles: string[]; selected: number; refs: Array<{ bookId: string; chapter: number; verseSpec: string } | null> }
   | { kind: "psalms"; reading: OfficeReading; gloria: { role: "leader" | "people" | null; mark: string | null; lines: string[] } | null }
   | { kind: "reading"; n: number; reading: OfficeReading; announce: string | null }
-  | { kind: "collect"; rubric: string | null };
+  | { kind: "collect"; rubric: string | null }
+  | { kind: "numbers"; param: "collect" | "prayer"; name: string; count: number; selected: number; rubric: string | null };
+
+/** 예식문에서 고른 것을 적는 주소의 값. 아침기도의 초대 시편과 밤기도의 넷이다(ADR-059 §3, ADR-068 §3). */
+export type RitePickParam = "invitatory" | "psalm" | "lesson" | "collect" | "prayer";
+/** 밤기도에서 고른 것(주소의 값처럼 1부터). 없거나 범위 밖이면 첫째다(ADR-068 §3). */
+export type RitePicks = Partial<Record<"psalm" | "lesson" | "collect" | "prayer", number>>;
 
 /** 본기도 하나 — 같은 전례일의 자유선택 대체안이 `collect_no` 로 갈린다. 송영은 코드만(ADR-036 §3). */
 export interface CollectOption {
@@ -1175,6 +1194,18 @@ export interface AppHelpers {
    * 전례독서를 열 때의 느린 움직임이다(ADR-066 §4). 움직임을 돌려주고, 움직이지 않으면 null.
    */
   slideTabUnderline: (tab: Element | null | undefined, from: TabUnderlineSpot | null, opening?: boolean) => Animation | null;
+  /**
+   * 탭이 줄의 스크롤된 내용에서 `left`부터 `right`까지(줄의 안쪽 여백을 더한 자리)일 때 그 탭이 다 보이는 `scrollLeft`. `start`에서 가장 적게
+   * 옮긴다. `view`는 줄의 보이는 폭, `max`는 가장 큰 `scrollLeft`다(ADR-068 §1).
+   */
+  revealScrollLeft: (start: number, left: number, right: number, view: number, max: number) => number;
+  /**
+   * 옆으로 밀리는 탭 줄에서 `tab`이 다 보이게 줄을 옮긴다. `from`은 시작할 `scrollLeft`(null이면 지금 자리). `slide`(같은 변화의
+   * `slideTabUnderline` 움직임)를 주면 그 지연, 길이, 가속으로 함께 옮겨 가고 함께 멈춘다. 없거나 움직임 줄이기 설정이면 바로 옮긴다. 줄이 넘치지
+   * 않으면 아무 일도 없다(ADR-068 §1). `asLoaded`면 지금 자리에서가 아니라 새로 그린 줄(`scrollLeft` 0)에서 가장 적게 옮긴 자리, 곧 그 탭의 주소를
+   * 직접 연 화면의 자리에서 끝난다(시각으로 연 화면, ADR-068 §2).
+   */
+  revealTopTab: (row: HTMLElement, tab: Element | null, o?: { from?: number | null, slide?: Animation | null, asLoaded?: boolean }) => void;
   /** 상단 바(`#sticky-group`)의 아래쪽 — 화면 위에서 잰 px. 그 위는 상단 바가 가린다. 호출할 때마다 잰다. */
   barBottom: () => number;
   /** iOS가 보이는 영역을 내린 동안 상단 바를 내린 길이(`--vv-shift`, px). 어긋나지 않았으면 0이다(known-issues §88). `barBottom()`에 들어 있다. */

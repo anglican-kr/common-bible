@@ -38,6 +38,8 @@
 /** @typedef {import("../types.js").OfficeReading} OfficeReading */
 /** @typedef {OfficeReading | NonNullable<OfficeReading["or"]>[number]} OfficePiece  성무일과 칸의 앞의 것이나 「또는」 뒤의 것 */
 /** @typedef {import("../types.js").RiteBlock} RiteBlock */
+/** @typedef {import("../types.js").RitePickParam} RitePickParam */
+/** @typedef {import("../types.js").RitePicks} RitePicks */
 
 import { loadChapter, loadBooks, getBooksCache } from "./data-fetch.js";
 import {
@@ -51,12 +53,12 @@ import {
   preloadCalendar, preloadLectionary, resolveDate, findReadings, findCollects, findHalfVerse, findDedications, findFoundings, findSaintFeasts, fastOf, isEmber,
   optionalDestOf, knownSlugIds, findReadingDay, headerColors,
 } from "./liturgical-engine.js";
-import { preloadOffice, findOffice, preloadRite, findRite, riteAnnounce } from "./office-engine.js";
+import { preloadOffice, findOffice, preloadRite, findRite, findCompline, riteAnnounce } from "./office-engine.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
   LARGE_LAYOUT_QUERY, isLargeLayout, datePickerTrigger, calendarDropTrigger, chapterTitle, holdResponsoryMarks,
-  tabUnderlineSpot, slideTabUnderline,
+  tabUnderlineSpot, slideTabUnderline, revealTopTab,
 } = window.appHelpers;
 const {
   loadLectionaryTrack, saveLectionaryTrack, loadLectionaryCardsFolded, saveLectionaryCardsFolded, loadLectionaryAltShow, loadParish, loadBaptismalSaint,
@@ -81,13 +83,22 @@ let committedRite = false;
  */
 let topOnNextDraw = null;
 /**
+ * 설정을 바꿔 이 화면을 다시 그리는 라우트의 순번과 그때 보던 스크롤(settings-ui.js `redrawThenAnnounce`). 라우터는 그리기 전에 「불러오는 중」을
+ * 그려 페이지가 짧아지므로 스크롤이 맨 위로 간다. 맨 위부터 그리지 않는 그리기(`startsFromTop`)는 이 자리로 돌아간다. 순번이 다르면(다른 화면으로
+ * 갔거나 그리지 못했으면) 쓰지 않는다.
+ * @type {{ y: number, seq: number | null } | null}
+ */
+let placeOnNextDraw = null;
+// Fired just before route() starts the redraw, so routeSeq() + 1 is the number of the route that draws it
+window.addEventListener("settings:before-redraw", () => {
+  const seq = window.routeSeq?.();
+  placeOnNextDraw = { y: window.scrollY, seq: seq === undefined ? null : seq + 1 };
+});
+/**
  * 시각으로 고른 화면을 처음 그릴 때 밑줄이 출발하는 탭, 곧 앞 시간대의 탭(ADR-066 §4). 라우트를 시작할 때 정하고 탭 줄을 그리면 비운다(`commitTabs`).
  * @type {LectionaryTabKey | null}
  */
 let openingFrom = null;
-// 앞 시간대(ADR-066 §4). 아침기도의 앞은 전날 밤의 저녁기도다
-/** @type {Record<LectionaryTabKey, LectionaryTabKey>} */
-const HOUR_BEFORE = { morning: "evening", eucharist: "morning", evening: "eucharist" };
 // 시작 화면이 사라지기를 기다리는 가장 긴 시간(ms). 사라지는 움직임은 2초이고 글꼴을 받은 뒤에 시작한다(settings-ui.js)
 const LAUNCH_WAIT_MS = 4000;
 // 이름은 views.js에 있다 — 이 모듈을 받지 못했을 때 라우터가 같은 제목으로 실패 화면을 그린다.
@@ -100,7 +111,7 @@ const OFFICE_LOAD_FAILURE = "성무일과 독서를 불러오지 못했습니다
 
 /** parsePath가 /lectionary에서 내는 서술자(routing.js PARSE_PATH — 정의는 types.d.ts `Route`). @typedef {import("../types.js").LectionaryRoute} LectionaryRoute */
 /** URL 쿼리에서 온 상태 — 넷 다 없을 수 있다. @typedef {{ obs: string | null, track: 1 | 2 | null, set: number | null, collect: number | null }} LectionaryQuery */
-/** 전례독서 화면의 탭(ADR-060 §1). @typedef {"eucharist" | "morning" | "evening"} LectionaryTabKey */
+/** 전례독서 화면의 탭(ADR-060 §1, ADR-068 §1). @typedef {"eucharist" | "morning" | "evening" | "compline"} LectionaryTabKey */
 /** 아침기도와 저녁기도 탭의 형식(ADR-059 §1). @typedef {import("../types.js").OfficeForm} OfficeForm */
 /** 탭 줄의 탭 하나. 탭은 링크라 방문 기록에 남고 뒤로 가기가 앞의 탭으로 돌아간다. @typedef {{ key: LectionaryTabKey, name: string, href: string, active: boolean }} LectionaryTab */
 /** 날짜 이동 줄이 읽는 것. 감사성찬례 탭의 모델과 성무일과 탭의 모델이 모두 이 칸을 갖는다. @typedef {{ date: string, hrefs: { prev: string | null, next: string | null, today: string } }} DateNavModel */
@@ -109,7 +120,7 @@ const OFFICE_LOAD_FAILURE = "성무일과 독서를 불러오지 못했습니다
  * 해가 정해져 있을 때만 있다. `eveName`은 저녁이 전일이나 전야의 줄일 때 그 이름이다. `loaded`가 거짓이면 성무일과 독서 표를 받지 못한 것이다.
  * `rite`는 예식문 전체로 보는가이고(주소의 `rite=1`, ADR-059 §1), 날짜 이동과 「오늘」이 그 형식을 이어 간다.
  * @typedef {{
- *   date: string, tab: "morning" | "evening", dayName: string,
+ *   date: string, tab: "morning" | "evening" | "compline", dayName: string,
  *   colors: string[], colorAlt: string[], ownColor: boolean, colorsOr: boolean,
  *   cycle: string | null, eveName: string | null, loaded: boolean, readings: OfficeReading[], rite: boolean,
  *   hrefs: { prev: string | null, next: string | null, today: string },
@@ -169,16 +180,19 @@ const BRACKET_NOTE = "괄호 선택 구절 포함";
 // 연중 주일 트랙의 이름 — 앞쪽은 구약 연속 독서, 뒤쪽은 복음 주제에 따른 독서다(2024 책자 일러두기, 기도서 471쪽, 사용자 결정 2026-11-05).
 /** @type {Record<1 | 2, string>} */
 const TRACK_NAME = { 1: "연속 독서", 2: "복음 주제" };
-// 전례독서 화면의 세 탭(ADR-060 §1). 주소의 `?office=` 값이 아침기도와 저녁기도의 키이고, 감사성찬례는 그 값이 없다. 캘린더 목록의 줄도 같은 이름을 쓴다.
+// 전례독서 화면의 탭(ADR-060 §1, ADR-068 §1). 주소의 `?office=` 값이 아침기도, 저녁기도, 밤기도의 키이고, 감사성찬례는 그 값이 없다. 캘린더 목록의
+// 줄도 같은 이름을 쓴다(밤기도는 적지 않는다. ADR-068 §4).
 const EUCHARIST_NAME = "감사성찬례";
-/** @type {Record<"morning" | "evening", string>} */
-const OFFICE_NAME = { morning: "아침기도", evening: "저녁기도" };
+/** @type {Record<"morning" | "evening" | "compline", string>} */
+const OFFICE_NAME = { morning: "아침기도", evening: "저녁기도", compline: "밤기도" };
 // 성무일과 탭의 독서 이름. 기도서 508쪽 「1독서 구약, 2독서 서신, 그리고 복음」을 따른다(ADR-057 §2). 예식문의 자리(1독서, 2독서)는 아침기도와
 // 저녁기도가 달라(ADR-056 §3) 여기에 쓰지 않는다.
 /** @type {Record<string, string>} */
 const OFFICE_SLOT_LABEL = { psalm: "성시", first: "구약", second: "서신", gospel: "복음" };
 // 「또는」이 있는 칸에서 고른 것을 적는 주소의 이름(ADR-060 §1). 칸의 이름과 같고, 이 차례로 적는다(routing.js `parsePath`가 읽는다)
 const OFFICE_PICK_SLOTS = /** @type {const} */ (["psalm", "first", "second", "gospel"]);
+// 밤기도에서 고른 것을 적는 주소의 이름(ADR-068 §3). 이 차례로 적는다(routing.js `parsePath`가 읽는다)
+const COMPLINE_PICK_PARAMS = /** @type {const} */ (["psalm", "lesson", "collect", "prayer"]);
 /** @typedef {{ of: Partial<Record<OfficeReading["slot"], number>>, href: (slot: OfficeReading["slot"], k: number) => string }} OfficePicks
  *  「또는」이 있는 칸에서 고른 것(칸마다 0부터의 차례)과 칩의 주소 */
 /** @type {OfficePicks} */
@@ -189,11 +203,26 @@ const NO_PICKS = { of: {}, href: () => "" };
 const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
 
 /**
- * 시각으로 고르는 탭(ADR-066 §1). 0시부터 아침기도, 10시부터 감사성찬례(null), 17시부터 저녁기도다.
- * @param {number} hour  기기 시각의 시(0-23) @returns {"morning" | "evening" | null}
+ * 시각으로 고르는 탭(ADR-066 §1). 0시부터 아침기도, 10시부터 감사성찬례(null), 17시부터 저녁기도다. 설정이 예식문 전체이면 21시부터
+ * 밤기도다(ADR-068 §2).
+ * @param {number} hour  기기 시각의 시(0-23) @param {boolean} [rite]  설정 「성무일과」가 예식문 전체인가
+ * @returns {"morning" | "evening" | "compline" | null}
  */
-function officeTabAt(hour) {
-  return hour < 10 ? "morning" : hour < 17 ? null : "evening";
+function officeTabAt(hour, rite = false) {
+  return hour < 10 ? "morning" : hour < 17 ? null : rite && hour >= 21 ? "compline" : "evening";
+}
+
+/**
+ * 앞 시간대의 탭(ADR-066 §4). 시각으로 고른 화면을 열 때 밑줄이 여기서 온다. 밤기도는 저녁기도에서 온다. 아침기도의 앞은 전날 밤이라, 탭 줄에
+ * 밤기도가 있으면 밤기도이고 없으면 저녁기도다(ADR-068 §2).
+ * @param {LectionaryTabKey} tab @param {boolean} hasCompline  탭 줄에 밤기도가 있는가
+ * @returns {LectionaryTabKey}
+ */
+function hourBefore(tab, hasCompline) {
+  if (tab === "compline") return "evening";
+  if (tab === "evening") return "eucharist";
+  if (tab === "eucharist") return "morning";
+  return hasCompline ? "compline" : "evening";
 }
 // 생략할 수 있는 시편과 절의 안내. 기도서 표의 `[ ]`와 `( )`다(ADR-042 §3). 기도서가 뜻을 적지 않아, 표가 따온 미국 성공회 1979년 기도서를 따라
 // 「생략할 수 있는」 것으로 보이고 본문은 모두 싣는다(935쪽 "to indicate Psalms and verses of Psalms which may be omitted", 사용자 결정 2026-11-29).
@@ -971,8 +1000,8 @@ function endingCodeOf(/** @type {CollectOption | null | undefined} */ last) {
  * (캘린더의 이전 · 다음 달과 같다). 범위 끝에서 누르면 「계산할 수 없는 날짜」 화면이었고, 다시 그린 뒤 포커스를 돌려줄
  * 같은 단추도 「오늘」도 없었다.
  * 아침기도와 저녁기도 탭에서는 옮겨도 같은 탭이다(ADR-060 §1).
- * 예식문으로 보고 있었으면 예식문으로, 요일별 송가로 보고 있었으면 요일별 송가로 간다(ADR-059 §1).
- * @param {string} date @param {number} n @param {"morning" | "evening" | null} [office] @param {OfficeForm} [form]
+ * 예식문으로 보고 있었으면 예식문으로, 요일별 송가로 보고 있었으면 요일별 송가로 간다(ADR-059 §1). 밤기도는 밤기도로 간다(ADR-068 §1).
+ * @param {string} date @param {number} n @param {"morning" | "evening" | "compline" | null} [office] @param {OfficeForm} [form]
  * @returns {string | null}
  */
 function stepHref(date, n, office = null, form = "readings") {
@@ -981,28 +1010,32 @@ function stepHref(date, n, office = null, form = "readings") {
 }
 
 /**
- * 아침기도나 저녁기도 탭의 쿼리(ADR-060 §1, ADR-059 §1). 예식문은 `rite=1`, 요일별 송가는 거기에 `canticles=1`이다. 감사성찬례 탭(null)은 빈
- * 문자열이다.
- * @param {"morning" | "evening" | null} office @param {OfficeForm} [form] @returns {string}
+ * 성무일과 탭의 쿼리(ADR-060 §1, ADR-059 §1). 예식문은 `rite=1`, 요일별 송가는 거기에 `canticles=1`이다. 밤기도는 늘 예식문이라 형식을 적지
+ * 않는다(ADR-068 §1). 감사성찬례 탭(null)은 빈 문자열이다.
+ * @param {"morning" | "evening" | "compline" | null} office @param {OfficeForm} [form] @returns {string}
  */
 function officeQuery(office, form = "readings") {
+  if (office === "compline") return "?office=compline";
   return office ? `?office=${office}${form === "readings" ? "" : "&rite=1"}${form === "weekly" ? "&canticles=1" : ""}` : "";
 }
 
 /**
- * 세 탭의 링크(ADR-060 §1). `path`는 그날의 전례독서 주소이고 오늘은 날짜 없이 `/lectionary`다. 감사성찬례는 그 주소 그대로라 이미 공유된 주소가
+ * 탭의 링크(ADR-060 §1). `path`는 그날의 전례독서 주소이고 오늘은 날짜 없이 `/lectionary`다. 감사성찬례는 그 주소 그대로라 이미 공유된 주소가
  * 감사성찬례를 연다. 탭을 바꾸면 감사성찬례 탭에서 고른 전례일과 독서 세트는 주소에 남기지 않고, 뒤로 가기가 그 화면으로 돌아간다.
  * 고른 탭은 `here`(이 화면의 주소, 고른 전례일과 독서 세트가 든 쿼리까지)로 가서, 다시 눌러도 고른 것이 그대로다.
- * 아침기도와 저녁기도 탭은 `form`의 형식으로 연다(ADR-059 §1). 감사성찬례 탭에서는 설정의 형식이고, 성무일과 탭에서는 보던 형식이다.
- * @param {string} path @param {"morning" | "evening" | null} active @param {string | null} [here]  없으면 고른 탭의 기본 주소다
- * @param {OfficeForm} [form]
+ * 아침기도와 저녁기도 탭은 `form`의 형식으로 연다(ADR-059 §1). 감사성찬례 탭과 밤기도 탭에서는 설정의 형식이고, 아침기도와 저녁기도 탭에서는
+ * 보던 형식이다. `compline`이면 넷째 탭으로 밤기도를 둔다(ADR-068 §1).
+ * @param {string} path @param {"morning" | "evening" | "compline" | null} active @param {string | null} [here]  없으면 고른 탭의 기본 주소다
+ * @param {OfficeForm} [form] @param {boolean} [compline]  밤기도 탭을 보이는가
  * @returns {LectionaryTab[]}
  */
-function lectionaryTabs(path, active, here = null, form = "readings") {
+function lectionaryTabs(path, active, here = null, form = "readings", compline = false) {
   const chosen = here ?? `${path}${officeQuery(active, form)}`;
+  /** @type {Array<"morning" | "evening" | "compline">} */
+  const offices = compline ? ["morning", "evening", "compline"] : ["morning", "evening"];
   return [
     { key: "eucharist", name: EUCHARIST_NAME, href: active === null ? chosen : path, active: active === null },
-    ...(/** @type {const} */ (["morning", "evening"])).map((key) => ({
+    ...offices.map((key) => ({
       key, name: OFFICE_NAME[key], href: active === key ? chosen : `${path}${officeQuery(key, form)}`, active: active === key,
     })),
   ];
@@ -1013,24 +1046,26 @@ function lectionaryTabs(path, active, here = null, form = "readings") {
  * 그날의 기본 독서의 것이다(`day`). 해는 그 기도에 쓴 줄의 해이고, 해가 정해지지 않은 줄(주요축일, 12월 26-28일, 부활주일, 전일과 전야)에는 없다.
  * 아침과 저녁이 탭으로 나뉘어, 아침은 해 1의 줄이고 저녁은 성탄 전일인 12월 24일도 탭마다 제 줄의 해를 보인다. 저녁이 전일이나 전야의 줄이면 그
  * 이름을 적는다. 그날의 줄과 다른 독서가 나오는 까닭을 알리려는 것이다. 날짜 이동과 「오늘」은 같은 탭으로 간다.
+ * 밤기도(ADR-068 §1)는 독서 표를 쓰지 않아 머리가 그날의 이름과 전례색뿐이고(해와 전야의 이름이 없다), 표를 받지 못했어도 실패가 아니다. 늘 예식문이다.
  * @param {LectionaryModel} day  그날의 기본 독서의 모델(전례일도 독서 세트도 고르지 않은 것)
- * @param {"morning" | "evening"} tab
+ * @param {"morning" | "evening" | "compline"} tab
  * @param {OfficeDay | null} office  그날의 아침기도와 저녁기도. 성무일과 독서 표를 받지 못했으면 null
  * @param {boolean} loaded  성무일과 독서 표를 받았는가
  * @param {OfficeForm} [form]  보이는 형식(ADR-059 §1). 독서만이 아니면 예식문이다
  * @returns {OfficeTabModel}
  */
 function buildOfficeTabModel(day, tab, office, loaded, form = "readings") {
-  const prayer = office ? office[tab] : null;
+  const compline = tab === "compline";
+  const prayer = office && tab !== "compline" ? office[tab] : null;
   const row = prayer ? prayer.row : null;
   return {
     date: day.date, tab, dayName: day.dayName,
     colors: day.colors, colorAlt: day.colorAlt, ownColor: day.ownColor, colorsOr: day.colorsOr,
     cycle: row && row.cycle ? OFFICE_CYCLE_LABEL[row.cycle] : null,
     eveName: row && row.eve ? row.title : null,
-    loaded,
+    loaded: compline || loaded,
     readings: prayer ? prayer.readings : [],
-    rite: form !== "readings",
+    rite: compline || form !== "readings",
     hrefs: { prev: stepHref(day.date, -1, tab, form), next: stepHref(day.date, 1, tab, form), today: `/lectionary${officeQuery(tab, form)}` },
   };
 }
@@ -1740,10 +1775,12 @@ function buildColorMark(/** @type {string} */ color, /** @type {boolean} */ alt)
  * (style.css `.top-tab`. 성서 목록의 구분 탭과 같은 모양이다, ADR-024 §1). `lect-tabs`와 `lect-tab`은 이 줄을 찾는 이름이다(`markTab`, e2e).
  * 다시 그린 뒤 포커스는 누른 탭으로 돌아온다(`data-focus-key`, 라우터). 밑줄은 앞 탭 줄에서 잰 자리(`underlineFrom`)에서 미끄러진다.
  * 누른 탭으로 미끄러지는 중이면(`markTab`) 그 움직임을 이어 간다(helpers.js `slideTabUnderline`, ADR-024 §1).
+ * 탭 줄이 화면보다 넓으면 앞 줄이 밀려 있던 자리에서 시작해, 밑줄과 함께 고른 탭이 보이는 자리로 옮겨 간다(helpers.js `revealTopTab`, ADR-068 §1).
  * @param {LectionaryTab[]} tabs
  * @param {import("../types.js").TabUnderlineSpot | null} underlineFrom  `commitLiturgicalTitle`이 탭 줄을 비우기 전에 잰 밑줄의 자리
+ * @param {number} rowScroll  같은 때에 잰 앞 탭 줄의 `scrollLeft`
  */
-function commitTabs(tabs, underlineFrom) {
+function commitTabs(tabs, underlineFrom, rowScroll) {
   const nav = el("nav", { className: "top-tabs lect-tabs", "aria-label": "전례" });
   /** @type {HTMLElement | null} */
   let active = null;
@@ -1758,10 +1795,19 @@ function commitTabs(tabs, underlineFrom) {
   clearNode($tabs);
   $tabs.appendChild(nav);
   // 시각으로 고른 화면을 처음 그리면 밑줄이 앞 시간대의 탭에서 온다(ADR-066 §4)
-  const hourBefore = !underlineFrom && openingFrom ? nav.querySelector(`.lect-tab[data-focus-key="tab:${openingFrom}"]`) : null;
+  const previousHour = !underlineFrom && openingFrom ? nav.querySelector(`.lect-tab[data-focus-key="tab:${openingFrom}"]`) : null;
   openingFrom = null;
-  if (hourBefore) slideOpening(active, tabUnderlineSpot(nav, hourBefore));
-  else slideTabUnderline(active, underlineFrom);
+  if (previousHour) {
+    // 탭 줄은 왼쪽 끝에서 시작한다. 앞 시간대의 탭이 가려져 있으면(아침기도를 여는 밤기도) 그 탭이 보이는 자리에서 시작한다(ADR-068 §2).
+    // 밑줄의 출발점은 그 자리에서 잰다
+    revealTopTab(nav, previousHour, { from: 0 });
+    slideOpening(active, tabUnderlineSpot(nav, previousHour));
+  } else {
+    // 다시 그린 줄은 앞 줄이 밀려 있던 자리에서 시작한다. 날짜를 옮길 때 왼쪽 끝으로 돌아갔다 오지 않는다. 밑줄의 출발점(`underlineFrom`)도
+    // 그 자리에서 잰 것이다
+    nav.scrollLeft = rowScroll;
+    revealTopTab(nav, active, { slide: slideTabUnderline(active, underlineFrom) });
+  }
 }
 
 /**
@@ -1772,6 +1818,9 @@ function commitTabs(tabs, underlineFrom) {
  */
 function slideOpening(tab, from) {
   const anim = slideTabUnderline(tab, from, true);
+  // 탭 줄이 화면보다 넓으면 밑줄과 함께 옮겨 가고, 시작 화면 아래에서는 밑줄과 함께 멈춰 있다(ADR-068 §1). 움직임의 진행을 밑줄에서 읽는다.
+  // 끝나는 자리는 그 탭의 주소를 직접 연 화면과 같다. 자정 뒤에 열면 밤기도가 보이는 자리에서 아침기도 쪽으로 옮겨 간다(ADR-068 §2)
+  if (tab?.parentElement) revealTopTab(tab.parentElement, tab, { slide: anim, asLoaded: true });
   const launch = document.getElementById("launch-screen");
   if (!anim || !launch) return;
   anim.pause();
@@ -1803,7 +1852,10 @@ function markTab(key) {
       pressed = a;
     } else a.removeAttribute("aria-current");
   }
-  slideTabUnderline(pressed, from);
+  // 탭 줄이 화면보다 넓으면 밑줄이 미끄러지는 동안 함께 옮겨 가 누른 탭을 보인다(ADR-068 §1)
+  const slide = slideTabUnderline(pressed, from);
+  const row = $tabs.querySelector(".lect-tabs");
+  if (row instanceof HTMLElement) revealTopTab(row, pressed, { slide });
 }
 
 /**
@@ -2685,6 +2737,19 @@ function startsFromTop(date, tab, rite = false) {
 }
 
 /**
+ * 그린 뒤의 스크롤. 맨 위부터 그리면 0이고, 설정을 바꿔 다시 그린 것이면 보던 자리다(`placeOnNextDraw`). 설정을 바꿔도 본문이 통째로 바뀌는
+ * 그리기(형식을 바꾼 아침기도와 저녁기도 탭, ADR-059 §1)는 맨 위부터다. 요일별 송가만 바꾼 예식문과 탭 줄만 바뀐 밤기도와 감사성찬례 탭(ADR-068
+ * §1)은 보던 자리다. 그 밖에는 null이라 스크롤을 건드리지 않는다.
+ * @param {boolean} fromTop  `startsFromTop`의 판단 @returns {number | null}
+ */
+function scrollAfterDraw(fromTop) {
+  const place = placeOnNextDraw;
+  placeOnNextDraw = null;
+  if (fromTop) return 0;
+  return place && (place.seq === null || place.seq === window.routeSeq?.()) ? place.y : null;
+}
+
+/**
  * 예식문의 인쇄된 단락 하나(ADR-059 §5). 인쇄된 기호는 앞에 그대로 보이고 스크린 리더에는 숨기며, 대신 누구의 말인지를 읽힌다. 앞 단락과
  * 같은 사람이 잇는 연은 기호도 말하는 사람도 다시 적지 않는다. 행은 인쇄된 대로 나눈다.
  * @param {Extract<RiteBlock, { kind: "line" }>} b
@@ -2733,7 +2798,7 @@ function officeBookName(piece, chapters) {
 
 /**
  * 예식문의 본문을 읽으려고 받을 장들(ADR-059 §3): 오늘의 시편과 독서(「또는」 뒤의 칸까지), 전례시편이나 송가에서 읽는 시편과 송가.
- * 초대 시편 칩의 고르지 않은 시편도 받아, 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다.
+ * 초대 시편과 밤기도 시편 칩의 고르지 않은 시편도 받아, 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다(ADR-068 §3).
  * @param {RiteBlock[]} blocks @returns {ReadingSlot[]}
  */
 function riteSlots(blocks) {
@@ -2754,19 +2819,42 @@ function riteSlots(blocks) {
 }
 
 /**
+ * 밤기도 본기도 묶음의 번호 단추(ADR-068 §3). 오늘의 본기도 대체안 번호(`buildCollectNumbers`)와 같은 부품이고, 안내 줄에 놓여 색이 안내와 같다
+ * (`.rite-nums`). 보이는 글자는 번호이고 접근 가능한 이름은 묶음의 이름을 붙인 「본기도 1」, 「이어지는 기도 1」이라, 보이는 글자가 이름 안에 있다
+ * (WCAG 2.5.3).
+ * @param {Extract<RiteBlock, { kind: "numbers" }>} b @param {(param: RitePickParam, k: number) => string} pickHref
+ */
+function buildRiteNumbers(b, pickHref) {
+  const nav = el("nav", { className: "lect-collect-nums rite-nums", "aria-label": b.name });
+  for (let k = 0; k < b.count; k++) {
+    const active = k === b.selected;
+    const a = el("a", {
+      className: active ? "lect-collect-num active" : "lect-collect-num",
+      href: pickHref(b.param, k),
+      "aria-label": `${b.name} ${k + 1}`,
+      "data-focus-key": `${b.param}:${k + 1}`,
+    });
+    if (active) a.setAttribute("aria-current", "page");
+    a.appendChild(el("span", { className: "lect-collect-num-mark" }, String(k + 1)));
+    nav.appendChild(a);
+  }
+  return nav;
+}
+
+/**
  * 예식문 전체(ADR-059 §3, §5). 조각(`buildRite`)을 차례대로 그린다. 소제목마다 구역 하나이고, 시편과 독서와 송가의 본문은 독서 탭과 같은 방식으로
  * 그린다(`buildReadingSection`의 `bare`). 오늘의 시편과 성서독서는 소제목 줄에 그날의 장절을, 독서 후 송가는 송가의 이름과 출처를 적는다(`riteHeadRef`,
  * 소제목 바로 뒤의 `title`). 오늘의 시편은 한 편마다 영광송을 붙이고, 독서마다 그 앞에 독서를 알리는 말을 둔다. 본기도는 감사성찬례 탭과 같은
  * 부품이고(`buildCollects`), 찾지 못하면 안내를 보인다.
- * 고르는 시편의 칩(`choice`)과 「또는」이 있는 칸의 칩(`picks`, 그 칸의 소제목 줄에는 장절이 없다)은 감사성찬례 탭의 독서 목록을 접었을 때 남는
- * 이름 칩과 같은 부품이다(`buildChoiceNav`, ADR-059 §3).
+ * 고르는 시편이나 성서소구의 칩(`choice`)과 「또는」이 있는 칸의 칩(`picks`, 그 칸의 소제목 줄에는 장절이 없다)은 감사성찬례 탭의 독서 목록을 접었을
+ * 때 남는 이름 칩과 같은 부품이다(`buildChoiceNav`, ADR-059 §3). 밤기도 본기도 묶음의 번호 단추(`numbers`)는 안내 줄의 오른쪽 끝에 둔다(ADR-068 §3).
  * @param {RiteBlock[]} blocks @param {Map<string, BibleChapter | null>} chapters
  * @param {LectionaryModel | null} collects  본기도를 찾은 모델. 대체안 번호의 주소는 이 탭의 주소다
- * @param {(k: number) => string} choiceHref  칩의 주소(`k`는 0부터)
+ * @param {(param: RitePickParam, k: number) => string} pickHref  칩과 번호 단추의 주소(`k`는 0부터). 다른 자리에서 고른 것은 이어 간다
  * @param {OfficePicks} [picks]  고른 것(「또는」이 있는 칸, ADR-060 §1)과 칩의 주소
  * @returns {HTMLElement[]}
  */
-function buildRiteBody(blocks, chapters, collects, choiceHref, picks = NO_PICKS) {
+function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS) {
   /** @type {HTMLElement[]} */
   const out = [];
   /** @type {HTMLElement | null} */
@@ -2796,6 +2884,12 @@ function buildRiteBody(blocks, chapters, collects, choiceHref, picks = NO_PICKS)
       section = el("section", { className: "rite-section" });
       head = el("div", { className: "lect-section-head rite-head" });
       head.appendChild(el("h3", { className: "lect-slot rite-h" }, b.title));
+      // 송가 하나뿐인 소제목(밤기도의 시므온송가)은 소제목 줄에 인쇄된 출처를 적는다(「시므온송가  루가 2:29-32」, ADR-068 §3)
+      if (b.source) {
+        const ref = el("span", { className: "lect-ref" });
+        ref.appendChild(el("span", { className: "rite-source" }, b.source));
+        head.appendChild(ref);
+      }
       section.appendChild(head);
       out.push(section);
     } else if (b.kind === "rubric") {
@@ -2829,7 +2923,13 @@ function buildRiteBody(blocks, chapters, collects, choiceHref, picks = NO_PICKS)
       }
       add(box);
     } else if (b.kind === "choice") {
-      add(buildChoiceNav("초대 시편", b.titles, b.selected, choiceHref, "invitatory", "rite-choice"));
+      add(buildChoiceNav(b.name, b.titles, b.selected, (k) => pickHref(b.param, k), b.param, "rite-choice"));
+    } else if (b.kind === "numbers") {
+      // 번호 단추는 안내 줄의 오른쪽 끝이고, 좁은 화면에서 넘치면 안내 아래 줄로 내려간다(ADR-068 §3 「번호 단추의 자리」)
+      const row = el("div", { className: "rite-pick" });
+      if (b.rubric) row.appendChild(el("p", { className: "rite-rubric" }, b.rubric));
+      row.appendChild(buildRiteNumbers(b, pickHref));
+      add(row);
     } else if (b.kind === "psalms") {
       addHeadRef(riteHeadRef(b.reading));
       const o = { bare: true, gloriaEach: true, gloriaPrinted: b.gloria, idTag: `rite${i}`, ...pickOf(b.reading) };
@@ -2850,22 +2950,23 @@ function buildRiteBody(blocks, chapters, collects, choiceHref, picks = NO_PICKS)
 }
 
 /**
- * 아침기도나 저녁기도 탭을 그린다(ADR-060 §1) — 동기. `commit`처럼 받을 것을 모두 받고 이 라우트가 아직 지금 것일 때만 부른다.
- * 머리 아래에 그 기도의 시편과 독서를 차례로 싣는다. 본기도는 싣지 않는다(ADR-057 §3). 예식문 전체로 보면(`o.rite`) 머리 아래가 예식문이다
- * (ADR-059). 성무일과 독서 표나 예식문을 받지 못했거나 그날의 독서가 없으면 그 사실을 적고, 탭 줄은 그대로 둔다. 탭이 날마다 나타났다 사라지면
- * 자리가 흔들린다.
+ * 성무일과 탭을 그린다(ADR-060 §1) — 동기. `commit`처럼 받을 것을 모두 받고 이 라우트가 아직 지금 것일 때만 부른다.
+ * 머리 아래에 그 기도의 시편과 독서를 차례로 싣는다. 본기도는 싣지 않는다(ADR-057 §3). 예식문 전체로 보면(`o.rite`, 밤기도는 늘) 머리 아래가
+ * 예식문이다(ADR-059, ADR-068 §3). 성무일과 독서 표나 예식문을 받지 못했거나 그날의 독서가 없으면 그 사실을 적고, 탭 줄은 그대로 둔다. 탭이
+ * 날마다 나타났다 사라지면 자리가 흔들린다.
  * @param {OfficeTabModel} o @param {LectionaryTab[]} tabs @param {Map<string, BibleChapter | null>} chapters
- * @param {{ blocks: RiteBlock[] | null, collects: LectionaryModel | null, choiceHref: (k: number) => string, picks?: OfficePicks }} [rite]
- *   예식문의 조각(받지 못했으면 null)과 본기도, 초대 시편 칩의 주소, 「또는」이 있는 칸에서 고른 것(두 형식이 함께 쓴다)
+ * @param {{ blocks: RiteBlock[] | null, collects: LectionaryModel | null, pickHref: (param: RitePickParam, k: number) => string, picks?: OfficePicks }} [rite]
+ *   예식문의 조각(받지 못했으면 null)과 본기도, 칩과 번호 단추의 주소, 「또는」이 있는 칸에서 고른 것(두 형식이 함께 쓴다)
  */
 function commitOffice(o, tabs, chapters, rite) {
   const picks = rite?.picks ?? NO_PICKS;
   const underlineFrom = tabUnderlineSpot($tabs);   // 탭 줄을 비우기 전에(`commitLiturgicalTitle`)
+  const rowScroll = $tabs.querySelector(".lect-tabs")?.scrollLeft ?? 0;
   commitLiturgicalTitle("lectionary");
   commitTitleDateNav(o);
-  commitTabs(tabs, underlineFrom);
+  commitTabs(tabs, underlineFrom, rowScroll);
   clearNode($app);
-  const fromTop = startsFromTop(o.date, o.tab, o.rite);
+  const scrollTop = scrollAfterDraw(startsFromTop(o.date, o.tab, o.rite));
   const root = el("div", { className: "lectionary" });
   const failure = !o.loaded ? OFFICE_LOAD_FAILURE : o.rite && !(rite && rite.blocks) ? RITE_LOAD_FAILURE : null;
   root.appendChild(buildOfficeHeader(o, o.rite && !failure));
@@ -2874,9 +2975,10 @@ function commitOffice(o, tabs, chapters, rite) {
     root.appendChild(emptyState({ icon: null, title: failure, subtitle: RELOAD_SUBTITLE }));
     root.appendChild(el("p", { className: "state-action" }, buildReloadButton()));
   } else if (o.rite && rite && rite.blocks) {
-    root.append(...buildRiteBody(rite.blocks, chapters, rite.collects, rite.choiceHref, picks));
+    root.append(...buildRiteBody(rite.blocks, chapters, rite.collects, rite.pickHref, picks));
     bindCopyAttribution(root, copyCitation, {
-      unitSelector: ".lect-reading", bailoutSelector: ".lect-head, .rite-head, .rite-rubric, .rite-line, .rite-title, .rite-verses, .rite-choice, .lect-collects",
+      unitSelector: ".lect-reading",
+      bailoutSelector: ".lect-head, .rite-head, .rite-rubric, .rite-line, .rite-title, .rite-verses, .rite-choice, .rite-pick, .lect-collects",
       strictRoot: true, tail: { selector: ".lect-gloria", text: gloriaCopyText },
     });
   } else if (!o.readings.length) {
@@ -2897,7 +2999,7 @@ function commitOffice(o, tabs, chapters, rite) {
     });
   }
   $app.appendChild(root);
-  if (fromTop && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
+  if (scrollTop !== null && window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: "instant" });
   // 받지 못했으면 안 된 것도 함께 읽힌다. 제목만 들리면 성공한 화면과 귀로 구별되지 않는다(views.js `commitFailure`와 같다)
   announce(`${dateLabel(o.date)} — ${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}${failure ? ` — ${failure}` : ""}`);
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, tab-history.js `pickCalendarTabDest`). 화면을 다 그린 뒤에 적는다. 그리다 던지면 실패
@@ -2913,17 +3015,18 @@ function commitOffice(o, tabs, chapters, rite) {
 function commit(m, tabs, chapters) {
   // 문서 제목 「전례독서」 · 오디오 바(views.js), 머리의 제목 자리에는 날짜 이동 줄(사용자 결정 2026-11-03).
   const underlineFrom = tabUnderlineSpot($tabs);   // 탭 줄을 비우기 전에(`commitLiturgicalTitle`)
+  const rowScroll = $tabs.querySelector(".lect-tabs")?.scrollLeft ?? 0;
   commitLiturgicalTitle("lectionary");
   commitTitleDateNav(m);
-  commitTabs(tabs, underlineFrom);
+  commitTabs(tabs, underlineFrom, rowScroll);
   clearNode($app);
-  const fromTop = startsFromTop(m.date, "eucharist");
+  const scrollTop = scrollAfterDraw(startsFromTop(m.date, "eucharist"));
 
   const root = el("div", { className: "lectionary" });
   // 붙이기 · 알리기 — 빈 전례일 화면도 같은 끝이다. 누른 컨트롤로 포커스를 돌려주는 것은 그 뒤 라우터의 몫이다(routing.js).
   const finish = () => {
     $app.appendChild(root);
-    if (fromTop && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
+    if (scrollTop !== null && window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: "instant" });
     announceDay(m);
   };
   root.appendChild(buildHeader(m));
@@ -3009,6 +3112,15 @@ function settingForm() {
 }
 
 /**
+ * 탭 줄에 밤기도 탭을 두는가(ADR-068 §1). 설정 「성무일과」가 예식문 전체일 때다. 독서만이어도 밤기도를 보고 있으면(받은 링크, 보던 중에 설정을
+ * 바꾼 화면) 고른 탭이 탭 줄에 있어야 하므로 둔다.
+ * @param {LectionaryTabKey | null} active  고른 탭. 감사성찬례는 null도 받는다
+ */
+function showsCompline(active) {
+  return settingForm() !== "readings" || active === "compline";
+}
+
+/**
  * 아침기도나 저녁기도 탭을 어느 형식으로 그릴지(ADR-059 §1). 주소가 정한다(`rite=1`이면 예식문, `canticles=1`도 있으면 요일별 송가의 예식문). 다만
  * 설정을 따라 연 기록(그 기록의 `officeBody`가 그때 설정의 형식)이면, 설정이 바뀐 뒤 다시 보일 때 새 설정을 따른다. 설정 화면에서 바꾸고 뒤로
  * 왔을 때, 큰 화면에서 팝오버로 바꿨을 때가 그렇다. 설정과 다른 형식으로 연 주소(받은 링크)는 설정을 바꿔도 그대로다. `state`는 이 기록에 남길
@@ -3045,6 +3157,48 @@ function riteCollectsOf(resolved, date, officeDay, tab, collect, here) {
 }
 
 /**
+ * 밤기도 탭(ADR-068 §1, §3). 성무일과 독서 표를 쓰지 않아 기다리지 않고, 예식문만 받는다. 고른 것은 주소에 적고(첫째는 적지 않는다), 범위 밖의
+ * 값이나 다른 탭의 값은 뺀다. 예식문을 받지 못했으면 주소의 고른 것을 그대로 둔다. 「다시 불러오기」가 같은 주소를 다시 열어 고른 것으로 돌아온다.
+ * 형식이 없어 설정을 따라 연 기록인지(`officeBody`)를 남기지 않는다.
+ * @param {ResolvedDate} resolved @param {string} base  그날의 전례독서 주소 @param {RitePicks} parsedPicks  주소의 고른 것
+ * @param {Promise<boolean>} riteReady  예식문을 받았는가 @param {() => boolean} isStale
+ * @returns {Promise<string>}
+ */
+async function renderCompline(resolved, base, parsedPicks, riteReady, isStale) {
+  const riteLoaded = await riteReady;
+  if (isStale()) return PAGE_TITLE;
+  const day = lectionaryModelOf(resolved, { obs: null, track: null, set: null, collect: null }, false);
+  if (!day) return pickAnotherDate("이 날짜는 교회력에 없습니다");
+  const tab = buildOfficeTabModel(day, "compline", null, true);
+  // 받은 데이터에 밤기도가 없으면(옛 데이터) null이라 받지 못한 것과 같이 적는다
+  const blocks = riteLoaded ? findCompline(parsedPicks) : null;
+  // 고르지 않은 시편의 본문도 받는다. 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다(ADR-068 §3)
+  const chapters = await loadSlotChapters(blocks ? riteSlots(blocks) : []);
+  if (isStale()) return PAGE_TITLE;
+  /** @type {RitePicks} */
+  const picked = {};
+  if (blocks) {
+    for (const b of blocks) {
+      if ((b.kind === "choice" || b.kind === "numbers") && b.param !== "invitatory" && b.selected > 0) picked[b.param] = b.selected + 1;
+    }
+  } else Object.assign(picked, parsedPicks);
+  /** @param {RitePicks} of  1부터의 차례 */
+  const pickQueryOf = (of) => COMPLINE_PICK_PARAMS.map((k) => (of[k] && of[k] > 1 ? `&${k}=${of[k]}` : "")).join("");
+  const here = `${base}${officeQuery("compline")}`;
+  // 이 화면이 쓰지 않는 쿼리(캠페인 표지 등)는 남기고, 다른 탭의 값(형식, 초대 시편, 「또는」의 칸, 본기도 대체안)은 뺀다
+  const address = `${here}${pickQueryOf(picked)}`
+    + otherQuery(location.search, ["office", "rite", "canticles", "invitatory", ...OFFICE_PICK_SLOTS, ...COMPLINE_PICK_PARAMS]);
+  // 칩과 번호 단추의 주소는 다른 자리에서 고른 것을 이어 간다
+  /** @param {RitePickParam} param @param {number} k */
+  const pickHref = (param, k) => (param === "invitatory" ? "" : `${here}${pickQueryOf({ ...picked, [param]: k + 1 })}`);
+  // Only when something changed (WebKit throws past its replaceState budget, see the office branch). The entry's state stays as it is
+  if (address !== location.pathname + location.search) history.replaceState(history.state, "", address);
+  // 아침기도와 저녁기도 탭은 설정의 형식으로 연다. 밤기도에는 이어 갈 형식이 없다(ADR-068 §1)
+  commitOffice(tab, lectionaryTabs(base, "compline", address, settingForm(), showsCompline("compline")), chapters, { blocks, collects: null, pickHref });
+  return `${shortName(tab.dayName)} ${OFFICE_NAME.compline}`;
+}
+
+/**
  * Full-screen lectionary view for /lectionary[/<date>] (ADR-038 §3). Returns the
  * page title for the router's page meta. Data-first: nothing touches #app until
  * every load finished and the route is still the current one (ADR-031 guard).
@@ -3065,14 +3219,20 @@ async function renderLectionaryView(parsed) {
   if (!isComputableDate(date)) return pickAnotherDate("교회력을 계산할 수 없는 날짜입니다");
   // 탭(ADR-060 §1). 주소에 `office`가 없으면 감사성찬례다. `office=auto`면 기기의 시각으로 고르고(ADR-066), 아래에서 주소를 그 탭의 주소로
   // 고쳐 쓴다
-  const office = parsed.byTime ? officeTabAt(new Date().getHours()) : parsed.office ?? null;
+  // 예식문 전체이면 21시부터 밤기도다(ADR-068 §2). 주소는 `?office=compline`으로 고쳐 쓴다(`renderCompline`)
+  const office = parsed.byTime ? officeTabAt(new Date().getHours(), settingForm() !== "readings") : parsed.office ?? null;
   // 캘린더나 시작 화면에서 열면 탭 줄이 아직 없다. 그 줄의 밑줄은 앞 시간대의 탭에서 온다(ADR-066 §4). 탭 줄이 있으면 누른 탭처럼 앞 탭에서 온다
-  if (parsed.byTime && !$tabs.querySelector(".lect-tab")) openingFrom = HOUR_BEFORE[office ?? "eucharist"];
+  if (parsed.byTime && !$tabs.querySelector(".lect-tab")) {
+    const tab = office ?? "eucharist";
+    openingFrom = hourBefore(tab, showsCompline(tab));
+  }
   markTab(office ?? "eucharist");
   // 형식(ADR-059 §1). 주소가 정하고, 설정을 따라 연 기록은 설정이 바뀌었으면 새 설정을 따른다(`officeBodyOf`). 시각으로 고른 성무일과 탭은
   // 설정의 형식이다(탭 링크와 같다)
-  const body = office ? officeBodyOf(parsed.byTime ? settingForm() : parsed.rite ? (parsed.canticles ? "weekly" : "rite") : "readings") : null;
-  const rite = !!body && body.form !== "readings";
+  // 밤기도는 늘 예식문이라 형식이 없다(ADR-068 §1)
+  const body = office && office !== "compline"
+    ? officeBodyOf(parsed.byTime ? settingForm() : parsed.rite ? (parsed.canticles ? "weekly" : "rite") : "readings") : null;
+  const rite = office === "compline" || (!!body && body.form !== "readings");
   const riteReady = rite ? preloadRite().then(() => true, (err) => { console.error(err); return false; }) : null;
   // 성무일과 독서 표는 감사성찬례 독서 묶음과 따로 받는다(ADR-056 §5). 그 탭을 열었으면 기다리고, 받지 못하면 그 탭에 받지 못했다고 적는다.
   // 감사성찬례 탭에서는 기다리지 않고 미리 받아 두어, 탭을 바꿀 때 바로 그린다
@@ -3095,6 +3255,7 @@ async function renderLectionaryView(parsed) {
   if (!resolved) return pickAnotherDate("이 날짜는 교회력에 없습니다");
   // 오늘의 주소에는 날짜가 없다. 탭도 그 주소에 붙여, 다음 날 다시 열면 그날의 같은 탭이다
   const base = parsed.date ? `/lectionary/${date}` : "/lectionary";
+  if (office === "compline") return renderCompline(resolved, base, parsed.complinePicks ?? {}, /** @type {Promise<boolean>} */ (riteReady), isStale);
   if (office && body) {
     const loaded = await officeReady;
     const riteLoaded = riteReady ? await riteReady : false;
@@ -3136,8 +3297,9 @@ async function renderLectionaryView(parsed) {
     const address = `${here}${invitatoryQuery}${pickQuery}${collectQuery}`
       + otherQuery(location.search, ["office", "rite", "canticles", "invitatory", ...OFFICE_PICK_SLOTS, "collect"]);
     // 초대 시편 칩, 「또는」의 칩, 본기도 번호의 주소는 서로 고른 것을 이어 간다
-    /** @param {number} k */
-    const choiceHref = (k) => `${here}${k > 0 ? `&invitatory=${k + 1}` : ""}${pickQuery}${collectQuery}`;
+    // 아침기도와 저녁기도의 예식문에서 고르는 자리는 초대 시편뿐이다(ADR-059 §3)
+    /** @param {RitePickParam} param @param {number} k */
+    const pickHref = (param, k) => (param === "invitatory" ? `${here}${k > 0 ? `&invitatory=${k + 1}` : ""}${pickQuery}${collectQuery}` : "");
     /** @type {OfficePicks} */
     const picks = { of: picked, href: (slot, k) => `${here}${invitatoryQuery}${pickQueryOf({ ...picked, [slot]: k })}${collectQuery}` };
     // Only when something changed: every date step already pushes an entry, and WebKit throws (Chrome silently drops the
@@ -3148,7 +3310,7 @@ async function renderLectionaryView(parsed) {
       history.replaceState(body.state, "", address);
     }
     // 고른 탭은 이 화면의 주소(본기도 대체안까지)다. 다시 눌러도 고른 대체안이 그대로이고 방문 기록이 늘지 않는다
-    commitOffice(tab, lectionaryTabs(base, office, address, body.form), officeChapters, { blocks, collects, choiceHref, picks });
+    commitOffice(tab, lectionaryTabs(base, office, address, body.form, showsCompline(office)), officeChapters, { blocks, collects, pickHref, picks });
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
   }
   const model = lectionaryModelOf(resolved, parsed);
@@ -3163,7 +3325,7 @@ async function renderLectionaryView(parsed) {
   const own = parsed.byTime ? withoutQuery(location.search, ["office"]) : location.search;
   const search = model.tracks.length > 1 && model.track ? withTrack(own, model.track) : own;
   // 고른 감사성찬례 탭은 이 화면의 주소다. 다시 눌러도 고른 전례일과 독서 세트, 트랙이 그대로이고 방문 기록이 늘지 않는다(코드 리뷰 2026-11-30)
-  commit(model, lectionaryTabs(base, null, location.pathname + search, settingForm()), chapters);
+  commit(model, lectionaryTabs(base, null, location.pathname + search, settingForm(), showsCompline(null)), chapters);
   if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다). 주소를 고쳐 쓴 뒤에 적는다. WebKit은 기록 예산을 넘기면
   // `replaceState`에서 던져 실패 화면이 되는데, 그 앞에서 적으면 실패 화면에서도 이 날로 간다
