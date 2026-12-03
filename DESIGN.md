@@ -323,7 +323,7 @@ HIG의 절제된 깊이 표현이다. 라이트 기준 값이며, **다크에서
 | 장 고르기 판 | `.chapter-popover`, `.popover-grid`, `.popover-item` | 작은 화면은 상단 바 아래로 내려오는 화면 폭의 판(`.drop-panel`), 큰 화면은 `--radius-lg` 팝오버. 격자 카드 | ADR-024, ADR-062 §6 |
 | 내려오는 판 | `.drop-panel`, `.drop-backing`, `.drop-closing`, `html.drop-push` | 작은 화면의 달력과 장 고르기 판이 함께 쓴다. 상단 바 아래에서 펼쳐지고 화면을 밀어 낸다(`drop-panel.js`) | ADR-058 §3, ADR-062 §6 |
 | 바텀 시트 / 사이드 패널 | `#cite-sheet`, `#bookmark-drawer`, `.book-filter-sheet`, `.sheet-close` | 작은 화면: 하단 시트(상단 `--radius-xl`, `--shadow-sheet`, 핸들, 높이 드래그 리사이즈, 안전 영역). 놓은 높이가 화면의 30%보다 낮으면 30%로 돌아오고 20%보다 낮으면 닫힌다. 책 선택 시트만 칩 두 줄과 「적용」 단추가 보이는 높이로 돌아온다(ADR-033). 큰 화면: 우측 패널(`--shadow-drawer`, 마우스를 쓰면 좌측 가장자리 폭 리사이즈). 머리의 오른쪽 끝에 「닫기」 글자 단추(`.sheet-close`)를 둔다(「시트 vs 모달」) | ADR-022·032 |
-| 모달 | install/disconnect/bookmark 다이얼로그 | 중앙 정렬, `--radius-modal`, `--shadow-4`, scrim `rgba(0,0,0,.45)`. 높이는 보이는 화면에서 위아래 16px(안전 영역이 더 크면 안전 영역)을 뺀 데까지이고, 넘치는 내용은 안에서 스크롤한다(known-issues §94) | ADR-008 |
+| 모달 | install/disconnect/bookmark 다이얼로그 | 중앙 정렬, `--radius-modal`, `--shadow-4`, scrim `rgba(0,0,0,.45)`. 연결 해제와 북마크 대화상자(이동 제외)의 높이는 보이는 화면에서 위아래 16px(안전 영역이 더 크면 안전 영역)을 뺀 데까지이고, 넘치는 내용은 안에서 스크롤한다(known-issues §94) | ADR-008 |
 | 툴팁(주석) | `.note-tooltip`, `.note-anchor`(※) | 클릭 트리거, footnote 패턴 | ADR-022·027 |
 | 인용 칩 | `.cite-chip`, `.cite-chip-label` | 옅은 회색 칩, 클릭하면 인용 시트. 앞 절을 고르거나 강조하면 같은 배경색을 받는다 | ADR-022 |
 | 토글 스위치 | `.settings` 토글 | iOS, Material, desktop 변형. ON일 때 `--accent`. 상태 설명(`.settings-toggle-caption`, 외경)은 이름 오른쪽 같은 줄에 `--font-xs`, `--text-secondary`로 두고, 들어가지 않으면 이름 아래로 내린다 | ADR-023 |
