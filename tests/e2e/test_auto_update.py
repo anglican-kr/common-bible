@@ -769,7 +769,22 @@ def test_auto_update_switch_off_saves_and_shows_the_manual_check(browser):
         assert switch.is_checked() is True
         assert check.is_hidden()
         assert page.evaluate("() => localStorage.getItem('bible-auto-update')") is None
-        # 다시 열어도 끈 값은 이 기기에 남는다
+    finally:
+        ctx.close()
+
+
+def test_auto_update_switch_off_is_kept_on_this_device(browser):
+    """끈 값은 이 기기에 남아, 다시 열어도 꺼져 있고 「지금 확인」 줄이 보인다. 비우기 스크립트(`CLEAR_APP_STORAGE`)는 불러올 때마다
+    이 키도 지우므로 쓰지 않고, 설치 안내만 막는다."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 800}, user_agent=IPHONE_UA)
+    ctx.add_init_script(_SW_NONE_STUB + "try { localStorage.setItem('bible-install-nudge', "
+                        "JSON.stringify({ visits: 0, nextShow: 9999, neverShow: true })); } catch (_) {}")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .settings-section")
+        switch = _system(page).get_by_role("switch", name="자동 업데이트")
+        assert switch.is_checked() is True
         switch.click()
         page.reload()
         page.wait_for_selector(".settings-view .settings-section")

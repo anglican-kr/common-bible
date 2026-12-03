@@ -337,6 +337,9 @@ function showAudioPlayer(bookId, chapter) {
   });
   progress.addEventListener("change", () => {
     seekingByUser = false;
+    // A place moved to while paused is saved now too, for the same reason as in the pause handler above: the 1 s timer
+    // the seek's timeupdate started may not fire before an update reloads the hidden page (ADR-067 §2).
+    if (audio.paused && audio.currentTime > 0 && !audio.ended) saveAudioTime(bookId, chapter, Math.floor(audio.currentTime));
   });
 
   // Error: the mp3 did not load (preload="metadata" fetches it when the chapter opens, before any play). Find out why,
