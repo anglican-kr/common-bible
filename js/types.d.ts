@@ -682,8 +682,8 @@ export interface LectionaryRoute {
   track: 1 | 2 | null;
   set: number | null;
   collect: number | null;
-  /** 탭(ADR-060 §1): `?office=morning`은 아침기도, `?office=evening`은 저녁기도다. 없거나 다른 값이면 감사성찬례(null)다. */
-  office?: "morning" | "evening" | null;
+  /** 탭(ADR-060 §1, ADR-068 §1): `?office=morning`은 아침기도, `?office=evening`은 저녁기도, `?office=compline`은 밤기도다. 없거나 다른 값이면 감사성찬례(null)다. */
+  office?: "morning" | "evening" | "compline" | null;
   /** 시각으로 고르는 탭(ADR-066 §2): `?office=auto`면 화면이 기기의 시각으로 탭을 고르고 주소를 그 탭의 주소로 고쳐 쓴다. 이때 `office`는 null이다. */
   byTime?: true;
   /** 예식문(ADR-059 §1): 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있으면 그 탭이 예식문 전체다. 없으면 독서만이라 칸이 없다. */
@@ -694,6 +694,8 @@ export interface LectionaryRoute {
   invitatory?: number;
   /** 「또는」이 있는 칸에서 고른 것(ADR-060 §1): `?gospel=2`처럼 칸의 이름이 키이고 값은 고른 차례(1부터)다. 아침기도나 저녁기도 탭의 주소에만 있다. */
   picks?: Partial<Record<OfficeReading["slot"], number>>;
+  /** 밤기도에서 고른 것(ADR-068 §3): `?psalm=2&lesson=4&collect=3&prayer=2`처럼 고른 차례(1부터)다. 밤기도 주소에만 있다. */
+  complinePicks?: RitePicks;
 }
 
 export type Route =

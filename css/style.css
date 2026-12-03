@@ -1145,6 +1145,22 @@ body.cites-shown .rite-section .cite-chip--poetry { padding-left: var(--rite-gut
   word-break: keep-all;
 }
 .lect-cards-pills .lect-collect-num.active .lect-collect-num-mark { border-color: var(--accent); }
+/* 밤기도 본기도 묶음의 번호 단추(ADR-068 §3 「번호 단추의 자리」): 안내 줄의 오른쪽 끝이고, 안내가 12글자 폭보다 좁아지면 안내 아래 줄로
+   내려간다. 안내 줄에 놓여 색도 안내의 붉은색이다. 고르지 않은 번호는 붉은 글자, 고른 번호는 붉은 바탕에 화면 바탕색의 글자다 */
+.rite-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+.rite-pick > .rite-rubric { flex: 1 1 12em; margin: 0; }
+.rite-line + .rite-pick { margin-top: var(--space-4); }
+/* 줄로 내려가도 오른쪽 끝이다. 음수 여백(제목 줄용)은 두지 않아, 안내 아래로 내려간 단추가 안내의 글자에 겹치지 않는다 */
+.rite-pick > .rite-nums { margin-block: 0; margin-inline-start: auto; }
+/* 위의 호버 규칙(`.lect-collect-num:hover`)보다 뒤에 있어, 호버해도 본문 글자색으로 바뀌지 않고 안내의 색이다 */
+.rite-nums .lect-collect-num { color: var(--rubric); }
+.rite-nums .lect-collect-num.active .lect-collect-num-mark { background: var(--rubric); color: var(--bg); }
 /* 성무일과 탭의 「또는」 칩(ADR-060 §1). 칸의 이름 아래 줄이라, 제목 줄 안의 칩처럼 위아래를 줄이면 아래의 본문이 칩에 붙는다 */
 .lect-reading > .office-choice { margin-bottom: var(--space-2); }
 .lect-reading > .office-choice + .lect-psalm { margin-top: 0; }
