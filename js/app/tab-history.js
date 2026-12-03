@@ -227,7 +227,8 @@ window.tabHistory = (() => {
     routing = true;
     if (firstRoute) firstRoute = false;
     else {
-      updateRestorePath = null;
+      // 같은 주소를 다시 그리는 라우트(받는 동안 화면 크기가 바뀜)는 링크로 간 것이 아니라 되살리기를 그대로 둔다.
+      if (updateRestorePath !== fullPath()) updateRestorePath = null;
       if (drawn && !isCalendarListPath(currentPath)) {
         scrollMemory.delete(currentPath);
         scrollMemory.set(currentPath, window.scrollY || 0);
@@ -250,8 +251,8 @@ window.tabHistory = (() => {
       }
       // 그리는 중이어도 같은 주소를 다시 그리는 중이면(동기화로 받은 설정, 화면 크기) 링크로 간 곳이 아니라 되살린다. 라우트를 시작할 때
       // 적은 이 주소의 스크롤이 기억에 있다. 업데이트로 다시 연 화면을 받는 중에는 이 함수가 불리지 않는다(app.js가 첫 라우트가 끝난 뒤에
-      // 서비스 워커를 등록한다).
-      const restore = !routing || currentPath === here;
+      // 서비스 워커를 등록한다). 뒤로 가기나 탭 전환으로 가는 중이면(`restoreNext`) 그 화면은 되살리는 화면이라 다시 연 뒤에도 되살린다.
+      const restore = !routing || currentPath === here || restoreNext;
       sessionStorage.setItem(UPDATE_RESTORE_KEY, packUpdateRestore(here, currentPath, restore, lastPathForTab, [...scrollMemory]));
     } catch { /* storage blocked or full: the update reloads without restoring */ }
   }

@@ -59,7 +59,7 @@ function fakeDoc(present = {}) {
 
 const BLOCKING_PARTS = [
   ".verse-selected", ".title-action-menu:not([hidden])", ".title-action-popover:not([hidden])", ".settings-drive-info-row:not([hidden])",
-  "#note-tooltip:not([hidden])", "body.bm-select-active",
+  "#note-tooltip:not([hidden])", "body.bm-select-active", "body.file-picker-open",
 ];
 
 test("updateBlocked: 하던 일이 없으면 막지 않는다", () => {
@@ -79,7 +79,7 @@ test("updateBlocked: 창이 열려 있으면 막는다(오버레이 컨트롤러
   assert.equal(updateBlocked(fakeDoc(), null, true, ""), true);
 });
 
-test("updateBlocked: 컨트롤러 밖의 창(⋯ 메뉴, 안내 팝오버, ⓘ 설명, 노트 풍선)과 고른 절, 북마크 선택 모드도 보일 때 막는다", () => {
+test("updateBlocked: 컨트롤러 밖의 창(⋯ 메뉴, 안내 팝오버, ⓘ 설명, 노트 풍선)과 고른 절, 북마크 선택 모드, 파일 고르는 창도 보일 때 막는다", () => {
   assert.deepEqual(UPDATE_BLOCKING_SELECTOR.split(",").map((p) => p.trim()), BLOCKING_PARTS);
   for (const part of BLOCKING_PARTS) {
     for (const legacy of [false, true]) {

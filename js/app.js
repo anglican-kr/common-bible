@@ -233,9 +233,10 @@ function retryRequiredUpdateLater(reg) {
 // ── BEGIN AUTO_UPDATE ── (tests/unit/app.test.js 가 슬라이스해 검증)
 // Things in progress the overlay controller does not track: the bookmark list's 「⋯」 menu and add-help popover
 // (bookmark-menu.js), a settings row's ⓘ description (settings-ui.js `makeInfoRow`), the note tooltip (citations.js),
-// selected verses (views.js) and the bookmark list's select mode (bookmark-select.js).
+// selected verses (views.js), the bookmark list's select mode (bookmark-select.js) and the OS file picker of the bookmark
+// import (bookmark-modals.js).
 const UPDATE_BLOCKING_SELECTOR = ".verse-selected, .title-action-menu:not([hidden]), .title-action-popover:not([hidden]), "
-  + ".settings-drive-info-row:not([hidden]), #note-tooltip:not([hidden]), body.bm-select-active";
+  + ".settings-drive-info-row:not([hidden]), #note-tooltip:not([hidden]), body.bm-select-active, body.file-picker-open";
 // The header search field (large layout) and the search screen's own field (small layout).
 const UPDATE_SEARCH_FIELD_SELECTOR = "#search-input, #search-inpage-input";
 

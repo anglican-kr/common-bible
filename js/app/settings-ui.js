@@ -796,6 +796,23 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   // ── 자동 업데이트 (ADR-067 §3) ──
+  // Another tab of the app switched 「자동 업데이트」: follow it here too — the switch and the manual check row drawn
+  // here (through the switch's own change handler), and the update toast (app.js `applyAutoUpdateSetting`). Saving the
+  // same value again fires no storage event, so the tabs do not answer each other.
+  window.addEventListener("storage", (e) => {
+    if (e.key !== null && e.key !== "bible-auto-update") return;
+    const on = loadAutoUpdate();
+    let drawn = false;
+    for (const node of document.querySelectorAll('[data-setting="auto-update"]')) {
+      const input = /** @type {HTMLInputElement} */ (node);
+      if (input.checked === on) continue;
+      input.checked = on;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      drawn = true;
+    }
+    if (!drawn) window.applyAutoUpdateSetting?.();
+  });
+
   /**
    * The manual check row: 「업데이트」 with 「지금 확인」. Reuses the update toast flow via window.checkForUpdates; the
    * button itself just renders transient status text.
@@ -860,6 +877,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const sw = el("span", { className: "switch" });
     const input = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", role: "switch", className: "switch-input", id }));
     input.checked = loadAutoUpdate();
+    input.dataset.setting = "auto-update";
     const track = el("span", { className: "switch-track", "aria-hidden": "true" });
     track.appendChild(el("span", { className: "switch-thumb" }));
     sw.append(input, track);

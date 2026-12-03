@@ -294,6 +294,9 @@ function showAudioPlayer(bookId, chapter) {
     playIcon.className = "audio-icon-play";
     playBtn.setAttribute("aria-label", "재생");
     announce("일시정지");
+    // Save the position now, not only when the 1 s timer below fires: an update that reloads the page right after the
+    // app is hidden (ADR-067 §2 does not wait for paused audio) would drop the timer and lose the place.
+    if (audio.currentTime > 0 && !audio.ended) saveAudioTime(bookId, chapter, Math.floor(audio.currentTime));
   }, { signal });
 
   // Progress updates

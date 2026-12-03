@@ -320,6 +320,26 @@ def test_update_while_the_same_screen_redraws_still_restores(browser):
         ctx.close()
 
 
+def test_restore_survives_a_redraw_of_the_reopened_screen(browser):
+    """업데이트로 다시 연 화면을 받는 동안 같은 주소를 다시 그리는 라우트가 시작해도(화면 크기가 바뀜) 보던 자리를 되살린다. 링크로 간
+    것이 아니다(코드 리뷰 2026-12-03)."""
+    ctx = _mobile(browser, _SLOW_CHAPTER)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/3")
+        _scroll_to(page, 2500)
+        page.evaluate("() => sessionStorage.setItem('__slow', 'john-3')")
+        with page.expect_navigation():
+            page.evaluate("() => { window.tabHistory.saveForUpdate(); location.reload(); }")
+        page.wait_for_function("() => typeof window.route === 'function' && window.routeSeq() >= 1")
+        assert page.locator("article.chapter-text .verse").count() == 0     # 아직 받는 중
+        page.evaluate("() => { window.route(); }")
+        page.wait_for_selector("article.chapter-text .verse", timeout=10_000)
+        _wait_scroll_near(page, 2500)
+    finally:
+        ctx.close()
+
+
 def test_update_while_a_link_opens_does_not_restore_the_new_address(browser):
     """링크로 다른 장을 받는 동안 새 버전으로 바뀌면, 다시 연 그 장은 링크로 간 곳이라 전에 기억한 스크롤을 되살리지 않는다. 탭 기억과
     스크롤 기억은 잇는다."""
@@ -342,6 +362,28 @@ def test_update_while_a_link_opens_does_not_restore_the_new_address(browser):
         assert page.evaluate("() => window.scrollY") < 50
         # 기억은 이었다: 떠난 /john/3의 자리가 있다
         assert page.evaluate("() => window.tabHistory._scrollMemory.get('/john/3')") == pytest.approx(800, abs=2)
+    finally:
+        ctx.close()
+
+
+def test_update_while_going_back_restores_the_screen_gone_back_to(browser):
+    """뒤로 가기로 앞 장을 받는 동안 새 버전으로 바뀌면, 다시 연 그 장은 뒤로 가서 온 곳이라 기억한 스크롤을 되살린다. 링크로 간 곳과
+    다르다(ADR-031 §1, 코드 리뷰 2026-12-03)."""
+    ctx = _mobile(browser, _SW_NONE_STUB, _SLOW_CHAPTER)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/4")
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        _scroll_to(page, 2500)
+        _navigate(page, "/john/3")
+        page.evaluate("() => sessionStorage.setItem('__slow', 'john-4')")
+        page.evaluate("() => history.back()")
+        page.wait_for_function("() => location.pathname === '/john/4' && window.tabHistory.shownPath() === '/john/3'")
+        with page.expect_navigation():
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_function("() => window.tabHistory && window.tabHistory.shownPath() === '/john/4'", timeout=10_000)
+        page.wait_for_selector("article.chapter-text .verse")
+        _wait_scroll_near(page, 2500)
     finally:
         ctx.close()
 
@@ -505,10 +547,23 @@ def _select_bookmark(page):
     page.wait_for_selector("li.bm-bookmark[data-id='bm-root'] .bm-select-circle.is-selected")
 
 
+def _open_file_picker(page):
+    """북마크 「⋯」 메뉴의 「가져오기」로 파일 고르는 창을 연다. 창은 Playwright가 붙잡아 둔다(고르거나 취소하기 전). 스크립트로 입력을
+    누르면 브라우저가 창을 열지 않고 곧 `cancel`을 보내, 열려 있는 동안을 볼 수 없다."""
+    page.evaluate("() => window.navigate('/bookmarks')")
+    page.wait_for_selector("#bookmarks-view-tree")
+    page.locator(".title-action-btn[aria-label='더 보기']").click()
+    page.wait_for_selector(".title-action-menu:not([hidden])")
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("menuitem", name="가져오기", exact=True).click()
+    page.wait_for_selector(".title-action-menu", state="hidden")
+    return chooser.value
+
+
 @pytest.mark.parametrize("busy", [_select_verse, _open_save_dialog, _open_chapter_picker, _audio_playing, _type_search,
-                                  _open_note_tooltip, _select_bookmark],
+                                  _open_note_tooltip, _select_bookmark, _open_file_picker],
                          ids=["verse-selected", "dialog-open", "drop-panel-open", "audio-playing", "search-typed",
-                              "note-tooltip", "bookmark-select-mode"])
+                              "note-tooltip", "bookmark-select-mode", "file-picker"])
 def test_auto_update_waits_while_something_is_in_progress(browser, busy):
     """절을 골라 두었거나, 창(노트 풍선 포함)이 열려 있거나, 오디오가 재생 중이거나, 검색칸에 찾지 않은 글이 있거나, 북마크를 고르는
     중이면 가려져도 바꿔 달라고 하지 않고, 묻는 서비스 워커에도 바꾸면 안 된다고 답한다(ADR-067 §2)."""
@@ -518,6 +573,29 @@ def test_auto_update_waits_while_something_is_in_progress(browser, busy):
         _hide(page)
         assert _sent(page) == []
         assert _ask_idle(page) == {"idle": False}
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("ending", ["cancel", "change", "pointerdown"])
+def test_auto_update_goes_on_after_the_file_picker_closes(browser, ending):
+    """파일 고르는 창이 닫히면(고름, 취소, 취소 사건이 없는 브라우저에서는 그 뒤의 첫 누름) 다시 가려질 때 바꿔 달라고 한다."""
+    ctx, page = _waiting_page(browser)
+    try:
+        chooser = _open_file_picker(page)
+        _hide(page)
+        assert _sent(page) == []
+        _show(page)
+        if ending == "pointerdown":
+            page.evaluate("() => window.dispatchEvent(new Event('pointerdown'))")
+        elif ending == "cancel":
+            page.evaluate("() => document.getElementById('bm-import-input').dispatchEvent(new Event('cancel'))")
+        else:
+            chooser.set_files({"name": "bookmarks.json", "mimeType": "application/json", "buffer": b"not json"})
+        page.wait_for_function("() => !document.body.classList.contains('file-picker-open')")
+        if ending != "change":      # 고른 파일은 가져오기 창이나 안내를 띄운다. 그것은 따로 막는다
+            _hide(page)
+            assert _sent(page) == ["SKIP_WAITING_IF_IDLE"]
     finally:
         ctx.close()
 
@@ -773,5 +851,33 @@ def test_auto_update_rows_fit_320px(browser, auto):
         assert facts["swRight"] <= facts["rowRight"] + 0.5, facts
         if auto == "off":
             assert _system(page).get_by_role("button", name="업데이트 지금 확인").is_visible()
+    finally:
+        ctx.close()
+
+
+def test_auto_update_switch_follows_another_tab(browser):
+    """다른 탭에서 스위치를 바꾸면 이 탭의 스위치와 「지금 확인」 줄, 업데이트 알림도 따라 바뀐다(코드 리뷰 2026-12-03)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 800}, user_agent=IPHONE_UA)
+    ctx.add_init_script(_SW_WAITING_STUB)
+    try:
+        a, b = ctx.new_page(), ctx.new_page()
+        for page in (a, b):
+            page.goto(f"{BASE}/settings")
+            page.wait_for_selector(".settings-view .settings-section")
+            page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        # 뒤에 있는 탭은 화면을 그리지 않아 역할이나 보임으로 찾지 못한다. 두 탭 모두 DOM으로 누르고 본다
+        switch = "document.querySelector('.settings-view [data-setting=\"auto-update\"]')"
+        check_row_hidden = "document.querySelector('.settings-view button[aria-label=\"업데이트 지금 확인\"]').closest('.settings-row').hidden"
+        assert a.evaluate(f"() => {switch}.checked") is True
+        assert b.evaluate(f"() => {switch}.checked") is True
+        a.evaluate(f"() => {switch}.click()")                # 끈다
+        assert a.evaluate("() => localStorage.getItem('bible-auto-update')") == "0"
+        b.wait_for_function(f"() => !{switch}.checked")
+        assert b.evaluate(f"() => {check_row_hidden}") is False
+        b.wait_for_selector("#sw-update-toast", state="attached")    # 기다리는 새 버전의 알림이 이 탭에도 뜬다
+        a.evaluate(f"() => {switch}.click()")                # 다시 켠다
+        b.wait_for_function(f"() => {switch}.checked")
+        b.wait_for_selector("#sw-update-toast", state="detached")
+        assert b.evaluate(f"() => {check_row_hidden}") is True
     finally:
         ctx.close()
