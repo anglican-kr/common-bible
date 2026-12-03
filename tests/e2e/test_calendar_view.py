@@ -2382,6 +2382,16 @@ def _wait_slid(page):
     page.wait_for_function("() => !document.querySelector('.cal-picker-track.is-sliding')")
 
 
+def _wait_pushed(page):
+    """달력의 높이가 바뀌어 밀려난 목록이 따라가는 움직임이 끝날 때까지 기다린다(ADR-058 §3). 밀어 낸 길이(`--drop-h`)가 달력의 새 높이를
+    따라잡고(drop-panel.js의 ResizeObserver) 화면(#app)의 전환이 멈춰야 줄이 제자리다. `getAnimations`는 스타일을 먼저 계산하므로, 길이를
+    바꾼 직후에도 막 시작한 전환을 센다. 움직임은 약 0.3초라, 정해 둔 시간만 기다리면 기계가 바쁠 때 움직이는 중에 재게 된다(known-issues §90)."""
+    page.wait_for_function("""() => { const p = document.querySelector('.cal-picker'); const line = parseFloat(getComputedStyle(p, '::after').height) || 0;
+        const want = p.getBoundingClientRect().bottom - line - document.getElementById('app-header').getBoundingClientRect().bottom;
+        const now = parseFloat(document.documentElement.style.getPropertyValue('--drop-h')) || 0;
+        return Math.abs(want - now) < 0.5 && !document.getElementById('app').getAnimations().some((a) => a.playState === 'running'); }""")
+
+
 def _under_calendar(page, date):
     """그 날짜의 줄 위쪽과, 내려온 달력 맨 아래 구분선의 위 끝에 고정된 주간 라벨의 높이를 더한 자리의 거리. 달력이 목록을 밀어 내면 맨 위 줄은 달력
     바로 아래다. 목록의 위 끝은 구분선 밑에 들어간다(drop-panel.js `dropLength`)."""
@@ -2924,23 +2934,24 @@ def test_the_list_follows_the_calendar_height_with_the_same_motion(mobile_contex
 
 def test_the_dropped_calendar_fills_the_first_and_last_weeks_with_faded_neighbouring_days(mobile_context, desktop_context):
     """작은 화면의 달력은 첫 주와 마지막 주의 빈 칸을 앞뒤 달의 날로 흐리게 채우고, 누르면 그날로 간다(ADR-058 §3, 사용자 결정 2026-11-28).
-    이름은 그날의 달로 읽는다. 누르면 목록이 그날의 줄을 달력 바로 아래에 두고 달력은 그 달로 넘어간다. 큰 화면의 팝오버는 그 칸을 비운다."""
+    이름은 그날의 달로 읽는다. 누르면 목록이 그날의 줄을 달력 바로 아래에 두고 달력은 그 달로 넘어간다. 큰 화면의 팝오버는 그 칸을 비운다.
+    판 옆에는 미리 만든 앞뒤 달의 쪽(`.is-beside`)도 있어 지금 쪽만 읽는다. 앞뒤 쪽까지 읽으면 3월 쪽의 흐린 2월 28일 등이 함께 잡힌다."""
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2027-02-10")
     length = page.evaluate("() => history.length")
     _open_picker(page)
-    outside = page.evaluate("""() => [...document.querySelectorAll('.cal-picker .cal-picker-day.is-outside')].map((a) => [a.dataset.date, a.getAttribute('aria-label')])""")
+    outside = page.evaluate("""() => [...document.querySelectorAll('.cal-picker-page:not(.is-beside) .cal-picker-day.is-outside')].map((a) => [a.dataset.date, a.getAttribute('aria-label')])""")
     assert outside[0] == ["2027-01-31", "1월 31일 일요일, 녹색"], outside
     assert [o[0] for o in outside[1:]] == [f"2027-03-0{d}" for d in range(1, 7)], outside
-    look = page.evaluate("""() => { const a = document.querySelector('.cal-picker a[data-date="2027-03-01"]'), b = document.querySelector('.cal-picker a[data-date="2027-02-27"]');
+    look = page.evaluate("""() => { const shown = document.querySelector('.cal-picker-page:not(.is-beside)'), a = shown.querySelector('a[data-date="2027-03-01"]'), b = shown.querySelector('a[data-date="2027-02-27"]');
         const tertiary = getComputedStyle(document.documentElement).getPropertyValue('--text-tertiary').trim();
         const probe = document.createElement('span'); probe.style.color = tertiary; document.body.append(probe); const want = getComputedStyle(probe).color; probe.remove();
         return { num: getComputedStyle(a.querySelector('.cal-picker-num')).color, want, inMonth: getComputedStyle(b.querySelector('.cal-picker-num')).color,
                  bars: getComputedStyle(a.querySelector('.cal-picker-bars')).opacity }; }""")
     assert look["num"] == look["want"] and look["inMonth"] != look["want"] and float(look["bars"]) < 1, look
-    _press(page, ".cal-picker a[data-date='2027-01-31']")   # 앞 달의 날(1월의 첫 줄이 아니라 달 이름 아래가 아니다)
+    _press(page, ".cal-picker-page:not(.is-beside) a[data-date='2027-01-31']")   # 앞 달의 날(1월의 첫 줄이 아니라 달 이름 아래가 아니다)
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-31")
-    page.wait_for_timeout(500)
+    _wait_pushed(page)   # 1월은 여섯 주라 달력이 높아지고, 목록은 같은 움직임으로 따라간다
     state = _picker(page)
     assert state["title"] == "2027년 1월" and state["current"] == "/calendar/list/2027-01-31", state
     assert abs(_under_calendar(page, "2027-01-31")) <= 2
@@ -2952,6 +2963,26 @@ def test_the_dropped_calendar_fills_the_first_and_last_weeks_with_faded_neighbou
     big.wait_for_selector(".cal-picker:not([hidden])")
     assert big.evaluate("() => document.querySelectorAll('.cal-picker .cal-picker-day.is-outside').length") == 0
     assert big.evaluate("() => document.querySelectorAll('.cal-picker .cal-picker-day').length") == 28
+
+
+def test_the_day_picked_in_another_month_stays_under_the_calendar_when_the_next_frame_is_late(mobile_context):
+    """달력에서 앞 달의 흐린 날을 누르면 목록은 그날의 줄을 두고(`scrollToRow`) 다음 프레임에 한 번 더 둔다(helpers.js `scrollUnderBar`). 그사이
+    달력이 그 달(여섯 주)로 넘어가 높아지고, 밀려난 목록이 같은 움직임으로 따라간다(ADR-058 §3). 다시 둘 때는 그때 밀어 낸 길이로 재야 한다. 전에는
+    누른 때의 길이를 다시 써서, 다음 프레임이 움직임보다 늦게 오면 그 차이(한 주, 약 46px)만큼 더 스크롤해 줄이 달력 밑에 가렸다. 실제 브라우저는
+    다음 프레임이 판의 크기를 재기 전에 오지만, e2e의 시계(`freeze_today`)는 다음 프레임을 타이머로 흉내 내 기계가 바쁘면 늦게 왔다(known-issues §90).
+    여기서는 다음 프레임을 0.6초 늦춰 늘 늦게 오게 한다."""
+    page = mobile_context.new_page()
+    _open_list(page, "calendar/list/2027-02-10")
+    _open_picker(page)
+    page.evaluate("""() => { const raf = window.requestAnimationFrame; window.__raf = raf;
+        window.requestAnimationFrame = (cb) => setTimeout(() => raf(cb), 600); }""")
+    _press(page, ".cal-picker-page:not(.is-beside) a[data-date='2027-01-31']")
+    page.wait_for_url(f"{BASE}/calendar/list/2027-01-31")
+    page.wait_for_timeout(900)   # 늦춘 다음 프레임이 지나간다
+    page.evaluate("() => { window.requestAnimationFrame = window.__raf; }")
+    _wait_pushed(page)
+    assert _picker(page)["title"] == "2027년 1월"
+    assert abs(_under_calendar(page, "2027-01-31")) <= 2
 
 
 @pytest.mark.only_browser("chromium")

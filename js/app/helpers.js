@@ -609,13 +609,18 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
    * (calendar.js), the verse a resumed chapter goes back to (views.js renderChapter). Placed again on the next
    * frame, once the layout of the new view has settled — unless the reader has started to scroll by then (wheel,
    * touch, pointer, key): placing again would take their scroll back.
+   * `below` may be a function, read again at each placement: what it measures can change before the next frame. The calendar
+   * list passes the length the dropped calendar has pushed it by (calendar.js scrollToRow), which grows when the calendar turns
+   * to a month with more weeks; reusing the length of the first placement scrolled the row under the calendar by the difference
+   * whenever the next frame came after the push had moved (known-issues §90).
    * @param {Element} target
-   * @param {number} [below]  px to leave between the bar and the target — the calendar list's pinned week head
+   * @param {number | (() => number)} [below]  px to leave between the bar and the target — the calendar list's pinned week head
    */
   function scrollUnderBar(target, below = 0) {
     const place = () => {
       if (!target.isConnected) return;
-      window.scrollTo({ top: window.scrollY + target.getBoundingClientRect().top - barBottom() - below, behavior: "instant" });
+      const gap = typeof below === "function" ? below() : below;
+      window.scrollTo({ top: window.scrollY + target.getBoundingClientRect().top - barBottom() - gap, behavior: "instant" });
     };
     place();
     const waiting = new AbortController();
