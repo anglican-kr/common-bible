@@ -243,10 +243,13 @@ def pytest_runtest_protocol(item):
 def _dump_greenlet_stacks(item):
     try:
         import greenlet  # installed with playwright
+    except ImportError:
+        return
+    try:  # pytest's private stash key for its stderr copy; fall back to stderr if it moves
         from _pytest.faulthandler import fault_handler_stderr_fd_key
         fd = item.config.stash.get(fault_handler_stderr_fd_key, 2)
     except ImportError:
-        return
+        fd = 2
     tests_dir = str(item.path.parent)
     lines = [f"\n--- {item.nodeid}: suspended greenlet stacks after faulthandler_timeout ---\n"]
     for obj in gc.get_objects():
