@@ -83,6 +83,18 @@ let committedRite = false;
  */
 let topOnNextDraw = null;
 /**
+ * 설정을 바꿔 이 화면을 다시 그리는 라우트의 순번과 그때 보던 스크롤(settings-ui.js `redrawThenAnnounce`). 라우터는 그리기 전에 「불러오는 중」을
+ * 그려 페이지가 짧아지므로 스크롤이 맨 위로 간다. 맨 위부터 그리지 않는 그리기(`startsFromTop`)는 이 자리로 돌아간다. 순번이 다르면(다른 화면으로
+ * 갔거나 그리지 못했으면) 쓰지 않는다.
+ * @type {{ y: number, seq: number | null } | null}
+ */
+let placeOnNextDraw = null;
+// Fired just before route() starts the redraw, so routeSeq() + 1 is the number of the route that draws it
+window.addEventListener("settings:before-redraw", () => {
+  const seq = window.routeSeq?.();
+  placeOnNextDraw = { y: window.scrollY, seq: seq === undefined ? null : seq + 1 };
+});
+/**
  * 시각으로 고른 화면을 처음 그릴 때 밑줄이 출발하는 탭, 곧 앞 시간대의 탭(ADR-066 §4). 라우트를 시작할 때 정하고 탭 줄을 그리면 비운다(`commitTabs`).
  * @type {LectionaryTabKey | null}
  */
@@ -2708,6 +2720,19 @@ function startsFromTop(date, tab, rite = false) {
 }
 
 /**
+ * 그린 뒤의 스크롤. 맨 위부터 그리면 0이고, 설정을 바꿔 다시 그린 것이면 보던 자리다(`placeOnNextDraw`). 설정을 바꿔도 본문이 통째로 바뀌는
+ * 그리기(형식을 바꾼 아침기도와 저녁기도 탭, ADR-059 §1)는 맨 위부터다. 요일별 송가만 바꾼 예식문과 탭 줄만 바뀐 밤기도와 감사성찬례 탭(ADR-068
+ * §1)은 보던 자리다. 그 밖에는 null이라 스크롤을 건드리지 않는다.
+ * @param {boolean} fromTop  `startsFromTop`의 판단 @returns {number | null}
+ */
+function scrollAfterDraw(fromTop) {
+  const place = placeOnNextDraw;
+  placeOnNextDraw = null;
+  if (fromTop) return 0;
+  return place && (place.seq === null || place.seq === window.routeSeq?.()) ? place.y : null;
+}
+
+/**
  * 예식문의 인쇄된 단락 하나(ADR-059 §5). 인쇄된 기호는 앞에 그대로 보이고 스크린 리더에는 숨기며, 대신 누구의 말인지를 읽힌다. 앞 단락과
  * 같은 사람이 잇는 연은 기호도 말하는 사람도 다시 적지 않는다. 행은 인쇄된 대로 나눈다.
  * @param {Extract<RiteBlock, { kind: "line" }>} b
@@ -2923,7 +2948,7 @@ function commitOffice(o, tabs, chapters, rite) {
   commitTitleDateNav(o);
   commitTabs(tabs, underlineFrom);
   clearNode($app);
-  const fromTop = startsFromTop(o.date, o.tab, o.rite);
+  const scrollTop = scrollAfterDraw(startsFromTop(o.date, o.tab, o.rite));
   const root = el("div", { className: "lectionary" });
   const failure = !o.loaded ? OFFICE_LOAD_FAILURE : o.rite && !(rite && rite.blocks) ? RITE_LOAD_FAILURE : null;
   root.appendChild(buildOfficeHeader(o, o.rite && !failure));
@@ -2956,7 +2981,7 @@ function commitOffice(o, tabs, chapters, rite) {
     });
   }
   $app.appendChild(root);
-  if (fromTop && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
+  if (scrollTop !== null && window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: "instant" });
   // 받지 못했으면 안 된 것도 함께 읽힌다. 제목만 들리면 성공한 화면과 귀로 구별되지 않는다(views.js `commitFailure`와 같다)
   announce(`${dateLabel(o.date)} — ${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}${failure ? ` — ${failure}` : ""}`);
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, tab-history.js `pickCalendarTabDest`). 화면을 다 그린 뒤에 적는다. 그리다 던지면 실패
@@ -2976,13 +3001,13 @@ function commit(m, tabs, chapters) {
   commitTitleDateNav(m);
   commitTabs(tabs, underlineFrom);
   clearNode($app);
-  const fromTop = startsFromTop(m.date, "eucharist");
+  const scrollTop = scrollAfterDraw(startsFromTop(m.date, "eucharist"));
 
   const root = el("div", { className: "lectionary" });
   // 붙이기 · 알리기 — 빈 전례일 화면도 같은 끝이다. 누른 컨트롤로 포커스를 돌려주는 것은 그 뒤 라우터의 몫이다(routing.js).
   const finish = () => {
     $app.appendChild(root);
-    if (fromTop && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
+    if (scrollTop !== null && window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: "instant" });
     announceDay(m);
   };
   root.appendChild(buildHeader(m));

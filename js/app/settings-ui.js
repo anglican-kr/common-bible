@@ -930,22 +930,15 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   // route() announces the view it draws, so a toggle's result goes after it, or that replaces the result. If the user
   // has moved on by then, the new view's title stays.
-  // `keepPlace`: route() paints its loading placeholder first, which shortens the page and drops the scroll to the top;
-  // only a pressed link gets its place back (restoreFocusSpot). When the redraw kept the address, the body is the same,
-  // so put the scroll back where it was.
-  // 「성무일과」를 바꾸면 밤기도와 감사성찬례 탭은 탭 줄만 바뀌고(ADR-068 §1) 본문은 그대로라 보던 자리에 남는다. 형식이 바뀐 아침기도와
-  // 저녁기도 탭은 주소가 바뀌어 맨 위부터다(ADR-059 §1)
+  // `keepPlace`: the lectionary view puts the scroll back where it was unless that draw starts at the top
+  // (lectionary.js `scrollAfterDraw`). route() paints its loading placeholder first, which drops the scroll to the top.
   /** @param {string} msg @param {boolean} [keepPlace] */
   async function redrawThenAnnounce(msg, keepPlace = false) {
-    const address = location.pathname + location.search;
-    const y = window.scrollY;
+    if (keepPlace) window.dispatchEvent(new Event("settings:before-redraw"));
     const drawing = route();
     const seq = window.routeSeq?.();
     await drawing;
-    if (window.routeSeq?.() !== seq) return;
-    // `instant`: the page scrolls smoothly (CSS), which would show the drop to the top sliding back
-    if (keepPlace && location.pathname + location.search === address && window.scrollY !== y) window.scrollTo({ top: y, behavior: "instant" });
-    announce(msg);
+    if (window.routeSeq?.() === seq) announce(msg);
   }
 
   /** @param {string} title @returns {HTMLElement} */

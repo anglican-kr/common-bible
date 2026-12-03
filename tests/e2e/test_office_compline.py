@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, press_center
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, RECORD_ANNOUNCEMENTS, open_settings, press_center
 from .test_navigation import CENTRE, TRACE_UNDERLINE, _assert_slides
 
 BASE = "http://localhost:8080"
@@ -377,20 +377,17 @@ def test_setting_flipped_on_compline_keeps_the_tab_and_the_scroll(browser):
         _open_compline(page)
         morning = f"{TABS}[data-focus-key='tab:morning']"
         assert page.get_attribute(morning, "href") == f"/{DAY}?office=morning&rite=1"
-        page.evaluate("() => window.scrollTo(0, 400)")
+        page.evaluate(RECORD_ANNOUNCEMENTS)
+        page.evaluate("() => scrollTo({ top: 400, behavior: 'instant' })")
         page.wait_for_function("() => Math.abs(scrollY - 400) < 1")
         for body, href in (("독서만", f"/{DAY}?office=morning"), ("예식문 전체", f"/{DAY}?office=morning&rite=1")):
-            page.locator("#settings-anchor .settings-btn").click()
-            pop = page.locator(".settings-popover")
-            pop.wait_for(state="visible")
-            pop.get_by_role("group", name="성무일과").get_by_role("button", name=body).click()
-            page.wait_for_function(f"() => document.querySelector(\"{morning}\")?.getAttribute('href') === '{href}'")
+            open_settings(page).get_by_role("group", name="성무일과").get_by_role("button", name=body).click()
+            # 다시 그린 뒤에 알린다(settings-ui.js `redrawThenAnnounce`). 스크롤은 그 전에 제자리로 돌아와 있다
+            page.wait_for_function(f"() => window.__said.includes('성무일과는 {body}')")
+            assert page.get_attribute(morning, "href") == href, body
             assert _here(page) == COMPLINE, body
             assert _current_tab(page) == "밤기도", body
             assert _tab_names(page) == FOUR, body
             assert abs(page.evaluate("() => scrollY") - 400) <= 2, body
-            if pop.is_visible():
-                page.keyboard.press("Escape")
-                pop.wait_for(state="hidden")
     finally:
         ctx.close()
