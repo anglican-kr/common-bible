@@ -878,9 +878,12 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
    * (null = where it is). With `slide` (the Animation returned by slideTabUnderline for the same change) the row moves
    * over the same delay/duration/easing and pauses/plays with it; without it, or under reduced motion, it jumps.
    * No-op when the row does not overflow.
+   * With `asLoaded` the row ends where a freshly drawn row would show `tab` (the least move from scrollLeft 0), not the
+   * least move from where it starts: a by-time opening ends where loading that tab's address puts the row (ADR-068 §2).
    * The caller sets `from` before it measures the underline's start (`tabUnderlineSpot`, `slideTabUnderline`): the slide's
    * offset is taken against the tab where it is drawn when the slide starts, and the tab moves with the row from there.
-   * @param {HTMLElement} row @param {Element | null} tab @param {{ from?: number | null, slide?: Animation | null }} [o]
+   * @param {HTMLElement} row @param {Element | null} tab
+   * @param {{ from?: number | null, slide?: Animation | null, asLoaded?: boolean }} [o]
    */
   function revealTopTab(row, tab, o = {}) {
     rowReveals.delete(row);
@@ -889,7 +892,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     const start = row.scrollLeft;
     const box = row.getBoundingClientRect(), r = tab.getBoundingClientRect(), cs = getComputedStyle(row);
     const x = start - box.left - row.clientLeft;   // viewport x → x in the row's scrolled content
-    const to = revealScrollLeft(start, r.left + x - (parseFloat(cs.paddingLeft) || 0), r.right + x + (parseFloat(cs.paddingRight) || 0),
+    const to = revealScrollLeft(o.asLoaded ? 0 : start, r.left + x - (parseFloat(cs.paddingLeft) || 0), r.right + x + (parseFloat(cs.paddingRight) || 0),
       row.clientWidth, row.scrollWidth - row.clientWidth);
     const slide = o.slide;
     const p0 = slide ? slideProgress(slide) : null;

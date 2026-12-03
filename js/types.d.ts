@@ -1202,9 +1202,10 @@ export interface AppHelpers {
   /**
    * 옆으로 밀리는 탭 줄에서 `tab`이 다 보이게 줄을 옮긴다. `from`은 시작할 `scrollLeft`(null이면 지금 자리). `slide`(같은 변화의
    * `slideTabUnderline` 움직임)를 주면 그 지연, 길이, 가속으로 함께 옮겨 가고 함께 멈춘다. 없거나 움직임 줄이기 설정이면 바로 옮긴다. 줄이 넘치지
-   * 않으면 아무 일도 없다(ADR-068 §1).
+   * 않으면 아무 일도 없다(ADR-068 §1). `asLoaded`면 지금 자리에서가 아니라 새로 그린 줄(`scrollLeft` 0)에서 가장 적게 옮긴 자리, 곧 그 탭의 주소를
+   * 직접 연 화면의 자리에서 끝난다(시각으로 연 화면, ADR-068 §2).
    */
-  revealTopTab: (row: HTMLElement, tab: Element | null, o?: { from?: number | null, slide?: Animation | null }) => void;
+  revealTopTab: (row: HTMLElement, tab: Element | null, o?: { from?: number | null, slide?: Animation | null, asLoaded?: boolean }) => void;
   /** 상단 바(`#sticky-group`)의 아래쪽 — 화면 위에서 잰 px. 그 위는 상단 바가 가린다. 호출할 때마다 잰다. */
   barBottom: () => number;
   /** iOS가 보이는 영역을 내린 동안 상단 바를 내린 길이(`--vv-shift`, px). 어긋나지 않았으면 0이다(known-issues §88). `barBottom()`에 들어 있다. */

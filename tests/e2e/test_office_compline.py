@@ -551,9 +551,9 @@ def test_narrow_row_opened_at_nine_moves_with_the_underline_to_compline(browser)
         ctx.close()
 
 
-def test_narrow_row_opened_after_midnight_starts_where_compline_shows(browser):
-    """0시부터 시각으로 열면 아침기도의 밑줄은 밤기도에서 오므로, 탭 줄은 밤기도가 보이는 자리에서 시작하고 아침기도가 다 보이는 자리에서
-    끝난다(ADR-068 §2)."""
+def test_narrow_row_opened_after_midnight_moves_from_compline_to_morning(browser):
+    """0시부터 시각으로 열면 아침기도의 밑줄은 밤기도에서 오므로, 탭 줄은 밤기도가 보이는 자리에서 시작해 밑줄과 함께 아침기도 쪽으로 옮겨 간다.
+    끝나는 자리는 아침기도 주소를 직접 연 화면과 같은 왼쪽 끝이다(ADR-068 §2)."""
     ctx = _narrow_context(browser)
     try:
         page = ctx.new_page()
@@ -562,24 +562,31 @@ def test_narrow_row_opened_after_midnight_starts_where_compline_shows(browser):
         first, last = frames[0], frames[-1]
         _row_overflows(first)
         assert _shows(first, "compline") and first["s"] > 0, first
-        assert abs(first["x"] - first["tabs"]["compline"][2]) < 1, first
-        assert _shows(last, "morning"), last
+        assert abs(first["x"] - first["tabs"]["compline"][2]) < 1, first   # 밑줄은 밤기도 아래에서 보이며 시작한다
+        assert last["s"] == 0 and _shows(last, "morning") and _shows(last, "eucharist"), last
         assert abs(last["x"] - last["tabs"]["morning"][2]) < 1, last
-        _assert_slides([f["x"] for f in frames], first["tabs"]["compline"][2], last["tabs"]["morning"][2])
+        _assert_row_moves_with_underline(frames)
+        _assert_underline_glides([f["x"] for f in frames], first["tabs"]["compline"][2], last["tabs"]["morning"][2])
     finally:
         ctx.close()
 
 
-def test_narrow_row_opened_by_the_hour_with_reduced_motion_is_in_place_at_once(browser):
-    """움직임 줄이기 설정이면 시각으로 열어도 탭 줄은 처음부터 밤기도가 보이는 자리이고 아무것도 움직이지 않는다(ADR-068 §1)."""
+@pytest.mark.parametrize(("hour", "tab", "scrolled"), [
+    pytest.param(21, "compline", True, id="compline"),
+    pytest.param(0, "morning", False, id="morning-after-midnight"),
+])
+def test_narrow_row_opened_by_the_hour_with_reduced_motion_is_in_place_at_once(browser, hour, tab, scrolled):
+    """움직임 줄이기 설정이면 시각으로 열어도 탭 줄은 처음부터 주소를 직접 연 화면과 같은 자리이고 아무것도 움직이지 않는다. 밤기도는 밤기도가
+    보이는 자리, 아침기도는 왼쪽 끝이다(ADR-068 §1)."""
     ctx = _narrow_context(browser, reduced=True)
     try:
         page = ctx.new_page()
-        _open_by_the_hour(page, 21, reduced=True)
+        _open_by_the_hour(page, hour, reduced=True)
         frames = _frames(page)
         _row_overflows(frames[0])
-        assert all(_shows(f, "compline") for f in frames), frames[0]
+        assert all(_shows(f, tab) for f in frames), frames[0]
         assert {round(f["s"]) for f in frames} == {round(frames[-1]["s"])}, [f["s"] for f in frames]
+        assert (frames[-1]["s"] > 0) == scrolled, frames[-1]
         assert not [f for f in frames if f["anims"]], "움직임이 있었다"
     finally:
         ctx.close()

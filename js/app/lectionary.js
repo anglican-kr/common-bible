@@ -1818,8 +1818,9 @@ function commitTabs(tabs, underlineFrom, rowScroll) {
  */
 function slideOpening(tab, from) {
   const anim = slideTabUnderline(tab, from, true);
-  // 탭 줄이 화면보다 넓으면 밑줄과 함께 옮겨 가고, 시작 화면 아래에서는 밑줄과 함께 멈춰 있다(ADR-068 §1). 움직임의 진행을 밑줄에서 읽는다
-  if (tab?.parentElement) revealTopTab(tab.parentElement, tab, { slide: anim });
+  // 탭 줄이 화면보다 넓으면 밑줄과 함께 옮겨 가고, 시작 화면 아래에서는 밑줄과 함께 멈춰 있다(ADR-068 §1). 움직임의 진행을 밑줄에서 읽는다.
+  // 끝나는 자리는 그 탭의 주소를 직접 연 화면과 같다. 자정 뒤에 열면 밤기도가 보이는 자리에서 아침기도 쪽으로 옮겨 간다(ADR-068 §2)
+  if (tab?.parentElement) revealTopTab(tab.parentElement, tab, { slide: anim, asLoaded: true });
   const launch = document.getElementById("launch-screen");
   if (!anim || !launch) return;
   anim.pause();
