@@ -219,6 +219,7 @@ function loadNudge(opts = {}) {
     handOff = null,
     handOffMark = false,
     overlayOpen = false,
+    reopened = false,
   } = opts;
 
   let savedState = { ...initialState };
@@ -246,6 +247,7 @@ function loadNudge(opts = {}) {
     openInstallModal: () => { openCalls.push(true); },
     handOffUrl: () => handOff,
     hasHandOffMark: () => handOffMark,
+    reopenedForUpdate: () => reopened,
     installOverlay: { isOpen: overlayOpen },
     setTimeout: (fn, ms) => {
       timers.push({ fn, ms });
@@ -1046,6 +1048,18 @@ test("nudge: neverShow=true → returns early (visits NOT incremented)", () => {
   h.maybeShowInstallNudge();
   assert.equal(h.getState().visits, 5, "visits unchanged when neverShow=true");
   assert.equal(h.timers.length, 0);
+});
+
+test("nudge: a page an app update reloaded is not a visit — not counted, nothing opens (ADR-067 §4)", () => {
+  // The count would reach nextShow here: a real visit opens the guide (the test above this block's twin, visits 0 → 1).
+  const h = loadNudge({
+    platformReturn: "ios-safari",
+    initialState: { visits: 0, nextShow: 1, neverShow: false },
+    reopened: true,
+  });
+  h.maybeShowInstallNudge();
+  assert.equal(h.getState().visits, 0, "the reload is the visit already counted");
+  assert.equal(h.timers.length, 0, "no guide opens while the user is away");
 });
 
 test("nudge: just-installed in 1500ms gap → modal NOT shown", () => {

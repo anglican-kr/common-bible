@@ -886,7 +886,12 @@ async function route(opts) {
         highlightVerseSpec: parsed.highlightVerseSpec,
         resumeVerse,
       });
-      saveReadingPosition(bookId, chapter, resumeVerse);
+      // A chapter an app update reopened keeps the verse 이어읽기 remembers: the scroll about to be restored is that
+      // verse's place, and a page reloaded while hidden gets no scroll event to save it again (ADR-067 §4). Any other
+      // chapter opened without a verse to resume starts at its top, so the verse is cleared.
+      const keptVerse = window.tabHistory?.restoresForUpdate() && savedPos && savedPos.bookId === bookId
+        && savedPos.chapter === chapter ? savedPos.verse : null;
+      saveReadingPosition(bookId, chapter, resumeVerse ?? keptVerse);
       startScrollTracking(bookId, chapter);
       holdReadingPlace("#app .verse[data-vref]");
       // 송가는 송가 이름이다(「이사야 셋째 송가」, ADR-047 §2)
