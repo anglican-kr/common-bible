@@ -812,7 +812,7 @@ def test_chapter_picker_follows_the_top_bar_when_only_the_bar_changes(browser, v
         assert abs(inset["top"] - inset["bar"]) <= 1, inset
         assert abs(inset["gap"]) < 0.01, inset
 
-        # 판을 닫으면 상단 바를 더는 지켜보지 않는다. 바뀌어도 화면을 밀지 않는다
+        # 판을 닫은 뒤 상단 바가 바뀌어도 화면을 밀지 않는다. 지켜보기를 멈추는 것(`disconnect`)은 e2e로 구별되지 않아 유닛이 본다
         page.locator(".title-picker-btn").click()
         page.wait_for_selector(".chapter-popover", state="hidden", timeout=2_000)
         page.evaluate("() => document.getElementById('sticky-group').style.removeProperty('padding-top')")
