@@ -175,11 +175,11 @@ const TABS = { home: "/john/3", search: "/search?q=사랑", bookmarks: "/bookmar
 test("packUpdateRestore → parseUpdateRestore: 주소가 같으면 되살릴지, 탭마다의 마지막 화면, 스크롤 기억을 그대로 돌려준다", () => {
   const scroll = [["/john/3", 1500], ["/calendar/2026-12", 0], ["/settings", 320.5]];
   const raw = packUpdateRestore("/settings", "/settings", true, TABS, scroll);
-  assert.deepEqual(JSON.parse(raw), { v: 1, path: "/settings", restore: true, tabs: TABS, scroll });
-  assert.deepEqual(plain(parseUpdateRestore(raw, "/settings")), { restore: true, tabs: TABS, scroll });
+  assert.deepEqual(JSON.parse(raw), { v: 1, path: "/settings", restore: true, seen: false, tabs: TABS, scroll });
+  assert.deepEqual(plain(parseUpdateRestore(raw, "/settings")), { restore: true, seen: false, tabs: TABS, scroll });
   // 라우트가 그리는 중에 적었으면 그 주소의 스크롤은 되살리지 않는다. 탭 기억과 스크롤 기억은 잇는다
   const drawing = packUpdateRestore("/john/4", "/john/3", false, TABS, scroll);
-  assert.deepEqual(plain(parseUpdateRestore(drawing, "/john/4")), { restore: false, tabs: TABS, scroll });
+  assert.deepEqual(plain(parseUpdateRestore(drawing, "/john/4")), { restore: false, seen: false, tabs: TABS, scroll });
   // 되살릴지는 참일 때만 참이다(손으로 고친 저장값)
   assert.equal(parseUpdateRestore(JSON.stringify({ ...JSON.parse(raw), restore: "yes" }), "/settings").restore, false);
 });
@@ -206,11 +206,11 @@ test("parseUpdateRestore: 그 탭의 앱 안 주소가 아닌 탭 항목은 뺀�
     calendar: "/calendar/list/2026-12-20",
     extra: "/john/1",
   } });
-  assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { restore: false, tabs: { calendar: "/calendar/list/2026-12-20" }, scroll: [] });
+  assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { restore: false, seen: false, tabs: { calendar: "/calendar/list/2026-12-20" }, scroll: [] });
   // JSON 의 "__proto__" 키는 자기 속성이고 탭이 아니다
-  assert.deepEqual(plain(parseUpdateRestore('{"v":1,"path":"/","tabs":{"__proto__":{"home":"/john/1"}}}', "/")), { restore: false, tabs: {}, scroll: [] });
+  assert.deepEqual(plain(parseUpdateRestore('{"v":1,"path":"/","tabs":{"__proto__":{"home":"/john/1"}}}', "/")), { restore: false, seen: false, tabs: {}, scroll: [] });
   // 탭 항목이 객체가 아니어도 되살릴 수 있는 것은 되살린다
-  assert.deepEqual(plain(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: "x", scroll: [["/", 10]] }), "/")), { restore: false, tabs: {}, scroll: [["/", 10]] });
+  assert.deepEqual(plain(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: "x", scroll: [["/", 10]] }), "/")), { restore: false, seen: false, tabs: {}, scroll: [["/", 10]] });
 });
 
 test("parseUpdateRestore: 주소 해석기가 다른 사이트로 읽는 주소(역슬래시, 제어 문자)는 탭 항목에서도 스크롤 항목에서도 뺀다", () => {
@@ -218,7 +218,7 @@ test("parseUpdateRestore: 주소 해석기가 다른 사이트로 읽는 주소(
   const bad = ["/\\evil.example/x", "/\t/evil.example/x", "/\n/evil.example/x", "/\r/evil.example/x", "/john/3\u0000", "/john\u007f/3", "/john\\3"];
   for (const p of bad) {
     const raw = JSON.stringify({ v: 1, path: "/", tabs: { home: p }, scroll: [[p, 10], ["/john/3", 20]] });
-    assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { restore: false, tabs: {}, scroll: [["/john/3", 20]] }, JSON.stringify(p));
+    assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { restore: false, seen: false, tabs: {}, scroll: [["/john/3", 20]] }, JSON.stringify(p));
   }
   // 그 해석이 정말 다른 사이트인지 확인해 둔다(이 시험이 지키는 까닭)
   assert.equal(new URL("/\\evil.example/x", "https://bible.anglican.kr").host, "evil.example");
@@ -236,8 +236,8 @@ test("parseUpdateRestore: [문자열, 0 이상의 유한한 수]가 아닌 스�
     ["/a", 10], ["/b", -1], ["/c", "20"], [3, 30], ["/d"], ["/e", 1, 2], "x", null, ["/f", null], ["/g", 0],
   ] });
   // 1e999 는 JSON 이 Infinity 를 적지 못해 null 이 된다 — 위의 ["/f", null] 과 같다
-  assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { restore: false, tabs: {}, scroll: [["/a", 10], ["/g", 0]] });
-  assert.deepEqual(plain(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: {}, scroll: { "/a": 1 } }), "/")), { restore: false, tabs: {}, scroll: [] });
+  assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { restore: false, seen: false, tabs: {}, scroll: [["/a", 10], ["/g", 0]] });
+  assert.deepEqual(plain(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: {}, scroll: { "/a": 1 } }), "/")), { restore: false, seen: false, tabs: {}, scroll: [] });
 });
 
 test("packUpdateRestore: 스크롤 기억은 50개까지, 최근에 쓴 것부터 남긴다", () => {
@@ -264,4 +264,14 @@ test("packUpdateRestore: 다시 열 주소, 보이는 화면, 탭마다의 마�
   assert.deepEqual(keys.filter((p) => p.startsWith("/lectionary/")), days.slice(-46).map(([p]) => p));
   assert.deepEqual(packed[0], ["/john/1", 900]);
   assert.deepEqual(packed[1], ["/ps/119", 1500]);
+});
+
+test("packUpdateRestore / parseUpdateRestore: 이미 그려 방문을 보낸 화면인지(seen)를 적고 읽는다", () => {
+  // 다 그린 화면에서 바뀜: 다시 연 화면은 방문을 다시 보내지 않는다
+  assert.equal(parseUpdateRestore(packUpdateRestore("/john/3", "/john/3", true, TABS, [], true), "/john/3").seen, true);
+  // 그리는 중에 바뀜(링크, 뒤로 가기): 그 화면의 방문은 아직 보내지 않았다
+  assert.equal(parseUpdateRestore(packUpdateRestore("/john/4", "/john/3", false, TABS, [], false), "/john/4").seen, false);
+  // 적지 않으면 거짓이고, true가 아닌 값도 거짓이다
+  assert.equal(parseUpdateRestore(packUpdateRestore("/john/3", "/john/3", true, TABS, []), "/john/3").seen, false);
+  assert.equal(parseUpdateRestore(JSON.stringify({ v: 1, path: "/john/3", seen: "yes", tabs: {}, scroll: [] }), "/john/3").seen, false);
 });

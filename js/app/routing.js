@@ -380,6 +380,9 @@ function updatePageMeta(opts = {}) {
 // the user may have moved on, and the earlier screen's visit would go out under the next screen's title and address
 // (known-issues §76 — iOS Safari has no requestIdleCallback, so the send waits 200 ms there).
 function trackPageView() {
+  // A screen reopened by an app update was drawn, and counted, before the reload: the user did not open it again
+  // (ADR-067 §4). Asked before anything else, so the answer is used up by the first screen drawn either way.
+  if (window.tabHistory?.takeUpdateReopen()) return;
   if (typeof gtag !== "function") return;
   const params = {
     page_title: document.title,

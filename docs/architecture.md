@@ -420,7 +420,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-keep-awake-minutes` | 설정 「화면 꺼짐 방지」의 분(5, 10, 15, 30, 60, 120. 끔이면 키를 지운다, [ADR-065](decisions/065-keep-screen-awake.md) §3) | 로컬 전용 |
 | `sessionStorage` | `bible-drive-redirect-state-pkce` | PKCE `{nonce, verifier, returnTo, ts, flow}` (10분 TTL) | 임시 |
 | `sessionStorage` | `bible-drive-back-nav-context` | 리디렉션 전의 기록 길이 (돌아온 뒤 뒤로 가기 보정) | 임시 |
-| `sessionStorage` | `bible-update-restore` | 업데이트로 다시 불러오기 직전의 주소, 탭마다 마지막 경로, 화면마다 스크롤 위치(50개까지. 탭마다의 화면과 다시 열 주소는 늘 남기고 나머지는 최근에 쓴 것). 다시 불러온 화면이 한 번 읽고 지운다(ADR-031 §6, ADR-067 §4) | 임시 |
+| `sessionStorage` | `bible-update-restore` | 업데이트로 다시 불러오기 직전의 주소, 그 화면의 방문 기록을 이미 보냈는지, 탭마다 마지막 경로, 화면마다 스크롤 위치(50개까지. 탭마다의 화면과 다시 열 주소는 늘 남기고 나머지는 최근에 쓴 것). 다시 불러온 화면이 한 번 읽고 지운다(ADR-031 §6, ADR-067 §4) | 임시 |
 | `IndexedDB` | `bible-drive-sync` (`keys`, `tokens`) | AES-GCM으로 암호화한 갱신 토큰(암호화 키는 꺼낼 수 없는 상태로 저장한다. `extractable: false`) | 로컬 전용 |
 | `IndexedDB` | `bible-audio-cache` / `entries` | 오디오 LRU 기록([ADR-016](decisions/016-audio-cache-lru.md)) | 로컬 전용 |
 | `IndexedDB` | `bible-manifest-sync` / `snapshots` | 직전 매니페스트 스냅샷(비교 기준) | 로컬 전용 |

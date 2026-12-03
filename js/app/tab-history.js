@@ -100,22 +100,24 @@ window.tabHistory = (() => {
    *   user reached that address by a link, which never restores (ADR-031 §1).
    * @param {Record<"home"|"search"|"bookmarks"|"settings"|"calendar", string>} lastPaths
    * @param {[string, number][]} scrollEntries  oldest use first
+   * @param {boolean} [seen]  whether `path`'s screen was drawn, and its visit sent, before the reload. The reload then
+   *   sends no second visit for it (ADR-067 §4). False while a route is drawing: that screen's visit is still owed.
    * @returns {string}
    */
-  function packUpdateRestore(path, shown, restore, lastPaths, scrollEntries) {
+  function packUpdateRestore(path, shown, restore, lastPaths, scrollEntries, seen = false) {
     const keep = new Set([path, shown, ...Object.values(lastPaths)]);
     const kept = scrollEntries.filter(([p]) => keep.has(p));
     const room = Math.max(0, UPDATE_RESTORE_SCROLL_MAX - kept.length);
     const recent = room > 0 ? scrollEntries.filter(([p]) => !keep.has(p)).slice(-room) : [];
     const chosen = new Set([...kept, ...recent]);
     const scroll = scrollEntries.filter((e) => chosen.has(e));
-    return JSON.stringify({ v: 1, path, restore, tabs: { ...lastPaths }, scroll });
+    return JSON.stringify({ v: 1, path, restore, seen, tabs: { ...lastPaths }, scroll });
   }
 
   /**
    * @param {string | null} raw
    * @param {string} currentPath  this page's address
-   * @returns {{ restore: boolean, tabs: Partial<Record<"home"|"search"|"bookmarks"|"settings"|"calendar", string>>, scroll: [string, number][] } | null}
+   * @returns {{ restore: boolean, seen: boolean, tabs: Partial<Record<"home"|"search"|"bookmarks"|"settings"|"calendar", string>>, scroll: [string, number][] } | null}
    */
   function parseUpdateRestore(raw, currentPath) {
     if (raw == null) return null;
@@ -140,7 +142,7 @@ window.tabHistory = (() => {
         }
       }
     }
-    return { restore: data.restore === true, tabs, scroll: scroll.slice(-UPDATE_RESTORE_SCROLL_MAX) };
+    return { restore: data.restore === true, seen: data.seen === true, tabs, scroll: scroll.slice(-UPDATE_RESTORE_SCROLL_MAX) };
   }
   // ── END UPDATE_RESTORE ──
 
@@ -179,6 +181,10 @@ window.tabHistory = (() => {
   // (받는 동안 누른 링크) 버린다. 링크로 간 곳은 되살리지 않는다(ADR-031 §1).
   /** @type {string | null} */
   let updateRestorePath = null;
+  // 업데이트로 다시 불러오기 전에 이미 그려 방문을 보낸 화면의 주소. 다시 연 그 화면은 방문을 한 번 더 보내지 않는다(ADR-067 §4,
+  // `takeUpdateReopen`). 사용자가 화면을 연 것이 아니기 때문이다.
+  /** @type {string | null} */
+  let updateSeenPath = null;
   // 업데이트로 다시 불러온 화면이면 그 전의 탭 기억과 스크롤 기억을 잇고, 첫 라우트에서 이 주소의 스크롤을 되살린다(ADR-067 §4).
   // 키는 읽자마자 지워 뒤의 손으로 한 새로 고침은 아무것도 되살리지 않는다.
   {
@@ -193,6 +199,7 @@ window.tabHistory = (() => {
       Object.assign(lastPathForTab, restored.tabs);
       for (const [p, y] of restored.scroll) scrollMemory.set(p, y);
       if (restored.restore) updateRestorePath = currentPath;
+      if (restored.seen) updateSeenPath = currentPath;
     }
   }
   // 지금 보이는 전례독서 화면이 그린 날("YYYY-MM-DD"). 거기서 캘린더 탭을 누르면 그날로 간다(ADR-038 §1). 다음 화면을 받는 동안에는 앞
@@ -253,8 +260,19 @@ window.tabHistory = (() => {
       // 적은 이 주소의 스크롤이 기억에 있다. 업데이트로 다시 연 화면을 받는 중에는 이 함수가 불리지 않는다(app.js가 첫 라우트가 끝난 뒤에
       // 서비스 워커를 등록한다). 뒤로 가기나 탭 전환으로 가는 중이면(`restoreNext`) 그 화면은 되살리는 화면이라 다시 연 뒤에도 되살린다.
       const restore = !routing || currentPath === here || restoreNext;
-      sessionStorage.setItem(UPDATE_RESTORE_KEY, packUpdateRestore(here, currentPath, restore, lastPathForTab, [...scrollMemory]));
+      sessionStorage.setItem(UPDATE_RESTORE_KEY, packUpdateRestore(here, currentPath, restore, lastPathForTab, [...scrollMemory], !routing));
     } catch { /* storage blocked or full: the update reloads without restoring */ }
+  }
+
+  /**
+   * 지금 그린 화면이 업데이트로 다시 연, 이미 방문을 보낸 화면인가. 처음 그린 화면에서 한 번만 참이다. 그 전에 다른 화면으로 갔으면
+   * 그 화면은 사용자가 연 것이라 거짓이다. `routing.js`의 `trackPageView`가 묻고, 참이면 방문을 보내지 않는다(ADR-067 §4).
+   * @returns {boolean}
+   */
+  function takeUpdateReopen() {
+    const seen = updateSeenPath;
+    updateSeenPath = null;
+    return seen !== null && seen === fullPath();
   }
 
   // route()가 새 경로 렌더를 마친 직후 호출(중복/리다이렉트는 route의 시퀀스 검사가
@@ -343,6 +361,7 @@ window.tabHistory = (() => {
     onRouteStart,
     onRouteEnd,
     saveForUpdate,
+    takeUpdateReopen,
     requestRestore,
     lastPath,
     recordPath,

@@ -32,7 +32,7 @@ title: "feat: 자동 업데이트"
 
 ## 검증
 
-- 유닛 `node --test tests/unit/*.test.js`: 2298개 모두 통과. 이 변경에서 더한 것은 `storage.test.js` +4(130), `tab-history.test.js` +7(25), `sw.test.js` +8(48), 새 `app.test.js` 6이다.
+- 유닛 `node --test tests/unit/*.test.js`: 2299개 모두 통과. 이 변경에서 더한 것은 `storage.test.js` +4(130), `tab-history.test.js` +8(26), `sw.test.js` +8(48), 새 `app.test.js` 6이다.
 - 타입 검사 `npm run typecheck`: 통과.
 - e2e(작업 폴더 서버, 8080이 아닌 포트): `test_auto_update.py` 44개, `test_update_toast.py` 10개, `test_settings.py` 67개, `test_tabbar.py` 26개, `test_audio_controls.py`와 `test_audio.py`, `test_bookmark_export_import.py`까지 일곱 파일 224개 통과(3회차 뒤에는 고친 곳의 네 파일만 다시 돌렸다). 전체 e2e는 돌리지 않았다(관련 파일만). `calendar.js`는 고치지 않아 캘린더 e2e는 돌리지 않았다.
 - 코드 리뷰(2026-12-03)가 고친 것마다 고치기 전 코드로 돌려 새 시험이 실패하는 것을 보았다. 리뷰어가 남긴 변이도 모두 시험이 잡는다: 데이터 형식 때문의 업데이트에서 자동 업데이트가 켜져 있으면 바로 바꾸지 않는 것, 설치가 끝날 때 알림을 바로 띄우는 것, `onRouteStart`와 `saveForUpdate`가 기억을 다시 넣지 않는 것, 다시 열 주소를 마지막으로 그린 화면으로 적는 것, 목록에 맨 위 줄을 적게 하지 않는 것.
@@ -53,6 +53,7 @@ title: "feat: 자동 업데이트"
 - `docs/topics/routing.md`: 탭 기억이 업데이트를 넘어 이어짐, 「남은 일」의 §93과 함께 볼 확인.
 - `docs/topics/design-system.md`: 설정 스위치 줄, 「결정」.
 - `docs/architecture.md`: 모듈 표(`app.js`, `overlay.js`, `storage.js`, `settings-ui.js`, `tab-history.js`), §5의 두 키, §8의 업데이트 흐름, 부록 A의 ADR-067, 부록 B.
+- `docs/topics/platform.md`: 「방문 기록」에 업데이트로 다시 불러온 화면은 방문을 보내지 않는다는 줄.
 - `DESIGN.md`: 업데이트 토스트와 업데이트 흐름.
 - `tests/README.md`: 건수와 새 파일 둘.
 
@@ -75,10 +76,10 @@ title: "feat: 자동 업데이트"
 - **다른 탭에서 바꾼 스위치**(`settings-ui.js`): `storage` 사건을 듣고 그려진 스위치, 「지금 확인」 줄, 업데이트 알림을 맞춘다. e2e `test_auto_update_switch_follows_another_tab`.
 - 고친 것마다 고치기 전 코드로 돌려 새 시험이 실패하는 것을 보았다. 고친 뒤 유닛 전체(2298개)와 타입 검사, e2e 일곱 파일(위 「검증」의 수)을 다시 돌렸다.
 
-3회차 — `/code-review medium`(2026-12-03, 2회차를 고친 뒤). 네 건 가운데 셋을 고쳤고 하나는 사용자 결정으로 남겼다.
+3회차 — `/code-review medium`(2026-12-03, 2회차를 고친 뒤). 네 건을 모두 고쳤다. 하나는 사용자 결정을 받아 고쳤다.
 
 - **멈춘 채 재생 막대를 옮긴 자리**(`audio-player.js`): 멈출 때의 저장(2회차)과 같은 까닭으로, 멈춘 상태에서 막대를 옮기면 바로 저장한다. e2e `test_seek_while_paused_saves_audio_position_at_once`가 고치기 전 코드에서 실패한다.
 - **e2e의 저장소 비우기 목록**(`tests/e2e/conftest.py`): `bible-auto-update`를 더했다. 불러올 때마다 이 키도 지워지므로, 끈 값이 기기에 남는지 보는 시험은 비우기 스크립트를 쓰지 않는 시험으로 나눴다(`test_auto_update_switch_off_is_kept_on_this_device`).
 - **주제 문서**(`docs/topics/cache-release.md`): 미루는 경우에 파일 고르는 창을 더했다.
-- **업데이트로 다시 불러온 화면의 방문 기록**: 고치지 않았다. 다시 불러온 첫 화면이 방문(page_view)을 한 번 더 보낸다. 알림의 단추로 업데이트할 때도 전부터 같았다. 뺄지는 통계를 어떻게 셀지의 결정이라 사용자에게 묻는다.
+- **업데이트로 다시 불러온 화면의 방문 기록**: 통계에서 뺀다(사용자 결정 2026-12-03, ADR-067 §4). 고치기 전에는 다시 불러온 첫 화면이 방문(page_view)을 한 번 더 보냈고, 알림의 단추로 업데이트할 때도 전부터 같았다. 다시 불러오기 직전의 기억에 그 화면의 방문을 이미 보냈는지(`seen`)를 적고(`tab-history.js`), 다시 연 화면이 그 주소이면 `trackPageView`가 한 번 건너뛴다(`routing.js`). 링크로 간 화면을 받는 동안 다시 불러왔으면 보내지 않은 방문이라 그대로 보낸다. 화면을 그린 뒤 방문을 보내려고 브라우저가 한가해지기를 기다리는 짧은 사이(known-issues §76)에 다시 불러오면 그 1건은 빠진다. 유닛 +1(`tab-history.test.js` 26), e2e +3(`test_navigation.py`: 다시 연 화면은 0건이고 다음 화면은 1건, 손으로 한 새로 고침은 1건, 받는 동안 다시 불러오면 1건). 건너뛰는 줄을 빼면 첫째가, 받는 중에도 보낸 것으로 적으면 셋째가 실패한다. 유닛 전체(2299개)와 타입 검사, e2e `test_navigation.py`, `test_auto_update.py`, `test_update_toast.py`를 다시 돌렸다.
 - 유닛 전체(2298개)와 타입 검사, e2e `test_audio_controls.py`, `test_auto_update.py`, `test_update_toast.py`, `test_settings.py`를 다시 돌렸다. 비우기 목록은 모든 e2e가 쓰지만 전체 e2e는 돌리지 않았다. 다른 파일은 이 키를 쓰지 않는다.
