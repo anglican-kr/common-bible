@@ -1,6 +1,7 @@
 ---
 date: 2026-12-03
 branch: docs/release-notes-edit-238
+pr: 796
 title: "docs: 릴리스 노트는 기능을 먼저 말하고 규칙은 전체를 보인다"
 ---
 
