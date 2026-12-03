@@ -375,7 +375,7 @@ function openNewFolderModal(onConfirm, presetParentId, opts = {}) {
 /**
  * 폴더 수정: the same dialog with the folder's name and no 상위 폴더. A name saved before the limit, or synced from a
  * device without it, can be longer than FOLDER_NAME_MAX: it opens in full and saves as it is, and its own length is the
- * field's `maxlength` — at 50 the browser took nothing in while the value stood over it, as with notes (PR #765).
+ * field's `maxlength` — at the limit the browser took nothing in while the value stood over it, as with notes (PR #765).
  * @param {string} folderId
  */
 function openRenameFolderModal(folderId) {
@@ -730,11 +730,12 @@ function openMergeDialog(candidates, incomingSpec, mode, fallbackContext = null)
 // on the device or arriving by sync is left as it is (사용자 결정 2026-12-02).
 const BOOKMARK_NOTE_MAX = 64;
 
-// 폴더 이름은 50자까지다(새 폴더 칸의 한도, 사용자 결정 2026-12-03 known-issues §95). Counted as the note is. Every field
+// 폴더 이름은 메모와 같이 64자까지다(사용자 결정 2026-12-03, known-issues §95. 같은 날 새 폴더 칸의 50자에서 올렸다 —
+// 메모와 폴더 이름에 한도 하나). Its own constant all the same, counted as the note is. Every field
 // that names a folder takes no more than this — 새 폴더 (the dialog and the drawer's field) and 폴더 수정
 // (openRenameFolderModal) — and an import shortens a longer name to it (_sanitizeImportItems). A name already on the
 // device or arriving by sync is left as it is, as notes are.
-const FOLDER_NAME_MAX = 50;
+const FOLDER_NAME_MAX = 64;
 
 /**
  * Text cut to `max` code units, never splitting a surrogate pair: when the last unit kept would be the high half of a

@@ -337,16 +337,16 @@ def test_import_shortens_notes_past_64_and_says_so(browser, tmp_path):
     ctx.close()
 
 
-def test_import_shortens_folder_names_past_50_and_says_so(browser, tmp_path):
-    """가져오는 폴더 이름이 50자를 넘으면 앞의 50자로 줄여 폴더째(안의 북마크와 함께) 들이고, 확인 대화상자가 메모의 줄
-    다음에 줄인 개수를 알린다(사용자 결정 2026-12-03, known-issues §95). 50자 이하 이름은 그대로다."""
-    long = "대림시기" * 15                                                 # 60자
+def test_import_shortens_folder_names_past_64_and_says_so(browser, tmp_path):
+    """가져오는 폴더 이름이 64자를 넘으면 앞의 64자로 줄여 폴더째(안의 북마크와 함께) 들이고, 확인 대화상자가 메모의 줄
+    다음에 줄인 개수를 알린다(사용자 결정 2026-12-03, known-issues §95). 64자 이하 이름은 그대로다."""
+    long = "대림시기" * 18                                                 # 72자
     incoming = {
         "_version": 1,
         "exportedAt": 0,
         "bookmarks": [
             {"type": "folder", "id": "f-long", "name": long, "children": [{**_BM_A, "note": "말씀" * 50}]},
-            {"type": "folder", "id": "f-ok", "name": "가" * 50, "children": [_BM_B]},
+            {"type": "folder", "id": "f-ok", "name": "가" * 64, "children": [_BM_B]},
         ],
     }
     import_file = tmp_path / "long-folder.json"
@@ -364,13 +364,13 @@ def test_import_shortens_folder_names_past_50_and_says_so(browser, tmp_path):
     assert lines == [
         "북마크 2개를 현재 목록에 병합하거나 덮어쓸 수 있습니다.",
         "파일에 64자가 넘는 메모가 1개 있어, 가져오는 메모는 앞의 64자만 씁니다.",
-        "50자가 넘는 폴더 이름 1개는 가져올 때 앞의 50자만 씁니다.",
+        "64자가 넘는 폴더 이름 1개는 가져올 때 앞의 64자만 씁니다.",
     ]
 
     page.locator("#bm-import-overwrite").click()
     page.wait_for_selector("#bm-import-modal", state="hidden")
     stored = _get_bookmarks(page)
-    assert [(n["id"], n["name"]) for n in stored] == [("f-long", long[:50]), ("f-ok", "가" * 50)]
+    assert [(n["id"], n["name"]) for n in stored] == [("f-long", long[:64]), ("f-ok", "가" * 64)]
     assert [c["id"] for c in stored[0]["children"]] == ["bm-a"]
 
     ctx.close()

@@ -345,7 +345,7 @@ function _buildFolderItem(folder, depth) {
   });
 
   // 폴더 수정 opens the new-folder dialog with the name (bookmark-modals.js openRenameFolderModal), which holds it to
-  // 50자 as 새 폴더 does (known-issues §95).
+  // 64자 as 새 폴더 does (known-issues §95).
   const renameAction = () => {
     closeSwipedRow(null);
     openRenameFolderModal(folder.id);

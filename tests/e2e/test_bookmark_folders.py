@@ -69,6 +69,24 @@ def test_create_folder_via_enter_key(browser):
         ctx.close()
 
 
+def test_create_folder_field_takes_no_more_than_64(browser):
+    """드로어의 새 폴더 칸은 64자(메모와 같은 한도)보다 더 받지 않는다(사용자 결정 2026-12-03, known-issues §95)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page)
+        page.click("#bm-add-folder-btn")
+        page.wait_for_selector(".bm-new-folder-input")
+        page.locator(".bm-new-folder-input").press_sequentially("가" * 80)
+        assert page.input_value(".bm-new-folder-input") == "가" * 64
+        page.press(".bm-new-folder-input", "Enter")
+        page.wait_for_timeout(200)
+        assert [item["name"] for item in _get_store(page) if item["type"] == "folder"] == ["가" * 64]
+    finally:
+        ctx.close()
+
+
 def test_create_folder_empty_name_does_nothing(browser):
     """빈 이름으로 추가하면 폴더가 생성되지 않는다."""
     ctx = browser.new_context()
@@ -212,7 +230,7 @@ def test_folder_rename_via_dialog(browser):
         assert store[0]["children"][0]["id"] == "bm-j"
         assert page.locator("li.bm-folder[data-id='folder-1'] .bm-folder-name").inner_text() == "변경된 이름"
 
-        # 같은 대화상자를 새 폴더로 다시 열면 원래 모습이다(제목, 단추, 상위 폴더 칸, 빈 칸, 한도 50).
+        # 같은 대화상자를 새 폴더로 다시 열면 원래 모습이다(제목, 단추, 상위 폴더 칸, 빈 칸, 한도 64).
         page.click("#bm-save-chapter-btn")
         page.wait_for_selector("#bm-save-modal:not([hidden])")
         page.click("#bm-folder-combobox-btn")
@@ -222,7 +240,7 @@ def test_folder_rename_via_dialog(browser):
         assert page.locator("#bm-new-folder-confirm").inner_text() == "만들기"
         assert page.locator("#bm-new-folder-parent-field").is_visible()
         assert page.input_value("#bm-new-folder-input") == ""
-        assert page.get_attribute("#bm-new-folder-input", "maxlength") == "50"
+        assert page.get_attribute("#bm-new-folder-input", "maxlength") == "64"
     finally:
         ctx.close()
 
@@ -270,8 +288,8 @@ def test_folder_rename_enter_that_ends_ime_composition_does_not_submit(browser):
         ctx.close()
 
 
-def test_folder_rename_takes_no_more_than_50(browser):
-    """폴더 수정 칸도 새 폴더 칸처럼 50자보다 더 받지 않는다(사용자 결정 2026-12-03, known-issues §95)."""
+def test_folder_rename_takes_no_more_than_64(browser):
+    """폴더 수정 칸도 새 폴더 칸처럼 64자(메모와 같은 한도)보다 더 받지 않는다(사용자 결정 2026-12-03, known-issues §95)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -281,23 +299,23 @@ def test_folder_rename_takes_no_more_than_50(browser):
         page.wait_for_selector("li.bm-folder")
         _open_rename(page)
         page.fill("#bm-new-folder-input", "")
-        page.locator("#bm-new-folder-input").press_sequentially("가" * 60)
-        assert len(page.input_value("#bm-new-folder-input")) == 50
+        page.locator("#bm-new-folder-input").press_sequentially("가" * 80)
+        assert len(page.input_value("#bm-new-folder-input")) == 64
         # 한꺼번에 넣는 글도 남은 자리만큼만 들어간다.
-        page.fill("#bm-new-folder-input", "나" * 45)
+        page.fill("#bm-new-folder-input", "나" * 59)
         page.locator("#bm-new-folder-input").press("End")
         page.keyboard.insert_text("다" * 10)
-        assert page.input_value("#bm-new-folder-input") == "나" * 45 + "다" * 5
+        assert page.input_value("#bm-new-folder-input") == "나" * 59 + "다" * 5
         page.click("#bm-new-folder-confirm")
         page.wait_for_selector("#bm-new-folder-modal", state="hidden")
-        assert _get_store(page)[0]["name"] == "나" * 45 + "다" * 5
+        assert _get_store(page)[0]["name"] == "나" * 59 + "다" * 5
     finally:
         ctx.close()
 
 
 def test_folder_rename_keeps_a_longer_existing_name(browser):
-    """50자보다 긴 이름(제한 전에 저장했거나 동기화로 받은 이름)은 열기만 해서는 잘리지 않는다. 다 보이고, 그대로
-    「수정」을 누르면 그대로 저장되며, 원래 길이보다 늘릴 수는 없다. 그 뒤 새 폴더 칸의 한도는 다시 50이다."""
+    """64자보다 긴 이름(제한 전에 저장했거나 동기화로 받은 이름)은 열기만 해서는 잘리지 않는다. 다 보이고, 그대로
+    「수정」을 누르면 그대로 저장되며, 원래 길이보다 늘릴 수는 없다. 그 뒤 새 폴더 칸의 한도는 다시 64다."""
     long = "성탄시기" * 18                                                 # 72자
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
@@ -315,7 +333,7 @@ def test_folder_rename_keeps_a_longer_existing_name(browser):
         page.wait_for_selector("#bm-new-folder-modal", state="hidden")
         assert _get_store(page)[0]["name"] == long
 
-        # 글자를 골라 바꿀 수 있다(한도가 50이면 값이 한도를 넘어 아무것도 들어가지 않는다).
+        # 글자를 골라 바꿀 수 있다(한도가 64이면 값이 한도를 넘어 아무것도 들어가지 않는다).
         _open_rename(page)
         page.evaluate("() => { const i = document.querySelector('#bm-new-folder-input'); i.setSelectionRange(0, 1); }")
         page.keyboard.type("X")
@@ -324,13 +342,13 @@ def test_folder_rename_keeps_a_longer_existing_name(browser):
         page.wait_for_selector("#bm-new-folder-modal", state="hidden")
         assert _get_store(page)[0]["name"] == "X" + long[1:]
 
-        # 그 뒤 새 폴더 칸의 한도는 다시 50이다.
+        # 그 뒤 새 폴더 칸의 한도는 다시 64다.
         page.click("#bm-save-chapter-btn")
         page.wait_for_selector("#bm-save-modal:not([hidden])")
         page.click("#bm-folder-combobox-btn")
         page.locator(".bm-folder-combobox-new button").click()
         page.wait_for_selector("#bm-new-folder-modal:not([hidden])")
-        assert page.get_attribute("#bm-new-folder-input", "maxlength") == "50"
+        assert page.get_attribute("#bm-new-folder-input", "maxlength") == "64"
     finally:
         ctx.close()
 
