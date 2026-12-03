@@ -13,7 +13,7 @@ e2e의 컨텍스트는 서비스 워커를 막는다(conftest.py `browser`). 그
 
 import pytest
 
-from conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_settings
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_settings
 
 BASE = "http://localhost:8080"
 LONG_CHAPTER = "/ps/119"
