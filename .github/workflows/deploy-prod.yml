@@ -39,8 +39,8 @@ name: Deploy prod
 # 일이 가끔 있었다(원인은 2026-12-03에 서버에서 찾아 고쳤다).
 # 다시 실행해도 안전하다. 운영이 이미 그 빌드면 서버는 옮기지 않고, 검증만 다시 한다.
 # 검증이 응답을 받지 못해 멈춘 뒤 되돌리려면 retry 잡이 끝난 다음에 한다. 그 전에 되돌리면
-# retry 잡이 그 빌드를 다시 배포한다. 첫 잡이 실패로 남으므로 retry 잡이 통과해도 실행 전체는
-# 실패로 표시된다. 두 잡의 단계와 환경은 YAML 앵커(`&deploy-steps`, `&deploy-environment`)로
+# retry 잡이 그 빌드를 다시 배포한다. 첫 잡은 경고를 남기고 통과로 끝나므로 실행 전체의 결과는
+# retry 잡의 결과다. 두 잡의 단계와 환경은 YAML 앵커(`&deploy-steps`, `&deploy-environment`)로
 # 한 번만 적는다.
 
 on:
@@ -150,9 +150,11 @@ jobs:
           common-bible-server/scripts/deploy.sh promote-ci || rc=$?
           # 75: 서버나 GitHub의 응답을 받지 못해서만 멈췄다(서버 저장소 scripts/lib/reach.sh). retry 잡이 이 출력을 읽는다.
           if [ "$rc" -eq 75 ]; then
-            echo "unreachable=true" >> "$GITHUB_OUTPUT"
             if [ "$GITHUB_JOB" = deploy ]; then
+              # 첫 잡은 통과로 끝내 실행 전체의 결과가 다시 실행한 잡의 결과가 되게 한다. 연결 실패는 이 경고로 남는다
+              echo "unreachable=true" >> "$GITHUB_OUTPUT"
               echo "::warning::실행기가 서버나 GitHub의 응답을 받지 못해 멈췄습니다(종료 코드 75). 새 실행기에서 배포를 한 번 더 실행합니다."
+              exit 0
             else
               echo "::warning::새 실행기에서도 서버나 GitHub의 응답을 받지 못했습니다(종료 코드 75). 로그를 확인한 뒤 Re-run 해 주세요."
             fi
@@ -164,7 +166,7 @@ jobs:
   retry:
     name: bible.anglican.kr에 배포(새 실행기에서 다시)
     needs: deploy
-    if: failure() && needs.deploy.outputs.unreachable == 'true'
+    if: needs.deploy.outputs.unreachable == 'true'
     runs-on: ubuntu-latest
     environment: *deploy-environment
     steps: *deploy-steps
