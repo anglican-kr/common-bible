@@ -11,6 +11,8 @@ e2e의 컨텍스트는 서비스 워커를 막는다(conftest.py `browser`). 그
 등록을 흉내 낸다(test_update_toast.py와 같다). 진짜 서비스 워커로 바뀌는 것은 원장에 적은 따로 돌린 확인이 본다.
 """
 
+import json
+
 import pytest
 
 from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_settings
@@ -39,6 +41,24 @@ _VISIBILITY_STUB = """
 window.__vis = 'visible';
 Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get() { return window.__vis; } });
 Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get() { return window.__vis === 'hidden'; } });
+"""
+
+# 설치 중인 새 서비스 워커가 있는 등록. window.__finishInstall()이 설치를 끝내 기다리는 상태로 바꾸고 statechange를 보낸다.
+_SW_INSTALLING_STUB = """
+window.__swMessages = [];
+navigator.serviceWorker.register = async function() {
+    const waiting = { postMessage: function(msg) { window.__swMessages.push(msg && msg.type); } };
+    const listeners = [];
+    const installing = { state: 'installing', addEventListener: function(type, f) { if (type === 'statechange') listeners.push(f); } };
+    const reg = { waiting: null, installing: installing, active: null, addEventListener: function() {}, update: async function() {} };
+    window.__finishInstall = function() {
+        reg.installing = null;
+        reg.waiting = waiting;
+        installing.state = 'installed';
+        listeners.forEach(function(f) { f(new Event('statechange')); });
+    };
+    return reg;
+};
 """
 
 AUTO_OFF = "localStorage.setItem('bible-auto-update', '0');"
@@ -241,22 +261,158 @@ def _open_chapter_picker(page):
     page.wait_for_selector(".chapter-popover:not([hidden])")
 
 
-def _audio_in_progress(page):
+def _audio_playing(page):
     # 오디오 바의 가짜 재생 대신 앱이 읽는 창구를 바꾼다. 판정 자체는 유닛(app.test.js)이 본다
-    page.evaluate("() => { window.getCurrentAudio = () => ({ paused: true, currentTime: 42, ended: false }); }")
+    page.evaluate("() => { window.getCurrentAudio = () => ({ paused: false, currentTime: 42, ended: false }); }")
 
 
-@pytest.mark.parametrize("busy", [_select_verse, _open_save_dialog, _open_chapter_picker, _audio_in_progress],
-                         ids=["verse-selected", "dialog-open", "drop-panel-open", "audio"])
+def _type_search(page):
+    # 작은 화면의 검색 화면 위쪽 입력칸에 쓰고 찾지 않았다
+    page.evaluate("() => window.navigate('/search')")
+    page.wait_for_selector("#search-inpage-input")
+    page.fill("#search-inpage-input", "사랑")
+
+
+def _open_note_tooltip(page):
+    page.evaluate("() => window.navigate('/1kgs/5')")
+    page.wait_for_selector(".note-anchor:not(.note-anchor--variant)")
+    page.locator(".note-anchor:not(.note-anchor--variant)").first.click()
+    page.wait_for_selector("#note-tooltip:not([hidden])")
+
+
+_BOOKMARK = {"type": "bookmark", "id": "bm-root", "bookId": "gen", "chapter": 1, "label": "창세기 1장", "verseSpec": "all"}
+
+
+def _select_bookmark(page):
+    # 서랍 밖(작은 화면의 북마크 탭)의 선택 모드에서 하나를 골랐다
+    page.evaluate("() => window.navigate('/bookmarks')")
+    page.wait_for_selector("#bookmarks-view-tree")
+    page.evaluate(f"() => window.syncStoreV2.saveBookmarks({json.dumps([_BOOKMARK])})")
+    page.evaluate("() => window.rerenderActiveBookmarkTree()")
+    page.locator(".title-action-btn[aria-label='더 보기']").click()
+    page.wait_for_selector(".title-action-menu:not([hidden])")
+    page.get_by_role("menuitem", name="선택", exact=True).click()
+    page.wait_for_selector("#bm-select-bar:not([hidden])")
+    page.locator("li.bm-bookmark[data-id='bm-root'] .bm-bookmark-row").click()
+    page.wait_for_selector("li.bm-bookmark[data-id='bm-root'] .bm-select-circle.is-selected")
+
+
+@pytest.mark.parametrize("busy", [_select_verse, _open_save_dialog, _open_chapter_picker, _audio_playing, _type_search,
+                                  _open_note_tooltip, _select_bookmark],
+                         ids=["verse-selected", "dialog-open", "drop-panel-open", "audio-playing", "search-typed",
+                              "note-tooltip", "bookmark-select-mode"])
 def test_auto_update_waits_while_something_is_in_progress(browser, busy):
-    """절을 골라 두었거나, 창이 열려 있거나, 오디오를 듣던 중이면 가려져도 바꿔 달라고 하지 않고, 묻는 서비스 워커에도
-    바꾸면 안 된다고 답한다."""
+    """절을 골라 두었거나, 창(노트 풍선 포함)이 열려 있거나, 오디오가 재생 중이거나, 검색칸에 찾지 않은 글이 있거나, 북마크를 고르는
+    중이면 가려져도 바꿔 달라고 하지 않고, 묻는 서비스 워커에도 바꾸면 안 된다고 답한다(ADR-067 §2)."""
     ctx, page = _waiting_page(browser)
     try:
         busy(page)
         _hide(page)
         assert _sent(page) == []
         assert _ask_idle(page) == {"idle": False}
+    finally:
+        ctx.close()
+
+
+def test_auto_update_paused_audio_does_not_wait(browser):
+    """중간에 멈춘 오디오는 막지 않는다. 그 자리는 기기에 저장되어 다시 불러온 뒤에도 그 자리다(ADR-067 §2)."""
+    ctx, page = _waiting_page(browser)
+    try:
+        page.evaluate("() => { window.getCurrentAudio = () => ({ paused: true, currentTime: 42, ended: false }); }")
+        _hide(page)
+        assert _sent(page) == ["SKIP_WAITING_IF_IDLE"]
+        assert _ask_idle(page) == {"idle": True}
+    finally:
+        ctx.close()
+
+
+def test_auto_update_search_typed_then_searched_does_not_wait(browser):
+    """검색칸에 쓴 글을 찾았으면 더는 막지 않는다. 찾은 글은 주소에 있다."""
+    ctx, page = _waiting_page(browser)
+    try:
+        _type_search(page)
+        page.press("#search-inpage-input", "Enter")
+        page.wait_for_function("() => window.tabHistory.shownPath().startsWith('/search?q=')")
+        _hide(page)
+        assert _ask_idle(page) == {"idle": True}
+    finally:
+        ctx.close()
+
+
+def test_auto_update_closed_settings_popover_does_not_wait(browser):
+    """큰 화면의 설정 팝오버에서 ⓘ 설명을 펼친 채 팝오버를 닫으면, 그 설명은 다음에 열 때까지 문서에 남지만 보이지 않으므로
+    막지 않는다. 보이는 것만 막는다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE + _VISIBILITY_STUB + _SW_WAITING_STUB)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/3")
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        pop = open_settings(page)
+        pop.get_by_role("button", name="자동 업데이트 안내").click()
+        page.wait_for_selector(".settings-popover .settings-drive-info-row:not([hidden])")
+        page.mouse.click(5, 400)
+        page.wait_for_selector(".settings-popover", state="hidden")
+        assert page.locator(".settings-drive-info-row:not([hidden])").count() >= 1   # 문서에는 남아 있다
+        _hide(page)
+        assert _sent(page) == ["SKIP_WAITING_IF_IDLE"]
+        assert _ask_idle(page) == {"idle": True}
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("auto", ["on", "off"])
+def test_install_finishing_while_open_follows_the_setting(browser, auto):
+    """앱을 쓰는 동안 설치가 끝나 새 버전이 기다리게 되면(statechange) 켬은 알리지 않고, 이미 가려져 있으면 그때 바꿔 달라고 한다.
+    끔은 업데이트 알림을 띄운다."""
+    ctx = _mobile(browser, _VISIBILITY_STUB, _SW_INSTALLING_STUB, AUTO_OFF if auto == "off" else "")
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/3")
+        page.wait_for_function("() => typeof window.__finishInstall === 'function' && typeof window.checkForUpdates === 'function'")
+        if auto == "on":
+            page.evaluate("() => window.__finishInstall()")
+            page.wait_for_timeout(2_000)
+            assert page.locator("#sw-update-toast").count() == 0
+            assert _sent(page) == []
+            _hide(page)
+            assert _sent(page) == ["SKIP_WAITING_IF_IDLE"]
+        else:
+            page.evaluate("() => window.__finishInstall()")
+            page.wait_for_selector("#sw-update-toast", timeout=5_000)
+            _hide(page)
+            assert "SKIP_WAITING_IF_IDLE" not in _sent(page)
+    finally:
+        ctx.close()
+
+
+def test_install_finishing_while_hidden_asks_at_once(browser):
+    """가려진 동안 설치가 끝나면 그때 바꿔 달라고 한다. 버전을 묻지 않는다(알림을 띄우지 않는다)."""
+    ctx = _mobile(browser, _VISIBILITY_STUB, _SW_INSTALLING_STUB)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/3")
+        page.wait_for_function("() => typeof window.__finishInstall === 'function' && typeof window.checkForUpdates === 'function'")
+        _hide(page)
+        assert _sent(page) == []
+        page.evaluate("() => window.__finishInstall()")
+        assert _sent(page) == ["SKIP_WAITING_IF_IDLE"]
+    finally:
+        ctx.close()
+
+
+def test_required_update_applies_a_worker_that_finishes_installing_later(browser):
+    """데이터 형식 때문에 업데이트해야 하는데 새 서비스 워커가 아직 설치 중이면, 설치가 끝나 기다리게 되는 때 자동 업데이트가 켜져
+    있어도 바로 SKIP_WAITING을 보낸다(ADR-063 §5, ADR-067 §5). 화면이 보이는 동안이다."""
+    ctx = _mobile(browser, _VISIBILITY_STUB, _SW_INSTALLING_STUB)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/3")
+        page.wait_for_function("() => typeof window.__finishInstall === 'function' && typeof window.checkForUpdates === 'function'")
+        page.evaluate("() => window.requireAppUpdate()")
+        assert _sent(page) == []
+        page.evaluate("() => window.__finishInstall()")
+        assert _sent(page) == ["SKIP_WAITING"]
     finally:
         ctx.close()
 
