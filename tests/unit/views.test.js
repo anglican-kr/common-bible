@@ -926,6 +926,15 @@ function loadPopover({ large = true } = {}) {
   const trapFocusCleanups = [];
   const dropCalls = [];
   const mounted = [];
+  // 판이 열린 동안 상단 바를 지켜보는 것(known-issues §98)을 기록한다
+  const stickyGroup = new dom.RichElement("div");
+  const barObservers = [];
+  class FakeResizeObserver {
+    constructor(cb) { this.cb = cb; this.targets = []; barObservers.push(this); }
+    observe(target) { this.targets.push(target); }
+    disconnect() { this.targets = []; }
+  }
+  dom.document.getElementById = (id) => (id === "sticky-group" ? stickyGroup : null);
 
   // Markers for `t instanceof Node` / `t instanceof Element` checks inside
   // the production code. Using Symbol.hasInstance lets cross-realm
@@ -978,6 +987,7 @@ function loadPopover({ large = true } = {}) {
     matchMedia: (q) => ({ matches: q === "(large)" ? large : false, addEventListener: () => {} }),
     innerHeight: 800,
     addEventListener: () => {},
+    ResizeObserver: FakeResizeObserver,
     // drop-panel.js — the panel goes right after the top bar, outside $title; the calls are recorded
     appDropPanel: {
       mount: (panel) => { dropCalls.push(["mount"]); mounted.push(panel); },
@@ -1003,7 +1013,7 @@ function loadPopover({ large = true } = {}) {
   });
   return {
     ctx, dom, $title,
-    announceCalls, trapFocusCalls, trapFocusCleanups, dropCalls,
+    announceCalls, trapFocusCalls, trapFocusCleanups, dropCalls, stickyGroup, barObservers,
     setTitleWithChapterPicker: ctx.setTitleWithChapterPicker,
     /** The one chapter picker panel (mounted once, after the top bar). */
     panel: () => mounted[0],
@@ -1210,6 +1220,27 @@ test("setTitleWithChapterPicker: 작은 화면의 판은 본문을 밀어 내고
   assert.equal(panel.hidden, true);
   assert.equal(btn.getAttribute("aria-expanded"), "false");
   assert.deepEqual(h.dropCalls.find(([c]) => c === "foldUp"), ["foldUp", "drop-closing"]);
+});
+
+test("setTitleWithChapterPicker: 판이 열린 동안만 상단 바를 지켜 높이가 바뀌면 자리를 다시 잡는다(known-issues §98)", () => {
+  const h = loadPopover({ large: false });
+  const book = { id: "gen", name_ko: "창세기", chapter_count: 5, has_prologue: false, division: "old_testament" };
+  h.setTitleWithChapterPicker(book, 1);
+  assert.equal(h.barObservers.length, 1);
+  const [obs] = h.barObservers;
+  assert.deepEqual(obs.targets, []);
+  h.open();
+  assert.equal(obs.targets.length, 1);
+  assert.equal(obs.targets[0], h.stickyGroup);
+  const places = () => h.dropCalls.filter(([c]) => c === "place").length;
+  const before = places();
+  obs.cb([]);
+  assert.equal(places(), before + 1);
+  // 닫으면 지켜보기를 멈추고, 늦게 온 알림에도 자리를 다시 잡지 않는다
+  h.$title.children[0]._dispatch("click", {});
+  assert.deepEqual(obs.targets, []);
+  obs.cb([]);
+  assert.equal(places(), before + 1);
 });
 
 test("setTitleWithChapterPicker: 열린 채 같은 장을 다시 그리면 새 제목 단추도 열린 상태다", () => {

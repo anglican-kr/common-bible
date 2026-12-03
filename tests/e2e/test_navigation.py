@@ -774,6 +774,54 @@ def test_chapter_picker_drops_below_bar_on_phone(browser):
     finally:
         ctx.close()
 
+
+@pytest.mark.parametrize("viewport", [MOBILE_VIEWPORT, {"width": 320, "height": 568}], ids=["390", "320"])
+def test_chapter_picker_follows_the_top_bar_when_only_the_bar_changes(browser, viewport):
+    """작은 화면의 장 고르기 판이 열린 채 창 크기는 그대로이고 상단 바의 높이만 바뀌어도(다른 기기에서 받은 글자 크기, 상태 표시줄의 높이) 판은
+    상단 바 바로 아래로 옮기고, 밀려난 본문의 위 끝은 판 맨 아래 구분선의 위 끝에 그대로 있다(known-issues §98). 전에는 창 크기가 바뀔 때만 다시
+    재어, 판이 상단 바와 겹치고 본문이 구분선에서 상단 바가 자란 만큼 떨어졌다. 판을 닫은 뒤에는 상단 바가 바뀌어도 화면을 밀지 않는다."""
+    ctx = browser.new_context(viewport=viewport, is_mobile=True, has_touch=True)
+    page = ctx.new_page()
+    measure = """() => { const p = document.querySelector('.chapter-popover'); const line = parseFloat(getComputedStyle(p, '::after').height) || 0;
+        const r = p.getBoundingClientRect(); const t = getComputedStyle(document.getElementById('app')).transform;
+        const shift = t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0;
+        return { bar: document.getElementById('app-header').getBoundingClientRect().bottom, top: r.top,
+                 gap: document.getElementById('sticky-group').getBoundingClientRect().bottom + shift - (r.bottom - line) }; }"""
+    try:
+        page.goto(f"{BASE}/gen/1")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.locator(".title-picker-btn").click()
+        page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
+        page.wait_for_timeout(400)
+        state = page.evaluate(measure)
+        assert abs(state["top"] - state["bar"]) <= 1 and abs(state["gap"]) < 0.01, state
+
+        # 다른 기기에서 받은 글자 크기(settings-ui.js `applyFontSize`). 창 크기는 그대로다
+        page.evaluate("() => window.applyFontSize(22)")
+        page.wait_for_timeout(400)
+        grown = page.evaluate(measure)
+        assert grown["bar"] - state["bar"] > 5, (state, grown)
+        assert abs(grown["top"] - grown["bar"]) <= 1, grown   # 판이 상단 바를 덮지 않고 바로 아래에 있다
+        assert abs(grown["gap"]) < 0.01, grown
+
+        # 상태 표시줄의 높이(안전 영역)만 바뀐다
+        page.evaluate("() => document.getElementById('sticky-group').style.paddingTop = '47px'")
+        page.wait_for_timeout(400)
+        inset = page.evaluate(measure)
+        assert inset["bar"] - grown["bar"] > 46, (grown, inset)
+        assert abs(inset["top"] - inset["bar"]) <= 1, inset
+        assert abs(inset["gap"]) < 0.01, inset
+
+        # 판을 닫은 뒤 상단 바가 바뀌어도 화면을 밀지 않는다. 지켜보기를 멈추는 것(`disconnect`)은 e2e로 구별되지 않아 유닛이 본다
+        page.locator(".title-picker-btn").click()
+        page.wait_for_selector(".chapter-popover", state="hidden", timeout=2_000)
+        page.evaluate("() => document.getElementById('sticky-group').style.removeProperty('padding-top')")
+        page.wait_for_timeout(200)
+        assert page.evaluate("""() => !document.documentElement.classList.contains('drop-push')
+            && !document.documentElement.style.getPropertyValue('--drop-h')""")
+    finally:
+        ctx.close()
+
 # ── 방문 기록(known-issues §46) ─────────────────────────────────────────────
 
 # 구글 태그(gtag.js) 대신 싣는 흉내. 진짜 태그처럼 앱이 쌓은 명령(`dataLayer`)을 읽어, 방문 기록(page_view)으로 보낼 것을 `window.__pageViews`에

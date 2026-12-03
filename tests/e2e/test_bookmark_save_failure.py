@@ -477,8 +477,8 @@ def test_refused_folder_delete_keeps_it_and_the_viewed_times_inside(browser):
         ctx.close()
 
 
-def test_refused_folder_rename_says_so_and_redraws_the_stored_name(browser):
-    """폴더 이름 바꾸기가 거절되면 알리고, 저장된 이름으로 다시 그린다."""
+def test_refused_folder_rename_says_so_and_keeps_the_dialog_with_the_name(browser):
+    """폴더 이름 바꾸기가 거절되면 알리고, 대화상자는 적은 이름과 함께 남으며 목록은 저장된 이름 그대로다."""
     ctx = _context(browser)
     page = ctx.new_page()
     try:
@@ -487,10 +487,14 @@ def test_refused_folder_rename_says_so_and_redraws_the_stored_name(browser):
         fill_storage(page, [LEGACY_KEY, SYNC_KEY])
         folder = page.locator("#bookmark-drawer-body li.bm-folder[data-id='folder-1']")
         folder.locator(".bm-folder-name").hover()
-        page.once("dialog", lambda dialog: dialog.accept("성탄시기"))
         folder.locator(".bm-action-btn", has_text="수정").first.click()
+        page.wait_for_selector("#bm-new-folder-modal:not([hidden])")
+        page.locator("#bm-new-folder-input").fill("성탄시기")
+        page.locator("#bm-new-folder-confirm").click()
 
         _snackbar(page).wait_for(state="visible")
+        assert page.locator("#bm-new-folder-modal").is_visible()
+        assert page.locator("#bm-new-folder-input").input_value() == "성탄시기"
         assert page.evaluate("window.syncStoreV2.loadBookmarks()")[0]["name"] == "대림시기"
         expect(page.locator("#bookmark-drawer-body li.bm-folder[data-id='folder-1'] .bm-folder-name")).to_have_text("대림시기")
     finally:

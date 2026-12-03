@@ -2380,10 +2380,11 @@ def test_psalter_pages_stay_in_the_psalter(page):
     """성시의 쪽 넘기기는 성시에 머문다. 쪽 번호는 고른 묶음의 쪽이다(ADR-046 §3)."""
     _goto_search(page, "주님", "&group=psalter")
     heading = page.inner_text("h2.search-count")
-    assert heading.startswith("성시 391건 (1/"), heading
+    # 391건에서 394건으로: 데이터 82c056b가 기도서 인쇄본대로 전례시편 91:2와 134:2, 모세송가 14절을 고쳤다(known-issues §96)
+    assert heading.startswith("성시 394건 (1/"), heading
     page.locator(".search-pagination a", has_text="다음").click()
     page.wait_for_url("**page=2&group=psalter")
-    page.wait_for_function("() => document.querySelector('h2.search-count')?.textContent.startsWith('성시 391건 (2/')")
+    page.wait_for_function("() => document.querySelector('h2.search-count')?.textContent.startsWith('성시 394건 (2/')")
     assert page.locator(".search-pill[aria-current='true']").text_content().startswith("성시")
     assert ", 2쪽" in page.title()
 

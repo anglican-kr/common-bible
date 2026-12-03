@@ -69,6 +69,24 @@ def test_create_folder_via_enter_key(browser):
         ctx.close()
 
 
+def test_create_folder_field_takes_no_more_than_64(browser):
+    """드로어의 새 폴더 칸은 64자(메모와 같은 한도)보다 더 받지 않는다(사용자 결정 2026-12-03, known-issues §95)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page)
+        page.click("#bm-add-folder-btn")
+        page.wait_for_selector(".bm-new-folder-input")
+        page.locator(".bm-new-folder-input").press_sequentially("가" * 80)
+        assert page.input_value(".bm-new-folder-input") == "가" * 64
+        page.press(".bm-new-folder-input", "Enter")
+        page.wait_for_timeout(200)
+        assert [item["name"] for item in _get_store(page) if item["type"] == "folder"] == ["가" * 64]
+    finally:
+        ctx.close()
+
+
 def test_create_folder_empty_name_does_nothing(browser):
     """빈 이름으로 추가하면 폴더가 생성되지 않는다."""
     ctx = browser.new_context()
@@ -177,23 +195,160 @@ def test_folder_expanded_state_persists(browser):
 
 # ── 이름 변경 ─────────────────────────────────────────────────────────────────
 
-def test_folder_rename_via_prompt(browser):
-    """폴더 수정 버튼 클릭 → window.prompt에 새 이름 입력 → 이름 변경."""
+# 이 장(창세기 1장) 밖의 북마크를 담은 폴더. 「이 장 저장」이 합치기 대화상자 없이 저장 대화상자를 연다.
+_FOLDER_JOHN = {"type": "folder", "id": "folder-1", "name": "대림시기", "expanded": False,
+                "children": [{"type": "bookmark", "id": "bm-j", "bookId": "john", "chapter": 3,
+                              "label": "요한 3장", "verseSpec": "all"}]}
+
+
+def _open_rename(page, folder_id="folder-1"):
+    page.locator(f"li.bm-folder[data-id='{folder_id}'] .bm-action-btn", has_text="수정").first.click()
+    page.wait_for_selector("#bm-new-folder-modal:not([hidden])")
+
+
+def test_folder_rename_via_dialog(browser):
+    """폴더 수정 → 이름이 든 대화상자(상위 폴더 칸 없음)에서 이름을 바꾸고 「수정」 → 이름 변경."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
-    page.on("dialog", lambda d: d.accept("변경된 이름"))
     try:
         _open_drawer(page)
-        _set_store(page, [_FOLDER_1])
+        _set_store(page, [_FOLDER_JOHN])
         page.wait_for_selector("li.bm-folder")
 
-        page.locator("li.bm-folder[data-id='folder-1'] .bm-action-btn").first.click()
-        page.wait_for_timeout(300)
+        _open_rename(page)
+        assert page.locator("#bm-new-folder-title").inner_text() == "폴더 수정"
+        assert page.locator("#bm-new-folder-confirm").inner_text() == "수정"
+        assert page.locator("#bm-new-folder-parent-field").is_hidden()
+        assert page.input_value("#bm-new-folder-input") == "대림시기"
+        page.fill("#bm-new-folder-input", "  변경된 이름 ")
+        page.click("#bm-new-folder-confirm")
+        page.wait_for_selector("#bm-new-folder-modal", state="hidden")
 
         store = _get_store(page)
-        names = [item["name"] for item in store if item["type"] == "folder"]
-        assert "변경된 이름" in names
+        assert [item["name"] for item in store if item["type"] == "folder"] == ["변경된 이름"]
+        assert store[0]["children"][0]["id"] == "bm-j"
+        assert page.locator("li.bm-folder[data-id='folder-1'] .bm-folder-name").inner_text() == "변경된 이름"
+
+        # 같은 대화상자를 새 폴더로 다시 열면 원래 모습이다(제목, 단추, 상위 폴더 칸, 빈 칸, 한도 64).
+        page.click("#bm-save-chapter-btn")
+        page.wait_for_selector("#bm-save-modal:not([hidden])")
+        page.click("#bm-folder-combobox-btn")
+        page.locator(".bm-folder-combobox-new button").click()
+        page.wait_for_selector("#bm-new-folder-modal:not([hidden])")
+        assert page.locator("#bm-new-folder-title").inner_text() == "새 폴더"
+        assert page.locator("#bm-new-folder-confirm").inner_text() == "만들기"
+        assert page.locator("#bm-new-folder-parent-field").is_visible()
+        assert page.input_value("#bm-new-folder-input") == ""
+        assert page.get_attribute("#bm-new-folder-input", "maxlength") == "64"
+    finally:
+        ctx.close()
+
+
+def test_folder_rename_empty_name_keeps_the_dialog(browser):
+    """빈 이름으로 「수정」을 누르면 대화상자가 남고 이름은 그대로다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page)
+        _set_store(page, [_FOLDER_JOHN])
+        page.wait_for_selector("li.bm-folder")
+        _open_rename(page)
+        page.fill("#bm-new-folder-input", "   ")
+        page.click("#bm-new-folder-confirm")
+        assert page.locator("#bm-new-folder-modal").is_visible()
+        assert page.get_attribute("#bm-new-folder-input", "aria-invalid") == "true"
+        assert _get_store(page)[0]["name"] == "대림시기"
+    finally:
+        ctx.close()
+
+
+def test_folder_rename_enter_that_ends_ime_composition_does_not_submit(browser):
+    """한글 조합을 끝내는 Enter(`isComposing`, Safari는 `keyCode` 229)는 「수정」이 아니다. 대화상자가 남고 이름도 그대로다.
+    그 뒤의 Enter가 저장한다. 조합 중에 저장하면 마지막 글자가 빠진다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page)
+        _set_store(page, [_FOLDER_JOHN])
+        page.wait_for_selector("li.bm-folder")
+        _open_rename(page)
+        page.fill("#bm-new-folder-input", "성탄시기")
+        for init in ("{ key: 'Enter', isComposing: true }", "{ key: 'Enter', keyCode: 229 }"):
+            page.evaluate(f"""() => document.getElementById('bm-new-folder-input')
+                .dispatchEvent(new KeyboardEvent('keydown', {{ ...{init}, bubbles: true, cancelable: true }}))""")
+            assert page.locator("#bm-new-folder-modal").is_visible(), init
+            assert _get_store(page)[0]["name"] == "대림시기", init
+        page.press("#bm-new-folder-input", "Enter")
+        page.wait_for_selector("#bm-new-folder-modal", state="hidden")
+        assert _get_store(page)[0]["name"] == "성탄시기"
+    finally:
+        ctx.close()
+
+
+def test_folder_rename_takes_no_more_than_64(browser):
+    """폴더 수정 칸도 새 폴더 칸처럼 64자(메모와 같은 한도)보다 더 받지 않는다(사용자 결정 2026-12-03, known-issues §95)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page)
+        _set_store(page, [_FOLDER_JOHN])
+        page.wait_for_selector("li.bm-folder")
+        _open_rename(page)
+        page.fill("#bm-new-folder-input", "")
+        page.locator("#bm-new-folder-input").press_sequentially("가" * 80)
+        assert len(page.input_value("#bm-new-folder-input")) == 64
+        # 한꺼번에 넣는 글도 남은 자리만큼만 들어간다.
+        page.fill("#bm-new-folder-input", "나" * 59)
+        page.locator("#bm-new-folder-input").press("End")
+        page.keyboard.insert_text("다" * 10)
+        assert page.input_value("#bm-new-folder-input") == "나" * 59 + "다" * 5
+        page.click("#bm-new-folder-confirm")
+        page.wait_for_selector("#bm-new-folder-modal", state="hidden")
+        assert _get_store(page)[0]["name"] == "나" * 59 + "다" * 5
+    finally:
+        ctx.close()
+
+
+def test_folder_rename_keeps_a_longer_existing_name(browser):
+    """64자보다 긴 이름(제한 전에 저장했거나 동기화로 받은 이름)은 열기만 해서는 잘리지 않는다. 다 보이고, 그대로
+    「수정」을 누르면 그대로 저장되며, 원래 길이보다 늘릴 수는 없다. 그 뒤 새 폴더 칸의 한도는 다시 64다."""
+    long = "성탄시기" * 18                                                 # 72자
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page)
+        _set_store(page, [{**_FOLDER_JOHN, "name": long}])
+        page.wait_for_selector("li.bm-folder")
+        _open_rename(page)
+        assert page.input_value("#bm-new-folder-input") == long
+        page.locator("#bm-new-folder-input").press("End")
+        page.keyboard.insert_text("더")
+        assert page.input_value("#bm-new-folder-input") == long
+        page.click("#bm-new-folder-confirm")
+        page.wait_for_selector("#bm-new-folder-modal", state="hidden")
+        assert _get_store(page)[0]["name"] == long
+
+        # 글자를 골라 바꿀 수 있다(한도가 64이면 값이 한도를 넘어 아무것도 들어가지 않는다).
+        _open_rename(page)
+        page.evaluate("() => { const i = document.querySelector('#bm-new-folder-input'); i.setSelectionRange(0, 1); }")
+        page.keyboard.type("X")
+        assert page.input_value("#bm-new-folder-input") == "X" + long[1:]
+        page.click("#bm-new-folder-confirm")
+        page.wait_for_selector("#bm-new-folder-modal", state="hidden")
+        assert _get_store(page)[0]["name"] == "X" + long[1:]
+
+        # 그 뒤 새 폴더 칸의 한도는 다시 64다.
+        page.click("#bm-save-chapter-btn")
+        page.wait_for_selector("#bm-save-modal:not([hidden])")
+        page.click("#bm-folder-combobox-btn")
+        page.locator(".bm-folder-combobox-new button").click()
+        page.wait_for_selector("#bm-new-folder-modal:not([hidden])")
+        assert page.get_attribute("#bm-new-folder-input", "maxlength") == "64"
     finally:
         ctx.close()
 
