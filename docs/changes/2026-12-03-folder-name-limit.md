@@ -1,6 +1,7 @@
 ---
 date: 2026-12-03
 branch: fix/folder-name-limit
+pr: 786
 title: "fix: 폴더 이름 50자를 이름 바꾸기와 가져오기에도 적용"
 ---
 
