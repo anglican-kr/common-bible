@@ -1194,6 +1194,17 @@ export interface AppHelpers {
    * 전례독서를 열 때의 느린 움직임이다(ADR-066 §4). 움직임을 돌려주고, 움직이지 않으면 null.
    */
   slideTabUnderline: (tab: Element | null | undefined, from: TabUnderlineSpot | null, opening?: boolean) => Animation | null;
+  /**
+   * 탭이 줄의 스크롤된 내용에서 `left`부터 `right`까지(줄의 안쪽 여백을 더한 자리)일 때 그 탭이 다 보이는 `scrollLeft`. `start`에서 가장 적게
+   * 옮긴다. `view`는 줄의 보이는 폭, `max`는 가장 큰 `scrollLeft`다(ADR-068 §1).
+   */
+  revealScrollLeft: (start: number, left: number, right: number, view: number, max: number) => number;
+  /**
+   * 옆으로 밀리는 탭 줄에서 `tab`이 다 보이게 줄을 옮긴다. `from`은 시작할 `scrollLeft`(null이면 지금 자리). `slide`(같은 변화의
+   * `slideTabUnderline` 움직임)를 주면 그 지연, 길이, 가속으로 함께 옮겨 가고 함께 멈춘다. 없거나 움직임 줄이기 설정이면 바로 옮긴다. 줄이 넘치지
+   * 않으면 아무 일도 없다(ADR-068 §1).
+   */
+  revealTopTab: (row: HTMLElement, tab: Element | null, o?: { from?: number | null, slide?: Animation | null }) => void;
   /** 상단 바(`#sticky-group`)의 아래쪽 — 화면 위에서 잰 px. 그 위는 상단 바가 가린다. 호출할 때마다 잰다. */
   barBottom: () => number;
   /** iOS가 보이는 영역을 내린 동안 상단 바를 내린 길이(`--vv-shift`, px). 어긋나지 않았으면 0이다(known-issues §88). `barBottom()`에 들어 있다. */

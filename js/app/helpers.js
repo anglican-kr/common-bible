@@ -836,6 +836,88 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     return anim;
   }
 
+  // ── 화면보다 넓은 탭 줄이 고른 탭을 드러낸다(ADR-068 §1 「탭 줄이 화면보다 넓을 때」, §2) ──
+  // The lectionary row (style.css `.lect-tabs`) scrolls sideways when four tabs do not fit. The row moves by real scrolling:
+  // an rAF loop sets scrollLeft from the underline slide's own progress (`getComputedTiming().progress`, easing applied).
+  // Chosen over a translate on the tabs with the slide's timing because (a) the tabs' boxes stay true mid-move, so
+  // `tabUnderlineSpot` and taps land where the tabs are drawn, and a row rebuilt mid-move carries its scrollLeft over as is;
+  // (b) reading the slide's clock follows its delay, easing and pause (the opening held under the launch screen) without a
+  // second clock to keep in step; (c) a hand that scrolls the row mid-move shows as a scrollLeft the loop did not write, and
+  // the loop lets go rather than fight it.
+
+  /** The reveal moving each row, so a newer reveal (or a jump) on the same row stops it. */
+  /** @type {WeakMap<Element, object>} */
+  const rowReveals = new WeakMap();
+
+  /**
+   * The scrollLeft at which a tab spanning `left`..`right` of the row's scrolled content (inline padding already added)
+   * is fully in view, moving as little as possible from `start`. `view` is the row's visible width, `max` its largest
+   * scrollLeft. A tab wider than the row shows its start.
+   * @param {number} start @param {number} left @param {number} right @param {number} view @param {number} max
+   * @returns {number}
+   */
+  function revealScrollLeft(start, left, right, view, max) {
+    const to = left < start ? left : right > start + view ? Math.min(left, right - view) : start;
+    return Math.min(Math.max(to, 0), Math.max(max, 0));
+  }
+
+  /**
+   * How far `anim` has come, easing applied: 0 in its delay, 1 once it is over, null once cancelled.
+   * @param {Animation} anim @returns {number | null}
+   */
+  function slideProgress(anim) {
+    if (anim.playState === "idle") return null;
+    const t = anim.playState === "finished" || !anim.effect ? null : anim.effect.getComputedTiming();
+    if (!t) return 1;
+    if (typeof t.progress === "number") return t.progress;
+    return Number(t.localTime) >= Number(t.endTime) ? 1 : 0;
+  }
+
+  /**
+   * Bring `tab` into view inside its horizontally scrollable row. `from` is the row's scrollLeft to start from
+   * (null = where it is). With `slide` (the Animation returned by slideTabUnderline for the same change) the row moves
+   * over the same delay/duration/easing and pauses/plays with it; without it, or under reduced motion, it jumps.
+   * No-op when the row does not overflow.
+   * The caller sets `from` before it measures the underline's start (`tabUnderlineSpot`, `slideTabUnderline`): the slide's
+   * offset is taken against the tab where it is drawn when the slide starts, and the tab moves with the row from there.
+   * @param {HTMLElement} row @param {Element | null} tab @param {{ from?: number | null, slide?: Animation | null }} [o]
+   */
+  function revealTopTab(row, tab, o = {}) {
+    rowReveals.delete(row);
+    if (!tab || !row.contains(tab) || row.scrollWidth <= row.clientWidth) return;
+    if (typeof o.from === "number") row.scrollLeft = o.from;
+    const start = row.scrollLeft;
+    const box = row.getBoundingClientRect(), r = tab.getBoundingClientRect(), cs = getComputedStyle(row);
+    const x = start - box.left - row.clientLeft;   // viewport x → x in the row's scrolled content
+    const to = revealScrollLeft(start, r.left + x - (parseFloat(cs.paddingLeft) || 0), r.right + x + (parseFloat(cs.paddingRight) || 0),
+      row.clientWidth, row.scrollWidth - row.clientWidth);
+    const slide = o.slide;
+    const p0 = slide ? slideProgress(slide) : null;
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!slide || p0 === null || p0 >= 1 || reduce || Math.abs(to - start) < 0.5) {
+      row.scrollLeft = to;
+      return;
+    }
+    const run = {};
+    rowReveals.set(row, run);
+    let written = start;
+    const step = () => {
+      if (rowReveals.get(row) !== run || !row.isConnected) return;
+      // A hand scrolled the row since the last frame: it wins
+      if (Math.abs(row.scrollLeft - written) > 1) return void rowReveals.delete(row);
+      const p = slideProgress(slide);
+      if (p === null || p >= 1) {
+        row.scrollLeft = to;
+        return void rowReveals.delete(row);
+      }
+      // From the progress the slide had when this reveal began, so a row rebuilt mid-slide carries on along the same path
+      row.scrollLeft = to - (to - start) * (1 - p) / (1 - p0);
+      written = row.scrollLeft;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   // ── 본당 표 (데이터 local-observances.json) ──
 
   /**
@@ -951,7 +1033,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
 
   return {
     _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
-    HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, SCROLL_ANCHORING, barBottom, barShift, scrollUnderBar,
+    HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING, barBottom, barShift, scrollUnderBar,
     publishBarHeight, isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS,
     DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, isDevHost, releaseUrl,

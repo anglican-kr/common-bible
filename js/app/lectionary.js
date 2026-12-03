@@ -58,7 +58,7 @@ import { preloadOffice, findOffice, preloadRite, findRite, findCompline, riteAnn
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
   LARGE_LAYOUT_QUERY, isLargeLayout, datePickerTrigger, calendarDropTrigger, chapterTitle, holdResponsoryMarks,
-  tabUnderlineSpot, slideTabUnderline,
+  tabUnderlineSpot, slideTabUnderline, revealTopTab,
 } = window.appHelpers;
 const {
   loadLectionaryTrack, saveLectionaryTrack, loadLectionaryCardsFolded, saveLectionaryCardsFolded, loadLectionaryAltShow, loadParish, loadBaptismalSaint,
@@ -1775,10 +1775,12 @@ function buildColorMark(/** @type {string} */ color, /** @type {boolean} */ alt)
  * (style.css `.top-tab`. 성서 목록의 구분 탭과 같은 모양이다, ADR-024 §1). `lect-tabs`와 `lect-tab`은 이 줄을 찾는 이름이다(`markTab`, e2e).
  * 다시 그린 뒤 포커스는 누른 탭으로 돌아온다(`data-focus-key`, 라우터). 밑줄은 앞 탭 줄에서 잰 자리(`underlineFrom`)에서 미끄러진다.
  * 누른 탭으로 미끄러지는 중이면(`markTab`) 그 움직임을 이어 간다(helpers.js `slideTabUnderline`, ADR-024 §1).
+ * 탭 줄이 화면보다 넓으면 앞 줄이 밀려 있던 자리에서 시작해, 밑줄과 함께 고른 탭이 보이는 자리로 옮겨 간다(helpers.js `revealTopTab`, ADR-068 §1).
  * @param {LectionaryTab[]} tabs
  * @param {import("../types.js").TabUnderlineSpot | null} underlineFrom  `commitLiturgicalTitle`이 탭 줄을 비우기 전에 잰 밑줄의 자리
+ * @param {number} rowScroll  같은 때에 잰 앞 탭 줄의 `scrollLeft`
  */
-function commitTabs(tabs, underlineFrom) {
+function commitTabs(tabs, underlineFrom, rowScroll) {
   const nav = el("nav", { className: "top-tabs lect-tabs", "aria-label": "전례" });
   /** @type {HTMLElement | null} */
   let active = null;
@@ -1795,8 +1797,17 @@ function commitTabs(tabs, underlineFrom) {
   // 시각으로 고른 화면을 처음 그리면 밑줄이 앞 시간대의 탭에서 온다(ADR-066 §4)
   const previousHour = !underlineFrom && openingFrom ? nav.querySelector(`.lect-tab[data-focus-key="tab:${openingFrom}"]`) : null;
   openingFrom = null;
-  if (previousHour) slideOpening(active, tabUnderlineSpot(nav, previousHour));
-  else slideTabUnderline(active, underlineFrom);
+  if (previousHour) {
+    // 탭 줄은 왼쪽 끝에서 시작한다. 앞 시간대의 탭이 가려져 있으면(아침기도를 여는 밤기도) 그 탭이 보이는 자리에서 시작한다(ADR-068 §2).
+    // 밑줄의 출발점은 그 자리에서 잰다
+    revealTopTab(nav, previousHour, { from: 0 });
+    slideOpening(active, tabUnderlineSpot(nav, previousHour));
+  } else {
+    // 다시 그린 줄은 앞 줄이 밀려 있던 자리에서 시작한다. 날짜를 옮길 때 왼쪽 끝으로 돌아갔다 오지 않는다. 밑줄의 출발점(`underlineFrom`)도
+    // 그 자리에서 잰 것이다
+    nav.scrollLeft = rowScroll;
+    revealTopTab(nav, active, { slide: slideTabUnderline(active, underlineFrom) });
+  }
 }
 
 /**
@@ -1807,6 +1818,8 @@ function commitTabs(tabs, underlineFrom) {
  */
 function slideOpening(tab, from) {
   const anim = slideTabUnderline(tab, from, true);
+  // 탭 줄이 화면보다 넓으면 밑줄과 함께 옮겨 가고, 시작 화면 아래에서는 밑줄과 함께 멈춰 있다(ADR-068 §1). 움직임의 진행을 밑줄에서 읽는다
+  if (tab?.parentElement) revealTopTab(tab.parentElement, tab, { slide: anim });
   const launch = document.getElementById("launch-screen");
   if (!anim || !launch) return;
   anim.pause();
@@ -1838,7 +1851,10 @@ function markTab(key) {
       pressed = a;
     } else a.removeAttribute("aria-current");
   }
-  slideTabUnderline(pressed, from);
+  // 탭 줄이 화면보다 넓으면 밑줄이 미끄러지는 동안 함께 옮겨 가 누른 탭을 보인다(ADR-068 §1)
+  const slide = slideTabUnderline(pressed, from);
+  const row = $tabs.querySelector(".lect-tabs");
+  if (row instanceof HTMLElement) revealTopTab(row, pressed, { slide });
 }
 
 /**
@@ -2944,9 +2960,10 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS) {
 function commitOffice(o, tabs, chapters, rite) {
   const picks = rite?.picks ?? NO_PICKS;
   const underlineFrom = tabUnderlineSpot($tabs);   // 탭 줄을 비우기 전에(`commitLiturgicalTitle`)
+  const rowScroll = $tabs.querySelector(".lect-tabs")?.scrollLeft ?? 0;
   commitLiturgicalTitle("lectionary");
   commitTitleDateNav(o);
-  commitTabs(tabs, underlineFrom);
+  commitTabs(tabs, underlineFrom, rowScroll);
   clearNode($app);
   const scrollTop = scrollAfterDraw(startsFromTop(o.date, o.tab, o.rite));
   const root = el("div", { className: "lectionary" });
@@ -2997,9 +3014,10 @@ function commitOffice(o, tabs, chapters, rite) {
 function commit(m, tabs, chapters) {
   // 문서 제목 「전례독서」 · 오디오 바(views.js), 머리의 제목 자리에는 날짜 이동 줄(사용자 결정 2026-11-03).
   const underlineFrom = tabUnderlineSpot($tabs);   // 탭 줄을 비우기 전에(`commitLiturgicalTitle`)
+  const rowScroll = $tabs.querySelector(".lect-tabs")?.scrollLeft ?? 0;
   commitLiturgicalTitle("lectionary");
   commitTitleDateNav(m);
-  commitTabs(tabs, underlineFrom);
+  commitTabs(tabs, underlineFrom, rowScroll);
   clearNode($app);
   const scrollTop = scrollAfterDraw(startsFromTop(m.date, "eucharist"));
 

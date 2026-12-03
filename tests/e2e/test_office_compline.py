@@ -8,6 +8,7 @@
   ③ 범위 밖이나 다른 탭의 주소 값, 예식문을 받지 못했을 때
   ④ 날짜 이동과 「오늘」, 어두운 화면, 좁은 화면
   ⑤ 설정 「성무일과」와 탭 줄, 시각으로 고르는 밤기도, 열 때의 밑줄
+  ⑥ 좁은 화면에서 옆으로 밀리는 탭 줄이 고른 탭을 드러내는 방식
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -391,3 +392,275 @@ def test_setting_flipped_on_compline_keeps_the_tab_and_the_scroll(browser):
             assert abs(page.evaluate("() => scrollY") - 400) <= 2, body
     finally:
         ctx.close()
+
+
+# ── ⑥ 좁은 화면의 탭 줄(ADR-068 §1 「탭 줄이 화면보다 넓을 때」, §2) ──
+
+NARROW = {"width": 320, "height": 640}
+LARGEST_FONT = 24   # storage.js `FONT_SIZES`의 끝. 폭 320px에 이 글자면 네 탭이 화면보다 넓다
+ROW = "#lect-tabs-slot .lect-tabs"
+
+# 탭 줄을 프레임마다 적는다(window.__row). 앱이 줄을 옮기는 requestAnimationFrame 콜백보다 뒤에 재려고, 다음 프레임의 콜백을 그 프레임이
+# 끝난 뒤(setTimeout)에 등록한다. 콜백은 등록한 차례로 실행된다. 그래도 헤드리스 Chromium은 가끔 한 프레임의 콜백을 두 번에 나눠 실행해, 그때는
+# 줄의 위치가 한 프레임 늦게 적힌다(아래 두 검사가 그만큼 둔다). 줄을 새로 그리면 `id`가 바뀐다. `tabs`는 탭마다 [왼쪽 끝 - 줄의 왼쪽, 줄의 오른쪽 - 오른쪽 끝,
+# 가운데]라, 두 값이 0 이상이면 탭이 다 보인다. `x`는 밑줄의 가운데(TRACE_UNDERLINE과 같다), `p`는 밑줄 움직임의 진행이다(움직이지 않으면 None)
+TRACE_ROW = """() => {
+  window.__row = []; window.__rowOn = true; window.__rowIds = window.__rowIds || 0;
+  const centre = (r) => r.left + r.width / 2;
+  const sample = () => {
+    const n = document.querySelector('#lect-tabs-slot .lect-tabs');
+    if (n) {
+      if (!n.__traceId) n.__traceId = ++window.__rowIds;
+      const box = n.getBoundingClientRect(), tabs = {};
+      for (const a of n.querySelectorAll('.lect-tab')) {
+        const r = a.getBoundingClientRect();
+        tabs[a.dataset.focusKey.slice(4)] = [r.left - box.left, box.right - r.right, centre(r)];
+      }
+      const on = n.querySelector('.lect-tab.is-active');
+      let x = null, p = null;
+      if (on) {
+        const t = getComputedStyle(on, '::after').transform;
+        x = centre(on.getBoundingClientRect()) + (t && t !== 'none' ? new DOMMatrixReadOnly(t).e : 0);
+        const slide = on.getAnimations({ subtree: true })[0];
+        p = slide ? slide.effect.getComputedTiming().progress : null;
+      }
+      window.__row.push({ id: n.__traceId, s: n.scrollLeft, sw: n.scrollWidth, cw: n.clientWidth, x, p, tabs,
+                          anims: n.getAnimations({ subtree: true }).length });
+    }
+  };
+  const loop = () => {
+    if (!window.__rowOn) return;
+    sample();
+    setTimeout(() => requestAnimationFrame(loop), 0);
+  };
+  requestAnimationFrame(loop);
+}"""
+
+
+def _narrow_context(browser, reduced=False):
+    """폭 320px, 가장 큰 글자, 「예식문 전체」(네 탭)."""
+    ctx = browser.new_context(viewport=NARROW, user_agent=IPHONE_UA, reduced_motion="reduce" if reduced else "no-preference")
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"""
+try {{ localStorage.setItem('bible-font-size', '{LARGEST_FONT}'); localStorage.setItem('{OFFICE_BODY_KEY}', 'rite'); }} catch (e) {{}}""")
+    return ctx
+
+
+def _frames(page):
+    return page.evaluate("() => { window.__rowOn = false; return window.__row; }")
+
+
+def _row_overflows(frame):
+    """이 시험들의 전제다. 탭 줄이 화면에 다 들어가면 시험할 것이 없으니 크게 실패한다."""
+    assert frame["sw"] > frame["cw"], f"폭 320px, 글자 {LARGEST_FONT}px에서 탭 줄이 넘치지 않는다: {frame['sw']} <= {frame['cw']}"
+
+
+def _shows(frame, key):
+    left, right, _ = frame["tabs"][key]
+    return left >= -0.5 and right >= -0.5
+
+
+def _press_visible_part(page, key):
+    """탭의 보이는 부분을 좌표로 누른다. Playwright의 click은 누르기 전에 탭을 화면 안으로 스크롤해, 탭 줄이 스스로 옮기는지 볼 수 없다."""
+    box = page.evaluate("""key => {
+      const n = document.querySelector('#lect-tabs-slot .lect-tabs'), row = n.getBoundingClientRect();
+      const r = n.querySelector(`.lect-tab[data-focus-key="tab:${key}"]`).getBoundingClientRect();
+      return { x: (Math.max(r.left, row.left) + Math.min(r.right, row.right)) / 2, y: r.top + r.height / 2 };
+    }""", key)
+    page.mouse.click(box["x"], box["y"])
+
+
+def _assert_row_moves_with_underline(frames):
+    """탭 줄이 밑줄과 같은 시간에, 같은 진행으로 옮겨 갔다. 프레임마다 줄의 위치가 밑줄 움직임의 진행만큼 와 있고, 밑줄이 멈추면 줄도 멈춰 있다.
+    `scrollLeft`는 화소 단위라 1px을 두고, 잰 때가 앱이 줄을 옮긴 때와 가끔 한 프레임 어긋나 앞 프레임의 진행까지 받는다."""
+    s0, s1 = frames[0]["s"], frames[-1]["s"]
+    assert abs(s1 - s0) > 10, (s0, s1)
+    moving = [f for f in frames if f["p"] is not None]
+    at = lambda p: s0 + (s1 - s0) * p   # noqa: E731
+    off = [(round(f["p"], 3), f["s"]) for e, f in zip([moving[0]] + moving, moving)
+           if not min(at(e["p"]), at(f["p"])) - 1 <= f["s"] <= max(at(e["p"]), at(f["p"])) + 1]
+    assert not off, (s0, s1, off)
+    between = [f for f in moving if min(s0, s1) + 1 < f["s"] < max(s0, s1) - 1]
+    assert len(between) >= 10, [(f["p"], f["s"]) for f in frames]
+    after = frames[frames.index(moving[-1]) + 1:]
+    assert after and all(f["s"] == s1 for f in after), "밑줄이 멈춘 뒤에도 탭 줄이 움직였다"
+
+
+def _assert_underline_glides(trace, old, new):
+    """밑줄의 가운데가 old에서 new 쪽으로, 건너뛰지 않고 그 사이를 지나 움직였다(test_navigation.py `_assert_slides`). 탭 줄이 함께 옮겨 가면
+    뒤로 가는 걸음을 2.5px까지 둔다. `scrollLeft`는 화소 단위라 1px까지 흔들리고, 줄의 위치가 한 프레임 늦게 적히면 줄이 한 프레임에 옮기는
+    만큼(1.2초에 48px이면 많아야 1.5px쯤) 어긋난다."""
+    assert abs(trace[0] - old) < 1 and abs(trace[-1] - new) < 1, (old, new, trace[0], trace[-1])
+    toward = 1 if new > old else -1
+    steps = [(b - a) * toward for a, b in zip(trace, trace[1:])]
+    assert min(steps) > -2.5 and max(abs(s) for s in steps) < abs(new - old) / 4, steps
+    assert len([x for x in trace if min(old, new) + 2 < x < max(old, new) - 2]) >= 20, trace
+
+
+def _open_by_the_hour(page, hour, minute=30, reduced=False):
+    """캘린더 목록의 줄을 그 시각에 눌러 시각으로 고른 전례독서를 연다. 열 때의 움직임은 프레임마다 보게 1.2초로 늘린다. 시작 화면이 사라진
+    뒤에 누른다(움직임 줄이기 설정이면 시작 화면은 사라지는 움직임 없이 투명해지고 남는다)."""
+    page.clock.set_fixed_time(datetime.datetime(2026, 12, 3, hour, minute))
+    page.goto(f"{BASE}/calendar/list/2026-12-10")
+    page.wait_for_selector(".cal-rows", timeout=20_000)
+    if reduced:
+        page.wait_for_selector("html.launch-done", state="attached", timeout=5_000)
+    else:
+        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+    page.evaluate("document.documentElement.style.setProperty('--duration-slow', '1.2s')")
+    page.evaluate(TRACE_ROW)
+    page.locator('li[data-date="2026-12-10"] a.cal-row').click()
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    page.wait_for_timeout(1_800)
+
+
+def test_narrow_row_opened_from_the_address_shows_the_tab_without_moving(browser):
+    """밤기도 주소를 직접 열면(새로 고침, 받은 링크) 탭 줄은 처음 그린 프레임부터 밤기도가 다 보이는 자리이고 움직이지 않는다(ADR-068 §1)."""
+    ctx = _narrow_context(browser)
+    ctx.add_init_script(f"({TRACE_ROW})()")
+    try:
+        page = ctx.new_page()
+        _open_compline(page)
+        page.wait_for_timeout(600)
+        frames = _frames(page)
+        _row_overflows(frames[-1])
+        assert all(_shows(f, "compline") for f in frames), [(f["s"], f["tabs"]["compline"]) for f in frames[:5]]
+        assert {round(f["s"]) for f in frames} == {round(frames[-1]["s"])}, [f["s"] for f in frames]
+        assert frames[-1]["s"] > 0
+        assert not [f for f in frames if f["anims"]], "탭 줄에 움직임이 있었다"
+    finally:
+        ctx.close()
+
+
+def test_narrow_row_opened_at_nine_moves_with_the_underline_to_compline(browser):
+    """21시 뒤에 시각으로 열면 탭 줄은 왼쪽 끝에서 시작하고, 밑줄이 저녁기도 아래에서 밤기도로 미끄러지는 동안 함께 옮겨 가 밤기도가 다
+    보인다(ADR-068 §1, §2)."""
+    ctx = _narrow_context(browser)
+    try:
+        page = ctx.new_page()
+        _open_by_the_hour(page, 21)
+        frames = _frames(page)
+        first, last = frames[0], frames[-1]
+        _row_overflows(first)
+        assert first["s"] < 0.5 and first["tabs"]["eucharist"][0] >= -0.5, first
+        assert abs(first["x"] - first["tabs"]["evening"][2]) < 1, first   # 밑줄은 저녁기도 아래에서 보이며 시작한다
+        assert _shows(last, "compline") and last["s"] > 0, last
+        assert abs(last["x"] - last["tabs"]["compline"][2]) < 1, last
+        _assert_row_moves_with_underline(frames)
+        _assert_underline_glides([f["x"] for f in frames], first["tabs"]["evening"][2], last["tabs"]["compline"][2])
+    finally:
+        ctx.close()
+
+
+def test_narrow_row_opened_after_midnight_starts_where_compline_shows(browser):
+    """0시부터 시각으로 열면 아침기도의 밑줄은 밤기도에서 오므로, 탭 줄은 밤기도가 보이는 자리에서 시작하고 아침기도가 다 보이는 자리에서
+    끝난다(ADR-068 §2)."""
+    ctx = _narrow_context(browser)
+    try:
+        page = ctx.new_page()
+        _open_by_the_hour(page, 0)
+        frames = _frames(page)
+        first, last = frames[0], frames[-1]
+        _row_overflows(first)
+        assert _shows(first, "compline") and first["s"] > 0, first
+        assert abs(first["x"] - first["tabs"]["compline"][2]) < 1, first
+        assert _shows(last, "morning"), last
+        assert abs(last["x"] - last["tabs"]["morning"][2]) < 1, last
+        _assert_slides([f["x"] for f in frames], first["tabs"]["compline"][2], last["tabs"]["morning"][2])
+    finally:
+        ctx.close()
+
+
+def test_narrow_row_opened_by_the_hour_with_reduced_motion_is_in_place_at_once(browser):
+    """움직임 줄이기 설정이면 시각으로 열어도 탭 줄은 처음부터 밤기도가 보이는 자리이고 아무것도 움직이지 않는다(ADR-068 §1)."""
+    ctx = _narrow_context(browser, reduced=True)
+    try:
+        page = ctx.new_page()
+        _open_by_the_hour(page, 21, reduced=True)
+        frames = _frames(page)
+        _row_overflows(frames[0])
+        assert all(_shows(f, "compline") for f in frames), frames[0]
+        assert {round(f["s"]) for f in frames} == {round(frames[-1]["s"])}, [f["s"] for f in frames]
+        assert not [f for f in frames if f["anims"]], "움직임이 있었다"
+    finally:
+        ctx.close()
+
+
+def test_narrow_row_follows_the_pressed_tab(browser):
+    """감사성찬례에서 탭 줄을 밀어 밤기도를 누르면 밑줄이 미끄러지는 동안 탭 줄도 옮겨 가 밤기도가 다 보인다. 이어 감사성찬례를 누르면
+    탭 줄이 돌아와 감사성찬례가 다 보인다(ADR-068 §1)."""
+    ctx = _narrow_context(browser)
+    try:
+        page = ctx.new_page()
+        _open(page, f"/{DAY}")
+        page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+        page.evaluate("document.documentElement.style.setProperty('--duration-base', '1.2s')")   # 0.25초 → 프레임마다 보게
+        page.eval_on_selector(ROW, "n => { n.scrollLeft = 20; }")
+        page.wait_for_timeout(100)
+        before = page.eval_on_selector(ROW, "n => n.scrollLeft")
+        assert before == 20, f"탭 줄이 옆으로 밀리지 않는다: {before}"
+        for key, url in (("compline", f"{BASE}{COMPLINE}"), ("eucharist", f"{BASE}/{DAY}")):
+            page.evaluate(TRACE_ROW)
+            _press_visible_part(page, key)
+            page.wait_for_url(url)
+            page.wait_for_timeout(1_800)
+            frames = _frames(page)
+            _row_overflows(frames[0])
+            assert not _shows(frames[0], key), (key, frames[0])   # 누를 때는 다 보이지 않았다
+            assert _shows(frames[-1], key), (key, frames[-1])
+            _assert_row_moves_with_underline(frames)
+        assert page.eval_on_selector(ROW, "n => n.scrollLeft") == 0
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize(("office", "scroll"), [
+    pytest.param("compline", None, id="compline"),
+    pytest.param("evening&rite=1", 30, id="evening-pushed-by-hand"),
+])
+def test_narrow_row_keeps_its_place_through_a_date_step(browser, office, scroll):
+    """날짜를 옮기면 탭 줄을 새로 그리지만, 탭 줄은 보던 자리 그대로이고 왼쪽 끝으로 돌아갔다 오지 않는다. 손으로 밀어 둔 자리도
+    그대로다(ADR-068 §1)."""
+    ctx = _narrow_context(browser)
+    try:
+        page = ctx.new_page()
+        _open(page, f"/{DAY}?office={office}")
+        page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+        if scroll is not None:
+            page.eval_on_selector(ROW, f"n => {{ n.scrollLeft = {scroll}; }}")
+            page.wait_for_timeout(100)
+        page.evaluate(TRACE_ROW)
+        page.wait_for_timeout(100)
+        before = _frames(page)[-1]
+        _row_overflows(before)
+        key = office.split("&")[0]
+        assert _shows(before, key), before
+        if scroll is not None:
+            assert before["s"] == scroll, f"탭 줄이 옆으로 밀리지 않는다: {before['s']}"
+        page.evaluate(TRACE_ROW)
+        page.wait_for_timeout(100)   # 앞 줄을 몇 프레임 적은 뒤에 옮긴다
+        press_center(page, "#page-title a.lect-datenav-btn[aria-label='다음날']")
+        page.wait_for_selector("#page-title .lect-date time[datetime='2026-12-04']")
+        page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+        page.wait_for_timeout(300)
+        frames = _frames(page)
+        assert len({f["id"] for f in frames}) > 1, "탭 줄을 새로 그리지 않았다"
+        assert all(abs(f["s"] - before["s"]) <= 1 for f in frames), [f["s"] for f in frames]
+    finally:
+        ctx.close()
+
+
+def test_wide_enough_row_never_moves(mobile_context):
+    """폭 390px, 기본 글자에서는 네 탭이 화면에 다 들어가 탭 줄이 옆으로 밀리지 않고, 탭을 눌러도 옮기지 않는다(ADR-068 §1)."""
+    page = mobile_context.new_page()
+    _set_rite(page)
+    _open(page, f"/{DAY}")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    width, room = page.eval_on_selector(ROW, "n => [n.scrollWidth, n.clientWidth]")
+    assert width == room, (width, room)
+    page.evaluate(TRACE_ROW)
+    press_center(page, f"{TABS}[data-focus-key='tab:compline']")
+    page.wait_for_url(f"{BASE}{COMPLINE}")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    page.wait_for_timeout(500)
+    frames = _frames(page)
+    assert frames and all(f["s"] == 0 and f["sw"] == f["cw"] for f in frames), frames[-1]

@@ -841,6 +841,15 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 @media (hover: hover) {
   .top-tab:hover { color: var(--text); }
 }
+/* 전례독서의 탭 줄은 넷까지라, 폭 320px에 큰 글자면 화면보다 넓다. 그때는 옆으로 밀어 보고, 고른 탭은 helpers.js `revealTopTab`이
+   드러낸다(ADR-068 §1 「탭 줄이 화면보다 넓을 때」). 스크롤 막대는 맨 위의 공통 규칙이 숨긴다. 다 들어가면 모양은 그대로다.
+   구분 탭(성서 목록, 책 선택 시트)과 검색의 탭 줄은 그대로다 */
+.lect-tabs {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+/* 스크롤 상자는 넘친 것을 잘라, 탭 둘레의 포커스 표시가 위아래로 잘린다. 탭 안쪽에 그린다 */
+.lect-tab:focus-visible { outline-offset: -2px; }
 
 /* Sections: 본기도 → 제1독서 → 시편 → 제2독서 → 복음. */
 .lect-section { margin: var(--space-8) 0; }
