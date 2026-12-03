@@ -1,4 +1,5 @@
 ---
+pr: 793
 date: 2026-12-03
 branch: feat/auto-update
 title: "feat: 자동 업데이트"
