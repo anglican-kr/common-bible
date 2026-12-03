@@ -118,6 +118,8 @@ pytest tests/e2e/test_a11y_axe.py::test_a11y_search_results -q   # 시험 한 �
 
 > e2e는 구글 애널리틱스로 요청을 보내지 않는다. `conftest.py`가 Chromium이 구글 태그와 그 요청이 가는 주소의 이름을 풀지 못하게 한다(known-issues §61). 그래서 화면은 진짜 태그를 받지 못한다. 방문 기록을 세는 시험은 제 컨텍스트에 흉내 낸 태그를 `route`로 싣는다(`test_navigation.py`의 `FAKE_GTAG`). e2e는 시작할 때 이 차단이 듣는지 한 번 확인한다. 「e2e를 멈춘다」는 말과 함께 바로 끝나면 그 기기의 프록시 설정 때문에 요청이 막히지 않는 것이다.
 
+> 한 시험이 300초를 넘기면 멈춘 곳을 표준 오류에 출력한다(known-issues §102). `tests/e2e/pytest.ini`의 `faulthandler_timeout`이 스레드마다의 호출 스택을, `conftest.py`의 `pytest_runtest_protocol`이 멈춰 있는 greenlet의 호출 스택(시험 파일의 줄)을 출력한다. 시험을 끊지는 않는다. 설정 파일을 `tests/e2e/`에 두는 것은 저장소 맨 위에 두면 데이터 서브모듈의 pytest도 읽기 때문이다. 그래서 pytest가 보이는 시험 이름에는 `tests/e2e/`가 빠진다(`test_search.py::…`). `tests/`를 다른 폴더에 복사해 돌려도 이 설정이 함께 간다.
+
 > e2e의 컨텍스트는 서비스 워커를 막는다. `conftest.py`의 `browser`가 `browser.new_context`를 감싸, 시험이 `service_workers`를 넘기지 않으면 `"block"`을 넣는다(`desktop_context`, `mobile_context`, pytest-playwright의 `context`와 `page`도 이 메서드로 만든다). 로컬 서버에서도 워커가 처음 방문에 설치를 마치고 화면을 넘겨받게 된 뒤(known-issues §80, 2026-12-02) 앱이 시험 도중에 화면을 다시 불러 많은 시험이 아무 때나 실패했기 때문이다. 워커가 필요한 시험은 `service_workers="allow"`를 직접 넘긴다. 넘긴 값은 `None`이라도 그대로 둔다.
 
 ### 북마크(이 영역이 가장 촘촘하다: 11개 파일)

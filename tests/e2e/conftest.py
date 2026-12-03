@@ -5,8 +5,11 @@ Prerequisites: a dev server must be running at BASE_URL.
 """
 
 import datetime
+import gc
 import os
 import re
+import threading
+import traceback
 
 import pytest
 
@@ -213,6 +216,47 @@ def analytics_launch_args(launch_args, environ):
     if proxy:
         guarded["proxy"] = {**proxy, "bypass": ",".join(v for v in (proxy.get("bypass"), *ANALYTICS_HOSTS) if v)}
     return guarded
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item):
+    """Print where a test that runs past `faulthandler_timeout` stopped (known-issues §102).
+
+    pytest's faulthandler dump shows only the running frames of each thread. A test blocked in a
+    sync Playwright call (`page.evaluate` awaiting a Promise that never settles) runs in a greenlet
+    that is switched out, so that dump shows the asyncio loop, not the test's line. This prints the
+    suspended greenlets' stacks too, once, to the same stderr copy pytest's faulthandler uses.
+    Like faulthandler_timeout it only reports; the test keeps running.
+    """
+    timeout = float(item.config.getini("faulthandler_timeout") or 0)
+    if timeout <= 0:
+        return (yield)
+    timer = threading.Timer(timeout, _dump_greenlet_stacks, args=(item,))
+    timer.daemon = True
+    timer.start()
+    try:
+        return (yield)
+    finally:
+        timer.cancel()
+
+
+def _dump_greenlet_stacks(item):
+    try:
+        import greenlet  # installed with playwright
+        from _pytest.faulthandler import fault_handler_stderr_fd_key
+        fd = item.config.stash.get(fault_handler_stderr_fd_key, 2)
+    except ImportError:
+        return
+    tests_dir = str(item.path.parent)
+    lines = [f"\n--- {item.nodeid}: suspended greenlet stacks after faulthandler_timeout ---\n"]
+    for obj in gc.get_objects():
+        if isinstance(obj, greenlet.greenlet) and obj.gr_frame is not None:
+            stack = traceback.extract_stack(obj.gr_frame)
+            # Drop the pytest and pluggy frames above the first frame in the e2e folder.
+            first = next((i for i, f in enumerate(stack) if f.filename.startswith(tests_dir)), 0)
+            lines.append(f"greenlet {obj!r}:\n")
+            lines.extend(traceback.format_list(stack[first:]))
+    os.write(fd, "".join(lines).encode())
 
 
 @pytest.fixture(scope="session")
