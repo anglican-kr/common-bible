@@ -144,6 +144,12 @@ function ensureChapterPicker() {
     const t = picker.target;
     drop.place(panel, t?.btn.isConnected ? t.btn : null, window.innerHeight * CHAPTER_DROP_MAX);
   };
+  // 판이 열린 채 상단 바의 높이만 바뀌면(다른 기기에서 받은 글자 크기, 상태 표시줄의 높이) 창 크기는 그대로라 아래의 창 크기 처리가 부르지 않는다.
+  // 판이 열린 동안 상단 바를 지켜 자리와 밀어 낸 길이를 다시 잰다(known-issues §98). 달력과 같다(calendar.js `ensurePicker`, known-issues §83)
+  const stickyGroup = document.getElementById("sticky-group");
+  const barObserver = stickyGroup && typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => { if (overlay.isOpen) place(); })
+    : null;
   // Overlay lifecycle (hidden toggle, focus-trap, outside-click, focus restore) is owned by the shared controller
   // (ADR-032). closeOnEsc stays off: app.js's central Escape coordinator routes Escape via window.closeChapterPopover.
   // aria-expanded is set on the current title button in onOpen/onClose. outsideIgnore is the toggle button itself.
@@ -165,6 +171,7 @@ function ensureChapterPicker() {
         t.btn.setAttribute("aria-expanded", "true");
       }
       place();
+      if (stickyGroup) barObserver?.observe(stickyGroup, { box: "border-box" });
       // 큰 화면의 팝오버는 Tab을 가두므로 그 뒤의 주석 툴팁을 닫는다. 남겨 두면 Esc가 팝오버보다 가려진 툴팁을 먼저 닫는다(app.js). 작은 화면은 밀면서 닫는다
       if (!large.matches) drop.push(panel);
       else window.appCitations?.hideNoteTooltip();
@@ -181,6 +188,7 @@ function ensureChapterPicker() {
       }
     },
     onClose: () => {
+      barObserver?.disconnect();
       const btn = picker.target?.btn;
       btn?.setAttribute("aria-expanded", "false");
       const active = document.activeElement;
