@@ -228,7 +228,10 @@ def pytest_runtest_protocol(item):
     suspended greenlets' stacks too, once, to the same stderr copy pytest's faulthandler uses.
     Like faulthandler_timeout it only reports; the test keeps running.
     """
-    timeout = float(item.config.getini("faulthandler_timeout") or 0)
+    try:
+        timeout = float(item.config.getini("faulthandler_timeout") or 0)
+    except ValueError:  # `-p no:faulthandler` unregisters the ini key
+        timeout = 0
     if timeout <= 0:
         return (yield)
     timer = threading.Timer(timeout, _dump_greenlet_stacks, args=(item,))
@@ -250,13 +253,20 @@ def _dump_greenlet_stacks(item):
         fd = item.config.stash.get(fault_handler_stderr_fd_key, 2)
     except ImportError:
         fd = 2
-    tests_dir = str(item.path.parent)
+    tests_dir = os.path.join(str(item.path.parent), "")
     lines = [f"\n--- {item.nodeid}: suspended greenlet stacks after faulthandler_timeout ---\n"]
     for obj in gc.get_objects():
         if isinstance(obj, greenlet.greenlet) and obj.gr_frame is not None:
             stack = traceback.extract_stack(obj.gr_frame)
-            # Drop the pytest and pluggy frames above the first frame in the e2e folder.
-            first = next((i for i, f in enumerate(stack) if f.filename.startswith(tests_dir)), 0)
+            # Drop the pytest and pluggy frames above the first e2e frame (skipping this wrapper).
+            first = next(
+                (
+                    i
+                    for i, f in enumerate(stack)
+                    if f.filename.startswith(tests_dir) and f.name != "pytest_runtest_protocol"
+                ),
+                0,
+            )
             lines.append(f"greenlet {obj!r}:\n")
             lines.extend(traceback.format_list(stack[first:]))
     os.write(fd, "".join(lines).encode())
