@@ -1,0 +1,118 @@
+// ── Unit tests for js/app.js ─────────────────────────────────────────────────
+// Run with: node --test tests/unit/app.test.js
+//
+// app.js is the app's bootstrap: it touches the DOM, window facades and the service worker at module top level, so its
+// flows are e2e's (tests/e2e/test_auto_update.py, test_update_toast.py). What IS unit-testable is the pure check the
+// silent update uses (ADR-067 §2): `updateBlocked`, sliced from the `// ── BEGIN AUTO_UPDATE ──` block and run in a vm
+// with minimal fakes.
+//
+// Coverage:
+//   - updateBlocked: 하던 일이 하나씩 있을 때(오디오 재생, 열린 창, 컨트롤러 밖의 창, 고른 절, 북마크 선택 모드, 찾지 않은 검색어) 막고,
+//     아무것도 없거나, 멈춘 오디오이거나, 보이지 않는 것이면 막지 않는다
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app.js"), "utf8");
+
+function extractBlock(name) {
+  const begin = `// ── BEGIN ${name} ──`;
+  const end = `// ── END ${name} ──`;
+  const startIdx = SOURCE.indexOf(begin);
+  const endIdx = SOURCE.indexOf(end);
+  if (startIdx < 0 || endIdx < 0) throw new Error(`marker block ${name} not found in js/app.js`);
+  return SOURCE.slice(startIdx, endIdx + end.length);
+}
+
+const ctx = vm.createContext({});
+vm.runInContext(`${extractBlock("AUTO_UPDATE")}\nglobalThis.__exports = { updateBlocked, UPDATE_BLOCKING_SELECTOR, UPDATE_SEARCH_FIELD_SELECTOR };`, ctx);
+const { updateBlocked, UPDATE_BLOCKING_SELECTOR, UPDATE_SEARCH_FIELD_SELECTOR } = ctx.__exports;
+
+/**
+ * An element: `shown` says whether it is rendered; `value` is a field's text. Half of them have `checkVisibility`
+ * (the browsers that lack it answer through `getClientRects`).
+ * @param {{ shown?: boolean, value?: string, legacy?: boolean }} [o]
+ */
+function fakeEl({ shown = true, value, legacy = false } = {}) {
+  const node = { value, getClientRects: () => (shown ? [{}] : []) };
+  if (!legacy) node.checkVisibility = () => shown;
+  return node;
+}
+
+/**
+ * A document whose querySelectorAll returns, for a selector list, the elements given for each listed part
+ * (matched by its exact text).
+ * @param {Record<string, object[]>} [present]
+ */
+function fakeDoc(present = {}) {
+  return {
+    querySelectorAll(selector) {
+      return selector.split(",").map((p) => p.trim()).flatMap((p) => present[p] ?? []);
+    },
+  };
+}
+
+const BLOCKING_PARTS = [
+  ".verse-selected", ".title-action-menu:not([hidden])", ".title-action-popover:not([hidden])", ".settings-drive-info-row:not([hidden])",
+  "#note-tooltip:not([hidden])", "body.bm-select-active", "body.file-picker-open",
+];
+
+test("updateBlocked: 하던 일이 없으면 막지 않는다", () => {
+  assert.equal(updateBlocked(fakeDoc(), null, false, ""), false);
+  assert.equal(updateBlocked(fakeDoc(), { paused: true, currentTime: 0, ended: false }, false, ""), false);
+});
+
+test("updateBlocked: 오디오는 재생 중일 때만 막는다", () => {
+  assert.equal(updateBlocked(fakeDoc(), { paused: false, currentTime: 0, ended: false }, false, ""), true);
+  assert.equal(updateBlocked(fakeDoc(), { paused: false, currentTime: 42, ended: false }, false, ""), true);
+  // 중간에 멈춘 자리는 기기에 저장되어 다시 불러온 뒤에도 그 자리다(bible-audio-pos). 저장한 자리를 되살린 장도 같다
+  assert.equal(updateBlocked(fakeDoc(), { paused: true, currentTime: 42, ended: false }, false, ""), false);
+  assert.equal(updateBlocked(fakeDoc(), { paused: true, currentTime: 300, ended: true }, false, ""), false);
+});
+
+test("updateBlocked: 창이 열려 있으면 막는다(오버레이 컨트롤러의 창)", () => {
+  assert.equal(updateBlocked(fakeDoc(), null, true, ""), true);
+});
+
+test("updateBlocked: 컨트롤러 밖의 창(⋯ 메뉴, 안내 팝오버, ⓘ 설명, 노트 풍선)과 고른 절, 북마크 선택 모드, 파일 고르는 창도 보일 때 막는다", () => {
+  assert.deepEqual(UPDATE_BLOCKING_SELECTOR.split(",").map((p) => p.trim()), BLOCKING_PARTS);
+  for (const part of BLOCKING_PARTS) {
+    for (const legacy of [false, true]) {
+      assert.equal(updateBlocked(fakeDoc({ [part]: [fakeEl({ legacy })] }), null, false, ""), true, part);
+    }
+  }
+});
+
+test("updateBlocked: 보이지 않는 것은 막지 않는다(닫힌 설정 팝오버 안에 펼친 채 남은 ⓘ 설명)", () => {
+  for (const part of BLOCKING_PARTS) {
+    for (const legacy of [false, true]) {
+      assert.equal(updateBlocked(fakeDoc({ [part]: [fakeEl({ shown: false, legacy })] }), null, false, ""), false, part);
+      // 보이는 것이 하나라도 있으면 막는다
+      assert.equal(updateBlocked(fakeDoc({ [part]: [fakeEl({ shown: false, legacy }), fakeEl({ legacy })] }), null, false, ""), true, part);
+    }
+  }
+});
+
+test("updateBlocked: 검색칸에 찾지 않은 글이 있으면 막는다", () => {
+  assert.deepEqual(UPDATE_SEARCH_FIELD_SELECTOR.split(",").map((p) => p.trim()), ["#search-input", "#search-inpage-input"]);
+  for (const part of ["#search-input", "#search-inpage-input"]) {
+    const doc = (value, shown = true) => fakeDoc({ [part]: [fakeEl({ value, shown })] });
+    assert.equal(updateBlocked(doc(""), null, false, ""), false, part);
+    assert.equal(updateBlocked(doc("  "), null, false, ""), false, part);
+    // 성서 화면에서 쓰기 시작했다
+    assert.equal(updateBlocked(doc("사랑"), null, false, ""), true, part);
+    // 검색 화면이 찾은 글 그대로다. 앞뒤 공백은 보지 않는다
+    assert.equal(updateBlocked(doc("사랑"), null, false, "사랑"), false, part);
+    assert.equal(updateBlocked(doc("사랑 "), null, false, " 사랑"), false, part);
+    // 찾은 뒤 고쳤거나 지웠다
+    assert.equal(updateBlocked(doc("사랑 in:요한"), null, false, "사랑"), true, part);
+    assert.equal(updateBlocked(doc(""), null, false, "사랑"), true, part);
+    // 지금 레이아웃이 숨긴 칸(작은 화면의 머리 검색칸)은 보지 않는다
+    assert.equal(updateBlocked(doc("사랑", false), null, false, ""), false, part);
+  }
+});

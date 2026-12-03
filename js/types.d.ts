@@ -1327,6 +1327,8 @@ export interface AppOverlay {
   whenNoOverlayOpen: (fn: () => void) => void;
   // 지금 뒤를 막는 창이 열려 있는가. 날짜 고르기 판을 늦게 불러온 사이 다른 창이 열렸으면 판을 열지 않는다(lectionary.js `openDatePicker`).
   anyOverlayOpen: () => boolean;
+  // 열린 창이 하나라도 있는가. 뒤를 막지 않는 판(작은 화면의 달력과 장 고르기 판)도 센다. 자동 업데이트가 미루는 때다(ADR-067 §2).
+  anyOverlayShown: () => boolean;
   // Bottom-sheet drag plumbing (ADR-032 §2), shared by the bookmark drawer +
   // cite sheet. Lifecycle stays with the overlay/caller; these only wire the
   // drag gesture onto a handle element.
@@ -1430,6 +1432,9 @@ export interface AppStorage {
   /** 설정 「화면 꺼짐 방지」의 분(ADR-065). 0은 끔이고, 기기마다 따로라 동기화하지 않는다. */
   loadKeepAwakeMinutes: () => number;
   saveKeepAwakeMinutes: (minutes: number) => void;
+  /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
+  loadAutoUpdate: () => boolean;
+  saveAutoUpdate: (on: boolean) => void;
   // 전례독서 목록에 대체 독서의 줄을 보이는가(ADR-038 §3). 처음에는 숨긴다(사용자 결정 2026-11-05).
   loadLectionaryAltShow: () => boolean;
   saveLectionaryAltShow: (on: boolean) => void;
@@ -1647,6 +1652,10 @@ declare global {
       shownPath: () => string;
       onRouteStart: () => void;
       onRouteEnd: () => void;
+      // 업데이트로 다시 불러오기 직전에 보던 자리를 sessionStorage에 적는다(ADR-067 §4).
+      saveForUpdate: () => void;
+      // 지금 그린 화면이 업데이트로 다시 연, 이미 방문을 보낸 화면인가(한 번만 참, ADR-067 §4).
+      takeUpdateReopen: () => boolean;
       requestRestore: () => void;
       lastPath: (tab: "home" | "search" | "bookmarks" | "settings" | "calendar") => string;
       recordPath: (path: string) => void;
@@ -1778,6 +1787,8 @@ declare global {
     // 형식 확인(ADR-063 §5) — set by app.js at module load. data-fetch.js's loadVersion() calls it when this app
     // cannot read the server's data format: switch to the waiting service worker at once, or find one.
     requireAppUpdate?: () => void;
+    // 설정 「자동 업데이트」를 바꾼 뒤 settings-ui.js가 부른다(ADR-067 §3). 켜면 업데이트 알림을 지우고, 끄면 기다리는 새 버전의 알림을 띄운다.
+    applyAutoUpdateSetting?: () => void;
   }
 
   // App-layer functions still owned by app.js as of Phase 5 (ADR-018). Each

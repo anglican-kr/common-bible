@@ -596,7 +596,7 @@ function makeServer(files, { fail = [], date = "Wed, 02 Dec 2026 12:00:00 GMT" }
 }
 
 /** Run sw.js for one build; install() and activate() resolve when their waitUntil does. */
-function loadSw({ version, revisions = null, storage, server, hostname = "bible.anglican.kr" }) {
+function loadSw({ version, revisions = null, storage, server, hostname = "bible.anglican.kr", windows = [], onSkipWaiting = () => {} }) {
   const listeners = {};
   const ctx = {
     importScripts: (url) => {
@@ -610,7 +610,9 @@ function loadSw({ version, revisions = null, storage, server, hostname = "bible.
     caches: storage,
     fetch: (input, init) => server.fetch(input, init),
     Request: SiteRequest, Response, Headers, crypto: globalThis.crypto, URL, console,
-    clients: { claim: async () => {} },
+    clients: { claim: async () => {}, matchAll: async () => windows },
+    skipWaiting: async () => { onSkipWaiting(); },
+    MessageChannel, setTimeout, clearTimeout,
   };
   ctx.self = ctx;
   vm.createContext(ctx);
@@ -633,7 +635,13 @@ function loadSw({ version, revisions = null, storage, server, hostname = "bible.
     await Promise.all(waits);
     return res;
   };
-  return { install: () => run("install"), activate: () => run("activate"), get };
+  /** Post a message from `source`; resolves when its waitUntil does. */
+  const message = (data, source = null) => {
+    let done = Promise.resolve();
+    listeners.message({ data, source, ports: [], waitUntil: (p) => { done = p; } });
+    return done;
+  };
+  return { install: () => run("install"), activate: () => run("activate"), get, message };
 }
 
 /** Install build `build` into a storage; returns what the server was asked for. */
@@ -892,4 +900,135 @@ test("매니페스트: activate가 매니페스트 캐시에 남은 64자리 매
   const B = await installBuild(fresh, "B", buildFiles("B"));
   await B.sw.activate();
   assert.ok(!fresh.stores.has("manifests"));
+});
+
+// ── 자동 업데이트: 모든 창이 가려져 있고 하던 일이 없을 때만 바꾼다 (ADR-067 §2) ──
+// `// ── BEGIN/END IDLE_SWITCH ──` 블록을 vm으로 실행한다(표시는 지우지 않는다). 창은 가짜다. 답하는 창은 받은 포트로 답한다.
+
+function loadIdleSwitch() {
+  const ctx = vm.createContext({ MessageChannel, setTimeout, clearTimeout, URL, Promise });
+  vm.runInContext(extractBlock("IDLE_SWITCH", SW_SOURCE, "sw.js") + "\nglobalThis.__sw = { askClientIdle, allWindowsIdle, idleAfterAsking };", ctx);
+  return ctx.__sw;
+}
+const idleSwitch = loadIdleSwitch();
+
+/**
+ * A fake window client. `reply`: true / false answers `{ idle }`, "other" answers something else, "never" stays silent,
+ * "throw" fails to post. Records the queries it got.
+ */
+function fakeWindow({ url = ORIGIN + "/john/3", visibilityState = "hidden", reply = true, id = Math.random().toString(36) } = {}) {
+  const asked = [];
+  return {
+    id, url, visibilityState, asked,
+    postMessage(msg, transfer) {
+      asked.push(msg);
+      if (reply === "throw") throw new Error("DataCloneError");
+      const port = transfer && transfer[0];
+      if (reply === "never") return;
+      port.postMessage(reply === "other" ? { busy: true } : { idle: reply });
+      port.close();
+    },
+  };
+}
+
+test("askClientIdle: { idle: true } 답만 바꿔도 된다이고, 다른 답, 답 없음, 보내기 실패는 아니다", async () => {
+  const { askClientIdle } = idleSwitch;
+  const yes = fakeWindow({ reply: true });
+  assert.equal(await askClientIdle(yes, 200), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(yes.asked)), [{ type: "UPDATE_IDLE_QUERY" }]);
+  assert.equal(await askClientIdle(fakeWindow({ reply: false }), 200), false);
+  assert.equal(await askClientIdle(fakeWindow({ reply: "other" }), 200), false);
+  const started = Date.now();
+  assert.equal(await askClientIdle(fakeWindow({ reply: "never" }), 50), false);
+  assert.ok(Date.now() - started >= 45, "waits for the timeout");
+  assert.equal(await askClientIdle(fakeWindow({ reply: "throw" }), 200), false);
+});
+
+test("allWindowsIdle: 모든 창이 가려져 있고 모두 바꿔도 된다고 답하면 바꾼다. 창이 없어도 바꾼다", async () => {
+  const { allWindowsIdle, askClientIdle } = idleSwitch;
+  const ask = (c) => askClientIdle(c, 200);
+  assert.equal(await allWindowsIdle([fakeWindow(), fakeWindow({ url: ORIGIN + "/settings" })], ask), true);
+  assert.equal(await allWindowsIdle([], ask), true);
+});
+
+test("allWindowsIdle: 화면이 보이는 창이 하나라도 있으면 아무에게도 묻지 않고 바꾸지 않는다", async () => {
+  const { allWindowsIdle } = idleSwitch;
+  let asked = 0;
+  const ask = async () => { asked++; return true; };
+  assert.equal(await allWindowsIdle([fakeWindow(), fakeWindow({ visibilityState: "visible" })], ask), false);
+  assert.equal(await allWindowsIdle([fakeWindow({ visibilityState: "prerender" })], ask), false);
+  assert.equal(asked, 0);
+});
+
+test("allWindowsIdle: 가려진 창이 하던 일이 있다고 답하거나, 답하지 않거나, 물을 수 없으면 바꾸지 않는다", async () => {
+  const { allWindowsIdle, askClientIdle } = idleSwitch;
+  const ask = (c) => askClientIdle(c, 50);
+  assert.equal(await allWindowsIdle([fakeWindow(), fakeWindow({ reply: false })], ask), false);
+  assert.equal(await allWindowsIdle([fakeWindow(), fakeWindow({ reply: "never" })], ask), false);
+  assert.equal(await allWindowsIdle([fakeWindow({ reply: "throw" })], ask), false);
+  assert.equal(await allWindowsIdle([fakeWindow()], async () => { throw new Error("x"); }), false);
+});
+
+test("allWindowsIdle: /privacy.html 창은 앱을 실행하지 않으므로 묻지도 세지도 않는다", async () => {
+  const { allWindowsIdle } = idleSwitch;
+  let asked = 0;
+  const ask = async () => { asked++; return true; };
+  // 화면이 보여도 앱 창이 아니다
+  assert.equal(await allWindowsIdle([fakeWindow({ url: ORIGIN + "/privacy.html", visibilityState: "visible", reply: "never" })], ask), true);
+  assert.equal(asked, 0);
+  assert.equal(await allWindowsIdle([fakeWindow({ url: ORIGIN + "/privacy.html?x=1", reply: "never" }), fakeWindow()], ask), true);
+  assert.equal(asked, 1);
+});
+
+test("SKIP_WAITING_IF_IDLE: 모든 창이 바꿔도 될 때만 skipWaiting, 묻는 창 자신은 다시 묻지 않는다. SKIP_WAITING은 그대로 바로 바꾼다", async () => {
+  const storage = new FakeCacheStorage();
+  const server = makeServer(buildFiles("A"));
+  const run = async (windows, source) => {
+    let skipped = 0;
+    const sw = loadSw({ version: "A", storage, server, windows, onSkipWaiting: () => { skipped++; } });
+    await sw.message({ type: "SKIP_WAITING_IF_IDLE" }, source);
+    return skipped;
+  };
+  const me = fakeWindow({ reply: "never", id: "me" });
+  // 묻는 창(가려짐)만 있다: 다시 묻지 않고 바꾼다
+  assert.equal(await run([me], { id: "me" }), 1);
+  assert.equal(me.asked.length, 0);
+  // 다른 가려진 창이 바꿔도 된다고 답한다
+  const other = fakeWindow({ reply: true });
+  assert.equal(await run([me, other], { id: "me" }), 1);
+  assert.equal(other.asked.length, 1);
+  // 다른 창이 보이거나, 하던 일이 있다
+  assert.equal(await run([me, fakeWindow({ visibilityState: "visible" })], { id: "me" }), 0);
+  assert.equal(await run([me, fakeWindow({ reply: false })], { id: "me" }), 0);
+  // 묻는 창도 그사이 다시 보인다
+  assert.equal(await run([fakeWindow({ id: "me", visibilityState: "visible" })], { id: "me" }), 0);
+  // 출처를 모르면 모두에게 묻는다
+  assert.equal(await run([fakeWindow({ reply: true })], null), 1);
+
+  let skipped = 0;
+  const sw = loadSw({ version: "A", storage, server, windows: [fakeWindow({ visibilityState: "visible" })], onSkipWaiting: () => { skipped++; } });
+  await sw.message({ type: "SKIP_WAITING" });
+  assert.equal(skipped, 1);
+});
+
+test("idleAfterAsking: 답을 기다리는 사이 다시 보인 창이 있으면 바꾸지 않는다", async () => {
+  const { idleAfterAsking } = idleSwitch;
+  const a = fakeWindow();
+  const b = fakeWindow();
+  // 모두 가려져 있고 모두 바꿔도 된다고 답했으며, 답이 온 뒤에도 가려져 있다
+  assert.equal(await idleAfterAsking(() => Promise.resolve([a, b]), () => Promise.resolve(true)), true);
+  // 물을 때는 가려져 있던 창이 답을 기다리는 사이 다시 보인다(사용자가 돌아왔다)
+  let listed = 0;
+  const lists = () => Promise.resolve(++listed === 1 ? [a, b] : [{ ...a, visibilityState: "visible" }, b]);
+  assert.equal(await idleAfterAsking(lists, () => Promise.resolve(true)), false);
+  assert.equal(listed, 2);
+  // 바꾸면 안 된다는 답이 있으면 창을 다시 읽지 않는다
+  listed = 0;
+  const once = () => { listed += 1; return Promise.resolve([a, b]); };
+  assert.equal(await idleAfterAsking(once, (c) => Promise.resolve(c !== b)), false);
+  assert.equal(listed, 1);
+  // 답을 기다리는 사이 새로 열린 창도 가려져 있어야 한다
+  listed = 0;
+  const grows = () => Promise.resolve(++listed === 1 ? [a] : [a, fakeWindow({ visibilityState: "visible" })]);
+  assert.equal(await idleAfterAsking(grows, () => Promise.resolve(true)), false);
 });

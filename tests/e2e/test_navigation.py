@@ -921,6 +921,56 @@ def test_first_screen_sends_one_page_view(browser, path, title, mobile):
         ctx.close()
 
 
+def test_screen_reopened_by_an_update_sends_no_second_page_view(browser):
+    """업데이트로 다시 불러온 화면은 방문을 다시 보내지 않는다. 사용자가 연 것이 아니고 이미 한 번 보냈다(ADR-067 §4, 사용자 결정
+    2026-12-03). 그 뒤에 간 화면은 전처럼 1건이다."""
+    ctx = _page_view_context(browser)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/3")
+        assert len(_sent(page, 1)) == 1
+        with page.expect_navigation():
+            page.evaluate("() => { window.tabHistory.saveForUpdate(); location.reload(); }")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.wait_for_timeout(1_500)
+        assert page.evaluate("() => window.__pageViews") == []
+        page.evaluate("() => window.navigate('/john/4')")
+        assert _sent(page, 1) == [{"title": "요한의 복음서 4장 — 공동번역성서", "location": f"{BASE}/john/4"}]
+    finally:
+        ctx.close()
+
+
+def test_plain_reload_still_sends_a_page_view(browser):
+    """손으로 한 새로 고침은 전처럼 방문 1건이다. 업데이트가 적은 기억이 없다."""
+    ctx = _page_view_context(browser)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/3")
+        assert len(_sent(page, 1)) == 1
+        page.reload()
+        assert [v["location"] for v in _sent(page, 1)] == [f"{BASE}/john/3"]
+    finally:
+        ctx.close()
+
+
+def test_update_while_a_link_opens_still_sends_that_screens_page_view(browser):
+    """링크로 간 화면을 받는 동안 업데이트로 다시 불러오면, 그 화면의 방문은 아직 보내지 않았으므로 다시 연 뒤에 1건을 보낸다."""
+    ctx = _page_view_context(browser)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/3")
+        assert len(_sent(page, 1)) == 1
+        with page.expect_navigation():
+            page.evaluate("""() => {
+                window.navigate('/john/4');          // 받기 시작한다(주소는 바뀌고 화면은 아직 /john/3)
+                window.tabHistory.saveForUpdate();
+                location.reload();
+            }""")
+        assert [v["location"] for v in _sent(page, 1)] == [f"{BASE}/john/4"]
+    finally:
+        ctx.close()
+
+
 # 브라우저가 한가해질 때를 늦춘다. iOS Safari에는 `requestIdleCallback`이 없어 앱이 200ms 뒤에 보낸다(`trackPageView`). 여기서는 더 길게
 # 1초로 두어, 보내기 전에 다음 화면으로 옮기는 경우를 늘 만든다.
 SLOW_IDLE = "window.requestIdleCallback = (cb) => setTimeout(cb, 1000);"

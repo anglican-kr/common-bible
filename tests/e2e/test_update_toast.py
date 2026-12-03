@@ -3,11 +3,17 @@
 navigator.serviceWorker.register를 mock으로 교체해 waiting SW가 있는
 registration을 즉시 반환한다. 앱이 reg.waiting을 감지하면 showUpdateToast()를
 호출해 #sw-update-toast가 삽입된다.
+
+토스트는 설정 「자동 업데이트」를 끈 기기에만 뜬다(ADR-067 §3). 그래서 컨텍스트마다 끈 값을 먼저 넣는다(AUTO_OFF).
+켠 기기의 동작은 test_auto_update.py가 본다.
 """
 
 import json
 
 BASE = "http://localhost:8080"
+
+# 설정 「자동 업데이트」 끔(ADR-067 §3). 각 컨텍스트의 첫 초기화 스크립트로 넣는다.
+AUTO_OFF = "localStorage.setItem('bible-auto-update', '0');"
 
 # navigator.serviceWorker.register를 완전히 교체: waiting SW가 있는 reg를 즉시 반환.
 # app.js 로드 전에 init_script로 주입되어야 하므로 context.add_init_script에 사용한다.
@@ -29,7 +35,7 @@ navigator.serviceWorker.register = async function() {
 def _make_page_with_waiting_sw(browser):
     """waiting SW stub이 주입된 페이지를 반환한다."""
     ctx = browser.new_context(service_workers="block")
-    ctx.add_init_script(_SW_WAITING_STUB)
+    ctx.add_init_script(AUTO_OFF + _SW_WAITING_STUB)
     page = ctx.new_page()
     page.goto(BASE)
     return ctx, page
@@ -122,7 +128,7 @@ navigator.serviceWorker.register = async function() {
 def _make_page_with_responding_sw(browser, version):
     """GET_VERSION에 `version`으로 응답하는 waiting SW stub을 주입한다."""
     ctx = browser.new_context(service_workers="block")
-    ctx.add_init_script(f"window.__stubVersion = {json.dumps(version)};")
+    ctx.add_init_script(AUTO_OFF + f"window.__stubVersion = {json.dumps(version)};")
     ctx.add_init_script(_SW_WAITING_STUB_RESPONDING)
     page = ctx.new_page()
     page.goto(BASE)
@@ -132,7 +138,7 @@ def _make_page_with_responding_sw(browser, version):
 def test_update_release_link_opens_the_dev_build_prerelease(browser):
     """dev 호스트(이 시험의 localhost)에서 waiting SW가 앱 커밋도 알려 주면, 링크는 그 빌드의 pre-release 노트다(ADR-063 §1)."""
     ctx = browser.new_context(service_workers="block")
-    ctx.add_init_script("window.__stubVersion = '2.3.6'; window.__stubApp = '9874180';")
+    ctx.add_init_script(AUTO_OFF + "window.__stubVersion = '2.3.6'; window.__stubApp = '9874180';")
     ctx.add_init_script(_SW_WAITING_STUB_RESPONDING)
     page = ctx.new_page()
     page.goto(BASE)
@@ -187,7 +193,7 @@ def test_update_toast_falls_back_when_sw_does_not_respond(browser):
     };
     """
     ctx = browser.new_context(service_workers="block")
-    ctx.add_init_script(no_reply_stub)
+    ctx.add_init_script(AUTO_OFF + no_reply_stub)
     page = ctx.new_page()
     page.goto(BASE)
     try:
@@ -215,7 +221,7 @@ def _box(page, selector):
 def test_update_toast_sits_above_tab_bar_and_snackbar_stacks(browser):
     """휴대폰 폭에서 토스트는 탭 독보다 위에 있고, 스낵바가 함께 떠도 서로 겹치지 않는다."""
     ctx = browser.new_context(service_workers="block", viewport={"width": 390, "height": 664}, has_touch=True)
-    ctx.add_init_script(_SW_WAITING_STUB)
+    ctx.add_init_script(AUTO_OFF + _SW_WAITING_STUB)
     page = ctx.new_page()
     page.goto(BASE)
     try:

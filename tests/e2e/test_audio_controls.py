@@ -167,6 +167,55 @@ def test_seek_via_progress_input(browser):
         ctx.close()
 
 
+# ── 위치 저장 (pause) ─────────────────────────────────────────────────────────
+
+def test_pause_saves_audio_position_at_once(browser):
+    """멈추면 1초 타이머를 기다리지 않고 바로 위치를 저장한다. 멈추고 곧 앱을 떠나면 자동 업데이트가 화면을 다시 불러와 타이머가
+    사라질 수 있다(ADR-067 §2, 코드 리뷰 2026-12-03)."""
+    ctx, page = _open(browser)
+    try:
+        raw = page.evaluate("""() => {
+            const audio = window.__testAudio;
+            if (!audio) return null;
+            Object.defineProperty(audio, 'currentTime', { value: 42, configurable: true });
+            Object.defineProperty(audio, 'ended', { get: () => false, configurable: true });
+            audio.dispatchEvent(new Event('pause'));
+            return localStorage.getItem('bible-audio-pos');
+        }""")
+        import json
+        assert raw, "bible-audio-pos should be saved as soon as the audio pauses"
+        assert json.loads(raw)["time"] == 42
+    finally:
+        ctx.close()
+
+
+def test_seek_while_paused_saves_audio_position_at_once(browser):
+    """멈춘 채 재생 막대를 옮기면 옮긴 자리를 바로 저장한다(ADR-067 §2, 코드 리뷰 2026-12-03). 재생 중에는 1초 타이머가 맡는다."""
+    ctx, page = _open(browser)
+    try:
+        saved = page.evaluate("""() => {
+            const audio = window.__testAudio;
+            const bar = document.querySelector('.audio-progress');
+            if (!audio || !bar) return null;
+            let paused = true;
+            Object.defineProperty(audio, 'paused', { get: () => paused, configurable: true });
+            Object.defineProperty(audio, 'currentTime', { value: 77, writable: true, configurable: true });
+            Object.defineProperty(audio, 'ended', { get: () => false, configurable: true });
+            bar.dispatchEvent(new Event('change'));
+            const whilePaused = localStorage.getItem('bible-audio-pos');
+            localStorage.removeItem('bible-audio-pos');
+            paused = false;
+            bar.dispatchEvent(new Event('change'));
+            return [whilePaused, localStorage.getItem('bible-audio-pos')];
+        }""")
+        import json
+        assert saved and saved[0], "a seek while paused should be saved at once"
+        assert json.loads(saved[0])["time"] == 77
+        assert saved[1] is None, "a seek while playing is left to the timer"
+    finally:
+        ctx.close()
+
+
 # ── 위치 저장 (timeupdate) ────────────────────────────────────────────────────
 
 def test_timeupdate_saves_audio_position(browser):

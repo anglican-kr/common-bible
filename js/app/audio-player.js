@@ -294,6 +294,9 @@ function showAudioPlayer(bookId, chapter) {
     playIcon.className = "audio-icon-play";
     playBtn.setAttribute("aria-label", "재생");
     announce("일시정지");
+    // Save the position now, not only when the 1 s timer below fires: an update that reloads the page right after the
+    // app is hidden (ADR-067 §2 does not wait for paused audio) would drop the timer and lose the place.
+    if (audio.currentTime > 0 && !audio.ended) saveAudioTime(bookId, chapter, Math.floor(audio.currentTime));
   }, { signal });
 
   // Progress updates
@@ -334,6 +337,9 @@ function showAudioPlayer(bookId, chapter) {
   });
   progress.addEventListener("change", () => {
     seekingByUser = false;
+    // A place moved to while paused is saved now too, for the same reason as in the pause handler above: the 1 s timer
+    // the seek's timeupdate started may not fire before an update reloads the hidden page (ADR-067 §2).
+    if (audio.paused && audio.currentTime > 0 && !audio.ended) saveAudioTime(bookId, chapter, Math.floor(audio.currentTime));
   });
 
   // Error: the mp3 did not load (preload="metadata" fetches it when the chapter opens, before any play). Find out why,

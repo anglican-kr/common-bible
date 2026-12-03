@@ -1132,6 +1132,23 @@ function openImportFilePicker() {
   $bmImportInput.click();
 }
 
+// While the OS file picker is open the page must not reload: the picker (another screen on Android, so the app is
+// hidden) would come back to a page that no longer listens for the file (ADR-067 §2; app.js reads this class). The
+// picker ends with `change` or `cancel`; where `cancel` does not exist, the next touch or key on the page ends it.
+const FILE_PICKER_OPEN_CLASS = "file-picker-open";
+const filePickerClosed = () => {
+  document.body.classList.remove(FILE_PICKER_OPEN_CLASS);
+  window.removeEventListener("pointerdown", filePickerClosed, true);
+  window.removeEventListener("keydown", filePickerClosed, true);
+};
+$bmImportInput.addEventListener("click", () => {
+  document.body.classList.add(FILE_PICKER_OPEN_CLASS);
+  window.addEventListener("pointerdown", filePickerClosed, true);
+  window.addEventListener("keydown", filePickerClosed, true);
+});
+$bmImportInput.addEventListener("change", filePickerClosed);
+$bmImportInput.addEventListener("cancel", filePickerClosed);
+
 /**
  * @param {BookmarkTreeNode[]} items  the well-formed items (_sanitizeImportItems)
  * @param {number} skipped  items left out — said before 병합 · 덮어쓰기 so nobody takes a partial import for a whole one
