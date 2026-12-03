@@ -1,6 +1,7 @@
 ---
 date: 2026-12-03
 branch: ci/deploy-retry-fresh-runner
+pr: 791
 title: "chore: 배포 CI가 연결 실패를 새 실행기에서 다시 실행"
 ---
 
