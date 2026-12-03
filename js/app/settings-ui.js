@@ -930,8 +930,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   // route() announces the view it draws, so a toggle's result goes after it, or that replaces the result. If the user
   // has moved on by then, the new view's title stays.
-  /** @param {string} msg */
-  async function redrawThenAnnounce(msg) {
+  // `keepPlace`: the lectionary view puts the scroll back where it was unless that draw starts at the top
+  // (lectionary.js `scrollAfterDraw`). route() paints its loading placeholder first, which drops the scroll to the top.
+  /** @param {string} msg @param {boolean} [keepPlace] */
+  async function redrawThenAnnounce(msg, keepPlace = false) {
+    if (keepPlace) window.dispatchEvent(new Event("settings:before-redraw"));
     const drawing = route();
     const seq = window.routeSeq?.();
     await drawing;
@@ -1068,7 +1071,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         const officeBody = /** @type {OfficeBody} */ (value);
         saveOfficeBody(officeBody);
         const result = `성무일과는 ${OFFICE_BODIES[officeBody].label}`;
-        if (parsePath().view === "lectionary") redrawThenAnnounce(result);
+        if (parsePath().view === "lectionary") redrawThenAnnounce(result, true);
         else announce(result);
       },
     }));
@@ -1082,7 +1085,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       onToggle: (on) => {
         saveOfficeCanticles(on ? "weekly" : "printed");
         const result = on ? "요일별 송가 켜기" : "요일별 송가 끄기";
-        if (parsePath().view === "lectionary" && loadOfficeBody() === "rite") redrawThenAnnounce(result);
+        if (parsePath().view === "lectionary" && loadOfficeBody() === "rite") redrawThenAnnounce(result, true);
         else announce(result);
       },
     }));

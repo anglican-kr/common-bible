@@ -77,12 +77,13 @@ def test_setting_row_saves_the_body_and_tab_links_follow_it(mobile_context):
     assert page.evaluate(f"() => localStorage.getItem('{OFFICE_BODY_KEY}')") == "rite"
     page.wait_for_function("() => window.__said.includes('성무일과는 예식문 전체')")
     _open(page, DAY)
-    assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning&rite=1", f"/{DAY}?office=evening&rite=1"]
+    # 예식문 전체이면 넷째 탭 밤기도가 보인다(ADR-068 §1)
+    assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning&rite=1", f"/{DAY}?office=evening&rite=1", f"/{DAY}?office=compline"]
     press_center(page, "#lect-tabs-slot .lect-tab[href$='office=evening&rite=1']")
     page.wait_for_url(f"{BASE}/{EVENING_RITE}")
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     # 예식문으로 보던 탭에서는 다른 성무일과 탭도 예식문이고, 감사성찬례 탭은 형식이 없다
-    assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning&rite=1", f"/{EVENING_RITE}"]
+    assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning&rite=1", f"/{EVENING_RITE}", f"/{DAY}?office=compline"]
 
 
 # ── ② 주소가 형식을 정한다 ──
@@ -765,6 +766,30 @@ def test_weekly_canticles_toggle_keeps_the_popover_open_while_reading_only(deskt
     pop.wait_for(state="hidden")
     page.wait_for_timeout(500)
     assert page.evaluate("() => document.querySelector('.lectionary')?.dataset.mark") == "kept"
+
+
+def test_popover_canticles_toggle_redraws_the_rite_in_place(desktop_context):
+    """큰 화면에서 설정을 따라 연 아침기도 예식문을 보다가 팝오버에서 「요일별 송가」를 켜면, 주소에 canticles=1이 붙고 보던 자리에서 다시
+    그린다(ADR-059 §1). 「성무일과」를 독서만으로 바꾸면 본문이 통째로 바뀌어 맨 위부터다."""
+    page = desktop_context.new_page()
+    _open(page, DAY)
+    _set_body(page, "rite")
+    _open(page, DAY)
+    press_center(page, "#lect-tabs-slot .lect-tab[href$='office=morning&rite=1']")
+    page.wait_for_url(f"{BASE}/{DAY}?office=morning&rite=1")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.evaluate("() => scrollTo({ top: 400, behavior: 'instant' })")
+    page.wait_for_function("() => Math.abs(scrollY - 400) < 1")
+    open_settings(page).get_by_role("switch", name="요일별 송가").click()
+    # 다시 그린 뒤에 알린다(settings-ui.js `redrawThenAnnounce`). 스크롤은 그 전에 제자리로 돌아와 있다
+    page.wait_for_function("() => window.__said.includes('요일별 송가 켜기')")
+    assert _here(page) == f"/{DAY}?office=morning&rite=1&canticles=1"
+    assert abs(page.evaluate("() => scrollY") - 400) <= 2
+    open_settings(page).get_by_role("group", name="성무일과").get_by_role("button", name="독서만").click()
+    page.wait_for_function("() => window.__said.includes('성무일과는 독서만')")
+    assert _here(page) == f"/{DAY}?office=morning"
+    assert page.evaluate("() => scrollY") == 0
 
 
 def test_eve_evening_and_183_191_canticles_in_the_weekly_rite(mobile_context):

@@ -381,14 +381,16 @@ function listPathOf(date, today) {
 /**
  * 그날의 전례독서 주소. 오늘은 날짜 없이 `/lectionary`라 다음 날 다시 열면 그날의 독서다(`listPathOf`와 같은 규칙). 전례독서 화면의 날짜
  * 고르기가 쓴다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 고른 전례일과 독서 세트(`?obs=` 등)는 붙이지 않아 그날의 기본 독서다.
- * 아침기도나 저녁기도 탭에서 열었으면 그날의 같은 탭이다(ADR-060 §1).
+ * 성무일과 탭에서 열었으면 그날의 같은 탭이다(ADR-060 §1, ADR-068 §1).
  * @param {string} date  "YYYY-MM-DD"
  * @param {string} today  "YYYY-MM-DD"
- * @param {"morning" | "evening" | null} [office]
- * @param {import("../types.js").OfficeForm} [form]  그 탭의 형식. 보던 형식을 이어 간다(ADR-059 §1). 쿼리는 lectionary.js `officeQuery`와 같다
+ * @param {"morning" | "evening" | "compline" | null} [office]
+ * @param {import("../types.js").OfficeForm} [form]  그 탭의 형식. 보던 형식을 이어 간다(ADR-059 §1). 밤기도는 늘 예식문이라 적지 않는다.
+ *   쿼리는 lectionary.js `officeQuery`와 같다
  */
 function lectionaryPathOf(date, today, office = null, form = "readings") {
-  const query = office ? `?office=${office}${form === "readings" ? "" : "&rite=1"}${form === "weekly" ? "&canticles=1" : ""}` : "";
+  const query = office === "compline" ? "?office=compline"
+    : office ? `?office=${office}${form === "readings" ? "" : "&rite=1"}${form === "weekly" ? "&canticles=1" : ""}` : "";
   return `${date === today ? "/lectionary" : `/lectionary/${date}`}${query}`;
 }
 
@@ -996,7 +998,7 @@ function buildPickerDay(c, m, today, view) {
   const month = c.outside ? Number(c.date.slice(5, 7)) : m;
   const label = [c.isToday ? "오늘" : null, `${month}월 ${c.day}일 ${CAL_WEEKDAY_FULL[c.weekday]}`, c.colors.length ? colorNames(c.colors) : null]
     .filter(Boolean).join(", ");
-  // 전례독서의 아침기도, 저녁기도 탭에서 연 달력은 그날의 같은 탭으로, 보던 형식으로 간다(ADR-060 §1, ADR-059 §1)
+  // 전례독서의 성무일과 탭에서 연 달력은 그날의 같은 탭으로, 보던 형식으로 간다(ADR-060 §1, ADR-059 §1, ADR-068 §1)
   const here = view === "lectionary" ? window.parsePath?.() : null;
   const office = here && here.view === "lectionary" ? here.office ?? null : null;
   const form = here && here.view === "lectionary" && here.rite ? (here.canticles ? "weekly" : "rite") : "readings";
