@@ -1619,6 +1619,8 @@ declare global {
       shownPath: () => string;
       onRouteStart: () => void;
       onRouteEnd: () => void;
+      // 업데이트로 다시 불러오기 직전에 보던 자리를 sessionStorage에 적는다(ADR-067 §4).
+      saveForUpdate: () => void;
       requestRestore: () => void;
       lastPath: (tab: "home" | "search" | "bookmarks" | "settings" | "calendar") => string;
       recordPath: (path: string) => void;

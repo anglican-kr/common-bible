@@ -82,6 +82,57 @@ window.tabHistory = (() => {
   }
   // ── END TABOF ──
 
+  // ── BEGIN UPDATE_RESTORE ── (tests/unit/tab-history.test.js 가 슬라이스해 검증)
+  // ADR-067 §4 — 업데이트로 화면을 다시 불러오기 직전에 보던 주소, 탭마다 마지막 화면, 화면마다 기억한 스크롤을 sessionStorage에
+  // 한 번 적고, 다시 불러온 화면이 읽고 지운다. 주소가 다르거나(다른 화면에서 읽음) 형식이 맞지 않으면 아무것도 되살리지 않는다.
+  const UPDATE_RESTORE_TABS = /** @type {const} */ (["home", "search", "bookmarks", "settings", "calendar"]);
+  // Scroll entries kept in the snapshot: the most recent ones (Map insertion order, refreshed on save).
+  const UPDATE_RESTORE_SCROLL_MAX = 50;
+
+  /**
+   * @param {string} path  the address the reload opens
+   * @param {Record<"home"|"search"|"bookmarks"|"settings"|"calendar", string>} lastPaths
+   * @param {[string, number][]} scrollEntries
+   * @returns {string}
+   */
+  function packUpdateRestore(path, lastPaths, scrollEntries) {
+    return JSON.stringify({ v: 1, path, tabs: { ...lastPaths }, scroll: scrollEntries.slice(-UPDATE_RESTORE_SCROLL_MAX) });
+  }
+
+  /**
+   * @param {string | null} raw
+   * @param {string} currentPath  this page's address
+   * @returns {{ tabs: Partial<Record<"home"|"search"|"bookmarks"|"settings"|"calendar", string>>, scroll: [string, number][] } | null}
+   */
+  function parseUpdateRestore(raw, currentPath) {
+    if (raw == null) return null;
+    /** @type {any} */
+    let data;
+    try { data = JSON.parse(raw); } catch { return null; }
+    if (!data || typeof data !== "object" || data.v !== 1 || data.path !== currentPath) return null;
+    /** @type {Partial<Record<"home"|"search"|"bookmarks"|"settings"|"calendar", string>>} */
+    const tabs = {};
+    const given = data.tabs && typeof data.tabs === "object" ? data.tabs : {};
+    for (const tab of UPDATE_RESTORE_TABS) {
+      const p = Object.prototype.hasOwnProperty.call(given, tab) ? given[tab] : undefined;
+      // An in-app path of that tab only — never a protocol-relative "//host" address.
+      if (typeof p === "string" && /^\/(?!\/)/.test(p) && tabOf(p) === tab) tabs[tab] = p;
+    }
+    /** @type {[string, number][]} */
+    const scroll = [];
+    if (Array.isArray(data.scroll)) {
+      for (const e of data.scroll) {
+        if (Array.isArray(e) && e.length === 2 && typeof e[0] === "string" && typeof e[1] === "number" && Number.isFinite(e[1]) && e[1] >= 0) {
+          scroll.push([e[0], e[1]]);
+        }
+      }
+    }
+    return { tabs, scroll: scroll.slice(-UPDATE_RESTORE_SCROLL_MAX) };
+  }
+  // ── END UPDATE_RESTORE ──
+
+  const UPDATE_RESTORE_KEY = "bible-update-restore";
+
   /** @type {Map<string, number>} */
   const scrollMemory = new Map();
   // 마지막으로 본 캘린더 보기(달이나 목록). 큰 화면에서 전례독서 머리의 오른쪽 단추와 캘린더 탭이 이 보기로 간다. 앱을 다시 열어도 이어지도록 저장해 둔 값으로
@@ -104,6 +155,24 @@ window.tabHistory = (() => {
   // 다음 onRouteEnd 에서 스크롤을 복원할지(POP/탭 전환만 true). requestRestore() 가
   // popstate 핸들러와 탭 전환 직전에 세우고, onRouteEnd 가 소비한다(1회성).
   let restoreNext = false;
+  // 첫 라우트는 떠나는 화면이 없다. 그때 `onRouteStart`가 기억을 적으면 업데이트 뒤 되살린 이 주소의 스크롤을 0으로 덮는다.
+  let firstRoute = true;
+  // 업데이트로 다시 불러온 화면이면 그 전의 탭 기억과 스크롤 기억을 잇고, 첫 라우트에서 이 주소의 스크롤을 되살린다(ADR-067 §4).
+  // 키는 읽자마자 지워 뒤의 손으로 한 새로 고침은 아무것도 되살리지 않는다.
+  {
+    /** @type {string | null} */
+    let raw = null;
+    try {
+      raw = sessionStorage.getItem(UPDATE_RESTORE_KEY);
+      sessionStorage.removeItem(UPDATE_RESTORE_KEY);
+    } catch { /* storage blocked: nothing to restore */ }
+    const restored = parseUpdateRestore(raw, currentPath);
+    if (restored) {
+      Object.assign(lastPathForTab, restored.tabs);
+      for (const [p, y] of restored.scroll) scrollMemory.set(p, y);
+      restoreNext = true;
+    }
+  }
   // 지금 보이는 전례독서 화면이 그린 날("YYYY-MM-DD"). 거기서 캘린더 탭을 누르면 그날로 간다(ADR-038 §1). 다음 화면을 받는 동안에는 앞
   // 화면이 그대로 보이므로 그 날을 둔다. 라우트가 끝날 때 그 라우트가 그리지 않았으면 지워, 그리지 못한 화면(잘못된 날짜, 전례독서 자료를
   // 받지 못함, 그리다 던짐)에서는 오늘이다. 성무일과 탭은 표를 받지 못해도 그 사실을 적은 화면을 그려 그날이다.
@@ -132,8 +201,24 @@ window.tabHistory = (() => {
   // 옛 화면이고 `manual`이라 `window.scrollY`가 떠나는 페이지 기준이다. 목록은 먼 달을 내려
   // 스크롤 값으로 위치를 되살릴 수 없어 저장하지 않는다. 뷰가 주소의 날짜 줄로 둔다(ADR-038 §1).
   function onRouteStart() {
-    if (!isCalendarListPath(currentPath)) scrollMemory.set(currentPath, window.scrollY || 0);
+    if (firstRoute) firstRoute = false;
+    else if (!isCalendarListPath(currentPath)) scrollMemory.set(currentPath, window.scrollY || 0);
     readingDrawn = false;
+  }
+
+  /**
+   * 업데이트로 화면을 다시 불러오기 직전에 부른다(app.js의 `controllerchange`, ADR-067 §4). 보이는 화면의 지금 스크롤을 기억에 넣고
+   * 주소, 탭마다 마지막 화면, 스크롤 기억을 sessionStorage에 적는다. 다시 불러오기를 막지 않도록 예외를 내지 않는다.
+   */
+  function saveForUpdate() {
+    try {
+      if (!isCalendarListPath(currentPath)) {
+        // Re-insert so the shown screen counts as the most recent entry when the snapshot keeps only the last ones.
+        scrollMemory.delete(currentPath);
+        scrollMemory.set(currentPath, window.scrollY || 0);
+      }
+      sessionStorage.setItem(UPDATE_RESTORE_KEY, packUpdateRestore(fullPath(), lastPathForTab, [...scrollMemory]));
+    } catch { /* storage blocked or full: the update reloads without restoring */ }
   }
 
   // route()가 새 경로 렌더를 마친 직후 호출(중복/리다이렉트는 route의 시퀀스 검사가
@@ -218,6 +303,7 @@ window.tabHistory = (() => {
     shownPath,
     onRouteStart,
     onRouteEnd,
+    saveForUpdate,
     requestRestore,
     lastPath,
     recordPath,

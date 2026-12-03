@@ -236,6 +236,9 @@ function registerServiceWorker() {
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (refreshing) return;
     refreshing = true;
+    // 보던 화면, 스크롤, 탭마다 마지막 화면을 다시 불러온 화면이 되살린다(ADR-067 §4). 요청한 때가 아니라 지금 적는다.
+    // iOS는 가려진 화면을 멈춰 두었다가 사용자가 돌아온 뒤에 이 처리를 실행할 수 있다.
+    window.tabHistory?.saveForUpdate();
     window.location.reload();
   });
 

@@ -14,6 +14,8 @@
 //     calendar(ADR-038 §3), 그 외(읽기 스택)는 home
 //   - 쿼리스트링·해시·선행 슬래시 변형에도 첫 세그먼트만 본다
 //   - pickCalendarTabDest: 캘린더 탭을 누르면 갈 곳(ADR-038 §1) — 다른 탭, 전례독서(화면 크기와 마지막 보기), 목록, 월간
+//   - packUpdateRestore / parseUpdateRestore: 업데이트로 다시 불러온 화면이 되살릴 기억(ADR-067 §4, UPDATE_RESTORE 블록) —
+//     왕복, 되살리지 않는 경우(없음, 깨진 JSON, 다른 판, 다른 주소), 어긋난 탭 · 스크롤 항목 빼기, 스크롤 항목 50개
 
 import test from "node:test";
 import assert from "node:assert";
@@ -38,11 +40,16 @@ function extractBlock(name) {
 }
 
 const TABOF_BLOCK = extractBlock("TABOF");
+const UPDATE_RESTORE_BLOCK = extractBlock("UPDATE_RESTORE");
 
-// Evaluate the sliced block in a bare vm and pull out tabOf.
+// Evaluate the sliced blocks in a bare vm and pull out tabOf.
 const ctx = { module: { exports: {} } };
 vm.createContext(ctx);
-vm.runInContext(`${TABOF_BLOCK}\nmodule.exports = { tabOf, pickCalendarTabDest, isCalendarListPath };`, ctx);
+vm.runInContext(`${TABOF_BLOCK}\n${UPDATE_RESTORE_BLOCK}\nmodule.exports = { tabOf, pickCalendarTabDest, isCalendarListPath, packUpdateRestore, parseUpdateRestore };`, ctx);
+/** @type {{ packUpdateRestore: (path: string, lastPaths: Record<string, string>, scroll: [string, number][]) => string, parseUpdateRestore: (raw: string | null, current: string) => { tabs: Record<string, string>, scroll: [string, number][] } | null }} */
+const { packUpdateRestore, parseUpdateRestore } = ctx.module.exports;
+// Out of the vm's realm, for deepEqual.
+const plain = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 /** @type {{ tabOf: (p: string) => string, pickCalendarTabDest: (current: string, lastInTab: string, lastView: string, large: boolean, readingDate: string | null, today: string) => string, isCalendarListPath: (p: string) => boolean }} */
 const { tabOf, pickCalendarTabDest, isCalendarListPath } = ctx.module.exports;
 
@@ -160,3 +167,61 @@ test("isCalendarListPath: 목록 주소만 맞다", () => {
   for (const p of ["/calendar", "/calendar/2026-12", "/calendar/listing", "/lectionary/2026-12-06", "/"]) assert.equal(isCalendarListPath(p), false, p);
 });
 
+
+// ── 업데이트 뒤 되살리기 (ADR-067 §4) ──
+const TABS = { home: "/john/3", search: "/search?q=사랑", bookmarks: "/bookmarks", settings: "/settings", calendar: "/lectionary/2026-12-25?office=morning" };
+
+test("packUpdateRestore → parseUpdateRestore: 주소가 같으면 탭마다의 마지막 화면과 스크롤 기억을 그대로 돌려준다", () => {
+  const scroll = [["/john/3", 1500], ["/calendar/2026-12", 0], ["/settings", 320.5]];
+  const raw = packUpdateRestore("/settings", TABS, scroll);
+  assert.deepEqual(JSON.parse(raw), { v: 1, path: "/settings", tabs: TABS, scroll });
+  assert.deepEqual(plain(parseUpdateRestore(raw, "/settings")), { tabs: TABS, scroll });
+});
+
+test("parseUpdateRestore: 없음, 깨진 JSON, 다른 판, 다른 주소면 아무것도 되살리지 않는다", () => {
+  const raw = packUpdateRestore("/john/3", TABS, [["/john/3", 1500]]);
+  assert.equal(parseUpdateRestore(null, "/john/3"), null);
+  assert.equal(parseUpdateRestore("{not json", "/john/3"), null);
+  assert.equal(parseUpdateRestore("null", "/john/3"), null);
+  assert.equal(parseUpdateRestore('"text"', "/john/3"), null);
+  assert.equal(parseUpdateRestore(JSON.stringify({ ...JSON.parse(raw), v: 2 }), "/john/3"), null);
+  assert.equal(parseUpdateRestore(JSON.stringify({ ...JSON.parse(raw), v: "1" }), "/john/3"), null);
+  // 적은 뒤 다른 화면으로 옮겼거나 다른 주소를 새로 고쳤다
+  assert.equal(parseUpdateRestore(raw, "/john/4"), null);
+  assert.equal(parseUpdateRestore(raw, "/john/3?resume=1"), null);
+});
+
+test("parseUpdateRestore: 그 탭의 앱 안 주소가 아닌 탭 항목은 뺀다", () => {
+  const raw = JSON.stringify({ v: 1, path: "/", tabs: {
+    home: "/search?q=x",         // 다른 탭의 주소
+    search: "search?q=x",        // 슬래시로 시작하지 않는다
+    bookmarks: "//evil.example/bookmarks",
+    settings: 42,
+    calendar: "/calendar/list/2026-12-20",
+    extra: "/john/1",
+  } });
+  assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { tabs: { calendar: "/calendar/list/2026-12-20" }, scroll: [] });
+  // JSON 의 "__proto__" 키는 자기 속성이고 탭이 아니다
+  assert.deepEqual(plain(parseUpdateRestore('{"v":1,"path":"/","tabs":{"__proto__":{"home":"/john/1"}}}', "/")), { tabs: {}, scroll: [] });
+  // 탭 항목이 객체가 아니어도 되살릴 수 있는 것은 되살린다
+  assert.deepEqual(plain(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: "x", scroll: [["/", 10]] }), "/")), { tabs: {}, scroll: [["/", 10]] });
+});
+
+test("parseUpdateRestore: [문자열, 0 이상의 유한한 수]가 아닌 스크롤 항목은 뺀다", () => {
+  const raw = JSON.stringify({ v: 1, path: "/", tabs: {}, scroll: [
+    ["/a", 10], ["/b", -1], ["/c", "20"], [3, 30], ["/d"], ["/e", 1, 2], "x", null, ["/f", null], ["/g", 0],
+  ] });
+  // 1e999 는 JSON 이 Infinity 를 적지 못해 null 이 된다 — 위의 ["/f", null] 과 같다
+  assert.deepEqual(plain(parseUpdateRestore(raw, "/")), { tabs: {}, scroll: [["/a", 10], ["/g", 0]] });
+  assert.deepEqual(plain(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: {}, scroll: { "/a": 1 } }), "/")), { tabs: {}, scroll: [] });
+});
+
+test("packUpdateRestore: 스크롤 기억은 가장 최근의 50개만 적는다", () => {
+  const scroll = Array.from({ length: 60 }, (_, i) => [`/p/${i}`, i * 10]);
+  const packed = JSON.parse(packUpdateRestore("/", TABS, scroll)).scroll;
+  assert.equal(packed.length, 50);
+  assert.deepEqual(packed[0], ["/p/10", 100]);
+  assert.deepEqual(packed.at(-1), ["/p/59", 590]);
+  // 읽을 때도 50개를 넘기지 않는다(손으로 고친 저장값)
+  assert.equal(parseUpdateRestore(JSON.stringify({ v: 1, path: "/", tabs: {}, scroll }), "/").scroll.length, 50);
+});
