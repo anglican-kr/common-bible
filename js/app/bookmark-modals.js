@@ -220,6 +220,9 @@ function _buildFolderCombobox(folderOptions, selectedFolderId, opts = {}) {
     list.hidden = false;
     btn.setAttribute("aria-expanded", "true");
     updateOptionSelected();
+    // The list opens in the dialog's flow; on a short screen the dialog scrolls, so bring the list into view there
+    // (known-issues §94). `nearest` leaves a list already in view where it is.
+    list.scrollIntoView({ block: "nearest" });
     keyHandler = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
