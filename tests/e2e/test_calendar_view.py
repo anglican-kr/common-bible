@@ -22,6 +22,7 @@
 """
 import base64
 import datetime
+import math
 import re
 
 import pytest
@@ -2295,56 +2296,69 @@ def test_picker_marks_whole_day_squares_and_one_fading_line_under_the_weekdays(m
     assert state["scrim"] == 0, state
 
 
-_INK_ROWS = """async ([b64, w]) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+_INK_ROWS = """async ([b64, dpr, y0, w]) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
-    const { data } = ctx.getImageData(0, 0, c.width, c.height); const s = c.width / w;
-    const x0 = Math.floor(c.width * 0.2), x1 = Math.ceil(c.width * 0.8), at = 4 * (Math.ceil(3 * s) * c.width + x0);
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    const x0 = Math.floor(w * 0.2 * dpr), x1 = Math.ceil(w * 0.8 * dpr), at = 4 * (Math.ceil(3 * dpr) * c.width + x0);
     const bg = [data[at], data[at + 1], data[at + 2]];   // 줄 사이 선(칸의 맨 위 1px) 아래의 바탕
     const runs = []; let start = -1;
     for (let y = 0; y < c.height; y++) {
         let ink = false;
         for (let x = x0; x < x1 && !ink; x++) { const i = 4 * (y * c.width + x); ink = Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]) > 60; }
         if (ink && start < 0) start = y;
-        if (!ink && start >= 0) { runs.push([start / s, y / s]); start = -1; }
+        if (!ink && start >= 0) { runs.push([y0 + start / dpr, y0 + y / dpr]); start = -1; }
     }
-    if (start >= 0) runs.push([start / s, c.height / s]);
-    return { h: c.height / s, runs: runs.filter(([a, b]) => b > 2) }; }"""
+    if (start >= 0) runs.push([y0 + start / dpr, y0 + c.height / dpr]);
+    return runs; }"""
 
 
-def _date_cell_ink(page, date):
-    """목록 날짜 칸의 잉크 줄(CSS px): 날짜, 전례색, 요일. 줄 상자는 줄 높이와 글꼴의 여유를 품어 숫자와 한글의 잉크 자리를 알려 주지 않으므로, 칸을
-    찍은 그림에서 바탕과 다른 줄을 찾는다. 요일 글자는 획이 떨어져 여러 줄로 잡히므로 셋째부터는 하나로 묶는다."""
+def _date_cell_gaps(page, date):
+    """목록 날짜 칸의 간격(CSS px). 줄 상자는 줄 높이와 글꼴의 여유를 품어 숫자와 한글의 잉크 자리를 알려 주지 않으므로, 날짜와 요일은 칸을 찍은
+    그림에서 바탕과 다른 줄로 찾는다. 막대(색이 둘 이상이면 원)는 상자(`getBoundingClientRect`)로 잰다. 그림에서 재면 그림자와 테두리까지 막대가
+    되고, 줄의 소수 자리에 따라 1px씩 달라져 결과가 뒤집혔다(known-issues §84). 그림은 칸의 위 끝을 내림한 정수 자리부터 찍어 그림의 줄과 화면의
+    자리를 그대로 맞춘다. 칸 위의 줄(오늘 칸의 채움)과 칸 맨 위의 선은 뺀다.
+    `above`는 숫자의 아래 끝에서 막대, `below`는 막대에서 요일 글자의 위 끝, `top`은 칸의 위 끝에서 숫자, `bottom`은 요일 글자에서 칸의 아래 끝이다."""
     cell = page.locator(f"li[data-date='{date}'] .cal-row-date")
     page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)   # 런치 화면이 다 걷힌 뒤에 찍는다(2초 동안 옅어진다)
-    cell.evaluate("e => e.scrollIntoView({ block: 'center', behavior: 'instant' })")   # 고정된 주간 라벨과 상단 바에 가리지 않게
+    cell.evaluate("e => e.scrollIntoView({ block: 'start', behavior: 'instant' })")   # 스크롤 여백이 상단 바와 고정된 주간 라벨 아래에 둔다
     page.wait_for_timeout(100)
-    png = cell.screenshot()
-    ink = page.evaluate(_INK_ROWS, [base64.b64encode(png).decode(), cell.bounding_box()["width"]])
-    runs = ink["runs"]
-    day, mark, week = runs[0], runs[1], (runs[2][0], runs[-1][1])
-    return {"top": day[0], "above": mark[0] - day[1], "below": week[0] - mark[1], "bottom": ink["h"] - week[1]}
+    g = cell.evaluate("""c => { const r = c.getBoundingClientRect(); const marks = [...c.querySelectorAll('.cal-row-bar')].map((b) => b.getBoundingClientRect());
+        return { x: r.left, y: r.top, w: r.width, h: r.height, markTop: Math.min(...marks.map((b) => b.top)), markBottom: Math.max(...marks.map((b) => b.bottom)) }; }""")
+    y0, w = math.floor(g["y"]), math.floor(g["w"]) - 1
+    dpr = page.evaluate("devicePixelRatio")
+    png = page.screenshot(clip={"x": math.ceil(g["x"]), "y": y0, "width": w, "height": math.ceil(g["y"] + g["h"]) - y0})
+    runs = [r for r in page.evaluate(_INK_ROWS, [base64.b64encode(png).decode(), dpr, y0, w]) if r[0] > g["y"] + 2 and r[1] < g["y"] + g["h"] - 1]
+    # 요일 글자는 획이 떨어져 여러 줄로 잡힌다. 막대 바로 아래의 그림자 자투리(화소 비율 1에서 막대 아래 끝의 줄)는 뺀다
+    day, week = runs[0], [r for r in runs if r[0] >= g["markBottom"] + 2]
+    return {"top": day[0] - g["y"], "above": g["markTop"] - day[1], "below": week[0][0] - g["markBottom"], "bottom": g["y"] + g["h"] - week[-1][1]}
 
 
-def test_list_date_cell_keeps_date_bar_and_weekday_together_with_even_spacing(mobile_context):
-    """목록의 날짜 칸에서 날짜, 전례색 막대, 요일은 한 덩어리다. 보이는 글자 사이의 간격이 같고, 위아래에 같은 최소 여백이 있어 제목이 없는 날
-    (11월 28일)도 요일이 칸의 아래 끝에 붙지 않는다. 색이 둘 이상인 날(9월 16일)은 막대 대신 원을 한 줄에 나란히 둔다. 월간 달력의 날 판도 같고,
-    원이 있는 날도 한 주의 숫자 높이가 같다(사용자 결정 2026-11-28, ADR-060 §2). 전에는 날짜 아래가 12.75px, 요일 위가 4.5px였고 제목이 없는
-    날은 요일 아래가 0이었다."""
-    page = mobile_context.new_page()
+def test_list_date_cell_keeps_date_bar_and_weekday_together_with_even_spacing(browser):
+    """목록의 날짜 칸에서 날짜, 전례색 막대, 요일은 한 덩어리다. 보이는 글자 사이의 간격이 같고(숫자의 아래 끝에서 막대, 막대에서 요일 글자의 위 끝,
+    1.5px 안), 위아래에 같은 최소 여백(`--space-3`)이 있어 제목이 없는 날(11월 28일)도 요일이 칸의 아래 끝에 붙지 않는다. 색이 둘 이상인 날(9월
+    16일)은 막대 대신 원을 한 줄에 나란히 둔다. 월간 달력의 날 판도 같고, 원이 있는 날도 한 주의 숫자 높이가 같다(사용자 결정 2026-11-28,
+    2026-12-03, ADR-060 §2). 2026-12-03 전에는 막대 위가 약 7px, 아래가 약 10.5px였다(글자 18px). 덩어리는 칸의 위 끝에서 같은 여백
+    아래에 있어 칸의 위 끝에서 숫자까지가 모든 날 같고, 요일 아래에는 그 최소 여백(12px)이 있다. 성무일과 장절이 들어온 뒤(#704) 제목이 없는
+    날도 줄이 높아 덩어리가 줄의 높이를 정하지 않으므로, 덩어리의 위아래 여백이 같은지는 보지 않는다. 화소 비율 3(아이폰 12)으로 찍어 소수
+    자리까지 잰다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, device_scale_factor=3)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
     marks = """d => [...document.querySelectorAll(`li[data-date="${d}"] .cal-row-bar`)].map((b) => { const x = b.getBoundingClientRect();
         return { top: Math.round(x.top), w: x.width, h: x.height, round: getComputedStyle(b).borderRadius }; })"""
     _open_list(page, "calendar/list/2026-11-25")
-    for date in ("2026-11-28", "2026-11-26", "2026-11-25"):
-        m = _date_cell_ink(page, date)
-        assert abs(m["above"] - m["below"]) <= 2, (date, m)   # 날짜와 막대, 막대와 요일 사이가 같다
-        assert m["bottom"] >= 12, (date, m)   # 요일이 아래 끝에 붙지 않는다
-        if date == "2026-11-28":
-            assert abs(m["top"] - m["bottom"]) <= 3, m   # 제목이 없는 날은 덩어리의 위아래 여백이 같다
+    tops = []
+    for date in ("2026-11-28", "2026-11-26", "2026-11-25", "2026-11-23", "2026-11-22"):
+        m = _date_cell_gaps(page, date)
+        assert abs(m["above"] - m["below"]) <= 1.5, (date, m)   # 날짜와 막대, 막대와 요일 사이가 같다
+        assert m["bottom"] >= 12, (date, m)   # 요일이 아래 끝에 붙지 않는다(`--space-3`)
+        tops.append(m["top"])
         bars = page.evaluate(marks, date)
         assert len(bars) == 1 and bars[0]["w"] > bars[0]["h"] * 2, (date, bars)
+    assert max(tops) - min(tops) <= 1.5, tops   # 덩어리는 칸의 위 끝에서 같은 여백 아래에 있다
     _open_list(page, "calendar/list/2026-09-16")
-    m = _date_cell_ink(page, "2026-09-16")
-    assert abs(m["above"] - m["below"]) <= 2, m
+    m = _date_cell_gaps(page, "2026-09-16")
+    assert abs(m["above"] - m["below"]) <= 1.5, m
     circles = page.evaluate(marks, "2026-09-16")
     assert len(circles) == 2 and len({x["top"] for x in circles}) == 1, circles   # 한 줄에
     assert all(abs(x["w"] - x["h"]) < 0.5 and x["round"] == "50%" for x in circles), circles   # 원
@@ -2357,6 +2371,7 @@ def test_list_date_cell_keeps_date_bar_and_weekday_together_with_even_spacing(mo
     assert len(set(picker["nums"])) == 1, picker   # 원이 있는 날도 숫자가 같은 높이다
     assert len(picker["marks"]) == 2 and picker["marks"][0][0] == picker["marks"][1][0], picker
     assert all(abs(w - h) < 0.5 and r == "50%" for _, w, h, r in picker["marks"]), picker
+    ctx.close()
 
 
 def test_selected_white_day_keeps_its_ring_in_dark_mode(mobile_context):
