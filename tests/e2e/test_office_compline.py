@@ -7,13 +7,17 @@
   ② 시편과 성서소구의 칩, 본기도 두 묶음의 번호 단추(안내의 색)
   ③ 범위 밖이나 다른 탭의 주소 값, 예식문을 받지 못했을 때
   ④ 날짜 이동과 「오늘」, 어두운 화면, 좁은 화면
+  ⑤ 설정 「성무일과」와 탭 줄, 시각으로 고르는 밤기도, 열 때의 밑줄
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
 import datetime
 import json
 
+import pytest
+
 from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, press_center
+from .test_navigation import CENTRE, TRACE_UNDERLINE, _assert_slides
 
 BASE = "http://localhost:8080"
 RITE_FILE = "**/lectionary/daily-office.json"
@@ -34,6 +38,23 @@ def _open_compline(page, path=COMPLINE):
 
 def _here(page):
     return page.evaluate("() => location.pathname + location.search")
+
+
+OFFICE_BODY_KEY = "bible-office-body"
+TABS = "#lect-tabs-slot .lect-tab"
+
+
+def _set_rite(page):
+    """설정 「성무일과」를 「예식문 전체」로 둔다. 문서를 열 때마다 적어, 앱 저장소를 지우는 맥락에서도 남는다."""
+    page.add_init_script(f"try {{ localStorage.setItem('{OFFICE_BODY_KEY}', 'rite') }} catch (e) {{}}")
+
+
+def _tab_names(page):
+    return page.locator(TABS).all_inner_texts()
+
+
+def _current_tab(page):
+    return page.locator(f"{TABS}[aria-current=page]").inner_text()
 
 
 def _section(page, title):
@@ -246,5 +267,130 @@ def test_compline_fits_a_320px_screen(browser):
           const box = e.getBoundingClientRect();
           return { below: n.top >= r.bottom - 1, inside: n.right <= box.right + 1 && n.left >= box.left - 1 }; }""")
         assert pick == {"below": True, "inside": True}, pick
+    finally:
+        ctx.close()
+
+
+# ── ⑤ 설정과 탭 줄, 시각, 밑줄 ──
+
+FOUR = ["감사성찬례", "아침기도", "저녁기도", "밤기도"]
+THREE = ["감사성찬례", "아침기도", "저녁기도"]
+
+
+def test_reading_only_shows_three_tabs_unless_compline_is_open(mobile_context):
+    """설정이 「독서만」이면 세 탭이다. 받은 예식문 링크도 탭 줄은 설정을 따른다. 밤기도 주소를 열면 고른 탭이 있어야 하므로 네 탭이고,
+    다른 탭으로 가면 설정대로 세 탭이다(ADR-068 §1)."""
+    page = mobile_context.new_page()
+    _open(page, f"/{DAY}")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert _tab_names(page) == THREE
+    _open(page, f"/{DAY}?office=evening&rite=1")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert _tab_names(page) == THREE
+    _open_compline(page)
+    assert _tab_names(page) == FOUR
+    press_center(page, f"{TABS}[data-focus-key='tab:evening']")
+    page.wait_for_url(f"{BASE}/{DAY}?office=evening")
+    page.wait_for_selector(".lect-reading[data-slot='gospel'] .verse", timeout=20_000)
+    assert _tab_names(page) == THREE
+
+
+def test_full_rite_shows_four_tabs_everywhere(mobile_context):
+    """설정이 「예식문 전체」면 어느 탭에서든 네 탭이다. 밤기도 탭의 아침기도와 저녁기도 링크는 설정의 형식이다(ADR-068 §1)."""
+    page = mobile_context.new_page()
+    _set_rite(page)
+    _open(page, f"/{DAY}")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert _tab_names(page) == FOUR
+    for office in ("morning", "evening"):
+        _open(page, f"/{DAY}?office={office}&rite=1")
+        page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+        assert _tab_names(page) == FOUR, office
+    _open_compline(page)
+    assert _tab_names(page) == FOUR
+    assert page.get_attribute(f"{TABS}[data-focus-key='tab:morning']", "href") == f"/{DAY}?office=morning&rite=1"
+
+
+@pytest.mark.parametrize(("hour", "minute", "rite", "address", "current"), [
+    pytest.param(21, 30, True, "/lectionary?office=compline", "밤기도", id="2130-rite"),
+    pytest.param(21, 30, False, "/lectionary?office=evening", "저녁기도", id="2130-readings"),
+    pytest.param(20, 59, True, "/lectionary?office=evening&rite=1", "저녁기도", id="2059-rite"),
+])
+def test_by_the_hour_opens_compline_from_nine_when_the_setting_is_full_rite(mobile_context, hour, minute, rite, address, current):
+    """시각으로 고르면 「예식문 전체」일 때 21시부터 밤기도이고, 주소의 `office=auto`를 그 탭으로 고쳐 쓴다. 「독서만」이면 그대로
+    저녁기도다(ADR-068 §2, ADR-066 §3)."""
+    page = mobile_context.new_page()
+    if rite:
+        _set_rite(page)
+    page.clock.set_fixed_time(datetime.datetime(2026, 12, 3, hour, minute))
+    page.goto(f"{BASE}/lectionary?office=auto")
+    page.wait_for_url(f"{BASE}{address}", timeout=20_000)
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert _current_tab(page) == current
+
+
+def test_calendar_row_at_night_opens_compline(mobile_context):
+    """캘린더 목록의 줄을 21시 뒤에 누르면 「예식문 전체」에서는 그날의 밤기도로 간다(ADR-068 §2)."""
+    page = mobile_context.new_page()
+    _set_rite(page)
+    page.clock.set_fixed_time(datetime.datetime(2026, 12, 3, 21, 30))
+    page.goto(f"{BASE}/calendar/list/2026-12-10")
+    page.wait_for_selector(".cal-rows", timeout=20_000)
+    press_center(page, 'li[data-date="2026-12-10"] a.cal-row')
+    page.wait_for_url(f"{BASE}/lectionary/2026-12-10?office=compline")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    assert _current_tab(page) == "밤기도"
+    assert _tab_names(page) == FOUR
+
+
+@pytest.mark.parametrize(("hour", "tab", "before"), [
+    pytest.param(21, "compline", "evening", id="compline-from-evening"),
+    pytest.param(7, "morning", "compline", id="morning-from-compline"),
+])
+def test_opening_underline_comes_from_the_hour_before_with_compline(mobile_context, hour, tab, before):
+    """「예식문 전체」에서 시각으로 열면 밤기도의 밑줄은 저녁기도에서 오고, 아침기도의 밑줄은 탭 줄에 있는 밤기도에서 온다(ADR-068 §2,
+    ADR-066 §4)."""
+    page = mobile_context.new_page()
+    _set_rite(page)
+    page.clock.set_fixed_time(datetime.datetime(2026, 12, 3, hour, 30))
+    page.goto(f"{BASE}/calendar/list/2026-12-10")
+    page.wait_for_selector(".cal-rows", timeout=20_000)
+    page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+    page.evaluate("document.documentElement.style.setProperty('--duration-slow', '1.2s')")   # 0.4초 → 프레임마다 보게
+    page.evaluate(TRACE_UNDERLINE, "#lect-tabs-slot")
+    page.locator('li[data-date="2026-12-10"] a.cal-row').click()
+    page.wait_for_selector(f"{TABS}[data-focus-key='tab:{tab}'].is-active", timeout=20_000)
+    old = page.eval_on_selector(f"{TABS}[data-focus-key='tab:{before}']", CENTRE)
+    new = page.eval_on_selector(f"{TABS}[data-focus-key='tab:{tab}']", CENTRE)
+    page.wait_for_timeout(1_800)
+    _assert_slides(page.evaluate("() => { window.__ulOn = false; return window.__ul; }"), old, new)
+
+
+def test_setting_flipped_on_compline_keeps_the_tab_and_the_scroll(browser):
+    """큰 화면에서 밤기도를 보다가 설정 팝오버에서 「성무일과」를 바꿔도 밤기도와 네 탭, 보던 자리가 그대로이고, 아침기도와 저녁기도 링크만 새
+    설정의 형식이 된다(ADR-068 §1)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        page = ctx.new_page()
+        _set_rite(page)   # 팝오버의 다시 그리기는 문서를 다시 열지 않아, 바꾼 설정이 그대로 남는다
+        _open_compline(page)
+        morning = f"{TABS}[data-focus-key='tab:morning']"
+        assert page.get_attribute(morning, "href") == f"/{DAY}?office=morning&rite=1"
+        page.evaluate("() => window.scrollTo(0, 400)")
+        page.wait_for_function("() => Math.abs(scrollY - 400) < 1")
+        for body, href in (("독서만", f"/{DAY}?office=morning"), ("예식문 전체", f"/{DAY}?office=morning&rite=1")):
+            page.locator("#settings-anchor .settings-btn").click()
+            pop = page.locator(".settings-popover")
+            pop.wait_for(state="visible")
+            pop.get_by_role("group", name="성무일과").get_by_role("button", name=body).click()
+            page.wait_for_function(f"() => document.querySelector(\"{morning}\")?.getAttribute('href') === '{href}'")
+            assert _here(page) == COMPLINE, body
+            assert _current_tab(page) == "밤기도", body
+            assert _tab_names(page) == FOUR, body
+            assert abs(page.evaluate("() => scrollY") - 400) <= 2, body
+            if pop.is_visible():
+                page.keyboard.press("Escape")
+                pop.wait_for(state="hidden")
     finally:
         ctx.close()

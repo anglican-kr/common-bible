@@ -1831,3 +1831,15 @@ test("성무일과 탭의 이름: 독서는 구약, 서신, 복음이고 해 1�
 test("officeTabAt: 0시부터 아침기도, 10시부터 감사성찬례, 17시부터 저녁기도다(ADR-066 §1)", () => {
   same([0, 9, 10, 16, 17, 23].map((h) => ctx.officeTabAt(h)), ["morning", "morning", null, null, "evening", "evening"]);
 });
+
+test("officeTabAt: 예식문 전체이면 21시부터 밤기도이고, 독서만이면 그대로 저녁기도다(ADR-068 §2)", () => {
+  same([[20, true], [21, true], [23, true], [21, false], [23, false], [0, true], [9, true], [10, true], [16, true], [17, true]]
+    .map(([h, rite]) => ctx.officeTabAt(h, rite)),
+  ["evening", "compline", "compline", "evening", "evening", "morning", "morning", null, null, "evening"]);
+});
+
+test("hourBefore: 밤기도는 저녁기도에서, 아침기도는 탭 줄에 밤기도가 있으면 밤기도에서 온다(ADR-066 §4, ADR-068 §2)", () => {
+  const tabs = ["compline", "evening", "eucharist", "morning"];
+  same(tabs.map((t) => ctx.hourBefore(t, true)), ["evening", "eucharist", "morning", "compline"]);
+  same(tabs.map((t) => ctx.hourBefore(t, false)), ["evening", "eucharist", "morning", "evening"]);
+});

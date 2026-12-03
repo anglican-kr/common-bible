@@ -930,12 +930,22 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   // route() announces the view it draws, so a toggle's result goes after it, or that replaces the result. If the user
   // has moved on by then, the new view's title stays.
-  /** @param {string} msg */
-  async function redrawThenAnnounce(msg) {
+  // `keepPlace`: route() paints its loading placeholder first, which shortens the page and drops the scroll to the top;
+  // only a pressed link gets its place back (restoreFocusSpot). When the redraw kept the address, the body is the same,
+  // so put the scroll back where it was.
+  // 「성무일과」를 바꾸면 밤기도와 감사성찬례 탭은 탭 줄만 바뀌고(ADR-068 §1) 본문은 그대로라 보던 자리에 남는다. 형식이 바뀐 아침기도와
+  // 저녁기도 탭은 주소가 바뀌어 맨 위부터다(ADR-059 §1)
+  /** @param {string} msg @param {boolean} [keepPlace] */
+  async function redrawThenAnnounce(msg, keepPlace = false) {
+    const address = location.pathname + location.search;
+    const y = window.scrollY;
     const drawing = route();
     const seq = window.routeSeq?.();
     await drawing;
-    if (window.routeSeq?.() === seq) announce(msg);
+    if (window.routeSeq?.() !== seq) return;
+    // `instant`: the page scrolls smoothly (CSS), which would show the drop to the top sliding back
+    if (keepPlace && location.pathname + location.search === address && window.scrollY !== y) window.scrollTo({ top: y, behavior: "instant" });
+    announce(msg);
   }
 
   /** @param {string} title @returns {HTMLElement} */
@@ -1068,7 +1078,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         const officeBody = /** @type {OfficeBody} */ (value);
         saveOfficeBody(officeBody);
         const result = `성무일과는 ${OFFICE_BODIES[officeBody].label}`;
-        if (parsePath().view === "lectionary") redrawThenAnnounce(result);
+        if (parsePath().view === "lectionary") redrawThenAnnounce(result, true);
         else announce(result);
       },
     }));
@@ -1082,7 +1092,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       onToggle: (on) => {
         saveOfficeCanticles(on ? "weekly" : "printed");
         const result = on ? "요일별 송가 켜기" : "요일별 송가 끄기";
-        if (parsePath().view === "lectionary" && loadOfficeBody() === "rite") redrawThenAnnounce(result);
+        if (parsePath().view === "lectionary" && loadOfficeBody() === "rite") redrawThenAnnounce(result, true);
         else announce(result);
       },
     }));

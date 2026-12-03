@@ -87,9 +87,6 @@ let topOnNextDraw = null;
  * @type {LectionaryTabKey | null}
  */
 let openingFrom = null;
-// 앞 시간대(ADR-066 §4). 아침기도의 앞은 전날 밤의 저녁기도다. 밤기도는 저녁기도에서 온다(ADR-068 §2)
-/** @type {Record<LectionaryTabKey, LectionaryTabKey>} */
-const HOUR_BEFORE = { morning: "evening", eucharist: "morning", evening: "eucharist", compline: "evening" };
 // 시작 화면이 사라지기를 기다리는 가장 긴 시간(ms). 사라지는 움직임은 2초이고 글꼴을 받은 뒤에 시작한다(settings-ui.js)
 const LAUNCH_WAIT_MS = 4000;
 // 이름은 views.js에 있다 — 이 모듈을 받지 못했을 때 라우터가 같은 제목으로 실패 화면을 그린다.
@@ -194,11 +191,26 @@ const NO_PICKS = { of: {}, href: () => "" };
 const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
 
 /**
- * 시각으로 고르는 탭(ADR-066 §1). 0시부터 아침기도, 10시부터 감사성찬례(null), 17시부터 저녁기도다.
- * @param {number} hour  기기 시각의 시(0-23) @returns {"morning" | "evening" | null}
+ * 시각으로 고르는 탭(ADR-066 §1). 0시부터 아침기도, 10시부터 감사성찬례(null), 17시부터 저녁기도다. 설정이 예식문 전체이면 21시부터
+ * 밤기도다(ADR-068 §2).
+ * @param {number} hour  기기 시각의 시(0-23) @param {boolean} [rite]  설정 「성무일과」가 예식문 전체인가
+ * @returns {"morning" | "evening" | "compline" | null}
  */
-function officeTabAt(hour) {
-  return hour < 10 ? "morning" : hour < 17 ? null : "evening";
+function officeTabAt(hour, rite = false) {
+  return hour < 10 ? "morning" : hour < 17 ? null : rite && hour >= 21 ? "compline" : "evening";
+}
+
+/**
+ * 앞 시간대의 탭(ADR-066 §4). 시각으로 고른 화면을 열 때 밑줄이 여기서 온다. 밤기도는 저녁기도에서 온다. 아침기도의 앞은 전날 밤이라, 탭 줄에
+ * 밤기도가 있으면 밤기도이고 없으면 저녁기도다(ADR-068 §2).
+ * @param {LectionaryTabKey} tab @param {boolean} hasCompline  탭 줄에 밤기도가 있는가
+ * @returns {LectionaryTabKey}
+ */
+function hourBefore(tab, hasCompline) {
+  if (tab === "compline") return "evening";
+  if (tab === "evening") return "eucharist";
+  if (tab === "eucharist") return "morning";
+  return hasCompline ? "compline" : "evening";
 }
 // 생략할 수 있는 시편과 절의 안내. 기도서 표의 `[ ]`와 `( )`다(ADR-042 §3). 기도서가 뜻을 적지 않아, 표가 따온 미국 성공회 1979년 기도서를 따라
 // 「생략할 수 있는」 것으로 보이고 본문은 모두 싣는다(935쪽 "to indicate Psalms and verses of Psalms which may be omitted", 사용자 결정 2026-11-29).
@@ -1769,9 +1781,9 @@ function commitTabs(tabs, underlineFrom) {
   clearNode($tabs);
   $tabs.appendChild(nav);
   // 시각으로 고른 화면을 처음 그리면 밑줄이 앞 시간대의 탭에서 온다(ADR-066 §4)
-  const hourBefore = !underlineFrom && openingFrom ? nav.querySelector(`.lect-tab[data-focus-key="tab:${openingFrom}"]`) : null;
+  const previousHour = !underlineFrom && openingFrom ? nav.querySelector(`.lect-tab[data-focus-key="tab:${openingFrom}"]`) : null;
   openingFrom = null;
-  if (hourBefore) slideOpening(active, tabUnderlineSpot(nav, hourBefore));
+  if (previousHour) slideOpening(active, tabUnderlineSpot(nav, previousHour));
   else slideTabUnderline(active, underlineFrom);
 }
 
@@ -3056,6 +3068,15 @@ function settingForm() {
 }
 
 /**
+ * 탭 줄에 밤기도 탭을 두는가(ADR-068 §1). 설정 「성무일과」가 예식문 전체일 때다. 독서만이어도 밤기도를 보고 있으면(받은 링크, 보던 중에 설정을
+ * 바꾼 화면) 고른 탭이 탭 줄에 있어야 하므로 둔다.
+ * @param {LectionaryTabKey | null} active  고른 탭. 감사성찬례는 null도 받는다
+ */
+function showsCompline(active) {
+  return settingForm() !== "readings" || active === "compline";
+}
+
+/**
  * 아침기도나 저녁기도 탭을 어느 형식으로 그릴지(ADR-059 §1). 주소가 정한다(`rite=1`이면 예식문, `canticles=1`도 있으면 요일별 송가의 예식문). 다만
  * 설정을 따라 연 기록(그 기록의 `officeBody`가 그때 설정의 형식)이면, 설정이 바뀐 뒤 다시 보일 때 새 설정을 따른다. 설정 화면에서 바꾸고 뒤로
  * 왔을 때, 큰 화면에서 팝오버로 바꿨을 때가 그렇다. 설정과 다른 형식으로 연 주소(받은 링크)는 설정을 바꿔도 그대로다. `state`는 이 기록에 남길
@@ -3129,7 +3150,7 @@ async function renderCompline(resolved, base, parsedPicks, riteReady, isStale) {
   // Only when something changed (WebKit throws past its replaceState budget, see the office branch). The entry's state stays as it is
   if (address !== location.pathname + location.search) history.replaceState(history.state, "", address);
   // 아침기도와 저녁기도 탭은 설정의 형식으로 연다. 밤기도에는 이어 갈 형식이 없다(ADR-068 §1)
-  commitOffice(tab, lectionaryTabs(base, "compline", address, settingForm(), true), chapters, { blocks, collects: null, pickHref });
+  commitOffice(tab, lectionaryTabs(base, "compline", address, settingForm(), showsCompline("compline")), chapters, { blocks, collects: null, pickHref });
   return `${shortName(tab.dayName)} ${OFFICE_NAME.compline}`;
 }
 
@@ -3154,9 +3175,13 @@ async function renderLectionaryView(parsed) {
   if (!isComputableDate(date)) return pickAnotherDate("교회력을 계산할 수 없는 날짜입니다");
   // 탭(ADR-060 §1). 주소에 `office`가 없으면 감사성찬례다. `office=auto`면 기기의 시각으로 고르고(ADR-066), 아래에서 주소를 그 탭의 주소로
   // 고쳐 쓴다
-  const office = parsed.byTime ? officeTabAt(new Date().getHours()) : parsed.office ?? null;
+  // 예식문 전체이면 21시부터 밤기도다(ADR-068 §2). 주소는 `?office=compline`으로 고쳐 쓴다(`renderCompline`)
+  const office = parsed.byTime ? officeTabAt(new Date().getHours(), settingForm() !== "readings") : parsed.office ?? null;
   // 캘린더나 시작 화면에서 열면 탭 줄이 아직 없다. 그 줄의 밑줄은 앞 시간대의 탭에서 온다(ADR-066 §4). 탭 줄이 있으면 누른 탭처럼 앞 탭에서 온다
-  if (parsed.byTime && !$tabs.querySelector(".lect-tab")) openingFrom = HOUR_BEFORE[office ?? "eucharist"];
+  if (parsed.byTime && !$tabs.querySelector(".lect-tab")) {
+    const tab = office ?? "eucharist";
+    openingFrom = hourBefore(tab, showsCompline(tab));
+  }
   markTab(office ?? "eucharist");
   // 형식(ADR-059 §1). 주소가 정하고, 설정을 따라 연 기록은 설정이 바뀌었으면 새 설정을 따른다(`officeBodyOf`). 시각으로 고른 성무일과 탭은
   // 설정의 형식이다(탭 링크와 같다)
@@ -3241,7 +3266,7 @@ async function renderLectionaryView(parsed) {
       history.replaceState(body.state, "", address);
     }
     // 고른 탭은 이 화면의 주소(본기도 대체안까지)다. 다시 눌러도 고른 대체안이 그대로이고 방문 기록이 늘지 않는다
-    commitOffice(tab, lectionaryTabs(base, office, address, body.form), officeChapters, { blocks, collects, pickHref, picks });
+    commitOffice(tab, lectionaryTabs(base, office, address, body.form, showsCompline(office)), officeChapters, { blocks, collects, pickHref, picks });
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
   }
   const model = lectionaryModelOf(resolved, parsed);
@@ -3256,7 +3281,7 @@ async function renderLectionaryView(parsed) {
   const own = parsed.byTime ? withoutQuery(location.search, ["office"]) : location.search;
   const search = model.tracks.length > 1 && model.track ? withTrack(own, model.track) : own;
   // 고른 감사성찬례 탭은 이 화면의 주소다. 다시 눌러도 고른 전례일과 독서 세트, 트랙이 그대로이고 방문 기록이 늘지 않는다(코드 리뷰 2026-11-30)
-  commit(model, lectionaryTabs(base, null, location.pathname + search, settingForm()), chapters);
+  commit(model, lectionaryTabs(base, null, location.pathname + search, settingForm(), showsCompline(null)), chapters);
   if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다). 주소를 고쳐 쓴 뒤에 적는다. WebKit은 기록 예산을 넘기면
   // `replaceState`에서 던져 실패 화면이 되는데, 그 앞에서 적으면 실패 화면에서도 이 날로 간다

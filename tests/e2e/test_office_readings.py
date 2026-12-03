@@ -474,7 +474,7 @@ def test_calendar_today_in_the_evening_opens_the_rite_when_the_setting_says_so(m
     press_center(page, "#page-title a.lect-today")
     page.wait_for_url(f"{BASE}/lectionary?office=evening&rite=1")
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
-    assert [t[2] for t in _tabs(page)] == [None, None, "page"]
+    assert [t[2] for t in _tabs(page)] == [None, None, "page", None]   # 예식문 전체이면 밤기도 탭도 있다(ADR-068 §1)
     # 뒤로 가면 캘린더 목록이다. 시각으로 고른 주소는 방문 기록에 하나만 남는다
     page.go_back()
     page.wait_for_url(f"{BASE}/calendar/list")
