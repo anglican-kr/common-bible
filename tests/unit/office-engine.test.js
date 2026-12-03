@@ -599,3 +599,146 @@ test("riteAnnounce: 인쇄된 틀에 몇째 독서인지와 책의 이름을 넣
   assert.strictEqual(ctx.riteAnnounce("1(2)독서는 (   )의 말씀입니다.", 3, "루가의 복음서"), "3독서는 루가의 복음서의 말씀입니다.");
   assert.strictEqual(ctx.riteAnnounce("독서를 듣겠습니다.", 2, "루가의 복음서"), "2독서는 루가의 복음서의 말씀입니다.");
 });
+
+test("buildRite: 초대 시편 칩에 이름표", () => {
+  const choice = plain(ctx.buildRite(RITE, prayerOf(PSALM), ORDINARY)).find((b) => b.kind === "choice");
+  assert.strictEqual(choice.param, "invitatory");
+  assert.strictEqual(choice.name, "초대 시편");
+});
+
+// ── 밤기도의 조립(ADR-068 §3) ──
+
+const prayerText = (...lines) => ({ type: "text", lines });
+const option = (n, ...items) => ({ type: "option", n, items });
+const psalmItem = (n, title, chapter) => ({ type: "psalm", n, title, ref: { bookId: "lps", chapter }, body: [GLORIA] });
+const COMPLINE = {
+  id: "compline", title: "밤기도",
+  intro: [{ type: "rubric", lines: ["밤기도는 하루의 일과를 끝맺고 잠자기 전에 드리는 기도이다.", "잠시 묵상하거나 성가를 부름으로 시작할 수 있다."],
+    text: "밤기도는 하루의 일과를 끝맺고 잠자기 전에 드리는 기도이다. 잠시 묵상하거나 성가를 부름으로 시작할 수 있다." }],
+  sections: [
+    { title: "죄의 고백", items: [leader("하느님께 우리의 죄를 고백합시다."), rubricItem("잠시 묵상한다."),
+      { type: "text", role: "people", mark: "⦿", lines: ["전능하신 하느님,", "죄를 지었나이다."] }] },
+    { title: "시편송가", items: [
+      leader("하느님, 우리를 어서 구원하소서."), rubricItem("아래 시편 중 한두 편을 낭송한다."),
+      psalmItem(1, "시편 4편", 4), { ...psalmItem(2, "시편 31:1-8", 31), ref: { bookId: "lps", chapter: 31, verseSpec: "1-8" } },
+    ] },
+    { title: "성서소구", items: [
+      rubricItem("아래의 성서구절이나 다른 적절한 독서를 선택할 수 있다."),
+      option(1, prayerText("주님께서는 우리 가운데에 계시는 분,", "그러니 우리를 저버리지 마십시오. (예레 14:9하)"), people("하느님, 감사합니다.")),
+      option(2, prayerText("내 멍에는 편하고", "내 짐은 가볍다.", "(마태 11:28-30)"), people("하느님, 감사합니다.")),
+    ] },
+    { title: "본기도", items: [
+      leader("기도합시다."), rubricItem("다음에 인도자는 아래 본기도 중 하나를 선택한다."),
+      option(1, prayerText("주여, 어둠 속에서", "우리를 보호하소서."), people("아멘")),
+      option(2, prayerText("자비하신 하느님,", "쉬게 하소서."), people("아멘")),
+      option(3, prayerText("주여, 이곳에 오시어", "평안히 쉬게 하소서."), people("아멘")),
+      rubricItem("이어서 다음 기도 중 하나를 선택한다."),
+      option(1, prayerText("사랑의 주 하느님,", "지켜주소서."), people("아멘")),
+      option(2, prayerText("하느님, 주님의 섭리가", "살게 하소서."), people("아멘")),
+    ] },
+    { title: "시므온송가 Nunc dimittis", items: [{ type: "canticle", title: "시므온송가", latin: "Nunc dimittis", ref: { bookId: "cant", chapter: 13 },
+      source: "루가 2:29-32", body: [people("주여, 우리가 잠들 때에"), { type: "text", role: "people", lines: GLORIA.lines }, people("주여, 우리가 잠들 때에")] }] },
+    { title: "마침기도", items: [leader("주님을 찬미합시다."), people("하느님, 감사합니다.")] },
+  ],
+};
+
+test("buildFixedRite: 시편은 칩과 고른 한 편", () => {
+  const psalms = (picks) => {
+    const blocks = plain(ctx.buildFixedRite(COMPLINE, picks));
+    const choice = blocks.find((b) => b.kind === "choice" && b.param === "psalm");
+    const songs = blocks.filter((b) => b.kind === "song");
+    const titles = blocks.filter((b) => b.kind === "title").map((b) => b.text);
+    return { choice, songs, titles, brief: brief(blocks) };
+  };
+  const first = psalms({});
+  assert.strictEqual(first.choice.name, "시편");
+  assert.deepStrictEqual(first.choice.titles, ["시편 4편", "시편 31:1-8"]);
+  assert.strictEqual(first.choice.selected, 0);
+  assert.deepStrictEqual(first.choice.refs, [{ bookId: "lps", chapter: 4, verseSpec: "all" }, { bookId: "lps", chapter: 31, verseSpec: "1-8" }]);
+  // 시므온송가는 본문을 송가 책에서 읽으므로 시편의 본문은 하나뿐이다
+  assert.deepStrictEqual(first.songs.filter((s) => s.ref.bookId === "lps").map((s) => s.ref.chapter), [4]);
+  assert.ok(!first.titles.includes("시편 4편"));
+  // 안내는 칩 앞에 따로 남고, 인쇄된 송영은 시편 뒤에 실린다
+  const at = first.brief.indexOf("[아래 시편 중 한두 편을 낭송합니다.]");
+  assert.deepStrictEqual(first.brief.slice(at, at + 4), ["[아래 시편 중 한두 편을 낭송합니다.]", "<칩 *시편 4편 | 시편 31:1-8>", "<lps 4:all>", "⦿영광이 성부와 성자와 성령께 ◯"]);
+  const second = psalms({ psalm: 2 });
+  assert.strictEqual(second.choice.selected, 1);
+  assert.deepStrictEqual(second.songs.filter((s) => s.ref.bookId === "lps").map((s) => s.ref.chapter), [31]);
+  assert.strictEqual(psalms({ psalm: 3 }).choice.selected, 0, "칩의 수를 넘는 값");
+  assert.strictEqual(psalms({ psalm: 0 }).choice.selected, 0);
+});
+
+test("buildFixedRite: 성서소구의 칩은 출처, 본문에서 출처를 뺀다", () => {
+  const lessonOf = (picks) => {
+    const blocks = plain(ctx.buildFixedRite(COMPLINE, picks));
+    const at = blocks.findIndex((b) => b.kind === "choice" && b.param === "lesson");
+    return { choice: blocks[at], after: blocks.slice(at + 1, blocks.findIndex((b, i) => i > at && b.kind === "section")) };
+  };
+  const first = lessonOf({});
+  assert.strictEqual(first.choice.name, "성서소구");
+  assert.deepStrictEqual(first.choice.titles, ["예레 14:9하", "마태 11:28-30"]);
+  assert.deepStrictEqual(first.choice.refs, [null, null]);
+  assert.strictEqual(first.choice.selected, 0);
+  assert.deepStrictEqual(first.after.map((b) => [b.kind, b.mark, b.lines]), [
+    ["line", null, ["주님께서는 우리 가운데에 계시는 분, 그러니 우리를 저버리지 마십시오."]],
+    ["line", "⦿", ["하느님, 감사합니다."]],
+  ]);
+  // 출처만 있는 마지막 행은 빼고 잇는다
+  const second = lessonOf({ lesson: 2 });
+  assert.strictEqual(second.choice.selected, 1);
+  assert.deepStrictEqual(second.after[0].lines, ["내 멍에는 편하고 내 짐은 가볍다."]);
+});
+
+test("buildFixedRite: 출처가 없는 성서소구는 번호 칩", () => {
+  const office = { ...COMPLINE, sections: COMPLINE.sections.map((s) => (s.title !== "성서소구" ? s : { ...s, items: [
+    s.items[0], s.items[1], option(2, prayerText("출처가 없는 구절이고", "끝에 괄호도 없다."), people("하느님, 감사합니다.")),
+  ] })) };
+  const blocks = plain(ctx.buildFixedRite(office, {}));
+  const at = blocks.findIndex((b) => b.kind === "choice" && b.param === "lesson");
+  assert.deepStrictEqual(blocks[at].titles, ["1", "2"]);
+  // 출처를 빼지 않고 인쇄된 글 그대로 잇는다
+  assert.deepStrictEqual(blocks[at + 1].lines, ["주님께서는 우리 가운데에 계시는 분, 그러니 우리를 저버리지 마십시오. (예레 14:9하)"]);
+  const second = plain(ctx.buildFixedRite(office, { lesson: 2 }));
+  assert.deepStrictEqual(second[at + 1].lines, ["출처가 없는 구절이고 끝에 괄호도 없다."]);
+});
+
+test("buildFixedRite: 본기도 두 묶음은 번호와 안내", () => {
+  const collectOf = (picks) => {
+    const blocks = plain(ctx.buildFixedRite(COMPLINE, picks));
+    const from = blocks.findIndex((b) => b.kind === "section" && b.title === "본기도");
+    return blocks.slice(from + 1, blocks.findIndex((b, i) => i > from && b.kind === "section"));
+  };
+  const first = collectOf({});
+  assert.deepStrictEqual(first.map((b) => b.kind), ["line", "numbers", "line", "line", "numbers", "line", "line"]);
+  const numbers = first.filter((b) => b.kind === "numbers");
+  assert.deepStrictEqual(numbers.map((b) => [b.param, b.name, b.count, b.selected, b.rubric]), [
+    ["collect", "본기도", 3, 0, "다음에 인도자는 아래 본기도 중 하나를 선택합니다."],
+    ["prayer", "이어지는 기도", 2, 0, "이어서 다음 기도 중 하나를 선택합니다."],
+  ]);
+  assert.ok(!first.some((b) => b.kind === "rubric"), "번호 단추 앞의 안내는 따로 싣지 않는다");
+  assert.deepStrictEqual(first[2].lines, ["주여, 어둠 속에서 우리를 보호하소서."]);
+  assert.deepStrictEqual([first[3].mark, first[3].lines], ["⦿", ["아멘"]]);
+  const picked = collectOf({ collect: 3, prayer: 2 });
+  assert.deepStrictEqual(picked.filter((b) => b.kind === "numbers").map((b) => b.selected), [2, 1]);
+  assert.deepStrictEqual(picked[2].lines, ["주여, 이곳에 오시어 평안히 쉬게 하소서."]);
+  assert.deepStrictEqual(picked[5].lines, ["하느님, 주님의 섭리가 살게 하소서."]);
+  assert.deepStrictEqual(collectOf({ collect: 4, prayer: -1 }).filter((b) => b.kind === "numbers").map((b) => b.selected), [0, 0]);
+});
+
+test("buildFixedRite: 송가뿐인 소제목은 제목 줄에 출처", () => {
+  const blocks = plain(ctx.buildFixedRite(COMPLINE, {}));
+  const at = blocks.findIndex((b) => b.kind === "section" && b.title === "시므온송가");
+  assert.deepStrictEqual(blocks[at], { kind: "section", title: "시므온송가", source: "루가 2:29-32" });
+  assert.deepStrictEqual(brief(blocks.slice(at + 1, at + 5)), ["⦿주여, 우리가 잠들 때에", "<cant 13:all>", "영광이 성부와 성자와 성령께 ◯", "⦿주여, 우리가 잠들 때에"]);
+  assert.ok(!blocks.some((b) => b.kind === "title"));
+  assert.ok(!JSON.stringify(blocks).includes("Nunc dimittis"));
+});
+
+test("buildFixedRite: 인쇄된 차례 그대로이고, 안내는 경어체, 고르지 않는 소제목의 행은 그대로다", () => {
+  const blocks = plain(ctx.buildFixedRite(COMPLINE, {}));
+  assert.deepStrictEqual(blocks.filter((b) => b.kind === "section").map((b) => b.title), ["죄의 고백", "시편송가", "성서소구", "본기도", "시므온송가", "마침기도"]);
+  assert.deepStrictEqual(blocks[0], { kind: "rubric", text: "밤기도는 하루의 일과를 끝맺고 잠자기 전에 드리는 기도입니다. 잠시 묵상하거나 성가를 부름으로 시작할 수 있습니다." });
+  assert.ok(brief(blocks).includes("[잠시 묵상합니다.]"));
+  assert.ok(brief(blocks).includes("[아래의 성서구절이나 다른 적절한 독서를 선택할 수 있습니다.]"));
+  assert.deepStrictEqual(blocks.find((b) => b.kind === "line" && b.mark === "⦿" && b.lines[0] === "전능하신 하느님,").lines, ["전능하신 하느님,", "죄를 지었나이다."]);
+});

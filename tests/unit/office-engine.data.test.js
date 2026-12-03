@@ -325,7 +325,7 @@ test("예식문 2026-11-26(연중 34주 목요일): 소제목의 차례와 그�
   // 초대 시편 둘은 제목의 칩으로 고르고, 고른 하나(처음에는 첫째)만 싣는다(사용자 결정 2026-11-30)
   assert.deepStrictEqual(titlesOf(morning), ["즈가리야송가"]);
   assert.deepStrictEqual(morning.filter((b) => b.kind === "choice"), [{
-    kind: "choice", titles: ["시편 95:1-7", "시편 100편"], selected: 0,
+    kind: "choice", param: "invitatory", name: "초대 시편", titles: ["시편 95:1-7", "시편 100편"], selected: 0,
     refs: [{ bookId: "lps", chapter: 95, verseSpec: "1-7" }, { bookId: "lps", chapter: 100, verseSpec: "all" }],
   }]);
   assert.deepStrictEqual(morning.filter((b) => b.kind === "song").map((b) => `${b.ref.bookId} ${b.ref.chapter}:${b.ref.verseSpec}`),
@@ -355,11 +355,11 @@ test("예식문: 부활절기의 아침은 부활송가이고(8절), 아침에 �
   assert.deepStrictEqual(order.slice(-5), ["1독서", "즈가리야송가", "2독서", "이사야 첫째 송가", "3독서"]);
 });
 
-test("예식문 데이터: 안내의 표에 적은 글은 모두 아침기도, 저녁기도, 성무일과 송가에 인쇄된 안내다(ADR-059 §5)", { skip: SKIP }, () => {
+test("예식문 데이터: 안내의 표에 적은 글은 모두 아침기도, 저녁기도, 밤기도, 성무일과 송가에 인쇄된 안내다(ADR-059 §5, ADR-068 §3)", { skip: SKIP }, () => {
   const printed = new Set();
-  for (const tab of ["morning", "evening"]) {
+  for (const tab of ["morning", "evening", "compline"]) {
     const office = rite(tab);
-    const items = [...(office.intro || []), ...office.sections.flatMap((s) => s.items.flatMap((it) => [it, ...(it.body || [])]))];
+    const items = [...(office.intro || []), ...office.sections.flatMap((s) => s.items.flatMap((it) => [it, ...(it.body || []), ...(it.items || [])]))];
     for (const it of items) if (it.type === "rubric") printed.add(it.text || (it.lines || []).join(" "));
   }
   // 요일별 송가가 싣는 183-191쪽 송가의 안내(ADR-059 §3). 이 예식의 `sections`는 송가 항목이다
@@ -483,4 +483,45 @@ test("예식문: 2026-2028년의 모든 날에 아침과 저녁의 예식문이 
     days++;
   }
   assert.strictEqual(days, 1096);
+});
+
+// ── 밤기도(ADR-068 §3) ──
+
+/** 밤기도를 고를 수 있는 모든 조합으로(시편 넷, 성서소구 넷, 본기도 셋, 이어지는 기도 둘). */
+function* complineVariants() {
+  for (let psalm = 1; psalm <= 4; psalm++) {
+    for (let lesson = 1; lesson <= 4; lesson++) {
+      for (let collect = 1; collect <= 3; collect++) {
+        for (let prayer = 1; prayer <= 2; prayer++) yield plain(ctx.buildFixedRite(rite("compline"), { psalm, lesson, collect, prayer }));
+      }
+    }
+  }
+}
+
+test("밤기도: 소제목의 차례, 칩과 번호 단추의 수", { skip: SKIP }, () => {
+  const blocks = plain(ctx.buildFixedRite(rite("compline")));
+  assert.deepStrictEqual(sectionsOf(blocks), ["죄의 고백", "시편송가", "성서소구", "주의 기도", "본기도", "시므온송가", "마침기도"]);
+  const choices = blocks.filter((b) => b.kind === "choice");
+  assert.deepStrictEqual(choices.map((b) => [b.param, b.titles]), [
+    ["psalm", ["시편 4편", "시편 31:1-8, 15-17, 22-24", "시편 91편", "시편 134편"]],
+    ["lesson", ["예레 14:9하", "마태 11:28-30", "히브 13:20-21", "1베드 5:8-9상"]],
+  ]);
+  assert.deepStrictEqual(choices[0].refs.map((r) => `${r.chapter}:${r.verseSpec}`), ["4:all", "31:1-8,15-17,22-24", "91:all", "134:all"]);
+  assert.deepStrictEqual(blocks.filter((b) => b.kind === "numbers").map((b) => [b.param, b.count]), [["collect", 3], ["prayer", 2]]);
+  assert.deepStrictEqual(blocks.find((b) => b.kind === "section" && b.title === "시므온송가"), { kind: "section", title: "시므온송가", source: "루가 2:29-32" });
+  assert.deepStrictEqual(titlesOf(blocks), []);
+});
+
+test("밤기도: 어느 것을 골라도 안내는 모두 경어체이고, 성서소구에 괄호 출처가 남지 않으며, 라틴어 이름은 싣지 않는다", { skip: SKIP }, () => {
+  let n = 0;
+  for (const blocks of complineVariants()) {
+    const rubrics = [...blocks.filter((b) => b.kind === "rubric").map((b) => b.text), ...blocks.filter((b) => b.kind === "numbers").map((b) => b.rubric)];
+    for (const text of rubrics) assert.ok(text && text.endsWith("니다.") && SHOWN_RUBRICS.has(text), `표에 없는 안내: ${text}`);
+    assert.ok(!JSON.stringify(blocks).includes("Nunc dimittis"));
+    const at = blocks.findIndex((b) => b.kind === "choice" && b.param === "lesson");
+    const lesson = blocks[at + 1];
+    assert.ok(lesson.kind === "line" && lesson.lines.length === 1 && !lesson.lines[0].includes("("), lesson.lines.join("/"));
+    n++;
+  }
+  assert.strictEqual(n, 96);
 });
