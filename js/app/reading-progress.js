@@ -212,9 +212,10 @@ function cheerMessage(n) {
 
 // ── BEGIN READING_TIMING ──
 // The chapter tracker's rules over measurements only (rects, elapsed time), so unit tests run them in node:vm.
-// 장을 읽은 것으로 치는 때: 장 본문의 모든 절 요소가 저마다 합해서 15초 이상 보였을 때다(ADR-069 §1, 설계 §5).
+// 장을 읽은 것으로 치는 때: 장 본문의 모든 절 요소가 저마다 합해서 채울 시간 이상 보였을 때다(ADR-069 §1, 설계 §5). 채울 시간은
+// 15초이고, 장을 연 때 이미 보이던 요소만 위쪽일수록 짧다(seenNeeds).
 
-/** Time each verse element has to be seen before it counts as read. */
+/** Time a verse element has to be seen before it counts as read, and the time a visit lasts before anything is recorded. */
 const SEEN_MS = 15000;
 /** The most one measurement adds: a device that slept between ticks does not add the time it slept. */
 const MAX_TICK_MS = 2000;
@@ -236,28 +237,68 @@ function isSeen(top, bottom, viewTop, viewBottom) {
 }
 
 /**
- * Add the time since the last measurement, at most MAX_TICK_MS, to each element seen. Mutates `times`.
+ * The time one measurement adds: the time since the last one, at most MAX_TICK_MS; 0 for a negative or non-numeric time.
+ * @param {number} elapsedMs
+ * @returns {number}
+ */
+function tickTime(elapsedMs) {
+  return elapsedMs > 0 ? Math.min(elapsedMs, MAX_TICK_MS) : 0;
+}
+
+/**
+ * Add the time of one measurement (tickTime) to each element seen. Mutates `times`.
  * @param {number[]} times  ms seen so far, per element
  * @param {ReadonlyArray<boolean>} seen  per element, this measurement
  * @param {number} elapsedMs
  * @returns {void}
  */
 function addSeenTime(times, seen, elapsedMs) {
-  const add = elapsedMs > 0 ? Math.min(elapsedMs, MAX_TICK_MS) : 0;
+  const add = tickTime(elapsedMs);
   if (!add) return;
   for (let i = 0; i < times.length; i++) if (seen[i]) times[i] += add;
 }
 
 /**
- * How many elements from the start were each seen for `thresholdMs` or more, without a gap. The chapter is read
+ * How many elements from the start were each seen for their needed time or more, without a gap. The chapter is read
  * when this is all of them.
- * @param {ReadonlyArray<number>} times @param {number} [thresholdMs]
+ * @param {ReadonlyArray<number>} times @param {number | ReadonlyArray<number>} [needs]  one time for all, or one each
  * @returns {number}
  */
-function readPrefix(times, thresholdMs = SEEN_MS) {
+function readPrefix(times, needs = SEEN_MS) {
   let n = 0;
-  while (n < times.length && times[n] >= thresholdMs) n++;
+  while (n < times.length && times[n] >= (typeof needs === "number" ? needs : needs[n])) n++;
   return n;
+}
+
+/**
+ * The time each element needs, from the first measurement of a visit. An element seen then needs SEEN_MS times the
+ * share of the visible region it can still move up while seen (isSeen) — from the region's top to the element's middle,
+ * or for an element taller than half the region, until its bottom is at the region's middle. Every other element needs
+ * SEEN_MS.
+ * 화면 아래에서 올라오는 요소는 본문 자리를 다 지나는 동안 보이지만, 장을 연 때 위쪽에 있던 요소는 조금만 올려도 벗어난다. 읽으며
+ * 조금씩 올리는 사람의 첫 절이 15초를 채우지 못해 장이 통째로 기록되지 않았다(ADR-069 §1, 사용자 결정 2026-12-04). 같은 속도
+ * 기준(본문 자리 하나에 15초)을 지나갈 거리만큼만 요구한다. 한 번은 재어져야 하므로 0은 되지 않는다.
+ * @param {ReadonlyArray<readonly [number, number]>} boxes  each element's [top, bottom], viewport px
+ * @param {number} viewTop @param {number} viewBottom  the visible region
+ * @returns {number[]}
+ */
+function seenNeeds(boxes, viewTop, viewBottom) {
+  const viewHeight = viewBottom - viewTop;
+  return boxes.map(([top, bottom]) => {
+    if (!isSeen(top, bottom, viewTop, viewBottom)) return SEEN_MS;
+    const share = (bottom - viewTop - Math.min(bottom - top, viewHeight) / 2) / viewHeight;
+    return Math.max(1, Math.round(SEEN_MS * Math.min(share, 1)));
+  });
+}
+
+/**
+ * readPrefix once the visit has lasted SEEN_MS; 0 before that, so a chapter opened for a moment records nothing
+ * (ADR-069 §1). `shownMs` is the time the app was visible in this visit, added the way addSeenTime adds.
+ * @param {ReadonlyArray<number>} times @param {ReadonlyArray<number>} needs @param {number} shownMs
+ * @returns {number}
+ */
+function visitPrefix(times, needs, shownMs) {
+  return shownMs >= SEEN_MS ? readPrefix(times, needs) : 0;
 }
 
 /**
@@ -359,7 +400,9 @@ const PARTIAL_SAVE_DELAY_MS = 500;
  * @property {number} chapter
  * @property {Element[]} items  the chapter's verse elements, document order
  * @property {number[]} times  ms each was seen
- * @property {number} prefix  elements read from the start (readPrefix)
+ * @property {number[] | null} needs  ms each has to be seen (seenNeeds); null until the visit's first measurement
+ * @property {number} shown  ms the app was visible in this visit; nothing is recorded before SEEN_MS (visitPrefix)
+ * @property {number} prefix  elements read from the start (visitPrefix; a resumed read's count until then)
  * @property {number} last  performance.now() of the last measurement
  * @property {boolean} counted  this visit has counted the chapter; no more measuring
  * @property {boolean} pendingSave  a partial save waits in `saveTimer`
@@ -391,12 +434,16 @@ function measure(t) {
   if (document.visibilityState !== "visible") return;
   const viewTop = window.appHelpers?.barBottom() ?? 0;
   const viewBottom = visibleBottom(window.innerHeight, bottomBarTops());
-  const seen = t.items.map((el) => {
+  const boxes = t.items.map((el) => {
     const box = el.getBoundingClientRect();
-    return isSeen(box.top, box.bottom, viewTop, viewBottom);
+    return /** @type {[number, number]} */ ([box.top, box.bottom]);
   });
-  addSeenTime(t.times, seen, elapsed);
-  const prefix = readPrefix(t.times);
+  // The first measurement, not the start of the tracker: a resumed or restored chapter has scrolled to its place by now.
+  // 장을 연 때 보이던 요소만 채울 시간이 짧다. 그 뒤에 들어온 요소는 15초다(ADR-069 §1)
+  if (!t.needs) t.needs = seenNeeds(boxes, viewTop, viewBottom);
+  addSeenTime(t.times, boxes.map(([top, bottom]) => isSeen(top, bottom, viewTop, viewBottom)), elapsed);
+  t.shown += tickTime(elapsed);
+  const prefix = visitPrefix(t.times, t.needs, t.shown);
   if (prefix === t.times.length) {
     countVisit(t);
     return;
@@ -501,7 +548,7 @@ function startReadingTracker(bookId, chapter) {
   const times = initialTimes(items.length, stopped ? stopped.n : 0);
   /** @type {ChapterTracker} */
   const t = {
-    bookId, chapter, items, times, prefix: readPrefix(times), last: performance.now(), counted: false,
+    bookId, chapter, items, times, needs: null, shown: 0, prefix: readPrefix(times), last: performance.now(), counted: false,
     pendingSave: false, interval: null, saveTimer: null, listeners: new AbortController(),
   };
   _tracker = t;
@@ -542,12 +589,12 @@ function chapterHeard(bookId, chapter) {
 // ── Window facade ──
 window.readingProgress = {
   chapterCount, bookRounds, readThroughs, cheerMessage, cheerIfDue, readingPlace, readingHref, addChapterRead, setPartial,
-  isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker, chapterHeard,
-  unionRanges, recordHeard, heardEnough,
+  isSeen, tickTime, addSeenTime, readPrefix, seenNeeds, visitPrefix, initialTimes, visibleBottom, startReadingTracker,
+  stopReadingTracker, chapterHeard, unionRanges, recordHeard, heardEnough,
 };
 
 export {
   chapterCount, bookRounds, readThroughs, cheerMessage, cheerIfDue, readingPlace, readingHref, bookListHref, addChapterRead,
-  setPartial, isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker,
-  chapterHeard, unionRanges, recordHeard, heardEnough,
+  setPartial, isSeen, tickTime, addSeenTime, readPrefix, seenNeeds, visitPrefix, initialTimes, visibleBottom,
+  startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard, heardEnough,
 };

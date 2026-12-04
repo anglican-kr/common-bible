@@ -40,11 +40,11 @@ const timingCtx = { Math, Number, Array, Infinity };
 vm.createContext(timingCtx);
 vm.runInContext(
   `${extractBlock("READING_TIMING", SOURCE)}
-   this.fns = { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, SEEN_MS };`,
+   this.fns = { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, seenNeeds, visitPrefix, tickTime, SEEN_MS };`,
   timingCtx,
   { filename: "reading-progress.js" },
 );
-const { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, SEEN_MS } = timingCtx.fns;
+const { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, seenNeeds, visitPrefix, tickTime, SEEN_MS } = timingCtx.fns;
 
 const heardCtx = { Math, Number, Array, Object, Infinity };
 vm.createContext(heardCtx);
@@ -237,6 +237,85 @@ test("이어 읽기: 멈춘 기록의 앞 n개는 이미 15초를 넘긴 것으�
   assert.deepEqual(plain(initialTimes(3, 9)), [SEEN_MS, SEEN_MS, 0]);   // 지금 데이터보다 긴 기록
   assert.deepEqual(plain(initialTimes(0, 2)), []);
   assert.equal(readPrefix(initialTimes(4, 2)), 2);
+});
+
+// ── 장을 연 때 보이던 요소의 채울 시간(ADR-069 §1) ──
+
+test("장을 연 때 보이던 요소의 채울 시간은 본문 자리의 위 끝에서 요소 가운데까지의 거리에 비례한다", () => {
+  // 본문 자리 100-900(높이 800). 가운데가 180(10분의 1), 500(절반), 900(맨 아래)인 요소
+  const needs = seenNeeds([[160, 200], [480, 520], [880, 920]], 100, 900);
+  assert.deepEqual(plain(needs), [1500, 7500, 15000]);
+});
+
+test("장을 연 때 보이지 않던 요소의 채울 시간은 15초다: 본문 자리 아래, 위, 상자가 없는 요소", () => {
+  assert.deepEqual(plain(seenNeeds([[950, 990], [20, 60], [0, 0], [NaN, 40]], 100, 900)), [15000, 15000, 15000, 15000]);
+  assert.deepEqual(plain(seenNeeds([[160, 200]], 500, 500)), [15000]);   // 본문 자리가 없다
+});
+
+test("본문 자리의 위 끝에 걸친 요소도 한 번은 재어져야 한다: 채울 시간은 0이 되지 않는다", () => {
+  const [need] = seenNeeds([[80, 120]], 100, 900);   // 가운데가 위 끝이다
+  assert.equal(need > 0, true);
+  assert.equal(readPrefix([0], [need]), 0);
+  assert.equal(readPrefix([1000], [need]), 1);
+});
+
+test("화면보다 긴 요소의 채울 시간은 15초를 넘지 않는다", () => {
+  assert.deepEqual(plain(seenNeeds([[50, 2000]], 100, 900)), [15000]);
+});
+
+test("본문 자리의 절반보다 긴 요소의 채울 시간은 보인 것으로 치는 동안 올라갈 수 있는 거리에 비례한다", () => {
+  // 본문 자리 0-800. 요소 -500-900은 아래 끝이 400(자리의 절반)에 올 때까지 500px을 올라가는 동안 보인다
+  assert.deepEqual(plain(seenNeeds([[-500, 900]], 0, 800)), [9375]);
+  assert.equal(isSeen(-500 - 500, 900 - 500, 0, 800), true);
+  assert.equal(isSeen(-500 - 501, 900 - 501, 0, 800), false);
+});
+
+test("요소마다 채울 시간이 다르면 앞에서부터 제 시간을 넘긴 요소만 센다", () => {
+  assert.equal(readPrefix([2000, 5000, 5000, 20000], [1500, 4000, 7500, 15000]), 2);
+  assert.equal(readPrefix([1000, 20000], [1500, 15000]), 0);
+});
+
+test("한 번의 측정이 더하는 시간: 흐른 시간이고, 2초까지이며, 음수나 숫자가 아니면 0이다", () => {
+  assert.equal(tickTime(1000), 1000);
+  assert.equal(tickTime(60000), 2000);
+  assert.equal(tickTime(-5), 0);
+  assert.equal(tickTime(NaN), 0);
+});
+
+test("장을 연 뒤 화면이 보인 시간이 15초가 되기 전에는 읽은 요소가 없다", () => {
+  const times = [6000, 6000, 6000], needs = [1500, 4000, 15000];
+  assert.equal(visitPrefix(times, needs, 14999), 0);
+  assert.equal(visitPrefix(times, needs, 15000), 2);
+  assert.equal(visitPrefix([15000, 15000], [1500, 15000], 0), 0);   // 이어 읽는 장도 15초 전에는 세지 않는다
+});
+
+test("읽으며 조금씩 올리는 사람: 1초에 10px씩 올리면 15초 뒤 첫 화면의 요소가 읽은 요소다", () => {
+  // 작은 화면의 창세기 1장: 본문 자리 60-780, 절 높이 62, 1절의 위가 97
+  const boxes = Array.from({ length: 30 }, (_, i) => [97 + i * 62, 159 + i * 62]);
+  const needs = seenNeeds(boxes, 60, 780);
+  const times = boxes.map(() => 0);
+  let shown = 0;
+  for (let s = 1; s <= 15; s++) {
+    const seen = boxes.map(([top, bottom]) => isSeen(top - s * 10, bottom - s * 10, 60, 780));
+    addSeenTime(times, seen, 1000);
+    shown += 1000;
+  }
+  assert.equal(times[0] < SEEN_MS, true);            // 1절은 6초만 보였다
+  assert.equal(visitPrefix(times, needs, shown) >= 9, true);
+});
+
+test("한 번에 쓸어내리는 사람: 1초에 한 화면씩 내리면 15초를 기다려도 읽은 요소가 없다", () => {
+  const boxes = Array.from({ length: 30 }, (_, i) => [97 + i * 62, 159 + i * 62]);
+  const needs = seenNeeds(boxes, 60, 780);
+  const times = boxes.map(() => 0);
+  let shown = 0, y = 0;
+  for (let s = 1; s <= 20; s++) {
+    if (s <= 3) y = s * 576;   // 본문 자리의 80%씩 세 번
+    const seen = boxes.map(([top, bottom]) => isSeen(top - y, bottom - y, 60, 780));
+    addSeenTime(times, seen, 1000);
+    shown += 1000;
+  }
+  assert.equal(visitPrefix(times, needs, shown), 0);
 });
 
 test("보이는 자리의 아래 끝은 화면 끝과 화면 아래쪽 절반에 있는 아래 UI의 위쪽 끝 가운데 작은 값이다", () => {

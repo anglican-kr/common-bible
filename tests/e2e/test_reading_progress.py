@@ -7,6 +7,8 @@
 Covers:
   - 짧은 장(시편 117편)은 15초면 센다. 다시 열고 14초면 세지 않는다. 한 번 연 동안에는 한 번까지 센다
   - 긴 장(창세기 1장)을 1초마다 한 화면씩 끝까지 내리면 세지 않고, 화면마다 15초씩 머물면 센다(큰 화면과 작은 화면)
+  - 읽으며 화면을 조금씩 올려도 첫 화면의 요소가 기록된다. 장을 연 때 보이던 요소는 위쪽일수록 채울 시간이 짧다. 15초가 되기 전에
+    떠난 장과, 끝까지 쓸어내렸다가 되올린 장은 기록되지 않는다
   - 반쯤 읽고 떠나면 앞에서부터 읽은 요소의 수와 그 절을 저장하고, 다시 열면 그 앞부분은 다시 재지 않는다
   - 장을 떠나면 그 장의 시간은 더 쌓이지 않는다
   - 화면이 가려진 동안은 시간이 쌓이지 않는다
@@ -146,6 +148,53 @@ def test_긴_장을_한번에_내리면_세지_않는다(any_context):
     page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
     _read_screen_by_screen(page, 15_000)
     assert _count(page, "gen", 1) == 1
+
+
+def _scroll_slowly(page, seconds, px_per_second=10):
+    """1초가 흐를 때마다 조금씩 올린다. 읽으면서 화면을 조금씩 올리는 사람이다."""
+    for _ in range(seconds):
+        page.clock.run_for(1_000)
+        page.evaluate(SCROLL_BY, px_per_second)
+
+
+def test_읽으며_조금씩_올려도_첫_화면의_절이_기록된다(any_context):
+    """장을 연 때 보이던 요소는 위쪽일수록 채울 시간이 짧다(ADR-069 §1, 사용자 결정 2026-12-04). 1절은 15초를 채우기 전에
+    상단 바 위로 나가지만, 15초가 지나면 첫 화면의 요소가 앞에서부터 읽은 요소로 기록된다."""
+    page = any_context.new_page()
+    _open(page, "/gen/1")
+    # 1절은 가운데가 상단 바 아래 끝을 지나면 보이지 않는다. 15초 동안 올리는 150px보다 가까워야 이 시험이 뜻이 있다
+    first_room = page.evaluate("""() => { const b = document.querySelector('#app .verse[data-vkey]').getBoundingClientRect();
+      return (b.top + b.bottom) / 2 - window.appHelpers.barBottom(); }""")
+    assert 0 < first_room < 140
+    _scroll_slowly(page, 16)
+    _go(page, "/gen/2")
+    partial = _reading(page)["partial"]["gen"]["1"]
+    assert partial["n"] >= 3
+    assert _count(page, "gen", 1) == 0
+
+
+def test_15초가_되기_전에_떠난_장은_올렸어도_기록되지_않는다(any_context):
+    """채울 시간이 짧은 위쪽 요소도 장을 연 뒤 15초가 되기 전에는 기록하지 않는다. 잠깐 열어 본 장은 전처럼 걸러진다."""
+    page = any_context.new_page()
+    _open(page, "/gen/1")
+    _scroll_slowly(page, 14)
+    _go(page, "/gen/2")
+    assert "partial" not in _reading(page)
+
+
+def test_쓸어내렸다가_되올린_장은_세지_않는다(any_context):
+    """채울 시간이 짧은 것은 장을 연 때 보이던 요소뿐이다. 끝까지 쓸어내렸다가 위로 되올리며 화면에 들어온 요소는 15초를 채워야 한다."""
+    page = any_context.new_page()
+    _open(page, "/gen/1")
+    _read_screen_by_screen(page, 1_000)
+    step = page.evaluate(SCREEN_STEP)
+    while True:
+        page.clock.run_for(1_000)
+        if not page.evaluate(SCROLL_BY, -step):
+            break
+    page.clock.run_for(20_000)   # 장의 처음으로 돌아와 기다린다
+    _go(page, "/gen/2")
+    assert _count(page, "gen", 1) == 0
 
 
 def test_반쯤_읽고_다시_열면_앞부분을_다시_재지_않는다(desktop_context):
@@ -671,6 +720,8 @@ def test_읽던_위치_폴더는_고치거나_지우거나_옮길_수_없다(bro
         options = page.locator("#bm-save-modal .bm-folder-combobox-option").all_text_contents()
         assert any("하늘" in o for o in options), options
         assert not any("읽던 위치" in o for o in options), options
+        page.keyboard.press("Escape")   # 열린 목록만 닫는다
+        page.wait_for_selector("#bm-save-modal .bm-folder-combobox-list", state="hidden")
         page.keyboard.press("Escape")
         page.wait_for_selector("#bm-save-modal", state="hidden")
 
