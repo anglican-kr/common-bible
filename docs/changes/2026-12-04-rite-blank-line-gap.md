@@ -2,6 +2,7 @@
 date: 2026-12-04
 branch: claude/korean-text-spacing-fix-yl56ux
 title: "feat: 예식문에서 기도서의 빈 줄 뒤 단락 앞을 띄우기"
+pr: 805
 ---
 
 ## 요약
