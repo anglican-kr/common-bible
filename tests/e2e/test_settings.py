@@ -59,9 +59,9 @@ def test_popover_has_labeled_sections_in_order(browser):
         appearance = pop.locator(".settings-section", has=page.locator("h2", has_text="모양"))
         assert appearance.get_by_role("button", name="글자 크게").count() == 1
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
-        # 「자동 업데이트」가 켜져 있으면(기본값) 「업데이트」 줄은 숨는다(ADR-067 §3). 켜고 끄는 것은 test_auto_update.py가 본다
+        # 「자동 업데이트」가 켜져 있어도(기본값) 「업데이트」 줄이 보인다(ADR-067 §3). 켜고 끄는 것은 test_auto_update.py가 본다
         assert system.get_by_role("switch", name="자동 업데이트").is_checked() is True
-        assert system.get_by_role("button", name="업데이트 지금 확인").count() == 0
+        assert system.get_by_role("button", name="업데이트 지금 확인").count() == 1
     finally:
         ctx.close()
 
@@ -1437,8 +1437,8 @@ def _version_link(page):
 
 def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320px(browser):
     """배포한 빌드의 version.json 사본에는 앱의 빌드 식별자가, 데이터 빌드의 data-version.json에는 데이터 커밋과 데이터 버전이 있다.
-    설정 맨 아래 버전 줄이 둘을 보이고, dev 호스트(로컬 포함)에서는 그 빌드의 pre-release 노트로 링크한다(ADR-063 §1). 가장 긴 줄도
-    320px 화면에서 가로로 넘치지 않는다."""
+    설정 맨 아래 버전 줄이 둘을 한 줄씩 보이고(사용자 결정 2026-12-05), dev 호스트(로컬 포함)에서는 그 빌드의 pre-release 노트로
+    링크한다(ADR-063 §1). 링크 하나가 두 줄을 담고, 320px 화면에서 가로로 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.route("**/version.json", _fulfill_json('{"version": "2.2.11", "data_formats": [1], "app_commit": "f3da15e"}'))
@@ -1448,8 +1448,13 @@ def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320p
         page.goto(f"{BASE}/settings")
         link = _version_link(page)
         page.wait_for_function("() => /c03e052/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052"
+        assert link.inner_text().strip() == "공동번역성서 2.2.11-f3da15e\n데이터 2026.11.29-c03e052"
         assert link.get_attribute("href") == "https://github.com/anglican-kr/common-bible/releases/tag/2.2.11-f3da15e"
+        # 줄마다 한 줄에 들어가고(링크의 줄 상자가 둘), 다시 그려도 아이콘과 줄이 겹쳐 쌓이지 않는다
+        shape = page.evaluate("""() => { const a = document.querySelector('.settings-view .settings-about a:last-of-type');
+          return { rows: new Set([...a.getClientRects()].map((r) => Math.round(r.top))).size,
+                   icons: a.querySelectorAll('svg').length, breaks: a.querySelectorAll('br').length }; }""")
+        assert shape == {"rows": 2, "icons": 1, "breaks": 1}, shape
         about = page.evaluate("""() => { const a = document.querySelector('.settings-view .settings-about');
           return { scroll: a.scrollWidth, client: a.clientWidth, page: document.documentElement.scrollWidth }; }""")
         assert about["scroll"] <= about["client"]
@@ -1470,7 +1475,7 @@ def test_version_line_reads_the_data_commit_from_the_data_build(browser):
         page.goto(f"{BASE}/settings")
         link = _version_link(page)
         page.wait_for_function("() => /82c056b/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "공동번역성서 2.3.0-9985216 · 데이터 82c056b"
+        assert link.inner_text().strip() == "공동번역성서 2.3.0-9985216\n데이터 82c056b"
     finally:
         ctx.close()
 

@@ -1554,10 +1554,14 @@ const BUILD = { app: "f3da15e", data: "c03e052", dataVersion: "2026.11.29" };
 test("versionFooter: dev shows the app and data builds and links the build's pre-release notes", () => {
   assert.deepEqual(plainOf(versionFooter("2.2.11", BUILD, "dev.anglican.kr")), {
     label: "공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052",
+    // The settings screen shows one line each: the app build, then the data build (사용자 결정 2026-12-05).
+    lines: ["공동번역성서 2.2.11-f3da15e", "데이터 2026.11.29-c03e052"],
     href: `${REPO}/releases/tag/2.2.11-f3da15e`,
   });
-  // No data id: the app part alone.
-  assert.equal(versionFooter("2.2.4", { app: "9985216", data: "" }, "dev.anglican.kr").label, "공동번역성서 2.2.4-9985216");
+  // No data id: the app part alone, on one line.
+  const appOnly = versionFooter("2.2.4", { app: "9985216", data: "" }, "dev.anglican.kr");
+  assert.equal(appOnly.label, "공동번역성서 2.2.4-9985216");
+  assert.deepEqual(plainOf(appOnly.lines), ["공동번역성서 2.2.4-9985216"]);
 });
 
 test("releaseUrl: a dev host with the app commit opens that build's pre-release; otherwise the version's Release", () => {
@@ -1577,6 +1581,7 @@ test("releaseUrl: a dev host with the app commit opens that build's pre-release;
 test("versionFooter: production shows the same builds and links the version's release", () => {
   assert.deepEqual(plainOf(versionFooter("2.2.11", BUILD, "bible.anglican.kr")), {
     label: "공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052",
+    lines: ["공동번역성서 2.2.11-f3da15e", "데이터 2026.11.29-c03e052"],
     href: `${REPO}/releases/tag/2.2.11`,
   });
 });
@@ -1587,6 +1592,8 @@ test("versionFooter: a data build without a data version (made before ADR-063) s
       "공동번역성서 2.2.10-29fff01 · 데이터 e123d73", host);
     assert.equal(versionFooter("2.2.10", { app: "29fff01", data: "e123d73", dataVersion: "" }, host).label,
       "공동번역성서 2.2.10-29fff01 · 데이터 e123d73", host);
+    assert.deepEqual(plainOf(versionFooter("2.2.10", { app: "29fff01", data: "e123d73" }, host).lines),
+      ["공동번역성서 2.2.10-29fff01", "데이터 e123d73"], host);
   }
 });
 
@@ -1594,11 +1601,12 @@ test("versionFooter: no ids (the repo's version.json, an old build, a failed fet
   for (const build of [null, undefined, { app: "", data: "" }]) {
     assert.deepEqual(plainOf(versionFooter("2.2.4", build, "localhost")), {
       label: "공동번역성서 2.2.4",
+      lines: ["공동번역성서 2.2.4"],
       href: `${REPO}/releases/tag/2.2.4`,
     }, JSON.stringify(build));
   }
-  assert.deepEqual(plainOf(versionFooter("", BUILD, "dev.anglican.kr")), { label: "공동번역성서", href: `${REPO}/releases` });
-  assert.deepEqual(plainOf(versionFooter(null, null, "bible.anglican.kr")), { label: "공동번역성서", href: `${REPO}/releases` });
+  assert.deepEqual(plainOf(versionFooter("", BUILD, "dev.anglican.kr")), { label: "공동번역성서", lines: ["공동번역성서"], href: `${REPO}/releases` });
+  assert.deepEqual(plainOf(versionFooter(null, null, "bible.anglican.kr")), { label: "공동번역성서", lines: ["공동번역성서"], href: `${REPO}/releases` });
 });
 
 test("versionFooter: a value that is not a short hash or a date counts as missing", () => {

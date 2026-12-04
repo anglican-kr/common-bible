@@ -229,6 +229,7 @@ function retryRequiredUpdateLater(reg) {
 // 설정 「자동 업데이트」가 켜져 있으면(기본값) 새 버전을 받아 두어도 알리지 않고, 앱 화면이 가려질 때 기다리는 서비스 워커에
 // 바꿔 달라고 한다(SKIP_WAITING_IF_IDLE). 서비스 워커는 같은 앱의 창이 모두 가려져 있고 모두 하던 일이 없다고 답할 때만
 // 바꾼다(UPDATE_IDLE_QUERY, sw.js `allWindowsIdle`). 하던 일이 있으면 다음에 가려질 때 다시 묻는다.
+// 켠 동안에는 설정의 「지금 확인」으로 직접 찾은 새 버전만 알린다(§3, `updateNoticeAsked`).
 
 // ── BEGIN AUTO_UPDATE ── (tests/unit/app.test.js 가 슬라이스해 검증)
 // Things in progress the overlay controller does not track: the bookmark list's 「⋯」 menu and add-help popover
@@ -334,19 +335,29 @@ function registerServiceWorker() {
     });
   }
 
+  // The settings' 「지금 확인」 found a new version (ADR-067 §3, 사용자 결정 2026-12-05). The user asked, so the toast shows
+  // with 「자동 업데이트」 on as well: at once for a version already waiting, when the install finishes for one still
+  // installing. It lasts until the toast's button is pressed, the switch is turned on again (`applyAutoUpdateSetting`),
+  // the install it waited for fails (`trackInstalling`) or the page reloads.
+  let updateNoticeAsked = false;
+
   /**
    * The one entry point for "a new worker is waiting": registration, an install that finished, the settings' manual
-   * check. Data this app cannot read switches at once (ADR-063 §5). With 「자동 업데이트」 on there is no toast; a page
-   * already hidden asks to switch now, a visible one when it is hidden (ADR-067 §1). Off: the toast, as before.
+   * check. Data this app cannot read switches at once (ADR-063 §5). With 「자동 업데이트」 on there is no toast unless the
+   * manual check asked for it; a page already hidden asks to switch now, a visible one when it is hidden (ADR-067 §1).
+   * Off: the toast, as before.
    * @param {ServiceWorker} waitingSW
    */
   function onWaiting(waitingSW) {
+    // The first worker of a fresh install waits for a moment too (state "installed", no active worker yet). It is not a
+    // new version: it activates by itself and takes the page, so there is nothing to announce or switch (2026-12-05).
+    if (!swRegistration?.active) return;
     if (appUpdateRequired) {
       waitingSW.postMessage({ type: "SKIP_WAITING" });
       return;
     }
     if (loadAutoUpdate()) requestIdleSwitch(waitingSW);
-    else showUpdateToast(waitingSW);
+    if (!loadAutoUpdate() || updateNoticeAsked) showUpdateToast(waitingSW);
   }
 
   /** @param {ServiceWorker} waitingSW */
@@ -365,8 +376,9 @@ function registerServiceWorker() {
     if (document.getElementById("sw-update-toast")) return;
     const { version, app } = await fetchWaitingVersion(waitingSW);
     if (document.getElementById("sw-update-toast")) return;
-    // 「자동 업데이트」 was switched on, or the data check required the update, during the round-trip.
-    if (loadAutoUpdate() || appUpdateRequired) return;
+    // 「자동 업데이트」 was switched on (which also withdraws a manual check's ask), or the data check required the
+    // update, during the round-trip.
+    if ((loadAutoUpdate() && !updateNoticeAsked) || appUpdateRequired) return;
     const btn = el("button", { id: "sw-update-btn", "aria-label": "새 버전이 있습니다." }, "업데이트");
     // The new build's release notes: its pre-release on dev, the version's Release elsewhere (ADR-063 §1).
     const versionLink = el("a", {
@@ -381,6 +393,9 @@ function registerServiceWorker() {
       btn,
     );
     btn.addEventListener("click", () => {
+      // The ask is answered: if the switch does not happen (the worker was replaced meanwhile), a version found
+      // later is not announced on the strength of this one.
+      updateNoticeAsked = false;
       waitingSW.postMessage({ type: "SKIP_WAITING" });
       toast.remove();
     });
@@ -393,8 +408,13 @@ function registerServiceWorker() {
     const worker = reg.installing;
     worker.addEventListener("statechange", () => {
       if (reg.waiting) onWaiting(reg.waiting);
-      // An install that failed leaves nothing to switch to: look again later (ADR-063 §5).
-      else if (appUpdateRequired && worker.state === "redundant") retryRequiredUpdateLater(reg);
+      else if (worker.state === "redundant") {
+        // The version a manual check found never arrived: its ask does not carry over to a version a later
+        // automatic check finds.
+        updateNoticeAsked = false;
+        // An install that failed leaves nothing to switch to: look again later (ADR-063 §5).
+        if (appUpdateRequired) retryRequiredUpdateLater(reg);
+      }
     });
   }
 
@@ -435,11 +455,12 @@ function registerServiceWorker() {
     requestIdleSwitch(waiting);
   });
 
-  // The settings switch 「자동 업데이트」 changed (settings-ui.js, ADR-067 §3): on removes the toast and follows §1; off
-  // shows the toast for a version already waiting.
+  // The settings switch 「자동 업데이트」 changed (settings-ui.js, ADR-067 §3): on removes the toast — one a manual check
+  // asked for too — and follows §1; off shows the toast for a version already waiting.
   window.applyAutoUpdateSetting = () => {
     const waiting = swRegistration?.waiting;
     if (loadAutoUpdate()) {
+      updateNoticeAsked = false;
       document.getElementById("sw-update-toast")?.remove();
       if (waiting) requestIdleSwitch(waiting);
     } else if (waiting && !appUpdateRequired) {
@@ -459,25 +480,29 @@ function registerServiceWorker() {
     // loadVersion() found data this app cannot read before the registration was ready (ADR-063 §5).
     if (appUpdateRequired && !reg.waiting && !reg.installing) applyRequiredUpdate(reg);
 
-    // Manual check trigger — settings panel's "업데이트 지금 확인" button calls
-    // this (shown only while 「자동 업데이트」 is off, ADR-067 §3). Returns a small status object so the caller can
-    // render transient feedback ("최신 버전" / "업데이트 발견" / "오류"). The actual update
-    // banner is the same toast the automatic flow uses.
+    // Manual check trigger — settings panel's "업데이트 지금 확인" button calls this (shown with 「자동 업데이트」 on or
+    // off, ADR-067 §3). Returns a small status object so the caller can render transient feedback ("최신 버전" /
+    // "업데이트 발견" / "오류"). A version it finds shows the update toast whatever the switch says: the same toast
+    // the switched-off flow uses.
+    // No active worker yet means the app was just opened for the first time and the worker installing (or briefly
+    // waiting) is its first one, not a new version: 「최신 버전」, and no toast is asked for (코드 리뷰 2026-12-05).
+    /** @returns {"waiting" | "installing" | null} the new version found, after asking for its toast */
+    const noticeFound = () => {
+      if (!reg.active || (!reg.waiting && !reg.installing)) return null;
+      updateNoticeAsked = true;
+      if (!reg.waiting) return "installing";   // `trackInstalling` shows the toast when the install finishes
+      onWaiting(reg.waiting);
+      return "waiting";
+    };
     /** @returns {Promise<{ok: boolean, status?: string, reason?: string}>} */
     window.checkForUpdates = async () => {
       try {
-        if (reg.waiting) {
-          onWaiting(reg.waiting);
-          return { ok: true, status: "waiting" };
+        let status = noticeFound();
+        if (!status) {
+          await reg.update();
+          status = noticeFound();
         }
-        if (reg.installing) return { ok: true, status: "installing" };
-        await reg.update();
-        if (reg.waiting) {
-          onWaiting(reg.waiting);
-          return { ok: true, status: "waiting" };
-        }
-        if (reg.installing) return { ok: true, status: "installing" };
-        return { ok: true, status: "up-to-date" };
+        return { ok: true, status: status ?? "up-to-date" };
       } catch (_) {
         return { ok: false, reason: "error" };
       }
