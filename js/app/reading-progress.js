@@ -213,10 +213,10 @@ function cheerMessage(n) {
 // ── BEGIN READING_TIMING ──
 // The chapter tracker's rules over measurements only (rects, elapsed time), so unit tests run them in node:vm.
 // 장을 읽은 것으로 치는 때: 장 본문의 모든 절 요소가 저마다 합해서 채울 시간 이상 보였을 때다(ADR-069 §1, 설계 §5). 채울 시간은
-// 15초이고, 장을 연 때 이미 보이던 요소만 위쪽일수록 짧다(seenNeeds).
+// 10초이고(처음에는 15초였다, 사용자 결정 2026-12-04), 장을 연 때 이미 보이던 요소만 위쪽일수록 짧다(seenNeeds).
 
 /** Time a verse element has to be seen before it counts as read, and the time a visit lasts before anything is recorded. */
-const SEEN_MS = 15000;
+const SEEN_MS = 10000;
 /** The most one measurement adds: a device that slept between ticks does not add the time it slept. */
 const MAX_TICK_MS = 2000;
 
@@ -276,8 +276,8 @@ function readPrefix(times, needs = SEEN_MS) {
  * or for an element taller than the region, until its bottom is at the region's middle. Every other element needs
  * SEEN_MS.
  * 화면 아래에서 올라오는 요소는 본문 자리를 다 지나는 동안 보이지만, 장을 연 때 위쪽에 있던 요소는 조금만 올려도 벗어난다. 읽으며
- * 조금씩 올리는 사람의 첫 절이 15초를 채우지 못해 장이 통째로 기록되지 않았다(ADR-069 §1, 사용자 결정 2026-12-04). 같은 속도
- * 기준(본문 자리 하나에 15초)을 지나갈 거리만큼만 요구한다. 한 번은 재어져야 하므로 0은 되지 않는다.
+ * 조금씩 올리는 사람의 첫 절이 제 시간을 채우지 못해 장이 통째로 기록되지 않았다(ADR-069 §1, 사용자 결정 2026-12-04). 같은 속도
+ * 기준(본문 자리 하나에 10초)을 지나갈 거리만큼만 요구한다. 한 번은 재어져야 하므로 0은 되지 않는다.
  * @param {ReadonlyArray<readonly [number, number]>} boxes  each element's [top, bottom], viewport px
  * @param {number} viewTop @param {number} viewBottom  the visible region
  * @returns {number[]}
@@ -439,7 +439,7 @@ function measure(t) {
     return /** @type {[number, number]} */ ([box.top, box.bottom]);
   });
   // The first measurement, not the start of the tracker: a resumed or restored chapter has scrolled to its place by now.
-  // 장을 연 때 보이던 요소만 채울 시간이 짧다. 그 뒤에 들어온 요소는 15초다(ADR-069 §1)
+  // 장을 연 때 보이던 요소만 채울 시간이 짧다. 그 뒤에 들어온 요소는 10초다(ADR-069 §1)
   if (!t.needs) t.needs = seenNeeds(boxes, viewTop, viewBottom);
   addSeenTime(t.times, boxes.map(([top, bottom]) => isSeen(top, bottom, viewTop, viewBottom)), elapsed);
   t.shown += tickTime(elapsed);
