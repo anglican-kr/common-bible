@@ -2530,8 +2530,10 @@ function startListScroll(list) {
       const end = Math.min(Math.max(pending, 0), max);
       if (snapScrolled && Math.abs(end - y) > LIST_SNAP_SLACK_PX) target = end;
     }
-    const moved = focusMoved;
-    focusMoved = null;
+    // Tab이 옮긴 포커스는 그 키의 스크롤이 멈춘 때에만 쓰고 지운다. 그 스크롤이 시작하기 전에 앞서 걸어 둔 멈춤 판단이 먼저 오면(독자의 스크롤이 아닌
+    // 때) 여기서 지우지 않는다. 지우면 뒤에 오는 Tab의 스크롤이 멈춘 때 포커스 받은 줄을 맞추지 못했다(느린 기기에서 열 번에 한 번쯤)
+    const moved = kind === "step" ? focusMoved : null;
+    if (kind === "step") focusMoved = null;
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && root.contains(active) ? active : null;
     const box = focused?.getBoundingClientRect() ?? null;

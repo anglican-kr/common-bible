@@ -901,10 +901,14 @@ def test_keyboard_focus_in_the_bar_does_not_scroll_the_list(request, layout):
         assert ["검색", True] in seen, seen   # 글을 쓰는 칸도 같다
 
 
-def test_tab_from_the_bar_into_the_list_shows_the_focused_row(mobile_context):
+@pytest.mark.parametrize("early_settle", [False, True], ids=["plain", "early-settle"])
+def test_tab_from_the_bar_into_the_list_shows_the_focused_row(mobile_context, early_settle):
     """상단 바의 마지막 단추에서 Tab을 누르면 포커스는 문서 차례대로 그려 둔 첫 줄(보던 줄보다 2주 넘게 앞)로 가고, 그 줄이 주간 라벨 바로 아래에
     보인다(known-issues §56, WCAG 2.4.7). 전에는 그 줄로 가는 브라우저의 부드러운 스크롤이 도중에 위쪽 줄이 더해지며 멈추고, 멈춘 자리를 맞추는
-    스크롤이 다른 줄로 가서 포커스 받은 줄이 화면 위 밖에 남았다."""
+    스크롤이 다른 줄로 가서 포커스 받은 줄이 화면 위 밖에 남았다.
+
+    `early_settle`은 Tab의 스크롤이 시작하기 전에 앞서 걸어 둔 멈춤 판단이 먼저 오는 때(느린 기기)를 `scrollend`로 흉내 낸다. 그 판단이 Tab이
+    옮긴 포커스를 지워, 뒤에 오는 Tab의 스크롤이 멈춘 때 줄을 맞추지 못했다(전체 e2e에서 한 번, CPU를 4배 느리게 하면 스무 번에 한 번)."""
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2026-12-15")
     page.wait_for_timeout(500)
@@ -912,6 +916,10 @@ def test_tab_from_the_bar_into_the_list_shows_the_focused_row(mobile_context):
         c[c.length - 1].focus({ preventScroll: true }); }""")
     first = page.evaluate("() => document.querySelector('li[data-date]').dataset.date")
     assert first <= "2026-12-01", first
+    if early_settle:
+        page.evaluate("""() => document.addEventListener('focusin', (e) => {
+            if (e.target.closest('li[data-date]')) window.dispatchEvent(new Event('scrollend'));
+        }, { once: true })""")
     page.keyboard.press("Tab")
     assert page.evaluate("() => document.activeElement.closest('li[data-date]')?.dataset.date") == first
     # 스크롤과 맞추는 스크롤이 멈출 때까지 기다린다
