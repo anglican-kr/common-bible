@@ -190,13 +190,15 @@ let _heardChapter = 0;
 let _heardDone = false;
 
 /**
- * Save the played ranges of the current audio into the heard store (`bible-audio-heard`).
+ * Save the played ranges of the current audio into the heard store (`bible-audio-heard`). A prologue (chapter 0) is
+ * never counted, so nothing would ever clear its entry: it is not recorded (ADR-069 §1).
  * @returns {boolean} whether the saved entry is heard enough to count the chapter
  */
 function _flushHeard() {
   const audio = currentAudio;
   const rp = window.readingProgress;
-  if (!audio || !rp || _heardDone || !_heardBookId || !Number.isFinite(audio.duration) || audio.duration <= 0) return false;
+  if (!audio || !rp || _heardDone || !_heardBookId || _heardChapter < 1) return false;
+  if (!Number.isFinite(audio.duration) || audio.duration <= 0) return false;
   /** @type {Array<[number, number]>} */
   const ranges = [];
   for (let i = 0; i < audio.played.length; i++) ranges.push([audio.played.start(i), audio.played.end(i)]);
@@ -363,12 +365,13 @@ function showAudioPlayer(bookId, chapter) {
 
   audio.addEventListener("ended", () => {
     clearAudioTime();
-    // 모은 구간이 오디오 길이의 90% 이상이면 장을 세고 구간을 지운다. 이번 방문에 화면으로 이미 세었으면 추적기가 무시하고 구간만
-    // 지운다. 못 미치면 구간을 남겨 다음에 그 장을 끝까지 들을 때 센다(ADR-069 §1, 설계 §5).
+    // 모은 구간이 오디오 길이의 90% 이상이면 장을 세고 구간을 지운다. 못 미치면 구간을 남겨 다음에 그 장을 끝까지 들을 때 센다
+    // (ADR-069 §1, 설계 §5). 이번 방문에 화면으로 이미 세었으면 그때 구간을 지웠고 이 오디오도 더 모으지 않는다(`_heardDone`).
+    // 장을 떠나기 시작해 읽기 재기가 멈춘 뒤 새 화면이 이 오디오를 치우기 전에 끝나면 세지 못하므로, 그때도 구간을 남긴다.
     // `played` is cumulative, so listening to the end again in this visit still counts; only a cleared entry stops this
     // audio's recording (`_heardDone`).
     if (!_flushHeard()) return;
-    window.readingProgress?.chapterHeard(bookId, chapter);
+    if (!window.readingProgress?.chapterHeard(bookId, chapter)) return;
     _heardDone = true;
     const heard = loadAudioHeard();
     delete heard[`${bookId}-${chapter}`];
