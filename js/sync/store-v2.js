@@ -712,6 +712,7 @@ function _isPartial(x) {
   return _isCount(r) && _isCount(n) && n >= 1 && _isCount(v) && v >= 1;
 }
 
+// The entries are read with hasOwn, not ??=: a key such as constructor or toString would answer an inherited function.
 // Merged counts: per device, per book, per chapter the larger value; the longer of two arrays sets the length.
 /** @param {unknown} a @param {unknown} b @returns {Record<string, Record<string, number[]>>} */
 function _mergeCounts(a, b) {
@@ -730,7 +731,7 @@ function _mergeCounts(a, b) {
       const len = Math.max(...arrays.map((x) => x.length));
       const merged = [];
       for (let i = 0; i < len; i++) merged.push(Math.max(...arrays.map((x) => (_isCount(x[i]) ? x[i] : 0))));
-      (out[dev] ??= {})[id] = merged;
+      (Object.hasOwn(out, dev) ? out[dev] : (out[dev] = {}))[id] = merged;
     }
   }
   return out;
@@ -758,7 +759,7 @@ function _mergePartial(a, b, counts) {
         if (!best || p.r > best.r || (p.r === best.r && p.n >= best.n)) best = { r: p.r, n: p.n, v: p.v };
       }
       if (!best || _chapterTotal(counts, id, Number(key)) > best.r) continue;
-      (out[id] ??= {})[key] = best;
+      (Object.hasOwn(out, id) ? out[id] : (out[id] = {}))[key] = best;
     }
   }
   return out;

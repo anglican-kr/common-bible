@@ -1368,7 +1368,7 @@ test("읽기 기록: 모르는 칸은 드라이브의 값이, 없으면 이 기�
 });
 
 test("읽기 기록: 어긋난 값은 0이나 없는 것으로 읽고 __proto__ 키는 건너뛴다", () => {
-  const { store } = load();
+  const { store, ctx } = load();
   const bad = doc({ reading: {
     counts: { A: { gen: [-1, 1.5, "2", null, 3], ex: "no", lev: { 0: 1 } } },
     partial: { gen: { 1: { r: -1, n: 1, v: 1 }, 2: { r: 0, n: 0, v: 1 }, 3: { r: 0, n: 1, v: 1.5 }, 4: { r: 0, n: 2, v: 3 }, x: { r: 0, n: 1, v: 1 } } },
@@ -1377,8 +1377,12 @@ test("읽기 기록: 어긋난 값은 0이나 없는 것으로 읽고 __proto__ 
   assert.deepEqual(m.reading.counts, { A: { gen: [0, 0, 0, 0, 3] } });
   assert.deepEqual(m.reading.partial, { gen: { 4: { r: 0, n: 2, v: 3 } } });
 
-  const evil = JSON.parse('{"reading":{"counts":{"__proto__":{"gen":[9]},"A":{"__proto__":[9],"gen":[1]}},"partial":{"__proto__":{"1":{"r":0,"n":1,"v":1}}}}}');
+  const evil = JSON.parse('{"reading":{"counts":{"__proto__":{"gen":[9]},"A":{"__proto__":[9],"gen":[1]}},"partial":{"__proto__":{"1":{"r":0,"n":1,"v":1}},"gen":{"4":{"r":0,"n":1,"v":1}}}}}');
   const out = store.mergeDocs({ ...doc(), ...evil }, doc());
+  assert.equal(Array.isArray(Object.getPrototypeOf(out.reading.counts.A)), false, "책 키 __proto__가 프로토타입을 바꾸지 않는다");
+  assert.equal(vm.runInContext("Object.getPrototypeOf({})['1']", ctx), undefined, "장 기록이 Object.prototype에 새지 않는다");
+  assert.deepEqual(Object.keys(out.reading.partial), ["gen"]);
+  assert.equal("1" in out.reading.partial, false, "책 키 __proto__가 partial의 프로토타입을 바꾸지 않는다");
   assert.equal(out.reading.counts.gen, undefined);
   assert.equal(out.reading.counts.A.gen[0], 1);
   assert.equal(Object.hasOwn(out.reading.counts, "__proto__"), false);
@@ -1427,3 +1431,30 @@ test("읽기 기록: 병합한 결과를 다시 병합해도 읽기 기록이 �
   const m = store.mergeDocs(a, b);
   assert.deepEqual(plain(store.mergeDocs(m, m).reading), plain(m.reading));
 });
+
+// 내장 속성 이름(constructor, toString, valueOf, prototype, length)이 기기나 책 키여도 병합이 그 기록을 그대로 남기고,
+// 전역 객체를 건드리지 않으며 던지지도 않는다. 브라우저는 이 파일을 모듈(엄격 모드)로 싣는다.
+for (const strict of [false, true]) {
+  test(`읽기 기록: 내장 속성 이름의 기기와 책 키가 살아남는다${strict ? "(엄격 모드)" : ""}`, () => {
+    const names = ["constructor", "toString", "valueOf", "prototype", "length", "hasOwnProperty"];
+    const mk = () => {
+      const counts = {}, partial = {};
+      for (const n of names) { counts[n] = { [n]: [1, 2], gen: [3] }; partial[n] = { 3: { r: 0, n: 4, v: 5 } }; }
+      return doc({ reading: { counts, partial } });
+    };
+    const src = (strict ? '"use strict";\n' : "") + SOURCE;
+    const win = {};
+    const ctx = { localStorage: makeLocalStorage(), window: win, JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, console, Error, isNaN, parseInt };
+    ctx.globalThis = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(src, ctx, { filename: "store-v2.js" });
+    const m = plain(win.syncStoreV2.mergeDocs(mk(), doc()));
+    for (const n of names) {
+      assert.deepEqual(m.reading.counts[n], { [n]: [1, 2], gen: [3] }, `counts.${n}`);
+      assert.deepEqual(m.reading.partial[n], { 3: { r: 0, n: 4, v: 5 } }, `partial.${n}`);
+    }
+    assert.equal(vm.runInContext("Object.gen === undefined && Object.constructor.gen === undefined", ctx), true, "Object에 쓰지 않는다");
+    assert.equal(vm.runInContext("Object.prototype.valueOf.length === 0 && Object.prototype.valueOf[3] === undefined", ctx), true, "Object.prototype에 쓰지 않는다");
+    assert.deepEqual(plain(win.syncStoreV2.mergeDocs(win.syncStoreV2.mergeDocs(mk(), doc()), mk()).reading), m.reading);
+  });
+}
