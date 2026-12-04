@@ -719,3 +719,15 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 ## 106. 번호가 같은 절이 둘 있는 장에서 `?at=`이 다른 절로 갈 수 있다 (2026-12-04)
 
 - §106 → [topics/routing.md](topics/routing.md)
+
+---
+
+## 107. 스크롤을 되살린 장에서 스크롤 사건이 오지 않으면 읽던 절이 비어 있다 (2026-12-04)
+
+- §107 → [topics/routing.md](topics/routing.md)
+
+---
+
+## 108. 화면을 옮길 때마다 동기화 문서 전체를 읽는다 (2026-12-04)
+
+- §108 → [topics/routing.md](topics/routing.md)

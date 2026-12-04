@@ -51,6 +51,11 @@ ADR-069(장마다 읽은 횟수와 통독, 책마다의 읽던 위치)를 구현
 - **최종 리뷰가 남긴 둘도 고쳤다.**
   - 장을 떠나기 시작해 읽기 재기가 멈춘 뒤, 새 화면이 플레이어를 없애기 전에 재생이 끝나면 세지 못하고 들은 구간만 지웠다. 이제 세지 못하면 구간을 남겨, 다음에 그 장을 끝까지 들을 때 센다. 그러려면 집회서 머리말의 오디오는 구간을 모으지 않아야 한다. 머리말은 세지 않으므로 남긴 구간을 지울 때가 없다. 재생이 끝날 때의 주석이 실행되지 않는 경로(화면으로 이미 센 장)를 설명하던 것도 고쳤다.
   - `routing.md`의 「절 주소와 `?at=`을 섞은 주소는 `?at=`의 절을 저장한다」에 「장을 새로 열 때」를 붙였다. 스크롤을 되살릴 때는 저장하지 않는다.
+- **코드 리뷰**(사용자가 실행, 2026-12-04). 다섯 가지를 찾았고 셋을 고쳤다.
+  - 선택 모드에서 패널의 방향 키와 Enter, 스페이스가 「읽던 위치」 폴더를 펼치고 접으며 그 상태를 저장했다. 누름은 막았지만 키 처리는 선택 모드를 보지 않았다. 이제 키로도 바꾸지 않고 초점만 옮긴다.
+  - 통독 축하가 열린 확인 창을 덮었다. 축하는 확인 대화상자를 빌려 쓰는데, 이미 열린 창을 다시 열면 아무 일도 하지 않으므로 지우기 확인의 제목과 확인 동작이 축하로 바뀌고 「삭제」를 눌러도 지우지 않았다. 동기화 병합이 다른 기기에서 마친 장을 받아 통독이 오를 때 생길 수 있다. 이제 뒤를 막는 창이 닫힌 뒤에 연다(`appOverlay.whenNoOverlayOpen`). 축하한 횟수는 전처럼 먼저 저장한다.
+  - 장에 없는 `?at=`의 절(`?at=999`)은 화면이 장의 맨 위인데도 읽던 절로 저장했다. 이제 그 절을 그렸을 때만 저장한다. 리뷰가 고친 코드는 절을 따로 찾았는데, 화면이 그 절이 없다고 정하는 함수(`findVerseAnchor`)를 함께 쓰도록 바꾸었다. 둘이 어긋나지 않게 하려는 것이다.
+  - 고치지 않은 둘은 번호를 주었다. known-issues §107(되살린 스크롤의 위치가 직전 위치와 같아 스크롤 사건이 오지 않으면 읽던 절이 빈 채로 남는다)과 §108(화면을 옮길 때마다 동기화 문서 전체를 해석한다)이다. 하나는 드문 위치에서만 생기고 고치려면 탭 기억과 라우터의 순서를 바꿔야 하며, 하나는 잘못된 동작이 아니라 속도의 일이다.
 - **함정으로 따로 번호를 주지 않은 것.** 장 위에 띄운 대화상자가 본문을 가려도 재기는 멈추지 않는다. `?at=`을 `?resume=1`이나 절 주소와 섞으면 `?at=`의 절이 이긴다. 둘 다 되풀이한 실수가 아니라 지금 동작이라 주제 문서의 「지금 동작」에 적었다.
 - **남은 일에 번호를 주었다.** known-issues §103(이 기기에서 장을 세어도 열려 있는 북마크 목록의 폴더가 바로 바뀌지 않는다), §104(축하 대화상자를 꾸미는 일, 사용자 결정 2026-12-04), §105(화면을 잠그고 들은 장이 세어지는지 실제 아이폰에서 확인하는 일. 비트레이트가 일정하지 않은 mp3의 길이가 열 때마다 달라 모은 구간을 버리는지도 본다), §106(번호가 같은 절이 둘 있는 이사야 40장과 다니엘 3장에서 `?at=`이 다른 절로 갈 수 있다).
   - 최종 리뷰는 §106의 일도 §105에 넣으라고 했지만, §105는 오디오를 실제 기기에서 보는 일이라 번호를 따로 주었다. 이슈 하나에 번호 하나다(`known-issues.md` 머리말).
@@ -71,6 +76,7 @@ ADR-069(장마다 읽은 횟수와 통독, 책마다의 읽던 위치)를 구현
   - `pytest tests/e2e/test_features.py tests/e2e/test_reading_progress.py tests/e2e/test_audio.py tests/e2e/test_auto_update.py`에서 125개 통과, 4개 실패(215초). `test_audio.py`의 둘은 위의 미리 있던 실패다. `test_features.py`의 `test_font_size_change_keeps_the_verse_under_the_top_bar`와 `test_resume_on_desktop_leaves_the_scroll_alone_once_the_reader_scrolls`는 `origin/dev`를 띄우고 dev의 시험 파일로 실행해도 똑같이 실패해, 이 브랜치와 상관없는 실패다.
   - `pytest tests/e2e/test_navigation.py tests/e2e/test_tabbar.py`에서 98개 통과, 1개 실패(위의 `repeated-segments`).
 - 기존 사용자의 첫 화면을 고친 뒤: 유닛 2378개 통과(`reading-progress.test.js`의 `bookListHref` 하나를 더했고, 고치기 전에는 함수가 없어 실패했다), 타입 검사 오류 없음. `test_navigation.py`의 시험을 새 규칙으로 고치고(`test_book_list_sends_the_last_read_book_without_a_record_to_its_last_read_place` 2) `test_reading_progress.py`에 기록이 있는 책의 시험 하나를 더했다. 고치기 전 코드에서는 마지막에 읽은 책의 경우 하나만 실패했다. `pytest tests/e2e/test_navigation.py tests/e2e/test_reading_progress.py tests/e2e/test_features.py tests/e2e/test_bookmark_folders.py`에서 133개 통과, 4개 실패(221초). 실패 넷은 위의 미리 있던 실패(`repeated-segments`, `test_features.py`의 둘, 가끔 실패하는 `test_folder_rename_keeps_a_longer_existing_name`)다.
+- 코드 리뷰를 고친 뒤: 유닛 2378개 통과, 타입 검사 오류 없음. `test_reading_progress.py`에 e2e 둘(`test_선택_모드에서는_키보드로도_읽던_위치_폴더를_펼치거나_접지_않는다`, `test_통독_축하는_열린_확인_창을_덮지_않고_닫힌_뒤에_뜬다`)을 더하고 `test_없는_절의_at은_장의_처음을_보인다`에 저장한 절을 보는 줄을 더했다. 셋 모두 고치기 전 코드에서 실패했다. `pytest tests/e2e/test_reading_progress.py tests/e2e/test_bookmark_select_delete.py tests/e2e/test_bookmark_folders.py tests/e2e/test_features.py`에서 76개 통과, 3개 실패(131초). 실패 셋은 위의 미리 있던 실패(`test_features.py`의 둘, 가끔 실패하는 `test_folder_rename_keeps_a_longer_existing_name`)다.
 - 실제 mp3로는 시험하지 않았다. 클라우드 작업 환경에는 오디오 서브모듈이 없어, 들은 구간은 오디오 객체를 흉내 낸 e2e로만 보았다(known-issues §105).
 
 ## 갱신한 문서
@@ -78,12 +84,12 @@ ADR-069(장마다 읽은 횟수와 통독, 책마다의 읽던 위치)를 구현
 - `docs/decisions/069-reading-progress.md`: 상태를 구현 완료로 바꾸고, 절마다 지금 동작을 적은 주제 문서를 가리켰다. §4에 읽은 기록이 없는 책이 마지막에 읽은 책일 때의 규칙을 더하고, 「검토한 대안」에 처음 구현과 앞의 장을 표시하는 기능을 남겼다.
 - `docs/decisions/024-book-list-tabs-and-header-nav.md`: §1의 「읽던 책만은 읽던 장으로」 첫머리에 ADR-069 §4가 대체했다고 적었다. 읽은 기록이 없는 책이 마지막에 읽은 책이면 그 규칙이 그대로다.
 - `docs/decisions/011-bookmark-sync.md`: 동기화 문서의 `reading` 칸(병합 규칙은 ADR-069 §6과 `topics/sync.md`를 가리키는 한 줄), 문서의 모르는 칸 보존.
-- `docs/topics/bookmark.md`: 장을 읽었는지 재는 일, 「읽던 위치」 폴더(선택 모드의 `aria-disabled`), 통독 축하, known-issues §103과 §104.
+- `docs/topics/bookmark.md`: 장을 읽었는지 재는 일, 「읽던 위치」 폴더(선택 모드의 `aria-disabled`와 키보드), 통독 축하(열린 창이 닫힌 뒤에 뜬다), known-issues §103과 §104.
 - `docs/topics/sync.md`: 읽기 기록의 동기화와 병합, 지문과 다시 그리기에 읽기 기록(키 차례와 상관없는 비교).
-- `docs/topics/routing.md`: 성서 목록의 책은 읽던 위치로 간다(`?at=`, 스크롤을 되살리는 장. `?resume=1`과 강조한 절도 같다), `?resume=1`은 그 장에서 저장한 절만 쓴다, 업데이트로 다시 연 성서 장의 스크롤, 읽은 기록이 없는 책이 마지막에 읽은 책일 때의 링크, ADR-024 §1 항목, known-issues §106.
+- `docs/topics/routing.md`: 성서 목록의 책은 읽던 위치로 간다(`?at=`, 스크롤을 되살리는 장. `?resume=1`과 강조한 절도 같다), `?resume=1`은 그 장에서 저장한 절만 쓴다, 업데이트로 다시 연 성서 장의 스크롤, 읽은 기록이 없는 책이 마지막에 읽은 책일 때의 링크, 없는 `?at=`의 절은 저장하지 않는다, known-issues §107과 §108, ADR-024 §1 항목, known-issues §106.
 - `docs/decisions/067-auto-update.md`: §4의 「성서 장은 수십 픽셀 다를 수 있다」를 지금 동작(저장한 스크롤 그대로)으로 고쳤다.
 - `docs/decisions/031-tab-history-restore.md`: 「PUSH와 POP」에 복원할 때는 뷰가 주소에 남은 절로 옮기지 않는다는 문장을 더했다.
 - `docs/topics/audio.md`: 끝까지 들은 장을 읽은 장으로 센다(구간을 지우는 때, 장을 떠나는 사이에 끝날 때, 머리말), known-issues §105(녹음 길이).
-- `docs/known-issues.md`: §103-§106 대장 줄.
+- `docs/known-issues.md`: §103-§108 대장 줄.
 - `docs/architecture.md`: 모듈 수와 모듈 표(`reading-progress.js`), 영속 데이터 표(`reading`, `bible-audio-heard`, `bible-reading-folder-expanded`), 부록 A의 ADR-069, 부록 B, `import`로 「불러오며」.
 - `tests/README.md`: 유닛과 e2e의 파일 수와 케이스 수, `reading-progress.test.js`, `test_reading_progress.py`, `test_audio.py`, `test_features.py` 줄.
