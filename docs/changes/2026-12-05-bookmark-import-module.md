@@ -1,4 +1,5 @@
 ---
+pr: 820
 date: 2026-12-05
 branch: refactor/bookmark-import-module
 title: "refactor: 북마크 가져오기의 검사와 계산을 대화상자 코드에서 떼어 내기"
