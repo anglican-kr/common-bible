@@ -529,7 +529,7 @@ function cheerIfDue() {
   window.driveSync?.scheduleUpload();
   // The notice reuses the confirm dialog, so it waits for any open dialog (a delete confirm, the save modal) to close:
   // opened over the confirm it would replace that dialog's text and OK action.
-  const open = () => openNoticeModal({ title: "통독을 축하합니다", message: cheerMessage(n) });
+  const open = () => openNoticeModal({ title: "완독을 축하합니다", message: cheerMessage(n) });
   if (window.appOverlay?.whenNoOverlayOpen) window.appOverlay.whenNoOverlayOpen(open);
   else open();
 }

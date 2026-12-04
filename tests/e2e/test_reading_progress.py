@@ -912,7 +912,7 @@ def test_통독_축하는_열린_확인_창을_덮지_않고_닫힌_뒤에_뜬�
         assert page.evaluate("() => window.__deleted") is True
         page.clock.run_for(100)
         assert dialog.is_visible()
-        assert dialog.get_by_role("heading").inner_text() == "통독을 축하합니다"
+        assert dialog.get_by_role("heading").inner_text() == "완독을 축하합니다"
     finally:
         ctx.close()
 
@@ -933,7 +933,7 @@ def test_마지막_장을_읽으면_축하가_한_번_뜬다(browser):
         assert not dialog.is_visible()
         page.clock.run_for(1_000)
         assert dialog.is_visible()
-        assert dialog.get_by_role("heading").inner_text() == "통독을 축하합니다"
+        assert dialog.get_by_role("heading").inner_text() == "완독을 축하합니다"
         assert dialog.inner_text().count("성서 73권을 모두 읽었습니다.") == 1
         buttons = dialog.get_by_role("button")
         assert buttons.count() == 1 and buttons.first.inner_text() == "확인"
