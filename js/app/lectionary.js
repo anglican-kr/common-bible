@@ -2751,11 +2751,12 @@ function scrollAfterDraw(fromTop) {
 
 /**
  * 예식문의 인쇄된 단락 하나(ADR-059 §5). 인쇄된 기호는 앞에 그대로 보이고 스크린 리더에는 숨기며, 대신 누구의 말인지를 읽힌다. 앞 단락과
- * 같은 사람이 잇는 연은 기호도 말하는 사람도 다시 적지 않는다. 행은 인쇄된 대로 나눈다.
+ * 같은 사람이 잇는 연은 기호도 말하는 사람도 다시 적지 않는다. 행은 인쇄된 대로 나눈다. 기도서가 앞에 빈 줄을 찍은 단락(`gap`)은 예식의
+ * 다음 부분이 시작하는 곳이라 앞 단락과 띄운다(`.rite-line--gap`, 사용자 결정 2026-12-04).
  * @param {Extract<RiteBlock, { kind: "line" }>} b
  */
 function buildRiteLine(b) {
-  const p = el("p", { className: b.continues ? "rite-line rite-line--continues" : "rite-line" });
+  const p = el("p", { className: b.continues ? "rite-line rite-line--continues" : b.gap ? "rite-line rite-line--gap" : "rite-line" });
   p.appendChild(el("span", { className: riteMarkClass(b.mark), "aria-hidden": "true" }, b.mark || ""));
   const text = el("span", { className: "rite-text" });
   // 화면에 없는 글이라 복사한 글에도 넣지 않는다(`.rite-role`의 `user-select: none`, 생략할 수 있는 절의 `lect-optional-sr`와 같다)
@@ -2937,7 +2938,7 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS) {
     } else if (b.kind === "reading") {
       addHeadRef(riteHeadRef(b.reading));
       const lead = (/** @type {OfficePiece} */ piece) => buildRiteLine({
-        kind: "line", role: "leader", mark: "○", lines: [riteAnnounce(b.announce || "", b.n, officeBookName(piece, chapters))], continues: false,
+        kind: "line", role: "leader", mark: "○", lines: [riteAnnounce(b.announce || "", b.n, officeBookName(piece, chapters))], continues: false, gap: false,
       });
       for (const node of buildOfficeReading(b.reading, chapters, { bare: true, lead, idTag: `rite${i}`, ...pickOf(b.reading) })) add(node);
     } else if (b.kind === "collect") {

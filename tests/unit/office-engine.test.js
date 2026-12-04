@@ -484,7 +484,7 @@ test("buildRite: 본문을 따로 읽는 송가에 송영이 없으면 인쇄된
   ] };
   const blocks = plain(ctx.buildRite(office, prayerOf(), ORDINARY));
   assert.deepStrictEqual(brief(blocks), ["# 시작송가", "## 은혜로운 빛이여", "⦿은혜로운 빛이여,", "해 저무는 이 때에,", "# 다른 송가", "## 후렴만 있는 송가", "⦿후렴", "<cant 5:all>"]);
-  assert.deepStrictEqual(blocks[3], { kind: "line", role: "people", mark: null, lines: ["해 저무는 이 때에,"], continues: true });
+  assert.deepStrictEqual(blocks[3], { kind: "line", role: "people", mark: null, lines: ["해 저무는 이 때에,"], continues: true, gap: false });
 });
 
 test("buildRite: 본문을 따로 읽는 송가의 인쇄된 절은 본문 앞이고, 본문은 송영 앞이다", () => {
@@ -741,4 +741,20 @@ test("buildFixedRite: 인쇄된 차례 그대로이고, 안내는 경어체, 고
   assert.ok(brief(blocks).includes("[잠시 묵상합니다.]"));
   assert.ok(brief(blocks).includes("[아래의 성서구절이나 다른 적절한 독서를 선택할 수 있습니다.]"));
   assert.deepStrictEqual(blocks.find((b) => b.kind === "line" && b.mark === "⦿" && b.lines[0] === "전능하신 하느님,").lines, ["전능하신 하느님,", "죄를 지었나이다."]);
+});
+
+test("예식문: 앞에 빈 줄이 인쇄된 단락(blank_before)은 gap이고, 나머지 단락은 아니다(사용자 결정 2026-12-04)", () => {
+  const gap = (it) => ({ ...it, blank_before: true });
+  const office = { ...COMPLINE, sections: [
+    { title: "죄의 고백", items: [leader("주님은 하늘과 땅을 지으셨으니,"), people("우리의 구원은 주님의 이름에 있나이다."),
+      gap(leader("하느님께 우리의 죄를 고백합시다.")), rubricItem("잠시 묵상한다."), people("전능하신 하느님,"), gap(leader("전능하신 하느님께서"))] },
+    { title: "시므온송가 Nunc dimittis", items: [{ type: "canticle", title: "시므온송가", ref: { bookId: "cant", chapter: 13 }, source: "루가 2:29-32",
+      body: [people("주여, 우리가 잠들 때에"), { type: "text", role: "people", lines: GLORIA.lines }, gap(people("주여, 우리가 잠들 때에"))] }] },
+  ] };
+  const lines = plain(ctx.buildFixedRite(office, {})).filter((b) => b.kind === "line");
+  assert.deepStrictEqual(lines.filter((b) => b.gap).map((b) => b.lines[0]), ["하느님께 우리의 죄를 고백합시다.", "전능하신 하느님께서", "주여, 우리가 잠들 때에"]);
+  assert.ok(lines.every((b) => typeof b.gap === "boolean"));
+  // 아침기도와 저녁기도의 조립(buildRite)도 같은 조각을 쓴다
+  const morning = { id: "morning", title: "아침기도", sections: [{ title: "마침기도", items: [people("아멘"), gap(leader("주님을 찬미합시다.")), people("하느님, 감사합니다.")] }] };
+  assert.deepStrictEqual(plain(ctx.buildRite(morning, prayerOf(), ORDINARY)).filter((b) => b.kind === "line").map((b) => b.gap), [false, true, false]);
 });

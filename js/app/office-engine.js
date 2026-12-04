@@ -321,7 +321,7 @@ function riteRubricText(it) {
 
 /**
  * 인쇄된 단락 하나. 안내는 이은 문단(`text`)으로, 기도와 시는 인쇄된 행(`lines`)으로 싣는다. 싣지 않는 안내는 빈 목록이다. `prose`면 행을
- * 이어 한 문단으로 싣는다(`RITE_PROSE_SECTIONS`).
+ * 이어 한 문단으로 싣는다(`RITE_PROSE_SECTIONS`). `gap`은 기도서가 앞에 빈 줄을 찍은 단락이다(데이터의 `blank_before`, 사용자 결정 2026-12-04).
  * @param {RiteLine} it @param {boolean} [prose] @returns {RiteBlock[]}
  */
 function riteLineBlocks(it, prose = false) {
@@ -330,7 +330,10 @@ function riteLineBlocks(it, prose = false) {
     return text === null ? [] : [{ kind: "rubric", text }];
   }
   const lines = it.lines || (it.text ? [it.text] : []);
-  return [{ kind: "line", role: it.role || null, mark: it.mark || null, lines: prose && lines.length > 1 ? [lines.join(" ")] : lines, continues: !!it.continues }];
+  return [{
+    kind: "line", role: it.role || null, mark: it.mark || null, lines: prose && lines.length > 1 ? [lines.join(" ")] : lines,
+    continues: !!it.continues, gap: !!it.blank_before,
+  }];
 }
 
 /**
