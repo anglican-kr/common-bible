@@ -446,7 +446,8 @@ export interface SyncStoreV2 {
   saveLastRead: (value: LastReadValue) => void;
   /** Merges two reading records without lowering any count; undefined when neither side has one. */
   mergeReading: (local: ReadingRecord | undefined, remote: ReadingRecord | undefined) => ReadingRecord | undefined;
-  sameReading: (a: SyncDoc, b: SyncDoc) => boolean;
+  /** Whether two docs hold the same reading record, whatever the key order (the book list compares bare records too). */
+  sameReading: (a: { reading?: unknown }, b: { reading?: unknown }) => boolean;
   loadReading: () => ReadingRecord;
   saveReading: (reading: ReadingRecord) => SaveOutcome;
   migrateLegacyIfNeeded: () => void;

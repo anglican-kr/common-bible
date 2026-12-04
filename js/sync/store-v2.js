@@ -804,7 +804,7 @@ function mergeReading(local, remote) {
   return out;
 }
 
-/** @param {SyncDoc} a @param {SyncDoc} b @returns {boolean} */
+/** @param {{ reading?: unknown }} a @param {{ reading?: unknown }} b @returns {boolean} */
 function sameReading(a, b) {
   // A record nested deeply enough (an import keeps unknown fields) overflows the walk. Unserializable counts as
   // different, so the caller uploads — the policy fingerprint() has with its "".

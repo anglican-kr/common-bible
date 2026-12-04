@@ -10,9 +10,10 @@ Covers:
   - 반쯤 읽고 떠나면 앞에서부터 읽은 요소의 수와 그 절을 저장하고, 다시 열면 그 앞부분은 다시 재지 않는다
   - 장을 떠나면 그 장의 시간은 더 쌓이지 않는다
   - 화면이 가려진 동안은 시간이 쌓이지 않는다
-  - 성서 목록의 책 링크는 읽던 장과 절로 간다(ADR-069 §4)
-  - 북마크 목록 맨 끝의 「읽던 위치」 폴더: 정렬과 상관없는 자리, 성서 차례와 완독 배지, 고칠 수 없음, 선택 모드,
-    기기에 남는 펼침(ADR-069 §5)
+  - 성서 목록의 책 링크는 읽던 장과 절로 간다(ADR-069 §4). 스크롤을 되살리는 장(뒤로 가기, 업데이트)은 `?at=`의 절로 옮기지
+    않고, 업데이트 뒤에는 이어읽기가 기억한 절을 남긴다. 같은 기록으로는 성서 목록을 다시 그리지 않는다
+  - 북마크 목록 맨 끝의 「읽던 위치」 폴더: 정렬과 상관없는 자리, 성서 차례와 완독 배지, 고칠 수 없음, 선택 모드(스크린 리더에도
+    비활성), 기기에 남는 펼침(ADR-069 §5)
 """
 
 import datetime
@@ -290,6 +291,39 @@ def test_성서_목록은_기록이_없으면_1장_있으면_읽던_자리로_�
         assert page.locator("#app .verse.highlight, #app .verse.verse-highlight").count() == 0
     finally:
         ctx.close()
+
+
+def test_같은_읽기_기록을_받으면_성서_목록을_다시_그리지_않는다(browser):
+    """동기화 병합이 같은 기록을 키 차례만 바꿔 저장하면 성서 목록을 다시 그리지 않는다. 기록이 바뀌면 다시 그려 책의 링크가 따른다
+    (ADR-069 §4)."""
+    ctx = _seed_reading(browser, {"counts": {"dev": {"gen": [1, 1, 0]}}, "partial": {"gen": {"3": {"r": 0, "n": 4, "v": 7}}}})
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector(".book-list")
+        page.evaluate("() => { document.querySelector('.book-list').dataset.drawn = 'first'; }")
+        page.evaluate("""() => window.syncStoreV2.saveReading(
+          { partial: { gen: { 3: { v: 7, n: 4, r: 0 } } }, counts: { dev: { gen: [1, 1, 0] } } })""")
+        assert page.evaluate("() => window.redrawIfSyncedSettingsChanged() === undefined")
+        assert page.get_attribute(".book-list", "data-drawn") == "first"
+
+        page.evaluate("() => window.syncStoreV2.saveReading({ counts: { dev: { gen: [1, 1, 1] } } })")
+        page.evaluate("() => window.redrawIfSyncedSettingsChanged()")
+        page.wait_for_function("() => document.querySelector(\".book-list a[data-book-id='gen']\").getAttribute('href') === '/gen/4'")
+    finally:
+        ctx.close()
+
+
+def test_장을_떠나며_저장한_읽던_자리로는_성서_목록을_다시_그리지_않는다(desktop_context):
+    """장을 읽다 저장을 기다리는 읽던 자리는 장을 떠날 때 저장된다. 그 자리는 이어서 그린 성서 목록에 이미 있으므로, 다음 병합에서
+    목록을 다시 그리지 않는다(ADR-069 §4)."""
+    page = desktop_context.new_page()
+    _open(page, "/gen/1")
+    page.clock.run_for(15_000)   # 첫 화면의 절을 다 읽었다. 읽던 자리는 0.5초 뒤에 저장된다
+    page.evaluate("() => navigate('/old_testament')")
+    page.wait_for_selector(".book-list")
+    assert "gen" in _reading(page).get("partial", {}), _reading(page)
+    assert page.evaluate("() => window.redrawIfSyncedSettingsChanged() === undefined")
 
 
 def test_없는_절의_at은_장의_처음을_보인다(desktop_context):

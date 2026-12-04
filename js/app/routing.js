@@ -515,9 +515,11 @@ function isFreshLaunch() {
 }
 
 // 지금 화면을 그릴 때 읽은 설정. 동기화로 받은 값이 화면을 바꾸는지 redrawIfSyncedSettingsChanged가 이 값과 견준다.
+// The reading record is kept as the object (loadReading parses a fresh copy) and compared with sameReading, which
+// ignores key order: a merge rebuilds the record's keys in its own order.
 const drawnSettings = () => ({
   altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder(), officeBody: loadOfficeBody(),
-  officeCanticles: loadOfficeCanticles(), reading: JSON.stringify(window.syncStoreV2?.loadReading() ?? {}),
+  officeCanticles: loadOfficeCanticles(), reading: window.syncStoreV2?.loadReading() ?? {},
 });
 let _drawnWith = drawnSettings();
 
@@ -540,7 +542,7 @@ function redrawIfSyncedSettingsChanged() {
     : (here.view === "search" && here.query !== "" && parishChanged)
       || ($app.querySelector(".book-list") !== null && (loadBookOrder() !== _drawnWith.bookOrder
         // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
-        || JSON.stringify(window.syncStoreV2?.loadReading() ?? {}) !== _drawnWith.reading));
+        || !(window.syncStoreV2?.sameReading({ reading: window.syncStoreV2.loadReading() }, _drawnWith) ?? true)));
   if (!changed) return undefined;
   // 캘린더 목록은 맨 위 줄을 스크롤이 멈출 때 주소에 남긴다. route()가 순번을 올리면 낡은 화면이라 남기지 못하므로 그 전에 알린다(ADR-038 §2).
   window.dispatchEvent(new Event("route:before-redraw"));
@@ -565,7 +567,6 @@ async function route(opts) {
   }
   const isInitialLoad = _isInitialLoad;
   _isInitialLoad = false;
-  _drawnWith = drawnSettings();
   // 이 route 를 시작한 누름의 자리(위 `_pendingFocusSpot`) — await 앞에서 꺼내 비운다.
   const focusSpot = _pendingFocusSpot;
   _pendingFocusSpot = null;
@@ -586,6 +587,9 @@ async function route(opts) {
   if (_scrollTrackCleanup) _scrollTrackCleanup();
   // 떠나는 장의 읽기 재기를 멈춘다. 그 장의 시간은 더 쌓이지 않는다(설계 reading-progress §5)
   stopReadingTracker();
+  // After the tracker's flush: a waiting partial it saves is part of the screen this route draws, not a change to
+  // redraw for at the next merge.
+  _drawnWith = drawnSettings();
   _placeHold?.abort();
   _placeHold = null;
   clearNode($resumeBannerSlot);
