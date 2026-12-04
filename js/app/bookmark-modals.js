@@ -254,10 +254,12 @@ function _buildFolderCombobox(folderOptions, selectedFolderId, opts = {}) {
     docHandler = (e) => {
       if (!(e.target instanceof Node && wrap.contains(e.target))) closeList();
     };
-    // Closed again before the timer ran → the handlers are null and there is nothing to add
-    // (adding a null listener was a no-op too).
+    // Escape closes the list from the moment it opens: added a tick later, an Escape in between reached the modal's
+    // Escape router and closed the whole dialog (2026-12-04, a test passed or failed by that timing).
+    document.addEventListener("keydown", keyHandler, true);
+    // The click that opened the list is still on its way to the document, so the outside-click handler waits a tick.
+    // Closed again before the timer ran → the handler is null and there is nothing to add.
     setTimeout(() => {
-      if (keyHandler) document.addEventListener("keydown", keyHandler, true);
       if (docHandler) document.addEventListener("click", docHandler, true);
     }, 0);
   }

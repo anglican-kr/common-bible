@@ -1654,8 +1654,11 @@ export type ReadingProgressFacade = {
   setPartial: (reading: ReadingRecord, bookId: string, chapter: number, n: number, v: number) => void;
   // 장 읽기 재기(설계 reading-progress §5). 앞의 다섯은 측정값만 받는 규칙이고, 뒤의 셋이 장 화면의 추적기다.
   isSeen: (top: number, bottom: number, viewTop: number, viewBottom: number) => boolean;
+  tickTime: (elapsedMs: number) => number;
   addSeenTime: (times: number[], seen: ReadonlyArray<boolean>, elapsedMs: number) => void;
-  readPrefix: (times: ReadonlyArray<number>, thresholdMs?: number) => number;
+  readPrefix: (times: ReadonlyArray<number>, needs?: number | ReadonlyArray<number>) => number;
+  seenNeeds: (boxes: ReadonlyArray<readonly [number, number]>, viewTop: number, viewBottom: number) => number[];
+  visitPrefix: (times: ReadonlyArray<number>, needs: ReadonlyArray<number>, shownMs: number) => number;
   initialTimes: (count: number, n: number) => number[];
   visibleBottom: (viewportHeight: number, uiTops: ReadonlyArray<number>) => number;
   startReadingTracker: (bookId: string, chapter: number) => void;
