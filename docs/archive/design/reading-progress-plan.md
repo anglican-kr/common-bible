@@ -8,7 +8,7 @@
 
 **기술:** Vanilla JS ES 모듈과 `window.*` 창구, JSDoc과 `npm run typecheck`, `node --test`의 vm 조각 시험(ADR-013), Playwright e2e(`page.clock`).
 
-**설계:** `docs/design/reading-progress.md`(이하 「설계」)와 `docs/decisions/069-reading-progress.md`(이하 ADR-069). 작업마다 둘을 함께 읽는다.
+**설계:** `docs/archive/design/reading-progress.md`(이하 「설계」)와 `docs/decisions/069-reading-progress.md`(이하 ADR-069). 작업마다 둘을 함께 읽는다.
 
 ## 전역 제약
 

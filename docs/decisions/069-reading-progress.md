@@ -2,7 +2,7 @@
 
 - 상태: 승인됨 — 구현 완료(2026-12-04). 화면을 잠그고 들은 장이 세어지는지는 실제 아이폰에서 아직 확인하지 않았다(known-issues §105). 설계 승인은 사용자 결정 2026-12-04
 - 관련: ADR-024 §1(성서 목록에서 책을 누르면 가는 곳. 이 ADR의 §4가 읽은 기록이 있는 책에서 「읽던 책만은 읽던 장으로」를 대체한다), ADR-010(북마크), ADR-011(동기화. §6이 동기화 문서에 칸을 더한다), ADR-031(탭 기억. 「마지막에 읽은 곳」은 그대로다), ADR-016(오디오), ADR-015(클라이언트 스토리지), ADR-065(화면 꺼짐 방지)
-- 구현 설계: `docs/design/reading-progress.md`
+- 구현 설계: `docs/archive/design/reading-progress.md`(구현 계획 `docs/archive/design/reading-progress-plan.md`)
 
 ## 요약
 
