@@ -1,4 +1,5 @@
 ---
+pr: 818
 date: 2026-12-05
 branch: docs/search-remaining-cleanup
 title: "docs: 검색 남은 일에서 새 색인을 기다리던 항목 정리"
