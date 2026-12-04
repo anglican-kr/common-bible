@@ -44,6 +44,16 @@ vm.runInContext(
 );
 const { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, SEEN_MS } = timingCtx.fns;
 
+const heardCtx = { Math, Number, Array, Object, Infinity };
+vm.createContext(heardCtx);
+vm.runInContext(
+  `${extractBlock("AUDIO_HEARD", SOURCE)}
+   this.fns = { unionRanges, recordHeard, heardEnough };`,
+  heardCtx,
+  { filename: "reading-progress.js" },
+);
+const { unionRanges, recordHeard, heardEnough } = heardCtx.fns;
+
 // vm values carry the sandbox realm's prototypes; normalize before deepStrictEqual.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -215,4 +225,31 @@ test("보이는 자리의 아래 끝은 화면 끝과 화면 아래쪽 절반에
   assert.equal(visibleBottom(800, [120]), 800);           // 화면 위쪽 절반의 것은 아래 UI가 아니다
   assert.equal(visibleBottom(800, [1200]), 800);          // 화면 밖(페이지 끝에 놓인 큰 화면의 오디오 바)
   assert.equal(visibleBottom(800, [NaN, 700]), 700);
+});
+
+test("들은 구간: 나눠 들은 구간과 겹친 구간을 합친다", () => {
+  assert.deepEqual(plain(unionRanges([[0, 120]], [[118, 300], [400, 500]])), [[0, 300], [400, 500]]);
+  assert.deepEqual(plain(unionRanges([[0, 10]], [[10, 20]])), [[0, 20]]);
+});
+
+test("들은 구간: 건너뛴 구간은 들은 것이 아니므로 90%에 모자란다", () => {
+  assert.equal(heardEnough({ d: 300, r: [[0, 100], [200, 300]] }), false);
+  assert.equal(heardEnough({ d: 300, r: [[0, 270]] }), true);
+  assert.equal(heardEnough(undefined), false);
+});
+
+test("들은 구간: 오디오 길이가 바뀐 장은 모은 구간을 버린다", () => {
+  const a = recordHeard({}, "gen-1", 300, [[0, 100]]);
+  assert.deepEqual(plain(recordHeard(a, "gen-1", 300.4, [[100, 150]])["gen-1"]), { d: 300.4, r: [[0, 150]] });
+  assert.deepEqual(plain(recordHeard(a, "gen-1", 312.5, [[200, 250]])["gen-1"]), { d: 312.5, r: [[200, 250]] });
+});
+
+test("들은 구간: 끝까지 듣지 않은 장은 최근 50장까지만 둔다", () => {
+  let s = {};
+  for (let i = 1; i <= 51; i++) s = recordHeard(s, `gen-${i}`, 100, [[0, 10]]);
+  const keys = Object.keys(s);
+  assert.equal(keys.length, 50);
+  assert.equal(keys[0], "gen-2");
+  s = recordHeard(s, "gen-2", 100, [[10, 20]]);
+  assert.equal(Object.keys(s).at(-1), "gen-2");
 });

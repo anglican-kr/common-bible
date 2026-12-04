@@ -21,7 +21,7 @@ import { getBooksCache } from "./data-fetch.js";
 
 const { _$, el, clearNode } = window.appHelpers;
 const {
-  loadAudioShow, loadAudioTime, saveAudioTime, clearAudioTime,
+  loadAudioShow, loadAudioTime, saveAudioTime, clearAudioTime, loadAudioHeard, saveAudioHeard,
   _maybeRequestPersist,
 } = window.appStorage;
 
@@ -183,7 +183,33 @@ async function audioErrorNotice(src, key, signal) {
 }
 // ── END AUDIO_ERROR_NOTICE ──
 
+/** The chapter the player was built for, and its heard ranges are saved under this (설계 reading-progress §5). */
+let _heardBookId = "";
+let _heardChapter = 0;
+
+/**
+ * Save the played ranges of the current audio into the heard store (`bible-audio-heard`).
+ * @returns {boolean} whether the saved entry is heard enough to count the chapter
+ */
+function _flushHeard() {
+  const audio = currentAudio;
+  const rp = window.readingProgress;
+  if (!audio || !rp || !_heardBookId || !Number.isFinite(audio.duration) || audio.duration <= 0) return false;
+  /** @type {Array<[number, number]>} */
+  const ranges = [];
+  for (let i = 0; i < audio.played.length; i++) ranges.push([audio.played.start(i), audio.played.end(i)]);
+  if (!ranges.length) return false;
+  const key = `${_heardBookId}-${_heardChapter}`;
+  const store = rp.recordHeard(loadAudioHeard(), key, audio.duration, ranges);
+  saveAudioHeard(store);
+  return rp.heardEnough(store[key]);
+}
+
+window.addEventListener("pagehide", _flushHeard);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") _flushHeard(); });
+
 function _teardownAudio() {
+  _flushHeard();
   if (_audioController) { _audioController.abort(); _audioController = null; }
   if (_audioSaveTimer !== null) { clearTimeout(_audioSaveTimer); _audioSaveTimer = null; }
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
@@ -206,6 +232,8 @@ function showAudioPlayer(bookId, chapter) {
 
   const audio = new Audio();
   currentAudio = audio;
+  _heardBookId = bookId;
+  _heardChapter = chapter;
 
   const savedTime = loadAudioTime(bookId, chapter);
   // Always preload metadata so total duration is visible before first play.
@@ -294,6 +322,7 @@ function showAudioPlayer(bookId, chapter) {
     playIcon.className = "audio-icon-play";
     playBtn.setAttribute("aria-label", "재생");
     announce("일시정지");
+    _flushHeard();
     // Save the position now, not only when the 1 s timer below fires: an update that reloads the page right after the
     // app is hidden (ADR-067 §2 does not wait for paused audio) would drop the timer and lose the place.
     if (audio.currentTime > 0 && !audio.ended) saveAudioTime(bookId, chapter, Math.floor(audio.currentTime));
@@ -326,6 +355,11 @@ function showAudioPlayer(bookId, chapter) {
 
   audio.addEventListener("ended", () => {
     clearAudioTime();
+    // Heard to the end counts the chapter; the entry is cleared either way so the next listen starts fresh (설계 §5)
+    if (_flushHeard()) window.readingProgress?.chapterHeard(bookId, chapter);
+    const heard = loadAudioHeard();
+    delete heard[`${bookId}-${chapter}`];
+    saveAudioHeard(heard);
   }, { signal });
 
   // Seeking

@@ -1400,6 +1400,8 @@ export interface AppStorage {
   saveAudioTime: (bookId: string, chapter: number, time: number) => void;
   loadAudioTime: (bookId: string, chapter: number) => number | null;
   clearAudioTime: () => void;
+  loadAudioHeard: () => HeardStore;
+  saveAudioHeard: (store: HeardStore) => void;
   // Cite/note visibility (ADR-022 §6 — 인용 · 주석 표시 설정)
   loadCiteShow: () => boolean;
   saveCiteShow: (on: boolean) => void;
@@ -1633,6 +1635,10 @@ export interface InstallObject {
 
 // ── Window augmentation ──────────────────────────────────────────────────────
 
+export type HeardRanges = Array<[number, number]>;
+/** Heard ranges of chapter audio keyed by `bookId-chapter`; `d` is the duration in seconds (localStorage `bible-audio-heard`). */
+export type HeardStore = Record<string, { d: number; r: HeardRanges }>;
+
 export type ReadingProgressFacade = {
   chapterCount: (reading: ReadingRecord, bookId: string, chapter: number) => number;
   bookRounds: (reading: ReadingRecord, book: BookEntry) => number;
@@ -1652,6 +1658,9 @@ export type ReadingProgressFacade = {
   stopReadingTracker: () => void;
   /** The chapter's audio was heard to the end: counts it unless this visit already did or another screen is tracked. */
   chapterHeard: (bookId: string, chapter: number) => boolean;
+  unionRanges: (a: HeardRanges, b: HeardRanges) => HeardRanges;
+  recordHeard: (store: HeardStore, key: string, duration: number, ranges: HeardRanges) => HeardStore;
+  heardEnough: (entry: { d: number; r: HeardRanges } | undefined) => boolean;
   cheerIfDue?: () => void;
 };
 

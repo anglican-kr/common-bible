@@ -252,6 +252,66 @@ function visibleBottom(viewportHeight, uiTops) {
 }
 // ── END READING_TIMING ──
 
+// ── BEGIN AUDIO_HEARD ──
+// Heard ranges of a chapter's audio (설계 §5 「오디오」). Pure functions; the audio player stores the result under
+// `bible-audio-heard`, which is not synced. A skipped part is not heard, so ranges are kept, not a single position.
+const HEARD_MAX_ENTRIES = 50;
+const HEARD_DURATION_TOLERANCE = 0.5; // seconds; a longer difference means the recording was replaced
+const HEARD_ENOUGH = 0.9;
+
+/**
+ * Merge two range lists: sorted, overlapping or touching ranges joined.
+ * @param {Array<[number, number]>} a @param {Array<[number, number]>} b
+ * @returns {Array<[number, number]>}
+ */
+function unionRanges(a, b) {
+  const all = [...a, ...b]
+    .filter((r) => Array.isArray(r) && Number.isFinite(r[0]) && Number.isFinite(r[1]) && r[1] > r[0])
+    .map((r) => /** @type {[number, number]} */ ([r[0], r[1]]))
+    .sort((x, y) => x[0] - y[0]);
+  /** @type {Array<[number, number]>} */
+  const out = [];
+  for (const r of all) {
+    const last = out[out.length - 1];
+    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+    else out.push(r);
+  }
+  return out;
+}
+
+/**
+ * Add heard ranges to a chapter's entry. A different duration (beyond 0.5 s) drops the old ranges. The key moves to
+ * the end and the oldest keys beyond 50 are removed. Returns a new store.
+ * @param {Record<string, { d: number; r: Array<[number, number]> }>} store
+ * @param {string} key @param {number} duration @param {Array<[number, number]>} ranges
+ * @returns {Record<string, { d: number; r: Array<[number, number]> }>}
+ */
+function recordHeard(store, key, duration, ranges) {
+  const old = store[key];
+  const same = old && Number.isFinite(old.d) && Math.abs(old.d - duration) <= HEARD_DURATION_TOLERANCE;
+  const merged = unionRanges(same && Array.isArray(old.r) ? old.r : [], ranges);
+  /** @type {Record<string, { d: number; r: Array<[number, number]> }>} */
+  const next = {};
+  for (const k of Object.keys(store)) if (k !== key) next[k] = store[k];
+  next[key] = { d: duration, r: merged };
+  const keys = Object.keys(next);
+  for (const k of keys.slice(0, Math.max(0, keys.length - HEARD_MAX_ENTRIES))) delete next[k];
+  return next;
+}
+
+/**
+ * Whether the merged heard length is at least 90% of the duration.
+ * @param {{ d: number; r: Array<[number, number]> } | undefined} entry
+ * @returns {boolean}
+ */
+function heardEnough(entry) {
+  if (!entry || !Number.isFinite(entry.d) || entry.d <= 0 || !Array.isArray(entry.r)) return false;
+  let total = 0;
+  for (const r of unionRanges(entry.r, [])) total += r[1] - r[0];
+  return total >= entry.d * HEARD_ENOUGH;
+}
+// ── END AUDIO_HEARD ──
+
 // ── Chapter tracker (DOM) ──
 // Started by routing.js after a chapter of the 73 books is drawn, stopped at the start of every route() (설계 §5).
 // One 1 s interval measures; nothing runs on scroll, so reading never stutters (설계 §1).
@@ -359,6 +419,11 @@ function countVisit(t) {
   addChapterRead(reading, store.getDeviceId(), t.bookId, t.chapter);
   store.saveReading(reading);
   window.driveSync?.scheduleUpload();
+  // A chapter counted by screen needs no heard ranges any more (설계 §5)
+  const { loadAudioHeard, saveAudioHeard } = window.appStorage;
+  const heard = loadAudioHeard();
+  const hk = `${t.bookId}-${t.chapter}`;
+  if (hk in heard) { delete heard[hk]; saveAudioHeard(heard); }
   // 통독 축하는 장의 횟수를 더한 뒤에 본다(설계 §6)
   window.readingProgress?.cheerIfDue?.();
 }
@@ -420,9 +485,11 @@ function chapterHeard(bookId, chapter) {
 window.readingProgress = {
   chapterCount, bookRounds, readThroughs, readingPlace, readingHref, addChapterRead, setPartial,
   isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker, chapterHeard,
+  unionRanges, recordHeard, heardEnough,
 };
 
 export {
   chapterCount, bookRounds, readThroughs, readingPlace, readingHref, addChapterRead, setPartial,
   isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker, chapterHeard,
+  unionRanges, recordHeard, heardEnough,
 };

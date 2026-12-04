@@ -44,6 +44,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const CITE_SHOW_KEY = "bible-cite-show"; // "1"/"0" (saveCiteShow) or "true"/"false" (sync applyToLegacyKeys); default ON when unset
   const AUDIO_SHOW_KEY = "bible-audio-show"; // "1"/"0" or "true"/"false" via sync; default ON when unset
   const AUDIO_POS_KEY = "bible-audio-pos";
+  const AUDIO_HEARD_KEY = "bible-audio-heard"; // heard ranges per chapter; not synced (설계 reading-progress §5)
   const BOOKMARK_KEY = "bible-bookmarks";
   const INSTALL_NUDGE_KEY = "bible-install-nudge";
   const SEARCH_HISTORY_KEY = "bible-search-history";
@@ -150,6 +151,20 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
 
   function clearAudioTime() {
     try { localStorage.removeItem(AUDIO_POS_KEY); } catch (_) {}
+  }
+
+  /** @returns {import("../types.js").HeardStore} */
+  function loadAudioHeard() {
+    try {
+      const v = JSON.parse(localStorage.getItem(AUDIO_HEARD_KEY) || "null");
+      if (v && typeof v === "object" && !Array.isArray(v)) return v;
+    } catch (_) {}
+    return {};
+  }
+
+  /** @param {import("../types.js").HeardStore} store */
+  function saveAudioHeard(store) {
+    try { localStorage.setItem(AUDIO_HEARD_KEY, JSON.stringify(store)); } catch (_) {}
   }
 
   // ── BEGIN SEARCH HISTORY HELPERS ──
@@ -787,7 +802,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   return {
     FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, SEARCH_HISTORY_MAX, START_PAGES, OFFICE_BODIES,
     saveReadingPosition, loadReadingPosition, clearReadingPosition,
-    saveAudioTime, loadAudioTime, clearAudioTime,
+    saveAudioTime, loadAudioTime, clearAudioTime, loadAudioHeard, saveAudioHeard,
     normalizeSearchQuery, loadSearchHistory, loadSearchHistoryEntries, saveSearchHistory,
     pushSearchHistory, removeSearchHistory, clearSearchHistory,
     loadStartupBehavior, saveStartupBehavior,
