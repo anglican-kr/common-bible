@@ -737,3 +737,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 ## 110. 주석 툴팁을 연 채 장절 칩을 누르면 툴팁이 독서 시트와 함께 남는다 (2026-12-05)
 
 - §110 → [topics/bible-text.md](topics/bible-text.md)
+
+---
+
+## 112. 작은 화면 캘린더 목록에서 Tab으로 내려간 줄의 아래쪽이 탭 바에 가린다 (2026-12-05)
+
+- §112 → [topics/liturgical.md](topics/liturgical.md)
