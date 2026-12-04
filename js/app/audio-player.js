@@ -186,6 +186,8 @@ async function audioErrorNotice(src, key, signal) {
 /** The chapter the player was built for, and its heard ranges are saved under this (설계 reading-progress §5). */
 let _heardBookId = "";
 let _heardChapter = 0;
+/** Set once the chapter was counted or the audio ended: `audio.played` stays cumulative, so a later flush would bring back the cleared entry. */
+let _heardDone = false;
 
 /**
  * Save the played ranges of the current audio into the heard store (`bible-audio-heard`).
@@ -194,7 +196,7 @@ let _heardChapter = 0;
 function _flushHeard() {
   const audio = currentAudio;
   const rp = window.readingProgress;
-  if (!audio || !rp || !_heardBookId || !Number.isFinite(audio.duration) || audio.duration <= 0) return false;
+  if (!audio || !rp || _heardDone || !_heardBookId || !Number.isFinite(audio.duration) || audio.duration <= 0) return false;
   /** @type {Array<[number, number]>} */
   const ranges = [];
   for (let i = 0; i < audio.played.length; i++) ranges.push([audio.played.start(i), audio.played.end(i)]);
@@ -205,6 +207,11 @@ function _flushHeard() {
   return rp.heardEnough(store[key]);
 }
 
+// The chapter was counted by screen (reading-progress.js clears its entry): stop recording this audio element.
+window.addEventListener("reading-counted", (e) => {
+  const d = /** @type {CustomEvent} */ (e).detail;
+  if (d && d.bookId === _heardBookId && d.chapter === _heardChapter) _heardDone = true;
+});
 window.addEventListener("pagehide", _flushHeard);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") _flushHeard(); });
 
@@ -234,6 +241,7 @@ function showAudioPlayer(bookId, chapter) {
   currentAudio = audio;
   _heardBookId = bookId;
   _heardChapter = chapter;
+  _heardDone = false;
 
   const savedTime = loadAudioTime(bookId, chapter);
   // Always preload metadata so total duration is visible before first play.
@@ -356,7 +364,9 @@ function showAudioPlayer(bookId, chapter) {
   audio.addEventListener("ended", () => {
     clearAudioTime();
     // Heard to the end counts the chapter; the entry is cleared either way so the next listen starts fresh (설계 §5)
-    if (_flushHeard()) window.readingProgress?.chapterHeard(bookId, chapter);
+    const enough = _flushHeard();
+    _heardDone = true;
+    if (enough) window.readingProgress?.chapterHeard(bookId, chapter);
     const heard = loadAudioHeard();
     delete heard[`${bookId}-${chapter}`];
     saveAudioHeard(heard);

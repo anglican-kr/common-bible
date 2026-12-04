@@ -424,6 +424,8 @@ function countVisit(t) {
   const heard = loadAudioHeard();
   const hk = `${t.bookId}-${t.chapter}`;
   if (hk in heard) { delete heard[hk]; saveAudioHeard(heard); }
+  // The player holding this chapter must stop recording too, or its next flush brings the entry back
+  window.dispatchEvent(new CustomEvent("reading-counted", { detail: { bookId: t.bookId, chapter: t.chapter } }));
   // 통독 축하는 장의 횟수를 더한 뒤에 본다(설계 §6)
   window.readingProgress?.cheerIfDue?.();
 }

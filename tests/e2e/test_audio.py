@@ -409,3 +409,42 @@ def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_s
     b = page.evaluate(_BAR_BOXES)
     assert b[".audio-player"]["over"] <= 1 and b[".audio-progress"]["right"] <= b["#audio-bar"]["right"], b
     ctx.close()
+
+
+# ── 들은 구간(ADR-069 §1, 설계 reading-progress §5 「오디오」) ──
+# 오디오 파일 없이 시험하려고 `Audio`를 감싸 만든 요소를 잡아 두고, `played`와 `duration`을 고정한다.
+_STUB_AUDIO = """
+(() => {
+  const RealAudio = window.Audio;
+  window.Audio = function () {
+    const a = new RealAudio();
+    Object.defineProperty(a, 'src', { set: () => {}, get: () => '' }); // no mp3 is fetched, so no error event
+    Object.defineProperty(a, 'duration', { get: () => 100 });
+    Object.defineProperty(a, 'played', { get: () => ({ length: 1, start: () => 0, end: () => 100 }) });
+    window.__audio = a;
+    return a;
+  };
+})();
+"""
+
+
+def _heard(page):
+    return page.evaluate("() => JSON.parse(localStorage.getItem('bible-audio-heard') || '{}')")
+
+
+def test_가려지면_들은_구간을_저장한다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    assert _heard(page) == {"gen-1": {"d": 100, "r": [[0, 100]]}}
+    ctx.close()
+
+
+def test_끝까지_들은_뒤에는_가려져도_들은_구간이_되살아나지_않는다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    assert _heard(page) == {}
+    page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    page.evaluate("() => navigate('/')")
+    page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === true")
+    assert _heard(page) == {}, "ended 뒤의 비우기가 pagehide나 장을 떠날 때의 저장으로 되돌아왔다"
+    ctx.close()
