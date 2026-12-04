@@ -282,7 +282,7 @@ HIG의 절제된 깊이 표현이다. 라이트 기준 값이며, **다크에서
 |---|---|---|
 | `--shadow-1` (=`--shadow`) | `0 1px 3px /.08` | 기본 카드, 토글 노브, 오디오 재생 버튼(기본 상태) |
 | `--shadow-2` | `0 4px 12px /.12` | 팝오버, 당겨 새로고침, 업데이트 토스트, 호버 때 버튼이 떠오르는 효과 |
-| `--shadow-3` | `0 4px 16px /.12` | 주석 툴팁, 코치마크, 드래그 고스트, **헤더 스크롤 그림자**(ADR-025) |
+| `--shadow-3` | `0 4px 16px /.12` | 주석 툴팁, 코치마크, 드래그 고스트, **헤더 스크롤 그림자**(ADR-025), 작은 화면의 장 고르기 판(ADR-062 §6) |
 | `--shadow-sheet` | `0 -4px 24px /.18` | 바텀 시트(위로 뜨는 그림자. 작은 화면의 인용 시트, 북마크 드로어, 검색 책 범위 선택기) |
 | `--shadow-drawer` | `-4px 0 24px /.15` | **큰 화면의 사이드 패널**(같은 세 표면이 큰 화면(ADR-050 §2)에서 우측 패널로 바뀐다). 우측 고정 패널이라 그림자가 왼쪽으로 향한다. 다섯 단계에 없는 **수평 오프셋** 축이다 |
 | `--shadow-4` | `0 12px 32px /.25` | 모달 다이얼로그 |
@@ -320,8 +320,8 @@ HIG의 절제된 깊이 표현이다. 라이트 기준 값이며, **다크에서
 | 2차 버튼 | `.bm-btn-secondary` | `1px --border`, `--text-secondary` | — |
 | 아이콘 버튼 | `.title-back-btn`, `.title-bookmark-btn`, `.title-view-btn`, `.settings-btn` | 투명, `--accent`, **≥44px 탭 영역** | ADR-024 |
 | 구분 탭 | `#division-tabs-slot`, `.top-tabs`, `.top-tab`, `.book-filter-tabs`, `.book-filter-tab` | 성서 목록의 구분 탭과 검색의 책 선택 시트의 탭은 아래 「전례독서 탭 줄」과 같은 모양이다(사용자 결정 2026-12-02). 성서 목록의 탭은 상단 바의 맨 아래 줄(`#division-tabs-slot`)이고 주소를 바꾸는 링크다. 큰 화면의 이어 읽기 배너는 헤더와 탭 줄 사이에 있다. 시트의 탭은 시트 머리 아래의 줄이고, 시트 안에서 책을 바꿔 보이는 단추다(`role="tab"`). 고른 책이 있는 시트의 탭은 이름 뒤에 권수를 `--accent`로 보인다 | ADR-024, ADR-033, ADR-060 |
-| 장 고르기 판 | `.chapter-popover`, `.popover-grid`, `.popover-item` | 작은 화면은 상단 바 아래로 내려오는 화면 폭의 판(`.drop-panel`), 큰 화면은 `--radius-lg` 팝오버. 격자 카드 | ADR-024, ADR-062 §6 |
-| 내려오는 판 | `.drop-panel`, `.drop-backing`, `.drop-closing`, `html.drop-push` | 작은 화면의 달력과 장 고르기 판이 함께 쓴다. 상단 바 아래에서 펼쳐지고 화면을 밀어 낸다(`drop-panel.js`) | ADR-058 §3, ADR-062 §6 |
+| 장 고르기 판 | `.chapter-popover`, `.popover-grid`, `.popover-item` | 작은 화면은 상단 바 아래로 내려오는 화면 폭의 판(`.drop-panel`)이고 아래 끝에 양 끝까지 이어지는 선과 아래로만 보이는 `--shadow-3`가 있다. 큰 화면은 `--radius-lg` 팝오버. 격자 카드 | ADR-024, ADR-062 §6 |
+| 내려오는 판 | `.drop-panel`, `.drop-backing`, `.drop-closing`, `html.drop-push` | 작은 화면의 달력과 장 고르기 판이 함께 쓴다. 상단 바 아래에서 펼쳐지고 화면을 밀어 낸다(`drop-panel.js`). 아래 끝의 선은 양 끝이 투명해지고 그림자는 없다(장 고르기 판만 다르다) | ADR-058 §3, ADR-062 §6 |
 | 바텀 시트 / 사이드 패널 | `#cite-sheet`, `#bookmark-drawer`, `.book-filter-sheet`, `.sheet-close` | 작은 화면: 하단 시트(상단 `--radius-xl`, `--shadow-sheet`, 핸들, 높이 드래그 리사이즈, 안전 영역). 놓은 높이가 화면의 30%보다 낮으면 30%로 돌아오고 20%보다 낮으면 닫힌다. 책 선택 시트만 칩 두 줄과 「적용」 단추가 보이는 높이로 돌아온다(ADR-033). 큰 화면: 우측 패널(`--shadow-drawer`, 마우스를 쓰면 좌측 가장자리 폭 리사이즈). 머리의 오른쪽 끝에 「닫기」 글자 단추(`.sheet-close`)를 둔다(「시트 vs 모달」) | ADR-022·032 |
 | 모달 | install/disconnect/bookmark 다이얼로그 | 중앙 정렬, `--radius-modal`, `--shadow-4`, scrim `rgba(0,0,0,.45)`. 연결 해제와 북마크 대화상자(이동 제외)의 높이는 보이는 화면에서 위아래 16px(안전 영역이 더 크면 안전 영역)을 뺀 데까지이고, 넘치는 내용은 안에서 스크롤한다(known-issues §94) | ADR-008 |
 | 툴팁(주석) | `.note-tooltip`, `.note-anchor`(※) | 클릭 트리거, footnote 패턴 | ADR-022·027 |

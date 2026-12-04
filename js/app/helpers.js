@@ -1015,23 +1015,24 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
-   * 버전 줄의 글과 링크. 「공동번역성서 2.2.11-f3da15e · 데이터 2026.11.29-c03e052」처럼 제품 버전과 앱 해시, 데이터 버전과
-   * 데이터 해시를 잇고, 없는 것은 뺀다(데이터 버전이 없는 데이터 빌드는 「데이터 c03e052」). 링크는 `releaseUrl`이다(dev 호스트에서
-   * 앱 해시가 있으면 그 빌드의 pre-release, 아니면 그 버전의 Release). 짧은 해시의 형식(16진수 7-40자)이나 날짜의 형식(YYYY.MM.DD)이 아닌 값은
-   * 없는 것으로 본다.
+   * 버전 줄의 글과 링크. 설정 화면은 `lines`를 한 줄씩 보인다(사용자 결정 2026-12-05): 「공동번역성서 2.2.11-f3da15e」(제품 버전과 앱
+   * 해시) 아래에 「데이터 2026.11.29-c03e052」(데이터 버전과 데이터 해시). 없는 것은 빼고(데이터 버전이 없는 데이터 빌드는
+   * 「데이터 c03e052」), 데이터 해시가 없으면 한 줄이다. `label`은 그 줄들을 「 · 」로 이은 한 줄이다(화면 진단 정보의 첫 줄). 링크는
+   * `releaseUrl`이다(dev 호스트에서 앱 해시가 있으면 그 빌드의 pre-release, 아니면 그 버전의 Release). 짧은 해시의 형식(16진수
+   * 7-40자)이나 날짜의 형식(YYYY.MM.DD)이 아닌 값은 없는 것으로 본다.
    * @param {string | null | undefined} version
    * @param {{ app: string, data: string, dataVersion?: string } | null | undefined} build
    * @param {string} hostname
-   * @returns {{ label: string, href: string }}
+   * @returns {{ label: string, lines: string[], href: string }}
    */
   function versionFooter(version, build, hostname) {
-    if (!version) return { label: "공동번역성서", href: `${REPO_URL}/releases` };
+    if (!version) return { label: "공동번역성서", lines: ["공동번역성서"], href: `${REPO_URL}/releases` };
     const app = build && COMMIT_RE.test(build.app) ? build.app : "";
     const data = build && COMMIT_RE.test(build.data) ? build.data : "";
     const dataVersion = data && build && DATA_VERSION_RE.test(build.dataVersion ?? "") ? build.dataVersion : "";
-    const label = `공동번역성서 ${version}` + (app ? `-${app}` : "")
-      + (data ? ` · 데이터 ${dataVersion ? `${dataVersion}-` : ""}${data}` : "");
-    return { label, href: releaseUrl(version, app, hostname) };
+    const lines = [`공동번역성서 ${version}` + (app ? `-${app}` : "")];
+    if (data) lines.push(`데이터 ${dataVersion ? `${dataVersion}-` : ""}${data}`);
+    return { label: lines.join(" · "), lines, href: releaseUrl(version, app, hostname) };
   }
 
   return {

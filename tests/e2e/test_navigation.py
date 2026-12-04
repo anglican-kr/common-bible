@@ -779,6 +779,64 @@ def test_chapter_picker_drops_below_bar_on_phone(browser):
         ctx.close()
 
 
+_PANEL_EDGE = """() => { const p = document.querySelector('.chapter-popover'); const cs = getComputedStyle(p); const line = getComputedStyle(p, '::after');
+    const probe = document.body.appendChild(document.createElement('div'));
+    probe.style.cssText = 'box-shadow: var(--shadow-3); background: var(--border)';
+    const want = { shadow: getComputedStyle(probe).boxShadow, border: getComputedStyle(probe).backgroundColor };
+    probe.remove();
+    return { shadow: cs.boxShadow, clip: cs.clipPath, lineImage: line.backgroundImage, lineColor: line.backgroundColor, lineHeight: line.height,
+             lineWidth: parseFloat(line.width), width: p.getBoundingClientRect().width, want }; }"""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_chapter_picker_on_phone_has_a_shadow_below_and_a_line_to_both_ends(browser, theme):
+    """작은 화면의 장 고르기 판은 아래 선이 양 끝까지 한 색으로 이어지고, 판 아래에 스크롤한 상단 바와 같은 그림자가 있다(사용자 결정
+    2026-12-05). 그림자는 아래로만 보이게 잘라 상단 바에 드리우지 않고, 펼치고 접는 움직임도 그만큼 아래까지 보인다. 캘린더의 달력은
+    그대로다(test_calendar_view.py가 본다)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, is_mobile=True, has_touch=True)
+    ctx.add_init_script(f"localStorage.setItem('bible-theme', '{theme}');")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/gen/1")
+        page.wait_for_selector("article.chapter-text .verse")
+        assert page.evaluate("() => document.documentElement.dataset.theme") == theme
+        page.locator(".title-picker-btn").click()
+        page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
+        # 펼치는 움직임의 끝과 접는 움직임의 처음이 판 아래 그림자의 자리를 남긴다(값은 판의 --drop-shadow-room)
+        moving = page.evaluate("""() => { const p = document.querySelector('.chapter-popover');
+            const a = p.getAnimations().find((x) => x.animationName === 'drop-panel-in-down');
+            return a ? a.effect.getKeyframes().map((k) => k.clipPath) : null; }""")
+        assert moving == ["inset(0px 0px 100%)", "inset(0px 0px -32px)"], moving
+        page.wait_for_function("() => !document.querySelector('.chapter-popover').getAnimations().length", timeout=2_000)
+        edge = page.evaluate(_PANEL_EDGE)
+        assert edge["shadow"] == edge["want"]["shadow"] != "none", edge
+        assert edge["clip"] == "inset(0px 0px -32px)", edge                       # 위와 양옆은 판의 상자에서 자르고 아래로만 남긴다
+        assert edge["lineImage"] == "none" and edge["lineColor"] == edge["want"]["border"], edge
+        assert edge["lineHeight"] == "1px" and edge["lineWidth"] == edge["width"], edge
+        # 그림자가 판의 아래 끝 밖으로 그려질 만큼 자리가 남는다(세로 옮김 + 번짐)
+        reach = page.evaluate("""() => { const m = getComputedStyle(document.querySelector('.chapter-popover')).boxShadow.match(/(-?[\\d.]+)px (-?[\\d.]+)px (-?[\\d.]+)px (-?[\\d.]+)px/);
+            return Number(m[2]) + Number(m[3]) + Number(m[4]); }""")
+        assert 0 < reach <= 32, reach
+    finally:
+        ctx.close()
+
+
+def test_chapter_popover_on_a_large_screen_keeps_its_own_shadow(browser):
+    """큰 화면의 장 고르기 팝오버는 그대로다. 네 변에 테두리와 팝오버의 그림자가 있고, 자르지 않는다."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/gen/1")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.locator(".title-picker-btn").click()
+        page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
+        edge = page.evaluate(_PANEL_EDGE)
+        assert edge["clip"] == "none" and edge["shadow"] not in ("none", edge["want"]["shadow"]), edge
+        assert page.evaluate("() => getComputedStyle(document.querySelector('.chapter-popover'), '::after').content") == "none"
+    finally:
+        ctx.close()
+
+
 @pytest.mark.parametrize("viewport", [MOBILE_VIEWPORT, {"width": 320, "height": 568}], ids=["390", "320"])
 def test_chapter_picker_follows_the_top_bar_when_only_the_bar_changes(browser, viewport):
     """작은 화면의 장 고르기 판이 열린 채 창 크기는 그대로이고 상단 바의 높이만 바뀌어도(다른 기기에서 받은 글자 크기, 상태 표시줄의 높이) 판은
