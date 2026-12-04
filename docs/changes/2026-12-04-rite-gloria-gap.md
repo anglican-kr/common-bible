@@ -2,6 +2,7 @@
 date: 2026-12-04
 branch: fix/rite-gloria-gap
 title: "fix: 예식문의 끝 송영 앞을 늘 띄우기"
+pr: 808
 ---
 
 ## 요약
