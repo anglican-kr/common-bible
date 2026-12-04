@@ -27,7 +27,7 @@ pr: 805
 - 유닛 `node --test tests/unit/*.test.js` 전체 통과, 타입 검사 `npm run typecheck` 통과. 새 시험은 둘이다. `office-engine.test.js`는 합성한 예식문에서 `blank_before`가 `gap`이 되는지(밤기도와 아침기도의 조립 둘 다), `office-engine.data.test.js`는 실데이터에서 `gap`인 단락이 늘 단락 바로 뒤에 오는지(밤기도의 96가지 조합, 2026년 아침기도와 저녁기도)와 고백하자는 말이 `gap`인지 본다. 뒤의 것은 새 데이터를 담은 서브모듈로 돌렸다.
 - 데이터 저장소 `pytest tests/` 3812건 통과. 파서 보고서의 오류와 경고는 0이다.
 - e2e `test_office_compline.py`, `test_office_rite.py` 62건 가운데 61건 통과. `test_office_compline.py::test_narrow_row_opened_from_the_address_shows_the_tab_without_moving` 한 건은 이 변경을 빼고 돌려도 세 번 모두 같이 실패했다. 좁은 화면 탭 줄의 가로 위치를 보는 시험이고 이 컨테이너의 글꼴에서 탭 줄 폭이 달라서다. `test_a11y_axe.py`는 axe 모듈이 없어 건너뛰었다. 여백만 바꾸므로 역할과 대비는 그대로다.
-- 폭 393px에서 아침기도, 저녁기도, 밤기도를 열어 띄운 자리를 모두 쟀다(2026-12-04, 12-06). 열세 곳 모두 앞 단락과 27px이고 그 밖의 단락 사이는 그대로다. 화면을 찍어 0.9em과 1.5em을 견주었다.
+- 폭 393px에서 2026-12-04와 12-06의 아침기도, 저녁기도, 밤기도를 열어 띄운 자리를 모두 쟀다. 열세 곳 모두 앞 단락과 27px이고 그 밖의 단락 사이는 그대로다. 화면을 찍어 0.9em과 1.5em을 견주었다.
 - 실제 아이폰과 WebKit에서는 보지 못했다.
 
 ## 갱신한 문서

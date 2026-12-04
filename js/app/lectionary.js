@@ -2756,7 +2756,7 @@ function scrollAfterDraw(fromTop) {
  * @param {Extract<RiteBlock, { kind: "line" }>} b
  */
 function buildRiteLine(b) {
-  const p = el("p", { className: b.continues ? "rite-line rite-line--continues" : b.gap ? "rite-line rite-line--gap" : "rite-line" });
+  const p = el("p", { className: ["rite-line", b.continues ? "rite-line--continues" : "", b.gap ? "rite-line--gap" : ""].filter(Boolean).join(" ") });
   p.appendChild(el("span", { className: riteMarkClass(b.mark), "aria-hidden": "true" }, b.mark || ""));
   const text = el("span", { className: "rite-text" });
   // 화면에 없는 글이라 복사한 글에도 넣지 않는다(`.rite-role`의 `user-select: none`, 생략할 수 있는 절의 `lect-optional-sr`와 같다)
