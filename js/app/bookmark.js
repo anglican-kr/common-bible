@@ -43,8 +43,9 @@ import {
   openConfirmModal,
   openNewFolderModal, openSaveModal,
   openImportFilePicker, openMoveModal,
-  FOLDER_NAME_MAX,
 } from "./bookmark-modals.js";
+// The folder-name limit is the import's too, so it lives with the import's checks (bookmark-import.js).
+import { FOLDER_NAME_MAX } from "./bookmark-import.js";
 
 // Gesture engine (drag-to-reorder + swipe-to-reveal) split out to
 // bookmark-gestures.js (ADR-034 후속). It owns the pointer handler + swipe
@@ -383,8 +384,8 @@ $headerBookmarks?.addEventListener("click", () => {
 
 // ── Export / Import bookmarks (Phase 2a) ──
 // exportBookmarks (plain JSON download) moved to bookmark-menu.js (ADR-034 후속) —
-// imported above for the #bm-export-btn listener below. Import flow + IMPORT_EXPORT
-// pure helpers live in bookmark-modals.js (PR5d); 가져오기 calls openImportFilePicker.
+// imported above for the #bm-export-btn listener below. The import's screen lives in bookmark-modals.js (PR5d), its
+// checks and sums in bookmark-import.js (2026-12-05); 가져오기 calls openImportFilePicker.
 
 // ── Drawer toolbar event handlers ──
 

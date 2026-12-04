@@ -2559,6 +2559,7 @@ def test_list_icon_drops_the_month_calendar_and_pushes_the_list_below_it(mobile_
                  modal: document.querySelector('.cal-picker').getAttribute('aria-modal'),
                  radius: getComputedStyle(document.querySelector('.cal-picker')).borderBottomLeftRadius,
                  shadow: getComputedStyle(document.querySelector('.cal-picker')).boxShadow,
+                 backingShadow: getComputedStyle(document.querySelector('.drop-backing')).boxShadow,
                  line: getComputedStyle(document.querySelector('.cal-picker'), '::after').height,
                  lineImage: getComputedStyle(document.querySelector('.cal-picker'), '::after').backgroundImage }; }""")
     assert abs(place["panel"]) <= 1 and abs(place["left"]) <= 1 and abs(place["right"]) <= 1, place   # 상단 바를 덮지 않는다
@@ -2566,6 +2567,7 @@ def test_list_icon_drops_the_month_calendar_and_pushes_the_list_below_it(mobile_
     assert abs(page.evaluate(SCREEN_UNDER_DIVIDER)) < 0.01   # 목록의 위 끝이 달력 맨 아래 구분선 밑에 들어간다
     assert place["inert"] is False and place["modal"] == "false", place
     assert place["radius"] == "0px" and place["shadow"] == "none", place   # 상단 바와 한 층이라 둥글리지 않고 그림자도 없다(사용자 결정 2026-11-28)
+    assert place["backingShadow"] == "none", place   # 달력 아래의 바탕에도 없다. 바탕의 그림자는 장 고르기 판이 열린 동안뿐이다(2026-12-05)
     # 그림자가 아니라 양 끝으로 갈수록 투명해지는 구분선이다(사용자 결정 2026-11-28)
     assert place["line"] == "1px" and place["lineImage"].startswith("linear-gradient(to right, rgba(0, 0, 0, 0)"), place
     assert abs(_under_calendar(page, "2027-02-01") - under_bar) <= 1

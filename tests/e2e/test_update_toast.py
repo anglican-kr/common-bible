@@ -25,7 +25,7 @@ navigator.serviceWorker.register = async function() {
     return {
         waiting: fakeSW,
         installing: null,
-        active: null,
+        active: {},
         addEventListener: function() {},
     };
 };
@@ -118,7 +118,7 @@ navigator.serviceWorker.register = async function() {
     return {
         waiting: fakeSW,
         installing: null,
-        active: null,
+        active: {},
         addEventListener: function() {},
     };
 };
@@ -187,7 +187,7 @@ def test_update_toast_falls_back_when_sw_does_not_respond(browser):
         return {
             waiting: fakeSW,
             installing: null,
-            active: null,
+            active: {},
             addEventListener: function() {},
         };
     };

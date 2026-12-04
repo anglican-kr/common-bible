@@ -1708,7 +1708,7 @@ html:has(.cal-list):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
 /* 내려오는 판(작은 화면의 월간 달력과 장 고르기 판, ADR-062 §6). 자리(top)와 높이 제한(max-height)은 drop-panel.js `place`가 잰다. 뒤를 가리지 않고
    화면(#app)과 탭 줄(#lect-tabs-slot)을 판의 높이(--drop-h, drop-panel.js `dropLength`)만큼 옮겨 밀어 낸다(ADR-058 §3, 사용자 결정 2026-11-28, 2026-11-30).
    탭 줄은 #sticky-group(20) 안이라 밀려나도 화면과 바탕보다 위에 그려진다. 밀려나며 상단 바 아래로 나오는 줄은 .drop-backing이 덮는다(pitfalls §44).
-   판의 아래 모서리는 둥글리지 않고 그림자도 두지 않는다(사용자 결정 2026-11-28). */
+   판의 아래 모서리는 둥글리지 않고 그림자도 두지 않는다(사용자 결정 2026-11-28). 장 고르기 판이 열린 동안만 그 아래에 그림자를 둔다(사용자 결정 2026-12-05, 아래). */
 .drop-backing {
   position: fixed;
   left: 0;
@@ -1776,6 +1776,22 @@ html:has(.cal-list):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
     background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
     pointer-events: none;
   }
+  /* 장 고르기 판만 아래 선이 양 끝까지 이어지고, 판 아래에 스크롤한 상단 바와 같은 그림자를 둔다(사용자 결정 2026-12-05). 달력은 위와 같다.
+     그림자는 판이 아니라 밀려난 화면과 같이 움직이는 바탕(.drop-backing)에 둔다. 바탕의 아래 끝은 늘 밀려난 화면의 위 끝이라, 펼치고 접는 동안에도
+     그림자가 본문 바로 위에서 본문과 같은 속도로 움직인다. 판에 두고 판의 자르기를 그림자만큼 늘리면 판의 끝이 본문보다 앞서 간다(코드 리뷰
+     2026-12-05). 바탕의 위쪽은 상단 바와 판 뒤라 그림자는 아래로만 보인다. 밀어 낸 길이(--drop-h)가 없으면 그림자의 자리도 0이다 */
+  html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
+    box-shadow: var(--shadow-3);
+    clip-path: inset(0 0 calc(-1 * min(var(--drop-h, 0px), 32px)) 0);
+  }
+  .chapter-popover.drop-panel {
+    /* 본문 칸보다 넓은 화면(가로로 든 휴대폰)에서도 선이 화면의 양 끝까지 이어지게 판을 화면 폭으로 두고, 칸은 안쪽 여백으로
+       본문 칸의 자리에 둔다 */
+    --drop-side: max(0px, (100% - var(--max-width)) / 2);
+    max-width: none;
+    padding-inline: calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-left))) calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-right)));
+  }
+  .chapter-popover.drop-panel::after { background: var(--border); }
 }
 .cal-picker-head { flex-shrink: 0; }
 /* 칸의 포커스 테두리가 스크롤 상자에 잘리지 않게 안쪽 여백을 두고, 같은 크기의 바깥 여백을 음수로 두어 자리는 그대로 둔다. 좌우는 판의 여백만큼이라

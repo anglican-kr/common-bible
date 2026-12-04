@@ -1155,7 +1155,7 @@ export interface AppHelpers {
   /** 본당 표(`local-observances.json`)로 소속교회 목록을 만든다. 북한에 있던 성당, 교구나 식별자가 없는 줄은 뺀다(ADR-041 §6). */
   parishGroups: (table: any) => ParishGroup[];
   /** 설정 맨 아래 버전 줄의 글과 링크 — dev와 운영 모두 앱과 데이터의 빌드를 보이고, 링크만 다르다(ADR-063 §1). */
-  versionFooter: (version: string | null | undefined, build: AppBuild | null | undefined, hostname: string) => { label: string; href: string };
+  versionFooter: (version: string | null | undefined, build: AppBuild | null | undefined, hostname: string) => { label: string; lines: string[]; href: string };
   isDevHost: (hostname: string) => boolean;
   /** 그 빌드의 릴리스 노트 주소 — dev 호스트에 앱 커밋이 있으면 pre-release(`X.Y.Z-<앱 커밋>`), 아니면 그 버전의 Release(ADR-063 §1). */
   releaseUrl: (version: string | null | undefined, app: string | null | undefined, hostname: string) => string;
@@ -1499,6 +1499,22 @@ export interface AppCitations {
     ch: number,
     parts: Array<{ startCh: number; startV: number; endCh: number | null; endV: number | null }>,
   ) => Promise<{ verses: Array<BibleVerse>; fromChapter: number; chapterData: BibleChapter } | null>;
+  // Test seam — known-issues §74, where Tab moves focus around an open note tooltip (null: the browser's own order).
+  _noteTooltipTabTarget: <T>(at: {
+    shift: boolean;
+    active: T | null;
+    anchor: T;
+    inside: ReadonlyArray<T>;
+    after: T | null;
+  }) => T | null;
+  // Test seam — known-issues §73, whether closing the tooltip on a click outside it returns focus to the anchor.
+  _outsideClickReturnsFocus: (at: {
+    active: Element | null;
+    body: Element;
+    anchor: Element | null;
+    tooltip: Element;
+    target: Element;
+  }) => boolean;
   chipText: (
     src: string,
     parallels: ReadonlyArray<CiteParallelRef> | null | undefined,
