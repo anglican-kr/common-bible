@@ -27,6 +27,41 @@ def _get_store(page):
     return page.evaluate("() => window.syncStoreV2.loadBookmarks()")
 
 
+# ── 저장 위치 목록의 Escape ───────────────────────────────────────────────────
+
+def test_저장_위치_목록이_열려_있으면_Escape는_목록만_닫는다(browser):
+    """저장 대화상자에서 저장 위치 목록을 열고 Escape를 누르면 목록만 닫히고, 한 번 더 눌러야 대화상자가 닫힌다. 목록을 연 바로 그
+    순간에 눌러도 같다. 목록의 Escape 처리를 한 박자 늦게 등록해, 그 사이의 Escape는 대화상자까지 닫았다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_drawer(page)
+        page.click("#bm-save-chapter-btn")
+        page.wait_for_selector("#bm-save-modal:not([hidden])")
+        # 여는 누름과 Escape 사이에 타이머가 실행될 틈이 없도록 한 번의 실행 안에서 보낸다
+        page.evaluate("""() => {
+          const btn = document.getElementById('bm-folder-combobox-btn');
+          btn.click();
+          btn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        }""")
+        assert page.locator("#bm-save-modal .bm-folder-combobox-list").is_hidden()
+        assert page.locator("#bm-save-modal").is_visible()
+
+        # 목록이 열린 채 시간이 지난 뒤에도 같다
+        page.click("#bm-folder-combobox-btn")
+        page.wait_for_timeout(300)
+        page.keyboard.press("Escape")
+        assert page.locator("#bm-save-modal .bm-folder-combobox-list").is_hidden()
+        assert page.locator("#bm-save-modal").is_visible()
+        assert page.evaluate("() => document.activeElement.id") == "bm-folder-combobox-btn"
+
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#bm-save-modal", state="hidden")
+    finally:
+        ctx.close()
+
+
 # ── 생성 ──────────────────────────────────────────────────────────────────────
 
 def test_create_folder_via_button(browser):
