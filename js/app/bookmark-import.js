@@ -187,6 +187,35 @@ function _optionalTime(v) {
   return v === undefined || (typeof v === "number" && Number.isFinite(v));
 }
 
+// Unknown fields come in (a newer app's extras survive), but no deeper than this. A value nested a few thousand levels
+// deep was stored and then broke 내보내기, which writes the list indented (bookmark-menu.js exportBookmarks): an
+// 18,000-character item 3,000 levels deep made an 18-million-character file, and at 20,000 levels JSON.stringify itself
+// overflowed the stack — the export's and the size measure's alike (known-issues §15.6, measured in Node 2026-12-05). An
+// item holding a deeper value is left out like any ill-formed one (ADR-040 「빼는 단위」) rather than brought in without
+// it: the app does not guess at a shape it never wrote. The app's own fields hold no objects; 16 levels leave a newer
+// app's field room, and the indented export of a 16-level value stays about five times its stored size.
+const IMPORT_MAX_FIELD_DEPTH = 16;
+
+/**
+ * Whether no field of an item holds a value nested deeper than IMPORT_MAX_FIELD_DEPTH — `children` aside, which is
+ * structure and checked item by item. A value's own container is level 1. A loop, not recursion: the value can be
+ * thousands of levels deep, and the walk stops at the first container past the limit.
+ * @param {Record<string, unknown>} x
+ * @returns {boolean}
+ */
+function _fieldsWithinDepth(x) {
+  /** @type {Array<[unknown, number]>} */
+  const stack = [];
+  for (const [key, v] of Object.entries(x)) if (key !== "children") stack.push([v, 1]);
+  while (stack.length) {
+    const [v, depth] = /** @type {[unknown, number]} */ (stack.pop());
+    if (v === null || typeof v !== "object") continue;
+    if (depth > IMPORT_MAX_FIELD_DEPTH) return false;
+    for (const inner of Object.values(v)) stack.push([inner, depth + 1]);
+  }
+  return true;
+}
+
 // An id the app can key, link and sync by. The app's own ids (`generateId` — base-36 time + random) are lower-case
 // letters and digits. The sync store keys records by id in plain objects (store-v2.js `_flattenTree` ·
 // `bookmarkTreeFromFlat`), so an id naming an Object.prototype member broke it — `toString` · `constructor` made the
@@ -219,7 +248,8 @@ function _isWellFormedBookmark(x, chapterCountOf) {
     && typeof chapter === "number" && Number.isInteger(chapter) && chapter >= 1 && chapter <= count
     && typeof verseSpec === "string" && isWellFormedSpec(verseSpec)
     && typeof label === "string"
-    && _optionalOf(x.note, "string") && _optionalTime(x.createdAt) && _optionalTime(x.updatedAt);
+    && _optionalOf(x.note, "string") && _optionalTime(x.createdAt) && _optionalTime(x.updatedAt)
+    && _fieldsWithinDepth(x);
 }
 
 /**
@@ -230,7 +260,8 @@ function _isWellFormedFolder(x) {
   if (!_isRecord(x) || x.type !== "folder") return false;
   const { id, name, children } = x;
   return typeof id === "string" && typeof name === "string" && Array.isArray(children)
-    && _optionalOf(x.expanded, "boolean") && _optionalTime(x.createdAt) && _optionalTime(x.updatedAt);
+    && _optionalOf(x.expanded, "boolean") && _optionalTime(x.createdAt) && _optionalTime(x.updatedAt)
+    && _fieldsWithinDepth(x);
 }
 
 // Folders nested deeper than this are left out with everything inside them. The app sets no limit, but nobody builds
@@ -243,7 +274,7 @@ const IMPORT_MAX_FOLDER_DEPTH = 64;
  * Keep the well-formed items of an import file. A skipped folder takes its subtree with it — nothing inside is moved
  * elsewhere. A repeated id keeps its first well-formed item (two rows answering to one id would break move · delete ·
  * sync). Unknown fields ride along, so a newer app's extra fields survive on this device (the sync store's content key
- * lists the known fields only).
+ * lists the known fields only) — up to IMPORT_MAX_FIELD_DEPTH levels deep.
  * @param {unknown[]} items  the file's `bookmarks`
  * @param {(bookId: string) => number | null} chapterCountOf
  * @param {(id: string) => string | null} [existingTypeOf]  the kind the current list already uses an id for. An id

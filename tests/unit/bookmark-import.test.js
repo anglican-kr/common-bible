@@ -113,6 +113,7 @@ function loadImportCalc({ syncStore = true } = {}) {
     IMPORT_NOT_BOOKMARKS: constant("IMPORT_NOT_BOOKMARKS"),
     IMPORT_TOO_LARGE: constant("IMPORT_TOO_LARGE"),
     IMPORT_MAX_FOLDER_DEPTH: constant("IMPORT_MAX_FOLDER_DEPTH"),
+    IMPORT_MAX_FIELD_DEPTH: constant("IMPORT_MAX_FIELD_DEPTH"),
     STORAGE_QUOTA_BYTES: sync.constant("_STORAGE_QUOTA_BYTES"),
     STORAGE_HEADROOM_BYTES: sync.constant("_STORAGE_HEADROOM_BYTES"),
   };
@@ -811,6 +812,49 @@ test("_sanitizeImportItems: 64 levels of folders survive the sync store's save a
   const store = loadSyncStore();
   store.saveBookmarks(nodes);
   assert.deepEqual(JSON.parse(JSON.stringify(store.loadBookmarks())), JSON.parse(JSON.stringify(nodes)));
+});
+
+// ── 모르는 필드의 깊이(known-issues §15.6) ──
+// 모르는 필드는 그대로 들이지만(다음 버전의 필드가 살아남는다), 깊게 겹친 값은 저장된 뒤 「내보내기」를 깨뜨렸다. 내보내기는
+// 들여 써서 저장하므로(`JSON.stringify(payload, null, 2)`) 3천 단이면 1만 8천 자 항목이 1,800만 자 파일이 되고, 2만 단은
+// 스택이 넘친다(2026-12-05 Node 실측). 16단을 넘는 값이 있는 항목은 어긋난 항목처럼 빼고 센다(ADR-040 「빼는 단위」).
+
+/** A value `levels` containers deep — objects and arrays in turn — with a number at the bottom. */
+function nested(levels) {
+  let v = 1;
+  for (let i = 0; i < levels; i++) v = i % 2 ? [v] : { v };
+  return v;
+}
+
+test("_sanitizeImportItems: an unknown field 16 levels deep comes in, 17 levels and the item is left out — a folder with what it holds (known-issues §15.6)", () => {
+  const h = loadImportCalc();
+  assert.equal(h.IMPORT_MAX_FIELD_DEPTH, 16);
+  const items = [
+    appBookmark({ id: "b16", extra: nested(16) }),
+    appBookmark({ id: "b17", extra: nested(17) }),
+    { type: "folder", id: "f17", name: "x", extra: { a: 1, b: nested(16) }, children: [appBookmark({ id: "in-f17" })] },
+    { type: "folder", id: "f16", name: "x", extra: nested(16), children: [appBookmark({ id: "kid", extra: nested(20_000) })] },
+    appBookmark({ id: "wide", extra: Array.from({ length: 50_000 }, (_, i) => ({ i })) }),   // wide is not deep
+  ];
+  const { nodes, skipped } = h._sanitizeImportItems(items, importChapterCountOf);
+  assert.deepEqual(nodes.map((n) => n.id), ["b16", "f16", "wide"]);
+  assert.deepEqual(nodes[1].children, []);
+  assert.equal(skipped, 1 + 2 + 1);   // b17, f17 with its bookmark, kid
+});
+
+test("_prepareImport: a file with a value 20,000 levels deep — the item is counted as left out, and what comes in exports (known-issues §15.6)", () => {
+  const h = loadImportCalc();
+  // Written as text: JSON.stringify overflows on this value too. JSON.parse reads it.
+  const deep = '{"v":'.repeat(20_000) + "1" + "}".repeat(20_000);
+  const bm = (id, extra) => JSON.stringify(appBookmark({ id })).replace(/}$/, `,"extra":${extra}}`);
+  const file = `{"_version":1,"bookmarks":[${bm("deep", deep)},${bm("ok", JSON.stringify(nested(16)))}]}`;
+  const read = h._readImportFile(file);
+  const ready = h._prepareImport(read.items, [{ id: "john", name_ko: "요한복음", short_name_ko: "요한", chapter_count: 21 }], () => [], () => 0);
+  assert.equal(ready.skipped, 1);
+  assert.deepEqual(ready.nodes.map((n) => n.id), ["ok"]);
+  // 내보내기가 쓰는 들여 쓴 JSON(bookmark-menu.js exportBookmarks)이 만들어지고, 작다
+  const exported = JSON.stringify({ _version: 1, exportedAt: 0, bookmarks: ready.nodes }, null, 2);
+  assert.ok(exported.length < 2_000, `${exported.length} characters`);
 });
 
 test("_sanitizeImportItems: a time stamp has to be a finite number — JSON reads 1e400 as Infinity (PR #359 review)", () => {
