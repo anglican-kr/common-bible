@@ -552,7 +552,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // import checks this first, against Safari's quota on every browser — sync carries the list to every device (ADR-040).
   // A key the sync store gives up when storage is full (the base list, store-v2.js saveLocal) is not counted: counted,
   // it refused an import the save would take (기준 목록을 빼고 센다, 사용자 결정 2026-10-31). `withGivenUp` counts it,
-  // for an import that fits only without it to give the list up first (bookmark-modals.js _makeRoomForImport).
+  // for an import that fits only without it to give the list up first (bookmark-import.js _makeRoomForImport).
   /** @param {BookmarkTreeNode[]} store @param {boolean} [withGivenUp] @returns {number} */
   function projectedStorageChars(store, withGivenUp = false) {
     const entry = window.syncStoreV2?.projectedBookmarksEntry(store);

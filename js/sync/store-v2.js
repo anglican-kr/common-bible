@@ -346,7 +346,7 @@ const _STORAGE_QUOTA_BYTES = 5 * 1024 * 1024;
 const _STORAGE_HEADROOM_BYTES = 64 * 1024;
 
 // Whether localStorage holding `chars` characters, keys and values, stays within the budget. The bookmark import
-// (bookmark-modals.js _fitsStorage, ADR-040) and the base list (saveBaseIds) both ask here, so the two cannot drift
+// (bookmark-import.js _fitsStorage, ADR-040) and the base list (saveBaseIds) both ask here, so the two cannot drift
 // apart (사용자 결정 2026-11-01).
 /** @param {number} chars @returns {boolean} */
 function fitsStorage(chars) {

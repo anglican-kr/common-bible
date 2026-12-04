@@ -569,7 +569,7 @@ def test_import_overwrite_mends_a_list_the_store_cannot_read(browser, tmp_path):
 
 
 # 크기 검사는 들인 뒤 저장될 크기(옛 키 + 동기화 저장소 + 다른 키)를 한 글자 2바이트로 세어, Safari 한도 5 MiB에서
-# 64 KiB를 남기는지 본다 — 약 2,588,672자(규칙은 store-v2.js `fitsStorage`, 가져오기는 bookmark-modals.js `_fitsStorage`로
+# 64 KiB를 남기는지 본다 — 약 2,588,672자(규칙은 store-v2.js `fitsStorage`, 가져오기는 bookmark-import.js `_fitsStorage`로
 # 그 규칙을 쓴다). 아래 크기는 그 값에 맞춘 것이다.
 
 
@@ -712,7 +712,7 @@ def test_import_merge_too_big_says_so_in_the_dialog(browser, tmp_path):
 _BASE_KEY = "bible-drive-base-ids"
 _BUDGET_CHARS = (5 * 1024 * 1024 - 64 * 1024) // 2   # 2,588,672자
 _FILLER_KEY = "e2e-filler"
-# 누른 쪽이 넘을 때 대화상자의 안내(bookmark-modals.js `_importRefusal`). 둘 다 넘음, 병합만 넘음, 덮어쓰기만 넘음의 차례다.
+# 누른 쪽이 넘을 때 대화상자의 안내(bookmark-import.js `_importRefusal`). 둘 다 넘음, 병합만 넘음, 덮어쓰기만 넘음의 차례다.
 # 표현은 단추 이름과 함께 나중에 정한다(사용자 결정 2026-11-02, known-issues §44). 그때 앱의 상수와 함께 고친다.
 _NO_ROOM_REFUSAL = "저장 공간이 부족해 북마크를 가져올 수 없습니다. ‘취소’를 눌러 주세요."
 _MERGE_REFUSAL = "합친 목록이 너무 커서 병합할 수 없습니다. ‘덮어쓰기’나 ‘취소’를 눌러 주세요."

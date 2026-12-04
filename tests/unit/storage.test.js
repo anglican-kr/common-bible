@@ -1198,7 +1198,7 @@ test("projectedStorageChars: the sync store's projected entry, the legacy key at
 // The sync store gives up the base list when storage is full and saves again (store-v2.js saveLocal). Counting the
 // list refused imports the save takes: on a device with 3,000 bookmarks, 182 bookmarks' worth (PR #460 review,
 // 사용자 결정 2026-10-31). Asked to (`withGivenUp`), it counts the list, for the import to give it up first
-// (bookmark-modals.js _makeRoomForImport, 사용자 결정 2026-11-01).
+// (bookmark-import.js _makeRoomForImport, 사용자 결정 2026-11-01).
 test("projectedStorageChars: a key the sync store gives up when storage is full (the base list) is not counted unless asked", () => {
   const init = {
     "bible-bookmarks": "x".repeat(500),
