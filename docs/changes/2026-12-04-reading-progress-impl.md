@@ -26,7 +26,7 @@ ADR-069(장마다 읽은 횟수와 통독, 책마다의 읽던 위치)를 구현
   - 절 요소의 절반 이상이 보이거나, 그 요소가 보이는 자리의 절반 이상을 차지하면 보인 것으로 친다. 뒤의 조건은 화면보다 긴 절을 위한 것이다.
   - 읽던 위치의 절을 담는 쿼리 이름은 `at`이다(`?resume=1`과 절 주소를 섞지 않는다).
   - 「읽던 위치」 폴더는 처음에 접혀 있고, 펼침 상태는 기기마다 둔다. 배지는 `DESIGN.md`의 작은 배지(`--radius-xs`, 중립 강조색 글자와 은은한 배경)이고, 선택 모드에서는 비활성 메뉴 항목과 같은 정도(불투명도 0.4)로 흐리게 보인다.
-  - 새 모듈은 북마크 주제 문서가 소유한다(`topics/bookmark.md` 「소유 코드:」). 설계 §8이 본 대로, 읽기 기록은 라우팅 주제보다 북마크 주제에 가깝다. 동기화와 라우팅과 오디오 주제 문서는 그 주제에 닿는 동작만 적고 북마크 주제 문서를 가리킨다.
+  - 새 모듈은 북마크 주제 문서가 소유한다(`topics/bookmark.md` 「소유 코드:」). 설계 §8이 본 대로, 읽기 기록은 라우팅 주제보다 북마크 주제에 가깝다. 동기화와 라우팅과 오디오 주제 문서는 그 주제와 관련된 동작만 적고 북마크 주제 문서를 가리킨다.
 - **설계가 말하지 않아 구현하며 정한 것.**
   - 읽다 멈춘 장을 다시 열면 멈춘 곳까지의 요소는 이미 본 것으로 두되, 마지막 요소는 이번 방문에서 잰다. 그 사이 데이터가 바뀌어 장이 짧아졌으면 아무것도 보지 않고 장을 세게 되기 때문이다.
   - 멈춘 곳은 같은 회차에서 본 절이 많은 쪽만 저장한다. 0.5초 모았다 저장하고, 장을 떠날 때, 화면이 가려질 때, 페이지를 떠날 때는 바로 저장한다.
@@ -43,7 +43,7 @@ ADR-069(장마다 읽은 횟수와 통독, 책마다의 읽던 위치)를 구현
 - 문서 검사: `node --test tests/unit/docs-*.test.js` 통과. 고친 문서마다 `python3 tools/prose/prose.py lint --detail`을 실행했다.
 - e2e: `pytest tests/e2e/test_reading_progress.py tests/e2e/test_bookmark*.py tests/e2e/test_navigation.py tests/e2e/test_audio*.py tests/e2e/test_drive_sync.py -v`에서 301개 통과, 3개 실패(339초). 실패 셋은 이 브랜치 전에도 똑같이 실패하던 것이다.
   - `test_navigation.py::test_multi_segment_spec_the_app_does_not_write_opens_chapter[chromium-repeated-segments]`: 개발 서버가 약 9KB의 주소에 빈 응답을 돌려준다.
-  - `test_audio.py::test_portrait_bar_keeps_play_progress_and_speed[chromium-414px-22px]`, `[chromium-440px-24px]`: 진행 막대의 폭이 5rem에 0.5px쯤 모자란다(`test_audio.py:404`, 118.5 >= 119.5).
+  - `test_audio.py::test_portrait_bar_keeps_play_progress_and_speed[chromium-414px-22px]`, `[chromium-440px-24px]`: 진행 막대의 폭이 5rem보다 조금 좁다. 414px 폭의 22px 글자에서는 약 108.1px로 5rem(110px)보다 약 1.9px, 440px 폭의 24px 글자에서는 118.5px로 5rem(120px)보다 1.5px 좁다(`test_audio.py` 404번 줄).
   - 작업 중에 미리 있던 실패로 확인한 `test_bookmark_folders.py::test_folder_rename_keeps_a_longer_existing_name`은 이번에는 통과했다.
 - 실제 mp3로는 시험하지 않았다. 클라우드 작업 환경에는 오디오 서브모듈이 없어, 들은 구간은 오디오 객체를 흉내 낸 e2e로만 보았다(known-issues §105).
 
