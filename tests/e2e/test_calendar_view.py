@@ -858,6 +858,49 @@ def test_view_button_switches_between_month_and_list_keeping_the_month(desktop_c
     page.wait_for_selector(".cal-grid")
 
 
+def test_keyboard_focus_in_the_bar_keeps_the_month_of_the_list(desktop_context):
+    """달의 1일 줄로 연 목록에서 키보드로 상단 바의 단추를 오가도 목록이 움직이지 않아, 「월간으로 보기」가 그 달로 간다(known-issues §86).
+    전에는 목록의 위 여백(`scroll-padding-top`)이 상단 바를 덮어, 브라우저가 포커스 받은 단추를 가려진 것으로 보고 페이지를 올렸다. 앞 달 묶음이
+    상단 바 아래로 와서 상단 바의 달이 11월이 되고, 단추는 이번 달(`/calendar`)로 갔다."""
+    page = desktop_context.new_page()
+    _open(page, "calendar/2026-12")
+    page.locator("#page-title .title-view-btn").click()
+    page.wait_for_url(f"{BASE}/calendar/list/2026-12-01")
+    page.wait_for_selector(".cal-rows")
+    assert abs(_month_top_under_head(page, "2026-12")) <= 1
+    page.keyboard.press("Shift+Tab")
+    assert _focused(page)["key"] == "today"
+    page.keyboard.press("Tab")
+    assert _focused(page)["key"] == "view"
+    page.wait_for_timeout(800)   # 페이지가 움직였다면 부드러운 스크롤과 상단 바의 달 바꾸기가 끝났을 때
+    assert abs(_month_top_under_head(page, "2026-12")) <= 1
+    assert _shown_month(page) == "2026년 12월"
+    page.keyboard.press("Enter")
+    page.wait_for_url(f"{BASE}/calendar/2026-12", timeout=5_000)
+
+
+@pytest.mark.parametrize("layout", ["mobile", "desktop"])
+def test_keyboard_focus_in_the_bar_does_not_scroll_the_list(request, layout):
+    """목록에서 Tab과 Shift+Tab으로 상단 바의 단추와 검색 칸을 오가도 목록이 움직이지 않는다(known-issues §56). 상단 바는 늘 보인다.
+    전에는 포커스가 갈 때마다 목록이 수백 px씩 위아래로 움직였다."""
+    page = request.getfixturevalue(f"{layout}_context").new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    first = "prev" if layout == "mobile" else "today"
+    page.evaluate("k => document.querySelector(`#sticky-group [data-focus-key='${k}']`).focus({ preventScroll: true })", first)
+    before = _viewport_top(page, "2026-12-15")
+    seen = []
+    for key in ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab"]:
+        page.keyboard.press(key)
+        page.wait_for_timeout(400)   # 부드러운 스크롤이 끝날 때
+        seen.append(page.evaluate("""() => { const a = document.activeElement;
+            return [a.dataset.focusKey || a.getAttribute('aria-label'), !!document.getElementById('sticky-group').contains(a)]; }"""))
+        assert abs(_viewport_top(page, "2026-12-15") - before) <= 1, seen
+    assert all(inside for _, inside in seen), seen
+    if layout == "desktop":
+        assert ["검색", True] in seen, seen   # 글을 쓰는 칸도 같다
+
+
 def test_this_month_switches_to_todays_row(desktop_context):
     """이번 달에서 목록으로 가면 주소는 /calendar/list이고 오늘 줄에 표시가 있다. 월간으로 돌아가면 /calendar다."""
     page = desktop_context.new_page()
