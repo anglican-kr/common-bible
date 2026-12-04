@@ -46,6 +46,20 @@ SCREEN_STEP = """() => {
   return Math.floor((bottom - top) * 0.8);
 }"""
 
+# 지금 보이는 자리에 보이는 요소의 수(추적기와 같은 조건).
+SEEN_COUNT = """() => {
+  const rp = window.readingProgress, top = window.appHelpers.barBottom(), tops = [];
+  for (const id of ['tab-dock', 'audio-bar']) {
+    const bar = document.getElementById(id);
+    if (bar && bar.getClientRects().length) tops.push(bar.getBoundingClientRect().top);
+  }
+  const bottom = rp.visibleBottom(innerHeight, tops);
+  return [...document.querySelectorAll('#app .verse[data-vkey]')].filter((e) => {
+    const b = e.getBoundingClientRect();
+    return e.getClientRects().length > 0 && rp.isSeen(b.top, b.bottom, top, bottom);
+  }).length;
+}"""
+
 # 내리고, 움직였는지 돌려준다. 문서의 `scroll-behavior: smooth`를 따르지 않고 바로 옮긴다.
 SCROLL_BY = "(dy) => { const y = scrollY; window.scrollBy({ top: dy, behavior: 'instant' }); return scrollY !== y; }"
 
@@ -193,8 +207,12 @@ def test_쓸어내렸다가_되올린_장은_세지_않는다(any_context):
         if not page.evaluate(SCROLL_BY, -step):
             break
     page.clock.run_for(20_000)   # 장의 처음으로 돌아와 기다린다
+    seen_now = page.evaluate(SEEN_COUNT)
     _go(page, "/gen/2")
     assert _count(page, "gen", 1) == 0
+    # 읽은 요소는 돌아와서 20초 본 첫 화면까지다. 그 아래의 요소는 지나가며 1-2초씩 보였을 뿐이다. 나중에 들어온 요소의 채울
+    # 시간도 자리에 따라 줄이면, 위쪽으로 들어온 요소가 읽은 요소가 되어 이 수를 넘는다
+    assert 0 < _reading(page)["partial"]["gen"]["1"]["n"] <= seen_now
 
 
 def test_반쯤_읽고_다시_열면_앞부분을_다시_재지_않는다(desktop_context):

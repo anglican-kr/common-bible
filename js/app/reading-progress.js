@@ -273,7 +273,7 @@ function readPrefix(times, needs = SEEN_MS) {
 /**
  * The time each element needs, from the first measurement of a visit. An element seen then needs SEEN_MS times the
  * share of the visible region it can still move up while seen (isSeen) — from the region's top to the element's middle,
- * or for an element taller than half the region, until its bottom is at the region's middle. Every other element needs
+ * or for an element taller than the region, until its bottom is at the region's middle. Every other element needs
  * SEEN_MS.
  * 화면 아래에서 올라오는 요소는 본문 자리를 다 지나는 동안 보이지만, 장을 연 때 위쪽에 있던 요소는 조금만 올려도 벗어난다. 읽으며
  * 조금씩 올리는 사람의 첫 절이 15초를 채우지 못해 장이 통째로 기록되지 않았다(ADR-069 §1, 사용자 결정 2026-12-04). 같은 속도
