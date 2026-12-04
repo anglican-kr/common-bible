@@ -1403,6 +1403,9 @@ export interface AppStorage {
   clearAudioTime: () => void;
   loadAudioHeard: () => HeardStore;
   saveAudioHeard: (store: HeardStore) => void;
+  // 북마크 목록 끝의 「읽던 위치」 폴더의 펼침(ADR-069 §5). 기기에만 둔다
+  loadReadingFolderExpanded: () => boolean;
+  saveReadingFolderExpanded: (open: boolean) => void;
   // Cite/note visibility (ADR-022 §6 — 인용 · 주석 표시 설정)
   loadCiteShow: () => boolean;
   saveCiteShow: (on: boolean) => void;

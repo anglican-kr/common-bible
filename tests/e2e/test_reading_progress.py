@@ -10,13 +10,17 @@ Covers:
   - 반쯤 읽고 떠나면 앞에서부터 읽은 요소의 수와 그 절을 저장하고, 다시 열면 그 앞부분은 다시 재지 않는다
   - 장을 떠나면 그 장의 시간은 더 쌓이지 않는다
   - 화면이 가려진 동안은 시간이 쌓이지 않는다
+  - 성서 목록의 책 링크는 읽던 장과 절로 간다(ADR-069 §4)
+  - 북마크 목록 맨 끝의 「읽던 위치」 폴더: 정렬과 상관없는 자리, 성서 차례와 완독 배지, 고칠 수 없음, 선택 모드,
+    기기에 남는 펼침(ADR-069 §5)
 """
 
 import datetime
+import json
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT
 
 BASE = "http://localhost:8080"
 T0 = datetime.datetime(2026, 12, 1, 9, 0, 0)
@@ -254,11 +258,12 @@ def test_화면이_가려진_동안은_세지_않는다(desktop_context):
     assert _count(page, "ps", 117) == 1
 
 
-def _seed_reading(browser, reading):
-    """읽기 기록을 넣은 채 시작하는 문맥. 비우기와 넣기는 한 스크립트로 잇는다(conftest 설명)."""
-    import json
-    ctx = browser.new_context()
-    doc = json.dumps({"schemaVersion": 2, "reading": reading})
+def _seed_reading(browser, reading, **ctx_options):
+    """읽기 기록을 넣은 채 시작하는 문맥. 비우기와 넣기는 한 스크립트로 잇는다(conftest 설명).
+    `ctx_options`는 `new_context`에 그대로 넘긴다(작은 화면의 크기와 UA). 문서에는 북마크와 설정 칸도 둔다. 앱이 저장하는
+    문서처럼 두지 않으면 북마크를 저장할 때 저장소가 그 문서를 읽지 못해 빈 문서로 새로 쓰고, 읽기 기록이 사라진다."""
+    ctx = browser.new_context(**ctx_options)
+    doc = json.dumps({"schemaVersion": 2, "bookmarks": {"items": {}, "tombstones": {}}, "settings": {}, "reading": reading})
     ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(doc)});")
     return ctx
 
@@ -296,3 +301,344 @@ def test_없는_절의_at은_장의_처음을_보인다(desktop_context):
     assert page.evaluate("() => scrollY") == 0
     assert page.locator(".error, .load-error").count() == 0
     assert page.locator("article.chapter-text").count() == 1
+
+
+# ── 「읽던 위치」 폴더(ADR-069 §5, 설계 §6) ──────────────────────────────────────────────────────────────────────────
+
+# 창세기는 2장까지 읽고 3장을 7절까지 읽다 멈췄다. 시편은 150편을 모두 한 번, 오바디야(1장)는 두 번 읽었다. 토비트는 1장만
+# 읽었다(외경이라 책 차례 설정에 따라 자리가 바뀐다)
+_READING = {
+    "counts": {"dev": {"gen": [1, 1, 0], "ps": [1] * 150, "obad": [2], "tob": [1]}},
+    "partial": {"gen": {"3": {"r": 0, "n": 4, "v": 7}}},
+}
+# 저장된 북마크 둘(폴더 하나 포함). 직접 정렬에서는 북마크가 앞이고, 다른 정렬에서는 폴더가 앞이다
+_SAVED = [
+    {"type": "bookmark", "id": "bm-a", "bookId": "john", "chapter": 3, "label": "가나", "verseSpec": "all",
+     "createdAt": 2000},
+    {"type": "folder", "id": "f-1", "name": "하늘", "children": [], "expanded": False, "createdAt": 1000},
+]
+_SORTS = ["제목", "직접 정렬", "추가된 날짜", "최근에 본 날짜", "수정한 날짜"]
+_MOBILE = {"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}
+DRAWER = "#bookmark-drawer-body"
+FULL_VIEW = "#bookmarks-view-tree"
+
+# 목록(`sel`)의 맨 위 단계 항목: 저장된 항목은 id, 「읽던 위치」 폴더는 그 이름, 빈 목록 안내는 '빈 목록'
+TOP_LEVEL = """(sel) => [...document.querySelector(sel).children].map((li) =>
+  li.classList.contains('bm-reading-folder') ? li.querySelector(':scope > .bm-folder-row .bm-folder-name').textContent
+  : li.classList.contains('empty-state') ? '빈 목록' : li.dataset.id)"""
+
+# 폴더 안의 북마크 행: 책 이름, 위치 글, 링크 이름, 배지(글과 aria-hidden), 지금 화면 표시
+READING_ROWS = """(sel) => [...document.querySelectorAll(sel + ' > .bm-reading-folder .bm-reading-bookmark')].map((li) => {
+  const badge = li.querySelector('.bm-reading-badge');
+  return {
+    label: li.querySelector('.bm-bookmark-label').textContent,
+    ref: li.querySelector('.bm-bookmark-ref').textContent,
+    name: li.querySelector('.bm-bookmark-link').getAttribute('aria-label'),
+    badge: badge && badge.textContent,
+    badgeHidden: badge && badge.getAttribute('aria-hidden'),
+    active: !!li.querySelector('.bm-bookmark-row.bm-active'),
+  };
+})"""
+
+# 폴더 안에서 고치거나 옮기는 단추와 손잡이, 선택 원과 저장된 항목의 표시(data-id)를 센다. 북마크 행의 수도 낸다
+LOCKED = """(sel) => {
+  const f = document.querySelector(sel + ' > .bm-reading-folder');
+  return {
+    rows: f.querySelectorAll('.bm-reading-bookmark').length,
+    ids: f.querySelectorAll('[data-id]').length + (f.hasAttribute('data-id') ? 1 : 0),
+    controls: f.querySelectorAll('button, .bm-item-actions, .bm-swipe-action, .bm-drag-handle, .bm-select-circle').length,
+  };
+}"""
+
+# 터치로 행을 옆으로 민다(test_bookmark_swipe.py와 같은 방법)
+SWIPE = """([sel, dx]) => {
+  const row = document.querySelector(sel);
+  const r = row.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const at = (x) => ({ clientX: x, clientY: cy, pointerId: 1, buttons: 1, bubbles: true, cancelable: true,
+                       pointerType: 'touch', isPrimary: true });
+  row.dispatchEvent(new PointerEvent('pointerdown', at(cx)));
+  for (let i = 1; i <= 12; i++) row.dispatchEvent(new PointerEvent('pointermove', at(cx + dx * i / 12)));
+  row.dispatchEvent(new PointerEvent('pointerup', at(cx + dx)));
+}"""
+
+# 마우스로 끌기: 손잡이(≡)를 잡고 조금 움직여 끌기를 시작한다(끌리는 행의 그림자가 생겼는지 돌려준다). 다음은 요소의 가운데로
+# 옮겨 놓을 자리 표시의 수를 돌려주고, 마지막은 그 자리에서 놓는다. 놓은 뒤 브라우저가 보내는 클릭도 보낸다(앱이 그것을 삼킨다)
+_POINTER = "(x, y) => ({ clientX: x, clientY: y, pointerId: 7, button: 0, buttons: 1, bubbles: true, cancelable: true, pointerType: 'mouse', isPrimary: true })"
+DRAG_START = f"""(sel) => {{
+  const at = {_POINTER};
+  const h = document.querySelector(sel), r = h.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  h.dispatchEvent(new PointerEvent('pointerdown', at(x, y)));
+  document.dispatchEvent(new PointerEvent('pointermove', at(x, y + 20)));
+  return !!document.querySelector('.bm-drag-ghost');
+}}"""
+DRAG_OVER = f"""(sel) => {{
+  const at = {_POINTER};
+  const r = document.querySelector(sel).getBoundingClientRect();
+  document.dispatchEvent(new PointerEvent('pointermove', at(r.left + r.width / 2, r.top + r.height / 2)));
+  return document.querySelectorAll('.drag-over-before, .drag-over-after, .drag-over-into').length;
+}}"""
+DRAG_DROP = f"""(sel) => {{
+  const at = {_POINTER};
+  const r = document.querySelector(sel).getBoundingClientRect();
+  document.dispatchEvent(new PointerEvent('pointerup', at(r.left + r.width / 2, r.top + r.height / 2)));
+  document.body.dispatchEvent(new MouseEvent('click', {{ bubbles: true, cancelable: true }}));
+}}"""
+
+# 내보내기가 만드는 JSON을 가로챈다. 내려받기 링크는 누르지 않는다(test_bookmark_export_import.py와 같은 방법)
+CAPTURE_EXPORT = """() => {
+  window.__exported = null;
+  const OrigBlob = window.Blob;
+  window.Blob = function (parts, options) {
+    if (options && options.type === 'application/json') window.__exported = String(parts[0]);
+    return new OrigBlob(parts, options);
+  };
+  const append = document.body.appendChild.bind(document.body);
+  document.body.appendChild = (node) => {
+    if (node && node.tagName === 'A' && node.download) node.click = () => {};
+    return append(node);
+  };
+}"""
+
+
+def _save_bookmarks(page, store):
+    """저장된 북마크를 바꾸고 보이는 목록을 다시 그린다. 읽기 기록은 같은 문서에 그대로 남는다."""
+    page.evaluate("(s) => window.syncStoreV2.saveBookmarks(s)", store)
+    page.evaluate("() => window.rerenderActiveBookmarkTree()")
+
+
+def _get_bookmarks(page):
+    return page.evaluate("() => window.syncStoreV2.loadBookmarks()")
+
+
+def _open_bookmarks_view(page):
+    """작은 화면의 북마크 탭(전체 화면 목록)."""
+    page.goto(f"{BASE}/bookmarks")
+    page.wait_for_selector(FULL_VIEW)
+
+
+def _open_drawer_on_book_list(page):
+    """큰 화면의 북마크 패널을 성서 목록 위에 연다. 장 화면이 아니라 읽기 추적이 돌지 않는다."""
+    page.goto(f"{BASE}/old_testament")
+    page.wait_for_selector(".book-list")
+    page.evaluate("() => openBookmarkDrawer(null, null)")
+    page.wait_for_selector("#bookmark-drawer:not([hidden])")
+
+
+def _pick_sort(page, name):
+    """전체 화면 목록의 ⋯ 메뉴에서 정렬을 고른다(test_bookmark_sort.py와 같은 방법)."""
+    page.locator(".title-action-btn[aria-label='더 보기']").click()
+    page.wait_for_selector(".title-action-menu:not([hidden])")
+    page.get_by_role("menuitemradio", name=name, exact=True).click()
+    page.wait_for_selector(".title-action-menu", state="hidden")
+
+
+def _enter_select_mode(page):
+    page.locator(".title-action-btn[aria-label='더 보기']").click()
+    page.wait_for_selector(".title-action-menu:not([hidden])")
+    page.get_by_role("menuitem", name="선택", exact=True).click()
+    page.wait_for_selector("#bm-select-bar:not([hidden])")
+
+
+def test_읽던_위치_폴더는_정렬과_상관없이_맨_끝에_있다(browser):
+    """정렬 다섯 가지 모두에서 드로어와 전체 화면 목록의 마지막 맨 위 단계 항목이다. 폴더는 정렬을 거치지 않는다(ADR-069 §5,
+    설계 §6). 저장된 북마크가 없으면 빈 목록 안내 아래에 있다."""
+    ctx = _seed_reading(browser, _READING, **_MOBILE)
+    page = ctx.new_page()
+    try:
+        _open_bookmarks_view(page)
+        _save_bookmarks(page, _SAVED)
+        for name in _SORTS:
+            _pick_sort(page, name)
+            page.evaluate("() => renderBookmarkTree()")   # 드로어의 목록도 같은 정렬로 그린다
+            saved = ["bm-a", "f-1"] if name == "직접 정렬" else ["f-1", "bm-a"]
+            for tree in (FULL_VIEW, DRAWER):
+                assert page.evaluate(TOP_LEVEL, tree) == [*saved, "읽던 위치"], (name, tree)
+
+        _save_bookmarks(page, [])
+        page.evaluate("() => renderBookmarkTree()")
+        for tree in (FULL_VIEW, DRAWER):
+            assert page.evaluate(TOP_LEVEL, tree) == ["빈 목록", "읽던 위치"], tree
+    finally:
+        ctx.close()
+
+
+def test_읽던_위치_폴더는_성서_차례로_책을_보이고_완독_배지를_단다(browser):
+    """읽기 시작한 책마다 북마크 하나를 성서 차례로 보이고, 책 차례 설정(외경을 구약에 섞기)을 따른다. 행은 책 이름과 읽던 위치를
+    보이고 완독한 책에는 배지(✓, 두 번부터 ✓N)를 단다. 배지는 스크린 리더가 읽지 않고, 링크 이름의 완독 횟수가 뜻을 전한다
+    (ADR-069 §5). 누르면 성서 목록과 같은 곳으로 가고, 그 화면에서 열면 폴더가 펼쳐져 그 행이 지금 화면으로 표시된다."""
+    ctx = _seed_reading(browser, _READING)
+    page = ctx.new_page()
+    try:
+        _open_drawer_on_book_list(page)
+        folder = f"{DRAWER} > .bm-reading-folder"
+        assert page.get_attribute(folder, "aria-expanded") == "false"
+        page.click(f"{folder} > .bm-folder-row")
+        assert page.get_attribute(folder, "aria-expanded") == "true"
+        assert page.evaluate(READING_ROWS, DRAWER) == [
+            {"label": "창세기", "ref": "3:7", "name": "창세기 3:7", "badge": None, "badgeHidden": None, "active": False},
+            {"label": "시편", "ref": "1편", "name": "시편 1편, 완독 1회", "badge": "✓", "badgeHidden": "true",
+             "active": False},
+            {"label": "오바디야", "ref": "1장", "name": "오바디야 1장, 완독 2회", "badge": "✓2", "badgeHidden": "true",
+             "active": False},
+            {"label": "토비트", "ref": "2장", "name": "토비트 2장", "badge": None, "badgeHidden": None, "active": False},
+        ]
+
+        # 외경을 구약에 섞어 보이면(ADR-024 §1) 토비트가 성서 목록처럼 시편 앞에 온다. 주소는 성서 목록의 링크와 같다
+        page.evaluate("() => { localStorage.setItem('bible-book-order', 'vulgate'); renderBookmarkTree(); }")
+        hrefs = page.evaluate(
+            "(sel) => [...document.querySelectorAll(sel + ' > .bm-reading-folder .bm-bookmark-link')].map((a) => a.getAttribute('href'))",
+            DRAWER)
+        assert hrefs == ["/gen/3?at=7", "/tob/2", "/ps/1", "/obad/1"]
+
+        page.locator(f"{folder} .bm-bookmark-link", has_text="창세기").click()
+        page.wait_for_selector("#bookmark-drawer", state="hidden")
+        page.wait_for_selector("article.chapter-text .verse")
+        assert page.evaluate("() => location.pathname + location.search") == "/gen/3?at=7"
+
+        # 그 장에서 다시 열면 펼쳐 둔 기록이 없어도 펼쳐지고, 그 책의 행이 지금 화면으로 표시된다
+        page.evaluate("() => localStorage.removeItem('bible-reading-folder-expanded')")
+        page.locator(".title-bookmark-btn").click()
+        page.wait_for_selector("#bookmark-drawer:not([hidden])")
+        assert page.get_attribute(folder, "aria-expanded") == "true"
+        assert [r["active"] for r in page.evaluate(READING_ROWS, DRAWER)] == [True, False, False, False]
+    finally:
+        ctx.close()
+
+
+def test_읽던_위치_폴더는_고치거나_지우거나_옮길_수_없다(browser):
+    """폴더와 안의 북마크에는 수정과 삭제 단추, 끌기 손잡이, 선택 원, 모아 읽기 단추와 저장된 항목의 id가 없다. 밀어도 버튼이
+    나오지 않고, 저장된 북마크를 이 폴더 위로 끌어 놓아도 저장된 목록이 그대로다. 저장 위치 목록, 옮기기 선택기, 내보내기
+    파일에도 없다. 저장된 북마크가 아니라 읽기 기록에서 그리기 때문이다(ADR-069 §5)."""
+    # 큰 화면: 패널(직접 정렬이라 저장된 행에는 끌기 손잡이가 있다)
+    ctx = _seed_reading(browser, _READING)
+    try:
+        page = ctx.new_page()
+        page.goto(f"{BASE}/gen/1")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.evaluate("(s) => window.syncStoreV2.saveBookmarks(s)", _SAVED)
+        page.locator(".title-bookmark-btn").click()
+        page.wait_for_selector("#bookmark-drawer:not([hidden])")
+        folder = f"{DRAWER} > .bm-reading-folder"
+        page.click(f"{folder} > .bm-folder-row")
+        assert page.evaluate(LOCKED, DRAWER) == {"rows": 4, "ids": 0, "controls": 0}
+
+        before = _get_bookmarks(page)
+        assert page.evaluate(DRAG_START, f"{DRAWER} li[data-id='bm-a'] .bm-drag-handle")
+        assert page.evaluate(DRAG_OVER, f"{DRAWER} li[data-id='f-1'] > .bm-folder-row") == 1   # 저장된 폴더에는 놓을 자리가 생긴다
+        assert page.evaluate(DRAG_OVER, f"{folder} > .bm-folder-row") == 0
+        assert page.evaluate(DRAG_OVER, f"{folder} .bm-reading-bookmark .bm-bookmark-row") == 0
+        page.evaluate(DRAG_DROP, f"{folder} .bm-reading-bookmark .bm-bookmark-row")
+        assert _get_bookmarks(page) == before
+
+        page.click("#bm-save-chapter-btn")
+        page.wait_for_selector("#bm-save-modal:not([hidden])")
+        page.click("#bm-folder-combobox-btn")
+        options = page.locator("#bm-save-modal .bm-folder-combobox-option").all_text_contents()
+        assert any("하늘" in o for o in options), options
+        assert not any("읽던 위치" in o for o in options), options
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#bm-save-modal", state="hidden")
+
+        page.evaluate(CAPTURE_EXPORT)
+        page.click("#bm-overflow-btn")
+        page.click("#bm-export-btn")
+        exported = page.evaluate("() => window.__exported")
+        assert "읽던 위치" not in exported
+        assert [item["id"] for item in json.loads(exported)["bookmarks"]] == ["bm-a", "f-1"]
+    finally:
+        ctx.close()
+
+    # 작은 화면: 전체 화면 목록(밀어서 버튼 보기와 선택 모드의 옮기기)
+    ctx = _seed_reading(browser, _READING, **_MOBILE)
+    try:
+        page = ctx.new_page()
+        _open_bookmarks_view(page)
+        _save_bookmarks(page, _SAVED)
+        folder = f"{FULL_VIEW} > .bm-reading-folder"
+        page.click(f"{folder} > .bm-folder-row")
+        assert page.evaluate(LOCKED, FULL_VIEW) == {"rows": 4, "ids": 0, "controls": 0}
+
+        page.evaluate(SWIPE, [f"{FULL_VIEW} li[data-id='bm-a'] > .bm-bookmark-row", -160])
+        page.wait_for_selector(f"{FULL_VIEW} li[data-id='bm-a'] > .bm-bookmark-row.bm-swiped")   # 저장된 행은 밀린다
+        for row in (f"{folder} > .bm-folder-row", f"{folder} .bm-reading-bookmark .bm-bookmark-row"):
+            for dx in (-160, 160):
+                page.evaluate(SWIPE, [row, dx])
+        page.wait_for_timeout(300)
+        assert page.locator(f"{folder} .bm-swiped, {folder} .bm-swiping").count() == 0
+        assert page.evaluate(
+            "(sel) => [...document.querySelectorAll(sel + ' .bm-row-content')].every((c) => getComputedStyle(c).transform === 'none')",
+            folder)
+
+        _enter_select_mode(page)
+        page.click(f"{FULL_VIEW} li[data-id='bm-a'] > .bm-bookmark-row")
+        page.click("#bm-select-move-btn")
+        page.wait_for_selector("#bm-move-modal:not([hidden])")
+        targets = page.locator("#bm-move-list .bm-move-item").all_text_contents()
+        assert any("하늘" in t for t in targets), targets
+        assert not any("읽던 위치" in t for t in targets), targets
+    finally:
+        ctx.close()
+
+
+def test_선택_모드에서_읽던_위치_행은_아무것도_하지_않는다(browser):
+    """선택 모드에서 폴더와 안의 북마크를 눌러도 다른 화면으로 가거나 선택되거나 펼침이 바뀌지 않고, 흐리게 보인다. 전체 선택의
+    수에도 들지 않는다(ADR-069 §5)."""
+    ctx = _seed_reading(browser, _READING, **_MOBILE)
+    try:
+        page = ctx.new_page()
+        _open_bookmarks_view(page)
+        _save_bookmarks(page, _SAVED)
+        folder = f"{FULL_VIEW} > .bm-reading-folder"
+        page.click(f"{folder} > .bm-folder-row")   # 펼쳐 둔다
+        _enter_select_mode(page)
+        assert float(page.evaluate("(sel) => getComputedStyle(document.querySelector(sel)).opacity", folder)) < 1
+
+        page.locator(f"{folder} .bm-bookmark-link").first.click()
+        page.click(f"{folder} > .bm-folder-row")
+        page.wait_for_timeout(300)
+        assert page.evaluate("() => location.pathname + location.search") == "/bookmarks"
+        assert page.get_attribute(folder, "aria-expanded") == "true"
+        assert page.locator("#bm-select-count").inner_text() == "항목을 선택하세요"
+
+        page.locator(".bm-select-allbtn").click()
+        assert page.locator("#bm-select-count").inner_text() == "2개 선택됨"
+    finally:
+        ctx.close()
+
+
+def test_읽던_위치_폴더의_펼침은_기기에_남는다(browser):
+    """펼치고 접은 상태는 이 기기의 키에 두어 다시 그려도 그대로다. 패널의 방향 키로 펼치고 접어도 같다. 동기화 문서의 북마크에는
+    이 폴더가 없다(ADR-069 §5)."""
+    ctx = _seed_reading(browser, _READING)
+    try:
+        page = ctx.new_page()
+        _open_drawer_on_book_list(page)
+        _save_bookmarks(page, _SAVED)
+        folder = f"{DRAWER} > .bm-reading-folder"
+
+        def state():
+            return (page.get_attribute(folder, "aria-expanded"),
+                    page.evaluate("() => localStorage.getItem('bible-reading-folder-expanded')"))
+
+        assert state() == ("false", None)
+        page.click(f"{folder} > .bm-folder-row")
+        assert state() == ("true", "1")
+        page.evaluate("() => renderBookmarkTree()")
+        assert state() == ("true", "1")
+
+        page.focus(folder)
+        page.keyboard.press("ArrowLeft")
+        assert state() == ("false", None)
+        page.evaluate("() => renderBookmarkTree()")
+        assert state() == ("false", None)
+        page.focus(folder)
+        page.keyboard.press("ArrowRight")
+        assert state() == ("true", "1")
+
+        doc = page.evaluate("() => localStorage.getItem('bible-bookmarks-v2')")
+        assert "읽던 위치" not in doc
+        assert sorted(json.loads(doc)["bookmarks"]["items"]) == ["bm-a", "f-1"]
+    finally:
+        ctx.close()
