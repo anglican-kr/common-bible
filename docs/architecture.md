@@ -55,7 +55,7 @@ Google Drive 동기화와 OAuth는 외부 서비스에 의존한다. 서버가 �
         │                                                            │
         │   ┌─ index.html (<script src> 33개) ─────┐                 │
         │   │  app.js + app/* 20개 (화면)          │                 │
-        │   │   + import 전용 app/* 6개            │                 │
+        │   │   + import 전용 app/* 7개            │                 │
         │   │   + 처음 갈 때 import() 4개(교회력)  │                 │
         │   │  drive-sync.js + sync/* 5개 (동기화) │                 │
         │   │  audio-cache.js  (오프라인 오디오)   │                 │
@@ -165,9 +165,9 @@ scripts/gen_manifests.py  ← 콘텐츠 해시 매니페스트 (ADR-021)
 
 ## 4. 런타임: 클라이언트 모듈 지도
 
-런타임 코드는 자바스크립트 파일 44개로 나뉜다(`js/` 8개, `js/app/` 31개, `js/sync/` 5개). 메인 스레드에서 쓰는 파일이 43개이고, 그 안에 `index.html`의 `<script src>` 33개, `import`로만 불러오는 모듈 6개(`bookmark-*` 5개와 `reading-progress.js`), 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 4개가 있다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
+런타임 코드는 자바스크립트 파일 45개로 나뉜다(`js/` 8개, `js/app/` 32개, `js/sync/` 5개). 메인 스레드에서 쓰는 파일이 44개이고, 그 안에 `index.html`의 `<script src>` 33개, `import`로만 불러오는 모듈 7개(`bookmark-*` 6개와 `reading-progress.js`), 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 4개가 있다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
 
-ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메인 모듈 8개로 나뉘었고, 남은 `app.js`에는 부트스트랩과 서비스 워커 등록 정도만 있다. 자세한 분할 결과는 [`docs/archive/design/app-modularization.md`](archive/design/app-modularization.md). 분할과 함께 ADR-019로 모듈 시스템을 **ESM으로 한꺼번에 전환**했다(2026-05-09 · 05-10). 이후 ADR-022(인용과 주석), ADR-027, ADR 030-035, ADR-037, ADR-038이 모듈을 더했다. ADR-034 2차 분할과 그 뒤의 `bookmark.js` 분할이 커진 모듈을 나눠, 지금 `js/app/` 도메인 모듈은 **31개**다(교회력 엔진 `liturgical-engine.js`, 성무일과 엔진 `office-engine.js`, 전례독서 뷰 `lectionary.js`, 캘린더 탭 `calendar.js` 포함).
+ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메인 모듈 8개로 나뉘었고, 남은 `app.js`에는 부트스트랩과 서비스 워커 등록 정도만 있다. 자세한 분할 결과는 [`docs/archive/design/app-modularization.md`](archive/design/app-modularization.md). 분할과 함께 ADR-019로 모듈 시스템을 **ESM으로 한꺼번에 전환**했다(2026-05-09 · 05-10). 이후 ADR-022(인용과 주석), ADR-027, ADR 030-035, ADR-037, ADR-038이 모듈을 더했다. ADR-034 2차 분할과 그 뒤의 `bookmark.js` 분할이 커진 모듈을 나눠, 지금 `js/app/` 도메인 모듈은 **32개**다(교회력 엔진 `liturgical-engine.js`, 성무일과 엔진 `office-engine.js`, 전례독서 뷰 `lectionary.js`, 캘린더 탭 `calendar.js` 포함).
 
 ### 로드 방식
 
@@ -179,7 +179,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `<script defer>` (classic)               | 3       | `audio-cache.js`, `manifest-sync.js`, `offline-save.js`. `sw.js`도 `audio-cache.js`를 `importScripts()`로 불러오므로 classic이어야 한다(ADR-019 §"예외"). 나머지 둘도 classic이지만 `sw.js`는 불러오지 않는다 |
 | `<script>` (head, 즉시 실행)             | 1       | `pre-fetch.js`. `<head>`에서 즉시 `data/books.json` 내려받기를 시작한다. `type="module"`은 자동으로 지연 실행되어 요청이 늦어진다 |
 
-`<script>` 태그가 없는 런타임 파일이 11개 더 있다. `search-worker.js`는 `new Worker()`로 따로 만드는 독립 컨텍스트이다. `bookmark-{tree,gestures,select,menu,verse-select}.js` 5개는 `bookmark.js`가 ESM `import`로 불러오며, 브라우저가 `import` 그래프를 따라 받는다. `reading-progress.js`도 같은 방식으로 받는다. 교회력 넷은 `routing.js`가 그 화면에 처음 갈 때 동적 `import()`로 불러온다. 검색 화면도 전례일 결과가 처음 나올 때 엔진을 같은 방식으로 불러온다(ADR-044 §1). 캘린더 탭은 넷을, 전례독서 화면은 뷰와 두 엔진을 한꺼번에 요청한다. 차례로 받으면 왕복이 한 번 더 든다(Chromium. WebKit은 앱 안에서 처음 갈 때 의존 모듈을 한 번 더 요청한다. [`known-issues.md`](known-issues.md) §13). 성서만 읽는 세션은 넷을 불러오지 않고(셋이던 때 원본 약 210KB, gzip 약 70KB), 서비스 워커는 오프라인용으로 넷을 미리 받는다(§4.6). 이득과 대가는 서비스 워커 캐시가 없는 첫 방문에만 있다. 첫 화면은 느린 4G에서 0.39초 빨라지고, 첫 방문에 성서 화면에서 캘린더 탭을 열면 0.53초, 그 주소로 바로 들어오면 0.16-0.2초 늦어진다. 바로 열기를 미리 받는 `modulepreload`는 넣지 않았다. WebKit에서 실패한 미리 받기가 그 탭을 막기 때문이다(ADR-038 「검토한 대안 — 모듈 로드」 E). 재방문의 부팅 시간은 어느 쪽이든 측정 오차 안이다(ADR-038 §2 「구현」의 실측). 받지 못하면 라우터가 그 뷰의 제목으로 실패 화면을 그리고 「다시 불러오기」(페이지 새로 고침)를 단다. 지정자는 글자 그대로 둔다. `tests/unit/sw.test.js`가 그 지정자를 따라가 오프라인 목록과 대조하고, 넷이 부팅 그래프 밖에 있는지도 확인한다.
+`<script>` 태그가 없는 런타임 파일이 12개 더 있다. `search-worker.js`는 `new Worker()`로 따로 만드는 독립 컨텍스트이다. `bookmark-{tree,gestures,select,menu,verse-select}.js` 5개는 `bookmark.js`가 ESM `import`로 불러오며, 브라우저가 `import` 그래프를 따라 받는다. `bookmark-import.js`는 `bookmark-modals.js`와 `bookmark.js`가 불러온다. `reading-progress.js`도 같은 방식으로 받는다. 교회력 넷은 `routing.js`가 그 화면에 처음 갈 때 동적 `import()`로 불러온다. 검색 화면도 전례일 결과가 처음 나올 때 엔진을 같은 방식으로 불러온다(ADR-044 §1). 캘린더 탭은 넷을, 전례독서 화면은 뷰와 두 엔진을 한꺼번에 요청한다. 차례로 받으면 왕복이 한 번 더 든다(Chromium. WebKit은 앱 안에서 처음 갈 때 의존 모듈을 한 번 더 요청한다. [`known-issues.md`](known-issues.md) §13). 성서만 읽는 세션은 넷을 불러오지 않고(셋이던 때 원본 약 210KB, gzip 약 70KB), 서비스 워커는 오프라인용으로 넷을 미리 받는다(§4.6). 이득과 대가는 서비스 워커 캐시가 없는 첫 방문에만 있다. 첫 화면은 느린 4G에서 0.39초 빨라지고, 첫 방문에 성서 화면에서 캘린더 탭을 열면 0.53초, 그 주소로 바로 들어오면 0.16-0.2초 늦어진다. 바로 열기를 미리 받는 `modulepreload`는 넣지 않았다. WebKit에서 실패한 미리 받기가 그 탭을 막기 때문이다(ADR-038 「검토한 대안 — 모듈 로드」 E). 재방문의 부팅 시간은 어느 쪽이든 측정 오차 안이다(ADR-038 §2 「구현」의 실측). 받지 못하면 라우터가 그 뷰의 제목으로 실패 화면을 그리고 「다시 불러오기」(페이지 새로 고침)를 단다. 지정자는 글자 그대로 둔다. `tests/unit/sw.test.js`가 그 지정자를 따라가 오프라인 목록과 대조하고, 넷이 부팅 그래프 밖에 있는지도 확인한다.
 
 모듈 사이의 의존은 여전히 `window.X` 공개 인터페이스(파사드. `window.driveSync`, `window.appHelpers` 같은 전역 객체)가 주류이고, ADR-019는 이를 **점진적으로 폐기할 대상**으로 정했다. 새 코드는 `import`와 `export`로 작성하기를 권한다.
 
@@ -198,7 +198,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/types.d.ts`       | 도메인 타입을 정의하는 한 곳 ([ADR-012](decisions/012-typescript-incremental-adoption.md))                                               | —       |
 | `js/package.json`     | 타입 검사가 `js/`의 `import` 경로를 ES 모듈 규칙으로 찾게 한다(`"type": "module"`). 그래서 확장자 없는 상대 경로가 타입 오류가 된다 ([ADR-012](decisions/012-typescript-incremental-adoption.md) 「컴파일러 옵션」) | —       |
 
-**`js/app/` 도메인 모듈 31개** (ADR-018 1차 분할, ADR-022 인용과 주석, ADR-034 2차 분할, `bookmark.js` 분할, 교회력 엔진, 전례독서 뷰, 캘린더 탭):
+**`js/app/` 도메인 모듈 32개** (ADR-018 1차 분할, ADR-022 인용과 주석, ADR-034 2차 분할, `bookmark.js` 분할, 교회력 엔진, 전례독서 뷰, 캘린더 탭):
 
 | 파일                               | 역할                                                                                                                                                                       | 라인 수 |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
@@ -216,7 +216,8 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/app/lectionary.js`             | 전례독서 뷰. `/lectionary[/YYYY-MM-DD]`를 맡는다. 순수 모델 `buildLectionaryModel`은 초기 선택, 트랙, 대안 세트 네 갈래(「또는」, 조건부, 괄호 선택 구절 합침, 앞 본문의 일부인 「또는」 합침), 독서 카드, 본기도, 전례독서 목록, 헤더 색, URL 상태를 만든다(`LECTIONARY_MODEL` 마커 블록). DOM은 본기도와 그다음 독서 네 슬롯(`appendVerses`로 계응 시편과 영광송 1회, 선택 구절 〔 〕), 전례독서 목록, 독서 카드, 「독서 · 본기도」 세그먼트, 본기도 번호를 그리고, 머리의 제목 자리에 날짜 이동 줄(`commitTitleDateNav`. 세 칸은 `commitDateBar`가 그리고 캘린더와 공유한다)을 그린다. 다시 그리는 링크는 포커스 키만 단다(포커스는 라우터가 돌려준다). 엔진을 처음 쓰는 화면이다([ADR-038](decisions/038-calendar-lectionary-ui.md) §3). 머리와 실패 화면은 `views.js`의 것을 쓴다. 부팅할 때 싣지 않는다. `/lectionary`(또는 캘린더 탭)에 처음 갈 때 `routing.js`가 `import()`로 불러온다 | ~1,680 |
 | `js/app/calendar.js`               | 캘린더 탭. `/calendar[/YYYY-MM]` 월간 표와 `/calendar/list[/YYYY-MM-DD]` 목록을 맡는다. 순수 모델 `buildMonthGrid`와 `calendarDay`는 6주 × 7일 칸을 만들고, 칸마다 이름 하나(대표. 격자 평일이면 사계재, 기념일, 번호 주일 「연중29주」), 그날의 전례색 `colors`, 전례년 첫날 표지, 링크 이름을 정한다(`CALENDAR_MODEL` 마커 블록). DOM은 `<table>` 7열이고, 머리의 날짜 이동 줄은 전례독서와 같다. 월간은 캘린더 묶음만, 목록은 줄의 글이 전례독서 모델에서 오므로(`listRowOf`, `headLinesOf`) 독서 묶음도 프리로드한다. 목록은 위아래로 이어져, 경계 요소 둘을 `IntersectionObserver`로 보며 줄을 한 주씩 더하고 먼 줄을 내린다(`startListScroll`). 스크롤이 멈추면 맨 위 줄의 날짜를 주소에 남긴다(`saveTopRow`). 이름, 날짜, 색 함수와 날짜 이동 줄은 `lectionary.js`에서, 계산 범위 판정은 엔진에서, 머리와 실패 화면은 `views.js`에서 `import`한다([ADR-038](decisions/038-calendar-lectionary-ui.md) §1, §2). 부팅할 때 싣지 않는다. `/calendar`에 처음 갈 때 `routing.js`가 `import()`로 불러온다 | ~1,010 |
 | `js/app/bookmark-core.js`          | DOM이 없는 북마크 로직(트리 조회, 삽입, 삭제, href와 공유, 정렬과 최근 본 순서, 활성 경로 판정 함수, 옛 버전 절 범위 옮기기 `migrateLegacyBookmark`). `window` 파사드 없이 다른 모듈이 `import`로 쓴다(자기 `<script>` 태그는 있다. ADR-034) | ~455    |
-| `js/app/bookmark-modals.js`        | 북마크 모달 7종(확인, 새 폴더와 폴더 수정, 폴더 콤보박스, 저장과 편집, 병합, 가져오기, 이동 선택기)과 렌더 콜백 의존성 주입, 하나로 모은 Esc 스택(`closeTopmostModal`)(ADR-034). 가져오기는 항목을 하나씩 검사해 어긋난 것만 빼고 들이고(`_sanitizeImportItems`. ADR-040), 옛 버전의 절 범위는 들이면서 옮기고, 64자가 넘는 메모와 폴더 이름은 줄인다. 확인 모달에서 취소 단추를 숨긴 알림 `openNoticeModal`(통독 축하, ADR-069 §3) | ~1,430  |
+| `js/app/bookmark-modals.js`        | 북마크 모달 7종(확인, 새 폴더와 폴더 수정, 폴더 콤보박스, 저장과 편집, 병합, 가져오기, 이동 선택기)과 렌더 콜백 의존성 주입, 하나로 모은 Esc 스택(`closeTopmostModal`)(ADR-034). 가져오기는 파일을 읽고 성서 목록을 받아 대화상자를 열고 저장하는 일만 하고, 검사와 계산은 `bookmark-import.js`에 맡긴다. 확인 모달에서 취소 단추를 숨긴 알림 `openNoticeModal`(통독 축하, ADR-069 §3) | ~1,035  |
+| `js/app/bookmark-import.js`        | 북마크 가져오기의 계산(`IMPORT_CALC` 마커 블록, 화면을 만지지 않는다). 파일의 겉모양(`_readImportFile`), 항목을 하나씩 검사해 어긋난 것만 빼고 64자가 넘는 메모와 폴더 이름은 줄이고 옛 버전의 절 범위를 옮기기(`_prepareImport`, [ADR-040](decisions/040-bookmark-import-items.md)), 병합과 크기 검사와 누를 때의 안내(`_pressImport`). 메모와 폴더 이름의 상한 `BOOKMARK_NOTE_MAX`, `FOLDER_NAME_MAX`도 여기 있다. 태그 없이 `import`로 불러온다 | ~505    |
 | `js/app/bookmark.js`               | 북마크 **드로어와 헤더의 조정 모듈**. 드로어 생명주기, 헤더 버튼, 초기화 연결, 파사드, `keydown` 처리와 Drive 연결 해제 모달(「파일 유지」, 「파일도 삭제」)을 맡는다. 트리 그리기, 제스처, 선택, ⋯ 메뉴, 절 선택은 아래 5개 모듈로 나눴다(ADR-034 후속, 2026-06-11) | ~570    |
 | `js/app/bookmark-tree.js`          | 트리 그리기. 행별 빌더(스와이프 액션, 드래그 핸들, 선택 원, 폴더 읽기 버튼), `renderBookmarkTree`(드로어 본문과 전체 화면), `_rerenderActiveBookmarkTree` 허브, `renderBookmarksView`, 드로어 키보드 내비게이션. 목록 끝의 고칠 수 없는 「읽던 위치」 폴더(`_buildReadingFolder`, `_buildReadingBookmark`, [ADR-069](decisions/069-reading-progress.md) §5) | ~745    |
 | `js/app/bookmark-gestures.js`      | 제스처 엔진. 드래그로 순서 바꾸기(≡ 핸들에서만 시작한다. ADR-010 개정), 스와이프 액션 노출, 스와이프를 놓을 때의 계산(`SWIPE_GESTURE` 마커 블록, 유닛 테스트), 통합 포인터 핸들러      | ~505    |
@@ -234,7 +235,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/app/routing.js`                | URL 파싱(`parsePath`. `/lectionary`의 쿼리 상태를 포함하고, 여러 구간의 절 범위는 앱이 쓰는 표기만 강조한다. 앞뒤 쉼표는 떼고 `verse-spec.js isWellFormedSpec`으로 검사한다), SPA 내비게이션(`navigate`), `route()` 조정 함수, 페이지 메타 정보와 분석, 읽기 위치 스크롤 추적, 링크 클릭과 `popstate` 리스너(ADR-034 PR5a). 링크 클릭 인터셉터가 같은 화면을 다시 그리는 링크의 자리를 재 두었다가 `route()`의 `finally`에서 돌려주고(ADR-031 §5), 페이지 안 링크(「본문 바로가기」)는 라우트하지 않고 대상으로 포커스만 옮긴다. 캘린더와 전례독서 모듈은 그 분기에서 처음 갈 때 `import()`로 한꺼번에 받고(`openLazyView`. 받은 모듈은 기억해 두어 다시 그릴 때 기다리지 않는다), 받지 못하거나 그리다 오류가 나면 `views.js`의 실패 화면(그 뷰의 제목, 머리, 「다시 불러오기」. [ADR-038](decisions/038-calendar-lectionary-ui.md) §2 「구현」)을 그린다. 성서 화면의 없는 장, 없는 주소, 받지 못한 자료도 `views.js`의 실패 화면이다(`showBibleFailure`, ADR-024 §6). 공용 `catch`도 낡은 `route()`의 실패는 버린다. 장 화면마다 장을 읽었는지 재는 일을 시작하고 멈추며, 성서 목록이 만드는 `?at=`의 절을 읽는다([ADR-069](decisions/069-reading-progress.md) §1, §4) | ~1,030 |
 | `js/app/tabbar.js`                 | 탭 바. 활성 상태, 슬라이딩 인디케이터(ADR-034 PR3), 스크롤 축소, 검색 원형(검색 화면으로 가기와 위쪽 입력창 포커스, ADR-048), iOS의 어긋남 붙잡기와 dev의 화면 진단 기록(known-issues §88, §93) ([ADR-030](decisions/030-morphing-tab-bar.md))                    | ~680    |
 
-`bookmark-{tree,gestures,select,menu,verse-select}.js` 5개는 `index.html`에 `<script>` 태그가 없다. `bookmark.js`가 ESM `import`로 불러온다. `reading-progress.js`도 태그가 없고 `routing.js`, `views.js`, `bookmark-tree.js`가 `import`로 불러온다. 이 모듈은 통독 축하 대화상자를 열려고 `bookmark-modals.js`를 `import`한다. `bookmark-modals.js`는 이 모듈을 `import`하지 않으므로 순환하지 않는다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)도 태그가 없다(위 「로드 방식」).
+`bookmark-{tree,gestures,select,menu,verse-select}.js` 5개는 `index.html`에 `<script>` 태그가 없다. `bookmark.js`가 ESM `import`로 불러온다. `bookmark-import.js`도 태그가 없고 `bookmark-modals.js`와 `bookmark.js`가 `import`로 불러온다. `reading-progress.js`도 태그가 없고 `routing.js`, `views.js`, `bookmark-tree.js`가 `import`로 불러온다. 이 모듈은 통독 축하 대화상자를 열려고 `bookmark-modals.js`를 `import`한다. `bookmark-modals.js`는 이 모듈을 `import`하지 않으므로 순환하지 않는다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)도 태그가 없다(위 「로드 방식」).
 
 **`js/sync/` 동기화 계층:**
 
@@ -651,6 +652,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 - 북마크 제스처 (드래그로 순서 바꾸기, 스와이프 액션): `js/app/bookmark-gestures.js`
 - 북마크 선택 삭제 모드와 절 선택 모드: `js/app/bookmark-select.js`, `js/app/bookmark-verse-select.js`
 - 북마크 모달 7종, 순수 로직, 절 스펙: `js/app/bookmark-modals.js`, `js/app/bookmark-core.js`, `js/app/verse-spec.js`
+- 북마크 가져오기의 검사와 병합, 크기 계산: `js/app/bookmark-import.js`
 - 설정 화면 + 외관 적용: `js/app/settings-ui.js`
 - 공통 DOM 헬퍼 + `emptyState` 빌더: `js/app/helpers.js`
 - 오버레이 컨트롤러와 시트 팩토리 (모달, 드로어, 시트, 팝오버의 생명주기): `js/app/overlay.js`
