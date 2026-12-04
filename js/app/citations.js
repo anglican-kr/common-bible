@@ -1199,7 +1199,9 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     // Delegated click: cite chips → sheet, note anchors → tooltip, outside → close.
     document.body.addEventListener("click", (e) => {
       const target = e.target;
-      if (!(target instanceof HTMLElement)) return;
+      // Element, not HTMLElement: a click on an icon lands on its <svg> or <path> (SVGElement), and is still a click
+      // outside the tooltip (known-issues §73).
+      if (!(target instanceof Element)) return;
 
       // Cite chip
       const chip = target.closest(".cite-chip");
@@ -1223,10 +1225,14 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         return;
       }
 
-      // Click outside any open tooltip → close it.
+      // Click outside any open tooltip → close it. Focus goes back to the anchor only when the click left it on the
+      // page body or in the tooltip being hidden. A control the click focused, or a panel it opened that took focus
+      // (the settings popover focuses itself in its click handler, before this one runs), keeps it (known-issues §73).
       const tt = document.getElementById("note-tooltip");
       if (tt && !tt.hidden && !tt.contains(target)) {
-        closeNoteTooltip();
+        const active = document.activeElement;
+        if (!active || active === document.body || active === _currentNoteAnchor || tt.contains(active)) closeNoteTooltip();
+        else hideNoteTooltip();
       }
     });
   }

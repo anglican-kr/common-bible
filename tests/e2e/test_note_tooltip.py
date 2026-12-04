@@ -395,8 +395,8 @@ def test_note_tooltip_closes_on_redraw_of_the_same_address(browser):
 
 def test_note_tooltip_closes_on_tab_bar_icon_and_tab_keeps_focus(browser):
     """휴대폰 폭에서 툴팁을 연 채 탭 바의 캘린더 아이콘을 누르면 툴팁이 닫히고 감시가 풀린다. 누른 곳이 아이콘(SVG)이라
-    툴팁 바깥을 누르면 닫는 처리가 받지 않아, 그전에는 캘린더 화면에 툴팁이 남았다. 화면을 옮기며 닫을 때는 포커스를 옛 화면의
-    표지로 돌리지 않으므로, 누른 탭이 포커스를 지닌다."""
+    known-issues §73을 고치기 전에는 툴팁 바깥을 누르면 닫는 처리가 받지 않았고, 라우터가 닫기 전에는 캘린더 화면에 툴팁이 남았다.
+    화면을 옮기며 닫을 때는 포커스를 옛 화면의 표지로 돌리지 않으므로, 누른 탭이 포커스를 지닌다."""
     ctx, page = _open_recording(browser, MOBILE_VIEWPORT, "/1kgs/5")
     try:
         _open_recorded_tooltip(page)
@@ -443,5 +443,76 @@ def test_note_tooltip_opened_while_the_next_screen_loads_closes(browser, viewpor
         page.wait_for_function(NOTE_TOOLTIP_OPEN)
         page.evaluate("() => window.appCitations.hideNoteTooltip({ ifAnchorGone: true })")
         assert page.evaluate(NOTE_TOOLTIP_OPEN)
+    finally:
+        ctx.close()
+
+
+# 지금 포커스가 놓인 요소를 가리키는 선택자 가운데 맞는 것. 맞는 것이 없으면 태그 이름
+_FOCUS_IN = """(sels) => {
+  const a = document.activeElement;
+  const hit = sels.find((s) => a && a.matches(s));
+  return hit || (a ? a.tagName : null);
+}"""
+
+
+def _click_center(page, locator):
+    """그 요소의 가운데를 마우스로 누르고, 누른 곳의 요소가 아이콘의 그림(SVG)이었는지 돌려준다."""
+    box = locator.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    is_icon = page.evaluate("([x, y]) => document.elementFromPoint(x, y) instanceof SVGElement", [x, y])
+    page.mouse.click(x, y)
+    return is_icon
+
+
+def test_note_tooltip_closes_on_the_settings_icon_and_the_popover_keeps_focus(browser):
+    """known-issues §73: 데스크톱에서 툴팁을 연 채 설정 단추의 아이콘(SVG)을 누르면 툴팁이 닫히고 설정 팝오버가 열린다. 그전에는
+    누른 곳이 그림이라 바깥 누름 처리가 받지 않아, 팝오버와 툴팁이 함께 열려 있었다. 팝오버가 받은 포커스는 표지로 끌려오지 않는다."""
+    ctx, page = _open_chapter(browser, {"width": 1280, "height": 800})
+    try:
+        _tap_anchor(page)
+        assert _click_center(page, page.locator("#settings-anchor .settings-btn"))
+        page.locator(".settings-popover").wait_for(state="visible")
+        page.wait_for_function(f"() => !({NOTE_TOOLTIP_OPEN})()")
+        assert page.evaluate(_FOCUS_IN, [".settings-popover"]) == ".settings-popover"
+    finally:
+        ctx.close()
+
+
+def test_note_tooltip_closes_on_the_title_bookmark_icon(browser):
+    """known-issues §73: 휴대폰 폭에서 툴팁을 연 채 제목 표시줄의 북마크 아이콘을 누르면 툴팁이 닫히고 북마크 저장 창이 열린다.
+    화면을 옮기지 않는 아이콘이라 라우터가 닫아 주지 않는다. 저장 창의 제목 칸이 포커스를 지닌다."""
+    ctx, page = _open_chapter(browser, MOBILE_VIEWPORT)
+    try:
+        _tap_anchor(page)
+        assert _click_center(page, page.locator(".title-bookmark-btn"))
+        page.locator("#bm-label-input").wait_for(state="visible")
+        page.wait_for_function(f"() => !({NOTE_TOOLTIP_OPEN})()")
+        page.wait_for_function("() => document.activeElement && document.activeElement.id === 'bm-label-input'")
+    finally:
+        ctx.close()
+
+
+def test_note_tooltip_closed_by_a_keyboard_opened_popover_leaves_focus_in_it(browser):
+    """키보드로 툴팁을 연 뒤 설정 단추로 옮겨 Enter를 누르면 툴팁이 닫히고, 포커스는 팝오버의 첫 단추에 남는다. 그전에는 바깥 누름 처리가
+    팝오버가 연 뒤에 돌아 포커스를 표지로 되돌려, 팝오버는 열려 있는데 포커스는 본문에 있었다. 본문의 빈 곳을 누르면 지금처럼 표지로 돌아간다."""
+    ctx, page = _open_chapter(browser, {"width": 1280, "height": 800})
+    try:
+        anchor = page.locator(ANCHOR).first
+        anchor.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function(NOTE_TOOLTIP_OPEN)
+        page.locator("#settings-anchor .settings-btn").focus()
+        page.keyboard.press("Enter")
+        page.locator(".settings-popover").wait_for(state="visible")
+        assert page.evaluate(NOTE_TOOLTIP_OPEN) is False
+        assert page.evaluate("() => document.querySelector('.settings-popover').contains(document.activeElement)")
+        page.keyboard.press("Escape")
+        page.locator(".settings-popover").wait_for(state="hidden")
+
+        _tap_anchor(page)
+        text = page.locator(".verse").nth(1).bounding_box()
+        page.mouse.click(text["x"] + 4, text["y"] + text["height"] / 2)   # 절의 글자. 포커스를 받지 않는다
+        page.wait_for_function(f"() => !({NOTE_TOOLTIP_OPEN})()")
+        assert page.evaluate(_FOCUS_IN, [ANCHOR]) == ANCHOR
     finally:
         ctx.close()
