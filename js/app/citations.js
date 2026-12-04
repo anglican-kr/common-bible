@@ -523,6 +523,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         else if (part) tt.appendChild(part);
       }
     }
+    // Out of the page's Tab order: Tab reaches them from the anchor (_tabAroundNoteTooltip, known-issues §74).
+    for (const c of tt.querySelectorAll(TOOLTIP_CONTROLS)) c.setAttribute("tabindex", "-1");
     tt.hidden = false;
     _positionNoteTooltip(tt, anchorEl);
     _currentNoteAnchor = anchorEl;
@@ -587,6 +589,68 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const anchor = _currentNoteAnchor;
     hideNoteTooltip();
     if (anchor && typeof anchor.focus === "function") anchor.focus();
+  }
+
+  // ── Tab order around the tooltip (known-issues §74) ──
+  // The tooltip is one element at the end of <body>, so its controls (the parallel ※ tooltip's reference buttons)
+  // would come last in the page's Tab order — after the chapter links and the tab bar. openNoteTooltip takes them
+  // out of that order (tabindex -1) and, while the tooltip is open, Tab moves as if it sat right after its anchor:
+  // Tab on the anchor enters it, steps through its controls, then goes on to what follows the anchor; Shift+Tab
+  // walks the same way back. Left in the natural order they would also be reached from the page's last stop, and
+  // Tab from there would jump back to the anchor's place. The tooltip stays open when Tab leaves it, as it does
+  // when Tab leaves the anchor.
+
+  const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const TOOLTIP_CONTROLS = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
+
+  /**
+   * Rendered elements matching `selector` under `root`, in document order (the app sets no positive tabindex).
+   * @param {ParentNode} root
+   * @param {string} selector
+   * @returns {HTMLElement[]}
+   */
+  function _shown(root, selector) {
+    return /** @type {HTMLElement[]} */ (Array.from(root.querySelectorAll(selector)).filter((n) =>
+      n instanceof HTMLElement && n.getClientRects().length > 0 && !n.closest("[inert]")));
+  }
+
+  /**
+   * Where a Tab press should move focus around an open tooltip, or null to leave it to the browser.
+   * `inside`: the tooltip's controls in order; `after`: the page's tab stop that follows the anchor (null if none).
+   * @template T
+   * @param {{ shift: boolean, active: T | null, anchor: T, inside: ReadonlyArray<T>, after: T | null }} at
+   * @returns {T | null}
+   */
+  function _noteTooltipTabTarget({ shift, active, anchor, inside, after }) {
+    if (!inside.length || !active) return null;
+    const i = inside.indexOf(active);
+    if (!shift) {
+      if (active === anchor) return inside[0];
+      if (i >= 0) return i < inside.length - 1 ? inside[i + 1] : after;
+      return null;
+    }
+    if (i > 0) return inside[i - 1];
+    if (i === 0) return anchor;
+    if (after && active === after) return inside[inside.length - 1];
+    return null;
+  }
+
+  /** @param {KeyboardEvent} e */
+  function _tabAroundNoteTooltip(e) {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const tt = document.getElementById("note-tooltip");
+    const anchor = _currentNoteAnchor;
+    if (!tt || tt.hidden || !anchor || !anchor.isConnected) return;
+    const inside = _shown(tt, TOOLTIP_CONTROLS);
+    if (!inside.length) return;
+    const page = _shown(document, TABBABLE).filter((n) => n.tabIndex >= 0 && !tt.contains(n));
+    const at = page.indexOf(anchor);
+    if (at < 0) return;
+    const active = /** @type {HTMLElement | null} */ (document.activeElement);
+    const to = _noteTooltipTabTarget({ shift: e.shiftKey, active, anchor, inside, after: page[at + 1] ?? null });
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
   }
 
   // ── ADR-022 cite sheet (bottom sheet, modal) ──────────────────────────
@@ -1172,6 +1236,10 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         }
         return;
       }
+      if (e.key === "Tab") {
+        _tabAroundNoteTooltip(e);
+        return;
+      }
       // Enter / Space activates a focused cite chip or note anchor (both are
       // span role=button and need manual key handling; a native <button> would
       // do this for us). With the setting off a note anchor is plain text and
@@ -1284,6 +1352,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   return {
     _computeCiteShowPositions,
     _findRelocated,   // test seam — tests/unit/citations{,.data}.test.js
+    _noteTooltipTabTarget,   // test seam — tests/unit/citations.test.js
     chipText,
     buildCiteChip,
     wrapNoteAnchorsInArticle,

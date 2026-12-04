@@ -516,3 +516,49 @@ def test_note_tooltip_closed_by_a_keyboard_opened_popover_leaves_focus_in_it(bro
         assert page.evaluate(_FOCUS_IN, [ANCHOR]) == ANCHOR
     finally:
         ctx.close()
+
+
+# 사무엘하 5장의 병행 ※ 셋(5:1-10, 5:11-25, 5:14-16). 첫 ※의 툴팁에는 「1역대 11:1-9」로 가는 단추가 있다.
+PARALLEL = ".parallel-anchor[data-parallel-range='5:1-10']"
+PARALLEL_NEXT = ".parallel-anchor[data-parallel-range='5:11-25']"
+PARALLEL_REF = "#note-tooltip .parallel-tooltip-ref"
+# 툴팁 밖에서 Tab이 마지막으로 멈추는 곳에 포커스를 둔다
+_FOCUS_LAST_PAGE_STOP = """() => {
+  const tt = document.getElementById('note-tooltip');
+  const stops = [...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]')]
+    .filter((n) => n.tabIndex >= 0 && n.getClientRects().length > 0 && !tt.contains(n) && !n.closest('[inert]'));
+  stops.at(-1).focus();
+}"""
+
+
+@pytest.mark.parametrize("viewport", [MOBILE_VIEWPORT, {"width": 1280, "height": 800}], ids=["mobile", "desktop"])
+def test_tab_walks_through_the_parallel_tooltip_after_its_anchor(browser, viewport):
+    """known-issues §74: 키보드로 병행 ※의 툴팁을 열고 Tab을 누르면 툴팁 안의 참조 단추로 간다. 한 번 더 누르면 ※ 다음의 ※로
+    가고, Shift+Tab은 같은 길을 거꾸로 걷는다. 그전에는 툴팁이 문서의 맨 끝에 있어 Tab이 장의 다른 단추와 탭 바를 모두 지난 뒤에야
+    그 단추에 갔다. 페이지의 마지막 정지점에서 Tab을 눌러도 툴팁 안으로 들어가지 않는다. 툴팁은 Tab으로 표지를 떠나도 열려 있고,
+    단추에서 Enter를 누르면 인용 시트가 열린다."""
+    ctx = browser.new_context(viewport=viewport)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/2sam/5")
+        page.wait_for_selector(PARALLEL, state="attached", timeout=10_000)
+        page.locator(PARALLEL).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function(NOTE_TOOLTIP_OPEN)
+        walk = [("Tab", PARALLEL_REF), ("Tab", PARALLEL_NEXT), ("Shift+Tab", PARALLEL_REF), ("Shift+Tab", PARALLEL)]
+        for key, want in walk:
+            page.keyboard.press(key)
+            assert page.evaluate(_FOCUS_IN, [PARALLEL, PARALLEL_NEXT, PARALLEL_REF]) == want, (key, want)
+            assert page.evaluate(NOTE_TOOLTIP_OPEN)
+        page.evaluate(_FOCUS_LAST_PAGE_STOP)
+        page.keyboard.press("Tab")
+        assert page.evaluate("() => !document.getElementById('note-tooltip').contains(document.activeElement)")
+        page.locator(PARALLEL).focus()
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        page.locator("#cite-sheet").wait_for(state="visible")
+        page.wait_for_function("() => document.getElementById('cite-sheet').innerText.includes('1역대 11:1-9')")
+    finally:
+        ctx.close()
