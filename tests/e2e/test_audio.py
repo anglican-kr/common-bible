@@ -412,15 +412,18 @@ def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_s
 
 
 # ── 들은 구간(ADR-069 §1, 설계 reading-progress §5 「오디오」) ──
-# 오디오 파일 없이 시험하려고 `Audio`를 감싸 만든 요소를 잡아 두고, `played`와 `duration`을 고정한다.
+# 오디오 파일 없이 시험하려고 `Audio`를 감싸 만든 요소를 잡아 두고, `duration`을 100초로 고정한다. `played`는 `window.__played`의
+# 구간이다(처음에는 끝까지 들은 [[0, 100]]).
 _STUB_AUDIO = """
 (() => {
   const RealAudio = window.Audio;
+  window.__played = [[0, 100]];
   window.Audio = function () {
     const a = new RealAudio();
     Object.defineProperty(a, 'src', { set: () => {}, get: () => '' }); // no mp3 is fetched, so no error event
     Object.defineProperty(a, 'duration', { get: () => 100 });
-    Object.defineProperty(a, 'played', { get: () => ({ length: 1, start: () => 0, end: () => 100 }) });
+    Object.defineProperty(a, 'played', { get: () => ({
+      length: window.__played.length, start: (i) => window.__played[i][0], end: (i) => window.__played[i][1] }) });
     window.__audio = a;
     return a;
   };
@@ -447,4 +450,32 @@ def test_끝까지_들은_뒤에는_가려져도_들은_구간이_되살아나�
     page.evaluate("() => navigate('/')")
     page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === true")
     assert _heard(page) == {}, "ended 뒤의 비우기가 pagehide나 장을 떠날 때의 저장으로 되돌아왔다"
+    ctx.close()
+
+
+def _count(page, book, ch):
+    """장의 횟수: 읽기 기록의 모든 기기의 값의 합."""
+    return page.evaluate("""([book, ch]) => {
+      const counts = (window.syncStoreV2.loadReading() || {}).counts || {};
+      return Object.values(counts).reduce((n, dev) => n + ((dev[book] || [])[ch - 1] || 0), 0);
+    }""", [book, ch])
+
+
+def test_조금_듣고_끝나면_구간을_남기고_다시_끝까지_들으면_센다(browser):
+    """끝(`ended`)까지 모은 구간이 90%에 못 미치면 장을 세지 않고 구간을 남긴다. 이 방문에 다시 끝까지 들어 `played`가 쌓이면 그때
+    장을 세고 구간을 지운다(ADR-069 §1, 설계 §5)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("() => { window.__played = [[90, 100]]; }")   # 끝 가까이로 옮겨 10초만 들었다
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    assert _heard(page) == {"gen-1": {"d": 100, "r": [[90, 100]]}}
+    assert _count(page, "gen", 1) == 0
+    page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")   # 남긴 구간은 계속 모은다
+    assert _heard(page) == {"gen-1": {"d": 100, "r": [[90, 100]]}}
+
+    page.evaluate("() => { window.__played = [[0, 100]]; }")   # 처음부터 다시 끝까지 들었다
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    assert _count(page, "gen", 1) == 1
+    assert _heard(page) == {}
+    page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    assert _heard(page) == {}, "센 뒤의 비우기가 pagehide의 저장으로 되돌아왔다"
     ctx.close()

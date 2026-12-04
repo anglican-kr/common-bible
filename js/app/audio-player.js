@@ -186,7 +186,7 @@ async function audioErrorNotice(src, key, signal) {
 /** The chapter the player was built for, and its heard ranges are saved under this (설계 reading-progress §5). */
 let _heardBookId = "";
 let _heardChapter = 0;
-/** Set once the chapter was counted or the audio ended: `audio.played` stays cumulative, so a later flush would bring back the cleared entry. */
+/** Set once the chapter was counted (by screen or by this audio) and its entry cleared: `audio.played` stays cumulative, so a later flush would bring the entry back. */
 let _heardDone = false;
 
 /**
@@ -363,10 +363,13 @@ function showAudioPlayer(bookId, chapter) {
 
   audio.addEventListener("ended", () => {
     clearAudioTime();
-    // Heard to the end counts the chapter; the entry is cleared either way so the next listen starts fresh (설계 §5)
-    const enough = _flushHeard();
+    // 모은 구간이 오디오 길이의 90% 이상이면 장을 세고 구간을 지운다. 이번 방문에 화면으로 이미 세었으면 추적기가 무시하고 구간만
+    // 지운다. 못 미치면 구간을 남겨 다음에 그 장을 끝까지 들을 때 센다(ADR-069 §1, 설계 §5).
+    // `played` is cumulative, so listening to the end again in this visit still counts; only a cleared entry stops this
+    // audio's recording (`_heardDone`).
+    if (!_flushHeard()) return;
+    window.readingProgress?.chapterHeard(bookId, chapter);
     _heardDone = true;
-    if (enough) window.readingProgress?.chapterHeard(bookId, chapter);
     const heard = loadAudioHeard();
     delete heard[`${bookId}-${chapter}`];
     saveAudioHeard(heard);
