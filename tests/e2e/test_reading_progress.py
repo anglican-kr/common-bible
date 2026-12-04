@@ -303,6 +303,88 @@ def test_없는_절의_at은_장의_처음을_보인다(desktop_context):
     assert page.locator("article.chapter-text").count() == 1
 
 
+# 업데이트로 다시 불러온 화면(ADR-067 §4). 기록을 지우는 `CLEAR_APP_STORAGE` 없이 연다. 설치 안내를 막고 시작 화면을 「홈」으로
+# 두어, 이어읽기가 기억한 절이 `?at=` 말고는 장을 여는 자리를 정하지 않게 한다(test_auto_update.py와 같은 방법).
+_KEEP_STORAGE = ("try { localStorage.setItem('bible-install-nudge', JSON.stringify({ visits: 0, nextShow: 9999, neverShow: true }));"
+                 " localStorage.setItem('bible-startup', 'home'); } catch (_) {}")
+# 가려진 채 다시 불러온 화면: 그리기가 멈춰 `requestAnimationFrame`이 실행되지 않고 스크롤 사건도 오지 않는다
+_HIDDEN_AFTER_RELOAD = """
+try {
+    if (sessionStorage.getItem('__hidden_reload')) {
+        window.requestAnimationFrame = function() { return 0; };
+        window.addEventListener('scroll', function(e) { e.stopImmediatePropagation(); }, true);
+    }
+} catch (_) {}
+"""
+_LAST_READ = "() => JSON.parse(localStorage.getItem('bible-last-read') || 'null')"
+
+
+def _read_past_at_then_update(browser, hidden):
+    """성서 목록이 가리키는 주소(`/ps/119?at=7`)로 장을 열고 1500px까지 읽은 뒤 업데이트로 다시 불러온다. 다시 부르기 전에
+    이어읽기가 기억한 위치를 돌려준다."""
+    ctx = browser.new_context(**_MOBILE)
+    ctx.add_init_script(_KEEP_STORAGE + _HIDDEN_AFTER_RELOAD)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/ps/119?at=7")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_function("() => document.fonts.status === 'loaded'")
+    page.wait_for_timeout(300)   # `?at=`의 절로 옮기기가 끝나기를 기다린다
+    page.evaluate("() => window.scrollTo({ top: 1500, behavior: 'instant' })")
+    page.wait_for_function("() => (JSON.parse(localStorage.getItem('bible-last-read') || 'null') || {}).verse > 7")
+    before = page.evaluate(_LAST_READ)
+    with page.expect_navigation():
+        page.evaluate("""(hidden) => {
+            if (hidden) sessionStorage.setItem('__hidden_reload', '1');
+            window.tabHistory.saveForUpdate();
+            location.reload();
+        }""", hidden)
+    return ctx, page, before
+
+
+def test_가려진_채_업데이트로_다시_열면_at이_아니라_읽던_절을_남긴다(browser):
+    """성서 목록에서 연 장의 주소에는 `?at=`이 남는다. 그 장을 읽다 가려진 채 업데이트로 다시 불러오면 이어읽기가 기억한 절이
+    그대로다. 되살린 스크롤이 그 절의 자리이고, 가려진 화면에는 스크롤 사건이 오지 않아 절을 다시 적지 않는다(ADR-067 §4)."""
+    ctx, page, before = _read_past_at_then_update(browser, hidden=True)
+    try:
+        page.wait_for_function("() => window.tabHistory.shownPath() === '/ps/119?at=7' && Math.abs(scrollY - 1500) <= 50",
+                               polling=100)
+        page.wait_for_timeout(800)   # 스크롤을 따라 절을 적는 처리(0.5초 뒤)가 실행됐다면 지났을 시간
+        assert page.evaluate(_LAST_READ) == before
+    finally:
+        ctx.close()
+
+
+def test_뒤로_가기로_돌아온_장은_at의_절이_아니라_떠날_때의_스크롤이다(mobile_context):
+    """`?at=`으로 연 장을 읽다 다음 장으로 갔다가 뒤로 가면 떠날 때의 스크롤로 돌아온다. 주소에 남은 `?at=`의 절로 옮기면 되살린
+    스크롤을 덮는다(ADR-031, ADR-069 §4)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE}/ps/119?at=7")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_function("() => document.fonts.status === 'loaded'")
+    page.wait_for_timeout(300)   # `?at=`의 절로 옮기기가 끝나기를 기다린다
+    page.evaluate("() => window.scrollTo({ top: 1500, behavior: 'instant' })")
+    page.evaluate("() => navigate('/ps/120')")
+    page.wait_for_function("() => window.tabHistory.shownPath() === '/ps/120'")
+    page.go_back()
+    page.wait_for_function("() => window.tabHistory.shownPath() === '/ps/119?at=7'")
+    page.wait_for_timeout(1_000)   # 두 프레임 뒤의 절 옮기기가 지날 시간
+    assert abs(page.evaluate("() => scrollY") - 1500) <= 50
+
+
+def test_업데이트로_다시_연_화면은_at의_절로_옮기지_않는다(browser):
+    """보이는 채 다시 불러와도 화면은 업데이트 전의 스크롤이다. `?at=`의 절로 옮기는 처리가 되살린 스크롤을 덮지 않고, 그래서
+    스크롤을 따라 적는 절도 읽던 절이다(ADR-067 §4)."""
+    ctx, page, before = _read_past_at_then_update(browser, hidden=False)
+    try:
+        page.wait_for_selector("article.chapter-text .verse")
+        page.wait_for_function("() => window.tabHistory.shownPath() === '/ps/119?at=7'")
+        page.wait_for_timeout(1_000)   # 두 프레임 뒤의 절 옮기기와 스크롤을 따라 절을 적는 처리(0.5초 뒤)가 지날 시간
+        assert abs(page.evaluate("() => scrollY") - 1500) <= 50
+        assert page.evaluate(_LAST_READ) == before
+    finally:
+        ctx.close()
+
+
 # ── 「읽던 위치」 폴더(ADR-069 §5, 설계 §6) ──────────────────────────────────────────────────────────────────────────
 
 # 창세기는 2장까지 읽고 3장을 7절까지 읽다 멈췄다. 시편은 150편을 모두 한 번, 오바디야(1장)는 두 번 읽었다. 토비트는 1장만

@@ -885,8 +885,17 @@ async function route(opts) {
         && savedPos.bookId === bookId
         && savedPos.chapter === chapter
         && savedPos.verse;
-      // `?at=` is the verse the book list points to (ADR-069 §4); it wins over the saved last-read verse.
-      const resumeVerse = parsed.at ?? ((parsed.resume || autoRestore) && savedPos && savedPos.verse
+      // A chapter an app update reopened keeps the verse 이어읽기 remembers: the scroll about to be restored is that
+      // verse's place, and a page reloaded while hidden gets no scroll event to save it again (ADR-067 §4). It wins over
+      // `?at=` below.
+      const keptVerse = window.tabHistory?.restoresForUpdate() && savedPos && savedPos.bookId === bookId
+        && savedPos.chapter === chapter ? savedPos.verse : null;
+      // `?at=` is the verse the book list points to (ADR-069 §4); it wins over the saved last-read verse. Not when tab
+      // history is about to restore this address's scroll (back, tab switch, update reload; ADR-031, ADR-067 §4): the
+      // address keeps the `?at=` the chapter was opened with, and scrolling to that verse would undo the restore —
+      // scrollUnderBar places the verse again a frame after the restore.
+      const atVerse = window.tabHistory?.restoresScroll() ? null : parsed.at;
+      const resumeVerse = atVerse ?? ((parsed.resume || autoRestore) && savedPos && savedPos.verse
         ? savedPos.verse
         : null);
       renderChapter(data, book, {
@@ -896,12 +905,9 @@ async function route(opts) {
         highlightVerseSpec: parsed.highlightVerseSpec,
         resumeVerse,
       });
-      // A chapter an app update reopened keeps the verse 이어읽기 remembers: the scroll about to be restored is that
-      // verse's place, and a page reloaded while hidden gets no scroll event to save it again (ADR-067 §4). Any other
-      // chapter opened without a verse to resume starts at its top, so the verse is cleared.
-      const keptVerse = window.tabHistory?.restoresForUpdate() && savedPos && savedPos.bookId === bookId
-        && savedPos.chapter === chapter ? savedPos.verse : null;
-      saveReadingPosition(bookId, chapter, resumeVerse ?? keptVerse);
+      // Any other chapter opened without a verse to keep or resume starts at its top, so the verse is cleared. A restored
+      // scroll (back, tab switch) saves its verse with the scroll event that follows.
+      saveReadingPosition(bookId, chapter, keptVerse ?? resumeVerse);
       startScrollTracking(bookId, chapter);
       // 73권의 장만 읽은 횟수를 센다. 전례시편과 송가는 통독의 장이 아니다(ADR-069 §1). 머리말 갈래는 위에서 끝났다
       if (book.division !== "liturgical") startReadingTracker(bookId, chapter);

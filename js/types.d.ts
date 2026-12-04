@@ -1716,6 +1716,8 @@ declare global {
       takeUpdateReopen: () => boolean;
       reopenedForUpdate: () => boolean;
       restoresForUpdate: () => boolean;
+      // 라우트가 끝날 때 이 주소의 기억된 스크롤을 되살릴 것인가(뒤로 가기, 탭 전환, 업데이트). 장 화면이 `?at=`의 절로 옮기지 않는다.
+      restoresScroll: () => boolean;
       requestRestore: () => void;
       lastPath: (tab: "home" | "search" | "bookmarks" | "settings" | "calendar") => string;
       recordPath: (path: string) => void;
