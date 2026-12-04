@@ -922,6 +922,36 @@ def test_tab_from_the_bar_into_the_list_shows_the_focused_row(mobile_context):
     assert page.url == f"{BASE}/calendar/list/{first}"
 
 
+def test_search_history_arrows_keep_the_picked_query_in_view_on_the_list(browser):
+    """큰 화면 캘린더 목록의 검색 칸에서 최근 검색어를 화살표로 오가도 고른 항목이 상자 안에 보이고 목록은 움직이지 않는다. 상단 바 안의 요소에 둔
+    보이게 할 자리(`scroll-margin`, known-issues §56)가 최근 검색어 상자 안에도 붙으면, 위로 갈 때 고른 항목이 상자 위로 30-110px 가려졌다(코드 리뷰
+    2026-12-05). 상단 바의 스크롤 상자와 그 안에는 그 자리를 두지 않는다."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 650})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script("""localStorage.setItem('bible-search-history',
+        JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ q: `검색어 ${i}`, ts: Date.now() - i * 60000 }))));""")
+    page = ctx.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    page.evaluate("() => document.getElementById('search-input').focus({ preventScroll: true })")
+    y = page.evaluate("() => scrollY")
+    seen = []
+    for key in ["ArrowDown"] * 12 + ["ArrowUp"] * 11:
+        page.keyboard.press(key)
+        page.wait_for_timeout(100)
+        seen.append(page.evaluate("""() => { const box = document.getElementById('search-history').getBoundingClientRect();
+            const o = document.querySelector('#search-history [aria-selected="true"]').getBoundingClientRect();
+            return [document.querySelector('#search-history [aria-selected="true"]').textContent, Math.round(o.top - box.top), Math.round(box.bottom - o.bottom)]; }"""))
+        assert seen[-1][1] >= -1 and seen[-1][2] >= -1, seen
+    assert seen[11][0] == "검색어 11" and seen[-1][0] == "검색어 0", seen
+    assert page.evaluate("() => scrollY") == y
+    # 상단 바의 스크롤 상자를 모두 찾아, 상자와 그 안의 요소에 보이게 할 자리가 없는지 본다. 상단 바에 스크롤 상자를 더하면 CSS에서도 뺀다
+    margins = page.evaluate("""() => [...document.querySelectorAll('#sticky-group *')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY + getComputedStyle(e).overflowX))
+        .flatMap((box) => [box, ...box.querySelectorAll('*')]).map((e) => getComputedStyle(e).scrollMarginTop)""")
+    assert len(margins) > 30 and set(margins) == {"0px"}, sorted(set(margins))
+    ctx.close()
+
+
 def test_this_month_switches_to_todays_row(desktop_context):
     """이번 달에서 목록으로 가면 주소는 /calendar/list이고 오늘 줄에 표시가 있다. 월간으로 돌아가면 /calendar다."""
     page = desktop_context.new_page()
