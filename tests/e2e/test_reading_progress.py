@@ -252,3 +252,47 @@ def test_화면이_가려진_동안은_세지_않는다(desktop_context):
     assert _count(page, "ps", 117) == 0
     page.clock.run_for(1_000)
     assert _count(page, "ps", 117) == 1
+
+
+def _seed_reading(browser, reading):
+    """읽기 기록을 넣은 채 시작하는 문맥. 비우기와 넣기는 한 스크립트로 잇는다(conftest 설명)."""
+    import json
+    ctx = browser.new_context()
+    doc = json.dumps({"schemaVersion": 2, "reading": reading})
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(doc)});")
+    return ctx
+
+
+def test_성서_목록은_기록이_없으면_1장_있으면_읽던_자리로_간다(browser):
+    """성서 목록의 책 링크는 이번 회독의 첫 안 읽은 장으로, 읽다 만 장이면 멈춘 절(`?at=`)로 간다(ADR-069 §4).
+    기록이 없는 책은 1장이다. 그 절은 상단 바 바로 아래에 오고 강조되지 않는다."""
+    ctx = _seed_reading(browser, {"counts": {"dev": {"gen": [1, 1, 0]}}, "partial": {"gen": {"3": {"r": 0, "n": 4, "v": 7}}}})
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector(".book-list")
+        assert page.locator(".book-list a[data-book-id='gen']").get_attribute("href") == "/gen/3?at=7"
+        assert page.locator(".book-list a[data-book-id='exod']").get_attribute("href") == "/exod/1"
+        page.locator(".book-list a[data-book-id='gen']").click()
+        page.wait_for_selector("article.chapter-text .verse", timeout=5_000)
+        assert page.evaluate("() => location.pathname + location.search") == "/gen/3?at=7"
+        page.wait_for_timeout(600)
+        offset = page.evaluate("""() => {
+          const v = document.querySelector('#app .verse[data-vref="7"]');
+          return Math.abs(v.getBoundingClientRect().top - window.appHelpers.barBottom());
+        }""")
+        assert offset < 40, offset
+        assert page.locator("#app .verse.highlight, #app .verse.verse-highlight").count() == 0
+    finally:
+        ctx.close()
+
+
+def test_없는_절의_at은_장의_처음을_보인다(desktop_context):
+    """그 장에 없는 절(`?at=999`)은 오류 화면 없이 장의 맨 위를 보인다(ADR-069 §4)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE}/gen/3?at=999")
+    page.wait_for_selector("article.chapter-text .verse", timeout=5_000)
+    page.wait_for_timeout(500)
+    assert page.evaluate("() => scrollY") == 0
+    assert page.locator(".error, .load-error").count() == 0
+    assert page.locator("article.chapter-text").count() == 1

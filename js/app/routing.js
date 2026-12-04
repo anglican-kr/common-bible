@@ -368,6 +368,9 @@ function parsePath() {
     highlightVerseEnd,
     highlightVerseSpec,
     resume: query.has("resume"),
+    // 성서 목록이 가리키는 절(ADR-069 §4). 1 이상의 정수만 받고 나머지는 없는 것으로 읽는다
+    at: /^\d+$/.test(query.get("at") ?? "") && Number.isSafeInteger(Number(query.get("at"))) && Number(query.get("at")) >= 1
+      ? Number(query.get("at")) : null,
   };
 }
 // ── END PARSE_PATH ──
@@ -514,7 +517,7 @@ function isFreshLaunch() {
 // 지금 화면을 그릴 때 읽은 설정. 동기화로 받은 값이 화면을 바꾸는지 redrawIfSyncedSettingsChanged가 이 값과 견준다.
 const drawnSettings = () => ({
   altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder(), officeBody: loadOfficeBody(),
-  officeCanticles: loadOfficeCanticles(),
+  officeCanticles: loadOfficeCanticles(), reading: JSON.stringify(window.syncStoreV2?.loadReading() ?? {}),
 });
 let _drawnWith = drawnSettings();
 
@@ -535,7 +538,9 @@ function redrawIfSyncedSettingsChanged() {
         || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)))
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
     : (here.view === "search" && here.query !== "" && parishChanged)
-      || ($app.querySelector(".book-list") !== null && loadBookOrder() !== _drawnWith.bookOrder);
+      || ($app.querySelector(".book-list") !== null && (loadBookOrder() !== _drawnWith.bookOrder
+        // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
+        || JSON.stringify(window.syncStoreV2?.loadReading() ?? {}) !== _drawnWith.reading));
   if (!changed) return undefined;
   // 캘린더 목록은 맨 위 줄을 스크롤이 멈출 때 주소에 남긴다. route()가 순번을 올리면 낡은 화면이라 남기지 못하므로 그 전에 알린다(ADR-038 §2).
   window.dispatchEvent(new Event("route:before-redraw"));
@@ -880,9 +885,10 @@ async function route(opts) {
         && savedPos.bookId === bookId
         && savedPos.chapter === chapter
         && savedPos.verse;
-      const resumeVerse = (parsed.resume || autoRestore) && savedPos && savedPos.verse
+      // `?at=` is the verse the book list points to (ADR-069 §4); it wins over the saved last-read verse.
+      const resumeVerse = parsed.at ?? ((parsed.resume || autoRestore) && savedPos && savedPos.verse
         ? savedPos.verse
-        : null;
+        : null);
       renderChapter(data, book, {
         highlightQuery: parsed.highlightQuery,
         highlightVerse: parsed.highlightVerse,

@@ -435,15 +435,13 @@ def test_lectionary_start_page_slides_after_the_launch_screen(mobile_context, qu
     _assert_slides([x for x, _ in trace], old, new)
 
 
-@pytest.mark.parametrize(("saved", "book_id", "expected"), [
-    pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "matt", "/matt/5", id="last-read-book"),
-    pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "mark", "/mark/1", id="other-book"),
-    pytest.param("{bookId: 'matt', chapter: 99}", "matt", "/matt/1", id="chapter-out-of-range"),
-    pytest.param("{bookId: 'matt', chapter: 'prologue'}", "matt", "/matt/1", id="prologue-not-in-book"),
+@pytest.mark.parametrize(("saved", "book_id"), [
+    pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "matt", id="last-read-book"),
+    pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "mark", id="other-book"),
 ])
-def test_book_list_last_read_book_resumes_its_chapter(browser, saved, book_id, expected):
-    """읽던 책만은 1장이 아니라 읽던 장으로 간다. 장을 열면 읽던 위치로 저장되므로 1장으로 보내면 읽던 자리를 잃는다(ADR-024 §1,
-    사용자 결정 2026-11-30). 읽던 장이 그 책에 없으면 1장이다."""
+def test_book_list_ignores_last_read_position(browser, saved, book_id):
+    """성서 목록의 책 링크는 마지막에 읽은 곳을 따르지 않는다. 읽기 기록이 없으면 마지막에 읽은 책도 1장이다. 링크는 읽기 기록이
+    정한다(ADR-069 §4, 성서 목록 링크의 시험은 test_reading_progress.py). 마지막에 읽은 곳은 이어 읽기 배너가 맡는다."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-last-read', JSON.stringify({saved}));")
     page = ctx.new_page()
@@ -452,7 +450,7 @@ def test_book_list_last_read_book_resumes_its_chapter(browser, saved, book_id, e
         page.wait_for_selector(".book-list")
         page.locator(f".book-list a[data-book-id='{book_id}']").click()
         page.wait_for_selector("article.chapter-text .verse", timeout=5_000)
-        assert page.evaluate("() => location.pathname") == expected
+        assert page.evaluate("() => location.pathname") == f"/{book_id}/1"
     finally:
         ctx.close()
 

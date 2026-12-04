@@ -736,6 +736,7 @@ export type Route =
       highlightVerseEnd: number | null;
       highlightVerseSpec: string | null;
       resume: boolean;
+      at: number | null;
     };
 
 // ── Liturgical engine (js/app/liturgical-engine.js, ADR-037 §6) ─────────────

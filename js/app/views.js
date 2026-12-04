@@ -10,6 +10,7 @@
 
 /** @typedef {import("../types.js").BooksData} BooksData */
 /** @typedef {import("../types.js").BookEntry} BookEntry */
+/** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
 /** @typedef {import("../types.js").BibleChapter} BibleChapter */
 /** @typedef {import("../types.js").BiblePrologue} BiblePrologue */
 /** @typedef {import("../types.js").BibleVerse} BibleVerse */
@@ -23,6 +24,7 @@
 import { showAudioPlayer, hideAudioBar } from "./audio-player.js";
 // The copy citation — its verse part and translation label — shared with the lectionary view and the verse-select bar,
 // and the verse instance keys a tapped verse is looked up by (verse-spec.js).
+import { readingHref } from "./reading-progress.js";
 import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, verseInstanceKeys } from "./verse-spec.js";
 
 const {
@@ -414,23 +416,17 @@ const NT_MOBILE_NAME = {
 // anchor's aria-label to the canonical name so screen readers always speak
 // the formal title regardless of which span is visually shown.
 // 책을 누르면 장 목록을 거치지 않고 1장으로 간다. 머리말이 있는 집회서도 1장이다(ADR-024 §1, 사용자 결정 2026-11-30).
-// 읽던 책만은 이어 읽기 배너와 같은 주소로 읽던 장과 절에 간다. 장을 열면 읽던 위치로 저장되므로, 1장으로 보내면 읽던 자리를 잃는다.
-/** @param {BookEntry} b @param {ReadingPosition | null} pos @returns {string} */
-function bookListHref(b, pos) {
-  if (pos && pos.bookId === b.id) {
-    const { chapter } = pos;
-    const inBook = chapter === "prologue"
-      ? Boolean(b.has_prologue)
-      : Number.isSafeInteger(chapter) && chapter >= 1 && chapter <= b.chapter_count;
-    if (inBook) return `/${b.id}/${chapter}?resume=1`;
-  }
-  return `/${b.id}/1`;
+// 책마다 이번 회독의 첫 안 읽은 장으로, 읽다 만 장이면 멈춘 절(`?at=`)로 간다. 읽은 기록이 없으면 1장이다(ADR-069 §4).
+// 마지막에 읽은 곳은 이어 읽기 배너가 맡고 성서 목록의 링크는 정하지 않는다.
+/** @param {BookEntry} b @param {ReadingRecord} reading @returns {string} */
+function bookListHref(b, reading) {
+  return readingHref(reading, b);
 }
 
-/** @param {BookEntry} b @param {ReadingPosition | null} pos @returns {HTMLLIElement} */
-function buildBookListItem(b, pos) {
+/** @param {BookEntry} b @param {ReadingRecord} reading @returns {HTMLLIElement} */
+function buildBookListItem(b, reading) {
   const mobile = NT_MOBILE_NAME[b.id];
-  const href = bookListHref(b, pos);
+  const href = bookListHref(b, reading);
   if (!mobile) {
     return el("li", null, el("a", { href, "data-book-id": b.id }, b.name_ko));
   }
@@ -901,9 +897,9 @@ function renderBookList(books, activeDivision) {
   // Flat list for every division — OT is no longer split into 오경/역사서/etc.
   // subcategories, so all three tabs share one consistent layout.
   const ul = el("ul", { className: "book-list", role: "list" });
-  const pos = loadReadingPosition();
+  const reading = window.syncStoreV2?.loadReading() ?? {};
   for (const b of list) {
-    ul.appendChild(buildBookListItem(b, pos));
+    ul.appendChild(buildBookListItem(b, reading));
   }
   panel.appendChild(ul);
   $app.appendChild(panel);
@@ -2057,6 +2053,8 @@ function renderChapter(data, book, opts) {
         if (hlVerse) target.scrollIntoView({ behavior: "smooth", block: "center" });
         else scrollUnderBar(target);
       });
+    } else {
+      window.scrollTo(0, 0);   // a verse the chapter lacks (?at=999) shows the chapter top
     }
   } else {
     window.scrollTo(0, 0);

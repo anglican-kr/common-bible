@@ -487,6 +487,19 @@ test("parsePath: resume 쿼리 존재 시 resume true", () => {
   assert.equal(parse("/john/3", "?resume").resume, true);
 });
 
+test("parsePath: ?at=9는 at 9이고 resume은 거짓이다", () => {
+  const r = parse("/gen/4", "?at=9");
+  assert.equal(r.at, 9);
+  assert.equal(r.resume, false);
+  assert.equal(r.highlightVerse, null);
+});
+
+test("parsePath: ?at=0, ?at=abc, ?at=1.5, ?at=-3, 없는 at는 at null이다", () => {
+  for (const q of ["?at=0", "?at=abc", "?at=1.5", "?at=-3", "?at=", "?at=99999999999999999999", ""]) {
+    assert.equal(parse("/gen/4", q).at, null, q);
+  }
+});
+
 test("parsePath: chapter는 정수로 파싱", () => {
   assert.strictEqual(parse("/genesis/12").chapter, 12);
 });

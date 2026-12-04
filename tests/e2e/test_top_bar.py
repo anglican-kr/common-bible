@@ -102,7 +102,7 @@ def test_bible_tab_returns_to_reading_then_to_the_book_list(desktop_context):
     page.wait_for_selector(".chapter-text .verse")
     page.locator("#header-home").click()
     page.wait_for_selector(".book-list", timeout=20_000)
-    # 읽던 책이 있는 구분 탭(신약)의 목록이고, 포커스가 그 책에 간다. 읽던 책의 주소는 읽던 장이다(#729, `/john/3?resume=1`)
+    # 읽던 책이 있는 구분 탭(신약)의 목록이고, 포커스가 그 책에 간다. 책 링크의 주소는 읽기 기록이 정한다(ADR-069 §4, 포커스는 #729)
     page.wait_for_function("() => document.activeElement?.dataset.bookId === 'john'")
     assert _current(page) == ["home"]
 
