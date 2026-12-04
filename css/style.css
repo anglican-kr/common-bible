@@ -8277,6 +8277,20 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   }
 }
 
+/* One-button notice (openNoticeModal): neutral button instead of the danger one */
+#bm-confirm-modal.bm-notice #bm-confirm-ok {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+}
+
+@media (hover: hover) {
+  #bm-confirm-modal.bm-notice #bm-confirm-ok:hover {
+    background: var(--accent-light);
+    border-color: var(--accent-light);
+  }
+}
+
 /* ── Move-to-folder modal (선택 모드 → 이동) ──
    Tapping a destination row moves the selection at once; there is no confirm button. */
 

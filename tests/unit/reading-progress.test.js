@@ -26,11 +26,11 @@ const ctx = { Object, Array, Number, String, Infinity, console };
 vm.createContext(ctx);
 vm.runInContext(
   `${extractBlock("READING_CALC", SOURCE)}
-   this.fns = { chapterCount, bookRounds, readThroughs, readingPlace, readingHref, addChapterRead, setPartial };`,
+   this.fns = { chapterCount, bookRounds, readThroughs, cheerMessage, readingPlace, readingHref, addChapterRead, setPartial };`,
   ctx,
   { filename: "reading-progress.js" },
 );
-const { chapterCount, bookRounds, readThroughs, readingPlace, readingHref, addChapterRead, setPartial } = ctx.fns;
+const { chapterCount, bookRounds, readThroughs, cheerMessage, readingPlace, readingHref, addChapterRead, setPartial } = ctx.fns;
 
 // The tracker's pure timing rules (설계 reading-progress §5) run in their own sandbox: the block takes measurements
 // only, no DOM.
@@ -252,4 +252,9 @@ test("들은 구간: 끝까지 듣지 않은 장은 최근 50장까지만 둔다
   assert.equal(keys[0], "gen-2");
   s = recordHeard(s, "gen-2", 100, [[10, 20]]);
   assert.equal(Object.keys(s).at(-1), "gen-2");
+});
+
+test("축하 문구: 첫 통독과 두 번째부터", () => {
+  assert.equal(cheerMessage(1), "성서 73권을 모두 읽었습니다.");
+  assert.equal(cheerMessage(2), "성서 73권을 모두 2번 읽었습니다.");
 });

@@ -7,6 +7,8 @@
 // tracker after them measures the verse elements on screen (설계 §5). Leaf module: what it uses is on window.
 // 읽기 기록은 동기화 문서의 `reading` 칸이다. 장마다 읽은 횟수는 기기별 배열로 두고 장 화면의 합이 장의 횟수다.
 
+import { openNoticeModal } from "./bookmark-modals.js";
+
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
 /** @typedef {import("../types.js").ReadingPartial} ReadingPartial */
@@ -175,6 +177,15 @@ function setPartial(reading, bookId, chapter, n, v) {
     writable: true, enumerable: true, configurable: true,
   });
 }
+/**
+ * Congratulation text for the nth read-through (설계 reading-progress §6).
+ * @param {number} n
+ * @returns {string}
+ */
+function cheerMessage(n) {
+  return n <= 1 ? "성서 73권을 모두 읽었습니다." : `성서 73권을 모두 ${n}번 읽었습니다.`;
+}
+
 // ── END READING_CALC ──
 
 // ── BEGIN READING_TIMING ──
@@ -431,6 +442,25 @@ function countVisit(t) {
 }
 
 /**
+ * Open the congratulation notice once when the read-through count passes `reading.cheered`. The raised `cheered`
+ * is saved first and the notice opens only if that save succeeded, so a failed save cannot repeat it (설계 §6).
+ * @returns {void}
+ */
+function cheerIfDue() {
+  const store = window.syncStoreV2;
+  const books = window.getBooksCache?.();
+  if (!store || !books) return;
+  const reading = store.loadReading();
+  const n = readThroughs(reading, books);
+  const cheered = typeof reading.cheered === "number" && reading.cheered > 0 ? reading.cheered : 0;
+  if (n <= cheered) return;
+  reading.cheered = n;
+  if (store.saveReading(reading) !== "saved") return;
+  window.driveSync?.scheduleUpload();
+  openNoticeModal({ title: "통독을 축하합니다", message: cheerMessage(n) });
+}
+
+/**
  * Start measuring the chapter on screen. Call after the chapter is drawn; a stopped read of this round resumes
  * (its first n elements are already read).
  * @param {string} bookId @param {number} chapter
@@ -483,15 +513,14 @@ function chapterHeard(bookId, chapter) {
 }
 
 // ── Window facade ──
-// Later tasks add the celebration to this same object.
 window.readingProgress = {
-  chapterCount, bookRounds, readThroughs, readingPlace, readingHref, addChapterRead, setPartial,
+  chapterCount, bookRounds, readThroughs, cheerMessage, cheerIfDue, readingPlace, readingHref, addChapterRead, setPartial,
   isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker, chapterHeard,
   unionRanges, recordHeard, heardEnough,
 };
 
 export {
-  chapterCount, bookRounds, readThroughs, readingPlace, readingHref, addChapterRead, setPartial,
+  chapterCount, bookRounds, readThroughs, cheerMessage, cheerIfDue, readingPlace, readingHref, addChapterRead, setPartial,
   isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker, chapterHeard,
   unionRanges, recordHeard, heardEnough,
 };

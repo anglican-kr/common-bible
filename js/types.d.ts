@@ -1665,7 +1665,8 @@ export type ReadingProgressFacade = {
   unionRanges: (a: HeardRanges, b: HeardRanges) => HeardRanges;
   recordHeard: (store: HeardStore, key: string, duration: number, ranges: HeardRanges) => HeardStore;
   heardEnough: (entry: { d: number; r: HeardRanges } | undefined) => boolean;
-  cheerIfDue?: () => void;
+  cheerMessage: (n: number) => string;
+  cheerIfDue: () => void;
 };
 
 declare global {

@@ -642,3 +642,38 @@ def test_읽던_위치_폴더의_펼침은_기기에_남는다(browser):
         assert sorted(json.loads(doc)["bookmarks"]["items"]) == ["bm-a", "f-1"]
     finally:
         ctx.close()
+
+
+def test_마지막_장을_읽으면_축하가_한_번_뜬다(browser):
+    """73권을 모두 한 번 읽고 시편 117편만 남은 기록으로 117편을 15초 읽으면 통독 축하 대화상자가 뜬다. 단추는 확인 하나이고
+    초점이 거기 있다. 닫고 다시 읽어도 `cheered`가 1이라 다시 뜨지 않는다(설계 §6)."""
+    with open("data/books.json", encoding="utf-8") as f:
+        books = [b for b in json.load(f) if b["division"] != "liturgical"]
+    counts = {b["id"]: [1] * b["chapter_count"] for b in books}
+    counts["ps"][116] = 0
+    ctx = _seed_reading(browser, {"counts": {"dev": counts}})
+    page = ctx.new_page()
+    try:
+        _open(page, "/ps/117")
+        dialog = page.get_by_role("alertdialog")
+        page.clock.run_for(14_000)
+        assert not dialog.is_visible()
+        page.clock.run_for(1_000)
+        assert dialog.is_visible()
+        assert dialog.get_by_role("heading").inner_text() == "통독을 축하합니다"
+        assert dialog.inner_text().count("성서 73권을 모두 읽었습니다.") == 1
+        buttons = dialog.get_by_role("button")
+        assert buttons.count() == 1 and buttons.first.inner_text() == "확인"
+        page.clock.run_for(100)   # 첫 초점은 다음 프레임에 간다
+        assert page.evaluate("() => document.activeElement.id") == "bm-confirm-ok"
+        assert _reading(page)["cheered"] == 1
+        buttons.first.click()
+        assert not dialog.is_visible()
+
+        _go(page, "/ps/116")
+        _go(page, "/ps/117")
+        page.clock.run_for(15_000)
+        assert not dialog.is_visible()
+        assert _reading(page)["cheered"] == 1
+    finally:
+        ctx.close()

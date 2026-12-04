@@ -99,8 +99,13 @@ const $bmMoveCancel = _$("bm-move-cancel");
 const confirmOverlay = createOverlay({
   panel: $bmConfirmModal,
   scrim: $bmConfirmScrim,
-  initialFocus: () => $bmConfirmCancel,
-  onClose: () => { $bmConfirmOk.onclick = null; },
+  initialFocus: () => ($bmConfirmCancel.hidden ? $bmConfirmOk : $bmConfirmCancel),
+  onClose: () => {
+    $bmConfirmOk.onclick = null;
+    // A notice hides the cancel button and drops the danger look; the next confirm starts from the normal state
+    $bmConfirmCancel.hidden = false;
+    $bmConfirmModal.classList.remove("bm-notice");
+  },
 });
 
 /** @param {{ title: string, message: string, confirmLabel?: string, onConfirm: () => void }} opts */
@@ -112,6 +117,21 @@ function openConfirmModal({ title, message, confirmLabel = "삭제", onConfirm }
     closeConfirmModal();
     onConfirm();
   };
+  confirmOverlay.open();
+}
+
+/**
+ * One-button notice built on the confirm dialog: no cancel button, neutral OK button, focus on OK.
+ * OK and Escape (the router calls closeConfirmModal) both close it. 통독 축하가 쓴다(설계 reading-progress §6).
+ * @param {{ title: string, message: string, label?: string }} opts
+ */
+function openNoticeModal({ title, message, label = "확인" }) {
+  $bmConfirmTitle.textContent = title;
+  $bmConfirmBody.textContent = message;
+  $bmConfirmOk.textContent = label;
+  $bmConfirmOk.onclick = closeConfirmModal;
+  $bmConfirmCancel.hidden = true;
+  $bmConfirmModal.classList.add("bm-notice");
   confirmOverlay.open();
 }
 
@@ -1402,6 +1422,7 @@ function closeTopmostModal(e) {
 export {
   initBookmarkModals, closeTopmostModal,
   openConfirmModal,
+  openNoticeModal,
   openNewFolderModal, openRenameFolderModal, openSaveModal,
   openImportFilePicker, openMoveModal,
   FOLDER_NAME_MAX,
