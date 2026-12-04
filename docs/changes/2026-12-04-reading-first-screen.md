@@ -1,4 +1,5 @@
 ---
+pr: 813
 date: 2026-12-04
 branch: fix/reading-first-screen
 title: "fix: 읽으며 화면을 올려도 첫 화면의 절을 읽은 것으로 세기"
