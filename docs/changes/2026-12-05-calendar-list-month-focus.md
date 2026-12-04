@@ -1,4 +1,5 @@
 ---
+pr: 821
 date: 2026-12-05
 branch: fix/calendar-list-month-focus
 title: "fix: 캘린더 목록의 키보드 포커스 스크롤과 상단 바의 달"
