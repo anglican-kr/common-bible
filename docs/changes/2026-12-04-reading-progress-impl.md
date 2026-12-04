@@ -2,6 +2,7 @@
 date: 2026-12-04
 branch: claude/korean-text-spacing-fix-yl56ux
 title: "feat: 읽기 기록과 「읽던 위치」 폴더 구현"
+pr: 810
 ---
 
 ## 요약
