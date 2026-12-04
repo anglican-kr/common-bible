@@ -1,4 +1,5 @@
 ---
+pr: 822
 date: 2026-12-05
 branch: docs/pending-decisions
 title: "docs: 사용자가 정할 것과 확인할 것 모으기"
