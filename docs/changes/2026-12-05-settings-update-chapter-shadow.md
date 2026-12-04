@@ -1,4 +1,5 @@
 ---
+pr: 816
 date: 2026-12-05
 branch: feat/settings-update-chapter-shadow
 title: "feat: 설정의 버전 두 줄과 업데이트 줄, 장 고르기 판의 그림자"
