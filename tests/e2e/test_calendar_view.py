@@ -901,6 +901,27 @@ def test_keyboard_focus_in_the_bar_does_not_scroll_the_list(request, layout):
         assert ["검색", True] in seen, seen   # 글을 쓰는 칸도 같다
 
 
+def test_tab_from_the_bar_into_the_list_shows_the_focused_row(mobile_context):
+    """상단 바의 마지막 단추에서 Tab을 누르면 포커스는 문서 차례대로 그려 둔 첫 줄(보던 줄보다 2주 넘게 앞)로 가고, 그 줄이 주간 라벨 바로 아래에
+    보인다(known-issues §56, WCAG 2.4.7). 전에는 그 줄로 가는 브라우저의 부드러운 스크롤이 도중에 위쪽 줄이 더해지며 멈추고, 멈춘 자리를 맞추는
+    스크롤이 다른 줄로 가서 포커스 받은 줄이 화면 위 밖에 남았다."""
+    page = mobile_context.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    page.evaluate("""() => { const c = [...document.querySelectorAll('#sticky-group a, #sticky-group button')].filter((e) => e.getClientRects().length);
+        c[c.length - 1].focus({ preventScroll: true }); }""")
+    first = page.evaluate("() => document.querySelector('li[data-date]').dataset.date")
+    assert first <= "2026-12-01", first
+    page.keyboard.press("Tab")
+    assert page.evaluate("() => document.activeElement.closest('li[data-date]')?.dataset.date") == first
+    # 스크롤과 맞추는 스크롤이 멈출 때까지 기다린다
+    page.wait_for_function("""() => new Promise((done) => { let y = scrollY, n = 0;
+        const tick = () => { n = scrollY === y ? n + 1 : 0; y = scrollY; n >= 20 ? done(true) : requestAnimationFrame(tick); }; tick(); })""", timeout=10_000)
+    page.wait_for_timeout(300)
+    assert abs(_row_top_under_head(page, first)) <= 2
+    assert page.url == f"{BASE}/calendar/list/{first}"
+
+
 def test_this_month_switches_to_todays_row(desktop_context):
     """이번 달에서 목록으로 가면 주소는 /calendar/list이고 오늘 줄에 표시가 있다. 월간으로 돌아가면 /calendar다."""
     page = desktop_context.new_page()
