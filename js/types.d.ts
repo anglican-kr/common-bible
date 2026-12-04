@@ -1633,7 +1633,16 @@ export interface InstallObject {
 
 // ── Window augmentation ──────────────────────────────────────────────────────
 
-export type ReadingProgressFacade = { cheerIfDue?: () => void };
+export type ReadingProgressFacade = {
+  chapterCount: (reading: ReadingRecord, bookId: string, chapter: number) => number;
+  bookRounds: (reading: ReadingRecord, book: BookEntry) => number;
+  readThroughs: (reading: ReadingRecord, books: ReadonlyArray<BookEntry>) => number;
+  readingPlace: (reading: ReadingRecord, book: BookEntry) => { chapter: number; verse: number | null; rounds: number; started: boolean };
+  readingHref: (reading: ReadingRecord, book: BookEntry) => string;
+  addChapterRead: (reading: ReadingRecord, deviceId: string, bookId: string, chapter: number) => void;
+  setPartial: (reading: ReadingRecord, bookId: string, chapter: number, n: number, v: number) => void;
+  cheerIfDue?: () => void;
+};
 
 declare global {
   // HTML `FocusOptions.focusVisible`(Safari 18.4+ · Chrome 145+ · Firefox 104+) — TS 5.9 의 lib.dom 에는 아직 없다.
