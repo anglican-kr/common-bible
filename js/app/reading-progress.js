@@ -14,6 +14,7 @@ import { openNoticeModal } from "./bookmark-modals.js";
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
 /** @typedef {import("../types.js").ReadingPartial} ReadingPartial */
+/** @typedef {import("../types.js").ReadingPosition} ReadingPosition */
 
 // ── BEGIN READING_CALC ──
 // Every read below uses own keys only (a synced record may carry names like "constructor") and counts a value only if it
@@ -140,6 +141,25 @@ function readingPlace(reading, book) {
 function readingHref(reading, book) {
   const { chapter, verse } = readingPlace(reading, book);
   return verse == null ? `/${book.id}/${chapter}` : `/${book.id}/${chapter}?at=${verse}`;
+}
+
+/**
+ * Where a book in the book list links: its reading place, except a book with no record that is the last-read book,
+ * which links where 이어읽기 does when that place is in the book.
+ * 이 기능 전부터 쓰던 사용자는 읽기 기록이 없어, 읽던 책을 1장으로 보내면 그 장을 열 때 이어읽기의 자리도 1장으로 바뀐다
+ * (ADR-069 §4, 사용자 결정 2026-12-04). 그 책에 장의 횟수나 멈춘 기록이 생기면 읽던 위치를 따른다.
+ * @param {ReadingRecord} reading @param {BookEntry} book @param {ReadingPosition | null} lastRead
+ * @returns {string}
+ */
+function bookListHref(reading, book, lastRead) {
+  if (lastRead && lastRead.bookId === book.id && !readingPlace(reading, book).started) {
+    const { chapter } = lastRead;
+    const inBook = chapter === "prologue"
+      ? Boolean(book.has_prologue)
+      : Number.isSafeInteger(chapter) && chapter >= 1 && chapter <= chapterTotal(book);
+    if (inBook) return `/${book.id}/${chapter}?resume=1`;
+  }
+  return readingHref(reading, book);
 }
 
 /**
@@ -522,7 +542,7 @@ window.readingProgress = {
 };
 
 export {
-  chapterCount, bookRounds, readThroughs, cheerMessage, cheerIfDue, readingPlace, readingHref, addChapterRead, setPartial,
-  isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker, chapterHeard,
-  unionRanges, recordHeard, heardEnough,
+  chapterCount, bookRounds, readThroughs, cheerMessage, cheerIfDue, readingPlace, readingHref, bookListHref, addChapterRead,
+  setPartial, isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker,
+  chapterHeard, unionRanges, recordHeard, heardEnough,
 };

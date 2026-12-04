@@ -435,22 +435,28 @@ def test_lectionary_start_page_slides_after_the_launch_screen(mobile_context, qu
     _assert_slides([x for x, _ in trace], old, new)
 
 
-@pytest.mark.parametrize(("saved", "book_id"), [
-    pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "matt", id="last-read-book"),
-    pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "mark", id="other-book"),
+@pytest.mark.parametrize(("book_id", "href"), [
+    pytest.param("matt", "/matt/5?resume=1", id="last-read-book"),
+    pytest.param("mark", "/mark/1", id="other-book"),
 ])
-def test_book_list_ignores_last_read_position(browser, saved, book_id):
-    """성서 목록의 책 링크는 마지막에 읽은 곳을 따르지 않는다. 읽기 기록이 없으면 마지막에 읽은 책도 1장이다. 링크는 읽기 기록이
-    정한다(ADR-069 §4, 성서 목록 링크의 시험은 test_reading_progress.py). 마지막에 읽은 곳은 이어 읽기 배너가 맡는다."""
+def test_book_list_sends_the_last_read_book_without_a_record_to_its_last_read_place(browser, book_id, href):
+    """읽기 기록이 없는 책이 마지막에 읽은 책이면 이어 읽기 배너와 같은 주소로 읽던 장과 절에 가고, 이어 읽기의 자리도 그대로다.
+    이 기능 전부터 쓰던 사용자가 업데이트한 뒤 읽던 책을 누르면 1장으로 가서 이어 읽기의 자리까지 1장으로 바뀌었다(ADR-069 §4,
+    사용자 결정 2026-12-04). 다른 책은 읽던 위치이고 기록이 없으니 1장이다. 기록이 있는 책은 test_reading_progress.py가 본다."""
     ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-last-read', JSON.stringify({saved}));")
+    ctx.add_init_script(CLEAR_APP_STORAGE
+                        + "localStorage.setItem('bible-last-read', JSON.stringify({bookId: 'matt', chapter: 5, verse: 3}));")
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/new_testament")
         page.wait_for_selector(".book-list")
         page.locator(f".book-list a[data-book-id='{book_id}']").click()
         page.wait_for_selector("article.chapter-text .verse", timeout=5_000)
-        assert page.evaluate("() => location.pathname") == f"/{book_id}/1"
+        assert page.evaluate("() => location.pathname + location.search") == href
+        if book_id == "matt":
+            page.wait_for_timeout(1500)   # 읽던 절로 옮긴 뒤 스크롤을 따라 절을 적는 처리(0.5초 뒤)가 지날 시간
+            assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-last-read'))") == {
+                "bookId": "matt", "chapter": 5, "verse": 3}
     finally:
         ctx.close()
 

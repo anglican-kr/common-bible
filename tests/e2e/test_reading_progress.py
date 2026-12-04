@@ -293,6 +293,20 @@ def test_성서_목록은_기록이_없으면_1장_있으면_읽던_자리로_�
         ctx.close()
 
 
+def test_기록이_있는_책은_마지막에_읽은_책이어도_읽던_위치로_간다(browser):
+    """마지막에 읽은 곳(이어 읽기)으로 가는 것은 읽은 기록이 없는 책뿐이다. 기록이 있으면 검색으로 다른 장을 열었어도 읽던 위치로
+    간다(ADR-069 §4)."""
+    ctx = _seed_reading(browser, {"counts": {"dev": {"gen": [1, 1, 0]}}, "partial": {"gen": {"3": {"r": 0, "n": 4, "v": 7}}}})
+    ctx.add_init_script("localStorage.setItem('bible-last-read', JSON.stringify({bookId: 'gen', chapter: 30, verse: 5}));")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector(".book-list")
+        assert page.locator(".book-list a[data-book-id='gen']").get_attribute("href") == "/gen/3?at=7"
+    finally:
+        ctx.close()
+
+
 def test_같은_읽기_기록을_받으면_성서_목록을_다시_그리지_않는다(browser):
     """동기화 병합이 같은 기록을 키 차례만 바꿔 저장하면 성서 목록을 다시 그리지 않는다. 기록이 바뀌면 다시 그려 책의 링크가 따른다
     (ADR-069 §4)."""

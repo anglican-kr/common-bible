@@ -26,11 +26,13 @@ const ctx = { Object, Array, Number, String, Infinity, console };
 vm.createContext(ctx);
 vm.runInContext(
   `${extractBlock("READING_CALC", SOURCE)}
-   this.fns = { chapterCount, bookRounds, readThroughs, cheerMessage, readingPlace, readingHref, addChapterRead, setPartial };`,
+   this.fns = { chapterCount, bookRounds, readThroughs, cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead,
+     setPartial };`,
   ctx,
   { filename: "reading-progress.js" },
 );
-const { chapterCount, bookRounds, readThroughs, cheerMessage, readingPlace, readingHref, addChapterRead, setPartial } = ctx.fns;
+const { chapterCount, bookRounds, readThroughs, cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead, setPartial } =
+  ctx.fns;
 
 // The tracker's pure timing rules (설계 reading-progress §5) run in their own sandbox: the block takes measurements
 // only, no DOM.
@@ -129,6 +131,25 @@ test("읽던 위치의 주소: 절이 있으면 at 쿼리, 없으면 장, 기록
   assert.equal(readingHref({}, gen), "/gen/1");
   assert.equal(readingHref(rec([1, 1, 0, 1, 1]), gen), "/gen/3");
   assert.equal(readingHref(rec([1, 1, 0, 1, 1], { partial: { gen: { 3: { r: 0, n: 2, v: 9 } } } }), gen), "/gen/3?at=9");
+});
+
+test("성서 목록의 링크: 읽은 기록이 없는 책이 마지막에 읽은 책이면 이어읽기의 주소다(ADR-069 §4)", () => {
+  const sir = { id: "sir", name_ko: "집회서", chapter_count: 51, division: "deuterocanon", has_prologue: true };
+  assert.equal(bookListHref({}, gen, { bookId: "gen", chapter: 4, verse: 9 }), "/gen/4?resume=1");
+  assert.equal(bookListHref({}, gen, { bookId: "gen", chapter: 4, verse: null }), "/gen/4?resume=1");
+  assert.equal(bookListHref({}, sir, { bookId: "sir", chapter: "prologue", verse: null }), "/sir/prologue?resume=1");
+  // 다른 책, 마지막에 읽은 곳이 없음, 그 책에 없는 장은 읽던 위치(기록이 없으니 1장)다
+  assert.equal(bookListHref({}, gen, { bookId: "exo", chapter: 2, verse: 1 }), "/gen/1");
+  assert.equal(bookListHref({}, gen, null), "/gen/1");
+  assert.equal(bookListHref({}, gen, { bookId: "gen", chapter: 6, verse: 1 }), "/gen/1");
+  assert.equal(bookListHref({}, gen, { bookId: "gen", chapter: 0, verse: 1 }), "/gen/1");
+  assert.equal(bookListHref({}, gen, { bookId: "gen", chapter: "prologue", verse: null }), "/gen/1");
+  // 읽은 기록이 있으면 마지막에 읽은 책이어도 읽던 위치다. 앞에서부터 읽다 멈춘 기록 하나도 기록이다
+  assert.equal(bookListHref(rec([1, 1, 0, 1, 1]), gen, { bookId: "gen", chapter: 5, verse: 2 }), "/gen/3");
+  assert.equal(bookListHref({ partial: { gen: { 4: { r: 0, n: 2, v: 9 } } } }, gen, { bookId: "gen", chapter: 4, verse: 9 }),
+    "/gen/1");
+  // 다른 책의 기록은 이 책의 기록이 아니다
+  assert.equal(bookListHref({ counts: { A: { exo: [1] } } }, gen, { bookId: "gen", chapter: 3, verse: 2 }), "/gen/3?resume=1");
 });
 
 test("장을 읽으면 이 기기의 값에 1을 더하고 그 장의 멈춘 기록을 지운다", () => {

@@ -23,7 +23,7 @@
 // (settings-ui / state-machine read it) so it is not imported here.
 import { showAudioPlayer, hideAudioBar } from "./audio-player.js";
 // The book list links each book to its reading place (ADR-069 §4).
-import { readingHref } from "./reading-progress.js";
+import { bookListHref } from "./reading-progress.js";
 // The copy citation — its verse part and translation label — shared with the lectionary view and the verse-select bar,
 // and the verse instance keys a tapped verse is looked up by (verse-spec.js).
 import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, verseInstanceKeys } from "./verse-spec.js";
@@ -418,16 +418,11 @@ const NT_MOBILE_NAME = {
 // the formal title regardless of which span is visually shown.
 // 책을 누르면 장 목록을 거치지 않고 1장으로 간다. 머리말이 있는 집회서도 1장이다(ADR-024 §1, 사용자 결정 2026-11-30).
 // 책마다 이번 회독의 첫 안 읽은 장으로, 읽다 만 장이면 멈춘 절(`?at=`)로 간다. 읽은 기록이 없으면 1장이다(ADR-069 §4).
-// 마지막에 읽은 곳은 이어 읽기 배너가 맡고 성서 목록의 링크는 정하지 않는다.
-/** @param {BookEntry} b @param {ReadingRecord} reading @returns {string} */
-function bookListHref(b, reading) {
-  return readingHref(reading, b);
-}
-
-/** @param {BookEntry} b @param {ReadingRecord} reading @returns {HTMLLIElement} */
-function buildBookListItem(b, reading) {
+// 읽은 기록이 없는 책이 마지막에 읽은 책이면 이어 읽기 배너와 같은 주소로 읽던 장과 절에 간다(`bookListHref`).
+/** @param {BookEntry} b @param {ReadingRecord} reading @param {ReadingPosition | null} lastRead @returns {HTMLLIElement} */
+function buildBookListItem(b, reading, lastRead) {
   const mobile = NT_MOBILE_NAME[b.id];
-  const href = bookListHref(b, reading);
+  const href = bookListHref(reading, b, lastRead);
   if (!mobile) {
     return el("li", null, el("a", { href, "data-book-id": b.id }, b.name_ko));
   }
@@ -899,8 +894,9 @@ function renderBookList(books, activeDivision) {
   // subcategories, so all three tabs share one consistent layout.
   const ul = el("ul", { className: "book-list", role: "list" });
   const reading = window.syncStoreV2?.loadReading() ?? {};
+  const lastRead = loadReadingPosition();
   for (const b of list) {
-    ul.appendChild(buildBookListItem(b, reading));
+    ul.appendChild(buildBookListItem(b, reading, lastRead));
   }
   panel.appendChild(ul);
   $app.appendChild(panel);
