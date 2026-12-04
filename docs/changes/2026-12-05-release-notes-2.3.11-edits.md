@@ -1,6 +1,7 @@
 ---
 date: 2026-12-05
 branch: docs/release-notes-2.3.11-edits
+pr: 815
 title: "docs: 2.3.11 릴리스 노트 편집에서 읽은 규칙 넷"
 ---
 
