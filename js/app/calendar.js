@@ -1632,7 +1632,7 @@ function ensurePicker() {
       placePicker();
       if (stickyGroup) barObserver?.observe(stickyGroup, { box: "border-box" });
       // 큰 화면의 팝오버는 뒤를 막으므로 그 뒤의 주석 툴팁도 닫는다. 남겨 두면 Esc가 팝오버보다 가려진 툴팁을 먼저 닫는다(app.js). 제목 단추를
-      // 누르는 것이 툴팁 바깥을 누르는 것이라 대개 이미 닫혀 있지만, 그 처리(citations.js)는 HTML 요소를 누른 것만 보므로 여기서도 닫아 둔다
+      // 누르는 것은 툴팁 바깥을 누르는 것이기도 하지만, 그 처리(citations.js)는 단추의 처리보다 나중에 돌므로 여기서 닫아 둔다
       if (!large.matches) window.appDropPanel.push(panel);
       else window.appCitations?.hideNoteTooltip();
       requestAnimationFrame(() => {
@@ -2431,6 +2431,8 @@ function startListScroll(list) {
   let cutY = null;
   /** 마우스나 펜의 단추를 누르고 있는가. 스크롤 막대를 잡고 있는 동안에는 맞추지 않는다. */
   let pressing = false;
+  /** 마지막 입력 뒤에 포커스를 받은 목록 안의 요소. 그 입력(Tab)이 옮긴 포커스다(`snapTop`). @type {Element | null} */
+  let focusMoved = null;
 
   /** 콜백은 한 번 나온 뒤 경계가 계속 가까워도 다시 나오지 않으므로, 다시 관찰해 다음 프레임의 콜백을 받는다. @param {HTMLElement} edge */
   const observeAgain = (edge) => {
@@ -2492,7 +2494,8 @@ function startListScroll(list) {
   /**
    * 독자가 스크롤을 멈추면 맨 위 줄을 고정된 주간 라벨 바로 아래에 맞춘다(ADR-060 §2 「스크롤이 멈추면」). 줄이 라벨에 반쯤 가린 채 남으면 보이는
    * 날짜와 달력이 고른 날(맨 위 줄)이 어긋나 보인다(사용자 보고 2026-11-29). 앱이 옮긴 스크롤(날짜의 줄로 가기, 위쪽 줄을 더한 뒤의 고침)은 이미
-   * 맞춘 자리라 건드리지 않는다. 키보드로 옮긴 포커스가 맞추면서 화면 밖으로 나가게 되면 맞추지 않는다(WCAG 2.4.7).
+   * 맞춘 자리라 건드리지 않는다. 키보드로 옮긴 포커스가 맞추면서 화면 밖으로 나가게 되면 맞추지 않는다(WCAG 2.4.7). Tab으로 포커스를 옮긴 줄이
+   * 화면 밖에 남았으면 그 줄에 맞춘다.
    * @returns {boolean}  맞추는 스크롤을 시작했거나 달력이 움직이기를 마치기를 기다리면 true. 멈춘 뒤의 나머지 일은 그 뒤로 미룬다
    */
   const snapTop = () => {
@@ -2527,14 +2530,21 @@ function startListScroll(list) {
       const end = Math.min(Math.max(pending, 0), max);
       if (snapScrolled && Math.abs(end - y) > LIST_SNAP_SLACK_PX) target = end;
     }
+    // Tab이 옮긴 포커스는 그 키의 스크롤이 멈춘 때에만 쓰고 지운다. 그 스크롤이 시작하기 전에 앞서 걸어 둔 멈춤 판단이 먼저 오면(독자의 스크롤이 아닌
+    // 때) 여기서 지우지 않는다. 지우면 뒤에 오는 Tab의 스크롤이 멈춘 때 포커스 받은 줄을 맞추지 못했다(느린 기기에서 열 번에 한 번쯤)
+    const moved = kind === "step" ? focusMoved : null;
+    if (kind === "step") focusMoved = null;
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && root.contains(active) ? active : null;
+    const box = focused?.getBoundingClientRect() ?? null;
+    /** @param {number} shift */
+    const seen = (shift) => !!box && box.top - shift >= line - LIST_SNAP_SLACK_PX && box.bottom - shift <= window.innerHeight + LIST_SNAP_SLACK_PX;
+    // Tab으로 옮긴 포커스를 보이게 하는 브라우저의 스크롤이 그 줄까지 가기 전에 멈췄다. 먼 줄로 가는 부드러운 스크롤은 도중에 위쪽 줄이 더해지면
+    // Chrome이 멈춘다. 포커스 받은 줄이 화면 밖에 남으므로 그 줄을 라벨 바로 아래에 맞춘다(WCAG 2.4.7, known-issues §56)
+    const row = focused && moved === focused ? focused.closest("li[data-date]") : null;
+    if (kind === "step" && row && !seen(0)) target = Math.min(Math.max(y + row.getBoundingClientRect().top - line, 0), max);
     if (target === null) return false;
-    const focused = document.activeElement;
-    if (focused instanceof HTMLElement && root.contains(focused)) {
-      const box = focused.getBoundingClientRect();
-      /** @param {number} shift */
-      const seen = (shift) => box.top - shift >= line - LIST_SNAP_SLACK_PX && box.bottom - shift <= window.innerHeight + LIST_SNAP_SLACK_PX;
-      if (seen(0) && !seen(target - y)) return false;
-    }
+    if (seen(0) && !seen(target - y)) return false;
     restY = target;
     snapTo = target;
     snapScrolled = false;
@@ -2644,7 +2654,12 @@ function startListScroll(list) {
   const noteInput = (kind) => {
     input = kind;
     inputAt = performance.now();
+    focusMoved = null;
   };
+  // 키(Tab)가 옮긴 포커스는 keydown 뒤에 온다. 그 뒤의 스크롤은 브라우저가 포커스 받은 요소를 보이게 하는 스크롤이다
+  document.addEventListener("focusin", (e) => {
+    if (e.target instanceof Element && root.contains(e.target)) focusMoved = e.target;
+  }, { signal });
   window.addEventListener("wheel", (e) => {
     if (!e.deltaY || e.ctrlKey) return;   // ctrl과 함께 돌리면 확대다
     noteInput("step");

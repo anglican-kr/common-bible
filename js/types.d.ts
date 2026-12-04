@@ -1499,6 +1499,22 @@ export interface AppCitations {
     ch: number,
     parts: Array<{ startCh: number; startV: number; endCh: number | null; endV: number | null }>,
   ) => Promise<{ verses: Array<BibleVerse>; fromChapter: number; chapterData: BibleChapter } | null>;
+  // Test seam — known-issues §74, where Tab moves focus around an open note tooltip (null: the browser's own order).
+  _noteTooltipTabTarget: <T>(at: {
+    shift: boolean;
+    active: T | null;
+    anchor: T;
+    inside: ReadonlyArray<T>;
+    after: T | null;
+  }) => T | null;
+  // Test seam — known-issues §73, whether closing the tooltip on a click outside it returns focus to the anchor.
+  _outsideClickReturnsFocus: (at: {
+    active: Element | null;
+    body: Element;
+    anchor: Element | null;
+    tooltip: Element;
+    target: Element;
+  }) => boolean;
   chipText: (
     src: string,
     parallels: ReadonlyArray<CiteParallelRef> | null | undefined,

@@ -183,7 +183,7 @@ def test_note_tooltip_opens_below_the_dropped_calendar_not_under_it(mobile_conte
 
 def test_note_tooltip_closes_when_the_calendar_moves_the_screen(mobile_context):
     """툴팁은 창에 고정된 자리라, 달력이 화면을 밀거나 올리면 어절에서 떨어져 남았다(열면 달력 밑에 가리고, 닫으면 엉뚱한 줄 위에 떴다.
-    코드 리뷰 2026-11-28). 아이콘의 그림을 누르면 바깥 누르기 처리가 닫지 않으므로, 달력이 화면을 옮길 때 툴팁을 닫는다(calendar.js `dropNoteTooltip`)."""
+    코드 리뷰 2026-11-28). 그래서 달력이 화면을 옮길 때 툴팁을 닫는다(drop-panel.js `dropNoteTooltip`). 아이콘의 그림을 누르는 경우다."""
     page = mobile_context.new_page()
     _open(page, "lectionary/2026-07-19")
     page.wait_for_selector("#launch-screen", state="detached")
