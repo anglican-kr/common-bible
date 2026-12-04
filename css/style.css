@@ -8761,7 +8761,8 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   white-space: nowrap;
 }
 
-/* 선택 모드에서는 고를 수 없어 흐리게 보인다(ADR-069 §5). 비활성 메뉴 항목(.title-action-menu-item:disabled)과 같은 정도다. */
+/* 선택 모드에서는 고를 수 없어 흐리게 보인다(ADR-069 §5). 비활성 메뉴 항목(.title-action-menu-item:disabled)과 같은 정도다.
+   스크린 리더에는 폴더와 링크의 aria-disabled로 알린다(bookmark-select.js `_markReadingFolderDisabled`). */
 body.bm-select-active .bm-reading-folder {
   opacity: 0.4;
 }

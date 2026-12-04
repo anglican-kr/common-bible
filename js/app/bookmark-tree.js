@@ -35,7 +35,7 @@ import {
 import {
   _setupDragHandle, closeSwipedRow, resetSwipedRow, closeSwipedRowIfOutside,
 } from "./bookmark-gestures.js";
-import { _bmSelectMode, _toggleBmSelect, _syncBmSelectChrome } from "./bookmark-select.js";
+import { _bmSelectMode, _toggleBmSelect, _syncBmSelectChrome, _markReadingFolderDisabled } from "./bookmark-select.js";
 import { buildBmViewActions } from "./bookmark-menu.js";
 // Row actions: swipe-edit (수정) opens the save/edit modal, swipe-delete (삭제) the
 // destructive confirm. tree → modals is one-way (modals gets its render callbacks
@@ -583,8 +583,12 @@ function renderBookmarkTree(target = $bookmarkDrawerBody) {
     items.forEach((item, i) => item.setAttribute("tabIndex", i === 0 ? "0" : "-1"));
   }
   // A re-render mid-select (e.g. Drive sync) rebuilds the rows; re-apply the
-  // selection chrome so ticked/covered circles survive the rebuild.
-  if (_bmSelectMode) _syncBmSelectChrome();
+  // selection chrome so ticked/covered circles survive the rebuild, and mark the
+  // rebuilt 읽던 위치 folder disabled again.
+  if (_bmSelectMode) {
+    _syncBmSelectChrome();
+    _markReadingFolderDisabled(target, true);
+  }
 }
 
 /**

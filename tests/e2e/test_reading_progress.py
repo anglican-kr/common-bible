@@ -582,9 +582,15 @@ def test_읽던_위치_폴더는_고치거나_지우거나_옮길_수_없다(bro
         ctx.close()
 
 
+# 「읽던 위치」 폴더와 안의 링크마다 aria-disabled 값(없으면 None). 드로어와 전체 화면 목록을 함께 본다
+READING_DISABLED = """() => [...document.querySelectorAll('.bm-reading-folder, .bm-reading-folder .bm-bookmark-link')]
+  .map((e) => e.getAttribute('aria-disabled'))"""
+
+
 def test_선택_모드에서_읽던_위치_행은_아무것도_하지_않는다(browser):
     """선택 모드에서 폴더와 안의 북마크를 눌러도 다른 화면으로 가거나 선택되거나 펼침이 바뀌지 않고, 흐리게 보인다. 전체 선택의
-    수에도 들지 않는다(ADR-069 §5)."""
+    수에도 들지 않는다. 스크린 리더에도 비활성으로 알린다(폴더와 링크의 aria-disabled). 선택 모드 중에 목록을 다시 그려도
+    그대로이고, 선택 모드를 끝내면 지운다(ADR-069 §5, WCAG 4.1.2)."""
     ctx = _seed_reading(browser, _READING, **_MOBILE)
     try:
         page = ctx.new_page()
@@ -592,11 +598,15 @@ def test_선택_모드에서_읽던_위치_행은_아무것도_하지_않는다(
         _save_bookmarks(page, _SAVED)
         folder = f"{FULL_VIEW} > .bm-reading-folder"
         page.click(f"{folder} > .bm-folder-row")   # 펼쳐 둔다
+        assert set(page.evaluate(READING_DISABLED)) == {None}
         _enter_select_mode(page)
         assert float(page.evaluate("(sel) => getComputedStyle(document.querySelector(sel)).opacity", folder)) < 1
+        # 폴더 하나와 책 넷(창세기, 시편, 오바디야, 토비트)의 링크
+        assert page.evaluate(READING_DISABLED) == ["true"] * 5
 
-        page.locator(f"{folder} .bm-bookmark-link").first.click()
-        page.click(f"{folder} > .bm-folder-row")
+        # Playwright는 aria-disabled 안의 요소를 누를 수 없는 것으로 보고 기다린다. 손가락으로 누르듯 그대로 누른다
+        page.locator(f"{folder} .bm-bookmark-link").first.click(force=True)
+        page.click(f"{folder} > .bm-folder-row", force=True)
         page.wait_for_timeout(300)
         assert page.evaluate("() => location.pathname + location.search") == "/bookmarks"
         assert page.get_attribute(folder, "aria-expanded") == "true"
@@ -604,6 +614,13 @@ def test_선택_모드에서_읽던_위치_행은_아무것도_하지_않는다(
 
         page.locator(".bm-select-allbtn").click()
         assert page.locator("#bm-select-count").inner_text() == "2개 선택됨"
+
+        page.evaluate("() => window.rerenderActiveBookmarkTree()")   # 동기화 병합처럼 선택 모드 중에 다시 그린다
+        assert page.evaluate(READING_DISABLED) == ["true"] * 5
+
+        page.click("#bm-select-cancel-btn")
+        page.wait_for_selector("#bm-select-bar", state="hidden")
+        assert page.evaluate(READING_DISABLED) == [None] * 5
     finally:
         ctx.close()
 
