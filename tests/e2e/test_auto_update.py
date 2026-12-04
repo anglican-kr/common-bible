@@ -21,10 +21,12 @@ from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_settin
 BASE = "http://localhost:8080"
 LONG_CHAPTER = "/ps/119"
 
+# 아래 가짜 등록에는 동작 중인 서비스 워커(active)가 있다. 그래야 기다리거나 설치 중인 것이 첫 설치가 아니라 새 버전이다. 앱을 처음 연
+# 때를 흉내 내려면 `window.__firstInstall = true;`를 앞에 둔다(active가 없다).
 # 새 서비스 워커가 없는 등록. registerServiceWorker()가 등록을 마치면 window.checkForUpdates가 생기므로 처리기가 붙었는지 그것으로 안다.
 _SW_NONE_STUB = """
 navigator.serviceWorker.register = async function() {
-    return { waiting: null, installing: null, active: null, addEventListener: function() {}, update: async function() {} };
+    return { waiting: null, installing: null, active: {}, addEventListener: function() {}, update: async function() {} };
 };
 """
 
@@ -33,7 +35,7 @@ _SW_WAITING_STUB = """
 window.__swMessages = [];
 navigator.serviceWorker.register = async function() {
     const fakeSW = { postMessage: function(msg) { window.__swMessages.push(msg && msg.type); } };
-    return { waiting: fakeSW, installing: null, active: null, addEventListener: function() {}, update: async function() {} };
+    return { waiting: fakeSW, installing: null, active: window.__firstInstall ? null : {}, addEventListener: function() {}, update: async function() {} };
 };
 """
 
@@ -51,7 +53,7 @@ navigator.serviceWorker.register = async function() {
     const waiting = { postMessage: function(msg) { window.__swMessages.push(msg && msg.type); } };
     const listeners = [];
     const installing = { state: 'installing', addEventListener: function(type, f) { if (type === 'statechange') listeners.push(f); } };
-    const reg = { waiting: null, installing: installing, active: null, addEventListener: function() {}, update: async function() {} };
+    const reg = { waiting: null, installing: installing, active: window.__firstInstall ? null : {}, addEventListener: function() {}, update: async function() {} };
     window.__finishInstall = function() {
         reg.installing = null;
         reg.waiting = waiting;
@@ -1143,6 +1145,21 @@ def test_switching_auto_update_on_removes_the_manual_check_toast(browser):
         page.wait_for_selector("#sw-update-toast", state="detached")
         page.wait_for_timeout(2_000)
         assert page.locator("#sw-update-toast").count() == 0
+    finally:
+        ctx.close()
+
+
+def test_manual_check_does_not_take_the_first_install_for_a_new_version(browser):
+    """앱을 처음 연 직후에는 동작 중인 서비스 워커가 없고 첫 서비스 워커가 설치 중이다. 그때 「지금 확인」을 눌러도 새 버전이 아니므로
+    단추는 「최신 버전」이고, 그 설치가 끝나도 알림은 뜨지 않는다(코드 리뷰 2026-12-05, 사용자 지시)."""
+    ctx, page = _settings_page(browser, _VISIBILITY_STUB, "window.__firstInstall = true;", _SW_INSTALLING_STUB)
+    try:
+        page.wait_for_function("() => typeof window.__finishInstall === 'function' && typeof window.checkForUpdates === 'function'")
+        _check_now(page, "최신 버전")
+        page.evaluate("() => window.__finishInstall()")
+        page.wait_for_timeout(2_500)
+        assert page.locator("#sw-update-toast").count() == 0
+        assert _sent(page) == []
     finally:
         ctx.close()
 

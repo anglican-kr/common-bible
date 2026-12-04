@@ -478,9 +478,11 @@ function registerServiceWorker() {
     // off, ADR-067 §3). Returns a small status object so the caller can render transient feedback ("최신 버전" /
     // "업데이트 발견" / "오류"). A version it finds shows the update toast whatever the switch says: the same toast
     // the switched-off flow uses.
+    // No active worker yet means the app was just opened for the first time and the worker installing (or briefly
+    // waiting) is its first one, not a new version: 「최신 버전」, and no toast is asked for (코드 리뷰 2026-12-05).
     /** @returns {"waiting" | "installing" | null} the new version found, after asking for its toast */
     const noticeFound = () => {
-      if (!reg.waiting && !reg.installing) return null;
+      if (!reg.active || (!reg.waiting && !reg.installing)) return null;
       updateNoticeAsked = true;
       if (!reg.waiting) return "installing";   // `trackInstalling` shows the toast when the install finishes
       onWaiting(reg.waiting);
