@@ -349,6 +349,9 @@ def test_없는_절의_at은_장의_처음을_보인다(desktop_context):
     assert page.evaluate("() => scrollY") == 0
     assert page.locator(".error, .load-error").count() == 0
     assert page.locator("article.chapter-text").count() == 1
+    # 보인 것은 장의 맨 위라 없는 절을 읽던 절로 저장하지 않는다(코드 리뷰 2026-12-04)
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-last-read'))") == {
+        "bookId": "gen", "chapter": 3, "verse": None}
 
 
 # 업데이트로 다시 불러온 화면(ADR-067 §4). 기록을 지우는 `CLEAR_APP_STORAGE` 없이 연다. 설치 안내를 막고 시작 화면을 「홈」으로
@@ -787,6 +790,60 @@ def test_읽던_위치_폴더의_펼침은_기기에_남는다(browser):
         doc = page.evaluate("() => localStorage.getItem('bible-bookmarks-v2')")
         assert "읽던 위치" not in doc
         assert sorted(json.loads(doc)["bookmarks"]["items"]) == ["bm-a", "f-1"]
+    finally:
+        ctx.close()
+
+
+def test_선택_모드에서는_키보드로도_읽던_위치_폴더를_펼치거나_접지_않는다(browser):
+    """선택 모드의 폴더는 눌러도 펼침이 바뀌지 않으므로, 패널의 방향 키와 Enter, 스페이스로도 바뀌지 않고 기기의 키에도 적지 않는다.
+    초점은 그대로 옮겨 다닌다. 선택 모드를 끝내면 키로 다시 펼친다(ADR-069 §5, 코드 리뷰 2026-12-04)."""
+    ctx = _seed_reading(browser, _READING)
+    try:
+        page = ctx.new_page()
+        _open_drawer_on_book_list(page)
+        _save_bookmarks(page, _SAVED)
+        folder = f"{DRAWER} > .bm-reading-folder"
+
+        def state():
+            return (page.get_attribute(folder, "aria-expanded"),
+                    page.evaluate("() => localStorage.getItem('bible-reading-folder-expanded')"))
+
+        page.evaluate("async () => (await import('/js/app/bookmark-select.js')).enterBookmarkSelectMode()")
+        page.wait_for_selector("#bm-select-bar:not([hidden])")
+        for key in ("Enter", " ", "ArrowRight"):
+            page.focus(folder)
+            page.keyboard.press(key)
+            assert state() == ("false", None), key
+        page.evaluate("async () => (await import('/js/app/bookmark-select.js')).exitBookmarkSelectMode()")
+        page.focus(folder)
+        page.keyboard.press("Enter")
+        assert state() == ("true", "1")
+    finally:
+        ctx.close()
+
+
+def test_통독_축하는_열린_확인_창을_덮지_않고_닫힌_뒤에_뜬다(browser):
+    """축하는 확인 창을 빌려 쓰므로, 동기화 병합이 다른 기기에서 마친 장을 받아 통독이 오를 때 지우기 확인 창이 열려 있으면 그 창의
+    제목과 확인 동작을 바꾸지 않고 기다린다. 그 창을 닫으면 뜬다(코드 리뷰 2026-12-04)."""
+    with open("data/books.json", encoding="utf-8") as f:
+        books = [b for b in json.load(f) if b["division"] != "liturgical"]
+    ctx = _seed_reading(browser, {"counts": {"dev": {b["id"]: [1] * b["chapter_count"] for b in books}}})
+    page = ctx.new_page()
+    try:
+        _open(page, "/gen/1")
+        page.evaluate("""async () => (await import('/js/app/bookmark-modals.js')).openConfirmModal({
+            title: '북마크 2개를 삭제할까요?', message: '되돌릴 수 없습니다.', onConfirm: () => { window.__deleted = true; } })""")
+        dialog = page.get_by_role("alertdialog")
+        assert dialog.is_visible()
+        page.evaluate("() => window.readingProgress.cheerIfDue()")   # 동기화 병합이 저장한 뒤 부른다
+        assert dialog.get_by_role("heading").inner_text() == "북마크 2개를 삭제할까요?"
+        assert page.locator("#bm-confirm-cancel").is_visible()
+        assert _reading(page)["cheered"] == 1
+        page.locator("#bm-confirm-ok").click()
+        assert page.evaluate("() => window.__deleted") is True
+        page.clock.run_for(100)
+        assert dialog.is_visible()
+        assert dialog.get_by_role("heading").inner_text() == "통독을 축하합니다"
     finally:
         ctx.close()
 

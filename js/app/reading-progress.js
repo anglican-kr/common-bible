@@ -465,7 +465,8 @@ function countVisit(t) {
 
 /**
  * Open the congratulation notice once when the read-through count passes `reading.cheered`. The raised `cheered`
- * is saved first and the notice opens only if that save succeeded, so a failed save cannot repeat it (설계 §6).
+ * is saved first and the notice opens only if that save succeeded, so a failed save cannot repeat it (설계 §6). While a
+ * blocking dialog is open the notice waits until it closes.
  * @returns {void}
  */
 function cheerIfDue() {
@@ -479,7 +480,11 @@ function cheerIfDue() {
   reading.cheered = n;
   if (store.saveReading(reading) !== "saved") return;
   window.driveSync?.scheduleUpload();
-  openNoticeModal({ title: "통독을 축하합니다", message: cheerMessage(n) });
+  // The notice reuses the confirm dialog, so it waits for any open dialog (a delete confirm, the save modal) to close:
+  // opened over the confirm it would replace that dialog's text and OK action.
+  const open = () => openNoticeModal({ title: "통독을 축하합니다", message: cheerMessage(n) });
+  if (window.appOverlay?.whenNoOverlayOpen) window.appOverlay.whenNoOverlayOpen(open);
+  else open();
 }
 
 /**

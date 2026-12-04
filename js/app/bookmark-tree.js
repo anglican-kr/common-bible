@@ -692,6 +692,8 @@ $bookmarkDrawerBody.addEventListener("keydown", (e) => {
   const items = _getVisibleTreeItems();
   const idx = items.indexOf(item);
   const isFolder = item.classList.contains("bm-folder");
+  // 선택 모드에서는 「읽던 위치」 폴더의 펼침을 바꾸지 않는다. 누름과 같다(ADR-069 §5)
+  const canToggle = !(_bmSelectMode && item.classList.contains("bm-reading-folder"));
 
   if (e.key === "ArrowDown") {
     e.preventDefault();
@@ -703,7 +705,7 @@ $bookmarkDrawerBody.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (isFolder) {
       if (item.getAttribute("aria-expanded") !== "true") {
-        _toggleFolder(item);
+        if (canToggle) _toggleFolder(item);
         // after expand, re-query and stay on same item
         _focusTreeItem(item);
       } else {
@@ -715,7 +717,7 @@ $bookmarkDrawerBody.addEventListener("keydown", (e) => {
   } else if (e.key === "ArrowLeft") {
     e.preventDefault();
     if (isFolder && item.getAttribute("aria-expanded") === "true") {
-      _toggleFolder(item);
+      if (canToggle) _toggleFolder(item);
       _focusTreeItem(item);
     } else {
       // Move to parent treeitem
@@ -732,7 +734,7 @@ $bookmarkDrawerBody.addEventListener("keydown", (e) => {
   } else if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
     if (isFolder) {
-      _toggleFolder(item);
+      if (canToggle) _toggleFolder(item);
       _focusTreeItem(item);
     } else {
       // Activate bookmark: follow its link

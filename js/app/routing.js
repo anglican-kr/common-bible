@@ -23,7 +23,7 @@ import { loadBooks, loadChapter, loadPrologue } from "./data-fetch.js";
 import { isWellFormedSpec } from "./verse-spec.js";
 import { startReadingTracker, stopReadingTracker } from "./reading-progress.js";
 import {
-  renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, renderPrologue,
+  renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
   renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, renderLiturgicalLoadFailure,
 } from "./views.js";
 // The calendar tab and the lectionary view (ADR-038 §1-§3) are not imported
@@ -906,8 +906,10 @@ async function route(opts) {
         keepScroll: restoring,
       });
       // Any other chapter opened without a verse to keep or resume starts at its top, so the verse is cleared. A restored
-      // scroll (back, tab switch) saves its verse with the scroll event that follows.
-      saveReadingPosition(bookId, chapter, keptVerse ?? resumeVerse);
+      // scroll (back, tab switch) saves its verse with the scroll event that follows. A verse the chapter lacks
+      // (`?at=999`) opened the chapter top (renderChapter, same lookup), so it is not saved either.
+      const resumeShown = resumeVerse != null && findVerseAnchor(document, resumeVerse) != null;
+      saveReadingPosition(bookId, chapter, keptVerse ?? (resumeShown ? resumeVerse : null));
       startScrollTracking(bookId, chapter);
       // 73권의 장만 읽은 횟수를 센다. 전례시편과 송가는 통독의 장이 아니다(ADR-069 §1). 머리말 갈래는 위에서 끝났다
       if (book.division !== "liturgical") startReadingTracker(bookId, chapter);
