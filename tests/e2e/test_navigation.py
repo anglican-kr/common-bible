@@ -821,6 +821,25 @@ def test_chapter_picker_on_phone_has_a_shadow_below_and_a_line_to_both_ends(brow
         ctx.close()
 
 
+def test_chapter_picker_line_and_shadow_reach_both_screen_ends_on_a_phone_held_sideways(browser):
+    """가로로 든 휴대폰은 화면이 본문 칸보다 넓다. 판은 화면 폭이라 아래 선과 그림자가 화면의 양 끝까지 이어지고, 장의 칸은 본문 칸의
+    자리에 그대로 있다(코드 리뷰 2026-12-05)."""
+    ctx = browser.new_context(viewport={"width": 844, "height": 390}, is_mobile=True, has_touch=True)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/gen/1")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.locator(".title-picker-btn").click()
+        page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
+        box = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+            const p = r('.chapter-popover'), g = r('.chapter-popover .popover-item'), a = r('article.chapter-text');
+            return { left: p.left, right: p.right, vw: document.documentElement.clientWidth, first: g.left, text: a.left }; }""")
+        assert box["left"] == 0 and box["right"] == box["vw"], box
+        assert box["text"] > 0 and abs(box["first"] - box["text"]) <= 16, box    # 칸은 본문 칸 안에서 시작한다
+    finally:
+        ctx.close()
+
+
 def test_chapter_popover_on_a_large_screen_keeps_its_own_shadow(browser):
     """큰 화면의 장 고르기 팝오버는 그대로다. 네 변에 테두리와 팝오버의 그림자가 있고, 자르지 않는다."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})

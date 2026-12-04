@@ -337,7 +337,8 @@ function registerServiceWorker() {
 
   // The settings' 「지금 확인」 found a new version (ADR-067 §3, 사용자 결정 2026-12-05). The user asked, so the toast shows
   // with 「자동 업데이트」 on as well: at once for a version already waiting, when the install finishes for one still
-  // installing. It lasts until the switch is turned on again (`applyAutoUpdateSetting`) or the page reloads.
+  // installing. It lasts until the switch is turned on again (`applyAutoUpdateSetting`), the install it waited for fails
+  // (`trackInstalling`) or the page reloads.
   let updateNoticeAsked = false;
 
   /**
@@ -401,8 +402,13 @@ function registerServiceWorker() {
     const worker = reg.installing;
     worker.addEventListener("statechange", () => {
       if (reg.waiting) onWaiting(reg.waiting);
-      // An install that failed leaves nothing to switch to: look again later (ADR-063 §5).
-      else if (appUpdateRequired && worker.state === "redundant") retryRequiredUpdateLater(reg);
+      else if (worker.state === "redundant") {
+        // The version a manual check found never arrived: its ask does not carry over to a version a later
+        // automatic check finds.
+        updateNoticeAsked = false;
+        // An install that failed leaves nothing to switch to: look again later (ADR-063 §5).
+        if (appUpdateRequired) retryRequiredUpdateLater(reg);
+      }
     });
   }
 

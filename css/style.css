@@ -1767,6 +1767,11 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
     --drop-shadow-room: 32px;
     box-shadow: var(--shadow-3);
     clip-path: inset(0 0 calc(-1 * var(--drop-shadow-room)) 0);
+    /* 본문 칸보다 넓은 화면(가로로 든 휴대폰)에서도 선과 그림자가 화면의 양 끝까지 이어지게 판을 화면 폭으로 두고, 칸은 안쪽 여백으로
+       본문 칸의 자리에 둔다 */
+    --drop-side: max(0px, (100% - var(--max-width)) / 2);
+    max-width: none;
+    padding-inline: calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-left))) calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-right)));
   }
   .chapter-popover.drop-panel::after { background: var(--border); }
 }
