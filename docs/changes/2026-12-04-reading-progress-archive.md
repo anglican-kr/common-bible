@@ -2,6 +2,7 @@
 date: 2026-12-04
 branch: claude/korean-text-spacing-fix-yl56ux
 title: "docs: 읽기 기록의 설계와 구현 계획을 archive로 옮기기"
+pr: 811
 ---
 
 ## 요약
