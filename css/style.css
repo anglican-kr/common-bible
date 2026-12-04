@@ -7,8 +7,10 @@
 }
 
 /* ── Accessibility ── */
+/* 화면에 고정한다. 문서의 맨 위에 두면 포커스를 받을 때 브라우저가 문서 맨 위로 스크롤하고, 캘린더 목록은 그 스크롤이 도중에 멈춰 목록만
+   움직이고 링크는 화면 밖에 남았다(known-issues §111) */
 .skip-link {
-  position: absolute;
+  position: fixed;
   top: -100%;
   left: 0;
   background: var(--accent);

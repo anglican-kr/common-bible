@@ -952,6 +952,23 @@ def test_search_history_arrows_keep_the_picked_query_in_view_on_the_list(browser
     ctx.close()
 
 
+def test_skip_link_on_the_list_keeps_the_list_and_shows_the_link(desktop_context):
+    """주소로 연 목록에서 첫 Tab은 「본문 바로가기」로 가고, 목록은 움직이지 않고 링크는 화면 맨 위에 보인다(known-issues §111). 전에는 링크가 문서의
+    맨 위에 있어 브라우저가 그리로 스크롤하다 위쪽 줄이 더해지며 멈췄고, 목록이 879px 움직여 상단 바의 달이 9월이 되고 링크는 화면 밖에 남았다."""
+    page = desktop_context.new_page()
+    _open_list(page, "calendar/list/2026-10-01")
+    page.wait_for_timeout(1000)
+    y = page.evaluate("() => scrollY")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(800)
+    link = page.evaluate("""() => { const a = document.activeElement; const r = a.getBoundingClientRect();
+        return [a.className, Math.round(r.top), Math.round(r.bottom), innerHeight]; }""")
+    assert link[0] == "skip-link" and link[1] >= 0 and link[2] <= link[3], link
+    assert page.evaluate("() => scrollY") == y
+    assert _shown_month(page) == "2026년 10월"
+    assert abs(_month_top_under_head(page, "2026-10")) <= 1
+
+
 def test_this_month_switches_to_todays_row(desktop_context):
     """이번 달에서 목록으로 가면 주소는 /calendar/list이고 오늘 줄에 표시가 있다. 월간으로 돌아가면 /calendar다."""
     page = desktop_context.new_page()
