@@ -562,3 +562,95 @@ def test_tab_walks_through_the_parallel_tooltip_after_its_anchor(browser, viewpo
         page.wait_for_function("() => document.getElementById('cite-sheet').innerText.includes('1역대 11:1-9')")
     finally:
         ctx.close()
+
+
+@pytest.mark.parametrize("viewport, touch", [({"width": 1280, "height": 800}, False), (MOBILE_VIEWPORT, True)],
+                         ids=["desktop-mouse", "mobile-touch"])
+def test_text_click_after_the_skip_link_returns_focus_to_the_anchor(browser, viewport, touch):
+    """「본문 바로가기」를 쓰면 본문(`main#app`)에 `tabindex="-1"`이 남는다(routing.js `focusInPageTarget`). 그 뒤 툴팁을 열고 절의
+    글자를 누르면 Chromium은 누른 곳을 감싼 본문에 포커스를 준다. 이것은 누름이 고른 단추가 아니므로 포커스는 표지로 돌아간다
+    (PR #819 리뷰, 구현하며 정함). 고치기 전에는 포커스가 본문에 남았다."""
+    ctx = browser.new_context(viewport=viewport, has_touch=touch, is_mobile=touch)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+
+    def press(box):
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        if touch:
+            page.touchscreen.tap(x, y)
+        else:
+            page.mouse.click(x, y)
+
+    try:
+        page.goto(f"{BASE}/1kgs/5")
+        page.wait_for_selector(ANCHOR, timeout=10_000)
+        page.locator(".skip-link").focus()
+        page.keyboard.press("Enter")
+        assert page.evaluate("() => document.activeElement.id === 'app' && document.getElementById('app').getAttribute('tabindex') === '-1'")
+        anchor = page.locator(ANCHOR).first
+        anchor.scroll_into_view_if_needed()
+        press(anchor.bounding_box())
+        page.wait_for_function(NOTE_TOOLTIP_OPEN)
+        verse = page.locator(".verse").nth(1).bounding_box()   # 표지가 없는 절
+        press({"x": verse["x"], "y": verse["y"], "width": 8, "height": verse["height"]})
+        page.wait_for_function(f"() => !({NOTE_TOOLTIP_OPEN})()")
+        assert page.evaluate(_FOCUS_IN, [ANCHOR, "#app"]) == ANCHOR
+    finally:
+        ctx.close()
+
+
+LECT_PARALLEL = ".lect-reading[data-slot='first'] .parallel-anchor"   # 2027-07-04 첫 독서의 병행 ※. 페이지의 마지막 Tab 정지점이다
+
+
+def test_shift_tab_back_into_the_page_reaches_the_tooltip_when_its_anchor_is_the_last_stop(browser):
+    """전례독서(2027-07-04) 첫 독서의 ※는 페이지의 마지막 Tab 정지점이다. 툴팁을 열고 Tab으로 참조 단추를 지나 페이지를 떠난 뒤
+    Shift+Tab으로 돌아오면 ※가 아니라 참조 단추에 먼저 온다. 표지 다음 정지점이 없으면 문서의 순서가 이미 「표지 바로 뒤」라
+    단추를 Tab 차례에 둔다(PR #819 리뷰). 고치기 전에는 단추를 Tab 차례에서 빼 두어 돌아올 때 건너뛰었다."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}{'/lectionary/2027-07-04'}")
+        page.wait_for_selector(LECT_PARALLEL, state="attached", timeout=20_000)
+        page.wait_for_selector("#launch-screen", state="detached")
+        page.locator(LECT_PARALLEL).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function(NOTE_TOOLTIP_OPEN)
+        page.keyboard.press("Tab")
+        assert page.evaluate(_FOCUS_IN, [PARALLEL_REF]) == PARALLEL_REF
+        page.keyboard.press("Tab")   # 페이지를 떠난다. 헤드리스 Chromium은 첫 정지점으로 돈다
+        assert page.evaluate(_FOCUS_IN, [PARALLEL_REF, LECT_PARALLEL]) not in (PARALLEL_REF, LECT_PARALLEL)
+        for _ in range(3):   # 페이지 밖(body)을 지나 페이지의 끝으로 돌아올 때까지
+            page.keyboard.press("Shift+Tab")
+            if page.evaluate("() => document.activeElement !== document.body"):
+                break
+        assert page.evaluate(_FOCUS_IN, [PARALLEL_REF, LECT_PARALLEL]) == PARALLEL_REF
+        page.keyboard.press("Shift+Tab")
+        assert page.evaluate(_FOCUS_IN, [PARALLEL_REF, LECT_PARALLEL]) == LECT_PARALLEL
+    finally:
+        ctx.close()
+
+
+def test_tab_skips_a_next_stop_that_cannot_take_focus(browser):
+    """표지 다음 정지점이 포커스를 받지 못하면(`visibility: hidden`) Tab은 참조 단추에 머물지 않고 그다음 정지점으로 간다(PR #819 리뷰.
+    지금 화면에는 이런 경우가 없어 다음 ※를 감춰 만든다)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/2sam/5")
+        page.wait_for_selector(PARALLEL, state="attached", timeout=10_000)
+        page.evaluate("(sel) => { document.querySelector(sel).style.visibility = 'hidden'; }", PARALLEL_NEXT)
+        page.locator(PARALLEL).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function(NOTE_TOOLTIP_OPEN)
+        page.keyboard.press("Tab")
+        assert page.evaluate(_FOCUS_IN, [PARALLEL_REF]) == PARALLEL_REF
+        page.keyboard.press("Tab")
+        assert page.evaluate(_FOCUS_IN, [".parallel-anchor[data-parallel-range='5:14-16']", PARALLEL_REF]) == \
+            ".parallel-anchor[data-parallel-range='5:14-16']"
+    finally:
+        ctx.close()
