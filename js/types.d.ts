@@ -125,9 +125,22 @@ export interface SyncDoc {
   };
   settings: SyncSettings;
   lastRead: MTimed<LastReadValue>;
+  reading?: ReadingRecord;
   schemaVersion?: 2;
   deviceId?: string;
 }
+
+// A stopped read of one chapter: round r (0 = the first), n verses seen, verse v where it stopped (ADR-069).
+export type ReadingPartial = { r: number; n: number; v: number };
+
+// Reading progress in the sync document (설계 reading-progress §2). counts[device][bookId][i] is how many times chapter
+// i+1 was read on that device; partial[bookId][chapter] a stopped read; cheered how many whole-Bible reads were celebrated.
+export type ReadingRecord = {
+  counts?: Record<string, Record<string, number[]>>;
+  partial?: Record<string, Record<string, ReadingPartial>>;
+  cheered?: number;
+  [key: string]: unknown;
+};
 
 // Outgoing payload always includes schemaVersion + deviceId.
 export interface SyncPayload extends SyncDoc {
@@ -431,6 +444,11 @@ export interface SyncStoreV2 {
   projectedBookmarksEntry: (tree: BookmarkTreeNode[]) => { key: string; chars: number; givesUp: string[] };
   saveSetting: (key: SettingKey, value: unknown) => void;
   saveLastRead: (value: LastReadValue) => void;
+  /** Merges two reading records without lowering any count; undefined when neither side has one. */
+  mergeReading: (local: ReadingRecord | undefined, remote: ReadingRecord | undefined) => ReadingRecord | undefined;
+  sameReading: (a: SyncDoc, b: SyncDoc) => boolean;
+  loadReading: () => ReadingRecord;
+  saveReading: (reading: ReadingRecord) => SaveOutcome;
   migrateLegacyIfNeeded: () => void;
   mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId: string) => SyncDoc;
   maxU: (doc: SyncDoc) => number;
