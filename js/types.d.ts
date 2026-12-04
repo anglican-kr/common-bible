@@ -983,7 +983,7 @@ export interface OfficeDay {
 /**
  * 예식문 데이터(`lectionary/daily-office.json`, 기도서 148-191쪽)의 인쇄된 단락 하나. 안내(`rubric`)는 이은 문단 `text`를, 기도와 시(`text`)와
  * 절로 인쇄된 송가의 절(`verse`)은 인쇄된 행 `lines`를 쓴다. `mark`는 인쇄된 기호(○ 인도자, ⦿와 ● 회중)이고, `continues`는 앞 단락과 같은
- * 사람이 잇는 다음 연이다.
+ * 사람이 잇는 다음 연이다. `blank_before`는 앞 단락(기도, 응답, 선택지)과 인쇄된 빈 줄로 갈린 단락이고, 예식의 다음 부분이 시작하는 곳이다.
  */
 export interface RiteLine {
   type: "text" | "rubric" | "verse";
@@ -992,6 +992,7 @@ export interface RiteLine {
   lines?: string[];
   text?: string;
   continues?: boolean;
+  blank_before?: boolean;
   n?: number;
 }
 
@@ -1057,7 +1058,7 @@ export interface RiteScheduleRow {
 /**
  * 그날의 것으로 채운 예식문의 한 조각(`buildRite`, ADR-059 §3). 화면이 차례대로 그린다.
  * - `section`: 소제목.
- * - `rubric`: 안내. `line`: 인쇄된 기도나 시의 단락. `title`: 시편이나 송가의 이름.
+ * - `rubric`: 안내. `line`: 인쇄된 기도나 시의 단락(`gap`은 앞에 빈 줄이 인쇄된 단락). `title`: 시편이나 송가의 이름.
  * - `song`: 전례시편이나 성무일과 송가에서 읽는 본문. `verses`: 절로 인쇄된 송가의 본문.
  * - `choice`: 고르는 시편이나 송가의 제목 칩. `selected`는 고른 것의 차례(0부터)이고 뒤에 고른 것의 조각이 온다. `refs`는 칩마다 본문을 읽는
  *   자리(인쇄된 글뿐이면 null)이고, 화면이 고르지 않은 것도 미리 받는다.
@@ -1073,7 +1074,7 @@ export interface RiteScheduleRow {
 export type RiteBlock =
   | { kind: "section"; title: string; source?: string | null }
   | { kind: "rubric"; text: string }
-  | { kind: "line"; role: "leader" | "people" | null; mark: string | null; lines: string[]; continues: boolean }
+  | { kind: "line"; role: "leader" | "people" | null; mark: string | null; lines: string[]; continues: boolean; gap: boolean }
   | { kind: "title"; text: string; source: string | null }
   | { kind: "song"; ref: { bookId: string; chapter: number; verseSpec: string }; label: string }
   | { kind: "verses"; verses: Array<{ n: number; lines: string[] }> }

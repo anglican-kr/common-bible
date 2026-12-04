@@ -525,3 +525,26 @@ test("밤기도: 어느 것을 골라도 안내는 모두 경어체이고, 성�
   }
   assert.strictEqual(n, 96);
 });
+
+test("예식문 데이터: 앞에 빈 줄이 인쇄된 단락(blank_before)은 화면에서 단락 바로 뒤에 와서 띄워진다(사용자 결정 2026-12-04)", { skip: SKIP }, () => {
+  // 화면은 단락 바로 뒤의 gap만 띄운다(`.rite-line + .rite-line--gap`). 안내나 칩 뒤에 오면 띄우지 않으므로, 데이터가 그런 자리에 표시를 달면 여기서 알린다
+  const { office } = load();
+  /** @param {any[]} blocks @param {string} label */
+  const check = (blocks, label) => blocks.forEach((b, i) => {
+    if (b.kind === "line" && b.gap) assert.strictEqual(blocks[i - 1]?.kind, "line", `${label}: ${b.lines[0]}`);
+  });
+  for (const blocks of complineVariants()) check(blocks, "밤기도");
+  for (let d = "2026-01-01"; d <= "2026-12-31"; d = ctx.addDays(d, 1)) {
+    for (const tab of ["morning", "evening"]) check(plain(ctx.buildRite(rite(tab), office(d)[tab], d)), `${d} ${tab}`);
+  }
+  // 서브모듈이 blank_before를 담은 데이터를 가리키기 전에는 표시가 없다
+  const marked = JSON.stringify(read("daily-office.json")).includes("\"blank_before\"");
+  if (marked) {
+    const blocks = plain(ctx.buildFixedRite(rite("compline")));
+    const bid = blocks.find((b) => b.kind === "line" && b.lines[0] === "하느님께 우리의 죄를 고백합시다.");
+    assert.strictEqual(bid?.gap, true);
+    // 178쪽에는 빈 줄이 없지만 아침기도, 저녁기도의 같은 자리처럼 띄운다(사용자 결정 2026-12-04)
+    const grace = blocks.find((b) => b.kind === "line" && b.lines[0].startsWith("주 예수 그리스도의 은총과"));
+    assert.strictEqual(grace?.gap, true);
+  }
+});
