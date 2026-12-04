@@ -41,7 +41,7 @@ import { buildBmViewActions } from "./bookmark-menu.js";
 // destructive confirm. tree → modals is one-way (modals gets its render callbacks
 // injected from bookmark.js, not from here), so no cycle.
 import { openSaveModal, openConfirmModal, openRenameFolderModal } from "./bookmark-modals.js";
-// The 읽던 위치 folder is drawn from the reading record. reading-progress.js is a leaf (no imports), so no cycle.
+// The 읽던 위치 folder is drawn from the reading record. reading-progress.js imports only bookmark-modals.js, so no cycle.
 import { readingPlace, readingHref } from "./reading-progress.js";
 
 // ── Dependency injection ──

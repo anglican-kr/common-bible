@@ -22,9 +22,10 @@
 // instead of through the window facade. applyAudioShow stays facade-only
 // (settings-ui / state-machine read it) so it is not imported here.
 import { showAudioPlayer, hideAudioBar } from "./audio-player.js";
+// The book list links each book to its reading place (ADR-069 §4).
+import { readingHref } from "./reading-progress.js";
 // The copy citation — its verse part and translation label — shared with the lectionary view and the verse-select bar,
 // and the verse instance keys a tapped verse is looked up by (verse-spec.js).
-import { readingHref } from "./reading-progress.js";
 import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, verseInstanceKeys } from "./verse-spec.js";
 
 const {

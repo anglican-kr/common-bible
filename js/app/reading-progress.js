@@ -4,7 +4,9 @@
 // Reading progress: how many times each chapter, each book and the whole Bible were read, where a book's reading
 // stopped, and the link back to it (ADR-069 §3-§4, 설계 reading-progress §2, §4).
 // The calculation and timing blocks below have no DOM and no imports, so unit tests run them in node:vm. The chapter
-// tracker after them measures the verse elements on screen (설계 §5). Leaf module: what it uses is on window.
+// tracker after them measures the verse elements on screen (설계 §5). Its one import is the notice dialog of the
+// read-through congratulation (bookmark-modals.js, which does not import this module back); the rest it uses is on
+// window.
 // 읽기 기록은 동기화 문서의 `reading` 칸이다. 장마다 읽은 횟수는 기기별 배열로 두고 장 화면의 합이 장의 횟수다.
 
 import { openNoticeModal } from "./bookmark-modals.js";

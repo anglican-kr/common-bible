@@ -452,7 +452,7 @@ export interface SyncStoreV2 {
   migrateLegacyIfNeeded: () => void;
   mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId: string) => SyncDoc;
   maxU: (doc: SyncDoc) => number;
-  /** A short value that changes whenever the doc's bookmarks, settings or reading position do. */
+  /** A short value that changes whenever the doc's bookmarks, settings, reading position or reading record do (the record only when present). */
   fingerprint: (doc: SyncDoc) => string;
   buildSyncPayload: (deviceId: string) => SyncPayload;
   validateRemote: (data: unknown) => boolean;
@@ -1687,7 +1687,7 @@ declare global {
       onStateChange?: (state: SyncState) => void;
     }) => SyncMachine;
     driveSync: DriveSyncFacade;
-    // 읽기 기록(ADR-069). js/app/reading-progress.js 가 노출한다. 칸은 작업마다 더한다.
+    // 읽기 기록(ADR-069). js/app/reading-progress.js 가 노출한다.
     readingProgress?: ReadingProgressFacade;
 
     // search.js가 commitTopSearch를 노출한다.

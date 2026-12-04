@@ -7,7 +7,7 @@
 //
 // v2 layout in localStorage:
 //   "bible-sync-meta"       { schemaVersion: 2, deviceId }
-//   "bible-bookmarks-v2"    { bookmarks: {items, tombstones}, settings, lastRead }
+//   "bible-bookmarks-v2"    { bookmarks: {items, tombstones}, settings, lastRead, reading }
 //   "bible-drive-base-ids"  { fileId, at, days: { [day]: [id, …] } } — this device only, never uploaded
 
 /** @typedef {import("../types.js").SyncDoc}            SyncDoc */
@@ -924,10 +924,11 @@ function _stableJson(v) {
   return JSON.stringify(v) ?? "null";
 }
 
-// A short value that changes whenever the synced part of a document does (bookmarks, settings, reading position) —
-// cyrb53 (53-bit) over the sorted JSON. The 304 path compares it with the value saved at the last sync to tell whether
-// this device has anything to upload (known-issues §38). The largest time could not tell: a bookmark made on a
-// slow-clock device, or one moved from an old build's list (time 0), keeps the largest time where it was.
+// A short value that changes whenever the synced part of a document does (bookmarks, settings, reading position,
+// reading record) — cyrb53 (53-bit) over the sorted JSON. The 304 path compares it with the value saved at the last
+// sync to tell whether this device has anything to upload (known-issues §38). The largest time could not tell: a
+// bookmark made on a slow-clock device, or one moved from an old build's list (time 0), keeps the largest time where it
+// was.
 /** @param {SyncDoc} doc @returns {string} */
 function fingerprint(doc) {
   let s;
