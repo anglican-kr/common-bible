@@ -1458,3 +1458,19 @@ for (const strict of [false, true]) {
     assert.deepEqual(plain(win.syncStoreV2.mergeDocs(win.syncStoreV2.mergeDocs(mk(), doc()), mk()).reading), m.reading);
   });
 }
+
+test("읽기 기록: 아주 깊이 중첩된 알 수 없는 칸이 있어도 sameReading은 던지지 않고 다르다고 답한다", () => {
+  const { store } = load();
+  let deep = {};
+  for (let i = 0; i < 10000; i++) deep = { x: deep };
+  const a = doc({ reading: { unknown: deep } });
+  assert.equal(store.sameReading(a, a), false);
+  assert.equal(store.sameReading(a, doc()), false);
+});
+
+test("읽기 기록: 중단한 읽기가 회차와 절 수까지 같고 v만 다르면 드라이브의 것이 이긴다 — 양쪽 어느 쪽이든", () => {
+  const { store } = load();
+  const rec = (v) => ({ partial: { gen: { 1: { r: 0, n: 5, v } } } });
+  assert.deepEqual(plain(store.mergeReading(rec(7), rec(9)).partial.gen[1]), { r: 0, n: 5, v: 9 });
+  assert.deepEqual(plain(store.mergeReading(rec(9), rec(7)).partial.gen[1]), { r: 0, n: 5, v: 7 });
+});

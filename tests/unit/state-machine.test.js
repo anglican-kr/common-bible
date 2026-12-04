@@ -2702,3 +2702,72 @@ test("85. 한 기기가 지운 폴더에 다른 기기가 넣은 북마크는 �
   await B.sync();
   assert.equal(lastMerge(B).hadRemoteChanges, false);
 });
+
+// 읽기 기록(ADR-069 §6, 설계 §3): 병합한 reading이 드라이브의 것과 다르면 올리고, reading만 새로운 것은 다른 기기의 변경으로
+// 세지 않는다. 옛 버전은 reading 칸을 모르므로 올린 문서에서 그 칸을 뺀다.
+/** Records the uploads a drive receives (before a device opens: the machine keeps the transport it was given) and, once a device is open, the snackbar lines it shows. */
+function watchDrive(drive) {
+  const seen = { uploads: [], snackbar: [] };
+  const upload = drive.T.uploadSyncFile;
+  drive.T.uploadSyncFile = async (...args) => { seen.uploads.push(JSON.parse(JSON.stringify(args[1]))); return upload(...args); };
+  return seen;
+}
+const watchSnackbar = (seen, dev) => { dev.h.ctx._showSyncSnackbar = (msg) => { seen.snackbar.push(msg); }; };
+
+test("86. 드라이브 문서에 reading이 없고(옛 버전이 올린 문서) 이 기기에 있으면 → 병합 뒤 올린다", async () => {
+  const clock = { now: Date.UTC(2026, 11, 4) };
+  const drive = fakeDrive();
+  const seen = watchDrive(drive);
+  const A = realDevice(drive, clock);
+  await A.open();
+  await A.sync();
+  const reading = { counts: { A: { gen: [1] } } };
+  assert.equal(A.store.saveReading(reading), "saved");
+  delete drive.doc.reading;                          // 옛 버전이 reading 칸을 뺀 문서를 올렸다
+  seen.uploads.length = 0;
+  await A.sync();
+  assert.equal(seen.uploads.length, 1);
+  assert.deepEqual(seen.uploads[0].reading, reading);
+  assert.deepEqual(drive.doc.reading, reading);
+});
+
+test("87. reading이 같고 다른 것도 같으면 → 올리지 않는다", async () => {
+  const clock = { now: Date.UTC(2026, 11, 4) };
+  const drive = fakeDrive();
+  const seen = watchDrive(drive);
+  const A = realDevice(drive, clock);
+  A.store.saveReading({ counts: { A: { gen: [1] } }, cheered: 1 });
+  await A.open();
+  await A.sync();
+  seen.uploads.length = 0;
+  await A.sync();
+  assert.equal(seen.uploads.length, 0);
+});
+
+test("88. 드라이브의 reading만 새로우면 → 「다른 기기에서 변경된 데이터를 불러왔습니다.」를 띄우지 않는다", async () => {
+  const clock = { now: Date.UTC(2026, 11, 4) };
+  const drive = fakeDrive();
+  const seen = watchDrive(drive);
+  const A = realDevice(drive, clock);
+  await A.open();
+  await A.sync();
+  watchSnackbar(seen, A);
+  const lastReadBefore = A.store.loadLocal().lastRead;
+  drive.doc.reading = { counts: { B: { gen: [2] } }, cheered: 1 };
+  await A.sync();
+  assert.deepEqual(A.store.loadReading(), drive.doc.reading, "받아서 저장했다");
+  assert.equal(lastMerge(A).hadRemoteChanges, false);
+  assert.deepEqual(seen.snackbar, []);
+  assert.deepEqual(A.store.loadLocal().lastRead, lastReadBefore);
+});
+
+test("89. 병합 결과를 저장하면 readingProgress.cheerIfDue를 한 번 호출하고, 저장이 거절되면 호출하지 않는다", async () => {
+  for (const [outcome, calls] of [["saved", 1], ["full", 0], ["error", 0]]) {
+    let called = 0;
+    const h = baseMachine({ v2: { saveLocal: () => outcome } });
+    h.ctx.readingProgress = { cheerIfDue: () => { called++; } };
+    h.machine.enable();
+    await h.drain(8);
+    assert.equal(called, calls, outcome);
+  }
+});

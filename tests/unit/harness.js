@@ -151,6 +151,7 @@ function makeStoreV2Stub() {
     migrateLegacyIfNeeded: () => {},
     mergeDocs: (local) => local,
     maxU: () => 0,
+    sameReading: () => true,
     // Follows the test's maxU, so a test that marks a local change by raising maxU also changes the fingerprint.
     // Tests about the fingerprint itself replace it with a content-based one.
     /** @this {{ maxU: (doc: unknown) => number }} @param {unknown} doc */

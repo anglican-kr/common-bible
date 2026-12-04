@@ -756,6 +756,8 @@ function _mergePartial(a, b, counts) {
       for (const c of chapters) {
         const p = _own(c, key);
         if (!_isPartial(p)) continue;
+        // `>=` on n: chapters run local first, then Drive's, so at an equal round and equal n Drive's record wins even if
+        // its v differs. The same pick on both devices lets them settle instead of uploading back and forth (설계 §3).
         if (!best || p.r > best.r || (p.r === best.r && p.n >= best.n)) best = { r: p.r, n: p.n, v: p.v };
       }
       if (!best || _chapterTotal(counts, id, Number(key)) > best.r) continue;
@@ -804,7 +806,11 @@ function mergeReading(local, remote) {
 
 /** @param {SyncDoc} a @param {SyncDoc} b @returns {boolean} */
 function sameReading(a, b) {
-  return _stableJson(a?.reading ?? null) === _stableJson(b?.reading ?? null);
+  // A record nested deeply enough (an import keeps unknown fields) overflows the walk. Unserializable counts as
+  // different, so the caller uploads — the policy fingerprint() has with its "".
+  try {
+    return _stableJson(a?.reading ?? null) === _stableJson(b?.reading ?? null);
+  } catch { return false; }
 }
 
 /** @returns {ReadingRecord} */

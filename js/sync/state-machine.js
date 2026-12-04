@@ -647,6 +647,8 @@ function createSyncMachine({ onStateChange } = {}) {
     // The saved values may now differ from what the open view drew, with or without a newer time: of two copies with
     // the same time the merge keeps Drive's. The function compares them and redraws only then (ADR-041 §8).
     const redrawn = window.redrawIfSyncedSettingsChanged?.();
+    // The merged reading record is saved: a chapter another device finished may complete the 73 books here (ADR-069 §4).
+    window.readingProgress?.cheerIfDue?.();
     if (hadRemoteChanges) {
       // SyncSettings stores `MTimed<unknown>`; the apply* helpers expect
       // narrowed primitive types. Cast at the boundary — runtime guarantees
@@ -837,6 +839,7 @@ function createSyncMachine({ onStateChange } = {}) {
       // there, and a tombstone received for it counted as no change (known-issues §15.2).
       const localItems      = local.bookmarks?.items      ?? {};
       const localTombstones = local.bookmarks?.tombstones ?? {};
+      // 읽기 기록은 판단에 넣지 않는다(ADR-069 §6): 읽은 기록이 다른 기기에서 들어와도 사용자에게 알릴 변경이 아니다.
       const hadRemoteChanges = (
         Object.keys(merged.settings).some(k =>
           (merged.settings[k]?._u ?? 0) > (local.settings?.[k]?._u ?? 0)) ||
@@ -899,7 +902,10 @@ function createSyncMachine({ onStateChange } = {}) {
         Object.keys(merged.bookmarks?.items ?? {}).some(id =>
           !Object.hasOwn(remoteItems, id) || (merged.bookmarks.items[id]?._u ?? 0) > (remoteItems[id]._u ?? 0)) ||
         Object.keys(merged.bookmarks?.tombstones ?? {}).some(id =>
-          !Object.hasOwn(remoteTombstones, id) || (merged.bookmarks.tombstones[id] ?? 0) > remoteTombstones[id])
+          !Object.hasOwn(remoteTombstones, id) || (merged.bookmarks.tombstones[id] ?? 0) > remoteTombstones[id]) ||
+        // The reading record has no time to compare, so it is compared whole. A build from before it drops the field
+        // when it uploads, and the record this device keeps would then never go back to Drive (ADR-069 §6, 설계 §3).
+        !V2.sameReading(merged, remote)
       );
 
       if (mergedMaxU > remoteMaxU || mergedCount > remoteCount || addsToRemote) {

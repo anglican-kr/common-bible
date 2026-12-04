@@ -1633,6 +1633,8 @@ export interface InstallObject {
 
 // ── Window augmentation ──────────────────────────────────────────────────────
 
+export type ReadingProgressFacade = { cheerIfDue?: () => void };
+
 declare global {
   // HTML `FocusOptions.focusVisible`(Safari 18.4+ · Chrome 145+ · Firefox 104+) — TS 5.9 의 lib.dom 에는 아직 없다.
   interface FocusOptions {
@@ -1651,6 +1653,8 @@ declare global {
       onStateChange?: (state: SyncState) => void;
     }) => SyncMachine;
     driveSync: DriveSyncFacade;
+    // 읽기 기록(ADR-069). js/app/reading-progress.js 가 노출한다. 칸은 작업마다 더한다.
+    readingProgress?: ReadingProgressFacade;
 
     // search.js가 commitTopSearch를 노출한다.
     commitTopSearch?: (rawQuery: string) => string;
