@@ -1632,7 +1632,7 @@ function ensurePicker() {
       placePicker();
       if (stickyGroup) barObserver?.observe(stickyGroup, { box: "border-box" });
       // 큰 화면의 팝오버는 뒤를 막으므로 그 뒤의 주석 툴팁도 닫는다. 남겨 두면 Esc가 팝오버보다 가려진 툴팁을 먼저 닫는다(app.js). 제목 단추를
-      // 누르는 것이 툴팁 바깥을 누르는 것이라 대개 이미 닫혀 있지만, 그 처리(citations.js)는 HTML 요소를 누른 것만 보므로 여기서도 닫아 둔다
+      // 누르는 것은 툴팁 바깥을 누르는 것이기도 하지만, 그 처리(citations.js)는 단추의 처리보다 나중에 돌므로 여기서 닫아 둔다
       if (!large.matches) window.appDropPanel.push(panel);
       else window.appCitations?.hideNoteTooltip();
       requestAnimationFrame(() => {

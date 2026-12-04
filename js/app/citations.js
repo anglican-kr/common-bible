@@ -524,6 +524,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       }
     }
     tt.hidden = false;
+    _syncTooltipTabOrder(tt, anchorEl);   // known-issues §74
     _positionNoteTooltip(tt, anchorEl);
     _currentNoteAnchor = anchorEl;
 
@@ -587,6 +588,123 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const anchor = _currentNoteAnchor;
     hideNoteTooltip();
     if (anchor && typeof anchor.focus === "function") anchor.focus();
+  }
+
+  // ── Tab order around the tooltip (known-issues §74) ──
+  // The tooltip is one element at the end of <body>, so its controls (the parallel ※ tooltip's reference buttons)
+  // would come last in the page's Tab order — after the chapter links and the tab bar. While it is open, Tab moves
+  // as if it sat right after its anchor: Tab on the anchor enters it, steps through its controls, then goes on to
+  // what follows the anchor; Shift+Tab walks the same way back. For that the controls leave the page's Tab order
+  // (tabindex -1): left in it they would also be reached from the page's last stop, and Tab from there would jump
+  // back to the anchor's place. When the anchor itself is the page's last stop, the document order already is
+  // 「right after the anchor」 — the controls stay in it and the browser walks them, coming back into the page with
+  // Shift+Tab too. Which case holds is read again on every Tab (the page can change while the tooltip is open), and
+  // the attribute is set before the browser's own move. The tooltip stays open when Tab leaves it, as it does when
+  // Tab leaves the anchor.
+
+  const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const TOOLTIP_CONTROLS = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
+  // Controls a click chooses (known-issues §73, _outsideClickReturnsFocus).
+  const INTERACTIVE = 'a[href], button, input, select, textarea, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"]';
+
+  /**
+   * Elements under `root` matching `selector` that can take focus — rendered, visible, not inert — in document
+   * order (the app sets no positive tabindex).
+   * @param {ParentNode} root
+   * @param {string} selector
+   * @returns {HTMLElement[]}
+   */
+  function _focusable(root, selector) {
+    return /** @type {HTMLElement[]} */ (Array.from(root.querySelectorAll(selector)).filter((n) =>
+      n instanceof HTMLElement && n.getClientRects().length > 0 && !n.closest("[inert]")
+      && getComputedStyle(n).visibility === "visible"));
+  }
+
+  /**
+   * The page's tab stops (the tooltip left out) that follow `anchor`, or null when the anchor is not one of them.
+   * @param {HTMLElement} tt
+   * @param {HTMLElement} anchor
+   * @returns {HTMLElement[] | null}
+   */
+  function _stopsAfterAnchor(tt, anchor) {
+    const page = _focusable(document, TABBABLE).filter((n) => n.tabIndex >= 0 && !tt.contains(n));
+    const at = page.indexOf(anchor);
+    return at < 0 ? null : page.slice(at + 1);
+  }
+
+  /**
+   * Take the tooltip's controls out of the page's Tab order, unless nothing follows the anchor (see above).
+   * @param {HTMLElement} tt
+   * @param {HTMLElement} anchor
+   * @returns {HTMLElement[] | null}  the stops after the anchor, as _stopsAfterAnchor
+   */
+  function _syncTooltipTabOrder(tt, anchor) {
+    const after = _stopsAfterAnchor(tt, anchor);
+    const out = !!after && after.length > 0;
+    for (const c of tt.querySelectorAll(TOOLTIP_CONTROLS)) {
+      if (out) c.setAttribute("tabindex", "-1");
+      else c.removeAttribute("tabindex");
+    }
+    return after;
+  }
+
+  /**
+   * Where a Tab press should move focus around an open tooltip, or null to leave it to the browser.
+   * `inside`: the tooltip's controls in order; `after`: the page's tab stop that follows the anchor — null when there
+   * is none, and then the browser's own order is the right one.
+   * @template T
+   * @param {{ shift: boolean, active: T | null, anchor: T, inside: ReadonlyArray<T>, after: T | null }} at
+   * @returns {T | null}
+   */
+  function _noteTooltipTabTarget({ shift, active, anchor, inside, after }) {
+    if (!inside.length || !active || !after) return null;
+    const i = inside.indexOf(active);
+    if (!shift) {
+      if (active === anchor) return inside[0];
+      if (i >= 0) return i < inside.length - 1 ? inside[i + 1] : after;
+      return null;
+    }
+    if (i > 0) return inside[i - 1];
+    if (i === 0) return anchor;
+    if (active === after) return inside[inside.length - 1];
+    return null;
+  }
+
+  /** @param {KeyboardEvent} e */
+  function _tabAroundNoteTooltip(e) {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const tt = document.getElementById("note-tooltip");
+    const anchor = _currentNoteAnchor;
+    if (!tt || tt.hidden || !anchor || !anchor.isConnected) return;
+    const after = _syncTooltipTabOrder(tt, anchor);
+    if (!after) return;
+    const inside = _focusable(tt, TOOLTIP_CONTROLS);
+    const active = /** @type {HTMLElement | null} */ (document.activeElement);
+    const to = _noteTooltipTabTarget({ shift: e.shiftKey, active, anchor, inside, after: after[0] ?? null });
+    if (!to) return;
+    // Leaving the tooltip forward, try the stops after the anchor in turn: one that will not take focus (hidden in a
+    // way the filter above misses) must not hold Tab on the last control. If none takes it, the browser moves on.
+    for (const c of to === after[0] ? after : [to]) {
+      c.focus();
+      if (document.activeElement === c) {
+        e.preventDefault();
+        return;
+      }
+    }
+  }
+
+  /**
+   * Whether closing the tooltip on a click outside it should return focus to its anchor (known-issues §73). Yes when
+   * the click left focus nowhere (the body), on the anchor, or in the tooltip being hidden, and when it landed in a
+   * container that took focus only because it holds the pressed spot (Chromium focuses a tabindex="-1" ancestor —
+   * `main#app` once the skip link has been used). No when the click focused a control, or opened a panel that took
+   * focus (the settings popover focuses itself in the gear's click handler, before the outside-click handler runs).
+   * @param {{ active: Element | null, body: Element, anchor: Element | null, tooltip: Element, target: Element }} at
+   * @returns {boolean}
+   */
+  function _outsideClickReturnsFocus({ active, body, anchor, tooltip, target }) {
+    if (!active || active === body || active === anchor || tooltip.contains(active)) return true;
+    return active.contains(target) && !active.matches(INTERACTIVE);
   }
 
   // ── ADR-022 cite sheet (bottom sheet, modal) ──────────────────────────
@@ -1172,6 +1290,10 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         }
         return;
       }
+      if (e.key === "Tab") {
+        _tabAroundNoteTooltip(e);
+        return;
+      }
       // Enter / Space activates a focused cite chip or note anchor (both are
       // span role=button and need manual key handling; a native <button> would
       // do this for us). With the setting off a note anchor is plain text and
@@ -1199,7 +1321,9 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     // Delegated click: cite chips → sheet, note anchors → tooltip, outside → close.
     document.body.addEventListener("click", (e) => {
       const target = e.target;
-      if (!(target instanceof HTMLElement)) return;
+      // Element, not HTMLElement: a click on an icon lands on its <svg> or <path> (SVGElement), and is still a click
+      // outside the tooltip (known-issues §73).
+      if (!(target instanceof Element)) return;
 
       // Cite chip
       const chip = target.closest(".cite-chip");
@@ -1223,10 +1347,15 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         return;
       }
 
-      // Click outside any open tooltip → close it.
+      // Click outside any open tooltip → close it. Focus goes back to the anchor unless the click focused a control or
+      // a panel it opened took focus (_outsideClickReturnsFocus, known-issues §73).
       const tt = document.getElementById("note-tooltip");
       if (tt && !tt.hidden && !tt.contains(target)) {
-        closeNoteTooltip();
+        const back = _outsideClickReturnsFocus({
+          active: document.activeElement, body: document.body, anchor: _currentNoteAnchor, tooltip: tt, target,
+        });
+        if (back) closeNoteTooltip();
+        else hideNoteTooltip();
       }
     });
   }
@@ -1278,6 +1407,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   return {
     _computeCiteShowPositions,
     _findRelocated,   // test seam — tests/unit/citations{,.data}.test.js
+    _noteTooltipTabTarget,   // test seam — tests/unit/citations.test.js
+    _outsideClickReturnsFocus,   // test seam — tests/unit/citations.test.js
     chipText,
     buildCiteChip,
     wrapNoteAnchorsInArticle,

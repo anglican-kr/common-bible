@@ -518,15 +518,15 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 73. 주석 툴팁을 연 채 아이콘을 누르면 툴팁이 닫히지 않는다 (2026-11-24)
+## 73. 주석 툴팁을 연 채 아이콘을 누르면 툴팁이 닫히지 않는다 (2026-11-24) — 해소 (2026-12-05)
 
-- §73 → [topics/bible-text.md](topics/bible-text.md)
+- §73 → [topics/bible-text.md](topics/bible-text.md). 해소 기록은 그 절에 있다.
 
 ---
 
-## 74. 키보드로 연 주석 툴팁 안의 단추에 Tab으로 들어가지 못한다 (2026-11-24)
+## 74. 키보드로 연 주석 툴팁 안의 단추에 Tab으로 들어가지 못한다 (2026-11-24) — 해소 (2026-12-05)
 
-- §74 → [topics/bible-text.md](topics/bible-text.md)
+- §74 → [topics/bible-text.md](topics/bible-text.md). 해소 기록은 그 절에 있다.
 
 ---
 

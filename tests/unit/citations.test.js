@@ -12,6 +12,8 @@
 //   - buildCiteChip
 //   - buildNoteElement
 //   - setNoteAnchorsActive (setting 「인용·주석 표시」 on word note anchors)
+//   - _noteTooltipTabTarget (known-issues §74 — Tab order around the tooltip)
+//   - _outsideClickReturnsFocus (known-issues §73 — focus after a click outside the tooltip)
 //   - _findRelocated (ADR-003 — a verse printed in another chapter)
 
 import { test } from "node:test";
@@ -370,6 +372,86 @@ test("setNoteAnchorsActive: looks at word anchors only — the ※ variant marke
   const root = fakeRoot([]);
   c.setNoteAnchorsActive(true, root);
   assert.deepEqual(root.asked, [".note-anchor:not(.note-anchor--variant)"]);
+});
+
+// ── _noteTooltipTabTarget (known-issues §74 — Tab order around the tooltip) ──
+// The tooltip sits at the end of <body>; while it is open Tab walks as if it followed its anchor. Plain strings stand
+// in for the elements: the page is `… anchor → next …`, the tooltip holds `ref1, ref2`.
+
+const TAB_AT = { anchor: "anchor", inside: ["ref1", "ref2"], after: "next" };
+
+// The tooltip's controls are out of the page's Tab order (tabindex -1), so every step inside it is ours too.
+test("_noteTooltipTabTarget: Tab on the anchor enters the tooltip, steps through it, then goes on to what follows the anchor", () => {
+  const c = loadCitations();
+  assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, shift: false, active: "anchor" }), "ref1");
+  assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, shift: false, active: "ref1" }), "ref2");
+  assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, shift: false, active: "ref2" }), "next");
+  assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, shift: false, active: "next" }), null);   // the page's own order again
+});
+
+test("_noteTooltipTabTarget: Shift+Tab walks the same way back", () => {
+  const c = loadCitations();
+  assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, shift: true, active: "next" }), "ref2");
+  assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, shift: true, active: "ref2" }), "ref1");
+  assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, shift: true, active: "ref1" }), "anchor");
+  assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, shift: true, active: "anchor" }), null);
+});
+
+test("_noteTooltipTabTarget: a tooltip with no control, or nothing after the anchor, leaves Tab to the browser", () => {
+  const c = loadCitations();
+  assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, inside: [], shift: false, active: "anchor" }), null);   // a word note
+  // The anchor is the page's last stop: the tooltip's controls stay in the Tab order, and the document order (the
+  // tooltip is last in <body>) is already 「right after the anchor」 — both ways, coming back from outside the page too.
+  for (const active of ["anchor", "ref1", "ref2"]) {
+    assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, after: null, shift: false, active }), null);
+    assert.equal(c._noteTooltipTabTarget({ ...TAB_AT, after: null, shift: true, active }), null);
+  }
+});
+
+// ── _outsideClickReturnsFocus (known-issues §73 — focus after a click outside the tooltip) ──
+// Stand-in elements: `contains` follows a parent chain, `matches` answers for the interactive-control selector only.
+
+function focusNode(name, { interactive = false, parent = null } = {}) {
+  const node = {
+    name, parent,
+    contains(other) { for (let n = other; n; n = n.parent) if (n === node) return true; return false; },
+    matches: () => interactive,
+  };
+  return node;
+}
+
+test("_outsideClickReturnsFocus: focus left on the body, the anchor, or in the tooltip goes back to the anchor", () => {
+  const c = loadCitations();
+  const body = focusNode("body");
+  const anchor = focusNode("anchor", { parent: body });
+  const tooltip = focusNode("tooltip", { parent: body });
+  const ref = focusNode("ref", { interactive: true, parent: tooltip });
+  const target = focusNode("text", { parent: body });
+  for (const active of [null, body, anchor, ref]) {
+    assert.equal(c._outsideClickReturnsFocus({ active, body, anchor, tooltip, target }), true, active?.name);
+  }
+});
+
+test("_outsideClickReturnsFocus: a container the click landed in (main#app after the skip link) is not a choice — back to the anchor", () => {
+  const c = loadCitations();
+  const body = focusNode("body");
+  const main = focusNode("main", { parent: body });
+  const anchor = focusNode("anchor", { parent: main });
+  const tooltip = focusNode("tooltip", { parent: body });
+  const verse = focusNode("verse", { parent: main });
+  assert.equal(c._outsideClickReturnsFocus({ active: main, body, anchor, tooltip, target: verse }), true);
+});
+
+test("_outsideClickReturnsFocus: a control the click focused, or a panel it opened, keeps focus", () => {
+  const c = loadCitations();
+  const body = focusNode("body");
+  const anchor = focusNode("anchor", { parent: body });
+  const tooltip = focusNode("tooltip", { parent: body });
+  const gear = focusNode("gear", { interactive: true, parent: body });
+  const icon = focusNode("svg", { parent: gear });
+  const popover = focusNode("popover", { parent: body });   // focused by the gear's own click handler; does not hold the gear
+  assert.equal(c._outsideClickReturnsFocus({ active: gear, body, anchor, tooltip, target: icon }), false);
+  assert.equal(c._outsideClickReturnsFocus({ active: popover, body, anchor, tooltip, target: icon }), false);
 });
 
 // ── _findRelocated (ADR-003 — a verse printed in another chapter) ────────────
