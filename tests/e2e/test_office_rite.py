@@ -343,9 +343,12 @@ def test_responsory_lines_are_spaced_like_psalm_lines(mobile_context):
       const tops = [...opening.querySelectorAll(':scope > .rite-line')].slice(0, 6).map((e) => e.getBoundingClientRect().top);
       const verses = [...opening.querySelectorAll('.verse.verse-poetry')].slice(0, 2).map((e) => e.getBoundingClientRect());
       return { gaps: tops.slice(1).map((t, i) => t - tops[i]), verseGap: verses[1].top - verses[0].bottom,
-               lh: parseFloat(getComputedStyle(opening.querySelector('.verse.verse-poetry')).lineHeight) };
+               lh: parseFloat(getComputedStyle(opening.querySelector('.verse.verse-poetry')).lineHeight),
+               em: parseFloat(getComputedStyle(opening.querySelector(':scope > .rite-line')).fontSize) };
     }""")
-    assert len(facts["gaps"]) == 5 and all(abs(g - facts["lh"]) < 1 for g in facts["gaps"]), facts
+    # 다섯째 줄은 끝 송영의 첫 줄(「○ 영광이 성부와 성자와 성령께」)이라 앞을 1.2em 띄운다(`test_doxology_is_always_set_apart`)
+    assert len(facts["gaps"]) == 5, facts
+    assert all(abs(g - facts["lh"] - (facts["em"] * 1.2 if i == 3 else 0)) < 1 for i, g in enumerate(facts["gaps"])), facts
     assert abs(facts["verseGap"]) < 1, facts
     # 단락 뒤의 안내는 위를 16px 띄운다. 사도신경 뒤의 「여기서 특별한 의향의 기도를…」(사용자 요청 2026-11-30)
     gap = page.evaluate("""() => {
@@ -354,6 +357,30 @@ def test_responsory_lines_are_spaced_like_psalm_lines(mobile_context):
       return rubric.getBoundingClientRect().top - rubric.previousElementSibling.getBoundingClientRect().bottom;
     }""")
     assert abs(gap - 16) < 1, gap
+
+
+def test_doxology_is_always_set_apart(mobile_context):
+    """끝 송영(「영광이 성부와 성자와 성령께」로 시작하는 줄)은 어디에 있든 앞을 1.2em 띄운다. 오늘의 시편 뒤의 송영과 같은 간격이다
+    (사용자 요청 2026-12-04, ADR-059 §5). 시작송가의 계응 뒤, 초대 시편과 송가의 본문 뒤, 절로 인쇄된 부활송가 뒤, 밤기도의 시편과
+    시므온송가 뒤가 모두 같다."""
+    page = mobile_context.new_page()
+    line, song, psalm, verses = "rite-line", "lect-section lect-reading", "chapter-text", "rite-verses chapter-text"
+    # [주소, 끝 송영마다 그 앞에 있는 것]. 계응의 단락, 전례시편이나 송가에서 읽은 본문, 오늘의 시편 한 편, 절로 인쇄된 부활송가(2026-04-20은 부활절기)
+    for path, places in ((f"{DAY}?office=morning&rite=1", [line, song, psalm, psalm, psalm, song]),
+                         (EVENING_RITE, [line, psalm, psalm, song, song]),
+                         (f"{DAY}?office=compline", [line, song, song]),
+                         ("lectionary/2026-04-20?office=morning&rite=1", [line, verses, psalm, song])):
+        _open_rite(page, path)
+        found = page.evaluate("""() => {
+          const starts = (e) => (e.querySelector('.rite-row, .lect-gloria-line')?.textContent || '').startsWith('영광이 성부와 성자와 성령께');
+          return [...document.querySelectorAll('.rite-section .rite-line, .rite-section .lect-gloria')].filter(starts).map((e) => {
+            const before = e.previousElementSibling;
+            return { after: before ? before.className : null, em: parseFloat(getComputedStyle(e).fontSize),
+                     gap: before ? e.getBoundingClientRect().top - before.getBoundingClientRect().bottom : null };
+          });
+        }""")
+        assert [f["after"] for f in found] == places, (path, found)
+        assert all(abs(f["gap"] - 1.2 * f["em"]) < 1 for f in found), (path, found)
 
 
 def test_collect_like_prayers_run_as_one_paragraph(mobile_context):
