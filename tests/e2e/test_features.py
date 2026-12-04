@@ -175,6 +175,60 @@ def test_resume_on_desktop_leaves_the_scroll_alone_once_the_reader_scrolls(brows
         ctx.close()
 
 
+def test_back_to_a_resumed_chapter_restores_the_scroll_it_left(browser):
+    """이어 읽기로 연 장(`?resume=1`)에서 다음 장으로 갔다가 뒤로 가면 떠날 때의 스크롤로 돌아온다(ADR-031). 고치기 전에는 읽던 절로
+    옮기는 처리가 되살린 스크롤을 덮었고, 그 절도 다음 장에서 저장한 절의 번호였다(2026-12-04)."""
+    ctx, page = _reader(browser, 390, 0)
+    try:
+        _read_up_to(page, 12, 390)
+        page.goto(f"{BASE}/")   # 다시 연다 — 읽던 장으로 간다
+        page.wait_for_url(f"{BASE}/john/3?resume=1")
+        page.wait_for_timeout(1500)   # 읽던 절로 옮기기가 끝나기를 기다린다
+        page.evaluate("() => window.scrollTo({ top: 1500, behavior: 'instant' })")
+        page.wait_for_timeout(900)
+        page.evaluate("() => navigate('/john/4')")
+        page.wait_for_function("() => window.tabHistory.shownPath() === '/john/4'")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.evaluate("() => window.scrollTo({ top: 2000, behavior: 'instant' })")
+        page.wait_for_timeout(900)   # 4장에서 읽던 절을 저장한다
+        page.go_back()
+        page.wait_for_function("() => window.tabHistory.shownPath() === '/john/3?resume=1'")
+        page.wait_for_timeout(1_000)   # 두 프레임 뒤의 절 옮기기가 지날 시간
+        assert abs(page.evaluate("() => scrollY") - 1500) <= 50
+    finally:
+        ctx.close()
+
+
+def test_resume_address_of_another_chapter_opens_the_chapter_top(browser):
+    """`?resume=1`의 장이 읽던 장이 아니면 그 장의 맨 위를 연다. 고치기 전에는 다른 장에서 저장한 절의 번호로 옮겼다(2026-12-04)."""
+    ctx, page = _reader(browser, 390, 0)
+    try:
+        _read_up_to(page, 12, 390)   # 요한 3장 12절
+        page.goto(f"{BASE}/john/4?resume=1")
+        page.wait_for_selector(".verse[data-vref='12']")
+        page.wait_for_timeout(1500)
+        assert page.evaluate("() => scrollY") <= 2
+    finally:
+        ctx.close()
+
+
+def test_back_to_a_highlighted_verse_restores_the_scroll_it_left(mobile_context):
+    """절을 강조하는 주소(`/john/3/16`)의 장에서 다음 장으로 갔다가 뒤로 가면 떠날 때의 스크롤로 돌아온다. 강조한 절로 옮기는 처리가
+    되살린 스크롤을 덮지 않는다(ADR-031)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE}/john/3/16")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_function("() => document.fonts.status === 'loaded'")
+    page.wait_for_timeout(1_000)   # 강조한 절로 부드럽게 옮기기가 끝나기를 기다린다
+    page.evaluate("() => window.scrollTo({ top: 400, behavior: 'instant' })")
+    page.evaluate("() => navigate('/john/4')")
+    page.wait_for_function("() => window.tabHistory.shownPath() === '/john/4'")
+    page.go_back()
+    page.wait_for_function("() => window.tabHistory.shownPath() === '/john/3/16'")
+    page.wait_for_timeout(1_000)
+    assert abs(page.evaluate("() => scrollY") - 400) <= 50
+
+
 # ── 작은 화면의 이어 읽기 알약(ADR-030 「적용 확장」) ──────────────────────────────────────────────
 # 작은 화면에서 이어 읽기 배너는 화면 아래의 알약이다. 세로에서는 탭 바와 검색 원형의 줄(독 줄) 바로 위의 따로 된 줄에 있고 양 끝이 독 줄과
 # 같다(2026-11-28). 세로의 탭 넷과 검색 원형 사이는 390px에서 40px, 320px에서 8px뿐이다. 가로에서는 독 줄의 탭 바와 검색 원형 사이에 있다.

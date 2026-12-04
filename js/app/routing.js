@@ -883,31 +883,27 @@ async function route(opts) {
       const data = await loadChapter(bookId, chapter);
       if (isStale()) return;
       const savedPos = loadReadingPosition();
-      const autoRestore = isInitialLoad
-        && loadStartupBehavior() === "resume"
-        && savedPos
-        && savedPos.bookId === bookId
-        && savedPos.chapter === chapter
-        && savedPos.verse;
+      // The verse 이어읽기 saved, if it was saved in this chapter
+      const savedVerse = savedPos && savedPos.bookId === bookId && savedPos.chapter === chapter ? savedPos.verse : null;
+      const autoRestore = isInitialLoad && loadStartupBehavior() === "resume";
       // A chapter an app update reopened keeps the verse 이어읽기 remembers: the scroll about to be restored is that
       // verse's place, and a page reloaded while hidden gets no scroll event to save it again (ADR-067 §4). It wins over
       // `?at=` below.
-      const keptVerse = window.tabHistory?.restoresForUpdate() && savedPos && savedPos.bookId === bookId
-        && savedPos.chapter === chapter ? savedPos.verse : null;
-      // `?at=` is the verse the book list points to (ADR-069 §4); it wins over the saved last-read verse. Not when tab
-      // history is about to restore this address's scroll (back, tab switch, update reload; ADR-031, ADR-067 §4): the
-      // address keeps the `?at=` the chapter was opened with, and scrolling to that verse would undo the restore —
-      // scrollUnderBar places the verse again a frame after the restore.
-      const atVerse = window.tabHistory?.restoresScroll() ? null : parsed.at;
-      const resumeVerse = atVerse ?? ((parsed.resume || autoRestore) && savedPos && savedPos.verse
-        ? savedPos.verse
-        : null);
+      const keptVerse = window.tabHistory?.restoresForUpdate() ? savedVerse : null;
+      // When tab history is about to restore this address's scroll (back, tab switch, update reload; ADR-031, ADR-067
+      // §4), no verse is scrolled to: the address keeps the `?at=`, `?resume=1` or highlighted verse it was opened with,
+      // and scrolling to that verse would undo the restore — scrollUnderBar places the verse again a frame after it.
+      const restoring = window.tabHistory?.restoresScroll() ?? false;
+      // `?at=` is the verse the book list points to (ADR-069 §4); it wins over the verse 이어읽기 saved here, which
+      // `?resume=1` and the startup resume scroll to.
+      const resumeVerse = restoring ? null : parsed.at ?? ((parsed.resume || autoRestore) && savedVerse ? savedVerse : null);
       renderChapter(data, book, {
         highlightQuery: parsed.highlightQuery,
         highlightVerse: parsed.highlightVerse,
         highlightVerseEnd: parsed.highlightVerseEnd,
         highlightVerseSpec: parsed.highlightVerseSpec,
         resumeVerse,
+        keepScroll: restoring,
       });
       // Any other chapter opened without a verse to keep or resume starts at its top, so the verse is cleared. A restored
       // scroll (back, tab switch) saves its verse with the scroll event that follows.

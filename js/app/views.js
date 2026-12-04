@@ -1728,7 +1728,8 @@ function absentVerseNumbers(verses) {
 /**
  * @param {BibleChapter} data
  * @param {BookEntry} book
- * @param {{ highlightQuery?: string | null, highlightVerse?: number | null, highlightVerseEnd?: number | null, highlightVerseSpec?: string | null, resumeVerse?: number | null }} [opts]
+ * @param {{ highlightQuery?: string | null, highlightVerse?: number | null, highlightVerseEnd?: number | null, highlightVerseSpec?: string | null, resumeVerse?: number | null, keepScroll?: boolean }} [opts]
+ *   keepScroll: tab history restores this address's scroll right after (routing.js), so no verse is scrolled to.
  */
 function renderChapter(data, book, opts) {
   const ch = data.chapter;
@@ -2047,6 +2048,7 @@ function renderChapter(data, book, opts) {
   // verse being read goes right under the top bar — where the reading-position tracker (routing.js) reads it back —
   // not to the top of the screen, which the bar covers; on desktop again once the bar's top row has collapsed.
   const scrollVerse = hlVerse || (opts && opts.resumeVerse) || null;
+  if (opts && opts.keepScroll) return;
   if (scrollVerse) {
     const target = findVerseAnchor(document, scrollVerse);
     if (target) {
