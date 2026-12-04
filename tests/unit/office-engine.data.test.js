@@ -540,7 +540,11 @@ test("예식문 데이터: 앞에 빈 줄이 인쇄된 단락(blank_before)은 �
   // 서브모듈이 blank_before를 담은 데이터를 가리키기 전에는 표시가 없다
   const marked = JSON.stringify(read("daily-office.json")).includes("\"blank_before\"");
   if (marked) {
-    const bid = plain(ctx.buildFixedRite(rite("compline"))).find((b) => b.kind === "line" && b.lines[0] === "하느님께 우리의 죄를 고백합시다.");
+    const blocks = plain(ctx.buildFixedRite(rite("compline")));
+    const bid = blocks.find((b) => b.kind === "line" && b.lines[0] === "하느님께 우리의 죄를 고백합시다.");
     assert.strictEqual(bid?.gap, true);
+    // 178쪽에는 빈 줄이 없지만 아침기도, 저녁기도의 같은 자리처럼 띄운다(사용자 결정 2026-12-04)
+    const grace = blocks.find((b) => b.kind === "line" && b.lines[0].startsWith("주 예수 그리스도의 은총과"));
+    assert.strictEqual(grace?.gap, true);
   }
 });
