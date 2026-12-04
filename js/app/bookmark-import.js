@@ -187,13 +187,15 @@ function _optionalTime(v) {
   return v === undefined || (typeof v === "number" && Number.isFinite(v));
 }
 
-// Unknown fields come in (a newer app's extras survive), but no deeper than this. A value nested a few thousand levels
-// deep was stored and then broke 내보내기, which writes the list indented (bookmark-menu.js exportBookmarks): an
-// 18,000-character item 3,000 levels deep made an 18-million-character file, and at 20,000 levels JSON.stringify itself
-// overflowed the stack — the export's and the size measure's alike (known-issues §15.6, measured in Node 2026-12-05). An
-// item holding a deeper value is left out like any ill-formed one (ADR-040 「빼는 단위」) rather than brought in without
-// it: the app does not guess at a shape it never wrote. The app's own fields hold no objects; 16 levels leave a newer
-// app's field room, and the indented export of a 16-level value stays about five times its stored size.
+// Unknown fields come in (a newer app's extras survive), but no deeper than this. A value nested 20,000 levels deep was
+// stored and then broke 내보내기: JSON.stringify overflowed the stack — the export's and the size measure's alike — and
+// at 3,000 levels the indented export (bookmark-menu.js exportBookmarks) made an 18,000-character item an
+// 18-million-character file (known-issues §15.6, measured in Node 2026-12-05). An item holding a deeper value is left
+// out like any ill-formed one (ADR-040 「빼는 단위」) rather than brought in without it: the app does not guess at a
+// shape it never wrote. The app's own fields hold no objects; 16 levels leave a newer app's field room, far below the
+// thousands where the recursion breaks. This bounds depth only: the export indents every element by its folder depth
+// plus its value depth, so a wide value still grows — 5.5 times at the top, about 130 times inside 63 folders
+// (known-issues §109).
 const IMPORT_MAX_FIELD_DEPTH = 16;
 
 /**
