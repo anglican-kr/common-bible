@@ -484,7 +484,7 @@ test("buildRite: 본문을 따로 읽는 송가에 송영이 없으면 인쇄된
   ] };
   const blocks = plain(ctx.buildRite(office, prayerOf(), ORDINARY));
   assert.deepStrictEqual(brief(blocks), ["# 시작송가", "## 은혜로운 빛이여", "⦿은혜로운 빛이여,", "해 저무는 이 때에,", "# 다른 송가", "## 후렴만 있는 송가", "⦿후렴", "<cant 5:all>"]);
-  assert.deepStrictEqual(blocks[3], { kind: "line", role: "people", mark: null, lines: ["해 저무는 이 때에,"], continues: true, gap: false });
+  assert.deepStrictEqual(blocks[3], { kind: "line", role: "people", mark: null, lines: ["해 저무는 이 때에,"], continues: true, gap: false, gloria: false });
 });
 
 test("buildRite: 본문을 따로 읽는 송가의 인쇄된 절은 본문 앞이고, 본문은 송영 앞이다", () => {
@@ -757,4 +757,21 @@ test("예식문: 앞에 빈 줄이 인쇄된 단락(blank_before)은 gap이고, 
   // 아침기도와 저녁기도의 조립(buildRite)도 같은 조각을 쓴다
   const morning = { id: "morning", title: "아침기도", sections: [{ title: "마침기도", items: [people("아멘"), gap(leader("주님을 찬미합시다.")), people("하느님, 감사합니다.")] }] };
   assert.deepStrictEqual(plain(ctx.buildRite(morning, prayerOf(), ORDINARY)).filter((b) => b.kind === "line").map((b) => b.gap), [false, true, false]);
+});
+
+test("예식문: 「영광이 성부와 성자와 성령께」로 시작하는 단락은 끝 송영(gloria)이고, 나머지 단락은 아니다(사용자 요청 2026-12-04)", () => {
+  // 시작송가의 계응은 송영을 인도자와 회중이 나누어 하고(149쪽), 송가는 본문 뒤에 회중의 송영이 인쇄되어 있다(153쪽)
+  const morning = { id: "morning", title: "아침기도", sections: [
+    { title: "시작송가", items: [leader("주여, 우리 입을 열어주소서."), people("우리가 주님을 찬미하리이다."),
+      leader("영광이 성부와 성자와 성령께"), people("처음과 같이 지금도 그리고 영원히, 아멘.")] },
+    { title: "독서 후 송가", items: [{ type: "canticle", title: "즈가리야송가", ref: { bookId: "cant", chapter: 11 }, source: "루가 1:68-79", body: [GLORIA] }] },
+  ] };
+  const lines = plain(ctx.buildRite(morning, prayerOf(), ORDINARY)).filter((b) => b.kind === "line");
+  assert.deepStrictEqual(lines.map((b) => [b.lines[0], b.gloria]), [
+    ["주여, 우리 입을 열어주소서.", false], ["우리가 주님을 찬미하리이다.", false], ["영광이 성부와 성자와 성령께", true],
+    ["처음과 같이 지금도 그리고 영원히, 아멘.", false], ["영광이 성부와 성자와 성령께 ◯", true],
+  ]);
+  // 밤기도의 조립(buildFixedRite)도 같은 조각을 쓴다
+  const compline = { ...COMPLINE, sections: [{ title: "시편송가", items: [leader("영광이 성부와 성자와 성령께"), people("처음과 같이 지금도 그리고 영원히, 아멘.")] }] };
+  assert.deepStrictEqual(plain(ctx.buildFixedRite(compline, {})).filter((b) => b.kind === "line").map((b) => b.gloria), [true, false]);
 });
