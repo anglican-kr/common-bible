@@ -242,6 +242,26 @@ def test_skip_link_moves_focus_into_main_without_redrawing(browser):
         ctx.close()
 
 
+def test_skip_link_shows_on_screen_without_scrolling_the_chapter(browser):
+    """장 화면을 내려 읽다 Tab을 누르면 「본문 바로가기」가 지금 화면의 맨 위에 보이고 스크롤 값은 그대로다(known-issues §111). 전에는 링크가 문서의
+    맨 위에 있어 포커스를 받으면 문서 맨 위로 스크롤했다."""
+    ctx, page = _open(browser, "ps/119")
+    try:
+        page.wait_for_selector("#app .verse", timeout=20_000)
+        page.evaluate("() => window.scrollTo({ top: 1500, behavior: 'instant' })")
+        page.wait_for_timeout(500)
+        y = page.evaluate("() => scrollY")
+        assert y > 1000, y
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(800)
+        link = page.evaluate("""() => { const a = document.activeElement; const r = a.getBoundingClientRect();
+            return [a.className, Math.round(r.top), Math.round(r.bottom), innerHeight]; }""")
+        assert link[0] == "skip-link" and link[1] >= 0 and link[2] <= link[3], link
+        assert page.evaluate("() => scrollY") == y
+    finally:
+        ctx.close()
+
+
 # ── verse select Escape ───────────────────────────────────────────────────────
 
 def test_verse_select_cancel_btn_exits_mode(browser):

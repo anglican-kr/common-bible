@@ -858,6 +858,125 @@ def test_view_button_switches_between_month_and_list_keeping_the_month(desktop_c
     page.wait_for_selector(".cal-grid")
 
 
+def test_keyboard_focus_in_the_bar_keeps_the_month_of_the_list(desktop_context):
+    """달의 1일 줄로 연 목록에서 키보드로 상단 바의 단추를 오가도 목록이 움직이지 않아, 「월간으로 보기」가 그 달로 간다(known-issues §86).
+    전에는 목록의 위 여백(`scroll-padding-top`)이 상단 바를 덮어, 브라우저가 포커스 받은 단추를 가려진 것으로 보고 페이지를 올렸다. 앞 달 묶음이
+    상단 바 아래로 와서 상단 바의 달이 11월이 되고, 단추는 이번 달(`/calendar`)로 갔다."""
+    page = desktop_context.new_page()
+    _open(page, "calendar/2026-12")
+    page.locator("#page-title .title-view-btn").click()
+    page.wait_for_url(f"{BASE}/calendar/list/2026-12-01")
+    page.wait_for_selector(".cal-rows")
+    assert abs(_month_top_under_head(page, "2026-12")) <= 1
+    page.keyboard.press("Shift+Tab")
+    assert _focused(page)["key"] == "today"
+    page.keyboard.press("Tab")
+    assert _focused(page)["key"] == "view"
+    page.wait_for_timeout(800)   # 페이지가 움직였다면 부드러운 스크롤과 상단 바의 달 바꾸기가 끝났을 때
+    assert abs(_month_top_under_head(page, "2026-12")) <= 1
+    assert _shown_month(page) == "2026년 12월"
+    page.keyboard.press("Enter")
+    page.wait_for_url(f"{BASE}/calendar/2026-12", timeout=5_000)
+
+
+@pytest.mark.parametrize("layout", ["mobile", "desktop"])
+def test_keyboard_focus_in_the_bar_does_not_scroll_the_list(request, layout):
+    """목록에서 Tab과 Shift+Tab으로 상단 바의 단추와 검색 칸을 오가도 목록이 움직이지 않는다(known-issues §56). 상단 바는 늘 보인다.
+    전에는 포커스가 갈 때마다 목록이 수백 px씩 위아래로 움직였다."""
+    page = request.getfixturevalue(f"{layout}_context").new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    first = "prev" if layout == "mobile" else "today"
+    page.evaluate("k => document.querySelector(`#sticky-group [data-focus-key='${k}']`).focus({ preventScroll: true })", first)
+    before = _viewport_top(page, "2026-12-15")
+    seen = []
+    for key in ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab"]:
+        page.keyboard.press(key)
+        page.wait_for_timeout(400)   # 부드러운 스크롤이 끝날 때
+        seen.append(page.evaluate("""() => { const a = document.activeElement;
+            return [a.dataset.focusKey || a.getAttribute('aria-label'), !!document.getElementById('sticky-group').contains(a)]; }"""))
+        assert abs(_viewport_top(page, "2026-12-15") - before) <= 1, seen
+    assert all(inside for _, inside in seen), seen
+    if layout == "desktop":
+        assert ["검색", True] in seen, seen   # 글을 쓰는 칸도 같다
+
+
+@pytest.mark.parametrize("early_settle", [False, True], ids=["plain", "early-settle"])
+def test_tab_from_the_bar_into_the_list_shows_the_focused_row(mobile_context, early_settle):
+    """상단 바의 마지막 단추에서 Tab을 누르면 포커스는 문서 차례대로 그려 둔 첫 줄(보던 줄보다 2주 넘게 앞)로 가고, 그 줄이 주간 라벨 바로 아래에
+    보인다(known-issues §56, WCAG 2.4.7). 전에는 그 줄로 가는 브라우저의 부드러운 스크롤이 도중에 위쪽 줄이 더해지며 멈추고, 멈춘 자리를 맞추는
+    스크롤이 다른 줄로 가서 포커스 받은 줄이 화면 위 밖에 남았다.
+
+    `early_settle`은 Tab의 스크롤이 시작하기 전에 앞서 걸어 둔 멈춤 판단이 먼저 오는 때(느린 기기)를 `scrollend`로 흉내 낸다. 그 판단이 Tab이
+    옮긴 포커스를 지워, 뒤에 오는 Tab의 스크롤이 멈춘 때 줄을 맞추지 못했다(전체 e2e에서 한 번, CPU를 4배 느리게 하면 스무 번에 한 번)."""
+    page = mobile_context.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    page.evaluate("""() => { const c = [...document.querySelectorAll('#sticky-group a, #sticky-group button')].filter((e) => e.getClientRects().length);
+        c[c.length - 1].focus({ preventScroll: true }); }""")
+    first = page.evaluate("() => document.querySelector('li[data-date]').dataset.date")
+    assert first <= "2026-12-01", first
+    if early_settle:
+        page.evaluate("""() => document.addEventListener('focusin', (e) => {
+            if (e.target.closest('li[data-date]')) window.dispatchEvent(new Event('scrollend'));
+        }, { once: true })""")
+    page.keyboard.press("Tab")
+    assert page.evaluate("() => document.activeElement.closest('li[data-date]')?.dataset.date") == first
+    # 스크롤과 맞추는 스크롤이 멈출 때까지 기다린다
+    page.wait_for_function("""() => new Promise((done) => { let y = scrollY, n = 0;
+        const tick = () => { n = scrollY === y ? n + 1 : 0; y = scrollY; n >= 20 ? done(true) : requestAnimationFrame(tick); }; tick(); })""", timeout=10_000)
+    page.wait_for_timeout(300)
+    assert abs(_row_top_under_head(page, first)) <= 2
+    assert page.url == f"{BASE}/calendar/list/{first}"
+
+
+def test_search_history_arrows_keep_the_picked_query_in_view_on_the_list(browser):
+    """큰 화면 캘린더 목록의 검색 칸에서 최근 검색어를 화살표로 오가도 고른 항목이 상자 안에 보이고 목록은 움직이지 않는다. 상단 바 안의 요소에 둔
+    보이게 할 자리(`scroll-margin`, known-issues §56)가 최근 검색어 상자 안에도 붙으면, 위로 갈 때 고른 항목이 상자 위로 30-110px 가려졌다(코드 리뷰
+    2026-12-05). 상단 바의 스크롤 상자와 그 안에는 그 자리를 두지 않는다."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 650})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script("""localStorage.setItem('bible-search-history',
+        JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ q: `검색어 ${i}`, ts: Date.now() - i * 60000 }))));""")
+    page = ctx.new_page()
+    _open_list(page, "calendar/list/2026-12-15")
+    page.wait_for_timeout(500)
+    page.evaluate("() => document.getElementById('search-input').focus({ preventScroll: true })")
+    y = page.evaluate("() => scrollY")
+    seen = []
+    for key in ["ArrowDown"] * 12 + ["ArrowUp"] * 11:
+        page.keyboard.press(key)
+        page.wait_for_timeout(100)
+        seen.append(page.evaluate("""() => { const box = document.getElementById('search-history').getBoundingClientRect();
+            const o = document.querySelector('#search-history [aria-selected="true"]').getBoundingClientRect();
+            return [document.querySelector('#search-history [aria-selected="true"]').textContent, Math.round(o.top - box.top), Math.round(box.bottom - o.bottom)]; }"""))
+        assert seen[-1][1] >= -1 and seen[-1][2] >= -1, seen
+    assert seen[11][0] == "검색어 11" and seen[-1][0] == "검색어 0", seen
+    assert page.evaluate("() => scrollY") == y
+    # 상단 바의 스크롤 상자를 모두 찾아, 상자와 그 안의 요소에 보이게 할 자리가 없는지 본다. 상단 바에 스크롤 상자를 더하면 CSS에서도 뺀다
+    margins = page.evaluate("""() => [...document.querySelectorAll('#sticky-group *')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY + getComputedStyle(e).overflowX))
+        .flatMap((box) => [box, ...box.querySelectorAll('*')]).map((e) => getComputedStyle(e).scrollMarginTop)""")
+    assert len(margins) > 30 and set(margins) == {"0px"}, sorted(set(margins))
+    ctx.close()
+
+
+def test_skip_link_on_the_list_keeps_the_list_and_shows_the_link(desktop_context):
+    """주소로 연 목록에서 첫 Tab은 「본문 바로가기」로 가고, 목록은 움직이지 않고 링크는 화면 맨 위에 보인다(known-issues §111). 전에는 링크가 문서의
+    맨 위에 있어 브라우저가 그리로 스크롤하다 위쪽 줄이 더해지며 멈췄고, 목록이 879px 움직여 상단 바의 달이 9월이 되고 링크는 화면 밖에 남았다."""
+    page = desktop_context.new_page()
+    _open_list(page, "calendar/list/2026-10-01")
+    page.wait_for_timeout(1000)
+    y = page.evaluate("() => scrollY")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(800)
+    link = page.evaluate("""() => { const a = document.activeElement; const r = a.getBoundingClientRect();
+        return [a.className, Math.round(r.top), Math.round(r.bottom), innerHeight]; }""")
+    assert link[0] == "skip-link" and link[1] >= 0 and link[2] <= link[3], link
+    assert page.evaluate("() => scrollY") == y
+    assert _shown_month(page) == "2026년 10월"
+    assert abs(_month_top_under_head(page, "2026-10")) <= 1
+
+
 def test_this_month_switches_to_todays_row(desktop_context):
     """이번 달에서 목록으로 가면 주소는 /calendar/list이고 오늘 줄에 표시가 있다. 월간으로 돌아가면 /calendar다."""
     page = desktop_context.new_page()
