@@ -1,6 +1,7 @@
 ---
 date: 2026-12-05
 branch: fix/cheer-title-wandok
+pr: 817
 title: "fix: 73권을 모두 읽은 축하 창의 제목을 「완독」으로"
 ---
 
