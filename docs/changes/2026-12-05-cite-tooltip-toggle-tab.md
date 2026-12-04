@@ -1,4 +1,5 @@
 ---
+pr: 819
 date: 2026-12-05
 branch: fix/cite-tooltip-toggle-tab
 title: "fix: 주석 툴팁의 아이콘 누름 닫기 및 Tab 순서"
