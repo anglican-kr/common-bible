@@ -125,9 +125,22 @@ export interface SyncDoc {
   };
   settings: SyncSettings;
   lastRead: MTimed<LastReadValue>;
+  reading?: ReadingRecord;
   schemaVersion?: 2;
   deviceId?: string;
 }
+
+// A stopped read of one chapter: round r (0 = the first), n verses seen, verse v where it stopped (ADR-069).
+export type ReadingPartial = { r: number; n: number; v: number };
+
+// Reading progress in the sync document (설계 reading-progress §2). counts[device][bookId][i] is how many times chapter
+// i+1 was read on that device; partial[bookId][chapter] a stopped read; cheered how many whole-Bible reads were celebrated.
+export type ReadingRecord = {
+  counts?: Record<string, Record<string, number[]>>;
+  partial?: Record<string, Record<string, ReadingPartial>>;
+  cheered?: number;
+  [key: string]: unknown;
+};
 
 // Outgoing payload always includes schemaVersion + deviceId.
 export interface SyncPayload extends SyncDoc {
@@ -431,10 +444,16 @@ export interface SyncStoreV2 {
   projectedBookmarksEntry: (tree: BookmarkTreeNode[]) => { key: string; chars: number; givesUp: string[] };
   saveSetting: (key: SettingKey, value: unknown) => void;
   saveLastRead: (value: LastReadValue) => void;
+  /** Merges two reading records without lowering any count; undefined when neither side has one. */
+  mergeReading: (local: ReadingRecord | undefined, remote: ReadingRecord | undefined) => ReadingRecord | undefined;
+  /** Whether two docs hold the same reading record, whatever the key order (the book list compares bare records too). */
+  sameReading: (a: { reading?: unknown }, b: { reading?: unknown }) => boolean;
+  loadReading: () => ReadingRecord;
+  saveReading: (reading: ReadingRecord) => SaveOutcome;
   migrateLegacyIfNeeded: () => void;
   mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId: string) => SyncDoc;
   maxU: (doc: SyncDoc) => number;
-  /** A short value that changes whenever the doc's bookmarks, settings or reading position do. */
+  /** A short value that changes whenever the doc's bookmarks, settings, reading position or reading record do (the record only when present). */
   fingerprint: (doc: SyncDoc) => string;
   buildSyncPayload: (deviceId: string) => SyncPayload;
   validateRemote: (data: unknown) => boolean;
@@ -718,6 +737,7 @@ export type Route =
       highlightVerseEnd: number | null;
       highlightVerseSpec: string | null;
       resume: boolean;
+      at: number | null;
     };
 
 // ── Liturgical engine (js/app/liturgical-engine.js, ADR-037 §6) ─────────────
@@ -1382,6 +1402,11 @@ export interface AppStorage {
   saveAudioTime: (bookId: string, chapter: number, time: number) => void;
   loadAudioTime: (bookId: string, chapter: number) => number | null;
   clearAudioTime: () => void;
+  loadAudioHeard: () => HeardStore;
+  saveAudioHeard: (store: HeardStore) => void;
+  // 북마크 목록 끝의 「읽던 위치」 폴더의 펼침(ADR-069 §5). 기기에만 둔다
+  loadReadingFolderExpanded: () => boolean;
+  saveReadingFolderExpanded: (open: boolean) => void;
   // Cite/note visibility (ADR-022 §6 — 인용 · 주석 표시 설정)
   loadCiteShow: () => boolean;
   saveCiteShow: (on: boolean) => void;
@@ -1615,6 +1640,36 @@ export interface InstallObject {
 
 // ── Window augmentation ──────────────────────────────────────────────────────
 
+export type HeardRanges = Array<[number, number]>;
+/** Heard ranges of chapter audio keyed by `bookId-chapter`; `d` is the duration in seconds (localStorage `bible-audio-heard`). */
+export type HeardStore = Record<string, { d: number; r: HeardRanges }>;
+
+export type ReadingProgressFacade = {
+  chapterCount: (reading: ReadingRecord, bookId: string, chapter: number) => number;
+  bookRounds: (reading: ReadingRecord, book: BookEntry) => number;
+  readThroughs: (reading: ReadingRecord, books: ReadonlyArray<BookEntry>) => number;
+  readingPlace: (reading: ReadingRecord, book: BookEntry) => { chapter: number; verse: number | null; rounds: number; started: boolean };
+  readingHref: (reading: ReadingRecord, book: BookEntry) => string;
+  addChapterRead: (reading: ReadingRecord, deviceId: string, bookId: string, chapter: number) => void;
+  setPartial: (reading: ReadingRecord, bookId: string, chapter: number, n: number, v: number) => void;
+  // 장 읽기 재기(설계 reading-progress §5). 앞의 다섯은 측정값만 받는 규칙이고, 뒤의 셋이 장 화면의 추적기다.
+  isSeen: (top: number, bottom: number, viewTop: number, viewBottom: number) => boolean;
+  addSeenTime: (times: number[], seen: ReadonlyArray<boolean>, elapsedMs: number) => void;
+  readPrefix: (times: ReadonlyArray<number>, thresholdMs?: number) => number;
+  initialTimes: (count: number, n: number) => number[];
+  visibleBottom: (viewportHeight: number, uiTops: ReadonlyArray<number>) => number;
+  startReadingTracker: (bookId: string, chapter: number) => void;
+  /** Saves a stopped read that waits to be saved, then stops measuring. */
+  stopReadingTracker: () => void;
+  /** The chapter's audio was heard to the end: counts it unless this visit already did or another screen is tracked. */
+  chapterHeard: (bookId: string, chapter: number) => boolean;
+  unionRanges: (a: HeardRanges, b: HeardRanges) => HeardRanges;
+  recordHeard: (store: HeardStore, key: string, duration: number, ranges: HeardRanges) => HeardStore;
+  heardEnough: (entry: { d: number; r: HeardRanges } | undefined) => boolean;
+  cheerMessage: (n: number) => string;
+  cheerIfDue: () => void;
+};
+
 declare global {
   // HTML `FocusOptions.focusVisible`(Safari 18.4+ · Chrome 145+ · Firefox 104+) — TS 5.9 의 lib.dom 에는 아직 없다.
   interface FocusOptions {
@@ -1633,6 +1688,8 @@ declare global {
       onStateChange?: (state: SyncState) => void;
     }) => SyncMachine;
     driveSync: DriveSyncFacade;
+    // 읽기 기록(ADR-069). js/app/reading-progress.js 가 노출한다.
+    readingProgress?: ReadingProgressFacade;
 
     // search.js가 commitTopSearch를 노출한다.
     commitTopSearch?: (rawQuery: string) => string;
@@ -1660,6 +1717,8 @@ declare global {
       takeUpdateReopen: () => boolean;
       reopenedForUpdate: () => boolean;
       restoresForUpdate: () => boolean;
+      // 라우트가 끝날 때 이 주소의 기억된 스크롤을 되살릴 것인가(뒤로 가기, 탭 전환, 업데이트). 장 화면이 `?at=`의 절로 옮기지 않는다.
+      restoresScroll: () => boolean;
       requestRestore: () => void;
       lastPath: (tab: "home" | "search" | "bookmarks" | "settings" | "calendar") => string;
       recordPath: (path: string) => void;

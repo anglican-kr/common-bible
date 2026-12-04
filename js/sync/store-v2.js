@@ -7,7 +7,7 @@
 //
 // v2 layout in localStorage:
 //   "bible-sync-meta"       { schemaVersion: 2, deviceId }
-//   "bible-bookmarks-v2"    { bookmarks: {items, tombstones}, settings, lastRead }
+//   "bible-bookmarks-v2"    { bookmarks: {items, tombstones}, settings, lastRead, reading }
 //   "bible-drive-base-ids"  { fileId, at, days: { [day]: [id, …] } } — this device only, never uploaded
 
 /** @typedef {import("../types.js").SyncDoc}            SyncDoc */
@@ -16,6 +16,8 @@
 /** @typedef {import("../types.js").SettingKey}         SettingKey */
 /** @typedef {import("../types.js").LastReadValue}      LastReadValue */
 /** @typedef {import("../types.js").SaveOutcome}        SaveOutcome */
+/** @typedef {import("../types.js").ReadingRecord}      ReadingRecord */
+/** @typedef {import("../types.js").ReadingPartial}     ReadingPartial */
 /** @typedef {import("../types.js").DriveBaseIds}       DriveBaseIds */
 /** @typedef {import("../types.js").BaseIdsOutcome}     BaseIdsOutcome */
 
@@ -673,6 +675,157 @@ function saveLastRead(value) {
   saveLocal(doc);
 }
 
+// ── Reading record ────────────────────────────────────────────────────────────
+// reading = { counts[device][bookId][i] (times chapter i+1 was read), partial[bookId][chapter] = { r, n, v }
+// (a stopped read: round r, n verses seen, verse v), cheered (times the whole-Bible read was celebrated) } (설계 §2,
+// ADR-069). The merge never lowers a count: a read made on any device stays. Every value is read as it would be from a
+// damaged file — own keys only, anything that is not a safe non-negative integer counts as 0 — since the document
+// arrives from Drive and an import.
+
+/** @param {unknown} x @returns {x is number} */
+function _isCount(x) { return typeof x === "number" && Number.isSafeInteger(x) && x >= 0; }
+
+/** @param {unknown} x @returns {x is Record<string, unknown>} */
+function _isRecord(x) { return x !== null && typeof x === "object" && !Array.isArray(x); }
+
+// A chapter's total over every device, as the merged counts hold it. The app's chapterCount (js/app/) computes the
+// same sum; this file loads before the app's modules and cannot import them, so there are two copies — keep them in step.
+/**
+ * @param {Record<string, Record<string, number[]>>} counts
+ * @param {string} bookId
+ * @param {number} chapter 1-based
+ * @returns {number}
+ */
+function _chapterTotal(counts, bookId, chapter) {
+  let total = 0;
+  for (const dev of Object.keys(counts)) {
+    const arr = _own(counts[dev], bookId);
+    if (Array.isArray(arr) && _isCount(arr[chapter - 1])) total += arr[chapter - 1];
+  }
+  return total;
+}
+
+/** @param {unknown} x @returns {x is ReadingPartial} */
+function _isPartial(x) {
+  if (!_isRecord(x)) return false;
+  const { r, n, v } = x;
+  return _isCount(r) && _isCount(n) && n >= 1 && _isCount(v) && v >= 1;
+}
+
+// The entries are read with hasOwn, not ??=: a key such as constructor or toString would answer an inherited function.
+// Merged counts: per device, per book, per chapter the larger value; the longer of two arrays sets the length.
+/** @param {unknown} a @param {unknown} b @returns {Record<string, Record<string, number[]>>} */
+function _mergeCounts(a, b) {
+  /** @type {Record<string, Record<string, number[]>>} */
+  const out = {};
+  const sides = [a, b].filter(_isRecord);
+  const devices = new Set(sides.flatMap((c) => Object.keys(c)));
+  for (const dev of devices) {
+    if (dev === "__proto__") continue;
+    const books = sides.map((c) => _own(c, dev)).filter(_isRecord);
+    const bookIds = new Set(books.flatMap((bk) => Object.keys(bk)));
+    for (const id of bookIds) {
+      if (id === "__proto__") continue;
+      const arrays = books.map((bk) => _own(bk, id)).filter(Array.isArray);
+      if (!arrays.length) continue;
+      const len = Math.max(...arrays.map((x) => x.length));
+      const merged = [];
+      for (let i = 0; i < len; i++) merged.push(Math.max(...arrays.map((x) => (_isCount(x[i]) ? x[i] : 0))));
+      (Object.hasOwn(out, dev) ? out[dev] : (out[dev] = {}))[id] = merged;
+    }
+  }
+  return out;
+}
+
+// Stopped reads: the later round wins, at the same round the one with more verses seen. A record whose round the merged
+// counts already finished (the chapter's total is above r) is dropped, as a read that ended on another device ends it.
+/** @param {unknown} a @param {unknown} b @param {Record<string, Record<string, number[]>>} counts @returns {Record<string, Record<string, ReadingPartial>>} */
+function _mergePartial(a, b, counts) {
+  /** @type {Record<string, Record<string, ReadingPartial>>} */
+  const out = {};
+  const sides = [a, b].filter(_isRecord);
+  const bookIds = new Set(sides.flatMap((p) => Object.keys(p)));
+  for (const id of bookIds) {
+    if (id === "__proto__") continue;
+    const chapters = sides.map((p) => _own(p, id)).filter(_isRecord);
+    const keys = new Set(chapters.flatMap((c) => Object.keys(c)));
+    for (const key of keys) {
+      if (!/^[1-9]\d*$/.test(key)) continue;
+      /** @type {ReadingPartial | undefined} */
+      let best;
+      for (const c of chapters) {
+        const p = _own(c, key);
+        if (!_isPartial(p)) continue;
+        // `>=` on n: chapters run local first, then Drive's, so at an equal round and equal n Drive's record wins even if
+        // its v differs. The same pick on both devices lets them settle instead of uploading back and forth (설계 §3).
+        if (!best || p.r > best.r || (p.r === best.r && p.n >= best.n)) best = { r: p.r, n: p.n, v: p.v };
+      }
+      if (!best || _chapterTotal(counts, id, Number(key)) > best.r) continue;
+      (Object.hasOwn(out, id) ? out[id] : (out[id] = {}))[key] = best;
+    }
+  }
+  return out;
+}
+
+const _DOC_KNOWN = ["bookmarks", "settings", "lastRead", "reading", "schemaVersion", "deviceId"];
+const _READING_KNOWN = ["counts", "partial", "cheered"];
+
+// Fields this build does not know: Drive's value when it has the key, else this device's (as a newer client's field
+// survives a merge with an older one, the way the settings' unknown keys do).
+/** @param {Record<string, unknown>} out @param {unknown} local @param {unknown} remote @param {string[]} known */
+function _copyUnknown(out, local, remote, known) {
+  for (const src of [local, remote]) {
+    if (!_isRecord(src)) continue;
+    for (const key of Object.keys(src)) {
+      if (key === "__proto__" || known.includes(key)) continue;
+      if (src === remote || !(_isRecord(remote) && Object.hasOwn(remote, key))) out[key] = src[key];
+    }
+  }
+}
+
+/**
+ * @param {ReadingRecord | undefined} local
+ * @param {ReadingRecord | undefined} remote
+ * @returns {ReadingRecord | undefined}
+ */
+function mergeReading(local, remote) {
+  const L = _isRecord(local) ? local : undefined;
+  const R = _isRecord(remote) ? remote : undefined;
+  if (!L && !R) return undefined;
+  /** @type {ReadingRecord} */
+  const out = {};
+  const counts = _mergeCounts(_own(L, "counts"), _own(R, "counts"));
+  if (Object.keys(counts).length) out.counts = counts;
+  const partial = _mergePartial(_own(L, "partial"), _own(R, "partial"), counts);
+  if (Object.keys(partial).length) out.partial = partial;
+  const cheers = [_own(L, "cheered"), _own(R, "cheered")].filter(_isCount);
+  if (cheers.length) out.cheered = Math.max(...cheers);
+  _copyUnknown(out, L, R, _READING_KNOWN);
+  return out;
+}
+
+/** @param {{ reading?: unknown }} a @param {{ reading?: unknown }} b @returns {boolean} */
+function sameReading(a, b) {
+  // A record nested deeply enough (an import keeps unknown fields) overflows the walk. Unserializable counts as
+  // different, so the caller uploads — the policy fingerprint() has with its "".
+  try {
+    return _stableJson(a?.reading ?? null) === _stableJson(b?.reading ?? null);
+  } catch { return false; }
+}
+
+/** @returns {ReadingRecord} */
+function loadReading() {
+  const r = _load(false).reading;
+  return _isRecord(r) ? r : {};
+}
+
+/** @param {ReadingRecord} reading @returns {SaveOutcome} */
+function saveReading(reading) {
+  const doc = _load(false);
+  doc.reading = reading;
+  return saveLocal(doc);
+}
+
 // ── Migration v0/v1 → v2 ─────────────────────────────────────────────────────
 
 // Items read from the legacy key take time 0, as the moved settings do: an edit or a deletion made on another device
@@ -771,10 +924,11 @@ function _stableJson(v) {
   return JSON.stringify(v) ?? "null";
 }
 
-// A short value that changes whenever the synced part of a document does (bookmarks, settings, reading position) —
-// cyrb53 (53-bit) over the sorted JSON. The 304 path compares it with the value saved at the last sync to tell whether
-// this device has anything to upload (known-issues §38). The largest time could not tell: a bookmark made on a
-// slow-clock device, or one moved from an old build's list (time 0), keeps the largest time where it was.
+// A short value that changes whenever the synced part of a document does (bookmarks, settings, reading position,
+// reading record) — cyrb53 (53-bit) over the sorted JSON. The 304 path compares it with the value saved at the last
+// sync to tell whether this device has anything to upload (known-issues §38). The largest time could not tell: a
+// bookmark made on a slow-clock device, or one moved from an old build's list (time 0), keeps the largest time where it
+// was.
 /** @param {SyncDoc} doc @returns {string} */
 function fingerprint(doc) {
   let s;
@@ -782,7 +936,11 @@ function fingerprint(doc) {
   // overflow JSON.stringify, so such a doc was stored and uploaded and then failed the whole sync cycle here. "" matches
   // no saved fingerprint: the 304 path uploads instead.
   try {
-    s = _stableJson({ bookmarks: doc?.bookmarks ?? null, settings: doc?.settings ?? null, lastRead: doc?.lastRead ?? null });
+    // reading joins the hash only when the doc has it, so a device that never read keeps the fingerprint it cached.
+    s = _stableJson({
+      bookmarks: doc?.bookmarks ?? null, settings: doc?.settings ?? null, lastRead: doc?.lastRead ?? null,
+      ...(doc?.reading !== undefined ? { reading: doc.reading } : {}),
+    });
   } catch { return ""; }
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let i = 0; i < s.length; i++) {
@@ -878,6 +1036,13 @@ function mergeDocs(local, remote, _deviceId) {
   const rl = remote.lastRead ?? { v: null, _u: 0 };
   merged.lastRead = rl._u >= ll._u ? rl : ll;
 
+  // Reading record (ADR-069)
+  const reading = mergeReading(local.reading, remote.reading);
+  if (reading) merged.reading = reading;
+
+  // Top-level fields this build does not know are kept, not dropped with the rebuilt doc.
+  _copyUnknown(/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (merged)), local, remote, _DOC_KNOWN);
+
   return merged;
 }
 
@@ -962,6 +1127,7 @@ window.syncStoreV2 = {
   fitsStorage,
   loadBookmarks, saveBookmarks, projectedBookmarksEntry,
   saveSetting, saveLastRead,
+  mergeReading, sameReading, loadReading, saveReading,
   migrateLegacyIfNeeded,
   mergeDocs, maxU, fingerprint,
   buildSyncPayload, validateRemote,

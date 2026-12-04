@@ -8277,6 +8277,20 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   }
 }
 
+/* One-button notice (openNoticeModal): neutral button instead of the danger one */
+#bm-confirm-modal.bm-notice #bm-confirm-ok {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+}
+
+@media (hover: hover) {
+  #bm-confirm-modal.bm-notice #bm-confirm-ok:hover {
+    background: var(--accent-light);
+    border-color: var(--accent-light);
+  }
+}
+
 /* ── Move-to-folder modal (선택 모드 → 이동) ──
    Tapping a destination row moves the selection at once; there is no confirm button. */
 
@@ -8720,6 +8734,44 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
   .bm-select-circle.is-selected svg,
   .bm-select-circle.is-covered svg { opacity: 1; }
+}
+
+/* ── 「읽던 위치」 folder (ADR-069 §5) ──
+   읽기 기록에서 그리는 폴더라 끌어 옮길 수 없다. 저장된 행의 잡는 손 모양(grab) 대신 누르는 모양이다. */
+.bm-reading-folder .bm-folder-row,
+.bm-reading-folder .bm-bookmark-row,
+.bm-reading-folder .bm-folder-row:active,
+.bm-reading-folder .bm-bookmark-row:active {
+  cursor: pointer;
+}
+
+/* 완독 배지(✓, 두 번부터 ✓N). DESIGN.md §2와 반경 표의 작은 배지: --radius-xs, 중립 강조색 글자에 은은한 강조 배경이다.
+   대비는 라이트 9.0:1, 다크 6.7:1이고, 지금 화면 행의 강조 배경 위에서도 라이트 7.4:1, 다크 5.2:1이다. 스크린 리더는 읽지
+   않고 링크 이름이 완독 횟수를 말한다. */
+.bm-reading-badge {
+  flex-shrink: 0;
+  padding: var(--space-0_5) var(--space-2);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 선택 모드에서는 고를 수 없어 흐리게 보인다(ADR-069 §5). 비활성 메뉴 항목(.title-action-menu-item:disabled)과 같은 정도다.
+   스크린 리더에는 폴더와 링크의 aria-disabled로 알린다(bookmark-select.js `_markReadingFolderDisabled`). */
+body.bm-select-active .bm-reading-folder {
+  opacity: 0.4;
+}
+
+body.bm-select-active .bm-reading-folder .bm-row-content,
+body.bm-select-active .bm-reading-folder .bm-folder-row,
+body.bm-select-active .bm-reading-folder .bm-bookmark-row,
+body.bm-select-active .bm-reading-folder a {
+  cursor: default;
 }
 
 /* ── Reduced motion ── */

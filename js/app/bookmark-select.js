@@ -150,6 +150,18 @@ function _collectSelectedBookmarks(store) {
 }
 // ── END BOOKMARK_SELECT ──
 
+// The 읽던 위치 folder (bookmark-tree.js) does nothing in select mode and CSS dims it (ADR-069 §5). aria-disabled on
+// the folder treeitem and its links tells assistive technology the same (WCAG 1.3.1, 4.1.2). Not `inert`: that would
+// drop the folder, still on screen, from the screen reader's tree. The mode's start and end mark the whole page (drawer
+// and full view); renderBookmarkTree marks a tree rebuilt during the mode (a sync merge re-renders).
+/** @param {ParentNode} scope @param {boolean} disabled */
+function _markReadingFolderDisabled(scope, disabled) {
+  for (const node of scope.querySelectorAll(".bm-reading-folder, .bm-reading-folder .bm-bookmark-link")) {
+    if (disabled) node.setAttribute("aria-disabled", "true");
+    else node.removeAttribute("aria-disabled");
+  }
+}
+
 function enterBookmarkSelectMode() {
   if (_bmSelectMode) return;
   if (loadBookmarks().length === 0) return;
@@ -157,6 +169,7 @@ function enterBookmarkSelectMode() {
   _bmSelected.clear();
   closeSwipedRow(null);
   document.body.classList.add("bm-select-active");
+  _markReadingFolderDisabled(document, true);
   $bmSelectBar.hidden = false;
   _syncBmSelectChrome();
   announce("선택 모드. 항목을 누르세요.");
@@ -167,6 +180,7 @@ function exitBookmarkSelectMode() {
   _bmSelectMode = false;
   _bmSelected.clear();
   document.body.classList.remove("bm-select-active");
+  _markReadingFolderDisabled(document, false);
   $bmSelectBar.hidden = true;
   // Clear the per-row selection visuals without a full re-render (avoids flicker).
   document.querySelectorAll(".bm-select-circle.is-selected, .bm-select-circle.is-covered")
@@ -363,5 +377,5 @@ export {
   initBookmarkSelect,
   _bmSelectMode,
   enterBookmarkSelectMode, exitBookmarkSelectMode,
-  _toggleBmSelect, _bmToggleSelectAll, _syncBmSelectChrome,
+  _toggleBmSelect, _bmToggleSelectAll, _syncBmSelectChrome, _markReadingFolderDisabled,
 };

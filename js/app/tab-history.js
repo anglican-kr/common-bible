@@ -316,6 +316,17 @@ window.tabHistory = (() => {
     return updateRestorePath !== null && updateRestorePath === fullPath();
   }
 
+  /**
+   * 라우트가 끝날 때(`onRouteEnd`) 이 주소의 기억된 스크롤을 되살릴 것인가. 뒤로 가기와 앞으로 가기, 탭 전환, 업데이트로 다시 연 화면이고
+   * 그 주소의 기억이 있을 때다. 장 화면이 묻고, 참이면 주소에 남은 절(`?at=`, `?resume=1`, 강조한 절)로 옮기지 않는다(routing.js,
+   * ADR-031, ADR-069 §4). 그 절로 옮기는 처리(`scrollUnderBar`)가 되살린 다음 프레임에 한 번 더 실행되어 되살린 스크롤을 덮는다.
+   * @returns {boolean}
+   */
+  function restoresScroll() {
+    const path = fullPath();
+    return (restoreNext || updateRestorePath === path) && scrollMemory.has(path);
+  }
+
   // route()가 새 경로 렌더를 마친 직후 호출(중복/리다이렉트는 route의 시퀀스 검사가
   // 거른다) — 새 경로를 해당 탭의 마지막 경로로 기록하고, **복원이 요청된 경우에만**
   // 기억된 스크롤을 복원한다. 일반 링크 이동(PUSH)에선 복원하지 않아 뷰가 정한
@@ -405,6 +416,7 @@ window.tabHistory = (() => {
     takeUpdateReopen,
     reopenedForUpdate,
     restoresForUpdate,
+    restoresScroll,
     requestRestore,
     lastPath,
     recordPath,

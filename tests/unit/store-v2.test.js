@@ -42,8 +42,10 @@ function load(initialStorage = {}, { now, localStorage: inUse } = {}) {
 // Cross-realm objects have the vm's prototypes, which trips assert.deepEqual.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-function doc({ settings = {}, items = {}, tombstones = {}, lastRead, deviceId } = {}) {
+function doc({ settings = {}, items = {}, tombstones = {}, lastRead, deviceId, reading, ...extra } = {}) {
   return {
+    ...extra,
+    ...(reading !== undefined ? { reading } : {}),
     bookmarks: { items, tombstones },
     settings,
     lastRead: lastRead ?? { v: null, _u: 0 },
@@ -1310,4 +1312,165 @@ test("기준 목록이 없거나 깨졌으면 세지 않고, 다음 저장이 �
     store.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1) } })));
     assert.deepEqual(sortedDays(baseOf(localStorage).days), { [DAY0 + 60]: ["a"] }, String(raw));
   }
+});
+
+// ── 읽기 기록 ──
+
+test("읽기 기록: 기기마다, 책마다, 장마다 큰 값이 남는다", () => {
+  const { store } = load();
+  const local  = doc({ reading: { counts: { A: { gen: [1, 0, 2] }, B: { ps: [1] } } } });
+  const remote = doc({ reading: { counts: { A: { gen: [0, 1] },    C: { gen: [3] } } } });
+  const m = plain(store.mergeDocs(local, remote));
+  assert.deepEqual(m.reading.counts, { A: { gen: [1, 1, 2] }, B: { ps: [1] }, C: { gen: [3] } });
+});
+
+test("읽기 기록: 멈춘 기록은 회차가 큰 쪽, 같으면 n이 큰 쪽이 남고, 끝난 회차의 기록은 버린다", () => {
+  const { store } = load();
+  const local = doc({ reading: {
+    counts: { A: { gen: [0, 0, 0, 0, 1] } },
+    partial: { gen: { 4: { r: 0, n: 5, v: 3 }, 5: { r: 0, n: 7, v: 4 }, 6: { r: 0, n: 1, v: 1 } } },
+  } });
+  const remote = doc({ reading: {
+    partial: { gen: { 4: { r: 0, n: 12, v: 9 }, 6: { r: 1, n: 3, v: 2 } } },
+  } });
+  const m = plain(store.mergeDocs(local, remote));
+  // gen 5장은 r=0인데 병합한 횟수가 1이므로 그 회차는 끝났다 → 버린다
+  assert.deepEqual(m.reading.partial, { gen: { 4: { r: 0, n: 12, v: 9 }, 6: { r: 1, n: 3, v: 2 } } });
+});
+
+test("읽기 기록: 축하한 횟수는 큰 값이 남는다", () => {
+  const { store } = load();
+  const m = plain(store.mergeDocs(doc({ reading: { cheered: 1 } }), doc({ reading: { cheered: 2 } })));
+  assert.equal(m.reading.cheered, 2);
+  const one = plain(store.mergeDocs(doc({ reading: { cheered: 3 } }), doc({ reading: { counts: {} } })));
+  assert.equal(one.reading.cheered, 3);
+  const none = plain(store.mergeDocs(doc({ reading: { cheered: -1 } }), doc({ reading: { cheered: "2" } })));
+  assert.equal(Object.hasOwn(none.reading, "cheered"), false);
+});
+
+test("읽기 기록: 모르는 칸은 드라이브의 값이, 없으면 이 기기의 값이 남는다(맨 위 단계와 reading 안)", () => {
+  const { store } = load();
+  const local = doc({ future: 2, only: "x", reading: { extra: "L", lonely: 1 } });
+  const remote = doc({ future: 1, reading: { extra: "R" } });
+  const m = plain(store.mergeDocs(local, remote));
+  assert.equal(m.future, 1);
+  assert.equal(m.only, "x");
+  assert.equal(m.reading.extra, "R");
+  assert.equal(m.reading.lonely, 1);
+  // 알려진 칸은 이 규칙으로 옮기지 않는다
+  const k = plain(store.mergeDocs(
+    doc({ schemaVersion: 2, deviceId: "L", lastRead: { v: "a", _u: 9 } }),
+    doc({ schemaVersion: 2, deviceId: "R" }),
+  ));
+  assert.equal(Object.hasOwn(k, "deviceId"), false);
+  assert.equal(Object.hasOwn(k, "schemaVersion"), false);
+  assert.equal(k.lastRead.v, "a");
+});
+
+test("읽기 기록: 어긋난 값은 0이나 없는 것으로 읽고 __proto__ 키는 건너뛴다", () => {
+  const { store, ctx } = load();
+  const bad = doc({ reading: {
+    counts: { A: { gen: [-1, 1.5, "2", null, 3], ex: "no", lev: { 0: 1 } } },
+    partial: { gen: { 1: { r: -1, n: 1, v: 1 }, 2: { r: 0, n: 0, v: 1 }, 3: { r: 0, n: 1, v: 1.5 }, 4: { r: 0, n: 2, v: 3 }, x: { r: 0, n: 1, v: 1 } } },
+  } });
+  const m = plain(store.mergeDocs(bad, doc()));
+  assert.deepEqual(m.reading.counts, { A: { gen: [0, 0, 0, 0, 3] } });
+  assert.deepEqual(m.reading.partial, { gen: { 4: { r: 0, n: 2, v: 3 } } });
+
+  const evil = JSON.parse('{"reading":{"counts":{"__proto__":{"gen":[9]},"A":{"__proto__":[9],"gen":[1]}},"partial":{"__proto__":{"1":{"r":0,"n":1,"v":1}},"gen":{"4":{"r":0,"n":1,"v":1}}}}}');
+  const out = store.mergeDocs({ ...doc(), ...evil }, doc());
+  assert.equal(Array.isArray(Object.getPrototypeOf(out.reading.counts.A)), false, "책 키 __proto__가 프로토타입을 바꾸지 않는다");
+  assert.equal(vm.runInContext("Object.getPrototypeOf({})['1']", ctx), undefined, "장 기록이 Object.prototype에 새지 않는다");
+  assert.deepEqual(Object.keys(out.reading.partial), ["gen"]);
+  assert.equal("1" in out.reading.partial, false, "책 키 __proto__가 partial의 프로토타입을 바꾸지 않는다");
+  assert.equal(out.reading.counts.gen, undefined);
+  assert.equal(out.reading.counts.A.gen[0], 1);
+  assert.equal(Object.hasOwn(out.reading.counts, "__proto__"), false);
+  assert.equal(Object.hasOwn(out.reading.partial ?? {}, "__proto__"), false);
+});
+
+test("읽기 기록: 양쪽에 없으면 병합 결과에도 reading 칸이 없다", () => {
+  const { store } = load();
+  assert.equal(Object.hasOwn(store.mergeDocs(doc(), doc()), "reading"), false);
+  assert.equal(store.mergeReading(undefined, undefined), undefined);
+});
+
+test("지문: reading이 없는 문서의 지문은 전과 같고, reading이 바뀌면 지문이 바뀐다", () => {
+  const { store } = load();
+  const base = store.fingerprint(doc());
+  assert.equal(store.fingerprint({ ...doc(), reading: undefined }), base);
+  const a = store.fingerprint(doc({ reading: { cheered: 1 } }));
+  assert.notEqual(a, base);
+  assert.notEqual(store.fingerprint(doc({ reading: { cheered: 2 } })), a);
+});
+
+test("읽기 기록: sameReading은 키 순서와 상관없이 reading만 견준다", () => {
+  const { store } = load();
+  assert.equal(store.sameReading(doc(), doc()), true);
+  assert.equal(store.sameReading(doc({ reading: { cheered: 1, counts: {} } }), doc({ reading: { counts: {}, cheered: 1 } })), true);
+  assert.equal(store.sameReading(doc({ reading: { cheered: 1 } }), doc()), false);
+});
+
+test("읽기 기록: saveReading으로 저장한 값을 loadReading이 읽고, 옛 키에는 쓰지 않는다", () => {
+  const { store, localStorage } = load();
+  assert.deepEqual(plain(store.loadReading()), {});
+  assert.equal(store.saveReading({ cheered: 2, counts: { A: { gen: [1] } } }), "saved");
+  assert.deepEqual(plain(store.loadReading()), { cheered: 2, counts: { A: { gen: [1] } } });
+  // 옛 키에는 쓰지 않는다: reading이 있는 문서를 옛 키로 옮겨도 없는 문서와 같은 키만 쓴다
+  const bare = load();
+  bare.store.applyToLegacyKeys(doc());
+  const withReading = load();
+  withReading.store.applyToLegacyKeys(doc({ reading: { cheered: 2 } }));
+  assert.deepEqual(Object.keys(withReading.localStorage._raw).sort(), Object.keys(bare.localStorage._raw).sort());
+});
+
+test("읽기 기록: 병합한 결과를 다시 병합해도 읽기 기록이 그대로다", () => {
+  const { store } = load();
+  const a = doc({ reading: { counts: { A: { gen: [1, 2] } }, partial: { gen: { 3: { r: 0, n: 2, v: 1 } } }, cheered: 1, x: 1 } });
+  const b = doc({ reading: { counts: { B: { gen: [0, 0, 1] } }, partial: { gen: { 3: { r: 0, n: 9, v: 4 } } } } });
+  const m = store.mergeDocs(a, b);
+  assert.deepEqual(plain(store.mergeDocs(m, m).reading), plain(m.reading));
+});
+
+// 내장 속성 이름(constructor, toString, valueOf, prototype, length)이 기기나 책 키여도 병합이 그 기록을 그대로 남기고,
+// 전역 객체를 건드리지 않으며 던지지도 않는다. 브라우저는 이 파일을 모듈(엄격 모드)로 싣는다.
+for (const strict of [false, true]) {
+  test(`읽기 기록: 내장 속성 이름의 기기와 책 키가 살아남는다${strict ? "(엄격 모드)" : ""}`, () => {
+    const names = ["constructor", "toString", "valueOf", "prototype", "length", "hasOwnProperty"];
+    const mk = () => {
+      const counts = {}, partial = {};
+      for (const n of names) { counts[n] = { [n]: [1, 2], gen: [3] }; partial[n] = { 3: { r: 0, n: 4, v: 5 } }; }
+      return doc({ reading: { counts, partial } });
+    };
+    const src = (strict ? '"use strict";\n' : "") + SOURCE;
+    const win = {};
+    const ctx = { localStorage: makeLocalStorage(), window: win, JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, console, Error, isNaN, parseInt };
+    ctx.globalThis = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(src, ctx, { filename: "store-v2.js" });
+    const m = plain(win.syncStoreV2.mergeDocs(mk(), doc()));
+    for (const n of names) {
+      assert.deepEqual(m.reading.counts[n], { [n]: [1, 2], gen: [3] }, `counts.${n}`);
+      assert.deepEqual(m.reading.partial[n], { 3: { r: 0, n: 4, v: 5 } }, `partial.${n}`);
+    }
+    assert.equal(vm.runInContext("Object.gen === undefined && Object.constructor.gen === undefined", ctx), true, "Object에 쓰지 않는다");
+    assert.equal(vm.runInContext("Object.prototype.valueOf.length === 0 && Object.prototype.valueOf[3] === undefined", ctx), true, "Object.prototype에 쓰지 않는다");
+    assert.deepEqual(plain(win.syncStoreV2.mergeDocs(win.syncStoreV2.mergeDocs(mk(), doc()), mk()).reading), m.reading);
+  });
+}
+
+test("읽기 기록: 아주 깊이 중첩된 알 수 없는 칸이 있어도 sameReading은 던지지 않고 다르다고 답한다", () => {
+  const { store } = load();
+  let deep = {};
+  for (let i = 0; i < 10000; i++) deep = { x: deep };
+  const a = doc({ reading: { unknown: deep } });
+  assert.equal(store.sameReading(a, a), false);
+  assert.equal(store.sameReading(a, doc()), false);
+});
+
+test("읽기 기록: 중단한 읽기가 회차와 절 수까지 같고 v만 다르면 드라이브의 것이 이긴다 — 양쪽 어느 쪽이든", () => {
+  const { store } = load();
+  const rec = (v) => ({ partial: { gen: { 1: { r: 0, n: 5, v } } } });
+  assert.deepEqual(plain(store.mergeReading(rec(7), rec(9)).partial.gen[1]), { r: 0, n: 5, v: 9 });
+  assert.deepEqual(plain(store.mergeReading(rec(9), rec(7)).partial.gen[1]), { r: 0, n: 5, v: 7 });
 });

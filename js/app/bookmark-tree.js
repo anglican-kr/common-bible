@@ -15,14 +15,17 @@
 // changes in the reading header), _setBookmarkBtnIcon (the empty-state glyph, shared
 // with the header button). Everything else is a downward import. Deps: appHelpers,
 // appStorage, bookmark-core, bookmark-gestures, bookmark-select, bookmark-menu,
-// window.{navigate, setTitle, hideAudioBar}.
+// reading-progress (the 읽던 위치 folder), window.{navigate, setTitle, hideAudioBar,
+// getBooksCache, syncStoreV2, divisionOrder, effectiveDivision}.
 
 /** @typedef {import("../types.js").BookmarkTreeNode} BookmarkTreeNode */
 /** @typedef {import("../types.js").BookmarkTreeBookmark} BookmarkTreeBookmark */
 /** @typedef {import("../types.js").BookmarkTreeFolder} BookmarkTreeFolder */
+/** @typedef {import("../types.js").BookEntry} BookEntry */
+/** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
 
-const { _$, el, clearNode, emptyState } = window.appHelpers;
-const { loadBookmarks } = window.appStorage;
+const { _$, el, clearNode, emptyState, chUnit } = window.appHelpers;
+const { loadBookmarks, loadReadingFolderExpanded, saveReadingFolderExpanded } = window.appStorage;
 
 import {
   sortBookmarkNodes, getBookmarkSort, markBookmarkViewed, _forgetViewed,
@@ -32,12 +35,14 @@ import {
 import {
   _setupDragHandle, closeSwipedRow, resetSwipedRow, closeSwipedRowIfOutside,
 } from "./bookmark-gestures.js";
-import { _bmSelectMode, _toggleBmSelect, _syncBmSelectChrome } from "./bookmark-select.js";
+import { _bmSelectMode, _toggleBmSelect, _syncBmSelectChrome, _markReadingFolderDisabled } from "./bookmark-select.js";
 import { buildBmViewActions } from "./bookmark-menu.js";
 // Row actions: swipe-edit (수정) opens the save/edit modal, swipe-delete (삭제) the
 // destructive confirm. tree → modals is one-way (modals gets its render callbacks
 // injected from bookmark.js, not from here), so no cycle.
 import { openSaveModal, openConfirmModal, openRenameFolderModal } from "./bookmark-modals.js";
+// The 읽던 위치 folder is drawn from the reading record. reading-progress.js imports only bookmark-modals.js, so no cycle.
+import { readingPlace, readingHref } from "./reading-progress.js";
 
 // ── Dependency injection ──
 // bookmark.js (drawer/header orchestrator) injects these at startup so the
@@ -439,6 +444,98 @@ function _buildEmptyState() {
   });
 }
 
+// ── 읽던 위치 folder (ADR-069 §5, 설계 reading-progress §6) ──
+// 「읽던 위치」 폴더는 저장된 북마크가 아니라 읽기 기록에서 그릴 때마다 만든다. 그래서 내보내기, 가져오기, 동기화 병합이 이 폴더를
+// 모르고, 지우거나 고칠 대상도 없다. 행은 저장된 항목의 행 함수와 따로 만든다: 수정과 삭제 단추, 밀어서 버튼 보기, 끌기 손잡이,
+// 선택 원, 모아 읽기 단추가 없다. `data-id`도 두지 않는다. 끌어 놓을 자리(bookmark-gestures.js `closest("[data-id]")`)와 선택
+// 모드의 원과 수(bookmark-select.js, 저장된 목록에서 센다)가 이 행을 보지 않는다. 펼침만 기기의 키에 둔다.
+
+const READING_FOLDER_NAME = "읽던 위치";
+
+/**
+ * One bookmark per started book: the book's name and reading place, linking where the book list links (ADR-069 §4).
+ * A ✓ badge (✓N from the second time) marks a finished book; it is aria-hidden and the link's name says 「완독 N회」.
+ * @param {BookEntry} book @param {ReadingRecord} reading
+ * @returns {HTMLLIElement}
+ */
+function _buildReadingBookmark(book, reading) {
+  const { chapter, verse, rounds } = readingPlace(reading, book);
+  const href = readingHref(reading, book);
+  const place = verse == null ? `${chapter}${chUnit(book.id)}` : `${chapter}:${verse}`;
+  const name = `${book.name_ko} ${place}${rounds >= 1 ? `, 완독 ${rounds}회` : ""}`;
+  // Same rule as a saved bookmark (_isActiveBookmark): the path on screen. A stopped verse's ?at= is not part of it.
+  const isActive = window.location.pathname === href.split("?")[0];
+  const li = el("li", { role: "treeitem", className: "bm-bookmark bm-reading-bookmark", "aria-level": "2", tabIndex: "-1" });
+  const row = el("div", { className: "bm-bookmark-row" + (isActive ? " bm-active" : "") });
+  const content = el("div", { className: "bm-row-content" });
+  content.style.setProperty("--bm-indent", "calc(var(--space-8) * 1)");   // one folder level, as a saved row inside a folder
+  const typeIcon = el("span", { className: "bm-bookmark-type-icon" });
+  typeIcon.appendChild(_buildBookmarkTypeIcon(isActive));
+  const link = el("a", { className: "bm-bookmark-link", href, draggable: "false", "aria-label": name });
+  link.appendChild(el("span", { className: "bm-bookmark-label" }, book.name_ko));
+  link.appendChild(el("span", { className: "bm-bookmark-ref" }, place));
+  link.addEventListener("click", (e) => {
+    e.preventDefault();
+    // 선택 모드에서는 이 행을 고를 수 없고, 다른 화면으로 가지도 않는다(ADR-069 §5)
+    if (_bmSelectMode) return;
+    closeBookmarkDrawer();
+    navigate(href);
+  });
+  content.appendChild(typeIcon);
+  content.appendChild(link);
+  if (rounds >= 1) {
+    content.appendChild(el("span", { className: "bm-reading-badge", "aria-hidden": "true" }, rounds >= 2 ? `✓${rounds}` : "✓"));
+  }
+  row.appendChild(content);
+  li.appendChild(row);
+  return li;
+}
+
+/**
+ * The 읽던 위치 folder, or null when no book was started (or the book list is empty). Books are in Bible order as the
+ * book list shows them: its tabs in order, each in books.json order (the book-order setting moves the 외경, ADR-024 §1).
+ * 전례시편과 송가는 어느 탭에도 없어 빠진다.
+ * @param {ReadonlyArray<BookEntry>} books @param {ReadingRecord} reading
+ * @returns {HTMLLIElement | null}
+ */
+function _buildReadingFolder(books, reading) {
+  /** @type {HTMLLIElement[]} */
+  const items = [];
+  for (const division of window.divisionOrder()) {
+    for (const book of books) {
+      if (window.effectiveDivision(book) === division && readingPlace(reading, book).started) {
+        items.push(_buildReadingBookmark(book, reading));
+      }
+    }
+  }
+  if (!items.length) return null;
+  // Open when the screen is one of its bookmarks, as a saved folder with an active bookmark is (_hasActiveDescendant).
+  const expanded = items.some((li) => li.querySelector(".bm-active")) || loadReadingFolderExpanded();
+  const li = el("li", {
+    role: "treeitem",
+    className: "bm-folder bm-reading-folder",
+    "aria-expanded": String(expanded),
+    tabIndex: "-1",
+  });
+  const row = el("div", { className: "bm-folder-row" });
+  const content = el("div", { className: "bm-row-content" });
+  const toggle = el("span", { className: "bm-folder-toggle", "aria-hidden": "true" });
+  toggle.appendChild(_buildFolderToggleIcon(expanded));
+  content.appendChild(toggle);
+  content.appendChild(el("span", { className: "bm-folder-name" }, READING_FOLDER_NAME));
+  row.appendChild(content);
+  // No _setupDragHandle: it would wire swipe-to-reveal and drag-to-reorder. A tap only folds (saved by _toggleFolder).
+  row.addEventListener("click", () => {
+    if (_bmSelectMode) return;   // 선택 모드에서는 고를 수 없고 펼침도 바꾸지 않는다(ADR-069 §5)
+    _toggleFolder(li);
+  });
+  li.appendChild(row);
+  const children = el("ul", { role: "group", className: "bm-folder-children" });
+  for (const item of items) children.appendChild(item);
+  li.appendChild(children);
+  return li;
+}
+
 /**
  * Render the bookmark tree into a target `<ul role="tree">`. Defaults to the
  * drawer body so the existing drawer keeps calling this with no arguments. The
@@ -467,13 +564,18 @@ function renderBookmarkTree(target = $bookmarkDrawerBody) {
   }
   if (!store.length) {
     target.appendChild(_buildEmptyState());
-    return;
+  } else {
+    for (const item of sortBookmarkNodes(store)) {
+      target.appendChild(item.type === "folder"
+        ? _buildFolderItem(item, 0)
+        : _buildBookmarkItem(item, 0));
+    }
   }
-  for (const item of sortBookmarkNodes(store)) {
-    target.appendChild(item.type === "folder"
-      ? _buildFolderItem(item, 0)
-      : _buildBookmarkItem(item, 0));
-  }
+  // 「읽던 위치」 폴더는 정렬을 거치지 않고 늘 맨 끝이다. 저장된 북마크가 없으면 빈 목록 안내 아래다(ADR-069 §5). Before the
+  // book list loads there is nothing to name the books with, so the folder waits for the next render.
+  const books = window.getBooksCache();
+  const readingFolder = books ? _buildReadingFolder(books, window.syncStoreV2?.loadReading() ?? {}) : null;
+  if (readingFolder) target.appendChild(readingFolder);
   // Roving tabindex only applies to the drawer body, where the arrow-key
   // handlers below live. In the full view, leave the default treeitem tabindex.
   if (target === $bookmarkDrawerBody) {
@@ -481,8 +583,12 @@ function renderBookmarkTree(target = $bookmarkDrawerBody) {
     items.forEach((item, i) => item.setAttribute("tabIndex", i === 0 ? "0" : "-1"));
   }
   // A re-render mid-select (e.g. Drive sync) rebuilds the rows; re-apply the
-  // selection chrome so ticked/covered circles survive the rebuild.
-  if (_bmSelectMode) _syncBmSelectChrome();
+  // selection chrome so ticked/covered circles survive the rebuild, and mark the
+  // rebuilt 읽던 위치 folder disabled again.
+  if (_bmSelectMode) {
+    _syncBmSelectChrome();
+    _markReadingFolderDisabled(target, true);
+  }
 }
 
 /**
@@ -562,6 +668,9 @@ function _toggleFolder(li) {
   const newExpanded = li.getAttribute("aria-expanded") !== "true";
   li.setAttribute("aria-expanded", String(newExpanded));
   if (toggle) toggle.replaceChildren(_buildFolderToggleIcon(newExpanded));
+  // The 읽던 위치 folder keeps its state on this device, by tap or by arrow key (ADR-069 §5). A saved folder's tap
+  // stores it in the bookmark itself (_buildFolderItem); its arrow keys do not.
+  if (li.classList.contains("bm-reading-folder")) saveReadingFolderExpanded(newExpanded);
 }
 
 // Tap on empty drawer area closes any revealed mobile-swipe actions.
@@ -583,6 +692,8 @@ $bookmarkDrawerBody.addEventListener("keydown", (e) => {
   const items = _getVisibleTreeItems();
   const idx = items.indexOf(item);
   const isFolder = item.classList.contains("bm-folder");
+  // 선택 모드에서는 「읽던 위치」 폴더의 펼침을 바꾸지 않는다. 누름과 같다(ADR-069 §5)
+  const canToggle = !(_bmSelectMode && item.classList.contains("bm-reading-folder"));
 
   if (e.key === "ArrowDown") {
     e.preventDefault();
@@ -594,7 +705,7 @@ $bookmarkDrawerBody.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (isFolder) {
       if (item.getAttribute("aria-expanded") !== "true") {
-        _toggleFolder(item);
+        if (canToggle) _toggleFolder(item);
         // after expand, re-query and stay on same item
         _focusTreeItem(item);
       } else {
@@ -606,7 +717,7 @@ $bookmarkDrawerBody.addEventListener("keydown", (e) => {
   } else if (e.key === "ArrowLeft") {
     e.preventDefault();
     if (isFolder && item.getAttribute("aria-expanded") === "true") {
-      _toggleFolder(item);
+      if (canToggle) _toggleFolder(item);
       _focusTreeItem(item);
     } else {
       // Move to parent treeitem
@@ -623,7 +734,7 @@ $bookmarkDrawerBody.addEventListener("keydown", (e) => {
   } else if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
     if (isFolder) {
-      _toggleFolder(item);
+      if (canToggle) _toggleFolder(item);
       _focusTreeItem(item);
     } else {
       // Activate bookmark: follow its link

@@ -38,6 +38,7 @@ CLEAR_APP_STORAGE = """
     'bible-lectionary-track', 'bible-lectionary-cards-folded',
     'bible-start-page', 'bible-lectionary-alt-show', 'bible-baptismal-saint', 'bible-parish',
     'bible-offline-save', 'bible-keep-awake-minutes', 'bible-auto-update',
+    'bible-audio-heard', 'bible-reading-folder-expanded',
   ];
   for (const k of keys) try { localStorage.removeItem(k); } catch(_) {}
   // Suppress the install-promo nudge so the #install-scrim overlay never covers

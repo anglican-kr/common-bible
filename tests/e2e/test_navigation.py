@@ -435,24 +435,28 @@ def test_lectionary_start_page_slides_after_the_launch_screen(mobile_context, qu
     _assert_slides([x for x, _ in trace], old, new)
 
 
-@pytest.mark.parametrize(("saved", "book_id", "expected"), [
-    pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "matt", "/matt/5", id="last-read-book"),
-    pytest.param("{bookId: 'matt', chapter: 5, verse: 3}", "mark", "/mark/1", id="other-book"),
-    pytest.param("{bookId: 'matt', chapter: 99}", "matt", "/matt/1", id="chapter-out-of-range"),
-    pytest.param("{bookId: 'matt', chapter: 'prologue'}", "matt", "/matt/1", id="prologue-not-in-book"),
+@pytest.mark.parametrize(("book_id", "href"), [
+    pytest.param("matt", "/matt/5?resume=1", id="last-read-book"),
+    pytest.param("mark", "/mark/1", id="other-book"),
 ])
-def test_book_list_last_read_book_resumes_its_chapter(browser, saved, book_id, expected):
-    """읽던 책만은 1장이 아니라 읽던 장으로 간다. 장을 열면 읽던 위치로 저장되므로 1장으로 보내면 읽던 자리를 잃는다(ADR-024 §1,
-    사용자 결정 2026-11-30). 읽던 장이 그 책에 없으면 1장이다."""
+def test_book_list_sends_the_last_read_book_without_a_record_to_its_last_read_place(browser, book_id, href):
+    """읽기 기록이 없는 책이 마지막에 읽은 책이면 이어 읽기 배너와 같은 주소로 읽던 장과 절에 가고, 이어 읽기의 자리도 그대로다.
+    이 기능 전부터 쓰던 사용자가 업데이트한 뒤 읽던 책을 누르면 1장으로 가서 이어 읽기의 자리까지 1장으로 바뀌었다(ADR-069 §4,
+    사용자 결정 2026-12-04). 다른 책은 읽던 위치이고 기록이 없으니 1장이다. 기록이 있는 책은 test_reading_progress.py가 본다."""
     ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-last-read', JSON.stringify({saved}));")
+    ctx.add_init_script(CLEAR_APP_STORAGE
+                        + "localStorage.setItem('bible-last-read', JSON.stringify({bookId: 'matt', chapter: 5, verse: 3}));")
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/new_testament")
         page.wait_for_selector(".book-list")
         page.locator(f".book-list a[data-book-id='{book_id}']").click()
         page.wait_for_selector("article.chapter-text .verse", timeout=5_000)
-        assert page.evaluate("() => location.pathname") == expected
+        assert page.evaluate("() => location.pathname + location.search") == href
+        if book_id == "matt":
+            page.wait_for_timeout(1500)   # 읽던 절로 옮긴 뒤 스크롤을 따라 절을 적는 처리(0.5초 뒤)가 지날 시간
+            assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-last-read'))") == {
+                "bookId": "matt", "chapter": 5, "verse": 3}
     finally:
         ctx.close()
 

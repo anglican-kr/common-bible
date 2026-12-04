@@ -409,3 +409,110 @@ def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_s
     b = page.evaluate(_BAR_BOXES)
     assert b[".audio-player"]["over"] <= 1 and b[".audio-progress"]["right"] <= b["#audio-bar"]["right"], b
     ctx.close()
+
+
+# ── 들은 구간(ADR-069 §1, 설계 reading-progress §5 「오디오」) ──
+# 오디오 파일 없이 시험하려고 `Audio`를 감싸 만든 요소를 잡아 두고, `duration`을 100초로 고정한다. `played`는 `window.__played`의
+# 구간이다(처음에는 끝까지 들은 [[0, 100]]).
+_STUB_AUDIO = """
+(() => {
+  const RealAudio = window.Audio;
+  window.__played = [[0, 100]];
+  window.Audio = function () {
+    const a = new RealAudio();
+    Object.defineProperty(a, 'src', { set: () => {}, get: () => '' }); // no mp3 is fetched, so no error event
+    Object.defineProperty(a, 'duration', { get: () => 100 });
+    Object.defineProperty(a, 'played', { get: () => ({
+      length: window.__played.length, start: (i) => window.__played[i][0], end: (i) => window.__played[i][1] }) });
+    window.__audio = a;
+    return a;
+  };
+})();
+"""
+
+
+def _heard(page):
+    return page.evaluate("() => JSON.parse(localStorage.getItem('bible-audio-heard') || '{}')")
+
+
+def test_가려지면_들은_구간을_저장한다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    assert _heard(page) == {"gen-1": {"d": 100, "r": [[0, 100]]}}
+    ctx.close()
+
+
+def test_끝까지_들은_뒤에는_가려져도_들은_구간이_되살아나지_않는다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    assert _heard(page) == {}
+    page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    page.evaluate("() => navigate('/')")
+    page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === true")
+    assert _heard(page) == {}, "ended 뒤의 비우기가 pagehide나 장을 떠날 때의 저장으로 되돌아왔다"
+    ctx.close()
+
+
+def _count(page, book, ch):
+    """장의 횟수: 읽기 기록의 모든 기기의 값의 합."""
+    return page.evaluate("""([book, ch]) => {
+      const counts = (window.syncStoreV2.loadReading() || {}).counts || {};
+      return Object.values(counts).reduce((n, dev) => n + ((dev[book] || [])[ch - 1] || 0), 0);
+    }""", [book, ch])
+
+
+def test_조금_듣고_끝나면_구간을_남기고_다시_끝까지_들으면_센다(browser):
+    """끝(`ended`)까지 모은 구간이 90%에 못 미치면 장을 세지 않고 구간을 남긴다. 이 방문에 다시 끝까지 들어 `played`가 쌓이면 그때
+    장을 세고 구간을 지운다(ADR-069 §1, 설계 §5)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("() => { window.__played = [[90, 100]]; }")   # 끝 가까이로 옮겨 10초만 들었다
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    assert _heard(page) == {"gen-1": {"d": 100, "r": [[90, 100]]}}
+    assert _count(page, "gen", 1) == 0
+    page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")   # 남긴 구간은 계속 모은다
+    assert _heard(page) == {"gen-1": {"d": 100, "r": [[90, 100]]}}
+
+    page.evaluate("() => { window.__played = [[0, 100]]; }")   # 처음부터 다시 끝까지 들었다
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    assert _count(page, "gen", 1) == 1
+    assert _heard(page) == {}
+    page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    assert _heard(page) == {}, "센 뒤의 비우기가 pagehide의 저장으로 되돌아왔다"
+    ctx.close()
+
+
+def test_장을_떠나는_사이에_끝나면_구간을_남겨_다음에_끝까지_들을_때_센다(browser):
+    """장을 떠나기 시작하면(읽기 재기가 멈춘다) 새 화면을 그려 오디오를 치우기 전에 `ended`가 와도 세지 못한다. 그때 다 들은 구간을
+    지우지 않고 남겨, 다음에 그 장을 끝까지 들을 때 센다. 고치기 전에는 세지 않고 구간만 지웠다(ADR-069 §1, 2026-12-04)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("() => window.readingProgress.stopReadingTracker()")   # route()가 장을 떠나며 처음 하는 일
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    assert _count(page, "gen", 1) == 0
+    assert _heard(page) == {"gen-1": {"d": 100, "r": [[0, 100]]}}
+
+    page.evaluate("() => navigate('/')")
+    page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === true")
+    page.evaluate("() => navigate('/gen/1')")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_timeout(200)
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    assert _count(page, "gen", 1) == 1
+    assert _heard(page) == {}
+    ctx.close()
+
+
+def test_머리말의_오디오는_들은_구간을_모으지_않는다(browser):
+    """집회서 머리말은 통독의 장이 아니라 세지 않으므로(ADR-069 §1) 들은 구간도 모으지 않는다. 모으면 지울 때가 없어 남는다."""
+    ctx = browser.new_context(service_workers="block")
+    ctx.add_init_script("localStorage.clear();")
+    ctx.add_init_script(_STUB_AUDIO)
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
+    page.goto(f"{BASE}/sir/prologue")
+    page.wait_for_selector("#app a[href='/sir/1']")
+    page.wait_for_function("() => !!window.__audio")
+    page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    assert _heard(page) == {}
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    assert _heard(page) == {}
+    ctx.close()

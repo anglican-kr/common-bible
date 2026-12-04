@@ -21,7 +21,7 @@ import { getBooksCache } from "./data-fetch.js";
 
 const { _$, el, clearNode } = window.appHelpers;
 const {
-  loadAudioShow, loadAudioTime, saveAudioTime, clearAudioTime,
+  loadAudioShow, loadAudioTime, saveAudioTime, clearAudioTime, loadAudioHeard, saveAudioHeard,
   _maybeRequestPersist,
 } = window.appStorage;
 
@@ -183,7 +183,42 @@ async function audioErrorNotice(src, key, signal) {
 }
 // ── END AUDIO_ERROR_NOTICE ──
 
+/** The chapter the player was built for, and its heard ranges are saved under this (설계 reading-progress §5). */
+let _heardBookId = "";
+let _heardChapter = 0;
+/** Set once the chapter was counted (by screen or by this audio) and its entry cleared: `audio.played` stays cumulative, so a later flush would bring the entry back. */
+let _heardDone = false;
+
+/**
+ * Save the played ranges of the current audio into the heard store (`bible-audio-heard`). A prologue (chapter 0) is
+ * never counted, so nothing would ever clear its entry: it is not recorded (ADR-069 §1).
+ * @returns {boolean} whether the saved entry is heard enough to count the chapter
+ */
+function _flushHeard() {
+  const audio = currentAudio;
+  const rp = window.readingProgress;
+  if (!audio || !rp || _heardDone || !_heardBookId || _heardChapter < 1) return false;
+  if (!Number.isFinite(audio.duration) || audio.duration <= 0) return false;
+  /** @type {Array<[number, number]>} */
+  const ranges = [];
+  for (let i = 0; i < audio.played.length; i++) ranges.push([audio.played.start(i), audio.played.end(i)]);
+  if (!ranges.length) return false;
+  const key = `${_heardBookId}-${_heardChapter}`;
+  const store = rp.recordHeard(loadAudioHeard(), key, audio.duration, ranges);
+  saveAudioHeard(store);
+  return rp.heardEnough(store[key]);
+}
+
+// The chapter was counted by screen (reading-progress.js clears its entry): stop recording this audio element.
+window.addEventListener("reading-counted", (e) => {
+  const d = /** @type {CustomEvent} */ (e).detail;
+  if (d && d.bookId === _heardBookId && d.chapter === _heardChapter) _heardDone = true;
+});
+window.addEventListener("pagehide", _flushHeard);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") _flushHeard(); });
+
 function _teardownAudio() {
+  _flushHeard();
   if (_audioController) { _audioController.abort(); _audioController = null; }
   if (_audioSaveTimer !== null) { clearTimeout(_audioSaveTimer); _audioSaveTimer = null; }
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
@@ -206,6 +241,9 @@ function showAudioPlayer(bookId, chapter) {
 
   const audio = new Audio();
   currentAudio = audio;
+  _heardBookId = bookId;
+  _heardChapter = chapter;
+  _heardDone = false;
 
   const savedTime = loadAudioTime(bookId, chapter);
   // Always preload metadata so total duration is visible before first play.
@@ -294,6 +332,7 @@ function showAudioPlayer(bookId, chapter) {
     playIcon.className = "audio-icon-play";
     playBtn.setAttribute("aria-label", "재생");
     announce("일시정지");
+    _flushHeard();
     // Save the position now, not only when the 1 s timer below fires: an update that reloads the page right after the
     // app is hidden (ADR-067 §2 does not wait for paused audio) would drop the timer and lose the place.
     if (audio.currentTime > 0 && !audio.ended) saveAudioTime(bookId, chapter, Math.floor(audio.currentTime));
@@ -326,6 +365,17 @@ function showAudioPlayer(bookId, chapter) {
 
   audio.addEventListener("ended", () => {
     clearAudioTime();
+    // 모은 구간이 오디오 길이의 90% 이상이면 장을 세고 구간을 지운다. 못 미치면 구간을 남겨 다음에 그 장을 끝까지 들을 때 센다
+    // (ADR-069 §1, 설계 §5). 이번 방문에 화면으로 이미 세었으면 그때 구간을 지웠고 이 오디오도 더 모으지 않는다(`_heardDone`).
+    // 장을 떠나기 시작해 읽기 재기가 멈춘 뒤 새 화면이 이 오디오를 치우기 전에 끝나면 세지 못하므로, 그때도 구간을 남긴다.
+    // `played` is cumulative, so listening to the end again in this visit still counts; only a cleared entry stops this
+    // audio's recording (`_heardDone`).
+    if (!_flushHeard()) return;
+    if (!window.readingProgress?.chapterHeard(bookId, chapter)) return;
+    _heardDone = true;
+    const heard = loadAudioHeard();
+    delete heard[`${bookId}-${chapter}`];
+    saveAudioHeard(heard);
   }, { signal });
 
   // Seeking

@@ -4,7 +4,8 @@
 // Routing — extracted from views.js (ADR-034 PR5a). Owns URL parsing
 // (parsePath), SPA navigation (navigate), the route() orchestrator + page meta
 // / analytics, the reading-position scroll tracker (startScrollTracking), and
-// the global link-click + popstate listeners.
+// the global link-click + popstate listeners. The chapter-reading tracker lives
+// in reading-progress.js; route() starts and stops it.
 //
 // route() dispatches to view renderers IMPORTED from views.js — the
 // dependency is one-directional (views never call route/navigate/parsePath,
@@ -20,8 +21,9 @@
 
 import { loadBooks, loadChapter, loadPrologue } from "./data-fetch.js";
 import { isWellFormedSpec } from "./verse-spec.js";
+import { startReadingTracker, stopReadingTracker } from "./reading-progress.js";
 import {
-  renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, renderPrologue,
+  renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
   renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, renderLiturgicalLoadFailure,
 } from "./views.js";
 // The calendar tab and the lectionary view (ADR-038 §1-§3) are not imported
@@ -366,6 +368,9 @@ function parsePath() {
     highlightVerseEnd,
     highlightVerseSpec,
     resume: query.has("resume"),
+    // 성서 목록이 가리키는 절(ADR-069 §4). 1 이상의 정수만 받고 나머지는 없는 것으로 읽는다
+    at: /^\d+$/.test(query.get("at") ?? "") && Number.isSafeInteger(Number(query.get("at"))) && Number(query.get("at")) >= 1
+      ? Number(query.get("at")) : null,
   };
 }
 // ── END PARSE_PATH ──
@@ -510,9 +515,11 @@ function isFreshLaunch() {
 }
 
 // 지금 화면을 그릴 때 읽은 설정. 동기화로 받은 값이 화면을 바꾸는지 redrawIfSyncedSettingsChanged가 이 값과 견준다.
+// The reading record is kept as the object (loadReading parses a fresh copy) and compared with sameReading, which
+// ignores key order: a merge rebuilds the record's keys in its own order.
 const drawnSettings = () => ({
   altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder(), officeBody: loadOfficeBody(),
-  officeCanticles: loadOfficeCanticles(),
+  officeCanticles: loadOfficeCanticles(), reading: window.syncStoreV2?.loadReading() ?? {},
 });
 let _drawnWith = drawnSettings();
 
@@ -533,7 +540,9 @@ function redrawIfSyncedSettingsChanged() {
         || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)))
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
     : (here.view === "search" && here.query !== "" && parishChanged)
-      || ($app.querySelector(".book-list") !== null && loadBookOrder() !== _drawnWith.bookOrder);
+      || ($app.querySelector(".book-list") !== null && (loadBookOrder() !== _drawnWith.bookOrder
+        // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
+        || !(window.syncStoreV2?.sameReading({ reading: window.syncStoreV2.loadReading() }, _drawnWith) ?? true)));
   if (!changed) return undefined;
   // 캘린더 목록은 맨 위 줄을 스크롤이 멈출 때 주소에 남긴다. route()가 순번을 올리면 낡은 화면이라 남기지 못하므로 그 전에 알린다(ADR-038 §2).
   window.dispatchEvent(new Event("route:before-redraw"));
@@ -558,7 +567,6 @@ async function route(opts) {
   }
   const isInitialLoad = _isInitialLoad;
   _isInitialLoad = false;
-  _drawnWith = drawnSettings();
   // 이 route 를 시작한 누름의 자리(위 `_pendingFocusSpot`) — await 앞에서 꺼내 비운다.
   const focusSpot = _pendingFocusSpot;
   _pendingFocusSpot = null;
@@ -577,6 +585,11 @@ async function route(opts) {
   // Facade call: tabbar ↔ views is a cycle, so this stays on window.
   window.syncTabBarActive?.();
   if (_scrollTrackCleanup) _scrollTrackCleanup();
+  // 떠나는 장의 읽기 재기를 멈춘다. 그 장의 시간은 더 쌓이지 않는다(설계 reading-progress §5)
+  stopReadingTracker();
+  // After the tracker's flush: a waiting partial it saves is part of the screen this route draws, not a change to
+  // redraw for at the next merge.
+  _drawnWith = drawnSettings();
   _placeHold?.abort();
   _placeHold = null;
   clearNode($resumeBannerSlot);
@@ -870,29 +883,36 @@ async function route(opts) {
       const data = await loadChapter(bookId, chapter);
       if (isStale()) return;
       const savedPos = loadReadingPosition();
-      const autoRestore = isInitialLoad
-        && loadStartupBehavior() === "resume"
-        && savedPos
-        && savedPos.bookId === bookId
-        && savedPos.chapter === chapter
-        && savedPos.verse;
-      const resumeVerse = (parsed.resume || autoRestore) && savedPos && savedPos.verse
-        ? savedPos.verse
-        : null;
+      // The verse 이어읽기 saved, if it was saved in this chapter
+      const savedVerse = savedPos && savedPos.bookId === bookId && savedPos.chapter === chapter ? savedPos.verse : null;
+      const autoRestore = isInitialLoad && loadStartupBehavior() === "resume";
+      // A chapter an app update reopened keeps the verse 이어읽기 remembers: the scroll about to be restored is that
+      // verse's place, and a page reloaded while hidden gets no scroll event to save it again (ADR-067 §4). It wins over
+      // `?at=` below.
+      const keptVerse = window.tabHistory?.restoresForUpdate() ? savedVerse : null;
+      // When tab history is about to restore this address's scroll (back, tab switch, update reload; ADR-031, ADR-067
+      // §4), no verse is scrolled to: the address keeps the `?at=`, `?resume=1` or highlighted verse it was opened with,
+      // and scrolling to that verse would undo the restore — scrollUnderBar places the verse again a frame after it.
+      const restoring = window.tabHistory?.restoresScroll() ?? false;
+      // `?at=` is the verse the book list points to (ADR-069 §4); it wins over the verse 이어읽기 saved here, which
+      // `?resume=1` and the startup resume scroll to.
+      const resumeVerse = restoring ? null : parsed.at ?? ((parsed.resume || autoRestore) && savedVerse ? savedVerse : null);
       renderChapter(data, book, {
         highlightQuery: parsed.highlightQuery,
         highlightVerse: parsed.highlightVerse,
         highlightVerseEnd: parsed.highlightVerseEnd,
         highlightVerseSpec: parsed.highlightVerseSpec,
         resumeVerse,
+        keepScroll: restoring,
       });
-      // A chapter an app update reopened keeps the verse 이어읽기 remembers: the scroll about to be restored is that
-      // verse's place, and a page reloaded while hidden gets no scroll event to save it again (ADR-067 §4). Any other
-      // chapter opened without a verse to resume starts at its top, so the verse is cleared.
-      const keptVerse = window.tabHistory?.restoresForUpdate() && savedPos && savedPos.bookId === bookId
-        && savedPos.chapter === chapter ? savedPos.verse : null;
-      saveReadingPosition(bookId, chapter, resumeVerse ?? keptVerse);
+      // Any other chapter opened without a verse to keep or resume starts at its top, so the verse is cleared. A restored
+      // scroll (back, tab switch) saves its verse with the scroll event that follows. A verse the chapter lacks
+      // (`?at=999`) opened the chapter top (renderChapter, same lookup), so it is not saved either.
+      const resumeShown = resumeVerse != null && findVerseAnchor(document, resumeVerse) != null;
+      saveReadingPosition(bookId, chapter, keptVerse ?? (resumeShown ? resumeVerse : null));
       startScrollTracking(bookId, chapter);
+      // 73권의 장만 읽은 횟수를 센다. 전례시편과 송가는 통독의 장이 아니다(ADR-069 §1). 머리말 갈래는 위에서 끝났다
+      if (book.division !== "liturgical") startReadingTracker(bookId, chapter);
       holdReadingPlace("#app .verse[data-vref]");
       // 송가는 송가 이름이다(「이사야 셋째 송가」, ADR-047 §2)
       const label = chapterLabel(book, chapter);
