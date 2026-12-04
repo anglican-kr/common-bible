@@ -4,7 +4,8 @@
 // Routing — extracted from views.js (ADR-034 PR5a). Owns URL parsing
 // (parsePath), SPA navigation (navigate), the route() orchestrator + page meta
 // / analytics, the reading-position scroll tracker (startScrollTracking), and
-// the global link-click + popstate listeners.
+// the global link-click + popstate listeners. The chapter-reading tracker lives
+// in reading-progress.js; route() starts and stops it.
 //
 // route() dispatches to view renderers IMPORTED from views.js — the
 // dependency is one-directional (views never call route/navigate/parsePath,
@@ -20,6 +21,7 @@
 
 import { loadBooks, loadChapter, loadPrologue } from "./data-fetch.js";
 import { isWellFormedSpec } from "./verse-spec.js";
+import { startReadingTracker, stopReadingTracker } from "./reading-progress.js";
 import {
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, renderPrologue,
   renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, renderLiturgicalLoadFailure,
@@ -577,6 +579,8 @@ async function route(opts) {
   // Facade call: tabbar ↔ views is a cycle, so this stays on window.
   window.syncTabBarActive?.();
   if (_scrollTrackCleanup) _scrollTrackCleanup();
+  // 떠나는 장의 읽기 재기를 멈춘다. 그 장의 시간은 더 쌓이지 않는다(설계 reading-progress §5)
+  stopReadingTracker();
   _placeHold?.abort();
   _placeHold = null;
   clearNode($resumeBannerSlot);
@@ -893,6 +897,8 @@ async function route(opts) {
         && savedPos.chapter === chapter ? savedPos.verse : null;
       saveReadingPosition(bookId, chapter, resumeVerse ?? keptVerse);
       startScrollTracking(bookId, chapter);
+      // 73권의 장만 읽은 횟수를 센다. 전례시편과 송가는 통독의 장이 아니다(ADR-069 §1). 머리말 갈래는 위에서 끝났다
+      if (book.division !== "liturgical") startReadingTracker(bookId, chapter);
       holdReadingPlace("#app .verse[data-vref]");
       // 송가는 송가 이름이다(「이사야 셋째 송가」, ADR-047 §2)
       const label = chapterLabel(book, chapter);

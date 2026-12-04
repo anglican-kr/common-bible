@@ -32,6 +32,18 @@ vm.runInContext(
 );
 const { chapterCount, bookRounds, readThroughs, readingPlace, readingHref, addChapterRead, setPartial } = ctx.fns;
 
+// The tracker's pure timing rules (설계 reading-progress §5) run in their own sandbox: the block takes measurements
+// only, no DOM.
+const timingCtx = { Math, Number, Array, Infinity };
+vm.createContext(timingCtx);
+vm.runInContext(
+  `${extractBlock("READING_TIMING", SOURCE)}
+   this.fns = { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, SEEN_MS };`,
+  timingCtx,
+  { filename: "reading-progress.js" },
+);
+const { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, SEEN_MS } = timingCtx.fns;
+
 // vm values carry the sandbox realm's prototypes; normalize before deepStrictEqual.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -136,4 +148,71 @@ test("멈춘 기록의 r은 기록할 때의 장의 횟수다", () => {
   assert.deepEqual(plain(r.partial), { gen: { 2: { r: 2, n: 5, v: 12 } } });
   setPartial(r, "gen", 1, 1, 1);
   assert.equal(r.partial.gen[1].r, 0);
+});
+
+// ── 장 읽기 재기(설계 §5) ──
+
+test("보였다고 치는 요소: 절반 이상 보이거나 보이는 자리의 절반 이상을 덮는다", () => {
+  assert.equal(isSeen(100, 140, 0, 800), true);
+  assert.equal(isSeen(780, 840, 0, 800), false);   // 20px만 보인다
+  assert.equal(isSeen(-500, 900, 0, 800), true);   // 화면보다 긴 절
+  assert.equal(isSeen(0, 0, 0, 800), false);
+});
+
+test("보였다고 치는 요소의 경계: 꼭 절반이면 보인 것이고, 상단 바에 가린 몫은 빼고, 보이는 자리가 없으면 아무것도 보이지 않는다", () => {
+  assert.equal(isSeen(770, 830, 0, 800), true);    // 60px 가운데 30px
+  assert.equal(isSeen(40, 100, 80, 800), false);   // 상단 바(80) 아래로 20px만 나온다
+  assert.equal(isSeen(60, 100, 80, 800), true);    // 40px 가운데 20px
+  assert.equal(isSeen(900, 940, 0, 800), false);   // 보이는 자리 아래
+  assert.equal(isSeen(-100, -40, 0, 800), false);  // 보이는 자리 위
+  assert.equal(isSeen(100, 140, 500, 500), false); // 높이가 0인 보이는 자리
+  assert.equal(isSeen(140, 100, 0, 800), false);   // 거꾸로 된 상자
+  assert.equal(isSeen(NaN, 140, 0, 800), false);
+  assert.equal(isSeen(200, 700, 300, 700), true);  // 보이는 자리(400)의 절반 이상(400)을 덮는다
+});
+
+test("한 번에 더하는 시간은 2초까지다", () => {
+  const t = [0, 0]; addSeenTime(t, [true, false], 60000); assert.deepEqual(plain(t), [2000, 0]);
+});
+
+test("보인 요소에만 흐른 시간을 더하고, 음수나 숫자가 아닌 시간은 0이다", () => {
+  const t = [500, 0, 100];
+  addSeenTime(t, [true, true, false], 1000);
+  assert.deepEqual(plain(t), [1500, 1000, 100]);
+  addSeenTime(t, [true, true, true], -3000);
+  addSeenTime(t, [true, true, true], NaN);
+  assert.deepEqual(plain(t), [1500, 1000, 100]);
+});
+
+test("앞에서부터 이어서 15초를 넘긴 요소만 센다", () => {
+  assert.equal(readPrefix([15000, 16000, 3000, 20000]), 2);
+  assert.equal(readPrefix([]), 0);
+  assert.equal(readPrefix([14999]), 0);
+  assert.equal(readPrefix([3000, 3000], 2000), 2);
+  assert.equal(SEEN_MS, 15000);
+});
+
+test("모든 요소가 15초를 넘으면 다 읽은 것이다", () => {
+  const t = [0, 0];
+  for (let i = 0; i < 7; i++) addSeenTime(t, [true, true], 2000);
+  assert.equal(readPrefix(t) === t.length, false);   // 14초
+  addSeenTime(t, [true, true], 1000);
+  assert.equal(readPrefix(t) === t.length, true);    // 15초
+});
+
+test("이어 읽기: 멈춘 기록의 앞 n개는 이미 15초를 넘긴 것으로 두되, 마지막 요소는 이 방문에서 재야 한다", () => {
+  assert.deepEqual(plain(initialTimes(4, 2)), [SEEN_MS, SEEN_MS, 0, 0]);
+  assert.deepEqual(plain(initialTimes(3, 0)), [0, 0, 0]);
+  assert.deepEqual(plain(initialTimes(3, 9)), [SEEN_MS, SEEN_MS, 0]);   // 지금 데이터보다 긴 기록
+  assert.deepEqual(plain(initialTimes(0, 2)), []);
+  assert.equal(readPrefix(initialTimes(4, 2)), 2);
+});
+
+test("보이는 자리의 아래 끝은 화면 끝과 화면 아래쪽 절반에 있는 아래 UI의 위쪽 끝 가운데 작은 값이다", () => {
+  assert.equal(visibleBottom(800, []), 800);
+  assert.equal(visibleBottom(800, [740]), 740);           // 탭 바
+  assert.equal(visibleBottom(800, [740, 680]), 680);      // 탭 바 위의 오디오 바
+  assert.equal(visibleBottom(800, [120]), 800);           // 화면 위쪽 절반의 것은 아래 UI가 아니다
+  assert.equal(visibleBottom(800, [1200]), 800);          // 화면 밖(페이지 끝에 놓인 큰 화면의 오디오 바)
+  assert.equal(visibleBottom(800, [NaN, 700]), 700);
 });

@@ -1641,6 +1641,17 @@ export type ReadingProgressFacade = {
   readingHref: (reading: ReadingRecord, book: BookEntry) => string;
   addChapterRead: (reading: ReadingRecord, deviceId: string, bookId: string, chapter: number) => void;
   setPartial: (reading: ReadingRecord, bookId: string, chapter: number, n: number, v: number) => void;
+  // 장 읽기 재기(설계 reading-progress §5). 앞의 다섯은 측정값만 받는 규칙이고, 뒤의 셋이 장 화면의 추적기다.
+  isSeen: (top: number, bottom: number, viewTop: number, viewBottom: number) => boolean;
+  addSeenTime: (times: number[], seen: ReadonlyArray<boolean>, elapsedMs: number) => void;
+  readPrefix: (times: ReadonlyArray<number>, thresholdMs?: number) => number;
+  initialTimes: (count: number, n: number) => number[];
+  visibleBottom: (viewportHeight: number, uiTops: ReadonlyArray<number>) => number;
+  startReadingTracker: (bookId: string, chapter: number) => void;
+  /** Saves a stopped read that waits to be saved, then stops measuring. */
+  stopReadingTracker: () => void;
+  /** The chapter's audio was heard to the end: counts it unless this visit already did or another screen is tracked. */
+  chapterHeard: (bookId: string, chapter: number) => boolean;
   cheerIfDue?: () => void;
 };
 
