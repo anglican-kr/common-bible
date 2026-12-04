@@ -784,15 +784,31 @@ _PANEL_EDGE = """() => { const p = document.querySelector('.chapter-popover'); c
     probe.style.cssText = 'box-shadow: var(--shadow-3); background: var(--border)';
     const want = { shadow: getComputedStyle(probe).boxShadow, border: getComputedStyle(probe).backgroundColor };
     probe.remove();
+    const backing = document.querySelector('.drop-backing');
+    const t = getComputedStyle(document.getElementById('app')).transform;
     return { shadow: cs.boxShadow, clip: cs.clipPath, lineImage: line.backgroundImage, lineColor: line.backgroundColor, lineHeight: line.height,
-             lineWidth: parseFloat(line.width), width: p.getBoundingClientRect().width, want }; }"""
+             lineWidth: parseFloat(line.width), width: p.getBoundingClientRect().width, bottom: p.getBoundingClientRect().bottom,
+             backingShadow: backing ? getComputedStyle(backing).boxShadow : null, backingClip: backing ? getComputedStyle(backing).clipPath : null,
+             backingBottom: backing ? backing.getBoundingClientRect().bottom : null,
+             appTop: document.getElementById('sticky-group').getBoundingClientRect().bottom + (t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0), want }; }"""
+
+# 판이 펼쳐지거나 접히는 동안 프레임마다, 판이 보이는 아래 끝(자르기)과 밀려난 본문의 위 끝이 얼마나 떨어져 있는지 모은다
+_PANEL_VS_TEXT = """() => new Promise((resolve) => { const p = document.querySelector('.chapter-popover'); const gaps = [];
+    const step = () => { const moving = p.getAnimations().some((a) => /^drop-panel-(in-down|out-up)$/.test(a.animationName));
+        if (!moving || p.hidden) return resolve(gaps);
+        const m = getComputedStyle(p).clipPath.match(/inset\\(0px 0px ([\\d.]+)%\\)/); const r = p.getBoundingClientRect();
+        const t = getComputedStyle(document.getElementById('app')).transform;
+        const text = document.getElementById('sticky-group').getBoundingClientRect().bottom + (t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0);
+        if (m) gaps.push(Math.round((r.bottom - r.height * Number(m[1]) / 100 - text) * 10) / 10);
+        requestAnimationFrame(step); };
+    requestAnimationFrame(step); })"""
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_chapter_picker_on_phone_has_a_shadow_below_and_a_line_to_both_ends(browser, theme):
     """작은 화면의 장 고르기 판은 아래 선이 양 끝까지 한 색으로 이어지고, 판 아래에 스크롤한 상단 바와 같은 그림자가 있다(사용자 결정
-    2026-12-05). 그림자는 아래로만 보이게 잘라 상단 바에 드리우지 않고, 펼치고 접는 움직임도 그만큼 아래까지 보인다. 캘린더의 달력은
-    그대로다(test_calendar_view.py가 본다)."""
+    2026-12-05). 그림자는 밀려난 본문과 같이 움직이는 바탕에 있어 아래로만 보이고, 펼치고 접는 동안 판의 끝과 본문이 같은 속도로
+    움직인다(코드 리뷰 2026-12-05). 판을 닫으면 그림자도 없다. 캘린더의 달력은 그대로다(test_calendar_view.py가 본다)."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, is_mobile=True, has_touch=True)
     ctx.add_init_script(f"localStorage.setItem('bible-theme', '{theme}');")
     page = ctx.new_page()
@@ -802,21 +818,30 @@ def test_chapter_picker_on_phone_has_a_shadow_below_and_a_line_to_both_ends(brow
         assert page.evaluate("() => document.documentElement.dataset.theme") == theme
         page.locator(".title-picker-btn").click()
         page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
-        # 펼치는 움직임의 끝과 접는 움직임의 처음이 판 아래 그림자의 자리를 남긴다(값은 판의 --drop-shadow-room)
-        moving = page.evaluate("""() => { const p = document.querySelector('.chapter-popover');
-            const a = p.getAnimations().find((x) => x.animationName === 'drop-panel-in-down');
-            return a ? a.effect.getKeyframes().map((k) => k.clipPath) : null; }""")
-        assert moving == ["inset(0px 0px 100%)", "inset(0px 0px -32px)"], moving
+        opening = page.evaluate(_PANEL_VS_TEXT)
+        assert len(opening) >= 3 and max(abs(g) for g in opening) <= 4, opening   # 판의 끝이 본문보다 앞서거나 뒤처지지 않는다
         page.wait_for_function("() => !document.querySelector('.chapter-popover').getAnimations().length", timeout=2_000)
+        page.wait_for_timeout(300)
         edge = page.evaluate(_PANEL_EDGE)
-        assert edge["shadow"] == edge["want"]["shadow"] != "none", edge
-        assert edge["clip"] == "inset(0px 0px -32px)", edge                       # 위와 양옆은 판의 상자에서 자르고 아래로만 남긴다
+        assert edge["shadow"] == "none" and edge["clip"] == "none", edge             # 판 자신은 자르지 않고 그림자도 없다
+        assert edge["backingShadow"] == edge["want"]["shadow"] != "none", edge
+        assert edge["backingClip"] == "inset(0px 0px -32px)", edge                    # 위와 양옆은 자르고 아래로만 남긴다
+        assert abs(edge["backingBottom"] - edge["appTop"]) < 0.01 and abs(edge["backingBottom"] - (edge["bottom"] - 1)) < 1, edge
         assert edge["lineImage"] == "none" and edge["lineColor"] == edge["want"]["border"], edge
         assert edge["lineHeight"] == "1px" and edge["lineWidth"] == edge["width"], edge
-        # 그림자가 판의 아래 끝 밖으로 그려질 만큼 자리가 남는다(세로 옮김 + 번짐)
-        reach = page.evaluate("""() => { const m = getComputedStyle(document.querySelector('.chapter-popover')).boxShadow.match(/(-?[\\d.]+)px (-?[\\d.]+)px (-?[\\d.]+)px (-?[\\d.]+)px/);
+        # 그림자가 바탕의 아래 끝 밖으로 그려질 만큼 자리가 남는다(세로 옮김 + 번짐)
+        reach = page.evaluate("""() => { const m = getComputedStyle(document.querySelector('.drop-backing')).boxShadow.match(/(-?[\\d.]+)px (-?[\\d.]+)px (-?[\\d.]+)px (-?[\\d.]+)px/);
             return Number(m[2]) + Number(m[3]) + Number(m[4]); }""")
         assert 0 < reach <= 32, reach
+
+        # 접는 동안에도 같은 속도이고 그림자는 바탕에 남아 있다. 다 접히면 그림자도 없다
+        page.locator(".title-picker-btn").click()
+        closing = page.evaluate(f"""async () => {{ const shadow = getComputedStyle(document.querySelector('.drop-backing')).boxShadow;
+            return {{ shadow, gaps: await ({_PANEL_VS_TEXT})() }}; }}""")
+        assert closing["shadow"] == edge["want"]["shadow"], closing
+        assert len(closing["gaps"]) >= 3 and max(abs(g) for g in closing["gaps"]) <= 4, closing
+        page.wait_for_selector(".chapter-popover", state="hidden", timeout=2_000)
+        assert page.evaluate("() => getComputedStyle(document.querySelector('.drop-backing')).boxShadow") == "none"
     finally:
         ctx.close()
 
@@ -833,8 +858,10 @@ def test_chapter_picker_line_and_shadow_reach_both_screen_ends_on_a_phone_held_s
         page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
         box = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
             const p = r('.chapter-popover'), g = r('.chapter-popover .popover-item'), a = r('article.chapter-text');
-            return { left: p.left, right: p.right, vw: document.documentElement.clientWidth, first: g.left, text: a.left }; }""")
+            const k = r('.drop-backing');
+            return { left: p.left, right: p.right, vw: document.documentElement.clientWidth, first: g.left, text: a.left, shadowLeft: k.left, shadowRight: k.right }; }""")
         assert box["left"] == 0 and box["right"] == box["vw"], box
+        assert box["shadowLeft"] == 0 and box["shadowRight"] == box["vw"], box    # 그림자를 두는 바탕도 화면 폭이다
         assert box["text"] > 0 and abs(box["first"] - box["text"]) <= 16, box    # 칸은 본문 칸 안에서 시작한다
     finally:
         ctx.close()

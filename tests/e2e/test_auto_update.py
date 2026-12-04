@@ -1164,6 +1164,20 @@ def test_manual_check_does_not_take_the_first_install_for_a_new_version(browser)
         ctx.close()
 
 
+def test_first_install_shows_no_update_toast_with_auto_update_off(browser):
+    """자동 업데이트를 끈 기기에서 앱을 처음 열 때(캐시를 비운 뒤), 첫 서비스 워커가 설치를 마치고 잠깐 기다리는 것을 새 버전으로 알리지
+    않는다(코드 리뷰 2026-12-05). 진짜 브라우저에서는 알림이 떴다가 곧 화면이 다시 불러와졌다. 바꿔 달라고 하지도 않는다."""
+    ctx, page = _settings_page(browser, _VISIBILITY_STUB, AUTO_OFF, "window.__firstInstall = true;", _SW_INSTALLING_STUB)
+    try:
+        page.wait_for_function("() => typeof window.__finishInstall === 'function' && typeof window.checkForUpdates === 'function'")
+        page.evaluate("() => window.__finishInstall()")
+        page.wait_for_timeout(2_500)
+        assert page.locator("#sw-update-toast").count() == 0
+        assert _sent(page) == []
+    finally:
+        ctx.close()
+
+
 @pytest.mark.parametrize("auto", ["on", "off"])
 def test_auto_update_rows_fit_320px(browser, auto):
     """폭 320px에서 「자동 업데이트」 줄과 「업데이트」 줄이 넘치지 않는다. 큰 글자(24px)도 본다."""

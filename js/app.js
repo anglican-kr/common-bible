@@ -337,8 +337,8 @@ function registerServiceWorker() {
 
   // The settings' 「지금 확인」 found a new version (ADR-067 §3, 사용자 결정 2026-12-05). The user asked, so the toast shows
   // with 「자동 업데이트」 on as well: at once for a version already waiting, when the install finishes for one still
-  // installing. It lasts until the switch is turned on again (`applyAutoUpdateSetting`), the install it waited for fails
-  // (`trackInstalling`) or the page reloads.
+  // installing. It lasts until the toast's button is pressed, the switch is turned on again (`applyAutoUpdateSetting`),
+  // the install it waited for fails (`trackInstalling`) or the page reloads.
   let updateNoticeAsked = false;
 
   /**
@@ -349,6 +349,9 @@ function registerServiceWorker() {
    * @param {ServiceWorker} waitingSW
    */
   function onWaiting(waitingSW) {
+    // The first worker of a fresh install waits for a moment too (state "installed", no active worker yet). It is not a
+    // new version: it activates by itself and takes the page, so there is nothing to announce or switch (2026-12-05).
+    if (!swRegistration?.active) return;
     if (appUpdateRequired) {
       waitingSW.postMessage({ type: "SKIP_WAITING" });
       return;
@@ -390,6 +393,9 @@ function registerServiceWorker() {
       btn,
     );
     btn.addEventListener("click", () => {
+      // The ask is answered: if the switch does not happen (the worker was replaced meanwhile), a version found
+      // later is not announced on the strength of this one.
+      updateNoticeAsked = false;
       waitingSW.postMessage({ type: "SKIP_WAITING" });
       toast.remove();
     });

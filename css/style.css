@@ -1692,7 +1692,7 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
 /* 내려오는 판(작은 화면의 월간 달력과 장 고르기 판, ADR-062 §6). 자리(top)와 높이 제한(max-height)은 drop-panel.js `place`가 잰다. 뒤를 가리지 않고
    화면(#app)과 탭 줄(#lect-tabs-slot)을 판의 높이(--drop-h, drop-panel.js `dropLength`)만큼 옮겨 밀어 낸다(ADR-058 §3, 사용자 결정 2026-11-28, 2026-11-30).
    탭 줄은 #sticky-group(20) 안이라 밀려나도 화면과 바탕보다 위에 그려진다. 밀려나며 상단 바 아래로 나오는 줄은 .drop-backing이 덮는다(pitfalls §44).
-   판의 아래 모서리는 둥글리지 않고 그림자도 두지 않는다(사용자 결정 2026-11-28). 장 고르기 판만 그림자를 둔다(사용자 결정 2026-12-05, 아래). */
+   판의 아래 모서리는 둥글리지 않고 그림자도 두지 않는다(사용자 결정 2026-11-28). 장 고르기 판이 열린 동안만 그 아래에 그림자를 둔다(사용자 결정 2026-12-05, 아래). */
 .drop-backing {
   position: fixed;
   left: 0;
@@ -1761,13 +1761,15 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
     pointer-events: none;
   }
   /* 장 고르기 판만 아래 선이 양 끝까지 이어지고, 판 아래에 스크롤한 상단 바와 같은 그림자를 둔다(사용자 결정 2026-12-05). 달력은 위와 같다.
-     그림자는 아래로만 보인다. 판이 상단 바(#sticky-group)보다 위에 그려지므로, 자르지 않으면 위로 번진 그림자가 상단 바의 아래 끝에 드리운다.
-     --drop-shadow-room은 판 아래로 남기는 길이이고, 펼치고 접는 움직임(drop-panel-in-down, drop-panel-out-up)도 이 값까지 자른다 */
-  .chapter-popover.drop-panel {
-    --drop-shadow-room: 32px;
+     그림자는 판이 아니라 밀려난 화면과 같이 움직이는 바탕(.drop-backing)에 둔다. 바탕의 아래 끝은 늘 밀려난 화면의 위 끝이라, 펼치고 접는 동안에도
+     그림자가 본문 바로 위에서 본문과 같은 속도로 움직인다. 판에 두고 판의 자르기를 그림자만큼 늘리면 판의 끝이 본문보다 앞서 간다(코드 리뷰
+     2026-12-05). 바탕의 위쪽은 상단 바와 판 뒤라 그림자는 아래로만 보인다. 밀어 낸 길이(--drop-h)가 없으면 그림자의 자리도 0이다 */
+  html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
     box-shadow: var(--shadow-3);
-    clip-path: inset(0 0 calc(-1 * var(--drop-shadow-room)) 0);
-    /* 본문 칸보다 넓은 화면(가로로 든 휴대폰)에서도 선과 그림자가 화면의 양 끝까지 이어지게 판을 화면 폭으로 두고, 칸은 안쪽 여백으로
+    clip-path: inset(0 0 calc(-1 * min(var(--drop-h, 0px), 32px)) 0);
+  }
+  .chapter-popover.drop-panel {
+    /* 본문 칸보다 넓은 화면(가로로 든 휴대폰)에서도 선이 화면의 양 끝까지 이어지게 판을 화면 폭으로 두고, 칸은 안쪽 여백으로
        본문 칸의 자리에 둔다 */
     --drop-side: max(0px, (100% - var(--max-width)) / 2);
     max-width: none;
@@ -1804,13 +1806,12 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
 .cal-picker-page.is-beside-next { left: calc(100% + var(--picker-pad-left) + var(--picker-pad-right)); }
 /* 판은 옮기지 않고 자르기(clip-path)의 아래 끝만 움직이며, 안의 머리와 칸이 16px 위에서 미끄러져 내려온다. 판째로 옮기면(transform) Safari에서
    판의 위 끝이 상단 바와 어긋난다(pitfalls §44) */
-/* 다 펼친 판은 아래로 --drop-shadow-room만큼 더 보인다(장 고르기 판의 그림자). 값을 정하지 않은 판(달력)은 0이라 판의 상자 그대로다 */
 @keyframes drop-panel-in-down {
   from { clip-path: inset(0 0 100% 0); }
-  to { clip-path: inset(0 0 calc(-1 * var(--drop-shadow-room, 0px)) 0); }
+  to { clip-path: inset(0); }
 }
 @keyframes drop-panel-out-up {
-  from { clip-path: inset(0 0 calc(-1 * var(--drop-shadow-room, 0px)) 0); }
+  from { clip-path: inset(0); }
   to { clip-path: inset(0 0 100% 0); }
 }
 @keyframes drop-panel-slide-in {
