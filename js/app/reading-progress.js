@@ -221,11 +221,12 @@ const CHEER_AGAIN_LINES = [
 
 /**
  * Second sentences the nth read-through's congratulation picks from: the again-lines join from the second time.
+ * Always a fresh array, so a caller cannot change the lists.
  * @param {number} n
  * @returns {string[]}
  */
 function cheerLines(n) {
-  return n <= 1 ? CHEER_LINES : [...CHEER_LINES, ...CHEER_AGAIN_LINES];
+  return n <= 1 ? [...CHEER_LINES] : [...CHEER_LINES, ...CHEER_AGAIN_LINES];
 }
 
 /**
