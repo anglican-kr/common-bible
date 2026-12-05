@@ -1468,6 +1468,88 @@ test("읽기 기록: 아주 깊이 중첩된 알 수 없는 칸이 있어도 sam
   assert.equal(store.sameReading(a, doc()), false);
 });
 
+// ── 읽은 때와 걸린 시간(ADR-069 §2, §6) ──
+
+test("읽은 때의 기록: 두 쪽의 건을 모두 모으고 똑같은 건은 하나만 남기며, 어느 쪽에서 병합해도 차례가 같다", () => {
+  const { store } = load();
+  const a = { log: [[300, "gen", 3, 40], [100, "gen", 1, 60]] };
+  const b = { log: [[200, "exo", 2, 30, 1], [100, "gen", 1, 60], [100, "exo", 1, 5]] };
+  const want = [[100, "exo", 1, 5], [100, "gen", 1, 60], [200, "exo", 2, 30, 1], [300, "gen", 3, 40]];
+  assert.deepEqual(plain(store.mergeReading(a, b).log), want);
+  assert.deepEqual(plain(store.mergeReading(b, a).log), want);
+  const m = store.mergeReading(a, b);
+  assert.deepEqual(plain(store.mergeReading(m, m).log), want);
+  assert.deepEqual(plain(store.mergeReading(m, undefined).log), want);
+});
+
+test("읽은 때의 기록: 시각이 더 이른 건도 버리지 않는다 — 시계가 틀린 기기의 건", () => {
+  const { store } = load();
+  const m = store.mergeReading({ log: [[1796461200, "gen", 1, 60]] }, { log: [[5, "gen", 1, 60]] });
+  assert.deepEqual(plain(m.log), [[5, "gen", 1, 60], [1796461200, "gen", 1, 60]]);
+});
+
+test("읽은 때의 기록: 형식이 어긋난 건은 버리고, 배열이 아닌 log는 없는 것으로 본다", () => {
+  const { store } = load();
+  const bad = [
+    "x", null, {}, [100, "gen", 1], [-1, "gen", 1, 5], [1.5, "gen", 1, 5], ["100", "gen", 1, 5], [100, 7, 1, 5], [100, "", 1, 5],
+    [100, "gen", 0, 5], [100, "gen", 1.5, 5], [100, "gen", 1, -1], [100, "gen", 1, "5"], [100, "gen", 1, 5, {}], [100, "gen", 1, 5, [1]],
+    [100, "gen", 1, 5, 1, 2, 3, 4, 5],
+  ];
+  const m = store.mergeReading({ log: [...bad, [100, "gen", 1, 5]] }, { log: "x" });
+  assert.deepEqual(plain(m.log), [[100, "gen", 1, 5]]);
+  assert.equal(Object.hasOwn(store.mergeReading({ log: bad }, { cheered: 1 }), "log"), false);
+  assert.equal(Object.hasOwn(store.mergeReading({ cheered: 1 }, { counts: {} }), "log"), false);
+});
+
+test("읽은 때의 기록: 이 버전이 모르는 뒤쪽 값(숫자와 문자열)은 그대로 옮긴다", () => {
+  const { store } = load();
+  const m = store.mergeReading({ log: [[100, "gen", 1, 5, 0, 540]] }, { log: [[100, "gen", 1, 5], [100, "gen", 1, 5, 1, "x"]] });
+  // 시각이 같은 건의 차례는 건의 JSON 글자 차례다
+  assert.deepEqual(plain(m.log), [[100, "gen", 1, 5, 0, 540], [100, "gen", 1, 5, 1, "x"], [100, "gen", 1, 5]]);
+});
+
+test("읽은 때의 기록: 문서를 병합해도 남고, 바뀌면 sameReading이 다르다고 답한다", () => {
+  const { store } = load();
+  const a = doc({ reading: { counts: { A: { gen: [1] } }, log: [[100, "gen", 1, 60]] } });
+  const b = doc({ reading: { counts: { B: { gen: [0, 1] } }, log: [[200, "gen", 2, 30]] } });
+  const m = store.mergeDocs(a, b);
+  assert.deepEqual(plain(m.reading.log), [[100, "gen", 1, 60], [200, "gen", 2, 30]]);
+  assert.equal(store.sameReading(m, a), false);
+  assert.equal(store.sameReading(m, store.mergeDocs(b, a)), true);
+});
+
+test("읽기 기록: 멈춘 기록의 걸린 시간은 남는 쪽 기록의 값을 따르고, 어긋난 값은 옮기지 않는다", () => {
+  const { store } = load();
+  const rec = (n, d) => ({ partial: { gen: { 1: { r: 0, n, v: n, ...(d === undefined ? {} : { d }) } } } });
+  assert.deepEqual(plain(store.mergeReading(rec(5, 40), rec(9, 70)).partial.gen[1]), { r: 0, n: 9, v: 9, d: 70 });
+  assert.deepEqual(plain(store.mergeReading(rec(9, 70), rec(5, 40)).partial.gen[1]), { r: 0, n: 9, v: 9, d: 70 });
+  assert.deepEqual(plain(store.mergeReading(rec(9), rec(5, 40)).partial.gen[1]), { r: 0, n: 9, v: 9 });
+  for (const bad of [-1, 1.5, "70", null]) {
+    assert.deepEqual(plain(store.mergeReading(rec(9, bad), rec(5, 40)).partial.gen[1]), { r: 0, n: 9, v: 9 }, String(bad));
+  }
+});
+
+test("읽기 기록: 회차와 절 수가 같은 멈춘 기록은 걸린 시간이 큰 쪽이 남는다 — 더 읽지 않고 머문 시간이 동기화에서 사라지지 않는다", () => {
+  const { store } = load();
+  const rec = (d, v = 5) => ({ partial: { gen: { 1: { r: 0, n: 5, v, ...(d === undefined ? {} : { d }) } } } });
+  // 이 기기가 더 읽지 않고 머물러 시간만 는 기록(70)과 드라이브의 옛 기록(40)
+  assert.deepEqual(plain(store.mergeReading(rec(70), rec(40)).partial.gen[1]), { r: 0, n: 5, v: 5, d: 70 });
+  assert.deepEqual(plain(store.mergeReading(rec(40), rec(70)).partial.gen[1]), { r: 0, n: 5, v: 5, d: 70 });
+  // 병합 결과가 드라이브의 것과 달라 올린다
+  const local = doc({ reading: rec(70) }), remote = doc({ reading: rec(40) });
+  assert.equal(store.sameReading(store.mergeDocs(local, remote), remote), false);
+  assert.equal(store.sameReading(store.mergeDocs(remote, local), local), true);
+  // 걸린 시간이 같으면 전처럼 드라이브의 것이 남는다
+  assert.deepEqual(plain(store.mergeReading(rec(40, 7), rec(40, 9)).partial.gen[1]), { r: 0, n: 5, v: 9, d: 40 });
+  // 한쪽에 걸린 시간이 없으면(2.3.12까지의 버전이 쓴 기록) 전처럼 드라이브의 것이 남는다. 시간이 있는 쪽을 남기면 그 버전과 서로 다시 올린다
+  assert.deepEqual(plain(store.mergeReading(rec(70), rec(undefined)).partial.gen[1]), { r: 0, n: 5, v: 5 });
+  assert.deepEqual(plain(store.mergeReading(rec(undefined), rec(70)).partial.gen[1]), { r: 0, n: 5, v: 5, d: 70 });
+  // 절 수가 많은 쪽은 걸린 시간이 작아도 남는다
+  const far = { partial: { gen: { 1: { r: 0, n: 9, v: 9, d: 10 } } } };
+  assert.deepEqual(plain(store.mergeReading(rec(70), far).partial.gen[1]), { r: 0, n: 9, v: 9, d: 10 });
+  assert.deepEqual(plain(store.mergeReading(far, rec(70)).partial.gen[1]), { r: 0, n: 9, v: 9, d: 10 });
+});
+
 test("읽기 기록: 중단한 읽기가 회차와 절 수까지 같고 v만 다르면 드라이브의 것이 이긴다 — 양쪽 어느 쪽이든", () => {
   const { store } = load();
   const rec = (v) => ({ partial: { gen: { 1: { r: 0, n: 5, v } } } });

@@ -130,15 +130,22 @@ export interface SyncDoc {
   deviceId?: string;
 }
 
-// A stopped read of one chapter: round r (0 = the first), n verses seen, verse v where it stopped (ADR-069).
-export type ReadingPartial = { r: number; n: number; v: number };
+// A stopped read of one chapter: round r (0 = the first), n verses seen, verse v where it stopped, d seconds spent on
+// the chapter so far (absent in records written before the read log, ADR-069 §2).
+export type ReadingPartial = { r: number; n: number; v: number; d?: number };
+
+// One counted read (ADR-069 §2): [t, bookId, chapter, d] — t the UTC time in seconds, d the seconds it took. A read
+// counted by audio has 1 as its fifth value. Values after that are a later build's and are kept as they are.
+export type ReadingLogEntry = [t: number, bookId: string, chapter: number, d: number, ...rest: Array<number | string>];
 
 // Reading progress in the sync document (설계 reading-progress §2). counts[device][bookId][i] is how many times chapter
-// i+1 was read on that device; partial[bookId][chapter] a stopped read; cheered how many whole-Bible reads were celebrated.
+// i+1 was read on that device; partial[bookId][chapter] a stopped read; cheered how many whole-Bible reads were celebrated;
+// log one entry per counted read, with its time and duration.
 export type ReadingRecord = {
   counts?: Record<string, Record<string, number[]>>;
   partial?: Record<string, Record<string, ReadingPartial>>;
   cheered?: number;
+  log?: ReadingLogEntry[];
   [key: string]: unknown;
 };
 
@@ -1667,7 +1674,12 @@ export type ReadingProgressFacade = {
   readingPlace: (reading: ReadingRecord, book: BookEntry) => { chapter: number; verse: number | null; rounds: number; started: boolean };
   readingHref: (reading: ReadingRecord, book: BookEntry) => string;
   addChapterRead: (reading: ReadingRecord, deviceId: string, bookId: string, chapter: number) => void;
-  setPartial: (reading: ReadingRecord, bookId: string, chapter: number, n: number, v: number) => void;
+  setPartial: (reading: ReadingRecord, bookId: string, chapter: number, n: number, v: number, d?: number) => void;
+  // 읽은 때와 걸린 시간(ADR-069 §2)
+  partialSeconds: (reading: ReadingRecord, bookId: string, chapter: number) => number;
+  addReadLog: (reading: ReadingRecord, bookId: string, chapter: number, t: number, d: number, audio: boolean) => void;
+  placeRecord: (reading: ReadingRecord) => ReadingRecord;
+  wholeSeconds: (ms: number) => number;
   // 장 읽기 재기(설계 reading-progress §5). 앞의 다섯은 측정값만 받는 규칙이고, 뒤의 셋이 장 화면의 추적기다.
   isSeen: (top: number, bottom: number, viewTop: number, viewBottom: number) => boolean;
   tickTime: (elapsedMs: number) => number;
@@ -1681,10 +1693,11 @@ export type ReadingProgressFacade = {
   /** Saves a stopped read that waits to be saved, then stops measuring. */
   stopReadingTracker: () => void;
   /** The chapter's audio was heard to the end: counts it unless this visit already did or another screen is tracked. */
-  chapterHeard: (bookId: string, chapter: number) => boolean;
+  chapterHeard: (bookId: string, chapter: number, heardSec?: number) => boolean;
   unionRanges: (a: HeardRanges, b: HeardRanges) => HeardRanges;
   recordHeard: (store: HeardStore, key: string, duration: number, ranges: HeardRanges) => HeardStore;
   heardEnough: (entry: { d: number; r: HeardRanges } | undefined) => boolean;
+  heardSeconds: (entry: { d: number; r: HeardRanges } | undefined) => number;
   cheerLines: (n: number) => string[];
   cheerMessage: (n: number, pick: number) => string;
   cheerIfDue: () => void;
