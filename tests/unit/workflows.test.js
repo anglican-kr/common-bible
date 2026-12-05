@@ -20,11 +20,6 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), "utf8").split("\n");
 // 배포 키와 그 키를 꺼낼 수 있는 환경(머지로 시작하는 배포의 설계 §8의 1).
 const KEY_ENV = { DEV_DEPLOY_SSH_KEY: "dev", PROD_DEPLOY_SSH_KEY: "prod", DATA_PROD_DEPLOY_SSH_KEY: "data-prod" };
 
-// 액션을 아직 해시로 고정하지 않은 워크플로. 그 파일의 검사는 todo로 돌려 실패를 보여 주되 시험 전체를 막지 않는다.
-const NOT_YET_PINNED = Object.fromEntries(
-  ["engine-data.yml", "ledger.yml", "prose.yml", "sync-data.yml", "test.yml"].map((f) => [f, "액션을 고정하는 작업 15에서 표시를 뗀다"]),
-);
-
 const indent = (line) => line.match(/^ */)[0].length;
 const blank = (line) => /^\s*(#.*)?$/.test(line);
 
@@ -189,10 +184,10 @@ function contentsPermission(lines, job) {
   return line ? norm(line.replace(/^\s+contents:\s*/, "").trim()) : null;
 }
 
-/** Runs `check(file, lines)` as one subtest per workflow; files in `pending` run as todo. */
-async function perFile(t, check, pending = {}) {
+/** Runs `check(file, lines)` as one subtest per workflow. */
+async function perFile(t, check) {
   for (const f of FILES) {
-    await t.test(f, pending[f] ? { todo: pending[f] } : {}, () => check(f, read(f)));
+    await t.test(f, () => check(f, read(f)));
   }
 }
 
@@ -234,18 +229,45 @@ test("앱과 데이터 checkout의 파일을 실행하는 곳을 찾고, 서버 
 // ── 규칙 ──
 
 test("액션은 모두 40자 해시로 고정한다", async (t) => {
-  await perFile(
-    t,
-    (f, lines) => {
-      const bad = [];
-      lines.forEach((line, i) => {
-        const m = line.match(/^\s*(?:- )?uses:\s*["']?([^\s"'#]+)/);
-        if (m && !m[1].startsWith("./") && !/@[0-9a-f]{40}$/.test(m[1])) bad.push(`${f}:${i + 1} ${m[1]}`);
-      });
-      assert.deepEqual(bad, []);
-    },
-    NOT_YET_PINNED,
-  );
+  await perFile(t, (f, lines) => {
+    const bad = [];
+    lines.forEach((line, i) => {
+      const m = line.match(/^\s*(?:- )?uses:\s*["']?([^\s"'#]+)/);
+      if (m && !m[1].startsWith("./") && !/@[0-9a-f]{40}$/.test(m[1])) bad.push(`${f}:${i + 1} ${m[1]}`);
+    });
+    assert.deepEqual(bad, []);
+  });
+});
+
+test("배포 경로 표시는 pull_request로만 시작하고 시크릿을 읽지 않는다", () => {
+  // Comments may name the forbidden trigger to explain it; only code lines count.
+  const text = read("deploy-paths.yml").filter((l) => !/^\s*#/.test(l)).join("\n");
+  assert.ok(/^ {2}pull_request:/m.test(text), "pull_request 트리거가 없다");
+  assert.ok(!/pull_request_target/.test(text), "pull_request_target을 쓰면 안 된다");
+  assert.ok(!/\bsecrets\./.test(text), "secrets.를 읽으면 안 된다(github.token은 된다)");
+});
+
+test("배포 경로 표시의 paths와 스크립트의 감시 목록이 같다", () => {
+  const lines = read("deploy-paths.yml");
+  const expected = [
+    ".github/workflows/**",
+    ".github/server-commit",
+    "scripts/strip_deploy.mjs",
+    "scripts/shell_revisions.mjs",
+    "scripts/deploy_plan.sh",
+    "scripts/publish_release.sh",
+    "scripts/release_notes.py",
+    "package.json",
+    "package-lock.json",
+  ];
+  const start = lines.findIndex((l) => /^ {4}paths:/.test(l));
+  assert.ok(start >= 0, "paths가 없다");
+  const paths = lines.slice(start + 1, blockEnd(lines, start)).map((l) => l.replace(/^\s*-\s*["']?|["']?\s*$/g, ""));
+  assert.deepEqual(paths, expected);
+  // The script's `case` list is the same set, with `/**` written as `/*`.
+  const caseLine = lines.find((l) => /^\s*\.github\/workflows\/\*\|/.test(l));
+  assert.ok(caseLine, "스크립트의 case 목록이 없다");
+  assert.deepEqual(caseLine.trim().replace(/\)$/, "").split("|"), expected.map((p) => p.replace(/\*\*$/, "*")));
 });
 
 test("시크릿을 통째로 넘기는 곳이 없다", () => {
