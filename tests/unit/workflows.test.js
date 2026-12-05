@@ -149,6 +149,27 @@ const isKeyJob = (job) =>
 const npmWords = (job) =>
   ["npm", "node", "npx"].filter((word) => runs(job.lines).some((r) => new RegExp(`(^|[^\\w./-])${word}\\s`, "m").test(r)));
 
+// The app checkout (`common-bible/`, `$APP_ROOT`) named as something to run. Cheap textual checks: an interpreter or a
+// command position naming a path in it, a step working in it, a local action. `common-bible-server/` is the pinned
+// server repo and is allowed.
+const APP_PATH = String.raw`["']?(?:\$\{?(?:GITHUB_WORKSPACE|APP_ROOT)\}?["']?\/|\.\/)?common-bible\/|["']?\$\{?APP_ROOT\}?["']?\/`;
+const APP_VIA_INTERPRETER = new RegExp(String.raw`(?:^|[\s;&|(\x60])(?:bash|sh|zsh|dash|python3?|node|perl|ruby|source|exec|\.)\s+(?:-\S+\s+)*(?:${APP_PATH})`, "m");
+const APP_AT_COMMAND = new RegExp(String.raw`(?:^|[;&|]\s*)\s*(?:${APP_PATH})`, "m");
+
+/** Where a job runs files of the app checkout: one line per `run:`, `uses: ./…` or `working-directory:` that does. */
+function appCodeUses(job) {
+  const out = [];
+  for (const r of runs(job.lines)) {
+    const hit = (l) => APP_VIA_INTERPRETER.test(l) || APP_AT_COMMAND.test(l);
+    if (hit(r)) out.push(r.split("\n").find(hit)?.trim());
+  }
+  for (const l of job.lines) {
+    if (/^\s*(?:- )?uses:\s*["']?\.\//.test(l)) out.push(l.trim());
+    if (/^\s*working-directory:\s*["']?(?:\$\{\{\s*github\.workspace\s*\}\}\/)?common-bible\/?["']?\s*$/.test(l)) out.push(l.trim());
+  }
+  return out;
+}
+
 /** The `contents` permission of a job: its own `permissions:`, else the workflow's (`write-all` counts as write). */
 function contentsPermission(lines, job) {
   const norm = (v) => (v === null ? null : v.replace(/^["']|["']$/g, "").replace(/^write-all$/, "write"));
@@ -252,19 +273,19 @@ test("배포 키를 쓰는 잡은 npm과 node를 실행하지 않는다", async 
   });
 });
 
-test("쓰기 권한이 있는 잡은 npm을 실행한 잡의 출력에서 정한 이름만 읽는다", async (t) => {
-  // A tool run by npm in the build job can tamper with the runner and so with that job's outputs. A job with a write token
-  // must not take a tag name or a commit from there: only flags that can merely suppress its work are allowed.
+test("쓰기 권한이 있는 잡은 npm이나 앱 코드를 실행한 잡의 출력에서 정한 이름만 읽는다", async (t) => {
+  // A tool run by npm, or a script of the app checkout, can tamper with the runner and so with that job's outputs. A job
+  // with a write token must not take a tag name or a commit from there: only flags that can merely suppress its work.
   const ALLOWED = new Set(["released"]);
   await perFile(t, (f, lines) => {
     const all = jobs(lines);
-    const npmJobs = new Set(all.filter((job) => npmWords(job).length).map((job) => job.name));
+    const untrusted = new Set(all.filter((job) => npmWords(job).length || appCodeUses(job).length).map((job) => job.name));
     const bad = [];
     for (const job of all.filter((j) => contentsPermission(lines, j) === "write")) {
       for (const l of job.lines) {
         if (/toJSON\s*\(\s*needs\b/.test(l)) bad.push(`${job.name}: ${l.trim()}`);
         for (const m of l.matchAll(/\bneeds\s*\.\s*([\w-]+)\s*\.\s*outputs\b(?:\s*\.\s*([\w-]+))?/g)) {
-          if (npmJobs.has(m[1]) && !ALLOWED.has(m[2])) bad.push(`${job.name}: needs.${m[1]}.outputs.${m[2] ?? "?"}`);
+          if (untrusted.has(m[1]) && !ALLOWED.has(m[2])) bad.push(`${job.name}: needs.${m[1]}.outputs.${m[2] ?? "?"}`);
         }
       }
     }
@@ -273,22 +294,11 @@ test("쓰기 권한이 있는 잡은 npm을 실행한 잡의 출력에서 정한
 });
 
 test("배포 키를 쓰는 잡은 앱 checkout의 파일을 실행하지 않는다", async (t) => {
-  // The app checkout (`common-bible/`, `$APP_ROOT`) is read as git data only. Cheap textual checks: an interpreter or a
-  // command position naming a path in it, a step working in it, a local action. `common-bible-server/` is the pinned
-  // server repo and is allowed.
-  const app = String.raw`["']?(?:\$\{?(?:GITHUB_WORKSPACE|APP_ROOT)\}?["']?\/|\.\/)?common-bible\/|["']?\$\{?APP_ROOT\}?["']?\/`;
-  const viaInterpreter = new RegExp(String.raw`(?:^|[\s;&|(\x60])(?:bash|sh|zsh|dash|python3?|node|perl|ruby|source|exec|\.)\s+(?:-\S+\s+)*(?:${app})`, "m");
-  const atCommand = new RegExp(String.raw`(?:^|[;&|]\s*)\s*(?:${app})`, "m");
+  // The app checkout is read as git data only (appCodeUses).
   await perFile(t, (f, lines) => {
     const bad = [];
     for (const job of jobs(lines).filter(isKeyJob)) {
-      for (const r of runs(job.lines)) {
-        if (viaInterpreter.test(r) || atCommand.test(r)) bad.push(`${job.name}: ${r.split("\n").find((l) => viaInterpreter.test(l) || atCommand.test(l))?.trim()}`);
-      }
-      for (const l of job.lines) {
-        if (/^\s*(?:- )?uses:\s*["']?\.\//.test(l)) bad.push(`${job.name}: ${l.trim()}`);
-        if (/^\s*working-directory:\s*["']?(?:\$\{\{\s*github\.workspace\s*\}\}\/)?common-bible\/?["']?\s*$/.test(l)) bad.push(`${job.name}: ${l.trim()}`);
-      }
+      for (const use of appCodeUses(job)) bad.push(`${job.name}: ${use}`);
     }
     assert.deepEqual(bad, []);
   });
