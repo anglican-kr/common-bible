@@ -69,7 +69,7 @@ def write_version_json(text: str, new_version: str) -> str:
 
 def release_commit_message(new_version: str) -> str:
     """Subject of the version bump commit. The bump goes to dev and is first
-    published as a pre-release (`X.Y.Z.N`, app ADR-070 §2), so its type is
+    published as a pre-release (`X.Y.Z.N`, ADR-070 §2), so its type is
     `pre-release` (user decision 2026-11-28; 2.2.5-2.2.9 used `release: X.Y.Z 릴리스`).
     `changelog.py` drops it by this format (RELEASE_COMMIT_RE), so the two must
     change together."""
