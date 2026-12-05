@@ -85,6 +85,8 @@
 
 ### 5. 그대로 두는 것
 
+앱 빌드 폴더의 이름(`bible-X.Y.Z-<HEAD 7자>`)과 정식 Release를 만드는 순서는 ADR-071 §2, §3이 대체했다(2026-12-06). 폴더 이름은 빌드 커밋으로 짓고, 정식 태그와 Release는 운영에 배포한 뒤 워크플로가 만든다.
+
 - `version.json`의 `version`은 세 자리다. 정식 태그 이름, 업데이트 대상 판단, `release.py`, `changelog.py`가 이 값을 버전 번호로 쓴다(ADR-052 검토한 대안 1).
 - 앱 커밋의 기준(ADR-052 §2)과, 운영이 같은 버전을 다른 앱 커밋으로 배포하고 있으면 멈추는 확인(ADR-052 §1)은 그대로다.
 - 서버의 빌드 폴더 이름(`bible-X.Y.Z-<HEAD 7자>`, `data-<커밋 7자>`)과 seoul에 설치한 수신 스크립트(`bible-dev-receive`, `bible-prod-promote`, `bible-data-dev-receive`)는 바꾸지 않는다. 폴더 이름은 화면에 보이지 않고, 스크립트는 그 이름의 모양을 검사한다.

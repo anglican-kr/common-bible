@@ -150,8 +150,8 @@ git branch -D <topic-branch>   # squash 커밋은 브랜치 커밋과 이어지�
 2. 빌드를 바꾸는 PR이 dev에 머지되면 CI `deploy-dev.yml`이 dev.anglican.kr에 배포하고, 정식 태그가 없는 버전이면 빌드 식별자(`X.Y.Z.N`, ADR-070)로 태그와 pre-release를 만든다. 문서만 바꾼 PR은 배포하지 않는다. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다.
 3. dev에서 main으로 PR을 REST로 연다(`gh api -X POST repos/anglican-kr/common-bible/pulls -f title="X.Y.Z 운영 반영" -f head=dev -f base=main -f body=…`). 원장은 쓰지 않는다. 그 커밋의 원장이 이미 dev에 있다.
 4. 새 앱이 운영에 아직 없는 데이터를 읽으면 먼저 데이터를 운영에 배포한다(위 「데이터」의 4). 검사가 통과하고 사용자가 확인하면 `git push origin <dev의 끝 커밋>:main`으로 main을 앞당긴다. GitHub가 그 PR을 머지된 것으로 닫는다.
-5. main을 앞당기면 CI `deploy-prod.yml`이 빌드한 뒤 환경 `prod`의 승인을 기다린다. 운영 배포는 사용자가 GitHub에서 승인해야 끝난다. 사용자에게 실행 요약의 빌드 식별자가 dev.anglican.kr에서 확인한 것과 같은지 보고 승인해 달라고 한다. 배포와 검증이 끝나면 워크플로가 정식 태그(`X.Y.Z`)와 Release를 만든다. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. 승인을 기다리는 동안 생기는 일과 실패했을 때 할 일은 `docs/workflow.md` 「릴리스」에 있다.
+5. main을 앞당기면 CI `deploy-prod.yml`이 빌드한 뒤 환경 `prod`의 승인을 기다린다. 운영 배포는 사용자가 GitHub에서 승인해야 끝난다(Actions 탭에서 그 실행을 열면 뜨는 승인 요청, 또는 알림의 링크). 사용자에게 실행 요약의 빌드 식별자가 dev.anglican.kr에서 확인한 것과 같은지 보고 승인해 달라고 한다. 배포와 검증이 끝나면 워크플로가 정식 태그(`X.Y.Z`)와 Release를 만든다. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. 승인을 기다리는 동안 생기는 일과 실패했을 때 할 일은 `docs/workflow.md` 「릴리스」에 있다.
 
-되돌리기는 실행 단추 워크플로 `rollback.yml`이다(ADR-071 §7). GitHub나 계정에 문제가 생겨 워크플로를 쓸 수 없을 때만 PC에서 서버 저장소의 `deploy.sh dev`, `deploy.sh promote`, `deploy-data.sh promote`, `deploy.sh rollback`, `deploy-data.sh rollback`을 실행한다(비상 경로). `prerelease.sh`는 워크플로가 만들지 못한 pre-release를 만들 때만 쓴다.
+되돌리기는 실행 단추 워크플로 `rollback.yml`이다(ADR-071 §7). GitHub나 계정에 문제가 생겨 워크플로를 쓸 수 없을 때만 PC에서 서버 저장소의 `deploy.sh dev`, `deploy.sh promote`, `deploy-data.sh promote`, `deploy.sh rollback`, `deploy-data.sh rollback`을 실행한다(비상 경로). pre-release를 만드는 잡이 실패하면 그 잡만 다시 실행하고, `prerelease.sh`는 GitHub Actions를 쓸 수 없을 때만 쓴다.
 
-`deploy.sh`는 dev 배포에 dev에 있는 커밋만, 운영 배포에 main과 같은 커밋만 받는다(ADR-051 §4). 앱 빌드에는 데이터가 없으므로, 그 사이트가 데이터 빌드를 내고 있고 그 형식을 이 앱이 읽을 때만 올린다(ADR-061 §4). 앱 빌드에는 데이터 서브모듈이 필요 없다.
+`deploy.sh`는 dev 배포에 dev에 있는 커밋만, 운영 배포에 main과 같은 커밋만 받는다(ADR-051 §4). `promote`는 dev가 가리키는 빌드가 main의 빌드(같은 빌드 커밋의 폴더, ADR-071 §2)일 때만 운영을 바꾸므로 main의 끝이 문서 커밋이어도 된다. 앱 빌드에는 데이터가 없으므로, 그 사이트가 데이터 빌드를 내고 있고 그 형식을 이 앱이 읽을 때만 올린다(ADR-061 §4). 앱 빌드에는 데이터 서브모듈이 필요 없다.

@@ -87,7 +87,7 @@
 - **빌드를 바꾸는 PR을 dev에 머지하면 CI가 dev.anglican.kr에 배포한다**(ADR-071 §1, §2). `deploy-dev.yml`의 `plan` 잡이 서버 저장소의 `deploy.sh build-commit`으로 빌드 커밋을 계산하고 `scripts/deploy_plan.sh`로 이 push가 새 빌드 커밋을 담는지 본다. 담으면 `build` 잡이 빌드하고, 끝에서 dev 끝의 빌드 커밋이 여전히 자기 것인지 본다(`fresh`). 그렇다면 `deploy` 잡이 `deploy.sh dev-ci`로 보낸다. 빌드 폴더는 `bible-X.Y.Z-<빌드 커밋 7자>`다. 정식 태그가 없는 버전이면 `prerelease` 잡이 `scripts/publish_release.sh`로 빌드 식별자(`X.Y.Z.N`, ADR-070 §2)의 태그와 pre-release를 만든다. 노트는 `scripts/release_notes.py`가 릴리스 PR 원장에서 읽고, 없으면 `changelog.py`의 출력이다. 순서는 `docs/workflow.md` 「릴리스」에 있다.
 - **main을 앞당기면 승인을 받은 뒤 CI가 운영에 배포한다**(ADR-071 §3, §4, §5). `deploy-prod.yml`의 `build` 잡이 빌드와 노트를 만들고 정식 태그가 이미 있는지 본다(`released`). `deploy` 잡이 환경 `prod`의 승인을 기다린 뒤 `deploy.sh promote-ci`로 빌드 폴더 이름과 파일 목록을 서버에 보낸다. 서버의 수신 스크립트가 GitHub에서 main을 직접 읽어 폴더의 커밋이 main이거나 main의 조상이고 파일이 목록과 같을 때만 운영 링크를 옮긴다. 그 뒤 `release` 잡이 정식 태그와 Release를 만든다. 태그 메시지의 제목은 원장의 `tag_title`이다.
 - **데이터의 운영 배포와 되돌리기는 실행 단추 워크플로다**(ADR-071 §6, §7). `deploy-data-prod.yml`은 환경 `data-prod`의 승인을 받은 뒤 dev.anglican.kr의 데이터 빌드를 운영에 배포하고(`deploy-data.sh promote-build`, `promote-ci`), `rollback.yml`은 사이트 하나를 바로 전 빌드와 맞바꾼다(`rollback-ci`). 손으로 하는 서버 스크립트는 비상 경로다.
-- **배포 CI는 연결 실패만 새 실행기에서 한 번 더 실행한다**(2026-12-03). 서버 저장소의 배포 스크립트가 서버나 GitHub의 응답을 받지 못해서만 멈추면 종료 코드 75로 끝나고, `deploy-dev.yml`, `deploy-prod.yml`, `deploy-data-prod.yml`의 `retry` 잡이 같은 단계를 새 실행기에서 실행한다. 되돌리기는 다시 실행하지 않는다. 내용이나 버전이 틀린 실패는 다시 실행하지 않는다. 데이터 저장소의 `build.yml`도 같다. 순서는 `docs/workflow.md` "릴리스"에 있다.
+- **배포 CI는 연결 실패만 새 실행기에서 한 번 더 실행한다**(2026-12-03). 서버 저장소의 배포 스크립트가 서버나 GitHub의 응답을 받지 못해서만 멈추면 종료 코드 75로 끝나고, `deploy-dev.yml`, `deploy-prod.yml`, `deploy-data-prod.yml`의 `retry` 잡이 같은 단계를 새 실행기에서 실행한다. 되돌리기는 다시 실행하지 않는다. 내용이나 버전이 틀린 실패는 다시 실행하지 않는다. 데이터 저장소의 `build.yml`도 같다. 순서는 `docs/workflow.md` 「릴리스」에 있다.
 
 ### 배포 사본의 주석과 공백 (ADR-001)
 
@@ -97,7 +97,7 @@
   - CSS는 `stripCss`가 주석을 지우고, 이어진 공백을 한 칸으로 줄이고, `{` `}` `;` `,` 옆의 공백만 지운다. 빈 값을 남기는 공백(`--x: ;`, `var(--x, )`)과 16진 이스케이프 뒤의 공백 하나는 그대로 둔다. 두 토큰 사이에 홀로 있던 주석은 `/**/`로 남긴다.
   - `sw-version.js`, `index.html`, `privacy.html`, `js/types.d.ts`, `js/package.json`은 그대로 넣는다.
 - **검사에 실패하면 파일 이름과 까닭을 적고 빌드가 멈춘다.** JS는 acorn으로 원본과 결과를 읽어 구문 트리가 같은지 본다. 위치, 리터럴의 원문 표기, 속성 이름의 표기(`"12.17"`과 `12.17`), `{a: a}`와 `{a}`, 태그 없는 템플릿의 원문은 견주지 않는다(값은 견준다). 원본이 모듈로도 읽히면 결과도 모듈로 읽혀야 하고, V8도 결과를 읽어야 한다(일반 스크립트는 `vm.Script`, 모듈은 `node --check --input-type=module`). CSS는 공백과 주석을 뺀 토큰이 같은 차례인지, 공백을 지운 자리마다 `{` `}` `;` `,`가 옆에 있었는지 본다.
-- **도구의 버전은 `package.json`에 고정했다**(terser 5.51.4, acorn 8.19.0). 스크립트가 `node_modules`의 버전을 견주어 다르면 멈춘다. dev 빌드와 운영에 배포하기 전에 다시 만드는 빌드가 같은 파일을 만들어야 하기 때문이다(ADR-052 §4). CI의 `deploy-dev.yml`과 `deploy-prod.yml`은 빌드 잡에서 `npm ci --ignore-scripts`로 받는다. 손으로 `deploy.sh`를 실행할 때는 `APP_ROOT`에 받아 둔다(`docs/workflow.md` 「릴리스」).
+- **도구의 버전은 `package.json`에 고정했다**(terser 5.51.4, acorn 8.19.0). 스크립트가 `node_modules`의 버전을 비교해 다르면 멈춘다. dev 빌드와 운영에 배포하기 전에 다시 만드는 빌드가 같은 파일을 만들어야 하기 때문이다(ADR-052 §4). CI의 `deploy-dev.yml`과 `deploy-prod.yml`은 빌드 잡에서 `npm ci --ignore-scripts`로 받는다. 손으로 `deploy.sh`를 실행할 때는 `APP_ROOT`에 받아 둔다(`docs/workflow.md` 「릴리스」).
 - **크기**(2026-12-02, dev `7a835455`, gzip 수준 6). 시작할 때 읽는 JS 38개는 약 418KB에서 154KB로, CSS는 약 65KB에서 26KB로, 서비스 워커가 설치할 때 받는 JS와 CSS(`SHELL_FILES`)는 약 693KB에서 252KB로 준다. 묶음별 표는 원장 `docs/changes/2026-12-02-deploy-strip-comments.md`에 있다.
 - 배포한 파일은 한 줄이라 브라우저 개발자 도구의 서식 보기로 읽는다. 이름은 바뀌지 않는다.
 - `tests/unit/strip_deploy.test.js`가 까다로운 입력(정규식, 템플릿, 세미콜론 자동 삽입, CSS 결합자와 이스케이프)과 이 트리의 모든 배포 JS와 CSS를 CI에서 처리해 본다.
@@ -178,6 +178,7 @@ DATA_CACHE와 AUDIO_CACHE의 이름은 더 이상 올리지 않는다(`"data"`, 
   - GitHub 설정: 환경 다섯(ADR-071 §8의 표)과 환경마다의 시크릿. 환경 `dev`와 `prod`의 태그 규칙을 지우고 브랜치 규칙을 더한다. `prod`와 `data-prod`의 승인자는 관리자이고 관리자 우회를 끈다. `SYNC_DATA_PR_PAT`을 환경 `sync`로 옮긴다.
   - 태그 규칙 `version-tags-admin-only`의 「만들기」 제한을 푼다(사용자 확인, `docs/pending-decisions.md` 1-7).
   - 서버 저장소 PR의 머지와 수신 스크립트의 설치, 그 뒤 `.github/server-commit`을 서버 저장소 main의 커밋으로 바꾼다.
+  - 차례: 수신 스크립트는 서버 PR을 머지하기 전, 이 저장소의 새 워크플로가 돌기 전에 설치한다. 서버 PR은 dev에 운영 배포를 기다리는 빌드가 없을 때 머지한다. 그다음 `.github/server-commit`을 바꾸는 PR을 머지한다. 이 PR은 빌드 커밋이라 dev에 배포된다.
   - 데이터 저장소에 dev 데이터의 되돌리기 실행 단추(`rollback-dev.yml`)를 더한다.
   - 첫 실행: 빌드를 바꾸는 머지의 dev 배포, 문서만 바꾼 머지가 배포하지 않는지, dev 되돌리기 두 번, 클라우드 세션에서 릴리스 한 번, 그리고 보안 리뷰.
   - 실행해 보기 전에는 확인할 수 없는 것: YAML 앵커와 동시 실행 묶음의 식이 Actions에서 받아들여지는지, 묶음 안에서 승인을 기다리는 잡의 동작, 배포 키로 서버 저장소를 커밋으로 받는 것, 다시 실행할 때의 아티팩트, 태그 규칙 아래에서 실행 토큰으로 태그를 만드는 것, `deploy-paths.yml` 자체.

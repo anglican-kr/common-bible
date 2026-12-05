@@ -2,7 +2,7 @@
 
 > **에이전트 작업자에게:** 이 계획은 작업마다 superpowers:subagent-driven-development(권장)나 superpowers:executing-plans로 실행한다. 단계는 체크 상자(`- [ ]`)로 진행을 표시한다.
 
-> **보관 문서다.** 이 계획으로 만든 결정은 ADR-071에 있다. 작업 2-16은 마쳤다. 아직 열린 것은 작업 1의 2-5단계(클라우드 세션 시험), 작업 17(GitHub 설정), 작업 18(데이터 저장소의 dev 되돌리기), 작업 19(첫 실행)이고, 그 상태는 원장 `docs/changes/2026-12-06-deploy-from-merge.md`에 적는다. 구현하면서 계획과 달라진 것(dev의 끝 빌드만 배포하는 규칙, 정식 태그가 이미 있을 때의 판정, 서버 저장소를 읽는 키를 두는 환경)은 ADR-071에 있다. 지금의 규칙은 ADR-071과 각 워크플로의 머리 주석이 기준이다.
+> **보관 문서다.** 이 계획으로 만든 결정은 ADR-071에 있다. 작업 2-15와 작업 16의 1-4단계는 마쳤다(작업 2-9는 서버 저장소의 일이라 단계를 옮기지 않았다). 아직 열린 것은 작업 16의 5단계(push와 PR), 작업 1의 2-5단계(클라우드 세션 시험), 작업 17(GitHub 설정), 작업 18(데이터 저장소의 dev 되돌리기), 작업 19(첫 실행)이고, 그 상태는 원장 `docs/changes/2026-12-06-deploy-from-merge.md`에 적는다. 구현하면서 계획과 달라진 것(dev의 끝 빌드만 배포하는 규칙, 정식 태그가 이미 있을 때의 판정, 서버 저장소를 읽는 키를 두는 환경)은 ADR-071에 있다. 지금의 규칙은 ADR-071과 각 워크플로의 머리 주석이 기준이다.
 
 **목표:** 앱의 dev 배포와 운영 배포, 데이터의 운영 배포, 되돌리기를 개발 PC 없이 GitHub 저장소에서 시작한다.
 
@@ -58,7 +58,7 @@
 
 **파일:** 없음. 시험용 공개 저장소 `anglican-kr/deploy-probe`를 만들고, 끝나면 지운다.
 
-- [ ] **1단계: 사용자에게 시험용 저장소를 만들어도 되는지 묻고 만든다**
+- [x] **1단계: 사용자에게 시험용 저장소를 만들어도 되는지 묻고 만든다**
 
   - 브랜치 `dev`(기본)와 `main`. 둘 다 보호: PR 필수(승인 0명), 필수 검사 `probe`, 관리자에게도 적용.
   - 환경 `probe`: 브랜치 dev만, 승인자는 저장소 관리자, `can_admins_bypass: false`.
@@ -117,7 +117,7 @@
 - 내놓는다: `python scripts/release_notes.py <X.Y.Z> [--changes-dir docs/changes] [--tag-title]`. 머리말의 `branch`가 `release/X.Y.Z`인 원장 가운데 날짜가 가장 늦은 것에서 「릴리스 노트 초안」 절의 본문(다음 `## ` 앞까지, 앞뒤 빈 줄 없이)을 찍는다. `--tag-title`이면 머리말의 `tag_title` 값만 찍는다(없으면 빈 줄). 원장이나 절이 없으면 아무것도 찍지 않고 3으로 끝난다.
 - 내놓는다: `bash scripts/publish_release.sh <태그> <커밋 40자> <pre|final> <노트 파일> [제목]`. `GH_TOKEN`과 `GITHUB_REPOSITORY`를 쓴다. 태그 메시지의 첫 줄은 pre가 `<태그> pre-release`, final이 `<태그> — <제목>`(제목이 없으면 `<태그>`)이고, 빈 줄 뒤에 노트의 첫 문단을 둔다. Release의 이름은 태그와 같다. final은 `make_latest=true`다. 태그가 이미 있을 때: 같은 커밋을 가리키면 Release만 만든다(있으면 아무것도 하지 않는다). 다른 커밋을 가리키면 pre는 아무것도 하지 않고 0으로 끝나고(빌드 도구만 바꾼 배포는 빌드 식별자가 앞 배포와 같다, 설계 §4), final은 1로 멈춘다.
 
-- [ ] **1단계: 실패하는 시험을 쓴다.**
+- [x] **1단계: 실패하는 시험을 쓴다.**
 
   `scripts/test_release_notes.py`(임시 폴더에 원장을 만들어 실행한다):
 
@@ -142,11 +142,11 @@
   | pre의 태그가 다른 커밋에 있으면 넘어간다 | 종료 코드 0, 아무것도 만들지 않음 |
   | 태그와 Release가 다 있으면 아무것도 하지 않는다 | 종료 코드 0, 만들기 호출 없음 |
 
-- [ ] **2단계: 실행해 실패를 본다.**
-- [ ] **3단계: 두 스크립트를 쓴다.** `publish_release.sh`는 `gh api`만 쓴다. 태그가 가리키는 커밋은 annotated 태그를 풀어서(`git/ref/tags/<태그>`, `git/tags/<sha>`) 비교한다.
-- [ ] **4단계: 통과를 본다.** `python -m unittest scripts/test_release_notes.py`, `node --test tests/unit/publish_release.test.js`.
-- [ ] **5단계: 원장 안내를 고친다.** `docs/changes/README.md`에 릴리스 PR 원장의 머리말 `tag_title`(정식 태그 메시지의 제목, 사용자가 고른다)을 적는다.
-- [ ] **6단계: 커밋한다.** `feat: 릴리스 노트와 태그를 만드는 스크립트`.
+- [x] **2단계: 실행해 실패를 본다.**
+- [x] **3단계: 두 스크립트를 쓴다.** `publish_release.sh`는 `gh api`만 쓴다. 태그가 가리키는 커밋은 annotated 태그를 풀어서(`git/ref/tags/<태그>`, `git/tags/<sha>`) 비교한다.
+- [x] **4단계: 통과를 본다.** `python -m unittest scripts/test_release_notes.py`, `node --test tests/unit/publish_release.test.js`.
+- [x] **5단계: 원장 안내를 고친다.** `docs/changes/README.md`에 릴리스 PR 원장의 머리말 `tag_title`(정식 태그 메시지의 제목, 사용자가 고른다)을 적는다.
+- [x] **6단계: 커밋한다.** `feat: 릴리스 노트와 태그를 만드는 스크립트`.
 
 ### Task 11: dev 배포 워크플로
 
@@ -174,7 +174,7 @@
 - 동시 실행 제한(`group: deploy-dev`, `cancel-in-progress: false`)은 워크플로가 아니라 `deploy`와 `retry` 잡에 건다. 까닭: 빌드를 바꾸지 않는 push의 실행이 기다리는 배포를 취소하면 안 된다(설계 §4).
 - `prerelease` 잡이 쓰는 `publish_release.sh`는 그 실행의 커밋에서 `gh api`로 파일 하나만 받는다. 쓰기 토큰이 있는 잡에서 저장소를 통째로 체크아웃해 실행하지 않는다.
 
-- [ ] **1단계: 실패하는 시험을 쓴다.**
+- [x] **1단계: 실패하는 시험을 쓴다.**
 
   `tests/unit/deploy_plan.test.js`(임시 저장소에서 실행한다):
 
@@ -197,10 +197,10 @@
   | 서버 저장소는 고정한 커밋으로만 받는다 | `common-bible-server.git`을 받는 단계마다 `.github/server-commit`을 읽는다 |
   | Release 이벤트로 시작하는 워크플로가 없다 | `release:` 실행 조건이 없다 |
 
-- [ ] **2단계: 실행해 실패를 본다.** `node --test tests/unit/deploy_plan.test.js tests/unit/workflows.test.js`.
-- [ ] **3단계: `deploy_plan.sh`, `.github/server-commit`, 워크플로를 쓴다.** 머리 주석에 무엇이 배포를 시작하는지, 키가 어느 환경에 있는지, 실패했을 때 할 일을 한국어로 적는다.
-- [ ] **4단계: 통과를 본다.** 「액션은 모두 40자 해시로 고정한다」와 「Release 이벤트로 시작하는 워크플로가 없다」는 작업 15까지 실패로 남아도 된다. 그 둘만 건너뛰게 표시하고(`todo`), 작업 15에서 표시를 뗀다.
-- [ ] **5단계: 커밋한다.** `feat: dev에 머지하면 dev.anglican.kr에 배포한다`.
+- [x] **2단계: 실행해 실패를 본다.** `node --test tests/unit/deploy_plan.test.js tests/unit/workflows.test.js`.
+- [x] **3단계: `deploy_plan.sh`, `.github/server-commit`, 워크플로를 쓴다.** 머리 주석에 무엇이 배포를 시작하는지, 키가 어느 환경에 있는지, 실패했을 때 할 일을 한국어로 적는다.
+- [x] **4단계: 통과를 본다.** 「액션은 모두 40자 해시로 고정한다」와 「Release 이벤트로 시작하는 워크플로가 없다」는 작업 15까지 실패로 남아도 된다. 그 둘만 건너뛰게 표시하고(`todo`), 작업 15에서 표시를 뗀다.
+- [x] **5단계: 커밋한다.** `feat: dev에 머지하면 dev.anglican.kr에 배포한다`.
 
 ### Task 12: 운영 배포 워크플로
 
@@ -220,9 +220,9 @@
 - 실행 조건은 `push`의 `branches: [main]`이다. 동시 실행 제한(`group: deploy-prod`)은 `deploy`와 `retry` 잡에 건다.
 - 머리 주석에 승인을 거절하거나 배포가 멈췄을 때 할 일(설계 §5), 되돌린 뒤 이 실행을 다시 실행하지 않는다는 것을 적는다.
 
-- [ ] **1단계: 워크플로를 쓴다.**
-- [ ] **2단계: 작업 11의 시험이 통과하는지 본다.** `node --test tests/unit/workflows.test.js`.
-- [ ] **3단계: 커밋한다.** `feat: main을 앞당기면 승인 뒤 운영에 배포한다`.
+- [x] **1단계: 워크플로를 쓴다.**
+- [x] **2단계: 작업 11의 시험이 통과하는지 본다.** `node --test tests/unit/workflows.test.js`.
+- [x] **3단계: 커밋한다.** `feat: main을 앞당기면 승인 뒤 운영에 배포한다`.
 
 ### Task 13: 데이터 운영 배포 워크플로
 
@@ -241,9 +241,9 @@
 - 실행 조건은 `workflow_dispatch`다. 입력은 없다. 동시 실행 제한은 `group: deploy-data-prod`다.
 - `build` 잡의 첫 단계에서 `github.ref`가 `refs/heads/dev`가 아니면 멈춘다.
 
-- [ ] **1단계: 워크플로를 쓴다.**
-- [ ] **2단계: 작업 11의 시험이 통과하는지 본다.**
-- [ ] **3단계: 커밋한다.** `feat: 데이터를 운영에 배포하는 실행 단추`.
+- [x] **1단계: 워크플로를 쓴다.**
+- [x] **2단계: 작업 11의 시험이 통과하는지 본다.**
+- [x] **3단계: 커밋한다.** `feat: 데이터를 운영에 배포하는 실행 단추`.
 
 ### Task 14: 되돌리기 워크플로
 
@@ -258,9 +258,9 @@
 - 실행 요약에 되돌리기 전과 뒤의 버전, 빌드 식별자를 적는다.
 - 머리 주석에 운영을 되돌린 뒤 그 배포 실행을 다시 실행하지 않는다는 것, 데이터 dev의 되돌리기는 데이터 저장소에 있다는 것을 적는다.
 
-- [ ] **1단계: 워크플로를 쓴다.**
-- [ ] **2단계: 작업 11의 시험이 통과하는지 본다.**
-- [ ] **3단계: 커밋한다.** `feat: 되돌리기 실행 단추`.
+- [x] **1단계: 워크플로를 쓴다.**
+- [x] **2단계: 작업 11의 시험이 통과하는지 본다.**
+- [x] **3단계: 커밋한다.** `feat: 되돌리기 실행 단추`.
 
 ### Task 15: 액션 고정, 경고, 자동 PR의 환경
 
@@ -269,11 +269,11 @@
 - 새로: `.github/workflows/deploy-paths.yml`
 - 수정: `tests/unit/workflows.test.js`(건너뛰기 표시를 뗀다)
 
-- [ ] **1단계: 액션을 해시로 고정한다.** 지금 쓰는 태그(`actions/checkout@v7` 등)가 가리키는 커밋을 `gh api repos/<액션>/git/ref/tags/<태그>`로 읽어(annotated면 한 번 더 풀어) `uses: actions/checkout@<40자> # v7`로 적는다. 새로 쓰는 `actions/upload-artifact`와 `actions/download-artifact`도 같다.
-- [ ] **2단계: `sync-data.yml`의 잡에 `environment: sync`를 더한다.** `SYNC_DATA_PR_PAT`을 환경에서 읽는다는 주석을 고친다.
-- [ ] **3단계: `deploy-paths.yml`을 쓴다.** `pull_request`의 `paths`가 `.github/workflows/**`, `.github/server-commit`, `scripts/strip_deploy.mjs`, `scripts/shell_revisions.mjs`, `scripts/deploy_plan.sh`, `scripts/publish_release.sh`, `scripts/release_notes.py`, `package.json`, `package-lock.json`이다. 잡 `Deploy paths`가 바뀐 파일을 `::warning::`과 실행 요약에 적고 통과로 끝난다. 필수 검사에 넣지 않는다.
-- [ ] **4단계: 건너뛰기 표시를 떼고 통과를 본다.** `npm test`.
-- [ ] **5단계: 커밋한다.** `chore: 액션을 해시로 고정하고 배포 경로를 바꾸는 PR을 표시한다`.
+- [x] **1단계: 액션을 해시로 고정한다.** 지금 쓰는 태그(`actions/checkout@v7` 등)가 가리키는 커밋을 `gh api repos/<액션>/git/ref/tags/<태그>`로 읽어(annotated면 한 번 더 풀어) `uses: actions/checkout@<40자> # v7`로 적는다. 새로 쓰는 `actions/upload-artifact`와 `actions/download-artifact`도 같다.
+- [x] **2단계: `sync-data.yml`의 잡에 `environment: sync`를 더한다.** `SYNC_DATA_PR_PAT`을 환경에서 읽는다는 주석을 고친다.
+- [x] **3단계: `deploy-paths.yml`을 쓴다.** `pull_request`의 `paths`가 `.github/workflows/**`, `.github/server-commit`, `scripts/strip_deploy.mjs`, `scripts/shell_revisions.mjs`, `scripts/deploy_plan.sh`, `scripts/publish_release.sh`, `scripts/release_notes.py`, `package.json`, `package-lock.json`이다. 잡 `Deploy paths`가 바뀐 파일을 `::warning::`과 실행 요약에 적고 통과로 끝난다. 필수 검사에 넣지 않는다.
+- [x] **4단계: 건너뛰기 표시를 떼고 통과를 본다.** `npm test`.
+- [x] **5단계: 커밋한다.** `chore: 액션을 해시로 고정하고 배포 경로를 바꾸는 PR을 표시한다`.
 
 ### Task 16: 결정 기록과 문서
 
@@ -284,10 +284,10 @@
 - 수정: 설계 문서(정한 것을 ADR로 옮기고 가리키는 줄만 남긴다. 이 계획 문서와 함께 `docs/archive/design/`으로 옮긴다)
 - 새로: `docs/changes/`의 원장
 
-- [ ] **1단계: ADR을 쓴다.** `docs/writing.md`의 ADR 규칙을 따른다(요약, 배경, 결정, 검토한 대안. 본문에 날짜와 출처를 적지 않는다). 결정에 넣을 것: 머지가 배포를 시작한다, 빌드 커밋과 폴더 이름(ADR-052 §2 대체), 태그와 Release는 배포 뒤 워크플로가 만들고 서명이 없다(ADR-052 §4, ADR-064 §1 대체), 운영 승인과 승인자, 수신 스크립트의 확인과 두 키가 샐 때의 약점(ADR-064 §2 대체), 되돌리기가 CI 키의 일이 된 것(ADR-064 §4 대체), 환경 다섯과 잡 나누기, 서버 저장소 고정. 검토한 대안: 설계 §3의 1과 3, 모든 머지를 배포하기, main을 마지막으로 배포한 커밋으로 앞당기기.
-- [ ] **2단계: 절차 문서를 고친다.** `docs/workflow.md` 「릴리스」와 `CLAUDE.md` 「데이터 수정과 릴리스」의 순서를 새 방식으로 바꾼다. 릴리스 PR 원장에 `tag_title`을 적는 것, 운영 배포는 GitHub에서 승인해야 끝난다는 것, 손으로 하는 스크립트는 비상 경로라는 것을 넣는다.
-- [ ] **3단계: 문서 검사를 실행한다.** `node --test tests/unit/docs-*.test.js`, 실패가 없다.
-- [ ] **4단계: 원장을 쓰고 커밋한다.** `docs: 머지로 시작하는 배포의 결정과 절차`.
+- [x] **1단계: ADR을 쓴다.** `docs/writing.md`의 ADR 규칙을 따른다(요약, 배경, 결정, 검토한 대안. 본문에 날짜와 출처를 적지 않는다). 결정에 넣을 것: 머지가 배포를 시작한다, 빌드 커밋과 폴더 이름(ADR-052 §2 대체), 태그와 Release는 배포 뒤 워크플로가 만들고 서명이 없다(ADR-052 §4, ADR-064 §1 대체), 운영 승인과 승인자, 수신 스크립트의 확인과 두 키가 샐 때의 약점(ADR-064 §2 대체), 되돌리기가 CI 키의 일이 된 것(ADR-064 §4 대체), 환경 다섯과 잡 나누기, 서버 저장소 고정. 검토한 대안: 설계 §3의 1과 3, 모든 머지를 배포하기, main을 마지막으로 배포한 커밋으로 앞당기기.
+- [x] **2단계: 절차 문서를 고친다.** `docs/workflow.md` 「릴리스」와 `CLAUDE.md` 「데이터 수정과 릴리스」의 순서를 새 방식으로 바꾼다. 릴리스 PR 원장에 `tag_title`을 적는 것, 운영 배포는 GitHub에서 승인해야 끝난다는 것, 손으로 하는 스크립트는 비상 경로라는 것을 넣는다.
+- [x] **3단계: 문서 검사를 실행한다.** `node --test tests/unit/docs-*.test.js`, 실패가 없다.
+- [x] **4단계: 원장을 쓰고 커밋한다.** `docs: 머지로 시작하는 배포의 결정과 절차`.
 - [ ] **5단계: `npm test`와 `npm run typecheck`를 실행한 뒤, 사용자에게 묻고 push해 PR을 연다.**
 
 ---
