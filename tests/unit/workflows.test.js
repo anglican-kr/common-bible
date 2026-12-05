@@ -145,27 +145,33 @@ const secretRef = (name) => new RegExp(`secrets\\s*(?:\\.\\s*${name}\\b|\\[\\s*[
 const isKeyJob = (job) =>
   Object.keys(KEY_ENV).some((key) => job.lines.some((l) => secretRef(key).test(l))) || Object.values(KEY_ENV).includes(environmentOf(job));
 
+/** A job that installs Node (`actions/setup-node`): it is there to run JS, even when only a server script calls `node`
+ * (deploy-data-prod.yml's build job runs the app's data tests through `deploy-data.sh promote-build`). */
+const setsUpNode = (job) => job.lines.some((l) => /^\s*(?:- )?uses:\s*["']?actions\/setup-node@/.test(l));
+
 /** The words of npm-family commands a job's `run:` text names (npm, node, npx). */
 const npmWords = (job) =>
   ["npm", "node", "npx"].filter((word) => runs(job.lines).some((r) => new RegExp(`(^|[^\\w./-])${word}\\s`, "m").test(r)));
 
-// The app checkout (`common-bible/`, `$APP_ROOT`) named as something to run. Cheap textual checks: an interpreter or a
-// command position naming a path in it, a step working in it, a local action. `common-bible-server/` is the pinned
-// server repo and is allowed.
-const APP_PATH = String.raw`["']?(?:\$\{?(?:GITHUB_WORKSPACE|APP_ROOT)\}?["']?\/|\.\/)?common-bible\/|["']?\$\{?APP_ROOT\}?["']?\/`;
-const APP_VIA_INTERPRETER = new RegExp(String.raw`(?:^|[\s;&|(\x60])(?:bash|sh|zsh|dash|python3?|node|perl|ruby|source|exec|\.)\s+(?:-\S+\s+)*(?:${APP_PATH})`, "m");
-const APP_AT_COMMAND = new RegExp(String.raw`(?:^|[;&|]\s*)\s*(?:${APP_PATH})`, "m");
+// The app checkout (`common-bible/`, `$APP_ROOT`) and the data checkout (`data-repo/`, `$DATA_ROOT`, deploy-data-prod.yml)
+// named as something to run. Cheap textual checks: an interpreter or a command position naming a path in one, a step
+// working in one, a local action. `common-bible-server/` is the pinned server repo and is allowed.
+const CHECKOUT_DIRS = String.raw`(?:common-bible|data-repo)`;
+const CHECKOUT_PATH = String.raw`["']?(?:\$\{?(?:GITHUB_WORKSPACE|APP_ROOT)\}?["']?\/|\.\/)?${CHECKOUT_DIRS}\/|["']?\$\{?(?:APP_ROOT|DATA_ROOT)\}?["']?\/`;
+const CHECKOUT_VIA_INTERPRETER = new RegExp(String.raw`(?:^|[\s;&|(\x60])(?:bash|sh|zsh|dash|python3?|node|perl|ruby|source|exec|\.)\s+(?:-\S+\s+)*(?:${CHECKOUT_PATH})`, "m");
+const CHECKOUT_AT_COMMAND = new RegExp(String.raw`(?:^|[;&|]\s*)\s*(?:${CHECKOUT_PATH})`, "m");
+const CHECKOUT_WORKDIR = new RegExp(String.raw`^\s*working-directory:\s*["']?(?:\$\{\{\s*github\.workspace\s*\}\}\/)?${CHECKOUT_DIRS}\/?["']?\s*$`);
 
-/** Where a job runs files of the app checkout: one line per `run:`, `uses: ./…` or `working-directory:` that does. */
-function appCodeUses(job) {
+/** Where a job runs files of the app or data checkout: one line per `run:`, `uses: ./…` or `working-directory:` that does. */
+function checkoutCodeUses(job) {
   const out = [];
   for (const r of runs(job.lines)) {
-    const hit = (l) => APP_VIA_INTERPRETER.test(l) || APP_AT_COMMAND.test(l);
+    const hit = (l) => CHECKOUT_VIA_INTERPRETER.test(l) || CHECKOUT_AT_COMMAND.test(l);
     if (hit(r)) out.push(r.split("\n").find(hit)?.trim());
   }
   for (const l of job.lines) {
     if (/^\s*(?:- )?uses:\s*["']?\.\//.test(l)) out.push(l.trim());
-    if (/^\s*working-directory:\s*["']?(?:\$\{\{\s*github\.workspace\s*\}\}\/)?common-bible\/?["']?\s*$/.test(l)) out.push(l.trim());
+    if (CHECKOUT_WORKDIR.test(l)) out.push(l.trim());
   }
   return out;
 }
@@ -198,6 +204,31 @@ test("앵커로 다시 쓴 잡은 앵커의 단계와 환경으로 읽는다", (
   assert.equal(environmentOf(byName.retry), "dev");
   assert.deepEqual(runs(byName.retry.lines), runs(byName.deploy.lines));
   assert.ok(runs(byName.retry.lines).some((r) => r.includes("deploy.sh dev-ci")), "retry의 단계가 펼쳐지지 않았다");
+});
+
+test("앱과 데이터 checkout의 파일을 실행하는 곳을 찾고, 서버 저장소와 git 읽기는 넘긴다", () => {
+  const job = (...body) => ({ lines: ["  x:", "    steps:", ...body.map((l) => `      ${l}`)] });
+  const runIn = (r) => job(`- run: ${r}`);
+  const hits = [
+    "bash common-bible/scripts/x.sh",
+    'python3 "$APP_ROOT/scripts/x.py"',
+    "python3 -I data-repo/scripts/build_sitemap.py",
+    'bash "$DATA_ROOT/scripts/x.sh"',
+    "./data-repo/scripts/x.sh",
+    "true && data-repo/run.sh",
+    'source "${DATA_ROOT}/env.sh"',
+  ];
+  for (const r of hits) assert.equal(checkoutCodeUses(runIn(r)).length, 1, r);
+  assert.equal(checkoutCodeUses(job("- run: make", "  working-directory: data-repo")).length, 1);
+  assert.equal(checkoutCodeUses(job("- run: make", "  working-directory: ${{ github.workspace }}/common-bible")).length, 1);
+  const passes = [
+    "bash common-bible-server/scripts/deploy-data.sh promote-ci",
+    "git -C data-repo checkout -q --detach x",
+    'git -C common-bible fetch -q origin main',
+    'cat common-bible/.github/server-commit',
+    'git clone -q --no-checkout git@github-data:anglican-kr/common-bible-data.git data-repo',
+  ];
+  for (const r of passes) assert.deepEqual(checkoutCodeUses(runIn(r)), [], r);
 });
 
 // ── 규칙 ──
@@ -261,6 +292,7 @@ test("배포 키는 정해진 환경의 잡에서만 쓴다", () => {
   assert.deepEqual(bad, []);
   assert.ok(seen.has("DEV_DEPLOY_SSH_KEY"), "DEV_DEPLOY_SSH_KEY를 쓰는 잡을 찾지 못했다");
   assert.ok(seen.has("PROD_DEPLOY_SSH_KEY"), "PROD_DEPLOY_SSH_KEY를 쓰는 잡을 찾지 못했다");
+  assert.ok(seen.has("DATA_PROD_DEPLOY_SSH_KEY"), "DATA_PROD_DEPLOY_SSH_KEY를 쓰는 잡을 찾지 못했다");
 });
 
 test("배포 키를 쓰는 잡은 npm과 node를 실행하지 않는다", async (t) => {
@@ -268,18 +300,21 @@ test("배포 키를 쓰는 잡은 npm과 node를 실행하지 않는다", async 
     const bad = [];
     for (const job of jobs(lines).filter(isKeyJob)) {
       for (const word of npmWords(job)) bad.push(`${job.name}: ${word}`);
+      if (setsUpNode(job)) bad.push(`${job.name}: actions/setup-node`);
     }
     assert.deepEqual(bad, []);
   });
 });
 
-test("쓰기 권한이 있는 잡은 npm이나 앱 코드를 실행한 잡의 출력에서 정한 이름만 읽는다", async (t) => {
-  // A tool run by npm, or a script of the app checkout, can tamper with the runner and so with that job's outputs. A job
+test("쓰기 권한이 있는 잡은 npm이나 앱과 데이터 코드를 실행한 잡의 출력에서 정한 이름만 읽는다", async (t) => {
+  // A tool run by npm, or a script of the app or data checkout, can tamper with the runner and so with that job's outputs. A job
   // with a write token must not take a tag name or a commit from there: only flags that can merely suppress its work.
   const ALLOWED = new Set(["released"]);
   await perFile(t, (f, lines) => {
     const all = jobs(lines);
-    const untrusted = new Set(all.filter((job) => npmWords(job).length || appCodeUses(job).length).map((job) => job.name));
+    const untrusted = new Set(
+      all.filter((job) => npmWords(job).length || setsUpNode(job) || checkoutCodeUses(job).length).map((job) => job.name),
+    );
     const bad = [];
     for (const job of all.filter((j) => contentsPermission(lines, j) === "write")) {
       for (const l of job.lines) {
@@ -293,12 +328,12 @@ test("쓰기 권한이 있는 잡은 npm이나 앱 코드를 실행한 잡의 �
   });
 });
 
-test("배포 키를 쓰는 잡은 앱 checkout의 파일을 실행하지 않는다", async (t) => {
-  // The app checkout is read as git data only (appCodeUses).
+test("배포 키를 쓰는 잡은 앱과 데이터 checkout의 파일을 실행하지 않는다", async (t) => {
+  // The app and data checkouts are read as git data and files only (checkoutCodeUses).
   await perFile(t, (f, lines) => {
     const bad = [];
     for (const job of jobs(lines).filter(isKeyJob)) {
-      for (const use of appCodeUses(job)) bad.push(`${job.name}: ${use}`);
+      for (const use of checkoutCodeUses(job)) bad.push(`${job.name}: ${use}`);
     }
     assert.deepEqual(bad, []);
   });
