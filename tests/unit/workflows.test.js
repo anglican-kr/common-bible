@@ -372,18 +372,39 @@ test("dev 배포 잡은 빌드가 늦지 않았을 때만 실행한다", () => {
 
 test("배포 키를 쓰는 잡은 배포할 때만 같은 동시 실행 묶음에 들어간다", async (t) => {
   // GitHub keeps one pending job per group and cancels the older one, so a job that will not deploy must never hold the
-  // shared name: the group is `${{ <needs condition> && '<name>' || <a name unique to the run> }}`.
-  const shared = /^\$\{\{\s*(.*\bneeds\.[^|]*?)\s*&&\s*'([\w-]+)'\s*\|\|\s*(.*\bgithub\.run_id\b.*?)\s*\}\}$/;
+  // shared name: the group is `${{ <needs condition> && '<name>' || <a name unique to the run> }}`. A job chosen by a
+  // dispatch input (rollback.yml) may use `inputs.` instead of `needs.`, and then the condition must be the job's `if:`.
+  const shared = /^\$\{\{\s*(.*\b(?:needs|inputs)\.[^|]*?)\s*&&\s*'([\w-]+)'\s*\|\|\s*(.*\bgithub\.run_id\b.*?)\s*\}\}$/;
   await perFile(t, (f, lines) => {
     const bad = [];
     const keyJobs = jobs(lines).filter(isKeyJob);
     if (keyJobs.length && lines.some((l) => /^concurrency:/.test(l))) bad.push("워크플로 전체에 동시 실행 묶음이 있다");
     for (const job of keyJobs) {
       const group = jobValue(job, "concurrency", "group");
-      if (!group || !shared.test(group)) bad.push(`${job.name}: ${group}`);
+      const m = group?.match(shared);
+      if (!m) bad.push(`${job.name}: ${group}`);
+      else if (!/\bneeds\./.test(m[1]) && m[1] !== (jobValue(job, "if") ?? "").replace(/^\$\{\{\s*|\s*\}\}$/g, "")) {
+        bad.push(`${job.name}: 묶음의 조건(${m[1]})이 잡의 if와 다르다`);
+      }
     }
     assert.deepEqual(bad, []);
   });
+});
+
+test("되돌리기는 대상마다 잡 하나이고, 연결 실패에도 다시 실행하지 않는다", () => {
+  // A rollback is a swap: a second run swaps back. So no job runs after another (a retry job needs the first one's
+  // outputs), and nothing sets the ssh tries (the server script tries once in rollback-ci whatever it says).
+  const lines = read("rollback.yml");
+  const all = jobs(lines);
+  assert.deepEqual(all.map((j) => j.name).sort(), ["app-dev", "app-prod", "data-prod"]);
+  const bad = [];
+  for (const job of all) {
+    if (jobValue(job, "if") !== `inputs.target == '${job.name}'`) bad.push(`${job.name}: if가 inputs.target == '${job.name}'이 아니다`);
+    if (job.lines.some((l) => /^ {4}needs:/.test(l))) bad.push(`${job.name}: 다른 잡을 기다린다`);
+  }
+  const code = lines.filter((l) => !/^\s*#/.test(l));
+  for (const word of ["CI_SSH_ATTEMPTS", "unreachable"]) if (code.some((l) => l.includes(word))) bad.push(`${word}를 쓴다`);
+  assert.deepEqual(bad, []);
 });
 
 test("Release 이벤트로 시작하는 워크플로가 없다", () => {
