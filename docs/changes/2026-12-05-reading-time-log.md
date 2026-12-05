@@ -1,4 +1,5 @@
 ---
+pr: 826
 date: 2026-12-05
 branch: feat/reading-time
 title: "feat: 장을 셀 때 센 시각과 걸린 시간 기록"
