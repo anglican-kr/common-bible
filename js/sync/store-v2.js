@@ -740,8 +740,9 @@ function _mergeCounts(a, b) {
   return out;
 }
 
-// Stopped reads: the later round wins, at the same round the one with more verses seen. A record whose round the merged
-// counts already finished (the chapter's total is above r) is dropped, as a read that ended on another device ends it.
+// Stopped reads: the later round wins, at the same round the one with more verses seen, at the same verses the one with
+// more time spent (d). A record whose round the merged counts already finished (the chapter's total is above r) is
+// dropped, as a read that ended on another device ends it.
 /** @param {unknown} a @param {unknown} b @param {Record<string, Record<string, number[]>>} counts @returns {Record<string, Record<string, ReadingPartial>>} */
 function _mergePartial(a, b, counts) {
   /** @type {Record<string, Record<string, ReadingPartial>>} */
@@ -759,10 +760,14 @@ function _mergePartial(a, b, counts) {
       for (const c of chapters) {
         const p = _own(c, key);
         if (!_isPartial(p)) continue;
-        // `>=` on n: chapters run local first, then Drive's, so at an equal round and equal n Drive's record wins even if
-        // its v differs. The same pick on both devices lets them settle instead of uploading back and forth (설계 §3).
+        // Chapters run local first, then Drive's, so at an equal round and equal n Drive's record wins even if its v
+        // differs. The same pick on both devices lets them settle instead of uploading back and forth (설계 §3).
         // The time spent (d) follows the record that stays; a value that is not a count is left out (ADR-069 §6).
-        if (!best || p.r > best.r || (p.r === best.r && p.n >= best.n)) {
+        // 회차와 절 수가 같고 두 쪽 모두 걸린 시간이 있으면 시간이 큰 쪽이 남는다. 더 읽지 않고 머문 시간은 d만 늘리므로,
+        // 드라이브의 것이 늘 이기면 그 시간이 다음 동기화에서 사라진다. 한쪽에 d가 없으면(2.3.12까지의 버전은 d를 빼고 쓴다)
+        // 전처럼 드라이브의 것이 이긴다: 시간이 있는 쪽을 남기면 그 버전과 서로 끝없이 다시 올린다.
+        const shorter = best && p.r === best.r && p.n === best.n && _isCount(p.d) && _isCount(best.d) && p.d < best.d;
+        if (!best || p.r > best.r || (p.r === best.r && p.n >= best.n && !shorter)) {
           best = _isCount(p.d) ? { r: p.r, n: p.n, v: p.v, d: p.d } : { r: p.r, n: p.n, v: p.v };
         }
       }

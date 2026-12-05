@@ -247,6 +247,7 @@ test("밀리초를 온전한 초로 내리고, 음수와 숫자가 아닌 값은
 
 test("들은 구간: 겹친 구간을 한 번만 세어 들은 길이를 초로 낸다", () => {
   assert.equal(heardSeconds({ d: 300, r: [[0, 100.4], [50, 120], [200, 290.2]] }), 210);
+  assert.equal(heardSeconds({ d: 300, r: [[0, 99.6]] }), 100);   // 반올림한다
   assert.equal(heardSeconds({ d: 300, r: [] }), 0);
   assert.equal(heardSeconds(undefined), 0);
   assert.equal(heardSeconds({ d: 300, r: "x" }), 0);
