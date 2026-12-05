@@ -7,7 +7,7 @@ name: Deploy prod
 # Re-run 한다.
 #
 # **무엇을 받는가.** `released`는 정식 Release를 만들 때와 pre-release를 정식으로 바꿀 때
-# 온다. 뒤의 경우 태그가 `X.Y.Z-<앱 커밋>`이라 첫 단계에서 멈춘다. 초안(draft)은 공개할 때까지
+# 온다. 뒤의 경우 태그가 `X.Y.Z.N`(ADR-070 §2)이라 첫 단계에서 멈춘다. 초안(draft)은 공개할 때까지
 # 오지 않는다. 버전 태그(`*.*.*`)는 저장소 규칙 `version-tags-admin-only`로 관리자만 만들고
 # 옮기고 지운다(ADR-064 §2). 포크의 PR은 이 워크플로를 실행하지 못한다.
 #
@@ -18,7 +18,7 @@ name: Deploy prod
 # 운영에 배포할 수 없다.
 #
 # 자격증명은 **환경 `prod`** 에 둔다. 환경의 배포 규칙은 태그(`*.*.*`)만 받는다. pre-release
-# 태그(`X.Y.Z-<앱 커밋>`)도 이 패턴에 맞으므로, 정식 태그인지는 첫 단계가 본다.
+# 태그(`X.Y.Z.N`)도 이 패턴에 맞으므로, 정식 태그인지는 첫 단계가 본다.
 #   - PROD_DEPLOY_SSH_KEY: seoul의 deploy-ci 계정에 둔 운영용 키. 서버의 authorized_keys가
 #     `bible-prod-promote`만 실행하게 묶는다. dev 키(환경 `dev`)와 다른 키다.
 #   - SERVER_DEPLOY_KEY: 비공개 서버 저장소(common-bible-server)의 읽기 전용 배포 키.
@@ -78,7 +78,7 @@ jobs:
         with:
           ref: refs/tags/${{ github.event.release.tag_name }}
           path: common-bible
-          # 앱 커밋을 찾으려면 전체 기록이, main인지 보려면 origin/main과 태그가 필요하다.
+          # 앱 커밋과 빌드 번호를 계산하려면 전체 기록이, main인지 보려면 origin/main과 태그가 필요하다.
           # 공개 저장소라 받기에 토큰이 필요 없다.
           fetch-depth: 0
           persist-credentials: false

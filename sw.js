@@ -1,8 +1,8 @@
 // SHELL_CACHE name is derived from /sw-version.js (release.py rewrites it
 // per release). Bumping APP_VERSION changes this importScripts target's
 // byte-diff, which is how the SW update algorithm detects new releases. In a
-// deploy build APP_VERSION is the build id "X.Y.Z-<app commit>" (ADR-052 §1),
-// so the shell cache is "shell-X.Y.Z-<app commit>" there.
+// deploy build APP_VERSION is the build id "X.Y.Z.N" (ADR-070 §1), so the
+// shell cache is "shell-X.Y.Z.N" there.
 // DATA_CACHE / AUDIO_CACHE / FONT_CACHE / MANIFEST_CACHE names are fixed:
 // content-hash manifests (bible-manifest-v2.json, audio-manifest-v2.json) drive
 // per-entry invalidation through js/manifest-sync.js — see ADR-021.
@@ -326,11 +326,20 @@ self.addEventListener("install", (event) => {
 });
 
 // ── BEGIN VERSION_REPLY ──
-// The GET_VERSION answer: the version and app commit of the version.json this SW installed. The update toast links
-// the build's release notes from them (app.js, ADR-063 §1). A build without app_commit (the repo's file) answers "".
-/** @param {{ version?: string, app_commit?: string } | null} data */
+// The GET_VERSION answer: the version, app commit and build number of the version.json this SW installed. The update
+// toast shows "X.Y.Z.N" and links the build's release notes from them (app.js, ADR-070 §4); pages made before ADR-070
+// read the app commit (ADR-063 §1). A build without app_commit (the repo's file) answers ""; one without a build number
+// (the repo's file, a build made before ADR-070) answers 0.
+/** @param {{ version?: string, app_commit?: string, build?: unknown } | null} data */
 function versionReply(data) {
-  return { version: (data && data.version) || "", app: (data && data.app_commit) || "" };
+  const build = data && data.build;
+  return {
+    version: (data && data.version) || "",
+    app: (data && data.app_commit) || "",
+    // A positive integer, the same rule as `buildNumber` (js/app/data-fetch.js) and `isBuildNumber` (js/app/helpers.js),
+    // which the worker cannot import: keep the three in step.
+    build: typeof build === "number" && Number.isInteger(build) && build > 0 ? build : 0,
+  };
 }
 // ── END VERSION_REPLY ──
 

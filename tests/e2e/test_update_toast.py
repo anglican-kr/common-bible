@@ -107,7 +107,7 @@ navigator.serviceWorker.register = async function() {
         postMessage: function(msg, transfer) {
             window.__swMessages.push({ type: msg && msg.type });
             if (msg && msg.type === 'GET_VERSION' && transfer && transfer[0]) {
-                transfer[0].postMessage({ version: window.__stubVersion, app: window.__stubApp });
+                transfer[0].postMessage({ version: window.__stubVersion, app: window.__stubApp, build: window.__stubBuild });
                 return;
             }
             if (msg && msg.type === 'SKIP_WAITING') {
@@ -136,17 +136,34 @@ def _make_page_with_responding_sw(browser, version):
 
 
 def test_update_release_link_opens_the_dev_build_prerelease(browser):
-    """dev 호스트(이 시험의 localhost)에서 waiting SW가 앱 커밋도 알려 주면, 링크는 그 빌드의 pre-release 노트다(ADR-063 §1)."""
+    """waiting SW가 빌드 번호도 알려 주면 토스트는 네 자리 버전을 보이고, dev 호스트(이 시험의 localhost)에서 링크는 그 빌드의
+    pre-release 노트다(ADR-063 §1, ADR-070 §4)."""
     ctx = browser.new_context(service_workers="block")
-    ctx.add_init_script(AUTO_OFF + "window.__stubVersion = '2.3.6'; window.__stubApp = '9874180';")
+    ctx.add_init_script(AUTO_OFF + "window.__stubVersion = '2.3.13'; window.__stubApp = '9874180'; window.__stubBuild = 2;")
     ctx.add_init_script(_SW_WAITING_STUB_RESPONDING)
     page = ctx.new_page()
     page.goto(BASE)
     try:
         page.wait_for_selector("#sw-update-release-link", timeout=5_000)
-        assert page.text_content("#sw-update-release-link") == "2.3.6"
+        assert page.text_content("#sw-update-release-link") == "2.3.13.2"
         assert page.get_attribute("#sw-update-release-link", "href") == \
-            "https://github.com/anglican-kr/common-bible/releases/tag/2.3.6-9874180"
+            "https://github.com/anglican-kr/common-bible/releases/tag/2.3.13.2"
+    finally:
+        ctx.close()
+
+
+def test_update_toast_without_a_build_number_shows_the_version_and_its_release(browser):
+    """빌드 번호를 모르는 새 판(ADR-070 전에 만든 빌드)은 세 자리 버전을 보이고 그 버전의 Release로 링크한다(ADR-070 §4)."""
+    ctx = browser.new_context(service_workers="block")
+    ctx.add_init_script(AUTO_OFF + "window.__stubVersion = '2.3.13'; window.__stubApp = '9874180';")
+    ctx.add_init_script(_SW_WAITING_STUB_RESPONDING)
+    page = ctx.new_page()
+    page.goto(BASE)
+    try:
+        page.wait_for_selector("#sw-update-release-link", timeout=5_000)
+        assert page.text_content("#sw-update-release-link") == "2.3.13"
+        assert page.get_attribute("#sw-update-release-link", "href") == \
+            "https://github.com/anglican-kr/common-bible/releases/tag/2.3.13"
     finally:
         ctx.close()
 
