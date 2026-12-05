@@ -1,4 +1,5 @@
 ---
+pr: 828
 date: 2026-12-05
 branch: feat/build-numbers
 title: "feat: 빌드를 해시 대신 번호로 적기"
