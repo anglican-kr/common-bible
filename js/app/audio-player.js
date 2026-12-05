@@ -371,7 +371,9 @@ function showAudioPlayer(bookId, chapter) {
     // `played` is cumulative, so listening to the end again in this visit still counts; only a cleared entry stops this
     // audio's recording (`_heardDone`).
     if (!_flushHeard()) return;
-    if (!window.readingProgress?.chapterHeard(bookId, chapter)) return;
+    // 읽은 때의 기록에는 들은 구간의 길이를 걸린 시간으로 적는다(ADR-069 §2). 화면을 잠그고 들은 시간은 앱이 재지 못한다
+    const heardSec = window.readingProgress?.heardSeconds(loadAudioHeard()[`${bookId}-${chapter}`]) ?? 0;
+    if (!window.readingProgress?.chapterHeard(bookId, chapter, heardSec)) return;
     _heardDone = true;
     const heard = loadAudioHeard();
     delete heard[`${bookId}-${chapter}`];

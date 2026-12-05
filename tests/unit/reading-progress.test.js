@@ -27,12 +27,12 @@ vm.createContext(ctx);
 vm.runInContext(
   `${extractBlock("READING_CALC", SOURCE)}
    this.fns = { chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace, readingHref, bookListHref,
-     addChapterRead, setPartial };`,
+     addChapterRead, setPartial, partialSeconds, addReadLog, placeRecord };`,
   ctx,
   { filename: "reading-progress.js" },
 );
 const { chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead,
-  setPartial } = ctx.fns;
+  setPartial, partialSeconds, addReadLog, placeRecord } = ctx.fns;
 
 // The tracker's pure timing rules (설계 reading-progress §5) run in their own sandbox: the block takes measurements
 // only, no DOM.
@@ -40,21 +40,21 @@ const timingCtx = { Math, Number, Array, Infinity };
 vm.createContext(timingCtx);
 vm.runInContext(
   `${extractBlock("READING_TIMING", SOURCE)}
-   this.fns = { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, seenNeeds, visitPrefix, tickTime, SEEN_MS };`,
+   this.fns = { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, seenNeeds, visitPrefix, tickTime, wholeSeconds, SEEN_MS };`,
   timingCtx,
   { filename: "reading-progress.js" },
 );
-const { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, seenNeeds, visitPrefix, tickTime, SEEN_MS } = timingCtx.fns;
+const { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, seenNeeds, visitPrefix, tickTime, wholeSeconds, SEEN_MS } = timingCtx.fns;
 
 const heardCtx = { Math, Number, Array, Object, Infinity };
 vm.createContext(heardCtx);
 vm.runInContext(
   `${extractBlock("AUDIO_HEARD", SOURCE)}
-   this.fns = { unionRanges, recordHeard, heardEnough };`,
+   this.fns = { unionRanges, recordHeard, heardEnough, heardSeconds };`,
   heardCtx,
   { filename: "reading-progress.js" },
 );
-const { unionRanges, recordHeard, heardEnough } = heardCtx.fns;
+const { unionRanges, recordHeard, heardEnough, heardSeconds } = heardCtx.fns;
 
 // vm values carry the sandbox realm's prototypes; normalize before deepStrictEqual.
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -179,6 +179,77 @@ test("멈춘 기록의 r은 기록할 때의 장의 횟수다", () => {
   assert.deepEqual(plain(r.partial), { gen: { 2: { r: 2, n: 5, v: 12 } } });
   setPartial(r, "gen", 1, 1, 1);
   assert.equal(r.partial.gen[1].r, 0);
+});
+
+// ── 읽은 때와 걸린 시간(ADR-069 §2) ──
+
+test("멈춘 기록에 걸린 시간을 함께 적고, 시간을 주지 않거나 어긋난 값이면 적지 않는다", () => {
+  const r = {};
+  setPartial(r, "gen", 2, 5, 12, 40);
+  assert.deepEqual(plain(r.partial.gen[2]), { r: 0, n: 5, v: 12, d: 40 });
+  setPartial(r, "gen", 2, 6, 13);
+  assert.deepEqual(plain(r.partial.gen[2]), { r: 0, n: 6, v: 13 });
+  for (const bad of [-1, 1.5, NaN, "40", null]) {
+    setPartial(r, "gen", 3, 1, 1, bad);
+    assert.deepEqual(plain(r.partial.gen[3]), { r: 0, n: 1, v: 1 }, String(bad));
+  }
+});
+
+test("멈춘 기록의 걸린 시간은 이번 회차의 기록에서만 읽고, 없거나 어긋나면 0이다", () => {
+  assert.equal(partialSeconds({ partial: { gen: { 2: { r: 0, n: 5, v: 12, d: 40 } } } }, "gen", 2), 40);
+  assert.equal(partialSeconds({ partial: { gen: { 2: { r: 0, n: 5, v: 12 } } } }, "gen", 2), 0);
+  assert.equal(partialSeconds({ partial: { gen: { 2: { r: 0, n: 5, v: 12, d: -3 } } } }, "gen", 2), 0);
+  assert.equal(partialSeconds({ partial: { gen: { 2: { r: 0, n: 5, v: 12, d: "40" } } } }, "gen", 2), 0);
+  // 그 장을 이미 한 번 센 뒤의 옛 기록(r이 장의 횟수와 다르다)
+  assert.equal(partialSeconds({ counts: { A: { gen: [0, 1] } }, partial: { gen: { 2: { r: 0, n: 5, v: 12, d: 40 } } } }, "gen", 2), 0);
+  assert.equal(partialSeconds({}, "gen", 2), 0);
+});
+
+test("장을 셀 때 센 시각과 걸린 시간을 한 건 남기고, 오디오로 센 건은 끝에 1을 단다", () => {
+  const r = {};
+  addReadLog(r, "gen", 3, 1796461200, 312, false);
+  addReadLog(r, "gen", 4, 1796461500, 95, true);
+  assert.deepEqual(plain(r.log), [[1796461200, "gen", 3, 312], [1796461500, "gen", 4, 95, 1]]);
+  assert.equal(Object.hasOwn(r, "log"), true);
+});
+
+test("읽은 때의 기록: 어긋난 걸린 시간은 0으로 적고, 어긋난 시각이면 건을 남기지 않으며, 배열이 아닌 log는 새로 만든다", () => {
+  const r = { log: "x" };
+  addReadLog(r, "gen", 1, 100, NaN, false);
+  addReadLog(r, "gen", 1, 101, -5, false);
+  addReadLog(r, "gen", 1, 102, 7.6, false);
+  assert.deepEqual(plain(r.log), [[100, "gen", 1, 0], [101, "gen", 1, 0], [102, "gen", 1, 8]]);
+  for (const bad of [NaN, -1, 1.5, "100", undefined]) addReadLog(r, "gen", 1, bad, 10, false);
+  assert.equal(r.log.length, 3);
+});
+
+test("읽던 위치를 정하는 기록만 남긴 사본은 시각과 걸린 시간이 바뀌어도 같다", () => {
+  const a = { counts: { A: { gen: [1] } }, partial: { gen: { 2: { r: 0, n: 5, v: 12, d: 40 } } }, log: [[100, "gen", 1, 60]], cheered: 1 };
+  const b = { counts: { A: { gen: [1] } }, partial: { gen: { 2: { r: 0, n: 5, v: 12, d: 95 } } }, log: [[100, "gen", 1, 60], [200, "exo", 1, 5]] };
+  assert.deepEqual(plain(placeRecord(a)), { counts: { A: { gen: [1] } }, partial: { gen: { 2: { r: 0, n: 5, v: 12 } } } });
+  assert.deepEqual(plain(placeRecord(a)), plain(placeRecord(b)));
+  // 멈춘 절이 달라지면 다르다
+  const c = { ...a, partial: { gen: { 2: { r: 0, n: 6, v: 13, d: 40 } } } };
+  assert.notDeepEqual(plain(placeRecord(a)), plain(placeRecord(c)));
+  // 원본을 바꾸지 않고, 어긋난 기록에서도 던지지 않는다
+  assert.equal(a.partial.gen[2].d, 40);
+  assert.deepEqual(plain(placeRecord({ partial: "x", counts: 3 })), {});
+  assert.deepEqual(plain(placeRecord({ partial: { gen: "x", exo: { 1: null, 2: { r: 0, n: 1, v: 1, d: 3 } } } })),
+    { partial: { exo: { 2: { r: 0, n: 1, v: 1 } } } });
+});
+
+test("밀리초를 온전한 초로 내리고, 음수와 숫자가 아닌 값은 0이다", () => {
+  assert.equal(wholeSeconds(12999), 12);
+  assert.equal(wholeSeconds(999), 0);
+  assert.equal(wholeSeconds(-5000), 0);
+  assert.equal(wholeSeconds(NaN), 0);
+});
+
+test("들은 구간: 겹친 구간을 한 번만 세어 들은 길이를 초로 낸다", () => {
+  assert.equal(heardSeconds({ d: 300, r: [[0, 100.4], [50, 120], [200, 290.2]] }), 210);
+  assert.equal(heardSeconds({ d: 300, r: [] }), 0);
+  assert.equal(heardSeconds(undefined), 0);
+  assert.equal(heardSeconds({ d: 300, r: "x" }), 0);
 });
 
 // ── 장 읽기 재기(설계 §5) ──

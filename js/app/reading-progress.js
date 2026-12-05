@@ -8,6 +8,7 @@
 // read-through congratulation (bookmark-modals.js, which does not import this module back); the rest it uses is on
 // window.
 // 읽기 기록은 동기화 문서의 `reading` 칸이다. 장마다 읽은 횟수는 기기별 배열로 두고 장 화면의 합이 장의 횟수다.
+// 장을 셀 때마다 센 시각(UTC 초)과 걸린 시간(초)을 `log`에 한 건씩 남긴다(ADR-069 §2). 화면에는 아직 쓰지 않는다.
 
 import { openNoticeModal } from "./bookmark-modals.js";
 
@@ -100,16 +101,27 @@ function readThroughs(reading, books) {
 }
 
 /**
- * A stopped read of `chapter`, if it is valid for the chapter's current round (r equals the chapter's count).
+ * A stopped read of `chapter`, if it is valid for the chapter's current round (r equals the chapter's count). Its time
+ * spent (d, seconds) is given only when it is a count.
  * @param {ReadingRecord} reading @param {string} bookId @param {number} chapter
  * @returns {ReadingPartial | null}
  */
 function validPartial(reading, bookId, chapter) {
   const p = /** @type {any} */ (ownValue(ownValue(ownValue(reading, "partial"), bookId), String(chapter)));
   if (p == null || typeof p !== "object") return null;
-  const { r, n, v } = p;
+  const { r, n, v, d } = p;
   if (!isCountValue(r) || !isCountValue(n) || !isCountValue(v) || n < 1 || v < 1) return null;
-  return r === chapterCount(reading, bookId, chapter) ? { r, n, v } : null;
+  if (r !== chapterCount(reading, bookId, chapter)) return null;
+  return isCountValue(d) ? { r, n, v, d } : { r, n, v };
+}
+
+/**
+ * Seconds already spent on the chapter's stopped read of this round; 0 with no such read or no time on it.
+ * @param {ReadingRecord} reading @param {string} bookId @param {number} chapter
+ * @returns {number}
+ */
+function partialSeconds(reading, bookId, chapter) {
+  return validPartial(reading, bookId, chapter)?.d ?? 0;
 }
 
 /**
@@ -188,16 +200,71 @@ function addChapterRead(reading, deviceId, bookId, chapter) {
 }
 
 /**
- * Record a stopped read: n verses seen in order, stopped at verse v; r is the chapter's count now. Mutates `reading`.
+ * Record a stopped read: n verses seen in order, stopped at verse v; r is the chapter's count now. `d` is the seconds
+ * spent on the chapter so far (ADR-069 §2); left out when it is not a count. Mutates `reading`.
  * @param {ReadingRecord} reading @param {string} bookId @param {number} chapter @param {number} n @param {number} v
+ * @param {number} [d]
  * @returns {void}
  */
-function setPartial(reading, bookId, chapter, n, v) {
+function setPartial(reading, bookId, chapter, n, v, d) {
   const book = ownChild(ownChild(reading, "partial"), bookId);
+  const r = chapterCount(reading, bookId, chapter);
   Object.defineProperty(book, String(chapter), {
-    value: { r: chapterCount(reading, bookId, chapter), n, v },
+    value: isCountValue(d) ? { r, n, v, d } : { r, n, v },
     writable: true, enumerable: true, configurable: true,
   });
+}
+
+/**
+ * Add one entry to the read log: the chapter was counted at `t` (UTC seconds) after `d` seconds; an entry counted by
+ * audio ends with 1 (ADR-069 §2). A time that is not a count adds nothing; a duration that is not a positive number is 0.
+ * 시각은 기기 시계를 그대로 믿는다. 시간대는 적지 않고, 보일 때 보는 기기의 시간대로 바꾼다(사용자 결정 2026-12-05).
+ * Mutates `reading`.
+ * @param {ReadingRecord} reading @param {string} bookId @param {number} chapter @param {number} t @param {number} d
+ * @param {boolean} audio
+ * @returns {void}
+ */
+function addReadLog(reading, bookId, chapter, t, d, audio) {
+  if (!isCountValue(t)) return;
+  /** @type {any} */
+  let log = ownValue(reading, "log");
+  if (!Array.isArray(log)) {
+    log = [];
+    Object.defineProperty(reading, "log", { value: log, writable: true, enumerable: true, configurable: true });
+  }
+  const sec = Number.isFinite(d) && d > 0 ? Math.round(d) : 0;
+  log.push(audio ? [t, bookId, chapter, sec, 1] : [t, bookId, chapter, sec]);
+}
+
+/**
+ * A copy holding only what a book's reading place depends on: the counts and each stopped read's r, n, v. The book
+ * list compares it to tell whether its links changed, so a record that differs only in times (the read log, a stopped
+ * read's seconds) does not redraw the list. `counts` is shared with `reading`, not copied.
+ * @param {ReadingRecord} reading
+ * @returns {ReadingRecord}
+ */
+function placeRecord(reading) {
+  /** @type {ReadingRecord} */
+  const out = {};
+  const counts = ownValue(reading, "counts");
+  if (counts != null && typeof counts === "object" && !Array.isArray(counts)) out.counts = /** @type {any} */ (counts);
+  const partial = ownValue(reading, "partial");
+  if (partial == null || typeof partial !== "object") return out;
+  /** @type {Record<string, Record<string, ReadingPartial>>} */
+  const books = {};
+  for (const bookId of Object.keys(partial)) {
+    const chapters = ownValue(partial, bookId);
+    if (bookId === "__proto__" || chapters == null || typeof chapters !== "object") continue;
+    /** @type {Record<string, ReadingPartial>} */
+    const kept = {};
+    for (const key of Object.keys(chapters)) {
+      const p = /** @type {any} */ (ownValue(chapters, key));
+      if (key !== "__proto__" && p != null && typeof p === "object") kept[key] = { r: p.r, n: p.n, v: p.v };
+    }
+    if (Object.keys(kept).length) books[bookId] = kept;
+  }
+  if (Object.keys(books).length) out.partial = books;
+  return out;
 }
 // 축하 창 본문의 둘째 문장(ADR-069 §3, 사용자 결정 2026-12-05). 장과 절의 수, 인용은 공동번역 본문 그대로다
 // (시편 119편 176절, 117편 2절, 오바디야 1장, 창세 1:1 "한처음에", 묵시 22:20 "아멘. 오소서, 주 예수여!"). 외경 일곱 권은
@@ -278,6 +345,15 @@ function isSeen(top, bottom, viewTop, viewBottom) {
  */
 function tickTime(elapsedMs) {
   return elapsedMs > 0 ? Math.min(elapsedMs, MAX_TICK_MS) : 0;
+}
+
+/**
+ * Whole seconds in a time of milliseconds, rounded down; 0 for a negative or non-numeric time.
+ * @param {number} ms
+ * @returns {number}
+ */
+function wholeSeconds(ms) {
+  return ms > 0 ? Math.floor(ms / 1000) : 0;
 }
 
 /**
@@ -419,6 +495,18 @@ function heardEnough(entry) {
   for (const r of unionRanges(entry.r, [])) total += r[1] - r[0];
   return total >= entry.d * HEARD_ENOUGH;
 }
+
+/**
+ * The merged heard length in whole seconds: the time a read counted by audio took (ADR-069 §2).
+ * @param {{ d: number; r: Array<[number, number]> } | undefined} entry
+ * @returns {number}
+ */
+function heardSeconds(entry) {
+  if (!entry || !Array.isArray(entry.r)) return 0;
+  let total = 0;
+  for (const r of unionRanges(entry.r, [])) total += r[1] - r[0];
+  return Math.round(total);
+}
 // ── END AUDIO_HEARD ──
 
 // ── Chapter tracker (DOM) ──
@@ -437,6 +525,7 @@ const PARTIAL_SAVE_DELAY_MS = 500;
  * @property {number[]} times  ms each was seen
  * @property {number[] | null} needs  ms each has to be seen (seenNeeds); null until the visit's first measurement
  * @property {number} shown  ms the app was visible in this visit; nothing is recorded before SEEN_MS (visitPrefix)
+ * @property {number} added  ms of `shown` already added to the stopped read's time spent (ADR-069 §2)
  * @property {number} prefix  elements read from the start (visitPrefix; a resumed read's count until then)
  * @property {number} last  performance.now() of the last measurement
  * @property {boolean} counted  this visit has counted the chapter; no more measuring
@@ -492,25 +581,40 @@ function measure(t) {
 }
 
 /**
- * Save a stopped read that waits: the first `prefix` elements, stopped at the last one's verse number. Kept when a
- * record of this round already reaches further (another device's, synced in meanwhile).
+ * Save the stopped read: the first `prefix` elements, stopped at the last one's verse number, when the visit read
+ * further than the record of this round (a record that already reaches further, another device's synced in meanwhile,
+ * is kept). Either way the visit's time not yet added goes onto the record's time spent (ADR-069 §2), so with a record
+ * of this round and nothing read further only the time is saved. Called when a save waits, when the app is hidden and
+ * when the chapter is left.
+ * 멈춘 기록이 없는 장에는 시간도 남기지 않는다. 그 방문에서 본 절은 다음에 처음부터 다시 잰다(ADR-069 §2).
  * @param {ChapterTracker} t
  */
 function flushPartial(t) {
   if (t.saveTimer !== null) clearTimeout(t.saveTimer);
   t.saveTimer = null;
-  if (!t.pendingSave) return;
+  const advanced = t.pendingSave;
   t.pendingSave = false;
   const store = window.syncStoreV2;
-  const last = t.items[t.prefix - 1];
-  if (!store || !last) return;
-  // 「3a」처럼 나뉜 절은 그 절 번호다. 번호가 없는 요소면 읽던 절을 가리킬 수 없으므로 저장하지 않는다
-  const v = parseInt(last.getAttribute("data-vref") ?? "", 10);
-  if (!Number.isSafeInteger(v) || v < 1) return;
+  // A counted visit has nothing left to save. Before the visit has lasted SEEN_MS nothing is recorded, its time
+  // included (ADR-069 §1); the prefix cannot have advanced by then (visitPrefix).
+  if (!store || t.counted || t.shown < SEEN_MS) return;
   const reading = store.loadReading();
   const kept = validPartial(reading, t.bookId, t.chapter);
-  if (kept && kept.n >= t.prefix) return;
-  setPartial(reading, t.bookId, t.chapter, t.prefix, v);
+  const sec = wholeSeconds(t.shown - t.added);
+  let n, v;
+  if (kept && (!advanced || kept.n >= t.prefix)) {
+    if (sec < 1) return;
+    ({ n, v } = kept);
+  } else if (advanced) {
+    // 「3a」처럼 나뉜 절은 그 절 번호다. 번호가 없는 요소면 읽던 절을 가리킬 수 없으므로 저장하지 않는다
+    v = parseInt(t.items[t.prefix - 1]?.getAttribute("data-vref") ?? "", 10);
+    if (!Number.isSafeInteger(v) || v < 1) return;
+    n = t.prefix;
+  } else {
+    return;
+  }
+  t.added += sec * 1000;
+  setPartial(reading, t.bookId, t.chapter, n, v, (kept?.d ?? 0) + sec);
   // 저장이 거절되어도(기기 저장 공간이 가득 참) 알리지 않는다. 마지막에 읽은 곳의 저장과 같다(known-issues §35)
   store.saveReading(reading);
   window.driveSync?.scheduleUpload();
@@ -518,9 +622,12 @@ function flushPartial(t) {
 
 /**
  * Count this visit's read of the chapter and stop measuring it. A visit counts once, by screen or by audio (ADR-069 §1).
+ * The read log gets one entry: now, and the time the read took (ADR-069 §2) — by screen the stopped read's time plus
+ * this visit's time not yet added to it, by audio the heard length the player gives.
  * @param {ChapterTracker} t
+ * @param {number | null} [heardSec]  the heard length in seconds when the audio counted the chapter; null by screen
  */
-function countVisit(t) {
+function countVisit(t, heardSec = null) {
   t.counted = true;
   t.pendingSave = false;
   if (t.saveTimer !== null) clearTimeout(t.saveTimer);
@@ -531,7 +638,10 @@ function countVisit(t) {
   const store = window.syncStoreV2;
   if (!store) return;
   const reading = store.loadReading();
+  // Before addChapterRead, which drops the stopped read and its time
+  const took = heardSec ?? partialSeconds(reading, t.bookId, t.chapter) + wholeSeconds(t.shown - t.added);
   addChapterRead(reading, store.getDeviceId(), t.bookId, t.chapter);
+  addReadLog(reading, t.bookId, t.chapter, Math.floor(Date.now() / 1000), took, heardSec !== null);
   store.saveReading(reading);
   window.driveSync?.scheduleUpload();
   // A chapter counted by screen needs no heard ranges any more (설계 §5)
@@ -584,7 +694,7 @@ function startReadingTracker(bookId, chapter) {
   const times = initialTimes(items.length, stopped ? stopped.n : 0);
   /** @type {ChapterTracker} */
   const t = {
-    bookId, chapter, items, times, needs: null, shown: 0, prefix: readPrefix(times), last: performance.now(), counted: false,
+    bookId, chapter, items, times, needs: null, shown: 0, added: 0, prefix: readPrefix(times), last: performance.now(), counted: false,
     pendingSave: false, interval: null, saveTimer: null, listeners: new AbortController(),
   };
   _tracker = t;
@@ -598,7 +708,11 @@ function startReadingTracker(bookId, chapter) {
   window.addEventListener("pagehide", () => flushPartial(t), { signal: t.listeners.signal });
 }
 
-/** Stop measuring (leaving the chapter). A stopped read that waits to be saved is saved first. @returns {void} */
+/**
+ * Stop measuring (leaving the chapter). A stopped read that waits to be saved is saved first, and the visit's time is
+ * added to the chapter's stopped read (flushPartial).
+ * @returns {void}
+ */
 function stopReadingTracker() {
   const t = _tracker;
   if (!t) return;
@@ -611,26 +725,28 @@ function stopReadingTracker() {
 
 /**
  * The chapter's audio was heard to the end (설계 §5 「오디오」): count it, unless this visit already counted it or the
- * tracker is on another screen.
- * @param {string} bookId @param {number} chapter
+ * tracker is on another screen. `heardSec` is the heard length (heardSeconds), the time the read log keeps for it.
+ * @param {string} bookId @param {number} chapter @param {number} [heardSec]
  * @returns {boolean} whether it counted now
  */
-function chapterHeard(bookId, chapter) {
+function chapterHeard(bookId, chapter, heardSec = 0) {
   const t = _tracker;
   if (!t || t.counted || t.bookId !== bookId || t.chapter !== chapter) return false;
-  countVisit(t);
+  countVisit(t, Number.isFinite(heardSec) ? heardSec : 0);
   return true;
 }
 
 // ── Window facade ──
 window.readingProgress = {
   chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace, readingHref, addChapterRead,
-  setPartial, isSeen, tickTime, addSeenTime, readPrefix, seenNeeds, visitPrefix, initialTimes, visibleBottom, startReadingTracker,
-  stopReadingTracker, chapterHeard, unionRanges, recordHeard, heardEnough,
+  setPartial, partialSeconds, addReadLog, placeRecord, isSeen, tickTime, wholeSeconds, addSeenTime, readPrefix, seenNeeds,
+  visitPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard,
+  heardEnough, heardSeconds,
 };
 
 export {
   chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace, readingHref, bookListHref, addChapterRead,
-  setPartial, isSeen, tickTime, addSeenTime, readPrefix, seenNeeds, visitPrefix, initialTimes, visibleBottom,
-  startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard, heardEnough,
+  setPartial, partialSeconds, addReadLog, placeRecord, isSeen, tickTime, wholeSeconds, addSeenTime, readPrefix, seenNeeds,
+  visitPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard,
+  heardEnough, heardSeconds,
 };

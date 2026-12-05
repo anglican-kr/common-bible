@@ -18,6 +18,7 @@
 /** @typedef {import("../types.js").SaveOutcome}        SaveOutcome */
 /** @typedef {import("../types.js").ReadingRecord}      ReadingRecord */
 /** @typedef {import("../types.js").ReadingPartial}     ReadingPartial */
+/** @typedef {import("../types.js").ReadingLogEntry}    ReadingLogEntry */
 /** @typedef {import("../types.js").DriveBaseIds}       DriveBaseIds */
 /** @typedef {import("../types.js").BaseIdsOutcome}     BaseIdsOutcome */
 
@@ -676,9 +677,11 @@ function saveLastRead(value) {
 }
 
 // ── Reading record ────────────────────────────────────────────────────────────
-// reading = { counts[device][bookId][i] (times chapter i+1 was read), partial[bookId][chapter] = { r, n, v }
-// (a stopped read: round r, n verses seen, verse v), cheered (times the whole-Bible read was celebrated) } (설계 §2,
-// ADR-069). The merge never lowers a count: a read made on any device stays. Every value is read as it would be from a
+// reading = { counts[device][bookId][i] (times chapter i+1 was read), partial[bookId][chapter] = { r, n, v, d? }
+// (a stopped read: round r, n verses seen, verse v, d seconds spent so far), cheered (times the whole-Bible read was
+// celebrated), log (one entry per counted read: [t, bookId, chapter, d] or [t, bookId, chapter, d, 1] for a read
+// counted by audio; t is the UTC time in seconds, d the seconds it took) } (설계 §2, ADR-069 §2).
+// The merge never lowers a count and never drops a log entry: a read made on any device stays. Every value is read as it would be from a
 // damaged file — own keys only, anything that is not a safe non-negative integer counts as 0 — since the document
 // arrives from Drive and an import.
 
@@ -758,7 +761,10 @@ function _mergePartial(a, b, counts) {
         if (!_isPartial(p)) continue;
         // `>=` on n: chapters run local first, then Drive's, so at an equal round and equal n Drive's record wins even if
         // its v differs. The same pick on both devices lets them settle instead of uploading back and forth (설계 §3).
-        if (!best || p.r > best.r || (p.r === best.r && p.n >= best.n)) best = { r: p.r, n: p.n, v: p.v };
+        // The time spent (d) follows the record that stays; a value that is not a count is left out (ADR-069 §6).
+        if (!best || p.r > best.r || (p.r === best.r && p.n >= best.n)) {
+          best = _isCount(p.d) ? { r: p.r, n: p.n, v: p.v, d: p.d } : { r: p.r, n: p.n, v: p.v };
+        }
       }
       if (!best || _chapterTotal(counts, id, Number(key)) > best.r) continue;
       (Object.hasOwn(out, id) ? out[id] : (out[id] = {}))[key] = best;
@@ -767,8 +773,42 @@ function _mergePartial(a, b, counts) {
   return out;
 }
 
+// One counted read: [t, bookId, chapter, d] and up to four more values. The first of those is 1 for a read counted by
+// audio; the rest are a later build's, kept as they are when they are numbers or strings (the way unknown fields are).
+const _LOG_ENTRY_MAX = 8;
+
+/** @param {unknown} x @returns {x is ReadingLogEntry} */
+function _isLogEntry(x) {
+  if (!Array.isArray(x) || x.length < 4 || x.length > _LOG_ENTRY_MAX) return false;
+  if (!_isCount(x[0]) || typeof x[1] !== "string" || x[1] === "" || !_isCount(x[2]) || x[2] < 1 || !_isCount(x[3])) return false;
+  for (let i = 4; i < x.length; i++) {
+    if (typeof x[i] !== "string" && !(typeof x[i] === "number" && Number.isFinite(x[i]))) return false;
+  }
+  return true;
+}
+
+// The read log: every entry of both sides, an identical entry once. No time is compared to pick a side, so a device
+// whose clock is wrong loses nothing (ADR-069 §6, known-issues §39). The order is by time, then by the entry's JSON
+// text, only so that both devices write the same array and settle instead of uploading back and forth.
+/** @param {unknown} a @param {unknown} b @returns {ReadingLogEntry[]} */
+function _mergeLog(a, b) {
+  /** @type {Map<string, ReadingLogEntry>} */
+  const seen = new Map();
+  for (const side of [a, b]) {
+    if (!Array.isArray(side)) continue;
+    for (const entry of side) {
+      if (!_isLogEntry(entry)) continue;
+      const key = JSON.stringify(entry);
+      if (!seen.has(key)) seen.set(key, /** @type {ReadingLogEntry} */ ([...entry]));
+    }
+  }
+  return [...seen.entries()]
+    .sort(([ka, ea], [kb, eb]) => ea[0] - eb[0] || (ka < kb ? -1 : ka > kb ? 1 : 0))
+    .map(([, entry]) => entry);
+}
+
 const _DOC_KNOWN = ["bookmarks", "settings", "lastRead", "reading", "schemaVersion", "deviceId"];
-const _READING_KNOWN = ["counts", "partial", "cheered"];
+const _READING_KNOWN = ["counts", "partial", "cheered", "log"];
 
 // Fields this build does not know: Drive's value when it has the key, else this device's (as a newer client's field
 // survives a merge with an older one, the way the settings' unknown keys do).
@@ -800,6 +840,8 @@ function mergeReading(local, remote) {
   if (Object.keys(partial).length) out.partial = partial;
   const cheers = [_own(L, "cheered"), _own(R, "cheered")].filter(_isCount);
   if (cheers.length) out.cheered = Math.max(...cheers);
+  const log = _mergeLog(_own(L, "log"), _own(R, "log"));
+  if (log.length) out.log = log;
   _copyUnknown(out, L, R, _READING_KNOWN);
   return out;
 }

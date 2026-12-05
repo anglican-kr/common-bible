@@ -12,6 +12,8 @@ Covers:
   - 반쯤 읽고 떠나면 앞에서부터 읽은 요소의 수와 그 절을 저장하고, 다시 열면 그 앞부분은 다시 재지 않는다
   - 장을 떠나면 그 장의 시간은 더 쌓이지 않는다
   - 화면이 가려진 동안은 시간이 쌓이지 않는다
+  - 장을 세면 센 시각(UTC 초)과 걸린 시간(초)을 한 건 남긴다. 나눠 읽은 장은 멈춘 기록에 둔 시간을 합하고, 오디오로 센 장은 들은
+    길이를 적는다. 시각과 걸린 시간만 바뀐 기록으로는 성서 목록을 다시 그리지 않는다(ADR-069 §2)
   - 성서 목록의 책 링크는 읽던 장과 절로 간다(ADR-069 §4). 스크롤을 되살리는 장(뒤로 가기, 업데이트)은 `?at=`의 절로 옮기지
     않고, 업데이트 뒤에는 이어읽기가 기억한 절을 남긴다. 같은 기록으로는 성서 목록을 다시 그리지 않는다
   - 북마크 목록 맨 끝의 「읽던 위치」 폴더: 정렬과 상관없는 자리, 성서 차례와 완독 배지, 고칠 수 없음, 선택 모드(스크린 리더에도
@@ -257,6 +259,82 @@ def test_장을_떠나면_시간이_쌓이지_않는다(desktop_context):
     assert _count(page, "ps", 117) == 0
 
 
+NOW_S = "() => Math.floor(Date.now() / 1000)"
+
+
+def test_장을_세면_센_시각과_걸린_시간을_남긴다(desktop_context):
+    """장을 읽은 것으로 셀 때마다 읽은 때의 기록에 한 건을 더한다: 센 시각(UTC 초), 책, 장, 걸린 시간(초). 오디오로 센 건은 들은
+    길이를 걸린 시간으로 적고 끝에 1을 단다(ADR-069 §2)."""
+    page = desktop_context.new_page()
+    _open(page, "/ps/117")
+    page.clock.run_for(9_000)
+    assert "log" not in _reading(page)
+    page.clock.run_for(1_000)
+    counted_at = page.evaluate(NOW_S)   # 시계는 시험이 돌릴 때만 흐른다. 방금 센 순간이다
+    assert _reading(page)["log"] == [[counted_at, "ps", 117, 10]]
+    page.clock.run_for(30_000)   # 계속 열어 두어도 건이 늘지 않는다
+    assert len(_reading(page)["log"]) == 1
+
+    _go(page, "/ps/116")
+    _go(page, "/ps/117")
+    page.clock.run_for(3_000)
+    assert page.evaluate("() => window.readingProgress.chapterHeard('ps', 117, 95)") is True
+    heard_at = page.evaluate(NOW_S)
+    assert heard_at == counted_at + 33
+    assert _reading(page)["log"] == [[counted_at, "ps", 117, 10], [heard_at, "ps", 117, 95, 1]]
+    assert _count(page, "ps", 117) == 2
+
+
+def test_나눠_읽은_장의_걸린_시간을_합한다(desktop_context):
+    """멈춘 기록에 그때까지 걸린 시간을 함께 두고, 그 장을 다시 열어 머문 시간을 떠날 때 더한다. 10초가 안 된 방문의 시간은 더하지
+    않는다. 장을 끝까지 읽으면 그 합에 마지막 방문의 시간을 더해 읽은 때의 기록에 적는다(ADR-069 §2)."""
+    page = desktop_context.new_page()
+    _open(page, "/gen/1")
+    page.clock.run_for(11_000)   # 첫 화면만 본다. 10초째에 멈춘 기록이 생기고 0.5초 뒤에 10초로 저장된다
+    assert _reading(page)["partial"]["gen"]["1"]["d"] == 10
+    _go(page, "/gen/2")           # 떠날 때 남은 1초를 더한다
+    first = _reading(page)["partial"]["gen"]["1"]
+    assert first["d"] == 11
+
+    _go(page, "/gen/1")
+    page.clock.run_for(5_000)    # 10초가 안 된 방문
+    _go(page, "/gen/2")
+    assert _reading(page)["partial"]["gen"]["1"] == first
+
+    _go(page, "/gen/1")
+    page.clock.run_for(12_000)   # 더 읽지 않고 첫 화면에 머문다: 멈춘 자리는 그대로이고 시간만 는다
+    _go(page, "/gen/2")
+    assert _reading(page)["partial"]["gen"]["1"] == {**first, "d": 23}
+    assert "log" not in _reading(page)
+
+    _go(page, "/gen/1")
+    opened_at = page.evaluate(NOW_S)
+    page.evaluate(ITEM_TO_TOP, first["n"])
+    _read_screen_by_screen(page, 10_000)
+    assert _count(page, "gen", 1) == 1
+    (entry,) = _reading(page)["log"]
+    assert entry[1:3] == ["gen", 1] and len(entry) == 4
+    assert entry[0] > opened_at
+    assert entry[3] == 23 + (entry[0] - opened_at)
+    assert "1" not in _reading(page).get("partial", {}).get("gen", {})
+
+
+def test_가려질_때도_머문_시간을_멈춘_기록에_더한다(desktop_context):
+    """앱이 가려지면(앱 전환, 화면 잠금) 그때까지 머문 시간을 멈춘 기록에 더해 둔다. 가려진 동안의 시간은 더하지 않는다."""
+    page = desktop_context.new_page()
+    _open(page, "/gen/1")
+    page.clock.run_for(11_000)
+    assert _reading(page)["partial"]["gen"]["1"]["d"] == 10
+    page.clock.run_for(4_000)
+    page.evaluate(HIDE)
+    assert _reading(page)["partial"]["gen"]["1"]["d"] == 15
+    page.clock.run_for(60_000)
+    page.evaluate(SHOW)
+    page.clock.run_for(2_000)
+    _go(page, "/gen/2")
+    assert _reading(page)["partial"]["gen"]["1"]["d"] == 17
+
+
 # 한 화면으로 잘못 보는 자리의 높이. 작은 화면: 상단 바 아래부터 화면 끝까지(탭 바와 오디오 바를 넣는다).
 # 큰 화면: 화면 위 끝부터 오디오 바 위까지(상단 바를 넣는다).
 WRONG_SCREEN = {
@@ -385,6 +463,12 @@ def test_같은_읽기_기록을_받으면_성서_목록을_다시_그리지_않
         page.evaluate("() => { document.querySelector('.book-list').dataset.drawn = 'first'; }")
         page.evaluate("""() => window.syncStoreV2.saveReading(
           { partial: { gen: { 3: { v: 7, n: 4, r: 0 } } }, counts: { dev: { gen: [1, 1, 0] } } })""")
+        assert page.evaluate("() => window.redrawIfSyncedSettingsChanged() === undefined")
+        assert page.get_attribute(".book-list", "data-drawn") == "first"
+
+        # 읽은 시각과 걸린 시간만 바뀐 기록은 책의 링크를 바꾸지 않으므로 다시 그리지 않는다(ADR-069 §2)
+        page.evaluate("""() => window.syncStoreV2.saveReading({
+          counts: { dev: { gen: [1, 1, 0] } }, partial: { gen: { 3: { r: 0, n: 4, v: 7, d: 95 } } }, log: [[1796461200, "gen", 1, 60]] })""")
         assert page.evaluate("() => window.redrawIfSyncedSettingsChanged() === undefined")
         assert page.get_attribute(".book-list", "data-drawn") == "first"
 
