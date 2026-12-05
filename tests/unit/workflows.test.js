@@ -244,7 +244,11 @@ test("배포 경로 표시는 pull_request로만 시작하고 시크릿을 읽�
   const text = read("deploy-paths.yml").filter((l) => !/^\s*#/.test(l)).join("\n");
   assert.ok(/^ {2}pull_request:/m.test(text), "pull_request 트리거가 없다");
   assert.ok(!/pull_request_target/.test(text), "pull_request_target을 쓰면 안 된다");
-  assert.ok(!/\bsecrets\./.test(text), "secrets.를 읽으면 안 된다(github.token은 된다)");
+  assert.ok(!/\bsecrets\s*(\.|\[)/.test(text), "secrets를 읽으면 안 된다(github.token은 된다)");
+  // No action at all: a checkout of the PR's code could not be added unnoticed.
+  assert.ok(!/^\s*(?:- )?uses:/m.test(text), "uses:가 있으면 안 된다");
+  // Renamed files count under their old name too.
+  assert.ok(/previous_filename/.test(text), "previous_filename을 읽지 않는다");
 });
 
 test("배포 경로 표시의 paths와 스크립트의 감시 목록이 같다", () => {
