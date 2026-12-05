@@ -433,6 +433,7 @@ test("쓰기 권한이 있는 잡은 배포 잡의 출력과 정해 둔 표시�
         if (/^\s*#/.test(l)) continue;
         if (/toJSON\s*\(\s*needs\b/.test(l)) bad.push(`${job.name}: ${l.trim()}`);
         if (/\bneeds\s*\[/.test(l)) bad.push(`${job.name}: 대괄호 표기 ${l.trim()}`);
+        if (/\bneeds\s*\.\s*\*/.test(l)) bad.push(`${job.name}: 모든 잡 표기 ${l.trim()}`);
         for (const m of l.matchAll(/\bneeds\s*\.\s*([\w-]+)\s*\.\s*outputs\b(?:\s*\.\s*([\w-]+))?/g)) {
           if (!deployJobs.has(m[1]) && !ALLOWED.has(m[2])) bad.push(`${job.name}: needs.${m[1]}.outputs.${m[2] ?? "?"}`);
         }
@@ -469,11 +470,11 @@ test("모든 워크플로는 맨 위에 permissions를 둔다", async (t) => {
   });
 });
 
-test("환경이 있는 잡의 python3 -c는 격리 모드(-I)로 실행한다", async (t) => {
+test("환경이나 시크릿이 있는 잡의 python3 -c는 격리 모드(-I)로 실행한다", async (t) => {
   // `python3 -c` puts the current directory first on the import path; a `json.py` there would run with the job's secrets.
   await perFile(t, (f, lines) => {
     const bad = [];
-    for (const job of jobs(lines).filter((j) => environmentOf(j))) {
+    for (const job of jobs(lines).filter((j) => environmentOf(j) || j.lines.some((l) => /\bsecrets\s*[.[]/.test(l)))) {
       for (const r of runs(job.lines)) {
         for (const m of r.matchAll(/\bpython3?((?:\s+-[A-Za-z]+)+)/g)) {
           const flags = m[1].trim().split(/\s+/);

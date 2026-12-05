@@ -31,7 +31,7 @@ title: "feat: 머지로 시작하는 배포"
 - `npm run typecheck`: 통과.
 - `python3 -m unittest discover -s scripts -p 'test_*.py'`: 55개 통과.
 - `node --test tests/unit/docs-*.test.js`: 통과.
-- 서버 저장소 브랜치(`feat/deploy-from-merge`)의 시험 8종 340개가 통과했다.
+- 서버 저장소 브랜치(`feat/deploy-from-merge`)의 시험 8종 342개가 통과했다.
 - 실제로 실행하기 전에는 확인할 수 없는 것: YAML 앵커와 동시 실행 묶음의 식을 Actions가 받아들이는지, 묶음 안에서 승인을 기다리는 잡의 동작, 배포 키로 서버 저장소를 커밋으로 받는 것, 다시 실행할 때의 아티팩트, 태그 규칙 아래에서 실행 토큰으로 태그를 만드는 것, `deploy-paths.yml` 자체.
 
 ## 남은 일

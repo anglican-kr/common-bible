@@ -68,7 +68,7 @@ jobs:
           chmod 600 ~/.ssh/data_key
           # 호스트 키는 TLS 로 인증된 경로에서 받는다(ssh-keyscan 은 TOFU 라 위험).
           curl -fsS -H "Authorization: Bearer $META_TOKEN" https://api.github.com/meta \
-            | python3 -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
+            | python3 -I -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
             >> ~/.ssh/known_hosts
           cat >> ~/.ssh/config <<'SSHCFG'
           Host github-data
