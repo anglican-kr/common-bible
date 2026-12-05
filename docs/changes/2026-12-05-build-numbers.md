@@ -48,3 +48,10 @@ title: "feat: 빌드를 해시 대신 번호로 적기"
 - `README.md`: 데이터를 운영에 배포하면 바뀌는 데이터 줄
 - `tests/README.md`: `views.test.js`, `helpers.test.js`, `test_settings.py`, `test_update_toast.py`의 설명과 개수, `sw.test.js`의 개수
 - 워크플로 `deploy-dev.yml`, `deploy-prod.yml`의 주석, `scripts/release.py`의 docstring, `sw-version.js`의 주석: 빌드 식별자의 형식
+
+## 리뷰 반영
+
+1회차 — PR을 연 뒤의 코드 리뷰(2026-12-05).
+
+- 버전이 비어 있고 빌드 번호만 있으면 업데이트 알림에 「.3」이 보였다. `versionLabel`이 버전이 비면 빈 문자열을 돌려주어, 알림이 전처럼 「최신 버전」을 보인다. 유닛 시험에 그 경우를 더했다.
+- dev에서 빌드 번호가 없는 빌드의 링크는 그 버전의 Release로 간다. 옛 태그 `X.Y.Z-<앱 커밋>`으로 링크하는 길은 두지 않았다. ADR-070 §4가 정한 동작이고, 전환 때와 ADR-070 전의 빌드로 dev를 되돌렸을 때만 생긴다.

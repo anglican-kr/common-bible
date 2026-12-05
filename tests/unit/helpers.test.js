@@ -1638,6 +1638,8 @@ test("versionLabel: the version with the build number, or the version alone", ()
   assert.equal(versionLabel("2.3.12", 3), "2.3.12.3");
   assert.equal(versionLabel("2.3.12", 0), "2.3.12");
   for (const n of [...INVALID_BUILDS, undefined]) assert.equal(versionLabel("2.3.12", n), "2.3.12", String(n));
+  // No version (a service worker that answered a build number alone): empty, so the toast falls back to 「최신 버전」.
+  assert.equal(versionLabel("", 3), "");
 });
 
 test("versionFooter: no ids (the repo's version.json, an old build, a failed fetch) keeps the version line", () => {

@@ -1013,11 +1013,12 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
 
   /**
    * 빌드 식별자(ADR-070 §1): `build`가 빌드 번호면 「2.3.12.3」, 아니면 버전만(「2.3.12」, 저장소의 version.json).
+   * 버전이 비어 있으면 번호가 있어도 빈 문자열이다(「.3」을 만들지 않는다).
    * @param {string} version
    * @param {unknown} build
    */
   function versionLabel(version, build) {
-    return isBuildNumber(build) ? `${version}.${build}` : version;
+    return version && isBuildNumber(build) ? `${version}.${build}` : version;
   }
 
   /**
