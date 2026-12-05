@@ -26,6 +26,9 @@ name: Deploy data prod
 #     운영에 배포하려면 워크플로를 새로 실행한다. 실패한 잡만 다시 실행(Re-run)하면 build 잡이 정한 커밋을 그대로 써서
 #     다시 멈춘다. 그 확인 뒤에 dev가 바뀌면 수신 스크립트가 멈춘다(종료 코드 3).
 #   - 연결 실패로 retry 잡이 돌면 같은 환경이라 승인을 한 번 더 받는다.
+#   - 승인 요청이 뜨지 않은 채 잡이 기다리는 상태로 보이면, 운영의 데이터에서 승인을 기다리는 다른 실행(앞 실행의
+#     deploy나 retry, `rollback.yml`의 `data-prod`)이 있는지 보고 그것을 먼저 거절하거나 취소한다. 답하지 않은 승인
+#     요청은 답하거나 기한(30일)이 지날 때까지 운영 데이터의 배포와 되돌리기를 막을 수 있다(머리 주석 「실행이 겹칠 때」).
 #
 # **잡을 나눈 까닭(설계 §8의 4).** build 잡은 앱 저장소의 코드(실데이터 유닛 테스트)와 데이터 저장소의 코드(사이트맵
 # 스크립트 `scripts/build_sitemap.py`)를 실행하고 배포 키가 없다. 배포 키가 있는 잡(deploy, retry)은 앱과 데이터 저장소의
@@ -41,7 +44,7 @@ name: Deploy data prod
 #
 # 자격증명(설계 §8의 1).
 #   - 저장소 시크릿 DATA_DEPLOY_KEY: 비공개 데이터 저장소(common-bible-data)의 읽기 전용 배포 키. sync-data.yml,
-#     engine-data.yml과 같은 키이고, 세 잡이 모두 데이터 저장소를 받는 데 쓴다.
+#     engine-data.yml과 같은 키이고, 이 워크플로의 build, deploy, retry 잡이 데이터 저장소를 받는 데 쓴다.
 #   - 환경 `build`(build 잡): SERVER_DEPLOY_KEY. 비공개 서버 저장소(common-bible-server)의 읽기 전용 배포 키.
 #   - 환경 `data-prod`(deploy, retry 잡): 키를 꺼내는 브랜치는 dev이고, 승인자는 저장소 관리자다. 서버 저장소를 받는
 #     같은 SERVER_DEPLOY_KEY와 다음 넷.
@@ -51,8 +54,9 @@ name: Deploy data prod
 #       로그를 누구나 보므로 셋 다 변수(`vars`)가 아니라 시크릿에 둔다(deploy-dev.yml의 머리 주석).
 # 서버 저장소는 `.github/server-commit`에 적은 커밋만 받는다(설계 §8의 3).
 #
-# **dev에서만 실행한다.** 환경 `data-prod`는 dev에서만 키를 꺼낸다. 다른 브랜치에서 시작하면 뒤의 잡이 알아보기 어렵게
-# 실패하므로, build 잡의 첫 단계가 바로 멈춘다.
+# **dev에서만 실행한다.** 환경 `data-prod`는 dev에서만 키를 꺼낸다. 다른 브랜치에서 시작하면 build 잡의 첫 단계가
+# 멈춘다. 환경 `build`가 키를 꺼내지 않는 토픽 브랜치에서는 그보다 먼저 환경의 브랜치 규칙이 build 잡을 거절한다.
+# 어느 쪽이든 승인 요청까지 가지 않는다.
 #
 # 실패하면
 #   - build: 운영은 그대로다. 원인이 데이터나 앱에 있으면(데이터 저장소의 main에 없는 커밋, 운영의 앱이 읽지 못하는
@@ -71,11 +75,14 @@ name: Deploy data prod
 # 들어온다. deploy 잡은 build 잡이 성공했을 때, retry 잡은 연결 실패(종료 코드 75)일 때만 `deploy-data-prod`를 받고,
 # 건너뛸 잡은 실행마다 다른 이름을 받는다. 먼저 시작한 실행의 retry 잡이 늦은 실행의 기다리던 deploy 잡을 취소할 수
 # 있다. 그사이 dev의 데이터가 바뀌었으면 retry 잡은 배포하지 않으므로, 늦은 실행의 취소된 deploy 잡을 다시
-# 실행(Re-run)한다.
+# 실행(Re-run)한다. 되돌리기(`rollback.yml`의 `data-prod`)도 이 묶음에서 돈다. 돌고 있는 배포 뒤에 선 되돌리기는 그
+# 배포가 올린 데이터를 되돌린다. 승인을 기다리는 잡이 묶음의 차례를 차지하는지는 GitHub 문서에 없다. 그래서 승인
+# 요청이 뜨지 않은 채 기다리는 잡이 있으면 머리 주석 「승인」대로 다른 실행의 승인 요청부터 정리한다.
 #
 # **연결 실패는 새 실행기에서 한 번 더 실행한다**(2026-12-03, deploy-dev.yml과 같다). 실행기가 서버나 GitHub에 연결하지
 # 못해서만 멈추면 서버 저장소의 스크립트가 종료 코드 75로 끝난다. deploy 잡이 dev의 `/data/data-version.json`을 다시
-# 읽다가 응답을 받지 못한 것도 75로 본다. 내용과 커밋 확인에서 멈춘 것은 1이고, 수신 스크립트가 거절한 것은 2-4다.
+# 읽다가 응답을 받지 못한 것도 75로 본다. 75가 아닌 종료 코드는 모두 실패다. 예를 들어 내용과 커밋 확인에서 멈춘
+# 것은 1이고, 수신 스크립트가 거절한 것은 2-4다.
 # 75면 `retry` 잡이 같은 단계를 새 실행기에서 한 번 더 실행한다. 원인이 실행기의 IP라서 같은 잡 안에서 다시 시도해서는
 # 소용이 없다. 다시 실행해도 안전하다. 운영이 이미 그 빌드면 수신 스크립트는 옮기지 않고 검증만 다시 한다. 검증이
 # 응답을 받지 못해 멈춘 뒤 되돌리려면 retry 잡이 끝난 다음에 한다. 그 전에 되돌리면 retry 잡이 그 빌드를 다시 배포한다.
@@ -147,7 +154,7 @@ jobs:
           chmod 600 ~/.ssh/server_key
           # GitHub 호스트 키는 TLS로 받은 /meta에서(sync-data.yml과 같은 까닭).
           curl -fsS -H "Authorization: Bearer $META_TOKEN" https://api.github.com/meta \
-            | python3 -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
+            | python3 -I -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
             >> ~/.ssh/known_hosts
           cat >> ~/.ssh/config <<'SSHCFG'
           Host github-server
@@ -183,7 +190,7 @@ jobs:
           printf '%s\n' "$DATA_DEPLOY_KEY" > ~/.ssh/data_key
           chmod 600 ~/.ssh/data_key
           curl -fsS -H "Authorization: Bearer $META_TOKEN" https://api.github.com/meta \
-            | python3 -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
+            | python3 -I -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
             >> ~/.ssh/known_hosts
           cat >> ~/.ssh/config <<'SSHCFG'
           Host github-data
@@ -378,7 +385,12 @@ jobs:
             echo "::error::dev.anglican.kr이 형식과 7자 커밋을 적은 데이터 빌드를 배포하고 있지 않습니다(읽은 값: \"${served:-없음}\"). 운영은 바뀌지 않았습니다."
             exit 1
           elif [ "${BASH_REMATCH[1]}" != "${BUILD_DATA_COMMIT:0:7}" ]; then
-            echo "::error::이 실행이 데이터 커밋(${BUILD_DATA_COMMIT:0:7})을 정한 뒤 새 데이터 빌드(${BASH_REMATCH[1]})가 dev.anglican.kr에 배포되어, 이 실행은 운영에 배포하지 않았습니다. 운영에는 dev가 배포하고 있는 데이터만 나갑니다. 워크플로를 새로 실행해 주세요. 실패한 잡만 다시 실행(Re-run)하면 같은 커밋으로 다시 멈춥니다."
+            if [ "$GITHUB_JOB" = deploy ]; then
+              echo "::error::이 실행이 데이터 커밋(${BUILD_DATA_COMMIT:0:7})을 정한 뒤 새 데이터 빌드(${BASH_REMATCH[1]})가 dev.anglican.kr에 배포되어, 이 실행은 운영에 배포하지 않았습니다. 운영에는 dev가 배포하고 있는 데이터만 나갑니다. 워크플로를 새로 실행해 주세요. 실패한 잡만 다시 실행(Re-run)하면 같은 커밋으로 다시 멈춥니다."
+            else
+              # 첫 잡이 운영을 옮긴 뒤 검증에서 응답을 받지 못했을 수 있어, 「배포하지 않았다」고 단정하지 않는다.
+              echo "::error::이 실행이 데이터 커밋(${BUILD_DATA_COMMIT:0:7})을 정한 뒤 새 데이터 빌드(${BASH_REMATCH[1]})가 dev.anglican.kr에 배포되어, 이 잡은 운영에 배포하지 않고 멈췄습니다. 다만 첫 시도가 운영을 이미 옮긴 뒤 연결이 끊겼을 수 있습니다. bible.anglican.kr의 설정 화면(버전 줄의 데이터)에서 지금의 데이터를 확인해 주세요. 새 데이터를 운영에 배포하려면 워크플로를 새로 실행해 주세요. 실패한 잡만 다시 실행(Re-run)하면 같은 커밋으로 다시 멈춥니다."
+            fi
             exit 1
           else
             git -C data-repo checkout -q --detach "$BUILD_DATA_COMMIT"
@@ -394,7 +406,7 @@ jobs:
               echo "::warning::실행기가 서버나 GitHub의 응답을 받지 못해 멈췄습니다(종료 코드 75). 새 실행기에서 배포를 한 번 더 실행합니다. 승인을 한 번 더 받습니다."
               exit 0
             else
-              echo "::warning::새 실행기에서도 서버나 GitHub의 응답을 받지 못했습니다(종료 코드 75). 로그를 확인한 뒤 Re-run 해 주세요."
+              echo "::warning::새 실행기에서도 서버나 GitHub의 응답을 받지 못했습니다(종료 코드 75). 로그를 확인한 뒤 다시 실행(Re-run)해 주세요."
             fi
           fi
           exit "$rc"

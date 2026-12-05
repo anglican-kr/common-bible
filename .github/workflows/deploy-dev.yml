@@ -33,7 +33,7 @@ name: Deploy dev
 #     `app-dev`로 실행해 되돌린다. 워크플로를 쓸 수 없을 때만 서버 저장소의 `deploy.sh rollback dev`를 손으로 실행한다
 #     (비상 경로). 같은 커밋을 다시 올리려면 실패한 잡을 다시 실행(Re-run)한다. 다시 실행하면 그 커밋의
 #     워크플로가 돌므로, 이 파일을 고친 내용은 그 실행에 적용되지 않는다.
-#   - prerelease: 배포는 끝났다. 원인을 고친 뒤 그 잡만 Re-run 한다.
+#   - prerelease: 배포는 끝났다. 원인을 고친 뒤 그 잡만 다시 실행(Re-run)한다.
 #
 # **실행이 겹칠 때.** 배포 잡(deploy, retry)은 동시 실행 묶음 `deploy-dev`에서 차례로 돈다. GitHub는 이 묶음에서
 # 기다리는 잡을 하나만 남기고, 나중에 들어온 잡이 먼저 기다리던 잡을 취소한다. 들어오는 차례는 push의 차례가 아니라
@@ -117,7 +117,7 @@ jobs:
           chmod 600 ~/.ssh/server_key
           # GitHub 호스트 키는 TLS로 받은 /meta에서(sync-data.yml과 같은 까닭).
           curl -fsS -H "Authorization: Bearer $META_TOKEN" https://api.github.com/meta \
-            | python3 -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
+            | python3 -I -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
             >> ~/.ssh/known_hosts
           cat >> ~/.ssh/config <<'SSHCFG'
           Host github-server
@@ -175,8 +175,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: common-bible
-          # 빌드 번호와 앞 정식 태그(릴리스 노트)를 기록과 태그에서 읽는다.
+          # 빌드 번호와 앞 정식 태그(릴리스 노트)를 기록과 태그에서 읽는다. 태그 받기를 적어 둔다.
           fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
           submodules: false
 
@@ -383,7 +384,7 @@ jobs:
               echo "::warning::실행기가 서버나 GitHub의 응답을 받지 못해 멈췄습니다(종료 코드 75). 새 실행기에서 배포를 한 번 더 실행합니다."
               exit 0
             else
-              echo "::warning::새 실행기에서도 서버나 GitHub의 응답을 받지 못했습니다(종료 코드 75). 로그를 확인한 뒤 Re-run 해 주세요."
+              echo "::warning::새 실행기에서도 서버나 GitHub의 응답을 받지 못했습니다(종료 코드 75). 로그를 확인한 뒤 다시 실행(Re-run)해 주세요."
             fi
           fi
           if [ "$rc" -eq 0 ]; then

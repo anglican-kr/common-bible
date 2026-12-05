@@ -12,6 +12,10 @@ on:
   pull_request:
     branches: ["**"]
 
+# 저장소를 받아 시험만 실행한다. 토큰은 checkout이 저장소를 읽는 데만 쓴다.
+permissions:
+  contents: read
+
 jobs:
   unit:
     name: Unit tests

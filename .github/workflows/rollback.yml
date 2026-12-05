@@ -22,7 +22,7 @@ name: Rollback
 #
 # **실행 요약.** 잡이 seoul에 되돌리기를 보내기 직전과 끝난 뒤에 사이트를 읽어, 앱은 `/version.json`의 버전, 빌드 식별자
 # (`X.Y.Z.N`), 앱 커밋을, 데이터는 `/data/data-version.json`의 데이터 버전, 데이터 커밋, 형식을 실행 요약의 표에 적는다.
-# 서버 스크립트의 마지막 보고 줄과 종료 코드의 뜻도 적는다. 실패해도 적는다. 사이트를 읽지 못해도 되돌리기는 실행하고,
+# 서버 스크립트의 마지막 보고 줄(정한 형식일 때만. 아니면 로그에 있다고 적는다)과 종료 코드의 뜻도 적는다. 실패해도 적는다. 사이트를 읽지 못해도 되돌리기는 실행하고,
 # 표에는 「읽지 못함」을 적는다. 운영의 승인자는 승인하기 전에 사이트의 설정 화면에서 지금의 빌드를 확인할 수 있다.
 #
 # **한 번만 시도하고 다시 실행하지 않는다.** 배포 워크플로와 달리 연결 실패(종료 코드 75)에도 새 실행기에서 다시
@@ -41,8 +41,8 @@ name: Rollback
 #
 # **잡을 나눈 까닭(설계 §8의 1, 4).** 대상마다 잡이 하나이고, 입력 `target`이 그 잡의 이름일 때만 실행한다. 잡마다 그
 # 대상의 환경에서만 키를 꺼낸다. 세 잡 모두 배포 키가 있어 앱과 데이터 저장소의 코드, npm 도구를 실행하지 않는다. 앱
-# 저장소는 `.github/server-commit`을 읽으려고 받을 뿐이고, 실행하는 것은 고정한 서버 저장소의 스크립트, git, curl,
-# 실행기의 python3이다. 되돌리기에는 앱 checkout이 필요 없다.
+# 저장소는 `.github/server-commit`을 읽으려고 받을 뿐이고 그 코드는 실행하지 않는다. 실행하는 것은 고정한 서버 저장소의
+# 스크립트, git, curl, 실행기의 python3이다.
 #
 # 자격증명은 저장소가 아니라 **환경**에 둔다. 환경의 배포 규칙이 정한 브랜치에서만 키를 꺼낼 수 있다.
 #   - 환경 `dev`(app-dev 잡): 서버 저장소를 받는 SERVER_DEPLOY_KEY와 DEV_DEPLOY_SSH_KEY. 서버의 authorized_keys가
@@ -53,7 +53,9 @@ name: Rollback
 # 서버 저장소는 `.github/server-commit`에 적은 커밋만 받는다(설계 §8의 3).
 #
 # **dev에서만 실행한다.** 환경 `dev`와 `data-prod`는 dev에서만 키를 꺼내고, `prod`는 main과 dev에서 꺼내되 운영
-# 되돌리기는 dev에서 실행하기로 했다(설계 §8의 1). 다른 브랜치에서 시작하면 잡의 첫 단계가 바로 멈춘다.
+# 되돌리기는 dev에서 실행하기로 했다(설계 §8의 1). dev가 아닌 브랜치에서 시작하면 환경의 브랜치 규칙이 단계가 돌기
+# 전에 잡을 거절한다. 다만 main에서 시작한 `app-prod`는 환경 `prod`가 main에서도 키를 꺼내므로, 승인을 받은 뒤 첫
+# 단계에서 멈춘다.
 #
 # **실행이 겹칠 때.** 되돌리기는 같은 사이트의 배포와 같은 동시 실행 묶음(`deploy-dev`, `deploy-prod`,
 # `deploy-data-prod`)에서 차례로 돈다. 배포가 돌고 있으면 그 배포가 끝난 뒤에 되돌린다. 그 배포가 올린 빌드에서 앞
@@ -61,6 +63,9 @@ name: Rollback
 # 취소하므로, 되돌리기가 기다리던 배포 잡을 취소하거나 배포 잡이 기다리던 되돌리기를 취소할 수 있다. 취소된 쪽은
 # 다른 쪽이 끝난 뒤 사이트를 보고 필요하면 다시 실행한다. 실행하지 않을 잡(입력이 다른 대상인 잡)은 실행마다 다른
 # 묶음 이름을 받아 다른 잡을 기다리게 하거나 취소하지 않는다.
+#   - 되돌리기나 배포의 승인 요청이 뜨지 않은 채 잡이 기다리는 상태로 보이면, 같은 사이트에서 승인을 기다리는 다른
+#     실행이 있는지 보고 그것을 먼저 거절하거나 취소한다. 답하지 않은 승인 요청은 답하거나 기한(30일)이 지날 때까지
+#     그 사이트의 배포와 되돌리기를 막을 수 있다. 승인을 기다리는 잡이 묶음의 차례를 차지하는지는 GitHub 문서에 없다.
 
 on:
   workflow_dispatch:
@@ -144,7 +149,7 @@ jobs:
           chmod 600 ~/.ssh/server_key
           # GitHub 호스트 키는 TLS로 받은 /meta에서(sync-data.yml과 같은 까닭).
           curl -fsS -H "Authorization: Bearer $META_TOKEN" https://api.github.com/meta \
-            | python3 -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
+            | python3 -I -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
             >> ~/.ssh/known_hosts
           cat >> ~/.ssh/config <<'SSHCFG'
           Host github-server
@@ -265,7 +270,14 @@ jobs:
           }
           mapfile -t b < <(cells "$before")
           mapfile -t a < <(cells "$after")
+          # 서버 스크립트의 마지막 보고 줄도 사이트의 version.json에서 온 값을 담는다. 정한 형식일 때만 요약에 옮긴다.
           report=$(grep -E '^==> Rolled ' "$log" | tail -n 1 || true)
+          report_re='^==> Rolled (back (dev|prod) to|data on prod back to) [0-9A-Za-z. ()]+$'
+          if [ -z "$report" ]; then
+            report="없음"
+          elif ! [[ $report =~ $report_re ]]; then
+            report="정한 형식이 아니라 옮기지 않았다. 로그에 있다"
+          fi
           {
             echo "## $SITE_NAME 되돌리기"
             echo
@@ -275,7 +287,7 @@ jobs:
             echo
             echo "사이트를 읽은 곳: $SITE_URL. 되돌린 뒤의 값은 서버 스크립트가 끝난 뒤 사이트를 다시 읽은 것이다."
             echo
-            echo "서버 스크립트의 보고: ${report:-없음}"
+            echo "서버 스크립트의 보고: $report"
             echo
             echo "결과: $result"
           } >> "$GITHUB_STEP_SUMMARY"

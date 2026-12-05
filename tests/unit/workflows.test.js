@@ -5,11 +5,18 @@
 // these files use: jobs at two spaces under `jobs:`, block sequences of steps, `run:` as one line or a `|`/`>`
 // block, and anchors (`&name`) with aliases (`*name`). A job that reuses steps or an environment through an alias
 // is checked against the anchored text, so `retry: steps: *deploy-steps` is held to the same rules as `deploy`.
+//
+// 알려진 한계(글로 읽는 시험이 막지 못하는 것):
+//   - 거쳐 가는 잡. 배포 잡(환경 dev, prod, data-prod)이 빌드 잡의 출력을 자기 출력으로 옮겨 적으면, 쓰기 잡은 배포 잡의
+//     출력만 읽으므로 규칙을 통과한다. 값이 잡 사이를 어떻게 흐르는지는 읽지 않는다.
+//   - 서버 저장소의 고정 커밋. `git fetch origin "$sha" main`처럼 고정한 변수와 브랜치를 한 줄에서 함께 받으면 통과한다.
+//     규칙은 fetch 줄에 그 변수가 있는지와 받은 HEAD가 그 값인지만 본다.
 
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -19,6 +26,11 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), "utf8").split("\n");
 
 // 배포 키와 그 키를 꺼낼 수 있는 환경(머지로 시작하는 배포의 설계 §8의 1).
 const KEY_ENV = { DEV_DEPLOY_SSH_KEY: "dev", PROD_DEPLOY_SSH_KEY: "prod", DATA_PROD_DEPLOY_SSH_KEY: "data-prod" };
+// 환경마다 그 사이트의 동시 실행 묶음. 배포 잡과 되돌리기 잡이 같은 이름을 써야 차례로 돈다(ADR-071 §7).
+const ENV_GROUP = { dev: "deploy-dev", prod: "deploy-prod", "data-prod": "deploy-data-prod" };
+// 배포 키가 있는 잡과 쓰기 토큰이 있는 잡이 쓸 수 있는 액션. 쓰기 잡은 저장소를 체크아웃하지 않는다.
+const KEY_JOB_ACTIONS = ["actions/checkout", "actions/download-artifact"];
+const WRITE_JOB_ACTIONS = ["actions/download-artifact"];
 
 const indent = (line) => line.match(/^ */)[0].length;
 const blank = (line) => /^\s*(#.*)?$/.test(line);
@@ -184,6 +196,55 @@ function contentsPermission(lines, job) {
   return line ? norm(line.replace(/^\s+contents:\s*/, "").trim()) : null;
 }
 
+/** A job whose token can write to the repository (`contents: write`). */
+const isWriteJob = (lines, job) => contentsPermission(lines, job) === "write";
+
+/** A job that holds a deploy key or a write token. */
+const isGuardedJob = (lines, job) => isKeyJob(job) || isWriteJob(lines, job);
+
+/** The actions a job uses (`owner/repo` or `./path`, without the ref), the job-level `uses:` of a reusable workflow included. */
+const actionsUsed = (job) => job.lines.map((l) => l.match(/^\s*(?:- )?uses:\s*["']?([^\s"'@#]+)/)?.[1]).filter(Boolean);
+
+/** A job's `if:` without the `${{ }}` wrapper, or "" when it has none. */
+const jobIf = (job) => (jobValue(job, "if") ?? "").replace(/^\$\{\{\s*|\s*\}\}$/g, "");
+
+/** What starts a workflow that is not `push` to dev or main or `workflow_dispatch`: one line per other trigger. */
+function otherTriggers(lines) {
+  const i = lines.findIndex((l) => /^["']?on["']?:/.test(l));
+  if (i < 0) return ["on:이 없다"];
+  const inline = lines[i].replace(/^["']?on["']?:/, "").replace(/#.*$/, "").trim();
+  if (inline) return inline === "workflow_dispatch" ? [] : [`on: ${inline}`];
+  const block = lines.slice(i + 1, blockEnd(lines, i)).filter((l) => !blank(l));
+  const bad = [];
+  block.forEach((l, k) => {
+    if (indent(l) !== 2) return;
+    const m = l.match(/^ {2}([\w-]+):\s*(?:#.*)?$/);
+    const next = block.findIndex((x, j) => j > k && indent(x) <= 2);
+    const body = block.slice(k + 1, next < 0 ? block.length : next);
+    if (m?.[1] === "workflow_dispatch") return;
+    if (m?.[1] !== "push") {
+      bad.push(l.trim());
+      return;
+    }
+    // push: only `branches:` naming dev and/or main (inline `[dev, main]` or a block list).
+    const keys = body.filter((x) => indent(x) === 4);
+    const head = keys[0]?.match(/^ {4}branches:\s*(.*?)\s*(?:#.*)?$/);
+    if (keys.length !== 1 || !head) {
+      bad.push(`push: ${keys.map((x) => x.trim()).join(", ") || "브랜치 없음"}`);
+      return;
+    }
+    const names = head[1]
+      ? head[1].replace(/^\[|\]$/g, "").split(",").map((s) => s.trim())
+      : body.filter((x) => indent(x) > 4).map((x) => x.replace(/^\s*-\s*/, "").replace(/\s*#.*$/, "").trim());
+    const unq = names.map((s) => s.replace(/^["']|["']$/g, ""));
+    if (!unq.length || unq.some((b) => b !== "dev" && b !== "main")) bad.push(`push: branches ${names.join(", ")}`);
+  });
+  return bad;
+}
+
+// The shared-group expression of a key job: `${{ <condition> && '<name>' || <a name unique to the run> }}`.
+const SHARED_GROUP = /^\$\{\{\s*(.*\b(?:needs|inputs)\.[^|]*?)\s*&&\s*'([\w-]+)'\s*\|\|\s*(.*\bgithub\.run_id\b.*?)\s*\}\}$/;
+
 /** Runs `check(file, lines)` as one subtest per workflow. */
 async function perFile(t, check) {
   for (const f of FILES) {
@@ -263,6 +324,7 @@ test("배포 경로 표시의 paths와 스크립트의 감시 목록이 같다",
     "scripts/release_notes.py",
     "package.json",
     "package-lock.json",
+    "tests/unit/workflows.test.js",
   ];
   const start = lines.findIndex((l) => /^ {4}paths:/.test(l));
   assert.ok(start >= 0, "paths가 없다");
@@ -321,10 +383,10 @@ test("배포 키는 정해진 환경의 잡에서만 쓴다", () => {
   assert.ok(seen.has("DATA_PROD_DEPLOY_SSH_KEY"), "DATA_PROD_DEPLOY_SSH_KEY를 쓰는 잡을 찾지 못했다");
 });
 
-test("배포 키를 쓰는 잡은 npm과 node를 실행하지 않는다", async (t) => {
+test("배포 키나 쓰기 토큰이 있는 잡은 npm과 node를 실행하지 않는다", async (t) => {
   await perFile(t, (f, lines) => {
     const bad = [];
-    for (const job of jobs(lines).filter(isKeyJob)) {
+    for (const job of jobs(lines).filter((j) => isGuardedJob(lines, j))) {
       for (const word of npmWords(job)) bad.push(`${job.name}: ${word}`);
       if (setsUpNode(job)) bad.push(`${job.name}: actions/setup-node`);
     }
@@ -332,21 +394,47 @@ test("배포 키를 쓰는 잡은 npm과 node를 실행하지 않는다", async 
   });
 });
 
-test("쓰기 권한이 있는 잡은 npm이나 앱과 데이터 코드를 실행한 잡의 출력에서 정한 이름만 읽는다", async (t) => {
-  // A tool run by npm, or a script of the app or data checkout, can tamper with the runner and so with that job's outputs. A job
-  // with a write token must not take a tag name or a commit from there: only flags that can merely suppress its work.
+test("배포 키나 쓰기 토큰이 있는 잡은 정해 둔 액션만 쓴다", async (t) => {
+  // Key jobs check out the app (read as git data) and take the build job's artifact; write jobs only take an artifact.
+  await perFile(t, (f, lines) => {
+    const bad = [];
+    for (const job of jobs(lines)) {
+      const allowed = isWriteJob(lines, job) ? WRITE_JOB_ACTIONS : isKeyJob(job) ? KEY_JOB_ACTIONS : null;
+      if (!allowed) continue;
+      for (const action of actionsUsed(job)) if (!allowed.includes(action)) bad.push(`${job.name}: ${action}`);
+    }
+    assert.deepEqual(bad, []);
+  });
+});
+
+test("배포 키나 쓰기 토큰이 있는 잡의 run:에는 식(${{ }})이 없다", async (t) => {
+  // Values reach the shell through `env:` only, so no expression is pasted into a command (a path under
+  // `${{ github.workspace }}` included, which the checkout rule below would not recognise).
+  await perFile(t, (f, lines) => {
+    const bad = [];
+    for (const job of jobs(lines).filter((j) => isGuardedJob(lines, j))) {
+      for (const r of runs(job.lines)) if (r.includes("${{")) bad.push(`${job.name}: ${r.split("\n").find((l) => l.includes("${{")).trim()}`);
+    }
+    assert.deepEqual(bad, []);
+  });
+});
+
+test("쓰기 권한이 있는 잡은 배포 잡의 출력과 정해 둔 표시만 읽는다", async (t) => {
+  // Any job other than a deploy job (environment dev, prod or data-prod) may have run npm tools or repository code and so may
+  // have tampered with its outputs. A job with a write token takes a tag name or a commit only from a deploy job, and from
+  // the others only flags that can merely suppress its work.
   const ALLOWED = new Set(["released"]);
   await perFile(t, (f, lines) => {
     const all = jobs(lines);
-    const untrusted = new Set(
-      all.filter((job) => npmWords(job).length || setsUpNode(job) || checkoutCodeUses(job).length).map((job) => job.name),
-    );
+    const deployJobs = new Set(all.filter((j) => Object.values(KEY_ENV).includes(environmentOf(j))).map((j) => j.name));
     const bad = [];
-    for (const job of all.filter((j) => contentsPermission(lines, j) === "write")) {
+    for (const job of all.filter((j) => isWriteJob(lines, j))) {
       for (const l of job.lines) {
+        if (/^\s*#/.test(l)) continue;
         if (/toJSON\s*\(\s*needs\b/.test(l)) bad.push(`${job.name}: ${l.trim()}`);
+        if (/\bneeds\s*\[/.test(l)) bad.push(`${job.name}: 대괄호 표기 ${l.trim()}`);
         for (const m of l.matchAll(/\bneeds\s*\.\s*([\w-]+)\s*\.\s*outputs\b(?:\s*\.\s*([\w-]+))?/g)) {
-          if (untrusted.has(m[1]) && !ALLOWED.has(m[2])) bad.push(`${job.name}: needs.${m[1]}.outputs.${m[2] ?? "?"}`);
+          if (!deployJobs.has(m[1]) && !ALLOWED.has(m[2])) bad.push(`${job.name}: needs.${m[1]}.outputs.${m[2] ?? "?"}`);
         }
       }
     }
@@ -354,12 +442,44 @@ test("쓰기 권한이 있는 잡은 npm이나 앱과 데이터 코드를 실행
   });
 });
 
-test("배포 키를 쓰는 잡은 앱과 데이터 checkout의 파일을 실행하지 않는다", async (t) => {
+test("배포 키나 쓰기 토큰이 있는 잡은 앱과 데이터 checkout의 파일을 실행하지 않는다", async (t) => {
   // The app and data checkouts are read as git data and files only (checkoutCodeUses).
   await perFile(t, (f, lines) => {
     const bad = [];
-    for (const job of jobs(lines).filter(isKeyJob)) {
+    for (const job of jobs(lines).filter((j) => isGuardedJob(lines, j))) {
       for (const use of checkoutCodeUses(job)) bad.push(`${job.name}: ${use}`);
+    }
+    assert.deepEqual(bad, []);
+  });
+});
+
+test("배포 키나 쓰기 토큰이 있는 워크플로는 dev나 main의 push와 실행 단추로만 시작한다", async (t) => {
+  // An issue, a comment, another workflow, a schedule, a PR or a Release must never start a deploy: those run on the
+  // default branch (dev) and would pass the environments' branch rules.
+  await perFile(t, (f, lines) => {
+    if (!jobs(lines).some((j) => isGuardedJob(lines, j))) return;
+    assert.deepEqual(otherTriggers(lines), []);
+  });
+});
+
+test("모든 워크플로는 맨 위에 permissions를 둔다", async (t) => {
+  // Without it a job gets the repository's default token permissions, which may include write.
+  await perFile(t, (f, lines) => {
+    assert.ok(lines.some((l) => /^permissions:/.test(l)), "맨 위의 permissions가 없다");
+  });
+});
+
+test("환경이 있는 잡의 python3 -c는 격리 모드(-I)로 실행한다", async (t) => {
+  // `python3 -c` puts the current directory first on the import path; a `json.py` there would run with the job's secrets.
+  await perFile(t, (f, lines) => {
+    const bad = [];
+    for (const job of jobs(lines).filter((j) => environmentOf(j))) {
+      for (const r of runs(job.lines)) {
+        for (const m of r.matchAll(/\bpython3?((?:\s+-[A-Za-z]+)+)/g)) {
+          const flags = m[1].trim().split(/\s+/);
+          if (flags.some((x) => /^-[A-Za-z]*c$/.test(x)) && !flags.some((x) => /^-[A-Za-z]*I/.test(x))) bad.push(`${job.name}: ${m[0].trim()}`);
+        }
+      }
     }
     assert.deepEqual(bad, []);
   });
@@ -398,23 +518,74 @@ test("dev 배포 잡은 빌드가 늦지 않았을 때만 실행한다", () => {
 
 test("배포 키를 쓰는 잡은 배포할 때만 같은 동시 실행 묶음에 들어간다", async (t) => {
   // GitHub keeps one pending job per group and cancels the older one, so a job that will not deploy must never hold the
-  // shared name: the group is `${{ <needs condition> && '<name>' || <a name unique to the run> }}`. A job chosen by a
-  // dispatch input (rollback.yml) may use `inputs.` instead of `needs.`, and then the condition must be the job's `if:`.
-  const shared = /^\$\{\{\s*(.*\b(?:needs|inputs)\.[^|]*?)\s*&&\s*'([\w-]+)'\s*\|\|\s*(.*\bgithub\.run_id\b.*?)\s*\}\}$/;
+  // shared name: the group is `${{ <condition> && '<name>' || <a name unique to the run> }}` (SHARED_GROUP). The condition
+  // is the job's `if:`, so a skipped job takes the unique name; a job without `if:` runs when the job it needs succeeded,
+  // and the condition says exactly that (`needs.<job>.result == 'success'`).
   await perFile(t, (f, lines) => {
     const bad = [];
     const keyJobs = jobs(lines).filter(isKeyJob);
     if (keyJobs.length && lines.some((l) => /^concurrency:/.test(l))) bad.push("워크플로 전체에 동시 실행 묶음이 있다");
     for (const job of keyJobs) {
       const group = jobValue(job, "concurrency", "group");
-      const m = group?.match(shared);
+      const m = group?.match(SHARED_GROUP);
+      const cond = jobIf(job);
       if (!m) bad.push(`${job.name}: ${group}`);
-      else if (!/\bneeds\./.test(m[1]) && m[1] !== (jobValue(job, "if") ?? "").replace(/^\$\{\{\s*|\s*\}\}$/g, "")) {
-        bad.push(`${job.name}: 묶음의 조건(${m[1]})이 잡의 if와 다르다`);
-      }
+      else if (cond && m[1] !== cond) bad.push(`${job.name}: 묶음의 조건(${m[1]})이 잡의 if(${cond})와 다르다`);
+      else if (!cond && !/^needs\.[\w-]+\.result\s*==\s*'success'$/.test(m[1])) bad.push(`${job.name}: if가 없는데 묶음의 조건이 ${m[1]}이다`);
     }
     assert.deepEqual(bad, []);
   });
+});
+
+test("배포 키를 쓰는 잡의 묶음 이름은 환경이 정하고, 기다리는 잡을 취소하지 않는다", async (t) => {
+  // The deploy and rollback jobs of one site queue in one group (dev → deploy-dev, prod → deploy-prod, data-prod →
+  // deploy-data-prod). With cancel-in-progress a later job would stop a deploy or a rollback halfway.
+  await perFile(t, (f, lines) => {
+    const bad = [];
+    for (const job of jobs(lines).filter(isKeyJob)) {
+      const env = environmentOf(job);
+      const name = jobValue(job, "concurrency", "group")?.match(SHARED_GROUP)?.[2];
+      if (!ENV_GROUP[env] || name !== ENV_GROUP[env]) bad.push(`${job.name}: 환경 ${env}의 묶음이 ${name}이다(${ENV_GROUP[env]}여야 한다)`);
+      if (jobValue(job, "concurrency", "cancel-in-progress") !== "false") bad.push(`${job.name}: cancel-in-progress가 false가 아니다`);
+    }
+    assert.deepEqual(bad, []);
+  });
+});
+
+test("운영 배포 잡은 이 빌드로 이미 Release했으면 건너뛴다", () => {
+  // released: 정식 태그 X.Y.Z가 같은 빌드 커밋의 다른 커밋에 있다. 운영을 되돌린 뒤라면 승인이 되돌린 빌드를 다시 배포하므로,
+  // 승인 요청 없이 건너뛴다(되돌린 빌드로 돌아가는 것은 rollback.yml). retry와 release는 deploy를 따라 건너뛴다.
+  const all = jobs(read("deploy-prod.yml"));
+  const deploy = all.find((j) => j.name === "deploy");
+  const cond = jobIf(deploy);
+  assert.match(cond, /needs\.build\.outputs\.released\s*!=\s*'true'/);
+  assert.doesNotMatch(cond, /\|\||always\(\)|cancelled\(\)|failure\(\)/, `조건이 released를 우회할 수 있다: ${cond}`);
+  const retry = all.find((j) => j.name === "retry");
+  assert.doesNotMatch(jobIf(retry), /always\(\)|cancelled\(\)|failure\(\)/, "retry가 건너뛴 deploy 없이 실행될 수 있다");
+  assert.match(jobIf(all.find((j) => j.name === "release")), /needs\.build\.outputs\.released\s*!=\s*'true'/);
+});
+
+test("되돌리기 요약은 서버 스크립트의 보고 줄을 정한 형식일 때만 옮긴다", () => {
+  // The report line carries text from the site's version.json; the summary is Markdown. Run the workflow's own pattern.
+  const lines = read("rollback.yml");
+  const def = lines.map((l) => l.match(/^\s*report_re='([^']+)'\s*$/)?.[1]).find(Boolean);
+  assert.ok(def, "rollback.yml에 report_re='…'가 없다");
+  const matches = (s) => spawnSync("bash", ["-c", '[[ $2 =~ $1 ]]', "-", def, s]).status === 0;
+  for (const ok of ["==> Rolled back prod to 2.3.12.3 (app 270b16f)", "==> Rolled back dev to 2.3.11", "==> Rolled data on prod back to bd18d5e (format 1)"]) {
+    assert.ok(matches(ok), ok);
+  }
+  for (const no of [
+    "==> Rolled back prod to 2.3.12.3 <img src=x>",
+    "==> Rolled back prod to [x](https://example.com)",
+    "==> Rolled back prod to 2.3.12.3 | x |",
+    "==> Rolled back staging to 2.3.12",
+    "==> Rolled back prod to ",
+  ]) {
+    assert.ok(!matches(no), no);
+  }
+  const text = lines.join("\n");
+  assert.match(text, /\[\[\s*\$report\s*=~\s*\$report_re\s*\]\]/, "보고 줄을 report_re로 확인하지 않는다");
+  assert.doesNotMatch(text, /서버 스크립트의 보고: \$\{report:-없음\}/, "보고 줄을 확인 없이 요약에 적는다");
 });
 
 test("되돌리기는 대상마다 잡 하나이고, 연결 실패에도 다시 실행하지 않는다", () => {
