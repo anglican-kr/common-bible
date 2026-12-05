@@ -20,13 +20,9 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), "utf8").split("\n");
 // 배포 키와 그 키를 꺼낼 수 있는 환경(머지로 시작하는 배포의 설계 §8의 1).
 const KEY_ENV = { DEV_DEPLOY_SSH_KEY: "dev", PROD_DEPLOY_SSH_KEY: "prod", DATA_PROD_DEPLOY_SSH_KEY: "data-prod" };
 
-// 아직 다시 쓰지 않은 워크플로. 그 파일의 검사는 todo로 돌려 실패를 보여 주되 시험 전체를 막지 않는다.
-const NOT_YET_REWRITTEN = {
-  "deploy-prod.yml": "운영 배포 워크플로를 다시 쓰는 작업에서 표시를 뗀다",
-};
-// 액션을 아직 해시로 고정하지 않은 워크플로.
+// 액션을 아직 해시로 고정하지 않은 워크플로. 그 파일의 검사는 todo로 돌려 실패를 보여 주되 시험 전체를 막지 않는다.
 const NOT_YET_PINNED = Object.fromEntries(
-  ["deploy-prod.yml", "engine-data.yml", "ledger.yml", "prose.yml", "sync-data.yml", "test.yml"].map((f) => [f, "액션을 고정하는 작업 15에서 표시를 뗀다"]),
+  ["engine-data.yml", "ledger.yml", "prose.yml", "sync-data.yml", "test.yml"].map((f) => [f, "액션을 고정하는 작업 15에서 표시를 뗀다"]),
 );
 
 const indent = (line) => line.match(/^ */)[0].length;
@@ -150,7 +146,7 @@ const isKeyJob = (job) =>
   Object.keys(KEY_ENV).some((key) => job.lines.some((l) => secretRef(key).test(l))) || Object.values(KEY_ENV).includes(environmentOf(job));
 
 /** Runs `check(file, lines)` as one subtest per workflow; files in `pending` run as todo. */
-async function perFile(t, check, pending = NOT_YET_REWRITTEN) {
+async function perFile(t, check, pending = {}) {
   for (const f of FILES) {
     await t.test(f, pending[f] ? { todo: pending[f] } : {}, () => check(f, read(f)));
   }
@@ -226,6 +222,7 @@ test("배포 키는 정해진 환경의 잡에서만 쓴다", () => {
   }
   assert.deepEqual(bad, []);
   assert.ok(seen.has("DEV_DEPLOY_SSH_KEY"), "DEV_DEPLOY_SSH_KEY를 쓰는 잡을 찾지 못했다");
+  assert.ok(seen.has("PROD_DEPLOY_SSH_KEY"), "PROD_DEPLOY_SSH_KEY를 쓰는 잡을 찾지 못했다");
 });
 
 test("배포 키를 쓰는 잡은 npm과 node를 실행하지 않는다", async (t) => {
@@ -311,7 +308,7 @@ test("배포 키를 쓰는 잡은 배포할 때만 같은 동시 실행 묶음�
   });
 });
 
-test("Release 이벤트로 시작하는 워크플로가 없다", { todo: "deploy-prod.yml의 Release 실행 조건을 바꾸는 작업 15에서 표시를 뗀다" }, () => {
+test("Release 이벤트로 시작하는 워크플로가 없다", () => {
   const bad = [];
   for (const f of FILES) {
     const lines = read(f);
