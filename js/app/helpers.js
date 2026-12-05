@@ -978,18 +978,28 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       }));
   }
 
-  // ── 설정 맨 아래의 버전 줄(ADR-063 §1) ──
-  // 배포한 빌드의 version.json 사본에는 app_commit(배포하는 앱 파일을 마지막으로 바꾼 커밋)이 더 있다(서버 저장소
-  // build-deploy.sh, ADR-052). 데이터 커밋과 데이터 버전(그 커밋의 한국 시간 날짜, ADR-063 §2)은 데이터 빌드의
-  // /data/data-version.json에 있고, 데이터를 따로 배포하기 전(ADR-061)의 빌드에만 version.json의 data_commit이 있다.
-  // 저장소의 version.json에는 둘 다 없다. dev와 운영 모두 해시를 보인다: 데이터만 낸 배포는 version.json을 바꾸지 않으므로
-  // 기기의 version.json은 그 기기에서 돌고 있는 앱의 것이고, data-version.json은 서비스 워커가 네트워크에서 먼저 받는다.
-  // 링크만 다르다. dev는 그 빌드의 pre-release, 운영은 그 버전의 Release다(`releaseUrl`, 업데이트 알림도 같다). 호스트 목록은
-  // sw.js의 IS_DEV와 같다(helpers.test.js가 비교한다).
+  // ── 설정 맨 아래의 버전 줄(ADR-063 §1, ADR-070 §4) ──
+  // 빌드는 해시 대신 번호로 보인다(ADR-070). 배포한 빌드의 version.json 사본에는 build(앱 빌드 번호 N, 화면의 X.Y.Z.N)와
+  // app_commit이 더 있다(서버 저장소의 빌드, ADR-052, ADR-070 §1). 데이터 커밋, 데이터 버전(그 커밋의 한국 시간 날짜,
+  // ADR-063 §2), 데이터 빌드 번호(그날 몇 번째 커밋인지, ADR-070 §3)는 데이터 빌드의 /data/data-version.json에 있고,
+  // 데이터를 따로 배포하기 전(ADR-061)의 빌드에만 version.json의 data_commit이 있다. 저장소의 version.json에는 셋 다 없다.
+  // 해시는 화면에 보이지 않고 두 파일에 남는다. 다만 build가 없는 데이터 빌드(ADR-070 전에 만든 것, 되돌린 것)는 날짜와
+  // 해시를 보인다. 운영의 데이터는 앱보다 늦게 바뀔 수 있어 이 경우가 실제로 생긴다. dev와 운영 모두 번호를 보인다: 데이터만
+  // 배포하면 version.json은 바뀌지 않으므로 기기의 version.json은 그 기기에서 돌고 있는 앱의 것이고, data-version.json은
+  // 서비스 워커가 네트워크에서 먼저 받는다. 링크만 다르다. dev는 그 빌드의 pre-release(`X.Y.Z.N`), 운영은 그 버전의
+  // Release(`X.Y.Z`)다(`releaseUrl`, 업데이트 알림도 같다). 호스트 목록은 sw.js의 IS_DEV와 같다(helpers.test.js가 비교한다).
   const DEV_HOSTS = ["dev.anglican.kr", "localhost", "127.0.0.1"];
   const COMMIT_RE = /^[0-9a-f]{7,40}$/;
   const DATA_VERSION_RE = /^\d{4}\.\d{2}\.\d{2}$/;
   const REPO_URL = "https://github.com/anglican-kr/common-bible";
+
+  /**
+   * Whether `n` is a build number (ADR-070 §1, §3): a positive integer. Anything else counts as no number.
+   * @param {unknown} n @returns {n is number}
+   */
+  function isBuildNumber(n) {
+    return typeof n === "number" && Number.isInteger(n) && n > 0;
+  }
 
   /**
    * Whether `hostname` is a dev host: version links open the build's pre-release, and the settings screen offers the
@@ -1001,38 +1011,48 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
-   * The release notes for a build (ADR-063 §1). A dev host with the app commit opens that build's pre-release, whose
-   * tag is the build id `X.Y.Z-<app commit>` (prerelease.sh); otherwise the version's Release, or the release list
-   * when the version is unknown. An app value that is not a short hash counts as missing.
+   * 빌드 식별자(ADR-070 §1): `build`가 빌드 번호면 「2.3.12.3」, 아니면 버전만(「2.3.12」, 저장소의 version.json).
+   * @param {string} version
+   * @param {unknown} build
+   */
+  function versionLabel(version, build) {
+    return isBuildNumber(build) ? `${version}.${build}` : version;
+  }
+
+  /**
+   * The release notes for a build (ADR-063 §1, ADR-070 §2). A dev host with the build number opens that build's
+   * pre-release, whose tag is the build id `X.Y.Z.N`; otherwise the version's Release, or the release list when the
+   * version is unknown. A build that is not a positive integer counts as missing.
    * @param {string | null | undefined} version
-   * @param {string | null | undefined} app
+   * @param {unknown} build
    * @param {string} hostname
    */
-  function releaseUrl(version, app, hostname) {
+  function releaseUrl(version, build, hostname) {
     if (!version) return `${REPO_URL}/releases`;
-    const tag = app && COMMIT_RE.test(app) && isDevHost(hostname) ? `${version}-${app}` : version;
+    const tag = isDevHost(hostname) ? versionLabel(version, build) : version;
     return `${REPO_URL}/releases/tag/${encodeURIComponent(tag)}`;
   }
 
   /**
-   * 버전 줄의 글과 링크. 설정 화면은 `lines`를 한 줄씩 보인다(사용자 결정 2026-12-05): 「공동번역성서 2.2.11-f3da15e」(제품 버전과 앱
-   * 해시) 아래에 「데이터 2026.11.29-c03e052」(데이터 버전과 데이터 해시). 없는 것은 빼고(데이터 버전이 없는 데이터 빌드는
-   * 「데이터 c03e052」), 데이터 해시가 없으면 한 줄이다. `label`은 그 줄들을 「 · 」로 이은 한 줄이다(화면 진단 정보의 첫 줄). 링크는
-   * `releaseUrl`이다(dev 호스트에서 앱 해시가 있으면 그 빌드의 pre-release, 아니면 그 버전의 Release). 짧은 해시의 형식(16진수
-   * 7-40자)이나 날짜의 형식(YYYY.MM.DD)이 아닌 값은 없는 것으로 본다.
+   * 버전 줄의 글과 링크(ADR-070 §4). 설정 화면은 `lines`를 한 줄씩 보인다(사용자 결정 2026-12-05): 「공동번역성서 2.3.12.3」(빌드
+   * 식별자, 앱 빌드 번호가 없으면 「공동번역성서 2.3.12」) 아래에 「데이터 2026.12.05.1」(데이터 버전과 데이터 빌드 번호). 데이터
+   * 빌드 번호나 데이터 버전이 없는 데이터 빌드는 해시를 보인다(「데이터 2026.12.04-77a3d84」, 데이터 버전도 없으면
+   * 「데이터 77a3d84」). 데이터 해시도 없으면 한 줄이다. `label`은 그 줄들을 「 · 」로 이은 한 줄이다(화면 진단 정보의 첫 줄).
+   * 링크는 `releaseUrl`이다(dev 호스트에서 앱 빌드 번호가 있으면 그 빌드의 pre-release, 아니면 그 버전의 Release). 양의 정수가
+   * 아닌 빌드 번호, 짧은 해시의 형식(16진수 7-40자)이 아닌 해시, 날짜의 형식(YYYY.MM.DD)이 아닌 데이터 버전은 없는 것으로 본다.
    * @param {string | null | undefined} version
-   * @param {{ app: string, data: string, dataVersion?: string } | null | undefined} build
+   * @param {import("../types.js").AppBuild | null | undefined} build
    * @param {string} hostname
    * @returns {{ label: string, lines: string[], href: string }}
    */
   function versionFooter(version, build, hostname) {
     if (!version) return { label: "공동번역성서", lines: ["공동번역성서"], href: `${REPO_URL}/releases` };
-    const app = build && COMMIT_RE.test(build.app) ? build.app : "";
     const data = build && COMMIT_RE.test(build.data) ? build.data : "";
-    const dataVersion = data && build && DATA_VERSION_RE.test(build.dataVersion ?? "") ? build.dataVersion : "";
-    const lines = [`공동번역성서 ${version}` + (app ? `-${app}` : "")];
-    if (data) lines.push(`데이터 ${dataVersion ? `${dataVersion}-` : ""}${data}`);
-    return { label: lines.join(" · "), lines, href: releaseUrl(version, app, hostname) };
+    const dataVersion = build && DATA_VERSION_RE.test(build.dataVersion ?? "") ? build.dataVersion : "";
+    const lines = [`공동번역성서 ${versionLabel(version, build?.build)}`];
+    if (dataVersion && isBuildNumber(build?.dataBuild)) lines.push(`데이터 ${dataVersion}.${build?.dataBuild}`);
+    else if (data) lines.push(`데이터 ${dataVersion ? `${dataVersion}-` : ""}${data}`);
+    return { label: lines.join(" · "), lines, href: releaseUrl(version, build?.build, hostname) };
   }
 
   return {
@@ -1040,7 +1060,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING, barBottom, barShift, scrollUnderBar,
     publishBarHeight, isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS,
-    DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, isDevHost, releaseUrl,
+    DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, versionLabel, isDevHost, releaseUrl,
   };
 })();
 

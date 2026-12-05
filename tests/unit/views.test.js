@@ -455,7 +455,7 @@ test("loadVersion: mirrors the build ids of a deployed version.json onto window.
   const h = loadDataFetching();
   h.setFetch(async () => ({ ok: true, json: async () => ({ version: "2.2.4", app_commit: "9985216", data_commit: "1de377e" }) }));
   assert.equal(await h.loadVersion(), "2.2.4");
-  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "9985216", data: "1de377e", dataVersion: "" });
+  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "9985216", data: "1de377e", dataVersion: "", build: 0, dataBuild: 0 });
 });
 
 test("loadVersion: the data build's data-version.json names the data commit (ADR-061 §6)", async () => {
@@ -464,7 +464,7 @@ test("loadVersion: the data build's data-version.json names the data commit (ADR
     ? { ok: true, json: async () => ({ format: 1, commit: "82c056b" }) }
     : { ok: true, json: async () => ({ version: "2.3.0", data_formats: [1], app_commit: "9985216", data_commit: "1de377e" }) }));
   assert.equal(await h.loadVersion(), "2.3.0");
-  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "9985216", data: "82c056b", dataVersion: "" });
+  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "9985216", data: "82c056b", dataVersion: "", build: 0, dataBuild: 0 });
   assert.ok(h.fetchCalls.includes("/data/data-version.json"));
 });
 
@@ -479,7 +479,7 @@ test("loadVersion: without data-version.json (before the split, a local server) 
       ? dataRes
       : { ok: true, json: async () => ({ version: "2.2.4", app_commit: "9985216", data_commit: "1de377e" }) }));
     await h.loadVersion();
-    assert.deepEqual({ ...h.windowStub.appBuild }, { app: "9985216", data: "1de377e", dataVersion: "" });
+    assert.deepEqual({ ...h.windowStub.appBuild }, { app: "9985216", data: "1de377e", dataVersion: "", build: 0, dataBuild: 0 });
   }
 });
 
@@ -489,7 +489,27 @@ test("loadVersion: the data build's data-version.json names the data version too
     ? { ok: true, json: async () => ({ format: 1, commit: "c03e052", version: "2026.11.29" }) }
     : { ok: true, json: async () => ({ version: "2.2.11", data_formats: [1], app_commit: "f3da15e" }) }));
   await h.loadVersion();
-  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "f3da15e", data: "c03e052", dataVersion: "2026.11.29" });
+  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "f3da15e", data: "c03e052", dataVersion: "2026.11.29", build: 0, dataBuild: 0 });
+});
+
+test("loadVersion: mirrors the build numbers of version.json and data-version.json (ADR-070 §4)", async () => {
+  const h = loadDataFetching();
+  h.setFetch(async (url) => (url === "/data/data-version.json"
+    ? { ok: true, json: async () => ({ format: 1, commit: "bd18d5e", version: "2026.12.05", build: 1 }) }
+    : { ok: true, json: async () => ({ version: "2.3.12", data_formats: [1], app_commit: "270b16f", build: 3 }) }));
+  await h.loadVersion();
+  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "270b16f", data: "bd18d5e", dataVersion: "2026.12.05", build: 3, dataBuild: 1 });
+});
+
+test("loadVersion: a build that is missing or not a positive integer gives 0 (ADR-070 §4)", async () => {
+  for (const build of [undefined, "3", 0, -1, 3.5, null, "3<b>"]) {
+    const h = loadDataFetching();
+    h.setFetch(async (url) => (url === "/data/data-version.json"
+      ? { ok: true, json: async () => ({ format: 1, commit: "bd18d5e", version: "2026.12.05", build }) }
+      : { ok: true, json: async () => ({ version: "2.3.12", data_formats: [1], app_commit: "270b16f", build }) }));
+    await h.loadVersion();
+    assert.deepEqual({ ...h.windowStub.appBuild }, { app: "270b16f", data: "bd18d5e", dataVersion: "2026.12.05", build: 0, dataBuild: 0 }, String(build));
+  }
 });
 
 /**
@@ -544,7 +564,7 @@ test("loadVersion: calls made while the first fetch is in flight share it (one r
   assert.deepEqual(await Promise.all([first, second]), ["2.2.4", "2.2.4"]);
   assert.equal(calls, 1);
   assert.equal(h.windowStub.appVersion, "2.2.4");
-  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "9985216", data: "1de377e", dataVersion: "" });
+  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "9985216", data: "1de377e", dataVersion: "", build: 0, dataBuild: 0 });
 });
 
 test("loadVersion: after a failed fetch the next call fetches again", async () => {
@@ -559,7 +579,7 @@ test("loadVersion: the repo's version.json (no ids) gives empty ids, a failed fe
   const h = loadDataFetching();
   h.setFetch(async () => ({ ok: true, json: async () => ({ version: "2.2.4", app_commit: 9985216 }) }));
   await h.loadVersion();
-  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "", data: "", dataVersion: "" });
+  assert.deepEqual({ ...h.windowStub.appBuild }, { app: "", data: "", dataVersion: "", build: 0, dataBuild: 0 });
   const h2 = loadDataFetching();
   h2.setFetch(async () => { throw new Error("network down"); });
   await h2.loadVersion();
