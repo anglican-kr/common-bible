@@ -88,12 +88,20 @@ function jobs(lines) {
 
 /** The environment name of a job (`environment: dev` or `environment:` with `name: dev` under it), or null. */
 function environmentOf(job) {
-  const i = job.lines.findIndex((l) => /^ {4}environment:/.test(l));
+  const name = jobValue(job, "environment", "name");
+  return name ? name.replace(/^["']|["']$/g, "") : null;
+}
+
+/** A job-level value: `key: value` on the job, or `key:` with `sub: value` under it (sub given), or null. */
+function jobValue(job, key, sub) {
+  const re = new RegExp(`^ {4}${key}:`);
+  const i = job.lines.findIndex((l) => re.test(l));
   if (i < 0) return null;
-  const inline = job.lines[i].replace(/^ {4}environment:\s*/, "").replace(/^&[\w-]+\s*/, "").trim();
-  if (inline) return inline.replace(/^["']|["']$/g, "");
-  const name = job.lines.slice(i + 1, blockEnd(job.lines, i)).find((l) => /^\s*name:/.test(l));
-  return name ? name.replace(/^\s*name:\s*/, "").trim().replace(/^["']|["']$/g, "") : null;
+  const inline = job.lines[i].replace(re, "").replace(/^\s*&[\w-]+/, "").trim();
+  if (inline || !sub) return inline;
+  const subRe = new RegExp(`^\\s*${sub}:\\s*`);
+  const line = job.lines.slice(i + 1, blockEnd(job.lines, i)).find((l) => subRe.test(l));
+  return line ? line.replace(subRe, "").trim() : null;
 }
 
 /** The shell text of every `run:` in the lines (one line, or the `|`/`>` block under it). */
@@ -207,6 +215,30 @@ test("서버 저장소는 고정한 커밋으로만 받는다", async (t) => {
     const clones = steps(lines).filter((s) => s.includes("common-bible-server.git"));
     const bad = clones.filter((s) => !readsPin.test(s) || /\bgit\s+clone\b/.test(s));
     assert.deepEqual(bad.map((s) => s.split("\n")[0].trim() + " …"), []);
+  });
+});
+
+test("dev 배포 잡은 빌드가 늦지 않았을 때만 실행한다", () => {
+  // build 잡이 dev 끝의 빌드 커밋을 다시 계산해 fresh를 적는다. 늦은 빌드의 잡이 배포 묶음에 들어오면 가장 새 배포를 취소한다.
+  const deploy = jobs(read("deploy-dev.yml")).find((j) => j.name === "deploy");
+  const cond = (jobValue(deploy, "if") ?? "").replace(/^\$\{\{\s*|\s*\}\}$/g, "");
+  assert.match(cond, /needs\.build\.outputs\.fresh\s*==\s*'true'/);
+  assert.doesNotMatch(cond, /\|\||!|always\(\)/, `조건이 fresh를 우회할 수 있다: ${cond}`);
+});
+
+test("배포 키를 쓰는 잡은 배포할 때만 같은 동시 실행 묶음에 들어간다", async (t) => {
+  // GitHub keeps one pending job per group and cancels the older one, so a job that will not deploy must never hold the
+  // shared name: the group is `${{ <needs condition> && '<name>' || <a name unique to the run> }}`.
+  const shared = /^\$\{\{\s*(.*\bneeds\.[^|]*?)\s*&&\s*'([\w-]+)'\s*\|\|\s*(.*\bgithub\.run_id\b.*?)\s*\}\}$/;
+  await perFile(t, (f, lines) => {
+    const bad = [];
+    const keyJobs = jobs(lines).filter((job) => Object.keys(KEY_ENV).some((key) => job.lines.some((l) => secretRef(key).test(l))));
+    if (keyJobs.length && lines.some((l) => /^concurrency:/.test(l))) bad.push("워크플로 전체에 동시 실행 묶음이 있다");
+    for (const job of keyJobs) {
+      const group = jobValue(job, "concurrency", "group");
+      if (!group || !shared.test(group)) bad.push(`${job.name}: ${group}`);
+    }
+    assert.deepEqual(bad, []);
   });
 });
 
