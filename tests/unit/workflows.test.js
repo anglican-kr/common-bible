@@ -145,6 +145,23 @@ const secretRef = (name) => new RegExp(`secrets\\s*(?:\\.\\s*${name}\\b|\\[\\s*[
 const isKeyJob = (job) =>
   Object.keys(KEY_ENV).some((key) => job.lines.some((l) => secretRef(key).test(l))) || Object.values(KEY_ENV).includes(environmentOf(job));
 
+/** The words of npm-family commands a job's `run:` text names (npm, node, npx). */
+const npmWords = (job) =>
+  ["npm", "node", "npx"].filter((word) => runs(job.lines).some((r) => new RegExp(`(^|[^\\w./-])${word}\\s`, "m").test(r)));
+
+/** The `contents` permission of a job: its own `permissions:`, else the workflow's (`write-all` counts as write). */
+function contentsPermission(lines, job) {
+  const norm = (v) => (v === null ? null : v.replace(/^["']|["']$/g, "").replace(/^write-all$/, "write"));
+  // A job's own `permissions:` replaces the workflow's whole block: without `contents` there, the job has none.
+  if (job.lines.some((l) => /^ {4}permissions:/.test(l))) return norm(jobValue(job, "permissions", "contents")) ?? "none";
+  const i = lines.findIndex((l) => /^permissions:/.test(l));
+  if (i < 0) return null;
+  const inline = lines[i].replace(/^permissions:/, "").trim();
+  if (inline) return norm(inline);
+  const line = lines.slice(i + 1, blockEnd(lines, i)).find((l) => /^\s+contents:/.test(l));
+  return line ? norm(line.replace(/^\s+contents:\s*/, "").trim()) : null;
+}
+
 /** Runs `check(file, lines)` as one subtest per workflow; files in `pending` run as todo. */
 async function perFile(t, check, pending = {}) {
   for (const f of FILES) {
@@ -229,9 +246,25 @@ test("배포 키를 쓰는 잡은 npm과 node를 실행하지 않는다", async 
   await perFile(t, (f, lines) => {
     const bad = [];
     for (const job of jobs(lines).filter(isKeyJob)) {
-      for (const r of runs(job.lines)) {
-        for (const word of ["npm", "node", "npx"]) {
-          if (new RegExp(`(^|[^\\w./-])${word}\\s`, "m").test(r)) bad.push(`${job.name}: ${word}`);
+      for (const word of npmWords(job)) bad.push(`${job.name}: ${word}`);
+    }
+    assert.deepEqual(bad, []);
+  });
+});
+
+test("쓰기 권한이 있는 잡은 npm을 실행한 잡의 출력에서 정한 이름만 읽는다", async (t) => {
+  // A tool run by npm in the build job can tamper with the runner and so with that job's outputs. A job with a write token
+  // must not take a tag name or a commit from there: only flags that can merely suppress its work are allowed.
+  const ALLOWED = new Set(["released"]);
+  await perFile(t, (f, lines) => {
+    const all = jobs(lines);
+    const npmJobs = new Set(all.filter((job) => npmWords(job).length).map((job) => job.name));
+    const bad = [];
+    for (const job of all.filter((j) => contentsPermission(lines, j) === "write")) {
+      for (const l of job.lines) {
+        if (/toJSON\s*\(\s*needs\b/.test(l)) bad.push(`${job.name}: ${l.trim()}`);
+        for (const m of l.matchAll(/\bneeds\s*\.\s*([\w-]+)\s*\.\s*outputs\b(?:\s*\.\s*([\w-]+))?/g)) {
+          if (npmJobs.has(m[1]) && !ALLOWED.has(m[2])) bad.push(`${job.name}: needs.${m[1]}.outputs.${m[2] ?? "?"}`);
         }
       }
     }
