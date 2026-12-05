@@ -16,9 +16,15 @@ name: Deploy prod
 #     그 실행의 승인 요청은 거절하고 늦은 실행을 승인한다.
 #   - 연결 실패로 retry 잡이 돌면 같은 환경이라 승인을 한 번 더 받는다.
 #
-# **이미 Release한 빌드.** main을 정식 태그 뒤의 문서나 데이터 포인터 커밋으로만 앞당기면 빌드 커밋은 정식 태그의
-# 커밋과 같다. build 잡이 이것을 보고 출력 `released`를 true로 둔다. deploy 잡은 그대로 돈다(운영이 이미 그 빌드면
-# 서버는 옮기지 않고 통과하고 검증만 한다). release 잡은 건너뛴다. 만들 태그와 Release가 없다.
+# **정식 태그가 이미 있을 때.** build 잡이 태그 `X.Y.Z`의 커밋을 보고 정한다.
+#   - 이 실행의 커밋이다(앞 시도가 태그만 만들고 Release를 만들지 못했다): 처음 실행과 같이 노트를 만들고, release
+#     잡의 `publish_release.sh`가 빠진 Release만 만든다(이미 있으면 아무것도 하지 않는다).
+#   - 다른 커밋이고 빌드 커밋이 같다(main을 정식 태그 뒤의 문서나 데이터 포인터 커밋으로만 앞당겼다): 출력
+#     `released`를 true로 둔다. deploy 잡은 그대로 돈다(운영이 이미 그 빌드면 서버는 옮기지 않고 검증만 한다).
+#     release 잡은 건너뛴다. 만들 태그와 Release가 없다.
+#   - 다른 커밋이고 빌드 커밋이 다르다: 그 버전은 다른 빌드로 이미 Release했다. build 잡이 승인 전에 멈춘다. 빌드
+#     도구만 바꾼 빌드도 기존 버전으로 혼자 운영에 배포하지 않고, 버전을 올리는 다음 릴리스와 함께 배포한다
+#     (ADR-052 §2, 설계 §4).
 #
 # **잡을 나눈 까닭(설계 §8의 4).** 앱 코드와 npm 도구(terser, acorn)를 실행하는 build 잡에는 배포 키가 없다.
 # 배포 키가 있는 잡(deploy, retry)은 앱 코드와 npm 도구를 실행하지 않는다. 앱 저장소는 git 기록과 깨끗한 작업 트리를
@@ -41,14 +47,14 @@ name: Deploy prod
 # 서버 저장소는 `.github/server-commit`에 적은 커밋만 받는다(설계 §8의 3).
 #
 # 실패하면 main은 앞당긴 채이고 main은 뒤로 돌리지 않는다(설계 §5).
-#   - build: 운영은 그대로다. 고친 뒤 실패한 잡을 다시 실행(Re-run)하거나, 고친 커밋으로 main을 다시 앞당긴다.
+#   - build: 운영은 그대로다. 다시 실행(Re-run)은 같은 커밋을 빌드한다. 원인이 저장소의 내용(노트가 없음, 버전을
+#     올리지 않음)이면 고친 커밋을 dev에 머지하고 main을 다시 앞당긴다. 새 push가 새 실행을 시작한다. 일시적인
+#     실패면 실패한 잡을 다시 실행한다.
 #   - 승인을 거절했거나 deploy가 옮기기 전에 멈췄으면 운영은 앞 빌드다. 고친 뒤 그 실행을 다시 실행(Re-run)한다.
 #     deploy 잡은 승인을 다시 받는다.
 #   - 새 빌드가 올라간 채 검증만 실패했으면 로그를 보고 사람이 `deploy.sh rollback prod`를 실행한다. 되돌린 뒤에는 이
 #     실행을 다시 실행(Re-run)하지 않는다. main과 seoul의 빌드 폴더가 그대로라 되돌린 빌드를 다시 배포한다.
-#   - release: 배포는 끝났다. 원인을 고친 뒤 그 잡만 Re-run 한다. 정식 태그 `X.Y.Z`가 이미 다른 커밋에 있으면
-#     `publish_release.sh`가 태그를 옮기지 않고 멈춘다. 빌드 커밋이 다른데 버전이 같다는 뜻이다(build 잡의 실행 요약이
-#     승인 전에 경고한다).
+#   - release: 배포는 끝났다. 원인을 고친 뒤 그 잡만 Re-run 한다.
 #   Re-run은 그 커밋의 워크플로와 스크립트를 실행하므로, 이 파일이나 `publish_release.sh`를 고친 내용은 그 실행에
 #   적용되지 않는다.
 #
@@ -160,9 +166,9 @@ jobs:
           if [ "$ok" != true ]; then echo "::error::deploy.sh build-commit의 출력이 네 줄의 정한 형식이 아닙니다"; exit 1; fi
           printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
 
-      # 정식 태그가 이미 있고 그 커밋의 빌드 커밋이 이 실행의 빌드 커밋과 같으면, 이 버전은 이 빌드로 이미 Release했다
-      # (머리 주석 「이미 Release한 빌드」). 빌드 커밋은 deploy-dev.yml이 dev 끝의 빌드 커밋을 계산하는 방법과 같이,
-      # 태그의 커밋을 임시 작업 폴더에 꺼내 계산한다.
+      # 정식 태그가 이미 있으면 그 커밋에 따라 released를 정하거나 멈춘다(머리 주석 「정식 태그가 이미 있을 때」).
+      # 태그 커밋의 빌드 커밋은 deploy-dev.yml이 dev 끝의 빌드 커밋을 계산하는 방법과 같이, 태그의 커밋을 임시 작업
+      # 폴더에 꺼내 계산한다.
       - name: 정식 태그 확인
         id: released
         env:
@@ -175,6 +181,12 @@ jobs:
             echo "정식 태그 $VERSION 이 아직 없습니다. 배포한 뒤 만듭니다."
             exit 0
           fi
+          if [ "$tagged" = "$GITHUB_SHA" ]; then
+            # 앞 시도가 태그만 만들었다. release 잡이 빠진 Release를 만든다(publish_release.sh는 같은 커밋의 태그를 받아들인다).
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::정식 태그 $VERSION 이 이미 이 실행의 커밋에 있습니다. 배포한 뒤 Release가 없으면 만듭니다."
+            exit 0
+          fi
           tip="$RUNNER_TEMP/tagged"
           git -C common-bible worktree add -q --detach "$tip" "$tagged"
           out=$(APP_ROOT="$tip" bash common-bible-server/scripts/deploy.sh build-commit)
@@ -185,9 +197,8 @@ jobs:
             echo "released=true" >> "$GITHUB_OUTPUT"
             echo "::notice::정식 태그 $VERSION 이 이미 같은 빌드(빌드 커밋 $BUILD_COMMIT)의 커밋 ${tagged:0:7}에 있습니다. 태그와 Release는 만들지 않습니다."
           else
-            echo "released=false" >> "$GITHUB_OUTPUT"
-            echo "tag_build=$tag_build" >> "$GITHUB_OUTPUT"
-            echo "::warning::정식 태그 $VERSION 이 다른 빌드(빌드 커밋 $tag_build)의 커밋 ${tagged:0:7}에 있습니다. 이 실행의 빌드 커밋은 $BUILD_COMMIT 입니다. 배포하면 태그를 옮기지 않아 Release 만들기가 멈춥니다. 버전을 올려야 하는 변경인지 확인해 주세요."
+            echo "::error::버전 $VERSION 은 이미 다른 빌드로 Release했습니다. 정식 태그 $VERSION 의 커밋 ${tagged:0:7}의 빌드 커밋은 $tag_build 이고, 이 실행의 빌드 커밋은 $BUILD_COMMIT 입니다. 이 변경은 버전을 올려 다음 릴리스로 배포해야 합니다(ADR-052 §2). 운영에 배포하지 않습니다."
+            exit 1
           fi
 
       # 배포 사본의 JS와 CSS에서 주석과 공백을 빼는 도구(terser, acorn)를 받는다(ADR-001 「배포 사본의 주석과 공백」).
@@ -221,8 +232,9 @@ jobs:
           mkdir -p "$NOTES_DIR"
           rc=0
           python3 scripts/release_notes.py "$VERSION" > "$NOTES_DIR/notes.md" || rc=$?
+          # 다시 실행(Re-run)은 같은 커밋을 빌드하므로 나중에 머지한 원장을 보지 못한다. 안내는 새 push로 가는 길만 적는다.
           if [ "$rc" -eq 3 ]; then
-            echo "::error::정식 Release $VERSION 의 노트가 없어 멈춥니다. 노트는 머리말이 branch: release/$VERSION 인 릴리스 PR 원장(docs/changes/)의 「릴리스 노트 초안」 절입니다. 원장이나 그 절이 없습니다(위의 메시지). 그 절을 담은 원장을 dev에 머지하고 main을 다시 앞당겨 주세요."
+            echo "::error::정식 Release $VERSION 의 노트가 없어 멈춥니다. 노트는 머리말이 branch: release/$VERSION 인 릴리스 PR 원장(docs/changes/)의 「릴리스 노트 초안」 절입니다. 원장이나 그 절이 없습니다(위의 메시지). 머지한 원장은 고칠 수 없으므로, 머리말에 branch: release/$VERSION 을 적고 그 절을 담은 새 원장을 dev에 머지한 뒤 main을 다시 앞당겨 주세요. 새 push가 새 실행을 시작합니다. 이 실행을 다시 실행(Re-run)해도 같은 커밋을 빌드해 노트가 없습니다."
             exit 1
           fi
           [ "$rc" -eq 0 ] || exit "$rc"
@@ -252,14 +264,11 @@ jobs:
           BUILD_ID: ${{ steps.ids.outputs.build_id }}
           BUILD_COMMIT: ${{ steps.ids.outputs.build_commit }}
           RELEASED: ${{ steps.released.outputs.released }}
-          TAG_BUILD: ${{ steps.released.outputs.tag_build }}
         run: |
           if [ "$RELEASED" = true ]; then
             release="만들지 않는다. 정식 태그 $VERSION 이 이미 이 빌드에 있다"
-          elif [ -n "$TAG_BUILD" ]; then
-            release="정식 태그 $VERSION 이 다른 빌드(빌드 커밋 $TAG_BUILD)에 있어 만들지 못한다. 버전을 올려야 하는 변경인지 확인한다"
           else
-            release="배포가 끝나면 정식 태그 $VERSION 과 Release를 만든다"
+            release="배포가 끝나면 정식 태그 $VERSION 과 Release를 만든다(이미 있는 것은 그대로 둔다)"
           fi
           {
             echo "## bible.anglican.kr에 배포할 빌드"
@@ -396,7 +405,7 @@ jobs:
     steps: *deploy-steps
 
   # 배포와 검증이 끝났을 때만(deploy나 retry가 deployed를 적었을 때) 실행한다. 승인을 거절했거나 배포가 실패했으면
-  # 태그와 Release를 만들지 않는다. 이 빌드로 이미 Release했으면(released) 건너뛴다(머리 주석 「이미 Release한 빌드」).
+  # 태그와 Release를 만들지 않는다. 이 빌드로 이미 Release했으면(released) 건너뛴다(머리 주석 「정식 태그가 이미 있을 때」).
   release:
     name: 정식 Release 만들기
     needs: [build, deploy, retry]
