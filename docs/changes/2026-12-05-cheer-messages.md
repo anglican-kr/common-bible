@@ -1,4 +1,5 @@
 ---
+pr: 825
 date: 2026-12-05
 branch: feat/cheer-messages
 title: "feat: 완독 축하 문구를 여러 문장에서 무작위로"
