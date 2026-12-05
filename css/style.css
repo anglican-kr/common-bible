@@ -8309,6 +8309,14 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   }
 }
 
+/* One-button notice (openNoticeModal): the message keeps its line breaks (통독 축하의 두 문장, ADR-069 §3) and wraps
+   between words (DESIGN.md의 한국어 줄바꿈); a word wider than the dialog still breaks */
+#bm-confirm-modal.bm-notice #bm-confirm-body {
+  white-space: pre-line;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 /* One-button notice (openNoticeModal): neutral button instead of the danger one */
 #bm-confirm-modal.bm-notice #bm-confirm-ok {
   background: var(--accent);

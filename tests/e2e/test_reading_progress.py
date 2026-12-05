@@ -912,7 +912,7 @@ def test_통독_축하는_열린_확인_창을_덮지_않고_닫힌_뒤에_뜬�
         assert page.evaluate("() => window.__deleted") is True
         page.clock.run_for(100)
         assert dialog.is_visible()
-        assert dialog.get_by_role("heading").inner_text() == "완독을 축하합니다"
+        assert dialog.get_by_role("heading").inner_text() == "🎉 완독을 축하합니다!"
     finally:
         ctx.close()
 
@@ -928,13 +928,17 @@ def test_마지막_장을_읽으면_축하가_한_번_뜬다(browser):
     page = ctx.new_page()
     try:
         _open(page, "/ps/117")
+        page.evaluate("() => { Math.random = () => 0.5; }")
         dialog = page.get_by_role("alertdialog")
         page.clock.run_for(9_000)
         assert not dialog.is_visible()
         page.clock.run_for(1_000)
         assert dialog.is_visible()
-        assert dialog.get_by_role("heading").inner_text() == "완독을 축하합니다"
-        assert dialog.inner_text().count("성서 73권을 모두 읽었습니다.") == 1
+        assert dialog.get_by_role("heading").inner_text() == "🎉 완독을 축하합니다!"
+        # 본문은 두 줄이다. 첫 문장은 고정이고, 둘째 문장은 목록에서 무작위로 고른 하나다(여기서는 아홉 문장의 다섯째로 고정했다.
+        # 고르는 수가 전해지지 않으면 첫째 문장이 나오므로 첫째로 고정하지 않는다)
+        assert page.locator("#bm-confirm-body").inner_text() == (
+            "성서 73권, 1,328장을 모두 읽으셨습니다.\n두 절뿐인 시편 117편도 잊지 않으셨군요. 🎶")
         buttons = dialog.get_by_role("button")
         assert buttons.count() == 1 and buttons.first.inner_text() == "확인"
         page.clock.run_for(100)   # 첫 초점은 다음 프레임에 간다

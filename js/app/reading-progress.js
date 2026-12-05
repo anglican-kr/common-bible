@@ -199,13 +199,48 @@ function setPartial(reading, bookId, chapter, n, v) {
     writable: true, enumerable: true, configurable: true,
   });
 }
+// 축하 창 본문의 둘째 문장(ADR-069 §3, 사용자 결정 2026-12-05). 장과 절의 수, 인용은 공동번역 본문 그대로다
+// (시편 119편 176절, 117편 2절, 오바디야 1장, 창세 1:1 "한처음에", 묵시 22:20 "아멘. 오소서, 주 예수여!"). 외경 일곱 권은
+// 성서 목록의 어느 책 차례에서나 토비트가 처음이고 바룩이 끝이다.
+const CHEER_LINES = [
+  "낳고, 낳고, 또 낳고… 족보의 이름도 빠짐없이 읽으셨군요. 📜",
+  "민수기의 인구 조사도 끝까지 함께 세셨네요. 🧮",
+  "성막의 치수도, 성전의 치수도 꼼꼼히 재 보셨군요. 📏",
+  "시편 119편, 176절도 끝까지 읽으셨네요. 👏",
+  "두 절뿐인 시편 117편도 잊지 않으셨군요. 🎶",
+  "오바디야처럼 한 장뿐인 책도 지나치지 않으셨네요. 🔍",
+  "욥의 친구들 이야기도 끝까지 들어 주셨군요. 👂",
+  "토비트부터 바룩까지, 외경 일곱 권도 빠뜨리지 않으셨네요. 📚",
+  "“한처음에”부터 “아멘. 오소서, 주 예수여!”까지 다 오셨습니다. 🙌",
+];
+// 두 번째 완독부터 함께 고르는 문장
+const CHEER_AGAIN_LINES = [
+  "다시 읽으니 새로운 구절이 보이셨나요? 👀",
+  "이쯤 되면 족보도 외우시겠어요. 😄",
+];
+
 /**
- * Congratulation text for the nth read-through (설계 reading-progress §6).
+ * Second sentences the nth read-through's congratulation picks from: the again-lines join from the second time.
+ * Always a fresh array, so a caller cannot change the lists.
  * @param {number} n
+ * @returns {string[]}
+ */
+function cheerLines(n) {
+  return n <= 1 ? [...CHEER_LINES] : [...CHEER_LINES, ...CHEER_AGAIN_LINES];
+}
+
+/**
+ * Congratulation text for the nth read-through (ADR-069 §3): the fixed first sentence, a line break, and one of
+ * `cheerLines(n)` chosen by `pick`.
+ * @param {number} n
+ * @param {number} pick a number in [0, 1) (`Math.random()` in the app); anything else picks the first line
  * @returns {string}
  */
-function cheerMessage(n) {
-  return n <= 1 ? "성서 73권을 모두 읽었습니다." : `성서 73권을 모두 ${n}번 읽었습니다.`;
+function cheerMessage(n, pick) {
+  const fact = n <= 1 ? "성서 73권, 1,328장을 모두 읽으셨습니다." : `성서 73권, 1,328장을 모두 ${n}번 읽으셨습니다.`;
+  const lines = cheerLines(n);
+  const i = pick >= 0 && pick < 1 ? Math.floor(pick * lines.length) : 0;
+  return `${fact}\n${lines[i]}`;
 }
 
 // ── END READING_CALC ──
@@ -529,7 +564,8 @@ function cheerIfDue() {
   window.driveSync?.scheduleUpload();
   // The notice reuses the confirm dialog, so it waits for any open dialog (a delete confirm, the save modal) to close:
   // opened over the confirm it would replace that dialog's text and OK action.
-  const open = () => openNoticeModal({ title: "완독을 축하합니다", message: cheerMessage(n) });
+  const message = cheerMessage(n, Math.random());
+  const open = () => openNoticeModal({ title: "🎉 완독을 축하합니다!", message });
   if (window.appOverlay?.whenNoOverlayOpen) window.appOverlay.whenNoOverlayOpen(open);
   else open();
 }
@@ -588,13 +624,13 @@ function chapterHeard(bookId, chapter) {
 
 // ── Window facade ──
 window.readingProgress = {
-  chapterCount, bookRounds, readThroughs, cheerMessage, cheerIfDue, readingPlace, readingHref, addChapterRead, setPartial,
-  isSeen, tickTime, addSeenTime, readPrefix, seenNeeds, visitPrefix, initialTimes, visibleBottom, startReadingTracker,
+  chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace, readingHref, addChapterRead,
+  setPartial, isSeen, tickTime, addSeenTime, readPrefix, seenNeeds, visitPrefix, initialTimes, visibleBottom, startReadingTracker,
   stopReadingTracker, chapterHeard, unionRanges, recordHeard, heardEnough,
 };
 
 export {
-  chapterCount, bookRounds, readThroughs, cheerMessage, cheerIfDue, readingPlace, readingHref, bookListHref, addChapterRead,
+  chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace, readingHref, bookListHref, addChapterRead,
   setPartial, isSeen, tickTime, addSeenTime, readPrefix, seenNeeds, visitPrefix, initialTimes, visibleBottom,
   startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard, heardEnough,
 };
