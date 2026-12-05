@@ -1602,6 +1602,13 @@ test("versionFooter: a data build made before ADR-070 (no data build number) sho
   }
 });
 
+test("versionFooter: a data build number and date without the data hash still show the data line", () => {
+  for (const host of ["dev.anglican.kr", "bible.anglican.kr"]) {
+    assert.deepEqual(plainOf(versionFooter("2.3.12", { ...BUILD, data: "" }, host).lines),
+      ["공동번역성서 2.3.12.3", "데이터 2026.12.05.1"], host);
+  }
+});
+
 test("versionFooter: a build number that is not a positive integer counts as missing", () => {
   for (const n of INVALID_BUILDS) {
     const app = versionFooter("2.3.12", { ...BUILD, build: /** @type {any} */ (n) }, "dev.anglican.kr");

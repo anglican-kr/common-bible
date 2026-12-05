@@ -91,6 +91,7 @@ async function fetchVersion() {
  * @param {unknown} n @returns {number | null}
  */
 function buildNumber(n) {
+  // Same rule as `isBuildNumber` (js/app/helpers.js) and `versionReply` (sw.js): keep them in step.
   return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : null;
 }
 

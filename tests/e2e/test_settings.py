@@ -1436,20 +1436,21 @@ def _version_link(page):
 
 
 def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320px(browser):
-    """배포한 빌드의 version.json 사본에는 앱의 빌드 식별자가, 데이터 빌드의 data-version.json에는 데이터 커밋과 데이터 버전이 있다.
-    설정 맨 아래 버전 줄이 둘을 한 줄씩 보이고(사용자 결정 2026-12-05), dev 호스트(로컬 포함)에서는 그 빌드의 pre-release 노트로
-    링크한다(ADR-063 §1). 링크 하나가 두 줄을 담고, 320px 화면에서 가로로 넘치지 않는다."""
+    """배포한 빌드의 version.json 사본에는 앱의 빌드 번호가, 데이터 빌드의 data-version.json에는 데이터 버전과 데이터 빌드 번호가 있다.
+    설정 맨 아래 버전 줄이 둘을 한 줄씩 「X.Y.Z.N」과 「YYYY.MM.DD.N」으로 보이고(ADR-070 §4), dev 호스트(로컬 포함)에서는 그
+    빌드의 pre-release 노트로 링크한다(ADR-063 §1, ADR-070 §2). 링크 하나가 두 줄을 담고, 320px 화면에서 가로로 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
-    ctx.route("**/version.json", _fulfill_json('{"version": "2.2.11", "data_formats": [1], "app_commit": "f3da15e"}'))
-    ctx.route("**/data/data-version.json", _fulfill_json('{"format": 1, "commit": "c03e052", "version": "2026.11.29"}'))
+    ctx.route("**/version.json", _fulfill_json('{"version": "2.2.11", "data_formats": [1], "app_commit": "f3da15e", "build": 3}'))
+    ctx.route("**/data/data-version.json",
+              _fulfill_json('{"format": 1, "commit": "c03e052", "version": "2026.11.29", "build": 1}'))
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/settings")
         link = _version_link(page)
-        page.wait_for_function("() => /c03e052/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "공동번역성서 2.2.11-f3da15e\n데이터 2026.11.29-c03e052"
-        assert link.get_attribute("href") == "https://github.com/anglican-kr/common-bible/releases/tag/2.2.11-f3da15e"
+        page.wait_for_function("() => /2026\\.11\\.29\\.1/.test(document.querySelector('.settings-view .settings-about').textContent)")
+        assert link.inner_text().strip() == "공동번역성서 2.2.11.3\n데이터 2026.11.29.1"
+        assert link.get_attribute("href") == "https://github.com/anglican-kr/common-bible/releases/tag/2.2.11.3"
         # 줄마다 한 줄에 들어가고(링크의 줄 상자가 둘), 다시 그려도 아이콘과 줄이 겹쳐 쌓이지 않는다
         shape = page.evaluate("""() => { const a = document.querySelector('.settings-view .settings-about a:last-of-type');
           return { rows: new Set([...a.getClientRects()].map((r) => Math.round(r.top))).size,
@@ -1468,14 +1469,31 @@ def test_version_line_reads_the_data_commit_from_the_data_build(browser):
     version.json에 적힌 값보다 앞선다. 데이터 버전이 없는 데이터 빌드(ADR-063 전에 만든 것)는 데이터 해시만 보인다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
-    ctx.route("**/version.json", _fulfill_json('{"version": "2.3.0", "data_formats": [1], "app_commit": "9985216"}'))
+    ctx.route("**/version.json", _fulfill_json('{"version": "2.3.0", "data_formats": [1], "app_commit": "9985216", "build": 4}'))
     ctx.route("**/data/data-version.json", _fulfill_json('{"format": 1, "commit": "82c056b"}'))
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/settings")
         link = _version_link(page)
         page.wait_for_function("() => /82c056b/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "공동번역성서 2.3.0-9985216\n데이터 82c056b"
+        assert link.inner_text().strip() == "공동번역성서 2.3.0.4\n데이터 82c056b"
+    finally:
+        ctx.close()
+
+
+def test_version_line_shows_the_date_and_hash_for_a_data_build_without_a_build_number(browser):
+    """빌드 번호가 없는 데이터 빌드(ADR-070 전에 만든 것, 되돌린 것)는 지금처럼 날짜와 데이터 해시를 보인다. 운영의 데이터는
+    앱보다 늦게 바뀔 수 있어 실제로 생기는 경우다(ADR-070 §4)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.route("**/version.json", _fulfill_json('{"version": "2.2.11", "data_formats": [1], "app_commit": "f3da15e", "build": 3}'))
+    ctx.route("**/data/data-version.json", _fulfill_json('{"format": 1, "commit": "c03e052", "version": "2026.11.29"}'))
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        link = _version_link(page)
+        page.wait_for_function("() => /c03e052/.test(document.querySelector('.settings-view .settings-about').textContent)")
+        assert link.inner_text().strip() == "공동번역성서 2.2.11.3\n데이터 2026.11.29-c03e052"
     finally:
         ctx.close()
 

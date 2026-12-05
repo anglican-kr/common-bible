@@ -998,6 +998,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
    * @param {unknown} n @returns {n is number}
    */
   function isBuildNumber(n) {
+    // Same rule as `buildNumber` (js/app/data-fetch.js) and `versionReply` (sw.js): keep them in step.
     return typeof n === "number" && Number.isInteger(n) && n > 0;
   }
 
@@ -1049,8 +1050,9 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     if (!version) return { label: "공동번역성서", lines: ["공동번역성서"], href: `${REPO_URL}/releases` };
     const data = build && COMMIT_RE.test(build.data) ? build.data : "";
     const dataVersion = build && DATA_VERSION_RE.test(build.dataVersion ?? "") ? build.dataVersion : "";
+    const dataBuild = build?.dataBuild;
     const lines = [`공동번역성서 ${versionLabel(version, build?.build)}`];
-    if (dataVersion && isBuildNumber(build?.dataBuild)) lines.push(`데이터 ${dataVersion}.${build?.dataBuild}`);
+    if (dataVersion && isBuildNumber(dataBuild)) lines.push(`데이터 ${dataVersion}.${dataBuild}`);
     else if (data) lines.push(`데이터 ${dataVersion ? `${dataVersion}-` : ""}${data}`);
     return { label: lines.join(" · "), lines, href: releaseUrl(version, build?.build, hostname) };
   }

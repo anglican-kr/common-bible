@@ -11,7 +11,7 @@
 // DOMContentLoaded bootstrap that kicks off route() and the deferred
 // init chain. Everything else lives in js/app/*.js or js/sync/*.js.
 
-const { _$, el, publishBarHeight, releaseUrl } = window.appHelpers;
+const { _$, el, publishBarHeight, releaseUrl, versionLabel } = window.appHelpers;
 const {
   loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes, loadAutoUpdate,
 } = window.appStorage;
@@ -310,19 +310,23 @@ function registerServiceWorker() {
     window.location.reload();
   });
 
-  // Ask the waiting SW for the version (and app commit) it has cached, since loadVersion()
+  // Ask the waiting SW for the version (with its app commit and build number) it has cached, since loadVersion()
   // returns the version of the currently running app (served by the active SW).
   // Falls back to "" on timeout/error so the toast still renders.
-  /** @param {ServiceWorker} waitingSW @returns {Promise<{ version: string, app: string }>} */
+  /** @param {ServiceWorker} waitingSW @returns {Promise<{ version: string, app: string, build: number }>} */
   function fetchWaitingVersion(waitingSW) {
     return new Promise((resolve) => {
       const channel = new MessageChannel();
       let settled = false;
-      /** @param {{ version?: string, app?: string } | undefined} reply — sw.js's GET_VERSION reply */
+      /** @param {{ version?: string, app?: string, build?: number } | undefined} reply — sw.js's GET_VERSION reply */
       const finish = (reply) => {
         if (settled) return;
         settled = true;
-        resolve({ version: (reply && reply.version) || "", app: (reply && reply.app) || "" });
+        resolve({
+          version: (reply && reply.version) || "",
+          app: (reply && reply.app) || "",
+          build: (reply && reply.build) || 0,
+        });
       };
       channel.port1.onmessage = (e) => finish(e.data);
       try {
@@ -374,19 +378,20 @@ function registerServiceWorker() {
     // settings panel's 「업데이트 지금 확인」, or another statechange) that arrives meanwhile also passes the first
     // check, and both would append a toast with the same ids (PR #353 리뷰, 2026-10-17).
     if (document.getElementById("sw-update-toast")) return;
-    const { version, app } = await fetchWaitingVersion(waitingSW);
+    const { version, build } = await fetchWaitingVersion(waitingSW);
     if (document.getElementById("sw-update-toast")) return;
     // 「자동 업데이트」 was switched on (which also withdraws a manual check's ask), or the data check required the
     // update, during the round-trip.
     if ((loadAutoUpdate() && !updateNoticeAsked) || appUpdateRequired) return;
     const btn = el("button", { id: "sw-update-btn", "aria-label": "새 버전이 있습니다." }, "업데이트");
-    // The new build's release notes: its pre-release on dev, the version's Release elsewhere (ADR-063 §1).
+    // The new build's id "X.Y.Z.N" (or the version alone when its number is unknown) and its release notes: its
+    // pre-release on dev, the version's Release elsewhere (ADR-063 §1, ADR-070 §4).
     const versionLink = el("a", {
-      href: releaseUrl(version, app, location.hostname),
+      href: releaseUrl(version, build, location.hostname),
       target: "_blank",
       rel: "noopener noreferrer",
       id: "sw-update-release-link",
-    }, version || "최신 버전");
+    }, versionLabel(version, build) || "최신 버전");
     const toast = el("div", { id: "sw-update-toast", role: "alert", "aria-label": "앱 업데이트 알림" },
       el("span", {}, "새 버전이 있습니다: "),
       versionLink,
