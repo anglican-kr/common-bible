@@ -1,5 +1,5 @@
 ---
-pr:
+pr: 829
 date: 2026-12-05
 branch: docs/build-numbers-transition-done
 title: "docs: 빌드 번호 전환을 마친 기록"
