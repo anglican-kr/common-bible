@@ -9,7 +9,7 @@
 | 북마크, 절 선택, 모아 읽기, 읽기 기록 | `topics/bookmark.md` | `archive/design/reading-progress.md`(읽기 기록과 「읽던 위치」 폴더의 설계, ADR-069, 구현 완료), `archive/design/reading-progress-plan.md`(그 구현 계획) |
 | Drive 동기화, OAuth | `topics/sync.md` | `archive/audit/`(보안 감사), `archive/research/2026-10-device-clock-sync/`(기기 시계와 동기화 조사, 2026-10) |
 | 라우팅, 뷰, 탭 바, 오버레이 | `topics/routing.md` | |
-| 서비스 워커, 캐시, 릴리스 | `topics/cache-release.md` | `scripts/release.py` 머리 주석, `tools/csp/README.md`(릴리스 전 CSP 점검) |
+| 서비스 워커, 캐시, 릴리스, 배포 | `topics/cache-release.md` | `scripts/release.py` 머리 주석, `tools/csp/README.md`(릴리스 전 CSP 점검), 배포 워크플로의 머리 주석(`.github/workflows/deploy-*.yml`, `rollback.yml`), `archive/design/deploy-from-merge.md`(머지로 시작하는 배포의 설계, ADR-071), `archive/design/deploy-from-merge-plan.md`(그 구현 계획. 전환 단계가 남았다) |
 | 검색 | `topics/search.md` | `design/lectionary-search.md`(전례독서 검색 설계, 구현 완료, ADR-044) |
 | 오디오 | `topics/audio.md` | |
 | 설정, 디자인 시스템, CSS | `topics/design-system.md` | `DESIGN.md`(루트, 디자인의 권위), `design/responsive-composition.md`(화면 안 구성의 반응형 설계 초안, ADR-050) |

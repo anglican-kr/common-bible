@@ -80,23 +80,24 @@
   - 앱 줄은 빌드 번호가 있으면 `X.Y.Z.N`, 없으면 버전만이다(`versionLabel`). 로컬 서버는 저장소의 `version.json`과 형식 번호만 담은 `data-version.json`을 내주므로 "공동번역성서 2.3.12" 한 줄이다.
   - 데이터 줄은 데이터 버전과 데이터 빌드 번호가 모두 있으면 "데이터 2026.12.05.1"이다. 데이터 빌드 번호가 없는 데이터 빌드(ADR-070 전에 만든 것, 그 빌드로 되돌린 것)는 날짜와 해시("데이터 2026.12.04-77a3d84"), 데이터 버전도 없으면 해시만("데이터 77a3d84") 보인다. 운영의 데이터는 앱보다 늦게 바뀔 수 있어 이 경우가 실제로 생긴다. 데이터 해시도 없으면 데이터 줄을 뺀다.
   - 화면 진단 정보의 첫 줄은 두 줄을 가운뎃점으로 이은 한 줄이다(`label`, "공동번역성서 2.3.12.3 · 데이터 2026.12.05.1").
-  - 링크는 그 빌드의 릴리스 노트다(`releaseUrl`). dev 호스트에서는 그 빌드의 pre-release(`2.3.12.3`), 그 밖에서는 그 버전의 Release(`2.3.12`)다. dev 호스트라도 빌드 번호가 없으면 그 버전의 Release다. pre-release 없이 `deploy.sh dev`로 올린 시험 배포에서는 링크가 없는 페이지를 연다. dev 호스트는 `sw.js`의 `IS_DEV`와 같은 셋(dev.anglican.kr, localhost, 127.0.0.1)이고, `helpers.test.js`가 두 목록을 비교한다.
+  - 링크는 그 빌드의 릴리스 노트다(`releaseUrl`). dev 호스트에서는 그 빌드의 pre-release(`2.3.12.3`), 그 밖에서는 그 버전의 Release(`2.3.12`)다. dev 호스트라도 빌드 번호가 없으면 그 버전의 Release다. pre-release가 없는 빌드(정식 태그가 있는 버전의 시험 배포, 손으로 올린 배포)에서는 링크가 없는 페이지를 연다. dev 호스트는 `sw.js`의 `IS_DEV`와 같은 셋(dev.anglican.kr, localhost, 127.0.0.1)이고, `helpers.test.js`가 두 목록을 비교한다.
   - 빌드 번호는 양의 정수만 받는다. 같은 규칙이 `data-fetch.js`의 `buildNumber`, `helpers.js`의 `isBuildNumber`, `sw.js`의 `versionReply` 세 곳에 있다(서비스 워커는 앱 모듈을 가져오지 못한다).
 - **업데이트 알림은 새 판의 빌드 식별자를 보인다**(ADR-070 §4). 기다리는 새 서비스 워커가 `GET_VERSION`에 자기 `version.json`의 `version`, `app_commit`, `build`를 답하고(`versionReply`), 알림은 "새 버전이 있습니다: 2.3.13.2"처럼 보인다. `build`를 모르면(저장소의 `version.json`, ADR-070 전의 빌드, 답이 없을 때) 세 자리다. 링크는 버전 줄과 같은 규칙이다.
 - **설정 화면을 버전보다 먼저 그리면 버전이 도착한 뒤 줄을 채운다.** 설정 화면에서 앱을 열거나 새로 고치면 `loadVersion()`이 끝나기 전에 그려진다. 전에는 이때 버전 없이 "공동번역성서"만 남았다(2026-11-23 e2e에서 발견).
-- **pre-release를 내면 CI가 dev.anglican.kr에 올린다.** 서버 저장소의 `prerelease.sh`가 빌드 식별자(`X.Y.Z.N`, ADR-070 §2)로 태그를 달고 pre-release를 만들면, `deploy-dev.yml`이 `deploy.sh dev-ci`로 그 태그를 올린다. 식별자가 태그 이름과 다르면 빌드하기 전에 멈춘다(2026-11-28). 순서는 `docs/workflow.md` "릴리스"에 있다.
-- **정식 Release를 만들면 CI가 운영에 배포한다**(ADR-064). `deploy-prod.yml`이 `deploy.sh promote-ci`로 그 태그의 빌드를 만들어 파일 목록을 seoul에 보내면, 수신 스크립트(`bible-prod-promote`)가 GitHub에서 main과 태그를 직접 읽고 `/var/www/dev`가 그 빌드이며 파일이 목록과 같을 때만 `/var/www/bible`을 옮긴다. 운영용 키는 dev 키와 따로이고, 키가 새어도 main과 정식 태그가 가리키고 dev에 올라가 있는 빌드 말고는 운영에 배포할 수 없다. 버전 태그는 저장소 규칙으로 관리자만 만든다. 데이터 promote와 되돌리기는 사람이 한다.
-- **배포 CI는 연결 실패만 새 실행기에서 한 번 더 실행한다**(2026-12-03). 서버 저장소의 배포 스크립트가 서버나 GitHub의 응답을 받지 못해서만 멈추면 종료 코드 75로 끝나고, `deploy-dev.yml`과 `deploy-prod.yml`의 `retry` 잡이 같은 단계를 새 실행기에서 실행한다. 내용이나 버전이 틀린 실패는 다시 실행하지 않는다. 데이터 저장소의 `build.yml`도 같다. 순서는 `docs/workflow.md` "릴리스"에 있다.
+- **빌드를 바꾸는 PR을 dev에 머지하면 CI가 dev.anglican.kr에 배포한다**(ADR-071 §1, §2). `deploy-dev.yml`의 `plan` 잡이 서버 저장소의 `deploy.sh build-commit`으로 빌드 커밋을 계산하고 `scripts/deploy_plan.sh`로 이 push가 새 빌드 커밋을 담는지 본다. 담으면 `build` 잡이 빌드하고, 끝에서 dev 끝의 빌드 커밋이 여전히 자기 것인지 본다(`fresh`). 그렇다면 `deploy` 잡이 `deploy.sh dev-ci`로 보낸다. 빌드 폴더는 `bible-X.Y.Z-<빌드 커밋 7자>`다. 정식 태그가 없는 버전이면 `prerelease` 잡이 `scripts/publish_release.sh`로 빌드 식별자(`X.Y.Z.N`, ADR-070 §2)의 태그와 pre-release를 만든다. 노트는 `scripts/release_notes.py`가 릴리스 PR 원장에서 읽고, 없으면 `changelog.py`의 출력이다. 순서는 `docs/workflow.md` 「릴리스」에 있다.
+- **main을 앞당기면 승인을 받은 뒤 CI가 운영에 배포한다**(ADR-071 §3, §4, §5). `deploy-prod.yml`의 `build` 잡이 빌드와 노트를 만들고 정식 태그가 이미 있는지 본다(`released`). `deploy` 잡이 환경 `prod`의 승인을 기다린 뒤 `deploy.sh promote-ci`로 빌드 폴더 이름과 파일 목록을 서버에 보낸다. 서버의 수신 스크립트가 GitHub에서 main을 직접 읽어 폴더의 커밋이 main이거나 main의 조상이고 파일이 목록과 같을 때만 운영 링크를 옮긴다. 그 뒤 `release` 잡이 정식 태그와 Release를 만든다. 태그 메시지의 제목은 원장의 `tag_title`이다.
+- **데이터의 운영 배포와 되돌리기는 실행 단추 워크플로다**(ADR-071 §6, §7). `deploy-data-prod.yml`은 환경 `data-prod`의 승인을 받은 뒤 dev.anglican.kr의 데이터 빌드를 운영에 배포하고(`deploy-data.sh promote-build`, `promote-ci`), `rollback.yml`은 사이트 하나를 바로 전 빌드와 맞바꾼다(`rollback-ci`). 손으로 하는 서버 스크립트는 비상 경로다.
+- **배포 CI는 연결 실패만 새 실행기에서 한 번 더 실행한다**(2026-12-03). 서버 저장소의 배포 스크립트가 서버나 GitHub의 응답을 받지 못해서만 멈추면 종료 코드 75로 끝나고, `deploy-dev.yml`, `deploy-prod.yml`, `deploy-data-prod.yml`의 `retry` 잡이 같은 단계를 새 실행기에서 실행한다. 되돌리기는 다시 실행하지 않는다. 내용이나 버전이 틀린 실패는 다시 실행하지 않는다. 데이터 저장소의 `build.yml`도 같다. 순서는 `docs/workflow.md` "릴리스"에 있다.
 
 ### 배포 사본의 주석과 공백 (ADR-001)
 
 - **배포하는 JS와 CSS에는 주석과 공백이 없다.** 서버 저장소의 `build-deploy.sh`가 zip을 만든 뒤, 앱 checkout의 `scripts/strip_deploy.mjs`로 배포 목록 안의 `*.js`와 `*.css` 사본을 만들어 zip 안의 파일을 바꾼다. 저장소의 파일은 그대로다. 그 스크립트가 없는 앱 커밋(이 변경 전의 커밋)은 그대로 넣는다. 그래서 어느 커밋의 빌드든 그 커밋의 규칙으로 다시 만들 수 있다. 서버 저장소의 처리(common-bible-server#21)를 이 앱 변경(#771)보다 먼저 머지한다.
-- **스크립트와 도구 버전만 바꾼 변경은 빌드 식별자를 바꾸지 않는다**(ADR-052 §2, 사용자 결정 2026-12-02). `scripts/`, `package.json`, `package-lock.json`이 배포 목록 밖이기 때문이다. 이 변경을 머지한 뒤의 첫 dev 배포와 그 뒤 도구만 바꾼 배포는 `prerelease.sh`가 멈추므로(같은 pre-release가 있다) `deploy.sh dev`로 올린다. 같은 식별자가 다른 파일을 가리키고, 운영에 혼자 내면 같은 버전의 업데이트 알림이 뜨므로 버전을 올리는 다음 릴리스와 함께 낸다. promote는 같은 커밋을 그 커밋의 고정 버전으로 다시 빌드하므로, 다시 빌드하는 곳의 도구 버전이 다르거나(버전 확인에서 멈춘다) 그사이 서버의 빌드 스크립트가 바뀌었을 때(파일이 달라 멈춘다)만 멈춘다.
+- **스크립트와 도구 버전만 바꾼 변경은 빌드 식별자를 바꾸지 않는다**(ADR-052 §2, 사용자 결정 2026-12-02). `scripts/`, `package.json`, `package-lock.json`이 배포 목록 밖이기 때문이다. 빌드 커밋은 바꾸므로(terser와 acorn의 버전, 주석 제거 스크립트) 머지하면 CI가 dev에 배포하지만, 식별자가 같아 pre-release는 생기지 않는다(ADR-071 §2). 같은 식별자가 다른 파일을 가리키고, 운영에 혼자 내면 같은 버전의 업데이트 알림이 뜨므로 버전을 올리는 다음 릴리스와 함께 낸다. promote는 같은 커밋을 그 커밋의 고정 버전으로 다시 빌드하므로, 다시 빌드하는 곳의 도구 버전이 다르거나(버전 확인에서 멈춘다) 그사이 서버의 빌드 스크립트가 바뀌었을 때(파일이 달라 멈춘다)만 멈춘다.
   - JS는 terser(`compress`와 `mangle`을 끄고, 숫자와 따옴표 친 속성 이름의 표기를 그대로 두고, 한글은 UTF-8 그대로)가 파일마다 한 줄로 다시 쓴다. 일반 스크립트(`sw.js`, `pre-fetch.js`, `audio-cache.js`, `manifest-sync.js`, `offline-save.js`, 검색 워커)와 모듈은 acorn이 일반 스크립트로 읽히는지로 가른다.
   - CSS는 `stripCss`가 주석을 지우고, 이어진 공백을 한 칸으로 줄이고, `{` `}` `;` `,` 옆의 공백만 지운다. 빈 값을 남기는 공백(`--x: ;`, `var(--x, )`)과 16진 이스케이프 뒤의 공백 하나는 그대로 둔다. 두 토큰 사이에 홀로 있던 주석은 `/**/`로 남긴다.
   - `sw-version.js`, `index.html`, `privacy.html`, `js/types.d.ts`, `js/package.json`은 그대로 넣는다.
 - **검사에 실패하면 파일 이름과 까닭을 적고 빌드가 멈춘다.** JS는 acorn으로 원본과 결과를 읽어 구문 트리가 같은지 본다. 위치, 리터럴의 원문 표기, 속성 이름의 표기(`"12.17"`과 `12.17`), `{a: a}`와 `{a}`, 태그 없는 템플릿의 원문은 견주지 않는다(값은 견준다). 원본이 모듈로도 읽히면 결과도 모듈로 읽혀야 하고, V8도 결과를 읽어야 한다(일반 스크립트는 `vm.Script`, 모듈은 `node --check --input-type=module`). CSS는 공백과 주석을 뺀 토큰이 같은 차례인지, 공백을 지운 자리마다 `{` `}` `;` `,`가 옆에 있었는지 본다.
-- **도구의 버전은 `package.json`에 고정했다**(terser 5.51.4, acorn 8.19.0). 스크립트가 `node_modules`의 버전을 견주어 다르면 멈춘다. dev 빌드와 운영에 배포하기 전에 다시 만드는 빌드가 같은 파일을 만들어야 하기 때문이다(ADR-052 §4). CI의 `deploy-dev.yml`과 `deploy-prod.yml`은 `npm ci`로 받는다. 손으로 `deploy.sh`를 실행할 때는 `APP_ROOT`에 받아 둔다(`docs/workflow.md` 「릴리스」).
+- **도구의 버전은 `package.json`에 고정했다**(terser 5.51.4, acorn 8.19.0). 스크립트가 `node_modules`의 버전을 견주어 다르면 멈춘다. dev 빌드와 운영에 배포하기 전에 다시 만드는 빌드가 같은 파일을 만들어야 하기 때문이다(ADR-052 §4). CI의 `deploy-dev.yml`과 `deploy-prod.yml`은 빌드 잡에서 `npm ci --ignore-scripts`로 받는다. 손으로 `deploy.sh`를 실행할 때는 `APP_ROOT`에 받아 둔다(`docs/workflow.md` 「릴리스」).
 - **크기**(2026-12-02, dev `7a835455`, gzip 수준 6). 시작할 때 읽는 JS 38개는 약 418KB에서 154KB로, CSS는 약 65KB에서 26KB로, 서비스 워커가 설치할 때 받는 JS와 CSS(`SHELL_FILES`)는 약 693KB에서 252KB로 준다. 묶음별 표는 원장 `docs/changes/2026-12-02-deploy-strip-comments.md`에 있다.
 - 배포한 파일은 한 줄이라 브라우저 개발자 도구의 서식 보기로 읽는다. 이름은 바뀌지 않는다.
 - `tests/unit/strip_deploy.test.js`가 까다로운 입력(정규식, 템플릿, 세미콜론 자동 삽입, CSS 결합자와 이스케이프)과 이 트리의 모든 배포 JS와 CSS를 CI에서 처리해 본다.
@@ -109,7 +110,7 @@
 - **앱은 시작할 때 서버 데이터의 형식을 확인한다**(ADR-063 §5). `loadVersion()`이 `data-version.json`의 `format`을 이 앱의 `version.json` `data_formats`와 견주고(`readsDataFormat`, 목록이 없으면 1만 읽는다), 읽지 못하면 `window.requireAppUpdate()`(`js/app.js`)를 부른다. 이 함수는 안내("새 버전으로 업데이트하는 중입니다. 잠시 기다려 주세요.", `#app-update-required`, 스낵바 모양)를 띄우고 live region에도 읽힌다. 기다리는 서비스 워커가 있으면 업데이트 알림 없이 바로 `SKIP_WAITING`을 보내 다시 열고, 없으면 `reg.update()`로 찾는다. 찾지 못하거나 받기에 실패하면(오프라인, 서버 오류, 설치 실패) 다시 연결되거나 앱 화면이 다시 보일 때 한 번 더 찾는다(`retryRequiredUpdateLater`). 서비스 워커 등록이 끝나기 전에 불리면 등록이 끝날 때 이어서 한다.
 - **데이터만 낸 업데이트는 알리지 않는다**(ADR-063 §4). 앱을 열 때 `js/manifest-sync.js`가 매니페스트를 견주어 바뀐 파일을 지우고, 오프라인 저장이 켜져 있으면 그 뒤 `offlineSave.resume()`이 다시 받는다(ADR-045 §4). 운영에서 셸 캐시에 묶인 데이터 파일은 `books.json`과 `search-meta.json`(뒤에서 새로 받는다)뿐이고, `book_mappings.json`은 앱이 읽지 않는다(2026-11-29 확인).
 - **데이터는 앱 빌드에 없다.** 서버 저장소의 `deploy-data.sh`가 데이터 저장소의 커밋을 `/var/www/data-<커밋 7자>`에 풀고 링크 `data-dev`, `data-prod`를 옮긴다. nginx가 `/data/` 아래의 JSON과 `/sitemap.xml`을 사이트의 데이터 링크에서, `/data/audio/`를 `/var/www/audio`에서 내준다. 앱이 부르는 주소는 그대로다.
-- **데이터는 CI가 dev에 올리고 사람이 운영에 낸다.** 데이터 저장소 `build.yml`이 빌드한 커밋을 앱 dev와 main으로 확인하고(`compat.yml`: 형식 번호, `tests/unit/*.data.test.js`, `sw.test.js`), 앱 dev로 통과하면 `deploy-data.sh dev-ci`로 올린다(데이터 CI 키는 2026-11-29 설치, 서버 저장소 README 「데이터 CI 키 설치」). `deploy-data.sh promote`가 운영의 데이터 링크를 옮긴다. 순서는 CLAUDE.md 「데이터 수정과 릴리스」.
+- **데이터는 CI가 dev에 올리고, 사람이 승인하면 CI가 운영에 배포한다.** 데이터 저장소 `build.yml`이 빌드한 커밋을 앱 dev와 main으로 확인하고(`compat.yml`: 형식 번호, `tests/unit/*.data.test.js`, `sw.test.js`), 앱 dev로 통과하면 `deploy-data.sh dev-ci`로 올린다(데이터 CI 키는 2026-11-29 설치, 서버 저장소 README 「데이터 CI 키 설치」). 운영에는 이 저장소의 `deploy-data-prod.yml`이 승인을 받은 뒤 배포한다(ADR-071 §6). 순서는 CLAUDE.md 「데이터 수정과 릴리스」.
 - **사이트맵은 데이터 배포가 만든다**(데이터 저장소 `scripts/build_sitemap.py`). 이 저장소에는 `sitemap.xml`이 없고, `sync-data.yml`의 자동 PR은 데이터 포인터만 올린다(제목 `data: 서브모듈 포인터 갱신`).
 
 ### 자동 업데이트 (ADR-067)
@@ -126,7 +127,8 @@
 ## 결정
 
 - ADR-067 "새 버전은 앱 화면이 가려질 때 알리지 않고 적용한다"
-- ADR-064 "정식 Release를 만들면 CI가 운영에 배포한다"
+- ADR-071 "머지가 배포를 시작하고, 태그와 Release는 배포한 뒤 워크플로가 만든다"(ADR-052 §2의 폴더 이름과 §4, ADR-064 §1, §2, §4, ADR-061 §5의 4를 대체). 설계와 구현 계획은 `docs/archive/design/deploy-from-merge.md`와 `docs/archive/design/deploy-from-merge-plan.md`
+- ADR-064 "정식 Release를 만들면 CI가 운영에 배포한다"(§3의 확인과 연결 실패의 처리가 남았다)
 - ADR-070 "빌드를 해시 대신 번호로 적는다"(앱 `2.3.12.3`, 데이터 `2026.12.05.1`. ADR-052 §1, §4와 ADR-063 §1, §2의 해시를 대체)
 - ADR-063 "버전 줄에 앱과 데이터의 빌드를 보이고, 앱이 데이터 형식을 확인한다"
 - ADR-061 "앱과 데이터를 따로 배포하고, 데이터 형식 번호로 둘을 맞춘다"
@@ -172,6 +174,13 @@ DATA_CACHE와 AUDIO_CACHE의 이름은 더 이상 올리지 않는다(`"data"`, 
 
 ## 남은 일
 
+- **머지로 시작하는 배포의 전환**(ADR-071). 워크플로와 서버 스크립트는 만들었지만, 다음을 마쳐야 동작한다. 진행은 원장 `docs/changes/2026-12-06-deploy-from-merge.md`에 적는다.
+  - GitHub 설정: 환경 다섯(ADR-071 §8의 표)과 환경마다의 시크릿. 환경 `dev`와 `prod`의 태그 규칙을 지우고 브랜치 규칙을 더한다. `prod`와 `data-prod`의 승인자는 관리자이고 관리자 우회를 끈다. `SYNC_DATA_PR_PAT`을 환경 `sync`로 옮긴다.
+  - 태그 규칙 `version-tags-admin-only`의 「만들기」 제한을 푼다(사용자 확인, `docs/pending-decisions.md` 1-7).
+  - 서버 저장소 PR의 머지와 수신 스크립트의 설치, 그 뒤 `.github/server-commit`을 서버 저장소 main의 커밋으로 바꾼다.
+  - 데이터 저장소에 dev 데이터의 되돌리기 실행 단추(`rollback-dev.yml`)를 더한다.
+  - 첫 실행: 빌드를 바꾸는 머지의 dev 배포, 문서만 바꾼 머지가 배포하지 않는지, dev 되돌리기 두 번, 클라우드 세션에서 릴리스 한 번, 그리고 보안 리뷰.
+  - 실행해 보기 전에는 확인할 수 없는 것: YAML 앵커와 동시 실행 묶음의 식이 Actions에서 받아들여지는지, 묶음 안에서 승인을 기다리는 잡의 동작, 배포 키로 서버 저장소를 커밋으로 받는 것, 다시 실행할 때의 아티팩트, 태그 규칙 아래에서 실행 토큰으로 태그를 만드는 것, `deploy-paths.yml` 자체.
 - **자동 업데이트의 실제 기기 확인**(ADR-067). 이 변경이 dev에 올라간 뒤 다음 앱 빌드를 올릴 때, 실제 아이폰의 홈 화면 앱에서 앱을 다른 앱으로 바꿨다 돌아오면 새 버전으로 바뀌고 보던 자리가 그대로인지 확인한다. 업데이트 직후의 배치 문제(known-issues §93)도 함께 본다(`docs/topics/routing.md`).
 - **자동 업데이트에서 나중에 고칠 것**(사용자 결정 2026-12-03, 코드 리뷰가 찾았다. 원장 `docs/changes/2026-12-03-auto-update.md` 4회차). 다섯 가운데 셋(런치 스크린, 설치 안내의 방문, 이어읽기의 절)은 고쳤다(원장 `docs/changes/2026-12-03-auto-update-followups.md`). 가려진 채 다시 불러온 화면에서 런치 스크린이 바로 사라지는지는 실제 아이폰에서 보지 못했다.
   - 이 기능이 없던 빌드로 운영을 되돌리면, 앱을 열어 둔 기기에는 되돌린 빌드가 적용되지 않는다. 자동 업데이트가 켜진 화면은 알림 없이 `SKIP_WAITING_IF_IDLE`만 보내는데 옛 `sw.js`는 이 메시지를 모른다. 앱을 모두 닫았다 열면 바뀐다. 기다리는 서비스 워커가 메시지를 아는지 확인할지, 되돌리기 절차에 적을지 정한다.
