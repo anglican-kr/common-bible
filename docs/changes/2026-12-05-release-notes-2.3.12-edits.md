@@ -1,4 +1,5 @@
 ---
+pr: 827
 date: 2026-12-05
 branch: docs/release-notes-2.3.12-edits
 title: "docs: 릴리스 노트의 2.3.12 편집 규칙"
