@@ -24,6 +24,10 @@ const KEY_ENV = { DEV_DEPLOY_SSH_KEY: "dev", PROD_DEPLOY_SSH_KEY: "prod", DATA_P
 const NOT_YET_REWRITTEN = {
   "deploy-prod.yml": "운영 배포 워크플로를 다시 쓰는 작업에서 표시를 뗀다",
 };
+// 액션을 아직 해시로 고정하지 않은 워크플로.
+const NOT_YET_PINNED = Object.fromEntries(
+  ["deploy-prod.yml", "engine-data.yml", "ledger.yml", "prose.yml", "sync-data.yml", "test.yml"].map((f) => [f, "액션을 고정하는 작업 15에서 표시를 뗀다"]),
+);
 
 const indent = (line) => line.match(/^ */)[0].length;
 const blank = (line) => /^\s*(#.*)?$/.test(line);
@@ -141,10 +145,14 @@ function steps(lines) {
 
 const secretRef = (name) => new RegExp(`secrets\\s*(?:\\.\\s*${name}\\b|\\[\\s*['"]${name}['"]\\s*\\])`);
 
-/** Runs `check(file, lines)` as one subtest per workflow; files not yet rewritten run as todo. */
-async function perFile(t, check) {
+/** A job that can read a deploy key: it names one, or it runs in an environment that holds one. */
+const isKeyJob = (job) =>
+  Object.keys(KEY_ENV).some((key) => job.lines.some((l) => secretRef(key).test(l))) || Object.values(KEY_ENV).includes(environmentOf(job));
+
+/** Runs `check(file, lines)` as one subtest per workflow; files in `pending` run as todo. */
+async function perFile(t, check, pending = NOT_YET_REWRITTEN) {
   for (const f of FILES) {
-    await t.test(f, NOT_YET_REWRITTEN[f] ? { todo: NOT_YET_REWRITTEN[f] } : {}, () => check(f, read(f)));
+    await t.test(f, pending[f] ? { todo: pending[f] } : {}, () => check(f, read(f)));
   }
 }
 
@@ -160,15 +168,42 @@ test("앵커로 다시 쓴 잡은 앵커의 단계와 환경으로 읽는다", (
 
 // ── 규칙 ──
 
-test("액션은 모두 40자 해시로 고정한다", { todo: "다른 워크플로의 액션을 고정하는 작업 15에서 표시를 뗀다" }, () => {
+test("액션은 모두 40자 해시로 고정한다", async (t) => {
+  await perFile(
+    t,
+    (f, lines) => {
+      const bad = [];
+      lines.forEach((line, i) => {
+        const m = line.match(/^\s*(?:- )?uses:\s*["']?([^\s"'#]+)/);
+        if (m && !m[1].startsWith("./") && !/@[0-9a-f]{40}$/.test(m[1])) bad.push(`${f}:${i + 1} ${m[1]}`);
+      });
+      assert.deepEqual(bad, []);
+    },
+    NOT_YET_PINNED,
+  );
+});
+
+test("시크릿을 통째로 넘기는 곳이 없다", () => {
+  // toJSON(secrets) and `secrets: inherit` hand every secret over without naming it, past the checks below.
   const bad = [];
   for (const f of FILES) {
     read(f).forEach((line, i) => {
-      const m = line.match(/^\s*(?:- )?uses:\s*["']?([^\s"'#]+)/);
-      if (m && !m[1].startsWith("./") && !/@[0-9a-f]{40}$/.test(m[1])) bad.push(`${f}:${i + 1} ${m[1]}`);
+      if (/toJSON\s*\(\s*secrets\s*\)/i.test(line) || /^\s*secrets:\s*inherit\b/.test(line)) bad.push(`${f}:${i + 1} ${line.trim()}`);
     });
   }
   assert.deepEqual(bad, []);
+});
+
+test("배포 키를 쓰는 워크플로는 셸 기본값을 bash로 둔다", async (t) => {
+  // `shell: bash` runs `bash -eo pipefail`; the implicit default (`bash -e`) lets `script | tee` hide the script's failure.
+  await perFile(t, (f, lines) => {
+    if (!jobs(lines).some(isKeyJob)) return;
+    const i = lines.findIndex((l) => /^defaults:\s*$/.test(l));
+    const block = i < 0 ? [] : lines.slice(i + 1, blockEnd(lines, i));
+    assert.ok(block.some((l) => /^\s+shell:\s*bash\s*$/.test(l)), "워크플로 전체의 defaults.run.shell이 bash가 아니다");
+    const other = lines.filter((l) => /^\s*shell:/.test(l) && !/^\s*shell:\s*bash\s*$/.test(l));
+    assert.deepEqual(other, [], "bash가 아닌 셸을 쓰는 단계가 있다");
+  });
 });
 
 test("배포 키는 정해진 환경의 잡에서만 쓴다", () => {
@@ -196,8 +231,7 @@ test("배포 키는 정해진 환경의 잡에서만 쓴다", () => {
 test("배포 키를 쓰는 잡은 npm과 node를 실행하지 않는다", async (t) => {
   await perFile(t, (f, lines) => {
     const bad = [];
-    for (const job of jobs(lines)) {
-      if (!Object.keys(KEY_ENV).some((key) => job.lines.some((l) => secretRef(key).test(l)))) continue;
+    for (const job of jobs(lines).filter(isKeyJob)) {
       for (const r of runs(job.lines)) {
         for (const word of ["npm", "node", "npx"]) {
           if (new RegExp(`(^|[^\\w./-])${word}\\s`, "m").test(r)) bad.push(`${job.name}: ${word}`);
@@ -208,13 +242,48 @@ test("배포 키를 쓰는 잡은 npm과 node를 실행하지 않는다", async 
   });
 });
 
-test("서버 저장소는 고정한 커밋으로만 받는다", async (t) => {
-  // The step must read the hash from the file (not merely name it in a message) and must not clone, which takes a branch.
-  const readsPin = /(?:\bcat\s+|<\s*)["']?[^\s"';|]*\.github\/server-commit\b/;
+test("배포 키를 쓰는 잡은 앱 checkout의 파일을 실행하지 않는다", async (t) => {
+  // The app checkout (`common-bible/`, `$APP_ROOT`) is read as git data only. Cheap textual checks: an interpreter or a
+  // command position naming a path in it, a step working in it, a local action. `common-bible-server/` is the pinned
+  // server repo and is allowed.
+  const app = String.raw`["']?(?:\$\{?(?:GITHUB_WORKSPACE|APP_ROOT)\}?["']?\/|\.\/)?common-bible\/|["']?\$\{?APP_ROOT\}?["']?\/`;
+  const viaInterpreter = new RegExp(String.raw`(?:^|[\s;&|(\x60])(?:bash|sh|zsh|dash|python3?|node|perl|ruby|source|exec|\.)\s+(?:-\S+\s+)*(?:${app})`, "m");
+  const atCommand = new RegExp(String.raw`(?:^|[;&|]\s*)\s*(?:${app})`, "m");
   await perFile(t, (f, lines) => {
-    const clones = steps(lines).filter((s) => s.includes("common-bible-server.git"));
-    const bad = clones.filter((s) => !readsPin.test(s) || /\bgit\s+clone\b/.test(s));
-    assert.deepEqual(bad.map((s) => s.split("\n")[0].trim() + " …"), []);
+    const bad = [];
+    for (const job of jobs(lines).filter(isKeyJob)) {
+      for (const r of runs(job.lines)) {
+        if (viaInterpreter.test(r) || atCommand.test(r)) bad.push(`${job.name}: ${r.split("\n").find((l) => viaInterpreter.test(l) || atCommand.test(l))?.trim()}`);
+      }
+      for (const l of job.lines) {
+        if (/^\s*(?:- )?uses:\s*["']?\.\//.test(l)) bad.push(`${job.name}: ${l.trim()}`);
+        if (/^\s*working-directory:\s*["']?(?:\$\{\{\s*github\.workspace\s*\}\}\/)?common-bible\/?["']?\s*$/.test(l)) bad.push(`${job.name}: ${l.trim()}`);
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+});
+
+test("서버 저장소는 고정한 커밋으로만 받는다", async (t) => {
+  // The step reads the hash from the file into a variable, fetches that variable (never a branch), and checks that HEAD
+  // is it. Naming the file in a message, or reading it and then cloning or fetching a branch, does not pass.
+  const readsPin = /\b(\w+)=\$\((?:cat\s+|<\s*)["']?[^\s"')]*\.github\/server-commit["']?\s*\)/;
+  await perFile(t, (f, lines) => {
+    const bad = [];
+    for (const s of steps(lines).filter((s) => s.includes("common-bible-server.git"))) {
+      const head = s.split("\n")[0].trim();
+      const m = s.match(readsPin);
+      if (!m) {
+        bad.push(`${head}: .github/server-commit을 변수로 읽지 않는다`);
+        continue;
+      }
+      const v = String.raw`\$\{?${m[1]}\b\}?`;
+      const fetches = s.split("\n").filter((l) => /\bgit\b.*\bfetch\b/.test(l));
+      if (/\bgit\b.*\bclone\b/.test(s)) bad.push(`${head}: clone으로 받는다`);
+      if (!fetches.length || fetches.some((l) => !new RegExp(v).test(l))) bad.push(`${head}: ${m[1]} 말고 다른 것을 fetch한다`);
+      if (!new RegExp(String.raw`rev-parse\s+HEAD.*${v}`).test(s)) bad.push(`${head}: 받은 HEAD가 ${m[1]}인지 보지 않는다`);
+    }
+    assert.deepEqual(bad, []);
   });
 });
 
@@ -232,7 +301,7 @@ test("배포 키를 쓰는 잡은 배포할 때만 같은 동시 실행 묶음�
   const shared = /^\$\{\{\s*(.*\bneeds\.[^|]*?)\s*&&\s*'([\w-]+)'\s*\|\|\s*(.*\bgithub\.run_id\b.*?)\s*\}\}$/;
   await perFile(t, (f, lines) => {
     const bad = [];
-    const keyJobs = jobs(lines).filter((job) => Object.keys(KEY_ENV).some((key) => job.lines.some((l) => secretRef(key).test(l))));
+    const keyJobs = jobs(lines).filter(isKeyJob);
     if (keyJobs.length && lines.some((l) => /^concurrency:/.test(l))) bad.push("워크플로 전체에 동시 실행 묶음이 있다");
     for (const job of keyJobs) {
       const group = jobValue(job, "concurrency", "group");

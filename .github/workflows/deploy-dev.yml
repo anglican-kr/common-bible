@@ -43,6 +43,9 @@ name: Deploy dev
 #   - 배포 잡도 차례가 오면 같은 확인을 한 번 더 한다. build 잡의 확인 뒤에 dev가 또 바뀔 수 있기 때문이다. 이때
 #     다르면 경고를 남기고 배포하지 않는다. 가장 새 실행이 배포해야 하고, 그 실행의 배포 잡이 취소로 보이면 그 잡을
 #     다시 실행(Re-run)한다.
+#   - retry 잡은 연결 실패(종료 코드 75)만 보고 묶음에 들어온다. 그사이 더 늦은 빌드가 dev에 들어와 그 배포 잡이
+#     기다리고 있으면, 늦게 들어온 retry 잡이 그 잡을 취소하고 자신은 위의 확인에서 경고를 남기고 배포하지 않는다.
+#     이때도 경고대로 가장 새 실행의 취소된 배포 잡을 다시 실행한다.
 #
 # **연결 실패는 새 실행기에서 한 번 더 실행한다**(2026-12-03). 실행기가 서버나 GitHub에 연결하지
 # 못해서만 멈추면 서버 저장소의 스크립트가 종료 코드 75로 끝난다. 내용, 버전, 브랜치 확인에서
@@ -59,6 +62,12 @@ on:
 
 permissions:
   contents: read
+
+# GitHub의 기본 셸(`bash -e`)에는 pipefail이 없어 `스크립트 | tee`에서 스크립트의 실패를 놓친다. `shell: bash`를 적으면
+# `bash --noprofile --norc -eo pipefail`로 실행한다.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   plan:
@@ -82,7 +91,9 @@ jobs:
           submodules: false
 
       # 서버 저장소는 `.github/server-commit`의 커밋만 받는다. 다른 워크플로도 이 단계를 그대로 쓴다.
-      # 키 파일은 받은 뒤 지운다. 같은 잡의 뒤 단계(빌드 잡의 npm 도구)가 읽지 못하게 하려는 것이다.
+      # 키 파일은 받은 뒤 지운다. 다만 이것은 경계가 아니다. GitHub의 실행기에서 단계는 비밀번호 없는 sudo로 잡의
+      # 메모리(시크릿이 있다)를 읽을 수 있다. 경계는 환경이다. 환경 `build`에는 이 읽기 전용 키만 있어, 빌드 도구가
+      # 오염되어도 비공개 서버 저장소를 읽을 수 있을 뿐 배포에 쓰이는 것은 아무것도 읽지 못한다.
       - &server-checkout
         name: 서버 저장소 받기
         env:
@@ -112,7 +123,7 @@ jobs:
             IdentityFile ~/.ssh/server_key
             IdentitiesOnly yes
           SSHCFG
-          # The commit is fetched by its hash, never by a branch name, so a push to the server repo changes nothing here.
+          # 브랜치 이름이 아니라 해시로 받는다. 서버 저장소에 push가 들어와도 여기서 받는 커밋은 바뀌지 않는다.
           git init -q common-bible-server
           git -C common-bible-server remote add origin git@github-server:anglican-kr/common-bible-server.git
           git -C common-bible-server fetch -q --depth 1 origin "$sha"
@@ -221,11 +232,14 @@ jobs:
           name: deploy-zip
           path: common-bible-server/deploy.zip
           if-no-files-found: error
+          # 이 잡을 다시 실행(Re-run)하면 같은 이름으로 다시 올린다.
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
           path: ${{ runner.temp }}/notes/notes.md
           if-no-files-found: error
+          overwrite: true
 
       # 실제로 배포할 실행만 배포 묶음에 들어오게 한다(머리 주석 「실행이 겹칠 때」). 빌드가 끝난 지금 dev 끝의 빌드 커밋이
       # 이 실행의 빌드 커밋과 다르면 더 늦은 실행이 배포한다. dev를 받지 못하면 true로 두고 배포 잡의 확인에 맡긴다.
@@ -404,7 +418,7 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           if ! [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::버전이 X.Y.Z가 아닙니다: $VERSION"; exit 1; fi
-          # git/ref/tags/<tag> matches the exact name only; a 404 means absent, any other failure stops.
+          # git/ref/tags/<태그>는 이름이 정확히 같은 태그만 찾는다. 404는 태그가 없다는 뜻이고, 그 밖의 실패는 멈춘다.
           err=$(mktemp)
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" > /dev/null 2> "$err"; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
