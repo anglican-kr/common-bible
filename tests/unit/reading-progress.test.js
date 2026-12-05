@@ -22,17 +22,17 @@ function extractBlock(name, source) {
   return source.slice(startIdx, endIdx + end.length);
 }
 
-const ctx = { Object, Array, Number, String, Infinity, console };
+const ctx = { Object, Array, Number, String, Math, Infinity, console };
 vm.createContext(ctx);
 vm.runInContext(
   `${extractBlock("READING_CALC", SOURCE)}
-   this.fns = { chapterCount, bookRounds, readThroughs, cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead,
-     setPartial };`,
+   this.fns = { chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace, readingHref, bookListHref,
+     addChapterRead, setPartial };`,
   ctx,
   { filename: "reading-progress.js" },
 );
-const { chapterCount, bookRounds, readThroughs, cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead, setPartial } =
-  ctx.fns;
+const { chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead,
+  setPartial } = ctx.fns;
 
 // The tracker's pure timing rules (설계 reading-progress §5) run in their own sandbox: the block takes measurements
 // only, no DOM.
@@ -362,7 +362,27 @@ test("들은 구간: 끝까지 듣지 않은 장은 최근 50장까지만 둔다
   assert.equal(Object.keys(s).at(-1), "gen-2");
 });
 
-test("축하 문구: 첫 통독과 두 번째부터", () => {
-  assert.equal(cheerMessage(1), "성서 73권을 모두 읽었습니다.");
-  assert.equal(cheerMessage(2), "성서 73권을 모두 2번 읽었습니다.");
+test("축하 문구: 첫 문장은 처음과 두 번째부터가 다르고, 둘째 문장은 다음 줄에 온다", () => {
+  assert.equal(cheerMessage(1, 0), `성서 73권, 1,328장을 모두 읽으셨습니다.\n${cheerLines(1)[0]}`);
+  assert.equal(cheerMessage(2, 0), `성서 73권, 1,328장을 모두 2번 읽으셨습니다.\n${cheerLines(2)[0]}`);
+});
+
+test("축하 문구: 둘째 문장은 고르는 수에 따라 목록에서 하나씩 나오고, 다시 읽은 사람의 문장은 두 번째부터 섞인다", () => {
+  const first = cheerLines(1), again = cheerLines(2);
+  assert.equal(first.length, 9);
+  assert.equal(again.length, 11);
+  assert.deepEqual(Array.from(again.slice(0, 9)), Array.from(first));
+  assert.equal(new Set(again).size, 11);
+  for (const [n, lines] of [[1, first], [2, again]]) {
+    // 구간 [i/len, (i+1)/len)의 가운데 값이 i번째 문장을 고른다
+    lines.forEach((line, i) => assert.equal(cheerMessage(n, (i + 0.5) / lines.length).split("\n")[1], line));
+    assert.equal(cheerMessage(n, 0.999999).split("\n")[1], lines.at(-1));
+  }
+  assert.ok(!first.includes("다시 읽으니 새로운 구절이 보이셨나요? 👀"));
+  assert.ok(again.includes("다시 읽으니 새로운 구절이 보이셨나요? 👀"));
+});
+
+test("축하 문구: 고르는 수가 0 이상 1 미만이 아니면 첫 문장을 쓴다", () => {
+  for (const pick of [1, -0.1, NaN, undefined, 2])
+    assert.equal(cheerMessage(1, pick).split("\n")[1], cheerLines(1)[0]);
 });
