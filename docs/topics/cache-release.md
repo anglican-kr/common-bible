@@ -85,7 +85,7 @@
 - **업데이트 알림은 새 판의 빌드 식별자를 보인다**(ADR-070 §4). 기다리는 새 서비스 워커가 `GET_VERSION`에 자기 `version.json`의 `version`, `app_commit`, `build`를 답하고(`versionReply`), 알림은 "새 버전이 있습니다: 2.3.13.2"처럼 보인다. `build`를 모르면(저장소의 `version.json`, ADR-070 전의 빌드, 답이 없을 때) 세 자리다. 링크는 버전 줄과 같은 규칙이다.
 - **설정 화면을 버전보다 먼저 그리면 버전이 도착한 뒤 줄을 채운다.** 설정 화면에서 앱을 열거나 새로 고치면 `loadVersion()`이 끝나기 전에 그려진다. 전에는 이때 버전 없이 "공동번역성서"만 남았다(2026-11-23 e2e에서 발견).
 - **빌드를 바꾸는 PR을 dev에 머지하면 CI가 dev.anglican.kr에 배포한다**(ADR-071 §1, §2). `deploy-dev.yml`의 `plan` 잡이 서버 저장소의 `deploy.sh build-commit`으로 빌드 커밋을 계산하고 `scripts/deploy_plan.sh`로 이 push가 새 빌드 커밋을 담는지 본다. 담으면 `build` 잡이 빌드하고, 끝에서 dev 끝의 빌드 커밋이 여전히 자기 것인지 본다(`fresh`). 그렇다면 `deploy` 잡이 `deploy.sh dev-ci`로 보낸다. 빌드 폴더는 `bible-X.Y.Z-<빌드 커밋 7자>`다. 정식 태그가 없는 버전이면 `prerelease` 잡이 `scripts/publish_release.sh`로 빌드 식별자(`X.Y.Z.N`, ADR-070 §2)의 태그와 pre-release를 만든다. 노트는 `scripts/release_notes.py`가 릴리스 PR 원장에서 읽고, 없으면 `changelog.py`의 출력이다. 순서는 `docs/workflow.md` 「릴리스」에 있다.
-- **main을 앞당기면 승인을 받은 뒤 CI가 운영에 배포한다**(ADR-071 §3, §4, §5). `deploy-prod.yml`의 `build` 잡이 빌드와 노트를 만들고 정식 태그가 이미 있는지 본다(`released`). `deploy` 잡이 환경 `prod`의 승인을 기다린 뒤 `deploy.sh promote-ci`로 빌드 폴더 이름과 파일 목록을 서버에 보낸다. 서버의 수신 스크립트가 GitHub에서 main을 직접 읽어 폴더의 커밋이 main이거나 main의 조상이고 파일이 목록과 같을 때만 운영 링크를 옮긴다. 그 뒤 `release` 잡이 정식 태그와 Release를 만든다. 태그 메시지의 제목은 원장의 `tag_title`이다.
+- **main을 앞당기면 승인을 받은 뒤 CI가 운영에 배포한다**(ADR-071 §3, §4, §5). `deploy-prod.yml`의 `build` 잡이 빌드와 노트를 만들고 정식 태그가 이미 있는지 본다. 같은 빌드로 이미 Release했으면(`released`) 승인을 요청하지 않고 배포하지 않는다. 그렇지 않으면 `deploy` 잡이 환경 `prod`의 승인을 기다린 뒤 `deploy.sh promote-ci`로 빌드 폴더 이름과 파일 목록을 서버에 보낸다. 서버의 수신 스크립트가 GitHub에서 main을 직접 읽어 폴더의 커밋이 main이거나 main의 조상이고 파일이 목록과 같을 때만 운영 링크를 옮긴다. 그 뒤 `release` 잡이 정식 태그와 Release를 만든다. 태그 메시지의 제목은 원장의 `tag_title`이다.
 - **데이터의 운영 배포와 되돌리기는 실행 단추 워크플로다**(ADR-071 §6, §7). `deploy-data-prod.yml`은 환경 `data-prod`의 승인을 받은 뒤 dev.anglican.kr의 데이터 빌드를 운영에 배포하고(`deploy-data.sh promote-build`, `promote-ci`), `rollback.yml`은 사이트 하나를 바로 전 빌드와 맞바꾼다(`rollback-ci`). 손으로 하는 서버 스크립트는 비상 경로다.
 - **배포 CI는 연결 실패만 새 실행기에서 한 번 더 실행한다**(2026-12-03). 서버 저장소의 배포 스크립트가 서버나 GitHub의 응답을 받지 못해서만 멈추면 종료 코드 75로 끝나고, `deploy-dev.yml`, `deploy-prod.yml`, `deploy-data-prod.yml`의 `retry` 잡이 같은 단계를 새 실행기에서 실행한다. 되돌리기는 다시 실행하지 않는다. 내용이나 버전이 틀린 실패는 다시 실행하지 않는다. 데이터 저장소의 `build.yml`도 같다. 순서는 `docs/workflow.md` 「릴리스」에 있다.
 
@@ -177,11 +177,16 @@ DATA_CACHE와 AUDIO_CACHE의 이름은 더 이상 올리지 않는다(`"data"`, 
 - **머지로 시작하는 배포의 전환**(ADR-071). 워크플로와 서버 스크립트는 만들었지만, 다음을 마쳐야 동작한다. 진행은 원장 `docs/changes/2026-12-06-deploy-from-merge.md`에 적는다.
   - GitHub 설정: 환경 다섯(ADR-071 §8의 표)과 환경마다의 시크릿. 환경 `dev`와 `prod`의 태그 규칙을 지우고 브랜치 규칙을 더한다. `prod`와 `data-prod`의 승인자는 관리자이고 관리자 우회를 끈다. `SYNC_DATA_PR_PAT`을 환경 `sync`로 옮긴다.
   - 태그 규칙 `version-tags-admin-only`의 「만들기」 제한을 푼다(사용자 확인, `docs/pending-decisions.md` 1-7).
-  - 서버 저장소 PR의 머지와 수신 스크립트의 설치, 그 뒤 `.github/server-commit`을 서버 저장소 main의 커밋으로 바꾼다.
-  - 차례: 수신 스크립트는 서버 PR을 머지하기 전, 이 저장소의 새 워크플로가 돌기 전에 설치한다. 서버 PR은 dev에 운영 배포를 기다리는 빌드가 없을 때 머지한다. 그다음 `.github/server-commit`을 바꾸는 PR을 머지한다. 이 PR은 빌드 커밋이라 dev에 배포된다.
+  - 서버 저장소 PR의 머지와 수신 스크립트의 설치, 그 뒤 이 전환의 앱 PR에서 `.github/server-commit`을 서버 저장소 main의 커밋으로 바꾼다.
+  - 차례: 수신 스크립트는 서버 PR을 머지하기 전, 이 저장소의 새 워크플로가 돌기 전에 설치한다. 서버 PR은 dev에 운영 배포를 기다리는 빌드가 없을 때 머지한다. 서버 PR을 squash로 머지하면 브랜치의 커밋이 main에 남지 않으므로, 그다음 앱 PR 안에서 `.github/server-commit`을 서버 main의 커밋으로 바꾸고 나서 앱 PR을 머지한다. 앱 PR의 머지 커밋은 빌드 커밋이라 dev에 배포된다.
   - 데이터 저장소에 dev 데이터의 되돌리기 실행 단추(`rollback-dev.yml`)를 더한다.
   - 첫 실행: 빌드를 바꾸는 머지의 dev 배포, 문서만 바꾼 머지가 배포하지 않는지, dev 되돌리기 두 번, 클라우드 세션에서 릴리스 한 번, 그리고 보안 리뷰.
-  - 실행해 보기 전에는 확인할 수 없는 것: YAML 앵커와 동시 실행 묶음의 식이 Actions에서 받아들여지는지, 묶음 안에서 승인을 기다리는 잡의 동작, 배포 키로 서버 저장소를 커밋으로 받는 것, 다시 실행할 때의 아티팩트, 태그 규칙 아래에서 실행 토큰으로 태그를 만드는 것, `deploy-paths.yml` 자체.
+  - 실행해 보기 전에는 확인할 수 없는 것: YAML 앵커와 동시 실행 묶음의 식이 Actions에서 받아들여지는지, 묶음 안에서 승인을 기다리는 잡의 동작, 배포 키로 서버 저장소를 커밋으로 받는 것, 다시 실행할 때의 아티팩트, 태그 규칙 아래에서 실행 토큰으로 태그를 만드는 것, `deploy-paths.yml` 자체. 전환할 때 볼 것은 원장의 「남은 일」에 있다.
+- **배포 CI에서 나중에 고칠 것**(머지로 시작하는 배포, ADR-071).
+  - 릴리스 노트: `release_notes.py`는 「릴리스 노트 초안」 절 안의 `## ` 제목(코드 블록 안이어도)에서 절을 끝내고, 줄 끝의 공백을 지운다. 지금 원장은 `###`만 써서 문제가 없다(`docs/changes/README.md`).
+  - `publish_release.sh`의 시험(`publish_release.test.js`): 태그 객체를 읽을 때의 404를 시험하지 않고, pre-release의 `make_latest`가 `"false"`인지가 아니라 `"true"`가 아닌지만 본다.
+  - 릴리스 PR에서 노트 확인: `version.json`의 버전을 바꾼 PR에서 `release_notes.py <그 버전>`이 성공하는지 보면, 원장이 빠진 것을 main을 앞당기기 전에 안다. 지금은 운영 배포의 빌드 잡에서야 안다.
+  - 노트를 npm을 실행하지 않는 잡에서 만든다. 지금은 빌드 잡(npm 도구를 실행한다)이 만들어, Release 본문은 그 잡만큼만 믿을 수 있다.
 - **자동 업데이트의 실제 기기 확인**(ADR-067). 이 변경이 dev에 올라간 뒤 다음 앱 빌드를 올릴 때, 실제 아이폰의 홈 화면 앱에서 앱을 다른 앱으로 바꿨다 돌아오면 새 버전으로 바뀌고 보던 자리가 그대로인지 확인한다. 업데이트 직후의 배치 문제(known-issues §93)도 함께 본다(`docs/topics/routing.md`).
 - **자동 업데이트에서 나중에 고칠 것**(사용자 결정 2026-12-03, 코드 리뷰가 찾았다. 원장 `docs/changes/2026-12-03-auto-update.md` 4회차). 다섯 가운데 셋(런치 스크린, 설치 안내의 방문, 이어읽기의 절)은 고쳤다(원장 `docs/changes/2026-12-03-auto-update-followups.md`). 가려진 채 다시 불러온 화면에서 런치 스크린이 바로 사라지는지는 실제 아이폰에서 보지 못했다.
   - 이 기능이 없던 빌드로 운영을 되돌리면, 앱을 열어 둔 기기에는 되돌린 빌드가 적용되지 않는다. 자동 업데이트가 켜진 화면은 알림 없이 `SKIP_WAITING_IF_IDLE`만 보내는데 옛 `sw.js`는 이 메시지를 모른다. 앱을 모두 닫았다 열면 바뀐다. 기다리는 서비스 워커가 메시지를 아는지 확인할지, 되돌리기 절차에 적을지 정한다.
