@@ -85,6 +85,9 @@ node --test tests/unit/storage.test.js    # 개별 파일
 | `gtag-init.test.js` | 구글 태그 설정 — 첫 화면의 방문을 태그가 스스로 보내지 않는다(`send_page_view: false`, known-issues §46), `index.html`이 불러오는 태그와 `config`의 측정 ID가 같다(PR #648), 앱이 호출하는 `gtag`가 같은 대기열에 쌓는다 | 3 |
 | `strip_deploy.test.js` | 배포 사본의 주석과 공백 빼기(`scripts/strip_deploy.mjs`, ADR-001 「배포 사본의 주석과 공백」). 정규식, 문자열, 템플릿 안의 `//`와 `/*`, 세미콜론 자동 삽입, 이름을 바꾸지 않음, `"use strict"`와 한글, 일반 스크립트와 모듈의 구분. 검사가 바뀐 프로그램을 막는지(구문 트리, 모듈로 읽힘, V8). CSS의 결합자, 빈 값, 이스케이프, 토큰 검사. 고정한 도구 버전, 고를 파일, 이 트리의 배포 JS와 CSS 전부. 이 파일만 devDependency(terser, acorn)를 쓴다 | 16 |
 | `shell_revisions.test.js` | 배포한 `sw-version.js`의 셸 해시 목록(`scripts/shell_revisions.mjs`, ADR-021 §5). `SHELL_FILES`를 워커가 만드는 배열 그대로 읽기, SHA-256 앞 16자리, 목록에서 `sw-version.js`와 데이터 빼기, 빠진 파일은 빌드를 멈춤, 더한 줄이 버전 줄과 함께 실행됨, 두 번 실행하면 같은 바이트 | 5 |
+| `publish_release.test.js` | 배포가 끝난 커밋에 태그와 GitHub Release를 만드는 스크립트(`scripts/publish_release.sh`). `gh`를 흉내 낸 스크립트로 부른 API를 읽는다. pre와 final의 Release 형식과 태그 메시지, 같은 커밋의 태그면 Release만 만듦, 다른 커밋의 태그는 pre면 넘어가고 final이면 멈춤, 가벼운 태그, 404가 아닌 오류는 아무것도 만들지 않고 멈춤, 잘못된 인자 | 12 |
+| `deploy_plan.test.js` | dev에 들어온 push가 빌드 커밋을 담았는지 정하는 스크립트(`scripts/deploy_plan.sh`). 임시 git 저장소에서 빌드 커밋이 push에 있음, before보다 앞이거나 같음, 여러 커밋 사이에 섞임, before가 0 40개이거나 기록에 없음 | 6 |
+| `workflows.test.js` | `.github/workflows/*.yml`을 글로 읽어 배포의 보안 규칙을 본다. 배포 키는 정해진 환경의 잡에서만 쓰고, 그 잡은 npm과 node를 실행하지 않으며, 서버 저장소는 `.github/server-commit`의 커밋으로만 받는다. YAML 앵커로 단계와 환경을 다시 쓴 잡도 앵커의 내용으로 본다. 액션의 해시 고정, Release 실행 조건이 없음, `deploy-prod.yml`의 검사는 나머지 워크플로를 고칠 때까지 todo다 | 20 |
 
 ## 2. 타입 검사: `tsc`
 

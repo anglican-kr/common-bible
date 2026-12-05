@@ -1,0 +1,223 @@
+// ── .github/workflows/*.yml: 배포 키와 서버 저장소를 다루는 규칙 ──
+// Run with: node --test tests/unit/workflows.test.js
+//
+// The workflows are read as text (no YAML library: the unit tests need no dependency). The reader knows only what
+// these files use: jobs at two spaces under `jobs:`, block sequences of steps, `run:` as one line or a `|`/`>`
+// block, and anchors (`&name`) with aliases (`*name`). A job that reuses steps or an environment through an alias
+// is checked against the anchored text, so `retry: steps: *deploy-steps` is held to the same rules as `deploy`.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const DIR = path.join(ROOT, ".github/workflows");
+const FILES = fs.readdirSync(DIR).filter((f) => /\.ya?ml$/.test(f)).sort();
+const read = (f) => fs.readFileSync(path.join(DIR, f), "utf8").split("\n");
+
+// 배포 키와 그 키를 꺼낼 수 있는 환경(머지로 시작하는 배포의 설계 §8의 1).
+const KEY_ENV = { DEV_DEPLOY_SSH_KEY: "dev", PROD_DEPLOY_SSH_KEY: "prod", DATA_PROD_DEPLOY_SSH_KEY: "data-prod" };
+
+// 아직 다시 쓰지 않은 워크플로. 그 파일의 검사는 todo로 돌려 실패를 보여 주되 시험 전체를 막지 않는다.
+const NOT_YET_REWRITTEN = {
+  "deploy-prod.yml": "운영 배포 워크플로를 다시 쓰는 작업에서 표시를 뗀다",
+};
+
+const indent = (line) => line.match(/^ */)[0].length;
+const blank = (line) => /^\s*(#.*)?$/.test(line);
+
+/** Index past the block under lines[i]: the following lines indented deeper than `base` (blank lines included). */
+function blockEnd(lines, i, base = indent(lines[i])) {
+  let j = i + 1;
+  while (j < lines.length && (blank(lines[j]) || indent(lines[j]) > base)) j++;
+  while (j > i + 1 && blank(lines[j - 1])) j--;
+  return j;
+}
+
+/** Anchored nodes: name → lines (the rest of the anchored line, if any, then its block). */
+function anchors(lines) {
+  const out = new Map();
+  lines.forEach((line, i) => {
+    const m = line.match(/^(\s*(?:- )?(?:[\w-]+:\s*)?)&([\w-]+)\s*(.*)$/);
+    if (!m) return;
+    const base = indent(line);
+    out.set(m[2], [...(m[3] ? [" ".repeat(base + 2) + m[3]] : []), ...lines.slice(i + 1, blockEnd(lines, i, base))]);
+  });
+  return out;
+}
+
+/** Lines with every `key: *name` / `- *name` replaced by the anchored lines, re-indented under the alias. */
+function expand(lines, table, depth = 0) {
+  assert.ok(depth < 10, "앵커가 너무 깊게 이어진다");
+  const out = [];
+  for (const line of lines) {
+    const m = line.match(/^(\s*(?:- )?(?:[\w-]+:)?)\s*\*([\w-]+)\s*$/);
+    if (!m) {
+      out.push(line);
+      continue;
+    }
+    const body = table.get(m[2]);
+    assert.ok(body, `앵커 ${m[2]}가 없다`);
+    out.push(m[1]);
+    const first = body.find((l) => !blank(l));
+    const shift = indent(line) + 2 - (first ? indent(first) : 0);
+    const shifted = body.map((l) => (blank(l) ? l : shift >= 0 ? " ".repeat(shift) + l : l.slice(-shift)));
+    out.push(...expand(shifted, table, depth + 1));
+  }
+  return out;
+}
+
+/** Jobs of a workflow: { name, start, end, lines }; [start, end) is the job's range in the file, `lines` its text
+ * with aliases expanded. */
+function jobs(lines) {
+  const table = anchors(lines);
+  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  if (start < 0) return [];
+  const out = [];
+  for (let i = start + 1; i < lines.length && (blank(lines[i]) || indent(lines[i]) > 0); i++) {
+    const m = lines[i].match(/^ {2}([\w-]+):\s*$/);
+    if (m) {
+      const end = blockEnd(lines, i);
+      out.push({ name: m[1], start: i, end, lines: expand(lines.slice(i, end), table) });
+    }
+  }
+  return out;
+}
+
+/** The environment name of a job (`environment: dev` or `environment:` with `name: dev` under it), or null. */
+function environmentOf(job) {
+  const i = job.lines.findIndex((l) => /^ {4}environment:/.test(l));
+  if (i < 0) return null;
+  const inline = job.lines[i].replace(/^ {4}environment:\s*/, "").replace(/^&[\w-]+\s*/, "").trim();
+  if (inline) return inline.replace(/^["']|["']$/g, "");
+  const name = job.lines.slice(i + 1, blockEnd(job.lines, i)).find((l) => /^\s*name:/.test(l));
+  return name ? name.replace(/^\s*name:\s*/, "").trim().replace(/^["']|["']$/g, "") : null;
+}
+
+/** The shell text of every `run:` in the lines (one line, or the `|`/`>` block under it). */
+function runs(lines) {
+  const out = [];
+  lines.forEach((line, i) => {
+    const m = line.match(/^(\s*(?:- )?)run:\s*(.*)$/);
+    if (!m) return;
+    if (/^[|>][-+0-9]*\s*$/.test(m[2])) out.push(lines.slice(i + 1, blockEnd(lines, i, m[1].length)).join("\n"));
+    else out.push(m[2]);
+  });
+  return out;
+}
+
+/** Steps (items of every `steps:` sequence) as text without whole-line comments, aliases left as written. */
+function steps(lines) {
+  const out = [];
+  lines.forEach((line, i) => {
+    if (!/^\s*steps:/.test(line)) return;
+    const end = blockEnd(lines, i);
+    let item = null;
+    for (let j = i + 1; j < end; j++) {
+      const l = lines[j];
+      if (/^\s*- /.test(l) || /^\s*-$/.test(l)) {
+        if (item && indent(l) <= item.indent) {
+          out.push(item.lines.join("\n"));
+          item = null;
+        }
+        if (!item) item = { indent: indent(l), lines: [] };
+      }
+      if (item && !/^\s*#/.test(l)) item.lines.push(l);
+    }
+    if (item) out.push(item.lines.join("\n"));
+  });
+  return out;
+}
+
+const secretRef = (name) => new RegExp(`secrets\\s*(?:\\.\\s*${name}\\b|\\[\\s*['"]${name}['"]\\s*\\])`);
+
+/** Runs `check(file, lines)` as one subtest per workflow; files not yet rewritten run as todo. */
+async function perFile(t, check) {
+  for (const f of FILES) {
+    await t.test(f, NOT_YET_REWRITTEN[f] ? { todo: NOT_YET_REWRITTEN[f] } : {}, () => check(f, read(f)));
+  }
+}
+
+// ── 읽기 도구 ──
+
+test("앵커로 다시 쓴 잡은 앵커의 단계와 환경으로 읽는다", () => {
+  const lines = read("deploy-dev.yml");
+  const byName = Object.fromEntries(jobs(lines).map((j) => [j.name, j]));
+  assert.equal(environmentOf(byName.retry), "dev");
+  assert.deepEqual(runs(byName.retry.lines), runs(byName.deploy.lines));
+  assert.ok(runs(byName.retry.lines).some((r) => r.includes("deploy.sh dev-ci")), "retry의 단계가 펼쳐지지 않았다");
+});
+
+// ── 규칙 ──
+
+test("액션은 모두 40자 해시로 고정한다", { todo: "다른 워크플로의 액션을 고정하는 작업 15에서 표시를 뗀다" }, () => {
+  const bad = [];
+  for (const f of FILES) {
+    read(f).forEach((line, i) => {
+      const m = line.match(/^\s*(?:- )?uses:\s*["']?([^\s"'#]+)/);
+      if (m && !m[1].startsWith("./") && !/@[0-9a-f]{40}$/.test(m[1])) bad.push(`${f}:${i + 1} ${m[1]}`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("배포 키는 정해진 환경의 잡에서만 쓴다", () => {
+  const bad = [];
+  const seen = new Set();
+  for (const f of FILES) {
+    const lines = read(f);
+    const inJobs = jobs(lines);
+    for (const [key, env] of Object.entries(KEY_ENV)) {
+      for (const job of inJobs) {
+        if (!job.lines.some((l) => secretRef(key).test(l))) continue;
+        seen.add(key);
+        if (environmentOf(job) !== env) bad.push(`${f} ${job.name}: ${key}를 환경 ${environmentOf(job)}에서 쓴다(${env}여야 한다)`);
+      }
+      // A reference outside every job (workflow-level env, for one) would reach all jobs.
+      lines.forEach((l, i) => {
+        if (secretRef(key).test(l) && !inJobs.some((job) => job.start <= i && i < job.end)) bad.push(`${f}:${i + 1} ${key}를 잡 밖에서 쓴다`);
+      });
+    }
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(seen.has("DEV_DEPLOY_SSH_KEY"), "DEV_DEPLOY_SSH_KEY를 쓰는 잡을 찾지 못했다");
+});
+
+test("배포 키를 쓰는 잡은 npm과 node를 실행하지 않는다", async (t) => {
+  await perFile(t, (f, lines) => {
+    const bad = [];
+    for (const job of jobs(lines)) {
+      if (!Object.keys(KEY_ENV).some((key) => job.lines.some((l) => secretRef(key).test(l)))) continue;
+      for (const r of runs(job.lines)) {
+        for (const word of ["npm", "node", "npx"]) {
+          if (new RegExp(`(^|[^\\w./-])${word}\\s`, "m").test(r)) bad.push(`${job.name}: ${word}`);
+        }
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+});
+
+test("서버 저장소는 고정한 커밋으로만 받는다", async (t) => {
+  // The step must read the hash from the file (not merely name it in a message) and must not clone, which takes a branch.
+  const readsPin = /(?:\bcat\s+|<\s*)["']?[^\s"';|]*\.github\/server-commit\b/;
+  await perFile(t, (f, lines) => {
+    const clones = steps(lines).filter((s) => s.includes("common-bible-server.git"));
+    const bad = clones.filter((s) => !readsPin.test(s) || /\bgit\s+clone\b/.test(s));
+    assert.deepEqual(bad.map((s) => s.split("\n")[0].trim() + " …"), []);
+  });
+});
+
+test("Release 이벤트로 시작하는 워크플로가 없다", { todo: "deploy-prod.yml의 Release 실행 조건을 바꾸는 작업 15에서 표시를 뗀다" }, () => {
+  const bad = [];
+  for (const f of FILES) {
+    const lines = read(f);
+    const i = lines.findIndex((l) => /^["']?on["']?:/.test(l));
+    if (i < 0) continue;
+    const on = [lines[i].replace(/^["']?on["']?:/, ""), ...lines.slice(i + 1, blockEnd(lines, i))].join("\n");
+    if (/(^|[\s[,])release\b(?!-)/m.test(on.replace(/#.*$/gm, ""))) bad.push(f);
+  }
+  assert.deepEqual(bad, []);
+});
