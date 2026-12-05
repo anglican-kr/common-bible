@@ -79,7 +79,7 @@
 | `refactor`    | 기능 변경 없이 코드 구조 개선      |
 | `pre-release` | 버전을 올리는 릴리스 커밋과 PR     |
 
-릴리스 커밋과 릴리스 PR의 제목은 `pre-release: X.Y.Z`다(사용자 결정 2026-11-28). 이 커밋은 dev에 머지되어 pre-release(`X.Y.Z-<앱 커밋>`)로 먼저 나가고, 운영에는 그 뒤 main을 앞당겨 낸다. 같은 버전에 수정을 더해도 버전을 다시 올리지 않고 pre-release 이름의 앱 커밋만 바뀐다. 2.2.5부터 2.2.9까지는 `release: X.Y.Z 릴리스`, 그전에는 `chore`였다. `scripts/release.py`가 이 메시지로 커밋한다.
+릴리스 커밋과 릴리스 PR의 제목은 `pre-release: X.Y.Z`다(사용자 결정 2026-11-28). 이 커밋은 dev에 머지되어 pre-release(`X.Y.Z.N`, ADR-070)로 먼저 나가고, 운영에는 그 뒤 main을 앞당겨 낸다. 같은 버전에 수정을 더해도 버전을 다시 올리지 않고 pre-release 이름의 빌드 번호 N만 바뀐다. 2.2.5부터 2.2.9까지는 `release: X.Y.Z 릴리스`, 그전에는 `chore`였다. `scripts/release.py`가 이 메시지로 커밋한다.
 
 본문 데이터 변경 자체는 `common-bible-data` 저장소에서 `data:` 커밋으로 남긴다. 앱 저장소에서는 서브모듈 포인터 갱신을 `data:` 또는 `chore:`로 기록한다.
 
@@ -147,7 +147,7 @@ git branch -D <topic-branch>   # squash 커밋은 브랜치 커밋과 이어지�
 운영에는 사용자가 정한 때 낸다(ADR-051 §3).
 
 1. 작업 폴더에서 `python scripts/release.py <patch|minor|major>`로 버전을 올린다. 스크립트는 `version.json`과 `sw-version.js`를 고쳐 커밋까지만 한다. 그 커밋을 릴리스 PR로 dev에 머지한다.
-2. 그 커밋(`origin/dev`)을 체크아웃한 작업 폴더를 `APP_ROOT`로 주어 서버 저장소의 `prerelease.sh <릴리스 노트 초안>`을 실행한다(`APP_ROOT=~/projects/worktrees/<이름> prerelease.sh …`. 주지 않으면 원래 폴더를 보는데, 그 폴더의 dev는 뒤처져 있을 수 있다). 빌드 식별자(`X.Y.Z-<앱 커밋>`)로 태그와 pre-release를 만들고, pre-release가 나오면 CI `deploy-dev.yml`이 dev.anglican.kr에 올린다(ADR-052 §4, `docs/workflow.md` "릴리스"). CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. 정식 태그가 이미 있거나, 앱 파일이 바뀌지 않아 같은 이름의 pre-release가 이미 있어 `prerelease.sh`가 멈추면 같은 방식으로 `deploy.sh dev`를 실행한다.
+2. 그 커밋(`origin/dev`)을 체크아웃한 작업 폴더를 `APP_ROOT`로 주어 서버 저장소의 `prerelease.sh <릴리스 노트 초안>`을 실행한다(`APP_ROOT=~/projects/worktrees/<이름> prerelease.sh …`. 주지 않으면 원래 폴더를 보는데, 그 폴더의 dev는 뒤처져 있을 수 있다). 빌드 식별자(`X.Y.Z.N`. N은 그 버전이 된 커밋부터 센 앱 커밋의 수, ADR-070)로 태그와 pre-release를 만들고, pre-release가 나오면 CI `deploy-dev.yml`이 dev.anglican.kr에 올린다(ADR-052 §4, `docs/workflow.md` "릴리스"). 이 형식은 앱 PR과 서버 PR을 모두 머지하고 GitHub 환경 `dev`의 태그 규칙을 `*.*.*.*`로 바꾼 뒤의 첫 pre-release부터이고, 절차의 나머지는 그대로다(ADR-070 §6). CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. 정식 태그가 이미 있거나, 앱 파일이 바뀌지 않아 같은 이름의 pre-release가 이미 있어 `prerelease.sh`가 멈추면 같은 방식으로 `deploy.sh dev`를 실행한다.
 3. dev에서 main으로 PR을 REST로 연다(`gh api -X POST repos/anglican-kr/common-bible/pulls -f title="X.Y.Z 운영 반영" -f head=dev -f base=main -f body=…`). 원장은 쓰지 않는다. 그 커밋의 원장이 이미 dev에 있다.
 4. 검사가 통과하고 사용자가 확인하면 `git push origin <그 커밋>:main`으로 main을 앞당긴다. GitHub가 그 PR을 머지된 것으로 닫는다.
 5. 새 앱이 운영에 아직 없는 데이터를 읽으면 먼저 `deploy-data.sh promote`로 운영의 데이터를 바꾼다. 그다음 그 커밋에 정식 태그(`X.Y.Z`)와 GitHub Release를 만든다. Release가 나오면 CI `deploy-prod.yml`이 서버 저장소의 `deploy.sh promote-ci`로 그 태그를 운영에 배포한다(ADR-064). promote와 같이 그 커밋에서 빌드한 파일과 dev 빌드 폴더의 파일이 같은지 비교한 뒤에만 운영을 바꾼다(ADR-052 §4). CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. 운영에 나가지 못했으면 dev에 다음 빌드를 올리기 전에 고쳐 Re-run 하거나 Release와 태그를 지운다(ADR-064 §2). CI를 쓸 수 없으면 그 커밋을 체크아웃한 작업 폴더를 `APP_ROOT`로 주어 `deploy.sh promote`를 실행한다. 태그와 릴리스 노트의 규칙은 `docs/workflow.md` 「릴리스」.
