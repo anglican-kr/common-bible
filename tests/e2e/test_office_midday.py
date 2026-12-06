@@ -17,6 +17,7 @@ import pytest
 
 from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, press_center
 from .test_navigation import CENTRE, TRACE_UNDERLINE, _assert_slides
+from .test_office_compline import NUMBERS_SPOT
 
 BASE = "http://localhost:8080"
 DAY = "lectionary/2026-12-03"
@@ -129,7 +130,7 @@ def test_psalm_and_lesson_chips_switch_in_place(mobile_context):
 
 
 def test_prayer_numbers_end_with_today(mobile_context):
-    """본기도의 번호 단추는 「1 2 3 오늘」이다. 「오늘」은 그날의 본기도를 싣고(같은 날 아침기도 예식문의 본기도와 같다), 그 뒤에 「⦿ 아멘」
+    """본기도의 번호 단추는 안내 아래 줄의 「1 2 3 오늘」이다. 「오늘」은 그날의 본기도를 싣고(같은 날 아침기도 예식문의 본기도와 같다), 그 뒤에 「⦿ 아멘」
     줄을 따로 두지 않는다. 「○ 주님을 찬미합시다.」 앞은 인쇄된 기도를 골랐을 때와 같이 띄운다(ADR-071 §3)."""
     page = mobile_context.new_page()
     _set_rite(page)
@@ -141,6 +142,8 @@ def test_prayer_numbers_end_with_today(mobile_context):
     assert nums.all_inner_texts() == ["1", "2", "3", "오늘"]
     assert nums.evaluate_all("els => els.map(a => a.getAttribute('aria-label'))") == ["기도 1", "기도 2", "기도 3", "오늘의 본기도"]
     assert page.locator(".rite-pick .rite-rubric").inner_text() == "인도자는 다음 기도 중 하나를 하며, 필요하다면 오늘의 본기도를 합니다."
+    # 번호 단추는 안내 아래 줄의 왼쪽이다(ADR-068 §3 「번호 단추의 자리」)
+    assert page.eval_on_selector_all(".rite-pick", NUMBERS_SPOT) == [{"below": True, "start": True}]
     printed_gap = page.evaluate(PRAISE_GAP)
     assert printed_gap > 0
     page.locator(f"{NUMS}[aria-label='오늘의 본기도']").click()
@@ -267,17 +270,13 @@ def test_date_steps_stay_on_midday_without_picks(mobile_context):
 
 
 def test_midday_fits_a_320px_screen(browser):
-    """폭 320px에서도 낮기도 본문은 화면 옆으로 넘치지 않는다. 「오늘」이 있는 번호 단추가 안내 줄에 들어가지 않으면 안내 아래로 내려간다."""
+    """폭 320px에서도 낮기도 본문은 화면 옆으로 넘치지 않는다. 「오늘」이 있는 번호 단추도 안내 아래 줄의 왼쪽이다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
         page = ctx.new_page()
         _open_midday(page, f"{MIDDAY}&prayer=4")
         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
-        pick = page.locator(".rite-pick").first.evaluate("""e => {
-          const r = e.querySelector('.rite-rubric').getBoundingClientRect(), n = e.querySelector('.rite-nums').getBoundingClientRect();
-          const box = e.getBoundingClientRect();
-          return { below: n.top >= r.bottom - 1, inside: n.right <= box.right + 1 && n.left >= box.left - 1 }; }""")
-        assert pick == {"below": True, "inside": True}, pick
+        assert page.eval_on_selector_all(".rite-pick", NUMBERS_SPOT) == [{"below": True, "start": True}]
     finally:
         ctx.close()
