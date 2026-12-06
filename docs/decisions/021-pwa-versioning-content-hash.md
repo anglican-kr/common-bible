@@ -108,7 +108,7 @@ DATA_CACHE와 AUDIO_CACHE는 이제 번호 없는 고정 이름(`"data"`, `"audi
 `sync-data.yml`은 main에 직접 올리지 않고 PR로 올린다(2026-05-30). 2026-05-29에 main 브랜치 보호를 적용한 뒤, 직접 올리기가 `Required status check "Unit tests" is expected`로 거부되어 웹훅 자동화가 깨졌다(5월 30일 두 차례 동기화 실패로 드러났다). 브랜치 보호는 유지하고 자동화를 PR 흐름에 맞췄다.
 
 1. **`sync/data-<run_id>` 토픽 브랜치, PR, 자동 머지.** `sync-data.yml`이 토픽 브랜치로 올린 뒤 `gh pr create`로 PR을 만들고, `gh pr merge --auto --squash --delete-branch`로 자동 머지를 켠다. Unit tests가 통과하면 저절로 squash 머지하고 브랜치를 지운다. 사람이 할 일은 여전히 없다.
-2. **PAT를 나눈다.** 토픽 브랜치 push와 PR 생성에는 common-bible의 Contents:Write와 Pull requests:Write만 가진 `SYNC_DATA_PR_PAT`를 쓴다. `GITHUB_TOKEN`으로 만든 PR은 pull_request 이벤트를 일으키지 않아 Unit tests가 실행되지 않으므로 PAT가 꼭 필요하다. 데이터 서브모듈은 **읽기 전용 배포 키**(`DATA_DEPLOY_KEY`)로 받는다(2026-08-29). 만료가 없고 GitHub이 읽기 전용을 강제한다. 그 안의 오디오 서브모듈은 받지 않는다(2026-12-07까지는 오디오 저장소의 키 `AUDIO_DEPLOY_KEY`로 함께 받았다). 데이터 저장소의 `build.yml`은 앱 워크플로를 실행하는 데 `Actions:Write`가 필요해 PAT를 계속 쓴다.
+2. **PAT를 나눈다.** 토픽 브랜치 push와 PR 생성에는 common-bible의 Contents:Write와 Pull requests:Write만 가진 `SYNC_DATA_PR_PAT`를 쓴다. `GITHUB_TOKEN`으로 만든 PR은 pull_request 이벤트를 일으키지 않아 Unit tests가 실행되지 않으므로 PAT가 꼭 필요하다. 데이터 서브모듈은 **읽기 전용 배포 키**(`DATA_DEPLOY_KEY`)로 받는다(2026-08-29). 만료가 없고 GitHub이 읽기 전용을 강제한다. 그 안의 오디오 서브모듈은 받지 않는다(2026-12-07). 데이터 저장소의 `build.yml`은 앱 워크플로를 실행하는 데 `Actions:Write`가 필요해 PAT를 계속 쓴다.
 3. **저장소 설정 `allow_auto_merge: true`.** `gh pr merge --auto`가 동작하는 조건이다.
 4. **워크플로 이름을 맞춘다.** `Sync data submodule and release`를 `Sync data submodule`로 바꿨다. 2026-05-23의 변경으로 release.py 호출이 이미 없어져, 「and release」가 실제와 어긋나 있었다.
 
@@ -211,6 +211,11 @@ DATA_CACHE와 AUDIO_CACHE는 이제 번호 없는 고정 이름(`"data"`, `"audi
 
 - 2026-05-30에 PAT를 나눌 때, 기존 `SUBMODULE_AND_DISPATCH_PAT`는 권한을 줄이려는 뜻대로 그대로 두고 서브모듈 클론에 계속 썼다.
 - 채택 안 함(2026-08-29). 이유: 그 PAT가 2026-08에 만료되어 `sync-data.yml`이 아무 알림 없이 멈췄다. 같은 이름의 시크릿이 데이터 저장소에도 따로 있어, 한쪽만 바꿨다가 반쪽만 복구되는 일도 있었다. 지금은 위 4의 읽기 전용 배포 키를 쓴다. `SYNC_DATA_PR_PAT`는 그대로다.
+
+### `AUDIO_DEPLOY_KEY`로 오디오 서브모듈까지 받기 (2026-12-07까지)
+
+- `sync-data.yml`이 데이터 서브모듈 안의 오디오 서브모듈까지 받느라 오디오 저장소의 읽기 전용 배포 키(`AUDIO_DEPLOY_KEY`)를 썼다. 이 키를 쓰는 곳은 이 워크플로뿐이었고, 바꾼 워크플로가 dev에서 한 번 통과한 뒤 저장소 시크릿과 오디오 저장소의 배포 키를 지웠다(2026-12-07).
+- 채택 안 함(사용자 결정 2026-12-07). 이유: 이 워크플로가 돌리는 시험은 오디오를 읽지 않는다. 쓰지 않는 저장소 시크릿은 지우는 편이 낫다. 재검토 조건: `data/audio/`를 읽는 시험을 이 워크플로에서 돌려야 하면.
 
 ## 영향
 
