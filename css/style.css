@@ -5030,12 +5030,17 @@ mark.search-highlight--cut-start {
 }
 
 /* 시편 표제(데이터 ADR-006 v2.5) — 1절 위의 작은 글. 절이 아니라 번호가 없고, 긴 표제(60편 109자)가 여러 줄로
-   넘어가므로 왼쪽에 맞춘다. 글꼴은 본문의 것을 그대로 쓴다. */
+   넘어가므로 왼쪽에 맞춘다. 글꼴은 고딕이다. 절 번호, 부 소제목, 괄호 번호 안내처럼 장 화면에서 본문이 아닌
+   글이기 때문이다(사용자 결정 2026-12-07). UI 글처럼 띄어쓰기 자리에서 줄을 바꾼다(DESIGN.md §3). 색은 성무일과
+   예식의 지시문(`.rite-rubric`)과 같은 붉은 글자다(사용자 결정 2026-12-07). */
 .psalm-superscription {
   margin: 0 0 var(--space-4);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   font-size: var(--font-sm);
   line-height: var(--leading-normal);
-  color: var(--text-secondary);
+  color: var(--rubric);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 /* Dual numbering (alt_ref) note */
