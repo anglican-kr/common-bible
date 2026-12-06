@@ -6,7 +6,8 @@
 //
 // Module pattern: IIFE + window.appSettings, mirrors helpers/storage.
 // Cross-module dependencies:
-//   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, isDevHost, barShift
+//   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, isDevHost
+//   - window.appBars: barShift
 //   - window.viewportDiag (tabbar.js, dev hosts only): the screen diagnostic's report
 //   - window.appStorage: load/save × Settings + COLOR_SCHEMES/FONT_SIZES
 //   - app.js (still global, will modularize): announce, openInstallModal,

@@ -34,7 +34,7 @@ def test_resume_banner_appears_after_last_read_set(browser):
 
 # ── 읽던 절: 저장과 되돌아가기 ──────────────────────────────────────────────
 # 저장은 상단 바 아래쪽에서 20px 아래의 선보다 위에서 시작한 마지막 절이다(routing.js). 되돌아가면 그 절의 위쪽을 상단 바 바로 아래에 둔다
-# (helpers.js `scrollUnderBar`). 상단 바 높이는 그때 잰다(`barBottom`). 요한 3장은 절마다 새 줄에서 시작한다.
+# (bars.js `scrollUnderBar`). 상단 바 높이는 그때 잰다(`barBottom`). 요한 3장은 절마다 새 줄에서 시작한다.
 
 # 저장소를 비우지 않는다(CLEAR_APP_STORAGE는 문서를 열 때마다 읽던 위치를 지운다). 설치 안내만 막는다.
 NO_INSTALL_NUDGE = "try { localStorage.setItem('bible-install-nudge', JSON.stringify({ visits: 0, nextShow: 9999, neverShow: true })); } catch (_) {}"

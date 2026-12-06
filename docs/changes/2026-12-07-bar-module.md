@@ -40,3 +40,10 @@ title: "refactor: 상단 바를 재는 코드를 bars.js로 옮기기"
 - `docs/pending-decisions.md`: 1-1의 진행
 - `tests/README.md`: `helpers.test.js` 줄(105건), 새 `bars.test.js` 줄, `unit/dom-stub.js`
 - `css/style.css`, `js/app/tabbar.js`의 주석: 함수가 있는 파일 이름
+
+## 리뷰 반영
+
+- 1회차(`/code-review medium`): 동작의 결함은 없고, 이 변경이 낡게 만든 글 셋을 고쳤다.
+  - `settings-ui.js` 머리 주석의 의존 목록이 `barShift`를 `window.appHelpers`에서 받는다고 적었다. `window.appBars` 줄로 나눴다.
+  - `tests/README.md`의 새 `bars.test.js` 줄이 옛 `helpers.test.js` 줄의 `scrollUnderBar` 설명(윗줄이 접히는 전환, 1초 제한)을 그대로 옮겼다. 그 코드는 2026-11-14에 없어졌다(ADR-043). 시험 다섯 건이 보는 동작으로 고쳤다.
+  - e2e 설명 글 네 곳(`test_search.py`, `test_features.py`, `test_calendar_view.py` 2)이 함수가 `helpers.js`에 있다고 적었다. `bars.js`로 고쳤다.

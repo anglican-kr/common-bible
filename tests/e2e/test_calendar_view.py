@@ -1389,7 +1389,7 @@ def test_desktop_list_leaves_the_scroll_alone_once_the_reader_scrolls(desktop_co
 
 @pytest.mark.parametrize("width, font", [(390, 16), (390, 24), (1280, 24)], ids=["phone-16", "phone-24", "desktop-24"])
 def test_list_scroll_padding_is_the_measured_bar_height(browser, width, font):
-    """목록의 스크롤 여백(`scroll-padding-top`)은 잰 상단 바의 높이(`--top-bar-h`, helpers.js `watchBar`)에 고정된 주간 라벨의 높이(`--cal-week-h`, ADR-060 §2)와 맨 위 줄로 치지 않는 8px을 더한 값이다. 상단 바는 글자 크기를
+    """목록의 스크롤 여백(`scroll-padding-top`)은 잰 상단 바의 높이(`--top-bar-h`, bars.js `watchBar`)에 고정된 주간 라벨의 높이(`--cal-week-h`, ADR-060 §2)와 맨 위 줄로 치지 않는 8px을 더한 값이다. 상단 바는 글자 크기를
     따라 높아지고 낮아진다(글자 크기 16px에서 약 57px, 24px에서 약 70px). 60px로 적었을 때는 그 차이만큼 스크롤 고정이 상단 바에 가려진
     줄을 기준으로 삼거나 보이는 줄을 건너뛰었다."""
     ctx = browser.new_context(viewport={"width": width, "height": 800}, user_agent=IPHONE_UA if width < 700 else None)
@@ -3102,7 +3102,7 @@ def test_the_dropped_calendar_fills_the_first_and_last_weeks_with_faded_neighbou
 
 
 def test_the_day_picked_in_another_month_stays_under_the_calendar_when_the_next_frame_is_late(mobile_context):
-    """달력에서 앞 달의 흐린 날을 누르면 목록은 그날의 줄을 두고(`scrollToRow`) 다음 프레임에 한 번 더 둔다(helpers.js `scrollUnderBar`). 그사이
+    """달력에서 앞 달의 흐린 날을 누르면 목록은 그날의 줄을 두고(`scrollToRow`) 다음 프레임에 한 번 더 둔다(bars.js `scrollUnderBar`). 그사이
     달력이 그 달(여섯 주)로 넘어가 높아지고, 밀려난 목록이 같은 움직임으로 따라간다(ADR-058 §3). 다시 둘 때는 그때 밀어 낸 길이로 재야 한다. 전에는
     누른 때의 길이를 다시 써서, 다음 프레임이 움직임보다 늦게 오면 그 차이(한 주, 약 46px)만큼 더 스크롤해 줄이 달력 밑에 가렸다. 실제 브라우저는
     다음 프레임이 판의 크기를 재기 전에 오지만, e2e의 시계(`freeze_today`)는 다음 프레임을 타이머로 흉내 내 기계가 바쁘면 늦게 왔다(known-issues §90).
