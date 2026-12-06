@@ -125,6 +125,25 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout, "\n")
 
+    def test_tag_title_escapes_in_double_quotes(self):
+        cases = [
+            (r'tag_title: "새 \"밤기도\" 탭"', '새 "밤기도" 탭'),
+            (r'tag_title: "역슬래시 \\ 하나"', "역슬래시 \\ 하나"),
+            (r'tag_title: "끝에 \\\" 둘"', '끝에 \\" 둘'),
+            (r'tag_title: "다른 \n 이스케이프"', r"다른 \n 이스케이프"),
+            (r"tag_title: '작은따옴표 \"그대로\"'", r"작은따옴표 \"그대로\""),
+            (r"tag_title: 따옴표 없이 \"그대로\"", r"따옴표 없이 \"그대로\""),
+        ]
+        for i, (line, want) in enumerate(cases):
+            version = f"2.4.{i}"
+            self.write(
+                f"2026-12-06-release-{version}.md",
+                ledger(f"release/{version}", "2026-12-06", extra_front=line),
+            )
+            r = self.run_script(version, "--tag-title")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout, want + "\n", line)
+
     def test_section_at_end_of_file_and_crlf(self):
         text = "\n".join(
             ["---", "date: 2026-12-03", "branch: 'release/2.3.8'", "---", "",

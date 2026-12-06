@@ -30,7 +30,11 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def front_matter(text):
-    """Returns the `key: value` pairs of the leading `---` block, quotes removed."""
+    """Returns the `key: value` pairs of the leading `---` block, quotes removed.
+
+    Inside a double-quoted value, `\\"` and `\\\\` become `"` and `\\`; other
+    backslashes and single-quoted values are kept as written.
+    """
     lines = text.split("\n")
     if not lines or lines[0].strip() != "---":
         return {}
@@ -43,7 +47,10 @@ def front_matter(text):
             continue
         value = value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
+            quote, value = value[0], value[1:-1]
+            if quote == '"':
+                # Undo the YAML escapes a quoted title needs (\" and \\), nothing else.
+                value = re.sub(r'\\(["\\])', r"\1", value)
         fields[key.strip()] = value
     return {}  # unterminated block: not front matter
 

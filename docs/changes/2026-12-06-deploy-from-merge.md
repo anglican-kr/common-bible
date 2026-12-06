@@ -30,7 +30,7 @@ title: "feat: 머지로 시작하는 배포"
 - `node --test tests/unit/*.test.js`(`npm test`): 통과. 배포 워크플로의 규칙은 `tests/unit/workflows.test.js`(159), `deploy_plan.test.js`(6), `publish_release.test.js`(12)가 본다.
 - `workflows.test.js`에 새로 넣은 규칙은 모두 워크플로를 일부러 한 번씩 고쳐 실패하는 것을 확인했다(쓰기 잡의 npm, 체크아웃, 다른 액션, `run:`의 식, 빌드 잡 출력과 대괄호 표기, 이슈 댓글과 태그 push와 다른 브랜치와 예약 실행 같은 시작 조건, `permissions`, `python3 -c`의 `-I`, 묶음 이름과 취소, 묶음 조건과 `if`, `released`, 되돌리기 보고 줄, 감시 목록).
 - `npm run typecheck`: 통과.
-- `python3 -m unittest discover -s scripts -p 'test_*.py'`: 55개 통과.
+- `python3 -m unittest discover -s scripts -p 'test_*.py'`: 56개 통과.
 - `node --test tests/unit/docs-*.test.js`: 통과.
 - 서버 저장소 브랜치(`feat/deploy-from-merge`)의 시험 8종 342개가 통과했다.
 - 실제로 실행하기 전에는 확인할 수 없는 것: YAML 앵커와 동시 실행 묶음의 식을 Actions가 받아들이는지, 묶음 안에서 승인을 기다리는 잡의 동작, 배포 키로 서버 저장소를 커밋으로 받는 것, 다시 실행할 때의 아티팩트, 태그 규칙 아래에서 실행 토큰으로 태그를 만드는 것, `deploy-paths.yml` 자체.
