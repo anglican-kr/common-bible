@@ -1622,16 +1622,20 @@ function appendVersesWithAids(article, verses, chapter, opts = {}) {
  * `tail` (the lectionary's 영광송 after a psalm) is extra text inside a unit that is not a verse: when the selection
  * covers it, its text goes where it stands among the unit's verses, before the reference. A unit can hold several —
  * the office rite's psalms put one after each psalm (ADR-059 §3).
+ * `alsoFrom` are elements outside `root` where a selection may start: the browser fires `copy` at the element the
+ * selection starts in, so a selection starting there would skip the handler on `root`. Their text is not copied —
+ * only `root`'s verses and the reference, as when the selection starts at verse 1 (시편 표제, 사용자 결정 2026-12-07).
  * @param {HTMLElement} root
  * @param {(unit: HTMLElement, runs: Array<{ article: HTMLElement, ranges: import("../types.js").VerseRun[], atStart: boolean, atEnd: boolean, chapterRef: number | null }>) => string} citeOf
  *   the text after 「— 」 for one unit; `runs` = per article in document order — `ranges` the selected verses as runs
  *   (selectionCitation — formatVerseRanges writes them), `atStart`/`atEnd` whether the selection reached the article's
  *   first/last numbered verse, `chapterRef` the chapter the numbers belong to when it is not the article's (only
  *   moved-in verses selected)
- * @param {{ unitSelector?: string, bailoutSelector?: string, strictRoot?: boolean, tail?: { selector: string, text: (el: Element) => string } }} [opts]
+ * @param {{ unitSelector?: string, bailoutSelector?: string, strictRoot?: boolean, tail?: { selector: string, text: (el: Element) => string }, alsoFrom?: HTMLElement[] }} [opts]
  */
 function bindCopyAttribution(root, citeOf, opts = {}) {
-  root.addEventListener("copy", (e) => {
+  /** @param {ClipboardEvent} e */
+  const onCopy = (e) => {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return;
     const range = sel.getRangeAt(0);
@@ -1679,7 +1683,9 @@ function bindCopyAttribution(root, citeOf, opts = {}) {
     if (!e.clipboardData) return;
     e.clipboardData.setData("text/plain", blocks.join("\n\n"));
     e.preventDefault();
-  });
+  };
+  root.addEventListener("copy", onCopy);
+  for (const n of opts.alsoFrom ?? []) n.addEventListener("copy", onCopy);
 }
 
 /** 선택이 그 노드의 글자(공백 · U+2060 제외)와 한 글자 이상 겹치나 — 경계에 닿기만 한 것은 아니다. */
@@ -1790,9 +1796,10 @@ function renderChapter(data, book, opts) {
 
   // 시편 표제(데이터 ADR-006 v2.5)는 1절 위, 장 본문(article) 밖에 둔다. 절이 아니므로 절 고르기, 복사한 글과 출처,
   // 읽은 위치에서 빠진다. 전례독서, 북마크 읽기, 인용 시트는 이 함수를 지나지 않으므로 표제가 없다(구현하며 정함 2026-12-07).
-  if (data.superscription) {
-    $app.appendChild(el("p", { className: "psalm-superscription", lang: "ko" }, data.superscription));
-  }
+  const superscription = data.superscription
+    ? el("p", { className: "psalm-superscription", lang: "ko" }, data.superscription)
+    : null;
+  if (superscription) $app.appendChild(superscription);
 
   const article = el("article", { className: "chapter-text", lang: "ko" });
   // 이 번역에 없는 절 번호 — 복사 출처가 그 자리에서 구간을 끊지 않게(사용자 결정 2026-10-14, bindCopyAttribution)
@@ -2030,7 +2037,9 @@ function renderChapter(data, book, opts) {
   // (ADR-037 §1 · §3), so they are credited to 「(대한성공회 기도서)」 (사용자 결정 2026-10-13 — verse-spec.js citationSource).
   // 송가는 송가 이름과 절이다(「이사야 셋째 송가 1-3」, ADR-047 §2) — 전례독서 화면의 송가 출처와 같다.
   bindCopyAttribution(article, (_unit, runs) =>
-    `${verseRefLabel(book, runs[0].chapterRef ?? ch, formatVerseRanges(runs[0].ranges), book.name_ko)} ${citationSource(book.division === "liturgical")}`);
+    `${verseRefLabel(book, runs[0].chapterRef ?? ch, formatVerseRanges(runs[0].ranges), book.name_ko)} ${citationSource(book.division === "liturgical")}`,
+    // 표제부터 끌어 고른 복사도 1절부터 고른 것과 같다 — 표제는 빼고 절과 출처(사용자 결정 2026-12-07)
+    { alsoFrom: superscription ? [superscription] : [] });
 
   $app.appendChild(article);
   $app.appendChild(buildChapterNav(book, ch));

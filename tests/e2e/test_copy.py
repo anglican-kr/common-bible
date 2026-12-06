@@ -696,18 +696,35 @@ def test_dual_numbering_note_names_the_esther_additions(page):
 
 
 def test_psalm_superscription_above_first_verse(page):
-    """시편 표제(데이터 ADR-006 v2.5)는 장 본문(article) 바로 앞의 문단이다. 절이 아니라 번호가 없고, 1절을 골라
-    복사해도 표제는 복사되지 않는다. 표제가 없는 편(1편)에는 문단이 없다."""
+    """시편 표제(데이터 ADR-006 v2.5)는 장 본문(article) 바로 앞의 문단이다. 표제가 없는 편(1편)에는 문단이 없다.
+    표제부터 2절 가운데까지 끌어 고른 복사는 1절부터 고른 것과 같다. 표제는 빼고 절 전체와 출처다(사용자 결정 2026-12-07).
+    브라우저는 선택이 시작된 요소에 복사 이벤트를 보내므로, 본문에 직접 보내는 `_copy_text`가 아니라 키로 복사한다.
+    표제만 고르면 브라우저의 기본 복사로 표제 글만 간다."""
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     _open_chapter(page, "ps/3")
-    expect(page.locator(".psalm-superscription")).to_have_text("아들 압살롬에게 쫓길 때에 읊은 다윗의 노래")
+    title = "아들 압살롬에게 쫓길 때에 읊은 다윗의 노래"
+    expect(page.locator(".psalm-superscription")).to_have_text(title)
     assert page.evaluate(
         "() => document.querySelector('.psalm-superscription').nextElementSibling.matches('article.chapter-text')")
-    page.evaluate("() => enterVerseSelectMode('ps', 3)")
-    page.wait_for_selector("#verse-select-bar:not([hidden])")
-    page.click("article.chapter-text .verse[data-vref='1a']")
-    text = _copy_selection(page)
-    assert text.startswith("야훼여!") and "압살롬" not in text, text
+
+    def copy_from(start, to_vref):
+        page.evaluate("""([start, to]) => {
+          const first = (n) => { const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t;
+            while ((t = w.nextNode()) && !/[^\\s\\u2060]/.test(t.textContent)); return t; };
+          const a = first(document.querySelector(start));
+          const r = document.createRange();
+          r.setStart(a, 0);
+          if (to) { const b = first(document.querySelector(`article.chapter-text .verse[data-vref='${to}']`)); r.setEnd(b, 3); }
+          else r.setEnd(a, a.length);
+          const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }""", [start, to_vref])
+        page.keyboard.press("Control+c")
+        return page.evaluate("async () => await navigator.clipboard.readText()")
+
+    from_verse_1 = copy_from("article.chapter-text .verse[data-vref='1a']", "2a")
+    assert from_verse_1.startswith("야훼여!") and from_verse_1.endswith("\n\n— 시편 3:1-2 (공동번역성서)"), from_verse_1
+    assert copy_from(".psalm-superscription", "2a") == from_verse_1
+    assert copy_from(".psalm-superscription", None) == title
     _open_chapter(page, "ps/1")
     expect(page.locator(".psalm-superscription")).to_have_count(0)
 
