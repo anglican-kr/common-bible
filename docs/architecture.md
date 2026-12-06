@@ -53,7 +53,7 @@ Google Drive 동기화와 OAuth는 외부 서비스에 의존한다. 서버가 �
         ┌────────────────────────────────────────────────────────────┐
         │  브라우저 (PWA)                                            │
         │                                                            │
-        │   ┌─ index.html (<script src> 33개) ─────┐                 │
+        │   ┌─ index.html (<script src> 34개) ─────┐                 │
         │   │  app.js + app/* 20개 (화면)          │                 │
         │   │   + import 전용 app/* 7개            │                 │
         │   │   + 처음 갈 때 import() 4개(교회력)  │                 │
@@ -167,7 +167,7 @@ scripts/gen_manifests.py  ← 콘텐츠 해시 매니페스트 (ADR-021)
 
 런타임 코드는 자바스크립트 파일 46개로 나뉜다(`js/` 8개, `js/app/` 33개, `js/sync/` 5개). 메인 스레드에서 쓰는 파일이 45개이고, 그 안에 `index.html`의 `<script src>` 34개, `import`로만 불러오는 모듈 7개(`bookmark-*` 6개와 `reading-progress.js`), 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 4개가 있다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
 
-ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메인 모듈 8개로 나뉘었고, 남은 `app.js`에는 부트스트랩과 서비스 워커 등록 정도만 있다. 자세한 분할 결과는 [`docs/archive/design/app-modularization.md`](archive/design/app-modularization.md). 분할과 함께 ADR-019로 모듈 시스템을 **ESM으로 한꺼번에 전환**했다(2026-05-09 · 05-10). 이후 ADR-022(인용과 주석), ADR-027, ADR 030-035, ADR-037, ADR-038이 모듈을 더했다. ADR-034 2차 분할과 그 뒤의 `bookmark.js` 분할이 커진 모듈을 나눠, 지금 `js/app/` 도메인 모듈은 **32개**다(교회력 엔진 `liturgical-engine.js`, 성무일과 엔진 `office-engine.js`, 전례독서 뷰 `lectionary.js`, 캘린더 탭 `calendar.js` 포함).
+ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메인 모듈 8개로 나뉘었고, 남은 `app.js`에는 부트스트랩과 서비스 워커 등록 정도만 있다. 자세한 분할 결과는 [`docs/archive/design/app-modularization.md`](archive/design/app-modularization.md). 분할과 함께 ADR-019로 모듈 시스템을 **ESM으로 한꺼번에 전환**했다(2026-05-09 · 05-10). 이후 ADR-022(인용과 주석), ADR-027, ADR 030-035, ADR-037, ADR-038이 모듈을 더했다. ADR-034 2차 분할과 그 뒤의 `bookmark.js` 분할이 커진 모듈을 나눠, 지금 `js/app/` 도메인 모듈은 **33개**다(교회력 엔진 `liturgical-engine.js`, 성무일과 엔진 `office-engine.js`, 전례독서 뷰 `lectionary.js`, 캘린더 탭 `calendar.js` 포함).
 
 ### 로드 방식
 
@@ -175,7 +175,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 
 | 로드 모드                                | 파일 수 | 비고                                                                                                                 |
 | ---------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
-| `<script type="module">` (자동 지연 실행) | 28      | 대부분의 모듈. 모듈 범위(scope)에서 `import`와 `export`를 쓸 수 있다                                                                   |
+| `<script type="module">` (자동 지연 실행) | 30      | 대부분의 모듈. 모듈 범위(scope)에서 `import`와 `export`를 쓸 수 있다                                                                   |
 | `<script defer>` (classic)               | 3       | `audio-cache.js`, `manifest-sync.js`, `offline-save.js`. `sw.js`도 `audio-cache.js`를 `importScripts()`로 불러오므로 classic이어야 한다(ADR-019 §"예외"). 나머지 둘도 classic이지만 `sw.js`는 불러오지 않는다 |
 | `<script>` (head, 즉시 실행)             | 1       | `pre-fetch.js`. `<head>`에서 즉시 `data/books.json` 내려받기를 시작한다. `type="module"`은 자동으로 지연 실행되어 요청이 늦어진다 |
 

@@ -13,6 +13,7 @@ Covers:
   - 장을 떠나면 그 장의 시간은 더 쌓이지 않는다
   - 화면이 가려진 동안은 시간이 쌓이지 않는다
   - 상단 바와 화면 아래 막대(탭 바, 오디오 바, 절 선택 바와 카운트 칩)에 가린 글은 보인 것이 아니다
+  - 절 선택 모드에서도 장의 끝까지 내리면 마지막 절이 선택 바와 카운트 칩 위에 온전히 보인다
   - 장을 세면 센 시각(UTC 초)과 걸린 시간(초)을 한 건 남긴다. 나눠 읽은 장은 멈춘 기록에 둔 시간을 합하고, 오디오로 센 장은 들은
     길이를 적는다. 시각과 걸린 시간만 바뀐 기록으로는 성서 목록을 다시 그리지 않는다(ADR-069 §2)
   - 성서 목록의 책 링크는 읽던 장과 절로 간다(ADR-069 §4). 스크롤을 되살리는 장(뒤로 가기, 업데이트)은 `?at=`의 절로 옮기지
@@ -359,6 +360,27 @@ def test_절_선택_바에_가린_글도_보인_것이_아니다(mobile_context)
         if not page.evaluate(SCROLL_BY, page.evaluate(WRONG_SCREEN["mobile"])):
             break
     assert _count(page, "gen", 1) == 0
+
+
+@pytest.mark.parametrize("font", [16, 24])
+def test_절_선택_모드에서도_장의_끝_절은_막대_위로_올라온다(browser, font):
+    """선택 바와 칩에 가린 글은 보인 것이 아니므로(위 시험), 장의 끝까지 내렸을 때 마지막 절이 막대 위에 온전히 올라와야 그 절을 읽은
+    것으로 셀 수 있다. 선택 모드의 `#app`에는 탭 바의 아래 여백(--tabbar-reserve)이 없고, 장 뒤의 내용이 그 자리를 채운다. 칩은 글자
+    크기를 따라 커지므로 가장 작은 크기와 가장 큰 크기에서 본다(2026-12-07 Chromium에서 3-4px 남았다)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"try {{ localStorage.setItem('bible-font-size', '{font}'); }} catch(_) {{}}")
+    page = ctx.new_page()
+    _open(page, "/gen/1")
+    page.evaluate("() => enterVerseSelectMode('gen', 1)")
+    page.wait_for_selector("#verse-select-bar:not([hidden])")
+    page.wait_for_function("() => document.getAnimations().length === 0")   # 선택 바가 10px 아래에서 올라오는 동안은 재지 않는다
+    room = page.evaluate("""() => {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+      const verses = document.querySelectorAll("#app .verse[data-vkey]");
+      return window.appBars.bottomBarsTop() - verses[verses.length - 1].getBoundingClientRect().bottom;
+    }""")
+    ctx.close()
+    assert room >= 0, (font, room)
 
 
 def test_다_들었다는_알림은_지금_장의_이번_방문에만_센다(desktop_context):
