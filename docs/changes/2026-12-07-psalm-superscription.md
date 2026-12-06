@@ -1,4 +1,5 @@
 ---
+pr: 844
 date: 2026-12-07
 branch: feat/psalm-superscription
 title: "feat: 장 화면에 시편 표제 보이기"
