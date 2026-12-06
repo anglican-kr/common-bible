@@ -1,4 +1,5 @@
 ---
+pr: 847
 date: 2026-12-07
 branch: style/psalm-superscription-sans
 title: "style: 시편 표제를 고딕으로"
