@@ -1048,6 +1048,38 @@ def test_screen_reopened_by_an_update_sends_no_second_page_view(browser):
         ctx.close()
 
 
+def test_screen_reopened_twice_while_it_opens_sends_no_page_view(browser):
+    """업데이트로 다시 연 화면을 받는 중에 서비스 워커가 또 바뀌어 한 번 더 다시 불러와도 방문을 보내지 않는다. 그 화면의 방문은 처음
+    업데이트 전에 이미 보냈다."""
+    ctx = _page_view_context(browser)
+    # 두 번째로 불러온 페이지는 장 JSON을 2.5초 늦게 받는다. 그동안 서비스 워커가 바뀐다. 등록은 흉내 낸다(test_auto_update.py와 같다).
+    ctx.add_init_script("""(() => {
+        navigator.serviceWorker.register = async () => ({ waiting: null, installing: null, active: {},
+            addEventListener() {}, update: async () => {} });
+        const n = +(sessionStorage.getItem('__loads') || 0) + 1;
+        sessionStorage.setItem('__loads', String(n));
+        const plain = window.fetch.bind(window);
+        window.fetch = (input, init) => n === 2 && String((input && input.url) || input).endsWith('/bible/john-3.json')
+            ? new Promise((r) => setTimeout(r, 2500)).then(() => plain(input, init)) : plain(input, init);
+    })();""")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/3")
+        assert len(_sent(page, 1)) == 1
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        with page.expect_navigation():
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_function("() => typeof window.routeSeq === 'function' && window.routeSeq() >= 1")
+        with page.expect_navigation(timeout=5_000):
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_selector("article.chapter-text .verse")
+        assert page.evaluate("() => +sessionStorage.getItem('__loads')") == 3
+        page.wait_for_timeout(1_500)
+        assert page.evaluate("() => window.__pageViews") == []
+    finally:
+        ctx.close()
+
+
 def test_plain_reload_still_sends_a_page_view(browser):
     """손으로 한 새로 고침은 전처럼 방문 1건이다. 업데이트가 적은 기억이 없다."""
     ctx = _page_view_context(browser)

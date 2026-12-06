@@ -291,7 +291,13 @@ function searchedQuery() {
 // Invoked from the deferred startup hook (DOMContentLoaded → requestIdleCallback)
 // so SW lookup, update checks, and shell pre-caching never block first paint.
 
-function registerServiceWorker() {
+/**
+ * Reload when another service worker takes this page. Listened for from the start, before the first route: another tab
+ * can switch while this one is still drawing its first screen (the toast's button, data the app cannot read), and the
+ * page would otherwise run on under the new worker, which serves the new build's files to this old app. The rest of
+ * the update code waits for the first route (`registerServiceWorker`).
+ */
+function reloadOnControllerChange() {
   if (!("serviceWorker" in navigator)) return;
 
   // Whether a service worker already controls this page. On a first visit none does: the new worker takes the page when
@@ -310,6 +316,10 @@ function registerServiceWorker() {
     window.tabHistory?.saveForUpdate(!controlled);
     window.location.reload();
   });
+}
+
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
 
   // Ask the waiting SW for the version (with its app commit and build number) it has cached, since loadVersion()
   // returns the version of the currently running app (served by the active SW).
@@ -522,6 +532,7 @@ function registerServiceWorker() {
 // initBookmarkSheetDrag / initBookmarkDrawerResize (bookmark.js),
 // maybeShowInstallNudge / maybeLeaveInAppBrowser (install.js). registerServiceWorker is module-local
 // to this file.
+reloadOnControllerChange();
 window.addEventListener("DOMContentLoaded", () => {
   const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
 
