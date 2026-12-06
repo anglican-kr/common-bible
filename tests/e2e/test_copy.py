@@ -765,16 +765,16 @@ def test_psalm_superscription_above_first_verse(page):
     expect(page.locator(".psalm-superscription")).to_have_text(title)
     assert page.evaluate(
         "() => document.querySelector('.psalm-superscription').nextElementSibling.matches('article.chapter-text')")
-    font, word_break, color, rubric = page.evaluate("""() => {
+    font, word_break, color, rubric, body_color = page.evaluate("""() => {
       const s = getComputedStyle(document.querySelector('.psalm-superscription'));
       const probe = document.body.appendChild(document.createElement('span'));
       probe.style.color = 'var(--rubric)';
       const rubric = getComputedStyle(probe).color;
       probe.remove();
-      return [s.fontFamily, s.wordBreak, s.color, rubric];
+      return [s.fontFamily, s.wordBreak, s.color, rubric, getComputedStyle(document.body).color];
     }""")
     assert "Noto Sans KR" in font and "Serif" not in font and word_break == "keep-all", (font, word_break)
-    assert color == rubric, (color, rubric)
+    assert color == rubric != body_color, (color, rubric, body_color)
 
     v1, v2 = "article.chapter-text .verse[data-vref='1a']", "article.chapter-text .verse[data-vref='2a']"
     from_verse_1 = _key_copy(page, v1, v2)
