@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: chore/sync-data-only
+pr: 850
 title: "chore: 데이터 동기화가 오디오 저장소를 받지 않게 하기"
 ---
 
