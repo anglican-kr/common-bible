@@ -201,7 +201,7 @@ jobs:
           APP_ROOT: ${{ github.workspace }}/common-bible
         run: bash common-bible-server/scripts/build-deploy.sh
 
-      # 노트 때문에 배포를 멈추지 않는다. 원장이 없으면(종료 코드 3) 앞 정식 태그부터의 changelog.py를 쓰고,
+      # 노트 때문에 배포를 멈추지 않는다. 원장이 없거나(종료 코드 3) 원장을 읽지 못하면 앞 정식 태그부터의 changelog.py를 쓰고,
       # 그것도 만들지 못하면(데이터 저장소는 비공개라 이 잡의 토큰으로 읽지 못한다) 비교 주소 한 줄을 남긴다.
       - name: 릴리스 노트
         working-directory: common-bible
@@ -215,7 +215,9 @@ jobs:
           python3 scripts/release_notes.py "$VERSION" > "$NOTES" || rc=$?
           if [ "$rc" -eq 0 ]; then
             echo "릴리스 노트: $VERSION 의 릴리스 PR 원장"
-          elif [ "$rc" -eq 3 ]; then
+          else
+            # 3은 원장이 없다는 뜻이다. 그 밖의 실패(원장을 읽다 멈춤)도 배포를 멈추지 않고 같은 길로 간다.
+            [ "$rc" -eq 3 ] || echo "::warning::release_notes.py가 종료 코드 $rc 로 멈춰, 원장이 없을 때와 같이 노트를 만듭니다"
             prev=$(git tag --list --merged HEAD | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
             if [ -n "$prev" ] && python3 scripts/changelog.py "$prev" "$GITHUB_SHA" > "$NOTES"; then
               echo "릴리스 노트: 원장이 없어 changelog.py $prev 의 출력을 씁니다"
@@ -227,8 +229,6 @@ jobs:
                 printf '## 변경 사항\n\nhttps://github.com/%s/commits/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" > "$NOTES"
               fi
             fi
-          else
-            exit "$rc"
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

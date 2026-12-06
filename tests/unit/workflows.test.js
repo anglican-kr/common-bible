@@ -15,6 +15,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -516,6 +517,46 @@ test("dev 배포 잡은 빌드가 늦지 않았을 때만 실행한다", () => {
   const cond = (jobValue(deploy, "if") ?? "").replace(/^\$\{\{\s*|\s*\}\}$/g, "");
   assert.match(cond, /needs\.build\.outputs\.fresh\s*==\s*'true'/);
   assert.doesNotMatch(cond, /\|\||!|always\(\)/, `조건이 fresh를 우회할 수 있다: ${cond}`);
+});
+
+test("dev 배포의 노트 단계는 release_notes.py가 실패해도 배포를 멈추지 않는다", async (t) => {
+  // Runs the build job's notes step in a scratch repository whose release_notes.py exits with the given code.
+  const build = jobs(read("deploy-dev.yml")).find((j) => j.name === "build");
+  const step = runs(build.lines).find((r) => r.includes("scripts/release_notes.py"));
+  assert.ok(step, "build 잡에 release_notes.py를 실행하는 단계가 없다");
+  const run = (rc) => {
+    const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "notes-step-"));
+    try {
+      fs.mkdirSync(path.join(dir, "scripts"));
+      fs.writeFileSync(path.join(dir, "scripts/release_notes.py"), `import sys\nprint("원장 노트")\nsys.exit(${rc})\n`);
+      fs.writeFileSync(path.join(dir, "scripts/changelog.py"), `print("변경 목록")\n`);
+      // The user's git config (signing, hooks) stays out of the scratch repository.
+      const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+      const git = (...a) => spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8", env: gitEnv });
+      git("init", "-q");
+      git("commit", "-q", "--allow-empty", "-m", "x");
+      git("tag", "2.3.12");
+      const sha = git("rev-parse", "HEAD").stdout.trim();
+      const notes = path.join(dir, "out/notes.md");
+      const env = { ...process.env, VERSION: "2.3.13", NOTES: notes, GITHUB_SHA: sha, GITHUB_REPOSITORY: "o/r" };
+      const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", step], { cwd: dir, env, encoding: "utf8" });
+      return { status: r.status, notes: fs.existsSync(notes) ? fs.readFileSync(notes, "utf8") : "", out: r.stdout + r.stderr };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  await t.test("0이면 원장 노트", () => {
+    const r = run(0);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(r.notes, "원장 노트\n");
+  });
+  for (const rc of [3, 1, 2]) {
+    await t.test(`${rc}이면 changelog.py`, () => {
+      const r = run(rc);
+      assert.equal(r.status, 0, r.out);
+      assert.equal(r.notes, "변경 목록\n");
+    });
+  }
 });
 
 test("배포 키를 쓰는 잡은 배포할 때만 같은 동시 실행 묶음에 들어간다", async (t) => {
