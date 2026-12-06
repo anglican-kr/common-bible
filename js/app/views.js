@@ -31,6 +31,7 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
   emptyState, scrollUnderBar, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline,
+  isTouchInput,
 } = window.appHelpers;
 const { createOverlay } = window.appOverlay;
 const {
@@ -1625,7 +1626,9 @@ function appendVersesWithAids(article, verses, chapter, opts = {}) {
  * `alsoFrom` are elements outside `root` where a selection may start: the browser fires `copy` at the element the
  * selection starts in, so a selection starting there would skip the handler on `root`. Their text is not copied —
  * only `root`'s verses and the reference, as when the selection starts at verse 1 (장 화면의 괄호 번호 안내와 시편 표제,
- * 사용자 결정 2026-12-07).
+ * 사용자 결정 2026-12-07). Not on touch input: there the chapter's verses cannot be selected (a long press picks verses
+ * instead, style.css), so a selection that starts in such an element and is dragged on past them covers their nodes
+ * though none was picked — the browser's own copy runs, as before (PR #844 review).
  * @param {HTMLElement} root
  * @param {(unit: HTMLElement, runs: Array<{ article: HTMLElement, ranges: import("../types.js").VerseRun[], atStart: boolean, atEnd: boolean, chapterRef: number | null }>) => string} citeOf
  *   the text after 「— 」 for one unit; `runs` = per article in document order — `ranges` the selected verses as runs
@@ -1686,7 +1689,7 @@ function bindCopyAttribution(root, citeOf, opts = {}) {
     e.preventDefault();
   };
   root.addEventListener("copy", onCopy);
-  for (const n of opts.alsoFrom ?? []) n.addEventListener("copy", onCopy);
+  for (const n of opts.alsoFrom ?? []) n.addEventListener("copy", (e) => { if (!isTouchInput()) onCopy(e); });
 }
 
 /** 선택이 그 노드의 글자(공백 · U+2060 제외)와 한 글자 이상 겹치나 — 경계에 닿기만 한 것은 아니다. */

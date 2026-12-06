@@ -6,7 +6,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from .conftest import CITE_SHOW_OFF
+from .conftest import CITE_SHOW_OFF, MOBILE_VIEWPORT
 
 BASE = "http://localhost:8080"
 
@@ -727,6 +727,30 @@ def test_copy_from_dual_numbering_note_matches_copy_from_verse_one(page):
     assert from_verse_1.endswith("\n\n— 다니엘 3:1-2 (공동번역성서)"), from_verse_1
     assert _key_copy(page, ".dual-numbering-note", v2) == from_verse_1
     assert _key_copy(page, ".dual-numbering-note") == "※ 괄호 안 번호는 70인역 그리스어 사본의 절 번호입니다."
+
+
+def test_copy_from_dual_numbering_note_on_touch_is_the_browser_copy(browser):
+    """휴대폰에서는 절을 손으로 고를 수 없다(길게 누르면 절 고르기). 그래서 안내에서 시작한 선택이 절을 지나 장 이동 영역까지
+    가도 출처 처리는 돌지 않고 브라우저의 기본 복사가 간다. 출처 처리가 돌면 고르지 않은 장 전체가 출처와 함께
+    복사된다(PR #844 리뷰). 시편 표제도 같은 길이다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, is_mobile=True, has_touch=True)
+    ctx.grant_permissions(["clipboard-read", "clipboard-write"])
+    try:
+        page = ctx.new_page()
+        _open_chapter(page, "dan/3")
+        assert page.evaluate("() => matchMedia('(hover: none) and (pointer: coarse)').matches")
+        page.evaluate("""() => {
+          const note = document.querySelector('.dual-numbering-note');
+          const r = document.createRange();
+          r.setStart(note.firstChild, 0);
+          r.setEndAfter(document.querySelector('nav.chapter-nav'));
+          const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }""")
+        page.keyboard.press("Control+c")
+        text = page.evaluate("async () => await navigator.clipboard.readText()")
+        assert text.startswith("※ 괄호 안 번호는") and "느부갓네살" not in text and "— 다니엘" not in text, text
+    finally:
+        ctx.close()
 
 
 def test_psalm_superscription_above_first_verse(page):
