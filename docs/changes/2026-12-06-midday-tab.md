@@ -1,4 +1,5 @@
 ---
+pr: 831
 date: 2026-12-06
 branch: claude/eloquent-cerf-vw6x6o
 title: "feat: 전례독서 화면에 낮기도 탭"
@@ -21,11 +22,14 @@ title: "feat: 전례독서 화면에 낮기도 탭"
 
 ## 검증
 
-- 유닛 `node --test tests/unit/*.test.js`: 2440/2440 통과(Task 3 끝). 이 PR의 마지막 커밋에서 다시 돌린 결과는 아래에 적는다.
+- 유닛 `node --test tests/unit/*.test.js`: 2440/2440 통과(문서 검사 포함, 마지막 커밋).
 - 타입 검사 `npm run typecheck`: 통과.
 - e2e(서버 `python3 scripts/serve.py 8080`):
   - `test_office_midday.py` 17건 통과. 화면을 바꾸기 전 커밋(002e5d5)에서는 13건이 실패하고 4건(낮기도가 아닌 시각, 10시대 밑줄)이 통과했다.
-  - `test_office_midday.py`, `test_office_compline.py`, `test_office_rite.py`, `test_office_readings.py`, `test_navigation.py`: 결과는 아래에 적는다.
+  - `test_office_midday.py`, `test_office_compline.py`, `test_office_rite.py`, `test_office_readings.py`, `test_navigation.py`: 180 통과, 2 실패. 실패한 둘은 이 변경과 상관없다.
+    - `test_office_readings.py::test_date_steps_and_today_keep_the_tab`은 한 번 실패하고 세 번 다시 돌려 모두 통과했다(다시 그리는 순간의 단추를 재는 타이밍).
+    - `test_navigation.py::test_multi_segment_spec_the_app_does_not_write_opens_chapter[repeated-segments]`는 아주 긴 장 주소에 개발 서버가 빈 응답을 돌려준다. dev 바탕 커밋(f289b49)에서도 같게 실패한다.
+  - `test_office_midday.py`, `test_office_compline.py`, `test_office_rite.py`만 다시 돌려 80건 모두 통과했다.
   - 좁은 탭 줄 시험 아홉 건은 세 번 거듭 돌려 모두 통과했다.
 - 화면 확인: 폭 390px에서 낮기도 탭, 번호 단추 「1 2 3 오늘」, 「오늘」을 고른 화면(2026-12-03의 대림 1주 본기도와 성 프란시스 사베리오 본기도)을 스크린숏으로 보았다. 실제 아이폰에서는 보지 못했다(`docs/topics/liturgical.md` 「남은 일」).
 
