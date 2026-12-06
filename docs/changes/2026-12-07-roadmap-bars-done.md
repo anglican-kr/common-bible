@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: docs/roadmap-bars-done
+pr: 848
 title: "docs: 상단 바와 탭 바 일을 끝내고 옛 빌드 되돌리기는 고치지 않기로"
 ---
 
