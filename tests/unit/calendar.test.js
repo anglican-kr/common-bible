@@ -717,6 +717,9 @@ test("lectionaryPathOf: 전례독서 화면의 날짜 고르기 — 오늘은 �
   // 밤기도 탭에서 연 달력은 그날의 밤기도로 간다. 밤기도는 늘 예식문이라 형식을 적지 않는다(ADR-068 §1)
   assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", "compline"), "/lectionary/2027-05-10?office=compline");
   assert.strictEqual(ctx.lectionaryPathOf("2026-11-18", "2026-11-18", "compline", "rite"), "/lectionary?office=compline");
+  // 낮기도도 그날의 낮기도로 가고 형식을 적지 않는다(ADR-071 §1)
+  assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", "midday"), "/lectionary/2027-05-10?office=midday");
+  assert.strictEqual(ctx.lectionaryPathOf("2026-11-18", "2026-11-18", "midday", "weekly"), "/lectionary?office=midday");
 });
 
 test("monthPathOf: 이번 달에는 날짜를 적지 않고, 다른 달은 그 달을 적는다", () => {
