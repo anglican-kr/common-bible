@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: docs/data-prod-first-run
+pr: 849
 title: "docs: 데이터 운영 배포의 첫 실행 기록"
 ---
 
