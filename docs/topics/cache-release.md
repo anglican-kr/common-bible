@@ -71,9 +71,10 @@
 
 ### 빌드 식별자와 pre-release (ADR-052, ADR-070)
 
-- **배포한 빌드의 `version.json`에는 앱 커밋과 빌드 번호가 더 있다.** 서버 저장소의 `build-deploy.sh`가 zip에 넣는 사본에 `app_commit`과 `build`를 적는다(`{"version": "2.3.12", "data_formats": [1], "app_commit": "270b16f", "build": 3}`). `version`은 세 자리 그대로다. 데이터 커밋은 데이터 빌드의 `/data/data-version.json`에 있다(ADR-061). 데이터를 따로 배포하기 전에 만든 빌드에는 `data_commit`도 있다.
+- **배포한 빌드의 `version.json`에는 앱 커밋, 빌드 번호, 빌드 커밋이 더 있다.** 서버 저장소의 `build-deploy.sh`가 zip에 넣는 사본에 `app_commit`, `build`, `build_commit`을 적는다(`{"version": "2.3.12", "data_formats": [1], "app_commit": "270b16f", "build": 3, "build_commit": "<40자>"}`). `version`은 세 자리 그대로다. 데이터 커밋은 데이터 빌드의 `/data/data-version.json`에 있다(ADR-061). 데이터를 따로 배포하기 전에 만든 빌드에는 `data_commit`도 있다.
   - `app_commit`: 배포 목록(`deploy-manifest.txt`)의 경로를 마지막으로 바꾼 커밋의 짧은 해시(7자리). 배포 목록에 `data/`가 없으므로 데이터 포인터만 옮긴 자동 PR은 앱 커밋을 바꾸지 않는다(서버 저장소 `lib/build-ids.sh`의 `last_app_commit`).
   - `build`: 빌드 번호 N. 버전을 올린 커밋(`version`이 지금 값이 된 커밋)부터 HEAD까지에서 `app_commit`과 같은 판정으로 앱 커밋을 센 수이고, 버전을 올린 커밋이 1이다(같은 파일의 `app_build_number`). 그래서 `app_commit`이 같으면 N도 같고, 같은 커밋을 다시 빌드하면 같은 파일이 나온다. pre-release 사이에 앱 PR이 여럿 들어오면 번호가 건너뛴다(ADR-070 §1).
+  - `build_commit`: 빌드 커밋(ADR-071 §2)의 전체 해시(40자). 빌드 폴더 이름의 7자가 이 값의 앞부분이다. 서버가 배포를 확인할 때 쓰고 앱은 읽지 않는다. 이 값을 적기 전에 만든 빌드에는 없다.
   - 이 앱의 `loadVersion()`은 `build`가 양의 정수일 때만 빌드 번호로 쓴다. `build`가 없는 빌드(저장소의 `version.json`, ADR-070 전에 만든 빌드)는 번호가 없는 것으로 본다.
 - **`deploy.sh`의 배포 뒤 검증이 앱 커밋과 빌드 번호도 비교한다**(데이터를 따로 배포하기 전의 빌드로 되돌릴 때는 `data_commit`도). dev와 운영 배포는 zip에 넣은 값과, promote와 되돌리기는 대상 빌드의 `version.json`에 적힌 값과 비교한다. `sw-version.js`의 `APP_VERSION`도 `X.Y.Z.N`인지 본다. 빌드 번호가 없는 옛 빌드로 되돌릴 때는 `X.Y.Z-<앱 커밋>`을, 식별자가 없는 더 옛 빌드는 버전만 본다(서버 저장소 `lib/build-ids.sh`의 `sw_version_matches`). dev 배포는 끝에 `Build id: 2.3.12.3 (app 270b16f, HEAD 270b16f)`처럼 빌드 식별자를 출력한다.
 - **설정 맨 아래의 버전 줄**은 `versionFooter`(`js/app/helpers.js`)가 만든다(ADR-063 §1, ADR-070 §4). `loadVersion()`(`js/app/data-fetch.js`)이 앱 빌드 번호, 앱 커밋, 데이터 커밋, 데이터 버전, 데이터 빌드 번호를 `window.appBuild`에 옮겨 두면(`build`, `app`, `data`, `dataVersion`, `dataBuild`), dev와 운영 모두 "공동번역성서 2.3.12.3" 아래에 "데이터 2026.12.05.1"을 한 줄씩 보인다(`lines`). 해시는 화면에 보이지 않는다.
