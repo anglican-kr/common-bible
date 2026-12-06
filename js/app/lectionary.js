@@ -3225,10 +3225,11 @@ async function renderFixedRite(id, resolved, date, base, parsed, riteReady, isSt
   // 이 화면이 쓰지 않는 쿼리(캠페인 표지 등)는 남기고, 다른 탭의 값(형식, 초대 시편, 「또는」의 칸)과 고르는 값은 뺀다
   const address = `${here}${pickQuery}${collectQuery}`
     + otherQuery(location.search, ["office", "rite", "canticles", "invitatory", ...OFFICE_PICK_SLOTS, ...FIXED_PICK_PARAMS.compline]);
-  // 칩과 번호 단추의 주소는 다른 자리에서 고른 것을 이어 간다. 본기도의 번호를 바꾸면 「오늘」의 대체안은 버린다
+  // 칩과 번호 단추의 주소는 다른 자리에서 고른 것을 이어 간다. 본기도의 번호를 바꾸면 「오늘」의 대체안은 버린다. 고른 번호는 이 화면의
+  // 주소라, 고른 「오늘」을 다시 눌러도 대체안이 그대로다(다른 탭의 고른 칩과 같다)
   /** @param {RitePickParam} param @param {number} k */
   const pickHref = (param, k) => (param === "invitatory" ? ""
-    : `${here}${pickQueryOf({ ...picked, [param]: k + 1 })}${param === "prayer" ? "" : collectQuery}`);
+    : `${here}${pickQueryOf({ ...picked, [param]: k + 1 })}${param === "prayer" && k + 1 !== (picked.prayer ?? 1) ? "" : collectQuery}`);
   // Only when something changed (WebKit throws past its replaceState budget, see the office branch). The entry's state stays as it is
   if (address !== location.pathname + location.search) history.replaceState(history.state, "", address);
   // 아침기도와 저녁기도 탭은 설정의 형식으로 연다. 낮기도와 밤기도에는 이어 갈 형식이 없다(ADR-068 §1)

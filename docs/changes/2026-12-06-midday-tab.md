@@ -45,3 +45,10 @@ title: "feat: 전례독서 화면에 낮기도 탭"
 - `docs/architecture.md`: 부록 A의 ADR-071, 모듈 지도의 `office-engine.js`
 - `DESIGN.md`: 전례독서 탭 줄, 본기도 번호의 「오늘」
 - `tests/README.md`: `test_office_midday.py` 행, 바뀐 유닛 건수, 좁은 탭 줄 시험의 웹 글꼴
+
+## 리뷰 반영
+
+- 1회차(가지 전체 코드 리뷰): 고칠 것 둘을 고쳤다.
+  - 고른 「오늘」을 다시 누르면 고른 대체안이 첫째로 돌아갔다. 「오늘」 단추는 이 화면이라고 알리는데(`aria-current`) 그 주소가 `collect`를 버렸다. 고른 번호의 주소는 대체안을 이어 간다(`pickHref`). e2e `test_today_collect_alternates_write_collect_only_with_today`에 확인을 더했다(실패를 본 뒤 고쳤다).
+  - 다섯 탭과 맞지 않는 문장을 고쳤다. 주제 문서의 「넷째 탭이 밤기도」와 「폭 375px 이상의 아이폰에서는 밀리지 않는다」, ADR-068 §1의 탭 줄에 ADR-071이 대체했다는 줄을 더했다.
+  - `showsFixed`를 직접 보는 유닛은 더하지 않았다. `lectionaryTabs`의 유닛과 e2e가 같은 동작을 본다.

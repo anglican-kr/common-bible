@@ -165,8 +165,9 @@ def test_today_collect_alternates_write_collect_only_with_today(mobile_context):
     page.locator(f"{alts}[href$='collect=2']").click()
     page.wait_for_url(f"{BASE}{here}&prayer=4&collect=2")
     page.wait_for_function("(t) => document.querySelector('.rite-section .lect-collect-text')?.textContent !== t", arg=first)
-    # 인쇄된 기도의 번호는 「오늘」의 대체안을 이어 가지 않는다
+    # 인쇄된 기도의 번호는 「오늘」의 대체안을 이어 가지 않는다. 고른 「오늘」은 이 화면의 주소라, 다시 눌러도 고른 대체안이 그대로다
     assert page.get_attribute(f"{NUMS}[aria-label='기도 2']", "href") == f"{here}&prayer=2"
+    assert page.get_attribute(f"{NUMS}[aria-label='오늘의 본기도']", "href") == f"{here}&prayer=4&collect=2"
     _open_midday(page, f"{here}&prayer=2&collect=2")
     assert _here(page) == f"{here}&prayer=2"
     assert page.locator(".rite-section .lect-collects").count() == 0
