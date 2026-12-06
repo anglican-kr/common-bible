@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: docs/first-release-record
+pr: 853
 title: "docs: 머지로 시작하는 배포의 첫 릴리스 기록"
 ---
 
