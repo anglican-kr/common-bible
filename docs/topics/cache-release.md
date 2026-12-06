@@ -175,14 +175,14 @@ DATA_CACHE와 AUDIO_CACHE의 이름은 더 이상 올리지 않는다(`"data"`, 
 
 ## 남은 일
 
-- **머지로 시작하는 배포의 전환**(ADR-072). 워크플로와 서버 스크립트는 만들었지만, 다음을 마쳐야 동작한다. 진행은 원장 `docs/changes/2026-12-06-deploy-from-merge.md`에 적는다.
-  - GitHub 설정: 환경 다섯(ADR-072 §8의 표)과 환경마다의 시크릿. 환경 `dev`와 `prod`의 태그 규칙을 지우고 브랜치 규칙을 더한다. `prod`와 `data-prod`의 승인자는 관리자이고 관리자 우회를 끈다. `SYNC_DATA_PR_PAT`을 환경 `sync`로 옮긴다.
-  - 태그 규칙 `version-tags-admin-only`의 「만들기」 제한을 푼다(사용자 확인, `docs/pending-decisions.md` 1-7).
-  - 서버 저장소 PR의 머지와 수신 스크립트의 설치, 그 뒤 이 전환의 앱 PR에서 `.github/server-commit`을 서버 저장소 main의 커밋으로 바꾼다.
-  - 차례: 수신 스크립트는 서버 PR을 머지하기 전, 이 저장소의 새 워크플로가 돌기 전에 설치한다. 서버 PR은 dev에 운영 배포를 기다리는 빌드가 없을 때 머지한다. 서버 PR을 squash로 머지하면 브랜치의 커밋이 main에 남지 않으므로, 그다음 앱 PR 안에서 `.github/server-commit`을 서버 main의 커밋으로 바꾸고 나서 앱 PR을 머지한다. 앱 PR의 머지 커밋은 빌드 커밋이라 dev에 배포된다.
-  - 데이터 저장소에 dev 데이터의 되돌리기 실행 단추(`rollback-dev.yml`)를 더한다.
-  - 첫 실행: 빌드를 바꾸는 머지의 dev 배포, 문서만 바꾼 머지가 배포하지 않는지, dev 되돌리기 두 번, 클라우드 세션에서 릴리스 한 번, 그리고 보안 리뷰.
-  - 실행해 보기 전에는 확인할 수 없는 것: YAML 앵커와 동시 실행 묶음의 식이 Actions에서 받아들여지는지, 묶음 안에서 승인을 기다리는 잡의 동작, 배포 키로 서버 저장소를 커밋으로 받는 것, 다시 실행할 때의 아티팩트, 태그 규칙 아래에서 실행 토큰으로 태그를 만드는 것, `deploy-paths.yml` 자체. 전환할 때 볼 것은 원장의 「남은 일」에 있다.
+- **머지로 시작하는 배포에서 아직 실행해 보지 못한 것**(ADR-072). 전환은 2026-12-06에 마쳤다(원장 `docs/changes/2026-12-06-deploy-from-merge.md`, `docs/changes/2026-12-06-deploy-first-run.md`). 빌드를 바꾸는 머지의 dev 배포와 dev 되돌리기 두 번은 확인했다. 다음은 처음 실행될 때 본다.
+  - 문서만 바꾼 머지가 배포하지 않는지(`deploy-dev.yml`의 첫 잡이 배포하지 않기로 정하고 나머지 잡을 건너뛴다).
+  - 워크플로가 태그와 pre-release를 만드는 것. 첫 dev 배포는 2.3.13의 정식 태그가 이미 있어 만들지 않았다. 다음 버전의 릴리스 PR을 머지할 때 처음 만든다.
+  - 운영 배포 한 번: main을 앞당긴 뒤 환경 `prod`의 승인 요청, 승인 뒤의 배포와 검증, 정식 태그와 Release. 지금 운영의 빌드는 전환 전에 올린 것이라 `build_commit`이 없고, 새 수신 스크립트는 `build_commit`이 있는 빌드만 운영에 배포한다. 그래서 다음 운영 배포는 전환 뒤에 dev에 올린 빌드로 한다.
+  - 데이터 운영 배포(`deploy-data-prod.yml`)와 운영 되돌리기(`rollback.yml`의 `app-prod`, `data-prod`), 데이터 저장소의 dev 데이터 되돌리기(`rollback-dev.yml`).
+  - 동시 실행 묶음 안에서 승인을 기다리는 잡의 동작과, 다시 실행(Re-run)할 때의 아티팩트.
+  - 클라우드 세션에서 릴리스 한 번을 처음부터 끝까지 하는 것(`docs/pending-decisions.md` 1-7).
+  - `SYNC_DATA_PR_PAT`을 환경 `sync`에 넣는 것. 토큰 값은 사용자가 넣는다. 그때까지 데이터 포인터 자동 PR(`sync-data.yml`)은 저장소 시크릿의 토큰을 쓴다. 환경에 넣은 뒤 저장소 시크릿의 것을 지워야 dev에서만 꺼내게 된다.
 - **배포 CI에서 나중에 고칠 것**(머지로 시작하는 배포, ADR-072).
   - 릴리스 노트: `release_notes.py`는 「릴리스 노트 초안」 절 안의 `## ` 제목(코드 블록 안이어도)에서 절을 끝내고, 줄 끝의 공백을 지운다. 지금 원장은 `###`만 써서 문제가 없다(`docs/changes/README.md`).
   - `publish_release.sh`의 시험(`publish_release.test.js`): 태그 객체를 읽을 때의 404를 시험하지 않고, pre-release의 `make_latest`가 `"false"`인지가 아니라 `"true"`가 아닌지만 본다.
