@@ -355,9 +355,9 @@ test("예식문: 부활절기의 아침은 부활송가이고(8절), 아침에 �
   assert.deepStrictEqual(order.slice(-5), ["1독서", "즈가리야송가", "2독서", "이사야 첫째 송가", "3독서"]);
 });
 
-test("예식문 데이터: 안내의 표에 적은 글은 모두 아침기도, 저녁기도, 밤기도, 성무일과 송가에 인쇄된 안내다(ADR-059 §5, ADR-068 §3)", { skip: SKIP }, () => {
+test("예식문 데이터: 안내의 표에 적은 글은 모두 아침기도, 낮기도, 저녁기도, 밤기도, 성무일과 송가에 인쇄된 안내다(ADR-059 §5, ADR-068 §3, ADR-071 §3)", { skip: SKIP }, () => {
   const printed = new Set();
-  for (const tab of ["morning", "evening", "compline"]) {
+  for (const tab of ["morning", "midday", "evening", "compline"]) {
     const office = rite(tab);
     const items = [...(office.intro || []), ...office.sections.flatMap((s) => s.items.flatMap((it) => [it, ...(it.body || []), ...(it.items || [])]))];
     for (const it of items) if (it.type === "rubric") printed.add(it.text || (it.lines || []).join(" "));
@@ -526,6 +526,46 @@ test("밤기도: 어느 것을 골라도 안내는 모두 경어체이고, 성�
   assert.strictEqual(n, 96);
 });
 
+// ── 낮기도(ADR-071 §3) ──
+
+/** 낮기도를 고를 수 있는 모든 조합으로(시편 셋, 성서소구 셋, 기도 셋과 「오늘」). `today`가 거짓이면 「오늘」이 없다. */
+function* middayVariants(today = true) {
+  for (let psalm = 1; psalm <= 3; psalm++) {
+    for (let lesson = 1; lesson <= 3; lesson++) {
+      for (let prayer = 1; prayer <= (today ? 4 : 3); prayer++) yield plain(ctx.buildFixedRite(rite("midday"), { psalm, lesson, prayer }, today));
+    }
+  }
+}
+
+test("낮기도: 소제목의 차례, 칩과 번호 단추의 수", { skip: SKIP }, () => {
+  const blocks = plain(ctx.buildFixedRite(rite("midday"), {}, true));
+  assert.deepStrictEqual(sectionsOf(blocks), ["시작송가", "성서소구", "주의 기도", "본기도"]);
+  const choices = blocks.filter((b) => b.kind === "choice");
+  assert.deepStrictEqual(choices.map((b) => [b.param, b.titles]), [
+    ["psalm", ["시편 119:105-112", "시편 121편", "시편 126편"]],
+    ["lesson", ["로마 5:3하-5", "2고린 5:17-18", "말라 1:11"]],
+  ]);
+  assert.deepStrictEqual(choices[0].refs.map((r) => `${r.chapter}:${r.verseSpec}`), ["119:105-112", "121:all", "126:all"]);
+  assert.deepStrictEqual(blocks.filter((b) => b.kind === "numbers").map((b) => [b.param, b.name, b.count, b.today]), [["prayer", "기도", 3, true]]);
+  assert.deepStrictEqual(titlesOf(blocks), []);
+});
+
+test("낮기도: 어느 것을 골라도 안내는 모두 경어체이고, 성서소구에 괄호 출처가 남지 않으며, 「오늘」이면 오늘의 본기도 자리다", { skip: SKIP }, () => {
+  let n = 0;
+  for (const blocks of middayVariants()) {
+    const rubrics = [...blocks.filter((b) => b.kind === "rubric").map((b) => b.text), ...blocks.filter((b) => b.kind === "numbers").map((b) => b.rubric)];
+    for (const text of rubrics) assert.ok(text && text.endsWith("니다.") && SHOWN_RUBRICS.has(text), `표에 없는 안내: ${text}`);
+    const at = blocks.findIndex((b) => b.kind === "choice" && b.param === "lesson");
+    const lesson = blocks[at + 1];
+    assert.ok(lesson.kind === "line" && lesson.lines.length === 1 && !lesson.lines[0].includes("("), lesson.lines.join("/"));
+    const numbers = blocks.find((b) => b.kind === "numbers");
+    const after = blocks[blocks.indexOf(numbers) + 1];
+    assert.strictEqual(after.kind === "collect", numbers.selected === 3, `${numbers.selected}: ${after.kind}`);
+    n++;
+  }
+  assert.strictEqual(n, 36);
+});
+
 test("예식문 데이터: 앞에 빈 줄이 인쇄된 단락(blank_before)은 화면에서 단락 바로 뒤에 와서 띄워진다(사용자 결정 2026-12-04)", { skip: SKIP }, () => {
   // 화면은 단락 바로 뒤의 gap만 띄운다(`.rite-line + .rite-line--gap`). 안내나 칩 뒤에 오면 띄우지 않으므로, 데이터가 그런 자리에 표시를 달면 여기서 알린다
   const { office } = load();
@@ -534,6 +574,8 @@ test("예식문 데이터: 앞에 빈 줄이 인쇄된 단락(blank_before)은 �
     if (b.kind === "line" && b.gap) assert.strictEqual(blocks[i - 1]?.kind, "line", `${label}: ${b.lines[0]}`);
   });
   for (const blocks of complineVariants()) check(blocks, "밤기도");
+  // 「오늘」을 고르면 빈 줄 앞이 오늘의 본기도(`collect`)라 이 검사에서 뺀다. 화면은 그 간격을 따로 둔다(ADR-071 §3)
+  for (const blocks of middayVariants(false)) check(blocks, "낮기도");
   for (let d = "2026-01-01"; d <= "2026-12-31"; d = ctx.addDays(d, 1)) {
     for (const tab of ["morning", "evening"]) check(plain(ctx.buildRite(rite(tab), office(d)[tab], d)), `${d} ${tab}`);
   }

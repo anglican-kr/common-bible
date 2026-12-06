@@ -222,15 +222,33 @@ test("parsePath: ?office=compline은 밤기도 탭이고, 예식문의 다른 �
 });
 
 test("parsePath: 밤기도 주소의 psalm, lesson, collect, prayer는 고른 차례이고, 양의 정수가 아니면 없다(ADR-068 §3)", () => {
-  assert.deepStrictEqual({ ...parse("/lectionary/2026-12-03", "?office=compline&psalm=2&lesson=4&collect=3&prayer=2").complinePicks },
+  assert.deepStrictEqual({ ...parse("/lectionary/2026-12-03", "?office=compline&psalm=2&lesson=4&collect=3&prayer=2").ritePicks },
     { psalm: 2, lesson: 4, collect: 3, prayer: 2 });
-  assert.deepStrictEqual({ ...parse("/lectionary", "?office=compline&psalm=9").complinePicks }, { psalm: 9 }, "범위는 화면이 본다");
-  assert.equal("complinePicks" in parse("/lectionary/2026-12-03", "?office=compline&psalm=0&lesson=abc&collect=1.5"), false);
-  assert.equal("complinePicks" in parse("/lectionary/2026-12-03", "?office=compline"), false);
-  // 밤기도가 아니면 없다
+  assert.deepStrictEqual({ ...parse("/lectionary", "?office=compline&psalm=9").ritePicks }, { psalm: 9 }, "범위는 화면이 본다");
+  assert.equal("ritePicks" in parse("/lectionary/2026-12-03", "?office=compline&psalm=0&lesson=abc&collect=1.5"), false);
+  assert.equal("ritePicks" in parse("/lectionary/2026-12-03", "?office=compline"), false);
+  // 밤기도와 낮기도가 아니면 없다
   for (const q of ["?office=evening&lesson=2", "?office=morning&rite=1&prayer=2", "?psalm=2&lesson=2"]) {
-    assert.equal("complinePicks" in parse("/lectionary/2026-12-03", q), false, q);
+    assert.equal("ritePicks" in parse("/lectionary/2026-12-03", q), false, q);
   }
+});
+
+test("parsePath: ?office=midday는 낮기도 탭이고, 예식문의 다른 값은 읽지 않는다(ADR-071 §1)", () => {
+  const r = parse("/lectionary/2026-12-06", "?office=midday");
+  assert.equal(r.office, "midday");
+  assert.equal(r.rite, undefined, "낮기도는 늘 예식문이라 주소에 rite가 없다");
+  assert.equal(parse("/lectionary", "?office=midday").office, "midday", "오늘의 주소에도 붙는다");
+  const foreign = parse("/lectionary/2026-12-06", "?office=midday&rite=1&canticles=1&invitatory=2&first=2&gospel=2");
+  for (const k of ["rite", "canticles", "invitatory", "picks", "ritePicks"]) assert.equal(k in foreign, false, k);
+  assert.equal(parse("/lectionary/d/x", "?office=midday").office, null);
+});
+
+test("parsePath: 낮기도 주소의 psalm, lesson, prayer는 고른 차례이고, collect는 오늘의 본기도 대체안이라 고른 것에 넣지 않는다(ADR-071 §3)", () => {
+  const r = parse("/lectionary/2026-12-06", "?office=midday&psalm=2&lesson=3&prayer=4&collect=2");
+  assert.deepStrictEqual({ ...r.ritePicks }, { psalm: 2, lesson: 3, prayer: 4 });
+  assert.equal(r.collect, 2);
+  assert.deepStrictEqual({ ...parse("/lectionary", "?office=midday&prayer=9").ritePicks }, { prayer: 9 }, "범위는 화면이 본다");
+  assert.equal("ritePicks" in parse("/lectionary/2026-12-06", "?office=midday&collect=2"), false);
 });
 
 test("parsePath: ?office=auto는 시각으로 고르는 탭(byTime)이고, 그 밖의 주소에는 byTime이 없다(ADR-066 §2)", () => {

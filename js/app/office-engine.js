@@ -15,8 +15,8 @@
 //   OFFICE_LOOKUP  — pure functions over an index and a `resolve` function. Sliced by the vm test harness after the
 //                    engine's LITURGICAL_CORE block (parseDate, addDays, dayOfWeek, liturgicalYearOf, yearAnchors).
 //   OFFICE_RITE    — pure: puts the day's psalms, lessons and canticles into the printed order of Morning or Evening
-//                    Prayer (data `lectionary/daily-office.json`, ADR-059 §3), and lays out Compline with its picks
-//                    (ADR-068 §3). Sliced after OFFICE_LOOKUP.
+//                    Prayer (data `lectionary/daily-office.json`, ADR-059 §3), and lays out Compline and Midday Prayer
+//                    with their picks (ADR-068 §3, ADR-071 §3). Sliced after OFFICE_LOOKUP.
 //   OFFICE_PRELOAD — fetch + promise-cached preloads and the public wrappers that read module state.
 
 /** @typedef {import("../types.js").ResolvedDate} ResolvedDate */
@@ -301,6 +301,12 @@ const RITE_RUBRIC_TEXT = new Map([
   ["아래의 성서구절이나 다른 적절한 독서를 선택할 수 있다.", "아래의 성서구절이나 다른 적절한 독서를 선택할 수 있습니다."],
   ["다음에 인도자는 아래 본기도 중 하나를 선택한다.", "다음에 인도자는 아래 본기도 중 하나를 선택합니다."],
   ["이어서 다음 기도 중 하나를 선택한다.", "이어서 다음 기도 중 하나를 선택합니다."],
+  // 낮기도(158-162쪽)의 안내(ADR-071 §3). 「아래 시편 중 한두 편을 낭송한다.」와 「여기서 특별한 의향의 기도를 드릴 수 있다.」는 위에 있다
+  ["낮기도는 아침 저녁기도 사이 정오를 전후하여 드리는 기도이다.", "낮기도는 아침 저녁기도 사이 정오를 전후하여 드리는 기도입니다."],
+  ["인도자는 아래의 성서 구절 중에 선택하거나 또는 다른 적절한 독서를 할 수 있다.",
+    "인도자는 아래의 성서 구절 중에 선택하거나 또는 다른 적절한 독서를 할 수 있습니다."],
+  ["여기에서 침묵이나 영적 독서로 묵상을 인도할 수 있다.", "여기에서 침묵이나 영적 독서로 묵상을 인도할 수 있습니다."],
+  ["인도자는 다음 기도 중 하나를 하며, 필요하다면 오늘의 본기도를 한다.", "인도자는 다음 기도 중 하나를 하며, 필요하다면 오늘의 본기도를 합니다."],
   // 183-191쪽 송가 앞의 안내. 요일별 송가는 배정표가 이미 그날의 송가를 골랐다(ADR-059 §3, 2026-11-30)
   ["특별히 부활절기에 알맞다.", null],
   ["특별히 사순절기나 참회 전례에 사용한다.", null],
@@ -577,18 +583,28 @@ function buildRite(office, prayer, dateStr, invitatory = null, canticles = null)
 }
 
 /**
- * 밤기도의 고르는 자리(ADR-068 §3). 데이터는 인쇄된 대로 두고, 앱이 소제목마다 어느 묶음을 고르게 할지 정한다. 소제목 안에서 같은 종류
- * (`type`)가 잇달아 인쇄된 것이 한 묶음이고, 묶음은 인쇄된 차례로 이 목록의 차례와 짝을 짓는다. 시편과 성서소구는 칩(`choice`), 본기도의 두
- * 묶음은 안내 줄의 번호 단추(`numbers`)다.
- * @type {ReadonlyMap<string, ReadonlyArray<{ type: "psalm" | "option", kind: "choice" | "numbers", param: "psalm" | "lesson" | "collect" | "prayer", name: string }>>}
+ * 날마다 같은 예식문(낮기도, 밤기도)의 고르는 자리(ADR-068 §3, ADR-071 §3). 데이터는 인쇄된 대로 두고, 앱이 예식마다, 소제목마다 어느 묶음을
+ * 고르게 할지 정한다. 소제목 안에서 같은 종류(`type`)가 잇달아 인쇄된 것이 한 묶음이고, 묶음은 인쇄된 차례로 이 목록의 차례와 짝을 짓는다.
+ * 시편과 성서소구는 칩(`choice`), 본기도는 안내 줄의 번호 단추(`numbers`)다. `today`인 묶음은 인쇄된 기도 뒤에 「오늘」(그날의 본기도)을 둘 수
+ * 있다(낮기도, ADR-071 §3).
+ * @typedef {{ type: "psalm" | "option", kind: "choice" | "numbers", param: "psalm" | "lesson" | "collect" | "prayer", name: string, today?: true }} RiteFixedPick
+ * @type {ReadonlyMap<string, ReadonlyMap<string, ReadonlyArray<RiteFixedPick>>>}
  */
 const RITE_FIXED_PICKS = new Map([
-  ["시편송가", [{ type: "psalm", kind: "choice", param: "psalm", name: "시편" }]],
-  ["성서소구", [{ type: "option", kind: "choice", param: "lesson", name: "성서소구" }]],
-  ["본기도", [
-    { type: "option", kind: "numbers", param: "collect", name: "본기도" },
-    { type: "option", kind: "numbers", param: "prayer", name: "이어지는 기도" },
-  ]],
+  ["compline", new Map([
+    ["시편송가", [{ type: "psalm", kind: "choice", param: "psalm", name: "시편" }]],
+    ["성서소구", [{ type: "option", kind: "choice", param: "lesson", name: "성서소구" }]],
+    ["본기도", [
+      { type: "option", kind: "numbers", param: "collect", name: "본기도" },
+      { type: "option", kind: "numbers", param: "prayer", name: "이어지는 기도" },
+    ]],
+  ])],
+  // 인쇄된 안내가 본기도의 셋을 「다음 기도」라 부른다. 「오늘」은 그날의 본기도다(「필요하다면 오늘의 본기도를 한다」)
+  ["midday", new Map([
+    ["시작송가", [{ type: "psalm", kind: "choice", param: "psalm", name: "시편" }]],
+    ["성서소구", [{ type: "option", kind: "choice", param: "lesson", name: "성서소구" }]],
+    ["본기도", [{ type: "option", kind: "numbers", param: "prayer", name: "기도", today: true }]],
+  ])],
 ]);
 
 /** 성서소구 본문 끝에 괄호로 인쇄된 출처(「(예레 14:9하)」). */
@@ -604,18 +620,20 @@ function riteOptionBlocks(items) {
 }
 
 /**
- * 밤기도의 예식문(ADR-068 §3). 그날의 것을 넣는 자리가 없고, 차례는 데이터의 소제목 차례 그대로다. 고르는 자리(`RITE_FIXED_PICKS`)는 묶음의
- * 칩이나 번호 단추를 두고 고른 하나만 싣는다.
+ * 날마다 같은 예식문(밤기도 ADR-068 §3, 낮기도 ADR-071 §3). 그날의 것을 넣는 자리가 없고, 차례는 데이터의 소제목 차례 그대로다. 고르는
+ * 자리(`RITE_FIXED_PICKS`의 그 예식)는 묶음의 칩이나 번호 단추를 두고 고른 하나만 싣는다.
  * - 시편: 인쇄된 제목의 칩. 칩이 이름을 보이므로 고른 시편의 제목은 싣지 않고, 인쇄된 송영은 시편 뒤에 싣는다.
  * - 성서소구: 본문 끝에 괄호로 인쇄된 출처의 칩. 칩이 출처를 보이므로 본문에서 뺀다. 출처가 없는 것이 하나라도 있으면 번호의 칩이고 빼지 않는다.
- * - 본기도의 두 묶음: 번호 단추. 바로 앞의 안내는 단추를 놓는 줄이라 따로 싣지 않고 단추의 조각에 싣는다.
+ * - 본기도의 묶음: 번호 단추. 바로 앞의 안내는 단추를 놓는 줄이라 따로 싣지 않고 단추의 조각에 싣는다. `today`이고 묶음이 「오늘」을 둘 수 있으면
+ *   단추가 하나 더 있고(인쇄된 기도의 수 + 1), 그것을 고르면 인쇄된 기도(응답 「아멘」까지) 대신 오늘의 본기도 자리(`collect`)를 싣는다.
  * 송가 하나뿐인 소제목(「시므온송가 Nunc dimittis」)은 송가의 이름과 출처를 소제목 줄에 적고, 송가의 제목 줄과 라틴어 이름은 싣지 않는다.
  * 그 밖의 글은 인쇄된 행대로다. 안내는 화면의 글(경어체)이다(`RITE_RUBRIC_TEXT`).
- * @param {RiteOffice} office  `compline` 예식
+ * @param {RiteOffice} office  `compline`이나 `midday` 예식
  * @param {RitePicks} [picks]  고른 것(1부터, 주소의 값). 없거나 범위 밖이면 첫째다
+ * @param {boolean} [today]  그날의 본기도가 있어 「오늘」을 둘 수 있는가
  * @returns {RiteBlock[]}
  */
-function buildFixedRite(office, picks = {}) {
+function buildFixedRite(office, picks = {}, today = false) {
   /** @type {RiteBlock[]} */
   const out = [];
   for (const it of office.intro || []) out.push(...riteLineBlocks(it));
@@ -631,7 +649,7 @@ function buildFixedRite(office, picks = {}) {
       continue;
     }
     out.push({ kind: "section", title: section.title });
-    const specs = [...(RITE_FIXED_PICKS.get(section.title) || [])];
+    const specs = [...(RITE_FIXED_PICKS.get(office.id)?.get(section.title) || [])];
     /** @type {string | null} */
     let numbersRubric = null;
     for (let i = 0; i < items.length;) {
@@ -664,9 +682,16 @@ function buildFixedRite(office, picks = {}) {
       }
       const options = /** @type {RiteOption[]} */ (run);
       if (spec.kind === "numbers") {
-        out.push({ kind: "numbers", param: /** @type {"collect" | "prayer"} */ (spec.param), name: spec.name, count: options.length, selected, rubric: numbersRubric });
+        // 「오늘」은 인쇄된 기도 뒤의 단추다. 주소의 값은 인쇄된 기도의 수 + 1이다(ADR-071 §3)
+        const withToday = today && !!spec.today;
+        const picked = selectedOf(picks[spec.param], options.length + (withToday ? 1 : 0));
+        out.push({
+          kind: "numbers", param: /** @type {"collect" | "prayer"} */ (spec.param), name: spec.name, count: options.length, selected: picked,
+          rubric: numbersRubric, today: withToday,
+        });
         numbersRubric = null;
-        out.push(...riteOptionBlocks(options[selected].items));
+        if (picked === options.length) out.push({ kind: "collect", rubric: null });
+        else out.push(...riteOptionBlocks(options[picked].items));
         continue;
       }
       // 성서소구: 첫 글의 마지막 행 끝에 괄호로 인쇄된 출처가 칩의 이름이다
@@ -783,19 +808,21 @@ function findRite(dateStr, tab, invitatory = null, weekly = false) {
 }
 
 /**
- * 밤기도의 예식문 — 동기(ADR-068 §3). `preloadRite`를 받은 뒤에 부른다(받기 전이면 예외). 날마다 같으므로 날짜를 받지 않는다. 데이터에 밤기도가
- * 없으면(옛 파일) null이다.
- * @param {RitePicks} [picks]  주소의 `psalm`, `lesson`, `collect`, `prayer`(1부터)
+ * 날마다 같은 예식문(밤기도 ADR-068 §3, 낮기도 ADR-071 §3) — 동기. `preloadRite`를 받은 뒤에 부른다(받기 전이면 예외). 날마다 같으므로 날짜를
+ * 받지 않는다. 데이터에 그 예식이 없으면(옛 파일) null이다.
+ * @param {"compline" | "midday"} id
+ * @param {RitePicks} [picks]  주소의 고른 것(1부터). 밤기도는 `psalm`, `lesson`, `collect`, `prayer`, 낮기도는 `psalm`, `lesson`, `prayer`
+ * @param {boolean} [today]  그날의 본기도를 찾아 낮기도 본기도에 「오늘」을 둘 수 있는가
  * @returns {RiteBlock[] | null}
  */
-function findCompline(picks = {}) {
-  if (!riteOffices) throw new Error("preloadRite() must be awaited before findCompline()");
-  const office = riteOffices.get("compline");
-  return office ? buildFixedRite(office, picks) : null;
+function findFixedRite(id, picks = {}, today = false) {
+  if (!riteOffices) throw new Error("preloadRite() must be awaited before findFixedRite()");
+  const office = riteOffices.get(id);
+  return office ? buildFixedRite(office, picks, today) : null;
 }
 // ── END OFFICE_PRELOAD ──
 
 export {
   buildOfficeIndex, officeCycleOf, officeDayIn, preloadOffice, isOfficeLoaded, findOffice, buildRite, buildFixedRite, riteAnnounce, preloadRite,
-  findRite, findCompline,
+  findRite, findFixedRite,
 };

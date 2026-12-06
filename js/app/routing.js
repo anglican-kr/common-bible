@@ -251,32 +251,36 @@ function parsePath() {
     const track = positive("track");
     // 탭(ADR-060 §1). 없거나 다른 값이면 감사성찬례라, 이미 공유된 주소가 그대로 감사성찬례를 연다
     const office = query.get("office");
-    const officeTab = slug === null && (office === "morning" || office === "evening" || office === "compline") ? office : null;
-    // 밤기도(ADR-068 §1)는 늘 예식문이라 `rite`가 없고, 예식문의 다른 값(`canticles`, `invitatory`)과 「또는」의 칸도 읽지 않는다
-    const compline = officeTab === "compline";
+    const officeTab = slug === null
+      && (office === "morning" || office === "midday" || office === "evening" || office === "compline") ? office : null;
+    // 낮기도와 밤기도(ADR-071 §1, ADR-068 §1)는 날마다 같은 예식문이라 `rite`가 없고, 예식문의 다른 값(`canticles`, `invitatory`)과 「또는」의 칸도
+    // 읽지 않는다
+    const fixed = officeTab === "midday" || officeTab === "compline";
     // 시각으로 고르는 탭(ADR-066 §2). 캘린더 목록의 줄, 캘린더의 「오늘」, 시작 화면이 붙인다. 화면이 탭을 고른 뒤 그 탭의 주소로 고쳐 쓴다
     const byTime = slug === null && office === "auto";
     // 보조 주소의 시작 날짜(ADR-044 §1). 날짜의 모양만 보고, 없는 날짜(2026-02-31)는 화면이 엔진으로 거른다
     const from = query.get("from") ?? "";
-    const rite = officeTab !== null && !compline && query.get("rite") === "1";
+    const rite = officeTab !== null && !fixed && query.get("rite") === "1";
     const canticles = rite && query.get("canticles") === "1";
     const invitatory = rite ? positive("invitatory") : null;
     // 「또는」이 있는 칸에서 고른 것(ADR-060 §1). 칸의 이름이 키이고 값은 고른 차례(1부터)다. 아침기도나 저녁기도 탭에서만 읽고, 범위는 화면이 본다
     /** @type {Partial<Record<"psalm" | "first" | "second" | "gospel", number>>} */
     const picks = {};
-    if (officeTab !== null && !compline) {
+    if (officeTab !== null && !fixed) {
       for (const k of /** @type {const} */ (["psalm", "first", "second", "gospel"])) {
         const v = positive(k);
         if (v !== null) picks[k] = v;
       }
     }
-    // 밤기도에서 고른 것(ADR-068 §3). 시편, 성서소구, 본기도의 두 묶음의 차례(1부터)이고, 범위는 화면이 본다
+    // 낮기도와 밤기도에서 고른 것(ADR-071 §3, ADR-068 §3). 고른 차례(1부터)이고, 범위는 화면이 본다. 밤기도는 시편, 성서소구, 본기도의 두 묶음이고,
+    // 낮기도는 시편, 성서소구, 기도다. 낮기도의 `collect`는 「오늘」의 본기도 대체안이라(아침기도와 같다) 아래의 `collect`로 읽는다
     /** @type {import("../types.js").RitePicks} */
-    const complinePicks = {};
-    if (compline) {
-      for (const k of /** @type {const} */ (["psalm", "lesson", "collect", "prayer"])) {
+    const ritePicks = {};
+    if (fixed) {
+      const keys = officeTab === "compline" ? /** @type {const} */ (["psalm", "lesson", "collect", "prayer"]) : /** @type {const} */ (["psalm", "lesson", "prayer"]);
+      for (const k of keys) {
         const v = positive(k);
-        if (v !== null) complinePicks[k] = v;
+        if (v !== null) ritePicks[k] = v;
       }
     }
     return {
@@ -297,7 +301,7 @@ function parsePath() {
       // 예식문의 초대 시편(ADR-059 §3). 고른 시편의 차례이고, 예식문이 아니면 읽지 않는다
       ...(invitatory !== null ? { invitatory } : {}),
       ...(Object.keys(picks).length ? { picks } : {}),
-      ...(Object.keys(complinePicks).length ? { complinePicks } : {}),
+      ...(Object.keys(ritePicks).length ? { ritePicks } : {}),
     };
   }
 
