@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: style/picker-prologue-cell
+pr: 855
 title: "style: 장 고르기 판의 머리말을 장과 같은 크기의 칸으로"
 ---
 
