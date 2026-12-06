@@ -779,7 +779,44 @@ def test_chapter_picker_drops_below_bar_on_phone(browser):
         ctx.close()
 
 
-_PANEL_EDGE = """() => { const p = document.querySelector('.chapter-popover'); const cs = getComputedStyle(p); const line = getComputedStyle(p, '::after');
+@pytest.mark.parametrize("width, font", [(MOBILE_VIEWPORT["width"], None), (320, 24)], ids=["phone", "narrow-largest-font"])
+def test_chapter_picker_shows_the_prologue_as_a_cell_like_the_chapters(browser, width, font):
+    """집회서의 장 고르기 판은 머리말을 1장 앞의 첫 칸으로, 장의 칸과 같은 크기로 보인다(사용자 결정 2026-12-07). 전체 폭의 행이던
+    때는 뒤쪽 장에서 연 판이 지금 장을 가운데에 두느라 머리말이 위로 밀려 보이지 않았다. 가장 좁은 화면과 가장 큰 글자에서도 글자가
+    칸 안에 있고, 누르면 머리말로 간다."""
+    ctx = browser.new_context(viewport={"width": width, "height": MOBILE_VIEWPORT["height"]}, is_mobile=True, has_touch=True)
+    if font:
+        ctx.add_init_script(f"localStorage.setItem('bible-font-size', '{font}');")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/sir/1")
+        page.wait_for_selector("article.chapter-text .verse")
+        if font:
+            assert page.evaluate("getComputedStyle(document.documentElement).fontSize") == f"{font}px"
+        page.locator(".title-picker-btn").click()
+        page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
+        cells = page.evaluate("""() => {
+            const grid = document.querySelector('.chapter-popover .popover-grid');
+            const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, width: r.width, height: r.height }; };
+            const pro = grid.firstElementChild, one = grid.querySelector("a[href='/sir/1']");
+            const text = document.createRange();
+            text.selectNodeContents(pro);
+            return { prologue: pro.matches('.popover-prologue'), next: pro.nextElementSibling === one, pro: box(pro), one: box(one),
+                     textWidth: text.getBoundingClientRect().width, inner: pro.clientWidth }; }""")
+        assert cells["prologue"] and cells["next"], cells
+        assert abs(cells["pro"]["width"] - cells["one"]["width"]) < 0.5, cells
+        assert abs(cells["pro"]["height"] - cells["one"]["height"]) < 0.5, cells
+        assert abs(cells["pro"]["top"] - cells["one"]["top"]) < 0.5, cells
+        assert cells["textWidth"] <= cells["inner"], cells
+
+        page.locator(".chapter-popover .popover-prologue").click()
+        page.wait_for_selector("article.prologue-text", timeout=5_000)
+        assert page.evaluate("location.pathname") == "/sir/prologue"
+    finally:
+        ctx.close()
+
+
+_PANEL_EDGE ="""() => { const p = document.querySelector('.chapter-popover'); const cs = getComputedStyle(p); const line = getComputedStyle(p, '::after');
     const probe = document.body.appendChild(document.createElement('div'));
     probe.style.cssText = 'box-shadow: var(--shadow-3); background: var(--border)';
     const want = { shadow: getComputedStyle(probe).boxShadow, border: getComputedStyle(probe).backgroundColor };
