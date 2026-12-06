@@ -816,7 +816,7 @@ def test_chapter_picker_shows_the_prologue_as_a_cell_like_the_chapters(browser, 
         ctx.close()
 
 
-_PANEL_EDGE ="""() => { const p = document.querySelector('.chapter-popover'); const cs = getComputedStyle(p); const line = getComputedStyle(p, '::after');
+_PANEL_EDGE = """() => { const p = document.querySelector('.chapter-popover'); const cs = getComputedStyle(p); const line = getComputedStyle(p, '::after');
     const probe = document.body.appendChild(document.createElement('div'));
     probe.style.cssText = 'box-shadow: var(--shadow-3); background: var(--border)';
     const want = { shadow: getComputedStyle(probe).boxShadow, border: getComputedStyle(probe).backgroundColor };
