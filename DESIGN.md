@@ -248,7 +248,9 @@ iOS와 macOS에서는 `-apple-system`이 SF Pro로 해석되어 HIG의 네이티
 - 상단 바 높이: 상단 바 묶음(`#sticky-group`)의 높이를 숫자로 적지 않는다. 글자 크기, 상태 표시줄 높이,
   큰 화면의 이어 읽기 배너와 구분 탭에 따라 바뀐다. 스크립트는 그때 잰 아래쪽
   (`appHelpers.barBottom()`)을, CSS는 잰 높이를 넣어 두는 변수 `--top-bar-h`를 쓴다. 요소를 상단 바 바로 아래에
-  둘 때는 `appHelpers.scrollUnderBar()`로 스크롤한다. 다음 프레임에 한 번 더 맞춘다.
+  둘 때는 `appHelpers.scrollUnderBar()`로 스크롤한다. 다음 프레임에 한 번 더 맞춘다. 화면에 떠 있는 동안 상단 바의
+  크기 변화를 따라가야 하면 상단 바를 따로 지켜보지 않고 `appHelpers.onBarResize()`로 알림을 받는다. 상단 바 아래로
+  내려오는 판은 `appDropPanel.track()`이 받는다.
 - 스크롤바는 전역으로 숨긴다(`scrollbar-width: none`). 내용이 잘린 줄 모를 수 있는 곳은 얇게 보인다(`.title-action-menu`, `.settings-popover`).
 
 ---

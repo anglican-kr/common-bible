@@ -26,8 +26,9 @@
 - **상단 바 높이는 숫자로 적지 않고 잰다** (2026-11-07, `DESIGN.md` §4 「레이아웃」).
   - 상단 바 묶음(`#sticky-group`)의 높이는 글자 크기(16px에서 약 57px, 24px에서 약 70px), 상태 표시줄 높이, 큰 화면의 이어 읽기 배너와 구분 탭에 따라 바뀐다(작은 화면의 배너는 화면 아래의 알약이다, ADR-030 「적용 확장」). 데스크톱의 윗줄 접힘은 2026-11-14에 없어졌다(ADR-043).
   - 스크립트는 상단 바의 아래쪽을 쓸 때마다 잰다(`helpers.js`의 `barBottom`). 읽던 절 저장(`routing.js`), 검색 결과 한 쪽의 개수(`search.js`), 다시 그린 뒤 포커스 복원의 「화면 밖」 판정(`helpers.js`의 `restoreFocusSpot`)이 이 값을 쓴다. 대상을 상단 바 바로 아래에 두는 스크롤(`scrollUnderBar`)도 이 값을 쓰고, 캘린더 목록의 주소 줄과 이어 읽기의 절이 그 스크롤을 쓴다.
-  - CSS는 `:root`의 변수 `--top-bar-h`를 쓴다. 앱이 시작할 때부터 `ResizeObserver`(요소의 크기가 바뀌면 알려 주는 브라우저 기능)가 상단 바를 지켜보며 높이를 넣는다(`helpers.js`의 `publishBarHeight`). 지금은 캘린더 목록의 스크롤 여백(`scroll-padding-top`)만 쓴다.
-  - 테스트: 유닛 +4(`helpers.test.js`의 `barBottom`, `publishBarHeight`), e2e +4(`test_search.py` 1, `test_calendar_view.py` 3). 읽던 절과 포커스 복원의 시험은 `topics/routing.md`에 있다.
+  - CSS는 `:root`의 변수 `--top-bar-h`를 쓴다. 앱이 시작할 때부터 `ResizeObserver`(요소의 크기가 바뀌면 알려 주는 브라우저 기능)가 상단 바를 지켜보며 높이를 넣는다(`helpers.js`의 `watchBar`). 지금은 캘린더 목록의 스크롤 여백(`scroll-padding-top`)만 쓴다.
+  - 상단 바를 지켜보는 관찰은 앱에 하나뿐이다(2026-12-07). 창 크기는 그대로이고 상단 바의 크기만 바뀔 때(이어 읽기 배너, 구분 탭, 글자 크기, 상태 표시줄의 높이, 늦게 들어온 글꼴) 따라가야 하는 것은 상단 바를 따로 지켜보지 않고 그 관찰의 알림을 받는다(`helpers.js`의 `onBarResize`). 내려오는 판(작은 화면의 달력과 장 고르기 판)은 `drop-panel.js`의 `track`이 받아 판이 열린 동안 자리를 다시 잡고, 캘린더 목록의 고정된 주간 라벨과 주석 툴팁은 직접 받는다. 전에는 다섯 곳이 따로 지켜보았고, 새 판이 이 처리를 빠뜨려 같은 고침을 되풀이했다(known-issues §83, §98).
+  - 테스트: 유닛 +9(`helpers.test.js`의 `barBottom`, `watchBar`, `onBarResize`, `drop-panel.test.js`의 `track`), e2e +4(`test_search.py` 1, `test_calendar_view.py` 3). 읽던 절과 포커스 복원의 시험은 `topics/routing.md`에 있다.
 - **상단 바 묶음은 상태 표시줄 높이를 안쪽 위 여백으로 둔다** (2026-11-07, `DESIGN.md` §4 「레이아웃」, 원장 `docs/changes/2026-11-07-header-safe-area.md`).
   - 상단 바 묶음(`#sticky-group`)은 맨 위에 고정되고, 상태 표시줄 높이(`env(safe-area-inset-top)`)는 묶음의 안쪽 위 여백(`padding-top`)이다. 아이폰 홈 화면 앱이 화면을 상태 표시줄 밑까지 그려 이 값이 약 60px이 되면, 본문이 그만큼 내려가고 상태 표시줄 자리는 상단 바 배경이 덮는다. 값이 0인 평소 화면은 그대로다.
   - 상단 바 높이를 재어 쓰는 곳(캘린더 목록의 스크롤 여백 등)은 이 여백을 함께 센다(위 항목).

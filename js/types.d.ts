@@ -1272,8 +1272,16 @@ export interface AppHelpers {
   /** 날짜 고르기 판을 여는 상단 바의 제목 단추(캘린더의 달, 전례독서의 날짜). */
   datePickerTrigger: (content: Node, label?: string) => HTMLButtonElement;
   calendarDropTrigger: (label: string) => HTMLButtonElement;
-  /** 상단 바의 높이를 `:root`의 `--top-bar-h`에 넣고, 높이가 바뀔 때마다 고친다(CSS용). app.js가 시작할 때 한 번 호출한다. */
-  publishBarHeight: () => void;
+  /**
+   * 상단 바를 지켜보는 앱의 관찰 하나를 시작한다. app.js가 시작할 때 한 번 호출한다. 상단 바의 크기가 바뀔 때마다 높이를 `:root`의
+   * `--top-bar-h`에 넣고(CSS용), `onBarResize`로 받은 함수를 부른다.
+   */
+  watchBar: () => void;
+  /**
+   * 창 크기는 그대로이고 상단 바의 크기만 바뀔 때마다 `fn`을 부른다. 상단 바의 아래 끝에 맞춰 둔 것(내려오는 판, 캘린더 목록의 고정된 주간
+   * 라벨, 주석 툴팁)이 상단 바를 따로 지켜보지 않고 이것으로 따라간다. 구독할 때는 부르지 않는다. 돌려주는 함수나 `signal`의 중단으로 멈춘다.
+   */
+  onBarResize: (fn: () => void, opts?: { signal?: AbortSignal }) => () => void;
 }
 
 /**
@@ -1355,7 +1363,7 @@ export interface AppDropPanel {
   finishPushMotion: () => void;
   push: (panel: HTMLElement | null) => void;
   settle: () => void;
-  track: (panel: HTMLElement, isOpen: () => boolean) => void;
+  track: (panel: HTMLElement, isOpen: () => boolean, replace: () => void) => void;
   foldUp: (panel: HTMLElement, closingClass: string, finalizeHide: () => void) => () => void;
 }
 

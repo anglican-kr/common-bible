@@ -925,11 +925,11 @@ ADR-041 「검토한 대안 — 축성일 화면」의 F는 고른 전례일을 
 
 ### known-issues §83 — 작은 화면 달력이 열린 채 상단 바의 높이만 바뀌면 달력의 자리와 밀어 낸 길이를 다시 재지 않는다 (2026-11-28)
 
-> **해소됨 (2026-12-02).** 판이 열린 동안 상단 바(`#sticky-group`)를 ResizeObserver로 지켜 `placePicker`를 부르고, 판이 닫히면 지켜보기를 멈춘다(calendar.js `ensurePicker`의 `onOpen`과 `onClose`). 상단 바의 높이를 CSS에 알리는 관찰(helpers.js `publishBarHeight`)은 늘 지키고 판과 상관없는 일이라 따로 둔다. e2e `test_calendar_view.py`가 달력을 연 채 창 크기 처리 없이 상단 바의 첫째 줄만 18.4px 키워, 달력이 상단 바 바로 아래로 옮기고 고정된 주간 라벨이 구분선 밑에 그대로 들어가는지 본다. 고친 내용은 원장 `docs/changes/2026-12-02-pageview-calendar-hometab.md`. 실제 아이폰에서는 보지 않았다. 아래는 그때의 기록이다.
+> **해소됨 (2026-12-02).** 판이 열린 동안 상단 바(`#sticky-group`)의 크기가 바뀌면 `placePicker`를 부른다. 2026-12-07부터는 상단 바를 지켜보는 앱의 관찰 하나(helpers.js `watchBar`)가 알리고, 내려오는 판 모듈(drop-panel.js `track`)이 판이 열렸을 때만 부른다. 그전에는 판이 열릴 때 따로 지켜보기 시작하고 닫힐 때 멈췄다. e2e `test_calendar_view.py`가 달력을 연 채 창 크기 처리 없이 상단 바의 첫째 줄만 18.4px 키워, 달력이 상단 바 바로 아래로 옮기고 고정된 주간 라벨이 구분선 밑에 그대로 들어가는지 본다. 고친 내용은 원장 `docs/changes/2026-12-02-pageview-calendar-hometab.md`. 실제 아이폰에서는 보지 않았다. 아래는 그때의 기록이다.
 
 달력의 자리와 밀어 낸 길이(`--drop-h`)는 상단 바의 아래 끝으로 정한다(calendar.js `placePicker`, drop-panel.js `place`와 `dropLength`). 이것을 다시 재는 때는 창 크기가 바뀔 때와 캘린더 목록이 같은 주소를 다시 그릴 때뿐이다. 전례독서가 다른 기기에서 받은 설정으로 같은 주소를 다시 그릴 때(`adoptPickerTrigger`), 이어 읽기 배너나 구분 탭이 나타날 때, 글꼴이 늦게 들어올 때는 다시 재지 않는다. 상단 바의 아래 끝이 소수만큼 바뀌면 달력 아래에 1px이 안 되는 틈이 다시 생기고, 배너 하나만큼 바뀌면 달력이 상단 바와 겹치거나 떨어진다. 코드 리뷰가 찾았고(2026-11-28, #684), 그 PR의 범위 밖이라 남겼다. 실제 기기에서 본 적은 없다.
 
-- **고치는 법**: 상단 바(`#sticky-group`)를 ResizeObserver로 지켜, 판이 열린 동안 `placePicker`를 부른다. 상단 바의 높이를 CSS에 알리는 관찰(helpers.js `publishBarHeight`)과 같은 대상이다. e2e는 달력을 연 채 창 크기 처리 없이 상단 바의 높이만 바꾸고 주간 라벨이 구분선 밑에 있는지 본다.
+- **고치는 법**: 상단 바(`#sticky-group`)를 ResizeObserver로 지켜, 판이 열린 동안 `placePicker`를 부른다. 상단 바의 높이를 CSS에 알리는 관찰(helpers.js `watchBar`)과 같은 대상이다. e2e는 달력을 연 채 창 크기 처리 없이 상단 바의 높이만 바꾸고 주간 라벨이 구분선 밑에 있는지 본다.
 
 ### known-issues §84 — 캘린더 목록의 날짜 칸 간격 e2e가 제목 없는 날의 위아래 여백 차이 4px로 실패한다 (2026-11-28)
 

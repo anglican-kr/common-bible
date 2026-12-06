@@ -14,7 +14,7 @@
 // IIFE + window 이름 공간은 helpers.js와 같다(ADR-018). 끝의 export는 ESM 표시다(ADR-019).
 
 (() => {
-  const { barBottom, barShift, LARGE_LAYOUT_QUERY } = window.appHelpers;
+  const { barBottom, barShift, onBarResize, LARGE_LAYOUT_QUERY } = window.appHelpers;
 
   /** 판이 화면을 밀어 낸 길이를 CSS에 알리는 변수. 값은 `dropLength`다. */
   const DROP_HEIGHT_VAR = "--drop-h";
@@ -164,10 +164,17 @@
   /**
    * 판이 숨으면 화면을 제자리에 두고, 판의 높이가 바뀌면 밀려난 화면이 판이 펼쳐질 때와 같은 움직임으로 따라가게 한다(CSS `html.drop-push`의 전환,
    * 사용자 결정 2026-11-28). 판이 줄어 화면이 올라가는 동안 판과 화면 사이는 화면과 같이 움직이는 바탕(`.drop-backing`, 높이는 새 길이)이 덮는다.
+   * 판이 열린 채 상단 바의 크기만 바뀌면(이어 읽기 배너나 구분 탭이 나타날 때, 글자 크기나 상태 표시줄의 높이가 바뀔 때, 글꼴이 늦게 들어올 때) 창
+   * 크기는 그대로라 판의 창 크기 처리가 부르지 않는다. 그때 `replace`로 판의 자리와 밀어 낸 길이를 다시 잡는다(known-issues §83, §98). 판마다 따로
+   * 상단 바를 지켜보던 것을 여기로 모아, 새 판도 이 함수를 부르면 상단 바를 따라간다.
    * @param {HTMLElement} panel
    * @param {() => boolean} isOpen
+   * @param {() => void} replace  판의 자리를 다시 잡는 함수. 판이 열린 동안에만 부른다
    */
-  function track(panel, isOpen) {
+  function track(panel, isOpen, replace) {
+    onBarResize(() => {
+      if (isOpen()) replace();
+    });
     new MutationObserver(() => {
       if (!panel.hidden) return;
       // 밀기는 판들이 함께 쓴다. 이 판이 접히는 사이 다른 판이 열려 화면을 밀었으면(장 고르기 판이 접히는 동안 캘린더로 가 달력을 연 때) 그 밀기를 풀지 않는다

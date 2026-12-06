@@ -42,9 +42,9 @@ import {
 } from "./lectionary.js";
 import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
 
-// barBottom: 상단 바의 아래쪽(화면 위에서 잰 값).
+// barBottom: 상단 바의 아래쪽(화면 위에서 잰 값). onBarResize: 상단 바의 크기가 바뀔 때마다 부른다.
 const {
-  _$, el, clearNode, HEADER_ICON_PATHS, SCROLL_ANCHORING, focusSpotOf, restoreFocusSpot, barBottom, scrollUnderBar, headerIcon,
+  _$, el, clearNode, HEADER_ICON_PATHS, SCROLL_ANCHORING, focusSpotOf, restoreFocusSpot, barBottom, onBarResize, scrollUnderBar, headerIcon,
   isModifiedClick, isSmallLayout, LARGE_LAYOUT_QUERY, SHEET_INERT_SELECTORS, DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger,
 } = window.appHelpers;
 
@@ -1606,13 +1606,6 @@ function ensurePicker() {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   /** 접히는 중이면 멈추는 함수(drop-panel.js `foldUp`). 움직임 중에 다시 열면 부른다. @type {(() => void) | null} */
   let cancelClosing = null;
-  // 판이 열린 채 상단 바의 높이만 바뀌면(이어 읽기 배너나 구분 탭이 나타날 때, 글꼴이 늦게 들어올 때, 받은 설정으로 날짜 줄을 다시 그릴 때) 창 크기는
-  // 그대로라 아래의 창 크기 처리가 부르지 않는다. 판이 열린 동안 상단 바를 지켜 자리와 밀어 낸 길이를 다시 잰다(known-issues §83). 상단 바의 높이를
-  // CSS에 알리는 관찰(helpers.js `publishBarHeight`)과 같은 대상이다. 여는 때 지켜보기 시작하고 닫는 때 멈춘다
-  const stickyGroup = document.getElementById("sticky-group");
-  const barObserver = stickyGroup && typeof ResizeObserver === "function"
-    ? new ResizeObserver(() => { if (overlay.isOpen) placePicker(); })
-    : null;
   const overlay = window.appOverlay.createOverlay({
     panel,
     // 큰 화면의 팝오버만 뒤를 막는다. 작은 화면의 달력은 밀려난 화면을 그대로 쓰게 두어, 막지 않고 Tab을 가두지 않으며 바깥을 눌러도 닫지 않는다
@@ -1630,7 +1623,6 @@ function ensurePicker() {
       panel.setAttribute("aria-modal", String(large.matches));
       mountPickerHead();
       placePicker();
-      if (stickyGroup) barObserver?.observe(stickyGroup, { box: "border-box" });
       // 큰 화면의 팝오버는 뒤를 막으므로 그 뒤의 주석 툴팁도 닫는다. 남겨 두면 Esc가 팝오버보다 가려진 툴팁을 먼저 닫는다(app.js). 제목 단추를
       // 누르는 것은 툴팁 바깥을 누르는 것이기도 하지만, 그 처리(citations.js)는 단추의 처리보다 나중에 돌므로 여기서 닫아 둔다
       if (!large.matches) window.appDropPanel.push(panel);
@@ -1642,7 +1634,6 @@ function ensurePicker() {
     // 포커스가 판 안에 있었으면 판을 연 단추로 돌려준다. 작은 화면의 달력은 뒤를 막지 않으므로, 밀려난 화면에 있던 포커스는 그 자리에 둔다
     // 작은 화면에서 상단 바에 넣어 둔 머리(`mountPickerHead`)는 판의 머리로 돌려놓는다. 그 머리에 있던 포커스도 판을 연 단추로 간다
     onClose: () => {
-      barObserver?.disconnect();
       // 미끄러지던 판은 끝으로 보낸다. 상태와 머리는 이미 넘긴 쪽이다
       settlePickerSlide();
       const active = document.activeElement;
@@ -1674,7 +1665,9 @@ function ensurePicker() {
 
   // 판이 숨으면 화면을 제자리에 둔다. 판을 바꾸거나 달을 옮기거나 목록을 스크롤해 주 수가 다른 달로 넘어가 달력의 높이가 바뀌면, 밀려난 화면은
   // 달력이 펼쳐질 때와 같은 움직임으로 따라간다(drop-panel.js `track`, 사용자 결정 2026-11-28)
-  window.appDropPanel.track(panel, () => overlay.isOpen);
+  // 판이 열린 채 상단 바의 크기만 바뀌면(이어 읽기 배너나 구분 탭이 나타날 때, 글꼴이 늦게 들어올 때, 받은 설정으로 날짜 줄을 다시 그릴 때) 자리와
+  // 밀어 낸 길이를 다시 잡는다(known-issues §83)
+  window.appDropPanel.track(panel, () => overlay.isOpen, placePicker);
   // 작은 화면에서 달력이 열린 채 상단 바를 다시 그리면 머리가 옛 줄과 함께 문서에서 빠진다. 날짜 줄은 그린 뒤 머리를 다시 넣지만
   // (`adoptPickerTrigger`), 받은 설정으로 다시 그린 화면이 실패 화면이면 그 줄이 없다. 상단 바의 내용이 바뀔 때마다 머리의 자리를 다시 정해, 새 줄에 넣거나
   // 판 안으로 돌려놓는다(코드 리뷰 2026-11-29). 이미 제자리면 아무것도 하지 않는다
@@ -2406,8 +2399,6 @@ function startListScroll(list) {
   let frame = 0;
   /** 라벨 그림자를 다음 프레임에 한 번만 잰다. */
   let markFrame = 0;
-  /** @type {ResizeObserver | null} */
-  let barObserver = null;
   /** 마지막 입력: "touch"(손가락), "step"(휠과 키보드), "drag"(마우스로 스크롤 막대 끌기 등)와 그때. @type {string | null} */
   let input = null;
   let inputAt = 0;
@@ -2480,7 +2471,6 @@ function startListScroll(list) {
     clearTimeout(timer);
     cancelAnimationFrame(frame);
     cancelAnimationFrame(markFrame);
-    barObserver?.disconnect();
     if (stopList === stop) stopList = null;
   };
   // 낡은 라우트가 남기면 새 화면의 주소를 덮어쓴다. 다른 화면으로 가는 동안에는 이 목록이 아직 문서에 남아 있을 수 있다.
@@ -2638,12 +2628,8 @@ function startListScroll(list) {
   };
   markNextFrame();
   window.addEventListener("resize", markNextFrame, { passive: true, signal });
-  // 창 크기는 그대로이고 상단 바만 높아지거나 낮아지는 때(데스크톱에서 접히는 윗줄, 이어 읽기 배너, 글자 크기)
-  const sticky = document.getElementById("sticky-group");
-  if (sticky && typeof ResizeObserver === "function") {
-    barObserver = new ResizeObserver(markNextFrame);
-    barObserver.observe(sticky);
-  }
+  // 창 크기는 그대로이고 상단 바만 높아지거나 낮아지는 때(이어 읽기 배너, 글자 크기). 목록을 멈추면(`stop`) 함께 멈춘다
+  onBarResize(markNextFrame, { signal });
   window.addEventListener("scrollend", () => {
     moving = false;
     // 손을 뗀 뒤 멈췄으면 기다리지 않고 맞춘다. 맞추는 스크롤의 스크롤 이벤트가 멈춤 판단을 다시 시작한다
