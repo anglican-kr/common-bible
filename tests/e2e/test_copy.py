@@ -680,6 +680,27 @@ def test_verse_tap_announces_the_verse_the_number_shows(page):
         expect(page.locator("#a11y-announce")).to_have_text(words)
 
 
+_KEY_COPY = """([start, end]) => {
+  const first = (n) => { const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t;
+    while ((t = w.nextNode()) && !/[^\\s\\u2060]/.test(t.textContent)); return t; };
+  const a = first(document.querySelector(start));
+  const r = document.createRange();
+  r.setStart(a, 0);
+  if (end) { const b = first(document.querySelector(end)); r.setEnd(b, 3); }
+  else r.setEnd(a, a.length);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+}"""
+
+
+def _key_copy(page, start, end=None):
+    """`start` 요소의 첫 글자부터 `end` 요소(절)의 세 글자까지 골라 키로 복사한 글. `end`가 없으면 `start`의 글만 고른다.
+    브라우저는 선택이 시작된 요소에 복사 이벤트를 보낸다. 그래서 본문 밖에서 시작한 선택은, 이벤트를 본문에 직접 보내는
+    `_copy_text`가 아니라 이것으로 시험한다."""
+    page.evaluate(_KEY_COPY, [start, end])
+    page.keyboard.press("Control+c")
+    return page.evaluate("async () => await navigator.clipboard.readText()")
+
+
 def test_dual_numbering_note_names_the_esther_additions(page):
     """괄호 번호가 있는 장의 본문 위 안내. 에스델은 괄호가 붙은 절을 추가 본문이라고 밝혀, 절을 누를 때의 안내
     「17절 추가 본문 1」과 같은 낱말을 쓴다(known-issues §49, 사용자 결정 2026-11-07). 괄호 번호가 없는 장에는 안내가 없다."""
@@ -695,10 +716,22 @@ def test_dual_numbering_note_names_the_esther_additions(page):
     expect(page.locator(".dual-numbering-note")).to_have_count(0)
 
 
+def test_copy_from_dual_numbering_note_matches_copy_from_verse_one(page):
+    """괄호 번호 안내는 장 본문(article) 밖, 바로 앞의 문단이다. 안내부터 2절 가운데까지 끌어 고른 복사는 1절부터 고른 것과
+    같다. 안내는 빼고 절 전체와 출처다(사용자 결정 2026-12-07, 종전에는 안내와 잘린 절이 출처 없이 복사되었다). 안내만
+    고르면 브라우저의 기본 복사로 안내 글만 간다."""
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    _open_chapter(page, "dan/3")
+    v1, v2 = "article.chapter-text .verse[data-vref='1']", "article.chapter-text .verse[data-vref='2']"
+    from_verse_1 = _key_copy(page, v1, v2)
+    assert from_verse_1.endswith("\n\n— 다니엘 3:1-2 (공동번역성서)"), from_verse_1
+    assert _key_copy(page, ".dual-numbering-note", v2) == from_verse_1
+    assert _key_copy(page, ".dual-numbering-note") == "※ 괄호 안 번호는 70인역 그리스어 사본의 절 번호입니다."
+
+
 def test_psalm_superscription_above_first_verse(page):
     """시편 표제(데이터 ADR-006 v2.5)는 장 본문(article) 바로 앞의 문단이다. 표제가 없는 편(1편)에는 문단이 없다.
     표제부터 2절 가운데까지 끌어 고른 복사는 1절부터 고른 것과 같다. 표제는 빼고 절 전체와 출처다(사용자 결정 2026-12-07).
-    브라우저는 선택이 시작된 요소에 복사 이벤트를 보내므로, 본문에 직접 보내는 `_copy_text`가 아니라 키로 복사한다.
     표제만 고르면 브라우저의 기본 복사로 표제 글만 간다."""
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     _open_chapter(page, "ps/3")
@@ -707,24 +740,11 @@ def test_psalm_superscription_above_first_verse(page):
     assert page.evaluate(
         "() => document.querySelector('.psalm-superscription').nextElementSibling.matches('article.chapter-text')")
 
-    def copy_from(start, to_vref):
-        page.evaluate("""([start, to]) => {
-          const first = (n) => { const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t;
-            while ((t = w.nextNode()) && !/[^\\s\\u2060]/.test(t.textContent)); return t; };
-          const a = first(document.querySelector(start));
-          const r = document.createRange();
-          r.setStart(a, 0);
-          if (to) { const b = first(document.querySelector(`article.chapter-text .verse[data-vref='${to}']`)); r.setEnd(b, 3); }
-          else r.setEnd(a, a.length);
-          const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-        }""", [start, to_vref])
-        page.keyboard.press("Control+c")
-        return page.evaluate("async () => await navigator.clipboard.readText()")
-
-    from_verse_1 = copy_from("article.chapter-text .verse[data-vref='1a']", "2a")
+    v1, v2 = "article.chapter-text .verse[data-vref='1a']", "article.chapter-text .verse[data-vref='2a']"
+    from_verse_1 = _key_copy(page, v1, v2)
     assert from_verse_1.startswith("야훼여!") and from_verse_1.endswith("\n\n— 시편 3:1-2 (공동번역성서)"), from_verse_1
-    assert copy_from(".psalm-superscription", "2a") == from_verse_1
-    assert copy_from(".psalm-superscription", None) == title
+    assert _key_copy(page, ".psalm-superscription", v2) == from_verse_1
+    assert _key_copy(page, ".psalm-superscription") == title
     _open_chapter(page, "ps/1")
     expect(page.locator(".psalm-superscription")).to_have_count(0)
 

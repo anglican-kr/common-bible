@@ -1624,7 +1624,8 @@ function appendVersesWithAids(article, verses, chapter, opts = {}) {
  * the office rite's psalms put one after each psalm (ADR-059 §3).
  * `alsoFrom` are elements outside `root` where a selection may start: the browser fires `copy` at the element the
  * selection starts in, so a selection starting there would skip the handler on `root`. Their text is not copied —
- * only `root`'s verses and the reference, as when the selection starts at verse 1 (시편 표제, 사용자 결정 2026-12-07).
+ * only `root`'s verses and the reference, as when the selection starts at verse 1 (장 화면의 괄호 번호 안내와 시편 표제,
+ * 사용자 결정 2026-12-07).
  * @param {HTMLElement} root
  * @param {(unit: HTMLElement, runs: Array<{ article: HTMLElement, ranges: import("../types.js").VerseRun[], atStart: boolean, atEnd: boolean, chapterRef: number | null }>) => string} citeOf
  *   the text after 「— 」 for one unit; `runs` = per article in document order — `ranges` the selected verses as runs
@@ -1788,11 +1789,10 @@ function renderChapter(data, book, opts) {
   setTitleWithChapterPicker(book, ch);
   clearNode($app);
 
-  if (data.has_dual_numbering) {
-    $app.appendChild(
-      el("p", { className: "dual-numbering-note" }, dualNumberingNote(book.id))
-    );
-  }
+  const dualNote = data.has_dual_numbering
+    ? el("p", { className: "dual-numbering-note" }, dualNumberingNote(book.id))
+    : null;
+  if (dualNote) $app.appendChild(dualNote);
 
   // 시편 표제(데이터 ADR-006 v2.5)는 1절 위, 장 본문(article) 밖에 둔다. 절이 아니므로 절 고르기, 복사한 글과 출처,
   // 읽은 위치에서 빠진다. 전례독서, 북마크 읽기, 인용 시트는 이 함수를 지나지 않으므로 표제가 없다(구현하며 정함 2026-12-07).
@@ -2038,8 +2038,8 @@ function renderChapter(data, book, opts) {
   // 송가는 송가 이름과 절이다(「이사야 셋째 송가 1-3」, ADR-047 §2) — 전례독서 화면의 송가 출처와 같다.
   bindCopyAttribution(article, (_unit, runs) =>
     `${verseRefLabel(book, runs[0].chapterRef ?? ch, formatVerseRanges(runs[0].ranges), book.name_ko)} ${citationSource(book.division === "liturgical")}`,
-    // 표제부터 끌어 고른 복사도 1절부터 고른 것과 같다 — 표제는 빼고 절과 출처(사용자 결정 2026-12-07)
-    { alsoFrom: superscription ? [superscription] : [] });
+    // 괄호 번호 안내나 표제부터 끌어 고른 복사도 1절부터 고른 것과 같다 — 안내와 표제는 빼고 절과 출처(사용자 결정 2026-12-07)
+    { alsoFrom: [dualNote, superscription].filter((n) => n !== null) });
 
   $app.appendChild(article);
   $app.appendChild(buildChapterNav(book, ch));
