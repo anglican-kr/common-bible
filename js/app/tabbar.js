@@ -550,7 +550,7 @@ function applyViewportShift() {
   _bottomShift = bottom;
   const root = document.documentElement;
   const on = shift !== 0 || bottom !== 0;
-  // Both are set while either is: the rules under html.vv-shifted read both, and helpers.js `barShift` reads --vv-shift.
+  // Both are set while either is: the rules under html.vv-shifted read both, and bars.js `barShift` reads --vv-shift.
   if (on) {
     root.style.setProperty("--vv-shift", `${shift}px`);
     root.style.setProperty("--vv-bottom-shift", `${bottom}px`);

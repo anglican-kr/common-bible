@@ -556,7 +556,7 @@ function measure(t) {
   t.last = now;
   // 화면이 가려진 동안(다른 탭, 앱 전환)은 시간을 더하지 않는다(ADR-069 §1). 지난 시각만 옮겨 다시 보일 때 그 사이를 더하지 않는다
   if (document.visibilityState !== "visible") return;
-  const viewTop = window.appHelpers?.barBottom() ?? 0;
+  const viewTop = window.appBars?.barBottom() ?? 0;
   const viewBottom = visibleBottom(window.innerHeight, bottomBarTops());
   const boxes = t.items.map((el) => {
     const box = el.getBoundingClientRect();

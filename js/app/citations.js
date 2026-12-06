@@ -69,7 +69,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       .join(";");
   }
 
-  const { el, clearNode, hangingQuoteClass, wrapQuoteRuns, headerIcon, HEADER_ICON_PATHS, barBottom, onBarResize, isSmallLayout } = window.appHelpers;
+  const { el, clearNode, hangingQuoteClass, wrapQuoteRuns, headerIcon, HEADER_ICON_PATHS, isSmallLayout } = window.appHelpers;
+  const { barBottom, onBarResize } = window.appBars;
   const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 
   /**
@@ -420,7 +421,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   let _tooltipReposListener = null;
   /** @type {ResizeObserver | null} */
   let _tooltipSizeObserver = null;
-  /** Stops following the top bar's size (helpers.js `onBarResize`). @type {(() => void) | null} */
+  /** Stops following the top bar's size (bars.js `onBarResize`). @type {(() => void) | null} */
   let _stopFollowingBar = null;
   // Truncate anchor label in tooltip if it exceeds this many characters.
   const TOOLTIP_ANCHOR_MAX = 18;
@@ -473,7 +474,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const dropBottom = drop
       ? Math.max(drop.getBoundingClientRect().bottom, document.getElementById("lect-tabs-slot")?.getBoundingClientRect().bottom ?? 0)
       : 0;
-    const minTop = Math.max(0, barBottom(), dropBottom) + GAP;   // helpers.js — measured on every call
+    const minTop = Math.max(0, barBottom(), dropBottom) + GAP;   // bars.js — measured on every call
     let top = aRect.top - ttRect.height - GAP;
     let placedAbove = true;
     if (top < minTop) {
@@ -541,7 +542,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     window.addEventListener("scroll", reposition, true);
     window.addEventListener("resize", reposition);
     // Follow two sizes too, which change with no scroll or resize event:
-    //  - the top bar (#sticky-group, through helpers.js `onBarResize`): the resume
+    //  - the top bar (#sticky-group, through bars.js `onBarResize`): the resume
     //    banner or the division tabs appear, and iOS can change the status-bar
     //    inset, which is the bar's padding-top (the one observer there watches the
     //    border box, which counts it). That moves the anchor (the bar is in flow)

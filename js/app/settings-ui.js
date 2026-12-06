@@ -23,7 +23,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").StartPage} StartPage */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
 
-  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, barShift } = window.appHelpers;
+  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost } = window.appHelpers;
+  const { barShift } = window.appBars;
   const { createOverlay } = window.appOverlay;
   const {
     FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES,

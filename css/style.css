@@ -339,7 +339,7 @@ html.vv-shifted .cal-week { top: calc(var(--top-bar-h, 0px) + var(--vv-shift)); 
 html.vv-shifted #tab-dock,
 html.vv-shifted #verse-select-bar,
 html.vv-shifted #bm-select-bar { translate: 0 var(--vv-bottom-shift); }
-/* 상단 바 아래에 두는 판은 자리를 잡을 때 그 길이를 빼고(drop-panel.js `place`, settings-ui.js, helpers.js `barShift`) 여기서
+/* 상단 바 아래에 두는 판은 자리를 잡을 때 그 길이를 빼고(drop-panel.js `place`, settings-ui.js, bars.js `barShift`) 여기서
    상단 바와 같이 옮긴다. 그래야 스크롤해 길이가 바뀌어도 상단 바에 붙어 있다 */
 html.vv-shifted .drop-panel,
 html.vv-shifted .drop-backing,
@@ -1428,7 +1428,7 @@ a.cal-cell:focus-visible { background: var(--bg-card); }
 }
 
 /* 목록 보기(ADR-038 §2). 위쪽 줄을 더해도 보던 줄은 브라우저의 스크롤 고정이 지킨다(Safari 27 전에는 코드가 고친다). 상단 바에 가려진 줄이
-   기준이 되면 늦게 온 글꼴로 그 줄의 높이가 바뀔 때 보던 줄이 밀리므로, 상단 바의 잰 높이(--top-bar-h, helpers.js watchBar)를 알린다.
+   기준이 되면 늦게 온 글꼴로 그 줄의 높이가 바뀔 때 보던 줄이 밀리므로, 상단 바의 잰 높이(--top-bar-h, bars.js watchBar)를 알린다.
    8px은 맨 위 줄로 치지 않는 앞줄의 자투리다(calendar.js ROW_PEEK_PX). */
 html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week-h) + 8px); }
 /* 상단 바는 늘 화면 맨 위에 있어 보이게 스크롤할 일이 없다. 그런데 위 여백이 상단 바를 덮어, 키보드로 상단 바의 단추에 포커스가 가면 브라우저가

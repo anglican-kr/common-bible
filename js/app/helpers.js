@@ -511,13 +511,6 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   const SCROLL_ANCHORING = typeof CSS !== "undefined" && typeof CSS.supports === "function"
     && CSS.supports("overflow-anchor", "auto");
 
-  // ── The top bar (#sticky-group) ──
-  // Its height is never a number in the code: it grows with the font-size setting (rem), with the status-bar
-  // inset (its padding-top, env(safe-area-inset-top) — about 62px when an iPhone Home Screen app draws under
-  // the status bar) and with the resume banner and division tabs it holds. JS measures it with barBottom; CSS reads `--top-bar-h`,
-  // which watchBar keeps up to date. The bar is pinned at `top: 0` and sits at the very top of the
-  // document, so its height and its bottom edge on screen are the same number.
-
   // ── Small or large layout (ADR-050 §2) ──
   // The large layout (top bar, side panels) shows when the app's own area is at least 700px wide AND 600px tall;
   // every other size is the small layout (bottom tab bar, bottom sheets). Neither the kind of device nor the mouse is
@@ -582,103 +575,6 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       type: "button", className: "title-view-btn cal-picker-trigger", "aria-haspopup": "dialog", "aria-expanded": "false",
       "aria-label": label, "data-focus-key": DATE_PICKER_FOCUS_KEY,
     }, headerIcon(HEADER_ICON_PATHS.viewMonth)));
-  }
-
-  /**
-   * The bottom edge of the top bar, in px from the top of the viewport — what lies above it is covered.
-   * Measured on every call, so it is right at that moment.
-   * @returns {number}
-   */
-  function barBottom() {
-    return document.getElementById("sticky-group")?.getBoundingClientRect().bottom ?? 0;
-  }
-
-  /**
-   * How far (px) tabbar.js has moved the top bar down (`--vv-shift`) to keep it on screen while iOS has slid the visible page
-   * inside the layout viewport (known-issues §88); 0 otherwise. `barBottom()` includes it. A panel placed under the top bar
-   * subtracts it from its `top` and moves by `--vv-shift` in CSS like the bars, so it follows the bar when the shift changes on
-   * the next scroll frame without being placed again.
-   * @returns {number}
-   */
-  function barShift() {
-    return parseFloat(document.documentElement.style.getPropertyValue("--vv-shift")) || 0;
-  }
-
-  /**
-   * Scroll the page so the top of `target` sits right under the top bar — the calendar list's row of the address
-   * (calendar.js), the verse a resumed chapter goes back to (views.js renderChapter). Placed again on the next
-   * frame, once the layout of the new view has settled — unless the reader has started to scroll by then (wheel,
-   * touch, pointer, key): placing again would take their scroll back.
-   * `below` may be a function, read again at each placement: what it measures can change before the next frame. The calendar
-   * list passes the length the dropped calendar has pushed it by (calendar.js scrollToRow), which grows when the calendar turns
-   * to a month with more weeks; reusing the length of the first placement scrolled the row under the calendar by the difference
-   * whenever the next frame came after the push had moved (known-issues §90).
-   * @param {Element} target
-   * @param {number | (() => number)} [below]  px to leave between the bar and the target — the calendar list's pinned week head
-   */
-  function scrollUnderBar(target, below = 0) {
-    const place = () => {
-      if (!target.isConnected) return;
-      const gap = typeof below === "function" ? below() : below;
-      window.scrollTo({ top: window.scrollY + target.getBoundingClientRect().top - barBottom() - gap, behavior: "instant" });
-    };
-    place();
-    const waiting = new AbortController();
-    let moved = false;
-    for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
-      window.addEventListener(type, () => { moved = true; }, { passive: true, signal: waiting.signal });
-    }
-    requestAnimationFrame(() => {
-      waiting.abort();
-      if (!moved) place();
-    });
-  }
-
-  /** What runs when the top bar changes size (`onBarResize`). @type {Set<() => void>} */
-  const barResizeCallbacks = new Set();
-
-  /**
-   * The app's one ResizeObserver on the top bar; app.js starts it once at boot. On every change of the bar's size it
-   * mirrors the height into `--top-bar-h` on the root element, for CSS rules that must leave the bar out (the calendar
-   * list's scroll-padding-top) — CSS cannot read another element's size — and then runs what `onBarResize` was given.
-   * The first value is written before the first paint; the border box counts the status-bar padding.
-   */
-  function watchBar() {
-    const bar = document.getElementById("sticky-group");
-    if (!bar || typeof ResizeObserver !== "function") return;
-    new ResizeObserver(() => {
-      document.documentElement.style.setProperty("--top-bar-h", `${bar.getBoundingClientRect().height}px`);
-      for (const fn of [...barResizeCallbacks]) {
-        // One stopped by an earlier follower in this same round is not run (as a disconnected observer would not be)
-        if (!barResizeCallbacks.has(fn)) continue;
-        // One failing follower must not keep the others off the bar. Rethrown on its own so it is still reported.
-        try { fn(); } catch (err) { queueMicrotask(() => { throw err; }); }
-      }
-    }).observe(bar, { box: "border-box" });
-  }
-
-  /**
-   * Run `fn` each time the top bar changes size with the window left as it is: the resume banner or the division tabs
-   * appear, the font size or the status-bar height changes, a late web font rewraps the title. What is placed against the
-   * bar's bottom (`barBottom`) and stays on screen across such a change follows the bar through this instead of observing
-   * it itself — the drop panels (drop-panel.js `track`), the calendar list's pinned week label, the note tooltip. When
-   * each kept its own observer, a new one could forget it and drift off the bar (known-issues §83, §98).
-   * Not run on subscribing: the caller places itself then. Returns the function that stops it; aborting `signal` does too.
-   * @param {() => void} fn
-   * @param {{ signal?: AbortSignal }} [opts]
-   * @returns {() => void}
-   */
-  function onBarResize(fn, { signal } = {}) {
-    if (signal?.aborted) return () => {};
-    // A wrapper of its own, so the same function given twice is two subscriptions and each stop ends only its own
-    const entry = () => fn();
-    barResizeCallbacks.add(entry);
-    const stop = () => {
-      barResizeCallbacks.delete(entry);
-      signal?.removeEventListener("abort", stop);
-    };
-    signal?.addEventListener("abort", stop, { once: true });
-    return stop;
   }
 
   /**
@@ -768,7 +664,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     // this: the scroll clamp only moves an in-flow control toward the viewport.) Out of view above means
     // covered by the top bar; a control in the bar itself (the division tabs, the date steps) is in view.
     const r = target.getBoundingClientRect();
-    const underBar = r.bottom <= barBottom() && !document.getElementById("sticky-group")?.contains(target);
+    const underBar = r.bottom <= window.appBars.barBottom() && !document.getElementById("sticky-group")?.contains(target);
     if (underBar || r.top > window.innerHeight) target.scrollIntoView({ block: "center", behavior: "instant" });
     return target;
   }
@@ -1093,8 +989,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
 
   return {
     _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
-    HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING, barBottom, barShift, scrollUnderBar,
-    watchBar, onBarResize, isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
+    HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
+    isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS,
     DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, versionLabel, isDevHost, releaseUrl,
   };
