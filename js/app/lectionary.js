@@ -3258,7 +3258,7 @@ async function renderLectionaryView(parsed) {
   if (!resolved) return pickAnotherDate("이 날짜는 교회력에 없습니다");
   // 오늘의 주소에는 날짜가 없다. 탭도 그 주소에 붙여, 다음 날 다시 열면 그날의 같은 탭이다
   const base = parsed.date ? `/lectionary/${date}` : "/lectionary";
-  if (office === "compline") return renderCompline(resolved, base, parsed.complinePicks ?? {}, /** @type {Promise<boolean>} */ (riteReady), isStale);
+  if (office === "compline") return renderCompline(resolved, base, parsed.ritePicks ?? {}, /** @type {Promise<boolean>} */ (riteReady), isStale);
   if (office && body) {
     const loaded = await officeReady;
     const riteLoaded = riteReady ? await riteReady : false;
