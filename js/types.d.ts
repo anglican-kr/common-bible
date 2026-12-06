@@ -671,6 +671,9 @@ export interface BibleChapter {
   // 성무일과 송가(`cant`)만 — 끝에 영광송을 붙이지 않는 송가(창조송가 · 참회송가 · 찬양송가)가
   // `false` 다. 키가 없으면 붙인다(ADR-038 §3 — 영광송은 독서 뷰가 편 끝에 1회).
   gloria?: boolean;
+  // 시편(`ps`)만 — 표제(「아들 압살롬에게 쫓길 때에 읊은 다윗의 노래」). 절이 아니다. 표제가 없는 편에는 키가 없다
+  // (데이터 ADR-006 v2.5).
+  superscription?: string;
   has_dual_numbering?: boolean;
   has_lxx_only?: boolean;
   verses: BibleVerse[];

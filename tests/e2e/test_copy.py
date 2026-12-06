@@ -695,6 +695,23 @@ def test_dual_numbering_note_names_the_esther_additions(page):
     expect(page.locator(".dual-numbering-note")).to_have_count(0)
 
 
+def test_psalm_superscription_above_first_verse(page):
+    """시편 표제(데이터 ADR-006 v2.5)는 장 본문(article) 바로 앞의 문단이다. 절이 아니라 번호가 없고, 1절을 골라
+    복사해도 표제는 복사되지 않는다. 표제가 없는 편(1편)에는 문단이 없다."""
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    _open_chapter(page, "ps/3")
+    expect(page.locator(".psalm-superscription")).to_have_text("아들 압살롬에게 쫓길 때에 읊은 다윗의 노래")
+    assert page.evaluate(
+        "() => document.querySelector('.psalm-superscription').nextElementSibling.matches('article.chapter-text')")
+    page.evaluate("() => enterVerseSelectMode('ps', 3)")
+    page.wait_for_selector("#verse-select-bar:not([hidden])")
+    page.click("article.chapter-text .verse[data-vref='1a']")
+    text = _copy_selection(page)
+    assert text.startswith("야훼여!") and "압살롬" not in text, text
+    _open_chapter(page, "ps/1")
+    expect(page.locator(".psalm-superscription")).to_have_count(0)
+
+
 def test_verse_select_half_verses_cite_printed_letters(page):
     """재현 표(2026-10-21)의 네 장과 나훔 1. 범위 끝이 반쪽 절이면 그 반쪽 절에서 멈추고, 출처는 「ㄱ · ㄴ」으로 적는다.
     막대와 출처의 구간은 쉼표와 한 칸으로 나눈다(사용자 결정 2026-11-07 — 종전 출처는 「이사야 7:7,8ㄱ」)."""

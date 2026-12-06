@@ -1788,6 +1788,12 @@ function renderChapter(data, book, opts) {
     );
   }
 
+  // 시편 표제(데이터 ADR-006 v2.5)는 1절 위, 장 본문(article) 밖에 둔다. 절이 아니므로 절 고르기, 복사한 글과 출처,
+  // 읽은 위치에서 빠진다. 전례독서, 북마크 읽기, 인용 시트는 이 함수를 지나지 않으므로 표제가 없다(구현하며 정함 2026-12-07).
+  if (data.superscription) {
+    $app.appendChild(el("p", { className: "psalm-superscription", lang: "ko" }, data.superscription));
+  }
+
   const article = el("article", { className: "chapter-text", lang: "ko" });
   // 이 번역에 없는 절 번호 — 복사 출처가 그 자리에서 구간을 끊지 않게(사용자 결정 2026-10-14, bindCopyAttribution)
   const absent = absentVerseNumbers(data.verses);
