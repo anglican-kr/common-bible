@@ -175,10 +175,10 @@ DATA_CACHE와 AUDIO_CACHE의 이름은 더 이상 올리지 않는다(`"data"`, 
 
 ## 남은 일
 
-- **머지로 시작하는 배포에서 아직 실행해 보지 못한 것**(ADR-072). 전환은 2026-12-06에 마쳤다(원장 `docs/changes/2026-12-06-deploy-from-merge.md`, `docs/changes/2026-12-06-deploy-first-run.md`). 빌드를 바꾸는 머지의 dev 배포, 문서만 바꾼 머지가 배포하지 않는 것, dev 되돌리기 두 번은 확인했다. 다음은 처음 실행될 때 본다.
+- **머지로 시작하는 배포에서 아직 실행해 보지 못한 것**(ADR-072). 전환은 2026-12-06에 마쳤다(원장 `docs/changes/2026-12-06-deploy-from-merge.md`, `docs/changes/2026-12-06-deploy-first-run.md`). 빌드를 바꾸는 머지의 dev 배포, 문서만 바꾼 머지가 배포하지 않는 것, dev 되돌리기 두 번은 확인했다. 데이터 운영 배포(`deploy-data-prod.yml`)도 2026-12-07에 처음 실행해 확인했다(원장 `docs/changes/2026-12-07-data-prod-first-run.md`). 다음은 처음 실행될 때 본다.
   - 워크플로가 태그와 pre-release를 만드는 것. 첫 dev 배포는 2.3.13의 정식 태그가 이미 있어 만들지 않았다. 다음 버전의 릴리스 PR을 머지할 때 처음 만든다.
   - 운영 배포 한 번: main을 앞당긴 뒤 환경 `prod`의 승인 요청, 승인 뒤의 배포와 검증, 정식 태그와 Release. 지금 운영의 빌드는 전환 전에 올린 것이라 `build_commit`이 없고, 새 수신 스크립트는 `build_commit`이 있는 빌드만 운영에 배포한다. 그래서 다음 운영 배포는 전환 뒤에 dev에 올린 빌드로 한다.
-  - 데이터 운영 배포(`deploy-data-prod.yml`)와 운영 되돌리기(`rollback.yml`의 `app-prod`, `data-prod`), 데이터 저장소의 dev 데이터 되돌리기(`rollback-dev.yml`).
+  - 운영 되돌리기(`rollback.yml`의 `app-prod`, `data-prod`)와 데이터 저장소의 dev 데이터 되돌리기(`rollback-dev.yml`).
   - 동시 실행 묶음 안에서 승인을 기다리는 잡의 동작과, 다시 실행(Re-run)할 때의 아티팩트.
   - 클라우드 세션에서 릴리스 한 번을 처음부터 끝까지 하는 것. 클라우드 세션이 PR 머지, main 앞당기기, 실행 단추 워크플로의 실행을 할 수 있고 환경의 승인은 누를 수 없는 것은 시험용 저장소에서 확인했다(2026-12-07, ADR-072 §4).
 - **배포 CI에서 나중에 고칠 것**(머지로 시작하는 배포, ADR-072).
