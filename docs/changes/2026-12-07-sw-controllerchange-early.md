@@ -1,4 +1,5 @@
 ---
+pr: 856
 date: 2026-12-07
 branch: fix/sw-controllerchange-early
 title: "fix: 첫 화면을 받는 중인 탭도 업데이트 때 다시 불러오기"
