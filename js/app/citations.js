@@ -69,7 +69,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       .join(";");
   }
 
-  const { el, clearNode, hangingQuoteClass, wrapQuoteRuns, headerIcon, HEADER_ICON_PATHS, barBottom, isSmallLayout } = window.appHelpers;
+  const { el, clearNode, hangingQuoteClass, wrapQuoteRuns, headerIcon, HEADER_ICON_PATHS, barBottom, onBarResize, isSmallLayout } = window.appHelpers;
   const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 
   /**
@@ -420,6 +420,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   let _tooltipReposListener = null;
   /** @type {ResizeObserver | null} */
   let _tooltipSizeObserver = null;
+  /** Stops following the top bar's size (helpers.js `onBarResize`). @type {(() => void) | null} */
+  let _stopFollowingBar = null;
   // Truncate anchor label in tooltip if it exceeds this many characters.
   const TOOLTIP_ANCHOR_MAX = 18;
 
@@ -539,21 +541,20 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     window.addEventListener("scroll", reposition, true);
     window.addEventListener("resize", reposition);
     // Follow two sizes too, which change with no scroll or resize event:
-    //  - the sticky header (#sticky-group): the desktop header re-expands over a
-    //    transition once a scroll has reached the top, and iOS can change the
-    //    status-bar inset, which is the header's padding-top. That moves the
-    //    anchor (the header is in flow) and the edge the tooltip stays below. The
-    //    border box counts that padding; the default content box would miss it.
+    //  - the top bar (#sticky-group, through helpers.js `onBarResize`): the resume
+    //    banner or the division tabs appear, and iOS can change the status-bar
+    //    inset, which is the bar's padding-top (the one observer there watches the
+    //    border box, which counts it). That moves the anchor (the bar is in flow)
+    //    and the edge the tooltip stays below.
     //  - the tooltip itself: a web font that arrives after it opened can rewrap
     //    its text, and a taller or shorter tooltip placed above the anchor would
     //    cover the anchor or drift away from it.
     // Repositioning moves the tooltip without resizing it — its left edge is
     // clamped so its width fits — so this cannot loop.
+    _stopFollowingBar = onBarResize(reposition);
     if (typeof ResizeObserver !== "undefined") {
       _tooltipSizeObserver = new ResizeObserver(reposition);
       _tooltipSizeObserver.observe(tt, { box: "border-box" });
-      const bar = document.getElementById("sticky-group");
-      if (bar) _tooltipSizeObserver.observe(bar, { box: "border-box" });
     }
   }
 
@@ -567,6 +568,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       _tooltipSizeObserver.disconnect();
       _tooltipSizeObserver = null;
     }
+    _stopFollowingBar?.();
+    _stopFollowingBar = null;
   }
 
   // Hide the tooltip and stop following its anchor, leaving focus where it is. Also the route change's close

@@ -11,7 +11,7 @@
 // DOMContentLoaded bootstrap that kicks off route() and the deferred
 // init chain. Everything else lives in js/app/*.js or js/sync/*.js.
 
-const { _$, el, publishBarHeight, releaseUrl, versionLabel } = window.appHelpers;
+const { _$, el, watchBar, releaseUrl, versionLabel } = window.appHelpers;
 const {
   loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes, loadAutoUpdate,
 } = window.appStorage;
@@ -530,8 +530,9 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 
   // The top bar's height in CSS (`--top-bar-h`) before the first view paints — the calendar list leaves the bar
-  // out of its scroll anchoring with it, and a list opened first gets its web fonts late (helpers.js).
-  publishBarHeight();
+  // out of its scroll anchoring with it, and a list opened first gets its web fonts late (helpers.js). The same
+  // observer tells what follows the bar (`onBarResize`) when its size changes.
+  watchBar();
 
   // 1. Prioritize UI rendering — once the stored bookmarks' pre-#205 verse ranges are in today's form, so the first
   //    view already reads them (coding-pitfalls §38). Only a start with something to move waits (for the book list).

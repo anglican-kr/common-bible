@@ -22,7 +22,8 @@
 //   - headerIcon · HEADER_ICON_PATHS (page-title icon SVG — one spec and one path per glyph for every header control)
 //   - isModifiedClick (modifier / non-primary clicks the page leaves to the browser)
 //   - focusSpotOf · restoreFocusSpot (the router puts focus back on the pressed control after a redraw)
-//   - barBottom · publishBarHeight (the top bar's measured bottom for JS, its height as `--top-bar-h` for CSS)
+//   - barBottom · watchBar · onBarResize (the top bar's measured bottom for JS, its height as `--top-bar-h` for CSS,
+//     the one observer of its size and what follows it)
 //   - barShift (how far the top bar is moved down while iOS has slid the visible page, known-issues §88)
 //   - isFormerNorthChurch · parishGroups (the 소속교회 list from the parish table, ADR-041 §6)
 //   - LARGE_LAYOUT_QUERY (the layout condition is written once in JS and only as two queries in CSS, ADR-050 §2)
@@ -1227,7 +1228,7 @@ test("restoreFocusSpot: 다시 그리는 사이 독자가 포커스를 다른 �
   assert.equal(h.dom.getActive(), byKey["set:2"]);
 });
 
-// ── barBottom · publishBarHeight ────────────────────────────────────────────
+// ── barBottom · watchBar · onBarResize ──────────────────────────────────────
 
 /** 상단 바 묶음(#sticky-group) — 높이는 상태 표시줄 여백을 담은 값(62 + 60). */
 function withBar(h, height = 122.5) {
@@ -1263,9 +1264,8 @@ test("barShift: 어긋나지 않았으면(--vv-shift 없음) 0", () => {
   assert.equal(h.helpers.barShift(), 0);
 });
 
-test("publishBarHeight: 상단 바의 높이를 :root 의 --top-bar-h 에 넣고 높이가 바뀔 때마다 고친다 — 테두리 상자를 지켜봐 상태 표시줄 여백도 센다", () => {
-  const h = loadHelpers();
-  const bar = withBar(h);
+/** 상단 바를 지켜보는 관찰을 기록하는 ResizeObserver 대역. `fire()`는 브라우저가 크기를 알리는 때다. */
+function fakeBarObserver(h) {
   /** @type {Array<{ cb: Function, target: any, opts: any }>} */
   const observers = [];
   h.ctx.ResizeObserver = class {
@@ -1274,24 +1274,115 @@ test("publishBarHeight: 상단 바의 높이를 :root 의 --top-bar-h 에 넣고
   };
   const props = /** @type {Record<string, string>} */ ({});
   h.dom.document.documentElement.style = { setProperty(k, v) { props[k] = v; } };
-  h.helpers.publishBarHeight();
-  assert.equal(observers.length, 1);
-  assert.equal(observers[0].target, bar);
-  assert.deepEqual({ ...observers[0].opts }, { box: "border-box" });
-  observers[0].cb([]);   // 브라우저가 첫 크기를 알린다(첫 화면을 그리기 전)
-  assert.equal(props["--top-bar-h"], "122.5px");
+  return { observers, props, fire: () => observers[0].cb([]) };
+}
+
+test("watchBar: 상단 바의 높이를 :root 의 --top-bar-h 에 넣고 높이가 바뀔 때마다 고친다 — 테두리 상자를 지켜봐 상태 표시줄 여백도 센다", () => {
+  const h = loadHelpers();
+  const bar = withBar(h);
+  const o = fakeBarObserver(h);
+  h.helpers.watchBar();
+  assert.equal(o.observers.length, 1);
+  assert.equal(o.observers[0].target, bar);
+  assert.deepEqual({ ...o.observers[0].opts }, { box: "border-box" });
+  o.fire();   // 브라우저가 첫 크기를 알린다(첫 화면을 그리기 전)
+  assert.equal(o.props["--top-bar-h"], "122.5px");
   bar._height = 60;
-  observers[0].cb([]);
-  assert.equal(props["--top-bar-h"], "60px");
+  o.fire();
+  assert.equal(o.props["--top-bar-h"], "60px");
 });
 
-test("publishBarHeight: 상단 바나 ResizeObserver 가 없으면 아무것도 하지 않는다", () => {
+test("watchBar: 상단 바나 ResizeObserver 가 없으면 아무것도 하지 않는다", () => {
   const h = loadHelpers();
-  h.helpers.publishBarHeight();   // ResizeObserver 없음 — 던지지 않는다
+  h.helpers.watchBar();   // ResizeObserver 없음 — 던지지 않는다
   let made = 0;
   h.ctx.ResizeObserver = class { constructor() { made++; } observe() {} };
-  h.helpers.publishBarHeight();   // 상단 바 없음
+  h.helpers.watchBar();   // 상단 바 없음
   assert.equal(made, 0);
+});
+
+test("onBarResize: 상단 바의 크기가 바뀔 때마다 받은 함수를 받은 차례로 부른다 — --top-bar-h 를 고친 뒤라 CSS도 새 높이다. 구독할 때는 부르지 않는다", () => {
+  const h = loadHelpers();
+  const bar = withBar(h);
+  const o = fakeBarObserver(h);
+  h.helpers.watchBar();
+  /** @type {string[]} */
+  const calls = [];
+  h.helpers.onBarResize(() => calls.push(`a ${o.props["--top-bar-h"]}`));
+  h.helpers.onBarResize(() => calls.push("b"));
+  assert.deepEqual(calls, []);
+  bar._height = 80;
+  o.fire();
+  assert.deepEqual(calls, ["a 80px", "b"]);
+  // 관찰을 시작하기 전에 구독한 것도 받는다(앱이 시작할 때 첫 화면보다 먼저 시작하지만, 차례에 기대지 않는다)
+  const h2 = loadHelpers();
+  withBar(h2);
+  const o2 = fakeBarObserver(h2);
+  let early = 0;
+  h2.helpers.onBarResize(() => { early++; });
+  h2.helpers.watchBar();
+  o2.fire();
+  assert.equal(early, 1);
+});
+
+test("onBarResize: 돌려준 함수나 signal 의 중단으로 멈춘다. 같은 함수를 두 번 받으면 따로 멈춘다. 이미 중단된 signal 이면 받지 않는다", () => {
+  const h = loadHelpers();
+  withBar(h);
+  const o = fakeBarObserver(h);
+  h.helpers.watchBar();
+  let n = 0;
+  const fn = () => { n++; };
+  const stopFirst = h.helpers.onBarResize(fn);
+  h.helpers.onBarResize(fn);
+  o.fire();
+  assert.equal(n, 2);
+  stopFirst();
+  o.fire();
+  assert.equal(n, 3);   // 둘째 구독은 남는다
+
+  let m = 0;
+  const listening = new AbortController();
+  h.helpers.onBarResize(() => { m++; }, { signal: listening.signal });
+  o.fire();
+  listening.abort();
+  o.fire();
+  assert.equal(m, 1);
+
+  let late = 0;
+  h.helpers.onBarResize(() => { late++; }, { signal: listening.signal });
+  o.fire();
+  assert.equal(late, 0);
+});
+
+test("onBarResize: 같은 알림 안에서 앞의 함수가 멈춘 구독은 그 알림에서도 부르지 않는다 — 판이 툴팁을 닫으면 툴팁은 따라가지 않는다", () => {
+  const h = loadHelpers();
+  withBar(h);
+  const o = fakeBarObserver(h);
+  h.helpers.watchBar();
+  let tooltip = 0;
+  /** @type {() => void} */
+  let stopTooltip = () => {};
+  h.helpers.onBarResize(() => { stopTooltip(); });
+  stopTooltip = h.helpers.onBarResize(() => { tooltip++; });
+  o.fire();
+  assert.equal(tooltip, 0);
+});
+
+test("onBarResize: 한 함수가 던져도 나머지는 불리고, 던진 오류는 따로 다시 던져 알린다", () => {
+  const h = loadHelpers();
+  withBar(h);
+  const o = fakeBarObserver(h);
+  /** @type {Function[]} */
+  const queued = [];
+  h.ctx.queueMicrotask = (cb) => { queued.push(cb); };
+  h.helpers.watchBar();
+  let after = 0;
+  h.helpers.onBarResize(() => { throw new Error("판이 없다"); });
+  h.helpers.onBarResize(() => { after++; });
+  o.fire();
+  assert.equal(after, 1);
+  assert.equal(queued.length, 1);
+  assert.throws(() => queued[0](), /판이 없다/);
 });
 
 /** 화면 맨 위에 고정된 상단 바(sticky) — 스크롤해도 화면 위치가 그대로다. */

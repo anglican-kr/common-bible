@@ -515,7 +515,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   // Its height is never a number in the code: it grows with the font-size setting (rem), with the status-bar
   // inset (its padding-top, env(safe-area-inset-top) — about 62px when an iPhone Home Screen app draws under
   // the status bar) and with the resume banner and division tabs it holds. JS measures it with barBottom; CSS reads `--top-bar-h`,
-  // which publishBarHeight keeps up to date. The bar is pinned at `top: 0` and sits at the very top of the
+  // which watchBar keeps up to date. The bar is pinned at `top: 0` and sits at the very top of the
   // document, so its height and its bottom edge on screen are the same number.
 
   // ── Small or large layout (ADR-050 §2) ──
@@ -634,18 +634,51 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     });
   }
 
+  /** What runs when the top bar changes size (`onBarResize`). @type {Set<() => void>} */
+  const barResizeCallbacks = new Set();
+
   /**
-   * Mirror the top bar's height into `--top-bar-h` on the root element, for CSS rules that must leave the bar
-   * out (the calendar list's scroll-padding-top). CSS cannot read another element's size. A ResizeObserver
-   * writes the first value before the first paint and a new one whenever the height changes; the border box
-   * counts the status-bar padding. app.js starts it once at boot.
+   * The app's one ResizeObserver on the top bar; app.js starts it once at boot. On every change of the bar's size it
+   * mirrors the height into `--top-bar-h` on the root element, for CSS rules that must leave the bar out (the calendar
+   * list's scroll-padding-top) — CSS cannot read another element's size — and then runs what `onBarResize` was given.
+   * The first value is written before the first paint; the border box counts the status-bar padding.
    */
-  function publishBarHeight() {
+  function watchBar() {
     const bar = document.getElementById("sticky-group");
     if (!bar || typeof ResizeObserver !== "function") return;
     new ResizeObserver(() => {
       document.documentElement.style.setProperty("--top-bar-h", `${bar.getBoundingClientRect().height}px`);
+      for (const fn of [...barResizeCallbacks]) {
+        // One stopped by an earlier follower in this same round is not run (as a disconnected observer would not be)
+        if (!barResizeCallbacks.has(fn)) continue;
+        // One failing follower must not keep the others off the bar. Rethrown on its own so it is still reported.
+        try { fn(); } catch (err) { queueMicrotask(() => { throw err; }); }
+      }
     }).observe(bar, { box: "border-box" });
+  }
+
+  /**
+   * Run `fn` each time the top bar changes size with the window left as it is: the resume banner or the division tabs
+   * appear, the font size or the status-bar height changes, a late web font rewraps the title. What is placed against the
+   * bar's bottom (`barBottom`) and stays on screen across such a change follows the bar through this instead of observing
+   * it itself — the drop panels (drop-panel.js `track`), the calendar list's pinned week label, the note tooltip. When
+   * each kept its own observer, a new one could forget it and drift off the bar (known-issues §83, §98).
+   * Not run on subscribing: the caller places itself then. Returns the function that stops it; aborting `signal` does too.
+   * @param {() => void} fn
+   * @param {{ signal?: AbortSignal }} [opts]
+   * @returns {() => void}
+   */
+  function onBarResize(fn, { signal } = {}) {
+    if (signal?.aborted) return () => {};
+    // A wrapper of its own, so the same function given twice is two subscriptions and each stop ends only its own
+    const entry = () => fn();
+    barResizeCallbacks.add(entry);
+    const stop = () => {
+      barResizeCallbacks.delete(entry);
+      signal?.removeEventListener("abort", stop);
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    return stop;
   }
 
   /**
@@ -1061,7 +1094,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   return {
     _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING, barBottom, barShift, scrollUnderBar,
-    publishBarHeight, isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
+    watchBar, onBarResize, isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS,
     DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, versionLabel, isDevHost, releaseUrl,
   };
