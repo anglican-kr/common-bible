@@ -5025,6 +5025,15 @@ mark.search-highlight--cut-start {
   margin-top: 0;
 }
 
+/* 시편 표제(데이터 ADR-006 v2.5) — 1절 위의 작은 글. 절이 아니라 번호가 없고, 긴 표제(60편 109자)가 여러 줄로
+   넘어가므로 왼쪽에 맞춘다. 글꼴은 본문의 것을 그대로 쓴다. */
+.psalm-superscription {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+}
+
 /* Dual numbering (alt_ref) note */
 .dual-numbering-note {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
