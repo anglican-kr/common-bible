@@ -585,7 +585,7 @@ function buildRite(office, prayer, dateStr, invitatory = null, canticles = null)
 /**
  * 날마다 같은 예식문(낮기도, 밤기도)의 고르는 자리(ADR-068 §3, ADR-071 §3). 데이터는 인쇄된 대로 두고, 앱이 예식마다, 소제목마다 어느 묶음을
  * 고르게 할지 정한다. 소제목 안에서 같은 종류(`type`)가 잇달아 인쇄된 것이 한 묶음이고, 묶음은 인쇄된 차례로 이 목록의 차례와 짝을 짓는다.
- * 시편과 성서소구는 칩(`choice`), 본기도는 안내 줄의 번호 단추(`numbers`)다. `today`인 묶음은 인쇄된 기도 뒤에 「오늘」(그날의 본기도)을 둘 수
+ * 시편과 성서소구는 칩(`choice`), 본기도는 안내 아래 줄의 번호 단추(`numbers`)다. `today`인 묶음은 인쇄된 기도 뒤에 「오늘」(그날의 본기도)을 둘 수
  * 있다(낮기도, ADR-071 §3).
  * @typedef {{ type: "psalm" | "option", kind: "choice" | "numbers", param: "psalm" | "lesson" | "collect" | "prayer", name: string, today?: true }} RiteFixedPick
  * @type {ReadonlyMap<string, ReadonlyMap<string, ReadonlyArray<RiteFixedPick>>>}
@@ -624,7 +624,7 @@ function riteOptionBlocks(items) {
  * 자리(`RITE_FIXED_PICKS`의 그 예식)는 묶음의 칩이나 번호 단추를 두고 고른 하나만 싣는다.
  * - 시편: 인쇄된 제목의 칩. 칩이 이름을 보이므로 고른 시편의 제목은 싣지 않고, 인쇄된 송영은 시편 뒤에 싣는다.
  * - 성서소구: 본문 끝에 괄호로 인쇄된 출처의 칩. 칩이 출처를 보이므로 본문에서 뺀다. 출처가 없는 것이 하나라도 있으면 번호의 칩이고 빼지 않는다.
- * - 본기도의 묶음: 번호 단추. 바로 앞의 안내는 단추를 놓는 줄이라 따로 싣지 않고 단추의 조각에 싣는다. `today`이고 묶음이 「오늘」을 둘 수 있으면
+ * - 본기도의 묶음: 번호 단추. 바로 앞의 안내는 단추와 함께 그리므로 따로 싣지 않고 단추의 조각에 싣는다. `today`이고 묶음이 「오늘」을 둘 수 있으면
  *   단추가 하나 더 있고(인쇄된 기도의 수 + 1), 그것을 고르면 인쇄된 기도(응답 「아멘」까지) 대신 오늘의 본기도 자리(`collect`)를 싣는다.
  * 송가 하나뿐인 소제목(「시므온송가 Nunc dimittis」)은 송가의 이름과 출처를 소제목 줄에 적고, 송가의 제목 줄과 라틴어 이름은 싣지 않는다.
  * 그 밖의 글은 인쇄된 행대로다. 안내는 화면의 글(경어체)이다(`RITE_RUBRIC_TEXT`).
@@ -655,7 +655,7 @@ function buildFixedRite(office, picks = {}, today = false) {
     for (let i = 0; i < items.length;) {
       const it = items[i];
       const spec = specs.length && specs[0].type === it.type ? specs.shift() : null;
-      // 번호 단추는 바로 앞의 안내 줄에 놓인다. 그 안내는 단추의 조각에 실어 따로 싣지 않는다
+      // 번호 단추는 바로 앞의 안내 아래 줄에 그린다. 그 안내는 단추의 조각에 실어 따로 싣지 않는다
       if (!spec && it.type === "rubric" && specs.length && specs[0].kind === "numbers" && items[i + 1]?.type === specs[0].type) {
         numbersRubric = riteRubricText(it);
         i++;

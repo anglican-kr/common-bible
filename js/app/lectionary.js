@@ -2836,8 +2836,8 @@ function riteSlots(blocks) {
 }
 
 /**
- * 밤기도와 낮기도 본기도 묶음의 번호 단추(ADR-068 §3, ADR-071 §3). 오늘의 본기도 대체안 번호(`buildCollectNumbers`)와 같은 부품이고, 안내 줄에 놓여
- * 색이 안내와 같다(`.rite-nums`). 보이는 글자는 번호이고 접근 가능한 이름은 묶음의 이름을 붙인 「본기도 1」, 「이어지는 기도 1」, 「기도 1」이라, 보이는
+ * 밤기도와 낮기도 본기도 묶음의 번호 단추(ADR-068 §3, ADR-071 §3). 오늘의 본기도 대체안 번호(`buildCollectNumbers`)와 같은 부품이고, 안내 아래 줄에
+ * 있어 색이 안내와 같다(`.rite-nums`). 보이는 글자는 번호이고 접근 가능한 이름은 묶음의 이름을 붙인 「본기도 1」, 「이어지는 기도 1」, 「기도 1」이라, 보이는
  * 글자가 이름 안에 있다(WCAG 2.5.3). 낮기도는 인쇄된 기도 뒤에 「오늘」 단추가 있고 이름은 「오늘의 본기도」다.
  * @param {Extract<RiteBlock, { kind: "numbers" }>} b @param {(param: RitePickParam, k: number) => string} pickHref
  */
@@ -2865,7 +2865,7 @@ function buildRiteNumbers(b, pickHref) {
  * 소제목 바로 뒤의 `title`). 오늘의 시편은 한 편마다 영광송을 붙이고, 독서마다 그 앞에 독서를 알리는 말을 둔다. 본기도는 감사성찬례 탭과 같은
  * 부품이고(`buildCollects`), 찾지 못하면 안내를 보인다.
  * 고르는 시편이나 성서소구의 칩(`choice`)과 「또는」이 있는 칸의 칩(`picks`, 그 칸의 소제목 줄에는 장절이 없다)은 감사성찬례 탭의 독서 목록을 접었을
- * 때 남는 이름 칩과 같은 부품이다(`buildChoiceNav`, ADR-059 §3). 밤기도와 낮기도 본기도 묶음의 번호 단추(`numbers`)는 안내 줄의 오른쪽 끝에 둔다(ADR-068 §3, ADR-071 §3). 낮기도에서 「오늘」을 고르면 그 뒤의
+ * 때 남는 이름 칩과 같은 부품이다(`buildChoiceNav`, ADR-059 §3). 밤기도와 낮기도 본기도 묶음의 번호 단추(`numbers`)는 안내 아래 줄의 왼쪽에 둔다(ADR-068 §3, ADR-071 §3). 낮기도에서 「오늘」을 고르면 그 뒤의
  * 오늘의 본기도 자리(`collect`)에 그날의 본기도를 싣는다.
  * @param {RiteBlock[]} blocks @param {Map<string, BibleChapter | null>} chapters
  * @param {LectionaryModel | null} collects  본기도를 찾은 모델. 대체안 번호의 주소는 이 탭의 주소다
@@ -2944,7 +2944,7 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS) {
     } else if (b.kind === "choice") {
       add(buildChoiceNav(b.name, b.titles, b.selected, (k) => pickHref(b.param, k), b.param, "rite-choice"));
     } else if (b.kind === "numbers") {
-      // 번호 단추는 안내 줄의 오른쪽 끝이고, 좁은 화면에서 넘치면 안내 아래 줄로 내려간다(ADR-068 §3 「번호 단추의 자리」)
+      // 번호 단추는 화면의 폭과 상관없이 늘 안내 아래 줄의 왼쪽이다(ADR-068 §3 「번호 단추의 자리」, 사용자 결정 2026-12-06)
       const row = el("div", { className: "rite-pick" });
       if (b.rubric) row.appendChild(el("p", { className: "rite-rubric" }, b.rubric));
       row.appendChild(buildRiteNumbers(b, pickHref));
