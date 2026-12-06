@@ -252,6 +252,11 @@ iOS와 macOS에서는 `-apple-system`이 SF Pro로 해석되어 HIG의 네이티
   둘 때는 `appBars.scrollUnderBar()`로 스크롤한다. 다음 프레임에 한 번 더 맞춘다. 화면에 떠 있는 동안 상단 바의
   크기 변화를 따라가야 하면 상단 바를 따로 지켜보지 않고 `appBars.onBarResize()`로 알림을 받는다. 상단 바 아래로
   내려오는 판은 `appDropPanel.track()`이 받는다.
+- 화면 아래 막대의 자리: 독 줄(탭 독, 접힌 오디오 바, 가로의 이어 읽기 알약, 절 선택과 북마크 선택 바)은 화면 아래에서
+  `--dock-bottom`에, 그 위 줄(세로의 떠 있는 오디오 바와 이어 읽기 알약)은 독 줄과 8px 떨어진 `--tabbar-reserve`에 둔다.
+  화면의 내용(`#app`)도 아래에 `--tabbar-reserve`만큼 여백을 둔다. 둘 다 px라 글자 크기를 따르지 않는다(2026-12-07).
+  스크립트가 막대에 가린 자리를 알아야 하면 `appBars.bottomBarsTop()`을 쓴다. 막대의 목록은 `bars.js` 한곳에 있어,
+  새 하단 막대는 그 목록에 더한다. 하단 알림 열과 장을 읽은 시간이 이 값을 쓴다.
 - 스크롤바는 전역으로 숨긴다(`scrollbar-width: none`). 내용이 잘린 줄 모를 수 있는 곳은 얇게 보인다(`.title-action-menu`, `.settings-popover`).
 
 ---
@@ -675,3 +680,4 @@ HIG의 적응형 내비 패턴을 따른다. 레이아웃은 둘이고 앱 화�
 - **모션** `--duration-instant(0.1)/fast(0.15)/base(0.25)/slow(0.4) · --ease-out · --ease-standard`
 - **내비(예약)** `--tabbar-h(49) · --tabbar-icon(24) · --sidebar-w(260) · --nav-z(30)`
 - **하단 막대의 좌우 간격** `--dock-left · --dock-right(본문 칸의 바깥 여백 + --space-4, 곧 본문 글자의 양 끝. 탭 독, 오디오 바, 이어 읽기 알약)`
+- **하단 막대의 높이 자리** `--dock-bottom(--space-1 + 아래 안전 영역 × 0.75, 독 줄) · --tabbar-reserve(--dock-bottom + --dock-control + --space-2, 그 위 줄과 #app 아래 여백)`

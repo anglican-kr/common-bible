@@ -193,9 +193,13 @@
   --tabbar-icon: 24px;
   --sidebar-w: 260px;
   --nav-z: 30;            /* sticky 헤더(20) 보다 위 */
-  /* 모바일 탭 바가 하단에서 차지하는 공간(ADR-029 P4): 바 높이(약 3.5rem)와 하단 오프셋과 여유.
-     safe-area는 바와 같은 비율(0.75)이다. */
-  --tabbar-reserve: calc(4.5rem + env(safe-area-inset-bottom) * 0.75);
+  /* 화면 아래 막대의 자리(ADR-029 P4, ADR-030). 독 줄(탭 독, 접힌 오디오 바, 가로의 이어 읽기 알약, 선택 바)은 화면 아래에서
+     --dock-bottom에 놓이고, 그 위 줄(세로의 오디오 바와 이어 읽기 알약)은 독 줄과 8px 떨어진 --tabbar-reserve에 놓인다. 화면의
+     내용(#app)도 아래에 --tabbar-reserve만큼 여백을 둔다. 아래 안전 영역(홈 표시줄)은 0.75만 비킨다. 독의 단추가 px라 둘 다 px로
+     적어 글자 크기를 따르지 않는다. 2026-12-07까지 --tabbar-reserve는 4.5rem이라 기본 글자 크기(18px)에서 오디오 바가 탭 바와
+     17px, 24px에서 44px 떨어졌다(사용자 결정으로 8px). */
+  --dock-bottom: calc(var(--space-1) + env(safe-area-inset-bottom) * 0.75);
+  --tabbar-reserve: calc(var(--dock-bottom) + var(--dock-control) + var(--space-2));
   /* How far the bottom dock row (tab dock, audio bar, landscape resume pill) keeps from the screen's sides: where
      the reading column's text starts and ends, i.e. the centered column's side margin plus its --space-4 padding
      (ADR-030 §1). 100vw matches the width --max-width is taken from because the app hides scrollbars. */
@@ -4668,10 +4672,10 @@ mark.search-highlight--cut-start {
     text-overflow: ellipsis;
   }
   @media (orientation: portrait) {
-    /* --space-2 above the dock row (--space-1 from the bottom, --dock-control tall). #tab-dock does not reach up
+    /* --space-2 above the dock row: the row the floating audio bar uses (--tabbar-reserve). #tab-dock does not reach up
        here, so the landscape pointer-events rule is not needed. */
     .resume-banner {
-      bottom: calc(var(--space-1) + var(--dock-control) + var(--space-2) + env(safe-area-inset-bottom) * 0.75);
+      bottom: var(--tabbar-reserve);
       left: var(--dock-left);
       right: var(--dock-right);
     }
@@ -4683,7 +4687,7 @@ mark.search-highlight--cut-start {
   }
   @media (orientation: landscape) {
     .resume-banner {
-      bottom: calc(var(--space-1) + env(safe-area-inset-bottom) * 0.75);
+      bottom: var(--dock-bottom);
       left: calc(var(--dock-left) + var(--tab-bar-w, calc(var(--dock-control) * 4)) + var(--space-2));
       right: calc(var(--dock-right) + var(--dock-control) + var(--space-2));
     }
@@ -5753,7 +5757,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--space-1) + env(safe-area-inset-bottom) * 0.75);
+  bottom: var(--dock-bottom);
   z-index: var(--nav-z);
   display: flex;
   align-items: center;
@@ -6002,9 +6006,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* 요소 간격을 오른쪽 가장자리 여백(12px)과 맞춘다. */
   body #audio-bar:not([hidden]) .audio-player { gap: var(--space-3); }
   body #audio-bar:not([hidden]) .audio-progress-wrap { gap: var(--space-3); }
-  /* 오디오 표시 중엔 오디오 바 높이만큼 하단 여유를 더 준다(절 선택 모드 제외). */
+  /* 오디오 표시 중엔 오디오 바 높이만큼 하단 여유를 더 준다(절 선택 모드 제외). 컨트롤이 있는 바는 62px(재생 단추와 위아래
+     --space-2와 테두리)라 이어 읽기 알약의 줄처럼 --dock-control + --space-2를 두고, 안내 글만 있는 바는 글자 크기를 따라
+     커지므로 3.5rem과 견주어 큰 쪽을 둔다. 3.5rem만 두던 때는 글자 크기 16px에서 본문 끝이 바에 6px 가렸다(2026-12-07). */
   body:not(.verse-select-active) #app:has(~ #audio-bar:not([hidden])) {
-    padding-bottom: calc(var(--tabbar-reserve) + 3.5rem);
+    padding-bottom: calc(var(--tabbar-reserve) + max(3.5rem, var(--dock-control) + var(--space-2)));
   }
 
   /* ── 스크롤 축소 중 오디오 (ADR-030 §5) ──
@@ -6012,7 +6018,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
      좌우 = --dock-left/right + 원형 60px + --space-2. */
   body.tabbar-collapsed #audio-bar:not([hidden]) {
     position: fixed;
-    bottom: calc(var(--space-1) + env(safe-area-inset-bottom) * 0.75);
+    bottom: var(--dock-bottom);
     left: calc(var(--dock-left) + var(--touch-target) + var(--space-2) * 3);
     right: calc(var(--dock-right) + var(--touch-target) + var(--space-2) * 3);
     margin: 0;
@@ -6079,7 +6085,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   @media (orientation: landscape) and (min-width: 641px) {
     body #audio-bar:not([hidden]) {
       position: fixed;
-      bottom: calc(var(--space-1) + env(safe-area-inset-bottom) * 0.75);
+      bottom: var(--dock-bottom);
       left: calc(var(--dock-left) + var(--tab-bar-w, calc(var(--dock-control) * 4)) + var(--space-2));
       right: calc(var(--dock-right) + var(--dock-control) + var(--space-2));
       margin: 0;
@@ -7207,7 +7213,7 @@ body.verse-select-active .cite-chip {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--space-1) + env(safe-area-inset-bottom) * 0.75);
+  bottom: var(--dock-bottom);
   margin-inline: auto;
   max-width: var(--max-width);
   z-index: 35;

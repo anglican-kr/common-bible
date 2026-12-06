@@ -12,6 +12,7 @@ Covers:
   - 반쯤 읽고 떠나면 앞에서부터 읽은 요소의 수와 그 절을 저장하고, 다시 열면 그 앞부분은 다시 재지 않는다
   - 장을 떠나면 그 장의 시간은 더 쌓이지 않는다
   - 화면이 가려진 동안은 시간이 쌓이지 않는다
+  - 상단 바와 화면 아래 막대(탭 바, 오디오 바, 절 선택 바와 카운트 칩)에 가린 글은 보인 것이 아니다
   - 장을 세면 센 시각(UTC 초)과 걸린 시간(초)을 한 건 남긴다. 나눠 읽은 장은 멈춘 기록에 둔 시간을 합하고, 오디오로 센 장은 들은
     길이를 적는다. 시각과 걸린 시간만 바뀐 기록으로는 성서 목록을 다시 그리지 않는다(ADR-069 §2)
   - 성서 목록의 책 링크는 읽던 장과 절로 간다(ADR-069 §4). 스크롤을 되살리는 장(뒤로 가기, 업데이트)은 `?at=`의 절로 옮기지
@@ -34,28 +35,13 @@ T0 = datetime.datetime(2026, 12, 1, 9, 0, 0)
 VREFS = """() => [...document.querySelectorAll('#app .verse[data-vkey]')]
   .filter((e) => e.getClientRects().length > 0).map((e) => e.getAttribute('data-vref'))"""
 
-# 한 화면씩 내리는 거리: 보이는 자리(상단 바 아래부터 화면 아래쪽 절반에 있는 탭 바와 오디오 바의 위까지) 높이의 80%.
+# 한 화면씩 내리는 거리: 보이는 자리(상단 바 아래부터 화면 아래 막대의 위까지, 추적기와 같은 bars.js의 두 값) 높이의 80%.
 # 화면 높이만큼 내리면 상단 바에 가린 글을 건너뛴다.
-SCREEN_STEP = """() => {
-  const top = window.appBars.barBottom();
-  let bottom = innerHeight;
-  for (const id of ['tab-dock', 'audio-bar']) {
-    const bar = document.getElementById(id);
-    if (!bar || !bar.getClientRects().length) continue;
-    const t = bar.getBoundingClientRect().top;
-    if (t >= innerHeight / 2) bottom = Math.min(bottom, t);
-  }
-  return Math.floor((bottom - top) * 0.8);
-}"""
+SCREEN_STEP = "() => Math.floor((window.appBars.bottomBarsTop() - window.appBars.barBottom()) * 0.8)"
 
 # 지금 보이는 자리에 보이는 요소의 수(추적기와 같은 조건).
 SEEN_COUNT = """() => {
-  const rp = window.readingProgress, top = window.appBars.barBottom(), tops = [];
-  for (const id of ['tab-dock', 'audio-bar']) {
-    const bar = document.getElementById(id);
-    if (bar && bar.getClientRects().length) tops.push(bar.getBoundingClientRect().top);
-  }
-  const bottom = rp.visibleBottom(innerHeight, tops);
+  const rp = window.readingProgress, top = window.appBars.barBottom(), bottom = window.appBars.bottomBarsTop();
   return [...document.querySelectorAll('#app .verse[data-vkey]')].filter((e) => {
     const b = e.getBoundingClientRect();
     return e.getClientRects().length > 0 && rp.isSeen(b.top, b.bottom, top, bottom);
@@ -335,7 +321,7 @@ def test_가려질_때도_머문_시간을_멈춘_기록에_더한다(desktop_co
     assert _reading(page)["partial"]["gen"]["1"]["d"] == 17
 
 
-# 한 화면으로 잘못 보는 자리의 높이. 작은 화면: 상단 바 아래부터 화면 끝까지(탭 바와 오디오 바를 넣는다).
+# 한 화면으로 잘못 보는 자리의 높이. 작은 화면: 상단 바 아래부터 화면 끝까지(화면 아래 막대를 넣는다).
 # 큰 화면: 화면 위 끝부터 오디오 바 위까지(상단 바를 넣는다).
 WRONG_SCREEN = {
     "mobile": "() => innerHeight - window.appBars.barBottom()",
@@ -355,6 +341,22 @@ def test_바에_가린_글은_보인_것이_아니다(request, layout):
     while True:
         page.clock.run_for(10_000)
         if not page.evaluate(SCROLL_BY, page.evaluate(WRONG_SCREEN[layout])):
+            break
+    assert _count(page, "gen", 1) == 0
+
+
+def test_절_선택_바에_가린_글도_보인_것이_아니다(mobile_context):
+    """절 선택 모드에서는 탭 바 대신 절 선택 바와 그 위의 카운트 칩이 화면 아래를 가린다. 그 뒤의 글도 보인 것이 아니다(사용자 결정
+    2026-12-07, 하단 알림 열과 같은 막대 목록인 bars.js `bottomBarsTop`). 전에는 탭 바와 오디오 바만 빼서, 선택 바 뒤에 있던 글이
+    보인 것으로 세어졌다. 선택 바가 가린 자리까지 한 화면으로 보고 내리면 그 자리의 글은 한 번도 보이지 않아 세지 않는다."""
+    page = mobile_context.new_page()
+    _open(page, "/gen/1")
+    page.evaluate("() => enterVerseSelectMode('gen', 1)")
+    page.wait_for_selector("#verse-select-bar:not([hidden])")
+    assert page.evaluate("() => window.appBars.bottomBarsTop() < document.getElementById('verse-select-bar').getBoundingClientRect().top")
+    while True:
+        page.clock.run_for(10_000)
+        if not page.evaluate(SCROLL_BY, page.evaluate(WRONG_SCREEN["mobile"])):
             break
     assert _count(page, "gen", 1) == 0
 

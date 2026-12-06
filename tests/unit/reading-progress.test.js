@@ -40,11 +40,11 @@ const timingCtx = { Math, Number, Array, Infinity };
 vm.createContext(timingCtx);
 vm.runInContext(
   `${extractBlock("READING_TIMING", SOURCE)}
-   this.fns = { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, seenNeeds, visitPrefix, tickTime, wholeSeconds, SEEN_MS };`,
+   this.fns = { isSeen, addSeenTime, readPrefix, initialTimes, seenNeeds, visitPrefix, tickTime, wholeSeconds, SEEN_MS };`,
   timingCtx,
   { filename: "reading-progress.js" },
 );
-const { isSeen, addSeenTime, readPrefix, initialTimes, visibleBottom, seenNeeds, visitPrefix, tickTime, wholeSeconds, SEEN_MS } = timingCtx.fns;
+const { isSeen, addSeenTime, readPrefix, initialTimes, seenNeeds, visitPrefix, tickTime, wholeSeconds, SEEN_MS } = timingCtx.fns;
 
 const heardCtx = { Math, Number, Array, Object, Infinity };
 vm.createContext(heardCtx);
@@ -396,15 +396,6 @@ test("한 번에 쓸어내리는 사람: 1초에 한 화면씩 내리면 그 뒤
     shown += 1000;
   }
   assert.equal(visitPrefix(times, needs, shown), 0);
-});
-
-test("보이는 자리의 아래 끝은 화면 끝과 화면 아래쪽 절반에 있는 아래 UI의 위쪽 끝 가운데 작은 값이다", () => {
-  assert.equal(visibleBottom(800, []), 800);
-  assert.equal(visibleBottom(800, [740]), 740);           // 탭 바
-  assert.equal(visibleBottom(800, [740, 680]), 680);      // 탭 바 위의 오디오 바
-  assert.equal(visibleBottom(800, [120]), 800);           // 화면 위쪽 절반의 것은 아래 UI가 아니다
-  assert.equal(visibleBottom(800, [1200]), 800);          // 화면 밖(페이지 끝에 놓인 큰 화면의 오디오 바)
-  assert.equal(visibleBottom(800, [NaN, 700]), 700);
 });
 
 test("들은 구간: 나눠 들은 구간과 겹친 구간을 합친다", () => {

@@ -1,10 +1,11 @@
 // @ts-check
 "use strict";
 
-// ── 상단 바의 자리를 재는 곳 ──
+// ── 상단 바와 화면 아래 막대의 자리를 재는 곳 ──
 // 상단 바(#sticky-group)의 아래 끝을 재고, 그 아래에 대상을 두는 스크롤을 하고, 상단 바의 크기 변화를 지켜본다. 상단 바의 아래 끝이 필요하거나
 // 상단 바의 크기를 따라가야 하는 코드는 #sticky-group을 직접 재거나 지켜보지 않고 이 모듈을 쓴다. 따로 재던 곳이 화면마다 같은 문제를
-// 다시 만들었다(known-issues §83, §98, 로드맵 「지금」 2번).
+// 다시 만들었다(known-issues §83, §98, 로드맵 「지금」 2번). 화면 아래 막대(탭 독, 오디오 바, 선택 바, 이어 읽기 알약)가 가리기 시작하는
+// 자리도 여기서 잰다(`bottomBarsTop`).
 //
 // The bar's height is never a number in the code: it grows with the font-size setting (rem), with the status-bar
 // inset (its padding-top, env(safe-area-inset-top) — about 62px when an iPhone Home Screen app draws under the
@@ -116,7 +117,40 @@ window.appBars = (/** @returns {AppBars} */ () => {
     return stop;
   }
 
-  return { barBottom, barShift, scrollUnderBar, watchBar, onBarResize };
+  // ── 화면 아래 막대 ──
+  // 화면 아래에 뜨는 막대: 작은 화면의 탭 독, 오디오 바, 절 선택과 북마크 선택의 바와 그 위에 뜨는 카운트 칩, 이어 읽기 알약. 이 막대들
+  // 위에 무엇을 두는 코드(하단 알림 열, tabbar.js)와 이 막대들에 가린 글을 빼는 코드(장을 읽은 시간, reading-progress.js)가 이 목록을
+  // 쓴다. 새 하단 막대는 여기에 더한다. 전에는 두 곳이 목록을 따로 적어, 읽은 시간은 선택 바와 알약에 가린 절도 보인 것으로 셌다
+  // (사용자 결정 2026-12-07로 합쳤다, pending-decisions 1-1).
+  const BOTTOM_BARS = "#tab-dock, #audio-bar, #verse-select-bar, #verse-select-count, #bm-select-bar, #bm-select-count, .resume-banner";
+
+  /**
+   * The highest top among `rects` that lies in the lower half of a viewport `viewportHeight` tall, or `viewportHeight` when
+   * none does: the line below which the bottom bars cover the page. An empty box is a hidden bar; a box whose top is in the
+   * upper half is not at the bottom (the large layout's resume banner sticks under the header); one below the screen covers
+   * nothing.
+   * @param {ReadonlyArray<{ top: number, height: number }>} rects
+   * @param {number} viewportHeight
+   * @returns {number}
+   */
+  function barsTopOf(rects, viewportHeight) {
+    let line = viewportHeight;
+    for (const r of rects) if (r.height > 0 && r.top >= viewportHeight / 2 && r.top < line) line = r.top;
+    return line;
+  }
+
+  /**
+   * Where the bottom bars shown now start covering the page, in px from the top of the viewport; the viewport's height when
+   * none is shown. Measured on every call, so it is right at that moment (the bars move with scroll, rotation, audio and the
+   * selection modes).
+   * @returns {number}
+   */
+  function bottomBarsTop() {
+    const rects = [...document.querySelectorAll(BOTTOM_BARS)].map((e) => e.getBoundingClientRect());
+    return barsTopOf(rects, window.innerHeight);
+  }
+
+  return { barBottom, barShift, scrollUnderBar, watchBar, onBarResize, bottomBarsTop, barsTopOf };
 })();
 
 export {};

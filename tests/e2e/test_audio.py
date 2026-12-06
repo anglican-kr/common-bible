@@ -22,6 +22,7 @@ and the large-screen bar while iOS has moved the visible page (known-issues §88
 and the portrait phone bar with large text (known-issues §82, 2026-12-02):
   - the floating bar drops the time readout when every control does not fit and keeps play, progress and speed
   - the scroll-collapsed mini keeps its progress inside the pill at 320px
+  - the floating bar sits 8px above the tab bar at every font size, and the page leaves room for it (2026-12-07)
 """
 
 import json
@@ -408,6 +409,21 @@ def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_s
     page.wait_for_timeout(400)
     b = page.evaluate(_BAR_BOXES)
     assert b[".audio-player"]["over"] <= 1 and b[".audio-progress"]["right"] <= b["#audio-bar"]["right"], b
+    ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize("font", [16, 18, 24])
+def test_portrait_bar_floats_8px_above_the_tab_bar_at_every_font_size(browser, font):
+    """세로의 떠 있는 오디오 바는 글자 크기와 상관없이 탭 바 위 8px에 있다(ADR-030, 사용자 결정 2026-12-07). 세로의 이어 읽기 알약과
+    같은 줄이다. 전에는 바의 자리(`--tabbar-reserve`)가 4.5rem이라 기본 글자 크기 18px에서 17px, 24px에서 44px 떨어졌다. 본문의 아래
+    여백은 바를 비켜, 마지막 절이 바에 가리지 않는다."""
+    ctx, page = _portrait_bar(browser, 390, font)
+    box = "s => { const r = document.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }"
+    tab, bar = page.evaluate(box, "#tab-bar"), page.evaluate(box, "#audio-bar")
+    assert abs(tab["top"] - bar["bottom"] - 8) < 1, (font, tab, bar)
+    content_end = page.evaluate("() => innerHeight - parseFloat(getComputedStyle(document.getElementById('app')).paddingBottom)")
+    assert content_end <= bar["top"] + 1, (font, content_end, bar)
     ctx.close()
 
 

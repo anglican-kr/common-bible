@@ -1332,14 +1332,14 @@ export interface OverlayController {
   readonly isOpen: boolean;
 }
 
-/** 상단 바의 자리를 재는 곳(js/app/bars.js). 상단 바의 아래 끝, 그 아래에 두는 스크롤, 크기 변화를 지켜보기. */
+/** 상단 바와 화면 아래 막대의 자리를 재는 곳(js/app/bars.js). 상단 바의 아래 끝, 그 아래에 두는 스크롤, 크기 변화를 지켜보기, 화면 아래 막대가 가리기 시작하는 자리. */
 export interface AppBars {
   /** 상단 바(`#sticky-group`)의 아래쪽 — 화면 위에서 잰 px. 그 위는 상단 바가 가린다. 호출할 때마다 잰다. */
   barBottom: () => number;
   /** iOS가 보이는 영역을 내린 동안 상단 바를 내린 길이(`--vv-shift`, px). 어긋나지 않았으면 0이다(known-issues §88). `barBottom()`에 들어 있다. */
   barShift: () => number;
   /**
-   * 그 요소의 위쪽이 상단 바 바로 아래에 오게 스크롤한다. 데스크톱은 윗줄이 접힌 뒤 한 번 더 맞추고, 그사이 독자가 스크롤을 시작하면 맞추지 않는다.
+   * 그 요소의 위쪽이 상단 바 바로 아래에 오게 스크롤한다. 다음 프레임에 한 번 더 맞추고, 그사이 독자가 스크롤을 시작하면 맞추지 않는다.
    * 캘린더 목록의 주소 줄과 이어 읽기의 절이 쓴다.
    */
   scrollUnderBar: (target: Element, below?: number | (() => number)) => void;
@@ -1353,6 +1353,13 @@ export interface AppBars {
    * 라벨, 주석 툴팁)이 상단 바를 따로 지켜보지 않고 이것으로 따라간다. 구독할 때는 부르지 않는다. 돌려주는 함수나 `signal`의 중단으로 멈춘다.
    */
   onBarResize: (fn: () => void, opts?: { signal?: AbortSignal }) => () => void;
+  /**
+   * 지금 보이는 화면 아래 막대(탭 독, 오디오 바, 선택 바와 카운트 칩, 이어 읽기 알약)가 가리기 시작하는 자리 — 화면 위에서 잰 px. 그 아래는
+   * 막대가 가린다. 화면 아래쪽 절반에 막대가 없으면 화면 높이다. 호출할 때마다 잰다. 하단 알림 열과 장을 읽은 시간이 쓴다.
+   */
+  bottomBarsTop: () => number;
+  /** `bottomBarsTop`의 계산: 화면 아래쪽 절반에 위쪽이 있는 빈 상자가 아닌 것 가운데 가장 위의 위쪽, 없으면 `viewportHeight`. */
+  barsTopOf: (rects: ReadonlyArray<{ top: number; height: number }>, viewportHeight: number) => number;
 }
 
 // 상단 바 아래로 내려오는 판(drop-panel.js, ADR-058 §3, ADR-062 §6). 작은 화면의 달력과 장 고르기 판이 함께 쓴다.
@@ -1713,7 +1720,6 @@ export type ReadingProgressFacade = {
   seenNeeds: (boxes: ReadonlyArray<readonly [number, number]>, viewTop: number, viewBottom: number) => number[];
   visitPrefix: (times: ReadonlyArray<number>, needs: ReadonlyArray<number>, shownMs: number) => number;
   initialTimes: (count: number, n: number) => number[];
-  visibleBottom: (viewportHeight: number, uiTops: ReadonlyArray<number>) => number;
   startReadingTracker: (bookId: string, chapter: number) => void;
   /** Saves a stopped read that waits to be saved, then stops measuring. */
   stopReadingTracker: () => void;

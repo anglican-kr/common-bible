@@ -8,6 +8,8 @@
 //   - barBottom · barShift · watchBar · onBarResize (the top bar's measured bottom for JS, how far iOS has moved it down
 //     (known-issues §88), its height as `--top-bar-h` for CSS, the one observer of its size and what follows it)
 //   - scrollUnderBar (a target right under the top bar, placed again on the next frame unless the reader has scrolled)
+//   - bottomBarsTop · barsTopOf (where the bars at the bottom of the screen start covering the page: the notice stack sits
+//     above it, the reading tracker leaves out what is below it)
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -249,4 +251,47 @@ test("scrollUnderBar: 다음 프레임 뒤에는 기다리지 않는다 — 창�
   assert.deepEqual(env.listening(), []);
   assert.deepEqual(env.timers, []);
   assert.equal(env.frames.length, 1);
+});
+
+// ── bottomBarsTop · barsTopOf ───────────────────────────────────────────────
+
+const box = (top, bottom) => ({ top, bottom, height: bottom - top });
+
+test("barsTopOf: 화면 아래쪽 절반의 막대 가운데 가장 위의 것의 위쪽 — 탭 독, 그 위에 뜬 오디오 바와 이어 읽기 알약, 선택 바 위의 카운트 칩", () => {
+  const h = loadHelpers();
+  const { barsTopOf } = h.bars;
+  assert.equal(barsTopOf([box(740, 800)], 800), 740);                    // 탭 독
+  assert.equal(barsTopOf([box(740, 800), box(680, 736)], 800), 680);     // 탭 독 위의 오디오 바
+  assert.equal(barsTopOf([box(780, 840), box(712, 772)], 844), 712);     // 390×844 세로의 이어 읽기 알약은 독 위의 따로 된 줄
+  assert.equal(barsTopOf([box(600, 660), box(554, 592)], 664), 554);     // 선택 바 위의 카운트 칩
+});
+
+test("barsTopOf: 막대가 없으면 화면 높이 — 숨은 막대(빈 상자), 화면 위쪽 절반의 상자, 화면 밖의 상자는 세지 않는다", () => {
+  const h = loadHelpers();
+  const { barsTopOf } = h.bars;
+  assert.equal(barsTopOf([], 800), 800);
+  assert.equal(barsTopOf([box(0, 0)], 800), 800);                          // display: none
+  assert.equal(barsTopOf([box(56, 100), box(600, 660)], 664), 600);       // 큰 화면의 이어 읽기 배너는 헤더 아래에 붙어 있다
+  assert.equal(barsTopOf([box(1200, 1260)], 800), 800);                    // 화면 아래 밖
+  assert.equal(barsTopOf([{ top: NaN, height: NaN }, box(700, 760)], 800), 700);
+});
+
+test("bottomBarsTop: 목록의 막대를 호출할 때마다 잰다 — 절 선택 바와 카운트 칩도 막대다(읽은 시간에서 그 뒤의 절을 뺀다, 2026-12-07)", () => {
+  const h = loadHelpers();
+  const rect = (el, top, bottom) => { el.getBoundingClientRect = () => box(top, bottom); return el; };
+  const dock = rect(h.helpers.el("div", { id: "tab-dock" }), 740, 800);
+  rect(h.helpers.el("div", { id: "audio-bar" }), 0, 0);                    // 숨은 오디오 바
+  rect(h.helpers.el("div", { id: "sticky-group" }), 0, 60);                // 상단 바는 목록에 없다
+  assert.equal(h.bars.bottomBarsTop(), 740);
+  // 절 선택 모드: 탭 독은 숨고 선택 바와 그 위의 카운트 칩이 뜬다
+  rect(dock, 0, 0);
+  rect(h.helpers.el("div", { id: "verse-select-bar" }), 736, 796);
+  rect(h.helpers.el("div", { id: "verse-select-count" }), 700, 728);
+  assert.equal(h.bars.bottomBarsTop(), 700);
+  // 이어 읽기 알약(클래스로 찾는다)
+  const h2 = loadHelpers();
+  rect(h2.helpers.el("div", { className: "resume-banner" }), 668, 728);
+  assert.equal(h2.bars.bottomBarsTop(), 668);
+  // 막대가 없으면 화면 높이
+  assert.equal(loadHelpers().bars.bottomBarsTop(), 800);
 });
