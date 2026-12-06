@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: refactor/bottom-bars
+pr: 845
 title: "refactor: 화면 아래 막대의 목록과 여백 계산 하나로 합치기"
 ---
 
