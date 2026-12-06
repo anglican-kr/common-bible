@@ -24,7 +24,7 @@ const BOOKS_JSON = path.join(ROOT, "data/books.json");
 const haveData = fs.existsSync(BOOKS_JSON) && fs.existsSync(BIBLE_DIR);
 const SKIP = haveData ? false : "data/ 서브모듈 미체크아웃 — 로컬과 engine-data.yml·sync-data.yml 에서 돈다";
 
-// citations.js reads `window.appHelpers` · `window.appOverlay` at load; the lookup itself only needs `fetch` and
+// citations.js reads `window.appHelpers` · `window.appBars` · `window.appOverlay` at load; the lookup itself only needs `fetch` and
 // `window.booksPromise`, served here from the data files on disk.
 function loadCitations() {
   const ctx = {
@@ -33,6 +33,7 @@ function loadCitations() {
   vm.createContext(ctx);
   ctx.window = ctx;
   ctx.appHelpers = { el: () => ({}), clearNode: () => {}, hangingQuoteClass: () => "", trapFocus: () => () => {} };
+  ctx.appBars = { barBottom: () => 0, onBarResize: () => () => {} };
   ctx.appOverlay = { createOverlay: () => ({ open() {}, close() {}, get isOpen() { return false; } }) };
   ctx.document = {
     createTextNode: () => ({}), addEventListener: () => {}, body: { addEventListener: () => {} },

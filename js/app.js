@@ -11,7 +11,8 @@
 // DOMContentLoaded bootstrap that kicks off route() and the deferred
 // init chain. Everything else lives in js/app/*.js or js/sync/*.js.
 
-const { _$, el, watchBar, releaseUrl, versionLabel } = window.appHelpers;
+const { _$, el, releaseUrl, versionLabel } = window.appHelpers;
+const { watchBar } = window.appBars;
 const {
   loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes, loadAutoUpdate,
 } = window.appStorage;
@@ -530,7 +531,7 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 
   // The top bar's height in CSS (`--top-bar-h`) before the first view paints — the calendar list leaves the bar
-  // out of its scroll anchoring with it, and a list opened first gets its web fonts late (helpers.js). The same
+  // out of its scroll anchoring with it, and a list opened first gets its web fonts late (bars.js). The same
   // observer tells what follows the bar (`onBarResize`) when its size changes.
   watchBar();
 

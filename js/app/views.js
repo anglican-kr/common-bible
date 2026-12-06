@@ -30,8 +30,9 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
-  emptyState, scrollUnderBar, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline,
+  emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline,
 } = window.appHelpers;
+const { scrollUnderBar } = window.appBars;
 const { createOverlay } = window.appOverlay;
 const {
   loadBookOrder, loadStartupBehavior,

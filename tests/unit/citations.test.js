@@ -2,7 +2,7 @@
 // Run with: node --test tests/unit/citations.test.js
 //
 // Loads citations.js in a vm context with stubbed window.appHelpers (`el`,
-// `clearNode`, `trapFocus`) and tests the pure helpers exposed on
+// `clearNode`, `trapFocus`) and window.appBars, and tests the pure helpers exposed on
 // window.appCitations. Sheet logic (DOM mounting) is out of scope for
 // unit tests — covered by e2e. The relocation lookup's fetch is stubbed.
 //
@@ -81,6 +81,8 @@ function loadCitations(globals = {}) {
     hangingQuoteClass,
     trapFocus: () => () => {},
   };
+  // The sheet follows the top bar (bars.js); these tests never open it.
+  ctx.appBars = { barBottom: () => 0, onBarResize: () => () => {} };
   // citations.js destructures createOverlay at module load (ADR-032); these
   // pure-function tests never open the sheet, so a no-op controller suffices.
   ctx.appOverlay = {

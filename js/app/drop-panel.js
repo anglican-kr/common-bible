@@ -14,7 +14,8 @@
 // IIFE + window 이름 공간은 helpers.js와 같다(ADR-018). 끝의 export는 ESM 표시다(ADR-019).
 
 (() => {
-  const { barBottom, barShift, onBarResize, LARGE_LAYOUT_QUERY } = window.appHelpers;
+  const { LARGE_LAYOUT_QUERY } = window.appHelpers;
+  const { barBottom, barShift, onBarResize } = window.appBars;
 
   /** 판이 화면을 밀어 낸 길이를 CSS에 알리는 변수. 값은 `dropLength`다. */
   const DROP_HEIGHT_VAR = "--drop-h";

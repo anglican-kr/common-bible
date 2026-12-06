@@ -43,7 +43,8 @@ import {
 // header control, failure screen) lives in views.js. sw.js still precaches all
 // three for offline, and tests/unit/sw.test.js follows these import() calls.
 
-const { _$, clearNode, chapterLabel, isModifiedClick, focusSpotOf, restoreFocusSpot, barBottom } = window.appHelpers;
+const { _$, clearNode, chapterLabel, isModifiedClick, focusSpotOf, restoreFocusSpot } = window.appHelpers;
+const { barBottom } = window.appBars;
 const {
   START_PAGES, loadStartupBehavior, loadStartPage, loadReadingPosition, saveReadingPosition, loadBookOrder,
   loadLectionaryAltShow, loadParish, loadBaptismalSaint, loadOfficeBody, loadOfficeCanticles,
@@ -76,7 +77,7 @@ let _pendingFocusSpot = null;
 /**
  * The verse being read is the last one that starts at or above this far below the top bar. A verse whose first
  * line starts just under the bar is already in view, while the one before it ends under the bar or on that line.
- * The bar's height is measured (helpers.js barBottom) — it was 80 from the top of the screen, that bottom plus
+ * The bar's height is measured (bars.js barBottom) — it was 80 from the top of the screen, that bottom plus
  * this margin at the default font size, so under a 62px status-bar inset it could save a verse the bar covered whole.
  */
 const READING_LINE_BELOW_BAR_PX = 20;

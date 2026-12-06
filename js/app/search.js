@@ -19,9 +19,10 @@
 import { verseNumberSpec } from "./verse-spec.js";
 
 const {
-  _$, el, clearNode, chUnit, missingChapterText, emptyState, barBottom, churchName, SHEET_INERT_SELECTORS, isSmallLayout,
+  _$, el, clearNode, chUnit, missingChapterText, emptyState, churchName, SHEET_INERT_SELECTORS, isSmallLayout,
   LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline,
 } = window.appHelpers;
+const { barBottom } = window.appBars;
 const {
   SEARCH_HISTORY_MAX,
   loadSearchHistory, loadSearchHistoryEntries,
@@ -3111,7 +3112,7 @@ const LECTIONARY_WAIT_MS = 3000;
 
 // ── BEGIN PAGE_SIZE ──
 // Exercised by tests/unit/search.test.js (barBottom and window stubbed).
-// The page size of the search on screen. Estimated from the viewport height below the top bar (helpers.js barBottom:
+// The page size of the search on screen. Estimated from the viewport height below the top bar (bars.js barBottom:
 // #app-header alone left out the status-bar inset, which is padding on #sticky-group), then kept while the user pages
 // through the same search (its words and books): a page starts at (page - 1) × size, so a size estimated again for page 2
 // after the window changed size skipped or repeated results (#618 review). A new search estimates it again.

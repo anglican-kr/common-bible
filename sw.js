@@ -44,6 +44,7 @@ const SHELL_FILES = [
   "/privacy.html",
   "/js/app.js",
   "/js/app/helpers.js",
+  "/js/app/bars.js",
   "/js/app/overlay.js",
   "/js/app/drop-panel.js",
   "/js/app/storage.js",

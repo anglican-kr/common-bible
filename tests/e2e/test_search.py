@@ -468,7 +468,7 @@ def test_book_filter_apply_keeps_a_typed_verse_reference_on_the_results(desktop_
 
 @pytest.mark.only_browser("chromium")
 def test_page_size_counts_the_status_bar_in_the_top_bar(mobile_context):
-    """한 쪽의 결과 수는 상단 바 아래에 남는 화면 높이로 어림한다(결과 하나에 80px). 상단 바의 아래쪽은 잰다(helpers.js `barBottom`).
+    """한 쪽의 결과 수는 상단 바 아래에 남는 화면 높이로 어림한다(결과 하나에 80px). 상단 바의 아래쪽은 잰다(bars.js `barBottom`).
     Chromium에서 상태 표시줄 높이를 62px로 정해, 아이폰 홈 화면 앱이 상태 표시줄 밑까지 그리는 상태를 시뮬레이션한다. 헤더 요소(`#app-header`)만 재던
     때는 상단 바 묶음(`#sticky-group`)의 위 여백인 상태 표시줄 높이를 빼지 않아, 한 쪽에 결과가 하나 더 들어갔다(844px 화면에서 8건이 아니라 9건)."""
     page = mobile_context.new_page()

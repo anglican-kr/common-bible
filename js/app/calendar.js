@@ -42,11 +42,12 @@ import {
 } from "./lectionary.js";
 import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
 
-// barBottom: 상단 바의 아래쪽(화면 위에서 잰 값). onBarResize: 상단 바의 크기가 바뀔 때마다 부른다.
 const {
-  _$, el, clearNode, HEADER_ICON_PATHS, SCROLL_ANCHORING, focusSpotOf, restoreFocusSpot, barBottom, onBarResize, scrollUnderBar, headerIcon,
+  _$, el, clearNode, HEADER_ICON_PATHS, SCROLL_ANCHORING, focusSpotOf, restoreFocusSpot, headerIcon,
   isModifiedClick, isSmallLayout, LARGE_LAYOUT_QUERY, SHEET_INERT_SELECTORS, DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger,
 } = window.appHelpers;
+// barBottom: 상단 바의 아래쪽(화면 위에서 잰 값). onBarResize: 상단 바의 크기가 바뀔 때마다 부른다.
+const { barBottom, onBarResize, scrollUnderBar } = window.appBars;
 
 const $app = _$("app");
 // 이름은 views.js에 있다 — 이 모듈을 받지 못했을 때 라우터가 같은 제목으로 실패 화면을 그린다.
@@ -2044,7 +2045,7 @@ function joinsGroup(group, li, after) {
 
 /**
  * 그 날짜의 줄이 고정된 주간 라벨 바로 아래에 오게 스크롤한다. 달의 첫 줄이면 달 이름이 함께 보이게 달 이름부터 둔다. 데스크톱은 스크롤하면 상단 바가
- * 접히므로 접힌 뒤에 다시 맞추고, 그사이 독자가 스크롤을 시작하면 맞추지 않는다(helpers.js `scrollUnderBar`, 이어 읽기와 같다). 작은 화면의 달력이
+ * 접히므로 접힌 뒤에 다시 맞추고, 그사이 독자가 스크롤을 시작하면 맞추지 않는다(bars.js `scrollUnderBar`, 이어 읽기와 같다). 작은 화면의 달력이
  * 목록을 밀어 냈으면 줄은 화면에서 그만큼 아래에 있으므로, 배치에서 상단 바 바로 아래에 오게 그만큼 더 스크롤한다(`pushedBy`). 그러면 화면에서는 달력
  * 바로 아래다.
  * @param {string} date

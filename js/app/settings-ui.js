@@ -6,7 +6,8 @@
 //
 // Module pattern: IIFE + window.appSettings, mirrors helpers/storage.
 // Cross-module dependencies:
-//   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, isDevHost, barShift
+//   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, isDevHost
+//   - window.appBars: barShift
 //   - window.viewportDiag (tabbar.js, dev hosts only): the screen diagnostic's report
 //   - window.appStorage: load/save × Settings + COLOR_SCHEMES/FONT_SIZES
 //   - app.js (still global, will modularize): announce, openInstallModal,
@@ -23,7 +24,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").StartPage} StartPage */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
 
-  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, barShift } = window.appHelpers;
+  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost } = window.appHelpers;
+  const { barShift } = window.appBars;
   const { createOverlay } = window.appOverlay;
   const {
     FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES,

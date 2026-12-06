@@ -1,8 +1,8 @@
 // ── Unit tests for js/app/drop-panel.js (ADR-058 §3, ADR-062 §6) ───────────
 // Run with: node --test tests/unit/drop-panel.test.js
 //
-// Loads the drop-panel.js IIFE in a vm context with stubs for what `track` touches: the helpers it takes from
-// `window.appHelpers` (`onBarResize` records what it is given), MutationObserver and ResizeObserver that only record,
+// Loads the drop-panel.js IIFE in a vm context with stubs for what `track` touches: what it takes from
+// `window.appHelpers` and `window.appBars` (`onBarResize` records what it is given), MutationObserver and ResizeObserver that only record,
 // and a document with querySelectorAll and documentElement. Where the panel lands and how far it pushes the page are
 // measured in a real layout, so the e2e (`test_calendar_view.py`, `test_navigation.py`) cover them.
 //
@@ -31,10 +31,10 @@ function loadDropPanel() {
     },
     MutationObserver: class { observe() {} },
     ResizeObserver: class { observe() {} },
-    appHelpers: {
+    appHelpers: { LARGE_LAYOUT_QUERY: "(large)" },
+    appBars: {
       barBottom: () => 0,
       barShift: () => 0,
-      LARGE_LAYOUT_QUERY: "(large)",
       onBarResize: (fn) => { barFollowers.push(fn); return () => {}; },
     },
   };

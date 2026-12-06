@@ -37,7 +37,7 @@ VREFS = """() => [...document.querySelectorAll('#app .verse[data-vkey]')]
 # 한 화면씩 내리는 거리: 보이는 자리(상단 바 아래부터 화면 아래쪽 절반에 있는 탭 바와 오디오 바의 위까지) 높이의 80%.
 # 화면 높이만큼 내리면 상단 바에 가린 글을 건너뛴다.
 SCREEN_STEP = """() => {
-  const top = window.appHelpers.barBottom();
+  const top = window.appBars.barBottom();
   let bottom = innerHeight;
   for (const id of ['tab-dock', 'audio-bar']) {
     const bar = document.getElementById(id);
@@ -50,7 +50,7 @@ SCREEN_STEP = """() => {
 
 # 지금 보이는 자리에 보이는 요소의 수(추적기와 같은 조건).
 SEEN_COUNT = """() => {
-  const rp = window.readingProgress, top = window.appHelpers.barBottom(), tops = [];
+  const rp = window.readingProgress, top = window.appBars.barBottom(), tops = [];
   for (const id of ['tab-dock', 'audio-bar']) {
     const bar = document.getElementById(id);
     if (bar && bar.getClientRects().length) tops.push(bar.getBoundingClientRect().top);
@@ -68,7 +68,7 @@ SCROLL_BY = "(dy) => { const y = scrollY; window.scrollBy({ top: dy, behavior: '
 # i번째 요소의 위를 상단 바 아래 끝에 둔다.
 ITEM_TO_TOP = """(i) => {
   const items = [...document.querySelectorAll('#app .verse[data-vkey]')].filter((e) => e.getClientRects().length > 0);
-  window.scrollBy({ top: items[i].getBoundingClientRect().top - window.appHelpers.barBottom(), behavior: 'instant' });
+  window.scrollBy({ top: items[i].getBoundingClientRect().top - window.appBars.barBottom(), behavior: 'instant' });
 }"""
 
 HIDE = """() => {
@@ -180,7 +180,7 @@ def test_읽으며_조금씩_올려도_첫_화면의_절이_기록된다(any_con
     _open(page, "/gen/1")
     # 1절은 가운데가 상단 바 아래 끝을 지나면 보이지 않는다. 10초 동안 올리는 100px보다 가까워야 이 시험이 뜻이 있다
     first_room = page.evaluate("""() => { const b = document.querySelector('#app .verse[data-vkey]').getBoundingClientRect();
-      return (b.top + b.bottom) / 2 - window.appHelpers.barBottom(); }""")
+      return (b.top + b.bottom) / 2 - window.appBars.barBottom(); }""")
     assert 0 < first_room < 90
     _scroll_slowly(page, 11)
     _go(page, "/gen/2")
@@ -338,7 +338,7 @@ def test_가려질_때도_머문_시간을_멈춘_기록에_더한다(desktop_co
 # 한 화면으로 잘못 보는 자리의 높이. 작은 화면: 상단 바 아래부터 화면 끝까지(탭 바와 오디오 바를 넣는다).
 # 큰 화면: 화면 위 끝부터 오디오 바 위까지(상단 바를 넣는다).
 WRONG_SCREEN = {
-    "mobile": "() => innerHeight - window.appHelpers.barBottom()",
+    "mobile": "() => innerHeight - window.appBars.barBottom()",
     "desktop": "() => document.getElementById('audio-bar').getBoundingClientRect().top",
 }
 
@@ -430,7 +430,7 @@ def test_성서_목록은_기록이_없으면_1장_있으면_읽던_자리로_�
         page.wait_for_timeout(600)
         offset = page.evaluate("""() => {
           const v = document.querySelector('#app .verse[data-vref="7"]');
-          return Math.abs(v.getBoundingClientRect().top - window.appHelpers.barBottom());
+          return Math.abs(v.getBoundingClientRect().top - window.appBars.barBottom());
         }""")
         assert offset < 40, offset
         assert page.locator("#app .verse.highlight, #app .verse.verse-highlight").count() == 0

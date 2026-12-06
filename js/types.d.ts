@@ -1248,15 +1248,6 @@ export interface AppHelpers {
    * 직접 연 화면의 자리에서 끝난다(시각으로 연 화면, ADR-068 §2).
    */
   revealTopTab: (row: HTMLElement, tab: Element | null, o?: { from?: number | null, slide?: Animation | null, asLoaded?: boolean }) => void;
-  /** 상단 바(`#sticky-group`)의 아래쪽 — 화면 위에서 잰 px. 그 위는 상단 바가 가린다. 호출할 때마다 잰다. */
-  barBottom: () => number;
-  /** iOS가 보이는 영역을 내린 동안 상단 바를 내린 길이(`--vv-shift`, px). 어긋나지 않았으면 0이다(known-issues §88). `barBottom()`에 들어 있다. */
-  barShift: () => number;
-  /**
-   * 그 요소의 위쪽이 상단 바 바로 아래에 오게 스크롤한다. 데스크톱은 윗줄이 접힌 뒤 한 번 더 맞추고, 그사이 독자가 스크롤을 시작하면 맞추지 않는다.
-   * 캘린더 목록의 주소 줄과 이어 읽기의 절이 쓴다.
-   */
-  scrollUnderBar: (target: Element, below?: number | (() => number)) => void;
   // The large-layout condition (ADR-050 §2) — the app's area at least 700px wide and 600px tall. The small layout is
   // its exact complement. One string for every module that asks.
   LARGE_LAYOUT_QUERY: string;
@@ -1272,16 +1263,6 @@ export interface AppHelpers {
   /** 날짜 고르기 판을 여는 상단 바의 제목 단추(캘린더의 달, 전례독서의 날짜). */
   datePickerTrigger: (content: Node, label?: string) => HTMLButtonElement;
   calendarDropTrigger: (label: string) => HTMLButtonElement;
-  /**
-   * 상단 바를 지켜보는 앱의 관찰 하나를 시작한다. app.js가 시작할 때 한 번 호출한다. 상단 바의 크기가 바뀔 때마다 높이를 `:root`의
-   * `--top-bar-h`에 넣고(CSS용), `onBarResize`로 받은 함수를 부른다.
-   */
-  watchBar: () => void;
-  /**
-   * 창 크기는 그대로이고 상단 바의 크기만 바뀔 때마다 `fn`을 부른다. 상단 바의 아래 끝에 맞춰 둔 것(내려오는 판, 캘린더 목록의 고정된 주간
-   * 라벨, 주석 툴팁)이 상단 바를 따로 지켜보지 않고 이것으로 따라간다. 구독할 때는 부르지 않는다. 돌려주는 함수나 `signal`의 중단으로 멈춘다.
-   */
-  onBarResize: (fn: () => void, opts?: { signal?: AbortSignal }) => () => void;
 }
 
 /**
@@ -1349,6 +1330,29 @@ export interface OverlayController {
   open: (returnFocusEl?: HTMLElement | null) => void;
   close: () => void;
   readonly isOpen: boolean;
+}
+
+/** 상단 바의 자리를 재는 곳(js/app/bars.js). 상단 바의 아래 끝, 그 아래에 두는 스크롤, 크기 변화를 지켜보기. */
+export interface AppBars {
+  /** 상단 바(`#sticky-group`)의 아래쪽 — 화면 위에서 잰 px. 그 위는 상단 바가 가린다. 호출할 때마다 잰다. */
+  barBottom: () => number;
+  /** iOS가 보이는 영역을 내린 동안 상단 바를 내린 길이(`--vv-shift`, px). 어긋나지 않았으면 0이다(known-issues §88). `barBottom()`에 들어 있다. */
+  barShift: () => number;
+  /**
+   * 그 요소의 위쪽이 상단 바 바로 아래에 오게 스크롤한다. 데스크톱은 윗줄이 접힌 뒤 한 번 더 맞추고, 그사이 독자가 스크롤을 시작하면 맞추지 않는다.
+   * 캘린더 목록의 주소 줄과 이어 읽기의 절이 쓴다.
+   */
+  scrollUnderBar: (target: Element, below?: number | (() => number)) => void;
+  /**
+   * 상단 바를 지켜보는 앱의 관찰 하나를 시작한다. app.js가 시작할 때 한 번 호출한다. 상단 바의 크기가 바뀔 때마다 높이를 `:root`의
+   * `--top-bar-h`에 넣고(CSS용), `onBarResize`로 받은 함수를 부른다.
+   */
+  watchBar: () => void;
+  /**
+   * 창 크기는 그대로이고 상단 바의 크기만 바뀔 때마다 `fn`을 부른다. 상단 바의 아래 끝에 맞춰 둔 것(내려오는 판, 캘린더 목록의 고정된 주간
+   * 라벨, 주석 툴팁)이 상단 바를 따로 지켜보지 않고 이것으로 따라간다. 구독할 때는 부르지 않는다. 돌려주는 함수나 `signal`의 중단으로 멈춘다.
+   */
+  onBarResize: (fn: () => void, opts?: { signal?: AbortSignal }) => () => void;
 }
 
 // 상단 바 아래로 내려오는 판(drop-panel.js, ADR-058 §3, ADR-062 §6). 작은 화면의 달력과 장 고르기 판이 함께 쓴다.
@@ -1800,6 +1804,7 @@ declare global {
 
     // App-layer module facades (ADR-018, see docs/archive/design/app-modularization.md).
     appHelpers: AppHelpers;
+    appBars: AppBars;
     appOverlay: AppOverlay;
     appDropPanel: AppDropPanel;
     appStorage: AppStorage;
