@@ -168,6 +168,7 @@ HIG 3대 테마를 본 앱 맥락으로 옮기면 다음과 같다.
 | 본문(성경) | `"Noto Serif KR", "Batang", serif` | `--leading-relaxed` (1.8) |
 | 운문 | 동일 세리프 | `--leading-loose` (2) |
 | UI(헤더, 버튼, 시트, 설정) | `-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif` | `--leading-snug`에서 `--leading-normal`까지 |
+| 장 화면에서 절이 아닌 글(절 번호, 시편의 부 소제목, 괄호 번호 안내, 시편 표제) | UI와 같은 산세리프. 시편 표제도 절이 아니므로 여기에 든다(사용자 결정 2026-12-07) | 요소마다 다르다 |
 
 iOS와 macOS에서는 `-apple-system`이 SF Pro로 해석되어 HIG의 네이티브 느낌을 준다. 본문 세리프는
 가독성과 전례 전통을 위한 **의도적 HIG 이탈**이다 (§11 표 참조).

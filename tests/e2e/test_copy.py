@@ -755,6 +755,7 @@ def test_copy_from_dual_numbering_note_on_touch_is_the_browser_copy(browser):
 
 def test_psalm_superscription_above_first_verse(page):
     """시편 표제(데이터 ADR-006 v2.5)는 장 본문(article) 바로 앞의 문단이다. 표제가 없는 편(1편)에는 문단이 없다.
+    글꼴은 본문의 명조가 아니라 고딕이고, 띄어쓰기 자리에서 줄을 바꾼다(사용자 결정 2026-12-07, DESIGN.md §3).
     표제부터 2절 가운데까지 끌어 고른 복사는 1절부터 고른 것과 같다. 표제는 빼고 절 전체와 출처다(사용자 결정 2026-12-07).
     표제만 고르면 브라우저의 기본 복사로 표제 글만 간다."""
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
@@ -763,6 +764,9 @@ def test_psalm_superscription_above_first_verse(page):
     expect(page.locator(".psalm-superscription")).to_have_text(title)
     assert page.evaluate(
         "() => document.querySelector('.psalm-superscription').nextElementSibling.matches('article.chapter-text')")
+    font, word_break = page.evaluate(
+        "() => { const s = getComputedStyle(document.querySelector('.psalm-superscription')); return [s.fontFamily, s.wordBreak]; }")
+    assert "Noto Sans KR" in font and "Serif" not in font and word_break == "keep-all", (font, word_break)
 
     v1, v2 = "article.chapter-text .verse[data-vref='1a']", "article.chapter-text .verse[data-vref='2a']"
     from_verse_1 = _key_copy(page, v1, v2)
