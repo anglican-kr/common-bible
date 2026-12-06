@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: docs/cloud-probe-result
+pr: 837
 title: "docs: 클라우드 세션 시험의 결과"
 ---
 
