@@ -1,4 +1,5 @@
 ---
+pr: 830
 date: 2026-12-06
 branch: feat/deploy-from-merge
 title: "feat: 머지로 시작하는 배포"
