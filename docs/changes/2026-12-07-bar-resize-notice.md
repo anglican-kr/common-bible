@@ -1,5 +1,6 @@
 ---
 date: 2026-12-07
+pr: 842
 branch: refactor/bar-resize-notice
 title: "refactor: 상단 바의 크기 변화를 알리는 관찰 하나로 모으기"
 ---
