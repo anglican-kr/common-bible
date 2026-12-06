@@ -1653,23 +1653,48 @@ test("lectionaryTabs: 아침기도와 저녁기도 탭은 주어진 형식으로
 });
 
 test("lectionaryTabs: 밤기도를 보일 때는 넷째 탭이고, 다른 두 성무일과 탭은 주어진 형식으로 연다(ADR-068 §1)", () => {
-  const tabs = ctx.lectionaryTabs("/lectionary/2026-12-03", "compline", null, "readings", true);
+  const tabs = ctx.lectionaryTabs("/lectionary/2026-12-03", "compline", null, "readings", ["compline"]);
   same(tabs.map((t) => [t.key, t.name, t.active]),
     [["eucharist", "감사성찬례", false], ["morning", "아침기도", false], ["evening", "저녁기도", false], ["compline", "밤기도", true]]);
   assert.strictEqual(tabs[3].href, "/lectionary/2026-12-03?office=compline");
   // 고른 밤기도 탭은 이 화면의 주소(고른 것까지)다
   const here = "/lectionary?office=compline&psalm=3";
-  assert.strictEqual(ctx.lectionaryTabs("/lectionary", "compline", here, "readings", true)[3].href, here);
+  assert.strictEqual(ctx.lectionaryTabs("/lectionary", "compline", here, "readings", ["compline"])[3].href, here);
   // 밤기도에서 아침기도와 저녁기도는 주어진 형식(설정의 형식)으로 연다
-  same(ctx.lectionaryTabs("/lectionary/2026-12-03", "compline", null, "rite", true).map((t) => t.href), [
+  same(ctx.lectionaryTabs("/lectionary/2026-12-03", "compline", null, "rite", ["compline"]).map((t) => t.href), [
     "/lectionary/2026-12-03", "/lectionary/2026-12-03?office=morning&rite=1", "/lectionary/2026-12-03?office=evening&rite=1",
     "/lectionary/2026-12-03?office=compline",
   ]);
   // 다른 탭에서 밤기도 탭은 형식과 상관없이 ?office=compline이다
-  assert.strictEqual(ctx.lectionaryTabs("/lectionary/2026-12-03", null, null, "weekly", true)[3].href, "/lectionary/2026-12-03?office=compline");
+  assert.strictEqual(ctx.lectionaryTabs("/lectionary/2026-12-03", null, null, "weekly", ["compline"])[3].href, "/lectionary/2026-12-03?office=compline");
   // 밤기도를 보이지 않으면 지금처럼 세 탭이다
-  same(ctx.lectionaryTabs("/lectionary/2026-12-03", "evening", null, "rite", false), ctx.lectionaryTabs("/lectionary/2026-12-03", "evening", null, "rite"));
-  assert.strictEqual(ctx.lectionaryTabs("/lectionary/2026-12-03", "evening", null, "rite", false).length, 3);
+  same(ctx.lectionaryTabs("/lectionary/2026-12-03", "evening", null, "rite", []), ctx.lectionaryTabs("/lectionary/2026-12-03", "evening", null, "rite"));
+  assert.strictEqual(ctx.lectionaryTabs("/lectionary/2026-12-03", "evening", null, "rite", []).length, 3);
+});
+
+test("lectionaryTabs: 낮기도는 아침기도와 저녁기도 사이의 탭이고, 형식과 상관없이 ?office=midday다(ADR-071 §1)", () => {
+  const five = ctx.lectionaryTabs("/lectionary/2026-12-06", "midday", null, "rite", ["midday", "compline"]);
+  same(five.map((t) => [t.key, t.name, t.active]), [
+    ["eucharist", "감사성찬례", false], ["morning", "아침기도", false], ["midday", "낮기도", true], ["evening", "저녁기도", false], ["compline", "밤기도", false],
+  ]);
+  same(five.map((t) => t.href), [
+    "/lectionary/2026-12-06", "/lectionary/2026-12-06?office=morning&rite=1", "/lectionary/2026-12-06?office=midday",
+    "/lectionary/2026-12-06?office=evening&rite=1", "/lectionary/2026-12-06?office=compline",
+  ]);
+  // 고른 낮기도 탭은 이 화면의 주소(고른 것까지)다
+  const here = "/lectionary?office=midday&prayer=4";
+  assert.strictEqual(ctx.lectionaryTabs("/lectionary", "midday", here, "readings", ["midday"])[2].href, here);
+  // 낮기도만 보이면(독서만에서 연 낮기도 링크) 밤기도 없는 네 탭이다
+  same(ctx.lectionaryTabs("/lectionary/2026-12-06", "midday", null, "readings", ["midday"]).map((t) => t.key), ["eucharist", "morning", "midday", "evening"]);
+  // 목록의 차례가 달라도 탭의 차례는 기도하는 때의 차례다
+  same(ctx.lectionaryTabs("/lectionary/2026-12-06", null, null, "rite", ["compline", "midday"]).map((t) => t.key),
+    ["eucharist", "morning", "midday", "evening", "compline"]);
+});
+
+test("officeQuery와 stepHref: 낮기도는 형식과 상관없이 ?office=midday다(ADR-071 §1)", () => {
+  for (const form of ["readings", "rite", "weekly"]) assert.strictEqual(ctx.officeQuery("midday", form), "?office=midday", form);
+  assert.strictEqual(ctx.stepHref("2026-12-06", 1, "midday", "rite"), "/lectionary/2026-12-07?office=midday");
+  assert.strictEqual(ctx.stepHref("2026-12-06", -1, "midday"), "/lectionary/2026-12-05?office=midday");
 });
 
 test("officeQuery와 stepHref: 밤기도는 형식과 상관없이 ?office=compline이다(ADR-068 §1)", () => {
@@ -1780,6 +1805,18 @@ test("buildOfficeTabModel: 밤기도의 머리는 그날의 이름과 색뿐이�
   }
 });
 
+test("buildOfficeTabModel: 낮기도의 머리도 그날의 이름과 색뿐이고, 늘 예식문이다(ADR-071 §1)", () => {
+  const day = dayModel("2026-12-06", { dayName: "대림 제2주일", colors: ["violet"] });
+  const m = ctx.buildOfficeTabModel(day, "midday", null, false, "readings");
+  assert.strictEqual(m.tab, "midday");
+  assert.strictEqual(m.cycle, null);
+  assert.strictEqual(m.eveName, null);
+  assert.strictEqual(m.loaded, true);
+  assert.strictEqual(m.rite, true);
+  same(m.readings, []);
+  same(m.hrefs, { prev: "/lectionary/2026-12-05?office=midday", next: "/lectionary/2026-12-07?office=midday", today: "/lectionary?office=midday" });
+});
+
 test("officeOptionalTest: 생략할 수 있는 절은 그 절만, 시편이 아닌 칸의 「all」은 그 조각 전체다", () => {
   // 「시편 20, 21:1-7(8-13)」
   const psalm = officeReading("psalm", "시편 20, 21:1-7(8-13)", [{ chapter: 20, verseSpec: "all" }, { chapter: 21, verseSpec: "1-13", optional: "8-13" }]);
@@ -1825,7 +1862,7 @@ test("officePsalmHeads: 시편이 하나뿐이면 달지 않는다. 그 하나�
 test("성무일과 탭의 이름: 독서는 구약, 서신, 복음이고 해 1은 「홀수해」, 해 2는 「짝수해」다(ADR-057 §2, §3)", () => {
   same(K("OFFICE_SLOT_LABEL"), { psalm: "성시", first: "구약", second: "서신", gospel: "복음" });
   same(K("OFFICE_CYCLE_LABEL"), { 1: "홀수해", 2: "짝수해" });
-  same(K("OFFICE_NAME"), { morning: "아침기도", evening: "저녁기도", compline: "밤기도" });
+  same(K("OFFICE_NAME"), { morning: "아침기도", midday: "낮기도", evening: "저녁기도", compline: "밤기도" });
 });
 
 test("officeTabAt: 0시부터 아침기도, 10시부터 감사성찬례, 17시부터 저녁기도다(ADR-066 §1)", () => {
@@ -1836,6 +1873,19 @@ test("officeTabAt: 예식문 전체이면 21시부터 밤기도이고, 독서만
   same([[20, true], [21, true], [23, true], [21, false], [23, false], [0, true], [9, true], [10, true], [16, true], [17, true]]
     .map(([h, rite]) => ctx.officeTabAt(h, rite)),
   ["evening", "compline", "compline", "evening", "evening", "morning", "morning", null, null, "evening"]);
+});
+
+test("officeTabAt: 예식문 전체이면 11시부터 13시 59분까지 낮기도이고, 독서만이면 감사성찬례다(ADR-071 §2)", () => {
+  const hours = [9, 10, 11, 12, 13, 14, 16, 17];
+  same(hours.map((h) => ctx.officeTabAt(h, true)), ["morning", null, "midday", "midday", "midday", null, null, "evening"]);
+  same(hours.map((h) => ctx.officeTabAt(h, false)), ["morning", null, null, null, null, null, null, "evening"]);
+});
+
+test("hourBefore: 낮기도는 감사성찬례에서, 14시부터의 감사성찬례는 낮기도에서 온다(ADR-071 §2)", () => {
+  assert.strictEqual(ctx.hourBefore("midday", true), "eucharist");
+  assert.strictEqual(ctx.hourBefore("eucharist", true, true), "midday");
+  assert.strictEqual(ctx.hourBefore("eucharist", true, false), "morning");
+  assert.strictEqual(ctx.hourBefore("evening", true, true), "eucharist");
 });
 
 test("hourBefore: 밤기도는 저녁기도에서, 아침기도는 탭 줄에 밤기도가 있으면 밤기도에서 온다(ADR-066 §4, ADR-068 §2)", () => {

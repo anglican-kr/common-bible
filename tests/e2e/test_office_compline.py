@@ -1,6 +1,6 @@
-"""E2E: 밤기도 탭 — 전례독서 화면의 넷째 탭(ADR-068 §1, §3).
+"""E2E: 밤기도 탭 — 전례독서 화면의 마지막 탭(ADR-068 §1, §3, ADR-071 §1).
 
-밤기도 엔진(js/app/office-engine.js `findCompline`)이 조립한 예식문을 전례독서 화면(js/app/lectionary.js)이 어떻게 그리는지,
+날마다 같은 예식문의 엔진(js/app/office-engine.js `findFixedRite`)이 조립한 예식문을 전례독서 화면(js/app/lectionary.js)이 어떻게 그리는지,
 주소가 고른 것을 어떻게 적는지 본다. 유닛이 보지 못하는 것들이다.
 
   ① 주소, 탭 줄, 소제목의 차례, 문서 제목
@@ -14,6 +14,7 @@
 """
 import datetime
 import json
+import re
 
 import pytest
 
@@ -133,9 +134,17 @@ def test_lesson_chips_name_the_printed_source_and_keep_the_psalm(mobile_context)
     assert _psalm_chapters(page) == ["91"]
 
 
-def test_collect_numbers_sit_on_the_rubric_line_in_its_colour(mobile_context):
-    """본기도의 두 묶음은 안내 줄의 번호 단추로 고른다. 번호는 안내와 같은 붉은색이고, 고른 번호는 붉은 바탕이다. 누르면 주소에 적히고 기도가
-    바뀐다. 단추는 44px보다 작지 않다(ADR-068 §3 「번호 단추의 자리」)."""
+# 안내 줄(`.rite-pick`)마다 번호 단추가 안내 아래 줄에 있는지(`below`), 첫 번호의 동그라미가 안내의 첫 글자와 같은 자리에서 시작하는지
+# (`start`, 1px 안). 누르는 칸(44px)은 동그라미보다 넓어 그 왼쪽이 안내보다 바깥이다(ADR-068 §3 「번호 단추의 자리」)
+NUMBERS_SPOT = """els => els.map(e => {
+  const r = e.querySelector('.rite-rubric').getBoundingClientRect();
+  const m = e.querySelector('.rite-nums .lect-collect-num-mark').getBoundingClientRect();
+  return { below: m.top >= r.bottom - 1, start: Math.abs(m.left - r.left) < 1 }; })"""
+
+
+def test_collect_numbers_sit_under_the_rubric_in_its_colour(mobile_context):
+    """본기도의 두 묶음은 안내 아래 줄의 번호 단추로 고른다. 첫 번호의 동그라미는 안내의 첫 글자와 같은 자리에서 시작한다. 번호는 안내와 같은
+    붉은색이고, 고른 번호는 붉은 바탕이다. 누르면 주소에 적히고 기도가 바뀐다. 단추는 44px보다 작지 않다(ADR-068 §3 「번호 단추의 자리」)."""
     page = mobile_context.new_page()
     _open_compline(page)
     navs = page.locator(".rite-pick .rite-nums")
@@ -156,11 +165,9 @@ def test_collect_numbers_sit_on_the_rubric_line_in_its_colour(mobile_context):
       chosen: getComputedStyle(document.querySelector('.rite-nums .lect-collect-num.active .lect-collect-num-mark')).backgroundColor,
     })""")
     assert colours["number"] == colours["rubric"] and colours["chosen"] == colours["rubric"], colours
-    # 폭 390px에서는 안내 줄의 오른쪽 끝이다
-    spots = page.eval_on_selector_all(".rite-pick", """els => els.map(e => {
-      const r = e.querySelector('.rite-rubric').getBoundingClientRect(), n = e.querySelector('.rite-nums').getBoundingClientRect();
-      return n.top < r.bottom && n.left >= r.right && Math.abs(n.right - e.getBoundingClientRect().right) < 1; })""")
-    assert spots == [True, True], spots
+    # 안내가 한 줄에 들어가는 폭 390px에서도 안내 아래 줄의 왼쪽이다
+    spots = page.eval_on_selector_all(".rite-pick", NUMBERS_SPOT)
+    assert spots == [{"below": True, "start": True}] * 2, spots
     sizes = page.eval_on_selector_all(".rite-nums .lect-collect-num", "els => els.map(a => { const r = a.getBoundingClientRect(); return [r.width, r.height]; })")
     assert all(w >= 44 and h >= 44 for w, h in sizes), sizes
     prayer = _prayer_text(page, 1)
@@ -209,7 +216,7 @@ def test_compline_does_not_wait_for_the_office_readings_table(mobile_context):
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert "루가 2:29-32" in _section(page, "시므온송가").locator(".rite-head").inner_text()
     assert page.locator(".rite-pick").count() == 2
-    assert _tab_names(page) == FOUR
+    assert _tab_names(page) == FIVE
     assert _current_tab(page) == "밤기도"
     assert page.locator(".lectionary .empty-state").count() == 0
     assert "성무일과 독서를 불러오지 못했습니다" not in page.inner_text(".lectionary")
@@ -278,24 +285,22 @@ def test_numbers_wear_the_rubric_colour_in_the_dark(browser):
 
 
 def test_compline_fits_a_320px_screen(browser):
-    """폭 320px에서도 밤기도 본문은 화면 옆으로 넘치지 않는다. 번호 단추가 안내 줄에 들어가지 않으면 안내 아래로 내려간다."""
+    """폭 320px에서도 밤기도 본문은 화면 옆으로 넘치지 않는다. 번호 단추는 안내 아래 줄의 왼쪽이다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
         page = ctx.new_page()
         _open_compline(page)
         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
-        pick = page.locator(".rite-pick").first.evaluate("""e => {
-          const r = e.querySelector('.rite-rubric').getBoundingClientRect(), n = e.querySelector('.rite-nums').getBoundingClientRect();
-          const box = e.getBoundingClientRect();
-          return { below: n.top >= r.bottom - 1, inside: n.right <= box.right + 1 && n.left >= box.left - 1 }; }""")
-        assert pick == {"below": True, "inside": True}, pick
+        spots = page.eval_on_selector_all(".rite-pick", NUMBERS_SPOT)
+        assert spots == [{"below": True, "start": True}] * 2, spots
     finally:
         ctx.close()
 
 
 # ── ⑤ 설정과 탭 줄, 시각, 밑줄 ──
 
+FIVE = ["감사성찬례", "아침기도", "낮기도", "저녁기도", "밤기도"]
 FOUR = ["감사성찬례", "아침기도", "저녁기도", "밤기도"]
 THREE = ["감사성찬례", "아침기도", "저녁기도"]
 
@@ -318,19 +323,20 @@ def test_reading_only_shows_three_tabs_unless_compline_is_open(mobile_context):
     assert _tab_names(page) == THREE
 
 
-def test_full_rite_shows_four_tabs_everywhere(mobile_context):
-    """설정이 「예식문 전체」면 어느 탭에서든 네 탭이다. 밤기도 탭의 아침기도와 저녁기도 링크는 설정의 형식이다(ADR-068 §1)."""
+def test_full_rite_shows_five_tabs_everywhere(mobile_context):
+    """설정이 「예식문 전체」면 어느 탭에서든 낮기도와 밤기도까지 다섯 탭이다. 밤기도 탭의 아침기도와 저녁기도 링크는 설정의 형식이다
+    (ADR-068 §1, ADR-071 §1)."""
     page = mobile_context.new_page()
     _set_rite(page)
     _open(page, f"/{DAY}")
     page.wait_for_selector(".lect-reading .verse", timeout=20_000)
-    assert _tab_names(page) == FOUR
-    for office in ("morning", "evening"):
-        _open(page, f"/{DAY}?office={office}&rite=1")
+    assert _tab_names(page) == FIVE
+    for office in ("morning&rite=1", "midday", "evening&rite=1"):
+        _open(page, f"/{DAY}?office={office}")
         page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
-        assert _tab_names(page) == FOUR, office
+        assert _tab_names(page) == FIVE, office
     _open_compline(page)
-    assert _tab_names(page) == FOUR
+    assert _tab_names(page) == FIVE
     assert page.get_attribute(f"{TABS}[data-focus-key='tab:morning']", "href") == f"/{DAY}?office=morning&rite=1"
 
 
@@ -363,7 +369,7 @@ def test_calendar_row_at_night_opens_compline(mobile_context):
     page.wait_for_url(f"{BASE}/lectionary/2026-12-10?office=compline")
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _current_tab(page) == "밤기도"
-    assert _tab_names(page) == FOUR
+    assert _tab_names(page) == FIVE
 
 
 @pytest.mark.parametrize(("hour", "tab", "before"), [
@@ -390,12 +396,13 @@ def test_opening_underline_comes_from_the_hour_before_with_compline(mobile_conte
 
 
 @pytest.mark.parametrize(("address", "current", "rows"), [
-    pytest.param(COMPLINE, "밤기도", (FOUR, FOUR), id="compline"),
-    pytest.param(f"/{DAY}", "감사성찬례", (THREE, FOUR), id="eucharist"),
+    pytest.param(COMPLINE, "밤기도", (FOUR, FIVE), id="compline"),
+    pytest.param(f"/{DAY}", "감사성찬례", (THREE, FIVE), id="eucharist"),
 ])
 def test_setting_flipped_in_the_popover_keeps_the_tab_and_the_scroll(browser, address, current, rows):
-    """큰 화면에서 밤기도를 보다가 설정 팝오버에서 「성무일과」를 바꿔도 밤기도와 네 탭, 보던 자리가 그대로이고, 아침기도와 저녁기도 링크만 새
-    설정의 형식이 된다. 감사성찬례 탭도 보던 자리가 그대로이고, 탭 줄은 설정을 따라 밤기도를 빼고 더한다(ADR-068 §1)."""
+    """큰 화면에서 밤기도를 보다가 설정 팝오버에서 「성무일과」를 바꿔도 밤기도와 보던 자리가 그대로이고, 아침기도와 저녁기도 링크만 새
+    설정의 형식이 된다. 탭 줄은 설정을 따라 낮기도를 빼고 더한다. 감사성찬례 탭도 보던 자리가 그대로이고, 탭 줄은 설정을 따라 낮기도와
+    밤기도를 빼고 더한다(ADR-068 §1, ADR-071 §1)."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
@@ -403,7 +410,7 @@ def test_setting_flipped_in_the_popover_keeps_the_tab_and_the_scroll(browser, ad
         _set_rite(page)   # 팝오버의 다시 그리기는 문서를 다시 열지 않아, 바꾼 설정이 그대로 남는다
         _open(page, address)
         page.wait_for_selector(".lect-reading .verse", timeout=20_000)
-        assert _tab_names(page) == FOUR
+        assert _tab_names(page) == FIVE
         morning = f"{TABS}[data-focus-key='tab:morning']"
         assert page.get_attribute(morning, "href") == f"/{DAY}?office=morning&rite=1"
         page.evaluate(RECORD_ANNOUNCEMENTS)
@@ -425,7 +432,7 @@ def test_setting_flipped_in_the_popover_keeps_the_tab_and_the_scroll(browser, ad
 # ── ⑥ 좁은 화면의 탭 줄(ADR-068 §1 「탭 줄이 화면보다 넓을 때」, §2) ──
 
 NARROW = {"width": 320, "height": 640}
-LARGEST_FONT = 24   # storage.js `FONT_SIZES`의 끝. 폭 320px에 이 글자면 네 탭이 화면보다 넓다
+LARGEST_FONT = 24   # storage.js `FONT_SIZES`의 끝. 폭 320px에 이 글자면 다섯 탭이 화면보다 넓다
 ROW = "#lect-tabs-slot .lect-tabs"
 
 # 탭 줄을 프레임마다 적는다(window.__row). 앱이 줄을 옮기는 requestAnimationFrame 콜백보다 뒤에 재려고, 다음 프레임의 콜백을 그 프레임이
@@ -466,8 +473,11 @@ TRACE_ROW = """() => {
 
 
 def _narrow_context(browser, reduced=False):
-    """폭 320px, 가장 큰 글자, 「예식문 전체」(네 탭)."""
+    """폭 320px, 가장 큰 글자, 「예식문 전체」(다섯 탭). 웹 글꼴(Noto Sans KR)은 받지 않는다. 시스템 글꼴(-apple-system)이 없는 기계(리눅스)에서는
+    탭이 웹 글꼴로 그려지는데, 글꼴이 글자 묶음별로 나눠 들어오는 동안 탭의 너비가 몇 화소씩 줄어 탭 줄이 처음 몇 프레임에 움직인다. 이 시험들이
+    보는 것은 앱이 탭 줄을 옮기는 일이다."""
     ctx = browser.new_context(viewport=NARROW, user_agent=IPHONE_UA, reduced_motion="reduce" if reduced else "no-preference")
+    ctx.route(re.compile(r"^https://fonts\.(googleapis|gstatic)\.com/"), lambda route: route.abort())
     ctx.add_init_script(CLEAR_APP_STORAGE + f"""
 try {{ localStorage.setItem('bible-font-size', '{LARGEST_FONT}'); localStorage.setItem('{OFFICE_BODY_KEY}', 'rite'); }} catch (e) {{}}""")
     return ctx
@@ -513,15 +523,18 @@ def _assert_row_moves_with_underline(frames):
     assert after and all(f["s"] == s1 for f in after), "밑줄이 멈춘 뒤에도 탭 줄이 움직였다"
 
 
-def _assert_underline_glides(trace, old, new):
-    """밑줄의 가운데가 old에서 new 쪽으로, 건너뛰지 않고 그 사이를 지나 움직였다(test_navigation.py `_assert_slides`). 탭 줄이 함께 옮겨 가면
-    뒤로 가는 걸음을 2.5px까지 둔다. `scrollLeft`는 화소 단위라 1px까지 흔들리고, 줄의 위치가 한 프레임 늦게 적히면 줄이 한 프레임에 옮기는
-    만큼(1.2초에 48px이면 많아야 1.5px쯤) 어긋난다."""
-    assert abs(trace[0] - old) < 1 and abs(trace[-1] - new) < 1, (old, new, trace[0], trace[-1])
-    toward = 1 if new > old else -1
+def _assert_underline_glides(frames, old, new):
+    """밑줄의 가운데가 탭 old에서 탭 new 쪽으로, 건너뛰지 않고 그 사이를 지나 움직였다(test_navigation.py `_assert_slides`). 탭 줄이 함께
+    옮겨 가므로 화면의 좌표가 아니라 탭 줄 안의 좌표(화면의 좌표 + `scrollLeft`)로 잰다. 한 프레임에서 함께 잰 두 값이라, 줄의 위치가 한 프레임
+    늦게 적혀도 어긋나지 않는다. 화면의 좌표로 재면 줄이 밑줄의 움직임을 거의 다 덮어(다섯 탭이면 밤기도와 저녁기도의 가운데가 화면에서
+    10px쯤 떨어진다) 건너뛰었는지를 가릴 수 없다. `scrollLeft`가 화소 단위라 뒤로 가는 걸음을 1.5px까지 둔다."""
+    trace = [f["x"] + f["s"] for f in frames]
+    start, end = frames[0]["tabs"][old][2] + frames[0]["s"], frames[-1]["tabs"][new][2] + frames[-1]["s"]
+    assert abs(trace[0] - start) < 1 and abs(trace[-1] - end) < 1, (start, end, trace[0], trace[-1])
+    toward = 1 if end > start else -1
     steps = [(b - a) * toward for a, b in zip(trace, trace[1:])]
-    assert min(steps) > -2.5 and max(abs(s) for s in steps) < abs(new - old) / 4, steps
-    assert len([x for x in trace if min(old, new) + 2 < x < max(old, new) - 2]) >= 20, trace
+    assert min(steps) > -1.5 and max(abs(s) for s in steps) < abs(end - start) / 4, steps
+    assert len([x for x in trace if min(start, end) + 2 < x < max(start, end) - 2]) >= 20, trace
 
 
 def _open_by_the_hour(page, hour, minute=30, reduced=False):
@@ -560,8 +573,8 @@ def test_narrow_row_opened_from_the_address_shows_the_tab_without_moving(browser
 
 
 def test_narrow_row_opened_at_nine_moves_with_the_underline_to_compline(browser):
-    """21시 뒤에 시각으로 열면 탭 줄은 왼쪽 끝에서 시작하고, 밑줄이 저녁기도 아래에서 밤기도로 미끄러지는 동안 함께 옮겨 가 밤기도가 다
-    보인다(ADR-068 §1, §2)."""
+    """21시 뒤에 시각으로 열면 탭 줄은 저녁기도가 보이는 자리에서 시작하고(다섯 탭이라 왼쪽 끝에서는 저녁기도가 가려진다), 밑줄이 저녁기도
+    아래에서 밤기도로 미끄러지는 동안 함께 옮겨 가 밤기도가 다 보인다(ADR-068 §1, §2, ADR-071 §1)."""
     ctx = _narrow_context(browser)
     try:
         page = ctx.new_page()
@@ -569,12 +582,12 @@ def test_narrow_row_opened_at_nine_moves_with_the_underline_to_compline(browser)
         frames = _frames(page)
         first, last = frames[0], frames[-1]
         _row_overflows(first)
-        assert first["s"] < 0.5 and first["tabs"]["eucharist"][0] >= -0.5, first
+        assert _shows(first, "evening") and not _shows(first, "compline"), first
         assert abs(first["x"] - first["tabs"]["evening"][2]) < 1, first   # 밑줄은 저녁기도 아래에서 보이며 시작한다
         assert _shows(last, "compline") and last["s"] > 0, last
         assert abs(last["x"] - last["tabs"]["compline"][2]) < 1, last
         _assert_row_moves_with_underline(frames)
-        _assert_underline_glides([f["x"] for f in frames], first["tabs"]["evening"][2], last["tabs"]["compline"][2])
+        _assert_underline_glides(frames, "evening", "compline")
     finally:
         ctx.close()
 
@@ -594,7 +607,7 @@ def test_narrow_row_opened_after_midnight_moves_from_compline_to_morning(browser
         assert last["s"] == 0 and _shows(last, "morning") and _shows(last, "eucharist"), last
         assert abs(last["x"] - last["tabs"]["morning"][2]) < 1, last
         _assert_row_moves_with_underline(frames)
-        _assert_underline_glides([f["x"] for f in frames], first["tabs"]["compline"][2], last["tabs"]["morning"][2])
+        _assert_underline_glides(frames, "compline", "morning")
     finally:
         ctx.close()
 
@@ -633,8 +646,9 @@ def test_narrow_row_lets_a_hand_take_over_mid_move(browser):
         page.evaluate("document.documentElement.style.setProperty('--duration-slow', '3s')")   # 손이 끼어들 틈
         page.evaluate(TRACE_ROW)
         page.locator('li[data-date="2026-12-10"] a.cal-row').click()
-        page.wait_for_function("() => (document.querySelector('#lect-tabs-slot .lect-tabs')?.scrollLeft ?? 0) >= 15", timeout=20_000)
-        # 줄은 48까지 오른쪽으로 옮겨 가는 중이다. 손은 왼쪽으로 민다
+        page.wait_for_function("""() => window.__row.length > 0
+          && (document.querySelector('#lect-tabs-slot .lect-tabs')?.scrollLeft ?? 0) >= window.__row[0].s + 20""", timeout=20_000)
+        # 줄은 저녁기도가 보이는 자리에서 밤기도가 보이는 오른쪽 끝으로 옮겨 가는 중이다. 손은 왼쪽으로 민다
         page.evaluate("() => { document.querySelector('#lect-tabs-slot .lect-tabs').scrollLeft = 5; window.__handAt = window.__row.length; }")
         page.wait_for_timeout(3_500)
         hand_at = page.evaluate("window.__handAt")
@@ -649,19 +663,24 @@ def test_narrow_row_lets_a_hand_take_over_mid_move(browser):
 
 
 def test_narrow_row_follows_the_pressed_tab(browser):
-    """감사성찬례에서 탭 줄을 밀어 밤기도를 누르면 밑줄이 미끄러지는 동안 탭 줄도 옮겨 가 밤기도가 다 보인다. 이어 감사성찬례를 누르면
-    탭 줄이 돌아와 감사성찬례가 다 보인다(ADR-068 §1)."""
+    """감사성찬례에서 탭 줄을 밀어 반쯤 가려진 저녁기도를 누르면 밑줄이 미끄러지는 동안 탭 줄도 옮겨 가 저녁기도가 다 보인다. 이어
+    감사성찬례를 누르면 탭 줄이 돌아와 감사성찬례가 다 보인다(ADR-068 §1)."""
     ctx = _narrow_context(browser)
     try:
         page = ctx.new_page()
         _open(page, f"/{DAY}")
         page.wait_for_selector(".lect-reading .verse", timeout=20_000)
         page.evaluate("document.documentElement.style.setProperty('--duration-base', '1.2s')")   # 0.25초 → 프레임마다 보게
-        page.eval_on_selector(ROW, "n => { n.scrollLeft = 20; }")
+        # 저녁기도의 오른쪽 20px이 가려지는 자리로 민다
+        push = page.eval_on_selector(ROW, """n => { const box = n.getBoundingClientRect();
+          const r = n.querySelector('.lect-tab[data-focus-key="tab:evening"]').getBoundingClientRect();
+          return Math.round(r.right - box.left + n.scrollLeft - n.clientWidth - 20); }""")
+        assert push > 0, push
+        page.eval_on_selector(ROW, f"n => {{ n.scrollLeft = {push}; }}")
         page.wait_for_timeout(100)
         before = page.eval_on_selector(ROW, "n => n.scrollLeft")
-        assert before == 20, f"탭 줄이 옆으로 밀리지 않는다: {before}"
-        for key, url in (("compline", f"{BASE}{COMPLINE}"), ("eucharist", f"{BASE}/{DAY}")):
+        assert before == push, f"탭 줄이 옆으로 밀리지 않는다: {before}"
+        for key, url in (("evening", f"{BASE}/{DAY}?office=evening&rite=1"), ("eucharist", f"{BASE}/{DAY}")):
             page.evaluate(TRACE_ROW)
             _press_visible_part(page, key)
             page.wait_for_url(url)
@@ -676,11 +695,11 @@ def test_narrow_row_follows_the_pressed_tab(browser):
         ctx.close()
 
 
-@pytest.mark.parametrize(("office", "scroll"), [
-    pytest.param("compline", None, id="compline"),
-    pytest.param("evening&rite=1", 30, id="evening-pushed-by-hand"),
+@pytest.mark.parametrize(("office", "pushed"), [
+    pytest.param("compline", False, id="compline"),
+    pytest.param("evening&rite=1", True, id="evening-pushed-by-hand"),
 ])
-def test_narrow_row_keeps_its_place_through_a_date_step(browser, office, scroll):
+def test_narrow_row_keeps_its_place_through_a_date_step(browser, office, pushed):
     """날짜를 옮기면 탭 줄을 새로 그리지만, 탭 줄은 보던 자리 그대로이고 왼쪽 끝으로 돌아갔다 오지 않는다. 고른 탭이 다 보이는 한
     손으로 밀어 둔 자리도 그대로다(ADR-068 §1)."""
     ctx = _narrow_context(browser)
@@ -688,7 +707,14 @@ def test_narrow_row_keeps_its_place_through_a_date_step(browser, office, scroll)
         page = ctx.new_page()
         _open(page, f"/{DAY}?office={office}")
         page.wait_for_selector(".lect-reading .verse", timeout=20_000)
-        if scroll is not None:
+        scroll = None
+        if pushed:
+            # 저녁기도가 줄의 여백 안쪽 왼쪽 끝에 오는 자리(넘치면 오른쪽 끝)까지 민다. 앱이 저녁기도를 드러내는 자리(오른쪽 여백 안쪽)보다 더 민 자리다
+            at, scroll = page.eval_on_selector(ROW, """n => { const box = n.getBoundingClientRect();
+              const r = n.querySelector('.lect-tab[data-focus-key="tab:evening"]').getBoundingClientRect();
+              const left = r.left - box.left + n.scrollLeft - parseFloat(getComputedStyle(n).paddingLeft);
+              return [n.scrollLeft, Math.floor(Math.min(left, n.scrollWidth - n.clientWidth))]; }""")
+            assert scroll - at > 5, (at, scroll)
             page.eval_on_selector(ROW, f"n => {{ n.scrollLeft = {scroll}; }}")
             page.wait_for_timeout(100)
         page.evaluate(TRACE_ROW)
@@ -713,7 +739,7 @@ def test_narrow_row_keeps_its_place_through_a_date_step(browser, office, scroll)
 
 
 def test_wide_enough_row_never_moves(mobile_context):
-    """폭 390px, 기본 글자에서는 네 탭이 화면에 다 들어가 탭 줄이 옆으로 밀리지 않고, 탭을 눌러도 옮기지 않는다(ADR-068 §1)."""
+    """폭 390px, 기본 글자에서는 다섯 탭이 화면에 다 들어가 탭 줄이 옆으로 밀리지 않고, 탭을 눌러도 옮기지 않는다(ADR-068 §1, ADR-071 §1)."""
     page = mobile_context.new_page()
     _set_rite(page)
     _open(page, f"/{DAY}")
