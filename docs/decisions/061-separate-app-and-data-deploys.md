@@ -81,7 +81,7 @@ ADR-052 §5가 다음 단계로 적어 둔 일이다. 사용자 기기의 데이
 
 ### 5. 데이터를 운영에 내는 순서
 
-4는 ADR-071 §6이 대체했다(2026-12-06). 승인을 받는 실행 단추 워크플로 `deploy-data-prod.yml`이 dev의 데이터 빌드를 운영에 배포한다. 확인은 `deploy-data.sh promote`와 같다.
+4는 ADR-072 §6이 대체했다(2026-12-06). 승인을 받는 실행 단추 워크플로 `deploy-data-prod.yml`이 dev의 데이터 빌드를 운영에 배포한다. 확인은 `deploy-data.sh promote`와 같다.
 
 1. 데이터 저장소에서 PR을 main에 머지한다. `build.yml`이 산출물을 빌드하고 검증해 커밋한다(지금과 같다).
 2. 같은 실행이 §4의 호환 검사를 돌리고, 통과하면 그 커밋을 dev.anglican.kr의 데이터로 올린다(`deploy-data.sh dev-ci`). CI의 서버 키는 데이터의 dev 링크 말고는 바꾸지 못한다.

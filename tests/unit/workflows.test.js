@@ -27,7 +27,7 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), "utf8").split("\n");
 
 // 배포 키와 그 키를 꺼낼 수 있는 환경(머지로 시작하는 배포의 설계 §8의 1).
 const KEY_ENV = { DEV_DEPLOY_SSH_KEY: "dev", PROD_DEPLOY_SSH_KEY: "prod", DATA_PROD_DEPLOY_SSH_KEY: "data-prod" };
-// 환경마다 그 사이트의 동시 실행 묶음. 배포 잡과 되돌리기 잡이 같은 이름을 써야 차례로 돈다(ADR-071 §7).
+// 환경마다 그 사이트의 동시 실행 묶음. 배포 잡과 되돌리기 잡이 같은 이름을 써야 차례로 돈다(ADR-072 §7).
 const ENV_GROUP = { dev: "deploy-dev", prod: "deploy-prod", "data-prod": "deploy-data-prod" };
 // 배포 키가 있는 잡과 쓰기 토큰이 있는 잡이 쓸 수 있는 액션. 쓰기 잡은 저장소를 체크아웃하지 않는다.
 const KEY_JOB_ACTIONS = ["actions/checkout", "actions/download-artifact"];

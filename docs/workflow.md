@@ -38,8 +38,8 @@
 
 ## 릴리스
 
-- 태그는 annotated로 만들고 이름에 `v`를 붙이지 않는다(1.0.5부터). 태그 1.6.4와 1.5.12는 lightweight로 만들어져 이 규칙과 어긋난다. 정식 태그 `X.Y.Z`와 pre-release 태그 `X.Y.Z.N`은 배포한 뒤 워크플로가 만든다(ADR-071 §3). 사람은 태그를 만들지 않는다. 워크플로가 만든 태그에는 서명이 없다.
-- **dev 배포**(ADR-071 §1, §2): 빌드를 바꾸는 PR을 dev에 머지하면 CI `deploy-dev.yml`이 그 커밋을 dev.anglican.kr에 배포한다. 진행은 `gh run list --workflow deploy-dev.yml`로 본다.
+- 태그는 annotated로 만들고 이름에 `v`를 붙이지 않는다(1.0.5부터). 태그 1.6.4와 1.5.12는 lightweight로 만들어져 이 규칙과 어긋난다. 정식 태그 `X.Y.Z`와 pre-release 태그 `X.Y.Z.N`은 배포한 뒤 워크플로가 만든다(ADR-072 §3). 사람은 태그를 만들지 않는다. 워크플로가 만든 태그에는 서명이 없다.
+- **dev 배포**(ADR-072 §1, §2): 빌드를 바꾸는 PR을 dev에 머지하면 CI `deploy-dev.yml`이 그 커밋을 dev.anglican.kr에 배포한다. 진행은 `gh run list --workflow deploy-dev.yml`로 본다.
   - 빌드를 바꾸는 PR은 배포 목록의 앱 파일, `scripts/strip_deploy.mjs`, `scripts/shell_revisions.mjs`, `.github/server-commit`을 바꾸거나, `package.json`이나 `package-lock.json`에 적힌 terser나 acorn의 버전을 바꾼 PR이다. 문서만 바꾼 PR, 데이터 포인터 자동 PR, 다른 패키지만 바꾼 PR은 배포하지 않는다. 그 실행은 `plan` 잡만 돌고 끝난다.
   - 빌드 폴더의 이름은 `bible-X.Y.Z-<빌드 커밋 7자>`다. 빌드 커밋은 거슬러 올라가 빌드를 마지막으로 바꾼 커밋이다.
   - 머지가 겹치면 dev의 끝 빌드만 배포한다. 앞선 실행은 배포 잡을 건너뛰고, 실패로 보이지 않는다. 건너뛴 커밋에는 빌드 폴더와 pre-release가 없다. 가장 새 실행의 배포 잡이 취소로 보이면 그 잡을 다시 실행(Re-run)한다.
@@ -52,10 +52,10 @@
   - 그 원장은 머리말에 `branch: release/X.Y.Z`와 `tag_title`(정식 태그 메시지의 제목, 사용자가 고른다)을 두고 「릴리스 노트 초안」 절을 둔다. 워크플로가 `scripts/release_notes.py`로 이 원장에서 노트와 제목을 읽어 pre-release와 정식 Release를 만든다(`docs/changes/README.md`). 초안은 그대로 Release 본문이 되므로 완성형으로 쓴다. Release 본문은 나중에 GitHub에서 고칠 수 있다.
   - `changelog.py`의 이전 태그와 노트 끝의 비교 링크는 직전 정식 태그다. pre-release 태그가 아니다. dev 배포는 원장을 찾지 못하면 `changelog.py`의 출력을 노트로 쓴다.
 - 배포 순서는 CLAUDE.md 「데이터 수정과 릴리스」에 있다. 배포 시점은 사용자가 정한다.
-- **운영 배포**(ADR-071 §1, §3, §4): dev에서 main으로 PR을 열어 검사만 통과시키고, main을 dev의 끝 커밋으로 앞당긴다(ADR-051 §3). 이 PR은 머지 단추로 머지하지 않는다. squash 머지는 main에 새 커밋을 만들어 dev와 갈라지게 한다. 끝 커밋이 문서나 데이터 포인터 커밋이어도 빌드 커밋이 같으므로 dev에서 확인한 빌드가 운영에 나간다.
+- **운영 배포**(ADR-072 §1, §3, §4): dev에서 main으로 PR을 열어 검사만 통과시키고, main을 dev의 끝 커밋으로 앞당긴다(ADR-051 §3). 이 PR은 머지 단추로 머지하지 않는다. squash 머지는 main에 새 커밋을 만들어 dev와 갈라지게 한다. 끝 커밋이 문서나 데이터 포인터 커밋이어도 빌드 커밋이 같으므로 dev에서 확인한 빌드가 운영에 나간다.
   - main을 앞당기면 CI `deploy-prod.yml`이 빌드한 뒤 환경 `prod`의 승인을 기다린다. 운영 배포는 GitHub에서 승인해야 끝난다. 승인 요청은 GitHub 알림으로 온다. 승인은 저장소의 Actions 탭에서 그 실행을 열면 실행 화면에 뜨는 승인 요청에서 하고, 알림 메일의 링크나 GitHub 모바일 앱의 알림으로 그 화면에 갈 수 있다. 승인자는 실행 요약의 빌드 식별자를 dev.anglican.kr의 설정 화면에서 확인한 것과 비교한다. 같으면 앱 파일이 같고, 다르면 dev.anglican.kr에서 다시 확인한다. 진행은 `gh run list --workflow deploy-prod.yml`로 본다.
   - 배포와 검증이 끝나면 워크플로가 main의 커밋에 정식 태그와 Release를 만든다.
-  - 정식 태그가 이미 있을 때: main을 태그 뒤의 문서나 데이터 포인터 커밋으로만 앞당겼으면 그 빌드는 이미 Release했으므로 배포하지 않는다. 승인 요청이 없고 운영은 그대로이며, 실행은 알림과 함께 통과로 끝난다. 운영을 되돌린 뒤 이 빌드로 돌아가려면 `rollback.yml`을 `app-prod`로 실행한다. 이미 Release한 버전의 빌드가 바뀌었으면 빌드 잡이 승인 전에 멈춘다. 버전을 올린다(ADR-071 §3의 표).
+  - 정식 태그가 이미 있을 때: main을 태그 뒤의 문서나 데이터 포인터 커밋으로만 앞당겼으면 그 빌드는 이미 Release했으므로 배포하지 않는다. 승인 요청이 없고 운영은 그대로이며, 실행은 알림과 함께 통과로 끝난다. 운영을 되돌린 뒤 이 빌드로 돌아가려면 `rollback.yml`을 `app-prod`로 실행한다. 이미 Release한 버전의 빌드가 바뀌었으면 빌드 잡이 승인 전에 멈춘다. 버전을 올린다(ADR-072 §3의 표).
   - 노트가 없으면(그 버전의 원장이나 「릴리스 노트 초안」 절이 없으면) 빌드 잡이 승인 전에 멈춘다. 머지한 원장은 고칠 수 없으므로, 머리말에 `branch: release/X.Y.Z`와 `tag_title`을 적고 그 절을 담은 새 원장을 dev에 머지한 뒤 main을 다시 앞당긴다. 새 push가 새 실행을 시작한다. 그 실행을 다시 실행해도 같은 커밋을 빌드해 새 원장을 보지 못한다.
     - 같은 버전의 원장이 여럿이면 머리말의 `date`가 가장 늦은 것을 쓰고, 날짜가 같으면 파일 이름이 사전순으로 뒤인 것을 쓴다. 옛 원장과 같은 날 쓰면 파일 이름이 뒤에 오게 짓는다. `2026-12-06-release-2.3.13.md` 뒤에는 `2026-12-06-release-notes-2.3.13.md`가 오고, `2026-12-06-release-2.3.13-notes.md`는 앞에 온다.
   - 승인을 기다리는 동안 main이 다시 앞당겨지면 늦은 실행이 배포한다. 먼저 시작한 실행은 승인해도 배포 잡이 멈추므로 그 요청은 거절한다. 늦은 실행의 승인 요청은 먼저 실행의 요청을 거절한 뒤에야 뜰 수 있다(아래 「되돌리기」의 승인 대기).
@@ -65,20 +65,20 @@
   - 빌드 커밋의 판정이 세지 않는 빌드 입력(실행기의 Node 버전, terser가 쓰는 다른 패키지)이 바뀌면, 운영 배포가 dev 빌드와 파일이 다르다며 멈춘다. 운영은 그대로다. 빌드를 바꾸는 PR을 dev에 머지해 새 빌드를 만들고, 확인한 뒤 main을 다시 앞당긴다.
   - 승인을 거절했거나 배포 잡이 운영을 옮기기 전에 멈췄으면 운영은 앞 빌드다. main은 뒤로 돌리지 않는다. 고친 뒤 그 실행을 다시 실행하고(승인을 다시 받는다), 원인이 저장소의 내용이면 고친 커밋을 dev에 머지하고 main을 다시 앞당긴다.
   - 검증이 실패하면 새 빌드가 운영에 올라간 채다. 로그를 보고 `rollback.yml`을 `app-prod`로 실행한다. 되돌린 뒤에는 그 배포 실행을 다시 실행하지 않는다. main과 서버의 빌드 폴더가 그대로라 되돌린 빌드를 다시 배포한다.
-  - 검증까지 끝나 정식 태그와 Release가 생긴 뒤에 운영을 되돌렸으면, 태그와 Release는 그대로 둔다. 고친 것은 버전을 올려 다음 릴리스로 배포한다. 같은 버전의 다른 빌드는 빌드 잡이 승인 전에 멈춘다(ADR-071 §3의 표).
+  - 검증까지 끝나 정식 태그와 Release가 생긴 뒤에 운영을 되돌렸으면, 태그와 Release는 그대로 둔다. 고친 것은 버전을 올려 다음 릴리스로 배포한다. 같은 버전의 다른 빌드는 빌드 잡이 승인 전에 멈춘다(ADR-072 §3의 표).
   - 태그와 Release를 만드는 잡(`release`)이 실패하면 배포는 끝났다. 원인을 고친 뒤, main을 다시 앞당기기 전에 그 잡만 다시 실행해 태그를 만든다. 태그가 없는 채 main을 앞당기면 같은 버전의 다른 빌드를 막지 못한다.
   - 연결 실패(종료 코드 75)는 dev와 같이 `retry` 잡이 새 실행기에서 한 번 더 실행하고, 같은 환경이라 승인을 한 번 더 받는다. 운영이 이미 그 빌드면 옮기지 않고 검증만 다시 한다. 그래서 검증이 응답을 받지 못해 멈춘 뒤 되돌리려면 `retry` 잡이 끝난 다음에 한다. 그 전에 되돌리면 `retry` 잡이 그 빌드를 다시 배포한다(2026-12-03).
-  - 버전 태그(`*.*.*`, pre-release 태그 포함)는 저장소 규칙 `version-tags-admin-only`로 관리자만 옮기고 지운다. 만들기는 워크플로가 한다(ADR-071 §3). 규칙에서 「만들기」 제한을 푸는 것은 사용자의 확인을 기다린다(`pending-decisions.md` 1-7). 그때까지는 배포는 끝나도 그 뒤의 태그와 Release를 만드는 잡(`prerelease`, `release`)이 실패한다.
+  - 버전 태그(`*.*.*`, pre-release 태그 포함)는 저장소 규칙 `version-tags-admin-only`로 관리자만 옮기고 지운다. 만들기는 워크플로가 한다(ADR-072 §3). 규칙에서 「만들기」 제한을 푸는 것은 사용자의 확인을 기다린다(`pending-decisions.md` 1-7). 그때까지는 배포는 끝나도 그 뒤의 태그와 Release를 만드는 잡(`prerelease`, `release`)이 실패한다.
 - **데이터는 앱과 따로 배포한다**(ADR-061). 서버 저장소의 `deploy-data.sh`가 데이터 빌드를 `/var/www/data-<커밋>`에 올리고 데이터 링크만 옮긴다. 앱 릴리스는 데이터를 담지 않고, 데이터 배포는 앱 버전과 태그를 바꾸지 않는다. 릴리스 노트의 「본문 데이터」(`changelog.py`)는 앞 정식 태그 이후 앱 저장소의 데이터 포인터가 옮겨 간 범위이고, 그 사이에 데이터만 따로 운영에 나갔을 수 있다.
-  - **데이터의 운영 배포**(ADR-071 §6)는 실행 단추 워크플로 `deploy-data-prod.yml`이다. GitHub의 Actions 화면에서 이 워크플로를 골라 「Run workflow」로 dev에서 시작한다. 클라우드 세션은 REST API로 시작한다(워크플로의 머리 주석). 환경 `data-prod`의 승인을 받은 뒤, 실행을 시작할 때 dev.anglican.kr이 배포하고 있던 데이터를 운영에 배포한다. 승인자는 실행 요약의 데이터 버전을 dev.anglican.kr의 설정 화면에서 확인한 것과 비교한다.
+  - **데이터의 운영 배포**(ADR-072 §6)는 실행 단추 워크플로 `deploy-data-prod.yml`이다. GitHub의 Actions 화면에서 이 워크플로를 골라 「Run workflow」로 dev에서 시작한다. 클라우드 세션은 REST API로 시작한다(워크플로의 머리 주석). 환경 `data-prod`의 승인을 받은 뒤, 실행을 시작할 때 dev.anglican.kr이 배포하고 있던 데이터를 운영에 배포한다. 승인자는 실행 요약의 데이터 버전을 dev.anglican.kr의 설정 화면에서 확인한 것과 비교한다.
     - 승인을 기다리는 동안 데이터 저장소의 CI가 dev에 새 데이터를 올렸으면 배포하지 않고 멈춘다. 운영은 그대로다. 새 데이터를 배포하려면 워크플로를 새로 실행한다. 실패한 잡만 다시 실행하면 같은 커밋으로 다시 멈춘다.
     - 검증이 실패하면 `rollback.yml`을 `data-prod`로 실행한다. 되돌린 뒤에는 그 실행을 다시 실행하지 않는다.
   - **앱이 먼저 운영에 나가야 하는 데이터 변경**은 형식 번호를 올리는 변경이다(ADR-061 §3). 반대로 **데이터가 먼저 운영에 나가야 하는 앱 변경**도 있다. 앱이 새 데이터 파일이나 칸을 읽게 되면, 그 데이터 PR을 머지하고 운영 배포까지 마친 뒤에 main을 앞당긴다(2026-12-02, 16자리 매니페스트 `*-manifest-v2.json`, ADR-021 §2 「해시의 길이」). CI는 형식 번호만 비교하므로 형식 번호가 같은 데이터의 순서는 지켜 주지 못한다. 데이터 저장소에서 머지하면 CI가 dev.anglican.kr에만 올린다(ADR-061 §5). 새 파일은 서버 저장소의 데이터 배포 목록(`scripts/data-deploy-manifest.txt`)에도 넣는데, 목록에 있는 파일이 데이터 커밋에 없으면 데이터 빌드가 멈춘다. 그래서 서버 PR을 머지한 직후 데이터 PR을 머지하고, 그 사이에는 데이터를 배포하지 않는다.
-- **되돌리기**(ADR-071 §7)는 실행 단추 워크플로 `rollback.yml`이다. dev에서 시작하고 입력 `target`으로 `app-dev`, `app-prod`, `data-prod` 가운데 고른다. 운영 둘은 승인을 받는다. dev.anglican.kr의 데이터는 데이터 저장소의 실행 단추로 되돌린다.
+- **되돌리기**(ADR-072 §7)는 실행 단추 워크플로 `rollback.yml`이다. dev에서 시작하고 입력 `target`으로 `app-dev`, `app-prod`, `data-prod` 가운데 고른다. 운영 둘은 승인을 받는다. dev.anglican.kr의 데이터는 데이터 저장소의 실행 단추로 되돌린다.
   - 되돌리기는 사이트를 바로 전 빌드와 맞바꾼다. 한 번 더 실행하면 떠난 빌드로 돌아간다.
   - 한 번만 시도하고 다시 실행하지 않는다. 종료 코드 75(서버에 연결하지 못함)면 아무것도 바뀌지 않았으므로 다시 시작해도 된다. 그 밖의 실패면 실행 요약과 사이트의 설정 화면으로 지금의 빌드를 확인한 뒤에 다시 시작한다.
   - 되돌리기는 같은 사이트의 배포와 한 동시 실행 묶음에서 차례로 돈다. 한쪽이 기다리던 다른 쪽을 취소할 수 있으므로, 취소된 쪽은 다른 쪽이 끝난 뒤 사이트를 보고 필요하면 다시 실행한다. 돌고 있는 배포 뒤에 선 되돌리기는 그 배포가 올린 빌드를 되돌린다(실행 요약의 표가 전과 뒤를 보인다).
-  - 승인 대기: 배포나 되돌리기의 승인 요청이 뜨지 않은 채 잡이 기다리는 상태로 보이면, 같은 사이트에서 승인을 기다리는 다른 실행(앞 배포 실행, `retry` 잡의 둘째 승인, 다른 되돌리기)이 있는지 보고 그것을 먼저 거절하거나 취소한다. 답하지 않은 승인 요청은 답하거나 기한(30일)이 지날 때까지 그 사이트의 배포와 되돌리기를 막을 수 있다(ADR-071 §7).
+  - 승인 대기: 배포나 되돌리기의 승인 요청이 뜨지 않은 채 잡이 기다리는 상태로 보이면, 같은 사이트에서 승인을 기다리는 다른 실행(앞 배포 실행, `retry` 잡의 둘째 승인, 다른 되돌리기)이 있는지 보고 그것을 먼저 거절하거나 취소한다. 답하지 않은 승인 요청은 답하거나 기한(30일)이 지날 때까지 그 사이트의 배포와 되돌리기를 막을 수 있다(ADR-072 §7).
 - **비상 경로**: GitHub나 계정에 문제가 생겨 워크플로를 쓸 수 없으면 PC에서 서버 저장소의 스크립트를 실행한다. `deploy.sh dev`, `deploy.sh promote`, `deploy-data.sh promote`, `deploy.sh rollback <dev|prod>`, `deploy-data.sh rollback <dev|prod>`다. `prerelease.sh`는 GitHub Actions를 쓸 수 없어 `prerelease` 잡을 다시 실행할 수 없을 때, 워크플로가 만들지 못한 pre-release를 만드는 데만 쓴다.
   - `deploy.sh promote`는 `APP_ROOT`가 origin/main이고, dev가 가리키는 빌드 폴더가 origin/main의 빌드(같은 빌드 커밋의 폴더)일 때만 운영을 바꾼다. main의 끝이 문서 커밋이어도 된다. 그리고 `APP_ROOT`에서 빌드한 파일과 그 폴더의 파일을 비교해, 다르면 운영을 바꾸지 않는다. 빌드 폴더 이름은 CI 키로도 만들 수 있어 증명이 되지 않는다(2026-11-28).
   - 빌드는 배포 사본의 JS와 CSS에서 주석과 공백을 뺀다(ADR-001 「배포 사본의 주석과 공백」). 손으로 `deploy.sh dev`, `prod`, `promote`를 실행할 때는 `APP_ROOT`에서 `npm ci`를 먼저 실행해 둔다. 고정한 도구가 없거나 버전이 다르면 빌드가 멈춘다. 작업 폴더의 `node_modules`가 원래 폴더의 것을 가리키는 심볼릭 링크이면, 원래 폴더의 `package-lock.json`이 그 커밋과 같은지 본다(2026-12-02).
@@ -88,7 +88,7 @@
 - `scripts/`
   - `release.py`: `version.json`과 `sw-version.js`를 올리고 커밋한다. `sw.js`가 `sw-version.js`를 `importScripts`로 가져와 셸 캐시 이름을 만든다(ADR-021).
   - `changelog.py`: 릴리스 노트용 변경 목록이다. 앱 git log와 data 서브모듈의 비교를 함께 보며, `--generate-notes`를 대신한다.
-  - `release_notes.py`: 릴리스 PR 원장(머리말 `branch: release/X.Y.Z`)에서 「릴리스 노트 초안」 절을 찍는다. `--tag-title`이면 머리말의 `tag_title`만 찍는다. 원장이나 절이 없으면 종료 코드 3이다. 배포 워크플로가 태그와 Release의 노트를 만들 때 쓴다(ADR-071 §3).
+  - `release_notes.py`: 릴리스 PR 원장(머리말 `branch: release/X.Y.Z`)에서 「릴리스 노트 초안」 절을 찍는다. `--tag-title`이면 머리말의 `tag_title`만 찍는다. 원장이나 절이 없으면 종료 코드 3이다. 배포 워크플로가 태그와 Release의 노트를 만들 때 쓴다(ADR-072 §3).
   - `publish_release.sh`: 태그와 Release를 만든다(`<태그> <커밋> <pre|final> <노트 파일> [제목]`). `gh api`만 쓰고, 태그가 이미 있으면 옮기지 않는다. 같은 커밋의 태그면 빠진 Release만 만든다. 배포 워크플로의 쓰기 잡이 이 파일 하나만 받아 실행한다.
   - `deploy_plan.sh`: dev에 들어온 push가 새 빌드 커밋을 담는지 보고 `deploy=true`나 `deploy=false`를 찍는다(`<before> <빌드 커밋>`). 판정할 수 없으면 `true`다.
   - 세 스크립트의 시험은 `tests/unit/publish_release.test.js`, `tests/unit/deploy_plan.test.js`, `scripts/test_release_notes.py`다. 파이썬 시험은 `python3 -m unittest discover -s scripts -p 'test_*.py'`로 실행한다.
@@ -104,15 +104,15 @@
 - CI(`.github/workflows/`)
   - `test.yml`: 필수 검사 「Unit tests」. Node 24로 `npm ci` 뒤에 `node --test tests/unit/*.test.js`와 `npm run typecheck`를 돌린다(ADR-012, 013). 유닛 테스트 가운데 `strip_deploy.test.js`가 설치한 도구를 쓴다(2026-12-02). 로컬에서도 `npm test` 전에 `npm ci`가 있어야 한다. `node_modules`를 원래 폴더로 이어 둔 작업 폴더는 #771이 머지된 뒤 원래 폴더에서 `npm ci`를 한 번 실행한다. 도구가 없으면 그 시험이 실행할 명령(`cd <앱 checkout> && npm ci`)을 적고 실패한다. 같은 잡이 `scripts/test_*.py`(릴리스 스크립트의 파이썬 유닛 테스트)도 실행한다. `pull_request` 이벤트로 실행되고, dev에 머지된 커밋에서 한 번 더 실행된다.
   - `prose.yml`: 문장 검사. PR이 고친 줄만 보고 경고만 낸다. 필수 검사가 아니다(`tools/prose/README.md`).
-  - `deploy-dev.yml`: dev에 빌드를 바꾸는 push가 들어오면 dev.anglican.kr에 배포하고, 정식 태그가 없는 버전이면 태그와 pre-release를 만든다(ADR-071 §1, §3). 잡은 `plan`, `build`(환경 `build`), `deploy`, `retry`(환경 `dev`), `prerelease`다. 빌드 잡만 `npm ci --ignore-scripts`로 주석 제거 도구를 받고, 배포 잡은 서버 저장소의 `deploy.sh dev-ci`만 실행한다. 키와 서버 주소는 GitHub 환경의 시크릿에 있고, dev 키는 dev 말고는 바꾸지 못한다. 무엇을 하고 실패하면 무엇을 하는지는 워크플로의 머리 주석에 있다.
+  - `deploy-dev.yml`: dev에 빌드를 바꾸는 push가 들어오면 dev.anglican.kr에 배포하고, 정식 태그가 없는 버전이면 태그와 pre-release를 만든다(ADR-072 §1, §3). 잡은 `plan`, `build`(환경 `build`), `deploy`, `retry`(환경 `dev`), `prerelease`다. 빌드 잡만 `npm ci --ignore-scripts`로 주석 제거 도구를 받고, 배포 잡은 서버 저장소의 `deploy.sh dev-ci`만 실행한다. 키와 서버 주소는 GitHub 환경의 시크릿에 있고, dev 키는 dev 말고는 바꾸지 못한다. 무엇을 하고 실패하면 무엇을 하는지는 워크플로의 머리 주석에 있다.
     - 이 저장소는 공개라 워크플로의 실행 로그를 누구나 본다. 로그에 남기지 않을 값은 키가 아니어도 변수(`vars`)가 아니라 시크릿에 둔다. 변수는 로그에 값이 그대로 찍히고, 시크릿은 `***`로 가려진다(2026-11-29).
     - SSH로 GitHub에 접속하는 워크플로(`deploy-dev.yml`, `deploy-prod.yml`, `deploy-data-prod.yml`, `rollback.yml`, `sync-data.yml`, `engine-data.yml`)는 GitHub의 호스트 키를 `api.github.com/meta`에서 받는다. 이 요청에는 그 실행의 토큰(`github.token`)을 붙인다. 토큰 없이는 실행기 IP마다 시간당 60번이라 다른 저장소의 작업과 함께 한도가 차서 403으로 멈춘 적이 있다(2026-11-30, `2.2.11-241a395`의 dev 배포). 새 비밀값은 필요 없고, `/meta`는 권한도 필요 없다.
-  - `deploy-prod.yml`: main에 push가 들어오면 환경 `prod`의 승인을 받은 뒤 운영에 배포하고, 정식 태그와 Release를 만든다(ADR-071 §1, §3, §4). 잡은 `build`(환경 `build`), `deploy`, `retry`(환경 `prod`), `release`다. 운영 키는 운영 링크만 옮기고, 서버가 GitHub에서 main을 직접 읽어 main이거나 main의 조상인 커밋의 빌드만 받는다(ADR-071 §5).
-  - `deploy-data-prod.yml`: 실행 단추(`workflow_dispatch`, dev에서만)로 시작해 환경 `data-prod`의 승인을 받은 뒤 dev.anglican.kr의 데이터를 운영에 배포한다(ADR-071 §6). 데이터 저장소는 저장소 시크릿 `DATA_DEPLOY_KEY`로 받는다.
-  - `rollback.yml`: 실행 단추로 사이트 하나를 바로 전 빌드로 되돌린다(ADR-071 §7). 입력 `target`은 `app-dev`, `app-prod`, `data-prod`이고, 운영 둘은 승인을 받는다. 연결 실패에도 다시 실행하지 않는다.
-  - `deploy-paths.yml`: 검사 「Deploy paths」. 워크플로, `.github/server-commit`, 빌드가 실행하는 스크립트, `package.json`, `package-lock.json`, `tests/unit/workflows.test.js`를 바꾸는 PR에 경고를 남기고 통과로 끝난다. 필수 검사가 아니다(ADR-071 §8).
-  - 서버 저장소는 `.github/server-commit`에 적은 커밋만 받는다(ADR-071 §9). 서버 저장소의 변경을 배포에 쓰려면 이 파일을 바꾸는 PR을 dev에 머지한다. 이 PR은 빌드를 바꾸는 PR이라 dev에 배포된다.
-  - `sync-data.yml`의 토큰 `SYNC_DATA_PR_PAT`은 환경 `sync`(dev에서만 꺼낸다)에 둔다(ADR-071 §8).
+  - `deploy-prod.yml`: main에 push가 들어오면 환경 `prod`의 승인을 받은 뒤 운영에 배포하고, 정식 태그와 Release를 만든다(ADR-072 §1, §3, §4). 잡은 `build`(환경 `build`), `deploy`, `retry`(환경 `prod`), `release`다. 운영 키는 운영 링크만 옮기고, 서버가 GitHub에서 main을 직접 읽어 main이거나 main의 조상인 커밋의 빌드만 받는다(ADR-072 §5).
+  - `deploy-data-prod.yml`: 실행 단추(`workflow_dispatch`, dev에서만)로 시작해 환경 `data-prod`의 승인을 받은 뒤 dev.anglican.kr의 데이터를 운영에 배포한다(ADR-072 §6). 데이터 저장소는 저장소 시크릿 `DATA_DEPLOY_KEY`로 받는다.
+  - `rollback.yml`: 실행 단추로 사이트 하나를 바로 전 빌드로 되돌린다(ADR-072 §7). 입력 `target`은 `app-dev`, `app-prod`, `data-prod`이고, 운영 둘은 승인을 받는다. 연결 실패에도 다시 실행하지 않는다.
+  - `deploy-paths.yml`: 검사 「Deploy paths」. 워크플로, `.github/server-commit`, 빌드가 실행하는 스크립트, `package.json`, `package-lock.json`, `tests/unit/workflows.test.js`를 바꾸는 PR에 경고를 남기고 통과로 끝난다. 필수 검사가 아니다(ADR-072 §8).
+  - 서버 저장소는 `.github/server-commit`에 적은 커밋만 받는다(ADR-072 §9). 서버 저장소의 변경을 배포에 쓰려면 이 파일을 바꾸는 PR을 dev에 머지한다. 이 PR은 빌드를 바꾸는 PR이라 dev에 배포된다.
+  - `sync-data.yml`의 토큰 `SYNC_DATA_PR_PAT`은 환경 `sync`(dev에서만 꺼낸다)에 둔다(ADR-072 §8).
   - 액션은 버전 태그 대신 40자 커밋 해시로 고정하고 줄 끝에 버전을 주석으로 적는다. 모든 워크플로는 맨 위에 `permissions`를 둔다. `tests/unit/workflows.test.js`가 고정과, 배포 키나 쓰기 토큰이 있는 잡의 규칙(npm과 node를 실행하지 않는다, 정해 둔 액션만 쓴다, dev나 main의 push와 실행 단추로만 시작한다 등, `tests/README.md`)을 본다.
   - `ledger.yml`: 필수 검사 「Change ledger」. dev나 main으로 가는 PR에 새 원장이 있는지 보고, 머지된 원장의 변경을 막는다. `sync/` 자동 PR은 면제한다. dev에서 main으로 가는 PR(운영 반영)은 새 원장을 요구하지 않고 머지된 원장을 고쳤는지만 본다. 원장은 작업 PR이 dev에 이미 넣었고, 데이터 자동 PR만 모아 운영에 낼 때는 새 원장이 없다.
 - Claude Code 훅(`.claude/hooks/`)
