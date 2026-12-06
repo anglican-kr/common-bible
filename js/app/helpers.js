@@ -649,6 +649,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     new ResizeObserver(() => {
       document.documentElement.style.setProperty("--top-bar-h", `${bar.getBoundingClientRect().height}px`);
       for (const fn of [...barResizeCallbacks]) {
+        // One stopped by an earlier follower in this same round is not run (as a disconnected observer would not be)
+        if (!barResizeCallbacks.has(fn)) continue;
         // One failing follower must not keep the others off the bar. Rethrown on its own so it is still reported.
         try { fn(); } catch (err) { queueMicrotask(() => { throw err; }); }
       }
@@ -671,7 +673,10 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     // A wrapper of its own, so the same function given twice is two subscriptions and each stop ends only its own
     const entry = () => fn();
     barResizeCallbacks.add(entry);
-    const stop = () => { barResizeCallbacks.delete(entry); };
+    const stop = () => {
+      barResizeCallbacks.delete(entry);
+      signal?.removeEventListener("abort", stop);
+    };
     signal?.addEventListener("abort", stop, { once: true });
     return stop;
   }

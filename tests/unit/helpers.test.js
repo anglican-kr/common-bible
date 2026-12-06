@@ -1354,6 +1354,20 @@ test("onBarResize: 돌려준 함수나 signal 의 중단으로 멈춘다. 같은
   assert.equal(late, 0);
 });
 
+test("onBarResize: 같은 알림 안에서 앞의 함수가 멈춘 구독은 그 알림에서도 부르지 않는다 — 판이 툴팁을 닫으면 툴팁은 따라가지 않는다", () => {
+  const h = loadHelpers();
+  withBar(h);
+  const o = fakeBarObserver(h);
+  h.helpers.watchBar();
+  let tooltip = 0;
+  /** @type {() => void} */
+  let stopTooltip = () => {};
+  h.helpers.onBarResize(() => { stopTooltip(); });
+  stopTooltip = h.helpers.onBarResize(() => { tooltip++; });
+  o.fire();
+  assert.equal(tooltip, 0);
+});
+
 test("onBarResize: 한 함수가 던져도 나머지는 불리고, 던진 오류는 따로 다시 던져 알린다", () => {
   const h = loadHelpers();
   withBar(h);

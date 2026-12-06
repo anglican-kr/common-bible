@@ -23,8 +23,8 @@ title: "refactor: 상단 바의 크기 변화를 알리는 관찰 하나로 모�
 
 ## 검증
 
-- 유닛 2645건과 타입 검사가 통과했다. 바뀐 시험:
-  - `helpers.test.js`: `watchBar` 2(옛 `publishBarHeight` 2를 옮김), `onBarResize` 3(받은 차례와 `--top-bar-h`를 고친 뒤 부름, 관찰보다 먼저 구독한 것, 멈춤과 `signal`과 같은 함수 두 번, 던진 오류)
+- 유닛 2646건과 타입 검사가 통과했다(리뷰 반영 뒤). 바뀐 시험:
+  - `helpers.test.js`: `watchBar` 2(옛 `publishBarHeight` 2를 옮김), `onBarResize` 4(받은 차례와 `--top-bar-h`를 고친 뒤 부름, 관찰보다 먼저 구독한 것, 멈춤과 `signal`과 같은 함수 두 번, 던진 오류, 같은 알림에서 멈춘 구독)
   - `drop-panel.test.js`(새 파일): `track` 2(열린 판만 다시 잡음, 두 판이 따로 받음)
   - `views.test.js`: 장 고르기 판 시험 1을 `track`에 자리 잡는 함수를 넘기는지로 바꿨다.
 - e2e는 상단 바를 따라가는 시험만 골라 10건이 통과했다. 장 고르기 판(`test_navigation.py` 2), 달력과 주간 라벨과 목록의 스크롤 여백(`test_calendar_view.py` 7), 주석 툴팁(`test_note_tooltip.py` 1)이다.
@@ -40,3 +40,11 @@ title: "refactor: 상단 바의 크기 변화를 알리는 관찰 하나로 모�
 - `docs/roadmap.md`: 「지금」 2번의 진행
 - `docs/pending-decisions.md`: 1-1의 차례를 정한 것과 진행
 - `tests/README.md`: `helpers.test.js` 줄, `drop-panel.test.js` 줄
+- `css/style.css`: 캘린더 목록의 스크롤 여백 주석의 함수 이름
+
+## 리뷰 반영
+
+- 1회차(`/code-review medium`): 버그는 없고 작은 지적 셋을 고쳤다.
+  - 같은 알림 안에서 앞의 함수가 뒤의 구독을 멈추면(판의 자리를 잡다 주석 툴팁을 닫는 때) 멈춘 함수가 그 알림에서도 불렸다. 따로 된 관찰기를 끊으면 그 회차에도 불리지 않던 것과 같게, 부르기 전에 구독이 살아 있는지 본다. 지금은 툴팁이 숨었는지 다시 보아 해가 없었다. 유닛 1건(고치기 전 코드에서 실패를 보았다).
+  - `signal`을 준 구독을 돌려받은 함수로 멈추면 `signal`에 붙인 중단 처리가 남았다. 멈출 때 함께 뗀다. 지금 `signal`을 쓰는 캘린더 목록은 돌려받은 함수를 부르지 않아 쌓이지 않았다.
+  - `css/style.css`의 주석이 옛 이름 `publishBarHeight`를 가리켰다.
