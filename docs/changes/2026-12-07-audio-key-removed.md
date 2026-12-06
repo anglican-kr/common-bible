@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: docs/audio-key-removed
+pr: 854
 title: "docs: 오디오 저장소 키를 지운 기록과 ADR-021 고치기"
 ---
 
