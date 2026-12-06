@@ -1,4 +1,5 @@
 ---
+pr: 833
 date: 2026-12-06
 branch: docs/notes-button-spot
 title: "docs: 단추 자리만 옮긴 변경은 릴리스 노트에 쓰지 않는다"
