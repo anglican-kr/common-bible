@@ -384,9 +384,8 @@ def test_landscape_resume_pill_stays_between_the_tab_bar_and_search(browser):
         assert _receives_taps(page, ".resume-banner-link")
         assert _receives_taps(page, ".resume-banner-close")
         assert _receives_taps(page, DOCK_CONTROLS)
-        reserve = page.evaluate("() => getComputedStyle(document.documentElement).fontSize")
         assert page.evaluate("() => getComputedStyle(document.getElementById('app')).paddingBottom") == \
-            f"{4.5 * float(reserve[:-2]):g}px"   # --tabbar-reserve 그대로(아래 안전 영역 0)
+            "72px"   # --tabbar-reserve 그대로(독 줄 4px + 60px + 8px, 아래 안전 영역 0)
         page.click(".resume-banner-link")
         page.wait_for_url(f"{BASE}/gen/3?resume=1")
     finally:

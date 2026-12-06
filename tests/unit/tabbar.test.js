@@ -9,7 +9,7 @@
 // Coverage:
 //   - nextScrollCollapsed (SCROLL): 스크롤 축소의 접기와 펴기
 //   - syncHeaderNav (HEADER_NAV): 데스크톱 상단 바의 목적지 탭 표시
-//   - noticeBottom (NOTICE): 하단 알림 열을 화면 아래 막대 가운데 가장 위의 것보다 위에 두는 거리
+//   - noticeBottom (NOTICE): 하단 알림 열을 화면 아래 막대 가운데 가장 위의 것보다 위에 두는 거리(막대를 고르는 일은 bars.test.js)
 //   - viewportShift, isTextEntry (VIEWPORT): iOS가 상단 바와 하단 막대를 화면에서 밀어 낸 길이(known-issues §88)
 //   - layoutSurplus, bottomShift (VIEWPORT): 기준 영역이 보이는 화면보다 긴 동안 하단 막대를 옮기는 길이(known-issues §93)
 //   - pushDiag, diagLine (VIEWPORT_DIAG): dev의 화면 진단 기록 — 바뀐 값만 한 줄씩, 처음 줄과 최근 줄을 남긴다(known-issues §93)
@@ -121,32 +121,18 @@ function noticeCtx() {
   vm.runInContext(extractBlock("NOTICE"), ctx, { filename: "tabbar-notice.js" });
   return ctx;
 }
-const box = (top, bottom) => ({ top, bottom, height: bottom - top });
-
-test("noticeBottom: 탭 독 위 8px — 업데이트 토스트가 탭 바를 가리지 않는다", () => {
+test("noticeBottom: 화면 아래 막대가 가리기 시작하는 자리(bars.js bottomBarsTop)보다 8px 위 — 업데이트 토스트가 탭 바를 가리지 않는다", () => {
   const { noticeBottom } = noticeCtx();
   // iPhone 13 세로(높이 664): dock 600-660.
-  assert.equal(noticeBottom([box(600, 660)], 664), 72);
-});
-
-test("noticeBottom: 여러 막대 가운데 가장 위의 것 — 탭 독 위에 뜬 오디오 바와 이어 읽기 알약, 선택 바 위의 카운트 칩", () => {
-  const { noticeBottom } = noticeCtx();
-  assert.equal(noticeBottom([box(600, 660), box(522, 583)], 664), 150);
-  assert.equal(noticeBottom([box(600, 660), box(554, 592)], 664), 118);
+  assert.equal(noticeBottom(600, 664), 72);
   // 세로의 이어 읽기 알약은 탭 독 위의 따로 된 줄이다(390×844: 독 780-840, 알약 712-772).
-  assert.equal(noticeBottom([box(780, 840), box(712, 772)], 844), 140);
-});
-
-test("noticeBottom: 숨은 막대(빈 상자)와 화면 위쪽 절반의 상자는 세지 않는다", () => {
-  const { noticeBottom } = noticeCtx();
-  // 큰 화면의 이어 읽기 배너는 헤더 아래에 붙어 있다.
-  assert.equal(noticeBottom([box(0, 0), box(56, 100), box(600, 660)], 664), 72);
+  assert.equal(noticeBottom(712, 844), 140);
+  assert.equal(noticeBottom(599.6, 664), 72);   // 반올림한다
 });
 
 test("noticeBottom: 화면 아래에 막대가 없으면(데스크톱) null — CSS의 기본 자리를 쓴다", () => {
   const { noticeBottom } = noticeCtx();
-  assert.equal(noticeBottom([], 800), null);
-  assert.equal(noticeBottom([box(0, 0)], 800), null);
+  assert.equal(noticeBottom(800, 800), null);
 });
 
 // ── VIEWPORT — iOS가 상단 바와 하단 막대를 화면에서 밀어 낸 길이(known-issues §88) ──────────

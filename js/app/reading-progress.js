@@ -424,17 +424,6 @@ function initialTimes(count, n) {
   return Array.from({ length: count }, (_, i) => (i < done ? SEEN_MS : 0));
 }
 
-/**
- * Bottom of the visible region: the viewport's bottom, or the top of a bottom bar (tab bar, audio bar) that sits in
- * the lower half of the viewport, whichever is higher. A bar in the upper half, or below the screen, is not over text.
- * @param {number} viewportHeight @param {ReadonlyArray<number>} uiTops  tops of the bottom bars that are shown
- * @returns {number}
- */
-function visibleBottom(viewportHeight, uiTops) {
-  let bottom = viewportHeight;
-  for (const top of uiTops) if (top >= viewportHeight / 2 && top < bottom) bottom = top;
-  return bottom;
-}
 // ── END READING_TIMING ──
 
 // ── BEGIN AUDIO_HEARD ──
@@ -538,17 +527,6 @@ const PARTIAL_SAVE_DELAY_MS = 500;
 /** @type {ChapterTracker | null} */
 let _tracker = null;
 
-/** Tops of the bottom bars shown now: the small screen's tab dock and the audio bar. @returns {number[]} */
-function bottomBarTops() {
-  /** @type {number[]} */
-  const tops = [];
-  for (const id of ["tab-dock", "audio-bar"]) {
-    const bar = document.getElementById(id);
-    if (bar && bar.getClientRects().length > 0) tops.push(bar.getBoundingClientRect().top);
-  }
-  return tops;
-}
-
 /** @param {ChapterTracker} t */
 function measure(t) {
   const now = performance.now();
@@ -556,8 +534,10 @@ function measure(t) {
   t.last = now;
   // 화면이 가려진 동안(다른 탭, 앱 전환)은 시간을 더하지 않는다(ADR-069 §1). 지난 시각만 옮겨 다시 보일 때 그 사이를 더하지 않는다
   if (document.visibilityState !== "visible") return;
+  // 보이는 자리는 상단 바 아래부터 화면 아래 막대(탭 독, 오디오 바, 선택 바와 카운트 칩, 이어 읽기 알약)의 위까지다. 선택 바와 알약에
+  // 가린 절도 보인 것이 아니다(사용자 결정 2026-12-07)
   const viewTop = window.appBars?.barBottom() ?? 0;
-  const viewBottom = visibleBottom(window.innerHeight, bottomBarTops());
+  const viewBottom = window.appBars?.bottomBarsTop() ?? window.innerHeight;
   const boxes = t.items.map((el) => {
     const box = el.getBoundingClientRect();
     return /** @type {[number, number]} */ ([box.top, box.bottom]);
@@ -740,13 +720,13 @@ function chapterHeard(bookId, chapter, heardSec = 0) {
 window.readingProgress = {
   chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace, readingHref, addChapterRead,
   setPartial, partialSeconds, addReadLog, placeRecord, isSeen, tickTime, wholeSeconds, addSeenTime, readPrefix, seenNeeds,
-  visitPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard,
+  visitPrefix, initialTimes, startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard,
   heardEnough, heardSeconds,
 };
 
 export {
   chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace, readingHref, bookListHref, addChapterRead,
   setPartial, partialSeconds, addReadLog, placeRecord, isSeen, tickTime, wholeSeconds, addSeenTime, readPrefix, seenNeeds,
-  visitPrefix, initialTimes, visibleBottom, startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard,
+  visitPrefix, initialTimes, startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard,
   heardEnough, heardSeconds,
 };

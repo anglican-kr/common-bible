@@ -53,7 +53,7 @@ Google Drive 동기화와 OAuth는 외부 서비스에 의존한다. 서버가 �
         ┌────────────────────────────────────────────────────────────┐
         │  브라우저 (PWA)                                            │
         │                                                            │
-        │   ┌─ index.html (<script src> 33개) ─────┐                 │
+        │   ┌─ index.html (<script src> 34개) ─────┐                 │
         │   │  app.js + app/* 20개 (화면)          │                 │
         │   │   + import 전용 app/* 7개            │                 │
         │   │   + 처음 갈 때 import() 4개(교회력)  │                 │
@@ -165,17 +165,17 @@ scripts/gen_manifests.py  ← 콘텐츠 해시 매니페스트 (ADR-021)
 
 ## 4. 런타임: 클라이언트 모듈 지도
 
-런타임 코드는 자바스크립트 파일 45개로 나뉜다(`js/` 8개, `js/app/` 32개, `js/sync/` 5개). 메인 스레드에서 쓰는 파일이 44개이고, 그 안에 `index.html`의 `<script src>` 33개, `import`로만 불러오는 모듈 7개(`bookmark-*` 6개와 `reading-progress.js`), 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 4개가 있다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
+런타임 코드는 자바스크립트 파일 46개로 나뉜다(`js/` 8개, `js/app/` 33개, `js/sync/` 5개). 메인 스레드에서 쓰는 파일이 45개이고, 그 안에 `index.html`의 `<script src>` 34개, `import`로만 불러오는 모듈 7개(`bookmark-*` 6개와 `reading-progress.js`), 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 4개가 있다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
 
-ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메인 모듈 8개로 나뉘었고, 남은 `app.js`에는 부트스트랩과 서비스 워커 등록 정도만 있다. 자세한 분할 결과는 [`docs/archive/design/app-modularization.md`](archive/design/app-modularization.md). 분할과 함께 ADR-019로 모듈 시스템을 **ESM으로 한꺼번에 전환**했다(2026-05-09 · 05-10). 이후 ADR-022(인용과 주석), ADR-027, ADR 030-035, ADR-037, ADR-038이 모듈을 더했다. ADR-034 2차 분할과 그 뒤의 `bookmark.js` 분할이 커진 모듈을 나눠, 지금 `js/app/` 도메인 모듈은 **32개**다(교회력 엔진 `liturgical-engine.js`, 성무일과 엔진 `office-engine.js`, 전례독서 뷰 `lectionary.js`, 캘린더 탭 `calendar.js` 포함).
+ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메인 모듈 8개로 나뉘었고, 남은 `app.js`에는 부트스트랩과 서비스 워커 등록 정도만 있다. 자세한 분할 결과는 [`docs/archive/design/app-modularization.md`](archive/design/app-modularization.md). 분할과 함께 ADR-019로 모듈 시스템을 **ESM으로 한꺼번에 전환**했다(2026-05-09 · 05-10). 이후 ADR-022(인용과 주석), ADR-027, ADR 030-035, ADR-037, ADR-038이 모듈을 더했다. ADR-034 2차 분할과 그 뒤의 `bookmark.js` 분할이 커진 모듈을 나눠, 지금 `js/app/` 도메인 모듈은 **33개**다(교회력 엔진 `liturgical-engine.js`, 성무일과 엔진 `office-engine.js`, 전례독서 뷰 `lectionary.js`, 캘린더 탭 `calendar.js` 포함).
 
 ### 로드 방식
 
-`index.html`이 `<script src>` 태그 33개(로컬 JS)를 의존성이 있는 순서대로 **명시적으로 나열**한다(ADR-019 §"채택 방식"). 이 밖에 Google 태그 외부 스크립트(`async`) 1개와 JSON-LD 데이터 블록 1개가 있다. 진입점 하나를 두고 ESM `import` 그래프가 불러오게 하는 구조가 **아니다**. 모듈 대부분이 자기 `<script>` 태그를 가지며, 브라우저는 태그를 만나는 순서대로 불러온다. 예외는 아래 열이다. `bookmark-*` 5개는 태그 없이 `bookmark.js`의 `import`를 따라, 읽기 기록 모듈 `reading-progress.js`는 `routing.js`, `views.js`, `bookmark-tree.js`의 `import`를 따라 부팅할 때 불러온다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)은 부팅할 때 싣지 않고, `/calendar`와 `/lectionary`에 처음 갈 때 `routing.js`의 `import()`로 불러온다(ADR-038 §2 「구현」).
+`index.html`이 `<script src>` 태그 34개(로컬 JS)를 의존성이 있는 순서대로 **명시적으로 나열**한다(ADR-019 §"채택 방식"). 이 밖에 Google 태그 외부 스크립트(`async`) 1개와 JSON-LD 데이터 블록 1개가 있다. 진입점 하나를 두고 ESM `import` 그래프가 불러오게 하는 구조가 **아니다**. 모듈 대부분이 자기 `<script>` 태그를 가지며, 브라우저는 태그를 만나는 순서대로 불러온다. 예외는 아래 열이다. `bookmark-*` 5개는 태그 없이 `bookmark.js`의 `import`를 따라, 읽기 기록 모듈 `reading-progress.js`는 `routing.js`, `views.js`, `bookmark-tree.js`의 `import`를 따라 부팅할 때 불러온다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)은 부팅할 때 싣지 않고, `/calendar`와 `/lectionary`에 처음 갈 때 `routing.js`의 `import()`로 불러온다(ADR-038 §2 「구현」).
 
 | 로드 모드                                | 파일 수 | 비고                                                                                                                 |
 | ---------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
-| `<script type="module">` (자동 지연 실행) | 28      | 대부분의 모듈. 모듈 범위(scope)에서 `import`와 `export`를 쓸 수 있다                                                                   |
+| `<script type="module">` (자동 지연 실행) | 30      | 대부분의 모듈. 모듈 범위(scope)에서 `import`와 `export`를 쓸 수 있다                                                                   |
 | `<script defer>` (classic)               | 3       | `audio-cache.js`, `manifest-sync.js`, `offline-save.js`. `sw.js`도 `audio-cache.js`를 `importScripts()`로 불러오므로 classic이어야 한다(ADR-019 §"예외"). 나머지 둘도 classic이지만 `sw.js`는 불러오지 않는다 |
 | `<script>` (head, 즉시 실행)             | 1       | `pre-fetch.js`. `<head>`에서 즉시 `data/books.json` 내려받기를 시작한다. `type="module"`은 자동으로 지연 실행되어 요청이 늦어진다 |
 
@@ -203,7 +203,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | 파일                               | 역할                                                                                                                                                                       | 라인 수 |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | `js/app/helpers.js`                | 공통 DOM 헬퍼(`_$`/`el`/`clearNode`/`setInert`/`trapFocus`)와 `emptyState` 빌더. 헤더 아이콘을 그리는 `headerIcon`과 `HEADER_ICON_PATHS`(헤더 아이콘 SVG 규격 하나와 글리프마다 path 하나. 집 단추와 인용 시트 뒤로 단추가 함께 쓴다). 새 탭에서 열리는 클릭인지 판정하는 `isModifiedClick`(전역 `<a>` 인터셉터와 탭 처리기가 함께 쓴다). 같은 화면을 다시 그린 뒤 누른 컨트롤로 포커스와 화면 위치를 돌려주는 `focusSpotOf`와 `restoreFocusSpot`(라우터가 연결한다. 캘린더 목록은 스크롤 중에 상단 바를 다시 그릴 때 직접 쓴다. 포커스를 잃었을 때만 돌려주고, `#app` 밖의 고정된 컨트롤은 포커스만 돌려준다. ADR-031 §5). 탭 줄(`.top-tabs`)의 밑줄을 누른 탭으로 미끄러뜨리는 `tabUnderlineSpot`과 `slideTabUnderline`(고르기 전에 밑줄의 자리를 재고, 새 탭의 밑줄을 그 자리에서 옮겨 온다. 성서 목록, 전례독서, 책 선택 시트가 쓴다. ADR-024 §1. 시각으로 고른 전례독서를 열 때는 앞 시간대의 탭 아래에서 천천히 온다, ADR-066 §4). 옆으로 밀리는 탭 줄에서 고른 탭을 보이는 `revealTopTab`과 `revealScrollLeft`(밑줄이 미끄러지는 동안 탭 줄을 함께 옮긴다. 전례독서의 탭 줄만 쓴다, ADR-068 §1). 브라우저에 스크롤 고정이 있는지를 나타내는 `SCROLL_ANCHORING` | ~1000   |
-| `js/app/bars.js`                   | 상단 바(`#sticky-group`)를 재는 곳(`window.appBars`). 다른 코드는 상단 바를 직접 재지 않고 이 모듈을 쓴다. 상단 바의 아래쪽을 그때 재는 `barBottom`, iOS가 보이는 화면을 옮긴 동안 상단 바를 내린 길이 `barShift`(상단 바 아래에 두는 판이 자리에서 빼고 CSS로 같이 옮긴다, known-issues §88), 요소를 상단 바 바로 아래에 두는 스크롤 `scrollUnderBar`(다음 프레임에 한 번 더 맞춘다. 캘린더 목록과 이어 읽기가 쓴다), 상단 바를 지켜보는 앱의 관찰 하나 `watchBar`(앱이 시작할 때 `app.js`가 호출한다. 높이를 CSS 변수 `--top-bar-h`에 넣고, 크기가 바뀌면 `onBarResize`로 받은 함수를 부른다). `helpers.js` 바로 뒤에 읽고 다른 모듈을 읽지 않는다(2026-12-07, 로드맵 2) | ~120    |
+| `js/app/bars.js`                   | 상단 바(`#sticky-group`)와 화면 아래 막대의 자리를 재는 곳(`window.appBars`). 다른 코드는 막대를 직접 재지 않고 이 모듈을 쓴다. 상단 바의 아래쪽을 그때 재는 `barBottom`, iOS가 보이는 화면을 옮긴 동안 상단 바를 내린 길이 `barShift`(상단 바 아래에 두는 판이 자리에서 빼고 CSS로 같이 옮긴다, known-issues §88), 요소를 상단 바 바로 아래에 두는 스크롤 `scrollUnderBar`(다음 프레임에 한 번 더 맞춘다. 캘린더 목록과 이어 읽기가 쓴다), 상단 바를 지켜보는 앱의 관찰 하나 `watchBar`(앱이 시작할 때 `app.js`가 호출한다. 높이를 CSS 변수 `--top-bar-h`에 넣고, 크기가 바뀌면 `onBarResize`로 받은 함수를 부른다). 화면 아래 막대(탭 독, 오디오 바, 절 선택과 북마크 선택 바와 카운트 칩, 이어 읽기 알약)의 목록과 그 막대가 가리기 시작하는 자리 `bottomBarsTop`(하단 알림 열과 장을 읽은 시간이 쓴다). `helpers.js` 바로 뒤에 읽고 다른 모듈을 읽지 않는다(2026-12-07, 로드맵 2) | ~155    |
 | `js/app/overlay.js`                | 오버레이 생명주기를 한 곳에서 맡는 컨트롤러 `createOverlay`(scrim, `trapFocus`, Esc 키, `inert`, 포커스 복원, 애니메이션을 거친 닫기), 시트 팩토리, 열린 오버레이를 모두 닫는 `closeAllOverlays()`와 그 등록부, 열린 오버레이가 있는지 보는 `anyOverlayShown()`(자동 업데이트가 쓴다) ([ADR-032](decisions/032-component-view-layer.md), ADR-034 PR5b) | ~410    |
 | `js/app/drop-panel.js`             | 상단 바 아래로 내려오는 판(작은 화면의 월간 달력과 장 고르기 판)이 화면(`#app`)을 밀어 내고 되돌리는 일: 판의 자리, 밀어 낸 길이, 밀려난 화면을 덮는 바탕, 접히는 움직임, 열린 판이 상단 바의 크기 변화를 따라가기 ([ADR-058](decisions/058-calendar-list-only.md) §3, [ADR-062](decisions/062-small-top-bar-title-start.md) §6) | ~210    |
 | `js/app/storage.js`                | localStorage 헬퍼, UI 공유 상수, 북마크 두 사본을 수정 시각을 올리지 않고 고쳐 쓰는 `rewriteBookmarks`, 전례독서 트랙 기억(`bible-lectionary-track`)과 독서 카드 접힘 기억(`bible-lectionary-cards-folded`), 마지막 캘린더 보기(`bible-calendar-last-view`), 자동 업데이트 스위치(`bible-auto-update`), 오디오의 들은 구간(`bible-audio-heard`)과 「읽던 위치」 폴더의 펼침(`bible-reading-folder-expanded`) | ~855    |
@@ -661,7 +661,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 - 북마크 가져오기의 검사와 병합, 크기 계산: `js/app/bookmark-import.js`
 - 설정 화면 + 외관 적용: `js/app/settings-ui.js`
 - 공통 DOM 헬퍼 + `emptyState` 빌더: `js/app/helpers.js`
-- 상단 바를 재는 일(아래쪽, 상단 바를 내린 길이, 바로 아래에 두는 스크롤, 크기 변화 알림): `js/app/bars.js`
+- 상단 바와 화면 아래 막대를 재는 일(상단 바의 아래쪽, 상단 바를 내린 길이, 바로 아래에 두는 스크롤, 크기 변화 알림, 화면 아래 막대가 가리기 시작하는 자리): `js/app/bars.js`
 - 오버레이 컨트롤러와 시트 팩토리 (모달, 드로어, 시트, 팝오버의 생명주기): `js/app/overlay.js`
 - 상단 바 아래로 내려오는 판이 화면을 밀어 내는 일(달력, 장 고르기): `js/app/drop-panel.js`
 - localStorage 영속화: `js/app/storage.js` (동기화 캐시, 북마크 정렬, 인용 안내 키는 각 모듈이 직접 쓴다. §5)

@@ -13,6 +13,7 @@ const $home = document.querySelector('#tab-bar [data-tab="home"]');
 /** @type {Window & typeof globalThis & Record<string, any>} */
 const W = /** @type {any} */ (window);
 const { isModifiedClick } = window.appHelpers;
+const { bottomBarsTop } = window.appBars;
 
 let collapsed = false; // ADR-030 P3: 스크롤 축소(탭 바 홈 원형) 상태
 
@@ -378,35 +379,26 @@ sizeTabIndicator();
 // 업데이트 토스트와 스낵바는 #notice-stack 한 열에 쌓인다(app.js, drive-sync.js). 그 열을 화면 아래의 막대(탭 독,
 // 오디오 바, 절 선택과 북마크 선택 바와 그 카운트 칩, 이어 읽기 알약) 가운데 가장 위의 것보다 위에 둔다. 예전에는
 // 토스트가 화면 아래 1rem에 떠 탭 바를 가렸다. 막대의 자리는 화면 방향, 스크롤 축소, 오디오 재생, 선택 모드에 따라
-// 여러 가지라, 그 경우를 CSS로 모두 적지 않고 보이는 막대를 잰다.
+// 여러 가지라, 그 경우를 CSS로 모두 적지 않고 보이는 막대를 잰다(bars.js `bottomBarsTop`, 막대 목록도 그곳에 있다).
 // ── BEGIN NOTICE ──
 const NOTICE_GAP = 8; // --space-2
 /**
- * Distance from the viewport bottom to put the notice stack at: just above the highest bottom bar. Boxes in the
- * upper half are not bottom bars (on the large layout the resume banner sticks under the header) and empty boxes are
- * hidden. On the small layout the resume pill floats above the dock row in portrait and sits in it in landscape, so
- * the stack clears it either way.
- * @param {{ top: number, bottom: number, height: number }[]} rects
+ * Distance from the viewport bottom to put the notice stack at: just above the highest bottom bar. On the small layout
+ * the resume pill floats above the dock row in portrait and sits in it in landscape, so the stack clears it either way.
+ * @param {number} barsTop  where the bottom bars start covering the page (bars.js `bottomBarsTop`)
  * @param {number} viewportH
  * @returns {number | null} px, or null when no bar is down there (CSS keeps its 1rem default)
  */
-function noticeBottom(rects, viewportH) {
-  let top = Infinity;
-  for (const r of rects) {
-    if (r.height <= 0 || r.bottom <= viewportH / 2) continue;
-    top = Math.min(top, r.top);
-  }
-  return top === Infinity ? null : Math.round(viewportH - top) + NOTICE_GAP;
+function noticeBottom(barsTop, viewportH) {
+  return barsTop >= viewportH ? null : Math.round(viewportH - barsTop) + NOTICE_GAP;
 }
 // ── END NOTICE ──
 
 const $notices = document.getElementById("notice-stack");
-const BOTTOM_BARS = "#tab-dock, #audio-bar, #verse-select-bar, #verse-select-count, #bm-select-bar, #bm-select-count, .resume-banner";
 let _noticeFrame = 0;
 function measureNotices() {
   if (!$notices?.childElementCount) return;
-  const rects = [...document.querySelectorAll(BOTTOM_BARS)].map((e) => e.getBoundingClientRect());
-  const px = noticeBottom(rects, window.innerHeight);
+  const px = noticeBottom(bottomBarsTop(), window.innerHeight);
   if (px === null) $notices.style.removeProperty("--notice-bottom");
   else $notices.style.setProperty("--notice-bottom", `${px}px`);
 }
