@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: docs/probe-cleanup
+pr: 838
 title: "docs: 클라우드 세션 시험 뒤에 정한 것 지우기"
 ---
 
