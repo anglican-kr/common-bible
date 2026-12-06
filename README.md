@@ -51,7 +51,7 @@ git submodule update --init --recursive
 1. `common-bible-data` 저장소에서 브랜치를 따서 고치고, PR로 그 저장소의 main에 머지한다.
 2. 데이터 저장소의 `build.yml`이 산출물을 다시 만들어 커밋하고, 앱 dev와 main으로 호환 검사를 돌린 뒤 dev.anglican.kr의 데이터를 바꾼다.
 3. 같은 실행이 이 저장소의 `sync-data.yml`을 실행해, 데이터 포인터를 올리는 자동 PR(`data: 서브모듈 포인터 갱신`)이 dev로 열리고 검사가 통과하면 머지된다. 포인터를 손으로 올려 커밋하지 않는다.
-4. 운영에는 서버 저장소의 `deploy-data.sh promote`로 낸다. 앱 버전과 릴리스는 거치지 않고, 사용자에게 알림도 띄우지 않는다(ADR-063 §4). 설정 맨 아래 버전 줄의 데이터 줄(그 커밋의 한국 시간 날짜와 그날 몇 번째 커밋인지, 예: 「데이터 2026.12.05.1」)이 바뀐다.
+4. 운영에는 이 저장소의 실행 단추 워크플로 `deploy-data-prod.yml`로 배포한다. dev에서 시작하고 GitHub에서 승인하면 dev.anglican.kr의 데이터가 운영에 배포된다(ADR-072 §6). 앱 버전과 릴리스는 거치지 않고, 사용자에게 알림도 띄우지 않는다(ADR-063 §4). 설정 맨 아래 버전 줄의 데이터 줄(그 커밋의 한국 시간 날짜와 그날 몇 번째 커밋인지, 예: 「데이터 2026.12.05.1」)이 바뀐다.
 
 자동 PR이 머지되기 전에 로컬에서 새 데이터로 앱을 시험하려면 `git submodule update --remote data`로 포인터를 옮겨 본다. 그 변경은 커밋하지 않는다.
 
@@ -219,12 +219,15 @@ tools/
   hooks/                ← Claude Code 훅 — 편집 뒤 타입 검사 · 끝낼 때 유닛 · PR의 변경 원장 게이트
 .github/
   workflows/
-    test.yml            ← CI 「Unit tests」: JS 유닛 + 타입 검사 (PR 필수)
+    test.yml            ← CI 「Unit tests」: JS 유닛 + 타입 검사 + 스크립트의 파이썬 유닛 (PR 필수)
     ledger.yml          ← CI 「Change ledger」: PR의 변경 원장 검사 (PR 필수)
     engine-data.yml     ← 교회력 엔진 ↔ 실데이터 테스트
     sync-data.yml       ← data 서브모듈 포인터 자동 갱신 (개발과 시험용 데이터, ADR-061 §7)
-    deploy-dev.yml      ← pre-release를 dev.anglican.kr에 올린다 (ADR-052 §4)
-    deploy-prod.yml     ← 정식 Release를 운영에 배포한다 (ADR-064)
+    deploy-dev.yml      ← dev에 머지하면 dev.anglican.kr에 배포하고 pre-release를 만든다 (ADR-072)
+    deploy-prod.yml     ← main을 앞당기면 승인 뒤 운영에 배포하고 정식 Release를 만든다 (ADR-072)
+    deploy-data-prod.yml ← 실행 단추: 승인 뒤 dev의 데이터를 운영에 배포한다 (ADR-072 §6)
+    rollback.yml        ← 실행 단추: 사이트 하나를 바로 전 빌드로 되돌린다 (ADR-072 §7)
+    deploy-paths.yml    ← 배포를 정하는 파일을 바꾼 PR에 경고를 남긴다 (필수 아님)
 docs/
   architecture.md       ← 아키텍처 개요 · ADR 인덱스
   decisions/            ← 아키텍처 결정 기록 (ADR)

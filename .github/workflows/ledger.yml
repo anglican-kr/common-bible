@@ -15,12 +15,16 @@ on:
   pull_request:
     branches: [dev, main]
 
+# 저장소를 받아 git 기록만 비교한다. PR의 브랜치와 저장소 이름은 이벤트에서 읽고 API는 부르지 않는다.
+permissions:
+  contents: read
+
 jobs:
   ledger:
     name: Change ledger
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: 원장 파일 검사

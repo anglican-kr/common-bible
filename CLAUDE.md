@@ -137,19 +137,21 @@ git branch -D <topic-branch>   # squash 커밋은 브랜치 커밋과 이어지�
 1. 데이터 저장소에서 `source/*.md` 등을 고치고 PR로 그 저장소의 main에 머지한다(데이터 저장소에는 dev가 없다. ADR-051 「검토한 대안」 4).
 2. 데이터 저장소 main의 `build.yml`이 파이프라인과 매니페스트를 다시 만들고 검증(ADR-004)한 뒤 자동으로 커밋한다. 같은 실행이 앱 dev와 main으로 호환 검사(형식 번호와 앱의 실데이터 유닛 테스트)를 돌리고, 앱 dev로 통과하면 dev.anglican.kr의 데이터만 바꾼다(`deploy-data.sh dev-ci`). CI가 dev에 올리지 못했으면(배포 잡이 실패하거나 건너뛰었으면) 데이터 저장소를 그 커밋에 두고 `deploy-data.sh dev`로 올린다.
 3. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다.
-4. 데이터 저장소를 dev가 쓰는 커밋에 두고(`DATA_ROOT`) 서버 저장소의 `deploy-data.sh promote`로 운영의 데이터를 바꾼다. 앱 버전, 릴리스 PR, main 앞당기기를 거치지 않고 업데이트 알림도 뜨지 않는다. 되돌리기는 `deploy-data.sh rollback prod`다.
+4. 운영에는 이 저장소의 실행 단추 워크플로 `deploy-data-prod.yml`로 배포한다(ADR-072 §6). GitHub의 Actions 화면이나 REST API로 dev에서 시작하고, 사용자가 GitHub에서 승인하면 실행을 시작할 때 dev.anglican.kr이 배포하고 있던 데이터를 운영에 배포한다. 앱 버전, 릴리스 PR, main 앞당기기를 거치지 않고 업데이트 알림도 뜨지 않는다. 되돌리기는 `rollback.yml`(`data-prod`)이다.
 
 - 앱 저장소의 `sync-data.yml`은 서브모듈 포인터를 올리는 자동 PR을 dev로 연다(버전은 올리지 않는다). 개발과 시험의 데이터를 맞추는 일이고, 운영에 무엇이 나가는지와는 상관없다.
 - 칸을 빼거나 이름이나 뜻을 바꾸는 데이터 변경은 데이터 저장소 `data-version.json`의 형식 번호를 올리고, 두 번호를 읽는 앱(`version.json`의 `data_formats`)이 운영에 나간 뒤에 머지한다(ADR-061 §3). 내용만 고치거나 파일과 칸을 더하면 번호는 그대로다.
 
 **앱**
 
-운영에는 사용자가 정한 때 낸다(ADR-051 §3).
+운영에는 사용자가 정한 때 배포한다(ADR-051 §3). 배포는 머지와 main 앞당기기가 시작한다(ADR-072).
 
-1. 작업 폴더에서 `python scripts/release.py <patch|minor|major>`로 버전을 올린다. 스크립트는 `version.json`과 `sw-version.js`를 고쳐 커밋까지만 한다. 그 커밋을 릴리스 PR로 dev에 머지한다.
-2. 그 커밋(`origin/dev`)을 체크아웃한 작업 폴더를 `APP_ROOT`로 주어 서버 저장소의 `prerelease.sh <릴리스 노트 초안>`을 실행한다(`APP_ROOT=~/projects/worktrees/<이름> prerelease.sh …`. 주지 않으면 원래 폴더를 보는데, 그 폴더의 dev는 뒤처져 있을 수 있다). 빌드 식별자(`X.Y.Z.N`. N은 그 버전이 된 커밋부터 센 앱 커밋의 수, ADR-070)로 태그와 pre-release를 만들고, pre-release가 나오면 CI `deploy-dev.yml`이 dev.anglican.kr에 올린다(ADR-052 §4, `docs/workflow.md` "릴리스"). 이 형식은 앱 PR과 서버 PR을 모두 머지하고 GitHub 환경 `dev`의 태그 규칙을 `*.*.*.*`로 바꾼 뒤의 첫 pre-release부터이고, 절차의 나머지는 그대로다(ADR-070 §6). CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. 정식 태그가 이미 있거나, 앱 파일이 바뀌지 않아 같은 이름의 pre-release가 이미 있어 `prerelease.sh`가 멈추면 같은 방식으로 `deploy.sh dev`를 실행한다.
+1. 작업 폴더에서 `python scripts/release.py <patch|minor|major>`로 버전을 올린다. 스크립트는 `version.json`과 `sw-version.js`를 고쳐 커밋까지만 한다. 릴리스 PR의 원장은 머리말에 `branch: release/X.Y.Z`와 `tag_title`(정식 태그 메시지의 제목, 사용자가 고른다)을 두고 「릴리스 노트 초안」 절을 둔다. 배포 워크플로가 이 원장에서 태그와 Release의 노트를 읽는다. 그 커밋을 릴리스 PR로 dev에 머지한다.
+2. 빌드를 바꾸는 PR이 dev에 머지되면 CI `deploy-dev.yml`이 dev.anglican.kr에 배포하고, 정식 태그가 없는 버전이면 빌드 식별자(`X.Y.Z.N`, ADR-070)로 태그와 pre-release를 만든다. 문서만 바꾼 PR은 배포하지 않는다. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다.
 3. dev에서 main으로 PR을 REST로 연다(`gh api -X POST repos/anglican-kr/common-bible/pulls -f title="X.Y.Z 운영 반영" -f head=dev -f base=main -f body=…`). 원장은 쓰지 않는다. 그 커밋의 원장이 이미 dev에 있다.
-4. 검사가 통과하고 사용자가 확인하면 `git push origin <그 커밋>:main`으로 main을 앞당긴다. GitHub가 그 PR을 머지된 것으로 닫는다.
-5. 새 앱이 운영에 아직 없는 데이터를 읽으면 먼저 `deploy-data.sh promote`로 운영의 데이터를 바꾼다. 그다음 그 커밋에 정식 태그(`X.Y.Z`)와 GitHub Release를 만든다. Release가 나오면 CI `deploy-prod.yml`이 서버 저장소의 `deploy.sh promote-ci`로 그 태그를 운영에 배포한다(ADR-064). promote와 같이 그 커밋에서 빌드한 파일과 dev 빌드 폴더의 파일이 같은지 비교한 뒤에만 운영을 바꾼다(ADR-052 §4). CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. 운영에 나가지 못했으면 dev에 다음 빌드를 올리기 전에 고쳐 Re-run 하거나 Release와 태그를 지운다(ADR-064 §2). CI를 쓸 수 없으면 그 커밋을 체크아웃한 작업 폴더를 `APP_ROOT`로 주어 `deploy.sh promote`를 실행한다. 태그와 릴리스 노트의 규칙은 `docs/workflow.md` 「릴리스」.
+4. 새 앱이 운영에 아직 없는 데이터를 읽으면 먼저 데이터를 운영에 배포한다(위 「데이터」의 4). 검사가 통과하고 사용자가 확인하면 `git push origin <dev의 끝 커밋>:main`으로 main을 앞당긴다. GitHub가 그 PR을 머지된 것으로 닫는다.
+5. main을 앞당기면 CI `deploy-prod.yml`이 빌드한 뒤 환경 `prod`의 승인을 기다린다. 운영 배포는 사용자가 GitHub에서 승인해야 끝난다(Actions 탭에서 그 실행을 열면 뜨는 승인 요청, 또는 알림의 링크). 사용자에게 실행 요약의 빌드 식별자가 dev.anglican.kr에서 확인한 것과 같은지 보고 승인해 달라고 한다. 배포와 검증이 끝나면 워크플로가 정식 태그(`X.Y.Z`)와 Release를 만든다. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. 승인을 기다리는 동안 생기는 일과 실패했을 때 할 일은 `docs/workflow.md` 「릴리스」에 있다.
 
-`deploy.sh`는 dev 배포에 dev에 있는 커밋만, 운영 배포에 main과 같은 커밋만 받는다(ADR-051 §4). 앱 빌드에는 데이터가 없으므로, 그 사이트가 데이터 빌드를 내고 있고 그 형식을 이 앱이 읽을 때만 올린다(ADR-061 §4). 앱 빌드에는 데이터 서브모듈이 필요 없다.
+되돌리기는 실행 단추 워크플로 `rollback.yml`이다(ADR-072 §7). GitHub나 계정에 문제가 생겨 워크플로를 쓸 수 없을 때만 PC에서 서버 저장소의 `deploy.sh dev`, `deploy.sh promote`, `deploy-data.sh promote`, `deploy.sh rollback`, `deploy-data.sh rollback`을 실행한다(비상 경로). pre-release를 만드는 잡이 실패하면 그 잡만 다시 실행하고, `prerelease.sh`는 GitHub Actions를 쓸 수 없을 때만 쓴다.
+
+`deploy.sh`는 dev 배포에 dev에 있는 커밋만, 운영 배포에 main과 같은 커밋만 받는다(ADR-051 §4). `promote`는 dev가 가리키는 빌드가 main의 빌드(같은 빌드 커밋의 폴더, ADR-072 §2)일 때만 운영을 바꾸므로 main의 끝이 문서 커밋이어도 된다. 앱 빌드에는 데이터가 없으므로, 그 사이트가 데이터 빌드를 내고 있고 그 형식을 이 앱이 읽을 때만 올린다(ADR-061 §4). 앱 빌드에는 데이터 서브모듈이 필요 없다.

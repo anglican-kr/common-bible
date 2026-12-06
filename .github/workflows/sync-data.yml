@@ -18,6 +18,8 @@ name: Sync data submodule
 #     만료가 없다. 종전의 SUBMODULE_AND_DISPATCH_PAT 이 하던 몫으로, 그 PAT 는
 #     2026-08 만료로 이 워크플로를 조용히 멈춰 세운 바 있다.
 #   - SYNC_DATA_PR_PAT — common-bible 의 Contents:Write + Pull requests:Write.
+#     환경 `sync` 의 시크릿에서 읽는다(잡에 `environment: sync` 가 있다. 시크릿을 환경으로
+#     옮기기 전에는 저장소 시크릿에서 읽힌다).
 #     PR 생성·auto-merge 활성화 전용. GITHUB_TOKEN 으로 만든 PR 은
 #     pull_request 트리거를 발화하지 않아 Unit tests 가 실행되지 않으므로
 #     PAT 가 필수.
@@ -43,8 +45,9 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    environment: sync
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # PR 흐름용 PAT 로 체크아웃 — 이후 토픽 브랜치 push 가 pull_request
           # 트리거를 발화시켜 Unit tests CI 가 PR 에서 실행되도록 한다.
@@ -53,7 +56,7 @@ jobs:
           submodules: false
           fetch-depth: 0
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -91,7 +94,7 @@ jobs:
           # 지문을 코드에 박지 않는 이유는 GitHub 가 실제로 키를 교체하기
           # 때문이다(2023 RSA 교체) — /meta 는 교체를 따라간다.
           curl -fsS -H "Authorization: Bearer $META_TOKEN" https://api.github.com/meta \
-            | python3 -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
+            | python3 -I -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
             >> ~/.ssh/known_hosts
           cat >> ~/.ssh/config <<'SSHCFG'
           Host github-data
@@ -120,7 +123,7 @@ jobs:
       # 체크아웃되는 자리가 여기뿐이라(공개 저장소의 Unit tests 잡은 비공개 서브모듈을
       # 못 받는다) 문서↔데이터 대조를 여기서 돌린다. 어긋나면 PR 을 열기 전에 멈춘다 —
       # 낡은 수치가 적힌 채로 포인터만 올라가는 것을 막는다.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           # 패키지 캐시를 켜지 않는다. v5부터 `package.json`의 `packageManager` 칸이 npm이면 저절로 켜진다.
