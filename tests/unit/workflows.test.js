@@ -100,16 +100,27 @@ function environmentOf(job) {
   return name ? name.replace(/^["']|["']$/g, "") : null;
 }
 
-/** A job-level value: `key: value` on the job, or `key:` with `sub: value` under it (sub given), or null. */
+/** A YAML value without its end-of-line comment (` # …`). */
+const uncomment = (value) => value.replace(/(^|\s)#.*$/, "").trim();
+
+/** `sub`'s value in a flow mapping (`{ name: prod, url: … }`), quotes kept, or null. */
+function flowValue(text, sub) {
+  const m = text.match(new RegExp(String.raw`[{,]\s*["']?${sub}["']?\s*:\s*("[^"]*"|'[^']*'|[^,}]*)`));
+  return m ? m[1].trim() || null : null;
+}
+
+/** A job-level value: `key: value` on the job, or `key:` with `sub: value` under it or `key: { sub: value }` (sub
+ * given), or null. End-of-line comments are dropped, as YAML does. */
 function jobValue(job, key, sub) {
   const re = new RegExp(`^ {4}${key}:`);
   const i = job.lines.findIndex((l) => re.test(l));
   if (i < 0) return null;
-  const inline = job.lines[i].replace(re, "").replace(/^\s*&[\w-]+/, "").trim();
+  const inline = uncomment(job.lines[i].replace(re, "").replace(/^\s*&[\w-]+/, ""));
+  if (inline && sub && inline.startsWith("{")) return flowValue(inline, sub);
   if (inline || !sub) return inline;
   const subRe = new RegExp(`^\\s*${sub}:\\s*`);
   const line = job.lines.slice(i + 1, blockEnd(job.lines, i)).find((l) => subRe.test(l));
-  return line ? line.replace(subRe, "").trim() : null;
+  return line ? uncomment(line.replace(subRe, "")) : null;
 }
 
 /** The shell text of every `run:` in the lines (one line, or the `|`/`>` block under it). */
@@ -191,10 +202,11 @@ function contentsPermission(lines, job) {
   if (job.lines.some((l) => /^ {4}permissions:/.test(l))) return norm(jobValue(job, "permissions", "contents")) ?? "none";
   const i = lines.findIndex((l) => /^permissions:/.test(l));
   if (i < 0) return null;
-  const inline = lines[i].replace(/^permissions:/, "").trim();
+  const inline = uncomment(lines[i].replace(/^permissions:/, ""));
+  if (inline.startsWith("{")) return norm(flowValue(inline, "contents")) ?? "none";
   if (inline) return norm(inline);
   const line = lines.slice(i + 1, blockEnd(lines, i)).find((l) => /^\s+contents:/.test(l));
-  return line ? norm(line.replace(/^\s+contents:\s*/, "").trim()) : null;
+  return line ? norm(uncomment(line.replace(/^\s+contents:\s*/, ""))) : null;
 }
 
 /** A job whose token can write to the repository (`contents: write`). */
@@ -263,6 +275,23 @@ test("앵커로 다시 쓴 잡은 앵커의 단계와 환경으로 읽는다", (
   assert.ok(runs(byName.retry.lines).some((r) => r.includes("deploy.sh dev-ci")), "retry의 단계가 펼쳐지지 않았다");
 });
 
+test("흐름 표기와 줄 끝 주석으로 적은 환경과 권한도 읽는다", () => {
+  const job = (...body) => ({ lines: ["  x:", ...body] });
+  assert.equal(environmentOf(job("    environment: { name: prod, url: https://bible.anglican.kr }")), "prod");
+  assert.equal(environmentOf(job('    environment: {url: "https://dev.anglican.kr", name: "dev"}')), "dev");
+  assert.equal(environmentOf(job("    environment: dev # 배포")), "dev");
+  assert.equal(environmentOf(job("    environment:", "      name: prod # 운영")), "prod");
+  const top = ["permissions:", "  contents: read", "jobs:"];
+  assert.equal(contentsPermission(top, job("    permissions: { contents: write }")), "write");
+  assert.equal(contentsPermission(top, job("    permissions: {actions: read, contents: 'write'}")), "write");
+  assert.equal(contentsPermission(top, job("    permissions:", "      contents: write # 태그")), "write");
+  assert.equal(contentsPermission(top, job("    permissions: write-all # 모두")), "write");
+  assert.equal(contentsPermission(top, job("    permissions: { actions: write }")), "none");
+  assert.equal(contentsPermission(top, job("    steps: []")), "read");
+  assert.equal(contentsPermission(["permissions: { contents: write }", "jobs:"], job("    steps: []")), "write");
+  assert.equal(contentsPermission(["permissions: # 모두", "  contents: write # 태그", "jobs:"], job("    steps: []")), "write");
+});
+
 test("앱과 데이터 checkout의 파일을 실행하는 곳을 찾고, 서버 저장소와 git 읽기는 넘긴다", () => {
   const job = (...body) => ({ lines: ["  x:", "    steps:", ...body.map((l) => `      ${l}`)] });
   const runIn = (r) => job(`- run: ${r}`);
@@ -289,6 +318,45 @@ test("앱과 데이터 checkout의 파일을 실행하는 곳을 찾고, 서버 
 });
 
 // ── 규칙 ──
+
+test("잡은 시험이 읽는 들여쓰기로 적는다", async (t) => {
+  // The reader finds jobs at two spaces under `jobs:` and their keys at four. A job written otherwise (keys at six, a
+  // comment after the job's name) would be read as no job, or a job without permissions and environment, and pass every
+  // rule below unchecked.
+  await perFile(t, (f, lines) => {
+    const start = lines.findIndex((l) => /^jobs:/.test(l));
+    if (start < 0) return;
+    assert.ok(/^jobs:\s*$/.test(lines[start]), "jobs:는 한 줄에 이름만 적는다");
+    const bad = [];
+    const end = blockEnd(lines, start, 0);
+    for (let i = start + 1; i < end; i++) {
+      if (blank(lines[i]) || indent(lines[i]) >= 4) continue;
+      if (!/^ {2}[\w-]+:\s*$/.test(lines[i])) {
+        bad.push(`${f}:${i + 1} 잡 이름은 두 칸 들여 쓰고 줄에 이름만 적는다`);
+        continue;
+      }
+      const next = lines.slice(i + 1, end).find((l) => !blank(l));
+      if (!next || indent(next) !== 4) bad.push(`${f}:${i + 1} 잡의 키는 네 칸 들여 쓴다`);
+    }
+    assert.ok(jobs(lines).length > 0, "잡을 하나도 읽지 못했다");
+    assert.deepEqual(bad, []);
+  });
+});
+
+test("잡의 환경 이름은 정해 둔 이름을 글자 그대로 적는다", async (t) => {
+  // A job's environment decides which keys it can read. A name the reader does not know (an expression, a misspelling of
+  // the form) would leave a key job outside the rules for key jobs.
+  const KNOWN = new Set(["build", "dev", "prod", "data-prod", "sync"]);
+  await perFile(t, (f, lines) => {
+    const bad = [];
+    for (const job of jobs(lines)) {
+      if (!job.lines.some((l) => /^ {4}environment:/.test(l))) continue;
+      const name = environmentOf(job);
+      if (!KNOWN.has(name)) bad.push(`${job.name}: 환경 ${name}`);
+    }
+    assert.deepEqual(bad, []);
+  });
+});
 
 test("액션은 모두 40자 해시로 고정한다", async (t) => {
   await perFile(t, (f, lines) => {
@@ -339,11 +407,17 @@ test("배포 경로 표시의 paths와 스크립트의 감시 목록이 같다",
 });
 
 test("시크릿을 통째로 넘기는 곳이 없다", () => {
-  // toJSON(secrets) and `secrets: inherit` hand every secret over without naming it, past the checks below.
+  // toJSON(secrets) and `secrets: inherit` hand every secret over without naming it, past the checks below. So does an
+  // index that is not a quoted name (`secrets[format(…)]`): the checks below look for keys by name.
   const bad = [];
   for (const f of FILES) {
     read(f).forEach((line, i) => {
-      if (/toJSON\s*\(\s*secrets\s*\)/i.test(line) || /^\s*secrets:\s*inherit\b/.test(line)) bad.push(`${f}:${i + 1} ${line.trim()}`);
+      if (
+        /toJSON\s*\(\s*secrets\s*\)/i.test(line) ||
+        /^\s*secrets:\s*inherit\b/.test(line) ||
+        /\bsecrets\s*\[(?!\s*(?:'[\w-]+'|"[\w-]+")\s*\])/.test(line)
+      )
+        bad.push(`${f}:${i + 1} ${line.trim()}`);
     });
   }
   assert.deepEqual(bad, []);

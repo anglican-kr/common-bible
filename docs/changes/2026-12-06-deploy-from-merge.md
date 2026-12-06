@@ -27,7 +27,7 @@ title: "feat: 머지로 시작하는 배포"
 
 ## 검증
 
-- `node --test tests/unit/*.test.js`(`npm test`): 통과. 배포 워크플로의 규칙은 `tests/unit/workflows.test.js`(159), `deploy_plan.test.js`(6), `publish_release.test.js`(12)가 본다.
+- `node --test tests/unit/*.test.js`(`npm test`): 통과. 배포 워크플로의 규칙은 `tests/unit/workflows.test.js`(182), `deploy_plan.test.js`(6), `publish_release.test.js`(12)가 본다.
 - `workflows.test.js`에 새로 넣은 규칙은 모두 워크플로를 일부러 한 번씩 고쳐 실패하는 것을 확인했다(쓰기 잡의 npm, 체크아웃, 다른 액션, `run:`의 식, 빌드 잡 출력과 대괄호 표기, 이슈 댓글과 태그 push와 다른 브랜치와 예약 실행 같은 시작 조건, `permissions`, `python3 -c`의 `-I`, 묶음 이름과 취소, 묶음 조건과 `if`, `released`, 되돌리기 보고 줄, 감시 목록).
 - `npm run typecheck`: 통과.
 - `python3 -m unittest discover -s scripts -p 'test_*.py'`: 56개 통과.
