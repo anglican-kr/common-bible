@@ -181,7 +181,6 @@ DATA_CACHE와 AUDIO_CACHE의 이름은 더 이상 올리지 않는다(`"data"`, 
   - 데이터 운영 배포(`deploy-data-prod.yml`)와 운영 되돌리기(`rollback.yml`의 `app-prod`, `data-prod`), 데이터 저장소의 dev 데이터 되돌리기(`rollback-dev.yml`).
   - 동시 실행 묶음 안에서 승인을 기다리는 잡의 동작과, 다시 실행(Re-run)할 때의 아티팩트.
   - 클라우드 세션에서 릴리스 한 번을 처음부터 끝까지 하는 것. 클라우드 세션이 PR 머지, main 앞당기기, 실행 단추 워크플로의 실행을 할 수 있고 환경의 승인은 누를 수 없는 것은 시험용 저장소에서 확인했다(2026-12-07, ADR-072 §4).
-  - `SYNC_DATA_PR_PAT`을 환경 `sync`에 넣는 것. 토큰 값은 사용자가 넣는다. 그때까지 데이터 포인터 자동 PR(`sync-data.yml`)은 저장소 시크릿의 토큰을 쓴다. 환경에 넣은 뒤 저장소 시크릿의 것을 지워야 dev에서만 꺼내게 된다.
 - **배포 CI에서 나중에 고칠 것**(머지로 시작하는 배포, ADR-072).
   - 릴리스 노트: `release_notes.py`는 「릴리스 노트 초안」 절 안의 `## ` 제목(코드 블록 안이어도)에서 절을 끝내고, 줄 끝의 공백을 지운다. 지금 원장은 `###`만 써서 문제가 없다(`docs/changes/README.md`).
   - `publish_release.sh`의 시험(`publish_release.test.js`): 태그 객체를 읽을 때의 404를 시험하지 않고, pre-release의 `make_latest`가 `"false"`인지가 아니라 `"true"`가 아닌지만 본다.
