@@ -1,5 +1,6 @@
 ---
 date: 2026-12-07
+pr: 843
 branch: refactor/bar-module
 title: "refactor: 상단 바를 재는 코드를 bars.js로 옮기기"
 ---
