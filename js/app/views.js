@@ -31,7 +31,6 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
   emptyState, scrollUnderBar, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline,
-  isTouchInput,
 } = window.appHelpers;
 const { createOverlay } = window.appOverlay;
 const {
@@ -1689,7 +1688,7 @@ function bindCopyAttribution(root, citeOf, opts = {}) {
     e.preventDefault();
   };
   root.addEventListener("copy", onCopy);
-  for (const n of opts.alsoFrom ?? []) n.addEventListener("copy", (e) => { if (!isTouchInput()) onCopy(e); });
+  for (const n of opts.alsoFrom ?? []) n.addEventListener("copy", (e) => { if (!window.appHelpers.isTouchInput()) onCopy(e); });
 }
 
 /** 선택이 그 노드의 글자(공백 · U+2060 제외)와 한 글자 이상 겹치나 — 경계에 닿기만 한 것은 아니다. */
