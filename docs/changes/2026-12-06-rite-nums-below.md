@@ -1,4 +1,5 @@
 ---
+pr: 832
 date: 2026-12-06
 branch: style/rite-nums-below
 title: "style: 예식문 본기도의 번호 단추를 안내 아래 줄로"
