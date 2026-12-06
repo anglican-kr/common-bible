@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: docs/sync-pat-env
+pr: 840
 title: "docs: 자동 PR 토큰을 환경 sync로 옮긴 기록"
 ---
 
