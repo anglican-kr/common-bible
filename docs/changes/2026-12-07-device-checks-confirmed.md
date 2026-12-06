@@ -1,5 +1,6 @@
 ---
 date: 2026-12-07
+pr: 841
 branch: docs/device-checks-confirmed
 title: "docs: 실제 아이폰에서 확인한 기록 지우기"
 ---
