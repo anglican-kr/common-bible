@@ -108,7 +108,7 @@ DATA_CACHE와 AUDIO_CACHE는 이제 번호 없는 고정 이름(`"data"`, `"audi
 `sync-data.yml`은 main에 직접 올리지 않고 PR로 올린다(2026-05-30). 2026-05-29에 main 브랜치 보호를 적용한 뒤, 직접 올리기가 `Required status check "Unit tests" is expected`로 거부되어 웹훅 자동화가 깨졌다(5월 30일 두 차례 동기화 실패로 드러났다). 브랜치 보호는 유지하고 자동화를 PR 흐름에 맞췄다.
 
 1. **`sync/data-<run_id>` 토픽 브랜치, PR, 자동 머지.** `sync-data.yml`이 토픽 브랜치로 올린 뒤 `gh pr create`로 PR을 만들고, `gh pr merge --auto --squash --delete-branch`로 자동 머지를 켠다. Unit tests가 통과하면 저절로 squash 머지하고 브랜치를 지운다. 사람이 할 일은 여전히 없다.
-2. **PAT를 나눈다.** 토픽 브랜치 push와 PR 생성에는 common-bible의 Contents:Write와 Pull requests:Write만 가진 `SYNC_DATA_PR_PAT`를 쓴다. `GITHUB_TOKEN`으로 만든 PR은 pull_request 이벤트를 일으키지 않아 Unit tests가 실행되지 않으므로 PAT가 꼭 필요하다. 서브모듈은 저장소마다 둔 **읽기 전용 배포 키**(`DATA_DEPLOY_KEY`와 `AUDIO_DEPLOY_KEY`)로 받는다(2026-08-29). 만료가 없고 GitHub이 읽기 전용을 강제한다. 데이터 저장소의 `build.yml`은 앱 워크플로를 실행하는 데 `Actions:Write`가 필요해 PAT를 계속 쓴다.
+2. **PAT를 나눈다.** 토픽 브랜치 push와 PR 생성에는 common-bible의 Contents:Write와 Pull requests:Write만 가진 `SYNC_DATA_PR_PAT`를 쓴다. `GITHUB_TOKEN`으로 만든 PR은 pull_request 이벤트를 일으키지 않아 Unit tests가 실행되지 않으므로 PAT가 꼭 필요하다. 데이터 서브모듈은 **읽기 전용 배포 키**(`DATA_DEPLOY_KEY`)로 받는다(2026-08-29). 만료가 없고 GitHub이 읽기 전용을 강제한다. 그 안의 오디오 서브모듈은 받지 않는다(2026-12-07까지는 오디오 저장소의 키 `AUDIO_DEPLOY_KEY`로 함께 받았다). 데이터 저장소의 `build.yml`은 앱 워크플로를 실행하는 데 `Actions:Write`가 필요해 PAT를 계속 쓴다.
 3. **저장소 설정 `allow_auto_merge: true`.** `gh pr merge --auto`가 동작하는 조건이다.
 4. **워크플로 이름을 맞춘다.** `Sync data submodule and release`를 `Sync data submodule`로 바꿨다. 2026-05-23의 변경으로 release.py 호출이 이미 없어져, 「and release」가 실제와 어긋나 있었다.
 
