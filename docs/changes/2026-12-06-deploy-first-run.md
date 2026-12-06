@@ -1,6 +1,7 @@
 ---
 date: 2026-12-06
 branch: docs/deploy-first-run
+pr: 836
 title: "docs: 머지로 시작하는 배포의 전환을 마친 기록"
 ---
 
