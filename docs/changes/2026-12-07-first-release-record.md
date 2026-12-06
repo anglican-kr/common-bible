@@ -26,6 +26,7 @@ title: "docs: 머지로 시작하는 배포의 첫 릴리스 기록"
   - bible.anglican.kr 배포와 검증, 정식 Release 만들기가 성공했고 retry 잡은 건너뛰었다.
   - 주석 태그 `2.3.14`의 제목은 「2.3.14 — 시편 표제」다. Release 2.3.14는 최신(Latest)이고, 본문은 `python3 scripts/release_notes.py 2.3.14`의 출력과 같다.
 - 운영 `/version.json`이 `{"version": "2.3.14", "data_formats": [1], "app_commit": "f72cd9b", "build": 1, "build_commit": "f72cd9b58eb62a298c724979668fc880c12a398b"}`이고, 서비스 워커의 `APP_VERSION`이 `2.3.14.1`이다. 운영 `ps-3.json`에 `superscription`이 있다.
+- 사용자가 운영 앱의 2.3.14를 실제 아이폰에서 확인했다(2026-12-07).
 
 ## 갱신한 문서
 
