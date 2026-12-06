@@ -134,9 +134,17 @@ def test_lesson_chips_name_the_printed_source_and_keep_the_psalm(mobile_context)
     assert _psalm_chapters(page) == ["91"]
 
 
-def test_collect_numbers_sit_on_the_rubric_line_in_its_colour(mobile_context):
-    """본기도의 두 묶음은 안내 줄의 번호 단추로 고른다. 번호는 안내와 같은 붉은색이고, 고른 번호는 붉은 바탕이다. 누르면 주소에 적히고 기도가
-    바뀐다. 단추는 44px보다 작지 않다(ADR-068 §3 「번호 단추의 자리」)."""
+# 안내 줄(`.rite-pick`)마다 번호 단추가 안내 아래 줄에 있는지(`below`), 첫 번호의 동그라미가 안내의 첫 글자와 같은 자리에서 시작하는지
+# (`start`, 1px 안). 누르는 칸(44px)은 동그라미보다 넓어 그 왼쪽이 안내보다 바깥이다(ADR-068 §3 「번호 단추의 자리」)
+NUMBERS_SPOT = """els => els.map(e => {
+  const r = e.querySelector('.rite-rubric').getBoundingClientRect();
+  const m = e.querySelector('.rite-nums .lect-collect-num-mark').getBoundingClientRect();
+  return { below: m.top >= r.bottom - 1, start: Math.abs(m.left - r.left) < 1 }; })"""
+
+
+def test_collect_numbers_sit_under_the_rubric_in_its_colour(mobile_context):
+    """본기도의 두 묶음은 안내 아래 줄의 번호 단추로 고른다. 첫 번호의 동그라미는 안내의 첫 글자와 같은 자리에서 시작한다. 번호는 안내와 같은
+    붉은색이고, 고른 번호는 붉은 바탕이다. 누르면 주소에 적히고 기도가 바뀐다. 단추는 44px보다 작지 않다(ADR-068 §3 「번호 단추의 자리」)."""
     page = mobile_context.new_page()
     _open_compline(page)
     navs = page.locator(".rite-pick .rite-nums")
@@ -157,11 +165,9 @@ def test_collect_numbers_sit_on_the_rubric_line_in_its_colour(mobile_context):
       chosen: getComputedStyle(document.querySelector('.rite-nums .lect-collect-num.active .lect-collect-num-mark')).backgroundColor,
     })""")
     assert colours["number"] == colours["rubric"] and colours["chosen"] == colours["rubric"], colours
-    # 폭 390px에서는 안내 줄의 오른쪽 끝이다
-    spots = page.eval_on_selector_all(".rite-pick", """els => els.map(e => {
-      const r = e.querySelector('.rite-rubric').getBoundingClientRect(), n = e.querySelector('.rite-nums').getBoundingClientRect();
-      return n.top < r.bottom && n.left >= r.right && Math.abs(n.right - e.getBoundingClientRect().right) < 1; })""")
-    assert spots == [True, True], spots
+    # 안내가 한 줄에 들어가는 폭 390px에서도 안내 아래 줄의 왼쪽이다
+    spots = page.eval_on_selector_all(".rite-pick", NUMBERS_SPOT)
+    assert spots == [{"below": True, "start": True}] * 2, spots
     sizes = page.eval_on_selector_all(".rite-nums .lect-collect-num", "els => els.map(a => { const r = a.getBoundingClientRect(); return [r.width, r.height]; })")
     assert all(w >= 44 and h >= 44 for w, h in sizes), sizes
     prayer = _prayer_text(page, 1)
@@ -279,18 +285,15 @@ def test_numbers_wear_the_rubric_colour_in_the_dark(browser):
 
 
 def test_compline_fits_a_320px_screen(browser):
-    """폭 320px에서도 밤기도 본문은 화면 옆으로 넘치지 않는다. 번호 단추가 안내 줄에 들어가지 않으면 안내 아래로 내려간다."""
+    """폭 320px에서도 밤기도 본문은 화면 옆으로 넘치지 않는다. 번호 단추는 안내 아래 줄의 왼쪽이다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
         page = ctx.new_page()
         _open_compline(page)
         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
-        pick = page.locator(".rite-pick").first.evaluate("""e => {
-          const r = e.querySelector('.rite-rubric').getBoundingClientRect(), n = e.querySelector('.rite-nums').getBoundingClientRect();
-          const box = e.getBoundingClientRect();
-          return { below: n.top >= r.bottom - 1, inside: n.right <= box.right + 1 && n.left >= box.left - 1 }; }""")
-        assert pick == {"below": True, "inside": True}, pick
+        spots = page.eval_on_selector_all(".rite-pick", NUMBERS_SPOT)
+        assert spots == [{"below": True, "start": True}] * 2, spots
     finally:
         ctx.close()
 
