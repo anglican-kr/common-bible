@@ -743,6 +743,89 @@ test("buildFixedRite: 인쇄된 차례 그대로이고, 안내는 경어체, 고
   assert.deepStrictEqual(blocks.find((b) => b.kind === "line" && b.mark === "⦿" && b.lines[0] === "전능하신 하느님,").lines, ["전능하신 하느님,", "죄를 지었나이다."]);
 });
 
+test("buildFixedRite: 밤기도의 번호 단추에는 「오늘」이 없다", () => {
+  for (const today of [false, true]) {
+    const numbers = plain(ctx.buildFixedRite(COMPLINE, {}, today)).filter((b) => b.kind === "numbers");
+    assert.deepStrictEqual(numbers.map((b) => b.today), [false, false], String(today));
+  }
+});
+
+// ── 낮기도의 조립(ADR-071 §3) ──
+
+const MIDDAY = {
+  id: "midday", title: "낮기도",
+  intro: [{ type: "rubric", lines: ["낮기도는 아침 저녁기도 사이 정오를 전후하여 드리는 기도이다."], text: "낮기도는 아침 저녁기도 사이 정오를 전후하여 드리는 기도이다." }],
+  sections: [
+    { title: "시작송가", items: [
+      leader("하느님, 우리를 어서 구원하소서."), people("주여, 우리를 빨리 도와주소서."), rubricItem("아래 시편 중 한두 편을 낭송한다."),
+      { ...psalmItem(1, "시편 119:105-112", 119), ref: { bookId: "lps", chapter: 119, verseSpec: "105-112" } },
+      psalmItem(2, "시편 121편", 121), psalmItem(3, "시편 126편", 126),
+    ] },
+    { title: "성서소구", items: [
+      { type: "rubric", lines: ["인도자는 아래의 성서 구절 중에 선택하거나 또는 다른 적절한 독서를 할 수", "있다."],
+        text: "인도자는 아래의 성서 구절 중에 선택하거나 또는 다른 적절한 독서를 할 수 있다." },
+      option(1, prayerText("고통은 인내를 낳고", "하느님의 사랑을 부어주셨습니다. (로마 5:3하-5)"), people("하느님, 감사합니다.")),
+      option(2, prayerText("누구든지 그리스도를 믿으면 새 사람이 됩니다.", "(2고린 5:17-18)"), people("하느님, 감사합니다.")),
+      option(3, prayerText("나의 이름은 해 뜨는 데서", "(말라 1:11)"), people("하느님, 감사합니다.")),
+      rubricItem("여기에서 침묵이나 영적 독서로 묵상을 인도할 수 있다."),
+    ] },
+    { title: "본기도", items: [
+      leader("기도합시다."), rubricItem("인도자는 다음 기도 중 하나를 하며, 필요하다면 오늘의 본기도를 한다."),
+      option(1, prayerText("하늘에 계신 성부여,", "기도하나이다."), people("아멘")),
+      option(2, prayerText("은혜로우신 구세주여,", "다스리시나이다."), people("아멘")),
+      option(3, prayerText("주 예수 그리스도여,", "다스리시나이다."), people("아멘")),
+      { ...leader("주님을 찬미합시다."), blank_before: true }, people("하느님, 감사합니다."),
+    ] },
+  ],
+};
+
+/** 낮기도 본기도 소제목 안의 조각 */
+const middayCollect = (picks, today) => {
+  const blocks = plain(ctx.buildFixedRite(MIDDAY, picks, today));
+  const from = blocks.findIndex((b) => b.kind === "section" && b.title === "본기도");
+  return blocks.slice(from + 1);
+};
+
+test("buildFixedRite: 낮기도의 시편은 시작송가에서, 성서소구의 칩은 출처다", () => {
+  const blocks = plain(ctx.buildFixedRite(MIDDAY, { psalm: 2, lesson: 3 }));
+  assert.deepStrictEqual(blocks.filter((b) => b.kind === "section").map((b) => b.title), ["시작송가", "성서소구", "본기도"]);
+  const psalm = blocks.find((b) => b.kind === "choice" && b.param === "psalm");
+  assert.deepStrictEqual([psalm.name, psalm.titles, psalm.selected], ["시편", ["시편 119:105-112", "시편 121편", "시편 126편"], 1]);
+  assert.deepStrictEqual(blocks.filter((b) => b.kind === "song").map((b) => b.ref.chapter), [121]);
+  const lesson = blocks.findIndex((b) => b.kind === "choice" && b.param === "lesson");
+  assert.deepStrictEqual([blocks[lesson].titles, blocks[lesson].selected], [["로마 5:3하-5", "2고린 5:17-18", "말라 1:11"], 2]);
+  assert.deepStrictEqual(blocks[lesson + 1].lines, ["나의 이름은 해 뜨는 데서"]);
+  // 안내는 모두 경어체다(ADR-071 §3)
+  assert.deepStrictEqual(blocks[0], { kind: "rubric", text: "낮기도는 아침 저녁기도 사이 정오를 전후하여 드리는 기도입니다." });
+  for (const text of ["인도자는 아래의 성서 구절 중에 선택하거나 또는 다른 적절한 독서를 할 수 있습니다.", "여기에서 침묵이나 영적 독서로 묵상을 인도할 수 있습니다."]) {
+    assert.ok(brief(blocks).includes(`[${text}]`), text);
+  }
+});
+
+test("buildFixedRite: 낮기도의 본기도는 「기도」 번호 단추이고, 「오늘」은 그날의 본기도를 넣을 때만 있다", () => {
+  const plainPick = middayCollect({}, false);
+  assert.deepStrictEqual(plainPick.map((b) => b.kind), ["line", "numbers", "line", "line", "line", "line"]);
+  const numbers = plainPick[1];
+  assert.deepStrictEqual([numbers.param, numbers.name, numbers.count, numbers.selected, numbers.today, numbers.rubric],
+    ["prayer", "기도", 3, 0, false, "인도자는 다음 기도 중 하나를 하며, 필요하다면 오늘의 본기도를 합니다."]);
+  assert.deepStrictEqual(plainPick[2].lines, ["하늘에 계신 성부여, 기도하나이다."]);
+  assert.deepStrictEqual(middayCollect({}, true)[1].today, true);
+  assert.ok(!middayCollect({}, true).some((b) => b.kind === "collect"), "첫째를 고르면 인쇄된 기도다");
+  assert.deepStrictEqual(middayCollect({ prayer: 3 }, true)[2].lines, ["주 예수 그리스도여, 다스리시나이다."]);
+});
+
+test("buildFixedRite: 낮기도에서 「오늘」(넷째)을 고르면 인쇄된 기도와 아멘 대신 오늘의 본기도 자리다", () => {
+  const today = middayCollect({ prayer: 4 }, true);
+  assert.deepStrictEqual(today.map((b) => b.kind), ["line", "numbers", "collect", "line", "line"]);
+  assert.deepStrictEqual([today[1].selected, today[1].count, today[1].today], [3, 3, true]);
+  assert.deepStrictEqual(today[2], { kind: "collect", rubric: null });
+  assert.deepStrictEqual(today.slice(3).map((b) => [b.mark, b.lines[0], b.gap]), [["○", "주님을 찬미합시다.", true], ["⦿", "하느님, 감사합니다.", false]]);
+  // 그날의 본기도를 넣지 않으면 넷째는 범위 밖이라 첫째다
+  const none = middayCollect({ prayer: 4 }, false);
+  assert.deepStrictEqual([none[1].selected, none[1].today, none[2].lines], [0, false, ["하늘에 계신 성부여, 기도하나이다."]]);
+  assert.strictEqual(middayCollect({ prayer: 5 }, true)[1].selected, 0);
+});
+
 test("예식문: 앞에 빈 줄이 인쇄된 단락(blank_before)은 gap이고, 나머지 단락은 아니다(사용자 결정 2026-12-04)", () => {
   const gap = (it) => ({ ...it, blank_before: true });
   const office = { ...COMPLINE, sections: [

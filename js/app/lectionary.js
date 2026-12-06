@@ -53,7 +53,7 @@ import {
   preloadCalendar, preloadLectionary, resolveDate, findReadings, findCollects, findHalfVerse, findDedications, findFoundings, findSaintFeasts, fastOf, isEmber,
   optionalDestOf, knownSlugIds, findReadingDay, headerColors,
 } from "./liturgical-engine.js";
-import { preloadOffice, findOffice, preloadRite, findRite, findCompline, riteAnnounce } from "./office-engine.js";
+import { preloadOffice, findOffice, preloadRite, findRite, findFixedRite, riteAnnounce } from "./office-engine.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
@@ -3174,7 +3174,7 @@ async function renderCompline(resolved, base, parsedPicks, riteReady, isStale) {
   if (!day) return pickAnotherDate("이 날짜는 교회력에 없습니다");
   const tab = buildOfficeTabModel(day, "compline", null, true);
   // 받은 데이터에 밤기도가 없으면(옛 데이터) null이라 받지 못한 것과 같이 적는다
-  const blocks = riteLoaded ? findCompline(parsedPicks) : null;
+  const blocks = riteLoaded ? findFixedRite("compline", parsedPicks) : null;
   // 고르지 않은 시편의 본문도 받는다. 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다(ADR-068 §3)
   const chapters = await loadSlotChapters(blocks ? riteSlots(blocks) : []);
   if (isStale()) return PAGE_TITLE;

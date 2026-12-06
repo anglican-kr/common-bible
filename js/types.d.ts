@@ -1094,8 +1094,9 @@ export interface RiteScheduleRow {
  * - `reading`: 몇째 독서인지와 그 칸. `announce`는 독서를 알리는 인쇄된 틀.
  * - `collect`: 오늘의 본기도가 들어갈 자리. `rubric`은 그 자리의 안내를 화면의 글(경어체, `RITE_RUBRIC_TEXT`)로 바꾼 것이다(그날의 본기도를 찾지
  *   못했을 때 보인다).
- * - `numbers`: 밤기도 본기도 묶음의 번호 단추(`buildFixedRite`, ADR-068 §3). `count`개 가운데 `selected`(0부터)를 고르고, 뒤에 고른 기도가 온다.
- *   `rubric`은 번호 단추를 놓는 안내 줄의 화면의 글이다.
+ * - `numbers`: 밤기도와 낮기도 본기도 묶음의 번호 단추(`buildFixedRite`, ADR-068 §3, ADR-071 §3). 인쇄된 기도 `count`개 가운데 `selected`(0부터)를
+ *   고르고, 뒤에 고른 기도가 온다. `rubric`은 번호 단추를 놓는 안내 줄의 화면의 글이다. `today`면 인쇄된 기도 뒤에 「오늘」 단추가 하나 더 있고,
+ *   그것을 고르면(`selected === count`) 뒤에 오늘의 본기도 자리(`collect`)가 온다.
  * `section`의 `source`는 소제목 줄에 적는 인쇄된 출처(밤기도의 시므온송가)이고, `choice`와 `numbers`의 `param`은 고른 것을 적는 주소의 값,
  * `name`은 스크린 리더에 들리는 묶음의 이름이다.
  */
@@ -1110,11 +1111,11 @@ export type RiteBlock =
   | { kind: "psalms"; reading: OfficeReading; gloria: { role: "leader" | "people" | null; mark: string | null; lines: string[] } | null }
   | { kind: "reading"; n: number; reading: OfficeReading; announce: string | null }
   | { kind: "collect"; rubric: string | null }
-  | { kind: "numbers"; param: "collect" | "prayer"; name: string; count: number; selected: number; rubric: string | null };
+  | { kind: "numbers"; param: "collect" | "prayer"; name: string; count: number; selected: number; rubric: string | null; today: boolean };
 
-/** 예식문에서 고른 것을 적는 주소의 값. 아침기도의 초대 시편과 밤기도의 넷이다(ADR-059 §3, ADR-068 §3). */
+/** 예식문에서 고른 것을 적는 주소의 값. 아침기도의 초대 시편, 밤기도의 넷, 낮기도의 셋(psalm, lesson, prayer)이다(ADR-059 §3, ADR-068 §3, ADR-071 §3). */
 export type RitePickParam = "invitatory" | "psalm" | "lesson" | "collect" | "prayer";
-/** 밤기도에서 고른 것(주소의 값처럼 1부터). 없거나 범위 밖이면 첫째다(ADR-068 §3). */
+/** 밤기도와 낮기도에서 고른 것(주소의 값처럼 1부터). 없거나 범위 밖이면 첫째다(ADR-068 §3, ADR-071 §3). */
 export type RitePicks = Partial<Record<"psalm" | "lesson" | "collect" | "prayer", number>>;
 
 /** 본기도 하나 — 같은 전례일의 자유선택 대체안이 `collect_no` 로 갈린다. 송영은 코드만(ADR-036 §3). */
