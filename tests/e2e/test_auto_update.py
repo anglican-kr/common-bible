@@ -364,6 +364,151 @@ def test_first_takeover_reload_is_not_an_update_reopen(browser, controlled):
         ctx.close()
 
 
+# 이 페이지를 불러온 횟수를 sessionStorage의 '__loads'에 센다. 다시 불러왔는지 본다. 업데이트가 적은 기억은 탭 기억이 읽고 지우므로,
+# 그 전에 '__restore'로 옮겨 둔다.
+_COUNT_LOADS = """
+(() => {
+    sessionStorage.setItem('__loads', String(+(sessionStorage.getItem('__loads') || 0) + 1));
+    const saved = sessionStorage.getItem('bible-update-restore');
+    if (saved) sessionStorage.setItem('__restore', saved);
+})();
+"""
+
+
+def _loads(page):
+    return page.evaluate("() => +sessionStorage.getItem('__loads')")
+
+
+def _written(page):
+    """다시 불러오기 직전에 적은 기억의 갈래: 되살리는가, 방문을 보냈는가, 사용자가 방금 연 페이지인가."""
+    data = json.loads(page.evaluate("() => sessionStorage.getItem('__restore')"))
+    return {k: data[k] for k in ("restore", "seen", "first")}
+
+
+def test_switch_while_the_first_screen_opens_reloads(browser):
+    """첫 화면을 받는 중에 서비스 워커가 바뀌어도(다른 탭에서 알림의 단추를 누름) 이 탭은 다시 불러온다. 그러지 않으면 옛 앱이 새
+    서비스 워커 아래에 남아, 나중에 여는 화면의 모듈을 새 빌드로 받는다. 이 화면은 사용자가 방금 연 화면이라 업데이트로 다시 연 화면으로
+    다루지 않는다(ADR-067 §4)."""
+    ctx = _mobile(browser, _SW_NONE_STUB, _SW_CONTROLLED_STUB, _SLOW_CHAPTER, _COUNT_LOADS)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/4")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.evaluate("() => sessionStorage.setItem('__slow', 'john-3')")
+        page.goto(f"{BASE}/john/3", wait_until="domcontentloaded")
+        page.wait_for_function("() => typeof window.routeSeq === 'function' && window.routeSeq() >= 1")
+        assert page.locator("article.chapter-text .verse").count() == 0     # 아직 받는 중
+        with page.expect_navigation(timeout=5_000):
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_selector("article.chapter-text .verse", timeout=10_000)
+        assert _path(page) == "/john/3"
+        assert _loads(page) == 3
+        assert _written(page) == {"restore": False, "seen": False, "first": True}
+        assert page.evaluate("() => window.tabHistory.reopenedForUpdate()") is False
+    finally:
+        ctx.close()
+
+
+def test_switch_while_a_reopened_screen_opens_keeps_its_restore(browser):
+    """업데이트로 다시 연 화면을 받는 중에 서비스 워커가 또 바뀌면 다시 불러오고, 처음 업데이트 전의 자리를 되살린다. 업데이트로 다시 연
+    화면이라는 것도 잇는다."""
+    ctx = _mobile(browser, _SW_NONE_STUB, _SW_CONTROLLED_STUB, _SLOW_CHAPTER, _COUNT_LOADS)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/3")
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        _scroll_to(page, 2500)
+        page.evaluate("() => sessionStorage.setItem('__slow', 'john-3')")
+        with page.expect_navigation():
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_function("() => typeof window.routeSeq === 'function' && window.routeSeq() >= 1")
+        assert page.locator("article.chapter-text .verse").count() == 0     # 아직 받는 중
+        with page.expect_navigation(timeout=5_000):
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_selector("article.chapter-text .verse", timeout=10_000)
+        assert _loads(page) == 3
+        assert _written(page) == {"restore": True, "seen": True, "first": False}
+        assert page.evaluate("() => window.tabHistory.reopenedForUpdate()") is True
+        _wait_scroll_near(page, 2500)
+    finally:
+        ctx.close()
+
+
+# sessionStorage에 '__switch_early'가 있으면 서비스 워커가 바뀐 것을 그 페이지에서 한 번 흉내 낸다. "before-app"은 문서를 다 읽고 모듈
+# 스크립트를 실행하기 전이다(`readystatechange`로 `interactive`가 될 때. app.js가 처리기를 등록하기 전이고, pre-fetch.js가 적어 둔다).
+# "before-route"는 app.js가 실행된 뒤 첫 라우트가 시작하기 전이다(DOMContentLoaded. 이 스크립트의 처리기가 app.js의 것보다 먼저 등록된다).
+def _switch_early(moment):
+    hook = ("document.addEventListener('readystatechange', () => { if (document.readyState === 'interactive') fire(); });"
+            if moment == "before-app" else "document.addEventListener('DOMContentLoaded', fire);")
+    return """
+(() => {
+    const fire = () => {
+        if (sessionStorage.getItem('__switch_early') !== '1') return;
+        sessionStorage.removeItem('__switch_early');
+        navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+    };
+    %s
+})();
+""" % hook
+
+
+def test_switch_before_the_app_runs_reloads(browser):
+    """app.js가 실행되기 전(앞의 모듈을 받는 동안)에 서비스 워커가 바뀌어도 다시 불러온다. 처리기를 등록하기 전이라 사건을 놓치므로
+    pre-fetch.js가 적어 둔 것을 app.js가 보고 바로 다시 불러온다. 사용자가 방금 연 화면이다."""
+    ctx = _mobile(browser, _SW_NONE_STUB, _SW_CONTROLLED_STUB, _switch_early("before-app"), _COUNT_LOADS)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/4")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.evaluate("() => sessionStorage.setItem('__switch_early', '1')")
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_function("() => +sessionStorage.getItem('__loads') === 3 && !!window.tabHistory", timeout=10_000)
+        page.wait_for_selector("article.chapter-text .verse")
+        assert _path(page) == "/john/3"
+        assert _written(page) == {"restore": False, "seen": False, "first": True}
+        assert page.evaluate("() => window.tabHistory.reopenedForUpdate()") is False
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("moment", ["before-app", "before-route"])
+def test_switch_before_a_reopened_screen_starts_keeps_its_scroll(browser, moment):
+    """업데이트로 다시 연 페이지에서 첫 화면을 그리기 시작하기도 전에 서비스 워커가 또 바뀌어도, 이어 온 스크롤 기억을 아직 그리지 않은
+    화면의 스크롤(0)로 덮지 않는다."""
+    ctx = _mobile(browser, _SW_NONE_STUB, _SW_CONTROLLED_STUB, _switch_early(moment), _COUNT_LOADS)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "/john/3")
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        _scroll_to(page, 2500)
+        page.evaluate("() => sessionStorage.setItem('__switch_early', '1')")
+        with page.expect_navigation():
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_function("() => +sessionStorage.getItem('__loads') === 3 && !!window.tabHistory", timeout=10_000)
+        page.wait_for_selector("article.chapter-text .verse")
+        assert _written(page) == {"restore": True, "seen": True, "first": False}
+        assert page.evaluate("() => window.tabHistory.reopenedForUpdate()") is True
+        _wait_scroll_near(page, 2500)
+    finally:
+        ctx.close()
+
+
+def test_app_opens_where_reading_the_service_worker_throws(browser):
+    """`navigator.serviceWorker`를 읽으면 예외가 나는 문서(샌드박스 문서 등)에서도 첫 화면을 그리고, 첫 화면 뒤의 시작 작업도 이어 간다.
+    서비스 워커가 바뀌는 것을 듣는 처리기는 첫 라우트보다 먼저 등록하므로, 그 예외가 앱의 시작을 막으면 안 된다. 시작 작업에서는 서비스
+    워커 등록 뒤의 일(매니페스트 확인 등)을 건너뛰면 안 된다."""
+    ctx = _mobile(browser, """
+        Object.defineProperty(Navigator.prototype, 'serviceWorker', { configurable: true, get() { throw new DOMException('blocked', 'SecurityError'); } });
+    """)
+    page = ctx.new_page()
+    try:
+        with page.expect_request(lambda r: "/data/bible-manifest" in r.url, timeout=10_000):
+            _open_chapter(page, "/john/3")
+        assert _path(page) == "/john/3"
+    finally:
+        ctx.close()
+
+
 def test_plain_reload_restores_nothing(browser):
     """기억 없이 손으로 새로 고치면 전처럼 장의 맨 위다."""
     ctx = _mobile(browser)

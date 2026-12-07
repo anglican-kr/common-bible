@@ -97,13 +97,16 @@ window.tabHistory = (() => {
    * @param {string} path  the address the reload opens
    * @param {string} shown  the screen last drawn (differs from `path` while a route is drawing or after a replaceState)
    * @param {boolean} restore  whether the reload should bring back `path`'s scroll. False while a route is drawing: the
-   *   user reached that address by a link, which never restores (ADR-031 §1).
+   *   user reached that address by a link, which never restores (ADR-031 §1). False too before the page drew its first
+   *   screen, unless an update reopened it to restore that address: the user has just opened it.
    * @param {Record<"home"|"search"|"bookmarks"|"settings"|"calendar", string>} lastPaths
    * @param {[string, number][]} scrollEntries  oldest use first
    * @param {boolean} [seen]  whether `path`'s screen was drawn, and its visit sent, before the reload. The reload then
-   *   sends no second visit for it (ADR-067 §4). False while a route is drawing: that screen's visit is still owed.
-   * @param {boolean} [first]  whether the reload is the service worker taking the page for the first time (a first
-   *   visit), not an update: the user has just opened that page, so it is not an update reopen (`reopenedForUpdate`).
+   *   sends no second visit for it (ADR-067 §4). False while a route is drawing: that screen's visit is still owed,
+   *   unless it is the screen an update reopened, whose visit was sent before that update.
+   * @param {boolean} [first]  whether the reload is not an update: the service worker taking the page for the first time
+   *   (a first visit), or a page reloaded before it drew its first screen (another tab switched to a new version). The
+   *   user has just opened that page, so it is not an update reopen (`reopenedForUpdate`).
    * @returns {string}
    */
   function packUpdateRestore(path, shown, restore, lastPaths, scrollEntries, seen = false, first = false) {
@@ -188,8 +191,11 @@ window.tabHistory = (() => {
   /** @type {string | null} */
   let updateSeenPath = null;
   // 이 페이지가 업데이트로 다시 불러온 페이지인가. 페이지가 열려 있는 동안 바뀌지 않는다(`reopenedForUpdate`). 서비스 워커가 페이지를
-  // 처음 맡아 다시 불러온 페이지(처음 방문)는 보던 자리는 되살리지만 업데이트가 아니다. 사용자가 방금 연 화면이다.
+  // 처음 맡아 다시 불러온 페이지(처음 방문)는 보던 자리는 되살리지만 업데이트가 아니다. 첫 화면을 그리기 전에 다시 불러온 페이지도
+  // 업데이트가 아니다. 둘 다 사용자가 방금 연 화면이다.
   let updateReopened = false;
+  // 업데이트로 다시 불러오기를 요청했는가(`saveForUpdate`). 그 뒤 페이지가 바뀌기 전에 끝난 라우트는 방문을 보내지 않는다(`takeUpdateReopen`).
+  let leaving = false;
   // 업데이트로 다시 불러온 화면이면 그 전의 탭 기억과 스크롤 기억을 잇고, 첫 라우트에서 이 주소의 스크롤을 되살린다(ADR-067 §4).
   // 키는 읽자마자 지워 뒤의 손으로 한 새로 고침은 아무것도 되살리지 않는다.
   {
@@ -269,33 +275,48 @@ window.tabHistory = (() => {
   /**
    * 업데이트로 화면을 다시 불러오기 직전에 부른다(app.js의 `controllerchange`, ADR-067 §4). 다 그린 화면이면 그 주소의 지금 스크롤을
    * 기억에 넣고(주소를 고쳐 쓴 화면이면 고친 주소로), 주소, 탭마다 마지막 화면, 스크롤 기억을 sessionStorage에 적는다. 라우트가 그리는
-   * 중이면 스크롤을 적지 않고, 링크로 가는 중이면 되살리지도 않게 적는다. 다시 불러오기를 막지 않도록 예외를 내지 않는다.
-   * @param {boolean} [first]  서비스 워커가 이 페이지를 처음 맡는 것인가(처음 방문). 업데이트가 아니라고 적는다.
+   * 중이거나 첫 화면을 아직 그리지 않았으면 스크롤을 적지 않고, 링크로 가는 중이면 되살리지도 않게 적는다. 다시 불러오기를 막지 않도록
+   * 예외를 내지 않는다.
+   * @param {boolean} [first]  서비스 워커가 이 페이지를 처음 맡는 것인가(처음 방문). 업데이트가 아니라고 적는다. 첫 화면을 그리기 전이면
+   *   이 값과 상관없이 업데이트가 아니라고 적는다(업데이트로 다시 연 페이지는 빼고).
+   * @returns {boolean} 적었는가. 저장소가 막혔거나 가득 차 적지 못했으면 다시 불러온 페이지가 그 화면의 방문을 보낸다.
    */
   function saveForUpdate(first = false) {
+    leaving = true;
     try {
       const here = fullPath();
-      if (!routing && !isCalendarListPath(here)) {
+      // 첫 화면을 그리기 전에는 스크롤이 0이다. 업데이트로 다시 연 페이지면 이어 온 이 주소의 기억을 그 0으로 덮게 된다.
+      const shown = drawn && !routing;
+      if (shown && !isCalendarListPath(here)) {
         scrollMemory.delete(here);
         scrollMemory.set(here, pageScrollY());
       }
       // 그리는 중이어도 같은 주소를 다시 그리는 중이면(동기화로 받은 설정, 화면 크기) 링크로 간 곳이 아니라 되살린다. 라우트를 시작할 때
-      // 적은 이 주소의 스크롤이 기억에 있다. 업데이트로 다시 연 화면을 받는 중에는 이 함수가 불리지 않는다(app.js가 첫 라우트가 끝난 뒤에
-      // 서비스 워커를 등록한다). 뒤로 가기나 탭 전환으로 가는 중이면(`restoreNext`) 그 화면은 되살리는 화면이라 다시 연 뒤에도 되살린다.
-      const restore = !routing || currentPath === here || restoreNext;
-      sessionStorage.setItem(UPDATE_RESTORE_KEY, packUpdateRestore(here, currentPath, restore, lastPathForTab, [...scrollMemory], !routing, first));
+      // 적은 이 주소의 스크롤이 기억에 있다. 뒤로 가기나 탭 전환으로 가는 중이면(`restoreNext`) 그 화면은 되살리는 화면이라 다시 연 뒤에도
+      // 되살린다. 첫 화면을 그리기 전이면 업데이트로 다시 연 화면이 되살리려던 것만 잇는다. 사용자가 방금 연 화면은 처음 여는 것처럼 다시 연다.
+      const restore = drawn ? !routing || currentPath === here || restoreNext : restoreNext || restoresForUpdate();
+      // 방문은 화면을 다 그린 뒤에 보낸다. 업데이트로 다시 연 화면은 그리는 중이어도 업데이트 전에 이미 보냈다(`takeUpdateReopen`).
+      const seen = shown || (updateSeenPath !== null && updateSeenPath === here);
+      // 첫 화면을 그리기 전에 다시 불러오는 페이지는 사용자가 방금 연 페이지다(다른 탭이 새 버전으로 바꿈). 업데이트로 다시 연 페이지면
+      // 그대로 업데이트로 다시 연 페이지다.
+      const opened = first || (!drawn && !updateReopened);
+      sessionStorage.setItem(UPDATE_RESTORE_KEY, packUpdateRestore(here, currentPath, restore, lastPathForTab, [...scrollMemory], seen, opened));
+      return true;
     } catch { /* storage blocked or full: the update reloads without restoring */ }
+    return false;
   }
 
   /**
    * 지금 그린 화면이 업데이트로 다시 연, 이미 방문을 보낸 화면인가. 처음 그린 화면에서 한 번만 참이다. 그 전에 다른 화면으로 갔으면
    * 그 화면은 사용자가 연 것이라 거짓이다. `routing.js`의 `trackPageView`가 묻고, 참이면 방문을 보내지 않는다(ADR-067 §4).
+   * 업데이트로 다시 불러오기를 요청한 뒤(`saveForUpdate`)에는 늘 참이다. 그리던 라우트가 페이지가 바뀌기 전에 끝나도 그 화면의 방문은
+   * 다시 불러온 페이지가 보낸다.
    * @returns {boolean}
    */
   function takeUpdateReopen() {
     const seen = updateSeenPath;
     updateSeenPath = null;
-    return seen !== null && seen === fullPath();
+    return leaving || (seen !== null && seen === fullPath());
   }
 
   /**

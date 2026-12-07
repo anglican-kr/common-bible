@@ -288,28 +288,72 @@ function searchedQuery() {
 }
 
 // ── Service Worker Registration & Update ──
-// Invoked from the deferred startup hook (DOMContentLoaded → requestIdleCallback)
-// so SW lookup, update checks, and shell pre-caching never block first paint.
+// Registration runs from the deferred startup hook (DOMContentLoaded → requestIdleCallback)
+// so SW lookup, update checks, and shell pre-caching never block first paint. Only the
+// `controllerchange` listener (`reloadOnControllerChange`) is added at module evaluation.
 
-function registerServiceWorker() {
+// Set once `reloadOnControllerChange` has asked for the reload. The page keeps running until the reloaded one replaces
+// it, so the startup work below starts nothing more: no first route when the switch came before this module ran, and
+// none of the work after the first route (counting a visit for the install guide, registering the worker, handing an
+// in-app browser's page to the device browser) when it came while that route was drawing.
+let reloadingForSwitch = false;
+
+/**
+ * Reload when another service worker takes this page. Listened for from the start, before the first route: another tab
+ * can switch while this one is still drawing its first screen (the toast's button, data the app cannot read), and the
+ * page would otherwise run on under the new worker, which serves the new build's files to this old app. A switch before
+ * this module ran (while the modules before it were fetched) is noted by pre-fetch.js, the page's first script, and
+ * reloads at once (`swSwitchedBeforeApp`). The rest of the update code waits for the first route (`registerServiceWorker`).
+ */
+function reloadOnControllerChange() {
   if (!("serviceWorker" in navigator)) return;
 
+  // Runs at module evaluation, before the startup hook is added: reading `navigator.serviceWorker` can throw (a
+  // sandboxed document, storage blocked by the user), and a throw here would stop app.js before the first route.
+  /** @type {ServiceWorkerContainer} */
+  let container;
+  try {
+    container = navigator.serviceWorker;
+  } catch {
+    return;
+  }
+  if (!container) return;
   // Whether a service worker already controls this page. On a first visit none does: the new worker takes the page when
   // it activates (sw.js `clients.claim()`), which reloads it like an update does — but the user has just opened that
-  // page, so the reload is recorded as a first takeover, not an update (tab-history.js `reopenedForUpdate`).
-  const controlled = !!navigator.serviceWorker.controller;
+  // page, so the reload is recorded as a first takeover, not an update (tab-history.js `reopenedForUpdate`). After a
+  // switch before this module ran it reads the new worker; that page has not drawn its first screen, and `saveForUpdate`
+  // records it as the user's own opening unless an update reopened it.
+  const controlled = !!container.controller;
   let refreshing = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
+  const reload = () => {
     if (refreshing) return;
     refreshing = true;
+    reloadingForSwitch = true;
     // 보던 화면, 스크롤, 탭마다 마지막 화면을 다시 불러온 화면이 되살린다(ADR-067 §4). 요청한 때가 아니라 지금 적는다.
     // iOS는 가려진 화면을 멈춰 두었다가 사용자가 돌아온 뒤에 이 처리를 실행할 수 있다.
     // 캘린더 목록은 스크롤 값이 아니라 주소로 자리를 잇는다(ADR-038 §2). 같은 주소를 다시 그리기 전과 같이 알려 목록이 맨 위 줄을 주소에
     // 적게 한 뒤(calendar.js `savePosition`) 그 주소를 기억에 적는다. 알림의 단추로 바꿀 때와 돌아와 스크롤한 뒤 바뀔 때도 그 줄로 열린다.
     window.dispatchEvent(new Event("route:before-redraw"));
-    window.tabHistory?.saveForUpdate(!controlled);
+    const saved = window.tabHistory?.saveForUpdate(!controlled);
+    // A screen drawn just now has its visit waiting for an idle callback that the reload can cut off, and the reloaded
+    // page counts that screen as already sent (`saveForUpdate`). When nothing could be written (storage blocked or
+    // full), the reloaded page sends that visit itself, so it is not sent here too.
+    if (saved) window.flushPageViews?.();
     window.location.reload();
-  });
+  };
+  container.addEventListener("controllerchange", reload);
+  if (window.swSwitchedBeforeApp) reload();
+}
+
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  // Reading `navigator.serviceWorker` can throw (a sandboxed document, storage blocked by the user). This runs in the
+  // startup idle callback, and a throw would skip the work after it there (manifest sync, install nudge, Drive sync).
+  try {
+    if (!navigator.serviceWorker) return;
+  } catch {
+    return;
+  }
 
   // Ask the waiting SW for the version (with its app commit and build number) it has cached, since loadVersion()
   // returns the version of the currently running app (served by the active SW).
@@ -522,7 +566,9 @@ function registerServiceWorker() {
 // initBookmarkSheetDrag / initBookmarkDrawerResize (bookmark.js),
 // maybeShowInstallNudge / maybeLeaveInAppBrowser (install.js). registerServiceWorker is module-local
 // to this file.
+reloadOnControllerChange();
 window.addEventListener("DOMContentLoaded", () => {
+  if (reloadingForSwitch) return;
   const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
 
   // Redirect legacy hash URLs: bible.anglican.kr/#/gen/1 → /gen/1
@@ -544,6 +590,7 @@ window.addEventListener("DOMContentLoaded", () => {
     //    or that has no first-paint impact (version label, header
     //    elevation observer, install nudge, SW registration).
     idle(() => {
+      if (reloadingForSwitch) return;
       loadVersion();
       initScrollElevation();
       initBookmarkSheetDrag();

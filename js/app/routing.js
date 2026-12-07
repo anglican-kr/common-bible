@@ -398,6 +398,11 @@ function updatePageMeta(opts = {}) {
   document.querySelector('link[rel="canonical"]')?.setAttribute("href", `https://bible.anglican.kr${location.pathname}`);
 }
 
+// Visits drawn but not yet handed to the tag: `trackPageView` waits for an idle callback, `flushPageViews` sends them at
+// once.
+/** @type {Set<{ page_title: string, page_location: string, page_path: string }>} */
+const _pendingPageViews = new Set();
+
 // The title and address are read now, when the screen has just been drawn, not when the idle callback runs: by then
 // the user may have moved on, and the earlier screen's visit would go out under the next screen's title and address
 // (known-issues §76 — iOS Safari has no requestIdleCallback, so the send waits 200 ms there).
@@ -412,9 +417,18 @@ function trackPageView() {
     page_path: location.pathname + location.search,
   };
   const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
+  _pendingPageViews.add(params);
   idle(() => {
-    gtag("event", "page_view", params);
+    if (_pendingPageViews.delete(params)) gtag("event", "page_view", params);
   });
+}
+
+// An update reloads the page right away (app.js `reloadOnControllerChange`), and the idle callback above may never run.
+// The reloaded page sends no visit for a screen drawn before it (ADR-067 §4), so a waiting visit goes out now.
+function flushPageViews() {
+  if (typeof gtag !== "function") return;
+  for (const params of _pendingPageViews) gtag("event", "page_view", params);
+  _pendingPageViews.clear();
 }
 
 /**
@@ -1040,5 +1054,6 @@ window.redrawIfSyncedSettingsChanged = redrawIfSyncedSettingsChanged;
 // before awaiting and bail if it changed, so a late completion never overwrites
 // a newer view (ADR-033).
 window.routeSeq = () => _routeSeq;
+window.flushPageViews = flushPageViews;
 
 export {};
