@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: docs/storage-review
+pr: 861
 title: "docs: 저장소 조사를 로드맵에 적기"
 ---
 
