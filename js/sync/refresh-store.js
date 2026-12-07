@@ -130,10 +130,21 @@ function _newGeneration() {
 // between a sign-out's mark and its sign-in flag in drive-sync.js).
 // Entries stay for the page's life: two refreshes in flight may have read the
 // same token, and the one that finishes second still needs its record (a few
-// tokens per page at most).
+// tokens per page at most). They are keyed by the token's SHA-256, not the
+// token: the page keeps no refresh token in memory past the calls that use it,
+// a signed-out or refused one included.
 
-/** @type {Map<string, { gen: string | null, iv: Uint8Array }>} */
+/** @type {Map<string, { gen: string | null, iv: Uint8Array }>} key: _handle(token) */
 const _handedOut = new Map();
+
+/**
+ * @param {string} plain a refresh token
+ * @returns {Promise<string>} its SHA-256 in hex
+ */
+async function _handle(plain) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(plain));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 // ── Key management ────────────────────────────────────────────────────────────
 
@@ -187,11 +198,12 @@ async function _getOrCreateKey() {
  * @returns {Promise<boolean>}
  */
 async function saveRefreshToken(plain, { replacing } = {}) {
-  // Read before anything else: a clear that comes while this save runs voids
-  // the token this save writes. A rotation goes back to when the token it
-  // replaces was read.
-  const from = replacing === undefined ? undefined : _handedOut.get(replacing);
-  const gen = from ? from.gen : _generation();
+  // Read before anything else (before the first await): a clear that comes
+  // while this save runs voids the token this save writes. A rotation goes back
+  // to when the token it replaces was read.
+  const current = _generation();
+  const from = replacing === undefined ? undefined : _handedOut.get(await _handle(replacing));
+  const gen = from ? from.gen : current;
   const key = await _getOrCreateKey();
   // AES-GCM requires a unique IV per (key, plaintext) pair. 12 bytes is the
   // standard length and keeps overhead minimal.
@@ -282,7 +294,7 @@ async function loadRefreshToken() {
         record.ciphertext,
       );
       const token = new TextDecoder().decode(plain);
-      _handedOut.set(token, { gen: record.gen ?? null, iv: record.iv });
+      _handedOut.set(await _handle(token), { gen: record.gen ?? null, iv: record.iv });
       return token;
     } catch {
       // Decrypt failure = stale ciphertext (key was regenerated, IDB partially
@@ -325,9 +337,9 @@ async function loadRefreshToken() {
  * @returns {Promise<void>}
  */
 async function clearRefreshToken({ failed } = {}) {
-  const from = failed === undefined ? undefined : _handedOut.get(failed);
+  if (failed === undefined) _newGeneration();   // a sign-out: before the first await
+  const from = failed === undefined ? undefined : _handedOut.get(await _handle(failed));
   if (failed !== undefined && !from) return;
-  if (!from) _newGeneration();
   /** @type {IDBDatabase} */
   let db;
   try {

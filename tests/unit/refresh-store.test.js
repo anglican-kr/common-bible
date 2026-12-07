@@ -8,6 +8,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { loadRefreshStore } from "./harness.js";
 
 const DB_NAME = "bible-drive-sync";
@@ -299,6 +300,7 @@ function slowCrypto(/** @type {{ generateKey?: number, encrypt?: number }} */ ms
       generateKey: async (/** @type {any[]} */ ...a) => { await wait(ms.generateKey); return real.subtle.generateKey(...a); },
       encrypt: async (/** @type {any[]} */ ...a) => { await wait(ms.encrypt); return real.subtle.encrypt(...a); },
       decrypt: (/** @type {any[]} */ ...a) => real.subtle.decrypt(...a),
+      digest: (/** @type {any[]} */ ...a) => real.subtle.digest(...a),
       exportKey: (/** @type {any[]} */ ...a) => real.subtle.exportKey(...a),
     },
   });
@@ -446,4 +448,26 @@ test("36. 이 페이지가 읽지 않은 토큰을 거절된 토큰으로 지우
   await store.clearRefreshToken({ failed: "rt-unknown" });
   assert.equal(localStorage.getItem(GENERATION_KEY), null, "연결 해제의 표시를 쓰지 않는다");
   assert.equal(await store.loadRefreshToken(), "rt-1");
+});
+
+test("37. 돌려준 토큰은 원문이 아니라 요약값(SHA-256)으로만 기억한다", async () => {
+  const { store, ctx } = loadRefreshStore();
+  await store.saveRefreshToken("rt-secret-1");
+  assert.equal(await store.loadRefreshToken(), "rt-secret-1");
+  await store.clearRefreshToken();   // signed out: the token must not stay in memory
+  const kept = vm.runInContext("JSON.stringify([..._handedOut.keys()])", ctx);
+  const keys = JSON.parse(kept);
+  assert.equal(keys.length, 1);
+  assert.match(keys[0], /^[0-9a-f]{64}$/);
+  assert.ok(!kept.includes("rt-secret"), "원문이 기억에 없다");
+});
+
+test("38. 요약값으로 기억해도 연결 해제는 기다리기 전에 표시를 쓴다", async () => {
+  const { store, localStorage } = loadRefreshStore();
+  await store.saveRefreshToken("rt-1");
+  await store.loadRefreshToken();
+  const before = localStorage.getItem(GENERATION_KEY);
+  const clearing = store.clearRefreshToken();
+  assert.notEqual(localStorage.getItem(GENERATION_KEY), before, "첫 await 전에 쓴다");
+  await clearing;
 });
