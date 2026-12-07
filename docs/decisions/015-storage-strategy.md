@@ -1,8 +1,8 @@
 # ADR-015: 클라이언트 스토리지 전략
 
 - 일시: 2026-05-07
-- 상태: 승인됨 — 모든 키 운영 중 (`js/app/storage.js` + `js/sync/refresh-store.js` + `js/audio-cache.js` 시점 적용). D7(저장이 거절될 때) 구현 완료 2026-10-26, 그 가운데 옛 버전 목록의 옮기기 2026-10-27, 저장 공간 안내의 조건과 횟수 2026-10-31, 저장 공간이 부족할 때 기준 목록을 먼저 지우기 2026-10-31, 기준 목록이 가져오기와 같은 예산을 지키기 2026-11-01
-- 관련 ADR: ADR-010(북마크), ADR-011(북마크 동기화와 Phase 2h PKCE), ADR-014(검색 히스토리), ADR-040(북마크 가져오기의 크기 검사)
+- 상태: 승인됨 — 모든 키 운영 중 (`js/app/storage.js` + `js/sync/refresh-store.js` + `js/audio-cache.js` 시점 적용). D7(저장이 거절될 때) 구현 완료 2026-10-26, 그 가운데 옛 버전 목록의 옮기기 2026-10-27, 저장 공간 안내의 조건과 횟수 2026-10-31, 저장 공간이 부족할 때 기준 목록을 먼저 지우기 2026-10-31, 기준 목록이 가져오기와 같은 예산을 지키기 2026-11-01. 코드에 맞춰 고침 2026-12-07(키 목록을 `docs/architecture.md` §5에 하나만 두고, D3의 원칙을 자격 증명 DB와 사용자 자료 DB를 나누는 것으로 바꿨다)
+- 관련 ADR: ADR-010(북마크), ADR-011(북마크 동기화와 Phase 2h PKCE), ADR-014(검색 히스토리), ADR-016(오디오 캐시의 정리 기록), ADR-021(매니페스트 사본), ADR-026(노트, 브랜치 `release/1.6.0`), ADR-040(북마크 가져오기의 크기 검사), ADR-045(오프라인 저장)
 
 ## 결정
 
@@ -10,11 +10,15 @@
 
 | 메커니즘 | 용도 | 두지 않는 것 |
 | --- | --- | --- |
-| **localStorage** | 사용자 설정, 동기화 메타데이터와 세션 플래그, 동기 접근이 필요한 작은 KV (북마크 v2 문서 포함) | 자격 증명(access/refresh token), 암호 키, 대용량 바이너리 |
-| **sessionStorage** | OAuth PKCE 콜백의 일회성 상태 (탭이 살아 있는 동안만 두고, 한 번 쓰면 바로 폐기) | 영구 데이터, 설정, 사용자 콘텐츠 |
-| **IndexedDB** | 비공개 자격 증명과 그 암호 키 (`extractable: false`인 AES-GCM `CryptoKey`와 암호화한 OAuth refresh token) | 사용자 설정, 북마크, 검색 히스토리 같은 평범한 KV |
-| **Cache API (Service Worker)** | 정적 자산과 콘텐츠(앱 셸, 성경 JSON, 오디오, 폰트). 셸, 데이터, 오디오, 폰트 네 캐시로 분리(D4) | 사용자 데이터와 자격 증명 |
+| **localStorage** | 첫 화면을 그리기 전에 읽는 설정, 동기화 메타데이터와 세션 플래그, 기기 전용의 작은 상태, 지금의 동기화 저장소(북마크, 설정, 읽던 위치, 읽기 기록) | 자격 증명(access/refresh token), 암호 키, 대용량 바이너리, 사용자가 길게 쓰는 글(노트) |
+| **sessionStorage** | 탭이 살아 있는 동안만 필요한 일회성 상태(OAuth PKCE 콜백, 업데이트로 다시 불러올 때의 화면 기억, 인앱브라우저에서 넘긴 표지) | 영구 데이터, 설정, 사용자 콘텐츠 |
+| **IndexedDB** | 자격 증명과 그 암호 키(자격 증명 DB), 서비스 워커도 읽는 캐시의 정리 기록과 매니페스트 사본(기능마다 DB), 사용자가 길게 쓰는 글과 계속 느는 사용자 자료(사용자 자료 DB, 노트부터) | 첫 화면 전에 읽어야 하는 설정. 자격 증명 DB에는 자격 증명 말고 아무것도 두지 않는다 |
+| **Cache API (Service Worker)** | 정적 자산과 콘텐츠(앱 셸, 성경 JSON, 오디오, 폰트, 매니페스트 사본). 셸, 데이터, 오디오, 폰트, 매니페스트 다섯 캐시로 분리(D4) | 사용자 데이터와 자격 증명 |
 | **Cookies** | 사용 안 함 | — |
+
+키마다의 형식과 동기화 여부는 `docs/architecture.md` §5의 표가 기준이다. 키를 더하거나 형식을 바꾸는 PR은 그 표를 고친다. 이 ADR은 무엇을 어느 메커니즘에 두는지만 정한다(D1-D3).
+
+어느 메커니즘도 다른 것보다 오래 남지 않는다. 브라우저는 저장소를 지울 때 출처의 데이터를 통째로 지운다(근거 6). 그래서 메커니즘은 용량, 한 번에 쓰는 단위, 읽는 때로 고른다.
 
 localStorage가 쓰기를 거절하면(저장 공간이 찼을 때) 북마크 화면은 사용자에게 알린다. 동기화는 병합 결과를 저장하지 못하면 드라이브에 올리지 않고, 다른 기기의 변경이 있었거나 저장 공간이 찼으면 알린다. 북마크 목록은 동기화 저장소에 먼저 쓰고, 옛 버전의 목록은 동기화 저장소로 옮길 때까지 옛 키에서 읽는다(D7).
 
@@ -28,6 +32,8 @@ Phase 2를 진행하며 그 전제가 두 번 깨졌다.
 2. **Phase 2h (PKCE 마이그레이션)**: 앱을 처음 열 때 조용히 토큰을 새로 받으려면 refresh token을 디스크에 영구 저장해야 한다. 그런데 평문 KV(localStorage)에 두는 것은 받아들일 수 없다. AES-GCM `CryptoKey`(`extractable: false`)는 직렬화 자체가 안 되므로 KV에 둘 수도 없다. 그래서 `js/sync/refresh-store.js`가 IndexedDB(`bible-drive-sync` DB, `keys`와 `tokens` 객체 저장소)를 도입했다. 이 프로젝트에서 처음 쓴 IDB다.
 
 이때 클라이언트 스토리지 메커니즘이 **네 가지**로 늘었고 쿠키는 쓰지 않았지만, 어떤 데이터를 어디에 둘지를 정한 기준 문서는 없었다. 새 키를 더할 때마다 그때그때 정하면, (a) 보안 등급이 다른 데이터가 같은 메커니즘에 섞이고, (b) 같은 데이터가 두 곳에 겹쳐 저장되는 회귀가 생긴다. 이 ADR은 이미 내린 결정을 뒤늦게 문서에 적으면서, 앞으로 더할 키에 적용할 분류 기준을 정한다.
+
+그 뒤 두 기능이 IndexedDB를 더 썼다. 오디오 캐시의 정리 기록(ADR-016, 서비스 워커도 읽는다)과 매니페스트 사본(ADR-021)이다. 2026-12-07 조사(로드맵 「저장소 조사」)에서 D3의 「IndexedDB는 자격 증명 전용」이 코드와 맞지 않고, 이 ADR의 키 목록에 `localStorage` 키 18개와 `sessionStorage` 키 4개가 빠진 것을 찾았다. 노트(ADR-026)처럼 사용자가 길게 쓰는 글을 더하려면 IndexedDB에 둘 곳이 필요해, D3의 원칙을 고치고 키 목록은 `architecture.md` §5에 하나만 둔다.
 
 ## 검토한 대안
 
@@ -44,7 +50,7 @@ Phase 2를 진행하며 그 전제가 두 번 깨졌다.
 - 장점: 트랜잭션, 인덱스, 큰 한도. 구조화 클론으로 `CryptoKey`까지 자연스럽게 저장한다.
 - 단점:
   - **모든 접근이 비동기다**. 지금 `app.js`는 첫 페인트 직전에 `getLastRead()`/`getStartupBehavior()`/색상 스킴 등을 동기로 읽어 라우팅과 테마를 정한다. IDB로 옮기면 이 경로가 모두 비동기가 되어, 첫 페인트가 한 틱 늦어지거나 비동기로 값을 채우는 로딩 단계가 새로 필요해진다. ADR-007(스플래시)의 전제가 바뀐다.
-  - **ADR-013 `vm` 하네스의 부담이 늘어난다**. `localStorage` 모킹은 `Map` 한 줄이면 되지만, IDB를 `vm`에서 모킹하려면 `fake-indexeddb` 같은 패키지가 필요해 ADR-013의 「의존성 0」 원칙과 충돌한다.
+  - **유닛 테스트에 가짜 IndexedDB가 필요하다**. `localStorage`의 가짜는 `Map` 한 줄이면 되지만, IndexedDB의 가짜는 요청과 트랜잭션을 흉내 내야 한다. ADR-013의 「의존성 0」을 지키려고 손으로 만든 가짜가 세 벌 있다(`tests/unit/harness.js`, `audio-cache.test.js`, `manifest-sync.test.js`, 2026-12-07). 처음에는 `fake-indexeddb` 같은 패키지가 필요하다고 보았다.
   - 작은 KV(`bible-startup`, `bible-font-size`)에는 지나치게 복잡하다.
 
 ### C. 메커니즘별 책임 분리 (채택)
@@ -57,6 +63,16 @@ Phase 2를 진행하며 그 전제가 두 번 깨졌다.
 - OAuth는 **PKCE 리디렉션과 토큰 응답 본문**으로 끝나며, 서드파티 쿠키에 기대지 않는다(Phase 2h 단계 4 결정).
 - 자체 백엔드가 없어 세션 쿠키도 필요 없다.
 - 그래서 `document.cookie`를 쓰면 ADR-015 위반으로 본다.
+
+### IndexedDB를 자격 증명 전용으로 두기 (D3, 2026-12-07까지)
+
+- 2026-05-07부터 12-07까지 D3의 원칙이었다. 새 일반 데이터(노트, 하이라이트)도 먼저 `localStorage`를 검토하고, 5 MB 한도에 이르거나 트랜잭션이 필요해질 때만 IndexedDB로 옮긴다고 적었다.
+- 채택 안 함 2026-12-07 · 이유: 오디오 캐시의 정리 기록(ADR-016)과 매니페스트 사본(ADR-021)이 이미 IndexedDB를 썼다. 노트를 `localStorage`에 먼저 두면 노트와 북마크가 5MiB를 나눠 쓰고, 동기화 저장소를 저장할 때마다 노트까지 다시 쓴다(로드맵 「저장소 조사」). 자격 증명을 다른 자료와 섞지 않는다는 목적은 DB를 나눠도 지켜진다 · 재검토: 없음.
+
+### 키 목록을 이 ADR에 두기 (D1-D3, 2026-12-07까지)
+
+- 2026-05-07부터 12-07까지 D1, D2, D3에 키마다 형식과 정의 위치를 적었다.
+- 채택 안 함 2026-12-07 · 이유: 같은 목록이 `architecture.md` §5에도 있었고, 키를 더한 PR은 그쪽만 고쳤다. 이 ADR에는 `localStorage` 키 18개와 `sessionStorage` 키 4개가 빠졌고, 읽던 위치(`bible-last-read`)를 동기화하지 않는다고 적었다(실제로는 동기화 저장소의 `lastRead`로 동기화한다). 목록은 한 곳에만 둔다 · 재검토: 없음.
 
 ### 북마크 목록을 옛 키에 먼저 쓰고, 동기화 저장소 쓰기가 거절되면 옛 키를 되돌리기 (D7, 채택 안 함)
 
@@ -130,88 +146,57 @@ Phase 2를 진행하며 그 전제가 두 번 깨졌다.
 
 ## 결정 상세
 
-### D1. localStorage 목록
+### D1. localStorage에 두는 것
 
-키 이름은 `bible-*` 접두사를 반드시 붙인다. 같은 출처에 다른 PWA가 생겨도 충돌하지 않게 하려는 것이다. 아래 「정의 위치」의 `js/app.js`는 2026-05-10 모듈 분할(ADR-018) 뒤 `js/app/storage.js`로 옮겨 갔다.
+키 이름은 `bible-*` 접두사를 반드시 붙인다. 같은 출처에 다른 PWA가 생겨도 충돌하지 않게 하려는 것이다. 키 목록과 형식, 동기화 여부는 `docs/architecture.md` §5에 있다.
 
-**그룹 1: 설정 (Drive 동기화 대상, `syncStoreV2.saveSetting` 경유)**
+- **첫 화면을 그리기 전에 읽는 설정**: 글자 크기, 테마, 색상 스킴, 시작 화면, 이어 읽기처럼 첫 화면과 첫 라우트를 정하는 값이다. 기다리지 않고 바로 읽혀야 하므로(근거 2) 늘 `localStorage`에 둔다. 기기마다 다르게 두는 설정이 아니면 `syncStoreV2.saveSetting`을 거쳐 동기화 저장소에도 쓴다.
+- **동기화 저장소**(`bible-bookmarks-v2`, ADR-011 Phase 2c): 북마크, 설정, 읽던 위치, 읽기 기록(ADR-069)을 레코드마다 수정 시각과 삭제 기록을 둔 JSON 하나로 둔다. 북마크 목록을 처음 그릴 때 바로 읽는다. 저장할 때마다 문서 전체를 다시 쓰므로, 사용자가 길게 쓰는 글은 여기에 넣지 않는다(D3). 옛 키(`bible-bookmarks`)는 2026-05-04 전의 버전이 북마크를 두던 곳이다. 옮긴 뒤에도 남겨 두고(되돌릴 때의 안전망) 북마크를 저장할 때마다 동기화 저장소 다음에 쓰며, 옮기기 전까지는 목록을 여기서 읽는다(D7).
+- **동기화 메타데이터와 세션 플래그**: 기기 식별자(`bible-sync-meta`), 동기화 켬 표지, 마지막 인증 이메일, 동기화 캐시, 기준 목록, 리디렉션 카운터, 끝나지 않은 「파일도 삭제」 같은 `bible-drive-*` 키다. 동기화하지 않는다.
+- **기기 전용의 작은 상태**: 오디오 재생 위치와 들은 구간, 검색 기록(ADR-014. 사용자 행동을 담은 개인 정보다), 북마크 정렬, 펼침과 접힘, 안내를 봤는지, 기기 설정(오프라인 저장, 자동 업데이트, 화면 꺼짐 방지)처럼 기기마다 다른 값이다. 동기화하지 않는다.
+- 쓰지 않게 된 키 셋(`bible-drive-silent-blocked`, `bible-drive-sync-updated`, `bible-drive-cache-synced-u`)은 지우기만 하고 읽거나 쓰지 않는다.
 
-| 키 | 형식 | 정의 위치 |
-| --- | --- | --- |
-| `bible-startup` | `"resume" \| "home"` | ADR-010, `js/app.js` |
-| `bible-start-page` | `"bible" \| "lectionary"` | ADR-041, `js/app/storage.js` |
-| `bible-lectionary-alt-show` | `"1" \| "0"`, 동기화를 거치면 `"true" \| "false"` | ADR-041, `js/app/storage.js` |
-| `bible-office-body` | `"readings" \| "rite"` | ADR-059 §1, `js/app/storage.js` |
-| `bible-office-canticles` | `"printed" \| "weekly"` | ADR-059 §1, `js/app/storage.js` |
-| `bible-baptismal-saint` | 성인 식별자(무작위 6자), 빈 문자열은 선택 안 함 | ADR-041 §5, §8, `js/app/storage.js` |
-| `bible-parish` | 교회 식별자(무작위 6자), 빈 문자열은 선택 안 함 | ADR-041 §6, §8, `js/app/storage.js` |
-| `bible-font-size` | `"1"`–`"7"` | `js/app.js` |
-| `bible-color-scheme` | `"light" \| "dark" \| "auto"` | `js/app.js` |
-| `bible-theme` | 테마 이름 문자열 | `js/app.js` |
-| `bible-book-order` | JSON `string[]` | `js/app.js` |
+### D2. sessionStorage에 두는 것
 
-**그룹 2: 로컬 전용 사용자 콘텐츠와 플래그 (Drive 미동기화)**
+탭이 살아 있는 동안만 필요하고 다른 탭과 나눠서는 안 되는 일회성 상태를 둔다. 키 목록은 `architecture.md` §5에 있다.
 
-| 키 | 형식 | 비고 |
-| --- | --- | --- |
-| `bible-last-read` | JSON `{bookId, chapter, articleId}` | 이어읽기 배너 (기기별 동작) |
-| `bible-audio-pos` | JSON `{bookId, chapter, time}` | 오디오 재생 위치 (기기별, 휘발성) |
-| `bible-search-history` | JSON `{q, ts}[]` (LRU 30) | ADR-014. 사용자 행동을 담은 개인 정보다. 2026-06-07 전에는 `string[]` |
-| `bible-install-nudge` | JSON `{dismissed?, timestamp?}` | PWA 설치 안내 (기기별) |
-
-**그룹 3: 북마크 v2 문서**
-
-| 키 | 형식 | 비고 |
-| --- | --- | --- |
-| `bible-bookmarks-v2` | JSON `SyncDoc` (레코드마다 수정 시각과 삭제 기록) | ADR-011 Phase 2c. 동기 접근이 필요해서(드로어 첫 렌더) 병합 단위로 직렬화한다 |
-| `bible-bookmarks` | (옛 v1) | ADR-010 때의 키. 2026-05-04 전의 버전은 북마크를 이 키에만 두었고, `store-v2.js`가 그 목록을 `bible-bookmarks-v2`로 옮긴다. 옮기기 전까지는 목록을 이 키에서 읽는다. 옮긴 뒤에도 남겨 두고(롤백 안전망), 북마크를 저장할 때마다 `bible-bookmarks-v2` 다음에 쓴다(D7) |
-
-**그룹 4: 동기화 메타데이터와 세션 플래그**
-
-| 키 | 형식 | 비고 |
-| --- | --- | --- |
-| `bible-sync-meta` | JSON `{schemaVersion, deviceId}` | 기기 식별자. 올리는 페이로드에 싣는다(2026-10-31 전의 버전은 시각이 같을 때 남길 사본을 정하는 데 읽는다) |
-| `bible-drive-sync` | `"1" \| "0"` | 동기화 켜짐 플래그 |
-| `bible-drive-sync-email` | string | OAuth `login_hint` 힌트 (이메일) |
-| `bible-drive-redirect-attempts` | `"0"`–`"3"` | 리디렉션 루프 차단 카운터 |
-| `bible-drive-base-ids` | JSON `{fileId, at, days: {날 번호: id[]}}` | 기준 목록: 마지막으로 내려받아 병합한 드라이브 파일에 살아 있던 북마크 식별자를 이 기기가 처음 본 날별로 묶어 이 기기에만 둔다(ADR-011 Phase 2c) |
-
-> **주의: `bible-drive-silent-blocked` 정리**
-> Phase 2g(Implicit Flow) 때 조용한 리디렉션을 막던 플래그다. Phase 2h 단계 4에서 조용한 재인증 자체를 IDB의 refresh token이 맡게 되어 쓸모가 없어졌다. Phase 2h 단계 5에서 부팅할 때 1회 `localStorage.removeItem`으로 지우는 정리 코드를 더했다. 새 코드는 이 키를 읽거나 쓰지 않는다.
-
-### D2. sessionStorage 목록
-
-| 키 | 형식 | 비고 |
-| --- | --- | --- |
-| `bible-drive-redirect-state-pkce` | JSON `{nonce, verifier, returnTo, ts, flow: "pkce-v1"}` | OAuth 리디렉션 콜백 검증용. `beginRedirectAuth`가 저장하고, `consumeRedirectCallback`이 nonce를 검증한 뒤 바로 삭제한다. 10분 TTL. **단일 사용**(검증에 성공하든 실패하든 폐기)
+- OAuth 리디렉션 콜백의 검증 상태(`bible-drive-redirect-state-pkce`): `beginRedirectAuth`가 저장하고, `consumeRedirectCallback`이 nonce를 검증한 뒤 바로 지운다. 10분이 지나면 쓰지 않는다. **한 번만 쓴다**(검증에 성공하든 실패하든 지운다).
+- 그 밖에 리디렉션에서 돌아온 뒤의 뒤로 가기 보정, 업데이트로 다시 불러올 때의 화면 기억(ADR-067 §4), 인앱브라우저에서 기기의 브라우저로 넘겼다는 표지가 있다.
 
 sessionStorage를 쓰는 이유: 탭이 살아 있는 동안만 있으면 충분하고, 다른 탭이나 창에 노출되면 안 되는 짧은 일회성 상태이기 때문이다. `localStorage`였다면 OAuth를 동시에 진행하는 다른 탭이 nonce를 덮어써 경쟁 상태(race)가 생길 수 있다.
 
-### D3. IndexedDB 목록
+### D3. IndexedDB에 두는 것
 
 | DB 이름 | 버전 | Object Store | 내용 | 정의 위치 |
 | --- | --- | --- | --- | --- |
 | `bible-drive-sync` | 1 | `keys` | AES-GCM 256-bit `CryptoKey`, **`extractable: false`** | `js/sync/refresh-store.js` |
 | | | `tokens` | `{id: "refresh", iv: Uint8Array(12), ciphertext: ArrayBuffer}` | |
+| `bible-audio-cache` | 1 | `entries` | 오디오 캐시의 정리 기록 `{url, byteSize, addedAt, lastPlayedAt}`. 서비스 워커와 페이지가 함께 쓴다(ADR-016) | `js/audio-cache.js` |
+| `bible-manifest-sync` | 1 | `snapshots` | 직전 매니페스트 스냅샷. 다음 매니페스트와 비교해 바뀐 항목만 캐시에서 지운다(ADR-021) | `js/manifest-sync.js` |
 
 **원칙**:
 
-- IDB는 **자격 증명과 암호 키 전용**으로 한정한다. 새 일반 데이터(예: 노트, 하이라이트)가 생겨도 먼저 localStorage(또는 store-v2에 합치는 방법)를 검토하고, 5 MB 한도에 이르거나 트랜잭션이 필요해질 때만 IDB로 옮긴다. 옮길 때는 새 DB(`bible-bookmarks-store` 등)로 나누고, `bible-drive-sync` DB는 자격 증명 전용으로 둔다.
+- **자격 증명 DB를 나눈다.** `bible-drive-sync`에는 자격 증명과 그 암호 키만 둔다. 다른 자료는 이 DB에 넣지 않는다.
+- **사용자가 길게 쓰는 글과 계속 느는 사용자 자료는 처음부터 IndexedDB에 둔다.** 노트부터다. 자격 증명 DB와 나눈 사용자 자료 DB에 두고, 노트 하나를 레코드 하나로 둔다. 동기화 저장소(D1)에 넣으면 노트와 북마크가 5MiB를 나눠 쓰고, 저장할 때마다 노트까지 다시 쓴다. DB 이름은 `bible-` 접두사를 따른다(D5. 옛 브랜치 `release/1.6.0`의 `common-bible-notes`는 따르지 않는다). 노트는 늘 구글 계정(드라이브)과 연결해서 쓰고, 드라이브에는 노트마다 파일 하나와 목록 파일 하나를 둔다(사용자 결정 2026-12-07). 이 둘과 동기화의 나머지는 ADR-026을 다시 쓸 때 적는다.
+- **서비스 워커가 읽는 자료는 IndexedDB에 둔다.** 서비스 워커는 `localStorage`를 읽지 못한다. 오디오 캐시의 정리 기록이 그래서 IndexedDB에 있다(ADR-016).
+- **북마크와 읽기 기록은 지금 동기화 저장소(D1)에 있다.** IndexedDB로 옮기는 때와 방법은 「미결 사항」에 있다.
+- **DB를 여는 코드는 공용 모듈 하나로 모은다.** 지금은 세 모듈이 따로 열고, 매니페스트 모듈은 연결을 닫지 않으며, 셋 다 다른 탭이 DB 버전을 올릴 때를 다루지 않는다(known-issues §114). 공용 모듈이 열기, 버전 올리기, 다른 탭이 버전을 올리면 연결 닫기를 맡는다. 아직 만들지 않았다(로드맵 「저장소 조사」).
 - 키는 `extractable: false`로 만들어 `crypto.subtle.exportKey()`나 구조화 클론으로 빼내지 못하게 한다. 그래서 다른 출처나 다른 IDB로 옮길 수 없고, 이 출처의 데이터가 지워지면 함께 사라진다. 그때는 PKCE 리디렉션으로 새 토큰을 받는 것이 정상 복구 경로다.
 - 복호화에 실패하면 `tokens.refresh` 레코드를 저절로 지워, 낡은 암호문이 영영 남지 않게 한다(Phase 2h 단계 1 결정).
 
 ### D4. Cache API (Service Worker)
 
-`sw.js`의 캐시 네 개를 **콘텐츠 종류별로 나눈다**(2026-05-13부터의 이름과 무효화 방식, ADR-021).
+`sw.js`의 캐시 다섯 개를 **콘텐츠 종류별로 나눈다**(2026-05-13부터의 이름과 무효화 방식, ADR-021).
 
 | 캐시 이름 | 내용 | 무효화 |
 | --- | --- | --- |
-| `shell-<앱 버전>` | `index.html`, `js/`, `css/`, 아이콘, 매니페스트 | 앱 버전이 바뀌면 이름이 바뀐다(`scripts/release.py`가 `version.json`과 `sw-version.js`를 올린다). 배포 빌드에서는 앱 커밋이 바뀌어도 바뀐다(ADR-052 §1) |
-| `data` | `data/bible/*.json`, `data/search-*.json` | 이름은 고정. 콘텐츠 해시 매니페스트로 바뀐 항목만 지운다 |
+| `shell-<앱 버전>` | `index.html`, `js/`, `css/`, 아이콘, 웹 앱 매니페스트, `books.json`, `search-meta.json` | 앱 버전이 바뀌면 이름이 바뀐다(`scripts/release.py`가 `version.json`과 `sw-version.js`를 올린다). 배포 빌드에서는 앱 커밋이 바뀌어도 바뀐다(ADR-052 §1) |
+| `data` | 본문과 전례독서 JSON(`data/bible/`, `data/lectionary/`), 검색 청크 넷, 크기 목록, `data-version.json` | 이름은 고정. 콘텐츠 해시 매니페스트로 바뀐 항목만 지운다. 「오프라인 저장」을 끄면 지운다(ADR-045) |
 | `audio` | `data/audio/*.mp3` | 이름은 고정. 콘텐츠 해시 매니페스트로 바뀐 항목만 지운다 |
 | `fonts` | Google Font 콘텐츠 주소 파일 | 사실상 영구 (해시 주소) |
+| `manifests` | 콘텐츠 해시 매니페스트 2종의 오프라인 사본 | 이름은 고정. 받을 때마다 바꾼다. 앱 업데이트와 「오프라인 저장」 끄기가 지우지 않는다(ADR-021 §2) |
 
-전략(요약): 폰트, 데이터, 오디오 캐시는 캐시에 있으면 그것을 쓰고(cache-first), 셸 캐시는 페이지를 열 때 네트워크를 먼저 시도하고 실패하면 캐시를 쓴다(network-first). 활성화할 때 `KNOWN_CACHES`에 없는 캐시는 지운다. 자세한 동작은 `sw.js` 본문과 `docs/architecture.md`의 오프라인 절을 본다.
+전략(요약): 폰트, 데이터, 오디오, 셸은 캐시에 있으면 그것을 쓴다(cache-first). 개발 호스트(dev와 localhost)에서만 셸을 네트워크에서 먼저 받는다. 셸의 `books.json`과 `search-meta.json`은 사본을 먼저 내고 뒤에서 새로 받는다. 매니페스트, 크기 목록, `data-version.json`은 네트워크를 먼저 시도하고 실패하면 사본을 쓴다(network-first). 활성화할 때 `KNOWN_CACHES`에 없는 캐시는 지운다. 자세한 동작은 `sw.js` 본문과 `docs/architecture.md` §4.6을 본다.
 
 ### D5. 키 이름 컨벤션
 
@@ -231,11 +216,16 @@ sessionStorage를 쓰는 이유: 탭이 살아 있는 동안만 있으면 충분
 │   └─ 예 → sessionStorage, 단일 사용 후 즉시 삭제
 ├─ 정적 자산(앱 셸·콘텐츠·미디어)인가?
 │   └─ 예 → Cache API, sw.js의 적절한 캐시 카테고리에 추가
-├─ 사용자 콘텐츠/설정/플래그인가?
-│   ├─ 5 MB로 충분하고 동기 접근이 자연스러운가?
-│   │   └─ 예 → localStorage. 설정이면 `syncStoreV2.saveSetting` 경로로 Drive 동기화
-│   └─ 한도 초과 또는 트랜잭션 필요 → IndexedDB (자격 증명과 분리된 새 DB)
+├─ 서비스 워커가 읽어야 하는가?
+│   └─ 예 → IndexedDB (기능마다 DB, 자격 증명 DB와 분리)
+├─ 사용자가 길게 쓰는 글이거나 계속 느는 사용자 자료인가?
+│   └─ 예 → IndexedDB 사용자 자료 DB (자격 증명 DB와 분리)
+└─ 설정, 기기 상태, 플래그인가?
+    └─ 예 → localStorage. 첫 화면 전에 읽는 값은 반드시 여기에 둔다.
+            설정이면 `syncStoreV2.saveSetting` 경로로 Drive 동기화
 ```
+
+북마크와 읽기 기록은 계속 느는 사용자 자료지만, 이 트리보다 먼저 동기화 저장소(D1)에 들어갔다. 옮기는 일은 「미결 사항」에 있다.
 
 ### D7. 저장이 거절될 때 (2026-10-26, known-issues §15.4)
 
@@ -272,6 +262,7 @@ sessionStorage를 쓰는 이유: 탭이 살아 있는 동안만 있으면 충분
 3. **메커니즘별 격리는 뒤늦게 문서에 적은 것이다**: 코드는 이미 이 형태로 자리 잡았다. ADR-015는 새 코드를 강제하지 않고, 앞으로 더할 것이 같은 분류 안에 들어오도록 기준만 정한다.
 4. **쿠키를 쓰지 않아 단순하다**: 자체 백엔드가 없어 세션 쿠키가 필요 없고, OAuth가 PKCE 응답 본문으로 끝나 서드파티 쿠키에 기대지 않는다. CSP가 `accounts.google.com` 자체를 허용하지 않는다는 Phase 2h 단계 4 결정과도 맞다.
 5. **Cache API를 종류별로 나눈다**: 셸 캐시를 바꿔도 본문과 오디오 캐시는 그대로 남아, UI를 바꾼 릴리스가 250 MB 분량의 오디오를 무효화하지 않는다. 모바일 데이터를 아낀다. 처음에는 `shell-*` / `data-*` / `audio-*` / `fonts-*`를 이름의 번호로 따로 올렸고, 2026-05-13부터는 ADR-021의 방식을 쓴다(D4).
+6. **지워지는 조건은 메커니즘마다 같다**: 브라우저는 저장소를 지울 때 출처의 데이터를 통째로 지운다(MDN 「Storage quotas and eviction criteria」). Safari 탭으로만 쓰면, Safari를 쓴 날로 세어 7일 동안 이 앱에서 아무것도 누르지 않았을 때 스크립트가 쓴 저장소가 모두 지워지고, 홈 화면 앱에는 이 규칙이 없다(WebKit 블로그 「Full Third-Party Cookie Blocking and More」, 2020). 그래서 더 오래 남는 메커니즘을 찾지 않고 용량, 한 번에 쓰는 단위, 읽는 때로 고른다. 용량은 `localStorage`가 출처 하나에 5MiB이고 Safari는 한글을 한 글자 2바이트로 센다. IndexedDB와 Cache API는 iOS 17부터 출처 하나가 디스크의 약 60%까지 쓸 수 있고, 홈 화면 앱도 같다(WebKit 블로그 「Updates to Storage Policy」, 2023). `localStorage`는 키 하나의 값을 통째로 쓰고, IndexedDB는 레코드 하나씩 쓰며 여러 저장소를 한 트랜잭션으로 묶는다.
 
 ## 영향 범위
 
@@ -282,13 +273,14 @@ ADR-015는 **이미 내린 결정을 뒤늦게 문서에 적은 것**이라 새�
 | `docs/decisions/015-storage-strategy.md` | 이 ADR 신규 |
 | `docs/architecture.md` | 그때는 「스토리지」 절에서 이 ADR을 가리키기로 했다(다음 사이클). 지금 이 ADR은 부록 A의 ADR 인덱스에 있다 |
 | `CLAUDE.md` | 그때는 ADR 인덱스 줄에 「ADR-015」를 더했다. 지금 ADR 인덱스는 `docs/architecture.md` 부록 A에만 있다 |
-| 신규 키 추가 PR | D6 결정 트리에 따라 메커니즘을 골랐다는 것을 PR 설명에 한 줄로 적는다 |
+| 신규 키 추가 PR | D6 결정 트리에 따라 메커니즘을 골랐다는 것을 PR 설명에 한 줄로 적는다. 2026-12-07부터는 `docs/architecture.md` §5의 표도 고친다 |
+| 2026-12-07 고침 | 키 목록을 `architecture.md` §5에 하나만 두었다. 그 표에 인앱브라우저 표지 둘(`bible-inapp-home`, `bible-inapp-left`)을 더했다 |
 
 ## 미결 사항
 
-- **북마크 v2를 IDB로 옮기는 시점**: `bible-bookmarks-v2`가 KV 하나에 JSON 하나로 직렬화되어 있어, 북마크가 늘면 바꿀 때마다 문서 전체를 다시 직렬화하고 기록한다. 수천 건 규모에서 한도나 성능 문제가 보이면 IDB로 옮긴다(자격 증명 DB와 분리). 지금은 동기 접근의 단순함과 ADR-013 테스트의 가벼움이 더 큰 가치라 미루어 둔다.
-- **Storage Persistence API**: `navigator.storage.persist()`로, 저장 공간이 모자랄 때 IDB의 refresh token이 지워지지 않게 요청하는 것을 검토한다. 지금은 요청하지 않는다. 사용자가 Drive에 다시 인증하면 언제나 복구되므로 우선순위가 낮다.
-- **저장 한도 모니터링**: `navigator.storage.estimate()`로 한도에 가까워지면 알린다. `data`와 `audio` 캐시를 합쳐 250 MB를 넘기면 의미가 생긴다. 지금은 구현하지 않았다.
+- **북마크와 읽기 기록을 IndexedDB로 옮기는 때**: 동기화 저장소(`bible-bookmarks-v2`)는 키 하나에 JSON 하나라, 북마크와 읽기 기록이 늘수록 저장할 때마다 다시 쓰는 양이 는다. 스크롤이 0.5초 멈출 때마다 읽던 위치를 저장하면서도 문서 전체를 다시 쓴다(`store-v2.js saveLastRead`). 노트가 사용자 자료 DB를 먼저 쓰고, 그 틀로 옮긴다(로드맵 「저장소 조사」). 옮길 때는 어디까지 옮겼는지 저장해 두는 설계가 함께 필요하다. 옛 키에서 동기화 저장소로 옮길 때 이것이 허술해 known-issues §34와 §37이 생겼다.
+- **저장소를 지우지 말아 달라는 요청(`navigator.storage.persist()`)**: 앱을 연 뒤 처음 오디오를 재생하거나 북마크를 저장할 때 한 번(`storage.js _maybeRequestPersist`, ADR-016 F), 그리고 「오프라인 저장」을 켤 때(`offline-save.js`, ADR-045) 요청한다. Safari는 묻는 창 없이 홈 화면 앱인지 같은 기준으로 정하고(WebKit 2023), Firefox는 묻는 창을 띄운다(MDN). 허락받은 출처는 저장 공간이 모자랄 때 지우는 대상에서 빠질 수 있지만, Safari 탭의 7일 삭제까지 막는지는 WebKit이 밝히지 않는다(2026-12-07 확인). `storage.js`의 주석(「Safari가 묻는 창을 띄울 수 있다」, 「iOS의 7일 삭제를 면한다」)은 이와 다르다. 공용 IndexedDB 모듈을 만드는 PR에서 고친다.
+- **저장 한도 모니터링(`navigator.storage.estimate()`)**: 「오프라인 저장」이 받기 전에 남은 공간을 확인하는 데만 쓴다(ADR-045). `localStorage`가 차기 전에 미리 알리는 일은 known-issues §41이고, 가져오기의 계산(`store-v2.js fitsStorage`)으로 재기로 했다.
 
 ## 참고
 
@@ -298,3 +290,6 @@ ADR-015는 **이미 내린 결정을 뒤늦게 문서에 적은 것**이라 새�
 - `docs/archive/audit/2026-05-07-pkce-refresh-token.md`: refresh token 암호화 모델 보안 감사
 - `docs/archive/design/pkce-migration.md`: Phase 2h 설계 문서(보관)
 - MDN: Web Crypto API `CryptoKey.extractable`, IndexedDB structured clone
+- MDN 「Storage quotas and eviction criteria」(https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)
+- WebKit 블로그 「Full Third-Party Cookie Blocking and More」(2020, https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/), 「Updates to Storage Policy」(2023, https://webkit.org/blog/14403/updates-to-storage-policy/)
+- `docs/roadmap.md` 「저장소 조사 (2026-12-07)」: 이 ADR을 고친 조사와 노트를 시작할 때 할 일의 차례

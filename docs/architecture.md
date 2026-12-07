@@ -426,17 +426,19 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `sessionStorage` | `bible-drive-redirect-state-pkce` | PKCE `{nonce, verifier, returnTo, ts, flow}` (10분 TTL) | 임시 |
 | `sessionStorage` | `bible-drive-back-nav-context` | 리디렉션 전의 기록 길이 (돌아온 뒤 뒤로 가기 보정) | 임시 |
 | `sessionStorage` | `bible-update-restore` | 업데이트로 다시 불러오기 직전의 주소, 그 화면의 방문 기록을 이미 보냈는지, 탭마다 마지막 경로, 화면마다 스크롤 위치(50개까지. 탭마다의 화면과 다시 열 주소는 늘 남기고 나머지는 최근에 쓴 것). 다시 불러온 화면이 한 번 읽고 지운다(ADR-031 §6, ADR-067 §4) | 임시 |
+| `sessionStorage` | `bible-inapp-left` | 인앱브라우저에서 기기의 브라우저로 넘기기를 이 탭에서 이미 시도했다는 표지(`1`). 다시 넘기지 않아 끝없는 넘기기를 막는다 | 임시 |
+| `sessionStorage` | `bible-inapp-home` | 이 탭이 기기의 기본 브라우저로 쓰이는 네이버 앱(Android)이라는 표지(`1`). 넘기지 않고 그대로 연다 | 임시 |
 | `IndexedDB` | `bible-drive-sync` (`keys`, `tokens`) | AES-GCM으로 암호화한 갱신 토큰(암호화 키는 꺼낼 수 없는 상태로 저장한다. `extractable: false`) | 로컬 전용 |
 | `IndexedDB` | `bible-audio-cache` / `entries` | 오디오 LRU 기록([ADR-016](decisions/016-audio-cache-lru.md)) | 로컬 전용 |
 | `IndexedDB` | `bible-manifest-sync` / `snapshots` | 직전 매니페스트 스냅샷(비교 기준) | 로컬 전용 |
 | Cache Storage | `shell-X.Y.Z` (SHELL_CACHE) | 앱 셸, `books.json`, `search-meta.json`. 항목마다 내용 해시 머리글 | (배포물) |
 | Cache Storage | `manifests` (MANIFEST_CACHE) | 매니페스트 2종의 오프라인 사본 | (마지막으로 받은 것) |
-| Cache Storage | `data` (DATA_CACHE) | 본문 장 JSON(전례시편과 송가 포함), 검색 청크 넷, 교회력 표와 전례독서 표, 크기 목록 | (누적. 오프라인 저장을 켜면 모두) |
+| Cache Storage | `data` (DATA_CACHE) | 본문 장 JSON(전례시편과 송가 포함), 검색 청크 넷, 교회력 표와 전례독서 표, 크기 목록, 데이터 버전 | (누적. 오프라인 저장을 켜면 모두) |
 | Cache Storage | `audio` (AUDIO_CACHE) | 장별 mp3 (필요 시 다운로드) | (누적) |
 | Cache Storage | `fonts` (FONT_CACHE) | Google Font 파일 | (영구) |
 | Google Drive (`appDataFolder`) | `sync.json` | 동기화 페이로드(v2 문서, `schemaVersion`, `deviceId`)와 ETag | ☁️ 원격 |
 
-동기화 대상이 아닌 항목(오디오 위치, 정렬, 캐시 등)은 의도적으로 기기에만 둔다. 기기 식별자는 올리는 페이로드에 실린다. 지금 버전의 병합은 이 값을 읽지 않지만, 2026-10-31 전의 버전은 시각이 같을 때 남길 사본을 정하는 데 이 값을 읽으므로 계속 싣는다. 옛 키(`bible-drive-sync-updated`와 `bible-drive-silent-blocked`)는 지우기만 한다. 첫 북마크를 저장할 때와 첫 오디오를 재생할 때 `navigator.storage.persist()`를 한 번 요청한다(저장소 정리에 대비한 것이다. 아래 「알려진 한계」의 ITP). 동기화 페이로드 스키마는 `js/types.d.ts`의 `SyncDoc` 타입과 `js/sync/store-v2.js:1`의 헤더 주석에 정의되어 있다.
+동기화 대상이 아닌 항목(오디오 위치, 정렬, 캐시 등)은 의도적으로 기기에만 둔다. 기기 식별자는 올리는 페이로드에 실린다. 지금 버전의 병합은 이 값을 읽지 않지만, 2026-10-31 전의 버전은 시각이 같을 때 남길 사본을 정하는 데 이 값을 읽으므로 계속 싣는다. 옛 키(`bible-drive-sync-updated`, `bible-drive-silent-blocked`, `bible-drive-cache-synced-u`)는 지우기만 한다. 앱을 연 뒤 처음 북마크를 저장하거나 오디오를 재생할 때, 그리고 「오프라인 저장」을 켤 때 `navigator.storage.persist()`를 요청한다. 허락받으면 기기의 저장 공간이 모자랄 때 지우는 대상에서 빠질 수 있다. 아래 「알려진 한계」의 Safari 탭 7일 삭제까지 막는지는 WebKit이 밝히지 않는다(ADR-015 「미결 사항」). 어느 저장소에 무엇을 두는지의 기준은 [ADR-015](decisions/015-storage-strategy.md)이고, 키를 더하거나 형식을 바꾸는 PR은 이 표를 고친다. 동기화 페이로드 스키마는 `js/types.d.ts`의 `SyncDoc` 타입과 `js/sync/store-v2.js:1`의 헤더 주석에 정의되어 있다.
 
 ## 6. 정적 타입 검사: JSDoc과 `tsc --noEmit`
 
