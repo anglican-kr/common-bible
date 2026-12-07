@@ -2,7 +2,7 @@
 date: 2026-12-07
 branch: feat/prologue-picker
 pr: 857
-title: "feat: 머리말 화면의 장 고르기 판과 본문 글자 크기"
+title: "fix: 머리말 화면의 장 고르기 판과 본문 글자 크기"
 ---
 
 ## 요약
