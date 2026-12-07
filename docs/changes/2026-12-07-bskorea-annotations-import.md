@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: claude/peaceful-babbage-vnchlt
+pr: 867
 title: "docs: 웹 성경에서 들여온 주석과 병행을 문서에 반영"
 ---
 
