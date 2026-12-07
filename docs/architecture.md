@@ -412,7 +412,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-drive-base-ids` | 기준 목록. 마지막으로 내려받아 병합한 드라이브 파일에 살아 있던 북마크 식별자를 이 기기가 처음 본 날별로 묶어 파일 식별자와 함께 두고, 아직 병합 판단에는 쓰지 않는다(ADR-011 Phase 2c) | (메타) |
 | `localStorage` | `bible-drive-redirect-attempts` | 끝없는 리디렉션을 막는 카운터(상한 3) | (메타) |
 | `localStorage` | `bible-drive-delete-pending` | 끝나지 않은 「파일도 삭제」. 설정에 남는 안내이며 다시 연결하면 지운다 | 로컬 전용 |
-| `localStorage` | `bible-drive-token-generation` | 지움 표시. 갱신 토큰을 지울 때마다 새 임의 값(16자리 16진수)을 쓴다. IndexedDB의 갱신 토큰은 저장할 때 본 값과 함께 두고, 지금 값과 같을 때만 쓴다. 지우지 않는다 | 로컬 전용 |
+| `localStorage` | `bible-drive-token-generation` | 지움 표시. 연결을 해제할 때마다 새 임의 값(16자리 16진수)을 쓴다(구글이 거절한 토큰을 지울 때는 쓰지 않는다). IndexedDB의 갱신 토큰은 저장할 때 본 값과 함께 두고, 지금 값과 같을 때만 쓴다. 지우지 않는다 | 로컬 전용 |
 | `localStorage` | `bible-audio-pos` | 오디오 재생 위치 | 로컬 전용 |
 | `localStorage` | `bible-audio-heard` | 장마다 오디오의 녹음 길이와 재생한 구간(`{ "gen-4": { d, r } }`, 50장까지). 끝까지 들은 장을 읽은 장으로 세는 데 쓰고, 재생이 끝나면 그 장을 지운다([ADR-069](decisions/069-reading-progress.md) §1) | 로컬 전용 |
 | `localStorage` | `bible-reading-folder-expanded` | 북마크 목록의 「읽던 위치」 폴더를 펼쳐 두었는지. 펼치면 `1`이고 접으면 키를 지운다(처음에는 접혀 있다, [ADR-069](decisions/069-reading-progress.md) §5) | 로컬 전용 |

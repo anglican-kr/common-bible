@@ -415,3 +415,35 @@ test("33. 복호화에 실패한 레코드를 지우기 전에 다른 탭이 저
   assert.equal(await loading, null);
   assert.equal(await tabB.store.loadRefreshToken(), "rt-new");
 });
+
+test("34. 같은 토큰을 읽은 두 갱신 가운데 하나가 교체한 뒤 다른 하나가 거절되어도, 교체한 토큰은 남고 표시도 그대로다", async () => {
+  const tabA = loadRefreshStore();
+  const tabB = loadRefreshStore({ shareWith: tabA });
+  await tabA.store.saveRefreshToken("rt-1");
+  const first = await tabA.store.loadRefreshToken();    // two refreshes in flight read rt-1
+  const second = await tabA.store.loadRefreshToken();
+  assert.equal(await tabA.store.saveRefreshToken("rt-1-rotated", { replacing: first ?? undefined }), true);
+  const mark = tabA.localStorage.getItem(GENERATION_KEY);
+  await tabA.store.clearRefreshToken({ failed: second ?? undefined });   // Google refused rt-1 for the other one
+  assert.equal(tabA.localStorage.getItem(GENERATION_KEY), mark, "연결 해제의 표시를 쓰지 않는다");
+  assert.equal(await tabB.store.loadRefreshToken(), "rt-1-rotated");
+});
+
+test("35. 같은 토큰을 읽은 두 갱신이 모두 교체 저장해도, 그사이 해제했으면 어느 것도 쓰지 않는다", async () => {
+  const { store } = loadRefreshStore();
+  await store.saveRefreshToken("rt-1");
+  const first = await store.loadRefreshToken();
+  const second = await store.loadRefreshToken();
+  assert.equal(await store.saveRefreshToken("rt-1-a", { replacing: first ?? undefined }), true);
+  await store.clearRefreshToken();                     // the user signs out while the other refresh is out
+  assert.equal(await store.saveRefreshToken("rt-1-b", { replacing: second ?? undefined }), false);
+  assert.equal(await store.loadRefreshToken(), null, "해제 뒤에 쓸 수 있는 토큰이 남지 않는다");
+});
+
+test("36. 이 페이지가 읽지 않은 토큰을 거절된 토큰으로 지우라 하면 아무것도 하지 않는다", async () => {
+  const { store, localStorage } = loadRefreshStore();
+  await store.saveRefreshToken("rt-1");
+  await store.clearRefreshToken({ failed: "rt-unknown" });
+  assert.equal(localStorage.getItem(GENERATION_KEY), null, "연결 해제의 표시를 쓰지 않는다");
+  assert.equal(await store.loadRefreshToken(), "rt-1");
+});

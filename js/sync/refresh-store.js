@@ -16,8 +16,9 @@
 //   keys store: { id="aes" → CryptoKey (non-extractable AES-GCM 256) }
 //   tokens store: { id="refresh" → { iv: Uint8Array(12), ciphertext: ArrayBuffer, gen: string | null } }
 //
-// Clear mark (localStorage "bible-drive-token-generation"): every clearRefreshToken
-// writes a new random value before it reaches IndexedDB. A token is saved with
+// Clear mark (localStorage "bible-drive-token-generation"): every sign-out
+// (clearRefreshToken without `failed`) writes a new random value before it
+// reaches IndexedDB. A token is saved with
 // the value it saw when its save began (gen), and loadRefreshToken uses it only
 // while that is still the current value. So a sign-out holds even when its
 // delete could not run (the DB did not open in time, the page closed first) and
@@ -127,6 +128,9 @@ function _newGeneration() {
 // token Google refused is dropped only while it is still the stored record:
 // a sign-out or a newer token in between wins (another tab, or the await
 // between a sign-out's mark and its sign-in flag in drive-sync.js).
+// Entries stay for the page's life: two refreshes in flight may have read the
+// same token, and the one that finishes second still needs its record (a few
+// tokens per page at most).
 
 /** @type {Map<string, { gen: string | null, iv: Uint8Array }>} */
 const _handedOut = new Map();
@@ -212,7 +216,6 @@ async function saveRefreshToken(plain, { replacing } = {}) {
         saved = true;
       };
     });
-    if (replacing !== undefined) _handedOut.delete(replacing);
     return saved;
   } finally {
     db.close();
@@ -315,14 +318,16 @@ async function loadRefreshToken() {
  * With `failed` (a token from loadRefreshToken that Google refused): drop that
  * record only if it is still the stored one, and write no mark. A token stored
  * since (a sign-in in another tab) stays; the refused one is dead at Google
- * anyway, so a delete that does not run costs one more refused refresh.
+ * anyway, so a delete that does not run costs one more refused refresh. A
+ * refused token this page did not hand out names no record: nothing is done
+ * (never a sign-out's mark, which would void tokens other tabs stored).
  * @param {{ failed?: string }} [opts]
  * @returns {Promise<void>}
  */
 async function clearRefreshToken({ failed } = {}) {
   const from = failed === undefined ? undefined : _handedOut.get(failed);
+  if (failed !== undefined && !from) return;
   if (!from) _newGeneration();
-  if (failed !== undefined) _handedOut.delete(failed);
   /** @type {IDBDatabase} */
   let db;
   try {
