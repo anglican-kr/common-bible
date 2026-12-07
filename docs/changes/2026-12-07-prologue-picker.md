@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: feat/prologue-picker
+pr: 857
 title: "feat: 머리말 화면의 제목에서 장 고르기 판 열기"
 ---
 
