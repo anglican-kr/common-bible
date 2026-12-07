@@ -1,4 +1,5 @@
 ---
+pr: 864
 date: 2026-12-07
 branch: fix/analytics-cookie-scope
 title: "fix: 애널리틱스 쿠키를 이 호스트와 HTTPS로 한정"
