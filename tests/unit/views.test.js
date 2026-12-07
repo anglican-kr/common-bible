@@ -1158,7 +1158,25 @@ test("setTitleWithChapterPicker: prepends '머리말' link when has_prologue", (
   assert.equal(grid.children.length, 52);
   assert.equal(grid.children[0].textContent, "머리말");
   assert.equal(grid.children[0].getAttribute("href"), "/sir/prologue");
+  assert.equal(grid.children[0].className, "popover-item popover-prologue");
   assert.equal(grid.children[1].getAttribute("href"), "/sir/1");
+});
+
+test("setTitleWithChapterPicker: 머리말 화면의 제목도 장 고르기를 열고, 판에서는 머리말 칸이 지금 칸이다(사용자 결정 2026-12-07)", () => {
+  const h = loadPopover();
+  const book = { id: "sir", name_ko: "집회서", chapter_count: 51, has_prologue: true, division: "deuterocanon" };
+  h.setTitleWithChapterPicker(book, 0);
+  // 북마크는 장과 절에만 있어 북마크 단추가 없다
+  assert.equal(h.$title.children.length, 1);
+  const btn = h.$title.children[0];
+  assert.equal(btn.textContent, "집회서 머리말");
+  assert.equal(btn.getAttribute("aria-label"), "장 선택");
+  assert.equal(h.dom.document.title, "집회서 머리말 — 공동번역성서");
+  const grid = h.open().children[0];
+  assert.equal(grid.children[0].className, "popover-item popover-prologue current");
+  assert.equal(grid.children[0].getAttribute("aria-current"), "true");
+  assert.equal(grid.children[1].className, "popover-item");
+  assert.equal(grid.children[1].getAttribute("aria-current"), null);
 });
 
 test("setTitleWithChapterPicker: btn click opens popover + traps focus", () => {
