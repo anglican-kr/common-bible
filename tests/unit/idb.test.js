@@ -68,22 +68,45 @@ function makeIndexedDB({ existingVersion = 0, fail = null, held = false } = {}) 
   };
 }
 
+/** A page's document, as far as the wait reads it: visibility and its change event. */
+function makeDocument() {
+  /** @type {Set<() => void>} */
+  const listeners = new Set();
+  return {
+    visibilityState: "visible",
+    addEventListener: (/** @type {string} */ type, /** @type {() => void} */ fn) => { if (type === "visibilitychange") listeners.add(fn); },
+    removeEventListener: (/** @type {string} */ type, /** @type {() => void} */ fn) => { if (type === "visibilitychange") listeners.delete(fn); },
+    /** @param {"visible" | "hidden"} state */
+    setVisibility(state) {
+      this.visibilityState = state;
+      for (const fn of [...listeners]) fn();
+    },
+    get listenerCount() { return listeners.size; },
+  };
+}
+
 /**
- * Timers are held until the test fires them, so a test of the wait does not sleep.
- * @param {{ existingVersion?: number, fail?: Error | null, held?: boolean }} [opts]
+ * Timers are held until the test fires them, and the clock moves only when the test moves it, so a test of the wait
+ * does not sleep. page: run as a page (with a document); without it, as the service worker.
+ * @param {{ existingVersion?: number, fail?: Error | null, held?: boolean, page?: boolean }} [opts]
  */
-function load(opts) {
-  const { indexedDB, handles, release } = makeIndexedDB(opts);
+function load(opts = {}) {
+  const { page = false, ...idbOpts } = opts;
+  const { indexedDB, handles, release } = makeIndexedDB(idbOpts);
   /** @type {Map<number, { fn: () => void, delay: number }>} */
   const timers = new Map();
   let nextTimer = 1;
+  const clock = { now: 1_000_000 };
+  const doc = page ? makeDocument() : undefined;
   const ctx = {
     indexedDB, Promise, queueMicrotask, DOMException,
+    Date: class extends Date { static now() { return clock.now; } },
     setTimeout: (/** @type {() => void} */ fn, /** @type {number} */ delay) => {
       timers.set(nextTimer, { fn, delay });
       return nextTimer++;
     },
     clearTimeout: (/** @type {number} */ id) => { timers.delete(id); },
+    ...(doc ? { document: doc } : {}),
   };
   vm.createContext(ctx);
   vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
@@ -93,7 +116,7 @@ function load(opts) {
     for (const t of due) t.fn();
     return due.map((t) => t.delay);
   };
-  return { idb: /** @type {any} */ (ctx).bibleIdb, indexedDB, handles, release, timers, fireTimers };
+  return { idb: /** @type {any} */ (ctx).bibleIdb, indexedDB, handles, release, timers, fireTimers, clock, doc };
 }
 
 // A broken wait leaves the open pending forever: fail the test instead of hanging the run.
@@ -209,12 +232,68 @@ test("open: 포기한 요청이 브라우저에 남아 있는 동안 같은 DB�
   assert.equal(db.closed, 0, "포기한 요청이 처리되면 다시 연다");
 });
 
+test("open: 기다리는 동안 화면이 숨겨진 적이 있으면 시간이 다 돼도 한 번 더 기다리고, 그사이 답이 오면 연다", WAIT_TEST, async () => {
+  const { idb, timers, fireTimers, clock, doc, release } = load({ existingVersion: 1, held: true, page: true });
+  const p = idb.open(spec(2).spec);
+  await settle();
+  doc?.setVisibility("hidden");   // another app in front; the app is suspended
+  doc?.setVisibility("visible");
+  clock.now += 10_000;
+  fireTimers();                   // on return, the timer runs before the answer that came meanwhile
+  assert.equal(timers.size, 1, "실패로 끝내지 않고 한 번 더 기다린다");
+  release();
+  const db = await p;
+  assert.equal(db.closed, 0);
+  assert.equal(doc?.listenerCount, 0, "끝나면 화면 이벤트를 더 듣지 않는다");
+});
+
+test("open: 시간 제한이 1초 넘게 늦게 처리되면(앱이 멈춤, 메인 스레드가 바쁨) 한 번 더 기다린다", WAIT_TEST, async () => {
+  const { idb, timers, fireTimers, clock, release } = load({ existingVersion: 1, held: true });   // service worker too
+  const p = idb.open(spec(2).spec);
+  await settle();
+  clock.now += 11_500;
+  fireTimers();
+  assert.equal(timers.size, 1);
+  release();
+  assert.equal((await p).closed, 0);
+});
+
+test("open: 1초 안의 늦음은 그대로 시간 초과로 끝낸다", WAIT_TEST, async () => {
+  const { idb, fireTimers, clock } = load({ existingVersion: 1, held: true });
+  const p = idb.open(spec(2).spec);
+  await settle();
+  clock.now += 10_500;
+  fireTimers();
+  await assert.rejects(p, (e) => /** @type {any} */ (e)?.name === "TimeoutError");
+});
+
+test("open: 화면이 계속 숨겨져 있으면 실패로 끝내지 않고, 보인 뒤 10초가 지나야 거절한다", WAIT_TEST, async () => {
+  const { idb, timers, fireTimers, clock, doc } = load({ existingVersion: 1, held: true, page: true });
+  const p = idb.open(spec(2).spec);
+  await settle();
+  doc?.setVisibility("hidden");
+  for (let round = 0; round < 3; round++) {
+    clock.now += 10_000;
+    fireTimers();
+    assert.equal(timers.size, 1, "숨겨진 동안에는 계속 기다린다");
+  }
+  doc?.setVisibility("visible");
+  clock.now += 10_000;
+  fireTimers();                   // armed while hidden: one more round
+  assert.equal(timers.size, 1);
+  clock.now += 10_000;
+  fireTimers();                   // a full round on screen
+  await assert.rejects(p, (e) => /** @type {any} */ (e)?.name === "TimeoutError");
+  assert.equal(doc?.listenerCount, 0);
+});
+
 test("open: 열기 요청이 바로 예외를 내면 거절하고 시간 제한을 남기지 않는다", async () => {
-  const { idb, indexedDB, timers } = load();
+  const { idb, indexedDB, timers, doc } = load({ page: true });
   const err = new Error("InvalidStateError");
   indexedDB.open = () => { throw err; };
   await assert.rejects(idb.open(spec().spec), (e) => e === err);
   assert.equal(timers.size, 0, "남은 시간 제한이 이 DB를 막힌 것으로 적지 않는다");
+  assert.equal(doc?.listenerCount, 0, "화면 이벤트도 듣지 않는다");
 });
 
 // ── withDB ───────────────────────────────────────────────────────────────────

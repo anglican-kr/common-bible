@@ -23,6 +23,10 @@
 //     is timed from the call, not from onblocked. The browser keeps the request
 //     that gave up; until it is served, later opens of that DB in the same
 //     context fail at once. When it opens, the connection is closed at once.
+//     Only time the page could run counts: when the page was hidden during the
+//     wait (an app sent to the background, a hidden tab) or the timer ran more
+//     than STALL_MS late (a suspended app, a busy main thread), the browser's
+//     answer may be queued behind the timer, so open() waits another round.
 //   - A write counts as saved when its transaction completes, not when its
 //     request succeeds: a transaction can still abort while committing (the
 //     disk is full). withStore() and done() wait for that.
@@ -51,6 +55,11 @@
   // DB, sync stops until the user connects to Google again.
   const OPEN_WAIT_MS = 10000;
 
+  // A timer that runs this much after its time means the page did not run in
+  // between. Chromium runs such a timer before an IndexedDB answer that
+  // arrived meanwhile (2026-12-07, a main thread held past the limit).
+  const STALL_MS = 1000;
+
   /** @type {Set<string>} DBs whose open gave up here and is still queued in the browser */
   const stuck = new Set();
 
@@ -69,22 +78,43 @@
       let gaveUp = false;
       /** @type {ReturnType<typeof setTimeout> | undefined} */
       let timer;
+      // The page's document; the service worker has none and keeps time by the clock alone.
+      const doc = globalThis.document;
+      let armedAt = 0;
+      let hiddenMeanwhile = false;
+      const onVisibility = () => { if (doc?.visibilityState === "hidden") hiddenMeanwhile = true; };
       /** @param {() => void} fn @returns {boolean} false when already settled */
       const settle = (fn) => {
         if (settled) return false;
         settled = true;
         clearTimeout(timer);
+        doc?.removeEventListener("visibilitychange", onVisibility);
         fn();
         return true;
       };
       const served = () => { if (gaveUp) stuck.delete(spec.name); };
-      // Created before the timer: if open() throws, nothing is left waiting.
+      const expire = () => {
+        // The page did not run for part of the wait: another round. A page
+        // that stays hidden keeps waiting until it is shown.
+        if (hiddenMeanwhile || Date.now() - armedAt > OPEN_WAIT_MS + STALL_MS) {
+          arm();
+          return;
+        }
+        settle(() => {
+          gaveUp = true;
+          stuck.add(spec.name);
+          reject(timeoutError(spec, `no answer in ${OPEN_WAIT_MS} ms (a connection did not close for an upgrade)`));
+        });
+      };
+      const arm = () => {
+        armedAt = Date.now();
+        hiddenMeanwhile = doc?.visibilityState === "hidden";
+        timer = setTimeout(expire, OPEN_WAIT_MS);
+      };
+      // Created before the timer and the listener: if open() throws, nothing is left waiting.
       const req = indexedDB.open(spec.name, spec.version);
-      timer = setTimeout(() => settle(() => {
-        gaveUp = true;
-        stuck.add(spec.name);
-        reject(timeoutError(spec, `no answer in ${OPEN_WAIT_MS} ms (a connection did not close for an upgrade)`));
-      }), OPEN_WAIT_MS);
+      doc?.addEventListener("visibilitychange", onVisibility);
+      arm();
       req.onerror = () => { served(); settle(() => reject(req.error)); };
       // An exception here aborts the upgrade; the request then fails with
       // onerror, so the caller sees the rejection. The upgrade gets the version

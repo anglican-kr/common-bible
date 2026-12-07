@@ -283,7 +283,7 @@ test("25. 저장하는 사이에 연결을 해제하면 해제의 지우기 뒤�
   const saving = store.saveRefreshToken("rt-rotated");   // a rotation save, started before the sign-out
   await store.clearRefreshToken();                       // its delete commits before the save writes
   await saving;
-  assert.ok(peek(DB_NAME, TOKENS_STORE)?.get(TOKEN_ID), "저장이 지우기 뒤에 토큰을 썼다");
+  assert.equal(peek(DB_NAME, TOKENS_STORE)?.get(TOKEN_ID), undefined, "해제 뒤에 끝난 저장은 토큰을 쓰지 않는다");
   assert.equal(await store.loadRefreshToken(), null);
 });
 
@@ -338,4 +338,15 @@ test("27. 옛 토큰을 읽고 지우기 전에 다른 탭이 다시 연결해 �
   release();
   assert.equal(await loading, null, "A가 읽은 것은 해제한 옛 토큰이다");
   assert.equal(await tabB.store.loadRefreshToken(), "rt-new", "A가 지우기 전에 다시 보고 새 토큰은 남긴다");
+});
+
+test("28. 해제 전에 시작한 저장이 늦게 끝나도, 해제 뒤 다시 연결해 저장한 토큰을 덮어쓰지 않는다", async () => {
+  const tabA = loadRefreshStore({ crypto: slowCrypto({ encrypt: 40 }) });
+  const tabB = loadRefreshStore({ shareWith: tabA });
+  await tabB.store.saveRefreshToken("rt-old");
+  const rotating = tabA.store.saveRefreshToken("rt-rotated");   // A's rotation save, slow to encrypt
+  await tabB.store.clearRefreshToken();                         // B signs out
+  await tabB.store.saveRefreshToken("rt-reconnected");          // and connects again
+  await rotating;                                               // A's save ends last, without an error
+  assert.equal(await tabB.store.loadRefreshToken(), "rt-reconnected");
 });

@@ -170,7 +170,16 @@ async function saveRefreshToken(plain) {
   );
   const db = await _openDB();
   try {
-    await _commit(db, _TOKENS_STORE, (store) => store.put({ iv, ciphertext, gen }, _TOKEN_ID));
+    await _commit(db, _TOKENS_STORE, (store) => {
+      // Look when the transaction runs: a clear since this save began voided
+      // this token, and a connect after that clear may have stored a current
+      // one, which this void token must not overwrite. Nothing to save then;
+      // the sign-out wins and the save ends without an error.
+      const req = store.get(_TOKEN_ID);
+      req.onsuccess = () => {
+        if (_generation() === gen) store.put({ iv, ciphertext, gen }, _TOKEN_ID);
+      };
+    });
   } finally {
     db.close();
   }
