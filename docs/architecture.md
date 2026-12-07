@@ -190,7 +190,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/pre-fetch.js`     | 첫 페인트 직전에 `data/books.json`을 비동기로 미리 가져온다. app.js가 실행되기 전에 서비스 워커가 바뀌면 적어 둔다(ADR-067 §4)                      | ~60     |
 | `js/gtag-init.js`     | Google Analytics 초기화                                                                                                           | ~15     |
 | `js/app.js`           | 앱 부트스트랩, 접근성을 위한 `keydown` 이벤트 처리, 오디오 캐시 LRU 소프트캡, 서비스 워커 등록, 업데이트 확인(한 시간에 한 번까지. `checkForUpdates`), 자동 업데이트(화면이 가려지고 하던 일이 없을 때 새 서비스 워커로 바꾸기. `updateBlocked`, [ADR-067](decisions/067-auto-update.md)), 업데이트 토스트(자동 업데이트를 껐을 때), 탭에 돌아올 때 Drive `pollSync` 호출, `clearAllCaches` | ~510    |
-| `js/idb.js`           | IndexedDB를 여는 공용 모듈. 작업마다 열고 닫으며, 다른 탭이 버전을 올리면 연결을 닫는다 ([ADR-015](decisions/015-storage-strategy.md) D3) | ~180    |
+| `js/idb.js`           | IndexedDB를 여는 공용 모듈. 작업마다 열고 닫으며, 다른 탭이 버전을 올리면 연결을 닫는다 ([ADR-015](decisions/015-storage-strategy.md) D3) | ~220    |
 | `js/audio-cache.js`   | 오디오 LRU 기록을 담는 IndexedDB ([ADR-016](decisions/016-audio-cache-lru.md))                                                        | ~190    |
 | `js/manifest-sync.js` | 부팅할 때 콘텐츠 해시 매니페스트를 이전 것과 비교해 `DATA_CACHE`와 `AUDIO_CACHE`를 항목 단위로 무효화 ([ADR-021](decisions/021-pwa-versioning-content-hash.md)) | ~200    |
 | `js/offline-save.js` | 설정의 「오프라인 저장」. 크기 목록(`bible-sizes.json`)대로 성서 본문, 검색 자료, 교회력 자료를 `DATA_CACHE`에 받고, 이어 받기와 공간 확인, 끄기를 맡는다 ([ADR-045](decisions/045-offline-save.md)) | ~300    |
