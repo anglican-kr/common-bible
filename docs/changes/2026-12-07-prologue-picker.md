@@ -2,12 +2,14 @@
 date: 2026-12-07
 branch: feat/prologue-picker
 pr: 857
-title: "feat: 머리말 화면의 제목에서 장 고르기 판 열기"
+title: "feat: 머리말 화면의 장 고르기 판과 본문 글자 크기"
 ---
 
 ## 요약
 
 #855(장 고르기 판의 머리말을 장과 같은 크기의 칸으로)를 아이폰에서 확인한 사용자가, 머리말 화면에서는 장 고르기 판을 열 수 없다고 알렸다. 머리말 화면의 제목은 글자뿐이었다. 이제 머리말 화면의 제목도 장 화면처럼 「집회서 머리말 ⌄」 단추이고, 누르면 같은 판이 열린다. 판에서는 머리말 칸이 지금 칸으로 표시된다.
+
+같은 확인에서 사용자가 머리말 본문의 글자가 장 본문보다 작다고 알렸다. 머리말 본문을 장 본문과 같은 크기로 맞췄다.
 
 ## 확정 · 근거
 
@@ -15,14 +17,15 @@ title: "feat: 머리말 화면의 제목에서 장 고르기 판 열기"
 - **머리말은 장 번호 0으로 받는다**: 판을 그리는 함수(`setTitleWithChapterPicker`, `fillChapterPicker`)는 장 번호 하나로 지금 장을 받는다. 오디오가 머리말을 0장(`sir-0`)으로 쓰는 것과 같게 0(`PROLOGUE_CH`)으로 받았다. 제목은 「집회서 머리말」, 판의 이름은 장 화면과 같은 「장 선택」이다.
 - **북마크 단추는 두지 않는다**: 북마크는 장과 절에만 있다. 머리말 화면에는 전에도 북마크 단추가 없었다.
 - 판은 열 때 지금 칸을 가운데에 두려고 하지만, 머리말 칸은 맨 위라 판이 스크롤하지 않고 머리말 칸이 보인다.
+- **머리말 본문은 장 본문과 같은 크기다**: 머리말 본문(CSS `.prologue-text`)은 `--font-base`(0.92rem)였고 장 본문(`.chapter-text`)은 `--font-md`(1rem)다. 장 본문은 2026-06-03 디자인 토큰을 맞출 때(#182) `--font-md`가 되었는데 머리말은 그대로 남았다. DESIGN.md의 본문 크기도 `--font-md`다. 제목 글자는 두 화면이 같았다(20.7px).
 
 ## 검증
 
 - 유닛 `views.test.js`에 머리말 화면의 제목과 판을 보는 시험을 더했다. 고치기 전의 `views.js`에서는 실패한다. 유닛 전체와 타입 검사가 통과했다.
-- e2e: `test_navigation.py`에 `test_prologue_title_opens_the_chapter_picker`를 더했다. `test_navigation.py`, `test_reading_progress.py`, `test_audio.py`에서 머리말과 장 고르기 시험 15건이 통과했다.
+- e2e: `test_navigation.py`에 `test_prologue_title_opens_the_chapter_picker`를 더했다. 이 시험은 머리말 본문과 장 본문의 글자 크기도 비교하고, 옛 크기에서는 실패한다(18px과 16.56px). `test_navigation.py`, `test_reading_progress.py`, `test_audio.py`에서 머리말과 장 고르기 시험 15건이 통과했다.
 - 휴대폰(390), 너비 320px에 가장 큰 글자, 컴퓨터(1280)에서 머리말 화면의 제목과 판을 화면으로 확인했다.
 
 ## 갱신한 문서
 
 - `docs/decisions/062-small-top-bar-title-start.md`: §6에 머리말 화면의 제목을 더했다.
-- `docs/topics/routing.md`: 「장 고르기 판의 머리말 칸」에 머리말 화면의 제목을 더했다.
+- `docs/topics/routing.md`: 「장 고르기 판의 머리말 칸」에 머리말 화면의 제목과 본문 글자 크기를 더했다.
