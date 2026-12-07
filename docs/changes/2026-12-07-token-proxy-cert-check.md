@@ -1,4 +1,5 @@
 ---
+pr: 866
 date: 2026-12-07
 branch: docs/token-proxy-cert-check
 title: "docs: 토큰 중계의 인증서 확인과 쿠키 숨김 기록"
