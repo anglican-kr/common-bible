@@ -334,10 +334,11 @@ function reloadOnControllerChange() {
     // 캘린더 목록은 스크롤 값이 아니라 주소로 자리를 잇는다(ADR-038 §2). 같은 주소를 다시 그리기 전과 같이 알려 목록이 맨 위 줄을 주소에
     // 적게 한 뒤(calendar.js `savePosition`) 그 주소를 기억에 적는다. 알림의 단추로 바꿀 때와 돌아와 스크롤한 뒤 바뀔 때도 그 줄로 열린다.
     window.dispatchEvent(new Event("route:before-redraw"));
-    window.tabHistory?.saveForUpdate(!controlled);
+    const saved = window.tabHistory?.saveForUpdate(!controlled);
     // A screen drawn just now has its visit waiting for an idle callback that the reload can cut off, and the reloaded
-    // page counts that screen as already sent (`saveForUpdate`).
-    window.flushPageViews?.();
+    // page counts that screen as already sent (`saveForUpdate`). When nothing could be written (storage blocked or
+    // full), the reloaded page sends that visit itself, so it is not sent here too.
+    if (saved) window.flushPageViews?.();
     window.location.reload();
   };
   container.addEventListener("controllerchange", reload);
@@ -346,6 +347,13 @@ function reloadOnControllerChange() {
 
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
+  // Reading `navigator.serviceWorker` can throw (a sandboxed document, storage blocked by the user). This runs in the
+  // startup idle callback, and a throw would skip the work after it there (manifest sync, install nudge, Drive sync).
+  try {
+    if (!navigator.serviceWorker) return;
+  } catch {
+    return;
+  }
 
   // Ask the waiting SW for the version (with its app commit and build number) it has cached, since loadVersion()
   // returns the version of the currently running app (served by the active SW).

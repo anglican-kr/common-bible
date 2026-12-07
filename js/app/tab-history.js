@@ -279,6 +279,7 @@ window.tabHistory = (() => {
    * 예외를 내지 않는다.
    * @param {boolean} [first]  서비스 워커가 이 페이지를 처음 맡는 것인가(처음 방문). 업데이트가 아니라고 적는다. 첫 화면을 그리기 전이면
    *   이 값과 상관없이 업데이트가 아니라고 적는다(업데이트로 다시 연 페이지는 빼고).
+   * @returns {boolean} 적었는가. 저장소가 막혔거나 가득 차 적지 못했으면 다시 불러온 페이지가 그 화면의 방문을 보낸다.
    */
   function saveForUpdate(first = false) {
     leaving = true;
@@ -300,7 +301,9 @@ window.tabHistory = (() => {
       // 그대로 업데이트로 다시 연 페이지다.
       const opened = first || (!drawn && !updateReopened);
       sessionStorage.setItem(UPDATE_RESTORE_KEY, packUpdateRestore(here, currentPath, restore, lastPathForTab, [...scrollMemory], seen, opened));
+      return true;
     } catch { /* storage blocked or full: the update reloads without restoring */ }
+    return false;
   }
 
   /**

@@ -494,14 +494,16 @@ def test_switch_before_a_reopened_screen_starts_keeps_its_scroll(browser, moment
 
 
 def test_app_opens_where_reading_the_service_worker_throws(browser):
-    """`navigator.serviceWorker`를 읽으면 예외가 나는 문서(샌드박스 문서 등)에서도 첫 화면을 그린다. 서비스 워커가 바뀌는 것을 듣는
-    처리기는 첫 라우트보다 먼저 등록하므로, 그 예외가 앱의 시작을 막으면 안 된다."""
+    """`navigator.serviceWorker`를 읽으면 예외가 나는 문서(샌드박스 문서 등)에서도 첫 화면을 그리고, 첫 화면 뒤의 시작 작업도 이어 간다.
+    서비스 워커가 바뀌는 것을 듣는 처리기는 첫 라우트보다 먼저 등록하므로, 그 예외가 앱의 시작을 막으면 안 된다. 시작 작업에서는 서비스
+    워커 등록 뒤의 일(매니페스트 확인 등)을 건너뛰면 안 된다."""
     ctx = _mobile(browser, """
         Object.defineProperty(Navigator.prototype, 'serviceWorker', { configurable: true, get() { throw new DOMException('blocked', 'SecurityError'); } });
     """)
     page = ctx.new_page()
     try:
-        _open_chapter(page, "/john/3")
+        with page.expect_request(lambda r: "/data/bible-manifest" in r.url, timeout=10_000):
+            _open_chapter(page, "/john/3")
         assert _path(page) == "/john/3"
     finally:
         ctx.close()

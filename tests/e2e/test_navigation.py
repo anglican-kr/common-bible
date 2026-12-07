@@ -1201,12 +1201,22 @@ RECORD_PAGE_VIEWS_ACROSS_RELOADS = """(() => {
 })();"""
 
 
-def test_update_reload_right_after_a_screen_is_drawn_still_sends_its_page_view(browser):
+@pytest.mark.parametrize("storage", ["ok", "full"])
+def test_update_reload_right_after_a_screen_is_drawn_still_sends_its_page_view(browser, storage):
     """화면을 그린 뒤 방문을 보내려고 브라우저가 한가해지기를 기다리는 사이에 새 버전으로 바뀌어 다시 불러와도, 그 화면의 방문은 1건이다.
-    다시 불러온 페이지는 그 화면의 방문을 이미 보낸 것으로 보므로, 다시 불러오기 직전에 기다리던 방문을 바로 보낸다(known-issues §76)."""
+    다시 불러온 페이지는 그 화면의 방문을 이미 보낸 것으로 보므로, 다시 불러오기 직전에 기다리던 방문을 바로 보낸다(known-issues §76).
+    저장소가 가득 차 그 기억을 적지 못했으면 다시 불러온 페이지가 보내므로, 바로 보내지 않는다."""
     ctx = _page_view_context(browser)
     ctx.add_init_script(SLOW_IDLE)
     ctx.add_init_script(RECORD_PAGE_VIEWS_ACROSS_RELOADS)
+    if storage == "full":
+        ctx.add_init_script("""(() => {
+            const set = Storage.prototype.setItem;
+            Storage.prototype.setItem = function(key, value) {
+                if (key === 'bible-update-restore') throw new DOMException('full', 'QuotaExceededError');
+                return set.call(this, key, value);
+            };
+        })();""")
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/john/3")
