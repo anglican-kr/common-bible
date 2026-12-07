@@ -180,7 +180,7 @@ function ensureChapterPicker() {
       // 큰 화면의 팝오버는 Tab을 가두므로 그 뒤의 주석 툴팁을 닫는다. 남겨 두면 Esc가 팝오버보다 가려진 툴팁을 먼저 닫는다(app.js). 작은 화면은 밀면서 닫는다
       if (!large.matches) drop.push(panel);
       else window.appCitations?.hideNoteTooltip();
-      // Land on the currently-open chapter (falling back to the first link, e.g. when arriving from the prologue).
+      // Land on the currently-open chapter (the prologue cell on the prologue screen; falling back to the first link).
       // preventScroll keeps the browser from scrolling the page; we then center it within the grid's own scroll box —
       // the grid is the scroller (not the panel, whose bottom divider would scroll away with the content) and is
       // position:relative, so its items' offsetTop is relative to it and the page never moves.
