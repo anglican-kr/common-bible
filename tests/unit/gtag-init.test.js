@@ -33,8 +33,19 @@ test("gtag-init: 태그 설정은 첫 화면의 방문을 스스로 보내지 �
   assert.equal(configs[0][1], "G-2Q4SRGVNQN");
   // The params object comes from the vm's realm, so compare its fields rather than the object.
   const params = /** @type {Record<string, unknown>} */ (configs[0][2]);
-  assert.deepEqual(Object.keys(params ?? {}), ["send_page_view"]);
+  assert.deepEqual(Object.keys(params ?? {}).sort(), ["cookie_domain", "cookie_flags", "send_page_view"]);
   assert.equal(params.send_page_view, false);
+});
+
+test("gtag-init: 태그의 쿠키는 이 호스트에만, HTTPS로만 둔다(cookie_domain: none, Secure)", () => {
+  // Left to its defaults, gtag.js sets `_ga` on the parent domain (`anglican.kr`), so requests to every other site under
+  // it carry the cookie, and without `Secure` a plain `http://` request carries it unencrypted (ADR-015, 2026-12-07).
+  const configs = run().queue().filter((a) => a[0] === "config");
+  const params = /** @type {Record<string, unknown>} */ (configs[0][2]);
+  assert.equal(params.cookie_domain, "none");
+  const flags = String(params.cookie_flags).split(";").map((f) => f.trim().toLowerCase());
+  assert.ok(flags.includes("secure"), `cookie_flags: ${params.cookie_flags}`);
+  assert.ok(flags.includes("samesite=strict"), `cookie_flags: ${params.cookie_flags}`);
 });
 
 test("gtag-init: index.html이 불러오는 태그와 config의 측정 ID가 같다", () => {

@@ -103,6 +103,7 @@ limit_req zone=oauth burst=20 nodelay;
 - **L8 (visibility sync 프라이버시)** 비활성 사용자가 다른 탭에 머물다 돌아오면 Drive REST 호출. ADR-011 동의 사용자 한정이라 정책상 OK이나 디버그 로그 PII 마스킹 일관 유지 필요(이미 적용).
 - **L9 (BFF) `proxy_ssl_verify` 누락** — 기본값 off라 upstream 인증서 미검증. `proxy_ssl_verify on; proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;` 권장. (Google CA 침해 시나리오 방어 — 가능성 매우 낮으나 standard hardening)
 - **L10 (BFF) `proxy_hide_header` 미사용** — Google 응답 헤더가 그대로 전달. `Set-Cookie` 등 방어적 hide 권장.
+  > **해소 (2026-12-07, common-bible-server#32):** 운영과 dev의 토큰 중계(`location = /oauth/token`)에 `proxy_hide_header Set-Cookie;`를 더했다. Google의 토큰 응답에는 지금 `Set-Cookie`가 없어, 앞으로 생겨도 우리 도메인의 쿠키로 저장되지 않게 미리 막은 것이다.
 - **L11 (헤더)** Permissions-Policy 누락 directive — `clipboard-read=()`, `display-capture=()`, `fullscreen=()`, `interest-cohort=()`, `browsing-topics=()` 명시 거부 권장. `clipboard-write`은 명시 안 하거나 `(self)` (앱이 사용).
 - **L12 (의존성)** 외부 스크립트 SRI 누락 — `fonts.googleapis.com/css2`·`googletagmanager.com/gtag/js` 둘 다 dynamic CDN이라 SRI 적용 어려움. CSP sha256 핀이 부분적 방어.
 - **L13 (deploy)** heredoc 변수 보간 (`<<REMOTE` unquoted) — 통제값만 확장되므로 안전. 의도와 일치.
