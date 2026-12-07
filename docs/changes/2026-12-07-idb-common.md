@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: refactor/idb-common
+pr: 863
 title: "refactor: IndexedDB를 공용 모듈 하나로 열기"
 ---
 
