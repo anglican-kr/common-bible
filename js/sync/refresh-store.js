@@ -201,8 +201,19 @@ async function loadRefreshToken() {
     if (!record) return null;
     if ((record.gen ?? null) !== _generation()) {
       // Saved before the last clear: a delete that did not run, or a save that
-      // wrote after it. Never hand it out; drop it (best-effort).
-      try { await _commit(db, _TOKENS_STORE, (store) => store.delete(_TOKEN_ID)); } catch { /* still void */ }
+      // wrote after it. Never hand it out; drop it (best-effort). Look again in
+      // the read-write transaction: a save in another tab may have written a
+      // current token since the read above, and that one must stay.
+      try {
+        await _commit(db, _TOKENS_STORE, (store) => {
+          const req = store.get(_TOKEN_ID);
+          req.onsuccess = () => {
+            /** @type {{ gen?: string | null } | undefined} */
+            const now = req.result;
+            if (now && (now.gen ?? null) !== _generation()) store.delete(_TOKEN_ID);
+          };
+        });
+      } catch { /* still void */ }
       return null;
     }
 
@@ -231,11 +242,7 @@ async function loadRefreshToken() {
       // cold start. Best-effort: db.transaction() itself throws when a version
       // change elsewhere has closed the connection meanwhile (js/idb.js).
       try {
-        await _reqAsPromise(
-          db.transaction(_TOKENS_STORE, "readwrite")
-            .objectStore(_TOKENS_STORE)
-            .delete(_TOKEN_ID),
-        );
+        await _commit(db, _TOKENS_STORE, (store) => store.delete(_TOKEN_ID));
       } catch { /* best-effort */ }
       return null;
     }

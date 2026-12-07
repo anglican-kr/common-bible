@@ -312,3 +312,30 @@ test("26. 두 탭이 처음 저장을 동시에 해도 키는 하나이고 마�
   assert.equal(tabA.peek(DB_NAME, KEYS_STORE)?.size, 1);
   assert.equal(await tabB.store.loadRefreshToken(), "rt-a", "B가 A의 키를 덮어썼다면 A의 토큰을 풀지 못한다");
 });
+
+test("27. 옛 토큰을 읽고 지우기 전에 다른 탭이 다시 연결해 저장한 새 토큰은 지우지 않는다", async () => {
+  const tabA = loadRefreshStore();
+  const tabB = loadRefreshStore({ shareWith: tabA });
+  await tabA.store.saveRefreshToken("rt-old");
+  const unblock = blockDb(tabB.ctx);
+  await tabB.store.clearRefreshToken();   // signed out in B; the old token is still stored
+  unblock();
+
+  // Hold A's read of the token record until B has connected again.
+  const idb = tabA.ctx.bibleIdb;
+  /** @type {() => void} */
+  let release = () => {};
+  const gate = new Promise((/** @type {(v?: unknown) => void} */ r) => { release = r; });
+  tabA.ctx.bibleIdb = {
+    ...idb,
+    request: (/** @type {any} */ req) => idb.request(req).then(async (/** @type {any} */ v) => {
+      if (v && v.ciphertext) await gate;
+      return v;
+    }),
+  };
+  const loading = tabA.store.loadRefreshToken();   // reads the old record, then waits at the gate
+  await tabB.store.saveRefreshToken("rt-new");      // B connects again: a current token
+  release();
+  assert.equal(await loading, null, "A가 읽은 것은 해제한 옛 토큰이다");
+  assert.equal(await tabB.store.loadRefreshToken(), "rt-new", "A가 지우기 전에 다시 보고 새 토큰은 남긴다");
+});
