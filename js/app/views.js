@@ -94,6 +94,9 @@ function setTitle(text, mobileText) {
 /** 작은 화면의 판이 화면에서 차지하는 높이의 상한(창 높이에 대한 비율). 시편 150편의 판이 본문을 모두 밀어 내지 않게 한다. */
 const CHAPTER_DROP_MAX = 0.6;
 
+/** The chapter number the picker gives a book's prologue (집회서 머리말), as the audio player does (`sir-0`). */
+const PROLOGUE_CH = 0;
+
 /**
  * @typedef {{ book: BookEntry, ch: number, btn: HTMLButtonElement }} ChapterPickerTarget
  * @typedef {{ panel: HTMLElement, overlay: { open: () => void, close: () => void, readonly isOpen: boolean },
@@ -106,7 +109,7 @@ let chapterPicker = null;
  * 판의 칸을 그 책의 장으로 채운다. 지금 장에는 표시를 단다.
  * @param {HTMLElement} panel
  * @param {BookEntry} book
- * @param {number} currentCh
+ * @param {number} currentCh  PROLOGUE_CH on the prologue screen
  */
 function fillChapterPicker(panel, book, currentCh) {
   clearNode(panel);
@@ -114,9 +117,14 @@ function fillChapterPicker(panel, book, currentCh) {
   const named = Object.keys(book.titles ?? {}).length > 0;
   const grid = el("div", { className: named ? "popover-grid popover-names" : "popover-grid" });
   if (book.has_prologue) {
-    grid.appendChild(
-      el("a", { className: "popover-item popover-prologue", href: `/${book.id}/prologue` }, "머리말")
+    const isCurrent = currentCh === PROLOGUE_CH;
+    const item = el(
+      "a",
+      { className: isCurrent ? "popover-item popover-prologue current" : "popover-item popover-prologue", href: `/${book.id}/prologue` },
+      "머리말"
     );
+    if (isCurrent) item.setAttribute("aria-current", "true");
+    grid.appendChild(item);
   }
   for (let i = 1; i <= book.chapter_count; i++) {
     const isCurrent = i === currentCh;
@@ -172,7 +180,7 @@ function ensureChapterPicker() {
       // 큰 화면의 팝오버는 Tab을 가두므로 그 뒤의 주석 툴팁을 닫는다. 남겨 두면 Esc가 팝오버보다 가려진 툴팁을 먼저 닫는다(app.js). 작은 화면은 밀면서 닫는다
       if (!large.matches) drop.push(panel);
       else window.appCitations?.hideNoteTooltip();
-      // Land on the currently-open chapter (falling back to the first link, e.g. when arriving from the prologue).
+      // Land on the currently-open chapter (the prologue cell on the prologue screen; falling back to the first link).
       // preventScroll keeps the browser from scrolling the page; we then center it within the grid's own scroll box —
       // the grid is the scroller (not the panel, whose bottom divider would scroll away with the content) and is
       // position:relative, so its items' offsetTop is relative to it and the page never moves.
@@ -231,7 +239,7 @@ function ensureChapterPicker() {
 
 /**
  * @param {BookEntry} book
- * @param {number} currentCh
+ * @param {number} currentCh  PROLOGUE_CH on the prologue screen
  */
 function setTitleWithChapterPicker(book, currentCh) {
   clearNode($title);
@@ -239,15 +247,21 @@ function setTitleWithChapterPicker(book, currentCh) {
   $title.classList.remove("compact");
   // 송가는 번호 대신 송가 이름이고, 단위를 이름으로 쓰는 자리는 「송가 선택」이다(ADR-047 §2, §3)
   const unit = chUnitNoun(book.id);
-  const fullText = chapterLabel(book, currentCh);
+  // 머리말 화면의 제목도 장 고르기 판을 연다(사용자 결정 2026-12-07, ADR-062 §6). 북마크는 장과 절에만 있어 북마크 단추는 두지 않는다
+  const isPrologue = currentCh === PROLOGUE_CH;
+  /** @param {string} name */
+  const titleOf = (name) => (isPrologue ? `${name} 머리말` : chapterLabel(book, currentCh, name));
+  const fullText = titleOf(book.name_ko);
   const mobileBookName = NT_MOBILE_NAME[book.id];
-  const mobileText = mobileBookName ? chapterLabel(book, currentCh, mobileBookName) : null;
+  const mobileText = mobileBookName ? titleOf(mobileBookName) : null;
   document.title = `${fullText} — 공동번역성서`;
   announce(fullText);
 
+  // 단추의 이름은 보이는 제목으로 시작한다(「집회서 머리말, 장 선택」). 음성 제어가 보이는 글로 누를 수 있다(WCAG 2.5.3,
+  // 달력 제목 단추와 같다). 신약의 줄인 이름은 휴대폰에서만 보여 이름에는 성서 목록의 책 링크처럼 정식 이름을 쓴다
   const btn = el(
     "button",
-    { className: "title-picker-btn", "aria-label": `${unit} 선택`, "aria-expanded": "false" }
+    { className: "title-picker-btn", "aria-label": `${fullText}, ${unit} 선택`, "aria-expanded": "false" }
   );
   // 글자를 감싸 둔다. 휴대폰에서 두 단계를 줄여도 들어가지 않는 제목은 이 글자만 말줄임표로 자르고 꺾쇠(::after)는 남긴다
   // (measureTitleCompactness, architecture.md §4.5).
@@ -270,7 +284,7 @@ function setTitleWithChapterPicker(book, currentCh) {
   });
 
   $title.appendChild(btn);
-  $title.appendChild(buildBookmarkHeaderBtn(book.id, currentCh));
+  if (!isPrologue) $title.appendChild(buildBookmarkHeaderBtn(book.id, currentCh));
   if (mobileText) $title.setAttribute("aria-label", fullText);
   // Measured with or without a short name: a phone title that still does not fit takes a smaller font.
   applyTitleCompactness();
@@ -2073,8 +2087,7 @@ function renderChapter(data, book, opts) {
 
 /** @param {BiblePrologue} data @param {BookEntry} book */
 function renderPrologue(data, book) {
-  const mobileBookName = NT_MOBILE_NAME[book.id];
-  setTitle(`${book.name_ko} 머리말`, mobileBookName ? `${mobileBookName} 머리말` : undefined);
+  setTitleWithChapterPicker(book, PROLOGUE_CH);
   clearNode($app);
 
   const article = el("article", { className: "prologue-text", lang: "ko" });

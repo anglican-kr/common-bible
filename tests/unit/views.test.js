@@ -937,7 +937,7 @@ function makeRichDom() {
 // announce, divisionLabels/divisionOrder, buildHomeBtn /
 // buildBookmarkHeaderBtn. Loads only the POPOVER block.
 
-function loadPopover({ large = true } = {}) {
+function loadPopover({ large = true, mobileNames = {} } = {}) {
   const dom = makeRichDom();
   const $title = new dom.RichElement("h1");
   $title.setAttribute("id", "page-title");
@@ -987,9 +987,9 @@ function loadPopover({ large = true } = {}) {
       return new dom.RichElement("button");
     },
     // setTitleWithChapterPicker reads from this map to emit the mobile-shortened
-    // span; tests don't care about the swap mechanics, so an empty map means
+    // span; tests don't care about the swap mechanics, so an empty map (the default) means
     // every book takes the plain-text branch.
-    NT_MOBILE_NAME: {},
+    NT_MOBILE_NAME: mobileNames,
     // applyTitleCompactness measures rendered geometry; in this DOM stub
     // there's no real layout, so it's a no-op for popover tests.
     applyTitleCompactness: () => {},
@@ -1076,6 +1076,17 @@ test("setTitleWithChapterPicker: non-psalms uses '장' unit", () => {
   assert.equal(btn.textContent, "창세기 1장");
 });
 
+test("setTitleWithChapterPicker: 단추의 이름은 보이는 제목으로 시작하고 「장 선택」으로 끝난다(WCAG 2.5.3)", () => {
+  const h = loadPopover();
+  const book = { id: "gen", name_ko: "창세기", chapter_count: 50, has_prologue: false, division: "old_testament" };
+  h.setTitleWithChapterPicker(book, 1);
+  assert.equal(h.$title.children[0].getAttribute("aria-label"), "창세기 1장, 장 선택");
+  // 신약의 줄인 이름(「마태오 3장」)은 휴대폰에서만 보인다. 이름은 성서 목록의 책 링크처럼 정식 이름이다
+  const nt = loadPopover({ mobileNames: { matt: "마태오" } });
+  nt.setTitleWithChapterPicker({ id: "matt", name_ko: "마태오의 복음서", chapter_count: 28, has_prologue: false, division: "new_testament" }, 3);
+  assert.equal(nt.$title.children[0].getAttribute("aria-label"), "마태오의 복음서 3장, 장 선택");
+});
+
 test("setTitleWithChapterPicker: 송가는 송가 이름이고, 고르기 목록은 숫자 대신 이름이다(ADR-047 §2, §3)", () => {
   const h = loadPopover();
   const titles = { 1: "모세송가", 2: "하느님 찬미송가", 3: "창조송가" };
@@ -1083,7 +1094,7 @@ test("setTitleWithChapterPicker: 송가는 송가 이름이고, 고르기 목록
   h.setTitleWithChapterPicker(book, 2);
   const btn = h.$title.children[0];
   assert.equal(btn.textContent, "하느님 찬미송가");
-  assert.equal(btn.getAttribute("aria-label"), "송가 선택");
+  assert.equal(btn.getAttribute("aria-label"), "하느님 찬미송가, 송가 선택");
   assert.equal(h.dom.document.title, "하느님 찬미송가 — 공동번역성서");
   const popover = h.open();
   assert.equal(popover.getAttribute("aria-label"), "송가 선택");
@@ -1158,7 +1169,25 @@ test("setTitleWithChapterPicker: prepends '머리말' link when has_prologue", (
   assert.equal(grid.children.length, 52);
   assert.equal(grid.children[0].textContent, "머리말");
   assert.equal(grid.children[0].getAttribute("href"), "/sir/prologue");
+  assert.equal(grid.children[0].className, "popover-item popover-prologue");
   assert.equal(grid.children[1].getAttribute("href"), "/sir/1");
+});
+
+test("setTitleWithChapterPicker: 머리말 화면의 제목도 장 고르기를 열고, 판에서는 머리말 칸이 지금 칸이다(사용자 결정 2026-12-07)", () => {
+  const h = loadPopover();
+  const book = { id: "sir", name_ko: "집회서", chapter_count: 51, has_prologue: true, division: "deuterocanon" };
+  h.setTitleWithChapterPicker(book, 0);
+  // 북마크는 장과 절에만 있어 북마크 단추가 없다
+  assert.equal(h.$title.children.length, 1);
+  const btn = h.$title.children[0];
+  assert.equal(btn.textContent, "집회서 머리말");
+  assert.equal(btn.getAttribute("aria-label"), "집회서 머리말, 장 선택");
+  assert.equal(h.dom.document.title, "집회서 머리말 — 공동번역성서");
+  const grid = h.open().children[0];
+  assert.equal(grid.children[0].className, "popover-item popover-prologue current");
+  assert.equal(grid.children[0].getAttribute("aria-current"), "true");
+  assert.equal(grid.children[1].className, "popover-item");
+  assert.equal(grid.children[1].getAttribute("aria-current"), null);
 });
 
 test("setTitleWithChapterPicker: btn click opens popover + traps focus", () => {

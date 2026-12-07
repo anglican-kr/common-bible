@@ -5597,8 +5597,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 /* ── Prologue ── */
+/* 장 본문(.chapter-text)과 같은 본문 크기다(DESIGN.md 「--font-md」, 사용자 보고 2026-12-07) */
 .prologue-text {
-  font-size: var(--font-base);
+  font-size: var(--font-md);
   line-height: var(--leading-loose);
 }
 
