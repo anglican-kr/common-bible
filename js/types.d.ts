@@ -374,9 +374,11 @@ export interface BibleIdb {
 // AES-GCM encrypted IndexedDB persistence for OAuth refresh tokens.
 
 export interface RefreshTokenStore {
-  saveRefreshToken: (plain: string) => Promise<void>;
+  /** true when stored; false when a sign-out voided it first. `replacing`: the token this one rotates. */
+  saveRefreshToken: (plain: string, opts?: { replacing?: string }) => Promise<boolean>;
   loadRefreshToken: () => Promise<string | null>;
-  clearRefreshToken: () => Promise<void>;
+  /** A sign-out; with `failed` (a token Google refused), drop that record only if it is still the stored one. */
+  clearRefreshToken: (opts?: { failed?: string }) => Promise<void>;
 }
 
 // ── Audio cache LRU sidecar (ADR-016) ────────────────────────────────────────

@@ -90,6 +90,17 @@ function _commit(db, storeName, write) {
   return _idb().done(tx);
 }
 
+/**
+ * @param {Uint8Array | undefined} a
+ * @param {Uint8Array | undefined} b
+ * @returns {boolean}
+ */
+function _sameBytes(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 // ── Clear mark ────────────────────────────────────────────────────────────────
 
 const _GENERATION_KEY = "bible-drive-token-generation";
@@ -108,6 +119,17 @@ function _newGeneration() {
     // Storage refused it: the delete is all there is, as before the mark.
   }
 }
+
+// ── Tokens handed out ─────────────────────────────────────────────────────────
+// The record each token loadRefreshToken returned came from: its mark and its
+// IV (every save draws a fresh random IV, so the IV names the record). A
+// rotation saves its new token under the mark of the token it replaces, and a
+// token Google refused is dropped only while it is still the stored record:
+// a sign-out or a newer token in between wins (another tab, or the await
+// between a sign-out's mark and its sign-in flag in drive-sync.js).
+
+/** @type {Map<string, { gen: string | null, iv: Uint8Array }>} */
+const _handedOut = new Map();
 
 // ── Key management ────────────────────────────────────────────────────────────
 
@@ -152,13 +174,20 @@ async function _getOrCreateKey() {
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /**
+ * Resolves true when the token is stored, false when a sign-out voided it
+ * first (nothing to store then; not an error).
  * @param {string} plain
- * @returns {Promise<void>}
+ * @param {{ replacing?: string }} [opts] replacing: the token this one rotates
+ *   (from loadRefreshToken); the new token keeps that token's mark, so a
+ *   sign-out after that token was read voids the new one too.
+ * @returns {Promise<boolean>}
  */
-async function saveRefreshToken(plain) {
+async function saveRefreshToken(plain, { replacing } = {}) {
   // Read before anything else: a clear that comes while this save runs voids
-  // the token this save writes.
-  const gen = _generation();
+  // the token this save writes. A rotation goes back to when the token it
+  // replaces was read.
+  const from = replacing === undefined ? undefined : _handedOut.get(replacing);
+  const gen = from ? from.gen : _generation();
   const key = await _getOrCreateKey();
   // AES-GCM requires a unique IV per (key, plaintext) pair. 12 bytes is the
   // standard length and keeps overhead minimal.
@@ -170,6 +199,7 @@ async function saveRefreshToken(plain) {
   );
   const db = await _openDB();
   try {
+    let saved = false;
     await _commit(db, _TOKENS_STORE, (store) => {
       // Look when the transaction runs: a clear since this save began voided
       // this token, and a connect after that clear may have stored a current
@@ -177,9 +207,13 @@ async function saveRefreshToken(plain) {
       // the sign-out wins and the save ends without an error.
       const req = store.get(_TOKEN_ID);
       req.onsuccess = () => {
-        if (_generation() === gen) store.put({ iv, ciphertext, gen }, _TOKEN_ID);
+        if (_generation() !== gen) return;
+        store.put({ iv, ciphertext, gen }, _TOKEN_ID);
+        saved = true;
       };
     });
+    if (replacing !== undefined) _handedOut.delete(replacing);
+    return saved;
   } finally {
     db.close();
   }
@@ -244,14 +278,27 @@ async function loadRefreshToken() {
         key,
         record.ciphertext,
       );
-      return new TextDecoder().decode(plain);
+      const token = new TextDecoder().decode(plain);
+      _handedOut.set(token, { gen: record.gen ?? null, iv: record.iv });
+      return token;
     } catch {
       // Decrypt failure = stale ciphertext (key was regenerated, IDB partially
       // wiped, etc.). Drop the unrecoverable record so we don't loop on every
       // cold start. Best-effort: db.transaction() itself throws when a version
-      // change elsewhere has closed the connection meanwhile (js/idb.js).
+      // change elsewhere has closed the connection meanwhile (js/idb.js). Look
+      // again in the read-write transaction, as for a void token above: a save
+      // in another tab may have written a new token since the read, and that
+      // one must stay. A record is the one read when its IV is the same (each
+      // save draws a fresh random IV).
       try {
-        await _commit(db, _TOKENS_STORE, (store) => store.delete(_TOKEN_ID));
+        await _commit(db, _TOKENS_STORE, (store) => {
+          const req = store.get(_TOKEN_ID);
+          req.onsuccess = () => {
+            /** @type {{ iv?: Uint8Array } | undefined} */
+            const now = req.result;
+            if (now && _sameBytes(now.iv, record.iv)) store.delete(_TOKEN_ID);
+          };
+        });
       } catch { /* best-effort */ }
       return null;
     }
@@ -261,12 +308,21 @@ async function loadRefreshToken() {
 }
 
 /**
- * The new mark is written before the first await, so a caller that does not
- * wait (signOut) has already voided the token. The delete is best-effort.
+ * A sign-out: the new mark is written before the first await, so a caller
+ * that does not wait (signOut) has already voided the token. The delete is
+ * best-effort.
+ *
+ * With `failed` (a token from loadRefreshToken that Google refused): drop that
+ * record only if it is still the stored one, and write no mark. A token stored
+ * since (a sign-in in another tab) stays; the refused one is dead at Google
+ * anyway, so a delete that does not run costs one more refused refresh.
+ * @param {{ failed?: string }} [opts]
  * @returns {Promise<void>}
  */
-async function clearRefreshToken() {
-  _newGeneration();
+async function clearRefreshToken({ failed } = {}) {
+  const from = failed === undefined ? undefined : _handedOut.get(failed);
+  if (!from) _newGeneration();
+  if (failed !== undefined) _handedOut.delete(failed);
   /** @type {IDBDatabase} */
   let db;
   try {
@@ -275,7 +331,18 @@ async function clearRefreshToken() {
     return;
   }
   try {
-    await _commit(db, _TOKENS_STORE, (store) => store.delete(_TOKEN_ID));
+    await _commit(db, _TOKENS_STORE, (store) => {
+      if (!from) {
+        store.delete(_TOKEN_ID);
+        return;
+      }
+      const req = store.get(_TOKEN_ID);
+      req.onsuccess = () => {
+        /** @type {{ iv?: Uint8Array } | undefined} */
+        const now = req.result;
+        if (now && _sameBytes(now.iv, from.iv)) store.delete(_TOKEN_ID);
+      };
+    });
   } catch {
     // db.transaction() itself throws on a connection a version change has closed.
   } finally {

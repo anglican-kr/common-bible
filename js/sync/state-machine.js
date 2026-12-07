@@ -311,8 +311,9 @@ function createSyncMachine({ onStateChange } = {}) {
       // null means "keep existing" — caller of save would overwrite, so guard.
       if (resp.refresh_token) {
         try {
-          await window.refreshStore.saveRefreshToken(resp.refresh_token);
-          L.log({ kind: "ACTION", event: "REFRESH_TOKEN_ROTATED" });
+          // Keeps the mark of `rt`: a sign-out after `rt` was read voids the rotated token too.
+          const saved = await window.refreshStore.saveRefreshToken(resp.refresh_token, { replacing: rt });
+          L.log({ kind: "ACTION", event: saved === false ? "ROTATION_SAVE_SKIPPED" : "REFRESH_TOKEN_ROTATED" });
         } catch (err) {
           L.log({ kind: "ERROR", event: "ROTATION_SAVE_FAIL", reason: err instanceof Error ? err.message : String(err) });
           // Continue: new access token is still good, old refresh is still
@@ -341,7 +342,8 @@ function createSyncMachine({ onStateChange } = {}) {
       // invalid_grant or similar — refresh token is unusable. Drop it so
       // we don't loop on subsequent app opens.
       L.log({ kind: "ERROR", event: "SILENT_REFRESH_INVALID", status: resp.status, error: resp.error });
-      try { await window.refreshStore.clearRefreshToken(); } catch {}
+      // Only `rt`'s record: a token another tab stored since stays.
+      try { await window.refreshStore.clearRefreshToken({ failed: rt }); } catch {}
       // Re-check after the IDB clear — same rationale as the resp.ok branch.
       // _transition(NEEDS_CONSENT) would flip SYNC_ENABLED_KEY back to "1".
       if (localStorage.getItem(SYNC_ENABLED_KEY) === "0") {

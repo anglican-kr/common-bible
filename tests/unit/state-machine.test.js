@@ -95,6 +95,30 @@ test("5. silent refresh 성공 + rotation 토큰 → IDB 새 값으로 갱신", 
   await drain(5);
   assert.equal(stubs.refreshStore._peek(), "rt-rotated", "rotation 결과가 IDB에 반영");
   assert.equal(stubs.refreshStore._calls.save, 1);
+  assert.equal(JSON.stringify(stubs.refreshStore._calls.saveOpts), JSON.stringify([{ replacing: "rt-old" }]), "바꾸는 토큰을 알려 그 토큰의 지움 표시를 잇는다");
+  assert.ok(stubs.L.entries.some((e) => e.event === "REFRESH_TOKEN_ROTATED"));
+});
+
+test("5-1. rotation 저장을 지움 표시가 막으면(그사이 연결 해제) 저장했다고 기록하지 않는다", async () => {
+  const { machine, drain, stubs } = loadMachine({
+    overrideStubs: {
+      refreshStore: {
+        saveRefreshToken: async () => false,
+        loadRefreshToken: async () => "rt-old",
+        clearRefreshToken: async () => {},
+      },
+    },
+    refreshResult: {
+      ok: true, access_token: "at-new", refresh_token: "rt-rotated", expires_in: 3600,
+    },
+    findFileId: null,
+    uploadResult: { ok: true, status: 200, etag: '"e1"' },
+  });
+  machine.enable();
+  await drain(5);
+  const events = stubs.L.entries.map((e) => e.event);
+  assert.ok(events.includes("ROTATION_SAVE_SKIPPED"));
+  assert.ok(!events.includes("REFRESH_TOKEN_ROTATED"));
 });
 
 test("6. silent refresh 성공 + rotation 없음 → 기존 IDB 값 보존", async () => {
@@ -124,6 +148,7 @@ test("7. silent refresh invalid_grant → IDB clear + NEEDS_CONSENT (스낵바 �
   assert.equal(machine.getState(), "NEEDS_CONSENT");
   assert.equal(stubs.refreshStore._peek(), null, "IDB clear 됨");
   assert.equal(stubs.refreshStore._calls.clear, 1);
+  assert.equal(JSON.stringify(stubs.refreshStore._calls.clearOpts), JSON.stringify([{ failed: "rt-expired" }]), "거절된 그 토큰만 지운다");
   assert.equal(snackbarCalls, 0, "백그라운드 silent 실패는 사용자에 알리지 않음");
 });
 

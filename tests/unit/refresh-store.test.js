@@ -350,3 +350,68 @@ test("28. 해제 전에 시작한 저장이 늦게 끝나도, 해제 뒤 다시 
   await rotating;                                               // A's save ends last, without an error
   assert.equal(await tabB.store.loadRefreshToken(), "rt-reconnected");
 });
+
+// ── 읽은 토큰에 묶인 교체 저장과 거절된 토큰 지우기 ─────────────────────────────
+
+test("29. 해제 직전에 읽은 토큰의 교체 저장은 해제 뒤에 끝나도 쓰지 않는다", async () => {
+  const { store } = loadRefreshStore();
+  await store.saveRefreshToken("rt-1");
+  const rt = await store.loadRefreshToken();          // a silent refresh reads the token
+  await store.clearRefreshToken();                    // the user signs out while the refresh is out
+  assert.equal(await store.saveRefreshToken("rt-1-rotated", { replacing: rt ?? undefined }), false);
+  assert.equal(await store.loadRefreshToken(), null, "해제 뒤에 쓸 수 있는 토큰이 남지 않는다");
+});
+
+test("30. 해제가 없으면 교체 저장은 그대로 저장하고 새 토큰을 쓴다", async () => {
+  const { store } = loadRefreshStore();
+  await store.saveRefreshToken("rt-1");
+  const rt = await store.loadRefreshToken();
+  assert.equal(await store.saveRefreshToken("rt-1-rotated", { replacing: rt ?? undefined }), true);
+  assert.equal(await store.loadRefreshToken(), "rt-1-rotated");
+});
+
+test("31. 구글이 거절한 토큰을 지울 때, 그사이 다른 탭이 다시 연결해 저장한 토큰은 남긴다", async () => {
+  const tabA = loadRefreshStore();
+  const tabB = loadRefreshStore({ shareWith: tabA });
+  await tabA.store.saveRefreshToken("rt-1");
+  const rt = await tabA.store.loadRefreshToken();     // A's refresh with rt-1 is out
+  await tabB.store.clearRefreshToken();               // B signs out
+  await tabB.store.saveRefreshToken("rt-2");          // and connects again
+  const mark = tabA.localStorage.getItem(GENERATION_KEY);
+  await tabA.store.clearRefreshToken({ failed: rt ?? undefined });   // Google refused rt-1
+  assert.equal(tabA.localStorage.getItem(GENERATION_KEY), mark, "새 지움 표시를 쓰지 않는다");
+  assert.equal(await tabB.store.loadRefreshToken(), "rt-2");
+});
+
+test("32. 거절된 토큰이 아직 저장된 그 토큰이면 지운다", async () => {
+  const { store, peek } = loadRefreshStore();
+  await store.saveRefreshToken("rt-1");
+  const rt = await store.loadRefreshToken();
+  await store.clearRefreshToken({ failed: rt ?? undefined });
+  assert.equal(peek(DB_NAME, TOKENS_STORE)?.get(TOKEN_ID), undefined);
+  assert.equal(await store.loadRefreshToken(), null);
+});
+
+test("33. 복호화에 실패한 레코드를 지우기 전에 다른 탭이 저장한 새 토큰은 남긴다", async () => {
+  const tabA = loadRefreshStore();
+  const tabB = loadRefreshStore({ shareWith: tabA });
+  await tabA.store.saveRefreshToken("rt-old");
+  const record = tabA.peek(DB_NAME, TOKENS_STORE).get(TOKEN_ID);
+  record.ciphertext = new Uint8Array(record.ciphertext.byteLength).buffer;   // unreadable
+  const idb = tabA.ctx.bibleIdb;
+  /** @type {() => void} */
+  let release = () => {};
+  const gate = new Promise((/** @type {(v?: unknown) => void} */ r) => { release = r; });
+  tabA.ctx.bibleIdb = {
+    ...idb,
+    request: (/** @type {any} */ req) => idb.request(req).then(async (/** @type {any} */ v) => {
+      if (v && v.ciphertext) await gate;
+      return v;
+    }),
+  };
+  const loading = tabA.store.loadRefreshToken();   // reads the unreadable record, then waits
+  await tabB.store.saveRefreshToken("rt-new");
+  release();
+  assert.equal(await loading, null);
+  assert.equal(await tabB.store.loadRefreshToken(), "rt-new");
+});

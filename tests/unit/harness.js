@@ -118,11 +118,12 @@ function makeTransportStub({
 // overwrites, clear removes.
 function makeRefreshStoreStub({ initialToken = null } = {}) {
   let token = initialToken;
-  const calls = { save: 0, load: 0, clear: 0 };
+  /** @type {{ save: number, load: number, clear: number, saveOpts: any[], clearOpts: any[] }} */
+  const calls = { save: 0, load: 0, clear: 0, saveOpts: [], clearOpts: [] };
   return {
-    saveRefreshToken: async (t) => { calls.save++; token = t; },
+    saveRefreshToken: async (t, opts) => { calls.save++; calls.saveOpts.push(opts); token = t; return true; },
     loadRefreshToken: async () => { calls.load++; return token; },
-    clearRefreshToken: async () => { calls.clear++; token = null; },
+    clearRefreshToken: async (opts) => { calls.clear++; calls.clearOpts.push(opts); token = null; },
     /** @returns {string | null} */
     _peek: () => token,
     _calls: calls,
