@@ -349,8 +349,11 @@ export interface SyncTransport {
 export interface IdbSpec {
   name: string;
   version: number;
-  /** Runs in the upgrade transaction: create or migrate the stores from oldVersion (0 for a new DB). */
-  upgrade: (db: IDBDatabase, oldVersion: number) => void;
+  /**
+   * Runs in the upgrade transaction: create or migrate the stores from oldVersion (0 for a new DB). tx is that
+   * transaction — reach a store that already exists through tx.objectStore(); db.transaction() throws while it runs.
+   */
+  upgrade: (db: IDBDatabase, oldVersion: number, tx: IDBTransaction) => void;
 }
 
 export interface BibleIdb {

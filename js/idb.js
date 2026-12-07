@@ -10,13 +10,16 @@
 //     (withDB). Connections are cheap; one held open across async work keeps a
 //     schema upgrade in another tab or the service worker waiting.
 //   - A connection closes itself when a version change is requested elsewhere
-//     (onversionchange), so an upgrade waits at most for the operations already
-//     running. The upgrade request itself waits (onblocked) until those close.
+//     (onversionchange), so an upgrade waits at most for the transactions already
+//     running. An operation that starts another transaction on that connection
+//     afterwards fails (InvalidStateError), as a failed operation. The upgrade
+//     request itself waits (onblocked) until those close.
 //     Apps before this module did not close on a version change, and the
 //     manifest module never closed: a tab still running one can hold an upgrade
 //     until that tab closes.
 //   - The owner of a DB describes it once: name, version, and an upgrade
-//     function that creates or migrates its stores from the old version.
+//     function that creates or migrates its stores from the old version, through
+//     the version change transaction it is given.
 //
 // Public surface attached to globalThis.bibleIdb:
 //   open(spec)          — open (and upgrade) the DB; the caller closes it
@@ -36,8 +39,11 @@
       const req = indexedDB.open(spec.name, spec.version);
       req.onerror = () => reject(req.error);
       // An exception here aborts the upgrade; the request then fails with
-      // onerror, so the caller sees the rejection.
-      req.onupgradeneeded = (event) => spec.upgrade(req.result, event.oldVersion || 0);
+      // onerror, so the caller sees the rejection. The upgrade gets the version
+      // change transaction: db.transaction() throws while it runs, so a store
+      // that already exists (createIndex, moving records) is reached through it.
+      req.onupgradeneeded = (event) =>
+        spec.upgrade(req.result, event.oldVersion || 0, /** @type {IDBTransaction} */ (req.transaction));
       req.onsuccess = () => {
         const db = req.result;
         db.onversionchange = () => db.close();
@@ -79,10 +85,14 @@
    * @returns {Promise<void>}
    */
   function done(tx) {
+    const aborted = () => new DOMException("The transaction was aborted.", "AbortError");
     return new Promise((resolve, reject) => {
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
+      // A failed request's error event reaches the transaction before the
+      // transaction records the error (tx.error is still null then), so take it
+      // from the request. tx.abort() aborts with no error at all.
+      tx.onerror = (event) => reject(/** @type {IDBRequest | null} */ (event.target)?.error ?? tx.error ?? aborted());
+      tx.onabort = () => reject(tx.error ?? aborted());
     });
   }
 

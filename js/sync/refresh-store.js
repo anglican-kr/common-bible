@@ -148,12 +148,15 @@ async function loadRefreshToken() {
     } catch {
       // Decrypt failure = stale ciphertext (key was regenerated, IDB partially
       // wiped, etc.). Drop the unrecoverable record so we don't loop on every
-      // cold start.
-      await _reqAsPromise(
-        db.transaction(_TOKENS_STORE, "readwrite")
-          .objectStore(_TOKENS_STORE)
-          .delete(_TOKEN_ID),
-      ).catch(() => {});
+      // cold start. Best-effort: db.transaction() itself throws when a version
+      // change elsewhere has closed the connection meanwhile (js/idb.js).
+      try {
+        await _reqAsPromise(
+          db.transaction(_TOKENS_STORE, "readwrite")
+            .objectStore(_TOKENS_STORE)
+            .delete(_TOKEN_ID),
+        );
+      } catch { /* best-effort */ }
       return null;
     }
   } finally {

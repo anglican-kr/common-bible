@@ -271,6 +271,9 @@ test("syncManifests: closes every connection it opens (known-issues §114)", asy
   await ms.syncManifests(); // first boot: reads both snapshots (none yet) and writes both
   await ms.syncManifests(); // second boot: reads this app's snapshots
 
+  // The module swallows IndexedDB errors, so a pass that never reached IndexedDB would also leave nothing open.
+  const snapshots = fakeIDB._databases.get("bible-manifest-sync")?.stores.get("snapshots");
+  assert.deepEqual([...(snapshots?.keys() ?? [])].sort(), ["audio-v2", "bible-v2"], "both passes went through IndexedDB");
   assert.equal(fakeIDB._openConnections, 0);
 });
 

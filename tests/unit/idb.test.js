@@ -35,7 +35,12 @@ function makeIndexedDB({ existingVersion = 0, fail = null } = {}) {
         };
         handles.push(db);
         req.result = db;
-        if (existingVersion < version) req.onupgradeneeded?.({ oldVersion: existingVersion, newVersion: version, target: req });
+        if (existingVersion < version) {
+          // As in a browser, the open request carries the version change transaction while the upgrade runs.
+          req.transaction = { mode: "versionchange" };
+          req.onupgradeneeded?.({ oldVersion: existingVersion, newVersion: version, target: req });
+          req.transaction = null;
+        }
         req.onsuccess?.({ target: req });
       });
       return req;
@@ -47,30 +52,40 @@ function makeIndexedDB({ existingVersion = 0, fail = null } = {}) {
 /** @param {{ existingVersion?: number, fail?: Error | null }} [opts] */
 function load(opts) {
   const { indexedDB, handles } = makeIndexedDB(opts);
-  const ctx = { indexedDB, Promise, queueMicrotask };
+  const ctx = { indexedDB, Promise, queueMicrotask, DOMException };
   vm.createContext(ctx);
   vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   return { idb: /** @type {any} */ (ctx).bibleIdb, handles };
 }
 
-/** A spec that records each upgrade call. */
+/** A spec that records each upgrade call: the old version, and the mode of the transaction it was given. */
 function spec(version = 1) {
   /** @type {number[]} */
   const upgrades = [];
+  /** @type {(string | undefined)[]} */
+  const txModes = [];
   return {
     upgrades,
-    spec: { name: "bible-test", version, upgrade: (/** @type {any} */ _db, /** @type {number} */ oldVersion) => { upgrades.push(oldVersion); } },
+    txModes,
+    spec: {
+      name: "bible-test", version,
+      upgrade: (/** @type {any} */ _db, /** @type {number} */ oldVersion, /** @type {any} */ tx) => {
+        upgrades.push(oldVersion);
+        txModes.push(tx?.mode);
+      },
+    },
   };
 }
 
 // ── open ─────────────────────────────────────────────────────────────────────
 
-test("open: 새 DB는 이전 버전 0으로 upgrade를 실행한다", async () => {
+test("open: 새 DB는 이전 버전 0과 버전 올리기의 트랜잭션으로 upgrade를 실행한다", async () => {
   const { idb } = load();
   const s = spec(1);
   const db = await idb.open(s.spec);
   assert.equal(db.name, "bible-test");
   assert.deepEqual(s.upgrades, [0]);
+  assert.deepEqual(s.txModes, ["versionchange"], "있던 저장소를 고치려면 버전 올리기의 트랜잭션이 필요하다");
 });
 
 test("open: 버전이 오르면 이전 버전으로 upgrade를 실행하고, 같으면 실행하지 않는다", async () => {
@@ -152,15 +167,28 @@ test("done: 트랜잭션이 끝나면 해결하고, 오류나 중단이면 거�
   committed.oncomplete();
   assert.equal(await p1, undefined);
 
+  // As in a browser: a failed request's error event reaches the transaction while tx.error is still null, and the
+  // transaction records the error only when it aborts right after.
   /** @type {any} */
-  const failed = { error: new Error("QuotaExceededError") };
+  const failed = { error: null };
   const p2 = idb.done(failed);
-  failed.onerror();
-  await assert.rejects(p2, (e) => e === failed.error);
+  const requestError = new Error("ConstraintError");
+  failed.onerror({ target: { error: requestError } });
+  failed.error = requestError;
+  failed.onabort();
+  await assert.rejects(p2, (e) => e === requestError);
 
+  // A commit that fails (a full disk) aborts with the error and fires no error event.
+  /** @type {any} */
+  const full = { error: new Error("QuotaExceededError") };
+  const p3 = idb.done(full);
+  full.onabort();
+  await assert.rejects(p3, (e) => e === full.error);
+
+  // tx.abort() aborts with no error; the rejection still carries one.
   /** @type {any} */
   const aborted = { error: null };
-  const p3 = idb.done(aborted);
+  const p4 = idb.done(aborted);
   aborted.onabort();
-  await assert.rejects(p3);
+  await assert.rejects(p4, (e) => /** @type {any} */ (e)?.name === "AbortError");
 });
