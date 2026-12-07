@@ -13,7 +13,8 @@ const SOURCE = fs.readFileSync(path.join(__dirname, "..", "..", "js", "pre-fetch
 
 /**
  * Run pre-fetch.js against a stubbed page and return what it left behind.
- * @param {{ standalone?: boolean, innerWidth?: number, innerHeight?: number, screenWidth?: number, screenHeight?: number }} page
+ * @param {{ standalone?: boolean, innerWidth?: number, innerHeight?: number, screenWidth?: number, screenHeight?: number, serviceWorker?: () => unknown }} page
+ *   `serviceWorker` is the getter of `navigator.serviceWorker`; left out, the page has none.
  */
 function run(page) {
   /** @type {Record<string, string>} */
@@ -31,11 +32,12 @@ function run(page) {
       return new Promise(() => {});
     },
   };
+  if (page.serviceWorker) Object.defineProperty(ctx.navigator, "serviceWorker", { get: page.serviceWorker, enumerable: true });
   ctx.window = { innerWidth: page.innerWidth ?? 402, innerHeight: page.innerHeight ?? 812, screen: { width: page.screenWidth ?? 402, height: page.screenHeight ?? 874 } };
   Object.assign(ctx.window, { navigator: ctx.navigator, document: ctx.document, fetch: ctx.fetch });
   vm.createContext(ctx);
   vm.runInContext(SOURCE, ctx, { filename: "pre-fetch.js" });
-  return { props, fetched, inits, launchShift: ctx.launchShift, booksPromise: ctx.window.booksPromise };
+  return { props, fetched, inits, launchShift: ctx.launchShift, booksPromise: ctx.window.booksPromise, window: ctx.window };
 }
 
 test("pre-fetch: books.json을 곧바로 받기 시작한다", () => {
@@ -80,4 +82,22 @@ test("pre-fetch: 홈 화면 앱이면 --launch-shift를 적고, 아니면 적지
   assert.deepStrictEqual({ ...run({ standalone: true }).props }, { "--launch-shift": "31px" });
   assert.deepStrictEqual({ ...run({ standalone: false, innerHeight: 700 }).props }, {});
   assert.deepStrictEqual({ ...run({ innerHeight: 700 }).props }, {});
+});
+
+// ADR-067 §4: app.js는 모듈을 실행할 때 서비스 워커가 바뀌는 것을 듣는다. 그 전에 다른 탭이 새 버전으로 바꾸면 놓치므로, 페이지의 첫 스크립트가 적어
+// 두고 app.js가 보고 바로 다시 불러온다(`reloadOnControllerChange`).
+test("pre-fetch: app.js가 실행되기 전에 서비스 워커가 바뀌면 적어 둔다", () => {
+  /** @type {Record<string, { fn: () => void, opts: unknown }>} */
+  const listeners = {};
+  const container = { addEventListener: (/** @type {string} */ type, /** @type {() => void} */ fn, /** @type {unknown} */ opts) => { listeners[type] = { fn, opts }; } };
+  const { window } = run({ serviceWorker: () => container });
+  assert.strictEqual(window.swSwitchedBeforeApp, undefined);
+  listeners.controllerchange.fn();
+  assert.strictEqual(window.swSwitchedBeforeApp, true);
+});
+
+test("pre-fetch: 서비스 워커를 읽으면 예외가 나는 문서에서도 나머지를 마친다", () => {
+  const { window, props } = run({ standalone: true, serviceWorker: () => { throw new Error("SecurityError"); } });
+  assert.strictEqual(window.swSwitchedBeforeApp, undefined);
+  assert.deepStrictEqual({ ...props }, { "--launch-shift": "31px" });
 });

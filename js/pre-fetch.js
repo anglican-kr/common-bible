@@ -46,3 +46,14 @@ try {
     window.innerWidth, window.innerHeight, window.screen.width, window.screen.height);
   if (shift) document.documentElement.style.setProperty("--launch-shift", `${shift}px`);
 } catch { /* the launch screen stays centered */ }
+
+// ── A service worker switch before app.js runs (ADR-067 §4) ──
+// app.js listens for `controllerchange` once its module runs, after the modules before it are fetched. Another tab can
+// switch to a new version meanwhile (the update toast's button, data the app cannot read), and this page would run on
+// under the new worker without reloading. This is the page's first script: it notes the switch, and app.js reloads at
+// once when it finds the note (`reloadOnControllerChange`).
+try {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("controllerchange", () => { window.swSwitchedBeforeApp = true; }, { once: true });
+  }
+} catch { /* reading navigator.serviceWorker throws in a sandboxed document: no worker to switch */ }

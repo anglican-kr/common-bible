@@ -288,24 +288,37 @@ function searchedQuery() {
 }
 
 // ── Service Worker Registration & Update ──
-// Invoked from the deferred startup hook (DOMContentLoaded → requestIdleCallback)
-// so SW lookup, update checks, and shell pre-caching never block first paint.
+// Registration runs from the deferred startup hook (DOMContentLoaded → requestIdleCallback)
+// so SW lookup, update checks, and shell pre-caching never block first paint. Only the
+// `controllerchange` listener (`reloadOnControllerChange`) is added at module evaluation.
 
 /**
  * Reload when another service worker takes this page. Listened for from the start, before the first route: another tab
  * can switch while this one is still drawing its first screen (the toast's button, data the app cannot read), and the
- * page would otherwise run on under the new worker, which serves the new build's files to this old app. The rest of
- * the update code waits for the first route (`registerServiceWorker`).
+ * page would otherwise run on under the new worker, which serves the new build's files to this old app. A switch before
+ * this module ran (while the modules before it were fetched) is noted by pre-fetch.js, the page's first script, and
+ * reloads at once (`swSwitchedBeforeApp`). The rest of the update code waits for the first route (`registerServiceWorker`).
  */
 function reloadOnControllerChange() {
   if (!("serviceWorker" in navigator)) return;
 
+  // Runs at module evaluation, before the startup hook is added: reading `navigator.serviceWorker` can throw (a
+  // sandboxed document, storage blocked by the user), and a throw here would stop app.js before the first route.
+  /** @type {ServiceWorkerContainer} */
+  let container;
+  try {
+    container = navigator.serviceWorker;
+  } catch {
+    return;
+  }
   // Whether a service worker already controls this page. On a first visit none does: the new worker takes the page when
   // it activates (sw.js `clients.claim()`), which reloads it like an update does — but the user has just opened that
-  // page, so the reload is recorded as a first takeover, not an update (tab-history.js `reopenedForUpdate`).
-  const controlled = !!navigator.serviceWorker.controller;
+  // page, so the reload is recorded as a first takeover, not an update (tab-history.js `reopenedForUpdate`). After a
+  // switch before this module ran it reads the new worker; that page has not drawn its first screen, and `saveForUpdate`
+  // records it as the user's own opening unless an update reopened it.
+  const controlled = !!container.controller;
   let refreshing = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
+  const reload = () => {
     if (refreshing) return;
     refreshing = true;
     // 보던 화면, 스크롤, 탭마다 마지막 화면을 다시 불러온 화면이 되살린다(ADR-067 §4). 요청한 때가 아니라 지금 적는다.
@@ -315,7 +328,9 @@ function reloadOnControllerChange() {
     window.dispatchEvent(new Event("route:before-redraw"));
     window.tabHistory?.saveForUpdate(!controlled);
     window.location.reload();
-  });
+  };
+  container.addEventListener("controllerchange", reload);
+  if (window.swSwitchedBeforeApp) reload();
 }
 
 function registerServiceWorker() {

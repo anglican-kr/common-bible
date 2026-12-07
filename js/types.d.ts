@@ -1810,6 +1810,9 @@ declare global {
     // Pre-fetched data/books.json promise (js/pre-fetch.js). app.js's
     // loadBooks() awaits this when present rather than re-issuing the fetch.
     booksPromise?: Promise<BooksData>;
+    // A service worker took the page before app.js ran (js/pre-fetch.js). app.js reloads at once
+    // (`reloadOnControllerChange`, ADR-067 §4).
+    swSwitchedBeforeApp?: boolean;
 
     // App-layer module facades (ADR-018, see docs/archive/design/app-modularization.md).
     appHelpers: AppHelpers;
