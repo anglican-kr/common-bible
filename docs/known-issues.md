@@ -762,3 +762,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 ## 113. 서비스 워커가 바뀔 때 다시 불러오기를 놓치거나 처음 방문으로 적는 남은 경우 (2026-12-07)
 
 - §113 → [topics/cache-release.md](topics/cache-release.md)
+
+---
+
+## 114. IndexedDB 연결을 닫지 않거나 다른 탭의 버전 올리기를 다루지 않는다 (2026-12-07)
+
+- §114 → [topics/cache-release.md](topics/cache-release.md)
