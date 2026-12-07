@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: fix/refresh-token-digest
+pr: 865
 title: "fix: 읽어 준 로그인 토큰을 원문 대신 요약값으로 기억"
 ---
 
