@@ -194,6 +194,8 @@ window.tabHistory = (() => {
   // 처음 맡아 다시 불러온 페이지(처음 방문)는 보던 자리는 되살리지만 업데이트가 아니다. 첫 화면을 그리기 전에 다시 불러온 페이지도
   // 업데이트가 아니다. 둘 다 사용자가 방금 연 화면이다.
   let updateReopened = false;
+  // 업데이트로 다시 불러오기를 요청했는가(`saveForUpdate`). 그 뒤 페이지가 바뀌기 전에 끝난 라우트는 방문을 보내지 않는다(`takeUpdateReopen`).
+  let leaving = false;
   // 업데이트로 다시 불러온 화면이면 그 전의 탭 기억과 스크롤 기억을 잇고, 첫 라우트에서 이 주소의 스크롤을 되살린다(ADR-067 §4).
   // 키는 읽자마자 지워 뒤의 손으로 한 새로 고침은 아무것도 되살리지 않는다.
   {
@@ -279,6 +281,7 @@ window.tabHistory = (() => {
    *   이 값과 상관없이 업데이트가 아니라고 적는다(업데이트로 다시 연 페이지는 빼고).
    */
   function saveForUpdate(first = false) {
+    leaving = true;
     try {
       const here = fullPath();
       // 첫 화면을 그리기 전에는 스크롤이 0이다. 업데이트로 다시 연 페이지면 이어 온 이 주소의 기억을 그 0으로 덮게 된다.
@@ -303,12 +306,14 @@ window.tabHistory = (() => {
   /**
    * 지금 그린 화면이 업데이트로 다시 연, 이미 방문을 보낸 화면인가. 처음 그린 화면에서 한 번만 참이다. 그 전에 다른 화면으로 갔으면
    * 그 화면은 사용자가 연 것이라 거짓이다. `routing.js`의 `trackPageView`가 묻고, 참이면 방문을 보내지 않는다(ADR-067 §4).
+   * 업데이트로 다시 불러오기를 요청한 뒤(`saveForUpdate`)에는 늘 참이다. 그리던 라우트가 페이지가 바뀌기 전에 끝나도 그 화면의 방문은
+   * 다시 불러온 페이지가 보낸다.
    * @returns {boolean}
    */
   function takeUpdateReopen() {
     const seen = updateSeenPath;
     updateSeenPath = null;
-    return seen !== null && seen === fullPath();
+    return leaving || (seen !== null && seen === fullPath());
   }
 
   /**

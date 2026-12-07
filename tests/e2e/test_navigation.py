@@ -25,6 +25,7 @@ Covers:
 """
 
 import datetime
+import json
 import re
 
 import pytest
@@ -1113,6 +1114,72 @@ def test_screen_reopened_twice_while_it_opens_sends_no_page_view(browser):
         assert page.evaluate("() => +sessionStorage.getItem('__loads')") == 3
         page.wait_for_timeout(1_500)
         assert page.evaluate("() => window.__pageViews") == []
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("moment", ["before-app", "first-route"])
+def test_page_reloading_for_a_switch_starts_nothing_more(browser, moment):
+    """다른 탭이 새 버전으로 바꿔 이 페이지가 다시 불러오기를 요청하면, 다시 불러온 페이지가 들어설 때까지 옛 페이지는 아무것도 더 시작하지
+    않는다. 그리던 첫 화면의 방문을 보내지 않고(다시 불러온 페이지가 1건을 보낸다), 첫 라우트 뒤의 일(서비스 워커 등록, 설치 안내의 방문
+    세기)도 하지 않는다. app.js가 실행되기 전에 바뀌었으면 첫 라우트도 시작하지 않는다. 다시 불러오는 요청을 붙잡아 그 사이를 본다.
+    Playwright는 다른 페이지로 가는 중인 페이지를 읽지 못하므로, 옛 페이지가 4초 뒤에 제 상태를 sessionStorage에 적는다."""
+    ctx = _page_view_context(browser)
+    # 처음 불러온 페이지만: 장 JSON을 1.5초 늦게 받고, "before-app"이면 모듈 스크립트를 실행하기 전에 서비스 워커가 바뀐다. 방문은 앱이
+    # 쌓은 명령으로 센다(태그를 받기 전이어도 센다)
+    ctx.add_init_script("""(() => {
+        navigator.serviceWorker.register = async () => ({ waiting: null, installing: null, active: {},
+            addEventListener() {}, update: async () => {} });
+        const n = +(sessionStorage.getItem('__loads') || 0) + 1;
+        sessionStorage.setItem('__loads', String(n));
+        if (n !== 1) return;
+        setTimeout(() => sessionStorage.setItem('__old', JSON.stringify({
+            views: (window.dataLayer || []).filter((a) => a[0] === 'event' && a[1] === 'page_view').length,
+            registered: typeof window.checkForUpdates === 'function',
+            routed: typeof window.routeSeq === 'function' ? window.routeSeq() : 0,
+        })), 4000);
+        if (%s) document.addEventListener('readystatechange', () => {
+            if (document.readyState === 'interactive') navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+        });
+        const plain = window.fetch.bind(window);
+        window.fetch = (input, init) => String((input && input.url) || input).endsWith('/bible/john-3.json')
+            ? new Promise((r) => setTimeout(r, 1500)).then(() => plain(input, init)) : plain(input, init);
+    })();""" % ("true" if moment == "before-app" else "false"))
+    held = []
+    navigations = []
+
+    def hold_the_reload(route):
+        if route.request.is_navigation_request():
+            navigations.append(route.request.url)
+            if len(navigations) == 2:
+                held.append(route)
+                return
+        route.continue_()
+
+    page = ctx.new_page()
+    page.route(re.compile(r"/john/3$"), hold_the_reload)
+    try:
+        page.goto(f"{BASE}/john/3", wait_until="commit")
+        if moment == "first-route":
+            page.wait_for_function("() => typeof window.routeSeq === 'function' && window.routeSeq() >= 1")
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        for _ in range(50):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        assert held, "the reload was not asked for"
+        page.wait_for_timeout(5_000)     # 늦게 받는 장(1.5초), 그 뒤 한가할 때의 일, 옛 페이지가 상태를 적는 때(4초)
+        held[0].continue_()
+        page.wait_for_function("() => +sessionStorage.getItem('__loads') === 2", timeout=10_000)
+        page.wait_for_selector("article.chapter-text .verse")
+        old = json.loads(page.evaluate("() => sessionStorage.getItem('__old')"))
+        assert old["views"] == 0
+        assert old["registered"] is False
+        if moment == "before-app":
+            assert old["routed"] == 0
+        else:
+            assert old["routed"] >= 1
+        assert [v["location"] for v in _sent(page, 1)] == [f"{BASE}/john/3"]
     finally:
         ctx.close()
 

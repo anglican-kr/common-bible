@@ -292,6 +292,12 @@ function searchedQuery() {
 // so SW lookup, update checks, and shell pre-caching never block first paint. Only the
 // `controllerchange` listener (`reloadOnControllerChange`) is added at module evaluation.
 
+// Set once `reloadOnControllerChange` has asked for the reload. The page keeps running until the reloaded one replaces
+// it, so the startup work below starts nothing more: no first route when the switch came before this module ran, and
+// none of the work after the first route (counting a visit for the install guide, registering the worker, handing an
+// in-app browser's page to the device browser) when it came while that route was drawing.
+let reloadingForSwitch = false;
+
 /**
  * Reload when another service worker takes this page. Listened for from the start, before the first route: another tab
  * can switch while this one is still drawing its first screen (the toast's button, data the app cannot read), and the
@@ -311,6 +317,7 @@ function reloadOnControllerChange() {
   } catch {
     return;
   }
+  if (!container) return;
   // Whether a service worker already controls this page. On a first visit none does: the new worker takes the page when
   // it activates (sw.js `clients.claim()`), which reloads it like an update does — but the user has just opened that
   // page, so the reload is recorded as a first takeover, not an update (tab-history.js `reopenedForUpdate`). After a
@@ -321,6 +328,7 @@ function reloadOnControllerChange() {
   const reload = () => {
     if (refreshing) return;
     refreshing = true;
+    reloadingForSwitch = true;
     // 보던 화면, 스크롤, 탭마다 마지막 화면을 다시 불러온 화면이 되살린다(ADR-067 §4). 요청한 때가 아니라 지금 적는다.
     // iOS는 가려진 화면을 멈춰 두었다가 사용자가 돌아온 뒤에 이 처리를 실행할 수 있다.
     // 캘린더 목록은 스크롤 값이 아니라 주소로 자리를 잇는다(ADR-038 §2). 같은 주소를 다시 그리기 전과 같이 알려 목록이 맨 위 줄을 주소에
@@ -549,6 +557,7 @@ function registerServiceWorker() {
 // to this file.
 reloadOnControllerChange();
 window.addEventListener("DOMContentLoaded", () => {
+  if (reloadingForSwitch) return;
   const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
 
   // Redirect legacy hash URLs: bible.anglican.kr/#/gen/1 → /gen/1
@@ -570,6 +579,7 @@ window.addEventListener("DOMContentLoaded", () => {
     //    or that has no first-paint impact (version label, header
     //    elevation observer, install nudge, SW registration).
     idle(() => {
+      if (reloadingForSwitch) return;
       loadVersion();
       initScrollElevation();
       initBookmarkSheetDrag();
