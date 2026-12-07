@@ -155,6 +155,8 @@ function load({ fetchStub, fakeIDB = makeFakeIDB(), fakeCaches = makeFakeCaches(
     fetch: fetchStub || (async () => { throw new Error("fetch not stubbed"); }),
     location: { origin: "https://example.test" },
     queueMicrotask,
+    setTimeout,
+    clearTimeout,
     Promise,
     URL,
     Object,

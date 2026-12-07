@@ -38,9 +38,23 @@ const _DB = {
   },
 };
 
+let _idbMissingLogged = false;
+/**
+ * js/idb.js loads before this file (index.html). When it did not, fail with
+ * that reason rather than a bare TypeError.
+ * @returns {import("../types.js").BibleIdb}
+ */
+function _idb() {
+  const idb = globalThis.bibleIdb;
+  if (idb) return idb;
+  const err = new Error("refresh-store: js/idb.js did not load (globalThis.bibleIdb is missing)");
+  if (!_idbMissingLogged) { _idbMissingLogged = true; console.error(err.message); }
+  throw err;
+}
+
 /** @returns {Promise<IDBDatabase>} */
 function _openDB() {
-  return globalThis.bibleIdb.open(_DB);
+  return _idb().open(_DB);
 }
 
 /**
@@ -49,7 +63,21 @@ function _openDB() {
  * @returns {Promise<T>}
  */
 function _reqAsPromise(req) {
-  return globalThis.bibleIdb.request(req);
+  return _idb().request(req);
+}
+
+/**
+ * Write in one transaction and wait until it completes: a write that aborts
+ * while committing (disk full) rejects instead of counting as saved.
+ * @param {IDBDatabase} db
+ * @param {string} storeName
+ * @param {(store: IDBObjectStore) => void} write
+ * @returns {Promise<void>}
+ */
+function _commit(db, storeName, write) {
+  const tx = db.transaction(storeName, "readwrite");
+  write(tx.objectStore(storeName));
+  return _idb().done(tx);
 }
 
 // ── Key management ────────────────────────────────────────────────────────────
@@ -72,9 +100,7 @@ async function _getOrCreateKey() {
       false,
       ["encrypt", "decrypt"],
     );
-    await _reqAsPromise(
-      db.transaction(_KEYS_STORE, "readwrite").objectStore(_KEYS_STORE).put(key, _KEY_ID),
-    );
+    await _commit(db, _KEYS_STORE, (store) => store.put(key, _KEY_ID));
     return key;
   } finally {
     db.close();
@@ -99,11 +125,7 @@ async function saveRefreshToken(plain) {
   );
   const db = await _openDB();
   try {
-    await _reqAsPromise(
-      db.transaction(_TOKENS_STORE, "readwrite")
-        .objectStore(_TOKENS_STORE)
-        .put({ iv, ciphertext }, _TOKEN_ID),
-    );
+    await _commit(db, _TOKENS_STORE, (store) => store.put({ iv, ciphertext }, _TOKEN_ID));
   } finally {
     db.close();
   }
@@ -115,7 +137,10 @@ async function loadRefreshToken() {
   let db;
   try {
     db = await _openDB();
-  } catch {
+  } catch (err) {
+    // js/idb.js did not load: a broken page, not "no token". Reject so the
+    // caller records why (state-machine REFRESH_LOAD_FAIL in the sync log).
+    if (!globalThis.bibleIdb) throw err;
     // Safari private mode, quota exhausted, etc. Caller treats as "no token"
     // and falls through to NEEDS_CONSENT.
     return null;
@@ -174,11 +199,10 @@ async function clearRefreshToken() {
     return;
   }
   try {
-    await _reqAsPromise(
-      db.transaction(_TOKENS_STORE, "readwrite")
-        .objectStore(_TOKENS_STORE)
-        .delete(_TOKEN_ID),
-    ).catch(() => {});
+    await _commit(db, _TOKENS_STORE, (store) => store.delete(_TOKEN_ID));
+  } catch {
+    // Best-effort, as before; db.transaction() itself throws on a connection a
+    // version change has closed.
   } finally {
     db.close();
   }

@@ -44,23 +44,39 @@
   const SOFT_CAP = 300 * 1024 * 1024; // 300 MB
   const HARD_CAP = 360 * 1024 * 1024; // 360 MB
 
+  let _idbMissingLogged = false;
+  /**
+   * js/idb.js loads before this file (sw.js importScripts, index.html). When it
+   * did not, fail with that reason rather than a bare TypeError.
+   * @returns {import("./types.js").BibleIdb}
+   */
+  function _idb() {
+    const idb = globalThis.bibleIdb;
+    if (idb) return idb;
+    const err = new Error("audio-cache: js/idb.js did not load (globalThis.bibleIdb is missing)");
+    if (!_idbMissingLogged) { _idbMissingLogged = true; console.error(err.message); }
+    throw err;
+  }
+
   /**
    * @template T
    * @param {IDBRequest<T>} req
    * @returns {Promise<T>}
    */
   function _reqAsPromise(req) {
-    return globalThis.bibleIdb.request(req);
+    return _idb().request(req);
   }
 
   /**
+   * Resolves once the transaction has completed, so a write that aborts while
+   * committing (disk full) rejects instead of counting as saved.
    * @template T
    * @param {IDBTransactionMode} mode
    * @param {(store: IDBObjectStore) => Promise<T>} fn
    * @returns {Promise<T>}
    */
   async function _withStore(mode, fn) {
-    return globalThis.bibleIdb.withDB(DB, (db) => fn(db.transaction(STORE, mode).objectStore(STORE)));
+    return _idb().withStore(DB, STORE, mode, fn);
   }
 
   /**

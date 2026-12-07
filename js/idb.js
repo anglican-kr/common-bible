@@ -12,11 +12,20 @@
 //   - A connection closes itself when a version change is requested elsewhere
 //     (onversionchange), so an upgrade waits at most for the transactions already
 //     running. An operation that starts another transaction on that connection
-//     afterwards fails (InvalidStateError), as a failed operation. The upgrade
-//     request itself waits (onblocked) until those close.
-//     Apps before this module did not close on a version change, and the
-//     manifest module never closed: a tab still running one can hold an upgrade
-//     until that tab closes.
+//     afterwards fails (InvalidStateError), as a failed operation.
+//   - An open that the browser has not answered (nor started upgrading) within
+//     OPEN_WAIT_MS gives up: open() rejects, so the operation fails instead of
+//     waiting with no end. Apps before this module did not close on a version
+//     change, and the manifest module never closed: a tab still running one
+//     holds an upgrade until that tab closes (onblocked). The browser serves
+//     the opens of one DB in order, so every later open of that DB, in any tab
+//     or the service worker, waits behind it with no blocked event: the wait
+//     is timed from the call, not from onblocked. The browser keeps the request
+//     that gave up; until it is served, later opens of that DB in the same
+//     context fail at once. When it opens, the connection is closed at once.
+//   - A write counts as saved when its transaction completes, not when its
+//     request succeeds: a transaction can still abort while committing (the
+//     disk is full). withStore() and done() wait for that.
 //   - The owner of a DB describes it once: name, version, and an upgrade
 //     function that creates or migrates its stores from the old version, through
 //     the version change transaction it is given.
@@ -24,30 +33,72 @@
 // Public surface attached to globalThis.bibleIdb:
 //   open(spec)          — open (and upgrade) the DB; the caller closes it
 //   withDB(spec, fn)    — open, run fn(db), close even when fn throws
+//   withStore(spec, store, mode, fn)
+//                       — one transaction on one store: fn(objectStore), then wait
+//                         for the transaction to complete; resolves with fn's value
 //   request(req)        — an IDBRequest as a promise
 //   done(tx)            — resolves when the transaction commits, rejects on error or abort
 
 (function () {
   /** @typedef {import("./types.js").IdbSpec} IdbSpec */
 
+  // How long open() waits for the browser to answer or to start the upgrade.
+  // A plain open answers within milliseconds; only an open held by a
+  // connection that does not close (an older app's manifest module), or queued
+  // behind one, waits longer. Generous: when the sign-in module cannot open its
+  // DB, sync stops until the user connects to Google again.
+  const OPEN_WAIT_MS = 10000;
+
+  /** @type {Set<string>} DBs whose open gave up here and is still queued in the browser */
+  const stuck = new Set();
+
+  /** @param {IdbSpec} spec @param {string} why */
+  const timeoutError = (spec, why) => new DOMException(`${spec.name} v${spec.version}: ${why}`, "TimeoutError");
+
   /**
    * @param {IdbSpec} spec
    * @returns {Promise<IDBDatabase>}
    */
   function open(spec) {
+    // A new open would queue behind the one that gave up.
+    if (stuck.has(spec.name)) return Promise.reject(timeoutError(spec, "an earlier open is still waiting"));
     return new Promise((resolve, reject) => {
+      let settled = false;
+      let gaveUp = false;
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let timer;
+      /** @param {() => void} fn @returns {boolean} false when already settled */
+      const settle = (fn) => {
+        if (settled) return false;
+        settled = true;
+        clearTimeout(timer);
+        fn();
+        return true;
+      };
+      const served = () => { if (gaveUp) stuck.delete(spec.name); };
+      // Created before the timer: if open() throws, nothing is left waiting.
       const req = indexedDB.open(spec.name, spec.version);
-      req.onerror = () => reject(req.error);
+      timer = setTimeout(() => settle(() => {
+        gaveUp = true;
+        stuck.add(spec.name);
+        reject(timeoutError(spec, `no answer in ${OPEN_WAIT_MS} ms (a connection did not close for an upgrade)`));
+      }), OPEN_WAIT_MS);
+      req.onerror = () => { served(); settle(() => reject(req.error)); };
       // An exception here aborts the upgrade; the request then fails with
       // onerror, so the caller sees the rejection. The upgrade gets the version
       // change transaction: db.transaction() throws while it runs, so a store
       // that already exists (createIndex, moving records) is reached through it.
-      req.onupgradeneeded = (event) =>
+      req.onupgradeneeded = (event) => {
+        // No connection holds the DB any more; a long migration is not a wait.
+        clearTimeout(timer);
         spec.upgrade(req.result, event.oldVersion || 0, /** @type {IDBTransaction} */ (req.transaction));
+      };
       req.onsuccess = () => {
+        served();
         const db = req.result;
         db.onversionchange = () => db.close();
-        resolve(db);
+        // Opened after open() gave up waiting: nobody will use or close it.
+        if (!settle(() => resolve(db))) db.close();
       };
     });
   }
@@ -66,6 +117,27 @@
       // Transactions already started still finish; close() only stops new ones.
       db.close();
     }
+  }
+
+  /**
+   * @template T
+   * @param {IdbSpec} spec
+   * @param {string} storeName
+   * @param {IDBTransactionMode} mode
+   * @param {(store: IDBObjectStore) => Promise<T>} fn
+   * @returns {Promise<T>}
+   */
+  function withStore(spec, storeName, mode, fn) {
+    return withDB(spec, async (db) => {
+      const tx = db.transaction(storeName, mode);
+      const committed = done(tx);
+      // fn's own error is the one to report; a commit failure after fn
+      // succeeded is still thrown below.
+      committed.catch(() => {});
+      const result = await fn(tx.objectStore(storeName));
+      await committed;
+      return result;
+    });
   }
 
   /**
@@ -97,5 +169,5 @@
   }
 
   // Attach to globalThis (works in window, ServiceWorkerGlobalScope, vm context).
-  globalThis.bibleIdb = { open, withDB, request, done };
+  globalThis.bibleIdb = { open, withDB, withStore, request, done };
 })();

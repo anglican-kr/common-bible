@@ -359,6 +359,13 @@ export interface IdbSpec {
 export interface BibleIdb {
   open: (spec: IdbSpec) => Promise<IDBDatabase>;
   withDB: <T>(spec: IdbSpec, fn: (db: IDBDatabase) => Promise<T>) => Promise<T>;
+  /** One transaction on one store; resolves with fn's value once the transaction has completed. */
+  withStore: <T>(
+    spec: IdbSpec,
+    storeName: string,
+    mode: IDBTransactionMode,
+    fn: (store: IDBObjectStore) => Promise<T>,
+  ) => Promise<T>;
   request: <T>(req: IDBRequest<T>) => Promise<T>;
   done: (tx: IDBTransaction) => Promise<void>;
 }

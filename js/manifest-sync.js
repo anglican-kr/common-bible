@@ -34,29 +34,40 @@ window.manifestSync = (() => {
 
   /** @typedef {{ format: number, generated_at: string, entries: Record<string, string> }} Manifest */
 
+  let _idbMissingLogged = false;
+  /**
+   * js/idb.js loads before this file (index.html). When it did not, fail with
+   * that reason: syncManifests swallows the errors, so say it once here.
+   * @returns {import("./types.js").BibleIdb}
+   */
+  function _idb() {
+    const idb = globalThis.bibleIdb;
+    if (idb) return idb;
+    const err = new Error("manifest-sync: js/idb.js did not load (globalThis.bibleIdb is missing)");
+    if (!_idbMissingLogged) { _idbMissingLogged = true; console.error(err.message); }
+    throw err;
+  }
+
   /**
    * @param {string} key
    * @returns {Promise<Manifest | null>}
    */
   async function _getSnapshot(key) {
-    const idb = globalThis.bibleIdb;
+    const idb = _idb();
     /** @type {Manifest | undefined} */
-    const snapshot = await idb.withDB(DB, (db) => idb.request(db.transaction(STORE, "readonly").objectStore(STORE).get(key)));
+    const snapshot = await idb.withStore(DB, STORE, "readonly", (store) => idb.request(store.get(key)));
     return snapshot || null;
   }
 
   /**
+   * Resolves once the snapshot is committed.
    * @param {string} key
    * @param {Manifest} manifest
    * @returns {Promise<void>}
    */
   async function _putSnapshot(key, manifest) {
-    const idb = globalThis.bibleIdb;
-    return idb.withDB(DB, (db) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(manifest, key);
-      return idb.done(tx);
-    });
+    const idb = _idb();
+    await idb.withStore(DB, STORE, "readwrite", (store) => idb.request(store.put(manifest, key)));
   }
 
   /**

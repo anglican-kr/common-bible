@@ -156,3 +156,27 @@ test("13. 긴 토큰(2KB)도 round-trip 정상", async () => {
   await store.saveRefreshToken(big);
   assert.equal(await store.loadRefreshToken(), big);
 });
+
+// ── 저장 확정과 공용 모듈 (js/idb.js, ADR-015 D3) ──────────────────────────
+
+test("14. 저장 단계에서 중단되면(디스크가 가득 참) save는 거절하고 이전 토큰이 남는다", async () => {
+  const { store, failNextCommit } = loadRefreshStore();
+  await store.saveRefreshToken("rt-old"); // the key is created and stored here
+  failNextCommit();
+  await assert.rejects(store.saveRefreshToken("rt-new"), (e) => e.name === "QuotaExceededError");
+  assert.equal(await store.loadRefreshToken(), "rt-old");
+});
+
+test("15. 처음 만든 키를 저장하다 중단되면 save는 거절하고 토큰도 저장하지 않는다", async () => {
+  const { store, failNextCommit, peek } = loadRefreshStore();
+  failNextCommit();
+  await assert.rejects(store.saveRefreshToken("rt-abc"));
+  assert.equal(peek(DB_NAME, TOKENS_STORE)?.get(TOKEN_ID), undefined, "키 없이 남은 암호문은 다음에 풀 수 없다");
+});
+
+test("16. js/idb.js를 불러오지 못했으면 load는 '토큰 없음'이 아니라 이유를 담아 거절한다", async () => {
+  const { store, consoleErrors } = loadRefreshStore({ withIdb: false });
+  await assert.rejects(store.loadRefreshToken(), /js\/idb\.js did not load/);
+  await assert.rejects(store.saveRefreshToken("rt"), /js\/idb\.js did not load/);
+  assert.equal(consoleErrors.length, 1, "콘솔에는 한 번만 남긴다");
+});

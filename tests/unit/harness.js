@@ -199,8 +199,10 @@ function fireAllPending(pending) {
 function makeFakeIndexedDB() {
   /** Map<dbName, { version, stores: Map<storeName, Map<key, value>> }> */
   const databases = new Map();
+  // Read-write transactions left to fail while committing (QuotaExceededError, changes rolled back).
+  let failCommits = 0;
 
-  function _fireAsync(req, fn) {
+  function _fireAsync(req, fn, onSettled) {
     Promise.resolve().then(() => {
       try {
         const result = fn();
@@ -209,28 +211,69 @@ function makeFakeIndexedDB() {
       } catch (err) {
         req.error = err;
         if (req.onerror) req.onerror({ target: req });
+      } finally {
+        if (onSettled) onSettled();
       }
     });
   }
 
-  function _makeStore(map) {
+  /** @param {Map} map @param {(() => () => void) | null} track a transaction's request counter */
+  function _makeStore(map, track = null) {
+    const fire = (req, fn) => _fireAsync(req, fn, track ? track() : null);
     return {
       get(key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-        _fireAsync(req, () => map.get(key));
+        fire(req, () => map.get(key));
         return req;
       },
       put(value, key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-        _fireAsync(req, () => { map.set(key, value); return key; });
+        fire(req, () => { map.set(key, value); return key; });
         return req;
       },
       delete(key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-        _fireAsync(req, () => { map.delete(key); return undefined; });
+        fire(req, () => { map.delete(key); return undefined; });
         return req;
       },
     };
+  }
+
+  // Like the real thing, a transaction completes once its requests have settled and the code that
+  // ran on their results has had its turn (a timer after the last one), so a request made from an
+  // awaited result still belongs to it.
+  function _makeTx(record, names, mode) {
+    const before = names.map((n) => [n, new Map(record.stores.get(n) || [])]);
+    let pending = 0;
+    let finished = false;
+    const tx = {
+      mode, error: null, oncomplete: null, onerror: null, onabort: null,
+      objectStore(n) {
+        if (!names.includes(n)) throw new Error(`store ${n} not in transaction scope`);
+        const map = record.stores.get(n);
+        if (!map) throw new Error(`store ${n} not found`);
+        return _makeStore(map, track);
+      },
+    };
+    const finishLater = () => setTimeout(() => {
+      if (finished || pending > 0) return;
+      finished = true;
+      if (mode === "readwrite" && failCommits > 0) {
+        failCommits--;
+        for (const [n, copy] of before) {
+          const map = record.stores.get(n);
+          map.clear();
+          for (const [k, v] of copy) map.set(k, v);
+        }
+        tx.error = new DOMException("The disk is full.", "QuotaExceededError");
+        if (tx.onabort) tx.onabort({ target: tx });
+      } else if (tx.oncomplete) {
+        tx.oncomplete({ target: tx });
+      }
+    }, 0);
+    const track = () => { pending++; return () => { pending--; finishLater(); }; };
+    finishLater();
+    return tx;
   }
 
   function _makeDb(record) {
@@ -242,16 +285,9 @@ function makeFakeIndexedDB() {
         if (!record.stores.has(name)) record.stores.set(name, new Map());
         return _makeStore(record.stores.get(name));
       },
-      transaction(storeNames, _mode) {
+      transaction(storeNames, mode = "readonly") {
         const names = Array.isArray(storeNames) ? storeNames : [storeNames];
-        return {
-          objectStore(n) {
-            if (!names.includes(n)) throw new Error(`store ${n} not in transaction scope`);
-            const map = record.stores.get(n);
-            if (!map) throw new Error(`store ${n} not found`);
-            return _makeStore(map);
-          },
-        };
+        return _makeTx(record, names, mode);
       },
       close() {},
     };
@@ -291,6 +327,8 @@ function makeFakeIndexedDB() {
       return rec ? rec.stores.get(storeName) : undefined;
     },
     _reset: () => databases.clear(),
+    /** The next read-write transaction aborts while committing, as on a full disk. */
+    _failNextCommit: () => { failCommits++; },
   };
 }
 
@@ -299,19 +337,23 @@ function makeFakeIndexedDB() {
 // Web Crypto. Real crypto means the AES-GCM round-trip and `extractable: false`
 // behavior are exercised, not just stubbed.
 
-export function loadRefreshStore() {
-  const { indexedDB, _peek, _reset } = makeFakeIndexedDB();
+export function loadRefreshStore({ withIdb = true } = {}) {
+  const { indexedDB, _peek, _reset, _failNextCommit } = makeFakeIndexedDB();
 
+  /** @type {string[]} console.error lines, kept out of the test output */
+  const consoleErrors = [];
   const ctx = {
-    console, Promise, Object, Array, Map, Set, JSON, Error,
+    console: { ...console, error: (...args) => { consoleErrors.push(args.join(" ")); } },
+    Promise, Object, Array, Map, Set, JSON, Error,
     Uint8Array, ArrayBuffer, DataView,
     TextEncoder, TextDecoder,
     crypto: globalThis.crypto,
     indexedDB,
+    setTimeout, clearTimeout, DOMException,
   };
   vm.createContext(ctx);
   ctx.window = ctx;
-  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
+  if (withIdb) vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(REFRESH_STORE_SOURCE, ctx, { filename: "refresh-store.js" });
 
   return {
@@ -319,6 +361,8 @@ export function loadRefreshStore() {
     ctx,
     peek: _peek,
     reset: _reset,
+    failNextCommit: _failNextCommit,
+    consoleErrors,
   };
 }
 
