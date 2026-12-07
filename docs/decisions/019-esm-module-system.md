@@ -88,7 +88,7 @@ ESM 모듈의 `const` 바인딩은 `window`에 저절로 등록되지 않는다.
 | `js/audio-cache.js` | `sw.js`가 `importScripts("/js/audio-cache.js")`로도 불러온다. `importScripts`는 classic script만 받으므로 `export {};`가 있으면 `SyntaxError`로 실패한다. 메인 페이지에서는 `<script defer>`로 불러와 동작이 같게 유지된다 |
 | `js/pre-fetch.js` | `<head>`에서 `<script src="...">`(defer 없음)로 바로 실행해 `data/books.json` 받기를 되도록 일찍 시작한다. `type="module"`은 저절로 지연 실행(`defer`)되어 받기 시작이 늦어지는 회귀가 생긴다 |
 
-이 두 파일에는 `export {};`를 붙이지 않고, `<script>`나 `<script defer>`를 그대로 쓴다. 그 뒤 ADR-021이 더한 `js/manifest-sync.js`도 classic(`<script defer>`)이다. 이 파일은 `sw.js`가 불러오지 않는다(`docs/architecture.md` §4).
+이 두 파일에는 `export {};`를 붙이지 않고, `<script>`나 `<script defer>`를 그대로 쓴다. 그 뒤 ADR-021이 더한 `js/manifest-sync.js`도 classic(`<script defer>`)이다. 이 파일은 `sw.js`가 불러오지 않는다(`docs/architecture.md` §4). IndexedDB 공용 모듈 `js/idb.js`(ADR-015 D3, 2026-12-07)는 `js/audio-cache.js`와 같은 까닭으로 classic이다. `sw.js`가 `audio-cache.js`보다 먼저 `importScripts`로 불러온다.
 
 ### 테스트 하네스 호환
 

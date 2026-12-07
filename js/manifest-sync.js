@@ -15,9 +15,17 @@
 // audio-1 → audio) already purge legacy entries via the activate handler.
 
 window.manifestSync = (() => {
-  const DB_NAME = "bible-manifest-sync";
-  const DB_VERSION = 1;
   const STORE = "snapshots";
+  // Opened through globalThis.bibleIdb (js/idb.js, loaded before this file), which
+  // closes each connection after the operation (ADR-015 D3, known-issues §114).
+  /** @type {import("./types.js").IdbSpec} */
+  const DB = {
+    name: "bible-manifest-sync",
+    version: 1,
+    upgrade(db) {
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+    },
+  };
 
   const BIBLE_MANIFEST_URL = "/data/bible-manifest-v2.json";
   const AUDIO_MANIFEST_URL = "/data/audio-manifest-v2.json";
@@ -26,44 +34,28 @@ window.manifestSync = (() => {
 
   /** @typedef {{ format: number, generated_at: string, entries: Record<string, string> }} Manifest */
 
-  /** @returns {Promise<IDBDatabase>} */
-  function _openDB() {
-    return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onerror = () => reject(req.error);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-      };
-      req.onsuccess = () => resolve(req.result);
-    });
-  }
-
   /**
    * @param {string} key
    * @returns {Promise<Manifest | null>}
    */
   async function _getSnapshot(key) {
-    const db = await _openDB();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, "readonly");
-      const req = tx.objectStore(STORE).get(key);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
-    });
+    const idb = globalThis.bibleIdb;
+    /** @type {Manifest | undefined} */
+    const snapshot = await idb.withDB(DB, (db) => idb.request(db.transaction(STORE, "readonly").objectStore(STORE).get(key)));
+    return snapshot || null;
   }
 
   /**
    * @param {string} key
    * @param {Manifest} manifest
+   * @returns {Promise<void>}
    */
   async function _putSnapshot(key, manifest) {
-    const db = await _openDB();
-    return new Promise((resolve, reject) => {
+    const idb = globalThis.bibleIdb;
+    return idb.withDB(DB, (db) => {
       const tx = db.transaction(STORE, "readwrite");
       tx.objectStore(STORE).put(manifest, key);
-      tx.oncomplete = () => resolve(undefined);
-      tx.onerror = () => reject(tx.error);
+      return idb.done(tx);
     });
   }
 

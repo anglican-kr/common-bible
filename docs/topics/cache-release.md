@@ -1,8 +1,8 @@
 # 서비스 워커, 캐시, 릴리스
 
-소유 코드: `js/manifest-sync.js`, `js/offline-save.js`
+소유 코드: `js/manifest-sync.js`, `js/offline-save.js`, `js/idb.js`
 
-서비스 워커(`sw.js`)의 셸 캐시, 콘텐츠 해시 매니페스트로 하는 캐시 무효화, 설정의 「오프라인 저장」, 버전과 릴리스 절차(`scripts/release.py`)를 다룬다. 배포는 `common-bible-server` 저장소가 맡는다.
+서비스 워커(`sw.js`)의 셸 캐시, 콘텐츠 해시 매니페스트로 하는 캐시 무효화, 설정의 「오프라인 저장」, 버전과 릴리스 절차(`scripts/release.py`)를 다룬다. 기기의 IndexedDB를 여는 공용 모듈(`js/idb.js`)도 여기서 다룬다. 배포는 `common-bible-server` 저장소가 맡는다.
 
 ## 지금 동작
 
@@ -12,6 +12,10 @@
   - DATA_CACHE와 AUDIO_CACHE는 콘텐츠 해시 매니페스트(`bible-manifest-v2.json`, `audio-manifest-v2.json`, 2026-12-02부터)를 견줘, 바뀐 항목만 처음 쓸 때 무효화한다.
   - 데이터 저장소의 main에 변경이 머지되면, 그 저장소의 CI가 파이프라인과 매니페스트를 자동으로 빌드해 커밋한다. release.py는 git 커밋까지 자동으로 한다(M8 해소).
   - Phase 3(데이터 변경을 앱 저장소에 자동으로 반영하는 webhook, `sync-data.yml`)까지 끝났다. 남은 것은 Phase 4, 곧 dev 배포 뒤 DevTools로 캐시 동작을 확인하는 일이다(ADR-021 상태 줄).
+- **IndexedDB는 공용 모듈 하나로 연다**(2026-12-07, ADR-015 D3, known-issues §114). 매니페스트 사본(`manifest-sync.js`), 오디오 캐시의 정리 기록(`audio-cache.js`), 동기화의 로그인 정보(`js/sync/refresh-store.js`)가 모두 `js/idb.js`(`globalThis.bibleIdb`)로 DB를 연다.
+  - 모듈마다 DB 이름, 버전, 저장소를 만드는 함수(`upgrade`)를 한 번 적는다. 버전을 올리면 그 함수가 이전 버전을 받아 저장소를 고친다.
+  - 작업마다 연결을 열고 끝나면 닫는다(`withDB`). 다른 탭이나 서비스 워커가 버전을 올리면 열린 연결을 바로 닫아, 버전 올리기가 그 탭이 닫힐 때까지 기다리지 않는다.
+  - 서비스 워커는 `importScripts`로 `js/idb.js`를 `audio-cache.js`보다 먼저 불러오고, 페이지는 `<script defer>`로 동기화 모듈들보다 먼저 불러온다. 두 파일 모두 classic 스크립트다(ADR-019 「예외」).
 - **글꼴 스타일시트(Google Fonts CSS)는 브라우저의 HTTP 캐시가 답한다**(2026-12-02, ADR-001 「Google Fonts」). 서비스 워커(`sw.js`의 fetch 처리기)가 `fonts.googleapis.com`에는 답하지 않는다. Google이 하루 동안 캐시하게 해(`max-age=86400`, 비교할 값 없음) 하루 안에 다시 열면 받지 않고, 하루가 지나면 gzip 약 116KB를 다시 받는다. 오프라인(`navigator.onLine`이 false)이면 서비스 워커가 실패시켜 화면 전체가 시스템 글꼴이다(사용자 결정 2026-12-02). 글꼴 파일(woff2)은 전처럼 `FONT_CACHE`에 캐시 우선이다.
   - 전에는 스타일시트가 셸 파일의 길로 떨어져 `cache: "reload"`로 HTTP 캐시를 건너뛰어, 앱을 열 때마다 다시 받았다. 첫 방문에도 서비스 워커가 넘겨받은 뒤 한 번 더 받았다. 잰 값은 원장 `docs/changes/2026-12-02-transfer-small-fixes.md`.
   - 스타일시트를 저장해 오프라인에 내지 않는다. 받아 둔 글꼴 조각만 Noto라 한 줄 안에서 글꼴이 섞인다(ADR-001 「검토한 대안」).
@@ -211,6 +215,8 @@ PR #856이 첫 화면을 그리는 중인 탭도 다시 불러오게 했다. 코
 - **고치는 법**: 둘째는 서비스 워커가 이미 등록되어 있는지(`navigator.serviceWorker.getRegistration()`)도 보면 가릴 수 있다. 다만 그 물음은 비동기라 처리기가 다시 불러오기 직전에 바로 쓸 수 없다. 영향이 작아 고치지 않았다.
 
 ### known-issues §114 — IndexedDB 연결을 닫지 않거나 다른 탭의 버전 올리기를 다루지 않는다 (2026-12-07)
+
+> **해소됨 (2026-12-07).** 공용 모듈 `js/idb.js`를 만들고 세 모듈을 옮겼다(「지금 동작」). 매니페스트 모듈도 작업이 끝나면 연결을 닫고, 세 모듈 모두 다른 곳에서 버전을 올리면 연결을 닫는다. 앞선 버전의 매니페스트 모듈은 연결을 닫지 않는다. 그 버전을 연 탭이 남아 있으면, 매니페스트 사본 DB(`bible-manifest-sync`)의 버전을 올리는 배포는 그 탭이 닫힐 때까지 그 DB를 열지 못한다. 다른 두 DB는 앞선 버전도 작업마다 닫으므로 잠깐만 기다린다. 아래는 그때의 기록이다.
 
 로드맵 「저장소 조사」(2026-12-07)에서 찾았다. 지금은 사용자가 겪는 일이 없고, DB 버전을 올릴 때 드러난다.
 

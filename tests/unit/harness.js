@@ -44,6 +44,9 @@ export function loadAppHelpers() {
 
 const STATE_MACHINE_PATH = path.resolve(__dirname, "../../js/sync/state-machine.js");
 const SOURCE = stripEsmMarker(fs.readFileSync(STATE_MACHINE_PATH, "utf8"));
+// js/idb.js — the IndexedDB plumbing every IndexedDB module calls through globalThis.bibleIdb (ADR-015 D3).
+// Run it in a module's vm context before the module, as the page and sw.js load it first.
+export const IDB_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/idb.js"), "utf8");
 const REFRESH_STORE_PATH = path.resolve(__dirname, "../../js/sync/refresh-store.js");
 const REFRESH_STORE_SOURCE = stripEsmMarker(fs.readFileSync(REFRESH_STORE_PATH, "utf8"));
 const TRANSPORT_PATH = path.resolve(__dirname, "../../js/sync/transport.js");
@@ -308,6 +311,7 @@ export function loadRefreshStore() {
   };
   vm.createContext(ctx);
   ctx.window = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(REFRESH_STORE_SOURCE, ctx, { filename: "refresh-store.js" });
 
   return {

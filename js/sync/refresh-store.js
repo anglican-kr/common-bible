@@ -18,30 +18,29 @@
 
 /** @typedef {import("../types.js").RefreshTokenStore} RefreshTokenStore */
 
-const _DB_NAME = "bible-drive-sync";
-const _DB_VERSION = 1;
 const _KEYS_STORE = "keys";
 const _TOKENS_STORE = "tokens";
 const _KEY_ID = "aes";
 const _TOKEN_ID = "refresh";
 
 // ── IndexedDB plumbing ────────────────────────────────────────────────────────
-// Each operation opens its own connection and closes it when done. IDB
-// connections are cheap; sharing one across async work invites version-change
-// blocking when the schema upgrades in another tab.
+// Opened through globalThis.bibleIdb (js/idb.js, ADR-015 D3). Each operation
+// opens its own connection and closes it when done, and a version change
+// requested in another tab closes it. This DB holds credentials only.
+
+/** @type {import("../types.js").IdbSpec} */
+const _DB = {
+  name: "bible-drive-sync",
+  version: 1,
+  upgrade(db) {
+    if (!db.objectStoreNames.contains(_KEYS_STORE))   db.createObjectStore(_KEYS_STORE);
+    if (!db.objectStoreNames.contains(_TOKENS_STORE)) db.createObjectStore(_TOKENS_STORE);
+  },
+};
 
 /** @returns {Promise<IDBDatabase>} */
 function _openDB() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(_DB_NAME, _DB_VERSION);
-    req.onerror = () => reject(req.error);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(_KEYS_STORE))   db.createObjectStore(_KEYS_STORE);
-      if (!db.objectStoreNames.contains(_TOKENS_STORE)) db.createObjectStore(_TOKENS_STORE);
-    };
-    req.onsuccess = () => resolve(req.result);
-  });
+  return globalThis.bibleIdb.open(_DB);
 }
 
 /**
@@ -50,10 +49,7 @@ function _openDB() {
  * @returns {Promise<T>}
  */
 function _reqAsPromise(req) {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror   = () => reject(req.error);
-  });
+  return globalThis.bibleIdb.request(req);
 }
 
 // ── Key management ────────────────────────────────────────────────────────────

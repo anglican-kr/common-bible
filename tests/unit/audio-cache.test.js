@@ -14,6 +14,7 @@ import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { IDB_SOURCE } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = fs.readFileSync(
@@ -135,6 +136,7 @@ function load({ now = 1000 } = {}) {
   };
   vm.createContext(ctx);
   ctx.globalThis = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(SOURCE, ctx, { filename: "audio-cache.js" });
   return {
     ac: ctx.bibleAudioCache,

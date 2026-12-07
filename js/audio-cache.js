@@ -3,7 +3,8 @@
 // IndexedDB-backed sidecar metadata for AUDIO_CACHE (sw.js). Used by both the
 // SW (importScripts) and the main page (<script src>). Cache API does not
 // expose access time, so we record byteSize/lastPlayedAt/addedAt here and use
-// them to drive LRU eviction. See ADR-016.
+// them to drive LRU eviction. See ADR-016. Both load js/idb.js first;
+// connections go through globalThis.bibleIdb (ADR-015 D3).
 //
 // IndexedDB layout:
 //   db    = "bible-audio-cache" (v1)
@@ -26,9 +27,15 @@
 (function () {
   /** @typedef {{ url: string, byteSize: number, addedAt: number, lastPlayedAt: number | null }} AudioCacheEntry */
 
-  const DB_NAME = "bible-audio-cache";
-  const DB_VERSION = 1;
   const STORE = "entries";
+  /** @type {import("./types.js").IdbSpec} */
+  const DB = {
+    name: "bible-audio-cache",
+    version: 1,
+    upgrade(db) {
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+    },
+  };
 
   // Mirror sw.js. Name is fixed since ADR-021 — per-file invalidation is
   // driven by audio manifest hash diffs in js/manifest-sync.js, so
@@ -37,29 +44,13 @@
   const SOFT_CAP = 300 * 1024 * 1024; // 300 MB
   const HARD_CAP = 360 * 1024 * 1024; // 360 MB
 
-  /** @returns {Promise<IDBDatabase>} */
-  function _openDB() {
-    return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onerror = () => reject(req.error);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-      };
-      req.onsuccess = () => resolve(req.result);
-    });
-  }
-
   /**
    * @template T
    * @param {IDBRequest<T>} req
    * @returns {Promise<T>}
    */
   function _reqAsPromise(req) {
-    return new Promise((resolve, reject) => {
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
+    return globalThis.bibleIdb.request(req);
   }
 
   /**
@@ -69,13 +60,7 @@
    * @returns {Promise<T>}
    */
   async function _withStore(mode, fn) {
-    const db = await _openDB();
-    try {
-      const store = db.transaction(STORE, mode).objectStore(STORE);
-      return await fn(store);
-    } finally {
-      db.close();
-    }
+    return globalThis.bibleIdb.withDB(DB, (db) => fn(db.transaction(STORE, mode).objectStore(STORE)));
   }
 
   /**

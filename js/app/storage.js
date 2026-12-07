@@ -589,11 +589,12 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   // ── Persisted-storage one-shot request ──
-  // Called on the first value moment (audio play, bookmark save). Result is
-  // best-effort: navigator.storage.persist() may show a browser prompt on
-  // Safari/Firefox; on Chrome it grants silently when the site has high
-  // engagement. Even if denied, the LRU loop in audio-cache.js still
-  // functions, just without iOS 7-day evict immunity.
+  // Called on the first value moment (audio play, bookmark save; ADR-016 F).
+  // Best-effort: Firefox shows a prompt; Safari and Chrome decide without one
+  // (home screen app, site engagement). A granted origin is spared when the
+  // device runs short of space; whether it also escapes Safari's 7-day
+  // deletion of tab-only sites is not documented by WebKit (ADR-015 「미결
+  // 사항」). Even if denied, the LRU loop in audio-cache.js still works.
   let _persistAttempted = false;
   function _maybeRequestPersist() {
     if (_persistAttempted) return;

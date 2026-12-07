@@ -342,6 +342,24 @@ export interface SyncTransport {
   deleteSyncFile: (token: string, fileId: string) => Promise<{ ok: boolean; status: number }>;
 }
 
+// ── IndexedDB plumbing (js/idb.js, ADR-015 D3) ──────────────────────────────
+// One description per DB; every module that keeps data in IndexedDB opens it
+// through globalThis.bibleIdb.
+
+export interface IdbSpec {
+  name: string;
+  version: number;
+  /** Runs in the upgrade transaction: create or migrate the stores from oldVersion (0 for a new DB). */
+  upgrade: (db: IDBDatabase, oldVersion: number) => void;
+}
+
+export interface BibleIdb {
+  open: (spec: IdbSpec) => Promise<IDBDatabase>;
+  withDB: <T>(spec: IdbSpec, fn: (db: IDBDatabase) => Promise<T>) => Promise<T>;
+  request: <T>(req: IDBRequest<T>) => Promise<T>;
+  done: (tx: IDBTransaction) => Promise<void>;
+}
+
 // ── Refresh Token Store (Phase 2h 단계 1) ────────────────────────────────────
 // AES-GCM encrypted IndexedDB persistence for OAuth refresh tokens.
 
@@ -1738,6 +1756,8 @@ export type ReadingProgressFacade = {
 };
 
 declare global {
+  // js/idb.js — set in the page and in the service worker (importScripts), hence a global, not a Window member.
+  var bibleIdb: BibleIdb;
   // HTML `FocusOptions.focusVisible`(Safari 18.4+ · Chrome 145+ · Firefox 104+) — TS 5.9 의 lib.dom 에는 아직 없다.
   interface FocusOptions {
     focusVisible?: boolean;

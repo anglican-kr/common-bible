@@ -71,6 +71,7 @@ node --test tests/unit/storage.test.js    # 개별 파일
 | `audio-cache.test.js` | 오디오 캐시 — 장별 mp3 캐싱·정리 | 14 |
 | `audio-player.test.js` | 오디오 플레이어가 mp3를 불러오지 못할 때의 안내(ADR-016 D4). 오디오 목록에 있는 장이고, 이 기기에 없고, 서버에 연결할 수 없을 때만 오프라인 안내를 고르는지, 서버에는 필요할 때만 묻는지, 장을 떠나면 기다리던 요청을 멈추는지, 기다리는 시간과 장을 떠날 때의 중단이 목록의 본문을 다 읽을 때까지 지켜지는지 본다 | 16 |
 | `refresh-store.test.js` | 백그라운드 새로고침 상태 | 13 |
+| `idb.test.js` | IndexedDB 공용 모듈(`js/idb.js`, ADR-015 D3) — 새 DB와 버전 올리기의 `upgrade`, 다른 곳의 버전 올리기에 연결 닫기, `withDB`가 실패해도 닫기, 요청과 트랜잭션의 결과 | 9 |
 | `verse-spec.test.js` | 절 스펙(ADR-038 §3) — `specCoversVerse`·`chapterMaxVerse`·`verseInstanceKey` 절 인스턴스 식별 · 절 선택의 출처(`selectionCitation` — 이사 40 · 다니 3 · 에스 4의 실제 키, 토비 11:15, ADR-010) · 데이터의 반쪽 절(이사 7 · 10, 1사무 24, 욥 31, 나훔 1, 판관 17 — 끌어 선택은 한 줄만 골라도 그 반쪽) · 이 번역에 없는 절 번호는 한 구간(마르 9) · 사람이 읽는 출처(`formatVerseRanges` — 쉼표 뒤 한 칸 · `halfVerseMark`) · 북마크 저장 표기(`verseNumberSpec`) · 저장할 줄(`selectedSpanVrefs`: 이 장의 절과 함께 고른 옮겨 실린 절과 그리스어 추가 본문은 뺀다. 이사 40, 다니 3, 에스 4) · 옛 버전 표기 옮기기(`wholeVerseSpec`) | 41 |
 | `tabbar.test.js` | 모바일 탭 바 — 활성 표시·인디케이터 | 21 |
 | `tab-history.test.js` | 탭별 히스토리 복원(ADR-031) — `tabOf` 분류(`/lectionary`·`/calendar`는 캘린더 탭) · 업데이트로 다시 불러올 때 적는 기억(`UPDATE_RESTORE` 블록, ADR-031 §6: 되살릴지를 포함한 왕복, 버리는 경우, 다른 탭의 경로와 잘못된 스크롤 값 거르기, 다른 사이트로 읽히는 주소 거르기, 50개까지이되 다시 열 주소와 보이는 화면과 탭마다의 화면은 늘 남기기) | 27 |
