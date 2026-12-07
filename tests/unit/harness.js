@@ -44,6 +44,9 @@ export function loadAppHelpers() {
 
 const STATE_MACHINE_PATH = path.resolve(__dirname, "../../js/sync/state-machine.js");
 const SOURCE = stripEsmMarker(fs.readFileSync(STATE_MACHINE_PATH, "utf8"));
+// js/idb.js — the IndexedDB plumbing every IndexedDB module calls through globalThis.bibleIdb (ADR-015 D3).
+// Run it in a module's vm context before the module, as the page and sw.js load it first.
+export const IDB_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/idb.js"), "utf8");
 const REFRESH_STORE_PATH = path.resolve(__dirname, "../../js/sync/refresh-store.js");
 const REFRESH_STORE_SOURCE = stripEsmMarker(fs.readFileSync(REFRESH_STORE_PATH, "utf8"));
 const TRANSPORT_PATH = path.resolve(__dirname, "../../js/sync/transport.js");
@@ -115,11 +118,12 @@ function makeTransportStub({
 // overwrites, clear removes.
 function makeRefreshStoreStub({ initialToken = null } = {}) {
   let token = initialToken;
-  const calls = { save: 0, load: 0, clear: 0 };
+  /** @type {{ save: number, load: number, clear: number, saveOpts: any[], clearOpts: any[] }} */
+  const calls = { save: 0, load: 0, clear: 0, saveOpts: [], clearOpts: [] };
   return {
-    saveRefreshToken: async (t) => { calls.save++; token = t; },
+    saveRefreshToken: async (t, opts) => { calls.save++; calls.saveOpts.push(opts); token = t; return true; },
     loadRefreshToken: async () => { calls.load++; return token; },
-    clearRefreshToken: async () => { calls.clear++; token = null; },
+    clearRefreshToken: async (opts) => { calls.clear++; calls.clearOpts.push(opts); token = null; },
     /** @returns {string | null} */
     _peek: () => token,
     _calls: calls,
@@ -196,9 +200,12 @@ function fireAllPending(pending) {
 function makeFakeIndexedDB() {
   /** Map<dbName, { version, stores: Map<storeName, Map<key, value>> }> */
   const databases = new Map();
+  // Read-write transactions left to fail while committing (QuotaExceededError, changes rolled back).
+  let failCommits = 0;
 
-  function _fireAsync(req, fn) {
-    Promise.resolve().then(() => {
+  /** @param {Promise<void>} [ready] the transaction has started (an earlier read-write one has finished) */
+  function _fireAsync(req, fn, onSettled, ready = Promise.resolve()) {
+    ready.then(() => {
       try {
         const result = fn();
         req.result = result;
@@ -206,28 +213,88 @@ function makeFakeIndexedDB() {
       } catch (err) {
         req.error = err;
         if (req.onerror) req.onerror({ target: req });
+      } finally {
+        if (onSettled) onSettled();
       }
     });
   }
 
-  function _makeStore(map) {
+  /**
+   * @param {Map} map
+   * @param {(() => () => void) | null} track a transaction's request counter
+   * @param {Promise<void>} [ready] when the transaction's requests may run
+   */
+  function _makeStore(map, track = null, ready = undefined) {
+    const fire = (req, fn) => _fireAsync(req, fn, track ? track() : null, ready);
     return {
       get(key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-        _fireAsync(req, () => map.get(key));
+        fire(req, () => map.get(key));
         return req;
       },
       put(value, key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-        _fireAsync(req, () => { map.set(key, value); return key; });
+        fire(req, () => { map.set(key, value); return key; });
         return req;
       },
       delete(key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-        _fireAsync(req, () => { map.delete(key); return undefined; });
+        fire(req, () => { map.delete(key); return undefined; });
         return req;
       },
     };
+  }
+
+  // Like the real thing, a transaction completes once its requests have settled and the code that
+  // ran on their results has had its turn (a timer after the last one), so a request made from an
+  // awaited result still belongs to it. Read-write transactions on one DB run one at a time in the
+  // order they were made, across connections (tabs) too: a later one's requests wait until the
+  // earlier one has finished. (Browsers serialize only overlapping scopes and also hold read-only
+  // transactions behind an earlier read-write one; one queue per DB is a stricter, valid order.)
+  function _makeTx(record, names, mode) {
+    let pending = 0;
+    let finished = false;
+    /** @type {() => void} */
+    let markFinished = () => {};
+    /** @type {Promise<void>} */
+    let ready = Promise.resolve();
+    /** @type {[string, Map][]} */
+    let before = [];
+    if (mode === "readwrite") {
+      ready = (record.rwTail || Promise.resolve()).then(() => {
+        before = names.map((n) => [n, new Map(record.stores.get(n) || [])]);
+      });
+      record.rwTail = new Promise((resolve) => { markFinished = resolve; });
+    }
+    const tx = {
+      mode, error: null, oncomplete: null, onerror: null, onabort: null,
+      objectStore(n) {
+        if (!names.includes(n)) throw new Error(`store ${n} not in transaction scope`);
+        const map = record.stores.get(n);
+        if (!map) throw new Error(`store ${n} not found`);
+        return _makeStore(map, track, ready);
+      },
+    };
+    const finishLater = () => ready.then(() => setTimeout(() => {
+      if (finished || pending > 0) return;
+      finished = true;
+      markFinished();
+      if (mode === "readwrite" && failCommits > 0) {
+        failCommits--;
+        for (const [n, copy] of before) {
+          const map = record.stores.get(n);
+          map.clear();
+          for (const [k, v] of copy) map.set(k, v);
+        }
+        tx.error = new DOMException("The disk is full.", "QuotaExceededError");
+        if (tx.onabort) tx.onabort({ target: tx });
+      } else if (tx.oncomplete) {
+        tx.oncomplete({ target: tx });
+      }
+    }, 0));
+    const track = () => { pending++; return () => { pending--; finishLater(); }; };
+    finishLater();
+    return tx;
   }
 
   function _makeDb(record) {
@@ -239,16 +306,9 @@ function makeFakeIndexedDB() {
         if (!record.stores.has(name)) record.stores.set(name, new Map());
         return _makeStore(record.stores.get(name));
       },
-      transaction(storeNames, _mode) {
+      transaction(storeNames, mode = "readonly") {
         const names = Array.isArray(storeNames) ? storeNames : [storeNames];
-        return {
-          objectStore(n) {
-            if (!names.includes(n)) throw new Error(`store ${n} not in transaction scope`);
-            const map = record.stores.get(n);
-            if (!map) throw new Error(`store ${n} not found`);
-            return _makeStore(map);
-          },
-        };
+        return _makeTx(record, names, mode);
       },
       close() {},
     };
@@ -288,6 +348,8 @@ function makeFakeIndexedDB() {
       return rec ? rec.stores.get(storeName) : undefined;
     },
     _reset: () => databases.clear(),
+    /** The next read-write transaction aborts while committing, as on a full disk. */
+    _failNextCommit: () => { failCommits++; },
   };
 }
 
@@ -296,25 +358,42 @@ function makeFakeIndexedDB() {
 // Web Crypto. Real crypto means the AES-GCM round-trip and `extractable: false`
 // behavior are exercised, not just stubbed.
 
-export function loadRefreshStore() {
-  const { indexedDB, _peek, _reset } = makeFakeIndexedDB();
+/**
+ * @param {{ withIdb?: boolean, shareWith?: any, crypto?: Crypto }} [opts]
+ *   shareWith: another loadRefreshStore() result — a second tab of the same origin, on the same IndexedDB and
+ *   localStorage. crypto: stands in for Web Crypto (to slow one tab's calls down).
+ */
+export function loadRefreshStore({ withIdb = true, shareWith = null, crypto = globalThis.crypto } = {}) {
+  const fake = shareWith ? shareWith.fake : makeFakeIndexedDB();
+  const { indexedDB, _peek, _reset, _failNextCommit } = fake;
+  const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage();
 
+  /** @type {string[]} console.error lines, kept out of the test output */
+  const consoleErrors = [];
   const ctx = {
-    console, Promise, Object, Array, Map, Set, JSON, Error,
+    console: { ...console, error: (...args) => { consoleErrors.push(args.join(" ")); } },
+    Promise, Object, Array, Map, Set, JSON, Error,
     Uint8Array, ArrayBuffer, DataView,
     TextEncoder, TextDecoder,
-    crypto: globalThis.crypto,
+    crypto,
     indexedDB,
+    localStorage,
+    setTimeout, clearTimeout, DOMException,
   };
   vm.createContext(ctx);
   ctx.window = ctx;
+  if (withIdb) vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(REFRESH_STORE_SOURCE, ctx, { filename: "refresh-store.js" });
 
   return {
     store: ctx.refreshStore,
     ctx,
+    fake,
+    localStorage,
     peek: _peek,
     reset: _reset,
+    failNextCommit: _failNextCommit,
+    consoleErrors,
   };
 }
 

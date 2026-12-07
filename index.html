@@ -407,6 +407,9 @@
 
   <!-- Google tag (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-2Q4SRGVNQN"></script>
+  <!-- IndexedDB plumbing (ADR-015 D3): refresh-store, audio-cache and manifest-sync open their DBs through it, so it
+       runs first. Classic like audio-cache.js, because sw.js loads it with importScripts() too. -->
+  <script defer src="/js/idb.js"></script>
   <!-- Drive sync modules (load order matters: debug-log → refresh-store → transport → state-machine → facade) -->
   <script type="module" src="/js/sync/debug-log.js"></script>
   <script type="module" src="/js/sync/refresh-store.js"></script>

@@ -14,6 +14,7 @@ import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { IDB_SOURCE } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = fs.readFileSync(
@@ -29,8 +30,9 @@ const SOURCE = fs.readFileSync(
 function makeFakeIDB() {
   /** @type {Map<string, {version: number, stores: Map<string, Map<unknown, unknown>>}>} */
   const databases = new Map();
+  let failCommits = 0;
 
-  function fire(req, fn) {
+  function fire(req, fn, onSettled = null) {
     queueMicrotask(() => {
       try {
         req.result = fn();
@@ -39,29 +41,31 @@ function makeFakeIDB() {
         req.error = err;
         if (req.onerror) req.onerror({ target: req });
       }
+      if (onSettled) onSettled();
     });
   }
 
-  function makeStore(map) {
+  function makeStore(map, track = null) {
+    const fire_ = (req, fn) => fire(req, fn, track ? track() : null);
     return {
       get(key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-        fire(req, () => map.get(key));
+        fire_(req, () => map.get(key));
         return req;
       },
       put(value, key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-        fire(req, () => { map.set(key, value); return key; });
+        fire_(req, () => { map.set(key, value); return key; });
         return req;
       },
       delete(key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-        fire(req, () => { map.delete(key); return undefined; });
+        fire_(req, () => { map.delete(key); return undefined; });
         return req;
       },
       getAll() {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-        fire(req, () => [...map.values()]);
+        fire_(req, () => [...map.values()]);
         return req;
       },
     };
@@ -76,16 +80,41 @@ function makeFakeIDB() {
         if (!record.stores.has(name)) record.stores.set(name, new Map());
         return makeStore(record.stores.get(name));
       },
-      transaction(storeNames, _mode) {
+      transaction(storeNames, mode = "readonly") {
         const names = Array.isArray(storeNames) ? storeNames : [storeNames];
-        return {
+        // As in a browser, the transaction completes once no request is left; a readwrite one can still abort
+        // while committing (failNextCommit: the disk is full), and its writes are then undone.
+        const before = names.map((n) => [n, new Map(record.stores.get(n) || [])]);
+        let pending = 0;
+        let finished = false;
+        const tx = {
+          mode, error: null, oncomplete: null, onerror: null, onabort: null,
           objectStore(n) {
             if (!names.includes(n)) throw new Error(`store ${n} not in scope`);
             const map = record.stores.get(n);
             if (!map) throw new Error(`store ${n} not found`);
-            return makeStore(map);
+            return makeStore(map, track);
           },
         };
+        const finishLater = () => setTimeout(() => {
+          if (finished || pending > 0) return;
+          finished = true;
+          if (mode === "readwrite" && failCommits > 0) {
+            failCommits--;
+            for (const [n, copy] of before) {
+              const map = record.stores.get(n);
+              map.clear();
+              for (const [k, v] of copy) map.set(k, v);
+            }
+            tx.error = new DOMException("The disk is full.", "QuotaExceededError");
+            if (tx.onabort) tx.onabort({ target: tx });
+          } else if (tx.oncomplete) {
+            tx.oncomplete({ target: tx });
+          }
+        }, 0);
+        const track = () => { pending++; return () => { pending--; finishLater(); }; };
+        finishLater();
+        return tx;
       },
       close() {},
     };
@@ -117,17 +146,18 @@ function makeFakeIDB() {
       },
     },
     peek: (db, store) => databases.get(db)?.stores.get(store),
+    failNextCommit: () => { failCommits++; },
   };
 }
 
 // ── Loader ───────────────────────────────────────────────────────────────────
 
 function load({ now = 1000 } = {}) {
-  const { indexedDB, peek } = makeFakeIDB();
+  const { indexedDB, peek, failNextCommit } = makeFakeIDB();
   let _now = now;
   const ctx = {
     Promise, Object, Array, Map, Set, JSON, Error, Math, Number,
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, DOMException,
     indexedDB,
     Date: class extends Date {
       static now() { return _now; }
@@ -135,10 +165,12 @@ function load({ now = 1000 } = {}) {
   };
   vm.createContext(ctx);
   ctx.globalThis = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(SOURCE, ctx, { filename: "audio-cache.js" });
   return {
     ac: ctx.bibleAudioCache,
     peek,
+    failNextCommit,
     setNow: (t) => { _now = t; },
   };
 }
@@ -328,4 +360,12 @@ test("end-to-end: hard-cap eviction scenario (SW path)", async () => {
     const idx = Number(u.match(/c-(\d+)/)[1]);
     assert.ok(idx % 3 !== 0, `played entry ${u} should not be evicted`);
   }
+});
+
+test("recordEntry rejects when its transaction aborts while committing, and nothing is recorded", async () => {
+  const { ac, peek, failNextCommit } = load({ now: 1000 });
+  failNextCommit();
+  await assert.rejects(ac.recordEntry("/audio/gen-1.mp3", 4_000_000), (e) => e.name === "QuotaExceededError");
+  assert.equal(peek("bible-audio-cache", "entries")?.size ?? 0, 0);
+  assert.deepEqual(await ac._listAll(), []);
 });

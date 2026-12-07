@@ -12,6 +12,7 @@ import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { IDB_SOURCE } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = fs.readFileSync(
@@ -23,6 +24,8 @@ const SOURCE = fs.readFileSync(
 
 function makeFakeIDB() {
   const databases = new Map();
+  // Connections opened and not yet closed (known-issues §114: the module once left every one open).
+  let openConnections = 0;
 
   function fire(req, fn) {
     queueMicrotask(() => {
@@ -85,7 +88,10 @@ function makeFakeIDB() {
             return makeStore(m);
           },
           transaction: (names) => makeTransaction(db, names),
+          onversionchange: null,
+          close: () => { openConnections--; },
         };
+        openConnections++;
         req.result = handle;
         if (needsUpgrade) {
           db.version = version;
@@ -96,6 +102,7 @@ function makeFakeIDB() {
       return req;
     },
     _databases: databases,
+    get _openConnections() { return openConnections; },
   };
 }
 
@@ -148,6 +155,8 @@ function load({ fetchStub, fakeIDB = makeFakeIDB(), fakeCaches = makeFakeCaches(
     fetch: fetchStub || (async () => { throw new Error("fetch not stubbed"); }),
     location: { origin: "https://example.test" },
     queueMicrotask,
+    setTimeout,
+    clearTimeout,
     Promise,
     URL,
     Object,
@@ -155,8 +164,9 @@ function load({ fetchStub, fakeIDB = makeFakeIDB(), fakeCaches = makeFakeCaches(
     console,
   };
   vm.createContext(ctx);
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(SOURCE, ctx);
-  return { ms: win.manifestSync, fakeCaches, fakeIDB };
+  return { ms: win.manifestSync, fakeCaches, fakeIDB, ctx };
 }
 
 // ── _staleKeys: pure-function diff contract ──────────────────────────────────
@@ -249,6 +259,24 @@ test("syncManifests: first boot leaves cache entries alone (no prev snapshot)", 
 
   assert.equal(fakeCaches._store.get("data").size, 1, "data entry kept");
   assert.equal(fakeCaches._store.get("audio").size, 1, "audio entry kept");
+});
+
+test("syncManifests: closes every connection it opens (known-issues §114)", async () => {
+  const bible = manifest({ "bible/gen-1.json": "sha256:a" });
+  const audio = manifest({ "audio/1chr-1.mp3": "sha256:x" });
+  const fetchStub = async (url) => {
+    const u = typeof url === "string" ? url : url.url;
+    return { ok: true, json: async () => (u.includes("audio") ? audio : bible) };
+  };
+  const { ms, fakeIDB } = load({ fetchStub });
+
+  await ms.syncManifests(); // first boot: reads both snapshots (none yet) and writes both
+  await ms.syncManifests(); // second boot: reads this app's snapshots
+
+  // The module swallows IndexedDB errors, so a pass that never reached IndexedDB would also leave nothing open.
+  const snapshots = fakeIDB._databases.get("bible-manifest-sync")?.stores.get("snapshots");
+  assert.deepEqual([...(snapshots?.keys() ?? [])].sort(), ["audio-v2", "bible-v2"], "both passes went through IndexedDB");
+  assert.equal(fakeIDB._openConnections, 0);
 });
 
 test("syncManifests: second boot with changed hash evicts that entry only", async () => {
@@ -451,6 +479,35 @@ test("syncManifests: switching from 64-digit to 16-digit manifests evicts nothin
   const remaining = Array.from(fakeCaches._store.get("data").keys()).map((u) => u.replace("https://example.test/data/", ""));
   assert.deepEqual(remaining.sort(), ["bible/gen-1.json", "lectionary/sanctoral.json"]);
   assert.equal(fakeCaches._store.get("audio").size, audioKeys.length);
+});
+
+test("syncManifests: a snapshot that cannot be read is kept, so the next pass still evicts what changed", async () => {
+  let current = manifest({ "bible/gen-1.json": "sha256:a", "bible/gen-2.json": "sha256:b" });
+  const fetchStub = async (url) => {
+    const u = typeof url === "string" ? url : url.url;
+    return { ok: true, json: async () => (u.includes("audio") ? manifest({}) : current) };
+  };
+  const { ms, fakeCaches, fakeIDB, ctx } = load({ fetchStub });
+  const dataCache = await fakeCaches.open("data");
+  for (const k of ["bible/gen-1.json", "bible/gen-2.json"]) await dataCache.put({ url: `https://example.test/data/${k}` });
+  await ms.syncManifests();
+
+  // gen-2 changes while the reads fail (an open that gave up waiting); writes would still go through.
+  current = manifest({ "bible/gen-1.json": "sha256:a", "bible/gen-2.json": "sha256:c" });
+  const idb = ctx.bibleIdb;
+  ctx.bibleIdb = {
+    ...idb,
+    withStore: (spec, store, mode, fn) => (mode === "readonly"
+      ? Promise.reject(new DOMException("bible-manifest-sync v1: no answer", "TimeoutError"))
+      : idb.withStore(spec, store, mode, fn)),
+  };
+  await ms.syncManifests();
+  assert.equal((await readSnapshot(fakeIDB, "bible-v2")).entries["bible/gen-2.json"], "sha256:b", "the old snapshot stays");
+
+  ctx.bibleIdb = idb;
+  await ms.syncManifests();
+  const remaining = Array.from(fakeCaches._store.get("data").keys()).map((u) => u.replace("https://example.test/data/", ""));
+  assert.deepEqual(remaining, ["bible/gen-1.json"]);
 });
 
 test("syncManifests: fetches only the 16-digit manifests (the 64-digit pair is for older apps)", async () => {

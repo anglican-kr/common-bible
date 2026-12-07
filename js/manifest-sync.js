@@ -15,9 +15,17 @@
 // audio-1 → audio) already purge legacy entries via the activate handler.
 
 window.manifestSync = (() => {
-  const DB_NAME = "bible-manifest-sync";
-  const DB_VERSION = 1;
   const STORE = "snapshots";
+  // Opened through globalThis.bibleIdb (js/idb.js, loaded before this file), which
+  // closes each connection after the operation (ADR-015 D3, known-issues §114).
+  /** @type {import("./types.js").IdbSpec} */
+  const DB = {
+    name: "bible-manifest-sync",
+    version: 1,
+    upgrade(db) {
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+    },
+  };
 
   const BIBLE_MANIFEST_URL = "/data/bible-manifest-v2.json";
   const AUDIO_MANIFEST_URL = "/data/audio-manifest-v2.json";
@@ -26,17 +34,18 @@ window.manifestSync = (() => {
 
   /** @typedef {{ format: number, generated_at: string, entries: Record<string, string> }} Manifest */
 
-  /** @returns {Promise<IDBDatabase>} */
-  function _openDB() {
-    return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onerror = () => reject(req.error);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-      };
-      req.onsuccess = () => resolve(req.result);
-    });
+  let _idbMissingLogged = false;
+  /**
+   * js/idb.js loads before this file (index.html). When it did not, fail with
+   * that reason: syncManifests swallows the errors, so say it once here.
+   * @returns {import("./types.js").BibleIdb}
+   */
+  function _idb() {
+    const idb = globalThis.bibleIdb;
+    if (idb) return idb;
+    const err = new Error("manifest-sync: js/idb.js did not load (globalThis.bibleIdb is missing)");
+    if (!_idbMissingLogged) { _idbMissingLogged = true; console.error(err.message); }
+    throw err;
   }
 
   /**
@@ -44,27 +53,21 @@ window.manifestSync = (() => {
    * @returns {Promise<Manifest | null>}
    */
   async function _getSnapshot(key) {
-    const db = await _openDB();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, "readonly");
-      const req = tx.objectStore(STORE).get(key);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
-    });
+    const idb = _idb();
+    /** @type {Manifest | undefined} */
+    const snapshot = await idb.withStore(DB, STORE, "readonly", (store) => idb.request(store.get(key)));
+    return snapshot || null;
   }
 
   /**
+   * Resolves once the snapshot is committed.
    * @param {string} key
    * @param {Manifest} manifest
+   * @returns {Promise<void>}
    */
   async function _putSnapshot(key, manifest) {
-    const db = await _openDB();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(manifest, key);
-      tx.oncomplete = () => resolve(undefined);
-      tx.onerror = () => reject(tx.error);
-    });
+    const idb = _idb();
+    await idb.withStore(DB, STORE, "readwrite", (store) => idb.request(store.put(manifest, key)));
   }
 
   /**
@@ -211,14 +214,17 @@ window.manifestSync = (() => {
 
   /**
    * The previous manifest for `kind`: this app's snapshot, else the older app's.
+   * Rejects when the snapshot DB cannot be read (an open that gave up waiting,
+   * js/idb.js missing): "no snapshot" would let the caller store the current
+   * manifest unchecked, and the files that changed would never be evicted.
    * @param {"bible" | "audio"} kind
    * @returns {Promise<Manifest | null>}
    */
   async function _previous(kind) {
     const { key, legacy } = SNAPSHOT_KEYS[kind];
-    const own = await _getSnapshot(key).catch(() => null);
+    const own = await _getSnapshot(key);
     if (own) return own;
-    return _getSnapshot(legacy).catch(() => null);
+    return _getSnapshot(legacy);
   }
 
   /** Run one sync pass. Safe to call repeatedly; cheap when no diff. */
@@ -228,15 +234,20 @@ window.manifestSync = (() => {
       _fetchManifest(AUDIO_MANIFEST_URL),
     ]);
 
+    // A snapshot that cannot be read is skipped, not treated as absent: the
+    // stored one stays for the next pass to compare against.
     if (bibleCurrent) {
-      const prev = await _previous("bible");
-      const stale = _staleKeys(bibleCurrent, prev);
-      await _invalidateCache(DATA_CACHE, stale);
-      await _putSnapshot(SNAPSHOT_KEYS.bible.key, bibleCurrent).catch(() => {});
+      const prev = await _previous("bible").catch(() => undefined);
+      if (prev !== undefined) {
+        const stale = _staleKeys(bibleCurrent, prev);
+        await _invalidateCache(DATA_CACHE, stale);
+        await _putSnapshot(SNAPSHOT_KEYS.bible.key, bibleCurrent).catch(() => {});
+      }
     }
 
     if (audioCurrent) {
-      const prev = await _previous("audio");
+      const prev = await _previous("audio").catch(() => undefined);
+      if (prev === undefined) return;
       const stale = _staleKeys(audioCurrent, prev);
       await _invalidateCache(AUDIO_CACHE, stale);
       await _pruneAudioSidecar(stale);

@@ -27,10 +27,12 @@ const IS_DEV =
   self.location.hostname === "localhost" ||
   self.location.hostname === "127.0.0.1";
 
-// LRU metadata sidecar for AUDIO_CACHE. Loaded best-effort: if the import
+// LRU metadata sidecar for AUDIO_CACHE, after the IndexedDB plumbing it opens
+// its DB with (js/idb.js, ADR-015 D3). Loaded best-effort: if an import
 // fails (e.g. file missing in older deploy), audio caching still works,
 // just without LRU bookkeeping.
 try {
+  importScripts("/js/idb.js");
   importScripts("/js/audio-cache.js");
 } catch (_) { /* fall through; bibleAudioCache stays undefined */ }
 
@@ -86,6 +88,7 @@ const SHELL_FILES = [
   "/js/app/bookmark-read.js",
   "/js/app/tabbar.js",
   "/js/drive-sync.js",
+  "/js/idb.js",
   "/js/audio-cache.js",
   "/js/manifest-sync.js",
   "/js/offline-save.js",
