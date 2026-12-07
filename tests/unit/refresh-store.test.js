@@ -459,7 +459,9 @@ test("37. 돌려준 토큰은 원문이 아니라 요약값(SHA-256)으로만 �
   const keys = JSON.parse(kept);
   assert.equal(keys.length, 1);
   assert.match(keys[0], /^[0-9a-f]{64}$/);
-  assert.ok(!kept.includes("rt-secret"), "원문이 기억에 없다");
+  assert.ok(!kept.includes("rt-secret"), "원문이 기억의 키에 없다");
+  const values = vm.runInContext("JSON.stringify([..._handedOut.values()])", ctx);
+  assert.ok(!values.includes("rt-secret"), "원문이 기억의 값에도 없다");
 });
 
 test("38. 요약값으로 기억해도 연결 해제는 기다리기 전에 표시를 쓴다", async () => {

@@ -198,9 +198,10 @@ async function _getOrCreateKey() {
  * @returns {Promise<boolean>}
  */
 async function saveRefreshToken(plain, { replacing } = {}) {
-  // Read before anything else (before the first await): a clear that comes
-  // while this save runs voids the token this save writes. A rotation goes back
-  // to when the token it replaces was read.
+  // Read the current mark before the first await: a clear that comes while this
+  // save runs voids the token this save writes. A rotation goes back to when the
+  // token it replaces was read (a recorded mark, so looking it up after the
+  // digest's await changes nothing).
   const current = _generation();
   const from = replacing === undefined ? undefined : _handedOut.get(await _handle(replacing));
   const gen = from ? from.gen : current;
