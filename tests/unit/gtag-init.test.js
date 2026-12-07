@@ -45,7 +45,9 @@ test("gtag-init: 태그의 쿠키는 이 호스트에만, HTTPS로만 둔다(coo
   assert.equal(params.cookie_domain, "none");
   const flags = String(params.cookie_flags).split(";").map((f) => f.trim().toLowerCase());
   assert.ok(flags.includes("secure"), `cookie_flags: ${params.cookie_flags}`);
-  assert.ok(flags.includes("samesite=strict"), `cookie_flags: ${params.cookie_flags}`);
+  // Not Strict: WebKit may hide Strict cookies from scripts on a page opened from another site, and the tag would then
+  // count a returning visitor as new.
+  assert.ok(flags.includes("samesite=lax"), `cookie_flags: ${params.cookie_flags}`);
 });
 
 test("gtag-init: index.html이 불러오는 태그와 config의 측정 ID가 같다", () => {

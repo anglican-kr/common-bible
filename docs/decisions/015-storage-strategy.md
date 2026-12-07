@@ -63,7 +63,7 @@ Phase 2를 진행하며 그 전제가 두 번 깨졌다.
 - OAuth는 **PKCE 리디렉션과 토큰 응답 본문**으로 끝나며, 서드파티 쿠키에 기대지 않는다(Phase 2h 단계 4 결정).
 - 자체 백엔드가 없어 세션 쿠키도 필요 없다.
 - 그래서 `document.cookie`를 쓰면 ADR-015 위반으로 본다.
-- 구글 태그(gtag.js)는 방문자를 구분하려고 자기 쿠키(`_ga`, `_ga_<측정 ID>`)를 만든다. `js/gtag-init.js`의 설정으로 브라우저가 이 쿠키를 이 호스트에만, HTTPS로만 보내게 한다(`cookie_domain: "none"`, `cookie_flags: "SameSite=Strict;Secure"`, 2026-12-07). 기본값은 쿠키를 상위 도메인 `anglican.kr`에 저장해, 그 아래 다른 사이트로 가는 요청과 `http://` 요청에도 보낸다.
+- 구글 태그(gtag.js)는 방문자를 구분하려고 자기 쿠키(`_ga`, `_ga_<측정 ID>`)를 만든다. `js/gtag-init.js`의 설정으로 브라우저가 이 쿠키를 이 호스트에만, HTTPS로만 보내게 한다(`cookie_domain: "none"`, `cookie_flags: "SameSite=Lax;Secure"`, 2026-12-07). 기본값은 쿠키를 상위 도메인 `anglican.kr`에 저장해, 그 아래 다른 사이트로 가는 요청과 `http://` 요청에도 보낸다.
 
 ### IndexedDB를 자격 증명 전용으로 두기 (D3, 2026-12-07까지)
 
