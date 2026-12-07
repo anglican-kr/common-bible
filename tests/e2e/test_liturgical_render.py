@@ -166,7 +166,7 @@ def test_송가_장_화면의_제목과_앞뒤_이동은_송가_이름이다(mob
     _open(page, "cant/6")
     btn = page.locator(".title-picker-btn")
     assert btn.inner_text().strip() == "이사야 셋째 송가"
-    assert btn.get_attribute("aria-label") == "송가 선택"
+    assert btn.get_attribute("aria-label") == "이사야 셋째 송가, 송가 선택"
     assert page.title().startswith("이사야 셋째 송가")
     nav = page.locator("nav.chapter-nav")
     assert nav.get_attribute("aria-label") == "송가 이동"

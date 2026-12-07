@@ -257,9 +257,11 @@ function setTitleWithChapterPicker(book, currentCh) {
   document.title = `${fullText} — 공동번역성서`;
   announce(fullText);
 
+  // 단추의 이름은 보이는 제목으로 시작한다(「집회서 머리말, 장 선택」). 음성 제어가 보이는 글로 누를 수 있다(WCAG 2.5.3,
+  // 달력 제목 단추와 같다). 신약의 줄인 이름은 휴대폰에서만 보여 이름에는 성서 목록의 책 링크처럼 정식 이름을 쓴다
   const btn = el(
     "button",
-    { className: "title-picker-btn", "aria-label": `${unit} 선택`, "aria-expanded": "false" }
+    { className: "title-picker-btn", "aria-label": `${fullText}, ${unit} 선택`, "aria-expanded": "false" }
   );
   // 글자를 감싸 둔다. 휴대폰에서 두 단계를 줄여도 들어가지 않는 제목은 이 글자만 말줄임표로 자르고 꺾쇠(::after)는 남긴다
   // (measureTitleCompactness, architecture.md §4.5).

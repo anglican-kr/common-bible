@@ -720,7 +720,7 @@ def test_chapter_picker_opens_and_navigates(browser):
         page.goto(f"{BASE}/gen/1")
         page.wait_for_selector("article.chapter-text .verse")
 
-        page.locator(".title-picker-btn[aria-label='장 선택']").click()
+        page.get_by_role("button", name="창세기 1장, 장 선택", exact=True).click()
         page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
 
         page.locator(".chapter-popover .popover-item[href='/gen/5']").click()
@@ -829,6 +829,8 @@ def test_prologue_title_opens_the_chapter_picker(browser):
         prologue_size = page.evaluate(body_size, "article.prologue-text")
         btn = page.locator("#page-title .title-picker-btn")
         assert btn.inner_text().strip() == "집회서 머리말"
+        # 보이는 제목이 단추의 이름 안에 있어 음성 제어가 「집회서 머리말」로 누를 수 있다(WCAG 2.5.3)
+        assert page.get_by_role("button", name="집회서 머리말").count() == 1
         assert page.locator("#page-title .title-bookmark-btn").count() == 0
         btn.click()
         page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
