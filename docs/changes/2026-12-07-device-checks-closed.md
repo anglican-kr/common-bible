@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: docs/device-checks-closed
+pr: 860
 title: "docs: 남은 실제 기기 확인을 정리하기"
 ---
 
