@@ -166,7 +166,7 @@ function load({ fetchStub, fakeIDB = makeFakeIDB(), fakeCaches = makeFakeCaches(
   vm.createContext(ctx);
   vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(SOURCE, ctx);
-  return { ms: win.manifestSync, fakeCaches, fakeIDB };
+  return { ms: win.manifestSync, fakeCaches, fakeIDB, ctx };
 }
 
 // ── _staleKeys: pure-function diff contract ──────────────────────────────────
@@ -479,6 +479,35 @@ test("syncManifests: switching from 64-digit to 16-digit manifests evicts nothin
   const remaining = Array.from(fakeCaches._store.get("data").keys()).map((u) => u.replace("https://example.test/data/", ""));
   assert.deepEqual(remaining.sort(), ["bible/gen-1.json", "lectionary/sanctoral.json"]);
   assert.equal(fakeCaches._store.get("audio").size, audioKeys.length);
+});
+
+test("syncManifests: a snapshot that cannot be read is kept, so the next pass still evicts what changed", async () => {
+  let current = manifest({ "bible/gen-1.json": "sha256:a", "bible/gen-2.json": "sha256:b" });
+  const fetchStub = async (url) => {
+    const u = typeof url === "string" ? url : url.url;
+    return { ok: true, json: async () => (u.includes("audio") ? manifest({}) : current) };
+  };
+  const { ms, fakeCaches, fakeIDB, ctx } = load({ fetchStub });
+  const dataCache = await fakeCaches.open("data");
+  for (const k of ["bible/gen-1.json", "bible/gen-2.json"]) await dataCache.put({ url: `https://example.test/data/${k}` });
+  await ms.syncManifests();
+
+  // gen-2 changes while the reads fail (an open that gave up waiting); writes would still go through.
+  current = manifest({ "bible/gen-1.json": "sha256:a", "bible/gen-2.json": "sha256:c" });
+  const idb = ctx.bibleIdb;
+  ctx.bibleIdb = {
+    ...idb,
+    withStore: (spec, store, mode, fn) => (mode === "readonly"
+      ? Promise.reject(new DOMException("bible-manifest-sync v1: no answer", "TimeoutError"))
+      : idb.withStore(spec, store, mode, fn)),
+  };
+  await ms.syncManifests();
+  assert.equal((await readSnapshot(fakeIDB, "bible-v2")).entries["bible/gen-2.json"], "sha256:b", "the old snapshot stays");
+
+  ctx.bibleIdb = idb;
+  await ms.syncManifests();
+  const remaining = Array.from(fakeCaches._store.get("data").keys()).map((u) => u.replace("https://example.test/data/", ""));
+  assert.deepEqual(remaining, ["bible/gen-1.json"]);
 });
 
 test("syncManifests: fetches only the 16-digit manifests (the 64-digit pair is for older apps)", async () => {

@@ -258,8 +258,9 @@ function withTransactions(handles) {
     for (const db of dbs) {
       db.transaction = (/** @type {string} */ storeName, /** @type {string} */ mode) => {
         const tx = {
-          storeName, mode, error: null, oncomplete: null, onerror: null, onabort: null,
+          storeName, mode, error: null, oncomplete: null, onerror: null, onabort: null, aborted: 0,
           objectStore: (/** @type {string} */ n) => ({ name: n }),
+          abort() { this.aborted++; },
         };
         txs.push(tx);
         return tx;
@@ -305,6 +306,7 @@ test("withStore: fn이 실패하면 트랜잭션의 중단이 아니라 fn의 �
     (e) => e === err,
   );
   await settle();
+  assert.equal(txs[0].aborted, 1, "fn이 실패하기 전에 한 쓰기는 확정하지 않는다");
   txs[0].onabort();
   await rejected;
   assert.equal(handles[0].closed, 1);
@@ -361,4 +363,12 @@ test("done: 트랜잭션이 끝나면 해결하고, 오류나 중단이면 거�
   const p4 = idb.done(aborted);
   aborted.onabort();
   await assert.rejects(p4, (e) => /** @type {any} */ (e)?.name === "AbortError");
+
+  // A request error its own handler cancelled (preventDefault) does not abort the transaction: it still commits.
+  /** @type {any} */
+  const handled = { error: null };
+  const p5 = idb.done(handled);
+  handled.onerror({ target: { error: new Error("ConstraintError") }, defaultPrevented: true });
+  handled.oncomplete();
+  assert.equal(await p5, undefined);
 });

@@ -180,3 +180,135 @@ test("16. js/idb.js를 불러오지 못했으면 load는 '토큰 없음'이 아�
   await assert.rejects(store.saveRefreshToken("rt"), /js\/idb\.js did not load/);
   assert.equal(consoleErrors.length, 1, "콘솔에는 한 번만 남긴다");
 });
+
+test("17. DB 열기가 기다리다 포기하면(TimeoutError) load는 '토큰 없음'이 아니라 그 오류로 거절한다", async () => {
+  const { store, ctx } = loadRefreshStore();
+  await store.saveRefreshToken("rt-abc");
+  ctx.bibleIdb = { ...ctx.bibleIdb, open: () => Promise.reject(new DOMException("bible-drive-sync v1: no answer", "TimeoutError")) };
+  await assert.rejects(store.loadRefreshToken(), (e) => e.name === "TimeoutError");
+});
+
+test("18. 키를 읽으려고 다시 연 DB가 기다리다 포기해도 load는 '토큰 없음'이 아니라 그 오류로 거절한다", async () => {
+  const { store, ctx } = loadRefreshStore();
+  await store.saveRefreshToken("rt-abc");
+  const idb = ctx.bibleIdb;
+  let opens = 0;
+  // The first open (the token record) is answered; the second (the key) gives up waiting.
+  ctx.bibleIdb = {
+    ...idb,
+    open: (spec) => (++opens === 1 ? idb.open(spec) : Promise.reject(new DOMException("bible-drive-sync v1: no answer", "TimeoutError"))),
+  };
+  await assert.rejects(store.loadRefreshToken(), (e) => e.name === "TimeoutError");
+});
+
+// ── 지움 표시 (연결 해제가 DB 상태와 상관없이 지켜진다) ────────────────────────
+
+const GENERATION_KEY = "bible-drive-token-generation";
+const timeout = () => Promise.reject(new DOMException("bible-drive-sync v1: no answer", "TimeoutError"));
+
+/** Makes the DB unreachable (an open that gives up), and returns a function that makes it reachable again. */
+function blockDb(/** @type {any} */ ctx) {
+  const idb = ctx.bibleIdb;
+  ctx.bibleIdb = { ...idb, open: timeout };
+  return () => { ctx.bibleIdb = idb; };
+}
+
+test("19. clear는 기다리기 전에 새 지움 표시를 쓰고 토큰을 지운다", async () => {
+  const { store, localStorage, peek } = loadRefreshStore();
+  await store.saveRefreshToken("rt-abc");
+  const cleared = store.clearRefreshToken();   // signOut does not wait
+  const first = localStorage.getItem(GENERATION_KEY);
+  assert.notEqual(first, null, "기다리지 않는 호출자에게도 이미 토큰을 쓸 수 없다");
+  await cleared;
+  assert.equal(peek(DB_NAME, TOKENS_STORE)?.get(TOKEN_ID), undefined);
+  await store.clearRefreshToken();
+  assert.notEqual(localStorage.getItem(GENERATION_KEY), first, "해제할 때마다 새 값");
+});
+
+test("20. DB를 열지 못해 지우지 못해도 어느 탭도 남은 토큰을 쓰지 않고, 읽을 때 지운다", async () => {
+  const tabA = loadRefreshStore();
+  const tabB = loadRefreshStore({ shareWith: tabA });
+  await tabA.store.saveRefreshToken("rt-signed-out");
+  const unblock = blockDb(tabA.ctx);
+  await tabA.store.clearRefreshToken();
+  assert.ok(tabA.peek(DB_NAME, TOKENS_STORE)?.get(TOKEN_ID), "지우기는 실행되지 못했다");
+  unblock();
+
+  assert.equal(await tabB.store.loadRefreshToken(), null, "다른 탭도 남은 토큰을 쓰지 않는다");
+  assert.equal(tabA.peek(DB_NAME, TOKENS_STORE)?.get(TOKEN_ID), undefined, "읽을 때 지운다");
+});
+
+test("21. 지움 표시가 생기기 전에 저장한 토큰(gen 없음)은 해제한 적이 없으면 그대로 쓴다", async () => {
+  const { store, peek } = loadRefreshStore();
+  await store.saveRefreshToken("rt-from-older-app");
+  const record = peek(DB_NAME, TOKENS_STORE).get(TOKEN_ID);
+  delete record.gen;   // as the app before the mark stored it
+  assert.equal(await store.loadRefreshToken(), "rt-from-older-app", "이 배포로 로그인이 풀리지 않는다");
+});
+
+test("22. 지움 표시가 생기기 전에 저장한 토큰도 해제하면 지우지 못했어도 쓰지 않는다", async () => {
+  const { store, ctx, peek } = loadRefreshStore();
+  await store.saveRefreshToken("rt-from-older-app");
+  delete peek(DB_NAME, TOKENS_STORE).get(TOKEN_ID).gen;
+  const unblock = blockDb(ctx);
+  await store.clearRefreshToken();
+  unblock();
+  assert.equal(await store.loadRefreshToken(), null);
+});
+
+test("23. 다시 연결해 새 토큰을 저장하면 그 토큰을 쓴다", async () => {
+  const { store, ctx } = loadRefreshStore();
+  await store.saveRefreshToken("rt-old");
+  const unblock = blockDb(ctx);
+  await store.clearRefreshToken();
+  unblock();
+  await store.saveRefreshToken("rt-new");
+  assert.equal(await store.loadRefreshToken(), "rt-new");
+});
+
+test("24. 새 토큰 저장이 확정되지 않으면 해제한 이전 토큰이 되살아나지 않는다", async () => {
+  const { store, ctx, failNextCommit } = loadRefreshStore();
+  await store.saveRefreshToken("rt-old");
+  const unblock = blockDb(ctx);
+  await store.clearRefreshToken();
+  unblock();
+  failNextCommit();
+  await assert.rejects(store.saveRefreshToken("rt-new"));
+  assert.equal(await store.loadRefreshToken(), null, "남은 것은 연결을 해제한 이전 토큰이다");
+});
+
+test("25. 저장하는 사이에 연결을 해제하면 해제의 지우기 뒤에 쓴 토큰도 쓰지 않는다", async () => {
+  const { store, peek } = loadRefreshStore();
+  await store.saveRefreshToken("rt-old");
+  const saving = store.saveRefreshToken("rt-rotated");   // a rotation save, started before the sign-out
+  await store.clearRefreshToken();                       // its delete commits before the save writes
+  await saving;
+  assert.ok(peek(DB_NAME, TOKENS_STORE)?.get(TOKEN_ID), "저장이 지우기 뒤에 토큰을 썼다");
+  assert.equal(await store.loadRefreshToken(), null);
+});
+
+// ── 키 생성 경쟁 ─────────────────────────────────────────────────────────────
+
+/** Web Crypto with one tab's generateKey or encrypt held back by `ms`. */
+function slowCrypto(/** @type {{ generateKey?: number, encrypt?: number }} */ ms) {
+  const real = globalThis.crypto;
+  const wait = (/** @type {number | undefined} */ d) => new Promise((r) => setTimeout(r, d ?? 0));
+  return /** @type {any} */ ({
+    getRandomValues: (/** @type {any} */ a) => real.getRandomValues(a),
+    subtle: {
+      generateKey: async (/** @type {any[]} */ ...a) => { await wait(ms.generateKey); return real.subtle.generateKey(...a); },
+      encrypt: async (/** @type {any[]} */ ...a) => { await wait(ms.encrypt); return real.subtle.encrypt(...a); },
+      decrypt: (/** @type {any[]} */ ...a) => real.subtle.decrypt(...a),
+      exportKey: (/** @type {any[]} */ ...a) => real.subtle.exportKey(...a),
+    },
+  });
+}
+
+test("26. 두 탭이 처음 저장을 동시에 해도 키는 하나이고 마지막 토큰을 풀 수 있다", async () => {
+  // Both tabs find no key and make one. A stores its key first and its token last; B makes its key later.
+  const tabA = loadRefreshStore({ crypto: slowCrypto({ encrypt: 40 }) });
+  const tabB = loadRefreshStore({ shareWith: tabA, crypto: slowCrypto({ generateKey: 15 }) });
+  await Promise.all([tabA.store.saveRefreshToken("rt-a"), tabB.store.saveRefreshToken("rt-b")]);
+  assert.equal(tabA.peek(DB_NAME, KEYS_STORE)?.size, 1);
+  assert.equal(await tabB.store.loadRefreshToken(), "rt-a", "B가 A의 키를 덮어썼다면 A의 토큰을 풀지 못한다");
+});

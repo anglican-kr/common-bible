@@ -190,7 +190,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/pre-fetch.js`     | 첫 페인트 직전에 `data/books.json`을 비동기로 미리 가져온다. app.js가 실행되기 전에 서비스 워커가 바뀌면 적어 둔다(ADR-067 §4)                      | ~60     |
 | `js/gtag-init.js`     | Google Analytics 초기화                                                                                                           | ~15     |
 | `js/app.js`           | 앱 부트스트랩, 접근성을 위한 `keydown` 이벤트 처리, 오디오 캐시 LRU 소프트캡, 서비스 워커 등록, 업데이트 확인(한 시간에 한 번까지. `checkForUpdates`), 자동 업데이트(화면이 가려지고 하던 일이 없을 때 새 서비스 워커로 바꾸기. `updateBlocked`, [ADR-067](decisions/067-auto-update.md)), 업데이트 토스트(자동 업데이트를 껐을 때), 탭에 돌아올 때 Drive `pollSync` 호출, `clearAllCaches` | ~510    |
-| `js/idb.js`           | IndexedDB를 여는 공용 모듈. 작업마다 열고 닫으며, 다른 탭이 버전을 올리면 연결을 닫는다 ([ADR-015](decisions/015-storage-strategy.md) D3) | ~90     |
+| `js/idb.js`           | IndexedDB를 여는 공용 모듈. 작업마다 열고 닫으며, 다른 탭이 버전을 올리면 연결을 닫는다 ([ADR-015](decisions/015-storage-strategy.md) D3) | ~180    |
 | `js/audio-cache.js`   | 오디오 LRU 기록을 담는 IndexedDB ([ADR-016](decisions/016-audio-cache-lru.md))                                                        | ~190    |
 | `js/manifest-sync.js` | 부팅할 때 콘텐츠 해시 매니페스트를 이전 것과 비교해 `DATA_CACHE`와 `AUDIO_CACHE`를 항목 단위로 무효화 ([ADR-021](decisions/021-pwa-versioning-content-hash.md)) | ~200    |
 | `js/offline-save.js` | 설정의 「오프라인 저장」. 크기 목록(`bible-sizes.json`)대로 성서 본문, 검색 자료, 교회력 자료를 `DATA_CACHE`에 받고, 이어 받기와 공간 확인, 끄기를 맡는다 ([ADR-045](decisions/045-offline-save.md)) | ~300    |
@@ -342,7 +342,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 - **캐시와 304**: fileId, ETag, 마지막으로 맞춘 문서의 지문을 캐시해 두고(`bible-drive-cache-*`) 목록 요청을 건너뛴다. 조건부 GET(`If-None-Match`)이 304를 돌려주면 내려받지 않고, 로컬 문서의 지문이 다르면 올리기만 한다. 구글이 앱에 ETag를 주지 않아 운영에서는 304가 오지 않는다(2026-10-30 확인, known-issues §42).
 - **실패 처리**: 응답에 따라 다르게 처리한다. 401은 조용한 갱신으로 처리한다(갱신 토큰이 없으면 NEEDS_CONSENT, 새 토큰도 거절되면 상한에서 ERROR). 412는 다시 병합한다(세 번까지, 그 뒤에는 스낵바와 IDLE). 운영에서는 ETag가 없어 412가 오지 않는다(위 「캐시와 304」). 코드 오류(`no_token`, 예외)는 ERROR다. 그 밖의 실패(`http_<status>`. 네트워크 0, 403, 429, 5xx 등)는 1, 2, 4, 8, 16초로 백오프하고, 그래도 실패하면 네트워크 실패만 OFFLINE으로, HTTP 실패는 IDLE로 둔다(다음 요청이 다시 시도한다). 기기가 오프라인이면 곧바로 OFFLINE이다. 전송 함수는 실패를 「없음」과 다른 값(상태 코드)으로 돌려주고, 본문을 읽지 못한 2xx도 실패로 본다([coding-pitfalls.md](coding-pitfalls.md) §28).
 - **카운터 상한**: `MAX_REAUTH=3`(반복되는 401), `MAX_CONFLICTS=3`(412 ETag), `MAX_NET_RETRIES=5`(1, 2, 4, 8, 16초로 점점 늘리는 대기), `MAX_REDIRECT_ATTEMPTS=3`(끝없는 리디렉션 방지).
-- **연결 해제**: 「파일 유지」는 토큰을 폐기하고(Google `/revoke`), IndexedDB의 갱신 토큰과 계정 키를 지우고, 켬 표지를 "0"으로 쓴 뒤 `_stopSync`를 호출한다. 「파일도 삭제」는 페이지가 닫혀도 남으면 안 되는 것을 먼저 지운다. IndexedDB의 갱신 토큰(한 번 갱신할 몫은 메모리에만 둔다), 켬 표지, 계정 키가 그것이다. 그다음 토큰을 상태 머신에서 곧바로 지워 동기화를 멈추고, 진행 중인 사이클이 이미 보낸 요청을 10초까지 기다린 뒤 appDataFolder의 `sync.json`을 모두 지운다(목록, 캐시된 식별자, 이 페이지가 만든 식별자를 대상으로 하며, 404는 이미 없는 것으로 보고, 401이면 한 번 갱신하고, 기다림 시간을 넘겼으면 한 번 더 기다렸다가 다시 시도한다). 끝나면 토큰을 폐기한다. 결과는 `true`, `false`, `null`이고, 삭제를 확인하지 못하면 스낵바와 설정의 안내를 남긴다(`bible-drive-delete-pending`. 다시 연결할 때까지 남는다).
+- **연결 해제**: 「파일 유지」는 토큰을 폐기하고(Google `/revoke`), IndexedDB의 갱신 토큰과 계정 키를 지우고(갱신 토큰은 지움 표시를 먼저 써서, 지우지 못해도 다시 쓰지 않는다. [topics/sync.md](topics/sync.md) 「지금 동작」), 켬 표지를 "0"으로 쓴 뒤 `_stopSync`를 호출한다. 「파일도 삭제」는 페이지가 닫혀도 남으면 안 되는 것을 먼저 지운다. IndexedDB의 갱신 토큰(한 번 갱신할 몫은 메모리에만 둔다), 켬 표지, 계정 키가 그것이다. 그다음 토큰을 상태 머신에서 곧바로 지워 동기화를 멈추고, 진행 중인 사이클이 이미 보낸 요청을 10초까지 기다린 뒤 appDataFolder의 `sync.json`을 모두 지운다(목록, 캐시된 식별자, 이 페이지가 만든 식별자를 대상으로 하며, 404는 이미 없는 것으로 보고, 401이면 한 번 갱신하고, 기다림 시간을 넘겼으면 한 번 더 기다렸다가 다시 시도한다). 끝나면 토큰을 폐기한다. 결과는 `true`, `false`, `null`이고, 삭제를 확인하지 못하면 스낵바와 설정의 안내를 남긴다(`bible-drive-delete-pending`. 다시 연결할 때까지 남는다).
 - **병합 정책**: 항목마다 마지막 수정 시각(`_u`, 밀리초)과 삭제 표시(툼스톤)를 함께 저장한다. 항목 단위로 나중에 수정한 쪽을 남기고, 파일 전체를 단위로 하지 않는다. 그래서 서로 다른 기기에서 다른 북마크를 추가해도 둘 다 보존된다.
 
 진입과 복귀 시나리오는 [README §Google Drive 동기화](../README.md#google-drive-동기화-북마크-설정-읽기-위치)의 표를 본다.
@@ -412,6 +412,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-drive-base-ids` | 기준 목록. 마지막으로 내려받아 병합한 드라이브 파일에 살아 있던 북마크 식별자를 이 기기가 처음 본 날별로 묶어 파일 식별자와 함께 두고, 아직 병합 판단에는 쓰지 않는다(ADR-011 Phase 2c) | (메타) |
 | `localStorage` | `bible-drive-redirect-attempts` | 끝없는 리디렉션을 막는 카운터(상한 3) | (메타) |
 | `localStorage` | `bible-drive-delete-pending` | 끝나지 않은 「파일도 삭제」. 설정에 남는 안내이며 다시 연결하면 지운다 | 로컬 전용 |
+| `localStorage` | `bible-drive-token-generation` | 지움 표시. 갱신 토큰을 지울 때마다 새 임의 값(16자리 16진수)을 쓴다. IndexedDB의 갱신 토큰은 저장할 때 본 값과 함께 두고, 지금 값과 같을 때만 쓴다. 지우지 않는다 | 로컬 전용 |
 | `localStorage` | `bible-audio-pos` | 오디오 재생 위치 | 로컬 전용 |
 | `localStorage` | `bible-audio-heard` | 장마다 오디오의 녹음 길이와 재생한 구간(`{ "gen-4": { d, r } }`, 50장까지). 끝까지 들은 장을 읽은 장으로 세는 데 쓰고, 재생이 끝나면 그 장을 지운다([ADR-069](decisions/069-reading-progress.md) §1) | 로컬 전용 |
 | `localStorage` | `bible-reading-folder-expanded` | 북마크 목록의 「읽던 위치」 폴더를 펼쳐 두었는지. 펼치면 `1`이고 접으면 키를 지운다(처음에는 접혀 있다, [ADR-069](decisions/069-reading-progress.md) §5) | 로컬 전용 |

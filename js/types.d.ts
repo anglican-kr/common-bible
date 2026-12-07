@@ -359,7 +359,7 @@ export interface IdbSpec {
 export interface BibleIdb {
   open: (spec: IdbSpec) => Promise<IDBDatabase>;
   withDB: <T>(spec: IdbSpec, fn: (db: IDBDatabase) => Promise<T>) => Promise<T>;
-  /** One transaction on one store; resolves with fn's value once the transaction has completed. */
+  /** One transaction on one store; resolves with fn's value once the transaction has completed, aborts it (if still running) when fn rejects. */
   withStore: <T>(
     spec: IdbSpec,
     storeName: string,

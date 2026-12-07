@@ -35,7 +35,9 @@
 //   withDB(spec, fn)    — open, run fn(db), close even when fn throws
 //   withStore(spec, store, mode, fn)
 //                       — one transaction on one store: fn(objectStore), then wait
-//                         for the transaction to complete; resolves with fn's value
+//                         for the transaction to complete; resolves with fn's value.
+//                         When fn rejects, the transaction is aborted if it is still
+//                         running (fn that awaited non-IndexedDB work may find it committed).
 //   request(req)        — an IDBRequest as a promise
 //   done(tx)            — resolves when the transaction commits, rejects on error or abort
 
@@ -134,7 +136,15 @@
       // fn's own error is the one to report; a commit failure after fn
       // succeeded is still thrown below.
       committed.catch(() => {});
-      const result = await fn(tx.objectStore(storeName));
+      let result;
+      try {
+        result = await fn(tx.objectStore(storeName));
+      } catch (err) {
+        // Do not commit the writes fn made before it failed. Throws when the
+        // transaction has already finished (a failed request aborted it).
+        try { tx.abort(); } catch { /* already finished */ }
+        throw err;
+      }
       await committed;
       return result;
     });
@@ -162,8 +172,13 @@
       tx.oncomplete = () => resolve();
       // A failed request's error event reaches the transaction before the
       // transaction records the error (tx.error is still null then), so take it
-      // from the request. tx.abort() aborts with no error at all.
-      tx.onerror = (event) => reject(/** @type {IDBRequest | null} */ (event.target)?.error ?? tx.error ?? aborted());
+      // from the request. tx.abort() aborts with no error at all. A request
+      // error its own handler cancelled (preventDefault) does not abort the
+      // transaction, so it does not fail it either.
+      tx.onerror = (event) => {
+        if (event.defaultPrevented) return;
+        reject(/** @type {IDBRequest | null} */ (event.target)?.error ?? tx.error ?? aborted());
+      };
       tx.onabort = () => reject(tx.error ?? aborted());
     });
   }

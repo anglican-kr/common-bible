@@ -202,8 +202,9 @@ function makeFakeIndexedDB() {
   // Read-write transactions left to fail while committing (QuotaExceededError, changes rolled back).
   let failCommits = 0;
 
-  function _fireAsync(req, fn, onSettled) {
-    Promise.resolve().then(() => {
+  /** @param {Promise<void>} [ready] the transaction has started (an earlier read-write one has finished) */
+  function _fireAsync(req, fn, onSettled, ready = Promise.resolve()) {
+    ready.then(() => {
       try {
         const result = fn();
         req.result = result;
@@ -217,9 +218,13 @@ function makeFakeIndexedDB() {
     });
   }
 
-  /** @param {Map} map @param {(() => () => void) | null} track a transaction's request counter */
-  function _makeStore(map, track = null) {
-    const fire = (req, fn) => _fireAsync(req, fn, track ? track() : null);
+  /**
+   * @param {Map} map
+   * @param {(() => () => void) | null} track a transaction's request counter
+   * @param {Promise<void>} [ready] when the transaction's requests may run
+   */
+  function _makeStore(map, track = null, ready = undefined) {
+    const fire = (req, fn) => _fireAsync(req, fn, track ? track() : null, ready);
     return {
       get(key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
@@ -241,23 +246,38 @@ function makeFakeIndexedDB() {
 
   // Like the real thing, a transaction completes once its requests have settled and the code that
   // ran on their results has had its turn (a timer after the last one), so a request made from an
-  // awaited result still belongs to it.
+  // awaited result still belongs to it. Read-write transactions on one DB run one at a time in the
+  // order they were made, across connections (tabs) too: a later one's requests wait until the
+  // earlier one has finished. (Browsers serialize only overlapping scopes and also hold read-only
+  // transactions behind an earlier read-write one; one queue per DB is a stricter, valid order.)
   function _makeTx(record, names, mode) {
-    const before = names.map((n) => [n, new Map(record.stores.get(n) || [])]);
     let pending = 0;
     let finished = false;
+    /** @type {() => void} */
+    let markFinished = () => {};
+    /** @type {Promise<void>} */
+    let ready = Promise.resolve();
+    /** @type {[string, Map][]} */
+    let before = [];
+    if (mode === "readwrite") {
+      ready = (record.rwTail || Promise.resolve()).then(() => {
+        before = names.map((n) => [n, new Map(record.stores.get(n) || [])]);
+      });
+      record.rwTail = new Promise((resolve) => { markFinished = resolve; });
+    }
     const tx = {
       mode, error: null, oncomplete: null, onerror: null, onabort: null,
       objectStore(n) {
         if (!names.includes(n)) throw new Error(`store ${n} not in transaction scope`);
         const map = record.stores.get(n);
         if (!map) throw new Error(`store ${n} not found`);
-        return _makeStore(map, track);
+        return _makeStore(map, track, ready);
       },
     };
-    const finishLater = () => setTimeout(() => {
+    const finishLater = () => ready.then(() => setTimeout(() => {
       if (finished || pending > 0) return;
       finished = true;
+      markFinished();
       if (mode === "readwrite" && failCommits > 0) {
         failCommits--;
         for (const [n, copy] of before) {
@@ -270,7 +290,7 @@ function makeFakeIndexedDB() {
       } else if (tx.oncomplete) {
         tx.oncomplete({ target: tx });
       }
-    }, 0);
+    }, 0));
     const track = () => { pending++; return () => { pending--; finishLater(); }; };
     finishLater();
     return tx;
@@ -337,8 +357,15 @@ function makeFakeIndexedDB() {
 // Web Crypto. Real crypto means the AES-GCM round-trip and `extractable: false`
 // behavior are exercised, not just stubbed.
 
-export function loadRefreshStore({ withIdb = true } = {}) {
-  const { indexedDB, _peek, _reset, _failNextCommit } = makeFakeIndexedDB();
+/**
+ * @param {{ withIdb?: boolean, shareWith?: any, crypto?: Crypto }} [opts]
+ *   shareWith: another loadRefreshStore() result — a second tab of the same origin, on the same IndexedDB and
+ *   localStorage. crypto: stands in for Web Crypto (to slow one tab's calls down).
+ */
+export function loadRefreshStore({ withIdb = true, shareWith = null, crypto = globalThis.crypto } = {}) {
+  const fake = shareWith ? shareWith.fake : makeFakeIndexedDB();
+  const { indexedDB, _peek, _reset, _failNextCommit } = fake;
+  const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage();
 
   /** @type {string[]} console.error lines, kept out of the test output */
   const consoleErrors = [];
@@ -347,8 +374,9 @@ export function loadRefreshStore({ withIdb = true } = {}) {
     Promise, Object, Array, Map, Set, JSON, Error,
     Uint8Array, ArrayBuffer, DataView,
     TextEncoder, TextDecoder,
-    crypto: globalThis.crypto,
+    crypto,
     indexedDB,
+    localStorage,
     setTimeout, clearTimeout, DOMException,
   };
   vm.createContext(ctx);
@@ -359,6 +387,8 @@ export function loadRefreshStore({ withIdb = true } = {}) {
   return {
     store: ctx.refreshStore,
     ctx,
+    fake,
+    localStorage,
     peek: _peek,
     reset: _reset,
     failNextCommit: _failNextCommit,

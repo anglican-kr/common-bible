@@ -214,14 +214,17 @@ window.manifestSync = (() => {
 
   /**
    * The previous manifest for `kind`: this app's snapshot, else the older app's.
+   * Rejects when the snapshot DB cannot be read (an open that gave up waiting,
+   * js/idb.js missing): "no snapshot" would let the caller store the current
+   * manifest unchecked, and the files that changed would never be evicted.
    * @param {"bible" | "audio"} kind
    * @returns {Promise<Manifest | null>}
    */
   async function _previous(kind) {
     const { key, legacy } = SNAPSHOT_KEYS[kind];
-    const own = await _getSnapshot(key).catch(() => null);
+    const own = await _getSnapshot(key);
     if (own) return own;
-    return _getSnapshot(legacy).catch(() => null);
+    return _getSnapshot(legacy);
   }
 
   /** Run one sync pass. Safe to call repeatedly; cheap when no diff. */
@@ -231,15 +234,20 @@ window.manifestSync = (() => {
       _fetchManifest(AUDIO_MANIFEST_URL),
     ]);
 
+    // A snapshot that cannot be read is skipped, not treated as absent: the
+    // stored one stays for the next pass to compare against.
     if (bibleCurrent) {
-      const prev = await _previous("bible");
-      const stale = _staleKeys(bibleCurrent, prev);
-      await _invalidateCache(DATA_CACHE, stale);
-      await _putSnapshot(SNAPSHOT_KEYS.bible.key, bibleCurrent).catch(() => {});
+      const prev = await _previous("bible").catch(() => undefined);
+      if (prev !== undefined) {
+        const stale = _staleKeys(bibleCurrent, prev);
+        await _invalidateCache(DATA_CACHE, stale);
+        await _putSnapshot(SNAPSHOT_KEYS.bible.key, bibleCurrent).catch(() => {});
+      }
     }
 
     if (audioCurrent) {
-      const prev = await _previous("audio");
+      const prev = await _previous("audio").catch(() => undefined);
+      if (prev === undefined) return;
       const stale = _staleKeys(audioCurrent, prev);
       await _invalidateCache(AUDIO_CACHE, stale);
       await _pruneAudioSidecar(stale);

@@ -14,7 +14,17 @@
 // IndexedDB layout:
 //   db   = "bible-drive-sync" (v1)
 //   keys store: { id="aes" → CryptoKey (non-extractable AES-GCM 256) }
-//   tokens store: { id="refresh" → { iv: Uint8Array(12), ciphertext: ArrayBuffer } }
+//   tokens store: { id="refresh" → { iv: Uint8Array(12), ciphertext: ArrayBuffer, gen: string | null } }
+//
+// Clear mark (localStorage "bible-drive-token-generation"): every clearRefreshToken
+// writes a new random value before it reaches IndexedDB. A token is saved with
+// the value it saw when its save began (gen), and loadRefreshToken uses it only
+// while that is still the current value. So a sign-out holds even when its
+// delete could not run (the DB did not open in time, the page closed first) and
+// when a save that began before it writes after its delete: the next connect
+// needs consent. localStorage because it is written at once, seen by every tab,
+// and does not depend on the DB opening. Tokens saved before the mark existed
+// have no gen and stay usable until the first clear.
 
 /** @typedef {import("../types.js").RefreshTokenStore} RefreshTokenStore */
 
@@ -80,6 +90,25 @@ function _commit(db, storeName, write) {
   return _idb().done(tx);
 }
 
+// ── Clear mark ────────────────────────────────────────────────────────────────
+
+const _GENERATION_KEY = "bible-drive-token-generation";
+
+/** @returns {string | null} the current mark; null before the first clear */
+function _generation() {
+  try { return localStorage.getItem(_GENERATION_KEY); } catch { return null; }
+}
+
+/** Voids every token saved so far: a new random mark, unique per call. */
+function _newGeneration() {
+  const value = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    localStorage.setItem(_GENERATION_KEY, value);
+  } catch {
+    // Storage refused it: the delete is all there is, as before the mark.
+  }
+}
+
 // ── Key management ────────────────────────────────────────────────────────────
 
 /** @returns {Promise<CryptoKey>} */
@@ -95,12 +124,25 @@ async function _getOrCreateKey() {
     // First call ever: generate a fresh AES-GCM key. extractable: false is the
     // load-bearing flag — once stored, neither our code nor an attacker can
     // call subtle.exportKey on it.
-    const key = await crypto.subtle.generateKey(
+    const fresh = await crypto.subtle.generateKey(
       { name: "AES-GCM", length: 256 },
       false,
       ["encrypt", "decrypt"],
     );
-    await _commit(db, _KEYS_STORE, (store) => store.put(key, _KEY_ID));
+    // Look again and write in one read-write transaction. Read-write
+    // transactions on a store run one at a time, across tabs too, so when two
+    // first calls race (two tabs finishing sign-in at once) the later one finds
+    // the earlier one's key and uses it: overwriting it would leave the token
+    // encrypted with it unreadable.
+    let key = fresh;
+    await _commit(db, _KEYS_STORE, (store) => {
+      const req = store.get(_KEY_ID);
+      // Issued from the success event, so the put is part of this transaction.
+      req.onsuccess = () => {
+        if (req.result) key = req.result;
+        else store.put(fresh, _KEY_ID);
+      };
+    });
     return key;
   } finally {
     db.close();
@@ -114,6 +156,9 @@ async function _getOrCreateKey() {
  * @returns {Promise<void>}
  */
 async function saveRefreshToken(plain) {
+  // Read before anything else: a clear that comes while this save runs voids
+  // the token this save writes.
+  const gen = _generation();
   const key = await _getOrCreateKey();
   // AES-GCM requires a unique IV per (key, plaintext) pair. 12 bytes is the
   // standard length and keeps overhead minimal.
@@ -125,7 +170,7 @@ async function saveRefreshToken(plain) {
   );
   const db = await _openDB();
   try {
-    await _commit(db, _TOKENS_STORE, (store) => store.put({ iv, ciphertext }, _TOKEN_ID));
+    await _commit(db, _TOKENS_STORE, (store) => store.put({ iv, ciphertext, gen }, _TOKEN_ID));
   } finally {
     db.close();
   }
@@ -138,25 +183,35 @@ async function loadRefreshToken() {
   try {
     db = await _openDB();
   } catch (err) {
-    // js/idb.js did not load: a broken page, not "no token". Reject so the
-    // caller records why (state-machine REFRESH_LOAD_FAIL in the sync log).
+    // js/idb.js did not load (a broken page), or the open gave up waiting
+    // (TimeoutError, js/idb.js): not "no token". Reject so the caller records
+    // why (state-machine REFRESH_LOAD_FAIL in the sync log).
     if (!globalThis.bibleIdb) throw err;
+    if (/** @type {{ name?: unknown } | null} */ (err)?.name === "TimeoutError") throw err;
     // Safari private mode, quota exhausted, etc. Caller treats as "no token"
     // and falls through to NEEDS_CONSENT.
     return null;
   }
 
   try {
-    /** @type {{ iv: Uint8Array; ciphertext: ArrayBuffer } | undefined} */
+    /** @type {{ iv: Uint8Array; ciphertext: ArrayBuffer; gen?: string | null } | undefined} */
     const record = await _reqAsPromise(
       db.transaction(_TOKENS_STORE, "readonly").objectStore(_TOKENS_STORE).get(_TOKEN_ID),
     );
     if (!record) return null;
+    if ((record.gen ?? null) !== _generation()) {
+      // Saved before the last clear: a delete that did not run, or a save that
+      // wrote after it. Never hand it out; drop it (best-effort).
+      try { await _commit(db, _TOKENS_STORE, (store) => store.delete(_TOKEN_ID)); } catch { /* still void */ }
+      return null;
+    }
 
     let key;
     try {
       key = await _getOrCreateKey();
-    } catch {
+    } catch (err) {
+      // Same rule as the open above: an open that gave up waiting is not "no token".
+      if (/** @type {{ name?: unknown } | null} */ (err)?.name === "TimeoutError") throw err;
       return null;
     }
 
@@ -189,8 +244,13 @@ async function loadRefreshToken() {
   }
 }
 
-/** @returns {Promise<void>} */
+/**
+ * The new mark is written before the first await, so a caller that does not
+ * wait (signOut) has already voided the token. The delete is best-effort.
+ * @returns {Promise<void>}
+ */
 async function clearRefreshToken() {
+  _newGeneration();
   /** @type {IDBDatabase} */
   let db;
   try {
@@ -201,8 +261,7 @@ async function clearRefreshToken() {
   try {
     await _commit(db, _TOKENS_STORE, (store) => store.delete(_TOKEN_ID));
   } catch {
-    // Best-effort, as before; db.transaction() itself throws on a connection a
-    // version change has closed.
+    // db.transaction() itself throws on a connection a version change has closed.
   } finally {
     db.close();
   }
