@@ -1184,6 +1184,43 @@ def test_page_reloading_for_a_switch_starts_nothing_more(browser, moment):
         ctx.close()
 
 
+# 앱이 태그에 넘긴 방문 기록의 주소를 sessionStorage의 '__sent'에 모은다. 페이지를 다시 불러와도 남는다.
+RECORD_PAGE_VIEWS_ACROSS_RELOADS = """(() => {
+    const queue = window.dataLayer = window.dataLayer || [];
+    const push = queue.push.bind(queue);
+    queue.push = (...items) => {
+        for (const a of items) {
+            if (a && a[0] === 'event' && a[1] === 'page_view') {
+                const sent = JSON.parse(sessionStorage.getItem('__sent') || '[]');
+                sent.push(a[2].page_location);
+                sessionStorage.setItem('__sent', JSON.stringify(sent));
+            }
+        }
+        return push(...items);
+    };
+})();"""
+
+
+def test_update_reload_right_after_a_screen_is_drawn_still_sends_its_page_view(browser):
+    """화면을 그린 뒤 방문을 보내려고 브라우저가 한가해지기를 기다리는 사이에 새 버전으로 바뀌어 다시 불러와도, 그 화면의 방문은 1건이다.
+    다시 불러온 페이지는 그 화면의 방문을 이미 보낸 것으로 보므로, 다시 불러오기 직전에 기다리던 방문을 바로 보낸다(known-issues §76)."""
+    ctx = _page_view_context(browser)
+    ctx.add_init_script(SLOW_IDLE)
+    ctx.add_init_script(RECORD_PAGE_VIEWS_ACROSS_RELOADS)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_selector("article.chapter-text .verse")
+        assert page.evaluate("() => sessionStorage.getItem('__sent')") is None     # 아직 기다리는 중(1초)
+        with page.expect_navigation():
+            page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.wait_for_timeout(2_000)     # 다시 불러온 페이지가 보낼 것이 있으면 보낼 때(1초)
+        assert json.loads(page.evaluate("() => sessionStorage.getItem('__sent')")) == [f"{BASE}/john/3"]
+    finally:
+        ctx.close()
+
+
 def test_plain_reload_still_sends_a_page_view(browser):
     """손으로 한 새로 고침은 전처럼 방문 1건이다. 업데이트가 적은 기억이 없다."""
     ctx = _page_view_context(browser)

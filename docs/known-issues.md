@@ -756,3 +756,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 ## 112. 작은 화면 캘린더 목록에서 Tab으로 내려간 줄의 아래쪽이 탭 바에 가린다 (2026-12-05)
 
 - §112 → [topics/liturgical.md](topics/liturgical.md)
+
+---
+
+## 113. 서비스 워커가 바뀔 때 다시 불러오기를 놓치거나 처음 방문으로 적는 남은 경우 (2026-12-07)
+
+- §113 → [topics/cache-release.md](topics/cache-release.md)

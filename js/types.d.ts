@@ -1843,6 +1843,9 @@ declare global {
     // Monotonic route counter (ADR-031 _routeSeq). Async view renderers read it
     // before awaiting and bail if it changed (ADR-033). Set by views.js.
     routeSeq?: () => number;
+    // Hands the visits still waiting for an idle callback to the tag (routing.js). app.js calls it right before an
+    // update reloads the page (ADR-067 §4).
+    flushPageViews?: () => void;
     // Phase 7b: Audio Player state lives in views.js; app.js's
     // Accessibility keydown handler reads currentAudio via this getter
     // for the spacebar play/pause toggle. Optional because views

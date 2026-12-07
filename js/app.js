@@ -335,6 +335,9 @@ function reloadOnControllerChange() {
     // 적게 한 뒤(calendar.js `savePosition`) 그 주소를 기억에 적는다. 알림의 단추로 바꿀 때와 돌아와 스크롤한 뒤 바뀔 때도 그 줄로 열린다.
     window.dispatchEvent(new Event("route:before-redraw"));
     window.tabHistory?.saveForUpdate(!controlled);
+    // A screen drawn just now has its visit waiting for an idle callback that the reload can cut off, and the reloaded
+    // page counts that screen as already sent (`saveForUpdate`).
+    window.flushPageViews?.();
     window.location.reload();
   };
   container.addEventListener("controllerchange", reload);

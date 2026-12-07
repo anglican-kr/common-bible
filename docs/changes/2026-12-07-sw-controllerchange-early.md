@@ -36,12 +36,14 @@ title: "fix: 첫 화면을 받는 중인 탭도 업데이트 때 다시 불러�
 
 ## 갱신한 문서
 
-- `docs/topics/cache-release.md`: 「자동 업데이트」의 지금 동작에 첫 화면을 그리는 중인 탭, 「남은 일」에서 이 항목을 지움.
+- `docs/topics/cache-release.md`: 「자동 업데이트」의 지금 동작에 첫 화면을 그리는 중인 탭, 「남은 일」에서 이 항목을 지우고 known-issues §113을 더함.
 - `docs/decisions/067-auto-update.md`: §4에 첫 화면을 다 그리기 전에 바뀐 탭.
 - `docs/architecture.md`: 모듈 표와 스크립트 표의 `pre-fetch.js`.
 - `docs/decisions/031-tab-history-restore.md`: §6 「되살리기」에 첫 화면을 다 그리기 전에 바뀐 경우.
 - `docs/roadmap.md`: 「지금」 2번을 지움.
-- `tests/README.md`: 두 파일의 건수와 범위.
+- `docs/topics/platform.md`: 방문 기록을 다시 불러오기 직전에 바로 보냄.
+- `docs/known-issues.md`: §113(서비스 워커가 바뀔 때 남은 경우 둘).
+- `tests/README.md`: 세 파일의 건수와 범위.
 
 ## 리뷰 반영
 
@@ -58,4 +60,10 @@ title: "fix: 첫 화면을 받는 중인 탭도 업데이트 때 다시 불러�
 - **다시 불러오기를 요청한 페이지가 그리던 화면의 방문을 보낸다**(`js/app/tab-history.js`, `js/app.js`): 다시 불러오기를 요청해도 다시 불러온 페이지가 들어설 때까지 옛 페이지는 돈다. 첫 라우트를 그리는 중에 바뀌면 그 라우트가 끝나 방문을 보내고, 다시 불러온 페이지도 보내(그 화면은 방문을 보내기 전으로 적힌다) 같은 화면이 2건이 될 수 있었다. `saveForUpdate`가 부른 뒤로는 `takeUpdateReopen`이 늘 참이라 옛 페이지는 방문을 보내지 않는다. 같은 까닭으로 첫 라우트 뒤의 일(서비스 워커 등록, 설치 안내의 방문 세기, 인앱브라우저에서 넘기기)도 다시 불러오기를 요청했으면 하지 않고(`reloadingForSwitch`, 리뷰가 고친 것에 더했다), app.js가 실행되기 전에 바뀌었으면 시작 처리기가 첫 라우트를 시작하지 않는다(리뷰가 고친 것). e2e +2(`test_navigation.py`의 `test_page_reloading_for_a_switch_starts_nothing_more`, 두 시점): 다시 불러오는 요청을 붙잡아 두고 그동안 옛 페이지가 방문을 쌓지 않고 서비스 워커를 등록하지 않는지, 다시 불러온 페이지가 방문 1건을 보내는지 본다. Playwright는 다른 페이지로 가는 중인 페이지를 읽지 못해, 옛 페이지가 제 상태를 sessionStorage에 적는다. 방문을 막는 줄을 빼면 첫 라우트 시점이(방문 1건), 첫 라우트 뒤의 일을 막는 줄을 빼면 같은 시점이(등록함) 실패한다. 시작 처리기를 막는 줄은 Chromium에서 시험으로 보일 수 없다. 다시 불러오기가 시작되면 Chromium은 옛 문서에 DOMContentLoaded를 보내지 않는다(문서 상태는 `complete`). 그 사건을 보내는 브라우저를 위해 남겼다.
 - **`navigator.serviceWorker`가 예외 없이 비어 있는 경우**(`js/app.js`): `controller`를 읽다 멈추지 않게 비었으면 돌아간다. 그런 브라우저는 확인하지 못했다.
 - **고치지 않은 것**: 옛 해시 주소(`/#/gen/1`)로 연 페이지가 app.js가 실행되기 전에 바뀌면 기억의 주소가 `/`로 적힌다. 사용자가 방금 연 화면으로 적혀 되살리는 것이 없으므로, 다시 연 화면은 같다.
+
+3회차 — `/code-review medium --fix`(2026-12-07, 2회차를 고친 뒤). 세 건 가운데 하나를 고쳤고, 전부터 있던 둘은 known-issues §113에 적었다.
+
+- **화면을 다 그린 직후에 바뀌면 그 화면의 방문이 빠진다**(`js/app/routing.js`, `js/app.js`): 방문은 화면을 그린 뒤 브라우저가 한가할 때 보내는데(known-issues §76), 그 전에 다시 불러오면 보내지 못하고 다시 불러온 페이지는 그 화면의 방문을 보낸 것으로 본다. 업데이트 원장(`docs/changes/2026-12-03-auto-update.md` 3회차)이 받아들인 틈이다. 처리기가 첫 라우트 뒤에 등록되던 때는 첫 화면에서는 생기지 않았는데, 이 PR이 처리기를 앞당겨 첫 화면에서도 생기게 됐다. 기다리는 방문을 모아 두고(`_pendingPageViews`), 다시 불러오기 직전에 바로 보낸다(`window.flushPageViews`). 한가할 때의 콜백은 남은 것만 보내 두 번 보내지 않는다. 이것으로 첫 화면이 아닌 화면에서도 그 틈이 닫혔다. e2e +1(`test_update_reload_right_after_a_screen_is_drawn_still_sends_its_page_view`): 한가할 때를 1초로 늦추고 그 안에 바꿔, 다시 불러와도 남는 기록으로 방문이 1건인지 본다. 바로 보내는 줄을 빼면 0건으로 실패한다.
+- **고치지 않은 것**(전부터 있던 것, known-issues §113, `docs/topics/cache-release.md`): HTML의 머리를 읽는 동안(`pre-fetch.js`보다 앞) 바뀌면 놓친다. 강력 새로 고침한 탭은 서비스 워커가 맡지 않아, 다른 탭의 업데이트로 다시 불러올 때 처음 방문으로 적힌다.
+- 고친 뒤 유닛 전체(2648개)와 타입 검사가 통과했다.
 
