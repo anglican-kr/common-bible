@@ -818,12 +818,15 @@ def test_chapter_picker_shows_the_prologue_as_a_cell_like_the_chapters(browser, 
 
 def test_prologue_title_opens_the_chapter_picker(browser):
     """머리말 화면의 제목도 장 고르기 판을 연다(사용자 결정 2026-12-07). 판에서는 머리말 칸이 지금 칸이고 그 칸이 보이며, 장을 누르면
-    그 장으로 간다. 북마크는 장과 절에만 있어 머리말 화면에는 북마크 단추가 없다."""
+    그 장으로 간다. 북마크는 장과 절에만 있어 머리말 화면에는 북마크 단추가 없다. 머리말 본문은 장 본문과 같은 글자 크기다(사용자 보고
+    2026-12-07. 전에는 한 단계 작았다)."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, is_mobile=True, has_touch=True)
     page = ctx.new_page()
+    body_size = "(sel) => getComputedStyle(document.querySelector(sel)).fontSize"
     try:
         page.goto(f"{BASE}/sir/prologue")
         page.wait_for_selector("article.prologue-text")
+        prologue_size = page.evaluate(body_size, "article.prologue-text")
         btn = page.locator("#page-title .title-picker-btn")
         assert btn.inner_text().strip() == "집회서 머리말"
         assert page.locator("#page-title .title-bookmark-btn").count() == 0
@@ -840,6 +843,8 @@ def test_prologue_title_opens_the_chapter_picker(browser):
         page.wait_for_function("() => location.pathname === '/sir/3'", timeout=5_000)
         page.wait_for_selector(".chapter-popover", state="hidden", timeout=2_000)
         assert page.locator("#page-title .title-picker-btn").inner_text().strip() == "집회서 3장"
+        page.wait_for_selector("article.chapter-text .verse")
+        assert page.evaluate(body_size, "article.chapter-text") == prologue_size
     finally:
         ctx.close()
 
