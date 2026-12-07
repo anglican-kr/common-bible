@@ -112,7 +112,7 @@ Google이 발급하는 OAuth 클라이언트 가운데 「Desktop app」이나 �
 - **POST만 받는다**: `if ($request_method != POST) { return 405; }`로 스크래퍼와 사전 요청(preflight)을 막는다.
 - **브라우저 헤더를 비운다**: nginx가 `Cookie`, `Authorization` 헤더를 비우고 Google 서버로 보낸다. 우리 도메인의 쿠키가 Google로 전달되지 않는다.
 - **Google의 쿠키를 넘기지 않는다**: Google 응답의 `Set-Cookie`를 브라우저로 넘기지 않는다(`proxy_hide_header Set-Cookie`, 2026-12-07). 지금 Google 응답에는 없지만, 생기면 우리 도메인의 쿠키로 저장된다.
-- **Google의 인증서를 확인한다**: `proxy_ssl_server_name on; proxy_ssl_name oauth2.googleapis.com;`로 TLS 연결에서 Google의 이름을 보내고, `proxy_ssl_verify on`으로 받은 인증서를 서버의 인증 기관 목록으로 확인한다(깊이 2, 2026-12-07). 확인하지 않으면 이름 풀이나 경로를 가로챈 쪽이 Google인 척해 비밀값과 인증 코드, 갱신 토큰을 받을 수 있다. 확인에 실패하면 nginx가 502로 답해 로그인과 동기화가 멈춘다. 2026-12-07 전에는 이름만 보내고 확인은 꺼져 있었다(2026-05-08 감사 L9).
+- **Google의 인증서를 확인한다**: `proxy_ssl_server_name on; proxy_ssl_name oauth2.googleapis.com;`로 TLS 연결에서 Google의 이름을 보내고, `proxy_ssl_verify on`으로 받은 인증서를 서버의 인증 기관 목록으로 확인한다(깊이 2, 2026-12-07). 확인하지 않으면 이름 풀이나 경로를 가로챈 쪽이 Google인 척해 비밀값과 인증 코드, 갱신 토큰을 받을 수 있다.
 - **Cache API를 거치지 않는다**: 서비스 워커는 GET이 아닌 요청을 그냥 통과시킨다(`method !== "GET"` 검사). POST 응답을 캐시에 넣으려다(`cache.put`) `TypeError`가 나던 회귀도 함께 막는다.
 
 ## 받아들인 트레이드오프
@@ -121,6 +121,7 @@ Google이 발급하는 OAuth 클라이언트 가운데 「Desktop app」이나 �
 - **서비스 워커가 캐시할 수 없다**: `/oauth/token`은 POST이고 서비스 워커가 GET이 아닌 요청을 통과시키므로 오프라인 캐시가 안 된다. OAuth 자체가 온라인에서만 되므로 영향은 없다.
 - **요청이 nginx를 거친다**: 모든 토큰 교환과 조용한 토큰 갱신이 nginx를 지난다. 사용자 행동 빈도(분 단위 동기화)에서는 무시할 만하다.
 - **장애 지점이 하나다**: nginx가 멈추면 새 access token을 받을 수 없다. 정적 콘텐츠도 같은 nginx가 제공하므로 멈추는 범위는 같다.
+- **토큰 요청이 서버의 인증 기관 목록에 의존한다**: nginx가 Google의 인증서를 확인하므로, 서버의 인증 기관 목록에 Google의 루트가 없거나 인증서 사슬이 깊이 2를 넘으면 nginx가 502로 답해 로그인과 동기화가 멈춘다. 정적 콘텐츠는 그대로 제공된다. 목록은 nginx가 설정을 읽을 때 읽으므로, 목록을 갱신한 뒤에는 설정을 다시 읽게 한다(reload).
 - **토큰 요청이 외부 DNS 서버에 의존한다**: nginx는 요청 때 지정한 DNS 서버에 Google 주소를 묻고, 찾은 주소를 5분 동안 다시 쓴다(`valid=300s`). DNS 서버가 모두 응답하지 않으면 토큰 요청만 실패하고, 정적 콘텐츠는 그대로 제공된다(대안 E).
 
 ## 구현 노트
