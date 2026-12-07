@@ -3039,15 +3039,13 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   }
 }
 
-/* 머리말: 숫자 격자 위의 전체 폭 행. .popover-item보다 뒤에 두어야 그 값을 덮어쓴다. */
+/* 머리말: 1장 앞의 첫 칸이고 장의 칸과 크기가 같다(사용자 결정 2026-12-07). 전체 폭의 행이면 뒤쪽 장에서 연 판이
+   지금 장을 가운데에 두느라 위로 밀려 보이지 않았다. 글자만 작게 하고 색으로 장과 나눈다.
+   .popover-item보다 뒤에 두어야 그 값을 덮어쓴다. */
 .popover-prologue {
-  grid-column: 1 / -1;
-  aspect-ratio: auto;
-  gap: 0.35em;
-  padding: var(--space-2);
-  margin-bottom: var(--space-0_5);
   font-size: var(--font-sm);
   font-weight: 600;
+  white-space: nowrap;
   color: var(--accent);
 }
 
