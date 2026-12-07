@@ -1,6 +1,7 @@
 ---
 date: 2026-12-07
 branch: docs/storage-adr
+pr: 862
 title: "docs: ADR-015를 코드에 맞추고 노트 저장 결정 적기"
 ---
 
