@@ -111,7 +111,8 @@ Google이 발급하는 OAuth 클라이언트 가운데 「Desktop app」이나 �
 
 - **POST만 받는다**: `if ($request_method != POST) { return 405; }`로 스크래퍼와 사전 요청(preflight)을 막는다.
 - **브라우저 헤더를 비운다**: nginx가 `Cookie`, `Authorization` 헤더를 비우고 Google 서버로 보낸다. 우리 도메인의 쿠키가 Google로 전달되지 않는다.
-- **SNI를 적는다**: `proxy_ssl_server_name on; proxy_ssl_name oauth2.googleapis.com;`로 TLS 핸드셰이크에서 올바른 서버 인증서를 검증한다.
+- **Google의 쿠키를 넘기지 않는다**: Google 응답의 `Set-Cookie`를 브라우저로 넘기지 않는다(`proxy_hide_header Set-Cookie`, 2026-12-07). 지금 Google 응답에는 없지만, 생기면 우리 도메인의 쿠키로 저장된다.
+- **Google의 인증서를 확인한다**: `proxy_ssl_server_name on; proxy_ssl_name oauth2.googleapis.com;`로 TLS 연결에서 Google의 이름을 보내고, `proxy_ssl_verify on`으로 받은 인증서를 서버의 인증 기관 목록으로 확인한다(깊이 2, 2026-12-07). 확인하지 않으면 이름 풀이나 경로를 가로챈 쪽이 Google인 척해 비밀값과 인증 코드, 갱신 토큰을 받을 수 있다. 확인에 실패하면 nginx가 502로 답해 로그인과 동기화가 멈춘다. 2026-12-07 전에는 이름만 보내고 확인은 꺼져 있었다(2026-05-08 감사 L9).
 - **Cache API를 거치지 않는다**: 서비스 워커는 GET이 아닌 요청을 그냥 통과시킨다(`method !== "GET"` 검사). POST 응답을 캐시에 넣으려다(`cache.put`) `TypeError`가 나던 회귀도 함께 막는다.
 
 ## 받아들인 트레이드오프
@@ -140,8 +141,13 @@ location = /oauth/token {
 
     include snippets/oauth-secret-bible.conf;       # dev는 oauth-secret-dev.conf
 
+    proxy_hide_header Set-Cookie;                   # 2026-12-07
+
     proxy_ssl_server_name on;
     proxy_ssl_name oauth2.googleapis.com;
+    proxy_ssl_verify on;                            # Google 인증서 확인 (2026-12-07)
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    proxy_ssl_verify_depth 2;
 
     resolver 1.1.1.1 8.8.8.8 valid=300s ipv6=off;    # 요청 때 주소를 찾는다 (대안 E)
     resolver_timeout 5s;

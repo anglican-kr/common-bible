@@ -102,6 +102,7 @@ limit_req zone=oauth burst=20 nodelay;
 - **L7 (검색 이력)** 정규화가 trim + 공백 정규화만. 제어문자 통과하나 textContent 렌더라 무해.
 - **L8 (visibility sync 프라이버시)** 비활성 사용자가 다른 탭에 머물다 돌아오면 Drive REST 호출. ADR-011 동의 사용자 한정이라 정책상 OK이나 디버그 로그 PII 마스킹 일관 유지 필요(이미 적용).
 - **L9 (BFF) `proxy_ssl_verify` 누락** — 기본값 off라 upstream 인증서 미검증. `proxy_ssl_verify on; proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;` 권장. (Google CA 침해 시나리오 방어 — 가능성 매우 낮으나 standard hardening)
+  > **해소 (2026-12-07, common-bible-server#33):** 운영과 dev의 토큰 중계에 `proxy_ssl_verify on`, 시스템 인증 기관 목록, 깊이 2를 더했다. 적용 전에 서버에서 임시 nginx로 Google의 답을 받는 것과, 이름을 틀리게 하거나 깊이를 0으로 하면 거절되는 것을 확인했다.
 - **L10 (BFF) `proxy_hide_header` 미사용** — Google 응답 헤더가 그대로 전달. `Set-Cookie` 등 방어적 hide 권장.
   > **해소 (2026-12-07, common-bible-server#32):** 운영과 dev의 토큰 중계(`location = /oauth/token`)에 `proxy_hide_header Set-Cookie;`를 더했다. Google의 토큰 응답에는 지금 `Set-Cookie`가 없어, 앞으로 생겨도 우리 도메인의 쿠키로 저장되지 않게 미리 막은 것이다.
 - **L11 (헤더)** Permissions-Policy 누락 directive — `clipboard-read=()`, `display-capture=()`, `fullscreen=()`, `interest-cohort=()`, `browsing-topics=()` 명시 거부 권장. `clipboard-write`은 명시 안 하거나 `(self)` (앱이 사용).
