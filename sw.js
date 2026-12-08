@@ -83,6 +83,8 @@ const SHELL_FILES = [
   "/js/app/office-engine.js",
   "/js/app/lectionary.js",
   "/js/app/calendar.js",
+  // dev 설정의 오디오 시험 단추가 import()로 불러오는 버리는 시험(2026-12-08). 시험이 끝나면 함께 지운다.
+  "/js/app/audio-test.js",
   "/js/app/routing.js",
   "/js/app/reading-progress.js",
   "/js/app/bookmark-read.js",
