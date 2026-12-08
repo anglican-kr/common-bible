@@ -7,7 +7,7 @@ title: "docs: 오디오 연속 재생과 타이머 설계"
 
 ## 요약
 
-오디오북의 연속 재생(한 장이 끝나면 다음 장)과 잠들기 전에 쓰는 타이머의 설계 문서를 쓴다(`docs/design/continuous-audio.md`). 사용자와 정하는 중이고, 이 PR은 설계를 마칠 때까지 초안으로 둔다. 설계를 마치면 ADR을 쓰고, dev의 오디오 시험 화면(#869)을 이 PR에서 지운다.
+오디오북의 연속 재생(한 장이 끝나면 다음 장)과 잠들기 전에 쓰는 타이머의 설계 문서를 쓴다(`docs/design/continuous-audio.md`). 이 PR은 설계를 마칠 때까지 초안으로 둔다. 설계를 마치면 ADR-073을 쓴다. 시험이 끝나 dev의 오디오 시험 화면(#869)을 지웠다.
 
 ## 확정 · 근거
 
@@ -21,9 +21,11 @@ title: "docs: 오디오 연속 재생과 타이머 설계"
 
 ## 검증
 
-- 문서만 바꿨다. 유닛의 문서 검사(`tests/unit/docs-*.test.js`)를 실행한다.
+- 시험 화면을 지운 뒤 `js/app/settings-ui.js`, `css/style.css`, `sw.js`, `docs/topics/audio.md`가 #869 앞(`fb944f9`)과 같은 것을 `git diff`로 확인했다.
+- `npm run typecheck`와 유닛 `node --test tests/unit/*.test.js`(2,701건, 실패 0)가 통과했다.
 
 ## 갱신한 문서
 
 - `docs/design/continuous-audio.md`: 새 설계 초안.
 - `docs/index.md`: 오디오 줄의 「함께 볼 것」에 설계 초안을 더했다.
+- `docs/topics/audio.md`: 시험 화면의 「지금 동작」 줄과 「소유 코드」의 `js/app/audio-test.js`를 지웠다.

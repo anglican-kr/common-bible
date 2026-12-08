@@ -1496,14 +1496,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       });
       aboutRow.appendChild(el("br"));
       aboutRow.appendChild(diagBtn);
-      // dev 호스트만: 연속 재생과 타이머를 설계하기 전에 실제 아이폰의 잠긴 화면에서 시험하는 화면(버리는 시험, 2026-12-08).
-      // 시험이 끝나면 이 단추와 audio-test.js를 함께 지운다.
-      const audioTestBtn = el("button", { className: "settings-audio-test-btn", type: "button" }, "오디오 시험 열기");
-      audioTestBtn.addEventListener("click", () => {
-        import("./audio-test.js").then((m) => m.openAudioTest(audioTestBtn), () => announce("오디오 시험을 불러오지 못했습니다"));
-      });
-      aboutRow.appendChild(el("br"));
-      aboutRow.appendChild(audioTestBtn);
     }
     target.appendChild(aboutRow);
   }
