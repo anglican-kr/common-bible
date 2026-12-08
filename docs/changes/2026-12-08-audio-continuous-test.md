@@ -1,6 +1,7 @@
 ---
 date: 2026-12-08
 branch: claude/confident-wright-4fn6z9
+pr: 869
 title: "chore: dev 전용 오디오 연속 재생 시험 화면"
 ---
 
