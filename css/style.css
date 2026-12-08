@@ -5733,8 +5733,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
 }
 
-/* dev 호스트에만 있는 화면 진단 단추와, 복사하지 못했을 때 손으로 고르게 두는 글(known-issues §93) */
-.settings-viewport-diag-btn {
+/* dev 호스트에만 있는 화면 진단 단추와, 복사하지 못했을 때 손으로 고르게 두는 글(known-issues §93).
+   오디오 시험 단추(audio-test.js, 버리는 시험)도 같은 모양이다 */
+.settings-viewport-diag-btn,
+.settings-audio-test-btn {
   background: none;
   border: none;
   margin-top: var(--space-1);
