@@ -1,7 +1,7 @@
 # ADR-027: Source markup DSL 위치 잡기 + `<parallel>` element 도입
 
 - 일시: 2026-05-31
-- 상태: 승인됨 — **구현 완료** (2026-05-31, 1.5.x 트랙). 화면은 footnote anchor 방식이다(§2 「화면」). range 중첩을 허용한다(§2 「검증 규칙」). 실제 source/*.md에 `<parallel>` 마커를 다는 콘텐츠 작업은 콘텐츠 자문과 묶어 따로 진행한다(지금 `source/2sam.md` 5장에 셋이 있다)
+- 상태: 승인됨 — **구현 완료** (2026-05-31, 1.5.x 트랙). 화면은 footnote anchor 방식이다(§2 「화면」). range 중첩을 허용한다(§2 「검증 규칙」). 실제 source/*.md의 `<parallel>` 마커는 2026-12-07에 대한성서공회 웹 성경에서 들여왔다(데이터 저장소 ADR-073 §6, 2026-12-09 기준 432곳)
 - 관련 ADR: ADR-006(운문 segments 형식), ADR-018(`js/app/views-routing.js` 본문 렌더 위치), ADR-022(인용·주석과 per-parallel tradition), ADR-020(저장소 4분할. 이 결정도 app과 data 두 저장소를 모두 고친다)
 
 이 ADR은 두 결정을 한 묶음으로 다룬다. (1) `source/*.md` 마크업의 위치를 마크다운과 자체 도메인 DSL의 혼합으로 문서에 적는다. (2) 그 DSL에 `<parallel>` element를 새로 둔다. 구현은 parser.py의 block 마커 인식, JSON 스키마 확장, `js/app/parallels.js`의 ※ 앵커 렌더, 데이터 검증 테스트, 유닛 테스트로 이루어졌다. 처음 「현재 상태」 기록은 구현을 뒤의 일로 적고 `js/app/parallels.js`(가칭)가 단락 배너를 그린다고 적었지만, 같은 날 구현을 마쳤고 화면은 배너가 아니라 ※ 앵커가 되었다.
