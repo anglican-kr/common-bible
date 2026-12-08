@@ -1,6 +1,7 @@
 ---
 date: 2026-12-08
 branch: claude/confident-wright-4fn6z9
+pr: 870
 title: "docs: 오디오 연속 재생과 타이머 설계"
 ---
 
