@@ -1,6 +1,6 @@
 """E2E: audio player — visibility, chapter teardown, error handling.
 
-Tests cover the _teardownAudio / AbortController refactor:
+Tests cover the bar's teardown (AbortController) and rebuild:
   - audio bar appears on chapter load
   - audio bar is hidden when leaving a chapter page
   - navigating chapter-to-chapter replaces the player without JS errors
@@ -23,6 +23,10 @@ and the portrait phone bar with large text (known-issues §82, 2026-12-02):
   - the floating bar drops the time readout when every control does not fit and keeps play, progress and speed
   - the scroll-collapsed mini keeps its progress inside the pill at 320px
   - the floating bar sits 8px above the tab bar at every font size, and the page leaves room for it (2026-12-07)
+
+and the one player the audio engine keeps for the app's lifetime (ADR-073 §6):
+  - drawing the same chapter again keeps the playing player and the bar shows it playing
+  - a chapter link while playing pauses the chapter left and readies the new one paused
 """
 
 import json
@@ -441,6 +445,7 @@ _STUB_AUDIO = """
     Object.defineProperty(a, 'played', { get: () => ({
       length: window.__played.length, start: (i) => window.__played[i][0], end: (i) => window.__played[i][1] }) });
     window.__audio = a;
+    window.__audioCount = (window.__audioCount || 0) + 1;
     return a;
   };
 })();
@@ -531,4 +536,46 @@ def test_머리말의_오디오는_들은_구간을_모으지_않는다(browser)
     assert _heard(page) == {}
     page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
     assert _heard(page) == {}
+    ctx.close()
+
+
+# ── 플레이어 하나(ADR-073 §6) ──
+# 재생 모듈이 앱이 켜져 있는 동안 플레이어 하나를 쓴다. 같은 장을 다시 그리면 그 플레이어를 그대로 두고, 다른 장으로 가면 앞 장을
+# 멈추고 같은 플레이어에 새 장을 멈춘 채 넣는다(설계 continuous-audio §5 「장 화면과의 약속」).
+
+
+def test_넘어간_뒤_바가_재생_중으로_보인다(browser):
+    """연속 재생이 화면을 옮긴 뒤 바를 다시 그리는 길과 같다. 같은 장을 다시 그려도 재생 중인 플레이어를 새로 만들지 않고, 바는 그
+    플레이어가 재생 중임을 보인다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("""() => {
+      Object.defineProperty(window.__audio, 'paused', { get: () => false, configurable: true });
+      window.__audio.dispatchEvent(new Event('play'));
+    }""")
+    page.evaluate("() => navigate('/gen/1')")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_timeout(200)
+    assert page.evaluate("() => window.__audioCount") == 1, "the same chapter drawn again must keep its player"
+    assert page.get_attribute(".audio-play-btn", "aria-label") == "일시정지"
+    ctx.close()
+
+
+def test_재생_중에_장_링크로_가면_새_장은_멈춘_채다(browser):
+    """재생하는 중에 장 아래의 다음 장 링크로 가면 앞 장은 멈추고 새 장은 멈춘 채 준비된다. 연속 재생으로 넘어가는 길과 다르다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("""() => {
+      const a = window.__audio;
+      let paused = false;
+      Object.defineProperty(a, 'paused', { get: () => paused, configurable: true });
+      window.__pauses = 0;
+      const pause = a.pause;
+      a.pause = function () { window.__pauses++; paused = true; return pause.call(this); };
+      a.dispatchEvent(new Event('play'));
+    }""")
+    page.locator(".chapter-nav a").last.click()
+    page.wait_for_function("() => location.pathname === '/gen/2'")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_timeout(200)
+    assert page.evaluate("() => window.__pauses") >= 1, "the chapter left must be paused"
+    assert page.get_attribute(".audio-play-btn", "aria-label") == "재생"
     ctx.close()

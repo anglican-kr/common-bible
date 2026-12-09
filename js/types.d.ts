@@ -1878,10 +1878,9 @@ declare global {
     // Hands the visits still waiting for an idle callback to the tag (routing.js). app.js calls it right before an
     // update reloads the page (ADR-067 §4).
     flushPageViews?: () => void;
-    // Phase 7b: Audio Player state lives in views.js; app.js's
-    // Accessibility keydown handler reads currentAudio via this getter
-    // for the spacebar play/pause toggle. Optional because views
-    // only sets it after module load.
+    // audio-player.js: the player audio-engine.js keeps, while a chapter is in it. app.js reads it for the spacebar
+    // play/pause toggle and to hold an update while audio plays (ADR-067 §2). Optional because the module sets it at
+    // load.
     getCurrentAudio?: () => HTMLAudioElement | null;
     // Google Analytics gtag.js wrapper — set by gtag-init.js (window.gtag).
     // Module-load assignment because each ESM module has its own gtag scope.

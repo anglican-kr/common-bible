@@ -2,41 +2,35 @@
 "use strict";
 
 // Audio Player — extracted from views.js (ADR-034 PR1, follow-up to
-// ADR-018 Phase 7). Owns the per-chapter MP3 player UI, playback state, and the
-// #audio-bar lifecycle (build / teardown / live toggle / the notice shown when
-// the mp3 cannot load).
+// ADR-018 Phase 7). Owns the #audio-bar lifecycle (build / teardown / live
+// toggle / the notice shown when the mp3 cannot load). The player itself and its
+// playback state live in audio-engine.js, which keeps one <audio> for the app's
+// lifetime (ADR-073 §6); the bar puts the chapter in it (attach) and draws it.
 //
 // Dependencies point downward only: appHelpers (el / clearNode / _$),
-// appStorage (audio time + show flag + persist hint), data-fetch.js (the books
-// list, to leave out the books that have no recordings), window.bibleAudioCache
-// (ADR-016 LRU), and the bare `announce` global (app.js Phase 8 owner). The one
-// upward edge — applyAudioShow() needs the current route — reads `window.parsePath`
-// via the facade rather than importing views.js, which would create an
-// import cycle. ADR-034 PR5 (routing extraction) replaces that with a direct
-// downward import of parsePath.
+// appStorage (show flag), data-fetch.js (the books list, to leave out the books
+// that have no recordings), audio-engine.js (the player), and the bare
+// `announce` global (app.js Phase 8 owner). The one upward edge —
+// applyAudioShow() needs the current route — reads `window.parsePath` via the
+// facade rather than importing views.js, which would create an import cycle.
+// ADR-034 PR5 (routing extraction) replaces that with a direct downward import
+// of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
+import { attach, detach, element, toggle, seek, setRate, savePosition } from "./audio-engine.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
 const { _$, el, clearNode } = window.appHelpers;
-const {
-  loadAudioShow, loadAudioTime, saveAudioTime, clearAudioTime, loadAudioHeard, saveAudioHeard,
-  _maybeRequestPersist,
-} = window.appStorage;
+const { loadAudioShow } = window.appStorage;
 
 const DATA_DIR = "/data";
 // DOM anchor. Redeclared locally so audio-player.js is self-contained (same
 // pattern as views.js / bookmark.js).
 const $audioBar = _$("audio-bar");
 
-// Audio Player module state (was views.js L891-L895 / app.js L112-L116).
-/** @type {HTMLAudioElement | null} */
-let currentAudio = null;
-/** @type {AbortController | null} */
-let _audioController = null;
-/** @type {ReturnType<typeof setTimeout> | null} */
-let _audioSaveTimer = null;
+/** @type {AbortController | null} The drawn bar's listeners on the player; a new bar replaces them. */
+let _barController = null;
 
 /** @param {number} sec @returns {string} */
 function formatTime(sec) {
@@ -183,49 +177,14 @@ async function audioErrorNotice(src, key, signal) {
 }
 // ── END AUDIO_ERROR_NOTICE ──
 
-/** The chapter the player was built for, and its heard ranges are saved under this (설계 reading-progress §5). */
-let _heardBookId = "";
-let _heardChapter = 0;
-/** Set once the chapter was counted (by screen or by this audio) and its entry cleared: `audio.played` stays cumulative, so a later flush would bring the entry back. */
-let _heardDone = false;
-
-/**
- * Save the played ranges of the current audio into the heard store (`bible-audio-heard`). A prologue (chapter 0) is
- * never counted, so nothing would ever clear its entry: it is not recorded (ADR-069 §1).
- * @returns {boolean} whether the saved entry is heard enough to count the chapter
- */
-function _flushHeard() {
-  const audio = currentAudio;
-  const rp = window.readingProgress;
-  if (!audio || !rp || _heardDone || !_heardBookId || _heardChapter < 1) return false;
-  if (!Number.isFinite(audio.duration) || audio.duration <= 0) return false;
-  /** @type {Array<[number, number]>} */
-  const ranges = [];
-  for (let i = 0; i < audio.played.length; i++) ranges.push([audio.played.start(i), audio.played.end(i)]);
-  if (!ranges.length) return false;
-  const key = `${_heardBookId}-${_heardChapter}`;
-  const store = rp.recordHeard(loadAudioHeard(), key, audio.duration, ranges);
-  saveAudioHeard(store);
-  return rp.heardEnough(store[key]);
-}
-
-// The chapter was counted by screen (reading-progress.js clears its entry): stop recording this audio element.
-window.addEventListener("reading-counted", (e) => {
-  const d = /** @type {CustomEvent} */ (e).detail;
-  if (d && d.bookId === _heardBookId && d.chapter === _heardChapter) _heardDone = true;
-});
-window.addEventListener("pagehide", _flushHeard);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") _flushHeard(); });
-
-function _teardownAudio() {
-  _flushHeard();
-  if (_audioController) { _audioController.abort(); _audioController = null; }
-  if (_audioSaveTimer !== null) { clearTimeout(_audioSaveTimer); _audioSaveTimer = null; }
-  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+/** Take the drawn bar's listeners off the player. */
+function _unbindBar() {
+  if (_barController) { _barController.abort(); _barController = null; }
 }
 
 function hideAudioBar() {
-  _teardownAudio();
+  _unbindBar();
+  detach();
   $audioBar.hidden = true;
   clearNode($audioBar);
 }
@@ -233,32 +192,26 @@ function hideAudioBar() {
 /** @param {string} bookId @param {number} chapter */
 function showAudioPlayer(bookId, chapter) {
   if (!loadAudioShow() || !bookHasAudio(bookId, getBooksCache())) { hideAudioBar(); return; }
-  _teardownAudio();
-  _audioController = new AbortController();
-  const { signal } = _audioController;
+  // Off first: letting go of another chapter pauses it, and this bar must not announce that pause.
+  _unbindBar();
+  attach(bookId, chapter);
+  // attach() always leaves a chapter in the player.
+  const audio = /** @type {HTMLAudioElement} */ (element());
+  _barController = new AbortController();
+  const { signal } = _barController;
   const src = `${DATA_DIR}/audio/${bookId}-${chapter}.mp3`;
   clearNode($audioBar);
 
-  const audio = new Audio();
-  currentAudio = audio;
-  _heardBookId = bookId;
-  _heardChapter = chapter;
-  _heardDone = false;
-
-  const savedTime = loadAudioTime(bookId, chapter);
-  // Always preload metadata so total duration is visible before first play.
-  // ADR-016 excludes preload accesses from LRU, so this does not pollute cache signals.
-  audio.preload = "metadata";
-  audio.src = src;
-
-  // Build player UI
+  // Build player UI. The player may be playing already (the same chapter drawn again), so the bar starts from its
+  // state.
   const container = el("div", { className: "audio-player" });
 
+  const playing = !audio.paused;
   const playBtn = el("button", {
     className: "audio-play-btn",
-    "aria-label": "재생",
+    "aria-label": playing ? "일시정지" : "재생",
   });
-  const playIcon = el("span", { className: "audio-icon-play", "aria-hidden": "true" });
+  const playIcon = el("span", { className: playing ? "audio-icon-pause" : "audio-icon-play", "aria-hidden": "true" });
   playBtn.appendChild(playIcon);
 
   const progress = document.createElement("input");
@@ -283,15 +236,15 @@ function showAudioPlayer(bookId, chapter) {
   progressWrap.appendChild(timeDisplay);
 
   const SPEEDS = [1, 1.25, 1.5];
-  let speedIndex = 0;
+  let speedIndex = Math.max(0, SPEEDS.indexOf(audio.playbackRate));
   const speedBtn = el("button", {
     className: "audio-speed-btn",
-    "aria-label": "재생 속도 1배속",
-  }, "1×");
+    "aria-label": `재생 속도 ${SPEEDS[speedIndex]}배속`,
+  }, `${SPEEDS[speedIndex]}×`);
   speedBtn.addEventListener("click", () => {
     speedIndex = (speedIndex + 1) % SPEEDS.length;
     const rate = SPEEDS[speedIndex];
-    audio.playbackRate = rate;
+    setRate(rate);
     const label = `재생 속도 ${rate}배속`;
     speedBtn.setAttribute("aria-label", label);
     speedBtn.textContent = `${rate}×`;
@@ -302,22 +255,11 @@ function showAudioPlayer(bookId, chapter) {
   container.appendChild(progressWrap);
   container.appendChild(speedBtn);
 
-  playBtn.addEventListener("click", () => {
-    if (audio.paused) {
-      audio.play();
-    } else {
-      audio.pause();
-    }
-  });
+  playBtn.addEventListener("click", toggle);
 
   audio.addEventListener("play", () => {
     playBtn.setAttribute("aria-label", "일시정지");
     announce("재생");
-    // Touch LRU metadata + opportunistically request persisted storage on
-    // first play after install (value moment, ADR-016 §F).
-    const absUrl = new URL(src, location.href).href;
-    window.bibleAudioCache?.touch(absUrl).catch(() => {});
-    _maybeRequestPersist();
   }, { signal });
 
   audio.addEventListener("playing", () => {
@@ -332,82 +274,58 @@ function showAudioPlayer(bookId, chapter) {
     playIcon.className = "audio-icon-play";
     playBtn.setAttribute("aria-label", "재생");
     announce("일시정지");
-    _flushHeard();
-    // Save the position now, not only when the 1 s timer below fires: an update that reloads the page right after the
-    // app is hidden (ADR-067 §2 does not wait for paused audio) would drop the timer and lose the place.
-    if (audio.currentTime > 0 && !audio.ended) saveAudioTime(bookId, chapter, Math.floor(audio.currentTime));
   }, { signal });
 
-  // Progress updates
-  audio.addEventListener("loadedmetadata", () => {
-    progress.max = String(Math.floor(audio.duration));
-    if (savedTime && savedTime < audio.duration - 3) {
-      audio.currentTime = savedTime;
-      progress.value = String(Math.floor(savedTime));
-      updateProgressFill();
-      timeDisplay.textContent = `${formatTime(savedTime)} / ${formatTime(audio.duration)}`;
-    } else {
-      timeDisplay.textContent = `${formatTime(0)} / ${formatTime(audio.duration)}`;
-    }
-  }, { signal });
-
-  audio.addEventListener("timeupdate", () => {
+  // Progress updates. audio-engine.js moves a resumed chapter to its saved place on loadedmetadata before these run.
+  let seekingByUser = false;
+  function paintTime() {
     if (!seekingByUser) {
       progress.value = String(Math.floor(audio.currentTime));
     }
     updateProgressFill();
     timeDisplay.textContent = `${formatTime(audio.currentTime)} / ${formatTime(audio.duration)}`;
-    if (_audioSaveTimer !== null) clearTimeout(_audioSaveTimer);
-    _audioSaveTimer = setTimeout(() => {
-      if (audio.currentTime > 0 && !audio.ended) saveAudioTime(bookId, chapter, Math.floor(audio.currentTime));
-    }, 1000);
-  }, { signal });
-
-  audio.addEventListener("ended", () => {
-    clearAudioTime();
-    // 모은 구간이 오디오 길이의 90% 이상이면 장을 세고 구간을 지운다. 못 미치면 구간을 남겨 다음에 그 장을 끝까지 들을 때 센다
-    // (ADR-069 §1, 설계 §5). 이번 방문에 화면으로 이미 세었으면 그때 구간을 지웠고 이 오디오도 더 모으지 않는다(`_heardDone`).
-    // 장을 떠나기 시작해 읽기 재기가 멈춘 뒤 새 화면이 이 오디오를 치우기 전에 끝나면 세지 못하므로, 그때도 구간을 남긴다.
-    // `played` is cumulative, so listening to the end again in this visit still counts; only a cleared entry stops this
-    // audio's recording (`_heardDone`).
-    if (!_flushHeard()) return;
-    // 읽은 때의 기록에는 들은 구간의 길이를 걸린 시간으로 적는다(ADR-069 §2). 화면을 잠그고 들은 시간은 앱이 재지 못한다
-    const heardSec = window.readingProgress?.heardSeconds(loadAudioHeard()[`${bookId}-${chapter}`]) ?? 0;
-    if (!window.readingProgress?.chapterHeard(bookId, chapter, heardSec)) return;
-    _heardDone = true;
-    const heard = loadAudioHeard();
-    delete heard[`${bookId}-${chapter}`];
-    saveAudioHeard(heard);
-  }, { signal });
+  }
+  function paintDuration() {
+    progress.max = String(Math.floor(audio.duration));
+    paintTime();
+  }
+  audio.addEventListener("loadedmetadata", paintDuration, { signal });
+  audio.addEventListener("timeupdate", paintTime, { signal });
+  if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) paintDuration();
 
   // Seeking
-  let seekingByUser = false;
   progress.addEventListener("input", () => {
     seekingByUser = true;
-    audio.currentTime = Number(progress.value);
+    seek(Number(progress.value));
     updateProgressFill();
   });
   progress.addEventListener("change", () => {
     seekingByUser = false;
-    // A place moved to while paused is saved now too, for the same reason as in the pause handler above: the 1 s timer
-    // the seek's timeupdate started may not fire before an update reloads the hidden page (ADR-067 §2).
-    if (audio.paused && audio.currentTime > 0 && !audio.ended) saveAudioTime(bookId, chapter, Math.floor(audio.currentTime));
+    // A place moved to while paused is saved now too, for the same reason as the player's pause handler
+    // (audio-engine.js): the 1 s timer the seek's timeupdate started may not fire before an update reloads the hidden
+    // page (ADR-067 §2).
+    if (audio.paused) savePosition();
   });
 
   // Error: the mp3 did not load (preload="metadata" fetches it when the chapter opens, before any play). Find out why,
   // then replace the player with the matching notice.
-  audio.addEventListener("error", () => {
+  function showNotice() {
     audioErrorNotice(src, audioManifestKey(bookId, chapter), signal).then((notice) => {
       // Leaving the chapter or turning the player off while the checks ran aborted this signal; this chapter's notice
       // must not replace the bar the next chapter has built.
       if (signal.aborted) return;
-      _teardownAudio();
+      _unbindBar();
+      detach();
       showAudioUnavailable(notice);
     });
-  }, { signal });
+  }
+  audio.addEventListener("error", showNotice, { signal });
 
   $audioBar.appendChild(container);
   $audioBar.hidden = false;
+  // The player outlives the bar: an error that came before this bar was drawn (a check the redraw cut short) is
+  // already on it and will not fire again.
+  if (audio.error) showNotice();
 }
 
 /** @param {AudioNotice} notice */
@@ -442,7 +360,7 @@ function applyAudioShow(on) {
 // spacebar play/pause handler reads getCurrentAudio.
 window.hideAudioBar = hideAudioBar;
 window.applyAudioShow = applyAudioShow;
-window.getCurrentAudio = () => currentAudio;
+window.getCurrentAudio = () => element();
 
 // In-module callers (views.js renderChapter / renderPrologue / route)
 // receive these as explicit ESM imports.
