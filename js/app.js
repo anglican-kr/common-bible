@@ -88,7 +88,8 @@ document.addEventListener("keydown", (e) => {
   const target = e.target;
   if (e.key === " " && audio && target instanceof Element && !["INPUT", "BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName)) {
     e.preventDefault();
-    if (audio.paused) audio.play(); else audio.pause();
+    // The bar's play button: the press is announced and stops an advance still waiting (audio-engine.js `toggle`).
+    window.toggleAudio?.();
   }
 });
 
@@ -286,6 +287,10 @@ function searchedQuery() {
   const here = window.parsePath?.();
   return here && here.view === "search" ? here.query ?? "" : "";
 }
+
+// 연속 재생이 화면을 다음 장으로 옮기지 않고 미루는 때다(audio-engine.js, ADR-073 §3). 자동 업데이트가 화면을 다시 불러오지 않는 때와
+// 같고(ADR-067 §2), 재생 중인 소리는 따지지 않는다. 화면을 옮기면 열린 창이 닫히고 절 고르기가 끝나 쓰던 글이 사라진다.
+window.userBusy = () => updateBlocked(document, null, window.appOverlay?.anyOverlayShown() ?? false, searchedQuery());
 
 // ── Service Worker Registration & Update ──
 // Registration runs from the deferred startup hook (DOMContentLoaded → requestIdleCallback)
