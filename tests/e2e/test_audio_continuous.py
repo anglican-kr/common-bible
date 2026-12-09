@@ -17,6 +17,7 @@
   - 넘어갈 때 「일시정지」와 「재생」을 알리지 않는다. 사용자가 누른 재생과 일시정지는 알리고, 연속 재생을 끄면 장 끝에서 「일시정지」를 알린다
   - 화면이 따라가며 오디오 바를 다시 그려도 키보드 초점은 같은 컨트롤(재생 단추, 재생 위치, 재생 속도)에 남는다(WCAG 2.4.3)
   - 잠금 화면에 장 이름을 보이고, 앞 장과 다음 장 단추는 그 장을 재생한다. 갈 장이 없으면 재생을 그대로 둔다
+  - 다음 장이 있으면 반복 재생으로 두어 장이 저절로 끝나지 않게 하고, 처음으로 돌아오는 순간 넘어간다(ADR-073 §6)
 
 오디오 파일 없이 시험하려고 `test_audio.py`의 가짜 오디오(`_STUB_AUDIO`)를 쓴다. `ended`는 직접 보낸다.
 """
@@ -27,7 +28,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .conftest import RECORD_ANNOUNCEMENTS
-from .test_audio import BASE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _count, _is_visible, _open_chapter
+from .test_audio import BASE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _continuous_off, _count, _is_visible, _open_chapter
 from .test_navigation import _page_view_context, _sent
 
 
@@ -506,6 +507,93 @@ def test_목록에_없는_책이면_잠금_화면의_장_이름을_지운다(bro
     assert page.evaluate("() => window.__fakeMediaSession.metadata") is None
     ctx.close()
 
+
+
+# ── 장이 저절로 끝나기 전에 넘긴다 (ADR-073 §6) ──
+
+_PLAYHEAD = """() => {
+  window.__t = 0;
+  Object.defineProperty(window.__audio, 'currentTime', { get: () => window.__t, set: (v) => { window.__t = v; }, configurable: true });
+}"""
+
+
+def _play_to(page, t: float):
+    """재생 위치가 t초가 되어 `timeupdate`가 왔다."""
+    page.evaluate("(t) => { window.__t = t; window.__audio.dispatchEvent(new Event('timeupdate')); }", t)
+
+
+def _wrap(page):
+    """반복 재생이 끝에서 처음으로 돌아갔다. 브라우저는 처음으로 옮기며 `seeking`을 보낸다."""
+    page.evaluate("() => { window.__t = 0.05; window.__audio.dispatchEvent(new Event('seeking')); }")
+
+
+def _playing_with_loop(page):
+    """재생을 누르면 재생 모듈이 오디오 목록을 읽고, 다음 장이 있으면 반복 재생을 켠다."""
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate(_PLAYHEAD)
+    page.locator(".audio-play-btn").click()
+    page.wait_for_function("() => window.__audio.loop === true")
+
+
+def test_다음_장이_있으면_반복_재생으로_두고_처음으로_돌아오는_순간_넘어간다(browser):
+    """아이폰의 홈 화면 앱은 소리가 저절로 끝나면(`ended`) 오디오 세션을 닫고, 잠긴 화면에서는 다음 장이 소리를 내지 못한다. 그래서
+    장이 끝나지 않게 반복 재생으로 두고, 처음으로 돌아가는 순간 같은 사건 안에서 다음 장을 넣는다(dev의 재생 기록 2026-12-09)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    _playing_with_loop(page)
+    _play_to(page, 99.9)
+    _wrap(page)
+    assert page.evaluate("() => window.__st.paused") is False, "the next chapter must be playing in the same event"
+    _wait_path(page, "/gen/2")
+    assert page.evaluate("() => window.__audioCount") == 1, "the next chapter must play in the same player"
+    assert _count(page, "gen", 1) == 1, "the chapter played to its end must be counted"
+    assert page.evaluate("() => localStorage.getItem('bible-audio-pos')") is None, "a chapter heard to the end keeps no place"
+    ctx.close()
+
+
+def test_재생_위치를_늦게_알려도_처음으로_돌아온_것을_안다(browser):
+    """잠긴 화면에서는 `timeupdate`가 드물게 올 수 있다. 마지막으로 본 위치(97초)에 그 뒤 흐른 시간을 더해 끝에 이르렀는지 본다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    _playing_with_loop(page)
+    _play_to(page, 97)
+    page.wait_for_timeout(2000)
+    _wrap(page)
+    _wait_path(page, "/gen/2")
+    ctx.close()
+
+
+def test_연속_재생을_끄면_반복하지_않고_끝에서_멈춘다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    _playing_with_loop(page)
+    _continuous_off(page)
+    _play_to(page, 95)   # within the last 10 s the engine decides again
+    assert page.evaluate("() => window.__audio.loop") is False
+    ctx.close()
+
+
+def test_마지막_장은_반복하지_않는다(browser):
+    """요한의 묵시록 21장에서는 반복을 켜고(목록을 읽었다), 22장으로 옮기면 다음 장이 없어 끈 채 둔다."""
+    ctx, page = _open_chapter(browser, "rev/21", init_script=_STUB_AUDIO)
+    _playing_with_loop(page)
+    page.evaluate("() => navigate('/rev/22')")
+    _wait_path(page, "/rev/22")
+    page.locator(".audio-play-btn").click()
+    _play_to(page, 95)
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.loop") is False
+    ctx.close()
+
+
+def test_끝_가까이에서_처음으로_옮기면_넘어가지_않는다(browser):
+    """사용자가 진행 막대를 끝 가까이에서 처음으로 끌어도 반복 재생이 돌아온 것으로 보지 않는다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    _playing_with_loop(page)
+    _play_to(page, 99.5)
+    page.evaluate("""() => { const p = document.querySelector('.audio-progress'); p.value = '0';
+      p.dispatchEvent(new Event('input')); window.__audio.dispatchEvent(new Event('seeking')); }""")
+    page.wait_for_timeout(1000)
+    assert page.evaluate("() => location.pathname") == "/gen/1"
+    assert page.evaluate("() => window.__audioCount") == 1
+    ctx.close()
 
 # ── 재생 기록 (dev 호스트만, 임시. known-issues §119) ──
 
