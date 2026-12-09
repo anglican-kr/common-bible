@@ -1,6 +1,6 @@
 # 오디오
 
-소유 코드: `js/app/audio-player.js`, `js/audio-cache.js`
+소유 코드: `js/app/audio-player.js`, `js/app/audio-engine.js`, `js/audio-cache.js`
 
 장마다 mp3를 재생하는 플레이어와 오디오 캐시, 들은 장을 읽은 장으로 세는 일을 다룬다. mp3는 `common-bible-audio` 저장소(Git LFS)에 있다.
 
