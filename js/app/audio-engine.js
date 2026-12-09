@@ -143,6 +143,8 @@ let _advanceSeq = 0;
  * screen is not moved over it, and no advance starts (_userRouted).
  */
 let _screenRoute = 0;
+/** Set once the attached chapter was asked to play (a play() the player ran, or the advance to it); a chapter put in clears it (playAsked). */
+let _playAsked = false;
 
 /**
  * Save the played ranges of the current audio into the heard store (`bible-audio-heard`). A prologue (chapter 0) is
@@ -223,6 +225,7 @@ function _player() {
   const audio = new Audio();
   audio.addEventListener("play", () => {
     if (!_spot) return;
+    _playAsked = true;
     // Touch LRU metadata + opportunistically request persisted storage on
     // first play after install (value moment, ADR-016 §F).
     const absUrl = new URL(mp3Path(_spot), location.href).href;
@@ -325,6 +328,7 @@ function _put(bookId, chapter) {
   const audio = _player();
   _spot = { bookId, chapter };
   _heardDone = false;
+  _playAsked = false;
   _prefetchedFor = null;
   _resumeAt = loadAudioTime(bookId, chapter);
   // Always preload metadata so total duration is visible before first play.
@@ -472,6 +476,8 @@ function go(step, ended = false) {
     _put(next.bookId, next.chapter);
     // Asked for before play(), so an error play() brings drops the move however soon it comes (the error listener).
     _follow(next);
+    // Before play(): a source already known to be bad refuses it with no `play` event.
+    _playAsked = true;
     // play() settles once the chapter plays, or when it is refused, interrupted or fails; the refusal leaves the player
     // paused and its bar showing so, and a load failure is the error listener's.
     audio.play().then(settled, settled);
@@ -554,6 +560,16 @@ function advancing() {
   return _advancing;
 }
 
+/**
+ * Was the attached chapter asked to play (the user's press, or the player moving on to it)? An mp3 that fails after that
+ * stops a sound the listener was hearing or waiting for; one that fails while the chapter only loads for its screen does
+ * not (audio-player.js announces the first only).
+ * @returns {boolean}
+ */
+function playAsked() {
+  return _playAsked;
+}
+
 /** @returns {HTMLAudioElement | null} the player while a chapter is attached */
 function element() {
   return _spot ? _audio : null;
@@ -605,4 +621,4 @@ function setRate(rate) {
   audio.playbackRate = rate;
 }
 
-export { mp3Path, attach, detach, element, spot, toggle, seek, setRate, savePosition, go, audioKeys, advancing };
+export { mp3Path, attach, detach, element, spot, toggle, seek, setRate, savePosition, go, audioKeys, advancing, playAsked };

@@ -12,7 +12,7 @@
   - 재생 속도는 장이 넘어가도 그대로다
   - 다음 장의 본문을 받지 못하면 화면은 앞 장에 둔다
   - 넘어간 장을 다시 그려도 플레이어를 멈추지 않는다
-  - 넘어간 장의 mp3를 받지 못하면 안내를 보이고, 화면을 옮기지 않는다
+  - 넘어간 장의 mp3를 받지 못하면 안내를 보이고 스크린 리더에 알리며, 화면을 옮기지 않는다
   - 소리를 따라 옮긴 화면은 방문(page_view)으로 세지 않는다
   - 넘어갈 때 「일시정지」와 「재생」을 알리지 않는다. 사용자가 누른 재생과 일시정지는 알리고, 연속 재생을 끄면 장 끝에서 「일시정지」를 알린다
   - 화면이 따라가며 오디오 바를 다시 그려도 키보드 초점은 같은 컨트롤(재생 단추, 재생 위치, 재생 속도)에 남는다(WCAG 2.4.3)
@@ -25,7 +25,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .conftest import RECORD_ANNOUNCEMENTS
-from .test_audio import BASE, _STUB_AUDIO, _count, _is_visible, _open_chapter
+from .test_audio import BASE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _count, _is_visible, _open_chapter
 from .test_navigation import _page_view_context, _sent
 
 
@@ -253,6 +253,7 @@ def test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    page.evaluate(RECORD_ANNOUNCEMENTS)
     page.evaluate("""() => {
       const a = window.__audio;
       a.play = function () {
@@ -269,7 +270,39 @@ def test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_
     assert shown_at == "/gen/1", "the screen stays where it was: nothing plays to follow"
     assert page.evaluate("() => window.getCurrentAudio()") is None, "the failed chapter must leave the player empty"
     expect(page.locator(".audio-unavailable")).to_have_count(1)
+    # The player stopped with no press: a screen reader user hears why (WCAG 4.1.3).
+    assert page.evaluate("() => window.__said") == [UNAVAILABLE_NOTICE]
     assert not errors, errors
+    ctx.close()
+
+
+def test_재생하던_장의_mp3를_받지_못하게_되면_안내를_알린다(browser):
+    """재생을 누른 뒤 mp3를 더 받지 못하면(연결이 끊김) 소리가 멈추고 바가 안내로 바뀐다. 스크린 리더에도 그 까닭을 알린다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.locator(".audio-play-btn").click()
+    page.wait_for_timeout(300)   # the bar's 「재생」 is said in the next frame
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.evaluate("""() => {
+      const a = window.__audio;
+      Object.defineProperty(a, 'error', { get: () => ({ code: 2 }), configurable: true });
+      a.dispatchEvent(new Event('error'));
+    }""")
+    page.wait_for_selector(".audio-unavailable")
+    page.wait_for_function("(n) => window.__said.includes(n)", arg=UNAVAILABLE_NOTICE)
+    ctx.close()
+
+
+def test_장을_열며_mp3를_받지_못하면_안내는_보이기만_하고_제목_알림을_남긴다(browser):
+    """장을 열면 mp3를 바로 요청하므로, 받지 못하면 재생을 누르기 전에 바가 안내로 바뀐다. 이때는 알리지 않는다. 알리는 칸이 하나라
+    라우터가 알린 장 제목(또는 업데이트 안내)을 덮어쓴다. 안내는 바 자리에서 읽을 수 있다."""
+    ctx, page = _open_chapter(browser, "gen/1")
+    page.locator(".audio-unavailable").wait_for(state="visible")
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.evaluate("() => navigate('/gen/2')")
+    page.wait_for_function("() => location.pathname === '/gen/2' && document.title.startsWith('창세기 2장')")
+    page.locator(".audio-unavailable").wait_for(state="visible")
+    page.wait_for_timeout(500)
+    assert page.evaluate("() => window.__said") == ["창세기 2장"]
     ctx.close()
 
 

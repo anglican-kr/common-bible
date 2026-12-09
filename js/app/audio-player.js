@@ -17,7 +17,7 @@
 // of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
-import { mp3Path, attach, detach, element, spot, toggle, seek, setRate, savePosition, advancing } from "./audio-engine.js";
+import { mp3Path, attach, detach, element, spot, toggle, seek, setRate, savePosition, advancing, playAsked } from "./audio-engine.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
@@ -335,13 +335,15 @@ function showAudioPlayer(bookId, chapter) {
     // chapter in the player before the screen follows (ADR-073 §3), and that chapter's mp3 is the one that failed.
     const failed = spot() ?? { bookId, chapter };
     const src = mp3Path(failed);
+    // Read now: detach() below empties the player.
+    const stoppedPlay = playAsked();
     audioErrorNotice(src, audioManifestKey(failed.bookId, failed.chapter), signal).then((notice) => {
       // Leaving the chapter or turning the player off while the checks ran aborted this signal; this chapter's notice
       // must not replace the bar the next chapter has built.
       if (signal.aborted) return;
       _unbindBar();
       detach();
-      showAudioUnavailable(notice);
+      showAudioUnavailable(notice, stoppedPlay);
     });
   }
   audio.addEventListener("error", showNotice, { signal });
@@ -355,8 +357,11 @@ function showAudioPlayer(bookId, chapter) {
   if (audio.error) showNotice();
 }
 
-/** @param {AudioNotice} notice */
-function showAudioUnavailable(notice) {
+/**
+ * @param {AudioNotice} notice
+ * @param {boolean} [stoppedPlay]  the mp3 failed after the chapter was asked to play (audio-engine.js `playAsked`)
+ */
+function showAudioUnavailable(notice, stoppedPlay = false) {
   clearNode($audioBar);
   const msg = el("p", { className: "audio-unavailable" });
   // 두 안내 모두 같은 아이콘을 쓴다.
@@ -364,6 +369,11 @@ function showAudioUnavailable(notice) {
   msg.appendChild(document.createTextNode(` ${AUDIO_NOTICE_TEXT[notice]}`));
   $audioBar.appendChild(msg);
   $audioBar.hidden = false;
+  // 듣던 소리나 기다리던 소리(누른 재생, 다음 장으로 넘어간 재생)가 이 오류로 멈췄으면 스크린 리더에도 알린다(WCAG 4.1.3). 연속
+  // 재생으로 넘어간 장이면 아무것도 누르지 않았는데 소리가 멈춘다. 장을 열며 미리 받다가 실패한 것은 알리지 않는다. 알리는 칸이
+  // 하나라 라우터가 알린 장 제목이나 업데이트 안내를 덮어쓰고, 안내는 바 자리에서 읽을 수 있다(2026-12-09). 안내로 포커스를 옮기는
+  // 일은 known-issues §117.
+  if (stoppedPlay) announce(AUDIO_NOTICE_TEXT[notice]);
 }
 
 // Live-toggle the audio player from the settings popover. Off: tear it down
