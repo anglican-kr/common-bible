@@ -19,7 +19,7 @@ title: "fix: 운문 절의 병행 ※ 자리"
 ## 검증
 
 - 유닛 `node --test tests/unit/*.test.js` 2701 통과, `npm run typecheck` 통과. 이 컨테이너에는 `npm ci`를 하지 않아 `strip_deploy.test.js`가 terser를 찾지 못했고, 설치한 뒤 통과했다(변경과 상관없음).
-- e2e(Chromium): `test_poetry_wrap.py` 38, `test_lectionary_view.py`, `test_lectionary_cites.py` 16, `test_office_readings.py`, `test_note_tooltip.py`, `test_copy.py` 모두 통과. 새 시험이 6곳을 390px 18px와 320px 24px에서 잰다. ※가 첫 행 안에 있는지, 첫 낱자가 다른 행과 맞는지, 「150」으로 바꾼 절 번호와 따옴표, 〔와 겹치지 않는지, 설정을 끄면 따옴표가 제자리인지, 반절 하(줄 경계와 문구 경계)에서 ※가 남는지 본다. 새 시험은 고치기 전에 실패하는 것을 보았다(〔 규칙은 그 CSS를 잠시 빼서 실패를 보았다).
+- e2e(Chromium): `test_poetry_wrap.py` 38, `test_lectionary_view.py`, `test_lectionary_cites.py` 16, `test_office_readings.py`, `test_note_tooltip.py`, `test_copy.py` 모두 통과. 새 시험이 6곳을 390px 18px와 320px 24px에서 잰다. ※가 첫 행 안에 있는지, 첫 글자(따옴표로 시작하면 따옴표 다음 글자)가 다른 행과 맞는지, 「150」으로 바꾼 절 번호와 따옴표, 〔와 겹치지 않는지, 설정을 끄면 따옴표가 제자리인지, 반절 하(줄 경계와 문구 경계)에서 ※가 남는지 본다. 새 시험은 고치기 전에 실패하는 것을 보았다(〔 규칙은 그 CSS를 잠시 빼서 실패를 보았다).
 - 화면: 1역대 16:8, 16:35, 마태 5:3, 23:37을 Chromium에서 18px와 24px로 찍어 보았다. 아이폰 Safari는 이 컨테이너에서 띄울 수 없어 dev 배포 뒤 기기에서 확인해야 한다.
 
 ## 갱신한 문서

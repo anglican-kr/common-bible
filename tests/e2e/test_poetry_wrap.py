@@ -505,8 +505,8 @@ _POETRY_PARALLELS = {
     "/matt/23": ["23:37-39"],
 }
 
-# ※마다 그 자리. 첫 글자는 절 번호, ※, U+2060을 뺀 첫 글자(여백에 그리는 따옴표면 그 따옴표)이고, 첫 낱자는 따옴표를 건너뛴
-# 첫 글자다. 견줄 자리는 같은 장에서 ※가 없는 다음 운문 첫 행의 첫 낱자다. x는 모두 그 행 상자의 왼쪽 끝에서 잰다.
+# ※마다 그 자리. 첫 글자는 절 번호, ※, U+2060을 뺀 첫 글자(여백에 그리는 따옴표면 그 따옴표)이고, `letter`는 따옴표를 건너뛴
+# 첫 글자다. 견줄 자리는 같은 장에서 ※가 없는 다음 운문 첫 행의 `letter`다. x는 모두 그 행 상자의 왼쪽 끝에서 잰다.
 # 절 번호는 생성 글자(::before)라 가장 긴 「150」으로 바꾸고 같은 글꼴로 캔버스에서 폭을 잰다(〔 시험과 같다).
 _PARALLEL_SPOTS = r"""(ranges) => ranges.map(range => {
   const a = document.querySelector(`.chapter-text .parallel-anchor[data-parallel-range='${range}']`);
@@ -553,7 +553,7 @@ _PARALLEL_SPOTS = r"""(ranges) => ranges.map(range => {
 @pytest.mark.parametrize("width, font", [(390, 18), (320, 24)])
 def test_poetry_parallel_anchor_sits_in_the_first_line(browser, path, width, font):
     """운문 절에서 시작하는 병행 단락의 ※는 그 절 첫 행 안, 절 번호 뒤의 들여 쓴 자리에 있다(ADR-027 §2 「화면」).
-    ※만 있는 줄이 생기지 않고, 첫 낱자는 다른 운문 행의 첫 낱자와 같은 자리에 있으며, ※는 세 자리 절 번호와도, 첫 행이
+    ※만 있는 줄이 생기지 않고, 첫 글자(따옴표로 시작하면 따옴표 다음 글자)는 다른 운문 행의 첫 글자와 같은 자리에 있으며, ※는 세 자리 절 번호와도, 첫 행이
     여백에 그리는 따옴표와도 겹치지 않는다."""
     ctx = _phone(browser, width=width, font=font)
     try:
