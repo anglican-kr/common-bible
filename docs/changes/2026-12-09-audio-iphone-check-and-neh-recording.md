@@ -1,6 +1,7 @@
 ---
 date: 2026-12-09
 branch: claude/confident-wright-4fn6z9
+pr: 879
 title: "docs: 연속 재생 아이폰 확인 결과와 느헤미야 녹음 오류 기록"
 ---
 
