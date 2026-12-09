@@ -1887,6 +1887,9 @@ declare global {
     getCurrentAudio?: () => HTMLAudioElement | null;
     // audio-player.js: the bar's play button (audio-engine.js `toggle`), which the space key presses too.
     toggleAudio?: () => void;
+    // audio-engine.js, dev hosts only (temporary): the play log kept in localStorage (`bible-audio-log`). app.js notes an
+    // update reload in it; settings-ui.js copies and clears it.
+    audioLog?: { note(what: string, detail?: string): void; report(): string; clear(): void };
     // Google Analytics gtag.js wrapper — set by gtag-init.js (window.gtag).
     // Module-load assignment because each ESM module has its own gtag scope.
     gtag?: (...args: any[]) => void;

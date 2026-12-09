@@ -21,6 +21,8 @@
 오디오 파일 없이 시험하려고 `test_audio.py`의 가짜 오디오(`_STUB_AUDIO`)를 쓴다. `ended`는 직접 보낸다.
 """
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -502,4 +504,48 @@ def test_목록에_없는_책이면_잠금_화면의_장_이름을_지운다(bro
     assert _lock_title(page) == "창세기 1장", "precondition"
     page.evaluate("() => { history.replaceState(null, '', '/xyz/1'); applyAudioShow(true); }")
     assert page.evaluate("() => window.__fakeMediaSession.metadata") is None
+    ctx.close()
+
+
+# ── 재생 기록 (dev 호스트만, 임시. known-issues §119) ──
+
+_SEED_LOG = "localStorage.setItem('bible-audio-log', JSON.stringify(['00:00:00.000 앞 페이지의 줄']));"
+
+
+def _log_lines(page):
+    return page.evaluate("() => window.audioLog.report()").split("기록(오래된 것부터):\n", 1)[1].splitlines()
+
+
+def test_재생_기록은_앞_페이지의_줄에_이어_넘어가기를_적는다(browser):
+    """dev 호스트(localhost 포함)의 재생 모듈은 한 일과 플레이어의 사건을 기기 저장소에 적는다. 앱을 다시 불러온 페이지는 앞
+    페이지가 남긴 줄 뒤에 잇는다. 아이폰에서 잠긴 동안 앱이 다시 불러와졌는지 보려는 것이다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_SEED_LOG + _STUB_AUDIO)
+    _end(page)
+    _wait_path(page, "/gen/2")
+    lines = _log_lines(page)
+    assert lines[0] == "00:00:00.000 앞 페이지의 줄"
+    assert "앱 시작 navigate /gen/1" in lines[1], lines[1]
+
+    def at(text):
+        return next(i for i, line in enumerate(lines) if text in line)
+
+    order = [at("장 화면 gen-1 /gen/1"), at("장 넣기 gen-1"), at("플레이어 ended"), at("장 끝 연속 재생"),
+             at("넘어가기(장 끝) 다음 장"), at("장 넣기 gen-2"), at("화면 옮김 /gen/2"), at("장 화면 gen-2 /gen/2")]
+    assert order == sorted(order), lines
+    # Each line ends with the player and the page as they were then.
+    assert re.search(r"플레이어 ended \| gen-1 [\d.]+/100\.0 \S+ r\d n\d \| 보임$", lines[at("플레이어 ended")]), lines
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-audio-log')).length") == len(lines)
+    ctx.close()
+
+
+def test_재생_기록은_앱이_시키지_않은_재생_위치_이동을_가린다(browser):
+    """잠금 화면의 10초 앞뒤 단추는 플레이어를 직접 옮긴다. 재생 모듈이 옮긴 것(진행 막대)과 가려 적는다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('seeking'))")
+    page.evaluate("""() => { const p = document.querySelector('.audio-progress'); p.value = '30';
+      p.dispatchEvent(new Event('input')); window.__audio.dispatchEvent(new Event('seeking')); }""")
+    seeks = [line for line in _log_lines(page) if "플레이어 seeking" in line or "사용자 이동" in line]
+    assert "앱이 시키지 않은 이동" in seeks[0], seeks
+    assert "사용자 이동 30" in seeks[1], seeks
+    assert "앱이 시키지 않은 이동" not in seeks[2], seeks
     ctx.close()

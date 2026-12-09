@@ -146,6 +146,117 @@ let _screenRoute = 0;
 /** Set once the attached chapter was asked to play (a play() the player ran, or the advance to it); a chapter put in clears it (playAsked). */
 let _playAsked = false;
 
+// ── BEGIN PLAY_LOG ──
+// 재생 기록(dev 호스트만, 임시). 실제 아이폰의 홈 화면 앱에서 잠긴 채 다음 장으로 넘어간 뒤 소리가 나지 않은 일, 장 화면을 떠나도
+// 바 없이 소리가 남은 일, 잠금 화면의 앞뒤 장 단추가 10초 이동 단추로 바뀐 일의 원인을 찾으려고, 재생 모듈이 한 일과 플레이어와
+// 페이지의 사건을 시각과 함께 적는다(known-issues §119, 2026-12-09). 앱을 다시 불러와도 남도록 기기 저장소에 적고, 설정 맨 아래의
+// 단추로 복사한다. 원인을 찾으면 이 블록, 그 단추, 기록을 부르는 줄을 함께 지운다.
+const LOG_KEY = "bible-audio-log";
+// About 150 KB of text: enough for a night of chapter changes and 15 s beats, small for localStorage.
+const LOG_MAX = 1500;
+const LOG_BEAT_MS = 15000;
+const _logOn = window.appHelpers?.isDevHost?.(location.hostname) ?? false;
+/** @type {string[] | null} The lines kept so far, read from storage on the first line of this page. */
+let _logCache = null;
+/** When the engine itself last moved the playhead (seek, resume); a `seeking` long after it came from elsewhere (the lock screen's ±10 s buttons). */
+let _appSeekAt = 0;
+
+/** @returns {string[]} */
+function _logLines() {
+  if (_logCache) return _logCache;
+  try {
+    const kept = JSON.parse(localStorage.getItem(LOG_KEY) || "[]");
+    _logCache = Array.isArray(kept) ? kept : [];
+  } catch {
+    _logCache = [];
+  }
+  return _logCache;
+}
+
+/** The player in a few words: the chapter in it, time/length, running state, ready and network states. */
+function _playerState() {
+  const a = _audio;
+  if (!a) return "플레이어 없음";
+  const where = _spot ? `${_spot.bookId}-${_spot.chapter}` : a.currentSrc ? `장 없음(${a.currentSrc.split("/").pop()})` : "장 없음";
+  const run = a.ended ? "끝" : a.paused ? "멈춤" : "재생";
+  const length = Number.isFinite(a.duration) ? a.duration.toFixed(1) : "?";
+  return `${where} ${a.currentTime.toFixed(1)}/${length} ${run} r${a.readyState} n${a.networkState}${a.error ? ` 오류${a.error.code}` : ""}`;
+}
+
+/** @param {string} what @param {string} [detail] */
+function _log(what, detail = "") {
+  if (!_logOn) return;
+  const d = new Date();
+  const time = `${d.toTimeString().slice(0, 8)}.${String(d.getMilliseconds()).padStart(3, "0")}`;
+  const shown = document.visibilityState === "visible" ? "보임" : "가려짐";
+  const lines = _logLines();
+  lines.push(`${time} ${what}${detail ? ` ${detail}` : ""} | ${_playerState()} | ${shown}`);
+  if (lines.length > LOG_MAX) lines.splice(0, lines.length - LOG_MAX);
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(lines)); } catch { /* storage full or blocked: the line stays in memory */ }
+}
+
+/** @returns {string} what the iPhone's audio session is set to and doing ("playback/active"), or "없음" */
+function _audioSessionState() {
+  const session = /** @type {any} */ (navigator).audioSession;
+  return session ? `${session.type}/${session.state}` : "없음";
+}
+
+/** @returns {string} the log with the state now on top, as text to paste into a report */
+function _logReport() {
+  const a = _audio;
+  const ms = _mediaSession();
+  const standalone = matchMedia("(display-mode: standalone)").matches || /** @type {any} */ (navigator).standalone === true;
+  const version = window.appHelpers.versionFooter(window.appVersion, window.appBuild, location.hostname).label;
+  const head = [
+    `재생 기록 ${version} ${new Date().toISOString()}`,
+    `기기: ${navigator.userAgent}`,
+    `홈 화면 앱: ${standalone ? "예" : "아니오"}, 화면: ${document.visibilityState}, 주소: ${location.pathname}`,
+    `소리 세션: ${_audioSessionState()}, 잠금 화면: ${ms?.metadata?.title ?? "이름 없음"} ${ms?.playbackState ?? ""}`,
+    `재생 모듈: 장 ${_spot ? `${_spot.bookId}-${_spot.chapter}` : "없음"}, 옮길 장 ${_moveTo ? `${_moveTo.bookId}-${_moveTo.chapter}` : "없음"}, `
+      + `넘어가는 중 ${_advancing}, 넘어가기 번호 ${_advanceSeq}, 경로 번호 ${_screenRoute}/${window.routeSeq?.() ?? "?"}`,
+    a ? `플레이어: ${a.currentSrc || "소스 없음"} ${_playerState()} 속도 ${a.playbackRate}/${a.defaultPlaybackRate}` : "플레이어: 없음",
+    "",
+    "기록(오래된 것부터):",
+  ];
+  return head.concat(_logLines()).join("\n");
+}
+
+if (_logOn) {
+  const nav = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType("navigation")[0]);
+  const ios = navigator.userAgent.match(/OS (\d+)_(\d+)/);
+  _log("앱 시작", `${nav?.type ?? "?"} ${location.pathname} iOS ${ios ? `${ios[1]}.${ios[2]}` : "아님"} 소리 세션 ${_audioSessionState()}`);
+  document.addEventListener("visibilitychange", () => _log(document.visibilityState === "visible" ? "화면 보임" : "화면 가려짐"));
+  window.addEventListener("pagehide", (e) => _log("페이지 떠남", e.persisted ? "보관" : ""));
+  window.addEventListener("pageshow", (e) => { if (e.persisted) _log("페이지 되살아남"); });
+  document.addEventListener("freeze", () => _log("페이지 얼림"));
+  document.addEventListener("resume", () => _log("페이지 풀림"));
+  /** @type {any} */ (navigator).audioSession?.addEventListener?.("statechange", () => _log("소리 세션 바뀜", _audioSessionState()));
+  // A line every 15 s while the player runs: a gap between them is a time the page's script did not run.
+  setInterval(() => { if (_audio && !_audio.paused) _log("재생 중"); }, LOG_BEAT_MS);
+  window.audioLog = {
+    note: _log,
+    report: _logReport,
+    clear() {
+      _logCache = [];
+      try { localStorage.removeItem(LOG_KEY); } catch { /* blocked: nothing kept */ }
+    },
+  };
+}
+
+/** Log the player's events, before the engine's own listeners act on them. @param {HTMLAudioElement} audio */
+function _logPlayer(audio) {
+  if (!_logOn) return;
+  const types = ["loadstart", "loadedmetadata", "canplay", "play", "playing", "waiting", "stalled", "pause", "ended",
+    "seeking", "seeked", "ratechange", "emptied", "abort", "error"];
+  for (const type of types) {
+    audio.addEventListener(type, () => {
+      const notOurs = type === "seeking" && Date.now() - _appSeekAt > 1000;
+      _log(`플레이어 ${type}`, notOurs ? "앱이 시키지 않은 이동" : "");
+    });
+  }
+}
+// ── END PLAY_LOG ──
+
 /**
  * Save the played ranges of the current audio into the heard store (`bible-audio-heard`). A prologue (chapter 0) is
  * never counted, so nothing would ever clear its entry: it is not recorded (ADR-069 §1).
@@ -208,6 +319,7 @@ function _countHeard() {
 
 function _onEnded() {
   if (!_spot) return;
+  _log("장 끝", loadAudioContinuous() ? "연속 재생" : "연속 재생 꺼짐");
   clearAudioTime();
   // 앞 장을 먼저 세고 다음 장으로 넘어간다. 화면이 다음 장으로 옮겨 가면 앞 장의 화면이 닫혀 그 장을 세지 못한다(ADR-073 §3, ADR-069 §1).
   // 연속 재생을 끄면 지금처럼 한 장이 끝나면 멈춘다(ADR-073 §1)
@@ -223,6 +335,7 @@ function _onEnded() {
 function _player() {
   if (_audio) return _audio;
   const audio = new Audio();
+  _logPlayer(audio);
   audio.addEventListener("play", () => {
     if (!_spot) return;
     _playAsked = true;
@@ -242,7 +355,10 @@ function _player() {
     savePosition();
   });
   audio.addEventListener("loadedmetadata", () => {
-    if (_resumeAt && _resumeAt < audio.duration - 3) audio.currentTime = _resumeAt;
+    if (_resumeAt && _resumeAt < audio.duration - 3) {
+      _appSeekAt = Date.now();
+      audio.currentTime = _resumeAt;
+    }
   });
   audio.addEventListener("timeupdate", () => {
     if (!_spot) return;
@@ -284,21 +400,24 @@ function _showOnLockScreen() {
   if (book) {
     const title = _spot.chapter === 0 ? `${book.name_ko} 머리말` : window.appHelpers.chapterLabel(book, _spot.chapter);
     session.metadata = new MediaMetadata({ title, artist: "공동번역성서" });
+    _log("잠금 화면 이름", title);
   } else {
     // A book the list does not know: no name for it, and the chapter let go of must not stay named.
     session.metadata = null;
+    _log("잠금 화면 이름 지움");
   }
   if (_sessionReady) return;
   _sessionReady = true;
+  _log("잠금 화면 단추 등록");
   // The handlers stay registered after detach(): they act only while a chapter is attached (element() is null otherwise),
   // and registering again on every chapter would only repeat the same calls.
   // 앞 장과 다음 장 단추는 연속 재생 설정과 상관없이 그 장으로 옮기고 재생한다(설계 continuous-audio §3).
   const handlers = /** @type {[MediaSessionAction, () => void][]} */ ([
     // Through the engine like the bar's own button, so the bar announces the press and the cache is touched.
-    ["play", () => { if (element()?.paused) toggle(); }],
-    ["pause", () => { if (element() && !element()?.paused) toggle(); }],
-    ["previoustrack", () => go(-1)],
-    ["nexttrack", () => go(1)],
+    ["play", () => { _log("잠금 화면 재생"); if (element()?.paused) toggle(); }],
+    ["pause", () => { _log("잠금 화면 일시정지"); if (element() && !element()?.paused) toggle(); }],
+    ["previoustrack", () => { _log("잠금 화면 앞 장"); go(-1); }],
+    ["nexttrack", () => { _log("잠금 화면 다음 장"); go(1); }],
   ]);
   for (const [action, handler] of handlers) {
     try { session.setActionHandler(action, handler); } catch { /* an action this browser does not know */ }
@@ -313,6 +432,7 @@ function _showOnLockScreen() {
  */
 function attach(bookId, chapter) {
   _screenRoute = window.routeSeq?.() ?? 0;
+  _log("장 화면", `${bookId}-${chapter} ${location.pathname} 경로 번호 ${_screenRoute}`);
   _put(bookId, chapter);
 }
 
@@ -335,11 +455,13 @@ function _put(bookId, chapter) {
   // ADR-016 excludes preload accesses from LRU, so this does not pollute cache signals.
   audio.preload = "metadata";
   audio.src = mp3Path(_spot);
+  _log("장 넣기", `${bookId}-${chapter}`);
   _showOnLockScreen();
 }
 
 /** Let go of the attached chapter and empty the player; no chapter is attached afterwards. */
 function detach() {
+  _log("장 빼기", location.pathname);
   // Leaving the chapter screen, or the bar's notice for an mp3 that failed: a move still waiting is dropped (ADR-073 §3).
   _dropMove();
   _advancing = false;
@@ -432,11 +554,19 @@ async function _prefetchNext() {
     // The text is fetched alongside the mp3 (loadChapter takes no signal; a late result is only cached).
     (next.chapter === 0 ? loadPrologue(next.bookId) : loadChapter(next.bookId, next.chapter)).catch(() => {});
     const src = mp3Path(next);
-    if (await caches.match(src, { ignoreVary: true })) return;
+    const nextKey = `${next.bookId}-${next.chapter}`;
+    if (await caches.match(src, { ignoreVary: true })) {
+      _log("미리 받기 필요 없음", nextKey);
+      return;
+    }
     // Through the service worker, which saves the copy in the audio cache once the body is whole.
     const res = await fetch(src, { signal: ctl.signal });
     if (res.ok) await res.arrayBuffer();
-  } catch { /* offline, aborted, or no Cache Storage: nothing to do */ }
+    _log("미리 받음", `${nextKey} ${res.status}`);
+  } catch (e) {
+    // Offline, aborted, or no Cache Storage: nothing to do.
+    _log("미리 받기 실패", /** @type {Error} */ (e)?.name ?? String(e));
+  }
 }
 
 /**
@@ -454,6 +584,7 @@ function go(step, ended = false) {
   // Set at once: the bar's `ended` listener runs right after this one and must see that the player goes on.
   const seq = ++_advanceSeq;
   _advancing = true;
+  _log(ended ? "넘어가기(장 끝)" : "넘어가기(단추)", step === 1 ? "다음 장" : "앞 장");
   const settled = () => { if (seq === _advanceSeq) _advancing = false; };
   /** @param {ReadonlySet<string> | null} listed */
   const playNext = (listed) => {
@@ -461,12 +592,14 @@ function go(step, ended = false) {
     // chapter or none, or the user started a route to another screen: that newer choice stands. (A next chapter started
     // on the way to that screen would sound only until the screen puts its own chapter in the player.)
     if (seq !== _advanceSeq || _spot !== from || _userRouted()) {
+      _log("넘어가기 버림", seq !== _advanceSeq ? "새 요청" : _spot !== from ? "장이 바뀜" : "사용자가 다른 화면으로 감");
       settled();
       return;
     }
     const books = getBooksCache();
     const next = books ? stepChapter(books, loadBookOrder(), from, step, listed) : null;
     if (!next) {
+      _log("갈 장 없음", books ? "" : "책 목록 없음");
       settled();
       // The browser has already stopped a chapter that ended; this only makes sure. 창세기 1장에서 잠금 화면의 앞 장 단추를
       // 눌러도 듣던 장을 멈추지 않는다(최종 리뷰 2026-12-09).
@@ -480,12 +613,21 @@ function go(step, ended = false) {
     _playAsked = true;
     // play() settles once the chapter plays, or when it is refused, interrupted or fails; the refusal leaves the player
     // paused and its bar showing so, and a load failure is the error listener's.
-    audio.play().then(settled, settled);
+    audio.play().then(() => {
+      _log("다음 장 play() 됨");
+      settled();
+    }, (e) => {
+      _log("다음 장 play() 거절", /** @type {Error} */ (e)?.name ?? String(e));
+      settled();
+    });
   };
   // No wait when the list is known (read on the first play): on iOS the same player went on to the next chapter on a
   // locked screen with play() straight from `ended` (설계 continuous-audio §7).
   if (_keys) playNext(_keys);
-  else audioKeys().then(playNext);
+  else {
+    _log("오디오 목록 기다림");
+    audioKeys().then(playNext);
+  }
 }
 
 /**
@@ -502,8 +644,12 @@ function _follow(to) {
   const text = to.chapter === 0 ? loadPrologue(to.bookId) : loadChapter(to.bookId, to.chapter);
   text.then(() => {
     if (_moveTo !== to) return;   // dropped, or a newer move took its place, while the text came
-    if (!_tryMove()) _moveTimer = setInterval(_tryMove, MOVE_RETRY_MS);
+    if (!_tryMove()) {
+      _log("화면 옮기기 미룸", "하던 일이 있음");
+      _moveTimer = setInterval(_tryMove, MOVE_RETRY_MS);
+    }
   }, () => {
+    _log("화면 옮기기 버림", "본문을 받지 못함");
     if (_moveTo === to) _dropMove();
   });
 }
@@ -518,6 +664,7 @@ function _tryMove() {
   // 사용자가 다른 화면으로 가기 시작했으면 옮기지 않는다. 라우터는 시작하자마자 절 고르기를 끝내고 열린 창을 닫은 뒤 그 장의 본문을
   // 기다리므로, 그동안은 하던 일이 없는 것으로 보인다. 그때 주소를 바꿔 쓰면 사용자가 연 화면을 버린다(최종 리뷰 2026-12-09).
   if (_userRouted()) {
+    _log("화면 옮기기 버림", "사용자가 다른 화면으로 감");
     _dropMove();
     return true;
   }
@@ -528,6 +675,7 @@ function _tryMove() {
   const path = spotPath(to);
   // Already there (the user opened that chapter while the move waited): drawing it again would only reset the scroll.
   if (location.pathname !== path) {
+    _log("화면 옮김", path);
     window.replaceRoute?.(path);
     // The route just started (route() takes its number before its first await) is the engine's own.
     _screenRoute = window.routeSeq?.() ?? 0;
@@ -595,8 +743,11 @@ function toggle() {
   if (!audio) return;
   _userTakesOver();
   if (audio.paused) {
-    audio.play();
+    _log("사용자 재생");
+    const playing = audio.play();
+    if (_logOn) playing.catch((e) => _log("사용자 재생 play() 거절", e?.name ?? String(e)));
   } else {
+    _log("사용자 일시정지");
     audio.pause();
   }
 }
@@ -606,6 +757,9 @@ function seek(sec) {
   const audio = element();
   if (!audio) return;
   _userTakesOver();
+  // Dragging the progress bar seeks on every step: one line per drag is enough.
+  if (Date.now() - _appSeekAt > 500) _log("사용자 이동", String(sec));
+  _appSeekAt = Date.now();
   audio.currentTime = sec;
 }
 
@@ -617,6 +771,7 @@ function seek(sec) {
 function setRate(rate) {
   const audio = element();
   if (!audio) return;
+  _log("재생 속도", String(rate));
   audio.defaultPlaybackRate = rate;
   audio.playbackRate = rate;
 }
