@@ -1,4 +1,5 @@
 ---
+pr: 877
 date: 2026-12-09
 branch: claude/peaceful-babbage-vnchlt
 title: "fix: 운문 절의 병행 ※ 자리"
