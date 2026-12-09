@@ -2304,11 +2304,8 @@ function trimHalfVerses(article, verseSpec, bookId, chapter) {
     const first = spans[keep.first], last = spans[keep.last];
     if (keep.cut !== null && keep.text && !cutLineText(spans[keep.cut], keep.text, half === "b")) continue;
     if (first !== spans[0]) {
-      // 절 번호 · id 를 남는 첫 줄로 — sup 뒤의 U+2060 도 함께
-      const lead = [...spans[0].childNodes].filter((n) => n instanceof HTMLElement
-        ? n.classList.contains("verse-num") || n.classList.contains("versicle-mark")
-        : n.nodeType === Node.TEXT_NODE && n.textContent === "\u2060");
-      for (const n of lead.reverse()) first.insertBefore(n, first.firstChild);
+      // 절 번호 · id 를 남는 첫 줄로 — sup 뒤의 U+2060 과 병행 ※ 도 함께(`lineLead`)
+      for (const n of lineLead(spans[0]).reverse()) first.insertBefore(n, first.firstChild);
       first.id = spans[0].id;
       dropSiblings(spans[0], /** @type {Element} */ (first.previousElementSibling));
     }
@@ -2362,7 +2359,7 @@ function dropReadingMarks(article, bookId) {
     const text = [...span.childNodes]
       // 어절 없는 주석의 ※(`.note-anchor--variant`)는 절 마지막 줄 끝에 붙는다. 그 줄이 화자 줄이어도 화자 줄로 알아보게 글자로 세지
       // 않는다(코드 리뷰 2026-11-09, 구현하며 정함). 화자 줄과 함께 지워질 주석은 실데이터 유닛 테스트가 막는다(지금은 없다).
-      .filter((n) => n.nodeType === Node.TEXT_NODE || !(n instanceof HTMLElement && n.matches(".verse-num, .versicle-mark, .pilcrow, .note-anchor--variant")))
+      .filter((n) => n.nodeType === Node.TEXT_NODE || !(n instanceof HTMLElement && n.matches(".verse-num, .versicle-mark, .pilcrow, .note-anchor--variant, .parallel-anchor")))
       .map((n) => n.textContent).join("").replace(/\u2060/g, "").trim();
     if (!SPEAKER_LINE.test(text)) continue;
     if (span.id) {
@@ -2371,10 +2368,7 @@ function dropReadingMarks(article, bookId) {
         .find((s) => (s.getAttribute("data-vkey") || "").startsWith(`${key}/`)
           && !!(span.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING));
       if (!heir) continue;
-      const lead = [...span.childNodes].filter((n) => n instanceof HTMLElement
-        ? n.classList.contains("verse-num") || n.classList.contains("versicle-mark")
-        : n.nodeType === Node.TEXT_NODE && n.textContent === "\u2060");
-      for (const n of lead.reverse()) heir.insertBefore(n, heir.firstChild);
+      for (const n of lineLead(span).reverse()) heir.insertBefore(n, heir.firstChild);
       heir.id = span.id;
     }
     // 빈 줄(연 구분) 뒤의 줄 앞에는 연 구분과 시행 구분이 함께 온다 — 양옆의 연속한 표지를 모두 모은다
@@ -2396,6 +2390,18 @@ function dropReadingMarks(article, bookId) {
   }
 }
 
+/**
+ * 줄머리 — 절 번호(`sup.verse-num`)나 ¶ 표시(`.versicle-mark`), 그 뒤의 U+2060, 운문 절 첫 행의 병행 ※(`.parallel-anchor`,
+ * 절 번호 뒤에 있다. ADR-027 §2 「화면」). 반절이나 화자 줄을 지워 첫 줄을 버리면 남는 첫 줄로 함께 옮기고, 줄 안에서 앞을 자르면
+ * 그 뒤부터 지운다. 줄의 글자로 세지 않는다.
+ * @param {Element} span @returns {ChildNode[]} 문서 차례
+ */
+function lineLead(span) {
+  return [...span.childNodes].filter((n) => n instanceof HTMLElement
+    ? n.matches(".verse-num, .versicle-mark, .parallel-anchor")
+    : n.nodeType === Node.TEXT_NODE && n.textContent === "\u2060");
+}
+
 /** 형제 요소 `from`부터 `to`까지(둘 다 포함, 문서 순서) 지운다 — 버리는 줄과 그 사이의 시행 · 단락 · 연 구분 표지. */
 function dropSiblings(/** @type {Element} */ from, /** @type {Element} */ to) {
   for (let n = /** @type {Element | null} */ (from); n; ) {
@@ -2408,7 +2414,7 @@ function dropSiblings(/** @type {Element} */ from, /** @type {Element} */ to) {
 
 /**
  * 한 줄 span 안에서 경계 문구를 찾아 앞(하) 또는 뒤(상)를 지운다. 본문 글자만 센다 — 절 번호(CSS 로 그린다) ·
- * U+2060 · ¶ · ◯ · 어절 없는 주석의 ※(`.note-anchor--variant`)는 문구에 들지 않는다(표의 문구는 데이터의 본문
+ * U+2060 · ¶ · ◯ · 어절 없는 주석의 ※(`.note-anchor--variant`) · 병행 ※(`lineLead`)는 문구에 들지 않는다(표의 문구는 데이터의 본문
  * 글자다). 문구가 그 줄에 꼭 한 번 나오지 않으면 false — 절 전체가 남는다. 상을 자르면 줄 끝 공백도 잘리므로 한 칸을
  * 되돌려 다음 절과 띄운다(`appendVerses`의 줄 끝 공백).
  * 주석은 이보다 먼저 감싼다(`buildReading`). 경계가 어절 주석 안에 떨어지면 그 주석을 풀어 보통 글자로 두고 자른다.
@@ -2423,7 +2429,7 @@ function cutLineText(span, text, keepTail) {
   let joined = "";
   const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
   for (let n = /** @type {Text | null} */ (walker.nextNode()); n; n = /** @type {Text | null} */ (walker.nextNode())) {
-    if (n.textContent === "\u2060" || n.parentElement?.closest(".verse-num, .pilcrow, .versicle-mark, .responsory-mark, .note-anchor--variant")) continue;
+    if (n.textContent === "\u2060" || n.parentElement?.closest(".verse-num, .pilcrow, .versicle-mark, .responsory-mark, .note-anchor--variant, .parallel-anchor")) continue;
     nodes.push([n, joined.length]);
     joined += n.textContent;
   }
@@ -2455,10 +2461,8 @@ function cutLineText(span, text, keepTail) {
   }
   const range = document.createRange();
   if (keepTail) {
-    // 절 번호 · U+2060 뒤부터 문구 앞까지 — 줄 머리의 ¶ 도 버리는 앞부분에 든다
-    const lead = [...span.childNodes].filter((n) => n instanceof HTMLElement
-      ? n.classList.contains("verse-num") || n.classList.contains("versicle-mark")
-      : n.nodeType === Node.TEXT_NODE && n.textContent === "\u2060").pop();
+    // 줄머리(절 번호 · U+2060 · 병행 ※) 뒤부터 문구 앞까지 — 줄 머리의 ¶ 도 버리는 앞부분에 든다
+    const lead = lineLead(span).pop();
     if (lead) range.setStartAfter(lead); else range.setStart(span, 0);
     if (cut === 0) range.setEndBefore(top); else range.setEnd(node, cut);
   } else {

@@ -419,6 +419,57 @@ def test_half_verse_cut_at_a_piece_inside_the_mark_box_keeps_the_last_word(brows
     assert not has_mark, lines   # ◯를 잘라 낸 상자도 풀린다
 
 
+# 복음 슬롯의 마태 5:3 줄들. 첫 줄의 [※가 있는가, 그 ※ 앞 두 마디가 U+2060과 절 번호인가, 절 번호, ※와 절 번호를 뺀 글자]와
+# 슬롯 안의 5:3-12 병행 ※ 수.
+_MATT_5_3 = r"""() => {
+  const slot = document.querySelector(".lect-reading[data-slot='gospel']");
+  const spans = [...slot.querySelectorAll(".verse[data-vkey^='3/']")];
+  const first = spans[0];
+  const a = first.querySelector('.parallel-anchor');
+  const copy = first.cloneNode(true);
+  copy.querySelectorAll('.verse-num, .parallel-anchor').forEach((n) => n.remove());
+  return {
+    lines: spans.length, anchorInFirst: !!a,
+    afterNumber: !!a && a.previousSibling?.textContent === '⁠' && !!a.previousSibling.previousSibling?.matches?.('.verse-num'),
+    number: first.querySelector('.verse-num')?.getAttribute('data-v'),
+    text: copy.textContent.replace(/⁠/g, '').trim(),
+    anchors: slot.querySelectorAll(".parallel-anchor[data-parallel-range='5:3-12']").length,
+  };
+}"""
+
+
+@pytest.mark.parametrize("line, text, first_text", [(2, None, "행복하다."), (1, "가난한", "가난한 사람은")])
+def test_half_verse_keeps_the_parallel_anchor(browser, line, text, first_text):
+    """운문 절 첫 행의 ※(ADR-027 §2 「화면」)는 반절 하(下)를 잘라도 남는다. 첫 행을 버리면 절 번호와 함께 남는 첫 행으로 옮겨
+    가고(줄 경계), 첫 행 안에서 자르면 글자만 잘리고 ※는 절 번호 뒤에 남는다(문구 경계). 실데이터에는 ※가 있는 절의 반절이
+    없어, 반절 표와 독서 표를 마태 5:3하로 바꿔 그린다(2026-11-01 모든 성인의 날 복음 마태 5:1-12)."""
+    root = Path(__file__).resolve().parents[2] / "data" / "lectionary"
+    halves = json.loads((root / "half-verses.json").read_text(encoding="utf-8"))
+    halves["entries"].append({"bookId": "matt", "chapter": 5, "verse": 3, "half": "b", "line": line, "text": text})
+    readings = json.loads((root / "eucharist-readings.json").read_text(encoding="utf-8"))
+    swapped = 0
+    for entry in readings["entries"]:
+        for reading in entry["readings"]:
+            for ref in reading.get("refs") or []:
+                if reading.get("bookId") == "matt" and ref.get("chapter") == 5 and ref.get("verseSpec") == "1-12":
+                    ref["verseSpec"] = "1-2,3b,4-12"
+                    swapped += 1
+    assert swapped
+    ctx = browser.new_context(service_workers="block")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        ctx.route("**/data/lectionary/half-verses.json", lambda route: route.fulfill(json=halves))
+        ctx.route("**/data/lectionary/eucharist-readings.json", lambda route: route.fulfill(json=readings))
+        page = _open(ctx, "/lectionary/2026-11-01", ".lect-reading[data-slot='gospel'] .chapter-text .verse")
+        got = page.evaluate(_MATT_5_3)
+    finally:
+        ctx.close()
+    assert got["anchors"] == 1, got
+    assert got["anchorInFirst"] and got["afterNumber"], got
+    assert got["number"] == "3하", got
+    assert got["text"].startswith(first_text), got
+
+
 # 전례독서 운문의 〔(`.lect-bracket--hang`)마다 [절 번호 글자의 오른쪽 끝, 〔 글자 칸의 왼쪽 끝]. 절 번호는 가장 긴 「150」으로
 # 바꿔 잰다(시편의 가장 큰 절 번호). 절 번호는 생성 글자(::before)라 같은 글꼴로 캔버스에서 폭을 잰다.
 _BRACKET_CLEARS_NUMBER = r"""() => [...document.querySelectorAll('.verse-poetry .lect-bracket--hang')].map(b => {
