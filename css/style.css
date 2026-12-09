@@ -5174,6 +5174,42 @@ body.cites-shown .parallel-anchor:focus-visible {
   }
 }
 
+/* ※ of a section that starts on a poetry verse: inside the first line after the verse number (views.js), drawn in the
+   first line's indent so the first letter stays where the other lines' first letters start (ADR-027 §2 「화면」, 사용자 결정
+   2026-12-09). The box is one ※ wide and pulled back by its own width, like 〔 (.lect-bracket--hang). */
+body.cites-shown .verse.verse-poetry .parallel-anchor--hang {
+  display: inline-block;
+  width: 1em;
+  margin-left: -1em;
+  text-align: right;
+}
+
+/* A leading quote keeps its place in the indent (.hanging-quote); the ※ moves left of it by the quote's width. The
+   quote widths are in the line's em, so they are divided by the ※'s font size (0.65em, body.cites-shown .parallel-anchor). */
+body.cites-shown .verse.verse-poetry .parallel-anchor--hang:has(+ .hanging-quote) {
+  translate: calc(-0.4em / 0.65) 0;
+}
+
+body.cites-shown .verse.verse-poetry .parallel-anchor--hang:has(+ .hanging-quote--curly) {
+  translate: calc(-0.444em / 0.65) 0;
+}
+
+body.cites-shown .verse.verse-poetry .parallel-anchor--hang:has(+ .hanging-quote--single) {
+  translate: calc(-0.2em / 0.65) 0;
+}
+
+/* After a hanging 〔 (전례독서), only the 〔 sits in the indent: the ※ and a leading quote stay in the text, as a quote
+   after 〔 does (.lect-bracket--hang + .hanging-quote). */
+body.cites-shown .verse.verse-poetry .lect-bracket--hang ~ .parallel-anchor--hang {
+  width: auto;
+  margin-left: 0;
+  translate: none;
+}
+
+.verse.verse-poetry .lect-bracket--hang ~ .parallel-anchor--hang + .hanging-quote {
+  margin-left: 0;
+}
+
 /* Source link inside the parallel tooltip: the bracketed part of "5:1-10 — [1역대 11:1-9] 참조". */
 .parallel-tooltip-ref {
   display: inline;

@@ -1379,6 +1379,10 @@ function appendVerses(article, verses, opts = {}) {
     // 이라 한 절에서 여러 marker 가 시작할 수 있고, 각자 자기 anchor 가
     // 나란히 렌더됨 (각 tooltip 독립). 클릭 시 footnote-style tooltip 이
     // 열리고 본문 안 sourceLink 가 cite-sheet 로 위임. 토글은 `body.cites-shown`.
+    // 운문 절에서 시작하는 단락의 ※는 절 앞이 아니라 첫 행 안, 절 번호 뒤에 둔다(ADR-027 §2 「화면」, 사용자 결정
+    // 2026-12-09). 운문의 행은 줄을 따로 잡으므로 절 앞에 두면 ※만 있는 줄이 생긴다. 들여 쓴 자리에 그리는 것은 CSS다.
+    /** @type {HTMLElement[]} */
+    const lineAnchors = [];
     if (window.appParallels && parallels && parallels.length) {
       // Pass chapter so a range whose chapter prefix belongs elsewhere (rare —
       // parser cross-check normally catches it) cannot stray-render here.
@@ -1386,7 +1390,13 @@ function appendVerses(article, verses, opts = {}) {
         parallels, v.number, chapter,
       );
       for (const p of matched) {
-        article.appendChild(window.appParallels.buildParallelAnchor(p));
+        const anchor = window.appParallels.buildParallelAnchor(p);
+        if (startsWithPoetry) {
+          anchor.classList.add("parallel-anchor--hang");
+          lineAnchors.push(anchor);
+        } else {
+          article.appendChild(anchor);
+        }
       }
     }
 
@@ -1517,6 +1527,7 @@ function appendVerses(article, verses, opts = {}) {
             span.appendChild(sup);
           }
           span.appendChild(document.createTextNode("\u2060"));
+          for (const anchor of lineAnchors) span.appendChild(anchor);
         }
 
         span.setAttribute("data-vref", vref);

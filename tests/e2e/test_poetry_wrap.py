@@ -446,6 +446,130 @@ def test_optional_bracket_clears_the_verse_number(browser, width, font):
     assert all(s["bracketLeft"] >= s["numRight"] for s in spots), spots
 
 
+# 운문 절에서 시작하는 병행 단락의 ※(ADR-027 §2 「화면」). 장마다 그 ※의 `data-parallel-range`다(2026-12-09 데이터의 6곳).
+_POETRY_PARALLELS = {
+    "/1chr/16": ["16:8-22", "16:23-33", "16:35-36"],
+    "/2sam/22": ["22:2-51"],
+    "/matt/5": ["5:3-12"],
+    "/matt/23": ["23:37-39"],
+}
+
+# ※마다 그 자리. 첫 글자는 절 번호, ※, U+2060을 뺀 첫 글자(여백에 그리는 따옴표면 그 따옴표)이고, 첫 낱자는 따옴표를 건너뛴
+# 첫 글자다. 견줄 자리는 같은 장에서 ※가 없는 다음 운문 첫 행의 첫 낱자다. x는 모두 그 행 상자의 왼쪽 끝에서 잰다.
+# 절 번호는 생성 글자(::before)라 가장 긴 「150」으로 바꾸고 같은 글꼴로 캔버스에서 폭을 잰다(〔 시험과 같다).
+_PARALLEL_SPOTS = r"""(ranges) => ranges.map(range => {
+  const a = document.querySelector(`.chapter-text .parallel-anchor[data-parallel-range='${range}']`);
+  const line = a && a.closest('.verse-poetry');
+  if (!line) return { range, inLine: false };
+  const box = line.getBoundingClientRect();
+  const QUOTES = '“”‘’"\'';
+  const chars = (span) => {
+    const out = [];
+    const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (n.parentElement.closest('.verse-num, .parallel-anchor')) continue;
+      for (let i = 0; i < n.data.length; i++) {
+        if (!n.data[i].trim() || n.data[i] === '⁠') continue;
+        const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1);
+        const rect = [...r.getClientRects()].find(x => x.width > 0);
+        if (rect) out.push({ c: n.data[i], left: rect.left - box.left, top: rect.top, bottom: rect.bottom });
+      }
+    }
+    return out;
+  };
+  const own = chars(line);
+  const firstLetter = (cs) => cs.find(ch => !QUOTES.includes(ch.c));
+  const next = [...document.querySelectorAll('.chapter-text .verse-poetry[id]')]
+    .find(s => (s.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_PRECEDING) && !s.querySelector('.parallel-anchor'));
+  const g = document.createRange(); g.selectNodeContents(a);
+  const glyph = [...g.getClientRects()].find(x => x.width > 0);
+  const num = line.querySelector('.verse-num');
+  num.setAttribute('data-v', '150');
+  const cs = getComputedStyle(num);
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  return {
+    range, inLine: true, firstLine: line.id !== '',
+    glyphLeft: glyph.left - box.left, glyphRight: glyph.right - box.left, glyphMid: (glyph.top + glyph.bottom) / 2,
+    first: own[0], letter: firstLetter(own), nextLetter: next ? firstLetter(chars(next)) : null,
+    numRight: num.getBoundingClientRect().left - box.left + ctx.measureText('150').width,
+  };
+})"""
+
+
+@pytest.mark.parametrize("path", list(_POETRY_PARALLELS))
+@pytest.mark.parametrize("width, font", [(390, 18), (320, 24)])
+def test_poetry_parallel_anchor_sits_in_the_first_line(browser, path, width, font):
+    """운문 절에서 시작하는 병행 단락의 ※는 그 절 첫 행 안, 절 번호 뒤의 들여 쓴 자리에 있다(ADR-027 §2 「화면」).
+    ※만 있는 줄이 생기지 않고, 첫 낱자는 다른 운문 행의 첫 낱자와 같은 자리에 있으며, ※는 세 자리 절 번호와도, 첫 행이
+    여백에 그리는 따옴표와도 겹치지 않는다."""
+    ctx = _phone(browser, width=width, font=font)
+    try:
+        page = _open(ctx, path, ".chapter-text .verse-poetry")   # ※는 높이가 0인 상자라 「보이는」 요소로 기다릴 수 없다
+        spots = page.evaluate(_PARALLEL_SPOTS, _POETRY_PARALLELS[path])
+    finally:
+        ctx.close()
+    for s in spots:
+        assert s["inLine"] and s["firstLine"], s
+        assert s["first"]["top"] <= s["glyphMid"] <= s["first"]["bottom"], s   # 첫 글자와 같은 줄
+        assert s["letter"]["left"] == pytest.approx(s["nextLetter"]["left"], abs=0.6), s
+        assert s["glyphRight"] <= s["first"]["left"] + 0.5, s
+        assert s["numRight"] <= s["glyphLeft"], s
+
+
+# 1역대 16:35 첫 행의 절 번호 뒤에 전례독서의 〔(`.lect-bracket--hang`)를 넣고 〔, ※, 따옴표 글자의 [왼쪽 끝, 오른쪽 끝]을 잰다.
+_BRACKET_ANCHOR_QUOTE = r"""() => {
+  const line = document.querySelector('.chapter-text .verse-poetry[id$="v35"]');
+  const num = line.querySelector('.verse-num');
+  const open = document.createElement('span');
+  open.className = 'lect-bracket lect-bracket--hang';
+  open.textContent = '〔';
+  num.after(open);
+  const rect = (n) => { const r = document.createRange(); r.selectNodeContents(n); const x = r.getClientRects()[0]; return [x.left, x.right]; };
+  return { bracket: rect(open), anchor: rect(line.querySelector('.parallel-anchor')), quote: rect(line.querySelector('.hanging-quote')),
+           numRight: num.getBoundingClientRect().right };
+}"""
+
+
+def test_hidden_parallel_anchor_leaves_the_quote_in_the_indent(browser):
+    """설정 「인용·주석」을 끄면 ※는 보이지 않고, 첫 행의 따옴표는 ※가 없는 절처럼 여백에 그린다(1역대 16:35)."""
+    ctx = _phone(browser)
+    ctx.add_init_script("localStorage.setItem('bible-cite-show', '0');")
+    try:
+        page = _open(ctx, "/1chr/16", ".chapter-text .verse-poetry")
+        assert not page.evaluate("document.body.classList.contains('cites-shown')")
+        anchor_rects = page.evaluate("document.querySelector(\".parallel-anchor[data-parallel-range='16:35-36']\").getClientRects().length")
+        quote_left, letter_left, next_left = page.evaluate(r"""() => {
+          const line = document.querySelector('.chapter-text .verse-poetry[id$="v35"]');
+          const next = document.querySelector('.chapter-text .verse-poetry[id$="v36"]');
+          const left = (n, i) => { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); return r.getClientRects()[0].left; };
+          const q = line.querySelector('.hanging-quote').firstChild;
+          const t = q.parentElement.nextSibling;
+          const w = document.createTreeWalker(next, NodeFilter.SHOW_TEXT);
+          let n; while ((n = w.nextNode()) && (n.parentElement.closest('.verse-num') || !n.data.replace('⁠', '').trim())) {}
+          return [left(q, 0), left(t, 0), left(n, n.data.indexOf(n.data.replace('⁠', '').trim()[0]))];
+        }""")
+    finally:
+        ctx.close()
+    assert anchor_rects == 0
+    assert letter_left == pytest.approx(next_left, abs=0.6), (quote_left, letter_left, next_left)
+    assert quote_left < letter_left
+
+
+def test_parallel_anchor_after_bracket_stays_in_the_text(browser):
+    """전례독서에서 ※가 있는 운문 절에 선택 구절의 〔가 오면 〔만 여백에 그리고 ※와 따옴표는 본문 안에 둔다(ADR-027 §2 「화면」).
+    셋이 〔, ※, 따옴표 차례로 겹치지 않고 놓인다. 지금 데이터에는 이런 절이 없어 장 화면에 〔를 넣어 잰다."""
+    ctx = _phone(browser)
+    try:
+        page = _open(ctx, "/1chr/16", ".chapter-text .verse-poetry")
+        s = page.evaluate(_BRACKET_ANCHOR_QUOTE)
+    finally:
+        ctx.close()
+    assert s["bracket"][1] <= s["anchor"][0] + 0.5, s
+    assert s["anchor"][1] <= s["quote"][0] + 0.5, s
+
+
 def test_versicle_mark_stays_in_the_gutter(browser):
     """전례시편의 ¶ 표시(무번호 후속 구절)는 상자와 글자 모두 절 번호 자리의 왼쪽 끝에 있다.
 
