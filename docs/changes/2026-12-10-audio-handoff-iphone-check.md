@@ -1,6 +1,7 @@
 ---
 date: 2026-12-10
 branch: docs/audio-handoff-iphone-check
+pr: 886
 title: "docs: 연속 재생 1단계의 아이폰 확인 완료"
 ---
 
