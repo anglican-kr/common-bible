@@ -840,6 +840,30 @@ test("saveAudioShow: swallows localStorage errors", () => {
   assert.doesNotThrow(() => h.appStorage.saveAudioShow(false));
 });
 
+test("loadAudioContinuous: defaults to true when unset (ADR-073 §1)", () => {
+  const h = loadStorage();
+  assert.equal(h.appStorage.loadAudioContinuous(), true);
+});
+
+test("loadAudioContinuous: '0'/'false' read as off, '1'/'true' as on", () => {
+  const read = (v) => loadStorage({ localStorageInit: { "bible-audio-continuous": v } }).appStorage.loadAudioContinuous();
+  assert.equal(read("0"), false);
+  assert.equal(read("false"), false);
+  assert.equal(read("1"), true);
+  assert.equal(read("true"), true);
+});
+
+test("saveAudioContinuous: writes '1'/'0' and notifies sync + drive", () => {
+  const h = loadStorage();
+  h.appStorage.saveAudioContinuous(false);
+  assert.equal(h.localStorage._raw["bible-audio-continuous"], "0");
+  h.appStorage.saveAudioContinuous(true);
+  assert.equal(h.localStorage._raw["bible-audio-continuous"], "1");
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting,
+    [{ key: "audioContinuous", val: false }, { key: "audioContinuous", val: true }]);
+  assert.equal(h.driveSync._calls.scheduleUpload, 2);
+});
+
 // ── font size ────────────────────────────────────────────────────────────────
 
 test("loadFontSize: defaults to DEFAULT_FONT_SIZE (18) when unset", () => {

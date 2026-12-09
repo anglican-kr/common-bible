@@ -41,6 +41,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadBookOrder, saveBookOrder,
     loadCiteShow, saveCiteShow,
     loadAudioShow, saveAudioShow,
+    loadAudioContinuous, saveAudioContinuous,
     loadKeepAwakeMinutes, saveKeepAwakeMinutes,
     loadAutoUpdate, saveAutoUpdate,
   } = window.appStorage;
@@ -1154,15 +1155,29 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       checked: loadAudioShow(),
       onToggle: (on) => {
         saveAudioShow(on);
+        continuousRow.hidden = !on;
         if (typeof window.applyAudioShow === "function") window.applyAudioShow(on);
         announce(on ? "오디오북 켜기" : "오디오북 끄기");
       },
     });
 
+    // 오디오북이 꺼져 있으면 오디오 막대가 없으므로 이 줄도 숨긴다. 「오디오북」 스위치가 hidden을 바꾼다
+    const continuousRow = makeToggleRow({
+      labelText: "연속 재생",
+      checked: loadAudioContinuous(),
+      getCaption: () => "장이 끝나면 다음 장을 이어서 재생",
+      onToggle: (on) => {
+        saveAudioContinuous(on);
+        announce(on ? "연속 재생 켜기" : "연속 재생 끄기");
+      },
+    });
+    continuousRow.hidden = !loadAudioShow();
+
     bibleSection.appendChild(startupRow);
     bibleSection.appendChild(orderRow);
     bibleSection.appendChild(citeRow);
     bibleSection.appendChild(audioRow);
+    bibleSection.appendChild(continuousRow);
     target.appendChild(bibleSection);
 
     // ── Section: 전례독서 ──
