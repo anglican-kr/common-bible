@@ -9,6 +9,7 @@
 //   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, isDevHost
 //   - window.appBars: barShift
 //   - window.viewportDiag (tabbar.js, dev hosts only): the screen diagnostic's report
+//   - window.audioLog (audio-engine.js, dev hosts only, temporary): the play log to copy or clear
 //   - window.appStorage: load/save × Settings + COLOR_SCHEMES/FONT_SIZES
 //   - app.js (still global, will modularize): announce, openInstallModal,
 //     openDriveDisconnectModal, clearAllCaches, parsePath, route, install
@@ -1485,32 +1486,55 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // dev 호스트만: 탭 바나 오디오 바가 제자리에서 벗어났을 때 눌러 그때의 화면 값을 복사한다(known-issues §93, 사용자 결정 2026-12-02).
     // The report is read on the press (tabbar.js keeps the log since the app was opened), so it is the state on screen then.
     if (isDevHost(location.hostname)) {
-      const diagLabel = "화면 진단 정보 복사";
-      const diagBtn = el("button", { className: "settings-viewport-diag-btn", type: "button" }, diagLabel);
-      let diagReset = 0;
-      diagBtn.addEventListener("click", async () => {
-        /** @type {{ report(): string } | undefined} */
-        const viewportDiag = /** @type {any} */ (window).viewportDiag;
-        const text = viewportDiag?.report() ?? "(화면 진단 기록 없음)";
+      /**
+       * A button that shows `done` for 2 s after `act` ran. A second press within the 2 s restarts the wait, so the first
+       * press's timer does not cut the second short.
+       * @param {string} label @param {string} done @param {(btn: HTMLButtonElement) => Promise<boolean>} act  false: keep the label
+       */
+      const devButton = (label, done, act) => {
+        const btn = /** @type {HTMLButtonElement} */ (el("button", { className: "settings-viewport-diag-btn", type: "button" }, label));
+        let reset = 0;
+        btn.addEventListener("click", async () => {
+          if (!(await act(btn))) return;
+          btn.textContent = done;
+          clearTimeout(reset);
+          reset = window.setTimeout(() => { btn.textContent = label; }, 2000);
+        });
+        aboutRow.appendChild(el("br"));
+        aboutRow.appendChild(btn);
+      };
+      /**
+       * Copy a report; with no clipboard (refused, or not offered) leave the text to select and copy by hand.
+       * @param {string} text @param {string} name  the text box's accessible name
+       */
+      const copyReport = async (text, name) => {
         try {
           await navigator.clipboard.writeText(text);
-          diagBtn.textContent = "복사됨 ✓";
-          // A second press within the 2 s restarts the wait, so the first press's timer does not cut the second short.
-          clearTimeout(diagReset);
-          diagReset = window.setTimeout(() => { diagBtn.textContent = diagLabel; }, 2000);
+          return true;
         } catch {
-          // No clipboard (refused, or not offered): leave the text to select and copy by hand.
           aboutRow.querySelector(".settings-viewport-diag-text")?.remove();
-          const ta = el("textarea", {
-            className: "settings-viewport-diag-text", readOnly: true, rows: "8", "aria-label": "화면 진단 정보",
-          });
+          const ta = el("textarea", { className: "settings-viewport-diag-text", readOnly: true, rows: "8", "aria-label": name });
           ta.value = text;
           aboutRow.appendChild(ta);
           ta.select();
+          return false;
         }
+      };
+      // 재생 기록(audio-engine.js, 임시): 실제 아이폰에서 연속 재생이 어긋날 때 복사해 보낸다(known-issues §119, 2026-12-09).
+      // 원인을 찾으면 이 두 단추를 재생 기록과 함께 지운다.
+      devButton("재생 기록 복사", "복사됨 ✓", () =>
+        copyReport(window.audioLog?.report() ?? "(재생 기록 없음)", "재생 기록"));
+      devButton("재생 기록 지우기", "지움 ✓", async () => {
+        window.audioLog?.clear();
+        // A box left by a copy the clipboard refused would still show the lines just cleared.
+        aboutRow.querySelector(".settings-viewport-diag-text[aria-label='재생 기록']")?.remove();
+        return true;
       });
-      aboutRow.appendChild(el("br"));
-      aboutRow.appendChild(diagBtn);
+      devButton("화면 진단 정보 복사", "복사됨 ✓", () => {
+        /** @type {{ report(): string } | undefined} */
+        const viewportDiag = /** @type {any} */ (window).viewportDiag;
+        return copyReport(viewportDiag?.report() ?? "(화면 진단 기록 없음)", "화면 진단 정보");
+      });
     }
     target.appendChild(aboutRow);
   }

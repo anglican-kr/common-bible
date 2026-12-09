@@ -1905,6 +1905,52 @@ def test_dev_settings_copies_the_screen_diagnostic(browser):
         ctx.close()
 
 
+def test_dev_settings_copies_and_clears_the_play_log(browser):
+    """On a dev host the settings screen copies the play log (audio-engine.js, temporary, known-issues §119): the state now
+    on top, then the lines kept since earlier pages. Its other button clears the kept lines."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA,
+                              permissions=["clipboard-read", "clipboard-write"])
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1');"
+                        " localStorage.setItem('bible-audio-log', JSON.stringify(['00:00:00.000 앞 페이지의 줄'])); }")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        view = page.locator(".settings-view")
+        view.get_by_role("button", name="재생 기록 복사", exact=True).click()
+        page.wait_for_function("() => [...document.querySelectorAll('.settings-viewport-diag-btn')].some((b) => b.textContent === '복사됨 ✓')")
+        text = page.evaluate("() => navigator.clipboard.readText()")
+        assert text.startswith("재생 기록 공동번역성서"), text[:80]
+        assert "\n재생 모듈: 장 없음," in text and "\n플레이어: 없음\n" in text, text
+        lines = text.split("기록(오래된 것부터):\n", 1)[1].splitlines()
+        assert lines[0] == "00:00:00.000 앞 페이지의 줄"
+        assert "앱 시작 navigate /settings" in lines[1], lines[1]
+        view.get_by_role("button", name="재생 기록 지우기", exact=True).click()
+        page.wait_for_function("() => localStorage.getItem('bible-audio-log') === null")
+        assert page.evaluate("() => window.audioLog.report()").endswith("기록(오래된 것부터):")
+    finally:
+        ctx.close()
+
+
+def test_clearing_the_play_log_removes_its_box_left_by_a_refused_copy(browser):
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        view = page.locator(".settings-view")
+        view.get_by_role("button", name="재생 기록 복사", exact=True).click()
+        box = page.get_by_role("textbox", name="재생 기록")
+        box.wait_for()
+        assert "앱 시작" in box.input_value()
+        view.get_by_role("button", name="재생 기록 지우기", exact=True).click()
+        page.wait_for_function("() => !document.querySelector(\".settings-viewport-diag-text[aria-label='재생 기록']\")")
+    finally:
+        ctx.close()
+
+
 def test_screen_diagnostic_is_left_to_select_when_the_clipboard_refuses(browser):
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
