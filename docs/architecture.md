@@ -416,7 +416,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-drive-token-generation` | 지움 표시. 연결을 해제할 때마다 새 임의 값(16자리 16진수)을 쓴다(구글이 거절한 토큰을 지울 때는 쓰지 않는다). IndexedDB의 갱신 토큰은 저장할 때 본 값과 함께 두고, 지금 값과 같을 때만 쓴다. 지우지 않는다 | 로컬 전용 |
 | `localStorage` | `bible-audio-pos` | 오디오 재생 위치 | 로컬 전용 |
 | `localStorage` | `bible-audio-heard` | 장마다 오디오의 녹음 길이와 재생한 구간(`{ "gen-4": { d, r } }`, 50장까지). 끝까지 들은 장을 읽은 장으로 세는 데 쓰고, 재생이 끝나면 그 장을 지운다([ADR-069](decisions/069-reading-progress.md) §1) | 로컬 전용 |
-| `localStorage` | `bible-audio-log` | 재생 기록. dev 호스트에서만 재생 모듈이 한 일과 플레이어의 사건을 1,500줄까지 적는 임시 기록이다. 설정의 단추로 복사하고 지운다([topics/audio.md](topics/audio.md) 「재생 기록」) | 로컬 전용 |
+| `localStorage` | `bible-audio-log` | 재생 기록. dev 호스트에서만 재생 모듈이 한 일과 플레이어의 사건을 3,000줄까지 적는 임시 기록이다. 설정의 단추로 복사하고 지운다([topics/audio.md](topics/audio.md) 「재생 기록」) | 로컬 전용 |
 | `localStorage` | `bible-reading-folder-expanded` | 북마크 목록의 「읽던 위치」 폴더를 펼쳐 두었는지. 펼치면 `1`이고 접으면 키를 지운다(처음에는 접혀 있다, [ADR-069](decisions/069-reading-progress.md) §5) | 로컬 전용 |
 | `localStorage` | `bible-lectionary-track` | 전례독서 트랙 기억. 값은 하나(`1` 또는 `2`)이고, 마지막 선택이 날짜와 해에 상관없이 기본값이 된다(사용자 결정 2026-10-13, ADR-038 §3) | 로컬 전용 |
 | `localStorage` | `bible-lectionary-cards-folded` | 전례독서의 독서 카드를 접어 둔 상태. 접으면 `1`이고 펼치면 키를 지운다. 모든 날에 같이 쓴다(사용자 결정 2026-11-05, ADR-038 §3) | 로컬 전용 |

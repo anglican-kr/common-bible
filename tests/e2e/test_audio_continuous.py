@@ -549,3 +549,23 @@ def test_재생_기록은_앱이_시키지_않은_재생_위치_이동을_가린
     assert "사용자 이동 30" in seeks[1], seeks
     assert "앱이 시키지 않은 이동" not in seeks[2], seeks
     ctx.close()
+
+
+def test_재생_기록은_살아_있는_앞_페이지가_새_페이지의_줄을_덮어쓰지_않는다(browser):
+    """앞 페이지가 살아 있는 채 새 페이지가 열리면 두 페이지가 같은 기록에 적는다. 앞 페이지가 처음 읽은 줄만 들고 저장하면 새
+    페이지의 줄이 사라진다. 이 기록이 가리려는 경우(잠긴 동안 앱이 다시 불러와졌는데 앞 페이지의 소리가 남음)다."""
+    ctx = browser.new_context(service_workers="block")
+    # Cleared once for the context, not on each page: the second page must find the first page's lines.
+    ctx.add_init_script("if (!localStorage.getItem('e2e-cleared')) { localStorage.clear(); localStorage.setItem('e2e-cleared', '1'); }")
+    ctx.add_init_script(_STUB_AUDIO)
+    ctx.route("**/data/audio/**", lambda route: route.fulfill(status=404))
+    old, new = ctx.new_page(), ctx.new_page()
+    for page in (old, new):
+        page.goto(f"{BASE}/gen/1")
+        page.wait_for_selector("article.chapter-text .verse")
+    old.evaluate("() => window.audioLog.note('앞 페이지가 나중에 적은 줄')")
+    lines = _log_lines(old)
+    starts = [line for line in lines if "앱 시작" in line]
+    assert len(starts) == 2 and starts[0].split()[1] != starts[1].split()[1], lines   # two pages, two marks
+    assert "앞 페이지가 나중에 적은 줄" in lines[-1]
+    ctx.close()

@@ -1526,6 +1526,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         copyReport(window.audioLog?.report() ?? "(재생 기록 없음)", "재생 기록"));
       devButton("재생 기록 지우기", "지움 ✓", async () => {
         window.audioLog?.clear();
+        // A box left by a copy the clipboard refused would still show the lines just cleared.
+        aboutRow.querySelector(".settings-viewport-diag-text[aria-label='재생 기록']")?.remove();
         return true;
       });
       devButton("화면 진단 정보 복사", "복사됨 ✓", () => {

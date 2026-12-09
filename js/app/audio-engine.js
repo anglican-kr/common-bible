@@ -152,25 +152,27 @@ let _playAsked = false;
 // 페이지의 사건을 시각과 함께 적는다(known-issues §119, 2026-12-09). 앱을 다시 불러와도 남도록 기기 저장소에 적고, 설정 맨 아래의
 // 단추로 복사한다. 원인을 찾으면 이 블록, 그 단추, 기록을 부르는 줄을 함께 지운다.
 const LOG_KEY = "bible-audio-log";
-// About 150 KB of text: enough for a night of chapter changes and 15 s beats, small for localStorage.
-const LOG_MAX = 1500;
-const LOG_BEAT_MS = 15000;
+// About 300 KB of text. A chapter change writes about 15 lines and a beat comes every 30 s, about 210 lines an hour: a
+// night of listening fits.
+const LOG_MAX = 3000;
+const LOG_BEAT_MS = 30000;
 const _logOn = window.appHelpers?.isDevHost?.(location.hostname) ?? false;
-/** @type {string[] | null} The lines kept so far, read from storage on the first line of this page. */
+/** @type {string[] | null} The lines kept so far: this page's copy, used only when storage cannot be read or written. */
 let _logCache = null;
+// Marks this page's lines: an old page still alive (bfcache, or a page left playing) writes to the same key.
+const _logPage = Math.random().toString(36).slice(2, 6);
 /** When the engine itself last moved the playhead (seek, resume); a `seeking` long after it came from elsewhere (the lock screen's ±10 s buttons). */
 let _appSeekAt = 0;
 
 /** @returns {string[]} */
 function _logLines() {
-  if (_logCache) return _logCache;
+  // Read again on every line: another page of the app (an old one kept alive, the very case this log is for) writes the
+  // same key, and a copy held since this page's first line would overwrite its lines.
   try {
     const kept = JSON.parse(localStorage.getItem(LOG_KEY) || "[]");
-    _logCache = Array.isArray(kept) ? kept : [];
-  } catch {
-    _logCache = [];
-  }
-  return _logCache;
+    if (Array.isArray(kept)) _logCache = kept;
+  } catch { /* unreadable: keep this page's copy */ }
+  return _logCache ??= [];
 }
 
 /** The player in a few words: the chapter in it, time/length, running state, ready and network states. */
@@ -190,7 +192,7 @@ function _log(what, detail = "") {
   const time = `${d.toTimeString().slice(0, 8)}.${String(d.getMilliseconds()).padStart(3, "0")}`;
   const shown = document.visibilityState === "visible" ? "보임" : "가려짐";
   const lines = _logLines();
-  lines.push(`${time} ${what}${detail ? ` ${detail}` : ""} | ${_playerState()} | ${shown}`);
+  lines.push(`${time} [${_logPage}] ${what}${detail ? ` ${detail}` : ""} | ${_playerState()} | ${shown}`);
   if (lines.length > LOG_MAX) lines.splice(0, lines.length - LOG_MAX);
   try { localStorage.setItem(LOG_KEY, JSON.stringify(lines)); } catch { /* storage full or blocked: the line stays in memory */ }
 }
@@ -231,7 +233,7 @@ if (_logOn) {
   document.addEventListener("freeze", () => _log("페이지 얼림"));
   document.addEventListener("resume", () => _log("페이지 풀림"));
   /** @type {any} */ (navigator).audioSession?.addEventListener?.("statechange", () => _log("소리 세션 바뀜", _audioSessionState()));
-  // A line every 15 s while the player runs: a gap between them is a time the page's script did not run.
+  // A line every 30 s while the player runs: a gap between them is a time the page's script did not run.
   setInterval(() => { if (_audio && !_audio.paused) _log("재생 중"); }, LOG_BEAT_MS);
   window.audioLog = {
     note: _log,
@@ -744,6 +746,8 @@ function toggle() {
   _userTakesOver();
   if (audio.paused) {
     _log("사용자 재생");
+    // play() on an ended player seeks back to the start by itself: that seek is the app's, not the lock screen's.
+    if (audio.ended) _appSeekAt = Date.now();
     const playing = audio.play();
     if (_logOn) playing.catch((e) => _log("사용자 재생 play() 거절", e?.name ?? String(e)));
   } else {
