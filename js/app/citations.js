@@ -248,8 +248,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   }
 
   /**
-   * The verse an aid belongs to: the verse span around a word anchor or ※ variant marker, the verse a chip follows,
-   * the verse a ※ parallel marker stands before.
+   * The verse an aid belongs to: the verse span around a word anchor, ※ variant marker or a poetry verse's ※ parallel
+   * marker (ADR-027 §2 「화면」), the verse a chip follows, the verse a prose ※ parallel marker stands before.
    * @param {HTMLElement} aid
    * @returns {HTMLElement | null}
    */
