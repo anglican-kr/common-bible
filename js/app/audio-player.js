@@ -17,14 +17,13 @@
 // of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
-import { attach, detach, element, spot, toggle, seek, setRate, savePosition, advancing } from "./audio-engine.js";
+import { mp3Path, attach, detach, element, spot, toggle, seek, setRate, savePosition, advancing } from "./audio-engine.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
 const { _$, el, clearNode } = window.appHelpers;
 const { loadAudioShow } = window.appStorage;
 
-const DATA_DIR = "/data";
 // DOM anchor. Redeclared locally so audio-player.js is self-contained (same
 // pattern as views.js / bookmark.js).
 const $audioBar = _$("audio-bar");
@@ -335,7 +334,7 @@ function showAudioPlayer(bookId, chapter) {
     // The chapter in the player, which may not be the one this bar was drawn for: continuous playback puts the next
     // chapter in the player before the screen follows (ADR-073 §3), and that chapter's mp3 is the one that failed.
     const failed = spot() ?? { bookId, chapter };
-    const src = `${DATA_DIR}/audio/${failed.bookId}-${failed.chapter}.mp3`;
+    const src = mp3Path(failed);
     audioErrorNotice(src, audioManifestKey(failed.bookId, failed.chapter), signal).then((notice) => {
       // Leaving the chapter or turning the player off while the checks ran aborted this signal; this chapter's notice
       // must not replace the bar the next chapter has built.

@@ -262,3 +262,35 @@ def test_넘어가도_오디오_바의_키보드_초점을_지킨다(browser, co
         page.evaluate("() => document.activeElement.tagName + '.' + document.activeElement.className")
     assert page.evaluate("(old) => !old.isConnected", old), "the bar must have been rebuilt (the old control is gone)"
     ctx.close()
+
+
+def _play(page):
+    """플레이어가 소리를 내기 시작했다(`playing`). 가짜 오디오는 `src`를 쓰지 않으므로 직접 보낸다."""
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('playing'))")
+
+
+def test_재생하면_다음_장을_한_번_미리_받는다(browser):
+    """연속 재생이 켜져 있든 아니든 다음 장의 mp3와 본문을 그 장에서 한 번만 받는다. 그 다음 장은 받지 않는다(ADR-073 §2)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    urls = []
+    page.on("request", lambda r: urls.append(r.url))
+    _play(page)
+    _play(page)
+    page.wait_for_timeout(1500)
+    assert sum(u.endswith("/data/audio/gen-2.mp3") for u in urls) == 1, urls
+    assert sum(u.endswith("/data/bible/gen-2.json") for u in urls) == 1, urls
+    assert not any("gen-3." in u for u in urls), urls
+    ctx.close()
+
+
+def test_미리_받기가_실패해도_재생은_이어진다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/data/audio/gen-2.mp3", lambda route: route.abort())
+    _play(page)
+    page.wait_for_timeout(1500)
+    assert not errors, errors
+    assert _is_visible(page, "#audio-bar")
+    assert page.locator(".audio-unavailable").count() == 0
+    ctx.close()

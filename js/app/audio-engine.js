@@ -103,7 +103,7 @@ const NETWORK_WAIT_MS = 5000;
 // How often a move the user's work holds back is tried again (ADR-073 §3).
 const MOVE_RETRY_MS = 1000;
 
-/** The chapter's mp3 path ("/data/audio/gen-1.mp3"). @param {AudioSpot} spot @returns {string} */
+/** The chapter's mp3 path ("/data/audio/gen-1.mp3"), the one URL the player, the bar and the prefetch all use. @param {AudioSpot} spot @returns {string} */
 function mp3Path(spot) {
   return `${DATA_DIR}/${audioKey(spot)}`;
 }
@@ -126,6 +126,10 @@ let _keysReading = null;
 let _moveTo = null;
 /** @type {ReturnType<typeof setInterval> | null} Tries a move the user's work holds back again (_tryMove). */
 let _moveTimer = null;
+/** @type {string | null} The attached chapter whose next chapter was prefetched already ("gen-1"); one prefetch per attached chapter. */
+let _prefetchedFor = null;
+/** @type {AbortController | null} Stops the prefetch in flight when the chapter is let go of (detach). */
+let _prefetchCtl = null;
 /** Set from the start of go() until the next chapter's play() settles: the pause and play it brings are not the user's (advancing). */
 let _advancing = false;
 /** Numbers the advances, so that the late settle of an older one leaves a newer one's flag alone. */
@@ -218,6 +222,7 @@ function _player() {
     // Read the audio list now, so the chapter's end finds it known and go() plays the next chapter straight from `ended`.
     if (!_keys) audioKeys();
   });
+  audio.addEventListener("playing", _prefetchNext);
   audio.addEventListener("pause", () => {
     _flushHeard();
     // Save the position now, not only when the 1 s timer below fires: an update that reloads the page right after the
@@ -263,6 +268,7 @@ function attach(bookId, chapter) {
   const audio = _player();
   _spot = { bookId, chapter };
   _heardDone = false;
+  _prefetchedFor = null;
   _resumeAt = loadAudioTime(bookId, chapter);
   // Always preload metadata so total duration is visible before first play.
   // ADR-016 excludes preload accesses from LRU, so this does not pollute cache signals.
@@ -275,6 +281,7 @@ function detach() {
   // Leaving the chapter screen, or the bar's notice for an mp3 that failed: a move still waiting is dropped (ADR-073 §3).
   _dropMove();
   _advancing = false;
+  _abortPrefetch();
   if (!_audio || !_spot) return;
   _release();
   _spot = null;
@@ -329,6 +336,43 @@ async function _readKeys() {
   } catch {
     return null;
   }
+}
+
+function _abortPrefetch() {
+  _prefetchCtl?.abort();
+  _prefetchCtl = null;
+}
+
+/**
+ * Fetch the next chapter's mp3 and text while this one plays, once per attached chapter, so that the chapter change
+ * (continuous play, the next-chapter buttons) has them at hand even on a bad connection (ADR-073 §2).
+ * 한 장만 앞서 받는다: 그 다음 장은 그 장이 재생될 때 받는다(ADR-016의 캐시 상한을 지킨다). 미리 받기는 재생으로 치지 않으므로
+ * 캐시의 마지막 재생 시각(`bibleAudioCache.touch`)을 갱신하지 않는다(ADR-016, ADR-073 §2). 연속 재생이 꺼져 있어도 받는다.
+ * Every failure is silent: the chapter is fetched again when it is really needed.
+ */
+async function _prefetchNext() {
+  const from = _spot;
+  if (!from) return;
+  const key = `${from.bookId}-${from.chapter}`;
+  if (_prefetchedFor === key) return;
+  _prefetchedFor = key;
+  _abortPrefetch();
+  const ctl = new AbortController();
+  _prefetchCtl = ctl;
+  try {
+    const listed = await audioKeys();
+    const books = getBooksCache();
+    if (ctl.signal.aborted || !books) return;
+    const next = stepChapter(books, loadBookOrder(), from, 1, listed);
+    if (!next) return;
+    // The text is fetched alongside the mp3 (loadChapter takes no signal; a late result is only cached).
+    (next.chapter === 0 ? loadPrologue(next.bookId) : loadChapter(next.bookId, next.chapter)).catch(() => {});
+    const src = mp3Path(next);
+    if (await caches.match(src, { ignoreVary: true })) return;
+    // Through the service worker, which saves the copy in the audio cache once the body is whole.
+    const res = await fetch(src, { signal: ctl.signal });
+    if (res.ok) await res.arrayBuffer();
+  } catch { /* offline, aborted, or no Cache Storage: nothing to do */ }
 }
 
 /**
@@ -469,4 +513,4 @@ function setRate(rate) {
   audio.playbackRate = rate;
 }
 
-export { attach, detach, element, spot, toggle, seek, setRate, savePosition, go, audioKeys, advancing };
+export { mp3Path, attach, detach, element, spot, toggle, seek, setRate, savePosition, go, audioKeys, advancing };
