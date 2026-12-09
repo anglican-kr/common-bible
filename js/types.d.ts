@@ -91,7 +91,6 @@ export type SettingKey =
   | "startPage"
   | "citeShow"
   | "audioShow"
-  | "audioContinuous"
   | "lectionaryAltShow"
   | "officeBody"
   | "officeCanticles"
@@ -1486,8 +1485,6 @@ export interface AppStorage {
   // Audio book on/off (오디오 북 설정)
   loadAudioShow: () => boolean;
   saveAudioShow: (v: boolean) => void;
-  loadAudioContinuous: () => boolean;
-  saveAudioContinuous: (v: boolean) => void;
 
   // Search history
   normalizeSearchQuery: (q: unknown) => string;
@@ -1881,12 +1878,11 @@ declare global {
     // Hands the visits still waiting for an idle callback to the tag (routing.js). app.js calls it right before an
     // update reloads the page (ADR-067 §4).
     flushPageViews?: () => void;
-    // audio-player.js: the player audio-engine.js keeps, while a chapter is in it. app.js reads it to let the space key
-    // play and pause only while a chapter is in it, and to hold an update while audio plays (ADR-067 §2). Optional
-    // because the module sets it at load.
+    // Phase 7b: Audio Player state lives in views.js; app.js's
+    // Accessibility keydown handler reads currentAudio via this getter
+    // for the spacebar play/pause toggle. Optional because views
+    // only sets it after module load.
     getCurrentAudio?: () => HTMLAudioElement | null;
-    // audio-player.js: the bar's play button (audio-engine.js `toggle`), which the space key presses too.
-    toggleAudio?: () => void;
     // Google Analytics gtag.js wrapper — set by gtag-init.js (window.gtag).
     // Module-load assignment because each ESM module has its own gtag scope.
     gtag?: (...args: any[]) => void;
@@ -1953,13 +1949,6 @@ declare global {
     // routing.js: redraws the open view when a synced setting changed what it shows; state-machine.js calls it,
     // and so does settings-ui.js when the settings popover closes.
     redrawIfSyncedSettingsChanged?: () => Promise<void> | undefined;
-    // routing.js: draws a path in place of the current address (history.replaceState, no new entry) and sends no page
-    // view. audio-engine.js moves the screen to the chapter playing next with it (ADR-073 §3).
-    replaceRoute?: (path: string) => void;
-    // app.js: whether the user has something in progress that moving the screen would lose: an open window, selected
-    // verses or bookmarks, a search not yet run (ADR-067 §2's update check without the audio). audio-engine.js holds the
-    // move to the next chapter while it is true (ADR-073 §3).
-    userBusy?: () => boolean;
     // Manual SW update check — set by app.js inside registerServiceWorker()
     // so it can capture the registration and reuse showUpdateToast(). Returns
     // a status object the caller can surface as transient feedback.

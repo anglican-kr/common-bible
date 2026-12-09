@@ -252,14 +252,12 @@ test("applyToLegacyKeys는 시작 화면과 대체 독서 표시를 앱이 읽�
     settings: {
       startPage: { v: "lectionary", _u: 1 },
       lectionaryAltShow: { v: true, _u: 1 },
-      audioContinuous: { v: false, _u: 1 },
       officeBody: { v: "rite", _u: 1 },
       officeCanticles: { v: "weekly", _u: 1 },
     },
   }));
   assert.equal(localStorage.getItem("bible-start-page"), "lectionary");
   assert.equal(localStorage.getItem("bible-lectionary-alt-show"), "true");
-  assert.equal(localStorage.getItem("bible-audio-continuous"), "false");
   assert.equal(localStorage.getItem("bible-office-body"), "rite");
   assert.equal(localStorage.getItem("bible-office-canticles"), "weekly");
 });
