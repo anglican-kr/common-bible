@@ -255,6 +255,41 @@ function _release() {
   _audio.pause();
 }
 
+// ── Lock screen (ADR-073 §5) ──
+
+let _sessionReady = false;
+
+/** @returns {MediaSession | null} null where the browser has no Media Session API */
+function _mediaSession() {
+  return "mediaSession" in navigator && typeof MediaMetadata === "function" ? navigator.mediaSession : null;
+}
+
+/** Name the attached chapter on the lock screen, and register the buttons the first time. */
+function _showOnLockScreen() {
+  const session = _mediaSession();
+  if (!session || !_spot) return;
+  const book = getBooksCache()?.find((b) => b.id === _spot?.bookId);
+  if (book) {
+    const title = _spot.chapter === 0 ? `${book.name_ko} 머리말` : window.appHelpers.chapterLabel(book, _spot.chapter);
+    session.metadata = new MediaMetadata({ title, artist: "공동번역성서" });
+  }
+  if (_sessionReady) return;
+  _sessionReady = true;
+  // The handlers stay registered after detach(): they act only while a chapter is attached (element() is null otherwise),
+  // and registering again on every chapter would only repeat the same calls.
+  // 앞 장과 다음 장 단추는 연속 재생 설정과 상관없이 그 장으로 옮기고 재생한다(설계 continuous-audio §3).
+  const handlers = /** @type {[MediaSessionAction, () => void][]} */ ([
+    // Through the engine like the bar's own button, so the bar announces the press and the cache is touched.
+    ["play", () => { if (element()?.paused) toggle(); }],
+    ["pause", () => { if (element() && !element()?.paused) toggle(); }],
+    ["previoustrack", () => go(-1)],
+    ["nexttrack", () => go(1)],
+  ]);
+  for (const [action, handler] of handlers) {
+    try { session.setActionHandler(action, handler); } catch { /* an action this browser does not know */ }
+  }
+}
+
 /**
  * Put a chapter in the player, paused. The chapter already attached is left as it is, so drawing it again does not
  * cut its sound; another chapter is let go first.
@@ -274,6 +309,7 @@ function attach(bookId, chapter) {
   // ADR-016 excludes preload accesses from LRU, so this does not pollute cache signals.
   audio.preload = "metadata";
   audio.src = mp3Path(_spot);
+  _showOnLockScreen();
 }
 
 /** Let go of the attached chapter and empty the player; no chapter is attached afterwards. */
@@ -282,6 +318,8 @@ function detach() {
   _dropMove();
   _advancing = false;
   _abortPrefetch();
+  const session = _mediaSession();
+  if (session) session.metadata = null;
   if (!_audio || !_spot) return;
   _release();
   _spot = null;

@@ -301,3 +301,40 @@ def test_미리_받기가_실패해도_재생은_이어진다(browser):
     assert _is_visible(page, "#audio-bar")
     assert page.locator(".audio-unavailable").count() == 0
     ctx.close()
+
+
+# 잠금 화면(ADR-073 §5). `navigator.mediaSession`을 가짜로 바꿔 핸들러와 마지막 `metadata`를 `window.__ms`에 모은다.
+# `localStorage.clear()`와의 차례가 정해지지 않으므로 속성 정의로 넣는다.
+_FAKE_MEDIA_SESSION = """
+(() => {
+  window.__ms = {};
+  const fake = {
+    metadata: null,
+    playbackState: 'none',
+    setActionHandler: (name, fn) => { window.__ms[name] = fn; },
+    setPositionState: () => {},
+  };
+  window.__fakeMediaSession = fake;
+  Object.defineProperty(navigator, 'mediaSession', { get: () => fake, configurable: true });
+})();
+"""
+
+
+def _lock_title(page):
+    return page.evaluate("() => window.__fakeMediaSession.metadata && window.__fakeMediaSession.metadata.title")
+
+
+def test_잠금_화면에_장_이름을_보인다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO + _FAKE_MEDIA_SESSION)
+    assert _lock_title(page) == "창세기 1장"
+    assert page.evaluate("() => window.__fakeMediaSession.metadata.artist") == "공동번역성서"
+    ctx.close()
+
+
+def test_잠금_화면의_다음_장_단추는_다음_장으로_옮기고_재생한다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO + _FAKE_MEDIA_SESSION)
+    page.evaluate("() => window.__ms.nexttrack()")
+    _wait_path(page, "/gen/2")
+    page.wait_for_function("() => window.__fakeMediaSession.metadata.title === '창세기 2장'")
+    assert page.evaluate("() => !window.__audio.paused"), "the next chapter must play"
+    ctx.close()
