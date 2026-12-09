@@ -1,6 +1,7 @@
 ---
 date: 2026-12-10
 branch: fix/audio-handoff-before-end
+pr: 885
 title: "fix: 잠긴 화면에서 다음 장의 소리가 나지 않던 연속 재생"
 ---
 
