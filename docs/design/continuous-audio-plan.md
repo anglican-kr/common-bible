@@ -37,7 +37,7 @@
 
 ## PR 가. 재생 모듈로 나누기 (기능 변화 없음)
 
-### 작업 1: 다음 장과 앞 장 고르기 (순수 함수)
+### Task 1: 다음 장과 앞 장 고르기 (순수 함수)
 
 **파일:**
 - 만들기: `js/app/audio-engine.js` (이 작업에서는 `CHAPTER_STEP` 구간만)
@@ -94,7 +94,7 @@ test("spotPath, audioKey", () => {
 - [ ] **단계 4:** 같은 명령으로 통과를 본다. `npm run typecheck`, `node --test tests/unit/docs-wiki.test.js`도 통과.
 - [ ] **단계 5:** 커밋 `refactor: 오디오 재생 모듈의 다음 장 고르기`.
 
-### 작업 2: 재생 모듈이 플레이어 하나를 맡고, 바는 그 플레이어를 그린다
+### Task 2: 재생 모듈이 플레이어 하나를 맡고, 바는 그 플레이어를 그린다
 
 **파일:**
 - 고치기: `js/app/audio-engine.js` (구간 밖에 재생 상태와 아래 함수)
@@ -124,7 +124,7 @@ test("spotPath, audioKey", () => {
 
 ## PR 나. 설정과 연속 재생
 
-### 작업 3: 설정 「연속 재생」
+### Task 3: 설정 「연속 재생」
 
 **파일:**
 - 고치기: `js/app/storage.js` (`AUDIO_CONTINUOUS_KEY = "bible-audio-continuous"`, `loadAudioContinuous(): boolean`, `saveAudioContinuous(on: boolean): void`. `loadAudioShow`, `saveAudioShow`와 같은 방식이고 없으면 `true`, `"1"`/`"true"`를 참으로 읽는다. 저장할 때 `syncStoreV2.saveSetting("audioContinuous", on)`과 `driveSync.scheduleUpload()`. `appStorage`에 둘을 더한다)
@@ -139,7 +139,7 @@ test("spotPath, audioKey", () => {
 - [ ] **단계 4:** 유닛 전체, 타입 검사, `pytest tests/e2e/test_settings.py -v` 통과.
 - [ ] **단계 5:** 커밋 `feat: 설정에 연속 재생 스위치`.
 
-### 작업 4: 장이 끝나면 다음 장으로, 화면도 따라간다
+### Task 4: 장이 끝나면 다음 장으로, 화면도 따라간다
 
 **파일:**
 - 고치기: `js/app/audio-engine.js`
@@ -174,7 +174,7 @@ test("spotPath, audioKey", () => {
 
 ## PR 다. 미리 받기와 잠금 화면
 
-### 작업 5: 다음 장의 녹음과 본문을 미리 받는다
+### Task 5: 다음 장의 녹음과 본문을 미리 받는다
 
 **파일:** 고치기 `js/app/audio-engine.js`, 시험 `tests/e2e/test_audio_continuous.py`
 
@@ -188,7 +188,7 @@ test("spotPath, audioKey", () => {
 - [ ] **단계 4:** 같은 파일과 `test_audio.py` 통과, 유닛과 타입 검사 통과.
 - [ ] **단계 5:** 커밋 `feat: 다음 장의 녹음과 본문을 미리 받음`.
 
-### 작업 6: 잠금 화면의 장 이름과 앞뒤 장 단추
+### Task 6: 잠금 화면의 장 이름과 앞뒤 장 단추
 
 **파일:** 고치기 `js/app/audio-engine.js`, 시험 `tests/e2e/test_audio_continuous.py`
 
@@ -204,7 +204,7 @@ test("spotPath, audioKey", () => {
 
 ## PR 라. 1단계 마무리와 dev 머지
 
-### 작업 7: 문서와 dev로 가는 PR
+### Task 7: 문서와 dev로 가는 PR
 
 **파일:**
 - 고치기: `docs/topics/audio.md` 「지금 동작」(연속 재생, 화면 따라가기와 미루기, 미리 받기, 잠금 화면, 설정. 소유 코드)
