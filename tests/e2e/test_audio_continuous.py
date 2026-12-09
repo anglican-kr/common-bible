@@ -287,9 +287,16 @@ def test_미리_받기가_실패해도_재생은_이어진다(browser):
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.route("**/data/audio/gen-2.mp3", lambda route: route.abort())
+    blocked = []
+
+    def block(route):
+        blocked.append(route.request.url)
+        route.abort()
+
+    page.route("**/data/audio/gen-2.mp3", block)
     _play(page)
     page.wait_for_timeout(1500)
+    assert len(blocked) == 1, "the prefetch must have requested (and been refused) gen-2.mp3"
     assert not errors, errors
     assert _is_visible(page, "#audio-bar")
     assert page.locator(".audio-unavailable").count() == 0
