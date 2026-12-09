@@ -53,9 +53,9 @@ Google Drive 동기화와 OAuth는 외부 서비스에 의존한다. 서버가 �
         ┌────────────────────────────────────────────────────────────┐
         │  브라우저 (PWA)                                            │
         │                                                            │
-        │   ┌─ index.html (<script src> 34개) ─────┐                 │
-        │   │  app.js + app/* 20개 (화면)          │                 │
-        │   │   + import 전용 app/* 7개            │                 │
+        │   ┌─ index.html (<script src> 35개) ─────┐                 │
+        │   │  app.js + app/* 22개 (화면)          │                 │
+        │   │   + import 전용 app/* 8개            │                 │
         │   │   + 처음 갈 때 import() 4개(교회력)  │                 │
         │   │  drive-sync.js + sync/* 5개 (동기화) │                 │
         │   │  audio-cache.js  (오프라인 오디오)   │                 │
@@ -165,13 +165,13 @@ scripts/gen_manifests.py  ← 콘텐츠 해시 매니페스트 (ADR-021)
 
 ## 4. 런타임: 클라이언트 모듈 지도
 
-런타임 코드는 자바스크립트 파일 46개로 나뉜다(`js/` 8개, `js/app/` 33개, `js/sync/` 5개). 메인 스레드에서 쓰는 파일이 45개이고, 그 안에 `index.html`의 `<script src>` 34개, `import`로만 불러오는 모듈 7개(`bookmark-*` 6개와 `reading-progress.js`), 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 4개가 있다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
+런타임 코드는 자바스크립트 파일 48개로 나뉜다(`js/` 9개, `js/app/` 34개, `js/sync/` 5개). 메인 스레드에서 쓰는 파일이 47개이고, 그 안에 `index.html`의 `<script src>` 35개, `import`로만 불러오는 모듈 8개(`bookmark-*` 6개, `reading-progress.js`, `audio-engine.js`), 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 4개가 있다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
 
 ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메인 모듈 8개로 나뉘었고, 남은 `app.js`에는 부트스트랩과 서비스 워커 등록 정도만 있다. 자세한 분할 결과는 [`docs/archive/design/app-modularization.md`](archive/design/app-modularization.md). 분할과 함께 ADR-019로 모듈 시스템을 **ESM으로 한꺼번에 전환**했다(2026-05-09 · 05-10). 이후 ADR-022(인용과 주석), ADR-027, ADR 030-035, ADR-037, ADR-038이 모듈을 더했다. ADR-034 2차 분할과 그 뒤의 `bookmark.js` 분할이 커진 모듈을 나눠, 지금 `js/app/` 도메인 모듈은 **34개**다(교회력 엔진 `liturgical-engine.js`, 성무일과 엔진 `office-engine.js`, 전례독서 뷰 `lectionary.js`, 캘린더 탭 `calendar.js` 포함).
 
 ### 로드 방식
 
-`index.html`이 `<script src>` 태그 35개(로컬 JS)를 의존성이 있는 순서대로 **명시적으로 나열**한다(ADR-019 §"채택 방식"). 이 밖에 Google 태그 외부 스크립트(`async`) 1개와 JSON-LD 데이터 블록 1개가 있다. 진입점 하나를 두고 ESM `import` 그래프가 불러오게 하는 구조가 **아니다**. 모듈 대부분이 자기 `<script>` 태그를 가지며, 브라우저는 태그를 만나는 순서대로 불러온다. 예외는 아래 열이다. `bookmark-*` 5개는 태그 없이 `bookmark.js`의 `import`를 따라, 읽기 기록 모듈 `reading-progress.js`는 `routing.js`, `views.js`, `bookmark-tree.js`의 `import`를 따라, 오디오 재생 모듈 `audio-engine.js`는 `audio-player.js`의 `import`를 따라 부팅할 때 불러온다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)은 부팅할 때 싣지 않고, `/calendar`와 `/lectionary`에 처음 갈 때 `routing.js`의 `import()`로 불러온다(ADR-038 §2 「구현」).
+`index.html`이 `<script src>` 태그 35개(로컬 JS)를 의존성이 있는 순서대로 **명시적으로 나열**한다(ADR-019 §"채택 방식"). 이 밖에 Google 태그 외부 스크립트(`async`) 1개와 JSON-LD 데이터 블록 1개가 있다. 진입점 하나를 두고 ESM `import` 그래프가 불러오게 하는 구조가 **아니다**. 모듈 대부분이 자기 `<script>` 태그를 가지며, 브라우저는 태그를 만나는 순서대로 불러온다. 예외는 아래 열이다. `bookmark-*` 6개는 태그 없이 `bookmark.js`의 `import`를 따라, 읽기 기록 모듈 `reading-progress.js`는 `routing.js`, `views.js`, `bookmark-tree.js`의 `import`를 따라, 오디오 재생 모듈 `audio-engine.js`는 `audio-player.js`의 `import`를 따라 부팅할 때 불러온다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)은 부팅할 때 싣지 않고, `/calendar`와 `/lectionary`에 처음 갈 때 `routing.js`의 `import()`로 불러온다(ADR-038 §2 「구현」).
 
 | 로드 모드                                | 파일 수 | 비고                                                                                                                 |
 | ---------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
