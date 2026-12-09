@@ -1,6 +1,7 @@
 ---
 date: 2026-12-09
 branch: chore/audio-play-log
+pr: 884
 title: "chore: dev 전용 오디오 재생 기록"
 ---
 
