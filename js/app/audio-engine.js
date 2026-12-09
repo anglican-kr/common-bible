@@ -126,6 +126,10 @@ let _keysReading = null;
 let _moveTo = null;
 /** @type {ReturnType<typeof setInterval> | null} Tries a move the user's work holds back again (_tryMove). */
 let _moveTimer = null;
+/** Set from the start of go() until the next chapter's play() settles: the pause and play it brings are not the user's (advancing). */
+let _advancing = false;
+/** Numbers the advances, so that the late settle of an older one leaves a newer one's flag alone. */
+let _advanceSeq = 0;
 
 /**
  * Save the played ranges of the current audio into the heard store (`bible-audio-heard`). A prologue (chapter 0) is
@@ -270,6 +274,7 @@ function attach(bookId, chapter) {
 function detach() {
   // Leaving the chapter screen, or the bar's notice for an mp3 that failed: a move still waiting is dropped (ADR-073 §3).
   _dropMove();
+  _advancing = false;
   if (!_audio || !_spot) return;
   _release();
   _spot = null;
@@ -336,21 +341,30 @@ function go(step) {
   const audio = _audio;
   const from = _spot;
   if (!audio || !from) return;
+  // Set at once: the bar's `ended` listener runs right after this one and must see that the player goes on.
+  const seq = ++_advanceSeq;
+  _advancing = true;
+  const settled = () => { if (seq === _advanceSeq) _advancing = false; };
   /** @param {ReadonlySet<string> | null} listed */
   const playNext = (listed) => {
     // The player took another chapter, or none, while the list was read: that newer choice stands.
-    if (_spot !== from) return;
+    if (_spot !== from) {
+      settled();
+      return;
+    }
     const books = getBooksCache();
     const next = books ? stepChapter(books, loadBookOrder(), from, step, listed) : null;
     if (!next) {
+      settled();
       audio.pause();
       return;
     }
     attach(next.bookId, next.chapter);
     // Asked for before play(), so an error play() brings drops the move however soon it comes (the error listener).
     _follow(next);
-    // A refused play() leaves the player paused and its bar showing so; an mp3 that fails to load is the error listener's.
-    audio.play().catch(() => {});
+    // play() settles once the chapter plays, or when it is refused, interrupted or fails; the refusal leaves the player
+    // paused and its bar showing so, and a load failure is the error listener's.
+    audio.play().then(settled, settled);
   };
   // No wait when the list is known (read on the first play): on iOS the same player went on to the next chapter on a
   // locked screen with play() straight from `ended` (설계 continuous-audio §7).
@@ -404,6 +418,17 @@ function _dropMove() {
   }
 }
 
+/**
+ * Is the player moving on to another chapter by itself (go(): after `ended`, or the lock screen's buttons)? The bar does
+ * not announce the pause and play this brings.
+ * 화면 읽기 프로그램을 쓰는 분이 장마다 소리 위에 「일시정지」와 「재생」을 듣지 않게 한다. 사용자가 누른 재생과 일시정지만 알린다
+ * (ADR-073 §1, 2026-12-09).
+ * @returns {boolean}
+ */
+function advancing() {
+  return _advancing;
+}
+
 /** @returns {HTMLAudioElement | null} the player while a chapter is attached */
 function element() {
   return _spot ? _audio : null;
@@ -417,6 +442,8 @@ function spot() {
 function toggle() {
   const audio = element();
   if (!audio) return;
+  // The user's press, even while the next chapter is still loading: the bar announces it.
+  _advancing = false;
   if (audio.paused) {
     audio.play();
   } else {
@@ -442,4 +469,4 @@ function setRate(rate) {
   audio.playbackRate = rate;
 }
 
-export { attach, detach, element, spot, toggle, seek, setRate, savePosition, go, audioKeys };
+export { attach, detach, element, spot, toggle, seek, setRate, savePosition, go, audioKeys, advancing };

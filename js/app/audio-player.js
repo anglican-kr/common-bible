@@ -17,7 +17,7 @@
 // of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
-import { attach, detach, element, spot, toggle, seek, setRate, savePosition } from "./audio-engine.js";
+import { attach, detach, element, spot, toggle, seek, setRate, savePosition, advancing } from "./audio-engine.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
@@ -256,9 +256,12 @@ function showAudioPlayer(bookId, chapter) {
 
   playBtn.addEventListener("click", toggle);
 
+  // Only the user's play and pause are announced: not the ones the engine makes moving on to the next chapter
+  // (audio-engine.js `advancing`), nor the pause the browser makes at a chapter's end (`ended` is already true), which is
+  // announced at `ended` only when the player stops there.
   audio.addEventListener("play", () => {
     playBtn.setAttribute("aria-label", "일시정지");
-    announce("재생");
+    if (!advancing()) announce("재생");
   }, { signal });
 
   audio.addEventListener("playing", () => {
@@ -272,7 +275,13 @@ function showAudioPlayer(bookId, chapter) {
   audio.addEventListener("pause", () => {
     playIcon.className = "audio-icon-play";
     playBtn.setAttribute("aria-label", "재생");
-    announce("일시정지");
+    if (!audio.ended && !advancing()) announce("일시정지");
+  }, { signal });
+
+  // Runs after the engine's own `ended` listener, which was added when the player was made: by now it has either started
+  // the next chapter or left the player stopped.
+  audio.addEventListener("ended", () => {
+    if (!advancing()) announce("일시정지");
   }, { signal });
 
   // Progress updates. audio-engine.js moves a resumed chapter to its saved place on loadedmetadata before these run.

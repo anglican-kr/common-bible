@@ -11,13 +11,17 @@
   - 다음 장의 본문을 받지 못하면 화면은 앞 장에 둔다
   - 넘어간 장을 다시 그려도 플레이어를 멈추지 않는다
   - 넘어간 장의 mp3를 받지 못하면 안내를 보이고, 화면을 옮기지 않는다
+  - 소리를 따라 옮긴 화면은 방문(page_view)으로 세지 않는다
+  - 넘어갈 때 「일시정지」와 「재생」을 알리지 않는다. 사용자가 누른 재생과 일시정지는 알리고, 연속 재생을 끄면 장 끝에서 「일시정지」를 알린다
 
 오디오 파일 없이 시험하려고 `test_audio.py`의 가짜 오디오(`_STUB_AUDIO`)를 쓴다. `ended`는 직접 보낸다.
 """
 
 from playwright.sync_api import expect
 
-from .test_audio import _STUB_AUDIO, _count, _is_visible, _open_chapter
+from .conftest import RECORD_ANNOUNCEMENTS
+from .test_audio import BASE, _STUB_AUDIO, _count, _is_visible, _open_chapter
+from .test_navigation import _page_view_context, _sent
 
 
 def _end(page):
@@ -53,11 +57,14 @@ def test_넘어가기_전에_앞_장을_읽은_장으로_센다(browser):
 
 
 def test_연속_재생을_끄면_장이_끝나도_머문다(browser):
+    """장 끝에서 멈추므로 지금처럼 「일시정지」를 알린다."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     page.evaluate("() => localStorage.setItem('bible-audio-continuous', '0')")
+    page.evaluate(RECORD_ANNOUNCEMENTS)
     _end(page)
     page.wait_for_timeout(1000)
     assert page.evaluate("() => location.pathname") == "/gen/1"
+    assert page.evaluate("() => window.__said") == ["일시정지"]
     ctx.close()
 
 
@@ -179,4 +186,60 @@ def test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_
     assert page.evaluate("() => window.getCurrentAudio()") is None, "the failed chapter must leave the player empty"
     expect(page.locator(".audio-unavailable")).to_have_count(1)
     assert not errors, errors
+    ctx.close()
+
+
+def test_소리를_따라_옮긴_화면은_방문으로_세지_않는다(browser):
+    """읽는 분이 연 화면이 아니다. 잠든 동안 장마다 방문이 쌓이지 않게 한다(ADR-038 §2의 원칙과 같다)."""
+    ctx = _page_view_context(browser)
+    ctx.add_init_script(_STUB_AUDIO)
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
+    page.goto(f"{BASE}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse")
+    before = len(_sent(page, 1))
+    _end(page)
+    _wait_path(page, "/gen/2")
+    page.wait_for_timeout(1000)
+    assert page.evaluate("() => window.__pageViews.length") == before, page.evaluate("() => window.__pageViews")
+    ctx.close()
+
+
+# 장 끝의 차례를 흉내 낸다. 브라우저는 장이 끝나면 `ended`가 이미 참인 채로 플레이어를 멈추고(`pause`) 이어 `ended`를 보낸다.
+# `play()`와 `pause()`는 상태를 바꾸고 그 이벤트를 보낸다. 상태는 `window.__st`에 둔다.
+_NATURAL_PLAYER = """() => {
+  const a = window.__audio;
+  const st = window.__st = { paused: true, ended: false };
+  Object.defineProperty(a, 'paused', { get: () => st.paused, configurable: true });
+  Object.defineProperty(a, 'ended', { get: () => st.ended, configurable: true });
+  a.play = function () { st.paused = false; st.ended = false; this.dispatchEvent(new Event('play')); return Promise.resolve(); };
+  a.pause = function () { if (st.paused) return; st.paused = true; this.dispatchEvent(new Event('pause')); };
+}"""
+
+_NATURAL_END = """() => {
+  const a = window.__audio;
+  window.__st.ended = true;
+  window.__st.paused = true;
+  a.dispatchEvent(new Event('pause'));
+  a.dispatchEvent(new Event('ended'));
+}"""
+
+
+def test_넘어갈_때_재생과_일시정지를_알리지_않는다(browser):
+    """장이 끝나 다음 장으로 넘어가는 일은 사용자가 한 일이 아니다. 화면 읽기 프로그램이 장마다 소리 위에 「일시정지」와 「재생」을
+    읽지 않게 한다. 사용자가 누른 재생과 일시정지는 지금처럼 알린다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.locator(".audio-play-btn").click()
+    page.wait_for_function("() => window.__said.includes('재생')")
+    page.evaluate("() => { window.__said = []; }")
+    page.evaluate(_NATURAL_END)
+    _wait_path(page, "/gen/2")
+    page.wait_for_timeout(500)
+    said = page.evaluate("() => window.__said")
+    assert "일시정지" not in said and "재생" not in said, said
+    assert page.evaluate("() => window.__audio.paused") is False, "the next chapter must be playing"
+    page.locator(".audio-play-btn").click()
+    page.wait_for_function("() => window.__said.includes('일시정지')")
     ctx.close()

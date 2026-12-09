@@ -388,12 +388,14 @@ function navigate(path) {
 
 /**
  * Draw `path` in place of the current address, adding no history entry. The audio engine moves the screen to the chapter
- * playing next with it, so that back does not walk through every chapter heard (ADR-073 §3).
+ * playing next with it, so that back does not walk through every chapter heard (ADR-073 §3). 듣는 분이 연 화면이 아니라
+ * 방문(page_view)으로 세지 않는다. 잠든 동안 장마다 방문이 쌓이지 않는다(`route`의 `pageView`, ADR-038 §2의 원칙). 이어읽기 위치는
+ * 들은 곳까지 옮긴다.
  * @param {string} path
  */
 function replaceRoute(path) {
   history.replaceState(null, "", path);
-  route();
+  route({ pageView: false });
 }
 
 /** @param {{ title?: string, description?: string }} [opts] */
