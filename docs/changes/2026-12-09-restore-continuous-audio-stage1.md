@@ -17,7 +17,8 @@ title: "feat: 오디오 연속 재생 1단계 다시 넣기"
 ## 검증
 
 - 되돌린 결과가 #878의 차이와 똑같다(`docs/changes/`를 뺀 `git diff`가 `4785a0d..9e62ae7`과 같음).
-- 유닛과 e2e는 아래에 적는다.
+- 유닛 `node --test tests/unit/*.test.js` 2712 통과(#878의 유닛이 돌아와 #880보다 11건 많다), `npm run typecheck` 통과.
+- e2e(Chromium): `test_audio_continuous.py`, `test_audio.py`, `test_audio_controls.py`, `test_settings.py` 136 통과, 2 실패. 실패한 `test_portrait_bar_keeps_play_progress_and_speed`의 414px 22px와 440px 24px는 #878이 처음 들어간 dev(`537935d`)와 되돌린 dev(#880)에서도 같이 실패한다(#880 원장). 이 변경과 상관없다.
 
 ## 갱신한 문서
 
