@@ -43,6 +43,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const START_PAGE_KEY = "bible-start-page"; // "bible" | "lectionary"; unset = "bible"
   const CITE_SHOW_KEY = "bible-cite-show"; // "1"/"0" (saveCiteShow) or "true"/"false" (sync applyToLegacyKeys); default ON when unset
   const AUDIO_SHOW_KEY = "bible-audio-show"; // "1"/"0" or "true"/"false" via sync; default ON when unset
+  // 장이 끝나면 다음 장을 이어서 재생할지. 기본은 켬이다(ADR-073 §1). "1"/"0" 또는 sync가 쓰는 "true"/"false"
+  const AUDIO_CONTINUOUS_KEY = "bible-audio-continuous";
   const AUDIO_POS_KEY = "bible-audio-pos";
   const AUDIO_HEARD_KEY = "bible-audio-heard"; // heard ranges per chapter; not synced (설계 reading-progress §5)
   // 북마크 목록 끝의 「읽던 위치」 폴더를 펼쳐 두었는가(ADR-069 §5). 값 "1"이면 펼침이고, 없으면 접힘이다. 기기마다 따로라
@@ -372,6 +374,23 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     try {
       localStorage.setItem(AUDIO_SHOW_KEY, on ? "1" : "0");
       window.syncStoreV2?.saveSetting("audioShow", on);
+      if (window.driveSync) window.driveSync.scheduleUpload();
+    } catch (_) {}
+  }
+
+  /** @returns {boolean} */
+  function loadAudioContinuous() {
+    const v = localStorage.getItem(AUDIO_CONTINUOUS_KEY);
+    if (v === null) return true;  // default ON (ADR-073 §1)
+    // Same tolerance as loadAudioShow for sync's JSON-boolean strings.
+    return v === "1" || v === "true";
+  }
+
+  /** @param {boolean} on */
+  function saveAudioContinuous(on) {
+    try {
+      localStorage.setItem(AUDIO_CONTINUOUS_KEY, on ? "1" : "0");
+      window.syncStoreV2?.saveSetting("audioContinuous", on);
       if (window.driveSync) window.driveSync.scheduleUpload();
     } catch (_) {}
   }
@@ -831,6 +850,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadStartPage, saveStartPage,
     loadCiteShow, saveCiteShow,
     loadAudioShow, saveAudioShow,
+    loadAudioContinuous, saveAudioContinuous,
     loadFontSize, saveFontSize,
     loadColorScheme, saveColorScheme,
     loadTheme, saveTheme,

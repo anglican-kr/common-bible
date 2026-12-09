@@ -1,6 +1,6 @@
 """E2E: audio player — visibility, chapter teardown, error handling.
 
-Tests cover the _teardownAudio / AbortController refactor:
+Tests cover the bar's teardown (AbortController) and rebuild:
   - audio bar appears on chapter load
   - audio bar is hidden when leaving a chapter page
   - navigating chapter-to-chapter replaces the player without JS errors
@@ -23,6 +23,13 @@ and the portrait phone bar with large text (known-issues §82, 2026-12-02):
   - the floating bar drops the time readout when every control does not fit and keeps play, progress and speed
   - the scroll-collapsed mini keeps its progress inside the pill at 320px
   - the floating bar sits 8px above the tab bar at every font size, and the page leaves room for it (2026-12-07)
+
+and the one player the audio engine keeps for the app's lifetime (ADR-073 §6):
+  - drawing the same chapter again keeps the playing player and the bar shows it playing
+  - a chapter link while playing pauses the chapter left and readies the new one paused
+
+The tests here that send `ended` turn continuous playback off (ADR-073 §1) so that they see only ADR-069 §1's rules;
+moving on to the next chapter is test_audio_continuous.py's.
 """
 
 import json
@@ -441,6 +448,7 @@ _STUB_AUDIO = """
     Object.defineProperty(a, 'played', { get: () => ({
       length: window.__played.length, start: (i) => window.__played[i][0], end: (i) => window.__played[i][1] }) });
     window.__audio = a;
+    window.__audioCount = (window.__audioCount || 0) + 1;
     return a;
   };
 })();
@@ -449,6 +457,12 @@ _STUB_AUDIO = """
 
 def _heard(page):
     return page.evaluate("() => JSON.parse(localStorage.getItem('bible-audio-heard') || '{}')")
+
+
+def _continuous_off(page):
+    """연속 재생을 끈다(ADR-073 §1). `ended`를 보내는 시험이 다음 장으로 넘어가지 않고 ADR-069 §1의 규칙만 보게 한다. 재생 모듈은
+    장이 끝날 때 설정을 읽으므로 화면을 연 뒤에 넣어도 된다. 초기화 스크립트로 넣으면 `localStorage.clear()`와의 차례가 정해지지 않는다."""
+    page.evaluate("() => localStorage.setItem('bible-audio-continuous', '0')")
 
 
 def test_가려지면_들은_구간을_저장한다(browser):
@@ -460,6 +474,7 @@ def test_가려지면_들은_구간을_저장한다(browser):
 
 def test_끝까지_들은_뒤에는_가려져도_들은_구간이_되살아나지_않는다(browser):
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    _continuous_off(page)
     page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
     assert _heard(page) == {}
     page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
@@ -481,6 +496,7 @@ def test_조금_듣고_끝나면_구간을_남기고_다시_끝까지_들으면_
     """끝(`ended`)까지 모은 구간이 90%에 못 미치면 장을 세지 않고 구간을 남긴다. 이 방문에 다시 끝까지 들어 `played`가 쌓이면 그때
     장을 세고 구간을 지운다(ADR-069 §1, 설계 §5)."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    _continuous_off(page)
     page.evaluate("() => { window.__played = [[90, 100]]; }")   # 끝 가까이로 옮겨 10초만 들었다
     page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
     assert _heard(page) == {"gen-1": {"d": 100, "r": [[90, 100]]}}
@@ -501,6 +517,7 @@ def test_장을_떠나는_사이에_끝나면_구간을_남겨_다음에_끝까�
     """장을 떠나기 시작하면(읽기 재기가 멈춘다) 새 화면을 그려 오디오를 치우기 전에 `ended`가 와도 세지 못한다. 그때 다 들은 구간을
     지우지 않고 남겨, 다음에 그 장을 끝까지 들을 때 센다. 고치기 전에는 세지 않고 구간만 지웠다(ADR-069 §1, 2026-12-04)."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    _continuous_off(page)
     page.evaluate("() => window.readingProgress.stopReadingTracker()")   # route()가 장을 떠나며 처음 하는 일
     page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
     assert _count(page, "gen", 1) == 0
@@ -527,8 +544,53 @@ def test_머리말의_오디오는_들은_구간을_모으지_않는다(browser)
     page.goto(f"{BASE}/sir/prologue")
     page.wait_for_selector("#app a[href='/sir/1']")
     page.wait_for_function("() => !!window.__audio")
+    _continuous_off(page)
     page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
     assert _heard(page) == {}
     page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
     assert _heard(page) == {}
+    ctx.close()
+
+
+# ── 플레이어 하나(ADR-073 §6) ──
+# 재생 모듈이 앱이 켜져 있는 동안 플레이어 하나를 쓴다. 같은 장을 다시 그리면 그 플레이어를 그대로 두고, 다른 장으로 가면 앞 장을
+# 멈추고 같은 플레이어에 새 장을 멈춘 채 넣는다(설계 continuous-audio §5 「장 화면과의 약속」).
+
+
+def test_넘어간_뒤_바가_재생_중으로_보인다(browser):
+    """연속 재생이 화면을 옮긴 뒤 바를 다시 그리는 길과 같다. 같은 장을 다시 그려도 재생 중인 플레이어를 새로 만들지 않고, 바는 그
+    플레이어가 재생 중임을 보인다. 바의 컨트롤에 있던 키보드 초점은 새 바의 같은 컨트롤로 옮긴다(WCAG 2.4.3)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("""() => {
+      Object.defineProperty(window.__audio, 'paused', { get: () => false, configurable: true });
+      window.__audio.dispatchEvent(new Event('play'));
+    }""")
+    page.focus(".audio-play-btn")
+    page.evaluate("() => navigate('/gen/1')")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_timeout(200)
+    assert page.evaluate("() => window.__audioCount") == 1, "the same chapter drawn again must keep its player"
+    assert page.get_attribute(".audio-play-btn", "aria-label") == "일시정지"
+    assert page.evaluate("() => document.activeElement.matches('.audio-play-btn') && document.activeElement.isConnected")
+    ctx.close()
+
+
+def test_재생_중에_장_링크로_가면_새_장은_멈춘_채다(browser):
+    """재생하는 중에 장 아래의 다음 장 링크로 가면 앞 장은 멈추고 새 장은 멈춘 채 준비된다. 연속 재생으로 넘어가는 길과 다르다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate("""() => {
+      const a = window.__audio;
+      let paused = false;
+      Object.defineProperty(a, 'paused', { get: () => paused, configurable: true });
+      window.__pauses = 0;
+      const pause = a.pause;
+      a.pause = function () { window.__pauses++; paused = true; return pause.call(this); };
+      a.dispatchEvent(new Event('play'));
+    }""")
+    page.locator(".chapter-nav a").last.click()
+    page.wait_for_function("() => location.pathname === '/gen/2'")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_timeout(200)
+    assert page.evaluate("() => window.__pauses") >= 1, "the chapter left must be paused"
+    assert page.get_attribute(".audio-play-btn", "aria-label") == "재생"
     ctx.close()
