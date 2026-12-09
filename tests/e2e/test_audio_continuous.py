@@ -7,6 +7,8 @@
   - 설정 「연속 재생」을 끄면 장이 끝나도 머문다
   - 녹음이 없는 장(느헤미야 6장)은 건너뛰고, 마지막 장(요한의 묵시록 22장)이 끝나면 멈춘다
   - 하던 일(고른 절)이 있으면 화면 옮기기를 미루고, 그 일이 끝나면 옮긴다. 미룬 사이 다른 화면으로 가면 옮기지 않는다
+  - 사용자가 다른 장을 열기 시작하면(링크, 뒤로 가기) 그 장의 본문을 받는 사이에도 소리를 따라 옮기지 않는다
+  - 다음 장으로 넘어가려고 오디오 목록을 기다리는 사이 사용자가 재생을 누르면 넘어가지 않는다
   - 재생 속도는 장이 넘어가도 그대로다
   - 다음 장의 본문을 받지 못하면 화면은 앞 장에 둔다
   - 넘어간 장을 다시 그려도 플레이어를 멈추지 않는다
@@ -90,8 +92,12 @@ def _select_first_verse(page):
     page.evaluate("() => document.querySelector('article.chapter-text .verse').classList.add('verse-selected')")
 
 
+# 고른 절을 모두 놓는다. 다른 일과 한 번에 실행해야 하는 시험이 있어 문자열로 둔다.
+_UNSELECT = "document.querySelectorAll('.verse-selected').forEach((v) => v.classList.remove('verse-selected'))"
+
+
 def _unselect(page):
-    page.evaluate("() => document.querySelectorAll('.verse-selected').forEach((v) => v.classList.remove('verse-selected'))")
+    page.evaluate(f"() => {_UNSELECT}")
 
 
 def test_하던_일이_있으면_화면_옮기기를_미룬다(browser):
@@ -117,6 +123,81 @@ def test_미룬_사이_다른_화면으로_가면_옮기지_않는다(browser):
     _unselect(page)
     page.wait_for_timeout(3000)
     assert page.evaluate("() => location.pathname") == "/", "a move dropped by leaving the chapter must not come back"
+    ctx.close()
+
+
+def _slow_fetch(page, delays: dict):
+    """주소가 키로 끝나는 요청의 응답을 그 값(밀리초)만큼 늦게 돌려준다. 본문(`data-fetch.js`)과 오디오 목록(`audio-engine.js`)을 받는
+    코드는 호출할 때마다 `window.fetch`를 읽으므로 페이지 안에서 바꾼다(`page.route`의 처리기에서 기다리면 시험 쪽이 멈춘다)."""
+    page.evaluate("""(delays) => {
+      const f = window.fetch;
+      window.fetch = function (u, ...rest) {
+        const p = f.call(this, u, ...rest);
+        const key = Object.keys(delays).find((k) => String(u).endsWith(k));
+        return key ? p.then((r) => new Promise((res) => setTimeout(() => res(r), delays[key]))) : p;
+      };
+    }""", delays)
+
+
+def _shows(page, path: str, title: str):
+    """화면이 그 장이다: 주소와 문서 제목이 그 장의 것이다."""
+    assert page.evaluate("() => [location.pathname, document.title.split(' — ')[0]]") == [path, title]
+
+
+def test_미룬_옮기기는_사용자가_여는_장을_덮어쓰지_않는다(browser):
+    """옮기기를 미룬 사이 절 고르기를 끝내고 다른 장을 열면, 라우터는 화면을 옮기기 시작하며 절 고르기를 끝내고 그 장의 본문을
+    기다린다. 그동안은 하던 일이 없는 것으로 보이지만, 1초마다 다시 확인하는 옮기기가 주소를 바꿔 써서 사용자가 연 장을 버리면
+    안 된다(최종 리뷰 2026-12-09)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    _select_first_verse(page)
+    _end(page)
+    page.wait_for_timeout(1000)
+    assert page.evaluate("() => location.pathname") == "/gen/1", "precondition: the move waits"
+    length = page.evaluate("() => history.length")
+    # Longer than the 1 s between tries, so the waiting move is tried at least once while the user's chapter loads.
+    _slow_fetch(page, {"/gen-5.json": 1500})
+    # In one go: the move is tried again every second and the selection no longer holds it once let go of.
+    page.evaluate(f"() => {{ {_UNSELECT}; navigate('/gen/5'); }}")
+    page.wait_for_timeout(2500)
+    _shows(page, "/gen/5", "창세기 5장")
+    assert page.evaluate("() => history.length") == length + 1, "the user's own history entry must stay"
+    ctx.close()
+
+
+@pytest.mark.parametrize("list_known", [True, False], ids=["list-known", "list-unread"])
+def test_본문을_받는_사이_사용자가_연_장을_옮기기가_덮어쓰지_않는다(browser, list_known):
+    """장이 끝나자마자 사용자가 다른 장을 열면, 넘어간 장의 본문이 먼저 와도 화면을 그 장으로 옮기지 않는다. 오디오 목록을 아직
+    읽지 못했으면(`list-unread`) 목록을 기다리는 사이 사용자가 화면을 옮기기 시작했으므로 다음 장으로 넘어가지도 않는다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    if list_known:
+        # The first play reads the audio list (audio-engine.js `audioKeys`), so the advance does not wait for it.
+        page.evaluate("() => window.__audio.dispatchEvent(new Event('play'))")
+        page.wait_for_timeout(500)
+    page.evaluate("() => { const a = window.__audio; const play = a.play.bind(a); window.__plays = 0; a.play = () => { window.__plays++; return play(); }; }")
+    _slow_fetch(page, {"/gen-2.json": 300, "/gen-5.json": 1000})
+    _end(page)
+    page.evaluate("() => navigate('/gen/5')")
+    page.wait_for_timeout(2500)
+    _shows(page, "/gen/5", "창세기 5장")
+    if not list_known:
+        assert page.evaluate("() => window.__plays") == 0, "chapter 2 must not start on the way to the user's chapter"
+    ctx.close()
+
+
+def test_뒤로_가기로_여는_장을_미룬_옮기기가_덮어쓰지_않는다(browser):
+    """뒤로 가기도 사용자가 연 화면이다. 그 장의 본문을 기다리는 사이 미룬 옮기기가 그 기록 항목을 바꿔 쓰지 않는다."""
+    ctx, page = _open_chapter(browser, "gen/5", init_script=_STUB_AUDIO)
+    page.evaluate("() => navigate('/gen/1')")
+    page.wait_for_function("() => document.title.startsWith('창세기 1장')")
+    _select_first_verse(page)
+    _end(page)
+    # Half a try away from the next one: back sends popstate a moment after the selection ends.
+    page.wait_for_timeout(1500)
+    assert page.evaluate("() => location.pathname") == "/gen/1", "precondition: the move waits"
+    _slow_fetch(page, {"/gen-5.json": 1500})
+    page.evaluate(f"() => {{ {_UNSELECT}; history.back(); }}")
+    page.wait_for_timeout(2500)
+    _shows(page, "/gen/5", "창세기 5장")
     ctx.close()
 
 
@@ -244,6 +325,29 @@ def test_넘어갈_때_재생과_일시정지를_알리지_않는다(browser):
     assert page.evaluate("() => window.__audio.paused") is False, "the next chapter must be playing"
     page.locator(".audio-play-btn").click()
     page.wait_for_function("() => window.__said.includes('일시정지')")
+    ctx.close()
+
+
+@pytest.mark.parametrize("press", ["button", "space"])
+def test_목록을_기다리는_사이_누른_재생은_넘어가며_끊기지_않는다(browser, press):
+    """장이 끝났을 때 오디오 목록을 아직 읽지 못했으면 다음 장으로 넘어가기 전에 목록을 기다린다. 그사이 사용자가 재생을 누르면
+    끝난 장을 다시 듣는 것이므로, 늦게 온 목록이 그 재생을 끊고 다음 장으로 넘어가지 않는다(known-issues §116). 스페이스 키도 바의
+    재생 단추와 같다. 누른 재생은 넘어가는 중에도 알린다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    _slow_fetch(page, {"/audio-manifest-v2.json": 1500})
+    page.evaluate(_NATURAL_END)
+    if press == "button":
+        page.locator(".audio-play-btn").click()
+    else:
+        page.evaluate("() => document.activeElement?.blur()")
+        page.keyboard.press("Space")
+    page.wait_for_function("() => window.__said.includes('재생')", timeout=1000)
+    page.wait_for_timeout(2500)
+    _shows(page, "/gen/1", "창세기 1장")
+    assert page.evaluate("() => window.__audio.paused") is False, "the replay must go on"
+    assert "일시정지" not in page.evaluate("() => window.__said")
     ctx.close()
 
 

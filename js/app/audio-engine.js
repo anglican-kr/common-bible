@@ -20,8 +20,9 @@
 // to the end) and window.bibleAudioCache (ADR-016 LRU). The two upward edges go
 // through the window facade, because importing routing.js would close a cycle
 // (routing → views → audio-player → audio-engine): window.replaceRoute
-// (routing.js) draws the chapter the screen follows to, and window.userBusy
-// (app.js) tells when that move must wait.
+// (routing.js) draws the chapter the screen follows to, window.routeSeq
+// (routing.js) tells whether the user has started another route since, and
+// window.userBusy (app.js) tells when that move must wait.
 
 import { getBooksCache, loadChapter, loadPrologue } from "./data-fetch.js";
 
@@ -132,8 +133,16 @@ let _prefetchedFor = null;
 let _prefetchCtl = null;
 /** Set from the start of go() until the next chapter's play() settles: the pause and play it brings are not the user's (advancing). */
 let _advancing = false;
-/** Numbers the advances, so that the late settle of an older one leaves a newer one's flag alone. */
+/** Numbers the advances, so that the late settle of an older one leaves a newer one's flag alone, and an advance a newer
+ * one or a press of the user's replaced does not go on once the audio list comes (go). */
 let _advanceSeq = 0;
+/**
+ * The router's route count (window.routeSeq, ADR-031) of the screen the attached chapter belongs to: taken when the bar
+ * puts a chapter in (attach, called while a route draws that chapter) and when the engine starts its own route (_tryMove).
+ * A route started since then that the engine did not start is the user going elsewhere (a link, back, a tab): the
+ * screen is not moved over it, and no advance starts (_userRouted).
+ */
+let _screenRoute = 0;
 
 /**
  * Save the played ranges of the current audio into the heard store (`bible-audio-heard`). A prologue (chapter 0) is
@@ -291,11 +300,21 @@ function _showOnLockScreen() {
 }
 
 /**
- * Put a chapter in the player, paused. The chapter already attached is left as it is, so drawing it again does not
- * cut its sound; another chapter is let go first.
+ * Put the chapter the screen draws in the player, paused (the bar calls this while a route draws the chapter). The
+ * chapter already attached is left as it is, so drawing it again does not cut its sound; another chapter is let go
+ * first.
  * @param {string} bookId @param {number} chapter  0 is a book's prologue
  */
 function attach(bookId, chapter) {
+  _screenRoute = window.routeSeq?.() ?? 0;
+  _put(bookId, chapter);
+}
+
+/**
+ * Put a chapter in the player, paused, unless it is there already (attach, and the advance to the next chapter).
+ * @param {string} bookId @param {number} chapter
+ */
+function _put(bookId, chapter) {
   if (_spot && _spot.bookId === bookId && _spot.chapter === chapter) return;
   // The screen no longer follows the chapter let go of (ADR-073 §3).
   _dropMove();
@@ -429,8 +448,10 @@ function go(step) {
   const settled = () => { if (seq === _advanceSeq) _advancing = false; };
   /** @param {ReadonlySet<string> | null} listed */
   const playNext = (listed) => {
-    // The player took another chapter, or none, while the list was read: that newer choice stands.
-    if (_spot !== from) {
+    // While the list was read a newer advance or a press of the user's took over (toggle, seek), the player took another
+    // chapter or none, or the user started a route to another screen: that newer choice stands. (A next chapter started
+    // on the way to that screen would sound only until the screen puts its own chapter in the player.)
+    if (seq !== _advanceSeq || _spot !== from || _userRouted()) {
       settled();
       return;
     }
@@ -441,7 +462,7 @@ function go(step) {
       audio.pause();
       return;
     }
-    attach(next.bookId, next.chapter);
+    _put(next.bookId, next.chapter);
     // Asked for before play(), so an error play() brings drops the move however soon it comes (the error listener).
     _follow(next);
     // play() settles once the chapter plays, or when it is refused, interrupted or fails; the refusal leaves the player
@@ -481,14 +502,29 @@ function _follow(to) {
 function _tryMove() {
   const to = _moveTo;
   if (!to) return true;
+  // 사용자가 다른 화면으로 가기 시작했으면 옮기지 않는다. 라우터는 시작하자마자 절 고르기를 끝내고 열린 창을 닫은 뒤 그 장의 본문을
+  // 기다리므로, 그동안은 하던 일이 없는 것으로 보인다. 그때 주소를 바꿔 쓰면 사용자가 연 화면을 버린다(최종 리뷰 2026-12-09).
+  if (_userRouted()) {
+    _dropMove();
+    return true;
+  }
   // 하던 일(열린 창, 고른 절과 북마크, 찾지 않은 검색어)이 있으면 소리만 다음 장으로 넘어가고 화면은 그 일이 끝날 때 옮긴다. 라우터는
   // 화면을 옮기며 열린 창을 닫고 절 고르기를 끝내, 쓰던 글이 사라진다(ADR-073 §3, 자동 업데이트를 미루는 때와 같다. ADR-067 §2)
   if (window.userBusy?.()) return false;
   _dropMove();
   const path = spotPath(to);
   // Already there (the user opened that chapter while the move waited): drawing it again would only reset the scroll.
-  if (location.pathname !== path) window.replaceRoute?.(path);
+  if (location.pathname !== path) {
+    window.replaceRoute?.(path);
+    // The route just started (route() takes its number before its first await) is the engine's own.
+    _screenRoute = window.routeSeq?.() ?? 0;
+  }
   return true;
+}
+
+/** @returns {boolean} whether a route the engine did not start has begun since the attached chapter's screen was drawn */
+function _userRouted() {
+  return (window.routeSeq?.() ?? 0) !== _screenRoute;
 }
 
 /** Forget the waiting move and stop trying it again. */
@@ -503,8 +539,8 @@ function _dropMove() {
 /**
  * Is the player moving on to another chapter by itself (go(): after `ended`, or the lock screen's buttons)? The bar does
  * not announce the pause and play this brings.
- * 스크린 리더를 쓰는 분이 장마다 소리 위로 「일시정지」와 「재생」을 듣지 않게 한다. 사용자가 누른 재생과 일시정지만 알린다
- * (ADR-073 §3, 2026-12-09).
+ * 스크린 리더를 쓰는 분이 장마다 소리 위로 「일시정지」와 「재생」을 듣지 않게 한다. 넘어갈 때의 일시정지와 재생은 알리지 않는다.
+ * 사용자가 누른 재생과 일시정지, 장 끝에서 재생이 멈춘 것은 알린다(ADR-073 §3, 2026-12-09).
  * @returns {boolean}
  */
 function advancing() {
@@ -521,11 +557,20 @@ function spot() {
   return _spot ? { ..._spot } : null;
 }
 
+/**
+ * The user's press (the bar's button, the lock screen, the space key) stops an advance still waiting for the audio list:
+ * playing the chapter that ended again, or moving in it, is the user's choice, and the late list must not cut it by moving
+ * on (known-issues §116). The press is announced even while the next chapter is still loading.
+ */
+function _userTakesOver() {
+  _advanceSeq++;
+  _advancing = false;
+}
+
 function toggle() {
   const audio = element();
   if (!audio) return;
-  // The user's press, even while the next chapter is still loading: the bar announces it.
-  _advancing = false;
+  _userTakesOver();
   if (audio.paused) {
     audio.play();
   } else {
@@ -536,7 +581,9 @@ function toggle() {
 /** @param {number} sec */
 function seek(sec) {
   const audio = element();
-  if (audio) audio.currentTime = sec;
+  if (!audio) return;
+  _userTakesOver();
+  audio.currentTime = sec;
 }
 
 /**

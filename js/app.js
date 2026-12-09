@@ -88,7 +88,8 @@ document.addEventListener("keydown", (e) => {
   const target = e.target;
   if (e.key === " " && audio && target instanceof Element && !["INPUT", "BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName)) {
     e.preventDefault();
-    if (audio.paused) audio.play(); else audio.pause();
+    // The bar's play button: the press is announced and stops an advance still waiting (audio-engine.js `toggle`).
+    window.toggleAudio?.();
   }
 });
 

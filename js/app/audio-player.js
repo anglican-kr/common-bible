@@ -384,10 +384,12 @@ function applyAudioShow(on) {
 // External callers stay on window (out of ADR-034 PR1 scope, migrate when those
 // modules are touched): search.js / settings-ui.js / bookmark.js call
 // hideAudioBar; settings-ui.js / state-machine.js call applyAudioShow; app.js's
-// spacebar play/pause handler reads getCurrentAudio.
+// spacebar play/pause handler reads getCurrentAudio and presses toggleAudio, the
+// bar's own play button (audio-engine.js `toggle`).
 window.hideAudioBar = hideAudioBar;
 window.applyAudioShow = applyAudioShow;
 window.getCurrentAudio = () => element();
+window.toggleAudio = toggle;
 
 // In-module callers (views.js renderChapter / renderPrologue / route)
 // receive these as explicit ESM imports.
