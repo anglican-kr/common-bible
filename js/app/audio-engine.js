@@ -11,9 +11,19 @@
 // state below it owns the heard ranges (ADR-069 §1) and the saved position
 // (bible-audio-pos).
 //
-// Dependencies point downward only: appStorage (audio time + heard ranges +
-// persist hint), window.readingProgress (counts a chapter heard to the end) and
-// window.bibleAudioCache (ADR-016 LRU).
+// When a chapter ends it counts the chapter (ADR-069 §1), puts the next one in the
+// same player and plays it, then has the screen follow (ADR-073 §1-§3).
+//
+// Dependencies point downward: appStorage (audio time + heard ranges +
+// persist hint + continuous/book-order settings), data-fetch.js (the books list
+// and the next chapter's text), window.readingProgress (counts a chapter heard
+// to the end) and window.bibleAudioCache (ADR-016 LRU). The two upward edges go
+// through the window facade, because importing routing.js would close a cycle
+// (routing → views → audio-player → audio-engine): window.replaceRoute
+// (routing.js) draws the chapter the screen follows to, and window.userBusy
+// (app.js) tells when that move must wait.
+
+import { getBooksCache, loadChapter, loadPrologue } from "./data-fetch.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
@@ -82,9 +92,16 @@ function stepChapter(books, bookOrder, spot, step, listed) {
 
 const {
   loadAudioTime, saveAudioTime, clearAudioTime, loadAudioHeard, saveAudioHeard, _maybeRequestPersist,
+  loadAudioContinuous, loadBookOrder,
 } = window.appStorage;
 
 const DATA_DIR = "/data";
+const AUDIO_MANIFEST_URL = `${DATA_DIR}/audio-manifest-v2.json`; // 16-hex hashes; only the keys are read (ADR-021 §2)
+// On a Wi-Fi with no internet a request can hang for a long time; past this, the list is unreadable (audio-player.js
+// waits as long for the same list).
+const NETWORK_WAIT_MS = 5000;
+// How often a move the user's work holds back is tried again (ADR-073 §3).
+const MOVE_RETRY_MS = 1000;
 
 /** The chapter's mp3 path ("/data/audio/gen-1.mp3"). @param {AudioSpot} spot @returns {string} */
 function mp3Path(spot) {
@@ -101,6 +118,14 @@ let _resumeAt = null;
 let _heardDone = false;
 /** @type {ReturnType<typeof setTimeout> | null} */
 let _saveTimer = null;
+/** @type {ReadonlySet<string> | null} The audio manifest's keys once read (audioKeys); the list does not change while the app runs. */
+let _keys = null;
+/** @type {Promise<ReadonlySet<string> | null> | null} The read in flight, shared by its callers. */
+let _keysReading = null;
+/** @type {AudioSpot | null} The chapter the screen is to follow the player to; null while no move waits (_follow). */
+let _moveTo = null;
+/** @type {ReturnType<typeof setInterval> | null} Tries a move the user's work holds back again (_tryMove). */
+let _moveTimer = null;
 
 /**
  * Save the played ranges of the current audio into the heard store (`bible-audio-heard`). A prologue (chapter 0) is
@@ -143,10 +168,10 @@ function savePosition() {
   if (audio.currentTime > 0 && !audio.ended) saveAudioTime(spot.bookId, spot.chapter, Math.floor(audio.currentTime));
 }
 
-function _onEnded() {
+/** Count the attached chapter, which has just ended, as read when it was heard enough (ADR-069 §1). */
+function _countHeard() {
   if (!_spot) return;
   const { bookId, chapter } = _spot;
-  clearAudioTime();
   // 모은 구간이 오디오 길이의 90% 이상이면 장을 세고 구간을 지운다. 못 미치면 구간을 남겨 다음에 그 장을 끝까지 들을 때 센다
   // (ADR-069 §1, 설계 §5). 이번 방문에 화면으로 이미 세었으면 그때 구간을 지웠고 이 오디오도 더 모으지 않는다(`_heardDone`).
   // 장을 떠나기 시작해 읽기 재기가 멈춘 뒤 새 화면이 이 오디오를 치우기 전에 끝나면 세지 못하므로, 그때도 구간을 남긴다.
@@ -160,6 +185,15 @@ function _onEnded() {
   const heard = loadAudioHeard();
   delete heard[`${bookId}-${chapter}`];
   saveAudioHeard(heard);
+}
+
+function _onEnded() {
+  if (!_spot) return;
+  clearAudioTime();
+  // 앞 장을 먼저 세고 다음 장으로 넘어간다. 화면이 다음 장으로 옮겨 가면 앞 장의 화면이 닫혀 그 장을 세지 못한다(ADR-073 §3, ADR-069 §1).
+  // 연속 재생을 끄면 지금처럼 한 장이 끝나면 멈춘다(ADR-073 §1)
+  _countHeard();
+  if (loadAudioContinuous()) go(1);
 }
 
 /**
@@ -177,6 +211,8 @@ function _player() {
     const absUrl = new URL(mp3Path(_spot), location.href).href;
     window.bibleAudioCache?.touch(absUrl).catch(() => {});
     _maybeRequestPersist();
+    // Read the audio list now, so the chapter's end finds it known and go() plays the next chapter straight from `ended`.
+    if (!_keys) audioKeys();
   });
   audio.addEventListener("pause", () => {
     _flushHeard();
@@ -193,6 +229,10 @@ function _player() {
     _saveTimer = setTimeout(savePosition, 1000);
   });
   audio.addEventListener("ended", _onEnded);
+  // A chapter whose mp3 failed plays nothing for the screen to follow, so a move not made yet is dropped and the screen
+  // stays on the chapter it shows; the bar shows the notice and empties the player (audio-player.js). A move made before
+  // the error leaves the screen on the failed chapter, whose own bar shows the notice. Either way no move comes later.
+  audio.addEventListener("error", _dropMove);
   _audio = audio;
   return audio;
 }
@@ -213,6 +253,8 @@ function _release() {
  */
 function attach(bookId, chapter) {
   if (_spot && _spot.bookId === bookId && _spot.chapter === chapter) return;
+  // The screen no longer follows the chapter let go of (ADR-073 §3).
+  _dropMove();
   _release();
   const audio = _player();
   _spot = { bookId, chapter };
@@ -226,11 +268,140 @@ function attach(bookId, chapter) {
 
 /** Let go of the attached chapter and empty the player; no chapter is attached afterwards. */
 function detach() {
+  // Leaving the chapter screen, or the bar's notice for an mp3 that failed: a move still waiting is dropped (ADR-073 §3).
+  _dropMove();
   if (!_audio || !_spot) return;
   _release();
   _spot = null;
   _audio.removeAttribute("src");
   _audio.load();   // drops the old mp3's fetch and resets the element
+}
+
+// ── Continuous playback (ADR-073 §1-§3) ──
+
+/**
+ * The audio manifest's keys ("audio/gen-1.mp3"), read once and kept. Cache Storage's copy first (sw.js keeps it and
+ * manifest-sync refreshes it at boot), the network only when no cache holds it: the same order as audio-player.js
+ * `audioListed`. null when the list cannot be read; a later call tries again.
+ * @returns {Promise<ReadonlySet<string> | null>}
+ */
+function audioKeys() {
+  if (_keys) return Promise.resolve(_keys);
+  if (!_keysReading) {
+    _keysReading = _readKeys().then((keys) => {
+      _keys = keys;
+      _keysReading = null;
+      return keys;
+    });
+  }
+  return _keysReading;
+}
+
+/** @returns {Promise<ReadonlySet<string> | null>} never rejects */
+async function _readKeys() {
+  /** @param {Response} res @returns {Promise<ReadonlySet<string> | null>} */
+  const keysOf = async (res) => {
+    if (!res.ok) return null;
+    const manifest = await res.json();
+    const entries = manifest && manifest.entries;
+    return typeof entries === "object" && entries !== null ? new Set(Object.keys(entries)) : null;
+  };
+  try {
+    /** @type {Response | undefined} */
+    let cached;
+    try {
+      cached = await caches.match(AUDIO_MANIFEST_URL);
+    } catch { /* no Cache Storage (insecure context, some private modes): ask the network */ }
+    if (cached) return await keysOf(cached);
+    // The limit covers the body too: fetch() settles once the headers are in (audio-player.js `_fetchWithin`).
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), NETWORK_WAIT_MS);
+    try {
+      return await keysOf(await fetch(AUDIO_MANIFEST_URL, { signal: ctl.signal }));
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Play the chapter `step` away from the attached one in this same player, then have the screen follow it. The order is
+ * stepChapter's: the 외경 setting's book order, chapters with no recording skipped (ADR-073 §2). With no such chapter
+ * (the last chapter of 요한의 묵시록, or no books list) the player only pauses.
+ * @param {1 | -1} step
+ */
+function go(step) {
+  const audio = _audio;
+  const from = _spot;
+  if (!audio || !from) return;
+  /** @param {ReadonlySet<string> | null} listed */
+  const playNext = (listed) => {
+    // The player took another chapter, or none, while the list was read: that newer choice stands.
+    if (_spot !== from) return;
+    const books = getBooksCache();
+    const next = books ? stepChapter(books, loadBookOrder(), from, step, listed) : null;
+    if (!next) {
+      audio.pause();
+      return;
+    }
+    attach(next.bookId, next.chapter);
+    // Asked for before play(), so an error play() brings drops the move however soon it comes (the error listener).
+    _follow(next);
+    // A refused play() leaves the player paused and its bar showing so; an mp3 that fails to load is the error listener's.
+    audio.play().catch(() => {});
+  };
+  // No wait when the list is known (read on the first play): on iOS the same player went on to the next chapter on a
+  // locked screen with play() straight from `ended` (설계 continuous-audio §7).
+  if (_keys) playNext(_keys);
+  else audioKeys().then(playNext);
+}
+
+/**
+ * Have the screen follow the player to `to` (ADR-073 §3): fetch its text first, then replace the address (no history
+ * entry per chapter) and draw it, at once or once the user's work is done (_tryMove).
+ * 본문을 받지 못하면 화면은 앞 장에 두고 소리는 이어 간다. 실패 화면은 장 화면이 아니라서 재생을 멈춘다(views.js `commitBookTitle`이
+ * `hideAudioBar`를 부른다). 비행기 모드로 잠드는 경우다(설계 continuous-audio §3).
+ * @param {AudioSpot} to
+ */
+function _follow(to) {
+  _dropMove();
+  _moveTo = to;
+  // loadChapter takes no signal; a text that comes after the move was dropped is only ignored.
+  const text = to.chapter === 0 ? loadPrologue(to.bookId) : loadChapter(to.bookId, to.chapter);
+  text.then(() => {
+    if (_moveTo !== to) return;   // dropped, or a newer move took its place, while the text came
+    if (!_tryMove()) _moveTimer = setInterval(_tryMove, MOVE_RETRY_MS);
+  }, () => {
+    if (_moveTo === to) _dropMove();
+  });
+}
+
+/**
+ * Make the waiting move unless the user has something in progress; tried again every MOVE_RETRY_MS while held back.
+ * @returns {boolean} false while the move must wait
+ */
+function _tryMove() {
+  const to = _moveTo;
+  if (!to) return true;
+  // 하던 일(열린 창, 고른 절과 북마크, 찾지 않은 검색어)이 있으면 소리만 다음 장으로 넘어가고 화면은 그 일이 끝날 때 옮긴다. 라우터는
+  // 화면을 옮기며 열린 창을 닫고 절 고르기를 끝내, 쓰던 글이 사라진다(ADR-073 §3, 자동 업데이트를 미루는 때와 같다. ADR-067 §2)
+  if (window.userBusy?.()) return false;
+  _dropMove();
+  const path = spotPath(to);
+  // Already there (the user opened that chapter while the move waited): drawing it again would only reset the scroll.
+  if (location.pathname !== path) window.replaceRoute?.(path);
+  return true;
+}
+
+/** Forget the waiting move and stop trying it again. */
+function _dropMove() {
+  _moveTo = null;
+  if (_moveTimer !== null) {
+    clearInterval(_moveTimer);
+    _moveTimer = null;
+  }
 }
 
 /** @returns {HTMLAudioElement | null} the player while a chapter is attached */
@@ -271,4 +442,4 @@ function setRate(rate) {
   audio.playbackRate = rate;
 }
 
-export { attach, detach, element, spot, toggle, seek, setRate, savePosition };
+export { attach, detach, element, spot, toggle, seek, setRate, savePosition, go, audioKeys };

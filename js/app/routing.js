@@ -386,6 +386,16 @@ function navigate(path) {
   route();
 }
 
+/**
+ * Draw `path` in place of the current address, adding no history entry. The audio engine moves the screen to the chapter
+ * playing next with it, so that back does not walk through every chapter heard (ADR-073 §3).
+ * @param {string} path
+ */
+function replaceRoute(path) {
+  history.replaceState(null, "", path);
+  route();
+}
+
 /** @param {{ title?: string, description?: string }} [opts] */
 function updatePageMeta(opts = {}) {
   const { title, description } = opts;
@@ -1049,6 +1059,9 @@ window.addEventListener("popstate", () => {
 window.parsePath = parsePath;
 window.route = route;
 window.navigate = navigate;
+// The audio engine reaches it through window: importing routing.js would close an import cycle (routing → views →
+// audio-player → audio-engine).
+window.replaceRoute = replaceRoute;
 window.redrawIfSyncedSettingsChanged = redrawIfSyncedSettingsChanged;
 // Monotonic route counter (ADR-031): async view renderers (search.js) read this
 // before awaiting and bail if it changed, so a late completion never overwrites

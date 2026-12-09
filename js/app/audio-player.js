@@ -17,7 +17,7 @@
 // of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
-import { attach, detach, element, toggle, seek, setRate, savePosition } from "./audio-engine.js";
+import { attach, detach, element, spot, toggle, seek, setRate, savePosition } from "./audio-engine.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
@@ -199,7 +199,6 @@ function showAudioPlayer(bookId, chapter) {
   const audio = /** @type {HTMLAudioElement} */ (element());
   _barController = new AbortController();
   const { signal } = _barController;
-  const src = `${DATA_DIR}/audio/${bookId}-${chapter}.mp3`;
   clearNode($audioBar);
 
   // Build player UI. The player may be playing already (the same chapter drawn again), so the bar starts from its
@@ -310,7 +309,11 @@ function showAudioPlayer(bookId, chapter) {
   // Error: the mp3 did not load (preload="metadata" fetches it when the chapter opens, before any play). Find out why,
   // then replace the player with the matching notice.
   function showNotice() {
-    audioErrorNotice(src, audioManifestKey(bookId, chapter), signal).then((notice) => {
+    // The chapter in the player, which may not be the one this bar was drawn for: continuous playback puts the next
+    // chapter in the player before the screen follows (ADR-073 §3), and that chapter's mp3 is the one that failed.
+    const failed = spot() ?? { bookId, chapter };
+    const src = `${DATA_DIR}/audio/${failed.bookId}-${failed.chapter}.mp3`;
+    audioErrorNotice(src, audioManifestKey(failed.bookId, failed.chapter), signal).then((notice) => {
       // Leaving the chapter or turning the player off while the checks ran aborted this signal; this chapter's notice
       // must not replace the bar the next chapter has built.
       if (signal.aborted) return;
