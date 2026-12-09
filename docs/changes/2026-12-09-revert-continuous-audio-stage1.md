@@ -1,4 +1,5 @@
 ---
+pr: 880
 date: 2026-12-09
 branch: claude/peaceful-babbage-vnchlt
 title: "chore: 오디오 연속 재생 1단계 잠시 되돌리기"
