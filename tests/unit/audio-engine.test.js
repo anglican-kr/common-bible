@@ -11,6 +11,7 @@
 //   - 외경 배치(구약, 외경, 신약 묶음과 books.json의 차례)에 따라 책 경계가 다르다
 //   - 처음과 끝, 차례에 없는 책(전례시편)은 null
 //   - 장의 경로(/sir/prologue)와 오디오 목록의 키(audio/sir-0.mp3)
+//   - 반복 재생이 끝에서 처음으로 돌아왔는지(LOOP_WRAP): 사용자가 끝 가까이에서 앞으로 옮긴 것과 길이를 모르는 때는 아니다
 
 import test from "node:test";
 import assert from "node:assert";
@@ -110,3 +111,27 @@ test("spotPath, audioKey", () => {
   assert.strictEqual(spotPath({ bookId: "sir", chapter: 0 }), "/sir/prologue");
   assert.strictEqual(audioKey({ bookId: "sir", chapter: 0 }), "audio/sir-0.mp3");
 });
+
+// ── LOOP_WRAP ──
+
+const wrapCtx = { module: { exports: {} } };
+vm.createContext(wrapCtx);
+vm.runInContext(`${extractBlock("LOOP_WRAP")}\nmodule.exports = { loopWrapped };`, wrapCtx);
+const { loopWrapped } = wrapCtx.module.exports;
+
+test("loopWrapped: 끝 가까이에서 처음으로 돌아오면 참이다", () => {
+  assert.strictEqual(loopWrapped(299.8, 0.05, 300), true);
+  assert.strictEqual(loopWrapped(298.5, 1, 300), true, "1.5초 안과 1초 안의 경계");
+});
+
+test("loopWrapped: 끝에 이르지 않았거나 처음에서 멀면 거짓이다", () => {
+  assert.strictEqual(loopWrapped(298.4, 0.05, 300), false, "끝에서 1.5초보다 멀다(사용자가 옮긴 곳에서 다시 재생)");
+  assert.strictEqual(loopWrapped(299.8, 1.1, 300), false, "처음에서 1초보다 멀다(잠금 화면의 10초 건너뛰기 등)");
+  assert.strictEqual(loopWrapped(120, 121, 300), false, "그냥 재생 중");
+});
+
+test("loopWrapped: 길이를 모르거나 아주 짧으면 거짓이다", () => {
+  assert.strictEqual(loopWrapped(0, 0, NaN), false);
+  assert.strictEqual(loopWrapped(1.9, 0, 2), false, "끝과 처음의 범위가 겹치는 길이");
+});
+

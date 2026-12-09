@@ -91,6 +91,26 @@ function stepChapter(books, bookOrder, spot, step, listed) {
 }
 // ── END CHAPTER_STEP ──
 
+// ── BEGIN LOOP_WRAP ──
+// The player repeats (`loop`) while the next chapter is to follow, so the chapter never ends by itself (ADR-073 §6).
+/** Within this many seconds of the end, the playhead counts as having reached the end. */
+const WRAP_END_SEC = 1.5;
+/** Within this many seconds of the start, the playhead counts as back at the start. */
+const WRAP_START_SEC = 1;
+
+/**
+ * Has a repeating player just gone from its end back to its start? `last` is where the playhead was at the previous look,
+ * moved on by the time played since (so a `timeupdate` that came late on a locked screen does not hide the end), `now`
+ * the playhead now. A move the user made is not one: the engine records its target as the previous look first.
+ * @param {number} last @param {number} now @param {number} duration
+ * @returns {boolean}
+ */
+function loopWrapped(last, now, duration) {
+  return Number.isFinite(duration) && duration > WRAP_END_SEC + WRAP_START_SEC
+    && last >= duration - WRAP_END_SEC && now <= WRAP_START_SEC;
+}
+// ── END LOOP_WRAP ──
+
 const {
   loadAudioTime, saveAudioTime, clearAudioTime, loadAudioHeard, saveAudioHeard, _maybeRequestPersist,
   loadAudioContinuous, loadBookOrder,
@@ -145,6 +165,12 @@ let _advanceSeq = 0;
 let _screenRoute = 0;
 /** Set once the attached chapter was asked to play (a play() the player ran, or the advance to it); a chapter put in clears it (playAsked). */
 let _playAsked = false;
+/** The playhead at the previous `timeupdate`, or where the engine last moved it: loopWrapped compares the playhead with it. */
+let _lastTime = 0;
+/** performance.now() when _lastTime was taken. */
+let _lastAt = 0;
+/** Set while the player waits for data in the middle of playing (`waiting` to `playing`): that time is not played. */
+let _stalled = false;
 
 // ── BEGIN PLAY_LOG ──
 // 재생 기록(dev 호스트만, 임시). 실제 아이폰의 홈 화면 앱에서 잠긴 채 다음 장으로 넘어간 뒤 소리가 나지 않은 일, 장 화면을 떠나도
@@ -329,6 +355,58 @@ function _onEnded() {
   if (loadAudioContinuous()) go(1, true);
 }
 
+// 장이 저절로 끝나면 아이폰의 홈 화면 앱은 오디오 세션을 닫고, 화면이 잠겨 있으면 다시 열지 못한다. 넘어간 장은 재생 중으로
+// 보이지만 소리가 나지 않고 앱이 멈춘다(dev의 재생 기록 2026-12-09). 그래서 다음 장이 있으면 플레이어를 반복 재생으로 두어 끝나지
+// 않게 하고, 처음으로 돌아가는 순간 다음 장으로 넘긴다. 끝나기 조금 전에 넘기면 끝의 무음이 짧은 장의 마지막 말소리를 자른다
+// (ADR-073 §6, 2026-12-10).
+
+/** Within this many seconds of the end, whether the player repeats is decided again: the 연속 재생 setting may have changed. */
+const LOOP_CHECK_SEC = 10;
+
+/** @returns {boolean} whether the attached chapter is to hand over to the next one: continuous play on, the list known, a next chapter */
+function _nextFollows() {
+  if (!_spot || !_keys || !loadAudioContinuous()) return false;
+  const books = getBooksCache();
+  return !!books && stepChapter(books, loadBookOrder(), _spot, 1, _keys) !== null;
+}
+
+/** Repeat the attached chapter while the next one is to follow; otherwise let it end and stop there. @param {HTMLAudioElement} audio */
+function _setLoop(audio) {
+  // A recording too short to tell its end from its start would repeat for ever.
+  const loop = _nextFollows() && audio.duration > WRAP_END_SEC + WRAP_START_SEC;
+  if (audio.loop === loop) return;
+  audio.loop = loop;
+  _log("반복 재생", loop ? "켬" : "끔");
+}
+
+/** @param {number} time  where the playhead is, or where the engine is about to move it */
+function _markPlayhead(time) {
+  _lastTime = time;
+  _lastAt = performance.now();
+}
+
+/** If the repeating player has just gone back to its start, hand over to the next chapter. @param {HTMLAudioElement} audio */
+function _handOffIfWrapped(audio) {
+  if (!_spot || !audio.loop) return;
+  const played = audio.paused || _stalled ? 0 : (performance.now() - _lastAt) / 1000 * audio.playbackRate;
+  if (!loopWrapped(_lastTime + played, audio.currentTime, audio.duration)) return;
+  _markPlayhead(audio.currentTime);   // `seeking` and the `timeupdate` after it see the same wrap
+  _log("장 끝(반복 재생이 처음으로 돌아옴)");
+  // As at a chapter's end (_onEnded): count it before the screen leaves it, then go on in this same event.
+  _countHeard();
+  const from = _spot;
+  go(1, true);
+  // No next chapter was put in (the user started a route elsewhere, or none was found): stop here as at a chapter's end,
+  // rather than let the repeat play the chapter again from its start.
+  if (_spot === from) {
+    audio.loop = false;
+    audio.pause();
+  }
+  // Letting go of the chapter (go → _put → _release) saved its place at the start the loop went back to; it was heard to
+  // the end, and that place would reopen it there.
+  clearAudioTime();
+}
+
 /**
  * The player, made on first use with the listeners that keep the heard ranges and the saved position. They stay for
  * the element's lifetime and act on whichever chapter is attached; the bar adds its own listeners (audio-player.js).
@@ -340,16 +418,31 @@ function _player() {
   _logPlayer(audio);
   audio.addEventListener("play", () => {
     if (!_spot) return;
+    _markPlayhead(audio.currentTime);   // the time paused does not count as played (_handOffIfWrapped)
     _playAsked = true;
     // Touch LRU metadata + opportunistically request persisted storage on
     // first play after install (value moment, ADR-016 §F).
     const absUrl = new URL(mp3Path(_spot), location.href).href;
     window.bibleAudioCache?.touch(absUrl).catch(() => {});
     _maybeRequestPersist();
-    // Read the audio list now, so the chapter's end finds it known and go() plays the next chapter straight from `ended`.
-    if (!_keys) audioKeys();
+    // Read the audio list now: the chapter's end needs it known to go on at once, and whether to repeat depends on it.
+    const playing = _spot;
+    audioKeys().then(() => { if (_spot === playing) _setLoop(audio); });
   });
-  audio.addEventListener("playing", _prefetchNext);
+  audio.addEventListener("playing", () => {
+    // A stall's wait is not played time (_handOffIfWrapped): count from where the player starts again.
+    if (_stalled) {
+      _stalled = false;
+      _markPlayhead(audio.currentTime);
+    }
+    _prefetchNext();
+  });
+  // A wait for data while playing, not one a seek brings (the repeat's wrap is a seek, and is caught on `seeking`).
+  audio.addEventListener("waiting", () => {
+    if (!_spot || audio.seeking || audio.paused) return;
+    _stalled = true;
+    _markPlayhead(audio.currentTime);
+  });
   audio.addEventListener("pause", () => {
     _flushHeard();
     // Save the position now, not only when the 1 s timer below fires: an update that reloads the page right after the
@@ -359,14 +452,23 @@ function _player() {
   audio.addEventListener("loadedmetadata", () => {
     if (_resumeAt && _resumeAt < audio.duration - 3) {
       _appSeekAt = Date.now();
+      _markPlayhead(_resumeAt);
       audio.currentTime = _resumeAt;
     }
+    // The chapter the advance put in started before its length was known (_setLoop needs it): decide now, not only in
+    // its last 10 s, where a locked screen's sparse `timeupdate` may not come before it ends by itself.
+    if (_spot && _playAsked) _setLoop(audio);
   });
   audio.addEventListener("timeupdate", () => {
     if (!_spot) return;
     _clearSaveTimer();
     _saveTimer = setTimeout(savePosition, 1000);
+    _handOffIfWrapped(audio);
+    if (audio.duration - audio.currentTime < LOOP_CHECK_SEC) _setLoop(audio);
+    _markPlayhead(audio.currentTime);
   });
+  // The repeat goes back to the start with a seek: hand over at once, before the chapter's opening is heard.
+  audio.addEventListener("seeking", () => _handOffIfWrapped(audio));
   audio.addEventListener("ended", _onEnded);
   // A chapter whose mp3 failed plays nothing for the screen to follow, so a move not made yet is dropped and the screen
   // stays on the chapter it shows; the bar shows the notice and empties the player (audio-player.js). A move made before
@@ -452,6 +554,10 @@ function _put(bookId, chapter) {
   _heardDone = false;
   _playAsked = false;
   _prefetchedFor = null;
+  _markPlayhead(0);
+  _stalled = false;
+  // Decided again for this chapter once it plays (_setLoop).
+  audio.loop = false;
   _resumeAt = loadAudioTime(bookId, chapter);
   // Always preload metadata so total duration is visible before first play.
   // ADR-016 excludes preload accesses from LRU, so this does not pollute cache signals.
@@ -623,8 +729,8 @@ function go(step, ended = false) {
       settled();
     });
   };
-  // No wait when the list is known (read on the first play): on iOS the same player went on to the next chapter on a
-  // locked screen with play() straight from `ended` (설계 continuous-audio §7).
+  // No wait when the list is known (read on the first play): the next chapter must start in the same event as the
+  // repeat's wrap, while iOS still keeps the app's audio session open (ADR-073 §6).
   if (_keys) playNext(_keys);
   else {
     _log("오디오 목록 기다림");
@@ -764,6 +870,8 @@ function seek(sec) {
   // Dragging the progress bar seeks on every step: one line per drag is enough.
   if (Date.now() - _appSeekAt > 500) _log("사용자 이동", String(sec));
   _appSeekAt = Date.now();
+  // Recorded before the move, so a drag from near the end back to the start is not taken for the repeat's wrap.
+  _markPlayhead(sec);
   audio.currentTime = sec;
 }
 
