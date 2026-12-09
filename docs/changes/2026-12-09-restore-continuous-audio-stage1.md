@@ -1,4 +1,5 @@
 ---
+pr: 883
 date: 2026-12-09
 branch: claude/peaceful-babbage-vnchlt
 title: "feat: 오디오 연속 재생 1단계 다시 넣기"
