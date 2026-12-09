@@ -48,7 +48,7 @@ def test_popover_has_labeled_sections_in_order(browser):
         _assert_sections(page.evaluate(SECTION_FACTS, ".settings-popover"))
         # 항목이 제 섹션에 있다
         bible = pop.locator(".settings-section", has=page.locator("h2", has_text="성서"))
-        assert bible.get_by_role("switch").count() == 5
+        assert bible.get_by_role("switch").count() == 4
         lectionary = pop.locator(".settings-section", has=page.locator("h2", has_text="전례독서"))
         assert lectionary.get_by_role("switch", name="대체 독서 표시").is_checked() is False
         assert lectionary.get_by_label("소속교회", exact=True).count() == 1
@@ -854,25 +854,6 @@ def test_toggle_result_is_announced_after_the_view_redraws(browser):
             assert page.inner_text("#a11y-announce") == said, path
         finally:
             ctx.close()
-
-
-def test_연속_재생_줄은_오디오북을_끄면_숨는다(browser):
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    page = ctx.new_page()
-    try:
-        _open(page)
-        pop = open_settings(page)
-        cont = pop.get_by_role("switch", name="연속 재생")
-        assert cont.is_visible() and cont.is_checked()
-        pop.get_by_role("switch", name="오디오북").click()
-        page.wait_for_function("() => localStorage.getItem('bible-audio-show') === '0'")
-        assert not cont.is_visible()
-        pop.get_by_role("switch", name="오디오북").click()
-        page.wait_for_function("() => localStorage.getItem('bible-audio-show') === '1'")
-        assert cont.is_visible()
-    finally:
-        ctx.close()
 
 
 def test_toggle_result_keeps_the_title_of_a_view_opened_meanwhile(browser):
