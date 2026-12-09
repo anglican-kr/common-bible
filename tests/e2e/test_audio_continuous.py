@@ -561,6 +561,37 @@ def test_재생_위치를_늦게_알려도_처음으로_돌아온_것을_안다(
     ctx.close()
 
 
+def test_넘어간_장은_길이를_알게_되면_반복을_켠다(browser):
+    """넘어간 장은 녹음 길이를 알기 전에 재생을 시작한다. 길이를 읽으면(`loadedmetadata`) 바로 반복을 켠다. 잠긴 화면에서는
+    `timeupdate`가 드물어 끝나기 10초 전에 한 번도 오지 않을 수 있다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    _playing_with_loop(page)
+    _play_to(page, 99.9)
+    # The wrap puts the next chapter in and plays it; its length is unknown when the play handler decides (a microtask later).
+    page.evaluate("() => { window.__t = 0.05; window.__audio.dispatchEvent(new Event('seeking')); window.__dur = NaN; }")
+    _wait_path(page, "/gen/2")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.loop") is False, "the length is not known yet"
+    page.evaluate("() => { window.__dur = 100; window.__audio.dispatchEvent(new Event('loadedmetadata')); }")
+    assert page.evaluate("() => window.__audio.loop") is True
+    ctx.close()
+
+
+def test_데이터를_기다린_시간은_재생한_시간으로_치지_않는다(browser):
+    """재생 중 데이터를 기다리는 동안(`waiting`) 흐른 시간을 더하면, 장의 처음에서 오래 기다린 뒤 끝에 이른 것으로 보아 장을
+    건너뛴다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    _playing_with_loop(page)
+    _play_to(page, 0.2)
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('waiting'))")
+    page.evaluate("() => { const real = performance.now.bind(performance);"
+                  " performance.now = () => real() + 120000; }")
+    page.evaluate("() => { window.__t = 0.3; window.__audio.dispatchEvent(new Event('seeking')); }")
+    page.wait_for_timeout(500)
+    assert page.evaluate("() => location.pathname") == "/gen/1"
+    ctx.close()
+
+
 def test_연속_재생을_끄면_반복하지_않고_끝에서_멈춘다(browser):
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     _playing_with_loop(page)

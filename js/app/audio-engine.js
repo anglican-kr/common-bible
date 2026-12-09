@@ -169,6 +169,8 @@ let _playAsked = false;
 let _lastTime = 0;
 /** performance.now() when _lastTime was taken. */
 let _lastAt = 0;
+/** Set while the player waits for data in the middle of playing (`waiting` to `playing`): that time is not played. */
+let _stalled = false;
 
 // ── BEGIN PLAY_LOG ──
 // 재생 기록(dev 호스트만, 임시). 실제 아이폰의 홈 화면 앱에서 잠긴 채 다음 장으로 넘어간 뒤 소리가 나지 않은 일, 장 화면을 떠나도
@@ -386,13 +388,20 @@ function _markPlayhead(time) {
 /** If the repeating player has just gone back to its start, hand over to the next chapter. @param {HTMLAudioElement} audio */
 function _handOffIfWrapped(audio) {
   if (!_spot || !audio.loop) return;
-  const played = audio.paused ? 0 : (performance.now() - _lastAt) / 1000 * audio.playbackRate;
+  const played = audio.paused || _stalled ? 0 : (performance.now() - _lastAt) / 1000 * audio.playbackRate;
   if (!loopWrapped(_lastTime + played, audio.currentTime, audio.duration)) return;
   _markPlayhead(audio.currentTime);   // `seeking` and the `timeupdate` after it see the same wrap
   _log("장 끝(반복 재생이 처음으로 돌아옴)");
   // As at a chapter's end (_onEnded): count it before the screen leaves it, then go on in this same event.
   _countHeard();
+  const from = _spot;
   go(1, true);
+  // No next chapter was put in (the user started a route elsewhere, or none was found): stop here as at a chapter's end,
+  // rather than let the repeat play the chapter again from its start.
+  if (_spot === from) {
+    audio.loop = false;
+    audio.pause();
+  }
   // Letting go of the chapter (go → _put → _release) saved its place at the start the loop went back to; it was heard to
   // the end, and that place would reopen it there.
   clearAudioTime();
@@ -420,7 +429,20 @@ function _player() {
     const playing = _spot;
     audioKeys().then(() => { if (_spot === playing) _setLoop(audio); });
   });
-  audio.addEventListener("playing", _prefetchNext);
+  audio.addEventListener("playing", () => {
+    // A stall's wait is not played time (_handOffIfWrapped): count from where the player starts again.
+    if (_stalled) {
+      _stalled = false;
+      _markPlayhead(audio.currentTime);
+    }
+    _prefetchNext();
+  });
+  // A wait for data while playing, not one a seek brings (the repeat's wrap is a seek, and is caught on `seeking`).
+  audio.addEventListener("waiting", () => {
+    if (!_spot || audio.seeking || audio.paused) return;
+    _stalled = true;
+    _markPlayhead(audio.currentTime);
+  });
   audio.addEventListener("pause", () => {
     _flushHeard();
     // Save the position now, not only when the 1 s timer below fires: an update that reloads the page right after the
@@ -433,6 +455,9 @@ function _player() {
       _markPlayhead(_resumeAt);
       audio.currentTime = _resumeAt;
     }
+    // The chapter the advance put in started before its length was known (_setLoop needs it): decide now, not only in
+    // its last 10 s, where a locked screen's sparse `timeupdate` may not come before it ends by itself.
+    if (_spot && _playAsked) _setLoop(audio);
   });
   audio.addEventListener("timeupdate", () => {
     if (!_spot) return;
@@ -530,6 +555,7 @@ function _put(bookId, chapter) {
   _playAsked = false;
   _prefetchedFor = null;
   _markPlayhead(0);
+  _stalled = false;
   // Decided again for this chapter once it plays (_setLoop).
   audio.loop = false;
   _resumeAt = loadAudioTime(bookId, chapter);

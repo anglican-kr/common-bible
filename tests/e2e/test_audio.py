@@ -435,7 +435,7 @@ def test_portrait_bar_floats_8px_above_the_tab_bar_at_every_font_size(browser, f
 
 
 # ── 들은 구간(ADR-069 §1, 설계 reading-progress §5 「오디오」) ──
-# 오디오 파일 없이 시험하려고 `Audio`를 감싸 만든 요소를 잡아 두고, `duration`을 100초로 고정한다. `played`는 `window.__played`의
+# 오디오 파일 없이 시험하려고 `Audio`를 감싸 만든 요소를 잡아 두고, `duration`은 100초다(`window.__dur`이 있으면 그 값). `played`는 `window.__played`의
 # 구간이다(처음에는 끝까지 들은 [[0, 100]]).
 _STUB_AUDIO = """
 (() => {
@@ -444,7 +444,7 @@ _STUB_AUDIO = """
   window.Audio = function () {
     const a = new RealAudio();
     Object.defineProperty(a, 'src', { set: () => {}, get: () => '' }); // no mp3 is fetched, so no error event
-    Object.defineProperty(a, 'duration', { get: () => 100 });
+    Object.defineProperty(a, 'duration', { get: () => ('__dur' in window ? window.__dur : 100) });
     Object.defineProperty(a, 'played', { get: () => ({
       length: window.__played.length, start: (i) => window.__played[i][0], end: (i) => window.__played[i][1] }) });
     window.__audio = a;
