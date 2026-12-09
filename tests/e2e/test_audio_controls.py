@@ -245,7 +245,7 @@ def test_timeupdate_saves_audio_position(browser):
 # ── 종료 시 위치 제거 (ended) ─────────────────────────────────────────────────
 
 def test_ended_clears_audio_position(browser):
-    """'ended' 이벤트 발화 → bible-audio-pos 제거. 연속 재생은 끈다(ADR-073 §1). 다음 장으로 넘어가는 일은
+    """`ended` 이벤트가 오면 `bible-audio-pos`를 지운다. 연속 재생은 끈다(ADR-073 §1). 다음 장으로 넘어가는 일은
     test_audio_continuous.py가 본다."""
     ctx, page = _open(browser)
     try:

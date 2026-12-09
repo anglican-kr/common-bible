@@ -458,7 +458,7 @@ function go(step) {
  * Have the screen follow the player to `to` (ADR-073 §3): fetch its text first, then replace the address (no history
  * entry per chapter) and draw it, at once or once the user's work is done (_tryMove).
  * 본문을 받지 못하면 화면은 앞 장에 두고 소리는 이어 간다. 실패 화면은 장 화면이 아니라서 재생을 멈춘다(views.js `commitBookTitle`이
- * `hideAudioBar`를 부른다). 비행기 모드로 잠드는 경우다(설계 continuous-audio §3).
+ * `hideAudioBar`를 호출한다). 비행기 모드로 잠드는 경우다(설계 continuous-audio §3).
  * @param {AudioSpot} to
  */
 function _follow(to) {
@@ -503,8 +503,8 @@ function _dropMove() {
 /**
  * Is the player moving on to another chapter by itself (go(): after `ended`, or the lock screen's buttons)? The bar does
  * not announce the pause and play this brings.
- * 화면 읽기 프로그램을 쓰는 분이 장마다 소리 위에 「일시정지」와 「재생」을 듣지 않게 한다. 사용자가 누른 재생과 일시정지만 알린다
- * (ADR-073 §1, 2026-12-09).
+ * 스크린 리더를 쓰는 분이 장마다 소리 위로 「일시정지」와 「재생」을 듣지 않게 한다. 사용자가 누른 재생과 일시정지만 알린다
+ * (ADR-073 §3, 2026-12-09).
  * @returns {boolean}
  */
 function advancing() {

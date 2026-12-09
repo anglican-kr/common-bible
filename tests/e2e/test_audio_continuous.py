@@ -228,7 +228,7 @@ _NATURAL_END = """() => {
 
 
 def test_넘어갈_때_재생과_일시정지를_알리지_않는다(browser):
-    """장이 끝나 다음 장으로 넘어가는 일은 사용자가 한 일이 아니다. 화면 읽기 프로그램이 장마다 소리 위에 「일시정지」와 「재생」을
+    """장이 끝나 다음 장으로 넘어가는 일은 사용자가 한 일이 아니다. 스크린 리더가 장마다 소리 위로 「일시정지」와 「재생」을
     읽지 않게 한다. 사용자가 누른 재생과 일시정지는 지금처럼 알린다."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     page.evaluate(_NATURAL_PLAYER)
