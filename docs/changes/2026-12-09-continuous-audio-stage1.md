@@ -33,30 +33,47 @@ title: "feat: 오디오 연속 재생 1단계"
   - 넘어간 장의 mp3를 불러오지 못하면 아직 하지 않은 화면 옮기기를 버리고 재생을 멈춘 뒤 안내를 보인다. 안내의 글은 플레이어에 든 장을 기준으로 고른다. 안내가 앞 장 화면에 장 이름 없이 나오는 것은 2단계의 바가 장 이름을 보일 때 고치기로 했다(known-issues §118).
   - 미리 받기는 연속 재생이 꺼져 있어도 한다. 잠금 화면의 다음 장 단추가 쓴다.
   - 잠금 화면의 재생과 일시정지 단추는 바의 재생 단추와 같은 함수로 처리한다. 그래서 같은 안내가 나가고 오디오 캐시의 재생 시각도 같게 기록된다.
-- **고치지 않고 남긴 것**: 작업마다의 코드 리뷰가 찾은 것 가운데 다섯을 `docs/topics/audio.md` 「남은 일」에 적었다.
+- **고치지 않고 남긴 것**: 코드 리뷰가 찾은 것 가운데 여섯을 `docs/topics/audio.md` 「남은 일」에 적었다. 작업마다의 리뷰가 찾은 §116은 최종 리뷰를 반영하며 고쳤다(아래 「리뷰 반영」).
   - known-issues §115: 소리가 화면보다 앞선 채 동기화가 오디오북 설정을 다시 적용하면 재생이 멈추고 앞 장으로 돌아간다.
-  - known-issues §116: 오디오 목록을 처음 읽는 동안 누른 재생이 다음 장으로 넘어가며 끊길 수 있다.
   - known-issues §117: mp3를 불러오지 못해 바가 안내로 바뀌면 키보드 포커스가 페이지 처음으로 간다. 이 PR 전부터 있던 문제다.
   - known-issues §118: 넘어간 장의 mp3를 받지 못하면 앞 장 화면에 장 이름 없는 안내가 나온다.
   - known-issues §119: 실제 아이폰에서 아직 확인하지 않았다.
+  - known-issues §120: 화면을 잠그면 미리 받은 다음 장이 오디오 캐시의 정리에서 먼저 지워질 수 있다. 캐시가 300 MB를 넘은 기기에서 비행기 모드로 잠들면 다음 장에서 멈춘다.
+  - known-issues §121: 잠긴 화면에서 통독 축하 창이 뜨면 그날 밤 내내 화면 옮기기를 미뤄, 그 뒤의 장을 세지 못한다. 성서 전체를 다 읽을 때마다 한 번 생긴다.
 - `docs/topics/audio.md` 「지금 동작」은 고치는 김에 기능별 소제목으로 묶었다(`docs/topics/README.md` 「지금 동작」). 새로 쓴 항목에는 날짜와 출처를 적지 않았다. 전부터 있던 항목은 자리만 옮기고, 재생 모듈로 바뀐 사실(들은 구간을 적는 함수의 파일, 플레이어를 없애던 일)만 고쳤다.
 
 ## 검증
 
 - 유닛 `node --test tests/unit/*.test.js`: 2712건 통과. `npm run typecheck` 통과. 문서 검사 `node --test tests/unit/docs-*.test.js`: 23건 통과.
 - e2e는 클라우드 작업 환경에서 돌렸다. Python Playwright 1.63.0과 `pytest-playwright`, `/opt/pw-browsers`의 Chromium, 데이터 서브모듈, `python3 scripts/serve.py 8080`을 썼다. 오디오 서브모듈이 없어 실제 mp3는 없고, 시험은 오디오 객체를 흉내 낸다.
-  - `tests/e2e/test_audio_continuous.py`(새 파일, 20건. 키보드 포커스 시험을 컨트롤 셋으로 나눈 것을 포함한다), `test_audio.py`, `test_audio_controls.py`: 56건 통과, 2건 실패. 실패한 둘은 `test_portrait_bar_keeps_play_progress_and_speed`의 414px 22px와 440px 24px이고, 이 PR의 바탕 커밋(6a6cf68)에서도 같은 둘이 실패한다. 이 컨테이너의 글꼴 크기 차이로 본다.
-  - `test_settings.py`: 69건 통과. `test_reading_progress.py`와 `test_navigation.py`의 방문 기록 시험도 통과했다(작업 4).
-- 작업마다 독립된 리뷰어가 코드를 보았다. 고친 회차는 둘이다. 작업 4는 화면이 장을 따라 옮길 때 키보드 포커스를 잃는 것을, 작업 5는 미리 받기 실패 시험이 막은 요청이 실제로 있었는지 확인하지 않는 것을 한 번씩 고쳤다.
+  - 최종 리뷰를 반영한 뒤 `pytest tests/e2e/test_audio_continuous.py tests/e2e/test_audio.py tests/e2e/test_audio_controls.py tests/e2e/test_reading_progress.py tests/e2e/test_auto_update.py -q`: 171건 통과, 2건 실패. `test_audio_continuous.py`(새 파일)는 31건이다. 키보드 포커스 시험을 컨트롤 셋으로, 최종 리뷰의 시험 몇을 경우별로 나눈 것을 포함한다. 실패한 둘은 `test_portrait_bar_keeps_play_progress_and_speed`의 414px 22px와 440px 24px이고, 이 PR의 바탕 커밋(6a6cf68)에서도 같은 둘이 실패한다. 이 컨테이너의 글꼴 크기 차이로 본다.
+  - 최종 리뷰에서 더한 시험은 고치기 전 코드에서 모두 실패하는 것을 먼저 보았다. 화면 옮기기의 시험 넷은 창세기 2장이 그려졌고, 잠금 화면 단추의 둘은 재생이 멈췄고, 목록을 기다리는 시험은 창세기 2장으로 넘어갔다(스페이스 키는 「재생」도 알리지 않았다). 고친 뒤 화면 옮기기와 넘어가기, 잠금 화면 단추의 시험 여덟을 네 번 더 돌려 모두 통과했다. 재생 모듈의 확인 셋(옮기기 직전의 순번, 넘어가기 직전의 순번, 넘어가기의 번호)을 하나씩 되돌리면 그것을 지키는 시험이 실패하는 것도 보았다.
+  - `test_navigation.py`, `test_settings.py`: 152건 통과, 1건 실패. 실패한 하나(`test_multi_segment_spec_the_app_does_not_write_opens_chapter`의 `repeated-segments`)는 아주 긴 주소에 로컬 서버가 빈 응답을 보내는 것이고, 바탕 커밋에서도 같다. 이 두 파일은 mp3를 404로 받는다. 장을 열 때의 안내도 알리게 했을 때 `test_settings.py`의 두 시험이 실패해, 재생을 요청한 뒤의 실패만 알리게 했다(아래 「리뷰 반영」).
+- 문서의 사실 토큰: `python3 scripts/docs_facts_snapshot.py --diff origin/feat/continuous-audio WORKTREE --kinds general`에 이 PR이 고쳐 쓴 문서 열 개(`docs/topics/audio.md`, `docs/decisions/073-continuous-audio.md`, `docs/design/continuous-audio.md`, `docs/design/continuous-audio-plan.md`, `docs/architecture.md`, `docs/known-issues.md`, `docs/topics/cache-release.md`, `docs/topics/platform.md`, `docs/decisions/041-settings-structure-and-lectionary-preferences.md`, `tests/README.md`)를 `--docs`로 주었다. 사라진 토큰 0, 새 토큰 52.
+- 문장 검사 `python3 tools/prose/prose.py lint --changed origin/feat/continuous-audio --detail`: 판단이 필요 없는 것 0건. 판단이 필요한 것 19건 가운데 18건은 이 PR의 앞 커밋에서 쓴 줄이고(계획 문서의 「Task」 제목, 코드 주석의 `null`과 화살표 등), 하나는 이번에 고친 `docs/topics/cache-release.md`의 줄에 전부터 있던 「gzip」이다. 고치지 않았다.
+- 작업마다 독립된 리뷰어가 코드를 보았다. 고친 회차는 둘이다. 작업 4는 화면이 장을 따라 옮길 때 키보드 포커스를 잃는 것을, 작업 5는 미리 받기 실패 시험이 막은 요청이 실제로 있었는지 확인하지 않는 것을 한 번씩 고쳤다. 마지막에 PR 전체를 본 최종 리뷰의 반영은 아래 「리뷰 반영」에 있다.
 - 실제 아이폰에서는 보지 않았다(known-issues §119). dev에 머지한 뒤 잠긴 화면에서 장이 넘어가는지(소리 경로 없이), 잠금 화면의 장 이름과 단추, 녹음이 없는 장 건너뛰기, 「연속 재생」 끄기를 본다.
 
 ## 갱신한 문서
 
-- `docs/topics/audio.md`: 「지금 동작」을 기능별 소제목으로 묶고 재생 모듈, 연속 재생, 화면 따라가기, 미리 받기, 잠금 화면, 설정 「연속 재생」을 더했다. 들은 구간을 적는 함수가 `audio-engine.js`로 옮긴 것을 고쳤다. 「결정」의 ADR-073 상태와 「남은 일」의 known-issues §115-§119.
-- `docs/known-issues.md`: §115-§119의 대장 줄.
+- `docs/topics/audio.md`: 「지금 동작」을 기능별 소제목으로 묶고 재생 모듈, 연속 재생, 화면 따라가기, 미리 받기, 잠금 화면, 설정 「연속 재생」을 더했다. 들은 구간을 적는 함수가 `audio-engine.js`로 옮긴 것을 고쳤다. 「결정」의 ADR-073 상태와 「남은 일」의 known-issues §115-§121(§116은 해소).
+- `docs/known-issues.md`: §115-§121의 대장 줄. §116은 해소로 적었다.
+- `docs/topics/cache-release.md`: 오디오 목록(`audio-manifest-v2.json`)을 읽는 곳에 `audio-engine.js`의 `audioKeys`.
 - `docs/decisions/073-continuous-audio.md`: 상태(구현 중), 요약 3, §3(방문 통계와 이어읽기, 넘어갈 때의 안내), 「검토한 대안」 셋.
-- `docs/design/continuous-audio.md`: 상태(1단계 구현), §3(화면 따라가기의 방문 통계, 재생 속도), §4(스크린 리더의 안내, 키보드 포커스).
-- `docs/architecture.md`: 도메인 모듈 수, `<script>` 태그가 없는 파일, 모듈 표의 `audio-player.js`와 `audio-engine.js` 줄, §5의 동기화하는 설정(`bible-audio-continuous`, 14종), 부록 A의 ADR-073 줄, 부록 B의 오디오 줄. §4의 런타임 파일 수(그림과 첫 문단, 48개)도 고쳤고, `js/idb.js`가 생긴 #863에서 고치지 않은 수(`js/` 9개, `<script src>` 35개)와 「로드 방식」의 `bookmark-*` 6개를 함께 바로잡았다.
+- `docs/design/continuous-audio.md`: 상태(1단계 구현), §3(화면 따라가기의 방문 통계, 재생 속도, 사용자가 다른 화면으로 가기 시작하면 옮기지 않는 것, 갈 장이 없는 앞뒤 장 단추), §4(스크린 리더의 안내, 키보드 포커스, 불러오지 못한 장의 안내를 알리는 것).
+- `docs/architecture.md`: 도메인 모듈 수, `<script>` 태그가 없는 파일, 모듈 표의 `audio-player.js`와 `audio-engine.js` 줄, §5의 동기화하는 설정(`bible-audio-continuous`, 14종), 부록 A의 ADR-073 줄, 부록 B의 오디오 줄. 재생 모듈이 쓰는 `window.routeSeq`. §4의 런타임 파일 수(그림과 첫 문단, 48개)도 고쳤고, `js/idb.js`가 생긴 #863에서 고치지 않은 수(`js/` 9개, `<script src>` 35개)와 「로드 방식」의 `bookmark-*` 6개를 함께 바로잡았다.
 - `docs/decisions/041-settings-structure-and-lectionary-preferences.md`: §1 표의 「성서」 섹션에 「연속 재생」.
 - `docs/topics/platform.md`: 방문 기록에 연속 재생의 화면 옮기기는 방문을 보내지 않는다는 줄.
 - `tests/README.md`: 유닛 목록에 `audio-engine.test.js`, `storage.test.js`의 건수.
+
+## 리뷰 반영
+
+- **최종 리뷰(2026-12-09)**: 찾은 것을 한 번에 고쳤다.
+  - **소리를 따라 옮기기가 사용자가 연 화면을 덮어썼다.** 라우터는 화면을 옮기기 시작하자마자 절 고르기를 끝내고 열린 창을 닫은 뒤 그 장의 본문을 기다린다. 그동안은 하던 일이 없는 것으로 보여, 미룬 옮기기가 1초마다 다시 확인하다가 주소를 바꿔 썼다. 그러면 사용자가 연 장의 기록 항목이 다음 장으로 바뀌고 그 장은 그려지지 않았다. 장이 끝나자마자 다른 장을 열어도 넘어간 장의 본문이 먼저 오면 같았고, 뒤로 가기와 탭도 같았다. 재생 모듈이 장 화면을 그린 라우터의 순번(`window.routeSeq`)을 적어 두고, 재생 모듈이 시작하지 않은 순번이 그 뒤에 나왔으면 옮기기를 버리고 다음 장으로 넘어가지도 않게 했다. 리뷰어가 만든 재현 시험 둘을 e2e로 옮기고 뒤로 가기를 더했다(`test_미룬_옮기기는_사용자가_여는_장을_덮어쓰지_않는다`, `test_본문을_받는_사이_사용자가_연_장을_옮기기가_덮어쓰지_않는다`의 둘, `test_뒤로_가기로_여는_장을_미룬_옮기기가_덮어쓰지_않는다`). 고치기 전에는 넷 모두 창세기 2장이 그려졌다.
+    - 리뷰는 옮기기를 시작할 때의 주소와 지금 주소를 비교하는 방법도 제안했다. 라우터의 순번을 쓴 것은 이 저장소가 늦게 끝난 비동기 그리기를 막는 방법이 그것이고(ADR-031), 같은 주소로 돌아가는 이동도 잡기 때문이다.
+  - **known-issues §116 해소.** 재생 단추, 재생 위치 옮기기, 스페이스 키가 목록을 기다리는 넘어가기를 버린다. 스페이스 키는 플레이어를 직접 재생하고 멈추던 것을 바의 재생 단추와 같은 함수(`window.toggleAudio`)로 바꿨다. 그래야 넘어가는 중에 누른 것도 알리고 기다리는 넘어가기를 버린다. e2e `test_목록을_기다리는_사이_누른_재생은_넘어가며_끊기지_않는다`(바의 단추와 스페이스 키).
+  - **잠금 화면의 앞뒤 장 단추가 갈 장이 없으면 재생을 멈췄다.** 창세기 1장의 앞 장과 요한의 묵시록 22장의 다음 장에서 「일시정지」까지 알렸다. 장 끝의 일(마지막 장이 끝나면 멈춘다)과 단추를 나눠, 단추는 아무것도 하지 않게 했다. e2e `test_잠금_화면의_앞뒤_장_단추는_갈_장이_없으면_재생을_그대로_둔다`.
+  - **mp3를 불러오지 못해 소리가 멈추면 안내를 스크린 리더에 알린다.** 바 자리의 글만 바꿔, 넘어간 장에서 재생이 멈춰도 스크린 리더를 쓰는 사람은 까닭을 듣지 못했다. 리뷰는 안내를 보일 때마다 알리자고 했으나, 재생을 누른 뒤나 다음 장으로 넘어간 뒤에 실패한 때만 알리게 했다(Claude 판단). 장을 열며 미리 받다가 실패할 때도 알리게 하자 `test_settings.py`의 두 시험이 실패했다. 알리는 칸이 하나라 라우터가 알린 장 제목(`test_toggle_result_keeps_the_title_of_a_view_opened_meanwhile`)과 업데이트 안내(`test_data_of_a_format_this_app_cannot_read_shows_the_update_notice`)를 덮어썼다. 그 안내는 바 자리에서 읽을 수 있다. 안내로 포커스를 옮기는 일은 그대로 known-issues §117이다. e2e `test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_옮기지_않는다`, `test_재생하던_장의_mp3를_받지_못하게_되면_안내를_알린다`, `test_장을_열며_mp3를_받지_못하면_안내는_보이기만_하고_제목_알림을_남긴다`.
+  - **성서 목록에 없는 책의 장을 넣으면 잠금 화면의 앞 장 이름을 지운다.** e2e `test_목록에_없는_책이면_잠금_화면의_장_이름을_지운다`.
+  - 문서: `docs/topics/cache-release.md`에 오디오 목록을 읽는 곳으로 `audio-engine.js`를 더했다. `docs/topics/audio.md`의 항목 제목 「사용자가 누른 재생과 일시정지만 알린다」는 장 끝의 「일시정지」와 어긋나 「넘어갈 때의 일시정지와 재생은 알리지 않는다」로 고쳤다(코드 주석도 같다).
+  - 고치지 않고 적은 것: known-issues §120, §121, §119의 확인할 것(장이 넘어간 뒤의 재생 속도, 창세기 1장의 앞 장 단추, 넘어간 장을 받지 못했을 때 VoiceOver가 안내를 읽는지).

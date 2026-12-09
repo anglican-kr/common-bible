@@ -40,9 +40,9 @@
 - `sw-version.js`는 목록 때문에 약 0.5KB에서 2.8KB(gzip 약 1.4KB)가 된다. 서비스 워커 업데이트 확인이 이 파일을 받는다.
 - **설치 때 응답을 받는 대로 본문을 읽는다.** 그래서 로컬 서버의 기본 설정에서도 화면 없는 Chromium의 설치가 1.2초 안팎에 끝난다(known-issues §80 해소, `docs/topics/platform.md`).
 - **매니페스트 2종은 셸에 미리 받지 않는다**(2026-12-02, ADR-021 §2). 네트워크 우선이고, 받은 것을 매니페스트 캐시(`MANIFEST_CACHE`, `"manifests"`)에 두어 오프라인 사본으로 쓴다. 앱 업데이트(옛 셸 캐시 삭제)와 「오프라인 저장」 끄기(DATA_CACHE 삭제)는 이 캐시를 지우지 않는다(`KNOWN_CACHES`에 있다). 옛 이름(64자리)의 사본은 옮기지 않고, 매니페스트 캐시에 남은 것은 서비스 워커가 작동을 시작할 때 지운다(`dropLegacyManifestCopies`, 아래 「16자리 매니페스트」).
-  - 읽는 곳: `manifest-sync.js`는 서비스 워커를 거쳐 받고, 오디오 안내(`audio-player.js`의 `audioListed`)는 `caches.match`로 모든 캐시에서 찾는다.
+  - 읽는 곳: `manifest-sync.js`는 서비스 워커를 거쳐 받고, 오디오 안내(`audio-player.js`의 `audioListed`)와 연속 재생의 녹음 목록(`audio-engine.js`의 `audioKeys`. 녹음이 없는 장을 건너뛴다)은 `caches.match`로 모든 캐시에서 찾는다. 두 곳 모두 사본이 없을 때만 서버에서 받는다.
   - 새로 설치한 기기가 첫 매니페스트를 받기 전에 오프라인이 되면 사본이 없어, 오디오가 있는 장에서도 "오디오 파일을 준비 중입니다."가 나온다. 받아들인 결과다(사용자 결정 2026-12-02).
-- **16자리 매니페스트**(2026-12-02, ADR-021 §2 「해시의 길이」). 앱은 `bible-manifest-v2.json`과 `audio-manifest-v2.json`만 읽는다(`manifest-sync.js`, `audio-player.js`의 `AUDIO_MANIFEST_URL`, `sw.js`의 `MANIFEST_PATHS`). 해시가 SHA-256의 앞 16자리라 gzip 65+57KB가 22+19KB가 된다. 데이터 빌드는 옛 앱을 위해 64자리 둘(`bible-manifest.json`, `audio-manifest.json`)도 그대로 낸다.
+- **16자리 매니페스트**(2026-12-02, ADR-021 §2 「해시의 길이」). 앱은 `bible-manifest-v2.json`과 `audio-manifest-v2.json`만 읽는다(`manifest-sync.js`, `audio-player.js`와 `audio-engine.js`의 `AUDIO_MANIFEST_URL`, `sw.js`의 `MANIFEST_PATHS`). 해시가 SHA-256의 앞 16자리라 gzip 65+57KB가 22+19KB가 된다. 데이터 빌드는 옛 앱을 위해 64자리 둘(`bible-manifest.json`, `audio-manifest.json`)도 그대로 낸다.
   - 스냅샷은 새 키(`bible-v2`, `audio-v2`)에 두고 옛 앱의 키(`bible`, `audio`)는 쓰지도 지우지도 않는다. 앱을 옛 빌드로 되돌려도 옛 앱이 64자리 스냅샷과 견줘 실제로 바뀐 것만 지운다(ADR-021 §2).
   - 새 앱의 첫 실행은 새 키가 없어 옛 키의 64자리 스냅샷을 16자리 매니페스트와 견준다. `_sameHash`가 64자리와 그 앞 16자리를 같은 내용으로 보아 아무것도 지우지 않고, 새 키에 16자리 스냅샷을 둔다. 같은 문자열이거나, 둘 다 `sha256:`과 소문자 16진수이고 짧은 쪽이 16자리 이상이며 긴 쪽이 그것으로 시작해야 같다.
   - 새 매니페스트가 없는 사이트(데이터가 나가기 전, 그 전의 데이터 빌드로 되돌린 경우)에서는 아무것도 지우지 않고 스냅샷도 그대로 둔다. 그동안 바뀐 장은 캐시의 옛 본문으로 보이고, mp3를 열지 못했을 때의 안내가 연결이 끊겨도 "오디오 파일을 준비 중입니다."가 된다. 옛 이름으로 다시 읽지 않고 배포 순서로 막는다(아래 「남은 일」).
