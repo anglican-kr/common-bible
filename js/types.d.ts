@@ -91,6 +91,7 @@ export type SettingKey =
   | "startPage"
   | "citeShow"
   | "audioShow"
+  | "audioContinuous"
   | "lectionaryAltShow"
   | "officeBody"
   | "officeCanticles"
@@ -1485,6 +1486,8 @@ export interface AppStorage {
   // Audio book on/off (오디오 북 설정)
   loadAudioShow: () => boolean;
   saveAudioShow: (v: boolean) => void;
+  loadAudioContinuous: () => boolean;
+  saveAudioContinuous: (v: boolean) => void;
 
   // Search history
   normalizeSearchQuery: (q: unknown) => string;
