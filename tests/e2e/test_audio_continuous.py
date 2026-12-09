@@ -16,6 +16,7 @@
   - 소리를 따라 옮긴 화면은 방문(page_view)으로 세지 않는다
   - 넘어갈 때 「일시정지」와 「재생」을 알리지 않는다. 사용자가 누른 재생과 일시정지는 알리고, 연속 재생을 끄면 장 끝에서 「일시정지」를 알린다
   - 화면이 따라가며 오디오 바를 다시 그려도 키보드 초점은 같은 컨트롤(재생 단추, 재생 위치, 재생 속도)에 남는다(WCAG 2.4.3)
+  - 잠금 화면에 장 이름을 보이고, 앞 장과 다음 장 단추는 그 장을 재생한다. 갈 장이 없으면 재생을 그대로 둔다
 
 오디오 파일 없이 시험하려고 `test_audio.py`의 가짜 오디오(`_STUB_AUDIO`)를 쓴다. `ended`는 직접 보낸다.
 """
@@ -441,4 +442,31 @@ def test_잠금_화면의_다음_장_단추는_다음_장으로_옮기고_재생
     _wait_path(page, "/gen/2")
     page.wait_for_function("() => window.__fakeMediaSession.metadata.title === '창세기 2장'")
     assert page.evaluate("() => !window.__audio.paused"), "the next chapter must play"
+    ctx.close()
+
+
+@pytest.mark.parametrize("path,button", [("gen/1", "previoustrack"), ("rev/22", "nexttrack")])
+def test_잠금_화면의_앞뒤_장_단추는_갈_장이_없으면_재생을_그대로_둔다(browser, path, button):
+    """창세기 1장의 앞 장과 요한의 묵시록 22장의 다음 장은 없다. 단추를 눌러도 듣던 장을 멈추지 않고 「일시정지」도 알리지
+    않는다. 마지막 장이 끝나 멈추는 것은 장 끝의 일이다(`test_마지막_장이_끝나면_멈춘다`)."""
+    ctx, page = _open_chapter(browser, path, init_script=_STUB_AUDIO + _FAKE_MEDIA_SESSION)
+    page.evaluate(_NATURAL_PLAYER)
+    page.locator(".audio-play-btn").click()
+    page.wait_for_timeout(300)   # the bar's 「재생」 is said in the next frame
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.evaluate(f"() => window.__ms.{button}()")
+    page.wait_for_timeout(1000)
+    assert page.evaluate("() => window.__audio.paused") is False, "the chapter must go on playing"
+    assert page.evaluate("() => window.__said") == []
+    assert page.evaluate("() => location.pathname") == f"/{path}"
+    ctx.close()
+
+
+def test_목록에_없는_책이면_잠금_화면의_장_이름을_지운다(browser):
+    """성서 목록이 모르는 책의 장을 넣으면 잠금 화면에 이름을 적지 못한다. 앞 장의 이름을 남기지 않고 지운다. 주소만 바꾸고
+    오디오 바를 다시 그려(`applyAudioShow`) 그런 장을 플레이어에 넣는다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO + _FAKE_MEDIA_SESSION)
+    assert _lock_title(page) == "창세기 1장", "precondition"
+    page.evaluate("() => { history.replaceState(null, '', '/xyz/1'); applyAudioShow(true); }")
+    assert page.evaluate("() => window.__fakeMediaSession.metadata") is None
     ctx.close()

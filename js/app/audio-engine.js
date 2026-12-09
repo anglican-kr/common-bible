@@ -210,7 +210,7 @@ function _onEnded() {
   // 앞 장을 먼저 세고 다음 장으로 넘어간다. 화면이 다음 장으로 옮겨 가면 앞 장의 화면이 닫혀 그 장을 세지 못한다(ADR-073 §3, ADR-069 §1).
   // 연속 재생을 끄면 지금처럼 한 장이 끝나면 멈춘다(ADR-073 §1)
   _countHeard();
-  if (loadAudioContinuous()) go(1);
+  if (loadAudioContinuous()) go(1, true);
 }
 
 /**
@@ -281,6 +281,9 @@ function _showOnLockScreen() {
   if (book) {
     const title = _spot.chapter === 0 ? `${book.name_ko} 머리말` : window.appHelpers.chapterLabel(book, _spot.chapter);
     session.metadata = new MediaMetadata({ title, artist: "공동번역성서" });
+  } else {
+    // A book the list does not know: no name for it, and the chapter let go of must not stay named.
+    session.metadata = null;
   }
   if (_sessionReady) return;
   _sessionReady = true;
@@ -435,10 +438,12 @@ async function _prefetchNext() {
 /**
  * Play the chapter `step` away from the attached one in this same player, then have the screen follow it. The order is
  * stepChapter's: the 외경 setting's book order, chapters with no recording skipped (ADR-073 §2). With no such chapter
- * (the last chapter of 요한의 묵시록, or no books list) the player only pauses.
+ * (the first chapter of 창세기 going back, the last of 요한의 묵시록 going on, or no books list) the player stays as it
+ * is: a lock-screen button with nowhere to go leaves the chapter playing, and a chapter that ended stays stopped.
  * @param {1 | -1} step
+ * @param {boolean} [ended]  the attached chapter has just played to its end (`ended`), rather than a button was pressed
  */
-function go(step) {
+function go(step, ended = false) {
   const audio = _audio;
   const from = _spot;
   if (!audio || !from) return;
@@ -459,7 +464,9 @@ function go(step) {
     const next = books ? stepChapter(books, loadBookOrder(), from, step, listed) : null;
     if (!next) {
       settled();
-      audio.pause();
+      // The browser has already stopped a chapter that ended; this only makes sure. 창세기 1장에서 잠금 화면의 앞 장 단추를
+      // 눌러도 듣던 장을 멈추지 않는다(최종 리뷰 2026-12-09).
+      if (ended) audio.pause();
       return;
     }
     _put(next.bookId, next.chapter);
