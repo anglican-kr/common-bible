@@ -3,10 +3,11 @@
 장 화면처럼 설정과 상관없이 늘 그리고, 설정(`body.cites-shown`)이 보이고 감춘다. 켜져 있으면(기본값) 장 화면과 같은
 표시가 보인다. 꺼져 있으면 칩과 ※는 화면 구조(DOM)에 있되 보이지 않고, 어절 주석은 보통 글자다(단추 역할, 키보드
 정지점, 이름이 없고 눌러도 툴팁이 열리지 않는다). 설정을 켜고 끌 때 다시 그리지 않는다(settings-ui.js applyCiteShow,
-구현하며 정함 2026-11-08). 날짜마다 실데이터의 어느 표시가 있는지는 다음과 같다(2026-11-08 확인).
+구현하며 정함 2026-11-08). 날짜마다 실데이터의 어느 표시가 있는지는 다음과 같다(2026-11-08 확인, 2027-08-29는 2026-12-09 확인).
 
   2026-11-29 대림1주 나해: 복음 마르 13:26에 칩 「(다니 7:13-14)」
-  2026-12-20 대림4주 나해: 제1독서 사무하 7:1에 어절 없는 주석(※)
+  2027-08-29 성 세례 요한의 참수: 제1독서 예레 1:4-10의 4절 끝에 어절 없는 주석(※). 2026-12-20 제1독서 사무하 7:1의
+    어절 없는 주석은 웹 성경에서 들여오며 병행 ※가 되었다(데이터 저장소 ADR-073)
   2026-07-19 연중16주 가해: 제1독서 창세 28:10-19상. 19절 주석 「베델」과 반절 자르기가 한 절에서 만난다
   2027-07-04 연중14주 나해: 제1독서 사무하 5:1-5, 9-10의 병행 본문 ※
   2027-01-10 주님의 세례: 제1독서 창세 1:1-5의 1절 ※와 2절 주석 「기운」, 복음 마르 1:11 뒤에 칩
@@ -24,7 +25,7 @@ WORD = ".note-anchor:not(.note-anchor--variant)"
 # 날짜마다 시험할 슬롯과 그 슬롯의 표시. 세는 범위를 그 슬롯으로 좁혀, 같은 날 다른 독서에 표시가 더해져도 깨지지 않는다.
 OFF_CASES = {
     "2026-11-29": ("gospel", ".cite-chip"),
-    "2026-12-20": ("first", ".note-anchor--variant"),
+    "2027-08-29": ("first", ".note-anchor--variant"),
     "2026-07-19": ("first", WORD),
     "2027-07-04": ("first", ".parallel-anchor"),
 }
@@ -234,7 +235,7 @@ def test_note_anchor_survives_half_verse_cut_and_opens_tooltip(desktop_context):
 def test_anchorless_note_marker_and_parallel_marker(desktop_context):
     """어절 없는 주석은 절 끝의 ※(변형 표시)로, 병행 본문은 단락 첫 절 앞의 ※로 보이고 둘 다 누르면 툴팁이 열린다."""
     page = desktop_context.new_page()
-    _open(page, "lectionary/2026-12-20")
+    _open(page, "lectionary/2027-08-29")
     mark = page.locator(".lect-reading[data-slot='first'] .note-anchor--variant")
     assert mark.count() == 1
     # ※ 상자는 높이가 0이라(장 화면도 같다) Playwright의 「보임」 판정과 클릭 준비 검사를 통과하지 못한다.
@@ -339,7 +340,7 @@ def test_copy_leaves_out_chip_and_markers(desktop_context):
     assert "사람의 아들이 구름을 타고" in text
     assert text.rstrip().endswith("(공동번역성서)")
 
-    _open(page, "lectionary/2026-12-20")
+    _open(page, "lectionary/2027-08-29")
     assert page.locator(".lect-reading[data-slot='first'] .note-anchor--variant").count() == 1
     first = page.evaluate(_COPY_SLOT, "first")
     assert "※" not in first
