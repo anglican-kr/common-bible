@@ -559,17 +559,19 @@ def test_머리말의_오디오는_들은_구간을_모으지_않는다(browser)
 
 def test_넘어간_뒤_바가_재생_중으로_보인다(browser):
     """연속 재생이 화면을 옮긴 뒤 바를 다시 그리는 길과 같다. 같은 장을 다시 그려도 재생 중인 플레이어를 새로 만들지 않고, 바는 그
-    플레이어가 재생 중임을 보인다."""
+    플레이어가 재생 중임을 보인다. 바의 컨트롤에 있던 키보드 초점은 새 바의 같은 컨트롤로 옮긴다(WCAG 2.4.3)."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     page.evaluate("""() => {
       Object.defineProperty(window.__audio, 'paused', { get: () => false, configurable: true });
       window.__audio.dispatchEvent(new Event('play'));
     }""")
+    page.focus(".audio-play-btn")
     page.evaluate("() => navigate('/gen/1')")
     page.wait_for_selector("article.chapter-text .verse")
     page.wait_for_timeout(200)
     assert page.evaluate("() => window.__audioCount") == 1, "the same chapter drawn again must keep its player"
     assert page.get_attribute(".audio-play-btn", "aria-label") == "일시정지"
+    assert page.evaluate("() => document.activeElement.matches('.audio-play-btn') && document.activeElement.isConnected")
     ctx.close()
 
 

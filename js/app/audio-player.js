@@ -32,6 +32,16 @@ const $audioBar = _$("audio-bar");
 /** @type {AbortController | null} The drawn bar's listeners on the player; a new bar replaces them. */
 let _barController = null;
 
+/** The bar's controls, each named by the class of its role in the bar. A redrawn bar has the same ones. */
+const BAR_CONTROLS = ["audio-play-btn", "audio-progress", "audio-speed-btn"];
+
+/** @returns {string | null} the class of the bar control that holds keyboard focus, or null when none does */
+function focusedBarControl() {
+  const active = document.activeElement;
+  if (!active || !$audioBar.contains(active)) return null;
+  return BAR_CONTROLS.find((name) => active.classList.contains(name)) ?? null;
+}
+
 /** @param {number} sec @returns {string} */
 function formatTime(sec) {
   if (!isFinite(sec)) return "0:00";
@@ -199,6 +209,10 @@ function showAudioPlayer(bookId, chapter) {
   const audio = /** @type {HTMLAudioElement} */ (element());
   _barController = new AbortController();
   const { signal } = _barController;
+  // The bar is also redrawn without the user doing anything: when the screen follows the player to the next chapter
+  // (ADR-073 §3), or the same chapter is drawn again. The control that held keyboard focus gets it back in the new bar
+  // below; removing it would drop focus to the start of the page (WCAG 2.4.3).
+  const focused = focusedBarControl();
   clearNode($audioBar);
 
   // Build player UI. The player may be playing already (the same chapter drawn again), so the bar starts from its
@@ -335,6 +349,8 @@ function showAudioPlayer(bookId, chapter) {
 
   $audioBar.appendChild(container);
   $audioBar.hidden = false;
+  // preventScroll: the chapter decides its own scroll (its top, or the verse to resume).
+  if (focused) /** @type {HTMLElement | null} */ (container.querySelector(`.${focused}`))?.focus({ preventScroll: true });
   // The player outlives the bar: an error that came before this bar was drawn (a check the redraw cut short) is
   // already on it and will not fire again.
   if (audio.error) showNotice();

@@ -13,10 +13,12 @@
   - 넘어간 장의 mp3를 받지 못하면 안내를 보이고, 화면을 옮기지 않는다
   - 소리를 따라 옮긴 화면은 방문(page_view)으로 세지 않는다
   - 넘어갈 때 「일시정지」와 「재생」을 알리지 않는다. 사용자가 누른 재생과 일시정지는 알리고, 연속 재생을 끄면 장 끝에서 「일시정지」를 알린다
+  - 화면이 따라가며 오디오 바를 다시 그려도 키보드 초점은 같은 컨트롤(재생 단추, 재생 위치, 재생 속도)에 남는다(WCAG 2.4.3)
 
 오디오 파일 없이 시험하려고 `test_audio.py`의 가짜 오디오(`_STUB_AUDIO`)를 쓴다. `ended`는 직접 보낸다.
 """
 
+import pytest
 from playwright.sync_api import expect
 
 from .conftest import RECORD_ANNOUNCEMENTS
@@ -242,4 +244,21 @@ def test_넘어갈_때_재생과_일시정지를_알리지_않는다(browser):
     assert page.evaluate("() => window.__audio.paused") is False, "the next chapter must be playing"
     page.locator(".audio-play-btn").click()
     page.wait_for_function("() => window.__said.includes('일시정지')")
+    ctx.close()
+
+
+@pytest.mark.parametrize("control", [".audio-play-btn", ".audio-progress", ".audio-speed-btn"])
+def test_넘어가도_오디오_바의_키보드_초점을_지킨다(browser, control):
+    """화면이 다음 장으로 따라가면 라우터가 오디오 바를 새로 그린다. 사용자가 하지 않은 일이라 키보드로 재생을 시작한 분의 초점이
+    문서 맨 앞으로 빠지면 안 된다. 새 바의 같은 컨트롤로 초점을 옮긴다(WCAG 2.4.3)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.focus(control)
+    assert page.evaluate("(c) => document.activeElement.matches(c)", control), "precondition: focus on the bar control"
+    old = page.evaluate_handle("() => document.activeElement")
+    _end(page)
+    _wait_path(page, "/gen/2")
+    page.wait_for_timeout(300)
+    assert page.evaluate("(c) => document.activeElement.matches(c) && document.activeElement.isConnected", control), \
+        page.evaluate("() => document.activeElement.tagName + '.' + document.activeElement.className")
+    assert page.evaluate("(old) => !old.isConnected", old), "the bar must have been rebuilt (the old control is gone)"
     ctx.close()
