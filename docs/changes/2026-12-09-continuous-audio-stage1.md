@@ -64,7 +64,7 @@ title: "feat: 오디오 연속 재생 1단계"
 - `docs/architecture.md`: 도메인 모듈 수, `<script>` 태그가 없는 파일, 모듈 표의 `audio-player.js`와 `audio-engine.js` 줄, §5의 동기화하는 설정(`bible-audio-continuous`, 14종), 부록 A의 ADR-073 줄, 부록 B의 오디오 줄. 재생 모듈이 쓰는 `window.routeSeq`. §4의 런타임 파일 수(그림과 첫 문단, 48개)도 고쳤고, `js/idb.js`가 생긴 #863에서 고치지 않은 수(`js/` 9개, `<script src>` 35개)와 「로드 방식」의 `bookmark-*` 6개를 함께 바로잡았다.
 - `docs/decisions/041-settings-structure-and-lectionary-preferences.md`: §1 표의 「성서」 섹션에 「연속 재생」.
 - `docs/topics/platform.md`: 방문 기록에 연속 재생의 화면 옮기기는 방문을 보내지 않는다는 줄.
-- `tests/README.md`: 유닛 목록에 `audio-engine.test.js`, `storage.test.js`의 건수.
+- `tests/README.md`: 유닛 목록에 `audio-engine.test.js`, `storage.test.js`의 건수, e2e 목록에 `test_audio_continuous.py`(31건).
 
 ## 리뷰 반영
 
