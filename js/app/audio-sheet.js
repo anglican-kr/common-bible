@@ -12,9 +12,9 @@
 // The time format and the bar's open-button name (PLAYER_LABELS) live here, so the bar (audio-player.js) imports them
 // from this module and this module imports nothing from the bar.
 
-import { element, spot, chapterName, seek, setRate, savePosition } from "./audio-engine.js";
+import { element, spot, chapterName, seek, setRate, savePosition, go, toggle } from "./audio-engine.js";
 
-const { el } = window.appHelpers;
+const { el, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
 
 // ── BEGIN PLAYER_LABELS ── (tests/unit/audio-sheet.test.js가 이 블록을 잘라 내어 검증한다)
 // 바와 시트의 시간 표시, 스크린 리더가 읽는 바의 플레이어 열기 단추의 이름(설계 continuous-audio §4). 바(audio-player.js)가 가져다 쓴다.
@@ -53,7 +53,7 @@ const speedLabel = (rate) => `재생 속도 ${rate}배속`;
 /** @type {{ open: (returnFocusEl?: HTMLElement | null) => void, close: () => void, readonly isOpen: boolean } | null} */
 let _overlay = null;
 
-/** @type {{ title: HTMLElement, progress: HTMLInputElement, elapsed: HTMLElement, duration: HTMLElement, speed: HTMLElement, speedValue: HTMLElement } | null} */
+/** @type {{ title: HTMLElement, progress: HTMLInputElement, elapsed: HTMLElement, duration: HTMLElement, play: HTMLElement, playIcon: HTMLElement, speed: HTMLElement, speedValue: HTMLElement } | null} */
 let _ui = null;
 
 /** @type {AbortController | null} The open sheet's listeners on the player. */
@@ -64,6 +64,9 @@ let _returnEl = null;
 
 /** @type {ReturnType<typeof setTimeout> | null} */
 let _closeTimer = null;
+
+/** @type {(() => void) | null} The close transition's animationend listener, taken off when the sheet opens again. */
+let _closeDone = null;
 
 /** While the user drags the position, the player's timeupdate must not move the thumb back under the finger. */
 let _seekingByUser = false;
@@ -80,6 +83,20 @@ function _buildBody(body) {
 
   const elapsed = el("span", { className: "audio-sheet-elapsed" }, "0:00");
   const duration = el("span", { className: "audio-sheet-duration" }, "0:00");
+
+  // The middle row: previous chapter, the big play button, next chapter. With no chapter to go to the engine leaves the
+  // player as it is (설계 continuous-audio §3, as the lock screen's buttons).
+  const prevIcon = headerIcon(HEADER_ICON_PATHS.chapterPrev);
+  prevIcon.setAttribute("class", "audio-sheet-step-icon");
+  const prev = el("button", { className: "audio-sheet-prev", type: "button", "aria-label": "앞 장" }, prevIcon);
+  const nextIcon = headerIcon(HEADER_ICON_PATHS.chapterNext);
+  nextIcon.setAttribute("class", "audio-sheet-step-icon");
+  const next = el("button", { className: "audio-sheet-next", type: "button", "aria-label": "다음 장" }, nextIcon);
+  const playIcon = el("span", { className: "audio-icon-play", "aria-hidden": "true" });
+  const play = el("button", { className: "audio-sheet-play", type: "button", "aria-label": "재생" }, playIcon);
+  prev.addEventListener("click", () => go(-1));
+  next.addEventListener("click", () => go(1));
+  play.addEventListener("click", toggle);
 
   const speedValue = el("span", { className: "audio-sheet-speed-value" }, "1×");
   const speed = el("button", { className: "audio-sheet-speed", type: "button", "aria-label": speedLabel(1) },
@@ -110,10 +127,11 @@ function _buildBody(body) {
   body.append(
     progress,
     el("div", { className: "audio-sheet-times" }, elapsed, duration),
+    el("div", { className: "audio-sheet-transport" }, prev, play, next),
     el("div", { className: "audio-sheet-controls" }, speed),
   );
   const title = /** @type {HTMLElement} */ (document.getElementById("audio-sheet-title"));
-  return { title, progress, elapsed, duration, speed, speedValue };
+  return { title, progress, elapsed, duration, play, playIcon, speed, speedValue };
 }
 
 function _paintFill() {
@@ -132,6 +150,18 @@ function _paintTime() {
   _ui.duration.textContent = formatTime(audio.duration);
 }
 
+/** The big button follows the player: 「일시정지」 while it plays, the spinner while it waits for data. */
+function _paintPlay() {
+  const audio = element();
+  if (!audio || !_ui) return;
+  _ui.play.setAttribute("aria-label", audio.paused ? "재생" : "일시정지");
+  _ui.playIcon.className = audio.paused ? "audio-icon-play" : "audio-icon-pause";
+}
+
+function _paintWaiting() {
+  if (_ui) _ui.playIcon.className = "audio-icon-loading";
+}
+
 /** @param {number} rate */
 function _paintSpeed(rate) {
   if (!_ui) return;
@@ -148,6 +178,7 @@ function drawPlayerSheet() {
   if (!audio) return;
   _ui.progress.max = String(isFinite(audio.duration) ? Math.floor(audio.duration) : 0);
   _paintTime();
+  _paintPlay();
   _paintSpeed(audio.playbackRate);
 }
 
@@ -161,8 +192,12 @@ function _listen() {
   if (!audio) return;
   _playerListeners = new AbortController();
   const { signal } = _playerListeners;
+  // loadstart: the engine has put another chapter in the player (the next one, or a button's); its name shows at once.
+  audio.addEventListener("loadstart", drawPlayerSheet, { signal });
   audio.addEventListener("loadedmetadata", drawPlayerSheet, { signal });
   audio.addEventListener("timeupdate", _paintTime, { signal });
+  for (const type of ["play", "playing", "pause"]) audio.addEventListener(type, _paintPlay, { signal });
+  audio.addEventListener("waiting", _paintWaiting, { signal });
 }
 
 function _ensureOverlay() {
@@ -180,6 +215,8 @@ function _ensureOverlay() {
     initialFocus: () => document.getElementById("audio-sheet-close"),
     onOpen: () => {
       if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
+      // Opened again during the close animation: the next animation's end (the opening one) must not run the cleanup.
+      if (_closeDone) { sheet.removeEventListener("animationend", _closeDone); _closeDone = null; }
       sheet.classList.remove("audio-sheet-closing");
     },
     onClose: () => {
@@ -196,11 +233,13 @@ function _ensureOverlay() {
       panel.classList.add("audio-sheet-closing");
       const done = () => {
         if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
+        if (_closeDone) { panel.removeEventListener("animationend", _closeDone); _closeDone = null; }
         finalizeHide();   // a no-op when the sheet was opened again meanwhile
         panel.classList.remove("audio-sheet-closing");
         panel.style.height = "";
         panel.style.width = "";
       };
+      _closeDone = done;
       panel.addEventListener("animationend", done, { once: true });
       _closeTimer = setTimeout(done, 350);
     },

@@ -20,7 +20,7 @@
 
 import { getBooksCache } from "./data-fetch.js";
 import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked } from "./audio-engine.js";
-import { openPlayerSheet, drawPlayerSheet, formatTime, openLabel } from "./audio-sheet.js";
+import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, formatTime, openLabel } from "./audio-sheet.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
@@ -187,6 +187,8 @@ function _unbindBar() {
 }
 
 function hideAudioBar() {
+  // The sheet shows the player this empties.
+  closePlayerSheet();
   _unbindBar();
   detach();
   $audioBar.hidden = true;
@@ -326,6 +328,8 @@ function showAudioPlayer(bookId, chapter) {
  * @param {boolean} [stoppedPlay]  the mp3 failed after the chapter was asked to play (audio-engine.js `playAsked`)
  */
 function showAudioUnavailable(notice, stoppedPlay = false) {
+  // Nothing is left to play: the sheet closes before the bar becomes the notice.
+  closePlayerSheet();
   clearNode($audioBar);
   const msg = el("p", { className: "audio-unavailable" });
   // 두 안내 모두 같은 아이콘을 쓴다.

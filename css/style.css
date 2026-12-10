@@ -6450,6 +6450,69 @@ body.cites-shown .note-anchor--variant:focus-visible {
   letter-spacing: 0.02em;
 }
 
+/* The middle row: previous chapter, the big play button (about 68px, --theme fill), next chapter. */
+.audio-sheet-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  margin-top: var(--space-3);
+}
+
+.audio-sheet-prev,
+.audio-sheet-next {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.audio-sheet-step-icon {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+@media (hover: hover) {
+  .audio-sheet-prev:hover,
+  .audio-sheet-next:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+}
+
+.audio-sheet-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 68px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--theme);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  transition: transform var(--duration-instant) ease;
+}
+
+/* The bar's CSS icons, half again as large. */
+.audio-sheet-play .audio-icon-play { border-width: 0.6rem 0 0.6rem 1.05rem; margin-left: var(--space-1); }
+.audio-sheet-play .audio-icon-pause { gap: 0.27rem; }
+.audio-sheet-play .audio-icon-pause::before,
+.audio-sheet-play .audio-icon-pause::after { width: 0.33rem; height: 1.05rem; }
+.audio-sheet-play .audio-icon-loading { width: 1.3rem; height: 1.3rem; }
+
+.audio-sheet-play:active {
+  transform: scale(0.96);
+}
+
 .audio-sheet-controls {
   display: flex;
   gap: var(--space-3);
@@ -9004,6 +9067,8 @@ body.bm-select-active .bm-reading-folder a {
 .settings-action-btn:active:not(:disabled),
 .bm-toolbar-btn:active:not(:disabled),
 .audio-sheet-speed:active,
+.audio-sheet-prev:active,
+.audio-sheet-next:active,
 #search-clear:active,
 #search-history-toggle:active,
 .token-funnel:active,
