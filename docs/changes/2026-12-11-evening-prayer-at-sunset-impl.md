@@ -1,4 +1,5 @@
 ---
+pr: 902
 date: 2026-12-11
 branch: feat/evening-prayer-at-sunset
 title: "feat: 해 질 때 저녁기도"
