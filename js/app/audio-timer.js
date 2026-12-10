@@ -131,17 +131,25 @@ function _makePath(audio) {
     if (source && ctx) {
       _ctx = ctx;
       try { source.connect(ctx.destination); } catch { /* nothing more to try */ }
+      _playbackSession();
     } else {
       ctx?.close().catch(() => {});
     }
     return { made: false, why };
   }
-  // The iPhone's audio session: play as media (through the silent switch), as the <audio> element alone does.
+  _playbackSession();
+  return { made: true };
+}
+
+/**
+ * The iPhone's audio session: play as media (through the silent switch), as the <audio> element alone does. Set whenever
+ * the player's sound goes through the path, also a half-made one: under "auto" the path may follow the silent switch.
+ */
+function _playbackSession() {
   const session = /** @type {{ type?: string } | undefined} */ (/** @type {any} */ (navigator).audioSession);
   if (session) {
     try { session.type = "playback"; } catch { /* a type this browser does not know */ }
   }
-  return { made: true };
 }
 
 /**
