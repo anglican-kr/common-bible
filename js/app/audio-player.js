@@ -234,13 +234,17 @@ function _paintTimers() {
 // The engine reports every change of the timer (audio-engine.js `_timerChanged`): the bar and the sheet follow it, and
 // a ticker redraws them every second while it is on (after the time is up, the time left follows the playhead and the
 // speed). A choice in the sheet is announced there; leaving the chapter screen turns the timer off without a word; the
-// stop at the end of the chapter heard when the time came is announced here (설계 continuous-audio §4).
+// stop at the end of the chapter heard when the time came is announced here (설계 continuous-audio §4). When the screen
+// follows the player to the next chapter, the router has just announced that chapter's title: the stop is said after it
+// in the same announcement, which would otherwise replace it (ADR-073 §4).
 window.addEventListener("audio-timer", (e) => {
-  const { endsAt, reason } = /** @type {CustomEvent<{ endsAt: number | null, reason: string }>} */ (e).detail;
+  const { endsAt, reason, title } =
+    /** @type {CustomEvent<{ endsAt: number | null, reason: string, title: string | null }>} */ (e).detail;
   if (endsAt !== null && _timerTicker === null) _timerTicker = setInterval(_paintTimers, 1000);
   if (endsAt === null && _timerTicker !== null) { clearInterval(_timerTicker); _timerTicker = null; }
   _paintTimers();
-  if (reason === "stopped") announce("타이머가 끝나 재생을 멈췄습니다.");
+  const stopped = "타이머가 끝나 재생을 멈췄습니다.";
+  if (reason === "stopped") announce(title ? `${title}. ${stopped}` : stopped);
 });
 
 /** @param {string} [why]  for the play log (audio-engine.js `detach`); leaving the chapter screen unless told otherwise */

@@ -16,7 +16,7 @@ test_audio_continuous.py's natural player and playhead, which play the repeat (`
   - with 연속 재생 off, or at the last chapter, the chapter's end (`ended`) stops there with the same announcement
   - the chapter's end after the time came, while the audio list is still read: a check in between does not turn the
     timer off, and the next chapter is put in paused; while the user has started a route elsewhere, the timer stops there
-  - paused by the user after the time came: the timer turns off without a word of its own
+  - paused by the user after the time came, or another chapter opened: the timer turns off without a word of its own
   - after the time came, the sheet's next-chapter button keeps the timer: it stops at the end of that chapter
   - paused when the time comes: no pause, the timer only turns off; also a chapter that ended earlier with 연속 재생 off,
     and when the play press or the lock screen's next-chapter button comes before the overdue check (a suspended page),
@@ -166,7 +166,8 @@ def test_재생_중에_시간이_되면_멈추지_않고_장_끝까지_남은_�
 def test_다음_장이_있으면_처음으로_돌아오는_순간_다음_장을_넣고_일시정지로_멈춘다(browser):
     """반복 재생으로 다음 장에 넘기는 중이면, 장이 처음으로 돌아가는 순간 앞 장을 읽은 장으로 세고 다음 장을 넣되 재생하지 않는다.
     장이 저절로 끝나면(`ended`) 아이폰이 오디오 세션을 닫으므로 일시정지로 멈춘다(ADR-073 §4). 화면은 보통의 넘어가기처럼 따라가고,
-    다음 재생은 그 장의 처음부터다. 「일시정지」 대신 타이머로 멈췄다고 알린다."""
+    다음 재생은 그 장의 처음부터다. 「일시정지」 대신 타이머로 멈췄다고 알린다. 화면이 따라가며 라우터가 알린 장 제목에 덮이지 않게
+    제목 뒤에 이어 알린다."""
     ctx, page = _open_looping(browser, init_script=_FAKE_MEDIA_SESSION)
     _choose(page, 30)
     _time_up(page)
@@ -184,9 +185,9 @@ def test_다음_장이_있으면_처음으로_돌아오는_순간_다음_장을_
     expect(page.locator(VALUE)).to_have_text("끄기")
     expect(page.locator(BADGE)).to_be_hidden()
     expect(page.locator("#audio-bar .audio-play-btn")).to_have_attribute("aria-label", "재생")
-    page.clock.run_for(500)
+    expect(page.locator("#a11y-announce")).to_have_text(f"창세기 2장. {STOPPED}")
     said = page.evaluate("() => window.__said")
-    assert STOPPED in said and "일시정지" not in said, said
+    assert said[-1] == f"창세기 2장. {STOPPED}" and "일시정지" not in said, said
     assert "타이머로 멈춤 다음 장을 넣고 멈춤" in _log(page)
     # The next play is the next chapter's, from its start; the bar announces it as usual.
     page.locator("#audio-bar .audio-play-btn").click()
@@ -198,11 +199,12 @@ def test_다음_장이_있으면_처음으로_돌아오는_순간_다음_장을_
 def test_타이머로_멈춘_다음_장은_화면_옮기기를_미뤄도_바가_재생_단추를_보인다(browser):
     """하던 일(고른 절)이 있으면 화면은 미루기 규칙대로 앞 장에 남는다(ADR-073 §3). 브라우저는 일시정지 바로 뒤에 새 mp3를 넣으면 그
     일시정지의 `pause` 이벤트를 버리므로, 바는 새 장을 넣을 때(`loadstart`) 재생 단추를 보인다. 가짜 플레이어도 `pause`를 보내지
-    않게 하고 `loadstart`를 보낸다."""
+    않게 하고 `loadstart`를 보낸다. 화면이 옮겨 가지 않아 장 제목을 알리지 않으므로 타이머의 멈춤은 곧바로 알린다."""
     ctx, page = _open_looping(browser)
     _choose(page, 30)
     _time_up(page)
     page.evaluate("() => { window.__audio.pause = function () { window.__st.paused = true; }; }")
+    page.evaluate(RECORD_ANNOUNCEMENTS)
     _select_first_verse(page)
     _play_to(page, 99.9)
     _wrap(page)
@@ -210,6 +212,8 @@ def test_타이머로_멈춘_다음_장은_화면_옮기기를_미뤄도_바가_
     expect(page.locator("#audio-bar .audio-play-btn")).to_have_attribute("aria-label", "재생")
     expect(page.locator("#audio-bar .audio-play-btn span")).to_have_class("audio-icon-play")
     expect(page.locator("#audio-bar .audio-title")).to_have_text("창세기 2장")
+    page.wait_for_function("() => window.audioLog.report().includes('화면 옮기기 미룸')", timeout=3000)
+    expect(page.locator("#a11y-announce")).to_have_text(STOPPED)
     page.wait_for_timeout(1000)
     assert page.evaluate("() => location.pathname") == "/gen/1", "the move waits while a verse is selected"
     ctx.close()
@@ -256,9 +260,9 @@ def test_시간이_지난_뒤_장이_끝나_목록을_기다리는_사이의_확
     _wait_path(page, "/gen/2")
     assert page.evaluate("() => window.__st.paused") is True, "the next chapter is put in paused"
     expect(page.locator(VALUE)).to_have_text("끄기")
-    page.clock.run_for(500)
+    expect(page.locator("#a11y-announce")).to_have_text(f"창세기 2장. {STOPPED}")
     said = page.evaluate("() => window.__said")
-    assert STOPPED in said and "일시정지" not in said, said
+    assert "일시정지" not in said, said
     ctx.close()
 
 
@@ -310,6 +314,36 @@ def test_시간이_지난_뒤_다음_장으로_옮겨도_타이머는_그대로�
     assert not page.evaluate("() => window.__audio.paused"), "the next chapter plays"
     expect(page.locator(VALUE)).not_to_have_text("끄기")
     expect(page.locator(BADGE)).to_be_visible()
+    # The end of the chapter moved to is the timer's stop: the chapter after it is put in paused.
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    _wait_path(page, "/gen/3")
+    assert page.evaluate("() => window.__audio.paused"), "the player stops at the end of the chapter moved to"
+    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator("#a11y-announce")).to_have_text(f"창세기 3장. {STOPPED}")
+    said = page.evaluate("() => window.__said")
+    assert "일시정지" not in said, said
+    ctx.close()
+
+
+def test_시간이_지난_뒤_다른_장을_열면_타이머를_끈다(browser):
+    """시간이 지난 뒤 장 링크로 다른 장을 열면 듣던 장이 멈춘다. 사용자가 멈춘 것이라 타이머를 끄고 알리지 않는다(ADR-073 §4).
+    브라우저는 일시정지 바로 뒤에 새 mp3를 넣으면 그 `pause` 이벤트를 버리므로, 재생 모듈은 장을 넣기 전에 끈다. 가짜 플레이어는
+    `pause`를 보내므로 재생 기록의 까닭으로 그 경로를 가린다."""
+    ctx, page = _open(browser, playing=True)
+    _choose(page, 30)
+    _time_up(page)
+    expect(page.locator(VALUE)).not_to_have_text("끄기")
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.evaluate("() => window.audioLog.clear()")
+    page.evaluate("() => navigate('/gen/3')")
+    _wait_path(page, "/gen/3")
+    page.wait_for_function("() => window.audioLog.report().includes('타이머 끔')", timeout=3000)
+    assert "타이머 끔 시간이 지난 뒤 다른 장을 엶" in _log(page)
+    assert page.evaluate("() => window.__audio.paused"), "the chapter heard stops"
+    expect(page.locator(BADGE)).to_be_hidden()
+    page.clock.run_for(500)
+    assert STOPPED not in page.evaluate("() => window.__said")
     ctx.close()
 
 
@@ -326,6 +360,26 @@ def test_재생_중_끝_시각의_타이머가_늦으면_timeupdate가_시간이
     assert not page.evaluate("() => window.__audio.paused"), "the player goes on"
     assert "타이머 시간 지남 장 끝에서 멈춤" in _log(page)
     expect(page.locator(VALUE)).to_have_text("1:00")   # (100 - 40) s to the chapter's end
+    ctx.close()
+
+
+def test_데이터를_기다리는_중에_시간이_되면_그_자리에서_타이머로_멈춘다(browser):
+    """재생 중에 데이터를 기다리느라(`waiting`) 소리가 나지 않을 때 시간이 되면 장 끝을 기다리지 않고 그 자리에서 멈춘다. 장 끝을
+    기다리면 연결이 돌아올 때 그 장의 나머지가 밤에 재생된다(ADR-073 §4). 타이머를 끄고 「일시정지」 대신 타이머로 멈췄다고 알리며,
+    멈춘 자리를 저장해 다음 재생은 그 자리부터다."""
+    ctx, page = _open(browser, playing=True)
+    _choose(page, 30)
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('waiting'))")
+    _time_up(page)
+    assert page.evaluate("() => window.__audio.paused"), "the player stops where it waits"
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator("#a11y-announce")).to_have_text(STOPPED)
+    said = page.evaluate("() => window.__said")
+    assert "일시정지" not in said, said
+    assert "타이머로 멈춤 데이터를 기다리던 중" in _log(page)
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-audio-pos')).time") == 40
     ctx.close()
 
 
@@ -491,6 +545,8 @@ def test_일시정지한_채_시간이_지난_뒤_화면이_보이면_타이머�
     않는다."""
     ctx, page = _open(browser, playing=False)
     _choose(page, 30)
+    # The choice's announcement comes in the next frame: wait for it, so that it is not taken for the timer's.
+    expect(page.locator("#a11y-announce")).to_have_text("타이머를 30분으로 맞췄습니다.")
     page.clock.set_system_time(page.evaluate("() => Date.now()") + 31 * MIN)
     page.evaluate(RECORD_ANNOUNCEMENTS)
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")

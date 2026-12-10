@@ -173,6 +173,12 @@ let _lastTime = 0;
 let _lastAt = 0;
 /** Set while the player waits for data in the middle of playing (`waiting` to `playing`): that time is not played. */
 let _stalled = false;
+/**
+ * Set when the timer stopped playback and put the next chapter in: the screen follows it, and the router announces that
+ * chapter's title as it draws it, which would replace the stop's announcement. The stop is announced after the title
+ * once the screen is drawn (attach), or at once when the screen does not move now (_sayStop, ADR-073 §4).
+ */
+let _stopToSay = false;
 
 // ── BEGIN PLAY_LOG ──
 // 재생 기록(dev 호스트만, 임시). 실제 아이폰의 홈 화면 앱에서 잠긴 채 다음 장으로 넘어간 뒤 소리가 나지 않은 일, 장 화면을 떠나도
@@ -422,8 +428,10 @@ function _player() {
   const audio = new Audio();
   _logPlayer(audio);
   audio.addEventListener("play", () => {
-    // Every play, also the lock screen's: a stop of the timer's is over (the bar announces pauses again).
+    // Every play, also the lock screen's: a stop of the timer's is over (the bar announces pauses again), and is no
+    // longer to be announced.
     playStarted();
+    _stopToSay = false;
     if (!_spot) return;
     _markPlayhead(audio.currentTime);   // the time paused does not count as played (_handOffIfWrapped)
     _playAsked = true;
@@ -496,9 +504,13 @@ function _player() {
 // 일시정지하면 타이머만 끈다. 장 화면을 떠났을 때와 마지막 장이 끝나 멈췄을 때도 끈다. 연속 재생을 끈 채 시간이 되기 전에 장이
 // 끝나 멈춘 것은 끄지 않는다. 타이머는 audio-timer.js에 있고, 이 모듈만 그것을 호출한다.
 
-/** @param {"set" | "due" | "off" | "stopped"} reason */
-function _timerChanged(reason) {
-  window.dispatchEvent(new CustomEvent("audio-timer", { detail: { endsAt: timerEndsAt(), reason } }));
+/**
+ * @param {"set" | "due" | "off" | "stopping" | "stopped"} reason  "stopping": the timer stopped playback and its
+ *   announcement waits for the screen to follow (_sayStop)
+ * @param {string | null} [title]  with "stopped": the title of the chapter the screen has just drawn, said before the stop
+ */
+function _timerChanged(reason, title = null) {
+  window.dispatchEvent(new CustomEvent("audio-timer", { detail: { endsAt: timerEndsAt(), reason, title } }));
 }
 
 /**
@@ -528,6 +540,13 @@ function _checkTimer(press = false) {
   if (!_audio) return;
   const result = checkTimer(_audio, !press && _advancing);
   if (result === "due") {
+    // 데이터를 기다리느라 소리가 나지 않는 중에 시간이 되면 그 자리에서 멈춘다. 장 끝을 기다리면 연결이 돌아올 때 그 장의 나머지가
+    // 밤에 재생된다. 다음에 재생하면 멈춘 자리부터 듣는다(ADR-073 §4). Before the pause, so that pause is the timer's.
+    if (!_audio.paused && _stalled) {
+      _timerStop("데이터를 기다리던 중");
+      _audio.pause();
+      return;
+    }
     _log("타이머 시간 지남", "장 끝에서 멈춤");
     _timerChanged("due");
   } else if (result === "off") {
@@ -537,15 +556,29 @@ function _checkTimer(press = false) {
 }
 
 /**
- * The chapter heard when the timer's time came has ended: the timer stops playback here and turns off, and the bar
- * announces the stop (「타이머가 끝나 재생을 멈췄습니다.」). Called before the player pauses, so that pause is the timer's.
+ * The chapter heard when the timer's time came has ended (or the player waits for data when it came): the timer stops
+ * playback here and turns off, and the bar announces the stop (「타이머가 끝나 재생을 멈췄습니다.」). Called before the
+ * player pauses, so that pause is the timer's.
  * @param {string} why
+ * @param {boolean} [later]  the next chapter was put in and the screen is to follow it: announced then (_stopToSay)
  */
-function _timerStop(why) {
+function _timerStop(why, later = false) {
   if (timerEndsAt() === null) return;
   stopTimer(true);
   _log("타이머로 멈춤", why);
-  _timerChanged("stopped");
+  _stopToSay = later;
+  _timerChanged(later ? "stopping" : "stopped");
+}
+
+/**
+ * Announce the stop held back for the screen's move (_stopToSay): after the title of the chapter the screen has just
+ * drawn, or alone when the screen does not move now (the move waits for the user's work, or its text did not come).
+ * @param {string | null} [title]
+ */
+function _sayStop(title = null) {
+  if (!_stopToSay) return;
+  _stopToSay = false;
+  _timerChanged("stopped", title);
 }
 
 /**
@@ -641,6 +674,8 @@ function _showOnLockScreen() {
  * @param {string} bookId @param {number} chapter  0 is a book's prologue
  */
 function attach(bookId, chapter) {
+  // The route drawing this chapter has just announced its title (views.js): a timer stop held back for it follows.
+  _sayStop(chapterName({ bookId, chapter }));
   _screenRoute = window.routeSeq?.() ?? 0;
   _log("장 화면", `${bookId}-${chapter} ${location.pathname} 경로 번호 ${_screenRoute}`);
   // Opening another chapter stops the one playing (_put pauses it). With the timer's time up that is a pause of the
@@ -684,6 +719,7 @@ function _put(bookId, chapter) {
  */
 function detach(why = "장 화면을 떠남") {
   _log("장 빼기", `${why} ${location.pathname}`);
+  _sayStop();
   // Leaving the chapter screen, or the bar's notice for an mp3 that failed: a move still waiting is dropped (ADR-073 §3).
   _dropMove();
   _advancing = false;
@@ -845,8 +881,9 @@ function go(step, ended = false) {
       }
       return;
     }
-    // Before the chapter is let go of (_put pauses it), so that the pause is the timer's.
-    if (stop) _timerStop("다음 장을 넣고 멈춤");
+    // Before the chapter is let go of (_put pauses it), so that the pause is the timer's. Announced when the screen
+    // follows: the router's title would replace an announcement made now.
+    if (stop) _timerStop("다음 장을 넣고 멈춤", true);
     _put(next.bookId, next.chapter);
     // Asked for before play(), so an error play() brings drops the move however soon it comes (the error listener).
     _follow(next);
@@ -895,7 +932,10 @@ function _follow(to) {
     }
   }, () => {
     _log("화면 옮기기 버림", "본문을 받지 못함");
-    if (_moveTo === to) _dropMove();
+    if (_moveTo === to) {
+      _dropMove();
+      _sayStop();
+    }
   });
 }
 
@@ -911,15 +951,20 @@ function _tryMove() {
   if (_userRouted()) {
     _log("화면 옮기기 버림", "사용자가 다른 화면으로 감");
     _dropMove();
+    // A timer stop held back for this move is announced when the user's screen is drawn (attach, detach).
     return true;
   }
   // 하던 일(열린 창, 고른 절과 북마크, 찾지 않은 검색어)이 있으면 소리만 다음 장으로 넘어가고 화면은 그 일이 끝날 때 옮긴다. 라우터는
   // 화면을 옮기며 열린 창을 닫고 절 고르기를 끝내, 쓰던 글이 사라진다(ADR-073 §3, 자동 업데이트를 미루는 때와 같다. ADR-067 §2)
-  if (window.userBusy?.()) return false;
+  if (window.userBusy?.()) {
+    _sayStop();
+    return false;
+  }
   _dropMove();
   const path = spotPath(to);
   // Already there (the user opened that chapter while the move waited): drawing it again would only reset the scroll.
-  if (location.pathname !== path) {
+  if (location.pathname === path) _sayStop();
+  else {
     _log("화면 옮김", path);
     window.replaceRoute?.(path);
     // The route just started (route() takes its number before its first await) is the engine's own.
