@@ -59,7 +59,7 @@ let _ui = null;
 /** @type {AbortController | null} The open sheet's listeners on the player. */
 let _playerListeners = null;
 
-/** @type {HTMLElement | null} The control focus returns to on close. */
+/** @type {HTMLElement | null} The bar's open button that opened the sheet: focus goes back to it on close. */
 let _returnEl = null;
 
 /** @type {ReturnType<typeof setTimeout> | null} */
@@ -207,10 +207,14 @@ function _ensureOverlay() {
   const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
   // Same animated dismiss as the cite sheet: the panel hides after `.audio-sheet-closing` plays (350 ms fallback, which
   // reduced motion relies on), and the size a drag left inline resets after the slide (attachSheetDrag's contract).
+  // closeOnEsc stays off and the sheet takes Escape on its own panel below: the page behind stays usable (a verse
+  // selection, the note tooltip), and a document-level Escape would close the sheet together with that layer (app.js:
+  // one Escape never closes two layers). Focus is not restored by the controller but in onClose, as the chapter picker
+  // does (views.js).
   _overlay = createOverlay({
     panel: sheet,
     modal: false,
-    closeOnEsc: true,
+    returnFocus: false,
     followsAudio: true,
     initialFocus: () => document.getElementById("audio-sheet-close"),
     onOpen: () => {
@@ -222,10 +226,16 @@ function _ensureOverlay() {
     onClose: () => {
       _unlisten();
       _seekingByUser = false;
-      // The bar is redrawn when the screen follows the player (ADR-073 §3): the button that opened the sheet may be gone,
-      // so focus goes to the new bar's one (WCAG 2.4.3).
-      if (_returnEl && !_returnEl.isConnected) {
-        /** @type {HTMLElement | null} */ (document.querySelector("#audio-bar .audio-open-btn"))?.focus();
+      // Focus goes back to the bar's open button only when it was in the sheet (or nowhere): focus the user moved out
+      // of this non-modal sheet stays where it is, also when another window's opening closes the sheet, so that window
+      // returns focus to its own button (WCAG 2.4.3). The bar is redrawn when the screen follows the player
+      // (ADR-073 §3): the button that opened the sheet may be gone, so the new bar's one takes focus.
+      const active = document.activeElement;
+      if (!active || active === document.body || sheet.contains(active)) {
+        const target = _returnEl?.isConnected
+          ? _returnEl
+          : /** @type {HTMLElement | null} */ (document.querySelector("#audio-bar .audio-open-btn"));
+        target?.focus();
       }
       _returnEl = null;
     },
@@ -245,6 +255,14 @@ function _ensureOverlay() {
     },
   });
   document.getElementById("audio-sheet-close")?.addEventListener("click", closePlayerSheet);
+  // Escape closes the sheet only while focus is inside it, and the document's Escape handlers do not also run (the
+  // APG's non-modal dialog). With focus outside, Escape is the page's (app.js, bookmark.js, citations.js).
+  sheet.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !_overlay?.isOpen) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closePlayerSheet();
+  });
   const handle = document.getElementById("audio-sheet-handle");
   const resize = document.getElementById("audio-sheet-resize");
   if (handle) attachSheetDrag(handle, sheet, { onClose: closePlayerSheet });
@@ -252,12 +270,12 @@ function _ensureOverlay() {
   return _overlay;
 }
 
-/** @param {HTMLElement} [returnFocusEl]  the control focus goes back to on close (the bar's open button) */
+/** @param {HTMLElement} [returnFocusEl]  the bar's open button: focus goes back to it on close when it was in the sheet */
 function openPlayerSheet(returnFocusEl) {
   const overlay = _ensureOverlay();
   if (overlay.isOpen) return;
   _returnEl = returnFocusEl ?? null;
-  overlay.open(returnFocusEl);
+  overlay.open();
   _listen();
   drawPlayerSheet();
 }

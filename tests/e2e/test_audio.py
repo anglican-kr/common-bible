@@ -22,6 +22,8 @@ and the large-screen bar while iOS has moved the visible page (known-issues §88
 and the simple bar and the player sheet (ADR-073 §5, 설계 continuous-audio §4):
   - the bar shows the chapter's name and the time, and its open button reads the elapsed time
   - the bar opens the player sheet; 닫기 and Escape close it and focus goes back to the bar
+  - Escape with focus outside the sheet is the page's (it ends a verse selection and leaves the sheet open)
+  - a window opened over the sheet closes it without moving focus, so focus returns to that window's button
   - on a large screen the sheet is the right side panel
 
 and the portrait phone bar with large text (known-issues §82, 2026-12-02):
@@ -597,8 +599,44 @@ def test_바를_누르면_플레이어_시트가_열리고_닫기로_닫힌다(b
     assert page.evaluate("() => document.activeElement.matches('#audio-bar .audio-open-btn')"), \
         page.evaluate("() => document.activeElement.outerHTML.slice(0, 80)")
     open_player_sheet(page)
+    # Escape closes the sheet only while focus is inside it: wait for the open's focus on 닫기.
+    page.wait_for_function("() => document.activeElement?.id === 'audio-sheet-close'")
     page.keyboard.press("Escape")
     page.wait_for_selector("#audio-sheet", state="hidden")
+    assert page.evaluate("() => document.activeElement.matches('#audio-bar .audio-open-btn')")
+    ctx.close()
+
+
+def test_시트_밖에_포커스가_있으면_Escape는_시트를_닫지_않는다(browser):
+    """시트는 뒤를 막지 않아 연 채로 절을 고를 수 있다. 포커스가 시트 밖에 있으면 Escape는 그 층(절 선택)만 끝내고 시트는 열어 둔다.
+    한 번의 Escape가 두 층을 닫지 않는다(app.js의 Escape 처리)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    open_player_sheet(page)
+    page.wait_for_function("() => document.activeElement?.id === 'audio-sheet-close'")
+    page.evaluate("() => enterVerseSelectMode('gen', 1)")
+    page.wait_for_selector("#verse-select-bar:not([hidden])")
+    page.click("#v3")
+    assert page.evaluate("() => !document.getElementById('audio-sheet').contains(document.activeElement)")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#verse-select-bar", state="hidden")
+    page.wait_for_timeout(400)   # a close would have finished its slide by now
+    assert _is_visible(page, "#audio-sheet"), "the Escape that ends the verse selection must not also close the sheet"
+    ctx.close()
+
+
+def test_시트를_연_채_다른_창을_열면_포커스는_그_창을_연_단추로_돌아간다(browser):
+    """시트를 연 채 북마크 창을 열면 그 창이 시트를 먼저 닫는다. 포커스가 시트 밖(북마크 단추)에 있었으므로 시트는 포커스를 옮기지
+    않고, 북마크 창을 닫으면 포커스는 북마크 단추로 돌아간다(WCAG 2.4.3)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    open_player_sheet(page)
+    page.wait_for_function("() => document.activeElement?.id === 'audio-sheet-close'")
+    page.locator(".title-bookmark-btn").click()
+    page.wait_for_selector("#bookmark-drawer:not([hidden])")
+    page.wait_for_selector("#audio-sheet", state="hidden")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#bookmark-drawer", state="hidden")
+    assert page.evaluate("() => document.activeElement.matches('.title-bookmark-btn')"), \
+        page.evaluate("() => document.activeElement.outerHTML.slice(0, 80)")
     ctx.close()
 
 
