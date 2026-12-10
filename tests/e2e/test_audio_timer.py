@@ -20,7 +20,8 @@ test makes it playing by overriding `paused` and sending `play`, as stage 1's te
     again turns the timer off without a word
   - the continuous advance keeps the timer on, and the next chapter's `play` sets the fade from what is left
   - choosing again makes no second path (a browser throws on a second source for the element)
-  - leaving the chapter screen turns the timer off and puts the gain back to 1; so does the last chapter's end
+  - leaving the chapter screen turns the timer off and keeps the gain until the next play puts it back to 1; the last
+    chapter's end turns it off too
   - the play log carries the path's state on every line and a refused resume()
   - paused and played again during the fade: the path is resumed and the fade goes on from what is left
   - with no AudioContext the player still stops when the time comes

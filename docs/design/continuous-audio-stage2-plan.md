@@ -30,7 +30,7 @@
 1. 시트를 열어 둔 채 장이 끝나면, 화면은 다음 장으로 옮기고 시트는 열린 채 새 장의 이름과 시간을 보여야 한다(작업 3의 `test_시트를_연_채_장이_끝나면_시트는_열린_채_다음_장을_보인다`).
 2. 시트를 열어 둔 채 다음 장의 mp3를 받지 못하면, 시트는 닫히고 바 자리에 안내가 나와야 한다. 시트에 남은 컨트롤은 비운 플레이어를 가리킨다(작업 3의 `test_시트를_연_채_mp3를_받지_못하면_시트를_닫고_안내를_보인다`).
 3. 일시정지한 채 타이머 시간이 되면 재생하지 않고 타이머만 꺼야 한다(작업 6의 `test_일시정지한_채_시간이_되면_타이머만_끈다`).
-4. 타이머를 켠 채 장 화면을 떠나면 타이머가 꺼지고 소리 크기가 1로 돌아와야 한다. 다시 와서 재생하면 소리가 작게 시작하지 않는다(작업 6의 `test_장_화면을_떠나면_타이머가_꺼진다`).
+4. 타이머를 켠 채 장 화면을 떠나면 타이머가 꺼져야 한다. 멈추기 직전에 큰 소리가 나지 않게 소리 크기는 그대로 두고, 다시 와서 재생하면 1로 돌아와 소리가 작게 시작하지 않는다(작업 6의 `test_장_화면을_떠나면_타이머가_꺼진다`).
 5. 소리를 줄이는 30초 사이에 일시정지했다가 다시 재생하면, 남은 시간에 맞는 크기에서 이어 줄여야 한다. 처음부터 1로 돌아가거나 0에 멈추지 않는다(작업 5의 `fadePlan`, 작업 6의 `test_줄이는_사이_멈췄다_재생하면_남은_만큼_이어_줄인다`).
 
 ---
@@ -176,7 +176,7 @@ test("fadePlan: 마지막 30초 동안 1에서 0으로 줄인다", () => {
 **인터페이스:**
 - `audio-timer.js`의 실행 부분(재생 모듈만 부른다):
   - `startTimer(audio: HTMLAudioElement, minutes: number): void` 끝 시각을 `Date.now() + minutes * 60000`으로 정한다(일시정지한 동안에도 센다). 소리 경로가 없으면 이때 만든다. `new AudioContext()`, `createMediaElementSource(audio)`, `createGain()`, 연결하고 `navigator.audioSession`이 있으면 `type = "playback"`. 만들다 예외가 나면 경로 없이 둔다. 재생 중이면 일정을 맞추고(`scheduleFade`), 끝 시각에 `checkTimer`를 부르는 `setTimeout`을 둔다.
-  - `stopTimer(): void` 시간을 지우고, 경로가 있으면 일정을 지우고 소리 크기를 1로 둔다(`cancelScheduledValues`, `setValueAtTime(1, now)`).
+  - `stopTimer(restoreVolume = true): void` 시간을 지운다. 사용자가 끄기를 고르면 경로의 일정을 지우고 소리 크기를 1로 둔다(`cancelScheduledValues`, `setValueAtTime(1, now)`). 타이머가 시간이 되어 멈출 때와 장 화면을 떠날 때는 소리 크기를 그대로 두고(`restoreVolume`이 `false`), 다음 재생의 `wakeSound`가 1로 되돌린다. 새 길이를 고르면 `startTimer`가 일정을 다시 정한다.
   - `timerEndsAt(): number | null`
   - `wakeSound(): Promise<void> | null` 경로가 있으면 멈춰 있는 경로를 다시 시작하고(`resume()`), 타이머가 꺼져 있으면 소리 크기를 1로, 켜져 있으면 남은 시간으로 일정을 다시 맞춘다. `resume()`의 결과를 돌려주어, 거절되면 재생 모듈이 재생 기록에 적는다.
   - `resumePath(): Promise<void> | null`은 경로만 다시 시작한다(타이머를 고르는 누름). `pathState()`는 경로의 상태(`running`, `suspended`, 아이폰의 `interrupted`)나 경로가 없으면 `null`을 돌려주고, 재생 기록이 줄마다 붙인다.
