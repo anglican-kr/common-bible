@@ -1,6 +1,7 @@
 ---
 date: 2026-12-10
 branch: fix/audio-timer-dev-minute
+pr: 893
 title: "chore: dev 전용 타이머 1분"
 ---
 
