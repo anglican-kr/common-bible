@@ -19,9 +19,9 @@
 // of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
-import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked, sleepTimerEndsAt, pausedByTimer } from "./audio-engine.js";
+import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked, sleepTimerLeftSec, pausedByTimer } from "./audio-engine.js";
 import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, formatTime, openLabel } from "./audio-sheet.js";
-import { remainingSec, timerMinutes } from "./audio-timer.js";
+import { timerMinutes } from "./audio-timer.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
@@ -217,10 +217,13 @@ function _unbindBar() {
   _paintBarTimer = null;
 }
 
-/** @returns {string | null} the timer's minutes left as the bar shows them (「28분」), or null while it is off */
+/**
+ * @returns {string | null} the timer's minutes left as the bar shows them (「28분」), or null while it is off. Once its
+ * time is up they count to the end of the chapter playing (audio-engine.js `sleepTimerLeftSec`).
+ */
 function timerLeft() {
-  const endsAt = sleepTimerEndsAt();
-  return endsAt === null ? null : timerMinutes(remainingSec(endsAt, Date.now()));
+  const sec = sleepTimerLeftSec();
+  return sec === null ? null : timerMinutes(sec);
 }
 
 function _paintTimers() {
@@ -229,14 +232,19 @@ function _paintTimers() {
 }
 
 // The engine reports every change of the timer (audio-engine.js `_timerChanged`): the bar and the sheet follow it, and
-// a ticker redraws them every second while it is on. A choice in the sheet is announced there; leaving the chapter
-// screen turns the timer off without a word; the stop when the time comes is announced here (설계 continuous-audio §4).
+// a ticker redraws them every second while it is on (after the time is up, the time left follows the playhead and the
+// speed). A choice in the sheet is announced there; leaving the chapter screen turns the timer off without a word; the
+// stop at the end of the chapter heard when the time came is announced here (설계 continuous-audio §4). When the screen
+// follows the player to the next chapter, the router has just announced that chapter's title: the stop is said after it
+// in the same announcement, which would otherwise replace it (ADR-073 §4).
 window.addEventListener("audio-timer", (e) => {
-  const { endsAt, reason } = /** @type {CustomEvent<{ endsAt: number | null, reason: string }>} */ (e).detail;
+  const { endsAt, reason, title } =
+    /** @type {CustomEvent<{ endsAt: number | null, reason: string, title: string | null }>} */ (e).detail;
   if (endsAt !== null && _timerTicker === null) _timerTicker = setInterval(_paintTimers, 1000);
   if (endsAt === null && _timerTicker !== null) { clearInterval(_timerTicker); _timerTicker = null; }
   _paintTimers();
-  if (reason === "stopped") announce("타이머가 끝나 재생을 멈췄습니다.");
+  const stopped = "타이머가 끝나 재생을 멈췄습니다.";
+  if (reason === "stopped") announce(title ? `${title}. ${stopped}` : stopped);
 });
 
 /** @param {string} [why]  for the play log (audio-engine.js `detach`); leaving the chapter screen unless told otherwise */
@@ -324,9 +332,9 @@ function showAudioPlayer(bookId, chapter) {
   }, { signal });
 
   // Runs after the engine's own `ended` listener, which was added when the player was made: by now it has either started
-  // the next chapter or left the player stopped.
+  // the next chapter or left the player stopped, by the timer or not.
   audio.addEventListener("ended", () => {
-    if (!advancing()) announce("일시정지");
+    if (!advancing() && !pausedByTimer()) announce("일시정지");
   }, { signal });
 
   // The chapter's name is read from the player, not from the chapter this bar was drawn for: when the next chapter's
@@ -361,7 +369,16 @@ function showAudioPlayer(bookId, chapter) {
   }
   openBtn.addEventListener("focus", paintLabel);
   openBtn.addEventListener("blur", paintLabel);
-  audio.addEventListener("loadstart", () => { paintName(); paintTime(); }, { signal });
+  audio.addEventListener("loadstart", () => {
+    paintName();
+    paintTime();
+    // The timer's stop puts the next chapter in paused (ADR-073 §4), and the new mp3 drops the `pause` event of the
+    // pause() just before it: show the play button here.
+    if (audio.paused) {
+      playIcon.className = "audio-icon-play";
+      playBtn.setAttribute("aria-label", "재생");
+    }
+  }, { signal });
   audio.addEventListener("loadedmetadata", paintTime, { signal });
   audio.addEventListener("timeupdate", paintTime, { signal });
   paintName();
