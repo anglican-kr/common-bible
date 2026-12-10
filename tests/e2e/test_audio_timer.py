@@ -110,7 +110,7 @@ def test_타이머를_고르면_바와_시트에_남은_시간을_보인다(brow
     expect(page.locator(CELL)).to_have_attribute("aria-label", "타이머, 꺼짐")
     expect(page.locator(BADGE)).to_be_hidden()
     page.locator(CELL).click()
-    expect(page.locator(".audio-timer-picker-desc")).to_have_text("시간이 되면 듣던 장을 끝까지 듣고 멈춥니다")
+    expect(page.locator(".audio-timer-picker-desc")).to_have_text("시간이 되면 듣던 장을 끝까지 듣고 멈춥니다.")
     page.locator("#audio-sheet .audio-timer-choice[data-minutes='30']").click()
     expect(page.locator(".audio-timer-picker")).to_be_hidden()
     assert page.evaluate("() => document.activeElement.matches('.audio-sheet-timer')"), "focus goes back to the cell"

@@ -155,7 +155,7 @@ function _buildBody(body) {
     className: "audio-timer-picker", id: "audio-timer-picker", role: "group",
     "aria-labelledby": "audio-timer-picker-title", hidden: "",
   }, el("h3", { className: "audio-timer-picker-title", id: "audio-timer-picker-title" }, "타이머"),
-  el("p", { className: "audio-timer-picker-desc" }, "시간이 되면 듣던 장을 끝까지 듣고 멈춥니다"),
+  el("p", { className: "audio-timer-picker-desc" }, "시간이 되면 듣던 장을 끝까지 듣고 멈춥니다."),
   el("div", { className: "audio-timer-choices" }, ...choices));
   const controls = el("div", { className: "audio-sheet-controls" }, speed, timer);
 
