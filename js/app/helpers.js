@@ -939,8 +939,9 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
-   * Whether `hostname` is a dev host: version links open the build's pre-release, and the settings screen offers the
-   * screen diagnostic (known-issues §93).
+   * Whether `hostname` is a dev host: version links open the build's pre-release, the settings screen offers the
+   * screen diagnostic (known-issues §93), and the temporary audio aids are on: the play log (audio-engine.js `_logOn`)
+   * and the timer's 1분 choice (audio-sheet.js, `timerChoices`).
    * @param {string} hostname
    */
   function isDevHost(hostname) {
