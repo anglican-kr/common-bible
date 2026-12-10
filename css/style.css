@@ -5334,10 +5334,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
   font-weight: 600;
 }
 
-/* ── Cite sheet (bottom sheet) ──────────────────────────────────────────── */
-/* The sheet's chrome is sans-serif; its body (article.cite-sheet-article) keeps the reading view's serif font
-   (ADR-022 §6). */
-#cite-sheet {
+/* ── Cite sheet and player sheet (bottom sheet) ─────────────────────────────── */
+/* The cite sheet's chrome is sans-serif; its body (article.cite-sheet-article) keeps the reading view's serif font
+   (ADR-022 §6). The player sheet (ADR-073 §5) shares its frame, its slide and its large-layout panel. */
+#cite-sheet,
+#audio-sheet {
   position: fixed;
   /* Flush to the bottom edge so rounded display corners mask the sheet's bottom corners (iOS sheet pattern);
      padding-bottom keeps content above the home indicator. */
@@ -5352,29 +5353,42 @@ body.cites-shown .note-anchor--variant:focus-visible {
   box-shadow: var(--shadow-sheet);
   display: flex;
   flex-direction: column;
-  height: 65vh;
-  max-height: 85vh;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-#cite-sheet[hidden] {
+#cite-sheet {
+  height: 65vh;
+  max-height: 85vh;
+}
+
+/* As tall as its content, up to where a drag can pull it. */
+#audio-sheet {
+  max-height: 90vh;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+}
+
+#cite-sheet[hidden],
+#audio-sheet[hidden] {
   display: none;
 }
 
 /* Slide in and out (ADR-032) with the bookmark drawer's keyframes (bm-drawer-*). The overlay controller's
-   closeTransition adds `.cite-sheet-closing` until the exit animation ends. */
-#cite-sheet:not([hidden]):not(.cite-sheet-closing) {
+   closeTransition adds `.cite-sheet-closing` (`.audio-sheet-closing`) until the exit animation ends. */
+#cite-sheet:not([hidden]):not(.cite-sheet-closing),
+#audio-sheet:not([hidden]):not(.audio-sheet-closing) {
   animation: bm-drawer-in-up var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
 }
 
-#cite-sheet.cite-sheet-closing {
+#cite-sheet.cite-sheet-closing,
+#audio-sheet.audio-sheet-closing {
   animation: bm-drawer-out-down var(--duration-base) ease-in both;
   pointer-events: none;
 }
 
 /* Desktop: right-side panel like the bookmark drawer. */
 @media (min-width: 700px) and (min-height: 600px) {
-  #cite-sheet {
+  #cite-sheet,
+  #audio-sheet {
     top: 2.5vh;
     right: 0;
     bottom: auto;
@@ -5389,13 +5403,16 @@ body.cites-shown .note-anchor--variant:focus-visible {
     padding-bottom: 0;
   }
 
-  #cite-sheet:not([hidden]):not(.cite-sheet-closing) { animation-name: bm-drawer-in-right; }
-  #cite-sheet.cite-sheet-closing { animation-name: bm-drawer-out-right; }
+  #cite-sheet:not([hidden]):not(.cite-sheet-closing),
+  #audio-sheet:not([hidden]):not(.audio-sheet-closing) { animation-name: bm-drawer-in-right; }
+  #cite-sheet.cite-sheet-closing,
+  #audio-sheet.audio-sheet-closing { animation-name: bm-drawer-out-right; }
 }
 
 /* Padding makes a touch target around the 4px bar; touch-action: none keeps a drag-resize from scrolling the
    page. */
-#cite-sheet-handle {
+#cite-sheet-handle,
+#audio-sheet-handle {
   display: flex;
   justify-content: center;
   align-items: center;
@@ -5406,25 +5423,29 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 /* Desktop resizes the width instead (#cite-sheet-resize). */
 @media (min-width: 700px) and (min-height: 600px) {
-  #cite-sheet-handle {
+  #cite-sheet-handle,
+  #audio-sheet-handle {
     display: none;
   }
 }
 
 /* Left-edge resize handle (desktop only). Its look is shared with #bookmark-drawer-resize further down. */
-#cite-sheet-resize {
+#cite-sheet-resize,
+#audio-sheet-resize {
   display: none;
 }
 
 @media (min-width: 700px) and (min-height: 600px) {
   @media (pointer: fine) {
-    #cite-sheet-resize:hover::after {
+    #cite-sheet-resize:hover::after,
+    #audio-sheet-resize:hover::after {
       background: var(--accent);
     }
   }
 }
 
-#cite-sheet-handle span {
+#cite-sheet-handle span,
+#audio-sheet-handle span {
   width: 36px;
   height: 4px;
   border-radius: 2px;
@@ -5432,7 +5453,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   pointer-events: none;
 }
 
-#cite-sheet-header {
+#cite-sheet-header,
+#audio-sheet-header {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -5441,7 +5463,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 }
 
-#cite-sheet-title {
+#cite-sheet-title,
+#audio-sheet-title {
   margin: 0;
   font-size: var(--font-base);
   font-weight: 600;
@@ -5454,7 +5477,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 /* As tall as #cite-sheet-back, so the header height stays put while the back button toggles. */
-#cite-sheet-close { min-height: var(--icon-btn-touch); }
+#cite-sheet-close,
+#audio-sheet-close { min-height: var(--icon-btn-touch); }
 
 /* Sheet back button mirrors `.title-back-btn` in the main app header. */
 #cite-sheet-back {
@@ -6054,7 +6078,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
   body #audio-bar:not([hidden])::before { display: none; }
   /* 요소 간격을 오른쪽 가장자리 여백(12px)과 맞춘다. */
   body #audio-bar:not([hidden]) .audio-player { gap: var(--space-3); }
-  body #audio-bar:not([hidden]) .audio-progress-wrap { gap: var(--space-3); }
   /* 오디오 표시 중엔 오디오 바 높이만큼 하단 여유를 더 준다(절 선택 모드 제외). 컨트롤이 있는 바는 62px(재생 단추와 위아래
      --space-2와 테두리)라 이어 읽기 알약의 줄처럼 --dock-control + --space-2를 두고, 안내 글만 있는 바는 글자 크기를 따라
      커지므로 3.5rem과 비교해 큰 쪽을 둔다. 3.5rem만 두던 때는 글자 크기 16px에서 본문 끝이 바에 6px 가렸다(2026-12-07). */
@@ -6078,20 +6101,23 @@ body.cites-shown .note-anchor--variant:focus-visible {
     align-items: center;
     z-index: var(--nav-z);
   }
-  /* 세로 모드 미니는 재생 버튼과 진행바만 둔다. 가로는 폭에 따라 아래 규칙에서 숨긴다. */
+  /* 세로 모드 미니는 재생 단추, 장 이름, 진행선과 켜져 있을 때 타이머만 둔다(설계 continuous-audio §4). 가로는 폭에 따라 아래
+     규칙에서 숨긴다. */
   @media (orientation: portrait) {
     body.tabbar-collapsed #audio-bar:not([hidden]) .audio-time,
-    body.tabbar-collapsed #audio-bar:not([hidden]) .audio-speed-btn { display: none; }
-    /* A range input's default width (129px in Chromium) is its min-content size, so without these the progress
-       pushes the speed button past the bar and the screen with large text, and the mini past its pill. */
-    #audio-bar:not([hidden]) .audio-progress-wrap,
-    #audio-bar:not([hidden]) .audio-progress { min-width: 0; }
-    /* When the floating bar is narrower than every control needs, 80px (play 44 + three 12px gaps) + 12.5rem
-       (progress at least 5, the longest time about 4.5, speed 3), drop the time readout and keep play, progress
-       and speed (ADR-030 §5). rem in a container query is the root's font size. */
+    body.tabbar-collapsed #audio-bar:not([hidden]) .audio-open-icon { display: none; }
+    /* When the chapter's name beside the time would be narrower than 6rem, drop the time readout (ADR-030 §5, 설계
+       continuous-audio §4): 72px (play 44, the 12px gap, the 8px gaps before the time and the chevron) + 6rem name +
+       4.6rem for the longest time (「23:45 / 25:10」 measures 4.2-4.5rem) + 1.1rem chevron. A timer badge shown adds 3rem
+       and its 8px gap (the moon and the widest 「120분」 measure 2.8-2.9rem at 16-24px text). The timer badge itself stays,
+       in the floating bar as in the mini, where the name gives way to it. rem in a container query is the root's font
+       size. */
     body #audio-bar:not([hidden]) { container: audio-bar / inline-size; }
-    @container audio-bar (max-width: calc(80px + 12.5rem)) {
+    @container audio-bar (max-width: calc(72px + 11.7rem)) {
       #audio-bar .audio-time { display: none; }
+    }
+    @container audio-bar (max-width: calc(80px + 14.7rem)) {
+      #audio-bar:has(.audio-timer-badge:not([hidden])) .audio-time { display: none; }
     }
   }
   body.tabbar-collapsed #audio-bar:not([hidden]) .audio-player { width: 100%; gap: var(--space-2); }
@@ -6124,10 +6150,21 @@ body.cites-shown .note-anchor--variant:focus-visible {
     body.tabbar-collapsed #audio-bar:not([hidden]) {
       left: calc(var(--dock-left) + var(--tab-bar-w, calc(var(--dock-control) * 4)) + var(--space-2));
     }
-    /* 진행바 최소 길이: 드래그할 수 있는 길이를 보장한다. */
-    /* width: otherwise a range input's default width (129px in Chromium) is its min-content size and holds
-       the progress wrap above 6rem. Flex still sets the actual width. */
-    #audio-bar:not([hidden]) .audio-progress { min-width: 6rem; width: 6rem; }
+    /* The landscape bar shows everything. When it is narrower than that needs, it drops the time readout and then the
+       timer badge, keeping the chapter's name at least 6rem (설계 continuous-audio §4): 72px (play 44, a gap of at most
+       12, the 8px gaps inside the button) + 6rem name + 4.6rem time + 1.1rem chevron; a timer badge shown adds 3rem and
+       its 8px gap (the moon and the widest 「120분」 measure 2.8-2.9rem at 16-24px text). rem in a container query is the
+       root's font size. */
+    body #audio-bar:not([hidden]) { container: audio-dock / inline-size; }
+    @container audio-dock (max-width: calc(72px + 11.7rem)) {
+      #audio-bar .audio-time { display: none; }
+    }
+    @container audio-dock (max-width: calc(80px + 14.7rem)) {
+      #audio-bar:has(.audio-timer-badge:not([hidden])) .audio-time { display: none; }
+    }
+    @container audio-dock (max-width: calc(72px + 10.1rem)) {
+      #audio-bar .audio-timer-badge { display: none; }
+    }
   }
 
   /* (3) 넓은 가로(641px 이상)에서는 축소하지 않았을 때도 오디오를 늘 dock 행에 둔다. */
@@ -6148,26 +6185,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
       width: 100%;
       gap: var(--space-2);
     }
-    /* 늘 dock 행이라 #app 하단 여유는 탭 바 몫만 둔다. */
+    /* 늘 dock 행이라 #app 하단 여유는 탭 바 몫만 둔다. 바의 폭은 탭 바, 검색 원형, 좌우 안전 영역이 남긴 만큼이다. */
     body:not(.verse-select-active) #app:has(~ #audio-bar:not([hidden])) {
       padding-bottom: var(--tabbar-reserve);
     }
-    /* The bar gets what the tab bar, the search circle and the side safe areas leave. When that is less than
-       every control needs, 72px (play 44 + gaps 8, 12, 8) + 13.5rem (progress 6, speed 3, time 4.5), drop the
-       time readout and keep every control (ADR-030 §5). rem in a container query is the root's font size. */
-    body #audio-bar:not([hidden]) { container: audio-dock / inline-size; }
-    @container audio-dock (max-width: calc(72px + 13.5rem)) {
-      #audio-bar .audio-time { display: none; }
-    }
-  }
-
-  /* (4) 좁은 가로(iPhone SE 가로 568px 등): 폭이 모자라면 속도, 시간 순으로 감춘다.
-     임계값은 진행바 최소 6rem과 컨트롤 폭으로 정했다. */
-  @media (orientation: landscape) and (max-width: 640px) {
-    body.tabbar-collapsed #audio-bar:not([hidden]) .audio-speed-btn { display: none; }
-  }
-  @media (orientation: landscape) and (max-width: 580px) {
-    body.tabbar-collapsed #audio-bar:not([hidden]) .audio-time { display: none; }
   }
 
   /* 선택 모드는 전용 하단 바가 탭 dock 자리를 차지한다. 북마크 선택 바는 탭 바와 높이가 같아
@@ -6292,36 +6313,129 @@ body.cites-shown .note-anchor--variant:focus-visible {
   to { transform: rotate(360deg); }
 }
 
-.audio-progress-wrap {
+/* The rest of the bar opens the player sheet (설계 continuous-audio §4): the chapter's name and the time, the progress
+   line under them, then the timer badge and the up chevron. */
+.audio-open-btn {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: var(--touch-target);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.audio-progress {
-  --fill: 0%;
+.audio-open-main {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.audio-open-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.audio-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audio-time {
+  flex-shrink: 0;
+  font-size: var(--font-2xs);
+  color: var(--text-secondary);
+  min-width: 5.5em;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+/* Shows only the position; moving it is the sheet's. */
+.audio-line {
+  --fill: 0%;
+  display: block;
+  height: 3px;
+  border-radius: 1.5px;
+  background: linear-gradient(to right, var(--accent) var(--fill), var(--border) var(--fill));
+}
+
+/* While a timer is on: the moon and the minutes left (「28분」) before the chevron (설계 continuous-audio §4). */
+.audio-timer-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0_5);
+  color: var(--accent);
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-timer-badge-icon {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.audio-timer-badge[hidden] {
+  display: none;
+}
+
+.audio-open-icon {
+  flex-shrink: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--text-tertiary);
+}
+
+/* ── Player sheet body (ADR-073 §5) ── */
+#audio-sheet-body {
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-4) var(--space-5);
+  color: var(--text);
+}
+
+.audio-sheet-progress {
+  --fill: 0%;
+  display: block;
+  width: 100%;
+  margin: var(--space-2) 0;
   -webkit-appearance: none;
   appearance: none;
-  height: 3px;
+  height: 4px;
   background: linear-gradient(to right, var(--accent) var(--fill), var(--border) var(--fill));
-  border-radius: 1.5px;
+  border-radius: 2px;
   outline: none;
   cursor: pointer;
-  transition: height var(--duration-fast) ease;
 }
 
-@media (hover: hover) {
-  .audio-progress:hover {
-    height: 5px;
-  }
+/* The ring clears the 18px thumb around the 4px track (WCAG 2.4.7), like the keep-awake slider's. */
+.audio-sheet-progress:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 10px;
+  border-radius: var(--radius-pill);
 }
 
-.audio-progress::-webkit-slider-thumb {
+.audio-sheet-progress::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
@@ -6330,14 +6444,14 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 @media (hover: hover) {
-  .audio-progress:hover::-webkit-slider-thumb {
+  .audio-sheet-progress:hover::-webkit-slider-thumb {
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 25%, transparent);
   }
 }
 
-.audio-progress::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+.audio-sheet-progress::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--accent);
   border: none;
@@ -6345,40 +6459,210 @@ body.cites-shown .note-anchor--variant:focus-visible {
   cursor: pointer;
 }
 
-.audio-progress::-moz-range-track {
-  height: 3px;
+.audio-sheet-progress::-moz-range-track {
+  height: 4px;
   background: transparent;
   border: none;
 }
 
-.audio-time {
+.audio-sheet-times {
+  display: flex;
+  justify-content: space-between;
   font-size: var(--font-2xs);
   color: var(--text-secondary);
-  min-width: 5.5em;
-  text-align: right;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
 
-.audio-speed-btn {
-  flex-shrink: 0;
-  width: 3rem;
-  text-align: center;
-  padding: var(--space-0_5) 0;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
+/* The middle row: previous chapter, the big play button (about 68px, --theme fill), next chapter. */
+.audio-sheet-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  margin-top: var(--space-3);
+}
+
+.audio-sheet-prev,
+.audio-sheet-next {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
   background: transparent;
-  color: var(--accent);
-  font-size: var(--font-2xs);
-  font-variant-numeric: tabular-nums;
+  color: var(--text);
   cursor: pointer;
-  transition: color var(--duration-fast) ease, border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.audio-sheet-step-icon {
+  width: 1.75rem;
+  height: 1.75rem;
 }
 
 @media (hover: hover) {
-  .audio-speed-btn:hover {
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  .audio-sheet-prev:hover,
+  .audio-sheet-next:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
   }
+}
+
+.audio-sheet-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 68px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--theme);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  transition: transform var(--duration-instant) ease;
+}
+
+/* The bar's CSS icons, half again as large. */
+.audio-sheet-play .audio-icon-play { border-width: 0.6rem 0 0.6rem 1.05rem; margin-left: var(--space-1); }
+.audio-sheet-play .audio-icon-pause { gap: 0.27rem; }
+.audio-sheet-play .audio-icon-pause::before,
+.audio-sheet-play .audio-icon-pause::after { width: 0.33rem; height: 1.05rem; }
+.audio-sheet-play .audio-icon-loading { width: 1.3rem; height: 1.3rem; }
+
+.audio-sheet-play:active {
+  transform: scale(0.96);
+}
+
+.audio-sheet-controls {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.audio-sheet-controls[hidden] {
+  display: none;
+}
+
+/* Large tiles: the current speed in large type and 「재생 속도」 under it; the moon with 「끄기」 or the time left, and
+   「타이머」 under them. */
+.audio-sheet-speed,
+.audio-sheet-timer {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-0_5);
+  min-height: var(--touch-target);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+}
+
+@media (hover: hover) {
+  .audio-sheet-speed:hover,
+  .audio-sheet-timer:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+}
+
+/* A timer that is on: outlined and lightly filled. After the hover rule, which it overrides. */
+.audio-sheet-timer.is-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.audio-sheet-speed-value {
+  font-size: var(--font-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-sheet-speed-name,
+.audio-sheet-timer-name {
+  font-size: var(--font-2xs);
+  color: var(--text-secondary);
+}
+
+.audio-sheet-timer-top {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.audio-sheet-timer-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.audio-sheet-timer-value {
+  font-size: var(--font-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The timer's choices, in the bottom row's place while open. */
+.audio-timer-picker {
+  margin-top: var(--space-4);
+}
+
+.audio-timer-picker[hidden] {
+  display: none;
+}
+
+.audio-timer-picker-title {
+  margin: 0;
+  font-size: var(--font-base);
+  font-weight: 600;
+}
+
+.audio-timer-picker-desc {
+  margin: var(--space-1) 0 var(--space-3);
+  font-size: var(--font-2xs);
+  color: var(--text-secondary);
+}
+
+.audio-timer-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.audio-timer-choice {
+  flex: 1 1 auto;
+  min-width: 4.5rem;
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+}
+
+@media (hover: hover) {
+  .audio-timer-choice:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+}
+
+.audio-timer-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
 }
 
 /* Unavailable message — sized to match .audio-player so the sticky bar
@@ -7535,6 +7819,7 @@ body.verse-select-active .cite-chip {
   @media (pointer: fine) {
     .book-filter-resize,
     #cite-sheet-resize,
+    #audio-sheet-resize,
     #bookmark-drawer-resize {
       display: flex;
       position: absolute;
@@ -7551,6 +7836,7 @@ body.verse-select-active .cite-chip {
 
     .book-filter-resize::after,
     #cite-sheet-resize::after,
+    #audio-sheet-resize::after,
     #bookmark-drawer-resize::after {
       content: '';
       width: 0.22rem;
@@ -8877,7 +9163,9 @@ body.bm-select-active .bm-reading-folder a {
     animation: none;
   }
   #cite-sheet:not([hidden]):not(.cite-sheet-closing),
-  #cite-sheet.cite-sheet-closing {
+  #cite-sheet.cite-sheet-closing,
+  #audio-sheet:not([hidden]):not(.audio-sheet-closing),
+  #audio-sheet.audio-sheet-closing {
     animation: none;
   }
   .bm-row-content {
@@ -8889,7 +9177,9 @@ body.bm-select-active .bm-reading-folder a {
    호버를 마우스 기기로 한정해 터치에서 누른 반응이 없어진 단추 가운데, 눌러도 화면이 그대로인 것은 누르는 동안 흐리게 한다. */
 .settings-action-btn:active:not(:disabled),
 .bm-toolbar-btn:active:not(:disabled),
-.audio-speed-btn:active:not(:disabled),
+.audio-sheet-speed:active,
+.audio-sheet-prev:active,
+.audio-sheet-next:active,
 #search-clear:active,
 #search-history-toggle:active,
 .token-funnel:active,

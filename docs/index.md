@@ -11,7 +11,7 @@
 | 라우팅, 뷰, 탭 바, 오버레이 | `topics/routing.md` | |
 | 서비스 워커, 캐시, 릴리스, 배포 | `topics/cache-release.md` | `scripts/release.py` 머리 주석, `tools/csp/README.md`(릴리스 전 CSP 점검), 배포 워크플로의 머리 주석(`.github/workflows/deploy-*.yml`, `rollback.yml`), `archive/design/deploy-from-merge.md`(머지로 시작하는 배포의 설계, ADR-072), `archive/design/deploy-from-merge-plan.md`(그 구현 계획. 전환 단계가 남았다) |
 | 검색 | `topics/search.md` | `design/lectionary-search.md`(전례독서 검색 설계, 구현 완료, ADR-044) |
-| 오디오 | `topics/audio.md` | `design/continuous-audio.md`(연속 재생과 잠들기 전 타이머의 설계, ADR-073), `design/continuous-audio-plan.md`(1단계 구현 계획) |
+| 오디오 | `topics/audio.md` | `design/continuous-audio.md`(연속 재생과 타이머의 설계, ADR-073), `design/continuous-audio-plan.md`(1단계 구현 계획), `design/continuous-audio-stage2-plan.md`(2단계 구현 계획) |
 | 설정, 디자인 시스템, CSS | `topics/design-system.md` | `DESIGN.md`(루트, 디자인의 권위), `design/responsive-composition.md`(화면 안 구성의 반응형 설계 초안, ADR-050) |
 | 본문 데이터, 마크업, 인용과 주석 | `topics/bible-text.md` | `common-bible-data` 저장소 README(서브모듈 `data/`) |
 | 교회력, 전례독서, 캘린더 | `topics/liturgical.md` | `design/daily-office.md`(성무일과 설계, ADR-056, ADR-057, ADR-058), `design/liturgical-engine.md`(목차), `design/liturgical-engine/01-overview.md`(§1.4 기준 지도부터), `reference/liturgical-calendar-rules.md`(기도서 원문, 알고리즘의 권위), `tests/fixtures/liturgical/README.md`(실제 연도 기대값) |

@@ -176,6 +176,7 @@ function makeEnv() {
     createOverlay: ctx.appOverlay.createOverlay,
     closeAllOverlays: ctx.appOverlay.closeAllOverlays,
     whenNoOverlayOpen: ctx.appOverlay.whenNoOverlayOpen,
+    anyOverlayShown: ctx.appOverlay.anyOverlayShown,
     anyOverlayOpen: ctx.appOverlay.anyOverlayOpen,
     attachSheetDrag: ctx.appOverlay.attachSheetDrag,
     attachSheetResize: ctx.appOverlay.attachSheetResize,
@@ -513,6 +514,38 @@ test("closeAllOverlays: closes every open overlay (full unwind) + force-hides pa
   assert.equal(b.hidden, true);
 });
 
+test("followsAudio: anyOverlayShown은 기본으로 세고, exceptFollowsAudio면 빼고 센다", () => {
+  const env = makeEnv();
+  const sheet = new env.StubEl();
+  const other = new env.StubEl();
+  const ovSheet = env.createOverlay({ panel: sheet, followsAudio: true });
+  const ovOther = env.createOverlay({ panel: other });
+  ovSheet.open();
+  assert.equal(env.anyOverlayShown(), true);
+  assert.equal(env.anyOverlayShown({ exceptFollowsAudio: true }), false);
+  ovOther.open();
+  assert.equal(env.anyOverlayShown(), true);
+  assert.equal(env.anyOverlayShown({ exceptFollowsAudio: true }), true);
+});
+
+test("closeAllOverlays: keepFollowsAudio는 followsAudio 시트만 남기고 나머지를 닫는다", () => {
+  const env = makeEnv();
+  const sheet = new env.StubEl();
+  const other = new env.StubEl();
+  const ovSheet = env.createOverlay({ panel: sheet, followsAudio: true });
+  const ovOther = env.createOverlay({ panel: other });
+  ovSheet.open();
+  ovOther.open();
+  env.closeAllOverlays({ keepFollowsAudio: true });
+  assert.equal(ovSheet.isOpen, true);
+  assert.equal(sheet.hidden, false);
+  assert.equal(ovOther.isOpen, false);
+  assert.equal(other.hidden, true);
+  env.closeAllOverlays();
+  assert.equal(ovSheet.isOpen, false);
+  assert.equal(sheet.hidden, true);
+});
+
 // The bug Bugbot caught (PR #227): force-hide must key off panel VISIBILITY, not
 // isOpen. closeTransition overlays (cite sheet / drawer) set isOpen=false on
 // close() but keep the panel visible until the exit animation finalizes — so a
@@ -673,11 +706,15 @@ test("closeAllOverlays: skips detached panels (per-open-rebuilt overlays) withou
  * Drive one drag gesture: pointerdown at startClientY (sheet at restH), move to
  * endClientY, release. Returns the sheet so the caller can assert height/close.
  */
-function dragGesture(env, { restH = 500, startClientY, endClientY, onClose, maxRatio }) {
+function dragGesture(env, { restH = 500, startClientY, endClientY, onClose, maxRatio, fitContent }) {
   const handle = new env.StubEl();
   const sheet = new env.StubEl();
   sheet._baseH = restH;
-  env.attachSheetDrag(handle, sheet, maxRatio === undefined ? { onClose } : { onClose, maxRatio });
+  /** @type {{ onClose: () => void, maxRatio?: number, fitContent?: boolean }} */
+  const opts = { onClose };
+  if (maxRatio !== undefined) opts.maxRatio = maxRatio;
+  if (fitContent !== undefined) opts.fitContent = fitContent;
+  env.attachSheetDrag(handle, sheet, opts);
   handle._dispatch("pointerdown", { clientY: startClientY, pointerId: 1, preventDefault() {} });
   handle._dispatch("pointermove", { clientY: endClientY });
   handle._dispatch("pointerup", {});
@@ -721,6 +758,22 @@ test("attachSheetDrag: custom maxRatio caps the dragged height", () => {
   const env = makeEnv(); // vh 800, maxRatio 0.5 → cap 400
   const { sheet } = dragGesture(env, { restH: 300, startClientY: 700, endClientY: 0, onClose: () => {}, maxRatio: 0.5 });
   assert.equal(sheet.style.height, "400px");
+});
+
+test("attachSheetDrag: fitContent clears the dragged height on a release that does not close (the player sheet)", () => {
+  const env = makeEnv(); // vh 800
+  let closed = 0;
+  const onClose = () => { closed++; };
+  // A short drag down (500 → 440, stay range), into the snap range (→ 200) and up (→ 700): back to the content's height.
+  for (const endClientY of [360, 600, 100]) {
+    const { sheet } = dragGesture(env, { restH: 500, startClientY: 300, endClientY, onClose, fitContent: true });
+    assert.equal(sheet.style.height, "");
+    assert.equal(sheet.offsetHeight, 500);
+  }
+  assert.equal(closed, 0);
+  // Below 20vh it still closes.
+  dragGesture(env, { restH: 500, startClientY: 300, endClientY: 750, onClose, fitContent: true });
+  assert.equal(closed, 1);
 });
 
 test("attachSheetDrag: large layout (≥700×600) pointerdown is a no-op", () => {
