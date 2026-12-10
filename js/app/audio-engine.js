@@ -508,7 +508,7 @@ function _timerChanged(reason) {
 function setSleepTimer(minutes) {
   if (!element()) return;
   if (minutes > 0) {
-    startTimer(minutes, _checkTimer);
+    startTimer(minutes, () => _checkTimer());
     _log("타이머 켬", `${minutes}분`);
     _timerChanged("set");
   } else {
@@ -518,10 +518,15 @@ function setSleepTimer(minutes) {
   }
 }
 
-/** Has the timer's time come? While playing the timer now waits for the chapter's end; while paused it only turns off. */
-function _checkTimer() {
+/**
+ * Has the timer's time come? While playing the timer now waits for the chapter's end; while paused it only turns off.
+ * A chapter that has just ended while the engine moves on from it counts as playing (go() decided already whether the
+ * timer stops there), except in the user's press: a press on a stopped player turns a timer whose time is up off.
+ * @param {boolean} [press]  called in the user's press (toggle, the chapter buttons)
+ */
+function _checkTimer(press = false) {
   if (!_audio) return;
-  const result = checkTimer(_audio);
+  const result = checkTimer(_audio, !press && _advancing);
   if (result === "due") {
     _log("타이머 시간 지남", "장 끝에서 멈춤");
     _timerChanged("due");
@@ -802,7 +807,7 @@ function go(step, ended = false) {
   // A button (the sheet's or the lock screen's) is a press, as toggle()'s play is: a time that came while paused turns
   // the timer off first. Moving to another chapter while playing keeps a timer whose time is up: it stops at the end of
   // the chapter moved to (ADR-073 §4).
-  if (!ended && audio.paused) _checkTimer();
+  if (!ended && audio.paused) _checkTimer(true);
   // The chapter that ended was the one heard when the timer's time came: the next one is put in, paused (ADR-073 §4).
   // Decided now: a time that comes while the audio list is read came after the chapter ended.
   const stop = ended && timeIsUp();
@@ -818,6 +823,10 @@ function go(step, ended = false) {
     // on the way to that screen would sound only until the screen puts its own chapter in the player.)
     if (seq !== _advanceSeq || _spot !== from || _userRouted()) {
       _log("넘어가기 버림", seq !== _advanceSeq ? "새 요청" : _spot !== from ? "장이 바뀜" : "사용자가 다른 화면으로 감");
+      // The chapter heard when the timer's time came has ended and nothing follows it: that stop is the timer's (the
+      // browser has stopped the player already, and the bar sees pausedByTimer). Not when a newer press took over: the
+      // user's play or chapter button decides then.
+      if (stop && seq === _advanceSeq) _timerStop("넘기지 못하고 멈춤");
       settled();
       return;
     }
@@ -984,7 +993,7 @@ function toggle() {
     // the timer's setTimeout or the visibilitychange check before this press (the lock screen's play button): check now,
     // while still paused, so that the play does not wait for the chapter's end as if the time had come while playing.
     // Not on `play`: the advance to the next chapter on a locked screen plays too, and must not turn a running timer off.
-    _checkTimer();
+    _checkTimer(true);
     // play() on an ended player seeks back to the start by itself: that seek is the app's, not the lock screen's.
     if (audio.ended) _appSeekAt = Date.now();
     const playing = audio.play();

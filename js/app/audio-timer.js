@@ -172,14 +172,16 @@ function timeIsUp() {
 
 /**
  * Has the end time passed? While the player plays the timer then waits for the chapter's end ("due", once); a paused
- * player only turns it off ("off"). null while the timer is off, its time has not come, or it waits already.
+ * player only turns it off ("off"), also one whose chapter ended earlier. null while the timer is off, its time has not
+ * come, or it waits already.
  * @param {HTMLAudioElement} audio
+ * @param {boolean} advancing  the engine is moving on from the chapter that has just ended (audio-engine.js `go`): that
+ *   ended player still counts as playing, and the engine stops it at the next chapter (ADR-073 §4)
  * @returns {"due" | "off" | null}
  */
-function checkTimer(audio) {
+function checkTimer(audio, advancing) {
   if (!timeIsUp()) return null;
-  // A chapter that has just ended is the engine's to stop (its `ended`), not a pause of the listener's.
-  if (audio.paused && !audio.ended) {
+  if (audio.paused && !(audio.ended && advancing)) {
     stopTimer();
     return "off";
   }
