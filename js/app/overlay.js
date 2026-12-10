@@ -164,6 +164,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       followsAudio = false,
     } = opts;
 
+    // A swipe on the scrim never scrolls the page behind it (_containTouchScroll).
+    if (scrim) _containTouchScroll(scrim);
+
     let _open = false;
     // Read at open so one overlay can be modal in one layout and not in the other; close() undoes what open() did.
     let _modal = true;
@@ -315,6 +318,73 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     return controller;
   }
 
+  // ── A swipe on a sheet or a scrim does not scroll the page behind ───────────
+  // A swipe that nothing under the finger can scroll goes on to the page (scroll chaining), so the page behind a fixed
+  // sheet or scrim scrolls (iOS Safari, Chrome; the player sheet on an iPhone 2026-12-10). `overscroll-behavior: contain`
+  // does not stop that where the box under the finger does not overflow (iOS). So a move is cancelled unless a box
+  // between the finger and the panel can still scroll that way, or the seek bar (a range input) takes a sideways drag.
+  // A move that starts diagonally is judged the same way: let through, it would start the page's scroll. Two fingers
+  // (zoom) and the drag of a text selection's handles are left to the browser.
+
+  /**
+   * @param {EventTarget | null} target
+   * @param {HTMLElement} panel
+   * @param {number} dx  this move of the finger: > 0 right, which scrolls a box toward its left edge
+   * @param {number} dy  this move of the finger: > 0 down, which scrolls a box toward its top
+   * @returns {boolean} whether a box from target up to panel takes the move itself
+   */
+  function _takesMove(target, panel, dx, dy) {
+    const sideways = Math.abs(dx) > Math.abs(dy);
+    for (let el = target instanceof Element ? target : null; el; el = el.parentElement) {
+      // Blink and WebKit drag a range input in its own handling of the touch, which a cancelled move skips.
+      if (sideways && el instanceof HTMLInputElement && el.type === "range") return true;
+      if (sideways) {
+        if (el.scrollWidth > el.clientWidth + 1) {
+          const overflow = getComputedStyle(el).overflowX;
+          if ((overflow === "auto" || overflow === "scroll")
+              && (dx > 0 ? el.scrollLeft > 0 : el.scrollLeft + el.clientWidth < el.scrollWidth - 1)) return true;
+        }
+      } else if (el.scrollHeight > el.clientHeight + 1) {
+        const overflow = getComputedStyle(el).overflowY;
+        if ((overflow === "auto" || overflow === "scroll")
+            && (dy > 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1)) return true;
+      }
+      if (el === panel) break;
+    }
+    return false;
+  }
+
+  /** @param {HTMLElement} panel  a sheet, or a scrim */
+  function _containTouchScroll(panel) {
+    let lastX = 0;
+    let lastY = 0;
+    // Keep the point of the finger left as touches[0]: after a pinch the remaining finger may be another one, and a
+    // stale point would read as one long move in the wrong direction.
+    /** @param {TouchEvent} e */
+    const track = (e) => {
+      if (!e.touches.length) return;
+      lastX = e.touches[0].clientX;
+      lastY = e.touches[0].clientY;
+    };
+    panel.addEventListener("touchstart", track, { passive: true });
+    panel.addEventListener("touchend", track, { passive: true });
+    panel.addEventListener("touchcancel", track, { passive: true });
+    panel.addEventListener("touchmove", (e) => {
+      if (e.touches.length !== 1) { track(e); return; }
+      const { clientX, clientY } = e.touches[0];
+      const dx = clientX - lastX;
+      const dy = clientY - lastY;
+      lastX = clientX;
+      lastY = clientY;
+      // A move the browser already scrolls with can no longer be cancelled.
+      if (!e.cancelable || (dx === 0 && dy === 0)) return;
+      // The handles of a text selection in the sheet (a citation's words) are dragged by the browser.
+      const selection = getSelection();
+      if (selection && !selection.isCollapsed && selection.anchorNode && panel.contains(selection.anchorNode)) return;
+      if (!_takesMove(e.target, panel, dx, dy)) e.preventDefault();
+    }, { passive: false });
+  }
+
   // ── Bottom-sheet drag plumbing (ADR-032 §2) ─────────────────────────────────
   // Shared pointer batching for drag-resizable bottom sheets, factored out of
   // the bookmark drawer + cite sheet (which previously hand-rolled identical
@@ -350,6 +420,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   space under them).
    */
   function attachSheetDrag(handle, sheet, { onClose, maxRatio = 0.9, minHeight, fitContent = false }) {
+    _containTouchScroll(sheet);
     let startY = 0;
     let startH = 0;
     /** @param {number} clientY */
