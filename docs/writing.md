@@ -100,6 +100,7 @@
 | 스와이프-투-리빌(swipe-to-reveal. 행을 밀면 숨어 있던 버튼이 나타나는 동작) | 밀어서 버튼 보기. 「밀어서 보기」만 쓰면 무엇이 보이는지 빠져, 항목을 열어 보는 뜻으로도 읽힌다 |
 | Pull-to-refresh | 당겨서 새로고침. 코드 이름(`setupPullToRefresh`)은 그대로 둔다 |
 | save modal, tree render, 트리 렌더링, drag handle, sheet drag, 시트 드래그 | 저장 모달, 트리 그리기, 드래그 핸들, 시트 끌기 |
+| 판(아래에서 올라오는 창을 가리킬 때. 「플레이어 판」) | 시트. 작은 화면의 바텀 시트와 큰 화면의 사이드 패널을 함께 이른다(「인용 시트」, 「플레이어 시트」, `DESIGN.md` 「바텀 시트 / 사이드 패널」). 「판」은 상단 바 아래로 내려오는 판(`.drop-panel`, 「장 고르기 판」)의 이름이다(사용자 교정 2026-12-10) |
 | PKCE primitives | PKCE 기본 함수 |
 | origin, 오리진(브라우저가 저장 공간과 보안을 나누는 단위) | 출처. 문서에서 처음 나오는 곳에 「출처(origin)」로 한 번 달 수 있다. git의 `origin`과 Google 콘솔의 이름 「Authorized origin」은 그대로 둔다 |
 | quota, 쿼터 | 할당량. 코드 이름(`QuotaExceededError`)은 그대로 둔다 |

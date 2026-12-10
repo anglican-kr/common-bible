@@ -55,6 +55,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   already mid-dismiss — and the exit animation finishes over the incoming view.
    *   The small layout's drop-down calendar folds up over the new screen and puts
    *   the screen it pushed down back in place (ADR-058 §3).
+   * @property {boolean} [followsAudio]  A sheet that stays open while the audio engine moves the screen along
+   *   (`route({ followsAudio })`), and that `anyOverlayShown({ exceptFollowsAudio })` does not count (ADR-073 §3).
    */
 
   // Registry of every createOverlay instance so closeAllOverlays() can dismiss
@@ -62,7 +64,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // (ADR-034 PR5b).
   /**
    * `blocking` says whether the overlay, while open, blocks the rest of the app (its `modal` at the last open).
-   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean }, onNavigateAway: (() => void) | null, blocking: () => boolean }[]}
+   * `followsAudio` marks a sheet that stays open while the audio engine moves the screen along (ADR-073 §3).
+   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean }[]}
    */
   const _overlayRegistry = [];
 
@@ -82,12 +85,15 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // `keepNonBlocking`: the same address is being redrawn (synced settings changed what the screen shows), so an open
   // overlay that does not block the app (the small layout's drop-down calendar) stays open over the redrawn screen.
   // 다른 기기에서 받은 설정으로 다시 그릴 때 열어 둔 달력이 접혔다(코드 리뷰 2026-11-28, ADR-058 §3).
-  /** @param {{ keepNonBlocking?: boolean }} [opts] */
-  function closeAllOverlays({ keepNonBlocking = false } = {}) {
+  // `keepFollowsAudio`: the audio engine is moving the screen to the next chapter, so a `followsAudio` sheet (the player
+  // sheet) stays open over it. 재생 모듈이 소리를 따라 화면을 옮길 때 플레이어 시트가 닫히지 않게 한다(ADR-073 §3).
+  /** @param {{ keepNonBlocking?: boolean, keepFollowsAudio?: boolean }} [opts] */
+  function closeAllOverlays({ keepNonBlocking = false, keepFollowsAudio = false } = {}) {
     for (let i = _overlayRegistry.length - 1; i >= 0; i--) {
-      const { panel, controller, onNavigateAway, blocking } = _overlayRegistry[i];
+      const { panel, controller, onNavigateAway, blocking, followsAudio } = _overlayRegistry[i];
       if (!panel.isConnected) { _overlayRegistry.splice(i, 1); continue; }
       // Also when it is mid-dismiss: its own exit animation finishes and settles it. onNavigateAway would cut that short.
+      if (keepFollowsAudio && followsAudio && (controller.isOpen || !panel.hidden)) continue;
       if (keepNonBlocking && !blocking() && (controller.isOpen || !panel.hidden)) continue;
       if (controller.isOpen) controller.close();
       if (panel.hidden) continue;
@@ -107,8 +113,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   }
 
   // 뒤를 막지 않는 판까지 열린 창을 모두 센다. 자동 업데이트는 창이 하나라도 열려 있으면 화면을 다시 불러오지 않는다(ADR-067 §2).
-  function anyOverlayShown() {
-    return _overlayRegistry.some(({ panel, controller }) => panel.isConnected && controller.isOpen);
+  // `exceptFollowsAudio`: not counting the player sheet, which is open while the user just listens (`window.userBusy`, ADR-073 §3).
+  /** @param {{ exceptFollowsAudio?: boolean }} [opts] */
+  function anyOverlayShown({ exceptFollowsAudio = false } = {}) {
+    return _overlayRegistry.some(({ panel, controller, followsAudio }) =>
+      panel.isConnected && controller.isOpen && !(exceptFollowsAudio && followsAudio));
   }
 
   function flushWhenClear() {
@@ -152,6 +161,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       onClose = null,
       closeTransition = null,
       onNavigateAway = null,
+      followsAudio = false,
     } = opts;
 
     let _open = false;
@@ -301,7 +311,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     };
     // Per-open-rebuilt overlays push a fresh instance each time; closeAllOverlays
     // prunes detached panels (ADR-034 PR5b).
-    _overlayRegistry.push({ panel, controller, onNavigateAway, blocking: () => _modal });
+    _overlayRegistry.push({ panel, controller, onNavigateAway, blocking: () => _modal, followsAudio });
     return controller;
   }
 
@@ -328,14 +338,18 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *
    * @param {HTMLElement} handle
    * @param {HTMLElement} sheet
-   * @param {{ onClose: () => void, maxRatio?: number, minHeight?: () => number }} opts
+   * @param {{ onClose: () => void, maxRatio?: number, minHeight?: () => number, fitContent?: boolean }} opts
    *   onClose runs when the release gesture decides "close"; the caller owns the
    *   actual dismiss (and any inline-height reset). maxRatio caps the dragged
    *   height as a fraction of viewport height (default 0.9). minHeight, read on
    *   each release, raises the rest min above 30vh (px) for a sheet whose fixed
-   *   rows would leave its content out of sight there.
+   *   rows would leave its content out of sight there. fitContent is for a sheet
+   *   as tall as its content (the player sheet): a release that does not close
+   *   clears the dragged height, so the sheet goes back to its content's height
+   *   instead of resting shorter (its rows pushed into a scroll) or taller (empty
+   *   space under them).
    */
-  function attachSheetDrag(handle, sheet, { onClose, maxRatio = 0.9, minHeight }) {
+  function attachSheetDrag(handle, sheet, { onClose, maxRatio = 0.9, minHeight, fitContent = false }) {
     let startY = 0;
     let startH = 0;
     /** @param {number} clientY */
@@ -352,6 +366,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       const restMin = Math.min(Math.max(vh * 0.3, minHeight ? minHeight() : 0), vh * maxRatio);
       const action = dragReleaseAction(sheet.offsetHeight, vh, restMin);
       if (action === "close") onClose();
+      else if (fitContent) sheet.style.height = "";
       else if (action === "snap-min") sheet.style.height = `${restMin}px`;
     }
     handle.addEventListener("pointerdown", (e) => {

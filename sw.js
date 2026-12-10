@@ -74,6 +74,8 @@ const SHELL_FILES = [
   "/js/app/data-fetch.js",
   "/js/app/audio-player.js",
   "/js/app/audio-engine.js",
+  "/js/app/audio-sheet.js",
+  "/js/app/audio-timer.js",
   "/js/app/views.js",
   // 동적 import()로만 로드되는 모듈(태그 없음) — routing.js가 /calendar · /lectionary에
   // 처음 갈 때 불러온다(ADR-038 §2 「구현」). 설치 때 여기서 미리 받아, 앱을 한 번 연

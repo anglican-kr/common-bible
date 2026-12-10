@@ -7,9 +7,11 @@
 // playback state live in audio-engine.js, which keeps one <audio> for the app's
 // lifetime (ADR-073 §6); the bar puts the chapter in it (attach) and draws it.
 //
-// Dependencies point downward only: appHelpers (el / clearNode / _$),
+// Dependencies point downward: appHelpers (el / clearNode / _$ / headerIcon),
 // appStorage (show flag), data-fetch.js (the books list, to leave out the books
-// that have no recordings), audio-engine.js (the player), and the bare
+// that have no recordings), audio-engine.js (the player), audio-sheet.js (the
+// player sheet the bar opens, ADR-073 §5, and the time format and button name
+// the bar shares with it), audio-timer.js (the timer's labels), and the bare
 // `announce` global (app.js Phase 8 owner). The one upward edge —
 // applyAudioShow() needs the current route — reads `window.parsePath` via the
 // facade rather than importing views.js, which would create an import cycle.
@@ -17,11 +19,13 @@
 // of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
-import { mp3Path, attach, detach, element, spot, toggle, seek, setRate, savePosition, advancing, playAsked } from "./audio-engine.js";
+import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked, sleepTimerLeftSec, pausedByTimer } from "./audio-engine.js";
+import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, formatTime, openLabel } from "./audio-sheet.js";
+import { timerMinutes } from "./audio-timer.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
-const { _$, el, clearNode } = window.appHelpers;
+const { _$, el, clearNode, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
 const { loadAudioShow } = window.appStorage;
 
 // DOM anchor. Redeclared locally so audio-player.js is self-contained (same
@@ -31,22 +35,20 @@ const $audioBar = _$("audio-bar");
 /** @type {AbortController | null} The drawn bar's listeners on the player; a new bar replaces them. */
 let _barController = null;
 
+/** @type {(() => void) | null} Draws the timer on the bar drawn now (its badge and its open button's name). */
+let _paintBarTimer = null;
+
+/** @type {ReturnType<typeof setInterval> | null} Redraws the timer every second while one is on. */
+let _timerTicker = null;
+
 /** The bar's controls, each named by the class of its role in the bar. A redrawn bar has the same ones. */
-const BAR_CONTROLS = ["audio-play-btn", "audio-progress", "audio-speed-btn"];
+const BAR_CONTROLS = ["audio-play-btn", "audio-open-btn"];
 
 /** @returns {string | null} the class of the bar control that holds keyboard focus, or null when none does */
 function focusedBarControl() {
   const active = document.activeElement;
   if (!active || !$audioBar.contains(active)) return null;
   return BAR_CONTROLS.find((name) => active.classList.contains(name)) ?? null;
-}
-
-/** @param {number} sec @returns {string} */
-function formatTime(sec) {
-  if (!isFinite(sec)) return "0:00";
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
 // ── BEGIN AUDIO_BOOKS ── (tests/unit/audio-player.test.js가 이 블록을 잘라 내어 검증한다)
@@ -80,6 +82,29 @@ const AUDIO_NOTICE_TEXT = {
   offline: "인터넷에 연결하면 들을 수 있습니다.",
   unavailable: "오디오 파일을 준비 중입니다.",
 };
+
+// 연속 재생으로 넘어간 장의 mp3를 받지 못하면 화면은 그 앞 장에 머문다. 안내만 보고는 어느 장의 일인지 알 수 없으므로 그 장의
+// 이름을 앞에 둔다(known-issues §118). 두 안내의 문구는 사용자 결정 2026-12-10이다.
+/**
+ * Does the last syllable end in a final consonant? A copy of helpers.js `hasBatchim`: this block runs alone in the unit
+ * test's vm, with no imports.
+ * @param {string} word
+ */
+function endsInBatchim(word) {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  return code >= 0 && code < 11172 && code % 28 !== 0;
+}
+
+/**
+ * The notice's words. `name` is the chapter whose mp3 failed when it is not the one the bar was drawn for, else null.
+ * @param {AudioNotice} notice @param {string | null} name
+ * @returns {string}
+ */
+function noticeText(notice, name) {
+  if (!name) return AUDIO_NOTICE_TEXT[notice];
+  if (notice === "unavailable") return `${name} ${AUDIO_NOTICE_TEXT.unavailable}`;
+  return `${name}${endsInBatchim(name) ? "은" : "는"} ${AUDIO_NOTICE_TEXT.offline}`;
+}
 
 const AUDIO_MANIFEST_URL = "/data/audio-manifest-v2.json"; // 16-hex hashes; only the keys are read here (ADR-021 §2)
 // On a Wi-Fi with no internet a request can hang for a long time; past this, treat the server as unreachable.
@@ -189,11 +214,45 @@ async function audioErrorNotice(src, key, signal) {
 /** Take the drawn bar's listeners off the player. */
 function _unbindBar() {
   if (_barController) { _barController.abort(); _barController = null; }
+  _paintBarTimer = null;
 }
 
-function hideAudioBar() {
+/**
+ * @returns {string | null} the timer's minutes left as the bar shows them (「28분」), or null while it is off. Once its
+ * time is up they count to the end of the chapter playing (audio-engine.js `sleepTimerLeftSec`).
+ */
+function timerLeft() {
+  const sec = sleepTimerLeftSec();
+  return sec === null ? null : timerMinutes(sec);
+}
+
+function _paintTimers() {
+  _paintBarTimer?.();
+  drawSheetTimer();
+}
+
+// The engine reports every change of the timer (audio-engine.js `_timerChanged`): the bar and the sheet follow it, and
+// a ticker redraws them every second while it is on (after the time is up, the time left follows the playhead and the
+// speed). A choice in the sheet is announced there; leaving the chapter screen turns the timer off without a word; the
+// stop at the end of the chapter heard when the time came is announced here (설계 continuous-audio §4). When the screen
+// follows the player to the next chapter, the router has just announced that chapter's title: the stop is said after it
+// in the same announcement, which would otherwise replace it (ADR-073 §4).
+window.addEventListener("audio-timer", (e) => {
+  const { endsAt, reason, title } =
+    /** @type {CustomEvent<{ endsAt: number | null, reason: string, title: string | null }>} */ (e).detail;
+  if (endsAt !== null && _timerTicker === null) _timerTicker = setInterval(_paintTimers, 1000);
+  if (endsAt === null && _timerTicker !== null) { clearInterval(_timerTicker); _timerTicker = null; }
+  _paintTimers();
+  const stopped = "타이머가 끝나 재생을 멈췄습니다.";
+  if (reason === "stopped") announce(title ? `${title}. ${stopped}` : stopped);
+});
+
+/** @param {string} [why]  for the play log (audio-engine.js `detach`); leaving the chapter screen unless told otherwise */
+function hideAudioBar(why) {
+  // The sheet shows the player this empties.
+  closePlayerSheet();
   _unbindBar();
-  detach();
+  detach(why);
   $audioBar.hidden = true;
   clearNode($audioBar);
 }
@@ -226,46 +285,26 @@ function showAudioPlayer(bookId, chapter) {
   const playIcon = el("span", { className: playing ? "audio-icon-pause" : "audio-icon-play", "aria-hidden": "true" });
   playBtn.appendChild(playIcon);
 
-  const progress = document.createElement("input");
-  progress.type = "range";
-  progress.className = "audio-progress";
-  progress.min = "0";
-  progress.max = "100";
-  progress.value = "0";
-  progress.setAttribute("aria-label", "재생 위치");
-
-  function updateProgressFill() {
-    const max = Number(progress.max);
-    const pct = max > 0 ? (Number(progress.value) / max) * 100 : 0;
-    progress.style.setProperty("--fill", `${pct}%`);
-  }
-  updateProgressFill();
-
-  const timeDisplay = el("span", { className: "audio-time" }, "0:00");
-
-  const progressWrap = el("div", { className: "audio-progress-wrap" });
-  progressWrap.appendChild(progress);
-  progressWrap.appendChild(timeDisplay);
-
-  const SPEEDS = [1, 1.25, 1.5];
-  let speedIndex = Math.max(0, SPEEDS.indexOf(audio.playbackRate));
-  const speedBtn = el("button", {
-    className: "audio-speed-btn",
-    "aria-label": `재생 속도 ${SPEEDS[speedIndex]}배속`,
-  }, `${SPEEDS[speedIndex]}×`);
-  speedBtn.addEventListener("click", () => {
-    speedIndex = (speedIndex + 1) % SPEEDS.length;
-    const rate = SPEEDS[speedIndex];
-    setRate(rate);
-    const label = `재생 속도 ${rate}배속`;
-    speedBtn.setAttribute("aria-label", label);
-    speedBtn.textContent = `${rate}×`;
-    announce(label);
-  });
+  // The rest of the bar is one button that opens the player sheet (설계 continuous-audio §4): the chapter's name, the time,
+  // the timer badge (hidden while no timer is set), the up chevron, and under the name and time the progress line, which
+  // only shows the position: moving it is the sheet's.
+  const title = el("span", { className: "audio-title" });
+  const timeDisplay = el("span", { className: "audio-time" }, "0:00 / 0:00");
+  const line = el("span", { className: "audio-line", "aria-hidden": "true" });
+  const openIcon = headerIcon(HEADER_ICON_PATHS.chevronUp);
+  openIcon.setAttribute("class", "audio-open-icon");
+  const badgeIcon = headerIcon(HEADER_ICON_PATHS.moon);
+  badgeIcon.setAttribute("class", "audio-timer-badge-icon");
+  const badgeText = el("span", { className: "audio-timer-badge-text" });
+  const badge = el("span", { className: "audio-timer-badge", hidden: "" }, badgeIcon, badgeText);
+  const openBtn = el("button", { className: "audio-open-btn", type: "button" },
+    el("span", { className: "audio-open-main" }, el("span", { className: "audio-open-row" }, title, timeDisplay), line),
+    badge,
+    openIcon);
+  openBtn.addEventListener("click", () => openPlayerSheet(openBtn));
 
   container.appendChild(playBtn);
-  container.appendChild(progressWrap);
-  container.appendChild(speedBtn);
+  container.appendChild(openBtn);
 
   playBtn.addEventListener("click", toggle);
 
@@ -288,45 +327,63 @@ function showAudioPlayer(bookId, chapter) {
   audio.addEventListener("pause", () => {
     playIcon.className = "audio-icon-play";
     playBtn.setAttribute("aria-label", "재생");
-    if (!audio.ended && !advancing()) announce("일시정지");
+    // The timer's stop is announced as such (the `audio-timer` listener above).
+    if (!audio.ended && !advancing() && !pausedByTimer()) announce("일시정지");
   }, { signal });
 
   // Runs after the engine's own `ended` listener, which was added when the player was made: by now it has either started
-  // the next chapter or left the player stopped.
+  // the next chapter or left the player stopped, by the timer or not.
   audio.addEventListener("ended", () => {
-    if (!advancing()) announce("일시정지");
+    if (!advancing() && !pausedByTimer()) announce("일시정지");
   }, { signal });
 
-  // Progress updates. audio-engine.js moves a resumed chapter to its saved place on loadedmetadata before these run.
-  let seekingByUser = false;
-  function paintTime() {
-    if (!seekingByUser) {
-      progress.value = String(Math.floor(audio.currentTime));
-    }
-    updateProgressFill();
-    timeDisplay.textContent = `${formatTime(audio.currentTime)} / ${formatTime(audio.duration)}`;
+  // The chapter's name is read from the player, not from the chapter this bar was drawn for: when the next chapter's
+  // text cannot be loaded the screen stays on the chapter before, and the bar still names the one playing (설계 §3).
+  /** @type {string | null} */
+  let name = null;
+  function paintName() {
+    const at = spot();
+    name = at ? chapterName(at) : null;
+    title.textContent = name ?? "";
   }
-  function paintDuration() {
-    progress.max = String(Math.floor(audio.duration));
+  function paintLabel() {
+    openBtn.setAttribute("aria-label", openLabel(name, audio.currentTime, timerLeft()));
+  }
+  // The moon and the minutes left before the chevron while a timer is on. The name follows unless the button has focus
+  // (paintTime below).
+  _paintBarTimer = () => {
+    const left = timerLeft();
+    badge.hidden = left === null;
+    badgeText.textContent = left ?? "";
+    if (document.activeElement !== openBtn) paintLabel();
+  };
+  // audio-engine.js moves a resumed chapter to its saved place on loadedmetadata before these run.
+  /** @param {Event} [e] */
+  function paintTime(e) {
+    const { currentTime, duration } = audio;
+    line.style.setProperty("--fill", `${isFinite(duration) && duration > 0 ? (currentTime / duration) * 100 : 0}%`);
+    timeDisplay.textContent = `${formatTime(currentTime)} / ${formatTime(duration)}`;
+    // A focused button whose name changes is read again by some screen readers: while it has focus, the name keeps the
+    // time it had when focus came (set on focus below) and follows the player again once focus leaves.
+    if (e?.type !== "timeupdate" || document.activeElement !== openBtn) paintLabel();
+  }
+  openBtn.addEventListener("focus", paintLabel);
+  openBtn.addEventListener("blur", paintLabel);
+  audio.addEventListener("loadstart", () => {
+    paintName();
     paintTime();
-  }
-  audio.addEventListener("loadedmetadata", paintDuration, { signal });
+    // The timer's stop puts the next chapter in paused (ADR-073 §4), and the new mp3 drops the `pause` event of the
+    // pause() just before it: show the play button here.
+    if (audio.paused) {
+      playIcon.className = "audio-icon-play";
+      playBtn.setAttribute("aria-label", "재생");
+    }
+  }, { signal });
+  audio.addEventListener("loadedmetadata", paintTime, { signal });
   audio.addEventListener("timeupdate", paintTime, { signal });
-  if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) paintDuration();
-
-  // Seeking
-  progress.addEventListener("input", () => {
-    seekingByUser = true;
-    seek(Number(progress.value));
-    updateProgressFill();
-  });
-  progress.addEventListener("change", () => {
-    seekingByUser = false;
-    // A place moved to while paused is saved now too, for the same reason as the player's pause handler
-    // (audio-engine.js): the 1 s timer the seek's timeupdate started may not fire before an update reloads the hidden
-    // page (ADR-067 §2).
-    if (audio.paused) savePosition();
-  });
+  paintName();
+  paintTime();
+  _paintBarTimer();
 
   // Error: the mp3 did not load (preload="metadata" fetches it when the chapter opens, before any play). Find out why,
   // then replace the player with the matching notice.
@@ -342,8 +399,10 @@ function showAudioPlayer(bookId, chapter) {
       // must not replace the bar the next chapter has built.
       if (signal.aborted) return;
       _unbindBar();
-      detach();
-      showAudioUnavailable(notice, stoppedPlay);
+      detach("mp3 오류 안내");
+      // The screen still shows the chapter this bar was drawn for: name the one that failed (known-issues §118).
+      const moved = failed.bookId !== bookId || failed.chapter !== chapter;
+      showAudioUnavailable(notice, stoppedPlay, moved ? chapterName(failed) : null);
     });
   }
   audio.addEventListener("error", showNotice, { signal });
@@ -352,6 +411,8 @@ function showAudioPlayer(bookId, chapter) {
   $audioBar.hidden = false;
   // preventScroll: the chapter decides its own scroll (its top, or the verse to resume).
   if (focused) /** @type {HTMLElement | null} */ (container.querySelector(`.${focused}`))?.focus({ preventScroll: true });
+  // An open player sheet shows the chapter now in the player.
+  drawPlayerSheet();
   // The player outlives the bar: an error that came before this bar was drawn (a check the redraw cut short) is
   // already on it and will not fire again.
   if (audio.error) showNotice();
@@ -360,20 +421,24 @@ function showAudioPlayer(bookId, chapter) {
 /**
  * @param {AudioNotice} notice
  * @param {boolean} [stoppedPlay]  the mp3 failed after the chapter was asked to play (audio-engine.js `playAsked`)
+ * @param {string | null} [name]  the failed chapter's name when it is not the chapter on screen (noticeText)
  */
-function showAudioUnavailable(notice, stoppedPlay = false) {
+function showAudioUnavailable(notice, stoppedPlay = false, name = null) {
+  const text = noticeText(notice, name);
+  // Nothing is left to play: the sheet closes before the bar becomes the notice.
+  closePlayerSheet();
   clearNode($audioBar);
   const msg = el("p", { className: "audio-unavailable" });
   // 두 안내 모두 같은 아이콘을 쓴다.
   msg.appendChild(el("span", { className: "audio-unavailable-icon", "aria-hidden": "true" }));
-  msg.appendChild(document.createTextNode(` ${AUDIO_NOTICE_TEXT[notice]}`));
+  msg.appendChild(document.createTextNode(` ${text}`));
   $audioBar.appendChild(msg);
   $audioBar.hidden = false;
   // 듣던 소리나 기다리던 소리(누른 재생, 다음 장으로 넘어간 재생)가 이 오류로 멈췄으면 스크린 리더에도 알린다(WCAG 4.1.3). 연속
   // 재생으로 넘어간 장이면 아무것도 누르지 않았는데 소리가 멈춘다. 장을 열며 미리 받다가 실패한 것은 알리지 않는다. 알리는 칸이
   // 하나라 라우터가 알린 장 제목이나 업데이트 안내를 덮어쓰고, 안내는 바 자리에서 읽을 수 있다(2026-12-09). 안내로 포커스를 옮기는
   // 일은 known-issues §117.
-  if (stoppedPlay) announce(AUDIO_NOTICE_TEXT[notice]);
+  if (stoppedPlay) announce(text);
 }
 
 // Live-toggle the audio player from the settings popover. Off: tear it down
@@ -382,7 +447,7 @@ function showAudioUnavailable(notice, stoppedPlay = false) {
 // routes — next chapter navigation will pick the toggle up via showAudioPlayer).
 /** @param {boolean} on */
 function applyAudioShow(on) {
-  if (!on) { hideAudioBar(); return; }
+  if (!on) { hideAudioBar("오디오북 끔"); return; }
   // Upward edge: parsePath lives in views.js (PR5 → routing.js). Read
   // it through the facade to keep this module free of an import cycle.
   const parsed = window.parsePath();

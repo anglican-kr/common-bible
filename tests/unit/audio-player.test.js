@@ -100,7 +100,7 @@ function load({ saved = new Map([[MANIFEST_URL, response(200)]]), onLine = true,
   };
   if (saved) ctx.caches = { match: async (url) => saved.get(url) };
   vm.createContext(ctx);
-  vm.runInContext(`${BLOCK}\nmodule.exports = { AUDIO_NOTICE_TEXT, audioManifestKey, audioErrorNotice };`, ctx);
+  vm.runInContext(`${BLOCK}\nmodule.exports = { AUDIO_NOTICE_TEXT, noticeText, audioManifestKey, audioErrorNotice };`, ctx);
   return { ...ctx.module.exports, requests, timers };
 }
 
@@ -142,6 +142,17 @@ test("안내 문구: 오프라인 안내와 준비 중 안내(사용자 결정 2
   const { AUDIO_NOTICE_TEXT } = load();
   assert.equal(AUDIO_NOTICE_TEXT.offline, "인터넷에 연결하면 들을 수 있습니다.");
   assert.equal(AUDIO_NOTICE_TEXT.unavailable, "오디오 파일을 준비 중입니다.");
+});
+
+test("넘어간 장의 안내는 장 이름으로 시작한다(known-issues §118, 사용자 결정 2026-12-10)", () => {
+  const { noticeText } = load();
+  assert.equal(noticeText("unavailable", "창세기 3장"), "창세기 3장 오디오 파일을 준비 중입니다.");
+  assert.equal(noticeText("offline", "창세기 3장"), "창세기 3장은 인터넷에 연결하면 들을 수 있습니다.");
+  assert.equal(noticeText("offline", "집회서 머리말"), "집회서 머리말은 인터넷에 연결하면 들을 수 있습니다.");
+  assert.equal(noticeText("offline", "시편 2편"), "시편 2편은 인터넷에 연결하면 들을 수 있습니다.");
+  assert.equal(noticeText("offline", "성무일과 송가 2번 송가"), "성무일과 송가 2번 송가는 인터넷에 연결하면 들을 수 있습니다.");
+  assert.equal(noticeText("unavailable", null), "오디오 파일을 준비 중입니다.");
+  assert.equal(noticeText("offline", null), "인터넷에 연결하면 들을 수 있습니다.");
 });
 
 test("오디오 목록의 키: audio/<책>-<장>.mp3, 머리말은 0장", () => {

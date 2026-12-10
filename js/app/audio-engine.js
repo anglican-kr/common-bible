@@ -16,8 +16,9 @@
 //
 // Dependencies point downward: appStorage (audio time + heard ranges +
 // persist hint + continuous/book-order settings), data-fetch.js (the books list
-// and the next chapter's text), window.readingProgress (counts a chapter heard
-// to the end) and window.bibleAudioCache (ADR-016 LRU). The two upward edges go
+// and the next chapter's text), audio-timer.js (the timer, ADR-073 §4),
+// window.readingProgress (counts a chapter
+// heard to the end) and window.bibleAudioCache (ADR-016 LRU). The two upward edges go
 // through the window facade, because importing routing.js would close a cycle
 // (routing → views → audio-player → audio-engine): window.replaceRoute
 // (routing.js) draws the chapter the screen follows to, window.routeSeq
@@ -25,6 +26,7 @@
 // window.userBusy (app.js) tells when that move must wait.
 
 import { getBooksCache, loadChapter, loadPrologue } from "./data-fetch.js";
+import { startTimer, stopTimer, timerEndsAt, timeIsUp, checkTimer, playStarted, pausedByTimer, timerLeftSec } from "./audio-timer.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
@@ -171,6 +173,12 @@ let _lastTime = 0;
 let _lastAt = 0;
 /** Set while the player waits for data in the middle of playing (`waiting` to `playing`): that time is not played. */
 let _stalled = false;
+/**
+ * Set when the timer stopped playback and put the next chapter in: the screen follows it, and the router announces that
+ * chapter's title as it draws it, which would replace the stop's announcement. The stop is announced after the title
+ * once the screen is drawn (attach), or at once when the screen does not move now (_sayStop, ADR-073 §4).
+ */
+let _stopToSay = false;
 
 // ── BEGIN PLAY_LOG ──
 // 재생 기록(dev 호스트만, 임시). 실제 아이폰의 홈 화면 앱에서 잠긴 채 다음 장으로 넘어간 뒤 소리가 나지 않은 일, 장 화면을 떠나도
@@ -350,9 +358,10 @@ function _onEnded() {
   _log("장 끝", loadAudioContinuous() ? "연속 재생" : "연속 재생 꺼짐");
   clearAudioTime();
   // 앞 장을 먼저 세고 다음 장으로 넘어간다. 화면이 다음 장으로 옮겨 가면 앞 장의 화면이 닫혀 그 장을 세지 못한다(ADR-073 §3, ADR-069 §1).
-  // 연속 재생을 끄면 지금처럼 한 장이 끝나면 멈춘다(ADR-073 §1)
+  // 연속 재생을 끄면 지금처럼 한 장이 끝나면 멈춘다(ADR-073 §1). 타이머의 시간이 지났으면 타이머로 멈춘 것이다(ADR-073 §4)
   _countHeard();
   if (loadAudioContinuous()) go(1, true);
+  else if (timeIsUp()) _timerStop("장 끝(연속 재생 꺼짐)");
 }
 
 // 장이 저절로 끝나면 아이폰의 홈 화면 앱은 오디오 세션을 닫고, 화면이 잠겨 있으면 다시 열지 못한다. 넘어간 장은 재생 중으로
@@ -395,11 +404,13 @@ function _handOffIfWrapped(audio) {
   // As at a chapter's end (_onEnded): count it before the screen leaves it, then go on in this same event.
   _countHeard();
   const from = _spot;
+  // With the timer's time up, go() puts the next chapter in without playing it (ADR-073 §4).
   go(1, true);
   // No next chapter was put in (the user started a route elsewhere, or none was found): stop here as at a chapter's end,
-  // rather than let the repeat play the chapter again from its start.
+  // rather than let the repeat play the chapter again from its start. With the timer's time up that stop is the timer's.
   if (_spot === from) {
     audio.loop = false;
+    if (timeIsUp()) _timerStop("넘기지 못하고 멈춤");
     audio.pause();
   }
   // Letting go of the chapter (go → _put → _release) saved its place at the start the loop went back to; it was heard to
@@ -417,6 +428,10 @@ function _player() {
   const audio = new Audio();
   _logPlayer(audio);
   audio.addEventListener("play", () => {
+    // Every play, also the lock screen's: a stop of the timer's is over (the bar announces pauses again), and is no
+    // longer to be announced.
+    playStarted();
+    _stopToSay = false;
     if (!_spot) return;
     _markPlayhead(audio.currentTime);   // the time paused does not count as played (_handOffIfWrapped)
     _playAsked = true;
@@ -448,6 +463,9 @@ function _player() {
     // Save the position now, not only when the 1 s timer below fires: an update that reloads the page right after the
     // app is hidden (ADR-067 §2 does not wait for paused audio) would drop the timer and lose the place.
     savePosition();
+    // 시간이 지난 뒤 사용자가 일시정지하면(잠금 화면, 전화가 끊은 것도) 타이머를 끈다. 그 사람은 깨어 있다(ADR-073 §4). 장 끝의
+    // 멈춤, 넘어가며 생기는 멈춤, 타이머의 멈춤은 사용자의 일시정지가 아니다.
+    if (timeIsUp() && !audio.ended && !_advancing && !pausedByTimer()) _timerOff("시간이 지난 뒤 일시정지");
   });
   audio.addEventListener("loadedmetadata", () => {
     if (_resumeAt && _resumeAt < audio.duration - 3) {
@@ -466,6 +484,8 @@ function _player() {
     _handOffIfWrapped(audio);
     if (audio.duration - audio.currentTime < LOOP_CHECK_SEC) _setLoop(audio);
     _markPlayhead(audio.currentTime);
+    // A locked iPhone may hold the timer's setTimeout back; the playing player's `timeupdate` still comes.
+    _checkTimer();
   });
   // The repeat goes back to the start with a seek: hand over at once, before the chapter's opening is heard.
   audio.addEventListener("seeking", () => _handOffIfWrapped(audio));
@@ -477,6 +497,115 @@ function _player() {
   _audio = audio;
   return audio;
 }
+
+// ── Timer (ADR-073 §4, 설계 continuous-audio §3) ──
+// 타이머는 고른 때부터 실제 시각으로 센다. 시간이 되었을 때 재생 중이면 듣던 장을 끝까지 듣고 멈춘다. 연속 재생으로 다음 장이
+// 있으면 그 장을 넣고 재생하지 않는다(일시정지로 멈춰 아이폰의 오디오 세션을 남긴다). 일시정지 중에 시간이 되거나, 시간이 지난 뒤
+// 일시정지하면 타이머만 끈다. 장 화면을 떠났을 때와 마지막 장이 끝나 멈췄을 때도 끈다. 연속 재생을 끈 채 시간이 되기 전에 장이
+// 끝나 멈춘 것은 끄지 않는다. 타이머는 audio-timer.js에 있고, 이 모듈만 그것을 호출한다.
+
+/**
+ * @param {"set" | "due" | "off" | "stopping" | "stopped"} reason  "stopping": the timer stopped playback and its
+ *   announcement waits for the screen to follow (_sayStop)
+ * @param {string | null} [title]  with "stopped": the title of the chapter the screen has just drawn, said before the stop
+ */
+function _timerChanged(reason, title = null) {
+  window.dispatchEvent(new CustomEvent("audio-timer", { detail: { endsAt: timerEndsAt(), reason, title } }));
+}
+
+/**
+ * Set the timer to `minutes`, or turn it off with 0. Nothing happens while no chapter is attached.
+ * @param {number} minutes
+ */
+function setSleepTimer(minutes) {
+  if (!element()) return;
+  if (minutes > 0) {
+    startTimer(minutes, () => _checkTimer());
+    _log("타이머 켬", `${minutes}분`);
+    _timerChanged("set");
+  } else {
+    stopTimer();
+    _log("타이머 끔");
+    _timerChanged("off");
+  }
+}
+
+/**
+ * Has the timer's time come? While playing the timer now waits for the chapter's end; while paused it only turns off.
+ * A chapter that has just ended while the engine moves on from it counts as playing (go() decided already whether the
+ * timer stops there), except in the user's press: a press on a stopped player turns a timer whose time is up off.
+ * @param {boolean} [press]  called in the user's press (toggle, the chapter buttons)
+ */
+function _checkTimer(press = false) {
+  if (!_audio) return;
+  const result = checkTimer(_audio, !press && _advancing);
+  if (result === "due") {
+    // 데이터를 기다리느라 소리가 나지 않는 중에 시간이 되면 그 자리에서 멈춘다. 장 끝을 기다리면 연결이 돌아올 때 그 장의 나머지가
+    // 밤에 재생된다. 다음에 재생하면 멈춘 자리부터 듣는다(ADR-073 §4). Before the pause, so that pause is the timer's.
+    if (!_audio.paused && _stalled) {
+      _timerStop("데이터를 기다리던 중");
+      _audio.pause();
+      return;
+    }
+    _log("타이머 시간 지남", "장 끝에서 멈춤");
+    _timerChanged("due");
+  } else if (result === "off") {
+    _log("타이머 끔", "일시정지 중에 시간이 됨");
+    _timerChanged("off");
+  }
+}
+
+/**
+ * The chapter heard when the timer's time came has ended (or the player waits for data when it came): the timer stops
+ * playback here and turns off, and the bar announces the stop (「타이머가 끝나 재생을 멈췄습니다.」). Called before the
+ * player pauses, so that pause is the timer's.
+ * @param {string} why
+ * @param {boolean} [later]  the next chapter was put in and the screen is to follow it: announced then (_stopToSay)
+ */
+function _timerStop(why, later = false) {
+  if (timerEndsAt() === null) return;
+  stopTimer(true);
+  _log("타이머로 멈춤", why);
+  _stopToSay = later;
+  _timerChanged(later ? "stopping" : "stopped");
+}
+
+/**
+ * Announce the stop held back for the screen's move (_stopToSay): after the title of the chapter the screen has just
+ * drawn, or alone when the screen does not move now (the move waits for the user's work, or its text did not come).
+ * @param {string | null} [title]
+ */
+function _sayStop(title = null) {
+  if (!_stopToSay) return;
+  _stopToSay = false;
+  _timerChanged("stopped", title);
+}
+
+/**
+ * Turn a timer that is on off without a word (leaving the chapter screen, the last chapter's end).
+ * @param {string} why
+ */
+function _timerOff(why) {
+  if (timerEndsAt() === null) return;
+  stopTimer();
+  _log("타이머 끔", why);
+  _timerChanged("off");
+}
+
+/**
+ * Seconds the timer has left before it stops playback, as the bar and the sheet show them: until its end time, then
+ * until the end of the chapter in the player at its speed (ADR-073 §4). null while the timer is off.
+ * @returns {number | null}
+ */
+function sleepTimerLeftSec() {
+  const endsAt = timerEndsAt();
+  if (endsAt === null) return null;
+  const a = _audio;
+  return timerLeftSec(endsAt, Date.now(), a ? a.duration : NaN, a ? a.currentTime : 0, a ? a.playbackRate : 1);
+}
+
+// Back from the lock screen or another app: a time that came while the page's timers were held back stops now.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") _checkTimer(); });
 
 /** Let go of the attached chapter: record its heard ranges, save its position unless it ended, and pause it. */
 function _release() {
@@ -496,13 +625,23 @@ function _mediaSession() {
   return "mediaSession" in navigator && typeof MediaMetadata === "function" ? navigator.mediaSession : null;
 }
 
+/**
+ * The chapter's name as the bar, the player sheet and the lock screen show it: 「창세기 2장」, a prologue 「집회서 머리말」.
+ * @param {AudioSpot} spot
+ * @returns {string | null} null for a book the list does not know (or before the list is read)
+ */
+function chapterName(spot) {
+  const book = getBooksCache()?.find((b) => b.id === spot.bookId);
+  if (!book) return null;
+  return spot.chapter === 0 ? `${book.name_ko} 머리말` : window.appHelpers.chapterLabel(book, spot.chapter);
+}
+
 /** Name the attached chapter on the lock screen, and register the buttons the first time. */
 function _showOnLockScreen() {
   const session = _mediaSession();
   if (!session || !_spot) return;
-  const book = getBooksCache()?.find((b) => b.id === _spot?.bookId);
-  if (book) {
-    const title = _spot.chapter === 0 ? `${book.name_ko} 머리말` : window.appHelpers.chapterLabel(book, _spot.chapter);
+  const title = chapterName(_spot);
+  if (title) {
     session.metadata = new MediaMetadata({ title, artist: "공동번역성서" });
     _log("잠금 화면 이름", title);
   } else {
@@ -535,8 +674,15 @@ function _showOnLockScreen() {
  * @param {string} bookId @param {number} chapter  0 is a book's prologue
  */
 function attach(bookId, chapter) {
+  // The route drawing this chapter has just announced its title (views.js): a timer stop held back for it follows.
+  _sayStop(chapterName({ bookId, chapter }));
   _screenRoute = window.routeSeq?.() ?? 0;
   _log("장 화면", `${bookId}-${chapter} ${location.pathname} 경로 번호 ${_screenRoute}`);
+  // Opening another chapter stops the one playing (_put pauses it). With the timer's time up that is a pause of the
+  // listener's, which turns the timer off (ADR-073 §4). Not left to the `pause` listener: the new mp3 put in right after
+  // pause() drops that pause's event in a browser.
+  const other = !_spot || _spot.bookId !== bookId || _spot.chapter !== chapter;
+  if (other && _audio && !_audio.paused && timeIsUp()) _timerOff("시간이 지난 뒤 다른 장을 엶");
   _put(bookId, chapter);
 }
 
@@ -567,13 +713,18 @@ function _put(bookId, chapter) {
   _showOnLockScreen();
 }
 
-/** Let go of the attached chapter and empty the player; no chapter is attached afterwards. */
-function detach() {
-  _log("장 빼기", location.pathname);
+/**
+ * Let go of the attached chapter and empty the player; no chapter is attached afterwards.
+ * @param {string} [why]  for the play log: leaving the chapter screen unless told otherwise (the mp3's notice, the setting)
+ */
+function detach(why = "장 화면을 떠남") {
+  _log("장 빼기", `${why} ${location.pathname}`);
+  _sayStop();
   // Leaving the chapter screen, or the bar's notice for an mp3 that failed: a move still waiting is dropped (ADR-073 §3).
   _dropMove();
   _advancing = false;
   _abortPrefetch();
+  _timerOff(why);
   const session = _mediaSession();
   if (session) session.metadata = null;
   if (!_audio || !_spot) return;
@@ -689,6 +840,13 @@ function go(step, ended = false) {
   const audio = _audio;
   const from = _spot;
   if (!audio || !from) return;
+  // A button (the sheet's or the lock screen's) is a press, as toggle()'s play is: a time that came while paused turns
+  // the timer off first. Moving to another chapter while playing keeps a timer whose time is up: it stops at the end of
+  // the chapter moved to (ADR-073 §4).
+  if (!ended && audio.paused) _checkTimer(true);
+  // The chapter that ended was the one heard when the timer's time came: the next one is put in, paused (ADR-073 §4).
+  // Decided now: a time that comes while the audio list is read came after the chapter ended.
+  const stop = ended && timeIsUp();
   // Set at once: the bar's `ended` listener runs right after this one and must see that the player goes on.
   const seq = ++_advanceSeq;
   _advancing = true;
@@ -701,6 +859,10 @@ function go(step, ended = false) {
     // on the way to that screen would sound only until the screen puts its own chapter in the player.)
     if (seq !== _advanceSeq || _spot !== from || _userRouted()) {
       _log("넘어가기 버림", seq !== _advanceSeq ? "새 요청" : _spot !== from ? "장이 바뀜" : "사용자가 다른 화면으로 감");
+      // The chapter heard when the timer's time came has ended and nothing follows it: that stop is the timer's (the
+      // browser has stopped the player already, and the bar sees pausedByTimer). Not when a newer press took over: the
+      // user's play or chapter button decides then.
+      if (stop && seq === _advanceSeq) _timerStop("넘기지 못하고 멈춤");
       settled();
       return;
     }
@@ -710,13 +872,25 @@ function go(step, ended = false) {
       _log("갈 장 없음", books ? "" : "책 목록 없음");
       settled();
       // The browser has already stopped a chapter that ended; this only makes sure. 창세기 1장에서 잠금 화면의 앞 장 단추를
-      // 눌러도 듣던 장을 멈추지 않는다(최종 리뷰 2026-12-09).
-      if (ended) audio.pause();
+      // 눌러도 듣던 장을 멈추지 않는다(최종 리뷰 2026-12-09). 마지막 장이 끝나 멈추면 타이머도 끈다(설계 continuous-audio §3).
+      // 타이머의 시간이 지났으면 타이머로 멈춘 것으로 알린다(ADR-073 §4).
+      if (ended) {
+        if (stop) _timerStop(books ? "마지막 장" : "갈 장을 모름");
+        audio.pause();
+        _timerOff(books ? "마지막 장" : "갈 장을 모름");
+      }
       return;
     }
+    // Before the chapter is let go of (_put pauses it), so that the pause is the timer's. Announced when the screen
+    // follows: the router's title would replace an announcement made now.
+    if (stop) _timerStop("다음 장을 넣고 멈춤", true);
     _put(next.bookId, next.chapter);
     // Asked for before play(), so an error play() brings drops the move however soon it comes (the error listener).
     _follow(next);
+    if (stop) {
+      settled();
+      return;
+    }
     // Before play(): a source already known to be bad refuses it with no `play` event.
     _playAsked = true;
     // play() settles once the chapter plays, or when it is refused, interrupted or fails; the refusal leaves the player
@@ -758,7 +932,10 @@ function _follow(to) {
     }
   }, () => {
     _log("화면 옮기기 버림", "본문을 받지 못함");
-    if (_moveTo === to) _dropMove();
+    if (_moveTo === to) {
+      _dropMove();
+      _sayStop();
+    }
   });
 }
 
@@ -774,15 +951,20 @@ function _tryMove() {
   if (_userRouted()) {
     _log("화면 옮기기 버림", "사용자가 다른 화면으로 감");
     _dropMove();
+    // A timer stop held back for this move is announced when the user's screen is drawn (attach, detach).
     return true;
   }
   // 하던 일(열린 창, 고른 절과 북마크, 찾지 않은 검색어)이 있으면 소리만 다음 장으로 넘어가고 화면은 그 일이 끝날 때 옮긴다. 라우터는
   // 화면을 옮기며 열린 창을 닫고 절 고르기를 끝내, 쓰던 글이 사라진다(ADR-073 §3, 자동 업데이트를 미루는 때와 같다. ADR-067 §2)
-  if (window.userBusy?.()) return false;
+  if (window.userBusy?.()) {
+    _sayStop();
+    return false;
+  }
   _dropMove();
   const path = spotPath(to);
   // Already there (the user opened that chapter while the move waited): drawing it again would only reset the scroll.
-  if (location.pathname !== path) {
+  if (location.pathname === path) _sayStop();
+  else {
     _log("화면 옮김", path);
     window.replaceRoute?.(path);
     // The route just started (route() takes its number before its first await) is the engine's own.
@@ -852,6 +1034,11 @@ function toggle() {
   _userTakesOver();
   if (audio.paused) {
     _log("사용자 재생");
+    // A time that came while paused turns the timer off only (설계 continuous-audio §3). A suspended page may not have run
+    // the timer's setTimeout or the visibilitychange check before this press (the lock screen's play button): check now,
+    // while still paused, so that the play does not wait for the chapter's end as if the time had come while playing.
+    // Not on `play`: the advance to the next chapter on a locked screen plays too, and must not turn a running timer off.
+    _checkTimer(true);
     // play() on an ended player seeks back to the start by itself: that seek is the app's, not the lock screen's.
     if (audio.ended) _appSeekAt = Date.now();
     const playing = audio.play();
@@ -888,4 +1075,5 @@ function setRate(rate) {
   audio.playbackRate = rate;
 }
 
-export { mp3Path, attach, detach, element, spot, toggle, seek, setRate, savePosition, go, audioKeys, advancing, playAsked };
+export { mp3Path, attach, detach, element, spot, chapterName, toggle, seek, setRate, savePosition, go, audioKeys, advancing, playAsked };
+export { setSleepTimer, sleepTimerLeftSec, pausedByTimer };

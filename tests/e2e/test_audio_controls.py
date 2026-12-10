@@ -1,4 +1,4 @@
-"""E2E: 오디오 플레이어 컨트롤 — 재생/일시정지, 배속, seek, 위치 저장/복원.
+"""E2E: 오디오 플레이어 컨트롤 — 재생/일시정지, 배속, seek, 위치 저장/복원. 배속과 seek는 플레이어 시트의 컨트롤이다.
 
 기존 test_audio.py는 visibility·teardown·오류 처리를 커버한다.
 이 파일은 실제 사용자 인터랙션(버튼·슬라이더)에 집중한다.
@@ -7,7 +7,10 @@ play/pause 테스트는 HTMLAudioElement.prototype.play/pause를 mock해
 실제 오디오 파일 없이 'play'·'playing'·'pause' 이벤트를 발화한다.
 timeupdate·ended 테스트는 JS evaluate로 이벤트를 직접 dispatch한다.
 """
+from playwright.sync_api import expect
+
 from .conftest import CLEAR_APP_STORAGE
+from .test_audio import open_player_sheet
 
 BASE = "http://localhost:8080"
 
@@ -82,24 +85,28 @@ def _open(browser):
 # ── 배속 ──────────────────────────────────────────────────────────────────────
 
 def test_speed_btn_cycles_rates(browser):
-    """배속 버튼 클릭 → 1× → 1.25× → 1.5× → 1× 순환, textContent·aria-label 업데이트."""
+    """시트의 재생 속도 칸을 누를 때마다 1× → 1.25× → 1.5× → 1×, 큰 글자와 aria-label이 바뀐다(설계 continuous-audio §4)."""
     ctx, page = _open(browser)
     try:
-        btn = page.locator(".audio-speed-btn")
-        assert btn.text_content().strip() == "1×"
+        open_player_sheet(page)
+        btn = page.locator(".audio-sheet-speed")
+        value = btn.locator(".audio-sheet-speed-value")
+        assert value.text_content().strip() == "1×"
+        assert btn.get_attribute("aria-label") == "재생 속도 1배속"
 
         btn.click()
         page.wait_for_timeout(100)
-        assert btn.text_content().strip() == "1.25×"
-        assert "1.25" in (btn.get_attribute("aria-label") or "")
+        assert value.text_content().strip() == "1.25×"
+        assert btn.get_attribute("aria-label") == "재생 속도 1.25배속"
 
         btn.click()
         page.wait_for_timeout(100)
-        assert btn.text_content().strip() == "1.5×"
+        assert value.text_content().strip() == "1.5×"
 
         btn.click()
         page.wait_for_timeout(100)
-        assert btn.text_content().strip() == "1×"
+        assert value.text_content().strip() == "1×"
+        assert page.evaluate("() => window.__testAudio.playbackRate") == 1
     finally:
         ctx.close()
 
@@ -136,22 +143,41 @@ def test_pause_btn_click_triggers_pause(browser):
         ctx.close()
 
 
+def test_sheet_play_btn_toggles(browser):
+    """시트의 큰 재생 단추: 누르면 재생하고 이름이 「일시정지」로, 다시 누르면 멈추고 「재생」으로 바뀐다(설계 continuous-audio §4)."""
+    ctx, page = _open(browser)
+    try:
+        open_player_sheet(page)
+        btn = page.locator(".audio-sheet-play")
+        expect(btn).to_have_attribute("aria-label", "재생")
+
+        btn.click()
+        expect(btn).to_have_attribute("aria-label", "일시정지")
+        expect(btn.locator(".audio-icon-pause")).to_have_count(1)
+
+        btn.click()
+        expect(btn).to_have_attribute("aria-label", "재생")
+        expect(btn.locator(".audio-icon-play")).to_have_count(1)
+    finally:
+        ctx.close()
+
+
 # ── seek ──────────────────────────────────────────────────────────────────────
 
 
 def test_seek_via_progress_input(browser):
-    """progress input 값 변경 → 'input' 이벤트 → audio.currentTime 업데이트."""
+    """시트의 재생 위치 막대 값 변경 → 'input' 이벤트 → audio.currentTime 업데이트."""
     ctx, page = _open(browser)
     try:
+        open_player_sheet(page)
         page.evaluate("""() => {
             const audio = window.__testAudio;
             if (!audio) return;
             Object.defineProperty(audio, 'duration', { get: () => 300, configurable: true });
         }""")
 
-        page.wait_for_selector(".audio-progress")
         page.evaluate("""() => {
-            const progress = document.querySelector('.audio-progress');
+            const progress = document.querySelector('.audio-sheet-progress');
             progress.max = '300';
             progress.value = '60';
             progress.dispatchEvent(new Event('input', { bubbles: true }));
@@ -190,12 +216,14 @@ def test_pause_saves_audio_position_at_once(browser):
 
 
 def test_seek_while_paused_saves_audio_position_at_once(browser):
-    """멈춘 채 재생 막대를 옮기면 옮긴 자리를 바로 저장한다(ADR-067 §2, 코드 리뷰 2026-12-03). 재생 중에는 1초 타이머가 맡는다."""
+    """멈춘 채 시트의 재생 위치 막대를 옮기면 옮긴 자리를 바로 저장한다(ADR-067 §2, 코드 리뷰 2026-12-03). 재생 중에는 1초 타이머가
+    맡는다."""
     ctx, page = _open(browser)
     try:
+        open_player_sheet(page)
         saved = page.evaluate("""() => {
             const audio = window.__testAudio;
-            const bar = document.querySelector('.audio-progress');
+            const bar = document.querySelector('.audio-sheet-progress');
             if (!audio || !bar) return null;
             let paused = true;
             Object.defineProperty(audio, 'paused', { get: () => paused, configurable: true });

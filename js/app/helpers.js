@@ -446,6 +446,13 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     // is open (ADR-062 §3), so both draw the same chevrons.
     stepPrev: "m15 18-6-6 6-6",
     stepNext: "m9 18 6-6-6-6",
+    // The player sheet's previous and next chapter: a bar and a triangle pointing past it (설계 continuous-audio §4).
+    chapterPrev: "M6 5.5v13M18 5.5v13L8.5 12z",
+    chapterNext: "M18 5.5v13M6 5.5v13L15.5 12z",
+    // Crescent moon — the timer (the bar's badge and the sheet's timer tile).
+    moon: "M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z",
+    // Up chevron — the audio bar's sign that it opens the player sheet.
+    chevronUp: "m6 15 6-6 6 6",
   });
 
   /**
@@ -932,8 +939,9 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
-   * Whether `hostname` is a dev host: version links open the build's pre-release, and the settings screen offers the
-   * screen diagnostic (known-issues §93).
+   * Whether `hostname` is a dev host: version links open the build's pre-release, the settings screen offers the
+   * screen diagnostic (known-issues §93), and the temporary audio aids are on: the play log (audio-engine.js `_logOn`)
+   * and the timer's 1분 choice (audio-sheet.js, `timerChoices`).
    * @param {string} hostname
    */
   function isDevHost(hostname) {

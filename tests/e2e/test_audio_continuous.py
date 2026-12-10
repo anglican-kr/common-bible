@@ -15,8 +15,9 @@
   - 넘어간 장의 mp3를 받지 못하면 안내를 보이고 스크린 리더에 알리며, 화면을 옮기지 않는다
   - 소리를 따라 옮긴 화면은 방문(page_view)으로 세지 않는다
   - 넘어갈 때 「일시정지」와 「재생」을 알리지 않는다. 사용자가 누른 재생과 일시정지는 알리고, 연속 재생을 끄면 장 끝에서 「일시정지」를 알린다
-  - 화면이 따라가며 오디오 바를 다시 그려도 키보드 초점은 같은 컨트롤(재생 단추, 재생 위치, 재생 속도)에 남는다(WCAG 2.4.3)
+  - 화면이 따라가며 오디오 바를 다시 그려도 키보드 초점은 같은 컨트롤(재생 단추, 플레이어 열기 단추)에 남는다(WCAG 2.4.3)
   - 잠금 화면에 장 이름을 보이고, 앞 장과 다음 장 단추는 그 장을 재생한다. 갈 장이 없으면 재생을 그대로 둔다
+  - 플레이어 시트의 앞 장과 다음 장 단추는 그 장을 재생하고 화면을 옮긴다. 시트는 장이 넘어가도 열려 있고, 다른 화면으로 가거나 mp3를 받지 못하면 닫힌다
   - 다음 장이 있으면 반복 재생으로 두어 장이 저절로 끝나지 않게 하고, 처음으로 돌아오는 순간 넘어간다(ADR-073 §6)
 
 오디오 파일 없이 시험하려고 `test_audio.py`의 가짜 오디오(`_STUB_AUDIO`)를 쓴다. `ended`는 직접 보낸다.
@@ -28,7 +29,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .conftest import RECORD_ANNOUNCEMENTS
-from .test_audio import BASE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _continuous_off, _count, _is_visible, _open_chapter
+from .test_audio import BASE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _continuous_off, _count, _is_visible, _open_chapter, open_player_sheet
 from .test_navigation import _page_view_context, _sent
 
 
@@ -207,12 +208,87 @@ def test_뒤로_가기로_여는_장을_미룬_옮기기가_덮어쓰지_않는�
 
 def test_넘어가도_재생_속도를_지킨다(browser):
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
-    page.locator(".audio-speed-btn").click()
-    expect(page.locator(".audio-speed-btn")).to_have_text("1.25×")
+    open_player_sheet(page)
+    page.locator(".audio-sheet-speed").click()
+    expect(page.locator(".audio-sheet-speed-value")).to_have_text("1.25×")
     _end(page)
     _wait_path(page, "/gen/2")
-    expect(page.locator(".audio-speed-btn")).to_have_text("1.25×")
+    expect(page.locator(".audio-sheet-speed-value")).to_have_text("1.25×")
     assert page.evaluate("() => window.__audio.defaultPlaybackRate") == 1.25
+    ctx.close()
+
+
+def test_시트의_다음_장_단추는_다음_장을_재생하고_화면을_옮긴다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    open_player_sheet(page)
+    page.locator("#audio-sheet .audio-sheet-next").click()
+    _wait_path(page, "/gen/2")
+    expect(page.locator("#audio-sheet-title")).to_have_text("창세기 2장")
+    assert _is_visible(page, "#audio-sheet"), "the sheet stays open while the screen follows the player"
+    ctx.close()
+
+
+def test_시트의_앞_장_단추는_앞_장을_재생하고_화면을_옮긴다(browser):
+    ctx, page = _open_chapter(browser, "gen/2", init_script=_STUB_AUDIO)
+    open_player_sheet(page)
+    page.locator("#audio-sheet .audio-sheet-prev").click()
+    _wait_path(page, "/gen/1")
+    expect(page.locator("#audio-sheet-title")).to_have_text("창세기 1장")
+    assert _is_visible(page, "#audio-sheet"), "the sheet stays open while the screen follows the player"
+    ctx.close()
+
+
+def test_화면이_따라가지_못해도_시트는_재생하는_장의_이름을_보인다(browser):
+    """다음 장의 본문을 받지 못하면 화면은 앞 장에 남고 바를 다시 그리지 않는다. 시트는 플레이어가 새 장을 받기 시작할 때
+    (`loadstart`) 그 장의 이름으로 바뀐다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.route("**/data/bible/gen-2.json", lambda route: route.abort())
+    # The stub's src setter fetches nothing, so the player sends no loadstart of its own: send it when the engine plays the
+    # chapter it has just put in the player.
+    page.evaluate("""() => {
+      const a = window.__audio;
+      const play = a.play.bind(a);
+      a.play = () => { a.dispatchEvent(new Event('loadstart')); return play(); };
+    }""")
+    open_player_sheet(page)
+    page.locator("#audio-sheet .audio-sheet-next").click()
+    expect(page.locator("#audio-sheet-title")).to_have_text("창세기 2장")
+    assert page.evaluate("() => location.pathname") == "/gen/1"
+    ctx.close()
+
+
+def test_시트를_연_채_장이_끝나면_시트는_열린_채_다음_장을_보인다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    open_player_sheet(page)
+    _end(page)
+    _wait_path(page, "/gen/2")
+    assert _is_visible(page, "#audio-sheet")
+    expect(page.locator("#audio-sheet-title")).to_have_text("창세기 2장")
+    expect(page.locator(".audio-title")).to_have_text("창세기 2장")
+    ctx.close()
+
+
+def test_다른_화면으로_가면_시트가_닫힌다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    open_player_sheet(page)
+    # The tab bar on the small layout, the top bar's tab on the large one: the same click handler (tabbar.js).
+    page.locator("#tab-bar [data-tab='home']:visible, #header-home:visible").first.click()
+    page.wait_for_function("() => document.getElementById('audio-sheet').hidden === true", timeout=3000)
+    page.wait_for_function("() => document.getElementById('audio-bar').hidden === true", timeout=3000)
+    ctx.close()
+
+
+def test_시트를_연_채_mp3를_받지_못하면_시트를_닫고_안내를_보인다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    open_player_sheet(page)
+    page.evaluate("""() => {
+      const a = window.__audio;
+      Object.defineProperty(a, 'error', { get: () => ({ code: 2 }), configurable: true });
+      a.dispatchEvent(new Event('error'));
+    }""")
+    page.wait_for_selector(".audio-unavailable")
+    page.wait_for_function("() => document.getElementById('audio-sheet').hidden === true", timeout=3000)
+    assert _is_visible(page, ".audio-unavailable")
     ctx.close()
 
 
@@ -273,8 +349,10 @@ def test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_
     assert shown_at == "/gen/1", "the screen stays where it was: nothing plays to follow"
     assert page.evaluate("() => window.getCurrentAudio()") is None, "the failed chapter must leave the player empty"
     expect(page.locator(".audio-unavailable")).to_have_count(1)
-    # The player stopped with no press: a screen reader user hears why (WCAG 4.1.3).
-    assert page.evaluate("() => window.__said") == [UNAVAILABLE_NOTICE]
+    # The screen still shows 1장: the notice names the chapter that failed (known-issues §118).
+    expect(page.locator(".audio-unavailable")).to_have_text("창세기 2장 오디오 파일을 준비 중입니다.")
+    # The player stopped with no press: a screen reader user hears why (WCAG 4.1.3), in the same words.
+    assert page.evaluate("() => window.__said") == ["창세기 2장 오디오 파일을 준비 중입니다."]
     assert not errors, errors
     ctx.close()
 
@@ -388,7 +466,7 @@ def test_목록을_기다리는_사이_누른_재생은_넘어가며_끊기지_�
     ctx.close()
 
 
-@pytest.mark.parametrize("control", [".audio-play-btn", ".audio-progress", ".audio-speed-btn"])
+@pytest.mark.parametrize("control", [".audio-play-btn", ".audio-open-btn"])
 def test_넘어가도_오디오_바의_키보드_초점을_지킨다(browser, control):
     """화면이 다음 장으로 따라가면 라우터가 오디오 바를 새로 그린다. 사용자가 하지 않은 일이라 키보드로 재생을 시작한 분의 초점이
     문서 맨 앞으로 빠지면 안 된다. 새 바의 같은 컨트롤로 초점을 옮긴다(WCAG 2.4.3)."""
@@ -615,11 +693,12 @@ def test_마지막_장은_반복하지_않는다(browser):
 
 
 def test_끝_가까이에서_처음으로_옮기면_넘어가지_않는다(browser):
-    """사용자가 진행 막대를 끝 가까이에서 처음으로 끌어도 반복 재생이 돌아온 것으로 보지 않는다."""
+    """사용자가 시트의 재생 위치 막대를 끝 가까이에서 처음으로 끌어도 반복 재생이 돌아온 것으로 보지 않는다."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     _playing_with_loop(page)
     _play_to(page, 99.5)
-    page.evaluate("""() => { const p = document.querySelector('.audio-progress'); p.value = '0';
+    open_player_sheet(page)
+    page.evaluate("""() => { const p = document.querySelector('.audio-sheet-progress'); p.value = '0';
       p.dispatchEvent(new Event('input')); window.__audio.dispatchEvent(new Event('seeking')); }""")
     page.wait_for_timeout(1000)
     assert page.evaluate("() => location.pathname") == "/gen/1"
@@ -658,10 +737,11 @@ def test_재생_기록은_앞_페이지의_줄에_이어_넘어가기를_적는�
 
 
 def test_재생_기록은_앱이_시키지_않은_재생_위치_이동을_가린다(browser):
-    """잠금 화면의 10초 앞뒤 단추는 플레이어를 직접 옮긴다. 재생 모듈이 옮긴 것(진행 막대)과 가려 적는다."""
+    """잠금 화면의 10초 앞뒤 단추는 플레이어를 직접 옮긴다. 재생 모듈이 옮긴 것(시트의 재생 위치 막대)과 가려 적는다."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     page.evaluate("() => window.__audio.dispatchEvent(new Event('seeking'))")
-    page.evaluate("""() => { const p = document.querySelector('.audio-progress'); p.value = '30';
+    open_player_sheet(page)
+    page.evaluate("""() => { const p = document.querySelector('.audio-sheet-progress'); p.value = '30';
       p.dispatchEvent(new Event('input')); window.__audio.dispatchEvent(new Event('seeking')); }""")
     seeks = [line for line in _log_lines(page) if "플레이어 seeking" in line or "사용자 이동" in line]
     assert "앱이 시키지 않은 이동" in seeks[0], seeks
