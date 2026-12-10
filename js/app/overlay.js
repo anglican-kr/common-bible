@@ -164,6 +164,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       followsAudio = false,
     } = opts;
 
+    // A swipe on the scrim never scrolls the page behind it (_containTouchScroll).
+    if (scrim) _containTouchScroll(scrim);
+
     let _open = false;
     // Read at open so one overlay can be modal in one layout and not in the other; close() undoes what open() did.
     let _modal = true;
@@ -315,6 +318,52 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     return controller;
   }
 
+  // ── A swipe on a sheet or a scrim does not scroll the page behind ───────────
+  // A swipe that nothing under the finger can scroll goes on to the page (scroll chaining), so the page behind a fixed
+  // sheet or scrim scrolls (iOS Safari, Chrome; the player sheet on an iPhone 2026-12-10). `overscroll-behavior: contain`
+  // does not stop that where the box under the finger does not overflow (iOS). So a vertical move is cancelled unless a
+  // box between the finger and the panel can still scroll that way. Sideways moves (the player sheet's seek bar is
+  // dragged sideways) and two fingers (zoom) are left to the browser.
+
+  /**
+   * @param {EventTarget | null} target
+   * @param {HTMLElement} panel
+   * @param {number} dy  this move of the finger: > 0 down, which scrolls a box toward its top
+   * @returns {boolean} whether a box from target up to panel takes the move itself
+   */
+  function _scrollsWithin(target, panel, dy) {
+    for (let el = target instanceof Element ? target : null; el; el = el.parentElement) {
+      if (el.scrollHeight > el.clientHeight + 1) {
+        const overflow = getComputedStyle(el).overflowY;
+        if ((overflow === "auto" || overflow === "scroll")
+            && (dy > 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1)) return true;
+      }
+      if (el === panel) break;
+    }
+    return false;
+  }
+
+  /** @param {HTMLElement} panel  a sheet, or a scrim */
+  function _containTouchScroll(panel) {
+    let lastX = 0;
+    let lastY = 0;
+    panel.addEventListener("touchstart", (e) => {
+      lastX = e.touches[0].clientX;
+      lastY = e.touches[0].clientY;
+    }, { passive: true });
+    panel.addEventListener("touchmove", (e) => {
+      if (e.touches.length !== 1) return;
+      const { clientX, clientY } = e.touches[0];
+      const dx = clientX - lastX;
+      const dy = clientY - lastY;
+      lastX = clientX;
+      lastY = clientY;
+      // A move the browser already scrolls with can no longer be cancelled.
+      if (!e.cancelable || Math.abs(dx) > Math.abs(dy) || dy === 0) return;
+      if (!_scrollsWithin(e.target, panel, dy)) e.preventDefault();
+    }, { passive: false });
+  }
+
   // ── Bottom-sheet drag plumbing (ADR-032 §2) ─────────────────────────────────
   // Shared pointer batching for drag-resizable bottom sheets, factored out of
   // the bookmark drawer + cite sheet (which previously hand-rolled identical
@@ -350,6 +399,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   space under them).
    */
   function attachSheetDrag(handle, sheet, { onClose, maxRatio = 0.9, minHeight, fitContent = false }) {
+    _containTouchScroll(sheet);
     let startY = 0;
     let startH = 0;
     /** @param {number} clientY */
