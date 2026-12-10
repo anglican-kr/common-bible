@@ -25,7 +25,7 @@ title: "fix: 방문 기록에서 소속교회와 세례명을 가림"
 
 ## 검증
 
-- 유닛: `node --test tests/unit/*.test.js` 전부 통과(2,720건). `npm run typecheck` 통과. 새 시험은 `gtag-init.test.js`의 가린 주소와 앱을 열 때의 `set`, `routing.test.js`의 `trackPageView`와 `flushPageViews`(표시 구간 `PAGE_VIEW`)다. 작업 폴더에서 `strip_deploy.test.js`는 개발 의존성이 없어 처음에 실패했고, `npm ci` 뒤 통과했다.
+- 유닛: `node --test tests/unit/*.test.js` 전부 통과(2,735건). `npm run typecheck` 통과. 새 시험은 `gtag-init.test.js`의 가린 주소와 앱을 열 때의 `set`, `routing.test.js`의 `trackPageView`와 `flushPageViews`(표시 구간 `PAGE_VIEW`)다. 작업 폴더에서 `strip_deploy.test.js`는 개발 의존성이 없어 처음에 실패했고, `npm ci` 뒤 통과했다.
 - e2e(Chromium, 로컬 서버 8080):
   - `test_lectionary_view.py` 전부 통과(115건). 축성일(용인성당 2025-01-31, 강동성당 2025-05-11)과 세례명(레오나드 2026-11-06) 화면의 방문 기록이 그날의 기본 독서 방문과 같고, 대기열 전체에 `my-dedication`, `my-saint`, 교회 이름과 식별자, 성인 이름이 없는지 본다.
   - `test_navigation.py`, `test_analytics_guard.py`: 98건 가운데 97건 통과. 실패한 `test_multi_segment_spec_the_app_does_not_write_opens_chapter[repeated-segments]`는 시스템 Python 3.13으로 띄운 서버가 255자가 넘는 주소에 응답하지 못하는 알려진 함정이다(`docs/workflow.md` 「작업 중 함정」). 이번 변경과 관계없다.
