@@ -1,6 +1,7 @@
 ---
 date: 2026-12-10
 branch: fix/audio-timer-chapter-end
+pr: 894
 title: "fix: 타이머를 듣던 장 끝에서 멈추게"
 ---
 
