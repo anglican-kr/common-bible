@@ -77,7 +77,7 @@ const AUDIO_NOTICE_TEXT = {
 };
 
 // 연속 재생으로 넘어간 장의 mp3를 받지 못하면 화면은 그 앞 장에 머문다. 안내만 보고는 어느 장의 일인지 알 수 없으므로 그 장의
-// 이름을 앞에 둔다(known-issues §118). 준비 중 안내의 문구는 사용자 결정 2026-12-10, 오프라인 안내는 가안이다.
+// 이름을 앞에 둔다(known-issues §118). 두 안내의 문구는 사용자 결정 2026-12-10이다.
 /**
  * Does the last syllable end in a final consonant? A copy of helpers.js `hasBatchim`: this block runs alone in the unit
  * test's vm, with no imports.

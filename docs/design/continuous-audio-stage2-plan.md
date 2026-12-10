@@ -110,7 +110,7 @@
 
 **파일:** 고치기 `js/app/audio-player.js`(`showAudioUnavailable`), 시험 `tests/e2e/test_audio_continuous.py`
 
-**인터페이스:** `AUDIO_ERROR_NOTICE` 구간에 `noticeText(notice: AudioNotice, name: string | null): string`을 더한다. 이름이 없으면 지금 글(`AUDIO_NOTICE_TEXT`) 그대로, 있으면 「창세기 3장 오디오 파일을 준비 중입니다.」(사용자 결정 2026-12-10)와 「창세기 3장은 인터넷에 연결하면 들을 수 있습니다.」(가안, 아래 「정한 문구」). 조사 「은/는」은 `hasBatchim`으로 고르는데, 이 구간은 바깥 import가 없으므로 받침을 보는 짧은 함수를 구간 안에 둔다. `showAudioUnavailable(notice, stoppedPlay, name?: string | null)`는 받지 못한 장(`spot()`)이 바를 그린 장과 다를 때만 `chapterName`을 넘긴다. 스크린 리더에 알리는 글도 같다.
+**인터페이스:** `AUDIO_ERROR_NOTICE` 구간에 `noticeText(notice: AudioNotice, name: string | null): string`을 더한다. 이름이 없으면 지금 글(`AUDIO_NOTICE_TEXT`) 그대로, 있으면 「창세기 3장 오디오 파일을 준비 중입니다.」(사용자 결정 2026-12-10)와 「창세기 3장은 인터넷에 연결하면 들을 수 있습니다.」(사용자 결정 2026-12-10, 아래 「정한 문구」). 조사 「은/는」은 `hasBatchim`으로 고르는데, 이 구간은 바깥 import가 없으므로 받침을 보는 짧은 함수를 구간 안에 둔다. `showAudioUnavailable(notice, stoppedPlay, name?: string | null)`는 받지 못한 장(`spot()`)이 바를 그린 장과 다를 때만 `chapterName`을 넘긴다. 스크린 리더에 알리는 글도 같다.
 
 - [ ] **단계 1:** 유닛 `audio-player.test.js`에 `noticeText("unavailable", "창세기 3장") === "창세기 3장 오디오 파일을 준비 중입니다."`, `noticeText("offline", "창세기 3장") === "창세기 3장은 인터넷에 연결하면 들을 수 있습니다."`, `noticeText("offline", "집회서 머리말") === "집회서 머리말은 인터넷에 연결하면 들을 수 있습니다."`, `noticeText("unavailable", null) === "오디오 파일을 준비 중입니다."`를 더한다. e2e `test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_옮기지_않는다`에 `.audio-unavailable`의 글이 「창세기 2장 오디오 파일을 준비 중입니다.」라는 확인을 더한다. 둘의 실패를 본다.
 - [ ] **단계 2:** 고치고 통과를 본다. 같은 장의 안내를 보는 `test_audio.py`의 시험(`test_audio_error_shows_unavailable_message`와 오프라인 안내)이 그대로 통과한다.
@@ -219,4 +219,4 @@ test("fadePlan: 마지막 30초 동안 1에서 0으로 줄인다", () => {
 - 타이머로 멈췄을 때의 알림: 「타이머가 끝나 재생을 멈췄습니다.」
 - 타이머를 고르거나 껐을 때의 알림: 「타이머를 30분으로 맞췄습니다.」, 「타이머를 껐습니다.」
 - 넘어간 장의 mp3를 받지 못한 안내(known-issues §118): 「창세기 3장 오디오 파일을 준비 중입니다.」
-- 같은 경우의 오프라인 안내는 가안이다: 「창세기 3장은 인터넷에 연결하면 들을 수 있습니다.」 사용자가 고치면 바꾼다.
+- 같은 경우의 오프라인 안내: 「창세기 3장은 인터넷에 연결하면 들을 수 있습니다.」
