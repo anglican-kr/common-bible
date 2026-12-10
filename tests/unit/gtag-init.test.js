@@ -14,8 +14,13 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// The module's one export (routing.js imports it) is dropped so the file runs as a plain script in the vm.
-const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/gtag-init.js"), "utf8").replace(/\nexport \{ pageViewAddress \};\s*$/, "\n");
+// Both files run as one plain script in the vm: the import line and the export lines are dropped, and the address
+// module goes first, as the browser evaluates it before gtag-init.js.
+const ADDRESS_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/masked-address.js"), "utf8")
+  .replace(/\nexport \{ pageViewAddress \};\s*$/, "\n");
+const SOURCE = ADDRESS_SOURCE + fs.readFileSync(path.resolve(__dirname, "../../js/gtag-init.js"), "utf8")
+  .replace(/^import \{ pageViewAddress \} from "\.\/app\/masked-address\.js";$/m, "")
+  .replace(/\nexport \{\};\s*$/, "\n");
 
 /**
  * Runs gtag-init.js on a page opened at `href` and returns the queued commands (as arrays), the `window.gtag` it left
@@ -25,7 +30,7 @@ const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/gtag-init.js"),
 function run(href = "https://bible.anglican.kr/") {
   const ctx = vm.createContext({ URL, URLSearchParams, location: new URL(href) });
   ctx.window = ctx;
-  vm.runInContext(SOURCE, ctx, { filename: "gtag-init.js" });
+  vm.runInContext(SOURCE, ctx, { filename: "masked-address.js+gtag-init.js" });
   // Array.from builds the arrays in this realm, and JSON copies the vm's objects, so deepEqual compares them with ours.
   const queue = () => Array.from(ctx.dataLayer, (/** @type {ArrayLike<unknown>} */ args) => JSON.parse(JSON.stringify(Array.from(args))));
   return { queue, gtag: ctx.gtag, pageViewAddress: /** @type {(href: string) => string} */ (ctx.pageViewAddress) };
@@ -115,4 +120,15 @@ test("gtag-init: 앱을 연 주소에서 고른 값을 뺀 주소를 태그에 �
   const set = queue.findIndex((a) => a[0] === "set");
   assert.deepEqual(queue[set], ["set", { page_location: `${SITE}/lectionary/2026-11-06` }]);
   assert.ok(set < queue.findIndex((a) => a[0] === "config"), "config보다 먼저");
+});
+
+test("앱 모듈은 애널리틱스 파일을 가져오지 않는다: 차단기가 막거나 실행 중에 던져도 앱은 그대로 돈다", () => {
+  // routing.js took `pageViewAddress` from gtag-init.js for a while (PR #898): a blocked or failing analytics file then
+  // stopped the router from loading, and with it every screen. The address now comes from js/app/masked-address.js.
+  const dir = path.resolve(__dirname, "../../js");
+  const files = [path.join(dir, "app.js"), ...fs.readdirSync(path.join(dir, "app")).filter((f) => f.endsWith(".js")).map((f) => path.join(dir, "app", f))];
+  for (const file of files) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(text, /(?:import|from)\s*\(?\s*["'][^"']*gtag-init\.js["']/, path.relative(dir, file));
+  }
 });

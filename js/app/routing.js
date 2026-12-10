@@ -22,7 +22,7 @@
 
 import { loadBooks, loadChapter, loadPrologue } from "./data-fetch.js";
 import { isWellFormedSpec } from "./verse-spec.js";
-import { pageViewAddress } from "../gtag-init.js";
+import { pageViewAddress } from "./masked-address.js";
 import { startReadingTracker, stopReadingTracker, placeRecord } from "./reading-progress.js";
 import {
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
@@ -427,13 +427,17 @@ const _pendingPageViews = new Set();
 // the user may have moved on, and the earlier screen's visit would go out under the next screen's title and address
 // (known-issues §76 — iOS Safari has no requestIdleCallback, so the send waits 200 ms there).
 /**
- * 화면을 다 그린 뒤 방문 기록을 하나 보낸다. 주소는 방문 기록에 싣는 주소다(`pageViewAddress`, ADR-041 §8).
+ * 화면을 다 그린 뒤 태그에 이 화면의 주소와 제목을 정해 두고, `send`면 방문 기록을 하나 보낸다. 주소는 방문 기록에 싣는 주소다(`pageViewAddress`,
+ * ADR-041 §8). 방문으로 세지 않는 화면(오디오가 넘긴 장, 업데이트로 다시 연 화면, 창 크기가 바뀌어 다시 그린 캘린더)도 주소와 제목은 정한다. 정하지 않으면
+ * 태그가 스스로 보내는 기록(스크롤, 머문 시간)이 앞 화면의 주소와 제목을 싣고, 업데이트로 다시 연 세례명 줄과 축성일 화면에서는 문서 제목 「전례독서」를 싣는다.
+ * @param {boolean} [send]  방문 기록을 보내는가(`route`의 `pageView`)
  * @param {string} [title]  방문 기록의 제목. 주지 않으면 문서 제목이다. 세례명 줄과 축성일 화면은 그날을 소속교회와 세례명 없이 열 때의 제목을 준다(ADR-041 §8)
  */
-function trackPageView(title) {
+function trackPageView(send = true, title) {
   // A screen reopened by an app update was drawn, and counted, before the reload: the user did not open it again
-  // (ADR-067 §4). Asked before anything else, so the answer is used up by the first screen drawn either way.
-  if (window.tabHistory?.takeUpdateReopen()) return;
+  // (ADR-067 §4). Asked before anything else on a screen that would send, so the answer is used up by the first such
+  // screen either way.
+  const reopened = send && window.tabHistory?.takeUpdateReopen();
   if (typeof gtag !== "function") return;
   const href = pageViewAddress(location.href);
   const url = new URL(href);
@@ -442,6 +446,10 @@ function trackPageView(title) {
     page_location: href,
     page_path: url.pathname + url.search,
   };
+  // Set now, not with the idle send below: a later screen drawn before that callback runs must not be overwritten by
+  // this one. The page_view carries its own title and address, so it does not need these.
+  gtag("set", { page_title: params.page_title, page_location: params.page_location });
+  if (!send || reopened) return;
   const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
   _pendingPageViews.add(params);
   idle(() => {
@@ -457,13 +465,8 @@ function flushPageViews() {
   _pendingPageViews.clear();
 }
 
-/**
- * 방문 기록을 태그에 넘긴다. 그 주소와 제목을 태그에도 정해 두어, 태그가 스스로 보내는 기록(스크롤, 머문 시간 등)도 문서 제목과 주소 전체 대신
- * 이것을 싣는다(ADR-041 §8).
- * @param {{ page_title: string, page_location: string, page_path: string }} params
- */
+/** 방문 기록을 태그에 넘긴다. @param {{ page_title: string, page_location: string, page_path: string }} params */
 function sendPageView(params) {
-  gtag("set", { page_title: params.page_title, page_location: params.page_location });
   gtag("event", "page_view", params);
 }
 // ── END PAGE_VIEW ──
@@ -742,7 +745,7 @@ async function route(opts) {
         dismissLaunchScreen();
         updatePageMeta();
       }
-      if (pageView) trackPageView();
+      trackPageView(pageView);
       return;
     }
 
@@ -759,7 +762,7 @@ async function route(opts) {
         window.renderBookmarksView();
         dismissLaunchScreen();
         updatePageMeta({ title: "북마크", description: "공동번역성서 북마크 목록" });
-        if (pageView) trackPageView();
+        trackPageView(pageView);
         return;
       }
       // Desktop fallback: show the book list, then open the bookmark drawer
@@ -770,7 +773,7 @@ async function route(opts) {
       dismissLaunchScreen();
       updatePageMeta({ title: "북마크", description: "공동번역성서 북마크 목록" });
       openBookmarkDrawer(null, null);
-      if (pageView) trackPageView();
+      trackPageView(pageView);
       return;
     }
 
@@ -791,7 +794,7 @@ async function route(opts) {
       const readTitle = await window.renderBookmarkReadView(parsed.folderId);
       if (isStale()) return;
       updatePageMeta({ title: readTitle || "북마크 읽기", description: "북마크한 본문 모아 읽기" });
-      if (pageView) trackPageView();
+      trackPageView(pageView);
       return;
     }
 
@@ -811,7 +814,7 @@ async function route(opts) {
       if (view === "lectionary") holdReadingPlace("#app :is(h2, h3, p, .verse[data-vref])");
       const { title, pageViewTitle } = typeof shown === "string" ? { title: shown, pageViewTitle: undefined } : shown;
       updatePageMeta({ title, description: LAZY_VIEW_DESCRIPTIONS[view] });
-      if (pageView) trackPageView(pageViewTitle);
+      trackPageView(pageView, pageViewTitle);
       return;
     }
 
@@ -820,7 +823,7 @@ async function route(opts) {
         window.renderSettingsView();
         dismissLaunchScreen();
         updatePageMeta({ title: "설정", description: "공동번역성서 설정" });
-        if (pageView) trackPageView();
+        trackPageView(pageView);
         return;
       }
       // Desktop fallback: settings is a popover anchored to the header gear, not
@@ -834,7 +837,7 @@ async function route(opts) {
       /** @type {HTMLElement | null} */
       const gear = document.querySelector("#settings-anchor .settings-btn");
       if (gear) gear.click();
-      if (pageView) trackPageView();
+      trackPageView(pageView);
       return;
     }
 
@@ -861,7 +864,7 @@ async function route(opts) {
       dismissLaunchScreen(); // Start fade-out immediately
       renderBookList(books, divisionOrder()[0]);
       updatePageMeta();
-      if (pageView) trackPageView();
+      trackPageView(pageView);
       return;
     }
 
@@ -874,7 +877,7 @@ async function route(opts) {
         title: divLabel,
         description: `공동번역성서 ${divLabel} 목록`,
       });
-      if (pageView) trackPageView();
+      trackPageView(pageView);
       return;
     }
 
@@ -893,7 +896,7 @@ async function route(opts) {
         title: book.name_ko,
         description: `${book.name_ko} — 공동번역성서 전문 읽기`,
       });
-      if (pageView) trackPageView();
+      trackPageView(pageView);
       return;
     }
 
@@ -933,7 +936,7 @@ async function route(opts) {
         title: `${book.name_ko} 머리말`,
         description: `${book.name_ko} 머리말 — 공동번역성서`,
       });
-      if (pageView) trackPageView();
+      trackPageView(pageView);
       return;
     }
 
@@ -976,7 +979,7 @@ async function route(opts) {
       // 송가는 송가 이름이다(「이사야 셋째 송가」, ADR-047 §2)
       const label = chapterLabel(book, chapter);
       updatePageMeta({ title: label, description: `${label} — 공동번역성서` });
-      if (pageView) trackPageView();
+      trackPageView(pageView);
     }
   } catch (err) {
     console.error(err);

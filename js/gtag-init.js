@@ -1,35 +1,16 @@
 // @ts-check
 
+import { pageViewAddress } from "./app/masked-address.js";
+
 window.dataLayer = window.dataLayer || [];
 // The body pushes the `arguments` object exactly as Google's snippet does, so
 // what gtag.js receives is unchanged. The unused rest parameter only declares
 // the arity: TypeScript 7 no longer infers parameters from `arguments`.
 /** @param {...unknown} _args */
 function gtag(..._args) { (window.dataLayer ??= []).push(arguments); }
-
-// 전례독서 주소에서 고른 전례일, 트랙, 독서 세트, 본기도를 정하는 값(routing.js `parsePath`). 방문 기록에는 싣지 않는다(ADR-041 §8)
-const PICK_KEYS = ["obs", "track", "set", "collect"];
-
-/**
- * 방문 기록에 싣는 주소(ADR-041 §8). 전례독서 주소에서 고른 전례일, 트랙, 독서 세트, 본기도(`PICK_KEYS`)를 뺀다. 세례명 줄(`?obs=my-saint`)과
- * 축성일(`?obs=my-dedication`)의 주소는 날짜와 함께 남아 세례명과 소속교회를 짐작하게 하고, 축성일이 먼저 열리는 날의 평일 줄(`?obs=grid:…`)과
- * 트랙이 없는 세례명 줄과 축성일의 주소도 같은 날 다른 사람의 주소와 다르다. 누구의 방문이든 같은 값을 빼므로 그날의 방문은 모두 같은 주소다. 다른 화면의 주소는 그대로다.
- * @param {string} href  주소 전체(`location.href`)
- * @returns {string}
- */
-function pageViewAddress(href) {
-  const url = new URL(href);
-  if (url.pathname !== "/lectionary" && !url.pathname.startsWith("/lectionary/")) return href;
-  const kept = [...url.searchParams].filter(([k]) => !PICK_KEYS.includes(k));
-  if (kept.length === [...url.searchParams].length) return href;
-  // Assigning "" drops the "?" too; URLSearchParams.delete leaves a bare "?" on older engines.
-  url.search = kept.length ? new URLSearchParams(kept).toString() : "";
-  return url.href;
-}
-
 gtag("js", new Date());
 // 태그가 스스로 보내는 기록(스크롤, 머문 시간 등)은 정해 둔 주소를 싣는다. 정해 두지 않으면 태그는 지금 주소 전체를 실으므로, 앱을 세례명 줄이나 축성일 주소로 열었을
-// 때 첫 방문 기록 전에 나가는 기록이 그 주소를 싣는다(ADR-041 §8). 화면마다 앱이 방문 기록과 함께 다시 정한다(routing.js `sendPageView`)
+// 때 첫 방문 기록 전에 나가는 기록이 그 주소를 싣는다(ADR-041 §8). 화면을 그릴 때마다 앱이 그 화면의 주소와 제목으로 다시 정한다(routing.js `trackPageView`)
 gtag("set", { page_location: pageViewAddress(location.href) });
 // The app sends each screen's page_view itself once the screen is drawn (routing.js trackPageView), with the title and
 // address of what is on screen. Left to its default, the tag would also send the first screen on its own, often before
@@ -48,4 +29,6 @@ gtag("config", "G-2Q4SRGVNQN", { send_page_view: false, cookie_domain: "none", c
 // the assignment below restores the cross-module reach.
 window.gtag = gtag;
 
-export { pageViewAddress };
+// ESM module marker (ADR-019). No runtime effect; signals TypeScript that
+// this file is module-scoped, isolating function/typedef names.
+export {};

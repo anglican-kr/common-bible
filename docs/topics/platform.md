@@ -1,6 +1,6 @@
 # 앱 뼈대, 모듈, 타입, 테스트, 저장소 구성
 
-소유 코드: `js/app.js`, `js/app/helpers.js`, `js/app/storage.js`, `js/types.d.ts`, `js/gtag-init.js`, `js/pre-fetch.js`
+소유 코드: `js/app.js`, `js/app/helpers.js`, `js/app/storage.js`, `js/types.d.ts`, `js/gtag-init.js`, `js/app/masked-address.js`, `js/pre-fetch.js`
 
 부팅과 모듈 구조(ESM), 여러 주제가 함께 쓰는 도우미와 저장소 모듈, 타입 검사, 유닛과 e2e 테스트, 네 저장소의 구성, 보안 헤더를 다룬다.
 
@@ -51,11 +51,11 @@
   - 주소가 바뀔 때 태그가 저절로 보내는 기록(애널리틱스 관리 화면의 Page changes based on browser history events)은 위 측정 ID의 스트림에서 꺼 두었다(pitfalls §43). 그래서 화면을 옮기지 않고 주소만 바꾸는 일(캘린더 목록이 스크롤이 멈출 때 적는 위치)은 방문을 보내지 않고, 캘린더 목록도 평범한 `history.replaceState`를 쓴다. 이 설정을 다시 켜거나 설정이 켜진 스트림으로 측정 ID를 바꾸면 화면을 옮길 때마다 1건, 목록의 스크롤이 멈출 때마다 1건이 더 기록된다.
   - 업데이트로 다시 불러온 화면은 방문을 다시 보내지 않는다(사용자 결정 2026-12-03, ADR-067 §4). 다시 불러오기 직전에 적는 기억(`bible-update-restore`)에 그 화면을 이미 그려 방문을 보냈는지(`seen`)를 함께 적고, 다시 연 화면의 주소가 같으면 `trackPageView`가 한 번 건너뛴다(`tab-history.js`의 `takeUpdateReopen`). 링크로 간 화면을 받는 동안 다시 불러왔으면 보내지 않은 방문이라 1건을 보낸다. 손으로 한 새로 고침은 기억이 없어 전처럼 1건이다.
   - **방문 기록에서 소속교회와 세례명을 가린다**(ADR-041 §8). 세례명 줄과 축성일을 연 방문이 그날 다른 사람의 방문과 같게 한다. 화면의 주소와 문서 제목은 그대로다.
-    - 주소: 전례독서 주소(`/lectionary`, `/lectionary/…`)에서 `obs`, `track`, `set`, `collect`를 뺀다(`gtag-init.js`의 `pageViewAddress`, `routing.js`가 가져다 쓴다). 다른 값(`office`, `rite`, 「또는」의 칸 등)은 차례 그대로 남고, 다른 화면의 주소는 받은 그대로다.
+    - 주소: 전례독서 주소(`/lectionary`, `/lectionary/…`)에서 `obs`, `track`, `set`, `collect`를 뺀다(`masked-address.js`의 `pageViewAddress`. `gtag-init.js`와 `routing.js`가 함께 쓴다. 라우터가 애널리틱스 파일을 가져오면 차단기가 그 파일을 막거나 그 파일이 실패할 때 앱 전체가 뜨지 않아 따로 둔다). 다른 값(`office`, `rite`, 「또는」의 칸 등)은 차례 그대로 남고, 다른 화면의 주소는 받은 그대로다.
     - 제목: 세례명 줄이나 축성일을 연 화면(`privateSelection`)은 문서 제목이 「전례독서」이고, 방문 기록의 제목은 그날을 소속교회와 세례명 없이 열 때의 제목이다(「연중 3주 금요일 전례독서」). 전례독서 화면이 두 제목을 함께 돌려주고(`ViewTitle`), 라우터가 방문 기록의 제목으로 `trackPageView`에 넘긴다. 이 제목을 얻으려고 그 화면에서만 화면 모델을 소속교회와 세례명 없이 한 번 더 만든다(`lectionaryModelOf`의 `personal: false`).
-    - 태그가 스스로 보내는 기록: 방문 기록을 보낼 때마다 그 주소와 제목을 태그에 정해 둔다(`sendPageView`의 `gtag("set", …)`). 앱을 열 때도 가린 주소를 먼저 정해 둔다(`gtag-init.js`). 태그가 이 값을 스크롤과 머문 시간 기록에 쓰는지는 e2e가 태그를 막아 확인하지 못했고, 대기열(`dataLayer`)에 쌓인 명령만 본다.
+    - 태그가 스스로 보내는 기록: 화면을 그릴 때마다 그 화면의 주소와 제목을 태그에 정해 둔다(`trackPageView`의 `gtag("set", …)`). 방문으로 세지 않는 화면(오디오가 넘긴 장, 업데이트로 다시 연 화면, 창 크기가 바뀌어 다시 그린 캘린더)도 정한다. 정하지 않으면 그 뒤의 스크롤과 머문 시간이 앞 화면의 주소와 제목을 싣고, 업데이트로 다시 연 세례명 줄은 문서 제목 「전례독서」를 싣는다. 앱을 열 때도 가린 주소를 먼저 정해 둔다(`gtag-init.js`). 태그가 이 값을 스크롤과 머문 시간 기록에 쓰는지는 e2e가 태그를 막아 확인하지 못했고, 대기열(`dataLayer`)에 쌓인 명령만 본다.
     - 보고서에서는 어느 전례일, 트랙, 독서 세트를 골랐는지 주소로 가릴 수 없다. 고른 전례일의 이름은 제목에 남는다.
-  - 테스트: 유닛(`gtag-init.test.js`. 첫 화면 설정, 두 곳의 측정 ID가 같은지, 가린 주소. `routing.test.js`의 `trackPageView`), e2e(`test_lectionary_view.py`의 축성일과 세례명 방문 기록, `test_navigation.py`의 방문 기록. 구글 태그 대신 흉내를 실어, 링크와 뒤로 가기와 `route()`의 갈래마다 처음 연 화면에서 앱이 보내는 것을 세고, 업데이트로 다시 불러온 화면이 보내지 않는 것을 본다).
+  - 테스트: 유닛(`gtag-init.test.js`. 첫 화면 설정, 두 곳의 측정 ID가 같은지, 가린 주소, 앱 모듈이 애널리틱스 파일을 가져오지 않는지. `routing.test.js`의 `trackPageView`), e2e(`test_lectionary_view.py`의 축성일과 세례명 방문 기록, `test_navigation.py`의 방문 기록. 구글 태그 대신 흉내를 실어, 링크와 뒤로 가기와 `route()`의 갈래마다 처음 연 화면에서 앱이 보내는 것을 세고, 업데이트로 다시 불러온 화면이 보내지 않는 것을 본다).
   - e2e는 구글 애널리틱스로 요청을 보내지 않는다(2026-11-24). e2e가 띄우는 Chromium이 구글 태그와 그 요청이 가는 주소의 이름을 풀지 못해(`tests/e2e/conftest.py`의 `ANALYTICS_HOSTS`), 화면의 태그 요청이 바로 실패하고 앱은 `gtag-init.js`의 대기열(`dataLayer`)에만 쌓는다. 환경 변수나 브라우저를 띄우는 인자로 프록시를 정한 기기에서도 그 주소들은 프록시를 거치지 않아 같은 자리에서 실패한다. e2e는 시작할 때 이 차단이 듣는지 한 번 확인하고, 듣지 않는 기기(운영체제의 프록시 설정 등)에서는 멈춘다. 막는 주소는 `index.html`의 CSP가 허용한 구글 주소를 와일드카드까지 모두 덮어야 한다. CSP에 구글 주소를 더하면 그 목록에도 더한다(`test_analytics_guard.py`가 견준다). 릴리스 전의 CSP 점검(`tools/csp`)은 정책을 실제 요청으로 확인하는 도구라 구글에 진짜 요청을 보낸다.
 - **모노레포 4분할** (2026-05-11, ADR-020). 앱, 데이터, 오디오, 서버의 네 저장소로 나눴다. data는 본 저장소의 `data/`에 서브모듈로 붙고, audio는 data 안에 다시 서브모듈로 붙는다(nested). server는 따로 clone한다.
 - **`books.json`은 미리 받기와 `pre-fetch.js`가 한 요청으로 받는다**(2026-12-02, ADR-007 §5). `index.html`의 미리 받기 링크(`<link rel="preload" as="fetch">`)에는 `crossorigin`이 없고, `pre-fetch.js`의 `fetch()`는 no-cors와 자격 증명 `include`로 같은 요청을 보낸다. 둘이 다르면 WebKit과 Chromium이 파일을 한 번 더 받는다(known-issues §13.5 해소). 같은 출처의 no-cors 응답은 그대로 읽힌다.
