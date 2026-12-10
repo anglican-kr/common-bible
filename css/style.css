@@ -5410,13 +5410,14 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 /* Padding makes a touch target around the 4px bar; touch-action: none keeps a drag-resize from scrolling the
-   page. */
+   page. Little space under the bar, as in the book filter sheet (.book-filter-handle): the header right below
+   brings its own (사용자 요청 2026-12-11). */
 #cite-sheet-handle,
 #audio-sheet-handle {
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: var(--space-3) 0;
+  padding: var(--space-3) 0 var(--space-1);
   cursor: ns-resize;
   touch-action: none;
 }
@@ -5458,9 +5459,17 @@ body.cites-shown .note-anchor--variant:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-1) var(--space-4) var(--space-3);
   border-bottom: 1px solid var(--border);
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+}
+
+/* The side panel has no handle above the header. */
+@media (min-width: 700px) and (min-height: 600px) {
+  #cite-sheet-header,
+  #audio-sheet-header {
+    padding-top: var(--space-3);
+  }
 }
 
 #cite-sheet-title,
