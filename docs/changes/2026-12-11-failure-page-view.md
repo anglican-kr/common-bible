@@ -1,4 +1,5 @@
 ---
+pr: 900
 date: 2026-12-11
 branch: fix/failure-page-view
 title: "fix: 소리를 따라 옮긴 장의 실패 화면을 방문으로 세지 않음"
