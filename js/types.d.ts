@@ -77,6 +77,16 @@ export type OfficeBody = "readings" | "rite";
 /** 예식문의 독서 후 송가(ADR-059 §1, §3). 인쇄된 짝이거나 송가 배정표의 요일별 송가다. */
 export type OfficeCanticles = "printed" | "weekly";
 /**
+ * 설정 「해 질 때 저녁기도」가 이 기기에만 저장한 위치(ADR-074 §4). 위도와 경도는 소수 첫째 자리로 줄였고, `zone`은 저장할 때의 시간대
+ * 이름(`Intl.DateTimeFormat().resolvedOptions().timeZone`)이다.
+ */
+export interface SunsetPlace { lat: number; lon: number; zone: string; }
+/**
+ * 오늘 저녁기도를 여는 시각(자정부터의 분)과 그 까닭(ADR-074 §2). 일몰(`sunset`)이 아니면 17시다. `off`는 설정이 꺼짐, `zone`은 시간대가
+ * 저장할 때와 다름, `range`는 그날 일몰이 없거나 14시 전이나 21시부터다.
+ */
+export interface EveningStart { minutes: number; why: "sunset" | "off" | "zone" | "range"; }
+/**
  * 아침기도와 저녁기도 탭이 보이는 형식(ADR-059 §1). 독서만, 예식문(인쇄된 송가), 요일별 송가의 예식문이다. 주소는 차례로 쿼리 없음,
  * `rite=1`, `rite=1&canticles=1`이고, 설정을 따라 연 방문 기록에는 그때의 값을 적는다(`history.state.officeBody`).
  */
