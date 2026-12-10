@@ -13,9 +13,9 @@
 // from this module and this module imports nothing from the bar.
 
 import { element, spot, chapterName, seek, setRate, savePosition, go, toggle, setSleepTimer, sleepTimerEndsAt } from "./audio-engine.js";
-import { TIMER_MINUTES, timerChoiceLabel, remainingSec, timerClock, timerSpeech, timerSetSpeech } from "./audio-timer.js";
+import { timerChoices, timerChoiceLabel, remainingSec, timerClock, timerSpeech, timerSetSpeech } from "./audio-timer.js";
 
-const { el, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
+const { el, headerIcon, HEADER_ICON_PATHS, isDevHost } = window.appHelpers;
 
 // ── BEGIN PLAYER_LABELS ── (tests/unit/audio-sheet.test.js가 이 블록을 잘라 내어 검증한다)
 // 바와 시트의 시간 표시, 스크린 리더가 읽는 바의 플레이어 열기 단추의 이름(설계 continuous-audio §4). 바(audio-player.js)가 가져다 쓴다.
@@ -67,7 +67,7 @@ let _overlay = null;
 /** @type {SheetUi | null} */
 let _ui = null;
 
-/** The length last chosen (TIMER_MINUTES), pressed in the picker while the timer is on; 0 while it is off. */
+/** The length last chosen (timerChoices), pressed in the picker while the timer is on; 0 while it is off. */
 let _chosenMin = 0;
 
 /** @type {AbortController | null} The open sheet's listeners on the player. */
@@ -148,7 +148,7 @@ function _buildBody(body) {
     "aria-expanded": "false", "aria-controls": "audio-timer-picker",
   }, el("span", { className: "audio-sheet-timer-top" }, timerIcon, timerValue),
   el("span", { className: "audio-sheet-timer-name" }, "타이머"));
-  const choices = TIMER_MINUTES.map((min) => el("button", {
+  const choices = timerChoices(isDevHost(location.hostname)).map((min) => el("button", {
     className: "audio-timer-choice", type: "button", "data-minutes": String(min), "aria-pressed": "false",
   }, timerChoiceLabel(min)));
   const picker = el("div", {

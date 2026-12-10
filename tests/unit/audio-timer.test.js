@@ -34,16 +34,22 @@ function extractBlock(name) {
 const ctx = { module: { exports: {} } };
 vm.createContext(ctx);
 vm.runInContext(
-  `${extractBlock("SLEEP_TIMER")}\nmodule.exports = { TIMER_MINUTES, FADE_SEC, timerChoiceLabel, remainingSec, timerClock, timerMinutes, timerSpeech, timerSetSpeech, fadePlan };`,
+  `${extractBlock("SLEEP_TIMER")}\nmodule.exports = { TIMER_MINUTES, FADE_SEC, timerChoices, timerChoiceLabel, remainingSec, timerClock, timerMinutes, timerSpeech, timerSetSpeech, fadePlan };`,
   ctx,
 );
 const { timerChoiceLabel, remainingSec, timerClock, timerMinutes, timerSpeech, timerSetSpeech } = ctx.module.exports;
 // Arrays and objects made inside the vm have another realm's prototypes, which deepStrictEqual rejects: copy them here.
 const TIMER_MINUTES = [...ctx.module.exports.TIMER_MINUTES];
 const fadePlan = (/** @type {number} */ sec) => ({ ...ctx.module.exports.fadePlan(sec) });
+const timerChoices = (/** @type {boolean} */ dev) => [...ctx.module.exports.timerChoices(dev)];
 
 test("timerChoiceLabel", () => {
   assert.deepStrictEqual(TIMER_MINUTES.map(timerChoiceLabel), ["끄기", "30분", "1시간", "1시간 30분", "2시간"]);
+});
+test("timerChoices: dev 호스트에만 끄기 다음에 1분", () => {
+  assert.deepStrictEqual(timerChoices(false), TIMER_MINUTES);
+  assert.deepStrictEqual(timerChoices(true).map(timerChoiceLabel), ["끄기", "1분", "30분", "1시간", "1시간 30분", "2시간"]);
+  assert.strictEqual(timerSetSpeech(1), "타이머를 1분으로 맞췄습니다.");
 });
 test("remainingSec: 올림, 지나면 0", () => {
   assert.strictEqual(remainingSec(10_000, 8_500), 2);
