@@ -4,7 +4,7 @@
 페이지로 넘기기 때문이다. 휴대폰 크기의 Chromium에서 CDP의 터치 사건으로 같은 일을 재현한다(Playwright에는 훑기가 없다).
 
 - 플레이어 시트(머리, 재생 위치 막대, 재생 단추 줄), 인용 시트(머리, 본문), 검색의 책 고르기 시트(탭 줄), 북마크 저장 창의 어두운
-  배경: 위로도 아래로도 페이지가 움직이지 않는다
+  배경: 위로도 아래로도 페이지가 움직이지 않는다. 비스듬히 훑기 시작해도 그렇다
 - 시트 안에서 넘치는 목록(책 고르기 시트의 본문)은 훑으면 그 목록이 스크롤된다
 - 재생 위치 막대는 옆으로 끌면 재생 위치가 옮겨진다
 - 시트 밖의 본문을 훑으면 페이지가 스크롤된다(터치 흉내가 실제로 스크롤하는지 확인)
@@ -100,6 +100,27 @@ def test_시트를_훑어도_뒤의_페이지는_스크롤되지_않는다(brows
         before = _page_top(page)
         _swipe(page, cdp, x, y, dy=dy)
         assert _page_top(page) == before, f"{selector} dy={dy}: the page moved from {before}"
+    ctx.close()
+
+
+def test_비스듬히_훑기_시작해도_뒤의_페이지는_스크롤되지_않는다(browser):
+    """옆으로 더 많이 움직이며 시작한 훑기도 막는다. 첫 움직임을 넘기면 브라우저가 그 움직임으로 페이지를 스크롤하기 시작하고, 그 뒤의
+    움직임은 취소할 수 없다."""
+    ctx, page, cdp = _phone(browser)
+    _open_player(page)
+    page.wait_for_timeout(400)
+    x, y = _point(page, "#audio-sheet-header")
+    for sign in (-1, 1):
+        before = _page_top(page)
+        # The first move leans sideways (24 across, 14 down or up), the rest go straight down or up.
+        points = [(x + 24, y + 14 * sign)] + [(x + 24, y + 14 * sign + 15 * i * sign) for i in range(1, 14)]
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        for px, py in points:
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": px, "y": py}]})
+            page.wait_for_timeout(16)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        page.wait_for_timeout(300)
+        assert _page_top(page) == before, f"sign={sign}: the page moved from {before}"
     ctx.close()
 
 
