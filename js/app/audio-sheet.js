@@ -9,13 +9,41 @@
 // The markup is static in index.html; the body is built here on the first open. While open, the sheet listens to the
 // player (audio-engine.js `element()`) under its own AbortController and lets go on close.
 //
-// audio-player.js imports this module, and this module takes the bar's time format (PLAYER_LABELS) from it. The cycle
-// is safe: only a function declaration crosses it, and nothing here calls it while the modules load.
+// The time format and the bar's open-button name (PLAYER_LABELS) live here, so the bar (audio-player.js) imports them
+// from this module and this module imports nothing from the bar.
 
 import { element, spot, chapterName, seek, setRate, savePosition } from "./audio-engine.js";
-import { formatTime } from "./audio-player.js";
 
 const { el } = window.appHelpers;
+
+// ── BEGIN PLAYER_LABELS ── (tests/unit/audio-sheet.test.js가 이 블록을 잘라 내어 검증한다)
+// 바와 시트의 시간 표시, 스크린 리더가 읽는 바의 플레이어 열기 단추의 이름(설계 continuous-audio §4). 바(audio-player.js)가 가져다 쓴다.
+
+/** 「3:50」 @param {number} sec @returns {string} */
+function formatTime(sec) {
+  if (!isFinite(sec)) return "0:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+/** 「1분 23초」, under a minute 「23초」, a whole minute 「2분」; 0 or not a number 「0초」. @param {number} sec @returns {string} */
+function elapsedSpeech(sec) {
+  const total = isFinite(sec) && sec > 0 ? Math.floor(sec) : 0;
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  if (m === 0) return `${s}초`;
+  return s === 0 ? `${m}분` : `${m}분 ${s}초`;
+}
+
+/**
+ * The open button's name: 「플레이어 열기, 창세기 2장, 1분 23초 지남」, without the chapter part when the name is unknown.
+ * @param {string | null} name @param {number} sec @returns {string}
+ */
+function openLabel(name, sec) {
+  return name ? `플레이어 열기, ${name}, ${elapsedSpeech(sec)} 지남` : `플레이어 열기, ${elapsedSpeech(sec)} 지남`;
+}
+// ── END PLAYER_LABELS ──
 
 const SPEEDS = [1, 1.25, 1.5];
 
@@ -199,4 +227,4 @@ function closePlayerSheet() {
   _overlay?.close();
 }
 
-export { openPlayerSheet, closePlayerSheet, drawPlayerSheet };
+export { openPlayerSheet, closePlayerSheet, drawPlayerSheet, formatTime, openLabel };

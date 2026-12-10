@@ -10,8 +10,8 @@
 // Dependencies point downward: appHelpers (el / clearNode / _$ / headerIcon),
 // appStorage (show flag), data-fetch.js (the books list, to leave out the books
 // that have no recordings), audio-engine.js (the player), audio-sheet.js (the
-// player sheet the bar opens, ADR-073 §5; it takes formatTime back from here, a
-// cycle that carries only that function declaration), and the bare
+// player sheet the bar opens, ADR-073 §5, and the time format and button name
+// the bar shares with it), and the bare
 // `announce` global (app.js Phase 8 owner). The one upward edge —
 // applyAudioShow() needs the current route — reads `window.parsePath` via the
 // facade rather than importing views.js, which would create an import cycle.
@@ -20,7 +20,7 @@
 
 import { getBooksCache } from "./data-fetch.js";
 import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked } from "./audio-engine.js";
-import { openPlayerSheet, drawPlayerSheet } from "./audio-sheet.js";
+import { openPlayerSheet, drawPlayerSheet, formatTime, openLabel } from "./audio-sheet.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
@@ -43,35 +43,6 @@ function focusedBarControl() {
   if (!active || !$audioBar.contains(active)) return null;
   return BAR_CONTROLS.find((name) => active.classList.contains(name)) ?? null;
 }
-
-// ── BEGIN PLAYER_LABELS ── (tests/unit/audio-player.test.js가 이 블록을 잘라 내어 검증한다)
-// 바의 시간 표시와 스크린 리더가 읽는 플레이어 열기 단추의 이름(설계 continuous-audio §4). 시트의 시간 표시도 formatTime을 쓴다.
-
-/** 「3:50」 @param {number} sec @returns {string} */
-function formatTime(sec) {
-  if (!isFinite(sec)) return "0:00";
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
-/** 「1분 23초」, under a minute 「23초」, a whole minute 「2분」; 0 or not a number 「0초」. @param {number} sec @returns {string} */
-function elapsedSpeech(sec) {
-  const total = isFinite(sec) && sec > 0 ? Math.floor(sec) : 0;
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  if (m === 0) return `${s}초`;
-  return s === 0 ? `${m}분` : `${m}분 ${s}초`;
-}
-
-/**
- * The open button's name: 「플레이어 열기, 창세기 2장, 1분 23초 지남」, without the chapter part when the name is unknown.
- * @param {string | null} name @param {number} sec @returns {string}
- */
-function openLabel(name, sec) {
-  return name ? `플레이어 열기, ${name}, ${elapsedSpeech(sec)} 지남` : `플레이어 열기, ${elapsedSpeech(sec)} 지남`;
-}
-// ── END PLAYER_LABELS ──
 
 // ── BEGIN AUDIO_BOOKS ── (tests/unit/audio-player.test.js가 이 블록을 잘라 내어 검증한다)
 // 전례시편과 송가(`division: "liturgical"`)는 녹음이 없어 「오디오 파일을 준비 중입니다.」를 보이지 않는다. 곧 들을 수
@@ -395,5 +366,5 @@ window.getCurrentAudio = () => element();
 window.toggleAudio = toggle;
 
 // In-module callers (views.js renderChapter / renderPrologue / route)
-// receive these as explicit ESM imports. audio-sheet.js takes the time format.
-export { showAudioPlayer, hideAudioBar, applyAudioShow, formatTime };
+// receive these as explicit ESM imports.
+export { showAudioPlayer, hideAudioBar, applyAudioShow };
