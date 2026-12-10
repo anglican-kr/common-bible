@@ -1897,6 +1897,19 @@ test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
   same([1033, 1034].map((m) => ctx.officeTabAt(m, false, 1034)), [null, "evening"]);
 });
 
+test("eveningLiturgyId: 저녁 후보의 id, 없으면 null(ADR-074 §5)", () => {
+  const day = { observance: { id: "t-성토요일" }, status: "proper" };
+  const grid = { observance: { id: "grid:x" }, status: "proper" };
+  assert.strictEqual(ctx.eveningLiturgyId([day, grid, { observance: { id: "t-부활밤" }, status: "proper", evening: true }]), "t-부활밤");
+  assert.strictEqual(ctx.eveningLiturgyId([day, grid]), null);
+});
+
+test("withObs: obs를 맨 앞에 적고 다른 쿼리는 남긴다", () => {
+  assert.strictEqual(ctx.withObs("?utm_source=x", "t-부활밤"), "?obs=t-%EB%B6%80%ED%99%9C%EB%B0%A4&utm_source=x");
+  assert.strictEqual(ctx.withObs("?track=2", "a"), "?obs=a&track=2");
+  assert.strictEqual(ctx.withObs("", "a"), "?obs=a");
+});
+
 test("hourBefore: 낮기도는 감사성찬례에서, 14시부터의 감사성찬례는 낮기도에서 온다(ADR-071 §2)", () => {
   assert.strictEqual(ctx.hourBefore("midday", true), "eucharist");
   assert.strictEqual(ctx.hourBefore("eucharist", true, true), "midday");

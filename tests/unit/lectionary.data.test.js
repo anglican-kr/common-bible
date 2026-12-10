@@ -615,6 +615,13 @@ test("A3 2026-12-25 · 12-24 — 12.25 는 성탄 낮(초기 · 미결12) · 새
   same(night.collects.map((c) => c.id), [279]);
 });
 
+test("eveningLiturgyId: 해 질 때 먼저 여는 저녁 전례는 12월 24일의 성탄 밤과 성 토요일의 부활밤이다(ADR-074 §5)", { skip: SKIP }, () => {
+  assert.strictEqual(ctx.eveningLiturgyId(resolve("2026-12-24").candidates), "d1225-성탄-밤");
+  assert.strictEqual(ctx.eveningLiturgyId(resolve("2027-03-27").candidates), "t-부활밤");
+  assert.strictEqual(ctx.eveningLiturgyId(resolve("2026-12-25").candidates), null);
+  assert.strictEqual(ctx.eveningLiturgyId(resolve("2026-12-10").candidates), null);
+});
+
 test("A3 2026-06-14 연중 11주일 — 트랙 기억이 기본, URL 이 앞서고, 괄호 선택 구절 세트는 바탕에 합쳐져 긴 본문 + 선택 구절", { skip: SKIP }, () => {
   const remembered = model("2026-06-14", NONE, 2);
   assert.strictEqual(remembered.track, 2);
