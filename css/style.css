@@ -6609,7 +6609,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* The timer's choices, in the bottom row's place while open. */
+/* The timer's choices, in the bottom row's place while open. One row of equal buttons; a row too narrow for their
+   labels (the largest text size) wraps them. */
 .audio-timer-picker {
   margin-top: var(--space-4);
 }
@@ -6637,10 +6638,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 .audio-timer-choice {
-  flex: 1 1 auto;
-  min-width: 4.5rem;
+  flex: 1 1 0;
   min-height: var(--touch-target);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: transparent;

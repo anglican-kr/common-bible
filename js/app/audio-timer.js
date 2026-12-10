@@ -22,7 +22,8 @@ function timerChoices(dev) {
 }
 
 /**
- * Name of a length in the sheet's choices.
+ * Name of a length in the sheet's choices. A half hour past the hour is 「1.5시간」, short enough for the five choices to
+ * share one row (사용자 결정 2026-12-10).
  * @param {number} min
  * @returns {string}
  */
@@ -31,7 +32,8 @@ function timerChoiceLabel(min) {
   const h = Math.floor(min / 60);
   const m = min % 60;
   if (h === 0) return `${m}분`;
-  return m === 0 ? `${h}시간` : `${h}시간 ${m}분`;
+  if (m === 0) return `${h}시간`;
+  return m === 30 ? `${h}.5시간` : `${h}시간 ${m}분`;
 }
 
 /**

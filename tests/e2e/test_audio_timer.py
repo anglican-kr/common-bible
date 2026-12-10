@@ -389,7 +389,7 @@ def test_dev_호스트의_1분은_끄기_다음에_있다(browser):
     ctx, page = _open(browser, playing=True)
     page.locator(CELL).click()
     labels = page.locator("#audio-sheet .audio-timer-choice").all_inner_texts()
-    assert labels == ["끄기", "1분", "30분", "1시간", "1시간 30분", "2시간"], labels
+    assert labels == ["끄기", "1분", "30분", "1시간", "1.5시간", "2시간"], labels
     page.locator("#audio-sheet .audio-timer-choice[data-minutes='1']").click()
     expect(page.locator("#a11y-announce")).to_have_text("타이머를 1분으로 맞췄습니다.")
     expect(page.locator(VALUE)).to_have_text("1:00")
@@ -567,6 +567,31 @@ def test_고르기를_연_채_시간이_되면_끄기가_눌린_것으로_바뀐
     page.clock.run_for(100)
     expect(page.locator(".audio-timer-choice[aria-pressed='true']")).to_have_count(1)
     expect(page.locator(".audio-timer-choice[aria-pressed='true']")).to_have_attribute("data-minutes", "0")
+    ctx.close()
+
+
+def test_운영의_다섯_고르기는_320px_화면에서도_한_줄이다(browser):
+    """운영 호스트의 고르기(끄기, 30분, 1시간, 1.5시간, 2시간)는 가장 좁은 320px 화면의 기본 글자 크기에서도 한 줄에 같은 너비로 보인다
+    (사용자 결정 2026-12-10). 시험 서버는 dev 호스트라 1분이 더 있으므로 그 단추를 빼고 잰다. 글이 단추 밖으로 넘치지 않는다."""
+    ctx = browser.new_context(service_workers="block", viewport={"width": 320, "height": 568}, is_mobile=True,
+                              has_touch=True, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_KEEP_AUDIO_BAR)
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.fulfill(status=200, body=b"", content_type="audio/mpeg"))
+    page.goto(f"{BASE}/gen/1")
+    page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn", timeout=20_000)
+    open_player_sheet(page)
+    page.locator(CELL).click()
+    page.evaluate("() => document.querySelector('#audio-sheet .audio-timer-choice[data-minutes=\"1\"]').remove()")
+    boxes = page.evaluate("""() => [...document.querySelectorAll('#audio-sheet .audio-timer-choice')].map((e) => {
+      const r = e.getBoundingClientRect();
+      return { label: e.textContent, top: Math.round(r.top), width: r.width, overflows: e.scrollWidth > e.clientWidth };
+    })""")
+    assert [b["label"] for b in boxes] == ["끄기", "30분", "1시간", "1.5시간", "2시간"], boxes
+    assert len({b["top"] for b in boxes}) == 1, f"one row: {boxes}"
+    assert not any(b["overflows"] for b in boxes), boxes
+    assert min(b["width"] for b in boxes) >= 44, f"each button is a touch target wide: {boxes}"
     ctx.close()
 
 
