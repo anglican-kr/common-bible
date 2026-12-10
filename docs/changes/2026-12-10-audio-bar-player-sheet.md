@@ -1,6 +1,7 @@
 ---
 date: 2026-12-10
 branch: feat/audio-bar-sheet
+pr: 888
 title: "feat: 오디오 바와 플레이어 시트"
 ---
 
