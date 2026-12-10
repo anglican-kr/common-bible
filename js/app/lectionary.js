@@ -3302,6 +3302,10 @@ async function renderLectionaryView(parsed) {
   /** @type {string | null} */
   let eveningObs = null;
   if (parsed.byTime && minutes >= eveningStart) {
+    // Start the other tables now: waiting for the calendar alone would put them one round trip later on a cold load.
+    // Their failures are reported where they are awaited below.
+    preloadLectionary().catch(() => {});
+    preloadOffice().catch(() => {});
     try {
       await preloadCalendar();
       eveningObs = eveningLiturgyId(resolveDate(date)?.candidates ?? []);
@@ -3345,7 +3349,9 @@ async function renderLectionaryView(parsed) {
   const resolved = resolveDate(date);
   if (!resolved) return pickAnotherDate("이 날짜는 교회력에 없습니다");
   // 오늘의 주소에는 날짜가 없다. 탭도 그 주소에 붙여, 다음 날 다시 열면 그날의 같은 탭이다
-  const base = parsed.date ? `/lectionary/${date}` : "/lectionary";
+  // 시각으로 고른 저녁 전례는 날짜를 넣은 주소에 적는다. 날짜 없는 주소는 늘 기기의 오늘로 읽혀, 자정을 넘겨 새로 고치면 다음 날이 되어
+  // 그 저녁 전례를 찾지 못한다(코드 리뷰 2026-12-11)
+  const base = parsed.date || eveningObs ? `/lectionary/${date}` : "/lectionary";
   if (office === "midday" || office === "compline") {
     return renderFixedRite(office, resolved, date, base, parsed, /** @type {Promise<boolean>} */ (riteReady), isStale);
   }
@@ -3420,8 +3426,9 @@ async function renderLectionaryView(parsed) {
   const own = eveningObs ? withObs(byTimeSearch, eveningObs) : byTimeSearch;
   const search = model.tracks.length > 1 && model.track ? withTrack(own, model.track) : own;
   // 고른 감사성찬례 탭은 이 화면의 주소다. 다시 눌러도 고른 전례일과 독서 세트, 트랙이 그대로이고 방문 기록이 늘지 않는다(코드 리뷰 2026-11-30)
-  commit(model, lectionaryTabs(base, null, location.pathname + search, settingForm(), showsFixed(null)), chapters);
-  if (search !== location.search) history.replaceState(history.state, "", location.pathname + search);
+  const path = eveningObs ? base : location.pathname;
+  commit(model, lectionaryTabs(base, null, path + search, settingForm(), showsFixed(null)), chapters);
+  if (path + search !== location.pathname + location.search) history.replaceState(history.state, "", path + search);
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다). 주소를 고쳐 쓴 뒤에 적는다. WebKit은 기록 예산을 넘기면
   // `replaceState`에서 던져 실패 화면이 되는데, 그 앞에서 적으면 실패 화면에서도 이 날로 간다
   window.tabHistory?.rememberReadingDate(model.date);

@@ -726,6 +726,19 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const SUNSET_INFO = "켜면 이 기기의 위치로 그날 해 지는 시각을 계산해, 그때부터 저녁기도를 먼저 보여줍니다. 12월 24일과 성 토요일에는 그때부터 성탄 밤과 부활밤을 먼저 보여줍니다. 위치는 이 기기에만 저장합니다.";
   const SUNSET_ASKING = "위치를 확인하는 중…";
   const SUNSET_FAILED = "위치를 받지 못해 오후 5시부터 저녁기도를 엽니다";
+  // Every 「해 질 때 저녁기도」 row built so far, so a location that arrives after the settings surface was rebuilt
+  // (the user left and came back, a sync change redrew it) shows on the row now on screen too. Rows no longer on
+  // screen are dropped when the rows are redrawn.
+  /** @type {Set<{ row: HTMLElement, show: () => void }>} */
+  const _sunsetRows = new Set();
+  // One count for all rows: any later change, on whichever row, drops a location still on its way.
+  let _sunsetAsking = 0;
+  const showSunsetRows = () => {
+    for (const r of _sunsetRows) {
+      if (r.row.isConnected) r.show();
+      else _sunsetRows.delete(r);
+    }
+  };
 
   /**
    * The 「해 질 때 저녁기도」 switch row and its ⓘ description (ADR-074 §3). Turning it on asks for the location once and
@@ -764,30 +777,34 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     };
     show();
 
-    // Each change takes a number; a location that arrives after a later change (turned off, or on again) is dropped.
-    let asking = 0;
+    _sunsetRows.add({ row, show });
+
     input.addEventListener("change", () => {
-      const turn = ++asking;
+      const turn = ++_sunsetAsking;
       if (!input.checked) {
         saveSunsetPlace(null);
         show();
+        showSunsetRows();
         announce(`${SUNSET_LABEL} 끄기`);
         return;
       }
       caption.textContent = SUNSET_ASKING;
-      // 받지 못하면 스위치를 끈 채로 두고 결과를 먼저 알린다(ADR-074 §3, pitfalls §29)
+      // 받지 못하면 스위치를 끈 채로 두고 결과를 먼저 알린다(ADR-074 §3, pitfalls §29). 스위치만 다시 꺼지면 왜 꺼졌는지 보이지 않아
+      // 줄 아래 글에도 다음에 바꿀 때까지 보인다
       const fail = () => {
-        if (turn !== asking) return;
+        if (turn !== _sunsetAsking) return;
         show();
+        caption.textContent = SUNSET_FAILED;
         announce(SUNSET_FAILED);
       };
       const zone = zoneNow();
       if (!navigator.geolocation || !zone) { fail(); return; }
       // 위치는 설정을 켤 때 한 번만 받는다. 앱을 열 때마다 받지 않는다(ADR-074 §2)
       navigator.geolocation.getCurrentPosition((pos) => {
-        if (turn !== asking || !input.checked) return;
+        if (turn !== _sunsetAsking) return;
         saveSunsetPlace({ lat: pos.coords.latitude, lon: pos.coords.longitude, zone });
         show();
+        showSunsetRows();
         announce(`${SUNSET_LABEL} 켜기`);
       }, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
     });

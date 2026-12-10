@@ -178,6 +178,41 @@ def test_다른_날짜도_해_진_뒤면_저녁_전례(seoul_context):
     assert page.evaluate("() => location.pathname") == "/lectionary/2026-12-24"
 
 
+def test_자정을_넘겨_새로_고침해도_성탄_밤(seoul_context):
+    """오늘의 주소에 고른 저녁 전례를 적으면 날짜도 함께 적는다. 날짜 없는 주소는 늘 기기의 오늘로 읽혀, 성탄 밤 미사 중 자정을 넘겨
+    새로 고침하면 12월 25일이 되어 성탄 밤을 찾지 못했다(코드 리뷰 2026-12-11)."""
+    page = seoul_context.new_page()
+    _at(page, 2026, 12, 24, 23, 30)
+    page.goto(f"{BASE}/lectionary?office=auto")
+    _wait_obs(page, CHRISTMAS_NIGHT)
+    assert page.evaluate("() => location.pathname") == "/lectionary/2026-12-24"
+    _at(page, 2026, 12, 25, 0, 20)
+    page.reload()
+    _wait_obs(page, CHRISTMAS_NIGHT)
+    assert "성탄 밤" in page.title()
+
+
+def test_해_진_뒤에도_독서_자료를_교회력과_함께_받기_시작한다(seoul_context):
+    """저녁 전례를 찾으려고 교회력 자료를 기다리는 동안에도 독서 자료는 함께 받기 시작한다. 차례로 받으면 해 진 뒤 처음 여는 화면이
+    한 번 더 기다린다(코드 리뷰 2026-12-11)."""
+    page = seoul_context.new_page()
+    page.add_init_script(r"""
+      window.__asked = {};
+      const original = window.fetch;
+      window.fetch = async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        const name = (url.match(/lectionary\/([a-z-]+)\.json/) || [])[1];
+        if (name && !(name in window.__asked)) window.__asked[name] = performance.now();
+        if (name === "sanctoral") await new Promise((r) => setTimeout(r, 1500));
+        return original(input, init);
+      };""")
+    _at(page, 2026, 12, 10, 18, 0)
+    _open_by_the_hour(page, "/lectionary?office=evening")
+    asked = page.evaluate("() => window.__asked")
+    assert "eucharist-readings" in asked and "sanctoral" in asked, asked
+    assert asked["eucharist-readings"] - asked["sanctoral"] < 1000, asked
+
+
 def test_저녁_전례_주소를_다시_열면_같은_화면(seoul_context):
     """고른 저녁 전례는 주소에 남아, 다른 탭에 다녀오거나 새로 고침해도 같은 화면이다(ADR-074 §5, ADR-066 §3)."""
     page = seoul_context.new_page()
@@ -295,7 +330,8 @@ def test_허용하지_않으면_꺼진_채로_알린다(browser):
         _toggle(page)
         _said(page, "위치를 받지 못해 오후 5시부터 저녁기도를 엽니다")
         assert page.locator(SWITCH).is_checked() is False
-        assert _caption(page) == "오후 5시부터"
+        # 스위치만 다시 꺼지면 왜 꺼졌는지 보이지 않는다. 눈으로도 결과를 읽게 줄 아래 글에 보인다
+        assert _caption(page) == "위치를 받지 못해 오후 5시부터 저녁기도를 엽니다"
         assert _stored(page) is None
     finally:
         ctx.close()
@@ -334,6 +370,30 @@ def test_위치를_받는_동안_끄면_저장하지_않는다(browser):
         assert _stored(page) is None
         assert page.locator(SWITCH).is_checked() is False
         assert _caption(page) == "오후 5시부터"
+    finally:
+        ctx.close()
+
+
+def test_위치를_받는_동안_설정_화면을_다시_열어도_맞게_보인다(browser):
+    """위치를 받는 동안 설정 화면을 떠났다 돌아오면 새로 그린 줄은 꺼짐으로 시작한다. 늦게 온 위치를 저장하면 그 줄도 켬으로 바뀌어야
+    한다. 화면은 꺼짐인데 위치는 저장된 채로 남으면 안 된다(코드 리뷰 2026-12-11)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.add_init_script("""
+          navigator.geolocation.getCurrentPosition = (ok) => {
+            setTimeout(() => ok({ coords: { latitude: 37.5665, longitude: 126.978 } }), 1500);
+          };""")
+        _open_settings(page)
+        _toggle(page)
+        page.locator("#tab-bar [data-tab='home']").click()
+        page.wait_for_function("() => location.pathname === '/'")
+        page.locator("#tab-bar [data-tab='settings']").click()
+        page.wait_for_selector(SWITCH, state="attached")
+        page.wait_for_function(f"() => localStorage.getItem('{PLACE_KEY}') !== null", timeout=5_000)
+        page.wait_for_timeout(200)
+        assert page.locator(SWITCH).is_checked() is True
+        assert _caption(page) == "오늘 오후 5시 14분부터"
     finally:
         ctx.close()
 
