@@ -7,9 +7,11 @@
 // playback state live in audio-engine.js, which keeps one <audio> for the app's
 // lifetime (ADR-073 §6); the bar puts the chapter in it (attach) and draws it.
 //
-// Dependencies point downward only: appHelpers (el / clearNode / _$),
+// Dependencies point downward: appHelpers (el / clearNode / _$ / headerIcon),
 // appStorage (show flag), data-fetch.js (the books list, to leave out the books
-// that have no recordings), audio-engine.js (the player), and the bare
+// that have no recordings), audio-engine.js (the player), audio-sheet.js (the
+// player sheet the bar opens, ADR-073 §5; it takes formatTime back from here, a
+// cycle that carries only that function declaration), and the bare
 // `announce` global (app.js Phase 8 owner). The one upward edge —
 // applyAudioShow() needs the current route — reads `window.parsePath` via the
 // facade rather than importing views.js, which would create an import cycle.
@@ -17,11 +19,12 @@
 // of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
-import { mp3Path, attach, detach, element, spot, toggle, seek, setRate, savePosition, advancing, playAsked } from "./audio-engine.js";
+import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked } from "./audio-engine.js";
+import { openPlayerSheet, drawPlayerSheet } from "./audio-sheet.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
-const { _$, el, clearNode } = window.appHelpers;
+const { _$, el, clearNode, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
 const { loadAudioShow } = window.appStorage;
 
 // DOM anchor. Redeclared locally so audio-player.js is self-contained (same
@@ -32,7 +35,7 @@ const $audioBar = _$("audio-bar");
 let _barController = null;
 
 /** The bar's controls, each named by the class of its role in the bar. A redrawn bar has the same ones. */
-const BAR_CONTROLS = ["audio-play-btn", "audio-progress", "audio-speed-btn"];
+const BAR_CONTROLS = ["audio-play-btn", "audio-open-btn"];
 
 /** @returns {string | null} the class of the bar control that holds keyboard focus, or null when none does */
 function focusedBarControl() {
@@ -41,13 +44,34 @@ function focusedBarControl() {
   return BAR_CONTROLS.find((name) => active.classList.contains(name)) ?? null;
 }
 
-/** @param {number} sec @returns {string} */
+// ── BEGIN PLAYER_LABELS ── (tests/unit/audio-player.test.js가 이 블록을 잘라 내어 검증한다)
+// 바의 시간 표시와 스크린 리더가 읽는 플레이어 열기 단추의 이름(설계 continuous-audio §4). 시트의 시간 표시도 formatTime을 쓴다.
+
+/** 「3:50」 @param {number} sec @returns {string} */
 function formatTime(sec) {
   if (!isFinite(sec)) return "0:00";
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
+
+/** 「1분 23초」, under a minute 「23초」, a whole minute 「2분」; 0 or not a number 「0초」. @param {number} sec @returns {string} */
+function elapsedSpeech(sec) {
+  const total = isFinite(sec) && sec > 0 ? Math.floor(sec) : 0;
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  if (m === 0) return `${s}초`;
+  return s === 0 ? `${m}분` : `${m}분 ${s}초`;
+}
+
+/**
+ * The open button's name: 「플레이어 열기, 창세기 2장, 1분 23초 지남」, without the chapter part when the name is unknown.
+ * @param {string | null} name @param {number} sec @returns {string}
+ */
+function openLabel(name, sec) {
+  return name ? `플레이어 열기, ${name}, ${elapsedSpeech(sec)} 지남` : `플레이어 열기, ${elapsedSpeech(sec)} 지남`;
+}
+// ── END PLAYER_LABELS ──
 
 // ── BEGIN AUDIO_BOOKS ── (tests/unit/audio-player.test.js가 이 블록을 잘라 내어 검증한다)
 // 전례시편과 송가(`division: "liturgical"`)는 녹음이 없어 「오디오 파일을 준비 중입니다.」를 보이지 않는다. 곧 들을 수
@@ -226,46 +250,22 @@ function showAudioPlayer(bookId, chapter) {
   const playIcon = el("span", { className: playing ? "audio-icon-pause" : "audio-icon-play", "aria-hidden": "true" });
   playBtn.appendChild(playIcon);
 
-  const progress = document.createElement("input");
-  progress.type = "range";
-  progress.className = "audio-progress";
-  progress.min = "0";
-  progress.max = "100";
-  progress.value = "0";
-  progress.setAttribute("aria-label", "재생 위치");
-
-  function updateProgressFill() {
-    const max = Number(progress.max);
-    const pct = max > 0 ? (Number(progress.value) / max) * 100 : 0;
-    progress.style.setProperty("--fill", `${pct}%`);
-  }
-  updateProgressFill();
-
-  const timeDisplay = el("span", { className: "audio-time" }, "0:00");
-
-  const progressWrap = el("div", { className: "audio-progress-wrap" });
-  progressWrap.appendChild(progress);
-  progressWrap.appendChild(timeDisplay);
-
-  const SPEEDS = [1, 1.25, 1.5];
-  let speedIndex = Math.max(0, SPEEDS.indexOf(audio.playbackRate));
-  const speedBtn = el("button", {
-    className: "audio-speed-btn",
-    "aria-label": `재생 속도 ${SPEEDS[speedIndex]}배속`,
-  }, `${SPEEDS[speedIndex]}×`);
-  speedBtn.addEventListener("click", () => {
-    speedIndex = (speedIndex + 1) % SPEEDS.length;
-    const rate = SPEEDS[speedIndex];
-    setRate(rate);
-    const label = `재생 속도 ${rate}배속`;
-    speedBtn.setAttribute("aria-label", label);
-    speedBtn.textContent = `${rate}×`;
-    announce(label);
-  });
+  // The rest of the bar is one button that opens the player sheet (설계 continuous-audio §4): the chapter's name, the time,
+  // the timer badge (hidden while no timer is set), the up chevron, and under the name and time the progress line, which
+  // only shows the position: moving it is the sheet's.
+  const title = el("span", { className: "audio-title" });
+  const timeDisplay = el("span", { className: "audio-time" }, "0:00 / 0:00");
+  const line = el("span", { className: "audio-line", "aria-hidden": "true" });
+  const openIcon = headerIcon(HEADER_ICON_PATHS.chevronUp);
+  openIcon.setAttribute("class", "audio-open-icon");
+  const openBtn = el("button", { className: "audio-open-btn", type: "button" },
+    el("span", { className: "audio-open-main" }, el("span", { className: "audio-open-row" }, title, timeDisplay), line),
+    el("span", { className: "audio-timer-badge", hidden: "" }),
+    openIcon);
+  openBtn.addEventListener("click", () => openPlayerSheet(openBtn));
 
   container.appendChild(playBtn);
-  container.appendChild(progressWrap);
-  container.appendChild(speedBtn);
+  container.appendChild(openBtn);
 
   playBtn.addEventListener("click", toggle);
 
@@ -297,36 +297,27 @@ function showAudioPlayer(bookId, chapter) {
     if (!advancing()) announce("일시정지");
   }, { signal });
 
-  // Progress updates. audio-engine.js moves a resumed chapter to its saved place on loadedmetadata before these run.
-  let seekingByUser = false;
+  // The chapter's name is read from the player, not from the chapter this bar was drawn for: when the next chapter's
+  // text cannot be loaded the screen stays on the chapter before, and the bar still names the one playing (설계 §3).
+  /** @type {string | null} */
+  let name = null;
+  function paintName() {
+    const at = spot();
+    name = at ? chapterName(at) : null;
+    title.textContent = name ?? "";
+  }
+  // audio-engine.js moves a resumed chapter to its saved place on loadedmetadata before these run.
   function paintTime() {
-    if (!seekingByUser) {
-      progress.value = String(Math.floor(audio.currentTime));
-    }
-    updateProgressFill();
-    timeDisplay.textContent = `${formatTime(audio.currentTime)} / ${formatTime(audio.duration)}`;
+    const { currentTime, duration } = audio;
+    line.style.setProperty("--fill", `${isFinite(duration) && duration > 0 ? (currentTime / duration) * 100 : 0}%`);
+    timeDisplay.textContent = `${formatTime(currentTime)} / ${formatTime(duration)}`;
+    openBtn.setAttribute("aria-label", openLabel(name, currentTime));
   }
-  function paintDuration() {
-    progress.max = String(Math.floor(audio.duration));
-    paintTime();
-  }
-  audio.addEventListener("loadedmetadata", paintDuration, { signal });
+  audio.addEventListener("loadstart", () => { paintName(); paintTime(); }, { signal });
+  audio.addEventListener("loadedmetadata", paintTime, { signal });
   audio.addEventListener("timeupdate", paintTime, { signal });
-  if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) paintDuration();
-
-  // Seeking
-  progress.addEventListener("input", () => {
-    seekingByUser = true;
-    seek(Number(progress.value));
-    updateProgressFill();
-  });
-  progress.addEventListener("change", () => {
-    seekingByUser = false;
-    // A place moved to while paused is saved now too, for the same reason as the player's pause handler
-    // (audio-engine.js): the 1 s timer the seek's timeupdate started may not fire before an update reloads the hidden
-    // page (ADR-067 §2).
-    if (audio.paused) savePosition();
-  });
+  paintName();
+  paintTime();
 
   // Error: the mp3 did not load (preload="metadata" fetches it when the chapter opens, before any play). Find out why,
   // then replace the player with the matching notice.
@@ -352,6 +343,8 @@ function showAudioPlayer(bookId, chapter) {
   $audioBar.hidden = false;
   // preventScroll: the chapter decides its own scroll (its top, or the verse to resume).
   if (focused) /** @type {HTMLElement | null} */ (container.querySelector(`.${focused}`))?.focus({ preventScroll: true });
+  // An open player sheet shows the chapter now in the player.
+  drawPlayerSheet();
   // The player outlives the bar: an error that came before this bar was drawn (a check the redraw cut short) is
   // already on it and will not fire again.
   if (audio.error) showNotice();
@@ -402,5 +395,5 @@ window.getCurrentAudio = () => element();
 window.toggleAudio = toggle;
 
 // In-module callers (views.js renderChapter / renderPrologue / route)
-// receive these as explicit ESM imports.
-export { showAudioPlayer, hideAudioBar, applyAudioShow };
+// receive these as explicit ESM imports. audio-sheet.js takes the time format.
+export { showAudioPlayer, hideAudioBar, applyAudioShow, formatTime };

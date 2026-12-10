@@ -19,9 +19,14 @@ and the books with no recordings (ADR-016 D4, 2026-11-19):
 and the large-screen bar while iOS has moved the visible page (known-issues §88, 2026-12-02):
   - it follows the shift down while stuck to the bottom and stays in its own place at the end of the page
 
+and the simple bar and the player sheet (ADR-073 §5, 설계 continuous-audio §4):
+  - the bar shows the chapter's name and the time, and its open button reads the elapsed time
+  - the bar opens the player sheet; 닫기 and Escape close it and focus goes back to the bar
+  - on a large screen the sheet is the right side panel
+
 and the portrait phone bar with large text (known-issues §82, 2026-12-02):
-  - the floating bar drops the time readout when every control does not fit and keeps play, progress and speed
-  - the scroll-collapsed mini keeps its progress inside the pill at 320px
+  - the floating bar drops the time readout when the chapter's name beside it would be narrower than 6rem
+  - the scroll-collapsed mini keeps play, the name and the line inside the pill, and drops the time and the chevron
   - the floating bar sits 8px above the tab bar at every font size, and the page leaves room for it (2026-12-07)
 
 and the one player the audio engine keeps for the app's lifetime (ADR-073 §6):
@@ -38,7 +43,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from .conftest import CLEAR_APP_STORAGE, IPHONE_UA
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, assert_sheet_close_button
 
 BASE = "http://localhost:8080"
 DATA = Path(__file__).resolve().parents[2] / "data"
@@ -64,6 +69,12 @@ def _open_chapter(browser, path: str, *, audio_404: bool = True, init_script: st
 
 def _is_visible(page, selector: str) -> bool:
     return page.get_attribute(selector, "hidden") is None
+
+
+def open_player_sheet(page) -> None:
+    """바를 눌러 플레이어 시트를 연다(설계 continuous-audio §4)."""
+    page.locator("#audio-bar .audio-open-btn").click()
+    page.wait_for_selector("#audio-sheet:not([hidden])")
 
 
 def test_audio_bar_visible_on_chapter_load(browser):
@@ -344,8 +355,8 @@ _KEEP_AUDIO_BAR = """
 })();
 """
 
-_BAR_BOXES = """() => Object.fromEntries(['#audio-bar', '.audio-player', '.audio-play-btn', '.audio-progress', '.audio-time',
-  '.audio-speed-btn'].map((s) => {
+_BAR_BOXES = """() => Object.fromEntries(['#audio-bar', '.audio-player', '.audio-play-btn', '.audio-open-btn', '.audio-title',
+  '.audio-time', '.audio-line', '.audio-open-icon'].map((s) => {
     const e = document.querySelector(s.startsWith('#') ? s : '#audio-bar ' + s), r = e.getBoundingClientRect();
     return [s, { left: r.left, right: r.right, width: r.width, height: r.height, display: getComputedStyle(e).display,
       over: e.scrollWidth - e.clientWidth }];
@@ -363,7 +374,7 @@ def _portrait_bar(browser, width: int, font: int):
     page = ctx.new_page()
     page.route("**/data/audio/**", lambda route: route.fulfill(status=200, body=b"", content_type="audio/mpeg"))
     page.goto(f"{BASE}/gen/1")
-    page.wait_for_selector("#audio-bar:not([hidden]) .audio-progress", timeout=20_000)
+    page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn", timeout=20_000)
     assert page.evaluate("() => document.documentElement.style.fontSize") == f"{font}px"
     page.evaluate(_LONG_TIME)
     page.wait_for_timeout(300)
@@ -382,40 +393,46 @@ def _one_row_height(browser) -> float:
     return _ONE_ROW["h"]
 
 
+def _inside(box, bar) -> bool:
+    return box["display"] != "none" and box["width"] > 0 and box["left"] >= bar["left"] - 0.5 and box["right"] <= bar["right"] + 0.5
+
+
 @pytest.mark.only_browser("chromium")
 @pytest.mark.parametrize("width, font, time_shown", [
-    (320, 24, False),  # 전에는 속도 단추의 오른쪽 끝이 398px이었다. 시간을 숨겨도 진행 막대가 126px(5.25rem)다
-    (320, 16, False),  # 320px은 16px에서도 다 들어가지 않는다(전에는 속도 단추가 344px)
+    (320, 24, False),
+    (320, 16, True),   # 진행 막대와 속도 단추가 빠져, 16px에서는 시간을 보여도 장 이름이 6.8rem이다
     (375, 24, False),
-    (375, 18, True),   # 기본 글자 크기. 전에는 속도 단추가 바의 안쪽 여백에 들어갔다
+    (375, 18, True),   # 기본 글자 크기
     (402, 20, True),   # 전에는 시간이 두 줄로 꺾여 바가 6px 높아졌다
     (414, 22, True),
-    (430, 24, False),  # 전에는 시간이 두 줄로 꺾여 바가 78px이었다
+    (430, 24, True),   # 전에는 시간이 두 줄로 꺾여 바가 78px이었다. 이제 장 이름이 6.4rem이다
     (440, 24, True),
 ], ids=["320px-24px", "320px-16px", "375px-24px", "375px-18px", "402px-20px", "414px-22px", "430px-24px", "440px-24px"])
-def test_portrait_bar_keeps_play_progress_and_speed(browser, width, font, time_shown):
-    """세로의 떠 있는 오디오 바는 컨트롤이 다 들어가지 않으면 시간 표시를 숨기고 재생, 진행 막대, 속도를 남긴다(known-issues §82,
-    ADR-030 §5). 범위 입력의 기본 폭(Chromium 129px)이 속도 단추를 바와 화면 밖으로 밀던 문제다. 시간은 분이 두 자리인 가장 긴
-    경우로 둔다. 바는 한 줄 높이 그대로다. 진행 막대는 5rem 이상이다(사용자 결정 2026-12-02)."""
+def test_portrait_bar_keeps_play_and_name(browser, width, font, time_shown):
+    """세로의 떠 있는 오디오 바는 재생 단추, 장 이름, 진행선을 늘 바 안에 두고, 시간을 보이면 장 이름이 6rem보다 좁아질 때 시간을
+    숨긴다(설계 continuous-audio §4, ADR-030 §5, known-issues §82). 시간은 분이 두 자리인 가장 긴 경우로 둔다. 바는 한 줄 높이
+    그대로다. 스크롤로 줄인 미니는 재생 단추, 장 이름, 진행선만 남기고 시간과 펼침 표시를 숨긴다."""
     one_row = _one_row_height(browser)
     ctx, page = _portrait_bar(browser, width, font)
     b = page.evaluate(_BAR_BOXES)
-    bar, play, speed, progress, time = (b[k] for k in ("#audio-bar", ".audio-play-btn", ".audio-speed-btn", ".audio-progress",
-                                                         ".audio-time"))
+    bar, time, title = b["#audio-bar"], b[".audio-time"], b[".audio-title"]
     assert b[".audio-player"]["over"] <= 1 and bar["right"] <= width, b
     assert abs(bar["height"] - one_row) <= 2, (one_row, b)
-    assert play["display"] != "none" and play["width"] > 0 and play["left"] >= bar["left"] and play["right"] <= bar["right"], b
-    assert speed["display"] != "none" and speed["width"] > 0 and speed["right"] <= bar["right"], b
+    for part in (".audio-play-btn", ".audio-title", ".audio-line", ".audio-open-icon"):
+        assert _inside(b[part], bar), (part, b)
     assert (time["display"] != "none") == time_shown, b
     if time_shown:
-        assert time["over"] <= 1, b
-    assert progress["width"] >= 5 * font - 0.5, b
+        assert time["over"] <= 1 and _inside(time, bar), b
+        assert title["width"] >= 6 * font - 0.5, b
 
-    # Scroll-collapsed mini (ADR-030 §5): play and progress only, the progress inside the pill.
+    # Scroll-collapsed mini (ADR-030 §5): play, the chapter's name and the line inside the pill; no time, no chevron.
     page.evaluate("() => { document.body.classList.add('tabbar-collapsed'); document.querySelector('#tab-dock').classList.add('collapsed'); }")
     page.wait_for_timeout(400)
     b = page.evaluate(_BAR_BOXES)
-    assert b[".audio-player"]["over"] <= 1 and b[".audio-progress"]["right"] <= b["#audio-bar"]["right"], b
+    assert b[".audio-player"]["over"] <= 1, b
+    for part in (".audio-play-btn", ".audio-title", ".audio-line"):
+        assert _inside(b[part], b["#audio-bar"]), (part, b)
+    assert b[".audio-time"]["display"] == "none" and b[".audio-open-icon"]["display"] == "none", b
     ctx.close()
 
 
@@ -549,6 +566,55 @@ def test_머리말의_오디오는_들은_구간을_모으지_않는다(browser)
     assert _heard(page) == {}
     page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
     assert _heard(page) == {}
+    ctx.close()
+
+
+# ── 단순한 바와 플레이어 시트(ADR-073 §5, 설계 continuous-audio §4) ──
+# 바에는 재생 단추와 장 이름, 시간을 보이는 단추 하나가 있고, 그 단추가 플레이어 시트를 연다. 재생 위치와 속도는 시트에 있다.
+
+
+def test_바는_장_이름과_시간을_보이고_시트_열기를_읽는다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.wait_for_selector("#audio-bar .audio-open-btn")
+    expect(page.locator("#audio-bar .audio-title")).to_have_text("창세기 1장")
+    expect(page.locator("#audio-bar .audio-open-btn")).to_have_attribute("aria-label", "플레이어 열기, 창세기 1장, 0초 지남")
+    page.evaluate("""() => {
+      Object.defineProperty(window.__audio, 'currentTime', { value: 83, writable: true, configurable: true });
+      window.__audio.dispatchEvent(new Event('timeupdate'));
+    }""")
+    expect(page.locator("#audio-bar .audio-open-btn")).to_have_attribute("aria-label", "플레이어 열기, 창세기 1장, 1분 23초 지남")
+    expect(page.locator("#audio-bar .audio-time")).to_have_text("1:23 / 1:40")
+    ctx.close()
+
+
+def test_바를_누르면_플레이어_시트가_열리고_닫기로_닫힌다(browser):
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    open_player_sheet(page)
+    expect(page.locator("#audio-sheet-title")).to_have_text("창세기 1장")
+    assert_sheet_close_button(page, "#audio-sheet-close")
+    page.locator("#audio-sheet-close").click()
+    page.wait_for_selector("#audio-sheet", state="hidden")
+    assert page.evaluate("() => document.activeElement.matches('#audio-bar .audio-open-btn')"), \
+        page.evaluate("() => document.activeElement.outerHTML.slice(0, 80)")
+    open_player_sheet(page)
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#audio-sheet", state="hidden")
+    ctx.close()
+
+
+def test_큰_화면에서는_시트가_오른쪽_패널이다(browser):
+    ctx = browser.new_context(service_workers="block", viewport={"width": 1024, "height": 768})
+    ctx.add_init_script("localStorage.clear();")
+    ctx.add_init_script(_STUB_AUDIO)
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
+    page.goto(f"{BASE}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse")
+    open_player_sheet(page)
+    page.wait_for_timeout(400)   # the slide-in ends
+    box = page.evaluate("() => { const r = document.getElementById('audio-sheet').getBoundingClientRect(); return { top: r.top, right: r.right }; }")
+    assert abs(box["right"] - 1024) < 1, box
+    assert abs(box["top"] - 768 * 0.025) < 2, box
     ctx.close()
 
 

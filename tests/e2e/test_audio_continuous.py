@@ -15,7 +15,7 @@
   - 넘어간 장의 mp3를 받지 못하면 안내를 보이고 스크린 리더에 알리며, 화면을 옮기지 않는다
   - 소리를 따라 옮긴 화면은 방문(page_view)으로 세지 않는다
   - 넘어갈 때 「일시정지」와 「재생」을 알리지 않는다. 사용자가 누른 재생과 일시정지는 알리고, 연속 재생을 끄면 장 끝에서 「일시정지」를 알린다
-  - 화면이 따라가며 오디오 바를 다시 그려도 키보드 초점은 같은 컨트롤(재생 단추, 재생 위치, 재생 속도)에 남는다(WCAG 2.4.3)
+  - 화면이 따라가며 오디오 바를 다시 그려도 키보드 초점은 같은 컨트롤(재생 단추, 플레이어 열기 단추)에 남는다(WCAG 2.4.3)
   - 잠금 화면에 장 이름을 보이고, 앞 장과 다음 장 단추는 그 장을 재생한다. 갈 장이 없으면 재생을 그대로 둔다
   - 다음 장이 있으면 반복 재생으로 두어 장이 저절로 끝나지 않게 하고, 처음으로 돌아오는 순간 넘어간다(ADR-073 §6)
 
@@ -28,7 +28,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .conftest import RECORD_ANNOUNCEMENTS
-from .test_audio import BASE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _continuous_off, _count, _is_visible, _open_chapter
+from .test_audio import BASE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _continuous_off, _count, _is_visible, _open_chapter, open_player_sheet
 from .test_navigation import _page_view_context, _sent
 
 
@@ -207,11 +207,12 @@ def test_뒤로_가기로_여는_장을_미룬_옮기기가_덮어쓰지_않는�
 
 def test_넘어가도_재생_속도를_지킨다(browser):
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
-    page.locator(".audio-speed-btn").click()
-    expect(page.locator(".audio-speed-btn")).to_have_text("1.25×")
+    open_player_sheet(page)
+    page.locator(".audio-sheet-speed").click()
+    expect(page.locator(".audio-sheet-speed-value")).to_have_text("1.25×")
     _end(page)
     _wait_path(page, "/gen/2")
-    expect(page.locator(".audio-speed-btn")).to_have_text("1.25×")
+    expect(page.locator(".audio-sheet-speed-value")).to_have_text("1.25×")
     assert page.evaluate("() => window.__audio.defaultPlaybackRate") == 1.25
     ctx.close()
 
@@ -388,7 +389,7 @@ def test_목록을_기다리는_사이_누른_재생은_넘어가며_끊기지_�
     ctx.close()
 
 
-@pytest.mark.parametrize("control", [".audio-play-btn", ".audio-progress", ".audio-speed-btn"])
+@pytest.mark.parametrize("control", [".audio-play-btn", ".audio-open-btn"])
 def test_넘어가도_오디오_바의_키보드_초점을_지킨다(browser, control):
     """화면이 다음 장으로 따라가면 라우터가 오디오 바를 새로 그린다. 사용자가 하지 않은 일이라 키보드로 재생을 시작한 분의 초점이
     문서 맨 앞으로 빠지면 안 된다. 새 바의 같은 컨트롤로 초점을 옮긴다(WCAG 2.4.3)."""
@@ -615,11 +616,12 @@ def test_마지막_장은_반복하지_않는다(browser):
 
 
 def test_끝_가까이에서_처음으로_옮기면_넘어가지_않는다(browser):
-    """사용자가 진행 막대를 끝 가까이에서 처음으로 끌어도 반복 재생이 돌아온 것으로 보지 않는다."""
+    """사용자가 시트의 재생 위치 막대를 끝 가까이에서 처음으로 끌어도 반복 재생이 돌아온 것으로 보지 않는다."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     _playing_with_loop(page)
     _play_to(page, 99.5)
-    page.evaluate("""() => { const p = document.querySelector('.audio-progress'); p.value = '0';
+    open_player_sheet(page)
+    page.evaluate("""() => { const p = document.querySelector('.audio-sheet-progress'); p.value = '0';
       p.dispatchEvent(new Event('input')); window.__audio.dispatchEvent(new Event('seeking')); }""")
     page.wait_for_timeout(1000)
     assert page.evaluate("() => location.pathname") == "/gen/1"
@@ -658,10 +660,11 @@ def test_재생_기록은_앞_페이지의_줄에_이어_넘어가기를_적는�
 
 
 def test_재생_기록은_앱이_시키지_않은_재생_위치_이동을_가린다(browser):
-    """잠금 화면의 10초 앞뒤 단추는 플레이어를 직접 옮긴다. 재생 모듈이 옮긴 것(진행 막대)과 가려 적는다."""
+    """잠금 화면의 10초 앞뒤 단추는 플레이어를 직접 옮긴다. 재생 모듈이 옮긴 것(시트의 재생 위치 막대)과 가려 적는다."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     page.evaluate("() => window.__audio.dispatchEvent(new Event('seeking'))")
-    page.evaluate("""() => { const p = document.querySelector('.audio-progress'); p.value = '30';
+    open_player_sheet(page)
+    page.evaluate("""() => { const p = document.querySelector('.audio-sheet-progress'); p.value = '30';
       p.dispatchEvent(new Event('input')); window.__audio.dispatchEvent(new Event('seeking')); }""")
     seeks = [line for line in _log_lines(page) if "플레이어 seeking" in line or "사용자 이동" in line]
     assert "앱이 시키지 않은 이동" in seeks[0], seeks

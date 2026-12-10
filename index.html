@@ -450,6 +450,17 @@
     </header>
     <div id="cite-sheet-body"></div>
   </aside>
+  <!-- ADR-073 §5: player sheet (bottom sheet on mobile, right side panel on desktop). It does not block the page behind
+       it (no aria-modal), and audio-sheet.js builds its body. -->
+  <aside id="audio-sheet" role="dialog" aria-labelledby="audio-sheet-title" hidden>
+    <div id="audio-sheet-resize" aria-hidden="true"></div>
+    <div id="audio-sheet-handle" aria-hidden="true"><span></span></div>
+    <header id="audio-sheet-header">
+      <h2 id="audio-sheet-title"></h2>
+      <button id="audio-sheet-close" class="sheet-close" type="button">닫기</button>
+    </header>
+    <div id="audio-sheet-body"></div>
+  </aside>
   <script type="module" src="/js/app/citations.js"></script>
   <script type="module" src="/js/app/parallels.js"></script>
   <script type="module" src="/js/app/tab-history.js"></script>

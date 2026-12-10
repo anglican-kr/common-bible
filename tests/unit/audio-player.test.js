@@ -2,14 +2,15 @@
 // Run with: node --test tests/unit/audio-player.test.js
 //
 // audio-player.js builds the player DOM at module top level (window.appHelpers, #audio-bar), so the player UI is e2e's
-// job (tests/e2e/test_audio.py). What IS unit-testable is two blocks: AUDIO_BOOKS, which books get an audio bar at all,
-// and AUDIO_ERROR_NOTICE, which notice the audio bar shows when a chapter's mp3 fails to load (ADR-016 D4, known-issues
-// §26). Each block is sliced out (BEGIN/END markers, as in tab-history.test.js) and run in a vm; for AUDIO_ERROR_NOTICE
+// job (tests/e2e/test_audio.py). What IS unit-testable is three blocks: AUDIO_BOOKS, which books get an audio bar at all,
+// PLAYER_LABELS, the bar's time readout and the name a screen reader reads for its open button, and AUDIO_ERROR_NOTICE,
+// which notice the audio bar shows when a chapter's mp3 fails to load (ADR-016 D4, known-issues §26). Each block is sliced out (BEGIN/END markers, as in tab-history.test.js) and run in a vm; for AUDIO_ERROR_NOTICE
 // the vm's Cache Storage, fetch, navigator and timers are stubs, so each case states what the device has saved and how
 // the network answers, and checks which requests were sent.
 //
 // Coverage:
 //   - 전례시편과 송가는 오디오 바를 보이지 않는다(2026-11-19, ADR-016 D4). 다른 책과 책 목록에 없는 책은 보인다
+//   - 바의 시간 표시(「3:50」)와 플레이어 열기 단추의 이름(「플레이어 열기, 창세기 2장, 1분 23초 지남」, 설계 continuous-audio §4)
 //   - 안내 문구 둘(사용자 결정 2026-11-07)과 오디오 목록의 키(머리말은 0장)
 //   - 오프라인 안내는 세 조건이 모두 맞을 때만 보인다: 목록에 있는 장, 이 기기에 없는 mp3, 서버에 연결할 수 없음
 //   - 오프라인 판단: navigator.onLine이 거짓이면 서버에 묻지 않는다. 참이면 HEAD 요청이 실패하거나
@@ -134,6 +135,23 @@ test("전례시편과 송가는 오디오 바를 보이지 않는다(2026-11-19,
   assert.equal(bookHasAudio("tob", books), true, "토비트는 녹음이 없어도 오디오 바를 두고 「준비 중」 안내를 보인다");
   assert.equal(bookHasAudio("gen", null), true, "책 목록이 아직 없으면 전처럼 보인다");
   assert.equal(bookHasAudio("xyz", books), true, "책 목록에 없는 책도 전처럼 보인다");
+});
+
+// ── 바의 시간과 읽는 이름 ──
+
+test("바의 시간 표시와 플레이어 열기 단추의 이름(설계 continuous-audio §4)", () => {
+  const ctx = { module: { exports: {} } };
+  vm.createContext(ctx);
+  vm.runInContext(`${extractBlock("PLAYER_LABELS")}\nmodule.exports = { formatTime, elapsedSpeech, openLabel };`, ctx);
+  const { formatTime, elapsedSpeech, openLabel } = ctx.module.exports;
+  assert.equal(formatTime(230), "3:50");
+  assert.equal(formatTime(NaN), "0:00", "길이를 아직 모른다");
+  assert.equal(elapsedSpeech(83), "1분 23초");
+  assert.equal(elapsedSpeech(23), "23초", "1분이 안 되면 초만");
+  assert.equal(elapsedSpeech(NaN), "0초");
+  assert.equal(elapsedSpeech(0), "0초");
+  assert.equal(openLabel("창세기 2장", 83), "플레이어 열기, 창세기 2장, 1분 23초 지남");
+  assert.equal(openLabel(null, 0), "플레이어 열기, 0초 지남", "목록에 없는 책은 이름을 뺀다");
 });
 
 // ── 문구와 키 ──
