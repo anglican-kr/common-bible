@@ -8,8 +8,9 @@
 // is exercised faithfully rather than against a stub. Harness mirrors
 // tests/unit/views.test.js.
 // The PAGE_VIEW block (trackPageView / flushPageViews) runs over the real
-// gtag-init.js in the same vm: its `gtag` queues commands on dataLayer, which the
-// tests read, and its `pageViewAddress` is what routing.js imports.
+// js/app/masked-address.js and gtag-init.js in the same vm: gtag-init.js's `gtag`
+// queues commands on dataLayer, which the tests read, and masked-address.js's
+// `pageViewAddress` is what routing.js imports.
 
 const test = require("node:test");
 const assert = require("node:assert");

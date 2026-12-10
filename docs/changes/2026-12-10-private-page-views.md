@@ -52,3 +52,8 @@ title: "fix: 방문 기록에서 소속교회와 세례명을 가림"
 - `routing.js`가 `gtag-init.js`를 가져와, 그 파일을 막거나 그 파일이 실패하면 앱 전체가 뜨지 않았다. 전에는 통계만 빠졌다. 지금의 EasyPrivacy 목록은 이 파일 이름을 막지 않지만(2026-12-11 확인), 목록은 바뀌고 다른 차단기도 있다. 함수를 새 모듈로 옮기고, 앱 모듈이 애널리틱스 파일을 가져오지 않는지 유닛이 본다.
 - 고친 동작마다 유닛 시험을 더했고, 고치기 전 코드로 되돌리면 실패하는 것을 확인했다.
 - 검증: 유닛 전부 통과(2,739건), `npm run typecheck` 통과. e2e는 방문 기록을 보는 시험 35건(`test_analytics_guard.py`, `test_audio_continuous.py`, `test_calendar_view.py`, `test_lectionary_view.py`, `test_navigation.py`)이 pyenv의 Python 3.14로 띄운 서버에서 모두 통과했다.
+
+2회차(`/code-review medium`):
+
+- `routing.test.js` 머리 주석이 `pageViewAddress`를 `gtag-init.js`의 것으로 적고 있어 고쳤다.
+- 성서 화면의 실패 화면(`showBibleFailure`)은 방문으로 세지 않는 화면 전환에서도 방문 기록을 보낸다. 오디오가 넘긴 장을 오프라인에서 받지 못하면 생긴다. 이 PR 전부터 있던 동작이라 고치지 않았다.
