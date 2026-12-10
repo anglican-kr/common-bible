@@ -21,6 +21,8 @@
 import { getBooksCache } from "./data-fetch.js";
 import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked } from "./audio-engine.js";
 import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, formatTime, openLabel } from "./audio-sheet.js";
+// The timer module is not used yet; the runtime that uses it replaces this line (the boot-graph tests need the file reachable).
+import "./audio-timer.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
