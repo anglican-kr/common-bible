@@ -1,6 +1,8 @@
 // @ts-check
 "use strict";
 
+import { eveningStartOf, eveningCaption } from "./sunset.js";
+
 // Settings popover + icon recoloring + theme/color/font apply + launch
 // screen. Phase 3 of the app.js modularization (ADR-018).
 //
@@ -36,6 +38,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody,
     loadOfficeCanticles, saveOfficeCanticles,
+    loadSunsetPlace, saveSunsetPlace,
     loadParish, saveParish, loadBaptismalSaint, saveBaptismalSaint,
     loadColorScheme, saveColorScheme,
     loadTheme, saveTheme,
@@ -718,6 +721,105 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }
   }
 
+  // 설정 「해 질 때 저녁기도」(ADR-074 §3)
+  const SUNSET_LABEL = "해 질 때 저녁기도";
+  const SUNSET_INFO = "켜면 이 기기의 위치로 그날 해 지는 시각을 계산해, 그때부터 저녁기도를 먼저 보여줍니다. 12월 24일과 성 토요일에는 그때부터 성탄 밤과 부활밤을 먼저 보여줍니다. 위치는 이 기기에만 저장합니다.";
+  const SUNSET_ASKING = "위치를 확인하는 중…";
+  const SUNSET_FAILED = "위치를 받지 못해 오후 5시부터 저녁기도를 엽니다";
+  // Every 「해 질 때 저녁기도」 row built so far, so a location that arrives after the settings surface was rebuilt
+  // (the user left and came back, a sync change redrew it) shows on the row now on screen too. Rows no longer on
+  // screen are dropped when the rows are redrawn.
+  /** @type {Set<{ row: HTMLElement, show: () => void }>} */
+  const _sunsetRows = new Set();
+  // One count for all rows: any later change, on whichever row, drops a location still on its way.
+  let _sunsetAsking = 0;
+  const showSunsetRows = () => {
+    for (const r of _sunsetRows) {
+      if (r.row.isConnected) r.show();
+      else _sunsetRows.delete(r);
+    }
+  };
+
+  /**
+   * The 「해 질 때 저녁기도」 switch row and its ⓘ description (ADR-074 §3). Turning it on asks for the location once and
+   * keeps it on this device only (§4); turning it off removes it. The caption under the row tells when today's evening
+   * prayer opens. An open lectionary screen is not redrawn: the time only picks the tab a screen opens with (ADR-066 §3).
+   * @returns {HTMLElement[]}
+   */
+  function makeSunsetRows() {
+    const id = `settings-sunset-${++_toggleIdSeq}`;
+    const row = el("div", { className: "settings-row sunset-row" });
+
+    const labelWrap = el("span", { className: "settings-label" });
+    labelWrap.appendChild(el("label", { for: id }, SUNSET_LABEL));
+    const infoBtn = makeInfoButton(`${SUNSET_LABEL} 안내`);
+    labelWrap.appendChild(infoBtn);
+    row.appendChild(labelWrap);
+
+    const sw = el("span", { className: "switch" });
+    const input = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", role: "switch", className: "switch-input", id, "aria-describedby": `${id}-cap` }));
+    input.dataset.setting = "sunset";
+    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
+    track.appendChild(el("span", { className: "switch-thumb" }));
+    sw.append(input, track);
+    row.appendChild(sw);
+
+    const caption = el("span", { className: "settings-toggle-caption sunset-caption", id: `${id}-cap` });
+    row.appendChild(caption);
+    const infoRow = makeInfoRow(infoBtn, SUNSET_INFO);
+
+    const zoneNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+    // The switch and the caption always come from what is stored, so they can never disagree with it.
+    const show = () => {
+      const place = loadSunsetPlace();
+      input.checked = !!place;
+      caption.textContent = eveningCaption(eveningStartOf(place, new Date(), zoneNow()));
+    };
+    show();
+
+    _sunsetRows.add({ row, show });
+
+    input.addEventListener("change", () => {
+      const turn = ++_sunsetAsking;
+      if (!input.checked) {
+        saveSunsetPlace(null);
+        show();
+        showSunsetRows();
+        announce(`${SUNSET_LABEL} 끄기`);
+        return;
+      }
+      caption.textContent = SUNSET_ASKING;
+      // 받지 못하면 스위치를 끈 채로 두고 결과를 먼저 알린다(ADR-074 §3, pitfalls §29). 스위치만 다시 꺼지면 왜 꺼졌는지 보이지 않아
+      // 줄 아래 글에도 다음에 바꿀 때까지 보인다
+      const fail = () => {
+        if (turn !== _sunsetAsking) return;
+        show();
+        caption.textContent = SUNSET_FAILED;
+        announce(SUNSET_FAILED);
+      };
+      const zone = zoneNow();
+      if (!navigator.geolocation || !zone) { fail(); return; }
+      // 위치는 설정을 켤 때 한 번만 받는다. 앱을 열 때마다 받지 않는다(ADR-074 §2)
+      navigator.geolocation.getCurrentPosition((pos) => {
+        if (turn !== _sunsetAsking) return;
+        saveSunsetPlace({ lat: pos.coords.latitude, lon: pos.coords.longitude, zone });
+        show();
+        showSunsetRows();
+        announce(`${SUNSET_LABEL} 켜기`);
+      }, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+    });
+    // role="switch" toggles on Enter as well as Space (same as makeToggleRow).
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.checked = !input.checked;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+
+    return [row, infoRow];
+  }
+
   /**
    * The 「오프라인 저장」 switch row and its ⓘ description. The row follows window.offlineSave while it is on
    * screen; a rebuilt settings surface drops the old row, whose listener then unsubscribes itself.
@@ -1224,6 +1326,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         else announce(result);
       },
     }));
+    // 해 질 때 저녁기도(ADR-074 §3). 기도를 여는 시각을 바꾸는 설정이라 전례독서 섹션에 둔다
+    for (const r of makeSunsetRows()) lectionarySection.appendChild(r);
     appendParishRows(lectionarySection);
     appendSaintRows(lectionarySection);
     target.appendChild(lectionarySection);

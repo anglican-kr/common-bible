@@ -592,13 +592,13 @@ def test_narrow_row_opened_at_nine_moves_with_the_underline_to_compline(browser)
         ctx.close()
 
 
-def test_narrow_row_opened_after_midnight_moves_from_compline_to_morning(browser):
-    """0시부터 시각으로 열면 아침기도의 밑줄은 밤기도에서 오므로, 탭 줄은 밤기도가 보이는 자리에서 시작해 밑줄과 함께 아침기도 쪽으로 옮겨 간다.
-    끝나는 자리는 아침기도 주소를 직접 연 화면과 같은 왼쪽 끝이다(ADR-068 §2)."""
+def test_narrow_row_opened_at_five_moves_from_compline_to_morning(browser):
+    """5시부터 시각으로 열면 아침기도의 밑줄은 밤기도에서 오므로, 탭 줄은 밤기도가 보이는 자리에서 시작해 밑줄과 함께 아침기도 쪽으로 옮겨 간다.
+    끝나는 자리는 아침기도 주소를 직접 연 화면과 같은 왼쪽 끝이다(ADR-068 §2). 자정부터 5시 전까지는 밤기도다(ADR-074 §1)."""
     ctx = _narrow_context(browser)
     try:
         page = ctx.new_page()
-        _open_by_the_hour(page, 0)
+        _open_by_the_hour(page, 5)
         frames = _frames(page)
         first, last = frames[0], frames[-1]
         _row_overflows(first)
@@ -614,7 +614,7 @@ def test_narrow_row_opened_after_midnight_moves_from_compline_to_morning(browser
 
 @pytest.mark.parametrize(("hour", "tab", "scrolled"), [
     pytest.param(21, "compline", True, id="compline"),
-    pytest.param(0, "morning", False, id="morning-after-midnight"),
+    pytest.param(5, "morning", False, id="morning-from-five"),
 ])
 def test_narrow_row_opened_by_the_hour_with_reduced_motion_is_in_place_at_once(browser, hour, tab, scrolled):
     """움직임 줄이기 설정이면 시각으로 열어도 탭 줄은 처음부터 주소를 직접 연 화면과 같은 자리이고 아무것도 움직이지 않는다. 밤기도는 밤기도가

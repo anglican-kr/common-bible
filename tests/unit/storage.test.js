@@ -279,6 +279,43 @@ test("saveAutoUpdate: 기기마다 따로라 동기화를 부르지 않는다(AD
   assert.equal(h.driveSync._calls.scheduleUpload, 0);
 });
 
+test("saveSunsetPlace: 소수 첫째 자리로 줄여 저장한다(ADR-074 §4)", () => {
+  const h = loadStorage();
+  assert.equal(h.appStorage.loadSunsetPlace(), null, "처음에는 꺼져 있다");
+  h.appStorage.saveSunsetPlace({ lat: 37.5665, lon: 126.978, zone: "Asia/Seoul" });
+  assert.equal(h.localStorage.getItem("bible-sunset-place"), '{"lat":37.6,"lon":127,"zone":"Asia/Seoul"}');
+  assert.equal(JSON.stringify(h.appStorage.loadSunsetPlace()), '{"lat":37.6,"lon":127,"zone":"Asia/Seoul"}');
+});
+
+test("saveSunsetPlace: 위치는 이 기기에만 두고 동기화하지 않는다(ADR-074 §4)", () => {
+  const h = loadStorage();
+  h.appStorage.saveSunsetPlace({ lat: 37.5665, lon: 126.978, zone: "Asia/Seoul" });
+  h.appStorage.saveSunsetPlace(null);
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
+  assert.equal(h.driveSync._calls.scheduleUpload, 0);
+});
+
+test("saveSunsetPlace(null)은 키를 지운다", () => {
+  const h = loadStorage({ localStorageInit: { "bible-sunset-place": '{"lat":37.6,"lon":127,"zone":"Asia/Seoul"}' } });
+  h.appStorage.saveSunsetPlace(null);
+  assert.equal(h.localStorage.getItem("bible-sunset-place"), null);
+  assert.equal(h.appStorage.loadSunsetPlace(), null);
+});
+
+test("loadSunsetPlace: 깨진 값은 null", () => {
+  for (const raw of ["x", "{}", "null", '{"lat":95,"lon":0,"zone":"Z"}', '{"lat":0,"lon":181,"zone":"Z"}', '{"lat":37.6,"lon":127,"zone":""}',
+    '{"lat":"37","lon":127,"zone":"Z"}', '{"lat":37.6,"lon":127}']) {
+    assert.equal(loadStorage({ localStorageInit: { "bible-sunset-place": raw } }).appStorage.loadSunsetPlace(), null, raw);
+  }
+});
+
+test("loadSunsetPlace/saveSunsetPlace: localStorage가 예외를 내면 꺼진 것으로 읽고, 저장은 예외 없이 넘어간다", () => {
+  const h = loadStorage({ localStorageThrowOn: "all" });
+  assert.equal(h.appStorage.loadSunsetPlace(), null);
+  h.appStorage.saveSunsetPlace({ lat: 37.6, lon: 127, zone: "Asia/Seoul" });
+  h.appStorage.saveSunsetPlace(null);
+});
+
 test("loadAutoUpdate/saveAutoUpdate: localStorage가 예외를 내면 켬으로 읽고, 저장은 예외 없이 넘어간다", () => {
   const h = loadStorage({ localStorageThrowOn: "all" });
   assert.doesNotThrow(() => h.appStorage.saveAutoUpdate(false));

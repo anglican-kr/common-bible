@@ -52,8 +52,8 @@ def test_popover_has_labeled_sections_in_order(browser):
         lectionary = pop.locator(".settings-section", has=page.locator("h2", has_text="전례독서"))
         assert lectionary.get_by_role("switch", name="대체 독서 표시").is_checked() is False
         assert lectionary.get_by_label("소속교회", exact=True).count() == 1
-        # 대체 독서 표시, 성무일과, 요일별 송가, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1)
-        assert lectionary.locator(".settings-label").all_inner_texts() == ["대체 독서 표시", "성무일과", "요일별 송가", "소속교회", "세례명"]
+        # 대체 독서 표시, 성무일과, 요일별 송가, 해 질 때 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1, ADR-074 §3)
+        assert lectionary.locator(".settings-label").all_inner_texts() == ["대체 독서 표시", "성무일과", "요일별 송가", "해 질 때 저녁기도", "소속교회", "세례명"]
         office = lectionary.get_by_role("group", name="성무일과")
         assert office.locator("button[aria-pressed='true']").inner_text() == "독서만"
         appearance = pop.locator(".settings-section", has=page.locator("h2", has_text="모양"))
@@ -564,10 +564,10 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
                         assert abs(f["width"] - info_w) < 0.2 and abs(f["height"] - info_h) < 0.2, (where, f["width"], f["height"])
                         assert f["iconOnLabelLine"], where
                         assert f["overText"] < 0.05, (where, f["overText"])
-                        # 오프라인 저장과 자동 업데이트의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2, ADR-067 §3). 화면 꺼짐 방지는 라벨 줄에
-                        # 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
+                        # 오프라인 저장, 자동 업데이트, 해 질 때 저녁기도의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2, ADR-067 §3, ADR-074 §3).
+                        # 화면 꺼짐 방지는 라벨 줄에 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
                         on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True,
-                                         "자동 업데이트 안내": True, "화면 꺼짐 방지 안내": None}.get(
+                                         "자동 업데이트 안내": True, "해 질 때 저녁기도 안내": True, "화면 꺼짐 방지 안내": None}.get(
                             f["name"], select_on_label_line)
                         assert on_label_line is None or f["controlOnLabelLine"] is on_label_line, where
                     else:
@@ -576,7 +576,7 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
                     assert all(f["corners"]), (where, f["corners"])   # 영역의 네 귀퉁이를 누르면 이 단추가 받는다
 
             closed = page.evaluate(HIT_AREA_FACTS, [root, None])
-            assert [f["name"] for f in closed][:2] == ["소속교회 안내", "세례명 안내"], case
+            assert [f["name"] for f in closed][:3] == ["해 질 때 저녁기도 안내", "소속교회 안내", "세례명 안내"], case
             check(closed)
             for f in closed:
                 view.get_by_role("button", name=f["name"], exact=True).click()

@@ -1865,20 +1865,49 @@ test("성무일과 탭의 이름: 독서는 구약, 서신, 복음이고 해 1�
   same(K("OFFICE_NAME"), { morning: "아침기도", midday: "낮기도", evening: "저녁기도", compline: "밤기도" });
 });
 
-test("officeTabAt: 0시부터 아침기도, 10시부터 감사성찬례, 17시부터 저녁기도다(ADR-066 §1)", () => {
-  same([0, 9, 10, 16, 17, 23].map((h) => ctx.officeTabAt(h)), ["morning", "morning", null, null, "evening", "evening"]);
+// 시각은 자정부터의 분이다(ADR-074 §1). 저녁기도를 여는 시각을 주지 않으면 17시다
+const H = (h) => h * 60;
+
+test("officeTabAt: 독서만이면 0시부터 아침기도, 10시부터 감사성찬례, 17시부터 저녁기도다(ADR-066 §1, ADR-074 §1)", () => {
+  same([0, 9, 10, 16, 17, 23].map((h) => ctx.officeTabAt(H(h))), ["morning", "morning", null, null, "evening", "evening"]);
 });
 
 test("officeTabAt: 예식문 전체이면 21시부터 밤기도이고, 독서만이면 그대로 저녁기도다(ADR-068 §2)", () => {
-  same([[20, true], [21, true], [23, true], [21, false], [23, false], [0, true], [9, true], [10, true], [16, true], [17, true]]
-    .map(([h, rite]) => ctx.officeTabAt(h, rite)),
+  same([[20, true], [21, true], [23, true], [21, false], [23, false], [5, true], [9, true], [10, true], [16, true], [17, true]]
+    .map(([h, rite]) => ctx.officeTabAt(H(h), rite)),
   ["evening", "compline", "compline", "evening", "evening", "morning", "morning", null, null, "evening"]);
 });
 
 test("officeTabAt: 예식문 전체이면 11시부터 13시 59분까지 낮기도이고, 독서만이면 감사성찬례다(ADR-071 §2)", () => {
   const hours = [9, 10, 11, 12, 13, 14, 16, 17];
-  same(hours.map((h) => ctx.officeTabAt(h, true)), ["morning", null, "midday", "midday", "midday", null, null, "evening"]);
-  same(hours.map((h) => ctx.officeTabAt(h, false)), ["morning", null, null, null, null, null, null, "evening"]);
+  same(hours.map((h) => ctx.officeTabAt(H(h), true)), ["morning", null, "midday", "midday", "midday", null, null, "evening"]);
+  same(hours.map((h) => ctx.officeTabAt(H(h), false)), ["morning", null, null, null, null, null, null, "evening"]);
+  same([H(14) - 1, H(14)].map((m) => ctx.officeTabAt(m, true)), ["midday", null]);
+});
+
+test("officeTabAt: 자정부터 5시 전까지 예식문 전체이면 밤기도, 독서만이면 아침기도(ADR-074 §1)", () => {
+  same([0, 299, 300].map((m) => ctx.officeTabAt(m, true)), ["compline", "compline", "morning"]);
+  same([0, 299, 300].map((m) => ctx.officeTabAt(m, false)), ["morning", "morning", "morning"]);
+});
+
+test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
+  same([1195, 1196, 1259, 1260].map((m) => ctx.officeTabAt(m, true, 1196)), [null, "evening", "evening", "compline"]);
+  same([1019, 1020].map((m) => ctx.officeTabAt(m, false)), [null, "evening"]);
+  same([839, 840].map((m) => ctx.officeTabAt(m, true, 900)), ["midday", null]);
+  same([1033, 1034].map((m) => ctx.officeTabAt(m, false, 1034)), [null, "evening"]);
+});
+
+test("eveningLiturgyId: 저녁 후보의 id, 없으면 null(ADR-074 §5)", () => {
+  const day = { observance: { id: "t-성토요일" }, status: "proper" };
+  const grid = { observance: { id: "grid:x" }, status: "proper" };
+  assert.strictEqual(ctx.eveningLiturgyId([day, grid, { observance: { id: "t-부활밤" }, status: "proper", evening: true }]), "t-부활밤");
+  assert.strictEqual(ctx.eveningLiturgyId([day, grid]), null);
+});
+
+test("withObs: obs를 맨 앞에 적고 다른 쿼리는 남긴다", () => {
+  assert.strictEqual(ctx.withObs("?utm_source=x", "t-부활밤"), "?obs=t-%EB%B6%80%ED%99%9C%EB%B0%A4&utm_source=x");
+  assert.strictEqual(ctx.withObs("?track=2", "a"), "?obs=a&track=2");
+  assert.strictEqual(ctx.withObs("", "a"), "?obs=a");
 });
 
 test("hourBefore: 낮기도는 감사성찬례에서, 14시부터의 감사성찬례는 낮기도에서 온다(ADR-071 §2)", () => {

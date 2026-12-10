@@ -85,6 +85,7 @@ const SHELL_FILES = [
   "/js/app/liturgical-engine.js",
   "/js/app/office-engine.js",
   "/js/app/lectionary.js",
+  "/js/app/sunset.js",
   "/js/app/calendar.js",
   "/js/app/routing.js",
   "/js/app/reading-progress.js",
