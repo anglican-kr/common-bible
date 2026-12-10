@@ -14,6 +14,16 @@ const TIMER_MINUTES = [0, 30, 60, 90, 120];
 const FADE_SEC = 30;
 
 /**
+ * Lengths the sheet shows. Dev hosts also get 1분 right after 끄기, so that a stop by the timer can be checked on the
+ * iPhone without waiting 30 minutes (known-issues §125). Temporary, like the dev play log; both go together.
+ * @param {boolean} dev
+ * @returns {number[]}
+ */
+function timerChoices(dev) {
+  return dev ? [TIMER_MINUTES[0], 1, ...TIMER_MINUTES.slice(1)] : [...TIMER_MINUTES];
+}
+
+/**
  * Name of a length in the sheet's choices.
  * @param {number} min
  * @returns {string}
@@ -272,5 +282,5 @@ function pausedByTimer() {
   return _timerPaused;
 }
 
-export { TIMER_MINUTES, FADE_SEC, timerChoiceLabel, remainingSec, timerClock, timerMinutes, timerSpeech, timerSetSpeech, fadePlan };
+export { TIMER_MINUTES, FADE_SEC, timerChoices, timerChoiceLabel, remainingSec, timerClock, timerMinutes, timerSpeech, timerSetSpeech, fadePlan };
 export { startTimer, stopTimer, timerEndsAt, wakeSound, resumePath, pathState, scheduleFade, checkTimer, pausedByTimer };

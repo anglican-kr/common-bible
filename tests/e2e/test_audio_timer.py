@@ -166,6 +166,27 @@ def test_재생_중에_시간이_되면_30초_동안_소리를_줄이고_멈춘�
     ctx.close()
 
 
+def test_dev_호스트의_1분은_끄기_다음에_있고_30초를_두고_줄여_멈춘다(browser):
+    """시험 서버(localhost)는 dev 호스트라 고르기에 1분이 끄기 다음에 있다. 아이폰에서 타이머로 멈춘 뒤를 30분 기다리지 않고 보려는
+    임시 선택지다(known-issues §125). 운영 호스트에 없는 것은 유닛(`timerChoices`)이 본다."""
+    ctx, page = _open(browser, playing=True)
+    page.locator(CELL).click()
+    labels = page.locator("#audio-sheet .audio-timer-choice").all_inner_texts()
+    assert labels == ["끄기", "1분", "30분", "1시간", "1시간 30분", "2시간"], labels
+    t = page.evaluate("() => performance.now() / 1000")
+    page.locator("#audio-sheet .audio-timer-choice[data-minutes='1']").click()
+    expect(page.locator("#a11y-announce")).to_have_text("타이머를 1분으로 맞췄습니다.")
+    calls = _gain(page)
+    hold = [c for c in calls if c[0] == "setValueAtTime" and c[1] == 1 and abs(c[2] - (t + 30)) < 0.5]
+    ramp = [c for c in calls if c[0] == "linearRampToValueAtTime" and c[1] == 0 and abs(c[2] - (t + 60)) < 0.5]
+    assert hold and ramp, (t, calls)
+    page.clock.fast_forward(MIN)
+    page.clock.run_for(100)
+    assert page.evaluate("() => window.__audio.paused"), "the player must stop"
+    expect(page.locator("#a11y-announce")).to_have_text("타이머가 끝나 재생을 멈췄습니다.")
+    ctx.close()
+
+
 def test_일시정지한_채_시간이_되면_타이머만_끈다(browser):
     ctx, page = _open(browser, playing=False)
     _choose(page, 30)
