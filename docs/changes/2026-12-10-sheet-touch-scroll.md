@@ -1,6 +1,7 @@
 ---
 date: 2026-12-10
 branch: fix/sheet-touch-scroll
+pr: 896
 title: "fix: 시트를 훑어도 뒤의 페이지가 스크롤되지 않게"
 ---
 
