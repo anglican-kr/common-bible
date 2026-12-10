@@ -527,10 +527,14 @@ function _checkTimer() {
   }
 }
 
-/** Turn a timer that is on off without a word (leaving the chapter screen, the last chapter's end). @param {string} why */
-function _timerOff(why) {
+/**
+ * Turn a timer that is on off without a word (leaving the chapter screen, the last chapter's end).
+ * @param {string} why
+ * @param {boolean} [keepVolume]  leave the volume as it is (the pause that follows): the next play puts it back to 1
+ */
+function _timerOff(why, keepVolume = false) {
   if (timerEndsAt() === null) return;
-  stopTimer();
+  stopTimer(!keepVolume);
   _log("타이머 끔", why);
   _timerChanged("off");
 }
@@ -649,7 +653,8 @@ function detach() {
   _dropMove();
   _advancing = false;
   _abortPrefetch();
-  _timerOff("장 화면을 떠남");
+  // The volume stays until the next play: the pause below reaches the speakers a moment later (stopTimer).
+  _timerOff("장 화면을 떠남", true);
   const session = _mediaSession();
   if (session) session.metadata = null;
   if (!_audio || !_spot) return;
@@ -931,6 +936,11 @@ function toggle() {
   _userTakesOver();
   if (audio.paused) {
     _log("사용자 재생");
+    // A time that came while paused turns the timer off only (설계 continuous-audio §3). A suspended page may not have run
+    // the timer's setTimeout or the visibilitychange check before this press (the lock screen's play button): check now,
+    // while still paused, so that the fade is not set to 0 and the next timeupdate does not stop the play. Not on `play`:
+    // the advance to the next chapter on a locked screen plays too, and must not turn a running timer off.
+    _checkTimer();
     // In the press, before play(): an iPhone starts a stopped sound path again only inside the user's press.
     wakeSound();
     // play() on an ended player seeks back to the start by itself: that seek is the app's, not the lock screen's.

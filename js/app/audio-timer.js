@@ -196,11 +196,16 @@ function startTimer(audio, minutes, onDue = () => { checkTimer(audio); }) {
   return path;
 }
 
-/** Turn the timer off: forget the end time, drop the fade and put the volume back to 1. */
-function stopTimer() {
+/**
+ * Turn the timer off: forget the end time and, unless told not to, drop the fade and put the volume back to 1. The
+ * timer's own stop and leaving the chapter screen keep the volume: pause() reaches the speakers a moment later, and a
+ * buffered moment at full volume would wake the listener. Every play puts it back to 1 (wakeSound).
+ * @param {boolean} [restoreVolume]
+ */
+function stopTimer(restoreVolume = true) {
   _endsAt = null;
   _clearDue();
-  _fullVolume();
+  if (restoreVolume) _fullVolume();
 }
 
 /** @returns {number | null} when the timer ends (epoch ms), or null while it is off */
@@ -236,7 +241,7 @@ function checkTimer(audio) {
   // Added before pause(), so it runs after the listeners already on the player (the bar's reads pausedByTimer).
   audio.addEventListener("pause", () => { _timerPaused = false; }, { once: true });
   audio.pause();
-  stopTimer();
+  stopTimer(false);
   return "stopped";
 }
 

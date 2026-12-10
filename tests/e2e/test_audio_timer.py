@@ -12,7 +12,8 @@ test makes it playing by overriding `paused` and sending `play`, as stage 1's te
   - choosing 30분 shows 「30:00」 in the cell and 「30분」 on the bar, and both count down
   - playing when the time comes: the gain holds 1 until 30 s before the end and ramps to 0, then the player stops, the
     cell shows 「끄기」 and the stop is announced instead of 「일시정지」; the place is saved
-  - paused when the time comes: no pause, the timer only turns off
+  - paused when the time comes: no pause, the timer only turns off; also when the play press comes before the overdue
+    check (a suspended page)
   - leaving the chapter screen turns the timer off and puts the gain back to 1; so does the last chapter's end
   - paused and played again during the fade: the path is resumed and the fade goes on from what is left
   - with no AudioContext the player still stops when the time comes
@@ -67,6 +68,7 @@ _PLAYABLE = """() => {
     Promise.resolve().then(() => a.dispatchEvent(new Event('pause')));   // after the caller, as a browser's event comes
   };
   window.__play = () => { paused = false; a.dispatchEvent(new Event('play')); };
+  a.play = function () { window.__play(); return Promise.resolve(); };   // the bar's play button and toggleAudio()
 }"""
 
 MIN = 60_000
@@ -138,7 +140,10 @@ def test_재생_중에_시간이_되면_30초_동안_소리를_줄이고_멈춘�
     expect(page.locator("#a11y-announce")).to_have_text("타이머가 끝나 재생을 멈췄습니다.")
     expect(page.locator(BADGE)).to_be_hidden()
     assert page.evaluate("() => localStorage.getItem('bible-audio-pos')"), "the place where the timer stopped is saved"
-    # The gain is back to 1 for the next play.
+    # The gain is left at the end of the fade while the pause reaches the speakers (a buffered moment at full volume
+    # would wake the listener); the next play puts it back to 1.
+    assert _gain(page)[-1][0] == "linearRampToValueAtTime", _gain(page)[-3:]
+    page.evaluate("() => window.__play()")
     assert _gain(page)[-1][0:2] == ["setValueAtTime", 1], _gain(page)[-3:]
     ctx.close()
 
@@ -157,17 +162,42 @@ def test_일시정지한_채_시간이_되면_타이머만_끈다(browser):
 
 
 def test_장_화면을_떠나면_타이머가_꺼진다(browser):
-    ctx, page = _open(browser, playing=False)
+    """장 화면을 떠나면 타이머가 꺼진다. 멈춤이 스피커에 닿는 사이 소리가 크게 나지 않게 소리 크기는 그대로 두고, 다음 재생에서 1로
+    되돌린다."""
+    ctx, page = _open(browser, playing=True)
     _choose(page, 30)
     expect(page.locator(VALUE)).to_have_text("30:00")
     page.evaluate("() => navigate('/')")
     page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === true")
+    assert _gain(page)[-1][0] == "linearRampToValueAtTime", _gain(page)[-3:]
     page.evaluate("() => navigate('/gen/1')")
     page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn")
     expect(page.locator(BADGE)).to_be_hidden()
     open_player_sheet(page)
     expect(page.locator(VALUE)).to_have_text("끄기")
-    assert _gain(page)[-1][0:2] == ["setValueAtTime", 1], _gain(page)
+    page.locator("#audio-sheet .audio-sheet-play").click()
+    assert not page.evaluate("() => window.__audio.paused")
+    assert _gain(page)[-1][0:2] == ["setValueAtTime", 1], _gain(page)[-3:]
+    ctx.close()
+
+
+def test_일시정지한_채_시간이_지난_뒤_재생을_누르면_타이머만_끄고_재생한다(browser):
+    """멈춘 채 시간이 지났는데 페이지가 멈춰 있어 끝 시각의 타이머와 화면 보임이 아직 실행되지 않았다(잠금 화면의 재생 단추). 그
+    누름이 먼저 타이머를 끈다. 일시정지 중에 시간이 되면 타이머만 끄기 때문이다(설계 continuous-audio §3). 소리 크기는 1이고, 재생은
+    다음 `timeupdate`에서 멈추지 않는다."""
+    ctx, page = _open(browser, playing=False)
+    _choose(page, 30)
+    expect(page.locator(VALUE)).to_have_text("30:00")
+    # Only the date moves: the timer's setTimeout does not run.
+    page.clock.set_system_time(page.evaluate("() => Date.now()") + 31 * MIN)
+    page.evaluate("() => window.toggleAudio()")
+    assert not page.evaluate("() => window.__audio.paused"), "the player must play"
+    assert _gain(page)[-1][0:2] == ["setValueAtTime", 1], _gain(page)[-3:]
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('timeupdate'))")
+    page.clock.run_for(100)
+    assert not page.evaluate("() => window.__audio.paused"), "the next timeupdate must not stop it"
+    expect(page.locator("#a11y-announce")).to_have_text("재생")
     ctx.close()
 
 
