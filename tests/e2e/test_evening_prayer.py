@@ -1,6 +1,7 @@
 """E2E: 해 질 때 저녁기도(ADR-074). 시각으로 연 전례독서(`/lectionary?office=auto`)가 고르는 탭과 고쳐 쓴 주소를 본다.
   ① 시각표: 자정부터 5시 전의 밤기도(「예식문 전체」), 해 질 때부터의 저녁기도, 위치가 없거나 시간대가 다를 때의 17시
   ② 저녁 전례: 해 질 때부터 성탄 밤과 부활밤을 감사성찬례 탭에서 먼저 연다
+  ③ 설정 줄 「해 질 때 저녁기도」: 켜고 끌 때 위치를 받고 지우는 일, 줄 아래 글, 알림, 위치를 기기 밖으로 보내지 않는지
 브라우저의 시간대는 서울로 두고 시계를 서울 시각으로 고정한다. 위치는 설정을 켠 기기처럼 저장소에 넣는다.
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -10,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, RECORD_ANNOUNCEMENTS
 
 BASE = "http://localhost:8080"
 SEOUL_TZ = ZoneInfo("Asia/Seoul")
@@ -206,3 +207,164 @@ def test_교회력을_받지_못하면_실패_화면(browser):
         assert page.locator("#app .state-action > button").inner_text() == "다시 불러오기"
     finally:
         ctx.close()
+
+
+# ── ③ 설정 줄 ──
+
+SWITCH = ".settings-view input[data-setting='sunset']"
+CAPTION = ".settings-view .sunset-caption"
+# 서울시청. 저장할 때 소수 첫째 자리로 줄인다(ADR-074 §4)
+SEOUL_CITY_HALL = {"latitude": 37.5665, "longitude": 126.978}
+
+
+def _place_context(browser, allow=True, viewport=MOBILE_VIEWPORT):
+    """서울 시간대의 휴대폰 맥락. `allow`면 위치 권한을 허용하고 서울시청에 둔다. 아니면 권한 창에 답하지 않는다(거절)."""
+    ctx = browser.new_context(viewport=viewport, user_agent=IPHONE_UA, timezone_id="Asia/Seoul")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    if allow:
+        ctx.grant_permissions(["geolocation"], origin=BASE)
+        ctx.set_geolocation(SEOUL_CITY_HALL)
+    return ctx
+
+
+def _open_settings(page):
+    _at(page, 2026, 12, 10, 12, 0)
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(SWITCH, state="attached", timeout=20_000)
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+
+
+def _toggle(page):
+    page.locator(".settings-view .sunset-row .switch").click()
+
+
+def _stored(page):
+    return page.evaluate(f"() => localStorage.getItem('{PLACE_KEY}')")
+
+
+def _caption(page):
+    return page.locator(CAPTION).inner_text()
+
+
+def _said(page, text):
+    page.wait_for_function("(t) => (window.__said || []).includes(t)", arg=text, timeout=20_000)
+
+
+def test_설정_줄은_요일별_송가_아래에_끈_채로_있다(browser):
+    """전례독서 섹션의 「요일별 송가」 아래, 「소속교회」 위의 스위치 줄이다. 처음에는 꺼져 있고 줄 아래 글은 「오후 5시부터」다(ADR-074 §3).
+    가장 좁은 폭(320px)에서 가장 긴 줄 아래 글로도 줄이 넘치지 않는다."""
+    ctx = _place_context(browser, viewport={"width": 320, "height": 700})
+    try:
+        page = ctx.new_page()
+        _open_settings(page)
+        lectionary = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="전례독서"))
+        labels = lectionary.locator(".settings-label").all_inner_texts()
+        i = labels.index("요일별 송가")
+        assert labels[i + 1].startswith("해 질 때 저녁기도"), labels
+        assert labels[i + 2].startswith("소속교회"), labels
+        assert page.locator(SWITCH).is_checked() is False
+        assert _caption(page) == "오후 5시부터"
+        assert page.get_by_role("switch", name="해 질 때 저녁기도").count() == 1
+        page.evaluate("() => { document.querySelector('.sunset-caption').textContent = '오늘 오후 5시부터. 오늘은 해 지는 시각을 쓸 수 없습니다'; }")
+        assert page.locator(".settings-view .sunset-row").evaluate("(r) => r.scrollWidth <= r.clientWidth")
+        assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+    finally:
+        ctx.close()
+
+
+def test_켜면_오늘_해_지는_시각을_보인다(browser):
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _open_settings(page)
+        _toggle(page)
+        page.wait_for_function(f"() => document.querySelector(\"{CAPTION}\").textContent === '오늘 오후 5시 14분부터'", timeout=20_000)
+        assert page.locator(SWITCH).is_checked() is True
+        assert json.loads(_stored(page)) == {"lat": 37.6, "lon": 127, "zone": "Asia/Seoul"}
+        _said(page, "해 질 때 저녁기도 켜기")
+    finally:
+        ctx.close()
+
+
+def test_허용하지_않으면_꺼진_채로_알린다(browser):
+    """권한 창에서 허용하지 않으면 스위치를 끈 채로 두고 결과를 먼저 알린다(ADR-074 §3, pitfalls §29)."""
+    ctx = _place_context(browser, allow=False)
+    try:
+        page = ctx.new_page()
+        _open_settings(page)
+        _toggle(page)
+        _said(page, "위치를 받지 못해 오후 5시부터 저녁기도를 엽니다")
+        assert page.locator(SWITCH).is_checked() is False
+        assert _caption(page) == "오후 5시부터"
+        assert _stored(page) is None
+    finally:
+        ctx.close()
+
+
+def test_끄면_위치를_지운다(browser):
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _open_settings(page)
+        _toggle(page)
+        page.wait_for_function(f"() => localStorage.getItem('{PLACE_KEY}') !== null", timeout=20_000)
+        _toggle(page)
+        assert page.locator(SWITCH).is_checked() is False
+        assert _stored(page) is None
+        assert _caption(page) == "오후 5시부터"
+        _said(page, "해 질 때 저녁기도 끄기")
+    finally:
+        ctx.close()
+
+
+def test_위치를_받는_동안_끄면_저장하지_않는다(browser):
+    """위치가 늦게 와도, 그사이 사용자가 껐으면 저장하지 않는다."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.add_init_script("""
+          navigator.geolocation.getCurrentPosition = (ok) => {
+            setTimeout(() => ok({ coords: { latitude: 37.5665, longitude: 126.978 } }), 1000);
+          };""")
+        _open_settings(page)
+        _toggle(page)
+        assert _caption(page) == "위치를 확인하는 중…"
+        _toggle(page)
+        page.wait_for_timeout(2000)
+        assert _stored(page) is None
+        assert page.locator(SWITCH).is_checked() is False
+        assert _caption(page) == "오후 5시부터"
+    finally:
+        ctx.close()
+
+
+def test_시간대가_다르면_까닭을_보인다(browser):
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _set_place(page, {**SEOUL_PLACE, "zone": "Asia/Tokyo"})
+        _open_settings(page)
+        assert page.locator(SWITCH).is_checked() is True
+        assert _caption(page) == "오늘 오후 5시부터. 시간대가 바뀌었습니다"
+    finally:
+        ctx.close()
+
+
+def test_위치를_방문_기록으로_보내지_않는다(browser):
+    """켠 뒤 전례독서를 열어도 위치, 시간대, 해 지는 시각이 구글 애널리틱스의 대기열에 없다(ADR-074 §4)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _open_settings(page)
+        _toggle(page)
+        page.wait_for_function(f"() => localStorage.getItem('{PLACE_KEY}') !== null", timeout=20_000)
+        page.goto(f"{BASE}/lectionary?office=auto")
+        page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+        page.wait_for_timeout(1000)
+        queued = page.evaluate("() => JSON.stringify((window.dataLayer || []).map((a) => Array.from(a)))")
+        assert "page_view" in queued
+        for leak in ["37.6", "127", "Asia/Seoul", "17:14", "1034"]:
+            assert leak not in queued, leak
+    finally:
+        ctx.close()
+

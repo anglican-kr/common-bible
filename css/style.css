@@ -2665,7 +2665,8 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 /* 「오프라인 저장」 (ADR-045 §2): the caption and the progress bar go across the row below. 「자동 업데이트」 (ADR-067 §3)
    has no caption; the grid keeps its switch on the label line too, where the wrapping flex row would drop it below. */
 .offline-row,
-.auto-update-row {
+.auto-update-row,
+.sunset-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -2675,7 +2676,11 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 /* .settings-row > :last-child's margin-left: auto would push the caption or the bar to the right. */
 .offline-row > :last-child { margin-left: 0; }
 .offline-row .switch,
-.auto-update-row .switch { justify-self: end; }
+.auto-update-row .switch,
+.sunset-row .switch { justify-self: end; }
+/* 「해 질 때 저녁기도」 (ADR-074 §3): when today's evening prayer opens, across the row below the label and switch. */
+.sunset-row > :last-child { margin-left: 0; }
+.sunset-caption { grid-column: 1 / -1; }
 .offline-caption {
   grid-column: 1 / -1;
   line-height: var(--leading-normal);

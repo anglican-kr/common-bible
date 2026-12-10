@@ -515,10 +515,10 @@ async function loadViewModule(load) {
 // group saves nothing. tests/unit/sw.test.js reads these lists — each must be exactly the first module's static
 // imports minus the boot graph, and every specifier a string literal (it follows them to check the offline precache).
 const loadCalendarView = () => Promise.all([
-  import("./calendar.js"), import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"), import("./sunset.js"),
+  import("./calendar.js"), import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"),
 ]).then(([mod]) => mod.renderCalendarView);
 const loadLectionaryView = () => Promise.all([
-  import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"), import("./sunset.js"),
+  import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"),
 ]).then(([mod]) => mod.renderLectionaryView);
 
 /** @type {Record<"calendar" | "lectionary", string>} */
