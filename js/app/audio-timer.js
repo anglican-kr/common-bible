@@ -145,6 +145,20 @@ function _makePath(audio) {
 }
 
 /**
+ * Start the path again (an iPhone stops it when the page is hidden or the audio is cut off). Called in the user's press
+ * where it can be: an iPhone starts a stopped path only inside one. The caller handles a refusal (the engine logs it).
+ * @returns {Promise<void> | null} resume()'s promise, or null when there is no path
+ */
+function resumePath() {
+  return _ctx ? _ctx.resume() : null;
+}
+
+/** @returns {AudioContextState | "interrupted" | null} the path's state ("running", "suspended", iOS's "interrupted"), or null with no path */
+function pathState() {
+  return _ctx ? /** @type {AudioContextState | "interrupted"} */ (_ctx.state) : null;
+}
+
+/**
  * The volume from now until the timer ends: hold, then down to 0 over the last FADE_SEC seconds (fadePlan), on the
  * path's own clock. The seconds left are not rounded, so the ramp ends when the timer does.
  */
@@ -173,7 +187,8 @@ function _clearDue() {
 
 /**
  * Set the timer to end `minutes` from now; it counts while paused too. Called in the user's press (the sheet's choice),
- * which is where the sound path can be made. `onDue` runs when the end time comes (a timer that fires early waits on).
+ * which is where the sound path can be made; the caller then starts it (resumePath), in the same press. `onDue` runs
+ * when the end time comes (a timer that fires early waits on).
  * @param {HTMLAudioElement} audio  the engine's player
  * @param {number} minutes
  * @param {() => void} [onDue]  defaults to checkTimer(audio); the engine passes its own, which reports the result
@@ -182,8 +197,6 @@ function _clearDue() {
 function startTimer(audio, minutes, onDue = () => { checkTimer(audio); }) {
   _endsAt = Date.now() + minutes * 60000;
   const path = _ctx ? null : _makePath(audio);
-  // In the press, so that a context the iPhone holds stopped starts again.
-  _ctx?.resume().catch(() => {});
   if (!audio.paused) scheduleFade();
   _clearDue();
   const arm = () => {
@@ -216,13 +229,14 @@ function timerEndsAt() {
 /**
  * Before the player plays (the user's press, and every `play`): start a path the iPhone has stopped again, and set the
  * volume for now, 1 with no timer or the fade from what is left (a fade cut short by a pause goes on from there).
+ * @returns {Promise<void> | null} resume()'s promise for the caller to handle (resumePath), or null when there is no path
  */
 function wakeSound() {
   _timerPaused = false;
-  if (!_ctx) return;
-  _ctx.resume().catch(() => {});
+  const resuming = resumePath();
   if (_endsAt === null) _fullVolume();
   else scheduleFade();
+  return resuming;
 }
 
 /**
@@ -251,4 +265,4 @@ function pausedByTimer() {
 }
 
 export { TIMER_MINUTES, FADE_SEC, timerChoiceLabel, remainingSec, timerClock, timerMinutes, timerSpeech, timerSetSpeech, fadePlan };
-export { startTimer, stopTimer, timerEndsAt, wakeSound, scheduleFade, checkTimer, pausedByTimer };
+export { startTimer, stopTimer, timerEndsAt, wakeSound, resumePath, pathState, scheduleFade, checkTimer, pausedByTimer };

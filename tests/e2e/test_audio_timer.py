@@ -17,6 +17,7 @@ test makes it playing by overriding `paused` and sending `play`, as stage 1's te
   - paused with the time passed, the lock screen's next-chapter button also turns the timer off first; the sheet's
     chapter buttons resume the path inside the press
   - leaving the chapter screen turns the timer off and puts the gain back to 1; so does the last chapter's end
+  - the play log carries the path's state on every line and a refused resume()
   - paused and played again during the fade: the path is resumed and the fade goes on from what is left
   - with no AudioContext the player still stops when the time comes
   - Escape folds the open picker back to the cell; a second Escape closes the sheet
@@ -301,4 +302,46 @@ def test_시트의_다음_장_단추는_누름_안에서_소리_경로를_깨운
     before = page.evaluate("() => window.__resumes")
     page.locator("#audio-sheet .audio-sheet-next").click()
     assert page.evaluate("() => window.__resumes") > before, "the path must be resumed in the press"
+    ctx.close()
+
+
+def test_재생_기록에_소리_경로의_상태와_다시_시작_거절을_적는다(browser):
+    """아이폰 확인에서 앱의 잘못과 iOS의 제약을 가리려고, 재생 기록의 줄마다 소리 경로의 상태를 붙이고 `resume()`이 거절되면
+    적는다(설계 continuous-audio §8). 경로가 없을 때는 붙이지 않는다."""
+    ctx, page = _open(browser, playing=False)
+    page.evaluate("() => window.audioLog.clear()")
+    page.evaluate("() => window.audioLog.note('경로 전')")
+    _choose(page, 30)
+    page.evaluate("""() => {
+      window.AudioContext.prototype.resume = function () {
+        this.state = 'interrupted';
+        return Promise.reject(new DOMException('', 'InvalidStateError'));
+      };
+    }""")
+    page.locator("#audio-sheet .audio-sheet-play").click()
+    page.wait_for_function("() => window.audioLog.report().includes('소리 경로 다시 시작 거절')")
+    report = page.evaluate("() => window.audioLog.report()")
+    head, lines = report.split("기록(오래된 것부터):\n", 1)
+    assert "소리 경로: interrupted" in head, head
+    lines = lines.splitlines()
+    before = next(line for line in lines if " 경로 전 " in line)
+    assert " 경로 " not in before.split(" | ")[1], before
+    chosen = next(line for line in lines if "타이머 켬 30분" in line)
+    assert chosen.split(" | ")[1].endswith(" 경로 running"), chosen
+    refused = next(line for line in lines if "소리 경로 다시 시작 거절" in line)
+    assert "사용자 재생 InvalidStateError" in refused, refused
+    assert refused.split(" | ")[1].endswith(" 경로 interrupted"), refused
+    ctx.close()
+
+
+def test_오디오북을_끄면_재생_기록에_그_까닭으로_타이머를_끈다(browser):
+    """장 빼기와 그때 끈 타이머의 까닭은 부른 곳이 준다. 장 화면을 떠난 것이 아니라 설정에서 오디오북을 끈 것이다."""
+    ctx, page = _open(browser, playing=True)
+    _choose(page, 30)
+    page.evaluate("() => window.audioLog.clear()")
+    page.evaluate("() => window.applyAudioShow(false)")
+    page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === true")
+    log = page.evaluate("() => window.audioLog.report()")
+    assert "장 빼기 오디오북 끔 /gen/1" in log and "타이머 끔 오디오북 끔" in log, log
+    assert "장 화면을 떠남" not in log, log
     ctx.close()

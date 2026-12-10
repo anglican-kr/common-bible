@@ -178,7 +178,8 @@ test("fadePlan: 마지막 30초 동안 1에서 0으로 줄인다", () => {
   - `startTimer(audio: HTMLAudioElement, minutes: number): void` 끝 시각을 `Date.now() + minutes * 60000`으로 정한다(일시정지한 동안에도 센다). 소리 경로가 없으면 이때 만든다. `new AudioContext()`, `createMediaElementSource(audio)`, `createGain()`, 연결하고 `navigator.audioSession`이 있으면 `type = "playback"`. 만들다 예외가 나면 경로 없이 둔다. 재생 중이면 일정을 맞추고(`scheduleFade`), 끝 시각에 `checkTimer`를 부르는 `setTimeout`을 둔다.
   - `stopTimer(): void` 시간을 지우고, 경로가 있으면 일정을 지우고 소리 크기를 1로 둔다(`cancelScheduledValues`, `setValueAtTime(1, now)`).
   - `timerEndsAt(): number | null`
-  - `wakeSound(): void` 경로가 있으면 멈춰 있는 경로를 다시 시작하고(`resume()`), 타이머가 꺼져 있으면 소리 크기를 1로, 켜져 있으면 남은 시간으로 일정을 다시 맞춘다.
+  - `wakeSound(): Promise<void> | null` 경로가 있으면 멈춰 있는 경로를 다시 시작하고(`resume()`), 타이머가 꺼져 있으면 소리 크기를 1로, 켜져 있으면 남은 시간으로 일정을 다시 맞춘다. `resume()`의 결과를 돌려주어, 거절되면 재생 모듈이 재생 기록에 적는다.
+  - `resumePath(): Promise<void> | null`은 경로만 다시 시작한다(타이머를 고르는 누름). `pathState()`는 경로의 상태(`running`, `suspended`, 아이폰의 `interrupted`)나 경로가 없으면 `null`을 돌려주고, 재생 기록이 줄마다 붙인다.
   - `scheduleFade()`는 `fadePlan(remainingSec)`대로 `cancelScheduledValues(now)`, `setValueAtTime(startGain, now)`, `holdSec`가 있으면 `setValueAtTime(1, now + holdSec)`, `linearRampToValueAtTime(0, now + holdSec + rampSec)`. `now`는 경로의 `currentTime`이다.
   - `checkTimer(audio): "stopped" | "off" | null` 끝 시각이 지났으면 재생 중일 때 멈추고(`pause`, 그 멈춤 동안 `pausedByTimer()`가 참) `"stopped"`, 일시정지 중이면 멈추지 않고 `"off"`, 둘 다 타이머를 끈다. 아직이면 `null`.
   - `pausedByTimer(): boolean` 타이머가 부른 `pause`의 `pause` 이벤트가 지나갈 때까지 참.

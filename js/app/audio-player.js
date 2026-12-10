@@ -239,11 +239,12 @@ window.addEventListener("audio-timer", (e) => {
   if (reason === "stopped") announce("타이머가 끝나 재생을 멈췄습니다.");
 });
 
-function hideAudioBar() {
+/** @param {string} [why]  for the play log (audio-engine.js `detach`); leaving the chapter screen unless told otherwise */
+function hideAudioBar(why) {
   // The sheet shows the player this empties.
   closePlayerSheet();
   _unbindBar();
-  detach();
+  detach(why);
   $audioBar.hidden = true;
   clearNode($audioBar);
 }
@@ -381,7 +382,7 @@ function showAudioPlayer(bookId, chapter) {
       // must not replace the bar the next chapter has built.
       if (signal.aborted) return;
       _unbindBar();
-      detach();
+      detach("mp3 오류 안내");
       // The screen still shows the chapter this bar was drawn for: name the one that failed (known-issues §118).
       const moved = failed.bookId !== bookId || failed.chapter !== chapter;
       showAudioUnavailable(notice, stoppedPlay, moved ? chapterName(failed) : null);
@@ -429,7 +430,7 @@ function showAudioUnavailable(notice, stoppedPlay = false, name = null) {
 // routes — next chapter navigation will pick the toggle up via showAudioPlayer).
 /** @param {boolean} on */
 function applyAudioShow(on) {
-  if (!on) { hideAudioBar(); return; }
+  if (!on) { hideAudioBar("오디오북 끔"); return; }
   // Upward edge: parsePath lives in views.js (PR5 → routing.js). Read
   // it through the facade to keep this module free of an import cycle.
   const parsed = window.parsePath();
