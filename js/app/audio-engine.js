@@ -16,8 +16,9 @@
 //
 // Dependencies point downward: appStorage (audio time + heard ranges +
 // persist hint + continuous/book-order settings), data-fetch.js (the books list
-// and the next chapter's text), window.readingProgress (counts a chapter heard
-// to the end) and window.bibleAudioCache (ADR-016 LRU). The two upward edges go
+// and the next chapter's text), audio-timer.js (the timer and the sound path
+// that lowers the volume, ADR-073 §4), window.readingProgress (counts a chapter
+// heard to the end) and window.bibleAudioCache (ADR-016 LRU). The two upward edges go
 // through the window facade, because importing routing.js would close a cycle
 // (routing → views → audio-player → audio-engine): window.replaceRoute
 // (routing.js) draws the chapter the screen follows to, window.routeSeq
@@ -25,6 +26,7 @@
 // window.userBusy (app.js) tells when that move must wait.
 
 import { getBooksCache, loadChapter, loadPrologue } from "./data-fetch.js";
+import { startTimer, stopTimer, timerEndsAt, wakeSound, checkTimer, pausedByTimer } from "./audio-timer.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
@@ -417,6 +419,8 @@ function _player() {
   const audio = new Audio();
   _logPlayer(audio);
   audio.addEventListener("play", () => {
+    // Every play, also the lock screen's and the next chapter's: the volume is back to 1, or follows the timer's fade.
+    wakeSound();
     if (!_spot) return;
     _markPlayhead(audio.currentTime);   // the time paused does not count as played (_handOffIfWrapped)
     _playAsked = true;
@@ -466,6 +470,8 @@ function _player() {
     _handOffIfWrapped(audio);
     if (audio.duration - audio.currentTime < LOOP_CHECK_SEC) _setLoop(audio);
     _markPlayhead(audio.currentTime);
+    // A locked iPhone may hold the timer's setTimeout back; the playing player's `timeupdate` still comes.
+    _checkTimer();
   });
   // The repeat goes back to the start with a seek: hand over at once, before the chapter's opening is heard.
   audio.addEventListener("seeking", () => _handOffIfWrapped(audio));
@@ -477,6 +483,65 @@ function _player() {
   _audio = audio;
   return audio;
 }
+
+// ── Timer (ADR-073 §4, 설계 continuous-audio §3) ──
+// 타이머는 고른 때부터 실제 시각으로 센다. 시간이 되었을 때 재생 중이면 소리를 줄이며 멈추고, 일시정지 중이면 타이머만 끈다.
+// 장 화면을 떠났을 때와 마지막 장이 끝나 멈췄을 때도 끈다. 연속 재생을 끈 채 장이 끝나 멈춘 것은 끄지 않는다. 타이머와 소리 경로는
+// audio-timer.js에 있고, 이 모듈만 그것을 호출한다.
+
+/** @param {"set" | "off" | "stopped"} reason */
+function _timerChanged(reason) {
+  window.dispatchEvent(new CustomEvent("audio-timer", { detail: { endsAt: timerEndsAt(), reason } }));
+}
+
+/**
+ * Set the timer to `minutes`, or turn it off with 0. Nothing happens while no chapter is attached. Called in the sheet's
+ * press, where the sound path can be made (audio-timer.js `startTimer`).
+ * @param {number} minutes
+ */
+function setSleepTimer(minutes) {
+  const audio = element();
+  if (!audio) return;
+  if (minutes > 0) {
+    const path = startTimer(audio, minutes, _checkTimer);
+    if (path) _log(path.made ? "소리 경로 만듦" : "소리 경로 못 만듦", path.made ? `소리 세션 ${_audioSessionState()}` : path.why);
+    _log("타이머 켬", `${minutes}분`);
+    _timerChanged("set");
+  } else {
+    stopTimer();
+    _log("타이머 끔");
+    _timerChanged("off");
+  }
+}
+
+/** Has the timer's time come? Stop the playing player, or only turn the timer off while paused. */
+function _checkTimer() {
+  if (!_audio) return;
+  const result = checkTimer(_audio);
+  if (result === "stopped") {
+    _log("타이머로 멈춤");
+    _timerChanged("stopped");
+  } else if (result === "off") {
+    _log("타이머 끔", "일시정지 중에 시간이 됨");
+    _timerChanged("off");
+  }
+}
+
+/** Turn a timer that is on off without a word (leaving the chapter screen, the last chapter's end). @param {string} why */
+function _timerOff(why) {
+  if (timerEndsAt() === null) return;
+  stopTimer();
+  _log("타이머 끔", why);
+  _timerChanged("off");
+}
+
+/** @returns {number | null} when the timer ends (epoch ms), or null while it is off */
+function sleepTimerEndsAt() {
+  return timerEndsAt();
+}
+
+// Back from the lock screen or another app: a time that came while the page's timers were held back stops now.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") _checkTimer(); });
 
 /** Let go of the attached chapter: record its heard ranges, save its position unless it ended, and pause it. */
 function _release() {
@@ -584,6 +649,7 @@ function detach() {
   _dropMove();
   _advancing = false;
   _abortPrefetch();
+  _timerOff("장 화면을 떠남");
   const session = _mediaSession();
   if (session) session.metadata = null;
   if (!_audio || !_spot) return;
@@ -720,8 +786,11 @@ function go(step, ended = false) {
       _log("갈 장 없음", books ? "" : "책 목록 없음");
       settled();
       // The browser has already stopped a chapter that ended; this only makes sure. 창세기 1장에서 잠금 화면의 앞 장 단추를
-      // 눌러도 듣던 장을 멈추지 않는다(최종 리뷰 2026-12-09).
-      if (ended) audio.pause();
+      // 눌러도 듣던 장을 멈추지 않는다(최종 리뷰 2026-12-09). 마지막 장이 끝나 멈추면 타이머도 끈다(설계 continuous-audio §3).
+      if (ended) {
+        audio.pause();
+        _timerOff(books ? "마지막 장" : "갈 장을 모름");
+      }
       return;
     }
     _put(next.bookId, next.chapter);
@@ -862,6 +931,8 @@ function toggle() {
   _userTakesOver();
   if (audio.paused) {
     _log("사용자 재생");
+    // In the press, before play(): an iPhone starts a stopped sound path again only inside the user's press.
+    wakeSound();
     // play() on an ended player seeks back to the start by itself: that seek is the app's, not the lock screen's.
     if (audio.ended) _appSeekAt = Date.now();
     const playing = audio.play();
@@ -899,3 +970,4 @@ function setRate(rate) {
 }
 
 export { mp3Path, attach, detach, element, spot, chapterName, toggle, seek, setRate, savePosition, go, audioKeys, advancing, playAsked };
+export { setSleepTimer, sleepTimerEndsAt, pausedByTimer };

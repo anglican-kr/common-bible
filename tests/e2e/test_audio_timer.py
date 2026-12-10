@@ -1,0 +1,230 @@
+"""E2E: 타이머(ADR-073 §4, §6, 설계 continuous-audio §3-§5).
+
+The player sheet's timer cell sets a timer of 30 minutes to 2 hours. When the time comes while playing, the sound is
+lowered over the last 30 seconds on the sound path (Web Audio) and the player stops; while paused, the timer only turns
+off. The sound path is made on the first timer choice and never closed.
+
+The clock is Playwright's fake clock (installed before the page loads), and the sound path is a fake AudioContext that
+records the gain calls (`window.__gain`, `[name, value, time]`) and counts `resume()` (`window.__resumes`). Its time is
+`performance.now() / 1000`, which the fake clock moves. The player is test_audio.py's `_STUB_AUDIO` (no mp3 fetched); a
+test makes it playing by overriding `paused` and sending `play`, as stage 1's tests do.
+
+  - choosing 30분 shows 「30:00」 in the cell and 「30분」 on the bar, and both count down
+  - playing when the time comes: the gain holds 1 until 30 s before the end and ramps to 0, then the player stops, the
+    cell shows 「끄기」 and the stop is announced instead of 「일시정지」; the place is saved
+  - paused when the time comes: no pause, the timer only turns off
+  - leaving the chapter screen turns the timer off and puts the gain back to 1; so does the last chapter's end
+  - paused and played again during the fade: the path is resumed and the fade goes on from what is left
+  - with no AudioContext the player still stops when the time comes
+  - Escape folds the open picker back to the cell; a second Escape closes the sheet
+"""
+
+from playwright.sync_api import expect
+
+from .test_audio import _STUB_AUDIO, _open_chapter, open_player_sheet
+
+# A fake sound path: the gain calls and resume() are recorded, and its time follows the page's (fake) clock.
+_STUB_AUDIO_CONTEXT = """
+(() => {
+  window.__gain = [];
+  window.__resumes = 0;
+  window.__contexts = 0;
+  const record = (name) => function (value, time) {
+    window.__gain.push(name === 'cancelScheduledValues' ? [name, null, value] : [name, value, time]);
+    return this;
+  };
+  class FakeNode { connect(node) { return node; } disconnect() {} }
+  window.AudioContext = class {
+    constructor() { window.__contexts++; this.state = 'running'; this.destination = new FakeNode(); }
+    get currentTime() { return performance.now() / 1000; }
+    createMediaElementSource() { return new FakeNode(); }
+    createGain() {
+      const node = new FakeNode();
+      node.gain = { value: 1, cancelScheduledValues: record('cancelScheduledValues'),
+        setValueAtTime: record('setValueAtTime'), linearRampToValueAtTime: record('linearRampToValueAtTime') };
+      return node;
+    }
+    resume() { window.__resumes++; this.state = 'running'; return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+  };
+})();
+"""
+
+_NO_AUDIO_CONTEXT = "delete window.AudioContext; delete window.webkitAudioContext;"
+
+# The stub player as a real one: `paused` follows play and pause, pause() sends `pause`, and the playhead is at 40 s so
+# that a pause saves the place (bible-audio-pos).
+_PLAYABLE = """() => {
+  const a = window.__audio;
+  let paused = true;
+  Object.defineProperty(a, 'paused', { get: () => paused, configurable: true });
+  Object.defineProperty(a, 'currentTime', { value: 40, writable: true, configurable: true });
+  window.__pauses = 0;
+  a.pause = function () {
+    window.__pauses++;
+    if (paused) return;
+    paused = true;
+    Promise.resolve().then(() => a.dispatchEvent(new Event('pause')));   // after the caller, as a browser's event comes
+  };
+  window.__play = () => { paused = false; a.dispatchEvent(new Event('play')); };
+}"""
+
+MIN = 60_000
+CELL = "#audio-sheet .audio-sheet-timer"
+VALUE = "#audio-sheet .audio-sheet-timer-value"
+BADGE = "#audio-bar .audio-timer-badge"
+
+
+def _open(browser, *, playing: bool, no_context: bool = False):
+    stub = _STUB_AUDIO + (_NO_AUDIO_CONTEXT if no_context else _STUB_AUDIO_CONTEXT)
+    ctx, page = _open_chapter(browser, "gen/1", init_script=stub, clock=True)
+    page.evaluate(_PLAYABLE)
+    if playing:
+        page.evaluate("() => window.__play()")
+    open_player_sheet(page)
+    return ctx, page
+
+
+def _choose(page, minutes: int):
+    page.locator(CELL).click()
+    page.locator(f"#audio-sheet .audio-timer-choice[data-minutes='{minutes}']").click()
+
+
+def _gain(page):
+    return page.evaluate("() => window.__gain")
+
+
+def test_타이머를_고르면_바와_시트에_남은_시간을_보인다(browser):
+    ctx, page = _open(browser, playing=False)
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    expect(page.locator(CELL)).to_have_attribute("aria-label", "타이머, 꺼짐")
+    expect(page.locator(BADGE)).to_be_hidden()
+    _choose(page, 30)
+    expect(page.locator(".audio-timer-picker")).to_be_hidden()
+    assert page.evaluate("() => document.activeElement.matches('.audio-sheet-timer')"), "focus goes back to the cell"
+    expect(page.locator(VALUE)).to_have_text("30:00")
+    expect(page.locator(CELL)).to_have_attribute("aria-label", "타이머, 30분 남음")
+    expect(page.locator(CELL)).to_have_class("audio-sheet-timer is-on")
+    expect(page.locator(BADGE)).to_be_visible()
+    expect(page.locator(BADGE)).to_have_text("30분")
+    expect(page.locator("#a11y-announce")).to_have_text("타이머를 30분으로 맞췄습니다.")
+    expect(page.locator("#audio-bar .audio-open-btn")).to_have_attribute(
+        "aria-label", "플레이어 열기, 창세기 1장, 40초 지남, 타이머 30분 남음")
+    page.clock.run_for(61_000)
+    expect(page.locator(VALUE)).to_have_text("28:59")
+    expect(page.locator(BADGE)).to_have_text("28분")
+    # The choice now pressed is the one chosen.
+    page.locator(CELL).click()
+    expect(page.locator(".audio-timer-choice[aria-pressed='true']")).to_have_attribute("data-minutes", "30")
+    page.locator(".audio-timer-choice[data-minutes='0']").click()
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator("#a11y-announce")).to_have_text("타이머를 껐습니다.")
+    ctx.close()
+
+
+def test_재생_중에_시간이_되면_30초_동안_소리를_줄이고_멈춘다(browser):
+    ctx, page = _open(browser, playing=True)
+    t = page.evaluate("() => performance.now() / 1000")
+    _choose(page, 30)
+    calls = _gain(page)
+    hold = [c for c in calls if c[0] == "setValueAtTime" and c[1] == 1 and abs(c[2] - (t + 1770)) < 0.5]
+    ramp = [c for c in calls if c[0] == "linearRampToValueAtTime" and c[1] == 0 and abs(c[2] - (t + 1800)) < 0.5]
+    assert hold and ramp, (t, calls)
+    page.clock.fast_forward(30 * MIN)
+    page.clock.run_for(100)   # the announcement is written on the next frame
+    assert page.evaluate("() => window.__audio.paused"), "the player must stop"
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    expect(page.locator("#a11y-announce")).to_have_text("타이머가 끝나 재생을 멈췄습니다.")
+    expect(page.locator(BADGE)).to_be_hidden()
+    assert page.evaluate("() => localStorage.getItem('bible-audio-pos')"), "the place where the timer stopped is saved"
+    # The gain is back to 1 for the next play.
+    assert _gain(page)[-1][0:2] == ["setValueAtTime", 1], _gain(page)[-3:]
+    ctx.close()
+
+
+def test_일시정지한_채_시간이_되면_타이머만_끈다(browser):
+    ctx, page = _open(browser, playing=False)
+    _choose(page, 30)
+    page.clock.run_for(100)
+    expect(page.locator("#a11y-announce")).to_have_text("타이머를 30분으로 맞췄습니다.")
+    page.clock.fast_forward(30 * MIN)
+    page.clock.run_for(100)
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    assert page.evaluate("() => window.__pauses") == 0, "a paused player is not paused again"
+    expect(page.locator("#a11y-announce")).to_have_text("타이머를 30분으로 맞췄습니다.")
+    ctx.close()
+
+
+def test_장_화면을_떠나면_타이머가_꺼진다(browser):
+    ctx, page = _open(browser, playing=False)
+    _choose(page, 30)
+    expect(page.locator(VALUE)).to_have_text("30:00")
+    page.evaluate("() => navigate('/')")
+    page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === true")
+    page.evaluate("() => navigate('/gen/1')")
+    page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn")
+    expect(page.locator(BADGE)).to_be_hidden()
+    open_player_sheet(page)
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    assert _gain(page)[-1][0:2] == ["setValueAtTime", 1], _gain(page)
+    ctx.close()
+
+
+def test_마지막_장이_끝나면_타이머가_꺼진다(browser):
+    """요한의 묵시록 22장은 갈 장이 없어 연속 재생이 켜져 있어도 멈춘다. 그때 타이머도 끈다(설계 continuous-audio §3)."""
+    ctx, page = _open_chapter(browser, "rev/22", init_script=_STUB_AUDIO + _STUB_AUDIO_CONTEXT, clock=True)
+    page.evaluate(_PLAYABLE)
+    page.evaluate("() => window.__play()")
+    open_player_sheet(page)
+    _choose(page, 30)
+    expect(page.locator(VALUE)).to_have_text("30:00")
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    expect(page.locator(BADGE)).to_be_hidden()
+    ctx.close()
+
+
+def test_줄이는_사이_멈췄다_재생하면_남은_만큼_이어_줄인다(browser):
+    ctx, page = _open(browser, playing=True)
+    _choose(page, 30)
+    page.clock.fast_forward(29 * MIN + 50_000)
+    page.evaluate("() => window.__audio.pause()")
+    resumes = page.evaluate("() => window.__resumes")
+    page.evaluate("() => window.__play()")
+    now = page.evaluate("() => performance.now() / 1000")
+    assert page.evaluate("() => window.__resumes") == resumes + 1
+    cancel, start, ramp = _gain(page)[-3:]
+    assert cancel[0] == "cancelScheduledValues", _gain(page)[-3:]
+    assert start[0] == "setValueAtTime" and abs(start[1] - 10 / 30) < 0.02 and abs(start[2] - now) < 0.5, start
+    assert ramp[0] == "linearRampToValueAtTime" and ramp[1] == 0 and abs(ramp[2] - (now + 10)) < 0.5, ramp
+    ctx.close()
+
+
+def test_소리_경로를_만들지_못하면_시간이_되어_바로_멈춘다(browser):
+    ctx, page = _open(browser, playing=True, no_context=True)
+    _choose(page, 30)
+    expect(page.locator(VALUE)).to_have_text("30:00")
+    page.clock.fast_forward(30 * MIN)
+    page.clock.run_for(100)
+    assert page.evaluate("() => window.__audio.paused"), "the player must stop"
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    ctx.close()
+
+
+def test_타이머_고르기는_Escape로_접고_한_번_더_누르면_시트를_닫는다(browser):
+    """한 번의 Escape는 한 층만 닫는다. 고르기가 열려 있으면 접고 포커스를 타이머 칸에 두며, 시트는 열어 둔다."""
+    ctx, page = _open(browser, playing=False)
+    page.locator(CELL).click()
+    expect(page.locator(".audio-timer-picker")).to_be_visible()
+    expect(page.locator(CELL)).to_have_attribute("aria-expanded", "true")
+    assert page.evaluate("() => document.activeElement.matches('.audio-timer-choice[aria-pressed=\"true\"]')")
+    page.keyboard.press("Escape")
+    expect(page.locator(".audio-timer-picker")).to_be_hidden()
+    expect(page.locator(CELL)).to_have_attribute("aria-expanded", "false")
+    assert page.evaluate("() => document.activeElement.matches('.audio-sheet-timer')")
+    expect(page.locator("#audio-sheet")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.clock.run_for(400)   # the close transition's fallback timer
+    expect(page.locator("#audio-sheet")).to_be_hidden()
+    ctx.close()

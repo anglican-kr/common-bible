@@ -11,7 +11,7 @@
 // appStorage (show flag), data-fetch.js (the books list, to leave out the books
 // that have no recordings), audio-engine.js (the player), audio-sheet.js (the
 // player sheet the bar opens, ADR-073 §5, and the time format and button name
-// the bar shares with it), and the bare
+// the bar shares with it), audio-timer.js (the timer's labels), and the bare
 // `announce` global (app.js Phase 8 owner). The one upward edge —
 // applyAudioShow() needs the current route — reads `window.parsePath` via the
 // facade rather than importing views.js, which would create an import cycle.
@@ -19,10 +19,9 @@
 // of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
-import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked } from "./audio-engine.js";
-import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, formatTime, openLabel } from "./audio-sheet.js";
-// The timer module is not used yet; the runtime that uses it replaces this line (the boot-graph tests need the file reachable).
-import "./audio-timer.js";
+import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked, sleepTimerEndsAt, pausedByTimer } from "./audio-engine.js";
+import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, formatTime, openLabel } from "./audio-sheet.js";
+import { remainingSec, timerMinutes } from "./audio-timer.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 
@@ -35,6 +34,12 @@ const $audioBar = _$("audio-bar");
 
 /** @type {AbortController | null} The drawn bar's listeners on the player; a new bar replaces them. */
 let _barController = null;
+
+/** @type {(() => void) | null} Draws the timer on the bar drawn now (its badge and its open button's name). */
+let _paintBarTimer = null;
+
+/** @type {ReturnType<typeof setInterval> | null} Redraws the timer every second while one is on. */
+let _timerTicker = null;
 
 /** The bar's controls, each named by the class of its role in the bar. A redrawn bar has the same ones. */
 const BAR_CONTROLS = ["audio-play-btn", "audio-open-btn"];
@@ -209,7 +214,30 @@ async function audioErrorNotice(src, key, signal) {
 /** Take the drawn bar's listeners off the player. */
 function _unbindBar() {
   if (_barController) { _barController.abort(); _barController = null; }
+  _paintBarTimer = null;
 }
+
+/** @returns {string | null} the timer's minutes left as the bar shows them (「28분」), or null while it is off */
+function timerLeft() {
+  const endsAt = sleepTimerEndsAt();
+  return endsAt === null ? null : timerMinutes(remainingSec(endsAt, Date.now()));
+}
+
+function _paintTimers() {
+  _paintBarTimer?.();
+  drawSheetTimer();
+}
+
+// The engine reports every change of the timer (audio-engine.js `_timerChanged`): the bar and the sheet follow it, and
+// a ticker redraws them every second while it is on. A choice in the sheet is announced there; leaving the chapter
+// screen turns the timer off without a word; the stop when the time comes is announced here (설계 continuous-audio §4).
+window.addEventListener("audio-timer", (e) => {
+  const { endsAt, reason } = /** @type {CustomEvent<{ endsAt: number | null, reason: string }>} */ (e).detail;
+  if (endsAt !== null && _timerTicker === null) _timerTicker = setInterval(_paintTimers, 1000);
+  if (endsAt === null && _timerTicker !== null) { clearInterval(_timerTicker); _timerTicker = null; }
+  _paintTimers();
+  if (reason === "stopped") announce("타이머가 끝나 재생을 멈췄습니다.");
+});
 
 function hideAudioBar() {
   // The sheet shows the player this empties.
@@ -256,9 +284,13 @@ function showAudioPlayer(bookId, chapter) {
   const line = el("span", { className: "audio-line", "aria-hidden": "true" });
   const openIcon = headerIcon(HEADER_ICON_PATHS.chevronUp);
   openIcon.setAttribute("class", "audio-open-icon");
+  const badgeIcon = headerIcon(HEADER_ICON_PATHS.moon);
+  badgeIcon.setAttribute("class", "audio-timer-badge-icon");
+  const badgeText = el("span", { className: "audio-timer-badge-text" });
+  const badge = el("span", { className: "audio-timer-badge", hidden: "" }, badgeIcon, badgeText);
   const openBtn = el("button", { className: "audio-open-btn", type: "button" },
     el("span", { className: "audio-open-main" }, el("span", { className: "audio-open-row" }, title, timeDisplay), line),
-    el("span", { className: "audio-timer-badge", hidden: "" }),
+    badge,
     openIcon);
   openBtn.addEventListener("click", () => openPlayerSheet(openBtn));
 
@@ -286,7 +318,8 @@ function showAudioPlayer(bookId, chapter) {
   audio.addEventListener("pause", () => {
     playIcon.className = "audio-icon-play";
     playBtn.setAttribute("aria-label", "재생");
-    if (!audio.ended && !advancing()) announce("일시정지");
+    // The timer's stop is announced as such (the `audio-timer` listener above).
+    if (!audio.ended && !advancing() && !pausedByTimer()) announce("일시정지");
   }, { signal });
 
   // Runs after the engine's own `ended` listener, which was added when the player was made: by now it has either started
@@ -305,8 +338,16 @@ function showAudioPlayer(bookId, chapter) {
     title.textContent = name ?? "";
   }
   function paintLabel() {
-    openBtn.setAttribute("aria-label", openLabel(name, audio.currentTime));
+    openBtn.setAttribute("aria-label", openLabel(name, audio.currentTime, timerLeft()));
   }
+  // The moon and the minutes left before the chevron while a timer is on. The name follows unless the button has focus
+  // (paintTime below).
+  _paintBarTimer = () => {
+    const left = timerLeft();
+    badge.hidden = left === null;
+    badgeText.textContent = left ?? "";
+    if (document.activeElement !== openBtn) paintLabel();
+  };
   // audio-engine.js moves a resumed chapter to its saved place on loadedmetadata before these run.
   /** @param {Event} [e] */
   function paintTime(e) {
@@ -324,6 +365,7 @@ function showAudioPlayer(bookId, chapter) {
   audio.addEventListener("timeupdate", paintTime, { signal });
   paintName();
   paintTime();
+  _paintBarTimer();
 
   // Error: the mp3 did not load (preload="metadata" fetches it when the chapter opens, before any play). Find out why,
   // then replace the player with the matching notice.

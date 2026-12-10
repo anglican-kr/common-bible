@@ -1,9 +1,11 @@
 // @ts-check
 "use strict";
 
-// Timer of the audio player (ADR-073 §4, 설계 continuous-audio §4). The SLEEP_TIMER block below holds the labels the
-// timer shows and reads aloud and the schedule of the fade-out. It has no imports and no globals, so unit tests slice it
-// out by its markers and run it in a vm (see tests/unit/audio-timer.test.js).
+// Timer of the audio player (ADR-073 §4, §6, 설계 continuous-audio §3-§5). The SLEEP_TIMER block below holds the labels
+// the timer shows and reads aloud and the schedule of the fade-out. It has no imports and no globals, so unit tests slice
+// it out by its markers and run it in a vm (see tests/unit/audio-timer.test.js); the bar and the sheet import its labels.
+// The runtime after it keeps the timer and the sound path that lowers the volume. Only the audio engine calls the runtime
+// (audio-engine.js `setSleepTimer`); this module imports nothing, so no import cycle can pass through it.
 
 // ── BEGIN SLEEP_TIMER ──
 /** Lengths the sheet offers, in minutes. 0 turns the timer off. */
@@ -86,4 +88,162 @@ function fadePlan(sec) {
 }
 // ── END SLEEP_TIMER ──
 
+// ── Runtime: the timer and the sound path (only audio-engine.js calls these) ──
+// 소리 경로(`AudioContext`, `MediaElementAudioSourceNode`, `GainNode`)는 타이머를 처음 고를 때 그 누름 안에서 만든다(아이폰은 누름
+// 밖에서 만든 경로를 멈춘 채 둔다). 경로를 한 번 거친 플레이어는 그 뒤로 경로로만 소리가 나므로, 첫 재생에서 모두에게 만들면 타이머를
+// 쓰지 않는 사람까지 경로가 멈추는 아이폰의 경우(무음 모드, 전화의 끊김)를 겪는다. 만든 뒤에는 앱이 켜져 있는 동안 닫지 않는다.
+// 만들 수 없으면 경로 없이 재생하고, 타이머는 시간이 되면 줄이지 않고 멈춘다(ADR-073 §6, 설계 continuous-audio §5, §8).
+
+/** @type {number | null} When the timer ends (epoch ms), or null while it is off. */
+let _endsAt = null;
+/** @type {ReturnType<typeof setTimeout> | null} */
+let _dueTimer = null;
+/** @type {AudioContext | null} Set once the player's sound goes through it: from then on it must be resumed to be heard. */
+let _ctx = null;
+/** @type {GainNode | null} The volume the fade lowers; null when the path could not be completed. */
+let _gain = null;
+/** Set from the timer's pause() until that pause's `pause` event has passed (pausedByTimer). */
+let _timerPaused = false;
+
+/** @typedef {{ made: true } | { made: false, why: string }} PathResult */
+
+/**
+ * Make the sound path for the player. Once the element's source node exists the element is heard only through the
+ * context, so a failure after that keeps the context and connects the source straight to the speakers.
+ * @param {HTMLAudioElement} audio
+ * @returns {PathResult}
+ */
+function _makePath(audio) {
+  /** @type {AudioContext | null} */
+  let ctx = null;
+  /** @type {MediaElementAudioSourceNode | null} */
+  let source = null;
+  try {
+    ctx = new AudioContext();
+    source = ctx.createMediaElementSource(audio);
+    const gain = ctx.createGain();
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    _ctx = ctx;
+    _gain = gain;
+  } catch (e) {
+    const why = /** @type {Error} */ (e)?.name ?? String(e);
+    if (source && ctx) {
+      _ctx = ctx;
+      try { source.connect(ctx.destination); } catch { /* nothing more to try */ }
+    } else {
+      ctx?.close().catch(() => {});
+    }
+    return { made: false, why };
+  }
+  // The iPhone's audio session: play as media (through the silent switch), as the <audio> element alone does.
+  const session = /** @type {{ type?: string } | undefined} */ (/** @type {any} */ (navigator).audioSession);
+  if (session) {
+    try { session.type = "playback"; } catch { /* a type this browser does not know */ }
+  }
+  return { made: true };
+}
+
+/**
+ * The volume from now until the timer ends: hold, then down to 0 over the last FADE_SEC seconds (fadePlan), on the
+ * path's own clock. The seconds left are not rounded, so the ramp ends when the timer does.
+ */
+function scheduleFade() {
+  if (!_ctx || !_gain || _endsAt === null) return;
+  const now = _ctx.currentTime;
+  const { holdSec, rampSec, startGain } = fadePlan(Math.max(0, (_endsAt - Date.now()) / 1000));
+  const g = _gain.gain;
+  g.cancelScheduledValues(now);
+  g.setValueAtTime(startGain, now);
+  if (holdSec > 0) g.setValueAtTime(1, now + holdSec);
+  g.linearRampToValueAtTime(0, now + holdSec + rampSec);
+}
+
+/** Drop the fade and put the volume back to 1. */
+function _fullVolume() {
+  if (!_ctx || !_gain) return;
+  const now = _ctx.currentTime;
+  _gain.gain.cancelScheduledValues(now);
+  _gain.gain.setValueAtTime(1, now);
+}
+
+function _clearDue() {
+  if (_dueTimer !== null) { clearTimeout(_dueTimer); _dueTimer = null; }
+}
+
+/**
+ * Set the timer to end `minutes` from now; it counts while paused too. Called in the user's press (the sheet's choice),
+ * which is where the sound path can be made. `onDue` runs when the end time comes (a timer that fires early waits on).
+ * @param {HTMLAudioElement} audio  the engine's player
+ * @param {number} minutes
+ * @param {() => void} [onDue]  defaults to checkTimer(audio); the engine passes its own, which reports the result
+ * @returns {PathResult | null} the sound path made or not on this call, or null when it was there already
+ */
+function startTimer(audio, minutes, onDue = () => { checkTimer(audio); }) {
+  _endsAt = Date.now() + minutes * 60000;
+  const path = _ctx ? null : _makePath(audio);
+  // In the press, so that a context the iPhone holds stopped starts again.
+  _ctx?.resume().catch(() => {});
+  if (!audio.paused) scheduleFade();
+  _clearDue();
+  const arm = () => {
+    if (_endsAt === null) return;
+    const wait = _endsAt - Date.now();
+    if (wait > 0) _dueTimer = setTimeout(arm, wait);
+    else { _dueTimer = null; onDue(); }
+  };
+  arm();
+  return path;
+}
+
+/** Turn the timer off: forget the end time, drop the fade and put the volume back to 1. */
+function stopTimer() {
+  _endsAt = null;
+  _clearDue();
+  _fullVolume();
+}
+
+/** @returns {number | null} when the timer ends (epoch ms), or null while it is off */
+function timerEndsAt() {
+  return _endsAt;
+}
+
+/**
+ * Before the player plays (the user's press, and every `play`): start a path the iPhone has stopped again, and set the
+ * volume for now, 1 with no timer or the fade from what is left (a fade cut short by a pause goes on from there).
+ */
+function wakeSound() {
+  _timerPaused = false;
+  if (!_ctx) return;
+  _ctx.resume().catch(() => {});
+  if (_endsAt === null) _fullVolume();
+  else scheduleFade();
+}
+
+/**
+ * Has the end time passed? Then stop the playing player ("stopped"), or only turn the timer off while it is paused
+ * ("off"). null while the timer is off or its time has not come.
+ * @param {HTMLAudioElement} audio
+ * @returns {"stopped" | "off" | null}
+ */
+function checkTimer(audio) {
+  if (_endsAt === null || Date.now() < _endsAt) return null;
+  if (audio.paused) {
+    stopTimer();
+    return "off";
+  }
+  _timerPaused = true;
+  // Added before pause(), so it runs after the listeners already on the player (the bar's reads pausedByTimer).
+  audio.addEventListener("pause", () => { _timerPaused = false; }, { once: true });
+  audio.pause();
+  stopTimer();
+  return "stopped";
+}
+
+/** @returns {boolean} whether the player's pause now is the timer's, until that pause's `pause` event has passed */
+function pausedByTimer() {
+  return _timerPaused;
+}
+
 export { TIMER_MINUTES, FADE_SEC, timerChoiceLabel, remainingSec, timerClock, timerMinutes, timerSpeech, timerSetSpeech, fadePlan };
+export { startTimer, stopTimer, timerEndsAt, wakeSound, scheduleFade, checkTimer, pausedByTimer };
