@@ -7,6 +7,8 @@ play/pause 테스트는 HTMLAudioElement.prototype.play/pause를 mock해
 실제 오디오 파일 없이 'play'·'playing'·'pause' 이벤트를 발화한다.
 timeupdate·ended 테스트는 JS evaluate로 이벤트를 직접 dispatch한다.
 """
+from playwright.sync_api import expect
+
 from .conftest import CLEAR_APP_STORAGE
 from .test_audio import open_player_sheet
 
@@ -137,6 +139,25 @@ def test_pause_btn_click_triggers_pause(browser):
         play_btn.click()
         page.wait_for_selector(".audio-icon-play", timeout=2_000)
         assert play_btn.get_attribute("aria-label") == "재생"
+    finally:
+        ctx.close()
+
+
+def test_sheet_play_btn_toggles(browser):
+    """시트의 큰 재생 단추: 누르면 재생하고 이름이 「일시정지」로, 다시 누르면 멈추고 「재생」으로 바뀐다(설계 continuous-audio §4)."""
+    ctx, page = _open(browser)
+    try:
+        open_player_sheet(page)
+        btn = page.locator(".audio-sheet-play")
+        expect(btn).to_have_attribute("aria-label", "재생")
+
+        btn.click()
+        expect(btn).to_have_attribute("aria-label", "일시정지")
+        expect(btn.locator(".audio-icon-pause")).to_have_count(1)
+
+        btn.click()
+        expect(btn).to_have_attribute("aria-label", "재생")
+        expect(btn.locator(".audio-icon-play")).to_have_count(1)
     finally:
         ctx.close()
 

@@ -17,7 +17,7 @@
   - 넘어갈 때 「일시정지」와 「재생」을 알리지 않는다. 사용자가 누른 재생과 일시정지는 알리고, 연속 재생을 끄면 장 끝에서 「일시정지」를 알린다
   - 화면이 따라가며 오디오 바를 다시 그려도 키보드 초점은 같은 컨트롤(재생 단추, 플레이어 열기 단추)에 남는다(WCAG 2.4.3)
   - 잠금 화면에 장 이름을 보이고, 앞 장과 다음 장 단추는 그 장을 재생한다. 갈 장이 없으면 재생을 그대로 둔다
-  - 플레이어 시트의 다음 장 단추는 다음 장을 재생하고 화면을 옮긴다. 시트는 장이 넘어가도 열려 있고, 다른 화면으로 가거나 mp3를 받지 못하면 닫힌다
+  - 플레이어 시트의 앞 장과 다음 장 단추는 그 장을 재생하고 화면을 옮긴다. 시트는 장이 넘어가도 열려 있고, 다른 화면으로 가거나 mp3를 받지 못하면 닫힌다
   - 다음 장이 있으면 반복 재생으로 두어 장이 저절로 끝나지 않게 하고, 처음으로 돌아오는 순간 넘어간다(ADR-073 §6)
 
 오디오 파일 없이 시험하려고 `test_audio.py`의 가짜 오디오(`_STUB_AUDIO`)를 쓴다. `ended`는 직접 보낸다.
@@ -224,6 +224,16 @@ def test_시트의_다음_장_단추는_다음_장을_재생하고_화면을_옮
     page.locator("#audio-sheet .audio-sheet-next").click()
     _wait_path(page, "/gen/2")
     expect(page.locator("#audio-sheet-title")).to_have_text("창세기 2장")
+    assert _is_visible(page, "#audio-sheet"), "the sheet stays open while the screen follows the player"
+    ctx.close()
+
+
+def test_시트의_앞_장_단추는_앞_장을_재생하고_화면을_옮긴다(browser):
+    ctx, page = _open_chapter(browser, "gen/2", init_script=_STUB_AUDIO)
+    open_player_sheet(page)
+    page.locator("#audio-sheet .audio-sheet-prev").click()
+    _wait_path(page, "/gen/1")
+    expect(page.locator("#audio-sheet-title")).to_have_text("창세기 1장")
     assert _is_visible(page, "#audio-sheet"), "the sheet stays open while the screen follows the player"
     ctx.close()
 
