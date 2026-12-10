@@ -31,7 +31,7 @@ title: "fix: 시트를 훑어도 뒤의 페이지가 스크롤되지 않게"
 - `docs/topics/design-system.md`: 「지금 동작」에 시트와 어두운 배경의 터치 처리, 「함정」에 pitfalls §46
 - `docs/coding-pitfalls.md`: §46의 자리(주제 문서를 가리킨다)
 - `docs/architecture.md`: `overlay.js` 줄의 설명과 줄 수
-- `tests/README.md`: e2e 합계와 `test_sheet_touch.py` 줄
+- `tests/README.md`: e2e 합계와 `test_sheet_touch.py` 줄(#895를 합친 뒤 50파일, 1558케이스)
 
 ## 리뷰 반영
 

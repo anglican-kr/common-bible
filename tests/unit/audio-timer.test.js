@@ -5,7 +5,7 @@
 // and run in a vm, as in audio-engine.test.js.
 //
 // Coverage:
-//   - 고를 수 있는 길이의 이름(끄기, 30분, 1시간, 1시간 30분, 2시간)
+//   - 고를 수 있는 길이의 이름(끄기, 30분, 1시간, 1.5시간, 2시간)
 //   - 남은 초(올림, 지나면 0)와 시트 칸의 시계(28:41, 1:30:00), 바의 남은 분(28분, 1분 아래도 1분)
 //   - 타이머 칸의 읽기와 고를 때의 알림
 //   - 시간이 지난 뒤 듣던 장이 끝날 때까지 남은 초(재생 속도 반영, 녹음 길이를 모르면 0)
@@ -43,11 +43,14 @@ const TIMER_MINUTES = [...ctx.module.exports.TIMER_MINUTES];
 const timerChoices = (/** @type {boolean} */ dev) => [...ctx.module.exports.timerChoices(dev)];
 
 test("timerChoiceLabel", () => {
-  assert.deepStrictEqual(TIMER_MINUTES.map(timerChoiceLabel), ["끄기", "30분", "1시간", "1시간 30분", "2시간"]);
+  assert.deepStrictEqual(TIMER_MINUTES.map(timerChoiceLabel), ["끄기", "30분", "1시간", "1.5시간", "2시간"]);
+  // Only a half hour past the hour is written in hours; other minutes stay as they are.
+  assert.strictEqual(timerChoiceLabel(150), "2.5시간");
+  assert.strictEqual(timerChoiceLabel(100), "1시간 40분");
 });
 test("timerChoices: dev 호스트에만 끄기 다음에 1분", () => {
   assert.deepStrictEqual(timerChoices(false), TIMER_MINUTES);
-  assert.deepStrictEqual(timerChoices(true).map(timerChoiceLabel), ["끄기", "1분", "30분", "1시간", "1시간 30분", "2시간"]);
+  assert.deepStrictEqual(timerChoices(true).map(timerChoiceLabel), ["끄기", "1분", "30분", "1시간", "1.5시간", "2시간"]);
   assert.strictEqual(timerSetSpeech(1), "타이머를 1분으로 맞췄습니다.");
 });
 test("remainingSec: 올림, 지나면 0", () => {
@@ -64,7 +67,7 @@ test("timerClock, timerMinutes, timerSpeech, timerSetSpeech", () => {
   assert.strictEqual(timerSpeech(null), "타이머, 꺼짐");
   assert.strictEqual(timerSpeech(28 * 60 + 41), "타이머, 28분 남음");
   assert.strictEqual(timerSetSpeech(0), "타이머를 껐습니다.");
-  assert.strictEqual(timerSetSpeech(90), "타이머를 1시간 30분으로 맞췄습니다.");
+  assert.strictEqual(timerSetSpeech(90), "타이머를 1.5시간으로 맞췄습니다.");
 });
 test("chapterLeftSec: 장 끝까지 남은 초, 재생 속도 반영, 올림", () => {
   assert.strictEqual(chapterLeftSec(200, 67, 1), 133);
