@@ -7,6 +7,9 @@
 // isWellFormedSpec) is loaded alongside so the multi-segment deep-link branch
 // is exercised faithfully rather than against a stub. Harness mirrors
 // tests/unit/views.test.js.
+// The PAGE_VIEW block (trackPageView / flushPageViews) runs over the real
+// gtag-init.js in the same vm: its `gtag` queues commands on dataLayer, which the
+// tests read, and its `pageViewAddress` is what routing.js imports.
 
 const test = require("node:test");
 const assert = require("node:assert");
@@ -546,4 +549,60 @@ test("inPageTargetId: 조각이 없거나(빈 「#」 포함) 다른 경로 · �
   for (const href of ["/john/3?hl=x", "/john/4#app", "/john/3#app", "#", "/john/3?hl=x#"]) {
     assert.strictEqual(inPageTargetId(linkUrl(href), HERE), null, href);
   }
+});
+
+// ── 방문 기록(PAGE_VIEW) ─────────────────────────────────────────────────────
+
+const GTAG_INIT_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/gtag-init.js"), "utf8")
+  .replace(/\nexport \{ pageViewAddress \};\s*$/, "\n");
+
+/** gtag-init.js and the PAGE_VIEW block on a page at `href` titled `title`. Idle callbacks wait until `idle()` runs them. */
+function loadPageView(href, title) {
+  /** @type {Array<() => void>} */
+  const waiting = [];
+  const ctx = vm.createContext({
+    URL, URLSearchParams, Set, Date, setTimeout,
+    location: new URL(href),
+    document: { title },
+    requestIdleCallback: (/** @type {() => void} */ cb) => { waiting.push(cb); },
+  });
+  ctx.window = ctx;
+  vm.runInContext(GTAG_INIT_SOURCE + extractBlock("PAGE_VIEW", ROUTING_SOURCE, "routing.js"), ctx, { filename: "routing.js#page-view" });
+  const sent = () => JSON.parse(JSON.stringify(Array.from(ctx.dataLayer, (args) => Array.from(args))))
+    .filter((a) => a[0] === "event" || (a[0] === "set" && "page_title" in a[1]));
+  return { ctx, sent, idle: () => { for (const cb of waiting.splice(0)) cb(); } };
+}
+
+const SITE = "https://bible.anglican.kr";
+
+test("trackPageView: 세례명 줄은 주소에서 고른 값을 빼고 준 제목을 보내며, 태그에도 같은 주소와 제목을 정한다(ADR-041 §8)", () => {
+  const { ctx, sent, idle } = loadPageView(`${SITE}/lectionary/2026-11-06?obs=my-saint&set=2`, "전례독서 — 공동번역성서");
+  ctx.trackPageView("연중 31주 금요일 전례독서");
+  assert.deepStrictEqual(sent(), [], "한가할 때 보낸다");
+  idle();
+  const view = { page_title: "연중 31주 금요일 전례독서 — 공동번역성서", page_location: `${SITE}/lectionary/2026-11-06`, page_path: "/lectionary/2026-11-06" };
+  // 태그가 스스로 보내는 기록(스크롤, 머문 시간)도 이 주소와 제목을 싣도록 방문 기록보다 먼저 정한다
+  assert.deepStrictEqual(sent(), [
+    ["set", { page_title: view.page_title, page_location: view.page_location }],
+    ["event", "page_view", view],
+  ]);
+});
+
+test("trackPageView: 제목을 주지 않으면 문서 제목이고, 전례독서가 아닌 주소는 그대로 보낸다", () => {
+  const { ctx, sent, idle } = loadPageView(`${SITE}/search?q=%EC%82%AC%EB%9E%91`, "\"사랑\" 검색 — 공동번역성서");
+  ctx.trackPageView();
+  idle();
+  assert.deepStrictEqual(sent().at(-1), ["event", "page_view", {
+    page_title: "\"사랑\" 검색 — 공동번역성서", page_location: `${SITE}/search?q=%EC%82%AC%EB%9E%91`, page_path: "/search?q=%EC%82%AC%EB%9E%91",
+  }]);
+});
+
+test("flushPageViews: 기다리던 방문도 태그에 주소와 제목을 정한 뒤 보낸다", () => {
+  const { ctx, sent } = loadPageView(`${SITE}/lectionary/2025-05-11?obs=my-dedication`, "전례독서 — 공동번역성서");
+  ctx.trackPageView("부활 4주일 전례독서");
+  ctx.flushPageViews();
+  assert.deepStrictEqual(sent().map((a) => [a[0], a[1].page_location ?? a[2].page_location]), [
+    ["set", `${SITE}/lectionary/2025-05-11`],
+    ["event", `${SITE}/lectionary/2025-05-11`],
+  ]);
 });

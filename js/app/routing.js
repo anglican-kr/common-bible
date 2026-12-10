@@ -17,10 +17,12 @@
 /** @typedef {import("../types.js").BooksData} BooksData */
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /** @typedef {import("../types.js").Route} Route */
+/** @typedef {import("../types.js").ViewTitle} ViewTitle */
 /** @typedef {import("./views.js").BibleFailureKind} BibleFailureKind */
 
 import { loadBooks, loadChapter, loadPrologue } from "./data-fetch.js";
 import { isWellFormedSpec } from "./verse-spec.js";
+import { pageViewAddress } from "../gtag-init.js";
 import { startReadingTracker, stopReadingTracker, placeRecord } from "./reading-progress.js";
 import {
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
@@ -401,13 +403,19 @@ function replaceRoute(path) {
 /** @param {{ title?: string, description?: string }} [opts] */
 function updatePageMeta(opts = {}) {
   const { title, description } = opts;
-  const fullTitle = title ? `${title} — 공동번역성서` : "공동번역성서";
+  const fullTitle = fullTitleOf(title);
   document.title = fullTitle;
   document.querySelector('meta[name="description"]')?.setAttribute("content", description ?? "대한성공회 공동번역성서. 구약·신약 73권 전문을 오프라인에서도 읽을 수 있는 웹 앱.");
   document.querySelector('meta[property="og:title"]')?.setAttribute("content", fullTitle);
   document.querySelector('meta[property="og:description"]')?.setAttribute("content", description ?? "대한성공회 공동번역성서. 구약·신약 73권 전문을 오프라인에서도 읽을 수 있는 웹 앱.");
   document.querySelector('meta[property="og:url"]')?.setAttribute("content", `https://bible.anglican.kr${location.pathname}`);
   document.querySelector('link[rel="canonical"]')?.setAttribute("href", `https://bible.anglican.kr${location.pathname}`);
+}
+
+// ── BEGIN PAGE_VIEW ──
+/** 문서 제목: 화면의 제목 뒤에 앱 이름을 붙인다. 제목이 없으면 앱 이름이다. @param {string} [title] @returns {string} */
+function fullTitleOf(title) {
+  return title ? `${title} — 공동번역성서` : "공동번역성서";
 }
 
 // Visits drawn but not yet handed to the tag: `trackPageView` waits for an idle callback, `flushPageViews` sends them at
@@ -418,20 +426,26 @@ const _pendingPageViews = new Set();
 // The title and address are read now, when the screen has just been drawn, not when the idle callback runs: by then
 // the user may have moved on, and the earlier screen's visit would go out under the next screen's title and address
 // (known-issues §76 — iOS Safari has no requestIdleCallback, so the send waits 200 ms there).
-function trackPageView() {
+/**
+ * 화면을 다 그린 뒤 방문 기록을 하나 보낸다. 주소는 방문 기록에 싣는 주소다(`pageViewAddress`, ADR-041 §8).
+ * @param {string} [title]  방문 기록의 제목. 주지 않으면 문서 제목이다. 세례명 줄과 축성일 화면은 그날을 소속교회와 세례명 없이 열 때의 제목을 준다(ADR-041 §8)
+ */
+function trackPageView(title) {
   // A screen reopened by an app update was drawn, and counted, before the reload: the user did not open it again
   // (ADR-067 §4). Asked before anything else, so the answer is used up by the first screen drawn either way.
   if (window.tabHistory?.takeUpdateReopen()) return;
   if (typeof gtag !== "function") return;
+  const href = pageViewAddress(location.href);
+  const url = new URL(href);
   const params = {
-    page_title: document.title,
-    page_location: location.href,
-    page_path: location.pathname + location.search,
+    page_title: title === undefined ? document.title : fullTitleOf(title),
+    page_location: href,
+    page_path: url.pathname + url.search,
   };
   const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
   _pendingPageViews.add(params);
   idle(() => {
-    if (_pendingPageViews.delete(params)) gtag("event", "page_view", params);
+    if (_pendingPageViews.delete(params)) sendPageView(params);
   });
 }
 
@@ -439,9 +453,20 @@ function trackPageView() {
 // The reloaded page sends no visit for a screen drawn before it (ADR-067 §4), so a waiting visit goes out now.
 function flushPageViews() {
   if (typeof gtag !== "function") return;
-  for (const params of _pendingPageViews) gtag("event", "page_view", params);
+  for (const params of _pendingPageViews) sendPageView(params);
   _pendingPageViews.clear();
 }
+
+/**
+ * 방문 기록을 태그에 넘긴다. 그 주소와 제목을 태그에도 정해 두어, 태그가 스스로 보내는 기록(스크롤, 머문 시간 등)도 문서 제목과 주소 전체 대신
+ * 이것을 싣는다(ADR-041 §8).
+ * @param {{ page_title: string, page_location: string, page_path: string }} params
+ */
+function sendPageView(params) {
+  gtag("set", { page_title: params.page_title, page_location: params.page_location });
+  gtag("event", "page_view", params);
+}
+// ── END PAGE_VIEW ──
 
 /**
  * 성서 화면의 전체 화면 실패를 그린다(ADR-024 §6). 페이지 메타와 방문 기록은 캘린더의 실패 화면과 같다. 페이지 제목은 머리의
@@ -512,13 +537,13 @@ const loadedViews = new Map();
  * 「다시 불러오기」, not the shared one-line error that kept the previous screen's header (review 2026-10-18).
  * @template P
  * @param {"calendar" | "lectionary"} view
- * @param {() => Promise<(parsed: P) => Promise<string>>} load
+ * @param {() => Promise<(parsed: P) => Promise<string | ViewTitle>>} load
  * @param {P} parsed
  * @param {() => boolean} isStale  route()'s guard — true once a newer route took over
- * @returns {Promise<string | null>} the page title, or null when a newer route took over
+ * @returns {Promise<string | ViewTitle | null>} the page title (with the visit's own title when they differ), or null when a newer route took over
  */
 async function openLazyView(view, load, parsed, isStale) {
-  let render = /** @type {((parsed: P) => Promise<string>) | undefined} */ (loadedViews.get(view));
+  let render = /** @type {((parsed: P) => Promise<string | ViewTitle>) | undefined} */ (loadedViews.get(view));
   if (!render) {
     const loaded = await loadViewModule(load);
     if (loaded) loadedViews.set(view, loaded);
@@ -778,14 +803,15 @@ async function route(opts) {
     if (view === "calendar" || view === "lectionary") {
       renderLoading();
       dismissLaunchScreen();
-      const title = view === "calendar"
+      const shown = view === "calendar"
         ? await openLazyView("calendar", loadCalendarView, parsed, isStale)
         : await openLazyView("lectionary", loadLectionaryView, parsed, isStale);
-      if (title === null) return;
+      if (shown === null) return;
       // 전례독서는 독서의 절 말고도 제목, 본기도, 독서 이름이 있다. 캘린더 목록은 스스로 맨 위 줄을 지킨다(calendar.js `holdTopRow`)
       if (view === "lectionary") holdReadingPlace("#app :is(h2, h3, p, .verse[data-vref])");
+      const { title, pageViewTitle } = typeof shown === "string" ? { title: shown, pageViewTitle: undefined } : shown;
       updatePageMeta({ title, description: LAZY_VIEW_DESCRIPTIONS[view] });
-      if (pageView) trackPageView();
+      if (pageView) trackPageView(pageViewTitle);
       return;
     }
 

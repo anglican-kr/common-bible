@@ -12,19 +12,23 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { stripEsmMarker } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SOURCE = stripEsmMarker(fs.readFileSync(path.resolve(__dirname, "../../js/gtag-init.js"), "utf8"));
+// The module's one export (routing.js imports it) is dropped so the file runs as a plain script in the vm.
+const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/gtag-init.js"), "utf8").replace(/\nexport \{ pageViewAddress \};\s*$/, "\n");
 
-/** Runs gtag-init.js on an empty page and returns the queued commands (as arrays) and the `window.gtag` it left. */
-function run() {
-  const ctx = vm.createContext({});
+/**
+ * Runs gtag-init.js on a page opened at `href` and returns the queued commands (as arrays), the `window.gtag` it left
+ * and its `pageViewAddress`.
+ * @param {string} [href]
+ */
+function run(href = "https://bible.anglican.kr/") {
+  const ctx = vm.createContext({ URL, URLSearchParams, location: new URL(href) });
   ctx.window = ctx;
   vm.runInContext(SOURCE, ctx, { filename: "gtag-init.js" });
-  // Array.from builds the arrays in this realm, so deepEqual compares them with ours.
-  const queue = () => Array.from(ctx.dataLayer, (/** @type {ArrayLike<unknown>} */ args) => Array.from(args));
-  return { queue, gtag: ctx.gtag };
+  // Array.from builds the arrays in this realm, and JSON copies the vm's objects, so deepEqual compares them with ours.
+  const queue = () => Array.from(ctx.dataLayer, (/** @type {ArrayLike<unknown>} */ args) => JSON.parse(JSON.stringify(Array.from(args))));
+  return { queue, gtag: ctx.gtag, pageViewAddress: /** @type {(href: string) => string} */ (ctx.pageViewAddress) };
 }
 
 test("gtag-init: 태그 설정은 첫 화면의 방문을 스스로 보내지 않는다(send_page_view: false)", () => {
@@ -62,10 +66,53 @@ test("gtag-init: index.html이 불러오는 태그와 config의 측정 ID가 같
 
 test("gtag-init: 스스로는 방문을 보내지 않고, 앱이 호출하는 gtag가 같은 대기열에 쌓는다", () => {
   const { queue, gtag } = run();
-  assert.deepEqual(queue().map((a) => a[0]), ["js", "config"]);
+  // `set`은 방문 기록이 아니라 태그가 스스로 보내는 기록에 실을 주소를 정해 둘 뿐이다(ADR-041 §8)
+  assert.deepEqual(queue().map((a) => a[0]), ["js", "set", "config"]);
   assert.equal(typeof gtag, "function");
   gtag("event", "page_view", { page_title: "창세기 1장 — 공동번역성서" });
   const last = queue().at(-1);
   assert.equal(last?.[0], "event");
   assert.equal(last?.[1], "page_view");
+});
+
+// ── 방문 기록에 싣는 주소(ADR-041 §8) ──
+
+const SITE = "https://bible.anglican.kr";
+
+test("pageViewAddress: 전례독서 주소에서 고른 전례일, 트랙, 독서 세트, 본기도를 뺀다(ADR-041 §8)", () => {
+  const { pageViewAddress } = run();
+  const cases = [
+    // 세례명 줄과 축성일의 고정된 값. 날짜와 함께 남으면 세례명과 소속교회를 짐작하게 한다
+    ["/lectionary/2026-11-06?obs=my-saint", "/lectionary/2026-11-06"],
+    ["/lectionary/2025-05-11?obs=my-dedication&set=2&collect=1", "/lectionary/2025-05-11"],
+    // 축성일이 먼저 열리는 날의 평일 줄. 다른 사람의 같은 날 주소에는 없다
+    ["/lectionary/2025-01-31?obs=grid%3Aordinary-3-weekday-fri", "/lectionary/2025-01-31"],
+    // 트랙은 세례명 줄과 축성일의 주소에 없어 함께 뺀다
+    ["/lectionary?track=2", "/lectionary"],
+    // 성무일과 탭의 값은 남기고 차례도 그대로다
+    ["/lectionary/2026-12-10?office=morning&collect=2&rite=1&gospel=2", "/lectionary/2026-12-10?office=morning&rite=1&gospel=2"],
+    ["/lectionary/2026-01-01?obs=x#top", "/lectionary/2026-01-01#top"],
+  ];
+  for (const [from, to] of cases) assert.equal(pageViewAddress(SITE + from), SITE + to, from);
+});
+
+test("pageViewAddress: 뺄 값이 없거나 전례독서가 아닌 주소는 받은 그대로다", () => {
+  const { pageViewAddress } = run();
+  for (const href of [
+    "/lectionary/2026-12-10?office=evening&rite=1&canticles=1",
+    "/lectionary/d/abc123?from=2026-01-01",
+    "/search?q=%EC%82%AC%EB%9E%91&obs=1",   // 검색어는 사용자가 적은 것이라 그대로다
+    "/lectionaryx?obs=1",
+    "/calendar/list/2026-12-15",
+  ]) {
+    assert.equal(pageViewAddress(SITE + href), SITE + href, href);
+  }
+});
+
+test("gtag-init: 앱을 연 주소에서 고른 값을 뺀 주소를 태그에 먼저 정해 둔다(ADR-041 §8)", () => {
+  // 태그가 첫 방문 기록 전에 스스로 보내는 기록(스크롤 등)이 세례명 줄의 주소를 싣지 않게 한다
+  const queue = run(`${SITE}/lectionary/2026-11-06?obs=my-saint`).queue();
+  const set = queue.findIndex((a) => a[0] === "set");
+  assert.deepEqual(queue[set], ["set", { page_location: `${SITE}/lectionary/2026-11-06` }]);
+  assert.ok(set < queue.findIndex((a) => a[0] === "config"), "config보다 먼저");
 });
