@@ -1,4 +1,5 @@
 ---
+pr: 898
 date: 2026-12-10
 branch: claude/private-page-views
 title: "fix: 방문 기록에서 소속교회와 세례명을 가림"
