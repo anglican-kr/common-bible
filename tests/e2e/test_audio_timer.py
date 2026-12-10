@@ -16,6 +16,10 @@ test makes it playing by overriding `paused` and sending `play`, as stage 1's te
     check (a suspended page)
   - paused with the time passed, the lock screen's next-chapter button also turns the timer off first; the sheet's
     chapter buttons resume the path inside the press
+  - the timer's setTimeout held back while playing: a `timeupdate` stops the player; while paused, the screen shown
+    again turns the timer off without a word
+  - the continuous advance keeps the timer on, and the next chapter's `play` sets the fade from what is left
+  - choosing again makes no second path (a browser throws on a second source for the element)
   - leaving the chapter screen turns the timer off and puts the gain back to 1; so does the last chapter's end
   - the play log carries the path's state on every line and a refused resume()
   - paused and played again during the fade: the path is resumed and the fade goes on from what is left
@@ -27,7 +31,7 @@ from playwright.sync_api import expect
 
 from .conftest import RECORD_ANNOUNCEMENTS
 from .test_audio import _STUB_AUDIO, _open_chapter, open_player_sheet
-from .test_audio_continuous import _FAKE_MEDIA_SESSION
+from .test_audio_continuous import _FAKE_MEDIA_SESSION, _wait_path
 
 # A fake sound path: the gain calls and resume() are recorded, and its time follows the page's (fake) clock.
 _STUB_AUDIO_CONTEXT = """
@@ -40,10 +44,16 @@ _STUB_AUDIO_CONTEXT = """
     return this;
   };
   class FakeNode { connect(node) { return node; } disconnect() {} }
+  // A browser lets an element feed one source node only: a second one throws, as a second path would.
+  const fed = new WeakSet();
   window.AudioContext = class {
     constructor() { window.__contexts++; this.state = 'running'; this.destination = new FakeNode(); }
     get currentTime() { return performance.now() / 1000; }
-    createMediaElementSource() { return new FakeNode(); }
+    createMediaElementSource(el) {
+      if (fed.has(el)) throw new DOMException('already connected', 'InvalidStateError');
+      fed.add(el);
+      return new FakeNode();
+    }
     createGain() {
       const node = new FakeNode();
       node.gain = { value: 1, cancelScheduledValues: record('cancelScheduledValues'),
@@ -331,6 +341,73 @@ def test_재생_기록에_소리_경로의_상태와_다시_시작_거절을_적
     refused = next(line for line in lines if "소리 경로 다시 시작 거절" in line)
     assert "사용자 재생 InvalidStateError" in refused, refused
     assert refused.split(" | ")[1].endswith(" 경로 interrupted"), refused
+    ctx.close()
+
+
+def test_재생_중_끝_시각의_타이머가_늦으면_timeupdate가_멈춘다(browser):
+    """잠긴 아이폰은 끝 시각의 타이머(`setTimeout`)를 미룰 수 있다. 재생 중인 플레이어의 `timeupdate`는 그래도 오므로, 그때 시간이
+    지났으면 멈추고 타이머가 끝났다고 알린다."""
+    ctx, page = _open(browser, playing=True)
+    _choose(page, 30)
+    # Only the date moves: the timer's setTimeout does not run.
+    page.clock.set_system_time(page.evaluate("() => Date.now()") + 31 * MIN)
+    assert not page.evaluate("() => window.__audio.paused")
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('timeupdate'))")
+    page.clock.run_for(100)
+    assert page.evaluate("() => window.__audio.paused"), "the player must stop"
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    expect(page.locator("#a11y-announce")).to_have_text("타이머가 끝나 재생을 멈췄습니다.")
+    ctx.close()
+
+
+def test_연속_재생으로_다음_장에_넘어가도_타이머는_이어지고_남은_시간으로_다시_줄인다(browser):
+    """장이 끝나 다음 장으로 넘어가고 화면이 따라가도 타이머는 그대로다. 다음 장의 `play`가 남은 시간으로 줄이기를 다시 정해, 줄이기는
+    처음 고른 끝 시각에 끝난다."""
+    ctx, page = _open(browser, playing=True)
+    t = page.evaluate("() => performance.now() / 1000")
+    _choose(page, 30)
+    page.clock.run_for(5_000)
+    n = len(_gain(page))
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    _wait_path(page, "/gen/2")
+    assert not page.evaluate("() => window.__audio.paused"), "the next chapter must play"
+    expect(page.locator(BADGE)).to_be_visible()
+    expect(page.locator(VALUE)).not_to_have_text("끄기")
+    ramps = [c for c in _gain(page)[n:] if c[0] == "linearRampToValueAtTime"]
+    assert ramps and ramps[-1][1] == 0 and abs(ramps[-1][2] - (t + 1800)) < 1, (t, _gain(page)[n:])
+    ctx.close()
+
+
+def test_타이머를_여러_번_골라도_소리_경로는_하나다(browser):
+    """경로는 처음 고를 때 한 번만 만든다. 브라우저는 한 플레이어로 두 번째 경로를 만들면 오류를 내므로(흉내도 그렇게 한다), 길이를 다시
+    고르거나 끈 뒤 다시 골라도 경로를 새로 만들지 않는다."""
+    ctx, page = _open(browser, playing=True)
+    page.evaluate("() => window.audioLog.clear()")
+    _choose(page, 30)
+    _choose(page, 60)
+    _choose(page, 0)
+    _choose(page, 90)
+    assert page.evaluate("() => window.__contexts") == 1
+    expect(page.locator(VALUE)).to_have_text("1:30:00")
+    log = page.evaluate("() => window.audioLog.report()")
+    assert log.count("소리 경로 만듦") == 1 and "소리 경로 못 만듦" not in log, log
+    ctx.close()
+
+
+def test_일시정지한_채_시간이_지난_뒤_화면이_보이면_타이머만_조용히_끈다(browser):
+    """페이지가 멈춰 끝 시각의 타이머가 실행되지 않았어도, 화면이 다시 보일 때 확인한다. 일시정지 중이므로 멈추지 않고 알리지 않으며,
+    소리 크기는 1로 되돌린다."""
+    ctx, page = _open(browser, playing=False)
+    _choose(page, 30)
+    page.clock.set_system_time(page.evaluate("() => Date.now()") + 31 * MIN)
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    expect(page.locator(BADGE)).to_be_hidden()
+    assert page.evaluate("() => window.__pauses") == 0, "a paused player is not paused again"
+    assert _gain(page)[-1][0:2] == ["setValueAtTime", 1], _gain(page)[-3:]
+    page.clock.run_for(100)
+    assert page.evaluate("() => window.__said") == [], "nothing is announced"
     ctx.close()
 
 
