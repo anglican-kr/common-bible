@@ -54,6 +54,7 @@ import {
   optionalDestOf, knownSlugIds, findReadingDay, headerColors,
 } from "./liturgical-engine.js";
 import { preloadOffice, findOffice, preloadRite, findRite, findFixedRite, riteAnnounce } from "./office-engine.js";
+import { eveningStartOf } from "./sunset.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
@@ -62,7 +63,7 @@ const {
 } = window.appHelpers;
 const {
   loadLectionaryTrack, saveLectionaryTrack, loadLectionaryCardsFolded, saveLectionaryCardsFolded, loadLectionaryAltShow, loadParish, loadBaptismalSaint,
-  loadOfficeBody, loadOfficeCanticles,
+  loadOfficeBody, loadOfficeCanticles, loadSunsetPlace,
 } = window.appStorage;
 
 const $app = _$("app");
@@ -210,15 +211,18 @@ const NO_PICKS = { of: {}, href: () => "" };
 const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
 
 /**
- * 시각으로 고르는 탭(ADR-066 §1). 0시부터 아침기도, 10시부터 감사성찬례(null), 17시부터 저녁기도다. 설정이 예식문 전체이면 11시부터 13시 59분까지
- * 낮기도이고(ADR-071 §2) 21시부터 밤기도다(ADR-068 §2).
- * @param {number} hour  기기 시각의 시(0-23) @param {boolean} [rite]  설정 「성무일과」가 예식문 전체인가
+ * 시각으로 고르는 탭(ADR-074 §1. ADR-066 §1, ADR-068 §2, ADR-071 §2의 시각표를 대체했다). 0시부터 아침기도, 10시부터 감사성찬례(null), 해 질 때부터
+ * 저녁기도다. 설정이 예식문 전체이면 자정부터 5시 전까지 밤기도이고, 11시부터 13시 59분까지 낮기도, 21시부터 밤기도다. 「독서만」에는 밤기도 탭이
+ * 없어 5시 전에도 아침기도다.
+ * @param {number} minutes  기기 시각(자정부터의 분) @param {boolean} [rite]  설정 「성무일과」가 예식문 전체인가
+ * @param {number} [eveningStart]  저녁기도를 여는 시각(자정부터의 분, sunset.js `eveningStartOf`). 늘 14시부터 21시 전이고, 주지 않으면 17시다
  * @returns {"morning" | "midday" | "evening" | "compline" | null}
  */
-function officeTabAt(hour, rite = false) {
-  if (hour < 10) return "morning";
-  if (hour < 17) return rite && hour >= 11 && hour < 14 ? "midday" : null;
-  return rite && hour >= 21 ? "compline" : "evening";
+function officeTabAt(minutes, rite = false, eveningStart = 17 * 60) {
+  if (minutes < 5 * 60) return rite ? "compline" : "morning";
+  if (minutes < 10 * 60) return "morning";
+  if (minutes < eveningStart) return rite && minutes >= 11 * 60 && minutes < 14 * 60 ? "midday" : null;
+  return rite && minutes >= 21 * 60 ? "compline" : "evening";
 }
 
 /**
@@ -3264,13 +3268,16 @@ async function renderLectionaryView(parsed) {
   // 탭(ADR-060 §1). 주소에 `office`가 없으면 감사성찬례다. `office=auto`면 기기의 시각으로 고르고(ADR-066), 아래에서 주소를 그 탭의 주소로
   // 고쳐 쓴다
   // 예식문 전체이면 11시부터 낮기도, 21시부터 밤기도다(ADR-071 §2, ADR-068 §2). 주소는 그 탭의 주소로 고쳐 쓴다(`renderFixedRite`)
-  const hour = new Date().getHours();
-  const office = parsed.byTime ? officeTabAt(hour, settingForm() !== "readings") : parsed.office ?? null;
+  // 해 지는 시각은 설정 「해 질 때 저녁기도」를 켠 기기에서만 저장한 위치로 계산하고, 아니면 17시다(ADR-074 §2). 위치는 이 기기 밖으로 보내지 않는다
+  const now = new Date();
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const eveningStart = parsed.byTime ? eveningStartOf(loadSunsetPlace(), now, Intl.DateTimeFormat().resolvedOptions().timeZone).minutes : 0;
+  const office = parsed.byTime ? officeTabAt(minutes, settingForm() !== "readings", eveningStart) : parsed.office ?? null;
   // 캘린더나 시작 화면에서 열면 탭 줄이 아직 없다. 그 줄의 밑줄은 앞 시간대의 탭에서 온다(ADR-066 §4). 탭 줄이 있으면 누른 탭처럼 앞 탭에서 온다
   if (parsed.byTime && !$tabs.querySelector(".lect-tab")) {
     const tab = office ?? "eucharist";
     const fixed = showsFixed(tab);
-    openingFrom = hourBefore(tab, fixed.includes("compline"), fixed.includes("midday") && hour >= 14);
+    openingFrom = hourBefore(tab, fixed.includes("compline"), fixed.includes("midday") && minutes >= 14 * 60);
   }
   markTab(office ?? "eucharist");
   // 형식(ADR-059 §1). 주소가 정하고, 설정을 따라 연 기록은 설정이 바뀌었으면 새 설정을 따른다(`officeBodyOf`). 시각으로 고른 성무일과 탭은
