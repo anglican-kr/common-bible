@@ -656,6 +656,47 @@ def test_gloria_lines_wrap_like_the_psalm(browser):
         _assert_breaks_at_spaces(span, "gloria")
 
 
+# 운문 아래 인용 칩마다 [칩의 출처, 칩의 첫 글자, 칩 바로 앞 운문 행의 첫 글자]. 자리는 화면 왼쪽에서 잰다. 행의 첫 글자는 절 번호,
+# 내어 쓴 따옴표와 〔, 화면에 없는 글을 건너뛴다.
+_CHIP_AND_LINE_STARTS = r"""() => [...document.querySelectorAll('.cite-chip--poetry')].map(chip => {
+  const firstLetterLeft = (el) => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (n.parentElement.closest('.verse-num, .versicle-mark, .pilcrow, .hanging-quote, .lect-bracket, .sr-only')) continue;
+      const i = [...n.data].findIndex(c => c.trim() && c !== '⁠');
+      if (i < 0) continue;
+      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1);
+      return r.getBoundingClientRect().left;
+    }
+    return null;
+  };
+  return [chip.dataset.citeSrc, firstLetterLeft(chip), firstLetterLeft(chip.previousElementSibling)];
+})"""
+
+
+@pytest.mark.parametrize("path, width, font, office_body, ready", [
+    ("/matt/1", 390, 18, None, ".cite-chip--poetry"),                          # 23절 「(칠십인역 이사 7:14)」, 사용자 보고
+    ("/heb/1", 320, 24, None, ".cite-chip--poetry"),                           # 운문 인용 칩 7개
+    ("/lectionary/2026-12-16?office=evening&rite=1", 390, 18, "rite",         # 예식문 안의 마르 1:2-3, 앞 칸 1.6rem
+     ".rite-section .lect-reading .cite-chip--poetry"),
+])
+def test_poetry_cite_chip_starts_where_the_line_starts(browser, path, width, font, office_body, ready):
+    """운문 아래 인용 칩은 행의 첫 글자와 같은 자리에서 시작한다(ADR-022 §6). 행의 첫 줄은 반 글자 들여 쓰므로(ADR-054), 칩이
+    절 번호 자리에서 시작하면 행보다 반 글자 왼쪽으로 나와 보였다(사용자 보고 2026-12-10, 마태 1:23). 칩의 글자는 본문보다 작아
+    반 글자를 칩의 글자로 다시 셈한다. 예식문 안에서는 절 번호 자리가 예식문의 앞 칸이다."""
+    ctx = _phone(browser, width=width, font=font)
+    if office_body:
+        ctx.add_init_script(f"localStorage.setItem('bible-office-body', '{office_body}');")
+    try:
+        page = _open(ctx, path, ready)
+        chips = page.evaluate(_CHIP_AND_LINE_STARTS)
+    finally:
+        ctx.close()
+    assert chips
+    for src, chip_left, line_left in chips:
+        assert chip_left == pytest.approx(line_left, abs=0.6), (path, src, chip_left, line_left)
+
+
 def test_prose_still_breaks_by_letter(browser):
     """산문은 지금처럼 글자 단위로 줄을 바꾸고 들여 쓰지 않는다(ADR-053 §2)."""
     ctx = _phone(browser)

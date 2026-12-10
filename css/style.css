@@ -1109,7 +1109,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   margin-left: calc(-1 * var(--rite-gutter) - var(--poetry-indent));
   width: calc(var(--rite-gutter) + var(--poetry-indent));
 }
-body.cites-shown .rite-section .cite-chip--poetry { padding-left: var(--rite-gutter); }
+body.cites-shown .rite-section .cite-chip--poetry { padding-left: calc(var(--rite-gutter) + var(--poetry-indent)); }
 /* 기호 없이 인쇄된 송영(`buildGloria`가 `.rite-gloria`를 달지 않는다)도 시편 본문과 같은 자리에서 시작한다 */
 .rite-section .lect-gloria:not(.rite-gloria) > .lect-gloria-line { padding-left: var(--rite-gutter); }
 /* 본기도 대체안 번호: 제목 옆 같은 줄(사용자 결정 2026-11-05). 칸은 44px이고, 음수 여백으로 제목 줄 높이를 늘리지 않는다. */
@@ -5103,8 +5103,11 @@ body.cites-shown .cite-chip--poetry:focus-visible {
 body.cites-shown .cite-chip--poetry {
   display: block;
   padding-top: 0.2em;
-  /* .verse.verse-poetry와 같은 거터 값이라 토큰이 아닌 2rem이다. */
-  padding-left: 2rem;
+  /* 운문 행의 첫 글자 자리에서 시작한다(ADR-022 §6): 거터에 행의 첫 줄 들여쓰기(본문 글자의 반, ADR-054)를 더한다.
+     The chip's text is 0.78em, so half a body letter is 0.5em / 0.78 here; a registered length is computed on this
+     element. 2rem은 .verse.verse-poetry와 같은 거터 값이라 토큰이 아니다. */
+  --poetry-indent: calc(0.5em / 0.78);
+  padding-left: calc(2rem + var(--poetry-indent));
   text-align: left;
 }
 
