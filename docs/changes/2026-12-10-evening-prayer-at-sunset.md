@@ -48,3 +48,4 @@ Claude가 정해 초안에 적은 것(사용자가 읽으며 확인할 것):
 - ADR-041 §1: 전례독서 섹션에 「해 질 때 저녁기도」를 더함. §8: 그 위치는 동기화하지 않는다고 적음.
 - `docs/topics/liturgical.md` pitfalls §25: 저녁 전례를 시각으로 먼저 보이는 것을 ADR-074로 정했다고 적음. 「지금 동작」은 구현할 때 고친다.
 - `docs/architecture.md` 부록 A: ADR-074 줄을 더함. 보안 모델의 헤더 목록은 서버 설정을 실제로 바꿀 때 고친다.
+- `docs/design/evening-prayer-at-sunset-plan.md`: 구현 계획을 새로 씀(작업 8개). `docs/index.md`의 교회력 줄에 더함.
