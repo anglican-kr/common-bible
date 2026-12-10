@@ -1,6 +1,7 @@
 ---
 date: 2026-12-10
 branch: fix/audio-timer-choice-row
+pr: 895
 title: "fix: 타이머 고르기를 한 줄로"
 ---
 
