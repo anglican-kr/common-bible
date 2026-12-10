@@ -21,7 +21,7 @@ title: "docs: 연속 재생 2단계의 문서 마무리"
 - `node --test tests/unit/docs-*.test.js`: 23 통과. `node --test tests/unit/*.test.js`: 2726 통과. `npm run typecheck`: 통과.
 - 시험 수: `pytest --collect-only -q tests/e2e/`는 49파일 1539건, `node --test`는 60파일 2726건(파일마다 센 수도 같다).
 - `tools/prose/prose.py lint --changed origin/feat/continuous-audio`: 새로 쓴 줄에 지적 없음.
-- 문서만 바꿨으므로 e2e는 돌리지 않았다.
+- e2e(설계 §6, 오디오 바를 찾는 다른 파일): `test_navigation.py`, `test_reading_progress.py`, `test_search.py`, `test_liturgical_lazy_load.py`, `test_tabbar.py`, `test_settings.py`의 364건을 PR 1과 PR 2의 코드 위에서 돌려 361건이 통과했다(11분 21초). 실패한 3건 가운데 `test_reading_progress.py`의 축하 시험 둘은 시험이 `data/books.json`을 실행한 폴더 기준으로 여는데, 작업 폴더용 실행 스크립트가 다른 폴더에서 돌려 파일을 찾지 못한 것이다. 스크립트를 고쳐 다시 돌리니 통과했다. `test_search.py`의 `test_unknown_book_leaves_no_recent_before_the_alias_map_loads`는 전부터 때에 따라 흔들리는 시험이고(원장 2026-11-21, 2026-12-02, 2026-12-03), 따로 돌리니 통과했다.
 
 ## 갱신한 문서
 
