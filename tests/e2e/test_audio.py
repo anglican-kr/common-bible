@@ -30,6 +30,7 @@ and the simple bar and the player sheet (ADR-073 §5, 설계 continuous-audio §
 and the portrait phone bar with large text (known-issues §82, 2026-12-02):
   - the floating bar drops the time readout when the chapter's name beside it would be narrower than 6rem
   - the scroll-collapsed mini keeps play, the name and the line inside the pill, and drops the time and the chevron
+  - a timer that is on keeps its badge in both; the floating bar drops the time first (설계 continuous-audio §4)
   - the floating bar sits 8px above the tab bar at every font size, and the page leaves room for it (2026-12-07)
 
 and the one player the audio engine keeps for the app's lifetime (ADR-073 §6):
@@ -55,13 +56,16 @@ OFFLINE_NOTICE = "인터넷에 연결하면 들을 수 있습니다."
 UNAVAILABLE_NOTICE = "오디오 파일을 준비 중입니다."
 
 
-def _open_chapter(browser, path: str, *, audio_404: bool = True, init_script: str = ""):
-    """Open a chapter page. Routes audio to 404 by default to avoid network dependency."""
+def _open_chapter(browser, path: str, *, audio_404: bool = True, init_script: str = "", clock: bool = False):
+    """Open a chapter page. Routes audio to 404 by default to avoid network dependency. `clock` installs Playwright's
+    fake clock before the page loads (it keeps flowing until a test moves it)."""
     ctx = browser.new_context(service_workers="block")
     ctx.add_init_script("localStorage.clear();")
     if init_script:
         ctx.add_init_script(init_script)
     page = ctx.new_page()
+    if clock:
+        page.clock.install()
     if audio_404:
         page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
     page.goto(f"{BASE}/{path}")
@@ -359,13 +363,20 @@ _KEEP_AUDIO_BAR = """
 """
 
 _BAR_BOXES = """() => Object.fromEntries(['#audio-bar', '.audio-player', '.audio-play-btn', '.audio-open-btn', '.audio-title',
-  '.audio-time', '.audio-line', '.audio-open-icon'].map((s) => {
+  '.audio-time', '.audio-line', '.audio-timer-badge', '.audio-open-icon'].map((s) => {
     const e = document.querySelector(s.startsWith('#') ? s : '#audio-bar ' + s), r = e.getBoundingClientRect();
     return [s, { left: r.left, right: r.right, width: r.width, height: r.height, display: getComputedStyle(e).display,
       over: e.scrollWidth - e.clientWidth }];
   }))"""
 
 _LONG_TIME = "() => { document.querySelector('#audio-bar .audio-time').textContent = '23:45 / 25:10'; }"
+
+# The timer badge as a timer of 2 hours shows it at first, its widest text (설계 continuous-audio §4).
+_TIMER_BADGE_ON = """() => {
+  const badge = document.querySelector('#audio-bar .audio-timer-badge');
+  badge.hidden = false;
+  badge.querySelector('.audio-timer-badge-text').textContent = '120분';
+}"""
 
 
 def _portrait_bar(browser, width: int, font: int):
@@ -415,25 +426,49 @@ def test_portrait_bar_keeps_play_and_name(browser, width, font, time_shown):
     """세로의 떠 있는 오디오 바는 재생 단추, 장 이름, 진행선을 늘 바 안에 두고, 시간을 보이면 장 이름이 6rem보다 좁아질 때 시간을
     숨긴다(설계 continuous-audio §4, ADR-030 §5, known-issues §82). 시간은 분이 두 자리인 가장 긴 경우로 둔다. 바는 한 줄 높이
     그대로다. 스크롤로 줄인 미니는 재생 단추, 장 이름, 진행선만 남기고 시간과 펼침 표시를 숨긴다."""
+    _check_portrait_bar(browser, width, font, time_shown, timer=False)
+
+
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize("width, font, time_shown", [
+    (320, 16, False),  # 타이머 표시가 없으면 시간을 보이는 폭이다
+    (320, 24, False),
+    (375, 16, True),
+    (375, 18, False),
+    (414, 18, True),
+    (440, 24, False),
+], ids=["320px-16px", "320px-24px", "375px-16px", "375px-18px", "414px-18px", "440px-24px"])
+def test_portrait_bar_with_timer_keeps_the_timer(browser, width, font, time_shown):
+    """타이머가 켜져 있으면 바는 펼침 표시 앞에 달과 남은 분을 보인다. 그만큼 장 이름이 좁아지므로 6rem보다 좁아질 때 시간을 먼저
+    숨기고, 타이머 표시는 남긴다. 스크롤로 줄인 미니도 타이머 표시를 남긴다(설계 continuous-audio §4). 표시는 가장 긴 「120분」이다."""
+    _check_portrait_bar(browser, width, font, time_shown, timer=True)
+
+
+def _check_portrait_bar(browser, width, font, time_shown, *, timer):
     one_row = _one_row_height(browser)
     ctx, page = _portrait_bar(browser, width, font)
+    if timer:
+        page.evaluate(_TIMER_BADGE_ON)
+        page.wait_for_timeout(100)
     b = page.evaluate(_BAR_BOXES)
     bar, time, title = b["#audio-bar"], b[".audio-time"], b[".audio-title"]
     assert b[".audio-player"]["over"] <= 1 and bar["right"] <= width, b
     assert abs(bar["height"] - one_row) <= 2, (one_row, b)
-    for part in (".audio-play-btn", ".audio-title", ".audio-line", ".audio-open-icon"):
+    shown = (".audio-play-btn", ".audio-title", ".audio-line", ".audio-open-icon") + ((".audio-timer-badge",) if timer else ())
+    for part in shown:
         assert _inside(b[part], bar), (part, b)
     assert (time["display"] != "none") == time_shown, b
     if time_shown:
         assert time["over"] <= 1 and _inside(time, bar), b
         assert title["width"] >= 6 * font - 0.5, b
 
-    # Scroll-collapsed mini (ADR-030 §5): play, the chapter's name and the line inside the pill; no time, no chevron.
+    # Scroll-collapsed mini (ADR-030 §5): play, the chapter's name, the line and a timer that is on inside the pill; no
+    # time, no chevron.
     page.evaluate("() => { document.body.classList.add('tabbar-collapsed'); document.querySelector('#tab-dock').classList.add('collapsed'); }")
     page.wait_for_timeout(400)
     b = page.evaluate(_BAR_BOXES)
     assert b[".audio-player"]["over"] <= 1, b
-    for part in (".audio-play-btn", ".audio-title", ".audio-line"):
+    for part in (".audio-play-btn", ".audio-title", ".audio-line") + ((".audio-timer-badge",) if timer else ()):
         assert _inside(b[part], b["#audio-bar"]), (part, b)
     assert b[".audio-time"]["display"] == "none" and b[".audio-open-icon"]["display"] == "none", b
     ctx.close()

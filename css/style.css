@@ -6108,11 +6108,16 @@ body.cites-shown .note-anchor--variant:focus-visible {
     body.tabbar-collapsed #audio-bar:not([hidden]) .audio-open-icon { display: none; }
     /* When the chapter's name beside the time would be narrower than 6rem, drop the time readout (ADR-030 §5, 설계
        continuous-audio §4): 72px (play 44, the 12px gap, the 8px gaps before the time and the chevron) + 6rem name +
-       4.6rem for the longest time (「23:45 / 25:10」 measures 4.2-4.5rem) + 1.1rem chevron. rem in a container query is
-       the root's font size. */
+       4.6rem for the longest time (「23:45 / 25:10」 measures 4.2-4.5rem) + 1.1rem chevron. A timer badge shown adds 3rem
+       and its 8px gap (the moon and the widest 「120분」 measure 2.8-2.9rem at 16-24px text). The timer badge itself stays,
+       in the floating bar as in the mini, where the name gives way to it. rem in a container query is the root's font
+       size. */
     body #audio-bar:not([hidden]) { container: audio-bar / inline-size; }
     @container audio-bar (max-width: calc(72px + 11.7rem)) {
       #audio-bar .audio-time { display: none; }
+    }
+    @container audio-bar (max-width: calc(80px + 14.7rem)) {
+      #audio-bar:has(.audio-timer-badge:not([hidden])) .audio-time { display: none; }
     }
   }
   body.tabbar-collapsed #audio-bar:not([hidden]) .audio-player { width: 100%; gap: var(--space-2); }
@@ -6147,8 +6152,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
     }
     /* The landscape bar shows everything. When it is narrower than that needs, it drops the time readout and then the
        timer badge, keeping the chapter's name at least 6rem (설계 continuous-audio §4): 72px (play 44, a gap of at most
-       12, the 8px gaps inside the button) + 6rem name + 4.6rem time + 1.1rem chevron; a timer badge shown adds about
-       3rem and its 8px gap (the moon and 「28분」). rem in a container query is the root's font size. */
+       12, the 8px gaps inside the button) + 6rem name + 4.6rem time + 1.1rem chevron; a timer badge shown adds 3rem and
+       its 8px gap (the moon and the widest 「120분」 measure 2.8-2.9rem at 16-24px text). rem in a container query is the
+       root's font size. */
     body #audio-bar:not([hidden]) { container: audio-dock / inline-size; }
     @container audio-dock (max-width: calc(72px + 11.7rem)) {
       #audio-bar .audio-time { display: none; }
@@ -6369,11 +6375,22 @@ body.cites-shown .note-anchor--variant:focus-visible {
   background: linear-gradient(to right, var(--accent) var(--fill), var(--border) var(--fill));
 }
 
+/* While a timer is on: the moon and the minutes left (「28분」) before the chevron (설계 continuous-audio §4). */
 .audio-timer-badge {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0_5);
   color: var(--accent);
   font-size: var(--font-2xs);
   font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-timer-badge-icon {
+  width: 0.85rem;
+  height: 0.85rem;
 }
 
 .audio-timer-badge[hidden] {
@@ -6526,8 +6543,14 @@ body.cites-shown .note-anchor--variant:focus-visible {
   margin-top: var(--space-4);
 }
 
-/* A large tile: the current speed in large type and 「재생 속도」 under it. */
-.audio-sheet-speed {
+.audio-sheet-controls[hidden] {
+  display: none;
+}
+
+/* Large tiles: the current speed in large type and 「재생 속도」 under it; the moon with 「끄기」 or the time left, and
+   「타이머」 under them. */
+.audio-sheet-speed,
+.audio-sheet-timer {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -6545,9 +6568,16 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 @media (hover: hover) {
-  .audio-sheet-speed:hover {
+  .audio-sheet-speed:hover,
+  .audio-sheet-timer:hover {
     background: color-mix(in srgb, var(--accent) 8%, transparent);
   }
+}
+
+/* A timer that is on: outlined and lightly filled. After the hover rule, which it overrides. */
+.audio-sheet-timer.is-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .audio-sheet-speed-value {
@@ -6556,9 +6586,83 @@ body.cites-shown .note-anchor--variant:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.audio-sheet-speed-name {
+.audio-sheet-speed-name,
+.audio-sheet-timer-name {
   font-size: var(--font-2xs);
   color: var(--text-secondary);
+}
+
+.audio-sheet-timer-top {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.audio-sheet-timer-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.audio-sheet-timer-value {
+  font-size: var(--font-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The timer's choices, in the bottom row's place while open. */
+.audio-timer-picker {
+  margin-top: var(--space-4);
+}
+
+.audio-timer-picker[hidden] {
+  display: none;
+}
+
+.audio-timer-picker-title {
+  margin: 0;
+  font-size: var(--font-base);
+  font-weight: 600;
+}
+
+.audio-timer-picker-desc {
+  margin: var(--space-1) 0 var(--space-3);
+  font-size: var(--font-2xs);
+  color: var(--text-secondary);
+}
+
+.audio-timer-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.audio-timer-choice {
+  flex: 1 1 auto;
+  min-width: 4.5rem;
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+}
+
+@media (hover: hover) {
+  .audio-timer-choice:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+}
+
+.audio-timer-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
 }
 
 /* Unavailable message — sized to match .audio-player so the sticky bar

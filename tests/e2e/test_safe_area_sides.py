@@ -230,3 +230,43 @@ def test_landscape_dock_audio_keeps_every_control(browser, viewport, inset, font
             assert _box(page, "#audio-bar .audio-title")["width"] >= 6 * font - 0.5
     finally:
         ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize("viewport, inset, font, time_shown, badge_shown", [
+    ({"width": 812, "height": 375}, 50, 24, False, True),
+    ({"width": 667, "height": 375}, 0, 18, False, True),   # 타이머 표시가 없으면 시간을 보이는 폭이다
+    ({"width": 667, "height": 375}, 0, 24, False, False),  # 시간을 숨겨도 장 이름이 6rem보다 좁아져 타이머 표시도 숨긴다
+    (LANDSCAPE_IPHONE, 62, 16, False, True),
+], ids=["812px-50-24px", "667px-18px", "667px-24px", "874px-62-16px"])
+def test_landscape_dock_audio_with_timer_drops_the_time_first(browser, viewport, inset, font, time_shown, badge_shown):
+    """타이머가 켜진 가로의 오디오 바는 펼침 표시 앞에 달과 남은 분을 보인다. 폭이 모자라면 시간, 타이머 표시 순서로 숨겨 장 이름을
+    6rem 이상으로 둔다(설계 continuous-audio §4). 표시는 가장 긴 「120분」이다."""
+    ctx = _ctx(browser, viewport, font)
+    try:
+        page = _with_audio(ctx)
+        emulate_side_safe_areas(page, inset, inset)
+        page.goto(f"{BASE_URL}/gen/1")
+        page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn", timeout=20_000)
+        page.evaluate("""() => {
+          document.querySelector('#audio-bar .audio-time').textContent = '23:45 / 25:10';
+          const badge = document.querySelector('#audio-bar .audio-timer-badge');
+          badge.hidden = false;
+          badge.querySelector('.audio-timer-badge-text').textContent = '120분';
+        }""")
+        page.wait_for_timeout(300)
+        fits = page.evaluate("""() => [...document.querySelectorAll('#audio-bar .audio-player, #audio-bar .audio-time')]
+          .every((e) => e.scrollWidth <= e.clientWidth + 1)""")
+        bar, search = _box(page, "#audio-bar"), _box(page, "#tab-search")
+        assert fits, bar
+        assert bar["right"] < search["left"], (bar, search)
+        shown = (".audio-play-btn", ".audio-title", ".audio-open-icon") + ((".audio-timer-badge",) if badge_shown else ())
+        for part in shown:
+            box = _box(page, f"#audio-bar {part}")
+            assert box["display"] != "none" and box["width"] > 0 and box["left"] >= bar["left"] - 0.5 \
+                and box["right"] <= bar["right"] + 0.5, (part, box, bar)
+        assert (_box(page, "#audio-bar .audio-time")["display"] != "none") == time_shown
+        assert (_box(page, "#audio-bar .audio-timer-badge")["display"] != "none") == badge_shown
+        assert _box(page, "#audio-bar .audio-title")["width"] >= 6 * font - 0.5
+    finally:
+        ctx.close()

@@ -9,7 +9,8 @@
 // Coverage:
 //   - 시간 표시(「3:50」, 길이를 모르면 「0:00」)
 //   - 지난 시간의 읽기(「1분 23초」, 1분이 안 되면 「23초」, 0이나 숫자가 아니면 「0초」)
-//   - 플레이어 열기 단추의 이름(「플레이어 열기, 창세기 2장, 1분 23초 지남」, 이름이 없으면 그 부분을 뺀다, 설계 continuous-audio §4)
+//   - 플레이어 열기 단추의 이름(「플레이어 열기, 창세기 2장, 1분 23초 지남」, 이름이 없으면 그 부분을 뺀다, 타이머가 켜져 있으면
+//     끝에 「, 타이머 28분 남음」, 설계 continuous-audio §4)
 
 import test from "node:test";
 import assert from "node:assert";
@@ -60,4 +61,6 @@ test("플레이어 열기 단추의 이름(설계 continuous-audio §4)", () => 
   const { openLabel } = load();
   assert.equal(openLabel("창세기 2장", 83), "플레이어 열기, 창세기 2장, 1분 23초 지남");
   assert.equal(openLabel(null, 0), "플레이어 열기, 0초 지남", "목록에 없는 책은 이름을 뺀다");
+  assert.equal(openLabel("창세기 2장", 83, "28분"), "플레이어 열기, 창세기 2장, 1분 23초 지남, 타이머 28분 남음", "타이머가 켜져 있다");
+  assert.equal(openLabel("창세기 2장", 83, null), "플레이어 열기, 창세기 2장, 1분 23초 지남", "타이머가 꺼져 있다");
 });
