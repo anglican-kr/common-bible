@@ -339,8 +339,10 @@ def test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_
     assert shown_at == "/gen/1", "the screen stays where it was: nothing plays to follow"
     assert page.evaluate("() => window.getCurrentAudio()") is None, "the failed chapter must leave the player empty"
     expect(page.locator(".audio-unavailable")).to_have_count(1)
-    # The player stopped with no press: a screen reader user hears why (WCAG 4.1.3).
-    assert page.evaluate("() => window.__said") == [UNAVAILABLE_NOTICE]
+    # The screen still shows 1장: the notice names the chapter that failed (known-issues §118).
+    expect(page.locator(".audio-unavailable")).to_have_text("창세기 2장 오디오 파일을 준비 중입니다.")
+    # The player stopped with no press: a screen reader user hears why (WCAG 4.1.3), in the same words.
+    assert page.evaluate("() => window.__said") == ["창세기 2장 오디오 파일을 준비 중입니다."]
     assert not errors, errors
     ctx.close()
 
