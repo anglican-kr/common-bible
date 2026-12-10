@@ -2235,6 +2235,8 @@ def test_alternate_setting_shows_rows_in_place_and_a_link_still_opens_when_off(d
 LOCAL_OBSERVANCES = Path(__file__).resolve().parents[2] / "data" / "lectionary" / "local-observances.json"
 # 방문 기록으로 보낸 것(`trackPageView` — gtag-init.js가 dataLayer에 쌓는다)
 PAGE_VIEWS = "() => (window.dataLayer || []).filter((a) => a[0] === 'event' && a[1] === 'page_view').map((a) => ({ ...a[2] }))"
+# 대기열에 쌓인 명령 전부. 방문 기록과 태그에 정해 둔 주소(`set`)를 함께 본다(ADR-041 §8)
+DATA_LAYER_TEXT = "() => JSON.stringify(window.dataLayer || [])"
 # 팝오버의 선택 상자를 라벨로 찾는다. 전례독서 섹션에 세례명과 소속교회 둘이 있다(ADR-041 §1)
 SELECT_NAMED = "(name) => [...document.querySelectorAll('.settings-popover .settings-select')].find((s) => s.labels[0]?.textContent === name)"
 PARISH_READY = f"() => {{ const s = ({SELECT_NAMED})('소속교회'); return !!s && !s.disabled; }}"
@@ -2256,8 +2258,9 @@ def _wait_day(page, name):
 
 
 def test_my_dedication_opens_first_on_a_weekday_and_keeps_the_church_out_of_page_views(desktop_context):
-    """용인성당 축성일 2025-01-31(연중 3주 금요일)에는 제목이 「용인성당 축성일」이고 평일은 목록의 줄이다. 문서 제목은 「전례독서」라
-    방문 기록에 교회 이름이 없다. 평일 줄을 고르면 주소에 그 평일이 붙고, 축성일 줄의 주소는 날짜뿐이다(ADR-041 §6, §8)."""
+    """용인성당 축성일 2025-01-31(연중 3주 금요일)에는 제목이 「용인성당 축성일」이고 평일은 목록의 줄이다. 문서 제목은 「전례독서」다.
+    평일 줄을 고르면 주소에 그 평일이 붙고, 축성일 줄의 주소는 날짜뿐이다(ADR-041 §6, §8). 두 화면의 방문 기록은 소속교회가 없는 사람이
+    그날을 연 방문과 같다. 주소는 날짜뿐이고 제목은 「연중 3주 금요일 전례독서」다(ADR-041 §8)."""
     desktop_context.add_init_script(_with_parish("용인성당"))
     page = desktop_context.new_page()
     _open(page, "lectionary/2025-01-31")
@@ -2266,20 +2269,23 @@ def test_my_dedication_opens_first_on_a_weekday_and_keeps_the_church_out_of_page
     assert _choices(page) == ["연중 3주 금요일"]
     assert "용인성당" not in page.inner_text(".lect-head").replace("용인성당 축성일", "", 1)   # 축성일 줄에서는 빠진다
     page.wait_for_function(f"() => ({PAGE_VIEWS})().length > 0")
-    for v in page.evaluate(PAGE_VIEWS):
-        assert v["page_title"] == "전례독서 — 공동번역성서" and "obs=" not in v["page_location"], v
+    public = {"page_title": "연중 3주 금요일 전례독서 — 공동번역성서", "page_location": f"{BASE}/lectionary/2025-01-31", "page_path": "/lectionary/2025-01-31"}
+    assert page.evaluate(PAGE_VIEWS) == [public]
 
     page.locator(".lect-choice", has_text="연중 3주 금요일").click()
     _wait_day(page, "연중 3주 금요일")
     assert "obs=grid%3Aordinary-3-weekday-fri" in page.url
     assert page.title() == "연중 3주 금요일 전례독서 — 공동번역성서"
+    # 다른 사람의 같은 날 주소에는 없는 평일 줄(`?obs=grid:…`)도 방문 기록에서는 빠진다
+    page.wait_for_function(f"() => ({PAGE_VIEWS})().length === 2")
+    assert page.evaluate(PAGE_VIEWS) == [public, public]
     assert _choices(page) == ["용인성당 축성일"]
     assert page.locator(".lect-choice", has_text="용인성당 축성일").get_attribute("href") == "/lectionary/2025-01-31"
 
 
 def test_my_dedication_on_a_sunday_is_the_first_row_with_a_fixed_address(desktop_context):
     """강동성당 축성일 2025-05-11(부활 4주일)에는 주일이 먼저이고 축성일은 목록의 맨 앞 줄이다. 그 줄의 주소는 `?obs=my-dedication`이고,
-    고르면 문서 제목은 「전례독서」라 방문 기록에 교회 이름과 식별자가 없다(ADR-041 §6, §8)."""
+    고르면 문서 제목은 「전례독서」다. 방문 기록은 그날의 주일을 연 방문과 같아, 교회 이름과 식별자도 고정된 값도 없다(ADR-041 §6, §8)."""
     desktop_context.add_init_script(_with_parish("강동성당"))
     page = desktop_context.new_page()
     _open(page, "lectionary/2025-05-11")
@@ -2289,9 +2295,12 @@ def test_my_dedication_on_a_sunday_is_the_first_row_with_a_fixed_address(desktop
     _wait_day(page, "강동성당 축성일")
     assert page.url == f"{BASE}/lectionary/2025-05-11?obs=my-dedication"
     assert page.title() == "전례독서 — 공동번역성서"
-    page.wait_for_function(f"() => ({PAGE_VIEWS})().some((v) => v.page_location.includes('my-dedication'))")
-    for v in page.evaluate(PAGE_VIEWS):
-        assert "강동성당" not in v["page_title"] and _church_id("강동성당") not in v["page_location"], v
+    page.wait_for_function(f"() => ({PAGE_VIEWS})().length === 2")
+    sunday = {"page_title": "부활 4주일 전례독서 — 공동번역성서", "page_location": f"{BASE}/lectionary/2025-05-11", "page_path": "/lectionary/2025-05-11"}
+    assert page.evaluate(PAGE_VIEWS) == [sunday, sunday]
+    # 태그에 정해 두는 주소와 제목(스크롤, 머문 시간의 기록이 싣는다)에도 없다
+    sent = page.evaluate(DATA_LAYER_TEXT)
+    assert "my-dedication" not in sent and "강동성당" not in sent and _church_id("강동성당") not in sent
 
 
 def test_my_dedication_address_opens_the_day_for_someone_without_the_church(desktop_context):
@@ -2403,7 +2412,8 @@ def _with_saint(title):
 
 def test_my_saint_row_has_a_fixed_address_and_keeps_the_name_out_of_page_views(desktop_context):
     """레오나드를 세례명으로 고른 사람은 2026-11-06(연중 31주 금요일)에 제목 아래 이름 줄 「레오나드(은수자, 6세기) 축일」 대신 같은 글의
-    목록 줄을 본다. 성인 이름이 링크이고 그 주소는 `?obs=my-saint`다. 고르면 문서 제목은 「전례독서」라 방문 기록에 성인 이름이 없다(ADR-041 §5, §8)."""
+    목록 줄을 본다. 성인 이름이 링크이고 그 주소는 `?obs=my-saint`다. 고르면 문서 제목은 「전례독서」다. 방문 기록은 그날의 평일을 연 방문과
+    같아, 성인 이름도 고정된 값도 없다(ADR-041 §5, §8)."""
     page = desktop_context.new_page()
     _open(page, "lectionary/2026-11-06")
     # 세례명이 없으면 레오나드는 목록의 줄이 아니라 제목 아래 이름 줄이다(PR #545 리뷰. 목록과 이름 줄을 따로 본다)
@@ -2422,9 +2432,11 @@ def test_my_saint_row_has_a_fixed_address_and_keeps_the_name_out_of_page_views(d
     _wait_day(page, "레오나드(은수자, 6세기)")
     assert page.url == f"{BASE}/lectionary/2026-11-06?obs=my-saint"
     assert page.title() == "전례독서 — 공동번역성서"
-    page.wait_for_function(f"() => ({PAGE_VIEWS})().some((v) => v.page_location.includes('my-saint'))")
-    for v in page.evaluate(PAGE_VIEWS):
-        assert "레오나드" not in v["page_title"] and "레오나드" not in v["page_location"], v
+    page.wait_for_function(f"() => ({PAGE_VIEWS})().length === 2")
+    weekday = {"page_title": "연중 31주 금요일 전례독서 — 공동번역성서", "page_location": f"{BASE}/lectionary/2026-11-06", "page_path": "/lectionary/2026-11-06"}
+    assert page.evaluate(PAGE_VIEWS) == [weekday, weekday]
+    sent = page.evaluate(DATA_LAYER_TEXT)
+    assert "my-saint" not in sent and "레오나드" not in sent
 
 
 def test_choosing_a_saint_in_settings_redraws_the_lectionary_when_the_popover_closes(desktop_context):
