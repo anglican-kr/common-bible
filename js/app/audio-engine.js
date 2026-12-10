@@ -770,6 +770,12 @@ function go(step, ended = false) {
   const audio = _audio;
   const from = _spot;
   if (!audio || !from) return;
+  if (!ended) {
+    // A button (the sheet's or the lock screen's) is a press, as toggle()'s play is: a time that came while paused turns
+    // the timer off first, and the sound path is woken in the press, not only on the next chapter's later `play`.
+    if (audio.paused) _checkTimer();
+    wakeSound();
+  }
   // Set at once: the bar's `ended` listener runs right after this one and must see that the player goes on.
   const seq = ++_advanceSeq;
   _advancing = true;

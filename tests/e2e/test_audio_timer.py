@@ -14,6 +14,8 @@ test makes it playing by overriding `paused` and sending `play`, as stage 1's te
     cell shows 「끄기」 and the stop is announced instead of 「일시정지」; the place is saved
   - paused when the time comes: no pause, the timer only turns off; also when the play press comes before the overdue
     check (a suspended page)
+  - paused with the time passed, the lock screen's next-chapter button also turns the timer off first; the sheet's
+    chapter buttons resume the path inside the press
   - leaving the chapter screen turns the timer off and puts the gain back to 1; so does the last chapter's end
   - paused and played again during the fade: the path is resumed and the fade goes on from what is left
   - with no AudioContext the player still stops when the time comes
@@ -22,7 +24,9 @@ test makes it playing by overriding `paused` and sending `play`, as stage 1's te
 
 from playwright.sync_api import expect
 
+from .conftest import RECORD_ANNOUNCEMENTS
 from .test_audio import _STUB_AUDIO, _open_chapter, open_player_sheet
+from .test_audio_continuous import _FAKE_MEDIA_SESSION
 
 # A fake sound path: the gain calls and resume() are recorded, and its time follows the page's (fake) clock.
 _STUB_AUDIO_CONTEXT = """
@@ -257,4 +261,44 @@ def test_타이머_고르기는_Escape로_접고_한_번_더_누르면_시트를
     page.keyboard.press("Escape")
     page.clock.run_for(400)   # the close transition's fallback timer
     expect(page.locator("#audio-sheet")).to_be_hidden()
+    ctx.close()
+
+
+def test_일시정지한_채_시간이_지난_뒤_잠금_화면의_다음_장은_타이머만_끄고_재생한다(browser):
+    """멈춘 채 시간이 지났는데 페이지가 멈춰 있어 끝 시각의 타이머와 화면 보임이 아직 실행되지 않았다. 잠금 화면의 다음 장 단추도
+    재생 단추처럼 그 누름에서 먼저 타이머를 끄고 소리 크기를 1로 둔다. 다음 장이 소리 없이 재생되다가 다음 `timeupdate`에서 멈추는
+    일이 없다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO + _STUB_AUDIO_CONTEXT + _FAKE_MEDIA_SESSION,
+                              clock=True)
+    page.evaluate(_PLAYABLE)
+    open_player_sheet(page)
+    _choose(page, 30)
+    expect(page.locator(VALUE)).to_have_text("30:00")
+    # Only the date moves: the timer's setTimeout and visibilitychange do not run.
+    page.clock.set_system_time(page.evaluate("() => Date.now()") + 31 * MIN)
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.evaluate("() => window.__ms.nexttrack()")
+    page.wait_for_function("() => !window.__audio.paused", timeout=3000)
+    assert _gain(page)[-1][0:2] == ["setValueAtTime", 1], _gain(page)[-3:]
+    expect(page.locator(VALUE)).to_have_text("끄기")
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('timeupdate'))")
+    page.clock.run_for(600)
+    assert not page.evaluate("() => window.__audio.paused"), "the next timeupdate must not stop it"
+    assert "타이머가 끝나 재생을 멈췄습니다." not in page.evaluate("() => window.__said")
+    ctx.close()
+
+
+def test_시트의_다음_장_단추는_누름_안에서_소리_경로를_깨운다(browser):
+    """아이폰은 멈춘 소리 경로를 사용자의 누름 안에서만 다시 움직인다. 다음 장의 `play`는 누름이 끝난 뒤에 오므로, 앞 장과 다음 장
+    단추도 재생 단추처럼 누름 안에서 경로를 깨운다."""
+    ctx, page = _open(browser, playing=False)
+    _choose(page, 30)
+    # play() that never sends `play`: a resume() counted after the press came from the press itself.
+    page.evaluate("""() => {
+      const a = window.__audio;
+      a.play = function () { return new Promise(() => {}); };
+    }""")
+    before = page.evaluate("() => window.__resumes")
+    page.locator("#audio-sheet .audio-sheet-next").click()
+    assert page.evaluate("() => window.__resumes") > before, "the path must be resumed in the press"
     ctx.close()
