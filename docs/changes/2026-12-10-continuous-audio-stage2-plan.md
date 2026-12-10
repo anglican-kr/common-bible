@@ -1,0 +1,32 @@
+---
+date: 2026-12-10
+branch: docs/continuous-audio-stage2-plan
+title: "docs: 오디오 연속 재생 2단계 구현 계획"
+---
+
+## 요약
+
+ADR-073의 2단계(단순한 오디오 바, 플레이어 판, 잠들기 타이머)를 만드는 계획을 쓴다(`docs/design/continuous-audio-stage2-plan.md`). 작업 일곱을 PR 셋(바와 판, 잠들기 타이머, 마무리와 dev 머지)으로 묶었다. 이 PR은 dev에서 다시 딴 프로젝트 브랜치 `feat/continuous-audio`로 간다(설계 §6).
+
+## 확정과 근거
+
+- 1단계는 실제 아이폰에서 확인을 마쳤다(#886). 설계 §6대로 프로젝트 브랜치를 dev에서 다시 딴다.
+- 계획을 쓰며 정한 것(Claude 판단):
+  - 판은 다른 판과 같은 도우미(`createOverlay`, `attachSheetDrag`)로 만든다. 이 도우미로 만든 판은 열려 있으면 화면 옮기기를 미루고(`window.userBusy`가 `anyOverlayShown`을 본다), 라우터가 화면을 바꿀 때 닫힌다(`closeAllOverlays`). 설계 §3과 §4는 판을 하던 일에서 빼고 넘어갈 때 열어 두라고 하므로 `createOverlay`에 옵션 `followsAudio`를 더한다. 자동 업데이트는 판이 열려 있으면 지금처럼 다시 불러오지 않는다.
+  - 판은 뒤를 막지 않는다(가림막 없음, 인용 판과 같다). 화면이 소리를 따라 다음 장으로 옮기는 것을 판 뒤로 볼 수 있다.
+  - 타이머와 소리 경로는 새 모듈 `audio-timer.js`에 두고 재생 모듈만 부른다. 재생 모듈은 이미 900줄에 가깝다. 화면 모듈은 재생 모듈의 `setSleepTimer`로 맞춘다. 재생 기록(`PLAY_LOG`)은 재생 모듈에 있으므로 타이머의 일도 거기서 적는다.
+  - 바의 남은 분은 내림하되 1분 아래도 「1분」이다. 설계 §4의 시안이 「28:41」과 「28분」을 함께 보인다.
+  - 소리 줄이기는 타이머를 고를 때와 다시 재생할 때마다 남은 시간으로 다시 맞춘다(`fadePlan`). 일시정지한 동안에도 시간을 세므로(설계 §3) 고를 때 한 번 정한 일정만으로는 멈췄다 다시 재생한 경우를 맞추지 못한다.
+  - 넘어간 장의 mp3를 받지 못한 안내에 장 이름을 넣는 일(known-issues §118)을 2단계에 넣는다. §118에 그렇게 정해 두었다.
+  - 설계 §4가 정하지 않은 화면의 글 셋(타이머로 멈춘 알림, 타이머를 고르고 끈 알림, §118의 안내)은 계획 끝 「문구 후보」에 두고 가안으로 구현한다.
+- 설계 §6이 지우라고 한 dev의 오디오 시험 화면은 #870에서 이미 지웠다.
+
+## 검증
+
+- 문서만 바꿨다. `node --test tests/unit/docs-*.test.js`가 통과했다.
+- 계획의 이름(`createOverlay`, `anyOverlayShown`, `closeAllOverlays`, `replaceRoute`, `userBusy`, `HEADER_ICON_PATHS`, `headerIcon`, `assert_sheet_close_button`, 바꿀 e2e의 이름)은 dev `9bb01d5`의 코드에서 확인했다. Playwright(Python 1.60)는 `page.clock`을 쓸 수 있다.
+
+## 갱신한 문서
+
+- `docs/design/continuous-audio-stage2-plan.md`: 새 구현 계획.
+- `docs/index.md`: 오디오 줄의 「함께 볼 것」에 2단계 구현 계획을 더했다.
