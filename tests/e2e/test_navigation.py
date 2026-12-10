@@ -1102,12 +1102,11 @@ def test_first_screen_sends_one_page_view(browser, path, title, mobile):
         ctx.close()
 
 
-
-@pytest.mark.parametrize(("path", "block"), [
-    pytest.param("/gen/99", None, id="no-chapter"),
-    pytest.param("/gen/2", "**/data/bible/gen-2.json", id="load"),
+@pytest.mark.parametrize(("path", "block", "title"), [
+    pytest.param("/gen/99", None, "창세기에는 99장이 없습니다", id="no-chapter"),
+    pytest.param("/gen/2", "**/data/bible/gen-2.json", "성서 자료를 불러오지 못했습니다", id="load"),
 ])
-def test_failure_screen_drawn_for_the_player_sends_no_page_view(browser, path, block):
+def test_failure_screen_drawn_for_the_player_sends_no_page_view(browser, path, block, title):
     """오디오가 소리를 따라 옮긴 장(`replaceRoute`)을 그리지 못해 실패 화면이 되어도 방문으로 세지 않는다. 사용자가 연 화면이 아니다
     (ADR-038 §2의 원칙, ADR-073 §3). 화면 옮기기를 미룬 사이 연결이 끊기면 생긴다. 전에는 실패 화면만 방문을 보냈다."""
     ctx = _page_view_context(browser)
@@ -1119,11 +1118,12 @@ def test_failure_screen_drawn_for_the_player_sends_no_page_view(browser, path, b
         if block:
             page.route(block, lambda route: route.abort())
         page.evaluate("(p) => window.replaceRoute(p)", path)
-        _failure(page)
+        assert _failure(page)["title"] == title
         page.wait_for_timeout(1000)
         assert page.evaluate("() => window.__pageViews.length") == 1, page.evaluate("() => window.__pageViews")
     finally:
         ctx.close()
+
 
 def test_screen_reopened_by_an_update_sends_no_second_page_view(browser):
     """업데이트로 다시 불러온 화면은 방문을 다시 보내지 않는다. 사용자가 연 것이 아니고 이미 한 번 보냈다(ADR-067 §4, 사용자 결정
