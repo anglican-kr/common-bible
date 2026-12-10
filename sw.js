@@ -102,6 +102,7 @@ const SHELL_FILES = [
   "/js/sync/state-machine.js",
   "/js/pre-fetch.js",
   "/js/gtag-init.js",
+  "/js/app/masked-address.js",
   "/js/search-worker.js",
   "/css/style.css",
   "/version.json",

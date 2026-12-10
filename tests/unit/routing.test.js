@@ -7,6 +7,10 @@
 // isWellFormedSpec) is loaded alongside so the multi-segment deep-link branch
 // is exercised faithfully rather than against a stub. Harness mirrors
 // tests/unit/views.test.js.
+// The PAGE_VIEW block (trackPageView / flushPageViews) runs over the real
+// js/app/masked-address.js and gtag-init.js in the same vm: gtag-init.js's `gtag`
+// queues commands on dataLayer, which the tests read, and masked-address.js's
+// `pageViewAddress` is what routing.js imports.
 
 const test = require("node:test");
 const assert = require("node:assert");
@@ -546,4 +550,95 @@ test("inPageTargetId: 조각이 없거나(빈 「#」 포함) 다른 경로 · �
   for (const href of ["/john/3?hl=x", "/john/4#app", "/john/3#app", "#", "/john/3?hl=x#"]) {
     assert.strictEqual(inPageTargetId(linkUrl(href), HERE), null, href);
   }
+});
+
+// ── 방문 기록(PAGE_VIEW) ─────────────────────────────────────────────────────
+
+// The address module and gtag-init.js as one plain script, the way gtag-init.test.js runs them.
+const GTAG_INIT_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/masked-address.js"), "utf8")
+  .replace(/\nexport \{ pageViewAddress \};\s*$/, "\n")
+  + fs.readFileSync(path.resolve(__dirname, "../../js/gtag-init.js"), "utf8")
+    .replace(/^import \{ pageViewAddress \} from "\.\/app\/masked-address\.js";$/m, "")
+    .replace(/\nexport \{\};\s*$/, "\n");
+
+/** gtag-init.js and the PAGE_VIEW block on a page at `href` titled `title`. Idle callbacks wait until `idle()` runs them. */
+function loadPageView(href, title) {
+  /** @type {Array<() => void>} */
+  const waiting = [];
+  const ctx = vm.createContext({
+    URL, URLSearchParams, Set, Date, setTimeout,
+    location: new URL(href),
+    document: { title },
+    requestIdleCallback: (/** @type {() => void} */ cb) => { waiting.push(cb); },
+  });
+  ctx.window = ctx;
+  vm.runInContext(GTAG_INIT_SOURCE + extractBlock("PAGE_VIEW", ROUTING_SOURCE, "routing.js"), ctx, { filename: "routing.js#page-view" });
+  const sent = () => JSON.parse(JSON.stringify(Array.from(ctx.dataLayer, (args) => Array.from(args))))
+    .filter((a) => a[0] === "event" || (a[0] === "set" && "page_title" in a[1]));
+  return { ctx, sent, idle: () => { for (const cb of waiting.splice(0)) cb(); } };
+}
+
+const SITE = "https://bible.anglican.kr";
+
+test("trackPageView: 세례명 줄은 주소에서 고른 값을 빼고 준 제목을 보내며, 태그에도 같은 주소와 제목을 정한다(ADR-041 §8)", () => {
+  const { ctx, sent, idle } = loadPageView(`${SITE}/lectionary/2026-11-06?obs=my-saint&set=2`, "전례독서 — 공동번역성서");
+  ctx.trackPageView(true, "연중 31주 금요일 전례독서");
+  const view = { page_title: "연중 31주 금요일 전례독서 — 공동번역성서", page_location: `${SITE}/lectionary/2026-11-06`, page_path: "/lectionary/2026-11-06" };
+  // 태그가 스스로 보내는 기록(스크롤, 머문 시간)도 이 주소와 제목을 싣도록 화면을 그리자마자 정한다. 방문 기록은 한가할 때 보낸다
+  const set = ["set", { page_title: view.page_title, page_location: view.page_location }];
+  assert.deepStrictEqual(sent(), [set]);
+  idle();
+  assert.deepStrictEqual(sent(), [set, ["event", "page_view", view]]);
+});
+
+test("trackPageView: 제목을 주지 않으면 문서 제목이고, 전례독서가 아닌 주소는 그대로 보낸다", () => {
+  const { ctx, sent, idle } = loadPageView(`${SITE}/search?q=%EC%82%AC%EB%9E%91`, "\"사랑\" 검색 — 공동번역성서");
+  ctx.trackPageView();
+  idle();
+  assert.deepStrictEqual(sent().at(-1), ["event", "page_view", {
+    page_title: "\"사랑\" 검색 — 공동번역성서", page_location: `${SITE}/search?q=%EC%82%AC%EB%9E%91`, page_path: "/search?q=%EC%82%AC%EB%9E%91",
+  }]);
+});
+
+test("flushPageViews: 기다리던 방문을 바로 보낸다", () => {
+  const { ctx, sent } = loadPageView(`${SITE}/lectionary/2025-05-11?obs=my-dedication`, "전례독서 — 공동번역성서");
+  ctx.trackPageView(true, "부활 4주일 전례독서");
+  ctx.flushPageViews();
+  assert.deepStrictEqual(sent().map((a) => [a[0], a[1].page_location ?? a[2].page_location]), [
+    ["set", `${SITE}/lectionary/2025-05-11`],
+    ["event", `${SITE}/lectionary/2025-05-11`],
+  ]);
+});
+
+test("trackPageView: 업데이트로 다시 연 화면은 방문을 보내지 않고 태그에 주소와 제목만 정한다(ADR-067 §4, ADR-041 §8)", () => {
+  const { ctx, sent, idle } = loadPageView(`${SITE}/lectionary/2026-11-06?obs=my-saint`, "전례독서 — 공동번역성서");
+  ctx.tabHistory = { takeUpdateReopen: () => true };
+  ctx.trackPageView(true, "연중 31주 금요일 전례독서");
+  idle();
+  assert.deepStrictEqual(sent(), [
+    ["set", { page_title: "연중 31주 금요일 전례독서 — 공동번역성서", page_location: `${SITE}/lectionary/2026-11-06` }],
+  ]);
+});
+
+test("trackPageView: 방문으로 세지 않는 화면도 태그에 그 화면의 주소와 제목을 정하고, 업데이트 표지는 남긴다(ADR-073 §3)", () => {
+  // 오디오가 다음 장으로 넘긴 화면(`replaceRoute`). 정하지 않으면 그 뒤의 스크롤과 머문 시간이 앞 장에 실린다
+  const { ctx, sent, idle } = loadPageView(`${SITE}/gen/3`, "창세기 3장 — 공동번역성서");
+  let asked = 0;
+  ctx.tabHistory = { takeUpdateReopen: () => { asked++; return true; } };
+  ctx.trackPageView(false);
+  idle();
+  assert.deepStrictEqual(sent(), [["set", { page_title: "창세기 3장 — 공동번역성서", page_location: `${SITE}/gen/3` }]]);
+  assert.equal(asked, 0, "업데이트로 다시 연 화면인지는 방문을 보낼 화면이 묻는다");
+});
+
+test("trackPageView: 기다리던 방문을 보낼 때 그 뒤에 그린 화면의 주소와 제목을 덮어쓰지 않는다", () => {
+  const { ctx, sent, idle } = loadPageView(`${SITE}/gen/1`, "창세기 1장 — 공동번역성서");
+  ctx.trackPageView();
+  ctx.location = new URL(`${SITE}/gen/2`);
+  ctx.document.title = "창세기 2장 — 공동번역성서";
+  ctx.trackPageView(false);
+  idle();
+  const log = sent();
+  assert.deepStrictEqual(log.at(-1), ["event", "page_view", { page_title: "창세기 1장 — 공동번역성서", page_location: `${SITE}/gen/1`, page_path: "/gen/1" }]);
+  assert.deepStrictEqual(log.filter((a) => a[0] === "set").at(-1), ["set", { page_title: "창세기 2장 — 공동번역성서", page_location: `${SITE}/gen/2` }]);
 });
