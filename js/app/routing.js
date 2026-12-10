@@ -473,16 +473,18 @@ function sendPageView(params) {
 
 /**
  * 성서 화면의 전체 화면 실패를 그린다(ADR-024 §6). 페이지 메타와 방문 기록은 캘린더의 실패 화면과 같다. 페이지 제목은 머리의
- * 제목이고 방문 기록도 남긴다. 읽던 위치는 저장하지 않고 스크롤도 추적하지 않는다. `route()`가 시작할 때 추적을 멈췄고, 저장은
- * 장을 그린 뒤에만 하기 때문이다. 그래서 「이어읽기」가 없는 장을 가리키지 않는다.
+ * 제목이고 방문 기록도 다른 화면처럼 `route`의 `pageView`를 따른다. 오디오가 넘긴 장(`replaceRoute`)을 그리지 못해 이 화면이 되어도
+ * 사용자가 연 화면이 아니라 방문으로 세지 않는다(ADR-038 §2의 원칙). 읽던 위치는 저장하지 않고 스크롤도 추적하지 않는다. `route()`가
+ * 시작할 때 추적을 멈췄고, 저장은 장을 그린 뒤에만 하기 때문이다. 그래서 「이어읽기」가 없는 장을 가리키지 않는다.
  * @param {BibleFailureKind} kind
  * @param {BookEntry | null} book  머리의 책. `null`이면 성서 목록의 머리다
+ * @param {boolean} pageView  방문 기록을 보내는가(`route`의 `pageView`)
  * @param {number} [chapter]  `"no-chapter"`의 장 번호
  */
-function showBibleFailure(kind, book, chapter) {
+function showBibleFailure(kind, book, pageView, chapter) {
   updatePageMeta({ title: renderBibleFailure(kind, book, chapter) });
   dismissLaunchScreen();
-  trackPageView();
+  trackPageView(pageView);
 }
 
 // ── Views loaded on first visit (ADR-038 §2 「구현」) ──
@@ -885,7 +887,7 @@ async function route(opts) {
     book = books.find((b) => b.id === bookId) ?? null;
     if (!book) {
       // 없는 책이나 경로(`/xyz`)는 성서 목록의 머리에 「없는 주소입니다」와 「성서 목록」이다(사용자 결정 2026-11-07).
-      showBibleFailure("no-page", null);
+      showBibleFailure("no-page", null, pageView);
       return;
     }
 
@@ -906,18 +908,18 @@ async function route(opts) {
     // both range comparisons — without the integer check it would fetch `john-NaN.json` (PR #353 리뷰, 2026-10-17).
     // Safe integers only, so a long run of digits never reads 「…에는 1e+21장이 없습니다」.
     if (view === "prologue" && !book.has_prologue) {
-      showBibleFailure("no-page", book);
+      showBibleFailure("no-page", book, pageView);
       return;
     }
     if (view === "chapter") {
       const { chapter } = parsed;
       if (!Number.isSafeInteger(chapter) || chapter < 1) {
-        showBibleFailure("no-page", book);
+        showBibleFailure("no-page", book, pageView);
         return;
       }
       if (chapter > book.chapter_count) {
         // 「요한의 복음서에는 99장이 없습니다」와 「장 목록」이다(사용자 결정 2026-11-07).
-        showBibleFailure("no-chapter", book, chapter);
+        showBibleFailure("no-chapter", book, pageView, chapter);
         return;
       }
     }
@@ -990,7 +992,7 @@ async function route(opts) {
     // 자료를 받지 못했거나(오프라인에서 받아 두지 않은 장, 성서 목록) 그리다 오류가 났다. 캘린더와 같은 「다시 불러오기」 화면이다
     // (사용자 결정 2026-11-07). 머리는 책을 찾았으면 그 책의 것, 아니면 성서 목록의 것이다(구현하며 정함). 검색, 북마크, 설정
     // 화면이 성서 목록을 받지 못해 여기 오면 그 화면들도 성서 목록의 머리다.
-    showBibleFailure("load", book);
+    showBibleFailure("load", book, pageView);
   } finally {
     dismissLaunchScreen(); // safety fallback (already a no-op if called above)
     // ADR-031: 이 호출이 여전히 최신 라우트일 때만 새 경로 기록 + 스크롤 복원.
