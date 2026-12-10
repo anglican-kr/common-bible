@@ -27,6 +27,13 @@ title: "fix: 타이머 고르기를 한 줄로"
 ## 갱신한 문서
 
 - `docs/topics/audio.md`: 「타이머」의 고르기 단추 이름과 한 줄 배치, 시험 목록
-- `docs/design/continuous-audio.md`: §4의 타이머 칸
+- `docs/design/continuous-audio.md`: §3의 타이머, §4의 타이머 칸
+- `docs/decisions/073-continuous-audio.md`: 요약과 §4의 고르는 길이
 - `DESIGN.md`: 플레이어 시트 줄의 고르기
 - `tests/README.md`: `audio-timer.test.js`의 예, `test_audio_timer.py`의 설명과 시험 수, e2e 합계
+
+## 리뷰 반영
+
+- PR 뒤 코드 리뷰(#895, medium)는 버그를 찾지 못했고 작은 지적 둘을 냈다.
+  - 새 시험의 「글이 단추 밖으로 넘치지 않는다」는 실패할 수 없다. 묶음 안의 단추는 글보다 좁아지지 않기 때문이다. 단추 줄이 시트 오른쪽 끝을 넘지 않는지도 보게 했다.
+  - ADR-073 §4와 설계 §3은 고르기를 「1시간 30분」으로 적고 있었다. 고르는 길이를 늘어놓은 문장이지만 단추 이름과 어긋나 보여 「1.5시간」으로 맞췄다.
