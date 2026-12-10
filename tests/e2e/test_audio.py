@@ -20,7 +20,7 @@ and the large-screen bar while iOS has moved the visible page (known-issues §88
   - it follows the shift down while stuck to the bottom and stays in its own place at the end of the page
 
 and the simple bar and the player sheet (ADR-073 §5, 설계 continuous-audio §4):
-  - the bar shows the chapter's name and the time, and its open button reads the elapsed time
+  - the bar shows the chapter's name and the time, and its open button reads the elapsed time (frozen while it has focus)
   - the bar opens the player sheet; 닫기 and Escape close it and focus goes back to the bar
   - Escape with focus outside the sheet is the page's (it ends a verse selection and leaves the sheet open)
   - a window opened over the sheet closes it without moving focus, so focus returns to that window's button
@@ -587,6 +587,26 @@ def test_바는_장_이름과_시간을_보이고_시트_열기를_읽는다(bro
     }""")
     expect(page.locator("#audio-bar .audio-open-btn")).to_have_attribute("aria-label", "플레이어 열기, 창세기 1장, 1분 23초 지남")
     expect(page.locator("#audio-bar .audio-time")).to_have_text("1:23 / 1:40")
+    ctx.close()
+
+
+def test_열기_단추에_포커스가_있는_동안은_이름을_매초_바꾸지_않는다(browser):
+    """포커스를 받은 단추의 이름이 바뀌면 스크린 리더가 다시 읽는다. 포커스를 받을 때의 시간으로 읽고, 포커스가 떠나면 다시 따라간다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    btn = page.locator("#audio-bar .audio-open-btn")
+    set_time = """(t) => {
+      Object.defineProperty(window.__audio, 'currentTime', { value: t, writable: true, configurable: true });
+      window.__audio.dispatchEvent(new Event('timeupdate'));
+    }"""
+    page.evaluate(set_time, 83)
+    btn.focus()
+    expect(btn).to_have_attribute("aria-label", "플레이어 열기, 창세기 1장, 1분 23초 지남")
+    page.evaluate(set_time, 84)
+    page.wait_for_timeout(100)
+    expect(btn).to_have_attribute("aria-label", "플레이어 열기, 창세기 1장, 1분 23초 지남")
+    expect(page.locator("#audio-bar .audio-time")).to_have_text("1:24 / 1:40")
+    page.evaluate("() => document.activeElement.blur()")
+    expect(btn).to_have_attribute("aria-label", "플레이어 열기, 창세기 1장, 1분 24초 지남")
     ctx.close()
 
 

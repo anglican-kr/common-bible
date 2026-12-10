@@ -302,13 +302,21 @@ function showAudioPlayer(bookId, chapter) {
     name = at ? chapterName(at) : null;
     title.textContent = name ?? "";
   }
+  function paintLabel() {
+    openBtn.setAttribute("aria-label", openLabel(name, audio.currentTime));
+  }
   // audio-engine.js moves a resumed chapter to its saved place on loadedmetadata before these run.
-  function paintTime() {
+  /** @param {Event} [e] */
+  function paintTime(e) {
     const { currentTime, duration } = audio;
     line.style.setProperty("--fill", `${isFinite(duration) && duration > 0 ? (currentTime / duration) * 100 : 0}%`);
     timeDisplay.textContent = `${formatTime(currentTime)} / ${formatTime(duration)}`;
-    openBtn.setAttribute("aria-label", openLabel(name, currentTime));
+    // A focused button whose name changes is read again by some screen readers: while it has focus, the name keeps the
+    // time it had when focus came (set on focus below) and follows the player again once focus leaves.
+    if (e?.type !== "timeupdate" || document.activeElement !== openBtn) paintLabel();
   }
+  openBtn.addEventListener("focus", paintLabel);
+  openBtn.addEventListener("blur", paintLabel);
   audio.addEventListener("loadstart", () => { paintName(); paintTime(); }, { signal });
   audio.addEventListener("loadedmetadata", paintTime, { signal });
   audio.addEventListener("timeupdate", paintTime, { signal });
