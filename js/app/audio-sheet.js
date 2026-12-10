@@ -12,8 +12,8 @@
 // The time format and the bar's open-button name (PLAYER_LABELS) live here, so the bar (audio-player.js) imports them
 // from this module and this module imports nothing from the bar.
 
-import { element, spot, chapterName, seek, setRate, savePosition, go, toggle, setSleepTimer, sleepTimerEndsAt } from "./audio-engine.js";
-import { timerChoices, timerChoiceLabel, remainingSec, timerClock, timerSpeech, timerSetSpeech } from "./audio-timer.js";
+import { element, spot, chapterName, seek, setRate, savePosition, go, toggle, setSleepTimer, sleepTimerLeftSec } from "./audio-engine.js";
+import { timerChoices, timerChoiceLabel, timerClock, timerSpeech, timerSetSpeech } from "./audio-timer.js";
 
 const { el, headerIcon, HEADER_ICON_PATHS, isDevHost } = window.appHelpers;
 
@@ -155,7 +155,7 @@ function _buildBody(body) {
     className: "audio-timer-picker", id: "audio-timer-picker", role: "group",
     "aria-labelledby": "audio-timer-picker-title", hidden: "",
   }, el("h3", { className: "audio-timer-picker-title", id: "audio-timer-picker-title" }, "타이머"),
-  el("p", { className: "audio-timer-picker-desc" }, "시간이 되면 30초 동안 소리를 줄이며 멈춥니다"),
+  el("p", { className: "audio-timer-picker-desc" }, "시간이 되면 듣던 장을 끝까지 듣고 멈춥니다"),
   el("div", { className: "audio-timer-choices" }, ...choices));
   const controls = el("div", { className: "audio-sheet-controls" }, speed, timer);
 
@@ -163,9 +163,8 @@ function _buildBody(body) {
   for (const choice of choices) {
     choice.addEventListener("click", () => {
       const min = Number(choice.dataset.minutes);
-      // In this press: the first choice makes the sound path (audio-timer.js `startTimer`).
       setSleepTimer(min);
-      _chosenMin = sleepTimerEndsAt() === null ? 0 : min;
+      _chosenMin = sleepTimerLeftSec() === null ? 0 : min;
       announce(timerSetSpeech(min));
       _closePicker();
     });
@@ -218,19 +217,19 @@ function _closePicker(focusCell = true) {
 }
 
 /**
- * Draw the timer cell from the engine's timer: 「끄기」 or the time left (「28:41」), outlined while on. Its name changes
+ * Draw the timer cell from the engine's timer: 「끄기」 or the time left (「28:41」; once the time is up, to the end of the
+ * chapter playing), outlined while on. Its name changes
  * once a minute; while the cell has focus it keeps the name it had, as the bar's open button does (a focused button whose
  * name changes is read again), and follows again on blur.
  */
 function _paintTimer() {
   if (!_ui) return;
-  const endsAt = sleepTimerEndsAt();
-  if (endsAt === null && _chosenMin !== 0) {
+  const sec = sleepTimerLeftSec();
+  if (sec === null && _chosenMin !== 0) {
     _chosenMin = 0;
     // The time ran out (or the timer went off) with the choices open: 끄기 is the one in effect now.
     if (!_ui.picker.hidden) _pressChosen();
   }
-  const sec = endsAt === null ? null : remainingSec(endsAt, Date.now());
   _ui.timerValue.textContent = sec === null ? timerChoiceLabel(0) : timerClock(sec);
   _ui.timer.classList.toggle("is-on", sec !== null);
   if (document.activeElement !== _ui.timer) _ui.timer.setAttribute("aria-label", timerSpeech(sec));
