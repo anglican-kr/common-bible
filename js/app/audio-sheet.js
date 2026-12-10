@@ -265,7 +265,8 @@ function _ensureOverlay() {
   });
   const handle = document.getElementById("audio-sheet-handle");
   const resize = document.getElementById("audio-sheet-resize");
-  if (handle) attachSheetDrag(handle, sheet, { onClose: closePlayerSheet });
+  // The sheet is as tall as its content: a release that does not close puts it back to that height.
+  if (handle) attachSheetDrag(handle, sheet, { onClose: closePlayerSheet, fitContent: true });
   if (resize) attachSheetResize(resize, sheet);
   return _overlay;
 }

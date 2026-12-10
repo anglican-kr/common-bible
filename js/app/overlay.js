@@ -338,14 +338,18 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *
    * @param {HTMLElement} handle
    * @param {HTMLElement} sheet
-   * @param {{ onClose: () => void, maxRatio?: number, minHeight?: () => number }} opts
+   * @param {{ onClose: () => void, maxRatio?: number, minHeight?: () => number, fitContent?: boolean }} opts
    *   onClose runs when the release gesture decides "close"; the caller owns the
    *   actual dismiss (and any inline-height reset). maxRatio caps the dragged
    *   height as a fraction of viewport height (default 0.9). minHeight, read on
    *   each release, raises the rest min above 30vh (px) for a sheet whose fixed
-   *   rows would leave its content out of sight there.
+   *   rows would leave its content out of sight there. fitContent is for a sheet
+   *   as tall as its content (the player sheet): a release that does not close
+   *   clears the dragged height, so the sheet goes back to its content's height
+   *   instead of resting shorter (its rows pushed into a scroll) or taller (empty
+   *   space under them).
    */
-  function attachSheetDrag(handle, sheet, { onClose, maxRatio = 0.9, minHeight }) {
+  function attachSheetDrag(handle, sheet, { onClose, maxRatio = 0.9, minHeight, fitContent = false }) {
     let startY = 0;
     let startH = 0;
     /** @param {number} clientY */
@@ -362,6 +366,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       const restMin = Math.min(Math.max(vh * 0.3, minHeight ? minHeight() : 0), vh * maxRatio);
       const action = dragReleaseAction(sheet.offsetHeight, vh, restMin);
       if (action === "close") onClose();
+      else if (fitContent) sheet.style.height = "";
       else if (action === "snap-min") sheet.style.height = `${restMin}px`;
     }
     handle.addEventListener("pointerdown", (e) => {

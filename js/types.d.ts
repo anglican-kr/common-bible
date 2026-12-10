@@ -1434,7 +1434,7 @@ export interface AppOverlay {
   attachSheetDrag: (
     handle: HTMLElement,
     sheet: HTMLElement,
-    opts: { onClose: () => void; maxRatio?: number; minHeight?: () => number },
+    opts: { onClose: () => void; maxRatio?: number; minHeight?: () => number; fitContent?: boolean },
   ) => void;
   attachSheetResize: (
     handle: HTMLElement,

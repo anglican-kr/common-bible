@@ -24,6 +24,7 @@ and the simple bar and the player sheet (ADR-073 §5, 설계 continuous-audio §
   - the bar opens the player sheet; 닫기 and Escape close it and focus goes back to the bar
   - Escape with focus outside the sheet is the page's (it ends a verse selection and leaves the sheet open)
   - a window opened over the sheet closes it without moving focus, so focus returns to that window's button
+  - a drag that does not close puts the sheet back to its content's height; a long one closes it
   - on a large screen the sheet is the right side panel
 
 and the portrait phone bar with large text (known-issues §82, 2026-12-02):
@@ -637,6 +638,38 @@ def test_시트를_연_채_다른_창을_열면_포커스는_그_창을_연_단�
     page.wait_for_selector("#bookmark-drawer", state="hidden")
     assert page.evaluate("() => document.activeElement.matches('.title-bookmark-btn')"), \
         page.evaluate("() => document.activeElement.outerHTML.slice(0, 80)")
+    ctx.close()
+
+
+def test_덜_끌어_놓은_시트는_내용_높이로_돌아가고_길게_끌면_닫힌다(browser):
+    """플레이어 시트는 내용만큼 높다. 손잡이를 조금 끌어 놓거나 위로 끌어 놓으면 내용 높이로 돌아가고, 길게 끌어 놓으면 닫힌다."""
+    ctx = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844})
+    ctx.add_init_script("localStorage.clear();")
+    ctx.add_init_script(_STUB_AUDIO)
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
+    page.goto(f"{BASE}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse")
+    open_player_sheet(page)
+    page.wait_for_timeout(400)   # the slide-in ends
+    height = "() => document.getElementById('audio-sheet').getBoundingClientRect().height"
+    rest = page.evaluate(height)
+    box = page.locator("#audio-sheet-handle").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    def drag(dy):
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y + dy, steps=6)
+        page.mouse.up()
+        page.wait_for_timeout(100)
+
+    drag(60)
+    assert abs(page.evaluate(height) - rest) < 1, (page.evaluate(height), rest)
+    drag(-150)
+    assert abs(page.evaluate(height) - rest) < 1, (page.evaluate(height), rest)
+    drag(rest - 100)   # released at 100px, under 20vh
+    page.wait_for_selector("#audio-sheet", state="hidden")
     ctx.close()
 
 
