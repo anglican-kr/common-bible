@@ -12,7 +12,7 @@
 
 ## 전체 제약
 
-- 앱 작업은 브랜치 `claude/nifty-archimedes-tkegll`(PR #892)에서 한다. 서버 작업(Task 7)은 서버 저장소의 같은 이름 브랜치에서 하고 그 저장소에 따로 PR을 연다. 머지는 늘 사용자에게 묻는다(CLAUDE.md).
+- ADR과 이 계획은 PR #892로 먼저 머지했다(2026-12-11). 앱 작업은 dev에서 딴 브랜치 `feat/evening-prayer-at-sunset`에서 하고 PR은 dev로 연다. 서버 작업(Task 7)은 서버 저장소의 같은 이름 브랜치에서 하고 그 저장소에 따로 PR을 연다. 머지는 늘 사용자에게 묻는다(CLAUDE.md).
 - **위치의 세 원칙(ADR-074 §4).** 위치를 받고 저장하고 계산하는 일은 기기 안에서만 한다. 위치, 계산한 일몰, 저녁기도를 여는 시각을 운영자 서버, Google Analytics(`gtag`, 방문 기록의 제목과 주소), Drive 동기화(`syncStoreV2`, `driveSync`)로 보내지 않는다. 위치는 설정 스위치를 켰을 때만 받는다.
 - 새 기기 저장소 키는 `bible-sunset-place` 하나다. 값은 JSON `{"lat":37.6,"lon":127,"zone":"Asia/Seoul"}`이고 위도와 경도는 소수 첫째 자리로 줄인다. 키가 없으면 설정이 꺼진 것이다.
 - 위치가 없을 때와 계산한 일몰을 쓸 수 없을 때의 저녁기도 시각은 17시(1020분)다.
@@ -241,7 +241,7 @@ test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
 - 고치기: `docs/topics/liturgical.md` 「지금 동작」(시각표, 계산식과 저장, 저녁 전례), 「결정」에 ADR-074
 - 고치기: `docs/decisions/066-*.md`, `068-*.md`, `071-*.md`, `059-*.md`의 대체 표시가 맞는지 확인
 - 고치기: `docs/index.md` 교회력 줄에 `design/evening-prayer-at-sunset-plan.md`(구현 계획)
-- 고치기: `docs/changes/2026-12-10-evening-prayer-at-sunset.md`(이 PR의 원장)의 「요약」, 「검증」, 「갱신한 문서」
+- 만들기: 구현 PR의 원장 `docs/changes/<날짜>-evening-prayer-at-sunset-impl.md`(ADR PR의 원장은 머지되어 고치지 않는다)
 
 - [ ] **단계 1: 주제 문서를 고친다.** 「지금 동작」에 계산식의 출처(NOAA 근사식), 줄인 위치의 정밀도, `bible-sunset-place`의 형식, 17시를 쓰는 세 경우를 적는다.
 - [ ] **단계 2: 원장을 고친다.** 유닛과 e2e의 실제 결과를 적는다.
