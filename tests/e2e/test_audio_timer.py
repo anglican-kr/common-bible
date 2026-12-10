@@ -584,12 +584,16 @@ def test_운영의_다섯_고르기는_320px_화면에서도_한_줄이다(brows
     open_player_sheet(page)
     page.locator(CELL).click()
     page.evaluate("() => document.querySelector('#audio-sheet .audio-timer-choice[data-minutes=\"1\"]').remove()")
+    row_right = page.evaluate("() => document.querySelector('#audio-sheet .audio-timer-choices').getBoundingClientRect().right")
     boxes = page.evaluate("""() => [...document.querySelectorAll('#audio-sheet .audio-timer-choice')].map((e) => {
       const r = e.getBoundingClientRect();
-      return { label: e.textContent, top: Math.round(r.top), width: r.width, overflows: e.scrollWidth > e.clientWidth };
+      return { label: e.textContent, top: Math.round(r.top), right: r.right, width: r.width,
+               overflows: e.scrollWidth > e.clientWidth };
     })""")
     assert [b["label"] for b in boxes] == ["끄기", "30분", "1시간", "1.5시간", "2시간"], boxes
     assert len({b["top"] for b in boxes}) == 1, f"one row: {boxes}"
+    # A flex item never shrinks below its label, so a row too narrow shows as buttons past the row's end.
+    assert boxes[-1]["right"] <= row_right + 1, f"the row stays inside the sheet: {row_right}, {boxes}"
     assert not any(b["overflows"] for b in boxes), boxes
     assert min(b["width"] for b in boxes) >= 44, f"each button is a touch target wide: {boxes}"
     ctx.close()
