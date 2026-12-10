@@ -2,6 +2,7 @@
 date: 2026-12-10
 branch: claude/nifty-archimedes-tkegll
 title: "docs: 해 질 때 저녁기도를 여는 ADR-074 초안"
+pr: 892
 ---
 
 ## 요약
