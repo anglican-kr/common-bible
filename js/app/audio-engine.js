@@ -496,13 +496,23 @@ function _mediaSession() {
   return "mediaSession" in navigator && typeof MediaMetadata === "function" ? navigator.mediaSession : null;
 }
 
+/**
+ * The chapter's name as the bar, the player sheet and the lock screen show it: 「창세기 2장」, a prologue 「집회서 머리말」.
+ * @param {AudioSpot} spot
+ * @returns {string | null} null for a book the list does not know (or before the list is read)
+ */
+function chapterName(spot) {
+  const book = getBooksCache()?.find((b) => b.id === spot.bookId);
+  if (!book) return null;
+  return spot.chapter === 0 ? `${book.name_ko} 머리말` : window.appHelpers.chapterLabel(book, spot.chapter);
+}
+
 /** Name the attached chapter on the lock screen, and register the buttons the first time. */
 function _showOnLockScreen() {
   const session = _mediaSession();
   if (!session || !_spot) return;
-  const book = getBooksCache()?.find((b) => b.id === _spot?.bookId);
-  if (book) {
-    const title = _spot.chapter === 0 ? `${book.name_ko} 머리말` : window.appHelpers.chapterLabel(book, _spot.chapter);
+  const title = chapterName(_spot);
+  if (title) {
     session.metadata = new MediaMetadata({ title, artist: "공동번역성서" });
     _log("잠금 화면 이름", title);
   } else {
@@ -888,4 +898,4 @@ function setRate(rate) {
   audio.playbackRate = rate;
 }
 
-export { mp3Path, attach, detach, element, spot, toggle, seek, setRate, savePosition, go, audioKeys, advancing, playAsked };
+export { mp3Path, attach, detach, element, spot, chapterName, toggle, seek, setRate, savePosition, go, audioKeys, advancing, playAsked };

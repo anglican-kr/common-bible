@@ -750,6 +750,11 @@ test("HEADER_ICON_PATHS: one frozen path per glyph — every control drawing the
     // ‹ › of the small layout's date bar and the date picker — the picker's steps take the bar's place (ADR-062 §3)
     stepPrev: "m15 18-6-6 6-6",
     stepNext: "m9 18 6-6-6-6",
+    // the player sheet's previous and next chapter, the timer, and the audio bar's sign that it opens the sheet
+    chapterPrev: "M6 5.5v13M18 5.5v13L8.5 12z",
+    chapterNext: "M18 5.5v13M6 5.5v13L15.5 12z",
+    moon: "M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z",
+    chevronUp: "m6 15 6-6 6 6",
   });
   assert.ok(Object.isFrozen(P));
   assert.equal(h.helpers.headerIcon(P.back)._children[0].getAttribute("d"), P.back);
