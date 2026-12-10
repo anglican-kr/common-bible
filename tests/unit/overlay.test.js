@@ -176,6 +176,7 @@ function makeEnv() {
     createOverlay: ctx.appOverlay.createOverlay,
     closeAllOverlays: ctx.appOverlay.closeAllOverlays,
     whenNoOverlayOpen: ctx.appOverlay.whenNoOverlayOpen,
+    anyOverlayShown: ctx.appOverlay.anyOverlayShown,
     anyOverlayOpen: ctx.appOverlay.anyOverlayOpen,
     attachSheetDrag: ctx.appOverlay.attachSheetDrag,
     attachSheetResize: ctx.appOverlay.attachSheetResize,
@@ -511,6 +512,38 @@ test("closeAllOverlays: closes every open overlay (full unwind) + force-hides pa
   assert.equal(ovB.isOpen, false);
   assert.equal(a.hidden, true);
   assert.equal(b.hidden, true);
+});
+
+test("followsAudio: anyOverlayShown은 기본으로 세고, exceptFollowsAudio면 빼고 센다", () => {
+  const env = makeEnv();
+  const sheet = new env.StubEl();
+  const other = new env.StubEl();
+  const ovSheet = env.createOverlay({ panel: sheet, followsAudio: true });
+  const ovOther = env.createOverlay({ panel: other });
+  ovSheet.open();
+  assert.equal(env.anyOverlayShown(), true);
+  assert.equal(env.anyOverlayShown({ exceptFollowsAudio: true }), false);
+  ovOther.open();
+  assert.equal(env.anyOverlayShown(), true);
+  assert.equal(env.anyOverlayShown({ exceptFollowsAudio: true }), true);
+});
+
+test("closeAllOverlays: keepFollowsAudio는 followsAudio 시트만 남기고 나머지를 닫는다", () => {
+  const env = makeEnv();
+  const sheet = new env.StubEl();
+  const other = new env.StubEl();
+  const ovSheet = env.createOverlay({ panel: sheet, followsAudio: true });
+  const ovOther = env.createOverlay({ panel: other });
+  ovSheet.open();
+  ovOther.open();
+  env.closeAllOverlays({ keepFollowsAudio: true });
+  assert.equal(ovSheet.isOpen, true);
+  assert.equal(sheet.hidden, false);
+  assert.equal(ovOther.isOpen, false);
+  assert.equal(other.hidden, true);
+  env.closeAllOverlays();
+  assert.equal(ovSheet.isOpen, false);
+  assert.equal(sheet.hidden, true);
 });
 
 // The bug Bugbot caught (PR #227): force-hide must key off panel VISIBILITY, not

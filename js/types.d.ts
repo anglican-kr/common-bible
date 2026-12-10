@@ -1358,6 +1358,8 @@ export interface OverlayOptions {
   // A route change calls this instead of hiding the still-visible panel at once (open or mid-dismiss), and the exit
   // animation finishes over the incoming view (the small layout's drop-down calendar, ADR-058 §3).
   onNavigateAway?: (() => void) | null;
+  // 소리를 따라 화면이 옮겨 가도 닫지 않는 시트(플레이어 시트). `anyOverlayShown({ exceptFollowsAudio })`도 세지 않는다(ADR-073 §3).
+  followsAudio?: boolean;
 }
 
 export interface OverlayController {
@@ -1417,13 +1419,15 @@ export interface AppOverlay {
   // Dismiss every currently-open overlay (route() calls this on navigation).
   // ADR-034 PR5b — replaces the router's hardcoded per-overlay teardown list.
   // `keepNonBlocking`: 같은 주소를 다시 그리므로 뒤를 막지 않는 판(작은 화면의 달력)은 열어 둔다(ADR-058 §3).
-  closeAllOverlays: (opts?: { keepNonBlocking?: boolean }) => void;
+  // `keepFollowsAudio`: 소리를 따라 화면을 옮기므로 `followsAudio` 시트는 닫지 않는다(ADR-073 §3).
+  closeAllOverlays: (opts?: { keepNonBlocking?: boolean, keepFollowsAudio?: boolean }) => void;
   // 뒤를 막는 창이 하나도 없으면 바로, 있으면 마지막 창이 닫힌 뒤에 실행한다(route()가 그 창들을 닫으므로 다시 그리기를 미룬다).
   whenNoOverlayOpen: (fn: () => void) => void;
   // 지금 뒤를 막는 창이 열려 있는가. 날짜 고르기 판을 늦게 불러온 사이 다른 창이 열렸으면 판을 열지 않는다(lectionary.js `openDatePicker`).
   anyOverlayOpen: () => boolean;
   // 열린 창이 하나라도 있는가. 뒤를 막지 않는 판(작은 화면의 달력과 장 고르기 판)도 센다. 자동 업데이트가 미루는 때다(ADR-067 §2).
-  anyOverlayShown: () => boolean;
+  // `exceptFollowsAudio`: `followsAudio` 시트는 세지 않는다(`window.userBusy`).
+  anyOverlayShown: (opts?: { exceptFollowsAudio?: boolean }) => boolean;
   // Bottom-sheet drag plumbing (ADR-032 §2), shared by the bookmark drawer +
   // cite sheet. Lifecycle stays with the overlay/caller; these only wire the
   // drag gesture onto a handle element.
@@ -2059,7 +2063,7 @@ declare global {
   function clearAllCaches(): Promise<void>;
   // routing.js — the view-discriminated route descriptor (`Route` above).
   function parsePath(): Route;
-  function route(opts?: { pageView?: boolean, keepNonBlocking?: boolean }): Promise<void>;
+  function route(opts?: { pageView?: boolean, keepNonBlocking?: boolean, followsAudio?: boolean }): Promise<void>;
   function navigate(path: string): void;
   function setTitle(text: string): void;
   function hideAudioBar(): void;
