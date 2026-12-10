@@ -465,9 +465,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 64. ADR-041의 축성일 화면 대안 F를 다시 검토할지 정한다 (2026-11-24)
+## 64. ADR-041의 축성일 화면 대안 F를 다시 검토할지 정한다 (2026-11-24) — 해소 (2026-12-10)
 
-- §64 → [topics/liturgical.md](topics/liturgical.md)
+- §64 → [topics/liturgical.md](topics/liturgical.md). 해소 기록은 그 절에 있다.
 
 ---
 

@@ -109,6 +109,7 @@ const OFFICE_LOAD_FAILURE = "성무일과 독서를 불러오지 못했습니다
 // 이 화면의 링크(날짜 이동 · 전례독서 목록 · 독서 카드)는 #app을 통째로 다시 그린다 — 그 링크들은 `data-focus-key`만 달고, 라우터가
 // 누른 자리를 재 두었다가 새 화면의 같은 컨트롤로 포커스를 돌려준다(WCAG 2.4.3 — routing.js, 캘린더 · 구분 탭 · 검색과 같다).
 
+/** @typedef {import("../types.js").ViewTitle} ViewTitle */
 /** parsePath가 /lectionary에서 내는 서술자(routing.js PARSE_PATH — 정의는 types.d.ts `Route`). @typedef {import("../types.js").LectionaryRoute} LectionaryRoute */
 /** URL 쿼리에서 온 상태 — 넷 다 없을 수 있다. @typedef {{ obs: string | null, track: 1 | 2 | null, set: number | null, collect: number | null }} LectionaryQuery */
 /** 전례독서 화면의 탭(ADR-060 §1, ADR-068 §1, ADR-071 §1). @typedef {"eucharist" | "morning" | "midday" | "evening" | "compline"} LectionaryTabKey */
@@ -3246,7 +3247,7 @@ async function renderFixedRite(id, resolved, date, base, parsed, riteReady, isSt
  * page title for the router's page meta. Data-first: nothing touches #app until
  * every load finished and the route is still the current one (ADR-031 guard).
  * @param {LectionaryRoute} parsed
- * @returns {Promise<string>}
+ * @returns {Promise<string | ViewTitle>}  세례명 줄과 축성일 화면은 방문 기록의 제목을 함께 돌려준다(ADR-041 §8)
  */
 async function renderLectionaryView(parsed) {
   const routeSeq = window.routeSeq;   // 한 번 잡아 둔다 — 클로저 안에서도 타입이 좁혀지게
@@ -3378,9 +3379,12 @@ async function renderLectionaryView(parsed) {
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다). 주소를 고쳐 쓴 뒤에 적는다. WebKit은 기록 예산을 넘기면
   // `replaceState`에서 던져 실패 화면이 되는데, 그 앞에서 적으면 실패 화면에서도 이 날로 간다
   window.tabHistory?.rememberReadingDate(model.date);
-  // 문서 제목도 머리처럼 고른 전례일의 이름이다(2026-11-04, buildHeader). 다만 소속교회의 축성일과 세례명 줄이면 「전례독서」뿐이다. 문서 제목은
-  // Google Analytics의 방문 기록(`page_title`)으로 나가므로 교회 이름과 세례명을 싣지 않는다(ADR-041 §8)
-  if (model.privateSelection) return PAGE_TITLE;
+  // 문서 제목도 머리처럼 고른 전례일의 이름이다(2026-11-04, buildHeader). 다만 소속교회의 축성일과 세례명 줄이면 「전례독서」뿐이다(ADR-041 §8).
+  // 방문 기록의 제목은 그날을 소속교회와 세례명 없이 열 때의 제목이라, 이 화면의 방문은 그날 다른 사람의 방문과 같다(ADR-041 §8)
+  if (model.privateSelection) {
+    const open = lectionaryModelOf(resolved, { obs: null, track: null, set: null, collect: null }, false);
+    return { title: PAGE_TITLE, pageViewTitle: open ? `${shortName(open.dayName)} ${PAGE_TITLE}` : PAGE_TITLE };
+  }
   return `${shortName(model.dayName)} ${PAGE_TITLE}`;
 }
 
@@ -3392,7 +3396,7 @@ async function renderLectionaryView(parsed) {
  * @param {string} slug
  * @param {() => boolean} isStale
  * @param {string | null} [from]  "YYYY-MM-DD"
- * @returns {Promise<string>}
+ * @returns {Promise<string | ViewTitle>}
  */
 async function openNextReading(slug, isStale, from = null) {
   try {

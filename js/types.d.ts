@@ -730,6 +730,15 @@ export type CalendarRoute =
   | { view: "calendar"; mode: "month"; month: string | null }
   | { view: "calendar"; mode: "list"; date: string | null };
 
+/**
+ * 화면이 돌려주는 제목. 방문 기록(구글 애널리틱스)의 제목이 문서 제목과 다를 때만 이 형식이다(ADR-041 §8). 세례명 줄과 축성일 화면은 문서 제목이
+ * 「전례독서」이고, 방문 기록의 제목은 그날을 소속교회와 세례명 없이 열 때의 제목이다. 둘 다 앱 이름을 붙이기 전의 제목이다.
+ */
+export interface ViewTitle {
+  title: string;
+  pageViewTitle: string;
+}
+
 /** /lectionary · /lectionary/YYYY-MM-DD — `date` 가 null 이면 오늘. 쿼리의 범위 밖 · 깨진 값은 null(routing.js `positive`). */
 export interface LectionaryRoute {
   view: "lectionary";

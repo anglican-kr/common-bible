@@ -1,5 +1,7 @@
 // @ts-check
 
+import { pageViewAddress } from "./app/masked-address.js";
+
 window.dataLayer = window.dataLayer || [];
 // The body pushes the `arguments` object exactly as Google's snippet does, so
 // what gtag.js receives is unchanged. The unused rest parameter only declares
@@ -7,6 +9,9 @@ window.dataLayer = window.dataLayer || [];
 /** @param {...unknown} _args */
 function gtag(..._args) { (window.dataLayer ??= []).push(arguments); }
 gtag("js", new Date());
+// 태그가 스스로 보내는 기록(스크롤, 머문 시간 등)은 정해 둔 주소를 싣는다. 정해 두지 않으면 태그는 지금 주소 전체를 실으므로, 앱을 세례명 줄이나 축성일 주소로 열었을
+// 때 첫 방문 기록 전에 나가는 기록이 그 주소를 싣는다(ADR-041 §8). 화면을 그릴 때마다 앱이 그 화면의 주소와 제목으로 다시 정한다(routing.js `trackPageView`)
+gtag("set", { page_location: pageViewAddress(location.href) });
 // The app sends each screen's page_view itself once the screen is drawn (routing.js trackPageView), with the title and
 // address of what is on screen. Left to its default, the tag would also send the first screen on its own, often before
 // the screen is drawn (the page's first title, the address it was opened with), and the first screen would count twice.
