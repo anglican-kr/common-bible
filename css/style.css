@@ -6408,6 +6408,13 @@ body.cites-shown .note-anchor--variant:focus-visible {
   cursor: pointer;
 }
 
+/* The ring clears the 18px thumb around the 4px track (WCAG 2.4.7), like the keep-awake slider's. */
+.audio-sheet-progress:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 10px;
+  border-radius: var(--radius-pill);
+}
+
 .audio-sheet-progress::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 18px;
