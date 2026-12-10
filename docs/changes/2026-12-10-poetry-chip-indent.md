@@ -1,6 +1,7 @@
 ---
 date: 2026-12-10
 branch: claude/gallant-volta-kaoj8i
+pr: 899
 title: "style: 운문 아래 인용 칩을 행의 첫 글자에 맞추기"
 ---
 
