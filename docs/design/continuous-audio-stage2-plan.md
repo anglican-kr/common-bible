@@ -2,13 +2,13 @@
 
 > **에이전트 작업자에게:** 필수 하위 스킬은 superpowers:subagent-driven-development(권장) 또는 superpowers:executing-plans다. 작업마다 단계를 체크 상자(`- [ ]`)로 따라간다.
 
-**목표:** 오디오 바를 재생 단추와 장 이름만 있는 단순한 바로 바꾸고, 바를 누르면 올라오는 플레이어 시트에서 위치, 앞뒤 장, 재생 속도, 잠들기 타이머를 다룬다. 타이머는 시간이 되면 30초 동안 소리를 줄이며 멈춘다.
+**목표:** 오디오 바를 재생 단추와 장 이름만 있는 단순한 바로 바꾸고, 바를 누르면 올라오는 플레이어 시트에서 위치, 앞뒤 장, 재생 속도, 타이머를 다룬다. 타이머는 시간이 되면 30초 동안 소리를 줄이며 멈춘다.
 
 **구조:** 시트는 새 모듈 `js/app/audio-sheet.js`가 그리고, 다른 시트와 같은 도우미(`overlay.js`의 `createOverlay`, `attachSheetDrag`)를 쓴다. 시트는 소리를 따라 화면을 옮길 때 닫히지 않고 옮기기를 미루지도 않는다(`createOverlay`의 새 옵션 `followsAudio`). 타이머와 소리 경로(Web Audio)는 새 모듈 `js/app/audio-timer.js`에 두고 재생 모듈(`audio-engine.js`)만 그것을 부른다. 화면 모듈은 재생 모듈의 함수로 타이머를 맞춘다.
 
 **기술:** 프레임워크 없는 ES 모듈과 JSDoc 타입 검사(`// @ts-check`, `npm run typecheck`), 유닛은 `node --test`(표시한 구간을 잘라 vm에서 실행), e2e는 Playwright(Python, `pytest`, 시계는 `page.clock`).
 
-**설계:** `docs/design/continuous-audio.md`(§3 동작, §4 화면, §5 만드는 방법, §6 단계와 시험, §8 풀지 못한 것), 결정은 `docs/decisions/073-continuous-audio.md`(§4 타이머, §5 바와 시트, §6 재생 모듈). 실행하는 사람은 둘 다 읽는다. 1단계 계획은 `docs/design/continuous-audio-plan.md`다.
+**설계:** `docs/design/continuous-audio.md`(§3 동작, §4 화면, §5 만드는 방법, §6 단계와 시험, §8 풀지 못한 것), 결정은 `docs/decisions/073-continuous-audio.md`(§4 타이머, §5 바와 시트, §6 재생 모듈). 실행자는 사람은 둘 다 읽는다. 1단계 계획은 `docs/design/continuous-audio-plan.md`다.
 
 ## 전체 제약
 
@@ -17,7 +17,7 @@
 - 새 JS 파일은 `// @ts-check`와 `"use strict";`로 시작하고, `docs/topics/audio.md` 「소유 코드:」와 `sw.js` `SHELL_FILES`(오디오 플레이어 줄 다음)에 더한다. `npm run typecheck`가 그 파일을 실제로 검사하는지 본다.
 - 바깥 호출자가 쓰는 이름(`showAudioPlayer`, `hideAudioBar`, `applyAudioShow`, `window.getCurrentAudio`, `window.toggleAudio`)과 뜻은 그대로 둔다.
 - 소리 경로(`AudioContext`, `MediaElementAudioSourceNode`, `GainNode`)는 타이머를 처음 고를 때 만들고 앱이 켜져 있는 동안 닫지 않는다. 만들 수 없으면 경로 없이 재생하고 타이머는 시간이 되면 줄이지 않고 멈춘다(ADR-073 §6, 설계 §5).
-- 화면의 글은 설계 §4의 것을 그대로 쓴다: 바 「플레이어 열기, 창세기 2장, 1분 23초 지남」, 시트의 단추 「앞 장」, 「다음 장」, 「재생」/「일시정지」, 「재생 속도 1배속」, 칸 이름 「재생 속도」, 「잠들기 타이머」, 고르기 「끄기」, 「30분」, 「1시간」, 「1시간 30분」, 「2시간」, 설명 「시간이 되면 30초 동안 소리를 줄이며 멈춥니다」, 타이머 칸의 읽기 「잠들기 타이머, 꺼짐」/「잠들기 타이머, 28분 남음」. 화면의 글에 낫표를 쓰지 않는다(`tests/unit/screen-text.test.js`).
+- 화면의 글은 설계 §4의 것을 그대로 쓴다: 바 「플레이어 열기, 창세기 2장, 1분 23초 지남」, 시트의 단추 「앞 장」, 「다음 장」, 「재생」/「일시정지」, 「재생 속도 1배속」, 칸 이름 「재생 속도」, 「타이머」, 고르기 「끄기」, 「30분」, 「1시간」, 「1시간 30분」, 「2시간」, 설명 「시간이 되면 30초 동안 소리를 줄이며 멈춥니다」, 타이머 칸의 읽기 「타이머, 꺼짐」/「타이머, 28분 남음」, 알림 「타이머를 30분으로 맞췄습니다.」, 「타이머를 껐습니다.」, 「타이머가 끝나 재생을 멈췄습니다.」, 넘어간 장의 안내 「창세기 3장 오디오 파일을 준비 중입니다.」(사용자 결정 2026-12-10). 기능과 화면의 글 모두 「잠들기 타이머」가 아니라 「타이머」다. 화면의 글에 낫표를 쓰지 않는다(`tests/unit/screen-text.test.js`).
 - 색과 크기는 설계 §4의 토큰을 쓴다(`--font-sm`, `--font-2xs`, `--text-secondary`, `--text-tertiary`, `--accent`, `--theme`, `--radius-xl`, `--shadow-sheet`, `--shadow-drawer`, `--touch-target`). 켜진 타이머 칸의 옅은 칠은 `color-mix(in srgb, var(--accent) 12%, transparent)`다. `:hover`는 `@media (hover: hover)` 안에 두고, 큰 화면 조건은 다른 시트와 같은 `(min-width: 700px) and (min-height: 600px)`만 쓴다(`tests/unit/helpers.test.js`).
 - 아이콘은 `helpers.js`의 `HEADER_ICON_PATHS`에 경로를 더하고 `headerIcon(d)`로 만든다(24칸, 끝과 이음이 둥근 선). 더할 것은 `chapterPrev`(막대와 왼쪽 삼각형), `chapterNext`, `moon`, `chevronUp`이다. 크기는 쓰는 곳의 클래스로 rem을 준다.
 - dev 전용 재생 기록(`PLAY_LOG`)은 남긴다. 재생 모듈이 새로 하는 일(타이머 켬과 끔, 타이머로 멈춤, 소리 경로를 만듦과 못 만듦)도 `_log`로 적어, 아이폰 확인의 기록으로 읽을 수 있게 한다.
@@ -110,13 +110,13 @@
 
 **파일:** 고치기 `js/app/audio-player.js`(`showAudioUnavailable`), 시험 `tests/e2e/test_audio_continuous.py`
 
-**인터페이스:** `showAudioUnavailable(notice, stoppedPlay, name?: string | null)`. 받지 못한 장(`spot()`)이 바를 그린 장과 다르면 그 장의 이름을 안내 앞에 붙인다: 「창세기 3장: 오디오 파일을 준비 중입니다.」. 같은 장이면 지금 글 그대로다. 스크린 리더에 알리는 글도 같다. 문구는 아래 「문구 후보」의 가안이다.
+**인터페이스:** `AUDIO_ERROR_NOTICE` 구간에 `noticeText(notice: AudioNotice, name: string | null): string`을 더한다. 이름이 없으면 지금 글(`AUDIO_NOTICE_TEXT`) 그대로, 있으면 「창세기 3장 오디오 파일을 준비 중입니다.」(사용자 결정 2026-12-10)와 「창세기 3장은 인터넷에 연결하면 들을 수 있습니다.」(가안, 아래 「정한 문구」). 조사 「은/는」은 `hasBatchim`으로 고르는데, 이 구간은 바깥 import가 없으므로 받침을 보는 짧은 함수를 구간 안에 둔다. `showAudioUnavailable(notice, stoppedPlay, name?: string | null)`는 받지 못한 장(`spot()`)이 바를 그린 장과 다를 때만 `chapterName`을 넘긴다. 스크린 리더에 알리는 글도 같다.
 
-- [ ] **단계 1:** `test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_옮기지_않는다`에 `.audio-unavailable`의 글이 「창세기 2장: 」으로 시작한다는 확인을 더하고, 실패를 본다.
+- [ ] **단계 1:** 유닛 `audio-player.test.js`에 `noticeText("unavailable", "창세기 3장") === "창세기 3장 오디오 파일을 준비 중입니다."`, `noticeText("offline", "창세기 3장") === "창세기 3장은 인터넷에 연결하면 들을 수 있습니다."`, `noticeText("offline", "집회서 머리말") === "집회서 머리말은 인터넷에 연결하면 들을 수 있습니다."`, `noticeText("unavailable", null) === "오디오 파일을 준비 중입니다."`를 더한다. e2e `test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_옮기지_않는다`에 `.audio-unavailable`의 글이 「창세기 2장 오디오 파일을 준비 중입니다.」라는 확인을 더한다. 둘의 실패를 본다.
 - [ ] **단계 2:** 고치고 통과를 본다. 같은 장의 안내를 보는 `test_audio.py`의 시험(`test_audio_error_shows_unavailable_message`와 오프라인 안내)이 그대로 통과한다.
 - [ ] **단계 3:** `docs/topics/audio.md` 「지금 동작」에 바, 시트, 안내의 장 이름을 적고 known-issues §118을 해소로 적는다(주제 문서의 절과 `docs/known-issues.md` 대장 줄). 원장을 쓰고 PR 1를 `feat/continuous-audio`로 연다(제목 `feat: 오디오 바와 플레이어 시트`).
 
-## PR 2. 잠들기 타이머
+## PR 2. 타이머
 
 ### Task 5: 타이머의 표기와 소리 줄이기 일정 (순수 함수)
 
@@ -128,7 +128,8 @@
 - `remainingSec(endsAt: number, now: number): number` 남은 초, 올림, 0 아래는 0.
 - `timerClock(sec: number): string` 시트의 칸에 보이는 남은 시간 「28:41」, 한 시간 이상은 「1:30:00」.
 - `timerMinutes(sec: number): string` 바에 보이는 남은 분 「28분」. 내림하되 1분 아래도 「1분」이다(설계 §4의 「28:41」과 「28분」이 같은 때다).
-- `timerSpeech(sec: number | null): string` 「잠들기 타이머, 꺼짐」, 「잠들기 타이머, 28분 남음」(분은 `timerMinutes`와 같다).
+- `timerSpeech(sec: number | null): string` 「타이머, 꺼짐」, 「타이머, 28분 남음」(분은 `timerMinutes`와 같다).
+- `timerSetSpeech(min: number): string` 고를 때의 알림. 0이면 「타이머를 껐습니다.」, 아니면 「타이머를 30분으로 맞췄습니다.」(`timerChoiceLabel` 뒤에 「으로」. 고를 수 있는 길이는 모두 받침으로 끝난다).
 - `fadePlan(sec: number): { holdSec: number, rampSec: number, startGain: number }` 지금부터 남은 `sec`초 동안의 소리 크기 일정. 30초 이상이면 `{ holdSec: sec - 30, rampSec: 30, startGain: 1 }`, 0과 30 사이면 `{ holdSec: 0, rampSec: sec, startGain: sec / 30 }`, 0 이하면 `{ holdSec: 0, rampSec: 0, startGain: 0 }`.
 
 - [ ] **단계 1: 실패하는 시험을 쓴다.** `audio-engine.test.js`와 같은 방식으로 구간을 잘라 실행한다.
@@ -141,15 +142,17 @@ test("remainingSec: 올림, 지나면 0", () => {
   assert.strictEqual(remainingSec(10_000, 8_500), 2);
   assert.strictEqual(remainingSec(10_000, 12_000), 0);
 });
-test("timerClock, timerMinutes, timerSpeech", () => {
+test("timerClock, timerMinutes, timerSpeech, timerSetSpeech", () => {
   assert.strictEqual(timerClock(28 * 60 + 41), "28:41");
   assert.strictEqual(timerClock(90 * 60), "1:30:00");
   assert.strictEqual(timerClock(5), "0:05");
   assert.strictEqual(timerMinutes(28 * 60 + 41), "28분");
   assert.strictEqual(timerMinutes(41), "1분");
   assert.strictEqual(timerMinutes(90 * 60), "90분");
-  assert.strictEqual(timerSpeech(null), "잠들기 타이머, 꺼짐");
-  assert.strictEqual(timerSpeech(28 * 60 + 41), "잠들기 타이머, 28분 남음");
+  assert.strictEqual(timerSpeech(null), "타이머, 꺼짐");
+  assert.strictEqual(timerSpeech(28 * 60 + 41), "타이머, 28분 남음");
+  assert.strictEqual(timerSetSpeech(0), "타이머를 껐습니다.");
+  assert.strictEqual(timerSetSpeech(90), "타이머를 1시간 30분으로 맞췄습니다.");
 });
 test("fadePlan: 마지막 30초 동안 1에서 0으로 줄인다", () => {
   assert.deepStrictEqual(fadePlan(1800), { holdSec: 1770, rampSec: 30, startGain: 1 });
@@ -162,7 +165,7 @@ test("fadePlan: 마지막 30초 동안 1에서 0으로 줄인다", () => {
 - [ ] **단계 2:** `node --test tests/unit/audio-timer.test.js`. 기대: 구간이 없어 실패.
 - [ ] **단계 3:** 구간을 쓴다.
 - [ ] **단계 4:** 같은 명령으로 통과. `npm run typecheck`, `node --test tests/unit/docs-wiki.test.js tests/unit/sw.test.js`도 통과.
-- [ ] **단계 5:** 커밋 `feat: 잠들기 타이머의 표기와 소리 줄이기 일정`.
+- [ ] **단계 5:** 커밋 `feat: 타이머의 표기와 소리 줄이기 일정`.
 
 ### Task 6: 타이머를 고르면 시간이 되어 소리를 줄이며 멈춘다
 
@@ -181,13 +184,13 @@ test("fadePlan: 마지막 30초 동안 1에서 0으로 줄인다", () => {
   - `pausedByTimer(): boolean` 타이머가 부른 `pause`의 `pause` 이벤트가 지나갈 때까지 참.
 - 재생 모듈이 내는 것: `setSleepTimer(minutes: number): void`(0이면 끈다, 붙은 장이 없으면 아무것도 하지 않는다), `sleepTimerEndsAt(): number | null`, `pausedByTimer(): boolean`. 바꿀 때마다 `window`에 `audio-timer` 이벤트(`detail: { endsAt: number | null, reason: "set" | "off" | "stopped" }`)를 보낸다.
 - 재생 모듈이 타이머를 부르는 곳: 플레이어의 `play`와 `toggle`의 재생 앞(`wakeSound`, 누름 안에서 경로를 다시 시작한다), `timeupdate`와 `visibilitychange`의 보임(`checkTimer`), `detach`(`stopTimer`, 장 화면을 떠나면 끈다), `go`에서 장 끝인데 갈 장이 없을 때(`stopTimer`, 마지막 장). 연속 재생을 끈 채 장이 끝나 멈춘 것은 끄지 않는다(설계 §3의 「꺼지는 때」에 없다). 타이머로 멈춘 자리는 지금처럼 `pause`에서 저장된다.
-- 시트의 아래 줄 오른쪽: `button.audio-sheet-timer`(달 아이콘, `.audio-sheet-timer-value` 「끄기」 또는 `timerClock`, 아래 「잠들기 타이머」, `aria-label`은 `timerSpeech`, `aria-expanded`). 켜져 있으면 `.is-on`(`--accent` 테두리와 옅은 칠). 누르면 칸 자리에 `.audio-timer-picker`(제목 「잠들기 타이머」, 설명, `button.audio-timer-choice[data-minutes]` 다섯, 지금 것은 `aria-pressed="true"`에 `--accent` 채움)가 나오고, 하나를 고르면 `setSleepTimer` 뒤 접히고 포커스는 타이머 칸으로 간다.
-- 바: 켜져 있으면 `.audio-timer-badge`(달과 `timerMinutes`, `--accent` 굵게)를 보이고, `.audio-open-btn`의 `aria-label` 끝에 「, 잠들기 타이머 28분 남음」을 붙인다. 타이머가 켜진 동안 1초마다 시트의 칸과 바의 표시를 고친다(꺼지면 멈춘다).
-- 알림(`announce`): 고르면 「잠들기 타이머 30분」, 끄면 「잠들기 타이머 끔」, 시간이 되어 멈추면 「잠들기 타이머로 재생을 멈췄습니다」. 바의 `pause` 리스너는 `pausedByTimer()`면 「일시정지」를 알리지 않는다. 문구는 아래 「문구 후보」의 가안이다.
+- 시트의 아래 줄 오른쪽: `button.audio-sheet-timer`(달 아이콘, `.audio-sheet-timer-value` 「끄기」 또는 `timerClock`, 아래 「타이머」, `aria-label`은 `timerSpeech`, `aria-expanded`). 켜져 있으면 `.is-on`(`--accent` 테두리와 옅은 칠). 누르면 칸 자리에 `.audio-timer-picker`(제목 「타이머」, 설명, `button.audio-timer-choice[data-minutes]` 다섯, 지금 것은 `aria-pressed="true"`에 `--accent` 채움)가 나오고, 하나를 고르면 `setSleepTimer` 뒤 접히고 포커스는 타이머 칸으로 간다.
+- 바: 켜져 있으면 `.audio-timer-badge`(달과 `timerMinutes`, `--accent` 굵게)를 보이고, `.audio-open-btn`의 `aria-label` 끝에 「, 타이머 28분 남음」을 붙인다. 타이머가 켜진 동안 1초마다 시트의 칸과 바의 표시를 고친다(꺼지면 멈춘다).
+- 알림(`announce`): 고르거나 끄면 `timerSetSpeech(min)`, 시간이 되어 멈추면 「타이머가 끝나 재생을 멈췄습니다.」(사용자 결정 2026-12-10). 일시정지 중에 시간이 되어 타이머만 꺼지면 알리지 않는다. 바의 `pause` 리스너는 `pausedByTimer()`면 「일시정지」를 알리지 않는다.
 
 - [ ] **단계 1: 실패하는 시험을 쓴다.** `tests/e2e/test_audio_timer.py`는 `test_audio.py`의 `_open_chapter`, `_STUB_AUDIO`, `open_player_sheet`를 쓰고, 소리 경로를 흉내 내는 `_STUB_AUDIO_CONTEXT`(초기화 스크립트)를 둔다. 흉내 낸 경로는 `currentTime`을 `performance.now() / 1000`으로 주고, 소리 크기의 호출을 `window.__gain`에 `[이름, 값, 시각]`으로, `resume()`을 `window.__resumes`로 센다. 시계는 화면을 열기 전에 `page.clock.install()`로 둔다. 재생 중으로 만드는 것은 1단계 시험처럼 `paused`를 거짓으로 덮고 `play`를 보낸다.
-  - `test_타이머를_고르면_바와_시트에_남은_시간을_보인다`: 30분을 고르면 칸이 「30:00」, `aria-label` 「잠들기 타이머, 30분 남음」, 바의 표시가 「30분」. `page.clock.run_for(61_000)` 뒤 칸 「28:59」, 바 「28분」.
-  - `test_재생_중에_시간이_되면_30초_동안_소리를_줄이고_멈춘다`: 재생 중에 30분을 고르면 `__gain`에 `setValueAtTime(1, t+1770)`과 `linearRampToValueAtTime(0, t+1800)`이 있다(`t`는 고른 때의 경로 시각, 0.5초 안). 30분을 보내면(`fast_forward`) 플레이어가 멈추고 칸이 「끄기」, 알림 칸(`#a11y-announce`)이 「잠들기 타이머로 재생을 멈췄습니다」이고 「일시정지」가 아니다. `bible-audio-pos`가 저장되어 있다.
+  - `test_타이머를_고르면_바와_시트에_남은_시간을_보인다`: 30분을 고르면 칸이 「30:00」, `aria-label` 「타이머, 30분 남음」, 바의 표시가 「30분」. `page.clock.run_for(61_000)` 뒤 칸 「28:59」, 바 「28분」.
+  - `test_재생_중에_시간이_되면_30초_동안_소리를_줄이고_멈춘다`: 재생 중에 30분을 고르면 `__gain`에 `setValueAtTime(1, t+1770)`과 `linearRampToValueAtTime(0, t+1800)`이 있다(`t`는 고른 때의 경로 시각, 0.5초 안). 30분을 보내면(`fast_forward`) 플레이어가 멈추고 칸이 「끄기」, 알림 칸(`#a11y-announce`)이 「타이머가 끝나 재생을 멈췄습니다.」이고 「일시정지」가 아니다. `bible-audio-pos`가 저장되어 있다.
   - `test_일시정지한_채_시간이_되면_타이머만_끈다`: 멈춘 채 30분을 고르고 30분을 보낸다. `pause`가 불리지 않았고 칸이 「끄기」.
   - `test_장_화면을_떠나면_타이머가_꺼진다`: 30분을 고르고 홈으로 갔다가 `gen/1`로 돌아온다. 칸이 「끄기」, `__gain`의 마지막 호출이 `setValueAtTime(1, …)`.
   - `test_줄이는_사이_멈췄다_재생하면_남은_만큼_이어_줄인다`: 재생 중에 30분을 고르고 29분 50초를 보낸 뒤 멈췄다가 재생한다. `__resumes`가 하나 늘고, `__gain`의 마지막 셋이 `cancelScheduledValues`, `setValueAtTime(10/30 근처, now)`, `linearRampToValueAtTime(0, now+10)`.
@@ -195,7 +198,7 @@ test("fadePlan: 마지막 30초 동안 1에서 0으로 줄인다", () => {
 - [ ] **단계 2:** `pytest <e2e 사본>/test_audio_timer.py -v`. 기대: 시트에 타이머 칸이 없어 실패.
 - [ ] **단계 3:** 위 인터페이스대로 만든다. 소리 경로를 만드는 일은 타이머를 고르는 누름 안에서 해야 한다(아이폰은 누름 밖에서 만든 경로를 멈춘 채 둔다).
 - [ ] **단계 4:** `test_audio_timer.py` 전체와 작업 2, 3에서 고친 e2e 파일이 통과. 유닛과 타입 검사도.
-- [ ] **단계 5:** 커밋 `feat: 잠들기 타이머`. `docs/topics/audio.md` 「지금 동작」에 타이머를 적고, 원장을 쓰고 PR 2를 `feat/continuous-audio`로 연다(제목 `feat: 잠들기 타이머`).
+- [ ] **단계 5:** 커밋 `feat: 타이머`. `docs/topics/audio.md` 「지금 동작」에 타이머를 적고, 원장을 쓰고 PR 2를 `feat/continuous-audio`로 연다(제목 `feat: 타이머`).
 
 ## PR 3. 2단계 마무리와 dev 머지
 
@@ -208,10 +211,12 @@ test("fadePlan: 마지막 30초 동안 1에서 0으로 줄인다", () => {
 - [ ] **단계 3:** 원장을 쓰고 이 PR을 `feat/continuous-audio`로 연다. 머지되면 `feat/continuous-audio`를 dev로 머지하는 PR을 연다(원장에 2단계 PR 셋을 적는다).
 - [ ] **단계 4:** dev 배포가 끝나면 아이폰 확인을 부탁한다(설계 §6 「실제 아이폰에서 볼 것」): 잠긴 화면에서 타이머가 소리를 줄이고 멈추는지, 타이머로 멈춘 뒤 잠금을 풀고 곧바로 다시 재생하면 소리가 나는지, 잠금 화면의 재생 단추로 다시 재생하면 소리가 나는지, 무음 모드에서 타이머를 고른 뒤 소리가 나는지, 전화가 왔다 끊긴 뒤 다시 재생되는지, 시트를 연 채 잠긴 화면에서 장이 넘어가는지. 하나라도 소리가 나지 않으면 설계 §8의 「바꾸는 규칙」대로 타이머를 「듣던 장을 끝까지 듣고 멈춘다」로 바꾸는 ADR 개정부터 한다.
 
-## 문구 후보
+## 정한 문구
 
-설계 §4가 정하지 않은 글이다. 계획의 가안은 첫째이고, 사용자가 고른 것으로 바꾼다.
+설계 §4가 정하지 않았던 글이다. 사용자가 정했다(2026-12-10).
 
-- 타이머로 멈췄을 때의 알림: ① 「잠들기 타이머로 재생을 멈췄습니다」 ② 「잠들기 타이머로 멈춤」 ③ 「타이머가 끝나 재생을 멈췄습니다」
-- 타이머를 고르거나 껐을 때의 알림: ① 「잠들기 타이머 30분」, 「잠들기 타이머 끔」 ② 「잠들기 타이머를 30분으로 맞췄습니다」, 「잠들기 타이머를 껐습니다」
-- 넘어간 장의 mp3를 받지 못한 안내(known-issues §118): ① 「창세기 3장: 오디오 파일을 준비 중입니다.」 ② 「창세기 3장의 오디오 파일을 준비 중입니다.」, 「창세기 3장은 인터넷에 연결하면 들을 수 있습니다.」
+- 기능과 화면의 글 모두 「잠들기 타이머」가 아니라 「타이머」다.
+- 타이머로 멈췄을 때의 알림: 「타이머가 끝나 재생을 멈췄습니다.」
+- 타이머를 고르거나 껐을 때의 알림: 「타이머를 30분으로 맞췄습니다.」, 「타이머를 껐습니다.」
+- 넘어간 장의 mp3를 받지 못한 안내(known-issues §118): 「창세기 3장 오디오 파일을 준비 중입니다.」
+- 같은 경우의 오프라인 안내는 가안이다: 「창세기 3장은 인터넷에 연결하면 들을 수 있습니다.」 사용자가 고치면 바꾼다.
