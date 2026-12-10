@@ -14,7 +14,7 @@
 | 오디오 | `topics/audio.md` | `design/continuous-audio.md`(연속 재생과 타이머의 설계, ADR-073), `design/continuous-audio-plan.md`(1단계 구현 계획), `design/continuous-audio-stage2-plan.md`(2단계 구현 계획) |
 | 설정, 디자인 시스템, CSS | `topics/design-system.md` | `DESIGN.md`(루트, 디자인의 권위), `design/responsive-composition.md`(화면 안 구성의 반응형 설계 초안, ADR-050) |
 | 본문 데이터, 마크업, 인용과 주석 | `topics/bible-text.md` | `common-bible-data` 저장소 README(서브모듈 `data/`) |
-| 교회력, 전례독서, 캘린더 | `topics/liturgical.md` | `design/daily-office.md`(성무일과 설계, ADR-056, ADR-057, ADR-058), `design/evening-prayer-at-sunset-plan.md`(해 질 때 저녁기도의 구현 계획, ADR-074), `design/liturgical-engine.md`(목차), `design/liturgical-engine/01-overview.md`(§1.4 기준 지도부터), `reference/liturgical-calendar-rules.md`(기도서 원문, 알고리즘의 권위), `tests/fixtures/liturgical/README.md`(실제 연도 기대값) |
+| 교회력, 전례독서, 캘린더 | `topics/liturgical.md` | `design/daily-office.md`(성무일과 설계, ADR-056, ADR-057, ADR-058), `archive/design/evening-prayer-at-sunset-plan.md`(해 질 때 저녁기도의 구현 계획, ADR-074, 구현 완료), `design/liturgical-engine.md`(목차), `design/liturgical-engine/01-overview.md`(§1.4 기준 지도부터), `reference/liturgical-calendar-rules.md`(기도서 원문, 알고리즘의 권위), `tests/fixtures/liturgical/README.md`(실제 연도 기대값) |
 | 앱 뼈대, 모듈, 타입, 테스트 | `topics/platform.md` | `tests/README.md` |
 | 설치, 런치 스크린, 접근성 | `topics/install-a11y.md` | |
 | 작업 방식, 훅, CI | `workflow.md` | CLAUDE.md 「브랜치 보호」 「지식 베이스 루프」, `changes/README.md`(원장 형식), `.claude/hooks/*.sh` 머리 주석 |

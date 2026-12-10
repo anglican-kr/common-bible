@@ -5,4 +5,4 @@
 // The deploy build rewrites the value to the build id "X.Y.Z.N" (server
 // build-deploy.sh, ADR-052 §1, ADR-070 §1), so a new app build of the same version
 // updates too; a data-only deploy keeps it. This repo keeps the bare version.
-self.APP_VERSION = "2.3.17";
+self.APP_VERSION = "2.3.18";
