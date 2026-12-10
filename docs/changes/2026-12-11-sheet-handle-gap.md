@@ -1,6 +1,7 @@
 ---
 date: 2026-12-11
 branch: style/sheet-handle-gap
+pr: 897
 title: "style: 시트 손잡이 둘레의 여백 줄이기"
 ---
 
