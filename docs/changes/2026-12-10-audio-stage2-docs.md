@@ -1,6 +1,7 @@
 ---
 date: 2026-12-10
 branch: feat/audio-stage2-docs
+pr: 890
 title: "docs: 연속 재생 2단계의 문서 마무리"
 ---
 
