@@ -184,16 +184,28 @@ function _buildBody(body) {
   return { title, progress, elapsed, duration, play, playIcon, speed, speedValue, controls, timer, timerValue, picker, choices };
 }
 
-/** Show the timer's choices in the bottom row's place, the one now in effect pressed, and focus it. */
-function _openPicker() {
+/** Press the choice now in effect. */
+function _pressChosen() {
   if (!_ui) return;
   for (const choice of _ui.choices) {
     choice.setAttribute("aria-pressed", String(Number(choice.dataset.minutes) === _chosenMin));
   }
+}
+
+/** Show the timer's choices in the bottom row's place, the one now in effect pressed, and focus it. */
+function _openPicker() {
+  if (!_ui) return;
+  _pressChosen();
   _ui.controls.hidden = true;
   _ui.picker.hidden = false;
   _ui.timer.setAttribute("aria-expanded", "true");
-  /** @type {HTMLElement | undefined} */ (_ui.choices.find((c) => c.getAttribute("aria-pressed") === "true"))?.focus();
+  // The picker is taller than the row it replaces: on a short screen with large text its last choices would sit below
+  // the sheet's scrolled view. Bring all of it into view, and where it is taller than the view (a phone on its side),
+  // at least all the choices; then focus without a second scroll.
+  _ui.picker.scrollIntoView({ block: "nearest" });
+  _ui.choices[0].parentElement?.scrollIntoView({ block: "nearest" });
+  /** @type {HTMLElement | undefined} */ (_ui.choices.find((c) => c.getAttribute("aria-pressed") === "true"))
+    ?.focus({ preventScroll: true });
 }
 
 /** Fold the choices back into the bottom row. @param {boolean} [focusCell]  move focus to the timer cell */
@@ -213,7 +225,11 @@ function _closePicker(focusCell = true) {
 function _paintTimer() {
   if (!_ui) return;
   const endsAt = sleepTimerEndsAt();
-  if (endsAt === null) _chosenMin = 0;
+  if (endsAt === null && _chosenMin !== 0) {
+    _chosenMin = 0;
+    // The time ran out (or the timer went off) with the choices open: 끄기 is the one in effect now.
+    if (!_ui.picker.hidden) _pressChosen();
+  }
   const sec = endsAt === null ? null : remainingSec(endsAt, Date.now());
   _ui.timerValue.textContent = sec === null ? timerChoiceLabel(0) : timerClock(sec);
   _ui.timer.classList.toggle("is-on", sec !== null);

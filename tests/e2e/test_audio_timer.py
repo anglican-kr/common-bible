@@ -25,12 +25,14 @@ test makes it playing by overriding `paused` and sending `play`, as stage 1's te
   - paused and played again during the fade: the path is resumed and the fade goes on from what is left
   - with no AudioContext the player still stops when the time comes
   - Escape folds the open picker back to the cell; a second Escape closes the sheet
+  - the open picker follows the timer's end (끄기 pressed) and comes fully into view on a short screen with large text
 """
 
+import pytest
 from playwright.sync_api import expect
 
-from .conftest import RECORD_ANNOUNCEMENTS
-from .test_audio import _STUB_AUDIO, _open_chapter, open_player_sheet
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, RECORD_ANNOUNCEMENTS
+from .test_audio import BASE, _KEEP_AUDIO_BAR, _STUB_AUDIO, _open_chapter, open_player_sheet
 from .test_audio_continuous import _FAKE_MEDIA_SESSION, _wait_path
 
 # A fake sound path: the gain calls and resume() are recorded, and its time follows the page's (fake) clock.
@@ -408,6 +410,49 @@ def test_일시정지한_채_시간이_지난_뒤_화면이_보이면_타이머�
     assert _gain(page)[-1][0:2] == ["setValueAtTime", 1], _gain(page)[-3:]
     page.clock.run_for(100)
     assert page.evaluate("() => window.__said") == [], "nothing is announced"
+    ctx.close()
+
+
+def test_고르기를_연_채_시간이_되면_끄기가_눌린_것으로_바뀐다(browser):
+    ctx, page = _open(browser, playing=False)
+    _choose(page, 30)
+    page.locator(CELL).click()
+    expect(page.locator(".audio-timer-choice[aria-pressed='true']")).to_have_attribute("data-minutes", "30")
+    page.clock.fast_forward(30 * MIN)
+    page.clock.run_for(100)
+    expect(page.locator(".audio-timer-choice[aria-pressed='true']")).to_have_count(1)
+    expect(page.locator(".audio-timer-choice[aria-pressed='true']")).to_have_attribute("data-minutes", "0")
+    ctx.close()
+
+
+@pytest.mark.parametrize("width,height", [(320, 568), (568, 320)])
+def test_좁고_낮은_화면의_큰_글자에서_고르기를_열면_모두_보인다(browser, width, height):
+    """320x568 화면과 그것을 눕힌 화면, 글자 크기 24px에서 고르기는 줄이던 칸보다 길어 시트 아래로 넘친다. 열 때 시트 안에서 고르기
+    전체가 보이게 옮기고, 눕힌 화면처럼 시트가 고르기보다 낮으면 적어도 고를 단추는 모두 보이게 한다."""
+    ctx = browser.new_context(service_workers="block", viewport={"width": width, "height": height}, is_mobile=True,
+                              has_touch=True, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "try { localStorage.setItem('bible-font-size', '24'); } catch(_) {}")
+    ctx.add_init_script(_KEEP_AUDIO_BAR + _STUB_AUDIO_CONTEXT)
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.fulfill(status=200, body=b"", content_type="audio/mpeg"))
+    page.goto(f"{BASE}/gen/1")
+    page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn", timeout=20_000)
+    open_player_sheet(page)
+    page.wait_for_timeout(500)   # the sheet's slide
+    page.locator(CELL).click()
+    box = page.evaluate("""() => {
+      const r = (e) => e.getBoundingClientRect();
+      const body = r(document.getElementById('audio-sheet-body'));
+      const picker = r(document.querySelector('.audio-timer-picker'));
+      const choices = r(document.querySelector('.audio-timer-choices'));
+      return { top: picker.top, bottom: picker.bottom, choicesTop: choices.top, choicesBottom: choices.bottom,
+               bodyTop: body.top, bodyBottom: Math.min(body.bottom, innerHeight) };
+    }""")
+    assert box["choicesTop"] >= box["bodyTop"] - 1 and box["choicesBottom"] <= box["bodyBottom"] + 1, box
+    if box["bottom"] - box["top"] <= box["bodyBottom"] - box["bodyTop"]:
+        assert box["top"] >= box["bodyTop"] - 1 and box["bottom"] <= box["bodyBottom"] + 1, box
+    else:
+        assert (width, height) == (568, 320), f"only the phone on its side is lower than the picker: {box}"
     ctx.close()
 
 
