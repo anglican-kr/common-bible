@@ -1,6 +1,7 @@
 ---
 date: 2026-12-10
 branch: docs/continuous-audio-stage2-plan
+pr: 887
 title: "docs: 오디오 연속 재생 2단계 구현 계획"
 ---
 
