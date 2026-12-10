@@ -33,6 +33,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   /** @typedef {import("../types.js").StartPage} StartPage */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
   /** @typedef {import("../types.js").OfficeCanticles} OfficeCanticles */
+  /** @typedef {import("../types.js").SunsetPlace} SunsetPlace */
   // ── Storage keys (private to this module) ──
   const STORAGE_KEY = "bible-last-read";
   const FONT_SIZE_KEY = "bible-font-size";
@@ -62,6 +63,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const LECTIONARY_ALT_SHOW_KEY = "bible-lectionary-alt-show"; // "1"/"0" or "true"/"false" via sync; default OFF when unset
   const OFFICE_BODY_KEY = "bible-office-body"; // "readings" | "rite"; unset = "readings" (ADR-059 §1)
   const OFFICE_CANTICLES_KEY = "bible-office-canticles"; // "printed" | "weekly"; unset = "printed" (ADR-059 §1, 요일별 송가)
+  // 설정 「해 질 때 저녁기도」의 위치 {"lat","lon","zone"}. 없으면 꺼짐이다. 로컬 전용, 동기화하지 않는다(ADR-074 §4)
+  const SUNSET_PLACE_KEY = "bible-sunset-place";
   // 설정 「화면 꺼짐 방지」(ADR-065). 값은 마지막 사용 뒤 화면을 켜 둘 분이고, 끔(0)이면 키를 지운다. 기기마다 따로라
   // 동기화하지 않는다(§3).
   const KEEP_AWAKE_KEY = "bible-keep-awake-minutes";
@@ -798,6 +801,42 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
+   * 설정 「해 질 때 저녁기도」가 저장한 위치(ADR-074 §4). 없거나, 위도와 경도가 범위 안의 수가 아니거나, 시간대 이름이 없으면 꺼진 것(null)으로
+   * 읽는다. 손으로 고친 값이나 옛 형식에서도 화면이 멈추지 않게 한다.
+   * @returns {SunsetPlace | null}
+   */
+  function loadSunsetPlace() {
+    try {
+      const v = JSON.parse(localStorage.getItem(SUNSET_PLACE_KEY) ?? "null");
+      if (!v || typeof v !== "object") return null;
+      const { lat, lon, zone } = v;
+      if (typeof lat !== "number" || !Number.isFinite(lat) || lat < -90 || lat > 90) return null;
+      if (typeof lon !== "number" || !Number.isFinite(lon) || lon < -180 || lon > 180) return null;
+      if (typeof zone !== "string" || !zone) return null;
+      return { lat, lon, zone };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * 위치를 이 기기에만 저장한다. 위도와 경도는 소수 첫째 자리(위도 약 11km, 경도 약 9km)로 줄인다. null이면 지운다(끔). Drive 동기화로
+   * 보내지 않는다(ADR-074 §4).
+   * @param {SunsetPlace | null} place
+   */
+  function saveSunsetPlace(place) {
+    try {
+      if (!place) {
+        localStorage.removeItem(SUNSET_PLACE_KEY);
+        return;
+      }
+      /** @param {number} v */
+      const round = (v) => Math.round(v * 10) / 10;
+      localStorage.setItem(SUNSET_PLACE_KEY, JSON.stringify({ lat: round(place.lat), lon: round(place.lon), zone: place.zone }));
+    } catch { /* quota / private mode */ }
+  }
+
+  /**
    * 소속교회의 교회 식별자. 고르지 않았으면 빈 문자열이다(ADR-041 §6).
    * @returns {string}
    */
@@ -863,6 +902,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody,
     loadOfficeCanticles, saveOfficeCanticles,
+    loadSunsetPlace, saveSunsetPlace,
     loadBaptismalSaint, saveBaptismalSaint,
     loadParish, saveParish,
     loadCalendarLastView, saveCalendarLastView,
