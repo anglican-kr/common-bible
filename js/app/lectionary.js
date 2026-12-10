@@ -1133,7 +1133,7 @@ function hrefFor(date, state, defaults) {
 }
 
 /**
- * 쿼리에 고르는 값 하나(`obs`, `track` 등)를 적은 문자열. `hrefFor`와 같은 키 순서(obs → track → set → collect)를 지켜 같은 상태가 같은 주소가
+ * 쿼리에 고르는 값 하나(`obs`, `track` 등)를 적은 문자열. `hrefFor`와 같은 키 순서(`obs`, `track`, `set`, `collect`)를 지켜 같은 상태가 같은 주소가
  * 되게 하고, 이 화면이 쓰지 않는 쿼리(캠페인 표지 등)는 차례 그대로 뒤에 남긴다.
  * @param {string} search `location.search` @param {"obs" | "track"} key @param {string} value @returns {string}
  */
@@ -1156,7 +1156,7 @@ function withObs(search, obs) {
 
 /**
  * 그날의 저녁 전례(교회력 계산이 후보에 「저녁」으로 싣는 전례일, 설계서 R-6.1-evening)의 식별자. 지금은 12월 24일의 성탄 밤과 성 토요일의
- * 부활밤이다. 날짜를 따로 적지 않고 교회력 계산을 따른다(ADR-074 §5). 없으면 null.
+ * 부활밤이다. 날짜를 따로 적지 않고 교회력 계산을 따른다(ADR-074 §5). 없으면 `null`.
  * @param {Candidate[]} candidates @returns {string | null}
  */
 function eveningLiturgyId(candidates) {

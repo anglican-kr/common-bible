@@ -63,7 +63,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const LECTIONARY_ALT_SHOW_KEY = "bible-lectionary-alt-show"; // "1"/"0" or "true"/"false" via sync; default OFF when unset
   const OFFICE_BODY_KEY = "bible-office-body"; // "readings" | "rite"; unset = "readings" (ADR-059 §1)
   const OFFICE_CANTICLES_KEY = "bible-office-canticles"; // "printed" | "weekly"; unset = "printed" (ADR-059 §1, 요일별 송가)
-  // 설정 「해 질 때 저녁기도」의 위치 {"lat","lon","zone"}. 없으면 꺼짐이다. 로컬 전용, 동기화하지 않는다(ADR-074 §4)
+  // 설정 「해 질 때 저녁기도」의 위치 `{lat, lon, zone}`. 없으면 꺼짐이다. 로컬 전용, 동기화하지 않는다(ADR-074 §4)
   const SUNSET_PLACE_KEY = "bible-sunset-place";
   // 설정 「화면 꺼짐 방지」(ADR-065). 값은 마지막 사용 뒤 화면을 켜 둘 분이고, 끔(0)이면 키를 지운다. 기기마다 따로라
   // 동기화하지 않는다(§3).
@@ -820,7 +820,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
-   * 위치를 이 기기에만 저장한다. 위도와 경도는 소수 첫째 자리(위도 약 11km, 경도 약 9km)로 줄인다. null이면 지운다(끔). Drive 동기화로
+   * 위치를 이 기기에만 저장한다. 위도와 경도는 소수 첫째 자리(위도 약 11km, 경도 약 9km)로 줄인다. `null`이면 지운다(끔). Drive 동기화로
    * 보내지 않는다(ADR-074 §4).
    * @param {SunsetPlace | null} place
    */

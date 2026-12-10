@@ -17,7 +17,7 @@ const SUNSET_LATEST = 21 * 60;
 
 /**
  * 그날 일몰의 기기 시각(자정부터의 분, 반올림). 일몰은 해의 윗가장자리가 지평선 아래로 내려가는 때다(대기의 굴절을 넣은 천정각
- * 90.833°). NOAA의 간단한 천문 계산식이다(ADR-074 §2). 해가 지지 않거나 뜨지 않는 날은 null이다.
+ * 90.833°). NOAA의 간단한 천문 계산식이다(ADR-074 §2). 해가 지지 않거나 뜨지 않는 날은 `null`이다.
  * @param {string} dateKey  "YYYY-MM-DD"
  * @param {number} lat  위도(북쪽이 +) @param {number} lon  경도(동쪽이 +)
  * @param {number} offset  그날 기기 시각이 UTC보다 앞선 분(서울 540, 일광 절약 시간의 런던 60)
