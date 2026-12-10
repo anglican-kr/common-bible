@@ -12,7 +12,7 @@
 
 ## 전체 제약
 
-- 앱 작업은 브랜치 `claude/nifty-archimedes-tkegll`(PR #892)에서 한다. 서버 작업(작업 7)은 서버 저장소의 같은 이름 브랜치에서 하고 그 저장소에 따로 PR을 연다. 머지는 늘 사용자에게 묻는다(CLAUDE.md).
+- 앱 작업은 브랜치 `claude/nifty-archimedes-tkegll`(PR #892)에서 한다. 서버 작업(Task 7)은 서버 저장소의 같은 이름 브랜치에서 하고 그 저장소에 따로 PR을 연다. 머지는 늘 사용자에게 묻는다(CLAUDE.md).
 - **위치의 세 원칙(ADR-074 §4).** 위치를 받고 저장하고 계산하는 일은 기기 안에서만 한다. 위치, 계산한 일몰, 저녁기도를 여는 시각을 운영자 서버, Google Analytics(`gtag`, 방문 기록의 제목과 주소), Drive 동기화(`syncStoreV2`, `driveSync`)로 보내지 않는다. 위치는 설정 스위치를 켰을 때만 받는다.
 - 새 기기 저장소 키는 `bible-sunset-place` 하나다. 값은 JSON `{"lat":37.6,"lon":127,"zone":"Asia/Seoul"}`이고 위도와 경도는 소수 첫째 자리로 줄인다. 키가 없으면 설정이 꺼진 것이다.
 - 위치가 없을 때와 계산한 일몰을 쓸 수 없을 때의 저녁기도 시각은 17시(1020분)다.
@@ -28,15 +28,15 @@
 
 시험이 직접 다루지 않으면 사용자가 겪기 쉬운 경우다. 각 줄의 시험은 맡은 작업에 더했다.
 
-1. 위치를 받는 동안 스위치를 다시 끄면, 늦게 온 위치를 저장하지 않아야 한다(작업 5의 `test_위치를_받는_동안_끄면_저장하지_않는다`).
-2. 일광 절약 시간을 쓰는 곳에서는 날짜마다 시차가 다르다. 일몰은 그날의 시차로 계산해야 한다(작업 1의 `sunsetMinutes: 런던 여름은 시차 60분으로 21시 21분`과 `eveningStartOf: 시차는 그날의 것`).
-3. 저장한 값이 깨졌거나(사람이 고친 값, 옛 형식) 위도와 경도가 범위 밖이면 설정이 꺼진 것으로 읽어야 한다. 화면이 멈추면 안 된다(작업 2의 `loadSunsetPlace: 깨진 값은 null`).
-4. 해 진 뒤 교회력 자료를 받지 못하면(오프라인, 캐시 없음) 저녁 전례를 찾지 못해도 지금의 실패 화면이 그대로 나와야 한다(작업 4의 `test_교회력을_받지_못하면_실패_화면`).
-5. 저녁 전례를 연 화면에서 다른 탭을 눌렀다 돌아오거나 새로 고침하면 같은 저녁 전례여야 한다. 주소에 `obs`가 남아야 한다(작업 4의 `test_저녁_전례_주소를_다시_열면_같은_화면`).
+1. 위치를 받는 동안 스위치를 다시 끄면, 늦게 온 위치를 저장하지 않아야 한다(Task 5의 `test_위치를_받는_동안_끄면_저장하지_않는다`).
+2. 일광 절약 시간을 쓰는 곳에서는 날짜마다 시차가 다르다. 일몰은 그날의 시차로 계산해야 한다(Task 1의 `sunsetMinutes: 런던 여름은 시차 60분으로 21시 21분`과 `eveningStartOf: 시차는 그날의 것`).
+3. 저장한 값이 깨졌거나(사람이 고친 값, 옛 형식) 위도와 경도가 범위 밖이면 설정이 꺼진 것으로 읽어야 한다. 화면이 멈추면 안 된다(Task 2의 `loadSunsetPlace: 깨진 값은 null`).
+4. 해 진 뒤 교회력 자료를 받지 못하면(오프라인, 캐시 없음) 저녁 전례를 찾지 못해도 지금의 실패 화면이 그대로 나와야 한다(Task 4의 `test_교회력을_받지_못하면_실패_화면`).
+5. 저녁 전례를 연 화면에서 다른 탭을 눌렀다 돌아오거나 새로 고침하면 같은 저녁 전례여야 한다. 주소에 `obs`가 남아야 한다(Task 4의 `test_저녁_전례_주소를_다시_열면_같은_화면`).
 
 ---
 
-### 작업 1: 일몰과 저녁기도를 여는 시각 (순수 함수)
+### Task 1: 일몰과 저녁기도를 여는 시각 (순수 함수)
 
 **파일:**
 - 만들기: `js/app/sunset.js`
@@ -97,7 +97,7 @@ x = cos(90.833°)/(cos 위도·cos decl) − tan 위도·tan decl      |x| > 1�
 - [ ] **단계 4: 시험이 통과하는지 본다.** `node --test tests/unit/sunset.test.js tests/unit/sw.test.js tests/unit/docs-wiki.test.js`와 `npm run typecheck`.
 - [ ] **단계 5: 커밋한다.** `feat: 해 지는 시각과 저녁기도를 여는 시각 계산`
 
-### 작업 2: 위치의 저장
+### Task 2: 위치의 저장
 
 **파일:**
 - 고치기: `js/app/storage.js`(키 상수, 저장 함수 짝, 내보내는 목록), `js/types.d.ts`(`window.appStorage`의 타입에 두 함수)
@@ -119,7 +119,7 @@ x = cos(90.833°)/(cos 위도·cos decl) − tan 위도·tan decl      |x| > 1�
 - [ ] **단계 4: 시험이 통과하는지 본다.** `node --test tests/unit/storage.test.js`와 `npm run typecheck`.
 - [ ] **단계 5: 커밋한다.** `feat: 해 질 때 저녁기도의 위치를 이 기기에만 저장`
 
-### 작업 3: 새 시각표
+### Task 3: 새 시각표
 
 **파일:**
 - 고치기: `js/app/lectionary.js`의 `officeTabAt`(217줄 근처), `renderLectionaryView`의 시각 읽기(3266-3273줄 근처)
@@ -127,7 +127,7 @@ x = cos(90.833°)/(cos 위도·cos decl) − tan 위도·tan decl      |x| > 1�
 - 만들기: `tests/e2e/test_evening_prayer.py`
 
 **인터페이스:**
-- 쓰는 것: 작업 1의 `eveningStartOf`, 작업 2의 `loadSunsetPlace`
+- 쓰는 것: Task 1의 `eveningStartOf`, Task 2의 `loadSunsetPlace`
 - 내는 것: `officeTabAt(minutes: number, rite?: boolean, eveningStart?: number): "morning" | "midday" | "evening" | "compline" | null` `minutes`는 자정부터의 분, `eveningStart`의 기본값은 1020. 표는 ADR-074 §1이다. 300분 미만은 `rite`면 `"compline"`, 아니면 `"morning"`이다.
 
 - [ ] **단계 1: 실패하는 유닛 시험을 쓴다.** 기존 시험 셋의 시각을 분으로 바꾸고(`h * 60`) 아래를 더한다.
@@ -154,14 +154,14 @@ test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
 - [ ] **단계 5: 관련 e2e를 돌린다.** `pytest tests/e2e/test_evening_prayer.py tests/e2e/test_office_compline.py tests/e2e/test_office_midday.py tests/e2e/test_navigation.py -k "hour or evening"` 모두 통과.
 - [ ] **단계 6: 커밋한다.** `feat: 자정부터 5시 전까지 밤기도, 해 질 때부터 저녁기도`
 
-### 작업 4: 저녁 전례를 먼저 연다
+### Task 4: 저녁 전례를 먼저 연다
 
 **파일:**
 - 고치기: `js/app/lectionary.js`(`LECTIONARY_MODEL` 구간에 두 함수, `renderLectionaryView`)
 - 고치기: `tests/unit/lectionary.test.js`, `tests/e2e/test_evening_prayer.py`
 
 **인터페이스:**
-- 쓰는 것: 작업 3의 `minutes`와 저녁기도를 여는 시각, 엔진의 `preloadCalendar`와 `resolveDate`
+- 쓰는 것: Task 3의 `minutes`와 저녁기도를 여는 시각, 엔진의 `preloadCalendar`와 `resolveDate`
 - 내는 것(`LECTIONARY_MODEL` 구간):
   - `eveningLiturgyId(candidates: Candidate[]): string | null` `evening: true`인 첫 후보의 `observance.id`. 지금의 값은 `"d1225-성탄-밤"`(12월 24일)과 `"t-부활밤"`(성 토요일)이다.
   - `withObs(search: string, obs: string): string` `withTrack`과 같은 키 순서(obs, track, set, collect)로 `obs`를 적은 쿼리.
@@ -184,7 +184,7 @@ test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
 - [ ] **단계 5: 관련 e2e를 돌린다.** `pytest tests/e2e/test_evening_prayer.py tests/e2e/test_lectionary_view.py`
 - [ ] **단계 6: 커밋한다.** `feat: 해 질 때부터 성탄 밤과 부활밤을 먼저 연다`
 
-### 작업 5: 설정 줄 「해 질 때 저녁기도」
+### Task 5: 설정 줄 「해 질 때 저녁기도」
 
 **파일:**
 - 고치기: `js/app/settings-ui.js`(새 함수, 전례독서 섹션의 「요일별 송가」와 `appendParishRows` 사이)
@@ -192,7 +192,7 @@ test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
 - 확인: `docs/decisions/041-settings-structure-and-lectionary-preferences.md` §1의 전례독서 섹션 줄 목록(ADR을 쓸 때 이미 더했다)과 만든 줄이 같은지
 
 **인터페이스:**
-- 쓰는 것: 작업 1의 `eveningStartOf`, `eveningCaption`, 작업 2의 저장 함수
+- 쓰는 것: Task 1의 `eveningStartOf`, `eveningCaption`, Task 2의 저장 함수
 - 내는 것: `makeSunsetRows(): HTMLElement[]` 스위치 줄과 ⓘ 안내 줄. `makeAutoUpdateRows`처럼 이름 옆에 ⓘ 단추를 두고, 이름 아래에 줄 아래 글(`settings-toggle-caption`, 스위치의 `aria-describedby`)을 둔다. 스위치는 `data-setting="sunset"`이다.
 
 - [ ] **단계 1: e2e를 쓴다.** `seoul_context`에 `context.grant_permissions(["geolocation"])`과 `context.set_geolocation({"latitude": 37.5665, "longitude": 126.978})`, 시계는 2026-12-10 12:00. 설정을 열어:
@@ -214,7 +214,7 @@ test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
 - [ ] **단계 4: 시험이 통과하는지 본다.** `pytest tests/e2e/test_evening_prayer.py tests/e2e/test_settings.py`, `node --test tests/unit/screen-text.test.js`, `npm run typecheck`.
 - [ ] **단계 5: 커밋한다.** `feat: 설정 해 질 때 저녁기도`
 
-### 작업 6: 개인정보처리방침
+### Task 6: 개인정보처리방침
 
 **파일:**
 - 고치기: `privacy.html` 「1-2. 기기 내 저장」, 「1-3. Google Drive 동기화」, 최종 수정일
@@ -224,7 +224,7 @@ test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
 - [ ] **단계 3: 검사한다.** `node --test tests/unit/*.test.js`(개인정보처리방침을 보는 문서 검사가 있으면 함께 돈다).
 - [ ] **단계 4: 커밋한다.** `docs: 개인정보처리방침에 해 질 때 저녁기도의 위치`
 
-### 작업 7: 서버의 위치 기능 허용 (서버 저장소)
+### Task 7: 서버의 위치 기능 허용 (서버 저장소)
 
 **파일:**
 - 고치기(서버 저장소): `nginx/security-headers.example.conf`의 `Permissions-Policy`에서 `geolocation=()`를 `geolocation=(self)`로
@@ -235,7 +235,7 @@ test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
 - [ ] **단계 3: 앱 저장소의 보안 헤더 목록을 고친다.** 커밋: `docs: 보안 헤더 목록에 위치 기능 허용`
 - [ ] **단계 4: 사용자에게 운영 서버에 반영해 달라고 한다.** 서버 설정을 반영한 뒤 `curl -sI https://dev.anglican.kr/ | grep -i permissions-policy`로 `geolocation=(self)`를 확인한다.
 
-### 작업 8: 문서와 원장
+### Task 8: 문서와 원장
 
 **파일:**
 - 고치기: `docs/topics/liturgical.md` 「지금 동작」(시각표, 계산식과 저장, 저녁 전례), 「결정」에 ADR-074
