@@ -1,6 +1,7 @@
 ---
 date: 2026-12-11
 branch: claude/keen-mendel-q0c1zc
+pr: 906
 title: "feat: 업데이트 알림을 릴리스 노트 모달로"
 ---
 
