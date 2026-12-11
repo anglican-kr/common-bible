@@ -1394,6 +1394,13 @@ export interface AppBars {
   /** iOS가 보이는 영역을 내린 동안 상단 바를 내린 길이(`--vv-shift`, px). 어긋나지 않았으면 0이다(known-issues §88). `barBottom()`에 들어 있다. */
   barShift: () => number;
   /**
+   * 화면 아래 막대를 옮긴 길이(`--vv-bottom-shift`, px). 상단 바와 함께 내리고, 고정 위치의 기준 영역이 창보다 긴 동안은 그만큼 올린다
+   * (known-issues §88, §93). 음수는 위로다. 둘 다 아니면 0이다.
+   */
+  bottomBarShift: () => number;
+  /** 고정 위치의 기준 영역(`position: fixed; top: 0; bottom: 0`인 숨은 상자)을 잰 상자. 처음 부를 때 그 상자를 만든다. dev의 화면 진단이 쓴다. */
+  fixedBox: () => DOMRect;
+  /**
    * 그 요소의 위쪽이 상단 바 바로 아래에 오게 스크롤한다. 다음 프레임에 한 번 더 맞추고, 그사이 독자가 스크롤을 시작하면 맞추지 않는다.
    * 캘린더 목록의 주소 줄과 이어 읽기의 절이 쓴다.
    */

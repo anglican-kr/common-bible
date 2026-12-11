@@ -333,7 +333,7 @@ body {
 /* 캘린더 화면은 스크롤해도 상단 바 아래에 그림자를 두지 않는다. 목록에서는 고정된 주간 라벨이 경계다(사용자 결정 2026-11-27). */
 body:has(#app .calendar) #sticky-group.scrolled { box-shadow: none; }
 
-/* iOS가 보이는 영역만 스크롤하고 고정 위치의 기준 영역을 그대로 두는 동안(known-issues §88), tabbar.js가 html에 .vv-shifted와 그 차이
+/* iOS가 보이는 영역만 스크롤하고 고정 위치의 기준 영역을 그대로 두는 동안(known-issues §88), bars.js가 html에 .vv-shifted와 그 차이
    --vv-shift를 붙인다. 상단 바와 고정되는 주간 라벨은 고정 자리(top)를 그만큼 내려 보이는 화면에 둔다. 화면 아래의 막대는 옮기기(translate)를
    --vv-bottom-shift만큼 내린다. 두 값은 대개 같고, 기준 영역이 보이는 화면보다 긴 동안(known-issues §93)에는 아래 값이 그 차이만큼 작다(음수면
    올린다). translate 속성은 transform 속성과 따로 더해져, 막대가 나타나는 움직임(transform)을 덮어쓰지 않는다. 이어 읽기 알약과 오디오 바는

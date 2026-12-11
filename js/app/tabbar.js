@@ -13,7 +13,7 @@ const $home = document.querySelector('#tab-bar [data-tab="home"]');
 /** @type {Window & typeof globalThis & Record<string, any>} */
 const W = /** @type {any} */ (window);
 const { isModifiedClick } = window.appHelpers;
-const { bottomBarsTop } = window.appBars;
+const { bottomBarsTop, barShift, bottomBarShift, fixedBox } = window.appBars;
 
 let collapsed = false; // ADR-030 P3: 스크롤 축소(탭 바 홈 원형) 상태
 
@@ -448,128 +448,6 @@ if ($notices) {
   watch(); // a snackbar drive-sync.js showed before this module ran
 }
 
-// ── 상단 바와 하단 막대를 보이는 화면에 붙잡기(known-issues §88) ──
-// iOS 26의 Safari와 홈 화면 앱은 이따금 보이는 영역(visual viewport)만 스크롤하고, 고정 위치와 고정되는 상단 바가 기준으로 삼는
-// 영역(layout viewport)은 그대로 둔다. 그러면 상단 바와 탭 바가 본문과 함께 올라가고 화면 아래가 빈다(사용자 보고 2026-11-30,
-// 성서 목록을 끝까지 내린 아이폰 화면에서 142pt). 키보드를 띄웠다 내린 뒤에 생긴다는 보고가 많다(WebKit 297779, Apple 포럼 800125).
-// 그 차이(visualViewport.offsetTop)만큼 상단 바의 고정 자리(top)를 내리고 하단 막대를 옮겨(translate) 화면에 붙잡는다. 어긋나지
-// 않은 동안은 아무것도 하지 않는다.
-// 아이폰 홈 화면 앱은 기준 영역이 보이는 화면보다 상태 표시줄 높이만큼 긴 상태로 열리기도 한다(known-issues §93, 2026-12-03에 받은
-// 화면 진단: innerHeight 812, 고정 위치의 기준 영역과 100vh 874). 그동안 화면 아래의 막대는 그 차이(62pt)만큼 화면 밖에 놓이고,
-// 보이는 영역은 그 차이 안에서 오르내린다. 그래서 하단 막대는 내려간 길이에서 그 차이를 뺀 만큼 옮긴다(`bottomShift`).
-// ── BEGIN VIEWPORT ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
-const NO_KEYBOARD_INPUTS = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image", "hidden"]);
-/**
- * Whether focus on `el` brings up the keyboard (or the select picker), during which iOS rightly scrolls the visual viewport
- * inside the layout viewport to keep the field in view.
- * @param {{ tagName: string, type?: string, isContentEditable?: boolean } | null | undefined} el
- */
-function isTextEntry(el) {
-  if (!el) return false;
-  if (el.isContentEditable) return true;
-  if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
-  if (el.tagName === "INPUT") return !NO_KEYBOARD_INPUTS.has(String(el.type || "text").toLowerCase());
-  return false;
-}
-/**
- * How far (px) the visible page sits below the layout viewport that fixed and sticky boxes are laid out against, when that is
- * the bug and not pinch zoom or the keyboard: the bars are moved down by this much.
- * @param {{ offsetTop: number, scale: number } | null | undefined} vv  window.visualViewport
- * @param {boolean} editing  a field that brings up the keyboard has focus (or just lost it)
- * @returns {number}
- */
-function viewportShift(vv, editing) {
-  if (!vv || editing) return 0;
-  // Pinch zoom pans the visual viewport over a still layout viewport by design.
-  if (Math.abs(vv.scale - 1) > 0.01) return 0;
-  return vv.offsetTop >= 1 ? vv.offsetTop : 0;
-}
-/**
- * How much taller (px) the rectangle that fixed boxes are laid out against is than the window, when that is the iOS home
- * screen app state below and the bars at the bottom sit this far under the visible page. 0 everywhere else: the state was
- * measured only there, and a browser's own bars or a keyboard may open the same gap for other reasons.
- * @param {{ scale: number } | null | undefined} vv  window.visualViewport
- * @param {number} fixedHeight  height of a `position: fixed; top: 0; bottom: 0` box
- * @param {number} innerHeight  window.innerHeight
- * @param {boolean} standalone  the iOS home screen app (`navigator.standalone`)
- * @param {boolean} editing  a field that brings up the keyboard has focus (or just lost it)
- * @returns {number}
- */
-function layoutSurplus(vv, fixedHeight, innerHeight, standalone, editing) {
-  if (!standalone || editing) return 0;
-  // iOS reports the zoomed (smaller) height as innerHeight during pinch zoom.
-  if (vv && Math.abs(vv.scale - 1) > 0.01) return 0;
-  if (!(fixedHeight > 0) || !(innerHeight > 0)) return 0;
-  const surplus = fixedHeight - innerHeight;
-  // The surplus is the status bar, which is under 100px (pre-fetch.js `launchShift`); anything else is not this state.
-  return surplus >= 1 && surplus < 100 ? surplus : 0;
-}
-/**
- * How far (px) the bars at the bottom move to sit at the bottom of the visible page: down with the top bar (`shift`), and up
- * by the surplus. Negative moves them up.
- * @param {number} shift  viewportShift()
- * @param {number} surplus  layoutSurplus()
- * @returns {number}
- */
-function bottomShift(shift, surplus) {
-  return shift - surplus;
-}
-// ── END VIEWPORT ──
-
-// The keyboard takes a moment to slide away after the field loses focus, and iOS scrolls the visual viewport back meanwhile.
-// That offset is real, so wait for it to settle before reading any leftover offset as the bug.
-const KEYBOARD_SETTLE_MS = 600;
-let _keyboardSettleUntil = 0;
-let _viewportFrame = 0;
-let _viewportShift = 0;
-let _bottomShift = 0;
-// Laid out against the same rectangle as the position: fixed bars (top: 0; bottom: 0), so its box is that rectangle.
-const _fixedProbe = document.createElement("div");
-_fixedProbe.setAttribute("aria-hidden", "true");
-_fixedProbe.style.cssText = "position:fixed;top:0;bottom:0;left:0;width:0;visibility:hidden;pointer-events:none";
-document.body.appendChild(_fixedProbe);
-function applyViewportShift() {
-  _viewportFrame = 0;
-  const editing = isTextEntry(/** @type {HTMLElement | null} */ (document.activeElement))
-    || performance.now() < _keyboardSettleUntil;
-  const vv = window.visualViewport;
-  const shift = viewportShift(vv, editing);
-  const standalone = /** @type {Navigator & { standalone?: boolean }} */ (navigator).standalone === true;
-  const surplus = layoutSurplus(vv, _fixedProbe.getBoundingClientRect().height, window.innerHeight, standalone, editing);
-  const bottom = bottomShift(shift, surplus);
-  if (shift === _viewportShift && bottom === _bottomShift) return;
-  _viewportShift = shift;
-  _bottomShift = bottom;
-  const root = document.documentElement;
-  const on = shift !== 0 || bottom !== 0;
-  // Both are set while either is: the rules under html.vv-shifted read both, and bars.js `barShift` reads --vv-shift.
-  if (on) {
-    root.style.setProperty("--vv-shift", `${shift}px`);
-    root.style.setProperty("--vv-bottom-shift", `${bottom}px`);
-  } else {
-    root.style.removeProperty("--vv-shift");
-    root.style.removeProperty("--vv-bottom-shift");
-  }
-  root.classList.toggle("vv-shifted", on);
-}
-// A rAF requested from a scroll event runs in the same frame (scroll steps come before animation frame callbacks).
-function scheduleViewportShift() {
-  if (!_viewportFrame) _viewportFrame = requestAnimationFrame(applyViewportShift);
-}
-if (window.visualViewport) {
-  window.visualViewport.addEventListener("scroll", scheduleViewportShift, { passive: true });
-  window.visualViewport.addEventListener("resize", scheduleViewportShift, { passive: true });
-  window.addEventListener("scroll", scheduleViewportShift, { passive: true });
-  window.addEventListener("resize", scheduleViewportShift, { passive: true });
-  document.addEventListener("focusin", scheduleViewportShift);
-  document.addEventListener("focusout", (e) => {
-    if (!isTextEntry(/** @type {HTMLElement | null} */ (e.target))) return;
-    _keyboardSettleUntil = performance.now() + KEYBOARD_SETTLE_MS;
-    setTimeout(scheduleViewportShift, KEYBOARD_SETTLE_MS);
-  });
-  scheduleViewportShift();
-}
-
 // ── 화면 진단 기록(known-issues §93, dev 호스트만) ──
 // 아이폰 홈 화면 앱에서 업데이트 직후 탭 바가 상태 표시줄 높이만큼 아래로 밀렸다(사용자 보고 2026-12-02). 원인을 정하려면 그때의
 // 기기 값이 필요해 진단 단추로 먼저 받기로 했다(사용자 결정 2026-12-02). 앱을 연 때부터 화면 높이, 보이는 영역, 고정 위치의
@@ -638,7 +516,6 @@ function diagLine(e) {
 // ── END VIEWPORT_DIAG ──
 
 if (window.appHelpers.isDevHost(location.hostname)) {
-  const probe = _fixedProbe;
   // The status-bar height (env(safe-area-inset-top)) read off a box of its own on every line: a zero-width box at the left
   // edge, out of the way of the point read at the top.
   const safeProbe = document.createElement("div");
@@ -673,12 +550,12 @@ if (window.appHelpers.isDevHost(location.hostname)) {
   /** @param {string} ev @returns {DiagEntry} */
   const sample = (ev) => {
     const vv = window.visualViewport;
-    const box = probe.getBoundingClientRect();
+    const box = fixedBox();
     return {
       t: Math.round(performance.now()), ev,
       inner: window.innerHeight, client: document.documentElement.clientHeight,
       vvH: vv ? r1(vv.height) : -1, vvTop: vv ? r1(vv.offsetTop) : -1, scale: vv ? Math.round(vv.scale * 100) / 100 : 1,
-      fixedTop: r1(box.top), fixedH: r1(box.height), shift: _viewportShift, bottom: _bottomShift,
+      fixedTop: r1(box.top), fixedH: r1(box.height), shift: barShift(), bottom: bottomBarShift(),
       hidden: document.visibilityState === "hidden", scrollY: Math.round(window.scrollY),
       safeTop: r1(parseFloat(getComputedStyle(safeProbe).paddingTop) || 0), top: topAt(box),
     };
@@ -686,7 +563,8 @@ if (window.appHelpers.isDevHost(location.hostname)) {
   /** @type {DiagEntry[]} */
   const diagLog = [];
   pushDiag(diagLog, sample("start"));
-  // Sampled in an animation frame requested after the shift's own (scheduleViewportShift), so `shift` is the applied one.
+  // Sampled in an animation frame requested after the shift's own (bars.js `scheduleViewportShift`: bars.js runs first, so its
+  // listeners come first), so `shift` and `bottom` are the applied ones.
   // Events that arrive before the frame runs share its line, named together: frames stop while the page is hidden, so
   // "hidden" and "visible" (the return from the background) land in one frame and neither name may be lost.
   let diagFrame = 0;
@@ -775,7 +653,7 @@ if (window.appHelpers.isDevHost(location.hostname)) {
       const root = document.documentElement;
       const vv = window.visualViewport;
       const nav = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType("navigation")[0]);
-      const fixed = probe.getBoundingClientRect();
+      const fixed = fixedBox();
       const point = topPoint(fixed);
       const now = {
         at: new Date().toISOString(),

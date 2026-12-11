@@ -1466,7 +1466,7 @@ function dragPickerPages(surface) {
 }
 
 /**
- * The page is pinch-zoomed in (the same test as tabbar.js `viewportShift`). A sideways drag then pans the zoomed page
+ * The page is pinch-zoomed in (the same test as bars.js `viewportShift`). A sideways drag then pans the zoomed page
  * as it does everywhere else: `onSwipeStep` and `dragPickerPages` step nothing and the surfaces hand the drag back to the browser (CSS
  * `html.page-zoomed`, kept by `markPageZoom`). iOS zooms whatever the viewport meta says.
  */
