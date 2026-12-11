@@ -8,10 +8,11 @@ import { eveningStartOf, eveningCaption } from "./sunset.js";
 //
 // Module pattern: IIFE + window.appSettings, mirrors helpers/storage.
 // Cross-module dependencies:
-//   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, isDevHost
+//   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, SHEET_INERT_SELECTORS
 //   - window.appBars: barShift
-//   - window.viewportDiag (tabbar.js, dev hosts only): the screen diagnostic's report
-//   - window.audioLog (audio-engine.js, dev hosts only, temporary): the play log to copy or clear
+//   - window.viewportDiag (tabbar.js) and window.audioLog (audio-engine.js): the screen and play logs 「디버깅」 sends
+//     and clears (ADR-076); window.syncDebugLog (sync layer) the sync log
+//   - diagnostics.js (import() at the first 「보내기」): the report and the share sheet (ADR-076 §4)
 //   - window.appStorage: load/save × Settings + COLOR_SCHEMES/FONT_SIZES
 //   - app.js (still global, will modularize): announce, openInstallModal,
 //     openDriveDisconnectModal, clearAllCaches, parsePath, route, install
@@ -27,7 +28,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").StartPage} StartPage */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
 
-  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost } = window.appHelpers;
+  const { _$, el, clearNode, parishGroups, versionFooter, SHEET_INERT_SELECTORS } = window.appHelpers;
   const { barShift } = window.appBars;
   const { createOverlay } = window.appOverlay;
   const {
@@ -48,6 +49,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadAudioContinuous, saveAudioContinuous,
     loadKeepAwakeMinutes, saveKeepAwakeMinutes,
     loadAutoUpdate, saveAutoUpdate,
+    loadDebug, saveDebug, watchDebug,
   } = window.appStorage;
 
   const $settingsAnchor = _$("settings-anchor");
@@ -1017,6 +1019,201 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     return [row, infoRow, makeUpdateCheckRow()];
   }
 
+  // ── 디버깅 (ADR-076) ──
+  // 설정 「시스템」 맨 끝의 스위치(§1). 켜면 안내 한 줄과 「진단 정보 [보내기]」, 「재생 기록 [지우기]」가 보인다(§2). 「보내기」는 확인 창에서
+  // 동의를 받은 뒤 세 기록을 한 파일로 묶어 공유 창에 넘기고(diagnostics.js, §4), 보냈거나 복사했으면 「디버깅」을 끈다. 기록을 남기는
+  // 일은 audio-engine.js(재생 기록)와 tabbar.js(화면 진단 기록)가 이 설정을 따라 한다(§3).
+  // 받는 곳은 diagnostics.js `HELP_ADDRESS`와 같다. 바꾸면 index.html의 확인 창과 privacy.html도 고친다.
+  const HELP_ADDRESS = "help@anglican.kr";
+  const DEBUG_INFO = `앱이 예상과 다르게 동작할 때 ‘보내기’를 누르면, 그때의 기록을 메일이나 메시지로 ${HELP_ADDRESS}에 보낼 수 있습니다. `
+    + "기록에는 계정, 북마크와 메모, 위치를 담지 않습니다. 재생 기록은 켜 두는 동안에만 이 기기에 남기고, 끄면 지웁니다. "
+    + "보내고 나면 디버깅을 끕니다.";
+  // 켠 동안 스위치 아래에 보이는 안내. 기록은 켠 때부터 남으므로 문제가 다시 생겨야 담긴다(§2). 앱의 다른 안내처럼 편한 말투다.
+  const DEBUG_HINT = "이제부터 기록을 남겨요. 문제가 생겼을 때처럼 앱을 써 보시고, 다시 생기면 ‘보내기’를 눌러 주세요.";
+
+  // Another tab switched 「디버깅」, or a 「보내기」 here turned it off: every switch drawn follows, with its rows.
+  watchDebug((on) => {
+    for (const node of document.querySelectorAll('[data-setting="debug"]')) {
+      const input = /** @type {HTMLInputElement} */ (node);
+      input.checked = on;
+      input.dispatchEvent(new Event("debug-follow"));
+    }
+  });
+
+  /**
+   * The 「디버깅」 switch row with its hint, its ⓘ description, and the two rows shown while it is on (ADR-076 §1, §2).
+   * The setting stays on this device.
+   * @param {() => void} dismiss closes the desktop popover before the consent dialog opens
+   * @returns {HTMLElement[]}
+   */
+  function makeDebugRows(dismiss) {
+    const id = `settings-debug-${++_toggleIdSeq}`;
+    const row = el("div", { className: "settings-row debug-row" });
+
+    const labelWrap = el("span", { className: "settings-label" });
+    labelWrap.appendChild(el("label", { for: id }, "디버깅"));
+    const infoBtn = makeInfoButton("디버깅 안내");
+    labelWrap.appendChild(infoBtn);
+    row.appendChild(labelWrap);
+
+    const sw = el("span", { className: "switch" });
+    const input = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", role: "switch", className: "switch-input", id, "aria-describedby": `${id}-cap` }));
+    input.dataset.setting = "debug";
+    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
+    track.appendChild(el("span", { className: "switch-thumb" }));
+    sw.append(input, track);
+    row.appendChild(sw);
+    const hint = el("span", { className: "settings-toggle-caption debug-caption", id: `${id}-cap` }, DEBUG_HINT);
+    row.appendChild(hint);
+
+    const infoRow = makeInfoRow(infoBtn, DEBUG_INFO);
+
+    const sendRow = el("div", { className: "settings-row" });
+    sendRow.appendChild(el("span", { className: "settings-label" }, "진단 정보"));
+    const sendBtn = el("button", { className: "settings-action-btn", type: "button", "aria-label": "진단 정보 보내기" }, "보내기");
+    sendBtn.addEventListener("click", () => {
+      dismiss();
+      openDiagnosticsDialog();
+    });
+    sendRow.appendChild(sendBtn);
+
+    const clearRow = el("div", { className: "settings-row" });
+    clearRow.appendChild(el("span", { className: "settings-label" }, "재생 기록"));
+    const clearBtn = el("button", { className: "settings-action-btn", type: "button", "aria-label": "재생 기록 지우기" }, "지우기");
+    // A second press within the 2 s restarts the wait, so the first press's timer does not cut it short.
+    let clearReset = 0;
+    clearBtn.addEventListener("click", () => {
+      window.audioLog?.clear();
+      clearBtn.textContent = "지움 ✓";
+      announce("재생 기록을 지웠습니다");
+      clearTimeout(clearReset);
+      clearReset = window.setTimeout(() => { clearBtn.textContent = "지우기"; }, 2000);
+    });
+    clearRow.appendChild(clearBtn);
+
+    const render = () => {
+      hint.hidden = !input.checked;
+      sendRow.hidden = !input.checked;
+      clearRow.hidden = !input.checked;
+    };
+    input.checked = loadDebug();
+    render();
+    input.addEventListener("change", () => {
+      saveDebug(input.checked);
+      render();
+    });
+    input.addEventListener("debug-follow", render);
+    // role="switch" toggles on Enter as well as Space (same as makeToggleRow).
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.checked = !input.checked;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+
+    return [row, infoRow, sendRow, clearRow];
+  }
+
+  // ── 진단 정보 보내기 확인 (ADR-076 §4) ──
+  // 「보내기」를 누를 때마다 띄운다. 보내는 것, 보내지 않는 것, 목적, 받는 곳, 보관을 알리고(index.html의 글) 동의를 받는다. 보낼 글은
+  // 창을 열 때 만든다. 공유 창은 누른 직후에만 열 수 있어, 「동의하고 보내기」를 누른 뒤에 만들면 열리지 않을 수 있다.
+  const $diagModal = _$("diag-modal");
+  const $diagTitle = _$("diag-modal-title");
+  const $diagPreviewBtn = /** @type {HTMLButtonElement} */ (_$("diag-modal-preview-btn"));
+  const $diagPreview = /** @type {HTMLTextAreaElement} */ (_$("diag-modal-preview"));
+  const $diagStatus = _$("diag-modal-status");
+  /** @type {typeof import("./diagnostics.js") | null} */
+  let diagModule = null;
+  let diagText = "";
+  let diagFile = "";
+  let diagSending = false;
+
+  /** @param {boolean} open */
+  function setDiagPreview(open) {
+    $diagPreviewBtn.setAttribute("aria-expanded", String(open));
+    $diagPreviewBtn.textContent = open ? "보낼 내용 접기" : "보낼 내용 보기";
+    $diagPreview.hidden = !open;
+  }
+
+  const diagOverlay = createOverlay({
+    panel: $diagModal,
+    scrim: _$("diag-scrim"),
+    inertSelectors: `${SHEET_INERT_SELECTORS}, #bm-select-bar, #notice-stack`,
+    // The title, as in the update dialog: a control focused first would draw its ring as the dialog opens. Escape goes
+    // through app.js's coordinator (window.closeDiagnosticsDialog).
+    initialFocus: () => $diagTitle,
+    onClose: () => {
+      diagText = "";
+      $diagPreview.value = "";
+      $diagStatus.textContent = "";
+      setDiagPreview(false);
+    },
+  });
+
+  /** Build the report now, then open the dialog once the settings popover (desktop) has closed. */
+  async function openDiagnosticsDialog() {
+    try {
+      diagModule ??= await import("./diagnostics.js");
+    } catch {
+      window._showSyncSnackbar?.("진단 정보를 준비하지 못했어요. 잠시 뒤에 다시 눌러 주세요.");
+      return;
+    }
+    const now = new Date();
+    /** @type {{ report?: () => string } | undefined} */
+    const viewportDiag = /** @type {any} */ (window).viewportDiag;
+    diagText = diagModule.buildReport({
+      now,
+      build: versionFooter(window.appVersion, window.appBuild, location.hostname).label,
+      device: navigator.userAgent,
+      standalone: matchMedia("(display-mode: standalone)").matches || /** @type {any} */ (navigator).standalone === true,
+      play: window.audioLog?.report() ?? "",
+      sync: window.syncDebugLog?.dump() ?? "",
+      screen: viewportDiag?.report?.() ?? "",
+    });
+    diagFile = diagModule.reportFileName(now);
+    $diagPreview.value = diagText;
+    $diagStatus.textContent = "";
+    setDiagPreview(false);
+    window.appOverlay.whenNoOverlayOpen(() => diagOverlay.open());
+  }
+
+  function closeDiagnosticsDialog() {
+    if (!diagOverlay.isOpen) return false;
+    diagOverlay.close();
+    return true;
+  }
+  window.closeDiagnosticsDialog = closeDiagnosticsDialog;
+
+  $diagPreviewBtn.addEventListener("click", () => setDiagPreview($diagPreviewBtn.getAttribute("aria-expanded") !== "true"));
+  _$("diag-modal-close").addEventListener("click", closeDiagnosticsDialog);
+  _$("diag-modal-cancel").addEventListener("click", closeDiagnosticsDialog);
+  _$("diag-scrim").addEventListener("click", closeDiagnosticsDialog);
+  _$("diag-modal-send").addEventListener("click", async () => {
+    if (diagSending || !diagModule || !diagText) return;
+    diagSending = true;
+    // Called straight from the press: nothing is awaited before the share sheet opens (diagnostics.js `sendReport`).
+    const result = await diagModule.sendReport(diagText, diagFile, { navigator, File: window.File });
+    diagSending = false;
+    // Closed the share sheet: nothing was sent, the dialog stays for another try or 「취소」.
+    if (result === "cancelled") return;
+    if (result === "manual") {
+      setDiagPreview(true);
+      $diagStatus.textContent = "복사하지 못했어요. 글을 길게 눌러 복사해 주세요.";
+      $diagPreview.select();
+      return;
+    }
+    diagOverlay.close();
+    // Sent or copied: 「디버깅」 turns off and the logs it kept are cleared (§2, §3). What was sent was built at open.
+    saveDebug(false);
+    // The dialog gave focus back to 「보내기」, whose row has just hidden: the switch that turned off takes it (the mobile
+    // settings screen; the desktop popover closed before the dialog opened).
+    /** @type {HTMLElement | null} */ (document.querySelector('.settings-view [data-setting="debug"]'))?.focus();
+    window._showSyncSnackbar?.(result === "shared"
+      ? "보내 주셔서 고마워요. 디버깅을 껐어요."
+      : `복사했어요. ${HELP_ADDRESS}로 보내 주세요. 디버깅을 껐어요.`);
+  });
+
   // ── 목록에서 고르는 설정: 세례명, 소속교회 (ADR-041 §5, §6, §7, §9) ──
   // 응답 없이 멈춘 요청(연결은 됐지만 답이 오지 않는 망)을 이 시간 뒤에 받지 못한 것으로 본다. 서비스 워커는 캐시에
   // 없으면 시간 제한 없이 네트워크로 요청한다.
@@ -1435,7 +1632,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const showOffline = showCache && !!window.offlineSave;
     const showDrive = !!window.driveSync;
     const showUpdateCheck = "serviceWorker" in navigator;
-    if (showInstall || showCache || showDrive || showUpdateCheck) {
+    // 「디버깅」(ADR-076 §1) is on every browser, so the section always shows.
+    {
       const systemSection = makeSection("시스템");
 
       if (showInstall) {
@@ -1485,34 +1683,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
             "Drive에 동기화 파일이 남아 있을 수 있습니다. 지우려면 다시 연결한 뒤 ‘해제’에서 ‘파일도 삭제’를 눌러 주세요."));
         }
 
-        // Info row — description always present; email line + diag button only
-        // when authenticated. Same part as 소속교회 (makeInfoRow): closing returns focus
-        // to the ⓘ button, so the destructive 초기화 button below doesn't grab focus by
-        // DOM order when the close button hides itself.
-        /** @type {HTMLElement[]} */
-        const extra = [];
-        /** @type {HTMLDivElement | null} */
-        let infoRow = null;
-        if (driveAuthed) {
-          const diagBtn = el("button", { className: "settings-drive-diag-btn", type: "button" }, "동기화 진단 정보 복사");
-          diagBtn.addEventListener("click", async () => {
-            const ok = await window.syncDebugLog?.copyToClipboard();
-            if (ok) {
-              diagBtn.textContent = "복사됨 ✓";
-              setTimeout(() => { diagBtn.textContent = "동기화 진단 정보 복사"; }, 2000);
-            } else {
-              // Clipboard API unavailable — show text in a selectable textarea.
-              const ta = el("textarea", { readOnly: true, rows: "6", style: "width:100%;font-size:0.7rem;margin-top:0.4rem;resize:none;" });
-              ta.value = window.syncDebugLog?.dump() ?? "(로그 없음)";
-              infoRow?.appendChild(ta);
-              ta.select();
-            }
-          });
-          extra.push(diagBtn);
-        }
-        infoRow = makeInfoRow(infoBtn, "북마크·설정·읽기 위치를 Google Drive에 백업하고, 여러 기기를 이용하는 경우 자동으로 동기화합니다.", {
+        // Info row — description always present; the account line only when authenticated. Same part as 소속교회
+        // (makeInfoRow): closing returns focus to the ⓘ button, so the destructive 초기화 button below doesn't grab focus
+        // by DOM order when the close button hides itself. The sync log is sent from 「디버깅」 now (ADR-076 §2).
+        const infoRow = makeInfoRow(infoBtn, "북마크·설정·읽기 위치를 Google Drive에 백업하고, 여러 기기를 이용하는 경우 자동으로 동기화합니다.", {
           head: driveAuthed ? el("div", { className: "settings-drive-info-email" }, `계정: ${window.driveSync.getUserEmail() ?? "연결됨"}`) : null,
-          extra,
         });
         systemSection.appendChild(infoRow);
 
@@ -1561,6 +1736,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         systemSection.appendChild(cacheRow);
       }
 
+      // 「캐시」 아래, 섹션의 맨 끝(ADR-076 §1).
+      for (const node of makeDebugRows(dismiss)) systemSection.appendChild(node);
+
       target.appendChild(systemSection);
     }
 
@@ -1602,59 +1780,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // version arrives instead of leaving them without one.
     if (window.appVersion == null) loadVersion().then(drawVersion);
     aboutRow.appendChild(githubLink);
-    // dev 호스트만: 탭 바나 오디오 바가 제자리에서 벗어났을 때 눌러 그때의 화면 값을 복사한다(known-issues §93, 사용자 결정 2026-12-02).
-    // The report is read on the press (tabbar.js keeps the log since the app was opened), so it is the state on screen then.
-    if (isDevHost(location.hostname)) {
-      /**
-       * A button that shows `done` for 2 s after `act` ran. A second press within the 2 s restarts the wait, so the first
-       * press's timer does not cut the second short.
-       * @param {string} label @param {string} done @param {(btn: HTMLButtonElement) => Promise<boolean>} act  false: keep the label
-       */
-      const devButton = (label, done, act) => {
-        const btn = /** @type {HTMLButtonElement} */ (el("button", { className: "settings-viewport-diag-btn", type: "button" }, label));
-        let reset = 0;
-        btn.addEventListener("click", async () => {
-          if (!(await act(btn))) return;
-          btn.textContent = done;
-          clearTimeout(reset);
-          reset = window.setTimeout(() => { btn.textContent = label; }, 2000);
-        });
-        aboutRow.appendChild(el("br"));
-        aboutRow.appendChild(btn);
-      };
-      /**
-       * Copy a report; with no clipboard (refused, or not offered) leave the text to select and copy by hand.
-       * @param {string} text @param {string} name  the text box's accessible name
-       */
-      const copyReport = async (text, name) => {
-        try {
-          await navigator.clipboard.writeText(text);
-          return true;
-        } catch {
-          aboutRow.querySelector(".settings-viewport-diag-text")?.remove();
-          const ta = el("textarea", { className: "settings-viewport-diag-text", readOnly: true, rows: "8", "aria-label": name });
-          ta.value = text;
-          aboutRow.appendChild(ta);
-          ta.select();
-          return false;
-        }
-      };
-      // 재생 기록(audio-engine.js, 임시): 실제 아이폰에서 연속 재생이 어긋날 때 복사해 보낸다(known-issues §119, 2026-12-09).
-      // 원인을 찾으면 이 두 단추를 재생 기록과 함께 지운다.
-      devButton("재생 기록 복사", "복사됨 ✓", () =>
-        copyReport(window.audioLog?.report() ?? "(재생 기록 없음)", "재생 기록"));
-      devButton("재생 기록 지우기", "지움 ✓", async () => {
-        window.audioLog?.clear();
-        // A box left by a copy the clipboard refused would still show the lines just cleared.
-        aboutRow.querySelector(".settings-viewport-diag-text[aria-label='재생 기록']")?.remove();
-        return true;
-      });
-      devButton("화면 진단 정보 복사", "복사됨 ✓", () => {
-        /** @type {{ report(): string } | undefined} */
-        const viewportDiag = /** @type {any} */ (window).viewportDiag;
-        return copyReport(viewportDiag?.report() ?? "(화면 진단 기록 없음)", "화면 진단 정보");
-      });
-    }
     target.appendChild(aboutRow);
   }
 

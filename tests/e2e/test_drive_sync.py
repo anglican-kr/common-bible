@@ -999,32 +999,32 @@ def test_drive_settings_reopened_during_delete_updates_after_sign_out(browser, f
         page.context.close()
 
 
-# ── v1.3.0: 동기화 진단 정보 복사 ────────────────────────────────────────────
+# ── 동기화 기록은 설정 「디버깅」의 「보내기」가 보낸다(ADR-076 §2, §5) ─────────────
 
-def test_drive_diag_copy_shows_feedback(browser, fake_drive, fake_oauth):
-    """진단 복사 버튼 클릭 시 '복사됨 ✓' 또는 fallback textarea가 표시된다."""
+def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
+    """The 「백업 & 동기화」 description keeps the account line only: the sync log goes with 「디버깅」's 「보내기」. Its text
+    says the address came, not what it is, and holds no token or Drive file id."""
     fake_drive.reset()
     page = _make_page(browser, fake_drive, fake_oauth)
     try:
         _load(page)
         _enable_sync(page)
+        page.wait_for_function("() => window.syncDebugLog.dump().includes('EMAIL_FETCHED')", timeout=5_000)
 
         page.locator("#settings-anchor .settings-btn").click()
         page.wait_for_selector(".settings-popover", state="visible")
         info_btn = page.get_by_role("button", name="백업 및 동기화 안내", exact=True)   # 소속교회에도 ⓘ 단추가 있고, 닫기 단추는 「…안내 닫기」다(ADR-041 §7)
         info_btn.click()
-        page.wait_for_timeout(200)
-
-        page.locator(".settings-drive-diag-btn").click()
-        page.wait_for_timeout(500)
-
-        diag_btn = page.locator(".settings-drive-diag-btn")
         info_row = page.locator(f"#{info_btn.get_attribute('aria-controls')}")
-        has_feedback = (
-            diag_btn.text_content() == "복사됨 ✓"
-            or info_row.locator("textarea").count() > 0
-        )
-        assert has_feedback, "Expected '복사됨 ✓' text or fallback textarea after click"
+        info_row.wait_for()
+        assert "test@example.com" in info_row.text_content()
+        assert info_row.locator("button").count() == 1, "닫기 단추만 있다"
+
+        dump = page.evaluate("() => window.syncDebugLog.dump()")
+        assert "EMAIL_FETCHED ok:true" in dump
+        assert "TOKEN_STORED" in dump
+        for leaked in ("@", "example.com", "token:", "ya29"):
+            assert leaked not in dump, leaked
     finally:
         page.context.close()
 

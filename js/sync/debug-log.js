@@ -47,10 +47,9 @@ function mask(field, value) {
   switch (field) {
     case "token":
       return `[token:${_fingerprint(s)}]`;
-    case "email": {
-      const at = s.indexOf("@");
-      return at < 1 ? "[email:MASKED]" : s[0] + "***" + s.slice(at);
-    }
+    case "email":
+      // Not even the first letter and the domain: a small domain names the person (ADR-076 §5).
+      return "[email]";
     case "fileId":
       return ".." + s.slice(-8);
     case "etag":

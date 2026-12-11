@@ -279,6 +279,67 @@ test("saveAutoUpdate: 기기마다 따로라 동기화를 부르지 않는다(AD
   assert.equal(h.driveSync._calls.scheduleUpload, 0);
 });
 
+// 「디버깅」(ADR-076 §1): the host decides the default, and the window's events carry a change to the other modules.
+function loadDebugStorage({ host = "bible.anglican.kr", localStorageInit = {}, localStorageThrowOn = null } = {}) {
+  const h = loadStorage({ localStorageInit, localStorageThrowOn });
+  const listeners = {};
+  h.ctx.location = { hostname: host };
+  h.ctx.appHelpers = { isDevHost: (name) => ["dev.anglican.kr", "localhost", "127.0.0.1"].includes(name) };
+  h.ctx.CustomEvent = class { constructor(type, init) { this.type = type; this.detail = init?.detail; } };
+  h.ctx.addEventListener = (type, fn) => { (listeners[type] ??= []).push(fn); };
+  h.ctx.dispatchEvent = (e) => { for (const fn of listeners[e.type] ?? []) fn(e); return true; };
+  return { ...h, fire: (type, e) => { for (const fn of listeners[type] ?? []) fn(e); } };
+}
+
+test("loadDebug: 저장값이 없으면 dev 호스트는 켬, 운영은 끔이고, 저장값이 있으면 그것을 따른다(ADR-076 §1)", () => {
+  assert.equal(loadDebugStorage().appStorage.loadDebug(), false);
+  for (const host of ["dev.anglican.kr", "localhost", "127.0.0.1"]) {
+    assert.equal(loadDebugStorage({ host }).appStorage.loadDebug(), true, host);
+  }
+  assert.equal(loadDebugStorage({ localStorageInit: { "bible-debug": "1" } }).appStorage.loadDebug(), true);
+  assert.equal(loadDebugStorage({ host: "dev.anglican.kr", localStorageInit: { "bible-debug": "0" } }).appStorage.loadDebug(), false);
+});
+
+test("loadDebug: 저장소를 읽지 못하면 끔이다", () => {
+  const h = loadDebugStorage({ host: "dev.anglican.kr" });
+  h.localStorage.getItem = () => { throw new Error("SecurityError"); };
+  assert.equal(h.appStorage.loadDebug(), false);
+});
+
+test("saveDebug: 켬과 끔을 둘 다 저장하고 이 탭에 알리며, 기기마다 따로라 동기화를 부르지 않는다(ADR-076 §1)", () => {
+  const h = loadDebugStorage({ host: "dev.anglican.kr" });
+  const seen = [];
+  h.appStorage.watchDebug((on) => seen.push(on));
+  h.appStorage.saveDebug(false);
+  assert.equal(h.localStorage._raw["bible-debug"], "0", "dev의 기본값이 켬이라 끔도 저장한다");
+  assert.equal(h.appStorage.loadDebug(), false);
+  h.appStorage.saveDebug(true);
+  assert.equal(h.localStorage._raw["bible-debug"], "1");
+  assert.deepEqual(seen, [false, true]);
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
+  assert.equal(h.driveSync._calls.scheduleUpload, 0);
+});
+
+test("saveDebug: 저장이 거절되어도 이 탭의 듣는 쪽에는 알린다", () => {
+  const h = loadDebugStorage({ localStorageThrowOn: new Set(["bible-debug"]) });
+  const seen = [];
+  h.appStorage.watchDebug((on) => seen.push(on));
+  h.appStorage.saveDebug(true);
+  assert.deepEqual(seen, [true]);
+});
+
+test("watchDebug: 다른 탭이 「디버깅」을 바꾸거나 저장소를 비우면 부르고, 다른 키는 듣지 않는다", () => {
+  const h = loadDebugStorage();
+  const seen = [];
+  h.appStorage.watchDebug((on) => seen.push(on));
+  h.localStorage._raw["bible-debug"] = "1";
+  h.fire("storage", { key: "bible-debug" });
+  h.fire("storage", { key: "bible-auto-update" });
+  delete h.localStorage._raw["bible-debug"];
+  h.fire("storage", { key: null });
+  assert.deepEqual(seen, [true, false]);
+});
+
 test("saveSunsetPlace: 소수 첫째 자리로 줄여 저장한다(ADR-074 §4)", () => {
   const h = loadStorage();
   assert.equal(h.appStorage.loadSunsetPlace(), null, "처음에는 꺼져 있다");

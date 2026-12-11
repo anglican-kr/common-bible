@@ -515,13 +515,23 @@ function diagLine(e) {
 }
 // ── END VIEWPORT_DIAG ──
 
-if (window.appHelpers.isDevHost(location.hostname)) {
+// 화면 진단 기록. 탭 바와 오디오 바가 제자리를 벗어난 일(known-issues §93)과 상태 표시줄 자리가 흐려진 일(§126)을 보려고 dev에만
+// 넣었고, 운영에서도 쓰도록 설정 「디버깅」을 켠 동안에만 잰다(ADR-076 §3). 스크롤할 때마다 화면을 재므로 끈 동안에는 재지 않는다.
+// 기록은 메모리에만 두고, 끄면 버린다. 설정의 「보내기」가 진단 정보에 담는다(ADR-076 §4).
+{
+  let diagOn = window.appStorage?.loadDebug?.() ?? false;
   // The status-bar height (env(safe-area-inset-top)) read off a box of its own on every line: a zero-width box at the left
-  // edge, out of the way of the point read at the top.
-  const safeProbe = document.createElement("div");
-  safeProbe.setAttribute("aria-hidden", "true");
-  safeProbe.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top)";
-  document.body.appendChild(safeProbe);
+  // edge, out of the way of the point read at the top. Made at the first sample, so a page that never measures has none.
+  /** @type {HTMLDivElement | null} */
+  let safeProbe = null;
+  const probe = () => {
+    if (safeProbe) return safeProbe;
+    safeProbe = document.createElement("div");
+    safeProbe.setAttribute("aria-hidden", "true");
+    safeProbe.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top)";
+    document.body.appendChild(safeProbe);
+    return safeProbe;
+  };
   /** @param {number} n */
   const r1 = (n) => Math.round(n * 10) / 10;
   /** @param {Element} el */
@@ -557,12 +567,12 @@ if (window.appHelpers.isDevHost(location.hostname)) {
       vvH: vv ? r1(vv.height) : -1, vvTop: vv ? r1(vv.offsetTop) : -1, scale: vv ? Math.round(vv.scale * 100) / 100 : 1,
       fixedTop: r1(box.top), fixedH: r1(box.height), shift: barShift(), bottom: bottomBarShift(),
       hidden: document.visibilityState === "hidden", scrollY: Math.round(window.scrollY),
-      safeTop: r1(parseFloat(getComputedStyle(safeProbe).paddingTop) || 0), top: topAt(box),
+      safeTop: r1(parseFloat(getComputedStyle(probe()).paddingTop) || 0), top: topAt(box),
     };
   };
   /** @type {DiagEntry[]} */
   const diagLog = [];
-  pushDiag(diagLog, sample("start"));
+  if (diagOn) pushDiag(diagLog, sample("start"));
   // Sampled in an animation frame requested after the shift's own (bars.js `scheduleViewportShift`: bars.js runs first, so its
   // listeners come first), so `shift` and `bottom` are the applied ones.
   // Events that arrive before the frame runs share its line, named together: frames stop while the page is hidden, so
@@ -572,6 +582,7 @@ if (window.appHelpers.isDevHost(location.hostname)) {
   let diagEvents = [];
   /** @param {string} ev */
   const record = (ev) => {
+    if (!diagOn) return;
     if (!diagEvents.includes(ev)) diagEvents.push(ev);
     if (diagFrame) return;
     diagFrame = requestAnimationFrame(() => {
@@ -594,8 +605,29 @@ if (window.appHelpers.isDevHost(location.hostname)) {
   // go as children of <body>. Either can change the element at the top without any viewport event. A line is written
   // only when a number or the element at the top changes (pushDiag).
   const onDom = () => record("dom");
-  new MutationObserver(onDom).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
-  new MutationObserver(onDom).observe(document.body, { childList: true });
+  const hiddenWatch = new MutationObserver(onDom);
+  const childWatch = new MutationObserver(onDom);
+  const watchDom = () => {
+    hiddenWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    childWatch.observe(document.body, { childList: true });
+  };
+  if (diagOn) watchDom();
+  // 「디버깅」 on starts the log from that moment; off stops measuring and drops what was kept (ADR-076 §3).
+  window.appStorage?.watchDebug?.((on) => {
+    if (on === diagOn) return;
+    diagOn = on;
+    diagLog.length = 0;
+    cancelAnimationFrame(diagFrame);
+    diagFrame = 0;
+    diagEvents = [];
+    if (on) {
+      pushDiag(diagLog, sample("on"));
+      watchDom();
+    } else {
+      hiddenWatch.disconnect();
+      childWatch.disconnect();
+    }
+  });
 
   /** @param {string} height a CSS length */
   const lengthOf = (height) => {
@@ -647,9 +679,9 @@ if (window.appHelpers.isDevHost(location.hostname)) {
   };
 
   W.viewportDiag = {
-    /** The numbers now and the log since the app was opened, as text to paste into a report. */
+    /** The numbers now and the log since the app was opened or 「디버깅」 turned on, as text for the report. */
     report() {
-      pushDiag(diagLog, sample("report"));
+      if (diagOn) pushDiag(diagLog, sample("report"));
       const root = document.documentElement;
       const vv = window.visualViewport;
       const nav = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType("navigation")[0]);
@@ -690,7 +722,7 @@ if (window.appHelpers.isDevHost(location.hostname)) {
         },
       };
       const { label } = window.appHelpers.versionFooter(W.appVersion, W.appBuild, location.hostname);
-      return `화면 진단 ${label}\n${JSON.stringify(now, null, 1)}\n변화 기록(앱을 연 때부터):\n${diagLog.map(diagLine).join("\n")}\n`;
+      return `화면 진단 ${label}\n${JSON.stringify(now, null, 1)}\n변화 기록(앱을 연 때나 디버깅을 켠 때부터):\n${diagLog.map(diagLine).join("\n")}\n`;
     },
   };
 }

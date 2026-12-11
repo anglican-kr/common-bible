@@ -106,6 +106,8 @@ const SHELL_FILES = [
   "/js/app/masked-address.js",
   // app.js가 업데이트 모달을 열 때 import()로 불러오는 릴리스 노트 모듈(ADR-075 §4).
   "/js/app/release-notes.js",
+  // 설정 「디버깅」의 「보내기」가 import()로 불러오는 진단 정보 모듈(ADR-076 §4).
+  "/js/app/diagnostics.js",
   "/js/search-worker.js",
   "/css/style.css",
   "/version.json",

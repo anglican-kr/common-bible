@@ -2260,22 +2260,6 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   color: var(--text-secondary);
 }
 
-.settings-drive-diag-btn {
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  font-size: var(--font-xs);
-  color: var(--text);
-  opacity: 0.45;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  align-self: flex-start;
-}
-@media (hover: hover) {
-  .settings-drive-diag-btn:hover { opacity: 0.75; }
-}
-
 /* ── Drive disconnect modal (the bookmark modals share these rules) ── */
 
 #drive-disconnect-scrim,
@@ -2666,7 +2650,8 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
    has no caption; the grid keeps its switch on the label line too, where the wrapping flex row would drop it below. */
 .offline-row,
 .auto-update-row,
-.sunset-row {
+.sunset-row,
+.debug-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -2677,7 +2662,14 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 .offline-row > :last-child { margin-left: 0; }
 .offline-row .switch,
 .auto-update-row .switch,
-.sunset-row .switch { justify-self: end; }
+.sunset-row .switch,
+.debug-row .switch { justify-self: end; }
+/* 「디버깅」 (ADR-076 §2): while on, the hint to use the app as when the problem came goes across the row below. */
+.debug-row > :last-child { margin-left: 0; }
+.debug-caption {
+  grid-column: 1 / -1;
+  line-height: var(--leading-normal);
+}
 /* 「해 질 때 저녁기도」 (ADR-074 §3): when today's evening prayer opens, across the row below the label and switch. */
 .sunset-row > :last-child { margin-left: 0; }
 .sunset-caption { grid-column: 1 / -1; }
@@ -4100,6 +4092,166 @@ a.scope-pill-main:active,
 }
 @media (hover: hover) {
   #update-modal-update:hover {
+    background: var(--accent-light);
+    border-color: var(--accent-light);
+  }
+}
+
+/* ── 진단 정보 보내기 확인 (ADR-076 §4) ──
+   업데이트 모달과 같은 카드다. 보내는 것, 보내지 않는 것, 목적, 받는 곳, 보관을 두 칸의 표로 보이고, 「보낼 내용 보기」를 누르면 보낼 글을
+   고칠 수 없는 글 상자에 보인다. 높이의 상한은 아래 known-issues §94의 묶음에 있다. */
+#diag-scrim {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.45);
+}
+#diag-scrim:not([hidden]) {
+  display: block;
+}
+#diag-modal {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  display: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 61;
+  width: min(92vw, 26rem);
+  background: var(--bg-card);
+  color: var(--text);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-4);
+  padding: var(--space-6) var(--space-6) var(--space-4);
+}
+#diag-modal:not([hidden]) {
+  display: flex;
+}
+#diag-modal-title {
+  margin: 0;
+  padding-right: 2.5rem; /* the × button */
+  font-size: var(--font-lg);
+  font-weight: 700;
+}
+/* The title takes the focus when the dialog opens (tabindex="-1", settings-ui.js): it is not a control, so no ring. */
+#diag-modal-title:focus {
+  outline: none;
+}
+#diag-modal-close {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-2xl);
+  line-height: 1;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  #diag-modal-close:hover { color: var(--text); }
+}
+#diag-modal-terms {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  font-size: var(--font-sm);
+  line-height: var(--leading-snug);
+}
+#diag-modal-terms dt {
+  color: var(--text-secondary);
+}
+#diag-modal-terms dd {
+  margin: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#diag-modal-note,
+#diag-modal-status {
+  margin: 0;
+  font-size: var(--font-sm);
+  line-height: var(--leading-snug);
+}
+#diag-modal-note {
+  color: var(--text-secondary);
+}
+/* 복사하지 못했을 때만 글이 있다. 실패의 글자이고 채우지 않는다(DESIGN.md 「danger」). */
+#diag-modal-status {
+  color: var(--danger-text);
+}
+#diag-modal-status:empty {
+  display: none;
+}
+#diag-modal-preview-btn {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-family: inherit;
+  font-size: var(--font-sm);
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+#diag-modal-preview {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 10rem;
+  flex-shrink: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  resize: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--font-2xs);
+  line-height: var(--leading-snug);
+}
+#diag-modal-preview[hidden] {
+  display: none;
+}
+#diag-modal-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+#diag-modal-cancel,
+#diag-modal-send {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+#diag-modal-cancel {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+#diag-modal-send {
+  background: var(--accent);
+  color: var(--bg);
+  border: 1px solid var(--accent);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  #diag-modal-send:hover {
     background: var(--accent-light);
     border-color: var(--accent-light);
   }
@@ -5956,30 +6108,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
   .settings-about a:hover {
     text-decoration: underline;
   }
-}
-
-/* dev 호스트에만 있는 화면 진단 단추와, 복사하지 못했을 때 손으로 고르게 두는 글(known-issues §93) */
-.settings-viewport-diag-btn {
-  background: none;
-  border: none;
-  margin-top: var(--space-1);
-  padding: var(--space-2) var(--space-1);
-  font: inherit;
-  color: var(--text-secondary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.settings-viewport-diag-text {
-  display: block;
-  width: 100%;
-  margin-top: var(--space-2);
-  font-family: ui-monospace, monospace;
-  font-size: var(--font-2xs);
-  resize: none;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
 }
 
 .github-icon {
@@ -8922,7 +9050,8 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 #bm-merge-modal,
 #bm-confirm-modal,
 #bm-import-modal,
-#update-modal {
+#update-modal,
+#diag-modal {
   --dialog-gap-top: max(var(--space-4), env(safe-area-inset-top, 0px));
   --dialog-gap-bottom: max(var(--space-4), env(safe-area-inset-bottom, 0px));
   top: calc(50% + (var(--dialog-gap-top) - var(--dialog-gap-bottom)) / 2);
@@ -9318,4 +9447,3 @@ body.bm-select-active .bm-reading-folder a {
 .token-funnel:active,
 .title-bookmark-btn:active,
 .cache-clear-btn:active:not(:disabled) { opacity: 0.7; }
-.settings-drive-diag-btn:active { opacity: 0.75; }
