@@ -1168,13 +1168,18 @@ test("_importRefusal: a refused press names the way that fits, or only 「취소
     assert.equal(h._importRefusal(pressed, fits), said, `${pressed}, 병합 ${mergeFits}, 덮어쓰기 ${overwriteFits}`);
     assert.deepEqual(asked, [pressed, pressed === "merge" ? "overwrite" : "merge"], "the pressed way first");
   }
-  // Three refusals, each asking for a button that is left: 덮어쓰기 after 병합, 병합 after 덮어쓰기, else only 취소.
+  // Three refusals. The two for one way share a form: they name the pressed button (더하기 is merge, 모두 바꾸기 is
+  // overwrite) and ask for the one left; when neither fits, only 취소 (ADR-040 「대화상자의 단추와 글」, 2026-12-11).
   assert.equal(new Set([h.IMPORT_NO_ROOM_REFUSAL, h.IMPORT_MERGE_REFUSAL, h.IMPORT_OVERWRITE_REFUSAL]).size, 3);
-  assert.match(h.IMPORT_MERGE_REFUSAL, /‘덮어쓰기’/);
-  assert.doesNotMatch(h.IMPORT_MERGE_REFUSAL, /‘병합’/);
-  assert.match(h.IMPORT_OVERWRITE_REFUSAL, /‘병합’/);
-  assert.doesNotMatch(h.IMPORT_NO_ROOM_REFUSAL, /‘병합’|‘덮어쓰기’/);
-  for (const said of [h.IMPORT_NO_ROOM_REFUSAL, h.IMPORT_MERGE_REFUSAL, h.IMPORT_OVERWRITE_REFUSAL]) assert.match(said, /‘취소’/);
+  assert.match(h.IMPORT_MERGE_REFUSAL, /‘더하기’로는 .*‘모두 바꾸기’나 ‘취소’를 눌러 주세요\.$/);
+  assert.match(h.IMPORT_OVERWRITE_REFUSAL, /‘모두 바꾸기’로는 .*‘더하기’나 ‘취소’를 눌러 주세요\.$/);
+  assert.equal(h.IMPORT_MERGE_REFUSAL.replace("‘더하기’로는", "‘모두 바꾸기’로는").replace("‘모두 바꾸기’나", "‘더하기’나"),
+    h.IMPORT_OVERWRITE_REFUSAL, "the same form for both ways");
+  assert.doesNotMatch(h.IMPORT_NO_ROOM_REFUSAL, /‘더하기’|‘모두 바꾸기’/);
+  for (const said of [h.IMPORT_NO_ROOM_REFUSAL, h.IMPORT_MERGE_REFUSAL, h.IMPORT_OVERWRITE_REFUSAL]) {
+    assert.match(said, /‘취소’/);
+    assert.doesNotMatch(said, /병합|덮어쓰/, "the old button names are gone");
+  }
 });
 
 // The case the review found (PR #460 4회차 리뷰): a file holding this device's ids with longer notes passes the budget on

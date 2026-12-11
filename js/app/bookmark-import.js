@@ -357,12 +357,12 @@ function _makeRoomForImport(store, measure, giveUp) {
   if (!_fitsStorage(measure(store, true))) giveUp();
 }
 
-// What the dialog says when the pressed way does not fit — one for each case, kept here together. The words are a
-// stand-in: they are to be settled later with the button names, the dialog's sentences and the notices after a save
-// (사용자 결정 2026-11-02, known-issues §44).
+// What the dialog says when the pressed way does not fit — one for each case, kept here together. The buttons are
+// 「더하기」 (merge) and 「모두 바꾸기」 (overwrite); the two refusals share one form naming the pressed button and the
+// other one (ADR-040 「대화상자의 단추와 글」, 사용자 결정 2026-12-11, known-issues §44).
 const IMPORT_NO_ROOM_REFUSAL = "저장 공간이 부족해 북마크를 가져올 수 없습니다. ‘취소’를 눌러 주세요.";
-const IMPORT_MERGE_REFUSAL = "합친 목록이 너무 커서 병합할 수 없습니다. ‘덮어쓰기’나 ‘취소’를 눌러 주세요.";
-const IMPORT_OVERWRITE_REFUSAL = "저장 공간이 부족해 ‘덮어쓰기’로는 가져올 수 없습니다. ‘병합’이나 ‘취소’를 눌러 주세요.";
+const IMPORT_MERGE_REFUSAL = "저장 공간이 부족해 ‘더하기’로는 가져올 수 없습니다. ‘모두 바꾸기’나 ‘취소’를 눌러 주세요.";
+const IMPORT_OVERWRITE_REFUSAL = "저장 공간이 부족해 ‘모두 바꾸기’로는 가져올 수 없습니다. ‘더하기’나 ‘취소’를 눌러 주세요.";
 // Said when the sync store did not load (store-v2.js alone failed): the import would be saved to the legacy key alone,
 // and the next start, reading the sync store's list, would show the list from before it (PR #460 5회차 리뷰, 사용자
 // 결정 2026-11-02).

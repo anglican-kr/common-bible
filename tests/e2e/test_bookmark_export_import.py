@@ -324,7 +324,7 @@ def test_import_shortens_notes_past_64_and_says_so(browser, tmp_path):
     page.wait_for_selector("#bm-import-modal:not([hidden])")
     lines = page.locator("#bm-import-body p").all_inner_texts()
     assert lines == [
-        "북마크 2개를 현재 목록에 병합하거나 덮어쓸 수 있습니다.",
+        "파일의 북마크 2개를 가져옵니다. ‘모두 바꾸기’를 누르면 지금 북마크가 지워지고, 동기화하는 다른 기기에서도 지워집니다.",
         "올바르지 않은 항목 1개는 빼고 가져옵니다.",
         "파일에 64자가 넘는 메모가 1개 있어, 가져오는 메모는 앞의 64자만 씁니다.",
     ]
@@ -362,7 +362,7 @@ def test_import_shortens_folder_names_past_64_and_says_so(browser, tmp_path):
     page.wait_for_selector("#bm-import-modal:not([hidden])")
     lines = page.locator("#bm-import-body p").all_inner_texts()
     assert lines == [
-        "북마크 2개를 현재 목록에 병합하거나 덮어쓸 수 있습니다.",
+        "파일의 북마크 2개를 가져옵니다. ‘모두 바꾸기’를 누르면 지금 북마크가 지워지고, 동기화하는 다른 기기에서도 지워집니다.",
         "파일에 64자가 넘는 메모가 1개 있어, 가져오는 메모는 앞의 64자만 씁니다.",
         "64자가 넘는 폴더 이름 1개는 가져올 때 앞의 64자만 씁니다.",
     ]
@@ -715,8 +715,8 @@ _FILLER_KEY = "e2e-filler"
 # 누른 쪽이 넘을 때 대화상자의 안내(bookmark-import.js `_importRefusal`). 둘 다 넘음, 병합만 넘음, 덮어쓰기만 넘음의 차례다.
 # 표현은 단추 이름과 함께 나중에 정한다(사용자 결정 2026-11-02, known-issues §44). 그때 앱의 상수와 함께 고친다.
 _NO_ROOM_REFUSAL = "저장 공간이 부족해 북마크를 가져올 수 없습니다. ‘취소’를 눌러 주세요."
-_MERGE_REFUSAL = "합친 목록이 너무 커서 병합할 수 없습니다. ‘덮어쓰기’나 ‘취소’를 눌러 주세요."
-_OVERWRITE_REFUSAL = "저장 공간이 부족해 ‘덮어쓰기’로는 가져올 수 없습니다. ‘병합’이나 ‘취소’를 눌러 주세요."
+_MERGE_REFUSAL = "저장 공간이 부족해 ‘더하기’로는 가져올 수 없습니다. ‘모두 바꾸기’나 ‘취소’를 눌러 주세요."
+_OVERWRITE_REFUSAL = "저장 공간이 부족해 ‘모두 바꾸기’로는 가져올 수 없습니다. ‘더하기’나 ‘취소’를 눌러 주세요."
 # 동기화 저장소(store-v2.js)가 실리지 않았을 때 가져오기를 멈추며 하는 안내(`IMPORT_NO_SYNC_STORE`). 이것도 임시 표현이다.
 _NO_SYNC_STORE = "북마크를 가져올 수 없습니다. 앱을 다시 열어 주세요."
 # 동기화 저장소가 읽지 못하는 목록(깨진 항목, known-issues §15.2와 같은 경우).
@@ -1111,7 +1111,7 @@ def test_import_overwrite_announces_success(browser, tmp_path):
     page.locator("#bm-import-overwrite").click()
 
     page.wait_for_function(
-        "() => document.getElementById('a11y-announce')?.textContent.includes('덮어썼습니다')"
+        "() => document.getElementById('a11y-announce')?.textContent.includes('모두 바꿨습니다')"
     )
 
     ctx.close()
@@ -1167,7 +1167,7 @@ def test_import_merge_announces_success(browser, tmp_path):
     page.locator("#bm-import-merge").click()
 
     page.wait_for_function(
-        "() => document.getElementById('a11y-announce')?.textContent.includes('병합했습니다')"
+        "() => document.getElementById('a11y-announce')?.textContent.includes('북마크를 더했습니다')"
     )
 
     ctx.close()
