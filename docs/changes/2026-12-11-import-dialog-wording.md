@@ -1,6 +1,7 @@
 ---
 date: 2026-12-11
 branch: claude/awesome-bohr-4euznt
+pr: 911
 title: "feat: 북마크 가져오기 대화상자의 단추와 안내 바꾸기"
 ---
 
