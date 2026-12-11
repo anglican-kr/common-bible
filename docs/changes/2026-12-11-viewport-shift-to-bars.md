@@ -11,7 +11,7 @@ iOS가 보이는 영역만 옮긴 동안 상단 바와 하단 막대를 보이�
 
 - `bars.js`: 순수 함수 넷(`isTextEntry`, `viewportShift`, `layoutSurplus`, `bottomShift`), 그 값을 문서 뿌리에 넣는 `applyViewportShift`, 이벤트 연결을 옮겼다. 하단 막대를 옮긴 길이를 읽는 `bottomBarShift`와 고정 위치의 기준 영역을 재는 `fixedBox`를 더했다.
 - `tabbar.js`: dev의 화면 진단은 남기고, 붙잡은 길이와 기준 영역을 `bars.js`에서 읽는다.
-- 유닛 시험 16건(순수 함수와 `html.vv-shifted`의 CSS 규칙)을 `tabbar.test.js`에서 `bars.test.js`로 옮겼다(ADR-013, 모듈마다 시험 파일 하나).
+- 유닛 시험 16건(순수 함수와 `html.vv-shifted`의 CSS 규칙)을 `tabbar.test.js`에서 `bars.test.js`로 옮겼다(ADR-013, 모듈마다 시험 파일 하나). 새 `bottomBarShift`의 시험 2건을 더했다.
 
 ## 확정 · 근거
 
@@ -25,7 +25,7 @@ iOS가 보이는 영역만 옮긴 동안 상단 바와 하단 막대를 보이�
 
 ## 검증
 
-- 유닛 `node --test tests/unit/*.test.js` 2,784개 통과(옮긴 시험 16건 포함, 개수는 그대로). `npm run typecheck` 통과.
+- 유닛 `node --test tests/unit/*.test.js` 2,786개 통과(옮긴 시험 16건과 새 `bottomBarShift` 시험 2건 포함). `npm run typecheck` 통과.
 - e2e(8080 포트의 서버): `test_tabbar.py`, `test_audio.py`, `test_settings.py`에서 붙잡기, 하단 막대, 화면 진단의 시험 57개 가운데 56개 통과. 실패한 `test_audio.py::test_portrait_bar_with_timer_keeps_the_timer[320px-24px]`은 이 변경 없이 dev에서도 같이 실패한다. 이 PR과 상관없다.
 - 실제 아이폰 확인은 dev 배포 뒤에 한다. 평소의 탭 바와 상단 바, 검색에서 키보드를 띄웠다 내린 뒤의 스크롤, dev의 「화면 진단 정보 복사」를 본다.
 
@@ -34,3 +34,11 @@ iOS가 보이는 영역만 옮긴 동안 상단 바와 하단 막대를 보이�
 - `docs/topics/routing.md`: 「지금 동작」의 붙잡기 항목에서 코드가 있는 곳을 `bars.js`로 고쳤다
 - `docs/topics/design-system.md`: 「지금 동작」의 상단 바 모듈 항목, 「남은 일」의 진행과 남은 것
 - `docs/architecture.md`: 모듈 표의 `bars.js`, `tabbar.js` 줄과 파일 빠른 참조
+- `docs/topics/liturgical.md`: 「지금 동작」의 판 끌기 항목에서 확대 기준이 있는 곳을 `bars.js`로 고쳤다
+
+## 리뷰 반영
+
+- 1회차(로컬 코드 리뷰, high): 동작의 문제는 없었다. 스크립트 차례, 진단이 읽는 값, 가짜 DOM에서 보정이 시작하지 않는 것을 확인했다. 사소한 지적 셋을 고쳤다.
+  - `barShift`의 시험 이름이 아직 `tabbar.js`가 값을 넣는다고 적고 있었다. `applyViewportShift`로 고쳤다.
+  - `topics/liturgical.md`가 확대 기준을 `tabbar.js`의 `viewportShift`로 가리켰다. `bars.js`로 고쳤다.
+  - 새 `bottomBarShift`에 시험이 없었다. 음수와 양수, 값이 없을 때의 시험 2건을 더했다.

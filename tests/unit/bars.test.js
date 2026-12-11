@@ -54,7 +54,7 @@ test("barBottom: 상단 바가 없으면 0 — 가린 곳이 없다", () => {
   assert.equal(loadHelpers().bars.barBottom(), 0);
 });
 
-test("barShift: iOS가 보이는 영역을 내린 동안 tabbar.js가 :root 에 넣은 --vv-shift(px) — 상단 바 아래에 두는 판은 barBottom()에서 이만큼 뺀다(known-issues §88)", () => {
+test("barShift: iOS가 보이는 영역을 내린 동안 applyViewportShift가 :root에 넣은 --vv-shift(px) — 상단 바 아래에 두는 판은 barBottom()에서 이만큼 뺀다(known-issues §88)", () => {
   const h = loadHelpers();
   const props = /** @type {Record<string, string>} */ ({ "--vv-shift": "142px" });
   h.dom.document.documentElement.style = { getPropertyValue: (k) => props[k] ?? "" };
@@ -67,6 +67,22 @@ test("barShift: 어긋나지 않았으면(--vv-shift 없음) 0", () => {
   const h = loadHelpers();
   h.dom.document.documentElement.style = { getPropertyValue: () => "" };
   assert.equal(h.bars.barShift(), 0);
+});
+
+test("bottomBarShift: 하단 막대를 옮긴 길이(--vv-bottom-shift, px) — 기준 영역이 긴 동안은 음수(위로, known-issues §93)", () => {
+  const h = loadHelpers();
+  const props = /** @type {Record<string, string>} */ ({ "--vv-shift": "0px", "--vv-bottom-shift": "-62px" });
+  h.dom.document.documentElement.style = { getPropertyValue: (k) => props[k] ?? "" };
+  assert.equal(h.bars.bottomBarShift(), -62);
+  assert.equal(h.bars.barShift(), 0);
+  props["--vv-bottom-shift"] = "142px";
+  assert.equal(h.bars.bottomBarShift(), 142);
+});
+
+test("bottomBarShift: 어긋나지 않았으면(--vv-bottom-shift 없음) 0", () => {
+  const h = loadHelpers();
+  h.dom.document.documentElement.style = { getPropertyValue: () => "" };
+  assert.equal(h.bars.bottomBarShift(), 0);
 });
 
 /** 상단 바를 지켜보는 관찰을 기록하는 ResizeObserver 대역. `fire()`는 브라우저가 크기를 알리는 때다. */
