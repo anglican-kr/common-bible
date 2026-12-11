@@ -1,6 +1,7 @@
 ---
 date: 2026-12-11
 branch: claude/awesome-bohr-4euznt
+pr: 909
 title: "docs: 로드맵 「지금」을 정한 결정 적기"
 ---
 
