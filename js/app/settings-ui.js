@@ -912,7 +912,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   // ── 자동 업데이트 (ADR-067 §3) ──
   // Another tab of the app switched 「자동 업데이트」: follow it here too — the switch drawn here (through its own change
-  // handler) and the update toast (app.js `applyAutoUpdateSetting`). Saving the same value again fires no storage
+  // handler) and the update dialog (app.js `applyAutoUpdateSetting`). Saving the same value again fires no storage
   // event, so the tabs do not answer each other.
   window.addEventListener("storage", (e) => {
     if (e.key !== null && e.key !== "bible-auto-update") return;
@@ -929,9 +929,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   });
 
   /**
-   * The manual check row: 「업데이트」 with 「지금 확인」. Reuses the update toast flow via window.checkForUpdates; the
-   * button itself just renders transient status text. A version it finds shows the toast with 「자동 업데이트」 on too
-   * (app.js `checkForUpdates`, ADR-067 §3).
+   * The manual check row: 「업데이트」 with 「지금 확인」. Reuses the update dialog flow via window.checkForUpdates; the
+   * button itself just renders transient status text. A version it finds shows the dialog with 「자동 업데이트」 on too
+   * (app.js `checkForUpdates`, ADR-067 §3, ADR-075 §2).
    * @returns {HTMLDivElement}
    */
   function makeUpdateCheckRow() {
@@ -962,7 +962,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         } else if (result.status === "up-to-date") {
           updateBtn.textContent = "최신 버전";
         } else {
-          // "waiting" or "installing" — toast is (or will be) on screen.
+          // "waiting" or "installing" — the update dialog is (or will be) on screen.
           updateBtn.textContent = "업데이트 발견";
         }
       } catch (_) {

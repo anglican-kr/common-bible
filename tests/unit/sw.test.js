@@ -506,6 +506,14 @@ test("글꼴 스타일시트: 온라인이면 서비스 워커가 답하지 않�
   }
 });
 
+test("릴리스 노트: GitHub API 요청은 서비스 워커가 답하지 않는다 — 셸 캐시에 넣지 않는다(ADR-075 §3)", () => {
+  for (const host of ["bible.anglican.kr", "dev.anglican.kr", "localhost"]) {
+    const listener = loadSwFetch(host);
+    assert.equal(swAnswer(listener, "https://api.github.com/repos/anglican-kr/common-bible/releases/tags/2.3.19"), null,
+      `${host}: the cache-first branch kept the first answer in the shell cache and showed it for every later version check`);
+  }
+});
+
 test("글꼴 스타일시트: 오프라인이면 실패시켜 화면 전체가 시스템 글꼴이다", () => {
   for (const host of ["bible.anglican.kr", "localhost"]) {
     const answer = swAnswer(loadSwFetch(host, false), FONT_CSS_URL);

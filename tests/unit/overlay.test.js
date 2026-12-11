@@ -528,6 +528,19 @@ test("followsAudio: anyOverlayShown은 기본으로 세고, exceptFollowsAudio�
   assert.equal(env.anyOverlayShown({ exceptFollowsAudio: true }), true);
 });
 
+test("exceptPanel: anyOverlayShown은 그 판 하나만 빼고 센다 — 업데이트 모달은 자동 업데이트를 미루지 않는다(ADR-075 §2)", () => {
+  const env = makeEnv();
+  const update = new env.StubEl();
+  const other = new env.StubEl();
+  const ovUpdate = env.createOverlay({ panel: update });
+  const ovOther = env.createOverlay({ panel: other });
+  ovUpdate.open();
+  assert.equal(env.anyOverlayShown(), true);
+  assert.equal(env.anyOverlayShown({ exceptPanel: update }), false);
+  ovOther.open();
+  assert.equal(env.anyOverlayShown({ exceptPanel: update }), true);
+});
+
 test("closeAllOverlays: keepFollowsAudio는 followsAudio 시트만 남기고 나머지를 닫는다", () => {
   const env = makeEnv();
   const sheet = new env.StubEl();

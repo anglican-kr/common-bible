@@ -1445,8 +1445,8 @@ export interface AppOverlay {
   // 지금 뒤를 막는 창이 열려 있는가. 날짜 고르기 판을 늦게 불러온 사이 다른 창이 열렸으면 판을 열지 않는다(lectionary.js `openDatePicker`).
   anyOverlayOpen: () => boolean;
   // 열린 창이 하나라도 있는가. 뒤를 막지 않는 판(작은 화면의 달력과 장 고르기 판)도 센다. 자동 업데이트가 미루는 때다(ADR-067 §2).
-  // `exceptFollowsAudio`: `followsAudio` 시트는 세지 않는다(`window.userBusy`).
-  anyOverlayShown: (opts?: { exceptFollowsAudio?: boolean }) => boolean;
+  // `exceptFollowsAudio`: `followsAudio` 시트는 세지 않는다(`window.userBusy`). `exceptPanel`: 그 판 하나를 세지 않는다(업데이트 모달, ADR-075 §2).
+  anyOverlayShown: (opts?: { exceptFollowsAudio?: boolean, exceptPanel?: HTMLElement | null }) => boolean;
   // Bottom-sheet drag plumbing (ADR-032 §2), shared by the bookmark drawer +
   // cite sheet. Lifecycle stays with the overlay/caller; these only wire the
   // drag gesture onto a handle element.
@@ -1989,13 +1989,13 @@ declare global {
     // move to the next chapter while it is true (ADR-073 §3).
     userBusy?: () => boolean;
     // Manual SW update check — set by app.js inside registerServiceWorker()
-    // so it can capture the registration and reuse showUpdateToast(). Returns
+    // so it can capture the registration and reuse showUpdateDialog() (ADR-075). Returns
     // a status object the caller can surface as transient feedback.
     checkForUpdates?: () => Promise<{ ok: boolean; status?: string; reason?: string }>;
     // 형식 확인(ADR-063 §5) — set by app.js at module load. data-fetch.js's loadVersion() calls it when this app
     // cannot read the server's data format: switch to the waiting service worker at once, or find one.
     requireAppUpdate?: () => void;
-    // 설정 「자동 업데이트」를 바꾼 뒤 settings-ui.js가 부른다(ADR-067 §3). 켜면 업데이트 알림을 지우고, 끄면 기다리는 새 버전의 알림을 띄운다.
+    // 설정 「자동 업데이트」를 바꾼 뒤 settings-ui.js가 부른다(ADR-067 §3). 켜면 업데이트 모달을 닫고, 끄면 기다리는 새 버전의 모달을 띄운다(ADR-075 §2).
     applyAutoUpdateSetting?: () => void;
   }
 

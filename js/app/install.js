@@ -821,6 +821,9 @@ function maybeShowInstallNudge() {
   setTimeout(() => {
     // Re-check in case the user just installed between page load and timeout
     if (install.detectPlatform() === "installed") return;
+    // 다른 창(업데이트 모달, 시트, 대화상자)이 열려 있으면 이번에는 띄우지 않는다. 그 위나 밑에 겹쳐 열리면 포커스가 가려진 창에 갇히고
+    // Esc 키 한 번에 둘이 닫힌다(ADR-075 §2, 2026-12-11). 띄운 것으로 적지 않으므로 다음 방문에 띄운다.
+    if (window.appOverlay?.anyOverlayOpen()) return;
     // Mark next show before opening, preventing double-shows on rapid reloads
     const current = _loadNudgeState();
     current.nextShow = current.visits + 3;

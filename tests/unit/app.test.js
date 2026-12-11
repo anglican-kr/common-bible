@@ -116,3 +116,78 @@ test("updateBlocked: 검색칸에 찾지 않은 글이 있으면 막는다", () 
     assert.equal(updateBlocked(doc("사랑", false), null, false, ""), false, part);
   }
 });
+
+// ── 새 버전을 찾는 때(ADR-075 §5) ──
+// `createUpdateChecker`, sliced from the `// ── BEGIN UPDATE_CHECK ──` block. The timers are fakes the tests fire by hand.
+
+const checkCtx = vm.createContext({});
+vm.runInContext(`${extractBlock("UPDATE_CHECK")}\nglobalThis.__exports = { createUpdateChecker, UPDATE_CHECK_INTERVAL_MS };`, checkCtx);
+const { createUpdateChecker, UPDATE_CHECK_INTERVAL_MS } = checkCtx.__exports;
+
+/** A checker over fake timers. `state.visible` and `state.online` are read at each look. */
+function makeChecker({ visible = true, online = true } = {}) {
+  const state = { visible, online, updates: 0 };
+  /** @type {Map<number, { fn: () => void, ms: number }>} */
+  const timers = new Map();
+  let nextId = 1;
+  const checker = createUpdateChecker({
+    update: () => { state.updates++; },
+    visible: () => state.visible,
+    online: () => state.online,
+    setTimer: (fn, ms) => { const id = nextId++; timers.set(id, { fn, ms }); return id; },
+    clearTimer: (id) => { timers.delete(id); },
+  });
+  /** Fire the one pending timer (there is never more than one). */
+  const fire = () => {
+    assert.equal(timers.size, 1, "one timer pending");
+    const [[id, { fn }]] = timers;
+    timers.delete(id);
+    fn();
+  };
+  return { checker, state, timers, fire };
+}
+
+test("UPDATE_CHECK: 화면을 보는 동안 10분마다 찾는다", () => {
+  assert.equal(UPDATE_CHECK_INTERVAL_MS, 10 * 60 * 1000);
+  const { checker, state, timers, fire } = makeChecker();
+  checker.start();
+  assert.equal(state.updates, 0, "registration itself looks at start: the first timed look is 10 minutes later");
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [UPDATE_CHECK_INTERVAL_MS]);
+  fire();
+  assert.equal(state.updates, 1);
+  fire();
+  assert.equal(state.updates, 2);
+});
+
+test("UPDATE_CHECK: 앱으로 돌아오면 바로 찾고, 다음은 그때부터 10분 뒤다", () => {
+  const { checker, state, timers } = makeChecker();
+  checker.start();
+  checker.look();
+  assert.equal(state.updates, 1);
+  assert.equal(timers.size, 1, "the earlier timer is replaced, not added to");
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [UPDATE_CHECK_INTERVAL_MS]);
+});
+
+test("UPDATE_CHECK: 화면이 가려져 있으면 찾지 않고 타이머도 두지 않는다 — 돌아올 때 바로 찾는다", () => {
+  const { checker, state, timers, fire } = makeChecker();
+  checker.start();
+  state.visible = false;
+  fire();
+  assert.equal(state.updates, 0);
+  assert.equal(timers.size, 0);
+  state.visible = true;
+  checker.look();
+  assert.equal(state.updates, 1);
+  assert.equal(timers.size, 1);
+});
+
+test("UPDATE_CHECK: 오프라인이면 찾지 않고 10분 뒤에 다시 본다 — 다시 온라인이 되면 바로 찾는다", () => {
+  const { checker, state, timers, fire } = makeChecker({ online: false });
+  checker.start();
+  fire();
+  assert.equal(state.updates, 0);
+  assert.equal(timers.size, 1);
+  state.online = true;
+  checker.look();
+  assert.equal(state.updates, 1);
+});

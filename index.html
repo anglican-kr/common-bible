@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'sha256-AXQk23tAw/IwlUoS4qtTpm/1JAvKL0tA2vc5gVj/aNI=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' https://www.googletagmanager.com; worker-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://analytics.google.com https://stats.g.doubleclick.net https://*.googletagmanager.com https://www.google.com https://oauth2.googleapis.com https://www.googleapis.com https://content.googleapis.com; media-src 'self'; img-src 'self' data: https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net https://*.google.com https://www.google.co.kr; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'sha256-AXQk23tAw/IwlUoS4qtTpm/1JAvKL0tA2vc5gVj/aNI=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' https://www.googletagmanager.com; worker-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://analytics.google.com https://stats.g.doubleclick.net https://*.googletagmanager.com https://www.google.com https://oauth2.googleapis.com https://www.googleapis.com https://content.googleapis.com https://api.github.com; media-src 'self'; img-src 'self' data: https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net https://*.google.com https://www.google.co.kr; object-src 'none'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="공동번역성서 — 대한성공회">
   <meta name="naver-site-verification" content="515b6ea4e37d17bb779ea6f6b525bafdc23b4151">
@@ -222,6 +222,18 @@
     <h2 id="install-modal-title">앱으로 설치</h2>
     <div id="install-modal-body"></div>
   </div>
+  <!-- 업데이트 모달(ADR-075): 새 버전의 릴리스 노트와 단추 「나중에」, 「업데이트」. app.js가 열고, 노트는 release-notes.js가 그린다. -->
+  <div id="update-scrim" aria-hidden="true" hidden></div>
+  <div id="update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title" hidden>
+    <button id="update-modal-close" type="button" aria-label="닫기">&times;</button>
+    <h2 id="update-modal-title" tabindex="-1">새 버전</h2>
+    <div id="update-modal-notes" role="region" aria-label="릴리스 노트" tabindex="0"></div>
+    <a id="update-modal-link" href="https://github.com/anglican-kr/common-bible/releases" target="_blank" rel="noopener noreferrer">GitHub에서 보기</a>
+    <div id="update-modal-actions">
+      <button id="update-modal-later" type="button">나중에</button>
+      <button id="update-modal-update" type="button">업데이트</button>
+    </div>
+  </div>
   <!-- ── Bookmark Drawer ── -->
   <div id="bookmark-scrim" aria-hidden="true" hidden></div>
   <div id="bookmark-drawer" role="dialog" aria-modal="true" aria-labelledby="bookmark-drawer-title" hidden>
@@ -401,7 +413,7 @@
     </div>
   </div>
 
-  <!-- 하단 알림(업데이트 토스트, 스낵바)을 쌓는 자리. 알림끼리 겹치지 않게 한 열로 쌓고, 탭 바, 오디오 바,
+  <!-- 하단 알림(스낵바)을 쌓는 자리. 알림끼리 겹치지 않게 한 열로 쌓고, 탭 바, 오디오 바,
        선택 바 가운데 가장 위에 있는 것보다 위에 둔다(tabbar.js의 placeNotices). -->
   <div id="notice-stack"></div>
 
