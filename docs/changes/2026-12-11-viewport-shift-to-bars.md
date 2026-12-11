@@ -1,6 +1,7 @@
 ---
 date: 2026-12-11
 branch: claude/awesome-bohr-4euznt
+pr: 912
 title: "refactor: iOS 화면 보정을 상단 바 모듈로 옮기기"
 ---
 
