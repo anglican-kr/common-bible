@@ -52,10 +52,13 @@ def test_popover_has_labeled_sections_in_order(browser):
         lectionary = pop.locator(".settings-section", has=page.locator("h2", has_text="전례독서"))
         assert lectionary.get_by_role("switch", name="대체 독서 표시").is_checked() is False
         assert lectionary.get_by_label("소속교회", exact=True).count() == 1
-        # 대체 독서 표시, 성무일과, 요일별 송가, 해 질 때 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1, ADR-074 §3)
-        assert lectionary.locator(".settings-label").all_inner_texts() == ["대체 독서 표시", "성무일과", "요일별 송가", "해 질 때 저녁기도", "소속교회", "세례명"]
+        # 대체 독서 표시, 성무일과, 요일별 송가, 해 질 때 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1, ADR-074 §3).
+        # 요일별 송가와 해 질 때 저녁기도는 「성무일과」가 예식문 전체일 때만 보인다(사용자 결정 2026-12-11)
         office = lectionary.get_by_role("group", name="성무일과")
         assert office.locator("button[aria-pressed='true']").inner_text() == "독서만"
+        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "성무일과", "소속교회", "세례명"]
+        office.get_by_role("button", name="예식문 전체").click()
+        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "성무일과", "요일별 송가", "해 질 때 저녁기도", "소속교회", "세례명"]
         appearance = pop.locator(".settings-section", has=page.locator("h2", has_text="모양"))
         assert appearance.get_by_role("button", name="글자 크게").count() == 1
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
@@ -70,7 +73,7 @@ def test_weekly_canticles_row_follows_the_office_row(browser):
     """「요일별 송가」는 「성무일과」 다음의 켜고 끄는 줄이고, 작은 글씨가 상태를 알리며 고른 값을 저장한다(ADR-059 §1).
     가장 좁은 폭(320px)에서도 줄이 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 700}, user_agent=IPHONE_UA)
-    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-office-body', 'rite');")
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/settings")
@@ -89,6 +92,51 @@ def test_weekly_canticles_row_follows_the_office_row(browser):
         page.wait_for_function("() => (window.__said || []).includes('요일별 송가 켜기')")
         assert row.evaluate("(r) => r.scrollWidth <= r.clientWidth")
         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+    finally:
+        ctx.close()
+
+
+def test_rite_only_rows_show_while_the_full_rite_is_chosen(browser):
+    """「요일별 송가」와 「해 질 때 저녁기도」는 「성무일과」가 예식문 전체일 때만 보인다(사용자 결정 2026-12-11, ADR-059 §1, ADR-074 §3).
+    독서만으로 돌아가면 다시 숨고, 열어 둔 ⓘ 안내도 닫힌다. 숨겨도 저장한 값은 그대로다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        page.evaluate(RECORD_ANNOUNCEMENTS)
+        lectionary = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="전례독서"))
+        office = lectionary.get_by_role("group", name="성무일과")
+        canticles = lectionary.get_by_role("switch", name="요일별 송가")
+        sunset = lectionary.get_by_role("switch", name="해 질 때 저녁기도")
+        # 역할로 찾으면 숨은 단추는 없는 것으로 나온다. 숨은 뒤의 상태도 읽게 선택자로 찾는다
+        sunset_info = lectionary.locator(".sunset-row .settings-drive-info-btn")
+        sunset_desc = lectionary.locator(".settings-drive-info-row", has_text="해 지는 시각을 계산해")
+        assert canticles.is_hidden() and sunset.is_hidden() and sunset_info.is_hidden()
+
+        office.get_by_role("button", name="예식문 전체").click()
+        page.wait_for_function("() => (window.__said || []).includes('성무일과는 예식문 전체')")
+        assert canticles.is_visible() and sunset_info.is_visible()
+        assert lectionary.locator(".sunset-row").is_visible()
+        canticles.click()
+        sunset_info.click()
+        assert sunset_desc.is_visible()
+
+        office.get_by_role("button", name="독서만").click()
+        assert canticles.is_hidden() and sunset_info.is_hidden()
+        assert sunset_desc.is_hidden()
+        assert sunset_info.get_attribute("aria-expanded") == "false"
+        assert _ls(page, "bible-office-canticles") == "weekly"
+
+        # 다시 예식문 전체로 오면 숨기기 전의 값으로 보이고, 안내는 닫힌 채다
+        office.get_by_role("button", name="예식문 전체").click()
+        assert canticles.is_checked() is True
+        assert sunset_desc.is_hidden()
+        # 설정 화면을 새로 그려도 저장된 형식을 따른다
+        page.reload()
+        page.wait_for_selector(".settings-view .btn-group")
+        assert canticles.is_visible()
     finally:
         ctx.close()
 
@@ -173,7 +221,7 @@ def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
         (".settings-view", {"viewport": {"width": 320, "height": 640}, "user_agent": IPHONE_UA}, 24),
     ):
         ctx = browser.new_context(**options)
-        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}')")
+        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');")
         page = ctx.new_page()
         try:
             if root == ".settings-popover":
@@ -545,7 +593,8 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
     ):
         case = (root, options.get("viewport"), font)
         ctx = browser.new_context(**options)
-        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}')")
+        # 「해 질 때 저녁기도」의 ⓘ도 보게 예식문 전체로 둔다(독서만이면 그 줄을 숨긴다, ADR-074 §3)
+        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}'); localStorage.setItem('bible-office-body', 'rite');")
         page = ctx.new_page()
         try:
             if root == ".settings-popover":
@@ -1007,7 +1056,7 @@ def test_book_order_caption_sits_right_of_its_label(browser):
         (".settings-view", {"viewport": {"width": 320, "height": 640}, "user_agent": IPHONE_UA}, 24),
     ):
         ctx = browser.new_context(**options)
-        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}')")
+        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');")
         page = ctx.new_page()
         try:
             if root == ".settings-popover":
@@ -1861,7 +1910,7 @@ def test_keep_awake_row_fits_at_320px(browser):
     눈금 일곱은 손잡이가 멈추는 자리에 있고, 양 끝의 「끔」과 「2시간」은 행 안에 있으며, 가로로 넘치지 않는다."""
     for font in (16, 24):
         ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA)
-        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}')")
+        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');")
         ctx.add_init_script(FAKE_WAKE_LOCK)
         page = ctx.new_page()
         try:

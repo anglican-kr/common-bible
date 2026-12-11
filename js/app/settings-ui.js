@@ -1307,15 +1307,16 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       onChange: (value) => {
         const officeBody = /** @type {OfficeBody} */ (value);
         saveOfficeBody(officeBody);
+        showRiteRows(officeBody === "rite");
         const result = `성무일과는 ${OFFICE_BODIES[officeBody].label}`;
         if (parsePath().view === "lectionary") redrawThenAnnounce(result, true);
         else announce(result);
       },
     }));
-    // 예식문의 독서 후 송가(ADR-059 §1, §3, 사용자 결정 2026-11-30). 켜면 송가 배정표의 요일별 송가다. 독서만 볼 때는 화면이 바뀌지 않지만 줄은 늘
-    // 보인다. 「성무일과」가 예식문 전체이면 설정을 따라 연 탭과 탭 링크가 바뀌므로 「성무일과」 줄과 같이 다시 그린다. 독서만이면 바뀌는 것이 없어
-    // 다시 그리지 않는다(다시 그리면 큰 화면의 설정 팝오버가 닫힌다)
-    lectionarySection.appendChild(makeToggleRow({
+    // 예식문의 독서 후 송가(ADR-059 §1, §3, 사용자 결정 2026-11-30). 켜면 송가 배정표의 요일별 송가다. 줄은 「성무일과」가 예식문 전체일 때만 보인다
+    // (아래 `showRiteRows`). 설정을 따라 연 탭과 탭 링크가 바뀌므로 「성무일과」 줄과 같이 다시 그린다. 독서만이면 바뀌는 것이 없어 다시 그리지
+    // 않는다(다시 그리면 큰 화면의 설정 팝오버가 닫힌다). 줄은 독서만일 때 숨지만, 동기화로 받은 형식이 설정 줄을 다시 그리기 전에 바뀔 수 있어 이 확인을 남긴다
+    const canticlesRow = makeToggleRow({
       labelText: "요일별 송가",
       checked: loadOfficeCanticles() === "weekly",
       getCaption: (on) => (on ? "요일과 절기에 맞춘 송가" : "기본 송가만 사용"),
@@ -1325,9 +1326,23 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         if (parsePath().view === "lectionary" && loadOfficeBody() === "rite") redrawThenAnnounce(result, true);
         else announce(result);
       },
-    }));
+    });
+    lectionarySection.appendChild(canticlesRow);
     // 해 질 때 저녁기도(ADR-074 §3). 기도를 여는 시각을 바꾸는 설정이라 전례독서 섹션에 둔다
-    for (const r of makeSunsetRows()) lectionarySection.appendChild(r);
+    const sunsetRows = makeSunsetRows();
+    for (const r of sunsetRows) lectionarySection.appendChild(r);
+    // 「요일별 송가」와 「해 질 때 저녁기도」는 「성무일과」가 예식문 전체일 때만 보인다(ADR-059 §1, ADR-074 §3, 사용자 결정 2026-12-11).
+    // 숨겨도 저장된 값은 그대로다. 해 질 때 저녁기도는 숨긴 동안에도 독서만의 저녁기도와 저녁 전례를 여는 시각에 쓴다(ADR-074 §1, §5).
+    // 「읽던 페이지에서 시작」을 숨기는 방식과 같다(ADR-041 §3)
+    /** @param {boolean} shown */
+    function showRiteRows(shown) {
+      canticlesRow.hidden = !shown;
+      const [sunsetRow] = sunsetRows;
+      sunsetRow.hidden = !shown;
+      // The ⓘ description below the row follows its button's aria-expanded (makeInfoRow), so close it through the button.
+      if (!shown) sunsetRow.querySelector(".settings-drive-info-btn")?.setAttribute("aria-expanded", "false");
+    }
+    showRiteRows(loadOfficeBody() === "rite");
     appendParishRows(lectionarySection);
     appendSaintRows(lectionarySection);
     target.appendChild(lectionarySection);
