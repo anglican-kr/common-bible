@@ -381,11 +381,12 @@ _$("update-modal-later").addEventListener("click", closeUpdateDialog);
 _$("update-modal-close").addEventListener("click", closeUpdateDialog);
 _$("update-scrim").addEventListener("click", closeUpdateDialog);
 _$("update-modal-update").addEventListener("click", () => {
-  const worker = updateDialogWorker;
+  // The worker waiting now: a newer one may have come after the dialog opened (its version is on the way to the title).
+  const worker = swRegistration?.waiting ?? updateDialogWorker;
   closeUpdateDialog();
   try {
     worker?.postMessage({ type: "SKIP_WAITING" });
-  } catch { /* the worker went away (another update replaced it): its own dialog follows */ }
+  } catch { /* the worker went away (another update replaced it): the next one's own call opens the dialog */ }
 });
 
 // ── 새 버전을 찾는 때(ADR-075 §5) ──
@@ -553,27 +554,31 @@ function registerServiceWorker() {
 
   /**
    * Show the update dialog for the waiting worker (ADR-075 §2). The version comes from the worker itself (up to 1.5 s).
-   * A manual check opens it at once, closing the settings it was pressed in; otherwise it waits until no other window
-   * blocks the app, so it never lands on something the user is doing.
+   * It waits until no other window blocks the app, so it never lands on or under something the user is doing; a manual
+   * check first closes the settings it was pressed in, so it opens at once unless the user opened another window while
+   * the version was still installing. A newer version that comes while the dialog is open for an older one takes the
+   * dialog over in place: the older worker will never switch.
    * @param {ServiceWorker} waitingSW
    */
   async function showUpdateDialog(waitingSW) {
-    if (updateOverlay.isOpen) return;
+    if (updateOverlay.isOpen && updateDialogWorker === waitingSW) return;
     const ticket = ++updateDialogTicket;
     const { version, build } = await fetchWaitingVersion(waitingSW);
     // 「자동 업데이트」 was switched on (which also withdraws a manual check's ask), or the data check required the update,
     // during the round-trip or while waiting for the other windows.
-    const stillWanted = () => ticket === updateDialogTicket && !updateOverlay.isOpen
+    const stillWanted = () => ticket === updateDialogTicket && !(updateOverlay.isOpen && updateDialogWorker === waitingSW)
       && !((loadAutoUpdate() && !updateNoticeAsked) || appUpdateRequired);
     if (!stillWanted()) return;
-    if (updateNoticeAsked) {
-      window.closeSettings?.();
+    if (updateOverlay.isOpen) {
       openUpdateDialog(waitingSW, version, build);
       return;
     }
+    if (updateNoticeAsked) window.closeSettings?.();
     window.appOverlay.whenNoOverlayOpen(() => {
       // A worker replaced meanwhile has its own call (`onWaiting`).
-      if (stillWanted() && swRegistration?.waiting === waitingSW) openUpdateDialog(waitingSW, version, build);
+      if (stillWanted() && !updateOverlay.isOpen && swRegistration?.waiting === waitingSW) {
+        openUpdateDialog(waitingSW, version, build);
+      }
     });
   }
 

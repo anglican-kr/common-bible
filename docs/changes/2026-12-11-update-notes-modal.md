@@ -31,7 +31,7 @@ title: "feat: 업데이트 알림을 릴리스 노트 모달로"
 
 - 유닛: `node --test tests/unit/*.test.js` 2780 통과, 0 실패, 0 건너뜀(데이터 서브모듈을 받아 실데이터 시험까지). 새 `release-notes.test.js` 16, `app.test.js`의 확인 주기 4, `overlay.test.js` 1, `sw.test.js` 1. 각 테스트가 구현 전에 실패하는 것을 먼저 보았다.
 - 타입 검사: `npm run typecheck` 통과.
-- e2e(Chromium, `python3 scripts/serve.py 8080`): `test_update_dialog.py` 15, `test_auto_update.py` 66, `test_safe_area_sides.py` 34 통과(115). `test_settings.py`의 업데이트와 버전 시험 6 통과. GitHub API 요청은 가로채 정한 답을 주었다.
+- e2e(Chromium, `python3 scripts/serve.py 8080`): `test_update_dialog.py` 17, `test_auto_update.py` 66, `test_safe_area_sides.py` 34 통과(117). `test_settings.py`의 업데이트와 버전 시험 6 통과. GitHub API 요청은 가로채 정한 답을 주었다.
 - 실제 GitHub API에서 노트를 받는 것과 아이폰에서의 모양은 dev 배포 뒤에 확인한다.
 
 ## 갱신한 문서
@@ -44,3 +44,13 @@ title: "feat: 업데이트 알림을 릴리스 노트 모달로"
 - `DESIGN.md`: §6의 업데이트 모달, 하단 알림 열, 모달 목록, 업데이트 확인의 주기와 서비스 워커 업데이트 흐름
 - `tests/README.md`: `test_update_dialog.py`(전 `test_update_toast.py`), `release-notes.test.js`, 유닛 셋의 건수
 - `privacy.html`: 1-4절 「새 버전 안내 (GitHub)」
+
+## 리뷰 반영
+
+- 1회차(PR을 열기 전, 새 검토자가 브랜치 전체를 보았다. 중요 1, 사소 6).
+  - 고쳤다: 「지금 확인」을 눌렀을 때 새 버전이 아직 설치 중이면, 설치가 끝나기 전에 연 창(북마크 서랍) 밑에 모달이 열려 누를 수 없고 키보드 포커스가 그 안에 갇혔다. 직접 확인한 것도 설정을 닫은 뒤 다른 창이 모두 닫히기를 기다린다. e2e `test_manual_check_dialog_waits_for_a_window_opened_while_installing`이 고치기 전에 실패하는 것을 보았다.
+  - 고쳤다(사소에서 올림): 모달이 열린 동안 더 새 버전이 오면 모달은 앞의 버전에 머물고, 「업데이트」는 이미 대신된 워커에 보내 아무 일도 하지 않았다. 앱으로 돌아올 때마다 찾게 되어 dev에서 잘 생길 수 있다. 모달을 그 버전으로 바꾸고 「업데이트」는 그때 기다리는 워커에 보낸다. e2e `test_update_dialog_follows_a_newer_version_that_comes_while_it_is_open`이 고치기 전에 실패하는 것을 보았다.
+  - 고쳤다(문서): ADR-075 §5의 찾는 요청을 「요청 몇 개」로 바로잡았다(서비스 워커가 불러오는 스크립트도 묻는다). 「검토한 대안」에 한 시간마다 찾기를 더했다.
+  - 두었다: 노트를 받는 시한 8초는 태그를 여럿 물어도 합한 것이다. ADR-075 §3이 그렇게 정했고, 운영 배포 직후에 다음 태그로 넘어가는 경우는 빠른 404다.
+  - 두었다(사소): 앱을 열 때 저절로 뜬 모달 위에 설치 안내가 겹칠 수 있다(모바일 브라우저, 자동 업데이트 끔, 설치 안내를 띄울 방문이 겹칠 때). dev 빌드의 대체 노트가 제목만이면 제목만 보인다. 저절로 뜰 때 창이 아닌 하던 일(찾지 않은 검색어, 고른 절)은 기다리지 않는다. `https:example.org` 같은 표기가 링크가 된다(같은 사이트 주소로 풀려 해는 없다). 제목 끝의 `#`을 지운다.
+

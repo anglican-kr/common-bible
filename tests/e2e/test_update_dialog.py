@@ -310,6 +310,81 @@ def test_update_dialog_keeps_room_for_the_notes_on_a_low_screen(browser):
     assert box["height"] >= 340, box
 
 
+# 설치를 시험이 정하는 등록. window.__install(version, build)이 새 워커를 설치해 기다리게 하고(updatefound, statechange),
+# window.__startInstall(version, build)과 window.__finishInstall()은 그 둘을 나눈다. 워커가 받은 메시지는 window.__sw에
+# { to: version, type }로 모은다. 처음에는 기다리는 워커가 없다.
+_SW_INSTALL_STUB = """
+window.__sw = [];
+navigator.serviceWorker.register = async function() {
+    const listeners = {};
+    const reg = { waiting: null, installing: null, active: {},
+        addEventListener: function(t, f) { (listeners[t] = listeners[t] || []).push(f); }, update: async function() {} };
+    let pending = null;
+    window.__startInstall = function(version, build) {
+        const sl = [];
+        const w = { state: 'installing',
+            addEventListener: function(t, f) { if (t === 'statechange') sl.push(f); },
+            postMessage: function(msg, transfer) {
+                window.__sw.push({ to: version, type: msg && msg.type });
+                if (msg && msg.type === 'GET_VERSION' && transfer && transfer[0]) transfer[0].postMessage({ version: version, build: build });
+            } };
+        reg.installing = w;
+        (listeners.updatefound || []).forEach(function(f) { f(); });
+        pending = { w: w, sl: sl };
+    };
+    window.__finishInstall = function() {
+        const p = pending;
+        reg.installing = null;
+        reg.waiting = p.w;
+        p.w.state = 'installed';
+        p.sl.forEach(function(f) { f(new Event('statechange')); });
+    };
+    window.__install = function(version, build) { window.__startInstall(version, build); window.__finishInstall(); };
+    return reg;
+};
+"""
+
+
+def test_update_dialog_follows_a_newer_version_that_comes_while_it_is_open(browser):
+    """모달이 열린 동안 더 새 버전의 설치가 끝나면 모달이 그 버전으로 바뀌고, 「업데이트」는 그 워커에 보낸다. 앞의 워커는 새 워커가
+    대신해 바뀌지 않는다(코드 리뷰 2026-12-11)."""
+    ctx, page = _page(browser, _SW_INSTALL_STUB, answers={"2.3.19.1": NOTES_2_3_13, "2.3.20.1": "### 새 판"})
+    try:
+        page.wait_for_function("() => typeof window.__install === 'function' && typeof window.checkForUpdates === 'function'")
+        page.evaluate("() => window.__install('2.3.19', 1)")
+        page.wait_for_selector(DIALOG, timeout=5_000)
+        page.wait_for_function("() => document.getElementById('update-modal-title').textContent === '새 버전 2.3.19.1'")
+        page.evaluate("() => window.__install('2.3.20', 1)")
+        page.wait_for_function("() => document.getElementById('update-modal-title').textContent === '새 버전 2.3.20.1'", timeout=5_000)
+        page.wait_for_function("() => document.querySelector('#update-modal-notes h3')?.textContent === '새 판'", timeout=5_000)
+        assert page.locator(DIALOG).count() == 1
+        page.click("#update-modal-update")
+        skips = page.evaluate("() => window.__sw.filter((m) => m.type === 'SKIP_WAITING')")
+        assert skips == [{"to": "2.3.20", "type": "SKIP_WAITING"}], skips
+    finally:
+        ctx.close()
+
+
+def test_manual_check_dialog_waits_for_a_window_opened_while_installing(browser):
+    """「지금 확인」을 눌렀을 때 새 버전이 아직 설치 중이면, 설치가 끝나기 전에 연 창(북마크 서랍) 밑에 모달을 열지 않는다. 그 창이
+    닫힌 뒤에 연다(코드 리뷰 2026-12-11)."""
+    ctx, page = _page(browser, _SW_INSTALL_STUB, viewport={"width": 1280, "height": 800})
+    try:
+        page.wait_for_function("() => typeof window.__startInstall === 'function' && typeof window.checkForUpdates === 'function'")
+        page.evaluate("() => window.__startInstall('2.3.19', 1)")
+        assert page.evaluate("() => window.checkForUpdates()") == {"ok": True, "status": "installing"}
+        page.evaluate("() => window.openBookmarkDrawer(null, null)")
+        page.wait_for_selector("#bookmark-drawer:not([hidden])")
+        page.evaluate("() => window.__finishInstall()")
+        page.wait_for_function("() => window.__sw.some((m) => m.type === 'GET_VERSION')", timeout=5_000)
+        page.wait_for_timeout(500)
+        assert page.locator(DIALOG).count() == 0
+        page.click("#bookmark-drawer-close")
+        page.wait_for_selector(DIALOG, timeout=5_000)
+    finally:
+        ctx.close()
+
+
 # ── 단추 ─────────────────────────────────────────────────────────────────────
 
 def test_update_button_sends_skip_waiting(browser):
