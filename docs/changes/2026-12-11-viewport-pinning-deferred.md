@@ -1,6 +1,7 @@
 ---
 date: 2026-12-11
 branch: claude/awesome-bohr-4euznt
+pr: 913
 title: "docs: 화면 보정을 더 넓히지 않기로 한 결정 적기"
 ---
 
