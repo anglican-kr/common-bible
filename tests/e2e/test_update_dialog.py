@@ -281,6 +281,35 @@ def test_update_dialog_focuses_the_title_without_a_ring_around_the_notes(browser
         ctx.close()
 
 
+LONG_NOTES = "\n".join(["### 새 기능", ""] + [f"- 긴 노트의 {n}번째 줄입니다. 화면보다 길어 노트 칸 안에서 스크롤합니다." for n in range(1, 41)])
+
+
+def _dialog_height(browser, viewport):
+    ctx, page = _page(browser, _responding("2.3.13", 2), answers={"2.3.13.2": LONG_NOTES}, viewport=viewport)
+    try:
+        page.wait_for_selector(f"{NOTES} li", timeout=5_000)
+        return page.evaluate("""() => { const m = document.getElementById('update-modal').getBoundingClientRect();
+            const n = document.getElementById('update-modal-notes');
+            return { height: m.height, top: m.top, bottom: m.bottom, scrolls: n.scrollHeight > n.clientHeight }; }""")
+    finally:
+        ctx.close()
+
+
+def test_update_dialog_leaves_the_screen_behind_it_visible_on_a_phone(browser):
+    """세로로 든 휴대폰에서 노트가 길어도 모달은 화면 높이의 70%까지만 쓴다(사용자 요청 2026-12-11). 노트는 칸 안에서 스크롤한다."""
+    box = _dialog_height(browser, {"width": 390, "height": 844})
+    assert box["scrolls"], box
+    assert box["height"] <= 0.7 * 844 + 1, box
+    assert box["height"] >= 0.6 * 844, box
+
+
+def test_update_dialog_keeps_room_for_the_notes_on_a_low_screen(browser):
+    """가로로 든 휴대폰(높이 390px)에서는 화면 안까지 써서 노트를 읽을 자리를 남긴다(known-issues §94의 상한)."""
+    box = _dialog_height(browser, {"width": 844, "height": 390})
+    assert box["top"] >= 16 - 1 and box["bottom"] <= 390 - 16 + 1, box
+    assert box["height"] >= 340, box
+
+
 # ── 단추 ─────────────────────────────────────────────────────────────────────
 
 def test_update_button_sends_skip_waiting(browser):

@@ -8932,6 +8932,13 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   overscroll-behavior: contain;
 }
 
+/* The update dialog stops at 70% of the screen height, so the screen behind it still shows around it (사용자 요청
+   2026-12-11): long notes scroll inside their box. A low screen (a phone held sideways) keeps at least 22rem for the
+   notes, up to the bound above. */
+#update-modal {
+  max-height: min(calc(100dvh - var(--dialog-gap-top) - var(--dialog-gap-bottom)), max(70dvh, 22rem));
+}
+
 #bm-import-merge {
   padding: var(--space-2) var(--space-4);
   background: var(--accent);
