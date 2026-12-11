@@ -31,4 +31,8 @@ title: "feat: 요일별 송가와 해 질 때 저녁기도를 예식문 전체�
 - `docs/decisions/074-evening-prayer-at-sunset.md`: 요약 3과 §3의 자리, 「독서만」이면 숨기되 설정은 그대로 쓴다는 항목, 「검토한 대안」 셋
 - `docs/decisions/041-settings-structure-and-lectionary-preferences.md`: §1 표의 전례독서 섹션
 - `docs/topics/liturgical.md`: 「지금 동작」의 요일별 송가와 해 질 때 저녁기도 줄
-- `docs/topics/design-system.md`: 「지금 동작」의 전례독서 섹션 차례
+- `docs/topics/design-system.md`: 「지금 동작」의 전례독서 섹션 차례, 「남은 일」의 동기화로 받은 설정이 열린 설정 화면에 보이지 않는 항목
+
+## 리뷰 반영
+
+- 1회차(로컬 코드 리뷰, medium): 사소한 지적 하나. 설정 화면을 열어 둔 채 다른 기기의 「성무일과」를 동기화로 받으면 두 줄이 그 값에 맞춰 숨거나 보이지 않는다. 「성무일과」 단추 자체도 옛 값을 보이는, 이미 적힌 문제(`topics/design-system.md` 「남은 일」, 2026-11-09)가 두 줄에도 해당하는 것이다. 고치려면 동기화 뒤 설정 화면을 다시 그려야 해 이 PR의 범위 밖이다. 고치지 않고 그 항목에 두 줄을 적었다(사용자 결정 2026-12-11).
