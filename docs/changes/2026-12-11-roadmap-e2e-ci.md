@@ -1,4 +1,5 @@
 ---
+pr: 915
 date: 2026-12-11
 branch: docs-roadmap-e2e-ci
 title: "docs: 로드맵의 짧은 본문 항목 보류 및 e2e CI 작업 시작"
