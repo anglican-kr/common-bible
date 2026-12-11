@@ -81,7 +81,8 @@ def test_자정부터_5시_전까지는_밤기도(seoul_context, hour, minute, r
     pytest.param(57, "/lectionary?office=evening", "저녁기도", id="1957"),
 ])
 def test_위치가_있으면_해_질_때부터_저녁기도(seoul_context, minute, address, current):
-    """설정을 켠 기기는 저장한 위치로 그날 해 지는 시각을 계산해 그때부터 저녁기도를 연다. 2026-06-22 서울은 19시 57분이다(ADR-074 §2)."""
+    """설정을 켠 기기는 저장한 위치로 그날 해 지는 시각을 계산해 그때부터 저녁기도를 연다. 2026-06-22 서울은 19시 57분이다(ADR-074 §2).
+    「독서만」이면 설정 줄은 숨지만 저장한 위치는 그대로 쓴다(ADR-074 §3, 사용자 결정 2026-12-11). 이 시험은 독서만이다."""
     page = seoul_context.new_page()
     _set_place(page)
     _at(page, 2026, 6, 22, 19, minute)
@@ -263,10 +264,18 @@ def _place_context(browser, allow=True, viewport=MOBILE_VIEWPORT):
 
 
 def _open_settings(page):
+    """설정 화면을 열고 「성무일과」를 「예식문 전체」로 고른다. 이 줄은 예식문 전체일 때만 보인다(ADR-074 §3, 사용자 결정 2026-12-11)."""
     _at(page, 2026, 12, 10, 12, 0)
     page.goto(f"{BASE}/settings")
     page.wait_for_selector(SWITCH, state="attached", timeout=20_000)
+    assert page.locator(".settings-view .sunset-row").is_hidden()
+    page.locator(".settings-view").get_by_role("group", name="성무일과").get_by_role("button", name="예식문 전체").click()
+    page.locator(".settings-view .sunset-row").wait_for(state="visible")
     page.evaluate(RECORD_ANNOUNCEMENTS)
+
+
+def _choose_readings_only(page):
+    page.locator(".settings-view").get_by_role("group", name="성무일과").get_by_role("button", name="독서만").click()
 
 
 def _toggle(page):
@@ -418,6 +427,10 @@ def test_위치를_방문_기록으로_보내지_않는다(browser):
         _open_settings(page)
         _toggle(page)
         page.wait_for_function(f"() => localStorage.getItem('{PLACE_KEY}') !== null", timeout=20_000)
+        # 독서만으로 돌아가 줄을 숨겨도 위치는 남는다. 12시에 연 전례독서는 감사성찬례 탭이다
+        _choose_readings_only(page)
+        page.locator(".settings-view .sunset-row").wait_for(state="hidden")
+        assert _stored(page) is not None
         page.goto(f"{BASE}/lectionary?office=auto")
         page.wait_for_selector(".lect-reading .verse", timeout=20_000)
         page.wait_for_timeout(1000)
