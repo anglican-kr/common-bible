@@ -11,7 +11,7 @@
 // DOMContentLoaded bootstrap that kicks off route() and the deferred
 // init chain. Everything else lives in js/app/*.js or js/sync/*.js.
 
-const { _$, el, releaseUrl, versionLabel } = window.appHelpers;
+const { _$, el, releaseUrl, versionLabel, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
 const { watchBar } = window.appBars;
 const {
   loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes, loadAutoUpdate,
@@ -60,6 +60,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     // The list of an open <select> takes this key for itself: settings stay up for the next one (ADR-041 §9).
     if (isOpenSelect(e.target)) return;
+    // The update dialog opens over everything else (ADR-075 §2), so it closes first.
+    if (closeUpdateDialog()) return;
     // Escape closes the topmost layer first, and each layer returns so a single
     // Escape never collapses two layers at once. The mobile search input takes
     // its own Escape before this runs (search.js, ADR-048 §5).
@@ -86,7 +88,8 @@ document.addEventListener("keydown", (e) => {
   // getter; null while no chapter audio is loaded.
   const audio = window.getCurrentAudio?.();
   const target = e.target;
-  if (e.key === " " && audio && target instanceof Element && !["INPUT", "BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName)) {
+  if (e.key === " " && audio && target instanceof Element && !["INPUT", "BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName)
+    && !target.closest("#update-modal")) {
     e.preventDefault();
     // The bar's play button: the press is announced and stops an advance still waiting (audio-engine.js `toggle`).
     window.toggleAudio?.();
@@ -279,7 +282,8 @@ function updateBlocked(doc, audio, overlayShown, searchedQuery) {
 /** @returns {boolean} the app is hidden and nothing is in progress, so it may reload now */
 function idleForUpdate() {
   return document.visibilityState === "hidden"
-    && !updateBlocked(document, window.getCurrentAudio?.() ?? null, window.appOverlay?.anyOverlayShown() ?? false, searchedQuery());
+    && !updateBlocked(document, window.getCurrentAudio?.() ?? null,
+      window.appOverlay?.anyOverlayShown({ exceptPanel: $updateModal }) ?? false, searchedQuery());
 }
 
 /** @returns {string} the query the shown search screen searched; "" on any other screen (routing.js sets the fields so) */
@@ -291,6 +295,97 @@ function searchedQuery() {
 // 연속 재생이 화면을 다음 장으로 옮기지 않고 미루는 때다(audio-engine.js, ADR-073 §3). 자동 업데이트가 화면을 다시 불러오지 않는 때와
 // 같고(ADR-067 §2), 재생 중인 소리는 따지지 않는다. 화면을 옮기면 열린 창이 닫히고 절 고르기가 끝나 쓰던 글이 사라진다.
 window.userBusy = () => updateBlocked(document, null, window.appOverlay?.anyOverlayShown({ exceptFollowsAudio: true }) ?? false, searchedQuery());
+
+// ── 업데이트 모달(ADR-075) ──
+// 새 버전의 릴리스 노트와 단추 「나중에」, 「업데이트」. 뜨는 때는 전의 토스트와 같다(아래 `onWaiting`, ADR-075 §2). 노트는 열 때마다
+// release-notes.js를 불러 GitHub에서 받는다(§3). 받는 동안이나 받지 못해도 단추는 쓸 수 있다.
+const UPDATE_NOTES_LOADING = "릴리스 노트를 불러오는 중입니다.";
+const UPDATE_NOTES_FAILED = "릴리스 노트를 불러오지 못했습니다.";
+const $updateModal = _$("update-modal");
+const $updateTitle = _$("update-modal-title");
+const $updateNotes = _$("update-modal-notes");
+const $updateLink = /** @type {HTMLAnchorElement} */ (_$("update-modal-link"));
+
+// The settings' 「지금 확인」 found a new version (ADR-067 §3, 사용자 결정 2026-12-05). The user asked, so the dialog shows
+// with 「자동 업데이트」 on as well: at once for a version already waiting, when the install finishes for one still
+// installing. The ask is answered when the dialog closes (either button), the switch is turned on again
+// (`applyAutoUpdateSetting`), the install it waited for fails (`trackInstalling`) or the page reloads.
+let updateNoticeAsked = false;
+/** @type {ServiceWorker | null} the waiting worker the open dialog switches to */
+let updateDialogWorker = null;
+// Bumped at each open and close: notes that arrive after their dialog closed, or after the next one opened, are dropped.
+let updateNotesSeq = 0;
+
+const updateOverlay = window.appOverlay.createOverlay({
+  panel: $updateModal,
+  scrim: _$("update-scrim"),
+  inertSelectors: `${SHEET_INERT_SELECTORS}, #bm-select-bar, #notice-stack`,
+  // The notes first: it is what the dialog is for, and the arrow keys scroll it. Escape goes through the coordinator above.
+  initialFocus: () => $updateNotes,
+  onClose: () => {
+    updateNotesSeq++;
+    updateDialogWorker = null;
+    updateNoticeAsked = false;
+  },
+});
+
+/**
+ * @param {string} text
+ * @param {boolean} busy  still fetching (`aria-busy` on the notes)
+ */
+function showUpdateNotesStatus(text, busy) {
+  $updateNotes.replaceChildren(el("p", { className: "update-notes-status", role: "status" }, text));
+  if (busy) $updateNotes.setAttribute("aria-busy", "true");
+  else $updateNotes.removeAttribute("aria-busy");
+}
+
+/**
+ * Open the dialog for the waiting worker: the title and the link at once, the notes when they arrive (ADR-075 §1, §3).
+ * The title and link follow the old toast's rules: the build id "X.Y.Z.N" when its number is known, and the build's
+ * pre-release on a dev host, the version's Release elsewhere (ADR-063 §1, ADR-070 §4).
+ * @param {ServiceWorker} waitingSW
+ * @param {string} version
+ * @param {number} build
+ */
+function openUpdateDialog(waitingSW, version, build) {
+  const label = versionLabel(version, build);
+  $updateTitle.textContent = label ? `새 버전 ${label}` : "새 버전";
+  $updateLink.href = releaseUrl(version, build, location.hostname);
+  showUpdateNotesStatus(UPDATE_NOTES_LOADING, true);
+  updateOverlay.open();
+  updateDialogWorker = waitingSW;
+  const seq = ++updateNotesSeq;
+  const failed = () => { if (seq === updateNotesSeq) showUpdateNotesStatus(UPDATE_NOTES_FAILED, false); };
+  import("./app/release-notes.js").then(async (notes) => {
+    const body = await notes.fetchReleaseNotes(notes.releaseNotesTags(version, build, isDevHost(location.hostname)));
+    const blocks = body ? notes.parseReleaseNotes(body) : [];
+    if (seq !== updateNotesSeq) return;
+    if (!blocks.length) {
+      failed();
+      return;
+    }
+    $updateNotes.replaceChildren(notes.renderReleaseNotes(blocks));
+    $updateNotes.removeAttribute("aria-busy");
+  }).catch(failed);
+}
+
+/** @returns {boolean} whether the dialog was open */
+function closeUpdateDialog() {
+  if (!updateOverlay.isOpen) return false;
+  updateOverlay.close();
+  return true;
+}
+
+_$("update-modal-later").addEventListener("click", closeUpdateDialog);
+_$("update-modal-close").addEventListener("click", closeUpdateDialog);
+_$("update-scrim").addEventListener("click", closeUpdateDialog);
+_$("update-modal-update").addEventListener("click", () => {
+  const worker = updateDialogWorker;
+  closeUpdateDialog();
+  try {
+    worker?.postMessage({ type: "SKIP_WAITING" });
+  } catch { /* the worker went away (another update replaced it): its own dialog follows */ }
+});
 
 // ── Service Worker Registration & Update ──
 // Registration runs from the deferred startup hook (DOMContentLoaded → requestIdleCallback)
@@ -305,7 +400,7 @@ let reloadingForSwitch = false;
 
 /**
  * Reload when another service worker takes this page. Listened for from the start, before the first route: another tab
- * can switch while this one is still drawing its first screen (the toast's button, data the app cannot read), and the
+ * can switch while this one is still drawing its first screen (the update dialog's button, data the app cannot read), and the
  * page would otherwise run on under the new worker, which serves the new build's files to this old app. A switch before
  * this module ran (while the modules before it were fetched) is noted by pre-fetch.js, the page's first script, and
  * reloads at once (`swSwitchedBeforeApp`). The rest of the update code waits for the first route (`registerServiceWorker`).
@@ -364,7 +459,7 @@ function registerServiceWorker() {
 
   // Ask the waiting SW for the version (with its app commit and build number) it has cached, since loadVersion()
   // returns the version of the currently running app (served by the active SW).
-  // Falls back to "" on timeout/error so the toast still renders.
+  // Falls back to "" on timeout/error so the dialog still opens.
   /** @param {ServiceWorker} waitingSW @returns {Promise<{ version: string, app: string, build: number }>} */
   function fetchWaitingVersion(waitingSW) {
     return new Promise((resolve) => {
@@ -391,17 +486,16 @@ function registerServiceWorker() {
     });
   }
 
-  // The settings' 「지금 확인」 found a new version (ADR-067 §3, 사용자 결정 2026-12-05). The user asked, so the toast shows
-  // with 「자동 업데이트」 on as well: at once for a version already waiting, when the install finishes for one still
-  // installing. It lasts until the toast's button is pressed, the switch is turned on again (`applyAutoUpdateSetting`),
-  // the install it waited for fails (`trackInstalling`) or the page reloads.
-  let updateNoticeAsked = false;
+  // Bumped by each call of `showUpdateDialog`: after the version round-trip only the latest call goes on (a second call
+  // while the first waits — the settings' check right after registration — shows one dialog), and a dialog waiting for
+  // other windows to close is dropped once a later call or the switch takes over.
+  let updateDialogTicket = 0;
 
   /**
    * The one entry point for "a new worker is waiting": registration, an install that finished, the settings' manual
-   * check. Data this app cannot read switches at once (ADR-063 §5). With 「자동 업데이트」 on there is no toast unless the
+   * check. Data this app cannot read switches at once (ADR-063 §5). With 「자동 업데이트」 on there is no dialog unless the
    * manual check asked for it; a page already hidden asks to switch now, a visible one when it is hidden (ADR-067 §1).
-   * Off: the toast, as before.
+   * Off: the update dialog (ADR-075 §2).
    * @param {ServiceWorker} waitingSW
    */
   function onWaiting(waitingSW) {
@@ -413,7 +507,7 @@ function registerServiceWorker() {
       return;
     }
     if (loadAutoUpdate()) requestIdleSwitch(waitingSW);
-    if (!loadAutoUpdate() || updateNoticeAsked) showUpdateToast(waitingSW);
+    if (!loadAutoUpdate() || updateNoticeAsked) showUpdateDialog(waitingSW);
   }
 
   /** @param {ServiceWorker} waitingSW */
@@ -424,39 +518,30 @@ function registerServiceWorker() {
     } catch { /* the worker went away (another update replaced it): nothing to switch to */ }
   }
 
-  /** @param {ServiceWorker} waitingSW */
-  async function showUpdateToast(waitingSW) {
-    // Prevent duplicate toasts — checked again after the version round-trip (up to 1.5 s): a second call (the
-    // settings panel's 「업데이트 지금 확인」, or another statechange) that arrives meanwhile also passes the first
-    // check, and both would append a toast with the same ids (PR #353 리뷰, 2026-10-17).
-    if (document.getElementById("sw-update-toast")) return;
+  /**
+   * Show the update dialog for the waiting worker (ADR-075 §2). The version comes from the worker itself (up to 1.5 s).
+   * A manual check opens it at once, closing the settings it was pressed in; otherwise it waits until no other window
+   * blocks the app, so it never lands on something the user is doing.
+   * @param {ServiceWorker} waitingSW
+   */
+  async function showUpdateDialog(waitingSW) {
+    if (updateOverlay.isOpen) return;
+    const ticket = ++updateDialogTicket;
     const { version, build } = await fetchWaitingVersion(waitingSW);
-    if (document.getElementById("sw-update-toast")) return;
-    // 「자동 업데이트」 was switched on (which also withdraws a manual check's ask), or the data check required the
-    // update, during the round-trip.
-    if ((loadAutoUpdate() && !updateNoticeAsked) || appUpdateRequired) return;
-    const btn = el("button", { id: "sw-update-btn", "aria-label": "새 버전이 있습니다." }, "업데이트");
-    // The new build's id "X.Y.Z.N" (or the version alone when its number is unknown) and its release notes: its
-    // pre-release on dev, the version's Release elsewhere (ADR-063 §1, ADR-070 §4).
-    const versionLink = el("a", {
-      href: releaseUrl(version, build, location.hostname),
-      target: "_blank",
-      rel: "noopener noreferrer",
-      id: "sw-update-release-link",
-    }, versionLabel(version, build) || "최신 버전");
-    const toast = el("div", { id: "sw-update-toast", role: "alert", "aria-label": "앱 업데이트 알림" },
-      el("span", {}, "새 버전이 있습니다: "),
-      versionLink,
-      btn,
-    );
-    btn.addEventListener("click", () => {
-      // The ask is answered: if the switch does not happen (the worker was replaced meanwhile), a version found
-      // later is not announced on the strength of this one.
-      updateNoticeAsked = false;
-      waitingSW.postMessage({ type: "SKIP_WAITING" });
-      toast.remove();
+    // 「자동 업데이트」 was switched on (which also withdraws a manual check's ask), or the data check required the update,
+    // during the round-trip or while waiting for the other windows.
+    const stillWanted = () => ticket === updateDialogTicket && !updateOverlay.isOpen
+      && !((loadAutoUpdate() && !updateNoticeAsked) || appUpdateRequired);
+    if (!stillWanted()) return;
+    if (updateNoticeAsked) {
+      window.closeSettings?.();
+      openUpdateDialog(waitingSW, version, build);
+      return;
+    }
+    window.appOverlay.whenNoOverlayOpen(() => {
+      // A worker replaced meanwhile has its own call (`onWaiting`).
+      if (stillWanted() && swRegistration?.waiting === waitingSW) openUpdateDialog(waitingSW, version, build);
     });
-    (document.getElementById("notice-stack") ?? document.body).appendChild(toast);
   }
 
   /** @param {ServiceWorkerRegistration} reg */
@@ -512,16 +597,18 @@ function registerServiceWorker() {
     requestIdleSwitch(waiting);
   });
 
-  // The settings switch 「자동 업데이트」 changed (settings-ui.js, ADR-067 §3): on removes the toast — one a manual check
-  // asked for too — and follows §1; off shows the toast for a version already waiting.
+  // The settings switch 「자동 업데이트」 changed (settings-ui.js, ADR-067 §3): on closes the update dialog — one a manual
+  // check asked for too, and one still waiting for other windows — and follows §1; off shows the dialog for a version
+  // already waiting, once the settings close (ADR-075 §2).
   window.applyAutoUpdateSetting = () => {
     const waiting = swRegistration?.waiting;
     if (loadAutoUpdate()) {
       updateNoticeAsked = false;
-      document.getElementById("sw-update-toast")?.remove();
+      updateDialogTicket++;
+      closeUpdateDialog();
       if (waiting) requestIdleSwitch(waiting);
     } else if (waiting && !appUpdateRequired) {
-      showUpdateToast(waiting);
+      showUpdateDialog(waiting);
     }
   };
 
@@ -539,15 +626,15 @@ function registerServiceWorker() {
 
     // Manual check trigger — settings panel's "업데이트 지금 확인" button calls this (shown with 「자동 업데이트」 on or
     // off, ADR-067 §3). Returns a small status object so the caller can render transient feedback ("최신 버전" /
-    // "업데이트 발견" / "오류"). A version it finds shows the update toast whatever the switch says: the same toast
-    // the switched-off flow uses.
+    // "업데이트 발견" / "오류"). A version it finds shows the update dialog whatever the switch says: the same dialog
+    // the switched-off flow uses (ADR-075 §2).
     // No active worker yet means the app was just opened for the first time and the worker installing (or briefly
-    // waiting) is its first one, not a new version: 「최신 버전」, and no toast is asked for (코드 리뷰 2026-12-05).
-    /** @returns {"waiting" | "installing" | null} the new version found, after asking for its toast */
+    // waiting) is its first one, not a new version: 「최신 버전」, and no dialog is asked for (코드 리뷰 2026-12-05).
+    /** @returns {"waiting" | "installing" | null} the new version found, after asking for its dialog */
     const noticeFound = () => {
       if (!reg.active || (!reg.waiting && !reg.installing)) return null;
       updateNoticeAsked = true;
-      if (!reg.waiting) return "installing";   // `trackInstalling` shows the toast when the install finishes
+      if (!reg.waiting) return "installing";   // `trackInstalling` shows the dialog when the install finishes
       onWaiting(reg.waiting);
       return "waiting";
     };

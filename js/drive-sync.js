@@ -78,8 +78,8 @@ localStorage.removeItem("bible-drive-silent-blocked");
 })();
 
 // ── Snackbar (UI notification, called by state machine and other modules) ─────
-// Lives in #notice-stack with the update toast, so notices stack instead of overlapping, and the stack sits above the
-// tab bar, audio bar and selection bars (tabbar.js placeNotices). The look is `.snackbar` in style.css.
+// Lives in #notice-stack with the other notices (app.js's update notice), so they stack instead of overlapping, and the
+// stack sits above the tab bar, audio bar and selection bars (tabbar.js placeNotices). The look is `.snackbar` in style.css.
 // The snackbar is visual only, so the same text also goes to the live region (announce →
 // #a11y-announce, WCAG 4.1.3) — callers don't announce it separately.
 // Set up before the machine: without the sync store (store-v2.js failed to load) createSyncMachine throws and the

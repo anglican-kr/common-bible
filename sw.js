@@ -104,6 +104,8 @@ const SHELL_FILES = [
   "/js/pre-fetch.js",
   "/js/gtag-init.js",
   "/js/app/masked-address.js",
+  // app.js가 업데이트 모달을 열 때 import()로 불러오는 릴리스 노트 모듈(ADR-075 §4).
+  "/js/app/release-notes.js",
   "/js/search-worker.js",
   "/css/style.css",
   "/version.json",
@@ -625,6 +627,10 @@ self.addEventListener("fetch", (event) => {
 
   // Bypass cache for Google OAuth and Drive API — always network-only.
   if (DRIVE_HOSTNAMES.includes(hostname)) return;
+
+  // 업데이트 모달의 릴리스 노트(ADR-075 §3): GitHub API는 네트워크로만 보낸다. 아래의 캐시 우선 갈래에 들어가면 처음 받은 답이
+  // 셸 캐시에 남는다.
+  if (hostname === "api.github.com") return;
 
   if (event.request.headers.has(OFFLINE_SAVE_HEADER)) {
     event.respondWith(fetch(event.request));

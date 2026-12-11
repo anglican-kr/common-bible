@@ -3957,6 +3957,138 @@ a.scope-pill-main:active,
 #install-modal-body ol { padding-left: var(--space-6); margin: var(--space-2) 0; }
 #install-modal-body ol li { margin: var(--space-2) 0; line-height: var(--leading-normal); }
 
+/* ── Update dialog (ADR-075) ──
+   새 버전의 릴리스 노트와 단추. 설치 안내 모달과 같은 카드이고, 노트만 안에서 스크롤해 제목과 단추는 늘 보인다. 높이의 상한은
+   아래 known-issues §94의 묶음에 있다. */
+#update-scrim {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.45);
+}
+#update-scrim:not([hidden]) {
+  display: block;
+}
+#update-modal {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  display: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 61;
+  width: min(92vw, 26rem);
+  background: var(--bg-card);
+  color: var(--text);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-4);
+  padding: var(--space-6) var(--space-6) var(--space-4);
+}
+#update-modal:not([hidden]) {
+  display: flex;
+}
+#update-modal-title {
+  margin: 0;
+  padding-right: 2.5rem; /* the × button */
+  font-size: var(--font-lg);
+  font-weight: 700;
+}
+#update-modal-close {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-2xl);
+  line-height: 1;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  #update-modal-close:hover { color: var(--text); }
+}
+#update-modal-notes {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#update-modal-notes:focus:not(:focus-visible) {
+  outline: none;
+}
+#update-modal-notes > :first-child { margin-top: 0; }
+#update-modal-notes > :last-child { margin-bottom: 0; }
+#update-modal-notes p { margin: var(--space-2) 0; }
+#update-modal-notes h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-base);
+  font-weight: 700;
+}
+#update-modal-notes ul { margin: var(--space-2) 0; padding-left: var(--space-5); }
+#update-modal-notes li { margin: var(--space-1) 0; }
+#update-modal-notes li > ul { margin: var(--space-1) 0; }
+#update-modal-notes code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+#update-modal-notes a,
+#update-modal-link {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.update-notes-status {
+  color: var(--text-secondary);
+}
+#update-modal-link {
+  align-self: flex-start;
+  font-size: var(--font-sm);
+}
+#update-modal-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+#update-modal-later,
+#update-modal-update {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+#update-modal-later {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+#update-modal-update {
+  background: var(--accent);
+  color: var(--bg);
+  border: 1px solid var(--accent);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  #update-modal-update:hover {
+    background: var(--accent-light);
+    border-color: var(--accent-light);
+  }
+}
+
 /* ── Install guide screenshot slider ── */
 .install-slider-wrap {
   /* 좌우 음수 마진이 #install-modal의 가로 패딩(--space-6)을 상쇄해 슬라이더를 모달 가장자리까지 넓힌다. 두 값은 같은 토큰이어야 한다. */
@@ -6969,7 +7101,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
 }
 
-/* ── Bottom notices: SW update toast, snackbar ──
+/* ── Bottom notices: snackbars ──
    하단 알림은 모두 #notice-stack 한 열에 쌓여 서로 겹치지 않는다. 자리(--notice-bottom)는 tabbar.js
    placeNotices가 탭 바, 오디오 바, 선택 바 가운데 가장 위의 것을 재서 그 위로 넣는다. 그런 막대가 없으면
    (데스크톱) 화면 아래에서 1rem 위다. */
@@ -7013,46 +7145,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
   line-height: 1.4;
   text-align: center;
   animation: toast-in var(--duration-base) ease-out;
-}
-
-#sw-update-toast {
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-card);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-2);
-  font-size: var(--font-base);
-  animation: toast-in var(--duration-base) ease-out;
-}
-
-#sw-update-toast > span {
-  white-space: nowrap;
-}
-
-#sw-update-release-link {
-  color: var(--text);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  white-space: nowrap;
-}
-
-#sw-update-btn {
-  padding: var(--space-2) var(--space-3);
-  background: var(--accent);
-  color: var(--bg);
-  border: none;
-  border-radius: var(--radius);
-  font-size: var(--font-sm);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
 }
 
 @keyframes toast-in {
@@ -8813,7 +8905,8 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 #bm-new-folder-modal,
 #bm-merge-modal,
 #bm-confirm-modal,
-#bm-import-modal {
+#bm-import-modal,
+#update-modal {
   --dialog-gap-top: max(var(--space-4), env(safe-area-inset-top, 0px));
   --dialog-gap-bottom: max(var(--space-4), env(safe-area-inset-bottom, 0px));
   top: calc(50% + (var(--dialog-gap-top) - var(--dialog-gap-bottom)) / 2);

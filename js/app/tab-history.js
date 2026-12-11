@@ -259,8 +259,8 @@ window.tabHistory = (() => {
   /**
    * The page's scroll position. While the bookmark drawer or the install window locks the page behind it (`position: fixed`
    * on the body, bookmark.js and install.js), `window.scrollY` reads 0 and the place before the lock is in
-   * `document.body.dataset.scrollY`. An update can reload the page with such a window open: the toast's button, another
-   * tab's switch, data this app cannot read (ADR-063 §5).
+   * `document.body.dataset.scrollY`. An update can reload the page with such a window open: another tab's switch, data
+   * this app cannot read (ADR-063 §5).
    * @returns {number}
    */
   function pageScrollY() {

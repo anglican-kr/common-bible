@@ -114,10 +114,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   // 뒤를 막지 않는 판까지 열린 창을 모두 센다. 자동 업데이트는 창이 하나라도 열려 있으면 화면을 다시 불러오지 않는다(ADR-067 §2).
   // `exceptFollowsAudio`: not counting the player sheet, which is open while the user just listens (`window.userBusy`, ADR-073 §3).
-  /** @param {{ exceptFollowsAudio?: boolean }} [opts] */
-  function anyOverlayShown({ exceptFollowsAudio = false } = {}) {
+  // `exceptPanel`: not counting that one panel — the update dialog, which holds nothing to lose and must not hold back the
+  // update it announces (app.js `idleForUpdate`, ADR-075 §2).
+  /** @param {{ exceptFollowsAudio?: boolean, exceptPanel?: HTMLElement | null }} [opts] */
+  function anyOverlayShown({ exceptFollowsAudio = false, exceptPanel = null } = {}) {
     return _overlayRegistry.some(({ panel, controller, followsAudio }) =>
-      panel.isConnected && controller.isOpen && !(exceptFollowsAudio && followsAudio));
+      panel.isConnected && controller.isOpen && panel !== exceptPanel && !(exceptFollowsAudio && followsAudio));
   }
 
   function flushWhenClear() {

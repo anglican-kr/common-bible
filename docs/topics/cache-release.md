@@ -1,6 +1,6 @@
 # 서비스 워커, 캐시, 릴리스
 
-소유 코드: `js/manifest-sync.js`, `js/offline-save.js`, `js/idb.js`
+소유 코드: `js/manifest-sync.js`, `js/offline-save.js`, `js/idb.js`, `js/app/release-notes.js`
 
 서비스 워커(`sw.js`)의 셸 캐시, 콘텐츠 해시 매니페스트로 하는 캐시 무효화, 설정의 「오프라인 저장」, 버전과 릴리스 절차(`scripts/release.py`)를 다룬다. 기기의 IndexedDB를 여는 공용 모듈(`js/idb.js`)도 여기서 다룬다. 배포는 `common-bible-server` 저장소가 맡는다.
 
