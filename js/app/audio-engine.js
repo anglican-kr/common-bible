@@ -1066,7 +1066,8 @@ function toggle() {
     // play() on an ended player seeks back to the start by itself: that seek is the app's, not the lock screen's.
     if (audio.ended) _appSeekAt = Date.now();
     const playing = audio.play();
-    if (_logOn) playing.catch((e) => _log("사용자 재생 play() 거절", e?.name ?? String(e)));
+    // Always caught: `_log` writes only while 「디버깅」 is on, and a refusal left uncaught is an unhandled rejection.
+    playing.catch((e) => _log("사용자 재생 play() 거절", e?.name ?? String(e)));
   } else {
     _log("사용자 일시정지");
     audio.pause();

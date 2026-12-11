@@ -174,7 +174,6 @@ function makeDebugLogStub() {
     log: (entry) => { entries.push(entry); },
     mask: (_, value) => (value == null ? value : `[masked]`),
     dump: () => "",
-    copyToClipboard: async () => true,
   };
 }
 

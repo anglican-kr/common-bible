@@ -1148,6 +1148,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // through app.js's coordinator (window.closeDiagnosticsDialog).
     initialFocus: () => $diagTitle,
     onClose: () => {
+      // A share sheet that never answered (its promise left pending) must not keep 「동의하고 보내기」 dead the next time.
+      diagSending = false;
       diagText = "";
       $diagPreview.value = "";
       $diagStatus.textContent = "";
@@ -1196,9 +1198,17 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   _$("diag-modal-send").addEventListener("click", async () => {
     if (diagSending || !diagModule || !diagText) return;
     diagSending = true;
-    // Called straight from the press: nothing is awaited before the share sheet opens (diagnostics.js `sendReport`).
-    const result = await diagModule.sendReport(diagText, diagFile, { navigator, File: window.File });
-    diagSending = false;
+    /** @type {Awaited<ReturnType<typeof diagModule.sendReport>>} */
+    let result;
+    try {
+      // Called straight from the press: nothing is awaited before the share sheet opens (diagnostics.js `sendReport`).
+      result = await diagModule.sendReport(diagText, diagFile, { navigator, File: window.File });
+    } catch {
+      // A browser whose share check throws: the text is left to copy by hand, and the button works again.
+      result = "manual";
+    } finally {
+      diagSending = false;
+    }
     // Closed the share sheet: nothing was sent, the dialog stays for another try or 「취소」.
     if (result === "cancelled") return;
     if (result === "manual") {

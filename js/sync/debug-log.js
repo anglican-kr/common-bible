@@ -149,16 +149,7 @@ function dump() {
   return lines.join("\n");
 }
 
-// ── Public: copyToClipboard() ─────────────────────────────────────────────────
-/** @returns {Promise<boolean>} */
-async function copyToClipboard() {
-  try {
-    await navigator.clipboard.writeText(dump());
-    return true;
-  } catch { return false; }
-}
-
-window.syncDebugLog = { log, mask, dump, copyToClipboard };
+window.syncDebugLog = { log, mask, dump };
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that
 // this file is module-scoped, isolating function/typedef names.

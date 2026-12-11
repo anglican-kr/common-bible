@@ -530,7 +530,6 @@ export interface SyncDebugLog {
   log: (entry: SyncLogEntry) => void;
   mask: (field: SyncLogMaskField, value: unknown) => string | null | undefined;
   dump: () => string;
-  copyToClipboard: () => Promise<boolean>;
 }
 
 // ── Drive sync facade (drive-sync.js) ────────────────────────────────────────

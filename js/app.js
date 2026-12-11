@@ -475,7 +475,7 @@ function reloadOnControllerChange() {
     // page counts that screen as already sent (`saveForUpdate`). When nothing could be written (storage blocked or
     // full), the reloaded page sends that visit itself, so it is not sent here too.
     if (saved) window.flushPageViews?.();
-    // dev 호스트의 재생 기록(audio-engine.js, 임시): 업데이트로 다시 불러온 때를 적는다
+    // 재생 기록(audio-engine.js, 설정 「디버깅」을 켠 동안. ADR-076 §3): 업데이트로 다시 불러온 때를 적는다
     window.audioLog?.note("업데이트로 다시 불러옴", document.visibilityState);
     window.location.reload();
   };
