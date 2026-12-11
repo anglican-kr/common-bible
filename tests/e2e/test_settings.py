@@ -1902,7 +1902,7 @@ def test_dev_settings_copies_the_screen_diagnostic(browser):
         log = text.split("변화 기록(앱을 연 때부터):\n", 1)[1].splitlines()
         assert re.fullmatch(rf"\d+ms start: inner {MOBILE_VIEWPORT['height']} client \d+ vv [\d.]+@0 fixed 0\+[\d.]+ shift 0 bottom 0 y 0"
                             r" safe 0 top \S+", log[0]), log[0]
-        # 상태 표시줄 높이가 0이면 맨 위는 상단 바 안의 첫째 줄이다. 첫 화면용 CSS(index.html)가 그 줄도 sticky로 둔다
+        # 상태 표시줄 높이가 0이면 맨 위는 상단 바 안의 첫째 줄이다. 첫 화면용 CSS(index.html)가 그 줄도 `sticky`로 둔다
         assert log[-1].endswith(" safe 0 top header#app-header"), log[-1]
         assert page.locator(".settings-viewport-diag-text").count() == 0
     finally:
