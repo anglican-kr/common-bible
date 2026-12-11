@@ -1,4 +1,5 @@
 ---
+pr: 908
 date: 2026-12-11
 branch: claude/beautiful-fermat-yhhxg3
 title: "feat: 화면 진단에 상태 표시줄 자리의 요소 기록"
