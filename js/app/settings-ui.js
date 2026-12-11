@@ -1093,6 +1093,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
     const render = () => {
       hint.hidden = !input.checked;
+      // A description pointed at by aria-describedby is read even while hidden: the switch that is off would still say
+      // 「이제부터 기록을 남겨요」, so it points at the hint only while on.
+      if (input.checked) input.setAttribute("aria-describedby", hint.id);
+      else input.removeAttribute("aria-describedby");
       sendRow.hidden = !input.checked;
       clearRow.hidden = !input.checked;
     };

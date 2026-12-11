@@ -274,7 +274,13 @@ function _logClear() {
 if (_logOn) _logStart("앱 시작");
 document.addEventListener("visibilitychange", () => _log(document.visibilityState === "visible" ? "화면 보임" : "화면 가려짐"));
 window.addEventListener("pagehide", (e) => _log("페이지 떠남", e.persisted ? "보관" : ""));
-window.addEventListener("pageshow", (e) => { if (e.persisted) _log("페이지 되살아남"); });
+// A page kept in the back-forward cache heard no storage event while it was there: it reads the setting again first, so
+// a page restored after 「디버깅」 was turned off elsewhere writes nothing (ADR-076 §3).
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted) return;
+  _logFollow(window.appStorage?.loadDebug?.() ?? false);
+  _log("페이지 되살아남");
+});
 document.addEventListener("freeze", () => _log("페이지 얼림"));
 document.addEventListener("resume", () => _log("페이지 풀림"));
 /** @type {any} */ (navigator).audioSession?.addEventListener?.("statechange", () => _log("소리 세션 바뀜", _audioSessionState()));
@@ -287,13 +293,15 @@ function _logBeatFollow() {
   _logBeat = _logOn ? setInterval(() => { if (_audio && !_audio.paused) _log("재생 중"); }, LOG_BEAT_MS) : undefined;
 }
 _logBeatFollow();
-window.appStorage?.watchDebug?.((on) => {
+/** Follow 「디버깅」: on starts the log with a line, off stops it and clears what was kept. @param {boolean} on */
+function _logFollow(on) {
   if (on === _logOn) return;
   _logOn = on;
   _logBeatFollow();
   if (on) _logStart("디버깅 켬");
   else _logClear();
-});
+}
+window.appStorage?.watchDebug?.(_logFollow);
 window.audioLog = { note: _log, report: _logReport, clear: _logClear };
 
 /** Log the player's events, before the engine's own listeners act on them. @param {HTMLAudioElement} audio */

@@ -738,10 +738,17 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
    * @param {boolean} on
    */
   function saveDebug(on) {
-    try {
-      localStorage.setItem(DEBUG_KEY, on ? "1" : "0");
-    } catch { /* quota / private mode: the listeners below still follow this tab's choice */ }
+    const write = () => {
+      try {
+        localStorage.setItem(DEBUG_KEY, on ? "1" : "0");
+        return true;
+      } catch { return false; /* quota / private mode: the listeners below still follow this tab's choice */ }
+    };
+    const saved = write();
     window.dispatchEvent(new CustomEvent("debug-setting", { detail: { on } }));
+    // A full storage is most likely full of the play log, which turning off has just cleared (audio-engine.js): write
+    // once more, or the next load would read the old "1" and start recording again.
+    if (!saved && !on) write();
   }
 
   /**
