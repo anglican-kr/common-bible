@@ -1,4 +1,5 @@
 ---
+pr: 910
 date: 2026-12-11
 branch: claude/beautiful-fermat-yhhxg3
 title: "docs: known-issues §126에 흐림 없을 때의 값과 새 짐작"
