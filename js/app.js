@@ -387,6 +387,38 @@ _$("update-modal-update").addEventListener("click", () => {
   } catch { /* the worker went away (another update replaced it): its own dialog follows */ }
 });
 
+// ── 새 버전을 찾는 때(ADR-075 §5) ──
+// ── BEGIN UPDATE_CHECK ── (tests/unit/app.test.js 가 슬라이스해 검증)
+const UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+
+/**
+ * When to look for a new service worker: at once when the app is shown again (and when the device is back online while it
+ * is shown), and while it is shown every 10 minutes from the last look. Hidden: no look and no timer, so a phone in a
+ * pocket makes no update traffic; the next show looks at once. Offline: no look, the timer keeps going. Registering the
+ * worker looks once by itself, so `start` only sets the first timer. A look asks the server whether sw.js changed; an
+ * unchanged file comes back without its content (the server's ETag).
+ * @param {{ update: () => void, visible: () => boolean, online: () => boolean,
+ *   setTimer: (fn: () => void, ms: number) => unknown, clearTimer: (id: unknown) => void }} deps
+ * @returns {{ start: () => void, look: () => void }}
+ */
+function createUpdateChecker({ update, visible, online, setTimer, clearTimer }) {
+  /** @type {unknown} */
+  let timer = null;
+  const schedule = () => {
+    clearTimer(timer);
+    timer = setTimer(look, UPDATE_CHECK_INTERVAL_MS);
+  };
+  function look() {
+    clearTimer(timer);
+    timer = null;
+    if (!visible()) return;
+    schedule();
+    if (online()) update();
+  }
+  return { start: schedule, look };
+}
+// ── END UPDATE_CHECK ──
+
 // ── Service Worker Registration & Update ──
 // Registration runs from the deferred startup hook (DOMContentLoaded → requestIdleCallback)
 // so SW lookup, update checks, and shell pre-caching never block first paint. Only the
@@ -560,27 +592,6 @@ function registerServiceWorker() {
     });
   }
 
-  // Poll for a new SW at most once per hour, and only while the tab is visible
-  // and online — a phone in the user's pocket performs zero update traffic.
-  // visibilitychange/online also retrigger the check on tab return / reconnect,
-  // since interval timers are heavily throttled in hidden tabs.
-  const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
-  /** @param {ServiceWorkerRegistration} reg */
-  function schedulePeriodicUpdate(reg) {
-    let lastCheck = Date.now();
-    const tick = () => {
-      if (document.visibilityState !== "visible") return;
-      if (navigator.onLine === false) return;
-      const now = Date.now();
-      if (now - lastCheck < UPDATE_CHECK_INTERVAL_MS) return;
-      lastCheck = now;
-      reg.update().catch(() => {});
-    };
-    setInterval(tick, UPDATE_CHECK_INTERVAL_MS);
-    document.addEventListener("visibilitychange", tick);
-    window.addEventListener("online", tick);
-  }
-
   // The waiting worker asks every window whether it may switch (sw.js SKIP_WAITING_IF_IDLE, ADR-067 §2).
   navigator.serviceWorker.addEventListener("message", (event) => {
     if (!event.data || event.data.type !== "UPDATE_IDLE_QUERY") return;
@@ -620,7 +631,19 @@ function registerServiceWorker() {
     else if (reg.installing) trackInstalling(reg);
     // Listen for future updates — fired when reg.update() finds a new SW too
     reg.addEventListener("updatefound", () => trackInstalling(reg));
-    schedulePeriodicUpdate(reg);
+    // 새 버전을 찾는 때(ADR-075 §5): 앱 화면이 다시 보이면 바로, 보는 동안에는 10분마다.
+    const checker = createUpdateChecker({
+      update: () => { reg.update().catch(() => {}); },
+      visible: () => document.visibilityState === "visible",
+      online: () => navigator.onLine !== false,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (id) => clearTimeout(/** @type {ReturnType<typeof setTimeout> | undefined} */ (id)),
+    });
+    checker.start();
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") checker.look();
+    });
+    window.addEventListener("online", () => checker.look());
     // loadVersion() found data this app cannot read before the registration was ready (ADR-063 §5).
     if (appUpdateRequired && !reg.waiting && !reg.installing) applyRequiredUpdate(reg);
 
