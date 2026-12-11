@@ -2,6 +2,7 @@
 date: 2026-12-11
 branch: claude/friendly-hawking-kfw0jj
 title: "docs: 디버깅 스위치와 진단 정보 보내기의 ADR-076"
+pr: 916
 ---
 
 ## 요약
