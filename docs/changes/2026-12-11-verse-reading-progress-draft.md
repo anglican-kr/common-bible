@@ -1,6 +1,7 @@
 ---
 date: 2026-12-11
 branch: claude/intelligent-gates-uj8apo
+pr: 914
 title: "docs: 절 단위 읽기 기록의 설계 초안"
 ---
 
