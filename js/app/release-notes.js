@@ -28,10 +28,13 @@ const LIST_ITEM = /^(\s*)[-*+]\s+(.*)$/;
 const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"’”\u300d\u300f])/g;
 
 /**
- * The URL as written when it is an `https:` address, else null: only those become links (ADR-075 §4).
+ * The URL as written when it is an absolute `https://` address, else null: only those become links (ADR-075 §4). The
+ * two slashes are required: `https:example.org` parses as https too, but the browser resolves it against this page into
+ * an address on this site.
  * @param {string} url
  */
 function safeHref(url) {
+  if (!/^https:\/\//i.test(url)) return null;
   try {
     return new URL(url).protocol === "https:" ? url : null;
   } catch {

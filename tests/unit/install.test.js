@@ -220,6 +220,7 @@ function loadNudge(opts = {}) {
     handOffMark = false,
     overlayOpen = false,
     reopened = false,
+    otherWindowOpen = false,
   } = opts;
 
   let savedState = { ...initialState };
@@ -249,6 +250,9 @@ function loadNudge(opts = {}) {
     hasHandOffMark: () => handOffMark,
     reopenedForUpdate: () => reopened,
     installOverlay: { isOpen: overlayOpen },
+    // Another window blocking the app when the delayed nudge fires (overlay.js `anyOverlayOpen`): the update dialog,
+    // a sheet, a dialog.
+    window: { appOverlay: { anyOverlayOpen: () => otherWindowOpen } },
     setTimeout: (fn, ms) => {
       timers.push({ fn, ms });
       return timers.length;
@@ -962,6 +966,19 @@ test("nudge: ios-safari + visits hits nextShow → opens modal after 1500ms", ()
   assert.equal(h.timers[0].ms, 1500);
   h.fireTimers();
   assert.equal(h.openCalls.length, 1);
+});
+
+test("nudge: 다른 창(업데이트 모달 등)이 열려 있으면 띄우지 않고, 다음 방문에 띄운다", () => {
+  const h = loadNudge({
+    platformReturn: "ios-safari",
+    initialState: { visits: 0, nextShow: 1, neverShow: false },
+    otherWindowOpen: true,
+  });
+  h.maybeShowInstallNudge();
+  h.fireTimers();
+  assert.equal(h.openCalls.length, 0, "the guide would open over (or under) the other window, focus trapped behind it");
+  assert.equal(h.getState().nextShow, 1, "not marked as shown: the next visit shows it");
+  assert.equal(h.getState().visits, 1);
 });
 
 test("nudge: android trigger same as ios-safari", () => {

@@ -93,6 +93,12 @@ test("parseReleaseNotes: https가 아닌 링크는 링크가 되지 않는다(�
   assert.equal(p.inline.map((part) => part.text).join(""), "누르기 옛 주소 http://example.org/c");
 });
 
+test("parseReleaseNotes: 빗금 없이 쓴 https: 주소는 링크가 되지 않는다(같은 사이트 주소로 풀린다)", () => {
+  const [p] = parseReleaseNotes("[보기](https:example.org) [하나](https:/example.org) [대문자](HTTPS://example.org/a)");
+  assert.deepEqual(p.inline.filter((part) => "href" in part), [{ text: "대문자", href: "HTTPS://example.org/a" }]);
+  assert.equal(p.inline.map((part) => part.text).join(""), "보기 하나 대문자");
+});
+
 test("parseReleaseNotes: HTML은 글자 그대로다", () => {
   const [p] = parseReleaseNotes("<img src=x onerror=alert(1)> <script>alert(1)</script>");
   assert.deepEqual(p.inline, [plain("<img src=x onerror=alert(1)> <script>alert(1)</script>")]);
