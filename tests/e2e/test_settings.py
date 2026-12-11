@@ -613,10 +613,11 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
                         assert abs(f["width"] - info_w) < 0.2 and abs(f["height"] - info_h) < 0.2, (where, f["width"], f["height"])
                         assert f["iconOnLabelLine"], where
                         assert f["overText"] < 0.05, (where, f["overText"])
-                        # 오프라인 저장, 자동 업데이트, 해 질 때 저녁기도의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2, ADR-067 §3, ADR-074 §3).
-                        # 화면 꺼짐 방지는 라벨 줄에 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
+                        # 오프라인 저장, 자동 업데이트, 해 질 때 저녁기도, 디버깅의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2,
+                        # ADR-067 §3, ADR-074 §3, ADR-076 §1). 화면 꺼짐 방지는 라벨 줄에 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
                         on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True,
-                                         "자동 업데이트 안내": True, "해 질 때 저녁기도 안내": True, "화면 꺼짐 방지 안내": None}.get(
+                                         "자동 업데이트 안내": True, "해 질 때 저녁기도 안내": True, "디버깅 안내": True,
+                                         "화면 꺼짐 방지 안내": None}.get(
                             f["name"], select_on_label_line)
                         assert on_label_line is None or f["controlOnLabelLine"] is on_label_line, where
                     else:
