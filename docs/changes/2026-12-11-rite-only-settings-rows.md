@@ -21,7 +21,7 @@ title: "feat: 요일별 송가와 해 질 때 저녁기도를 예식문 전체�
 ## 검증
 
 - 유닛 `node --test tests/unit/*.test.js` 2,782개 통과. `npm run typecheck` 통과.
-- e2e(8080 포트의 서버): 결과를 적는다.
+- e2e(8080 포트의 서버): `test_settings.py`, `test_evening_prayer.py`, `test_office_rite.py` 129개 통과. 새 시험 `test_rite_only_rows_show_while_the_full_rite_is_chosen`은 기본(독서만)에서 두 줄이 숨고, 「예식문 전체」를 고르면 보이고, 「독서만」으로 돌아가면 다시 숨으며 열어 둔 ⓘ 안내가 닫히고 저장한 값이 남는지 본다. 「해 질 때 저녁기도」의 방문 기록 시험은 위치를 켠 뒤 「독서만」으로 돌아가 줄이 숨어도 위치가 남는지도 본다.
 - 실제 아이폰 확인은 dev 배포 뒤에 한다.
 
 ## 갱신한 문서
