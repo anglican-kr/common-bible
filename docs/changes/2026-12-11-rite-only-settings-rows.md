@@ -1,6 +1,7 @@
 ---
 date: 2026-12-11
 branch: claude/awesome-bohr-4euznt
+pr: 907
 title: "feat: 요일별 송가와 해 질 때 저녁기도를 예식문 전체일 때만 보임"
 ---
 
