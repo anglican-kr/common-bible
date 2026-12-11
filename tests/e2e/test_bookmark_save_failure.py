@@ -408,9 +408,9 @@ def _import(page, tmp_path, bookmarks):
 
 
 def test_refused_import_says_so_and_announces_no_success(browser, tmp_path):
-    """가져오기의 병합과 덮어쓰기는 크기 검사를 통과해도 저장이 거절될 수 있다. 그때 「병합했습니다」, 「덮어썼습니다」를
+    """가져오기의 병합과 덮어쓰기는 크기 검사를 통과해도 저장이 거절될 수 있다. 그때 「더했습니다」, 「모두 바꿨습니다」를
     알리지 않고, 목록은 그대로다(PR #359에서 고친 증상이 다시 생기지 않는다)."""
-    for button, success in (("#bm-import-merge", "북마크를 병합했습니다."), ("#bm-import-overwrite", "북마크를 덮어썼습니다.")):
+    for button, success in (("#bm-import-merge", "북마크를 더했습니다."), ("#bm-import-overwrite", "북마크를 모두 바꿨습니다.")):
         ctx = _context(browser)
         page = ctx.new_page()
         try:

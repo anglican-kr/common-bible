@@ -815,8 +815,10 @@ $bmImportInput.addEventListener("cancel", filePickerClosed);
 function openImportModal(items, skipped, shortened = 0, shortenedFolders = 0) {
   const bmCount = _countBookmarks(items);
   clearNode($bmImportBody);
+  // 단추는 「더하기」(병합)와 「모두 바꾸기」(덮어쓰기)다. 모두 바꾸면 동기화하는 다른 기기에서도 지워진다는 것을 고르기 전에 알린다
+  // (ADR-040 「대화상자의 단추와 글」, 사용자 결정 2026-12-11, known-issues §44)
   $bmImportBody.appendChild(
-    el("p", {}, `북마크 ${bmCount}개를 현재 목록에 병합하거나 덮어쓸 수 있습니다.`)
+    el("p", {}, `파일의 북마크 ${bmCount}개를 가져옵니다. ‘모두 바꾸기’를 누르면 지금 북마크가 지워지고, 동기화하는 다른 기기에서도 지워집니다.`)
   );
   if (skipped > 0) {
     $bmImportBody.appendChild(el("p", {}, `올바르지 않은 항목 ${skipped}개는 빼고 가져옵니다.`));
@@ -842,7 +844,7 @@ function openImportModal(items, skipped, shortened = 0, shortenedFolders = 0) {
     }
     if (commitBookmarks(pressedWay.store)) {
       _deps.rerenderActiveBookmarkTree();
-      announce(pressed === "merge" ? "북마크를 병합했습니다." : "북마크를 덮어썼습니다.");
+      announce(pressed === "merge" ? "북마크를 더했습니다." : "북마크를 모두 바꿨습니다.");
     }
     cleanup();
   };
