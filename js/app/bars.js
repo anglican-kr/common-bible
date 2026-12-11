@@ -5,7 +5,8 @@
 // 상단 바(#sticky-group)의 아래 끝을 재고, 그 아래에 대상을 두는 스크롤을 하고, 상단 바의 크기 변화를 지켜본다. 상단 바의 아래 끝이 필요하거나
 // 상단 바의 크기를 따라가야 하는 코드는 #sticky-group을 직접 재거나 지켜보지 않고 이 모듈을 쓴다. 따로 재던 곳이 화면마다 같은 문제를
 // 다시 만들었다(known-issues §83, §98, 로드맵 「지금」 2번). 화면 아래 막대(탭 독, 오디오 바, 선택 바, 이어 읽기 알약)가 가리기 시작하는
-// 자리도 여기서 잰다(`bottomBarsTop`).
+// 자리도 여기서 잰다(`bottomBarsTop`). iOS가 보이는 영역만 옮긴 동안 두 막대를 보이는 화면에 붙잡는 보정(known-issues §88, §93)도 여기 있다
+// (`applyViewportShift`, 2026-12-11에 tabbar.js에서 옮겼다).
 //
 // The bar's height is never a number in the code: it grows with the font-size setting (rem), with the status-bar
 // inset (its padding-top, env(safe-area-inset-top) — about 62px when an iPhone Home Screen app draws under the
@@ -30,14 +31,23 @@ window.appBars = (/** @returns {AppBars} */ () => {
   }
 
   /**
-   * How far (px) tabbar.js has moved the top bar down (`--vv-shift`) to keep it on screen while iOS has slid the visible page
-   * inside the layout viewport (known-issues §88); 0 otherwise. `barBottom()` includes it. A panel placed under the top bar
-   * subtracts it from its `top` and moves by `--vv-shift` in CSS like the bars, so it follows the bar when the shift changes on
-   * the next scroll frame without being placed again.
+   * How far (px) the top bar is moved down (`--vv-shift`, `applyViewportShift` below) to keep it on screen while iOS has slid
+   * the visible page inside the layout viewport (known-issues §88); 0 otherwise. `barBottom()` includes it. A panel placed
+   * under the top bar subtracts it from its `top` and moves by `--vv-shift` in CSS like the bars, so it follows the bar when
+   * the shift changes on the next scroll frame without being placed again.
    * @returns {number}
    */
   function barShift() {
     return parseFloat(document.documentElement.style.getPropertyValue("--vv-shift")) || 0;
+  }
+
+  /**
+   * How far (px) the bars at the bottom are moved (`--vv-bottom-shift`, `applyViewportShift` below): down with the top bar,
+   * and up while the fixed-position rectangle is taller than the window (known-issues §93). Negative is up; 0 when neither.
+   * @returns {number}
+   */
+  function bottomBarShift() {
+    return parseFloat(document.documentElement.style.getPropertyValue("--vv-bottom-shift")) || 0;
   }
 
   /**
@@ -150,7 +160,142 @@ window.appBars = (/** @returns {AppBars} */ () => {
     return barsTopOf(rects, window.innerHeight);
   }
 
-  return { barBottom, barShift, scrollUnderBar, watchBar, onBarResize, bottomBarsTop, barsTopOf };
+
+  // ── 상단 바와 하단 막대를 보이는 화면에 붙잡기(known-issues §88) ──
+  // 2026-12-11에 tabbar.js에서 옮겼다(사용자 결정 2026-12-11, 로드맵 「지금」). 막대의 자리를 정하는 코드를 이 모듈 한곳에 둔다.
+  // iOS 26의 Safari와 홈 화면 앱은 이따금 보이는 영역(visual viewport)만 스크롤하고, 고정 위치와 고정되는 상단 바가 기준으로 삼는
+  // 영역(layout viewport)은 그대로 둔다. 그러면 상단 바와 탭 바가 본문과 함께 올라가고 화면 아래가 빈다(사용자 보고 2026-11-30,
+  // 성서 목록을 끝까지 내린 아이폰 화면에서 142pt). 키보드를 띄웠다 내린 뒤에 생긴다는 보고가 많다(WebKit 297779, Apple 포럼 800125).
+  // 그 차이(visualViewport.offsetTop)만큼 상단 바의 고정 자리(top)를 내리고 하단 막대를 옮겨(translate) 화면에 붙잡는다. 어긋나지
+  // 않은 동안은 아무것도 하지 않는다.
+  // 아이폰 홈 화면 앱은 기준 영역이 보이는 화면보다 상태 표시줄 높이만큼 긴 상태로 열리기도 한다(known-issues §93, 2026-12-03에 받은
+  // 화면 진단: innerHeight 812, 고정 위치의 기준 영역과 100vh 874). 그동안 화면 아래의 막대는 그 차이(62pt)만큼 화면 밖에 놓이고,
+  // 보이는 영역은 그 차이 안에서 오르내린다. 그래서 하단 막대는 내려간 길이에서 그 차이를 뺀 만큼 옮긴다(`bottomShift`).
+  // ── BEGIN VIEWPORT ── (tests/unit/bars.test.js 가 슬라이스해 검증)
+  const NO_KEYBOARD_INPUTS = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image", "hidden"]);
+  /**
+   * Whether focus on `el` brings up the keyboard (or the select picker), during which iOS rightly scrolls the visual viewport
+   * inside the layout viewport to keep the field in view.
+   * @param {{ tagName: string, type?: string, isContentEditable?: boolean } | null | undefined} el
+   */
+  function isTextEntry(el) {
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+    if (el.tagName === "INPUT") return !NO_KEYBOARD_INPUTS.has(String(el.type || "text").toLowerCase());
+    return false;
+  }
+  /**
+   * How far (px) the visible page sits below the layout viewport that fixed and sticky boxes are laid out against, when that is
+   * the bug and not pinch zoom or the keyboard: the bars are moved down by this much.
+   * @param {{ offsetTop: number, scale: number } | null | undefined} vv  window.visualViewport
+   * @param {boolean} editing  a field that brings up the keyboard has focus (or just lost it)
+   * @returns {number}
+   */
+  function viewportShift(vv, editing) {
+    if (!vv || editing) return 0;
+    // Pinch zoom pans the visual viewport over a still layout viewport by design.
+    if (Math.abs(vv.scale - 1) > 0.01) return 0;
+    return vv.offsetTop >= 1 ? vv.offsetTop : 0;
+  }
+  /**
+   * How much taller (px) the rectangle that fixed boxes are laid out against is than the window, when that is the iOS home
+   * screen app state below and the bars at the bottom sit this far under the visible page. 0 everywhere else: the state was
+   * measured only there, and a browser's own bars or a keyboard may open the same gap for other reasons.
+   * @param {{ scale: number } | null | undefined} vv  window.visualViewport
+   * @param {number} fixedHeight  height of a `position: fixed; top: 0; bottom: 0` box
+   * @param {number} innerHeight  window.innerHeight
+   * @param {boolean} standalone  the iOS home screen app (`navigator.standalone`)
+   * @param {boolean} editing  a field that brings up the keyboard has focus (or just lost it)
+   * @returns {number}
+   */
+  function layoutSurplus(vv, fixedHeight, innerHeight, standalone, editing) {
+    if (!standalone || editing) return 0;
+    // iOS reports the zoomed (smaller) height as innerHeight during pinch zoom.
+    if (vv && Math.abs(vv.scale - 1) > 0.01) return 0;
+    if (!(fixedHeight > 0) || !(innerHeight > 0)) return 0;
+    const surplus = fixedHeight - innerHeight;
+    // The surplus is the status bar, which is under 100px (pre-fetch.js `launchShift`); anything else is not this state.
+    return surplus >= 1 && surplus < 100 ? surplus : 0;
+  }
+  /**
+   * How far (px) the bars at the bottom move to sit at the bottom of the visible page: down with the top bar (`shift`), and up
+   * by the surplus. Negative moves them up.
+   * @param {number} shift  viewportShift()
+   * @param {number} surplus  layoutSurplus()
+   * @returns {number}
+   */
+  function bottomShift(shift, surplus) {
+    return shift - surplus;
+  }
+  // ── END VIEWPORT ──
+
+  // The keyboard takes a moment to slide away after the field loses focus, and iOS scrolls the visual viewport back meanwhile.
+  // That offset is real, so wait for it to settle before reading any leftover offset as the bug.
+  const KEYBOARD_SETTLE_MS = 600;
+  let _keyboardSettleUntil = 0;
+  let _viewportFrame = 0;
+  let _viewportShift = 0;
+  let _bottomShift = 0;
+  /** @type {HTMLDivElement | null} */
+  let _fixedProbe = null;
+  /**
+   * The rectangle that position: fixed boxes are laid out against, measured off a hidden `position: fixed; top: 0; bottom: 0`
+   * box made on the first call. The shift reads its height; the dev screen diagnostics (tabbar.js) read its top and height too.
+   * @returns {DOMRect}
+   */
+  function fixedBox() {
+    if (!_fixedProbe) {
+      _fixedProbe = document.createElement("div");
+      _fixedProbe.setAttribute("aria-hidden", "true");
+      _fixedProbe.style.cssText = "position:fixed;top:0;bottom:0;left:0;width:0;visibility:hidden;pointer-events:none";
+      document.body.appendChild(_fixedProbe);
+    }
+    return _fixedProbe.getBoundingClientRect();
+  }
+  function applyViewportShift() {
+    _viewportFrame = 0;
+    const editing = isTextEntry(/** @type {HTMLElement | null} */ (document.activeElement))
+      || performance.now() < _keyboardSettleUntil;
+    const vv = window.visualViewport;
+    const shift = viewportShift(vv, editing);
+    const standalone = /** @type {Navigator & { standalone?: boolean }} */ (navigator).standalone === true;
+    const surplus = layoutSurplus(vv, fixedBox().height, window.innerHeight, standalone, editing);
+    const bottom = bottomShift(shift, surplus);
+    if (shift === _viewportShift && bottom === _bottomShift) return;
+    _viewportShift = shift;
+    _bottomShift = bottom;
+    const root = document.documentElement;
+    const on = shift !== 0 || bottom !== 0;
+    // Both are set while either is: the rules under html.vv-shifted read both, and `barShift` and `bottomBarShift` read them.
+    if (on) {
+      root.style.setProperty("--vv-shift", `${shift}px`);
+      root.style.setProperty("--vv-bottom-shift", `${bottom}px`);
+    } else {
+      root.style.removeProperty("--vv-shift");
+      root.style.removeProperty("--vv-bottom-shift");
+    }
+    root.classList.toggle("vv-shifted", on);
+  }
+  // A rAF requested from a scroll event runs in the same frame (scroll steps come before animation frame callbacks).
+  function scheduleViewportShift() {
+    if (!_viewportFrame) _viewportFrame = requestAnimationFrame(applyViewportShift);
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("scroll", scheduleViewportShift, { passive: true });
+    window.visualViewport.addEventListener("resize", scheduleViewportShift, { passive: true });
+    window.addEventListener("scroll", scheduleViewportShift, { passive: true });
+    window.addEventListener("resize", scheduleViewportShift, { passive: true });
+    document.addEventListener("focusin", scheduleViewportShift);
+    document.addEventListener("focusout", (e) => {
+      if (!isTextEntry(/** @type {HTMLElement | null} */ (e.target))) return;
+      _keyboardSettleUntil = performance.now() + KEYBOARD_SETTLE_MS;
+      setTimeout(scheduleViewportShift, KEYBOARD_SETTLE_MS);
+    });
+    scheduleViewportShift();
+  }
+
+  return { barBottom, barShift, bottomBarShift, fixedBox, scrollUnderBar, watchBar, onBarResize, bottomBarsTop, barsTopOf };
 })();
 
 export {};

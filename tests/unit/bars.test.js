@@ -10,10 +10,30 @@
 //   - scrollUnderBar (a target right under the top bar, placed again on the next frame unless the reader has scrolled)
 //   - bottomBarsTop · barsTopOf (where the bars at the bottom of the screen start covering the page: the notice stack sits
 //     above it, the reading tracker leaves out what is below it)
+//   - viewportShift · layoutSurplus · bottomShift · isTextEntry (VIEWPORT, sliced out and run alone): how far the bars are
+//     moved to stay on the visible page while iOS has slid it (known-issues §88, §93), and the html.vv-shifted rules in
+//     style.css that move them. Moved here with the code from tabbar.test.js on 2026-12-11.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadPage, withBar, pinnedBar } from "./dom-stub.js";
+import vm from "node:vm";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BARS_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/bars.js"), "utf8");
+
+/** The pure block between `// ── BEGIN name ──` and `// ── END name ──` in bars.js. @param {string} name */
+function extractBarsBlock(name) {
+  const begin = `// ── BEGIN ${name} ──`;
+  const end = `// ── END ${name} ──`;
+  const startIdx = BARS_SOURCE.indexOf(begin);
+  const endIdx = BARS_SOURCE.indexOf(end);
+  if (startIdx < 0 || endIdx < 0) throw new Error(`marker block ${name} not found in js/app/bars.js`);
+  return BARS_SOURCE.slice(startIdx, endIdx + end.length);
+}
 
 /** @param {{ anchoring?: boolean }} [opts] */
 function loadHelpers(opts = {}) {
@@ -34,7 +54,7 @@ test("barBottom: 상단 바가 없으면 0 — 가린 곳이 없다", () => {
   assert.equal(loadHelpers().bars.barBottom(), 0);
 });
 
-test("barShift: iOS가 보이는 영역을 내린 동안 tabbar.js가 :root 에 넣은 --vv-shift(px) — 상단 바 아래에 두는 판은 barBottom()에서 이만큼 뺀다(known-issues §88)", () => {
+test("barShift: iOS가 보이는 영역을 내린 동안 applyViewportShift가 :root에 넣은 --vv-shift(px) — 상단 바 아래에 두는 판은 barBottom()에서 이만큼 뺀다(known-issues §88)", () => {
   const h = loadHelpers();
   const props = /** @type {Record<string, string>} */ ({ "--vv-shift": "142px" });
   h.dom.document.documentElement.style = { getPropertyValue: (k) => props[k] ?? "" };
@@ -47,6 +67,22 @@ test("barShift: 어긋나지 않았으면(--vv-shift 없음) 0", () => {
   const h = loadHelpers();
   h.dom.document.documentElement.style = { getPropertyValue: () => "" };
   assert.equal(h.bars.barShift(), 0);
+});
+
+test("bottomBarShift: 하단 막대를 옮긴 길이(--vv-bottom-shift, px) — 기준 영역이 긴 동안은 음수(위로, known-issues §93)", () => {
+  const h = loadHelpers();
+  const props = /** @type {Record<string, string>} */ ({ "--vv-shift": "0px", "--vv-bottom-shift": "-62px" });
+  h.dom.document.documentElement.style = { getPropertyValue: (k) => props[k] ?? "" };
+  assert.equal(h.bars.bottomBarShift(), -62);
+  assert.equal(h.bars.barShift(), 0);
+  props["--vv-bottom-shift"] = "142px";
+  assert.equal(h.bars.bottomBarShift(), 142);
+});
+
+test("bottomBarShift: 어긋나지 않았으면(--vv-bottom-shift 없음) 0", () => {
+  const h = loadHelpers();
+  h.dom.document.documentElement.style = { getPropertyValue: () => "" };
+  assert.equal(h.bars.bottomBarShift(), 0);
 });
 
 /** 상단 바를 지켜보는 관찰을 기록하는 ResizeObserver 대역. `fire()`는 브라우저가 크기를 알리는 때다. */
@@ -294,4 +330,171 @@ test("bottomBarsTop: 목록의 막대를 호출할 때마다 잰다 — 절 선�
   assert.equal(h2.bars.bottomBarsTop(), 668);
   // 막대가 없으면 화면 높이
   assert.equal(loadHelpers().bars.bottomBarsTop(), 800);
+});
+
+// ── VIEWPORT — iOS가 상단 바와 하단 막대를 화면에서 밀어 낸 길이(known-issues §88) ──────────
+// 순수 함수 — 자유 변수 없이 vm 에서 단독 실행.
+
+function viewportCtx() {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(extractBarsBlock("VIEWPORT"), ctx, { filename: "bars-viewport.js" });
+  return ctx;
+}
+
+test("viewportShift: 확대하지 않았고 입력 중이 아닌데 보이는 영역이 내려가 있으면 그 길이 — 2026-11-30 아이폰 보고의 142px", () => {
+  const { viewportShift } = viewportCtx();
+  assert.equal(viewportShift({ offsetTop: 142, scale: 1 }, false), 142);
+  assert.equal(viewportShift({ offsetTop: 24.5, scale: 1 }, false), 24.5);
+});
+
+test("viewportShift: 어긋나지 않았으면 0 — 1px 아래의 차이는 셈하지 않는다", () => {
+  const { viewportShift } = viewportCtx();
+  assert.equal(viewportShift({ offsetTop: 0, scale: 1 }, false), 0);
+  assert.equal(viewportShift({ offsetTop: 0.4, scale: 1 }, false), 0);
+});
+
+test("viewportShift: 입력 중이면 0 — 키보드가 떠 있을 때 iOS가 입력창을 보이려고 내린 것은 정상이다", () => {
+  const { viewportShift } = viewportCtx();
+  assert.equal(viewportShift({ offsetTop: 300, scale: 1 }, true), 0);
+});
+
+test("viewportShift: 손가락으로 확대한 동안은 0 — 확대한 화면을 옮기면 막대는 제자리에 있는 것이 맞다", () => {
+  const { viewportShift } = viewportCtx();
+  assert.equal(viewportShift({ offsetTop: 300, scale: 1.5 }, false), 0);
+  assert.equal(viewportShift({ offsetTop: 300, scale: 1.005 }, false), 300);
+});
+
+test("viewportShift: visualViewport가 없는 브라우저는 0", () => {
+  const { viewportShift } = viewportCtx();
+  assert.equal(viewportShift(null, false), 0);
+  assert.equal(viewportShift(undefined, false), 0);
+});
+
+// 2026-12-03에 받은 아이폰 화면 진단(known-issues §93): innerHeight 812, 고정 위치의 기준 영역 874, 보이는 영역은 0과 62 사이를 오르내린다.
+// 그때 탭 바는 어느 자리에서든 보이는 화면의 아래 끝보다 62pt 아래에 있었다.
+test("layoutSurplus: 홈 화면 앱에서 고정 위치의 기준 영역이 창보다 긴 만큼 — 받은 진단의 874와 812는 62", () => {
+  const { layoutSurplus } = viewportCtx();
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 812, true, false), 62);
+  assert.equal(layoutSurplus(null, 874, 812, true, false), 62);
+});
+
+test("layoutSurplus: 같거나 기준 영역이 짧으면 0 — 1px 아래의 차이는 셈하지 않는다", () => {
+  const { layoutSurplus } = viewportCtx();
+  assert.equal(layoutSurplus({ scale: 1 }, 812, 812, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 812.4, 812, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 760, 812, true, false), 0);
+});
+
+// 값을 받은 곳은 아이폰 홈 화면 앱뿐이다. 브라우저 탭에서는 브라우저의 막대가, 입력 중에는 키보드가 같은 차이를 만들 수 있다.
+test("layoutSurplus: 홈 화면 앱이 아니거나 입력 중이면 0", () => {
+  const { layoutSurplus } = viewportCtx();
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 812, false, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 812, true, true), 0);
+});
+
+test("layoutSurplus: 상태 표시줄보다 큰 차이(100px 이상)는 이 상태가 아니다 — 키보드 높이 336은 0", () => {
+  const { layoutSurplus } = viewportCtx();
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 538, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 774, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 775, true, false), 99);
+});
+
+test("layoutSurplus: 손가락으로 확대한 동안과 높이를 재지 못한 때는 0", () => {
+  const { layoutSurplus } = viewportCtx();
+  assert.equal(layoutSurplus({ scale: 2 }, 874, 812, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 0, 812, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, 0, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, NaN, 812, true, false), 0);
+  assert.equal(layoutSurplus({ scale: 1 }, 874, undefined, true, false), 0);
+});
+
+test("bottomShift: 하단 막대는 내려간 길이에서 기준 영역이 긴 만큼을 뺀다 — 받은 진단의 세 자리에서 모두 보이는 화면의 아래 끝", () => {
+  const { viewportShift, layoutSurplus, bottomShift } = viewportCtx();
+  // 보이는 화면의 아래 끝(기준 영역의 좌표) = offsetTop + 812, 옮긴 막대의 아래 끝 = 874 + bottomShift
+  for (const offsetTop of [0, 42, 62]) {
+    const vv = { offsetTop, scale: 1 };
+    const moved = bottomShift(viewportShift(vv, false), layoutSurplus(vv, 874, 812, true, false));
+    assert.equal(874 + moved, offsetTop + 812, `offsetTop ${offsetTop}`);
+  }
+  assert.equal(bottomShift(0, 62), -62);
+  assert.equal(bottomShift(62, 62), 0);
+});
+
+test("bottomShift: 기준 영역이 길지 않으면 상단 바와 같은 길이 — known-issues §88의 142px", () => {
+  const { bottomShift } = viewportCtx();
+  assert.equal(bottomShift(142, 0), 142);
+  assert.equal(bottomShift(0, 0), 0);
+});
+
+test("isTextEntry: 키보드나 고르기 판을 띄우는 칸만 — 글자 입력, 검색, 여러 줄, 편집 가능한 영역, 고르기", () => {
+  const { isTextEntry } = viewportCtx();
+  const input = (type) => ({ tagName: "INPUT", type, isContentEditable: false });
+  for (const type of ["text", "search", "email", "number", "url", "password", ""]) assert.equal(isTextEntry(input(type)), true, type);
+  assert.equal(isTextEntry({ tagName: "TEXTAREA", isContentEditable: false }), true);
+  assert.equal(isTextEntry({ tagName: "SELECT", isContentEditable: false }), true);
+  assert.equal(isTextEntry({ tagName: "DIV", isContentEditable: true }), true);
+});
+
+test("isTextEntry: 키보드를 띄우지 않는 칸과 단추, 포커스가 없을 때는 거짓", () => {
+  const { isTextEntry } = viewportCtx();
+  const input = (type) => ({ tagName: "INPUT", type, isContentEditable: false });
+  for (const type of ["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image", "hidden"]) {
+    assert.equal(isTextEntry(input(type)), false, type);
+  }
+  assert.equal(isTextEntry({ tagName: "BUTTON", isContentEditable: false }), false);
+  assert.equal(isTextEntry({ tagName: "BODY", isContentEditable: false }), false);
+  assert.equal(isTextEntry(null), false);
+});
+
+// 상단 바와 화면 아래의 막대가 모두 같은 길이만큼 내려와야 한다. 하나라도 빠지면 그것만 제자리에서 떨어져 보인다.
+test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리를, 하단 막대는 옮기기를 그 길이만큼 내린다", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "../../css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  /** @type {Array<[string, string]>} [selector, declarations] for every rule whose selector names html.vv-shifted (a selector may have several, in different @media) */
+  const rules = [];
+  for (const m of css.matchAll(/([^{}]*html\.vv-shifted[^{}]*)\{([^{}]*)\}/g)) {
+    for (const sel of m[1].split(",")) rules.push([sel.trim(), m[2]]);
+  }
+  const decl = (needle) => [...rules].filter(([sel]) => sel.includes(needle)).map(([, d]) => d.replace(/\s+/g, " "));
+  assert.ok(decl("#sticky-group").some((d) => /top: var\(--vv-shift\)/.test(d)), "#sticky-group top");
+  assert.ok(decl(".cal-week").some((d) => /top: calc\(var\(--top-bar-h, 0px\) \+ var\(--vv-shift\)\)/.test(d)), ".cal-week top");
+  // 상단 바 아래에 두는 판(내려오는 판과 그 뒤의 바탕, 설정 팝오버)도 같은 옮기기로 상단 바를 따라간다. 자리는 barShift()를 빼고 잡는다.
+  for (const bar of [".drop-panel", ".drop-backing", ".settings-popover"]) {
+    assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), bar);
+  }
+  // 화면 아래의 막대는 아래 값으로 옮긴다. 상단 바의 값으로 옮기면 기준 영역이 긴 동안 그 차이만큼 화면 밖에 놓인다(known-issues §93).
+  for (const bar of ["#tab-dock", "#audio-bar", "#verse-select-bar", "#bm-select-bar", ".resume-banner"]) {
+    assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-bottom-shift\)/.test(d)), bar);
+    assert.ok(!decl(bar).some((d) => /var\(--vv-shift\)/.test(d)), `${bar} must not read --vv-shift`);
+  }
+});
+
+// 큰 화면의 오디오 바는 본문 아래에 고정되는(sticky, bottom: 0) 막대라, 상단 바처럼 고정 자리(bottom)를 그 길이만큼 내린다.
+// 옮기기(translate)는 본문 끝까지 스크롤해 제자리에 있을 때도 내려 버린다. 빠지면 iPad에서 오디오 바가 화면 가운데로 올라간다(사용자 보고 2026-12-02).
+test("style.css: 큰 화면의 오디오 바는 어긋난 동안 아래 고정 자리를 그 길이만큼 내리고, 옮기지 않는다", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "../../css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  /** Bodies of the top-level @media blocks whose condition is exactly `cond`. */
+  const mediaBodies = (cond) => {
+    const bodies = [];
+    const head = `@media ${cond} {`;
+    for (let at = css.indexOf(head); at !== -1; at = css.indexOf(head, at + 1)) {
+      // Skip a block nested in another (e.g. inside the small-screen query, where it could never apply).
+      const before = css.slice(0, at);
+      if ((before.match(/\{/g) || []).length !== (before.match(/\}/g) || []).length) continue;
+      let depth = 0;
+      let i = at + head.length - 1;
+      for (; i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}" && --depth === 0) break;
+      }
+      bodies.push(css.slice(at + head.length, i));
+    }
+    return bodies;
+  };
+  const rulesIn = (body) => [...body.matchAll(/([^{}]*html\.vv-shifted[^{}]*)\{([^{}]*)\}/g)]
+    .filter((m) => m[1].split(",").some((sel) => sel.trim() === "html.vv-shifted #audio-bar"))
+    .map((m) => m[2].replace(/\s+/g, " "));
+  const large = mediaBodies("(min-width: 700px) and (min-height: 600px)").flatMap(rulesIn);
+  assert.ok(large.some((d) => /bottom: calc\(-1 \* var\(--vv-bottom-shift\)\)/.test(d)), "large-screen #audio-bar bottom");
+  assert.ok(!large.some((d) => /translate:/.test(d)), "large-screen #audio-bar must not translate");
 });
