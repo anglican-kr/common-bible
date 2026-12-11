@@ -1,5 +1,6 @@
 """E2E: 설정 팝오버 — 섹션, 시작 화면, 읽던 페이지에서 시작, 소속교회, 책 순서, 글자 크기, 테마, 색상, 캐시, 영속성, dev의 화면 진단 정보 복사."""
 import datetime
+import json
 import re
 
 from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_ANNOUNCEMENTS, close_popovers, open_settings
@@ -1899,8 +1900,54 @@ def test_dev_settings_copies_the_screen_diagnostic(browser):
         for key in ('"visualViewport"', '"units"', '"safeArea"', '"fixed"', '"tabDock"', '"vvShifted": false'):
             assert key in text, key
         log = text.split("변화 기록(앱을 연 때부터):\n", 1)[1].splitlines()
-        assert re.fullmatch(rf"\d+ms start: inner {MOBILE_VIEWPORT['height']} client \d+ vv [\d.]+@0 fixed 0\+[\d.]+ shift 0 bottom 0 y 0", log[0]), log[0]
+        assert re.fullmatch(rf"\d+ms start: inner {MOBILE_VIEWPORT['height']} client \d+ vv [\d.]+@0 fixed 0\+[\d.]+ shift 0 bottom 0 y 0"
+                            r" safe 0 top \S+", log[0]), log[0]
+        # 상태 표시줄 높이가 0이면 맨 위는 상단 바 안의 첫째 줄이다. 첫 화면용 CSS(index.html)가 그 줄도 sticky로 둔다
+        assert log[-1].endswith(" safe 0 top header#app-header"), log[-1]
         assert page.locator(".settings-viewport-diag-text").count() == 0
+    finally:
+        ctx.close()
+
+
+def test_screen_diagnostic_logs_what_lies_at_the_top_of_the_screen(browser):
+    """The log names the fixed or sticky element at the middle of the top edge, where iOS looks for the colour it paints
+    under the status bar (known-issues §126). An overlay that opens there and closes again by its `hidden` attribute writes
+    a line each time, with no viewport event. The report lists every fixed element over that point, those that let touches
+    through too (the log's `top` passes over them, as elementFromPoint does)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA,
+                              permissions=["clipboard-read", "clipboard-write"])
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        frames = "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        page.evaluate("() => { document.getElementById('update-scrim').hidden = false; }")
+        page.evaluate(frames)
+        page.evaluate("() => { document.getElementById('update-scrim').hidden = true; }")
+        page.evaluate(frames)
+        page.evaluate("""() => {
+          const veil = document.createElement("div");
+          veil.id = "test-veil";
+          veil.style.cssText = "position:fixed;inset:0;pointer-events:none;background:rgb(26, 26, 46)";
+          document.body.append(veil);
+        }""")
+        page.evaluate(frames)
+        text = page.evaluate("() => window.viewportDiag.report()")
+        log = text.split("변화 기록(앱을 연 때부터):\n", 1)[1].splitlines()
+        tops = [line.rsplit(" top ", 1)[1] for line in log]
+        opened = tops.index("div#update-scrim")
+        assert tops[opened + 1] == "header#app-header", log
+        assert re.match(r"\d+ms dom: ", log[opened]) and re.match(r"\d+ms dom: ", log[opened + 1]), log
+        now = json.loads(text.split("\n", 1)[1].split("\n변화 기록", 1)[0])
+        sample = now["topSample"]
+        assert (sample["x"], sample["y"]) == (MOBILE_VIEWPORT["width"] / 2, 4), sample
+        assert sample["top"] == "header#app-header", sample
+        assert sample["hits"][0].startswith("header#app-header"), sample["hits"]
+        pinned = {p["el"]: p for p in sample["pinned"]}
+        assert pinned["div#sticky-group"]["position"] == "sticky" and pinned["header#app-header"]["position"] == "sticky", pinned
+        assert pinned["div#test-veil"]["events"] == "none", pinned
+        assert pinned["div#test-veil"]["background"] == "rgb(26, 26, 46)", pinned
     finally:
         ctx.close()
 

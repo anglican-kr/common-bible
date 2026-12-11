@@ -574,20 +574,47 @@ if (window.visualViewport) {
 // 아이폰 홈 화면 앱에서 업데이트 직후 탭 바가 상태 표시줄 높이만큼 아래로 밀렸다(사용자 보고 2026-12-02). 원인을 정하려면 그때의
 // 기기 값이 필요해 진단 단추로 먼저 받기로 했다(사용자 결정 2026-12-02). 앱을 연 때부터 화면 높이, 보이는 영역, 고정 위치의
 // 기준 영역, 붙잡은 길이가 바뀔 때마다 한 줄씩 적어 두고, 설정의 「화면 진단 정보 복사」(settings-ui.js)가 그때의 값과 함께 복사한다.
+// 상태 표시줄 자리가 흐려지고 앱을 끌 때까지 남는 일(known-issues §126, 2026-12-11)을 위해 상태 표시줄 높이와, iOS가 상태 표시줄 자리에 칠할
+// 색을 찾는 자리(고정 위치 기준 영역의 맨 위 가운데)에 있는 요소도 적는다. 창이 열리고 닫혀 그 요소가 바뀔 때도 한 줄을 적는다.
 // ── BEGIN VIEWPORT_DIAG ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
 /**
  * @typedef {{ t: number, ev: string, inner: number, client: number, vvH: number, vvTop: number, scale: number,
- *   fixedTop: number, fixedH: number, shift: number, bottom: number, hidden: boolean, scrollY: number }} DiagEntry
+ *   fixedTop: number, fixedH: number, shift: number, bottom: number, hidden: boolean, scrollY: number,
+ *   safeTop: number, top: string }} DiagEntry
  */
 const DIAG_LOG_MAX = 60;
 const DIAG_LOG_HEAD = 10;
 /**
+ * How far below the top edge of the fixed-position area WebKit looks for the element whose background it paints under
+ * the status bar (PageColorSampler::fixedContainerSampleRectMargin). It looks at the middle of that edge.
+ */
+const DIAG_TOP_INSET = 4;
+/**
  * The numbers whose change is worth a line, and whether the page was hidden (a reload in the background starts hidden and
- * says nothing else). Scrolling alone changes only `scrollY`.
+ * says nothing else). Scrolling alone changes only `scrollY`, unless it changes the element at the top too.
  * @param {DiagEntry} e
  */
 function diagSignature(e) {
-  return [e.inner, e.client, e.vvH, e.vvTop, e.scale, e.fixedTop, e.fixedH, e.shift, e.bottom, e.hidden].join(",");
+  return [e.inner, e.client, e.vvH, e.vvTop, e.scale, e.fixedTop, e.fixedH, e.shift, e.bottom, e.hidden, e.safeTop, e.top].join(",");
+}
+/**
+ * A short name for an element in the log: its tag, id and first class (`div#sticky-group`, `div.drop-backing`).
+ * @param {string} tagName @param {string} id @param {string} classes  the `class` attribute
+ */
+function diagName(tagName, id, classes) {
+  const first = classes.trim().split(/\s+/)[0];
+  return tagName.toLowerCase() + (id ? `#${id}` : "") + (first ? `.${first}` : "");
+}
+/**
+ * What the log says is at the top: the nearest fixed or sticky element at or above the element hit there — the kind of
+ * element WebKit takes the status bar's colour from — or `none(<the element hit>)` when there is none, `none` when
+ * nothing was hit (the point is off the page).
+ * @param {string | null} pinned  name of that fixed or sticky element
+ * @param {string | null} hit  name of the element hit
+ */
+function diagTop(pinned, hit) {
+  if (pinned) return pinned;
+  return hit ? `none(${hit})` : "none";
 }
 /**
  * Append `entry` unless its numbers repeat the last line's. Past `max` lines, drop the oldest after the first `head` (the
@@ -606,14 +633,43 @@ function pushDiag(log, entry, max = DIAG_LOG_MAX, head = DIAG_LOG_HEAD) {
 function diagLine(e) {
   const zoom = e.scale === 1 ? "" : ` ×${e.scale}`;
   return `${e.t}ms ${e.ev}${e.hidden ? " (hidden)" : ""}: inner ${e.inner} client ${e.client} vv ${e.vvH}@${e.vvTop}${zoom}`
-    + ` fixed ${e.fixedTop}+${e.fixedH} shift ${e.shift} bottom ${e.bottom} y ${e.scrollY}`;
+    + ` fixed ${e.fixedTop}+${e.fixedH} shift ${e.shift} bottom ${e.bottom} y ${e.scrollY} safe ${e.safeTop} top ${e.top}`;
 }
 // ── END VIEWPORT_DIAG ──
 
 if (window.appHelpers.isDevHost(location.hostname)) {
   const probe = _fixedProbe;
+  // The status-bar height (env(safe-area-inset-top)) read off a box of its own on every line: a zero-width box at the left
+  // edge, out of the way of the point read at the top.
+  const safeProbe = document.createElement("div");
+  safeProbe.setAttribute("aria-hidden", "true");
+  safeProbe.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top)";
+  document.body.appendChild(safeProbe);
   /** @param {number} n */
   const r1 = (n) => Math.round(n * 10) / 10;
+  /** @param {Element} el */
+  const nameOf = (el) => diagName(el.tagName, el.id, el.getAttribute("class") ?? "");
+  /** The nearest fixed or sticky element at or above `el`. @param {Element | null} el */
+  const pinnedOf = (el) => {
+    for (let n = el; n; n = n.parentElement) {
+      const { position } = getComputedStyle(n);
+      if (position === "fixed" || position === "sticky") return n;
+    }
+    return null;
+  };
+  /** The point WebKit reads at the top (DIAG_TOP_INSET), in the page's coordinates. @param {DOMRect} fixedBox */
+  const topPoint = (fixedBox) => ({ x: r1(document.documentElement.clientWidth / 2), y: r1(fixedBox.top + DIAG_TOP_INSET) });
+  /**
+   * The log's `top`. `elementFromPoint` passes over what lets touches through (`pointer-events: none`: the launch screen,
+   * the drop-down panel's backing) where WebKit does not; the report lists those too (`pinnedAt`).
+   * @param {DOMRect} fixedBox
+   */
+  const topAt = (fixedBox) => {
+    const { x, y } = topPoint(fixedBox);
+    const hit = document.elementFromPoint(x, y);
+    const pinned = pinnedOf(hit);
+    return diagTop(pinned && nameOf(pinned), hit && nameOf(hit));
+  };
   /** @param {string} ev @returns {DiagEntry} */
   const sample = (ev) => {
     const vv = window.visualViewport;
@@ -624,6 +680,7 @@ if (window.appHelpers.isDevHost(location.hostname)) {
       vvH: vv ? r1(vv.height) : -1, vvTop: vv ? r1(vv.offsetTop) : -1, scale: vv ? Math.round(vv.scale * 100) / 100 : 1,
       fixedTop: r1(box.top), fixedH: r1(box.height), shift: _viewportShift, bottom: _bottomShift,
       hidden: document.visibilityState === "hidden", scrollY: Math.round(window.scrollY),
+      safeTop: r1(parseFloat(getComputedStyle(safeProbe).paddingTop) || 0), top: topAt(box),
     };
   };
   /** @type {DiagEntry[]} */
@@ -655,6 +712,12 @@ if (window.appHelpers.isDevHost(location.hostname)) {
   document.addEventListener("focusin", () => record("focusin"));
   document.addEventListener("focusout", () => record("focusout"));
   for (const ms of [1000, 3000]) setTimeout(() => record(`${ms / 1000}s`), ms);
+  // Overlays open and close by their `hidden` attribute, and the launch screen and the drop-down panel's backing come and
+  // go as children of <body>. Either can change the element at the top without any viewport event. A line is written
+  // only when a number or the element at the top changes (pushDiag).
+  const onDom = () => record("dom");
+  new MutationObserver(onDom).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(onDom).observe(document.body, { childList: true });
 
   /** @param {string} height a CSS length */
   const lengthOf = (height) => {
@@ -683,6 +746,27 @@ if (window.appHelpers.isDevHost(location.hostname)) {
     const cs = getComputedStyle(bar);
     return { top: r1(box.top), bottom: r1(box.bottom), height: r1(box.height), display: cs.display, position: cs.position, cssBottom: cs.bottom, translate: cs.translate };
   };
+  /**
+   * Every fixed or sticky element whose box holds the point, in document order, those that let touches through included:
+   * the candidates WebKit chooses from when it looks for the status bar's colour. Read only when the report is made — it
+   * goes over the whole page.
+   * @param {{ x: number, y: number }} point
+   */
+  const pinnedAt = ({ x, y }) => {
+    /** @type {Record<string, string | number>[]} */
+    const out = [];
+    for (const el of document.body.querySelectorAll("*")) {
+      const cs = getComputedStyle(el);
+      if (cs.position !== "fixed" && cs.position !== "sticky") continue;
+      const b = el.getBoundingClientRect();
+      if (x < b.left || x >= b.right || y < b.top || y >= b.bottom) continue;
+      out.push({
+        el: nameOf(el), position: cs.position, z: cs.zIndex, events: cs.pointerEvents, opacity: cs.opacity,
+        visibility: cs.visibility, background: cs.backgroundColor, top: r1(b.top), height: r1(b.height), width: r1(b.width),
+      });
+    }
+    return out;
+  };
 
   W.viewportDiag = {
     /** The numbers now and the log since the app was opened, as text to paste into a report. */
@@ -692,6 +776,7 @@ if (window.appHelpers.isDevHost(location.hostname)) {
       const vv = window.visualViewport;
       const nav = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType("navigation")[0]);
       const fixed = probe.getBoundingClientRect();
+      const point = topPoint(fixed);
       const now = {
         at: new Date().toISOString(),
         path: location.pathname,
@@ -718,6 +803,13 @@ if (window.appHelpers.isDevHost(location.hostname)) {
         tabDock: barOf("#tab-dock"),
         stickyGroup: barOf("#sticky-group"),
         audioBar: barOf("#audio-bar"),
+        // 상태 표시줄 자리의 색을 찾는 자리(known-issues §126): 그 자리의 요소들과, 그 자리를 덮는 고정 요소 전부
+        topSample: {
+          ...point,
+          top: topAt(fixed),
+          hits: document.elementsFromPoint(point.x, point.y).slice(0, 6).map(nameOf),
+          pinned: pinnedAt(point),
+        },
       };
       const { label } = window.appHelpers.versionFooter(W.appVersion, W.appBuild, location.hostname);
       return `화면 진단 ${label}\n${JSON.stringify(now, null, 1)}\n변화 기록(앱을 연 때부터):\n${diagLog.map(diagLine).join("\n")}\n`;
