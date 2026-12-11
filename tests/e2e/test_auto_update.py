@@ -9,7 +9,7 @@
   `controllerchange` 처리기가 `window.tabHistory.saveForUpdate()`로 sessionStorage에 적고, 다시 불러온 화면이 읽고 지운다.
 
 e2e의 컨텍스트는 서비스 워커를 막는다(conftest.py `browser`). 그래서 `navigator.serviceWorker.register`를 가짜로 바꿔
-등록을 흉내 낸다(test_update_toast.py와 같다). 진짜 서비스 워커로 바뀌는 것은 원장에 적은 따로 돌린 확인이 본다.
+등록을 흉내 낸다(test_update_dialog.py와 같다). 진짜 서비스 워커로 바뀌는 것은 원장에 적은 따로 돌린 확인이 본다.
 """
 
 import json
@@ -806,12 +806,12 @@ def _waiting_page(browser, *scripts, path="/john/3"):
     return ctx, page
 
 
-def test_auto_update_shows_no_toast_and_switches_when_hidden(browser):
+def test_auto_update_shows_no_dialog_and_switches_when_hidden(browser):
     """새 버전이 기다려도 알림이 없고, 보이는 동안에는 바꾸지 않는다. 가려지면 바꿔 달라고 한다."""
     ctx, page = _waiting_page(browser)
     try:
         page.wait_for_timeout(2_500)
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
         assert _sent(page) == []
         assert _ask_idle(page) == {"idle": False}
         announced = page.evaluate("() => document.getElementById('a11y-announce').textContent")
@@ -820,7 +820,7 @@ def test_auto_update_shows_no_toast_and_switches_when_hidden(browser):
         assert _ask_idle(page) == {"idle": True}
         # 알리지 않는다: 알림도, 화면 읽기 프로그램에 새로 알리는 말도 없다
         page.wait_for_timeout(300)
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
         assert page.evaluate("() => document.getElementById('a11y-announce').textContent") == announced
     finally:
         ctx.close()
@@ -1003,13 +1003,13 @@ def test_install_finishing_while_open_follows_the_setting(browser, auto):
         if auto == "on":
             page.evaluate("() => window.__finishInstall()")
             page.wait_for_timeout(2_000)
-            assert page.locator("#sw-update-toast").count() == 0
+            assert page.locator("#update-modal:not([hidden])").count() == 0
             assert _sent(page) == []
             _hide(page)
             assert _sent(page) == ["SKIP_WAITING_IF_IDLE"]
         else:
             page.evaluate("() => window.__finishInstall()")
-            page.wait_for_selector("#sw-update-toast", timeout=5_000)
+            page.wait_for_selector("#update-modal:not([hidden])", timeout=5_000)
             _hide(page)
             assert "SKIP_WAITING_IF_IDLE" not in _sent(page)
     finally:
@@ -1118,7 +1118,7 @@ def test_auto_update_switch_off_saves_and_keeps_the_manual_check(browser):
         page.wait_for_function("() => document.querySelector(\".settings-view button[aria-label='업데이트 지금 확인']\").textContent === '지금 확인'")
         check.click()
         page.wait_for_function("() => document.querySelector(\".settings-view button[aria-label='업데이트 지금 확인']\").textContent === '최신 버전'")
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
     finally:
         ctx.close()
 
@@ -1144,20 +1144,21 @@ def test_auto_update_switch_off_is_kept_on_this_device(browser):
         ctx.close()
 
 
-def test_auto_update_switch_with_a_waiting_version_toggles_the_toast(browser):
+def test_auto_update_switch_with_a_waiting_version_toggles_the_dialog(browser):
     """새 버전이 기다리는 동안 끄면 업데이트 알림이 뜨고, 다시 켜면 알림이 사라지고 다음에 가려질 때 바꿔 달라고 한다."""
     ctx, page = _settings_page(browser, _VISIBILITY_STUB, _SW_WAITING_STUB)
     try:
         page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
         switch = _system(page).get_by_role("switch", name="자동 업데이트")
         switch.click()
-        page.wait_for_selector("#sw-update-toast", timeout=5_000)
+        page.wait_for_selector("#update-modal:not([hidden])", timeout=5_000)
         _hide(page)
         assert "SKIP_WAITING_IF_IDLE" not in _sent(page)     # 끈 동안에는 가려져도 바꾸지 않는다(GET_VERSION은 알림이 보낸 것)
         _show(page)
-        switch.click()
-        page.wait_for_selector("#sw-update-toast", state="detached")
+        # 모달이 열린 동안 사람은 뒤의 스위치를 누르지 못한다(다른 탭에서 켠 경우와 같다). DOM으로 누른다
+        page.evaluate("() => document.querySelector('.settings-view [data-setting=\"auto-update\"]').click()")
+        page.wait_for_selector("#update-modal:not([hidden])", state="detached")
         assert page.evaluate("() => localStorage.getItem('bible-auto-update')") is None
         _hide(page)
         assert [m for m in _sent(page) if m != "GET_VERSION"] == ["SKIP_WAITING_IF_IDLE"]
@@ -1165,7 +1166,7 @@ def test_auto_update_switch_with_a_waiting_version_toggles_the_toast(browser):
         ctx.close()
 
 
-def test_auto_update_off_on_during_the_version_question_shows_no_toast(browser):
+def test_auto_update_off_on_during_the_version_question_shows_no_dialog(browser):
     """끈 뒤 알림이 새 버전을 묻는 동안(답하지 않는 가짜 워커는 1.5초) 다시 켜면 알림을 띄우지 않는다."""
     ctx, page = _settings_page(browser, _VISIBILITY_STUB, _SW_WAITING_STUB)
     try:
@@ -1174,7 +1175,7 @@ def test_auto_update_off_on_during_the_version_question_shows_no_toast(browser):
         switch.click()
         switch.click()
         page.wait_for_timeout(2_500)
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
     finally:
         ctx.close()
 
@@ -1207,33 +1208,34 @@ def _check_now(page, expect):
     page.wait_for_function(f"() => document.querySelector(\"{_CHECK_BTN}\").textContent === '{expect}'")
 
 
-def test_manual_check_with_auto_update_on_shows_the_toast_for_a_waiting_version(browser):
+def test_manual_check_with_auto_update_on_shows_the_dialog_for_a_waiting_version(browser):
     """켠 채로는 기다리는 새 버전을 알리지 않는다. 「지금 확인」을 누르면 끈 때와 같은 업데이트 알림이 하나 뜨고(사용자 결정 2026-12-05),
     알림의 단추는 바로 바꿔 달라고 한다. 스위치는 켜진 그대로다."""
     ctx, page = _settings_page(browser, _VISIBILITY_STUB, _SW_WAITING_STUB)
     try:
         page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
         page.wait_for_timeout(2_000)
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
         _check_now(page, "업데이트 발견")
-        page.wait_for_selector("#sw-update-toast", timeout=5_000)
-        assert page.locator("#sw-update-toast").count() == 1
-        assert _system(page).get_by_role("switch", name="자동 업데이트").is_checked() is True
+        page.wait_for_selector("#update-modal:not([hidden])", timeout=5_000)
+        assert page.locator("#update-modal:not([hidden])").count() == 1
+        # 모달이 뒤 화면을 막아(inert) 역할로는 찾지 못한다. DOM으로 읽는다
+        assert page.evaluate("() => document.querySelector('.settings-view [data-setting=\"auto-update\"]').checked") is True
         assert page.evaluate("() => localStorage.getItem('bible-auto-update')") is None
-        page.locator("#sw-update-btn").click()
+        page.locator("#update-modal-update").click()
         assert _sent(page)[-1] == "SKIP_WAITING"
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
     finally:
         ctx.close()
 
 
-def test_manual_check_toast_with_auto_update_on_still_switches_when_hidden(browser):
+def test_manual_check_dialog_with_auto_update_on_still_switches_when_hidden(browser):
     """직접 확인해 알림이 떠 있어도 자동 업데이트는 그대로다. 단추를 누르지 않고 앱 화면이 가려지면 바꿔 달라고 한다."""
     ctx, page = _settings_page(browser, _VISIBILITY_STUB, _SW_WAITING_STUB)
     try:
         page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
         _check_now(page, "업데이트 발견")
-        page.wait_for_selector("#sw-update-toast", timeout=5_000)
+        page.wait_for_selector("#update-modal:not([hidden])", timeout=5_000)
         assert "SKIP_WAITING_IF_IDLE" not in _sent(page)
         _hide(page)
         assert _sent(page)[-1] == "SKIP_WAITING_IF_IDLE"
@@ -1241,16 +1243,16 @@ def test_manual_check_toast_with_auto_update_on_still_switches_when_hidden(brows
         ctx.close()
 
 
-def test_manual_check_with_auto_update_on_shows_the_toast_when_the_install_finishes(browser):
+def test_manual_check_with_auto_update_on_shows_the_dialog_when_the_install_finishes(browser):
     """직접 확인했을 때 새 버전이 아직 설치 중이면 단추는 「업데이트 발견」이고, 설치가 끝나 기다리게 될 때 알림이 뜬다."""
     ctx, page = _settings_page(browser, _VISIBILITY_STUB, _SW_INSTALLING_STUB)
     try:
         page.wait_for_function("() => typeof window.__finishInstall === 'function' && typeof window.checkForUpdates === 'function'")
         _check_now(page, "업데이트 발견")
         page.wait_for_timeout(300)
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
         page.evaluate("() => window.__finishInstall()")
-        page.wait_for_selector("#sw-update-toast", timeout=5_000)
+        page.wait_for_selector("#update-modal:not([hidden])", timeout=5_000)
     finally:
         ctx.close()
 
@@ -1267,7 +1269,7 @@ def test_switching_auto_update_on_again_withdraws_the_manual_check(browser):
         assert switch.is_checked() is True
         page.evaluate("() => window.__finishInstall()")
         page.wait_for_timeout(2_500)
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
         assert _sent(page) == []
         _hide(page)
         assert _sent(page) == ["SKIP_WAITING_IF_IDLE"]
@@ -1275,21 +1277,22 @@ def test_switching_auto_update_on_again_withdraws_the_manual_check(browser):
         ctx.close()
 
 
-def test_switching_auto_update_on_removes_the_manual_check_toast(browser):
-    """직접 확인해 뜬 알림도 스위치를 껐다 켜면 사라진다(§3: 알림이 떠 있을 때 켜면 알림을 지운다). 끄는 동안에는 하나 그대로다."""
+def test_switching_auto_update_on_closes_the_manual_check_dialog(browser):
+    """직접 확인해 뜬 알림도 스위치를 껐다 켜면 닫힌다(§3: 알림이 떠 있을 때 켜면 알림을 지운다. ADR-075 §2). 끄는 동안에는 하나 그대로다.
+    모달이 열린 동안 사람은 뒤의 스위치를 누르지 못하므로(다른 탭에서 바꾼 경우와 같다) DOM으로 누른다."""
     ctx, page = _settings_page(browser, _VISIBILITY_STUB, _SW_WAITING_STUB)
     try:
         page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
         _check_now(page, "업데이트 발견")
-        page.wait_for_selector("#sw-update-toast", timeout=5_000)
-        switch = _system(page).get_by_role("switch", name="자동 업데이트")
-        switch.click()
+        page.wait_for_selector("#update-modal:not([hidden])", timeout=5_000)
+        click_switch = "() => document.querySelector('.settings-view [data-setting=\"auto-update\"]').click()"
+        page.evaluate(click_switch)
         page.wait_for_timeout(2_000)
-        assert page.locator("#sw-update-toast").count() == 1
-        switch.click()
-        page.wait_for_selector("#sw-update-toast", state="detached")
+        assert page.locator("#update-modal:not([hidden])").count() == 1
+        page.evaluate(click_switch)
+        page.wait_for_selector("#update-modal:not([hidden])", state="detached")
         page.wait_for_timeout(2_000)
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
     finally:
         ctx.close()
 
@@ -1303,13 +1306,13 @@ def test_manual_check_does_not_take_the_first_install_for_a_new_version(browser)
         _check_now(page, "최신 버전")
         page.evaluate("() => window.__finishInstall()")
         page.wait_for_timeout(2_500)
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
         assert _sent(page) == []
     finally:
         ctx.close()
 
 
-def test_first_install_shows_no_update_toast_with_auto_update_off(browser):
+def test_first_install_shows_no_update_dialog_with_auto_update_off(browser):
     """자동 업데이트를 끈 기기에서 앱을 처음 열 때(캐시를 비운 뒤), 첫 서비스 워커가 설치를 마치고 잠깐 기다리는 것을 새 버전으로 알리지
     않는다(코드 리뷰 2026-12-05). 진짜 브라우저에서는 알림이 떴다가 곧 화면이 다시 불러와졌다. 바꿔 달라고 하지도 않는다."""
     ctx, page = _settings_page(browser, _VISIBILITY_STUB, AUTO_OFF, "window.__firstInstall = true;", _SW_INSTALLING_STUB)
@@ -1317,7 +1320,7 @@ def test_first_install_shows_no_update_toast_with_auto_update_off(browser):
         page.wait_for_function("() => typeof window.__finishInstall === 'function' && typeof window.checkForUpdates === 'function'")
         page.evaluate("() => window.__finishInstall()")
         page.wait_for_timeout(2_500)
-        assert page.locator("#sw-update-toast").count() == 0
+        assert page.locator("#update-modal:not([hidden])").count() == 0
         assert _sent(page) == []
     finally:
         ctx.close()
@@ -1350,7 +1353,8 @@ def test_auto_update_rows_fit_320px(browser, auto):
 def test_auto_update_switch_follows_another_tab(browser):
     """다른 탭에서 스위치를 바꾸면 이 탭의 스위치와 업데이트 알림도 따라 바뀐다(코드 리뷰 2026-12-03). 「지금 확인」 줄은 어느 쪽에서나 보인다."""
     ctx = browser.new_context(viewport={"width": 390, "height": 800}, user_agent=IPHONE_UA)
-    ctx.add_init_script(_SW_WAITING_STUB)
+    # 두 번째 탭은 두 번째 방문이라 설치 안내가 저절로 열린다. 업데이트 모달은 열린 창이 닫힌 뒤에 뜨므로(ADR-075 §2) 안내를 끈다
+    ctx.add_init_script(_NO_NUDGE + _SW_WAITING_STUB)
     try:
         a, b = ctx.new_page(), ctx.new_page()
         for page in (a, b):
@@ -1366,10 +1370,10 @@ def test_auto_update_switch_follows_another_tab(browser):
         assert a.evaluate("() => localStorage.getItem('bible-auto-update')") == "0"
         b.wait_for_function(f"() => !{switch}.checked")
         assert b.evaluate(f"() => {check_row_hidden}") is False
-        b.wait_for_selector("#sw-update-toast", state="attached")    # 기다리는 새 버전의 알림이 이 탭에도 뜬다
+        b.wait_for_selector("#update-modal:not([hidden])", state="attached")    # 기다리는 새 버전의 알림이 이 탭에도 뜬다
         a.evaluate(f"() => {switch}.click()")                # 다시 켠다
         b.wait_for_function(f"() => {switch}.checked")
-        b.wait_for_selector("#sw-update-toast", state="detached")
+        b.wait_for_selector("#update-modal:not([hidden])", state="detached")
         assert b.evaluate(f"() => {check_row_hidden}") is False
     finally:
         ctx.close()

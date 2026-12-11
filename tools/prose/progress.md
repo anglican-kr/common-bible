@@ -192,7 +192,7 @@
 | `tests/e2e/test_search.py` | 12 | 대기 |
 | `tests/e2e/test_settings.py` | 34 | 대기 |
 | `tests/e2e/test_tabbar.py` | 47 | 대기 |
-| `tests/e2e/test_update_toast.py` | 21 | 대기 |
+| `tests/e2e/test_update_dialog.py` | 21 | 대기 |
 | `tests/unit/bookmark.test.js` | 37 | 대기 |
 | `tests/unit/calendar.data.test.js` | 22 | 대기 |
 | `tests/unit/calendar.test.js` | 33 | 대기 |
