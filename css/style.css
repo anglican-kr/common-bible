@@ -3996,6 +3996,10 @@ a.scope-pill-main:active,
   font-size: var(--font-lg);
   font-weight: 700;
 }
+/* The title takes the focus when the dialog opens (tabindex="-1", app.js): it is not a control, so no ring. */
+#update-modal-title:focus {
+  outline: none;
+}
 #update-modal-close {
   position: absolute;
   top: 0.25rem;
@@ -4015,18 +4019,30 @@ a.scope-pill-main:active,
 @media (hover: hover) {
   #update-modal-close:hover { color: var(--text); }
 }
+/* 노트 칸은 엷고 가는 회색 테두리의 둥근 상자이고, 글이 길면 이 안에서 스크롤한다(사용자 요청 2026-12-11). 스크롤 바는 가늘게
+   보인다. iOS Safari는 스크롤 바를 꾸미지 못해(::-webkit-scrollbar는 display: none만 받는다) 스크롤하는 동안 시스템의 것이 보인다. */
 #update-modal-notes {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-tertiary) transparent;
   font-size: var(--font-sm);
   line-height: var(--leading-normal);
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-#update-modal-notes:focus:not(:focus-visible) {
+/* Keyboard focus (Tab from the title) darkens the box's own line instead of the 2px outline around it. */
+#update-modal-notes:focus {
   outline: none;
+}
+#update-modal-notes:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 #update-modal-notes > :first-child { margin-top: 0; }
 #update-modal-notes > :last-child { margin-bottom: 0; }

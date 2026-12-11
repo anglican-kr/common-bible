@@ -258,6 +258,29 @@ def test_update_dialog_drops_notes_that_arrive_after_it_closed(browser):
         ctx.close()
 
 
+def test_update_dialog_focuses_the_title_without_a_ring_around_the_notes(browser):
+    """열면 제목에 포커스를 두어 노트 칸에 포커스 테두리가 생기지 않는다(사용자 교정 2026-12-11). 키보드로는 Tab 한 번에 노트 칸으로
+    가서 화살표 키로 스크롤한다."""
+    ctx, page = _page(browser, _responding("2.3.13", 2), answers={"2.3.13.2": NOTES_2_3_13})
+    try:
+        page.wait_for_selector(f"{NOTES} h3", timeout=5_000)
+        page.wait_for_function("() => document.activeElement && document.activeElement.id === 'update-modal-title'", timeout=2_000)
+        styles = page.evaluate("""() => ['update-modal-title', 'update-modal-notes'].map((id) => getComputedStyle(document.getElementById(id)).outlineStyle)""")
+        assert styles == ["none", "none"], styles
+        # 노트 칸은 엷고 가는 회색 테두리의 둥근 상자다(사용자 요청 2026-12-11)
+        box = page.evaluate("""() => { const c = getComputedStyle(document.getElementById('update-modal-notes'));
+            return { width: c.borderTopWidth, style: c.borderTopStyle, radius: c.borderTopLeftRadius, shadow: c.boxShadow }; }""")
+        assert box == {"width": "1px", "style": "solid", "radius": "8px", "shadow": "none"}, box
+        page.keyboard.press("Tab")
+        assert page.evaluate("() => document.activeElement.id") == "update-modal-notes"
+        # 키보드로 오면 바깥선 대신 상자의 선이 진해진다
+        focused = page.evaluate("""() => { const c = getComputedStyle(document.getElementById('update-modal-notes'));
+            return { outline: c.outlineStyle, shadow: c.boxShadow }; }""")
+        assert focused["outline"] == "none" and focused["shadow"] != "none", focused
+    finally:
+        ctx.close()
+
+
 # ── 단추 ─────────────────────────────────────────────────────────────────────
 
 def test_update_button_sends_skip_waiting(browser):

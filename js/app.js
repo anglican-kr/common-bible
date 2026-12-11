@@ -320,8 +320,9 @@ const updateOverlay = window.appOverlay.createOverlay({
   panel: $updateModal,
   scrim: _$("update-scrim"),
   inertSelectors: `${SHEET_INERT_SELECTORS}, #bm-select-bar, #notice-stack`,
-  // The notes first: it is what the dialog is for, and the arrow keys scroll it. Escape goes through the coordinator above.
-  initialFocus: () => $updateNotes,
+  // The title, not the notes: a focused notes region draws a ring around the whole note as the dialog opens (사용자 교정
+  // 2026-12-11). Tab moves on to the notes, which the arrow keys scroll. Escape goes through the coordinator above.
+  initialFocus: () => $updateTitle,
   onClose: () => {
     updateNotesSeq++;
     updateDialogWorker = null;
