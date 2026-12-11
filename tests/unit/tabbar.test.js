@@ -12,7 +12,8 @@
 //   - noticeBottom (NOTICE): 하단 알림 열을 화면 아래 막대 가운데 가장 위의 것보다 위에 두는 거리(막대를 고르는 일은 bars.test.js)
 //   - viewportShift, isTextEntry (VIEWPORT): iOS가 상단 바와 하단 막대를 화면에서 밀어 낸 길이(known-issues §88)
 //   - layoutSurplus, bottomShift (VIEWPORT): 기준 영역이 보이는 화면보다 긴 동안 하단 막대를 옮기는 길이(known-issues §93)
-//   - pushDiag, diagLine (VIEWPORT_DIAG): dev의 화면 진단 기록 — 바뀐 값만 한 줄씩, 처음 줄과 최근 줄을 남긴다(known-issues §93)
+//   - pushDiag, diagLine, diagName, diagTop (VIEWPORT_DIAG): dev의 화면 진단 기록 — 바뀐 값만 한 줄씩, 처음 줄과 최근 줄을 남긴다(known-issues §93).
+//     상태 표시줄 높이와 상태 표시줄 색을 찾는 자리의 요소도 적는다(known-issues §126)
 // The bottom-dock keyboard handling (KEYBOARD) went with the search morph (ADR-048).
 
 import test from "node:test";
@@ -311,7 +312,7 @@ function diagCtx() {
   return ctx;
 }
 /** @param {number} t @param {Record<string, number | string>} [over] */
-const entry = (t, over = {}) => ({ t, ev: "vv-scroll", inner: 812, client: 812, vvH: 812, vvTop: 0, scale: 1, fixedTop: 0, fixedH: 812, shift: 0, bottom: 0, hidden: false, scrollY: t, ...over });
+const entry = (t, over = {}) => ({ t, ev: "vv-scroll", inner: 812, client: 812, vvH: 812, vvTop: 0, scale: 1, fixedTop: 0, fixedH: 812, shift: 0, bottom: 0, hidden: false, scrollY: t, safeTop: 62, top: "div#sticky-group", ...over });
 
 test("pushDiag: 스크롤만 바뀐 값은 적지 않고, 크기나 보이는 영역이나 기준 영역이 바뀌면 적는다", () => {
   const { pushDiag } = diagCtx();
@@ -347,11 +348,37 @@ test("pushDiag: 넘치면 처음 줄(앱을 연 직후)과 최근 줄을 남기�
   assert.deepEqual(log.map((e) => e.t), [0, 1, 2, 15, 16, 17, 18, 19]);
 });
 
-test("diagLine: 한 줄에 때, 까닭, 크기, 보이는 영역, 고정 위치의 기준 영역, 붙잡은 길이(상단 바와 하단 막대), 스크롤을 적는다", () => {
+test("diagLine: 한 줄에 때, 까닭, 크기, 보이는 영역, 고정 위치의 기준 영역, 붙잡은 길이(상단 바와 하단 막대), 스크롤, 상태 표시줄 높이, 맨 위의 요소를 적는다", () => {
   const { diagLine } = diagCtx();
   assert.equal(diagLine(entry(1234, { ev: "load", vvTop: 62.5, fixedH: 874, shift: 62.5, scrollY: 300 })),
-    "1234ms load: inner 812 client 812 vv 812@62.5 fixed 0+874 shift 62.5 bottom 0 y 300");
-  assert.equal(diagLine(entry(5, { scale: 1.5 })), "5ms vv-scroll: inner 812 client 812 vv 812@0 ×1.5 fixed 0+812 shift 0 bottom 0 y 5");
-  assert.equal(diagLine(entry(7, { fixedH: 874, bottom: -62 })), "7ms vv-scroll: inner 812 client 812 vv 812@0 fixed 0+874 shift 0 bottom -62 y 7");
+    "1234ms load: inner 812 client 812 vv 812@62.5 fixed 0+874 shift 62.5 bottom 0 y 300 safe 62 top div#sticky-group");
+  assert.equal(diagLine(entry(5, { scale: 1.5 })), "5ms vv-scroll: inner 812 client 812 vv 812@0 ×1.5 fixed 0+812 shift 0 bottom 0 y 5 safe 62 top div#sticky-group");
+  assert.equal(diagLine(entry(7, { fixedH: 874, bottom: -62, safeTop: 0, top: "none(p.verse)" })),
+    "7ms vv-scroll: inner 812 client 812 vv 812@0 fixed 0+874 shift 0 bottom -62 y 7 safe 0 top none(p.verse)");
+});
+
+// 상태 표시줄 자리가 흐려지면 앱을 끌 때까지 남는다(known-issues §126). iOS는 고정 위치 기준 영역의 맨 위 가운데에 있는 고정 요소의 색을 그 자리에
+// 칠하고, 찾지 못하면 흐리게 둔다. 그 자리의 요소가 바뀐 때를 알아야 하므로 스크롤만 바뀌었어도 그 요소나 상태 표시줄 높이가 바뀌면 적는다.
+test("pushDiag: 맨 위의 요소나 상태 표시줄 높이가 바뀌면 다른 값이 같아도 적는다", () => {
+  const { pushDiag } = diagCtx();
+  const log = [];
+  pushDiag(log, entry(0, { ev: "start" }));
+  pushDiag(log, entry(10, { ev: "dom", top: "div#bookmark-scrim" }));
+  pushDiag(log, entry(20, { ev: "dom" }));
+  pushDiag(log, entry(30, { ev: "scroll" }));                    // scrollY only
+  pushDiag(log, entry(40, { ev: "scroll", top: "none(p.verse)" }));
+  pushDiag(log, entry(50, { ev: "resize", top: "none(p.verse)", safeTop: 0 }));
+  assert.deepEqual(log.map((e) => e.t), [0, 10, 20, 40, 50]);
+});
+
+test("diagName, diagTop: 요소는 태그, id, 첫 클래스로 적고, 고정 요소가 없으면 맞은 요소를 괄호에 적는다", () => {
+  const { diagName, diagTop } = diagCtx();
+  assert.equal(diagName("DIV", "sticky-group", ""), "div#sticky-group");
+  assert.equal(diagName("DIV", "", "  drop-backing extra "), "div.drop-backing");
+  assert.equal(diagName("svg", "", ""), "svg");
+  assert.equal(diagName("DIV", "launch-screen", "fade-out"), "div#launch-screen.fade-out");
+  assert.equal(diagTop("div#sticky-group", "header#app-header"), "div#sticky-group");
+  assert.equal(diagTop(null, "p.verse"), "none(p.verse)");
+  assert.equal(diagTop(null, null), "none");
 });
 
