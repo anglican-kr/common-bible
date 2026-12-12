@@ -454,3 +454,22 @@ test("26. uploadSyncFile: 새 파일 만들기는 응답의 id를 돌려준다 �
   assert.equal(r2.ok, true, "본문을 못 읽어도 만들기는 됐다 — 다음 찾기가 그 파일을 본다");
   assert.equal(r2.fileId, undefined);
 });
+
+test("findSyncFileId asks for the given name", async () => {
+  const named = loadTransport({ fetch: driveResponse(200, async () => ({ files: [] })) });
+  await named.transport.findSyncFileId("t", "reading-log.json");
+  assert.ok(decodeURIComponent(String(named.fetchCalls[0].url)).includes("q=name='reading-log.json'"));
+  const plainName = loadTransport({ fetch: driveResponse(200, async () => ({ files: [] })) });
+  await plainName.transport.findSyncFileId("t");
+  assert.ok(String(plainName.fetchCalls[0].url).includes("q=name='sync.json'"));
+});
+
+test("uploadSyncFile creates the file under the given name", async () => {
+  const metaName = async (fc) => JSON.parse(await fc.init.body.get("metadata").text()).name;
+  const named = loadTransport({ fetch: driveResponse(200, async () => ({ id: "x" })) });
+  await named.transport.uploadSyncFile("t", { a: 1 }, { name: "reading-log.json" });
+  assert.equal(await metaName(named.fetchCalls[0]), "reading-log.json");
+  const dflt = loadTransport({ fetch: driveResponse(200, async () => ({ id: "x" })) });
+  await dflt.transport.uploadSyncFile("t", { a: 1 });
+  assert.equal(await metaName(dflt.fetchCalls[0]), "sync.json");
+});

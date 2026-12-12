@@ -339,7 +339,7 @@ export interface SyncTransport {
   revokeToken: (token: string | null) => void;
   fetchUserInfo: (token: string) => Promise<{ email: string | null }>;
   driveFetch: (path: string, opts: DriveFetchOptions) => Promise<DriveFetchResult>;
-  findSyncFileId: (token: string) => Promise<DriveFindResult>;
+  findSyncFileId: (token: string, name?: string) => Promise<DriveFindResult>;
   downloadSyncFile: (
     token: string,
     fileId: string,
@@ -347,8 +347,8 @@ export interface SyncTransport {
   ) => Promise<DriveDownloadResult>;
   uploadSyncFile: (
     token: string,
-    body: SyncPayload,
-    opts?: { fileId?: string; ifMatch?: string | null },
+    body: unknown,
+    opts?: { fileId?: string; ifMatch?: string | null; name?: string },
   ) => Promise<DriveUploadResult>;
   deleteSyncFile: (token: string, fileId: string) => Promise<{ ok: boolean; status: number }>;
 }
@@ -498,6 +498,12 @@ export interface SyncStoreV2 {
   sameReading: (a: { reading?: unknown }, b: { reading?: unknown }) => boolean;
   loadReading: () => ReadingRecord;
   saveReading: (reading: ReadingRecord) => SaveOutcome;
+  /** The merge's own test for one read-log entry. */
+  isLogEntry: (x: unknown) => x is ReadingLogEntry;
+  /** The merge's own rule for the read log: every entry of both, one of an identical pair, in a fixed order. */
+  mergeLog: (a: unknown, b: unknown) => ReadingLogEntry[];
+  /** Adds one entry to the old `reading.log` slot (not twice); the fallback when the read-log database cannot be written. */
+  appendLegacyLog: (entry: ReadingLogEntry) => SaveOutcome;
   migrateLegacyIfNeeded: () => void;
   mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId: string) => SyncDoc;
   maxU: (doc: SyncDoc) => number;

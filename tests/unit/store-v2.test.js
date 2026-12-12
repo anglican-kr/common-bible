@@ -1558,3 +1558,26 @@ test("읽기 기록: 중단한 읽기가 회차와 절 수까지 같고 v만 다
   assert.deepEqual(plain(store.mergeReading(rec(7), rec(9)).partial.gen[1]), { r: 0, n: 5, v: 9 });
   assert.deepEqual(plain(store.mergeReading(rec(9), rec(7)).partial.gen[1]), { r: 0, n: 5, v: 7 });
 });
+
+test("appendLegacyLog adds one entry to reading.log and keeps the rest", () => {
+  const { store } = load();
+  store.saveReading({ counts: { A: { gen: [1] } }, log: [[1, "gen", 1, 5]] });
+  assert.equal(store.appendLegacyLog([2, "gen", 2, 6]), "saved");
+  const r = plain(store.loadReading());
+  assert.deepEqual(r.log, [[1, "gen", 1, 5], [2, "gen", 2, 6]]);
+  assert.deepEqual(r.counts, { A: { gen: [1] } });
+});
+
+test("appendLegacyLog does not add an entry that is already there", () => {
+  const { store } = load();
+  assert.equal(store.appendLegacyLog([2, "gen", 2, 6]), "saved");
+  assert.equal(store.appendLegacyLog([2, "gen", 2, 6]), "saved");
+  assert.equal(store.loadReading().log.length, 1);
+});
+
+test("isLogEntry and mergeLog are the merge's own rules", () => {
+  const { store } = load();
+  assert.equal(store.isLogEntry([1, "gen", 1, 5, 1]), true);
+  assert.equal(store.isLogEntry([1, "gen", 0, 5]), false);
+  assert.deepEqual(plain(store.mergeLog([[2, "a", 1, 1]], [[1, "a", 1, 1], [2, "a", 1, 1]])), [[1, "a", 1, 1], [2, "a", 1, 1]]);
+});

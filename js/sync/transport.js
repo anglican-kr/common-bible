@@ -392,12 +392,13 @@ async function driveFetch(path, { token, method = "GET", body, headers = {}, ifM
 // 「파일도 삭제」 deletes them all.
 /**
  * @param {string} token
+ * @param {string} [name] the file to look for; sync.json by default
  * @returns {Promise<import("../types.js").DriveFindResult>}
  */
-async function findSyncFileId(token) {
+async function findSyncFileId(token, name = "sync.json") {
   try {
     const { res, ok, status } = await driveFetch(
-      "/files?spaces=appDataFolder&fields=files(id)&q=name='sync.json'",
+      `/files?spaces=appDataFolder&fields=files(id)&q=name='${name}'`,
       { token }
     );
     if (!ok) return { fileId: null, fileIds: [], status };
@@ -442,11 +443,11 @@ async function downloadSyncFile(token, fileId, { ifNoneMatch } = {}) {
 // Pass ifMatch to send If-Match header; Drive returns 412 if ETag mismatches.
 /**
  * @param {string} token
- * @param {SyncPayload} body
- * @param {{ fileId?: string; ifMatch?: string | null }} [opts]
+ * @param {unknown} body any JSON-serialisable value (a SyncPayload for sync.json, the log file for reading-log.json)
+ * @param {{ fileId?: string; ifMatch?: string | null; name?: string }} [opts] `name` is the file created when there is no fileId
  * @returns {Promise<DriveUploadResult>}
  */
-async function uploadSyncFile(token, body, { fileId, ifMatch } = {}) {
+async function uploadSyncFile(token, body, { fileId, ifMatch, name = "sync.json" } = {}) {
   const bodyStr = JSON.stringify(body);
   try {
     /** @type {Response} */
@@ -467,7 +468,7 @@ async function uploadSyncFile(token, body, { fileId, ifMatch } = {}) {
       });
       etag = res.headers.get("ETag");
     } else {
-      const meta = JSON.stringify({ name: "sync.json", parents: ["appDataFolder"] });
+      const meta = JSON.stringify({ name, parents: ["appDataFolder"] });
       const form = new FormData();
       form.append("metadata", new Blob([meta], { type: "application/json" }));
       form.append("file", new Blob([bodyStr], { type: "application/json" }));

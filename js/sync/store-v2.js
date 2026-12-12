@@ -875,6 +875,17 @@ function saveReading(reading) {
   return saveLocal(doc);
 }
 
+// A read counted while the read-log database is out of reach goes into the old slot, `reading.log`, which the merge
+// still carries to Drive. Appends one entry the way saveReading saves; an entry already there is not added twice.
+/** @param {ReadingLogEntry} entry @returns {SaveOutcome} */
+function appendLegacyLog(entry) {
+  const doc = _load(false);
+  const reading = _isRecord(doc.reading) ? doc.reading : {};
+  doc.reading = reading;
+  reading.log = _mergeLog(reading.log, [entry]);
+  return saveLocal(doc);
+}
+
 // ── Migration v0/v1 → v2 ─────────────────────────────────────────────────────
 
 // Items read from the legacy key take time 0, as the moved settings do: an edit or a deletion made on another device
@@ -1177,6 +1188,7 @@ window.syncStoreV2 = {
   loadBookmarks, saveBookmarks, projectedBookmarksEntry,
   saveSetting, saveLastRead,
   mergeReading, sameReading, loadReading, saveReading,
+  isLogEntry: _isLogEntry, mergeLog: _mergeLog, appendLegacyLog,
   migrateLegacyIfNeeded,
   mergeDocs, maxU, fingerprint,
   buildSyncPayload, validateRemote,
