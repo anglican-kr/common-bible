@@ -63,8 +63,15 @@ function _legacySettingValue(raw) {
 
 // ── Device ID ─────────────────────────────────────────────────────────────────
 
+// A new device id comes from crypto.randomUUID() (secure contexts; every supported browser). The Math.random fallback
+// is for a context without it (an old WebView, the unit tests' vm). An id already saved is never replaced: chapter
+// counts and the per-device reading-log file are keyed by it.
 /** @returns {string} */
 function _uuid() {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === "function") {
+    try { return c.randomUUID(); } catch { /* fall through */ }
+  }
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = Math.random() * 16 | 0;
     return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);

@@ -426,13 +426,14 @@ const STORE_V2_PATH = path.resolve(__dirname, "../../js/sync/store-v2.js");
 const STORE_V2_SOURCE = stripEsmMarker(fs.readFileSync(STORE_V2_PATH, "utf8"));
 
 /** @param {{ initialStorage?: Record<string, string>, clock?: { now: number } }} [opts] */
-export function loadStoreV2({ initialStorage = {}, clock } = {}) {
+export function loadStoreV2({ initialStorage = {}, clock, crypto } = {}) {
   const localStorage = makeLocalStorage(initialStorage);
   const ClockDate = clock ? class extends Date { static now() { return clock.now; } } : Date;
   const ctx = {
     localStorage,
     JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date: ClockDate,
     console, Error, isNaN, parseInt,
+    ...(crypto ? { crypto } : {}),
   };
   vm.createContext(ctx);
   ctx.window = ctx;
