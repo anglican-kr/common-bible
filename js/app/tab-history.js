@@ -369,7 +369,13 @@ window.tabHistory = (() => {
     // previous screen's position under `keepScroll`) to y for ~400ms (known-issues §128).
     window.scrollTo({ top: y, behavior: "instant" });
     // 폰트·인용 등 비동기 레이아웃 이동으로 높이가 늦게 잡힐 수 있어 다음 프레임 한 번 더.
-    requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" }));
+    // Skip it once another route has started or ended: a frame that runs late (a busy page, a test's paused clock) would
+    // otherwise throw the next screen to this screen's position. Smooth, it used to be cancelled by the next view's own
+    // instant scroll; instant, it would win (PR #920 CI, the calendar list jumped to the top).
+    requestAnimationFrame(() => {
+      if (routing || currentPath !== path) return;
+      window.scrollTo({ top: y, behavior: "instant" });
+    });
   }
 
   /**

@@ -711,6 +711,45 @@ def test_back_restores_remembered_scroll_at_once(mobile_context):
         _fail_with_trail(page, "뒤로 가기로 장에 돌아온 바로 뒤")
 
 
+# 다음 프레임에 할 일(requestAnimationFrame)을 `window.__rafHold`가 참인 동안 모아 두고, `__rafFlush()`가 한꺼번에 실행한다.
+HOLD_RAF = """
+(() => {
+  const raf = window.requestAnimationFrame.bind(window);
+  const held = [];
+  window.__rafHold = false;
+  window.requestAnimationFrame = (cb) => (window.__rafHold ? (held.push(cb), 0) : raf(cb));
+  window.__rafFlush = () => { window.__rafHold = false; held.splice(0).forEach((cb) => cb(performance.now())); };
+})();
+"""
+
+
+def test_late_restore_frame_does_not_move_the_next_screen(mobile_context):
+    """되살리기가 다음 프레임에 한 번 더 하는 스크롤은 그사이 다른 화면으로 갔으면 하지 않는다. 늦게 실행된 프레임이 다음 화면을 앞 화면의
+    위치로 옮겼다. 부드러운 스크롤일 때는 다음 화면의 스크롤이 그것을 멈췄지만, 바로 가는 스크롤은 그대로 남았다(PR #920 CI의 달력 목록)."""
+    page = mobile_context.new_page()
+    page.add_init_script(SCROLL_LOG)
+    page.add_init_script(HOLD_RAF)
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
+    page.evaluate("window.scrollTo({ top: 800, behavior: 'instant' })")   # /gen/1 을 떠날 때 800 이 기억된다
+    page.wait_for_timeout(200)
+    page.evaluate("navigate('/gen/2')")
+    page.wait_for_url("**/gen/2")
+    page.wait_for_function("() => window.scrollY === 0", timeout=3_000)
+    page.evaluate("window.__scrollLog.length = 0; window.__rafHold = true")
+    page.evaluate("history.back()")
+    page.wait_for_function(   # 프레임을 붙잡아 두었으므로 기다림도 프레임 대신 시간으로 확인한다
+        "() => window.__scrollLog.some((e) => e.call === 'scrollTo' && e.args.includes('800'))", polling=50, timeout=8_000)
+    page.evaluate("navigate('/gen/3')")           # 되살리기의 다음 프레임이 실행되기 전에 다른 장으로 간다
+    page.wait_for_url("**/gen/3")
+    page.wait_for_function("() => document.querySelector('.verse') && location.pathname === '/gen/3' && window.scrollY === 0",
+                           polling=50, timeout=8_000)
+    page.evaluate("window.__rafFlush()")
+    page.wait_for_timeout(100)
+    if page.evaluate("window.scrollY") != 0:
+        _fail_with_trail(page, "다음 장을 연 뒤 늦은 프레임이 실행되고")
+
+
 def test_tab_bar_moves_up_while_the_fixed_rectangle_is_taller_than_the_window(mobile_context):
     """known-issues §93: an iPhone home screen app sometimes opens with the rectangle that fixed boxes are laid out
     against taller than the window by the height of the status bar (the screen diagnostic of 2026-12-03: innerHeight
