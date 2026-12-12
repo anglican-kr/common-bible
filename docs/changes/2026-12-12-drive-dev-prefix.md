@@ -40,4 +40,4 @@ title: "feat: 개발 주소의 드라이브 동기화 파일을 dev-sync.json으
   - 옛 판(되돌린 dev, 업데이트 전의 탭)은 캐시를 지울 때 이름 기록을 남기고, 다시 찾은 운영 `sync.json`의 식별자만 적는다. 그러면 새 판이 남은 `dev-sync.json` 이름을 믿고 운영 파일과 동기화하고 「파일도 삭제」가 그 파일을 지운다. 이름 기록에 식별자를 함께 적고(JSON `{name, fileId}`), 캐시한 식별자와 다르면 `sync.json`으로 읽는다(state-machine 시험 91, 고치기 전에 실패 확인).
   - `findSyncFileId`와 `_syncCycle`의 주석에 남은 `sync.json`을 페이지의 파일 이름으로 고쳤다.
   - 남은 주석 두 곳(`deleteRemoteFile`, `drive-sync.js`의 「파일도 삭제」 설명)도 페이지의 파일 이름을 가리키게 고쳤다(컨트롤러).
-  - 기본값(`sync.json`)을 정하는 곳이 `transport.js _driveFileName`과 `state-machine.js _cacheFileName` 둘인 것은 남긴다. 하나로 합치려면 상태 기계의 시험 stub까지 고쳐야 하고, 둘 다 같은 `window._syncFileName`을 읽어 지금은 어긋나지 않는다. 한쪽 기본값을 바꿀 때 다른 쪽도 함께 고쳐야 한다(두 함수의 주석에 서로를 적었다).
+  - 기본값(`sync.json`)을 정하는 곳을 하나로 합쳤다(사용자 지시). `transport.js`가 `driveFileName`을 내보내고 상태 기계는 `T.driveFileName()`을 부른다. 그래서 캐시가 적는 이름과 찾고 만드는 파일의 이름이 어긋날 수 없다. 시험의 transport stub도 같은 이름을 시험의 `window._syncFileName`에서 읽는다. stub이 이름을 무시하게 바꾸면 시험 90과 91이 실패하는 것을 확인했다.

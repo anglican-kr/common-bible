@@ -109,6 +109,11 @@ function makeTransportStub({
     downloadSyncFile: async () => (downloadResult ?? { doc: null, etag: null, status: 200 }),
     uploadSyncFile: async () => (uploadResult ?? { ok: true, status: 200, etag: '"etag-1"' }),
     deleteSyncFile: async () => ({ ok: true, status: 204 }),
+    // Stand-in for transport.js _driveFileName, reading the test's window._syncFileName — loadMachine binds `win`.
+    driveFileName() {
+      const name = this.win?._syncFileName;
+      return typeof name === "string" && name !== "" ? name : "sync.json";
+    },
     DRIVE_HOSTNAMES: [],
   };
 }
@@ -595,6 +600,7 @@ export function loadMachine(opts = {}) {
   // bag of globals that the script writes to (e.g. `window.createSyncMachine = ...`).
   ctx.window = ctx;
 
+  T.win = ctx;
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
 
   const onStateChange = () => {};

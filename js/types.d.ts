@@ -339,6 +339,8 @@ export interface SyncTransport {
   revokeToken: (token: string | null) => void;
   fetchUserInfo: (token: string) => Promise<{ email: string | null }>;
   driveFetch: (path: string, opts: DriveFetchOptions) => Promise<DriveFetchResult>;
+  /** The appDataFolder sync file name this page uses: `window._syncFileName`, or "sync.json" when unset. */
+  driveFileName: () => string;
   findSyncFileId: (token: string) => Promise<DriveFindResult>;
   downloadSyncFile: (
     token: string,

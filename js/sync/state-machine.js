@@ -558,13 +558,6 @@ function createSyncMachine({ onStateChange } = {}) {
   // _syncCycle's catch block — a quota error during _saveCache would otherwise
   // knock the user into the ERROR state when sync itself was healthy.
 
-  // The file this page syncs with, as transport.js _driveFileName reads it — same default; change both together.
-  /** @returns {string} */
-  function _cacheFileName() {
-    const name = window._syncFileName;
-    return typeof name === "string" && name !== "" ? name : "sync.json";
-  }
-
   // The file the cached `fileId` belongs to (CACHE_FILE_NAME_KEY). A record written for another id is not read.
   /**
    * @param {string | null} fileId
@@ -582,7 +575,7 @@ function createSyncMachine({ onStateChange } = {}) {
   function _loadCache() {
     try {
       const fileId = localStorage.getItem(CACHE_FILE_ID_KEY);
-      if (_cachedFileName(fileId) !== _cacheFileName()) {
+      if (_cachedFileName(fileId) !== T.driveFileName()) {
         _clearCache();
         return { fileId: null, etag: null, syncedHash: null };
       }
@@ -616,7 +609,7 @@ function createSyncMachine({ onStateChange } = {}) {
         localStorage.removeItem(LEGACY_CACHE_SYNCED_U_KEY);
       }
       if (fileId) {
-        localStorage.setItem(CACHE_FILE_NAME_KEY, JSON.stringify({ name: _cacheFileName(), fileId }));
+        localStorage.setItem(CACHE_FILE_NAME_KEY, JSON.stringify({ name: T.driveFileName(), fileId }));
         localStorage.setItem(CACHE_FILE_ID_KEY, fileId);
       }
       if (etag)                        localStorage.setItem(CACHE_ETAG_KEY, etag);

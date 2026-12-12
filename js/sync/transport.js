@@ -388,7 +388,8 @@ async function driveFetch(path, { token, method = "GET", body, headers = {}, ifM
 // The Drive file this page syncs with: "sync.json" on the production host, "dev-sync.json" elsewhere, set by
 // drive-sync.js (`window._syncFileName`, the same host rule as the client ID). dev and production share one Google Cloud
 // project and so one appDataFolder per account; the prefix keeps a dev page from reading or writing production data
-// (사용자 결정 2026-12-12, topics/sync.md). Read at call time so a test can set it. state-machine.js _cacheFileName repeats this default — change both together.
+// (사용자 결정 2026-12-12, topics/sync.md). Read at call time so a test can set it. The one place the default is decided: state-machine.js asks here too
+// (`syncTransport.driveFileName`), so the file its cache names and the file looked up and created never differ.
 /** @returns {string} */
 function _driveFileName() {
   const name = window._syncFileName;
@@ -524,6 +525,7 @@ window.syncTransport = {
   revokeToken,
   fetchUserInfo,
   driveFetch,
+  driveFileName: _driveFileName,
   findSyncFileId,
   downloadSyncFile,
   uploadSyncFile,
