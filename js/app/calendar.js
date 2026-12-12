@@ -2616,6 +2616,7 @@ function startListScroll(list) {
       if (root.isConnected) {
         followTopMonth(list);
         markStuckWeek(root);
+        holdForWidth();
       }
     });
   }, { passive: true, signal });
@@ -2628,7 +2629,23 @@ function startListScroll(list) {
     });
   };
   markNextFrame();
-  window.addEventListener("resize", markNextFrame, { passive: true, signal });
+  // 창 폭이 바뀌면(화면 돌리기, 창 크기) 줄바꿈이 달라져 위쪽 줄의 높이가 바뀌는데, 브라우저의 스크롤 고정은 이 변화를 지키지 않는다(Chromium은
+  // 조상의 폭이 바뀌면 고정을 끈다, Safari는 스크롤 고정이 없다). 스크롤 값이 그대로라 보던 줄이 밀리고, 다음 스크롤 사건에서 상단 바의 달과 주소가
+  // 밀린 줄을 따라간다. 폭이 바뀌기 전의 맨 위 줄의 자리를 늘 잡아 두었다가(`holdTopRow`) 폭이 바뀌면 되살린다(known-issues §131). resize는 같은 프레임의
+  // scroll보다 먼저 와, 폭이 바뀌는 동안 미뤄진 스크롤 사건도 되살린 배치를 읽는다
+  /** @type {(() => void) | null} */
+  let widthHold = null;
+  let heldWidth = window.innerWidth;
+  const holdForWidth = () => {
+    widthHold = root.isConnected && !list.isStale() ? holdTopRow(root) : null;
+    heldWidth = window.innerWidth;
+  };
+  holdForWidth();
+  window.addEventListener("resize", () => {
+    if (window.innerWidth !== heldWidth && widthHold) shiftRest(widthHold);
+    holdForWidth();
+    markNextFrame();
+  }, { passive: true, signal });
   // 창 크기는 그대로이고 상단 바만 높아지거나 낮아지는 때(이어 읽기 배너, 글자 크기). 목록을 멈추면(`stop`) 함께 멈춘다
   onBarResize(markNextFrame, { signal });
   window.addEventListener("scrollend", () => {
@@ -2699,6 +2716,7 @@ function startListScroll(list) {
     const hold = fontHold;
     fontHold = null;
     if (hold) shiftRest(hold);
+    holdForWidth();
   }, { signal });
   observer.observe(above);
   observer.observe(below);

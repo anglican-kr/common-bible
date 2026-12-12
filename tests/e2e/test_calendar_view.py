@@ -591,10 +591,11 @@ def test_month_nav_starts_the_month_at_the_left_and_shortens_when_narrow(mobile_
     """달의 글자는 상단 바의 왼쪽에서 시작하고, ‹ › 「오늘」 달력 단추는 그 오른쪽에 차례로 있다(ADR-062 §2). 가장 긴 달(「2027년 12월」)이
     들어가지 않으면 모든 달을 두 자리 연도(「27년 12월」)로 줄이고, 달 앞에 0을 붙이지 않는다. 스크린 리더는 전체 이름을 읽는다(ADR-062 §4)."""
     page = mobile_context.new_page()
-    _open(page, "calendar/2027-12")
     for width in (320, 360, 390, 430):
+        # 폭마다 새로 연다. 연 뒤에 폭만 바꾸면 목록의 위쪽 줄이 다시 줄바꿈되어 맨 위 줄이 밀리고, 그 뒤 늦게 온 스크롤 사건(글꼴을 받은 뒤의
+        # 스크롤 고정 조정)이 상단 바의 달을 밀린 줄의 달(11월)로 바꿨다(known-issues §131). 맨 위 줄을 지키는 것은 `test_list_keeps_the_top_row_when_the_width_changes`가 본다
         page.set_viewport_size({"width": width, "height": 844})
-        page.wait_for_timeout(100)
+        _open(page, "calendar/2027-12")
         state = _month_nav(page)
         assert state["text"] == "2027년 12월", (width, state)
         assert abs(state["left"] - state["start"]) <= 1, (width, state)
@@ -618,6 +619,26 @@ def test_month_nav_starts_the_month_at_the_left_and_shortens_when_narrow(mobile_
     page.wait_for_timeout(300)   # 제목 줄의 크기 감시가 다시 잰다
     assert _month_nav(page)["text"] == "27년 5월"
     assert page.url == f"{BASE}/calendar/list/2027-05-01"
+
+
+@pytest.mark.parametrize("date", ["2027-12-01", "2027-12-15"], ids=["month-first-row", "mid-month"])
+def test_list_keeps_the_top_row_when_the_width_changes(mobile_context, date):
+    """창 폭이 바뀌어도(화면 돌리기, 창 크기) 목록의 맨 위 줄과 주소, 상단 바의 달이 그대로다(known-issues §131). 폭이 바뀌면 위쪽 줄의 줄바꿈이
+    달라지는데 브라우저의 스크롤 고정은 이 변화를 지키지 않아, 그전에는 12월 1일이 1170px쯤 아래로 밀렸고 그 뒤의 스크롤 사건(늦게 받은 글꼴의
+    스크롤 고정 조정)이 밀린 줄(11월 26일)을 맨 위 줄로 적었다. 달의 첫 줄은 달 이름과 함께, 달 중간의 줄은 그 줄만 본다."""
+    page = mobile_context.new_page()
+    _open(page, f"calendar/list/{date}")
+    top = lambda: page.evaluate("""(d) => { const li = document.querySelector(`li[data-date="${d}"]`);
+        const s = li.closest('section'); const first = s.querySelector('li[data-date]') === li;
+        return Math.round((first ? s : li).getBoundingClientRect().top); }""", date)
+    start = top()
+    for width in (320, 430, 360, 390):
+        page.set_viewport_size({"width": width, "height": 844})
+        page.evaluate("() => window.dispatchEvent(new Event('scroll'))")   # 다음 스크롤 사건이 맨 위 줄을 다시 잰다
+        page.wait_for_timeout(300)   # 멈춤 판단(200ms) 뒤에 주소를 적는다
+        assert abs(top() - start) <= 2, (width, top(), start)
+        assert _month_nav(page)["text"] in ("2027년 12월", "27년 12월"), width
+        assert page.url == f"{BASE}/calendar/list/{date}", width
 
 
 def test_month_nav_stays_on_one_line_with_the_largest_font_on_320px(mobile_context):
