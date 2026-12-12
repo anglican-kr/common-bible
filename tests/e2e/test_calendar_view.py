@@ -621,6 +621,13 @@ def test_month_nav_starts_the_month_at_the_left_and_shortens_when_narrow(mobile_
     assert page.url == f"{BASE}/calendar/list/2027-05-01"
 
 
+def _list_top(page, date):
+    """목록에서 그 날 줄의 위 끝. 달의 첫 줄이면 달 이름과 함께 보이므로 달 묶음의 위 끝을 잰다."""
+    return page.evaluate("""(d) => { const li = document.querySelector(`li[data-date="${d}"]`);
+        const s = li.closest('section'); const first = s.querySelector('li[data-date]') === li;
+        return Math.round((first ? s : li).getBoundingClientRect().top); }""", date)
+
+
 @pytest.mark.parametrize("date", ["2027-12-01", "2027-12-15"], ids=["month-first-row", "mid-month"])
 def test_list_keeps_the_top_row_when_the_width_changes(mobile_context, date):
     """창 폭이 바뀌어도(화면 돌리기, 창 크기) 목록의 맨 위 줄과 주소, 상단 바의 달이 그대로다(known-issues §131). 폭이 바뀌면 위쪽 줄의 줄바꿈이
@@ -628,15 +635,44 @@ def test_list_keeps_the_top_row_when_the_width_changes(mobile_context, date):
     스크롤 고정 조정)이 밀린 줄(11월 26일)을 맨 위 줄로 적었다. 달의 첫 줄은 달 이름과 함께, 달 중간의 줄은 그 줄만 본다."""
     page = mobile_context.new_page()
     _open(page, f"calendar/list/{date}")
-    top = lambda: page.evaluate("""(d) => { const li = document.querySelector(`li[data-date="${d}"]`);
-        const s = li.closest('section'); const first = s.querySelector('li[data-date]') === li;
-        return Math.round((first ? s : li).getBoundingClientRect().top); }""", date)
-    start = top()
+    start = _list_top(page, date)
     for width in (320, 430, 360, 390):
         page.set_viewport_size({"width": width, "height": 844})
         page.evaluate("() => window.dispatchEvent(new Event('scroll'))")   # 다음 스크롤 사건이 맨 위 줄을 다시 잰다
         page.wait_for_timeout(300)   # 멈춤 판단(200ms) 뒤에 주소를 적는다
-        assert abs(top() - start) <= 2, (width, top(), start)
+        assert abs(_list_top(page, date) - start) <= 2, (width, _list_top(page, date), start)
+        assert _month_nav(page)["text"] in ("2027년 12월", "27년 12월"), width
+        assert page.url == f"{BASE}/calendar/list/{date}", width
+
+
+# 앱의 창 크기 사건(resize) 처리를 붙잡아 두었다가 나중에 부른다. 목록은 이 사건을 signal로 떼므로 감싼 함수를 그대로 등록해도 된다
+_HOLD_RESIZE = r"""(() => {
+  window.__holdResize = false; window.__lateResize = [];
+  const add = window.addEventListener.bind(window);
+  window.addEventListener = (type, fn, opts) => type !== 'resize' ? add(type, fn, opts)
+    : add(type, (e) => { if (window.__holdResize) window.__lateResize.push(() => fn(e)); else fn(e); }, opts);
+})()"""
+
+
+@pytest.mark.parametrize("date", ["2027-12-01", "2027-12-15"], ids=["month-first-row", "mid-month"])
+def test_list_keeps_the_top_row_when_the_scroll_frame_comes_before_the_resize(mobile_context, date):
+    """폭이 바뀐 뒤 창 크기 사건보다 스크롤 프레임이 먼저 와도 맨 위 줄과 주소, 상단 바의 달이 그대로다(known-issues §131). 사양을 따르는
+    브라우저는 같은 프레임에서 창 크기 사건을 먼저 보내지만 이 차례에 기대지 않는다(아이폰의 화면 돌리기에서는 확인하지 못했다). 그전에는 스크롤 프레임이 밀린 배치에서 달을
+    고르고 그 자리를 잡아 두어, 늦게 온 창 크기 사건이 되살리지 못했다(12월 1일이 1232px로 밀리고 상단 바가 11월)."""
+    page = mobile_context.new_page()
+    page.add_init_script(_HOLD_RESIZE)
+    _open(page, f"calendar/list/{date}")
+    start = _list_top(page, date)
+    for width in (320, 390):
+        page.evaluate("() => { window.__holdResize = true; }")
+        page.set_viewport_size({"width": width, "height": 844})
+        page.evaluate("() => window.dispatchEvent(new Event('scroll'))")
+        page.wait_for_timeout(300)   # 멈춤 판단(200ms) 뒤에 주소를 적는다
+        assert abs(_list_top(page, date) - start) <= 2, (width, "scroll first", _list_top(page, date), start)
+        assert _month_nav(page)["text"] in ("2027년 12월", "27년 12월"), width
+        page.evaluate("() => { window.__holdResize = false; for (const f of window.__lateResize.splice(0)) f(); }")
+        page.wait_for_timeout(300)
+        assert abs(_list_top(page, date) - start) <= 2, (width, "late resize", _list_top(page, date), start)
         assert _month_nav(page)["text"] in ("2027년 12월", "27년 12월"), width
         assert page.url == f"{BASE}/calendar/list/{date}", width
 
