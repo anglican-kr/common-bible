@@ -174,6 +174,7 @@ sessionStorage를 쓰는 이유: 탭이 살아 있는 동안만 있으면 충분
 | | | `tokens` | `{id: "refresh", iv: Uint8Array(12), ciphertext: ArrayBuffer, gen}`. `gen`은 저장할 때의 지움 표시(`bible-drive-token-generation`, 2026-12-07)이고, 그 전에 저장한 토큰에는 없다 | |
 | `bible-audio-cache` | 1 | `entries` | 오디오 캐시의 정리 기록 `{url, byteSize, addedAt, lastPlayedAt}`. 서비스 워커와 페이지가 함께 쓴다(ADR-016) | `js/audio-cache.js` |
 | `bible-manifest-sync` | 1 | `snapshots` | 직전 매니페스트 스냅샷. 다음 매니페스트와 비교해 바뀐 항목만 캐시에서 지운다(ADR-021) | `js/manifest-sync.js` |
+| `bible-user-data` | 1 | `reading-log` | 사용자 자료 DB. 읽은 때의 기록, 한 건이 레코드 하나(ADR-078 §4). 노트(ADR-026)가 나중에 저장소를 더한다 | `js/idb.js`로 연다(ADR-078 §4) |
 
 **원칙**:
 
