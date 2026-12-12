@@ -1,4 +1,5 @@
 ---
+pr: 922
 date: 2026-12-13
 branch: fix-overlay-late-focus
 title: "fix: 창을 연 다음 프레임 전에 닫으면 첫 포커스를 옮기지 않음"
