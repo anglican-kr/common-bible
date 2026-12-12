@@ -755,15 +755,25 @@ function pullRequestKeyProblems(lines) {
       if (m[1] !== "DATA_DEPLOY_KEY") bad.push(`${i + 1}: DATA_DEPLOY_KEY 말고 시크릿을 읽는다`);
     }
   });
+  const key = secretRef("DATA_DEPLOY_KEY");
+  const keyLines = (ls) => ls.filter((l) => !/^\s*#/.test(l) && key.test(l.replace(/(^|\s)#.*$/, ""))).length;
+  // The key given outside a step (workflow or job `env:`) reaches every step, the tests included.
+  const jobsAt = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  if (keyLines(lines.slice(0, jobsAt < 0 ? lines.length : jobsAt))) bad.push("워크플로 전체에 데이터 키를 준다");
   for (const job of jobs(lines)) {
-    const keySteps = steps(job.lines).filter((s) => secretRef("DATA_DEPLOY_KEY").test(s));
+    const keySteps = steps(job.lines).filter((s) => key.test(s));
+    if (keyLines(job.lines) > keyLines(keySteps.join("\n").split("\n"))) bad.push(`${job.name}: 단계 밖(잡의 env 등)에서 키를 읽는다`);
     if (!keySteps.length) continue;
-    if (!FORK_GUARD.test(jobIf(job))) bad.push(`${job.name}: 포크 PR을 거르는 조건이 없다`);
+    // Every `||` alternative must itself skip fork PRs (or be the run button): `always() || <guard>` lets them in.
+    const cond = jobIf(job);
+    const open = cond.split("||").some((alt) => !FORK_GUARD.test(alt) && !/^\s*github\.event_name\s*==\s*'workflow_dispatch'\s*$/.test(alt));
+    if (!FORK_GUARD.test(cond) || open) bad.push(`${job.name}: 포크 PR을 거르는 조건이 없다`);
     if (keySteps.length > 1) bad.push(`${job.name}: 키를 읽는 단계가 둘 이상이다`);
     for (const s of keySteps) {
       const code = runs(s.split("\n")).join("\n");
       const trap = code.search(/^\s*trap\s+['"][^'"]*\brm\s+-f\s+[^'"]*~\/\.ssh\/data_key\b[^'"]*['"]\s+EXIT\b/m);
-      const write = code.search(/>\s*~\/\.ssh\/data_key\b/);
+      // Any mention of the key file before the trap (`>`, `tee`, `cp`, …) may write it before removal is set up.
+      const write = code.search(/~\/\.ssh\/data_key\b/);
       if (trap < 0) bad.push(`${job.name}: 단계가 끝날 때 키 파일을 지우지 않는다(trap … EXIT)`);
       else if (write >= 0 && write < trap) bad.push(`${job.name}: 키 파일을 지우는 trap보다 먼저 키를 쓴다`);
     }
@@ -796,6 +806,18 @@ test("PR 데이터 키 규칙은 빠진 조건과 다른 시크릿을 찾는다"
   assert.equal(pullRequestKeyProblems(wf({ guard: false })).length, 1);
   assert.equal(pullRequestKeyProblems(wf({ trap: false })).length, 1);
   assert.equal(pullRequestKeyProblems(wf({ other: true })).length, 1);
+  const E = "${{ secrets.DATA_DEPLOY_KEY }}";
+  const jobEnv = ["on:", "  pull_request:", "jobs:", "  e2e:", "    if: github.event.pull_request.head.repo.full_name == github.repository",
+    "    env:", `      DATA_DEPLOY_KEY: ${E}`, "    steps:", "      - run: python -m pytest"];
+  assert.equal(pullRequestKeyProblems(jobEnv).length, 1, "잡의 env로 준 키를 찾지 못했다");
+  const wfEnv = ["on:", "  pull_request:", "env:", `  DATA_DEPLOY_KEY: ${E}`, "jobs:", "  e2e:", "    steps:", "      - run: python -m pytest"];
+  assert.equal(pullRequestKeyProblems(wfEnv).length, 1, "워크플로의 env로 준 키를 찾지 못했다");
+  const orGuard = wf().map((l) => l.replace("if: github", "if: always() || github"));
+  assert.equal(pullRequestKeyProblems(orGuard).length, 1, "|| 로 연 포크 조건을 찾지 못했다");
+  const dispatch = wf().map((l) => l.replace("if: github", "if: github.event_name == 'workflow_dispatch' || github"));
+  assert.deepEqual(pullRequestKeyProblems(dispatch), []);
+  const teeFirst = wf().flatMap((l) => (l.includes("trap 'rm") ? ["          printf x | tee ~/.ssh/data_key", l] : [l]));
+  assert.equal(pullRequestKeyProblems(teeFirst).length, 1, "trap 앞에서 tee로 쓴 키를 찾지 못했다");
   assert.deepEqual(pullRequestKeyProblems(["on:", "  push:", "jobs:"]), []);
   assert.ok(startsOnPullRequest(read("e2e.yml")), "e2e.yml이 pull_request로 시작하지 않는다");
 });

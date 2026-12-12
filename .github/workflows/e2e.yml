@@ -52,7 +52,9 @@ jobs:
     name: e2e (${{ matrix.name }})
     # 포크에서 온 PR은 건너뛴다(시크릿이 없다). 실행 단추는 이 저장소에서만 누를 수 있다.
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    # ubuntu-latest(26.04)는 Playwright 1.60이 Chromium의 시스템 패키지를 설치하지 못한다. 로컬과 같은 판의 Playwright로
+    # 시험하려고 24.04에 둔다. Playwright를 1.66 이상으로 올리면 ubuntu-latest로 되돌릴 수 있다.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
