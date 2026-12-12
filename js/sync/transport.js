@@ -389,33 +389,58 @@ async function driveFetch(path, { token, method = "GET", body, headers = {}, ifM
 // failed lookup (any other status; 0 = network error or an unreadable body) — read as "no file", a
 // failure made the sync cycle create a second sync.json next to the one it could not see. `fileIds`
 // lists every sync.json found (two devices' first syncs can each create one): the cycle uses the first,
-// 「파일도 삭제」 deletes them all. `files` gives each its creation time on Drive's clock (createdTime),
-// which reading-log.js uses to keep the earliest when it merges two reading-log.json files.
+// 「파일도 삭제」 deletes them all.
 /**
  * @param {string} token
- * @param {string} [name] the file to look for; sync.json by default
  * @returns {Promise<import("../types.js").DriveFindResult>}
  */
-async function findSyncFileId(token, name = "sync.json") {
+async function findSyncFileId(token) {
   try {
     const { res, ok, status } = await driveFetch(
-      `/files?spaces=appDataFolder&fields=files(id,createdTime)&q=name='${name}'`,
+      "/files?spaces=appDataFolder&fields=files(id)&q=name='sync.json'",
       { token }
     );
-    if (!ok) return { fileId: null, fileIds: [], files: [], status };
+    if (!ok) return { fileId: null, fileIds: [], status };
     let data;
-    try { data = await res.json(); } catch { return { fileId: null, fileIds: [], files: [], status: 0 }; }
+    try { data = await res.json(); } catch { return { fileId: null, fileIds: [], status: 0 }; }
     /** @type {string[]} */
     const fileIds = [];
-    /** @type {{ id: string, createdTime: string | null }[]} */
+    for (const f of data.files ?? []) if (typeof f?.id === "string") fileIds.push(f.id);
+    return { fileId: fileIds[0] ?? null, fileIds, status };
+  } catch { return { fileId: null, fileIds: [], status: 0 }; }
+}
+
+// Lists the appDataFolder files whose name starts with `prefix` (the reading-log files, reading-log.js), with each
+// file's version (Drive raises it at every change to the file) and createdTime (Drive's clock). The query asks for
+// names that *contain* the prefix, so the names are checked here. Never throws: a failure is its status with no files,
+// 0 for a network error or an unreadable body.
+/**
+ * @param {string} token
+ * @param {string} prefix
+ * @returns {Promise<import("../types.js").DriveListResult>}
+ */
+async function listFiles(token, prefix) {
+  try {
+    const q = encodeURIComponent(`name contains '${prefix}'`);
+    const { res, ok, status } = await driveFetch(
+      `/files?spaces=appDataFolder&pageSize=1000&fields=${encodeURIComponent("files(id,name,version,createdTime)")}&q=${q}`,
+      { token }
+    );
+    if (!ok) return { files: [], status };
+    let data;
+    try { data = await res.json(); } catch { return { files: [], status: 0 }; }
+    /** @type {import("../types.js").DriveListedFile[]} */
     const files = [];
     for (const f of data.files ?? []) {
-      if (typeof f?.id !== "string") continue;
-      fileIds.push(f.id);
-      files.push({ id: f.id, createdTime: typeof f.createdTime === "string" ? f.createdTime : null });
+      if (typeof f?.id !== "string" || typeof f.name !== "string" || !f.name.startsWith(prefix)) continue;
+      files.push({
+        id: f.id, name: f.name,
+        version: typeof f.version === "string" ? f.version : null,
+        createdTime: typeof f.createdTime === "string" ? f.createdTime : null,
+      });
     }
-    return { fileId: fileIds[0] ?? null, fileIds, files, status };
-  } catch { return { fileId: null, fileIds: [], files: [], status: 0 }; }
+    return { files, status };
+  } catch { return { files: [], status: 0 }; }
 }
 
 // Returns { doc, etag, status } or { doc: null, etag: null, status } on any
@@ -450,7 +475,7 @@ async function downloadSyncFile(token, fileId, { ifNoneMatch } = {}) {
 // Pass ifMatch to send If-Match header; Drive returns 412 if ETag mismatches.
 /**
  * @param {string} token
- * @param {unknown} body any JSON-serialisable value (a SyncPayload for sync.json, the log file for reading-log.json)
+ * @param {unknown} body any JSON-serialisable value (a SyncPayload for sync.json, a reading-log file)
  * @param {{ fileId?: string; ifMatch?: string | null; name?: string }} [opts] `name` is the file created when there is no fileId
  * @returns {Promise<DriveUploadResult>}
  */
@@ -523,6 +548,7 @@ window.syncTransport = {
   fetchUserInfo,
   driveFetch,
   findSyncFileId,
+  listFiles,
   downloadSyncFile,
   uploadSyncFile,
   deleteSyncFile,

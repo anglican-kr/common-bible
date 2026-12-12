@@ -120,7 +120,7 @@ function createSyncMachine({ onStateChange } = {}) {
   // the listing does not show them yet.
   /** @type {Set<string>} */
   const _createdFileIds = new Set();
-  // The same for reading-log.json (reading-log.js syncFile answers with the id of a file it created).
+  // The same for this device's reading-log file (reading-log.js syncFile answers with the id of a file it created).
   /** @type {Set<string>} */
   const _createdLogFileIds = new Set();
   // Timestamp (ms) when the last _syncCycle finished. Read by requestSync()
@@ -607,7 +607,7 @@ function createSyncMachine({ onStateChange } = {}) {
       // Same rationale as _saveCache — silent. Stale cache that can't be
       // cleared still safely degrades: 404/412 paths re-clear next cycle.
     }
-    // reading-log.json's id goes with sync.json's: a sign-in as another account must not reuse it.
+    // What the reading log knows of its Drive files goes with sync.json's cache: another account must not reuse it.
     window.readingLog?.clearFileCache();
   }
 
@@ -711,7 +711,7 @@ function createSyncMachine({ onStateChange } = {}) {
     return true;
   }
 
-  // Every cycle that succeeds ends with this round: the reading log is matched with reading-log.json (reading-log.js
+  // Every cycle that succeeds ends with this round: the reading log is matched with the reading-log files (reading-log.js
   // syncFile), and then the caller dispatches SYNC_DONE. A failure here is only logged — it is not the bookmark sync's
   // result, and the next cycle tries again (설계 §7). window.readingLog is read now, not when the machine is made: a
   // page may lack it (a load failure). The round is one more await of the cycle, so a sign-out during it stops the
@@ -735,8 +735,8 @@ function createSyncMachine({ onStateChange } = {}) {
       L.log({ kind: "ERROR", event: "LOG_SYNC_EXCEPTION", at, reason: err instanceof Error ? err.message : String(err) });
     }
     if (_leftSyncing("log_sync")) {
-      // The round may have cached its file after sign-out cleared the cache (_stopSync); it is not this
-      // account's to keep.
+      // The round may have remembered its files after sign-out cleared that memory (_stopSync); they are not
+      // this account's to keep.
       if (_state === S.DISABLED) RL.clearFileCache();
       return false;
     }
@@ -1229,7 +1229,7 @@ function createSyncMachine({ onStateChange } = {}) {
 
   // "파일도 삭제" disconnect (bookmark.js; drive-sync.js has already cleared what would outlive a page
   // closed mid-delete — the IDB refresh token, the sign-in flag, the account keys — and signOut() follows).
-  // Resolves true when Drive holds no sync.json and no reading-log.json any more, false when that could not be
+  // Resolves true when Drive holds no sync.json and no reading-log file any more, false when that could not be
   // confirmed, null when there was nothing to do (not connected).
   //
   // Sync stops first and stays stopped: the token leaves `_token` — settings draws "연결" at once, no new
@@ -1237,7 +1237,7 @@ function createSyncMachine({ onStateChange } = {}) {
   // (CYCLE_WAIT_MS at most — a hung request must not hold the sign-out) so a request it already sent has
   // landed: a create landing after the delete would put the file back. Every sync.json the lookup lists
   // is deleted, plus the cached file and any this page created (the listing may lag behind a create) —
-  // and reading-log.json the same way (its own lookup, its cached id, the ids this page's cycles created).
+  // and every device's reading-log-<deviceId>.json (listed by the name's start, plus the ids this page's cycles created).
   // If the cycle did not settle in time, it waits once more and deletes again. A 401 gets one quiet
   // refresh with `refreshToken`. The token is revoked here, after the delete.
   /**
@@ -1249,7 +1249,6 @@ function createSyncMachine({ onStateChange } = {}) {
     if (!token) return null;
     const cachedId = _loadCache().fileId;
     const RL = window.readingLog;
-    const cachedLogId = RL ? RL.cachedFileId() : null;   // read before _stopSync clears it
     _stopSync({ type: "DELETE_REMOTE_FILE" });   // the cached file is about to go; a stopped cycle won't refill it
 
     let refreshed = false;
@@ -1282,12 +1281,12 @@ function createSyncMachine({ onStateChange } = {}) {
       const ids = new Set(found.fileIds);
       if (cachedId) ids.add(cachedId);
       for (const id of _createdFileIds) ids.add(id);
-      // Looked up by name also on a page without window.readingLog (its module failed to load): another page made it.
-      const foundLog = await withAuth((t) => T.findSyncFileId(t, RL?.LOG_FILE_NAME ?? "reading-log.json"));
-      L.log({ kind: "NETWORK", event: "DELETE_FIND_LOG_FILE", status: foundLog.status, fileId: L.mask("fileId", foundLog.fileId) });
+      // Listed by name also on a page without window.readingLog (its module failed to load): other pages made them.
+      const foundLog = await withAuth((t) => T.listFiles(t, RL?.LOG_FILE_PREFIX ?? "reading-log-"));
+      const logIds = foundLog.files.filter((f) => f.name.endsWith(".json")).map((f) => f.id);
+      L.log({ kind: "NETWORK", event: "DELETE_FIND_LOG_FILE", status: foundLog.status, files: logIds.length });
       if (!_is2xx(foundLog.status)) { unconfirmed = `log_lookup_http_${foundLog.status}`; return false; }
-      for (const id of foundLog.fileIds) ids.add(id);
-      if (cachedLogId) ids.add(cachedLogId);
+      for (const id of logIds) ids.add(id);
       for (const id of _createdLogFileIds) ids.add(id);
       for (const id of ids) {
         const { ok, status } = await withAuth((t) => T.deleteSyncFile(t, id));

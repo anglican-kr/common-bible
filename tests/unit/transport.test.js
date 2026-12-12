@@ -428,14 +428,13 @@ const driveResponse = (status, json) => async () => ({
 
 test("24. findSyncFileId: 2xx의 빈 목록은 「없음」, 실패는 그 status, 읽지 못한 응답은 0 · 찾은 id는 모두", async () => {
   const empty = loadTransport({ fetch: driveResponse(200, async () => ({ files: [] })) });
-  assert.deepEqual(norm(await empty.transport.findSyncFileId("t")), { fileId: null, fileIds: [], files: [], status: 200 });
+  assert.deepEqual(norm(await empty.transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 200 });
   const failed = loadTransport({ fetch: driveResponse(503, async () => ({})) });
-  assert.deepEqual(norm(await failed.transport.findSyncFileId("t")), { fileId: null, fileIds: [], files: [], status: 503 });
+  assert.deepEqual(norm(await failed.transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 503 });
   const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("bad json"); }) });
-  assert.deepEqual(norm(await unreadable.transport.findSyncFileId("t")), { fileId: null, fileIds: [], files: [], status: 0 });
+  assert.deepEqual(norm(await unreadable.transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 0 });
   const two = loadTransport({ fetch: driveResponse(200, async () => ({ files: [{ id: "A" }, { id: "B" }] })) });
-  assert.deepEqual(norm(await two.transport.findSyncFileId("t")),
-    { fileId: "A", fileIds: ["A", "B"], files: [{ id: "A", createdTime: null }, { id: "B", createdTime: null }], status: 200 },
+  assert.deepEqual(norm(await two.transport.findSyncFileId("t")), { fileId: "A", fileIds: ["A", "B"], status: 200 },
     "두 기기의 첫 동기화가 겹쳐 생긴 둘 — 「파일도 삭제」는 둘 다 지운다");
 });
 
@@ -456,41 +455,50 @@ test("26. uploadSyncFile: 새 파일 만들기는 응답의 id를 돌려준다 �
   assert.equal(r2.fileId, undefined);
 });
 
-test("findSyncFileId asks for the given name", async () => {
-  const named = loadTransport({ fetch: driveResponse(200, async () => ({ files: [] })) });
-  await named.transport.findSyncFileId("t", "reading-log.json");
-  assert.ok(decodeURIComponent(String(named.fetchCalls[0].url)).includes("q=name='reading-log.json'"));
-  const plainName = loadTransport({ fetch: driveResponse(200, async () => ({ files: [] })) });
-  await plainName.transport.findSyncFileId("t");
-  assert.ok(String(plainName.fetchCalls[0].url).includes("q=name='sync.json'"));
+test("listFiles asks appDataFolder for the names that contain the prefix, with id, name, version and createdTime", async () => {
+  const { transport, fetchCalls } = loadTransport({ fetch: driveResponse(200, async () => ({ files: [] })) });
+  assert.deepEqual(norm(await transport.listFiles("t", "reading-log-")), { files: [], status: 200 });
+  const url = new URL(String(fetchCalls[0].url));
+  assert.equal(url.searchParams.get("spaces"), "appDataFolder");
+  assert.equal(url.searchParams.get("q"), "name contains 'reading-log-'");
+  assert.equal(url.searchParams.get("fields"), "files(id,name,version,createdTime)");
+  assert.equal(url.searchParams.get("pageSize"), "1000");
 });
 
-test("findSyncFileId asks for each file's createdTime and returns it, leaving fileId and fileIds as they were", async () => {
+test("listFiles keeps only the names that start with the prefix", async () => {
   const listed = {
     files: [
-      { id: "B", createdTime: "2026-12-12T01:00:00.000Z" },
-      { id: "A", createdTime: "2026-12-12T00:59:59.000Z" },
-      { id: "C" },
+      { id: "1", name: "reading-log-a.json", version: "7", createdTime: "2026-12-12T00:00:01.000Z" },
+      { id: "2", name: "old-reading-log-b.json", version: "1" },
+      { id: "3", name: "reading-log-c.json" },
+      { name: "reading-log-d.json" },
+      { id: "5" },
     ],
   };
-  const { transport, fetchCalls } = loadTransport({ fetch: driveResponse(200, async () => listed) });
-  assert.deepEqual(norm(await transport.findSyncFileId("t")), {
-    fileId: "B", fileIds: ["B", "A", "C"],
+  const { transport } = loadTransport({ fetch: driveResponse(200, async () => listed) });
+  assert.deepEqual(norm(await transport.listFiles("t", "reading-log-")), {
     files: [
-      { id: "B", createdTime: "2026-12-12T01:00:00.000Z" },
-      { id: "A", createdTime: "2026-12-12T00:59:59.000Z" },
-      { id: "C", createdTime: null },
+      { id: "1", name: "reading-log-a.json", version: "7", createdTime: "2026-12-12T00:00:01.000Z" },
+      { id: "3", name: "reading-log-c.json", version: null, createdTime: null },
     ],
     status: 200,
-  }, "sync.json의 찾기는 그대로 목록의 첫 파일을 쓴다");
-  assert.ok(String(fetchCalls[0].url).includes("fields=files(id,createdTime)"));
+  });
+});
+
+test("listFiles: a failure is its status with no files, a network failure or an unreadable body is 0", async () => {
+  const failed = loadTransport({ fetch: driveResponse(503, async () => ({})) });
+  assert.deepEqual(norm(await failed.transport.listFiles("t", "reading-log-")), { files: [], status: 503 });
+  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("bad json"); }) });
+  assert.deepEqual(norm(await unreadable.transport.listFiles("t", "reading-log-")), { files: [], status: 0 });
+  const offline = loadTransport({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
+  assert.deepEqual(norm(await offline.transport.listFiles("t", "reading-log-")), { files: [], status: 0 });
 });
 
 test("uploadSyncFile creates the file under the given name", async () => {
   const metaName = async (fc) => JSON.parse(await fc.init.body.get("metadata").text()).name;
   const named = loadTransport({ fetch: driveResponse(200, async () => ({ id: "x" })) });
-  await named.transport.uploadSyncFile("t", { a: 1 }, { name: "reading-log.json" });
-  assert.equal(await metaName(named.fetchCalls[0]), "reading-log.json");
+  await named.transport.uploadSyncFile("t", { a: 1 }, { name: "reading-log-a.json" });
+  assert.equal(await metaName(named.fetchCalls[0]), "reading-log-a.json");
   const dflt = loadTransport({ fetch: driveResponse(200, async () => ({ id: "x" })) });
   await dflt.transport.uploadSyncFile("t", { a: 1 });
   assert.equal(await metaName(dflt.fetchCalls[0]), "sync.json");

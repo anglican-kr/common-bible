@@ -36,8 +36,9 @@ BASE_URL = "http://localhost:8080"
 class FakeDrive:
     """Thread-safe in-memory Drive appDataFolder of named files, with ETag support on sync.json.
 
-    Files are kept by name (`sync.json`, `reading-log.json`); each create gets its own id, the list
-    honours `q=name='…'`, and download · PATCH · DELETE find the file by id. `_file` is sync.json's
+    Files are kept by name (`sync.json`, `reading-log-<deviceId>.json`); each create gets its own id and
+    every write raises the file's `version`, the list honours `q=name='…'` and `q=name contains '…'`,
+    and download · PATCH · DELETE find the file by id. `_file` is sync.json's
     content (None when there is none); `doc_named(name)` reads any file. Like the real API it answers
     401 to a request without a token (`Bearer null` — what the app sends once sign-out has cleared it).
     `requests` logs every (method, url) it receives. `hold_list = True` / `hold_create = True` keep the
@@ -95,7 +96,7 @@ class FakeDrive:
         fid = f"file-{self._next_id}"
         # Drive's createdTime (RFC 3339): one second apart, in the order the files were made.
         created = f"2026-12-12T00:00:{self._next_id % 60:02d}.000Z"
-        self._files[fid] = {"name": name, "doc": doc, "createdTime": created}
+        self._files[fid] = {"name": name, "doc": doc, "createdTime": created, "version": 1}
         return fid
 
     def doc_named(self, name: str):
@@ -103,6 +104,10 @@ class FakeDrive:
         with self._lock:
             ids = self._ids_named(name)
             return self._files[ids[0]]["doc"] if ids else None
+
+    def names_starting(self, prefix: str) -> list[str]:
+        with self._lock:
+            return sorted(f["name"] for f in self._files.values() if f["name"].startswith(prefix))
 
     def names(self) -> list[str]:
         with self._lock:
@@ -142,16 +147,23 @@ class FakeDrive:
         req = route.request
         url = req.url
 
-        # List files (q=name='…')
+        # List files (q=name='…' or q=name contains '…')
         if "spaces=appDataFolder" in url and "fields=files" in url:
             if self.fail_list is not None:
                 route.fulfill(status=self.fail_list)
                 return
             q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("q", [""])[0]
             m = re.fullmatch(r"name='(.*)'", q)
+            part = re.fullmatch(r"name contains '(.*)'", q)
             with self._lock:
-                ids = self._ids_named(m.group(1)) if m else list(self._files)
-                files = [{"id": fid, "createdTime": self._files[fid]["createdTime"]} for fid in ids]
+                if m:
+                    ids = self._ids_named(m.group(1))
+                elif part:
+                    ids = [fid for fid, f in self._files.items() if part.group(1) in f["name"]]
+                else:
+                    ids = list(self._files)
+                files = [{"id": fid, "name": self._files[fid]["name"], "version": str(self._files[fid]["version"]),
+                          "createdTime": self._files[fid]["createdTime"]} for fid in ids]
             route.fulfill(status=200, content_type="application/json",
                           body=json.dumps({"files": files}))
             return
@@ -178,6 +190,7 @@ class FakeDrive:
                 if f is None:
                     route.fulfill(status=404)
                     return
+                f["version"] += 1
                 if f["name"] != self.SYNC:
                     f["doc"] = json.loads(req.post_data)
                     route.fulfill(status=200)
@@ -898,29 +911,41 @@ def test_drive_disconnect_delete_file(browser, fake_drive, fake_oauth):
 
 
 def test_reading_log_reaches_its_own_file_and_delete_removes_both(browser, fake_drive, fake_oauth):
-    """A counted chapter goes to reading-log.json, not sync.json (ADR-078 §4) — and '파일도 삭제' removes both files."""
+    """A counted chapter goes to this device's reading-log-<deviceId>.json, not sync.json (ADR-078 §4) — and
+    '파일도 삭제' removes sync.json and every device's reading-log file."""
     fake_drive.reset()
+    # Another device's file: its entry comes into this device's DB and the file is never written.
+    other = [1_800_000_000, "gen", 1, 30]
+    with fake_drive._lock:
+        other_id = fake_drive._create("reading-log-other-device.json",
+                                      {"schemaVersion": 1, "deviceId": "other-device", "entries": [other]})
     page = _make_page(browser, fake_drive, fake_oauth)
     try:
         _load(page)
         _enable_sync(page)
         _wait_idle(page)
-        assert fake_drive.names() == ["reading-log.json", "sync.json"], "the first sync makes both files"
+        device_id = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+        own = f"reading-log-{device_id}.json"
+        assert fake_drive.names() == ["reading-log-other-device.json", "sync.json"], \
+            "no own file while this device has no entry"
+        assert page.evaluate("async () => (await window.readingLog.all()).length") == 1, "the other device's entry"
 
         # A short chapter counts after 10 s on screen; the count's save starts a sync round.
         page.evaluate("(p) => navigate(p)", "/ps/117")
         page.wait_for_selector("#app .verse[data-vkey]")
         entries = []
         for _ in range(80):
-            doc = fake_drive.doc_named("reading-log.json") or {}
+            doc = fake_drive.doc_named(own) or {}
             entries = doc.get("entries") or []
             if entries:
                 break
             page.wait_for_timeout(250)
-        doc = fake_drive.doc_named("reading-log.json")
-        assert doc["schemaVersion"] == 1
-        assert len(entries) == 1 and entries[0][1:3] == ["ps", 117], entries
+        doc = fake_drive.doc_named(own)
+        assert doc["schemaVersion"] == 1 and doc["deviceId"] == device_id
+        assert len(entries) == 1 and entries[0][1:3] == ["ps", 117], "only this device's entry, not the other's"
         assert "log" not in ((fake_drive._file or {}).get("reading") or {}), "the entry is not in sync.json"
+        assert not any(m in ("PATCH", "DELETE") and other_id in u for m, u in fake_drive.requests), \
+            "the other device's file is never written"
 
         _wait_idle(page)
         page.evaluate("openDriveDisconnectModal()")
@@ -931,7 +956,7 @@ def test_reading_log_reaches_its_own_file_and_delete_removes_both(browser, fake_
             if not fake_drive.names():
                 break
             page.wait_for_timeout(100)
-        assert fake_drive.names() == [], "both sync.json and reading-log.json are deleted"
+        assert fake_drive.names() == [], "sync.json and every device's reading-log file are deleted"
     finally:
         page.context.close()
 
@@ -1076,7 +1101,7 @@ def test_drive_mobile_settings_view_redraws_after_delete(browser, fake_drive, fa
             if not fake_drive.names():
                 break
             page.wait_for_timeout(100)
-        assert fake_drive.names() == [], "sync.json and reading-log.json are deleted"
+        assert fake_drive.names() == [], "sync.json and the reading-log files are deleted"
         assert not page.evaluate(
             "() => [...document.body.children].some((n) => n.textContent.includes('삭제하지 못했습니다'))"
         ), "no failure notice after a delete that worked"

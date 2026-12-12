@@ -64,7 +64,6 @@ export const CACHE_FILE_ID_KEY  = "bible-drive-cache-file-id";
 export const CACHE_ETAG_KEY     = "bible-drive-cache-etag";
 export const CACHE_SYNCED_HASH_KEY = "bible-drive-cache-synced-hash";
 export const LEGACY_CACHE_SYNCED_U_KEY = "bible-drive-cache-synced-u";
-export const LOG_FILE_CACHE_KEY = "bible-drive-cache-log-file-id";
 
 // ── In-memory localStorage ───────────────────────────────────────────────────
 
@@ -107,6 +106,8 @@ function makeTransportStub({
       const fileId = findFileId !== undefined ? findFileId : null;
       return { fileId, fileIds: fileId ? [fileId] : [], status: 200 };
     },
+    // The reading-log files (「파일도 삭제」 lists them by name): none.
+    listFiles: async () => ({ files: [], status: 200 }),
     downloadSyncFile: async () => (downloadResult ?? { doc: null, etag: null, status: 200 }),
     uploadSyncFile: async () => (uploadResult ?? { ok: true, status: 200, etag: '"etag-1"' }),
     deleteSyncFile: async () => ({ ok: true, status: 204 }),
@@ -178,23 +179,15 @@ function makeDebugLogStub() {
   };
 }
 
-// window.readingLog for state-machine tests: a reading-log.json round that finds nothing to do. `clearFileCache`
-// drops the cached id from the machine's localStorage, as the real one does. Calls are counted in `_calls`
-// (a test that overrides `syncFile` counts its own).
-function makeReadingLogStub(localStorage) {
+// window.readingLog for state-machine tests: a round of the reading-log files that finds nothing to do. Calls are
+// counted in `_calls` (a test that overrides `syncFile` counts its own).
+function makeReadingLogStub() {
   /** @type {{ syncFile: string[], clearFileCache: number }} */
   const calls = { syncFile: [], clearFileCache: 0 };
   return {
-    LOG_FILE_NAME: "reading-log.json",
-    LOG_FILE_CACHE_KEY,
+    LOG_FILE_PREFIX: "reading-log-",
     syncFile: async (token) => { calls.syncFile.push(token); return { status: 200, uploaded: false }; },
-    cachedFileId: () => {
-      try { return localStorage.getItem(LOG_FILE_CACHE_KEY); } catch { return null; }
-    },
-    clearFileCache: () => {
-      calls.clearFileCache++;
-      try { localStorage.removeItem(LOG_FILE_CACHE_KEY); } catch { /* ignored, as reading-log.js does */ }
-    },
+    clearFileCache: () => { calls.clearFileCache++; },
     _calls: calls,
   };
 }
@@ -460,7 +453,7 @@ function makeThrowingTransport() {
   /** @param {string} name */
   const no = (name) => () => { throw new Error(`syncTransport.${name} called in a test that gave no transport`); };
   return {
-    findSyncFileId: no("findSyncFileId"),
+    listFiles: no("listFiles"),
     downloadSyncFile: no("downloadSyncFile"),
     uploadSyncFile: no("uploadSyncFile"),
     deleteSyncFile: no("deleteSyncFile"),
@@ -470,12 +463,14 @@ function makeThrowingTransport() {
 /**
  * `clock.now`, when given, is the context's Date.now, read at every call so a test can move it forward.
  * @param {{ initialStorage?: Record<string, string>, idb?: "fake" | "missing" | "failing", transport?: object,
- *   clock?: { now: number }, driveSync?: object }} [opts] `driveSync` is window.driveSync (absent when not given).
+ *   clock?: { now: number }, driveSync?: object, fakeDb?: object }} [opts] `driveSync` is window.driveSync (absent when
+ *   not given). `fakeDb` is the fake IndexedDB of an earlier load (a reload of the page keeps its DB).
  */
-export function loadReadingLog({ initialStorage = {}, idb = "fake", transport = makeThrowingTransport(), clock, driveSync } = {}) {
+export function loadReadingLog({ initialStorage = {}, idb = "fake", transport = makeThrowingTransport(), clock, driveSync,
+  fakeDb: reusedDb } = {}) {
   const localStorage = makeLocalStorage(initialStorage);
   const ClockDate = clock ? class extends Date { static now() { return clock.now; } } : Date;
-  const fakeDb = idb === "missing" ? null : makeFakeIndexedDB({ failAll: idb === "failing" });
+  const fakeDb = idb === "missing" ? null : reusedDb ?? makeFakeIndexedDB({ failAll: idb === "failing" });
   const debugLog = makeDebugLogStub();
   /** @type {Record<string, unknown>} */
   const ctx = {
@@ -636,7 +631,7 @@ export function loadMachine(opts = {}) {
   // `overrideStubs.readingLog: null` loads the machine without window.readingLog (a page where the module failed).
   const readingLog = overrideStubs.readingLog === null
     ? undefined
-    : { ...makeReadingLogStub(localStorage), ...overrideStubs.readingLog };
+    : { ...makeReadingLogStub(), ...overrideStubs.readingLog };
   const refreshStore = overrideStubs.refreshStore ?? makeRefreshStoreStub({ initialToken: initialRefreshToken });
 
   const fakePending = new Map();

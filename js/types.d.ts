@@ -275,8 +275,22 @@ export interface DriveFindResult {
   fileId: string | null;
   // Every sync.json the lookup listed (`fileId` is the first) — 「파일도 삭제」 deletes them all.
   fileIds: string[];
-  // The same files with Drive's creation time (RFC 3339, the server's clock; null when the listing left it out).
-  files: { id: string; createdTime: string | null }[];
+  status: number;
+}
+
+// listFiles — one appDataFolder file whose name starts with the prefix asked for.
+export interface DriveListedFile {
+  id: string;
+  name: string;
+  // Drive's version of the file (it goes up at every change); null when the listing left it out.
+  version: string | null;
+  // Drive's creation time (RFC 3339, the server's clock); null when the listing left it out.
+  createdTime: string | null;
+}
+
+// listFiles — `status` 2xx with the files; any other status (0 = network error or an unreadable body) has none.
+export interface DriveListResult {
+  files: DriveListedFile[];
   status: number;
 }
 
@@ -341,7 +355,8 @@ export interface SyncTransport {
   revokeToken: (token: string | null) => void;
   fetchUserInfo: (token: string) => Promise<{ email: string | null }>;
   driveFetch: (path: string, opts: DriveFetchOptions) => Promise<DriveFetchResult>;
-  findSyncFileId: (token: string, name?: string) => Promise<DriveFindResult>;
+  findSyncFileId: (token: string) => Promise<DriveFindResult>;
+  listFiles: (token: string, prefix: string) => Promise<DriveListResult>;
   downloadSyncFile: (
     token: string,
     fileId: string,
@@ -553,22 +568,19 @@ export interface ReadingLogApi {
   all: () => Promise<ReadingLogEntry[]>;
   /** Copies the old `reading.log` slot into the DB, leaving the slot as it is; skipped when the slot is unchanged since the last import that committed on this page. Logs a failure, never rejects. */
   importLegacy: () => Promise<void>;
-  /** The appDataFolder file that holds the log: `{"schemaVersion": 1, "entries": [...]}`. */
-  LOG_FILE_NAME: "reading-log.json";
-  /** localStorage key of the cached id of that file. */
-  LOG_FILE_CACHE_KEY: "bible-drive-cache-log-file-id";
+  /** The start of every device's Drive file of the log: appDataFolder `reading-log-<deviceId>.json`, `{"schemaVersion": 1, "deviceId": …, "entries": [...]}`. */
+  LOG_FILE_PREFIX: "reading-log-";
+  /** localStorage key of the other devices' file versions the DB took, and the DB's entry count when all were in some file. */
+  LOG_VERSIONS_KEY: "bible-drive-log-versions";
   /**
-   * One round of matching the DB with the Drive file (design §7). Never rejects. `status` is the last request's HTTP
-   * status (0 for a network failure or a failure on this device, 200 when there was nothing to do); `createdId` is the
-   * id of the file this round made. `skipped` is true when the round sent nothing: the file already holds every local
-   * entry and the last round that succeeded was less than 10 minutes ago.
+   * One round of matching the DB with the Drive files (design §7): every other device's file is read into the DB, and
+   * only this device's own file is written. Never rejects. `status` is the first failed request's HTTP status, else 200
+   * (0 for a network failure or a failure on this device); `createdId` is the id of the own file this round made.
+   * `skipped` is true when the round sent nothing: nothing to add to the own file, and the last round that went through
+   * was less than 10 minutes ago.
    */
   syncFile: (token: string) => Promise<{ status: number; createdId?: string; uploaded: boolean; skipped?: boolean }>;
-  /** Of several Drive files of the log, the one every device keeps: the earliest createdTime (Drive's clock), else the smallest id. */
-  canonicalFile: (files: { id: string; createdTime: string | null }[]) => string;
-  /** The cached id of the Drive file; null when there is none or storage refuses. */
-  cachedFileId: () => string | null;
-  /** Removes the cached file id, and forgets what the last round saw in the file. */
+  /** Forgets every Drive file and version this page knows of (sign-out, another account, the files deleted). */
   clearFileCache: () => void;
 }
 
