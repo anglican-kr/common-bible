@@ -388,7 +388,7 @@ async function driveFetch(path, { token, method = "GET", body, headers = {}, ifM
 // The Drive file this page syncs with: "sync.json" on the production host, "dev-sync.json" elsewhere, set by
 // drive-sync.js (`window._syncFileName`, the same host rule as the client ID). dev and production share one Google Cloud
 // project and so one appDataFolder per account; the prefix keeps a dev page from reading or writing production data
-// (사용자 결정 2026-12-12, topics/sync.md). Read at call time so a test can set it.
+// (사용자 결정 2026-12-12, topics/sync.md). Read at call time so a test can set it. state-machine.js _cacheFileName repeats this default — change both together.
 /** @returns {string} */
 function _driveFileName() {
   const name = window._syncFileName;
@@ -398,7 +398,7 @@ function _driveFileName() {
 // Looks up the sync file in appDataFolder (_driveFileName). `status` tells "no file yet" (2xx with fileId null) apart from a
 // failed lookup (any other status; 0 = network error or an unreadable body) — read as "no file", a
 // failure made the sync cycle create a second sync.json next to the one it could not see. `fileIds`
-// lists every sync.json found (two devices' first syncs can each create one): the cycle uses the first,
+// lists every file of that name found (two devices' first syncs can each create one): the cycle uses the first,
 // 「파일도 삭제」 deletes them all.
 /**
  * @param {string} token

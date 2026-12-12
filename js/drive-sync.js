@@ -241,7 +241,7 @@ function clearDeletePending() { localStorage.removeItem(DELETE_PENDING_KEY); }
 // mid-delete goes first: the IDB refresh token (kept in memory for one quiet refresh), the sign-in flag
 // and the account keys. The delete itself only needs the in-memory tokens (state-machine.js
 // deleteRemoteFile — sync stops first so no cycle puts the file back). Resolves true when Drive holds no
-// sync.json any more, false when that could not be confirmed, null when not connected.
+// sync file (sync.json, or dev-sync.json off production) any more, false when that could not be confirmed, null when not connected.
 /** @returns {Promise<boolean | null>} */
 async function deleteRemoteFile() {
   window.syncDebugLog?.log({ kind: "ACTION", event: "DELETE_REMOTE_FILE" });

@@ -2821,7 +2821,37 @@ test("90. 운영 `sync.json`의 fileId를 캐시한 dev 기기 — 이름이 다
   await drain(8);
   assert.equal(finds.length, 1, "캐시를 버리고 files.list로 찾는다");
   assert.deepEqual(downloads, ["fid-dev"], "운영 파일을 내려받지 않는다");
-  assert.equal(localStorage.getItem("bible-drive-cache-file-name"), "dev-sync.json", "캐시에 이름을 함께 적는다");
+  assert.deepEqual(JSON.parse(localStorage.getItem("bible-drive-cache-file-name") ?? "null"),
+    { name: "dev-sync.json", fileId: "fid-dev" }, "캐시에 이름을 그 식별자와 함께 적는다");
   assert.equal(await machine.deleteRemoteFile(), true);
   assert.ok(!deletes.includes("fid-prod"), "운영 파일은 지우지 않는다");
+});
+
+test("91. 캐시의 이름은 함께 적은 식별자에만 쓴다 — 옛 판이 다시 캐시한 운영 식별자는 `sync.json`으로 읽어 버리고, 맞는 캐시는 찾기를 건너뛴다", async () => {
+  for (const [cachedId, findsWanted, label] of [
+    ["fid-prod", 1, "이름 기록과 다른 식별자(옛 판이 sync.json을 찾아 적은 것)는 버린다"],
+    ["fid-dev", 0, "이름 기록과 같은 식별자는 그대로 쓴다"],
+  ]) {
+    const finds = [];
+    const downloads = [];
+    const { machine, drain, ctx } = loadMachine({
+      initialRefreshToken: "rt-x",
+      initialStorage: {
+        [CACHE_FILE_ID_KEY]: cachedId,
+        "bible-drive-cache-file-name": JSON.stringify({ name: "dev-sync.json", fileId: "fid-dev" }),
+        [CACHE_SYNCED_HASH_KEY]: "0",
+      },
+      overrideStubs: {
+        T: {
+          findSyncFileId: async () => { finds.push(1); return { fileId: "fid-dev", fileIds: ["fid-dev"], status: 200 }; },
+          downloadSyncFile: async (_t, id) => { downloads.push(id); return { doc: null, etag: null, status: 304 }; },
+        },
+      },
+    });
+    ctx._syncFileName = "dev-sync.json";
+    machine.enable();
+    await drain(8);
+    assert.equal(finds.length, findsWanted, label);
+    assert.deepEqual(downloads, ["fid-dev"], label);
+  }
 });

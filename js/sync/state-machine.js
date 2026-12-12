@@ -86,9 +86,11 @@ const CACHE_ETAG_KEY        = "bible-drive-cache-etag";
 const CACHE_SYNCED_HASH_KEY = "bible-drive-cache-synced-hash";
 // Held the largest record time of the last sync until 2026-10-31; removed when the cache is written or cleared.
 const LEGACY_CACHE_SYNCED_U_KEY = "bible-drive-cache-synced-u";
-// The Drive file name the cached fileId belongs to (window._syncFileName, drive-sync.js). Absent means "sync.json":
-// caches written before dev pages moved to "dev-sync.json" (2026-12-12). A cache for another name is dropped, so a
-// dev device that cached production's sync.json id stops syncing with — and 「파일도 삭제」 stops deleting — that file.
+// The Drive file name the cached fileId belongs to (window._syncFileName, drive-sync.js), written with that id as
+// JSON `{ name, fileId }`. Absent, or written for another id, means "sync.json": caches written before dev pages moved
+// to "dev-sync.json" (2026-12-12), and an id an older build cached after it — it removes and writes the id but not
+// this key, and looks up only sync.json. A cache for another name is dropped, so a dev device that cached
+// production's sync.json id stops syncing with — and 「파일도 삭제」 stops deleting — that file.
 const CACHE_FILE_NAME_KEY   = "bible-drive-cache-file-name";
 
 // ── Factory ───────────────────────────────────────────────────────────────────
@@ -556,23 +558,36 @@ function createSyncMachine({ onStateChange } = {}) {
   // _syncCycle's catch block — a quota error during _saveCache would otherwise
   // knock the user into the ERROR state when sync itself was healthy.
 
-  // The file this page syncs with, as transport.js _driveFileName reads it.
+  // The file this page syncs with, as transport.js _driveFileName reads it — same default; change both together.
   /** @returns {string} */
   function _cacheFileName() {
     const name = window._syncFileName;
     return typeof name === "string" && name !== "" ? name : "sync.json";
   }
 
+  // The file the cached `fileId` belongs to (CACHE_FILE_NAME_KEY). A record written for another id is not read.
+  /**
+   * @param {string | null} fileId
+   * @returns {string}
+   */
+  function _cachedFileName(fileId) {
+    try {
+      const rec = JSON.parse(localStorage.getItem(CACHE_FILE_NAME_KEY) ?? "null");
+      if (rec && rec.fileId === fileId && typeof rec.name === "string") return rec.name;
+    } catch {}
+    return "sync.json";
+  }
+
   /** @returns {{ fileId: string | null; etag: string | null; syncedHash: string | null }} */
   function _loadCache() {
     try {
-      const wanted = _cacheFileName();
-      if ((localStorage.getItem(CACHE_FILE_NAME_KEY) ?? "sync.json") !== wanted) {
+      const fileId = localStorage.getItem(CACHE_FILE_ID_KEY);
+      if (_cachedFileName(fileId) !== _cacheFileName()) {
         _clearCache();
         return { fileId: null, etag: null, syncedHash: null };
       }
       return {
-        fileId:     localStorage.getItem(CACHE_FILE_ID_KEY),
+        fileId,
         etag:       localStorage.getItem(CACHE_ETAG_KEY),
         syncedHash: localStorage.getItem(CACHE_SYNCED_HASH_KEY),
       };
@@ -601,7 +616,7 @@ function createSyncMachine({ onStateChange } = {}) {
         localStorage.removeItem(LEGACY_CACHE_SYNCED_U_KEY);
       }
       if (fileId) {
-        localStorage.setItem(CACHE_FILE_NAME_KEY, _cacheFileName());
+        localStorage.setItem(CACHE_FILE_NAME_KEY, JSON.stringify({ name: _cacheFileName(), fileId }));
         localStorage.setItem(CACHE_FILE_ID_KEY, fileId);
       }
       if (etag)                        localStorage.setItem(CACHE_ETAG_KEY, etag);
@@ -741,7 +756,7 @@ function createSyncMachine({ onStateChange } = {}) {
       const cache     = _loadCache();
 
       // ── Resolve fileId: cache hit skips files.list (~500ms saved) ──
-      // The appDataFolder/sync.json file ID is stable for the lifetime of the
+      // The appDataFolder sync file's ID (sync.json, dev-sync.json off production) is stable for the lifetime of the
       // file, so caching it after first discovery is safe. Stale cache (file
       // deleted from another device) → 404 below → clear + retry next cycle.
       let fileId = cache.fileId;
@@ -1209,13 +1224,13 @@ function createSyncMachine({ onStateChange } = {}) {
 
   // "파일도 삭제" disconnect (bookmark.js; drive-sync.js has already cleared what would outlive a page
   // closed mid-delete — the IDB refresh token, the sign-in flag, the account keys — and signOut() follows).
-  // Resolves true when Drive holds no sync.json any more, false when that could not be confirmed, null
+  // Resolves true when Drive holds no sync file (sync.json, or dev-sync.json off production) any more, false when that could not be confirmed, null
   // when there was nothing to do (not connected).
   //
   // Sync stops first and stays stopped: the token leaves `_token` — settings draws "연결" at once, no new
   // cycle can start, a running one stops at its next await (_leftSyncing) — and this waits for that cycle
   // (CYCLE_WAIT_MS at most — a hung request must not hold the sign-out) so a request it already sent has
-  // landed: a create landing after the delete would put the file back. Every sync.json the lookup lists
+  // landed: a create landing after the delete would put the file back. Every sync file the lookup lists
   // is deleted, plus the cached file and any this page created (the listing may lag behind a create).
   // If the cycle did not settle in time, it waits once more and deletes again. A 401 gets one quiet
   // refresh with `refreshToken`. The token is revoked here, after the delete.
