@@ -2089,10 +2089,12 @@ function renderChapter(data, book, opts) {
         else scrollUnderBar(target);
       });
     } else {
-      window.scrollTo(0, 0);   // a verse the chapter lacks (?at=999) shows the chapter top
+      window.scrollTo({ top: 0, behavior: "instant" });   // a verse the chapter lacks (?at=999) shows the chapter top
     }
   } else {
-    window.scrollTo(0, 0);
+    // `instant`: the root's `scroll-behavior: smooth` would slide a new chapter up from the last screen's scroll
+    // position for ~400ms (known-issues §128).
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
 }
 
@@ -2113,7 +2115,7 @@ function renderPrologue(data, book) {
   nav.appendChild(el("a", { href: `/${book.id}/1` }, `1${chUnit(book.id)} →`));
   $app.appendChild(nav);
   showAudioPlayer(book.id, 0);
-  window.scrollTo(0, 0);
+  window.scrollTo({ top: 0, behavior: "instant" });   // as renderChapter (known-issues §128)
 }
 
 /** @param {BookEntry} book @param {number} currentCh @returns {HTMLElement} */

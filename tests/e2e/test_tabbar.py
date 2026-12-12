@@ -19,7 +19,6 @@ Covers:
 import json
 
 import pytest
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from .conftest import ADD_STYLE_RULE, BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, wait_app_ready
 
@@ -659,12 +658,10 @@ def test_modifier_click_on_tab_leaves_no_scroll_restore_behind(mobile_context):
     page.evaluate("window.__scrollLog.length = 0")   # 장을 다시 연 뒤의 기록만 남긴다
     page.evaluate("navigate('/gen/1')")           # 링크 이동과 같은 PUSH — 복원 요청 없음
     page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
-    # 장을 열면 맨 위로 부드럽게 스크롤한다(루트의 `scroll-behavior: smooth`). 600에서 0까지 400ms쯤 걸려, 고정한 400ms를
-    # 기다리면 느린 실행기에서 마지막 장면(1)을 읽었다(known-issues §128). 0에 이를 때까지 기다린다. 옛 위치로 튀면 0에 이르지 않는다.
-    try:
-        page.wait_for_function("() => window.scrollY === 0", timeout=3_000)
-    except PlaywrightTimeoutError:
-        y = page.evaluate("window.scrollY")
+    # 장을 열면 맨 위로 바로 간다(`behavior: "instant"`, known-issues §128). 그전에는 루트의 `scroll-behavior: smooth`를 따라
+    # 600에서 0까지 400ms쯤 움직였다. 옛 위치로 튀면 0이 아니다. 실패하면 스크롤 기록(호출한 곳과 값)을 출력한다.
+    y = page.evaluate("window.scrollY")
+    if y != 0:
         trail = "\n".join(json.dumps(e, ensure_ascii=False) for e in page.evaluate("window.__scrollLog.slice(-40)"))
         pytest.fail(f"장을 다시 연 뒤 scrollY가 {y}다(0이어야 한다). 스크롤 기록:\n{trail}")
     page.wait_for_timeout(300)   # 0에 이른 뒤 다른 곳으로 옮기지 않는다
