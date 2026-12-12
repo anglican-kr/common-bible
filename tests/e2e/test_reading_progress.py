@@ -102,6 +102,38 @@ def _reading(page):
     return page.evaluate("() => JSON.parse(localStorage.getItem('bible-bookmarks-v2') || '{}').reading || {}")
 
 
+# 읽은 때의 기록(사용자 자료 DB `bible-user-data`의 `reading-log`)을 모두 읽어 센 시각, 같으면 건의 JSON 글자 차례로 돌려준다.
+# DB가 아직 없으면 만들지 않고(업그레이드를 그만둔다) 빈 목록이다. 앱이 버전 1로 열 때 저장소를 만들지 못하게 되면 안 된다.
+READ_LOG = """async () => {
+  const db = await new Promise((resolve) => {
+    const req = indexedDB.open('bible-user-data');
+    req.onupgradeneeded = () => req.transaction.abort();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+  if (!db) return [];
+  try {
+    if (!db.objectStoreNames.contains('reading-log')) return [];
+    const all = await new Promise((resolve, reject) => {
+      const req = db.transaction('reading-log', 'readonly').objectStore('reading-log').getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const text = (e) => JSON.stringify(e);
+    return all.sort((a, b) => a[0] - b[0] || (text(a) < text(b) ? -1 : text(a) > text(b) ? 1 : 0));
+  } finally {
+    db.close();
+  }
+}"""
+
+
+def _log(page, count=None):
+    """읽은 때의 기록. `count`를 주면 건이 그만큼 쌓일 때까지 기다린다(장을 셀 때 DB 쓰기를 기다리지 않는다)."""
+    if count is not None:
+        page.wait_for_function(f"async (n) => (await ({READ_LOG})()).length === n", arg=count)
+    return page.evaluate(READ_LOG)
+
+
 def _count(page, book, ch):
     """장의 횟수: 모든 기기의 값의 합. 없는 값은 0이다."""
     total = 0
@@ -255,12 +287,14 @@ def test_장을_세면_센_시각과_걸린_시간을_남긴다(desktop_context)
     page = desktop_context.new_page()
     _open(page, "/ps/117")
     page.clock.run_for(9_000)
-    assert "log" not in _reading(page)
+    assert _log(page) == []
     page.clock.run_for(1_000)
     counted_at = page.evaluate(NOW_S)   # 시계는 시험이 돌릴 때만 흐른다. 방금 센 순간이다
-    assert _reading(page)["log"] == [[counted_at, "ps", 117, 10]]
+    assert _log(page, 1) == [[counted_at, "ps", 117, 10]]
+    assert _count(page, "ps", 117) == 1
+    assert "log" not in _reading(page)   # 동기화 저장소의 옛 칸에는 쓰지 않는다
     page.clock.run_for(30_000)   # 계속 열어 두어도 건이 늘지 않는다
-    assert len(_reading(page)["log"]) == 1
+    assert len(_log(page)) == 1
 
     _go(page, "/ps/116")
     _go(page, "/ps/117")
@@ -268,7 +302,8 @@ def test_장을_세면_센_시각과_걸린_시간을_남긴다(desktop_context)
     assert page.evaluate("() => window.readingProgress.chapterHeard('ps', 117, 95)") is True
     heard_at = page.evaluate(NOW_S)
     assert heard_at == counted_at + 33
-    assert _reading(page)["log"] == [[counted_at, "ps", 117, 10], [heard_at, "ps", 117, 95, 1]]
+    assert _log(page, 2) == [[counted_at, "ps", 117, 10], [heard_at, "ps", 117, 95, 1]]
+    assert "log" not in _reading(page)
     assert _count(page, "ps", 117) == 2
 
 
@@ -292,14 +327,14 @@ def test_나눠_읽은_장의_걸린_시간을_합한다(desktop_context):
     page.clock.run_for(12_000)   # 더 읽지 않고 첫 화면에 머문다: 멈춘 자리는 그대로이고 시간만 는다
     _go(page, "/gen/2")
     assert _reading(page)["partial"]["gen"]["1"] == {**first, "d": 23}
-    assert "log" not in _reading(page)
+    assert _log(page) == []
 
     _go(page, "/gen/1")
     opened_at = page.evaluate(NOW_S)
     page.evaluate(ITEM_TO_TOP, first["n"])
     _read_screen_by_screen(page, 10_000)
     assert _count(page, "gen", 1) == 1
-    (entry,) = _reading(page)["log"]
+    (entry,) = _log(page, 1)
     assert entry[1:3] == ["gen", 1] and len(entry) == 4
     assert entry[0] > opened_at
     assert entry[3] == 23 + (entry[0] - opened_at)

@@ -16,6 +16,7 @@ import { openNoticeModal } from "./bookmark-modals.js";
 /** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
 /** @typedef {import("../types.js").ReadingPartial} ReadingPartial */
 /** @typedef {import("../types.js").ReadingPosition} ReadingPosition */
+/** @typedef {import("../types.js").ReadingLogEntry} ReadingLogEntry */
 
 // ── BEGIN READING_CALC ──
 // Every read below uses own keys only (a synced record may carry names like "constructor") and counts a value only if it
@@ -216,24 +217,16 @@ function setPartial(reading, bookId, chapter, n, v, d) {
 }
 
 /**
- * Add one entry to the read log: the chapter was counted at `t` (UTC seconds) after `d` seconds; an entry counted by
- * audio ends with 1 (ADR-069 §2). A time that is not a count adds nothing; a duration that is not a positive number is 0.
+ * The read log's entry for a chapter counted at `t` (UTC seconds) after `d` seconds; an entry counted by audio ends
+ * with 1 (ADR-069 §2). A time that is not a count makes no entry (null); a duration that is not a positive number is 0.
  * 시각은 기기 시계를 그대로 믿는다. 시간대는 적지 않고, 보일 때 보는 기기의 시간대로 바꾼다(사용자 결정 2026-12-05).
- * Mutates `reading`.
- * @param {ReadingRecord} reading @param {string} bookId @param {number} chapter @param {number} t @param {number} d
- * @param {boolean} audio
- * @returns {void}
+ * @param {string} bookId @param {number} chapter @param {number} t @param {number} d @param {boolean} audio
+ * @returns {ReadingLogEntry | null}
  */
-function addReadLog(reading, bookId, chapter, t, d, audio) {
-  if (!isCountValue(t)) return;
-  /** @type {any} */
-  let log = ownValue(reading, "log");
-  if (!Array.isArray(log)) {
-    log = [];
-    Object.defineProperty(reading, "log", { value: log, writable: true, enumerable: true, configurable: true });
-  }
+function readLogEntry(bookId, chapter, t, d, audio) {
+  if (!isCountValue(t)) return null;
   const sec = Number.isFinite(d) && d > 0 ? Math.round(d) : 0;
-  log.push(audio ? [t, bookId, chapter, sec, 1] : [t, bookId, chapter, sec]);
+  return audio ? [t, bookId, chapter, sec, 1] : [t, bookId, chapter, sec];
 }
 
 /**
@@ -621,8 +614,14 @@ function countVisit(t, heardSec = null) {
   // Before addChapterRead, which drops the stopped read and its time
   const took = heardSec ?? partialSeconds(reading, t.bookId, t.chapter) + wholeSeconds(t.shown - t.added);
   addChapterRead(reading, store.getDeviceId(), t.bookId, t.chapter);
-  addReadLog(reading, t.bookId, t.chapter, Math.floor(Date.now() / 1000), took, heardSec !== null);
   store.saveReading(reading);
+  // The log entry goes to the user-data DB, not the sync store's reading.log; add() never rejects and falls back to
+  // the old field itself when the DB write fails. Not awaited: counting must not wait on the DB.
+  const entry = readLogEntry(t.bookId, t.chapter, Math.floor(Date.now() / 1000), took, heardSec !== null);
+  if (entry) {
+    if (window.readingLog) void window.readingLog.add(entry);
+    else store.appendLegacyLog(entry);
+  }
   window.driveSync?.scheduleUpload();
   // A chapter counted by screen needs no heard ranges any more (설계 §5)
   const { loadAudioHeard, saveAudioHeard } = window.appStorage;
@@ -719,14 +718,14 @@ function chapterHeard(bookId, chapter, heardSec = 0) {
 // ── Window facade ──
 window.readingProgress = {
   chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace, readingHref, addChapterRead,
-  setPartial, partialSeconds, addReadLog, placeRecord, isSeen, tickTime, wholeSeconds, addSeenTime, readPrefix, seenNeeds,
+  setPartial, partialSeconds, readLogEntry, placeRecord, isSeen, tickTime, wholeSeconds, addSeenTime, readPrefix, seenNeeds,
   visitPrefix, initialTimes, startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard,
   heardEnough, heardSeconds,
 };
 
 export {
   chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace, readingHref, bookListHref, addChapterRead,
-  setPartial, partialSeconds, addReadLog, placeRecord, isSeen, tickTime, wholeSeconds, addSeenTime, readPrefix, seenNeeds,
+  setPartial, partialSeconds, readLogEntry, placeRecord, isSeen, tickTime, wholeSeconds, addSeenTime, readPrefix, seenNeeds,
   visitPrefix, initialTimes, startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard,
   heardEnough, heardSeconds,
 };

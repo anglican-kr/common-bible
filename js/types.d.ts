@@ -1815,7 +1815,7 @@ export type ReadingProgressFacade = {
   setPartial: (reading: ReadingRecord, bookId: string, chapter: number, n: number, v: number, d?: number) => void;
   // 읽은 때와 걸린 시간(ADR-069 §2)
   partialSeconds: (reading: ReadingRecord, bookId: string, chapter: number) => number;
-  addReadLog: (reading: ReadingRecord, bookId: string, chapter: number, t: number, d: number, audio: boolean) => void;
+  readLogEntry: (bookId: string, chapter: number, t: number, d: number, audio: boolean) => ReadingLogEntry | null;
   placeRecord: (reading: ReadingRecord) => ReadingRecord;
   wholeSeconds: (ms: number) => number;
   // 장 읽기 재기(설계 reading-progress §5). 앞의 다섯은 측정값만 받는 규칙이고, 뒤의 셋이 장 화면의 추적기다.
