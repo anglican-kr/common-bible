@@ -8,7 +8,9 @@
 // read-through congratulation (bookmark-modals.js, which does not import this module back); the rest it uses is on
 // window.
 // 읽기 기록은 동기화 문서의 `reading` 칸이다. 장마다 읽은 횟수는 기기별 배열로 두고 장 화면의 합이 장의 횟수다.
-// 장을 셀 때마다 센 시각(UTC 초)과 걸린 시간(초)을 `log`에 한 건씩 남긴다(ADR-069 §2). 화면에는 아직 쓰지 않는다.
+// 장을 셀 때마다 센 시각(UTC 초)과 걸린 시간(초)을 읽은 때의 기록에 한 건씩 남긴다(ADR-069 §2). 그 기록은 동기화 저장소가
+// 아니라 사용자 자료 DB에 둔다(`window.readingLog.add`, js/sync/reading-log.js, ADR-078 §4). DB에 쓰지 못한 건만 옛 칸
+// `reading.log`에 더한다. 화면에는 아직 쓰지 않는다.
 
 import { openNoticeModal } from "./bookmark-modals.js";
 
