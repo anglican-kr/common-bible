@@ -249,9 +249,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       if (closeOnOutside && _modal) {
         // Attach next frame so the very click that opened the overlay doesn't
-        // bubble straight into this handler and close it immediately.
+        // bubble straight into this handler and close it immediately. The seq check drops the frame of an open that
+        // was closed and reopened before it: that reopen queues its own, and two would leave one listener unremovable.
+        const attachSeq = _seq;
         requestAnimationFrame(() => {
-          if (!_open) return;
+          if (!_open || attachSeq !== _seq) return;
           _outsideHandler = (e) => {
             const t = e.target;
             // The path is fixed when the event is dispatched, so a click whose handler re-rendered the panel (the
