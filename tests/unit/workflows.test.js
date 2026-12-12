@@ -732,3 +732,70 @@ test("Release 이벤트로 시작하는 워크플로가 없다", () => {
   }
   assert.deepEqual(bad, []);
 });
+
+// ── PR에서 데이터 키를 쓰는 워크플로(ADR-076 §2, §3) ──
+
+/** Whether `pull_request` starts the workflow (`pull_request_target` is not this event). */
+function startsOnPullRequest(lines) {
+  const i = lines.findIndex((l) => /^["']?on["']?:/.test(l));
+  if (i < 0) return false;
+  const on = [lines[i].replace(/^["']?on["']?:/, ""), ...lines.slice(i + 1, blockEnd(lines, i))].join("\n").replace(/#.*$/gm, "");
+  return /(^|[\s[,])pull_request(?![\w-])/m.test(on);
+}
+
+const FORK_GUARD = /github\.event\.pull_request\.head\.repo\.full_name\s*==\s*github\.repository\b/;
+
+/** Problems of a workflow started by `pull_request` that reads secrets: one line each. Only DATA_DEPLOY_KEY may be
+ * read, by jobs that skip fork PRs, in one step that removes the key file on exit before writing it. */
+function pullRequestKeyProblems(lines) {
+  if (!startsOnPullRequest(lines)) return [];
+  const bad = [];
+  lines.forEach((l, i) => {
+    for (const m of l.replace(/(^|\s)#.*$/, "").matchAll(/\bsecrets\s*(?:\.\s*([\w-]+)|\[)/g)) {
+      if (m[1] !== "DATA_DEPLOY_KEY") bad.push(`${i + 1}: DATA_DEPLOY_KEY 말고 시크릿을 읽는다`);
+    }
+  });
+  for (const job of jobs(lines)) {
+    const keySteps = steps(job.lines).filter((s) => secretRef("DATA_DEPLOY_KEY").test(s));
+    if (!keySteps.length) continue;
+    if (!FORK_GUARD.test(jobIf(job))) bad.push(`${job.name}: 포크 PR을 거르는 조건이 없다`);
+    if (keySteps.length > 1) bad.push(`${job.name}: 키를 읽는 단계가 둘 이상이다`);
+    for (const s of keySteps) {
+      const code = runs(s.split("\n")).join("\n");
+      const trap = code.search(/^\s*trap\s+['"][^'"]*\brm\s+-f\s+[^'"]*~\/\.ssh\/data_key\b[^'"]*['"]\s+EXIT\b/m);
+      const write = code.search(/>\s*~\/\.ssh\/data_key\b/);
+      if (trap < 0) bad.push(`${job.name}: 단계가 끝날 때 키 파일을 지우지 않는다(trap … EXIT)`);
+      else if (write >= 0 && write < trap) bad.push(`${job.name}: 키 파일을 지우는 trap보다 먼저 키를 쓴다`);
+    }
+  }
+  return bad;
+}
+
+test("PR에서 데이터 키를 쓰는 잡은 포크 PR을 거르고, 키를 읽은 단계에서 키 파일을 지운다", async (t) => {
+  await perFile(t, (f, lines) => assert.deepEqual(pullRequestKeyProblems(lines), []));
+});
+
+test("PR 데이터 키 규칙은 빠진 조건과 다른 시크릿을 찾는다", () => {
+  const wf = ({ guard = true, trap = true, other = false } = {}) => [
+    "on:",
+    "  pull_request:",
+    "jobs:",
+    "  e2e:",
+    ...(guard ? ["    if: github.event.pull_request.head.repo.full_name == github.repository"] : []),
+    "    steps:",
+    "      - name: 받기",
+    "        env:",
+    "          DATA_DEPLOY_KEY: ${{ secrets.DATA_DEPLOY_KEY }}",
+    ...(other ? ["          X: ${{ secrets.DEV_DEPLOY_SSH_KEY }}"] : []),
+    "        run: |",
+    ...(trap ? ["          trap 'rm -f ~/.ssh/data_key ~/.ssh/config' EXIT"] : []),
+    "          printf '%s\\n' \"$DATA_DEPLOY_KEY\" > ~/.ssh/data_key",
+    "      - run: python -m pytest",
+  ];
+  assert.deepEqual(pullRequestKeyProblems(wf()), []);
+  assert.equal(pullRequestKeyProblems(wf({ guard: false })).length, 1);
+  assert.equal(pullRequestKeyProblems(wf({ trap: false })).length, 1);
+  assert.equal(pullRequestKeyProblems(wf({ other: true })).length, 1);
+  assert.deepEqual(pullRequestKeyProblems(["on:", "  push:", "jobs:"]), []);
+  assert.ok(startsOnPullRequest(read("e2e.yml")), "e2e.yml이 pull_request로 시작하지 않는다");
+});
