@@ -1,4 +1,5 @@
 ---
+pr: 920
 date: 2026-12-12
 branch: fix-chapter-open-instant-scroll
 title: "fix: 장을 열 때 맨 위로 바로 가게"
