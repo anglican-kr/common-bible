@@ -234,6 +234,33 @@
       <button id="update-modal-update" type="button">업데이트</button>
     </div>
   </div>
+  <!-- 진단 정보 보내기 확인(ADR-077 §4): 설정 「디버깅」의 「보내기」가 연다(settings-ui.js). 받는 곳을 바꾸면 diagnostics.js,
+       settings-ui.js, privacy.html도 고친다. -->
+  <div id="diag-scrim" aria-hidden="true" hidden></div>
+  <div id="diag-modal" role="dialog" aria-modal="true" aria-labelledby="diag-modal-title" hidden>
+    <button id="diag-modal-close" type="button" aria-label="닫기">&times;</button>
+    <h2 id="diag-modal-title" tabindex="-1">진단 정보 보내기</h2>
+    <dl id="diag-modal-terms">
+      <dt>보내는 것</dt>
+      <dd>앱 버전, 기기와 브라우저의 종류, 화면 크기, 재생한 장과 시각, 동기화와 화면의 동작 기록</dd>
+      <dt>보내지 않는 것</dt>
+      <dd>계정, 북마크와 메모, 세례명, 소속교회, 위치</dd>
+      <dt>목적</dt>
+      <dd>앱의 문제를 찾아 고치는 데만 씁니다.</dd>
+      <dt>받는 곳</dt>
+      <dd>help@anglican.kr</dd>
+      <dt>보관</dt>
+      <dd>문제를 고치면 바로 지웁니다. 보내신 메일 주소는 답장에만 씁니다.</dd>
+    </dl>
+    <p id="diag-modal-note">안 보내셔도 괜찮아요. 앱은 그대로 쓰실 수 있어요.</p>
+    <button id="diag-modal-preview-btn" type="button" aria-expanded="false" aria-controls="diag-modal-preview">보낼 내용 보기</button>
+    <textarea id="diag-modal-preview" readonly aria-label="보낼 내용" hidden></textarea>
+    <p id="diag-modal-status" role="status"></p>
+    <div id="diag-modal-actions">
+      <button id="diag-modal-cancel" type="button">취소</button>
+      <button id="diag-modal-send" type="button">동의하고 보내기</button>
+    </div>
+  </div>
   <!-- ── Bookmark Drawer ── -->
   <div id="bookmark-scrim" aria-hidden="true" hidden></div>
   <div id="bookmark-drawer" role="dialog" aria-modal="true" aria-labelledby="bookmark-drawer-title" hidden>

@@ -532,7 +532,8 @@ function createSyncMachine({ onStateChange } = {}) {
     T.fetchUserInfo(token).then(({ email }) => {
       _email = email;
       localStorage.setItem(SYNC_EMAIL_KEY, email ?? "");
-      L.log({ kind: "ACTION", event: "EMAIL_FETCHED", email: L.mask("email", email) });
+      // Only that it came: the address stays out of the log (ADR-077 §5).
+      L.log({ kind: "ACTION", event: "EMAIL_FETCHED", ok: !!email });
       if (email) _refreshUI();
     }).catch((err) => {
       L.log({ kind: "ERROR", event: "EMAIL_FETCH_FAILED", reason: err instanceof Error ? err.message : String(err) });

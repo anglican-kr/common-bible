@@ -1,4 +1,4 @@
-"""E2E: 설정 팝오버 — 섹션, 시작 화면, 읽던 페이지에서 시작, 소속교회, 책 순서, 글자 크기, 테마, 색상, 캐시, 영속성, dev의 화면 진단 정보 복사."""
+"""E2E: 설정 팝오버 — 섹션, 시작 화면, 읽던 페이지에서 시작, 소속교회, 책 순서, 글자 크기, 테마, 색상, 캐시, 영속성, 디버깅과 진단 정보 보내기."""
 import datetime
 import json
 import re
@@ -6,7 +6,6 @@ import re
 from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_ANNOUNCEMENTS, close_popovers, open_settings
 
 BASE = "http://localhost:8080"
-DIAG_BUTTON = "화면 진단 정보 복사"   # dev 호스트(localhost 포함)의 설정 맨 아래 단추(known-issues §93)
 
 
 def _open(page):
@@ -406,8 +405,8 @@ def test_keyboard_opens_on_first_control_and_focus_stays_trapped(browser):
         assert page.evaluate("() => document.activeElement.textContent") == "성서"
         page.keyboard.press("Shift+Tab")   # 첫 컨트롤에서 뒤로 — 팝오버의 마지막 컨트롤로 돈다
         assert page.evaluate("() => !!document.activeElement.closest('.settings-popover')")
-        # localhost는 dev 호스트라 버전 링크 뒤에 화면 진단 단추가 있다(운영에서는 버전 링크가 마지막이다)
-        assert page.evaluate("() => document.activeElement.textContent") == DIAG_BUTTON
+        # 마지막 컨트롤은 저작권 줄 아래의 버전 링크다(전의 dev 단추는 「디버깅」으로 옮겼다, ADR-077 §2)
+        assert page.evaluate("() => document.activeElement.matches('.settings-about a[href*=\"github.com\"]')")
         page.keyboard.press("Tab")         # 마지막에서 앞으로 — 첫 단추로 돌아온다
         assert page.evaluate("() => document.activeElement.textContent") == "성서"
     finally:
@@ -614,10 +613,11 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
                         assert abs(f["width"] - info_w) < 0.2 and abs(f["height"] - info_h) < 0.2, (where, f["width"], f["height"])
                         assert f["iconOnLabelLine"], where
                         assert f["overText"] < 0.05, (where, f["overText"])
-                        # 오프라인 저장, 자동 업데이트, 해 질 때 저녁기도의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2, ADR-067 §3, ADR-074 §3).
-                        # 화면 꺼짐 방지는 라벨 줄에 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
+                        # 오프라인 저장, 자동 업데이트, 해 질 때 저녁기도, 디버깅의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2,
+                        # ADR-067 §3, ADR-074 §3, ADR-077 §1). 화면 꺼짐 방지는 라벨 줄에 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
                         on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True,
-                                         "자동 업데이트 안내": True, "해 질 때 저녁기도 안내": True, "화면 꺼짐 방지 안내": None}.get(
+                                         "자동 업데이트 안내": True, "해 질 때 저녁기도 안내": True, "디버깅 안내": True,
+                                         "화면 꺼짐 방지 안내": None}.get(
                             f["name"], select_on_label_line)
                         assert on_label_line is None or f["controlOnLabelLine"] is on_label_line, where
                     else:
@@ -1927,33 +1927,64 @@ def test_keep_awake_row_fits_at_320px(browser):
             ctx.close()
 
 
-# ── 화면 진단 정보 복사 (dev 호스트만, known-issues §93) ──────────────────────
+# ── 디버깅과 진단 정보 보내기 (ADR-077) ─────────────────────────────────────
+
+# 공유 창을 흉내 낸다: 넘긴 파일의 글과 이름을 window.__shared에 적는다. `mode`는 "share"(보냄), "abort"(공유 창을 닫음),
+# "nofiles"(파일을 공유할 수 없는 브라우저)다.
+FAKE_SHARE = """(mode) => {
+  window.__shared = [];
+  navigator.canShare = () => mode !== "nofiles";
+  navigator.share = async (data) => {
+    if (mode === "abort") throw new DOMException("Share canceled", "AbortError");
+    window.__shared.push({ name: data.files[0].name, type: data.files[0].type, body: await data.files[0].text(), text: data.text });
+  };
+}"""
+DEBUG_LOG_LINE = ("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1');"
+                  " localStorage.setItem('bible-audio-log', JSON.stringify(['00:00:00.000 앞 페이지의 줄'])); }")
 
 
-def test_dev_settings_copies_the_screen_diagnostic(browser):
-    """On a dev host (localhost is one) the bottom of the settings screen copies the numbers on screen now and the log
-    kept since the app was opened. Other hosts have no button (helpers.test.js `isDevHost`)."""
-    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA,
-                              permissions=["clipboard-read", "clipboard-write"])
+def _debug_page(browser, *, init_scripts=(), permissions=None):
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, permissions=permissions or [])
     ctx.add_init_script(CLEAR_APP_STORAGE)
+    for script in init_scripts:
+        ctx.add_init_script(script)
     page = ctx.new_page()
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view .btn-group")
+    return ctx, page
+
+
+def _debug_switch(page):
+    return page.locator(".settings-view").get_by_role("switch", name="디버깅", exact=True)
+
+
+def _debug_input(page):
+    """The switch itself, also while the dialog makes the screen behind it inert (role queries skip inert content)."""
+    return page.locator('.settings-view [data-setting="debug"]')
+
+
+def _open_send_dialog(page):
+    page.locator(".settings-view").get_by_role("button", name="진단 정보 보내기", exact=True).click()
+    page.wait_for_selector("#diag-modal:not([hidden])")
+    page.get_by_role("button", name="보낼 내용 보기", exact=True).click()
+    return page.get_by_role("textbox", name="보낼 내용").input_value()
+
+
+def test_screen_diagnostic_reads_the_screen(browser):
+    """While 「디버깅」 is on (a dev host's default, localhost is one) the screen diagnostic holds the numbers on screen now
+    and the log kept since the app was opened (known-issues §93, ADR-077 §3)."""
+    ctx, page = _debug_page(browser)
     try:
-        page.goto(f"{BASE}/settings")
-        page.wait_for_selector(".settings-view .btn-group")
-        button = page.locator(".settings-view").get_by_role("button", name=DIAG_BUTTON, exact=True)
-        button.click()
-        page.wait_for_function("() => [...document.querySelectorAll('.settings-viewport-diag-btn')].some((b) => b.textContent === '복사됨 ✓')")
-        text = page.evaluate("() => navigator.clipboard.readText()")
+        text = page.evaluate("() => window.viewportDiag.report()")
         assert text.startswith("화면 진단 공동번역성서"), text[:80]
         assert f'"inner": "{MOBILE_VIEWPORT["width"]}x{MOBILE_VIEWPORT["height"]}"' in text
         for key in ('"visualViewport"', '"units"', '"safeArea"', '"fixed"', '"tabDock"', '"vvShifted": false'):
             assert key in text, key
-        log = text.split("변화 기록(앱을 연 때부터):\n", 1)[1].splitlines()
+        log = text.split("변화 기록(앱을 연 때나 디버깅을 켠 때부터):\n", 1)[1].splitlines()
         assert re.fullmatch(rf"\d+ms start: inner {MOBILE_VIEWPORT['height']} client \d+ vv [\d.]+@0 fixed 0\+[\d.]+ shift 0 bottom 0 y 0"
                             r" safe 0 top \S+", log[0]), log[0]
         # 상태 표시줄 높이가 0이면 맨 위는 상단 바 안의 첫째 줄이다. 첫 화면용 CSS(index.html)가 그 줄도 `sticky`로 둔다
         assert log[-1].endswith(" safe 0 top header#app-header"), log[-1]
-        assert page.locator(".settings-viewport-diag-text").count() == 0
     finally:
         ctx.close()
 
@@ -1963,13 +1994,8 @@ def test_screen_diagnostic_logs_what_lies_at_the_top_of_the_screen(browser):
     under the status bar (known-issues §126). An overlay that opens there and closes again by its `hidden` attribute writes
     a line each time, with no viewport event. The report lists every fixed element over that point, those that let touches
     through too (the log's `top` passes over them, as elementFromPoint does)."""
-    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA,
-                              permissions=["clipboard-read", "clipboard-write"])
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    page = ctx.new_page()
+    ctx, page = _debug_page(browser)
     try:
-        page.goto(f"{BASE}/settings")
-        page.wait_for_selector(".settings-view .btn-group")
         frames = "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"
         page.evaluate("() => { document.getElementById('update-scrim').hidden = false; }")
         page.evaluate(frames)
@@ -1983,7 +2009,7 @@ def test_screen_diagnostic_logs_what_lies_at_the_top_of_the_screen(browser):
         }""")
         page.evaluate(frames)
         text = page.evaluate("() => window.viewportDiag.report()")
-        log = text.split("변화 기록(앱을 연 때부터):\n", 1)[1].splitlines()
+        log = text.split("변화 기록(앱을 연 때나 디버깅을 켠 때부터):\n", 1)[1].splitlines()
         tops = [line.rsplit(" top ", 1)[1] for line in log]
         opened = tops.index("div#update-scrim")
         assert tops[opened + 1] == "header#app-header", log
@@ -2001,69 +2027,178 @@ def test_screen_diagnostic_logs_what_lies_at_the_top_of_the_screen(browser):
         ctx.close()
 
 
-def test_dev_settings_copies_and_clears_the_play_log(browser):
-    """On a dev host the settings screen copies the play log (audio-engine.js, temporary, known-issues §119): the state now
-    on top, then the lines kept since earlier pages. Its other button clears the kept lines."""
-    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA,
-                              permissions=["clipboard-read", "clipboard-write"])
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    ctx.add_init_script("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1');"
-                        " localStorage.setItem('bible-audio-log', JSON.stringify(['00:00:00.000 앞 페이지의 줄'])); }")
-    page = ctx.new_page()
+def test_debug_switch_shows_its_rows_and_off_clears_the_logs(browser):
+    """「디버깅」 is the last row of 시스템. On, the hint and the rows 「진단 정보」 and 「재생 기록」 show; off hides them, keeps
+    「0」 (a dev host's default is on) and clears the play and screen logs. On again starts both logs from that moment
+    (ADR-077 §1-§3)."""
+    ctx, page = _debug_page(browser, init_scripts=[DEBUG_LOG_LINE])
     try:
-        page.goto(f"{BASE}/settings")
-        page.wait_for_selector(".settings-view .btn-group")
         view = page.locator(".settings-view")
-        view.get_by_role("button", name="재생 기록 복사", exact=True).click()
-        page.wait_for_function("() => [...document.querySelectorAll('.settings-viewport-diag-btn')].some((b) => b.textContent === '복사됨 ✓')")
-        text = page.evaluate("() => navigator.clipboard.readText()")
-        assert text.startswith("재생 기록 공동번역성서"), text[:80]
-        assert "\n재생 모듈: 장 없음," in text and "\n플레이어: 없음\n" in text, text
-        lines = text.split("기록(오래된 것부터):\n", 1)[1].splitlines()
-        assert lines[0] == "00:00:00.000 앞 페이지의 줄"
-        assert "앱 시작 navigate /settings" in lines[1], lines[1]
-        view.get_by_role("button", name="재생 기록 지우기", exact=True).click()
-        page.wait_for_function("() => localStorage.getItem('bible-audio-log') === null")
-        assert page.evaluate("() => window.audioLog.report()").endswith("기록(오래된 것부터):")
+        rows = page.evaluate("""() => [...document.querySelectorAll('.settings-view .settings-section')].at(-1)
+          .querySelectorAll(':scope > .settings-row').length""")
+        last_row = view.locator(".settings-section").last.locator(":scope > .settings-row").nth(rows - 3)
+        assert "디버깅" in last_row.text_content()
+        switch = _debug_switch(page)
+        assert switch.is_checked()
+        hint = view.get_by_text("이제부터 기록을 남겨요. 문제가 생겼을 때처럼 앱을 써 보시고, 다시 생기면 ‘보내기’를 눌러 주세요.")
+        assert hint.is_visible()
+        assert switch.get_attribute("aria-describedby") == hint.get_attribute("id")
+        assert view.get_by_role("button", name="진단 정보 보내기", exact=True).is_visible()
+        assert view.get_by_role("button", name="재생 기록 지우기", exact=True).is_visible()
+        assert "앞 페이지의 줄" in page.evaluate("() => window.audioLog.report()")
+
+        switch.click()
+        assert not switch.is_checked()
+        assert not hint.is_visible()
+        for name in ("진단 정보 보내기", "재생 기록 지우기"):
+            button = view.locator(f'button[aria-label="{name}"]')
+            assert button.count() == 1 and not button.is_visible(), name
+        assert _ls(page, "bible-debug") == "0"
+        assert _ls(page, "bible-audio-log") is None
+        assert page.evaluate("() => window.viewportDiag.report()").endswith("변화 기록(앱을 연 때나 디버깅을 켠 때부터):\n\n")
+        page.evaluate("() => window.audioLog.note('끈 동안의 줄')")
+        assert _ls(page, "bible-audio-log") is None, "끈 동안에는 적지 않는다"
+
+        switch.click()
+        assert _ls(page, "bible-debug") == "1"
+        lines = page.evaluate("() => window.audioLog.report()").split("기록(오래된 것부터):\n", 1)[1].splitlines()
+        assert len(lines) == 1 and "디버깅 켬 navigate /settings" in lines[0], lines
+        screen = page.evaluate("() => window.viewportDiag.report()").split("켠 때부터):\n", 1)[1].splitlines()
+        assert screen[0].split(": ", 1)[0].endswith(" on"), screen
     finally:
         ctx.close()
 
 
-def test_clearing_the_play_log_removes_its_box_left_by_a_refused_copy(browser):
-    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    page = ctx.new_page()
+def test_debug_off_by_choice_records_nothing_after_a_reload(browser):
+    """A device that turned 「디버깅」 off keeps no play log and measures nothing on the next visit (ADR-077 §3)."""
+    ctx, page = _debug_page(browser, init_scripts=["localStorage.setItem('bible-debug', '0')"])
     try:
-        page.goto(f"{BASE}/settings")
-        page.wait_for_selector(".settings-view .btn-group")
-        view = page.locator(".settings-view")
-        view.get_by_role("button", name="재생 기록 복사", exact=True).click()
-        box = page.get_by_role("textbox", name="재생 기록")
-        box.wait_for()
-        assert "앱 시작" in box.input_value()
-        view.get_by_role("button", name="재생 기록 지우기", exact=True).click()
-        page.wait_for_function("() => !document.querySelector(\".settings-viewport-diag-text[aria-label='재생 기록']\")")
+        assert not _debug_switch(page).is_checked()
+        assert _ls(page, "bible-audio-log") is None
+        assert page.evaluate("() => window.viewportDiag.report()").endswith("켠 때부터):\n\n")
     finally:
         ctx.close()
 
 
-def test_screen_diagnostic_is_left_to_select_when_the_clipboard_refuses(browser):
-    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    ctx.add_init_script("""Object.defineProperty(navigator.clipboard, "writeText",
-      { value: () => Promise.reject(new DOMException("refused", "NotAllowedError")) });""")
-    page = ctx.new_page()
+def test_debug_clear_button_clears_the_play_log(browser):
+    ctx, page = _debug_page(browser, init_scripts=[DEBUG_LOG_LINE])
     try:
-        page.goto(f"{BASE}/settings")
-        page.wait_for_selector(".settings-view .btn-group")
-        button = page.locator(".settings-view").get_by_role("button", name=DIAG_BUTTON, exact=True)
+        button = page.locator(".settings-view").get_by_role("button", name="재생 기록 지우기", exact=True)
         button.click()
-        box = page.get_by_role("textbox", name="화면 진단 정보")
-        box.wait_for()
-        assert box.input_value().startswith("화면 진단 공동번역성서")
+        page.wait_for_function("() => localStorage.getItem('bible-audio-log') === null")
+        assert button.text_content() == "지움 ✓"
+        assert page.evaluate("() => window.audioLog.report()").endswith("기록(오래된 것부터):")
+        assert _debug_switch(page).is_checked(), "지우기는 「디버깅」을 끄지 않는다"
+    finally:
+        ctx.close()
+
+
+def test_debug_send_asks_consent_then_shares_one_file_and_turns_debug_off(browser):
+    """「보내기」 opens the consent dialog over everything: what goes, what does not, why, where, for how long, and that not
+    sending is fine. 「보낼 내용 보기」 shows the very text. 「동의하고 보내기」 hands one file to the share sheet, then turns
+    「디버깅」 off and says so below (ADR-077 §2, §4, §5)."""
+    ctx, page = _debug_page(browser, init_scripts=[DEBUG_LOG_LINE])
+    try:
+        page.evaluate(RECORD_ANNOUNCEMENTS)
+        page.evaluate(FAKE_SHARE, "share")
+        page.locator(".settings-view").get_by_role("button", name="진단 정보 보내기", exact=True).click()
+        dialog = page.get_by_role("dialog", name="진단 정보 보내기")
+        dialog.wait_for()
+        assert page.evaluate("() => document.activeElement.id") == "diag-modal-title"
+        terms = dict(zip(dialog.locator("dt").all_text_contents(), dialog.locator("dd").all_text_contents()))
+        assert terms == {
+            "보내는 것": "앱 버전, 기기와 브라우저의 종류, 화면 크기, 재생한 장과 시각, 동기화와 화면의 동작 기록",
+            "보내지 않는 것": "계정, 북마크와 메모, 세례명, 소속교회, 위치",
+            "목적": "앱의 문제를 찾아 고치는 데만 씁니다.",
+            "받는 곳": "help@anglican.kr",
+            "보관": "문제를 고치면 바로 지웁니다. 보내신 메일 주소는 답장에만 씁니다.",
+        }
+        assert dialog.get_by_text("안 보내셔도 괜찮아요. 앱은 그대로 쓰실 수 있어요.").is_visible()
+        box = page.get_by_role("textbox", name="보낼 내용")
+        assert not box.is_visible()
+        preview = dialog.locator("#diag-modal-preview-btn")
+        assert preview.text_content() == "보낼 내용 보기" and preview.get_attribute("aria-expanded") == "false"
+        preview.click()
+        assert preview.get_attribute("aria-expanded") == "true" and preview.text_content() == "보낼 내용 접기"
+        text = box.input_value()
         assert box.get_attribute("readonly") is not None
-        button.click()   # a second press replaces the box instead of adding one
-        assert page.locator(".settings-viewport-diag-text").count() == 1
-        assert button.text_content() == DIAG_BUTTON
+        lines = text.splitlines()
+        assert lines[0] == "공동번역성서 진단 정보"
+        assert lines[1].startswith("빌드 공동번역성서 ") and lines[2].startswith("만든 때 ") and lines[3].startswith("기기 Mozilla/5.0 (iPhone")
+        assert lines.index("== 재생 기록 ==") < lines.index("== 동기화 기록 ==") < lines.index("== 화면 진단 정보 ==")
+        assert "00:00:00.000 앞 페이지의 줄" in lines and "=== Sync Debug Log ===" in lines
+        assert any(line.startswith("화면 진단 공동번역성서") for line in lines)
+
+        dialog.get_by_role("button", name="동의하고 보내기", exact=True).click()
+        page.wait_for_selector("#diag-modal", state="hidden")
+        shared = page.evaluate("() => window.__shared")
+        assert len(shared) == 1
+        assert re.fullmatch(r"공동번역성서-진단-\d{8}-\d{4}\.txt", shared[0]["name"]), shared[0]["name"]
+        assert shared[0]["type"] == "text/plain"
+        assert shared[0]["body"] == text
+        assert shared[0]["text"] == "공동번역성서 진단 정보입니다. help@anglican.kr로 보내 주세요."
+        assert not _debug_switch(page).is_checked()
+        assert page.evaluate("() => document.activeElement.dataset.setting") == "debug", "숨은 「보내기」 대신 꺼진 스위치에 포커스"
+        assert _ls(page, "bible-debug") == "0"
+        assert _ls(page, "bible-audio-log") is None
+        page.wait_for_selector("#notice-stack .snackbar:text-is('보내 주셔서 고마워요. 디버깅을 껐어요.')")
+        assert "보내 주셔서 고마워요. 디버깅을 껐어요." in page.evaluate("() => window.__said")
+    finally:
+        ctx.close()
+
+
+def test_debug_send_closed_share_sheet_keeps_the_dialog_and_debug_on(browser):
+    """Closing the share sheet sends nothing: the dialog stays for another try, and 「취소」 and Escape close it with
+    「디버깅」 still on (ADR-077 §2, §4)."""
+    ctx, page = _debug_page(browser)
+    try:
+        page.evaluate(FAKE_SHARE, "abort")
+        _open_send_dialog(page)
+        page.get_by_role("button", name="동의하고 보내기", exact=True).click()
+        page.wait_for_timeout(200)
+        assert page.locator("#diag-modal").is_visible()
+        assert _debug_input(page).is_checked()
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#diag-modal", state="hidden")
+        assert _debug_switch(page).is_checked()
+        page.locator(".settings-view").get_by_role("button", name="진단 정보 보내기", exact=True).click()
+        page.wait_for_selector("#diag-modal:not([hidden])")
+        assert page.get_by_role("button", name="보낼 내용 보기", exact=True).get_attribute("aria-expanded") == "false"
+        page.get_by_role("button", name="취소", exact=True).click()
+        page.wait_for_selector("#diag-modal", state="hidden")
+        assert _ls(page, "bible-debug") is None, "건드리지 않았으므로 기본값 그대로다"
+    finally:
+        ctx.close()
+
+
+def test_debug_send_copies_where_files_cannot_be_shared(browser):
+    ctx, page = _debug_page(browser, permissions=["clipboard-read", "clipboard-write"])
+    try:
+        page.evaluate(FAKE_SHARE, "nofiles")
+        text = _open_send_dialog(page)
+        page.get_by_role("button", name="동의하고 보내기", exact=True).click()
+        page.wait_for_selector("#diag-modal", state="hidden")
+        assert page.evaluate("() => navigator.clipboard.readText()") == text
+        assert page.evaluate("() => window.__shared") == []
+        page.wait_for_selector("#notice-stack .snackbar:text-is('복사했어요. help@anglican.kr로 보내 주세요. 디버깅을 껐어요.')")
+        assert not _debug_switch(page).is_checked()
+    finally:
+        ctx.close()
+
+
+def test_debug_send_leaves_the_text_to_select_when_copying_is_refused(browser):
+    ctx, page = _debug_page(browser, init_scripts=["""Object.defineProperty(navigator.clipboard, "writeText",
+      { value: () => Promise.reject(new DOMException("refused", "NotAllowedError")) });"""])
+    try:
+        page.evaluate(FAKE_SHARE, "nofiles")
+        page.locator(".settings-view").get_by_role("button", name="진단 정보 보내기", exact=True).click()
+        page.wait_for_selector("#diag-modal:not([hidden])")
+        page.get_by_role("button", name="동의하고 보내기", exact=True).click()
+        page.get_by_role("status").filter(has_text="복사하지 못했어요. 글을 길게 눌러 복사해 주세요.").wait_for()
+        box = page.get_by_role("textbox", name="보낼 내용")
+        assert box.is_visible()
+        assert box.input_value().startswith("공동번역성서 진단 정보\n")
+        assert page.evaluate("() => { const b = document.getElementById('diag-modal-preview'); return b.selectionStart === 0 && b.selectionEnd === b.value.length; }")
+        assert _debug_input(page).is_checked(), "보내지 못했으므로 끄지 않는다"
     finally:
         ctx.close()

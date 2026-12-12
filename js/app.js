@@ -62,6 +62,8 @@ document.addEventListener("keydown", (e) => {
     if (isOpenSelect(e.target)) return;
     // The update dialog opens over everything else (ADR-075 §2), so it closes first.
     if (closeUpdateDialog()) return;
+    // The 「진단 정보 보내기」 consent dialog (ADR-077 §4) opens after the settings popover closed, so nothing else is above it.
+    if (window.closeDiagnosticsDialog?.()) return;
     // Escape closes the topmost layer first, and each layer returns so a single
     // Escape never collapses two layers at once. The mobile search input takes
     // its own Escape before this runs (search.js, ADR-048 §5).
@@ -89,7 +91,7 @@ document.addEventListener("keydown", (e) => {
   const audio = window.getCurrentAudio?.();
   const target = e.target;
   if (e.key === " " && audio && target instanceof Element && !["INPUT", "BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName)
-    && !target.closest("#update-modal")) {
+    && !target.closest("#update-modal, #diag-modal")) {
     e.preventDefault();
     // The bar's play button: the press is announced and stops an advance still waiting (audio-engine.js `toggle`).
     window.toggleAudio?.();
@@ -473,7 +475,7 @@ function reloadOnControllerChange() {
     // page counts that screen as already sent (`saveForUpdate`). When nothing could be written (storage blocked or
     // full), the reloaded page sends that visit itself, so it is not sent here too.
     if (saved) window.flushPageViews?.();
-    // dev 호스트의 재생 기록(audio-engine.js, 임시): 업데이트로 다시 불러온 때를 적는다
+    // 재생 기록(audio-engine.js, 설정 「디버깅」을 켠 동안. ADR-077 §3): 업데이트로 다시 불러온 때를 적는다
     window.audioLog?.note("업데이트로 다시 불러옴", document.visibilityState);
     window.location.reload();
   };

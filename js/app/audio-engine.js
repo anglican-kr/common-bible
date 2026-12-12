@@ -181,16 +181,16 @@ let _stalled = false;
 let _stopToSay = false;
 
 // ── BEGIN PLAY_LOG ──
-// 재생 기록(dev 호스트만, 임시). 실제 아이폰의 홈 화면 앱에서 잠긴 채 다음 장으로 넘어간 뒤 소리가 나지 않은 일, 장 화면을 떠나도
-// 바 없이 소리가 남은 일, 잠금 화면의 앞뒤 장 단추가 10초 건너뛰기 단추로 바뀐 일의 원인을 찾으려고, 재생 모듈이 한 일과 플레이어와
-// 페이지의 사건을 시각과 함께 적는다(known-issues §119, 2026-12-09). 앱을 다시 불러와도 남도록 기기 저장소에 적고, 설정 맨 아래의
-// 단추로 복사한다. 원인을 찾으면 이 블록, 그 단추, 기록을 부르는 줄을 함께 지운다.
+// 재생 기록. 재생 모듈이 한 일과 플레이어와 페이지의 사건을 시각과 함께 적는다. 실제 아이폰의 홈 화면 앱에서 잠긴 채 다음 장의
+// 소리가 나지 않은 일(known-issues §119)의 원인을 찾으려고 dev에만 넣었고, 운영에서도 쓰도록 설정 「디버깅」을 켠 동안에만 적게
+// 했다(ADR-077 §3). 앱을 다시 불러와도 남도록 기기 저장소에 적고, 「디버깅」을 끄면 지운다. 설정의 「보내기」가 이 기록을 진단
+// 정보에 담고(ADR-077 §4), 「지우기」가 지운다.
 const LOG_KEY = "bible-audio-log";
 // About 300 KB of text. A chapter change writes about 15 lines and a beat comes every 30 s, about 210 lines an hour: a
 // night of listening fits.
 const LOG_MAX = 3000;
 const LOG_BEAT_MS = 30000;
-const _logOn = window.appHelpers?.isDevHost?.(location.hostname) ?? false;
+let _logOn = window.appStorage?.loadDebug?.() ?? false;
 /** @type {string[] | null} The lines kept so far: this page's copy, used only when storage cannot be read or written. */
 let _logCache = null;
 // Marks this page's lines: an old page still alive (bfcache, or a page left playing) writes to the same key.
@@ -257,31 +257,55 @@ function _logReport() {
   return head.concat(_logLines()).join("\n");
 }
 
-if (_logOn) {
+/** The first line of a page's log, or of the log from the moment 「디버깅」 was turned on. @param {string} what */
+function _logStart(what) {
   const nav = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType("navigation")[0]);
   const ios = navigator.userAgent.match(/OS (\d+)_(\d+)/);
-  _log("앱 시작", `${nav?.type ?? "?"} ${location.pathname} iOS ${ios ? `${ios[1]}.${ios[2]}` : "아님"} 소리 세션 ${_audioSessionState()}`);
-  document.addEventListener("visibilitychange", () => _log(document.visibilityState === "visible" ? "화면 보임" : "화면 가려짐"));
-  window.addEventListener("pagehide", (e) => _log("페이지 떠남", e.persisted ? "보관" : ""));
-  window.addEventListener("pageshow", (e) => { if (e.persisted) _log("페이지 되살아남"); });
-  document.addEventListener("freeze", () => _log("페이지 얼림"));
-  document.addEventListener("resume", () => _log("페이지 풀림"));
-  /** @type {any} */ (navigator).audioSession?.addEventListener?.("statechange", () => _log("소리 세션 바뀜", _audioSessionState()));
-  // A line every 30 s while the player runs: a gap between them is a time the page's script did not run.
-  setInterval(() => { if (_audio && !_audio.paused) _log("재생 중"); }, LOG_BEAT_MS);
-  window.audioLog = {
-    note: _log,
-    report: _logReport,
-    clear() {
-      _logCache = [];
-      try { localStorage.removeItem(LOG_KEY); } catch { /* blocked: nothing kept */ }
-    },
-  };
+  _log(what, `${nav?.type ?? "?"} ${location.pathname} iOS ${ios ? `${ios[1]}.${ios[2]}` : "아님"} 소리 세션 ${_audioSessionState()}`);
 }
+
+function _logClear() {
+  _logCache = [];
+  try { localStorage.removeItem(LOG_KEY); } catch { /* blocked: nothing kept */ }
+}
+
+// The listeners stay on whatever the setting: each line checks it (`_log`), so turning 「디버깅」 on starts the log at
+// once without a reload. Off stops it and clears what was kept (ADR-077 §3).
+if (_logOn) _logStart("앱 시작");
+document.addEventListener("visibilitychange", () => _log(document.visibilityState === "visible" ? "화면 보임" : "화면 가려짐"));
+window.addEventListener("pagehide", (e) => _log("페이지 떠남", e.persisted ? "보관" : ""));
+// A page kept in the back-forward cache heard no storage event while it was there: it reads the setting again first, so
+// a page restored after 「디버깅」 was turned off elsewhere writes nothing (ADR-077 §3).
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted) return;
+  _logFollow(window.appStorage?.loadDebug?.() ?? false);
+  _log("페이지 되살아남");
+});
+document.addEventListener("freeze", () => _log("페이지 얼림"));
+document.addEventListener("resume", () => _log("페이지 풀림"));
+/** @type {any} */ (navigator).audioSession?.addEventListener?.("statechange", () => _log("소리 세션 바뀜", _audioSessionState()));
+// A line every 30 s while the player runs: a gap between them is a time the page's script did not run. Only while the
+// log is on.
+/** @type {ReturnType<typeof setInterval> | undefined} */
+let _logBeat;
+function _logBeatFollow() {
+  clearInterval(_logBeat);
+  _logBeat = _logOn ? setInterval(() => { if (_audio && !_audio.paused) _log("재생 중"); }, LOG_BEAT_MS) : undefined;
+}
+_logBeatFollow();
+/** Follow 「디버깅」: on starts the log with a line, off stops it and clears what was kept. @param {boolean} on */
+function _logFollow(on) {
+  if (on === _logOn) return;
+  _logOn = on;
+  _logBeatFollow();
+  if (on) _logStart("디버깅 켬");
+  else _logClear();
+}
+window.appStorage?.watchDebug?.(_logFollow);
+window.audioLog = { note: _log, report: _logReport, clear: _logClear };
 
 /** Log the player's events, before the engine's own listeners act on them. @param {HTMLAudioElement} audio */
 function _logPlayer(audio) {
-  if (!_logOn) return;
   const types = ["loadstart", "loadedmetadata", "canplay", "play", "playing", "waiting", "stalled", "pause", "ended",
     "seeking", "seeked", "ratechange", "emptied", "abort", "error"];
   for (const type of types) {
@@ -1042,7 +1066,8 @@ function toggle() {
     // play() on an ended player seeks back to the start by itself: that seek is the app's, not the lock screen's.
     if (audio.ended) _appSeekAt = Date.now();
     const playing = audio.play();
-    if (_logOn) playing.catch((e) => _log("사용자 재생 play() 거절", e?.name ?? String(e)));
+    // Always caught: `_log` writes only while 「디버깅」 is on, and a refusal left uncaught is an unhandled rejection.
+    playing.catch((e) => _log("사용자 재생 play() 거절", e?.name ?? String(e)));
   } else {
     _log("사용자 일시정지");
     audio.pause();

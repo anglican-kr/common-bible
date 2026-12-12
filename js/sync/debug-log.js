@@ -47,10 +47,9 @@ function mask(field, value) {
   switch (field) {
     case "token":
       return `[token:${_fingerprint(s)}]`;
-    case "email": {
-      const at = s.indexOf("@");
-      return at < 1 ? "[email:MASKED]" : s[0] + "***" + s.slice(at);
-    }
+    case "email":
+      // Not even the first letter and the domain: a small domain names the person (ADR-077 §5).
+      return "[email]";
     case "fileId":
       return ".." + s.slice(-8);
     case "etag":
@@ -150,16 +149,7 @@ function dump() {
   return lines.join("\n");
 }
 
-// ── Public: copyToClipboard() ─────────────────────────────────────────────────
-/** @returns {Promise<boolean>} */
-async function copyToClipboard() {
-  try {
-    await navigator.clipboard.writeText(dump());
-    return true;
-  } catch { return false; }
-}
-
-window.syncDebugLog = { log, mask, dump, copyToClipboard };
+window.syncDebugLog = { log, mask, dump };
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that
 // this file is module-scoped, isolating function/typedef names.

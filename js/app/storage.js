@@ -70,6 +70,9 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const KEEP_AWAKE_KEY = "bible-keep-awake-minutes";
   // 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이라 키가 없고, 끄면 "0"을 둔다. 기기마다 따로라 동기화하지 않는다.
   const AUTO_UPDATE_KEY = "bible-auto-update";
+  // 설정 「디버깅」(ADR-077 §1). "1"은 켬, "0"은 끔이다. 키가 없으면 dev 호스트는 켬, 운영은 끔이다. 기기마다 따로라
+  // 동기화하지 않는다. 바뀌면 같은 탭에는 `debug-setting` 이벤트로, 다른 탭에는 storage 이벤트로 알린다(`watchDebug`).
+  const DEBUG_KEY = "bible-debug";
   // 소속교회(ADR-041 §6, §8). 값은 데이터 본당 표의 교회 식별자(`church_id`, 무작위 6자)이고 빈 문자열은 선택 안 함이다.
   // 해제도 빈 문자열로 저장한다. 동기화가 기기에 쓸 때 `null`은 건너뛰어(`applyToLegacyKeys`) 해제가 다른 기기로 가지 않는다.
   const PARISH_KEY = "bible-parish";
@@ -715,6 +718,52 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
+   * 설정 「디버깅」(ADR-077 §1). 저장값이 없으면 dev 호스트는 켬, 운영은 끔이다. 읽기에 실패하면 끔으로 본다.
+   * @returns {boolean}
+   */
+  function loadDebug() {
+    try {
+      const v = localStorage.getItem(DEBUG_KEY);
+      if (v === "1") return true;
+      if (v === "0") return false;
+    } catch {
+      return false;
+    }
+    return window.appHelpers?.isDevHost?.(location.hostname) ?? false;
+  }
+
+  /**
+   * Store the choice explicitly (a dev host's default is on, so off must be kept) and tell this tab's listeners; other
+   * tabs hear the storage event.
+   * @param {boolean} on
+   */
+  function saveDebug(on) {
+    const write = () => {
+      try {
+        localStorage.setItem(DEBUG_KEY, on ? "1" : "0");
+        return true;
+      } catch { return false; /* quota / private mode: the listeners below still follow this tab's choice */ }
+    };
+    const saved = write();
+    window.dispatchEvent(new CustomEvent("debug-setting", { detail: { on } }));
+    // A full storage is most likely full of the play log, which turning off has just cleared (audio-engine.js): write
+    // once more, or the next load would read the old "1" and start recording again.
+    if (!saved && !on) write();
+  }
+
+  /**
+   * Call `fn` with the setting whenever it changes: in this tab (`saveDebug`) or in another (storage event, `null` key
+   * when storage was cleared).
+   * @param {(on: boolean) => void} fn
+   */
+  function watchDebug(fn) {
+    window.addEventListener("debug-setting", (e) => fn(!!(/** @type {CustomEvent<{ on: boolean }>} */ (e).detail?.on)));
+    window.addEventListener("storage", (e) => {
+      if (e.key === null || e.key === DEBUG_KEY) fn(loadDebug());
+    });
+  }
+
+  /**
    * 마지막으로 본 캘린더 보기의 주소. 없거나 캘린더 주소가 아니면 null이고, 그때 탭은 이번 달로 간다. 좁은 화면은 오늘 줄의 목록이다(ADR-038 §1).
    * @returns {string | null}
    */
@@ -899,6 +948,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadLectionaryCardsFolded, saveLectionaryCardsFolded,
     loadKeepAwakeMinutes, saveKeepAwakeMinutes,
     loadAutoUpdate, saveAutoUpdate,
+    loadDebug, saveDebug, watchDebug,
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody,
     loadOfficeCanticles, saveOfficeCanticles,
