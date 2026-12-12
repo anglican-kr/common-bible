@@ -1,4 +1,5 @@
 ---
+pr: 923
 date: 2026-12-13
 branch: fix-search-first-scroll
 title: "fix: 첫 검색의 전체 결과가 중간 결과에서 내린 자리를 지키게"
