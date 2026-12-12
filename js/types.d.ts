@@ -538,6 +538,21 @@ export interface SyncDebugLog {
   dump: () => string;
 }
 
+// ── Read log in the user-data DB (js/sync/reading-log.js, ADR-078 §4) ────────
+
+export interface ReadingLogApi {
+  /** The user-data DB ("bible-user-data" v1) with its "reading-log" store. */
+  USER_DATA_DB: IdbSpec;
+  /** true when the DB has the entry; false for a malformed entry, and when the DB failed (the entry then goes into the old `reading.log` slot). Never rejects. */
+  add: (entry: ReadingLogEntry) => Promise<boolean>;
+  /** Puts the well-formed entries in one transaction; rejects when that fails. */
+  putMany: (entries: unknown[]) => Promise<void>;
+  /** Every entry, in the merge's order (time, then JSON text). Rejects when the DB cannot be read. */
+  all: () => Promise<ReadingLogEntry[]>;
+  /** Copies the old `reading.log` slot into the DB, leaving the slot as it is. Logs a failure, never rejects. */
+  importLegacy: () => Promise<void>;
+}
+
 // ── Drive sync facade (drive-sync.js) ────────────────────────────────────────
 
 export interface DriveSyncFacade {
@@ -1824,6 +1839,7 @@ declare global {
     syncTransport: SyncTransport;
     syncStoreV2: SyncStoreV2;
     syncDebugLog: SyncDebugLog;
+    readingLog: ReadingLogApi;
     refreshStore: RefreshTokenStore;
     bibleAudioCache: BibleAudioCache;
     manifestSync: ManifestSync;

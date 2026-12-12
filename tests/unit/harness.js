@@ -192,11 +192,12 @@ function fireAllPending(pending) {
 }
 
 // ── Minimal in-memory IndexedDB ──────────────────────────────────────────────
-// Just enough surface for refresh-store.js: open() + transaction(name).objectStore(name)
-// + get/put/delete returning IDBRequest-shaped objects. CryptoKey values are
+// Just enough surface for refresh-store.js and reading-log.js: open() + transaction(name).objectStore(name)
+// + get/put/delete/getAll returning IDBRequest-shaped objects. CryptoKey values are
 // stored by reference (no structured-clone) which is fine for unit tests.
 
-function makeFakeIndexedDB() {
+/** @param {{ failAll?: boolean }} [opts] failAll: every transaction aborts with QuotaExceededError (a full disk) */
+function makeFakeIndexedDB({ failAll = false } = {}) {
   /** Map<dbName, { version, stores: Map<storeName, Map<key, value>> }> */
   const databases = new Map();
   // Read-write transactions left to fail while committing (QuotaExceededError, changes rolled back).
@@ -241,6 +242,12 @@ function makeFakeIndexedDB() {
         fire(req, () => { map.delete(key); return undefined; });
         return req;
       },
+      // Every value, in the order the keys were first put (the real one sorts by key; no test relies on either).
+      getAll() {
+        const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+        fire(req, () => [...map.values()]);
+        return req;
+      },
     };
   }
 
@@ -278,8 +285,8 @@ function makeFakeIndexedDB() {
       if (finished || pending > 0) return;
       finished = true;
       markFinished();
-      if (mode === "readwrite" && failCommits > 0) {
-        failCommits--;
+      if (failAll || (mode === "readwrite" && failCommits > 0)) {
+        if (!failAll) failCommits--;
         for (const [n, copy] of before) {
           const map = record.stores.get(n);
           map.clear();
@@ -416,6 +423,58 @@ export function loadStoreV2({ initialStorage = {}, clock } = {}) {
   ctx.window = ctx;
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   return { store: ctx.syncStoreV2, localStorage };
+}
+
+// ── reading-log loader ───────────────────────────────────────────────────────
+// js/idb.js, the real store-v2.js and reading-log.js in one vm context, as the page loads them. The module imports the
+// old slot when it loads, so seed it through initialStorage. idb: "fake" a working fake IndexedDB, "missing" no
+// indexedDB at all, "failing" one whose every transaction aborts with QuotaExceededError. transport stands in for
+// window.syncTransport (Drive); the default throws when called, so a test that reaches Drive by mistake fails.
+
+const READING_LOG_PATH = path.resolve(__dirname, "../../js/sync/reading-log.js");
+const READING_LOG_SOURCE = stripEsmMarker(fs.readFileSync(READING_LOG_PATH, "utf8"));
+
+function makeThrowingTransport() {
+  /** @param {string} name */
+  const no = (name) => () => { throw new Error(`syncTransport.${name} called in a test that gave no transport`); };
+  return {
+    findSyncFileId: no("findSyncFileId"),
+    downloadSyncFile: no("downloadSyncFile"),
+    uploadSyncFile: no("uploadSyncFile"),
+    deleteSyncFile: no("deleteSyncFile"),
+  };
+}
+
+/**
+ * @param {{ initialStorage?: Record<string, string>, idb?: "fake" | "missing" | "failing", transport?: object }} [opts]
+ */
+export function loadReadingLog({ initialStorage = {}, idb = "fake", transport = makeThrowingTransport() } = {}) {
+  const localStorage = makeLocalStorage(initialStorage);
+  const fakeDb = idb === "missing" ? null : makeFakeIndexedDB({ failAll: idb === "failing" });
+  const debugLog = makeDebugLogStub();
+  /** @type {Record<string, unknown>} */
+  const ctx = {
+    localStorage,
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, Promise,
+    console, Error, DOMException, isNaN, parseInt,
+    setTimeout, clearTimeout,
+    syncTransport: transport,
+    syncDebugLog: debugLog,
+  };
+  if (fakeDb) ctx.indexedDB = fakeDb.indexedDB;
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
+  vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
+  vm.runInContext(READING_LOG_SOURCE, ctx, { filename: "reading-log.js" });
+  return {
+    readingLog: ctx.readingLog,
+    store: ctx.syncStoreV2,
+    fakeDb,
+    localStorage,
+    transport,
+    logEntries: debugLog.entries,
+  };
 }
 
 // ── transport loader (for PKCE function tests) ───────────────────────────────
