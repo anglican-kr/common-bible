@@ -2350,6 +2350,26 @@ def test_lectionary_days_wait_while_bible_chunks_load_with_nothing_found(browser
     ctx.close()
 
 
+def test_whole_result_keeps_the_scroll_of_the_partial_result(mobile_context):
+    """앱을 연 뒤 첫 검색은 신약 묶음으로 찾은 중간 결과를 먼저 그리고, 나머지 묶음이 오면 전체 결과를 다시 그린다. 화면은 첫 그림에서만 맨 위로
+    올리고, 전체 결과로 바뀔 때는 사용자가 내린 자리를 그대로 둔다(known-issues §130, 사용자 결정 2026-12-13). 그전에는 전체 결과를 그린 뒤 맨
+    위로 올려, 중간 결과를 내려 보던 화면이 튀어 올라갔다. 구약 묶음을 붙잡아 중간 결과를 보는 동안 내린다."""
+    held = []
+    mobile_context.route("**/data/search-ot.json", lambda route: held.append(route))
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
+    page.wait_for_selector(".search-result-item", timeout=20_000)
+    assert held, "구약 묶음을 받는 중이다"
+    assert page.locator(".search-pagination").count() == 0, "중간 결과다(쪽 번호는 전체 결과에만 있다)"
+    page.evaluate("() => window.scrollTo({ top: 400, behavior: 'instant' })")
+    page.wait_for_function("() => window.scrollY > 100", timeout=3_000)
+    for route in held:
+        route.continue_()
+    page.wait_for_selector(".search-pagination", timeout=20_000)
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.scrollY") > 100, "전체 결과로 바뀌어도 내린 자리에 있다"
+
+
 # ── 성시 검색(ADR-046) ───────────────────────────────────────────────────────
 
 def test_psalter_results_are_a_pill_apart_from_the_bible(page):
