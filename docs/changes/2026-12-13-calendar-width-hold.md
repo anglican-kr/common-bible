@@ -1,4 +1,5 @@
 ---
+pr: 924
 date: 2026-12-13
 branch: fix-calendar-width-hold
 title: "fix: 캘린더 목록을 연 채 창의 폭이 바뀌어도 맨 위 줄을 지키게"
