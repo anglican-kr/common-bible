@@ -339,6 +339,8 @@ export interface SyncTransport {
   revokeToken: (token: string | null) => void;
   fetchUserInfo: (token: string) => Promise<{ email: string | null }>;
   driveFetch: (path: string, opts: DriveFetchOptions) => Promise<DriveFetchResult>;
+  /** The appDataFolder sync file name this page uses: `window._syncFileName`, or "sync.json" when unset. */
+  driveFileName: () => string;
   findSyncFileId: (token: string) => Promise<DriveFindResult>;
   downloadSyncFile: (
     token: string,
@@ -1871,6 +1873,8 @@ declare global {
 
     // Cross-module globals set by drive-sync.js / state-machine.js.
     _syncClientId?: string;
+    /** The appDataFolder sync file name: "sync.json" on the production host, "dev-sync.json" elsewhere (drive-sync.js). */
+    _syncFileName?: string;
     _syncScope?: string;
     _syncRedirectAttemptsKey?: string;
     // PKCE callback stash — populated by the IIFE in drive-sync.js, consumed
