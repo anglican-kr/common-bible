@@ -1669,8 +1669,8 @@ test("66. 「파일도 삭제」 — 401이면 넘겨받은 refresh token으로 
           refreshes.push(rt);
           return { ok: true, access_token: deleting ? "fresh" : "boot", refresh_token: null, expires_in: 3600 };
         },
-        findSyncFileId: async (token) => {
-          if (deleting) findTokens.push(token);
+        findSyncFileId: async (token, name = "sync.json") => {
+          if (deleting && name === "sync.json") findTokens.push(token);
           if (deleting && token !== "fresh") return { fileId: null, fileIds: [], status: 401 };   // 만료된 토큰
           return { fileId: "fid-1", fileIds: ["fid-1"], status: 200 };
         },
@@ -2795,4 +2795,300 @@ test("89. 병합 결과를 저장하면 readingProgress.cheerIfDue를 한 번 �
     await h.drain(8);
     assert.equal(called, calls, outcome);
   }
+});
+
+// ── Group 22: 읽은 때의 기록 파일(reading-log-<기기>.json) 맞추기 (ADR-078 §4, 설계 §7) ─────────────────────
+// 북마크 동기화가 성공으로 끝나는 회차마다 `readingLog.syncFile`을 한 번 기다린 뒤 SYNC_DONE을 보낸다. 그 실패는 북마크
+// 동기화의 결과와 상태에 넣지 않고 기록에만 남긴다. 「파일도 삭제」는 기록 파일도 지운다.
+
+/** The LOG_SYNC entries of a machine's debug log. */
+function logSyncEntries(logEntries) {
+  return logEntries.filter((e) => e.kind === "NETWORK" && e.event === "LOG_SYNC");
+}
+
+test("a finished cycle syncs the reading log once, then settles", async () => {
+  const h = baseMachine();
+  const order = [];
+  h.stubs.readingLog.syncFile = async (token) => {
+    order.push(["syncFile", token, h.machine.getState()]);
+    return { status: 200, uploaded: true };
+  };
+  h.machine.enable();
+  await h.drain(8);
+  assert.equal(order.length, 1, "한 번");
+  assert.equal(order[0][1], h.machine.getToken(), "북마크 동기화의 토큰으로");
+  assert.equal(order[0][2], "SYNCING", "SYNC_DONE 전에");
+  assert.deepEqual(h.order.slice(-2), ["upload", "cache"], "북마크를 올리고 캐시를 쓴 뒤");
+  assert.equal(h.machine.getState(), "IDLE");
+  const entries = logSyncEntries(h.logEntries);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].status, 200);
+  assert.equal(entries[0].uploaded, true);
+  assert.equal(entries[0].at, "merged");
+  const logAt = h.logEntries.indexOf(entries[0]);
+  const doneAt = h.logEntries.findIndex((e) => e.kind === "ACTION" && e.event === "SYNC_DONE");
+  assert.ok(logAt < doneAt, "기록 파일을 맞춘 뒤 SYNC_DONE");
+});
+
+test("the reading log follows every way a cycle can finish", async () => {
+  const cached = {
+    [CACHE_FILE_ID_KEY]: "fid-cached",
+    [CACHE_ETAG_KEY]: '"e-cached"',
+    [CACHE_SYNCED_HASH_KEY]: "0",
+  };
+  const cases = {
+    "새 파일 만들기": { at: "upload_new", findFileId: null, uploadResult: { ok: true, status: 200, etag: null, fileId: "fid-new" } },
+    "304, 바뀐 것 없음": { at: "not_modified", initialStorage: cached, downloadResult: { doc: null, etag: null, status: 304 } },
+    "304, 올리기만": {
+      at: "upload_update",
+      initialStorage: cached,
+      downloadResult: { doc: null, etag: null, status: 304 },
+      overrideStubs: { V2: { maxU: () => 9 } },
+    },
+    "드라이브 문서 없음": { at: "no_remote", initialStorage: cached, downloadResult: { doc: null, etag: null, status: 200 } },
+    "v1 파일 올리기": {
+      at: "upload_upgrade",
+      initialStorage: cached,
+      downloadResult: { doc: { schemaVersion: 1 }, etag: '"e1"', status: 200 },
+      overrideStubs: { V2: { validateRemote: () => false } },
+    },
+    "병합 결과 저장 거절": {
+      at: "merge_unsaved",
+      initialStorage: cached,
+      downloadResult: { doc: { ...localDoc("remote"), schemaVersion: 2 }, etag: '"e1"', status: 200 },
+      overrideStubs: { V2: { saveLocal: () => "full" } },
+    },
+    "병합, 올릴 것 없음": {
+      at: "merged",
+      initialStorage: cached,
+      downloadResult: { doc: { ...localDoc("remote"), schemaVersion: 2 }, etag: '"e1"', status: 200 },
+    },
+  };
+  for (const [name, { at, ...opts }] of Object.entries(cases)) {
+    let calls = 0;
+    const h = loadMachine({
+      initialRefreshToken: "rt-x",
+      ...opts,
+      overrideStubs: {
+        ...opts.overrideStubs,
+        readingLog: { syncFile: async () => { calls++; return { status: 200, uploaded: false }; } },
+      },
+    });
+    h.ctx._showSyncSnackbar = () => {};
+    h.machine.enable();
+    await h.drain(8);
+    assert.equal(calls, 1, name);
+    assert.equal(h.machine.getState(), "IDLE", name);
+    assert.deepEqual(logSyncEntries(h.logEntries).map((e) => e.at), [at], `${name}: LOG_SYNC at`);
+  }
+});
+
+test("a SYNC_REQUEST right after SYNC_DONE starts a new cycle — the machine is never left SYNCING with no cycle", async () => {
+  let downloads = 0;
+  let requested = false;
+  /** @type {any} */
+  let machine;
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    findFileId: "fid-1",
+    overrideStubs: { T: { downloadSyncFile: async () => { downloads++; return { doc: null, etag: null, status: 200 }; } } },
+    // In the same tick as SYNC_DONE: a microtask queued while the machine enters IDLE.
+    onStateChange: (state) => {
+      if (state === "IDLE" && downloads === 1 && !requested) {
+        requested = true;
+        queueMicrotask(() => machine.requestSync());
+      }
+    },
+  });
+  machine = h.machine;
+  machine.enable();
+  await h.drain(10);
+  assert.equal(requested, true);
+  assert.equal(downloads, 2, "the request ran a second cycle");
+  assert.equal(machine.getState(), "IDLE");
+  assert.equal(h.stubs.readingLog._calls.syncFile.length, 2);
+});
+
+test("a reading log round held back is logged as skipped", async () => {
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    findFileId: "fid-1",
+    overrideStubs: { readingLog: { syncFile: async () => ({ status: 200, uploaded: false, skipped: true }) } },
+  });
+  h.machine.enable();
+  await h.drain(8);
+  const entries = logSyncEntries(h.logEntries);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].skipped, true);
+  assert.equal(h.machine.getState(), "IDLE");
+});
+
+test("a failed cycle does not sync the reading log", async () => {
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    findFileId: "fid-1",
+    downloadResult: { doc: null, etag: null, status: 500 },
+    useRealTimers: false,
+  });
+  h.machine.enable();
+  await h.drain(8);
+  assert.ok(h.logEntries.some((e) => e.kind === "ACTION" && e.event === "SYNC_FAIL"), "북마크 동기화가 실패했다");
+  assert.deepEqual(h.stubs.readingLog._calls.syncFile, []);
+  assert.deepEqual(logSyncEntries(h.logEntries), []);
+});
+
+test("a reading log failure leaves the cycle as it was", async () => {
+  const failures = {
+    "HTTP 500": { syncFile: async () => ({ status: 500, uploaded: false }) },
+    "예외": { syncFile: async () => { throw new Error("boom"); } },
+  };
+  for (const [name, readingLog] of Object.entries(failures)) {
+    const h = loadMachine({ initialRefreshToken: "rt-x", findFileId: "fid-1", overrideStubs: { readingLog } });
+    h.machine.enable();
+    await h.drain(8);
+    assert.equal(h.machine.getState(), "IDLE", name);
+    assert.ok(h.logEntries.some((e) => e.kind === "ACTION" && e.event === "SYNC_DONE"), `${name}: SYNC_DONE`);
+    assert.ok(!h.logEntries.some((e) => e.kind === "ACTION" && e.event === "SYNC_FAIL"), `${name}: SYNC_FAIL 없음`);
+    if (name === "예외") {
+      assert.ok(h.logEntries.some((e) => e.kind === "ERROR" && e.event === "LOG_SYNC_EXCEPTION" && e.reason === "boom"),
+        "예외는 LOG_SYNC_EXCEPTION으로");
+    } else {
+      const entries = logSyncEntries(h.logEntries);
+      assert.equal(entries.length, 1, name);
+      assert.equal(entries[0].status, 500);
+      assert.equal(entries[0].uploaded, false);
+    }
+  }
+});
+
+test("leaving SYNCING during the log sync dispatches nothing", async () => {
+  let resolveLog;
+  const logPromise = new Promise((r) => { resolveLog = r; });
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    findFileId: "fid-1",
+    overrideStubs: { readingLog: { syncFile: () => logPromise } },
+  });
+  h.machine.enable();
+  await h.drain(6);
+  assert.equal(h.machine.getState(), "SYNCING", "기록 파일 맞추기 hold");
+  h.machine.disable();
+  const mark = h.logEntries.length;
+  const clears = h.stubs.readingLog._calls.clearFileCache;
+  // The round that was cut off may have remembered the files it read after disable() had cleared that memory.
+  resolveLog({ status: 200, uploaded: false });
+  await h.drain(5);
+  const after = h.logEntries.slice(mark);
+  assert.ok(after.some((e) => e.event === "SYNC_ABORTED" && e.at === "log_sync"), "SYNC_ABORTED(log_sync)");
+  assert.ok(!after.some((e) => e.kind === "ACTION" && e.event === "SYNC_DONE"), "로그아웃 뒤 SYNC_DONE 없음");
+  assert.equal(h.machine.getState(), "DISABLED");
+  assert.equal(h.stubs.readingLog._calls.clearFileCache, clears + 1, "끈 뒤에 끝난 회차가 기억한 것도 잊는다");
+});
+
+test("clearing the sync file cache makes the reading log forget its files too", async () => {
+  // 동기화를 끌 때
+  const off = loadMachine({ initialRefreshToken: "rt-x" });
+  off.machine.disable();
+  assert.equal(off.stubs.readingLog._calls.clearFileCache, 1);
+
+  // sync.json 받기가 404일 때
+  const gone = loadMachine({
+    initialRefreshToken: "rt-x",
+    initialStorage: {
+      [CACHE_FILE_ID_KEY]: "fid-stale",
+      [CACHE_ETAG_KEY]: '"e-stale"',
+    },
+    downloadResult: { doc: null, etag: null, status: 404 },
+    useRealTimers: false,
+  });
+  gone.machine.enable();
+  await gone.drain(8);
+  assert.equal(gone.localStorage.getItem(CACHE_FILE_ID_KEY), null);
+  assert.equal(gone.stubs.readingLog._calls.clearFileCache, 1, "sync.json 캐시와 함께");
+});
+
+test("delete removes every reading-log-*.json, listed or just created", async () => {
+  const deletes = [];
+  const lists = [];
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    overrideStubs: {
+      T: {
+        findSyncFileId: async () => ({ fileId: "fid-1", fileIds: ["fid-1"], status: 200 }),
+        listFiles: async (_t, prefix) => {
+          lists.push(prefix);
+          return {
+            files: [
+              { id: "log-a", name: "reading-log-dev-a.json", version: "3", createdTime: null },
+              { id: "log-b", name: "reading-log-dev-b.json", version: "9", createdTime: null },
+              { id: "not-a-log", name: "reading-log-dev-c.json.bak", version: "1", createdTime: null },
+            ],
+            status: 200,
+          };
+        },
+        downloadSyncFile: async () => ({ doc: null, etag: null, status: 304 }),
+        deleteSyncFile: async (_t, fileId) => { deletes.push(fileId); return { ok: true, status: 204 }; },
+      },
+      readingLog: { syncFile: async () => ({ status: 200, createdId: "log-created", uploaded: true }) },
+    },
+  });
+  h.machine.enable();
+  await h.drain(8);
+  assert.equal(h.machine.getState(), "IDLE");
+  const clearsBefore = h.stubs.readingLog._calls.clearFileCache;
+  assert.equal(await h.machine.deleteRemoteFile(), true);
+  assert.deepEqual(lists, ["reading-log-"], "기록 파일을 이름의 앞부분으로 찾는다");
+  assert.deepEqual([...deletes].sort(), ["fid-1", "log-a", "log-b", "log-created"],
+    "sync.json, 모든 기기의 기록 파일, 이 회차가 만든 기록 파일(.json이 아닌 이름은 두고)");
+  assert.ok(h.stubs.readingLog._calls.clearFileCache > clearsBefore, "지운 뒤 기록 파일의 기억을 지운다");
+});
+
+test("without window.readingLog a cycle still settles and delete still removes the reading-log files", async () => {
+  const deletes = [];
+  const lists = [];
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    overrideStubs: {
+      readingLog: null,
+      T: {
+        findSyncFileId: async () => ({ fileId: "fid-1", fileIds: ["fid-1"], status: 200 }),
+        listFiles: async (_t, prefix) => {
+          lists.push(prefix);
+          return { files: [{ id: "log-a", name: "reading-log-dev-a.json", version: "1", createdTime: null }], status: 200 };
+        },
+        downloadSyncFile: async () => ({ doc: null, etag: null, status: 304 }),
+        deleteSyncFile: async (_t, fileId) => { deletes.push(fileId); return { ok: true, status: 204 }; },
+      },
+    },
+  });
+  assert.equal(h.ctx.readingLog, undefined);
+  h.machine.enable();
+  await h.drain(8);
+  assert.equal(h.machine.getState(), "IDLE");
+  assert.deepEqual(logSyncEntries(h.logEntries), []);
+  assert.equal(await h.machine.deleteRemoteFile(), true);
+  assert.deepEqual(lists, ["reading-log-"], "모듈이 없어도 이름으로 찾는다");
+  assert.deepEqual([...deletes].sort(), ["fid-1", "log-a"]);
+});
+
+test("a failed listing of the reading-log files leaves the delete unconfirmed", async () => {
+  const deletes = [];
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    overrideStubs: {
+      T: {
+        findSyncFileId: async () => ({ fileId: "fid-1", fileIds: ["fid-1"], status: 200 }),
+        listFiles: async () => ({ files: [], status: 503 }),
+        downloadSyncFile: async () => ({ doc: null, etag: null, status: 304 }),
+        deleteSyncFile: async (_t, fileId) => { deletes.push(fileId); return { ok: true, status: 204 }; },
+      },
+    },
+  });
+  h.machine.enable();
+  await h.drain(8);
+  assert.equal(h.machine.getState(), "IDLE");
+  assert.equal(await h.machine.deleteRemoteFile(), false);
+  assert.deepEqual(deletes, [], "기록 파일을 찾지 못하면 아무것도 지우지 않는다");
+  assert.ok(h.stubs.L.entries.some((e) => e.kind === "ERROR" && e.event === "DELETE_UNCONFIRMED"
+    && e.reason === "log_lookup_http_503"));
 });

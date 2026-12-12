@@ -106,6 +106,8 @@ function makeTransportStub({
       const fileId = findFileId !== undefined ? findFileId : null;
       return { fileId, fileIds: fileId ? [fileId] : [], status: 200 };
     },
+    // The reading-log files (「파일도 삭제」 lists them by name): none.
+    listFiles: async () => ({ files: [], status: 200 }),
     downloadSyncFile: async () => (downloadResult ?? { doc: null, etag: null, status: 200 }),
     uploadSyncFile: async () => (uploadResult ?? { ok: true, status: 200, etag: '"etag-1"' }),
     deleteSyncFile: async () => ({ ok: true, status: 204 }),
@@ -177,6 +179,19 @@ function makeDebugLogStub() {
   };
 }
 
+// window.readingLog for state-machine tests: a round of the reading-log files that finds nothing to do. Calls are
+// counted in `_calls` (a test that overrides `syncFile` counts its own).
+function makeReadingLogStub() {
+  /** @type {{ syncFile: string[], clearFileCache: number }} */
+  const calls = { syncFile: [], clearFileCache: 0 };
+  return {
+    LOG_FILE_PREFIX: "reading-log-",
+    syncFile: async (token) => { calls.syncFile.push(token); return { status: 200, uploaded: false }; },
+    clearFileCache: () => { calls.clearFileCache++; },
+    _calls: calls,
+  };
+}
+
 // ── Fake timers ──────────────────────────────────────────────────────────────
 // Stored as { id, fn, delay } so tests can fire all pending timers and observe
 // resulting transitions. Used when useRealTimers: false. The map is created
@@ -192,11 +207,12 @@ function fireAllPending(pending) {
 }
 
 // ── Minimal in-memory IndexedDB ──────────────────────────────────────────────
-// Just enough surface for refresh-store.js: open() + transaction(name).objectStore(name)
-// + get/put/delete returning IDBRequest-shaped objects. CryptoKey values are
+// Just enough surface for refresh-store.js and reading-log.js: open() + transaction(name).objectStore(name)
+// + get/put/delete/getAll returning IDBRequest-shaped objects. CryptoKey values are
 // stored by reference (no structured-clone) which is fine for unit tests.
 
-function makeFakeIndexedDB() {
+/** @param {{ failAll?: boolean }} [opts] failAll: every transaction aborts with QuotaExceededError (a full disk) */
+function makeFakeIndexedDB({ failAll = false } = {}) {
   /** Map<dbName, { version, stores: Map<storeName, Map<key, value>> }> */
   const databases = new Map();
   // Read-write transactions left to fail while committing (QuotaExceededError, changes rolled back).
@@ -241,6 +257,12 @@ function makeFakeIndexedDB() {
         fire(req, () => { map.delete(key); return undefined; });
         return req;
       },
+      // Every value, in the order the keys were first put (the real one sorts by key; no test relies on either).
+      getAll() {
+        const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+        fire(req, () => [...map.values()]);
+        return req;
+      },
     };
   }
 
@@ -278,8 +300,8 @@ function makeFakeIndexedDB() {
       if (finished || pending > 0) return;
       finished = true;
       markFinished();
-      if (mode === "readwrite" && failCommits > 0) {
-        failCommits--;
+      if (failAll || (mode === "readwrite" && failCommits > 0)) {
+        if (!failAll) failCommits--;
         for (const [n, copy] of before) {
           const map = record.stores.get(n);
           map.clear();
@@ -404,18 +426,78 @@ const STORE_V2_PATH = path.resolve(__dirname, "../../js/sync/store-v2.js");
 const STORE_V2_SOURCE = stripEsmMarker(fs.readFileSync(STORE_V2_PATH, "utf8"));
 
 /** @param {{ initialStorage?: Record<string, string>, clock?: { now: number } }} [opts] */
-export function loadStoreV2({ initialStorage = {}, clock } = {}) {
+export function loadStoreV2({ initialStorage = {}, clock, crypto } = {}) {
   const localStorage = makeLocalStorage(initialStorage);
   const ClockDate = clock ? class extends Date { static now() { return clock.now; } } : Date;
   const ctx = {
     localStorage,
     JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date: ClockDate,
     console, Error, isNaN, parseInt,
+    ...(crypto ? { crypto } : {}),
   };
   vm.createContext(ctx);
   ctx.window = ctx;
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   return { store: ctx.syncStoreV2, localStorage };
+}
+
+// ── reading-log loader ───────────────────────────────────────────────────────
+// js/idb.js, the real store-v2.js and reading-log.js in one vm context, as the page loads them. The module imports the
+// old slot when it loads, so seed it through initialStorage. idb: "fake" a working fake IndexedDB, "missing" no
+// indexedDB at all, "failing" one whose every transaction aborts with QuotaExceededError. transport stands in for
+// window.syncTransport (Drive); the default throws when called, so a test that reaches Drive by mistake fails.
+
+const READING_LOG_PATH = path.resolve(__dirname, "../../js/sync/reading-log.js");
+const READING_LOG_SOURCE = stripEsmMarker(fs.readFileSync(READING_LOG_PATH, "utf8"));
+
+function makeThrowingTransport() {
+  /** @param {string} name */
+  const no = (name) => () => { throw new Error(`syncTransport.${name} called in a test that gave no transport`); };
+  return {
+    listFiles: no("listFiles"),
+    downloadSyncFile: no("downloadSyncFile"),
+    uploadSyncFile: no("uploadSyncFile"),
+    deleteSyncFile: no("deleteSyncFile"),
+  };
+}
+
+/**
+ * `clock.now`, when given, is the context's Date.now, read at every call so a test can move it forward.
+ * @param {{ initialStorage?: Record<string, string>, idb?: "fake" | "missing" | "failing", transport?: object,
+ *   clock?: { now: number }, driveSync?: object, fakeDb?: object }} [opts] `driveSync` is window.driveSync (absent when
+ *   not given). `fakeDb` is the fake IndexedDB of an earlier load (a reload of the page keeps its DB).
+ */
+export function loadReadingLog({ initialStorage = {}, idb = "fake", transport = makeThrowingTransport(), clock, driveSync,
+  fakeDb: reusedDb } = {}) {
+  const localStorage = makeLocalStorage(initialStorage);
+  const ClockDate = clock ? class extends Date { static now() { return clock.now; } } : Date;
+  const fakeDb = idb === "missing" ? null : reusedDb ?? makeFakeIndexedDB({ failAll: idb === "failing" });
+  const debugLog = makeDebugLogStub();
+  /** @type {Record<string, unknown>} */
+  const ctx = {
+    localStorage,
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date: ClockDate, Promise,
+    console, Error, DOMException, isNaN, parseInt,
+    setTimeout, clearTimeout,
+    syncTransport: transport,
+    syncDebugLog: debugLog,
+  };
+  if (driveSync) ctx.driveSync = driveSync;
+  if (fakeDb) ctx.indexedDB = fakeDb.indexedDB;
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
+  vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
+  vm.runInContext(READING_LOG_SOURCE, ctx, { filename: "reading-log.js" });
+  return {
+    readingLog: ctx.readingLog,
+    store: ctx.syncStoreV2,
+    idb: ctx.bibleIdb,
+    fakeDb,
+    localStorage,
+    transport,
+    logEntries: debugLog.entries,
+  };
 }
 
 // ── transport loader (for PKCE function tests) ───────────────────────────────
@@ -534,6 +616,7 @@ export function loadMachine(opts = {}) {
     overrideStubs = {},
     useRealTimers = true,
     onlineFlag = true,
+    onStateChange = () => {},
   } = opts;
 
   const localStorage = makeLocalStorage(initialStorage);
@@ -546,6 +629,10 @@ export function loadMachine(opts = {}) {
   };
   const V2 = { ...makeStoreV2Stub(), ...overrideStubs.V2 };
   const L = makeDebugLogStub();
+  // `overrideStubs.readingLog: null` loads the machine without window.readingLog (a page where the module failed).
+  const readingLog = overrideStubs.readingLog === null
+    ? undefined
+    : { ...makeReadingLogStub(), ...overrideStubs.readingLog };
   const refreshStore = overrideStubs.refreshStore ?? makeRefreshStoreStub({ initialToken: initialRefreshToken });
 
   const fakePending = new Map();
@@ -586,6 +673,7 @@ export function loadMachine(opts = {}) {
     syncTransport: T,
     syncStoreV2: V2,
     syncDebugLog: L,
+    ...(readingLog ? { readingLog } : {}),
     refreshStore,
     _syncClientId: "test-client-id",
   };
@@ -597,7 +685,6 @@ export function loadMachine(opts = {}) {
 
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
 
-  const onStateChange = () => {};
   const machine = ctx.createSyncMachine({ onStateChange });
 
   // Helper: find ctx snapshot at a specific event in the log.
@@ -614,7 +701,7 @@ export function loadMachine(opts = {}) {
   return {
     machine,
     ctx,
-    stubs: { T, V2, L, refreshStore },
+    stubs: { T, V2, L, refreshStore, readingLog },
     logEntries: L.entries,
     localStorage,
     refreshStore,

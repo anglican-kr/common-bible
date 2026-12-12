@@ -63,8 +63,15 @@ function _legacySettingValue(raw) {
 
 // ── Device ID ─────────────────────────────────────────────────────────────────
 
+// A new device id comes from crypto.randomUUID() (secure contexts; every supported browser). The Math.random fallback
+// is for a context without it (an old WebView, the unit tests' vm). An id already saved is never replaced: chapter
+// counts and the per-device reading-log file are keyed by it.
 /** @returns {string} */
 function _uuid() {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === "function") {
+    try { return c.randomUUID(); } catch { /* fall through */ }
+  }
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = Math.random() * 16 | 0;
     return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
@@ -875,6 +882,17 @@ function saveReading(reading) {
   return saveLocal(doc);
 }
 
+// A read counted while the read-log database is out of reach goes into the old slot, `reading.log`, which the merge
+// still carries to Drive. Appends one entry the way saveReading saves; an entry already there is not added twice.
+/** @param {ReadingLogEntry} entry @returns {SaveOutcome} */
+function appendLegacyLog(entry) {
+  const doc = _load(false);
+  const reading = _isRecord(doc.reading) ? doc.reading : {};
+  doc.reading = reading;
+  reading.log = _mergeLog(reading.log, [entry]);
+  return saveLocal(doc);
+}
+
 // ── Migration v0/v1 → v2 ─────────────────────────────────────────────────────
 
 // Items read from the legacy key take time 0, as the moved settings do: an edit or a deletion made on another device
@@ -1177,6 +1195,7 @@ window.syncStoreV2 = {
   loadBookmarks, saveBookmarks, projectedBookmarksEntry,
   saveSetting, saveLastRead,
   mergeReading, sameReading, loadReading, saveReading,
+  isLogEntry: _isLogEntry, mergeLog: _mergeLog, appendLegacyLog,
   migrateLegacyIfNeeded,
   mergeDocs, maxU, fingerprint,
   buildSyncPayload, validateRemote,

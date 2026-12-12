@@ -52,6 +52,16 @@ test("3. 병합 기록의 baseWouldDrop(기준 목록 2단계 규칙이 지웠�
   assert.match(lines[1], /MERGE baseWouldDrop:3/);
 });
 
+test("3a. 읽은 때의 기록 파일 맞추기(LOG_SYNC)는 올렸는지(uploaded)와 건너뛰었는지(skipped)를 찍는다", () => {
+  const L = loadDebugLog();
+  L.log({ kind: "NETWORK", event: "LOG_SYNC", at: "merged", status: 200, uploaded: true, skipped: false });
+  L.log({ kind: "NETWORK", event: "LOG_SYNC", at: "not_modified", status: 200, uploaded: false, skipped: true });
+  const lines = L.dump().split("\n").filter((l) => l.includes("LOG_SYNC"));
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /LOG_SYNC at:merged http:200 uploaded:true$/);
+  assert.match(lines[1], /LOG_SYNC at:not_modified http:200 uploaded:false skipped$/);
+});
+
 test("4. 진단 정보에 담는 dump에는 계정 이메일, 토큰, Drive 파일 식별자가 나오지 않는다(ADR-077 §5)", () => {
   const L = loadDebugLog();
   L.log({ kind: "ACTION", event: "TOKEN_STORED", token: L.mask("token", "ya29.secret-access-token") });

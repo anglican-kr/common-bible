@@ -27,12 +27,12 @@ vm.createContext(ctx);
 vm.runInContext(
   `${extractBlock("READING_CALC", SOURCE)}
    this.fns = { chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace, readingHref, bookListHref,
-     addChapterRead, setPartial, partialSeconds, addReadLog, placeRecord };`,
+     addChapterRead, setPartial, partialSeconds, readLogEntry, placeRecord };`,
   ctx,
   { filename: "reading-progress.js" },
 );
 const { chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead,
-  setPartial, partialSeconds, addReadLog, placeRecord } = ctx.fns;
+  setPartial, partialSeconds, readLogEntry, placeRecord } = ctx.fns;
 
 // The tracker's pure timing rules (설계 reading-progress §5) run in their own sandbox: the block takes measurements
 // only, no DOM.
@@ -205,22 +205,17 @@ test("멈춘 기록의 걸린 시간은 이번 회차의 기록에서만 읽고,
   assert.equal(partialSeconds({}, "gen", 2), 0);
 });
 
-test("장을 셀 때 센 시각과 걸린 시간을 한 건 남기고, 오디오로 센 건은 끝에 1을 단다", () => {
-  const r = {};
-  addReadLog(r, "gen", 3, 1796461200, 312, false);
-  addReadLog(r, "gen", 4, 1796461500, 95, true);
-  assert.deepEqual(plain(r.log), [[1796461200, "gen", 3, 312], [1796461500, "gen", 4, 95, 1]]);
-  assert.equal(Object.hasOwn(r, "log"), true);
+test("readLogEntry builds the entry the log keeps", () => {
+  assert.deepEqual(plain(readLogEntry("gen", 3, 1796461200, 312.4, false)), [1796461200, "gen", 3, 312]);
+  assert.deepEqual(plain(readLogEntry("gen", 3, 1796461200, 312.4, true)), [1796461200, "gen", 3, 312, 1]);
+  assert.equal(readLogEntry("gen", 3, -1, 312, false), null);
+  assert.deepEqual(plain(readLogEntry("gen", 3, 1796461200, NaN, false)), [1796461200, "gen", 3, 0]);
 });
 
-test("읽은 때의 기록: 어긋난 걸린 시간은 0으로 적고, 어긋난 시각이면 건을 남기지 않으며, 배열이 아닌 log는 새로 만든다", () => {
-  const r = { log: "x" };
-  addReadLog(r, "gen", 1, 100, NaN, false);
-  addReadLog(r, "gen", 1, 101, -5, false);
-  addReadLog(r, "gen", 1, 102, 7.6, false);
-  assert.deepEqual(plain(r.log), [[100, "gen", 1, 0], [101, "gen", 1, 0], [102, "gen", 1, 8]]);
-  for (const bad of [NaN, -1, 1.5, "100", undefined]) addReadLog(r, "gen", 1, bad, 10, false);
-  assert.equal(r.log.length, 3);
+test("읽은 때의 건: 어긋난 걸린 시간은 0으로 적고, 어긋난 시각이면 건을 만들지 않는다", () => {
+  assert.deepEqual(plain(readLogEntry("gen", 1, 101, -5, false)), [101, "gen", 1, 0]);
+  assert.deepEqual(plain(readLogEntry("gen", 1, 102, 7.6, false)), [102, "gen", 1, 8]);
+  for (const bad of [NaN, -1, 1.5, "100", undefined]) assert.equal(readLogEntry("gen", 1, bad, 10, false), null);
 });
 
 test("읽던 위치를 정하는 기록만 남긴 사본은 시각과 걸린 시간이 바뀌어도 같다", () => {

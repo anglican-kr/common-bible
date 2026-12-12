@@ -410,6 +410,39 @@ async function findSyncFileId(token) {
   } catch { return { fileId: null, fileIds: [], status: 0 }; }
 }
 
+// Lists the appDataFolder files whose name starts with `prefix` (the reading-log files, reading-log.js), with each
+// file's version (Drive raises it at every change to the file) and createdTime (Drive's clock). The query asks for
+// names that *contain* the prefix, so the names are checked here. Never throws: a failure is its status with no files,
+// 0 for a network error or an unreadable body.
+/**
+ * @param {string} token
+ * @param {string} prefix
+ * @returns {Promise<import("../types.js").DriveListResult>}
+ */
+async function listFiles(token, prefix) {
+  try {
+    const q = encodeURIComponent(`name contains '${prefix}'`);
+    const { res, ok, status } = await driveFetch(
+      `/files?spaces=appDataFolder&pageSize=1000&fields=${encodeURIComponent("files(id,name,version,createdTime)")}&q=${q}`,
+      { token }
+    );
+    if (!ok) return { files: [], status };
+    let data;
+    try { data = await res.json(); } catch { return { files: [], status: 0 }; }
+    /** @type {import("../types.js").DriveListedFile[]} */
+    const files = [];
+    for (const f of data.files ?? []) {
+      if (typeof f?.id !== "string" || typeof f.name !== "string" || !f.name.startsWith(prefix)) continue;
+      files.push({
+        id: f.id, name: f.name,
+        version: typeof f.version === "string" ? f.version : null,
+        createdTime: typeof f.createdTime === "string" ? f.createdTime : null,
+      });
+    }
+    return { files, status };
+  } catch { return { files: [], status: 0 }; }
+}
+
 // Returns { doc, etag, status } or { doc: null, etag: null, status } on any
 // failure. When `ifNoneMatch` is supplied, sends an `If-None-Match` header so
 // Drive returns 304 with no body if the resource is unchanged — the steady-
@@ -442,11 +475,11 @@ async function downloadSyncFile(token, fileId, { ifNoneMatch } = {}) {
 // Pass ifMatch to send If-Match header; Drive returns 412 if ETag mismatches.
 /**
  * @param {string} token
- * @param {SyncPayload} body
- * @param {{ fileId?: string; ifMatch?: string | null }} [opts]
+ * @param {unknown} body any JSON-serialisable value (a SyncPayload for sync.json, a reading-log file)
+ * @param {{ fileId?: string; ifMatch?: string | null; name?: string }} [opts] `name` is the file created when there is no fileId
  * @returns {Promise<DriveUploadResult>}
  */
-async function uploadSyncFile(token, body, { fileId, ifMatch } = {}) {
+async function uploadSyncFile(token, body, { fileId, ifMatch, name = "sync.json" } = {}) {
   const bodyStr = JSON.stringify(body);
   try {
     /** @type {Response} */
@@ -467,7 +500,7 @@ async function uploadSyncFile(token, body, { fileId, ifMatch } = {}) {
       });
       etag = res.headers.get("ETag");
     } else {
-      const meta = JSON.stringify({ name: "sync.json", parents: ["appDataFolder"] });
+      const meta = JSON.stringify({ name, parents: ["appDataFolder"] });
       const form = new FormData();
       form.append("metadata", new Blob([meta], { type: "application/json" }));
       form.append("file", new Blob([bodyStr], { type: "application/json" }));
@@ -515,6 +548,7 @@ window.syncTransport = {
   fetchUserInfo,
   driveFetch,
   findSyncFileId,
+  listFiles,
   downloadSyncFile,
   uploadSyncFile,
   deleteSyncFile,

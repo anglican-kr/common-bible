@@ -278,6 +278,22 @@ export interface DriveFindResult {
   status: number;
 }
 
+// listFiles — one appDataFolder file whose name starts with the prefix asked for.
+export interface DriveListedFile {
+  id: string;
+  name: string;
+  // Drive's version of the file (it goes up at every change); null when the listing left it out.
+  version: string | null;
+  // Drive's creation time (RFC 3339, the server's clock); null when the listing left it out.
+  createdTime: string | null;
+}
+
+// listFiles — `status` 2xx with the files; any other status (0 = network error or an unreadable body) has none.
+export interface DriveListResult {
+  files: DriveListedFile[];
+  status: number;
+}
+
 export interface DriveUploadResult {
   ok: boolean;
   status: number;
@@ -340,6 +356,7 @@ export interface SyncTransport {
   fetchUserInfo: (token: string) => Promise<{ email: string | null }>;
   driveFetch: (path: string, opts: DriveFetchOptions) => Promise<DriveFetchResult>;
   findSyncFileId: (token: string) => Promise<DriveFindResult>;
+  listFiles: (token: string, prefix: string) => Promise<DriveListResult>;
   downloadSyncFile: (
     token: string,
     fileId: string,
@@ -347,8 +364,8 @@ export interface SyncTransport {
   ) => Promise<DriveDownloadResult>;
   uploadSyncFile: (
     token: string,
-    body: SyncPayload,
-    opts?: { fileId?: string; ifMatch?: string | null },
+    body: unknown,
+    opts?: { fileId?: string; ifMatch?: string | null; name?: string },
   ) => Promise<DriveUploadResult>;
   deleteSyncFile: (token: string, fileId: string) => Promise<{ ok: boolean; status: number }>;
 }
@@ -498,6 +515,12 @@ export interface SyncStoreV2 {
   sameReading: (a: { reading?: unknown }, b: { reading?: unknown }) => boolean;
   loadReading: () => ReadingRecord;
   saveReading: (reading: ReadingRecord) => SaveOutcome;
+  /** The merge's own test for one read-log entry. */
+  isLogEntry: (x: unknown) => x is ReadingLogEntry;
+  /** The merge's own rule for the read log: every entry of both, one of an identical pair, in a fixed order. */
+  mergeLog: (a: unknown, b: unknown) => ReadingLogEntry[];
+  /** Adds one entry to the old `reading.log` slot (not twice); the fallback when the read-log database cannot be written. */
+  appendLegacyLog: (entry: ReadingLogEntry) => SaveOutcome;
   migrateLegacyIfNeeded: () => void;
   mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId: string) => SyncDoc;
   maxU: (doc: SyncDoc) => number;
@@ -530,6 +553,35 @@ export interface SyncDebugLog {
   log: (entry: SyncLogEntry) => void;
   mask: (field: SyncLogMaskField, value: unknown) => string | null | undefined;
   dump: () => string;
+}
+
+// ── Read log in the user-data DB (js/sync/reading-log.js, ADR-078 §4) ────────
+
+export interface ReadingLogApi {
+  /** The user-data DB ("bible-user-data" v1) with its "reading-log" store. */
+  USER_DATA_DB: IdbSpec;
+  /** true when the DB has the entry; false for a malformed entry, and when the DB failed (the entry then goes into the old `reading.log` slot). Never rejects. */
+  add: (entry: ReadingLogEntry) => Promise<boolean>;
+  /** Puts the well-formed entries in one transaction; rejects when that fails. */
+  putMany: (entries: unknown[]) => Promise<void>;
+  /** Every entry, in the merge's order (time, then JSON text). Rejects when the DB cannot be read. */
+  all: () => Promise<ReadingLogEntry[]>;
+  /** Copies the old `reading.log` slot into the DB, leaving the slot as it is; skipped when the slot is unchanged since the last import that committed on this page. Logs a failure, never rejects. */
+  importLegacy: () => Promise<void>;
+  /** The start of every device's Drive file of the log: appDataFolder `reading-log-<deviceId>.json`, `{"schemaVersion": 1, "deviceId": …, "entries": [...]}`. */
+  LOG_FILE_PREFIX: "reading-log-";
+  /** localStorage key of the other devices' file versions the DB took, and the DB's entry count when all were in some file. */
+  LOG_VERSIONS_KEY: "bible-drive-log-versions";
+  /**
+   * One round of matching the DB with the Drive files (design §7): every other device's file is read into the DB, and
+   * only this device's own file is written. Never rejects. `status` is the first failed request's HTTP status, else 200
+   * (0 for a network failure or a failure on this device); `createdId` is the id of the own file this round made.
+   * `skipped` is true when the round sent nothing: nothing to add to the own file, and the last round that went through
+   * was less than 10 minutes ago.
+   */
+  syncFile: (token: string) => Promise<{ status: number; createdId?: string; uploaded: boolean; skipped?: boolean }>;
+  /** Forgets every Drive file and version this page knows of (sign-out, another account, the files deleted). */
+  clearFileCache: () => void;
 }
 
 // ── Drive sync facade (drive-sync.js) ────────────────────────────────────────
@@ -1781,7 +1833,7 @@ export type ReadingProgressFacade = {
   setPartial: (reading: ReadingRecord, bookId: string, chapter: number, n: number, v: number, d?: number) => void;
   // 읽은 때와 걸린 시간(ADR-069 §2)
   partialSeconds: (reading: ReadingRecord, bookId: string, chapter: number) => number;
-  addReadLog: (reading: ReadingRecord, bookId: string, chapter: number, t: number, d: number, audio: boolean) => void;
+  readLogEntry: (bookId: string, chapter: number, t: number, d: number, audio: boolean) => ReadingLogEntry | null;
   placeRecord: (reading: ReadingRecord) => ReadingRecord;
   wholeSeconds: (ms: number) => number;
   // 장 읽기 재기(설계 reading-progress §5). 앞의 다섯은 측정값만 받는 규칙이고, 뒤의 셋이 장 화면의 추적기다.
@@ -1818,6 +1870,7 @@ declare global {
     syncTransport: SyncTransport;
     syncStoreV2: SyncStoreV2;
     syncDebugLog: SyncDebugLog;
+    readingLog: ReadingLogApi;
     refreshStore: RefreshTokenStore;
     bibleAudioCache: BibleAudioCache;
     manifestSync: ManifestSync;

@@ -454,3 +454,52 @@ test("26. uploadSyncFile: 새 파일 만들기는 응답의 id를 돌려준다 �
   assert.equal(r2.ok, true, "본문을 못 읽어도 만들기는 됐다 — 다음 찾기가 그 파일을 본다");
   assert.equal(r2.fileId, undefined);
 });
+
+test("listFiles asks appDataFolder for the names that contain the prefix, with id, name, version and createdTime", async () => {
+  const { transport, fetchCalls } = loadTransport({ fetch: driveResponse(200, async () => ({ files: [] })) });
+  assert.deepEqual(norm(await transport.listFiles("t", "reading-log-")), { files: [], status: 200 });
+  const url = new URL(String(fetchCalls[0].url));
+  assert.equal(url.searchParams.get("spaces"), "appDataFolder");
+  assert.equal(url.searchParams.get("q"), "name contains 'reading-log-'");
+  assert.equal(url.searchParams.get("fields"), "files(id,name,version,createdTime)");
+  assert.equal(url.searchParams.get("pageSize"), "1000");
+});
+
+test("listFiles keeps only the names that start with the prefix", async () => {
+  const listed = {
+    files: [
+      { id: "1", name: "reading-log-a.json", version: "7", createdTime: "2026-12-12T00:00:01.000Z" },
+      { id: "2", name: "old-reading-log-b.json", version: "1" },
+      { id: "3", name: "reading-log-c.json" },
+      { name: "reading-log-d.json" },
+      { id: "5" },
+    ],
+  };
+  const { transport } = loadTransport({ fetch: driveResponse(200, async () => listed) });
+  assert.deepEqual(norm(await transport.listFiles("t", "reading-log-")), {
+    files: [
+      { id: "1", name: "reading-log-a.json", version: "7", createdTime: "2026-12-12T00:00:01.000Z" },
+      { id: "3", name: "reading-log-c.json", version: null, createdTime: null },
+    ],
+    status: 200,
+  });
+});
+
+test("listFiles: a failure is its status with no files, a network failure or an unreadable body is 0", async () => {
+  const failed = loadTransport({ fetch: driveResponse(503, async () => ({})) });
+  assert.deepEqual(norm(await failed.transport.listFiles("t", "reading-log-")), { files: [], status: 503 });
+  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("bad json"); }) });
+  assert.deepEqual(norm(await unreadable.transport.listFiles("t", "reading-log-")), { files: [], status: 0 });
+  const offline = loadTransport({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
+  assert.deepEqual(norm(await offline.transport.listFiles("t", "reading-log-")), { files: [], status: 0 });
+});
+
+test("uploadSyncFile creates the file under the given name", async () => {
+  const metaName = async (fc) => JSON.parse(await fc.init.body.get("metadata").text()).name;
+  const named = loadTransport({ fetch: driveResponse(200, async () => ({ id: "x" })) });
+  await named.transport.uploadSyncFile("t", { a: 1 }, { name: "reading-log-a.json" });
+  assert.equal(await metaName(named.fetchCalls[0]), "reading-log-a.json");
+  const dflt = loadTransport({ fetch: driveResponse(200, async () => ({ id: "x" })) });
+  await dflt.transport.uploadSyncFile("t", { a: 1 });
+  assert.equal(await metaName(dflt.fetchCalls[0]), "sync.json");
+});

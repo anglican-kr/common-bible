@@ -19,6 +19,7 @@ Run with the dev server active:
 """
 
 import json
+import re
 import threading
 import urllib.parse
 import pytest
@@ -33,18 +34,24 @@ BASE_URL = "http://localhost:8080"
 # ── Fake Drive server ─────────────────────────────────────────────────────────
 
 class FakeDrive:
-    """Thread-safe in-memory Drive appDataFolder with ETag support.
+    """Thread-safe in-memory Drive appDataFolder of named files, with ETag support on sync.json.
 
-    Like the real API it answers 401 to a request without a token (`Bearer null` — what the app
-    sends once sign-out has cleared it). `requests` logs every (method, url) it receives.
-    `hold_list = True` / `hold_create = True` keep the next files.list / multipart create pending
-    until `release_held()` serves them — a sync cycle parked on that await. `fail_list = <status>`
-    answers every files.list with that status.
+    Files are kept by name (`sync.json`, `reading-log-<deviceId>.json`); each create gets its own id and
+    every write raises the file's `version`, the list honours `q=name='…'` and `q=name contains '…'`,
+    and download · PATCH · DELETE find the file by id. `_file` is sync.json's
+    content (None when there is none); `doc_named(name)` reads any file. Like the real API it answers
+    401 to a request without a token (`Bearer null` — what the app sends once sign-out has cleared it).
+    `requests` logs every (method, url) it receives. `hold_list = True` / `hold_create = True` keep the
+    next files.list / multipart create pending until `release_held()` serves them — a sync cycle parked
+    on that await. `fail_list = <status>` answers every files.list with that status.
     """
+
+    SYNC = "sync.json"
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._file: dict | None = None
+        self._files: dict[str, dict] = {}   # id -> {"name": str, "doc": dict}
+        self._next_id = 0
         self._etag = "etag-0"
         self._etag_n = 0
         self.requests: list[tuple[str, str]] = []
@@ -55,7 +62,7 @@ class FakeDrive:
 
     def reset(self):
         with self._lock:
-            self._file = None
+            self._files = {}
             self._etag = "etag-0"
             self._etag_n = 0
         self.requests = []
@@ -63,6 +70,48 @@ class FakeDrive:
         self.hold_create = False
         self.fail_list = None
         self.held = []
+
+    def _ids_named(self, name: str) -> list[str]:
+        return [fid for fid, f in self._files.items() if f["name"] == name]
+
+    @property
+    def _file(self) -> dict | None:
+        """sync.json's content — the file the bookmark sync reads and writes."""
+        ids = self._ids_named(self.SYNC)
+        return self._files[ids[0]]["doc"] if ids else None
+
+    @_file.setter
+    def _file(self, doc: dict | None):
+        ids = self._ids_named(self.SYNC)
+        if doc is None:
+            for fid in ids:
+                del self._files[fid]
+        elif ids:
+            self._files[ids[0]]["doc"] = doc
+        else:
+            self._create(self.SYNC, doc)
+
+    def _create(self, name: str, doc) -> str:
+        self._next_id += 1
+        fid = f"file-{self._next_id}"
+        # Drive's createdTime (RFC 3339): one second apart, in the order the files were made.
+        created = f"2026-12-12T00:00:{self._next_id % 60:02d}.000Z"
+        self._files[fid] = {"name": name, "doc": doc, "createdTime": created, "version": 1}
+        return fid
+
+    def doc_named(self, name: str):
+        """The content of the first file of that name; None when there is none."""
+        with self._lock:
+            ids = self._ids_named(name)
+            return self._files[ids[0]]["doc"] if ids else None
+
+    def names_starting(self, prefix: str) -> list[str]:
+        with self._lock:
+            return sorted(f["name"] for f in self._files.values() if f["name"].startswith(prefix))
+
+    def names(self) -> list[str]:
+        with self._lock:
+            return sorted(f["name"] for f in self._files.values())
 
     def release_held(self):
         """Serve the held requests now — the list answers with the file list as it is at this point."""
@@ -88,72 +137,110 @@ class FakeDrive:
             return
         self._serve(route)
 
+    @staticmethod
+    def _file_id(url: str) -> str:
+        """The id in a /files/<id> URL."""
+        path = urllib.parse.urlparse(url).path
+        return urllib.parse.unquote(path.rsplit("/files/", 1)[1]) if "/files/" in path else ""
+
     def _serve(self, route: Route):
         req = route.request
         url = req.url
 
-        # List files
+        # List files (q=name='…' or q=name contains '…')
         if "spaces=appDataFolder" in url and "fields=files" in url:
             if self.fail_list is not None:
                 route.fulfill(status=self.fail_list)
                 return
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("q", [""])[0]
+            m = re.fullmatch(r"name='(.*)'", q)
+            part = re.fullmatch(r"name contains '(.*)'", q)
             with self._lock:
-                files = [{"id": "sync-file-id"}] if self._file is not None else []
+                if m:
+                    ids = self._ids_named(m.group(1))
+                elif part:
+                    ids = [fid for fid, f in self._files.items() if part.group(1) in f["name"]]
+                else:
+                    ids = list(self._files)
+                files = [{"id": fid, "name": self._files[fid]["name"], "version": str(self._files[fid]["version"]),
+                          "createdTime": self._files[fid]["createdTime"]} for fid in ids]
             route.fulfill(status=200, content_type="application/json",
                           body=json.dumps({"files": files}))
             return
 
         # Download file
-        if "sync-file-id?alt=media" in url:
+        if "alt=media" in url:
+            fid = self._file_id(url)
             with self._lock:
-                if self._file is None:
+                f = self._files.get(fid)
+                if f is None:
                     route.fulfill(status=404)
                     return
-                route.fulfill(
-                    status=200,
-                    content_type="application/json",
-                    headers={"ETag": self._etag},
-                    body=json.dumps(self._file),
-                )
+                headers = {"ETag": self._etag} if f["name"] == self.SYNC else {}
+                route.fulfill(status=200, content_type="application/json", headers=headers,
+                              body=json.dumps(f["doc"]))
             return
 
         # Upload (PATCH — update)
-        if "uploadType=media" in url and "sync-file-id" in url:
+        if "uploadType=media" in url and req.method == "PATCH":
+            fid = self._file_id(url)
             if_match = req.headers.get("if-match")
             with self._lock:
+                f = self._files.get(fid)
+                if f is None:
+                    route.fulfill(status=404)
+                    return
+                f["version"] += 1
+                if f["name"] != self.SYNC:
+                    f["doc"] = json.loads(req.post_data)
+                    route.fulfill(status=200)
+                    return
                 if if_match and if_match != self._etag:
                     route.fulfill(status=412)
                     return
                 self._etag_n += 1
                 self._etag = f"etag-{self._etag_n}"
-                self._file = json.loads(req.post_data)
+                f["doc"] = json.loads(req.post_data)
                 route.fulfill(status=200, headers={"ETag": self._etag})
             return
 
         # Upload (POST — create)
         if "uploadType=multipart" in url:
-            # Multipart body — extract JSON part (second part after boundary)
+            # Multipart body — the metadata part (its name), then the JSON part
             raw = req.post_data_buffer
             parts = raw.split(b"\r\n\r\n")
             doc_part = parts[-1].split(b"\r\n--")[0] if len(parts) > 1 else parts[-1]
+            try:
+                name = json.loads(parts[1].split(b"\r\n--")[0]).get("name", self.SYNC)
+            except Exception:
+                name = self.SYNC
             with self._lock:
                 try:
-                    self._file = json.loads(doc_part)
+                    doc = json.loads(doc_part)
                 except Exception:
-                    self._file = {}
-                self._etag_n += 1
-                self._etag = f"etag-{self._etag_n}"
+                    doc = {}
+                fid = self._create(name, doc)
+                headers = {}
+                if name == self.SYNC:
+                    self._etag_n += 1
+                    self._etag = f"etag-{self._etag_n}"
+                    headers = {"ETag": self._etag}
                 # Like the API, the create answers with the new file's metadata (its id).
-                route.fulfill(status=200, headers={"ETag": self._etag}, content_type="application/json",
-                              body=json.dumps({"kind": "drive#file", "id": "sync-file-id", "name": "sync.json"}))
+                route.fulfill(status=200, headers=headers, content_type="application/json",
+                              body=json.dumps({"kind": "drive#file", "id": fid, "name": name}))
             return
 
         # Delete file
-        if "sync-file-id" in url and req.method == "DELETE":
+        if req.method == "DELETE" and "/files/" in url:
+            fid = self._file_id(url)
             with self._lock:
-                self._file = None
-                self._etag = "etag-0"
-                self._etag_n = 0
+                f = self._files.pop(fid, None)
+                if f is None:
+                    route.fulfill(status=404)
+                    return
+                if f["name"] == self.SYNC and not self._ids_named(self.SYNC):
+                    self._etag = "etag-0"
+                    self._etag_n = 0
             route.fulfill(status=204)
             return
 
@@ -823,6 +910,57 @@ def test_drive_disconnect_delete_file(browser, fake_drive, fake_oauth):
         page.context.close()
 
 
+def test_reading_log_reaches_its_own_file_and_delete_removes_both(browser, fake_drive, fake_oauth):
+    """A counted chapter goes to this device's reading-log-<deviceId>.json, not sync.json (ADR-078 §4) — and
+    '파일도 삭제' removes sync.json and every device's reading-log file."""
+    fake_drive.reset()
+    # Another device's file: its entry comes into this device's DB and the file is never written.
+    other = [1_800_000_000, "gen", 1, 30]
+    with fake_drive._lock:
+        other_id = fake_drive._create("reading-log-other-device.json",
+                                      {"schemaVersion": 1, "deviceId": "other-device", "entries": [other]})
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        device_id = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+        own = f"reading-log-{device_id}.json"
+        assert fake_drive.names() == ["reading-log-other-device.json", "sync.json"], \
+            "no own file while this device has no entry"
+        assert page.evaluate("async () => (await window.readingLog.all()).length") == 1, "the other device's entry"
+
+        # A short chapter counts after 10 s on screen; the count's save starts a sync round.
+        page.evaluate("(p) => navigate(p)", "/ps/117")
+        page.wait_for_selector("#app .verse[data-vkey]")
+        entries = []
+        for _ in range(80):
+            doc = fake_drive.doc_named(own) or {}
+            entries = doc.get("entries") or []
+            if entries:
+                break
+            page.wait_for_timeout(250)
+        doc = fake_drive.doc_named(own)
+        assert doc["schemaVersion"] == 1 and doc["deviceId"] == device_id
+        assert len(entries) == 1 and entries[0][1:3] == ["ps", 117], "only this device's entry, not the other's"
+        assert "log" not in ((fake_drive._file or {}).get("reading") or {}), "the entry is not in sync.json"
+        assert not any(m in ("PATCH", "DELETE") and other_id in u for m, u in fake_drive.requests), \
+            "the other device's file is never written"
+
+        _wait_idle(page)
+        page.evaluate("openDriveDisconnectModal()")
+        page.wait_for_selector("#drive-disconnect-modal:not([hidden])")
+        page.click("#drive-disconnect-delete")
+        page.wait_for_function("() => window.driveSync.getStatus() === 'DISABLED'", timeout=5_000)
+        for _ in range(40):
+            if not fake_drive.names():
+                break
+            page.wait_for_timeout(100)
+        assert fake_drive.names() == [], "sync.json and every device's reading-log file are deleted"
+    finally:
+        page.context.close()
+
+
 def _wait_held(page: Page, fake_drive: "FakeDrive"):
     for _ in range(100):
         if fake_drive.held:
@@ -958,8 +1096,12 @@ def test_drive_mobile_settings_view_redraws_after_delete(browser, fake_drive, fa
         page.click("#drive-disconnect-delete")
         page.wait_for_selector('.settings-view [aria-label="Google Drive 연결"]', timeout=5_000)
         assert page.locator('.settings-view [aria-label="Google Drive 연결 해제"]').count() == 0
-        with fake_drive._lock:
-            assert fake_drive._file is None
+        # '연결' shows as soon as sync stops; the delete itself waits for the cycle the reload started.
+        for _ in range(50):
+            if not fake_drive.names():
+                break
+            page.wait_for_timeout(100)
+        assert fake_drive.names() == [], "sync.json and the reading-log files are deleted"
         assert not page.evaluate(
             "() => [...document.body.children].some((n) => n.textContent.includes('삭제하지 못했습니다'))"
         ), "no failure notice after a delete that worked"

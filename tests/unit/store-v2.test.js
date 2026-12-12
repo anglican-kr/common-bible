@@ -483,6 +483,16 @@ test("옛 목록에 북마크가 아닌 항목이 있어도 앞의 항목은 옮
   assert.deepEqual(saved.lastRead, lastRead);
 });
 
+test("새 기기 id는 crypto.randomUUID()로 만들고, 없으면 무작위 UUID로 만든다. 이미 저장된 id는 바꾸지 않는다", () => {
+  const withCrypto = loadStoreV2({ crypto: { randomUUID: () => "11111111-2222-4333-8444-555555555555" } });
+  assert.equal(withCrypto.store.getDeviceId(), "11111111-2222-4333-8444-555555555555");
+  const without = loadStoreV2();
+  assert.match(without.store.getDeviceId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  const saved = JSON.stringify({ schemaVersion: 2, deviceId: "old-device-id" });
+  const kept = loadStoreV2({ initialStorage: { "bible-sync-meta": saved }, crypto: { randomUUID: () => "new" } });
+  assert.equal(kept.store.getDeviceId(), "old-device-id");
+});
+
 test("저장소를 읽을 수 없거나 꽉 차 기기 id를 저장하지 못해도 시작을 멈추지 않고, 한 번 연 동안 기기 id가 같다", () => {
   const { store, localStorage } = load({ "bible-bookmarks": JSON.stringify(LEGACY_LIST) });
   localStorage.setItem = () => { throw Object.assign(new Error("full"), { name: "QuotaExceededError" }); };
@@ -1557,4 +1567,27 @@ test("읽기 기록: 중단한 읽기가 회차와 절 수까지 같고 v만 다
   const rec = (v) => ({ partial: { gen: { 1: { r: 0, n: 5, v } } } });
   assert.deepEqual(plain(store.mergeReading(rec(7), rec(9)).partial.gen[1]), { r: 0, n: 5, v: 9 });
   assert.deepEqual(plain(store.mergeReading(rec(9), rec(7)).partial.gen[1]), { r: 0, n: 5, v: 7 });
+});
+
+test("appendLegacyLog adds one entry to reading.log and keeps the rest", () => {
+  const { store } = load();
+  store.saveReading({ counts: { A: { gen: [1] } }, log: [[1, "gen", 1, 5]] });
+  assert.equal(store.appendLegacyLog([2, "gen", 2, 6]), "saved");
+  const r = plain(store.loadReading());
+  assert.deepEqual(r.log, [[1, "gen", 1, 5], [2, "gen", 2, 6]]);
+  assert.deepEqual(r.counts, { A: { gen: [1] } });
+});
+
+test("appendLegacyLog does not add an entry that is already there", () => {
+  const { store } = load();
+  assert.equal(store.appendLegacyLog([2, "gen", 2, 6]), "saved");
+  assert.equal(store.appendLegacyLog([2, "gen", 2, 6]), "saved");
+  assert.equal(store.loadReading().log.length, 1);
+});
+
+test("isLogEntry and mergeLog are the merge's own rules", () => {
+  const { store } = load();
+  assert.equal(store.isLogEntry([1, "gen", 1, 5, 1]), true);
+  assert.equal(store.isLogEntry([1, "gen", 0, 5]), false);
+  assert.deepEqual(plain(store.mergeLog([[2, "a", 1, 1]], [[1, "a", 1, 1], [2, "a", 1, 1]])), [[1, "a", 1, 1], [2, "a", 1, 1]]);
 });
