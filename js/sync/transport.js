@@ -395,7 +395,7 @@ function _driveFileName() {
   return typeof name === "string" && name !== "" ? name : "sync.json";
 }
 
-// Looks up appDataFolder/sync.json. `status` tells "no file yet" (2xx with fileId null) apart from a
+// Looks up the sync file in appDataFolder (_driveFileName). `status` tells "no file yet" (2xx with fileId null) apart from a
 // failed lookup (any other status; 0 = network error or an unreadable body) — read as "no file", a
 // failure made the sync cycle create a second sync.json next to the one it could not see. `fileIds`
 // lists every sync.json found (two devices' first syncs can each create one): the cycle uses the first,

@@ -11,6 +11,7 @@ title: "feat: 개발 주소의 드라이브 동기화 파일을 dev-sync.json으
 
 - `js/drive-sync.js`: 클라이언트 ID와 같은 기준으로 `window._syncFileName`을 정한다.
 - `js/sync/transport.js`: `findSyncFileId`의 질의와 `uploadSyncFile`의 새 파일 이름이 부를 때마다 `_driveFileName()`으로 그 이름을 읽는다(없으면 `sync.json`).
+- `js/sync/state-machine.js`: 캐시한 파일 식별자에 그 파일의 이름(`bible-drive-cache-file-name`, 없으면 `sync.json`)을 함께 적고, 페이지의 이름과 다르면 캐시를 버린다. 이것이 없으면 이미 연결한 dev 기기는 캐시한 운영 `sync.json`의 식별자로 계속 동기화하고, 「파일도 삭제」가 그 운영 파일을 지운다.
 
 ## 확정 · 근거
 
@@ -20,10 +21,18 @@ title: "feat: 개발 주소의 드라이브 동기화 파일을 dev-sync.json으
 
 ## 검증
 
-- 유닛 `node --test tests/unit/*.test.js` 통과(새 시험 transport 27: dev 이름으로 찾고 만들기, 정하지 않았으면 `sync.json`). 고치기 전에 이 시험이 실패하는 것을 확인했다. `npm run typecheck` 통과.
+- 유닛 `node --test tests/unit/*.test.js` 통과(새 시험 transport 27: dev 이름으로 찾고 만들기, 정하지 않았으면 `sync.json`). 고치기 전에 이 시험이 실패하는 것을 확인했다. state-machine 90(운영 파일의 식별자를 캐시한 dev 기기는 캐시를 버리고 다시 찾으며, 「파일도 삭제」가 운영 파일을 지우지 않는다)도 고치기 전에 실패했다. `npm run typecheck` 통과.
 - e2e `test_drive_sync.py`, `test_drive_sync_ios.py` 32건 통과(작업 폴더 서버, 포트 8092). 시험 서버는 localhost라 `dev-sync.json`을 쓴다.
 
 ## 갱신한 문서
 
 - `docs/decisions/011-bookmark-sync.md`: 결정에 「개발 주소의 파일 이름」
-- `docs/topics/sync.md`: 「지금 동작」에 개발 주소의 파일 이름
+- `docs/topics/sync.md`: 「지금 동작」에 개발 주소의 파일 이름과 캐시의 파일 이름
+- `docs/architecture.md`: 영속 데이터 표에 `bible-drive-cache-file-name`
+
+## 리뷰 반영
+
+- 1회차(로컬 코드 리뷰, medium): important 둘과 사소한 하나를 고쳤다.
+  - 이미 연결한 dev 기기는 캐시한 운영 `sync.json`의 식별자를 계속 써서 찾기를 거치지 않았다. 캐시에 파일 이름(`bible-drive-cache-file-name`)을 함께 적고, 페이지의 이름과 다르면 캐시를 버린다. 이름이 적히지 않은 옛 캐시는 `sync.json`으로 읽어 운영 기기는 그대로다.
+  - 같은 까닭으로 그 기기의 「파일도 삭제」가 캐시한 운영 파일을 지울 수 있었다. 캐시를 버리므로 지울 목록에 들지 않는다(state-machine 시험 90, 고치기 전에 실패 확인).
+  - `findSyncFileId`의 주석을 고쳤다.

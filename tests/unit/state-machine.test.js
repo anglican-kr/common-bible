@@ -2796,3 +2796,32 @@ test("89. 병합 결과를 저장하면 readingProgress.cheerIfDue를 한 번 �
     assert.equal(called, calls, outcome);
   }
 });
+
+test("90. 운영 `sync.json`의 fileId를 캐시한 dev 기기 — 이름이 다른 캐시는 버리고 `dev-sync.json`을 찾으며, 「파일도 삭제」도 캐시된 운영 파일을 지우지 않는다", async () => {
+  const finds = [];
+  const downloads = [];
+  const deletes = [];
+  const { machine, drain, ctx, localStorage } = loadMachine({
+    initialRefreshToken: "rt-x",
+    initialStorage: {
+      [CACHE_FILE_ID_KEY]: "fid-prod",
+      [CACHE_ETAG_KEY]: '"e-prod"',
+      [CACHE_SYNCED_HASH_KEY]: "0",
+    },
+    overrideStubs: {
+      T: {
+        findSyncFileId: async () => { finds.push(1); return { fileId: "fid-dev", fileIds: ["fid-dev"], status: 200 }; },
+        downloadSyncFile: async (_t, id) => { downloads.push(id); return { doc: null, etag: null, status: 304 }; },
+        deleteSyncFile: async (_t, id) => { deletes.push(id); return { ok: true, status: 204 }; },
+      },
+    },
+  });
+  ctx._syncFileName = "dev-sync.json";
+  machine.enable();
+  await drain(8);
+  assert.equal(finds.length, 1, "캐시를 버리고 files.list로 찾는다");
+  assert.deepEqual(downloads, ["fid-dev"], "운영 파일을 내려받지 않는다");
+  assert.equal(localStorage.getItem("bible-drive-cache-file-name"), "dev-sync.json", "캐시에 이름을 함께 적는다");
+  assert.equal(await machine.deleteRemoteFile(), true);
+  assert.ok(!deletes.includes("fid-prod"), "운영 파일은 지우지 않는다");
+});

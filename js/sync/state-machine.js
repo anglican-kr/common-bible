@@ -86,6 +86,10 @@ const CACHE_ETAG_KEY        = "bible-drive-cache-etag";
 const CACHE_SYNCED_HASH_KEY = "bible-drive-cache-synced-hash";
 // Held the largest record time of the last sync until 2026-10-31; removed when the cache is written or cleared.
 const LEGACY_CACHE_SYNCED_U_KEY = "bible-drive-cache-synced-u";
+// The Drive file name the cached fileId belongs to (window._syncFileName, drive-sync.js). Absent means "sync.json":
+// caches written before dev pages moved to "dev-sync.json" (2026-12-12). A cache for another name is dropped, so a
+// dev device that cached production's sync.json id stops syncing with — and 「파일도 삭제」 stops deleting — that file.
+const CACHE_FILE_NAME_KEY   = "bible-drive-cache-file-name";
 
 // ── Factory ───────────────────────────────────────────────────────────────────
 
@@ -552,9 +556,21 @@ function createSyncMachine({ onStateChange } = {}) {
   // _syncCycle's catch block — a quota error during _saveCache would otherwise
   // knock the user into the ERROR state when sync itself was healthy.
 
+  // The file this page syncs with, as transport.js _driveFileName reads it.
+  /** @returns {string} */
+  function _cacheFileName() {
+    const name = window._syncFileName;
+    return typeof name === "string" && name !== "" ? name : "sync.json";
+  }
+
   /** @returns {{ fileId: string | null; etag: string | null; syncedHash: string | null }} */
   function _loadCache() {
     try {
+      const wanted = _cacheFileName();
+      if ((localStorage.getItem(CACHE_FILE_NAME_KEY) ?? "sync.json") !== wanted) {
+        _clearCache();
+        return { fileId: null, etag: null, syncedHash: null };
+      }
       return {
         fileId:     localStorage.getItem(CACHE_FILE_ID_KEY),
         etag:       localStorage.getItem(CACHE_ETAG_KEY),
@@ -584,7 +600,10 @@ function createSyncMachine({ onStateChange } = {}) {
         else            localStorage.removeItem(CACHE_SYNCED_HASH_KEY);
         localStorage.removeItem(LEGACY_CACHE_SYNCED_U_KEY);
       }
-      if (fileId)                      localStorage.setItem(CACHE_FILE_ID_KEY, fileId);
+      if (fileId) {
+        localStorage.setItem(CACHE_FILE_NAME_KEY, _cacheFileName());
+        localStorage.setItem(CACHE_FILE_ID_KEY, fileId);
+      }
       if (etag)                        localStorage.setItem(CACHE_ETAG_KEY, etag);
     } catch (err) {
       // Most likely QuotaExceededError. Cache write failure is non-fatal — the
@@ -597,6 +616,7 @@ function createSyncMachine({ onStateChange } = {}) {
   function _clearCache() {
     try {
       localStorage.removeItem(CACHE_FILE_ID_KEY);
+      localStorage.removeItem(CACHE_FILE_NAME_KEY);
       localStorage.removeItem(CACHE_ETAG_KEY);
       localStorage.removeItem(CACHE_SYNCED_HASH_KEY);
       localStorage.removeItem(LEGACY_CACHE_SYNCED_U_KEY);
