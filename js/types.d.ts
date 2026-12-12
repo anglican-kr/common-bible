@@ -1871,6 +1871,8 @@ declare global {
 
     // Cross-module globals set by drive-sync.js / state-machine.js.
     _syncClientId?: string;
+    /** The appDataFolder sync file name: "sync.json" on the production host, "dev-sync.json" elsewhere (drive-sync.js). */
+    _syncFileName?: string;
     _syncScope?: string;
     _syncRedirectAttemptsKey?: string;
     // PKCE callback stash — populated by the IIFE in drive-sync.js, consumed

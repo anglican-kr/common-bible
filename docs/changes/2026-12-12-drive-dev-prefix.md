@@ -1,0 +1,28 @@
+---
+date: 2026-12-12
+branch: feat/drive-dev-prefix
+title: "feat: 개발 주소의 드라이브 동기화 파일을 dev-sync.json으로 나누기"
+---
+
+## 요약
+
+운영 주소(`bible.anglican.kr`)가 아닌 곳에서는 드라이브의 `dev-sync.json`과 동기화한다. dev와 운영이 한 구글 클라우드 프로젝트를 써서 같은 계정이면 같은 appDataFolder의 `sync.json`을 함께 읽고 쓰던 것을 나눈다. 드라이브 동기화 재설계를 dev에서 시험하기 전에 먼저 낸다.
+
+- `js/drive-sync.js`: 클라이언트 ID와 같은 기준으로 `window._syncFileName`을 정한다.
+- `js/sync/transport.js`: `findSyncFileId`의 질의와 `uploadSyncFile`의 새 파일 이름이 부를 때마다 `_driveFileName()`으로 그 이름을 읽는다(없으면 `sync.json`).
+
+## 확정 · 근거
+
+- **사용자 결정**(2026-12-12): dev와 운영이 한 프로젝트를 쓰는 것은 의도한 것이다. 개발 환경의 드라이브 파일 이름에 `dev-` 접두사를 붙이고, 재설계보다 먼저 작은 PR로 낸다.
+- **Claude 판단**: 운영 주소의 판단은 클라이언트 ID를 고르는 `_IS_PROD_HOST`와 같게 한다. 파일 이름은 페이지가 `window`에 정하고 transport가 부를 때 읽는다(클라이언트 ID를 `window._syncClientId`로 넘기는 방식과 같다). 도우미 이름을 `_driveFileName`으로 한 것은 시험이 transport를 스크립트로 불러올 때 같은 이름의 전역 함수가 `window._syncFileName` 값에 덮이기 때문이다.
+- 일부러 하지 않은 것: 이미 운영 `sync.json`과 섞인 dev 데이터는 나누지 않는다. 옛 판의 dev 기기는 계속 `sync.json`을 쓴다(그 판이 업데이트될 때까지).
+
+## 검증
+
+- 유닛 `node --test tests/unit/*.test.js` 통과(새 시험 transport 27: dev 이름으로 찾고 만들기, 정하지 않았으면 `sync.json`). 고치기 전에 이 시험이 실패하는 것을 확인했다. `npm run typecheck` 통과.
+- e2e `test_drive_sync.py`, `test_drive_sync_ios.py` 32건 통과(작업 폴더 서버, 포트 8092). 시험 서버는 localhost라 `dev-sync.json`을 쓴다.
+
+## 갱신한 문서
+
+- `docs/decisions/011-bookmark-sync.md`: 결정에 「개발 주소의 파일 이름」
+- `docs/topics/sync.md`: 「지금 동작」에 개발 주소의 파일 이름

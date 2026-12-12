@@ -11,6 +11,7 @@
   - 처음 정한 플랫폼별 로그인 UX(Android(GIS 조용한 로그인), iOS 17+(FedCM), iOS 16 이하(One Tap))는 Phase 2b-2g에서 구현했다가, Phase 2h에서 PKCE 리디렉션 하나로 모았다(아래 「검토한 대안」).
   - 동기화: 사용자가 켤 때만 동작하고(옵트인), 바뀌면 바로 올린다. 병합은 항목 단위다(Phase 2c).
 - **읽기 기록**: 동기화 문서에 장마다 읽은 횟수와 읽다 멈춘 기록을 담는 칸(`reading`)을 두고, 병합은 문서에서 모르는 칸을 버리지 않는다(ADR-069 §6, 아래 Phase 2c 「읽기 기록」과 「설정 병합 전방 호환」).
+- **개발 주소의 파일 이름**: 운영 주소(`bible.anglican.kr`)가 아닌 곳은 동기화 파일을 `dev-sync.json`으로 쓴다(`js/drive-sync.js`가 정하는 `window._syncFileName`, `js/sync/transport.js _driveFileName`). dev와 운영은 한 구글 클라우드 프로젝트를 쓰므로 같은 계정이면 같은 appDataFolder를 본다. 이름을 나눠 dev 페이지가 운영의 `sync.json`을 읽거나 쓰지 않게 한다. 운영 주소의 판단은 클라이언트 ID를 고르는 기준과 같다.
 
 ## 진행
 
