@@ -16,6 +16,11 @@ Covers:
 큰 화면(앱 화면이 폭 700px 이상이고 높이 600px 이상, ADR-050 §2)에서는 탭 dock 이 숨겨지고 상단 바와 옆 패널을 쓴다.
 """
 
+import json
+
+import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
 from .conftest import ADD_STYLE_RULE, BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, wait_app_ready
 
 
@@ -611,10 +616,35 @@ def test_indicator_measures_again_once_the_stylesheet_arrives_at_320px(browser):
 
 # ── 수정 키 클릭 (PR #348 리뷰) ──
 
+# 스크롤을 옮긴 기록을 window.__scrollLog에 모은다. 스크롤 함수의 호출(값과 호출한 곳)과 scroll 이벤트(그때의 scrollY)다.
+# 시험이 실패할 때 무엇이 스크롤을 옮겼는지 남긴다. CI에서 scrollY 1로 실패한 까닭을 이 기록으로 찾았다(known-issues §128).
+SCROLL_LOG = """
+(() => {
+  const log = (window.__scrollLog = []);
+  const t0 = performance.now();
+  const at = () => Math.round(performance.now() - t0);
+  const wrap = (obj, name) => {
+    const f = obj[name];
+    obj[name] = function (...args) {
+      const stack = (new Error().stack || '').split('\\n').slice(2, 6).map((x) => x.trim()).join(' < ');
+      log.push({ t: at(), call: name, args: JSON.stringify(args), y: window.scrollY, stack });
+      return f.apply(this, args);
+    };
+  };
+  wrap(window, 'scrollTo');
+  wrap(window, 'scroll');
+  wrap(window, 'scrollBy');
+  wrap(Element.prototype, 'scrollIntoView');
+  addEventListener('scroll', () => log.push({ t: at(), event: 'scroll', y: window.scrollY }), { passive: true });
+})();
+"""
+
+
 def test_modifier_click_on_tab_leaves_no_scroll_restore_behind(mobile_context):
     """⌘ · Ctrl-클릭으로 북마크 탭을 새 탭에 열어도 이 화면은 그대로이고, 다음 링크 이동(PUSH)은 뷰가 정한 스크롤(장 최상단)을
     지킨다 — 그전엔 탭 처리기가 복원 요청을 먼저 세워 두어 그것이 남아, 다음 이동이 옛 스크롤 위치로 튀었다."""
     page = mobile_context.new_page()
+    page.add_init_script(SCROLL_LOG)
     page.goto(f"{BASE_URL}/gen/1")
     page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
     page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")   # /gen/1 을 떠날 때 600 이 기억된다
@@ -626,9 +656,18 @@ def test_modifier_click_on_tab_leaves_no_scroll_restore_behind(mobile_context):
         page.locator("#tab-bar [data-tab='bookmarks']").click(modifiers=["ControlOrMeta"])
     opened.value.close()
     assert page.url.endswith("/settings")
+    page.evaluate("window.__scrollLog.length = 0")   # 장을 다시 연 뒤의 기록만 남긴다
     page.evaluate("navigate('/gen/1')")           # 링크 이동과 같은 PUSH — 복원 요청 없음
     page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
-    page.wait_for_timeout(400)
+    # 장을 열면 맨 위로 부드럽게 스크롤한다(루트의 `scroll-behavior: smooth`). 600에서 0까지 400ms쯤 걸려, 고정한 400ms를
+    # 기다리면 느린 실행기에서 마지막 장면(1)을 읽었다(known-issues §128). 0에 이를 때까지 기다린다. 옛 위치로 튀면 0에 이르지 않는다.
+    try:
+        page.wait_for_function("() => window.scrollY === 0", timeout=3_000)
+    except PlaywrightTimeoutError:
+        y = page.evaluate("window.scrollY")
+        trail = "\n".join(json.dumps(e, ensure_ascii=False) for e in page.evaluate("window.__scrollLog.slice(-40)"))
+        pytest.fail(f"장을 다시 연 뒤 scrollY가 {y}다(0이어야 한다). 스크롤 기록:\n{trail}")
+    page.wait_for_timeout(300)   # 0에 이른 뒤 다른 곳으로 옮기지 않는다
     assert page.evaluate("window.scrollY") == 0
 
 
