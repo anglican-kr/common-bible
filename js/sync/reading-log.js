@@ -9,10 +9,10 @@
 // identical pair (store-v2 mergeLog). No auto keys, indexes or cursors.
 //
 // The old slot, `reading.log` in the sync store (and sync.json), stays: older builds still write it and the merge
-// still carries it. This module only copies it into the DB, all of it every time (importLegacy, idempotent through the
-// key), when it loads and after every sync merge. There is no "moved" mark to go wrong (known-issues §34). A new entry
-// goes into the old slot only when the DB cannot take it, so no read is lost where IndexedDB is out of reach; the next
-// import brings it in.
+// still carries it. This module only copies it into the DB (importLegacy, idempotent through the key), when it loads and
+// at every sync round, all of it unless it is the same as at the last import on this page. There is no "moved" mark to
+// go wrong (known-issues §34). A new entry goes into the old slot only when the DB cannot take it, so no read is lost
+// where IndexedDB is out of reach; the next import brings it in.
 //
 // Opened through globalThis.bibleIdb (js/idb.js, ADR-015 D3): each operation opens its own connection.
 
@@ -134,6 +134,12 @@ function _rememberFile(entries) {
   _fileKeysAt = Date.now();
 }
 
+/** Forgets what the file held, so the next round is not held back. */
+function _forgetFile() {
+  _fileKeys = null;
+  _fileKeysAt = 0;
+}
+
 // Two devices' first syncs at the same moment can each create a reading-log.json, and each then keeps to the one it
 // cached. Drive sends no ETag in production, so nothing stops or reports that. The first round after the page loads
 // therefore looks the file up even with an id cached, and when the lookup lists more than one it merges them into the
@@ -163,8 +169,7 @@ function _cacheFileId(fileId) {
 
 /** Forgets the cached id of reading-log.json, and what the last round saw in it. */
 function clearFileCache() {
-  _fileKeys = null;
-  _fileKeysAt = 0;
+  _forgetFile();
   _lookedUp = false;
   try {
     localStorage.removeItem(LOG_FILE_CACHE_KEY);
@@ -211,12 +216,10 @@ async function _syncFile(token) {
   }
 
   if (!fileId) {
-    const res = await T.uploadSyncFile(token, { schemaVersion: _LOG_SCHEMA, entries: local }, { name: LOG_FILE_NAME });
-    if (!res.ok) return { status: res.status, uploaded: false };
-    _rememberFile(local);
-    if (!res.fileId) return { status: res.status, uploaded: true };
-    _cacheFileId(res.fileId);
-    return { status: res.status, createdId: res.fileId, uploaded: true };
+    const put = await _uploadVerified(token, local, { name: LOG_FILE_NAME });
+    if (put.fileId) _cacheFileId(put.fileId);
+    _settle(put);
+    return { status: put.status, ...(put.fileId ? { createdId: put.fileId } : {}), uploaded: put.uploaded };
   }
 
   const { doc, status = 0 } = await T.downloadSyncFile(token, fileId);
@@ -228,33 +231,110 @@ async function _syncFile(token) {
   // A file found by lookup is cached only once it has been read.
   _cacheFileId(fileId);
 
-  const file = /** @type {{ schemaVersion?: unknown, entries?: unknown } | null} */ (
-    typeof doc === "object" && doc !== null && !Array.isArray(doc) ? doc : null);
-  const entries = Array.isArray(file?.entries) ? file.entries.filter(S.isLogEntry) : null;
-  if (entries) {
-    const have = new Set(local.map((e) => JSON.stringify(e)));
-    const fresh = entries.filter((e) => !have.has(JSON.stringify(e)));
-    // A DB that cannot take them now takes them at a later sync; what this device holds still goes up.
-    try {
-      await putMany(fresh);
-    } catch (err) {
-      _logError("readingLogSyncFilePut", err);
-    }
-  }
+  const { entries, current } = _readDoc(doc);
+  // A DB that cannot take them now takes them at a later sync; what this device holds still goes up.
+  if (entries) await _putFresh(entries, local);
   // What the file holds now: another schema's entries are counted too, so local entries missing from it keep the
   // rounds running.
   _rememberFile(entries ?? []);
   // Another schema, or not a log document: left as it is.
-  if (!entries || file?.schemaVersion !== _LOG_SCHEMA) return { status, uploaded: false };
+  if (!entries || !current) return { status, uploaded: false };
 
   const remote = new Set(entries.map((e) => JSON.stringify(e)));
   if (local.every((e) => remote.has(JSON.stringify(e)))) return { status, uploaded: false };
 
-  const merged = S.mergeLog(local, entries);
-  const res = await T.uploadSyncFile(token, { schemaVersion: _LOG_SCHEMA, entries: merged }, { fileId });
-  if (res.status === 404) clearFileCache();
-  if (res.ok) _rememberFile(merged);
-  return { status: res.status, uploaded: res.ok };
+  const put = await _uploadVerified(token, S.mergeLog(local, entries), { fileId });
+  _settle(put);
+  return { status: put.status, uploaded: put.uploaded };
+}
+
+/**
+ * The log entries of a downloaded document: `entries` is null when it is not a log document, and `current` is true when
+ * it is one of this schema (the only kind this module overwrites).
+ * @param {unknown} doc
+ * @returns {{ entries: ReadingLogEntry[] | null, current: boolean }}
+ */
+function _readDoc(doc) {
+  const file = /** @type {{ schemaVersion?: unknown, entries?: unknown } | null} */ (
+    typeof doc === "object" && doc !== null && !Array.isArray(doc) ? doc : null);
+  if (!Array.isArray(file?.entries)) return { entries: null, current: false };
+  return { entries: file.entries.filter(window.syncStoreV2.isLogEntry), current: file.schemaVersion === _LOG_SCHEMA };
+}
+
+/**
+ * Puts the entries the DB lacks (those not in `have`). true when there were none or the DB took them; a failure is
+ * logged, not thrown.
+ * @param {unknown[]} entries
+ * @param {unknown[]} have
+ * @returns {Promise<boolean>}
+ */
+async function _putFresh(entries, have) {
+  const known = new Set(have.map((e) => JSON.stringify(e)));
+  try {
+    await putMany(entries.filter((e) => !known.has(JSON.stringify(e))));
+    return true;
+  } catch (err) {
+    _logError("readingLogSyncFilePut", err);
+    return false;
+  }
+}
+
+// Uploads in one round, at most. Two devices whose uploads keep replacing each other's stop here, and the next round
+// tries again; each round that loses still adds the other device's entries to its DB, so nothing is lost meanwhile.
+const _MAX_UPLOADS = 2;
+
+/**
+ * Uploads `entries` and downloads the file again to check that it holds every one of them (by JSON text). Drive sends
+ * no ETag in production, so another device's upload in between can replace the file with a version that lacks them.
+ * Then what the file holds now goes into the DB (it may have that device's new entries) and the union goes up once more,
+ * at most _MAX_UPLOADS uploads in all. A file of another schema found at the check is not overwritten; a failed check
+ * download stops here. `held` is what the file held at the check that succeeded; null when none did. `fileId` is the
+ * file written (the created one, for `target.name`).
+ * @param {string} token
+ * @param {ReadingLogEntry[]} entries
+ * @param {{ fileId?: string, name?: string }} target
+ * @returns {Promise<{ status: number, uploaded: boolean, fileId?: string, held: ReadingLogEntry[] | null }>}
+ */
+async function _uploadVerified(token, entries, target) {
+  const T = window.syncTransport;
+  let body = entries;
+  let fileId = target.fileId;
+  let uploaded = false;
+  let status = 0;
+  for (let attempt = 1; attempt <= _MAX_UPLOADS; attempt++) {
+    const res = await T.uploadSyncFile(token, { schemaVersion: _LOG_SCHEMA, entries: body }, fileId ? { fileId } : target);
+    if (!res.ok) return { status: res.status, uploaded, fileId, held: null };
+    uploaded = true;
+    fileId = fileId ?? res.fileId ?? undefined;
+    if (!fileId) return { status: res.status, uploaded, held: null };
+
+    const got = await T.downloadSyncFile(token, fileId);
+    status = got.status ?? 0;
+    if (status < 200 || status >= 300) {
+      window.syncDebugLog?.log({ kind: "ERROR", event: "readingLogVerifyFailed", attempt, status });
+      return { status, uploaded, fileId, held: null };
+    }
+    const { entries: inFile, current } = _readDoc(got.doc);
+    const keys = new Set((inFile ?? []).map((e) => JSON.stringify(e)));
+    if (inFile && current && body.every((e) => keys.has(JSON.stringify(e)))) return { status, uploaded, fileId, held: inFile };
+
+    window.syncDebugLog?.log({ kind: "ERROR", event: "readingLogVerifyFailed", attempt, status, current });
+    if (inFile) await _putFresh(inFile, body);
+    if (!inFile || !current) break;
+    body = window.syncStoreV2.mergeLog(body, inFile);
+  }
+  return { status, uploaded, fileId, held: null };
+}
+
+/**
+ * Settles the memory after an upload: the file is remembered only when the check found everything in it. A 404 (the
+ * file is gone, deleted by another device's merge) clears the cached id, so the next round looks it up.
+ * @param {{ status: number, held: ReadingLogEntry[] | null }} put
+ */
+function _settle(put) {
+  if (put.status === 404) clearFileCache();
+  if (put.held) _rememberFile(put.held);
+  else _forgetFile();
 }
 
 /** @param {string} a @param {string} b */
@@ -275,9 +355,11 @@ function canonicalFile(files) {
 }
 
 /**
- * Several reading-log.json files: their entries and this device's go into the one Drive created first, and only once
- * that file holds them all are the others deleted. A file that is not a log document of this schema stops the merge:
- * what can be read goes into the DB, and nothing is uploaded or deleted.
+ * Several reading-log.json files: their entries and this device's go into the one Drive created first. Another file is
+ * deleted only when the DB took every entry of it and the check after the upload (_uploadVerified) found every one of
+ * them in the kept file; otherwise nothing is deleted or remembered, and the next round merges again. A file that is
+ * not a log document of this schema stops the merge: what can be read goes into the DB, and nothing is uploaded or
+ * deleted.
  * @param {string} token
  * @param {ReadingLogEntry[]} local
  * @param {{ id: string, createdTime: string | null }[]} files
@@ -286,14 +368,16 @@ function canonicalFile(files) {
 async function _mergeFiles(token, local, files) {
   const T = window.syncTransport;
   const S = window.syncStoreV2;
+  // Until the merge has gone through, no round is held back.
+  _forgetFile();
   const canonical = canonicalFile(files);
   const sorted = [canonical, ...files.map((f) => f.id).filter((id) => id !== canonical).sort(_byText)];
-  /** @type {unknown[]} */
+  /** @type {ReadingLogEntry[]} */
   let remote = [];
-  /** @type {unknown[]} */
+  /** @type {ReadingLogEntry[]} */
   let canonicalEntries = [];
-  /** @type {string[]} */
-  const others = [];
+  /** @type {Map<string, ReadingLogEntry[]>} the entries of each file to delete */
+  const others = new Map();
   let blocked = false;
   let status = 200;
   for (const id of sorted) {
@@ -305,23 +389,17 @@ async function _mergeFiles(token, local, files) {
       return { status, uploaded: false };
     }
     if (status < 200 || status >= 300) return { status, uploaded: false };
-    if (id !== canonical) others.push(id);
-    const doc = got.doc;
-    const file = /** @type {{ schemaVersion?: unknown, entries?: unknown } | null} */ (
-      typeof doc === "object" && doc !== null && !Array.isArray(doc) ? doc : null);
-    const entries = Array.isArray(file?.entries) ? file.entries.filter(S.isLogEntry) : [];
-    if (!Array.isArray(file?.entries) || file?.schemaVersion !== _LOG_SCHEMA) blocked = true;
+    const read = _readDoc(got.doc);
+    const entries = read.entries ?? [];
+    if (!read.current) blocked = true;
     if (id === canonical) canonicalEntries = entries;
+    else others.set(id, entries);
     remote = remote.concat(entries);
   }
   window.syncDebugLog?.log({ kind: "ACTION", event: "readingLogMergeFiles", files: sorted.length, blocked });
 
-  const have = new Set(local.map((e) => JSON.stringify(e)));
-  try {
-    await putMany(remote.filter((e) => !have.has(JSON.stringify(e))));
-  } catch (err) {
-    _logError("readingLogSyncFilePut", err);
-  }
+  // The other files are deleted only when the DB holds every entry of them.
+  const stored = await _putFresh(remote, local);
   if (blocked) {
     window.syncDebugLog?.log({ kind: "ERROR", event: "readingLogMergeBlocked", files: sorted.length });
     return { status, uploaded: false };
@@ -330,16 +408,31 @@ async function _mergeFiles(token, local, files) {
   const merged = S.mergeLog(local, remote);
   const inCanonical = new Set(canonicalEntries.map((e) => JSON.stringify(e)));
   let uploaded = false;
+  // What the kept file is known to hold: what this round downloaded, or what the check after the upload found.
+  /** @type {ReadingLogEntry[] | null} */
+  let held = canonicalEntries;
   if (!merged.every((e) => inCanonical.has(JSON.stringify(e)))) {
-    const res = await T.uploadSyncFile(token, { schemaVersion: _LOG_SCHEMA, entries: merged }, { fileId: canonical });
-    if (!res.ok) return { status: res.status, uploaded: false };
+    const put = await _uploadVerified(token, merged, { fileId: canonical });
+    if (put.status === 404) clearFileCache();
+    if (!put.uploaded) return { status: put.status, uploaded: false };
     uploaded = true;
-    status = res.status;
+    status = put.status;
+    held = put.held;
   }
+  if (status === 404) return { status, uploaded };
   _cacheFileId(canonical);
+  if (!held || !stored) {
+    window.syncDebugLog?.log({ kind: "ERROR", event: "readingLogMergeKept", files: sorted.length, verified: !!held, stored });
+    return { status, uploaded };
+  }
 
+  const inKept = new Set(held.map((e) => JSON.stringify(e)));
   let deletedAll = true;
-  for (const id of others) {
+  for (const [id, entries] of others) {
+    if (!entries.every((e) => inKept.has(JSON.stringify(e)))) {
+      deletedAll = false;
+      continue;
+    }
     const res = await T.deleteSyncFile(token, id);
     if (!res.ok && res.status !== 404) {
       deletedAll = false;
@@ -349,7 +442,7 @@ async function _mergeFiles(token, local, files) {
   // A file left behind is found again by the next round's lookup; that round must not be skipped.
   if (deletedAll) {
     _lookedUp = true;
-    _rememberFile(merged);
+    _rememberFile(held);
   }
   return { status, uploaded };
 }

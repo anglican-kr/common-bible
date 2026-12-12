@@ -192,6 +192,8 @@ const CACHE_KEY = "bible-drive-cache-log-file-id";
  * A Drive appDataFolder of named files. `calls` records every request; `failNext(op, status)` makes the next request
  * of that kind answer with that status. Each file gets a createdTime on the fake server's clock, one second after the
  * last, unless `put` is given one (null leaves it out of the listing). The listing is in the map's order.
+ * `afterUpload(fn)` queues a step that runs right after the next upload that succeeds, before it answers: another device
+ * writing the file between this device's upload and the download that checks it. One step per upload, in order.
  */
 function makeFakeDrive() {
   /** @type {Map<string, { name: string, doc: unknown, createdTime?: string | null }>} */
@@ -200,6 +202,8 @@ function makeFakeDrive() {
   const calls = [];
   /** @type {Record<string, number>} */
   const failures = {};
+  /** @type {((fileId: string) => void)[]} */
+  const afterUploads = [];
   let nextId = 1;
   /** @param {string} op */
   const takeFailure = (op) => {
@@ -212,6 +216,8 @@ function makeFakeDrive() {
     calls,
     /** @param {"find" | "download" | "upload" | "delete"} op @param {number} status */
     failNext(op, status) { failures[op] = status; },
+    /** @param {(fileId: string) => void} fn */
+    afterUpload(fn) { afterUploads.push(fn); },
     /** @param {string} name @param {unknown} doc @param {{ id?: string, createdTime?: string | null }} [opts] */
     put(name, doc, { id = `id-${nextId}`, createdTime = new Date(Date.UTC(2026, 11, 12, 0, 0, nextId)).toISOString() } = {}) {
       nextId++;
@@ -249,9 +255,11 @@ function makeFakeDrive() {
         const file = files.get(fileId);
         if (!file) return { ok: false, status: 404, etag: null };
         file.doc = plain(body);
+        afterUploads.shift()?.(fileId);
         return { ok: true, status: 200, etag: null };
       }
       const id = this.put(name ?? "", plain(body));
+      afterUploads.shift()?.(id);
       return { ok: true, status: 200, etag: null, fileId: id };
     },
     /** @param {string} _token @param {string} fileId */
@@ -621,9 +629,199 @@ test("one file: the first round looks it up once even with an id cached, later r
   const { readingLog } = loadReadingLog({ transport: drive, clock, initialStorage: { [CACHE_KEY]: id } });
   await readingLog.add(/** @type {any} */ (A));
   await readingLog.syncFile("tok");
-  assert.deepEqual(drive.calls.map((c) => c.op), ["find", "download", "upload"]);
+  assert.deepEqual(drive.calls.map((c) => c.op), ["find", "download", "upload", "download"]);
   clock.now += LOG_RESYNC_MS;
   await readingLog.syncFile("tok");
-  assert.deepEqual(drive.calls.map((c) => c.op), ["find", "download", "upload", "download"]);
+  assert.deepEqual(drive.calls.map((c) => c.op), ["find", "download", "upload", "download", "download"]);
   assert.ok(!drive.calls.some((c) => c.op === "delete"));
+});
+
+// ── syncFile: checking the file after an upload ──────────────────────────────
+// Drive sends no ETag in production, so two devices' uploads at nearly the same time are last-writer-wins: the later can
+// replace the file with a version that lacks the other's new entries. After every upload the round downloads the file
+// again and checks that it holds every entry it sent. Only then does it remember the file (the 10-minute hold-back) or,
+// in the merge of several files, delete the others. Otherwise it takes what the file holds now and uploads the union
+// once more (2 uploads per round at most); still not there, it stops, and the next round runs.
+
+const D = [40, "num", 4, 1];
+const E = [50, "deu", 5, 2];
+
+/** Another device's stale upload: what the file held before this device's upload, plus its own entries. */
+const overwrite = (/** @type {ReturnType<typeof makeFakeDrive>} */ drive, /** @type {unknown[]} */ entries) =>
+  (/** @type {string} */ id) => { drive.files.get(id).doc = { schemaVersion: 1, entries }; };
+
+test("one round: the upload is checked with one download, and a round that uploads nothing sends no check", async () => {
+  const drive = makeFakeDrive();
+  const id = drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  const clock = { now: T0 };
+  const { readingLog } = loadReadingLog({ transport: drive, clock, initialStorage: { [CACHE_KEY]: id } });
+  await readingLog.add(/** @type {any} */ (A));
+  await readingLog.syncFile("tok");
+  assert.deepEqual(drive.calls.map((c) => c.op), ["find", "download", "upload", "download"]);
+  clock.now += LOG_RESYNC_MS;
+  await readingLog.syncFile("tok");
+  assert.deepEqual(drive.calls.map((c) => c.op).slice(4), ["download"], "nothing to upload: nothing to check");
+});
+
+test("the created file is checked too, and remembered only then", async () => {
+  const drive = makeFakeDrive();
+  const clock = { now: T0 };
+  const { readingLog } = loadReadingLog({ transport: drive, clock });
+  await readingLog.add(/** @type {any} */ (A));
+  await readingLog.syncFile("tok");
+  assert.deepEqual(drive.calls.map((c) => c.op), ["find", "upload", "download"]);
+  clock.now += 1000;
+  assert.equal((await readingLog.syncFile("tok")).skipped, true);
+});
+
+test("a file replaced between the upload and the check: this round takes it in, uploads the union again and checks it", async () => {
+  const drive = makeFakeDrive();
+  const id = drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  const clock = { now: T0 };
+  const { readingLog, logEntries } = loadReadingLog({ transport: drive, clock, initialStorage: { [CACHE_KEY]: id } });
+  await readingLog.add(/** @type {any} */ (A));
+  drive.afterUpload(overwrite(drive, [B, D]));   // the other device read [B] and added D
+  const result = await readingLog.syncFile("tok");
+  assert.equal(result.uploaded, true);
+  assert.equal(drive.uploads().length, 2);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B, D] }, "both devices' entries");
+  assert.deepEqual(plain(await readingLog.all()), [A, B, D]);
+  assert.ok(logEntries.some((e) => e.event === "readingLogVerifyFailed"));
+  clock.now += 1000;
+  assert.equal((await readingLog.syncFile("tok")).skipped, true, "checked the second time: remembered");
+});
+
+test("a newly created file replaced before the check is repaired in the same round", async () => {
+  const drive = makeFakeDrive();
+  const { readingLog, localStorage } = loadReadingLog({ transport: drive });
+  await readingLog.add(/** @type {any} */ (A));
+  drive.afterUpload(overwrite(drive, [D]));
+  const result = await readingLog.syncFile("tok");
+  const [createdId] = [...drive.files.keys()];
+  assert.equal(result.createdId, createdId);
+  assert.equal(localStorage.getItem(CACHE_KEY), createdId);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, D] });
+  assert.deepEqual(drive.uploads().map((c) => c.fileId ?? null), [null, createdId], "the second upload updates it");
+});
+
+test("replaced twice: the round stops after 2 uploads, remembers nothing, and the next round repairs it", async () => {
+  const drive = makeFakeDrive();
+  const id = drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  const clock = { now: T0 };
+  const { readingLog } = loadReadingLog({ transport: drive, clock, initialStorage: { [CACHE_KEY]: id } });
+  await readingLog.add(/** @type {any} */ (A));
+  drive.afterUpload(overwrite(drive, [B, D]));
+  drive.afterUpload(overwrite(drive, [B, D, E]));
+  await readingLog.syncFile("tok");
+  assert.equal(drive.uploads().length, 2, "at most 2 uploads in a round");
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [B, D, E] });
+
+  clock.now += 1000;   // within the 10 minutes: not held back, because nothing was remembered
+  const next = await readingLog.syncFile("tok");
+  assert.equal(next.skipped, undefined);
+  assert.equal(next.uploaded, true);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B, D, E] });
+  assert.deepEqual(plain(await readingLog.all()), [A, B, D, E]);
+  assert.equal((await readingLog.syncFile("tok")).skipped, true);
+});
+
+test("a file of another schema found at the check is not overwritten again", async () => {
+  const drive = makeFakeDrive();
+  const id = drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  const { readingLog } = loadReadingLog({ transport: drive, initialStorage: { [CACHE_KEY]: id } });
+  await readingLog.add(/** @type {any} */ (A));
+  drive.afterUpload((fileId) => { drive.files.get(fileId).doc = { schemaVersion: 2, entries: [B, D] }; });
+  await readingLog.syncFile("tok");
+  assert.equal(drive.uploads().length, 1);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 2, entries: [B, D] });
+  assert.deepEqual(plain(await readingLog.all()), [A, B, D], "its entries still come into the DB");
+});
+
+test("a failed check download: nothing remembered, and the next round runs", async () => {
+  const drive = makeFakeDrive();
+  const id = drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  const clock = { now: T0 };
+  const { readingLog, logEntries } = loadReadingLog({ transport: drive, clock, initialStorage: { [CACHE_KEY]: id } });
+  await readingLog.add(/** @type {any} */ (A));
+  drive.afterUpload(() => drive.failNext("download", 503));
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(plain(result), { status: 503, uploaded: true });
+  assert.equal(drive.uploads().length, 1, "no second upload without knowing what the file holds");
+  assert.ok(logEntries.some((e) => e.event === "readingLogVerifyFailed" && e.status === 503));
+  clock.now += 1000;
+  const next = await readingLog.syncFile("tok");
+  assert.equal(next.skipped, undefined);
+  assert.ok(drive.calls.at(-1)?.op === "download");
+  assert.equal((await readingLog.syncFile("tok")).skipped, true, "the file did hold it: remembered now");
+});
+
+test("merge: a failed check download deletes nothing and remembers nothing", async () => {
+  const { drive, first, second } = twoFiles();
+  const clock = { now: T0 };
+  const { readingLog } = loadReadingLog({ transport: drive, clock });
+  await readingLog.add(/** @type {any} */ (C));
+  drive.afterUpload(() => drive.failNext("download", 503));
+  await readingLog.syncFile("tok");
+  assert.deepEqual([...drive.files.keys()], [first, second]);
+  assert.ok(!drive.calls.some((c) => c.op === "delete"));
+  clock.now += 1000;
+  const next = await readingLog.syncFile("tok");
+  assert.equal(next.skipped, undefined);
+  assert.deepEqual([...drive.files.keys()], [first], "the next round completes the merge");
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B, C] });
+});
+
+test("merge: when the DB does not take the other file's entries, nothing is deleted", async () => {
+  const { drive, first, second } = twoFiles();
+  const clock = { now: T0 };
+  const { readingLog, idb } = loadReadingLog({ transport: drive, clock });
+  await settle();
+  const withStore = idb.withStore;
+  let fail = true;
+  idb.withStore = (...args) => (fail && args[2] === "readwrite"
+    ? Promise.reject(new DOMException("full", "QuotaExceededError")) : withStore(...args));
+  const result = await readingLog.syncFile("tok");
+  assert.equal(result.uploaded, true, "the union still goes up");
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B] });
+  assert.deepEqual([...drive.files.keys()], [first, second], "not deleted: this device's DB lacks B");
+  assert.ok(!drive.calls.some((c) => c.op === "delete"));
+
+  fail = false;
+  clock.now += 1000;
+  const next = await readingLog.syncFile("tok");
+  assert.equal(next.skipped, undefined);
+  assert.deepEqual([...drive.files.keys()], [first]);
+  assert.deepEqual(plain(await readingLog.all()), [A, B]);
+});
+
+test("merge: the kept file replaced before each check deletes nothing, and the next round completes the merge", async () => {
+  const { drive, first, second } = twoFiles();
+  const clock = { now: T0 };
+  const { readingLog } = loadReadingLog({ transport: drive, clock });
+  await readingLog.add(/** @type {any} */ (C));
+  // A device that read the kept file before the merge uploads it again, without B (only the second file held B).
+  drive.afterUpload(overwrite(drive, [A, D]));
+  drive.afterUpload(overwrite(drive, [A, D, E]));
+  await readingLog.syncFile("tok");
+  assert.equal(drive.uploads().length, 2);
+  assert.deepEqual([...drive.files.keys()], [first, second], "B is still in the second file");
+  assert.ok(!drive.calls.some((c) => c.op === "delete"));
+
+  clock.now += 1000;
+  const next = await readingLog.syncFile("tok");
+  assert.equal(next.skipped, undefined);
+  assert.deepEqual([...drive.files.keys()], [first]);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B, C, D, E] });
+  assert.deepEqual(plain(await readingLog.all()), [A, B, C, D, E]);
+});
+
+test("merge: the kept file replaced once is repaired in the same round, and then the other is deleted", async () => {
+  const { drive, first } = twoFiles();
+  const { readingLog } = loadReadingLog({ transport: drive });
+  await readingLog.add(/** @type {any} */ (C));
+  drive.afterUpload(overwrite(drive, [A, D]));
+  await readingLog.syncFile("tok");
+  assert.equal(drive.uploads().length, 2);
+  assert.deepEqual([...drive.files.keys()], [first]);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B, C, D] });
 });

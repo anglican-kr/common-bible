@@ -64,6 +64,11 @@ class FakeDrive:
             self._files = {}
             self._etag = "etag-0"
             self._etag_n = 0
+        self.requests = []
+        self.hold_list = False
+        self.hold_create = False
+        self.fail_list = None
+        self.held = []
 
     def _ids_named(self, name: str) -> list[str]:
         return [fid for fid, f in self._files.items() if f["name"] == name]
