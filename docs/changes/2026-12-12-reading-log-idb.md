@@ -37,22 +37,23 @@ ADR-078의 1단계다(설계 `docs/design/verse-reading-progress.md` §7). 장�
 6. `js/idb.js` 머리 주석의 사용처에 `reading-log.js`를 넣고, 그 모듈은 불러올 때 DB를 열어 스크립트 차례(`idb.js` defer가 모듈보다 먼저)에 기댄다고 적었다.
 7. 캐시한 기록 파일 식별자를 읽는 함수가 상태 기계와 `reading-log.js`에 따로 있었다. `readingLog.cachedFileId()` 하나로 모으고, 모듈이 없는 페이지에서는 캐시를 읽지 않는다(그 페이지의 캐시는 모듈이 쓴 적이 없고, 이름으로 찾기가 그 파일을 찾는다).
 8. 두 기기의 첫 동기화가 겹쳐 생긴 `reading-log.json` 둘은 운영에서 저절로 합쳐지지 않았다(사용자 결정으로 기록만 하지 않고 바로 고쳤다). 앱을 연 뒤 첫 맞추기는 식별자를 캐시했어도 이름으로 찾고, 둘 이상이면 드라이브가 가장 먼저 만든 파일(`createdTime`, 같거나 없으면 가장 작은 식별자)에 모든 건을 모아 올린 뒤 나머지를 지운다. 기록이 아닌 파일이 끼면 그 회차에는 올리거나 지우지 않는다. 이를 위해 `findSyncFileId`가 파일마다 `createdTime`을 함께 돌려준다(`fileId`, `fileIds`는 그대로).
+9. 두 기기가 거의 같은 때 올리면 나중 것이 앞의 기기의 새 건이 빠진 파일로 덮는데, 덮인 기기는 올린 뒤 제 건이 파일에 있다고 기억해 10분 동안 다시 올리지 않았다. 그사이 그 기기의 저장 공간이 지워지면 그 건을 잃었다. 합치기는 DB가 다른 파일의 건을 받지 못했어도 그 파일을 지웠다. 사용자 결정으로 머지 전에 고쳤다(2026-12-12). 올릴 때마다(고치기, 새 파일 만들기, 합치기) 그 파일을 다시 받아 올린 건이 모두 있는지 확인하고(`_uploadVerified`), 확인된 때만 기억하고 합치기의 나머지 파일을 지운다. 빠졌으면 다시 받은 건을 DB에 넣고 모은 결과를 한 번 더 올려 확인한다(한 회차에 두 번까지). 그래도 안 되면 기억하지 않아 다음 동기화가 다시 맞춘다. 합치기는 DB가 그 파일의 건을 모두 받았을 때만 지운다. 함께 고친 것: 모듈 머리 주석의 「옛 칸을 매번 모두 가져온다」(그대로면 건너뛴다), e2e 가짜 Drive의 `reset()`이 요청 기록과 붙잡기, 실패 설정을 다시 비우게 했다.
 
 ## 검증
 
-- `node --test tests/unit/*.test.js`: 실패 0. 새 `reading-log.test.js` 48건, `state-machine.test.js` +11, `store-v2.test.js` +3, `transport.test.js` +3, `debug-log.test.js` +1.
+- `node --test tests/unit/*.test.js`: 실패 0. 새 `reading-log.test.js` 59건(9의 확인 시험 11건 포함, 고치기 전에 12건 실패를 확인), `state-machine.test.js` +11, `store-v2.test.js` +3, `transport.test.js` +3, `debug-log.test.js` +1.
 - `npm run typecheck`: 오류 0.
 - `python3 tools/prose/prose.py lint --changed origin/dev`: 조사, 물결표, 용어 0.
 - e2e `test_reading_progress.py`의 읽은 때의 기록 시험은 사용자 자료 DB를 읽게 고쳤다(구현 커밋에서 실행).
-- e2e `test_drive_sync.py`(새 시험 `test_reading_log_reaches_its_own_file_and_delete_removes_both` 포함)와 `test_reading_progress.py`: 이 작업 폴더의 서버를 8091 포트로 띄워 실행, 63건 통과. `test_drive_mobile_settings_view_redraws_after_delete`는 「연결」이 보이자마자 파일이 지워졌다고 보았는데, 지우기는 새로 고침이 시작한 회차를 기다리므로 지워질 때까지 기다리게 고쳤다(앱을 연 뒤 첫 맞추기가 기록 파일을 다시 찾게 되어(8) 회차가 길어지며 드러났다).
+- e2e `test_drive_sync.py`(새 시험 `test_reading_log_reaches_its_own_file_and_delete_removes_both` 포함)와 `test_reading_progress.py`: 이 작업 폴더의 서버를 8091 포트로 띄워 실행, 63건 통과(9를 고친 뒤 다시 실행). `test_drive_mobile_settings_view_redraws_after_delete`는 「연결」이 보이자마자 파일이 지워졌다고 보았는데, 지우기는 새로 고침이 시작한 회차를 기다리므로 지워질 때까지 기다리게 고쳤다(앱을 연 뒤 첫 맞추기가 기록 파일을 다시 찾게 되어(8) 회차가 길어지며 드러났다).
 
 ## 갱신한 문서
 
-- `docs/decisions/078-verse-reading-progress.md`: 상태(1단계 구현 완료), §4 첫 문장, 맞출 것이 없을 때 건너뛰는 규칙, 덮인 건이 다시 올라가는 때, 파일 둘의 합치기, 옛 칸 가져오기 건너뛰기
+- `docs/decisions/078-verse-reading-progress.md`: 상태(1단계 구현 완료), §4 첫 문장, 맞출 것이 없을 때 건너뛰는 규칙, 올린 뒤의 확인과 다시 올리기, 파일 둘의 합치기(지우는 조건), 옛 칸 가져오기 건너뛰기
 - `docs/decisions/015-storage-strategy.md`: D1의 동기화 저장소 설명, D3 원칙(사용자 자료 DB를 읽은 때의 기록이 처음 만들었다, 장의 횟수 등은 D1에 남는다), D6 아래 문장
-- `docs/design/verse-reading-progress.md`: §7 「맞출 것이 없으면 건너뛴다」(Claude 판단), 덮인 건이 다시 올라가는 때, 파일 둘의 합치기(사용자 결정), 옛 칸 가져오기 건너뛰기와 옛 칸에 더할 때의 동기화 예약
+- `docs/design/verse-reading-progress.md`: §7 「맞출 것이 없으면 건너뛴다」(Claude 판단), 올린 뒤의 확인(사용자 결정), 파일 둘의 합치기와 지우는 조건(사용자 결정), 옛 칸 가져오기 건너뛰기와 옛 칸에 더할 때의 동기화 예약
 - `js/idb.js`: 머리 주석의 사용처
-- `docs/topics/sync.md`: 「지금 동작」에 「읽은 때의 기록을 따로 둔 파일로 동기화한다」(파일 둘의 합치기, 옛 칸이 그대로면 가져오지 않기, 옛 칸에 더할 때 동기화 예약), `log`가 옛 칸이 된 것, known-issues §33의 읽은 때의 기록(기기 저장은 옮겼고 나눠 올리기는 남았다), 「남은 일」의 올릴 때 빠지는 건, 「결정」에 ADR-078
+- `docs/topics/sync.md`: 「지금 동작」에 「읽은 때의 기록을 따로 둔 파일로 동기화한다」(올린 뒤의 확인, 파일 둘의 합치기와 지우는 조건, 옛 칸이 그대로면 가져오지 않기, 옛 칸에 더할 때 동기화 예약), `log`가 옛 칸이 된 것, known-issues §33의 읽은 때의 기록(기기 저장은 옮겼고 나눠 올리기는 남았다), 「남은 일」의 올릴 때 빠지는 건, 「결정」에 ADR-078
 - `docs/topics/bookmark.md`: 「장을 읽었는지 잰다」의 기록 줄(`readLogEntry`, `window.readingLog.add`, 기다리지 않는 쓰기의 한계), 「결정」에 ADR-078
 - `docs/architecture.md`: §1 그림의 개수, §4 모듈 표(`reading-log.js`, 상태 기계와 `store-v2.js`), §4.3 연결 해제와 기록 파일, §5 키(`bible-user-data`, `bible-drive-cache-log-file-id`, `reading-log.json`), 부록 A의 078, 부록 B
 - `docs/roadmap.md`: 「저장소 조사」 3을 북마크와 읽기 기록의 나머지로 좁힘
