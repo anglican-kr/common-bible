@@ -2,12 +2,12 @@
 date: 2026-12-11
 branch: claude/intelligent-gates-uj8apo
 pr: 914
-title: "docs: 절 단위 읽기 기록의 설계 초안"
+title: "docs: 절 단위 읽기 기록의 설계와 1단계 계획"
 ---
 
 ## 요약
 
-읽기 기록(ADR-069)을 절 단위로 바꾸고 전례독서 화면에서 읽은 성서 본문도 완독 계산에 넣는 일의 설계 초안을 시작했다(`docs/design/verse-reading-progress.md`). 브레인스토밍 중에 정한 것과 아직 묻는 것을 그 자리에서 적는 문서다. 코드는 바꾸지 않았다. 설계가 끝나면 결정을 ADR로 옮긴다. 그 일과 이어지는 설계는 뒤의 PR과 그 원장에 적는다.
+읽기 기록(ADR-069)을 절 단위로 바꾸고 전례독서와 전례시편 화면에서 읽은 성서 본문도 완독 계산에 넣는 일의 설계(`docs/design/verse-reading-progress.md`, 사용자 승인 2026-12-12)와 그 1단계의 구현 계획(`docs/design/verse-reading-progress-stage1-plan.md`)이다. 코드는 바꾸지 않았다. 결정은 1단계 구현 PR의 첫 작업에서 ADR-078로 옮긴다.
 
 ## 확정 · 근거
 
