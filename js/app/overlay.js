@@ -266,7 +266,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       if (onOpen) onOpen();
 
+      // A close (or close and reopen) before the next frame cancels this focus: it would move focus off the element
+      // close() handed it back to, onto the closing panel, which then hides and leaves focus on <body>.
+      const openSeq = _seq;
       requestAnimationFrame(() => {
+        if (!_open || openSeq !== _seq) return;
         const target = resolveInitialFocus();
         if (target && typeof target.focus === "function") target.focus();
       });
