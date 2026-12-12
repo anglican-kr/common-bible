@@ -64,7 +64,8 @@ async function add(entry) {
     return true;
   } catch (err) {
     _logError("readingLogAdd", err);
-    S.appendLegacyLog(entry);
+    const outcome = S.appendLegacyLog(entry);
+    if (outcome !== "saved") window.syncDebugLog?.log({ kind: "ERROR", event: "readingLogLegacyFallback", outcome });
     return false;
   }
 }
@@ -97,7 +98,115 @@ async function all() {
   return window.syncStoreV2.mergeLog(values, []);
 }
 
-window.readingLog = { USER_DATA_DB, add, putMany, all, importLegacy };
+// ── reading-log.json on Drive ────────────────────────────────────────────────
+// docs/design/verse-reading-progress.md §7 「드라이브의 따로 둔 파일」. The sync state machine calls syncFile after each
+// bookmark sync that succeeds. A failure here ends this round only: the next sync tries again from the top.
+
+const LOG_FILE_NAME = "reading-log.json";
+const LOG_FILE_CACHE_KEY = "bible-drive-cache-log-file-id";
+const _LOG_SCHEMA = 1;
+
+/** @returns {string | null} */
+function _cachedFileId() {
+  try {
+    return localStorage.getItem(LOG_FILE_CACHE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+// A refused write is ignored: the next sync looks the file up again.
+/** @param {string} fileId */
+function _cacheFileId(fileId) {
+  try {
+    localStorage.setItem(LOG_FILE_CACHE_KEY, fileId);
+  } catch { /* ignored */ }
+}
+
+/** Forgets the cached id of reading-log.json. */
+function clearFileCache() {
+  try {
+    localStorage.removeItem(LOG_FILE_CACHE_KEY);
+  } catch { /* ignored */ }
+}
+
+/**
+ * One round of matching the DB with reading-log.json. Never rejects. `status` is the HTTP status of the last request
+ * (0 for a network failure, and for a failure on this device: the DB, or an exception, which is logged); 200 when there
+ * was nothing to do. `createdId` is the id of the file this round made.
+ * @param {string} token
+ * @returns {Promise<{ status: number, createdId?: string, uploaded: boolean }>}
+ */
+async function syncFile(token) {
+  try {
+    return await _syncFile(token);
+  } catch (err) {
+    _logError("readingLogSyncFile", err);
+    return { status: 0, uploaded: false };
+  }
+}
+
+/** @param {string} token @returns {Promise<{ status: number, createdId?: string, uploaded: boolean }>} */
+async function _syncFile(token) {
+  const T = window.syncTransport;
+  const S = window.syncStoreV2;
+  await importLegacy();
+
+  let fileId = _cachedFileId();
+  if (!fileId) {
+    const found = await T.findSyncFileId(token, LOG_FILE_NAME);
+    if (found.status < 200 || found.status >= 300) return { status: found.status, uploaded: false };
+    fileId = found.fileId;
+  }
+
+  const local = await all();
+
+  if (!fileId) {
+    const res = await T.uploadSyncFile(token, { schemaVersion: _LOG_SCHEMA, entries: local }, { name: LOG_FILE_NAME });
+    if (!res.ok) return { status: res.status, uploaded: false };
+    if (!res.fileId) return { status: res.status, uploaded: true };
+    _cacheFileId(res.fileId);
+    return { status: res.status, createdId: res.fileId, uploaded: true };
+  }
+
+  const { doc, status = 0 } = await T.downloadSyncFile(token, fileId);
+  if (status === 404) {
+    clearFileCache();
+    return { status, uploaded: false };
+  }
+  if (status < 200 || status >= 300) return { status, uploaded: false };
+  // A file found by lookup is cached only once it has been read.
+  _cacheFileId(fileId);
+
+  const file = /** @type {{ schemaVersion?: unknown, entries?: unknown } | null} */ (
+    typeof doc === "object" && doc !== null && !Array.isArray(doc) ? doc : null);
+  const entries = Array.isArray(file?.entries) ? file.entries.filter(S.isLogEntry) : null;
+  if (entries) {
+    const have = new Set(local.map((e) => JSON.stringify(e)));
+    const fresh = entries.filter((e) => !have.has(JSON.stringify(e)));
+    // A DB that cannot take them now takes them at a later sync; what this device holds still goes up.
+    try {
+      await putMany(fresh);
+    } catch (err) {
+      _logError("readingLogSyncFilePut", err);
+    }
+  }
+  // Another schema, or not a log document: left as it is.
+  if (!entries || file?.schemaVersion !== _LOG_SCHEMA) return { status, uploaded: false };
+
+  const remote = new Set(entries.map((e) => JSON.stringify(e)));
+  if (local.every((e) => remote.has(JSON.stringify(e)))) return { status, uploaded: false };
+
+  const res = await T.uploadSyncFile(token, { schemaVersion: _LOG_SCHEMA, entries: S.mergeLog(local, entries) },
+    { fileId });
+  if (res.status === 404) clearFileCache();
+  return { status: res.status, uploaded: res.ok };
+}
+
+window.readingLog = {
+  USER_DATA_DB, LOG_FILE_NAME, LOG_FILE_CACHE_KEY,
+  add, putMany, all, importLegacy, syncFile, clearFileCache,
+};
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that
 // this file is module-scoped, isolating function/typedef names.

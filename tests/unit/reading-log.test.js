@@ -103,3 +103,239 @@ test("USER_DATA_DB is the user-data DB, version 1", async () => {
   assert.equal(readingLog.USER_DATA_DB.name, DB);
   assert.equal(readingLog.USER_DATA_DB.version, 1);
 });
+
+test("add logs the legacy fallback when the old slot does not take the entry", async () => {
+  const { readingLog, store, logEntries } = loadReadingLog({ idb: "failing" });
+  store.appendLegacyLog = () => "full";
+  assert.equal(await readingLog.add([10, "gen", 1, 30]), false);
+  assert.ok(logEntries.some((e) => e.kind === "ERROR" && e.event === "readingLogLegacyFallback" && e.outcome === "full"));
+});
+
+test("add does not log the legacy fallback when the old slot takes the entry", async () => {
+  const { readingLog, logEntries } = loadReadingLog({ idb: "failing" });
+  await readingLog.add([10, "gen", 1, 30]);
+  assert.ok(!logEntries.some((e) => e.event === "readingLogLegacyFallback"));
+});
+
+// ── syncFile: reading-log.json on Drive ──────────────────────────────────────
+
+const FILE = "reading-log.json";
+const CACHE_KEY = "bible-drive-cache-log-file-id";
+
+/**
+ * A Drive appDataFolder of named files. `calls` records every request; `failNext(op, status)` makes the next request
+ * of that kind answer with that status.
+ */
+function makeFakeDrive() {
+  /** @type {Map<string, { name: string, doc: unknown }>} */
+  const files = new Map();
+  /** @type {{ op: string, name?: string, fileId?: string, body?: unknown }[]} */
+  const calls = [];
+  /** @type {Record<string, number>} */
+  const failures = {};
+  let nextId = 1;
+  /** @param {string} op */
+  const takeFailure = (op) => {
+    const status = failures[op];
+    delete failures[op];
+    return status;
+  };
+  return {
+    files,
+    calls,
+    /** @param {"find" | "download" | "upload"} op @param {number} status */
+    failNext(op, status) { failures[op] = status; },
+    /** @param {string} name @param {unknown} doc */
+    put(name, doc) {
+      const id = `id-${nextId++}`;
+      files.set(id, { name, doc });
+      return id;
+    },
+    /** @param {string} name */
+    docNamed(name) { return [...files.values()].find((f) => f.name === name)?.doc; },
+    uploads() { return calls.filter((c) => c.op === "upload"); },
+    /** @param {string} _token @param {string} name */
+    async findSyncFileId(_token, name) {
+      calls.push({ op: "find", name });
+      const failed = takeFailure("find");
+      if (failed !== undefined) return { fileId: null, fileIds: [], status: failed };
+      const ids = [...files].filter(([, f]) => f.name === name).map(([id]) => id);
+      return { fileId: ids[0] ?? null, fileIds: ids, status: 200 };
+    },
+    /** @param {string} _token @param {string} fileId */
+    async downloadSyncFile(_token, fileId) {
+      calls.push({ op: "download", fileId });
+      const failed = takeFailure("download");
+      if (failed !== undefined) return { doc: null, etag: null, status: failed };
+      const file = files.get(fileId);
+      if (!file) return { doc: null, etag: null, status: 404 };
+      return { doc: plain(file.doc), etag: null, status: 200 };
+    },
+    /** @param {string} _token @param {unknown} body @param {{ fileId?: string, name?: string }} opts */
+    async uploadSyncFile(_token, body, { fileId, name } = {}) {
+      calls.push({ op: "upload", fileId, name, body: plain(body) });
+      const failed = takeFailure("upload");
+      if (failed !== undefined) return { ok: false, status: failed, etag: null };
+      if (fileId) {
+        const file = files.get(fileId);
+        if (!file) return { ok: false, status: 404, etag: null };
+        file.doc = plain(body);
+        return { ok: true, status: 200, etag: null };
+      }
+      const id = this.put(name ?? "", plain(body));
+      return { ok: true, status: 200, etag: null, fileId: id };
+    },
+  };
+}
+
+const A = [10, "gen", 1, 30];
+const B = [20, "exo", 2, 40];
+
+test("LOG_FILE_NAME and LOG_FILE_CACHE_KEY", () => {
+  const { readingLog } = loadReadingLog();
+  assert.equal(readingLog.LOG_FILE_NAME, FILE);
+  assert.equal(readingLog.LOG_FILE_CACHE_KEY, CACHE_KEY);
+});
+
+test("creates the file with every entry when there is none", async () => {
+  const drive = makeFakeDrive();
+  const { readingLog, localStorage } = loadReadingLog({ transport: drive });
+  await readingLog.putMany([B, A]);
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B] });
+  const [createdId] = [...drive.files.keys()];
+  assert.equal(localStorage.getItem(CACHE_KEY), createdId);
+  assert.deepEqual(plain(result), { status: 200, createdId, uploaded: true });
+});
+
+test("takes the file's new entries and uploads the union", async () => {
+  const drive = makeFakeDrive();
+  drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  const { readingLog } = loadReadingLog({ transport: drive });
+  await readingLog.add(/** @type {any} */ (A));
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(plain(await readingLog.all()), [A, B]);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B] });
+  assert.equal(result.uploaded, true);
+  assert.equal(result.status, 200);
+  assert.equal(result.createdId, undefined);
+});
+
+test("a second sync with nothing new uploads nothing", async () => {
+  const drive = makeFakeDrive();
+  drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  const { readingLog } = loadReadingLog({ transport: drive });
+  await readingLog.add(/** @type {any} */ (A));
+  await readingLog.syncFile("tok");
+  const before = drive.uploads().length;
+  const result = await readingLog.syncFile("tok");
+  assert.equal(drive.uploads().length, before);
+  assert.deepEqual(plain(result), { status: 200, uploaded: false });
+  // The id found the first time is cached: the second sync does not look again.
+  assert.equal(drive.calls.filter((c) => c.op === "find").length, 1);
+});
+
+test("does not overwrite a file of another schema", async () => {
+  const drive = makeFakeDrive();
+  drive.put(FILE, { schemaVersion: 2, entries: [B] });
+  const { readingLog } = loadReadingLog({ transport: drive });
+  await readingLog.add(/** @type {any} */ (A));
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(plain(await readingLog.all()), [A, B]);
+  assert.equal(drive.uploads().length, 0);
+  assert.equal(result.uploaded, false);
+});
+
+for (const doc of [{ entries: "x" }, null]) {
+  test(`a file that is not a log document is left alone (${JSON.stringify(doc)})`, async () => {
+    const drive = makeFakeDrive();
+    drive.put(FILE, doc);
+    const { readingLog } = loadReadingLog({ transport: drive });
+    await readingLog.add(/** @type {any} */ (A));
+    const result = await readingLog.syncFile("tok");
+    assert.equal(drive.uploads().length, 0);
+    assert.equal(result.uploaded, false);
+    assert.deepEqual(plain(await readingLog.all()), [A]);
+  });
+}
+
+test("a 404 clears the cached id", async () => {
+  const drive = makeFakeDrive();
+  const { readingLog, localStorage } = loadReadingLog({ transport: drive, initialStorage: { [CACHE_KEY]: "gone" } });
+  const result = await readingLog.syncFile("tok");
+  assert.equal(localStorage.getItem(CACHE_KEY), null);
+  assert.equal(result.status, 404);
+  assert.equal(result.uploaded, false);
+  assert.equal(drive.uploads().length, 0);
+});
+
+test("a failed download ends the sync and keeps the cached id", async () => {
+  const drive = makeFakeDrive();
+  const id = drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  const { readingLog, localStorage } = loadReadingLog({ transport: drive, initialStorage: { [CACHE_KEY]: id } });
+  await readingLog.add(/** @type {any} */ (A));
+  drive.failNext("download", 0);
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(plain(result), { status: 0, uploaded: false });
+  assert.equal(localStorage.getItem(CACHE_KEY), id);
+  assert.equal(drive.uploads().length, 0);
+});
+
+test("a failed lookup creates nothing", async () => {
+  const drive = makeFakeDrive();
+  const { readingLog } = loadReadingLog({ transport: drive });
+  await readingLog.add(/** @type {any} */ (A));
+  drive.failNext("find", 500);
+  const result = await readingLog.syncFile("tok");
+  assert.equal(drive.uploads().length, 0);
+  assert.deepEqual(plain(result), { status: 500, uploaded: false });
+});
+
+test("a failed create is returned and caches nothing", async () => {
+  const drive = makeFakeDrive();
+  const { readingLog, localStorage } = loadReadingLog({ transport: drive });
+  await readingLog.add(/** @type {any} */ (A));
+  drive.failNext("upload", 503);
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(plain(result), { status: 503, uploaded: false });
+  assert.equal(localStorage.getItem(CACHE_KEY), null);
+});
+
+test("entries in the legacy field reach the file", async () => {
+  const drive = makeFakeDrive();
+  const { readingLog } = loadReadingLog({ transport: drive, initialStorage: legacyStorage([A]) });
+  await readingLog.syncFile("tok");
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A] });
+});
+
+test("syncFile does not reject when the DB cannot be read", async () => {
+  const drive = makeFakeDrive();
+  const { readingLog, logEntries } = loadReadingLog({ transport: drive, idb: "failing" });
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(plain(result), { status: 0, uploaded: false });
+  assert.equal(drive.uploads().length, 0);
+  assert.ok(logEntries.some((e) => e.kind === "ERROR" && e.event === "readingLogSyncFile"));
+});
+
+test("syncFile does not reject when the transport throws", async () => {
+  const { readingLog } = loadReadingLog();
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(plain(result), { status: 0, uploaded: false });
+});
+
+test("clearFileCache removes the cached id", () => {
+  const { readingLog, localStorage } = loadReadingLog({ initialStorage: { [CACHE_KEY]: "x" } });
+  readingLog.clearFileCache();
+  assert.equal(localStorage.getItem(CACHE_KEY), null);
+});
+
+test("a 404 on the upload clears the cached id", async () => {
+  const drive = makeFakeDrive();
+  const id = drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  const { readingLog, localStorage } = loadReadingLog({ transport: drive, initialStorage: { [CACHE_KEY]: id } });
+  await readingLog.add(/** @type {any} */ (A));
+  drive.failNext("upload", 404);
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(plain(result), { status: 404, uploaded: false });
+  assert.equal(localStorage.getItem(CACHE_KEY), null);
+});

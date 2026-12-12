@@ -551,6 +551,18 @@ export interface ReadingLogApi {
   all: () => Promise<ReadingLogEntry[]>;
   /** Copies the old `reading.log` slot into the DB, leaving the slot as it is. Logs a failure, never rejects. */
   importLegacy: () => Promise<void>;
+  /** The appDataFolder file that holds the log: `{"schemaVersion": 1, "entries": [...]}`. */
+  LOG_FILE_NAME: "reading-log.json";
+  /** localStorage key of the cached id of that file. */
+  LOG_FILE_CACHE_KEY: "bible-drive-cache-log-file-id";
+  /**
+   * One round of matching the DB with the Drive file (design §7). Never rejects. `status` is the last request's HTTP
+   * status (0 for a network failure or a failure on this device, 200 when there was nothing to do); `createdId` is the
+   * id of the file this round made.
+   */
+  syncFile: (token: string) => Promise<{ status: number; createdId?: string; uploaded: boolean }>;
+  /** Removes the cached file id. */
+  clearFileCache: () => void;
 }
 
 // ── Drive sync facade (drive-sync.js) ────────────────────────────────────────
