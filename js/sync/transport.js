@@ -385,10 +385,21 @@ async function driveFetch(path, { token, method = "GET", body, headers = {}, ifM
   };
 }
 
-// Looks up appDataFolder/sync.json. `status` tells "no file yet" (2xx with fileId null) apart from a
+// The Drive file this page syncs with: "sync.json" on the production host, "dev-sync.json" elsewhere, set by
+// drive-sync.js (`window._syncFileName`, the same host rule as the client ID). dev and production share one Google Cloud
+// project and so one appDataFolder per account; the prefix keeps a dev page from reading or writing production data
+// (사용자 결정 2026-12-12, topics/sync.md). Read at call time so a test can set it. The one place the default is decided: state-machine.js asks here too
+// (`syncTransport.driveFileName`), so the file its cache names and the file looked up and created never differ.
+/** @returns {string} */
+function _driveFileName() {
+  const name = window._syncFileName;
+  return typeof name === "string" && name !== "" ? name : "sync.json";
+}
+
+// Looks up the sync file in appDataFolder (_driveFileName). `status` tells "no file yet" (2xx with fileId null) apart from a
 // failed lookup (any other status; 0 = network error or an unreadable body) — read as "no file", a
 // failure made the sync cycle create a second sync.json next to the one it could not see. `fileIds`
-// lists every sync.json found (two devices' first syncs can each create one): the cycle uses the first,
+// lists every file of that name found (two devices' first syncs can each create one): the cycle uses the first,
 // 「파일도 삭제」 deletes them all.
 /**
  * @param {string} token
@@ -397,7 +408,7 @@ async function driveFetch(path, { token, method = "GET", body, headers = {}, ifM
 async function findSyncFileId(token) {
   try {
     const { res, ok, status } = await driveFetch(
-      "/files?spaces=appDataFolder&fields=files(id)&q=name='sync.json'",
+      `/files?spaces=appDataFolder&fields=files(id)&q=name='${_driveFileName()}'`,
       { token }
     );
     if (!ok) return { fileId: null, fileIds: [], status };
@@ -467,7 +478,7 @@ async function uploadSyncFile(token, body, { fileId, ifMatch } = {}) {
       });
       etag = res.headers.get("ETag");
     } else {
-      const meta = JSON.stringify({ name: "sync.json", parents: ["appDataFolder"] });
+      const meta = JSON.stringify({ name: _driveFileName(), parents: ["appDataFolder"] });
       const form = new FormData();
       form.append("metadata", new Blob([meta], { type: "application/json" }));
       form.append("file", new Blob([bodyStr], { type: "application/json" }));
@@ -514,6 +525,7 @@ window.syncTransport = {
   revokeToken,
   fetchUserInfo,
   driveFetch,
+  driveFileName: _driveFileName,
   findSyncFileId,
   downloadSyncFile,
   uploadSyncFile,
