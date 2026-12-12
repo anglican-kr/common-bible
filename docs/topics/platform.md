@@ -130,6 +130,12 @@ index.html은 모듈(`<script type="module">`)을 적힌 순서대로 실행한�
 
 ## 남은 일
 
+### 런타임 외부 라이브러리를 들일 수 있게 하고, 그 대신 SBOM을 관리한다 (사용자 결정 2026-12-12)
+
+- 지금은 런타임 의존성이 없다(`package.json`의 설명, ADR-001, ADR-012). 개발 도구(typescript, terser, acorn)만 버전을 고정해 둔다. 유닛 시험도 Node 내장만 쓴다(ADR-013).
+- 사용자가 이 원칙을 느슨하게 하기로 했다. 계기는 드라이브 동기화 재설계에서 CRDT 엔진(Automerge, Yjs, Loro, TinyBase 등)을 검토하게 된 것이다(`archive/research/2026-12-drive-multi-device-sync/`).
+- 대신 들인 라이브러리를 소프트웨어 구성 목록(SBOM)으로 관리한다. 처음으로 런타임 라이브러리를 들이는 PR에서 새 ADR로 정할 것: SBOM 형식(CycloneDX나 SPDX)과 만드는 때, 버전 고정과 잠금 파일, 라이선스 확인, 알려진 취약점 검사(CI), 빌드 없이 내려보낼지(파일을 저장소에 두고 무결성 값 붙이기) 묶어 보낼지, 서비스 워커의 미리 받을 목록과 CSP, 갱신 주기. ADR-001, ADR-012, ADR-013과 `package.json`의 설명을 함께 고친다.
+
 ### known-issues §2.1 — PR5c, 화면 등록 방식(`registerView`)으로 바꿀지 (2026-06-08 검토)
 
 `registerView`는 라우터가 화면 모듈을 직접 호출하는 대신, 각 화면 모듈이 자기 화면을 그리는 함수를 라우터의 목록(registry)에 등록하게 하는 방식이다. 호출하는 방향이 뒤집히므로 dispatch 역전이라고 불렀다.
