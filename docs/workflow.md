@@ -103,6 +103,7 @@
   - `prose/`: 문장 교정 도구다. `prose.py lint`는 문서와 코드 주석에서 기계로 찾을 수 있는 글쓰기 규칙 위반을 세고, `prose.py same-code`는 주석과 문서 말고 바뀐 코드가 없는지 본다(README). 교정할 파일의 순서와 상태는 `progress.md`에 있다.
 - CI(`.github/workflows/`)
   - `test.yml`: 필수 검사 「Unit tests」. Node 24로 `npm ci` 뒤에 `node --test tests/unit/*.test.js`와 `npm run typecheck`를 돌린다(ADR-012, 013). 유닛 테스트 가운데 `strip_deploy.test.js`가 설치한 도구를 쓴다(2026-12-02). 로컬에서도 `npm test` 전에 `npm ci`가 있어야 한다. `node_modules`를 원래 폴더로 이어 둔 작업 폴더는 #771이 머지된 뒤 원래 폴더에서 `npm ci`를 한 번 실행한다. 도구가 없으면 그 시험이 실행할 명령(`cd <앱 checkout> && npm ci`)을 적고 실패한다. 같은 잡이 `scripts/test_*.py`(릴리스 스크립트의 파이썬 유닛 테스트)도 실행한다. `pull_request` 이벤트로 실행되고, dev에 머지된 커밋에서 한 번 더 실행된다.
+  - `e2e.yml`: 검사 「e2e (달력)」, 「e2e (제목 표시줄과 탭 바)」. dev로 가는 PR에서 앱 파일, 데이터 포인터, e2e가 바뀌면 e2e 파일 넷을 잡 둘로 실행한다(ADR-076). 필수 검사가 아니다. 이 저장소의 브랜치에서 연 PR만 실행하고, 데이터 서브모듈을 받은 단계에서 데이터 키를 지운다. 시험의 「오늘」이 한국 날짜가 되도록 시간대를 `Asia/Seoul`로 둔다. 실패하면 로그의 실패한 시험을 보고, 코드가 그대로인데 결과가 오락가락하면 그 시험을 고치거나 목록에서 뺀다.
   - `prose.yml`: 문장 검사. PR이 고친 줄만 보고 경고만 낸다. 필수 검사가 아니다(`tools/prose/README.md`).
   - `deploy-dev.yml`: dev에 빌드를 바꾸는 push가 들어오면 dev.anglican.kr에 배포하고, 정식 태그가 없는 버전이면 태그와 pre-release를 만든다(ADR-072 §1, §3). 잡은 `plan`, `build`(환경 `build`), `deploy`, `retry`(환경 `dev`), `prerelease`다. 빌드 잡만 `npm ci --ignore-scripts`로 주석 제거 도구를 받고, 배포 잡은 서버 저장소의 `deploy.sh dev-ci`만 실행한다. 키와 서버 주소는 GitHub 환경의 시크릿에 있고, dev 키는 dev 말고는 바꾸지 못한다. 무엇을 하고 실패하면 무엇을 하는지는 워크플로의 머리 주석에 있다.
     - 이 저장소는 공개라 워크플로의 실행 로그를 누구나 본다. 로그에 남기지 않을 값은 키가 아니어도 변수(`vars`)가 아니라 시크릿에 둔다. 변수는 로그에 값이 그대로 찍히고, 시크릿은 `***`로 가려진다(2026-11-29).

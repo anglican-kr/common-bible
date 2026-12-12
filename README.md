@@ -212,7 +212,7 @@ scripts/
   strip_deploy.mjs      ← 배포 사본의 JS · CSS에서 주석과 공백 빼기 (서버 build-deploy.sh가 실행, ADR-001)
 tests/
   unit/                 ← 클라이언트 JS 유닛 테스트 (Node --test, ADR-013)
-  e2e/                  ← 브라우저 E2E 테스트 (로컬 전용)
+  e2e/                  ← 브라우저 E2E 테스트 (로컬. CI는 파일 넷만 실행, ADR-076)
 tools/
   booklet/              ← 개발자용 — 「전례독서」 책자 PDF ↔ 교회력 엔진 대조 (앱이 쓰지 않는다)
 .claude/

@@ -1,0 +1,136 @@
+name: E2E
+
+# `fix`가 몰린 화면의 e2e를 dev로 가는 PR마다 실행한다(ADR-076). 필수 검사가 아니다(§4).
+#
+# 실행하는 때(§2)
+#   - dev로 가는 PR에서 아래 `paths`의 파일이 바뀌었을 때. 데이터 포인터를 올리는 자동 PR(`sync/`)도 실행한다.
+#   - 이 저장소의 브랜치에서 연 PR만. 포크에서 온 PR에는 GitHub가 시크릿을 주지 않으므로 잡이 건너뛴다.
+#   - 머지한 뒤에는 다시 실행하지 않는다. 손으로 다시 돌리려면 실행 단추(workflow_dispatch)를 쓴다.
+#   - 필수 검사로 바꾸면 `paths` 거르기를 잡 안의 판정으로 옮긴다. 시작 조건으로 거르면 실행하지 않은 PR에서
+#     필수 검사가 「Expected」로 남아 머지가 막힌다(§4).
+#
+# 데이터 키(§3)
+#   - 저장소 시크릿 DATA_DEPLOY_KEY는 비공개 데이터 저장소의 읽기 전용 배포 키다(sync-data.yml, engine-data.yml과
+#     같은 키). 데이터 서브모듈을 받는 단계에만 넣고, 같은 단계의 끝에서 키 파일과 SSH 설정을 지운다. 그 뒤의 단계
+#     (패키지 설치, 브라우저 설치, 서버, 시험)는 키를 읽지 못한다.
+#   - `pull_request` 실행은 PR 쪽의 이 파일을 쓰므로, 키를 지우는 단계는 이 파일을 고친 브랜치를 막지 못한다. 막는
+#     것은 이 저장소에 브랜치를 올릴 수 있는 사람이 관리자뿐이라는 점이다.
+#   - tests/unit/workflows.test.js가 키를 지우는지와 포크 PR을 거르는지 본다.
+#
+# 실패하면 PR에 빨간 표시가 보이지만 머지는 막지 않는다. 로그에서 실패한 시험을 보고 고친다. 코드가 그대로인데
+# 결과가 오락가락하는 시험은 고치거나 목록에서 뺀다(§4).
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - "js/**"
+      - "css/**"
+      - "index.html"
+      - "sw.js"
+      - "sw-version.js"
+      - "data"
+      - "tests/e2e/**"
+      - "scripts/serve.py"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+# 저장소를 읽는 권한만 준다. 토큰은 checkout과 /meta 요청에만 쓴다.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# 같은 PR에 새 커밋이 오면 앞 실행을 멈춘다.
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.name }})
+    # 포크에서 온 PR은 건너뛴다(시크릿이 없다). 실행 단추는 이 저장소에서만 누를 수 있다.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # ubuntu-latest(26.04)는 Playwright 1.60이 Chromium의 시스템 패키지를 설치하지 못한다. 로컬과 같은 판의 Playwright로
+    # 시험하려고 24.04에 둔다. Playwright를 1.66 이상으로 올리면 ubuntu-latest로 되돌릴 수 있다.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 달력이 가장 길어 혼자 둔다(§1). 파일을 더하거나 빼면 ADR-076 §1을 고친다.
+          - name: 달력
+            files: tests/e2e/test_calendar_view.py
+          - name: 제목 표시줄과 탭 바
+            files: tests/e2e/test_top_bar.py tests/e2e/test_small_top_bar.py tests/e2e/test_tabbar.py
+    env:
+      # 시험이 「오늘」을 기기의 시각으로 정한다. 사용자와 같은 시간대로 둔다.
+      TZ: Asia/Seoul
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 시험과 앱 코드가 저장소의 토큰을 읽지 못하게 한다.
+          persist-credentials: false
+
+      # 클론 절차는 engine-data.yml과 같다(읽기 전용 배포 키와 호스트 별칭). 오디오는 필요 없어 data만 받는다.
+      - name: 데이터 서브모듈 받기
+        env:
+          DATA_DEPLOY_KEY: ${{ secrets.DATA_DEPLOY_KEY }}
+          # /meta의 요청 한도를 저장소의 한도로 쓴다(engine-data.yml의 주석).
+          META_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$DATA_DEPLOY_KEY" ]; then echo "::error::저장소 시크릿 DATA_DEPLOY_KEY가 없습니다"; exit 1; fi
+          # 성공해도 실패해도 이 단계가 끝날 때 키와 SSH 설정을 지운다.
+          trap 'rm -f ~/.ssh/data_key ~/.ssh/config; git config --global --remove-section url.git@github-data:anglican-kr/common-bible-data 2>/dev/null || true' EXIT
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DATA_DEPLOY_KEY" > ~/.ssh/data_key
+          chmod 600 ~/.ssh/data_key
+          # 호스트 키는 TLS로 인증된 경로에서 받는다(ssh-keyscan은 처음 본 키를 믿는다).
+          curl -fsS -H "Authorization: Bearer $META_TOKEN" https://api.github.com/meta \
+            | python3 -I -c "import json,sys; [print('github.com', k) for k in json.load(sys.stdin)['ssh_keys']]" \
+            >> ~/.ssh/known_hosts
+          cat >> ~/.ssh/config <<'SSHCFG'
+          Host github-data
+            HostName github.com
+            User git
+            IdentityFile ~/.ssh/data_key
+            IdentitiesOnly yes
+          SSHCFG
+          git config --global \
+            url."git@github-data:anglican-kr/common-bible-data".insteadOf \
+            "git@github.com:anglican-kr/common-bible-data"
+          git submodule update --init data
+          echo "데이터: $(git -C data rev-parse --short HEAD)"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # 3.13은 255자가 넘는 경로에서 Path.exists()가 예외를 내 serve.py가 긴 주소에 실패한다(docs/workflow.md 「작업 중 함정」).
+          python-version: "3.14"
+
+      # 버전과 해시를 고정한 목록으로만 설치한다(§3). 목록은 tests/e2e/requirements.in에서 pip-compile로 만든다.
+      - name: 시험 패키지 설치
+        run: python -m pip install --require-hashes --no-deps -r tests/e2e/requirements.txt
+
+      - name: Chromium 설치
+        run: python -m playwright install --with-deps chromium
+
+      - name: 앱 서버 시작
+        run: |
+          nohup python scripts/serve.py 8080 > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -fsS -m 3 -o /dev/null http://localhost:8080/version.json && exit 0
+            sleep 1
+          done
+          echo "::error::앱 서버가 30초 안에 응답하지 않았습니다"
+          cat "$RUNNER_TEMP/serve.log"
+          exit 1
+
+      - name: e2e 실행
+        env:
+          FILES: ${{ matrix.files }}
+        run: |
+          # FILES는 위 matrix의 고정한 목록이다. 낱말마다 파일 하나다.
+          # shellcheck disable=SC2086
+          python -m pytest -p no:cacheprovider --durations=10 $FILES
