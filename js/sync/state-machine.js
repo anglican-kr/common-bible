@@ -120,6 +120,9 @@ function createSyncMachine({ onStateChange } = {}) {
   // the listing does not show them yet.
   /** @type {Set<string>} */
   const _createdFileIds = new Set();
+  // The same for reading-log.json (reading-log.js syncFile answers with the id of a file it created).
+  /** @type {Set<string>} */
+  const _createdLogFileIds = new Set();
   // Timestamp (ms) when the last _syncCycle finished. Read by requestSync()
   // to throttle "poll" callers (visibilitychange) that would otherwise pay a
   // full 1+s round-trip even when nothing has changed. 0 means no cycle has
@@ -604,6 +607,8 @@ function createSyncMachine({ onStateChange } = {}) {
       // Same rationale as _saveCache — silent. Stale cache that can't be
       // cleared still safely degrades: 404/412 paths re-clear next cycle.
     }
+    // reading-log.json's id goes with sync.json's: a sign-in as another account must not reuse it.
+    window.readingLog?.clearFileCache();
   }
 
   // ── v2 data operations ────────────────────────────────────────────────────
@@ -706,6 +711,32 @@ function createSyncMachine({ onStateChange } = {}) {
     return true;
   }
 
+  // Every cycle that succeeds ends here: the reading log is matched with reading-log.json (reading-log.js syncFile),
+  // then SYNC_DONE. A failure there is only logged — it is not the bookmark sync's result, and the next cycle tries
+  // again (설계 §7). window.readingLog is read now, not when the machine is made: a page may lack it (a load failure).
+  // The round is one more await of the cycle, so a sign-out during it stops the cycle like any other (_leftSyncing).
+  /** @param {string} at where _syncCycle finished, for the log */
+  async function _finishCycle(at) {
+    const RL = window.readingLog;
+    const token = _token;
+    if (RL && token) {
+      try {
+        const { status, createdId, uploaded } = await RL.syncFile(token);
+        if (createdId) _createdLogFileIds.add(createdId);
+        L.log({ kind: "NETWORK", event: "LOG_SYNC", at, status, uploaded, fileId: L.mask("fileId", createdId ?? null) });
+      } catch (err) {
+        L.log({ kind: "ERROR", event: "LOG_SYNC_EXCEPTION", at, reason: err instanceof Error ? err.message : String(err) });
+      }
+      if (_leftSyncing("log_sync")) {
+        // The round may have cached its file after sign-out cleared the cache (_stopSync); it is not this
+        // account's to keep.
+        if (_state === S.DISABLED) RL.clearFileCache();
+        return;
+      }
+    }
+    dispatch({ type: "SYNC_DONE" });
+  }
+
   // The one place a cycle starts — a cycle still running (it left SYNCING and came back) settles this
   // SYNCING itself (see _leftSyncing), and _cycleDone keeps pointing at it.
   function _startCycle() {
@@ -748,7 +779,7 @@ function createSyncMachine({ onStateChange } = {}) {
         if (_leftSyncing("upload_new")) return;
         if (_uploadFailed(ok, status)) return;
         if (createdId) _saveCache({ fileId: createdId });
-        dispatch({ type: "SYNC_DONE" });
+        await _finishCycle("upload_new");
         return;
       }
 
@@ -801,7 +832,7 @@ function createSyncMachine({ onStateChange } = {}) {
       // the edit never went up while Drive stayed the same (known-issues §38).
       if (dlStatus === 304) {
         if (V2.fingerprint(local) === cache.syncedHash) {
-          dispatch({ type: "SYNC_DONE" });
+          await _finishCycle("not_modified");
           return;
         }
         const payload = V2.buildSyncPayload(_deviceId);
@@ -814,11 +845,11 @@ function createSyncMachine({ onStateChange } = {}) {
         if (_uploadFailed(ok, status)) return;   // 412: another device wrote between our 304 and our PATCH
         // What was uploaded — an edit saved during the PATCH is newer and goes up next cycle.
         _saveCache({ fileId, etag: newEtag, syncedHash: V2.fingerprint(payload) });
-        dispatch({ type: "SYNC_DONE" });
+        await _finishCycle("upload_update");
         return;
       }
 
-      if (!remote)                      { dispatch({ type: "SYNC_DONE" });                             return; }
+      if (!remote)                      { await _finishCycle("no_remote");                             return; }
 
       // ── Remote is legacy v1: upgrade Drive to v2 ──
       if (!V2.validateRemote(remote)) {
@@ -829,7 +860,7 @@ function createSyncMachine({ onStateChange } = {}) {
         if (_leftSyncing("upload_upgrade")) return;
         if (_uploadFailed(ok, status)) return;
         _saveCache({ fileId, etag: newEtag, syncedHash: V2.fingerprint(payload) });
-        dispatch({ type: "SYNC_DONE" });
+        await _finishCycle("upload_upgrade");
         return;
       }
 
@@ -871,7 +902,7 @@ function createSyncMachine({ onStateChange } = {}) {
         // even when no newer time came in: of two copies with the same time the merge keeps Drive's, so the stored doc
         // is not the merge (PR #445 review). No upload and no cache: the next cycle downloads
         // and merges again; this device's own edits wait for room (known-issues §15.4, ADR-015 D7).
-        dispatch({ type: "SYNC_DONE" });
+        await _finishCycle("merge_unsaved");
         return;
       }
 
@@ -925,7 +956,7 @@ function createSyncMachine({ onStateChange } = {}) {
         _saveCache({ fileId, etag, syncedHash: V2.fingerprint(merged) });
       }
 
-      dispatch({ type: "SYNC_DONE" });
+      await _finishCycle("merged");
     } catch (err) {
       // Always reported (the reason is what a copied diagnostic needs) — but a cycle that has stopped
       // (sign-out) or already settled dispatches nothing more.
@@ -1029,9 +1060,10 @@ function createSyncMachine({ onStateChange } = {}) {
           _transition(S.IDLE, {}, event); // all counts reset, timer cleared
           if (_resyncRequested) {
             _resyncRequested = false;
-            // Next microtask: this dispatch runs inside the finishing cycle, whose finally (_syncPending
-            // = false) has not run yet — a SYNC_REQUEST now would find a cycle "still running".
-            void Promise.resolve().then(() => dispatch({ type: "SYNC_REQUEST" }));
+            // Once the cycle has settled: this dispatch runs inside the finishing cycle (_finishCycle), whose
+            // finally (_syncPending = false) has not run yet — a SYNC_REQUEST now would find a cycle "still
+            // running". _cycleDone is that cycle; it settles after its finally.
+            void _cycleDone.then(() => dispatch({ type: "SYNC_REQUEST" }));
           }
         } else if (event.type === "SYNC_FAIL") {
           _handleSyncFail(event);
@@ -1189,14 +1221,15 @@ function createSyncMachine({ onStateChange } = {}) {
 
   // "파일도 삭제" disconnect (bookmark.js; drive-sync.js has already cleared what would outlive a page
   // closed mid-delete — the IDB refresh token, the sign-in flag, the account keys — and signOut() follows).
-  // Resolves true when Drive holds no sync.json any more, false when that could not be confirmed, null
-  // when there was nothing to do (not connected).
+  // Resolves true when Drive holds no sync.json and no reading-log.json any more, false when that could not be
+  // confirmed, null when there was nothing to do (not connected).
   //
   // Sync stops first and stays stopped: the token leaves `_token` — settings draws "연결" at once, no new
   // cycle can start, a running one stops at its next await (_leftSyncing) — and this waits for that cycle
   // (CYCLE_WAIT_MS at most — a hung request must not hold the sign-out) so a request it already sent has
   // landed: a create landing after the delete would put the file back. Every sync.json the lookup lists
-  // is deleted, plus the cached file and any this page created (the listing may lag behind a create).
+  // is deleted, plus the cached file and any this page created (the listing may lag behind a create) —
+  // and reading-log.json the same way (its own lookup, its cached id, the ids this page's cycles created).
   // If the cycle did not settle in time, it waits once more and deletes again. A 401 gets one quiet
   // refresh with `refreshToken`. The token is revoked here, after the delete.
   /**
@@ -1207,6 +1240,8 @@ function createSyncMachine({ onStateChange } = {}) {
     let token = _token;
     if (!token) return null;
     const cachedId = _loadCache().fileId;
+    const RL = window.readingLog;
+    const cachedLogId = RL ? _loadLogFileId(RL.LOG_FILE_CACHE_KEY) : null;
     _stopSync({ type: "DELETE_REMOTE_FILE" });   // the cached file is about to go; a stopped cycle won't refill it
 
     let refreshed = false;
@@ -1239,12 +1274,22 @@ function createSyncMachine({ onStateChange } = {}) {
       const ids = new Set(found.fileIds);
       if (cachedId) ids.add(cachedId);
       for (const id of _createdFileIds) ids.add(id);
+      if (RL) {
+        const foundLog = await withAuth((t) => T.findSyncFileId(t, RL.LOG_FILE_NAME));
+        L.log({ kind: "NETWORK", event: "DELETE_FIND_LOG_FILE", status: foundLog.status, fileId: L.mask("fileId", foundLog.fileId) });
+        if (!_is2xx(foundLog.status)) { unconfirmed = `log_lookup_http_${foundLog.status}`; return false; }
+        for (const id of foundLog.fileIds) ids.add(id);
+        if (cachedLogId) ids.add(cachedLogId);
+        for (const id of _createdLogFileIds) ids.add(id);
+      }
       for (const id of ids) {
         const { ok, status } = await withAuth((t) => T.deleteSyncFile(t, id));
         L.log({ kind: "NETWORK", event: "DELETE_FILE", ok, status, fileId: L.mask("fileId", id) });
         if (!ok && status !== 404) { unconfirmed = `delete_http_${status}`; return false; }   // 404 — already gone
       }
       _createdFileIds.clear();
+      _createdLogFileIds.clear();
+      RL?.clearFileCache();
       return true;
     };
 
@@ -1262,6 +1307,19 @@ function createSyncMachine({ onStateChange } = {}) {
     else V2.clearBaseIds();
     T.revokeToken(token);
     return deleted;
+  }
+
+  /**
+   * The cached id of reading-log.json, read before _stopSync clears it. null when there is none or storage refuses.
+   * @param {string} key
+   * @returns {string | null}
+   */
+  function _loadLogFileId(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
   }
 
   /**

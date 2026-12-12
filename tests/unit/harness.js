@@ -64,6 +64,7 @@ export const CACHE_FILE_ID_KEY  = "bible-drive-cache-file-id";
 export const CACHE_ETAG_KEY     = "bible-drive-cache-etag";
 export const CACHE_SYNCED_HASH_KEY = "bible-drive-cache-synced-hash";
 export const LEGACY_CACHE_SYNCED_U_KEY = "bible-drive-cache-synced-u";
+export const LOG_FILE_CACHE_KEY = "bible-drive-cache-log-file-id";
 
 // ── In-memory localStorage ───────────────────────────────────────────────────
 
@@ -174,6 +175,24 @@ function makeDebugLogStub() {
     log: (entry) => { entries.push(entry); },
     mask: (_, value) => (value == null ? value : `[masked]`),
     dump: () => "",
+  };
+}
+
+// window.readingLog for state-machine tests: a reading-log.json round that finds nothing to do. `clearFileCache`
+// drops the cached id from the machine's localStorage, as the real one does. Calls are counted in `_calls`
+// (a test that overrides `syncFile` counts its own).
+function makeReadingLogStub(localStorage) {
+  /** @type {{ syncFile: string[], clearFileCache: number }} */
+  const calls = { syncFile: [], clearFileCache: 0 };
+  return {
+    LOG_FILE_NAME: "reading-log.json",
+    LOG_FILE_CACHE_KEY,
+    syncFile: async (token) => { calls.syncFile.push(token); return { status: 200, uploaded: false }; },
+    clearFileCache: () => {
+      calls.clearFileCache++;
+      try { localStorage.removeItem(LOG_FILE_CACHE_KEY); } catch { /* ignored, as reading-log.js does */ }
+    },
+    _calls: calls,
   };
 }
 
@@ -605,6 +624,10 @@ export function loadMachine(opts = {}) {
   };
   const V2 = { ...makeStoreV2Stub(), ...overrideStubs.V2 };
   const L = makeDebugLogStub();
+  // `overrideStubs.readingLog: null` loads the machine without window.readingLog (a page where the module failed).
+  const readingLog = overrideStubs.readingLog === null
+    ? undefined
+    : { ...makeReadingLogStub(localStorage), ...overrideStubs.readingLog };
   const refreshStore = overrideStubs.refreshStore ?? makeRefreshStoreStub({ initialToken: initialRefreshToken });
 
   const fakePending = new Map();
@@ -645,6 +668,7 @@ export function loadMachine(opts = {}) {
     syncTransport: T,
     syncStoreV2: V2,
     syncDebugLog: L,
+    ...(readingLog ? { readingLog } : {}),
     refreshStore,
     _syncClientId: "test-client-id",
   };
@@ -673,7 +697,7 @@ export function loadMachine(opts = {}) {
   return {
     machine,
     ctx,
-    stubs: { T, V2, L, refreshStore },
+    stubs: { T, V2, L, refreshStore, readingLog },
     logEntries: L.entries,
     localStorage,
     refreshStore,
