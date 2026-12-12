@@ -52,7 +52,7 @@ test("3. 병합 기록의 baseWouldDrop(기준 목록 2단계 규칙이 지웠�
   assert.match(lines[1], /MERGE baseWouldDrop:3/);
 });
 
-test("4. 진단 정보에 담는 dump에는 계정 이메일, 토큰, Drive 파일 식별자가 나오지 않는다(ADR-076 §5)", () => {
+test("4. 진단 정보에 담는 dump에는 계정 이메일, 토큰, Drive 파일 식별자가 나오지 않는다(ADR-077 §5)", () => {
   const L = loadDebugLog();
   L.log({ kind: "ACTION", event: "TOKEN_STORED", token: L.mask("token", "ya29.secret-access-token") });
   L.log({ kind: "ACTION", event: "EMAIL_FETCHED", ok: true, email: L.mask("email", "someone@anglican.kr") });
@@ -66,7 +66,7 @@ test("4. 진단 정보에 담는 dump에는 계정 이메일, 토큰, Drive 파�
   }
 });
 
-test("5. 이메일은 첫 글자와 도메인도 남기지 않고 가린다(ADR-076 §5)", () => {
+test("5. 이메일은 첫 글자와 도메인도 남기지 않고 가린다(ADR-077 §5)", () => {
   const L = loadDebugLog();
   assert.equal(L.mask("email", "someone@anglican.kr"), "[email]");
   assert.equal(L.mask("email", null), null);

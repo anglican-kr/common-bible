@@ -1,7 +1,7 @@
 // ── Unit tests for js/app/diagnostics.js ────────────────────────────────────
 // Run with: node --test tests/unit/diagnostics.test.js
 //
-// 설정 「디버깅」의 「보내기」가 만드는 진단 정보(ADR-076 §4, §5). The module is a leaf ES module that touches nothing at load,
+// 설정 「디버깅」의 「보내기」가 만드는 진단 정보(ADR-077 §4, §5). The module is a leaf ES module that touches nothing at load,
 // so it is imported as is; the browser's share sheet and clipboard come in as a fake navigator.
 //
 // Coverage:
@@ -50,7 +50,7 @@ test("buildReport: 홈 화면 앱이 아니면 기기 줄에 적지 않고, 빈 
   assert.equal(text.split("(없음)").length - 1, 3);
 });
 
-test("buildReport: 기록에 섞인 이메일 주소와 토큰을 가린다(ADR-076 §5)", () => {
+test("buildReport: 기록에 섞인 이메일 주소와 토큰을 가린다(ADR-077 §5)", () => {
   const text = buildReport({ ...PARTS, sync: "[+  1.0s] REFRESH_TOKEN_SAVE_FAIL reason:user someone@anglican.kr ya29.a0AfB_secret" });
   assert.ok(!text.includes("someone"));
   assert.ok(!text.includes("ya29"));

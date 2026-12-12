@@ -279,7 +279,7 @@ test("saveAutoUpdate: 기기마다 따로라 동기화를 부르지 않는다(AD
   assert.equal(h.driveSync._calls.scheduleUpload, 0);
 });
 
-// 「디버깅」(ADR-076 §1): the host decides the default, and the window's events carry a change to the other modules.
+// 「디버깅」(ADR-077 §1): the host decides the default, and the window's events carry a change to the other modules.
 function loadDebugStorage({ host = "bible.anglican.kr", localStorageInit = {}, localStorageThrowOn = null } = {}) {
   const h = loadStorage({ localStorageInit, localStorageThrowOn });
   const listeners = {};
@@ -291,7 +291,7 @@ function loadDebugStorage({ host = "bible.anglican.kr", localStorageInit = {}, l
   return { ...h, fire: (type, e) => { for (const fn of listeners[type] ?? []) fn(e); } };
 }
 
-test("loadDebug: 저장값이 없으면 dev 호스트는 켬, 운영은 끔이고, 저장값이 있으면 그것을 따른다(ADR-076 §1)", () => {
+test("loadDebug: 저장값이 없으면 dev 호스트는 켬, 운영은 끔이고, 저장값이 있으면 그것을 따른다(ADR-077 §1)", () => {
   assert.equal(loadDebugStorage().appStorage.loadDebug(), false);
   for (const host of ["dev.anglican.kr", "localhost", "127.0.0.1"]) {
     assert.equal(loadDebugStorage({ host }).appStorage.loadDebug(), true, host);
@@ -306,7 +306,7 @@ test("loadDebug: 저장소를 읽지 못하면 끔이다", () => {
   assert.equal(h.appStorage.loadDebug(), false);
 });
 
-test("saveDebug: 켬과 끔을 둘 다 저장하고 이 탭에 알리며, 기기마다 따로라 동기화를 부르지 않는다(ADR-076 §1)", () => {
+test("saveDebug: 켬과 끔을 둘 다 저장하고 이 탭에 알리며, 기기마다 따로라 동기화를 부르지 않는다(ADR-077 §1)", () => {
   const h = loadDebugStorage({ host: "dev.anglican.kr" });
   const seen = [];
   h.appStorage.watchDebug((on) => seen.push(on));

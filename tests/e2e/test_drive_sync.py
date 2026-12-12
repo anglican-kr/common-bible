@@ -999,7 +999,7 @@ def test_drive_settings_reopened_during_delete_updates_after_sign_out(browser, f
         page.context.close()
 
 
-# ── 동기화 기록은 설정 「디버깅」의 「보내기」가 보낸다(ADR-076 §2, §5) ─────────────
+# ── 동기화 기록은 설정 「디버깅」의 「보내기」가 보낸다(ADR-077 §2, §5) ─────────────
 
 def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
     """The 「백업 & 동기화」 description keeps the account line only: the sync log goes with 「디버깅」's 「보내기」. Its text

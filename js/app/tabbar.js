@@ -448,7 +448,7 @@ if ($notices) {
   watch(); // a snackbar drive-sync.js showed before this module ran
 }
 
-// ── 화면 진단 기록(known-issues §93, 설정 「디버깅」을 켠 동안. ADR-076 §3) ──
+// ── 화면 진단 기록(known-issues §93, 설정 「디버깅」을 켠 동안. ADR-077 §3) ──
 // 아이폰 홈 화면 앱에서 업데이트 직후 탭 바가 상태 표시줄 높이만큼 아래로 밀렸다(사용자 보고 2026-12-02). 원인을 정하려면 그때의
 // 기기 값이 필요해 진단 단추로 먼저 받기로 했다(사용자 결정 2026-12-02). 앱을 연 때나 「디버깅」을 켠 때부터 화면 높이, 보이는 영역,
 // 고정 위치의 기준 영역, 붙잡은 길이가 바뀔 때마다 한 줄씩 적어 두고, 설정 「디버깅」의 「보내기」(settings-ui.js)가 그때의 값과 함께 진단 정보에 담는다.
@@ -516,8 +516,8 @@ function diagLine(e) {
 // ── END VIEWPORT_DIAG ──
 
 // 화면 진단 기록. 탭 바와 오디오 바가 제자리를 벗어난 일(known-issues §93)과 상태 표시줄 자리가 흐려진 일(§126)을 보려고 dev에만
-// 넣었고, 운영에서도 쓰도록 설정 「디버깅」을 켠 동안에만 잰다(ADR-076 §3). 스크롤할 때마다 화면을 재므로 끈 동안에는 재지 않는다.
-// 기록은 메모리에만 두고, 끄면 버린다. 설정의 「보내기」가 진단 정보에 담는다(ADR-076 §4).
+// 넣었고, 운영에서도 쓰도록 설정 「디버깅」을 켠 동안에만 잰다(ADR-077 §3). 스크롤할 때마다 화면을 재므로 끈 동안에는 재지 않는다.
+// 기록은 메모리에만 두고, 끄면 버린다. 설정의 「보내기」가 진단 정보에 담는다(ADR-077 §4).
 {
   let diagOn = window.appStorage?.loadDebug?.() ?? false;
   // The status-bar height (env(safe-area-inset-top)) read off a box of its own on every line: a zero-width box at the left
@@ -612,7 +612,7 @@ function diagLine(e) {
     childWatch.observe(document.body, { childList: true });
   };
   if (diagOn) watchDom();
-  // 「디버깅」 on starts the log from that moment; off stops measuring and drops what was kept (ADR-076 §3).
+  // 「디버깅」 on starts the log from that moment; off stops measuring and drops what was kept (ADR-077 §3).
   /** @param {boolean} on */
   const follow = (on) => {
     if (on === diagOn) return;

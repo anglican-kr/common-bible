@@ -405,7 +405,7 @@ def test_keyboard_opens_on_first_control_and_focus_stays_trapped(browser):
         assert page.evaluate("() => document.activeElement.textContent") == "성서"
         page.keyboard.press("Shift+Tab")   # 첫 컨트롤에서 뒤로 — 팝오버의 마지막 컨트롤로 돈다
         assert page.evaluate("() => !!document.activeElement.closest('.settings-popover')")
-        # 마지막 컨트롤은 저작권 줄 아래의 버전 링크다(전의 dev 단추는 「디버깅」으로 옮겼다, ADR-076 §2)
+        # 마지막 컨트롤은 저작권 줄 아래의 버전 링크다(전의 dev 단추는 「디버깅」으로 옮겼다, ADR-077 §2)
         assert page.evaluate("() => document.activeElement.matches('.settings-about a[href*=\"github.com\"]')")
         page.keyboard.press("Tab")         # 마지막에서 앞으로 — 첫 단추로 돌아온다
         assert page.evaluate("() => document.activeElement.textContent") == "성서"
@@ -614,7 +614,7 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
                         assert f["iconOnLabelLine"], where
                         assert f["overText"] < 0.05, (where, f["overText"])
                         # 오프라인 저장, 자동 업데이트, 해 질 때 저녁기도, 디버깅의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2,
-                        # ADR-067 §3, ADR-074 §3, ADR-076 §1). 화면 꺼짐 방지는 라벨 줄에 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
+                        # ADR-067 §3, ADR-074 §3, ADR-077 §1). 화면 꺼짐 방지는 라벨 줄에 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
                         on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True,
                                          "자동 업데이트 안내": True, "해 질 때 저녁기도 안내": True, "디버깅 안내": True,
                                          "화면 꺼짐 방지 안내": None}.get(
@@ -1927,7 +1927,7 @@ def test_keep_awake_row_fits_at_320px(browser):
             ctx.close()
 
 
-# ── 디버깅과 진단 정보 보내기 (ADR-076) ─────────────────────────────────────
+# ── 디버깅과 진단 정보 보내기 (ADR-077) ─────────────────────────────────────
 
 # 공유 창을 흉내 낸다: 넘긴 파일의 글과 이름을 window.__shared에 적는다. `mode`는 "share"(보냄), "abort"(공유 창을 닫음),
 # "nofiles"(파일을 공유할 수 없는 브라우저)다.
@@ -1972,7 +1972,7 @@ def _open_send_dialog(page):
 
 def test_screen_diagnostic_reads_the_screen(browser):
     """While 「디버깅」 is on (a dev host's default, localhost is one) the screen diagnostic holds the numbers on screen now
-    and the log kept since the app was opened (known-issues §93, ADR-076 §3)."""
+    and the log kept since the app was opened (known-issues §93, ADR-077 §3)."""
     ctx, page = _debug_page(browser)
     try:
         text = page.evaluate("() => window.viewportDiag.report()")
@@ -2030,7 +2030,7 @@ def test_screen_diagnostic_logs_what_lies_at_the_top_of_the_screen(browser):
 def test_debug_switch_shows_its_rows_and_off_clears_the_logs(browser):
     """「디버깅」 is the last row of 시스템. On, the hint and the rows 「진단 정보」 and 「재생 기록」 show; off hides them, keeps
     「0」 (a dev host's default is on) and clears the play and screen logs. On again starts both logs from that moment
-    (ADR-076 §1-§3)."""
+    (ADR-077 §1-§3)."""
     ctx, page = _debug_page(browser, init_scripts=[DEBUG_LOG_LINE])
     try:
         view = page.locator(".settings-view")
@@ -2070,7 +2070,7 @@ def test_debug_switch_shows_its_rows_and_off_clears_the_logs(browser):
 
 
 def test_debug_off_by_choice_records_nothing_after_a_reload(browser):
-    """A device that turned 「디버깅」 off keeps no play log and measures nothing on the next visit (ADR-076 §3)."""
+    """A device that turned 「디버깅」 off keeps no play log and measures nothing on the next visit (ADR-077 §3)."""
     ctx, page = _debug_page(browser, init_scripts=["localStorage.setItem('bible-debug', '0')"])
     try:
         assert not _debug_switch(page).is_checked()
@@ -2096,7 +2096,7 @@ def test_debug_clear_button_clears_the_play_log(browser):
 def test_debug_send_asks_consent_then_shares_one_file_and_turns_debug_off(browser):
     """「보내기」 opens the consent dialog over everything: what goes, what does not, why, where, for how long, and that not
     sending is fine. 「보낼 내용 보기」 shows the very text. 「동의하고 보내기」 hands one file to the share sheet, then turns
-    「디버깅」 off and says so below (ADR-076 §2, §4, §5)."""
+    「디버깅」 off and says so below (ADR-077 §2, §4, §5)."""
     ctx, page = _debug_page(browser, init_scripts=[DEBUG_LOG_LINE])
     try:
         page.evaluate(RECORD_ANNOUNCEMENTS)
@@ -2149,7 +2149,7 @@ def test_debug_send_asks_consent_then_shares_one_file_and_turns_debug_off(browse
 
 def test_debug_send_closed_share_sheet_keeps_the_dialog_and_debug_on(browser):
     """Closing the share sheet sends nothing: the dialog stays for another try, and 「취소」 and Escape close it with
-    「디버깅」 still on (ADR-076 §2, §4)."""
+    「디버깅」 still on (ADR-077 §2, §4)."""
     ctx, page = _debug_page(browser)
     try:
         page.evaluate(FAKE_SHARE, "abort")

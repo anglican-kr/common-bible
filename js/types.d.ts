@@ -1566,7 +1566,7 @@ export interface AppStorage {
   /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
   loadAutoUpdate: () => boolean;
   saveAutoUpdate: (on: boolean) => void;
-  /** 설정 「디버깅」(ADR-076 §1). 저장값이 없으면 dev 호스트는 켬, 운영은 끔이고, 기기마다 따로라 동기화하지 않는다. */
+  /** 설정 「디버깅」(ADR-077 §1). 저장값이 없으면 dev 호스트는 켬, 운영은 끔이고, 기기마다 따로라 동기화하지 않는다. */
   loadDebug: () => boolean;
   saveDebug: (on: boolean) => void;
   /** 이 탭과 다른 탭에서 「디버깅」이 바뀔 때마다 부른다. */
@@ -1923,10 +1923,10 @@ declare global {
     getCurrentAudio?: () => HTMLAudioElement | null;
     // audio-player.js: the bar's play button (audio-engine.js `toggle`), which the space key presses too.
     toggleAudio?: () => void;
-    // audio-engine.js: the play log kept in localStorage (`bible-audio-log`) while 「디버깅」 is on (ADR-076 §3). app.js notes
+    // audio-engine.js: the play log kept in localStorage (`bible-audio-log`) while 「디버깅」 is on (ADR-077 §3). app.js notes
     // an update reload in it; settings-ui.js sends it in the report and clears it.
     audioLog?: { note(what: string, detail?: string): void; report(): string; clear(): void };
-    // settings-ui.js: closes the 「진단 정보 보내기」 consent dialog if it is open (ADR-076 §4). app.js's Escape calls it.
+    // settings-ui.js: closes the 「진단 정보 보내기」 consent dialog if it is open (ADR-077 §4). app.js's Escape calls it.
     closeDiagnosticsDialog?: () => boolean;
     // Google Analytics gtag.js wrapper — set by gtag-init.js (window.gtag).
     // Module-load assignment because each ESM module has its own gtag scope.

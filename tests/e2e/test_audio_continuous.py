@@ -705,7 +705,7 @@ def test_끝_가까이에서_처음으로_옮기면_넘어가지_않는다(brows
     assert page.evaluate("() => window.__audioCount") == 1
     ctx.close()
 
-# ── 재생 기록 (설정 「디버깅」을 켠 동안. dev 호스트는 처음부터 켬. known-issues §119, ADR-076 §3) ──
+# ── 재생 기록 (설정 「디버깅」을 켠 동안. dev 호스트는 처음부터 켬. known-issues §119, ADR-077 §3) ──
 
 _SEED_LOG = "localStorage.setItem('bible-audio-log', JSON.stringify(['00:00:00.000 앞 페이지의 줄']));"
 

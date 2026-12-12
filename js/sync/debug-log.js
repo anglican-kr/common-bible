@@ -48,7 +48,7 @@ function mask(field, value) {
     case "token":
       return `[token:${_fingerprint(s)}]`;
     case "email":
-      // Not even the first letter and the domain: a small domain names the person (ADR-076 §5).
+      // Not even the first letter and the domain: a small domain names the person (ADR-077 §5).
       return "[email]";
     case "fileId":
       return ".." + s.slice(-8);

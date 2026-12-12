@@ -183,8 +183,8 @@ let _stopToSay = false;
 // ── BEGIN PLAY_LOG ──
 // 재생 기록. 재생 모듈이 한 일과 플레이어와 페이지의 사건을 시각과 함께 적는다. 실제 아이폰의 홈 화면 앱에서 잠긴 채 다음 장의
 // 소리가 나지 않은 일(known-issues §119)의 원인을 찾으려고 dev에만 넣었고, 운영에서도 쓰도록 설정 「디버깅」을 켠 동안에만 적게
-// 했다(ADR-076 §3). 앱을 다시 불러와도 남도록 기기 저장소에 적고, 「디버깅」을 끄면 지운다. 설정의 「보내기」가 이 기록을 진단
-// 정보에 담고(ADR-076 §4), 「지우기」가 지운다.
+// 했다(ADR-077 §3). 앱을 다시 불러와도 남도록 기기 저장소에 적고, 「디버깅」을 끄면 지운다. 설정의 「보내기」가 이 기록을 진단
+// 정보에 담고(ADR-077 §4), 「지우기」가 지운다.
 const LOG_KEY = "bible-audio-log";
 // About 300 KB of text. A chapter change writes about 15 lines and a beat comes every 30 s, about 210 lines an hour: a
 // night of listening fits.
@@ -270,12 +270,12 @@ function _logClear() {
 }
 
 // The listeners stay on whatever the setting: each line checks it (`_log`), so turning 「디버깅」 on starts the log at
-// once without a reload. Off stops it and clears what was kept (ADR-076 §3).
+// once without a reload. Off stops it and clears what was kept (ADR-077 §3).
 if (_logOn) _logStart("앱 시작");
 document.addEventListener("visibilitychange", () => _log(document.visibilityState === "visible" ? "화면 보임" : "화면 가려짐"));
 window.addEventListener("pagehide", (e) => _log("페이지 떠남", e.persisted ? "보관" : ""));
 // A page kept in the back-forward cache heard no storage event while it was there: it reads the setting again first, so
-// a page restored after 「디버깅」 was turned off elsewhere writes nothing (ADR-076 §3).
+// a page restored after 「디버깅」 was turned off elsewhere writes nothing (ADR-077 §3).
 window.addEventListener("pageshow", (e) => {
   if (!e.persisted) return;
   _logFollow(window.appStorage?.loadDebug?.() ?? false);

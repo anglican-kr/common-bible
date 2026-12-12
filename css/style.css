@@ -2664,7 +2664,7 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 .auto-update-row .switch,
 .sunset-row .switch,
 .debug-row .switch { justify-self: end; }
-/* 「디버깅」 (ADR-076 §2): while on, the hint to use the app as when the problem came goes across the row below. */
+/* 「디버깅」 (ADR-077 §2): while on, the hint to use the app as when the problem came goes across the row below. */
 .debug-row > :last-child { margin-left: 0; }
 .debug-caption {
   grid-column: 1 / -1;
@@ -4097,7 +4097,7 @@ a.scope-pill-main:active,
   }
 }
 
-/* ── 진단 정보 보내기 확인 (ADR-076 §4) ──
+/* ── 진단 정보 보내기 확인 (ADR-077 §4) ──
    업데이트 모달과 같은 카드다. 보내는 것, 보내지 않는 것, 목적, 받는 곳, 보관을 두 칸의 표로 보이고, 「보낼 내용 보기」를 누르면 보낼 글을
    고칠 수 없는 글 상자에 보인다. 높이의 상한은 아래 known-issues §94의 묶음에 있다. */
 #diag-scrim {

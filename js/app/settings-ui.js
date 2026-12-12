@@ -11,8 +11,8 @@ import { eveningStartOf, eveningCaption } from "./sunset.js";
 //   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, SHEET_INERT_SELECTORS
 //   - window.appBars: barShift
 //   - window.viewportDiag (tabbar.js) and window.audioLog (audio-engine.js): the screen and play logs 「디버깅」 sends
-//     and clears (ADR-076); window.syncDebugLog (sync layer) the sync log
-//   - diagnostics.js (import() at the first 「보내기」): the report and the share sheet (ADR-076 §4)
+//     and clears (ADR-077); window.syncDebugLog (sync layer) the sync log
+//   - diagnostics.js (import() at the first 「보내기」): the report and the share sheet (ADR-077 §4)
 //   - window.appStorage: load/save × Settings + COLOR_SCHEMES/FONT_SIZES
 //   - app.js (still global, will modularize): announce, openInstallModal,
 //     openDriveDisconnectModal, clearAllCaches, parsePath, route, install
@@ -1019,7 +1019,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     return [row, infoRow, makeUpdateCheckRow()];
   }
 
-  // ── 디버깅 (ADR-076) ──
+  // ── 디버깅 (ADR-077) ──
   // 설정 「시스템」 맨 끝의 스위치(§1). 켜면 안내 한 줄과 「진단 정보 [보내기]」, 「재생 기록 [지우기]」가 보인다(§2). 「보내기」는 확인 창에서
   // 동의를 받은 뒤 세 기록을 한 파일로 묶어 공유 창에 넘기고(diagnostics.js, §4), 보냈거나 복사했으면 「디버깅」을 끈다. 기록을 남기는
   // 일은 audio-engine.js(재생 기록)와 tabbar.js(화면 진단 기록)가 이 설정을 따라 한다(§3).
@@ -1041,7 +1041,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   });
 
   /**
-   * The 「디버깅」 switch row with its hint, its ⓘ description, and the two rows shown while it is on (ADR-076 §1, §2).
+   * The 「디버깅」 switch row with its hint, its ⓘ description, and the two rows shown while it is on (ADR-077 §1, §2).
    * The setting stays on this device.
    * @param {() => void} dismiss closes the desktop popover before the consent dialog opens
    * @returns {HTMLElement[]}
@@ -1119,7 +1119,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     return [row, infoRow, sendRow, clearRow];
   }
 
-  // ── 진단 정보 보내기 확인 (ADR-076 §4) ──
+  // ── 진단 정보 보내기 확인 (ADR-077 §4) ──
   // 「보내기」를 누를 때마다 띄운다. 보내는 것, 보내지 않는 것, 목적, 받는 곳, 보관을 알리고(index.html의 글) 동의를 받는다. 보낼 글은
   // 창을 열 때 만든다. 공유 창은 누른 직후에만 열 수 있어, 「동의하고 보내기」를 누른 뒤에 만들면 열리지 않을 수 있다.
   const $diagModal = _$("diag-modal");
@@ -1646,7 +1646,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const showOffline = showCache && !!window.offlineSave;
     const showDrive = !!window.driveSync;
     const showUpdateCheck = "serviceWorker" in navigator;
-    // 「디버깅」(ADR-076 §1) is on every browser, so the section always shows.
+    // 「디버깅」(ADR-077 §1) is on every browser, so the section always shows.
     {
       const systemSection = makeSection("시스템");
 
@@ -1699,7 +1699,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
         // Info row — description always present; the account line only when authenticated. Same part as 소속교회
         // (makeInfoRow): closing returns focus to the ⓘ button, so the destructive 초기화 button below doesn't grab focus
-        // by DOM order when the close button hides itself. The sync log is sent from 「디버깅」 now (ADR-076 §2).
+        // by DOM order when the close button hides itself. The sync log is sent from 「디버깅」 now (ADR-077 §2).
         const infoRow = makeInfoRow(infoBtn, "북마크·설정·읽기 위치를 Google Drive에 백업하고, 여러 기기를 이용하는 경우 자동으로 동기화합니다.", {
           head: driveAuthed ? el("div", { className: "settings-drive-info-email" }, `계정: ${window.driveSync.getUserEmail() ?? "연결됨"}`) : null,
         });
@@ -1750,7 +1750,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         systemSection.appendChild(cacheRow);
       }
 
-      // 「캐시」 아래, 섹션의 맨 끝(ADR-076 §1).
+      // 「캐시」 아래, 섹션의 맨 끝(ADR-077 §1).
       for (const node of makeDebugRows(dismiss)) systemSection.appendChild(node);
 
       target.appendChild(systemSection);
