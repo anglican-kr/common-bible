@@ -310,7 +310,7 @@
 
 ### known-issues §128 — 장을 열면 이전 스크롤 위치에서 맨 위까지 400ms쯤 부드럽게 움직인다 (2026-12-12) — 해소 (2026-12-12)
 
-> **해소됨 (2026-12-12).** 의도한 움직임이 아니라고 보고 장을 열 때 맨 위로 바로 가게 했다(사용자 판단 2026-12-12). `renderChapter`와 `renderPrologue`(`views.js`)가 `behavior: "instant"`로 스크롤한다. 찾는 절을 화면 가운데로 옮기는 스크롤(`?hl=`)은 그대로 부드럽게 움직인다. e2e `test_tabbar.py`가 장을 연 바로 뒤의 `scrollY`가 0인지 본다. 고친 내용은 원장 `docs/changes/2026-12-12-chapter-instant-scroll.md`. 아래는 그때의 기록이다.
+> **해소됨 (2026-12-12).** 의도한 움직임이 아니라고 보고 장을 열 때 맨 위로 바로 가게 했다(사용자 판단 2026-12-12). `renderChapter`와 `renderPrologue`(`views.js`), 기억한 위치를 되살리는 `onRouteEnd`(`tab-history.js`)가 `behavior: "instant"`로 스크롤한다. 찾는 절을 화면 가운데로 옮기는 스크롤(`?hl=`)은 그대로 부드럽게 움직인다. e2e `test_tabbar.py`가 장과 머리말을 연 바로 뒤, 뒤로 가기로 돌아온 바로 뒤의 위치를 본다. 고친 내용은 원장 `docs/changes/2026-12-12-chapter-instant-scroll.md`. 아래는 그때의 기록이다.
 
 - **본 것**: 다른 화면에서 600만큼 스크롤한 채 장을 열면, `renderChapter`(`views.js`)의 `window.scrollTo(0, 0)`이 루트의 `scroll-behavior: smooth`(`css/style.css`의 `html`)를 따라 600에서 0까지 410ms쯤 움직인다(로컬 Chromium에서 잰 값). 루트의 `smooth`는 2026-03-27의 첫 구조부터 있었고, 장을 열 때 움직이기로 정한 기록은 없다. `bookmark.js`와 `install.js`는 같은 까닭으로 `behavior: "instant"`를 준다.
 - **드러난 곳**: CI의 e2e(ADR-076) 첫 실행에서 `test_tabbar.py`의 `test_modifier_click_on_tab_leaves_no_scroll_restore_behind`가 장을 연 뒤 400ms를 기다려 `scrollY` 1을 읽었다(실행 48911077001). 움직임의 마지막 장면이었다. 시험은 0에 이를 때까지 기다리게 고쳤고, 실패하면 스크롤 기록(호출한 곳과 값)을 출력한다(2026-12-12).

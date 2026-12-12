@@ -365,9 +365,11 @@ window.tabHistory = (() => {
     if (!doRestore) return;
     const y = scrollMemory.get(path);
     if (y == null) return; // 기억 없음 → 뷰가 정한 스크롤(보통 최상단) 유지
-    window.scrollTo(0, y);
+    // `instant`: the root's `scroll-behavior: smooth` would slide from wherever the view left the page (the top, or the
+    // previous screen's position under `keepScroll`) to y for ~400ms (known-issues §128).
+    window.scrollTo({ top: y, behavior: "instant" });
     // 폰트·인용 등 비동기 레이아웃 이동으로 높이가 늦게 잡힐 수 있어 다음 프레임 한 번 더.
-    requestAnimationFrame(() => window.scrollTo(0, y));
+    requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" }));
   }
 
   /**
