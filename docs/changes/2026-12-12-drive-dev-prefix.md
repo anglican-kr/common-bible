@@ -1,6 +1,7 @@
 ---
 date: 2026-12-12
 branch: feat/drive-dev-prefix
+pr: 921
 title: "feat: 개발 주소의 드라이브 동기화 파일을 dev-sync.json으로 나누기"
 ---
 
