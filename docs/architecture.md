@@ -253,7 +253,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/sync/state-machine.js` | 동기화 상태 머신(PKCE 단일 경로, [ADR-011](decisions/011-bookmark-sync.md) Phase 2h). 사이클에서 기다릴 때마다 `_leftSyncing`으로 확인하고, 끄는 길은 `_stopSync` 하나이며, 「파일도 삭제」는 `deleteRemoteFile`이 맡는다. 북마크 동기화가 성공하면 이어서 읽은 때의 기록 파일을 맞춘다(`_logRound`) | ~1,360  |
 | `js/sync/transport.js`     | PKCE 기본 함수, Drive REST, `/oauth/token` BFF ([ADR-017](decisions/017-oauth-bff-proxy.md)). 찾기, 내려받기, 올리기, 지우기는 상태 코드를 함께 돌려준다 | ~525    |
 | `js/sync/store-v2.js`      | 레코드별 수정 시각(mtime)과 삭제 표시(툼스톤) 병합. 읽기 기록의 병합(`mergeReading`, `sameReading`)과 문서의 모르는 칸 보존([ADR-069](decisions/069-reading-progress.md) §6). 옛 칸 `reading.log`에 한 건을 더하는 `appendLegacyLog` | ~1,200  |
-| `js/sync/reading-log.js`   | 읽은 때의 기록([ADR-078](decisions/078-verse-reading-progress.md) §4). 사용자 자료 DB(`bible-user-data`)에 한 건씩 쓰고(`add`, 실패하면 옛 칸에), 옛 칸 `reading.log`를 멱등으로 가져오고(`importLegacy`), 드라이브의 `reading-log.json`과 맞춘다(`syncFile`) | ~240    |
+| `js/sync/reading-log.js`   | 읽은 때의 기록([ADR-078](decisions/078-verse-reading-progress.md) §4). 사용자 자료 DB(`bible-user-data`)에 한 건씩 쓰고(`add`, 실패하면 옛 칸에), 옛 칸 `reading.log`를 멱등으로 가져오고(`importLegacy`), 드라이브에서는 기기마다의 파일 가운데 제 파일만 쓰고 다른 기기의 파일은 받는다(`syncFile`) | ~400    |
 | `js/sync/refresh-store.js` | OAuth 갱신 토큰(refresh token)을 암호화해 저장하는 IndexedDB(AES-GCM 비추출 키)                                              | ~190    |
 | `js/sync/debug-log.js`     | 오래된 줄부터 덮어쓰는 진단 로그                                                                           | ~160    |
 
@@ -350,8 +350,8 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 - **캐시와 304**: fileId, ETag, 마지막으로 맞춘 문서의 지문을 캐시해 두고(`bible-drive-cache-*`) 목록 요청을 건너뛴다. 조건부 GET(`If-None-Match`)이 304를 돌려주면 내려받지 않고, 로컬 문서의 지문이 다르면 올리기만 한다. 구글이 앱에 ETag를 주지 않아 운영에서는 304가 오지 않는다(2026-10-30 확인, known-issues §42).
 - **실패 처리**: 응답에 따라 다르게 처리한다. 401은 조용한 갱신으로 처리한다(갱신 토큰이 없으면 NEEDS_CONSENT, 새 토큰도 거절되면 상한에서 ERROR). 412는 다시 병합한다(세 번까지, 그 뒤에는 스낵바와 IDLE). 운영에서는 ETag가 없어 412가 오지 않는다(위 「캐시와 304」). 코드 오류(`no_token`, 예외)는 ERROR다. 그 밖의 실패(`http_<status>`. 네트워크 0, 403, 429, 5xx 등)는 1, 2, 4, 8, 16초로 백오프하고, 그래도 실패하면 네트워크 실패만 OFFLINE으로, HTTP 실패는 IDLE로 둔다(다음 요청이 다시 시도한다). 기기가 오프라인이면 곧바로 OFFLINE이다. 전송 함수는 실패를 「없음」과 다른 값(상태 코드)으로 돌려주고, 본문을 읽지 못한 2xx도 실패로 본다([coding-pitfalls.md](coding-pitfalls.md) §28).
 - **카운터 상한**: `MAX_REAUTH=3`(반복되는 401), `MAX_CONFLICTS=3`(412 ETag), `MAX_NET_RETRIES=5`(1, 2, 4, 8, 16초로 점점 늘리는 대기), `MAX_REDIRECT_ATTEMPTS=3`(끝없는 리디렉션 방지).
-- **연결 해제**: 「파일 유지」는 토큰을 폐기하고(Google `/revoke`), IndexedDB의 갱신 토큰과 계정 키를 지우고(갱신 토큰은 지움 표시를 먼저 써서, 지우지 못해도 다시 쓰지 않는다. [topics/sync.md](topics/sync.md) 「지금 동작」), 켬 표지를 "0"으로 쓴 뒤 `_stopSync`를 호출한다. 「파일도 삭제」는 페이지가 닫혀도 남으면 안 되는 것을 먼저 지운다. IndexedDB의 갱신 토큰(한 번 갱신할 몫은 메모리에만 둔다), 켬 표지, 계정 키가 그것이다. 그다음 토큰을 상태 머신에서 곧바로 지워 동기화를 멈추고, 진행 중인 사이클이 이미 보낸 요청을 10초까지 기다린 뒤 appDataFolder의 `sync.json`과 `reading-log.json`을 모두 지운다(목록, 캐시된 식별자, 이 페이지가 만든 식별자를 대상으로 하며, 404는 이미 없는 것으로 보고, 401이면 한 번 갱신하고, 기다림 시간을 넘겼으면 한 번 더 기다렸다가 다시 시도한다). 끝나면 토큰을 폐기한다. 결과는 `true`, `false`, `null`이고, 삭제를 확인하지 못하면 스낵바와 설정의 안내를 남긴다(`bible-drive-delete-pending`. 다시 연결할 때까지 남는다).
-- **읽은 때의 기록 파일**: 읽은 때의 기록은 `sync.json`이 아니라 `reading-log.json`에 둔다([ADR-078](decisions/078-verse-reading-progress.md) §4). 사이클이 북마크 동기화에 성공하면 끝내기 전에 `reading-log.js syncFile`로 맞추고, 그 실패는 동기화 상태에 넣지 않는다. 자세한 것은 [topics/sync.md](topics/sync.md) 「읽은 때의 기록을 따로 둔 파일로 동기화한다」.
+- **연결 해제**: 「파일 유지」는 토큰을 폐기하고(Google `/revoke`), IndexedDB의 갱신 토큰과 계정 키를 지우고(갱신 토큰은 지움 표시를 먼저 써서, 지우지 못해도 다시 쓰지 않는다. [topics/sync.md](topics/sync.md) 「지금 동작」), 켬 표지를 "0"으로 쓴 뒤 `_stopSync`를 호출한다. 「파일도 삭제」는 페이지가 닫혀도 남으면 안 되는 것을 먼저 지운다. IndexedDB의 갱신 토큰(한 번 갱신할 몫은 메모리에만 둔다), 켬 표지, 계정 키가 그것이다. 그다음 토큰을 상태 머신에서 곧바로 지워 동기화를 멈추고, 진행 중인 사이클이 이미 보낸 요청을 10초까지 기다린 뒤 appDataFolder의 `sync.json`과 모든 기기의 `reading-log-*.json`을 지운다(목록, 캐시된 식별자, 이 페이지가 만든 식별자를 대상으로 하며, 404는 이미 없는 것으로 보고, 401이면 한 번 갱신하고, 기다림 시간을 넘겼으면 한 번 더 기다렸다가 다시 시도한다). 끝나면 토큰을 폐기한다. 결과는 `true`, `false`, `null`이고, 삭제를 확인하지 못하면 스낵바와 설정의 안내를 남긴다(`bible-drive-delete-pending`. 다시 연결할 때까지 남는다).
+- **읽은 때의 기록 파일**: 읽은 때의 기록은 `sync.json`이 아니라 기기마다의 `reading-log-<기기 식별자>.json`에 두고, 기기는 제 파일만 쓴다([ADR-078](decisions/078-verse-reading-progress.md) §4). 사이클이 북마크 동기화에 성공하면 끝내기 전에 `reading-log.js syncFile`로 맞추고, 그 실패는 동기화 상태에 넣지 않는다. 자세한 것은 [topics/sync.md](topics/sync.md) 「읽은 때의 기록을 기기마다의 파일로 동기화한다」.
 - **병합 정책**: 항목마다 마지막 수정 시각(`_u`, 밀리초)과 삭제 표시(툼스톤)를 함께 저장한다. 항목 단위로 나중에 수정한 쪽을 남기고, 파일 전체를 단위로 하지 않는다. 그래서 서로 다른 기기에서 다른 북마크를 추가해도 둘 다 보존된다.
 
 진입과 복귀 시나리오는 [README §Google Drive 동기화](../README.md#google-drive-동기화-북마크-설정-읽기-위치)의 표를 본다.
@@ -418,7 +418,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-drive-sync` | 켬 표지("0", "1"). 다른 탭은 이 키의 `storage` 이벤트로 로그아웃을 안다 | (메타) |
 | `localStorage` | `bible-drive-sync-email` | 마지막 인증 이메일 (OAuth `login_hint`) | (메타) |
 | `localStorage` | `bible-drive-cache-file-id`, `bible-drive-cache-etag`, `bible-drive-cache-synced-hash` | 동기화 캐시. fileId, ETag, 마지막으로 맞춘 문서의 지문을 담고, 목록 요청과 내려받기를 건너뛰는 데 쓴다. 구글이 ETag를 보내지 않아 운영에서는 ETag가 비어 있다 | (메타) |
-| `localStorage` | `bible-drive-cache-log-file-id` | 드라이브의 `reading-log.json`의 파일 식별자. 동기화 캐시를 지울 때 함께 지운다([ADR-078](decisions/078-verse-reading-progress.md) §4) | (메타) |
+| `localStorage` | `bible-drive-log-versions` | 다른 기기의 읽은 때의 기록 파일마다 DB가 그 건을 받은 판과, 마지막으로 성공한 맞추기 끝에 DB가 가진 건의 요약(앱을 다시 열 때 바뀌지 않은 파일을 받지 않는다). 동기화 캐시를 지울 때 함께 지운다([ADR-078](decisions/078-verse-reading-progress.md) §4) | (메타) |
 | `localStorage` | `bible-drive-base-ids` | 기준 목록. 마지막으로 내려받아 병합한 드라이브 파일에 살아 있던 북마크 식별자를 이 기기가 처음 본 날별로 묶어 파일 식별자와 함께 두고, 아직 병합 판단에는 쓰지 않는다(ADR-011 Phase 2c) | (메타) |
 | `localStorage` | `bible-drive-redirect-attempts` | 끝없는 리디렉션을 막는 카운터(상한 3) | (메타) |
 | `localStorage` | `bible-drive-delete-pending` | 끝나지 않은 「파일도 삭제」. 설정에 남는 안내이며 다시 연결하면 지운다 | 로컬 전용 |
@@ -446,14 +446,14 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `IndexedDB` | `bible-drive-sync` (`keys`, `tokens`) | AES-GCM으로 암호화한 갱신 토큰(암호화 키는 꺼낼 수 없는 상태로 저장한다. `extractable: false`) | 로컬 전용 |
 | `IndexedDB` | `bible-audio-cache` / `entries` | 오디오 LRU 기록([ADR-016](decisions/016-audio-cache-lru.md)) | 로컬 전용 |
 | `IndexedDB` | `bible-manifest-sync` / `snapshots` | 직전 매니페스트 스냅샷(비교 기준) | 로컬 전용 |
-| `IndexedDB` | `bible-user-data` / `reading-log` | 사용자 자료 DB. 읽은 때의 기록, 키는 건의 JSON 글자열이고 값은 건의 배열이다([ADR-078](decisions/078-verse-reading-progress.md) §4, [ADR-015](decisions/015-storage-strategy.md) D3) | ✅ (`reading-log.json`) |
+| `IndexedDB` | `bible-user-data` / `reading-log` | 사용자 자료 DB. 읽은 때의 기록, 키는 건의 JSON 글자열이고 값은 건의 배열이다([ADR-078](decisions/078-verse-reading-progress.md) §4, [ADR-015](decisions/015-storage-strategy.md) D3) | ✅ (`reading-log-<기기 식별자>.json`) |
 | Cache Storage | `shell-X.Y.Z` (SHELL_CACHE) | 앱 셸, `books.json`, `search-meta.json`. 항목마다 내용 해시 머리글 | (배포물) |
 | Cache Storage | `manifests` (MANIFEST_CACHE) | 매니페스트 2종의 오프라인 사본 | (마지막으로 받은 것) |
 | Cache Storage | `data` (DATA_CACHE) | 본문 장 JSON(전례시편과 송가 포함), 검색 청크 넷, 교회력 표와 전례독서 표, 크기 목록, 데이터 버전 | (누적. 오프라인 저장을 켜면 모두) |
 | Cache Storage | `audio` (AUDIO_CACHE) | 장별 mp3 (필요 시 다운로드) | (누적) |
 | Cache Storage | `fonts` (FONT_CACHE) | Google Font 파일 | (영구) |
 | Google Drive (`appDataFolder`) | `sync.json` | 동기화 페이로드(v2 문서, `schemaVersion`, `deviceId`)와 ETag | ☁️ 원격 |
-| Google Drive (`appDataFolder`) | `reading-log.json` | 읽은 때의 기록 `{"schemaVersion": 1, "entries": [건, …]}`([ADR-078](decisions/078-verse-reading-progress.md) §4) | ☁️ 원격 |
+| Google Drive (`appDataFolder`) | `reading-log-<기기 식별자>.json` | 기기마다의 읽은 때의 기록 `{"schemaVersion": 1, "deviceId": …, "entries": [건, …]}`. 기기는 제 파일만 쓴다([ADR-078](decisions/078-verse-reading-progress.md) §4) | ☁️ 원격 |
 
 동기화 대상이 아닌 항목(오디오 위치, 정렬, 캐시 등)은 의도적으로 기기에만 둔다. 기기 식별자는 올리는 페이로드에 실린다. 지금 버전의 병합은 이 값을 읽지 않지만, 2026-10-31 전의 버전은 시각이 같을 때 남길 사본을 정하는 데 이 값을 읽으므로 계속 싣는다. 옛 키(`bible-drive-sync-updated`, `bible-drive-silent-blocked`, `bible-drive-cache-synced-u`)는 지우기만 한다. 앱을 연 뒤 처음 북마크를 저장하거나 오디오를 재생할 때, 그리고 「오프라인 저장」을 켤 때 `navigator.storage.persist()`를 요청한다. 허락받으면 기기의 저장 공간이 모자랄 때 지우는 대상에서 빠질 수 있다. 아래 「알려진 한계」의 Safari 탭 7일 삭제까지 막는지는 WebKit이 밝히지 않는다(ADR-015 「미결 사항」). 어느 저장소에 무엇을 두는지의 기준은 [ADR-015](decisions/015-storage-strategy.md)이고, 키를 더하거나 형식을 바꾸는 PR은 이 표를 고친다. 동기화 페이로드 스키마는 `js/types.d.ts`의 `SyncDoc` 타입과 `js/sync/store-v2.js:1`의 헤더 주석에 정의되어 있다.
 
@@ -662,7 +662,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [075](decisions/075-update-notes-dialog.md) | 업데이트 알림은 화면 가운데의 모달이고, 새 버전의 GitHub 릴리스 노트(GitHub API에서 그때 받아 마크다운의 일부만 글자로 그린다)와 단추 「나중에」, 「업데이트」를 보인다. 뜨는 때는 전의 토스트와 같고 업데이트한 뒤에는 띄우지 않는다. 새 버전은 앱 화면이 다시 보이면 바로, 화면을 보는 동안 10분마다 찾는다 |
 | [076](decisions/076-e2e-in-ci.md) | 제목 표시줄, 탭 바, 달력의 e2e 넷을 dev로 가는 PR마다 CI에서 실행한다(앱 파일, 데이터 포인터, e2e가 바뀐 PR, 이 저장소의 브랜치에서 연 PR만). 데이터 서브모듈은 읽기 전용 데이터 키로 받고 그 단계에서 키를 지운다. 처음에는 필수 검사가 아니고, 2주쯤 지켜본 뒤 필수로 바꿀지 정한다(구현 완료 2026-12-12) |
 | [077](decisions/077-debug-switch-and-diagnostics.md) | 설정 「시스템」의 맨 끝에 스위치 「디버깅」을 두고(운영 기본 끔, dev 기본 켬, 기기마다 따로), 켜면 「진단 정보」의 「보내기」와 「재생 기록」의 「지우기」가 보인다. 재생 기록과 화면 진단 기록은 켠 동안에만 남긴다. 「보내기」는 확인 창에서 보내는 것, 목적, 받는 곳, 보관 기간을 알리고 동의를 받은 뒤, 재생, 동기화, 화면 진단 기록을 한 파일로 묶어 기기의 공유 창으로 넘긴다. 사용자가 help@anglican.kr로 보내고, 운영자 서버는 받지 않는다. 진단 정보에는 계정, 토큰, 북마크와 노트의 글, 세례명, 소속교회, 위치를 담지 않는다. 받은 메일은 문제를 고치면 바로 지운다 |
-| [078](decisions/078-verse-reading-progress.md) | 읽은 것을 절 단위(장 데이터의 `verses` 원소)로 세어, 1초마다 흐른 시간 × 33음절을 보이는 줄에 위에서부터 나눠 준다. 장의 횟수, 멈춘 곳, 축하한 횟수는 그대로 두고 일부만 읽은 절의 구간을 기기마다 더한다. 전례독서의 모든 탭과 전례시편 화면에서 읽은 성서 본문도 센다(성시와 전례시편은 대조표로 시편의 절로). 읽은 때의 기록은 IndexedDB의 사용자 자료 DB(`bible-user-data`)와 드라이브의 `reading-log.json`에 두고, 동기화 저장소의 옛 칸은 지우지 않고 멱등으로 가져온다. 세 단계로 나눠 낸다(ADR-069 §1의 화면으로 읽기, §2의 읽은 때와 걸린 시간, §6의 동기화를 대체. 1단계 구현 완료 2026-12-12) |
+| [078](decisions/078-verse-reading-progress.md) | 읽은 것을 절 단위(장 데이터의 `verses` 원소)로 세어, 1초마다 흐른 시간 × 33음절을 보이는 줄에 위에서부터 나눠 준다. 장의 횟수, 멈춘 곳, 축하한 횟수는 그대로 두고 일부만 읽은 절의 구간을 기기마다 더한다. 전례독서의 모든 탭과 전례시편 화면에서 읽은 성서 본문도 센다(성시와 전례시편은 대조표로 시편의 절로). 읽은 때의 기록은 IndexedDB의 사용자 자료 DB(`bible-user-data`)와 드라이브의 기기마다의 파일(`reading-log-<기기 식별자>.json`)에 두고, 동기화 저장소의 옛 칸은 지우지 않고 멱등으로 가져온다. 세 단계로 나눠 낸다(ADR-069 §1의 화면으로 읽기, §2의 읽은 때와 걸린 시간, §6의 동기화를 대체. 1단계 구현 완료 2026-12-12) |
 
 026의 처음 판(1.6.0 노트와 캘린더 설계)은 개발을 멈춘 `release/1.6.0` 브랜치에 있고, 위 표의 026은 2026-12-07에 다시 쓴 판이다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL, 073 웹 성경에서 주석과 병행 들여오기)은 그 저장소의 `docs/decisions/`에 있다.
 
@@ -699,7 +699,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 - Drive 파사드 (PKCE 콜백, 로그아웃, 「파일도 삭제」, 다른 탭): `js/drive-sync.js`
 - 업데이트 확인, 자동 업데이트와 토스트: `js/app.js`, 셸 캐시 버전: `sw-version.js` (`scripts/release.py`가 갱신)
 - 머지 알고리즘: `js/sync/store-v2.js`의 `mergeDocs()`(읽기 기록은 `mergeReading()`)
-- 읽은 때의 기록(사용자 자료 DB, 옛 칸 가져오기, `reading-log.json` 맞추기): `js/sync/reading-log.js`
+- 읽은 때의 기록(사용자 자료 DB, 옛 칸 가져오기, 기기마다의 드라이브 파일 맞추기): `js/sync/reading-log.js`
 - SW 캐시 전략: `sw.js`의 `fetch` 리스너
 - Drive REST 호출: `js/sync/transport.js` (모든 요청이 이 한 파일을 거친다)
 - 도메인 타입: `js/types.d.ts`
