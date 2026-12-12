@@ -558,10 +558,11 @@ export interface ReadingLogApi {
   /**
    * One round of matching the DB with the Drive file (design §7). Never rejects. `status` is the last request's HTTP
    * status (0 for a network failure or a failure on this device, 200 when there was nothing to do); `createdId` is the
-   * id of the file this round made.
+   * id of the file this round made. `skipped` is true when the round sent nothing: the file already holds every local
+   * entry and the last round that succeeded was less than 10 minutes ago.
    */
-  syncFile: (token: string) => Promise<{ status: number; createdId?: string; uploaded: boolean }>;
-  /** Removes the cached file id. */
+  syncFile: (token: string) => Promise<{ status: number; createdId?: string; uploaded: boolean; skipped?: boolean }>;
+  /** Removes the cached file id, and forgets what the last round saw in the file. */
   clearFileCache: () => void;
 }
 

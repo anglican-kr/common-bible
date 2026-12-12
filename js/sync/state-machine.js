@@ -711,30 +711,36 @@ function createSyncMachine({ onStateChange } = {}) {
     return true;
   }
 
-  // Every cycle that succeeds ends here: the reading log is matched with reading-log.json (reading-log.js syncFile),
-  // then SYNC_DONE. A failure there is only logged — it is not the bookmark sync's result, and the next cycle tries
-  // again (설계 §7). window.readingLog is read now, not when the machine is made: a page may lack it (a load failure).
-  // The round is one more await of the cycle, so a sign-out during it stops the cycle like any other (_leftSyncing).
-  /** @param {string} at where _syncCycle finished, for the log */
-  async function _finishCycle(at) {
+  // Every cycle that succeeds ends with this round: the reading log is matched with reading-log.json (reading-log.js
+  // syncFile), and then the caller dispatches SYNC_DONE. A failure here is only logged — it is not the bookmark sync's
+  // result, and the next cycle tries again (설계 §7). window.readingLog is read now, not when the machine is made: a
+  // page may lack it (a load failure). The round is one more await of the cycle, so a sign-out during it stops the
+  // cycle like any other. True when the cycle is still SYNCING; the caller then dispatches SYNC_DONE itself and
+  // returns, so nothing runs between SYNC_DONE and the cycle's finally (_syncPending = false) — a SYNC_REQUEST
+  // delivered right after SYNC_DONE must find no cycle running.
+  /**
+   * @param {string} at where _syncCycle finished, for the log
+   * @returns {Promise<boolean>}
+   */
+  async function _logRound(at) {
     const RL = window.readingLog;
     const token = _token;
-    if (RL && token) {
-      try {
-        const { status, createdId, uploaded } = await RL.syncFile(token);
-        if (createdId) _createdLogFileIds.add(createdId);
-        L.log({ kind: "NETWORK", event: "LOG_SYNC", at, status, uploaded, fileId: L.mask("fileId", createdId ?? null) });
-      } catch (err) {
-        L.log({ kind: "ERROR", event: "LOG_SYNC_EXCEPTION", at, reason: err instanceof Error ? err.message : String(err) });
-      }
-      if (_leftSyncing("log_sync")) {
-        // The round may have cached its file after sign-out cleared the cache (_stopSync); it is not this
-        // account's to keep.
-        if (_state === S.DISABLED) RL.clearFileCache();
-        return;
-      }
+    if (!RL || !token) return true;
+    try {
+      const { status, createdId, uploaded, skipped } = await RL.syncFile(token);
+      if (createdId) _createdLogFileIds.add(createdId);
+      L.log({ kind: "NETWORK", event: "LOG_SYNC", at, status, uploaded, skipped: skipped === true,
+              fileId: L.mask("fileId", createdId ?? null) });
+    } catch (err) {
+      L.log({ kind: "ERROR", event: "LOG_SYNC_EXCEPTION", at, reason: err instanceof Error ? err.message : String(err) });
     }
-    dispatch({ type: "SYNC_DONE" });
+    if (_leftSyncing("log_sync")) {
+      // The round may have cached its file after sign-out cleared the cache (_stopSync); it is not this
+      // account's to keep.
+      if (_state === S.DISABLED) RL.clearFileCache();
+      return false;
+    }
+    return true;
   }
 
   // The one place a cycle starts — a cycle still running (it left SYNCING and came back) settles this
@@ -779,7 +785,7 @@ function createSyncMachine({ onStateChange } = {}) {
         if (_leftSyncing("upload_new")) return;
         if (_uploadFailed(ok, status)) return;
         if (createdId) _saveCache({ fileId: createdId });
-        await _finishCycle("upload_new");
+        if (await _logRound("upload_new")) dispatch({ type: "SYNC_DONE" });
         return;
       }
 
@@ -832,7 +838,7 @@ function createSyncMachine({ onStateChange } = {}) {
       // the edit never went up while Drive stayed the same (known-issues §38).
       if (dlStatus === 304) {
         if (V2.fingerprint(local) === cache.syncedHash) {
-          await _finishCycle("not_modified");
+          if (await _logRound("not_modified")) dispatch({ type: "SYNC_DONE" });
           return;
         }
         const payload = V2.buildSyncPayload(_deviceId);
@@ -845,11 +851,14 @@ function createSyncMachine({ onStateChange } = {}) {
         if (_uploadFailed(ok, status)) return;   // 412: another device wrote between our 304 and our PATCH
         // What was uploaded — an edit saved during the PATCH is newer and goes up next cycle.
         _saveCache({ fileId, etag: newEtag, syncedHash: V2.fingerprint(payload) });
-        await _finishCycle("upload_update");
+        if (await _logRound("upload_update")) dispatch({ type: "SYNC_DONE" });
         return;
       }
 
-      if (!remote)                      { await _finishCycle("no_remote");                             return; }
+      if (!remote) {
+        if (await _logRound("no_remote")) dispatch({ type: "SYNC_DONE" });
+        return;
+      }
 
       // ── Remote is legacy v1: upgrade Drive to v2 ──
       if (!V2.validateRemote(remote)) {
@@ -860,7 +869,7 @@ function createSyncMachine({ onStateChange } = {}) {
         if (_leftSyncing("upload_upgrade")) return;
         if (_uploadFailed(ok, status)) return;
         _saveCache({ fileId, etag: newEtag, syncedHash: V2.fingerprint(payload) });
-        await _finishCycle("upload_upgrade");
+        if (await _logRound("upload_upgrade")) dispatch({ type: "SYNC_DONE" });
         return;
       }
 
@@ -902,7 +911,7 @@ function createSyncMachine({ onStateChange } = {}) {
         // even when no newer time came in: of two copies with the same time the merge keeps Drive's, so the stored doc
         // is not the merge (PR #445 review). No upload and no cache: the next cycle downloads
         // and merges again; this device's own edits wait for room (known-issues §15.4, ADR-015 D7).
-        await _finishCycle("merge_unsaved");
+        if (await _logRound("merge_unsaved")) dispatch({ type: "SYNC_DONE" });
         return;
       }
 
@@ -956,7 +965,7 @@ function createSyncMachine({ onStateChange } = {}) {
         _saveCache({ fileId, etag, syncedHash: V2.fingerprint(merged) });
       }
 
-      await _finishCycle("merged");
+      if (await _logRound("merged")) dispatch({ type: "SYNC_DONE" });
     } catch (err) {
       // Always reported (the reason is what a copied diagnostic needs) — but a cycle that has stopped
       // (sign-out) or already settled dispatches nothing more.
@@ -1060,10 +1069,9 @@ function createSyncMachine({ onStateChange } = {}) {
           _transition(S.IDLE, {}, event); // all counts reset, timer cleared
           if (_resyncRequested) {
             _resyncRequested = false;
-            // Once the cycle has settled: this dispatch runs inside the finishing cycle (_finishCycle), whose
-            // finally (_syncPending = false) has not run yet — a SYNC_REQUEST now would find a cycle "still
-            // running". _cycleDone is that cycle; it settles after its finally.
-            void _cycleDone.then(() => dispatch({ type: "SYNC_REQUEST" }));
+            // Next microtask: this dispatch runs inside the finishing cycle, whose finally (_syncPending
+            // = false) has not run yet — a SYNC_REQUEST now would find a cycle "still running".
+            void Promise.resolve().then(() => dispatch({ type: "SYNC_REQUEST" }));
           }
         } else if (event.type === "SYNC_FAIL") {
           _handleSyncFail(event);

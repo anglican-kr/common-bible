@@ -465,16 +465,19 @@ function makeThrowingTransport() {
 }
 
 /**
- * @param {{ initialStorage?: Record<string, string>, idb?: "fake" | "missing" | "failing", transport?: object }} [opts]
+ * `clock.now`, when given, is the context's Date.now, read at every call so a test can move it forward.
+ * @param {{ initialStorage?: Record<string, string>, idb?: "fake" | "missing" | "failing", transport?: object,
+ *   clock?: { now: number } }} [opts]
  */
-export function loadReadingLog({ initialStorage = {}, idb = "fake", transport = makeThrowingTransport() } = {}) {
+export function loadReadingLog({ initialStorage = {}, idb = "fake", transport = makeThrowingTransport(), clock } = {}) {
   const localStorage = makeLocalStorage(initialStorage);
+  const ClockDate = clock ? class extends Date { static now() { return clock.now; } } : Date;
   const fakeDb = idb === "missing" ? null : makeFakeIndexedDB({ failAll: idb === "failing" });
   const debugLog = makeDebugLogStub();
   /** @type {Record<string, unknown>} */
   const ctx = {
     localStorage,
-    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, Promise,
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date: ClockDate, Promise,
     console, Error, DOMException, isNaN, parseInt,
     setTimeout, clearTimeout,
     syncTransport: transport,
@@ -612,6 +615,7 @@ export function loadMachine(opts = {}) {
     overrideStubs = {},
     useRealTimers = true,
     onlineFlag = true,
+    onStateChange = () => {},
   } = opts;
 
   const localStorage = makeLocalStorage(initialStorage);
@@ -680,7 +684,6 @@ export function loadMachine(opts = {}) {
 
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
 
-  const onStateChange = () => {};
   const machine = ctx.createSyncMachine({ onStateChange });
 
   // Helper: find ctx snapshot at a specific event in the log.

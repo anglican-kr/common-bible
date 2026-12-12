@@ -106,6 +106,22 @@ const LOG_FILE_NAME = "reading-log.json";
 const LOG_FILE_CACHE_KEY = "bible-drive-cache-log-file-id";
 const _LOG_SCHEMA = 1;
 
+// A sync cycle runs 300 ms after every local change (the reading position on every scroll stop among them), and Drive
+// sends no ETag the app can read (state-machine.js), so a round that downloaded every time doubled the Drive requests.
+// A round whose every local entry is already in the file, within LOG_RESYNC_MS of the last round that succeeded, sends
+// nothing. Entries other devices added reach this one at the first round after that. Kept in memory only: the first
+// round after the page loads always runs.
+const LOG_RESYNC_MS = 600_000;
+/** @type {Set<string> | null} keys (JSON text) of the entries the file held after the last round that succeeded */
+let _fileKeys = null;
+let _fileKeysAt = 0;
+
+/** @param {unknown[]} entries */
+function _rememberFile(entries) {
+  _fileKeys = new Set(entries.map((e) => JSON.stringify(e)));
+  _fileKeysAt = Date.now();
+}
+
 /** @returns {string | null} */
 function _cachedFileId() {
   try {
@@ -123,8 +139,10 @@ function _cacheFileId(fileId) {
   } catch { /* ignored */ }
 }
 
-/** Forgets the cached id of reading-log.json. */
+/** Forgets the cached id of reading-log.json, and what the last round saw in it. */
 function clearFileCache() {
+  _fileKeys = null;
+  _fileKeysAt = 0;
   try {
     localStorage.removeItem(LOG_FILE_CACHE_KEY);
   } catch { /* ignored */ }
@@ -133,9 +151,10 @@ function clearFileCache() {
 /**
  * One round of matching the DB with reading-log.json. Never rejects. `status` is the HTTP status of the last request
  * (0 for a network failure, and for a failure on this device: the DB, or an exception, which is logged); 200 when there
- * was nothing to do. `createdId` is the id of the file this round made.
+ * was nothing to do. `createdId` is the id of the file this round made. `skipped` is true when the round sent nothing
+ * because the file already holds every local entry and the last round that succeeded was less than LOG_RESYNC_MS ago.
  * @param {string} token
- * @returns {Promise<{ status: number, createdId?: string, uploaded: boolean }>}
+ * @returns {Promise<{ status: number, createdId?: string, uploaded: boolean, skipped?: boolean }>}
  */
 async function syncFile(token) {
   try {
@@ -146,11 +165,17 @@ async function syncFile(token) {
   }
 }
 
-/** @param {string} token @returns {Promise<{ status: number, createdId?: string, uploaded: boolean }>} */
+/** @param {string} token @returns {Promise<{ status: number, createdId?: string, uploaded: boolean, skipped?: boolean }>} */
 async function _syncFile(token) {
   const T = window.syncTransport;
   const S = window.syncStoreV2;
   await importLegacy();
+  const local = await all();
+
+  const known = _fileKeys;
+  if (known && Date.now() - _fileKeysAt < LOG_RESYNC_MS && local.every((e) => known.has(JSON.stringify(e)))) {
+    return { status: 200, uploaded: false, skipped: true };
+  }
 
   let fileId = _cachedFileId();
   if (!fileId) {
@@ -159,11 +184,10 @@ async function _syncFile(token) {
     fileId = found.fileId;
   }
 
-  const local = await all();
-
   if (!fileId) {
     const res = await T.uploadSyncFile(token, { schemaVersion: _LOG_SCHEMA, entries: local }, { name: LOG_FILE_NAME });
     if (!res.ok) return { status: res.status, uploaded: false };
+    _rememberFile(local);
     if (!res.fileId) return { status: res.status, uploaded: true };
     _cacheFileId(res.fileId);
     return { status: res.status, createdId: res.fileId, uploaded: true };
@@ -191,15 +215,19 @@ async function _syncFile(token) {
       _logError("readingLogSyncFilePut", err);
     }
   }
+  // What the file holds now: another schema's entries are counted too, so local entries missing from it keep the
+  // rounds running.
+  _rememberFile(entries ?? []);
   // Another schema, or not a log document: left as it is.
   if (!entries || file?.schemaVersion !== _LOG_SCHEMA) return { status, uploaded: false };
 
   const remote = new Set(entries.map((e) => JSON.stringify(e)));
   if (local.every((e) => remote.has(JSON.stringify(e)))) return { status, uploaded: false };
 
-  const res = await T.uploadSyncFile(token, { schemaVersion: _LOG_SCHEMA, entries: S.mergeLog(local, entries) },
-    { fileId });
+  const merged = S.mergeLog(local, entries);
+  const res = await T.uploadSyncFile(token, { schemaVersion: _LOG_SCHEMA, entries: merged }, { fileId });
   if (res.status === 404) clearFileCache();
+  if (res.ok) _rememberFile(merged);
   return { status: res.status, uploaded: res.ok };
 }
 

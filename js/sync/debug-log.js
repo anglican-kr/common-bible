@@ -115,6 +115,9 @@ function _format(e, baseTs) {
   if (e.reason)     parts.push(`reason:${e.reason}`);
   if (e.status != null) parts.push(`http:${e.status}`); // 0 = network error / unreadable body — shown too
   if (e.ok !== undefined) parts.push(`ok:${e.ok}`);
+  // LOG_SYNC (state-machine.js _logRound): whether reading-log.json was uploaded, and a round held back with no request.
+  if (e.uploaded !== undefined) parts.push(`uploaded:${e.uploaded}`);
+  if (e.skipped)    parts.push("skipped");
   // Pre-masked by caller via mask("etag", value). Surfacing it in the dump
   // lets us diagnose why conditional GET (If-None-Match) never resolves to
   // 304 — `etag:null` here = ETag header missing in download response, which

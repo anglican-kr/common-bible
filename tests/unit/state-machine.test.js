@@ -2826,6 +2826,7 @@ test("a finished cycle syncs the reading log once, then settles", async () => {
   assert.equal(entries.length, 1);
   assert.equal(entries[0].status, 200);
   assert.equal(entries[0].uploaded, true);
+  assert.equal(entries[0].at, "merged");
   const logAt = h.logEntries.indexOf(entries[0]);
   const doneAt = h.logEntries.findIndex((e) => e.kind === "ACTION" && e.event === "SYNC_DONE");
   assert.ok(logAt < doneAt, "기록 파일을 맞춘 뒤 SYNC_DONE");
@@ -2838,30 +2839,34 @@ test("the reading log follows every way a cycle can finish", async () => {
     [CACHE_SYNCED_HASH_KEY]: "0",
   };
   const cases = {
-    "새 파일 만들기": { findFileId: null, uploadResult: { ok: true, status: 200, etag: null, fileId: "fid-new" } },
-    "304, 바뀐 것 없음": { initialStorage: cached, downloadResult: { doc: null, etag: null, status: 304 } },
+    "새 파일 만들기": { at: "upload_new", findFileId: null, uploadResult: { ok: true, status: 200, etag: null, fileId: "fid-new" } },
+    "304, 바뀐 것 없음": { at: "not_modified", initialStorage: cached, downloadResult: { doc: null, etag: null, status: 304 } },
     "304, 올리기만": {
+      at: "upload_update",
       initialStorage: cached,
       downloadResult: { doc: null, etag: null, status: 304 },
       overrideStubs: { V2: { maxU: () => 9 } },
     },
-    "드라이브 문서 없음": { initialStorage: cached, downloadResult: { doc: null, etag: null, status: 200 } },
+    "드라이브 문서 없음": { at: "no_remote", initialStorage: cached, downloadResult: { doc: null, etag: null, status: 200 } },
     "v1 파일 올리기": {
+      at: "upload_upgrade",
       initialStorage: cached,
       downloadResult: { doc: { schemaVersion: 1 }, etag: '"e1"', status: 200 },
       overrideStubs: { V2: { validateRemote: () => false } },
     },
     "병합 결과 저장 거절": {
+      at: "merge_unsaved",
       initialStorage: cached,
       downloadResult: { doc: { ...localDoc("remote"), schemaVersion: 2 }, etag: '"e1"', status: 200 },
       overrideStubs: { V2: { saveLocal: () => "full" } },
     },
     "병합, 올릴 것 없음": {
+      at: "merged",
       initialStorage: cached,
       downloadResult: { doc: { ...localDoc("remote"), schemaVersion: 2 }, etag: '"e1"', status: 200 },
     },
   };
-  for (const [name, opts] of Object.entries(cases)) {
+  for (const [name, { at, ...opts }] of Object.entries(cases)) {
     let calls = 0;
     const h = loadMachine({
       initialRefreshToken: "rt-x",
@@ -2876,7 +2881,48 @@ test("the reading log follows every way a cycle can finish", async () => {
     await h.drain(8);
     assert.equal(calls, 1, name);
     assert.equal(h.machine.getState(), "IDLE", name);
+    assert.deepEqual(logSyncEntries(h.logEntries).map((e) => e.at), [at], `${name}: LOG_SYNC at`);
   }
+});
+
+test("a SYNC_REQUEST right after SYNC_DONE starts a new cycle — the machine is never left SYNCING with no cycle", async () => {
+  let downloads = 0;
+  let requested = false;
+  /** @type {any} */
+  let machine;
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    findFileId: "fid-1",
+    overrideStubs: { T: { downloadSyncFile: async () => { downloads++; return { doc: null, etag: null, status: 200 }; } } },
+    // In the same tick as SYNC_DONE: a microtask queued while the machine enters IDLE.
+    onStateChange: (state) => {
+      if (state === "IDLE" && downloads === 1 && !requested) {
+        requested = true;
+        queueMicrotask(() => machine.requestSync());
+      }
+    },
+  });
+  machine = h.machine;
+  machine.enable();
+  await h.drain(10);
+  assert.equal(requested, true);
+  assert.equal(downloads, 2, "the request ran a second cycle");
+  assert.equal(machine.getState(), "IDLE");
+  assert.equal(h.stubs.readingLog._calls.syncFile.length, 2);
+});
+
+test("a reading log round held back is logged as skipped", async () => {
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    findFileId: "fid-1",
+    overrideStubs: { readingLog: { syncFile: async () => ({ status: 200, uploaded: false, skipped: true }) } },
+  });
+  h.machine.enable();
+  await h.drain(8);
+  const entries = logSyncEntries(h.logEntries);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].skipped, true);
+  assert.equal(h.machine.getState(), "IDLE");
 });
 
 test("a failed cycle does not sync the reading log", async () => {

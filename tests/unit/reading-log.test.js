@@ -190,6 +190,9 @@ function makeFakeDrive() {
 
 const A = [10, "gen", 1, 30];
 const B = [20, "exo", 2, 40];
+const C = [30, "lev", 3, 50];
+const T0 = 1_800_000_000_000;
+const LOG_RESYNC_MS = 600_000;
 
 test("LOG_FILE_NAME and LOG_FILE_CACHE_KEY", () => {
   const { readingLog } = loadReadingLog();
@@ -224,10 +227,12 @@ test("takes the file's new entries and uploads the union", async () => {
 test("a second sync with nothing new uploads nothing", async () => {
   const drive = makeFakeDrive();
   drive.put(FILE, { schemaVersion: 1, entries: [B] });
-  const { readingLog } = loadReadingLog({ transport: drive });
+  const clock = { now: T0 };
+  const { readingLog } = loadReadingLog({ transport: drive, clock });
   await readingLog.add(/** @type {any} */ (A));
   await readingLog.syncFile("tok");
   const before = drive.uploads().length;
+  clock.now += LOG_RESYNC_MS;   // past the hold-back, so the round reads the file again
   const result = await readingLog.syncFile("tok");
   assert.equal(drive.uploads().length, before);
   assert.deepEqual(plain(result), { status: 200, uploaded: false });
@@ -338,4 +343,74 @@ test("a 404 on the upload clears the cached id", async () => {
   const result = await readingLog.syncFile("tok");
   assert.deepEqual(plain(result), { status: 404, uploaded: false });
   assert.equal(localStorage.getItem(CACHE_KEY), null);
+});
+
+// ── syncFile: holding back a round with nothing new ──────────────────────────
+// A sync cycle runs 300 ms after every local change, and Drive sends no ETag, so a round that downloads every time
+// doubles the requests. A round whose every local entry is already in the file, within 10 minutes of the last round
+// that succeeded, sends nothing.
+
+/** A machine-free setup: the file holds A, the DB holds A, one round has run. */
+async function afterOneRound() {
+  const drive = makeFakeDrive();
+  drive.put(FILE, { schemaVersion: 1, entries: [A] });
+  const clock = { now: T0 };
+  const loaded = loadReadingLog({ transport: drive, clock });
+  await loaded.readingLog.add(/** @type {any} */ (A));
+  const first = await loaded.readingLog.syncFile("tok");
+  assert.equal(first.skipped, undefined, "the first round after load runs");
+  assert.ok(drive.calls.length > 0);
+  return { ...loaded, drive, clock, sent: drive.calls.length };
+}
+
+test("a second round with nothing new within 10 minutes makes no request", async () => {
+  const { readingLog, drive, clock, sent } = await afterOneRound();
+  clock.now += LOG_RESYNC_MS - 1;
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(plain(result), { status: 200, uploaded: false, skipped: true });
+  assert.equal(drive.calls.length, sent, "no request");
+});
+
+test("a new local entry makes the round run", async () => {
+  const { readingLog, drive, clock, sent } = await afterOneRound();
+  clock.now += 1000;
+  await readingLog.add(/** @type {any} */ (C));
+  const result = await readingLog.syncFile("tok");
+  assert.equal(result.skipped, undefined);
+  assert.equal(result.uploaded, true);
+  assert.ok(drive.calls.length > sent);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, C] });
+  // What it uploaded is now known to be in the file: the next round holds back again.
+  assert.equal((await readingLog.syncFile("tok")).skipped, true);
+});
+
+test("after 10 minutes the round runs", async () => {
+  const { readingLog, drive, clock, sent } = await afterOneRound();
+  clock.now += LOG_RESYNC_MS;
+  const result = await readingLog.syncFile("tok");
+  assert.equal(result.skipped, undefined);
+  assert.ok(drive.calls.some((c, i) => i >= sent && c.op === "download"), "it reads the file again");
+});
+
+test("after clearFileCache the round runs", async () => {
+  const { readingLog, drive, clock, sent } = await afterOneRound();
+  clock.now += 1000;
+  readingLog.clearFileCache();
+  const result = await readingLog.syncFile("tok");
+  assert.equal(result.skipped, undefined);
+  assert.ok(drive.calls.length > sent);
+});
+
+test("a failed round does not hold back the next", async () => {
+  const drive = makeFakeDrive();
+  const id = drive.put(FILE, { schemaVersion: 1, entries: [A] });
+  const clock = { now: T0 };
+  const { readingLog } = loadReadingLog({ transport: drive, clock, initialStorage: { [CACHE_KEY]: id } });
+  await readingLog.add(/** @type {any} */ (A));
+  drive.failNext("download", 503);
+  assert.equal((await readingLog.syncFile("tok")).status, 503);
+  const sent = drive.calls.length;
+  const result = await readingLog.syncFile("tok");
+  assert.equal(result.skipped, undefined);
+  assert.ok(drive.calls.length > sent);
 });
