@@ -6,7 +6,7 @@
 
 | 작업 | 주제 문서 | 함께 볼 것 |
 | --- | --- | --- |
-| 북마크, 절 선택, 모아 읽기, 읽기 기록 | `topics/bookmark.md` | `archive/design/reading-progress.md`(읽기 기록과 「읽던 위치」 폴더의 설계, ADR-069, 구현 완료), `archive/design/reading-progress-plan.md`(그 구현 계획), `design/verse-reading-progress.md`(절 단위 읽기 기록과 전례독서의 성서 본문, 설계 초안, 작성 중) |
+| 북마크, 절 선택, 모아 읽기, 읽기 기록 | `topics/bookmark.md` | `archive/design/reading-progress.md`(읽기 기록과 「읽던 위치」 폴더의 설계, ADR-069, 구현 완료), `archive/design/reading-progress-plan.md`(그 구현 계획), `design/verse-reading-progress.md`(절 단위 읽기 기록과 전례독서의 성서 본문, 설계, 사용자 승인 2026-12-12), `design/verse-reading-progress-stage1-plan.md`(그 1단계 구현 계획) |
 | Drive 동기화, OAuth | `topics/sync.md` | `archive/audit/`(보안 감사), `archive/research/2026-10-device-clock-sync/`(기기 시계와 동기화 조사, 2026-10) |
 | 라우팅, 뷰, 탭 바, 오버레이 | `topics/routing.md` | |
 | 서비스 워커, 캐시, 릴리스, 배포 | `topics/cache-release.md` | `scripts/release.py` 머리 주석, `tools/csp/README.md`(릴리스 전 CSP 점검), 배포 워크플로의 머리 주석(`.github/workflows/deploy-*.yml`, `rollback.yml`), `archive/design/deploy-from-merge.md`(머지로 시작하는 배포의 설계, ADR-072), `archive/design/deploy-from-merge-plan.md`(그 구현 계획. 전환 단계가 남았다) |
