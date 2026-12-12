@@ -117,6 +117,72 @@ test("add does not log the legacy fallback when the old slot takes the entry", a
   assert.ok(!logEntries.some((e) => e.event === "readingLogLegacyFallback"));
 });
 
+/** Counts the readwrite transactions on the user-data DB (each put of entries is one). @param {any} idb */
+function countWrites(idb) {
+  const counter = { writes: 0 };
+  const withStore = idb.withStore;
+  idb.withStore = (spec, name, mode, fn) => {
+    if (mode === "readwrite") counter.writes++;
+    return withStore(spec, name, mode, fn);
+  };
+  return counter;
+}
+
+test("importLegacy skips the put when the old slot is unchanged since the last import", async () => {
+  const { readingLog, store, idb } = loadReadingLog({ initialStorage: legacyStorage([[10, "gen", 1, 30]]) });
+  await settle();   // the import at load
+  const counter = countWrites(idb);
+  await readingLog.importLegacy();
+  assert.equal(counter.writes, 0, "같은 옛 칸은 다시 넣지 않는다");
+
+  // A 2.3.x device's entry arrives in the old slot (the sync merge), or a fallback write: imported.
+  assert.equal(store.appendLegacyLog([20, "exo", 2, 40]), "saved");
+  await readingLog.importLegacy();
+  assert.equal(counter.writes, 1);
+  assert.deepEqual(plain(await readingLog.all()), [[10, "gen", 1, 30], [20, "exo", 2, 40]]);
+  await readingLog.importLegacy();
+  assert.equal(counter.writes, 1);
+});
+
+test("importLegacy tries the same old slot again after a failed import", async () => {
+  const { readingLog, idb } = loadReadingLog({ initialStorage: legacyStorage([[10, "gen", 1, 30]]) });
+  const withStore = idb.withStore;
+  let fail = true;
+  idb.withStore = (...args) => (fail && args[2] === "readwrite"
+    ? Promise.reject(new DOMException("full", "QuotaExceededError")) : withStore(...args));
+  await settle();   // the import at load fails
+  fail = false;
+  await readingLog.importLegacy();
+  assert.deepEqual(plain(await readingLog.all()), [[10, "gen", 1, 30]]);
+});
+
+test("add schedules a sync when the entry went into the old slot", async () => {
+  let scheduled = 0;
+  const driveSync = { scheduleUpload: () => { scheduled++; } };
+  const { readingLog } = loadReadingLog({ idb: "failing", driveSync });
+  assert.equal(await readingLog.add([10, "gen", 1, 30]), false);
+  assert.equal(scheduled, 1, "옛 칸에 넣은 기록이 다음 동기화를 기다리지 않는다");
+});
+
+test("add schedules no sync when the old slot refused the entry, nor when the DB took it", async () => {
+  let scheduled = 0;
+  const driveSync = { scheduleUpload: () => { scheduled++; } };
+  const failing = loadReadingLog({ idb: "failing", driveSync });
+  failing.store.appendLegacyLog = () => "full";
+  await failing.readingLog.add([10, "gen", 1, 30]);
+  const ok = loadReadingLog({ driveSync });
+  assert.equal(await ok.readingLog.add([10, "gen", 1, 30]), true);
+  assert.equal(scheduled, 0);
+});
+
+test("cachedFileId reads the cached id of reading-log.json", () => {
+  assert.equal(loadReadingLog().readingLog.cachedFileId(), null);
+  const { readingLog } = loadReadingLog({ initialStorage: { "bible-drive-cache-log-file-id": "log-1" } });
+  assert.equal(readingLog.cachedFileId(), "log-1");
+  readingLog.clearFileCache();
+  assert.equal(readingLog.cachedFileId(), null);
+});
+
 // ── syncFile: reading-log.json on Drive ──────────────────────────────────────
 
 const FILE = "reading-log.json";
@@ -124,10 +190,11 @@ const CACHE_KEY = "bible-drive-cache-log-file-id";
 
 /**
  * A Drive appDataFolder of named files. `calls` records every request; `failNext(op, status)` makes the next request
- * of that kind answer with that status.
+ * of that kind answer with that status. Each file gets a createdTime on the fake server's clock, one second after the
+ * last, unless `put` is given one (null leaves it out of the listing). The listing is in the map's order.
  */
 function makeFakeDrive() {
-  /** @type {Map<string, { name: string, doc: unknown }>} */
+  /** @type {Map<string, { name: string, doc: unknown, createdTime?: string | null }>} */
   const files = new Map();
   /** @type {{ op: string, name?: string, fileId?: string, body?: unknown }[]} */
   const calls = [];
@@ -143,12 +210,12 @@ function makeFakeDrive() {
   return {
     files,
     calls,
-    /** @param {"find" | "download" | "upload"} op @param {number} status */
+    /** @param {"find" | "download" | "upload" | "delete"} op @param {number} status */
     failNext(op, status) { failures[op] = status; },
-    /** @param {string} name @param {unknown} doc */
-    put(name, doc) {
-      const id = `id-${nextId++}`;
-      files.set(id, { name, doc });
+    /** @param {string} name @param {unknown} doc @param {{ id?: string, createdTime?: string | null }} [opts] */
+    put(name, doc, { id = `id-${nextId}`, createdTime = new Date(Date.UTC(2026, 11, 12, 0, 0, nextId)).toISOString() } = {}) {
+      nextId++;
+      files.set(id, { name, doc, createdTime });
       return id;
     },
     /** @param {string} name */
@@ -158,9 +225,11 @@ function makeFakeDrive() {
     async findSyncFileId(_token, name) {
       calls.push({ op: "find", name });
       const failed = takeFailure("find");
-      if (failed !== undefined) return { fileId: null, fileIds: [], status: failed };
-      const ids = [...files].filter(([, f]) => f.name === name).map(([id]) => id);
-      return { fileId: ids[0] ?? null, fileIds: ids, status: 200 };
+      if (failed !== undefined) return { fileId: null, fileIds: [], files: [], status: failed };
+      const listed = [...files].filter(([, f]) => f.name === name)
+        .map(([id, f]) => ({ id, createdTime: f.createdTime ?? null }));
+      const ids = listed.map((f) => f.id);
+      return { fileId: ids[0] ?? null, fileIds: ids, files: listed, status: 200 };
     },
     /** @param {string} _token @param {string} fileId */
     async downloadSyncFile(_token, fileId) {
@@ -184,6 +253,13 @@ function makeFakeDrive() {
       }
       const id = this.put(name ?? "", plain(body));
       return { ok: true, status: 200, etag: null, fileId: id };
+    },
+    /** @param {string} _token @param {string} fileId */
+    async deleteSyncFile(_token, fileId) {
+      calls.push({ op: "delete", fileId });
+      const failed = takeFailure("delete");
+      if (failed !== undefined) return { ok: false, status: failed };
+      return files.delete(fileId) ? { ok: true, status: 204 } : { ok: false, status: 404 };
     },
   };
 }
@@ -413,4 +489,141 @@ test("a failed round does not hold back the next", async () => {
   const result = await readingLog.syncFile("tok");
   assert.equal(result.skipped, undefined);
   assert.ok(drive.calls.length > sent);
+});
+
+// ── syncFile: two reading-log.json files ─────────────────────────────────────
+// Two devices' first syncs at the same moment can each create one. The first round after the page loads looks the file
+// up even with an id cached; when it lists more than one, their entries go into the one Drive created first (createdTime,
+// the server's clock) and the others are deleted.
+
+/** Two files of the log, as two devices' first syncs make them: the first holds A, the second B. */
+function twoFiles() {
+  const drive = makeFakeDrive();
+  const first = drive.put(FILE, { schemaVersion: 1, entries: [A] });
+  const second = drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  return { drive, first, second };
+}
+
+test("two files are merged into the one Drive created first, and the other is deleted", async () => {
+  const { drive, first, second } = twoFiles();
+  // This device cached the second one (its own first sync made it).
+  const { readingLog, localStorage } = loadReadingLog({ transport: drive, initialStorage: { [CACHE_KEY]: second } });
+  await readingLog.add(/** @type {any} */ (C));
+  const result = await readingLog.syncFile("tok");
+  assert.deepEqual(plain(result), { status: 200, uploaded: true });
+  assert.deepEqual([...drive.files.keys()], [first]);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B, C] });
+  assert.deepEqual(plain(await readingLog.all()), [A, B, C]);
+  assert.equal(localStorage.getItem(CACHE_KEY), first);
+  // Healed: the next round (a new entry, so not held back) uses the cached id without a lookup.
+  const finds = drive.calls.filter((c) => c.op === "find").length;
+  await readingLog.add(/** @type {any} */ ([40, "num", 4, 1]));
+  await readingLog.syncFile("tok");
+  assert.equal(drive.calls.filter((c) => c.op === "find").length, finds);
+});
+
+test("the file created first is kept even when its id is the larger one and it is listed second", async () => {
+  const drive = makeFakeDrive();
+  const later = drive.put(FILE, { schemaVersion: 1, entries: [A] }, { id: "a-later", createdTime: "2026-12-12T00:00:02.000Z" });
+  const earlier = drive.put(FILE, { schemaVersion: 1, entries: [B] }, { id: "z-earlier", createdTime: "2026-12-12T00:00:01.500Z" });
+  const { readingLog, localStorage } = loadReadingLog({ transport: drive });
+  await readingLog.syncFile("tok");
+  assert.deepEqual([...drive.files.keys()], [earlier]);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B] });
+  assert.equal(localStorage.getItem(CACHE_KEY), earlier);
+  assert.ok(!drive.files.has(later));
+});
+
+test("canonicalFile: earliest createdTime; the smallest id when times are equal or one is missing", () => {
+  const { readingLog } = loadReadingLog();
+  const pick = (/** @type {any[]} */ files) => readingLog.canonicalFile(files);
+  assert.equal(pick([{ id: "b", createdTime: "2026-12-12T00:00:02Z" }, { id: "c", createdTime: "2026-12-12T00:00:01Z" }]), "c");
+  // Another offset for the same moment: compared as times, not as text.
+  assert.equal(pick([{ id: "b", createdTime: "2026-12-12T09:00:00+09:00" }, { id: "a", createdTime: "2026-12-12T00:00:01Z" }]), "b");
+  assert.equal(pick([{ id: "b", createdTime: "2026-12-12T00:00:01Z" }, { id: "a", createdTime: "2026-12-12T00:00:01.000Z" }]), "a");
+  assert.equal(pick([{ id: "b", createdTime: "2026-12-12T00:00:01Z" }, { id: "c", createdTime: null }, { id: "a", createdTime: "2026-12-12T00:00:09Z" }]), "a");
+  assert.equal(pick([{ id: "b", createdTime: "not a time" }, { id: "a", createdTime: "2026-12-12T00:00:09Z" }]), "a");
+  assert.equal(pick([{ id: "id-10", createdTime: null }, { id: "id-9", createdTime: null }]), "id-10", "plain string order");
+});
+
+for (const [label, doc] of /** @type {const} */ ([["another schema", { schemaVersion: 2, entries: [C] }], ["not a log document", { entries: "x" }]])) {
+  test(`a second file of ${label} stops the merge and deletes nothing`, async () => {
+    const drive = makeFakeDrive();
+    const first = drive.put(FILE, { schemaVersion: 1, entries: [A] });
+    const second = drive.put(FILE, doc);
+    const { readingLog, logEntries } = loadReadingLog({ transport: drive });
+    await readingLog.add(/** @type {any} */ (B));
+    const result = await readingLog.syncFile("tok");
+    assert.equal(result.uploaded, false);
+    assert.deepEqual([...drive.files.keys()], [first, second]);
+    assert.equal(drive.uploads().length, 0);
+    assert.ok(!drive.calls.some((c) => c.op === "delete"));
+    assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A] }, "the first file is left as it was");
+    const readable = Array.isArray(doc.entries) ? [A, B, C] : [A, B];
+    assert.deepEqual(plain(await readingLog.all()), readable, "what can be read comes into the DB");
+    assert.ok(logEntries.some((e) => e.kind === "ERROR" && e.event === "readingLogMergeBlocked"));
+  });
+}
+
+test("a failed delete still uploads the merged file, and a later round deletes again", async () => {
+  const { drive, first, second } = twoFiles();
+  const clock = { now: T0 };
+  const { readingLog, logEntries } = loadReadingLog({ transport: drive, clock });
+  drive.failNext("delete", 503);
+  const result = await readingLog.syncFile("tok");
+  assert.equal(result.uploaded, true);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B] });
+  assert.deepEqual([...drive.files.keys()], [first, second], "the delete failed");
+  assert.ok(logEntries.some((e) => e.kind === "ERROR" && e.event === "readingLogDeleteExtraFile" && e.status === 503));
+
+  clock.now += 1000;   // within the 10 minutes, nothing new: the round still runs, because a file was left behind
+  const again = await readingLog.syncFile("tok");
+  assert.equal(again.skipped, undefined);
+  assert.deepEqual([...drive.files.keys()], [first]);
+  assert.equal(drive.uploads().length, 1, "the merged file already holds everything: no second upload");
+  assert.equal((await readingLog.syncFile("tok")).skipped, true, "healed: rounds are held back again");
+});
+
+test("a device that still has the deleted id cached finds the merged file on its next round", async () => {
+  const { drive, first, second } = twoFiles();
+  // Device X merges (it loads first and has no cache).
+  const x = loadReadingLog({ transport: drive });
+  await x.readingLog.syncFile("tok");
+  assert.deepEqual([...drive.files.keys()], [first]);
+
+  // Device Y has run since before the merge: it looked up then, when only its own file was listed, and cached it.
+  drive.files.set(second, { name: FILE, doc: { schemaVersion: 1, entries: [B] } });
+  const savedFirst = drive.files.get(first);
+  drive.files.delete(first);
+  const clock = { now: T0 };
+  const y = loadReadingLog({ transport: drive, clock, initialStorage: { [CACHE_KEY]: second } });
+  await y.readingLog.add(/** @type {any} */ (C));
+  await y.readingLog.syncFile("tok");
+  assert.equal(y.localStorage.getItem(CACHE_KEY), second);
+  // Now the merge on X happens: the second file is gone, the first holds A and B.
+  drive.files.delete(second);
+  drive.files.set(first, savedFirst);
+  clock.now += LOG_RESYNC_MS;   // Y's next round that is not held back
+
+  const gone = await y.readingLog.syncFile("tok");
+  assert.equal(gone.status, 404);
+  assert.equal(y.localStorage.getItem(CACHE_KEY), null);
+  await y.readingLog.syncFile("tok");
+  assert.equal(y.localStorage.getItem(CACHE_KEY), first);
+  assert.deepEqual(drive.docNamed(FILE), { schemaVersion: 1, entries: [A, B, C] });
+  assert.deepEqual(plain(await y.readingLog.all()), [A, B, C]);
+});
+
+test("one file: the first round looks it up once even with an id cached, later rounds do not", async () => {
+  const drive = makeFakeDrive();
+  const id = drive.put(FILE, { schemaVersion: 1, entries: [B] });
+  const clock = { now: T0 };
+  const { readingLog } = loadReadingLog({ transport: drive, clock, initialStorage: { [CACHE_KEY]: id } });
+  await readingLog.add(/** @type {any} */ (A));
+  await readingLog.syncFile("tok");
+  assert.deepEqual(drive.calls.map((c) => c.op), ["find", "download", "upload"]);
+  clock.now += LOG_RESYNC_MS;
+  await readingLog.syncFile("tok");
+  assert.deepEqual(drive.calls.map((c) => c.op), ["find", "download", "upload", "download"]);
+  assert.ok(!drive.calls.some((c) => c.op === "delete"));
 });

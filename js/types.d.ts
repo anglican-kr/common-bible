@@ -275,6 +275,8 @@ export interface DriveFindResult {
   fileId: string | null;
   // Every sync.json the lookup listed (`fileId` is the first) — 「파일도 삭제」 deletes them all.
   fileIds: string[];
+  // The same files with Drive's creation time (RFC 3339, the server's clock; null when the listing left it out).
+  files: { id: string; createdTime: string | null }[];
   status: number;
 }
 
@@ -549,7 +551,7 @@ export interface ReadingLogApi {
   putMany: (entries: unknown[]) => Promise<void>;
   /** Every entry, in the merge's order (time, then JSON text). Rejects when the DB cannot be read. */
   all: () => Promise<ReadingLogEntry[]>;
-  /** Copies the old `reading.log` slot into the DB, leaving the slot as it is. Logs a failure, never rejects. */
+  /** Copies the old `reading.log` slot into the DB, leaving the slot as it is; skipped when the slot is unchanged since the last import that committed on this page. Logs a failure, never rejects. */
   importLegacy: () => Promise<void>;
   /** The appDataFolder file that holds the log: `{"schemaVersion": 1, "entries": [...]}`. */
   LOG_FILE_NAME: "reading-log.json";
@@ -562,6 +564,10 @@ export interface ReadingLogApi {
    * entry and the last round that succeeded was less than 10 minutes ago.
    */
   syncFile: (token: string) => Promise<{ status: number; createdId?: string; uploaded: boolean; skipped?: boolean }>;
+  /** Of several Drive files of the log, the one every device keeps: the earliest createdTime (Drive's clock), else the smallest id. */
+  canonicalFile: (files: { id: string; createdTime: string | null }[]) => string;
+  /** The cached id of the Drive file; null when there is none or storage refuses. */
+  cachedFileId: () => string | null;
   /** Removes the cached file id, and forgets what the last round saw in the file. */
   clearFileCache: () => void;
 }

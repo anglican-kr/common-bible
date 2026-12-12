@@ -3044,14 +3044,23 @@ test("delete removes every reading-log.json, cached or just created", async () =
   assert.equal(h.localStorage.getItem(LOG_FILE_CACHE_KEY), null);
 });
 
-test("without window.readingLog a cycle still settles and delete still works", async () => {
+test("without window.readingLog a cycle still settles and delete still removes reading-log.json", async () => {
   const deletes = [];
+  const finds = [];
   const h = loadMachine({
     initialRefreshToken: "rt-x",
-    findFileId: "fid-1",
     overrideStubs: {
       readingLog: null,
-      T: { deleteSyncFile: async (_t, fileId) => { deletes.push(fileId); return { ok: true, status: 204 }; } },
+      T: {
+        findSyncFileId: async (_t, name = "sync.json") => {
+          finds.push(name);
+          return name === "reading-log.json"
+            ? { fileId: "log-listed", fileIds: ["log-listed"], status: 200 }
+            : { fileId: "fid-1", fileIds: ["fid-1"], status: 200 };
+        },
+        downloadSyncFile: async () => ({ doc: null, etag: null, status: 304 }),
+        deleteSyncFile: async (_t, fileId) => { deletes.push(fileId); return { ok: true, status: 204 }; },
+      },
     },
   });
   assert.equal(h.ctx.readingLog, undefined);
@@ -3060,5 +3069,29 @@ test("without window.readingLog a cycle still settles and delete still works", a
   assert.equal(h.machine.getState(), "IDLE");
   assert.deepEqual(logSyncEntries(h.logEntries), []);
   assert.equal(await h.machine.deleteRemoteFile(), true);
-  assert.deepEqual(deletes, ["fid-1"]);
+  assert.ok(finds.includes("reading-log.json"), "모듈이 없어도 기록 파일을 이름으로 찾는다");
+  assert.deepEqual([...deletes].sort(), ["fid-1", "log-listed"]);
+});
+
+test("a failed reading-log.json lookup leaves the delete unconfirmed", async () => {
+  const deletes = [];
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    overrideStubs: {
+      T: {
+        findSyncFileId: async (_t, name = "sync.json") => name === "reading-log.json"
+          ? { fileId: null, fileIds: [], status: 503 }
+          : { fileId: "fid-1", fileIds: ["fid-1"], status: 200 },
+        downloadSyncFile: async () => ({ doc: null, etag: null, status: 304 }),
+        deleteSyncFile: async (_t, fileId) => { deletes.push(fileId); return { ok: true, status: 204 }; },
+      },
+    },
+  });
+  h.machine.enable();
+  await h.drain(8);
+  assert.equal(h.machine.getState(), "IDLE");
+  assert.equal(await h.machine.deleteRemoteFile(), false);
+  assert.deepEqual(deletes, [], "기록 파일을 찾지 못하면 아무것도 지우지 않는다");
+  assert.ok(h.stubs.L.entries.some((e) => e.kind === "ERROR" && e.event === "DELETE_UNCONFIRMED"
+    && e.reason === "log_lookup_http_503"));
 });

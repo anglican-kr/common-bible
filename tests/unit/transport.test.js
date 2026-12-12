@@ -428,13 +428,14 @@ const driveResponse = (status, json) => async () => ({
 
 test("24. findSyncFileId: 2xx의 빈 목록은 「없음」, 실패는 그 status, 읽지 못한 응답은 0 · 찾은 id는 모두", async () => {
   const empty = loadTransport({ fetch: driveResponse(200, async () => ({ files: [] })) });
-  assert.deepEqual(norm(await empty.transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 200 });
+  assert.deepEqual(norm(await empty.transport.findSyncFileId("t")), { fileId: null, fileIds: [], files: [], status: 200 });
   const failed = loadTransport({ fetch: driveResponse(503, async () => ({})) });
-  assert.deepEqual(norm(await failed.transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 503 });
+  assert.deepEqual(norm(await failed.transport.findSyncFileId("t")), { fileId: null, fileIds: [], files: [], status: 503 });
   const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("bad json"); }) });
-  assert.deepEqual(norm(await unreadable.transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 0 });
+  assert.deepEqual(norm(await unreadable.transport.findSyncFileId("t")), { fileId: null, fileIds: [], files: [], status: 0 });
   const two = loadTransport({ fetch: driveResponse(200, async () => ({ files: [{ id: "A" }, { id: "B" }] })) });
-  assert.deepEqual(norm(await two.transport.findSyncFileId("t")), { fileId: "A", fileIds: ["A", "B"], status: 200 },
+  assert.deepEqual(norm(await two.transport.findSyncFileId("t")),
+    { fileId: "A", fileIds: ["A", "B"], files: [{ id: "A", createdTime: null }, { id: "B", createdTime: null }], status: 200 },
     "두 기기의 첫 동기화가 겹쳐 생긴 둘 — 「파일도 삭제」는 둘 다 지운다");
 });
 
@@ -462,6 +463,27 @@ test("findSyncFileId asks for the given name", async () => {
   const plainName = loadTransport({ fetch: driveResponse(200, async () => ({ files: [] })) });
   await plainName.transport.findSyncFileId("t");
   assert.ok(String(plainName.fetchCalls[0].url).includes("q=name='sync.json'"));
+});
+
+test("findSyncFileId asks for each file's createdTime and returns it, leaving fileId and fileIds as they were", async () => {
+  const listed = {
+    files: [
+      { id: "B", createdTime: "2026-12-12T01:00:00.000Z" },
+      { id: "A", createdTime: "2026-12-12T00:59:59.000Z" },
+      { id: "C" },
+    ],
+  };
+  const { transport, fetchCalls } = loadTransport({ fetch: driveResponse(200, async () => listed) });
+  assert.deepEqual(norm(await transport.findSyncFileId("t")), {
+    fileId: "B", fileIds: ["B", "A", "C"],
+    files: [
+      { id: "B", createdTime: "2026-12-12T01:00:00.000Z" },
+      { id: "A", createdTime: "2026-12-12T00:59:59.000Z" },
+      { id: "C", createdTime: null },
+    ],
+    status: 200,
+  }, "sync.json의 찾기는 그대로 목록의 첫 파일을 쓴다");
+  assert.ok(String(fetchCalls[0].url).includes("fields=files(id,createdTime)"));
 });
 
 test("uploadSyncFile creates the file under the given name", async () => {

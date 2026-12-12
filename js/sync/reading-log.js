@@ -65,19 +65,31 @@ async function add(entry) {
   } catch (err) {
     _logError("readingLogAdd", err);
     const outcome = S.appendLegacyLog(entry);
-    if (outcome !== "saved") window.syncDebugLog?.log({ kind: "ERROR", event: "readingLogLegacyFallback", outcome });
+    // The old slot travels in sync.json: a sync round takes the entry to Drive now, not at the next unrelated change.
+    if (outcome === "saved") window.driveSync?.scheduleUpload();
+    else window.syncDebugLog?.log({ kind: "ERROR", event: "readingLogLegacyFallback", outcome });
     return false;
   }
 }
 
+// The JSON text of the old slot at the last import that committed, on this page. Every sync round imports, and the old
+// slot rarely changes (a 2.3.x device's entry through the merge, a fallback write), so an import of the same text again
+// is skipped instead of putting every entry once more. Kept in memory only: each page load imports once in full.
+/** @type {string | null} */
+let _importedLegacy = null;
+
 /**
- * Copies the old slot into the DB. The old slot is left as it is. A failure is logged, not thrown: the next import
- * tries again.
+ * Copies the old slot into the DB, unless it is the same as at the last import that committed on this page. The old
+ * slot is left as it is. A failure is logged, not thrown: the next import tries again.
  * @returns {Promise<void>}
  */
 async function importLegacy() {
   try {
-    await putMany(window.syncStoreV2.loadReading().log ?? []);
+    const log = window.syncStoreV2.loadReading().log ?? [];
+    const text = JSON.stringify(log);
+    if (text === _importedLegacy) return;
+    await putMany(log);
+    _importedLegacy = text;
   } catch (err) {
     _logError("readingLogImport", err);
   }
@@ -122,8 +134,18 @@ function _rememberFile(entries) {
   _fileKeysAt = Date.now();
 }
 
-/** @returns {string | null} */
-function _cachedFileId() {
+// Two devices' first syncs at the same moment can each create a reading-log.json, and each then keeps to the one it
+// cached. Drive sends no ETag in production, so nothing stops or reports that. The first round after the page loads
+// therefore looks the file up even with an id cached, and when the lookup lists more than one it merges them into the
+// one Drive created first (canonicalFile: every device picks the same one) and deletes the rest. Until that has gone
+// through, every round looks up again.
+let _lookedUp = false;
+
+/**
+ * The cached id of reading-log.json; null when there is none or storage refuses.
+ * @returns {string | null}
+ */
+function cachedFileId() {
   try {
     return localStorage.getItem(LOG_FILE_CACHE_KEY);
   } catch {
@@ -143,6 +165,7 @@ function _cacheFileId(fileId) {
 function clearFileCache() {
   _fileKeys = null;
   _fileKeysAt = 0;
+  _lookedUp = false;
   try {
     localStorage.removeItem(LOG_FILE_CACHE_KEY);
   } catch { /* ignored */ }
@@ -177,11 +200,14 @@ async function _syncFile(token) {
     return { status: 200, uploaded: false, skipped: true };
   }
 
-  let fileId = _cachedFileId();
-  if (!fileId) {
+  let fileId = cachedFileId();
+  if (!fileId || !_lookedUp) {
     const found = await T.findSyncFileId(token, LOG_FILE_NAME);
     if (found.status < 200 || found.status >= 300) return { status: found.status, uploaded: false };
-    fileId = found.fileId;
+    if (found.fileIds.length > 1) return _mergeFiles(token, local, found.files);
+    // An empty listing with an id cached: the download below tells whether the file is still there.
+    fileId = found.fileId ?? fileId;
+    _lookedUp = true;
   }
 
   if (!fileId) {
@@ -231,9 +257,106 @@ async function _syncFile(token) {
   return { status: res.status, uploaded: res.ok };
 }
 
+/** @param {string} a @param {string} b */
+const _byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The file every device keeps of several: the one Drive created first, by its createdTime (the server's clock, never
+ * this device's). When a file has no readable createdTime, or two were created at the same time, the smallest id in
+ * plain string order decides (among them all when one lacks the time).
+ * @param {{ id: string, createdTime: string | null }[]} files
+ * @returns {string}
+ */
+function canonicalFile(files) {
+  const timed = files.map((f) => ({ id: f.id, at: f.createdTime ? Date.parse(f.createdTime) : NaN }));
+  if (timed.some((f) => Number.isNaN(f.at))) return [...files.map((f) => f.id)].sort(_byText)[0];
+  timed.sort((a, b) => a.at - b.at || _byText(a.id, b.id));
+  return timed[0].id;
+}
+
+/**
+ * Several reading-log.json files: their entries and this device's go into the one Drive created first, and only once
+ * that file holds them all are the others deleted. A file that is not a log document of this schema stops the merge:
+ * what can be read goes into the DB, and nothing is uploaded or deleted.
+ * @param {string} token
+ * @param {ReadingLogEntry[]} local
+ * @param {{ id: string, createdTime: string | null }[]} files
+ * @returns {Promise<{ status: number, uploaded: boolean }>}
+ */
+async function _mergeFiles(token, local, files) {
+  const T = window.syncTransport;
+  const S = window.syncStoreV2;
+  const canonical = canonicalFile(files);
+  const sorted = [canonical, ...files.map((f) => f.id).filter((id) => id !== canonical).sort(_byText)];
+  /** @type {unknown[]} */
+  let remote = [];
+  /** @type {unknown[]} */
+  let canonicalEntries = [];
+  /** @type {string[]} */
+  const others = [];
+  let blocked = false;
+  let status = 200;
+  for (const id of sorted) {
+    const got = await T.downloadSyncFile(token, id);
+    status = got.status ?? 0;
+    if (status === 404 && id !== canonical) continue;   // already deleted, by another device
+    if (status === 404) {
+      clearFileCache();
+      return { status, uploaded: false };
+    }
+    if (status < 200 || status >= 300) return { status, uploaded: false };
+    if (id !== canonical) others.push(id);
+    const doc = got.doc;
+    const file = /** @type {{ schemaVersion?: unknown, entries?: unknown } | null} */ (
+      typeof doc === "object" && doc !== null && !Array.isArray(doc) ? doc : null);
+    const entries = Array.isArray(file?.entries) ? file.entries.filter(S.isLogEntry) : [];
+    if (!Array.isArray(file?.entries) || file?.schemaVersion !== _LOG_SCHEMA) blocked = true;
+    if (id === canonical) canonicalEntries = entries;
+    remote = remote.concat(entries);
+  }
+  window.syncDebugLog?.log({ kind: "ACTION", event: "readingLogMergeFiles", files: sorted.length, blocked });
+
+  const have = new Set(local.map((e) => JSON.stringify(e)));
+  try {
+    await putMany(remote.filter((e) => !have.has(JSON.stringify(e))));
+  } catch (err) {
+    _logError("readingLogSyncFilePut", err);
+  }
+  if (blocked) {
+    window.syncDebugLog?.log({ kind: "ERROR", event: "readingLogMergeBlocked", files: sorted.length });
+    return { status, uploaded: false };
+  }
+
+  const merged = S.mergeLog(local, remote);
+  const inCanonical = new Set(canonicalEntries.map((e) => JSON.stringify(e)));
+  let uploaded = false;
+  if (!merged.every((e) => inCanonical.has(JSON.stringify(e)))) {
+    const res = await T.uploadSyncFile(token, { schemaVersion: _LOG_SCHEMA, entries: merged }, { fileId: canonical });
+    if (!res.ok) return { status: res.status, uploaded: false };
+    uploaded = true;
+    status = res.status;
+  }
+  _cacheFileId(canonical);
+
+  let deletedAll = true;
+  for (const id of others) {
+    const res = await T.deleteSyncFile(token, id);
+    if (!res.ok && res.status !== 404) {
+      deletedAll = false;
+      window.syncDebugLog?.log({ kind: "ERROR", event: "readingLogDeleteExtraFile", status: res.status });
+    }
+  }
+  // A file left behind is found again by the next round's lookup; that round must not be skipped.
+  if (deletedAll) {
+    _lookedUp = true;
+    _rememberFile(merged);
+  }
+  return { status, uploaded };
+}
+
 window.readingLog = {
   USER_DATA_DB, LOG_FILE_NAME, LOG_FILE_CACHE_KEY,
-  add, putMany, all, importLegacy, syncFile, clearFileCache,
+  add, putMany, all, importLegacy, syncFile, cachedFileId, clearFileCache, canonicalFile,
 };
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that

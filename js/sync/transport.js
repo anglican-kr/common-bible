@@ -389,7 +389,8 @@ async function driveFetch(path, { token, method = "GET", body, headers = {}, ifM
 // failed lookup (any other status; 0 = network error or an unreadable body) — read as "no file", a
 // failure made the sync cycle create a second sync.json next to the one it could not see. `fileIds`
 // lists every sync.json found (two devices' first syncs can each create one): the cycle uses the first,
-// 「파일도 삭제」 deletes them all.
+// 「파일도 삭제」 deletes them all. `files` gives each its creation time on Drive's clock (createdTime),
+// which reading-log.js uses to keep the earliest when it merges two reading-log.json files.
 /**
  * @param {string} token
  * @param {string} [name] the file to look for; sync.json by default
@@ -398,17 +399,23 @@ async function driveFetch(path, { token, method = "GET", body, headers = {}, ifM
 async function findSyncFileId(token, name = "sync.json") {
   try {
     const { res, ok, status } = await driveFetch(
-      `/files?spaces=appDataFolder&fields=files(id)&q=name='${name}'`,
+      `/files?spaces=appDataFolder&fields=files(id,createdTime)&q=name='${name}'`,
       { token }
     );
-    if (!ok) return { fileId: null, fileIds: [], status };
+    if (!ok) return { fileId: null, fileIds: [], files: [], status };
     let data;
-    try { data = await res.json(); } catch { return { fileId: null, fileIds: [], status: 0 }; }
+    try { data = await res.json(); } catch { return { fileId: null, fileIds: [], files: [], status: 0 }; }
     /** @type {string[]} */
     const fileIds = [];
-    for (const f of data.files ?? []) if (typeof f?.id === "string") fileIds.push(f.id);
-    return { fileId: fileIds[0] ?? null, fileIds, status };
-  } catch { return { fileId: null, fileIds: [], status: 0 }; }
+    /** @type {{ id: string, createdTime: string | null }[]} */
+    const files = [];
+    for (const f of data.files ?? []) {
+      if (typeof f?.id !== "string") continue;
+      fileIds.push(f.id);
+      files.push({ id: f.id, createdTime: typeof f.createdTime === "string" ? f.createdTime : null });
+    }
+    return { fileId: fileIds[0] ?? null, fileIds, files, status };
+  } catch { return { fileId: null, fileIds: [], files: [], status: 0 }; }
 }
 
 // Returns { doc, etag, status } or { doc: null, etag: null, status } on any

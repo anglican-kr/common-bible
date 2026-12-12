@@ -1249,7 +1249,7 @@ function createSyncMachine({ onStateChange } = {}) {
     if (!token) return null;
     const cachedId = _loadCache().fileId;
     const RL = window.readingLog;
-    const cachedLogId = RL ? _loadLogFileId(RL.LOG_FILE_CACHE_KEY) : null;
+    const cachedLogId = RL ? RL.cachedFileId() : null;   // read before _stopSync clears it
     _stopSync({ type: "DELETE_REMOTE_FILE" });   // the cached file is about to go; a stopped cycle won't refill it
 
     let refreshed = false;
@@ -1282,14 +1282,13 @@ function createSyncMachine({ onStateChange } = {}) {
       const ids = new Set(found.fileIds);
       if (cachedId) ids.add(cachedId);
       for (const id of _createdFileIds) ids.add(id);
-      if (RL) {
-        const foundLog = await withAuth((t) => T.findSyncFileId(t, RL.LOG_FILE_NAME));
-        L.log({ kind: "NETWORK", event: "DELETE_FIND_LOG_FILE", status: foundLog.status, fileId: L.mask("fileId", foundLog.fileId) });
-        if (!_is2xx(foundLog.status)) { unconfirmed = `log_lookup_http_${foundLog.status}`; return false; }
-        for (const id of foundLog.fileIds) ids.add(id);
-        if (cachedLogId) ids.add(cachedLogId);
-        for (const id of _createdLogFileIds) ids.add(id);
-      }
+      // Looked up by name also on a page without window.readingLog (its module failed to load): another page made it.
+      const foundLog = await withAuth((t) => T.findSyncFileId(t, RL?.LOG_FILE_NAME ?? "reading-log.json"));
+      L.log({ kind: "NETWORK", event: "DELETE_FIND_LOG_FILE", status: foundLog.status, fileId: L.mask("fileId", foundLog.fileId) });
+      if (!_is2xx(foundLog.status)) { unconfirmed = `log_lookup_http_${foundLog.status}`; return false; }
+      for (const id of foundLog.fileIds) ids.add(id);
+      if (cachedLogId) ids.add(cachedLogId);
+      for (const id of _createdLogFileIds) ids.add(id);
       for (const id of ids) {
         const { ok, status } = await withAuth((t) => T.deleteSyncFile(t, id));
         L.log({ kind: "NETWORK", event: "DELETE_FILE", ok, status, fileId: L.mask("fileId", id) });
@@ -1315,19 +1314,6 @@ function createSyncMachine({ onStateChange } = {}) {
     else V2.clearBaseIds();
     T.revokeToken(token);
     return deleted;
-  }
-
-  /**
-   * The cached id of reading-log.json, read before _stopSync clears it. null when there is none or storage refuses.
-   * @param {string} key
-   * @returns {string | null}
-   */
-  function _loadLogFileId(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
   }
 
   /**

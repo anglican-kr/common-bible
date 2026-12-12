@@ -188,6 +188,9 @@ function makeReadingLogStub(localStorage) {
     LOG_FILE_NAME: "reading-log.json",
     LOG_FILE_CACHE_KEY,
     syncFile: async (token) => { calls.syncFile.push(token); return { status: 200, uploaded: false }; },
+    cachedFileId: () => {
+      try { return localStorage.getItem(LOG_FILE_CACHE_KEY); } catch { return null; }
+    },
     clearFileCache: () => {
       calls.clearFileCache++;
       try { localStorage.removeItem(LOG_FILE_CACHE_KEY); } catch { /* ignored, as reading-log.js does */ }
@@ -467,9 +470,9 @@ function makeThrowingTransport() {
 /**
  * `clock.now`, when given, is the context's Date.now, read at every call so a test can move it forward.
  * @param {{ initialStorage?: Record<string, string>, idb?: "fake" | "missing" | "failing", transport?: object,
- *   clock?: { now: number } }} [opts]
+ *   clock?: { now: number }, driveSync?: object }} [opts] `driveSync` is window.driveSync (absent when not given).
  */
-export function loadReadingLog({ initialStorage = {}, idb = "fake", transport = makeThrowingTransport(), clock } = {}) {
+export function loadReadingLog({ initialStorage = {}, idb = "fake", transport = makeThrowingTransport(), clock, driveSync } = {}) {
   const localStorage = makeLocalStorage(initialStorage);
   const ClockDate = clock ? class extends Date { static now() { return clock.now; } } : Date;
   const fakeDb = idb === "missing" ? null : makeFakeIndexedDB({ failAll: idb === "failing" });
@@ -483,6 +486,7 @@ export function loadReadingLog({ initialStorage = {}, idb = "fake", transport = 
     syncTransport: transport,
     syncDebugLog: debugLog,
   };
+  if (driveSync) ctx.driveSync = driveSync;
   if (fakeDb) ctx.indexedDB = fakeDb.indexedDB;
   vm.createContext(ctx);
   ctx.window = ctx;
@@ -492,6 +496,7 @@ export function loadReadingLog({ initialStorage = {}, idb = "fake", transport = 
   return {
     readingLog: ctx.readingLog,
     store: ctx.syncStoreV2,
+    idb: ctx.bibleIdb,
     fakeDb,
     localStorage,
     transport,
