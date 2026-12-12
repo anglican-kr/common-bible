@@ -308,7 +308,9 @@
 - **받을 값**: 진단 기록을 먼저 더했다(사용자 결정 2026-12-11). 흐림이 보이면 앱을 끄지 말고 설정 「디버깅」의 「보내기」로 값을 받는다(사용자가 받기로 했다, 2026-12-11. 그날까지는 dev의 「화면 진단 정보 복사」였다). 위의 설명이 맞다면 흐릴 때의 값은 위쪽 안전 영역(`safeArea.top`, 줄의 `safe`)이 62, 창(`inner`)이 402x874이고, `top`이 `div#sticky-group`으로 시작한다. `safe`가 0인데도 흐리면 처음의 두 후보를 본다. 그때 볼 것은 `top`이 상단 바인지(`div#sticky-group`이나 `header#app-header`), `top`이 처음 바뀐 줄과 그 앞의 줄, 보이는 영역이 내려간 길이(`vv`의 `@` 뒤)와 기준 영역(`fixed`)이 창보다 긴지다.
 - **고치는 법**: 값을 받은 뒤 정한다. 위의 설명이 맞으면, 페이지가 상태 표시줄 밑까지 그려지는 방식에서 iOS의 흐림을 없앨 수 있는지, 아니면 앱이 늘 한 방식으로 열리게 할 수 있는지(상태 표시줄 태그 `apple-mobile-web-app-status-bar-style`, known-issues §93 「다음 할 일」)를 본다. 처음의 두 후보 가운데 첫째면 상단 바를 iOS가 찾는 자리에 두거나(기준 영역의 맨 위까지 상단 바와 같은 색의 고정 요소를 둔다) 어긋남이 풀릴 때 다시 찾게 한다.
 
-### known-issues §128 — 장을 열면 이전 스크롤 위치에서 맨 위까지 400ms쯤 부드럽게 움직인다 (2026-12-12)
+### known-issues §128 — 장을 열면 이전 스크롤 위치에서 맨 위까지 400ms쯤 부드럽게 움직인다 (2026-12-12) — 해소 (2026-12-12)
+
+> **해소됨 (2026-12-12).** 의도한 움직임이 아니라고 보고 장을 열 때 맨 위로 바로 가게 했다(사용자 판단 2026-12-12). `renderChapter`와 `renderPrologue`(`views.js`), 기억한 위치를 되살리는 `onRouteEnd`(`tab-history.js`)가 `behavior: "instant"`로 스크롤한다. 찾는 절을 화면 가운데로 옮기는 스크롤(`?hl=`)은 그대로 부드럽게 움직인다. e2e `test_tabbar.py`가 장과 머리말을 연 바로 뒤, 뒤로 가기로 돌아온 바로 뒤의 위치를 본다. 고친 내용은 원장 `docs/changes/2026-12-12-chapter-instant-scroll.md`. 아래는 그때의 기록이다.
 
 - **본 것**: 다른 화면에서 600만큼 스크롤한 채 장을 열면, `renderChapter`(`views.js`)의 `window.scrollTo(0, 0)`이 루트의 `scroll-behavior: smooth`(`css/style.css`의 `html`)를 따라 600에서 0까지 410ms쯤 움직인다(로컬 Chromium에서 잰 값). 루트의 `smooth`는 2026-03-27의 첫 구조부터 있었고, 장을 열 때 움직이기로 정한 기록은 없다. `bookmark.js`와 `install.js`는 같은 까닭으로 `behavior: "instant"`를 준다.
 - **드러난 곳**: CI의 e2e(ADR-076) 첫 실행에서 `test_tabbar.py`의 `test_modifier_click_on_tab_leaves_no_scroll_restore_behind`가 장을 연 뒤 400ms를 기다려 `scrollY` 1을 읽었다(실행 48911077001). 움직임의 마지막 장면이었다. 시험은 0에 이를 때까지 기다리게 고쳤고, 실패하면 스크롤 기록(호출한 곳과 값)을 출력한다(2026-12-12).

@@ -11,6 +11,7 @@ Covers:
   - 구분 탭이 없는 책(전례시편)에서 홈 탭 → 성서 목록 첫 화면(PR #353 리뷰)
   - 슬라이딩 인디케이터 크기 — 축소에서 펼칠 때 그대로 · 320px 에서 줄어든 슬롯에 맞춤(PR #348 리뷰)
   - 수정 키(⌘ · Ctrl) 탭 클릭은 새 탭 몫 — 이 화면에 스크롤 복원 요청을 남기지 않는다(PR #348 리뷰)
+  - 장, 머리말, 뒤로 가기로 되살린 위치는 움직이지 않고 바로 그 자리에서 열린다(known-issues §128)
   - 고정 위치의 기준 영역이 창보다 긴 동안 탭 바를 그 차이만큼 올린다(known-issues §93)
 
 큰 화면(앱 화면이 폭 700px 이상이고 높이 600px 이상, ADR-050 §2)에서는 탭 dock 이 숨겨지고 상단 바와 옆 패널을 쓴다.
@@ -19,7 +20,6 @@ Covers:
 import json
 
 import pytest
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from .conftest import ADD_STYLE_RULE, BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, wait_app_ready
 
@@ -659,16 +659,95 @@ def test_modifier_click_on_tab_leaves_no_scroll_restore_behind(mobile_context):
     page.evaluate("window.__scrollLog.length = 0")   # 장을 다시 연 뒤의 기록만 남긴다
     page.evaluate("navigate('/gen/1')")           # 링크 이동과 같은 PUSH — 복원 요청 없음
     page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
-    # 장을 열면 맨 위로 부드럽게 스크롤한다(루트의 `scroll-behavior: smooth`). 600에서 0까지 400ms쯤 걸려, 고정한 400ms를
-    # 기다리면 느린 실행기에서 마지막 장면(1)을 읽었다(known-issues §128). 0에 이를 때까지 기다린다. 옛 위치로 튀면 0에 이르지 않는다.
-    try:
-        page.wait_for_function("() => window.scrollY === 0", timeout=3_000)
-    except PlaywrightTimeoutError:
-        y = page.evaluate("window.scrollY")
+    # 장을 열면 맨 위로 바로 간다(`behavior: "instant"`, known-issues §128). 그전에는 루트의 `scroll-behavior: smooth`를 따라
+    # 600에서 0까지 400ms쯤 움직였다. 옛 위치로 튀면 0이 아니다. 실패하면 스크롤 기록(호출한 곳과 값)을 출력한다.
+    y = page.evaluate("window.scrollY")
+    if y != 0:
         trail = "\n".join(json.dumps(e, ensure_ascii=False) for e in page.evaluate("window.__scrollLog.slice(-40)"))
         pytest.fail(f"장을 다시 연 뒤 scrollY가 {y}다(0이어야 한다). 스크롤 기록:\n{trail}")
     page.wait_for_timeout(300)   # 0에 이른 뒤 다른 곳으로 옮기지 않는다
     assert page.evaluate("window.scrollY") == 0
+
+
+def _fail_with_trail(page, what):
+    y = page.evaluate("window.scrollY")
+    trail = "\n".join(json.dumps(e, ensure_ascii=False) for e in page.evaluate("window.__scrollLog.slice(-40)"))
+    pytest.fail(f"{what} scrollY가 {y}다. 스크롤 기록:\n{trail}")
+
+
+def test_prologue_opens_at_top_at_once(mobile_context):
+    """스크롤한 장에서 머리말로 가면 머리말은 맨 위에서 바로 열린다. 루트의 `scroll-behavior: smooth`를 따라 이전 위치에서
+    움직이지 않는다(known-issues §128, `renderPrologue`)."""
+    page = mobile_context.new_page()
+    page.add_init_script(SCROLL_LOG)
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
+    page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+    page.wait_for_timeout(200)
+    page.evaluate("navigate('/sir/prologue')")
+    page.wait_for_selector("article.prologue-text p", timeout=8_000)
+    if page.evaluate("window.scrollY") != 0:
+        _fail_with_trail(page, "머리말을 연 바로 뒤")
+
+
+def test_back_restores_remembered_scroll_at_once(mobile_context):
+    """뒤로 가기로 장에 돌아오면 기억한 스크롤 위치로 바로 간다. 그전에는 되살리는 스크롤(`onRouteEnd`, tab-history.js)이 루트의
+    `smooth`를 따라 맨 위에서 그 위치까지 400ms쯤 움직였다(known-issues §128)."""
+    page = mobile_context.new_page()
+    page.add_init_script(SCROLL_LOG)
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
+    page.evaluate("window.scrollTo({ top: 800, behavior: 'instant' })")   # /gen/1 을 떠날 때 800 이 기억된다
+    page.wait_for_timeout(200)
+    page.evaluate("navigate('/gen/2')")
+    page.wait_for_url("**/gen/2")
+    page.wait_for_function("() => window.scrollY === 0", timeout=3_000)
+    page.evaluate("window.__scrollLog.length = 0")
+    page.evaluate("history.back()")
+    # 되살리는 호출(scrollTo 800)이 실행된 바로 뒤의 위치를 읽는다. 움직이는 중이면 800이 아니다.
+    page.wait_for_function(
+        "() => window.__scrollLog.some((e) => e.call === 'scrollTo' && e.args.includes('800'))", timeout=8_000)
+    if page.evaluate("window.scrollY") != 800:
+        _fail_with_trail(page, "뒤로 가기로 장에 돌아온 바로 뒤")
+
+
+# 다음 프레임에 할 일(requestAnimationFrame)을 `window.__rafHold`가 참인 동안 모아 두고, `__rafFlush()`가 한꺼번에 실행한다.
+HOLD_RAF = """
+(() => {
+  const raf = window.requestAnimationFrame.bind(window);
+  const held = [];
+  window.__rafHold = false;
+  window.requestAnimationFrame = (cb) => (window.__rafHold ? (held.push(cb), 0) : raf(cb));
+  window.__rafFlush = () => { window.__rafHold = false; held.splice(0).forEach((cb) => cb(performance.now())); };
+})();
+"""
+
+
+def test_late_restore_frame_does_not_move_the_next_screen(mobile_context):
+    """되살리기가 다음 프레임에 한 번 더 하는 스크롤은 그사이 다른 화면으로 갔으면 하지 않는다. 늦게 실행된 프레임이 다음 화면을 앞 화면의
+    위치로 옮겼다. 부드러운 스크롤일 때는 다음 화면의 스크롤이 그것을 멈췄지만, 바로 가는 스크롤은 그대로 남았다(PR #920 CI의 달력 목록)."""
+    page = mobile_context.new_page()
+    page.add_init_script(SCROLL_LOG)
+    page.add_init_script(HOLD_RAF)
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
+    page.evaluate("window.scrollTo({ top: 800, behavior: 'instant' })")   # /gen/1 을 떠날 때 800 이 기억된다
+    page.wait_for_timeout(200)
+    page.evaluate("navigate('/gen/2')")
+    page.wait_for_url("**/gen/2")
+    page.wait_for_function("() => window.scrollY === 0", timeout=3_000)
+    page.evaluate("window.__scrollLog.length = 0; window.__rafHold = true")
+    page.evaluate("history.back()")
+    page.wait_for_function(   # 프레임을 붙잡아 두었으므로 기다림도 프레임 대신 시간으로 확인한다
+        "() => window.__scrollLog.some((e) => e.call === 'scrollTo' && e.args.includes('800'))", polling=50, timeout=8_000)
+    page.evaluate("navigate('/gen/3')")           # 되살리기의 다음 프레임이 실행되기 전에 다른 장으로 간다
+    page.wait_for_url("**/gen/3")
+    page.wait_for_function("() => document.querySelector('.verse') && location.pathname === '/gen/3' && window.scrollY === 0",
+                           polling=50, timeout=8_000)
+    page.evaluate("window.__rafFlush()")
+    page.wait_for_timeout(100)
+    if page.evaluate("window.scrollY") != 0:
+        _fail_with_trail(page, "다음 장을 연 뒤 늦은 프레임이 실행되고")
 
 
 def test_tab_bar_moves_up_while_the_fixed_rectangle_is_taller_than_the_window(mobile_context):
