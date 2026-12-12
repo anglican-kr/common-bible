@@ -1,6 +1,7 @@
 ---
 date: 2026-12-12
 branch: feat/reading-log-idb
+pr: 919
 title: "feat: 읽은 때의 기록을 사용자 자료 DB와 드라이브의 따로 둔 파일로 옮기기"
 ---
 
