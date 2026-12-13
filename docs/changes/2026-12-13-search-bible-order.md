@@ -1,4 +1,5 @@
 ---
+pr: 925
 date: 2026-12-13
 branch: fix-search-bible-order
 title: "fix: 책을 고르지 않은 검색의 결과도 성경의 차례로"
