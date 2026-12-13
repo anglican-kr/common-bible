@@ -64,7 +64,7 @@ const $searchClear = _$("search-clear");
 const $searchBar = _$("search-bar");
 
 // ── Reading-position scroll tracker + route state ──
-/** @type {(() => void) | null} */
+/** Stops the chapter's scroll tracker; `flush` first runs a scroll-stop still waiting on its timer. @type {((flush?: boolean) => void) | null} */
 let _scrollTrackCleanup = null;
 let _isInitialLoad = true;
 // ADR-031: route() 호출마다 증가. 리다이렉트(books→resume 등)로 route 가 재진입하면
@@ -170,7 +170,9 @@ function leavesReading(fromView, toView) {
 const BOTTOM_SLACK_PX = 8;
 
 /**
- * True when the viewport's bottom is within BOTTOM_SLACK_PX of the page's bottom. Any non-finite input is false.
+ * True when a page taller than the viewport is scrolled to within BOTTOM_SLACK_PX of its bottom. A page that fits the
+ * viewport is not: iOS's bounce and toolbar scroll events alone must not sync a short chapter. Any non-finite input is
+ * false.
  * @param {number} scrollTop
  * @param {number} viewportHeight
  * @param {number} pageHeight
@@ -178,6 +180,7 @@ const BOTTOM_SLACK_PX = 8;
  */
 function atPageBottom(scrollTop, viewportHeight, pageHeight) {
   if (!Number.isFinite(scrollTop) || !Number.isFinite(viewportHeight) || !Number.isFinite(pageHeight)) return false;
+  if (pageHeight <= viewportHeight) return false;
   return scrollTop + viewportHeight >= pageHeight - BOTTOM_SLACK_PX;
 }
 // ── END SYNC_MOMENTS ──
@@ -189,22 +192,29 @@ function startScrollTracking(bookId, chapter) {
   let timer = null;
   // 장의 맨 아래 동기화는 장을 열 때마다 한 번이다. 올렸다가 다시 내려와도 하지 않는다(ADR-079 §1)
   let bottomSynced = false;
+  const settle = () => {
+    timer = null;
+    /** @param {Element} v */
+    const verseNumber = (v) => parseInt(v.getAttribute("data-vref") ?? "", 10);
+    const verse = itemAtReadingLine(document.querySelectorAll(".verse[data-vref]"), (v) => Number.isFinite(verseNumber(v)));
+    if (verse) saveReadingPosition(bookId, chapter, verseNumber(verse));
+    if (!bottomSynced && atPageBottom(window.scrollY, window.innerHeight, document.documentElement.scrollHeight)) {
+      bottomSynced = true;
+      window.driveSync?.scheduleUpload("reading-bottom");
+    }
+  };
   const handler = () => {
     if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => {
-      /** @param {Element} v */
-      const verseNumber = (v) => parseInt(v.getAttribute("data-vref") ?? "", 10);
-      const verse = itemAtReadingLine(document.querySelectorAll(".verse[data-vref]"), (v) => Number.isFinite(verseNumber(v)));
-      if (verse) saveReadingPosition(bookId, chapter, verseNumber(verse));
-      if (!bottomSynced && atPageBottom(window.scrollY, window.innerHeight, document.documentElement.scrollHeight)) {
-        bottomSynced = true;
-        window.driveSync?.scheduleUpload("reading-bottom");
-      }
-    }, 500);
+    timer = setTimeout(settle, 500);
   };
   window.addEventListener("scroll", handler, { passive: true });
-  _scrollTrackCleanup = () => {
-    if (timer !== null) clearTimeout(timer);
+  _scrollTrackCleanup = (flush = false) => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      // 떠나는 장에서 멈춘 지 0.5초가 안 된 스크롤도 위치를 저장하고 맨 아래를 확인한다. 떠날 때의 동기화가 그 위치를 올린다(ADR-079 §1).
+      // Only route() flushes, before it draws the next view: the DOM still shows this chapter.
+      if (flush) settle();
+    }
     window.removeEventListener("scroll", handler);
     _scrollTrackCleanup = null;
   };
@@ -696,7 +706,7 @@ async function route(opts) {
   // Tab-bar active state + sliding indicator moved to tabbar.js (ADR-034 PR3).
   // Facade call: tabbar ↔ views is a cycle, so this stays on window.
   window.syncTabBarActive?.();
-  if (_scrollTrackCleanup) _scrollTrackCleanup();
+  if (_scrollTrackCleanup) _scrollTrackCleanup(true);
   // 떠나는 장의 읽기 재기를 멈춘다. 그 장의 시간은 더 쌓이지 않는다(설계 reading-progress §5)
   stopReadingTracker();
   // 읽던 화면을 떠나면 동기화한다. 떠나는 장의 멈춘 곳을 저장한 뒤이므로 그 기록도 함께 올라간다(ADR-079 §1)

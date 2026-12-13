@@ -669,12 +669,15 @@ test("leavesReading: 장과 머리말에서 그 둘이 아닌 화면으로 옮�
   }
 });
 
-test("atPageBottom: 맨 아래에서 8px 안이면 참이다", () => {
+test("atPageBottom: 화면보다 긴 페이지가 맨 아래에서 8px 안이면 참이다", () => {
   const { atPageBottom } = loadSyncMoments();
   assert.strictEqual(atPageBottom(1192, 800, 2000), true);
   assert.strictEqual(atPageBottom(1191, 800, 2000), false);
   assert.strictEqual(atPageBottom(1300, 800, 2000), true);
-  assert.strictEqual(atPageBottom(0, 800, 800), true);
+  assert.strictEqual(atPageBottom(0, 800, 805), true, "조금이라도 스크롤하는 페이지");
+  // 화면 하나에 다 보이는 짧은 장은 맨 아래로 보지 않는다. iOS의 튕김 스크롤이 내는 이벤트만으로 동기화하지 않게(ADR-079 §1)
+  assert.strictEqual(atPageBottom(0, 800, 800), false);
+  assert.strictEqual(atPageBottom(0, 800, 600), false);
   assert.strictEqual(atPageBottom(NaN, 800, 2000), false);
   assert.strictEqual(atPageBottom(0, 800, Infinity), false);
 });

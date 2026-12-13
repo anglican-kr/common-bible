@@ -1064,6 +1064,42 @@ def test_leaving_reading_syncs_the_position(browser, fake_drive, fake_oauth):
         page.context.close()
 
 
+def _scroll_now(page: Page, fraction: float):
+    """Scroll to `fraction` of the scrollable height without waiting for the 500 ms scroll-stop timer."""
+    page.evaluate("""(f) => window.scrollTo({
+        top: (document.documentElement.scrollHeight - window.innerHeight) * f, behavior: "instant" })""", fraction)
+    page.wait_for_timeout(50)   # the scroll event is dispatched on the next frame
+
+
+def test_leaving_right_after_a_scroll_uploads_the_new_position(browser, fake_drive, fake_oauth):
+    """스크롤이 멈춘 지 0.5초가 되기 전에 다른 화면으로 옮겨도, 떠날 때의 동기화는 그 스크롤의 위치를 올린다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        _scroll_to(page, 0.2)
+        first = _last_read_verse(page)
+        writes = _drive_writes(fake_drive)
+        _scroll_now(page, 0.7)
+        page.evaluate("window.navigate('/bookmarks')")
+        _wait_writes(page, fake_drive, writes + 1)
+        saved = _last_read_verse(page)
+        assert saved != first, f"떠나기 직전의 스크롤 위치가 저장되어야 한다: {first} → {saved}"
+        assert fake_drive._file["lastRead"]["v"] == {"bookId": "gen", "chapter": 24, "verse": saved}
+    finally:
+        page.context.close()
+
+
+def test_next_chapter_right_after_the_bottom_still_syncs(browser, fake_drive, fake_oauth):
+    """맨 아래에 이른 뒤 0.5초가 되기 전에 다음 장으로 넘어가도 맨 아래 동기화를 한다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        writes = _drive_writes(fake_drive)
+        _scroll_now(page, 1.0)
+        _open_chapter(page, "/gen/25")
+        _wait_writes(page, fake_drive, writes + 1)
+    finally:
+        page.context.close()
+
+
 def test_next_chapter_does_not_sync(browser, fake_drive, fake_oauth):
     """장에서 다음 장으로 옮기는 것은 읽던 화면을 떠나는 것이 아니다."""
     page = _connected_on_chapter(browser, fake_drive, fake_oauth)
