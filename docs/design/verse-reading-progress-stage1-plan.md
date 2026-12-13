@@ -1,5 +1,7 @@
 # 절 단위 읽기 기록 1단계(읽은 때의 기록 옮기기) 구현 계획
 
+> 2026-12-13: 이 계획으로 만든 PR #919는 드라이브 동기화 재설계(`docs/design/drive-sync-redesign.md`)를 기다리려고 머지하지 않고 닫았다(사용자 결정). 1단계의 계획은 재설계가 끝난 뒤 다시 쓴다. 아래는 그 전의 계획이다.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 읽은 때의 기록(`reading.log`)을 IndexedDB의 사용자 자료 DB와 드라이브의 따로 둔 파일 `reading-log.json`으로 옮긴다. 화면에 보이는 것은 바뀌지 않는다.
