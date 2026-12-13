@@ -1,4 +1,5 @@
 ---
+pr: 927
 date: 2026-12-13
 branch: docs/term-plain-verbs
 title: "docs: 흡수와 물러남을 하는 일로 쓰기"
