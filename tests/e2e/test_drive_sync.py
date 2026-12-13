@@ -1100,6 +1100,19 @@ def test_next_chapter_right_after_the_bottom_still_syncs(browser, fake_drive, fa
         page.context.close()
 
 
+def test_audio_heard_to_the_end_syncs_the_count(browser, fake_drive, fake_oauth):
+    """오디오로 장을 끝까지 들어 그 장을 세면 바로 동기화한다(ADR-079 §1). 화면을 잠그고 듣는 동안에도 센 횟수가 다른 기기에 간다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        writes = _drive_writes(fake_drive)
+        assert page.evaluate("() => window.readingProgress.chapterHeard('gen', 24, 95)") is True
+        _wait_writes(page, fake_drive, writes + 1)
+        device = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+        assert fake_drive._file["reading"]["counts"][device]["gen"][23] == 1
+    finally:
+        page.context.close()
+
+
 def test_next_chapter_does_not_sync(browser, fake_drive, fake_oauth):
     """장에서 다음 장으로 옮기는 것은 읽던 화면을 떠나는 것이 아니다."""
     page = _connected_on_chapter(browser, fake_drive, fake_oauth)

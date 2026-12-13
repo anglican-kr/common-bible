@@ -30,7 +30,7 @@
 
 ## 해석과 판단
 
-설계와 사용자 결정이 정하지 않은 것을 이렇게 정했다. 1, 2, 5와 설정 설명의 문구는 `docs/pending-decisions.md` 1-7에 적어 사용자의 확인을 받는다. 확인을 받기 전에는 권고대로 진행한다.
+설계와 사용자 결정이 정하지 않은 것을 이렇게 정했다. 1, 2, 5와 설정 설명의 문구는 권고대로 구현한 뒤 사용자가 확인했다(2026-12-14). 2에는 사용자가 「오디오로 장을 끝까지 들어 그 장을 셀 때는 바로 동기화한다」를 더했다.
 
 1. **「읽던 화면에서 다른 화면으로 옮길 때」는 장 화면이나 머리말 화면에서 그 둘이 아닌 화면으로 옮길 때다**(Claude 해석). 장에서 다른 장으로, 장에서 머리말로 옮기는 것은 넣지 않는다. 다음 장으로 넘어가기 전에는 대개 맨 아래까지 읽어 그때 동기화하므로, 장을 옮길 때마다 동기화하면 맨 아래 동기화와 거의 겹친다. 같은 주소를 다시 그리는 일(받은 설정으로 다시 그리기)과 시트, 팝오버를 여는 일은 화면을 옮기는 것이 아니다.
 2. **읽기 기록(멈춘 곳, 장 횟수, 축하한 통독 횟수)도 읽던 위치와 같은 때에 동기화한다**(Claude 판단). 지금은 멈춘 곳을 저장할 때마다 동기화를 요청한다(`reading-progress.js flushPartial`, 읽는 줄이 나아간 뒤 0.5초). 그래서 읽는 동안 스크롤이 멈출 때와 비슷하게 자주 동기화한다. 이것을 그대로 두면 0단계의 목적을 이루지 못한다. 설계도 읽은 때의 기록은 이 동기화를 따른다고 적었다.
@@ -163,7 +163,7 @@
 
 **파일:** 고치기 `js/app/settings-ui.js`(백업 & 동기화의 설명, `makeInfoRow`의 둘째 인자), 시험 `tests/e2e/test_settings.py`
 
-- [ ] **단계 1: 문구.** 아래 「고를 문구」의 권고 안을 쓴다. 사용자가 다른 안을 고르면 머지 전에 바꾼다(`docs/pending-decisions.md` 1-7).
+- [ ] **단계 1: 문구.** 아래 「고를 문구」의 권고 안을 쓴다. 사용자가 이 안을 골랐다(2026-12-14).
 - [ ] **단계 2: 실패하는 시험을 쓴다.** `test_settings.py`에 `test_drive_info_says_sync_is_not_real_time`: 320x568 화면(`IPHONE_UA`)으로 `/settings`를 열고 「백업 및 동기화 안내」를 누른다. 열린 설명(`.settings-drive-info-row:not([hidden]) .settings-drive-info-desc`)의 글이 고른 문구와 같고, 설명이 가로로 넘치지 않는다(`scrollWidth <= clientWidth`).
 - [ ] **단계 3:** e2e `-k drive_info_says`. 기대: 글이 달라 실패한다.
 - [ ] **단계 4:** 설명 글을 고른 문구로 바꾼다.
@@ -172,7 +172,7 @@
 
 ### 작업 6: 문서, 원장, PR
 
-**파일:** `docs/topics/sync.md`(「지금 동작」, 「남은 일」), `docs/topics/bookmark.md`(읽기 기록이 올리기를 예약한다는 줄), 동기화하는 때 ADR(상태), `docs/architecture.md`(§4.3 그림의 `storage.js (scheduleUpload)`), `docs/roadmap.md`(0단계를 적은 줄), `docs/pending-decisions.md`(1-7), `tests/README.md`(`state-machine.test.js`, `routing.test.js`, `storage.test.js`, `test_drive_sync.py`, `test_settings.py`의 설명과 수), 새 원장 `docs/changes/<YYYY-MM-DD>-sync-timing.md`
+**파일:** `docs/topics/sync.md`(「지금 동작」, 「남은 일」), `docs/topics/bookmark.md`(읽기 기록이 올리기를 예약한다는 줄), 동기화하는 때 ADR(상태), `docs/architecture.md`(§4.3 그림의 `storage.js (scheduleUpload)`), `docs/roadmap.md`(0단계를 적은 줄), `docs/pending-decisions.md`(정한 1-7, 1-8을 지운다), `tests/README.md`(`state-machine.test.js`, `routing.test.js`, `storage.test.js`, `test_drive_sync.py`, `test_settings.py`의 설명과 수), 새 원장 `docs/changes/<YYYY-MM-DD>-sync-timing.md`
 
 - [ ] **단계 1: 지금 동작을 적는다.** `topics/sync.md` 「지금 동작」 맨 위에 두 항목을 더한다.
   - 동기화하는 때: 네 때와 그 코드(`initDriveSync`, `pollSync`, `route`의 `leavesReading`, `startScrollTracking`의 `atPageBottom`), 북마크와 설정은 300ms 뒤, 읽던 위치와 읽기 기록은 저장할 때 동기화하지 않음, 맨 아래는 장을 열 때마다 한 번, 화면에 다 보이는 짧은 장, 기록의 `reason`, 시험 이름.
@@ -180,7 +180,7 @@
   - 그 밖에 「불러왔습니다」를 지금 동작으로 적은 줄을 지금에 맞게 고친다. 원장, 보관 문서, 지난 사례를 적은 「함정」은 그대로 둔다.
   - 「남은 일」에서 「동기화하는 때를 바꾼다」와 「설정의 … 적는다」 두 항목을 지우고, 재설계 항목에 0단계를 마쳤다고 적는다.
 - [ ] **단계 2: 나머지 문서.** 파일 목록대로 고친다. 동기화하는 때 ADR의 상태를 「승인됨 — 구현 완료(날짜)」로 바꾼다. `grep -rn "scheduleUpload\|불러왔습니다\|스크롤이 멈출 때마다" docs/topics docs/architecture.md docs/roadmap.md tests/README.md`로 남은 곳을 찾는다.
-- [ ] **단계 3: 원장을 쓴다**(형식은 `docs/changes/README.md`). 「확정과 근거」에 사용자 결정(2026-12-12의 동기화하는 때와 알림, 설정 설명), 「해석과 판단」 1-6, 권고대로 진행하고 확인을 기다리는 것(`pending-decisions.md` 1-7), ADR을 셋으로 나눈 까닭을 적는다.
+- [ ] **단계 3: 원장을 쓴다**(형식은 `docs/changes/README.md`). 「확정과 근거」에 사용자 결정(2026-12-12의 동기화하는 때와 알림, 설정 설명), 「해석과 판단」 1-6, 권고대로 진행한 것과 사용자의 확인(2026-12-14), ADR을 셋으로 나눈 까닭을 적는다.
 - [ ] **단계 4: 검사.** 유닛 전체, `npm run typecheck`, `node --test tests/unit/docs-*.test.js`, 고친 문서마다 `prose.py lint`(판단 항목까지). e2e는 `test_drive_sync.py`와 `test_settings.py`를 한 번씩 실행한다(실행하기 전에 시간을 알린다).
 - [ ] **단계 5: PR을 연다.** 「전체 제약」의 시작 조건대로 대상 브랜치를 정하고, CLAUDE.md 「작업 표준 흐름」대로 push, PR(제목 `feat: 읽는 동안의 동기화를 정한 때로 줄이고 불러왔다는 알림 없애기`), 원장의 `pr: N`, 본문 PATCH를 한다. 이어서 코드 리뷰(`/code-review medium --fix`)를 하고, 도메인 판단이나 ADR과 부딪치는 지적만 `pending-decisions.md`에 적는다. 머지는 사용자에게 묻는다.
 - [ ] **단계 6: dev 배포 뒤 아이폰 확인을 부탁한다.** 설정 화면의 버전 두 줄(`version.json`, `data-version.json`으로 만든다)과 함께, 같은 계정의 두 기기로 아래를 확인해 달라고 한다.
@@ -197,14 +197,14 @@
 2. 북마크·설정·읽기 기록을 Google Drive에 백업하고 여러 기기에서 동기화합니다. 실시간 동기화가 아니어서 다른 기기의 변경이 바로 보이지 않을 수 있습니다.
 3. 북마크·설정·읽기 기록을 Google Drive에 백업하고 여러 기기에서 동기화합니다. 실시간이 아니라 앱을 열거나 다시 돌아올 때 동기화합니다.
 
-권고는 2다. 사용자가 겪는 일(다른 기기의 변경이 바로 보이지 않는다)을 말한다. 1은 가장 짧지만 실시간이 아니면 무엇이 다른지 말하지 않는다. 3은 네 때 가운데 둘만 적는다.
+권고는 2다. 사용자가 겪는 일(다른 기기의 변경이 바로 보이지 않는다)을 말한다. 사용자는 2를 골랐다(2026-12-14). 1은 가장 짧지만 실시간이 아니면 무엇이 다른지 말하지 않는다. 3은 네 때 가운데 둘만 적는다.
 
 ## 다음 단계
 
 단계마다 이 문서의 형식으로 계획을 먼저 쓰고(설계 폴더에 `drive-sync-redesign-stage1-plan.md`처럼 단계 번호를 붙인 이름), 단계마다 PR 하나를 연다. 닫은 PR #919의 브랜치 `feat/reading-log-idb`는 지우지 않고 가져다 쓸 자료로 둔다.
 
 - **1단계, 계정마다 나누기**(계정 ADR)
-  - 먼저 할 일: 지금 범위(`drive.appdata email`)로 `userinfo`가 `sub`을 주는지 실제 계정으로 확인한다(설계 「구현 전에 확인할 것」의 넷째). 이 확인 없이는 계정을 구별할 값을 정할 수 없다. 누가 어떤 계정으로 확인할지는 `pending-decisions.md` 1-8.
+  - 먼저 할 일: 지금 범위(`drive.appdata email`)로 `userinfo`가 `sub`을 주는지 실제 계정으로 확인한다(설계 「구현 전에 확인할 것」의 넷째). 이 확인 없이는 계정을 구별할 값을 정할 수 없다. 확인은 사용자의 다른 개인 계정으로 dev에서 한다(사용자 결정 2026-12-14). 그래서 dev 주소에서만 보이는 확인 단추를 설정 「디버깅」 아래에 먼저 만들고, 2, 3단계의 확인도 같은 단추로 한다.
   - 가져다 쓸 것: #919의 `tests/unit/harness.js`가 넓힌 가짜 IndexedDB, `js/idb.js`가 사용자 자료 DB(`bible-user-data`)를 여는 부분.
   - 시험에 넣을 것: 설계 「시험」의 「계정 바꾸기의 각 단계에서 멈췄다 다시 열기」.
   - 정할 문구: 계정을 바꿨을 때의 알림, 업데이트 뒤 첫 로그인에서 합칠지 묻는 창(설계 「계정 바꾸기」 2). 구현할 때 짧은 안 2-3개를 `pending-decisions.md`에 적는다.

@@ -713,6 +713,9 @@ function chapterHeard(bookId, chapter, heardSec = 0) {
   const t = _tracker;
   if (!t || t.counted || t.bookId !== bookId || t.chapter !== chapter) return false;
   countVisit(t, Number.isFinite(heardSec) ? heardSec : 0);
+  // 오디오로 장을 끝까지 들어 센 횟수는 바로 동기화한다. 화면을 잠그고 듣는 동안에는 다른 화면으로 옮기거나 맨 아래에 이르는 일이
+  // 없기 때문이다(ADR-079 §1). 화면으로 읽어 센 장은 읽던 위치와 같은 때에 올라간다.
+  window.driveSync?.scheduleUpload("audio-count");
   return true;
 }
 
