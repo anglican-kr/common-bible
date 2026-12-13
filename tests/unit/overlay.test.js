@@ -240,6 +240,35 @@ test("open: initial focus runs on the next frame, not synchronously", () => {
   assert.equal(env.getActive(), input);
 });
 
+test("open: closing before the next frame cancels the initial focus (known-issues §129)", () => {
+  const env = makeEnv();
+  const panel = new env.StubEl();
+  const input = new env.StubEl("input");
+  const trigger = new env.StubEl("button");
+  panel.appendChild(input);
+  const ov = env.createOverlay({ panel, initialFocus: () => input });
+
+  ov.open(trigger);
+  ov.close();
+  env.flushRaf();
+  assert.equal(input.focusCount, 0);
+  assert.equal(env.getActive(), trigger);
+});
+
+test("open: close and reopen before the next frame focuses once, from the reopen's frame", () => {
+  const env = makeEnv();
+  const panel = new env.StubEl();
+  const input = new env.StubEl("input");
+  panel.appendChild(input);
+  const ov = env.createOverlay({ panel, initialFocus: () => input });
+
+  ov.open();
+  ov.close();
+  ov.open();
+  env.flushRaf();
+  assert.equal(input.focusCount, 1);
+});
+
 // ── close ──────────────────────────────────────────────────────────────────
 
 test("close: hides, inert off, trap cleanup, aria false, restores focus, onClose first", () => {
@@ -334,6 +363,19 @@ test("outside click: attaches next frame; inside and ignored targets stay open",
   env.document._dispatch("click", clickOn(outside, [outside])); // truly outside
   assert.equal(ov.isOpen, false);
   assert.equal(env.document._listenerCount("click"), 0); // removed on close
+});
+
+test("outside click: close and reopen before the next frame attaches one listener, removed on close", () => {
+  const env = makeEnv();
+  const panel = new env.StubEl();
+  const ov = env.createOverlay({ panel, closeOnOutside: true });
+  ov.open();
+  ov.close();
+  ov.open();
+  env.flushRaf();
+  assert.equal(env.document._listenerCount("click"), 1);
+  ov.close();
+  assert.equal(env.document._listenerCount("click"), 0);
 });
 
 test("outside click: a node the click re-rendered out of the panel still counts as inside (dispatch path)", () => {

@@ -3205,12 +3205,25 @@ async function renderSearchResults(query, page, autoNavigate = false, opts = {})
   /** @param {any} res */
   const draw = (res) => renderSearchResultList(resultsTarget, res, query, page, pageSize, paginationBuilder, screen);
 
+  // A search starts at the top once, at its first drawing: the partial results while the other chunks load, or the
+  // whole result. Not again at the whole result after a partial one: the user may already be scrolling the partial
+  // results, and the jump back to the top would take them away (known-issues §130, user decision 2026-12-13).
+  let scrolledToTop = false;
+  const scrollToTopOnce = () => {
+    if (scrolledToTop) return;
+    scrolledToTop = true;
+    // Instant, not the root's smooth scroll: when a page link led here, the router then keeps that link where it was
+    // on screen (routing.js restoreFocusSpot), and a smooth scroll still running would carry it off afterwards.
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
   /** @param {any} partial */
   function onPartial(partial) {
     // Drop in-flight partials once the user navigated away — resultsTarget is
     // detached and announcing a stale query would mislead AT (ADR-033, Bugbot).
     if (isStale() || !resultsTarget.isConnected) return;
     draw(partial);
+    scrollToTopOnce();
     // 성서 묶음을 받는 동안에도 안내 카드의 단추가 동작하게 한다
     wireLocalNotice(resultsTarget, query);
     window.announce(partialAnnouncement(query, partial));
@@ -3316,9 +3329,7 @@ async function renderSearchResults(query, page, autoNavigate = false, opts = {})
     }
   }
   dismissLaunchScreen();
-  // Instant, not the root's smooth scroll: when a page link led here, the router then keeps that link where it was
-  // on screen (routing.js restoreFocusSpot), and a smooth scroll still running would carry it off afterwards.
-  window.scrollTo({ top: 0, behavior: "instant" });
+  scrollToTopOnce();
 
   // Not awaited: route() (routing.js) awaits this function, and its ending (page meta, page view, tab history, focus)
   // must not wait for the late days or a late index.
