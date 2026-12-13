@@ -249,9 +249,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       if (closeOnOutside && _modal) {
         // Attach next frame so the very click that opened the overlay doesn't
-        // bubble straight into this handler and close it immediately.
+        // bubble straight into this handler and close it immediately. The seq check drops the frame of an open that
+        // was closed and reopened before it: that reopen queues its own, and two would leave one listener unremovable.
+        const attachSeq = _seq;
         requestAnimationFrame(() => {
-          if (!_open) return;
+          if (!_open || attachSeq !== _seq) return;
           _outsideHandler = (e) => {
             const t = e.target;
             // The path is fixed when the event is dispatched, so a click whose handler re-rendered the panel (the
@@ -266,7 +268,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       if (onOpen) onOpen();
 
+      // A close (or close and reopen) before the next frame cancels this focus: it would move focus off the element
+      // close() handed it back to, onto the closing panel, which then hides and leaves focus on <body>.
+      const openSeq = _seq;
       requestAnimationFrame(() => {
+        if (!_open || openSeq !== _seq) return;
         const target = resolveInitialFocus();
         if (target && typeof target.focus === "function") target.focus();
       });
