@@ -298,7 +298,7 @@ RE_KKOL = re.compile(r"(?<![가-힣])꼴(?:[을이은로의에도만]|(?![가-�
 
 # Verbs that borrow a body movement or a place for what a program does
 # (docs/writing.md 「시스템이 하는 일은 실제 동작의 동사로 쓴다」).
-VERB_STEMS = "흡수|견디|견딘|얹|앉|닿|갇|가둠|가둔|가두|삼키|삼킨|삼켜|먹히|먹힌|먹혀|뚫|밟"
+VERB_STEMS = "흡수|물러나|물러난|물러남|물러날|견디|견딘|얹|앉|닿|갇|가둠|가둔|가두|삼키|삼킨|삼켜|먹히|먹힌|먹혀|뚫|밟"
 VERB_FORMS = "걸면|걸어 둔|걸어둔|걸린다|걸려|걸리면|걸리는|건다|걸고|탄다|타고|타는|타면|태운다|태워|먹는다|먹어|먹는|샌다|새는|새어|피해 둔|피해서|피한다|피하려"
 RE_VERB = re.compile(r"(?<![가-힣])(?:(?:" + VERB_STEMS + r")|(?:" + VERB_FORMS + r")" + NOT_HANGUL_NEXT + ")")
 
