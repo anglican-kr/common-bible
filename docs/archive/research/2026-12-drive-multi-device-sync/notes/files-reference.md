@@ -1,0 +1,16 @@
+# Drive v3 Files reference: what helps multi-device sync (2026-12-12)
+
+Read by a research agent on 2026-12-12 (all pages HTTP 200): files resource, files.create/update/list/copy/generateIds/watch, guides properties, search-files, limited-expansive-access. Not read: files.get, files.download, modifyLabels, push guide, appdata guide, revisions, changes.list.
+
+- **No preconditions anywhere.** None of these pages mention ETag, If-Match, a precondition or version-check parameter, a lock, or atomic writes. files.create/update parameters: enforceSingleParent (deprecated), ignoreDefaultVisibility, keepRevisionForever, ocrLanguage, supportsAllDrives, uploadType, useContentAsIndexableText, includePermissionsForView, includeLabels (+ addParents/removeParents on update).
+- **Change detection without download:** `version` (output only) "A monotonically increasing version number for the file. This reflects every change made to the file on the server, even those not visible to the user." `md5Checksum` / `sha1Checksum` / `sha256Checksum` (output only, binary content). `headRevisionId` (output only, "currently only available for files with binary content"). None are returned by files.list unless requested in `fields`; list returns only kind, id, name, mimeType, resourceKey by default.
+- **Times:** `modifiedTime` is client-writable ("setting modifiedTime also updates modifiedByMeTime") — not trustworthy as a server clock. `createdTime` has no output-only marker. Both queryable with `>`.
+- **appProperties:** private to the app, authenticated requests only. Limits: 30 private properties per file per app, 100 custom total, **124 bytes per property (key + value, UTF-8)**. Null clears. Search: `appProperties has { key='k' and value='v' }` — equality only, no range (`seq > n` is not expressible). Whether it works with `spaces=appDataFolder` is not stated.
+- **contentRestrictions.readOnly:** blocks new revisions, comments and title changes; a single flag with no compare-and-set; appDataFolder applicability not stated. Not a lock (any device of the owner can set or clear it, and setting it is itself a race).
+- **files.generateIds:** `space` = drive or appDataFolder, `type` = files or shortcuts. Behaviour when creating with an id that already exists is not stated — must be tested.
+- **files.copy:** server-side copy with patch-semantics updates and keepRevisionForever; no precondition; appDataFolder behaviour not stated.
+- **keepRevisionForever:** on create/update/copy; "Only 200 revisions for the file can be kept forever"; counts in quotaBytesUsed.
+- **files.watch:** per file; webhook requirements not on the method page (push guide not read).
+- **Search/list:** `name contains` is a substring per the guide; orderBy keys createdTime, folder, modifiedByMeTime, modifiedTime, name, name_natural, quotaBytesUsed, recency, …; "If you omit the orderBy query parameter, there's no default sort order"; the page advises against orderBy createdTime on large collections; pageSize max 1000; page tokens valid "several hours" and results may differ if items change.
+
+To test on a real appDataFolder before implementing: create with an existing generated id; whether every update bumps `version` and changes `headRevisionId`; appProperties search under appDataFolder; `name contains` with hyphens; copy in appDataFolder.
