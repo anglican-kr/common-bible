@@ -429,6 +429,17 @@ test("scopedResults: 고른 책마다의 수를 성경의 차례로 세고, 「�
   ctx._setMeta(META);
 });
 
+test("groupedResults: 책을 고르지 않은 결과도 색인의 차례(신약 먼저)가 아니라 성경의 차례로 놓고 쪽으로 자른다(ADR-005, known-issues §132)", () => {
+  ctx._setMeta(SCOPE_META);
+  ctx._setChunks(SCOPE_CHUNKS);
+  const r = plain(ctx.groupedResults("사랑", ["nt", "ot", "lit"], new Set(), 1, 10));
+  assert.deepEqual(r.results.map((x) => [x.b, x.c, x.v]), [["gen", 29, 20], ["luke", 6, 27], ["luke", 6, 32], ["john", 3, 16]]);
+  const page2 = plain(ctx.groupedResults("사랑", ["nt", "ot", "lit"], new Set(), 2, 2));
+  assert.deepEqual(page2.results.map((x) => [x.b, x.v]), [["luke", 32], ["john", 16]]);
+  assert.equal(page2.total, 4);
+  ctx._setMeta(META);
+});
+
 test("scopedResults: 고른 책 알약은 그 책만 쪽으로 자르고, 결과가 없거나 범위 밖의 책이면 「전체」다", () => {
   ctx._setMeta(SCOPE_META);
   ctx._setChunks(SCOPE_CHUNKS);

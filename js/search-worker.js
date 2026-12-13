@@ -832,6 +832,23 @@ function paginate(allMatched, page, pageSize) {
 }
 
 /**
+ * 결과를 성경의 차례(메타 파일의 책 차례, 책을 고른 검색의 「전체」와 같다)로 놓는다(ADR-005). 색인은 받는 차례(신약, 외경,
+ * 구약)로 나뉘어 있어, 그대로 이으면 신약이 앞에 왔다(2026-04-11부터 12-13까지, known-issues §132).
+ * Bucketing by book keeps each book's chapter and verse order; a book missing from the meta goes last.
+ * @param {MatchedRow[]} rows
+ * @returns {MatchedRow[]}
+ */
+function inBibleOrder(rows) {
+  const m = /** @type {SearchMeta} */ (meta);
+  /** @type {Map<string, MatchedRow[]>} */
+  const byBook = new Map(Object.keys(m.books).map((id) => [id, []]));
+  /** @type {MatchedRow[]} */
+  const rest = [];
+  for (const row of rows) (byBook.get(row.b) ?? rest).push(row);
+  return [...Array.from(byBook.values()).flat(), ...rest];
+}
+
+/**
  * 성서 본문과 성시의 결과를 따로 모아 같은 쪽으로 자른다(ADR-046 §3). 쪽은 앱이 보이는 묶음의 쪽이라, 다른 묶음은
  * 결과 수만 쓴다. `results`와 `total`은 지금처럼 성서 본문이다.
  * @param {string} q
@@ -842,7 +859,7 @@ function paginate(allMatched, page, pageSize) {
  * @returns {PaginatedResult & { psalter: PaginatedResult }}
  */
 function groupedResults(q, chunkNames, restrictBooks, page, pageSize) {
-  const bible = paginate(gatherResults(q, chunkNames.filter((n) => !PSALTER_CHUNKS.has(n)), restrictBooks), page, pageSize);
+  const bible = paginate(inBibleOrder(gatherResults(q, chunkNames.filter((n) => !PSALTER_CHUNKS.has(n)), restrictBooks)), page, pageSize);
   const psalter = paginate(gatherResults(q, chunkNames.filter((n) => PSALTER_CHUNKS.has(n)), restrictBooks), page, pageSize);
   return { results: bible.results, total: bible.total, psalter };
 }
