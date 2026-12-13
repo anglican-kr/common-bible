@@ -101,13 +101,13 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
  */
 /** 전례독서 모델. @typedef {import("./lectionary.js").LectionaryModel} LectionaryModel */
 /**
- * 날짜 고르기의 날 판 칸 하나 — `pickerDays`의 반환. `weekday`는 일요일이 0이다. `outside`는 첫 주와 마지막 주의 빈 칸을 채운 앞뒤 달의 날이다.
+ * 날짜 고르기의 날 패널 칸 하나 — `pickerDays`의 반환. `weekday`는 일요일이 0이다. `outside`는 첫 주와 마지막 주의 빈 칸을 채운 앞뒤 달의 날이다.
  * @typedef {{ date: string, day: number, weekday: number, colors: CalendarColor[], isToday: boolean, isCurrent: boolean, outside?: boolean }} PickerDay
  */
-/** 날 판 — 칸은 일요일부터 7칸씩이고 다른 달의 날은 null이다. 앞뒤 달이 계산 범위 밖이면 null. @typedef {{ y: number, m: number, title: string, cells: (PickerDay | null)[], prev: { y: number, m: number } | null, next: { y: number, m: number } | null }} PickerDays */
-/** 달 판과 해 판의 칸 하나(해 판은 `m`이 0). @typedef {{ y: number, m: number, label: string, isToday: boolean, isCurrent: boolean }} PickerCell */
-/** 달 판 — 앞뒤 해가 계산 범위 밖이면 null. @typedef {{ title: string, cells: PickerCell[], prev: number | null, next: number | null }} PickerMonths */
-/** 해 판 — `prev`와 `next`는 앞뒤 쪽의 첫 해. @typedef {{ title: string, cells: PickerCell[], prev: number | null, next: number | null }} PickerYears */
+/** 날 패널 — 칸은 일요일부터 7칸씩이고 다른 달의 날은 null이다. 앞뒤 달이 계산 범위 밖이면 null. @typedef {{ y: number, m: number, title: string, cells: (PickerDay | null)[], prev: { y: number, m: number } | null, next: { y: number, m: number } | null }} PickerDays */
+/** 달 패널과 해 패널의 칸 하나(해 패널은 `m`이 0). @typedef {{ y: number, m: number, label: string, isToday: boolean, isCurrent: boolean }} PickerCell */
+/** 달 패널 — 앞뒤 해가 계산 범위 밖이면 null. @typedef {{ title: string, cells: PickerCell[], prev: number | null, next: number | null }} PickerMonths */
+/** 해 패널 — `prev`와 `next`는 앞뒤 쪽의 첫 해. @typedef {{ title: string, cells: PickerCell[], prev: number | null, next: number | null }} PickerYears */
 
 // ── BEGIN CALENDAR_MODEL ──
 // Exercised by tests/unit/calendar.test.js (vm slice — no DOM) and, against
@@ -214,7 +214,7 @@ function cellLabel(name) {
  * 그날 지키는 성인 축일이 둘 이상이고 색이 다르면 성인들의 색을 전례독서 머리와 같은 차례(성인 유형 차례, 같으면 후보 차례)로 더하고, 성인 색끼리는 「또는」(`or`)이다. 2.14는 「적색 또는 백색」,
  * 춘계재와 겹친 해는 「자색 · 적색 또는 백색」이다(사용자 결정 2026-12-01, known-issues §92). 두 성인 가운데 하나만 고를 수 없어 둘 다 고를 수 있는
  * 색으로 본다. 성인은 전례독서 화면의 기리는 성인과 같이 성인 유형(`MEMORIAL_CLASS_ORDER`)이 있는 월별 축일이다.
- * 월간 칸의 점(`calendarDay`), 날짜 고르기 판의 점(`pickerColorsOf`), 목록 줄(`listRowOf`)이 같이 쓴다. 엔진이 못 푼 날(null)은 색이 없다.
+ * 월간 칸의 점(`calendarDay`), 날짜 고르기 패널의 점(`pickerColorsOf`), 목록 줄(`listRowOf`)이 같이 쓴다. 엔진이 못 푼 날(null)은 색이 없다.
  * @param {ResolvedDate | null} resolved
  * @returns {CalendarColor[]}
  */
@@ -396,7 +396,7 @@ function lectionaryPathOf(date, today, office = null, form = "readings") {
 }
 
 /**
- * 그 달의 월간 주소. 이번 달에는 날짜를 적지 않아, 다음 달에 다시 열면 그달이다(`listPathOf`와 같은 규칙). 목록의 월간 단추와 날짜 고르기 판의
+ * 그 달의 월간 주소. 이번 달에는 날짜를 적지 않아, 다음 달에 다시 열면 그달이다(`listPathOf`와 같은 규칙). 목록의 월간 단추와 날짜 고르기 패널의
  * 달이 쓴다.
  * @param {number} y @param {number} m  1-12
  * @param {string} today  "YYYY-MM-DD"
@@ -713,10 +713,10 @@ function listSnapOf(stops, at, from, toward = from, known = 0) {
   return best === null || Math.abs(best - at) <= LIST_SNAP_SLACK_PX ? null : best;
 }
 
-// 날짜 고르기(ADR-038 §2 「날짜 고르기」): 상단 바의 달 제목이 여는 판의 세 단계. 날 판은 목록이 날까지 고를 때, 달 판은 월간이 처음 열 때와 날 판의
-// 머리를 눌렀을 때, 해 판은 달 판의 머리를 눌렀을 때다. 캘린더의 계산 범위(1583-9999년) 밖으로는 옮기지 않는다.
+// 날짜 고르기(ADR-038 §2 「날짜 고르기」): 상단 바의 달 제목이 여는 패널의 세 단계. 날 패널은 목록이 날까지 고를 때, 달 패널은 월간이 처음 열 때와 날 패널의
+// 머리를 눌렀을 때, 해 패널은 달 패널의 머리를 눌렀을 때다. 캘린더의 계산 범위(1583-9999년) 밖으로는 옮기지 않는다.
 
-/** 해 판 한 쪽의 해 수 — 네 칸씩 세 줄. */
+/** 해 패널 한 쪽의 해 수 — 네 칸씩 세 줄. */
 const PICKER_YEAR_PAGE = 12;
 
 /** 그달의 날 수. 그 날짜가 있는지는 엔진의 `parseDate`가 가린다(2월 29일은 윤년에만 있다). @param {number} y @param {number} m  1-12 */
@@ -727,7 +727,7 @@ function daysInMonth(y, m) {
 }
 
 /**
- * 날 판: 그달의 날을 일요일부터 칸에 넣는다. 다른 달의 날은 비운다(null). 날마다 그날의 색(월간 칸의 점과 같다), 오늘인지, 지금 보는 날(목록의
+ * 날 패널: 그달의 날을 일요일부터 칸에 넣는다. 다른 달의 날은 비운다(null). 날마다 그날의 색(월간 칸의 점과 같다), 오늘인지, 지금 보는 날(목록의
  * 맨 위 줄)인지를 싣는다. `adjacent`면 첫 주와 마지막 주의 빈 칸을 앞뒤 달의 날로 채운다(작은 화면의 달력, ADR-058 §3, 사용자 결정 2026-11-28).
  * 그 날은 `outside`이고 오늘이나 지금 보는 날로 표시하지 않는다. 앞뒤 달이 계산 범위 밖이면 비운 채 둔다.
  * @param {number} y @param {number} m
@@ -760,7 +760,7 @@ function pickerDays(y, m, today, current, colorsOf, adjacent = false) {
 }
 
 /**
- * 달 판: 그해의 열두 달. 지금 보는 달(월간은 그 달, 목록은 맨 위 줄의 달)과 오늘이 있는 달을 표시한다.
+ * 달 패널: 그해의 열두 달. 지금 보는 달(월간은 그 달, 목록은 맨 위 줄의 달)과 오늘이 있는 달을 표시한다.
  * @param {number} y
  * @param {string} today  "YYYY-MM-DD"
  * @param {{ y: number, m: number } | null} current
@@ -777,7 +777,7 @@ function pickerMonths(y, today, current) {
 }
 
 /**
- * 해 판 한 쪽의 첫 해. 고른 해가 둘째 줄의 첫 칸에 오게 넷 앞에서 시작한다. 지난 몇 해보다 앞으로 올 해를 더 많이 보이려는 것이다.
+ * 해 패널 한 쪽의 첫 해. 고른 해가 둘째 줄의 첫 칸에 오게 넷 앞에서 시작한다. 지난 몇 해보다 앞으로 올 해를 더 많이 보이려는 것이다.
  * 계산 범위의 끝에서는 범위 안으로 당긴다.
  * @param {number} y
  */
@@ -786,7 +786,7 @@ function pickerYearStart(y) {
 }
 
 /**
- * 해 판: `start`부터 열두 해. ‹ ›는 열두 해씩 옮기고, 계산 범위의 끝에서는 범위 안의 마지막 쪽에서 멈춘다.
+ * 해 패널: `start`부터 열두 해. ‹ ›는 열두 해씩 옮기고, 계산 범위의 끝에서는 범위 안의 마지막 쪽에서 멈춘다.
  * @param {number} start  `pickerYearStart`의 값이나 앞뒤 쪽의 첫 해
  * @param {string} today  "YYYY-MM-DD"
  * @param {number | null} current  지금 보는 해
@@ -802,7 +802,7 @@ function pickerYears(start, today, current) {
 }
 
 /**
- * 해 판에서 한 쪽 옮긴 첫 해. 열두 해씩 옮기되 계산 범위의 끝에서는 범위 안의 마지막 쪽에서 멈추고, 더 옮길 쪽이 없으면 null이다.
+ * 해 패널에서 한 쪽 옮긴 첫 해. 열두 해씩 옮기되 계산 범위의 끝에서는 범위 안의 마지막 쪽에서 멈추고, 더 옮길 쪽이 없으면 null이다.
  * @param {number} start  지금 쪽의 첫 해 @param {-1 | 1} dir
  * @returns {number | null}
  */
@@ -828,7 +828,7 @@ function swipeStepOf(dx, dy) {
   return dx < 0 ? 1 : -1;
 }
 /**
- * 지금 쪽에서 한 쪽 옮긴 자리. 날 판은 한 달, 달 판은 한 해, 해 판은 열두 해이고, 계산 범위 밖이면 null이다.
+ * 지금 쪽에서 한 쪽 옮긴 자리. 날 패널은 한 달, 달 패널은 한 해, 해 패널은 열두 해이고, 계산 범위 밖이면 null이다.
  * @param {{ mode: "day" | "month" | "year", y: number, m: number, yearStart: number }} s @param {-1 | 1} dir
  * @returns {{ y: number, m: number, yearStart: number } | null}
  */
@@ -859,14 +859,14 @@ function announceMonth(/** @type {CalendarMonth} */ model) {
 }
 
 /**
- * 상단 바의 제목 자리에 달 이동 줄을 그린다 — 전례독서와 같은 줄이다(사용자 결정 2026-11-07). 달 제목은 날짜를 고르는 판을 여는 단추다
+ * 상단 바의 제목 자리에 달 이동 줄을 그린다 — 전례독서와 같은 줄이다(사용자 결정 2026-11-07). 달 제목은 날짜를 고르는 패널을 여는 단추다
  * (ADR-038 §2 「날짜 고르기」).
  * @param {CalendarMonth | ListMonth} model
  * @param {"month" | "list"} view  지금 보기. 오른쪽 단추는 다른 보기로 간다
  */
 function commitMonthBar(model, view) {
   // 달은 「2027년 1월」이고 폭이 모자라면 「27년 1월」, 「1월」로 줄인다(ADR-062 §4). 스크린 리더는 전체 달을 읽는다(큰 화면은 단추의 이름,
-  // 작은 화면은 숨긴 글). 작은 화면의 달 제목은 글자이고, 오른쪽 단추가 월간 달력을 내린다(ADR-058 §3). 큰 화면은 달 제목이 판을 여는 단추다
+  // 작은 화면은 숨긴 글). 작은 화면의 달 제목은 글자이고, 오른쪽 단추가 월간 달력을 내린다(ADR-058 §3). 큰 화면은 달 제목이 패널을 여는 단추다
   const small = isSmallLayout();
   const month = el("span", { className: "cal-month" },
     buildFitText(model.lengths, titleDateProbes(model.year, false), small ? model.title : undefined, titleDateProbes(model.year, true)));
@@ -894,30 +894,30 @@ function commitMonthBar(model, view) {
 // ── 날짜 고르기(ADR-038 §2 「날짜 고르기」, ADR-058 §3, DESIGN.md §6) ──
 // 큰 화면에서는 상단 바의 달 제목이 여는 팝오버이고, 작은 화면에서는 오른쪽 단추가 상단 바 아래로 내리는 월간 달력이다. 같은 요소를 CSS가 바꾼다.
 // 팝오버는 뒤를 막는다. 작은 화면의 달력은 뒤를 막지 않고, 그 아래의 화면(#app)을 달력 맨 아래 구분선의 위 끝까지 밀어 낸다(drop-panel.js). 밀려난 화면은 그대로 스크롤하고 누를 수
-// 있다(사용자 결정 2026-11-28). 전례독서 화면도 같은 판을 연다(lectionary.js `openDatePicker`가 이 모듈의 `openCalendarPicker`를 부른다,
-// 2026-11-18). 판은 한 번에 한 단계만 보인다. 날과 월간의 달은 링크라 고르면 라우터가 그 화면을 그리고(route()가 열린 판을 닫는다), 해와 목록,
-// 전례독서의 달은 단추라 판 안에서 한 단계 아래로 내려간다. 다만 작은 화면의 캘린더 목록에서 날을 고르면 판을 닫지 않고 그 아래 목록을 그날로
-// 옮긴다(`showDateInList`). 판은 상단 바(#sticky-group) 바로 뒤에 한 번 만들어 두고 다시 쓴다. 작은 화면의 달력은 Tab을 가두지 않아 문서의 차례대로
+// 있다(사용자 결정 2026-11-28). 전례독서 화면도 같은 패널을 연다(lectionary.js `openDatePicker`가 이 모듈의 `openCalendarPicker`를 부른다,
+// 2026-11-18). 패널은 한 번에 한 단계만 보인다. 날과 월간의 달은 링크라 고르면 라우터가 그 화면을 그리고(route()가 열린 패널을 닫는다), 해와 목록,
+// 전례독서의 달은 단추라 패널 안에서 한 단계 아래로 내려간다. 다만 작은 화면의 캘린더 목록에서 날을 고르면 패널을 닫지 않고 그 아래 목록을 그날로
+// 옮긴다(`showDateInList`). 패널은 상단 바(#sticky-group) 바로 뒤에 한 번 만들어 두고 다시 쓴다. 작은 화면의 달력은 Tab을 가두지 않아 문서의 차례대로
 // 가므로 상단 바, 달력, 화면의 차례여야 한다. 제목 칸(#page-title)에는 두지 않는다. 그 칸에 `container-type`이 있으면
 // 고정 위치(position: fixed)가 화면이 아니라 그 칸을 기준으로 잡힌다(2026-11-28까지 그랬다).
 
-/** 판 머리의 그림: 펼침 표시와 ‹ ›. ‹ ›는 작은 화면의 상단 바와 같다(ADR-062 §3). */
+/** 패널 머리의 그림: 펼침 표시와 ‹ ›. ‹ ›는 작은 화면의 상단 바와 같다(ADR-062 §3). */
 const PICKER_ICON = { down: "m6 9 6 6 6-6", prev: HEADER_ICON_PATHS.stepPrev, next: HEADER_ICON_PATHS.stepNext };
 
 /**
- * 판의 상태. `view`는 판을 연 화면(월간, 목록, 전례독서), `mode`는 지금 단계다. `y`와 `m`은 날 판과 달 판이 보이는 해와 달이고, `yearStart`는 해 판의 첫 해다.
- * `current`는 지금 보는 날(목록의 맨 위 줄, 전례독서의 그날)이라 월간은 null이고, `currentMonth`는 지금 보는 달이다. `pointer`는 마지막 입력이 손가락이나 마우스였는지다. 열 때 정하고, 판이 열린 동안
+ * 패널의 상태. `view`는 패널을 연 화면(월간, 목록, 전례독서), `mode`는 지금 단계다. `y`와 `m`은 날 패널과 달 패널이 보이는 해와 달이고, `yearStart`는 해 패널의 첫 해다.
+ * `current`는 지금 보는 날(목록의 맨 위 줄, 전례독서의 그날)이라 월간은 null이고, `currentMonth`는 지금 보는 달이다. `pointer`는 마지막 입력이 손가락이나 마우스였는지다. 열 때 정하고, 패널이 열린 동안
  * 누르거나 키를 칠 때마다 바꾼다(`ensurePicker`). 그래서 탭으로 열고 Esc로 닫으면 제목 단추에 포커스 테두리를 그린다.
  * @typedef {{
  *   view: PickerView, mode: "day" | "month" | "year", y: number, m: number, yearStart: number,
  *   current: string | null, currentMonth: { y: number, m: number }, today: string, trigger: HTMLElement, pointer: boolean,
  * }} PickerState
  */
-/** 판을 연 화면. 월간은 해와 달까지, 목록과 전례독서는 날까지 고른다(ADR-038 §2 「날짜 고르기」). @typedef {"month" | "list" | "lectionary"} PickerView */
+/** 패널을 연 화면. 월간은 해와 달까지, 목록과 전례독서는 날까지 고른다(ADR-038 §2 「날짜 고르기」). @typedef {"month" | "list" | "lectionary"} PickerView */
 /** @type {PickerState | null} */
 let pickerState = null;
 /**
- * 한 번 만들어 두는 판의 요소와 오버레이 제어기(ADR-032).
+ * 한 번 만들어 두는 패널의 요소와 오버레이 제어기(ADR-032).
  * @type {{
  *   panel: HTMLElement, head: HTMLElement, steps: HTMLElement, title: HTMLButtonElement, heading: HTMLElement,
  *   prev: HTMLButtonElement, next: HTMLButtonElement, body: HTMLElement, track: HTMLElement,
@@ -926,15 +926,15 @@ let pickerState = null;
  */
 let picker = null;
 /**
- * 포커스가 있던 판의 머리 단추(제목, ‹ ›). 작은 화면에서 머리는 상단 바 안에 있어, 상단 바를 다시 그리면(받은 설정, 목록의 범위 끝) 문서에서 빠지며
+ * 포커스가 있던 패널의 머리 단추(제목, ‹ ›). 작은 화면에서 머리는 상단 바 안에 있어, 상단 바를 다시 그리면(받은 설정, 목록의 범위 끝) 문서에서 빠지며
  * 포커스를 잃는다. 새 줄에 다시 넣을 때 돌려준다(`mountPickerHead`). @type {HTMLElement | null}
  */
 let pickerHeadFocus = null;
-/** 작은 화면과 큰 화면의 경계를 넘어 판을 닫는 중이다. 달력과 팝오버는 자리가 다르므로 움직임 없이 닫는다. */
+/** 작은 화면과 큰 화면의 경계를 넘어 패널을 닫는 중이다. 달력과 팝오버는 자리가 다르므로 움직임 없이 닫는다. */
 let layoutSwitching = false;
 
 /**
- * 제목 단추가 여는 판의 달과 단추의 이름. 목록은 스크롤하면 맨 위 줄의 달로 바뀐다(`updateMonthBar`).
+ * 제목 단추가 여는 패널의 달과 단추의 이름. 목록은 스크롤하면 맨 위 줄의 달로 바뀐다(`updateMonthBar`).
  * @param {HTMLElement} trigger @param {CalendarMonth | ListMonth} model @param {"month" | "list"} view
  */
 function setPickerTrigger(trigger, model, view) {
@@ -953,9 +953,9 @@ function pickerColorsOf(date) {
   }
 }
 
-/** 판이 포커스를 둘 칸 — 지금 보는 것, 없으면 첫 칸. */
+/** 패널이 포커스를 둘 칸 — 지금 보는 것, 없으면 첫 칸. */
 function pickerFocusTarget() {
-  // 판이 미끄러지는 동안 띠에는 앞뒤 쪽도 있다. 지금 쪽에서 찾는다
+  // 패널이 미끄러지는 동안 띠에는 앞뒤 쪽도 있다. 지금 쪽에서 찾는다
   const root = pickerShown?.el ?? picker?.body;
   if (!root) return null;
   return /** @type {HTMLElement | null} */ (root.querySelector('[aria-current="true"]') || root.querySelector("a[href], button"));
@@ -965,7 +965,7 @@ function pickerFocusTarget() {
  * 포커스를 옮긴다. 스크롤하지 않는다. 목록 화면은 스크롤 고정 때문에 상단 바 높이만큼 위쪽 여백(scroll-padding-top)을 두는데, 스크립트가 상단 바
  * 안의 제목 단추로 포커스를 옮기면 브라우저가 그 단추를 여백에 가려진 것으로 보고 페이지를 스크롤한다(known-issues §56). 마지막 입력이 손가락이나
  * 마우스였으면 포커스 테두리를 그리지 않는다. WebKit(iOS)은 탭한 뒤 스크립트가 옮긴 포커스에 테두리를 그린다(helpers.js `restoreFocusSpot`과 같다).
- * 판의 칸은 화면이 낮으면 판 안에서 스크롤하므로, 칸 안의 대상이 가려져 있으면 판의 칸만 스크롤해 보인다.
+ * 패널의 칸은 화면이 낮으면 패널 안에서 스크롤하므로, 칸 안의 대상이 가려져 있으면 패널의 칸만 스크롤해 보인다.
  * @param {HTMLElement | null | undefined} target
  */
 function focusInPicker(target) {
@@ -979,14 +979,14 @@ function focusInPicker(target) {
   else if (r.top < b.top) body.scrollTop -= b.top - r.top;
 }
 
-/** 판의 머리 글을 알린다 — 단계를 바꾸거나 ‹ ›로 옮겼을 때. */
+/** 패널의 머리 글을 알린다 — 단계를 바꾸거나 ‹ ›로 옮겼을 때. */
 function announcePicker() {
   if (!picker) return;
   announce(picker.title.hidden ? picker.heading.dataset.text || "" : picker.title.dataset.text || "");
 }
 
 /**
- * 날 판의 날 하나. 목록에서 열었으면 그날의 줄을 맨 위에 두는 목록으로, 전례독서에서 열었으면 그날의 전례독서로 가는 링크다. 이름은 월간 칸처럼
+ * 날 패널의 날 하나. 목록에서 열었으면 그날의 줄을 맨 위에 두는 목록으로, 전례독서에서 열었으면 그날의 전례독서로 가는 링크다. 이름은 월간 칸처럼
  * 오늘, 날짜와 요일, 색이다.
  * @param {PickerDay} c @param {number} m @param {string} today  "YYYY-MM-DD" @param {PickerView} view
  */
@@ -1016,7 +1016,7 @@ function buildPickerDay(c, m, today, view) {
   return a;
 }
 
-/** 날 판: 요일 머리가 있는 표. 다른 달의 날은 빈 칸이거나(큰 화면) 흐린 날이다(작은 화면). @param {PickerDays} days @param {string} today  "YYYY-MM-DD" @param {PickerView} view */
+/** 날 패널: 요일 머리가 있는 표. 다른 달의 날은 빈 칸이거나(큰 화면) 흐린 날이다(작은 화면). @param {PickerDays} days @param {string} today  "YYYY-MM-DD" @param {PickerView} view */
 function buildPickerDays(days, today, view) {
   const table = el("table", { className: "cal-picker-days" });
   table.appendChild(el("caption", { className: "sr-only" }, days.title));
@@ -1034,8 +1034,8 @@ function buildPickerDays(days, today, view) {
 }
 
 /**
- * 달 판과 해 판의 칸 열둘. 월간의 달은 그 달로 가는 링크(`link`)이고, 이번 달은 날짜 없이 `/calendar`다(`monthPathOf`). 목록의 달(`month`)과
- * 해(`year`)는 판 안에서 한 단계 아래로 가는 단추다.
+ * 달 패널과 해 패널의 칸 열둘. 월간의 달은 그 달로 가는 링크(`link`)이고, 이번 달은 날짜 없이 `/calendar`다(`monthPathOf`). 목록의 달(`month`)과
+ * 해(`year`)는 패널 안에서 한 단계 아래로 가는 단추다.
  * @param {PickerMonths | PickerYears} page @param {"link" | "month" | "year"} kind @param {string} today  "YYYY-MM-DD"
  */
 function buildPickerCells(page, kind, today) {
@@ -1059,17 +1059,17 @@ function buildPickerCells(page, kind, today) {
   return grid;
 }
 
-/** 판 한 쪽의 자리. 날 판은 `y`와 `m`, 달 판은 `y`, 해 판은 `yearStart`를 본다. @typedef {{ y: number, m: number, yearStart: number }} PickerSpot */
+/** 패널 한 쪽의 자리. 날 패널은 `y`와 `m`, 달 패널은 `y`, 해 패널은 `yearStart`를 본다. @typedef {{ y: number, m: number, yearStart: number }} PickerSpot */
 /**
- * 만들어 둔 판 한 쪽. 자리, 그 쪽에 표시한 지금 보는 날이나 달(`pickerMarkOf`), 칸의 모델, ‹ ›의 이름, 요소(`.cal-picker-page`)다. 문서 밖에서 만들 수
+ * 만들어 둔 패널 한 쪽. 자리, 그 쪽에 표시한 지금 보는 날이나 달(`pickerMarkOf`), 칸의 모델, ‹ ›의 이름, 요소(`.cal-picker-page`)다. 문서 밖에서 만들 수
  * 있어 앞뒤 쪽을 미리 만들어 둔다(`preparePickerBeside`).
  * @typedef {{ spot: PickerSpot, mark: string, page: PickerDays | PickerMonths | PickerYears, labels: [string, string], el: HTMLElement }} PickerPage
  */
 
-/** 지금 보이는 판 한 쪽. ‹ ›로 넘기면 판이 미끄러지기 전에 다음 쪽으로 바뀐다(`turnPickerPage`). @type {PickerPage | null} */
+/** 지금 보이는 패널 한 쪽. ‹ ›로 넘기면 패널이 미끄러지기 전에 다음 쪽으로 바뀐다(`turnPickerPage`). @type {PickerPage | null} */
 let pickerShown = null;
 /**
- * 지금 쪽의 앞뒤 쪽. `undefined`는 아직 만들지 않았고, `null`은 계산 범위 밖이라 없다. 쓸어넘기거나 ‹ ›를 누를 때 만들어 둔 판을 옮기기만 하게 한다.
+ * 지금 쪽의 앞뒤 쪽. `undefined`는 아직 만들지 않았고, `null`은 계산 범위 밖이라 없다. 쓸어넘기거나 ‹ ›를 누를 때 만들어 둔 패널을 옮기기만 하게 한다.
  * 한 달을 만드는 데 PC에서 약 17ms, CPU를 4배 느리게 하면 약 80ms가 걸려(2026-12-02 측정, 대부분 날마다 전례색을 계산하는 몫) 움직임의 한 프레임 안에
  * 끝나지 않는다.
  * @type {{ prev: PickerPage | null | undefined, next: PickerPage | null | undefined }}
@@ -1082,7 +1082,7 @@ function pickerSpotOf(s) {
 }
 
 /**
- * 그 쪽에 표시하는 지금 보는 날(날 판)이나 달(달 판, 해 판). 그 쪽 밖이면 빈 글이다. 앞뒤 쪽은 미리 만들어 두므로, 그 뒤 목록을 스크롤해 이것이
+ * 그 쪽에 표시하는 지금 보는 날(날 패널)이나 달(달 패널, 해 패널). 그 쪽 밖이면 빈 글이다. 앞뒤 쪽은 미리 만들어 두므로, 그 뒤 목록을 스크롤해 이것이
  * 바뀌면(`selectPickerDay`) 다시 만든다(`pickerBesidePage`). 넘기기 전에는 넘길 때마다 새로 만들어 늘 지금 상태였다.
  * @param {PickerState} s @param {PickerSpot} spot @returns {string}
  */
@@ -1096,7 +1096,7 @@ function pickerMarkOf(s, spot) {
   return y >= spot.yearStart && y < spot.yearStart + PICKER_YEAR_PAGE ? String(y) : "";
 }
 
-/** 판 한 쪽을 만든다. 문서에 넣지 않는다. @param {PickerState} s @param {PickerSpot} spot @returns {PickerPage} */
+/** 패널 한 쪽을 만든다. 문서에 넣지 않는다. @param {PickerState} s @param {PickerSpot} spot @returns {PickerPage} */
 function buildPickerPage(s, spot) {
   const mark = pickerMarkOf(s, spot);
   if (s.mode === "day") {
@@ -1121,12 +1121,12 @@ function applyPickerHead(s, shown) {
   const { page, labels, spot } = shown;
   if (s.mode === "day") p.title.setAttribute("aria-label", `${page.title}, 달 고르기`);
   else if (s.mode === "month") p.title.setAttribute("aria-label", `${page.title}, 해 고르기`);
-  // 해 판의 머리는 더 올라갈 단계가 없어 글자만 둔다
+  // 해 패널의 머리는 더 올라갈 단계가 없어 글자만 둔다
   p.title.hidden = s.mode === "year";
   p.heading.hidden = s.mode !== "year";
   if (s.mode === "year") {
-    // 해 판의 머리도 상단 바의 날짜처럼 폭이 모자라면 두 자리 연도로 줄인다(「2016-2027년」, 「16-27년」, ADR-062 §4). 작은 화면에서는 이 글이
-    // 상단 바에 있다(`mountPickerHead`). 판 안(큰 화면의 팝오버)에서는 줄이지 않는다
+    // 해 패널의 머리도 상단 바의 날짜처럼 폭이 모자라면 두 자리 연도로 줄인다(「2016-2027년」, 「16-27년」, ADR-062 §4). 작은 화면에서는 이 글이
+    // 상단 바에 있다(`mountPickerHead`). 패널 안(큰 화면의 팝오버)에서는 줄이지 않는다
     const range = /^(\d+)-(\d+)년$/.exec(page.title);
     const yy = (/** @type {string} */ y) => String(Number(y) % 100).padStart(2, "0");
     const lengths = range ? [page.title, `${yy(range[1])}-${yy(range[2])}년`] : [page.title];
@@ -1137,7 +1137,7 @@ function applyPickerHead(s, shown) {
   }
   else {
     clearNode(p.title);
-    // 날 판의 달은 상단 바의 달처럼 폭이 모자라면 「27년 1월」, 「1월」로 줄인다(ADR-062 §4). 작은 화면에서는 이 단추가 상단 바에 있다(`mountPickerHead`)
+    // 날 패널의 달은 상단 바의 달처럼 폭이 모자라면 「27년 1월」, 「1월」로 줄인다(ADR-062 §4). 작은 화면에서는 이 단추가 상단 바에 있다(`mountPickerHead`)
     p.title.dataset.text = page.title;
     p.title.append(s.mode === "day" ? buildFitText(titleDateLengths(spot.y, spot.m), titleDateProbes(spot.y, false)) : page.title, headerIcon(PICKER_ICON.down));
   }
@@ -1148,7 +1148,7 @@ function applyPickerHead(s, shown) {
   p.next.setAttribute("aria-label", labels[1]);
 }
 
-/** 판을 지금 단계로 다시 그린다. 미끄러지던 판은 끝으로 보내고, 만들어 둔 앞뒤 쪽은 버리고 다시 만든다. */
+/** 패널을 지금 단계로 다시 그린다. 미끄러지던 패널은 끝으로 보내고, 만들어 둔 앞뒤 쪽은 버리고 다시 만든다. */
 function renderPicker() {
   const s = pickerState;
   const p = picker;
@@ -1165,7 +1165,7 @@ function renderPicker() {
 }
 
 /**
- * ‹ ›: 날 판은 한 달, 달 판은 한 해, 해 판은 열두 해씩 옮긴다. 판은 쓸어넘길 때처럼 옆으로 미끄러져 넘어간다(사용자 결정 2026-12-02, ADR-058 §3).
+ * ‹ ›: 날 패널은 한 달, 달 패널은 한 해, 해 패널은 열두 해씩 옮긴다. 패널은 쓸어넘길 때처럼 옆으로 미끄러져 넘어간다(사용자 결정 2026-12-02, ADR-058 §3).
  * @param {-1 | 1} dir
  */
 function stepPicker(dir) {
@@ -1173,9 +1173,9 @@ function stepPicker(dir) {
   turnPickerPage(dir, 0, true);
 }
 
-/** 앞뒤 쪽을 미리 만들기 전에 기다리는 시간(ms). 판이 펼쳐지는 움직임(약 0.3초)과 겹치지 않게 한다. */
+/** 앞뒤 쪽을 미리 만들기 전에 기다리는 시간(ms). 패널이 펼쳐지는 움직임(약 0.3초)과 겹치지 않게 한다. */
 const PICKER_BESIDE_DELAY_MS = 350;
-/** 미리 만들기의 차례. 판을 다시 그리거나 넘기면 늘어, 낡은 예약은 아무것도 하지 않는다. */
+/** 미리 만들기의 차례. 패널을 다시 그리거나 넘기면 늘어, 낡은 예약은 아무것도 하지 않는다. */
 let pickerBesideRound = 0;
 
 /**
@@ -1202,8 +1202,8 @@ function pickerBesidePage(dir) {
 }
 
 /**
- * 앞뒤 쪽을 여유 있을 때 한 쪽씩 만들어 지금 쪽의 옆에 넣어 둔다. 다음 쪽을 먼저 만든다. 판의 자르기 밖이라 보이지 않는다. 문서에 넣어 두어야 배치
- * 계산까지 미리 끝나, 끌기를 시작할 때 띠를 옮기기만 한다. 판이 닫혔거나 미끄러지는 중이면 그만둔다(넘긴 뒤 다시 예약한다). iOS Safari에는
+ * 앞뒤 쪽을 여유 있을 때 한 쪽씩 만들어 지금 쪽의 옆에 넣어 둔다. 다음 쪽을 먼저 만든다. 패널의 자르기 밖이라 보이지 않는다. 문서에 넣어 두어야 배치
+ * 계산까지 미리 끝나, 끌기를 시작할 때 띠를 옮기기만 한다. 패널이 닫혔거나 미끄러지는 중이면 그만둔다(넘긴 뒤 다시 예약한다). iOS Safari에는
  * `requestIdleCallback`이 없어 짧은 지연으로 대신한다.
  */
 function preparePickerBeside() {
@@ -1222,22 +1222,22 @@ function preparePickerBeside() {
   setTimeout(() => later(one), PICKER_BESIDE_DELAY_MS);
 }
 
-/** 판이 미끄러지는 시간(ms). 판의 너비를 다 갈 때 이만큼이고, 남은 거리에 비례한다(가장 짧게 120ms). */
+/** 패널이 미끄러지는 시간(ms). 패널의 너비를 다 갈 때 이만큼이고, 남은 거리에 비례한다(가장 짧게 120ms). */
 const PICKER_SLIDE_MS = 280;
 /** 손가락이 이만큼(px) 움직이기 전에는 끄는지 누르는지 정하지 않는다. 북마크 줄의 쓸어넘기기와 같다(bookmark-gestures.js `SWIPE_SLOP_PX`). */
 const PICKER_SLOP_PX = 8;
-/** 계산 범위의 끝 쪽으로 끌면 판은 손가락이 움직인 거리의 이만큼만 따라온다. */
+/** 계산 범위의 끝 쪽으로 끌면 패널은 손가락이 움직인 거리의 이만큼만 따라온다. */
 const PICKER_EDGE_PULL = 0.3;
 const pickerReduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 /**
- * 지금 미끄러지는 판. 손가락으로 끄는 중이면 `anim`이 null이다. `done`은 움직임이 끝나면 판을 바꿔 끼우거나 제자리에 둔다.
+ * 지금 미끄러지는 패널. 손가락으로 끄는 중이면 `anim`이 null이다. `done`은 움직임이 끝나면 패널을 바꿔 끼우거나 제자리에 둔다.
  * @type {{ anim: Animation | null, done: () => void } | null}
  */
 let pickerSlide = null;
 
 /**
- * 판 한 쪽을 지금 쪽의 옆(dir쪽)에 둔다. 자리는 CSS가 정한다(`.is-beside-prev`, `.is-beside-next`, 판의 너비만큼 옆). 지금 쪽 뒤에 넣어, 지금 쪽이 늘
+ * 패널 한 쪽을 지금 쪽의 옆(dir쪽)에 둔다. 자리는 CSS가 정한다(`.is-beside-prev`, `.is-beside-next`, 패널의 너비만큼 옆). 지금 쪽 뒤에 넣어, 지금 쪽이 늘
  * 띠의 첫 쪽이다. 누를 수 없고 스크린 리더도 읽지 않는다.
  * @param {PickerPage} page @param {-1 | 1} dir
  */
@@ -1252,21 +1252,21 @@ function putPickerBeside(page, dir) {
   if (page.el.parentElement !== p.track) p.track.appendChild(page.el);
 }
 
-/** 판 한 쪽을 누를 수 있게 하고 스크린 리더가 읽게 한다. 자리(옆)는 미끄러진 뒤에 옮긴다(`landPickerPage`). @param {PickerPage} page */
+/** 패널 한 쪽을 누를 수 있게 하고 스크린 리더가 읽게 한다. 자리(옆)는 미끄러진 뒤에 옮긴다(`landPickerPage`). @param {PickerPage} page */
 function markPickerShown(page) {
   page.el.inert = false;
   page.el.removeAttribute("aria-hidden");
 }
 
-/** 판의 너비(px). 미끄러지는 판은 판의 가장자리까지 보이고(CSS `.cal-picker-body`의 좌우 여백), 앞뒤 쪽은 이만큼 떨어져 있다. */
+/** 패널의 너비(px). 미끄러지는 패널은 패널의 가장자리까지 보이고(CSS `.cal-picker-body`의 좌우 여백), 앞뒤 쪽은 이만큼 떨어져 있다. */
 function pickerSpan() {
   return Math.max(picker?.body.clientWidth ?? 0, 1);
 }
 
 /**
- * 판을 dir쪽의 다음 쪽으로 넘긴다. 상태는 바로 바꾸고, 판은 `from`(지금 옮겨 놓은 거리, px)에서 미끄러진 뒤 바꿔 끼운다(`landPickerPage`). 머리,
+ * 패널을 dir쪽의 다음 쪽으로 넘긴다. 상태는 바로 바꾸고, 패널은 `from`(지금 옮겨 놓은 거리, px)에서 미끄러진 뒤 바꿔 끼운다(`landPickerPage`). 머리,
  * 포커스, 알림은 미끄러지기 시작한 다음 프레임에서 바꾼다(`settleHead`). 머리의 글자를 바꾸면 글자 폭을 재느라 화면 배치를 다시 계산해, CPU를 4배
- * 느리게 하면 약 120ms가 걸린다(2026-12-02 측정). 먼저 하면 그동안 판이 손을 뗀 자리에 멈춰 있다. 미끄러지기는 브라우저가 화면 합성 단계에서 따로
+ * 느리게 하면 약 120ms가 걸린다(2026-12-02 측정). 먼저 하면 그동안 패널이 손을 뗀 자리에 멈춰 있다. 미끄러지기는 브라우저가 화면 합성 단계에서 따로
  * 움직이므로 그 사이에 머리를 바꿔도 끊기지 않는다. 움직임을 줄이는 설정이면 바로 바꿔 끼운다. 넘길 쪽이 없으면(계산 범위 끝) false다.
  * @param {-1 | 1} dir @param {number} from
  * @param {boolean} pressed  ‹ ›를 눌렀다. 범위 끝이라 그 단추를 더 누를 수 없게 되면 포커스가 사라지지 않게 맞은편 단추로 옮긴다
@@ -1291,7 +1291,7 @@ function turnPickerPage(dir, from, pressed) {
     if (headDone || pickerShown !== next) return;
     headDone = true;
     applyPickerHead(s, next);
-    // 넘긴 판의 칸에 포커스가 있었으면 새 쪽의 지금 칸이나 첫 칸에 둔다(단계를 바꿀 때와 같다). 옛 쪽은 미끄러져 나가는 동안 누를 수 없다
+    // 넘긴 패널의 칸에 포커스가 있었으면 새 쪽의 지금 칸이나 첫 칸에 둔다(단계를 바꿀 때와 같다). 옛 쪽은 미끄러져 나가는 동안 누를 수 없다
     markPickerShown(next);
     if (focusOnOld) focusInPicker(pickerFocusTarget());
     old.el.inert = true;
@@ -1313,14 +1313,14 @@ function turnPickerPage(dir, from, pressed) {
 }
 
 /**
- * 미끄러진 판을 바꿔 끼운다. 새 쪽이 제자리에 들어오고 옛 쪽은 빠져 반대편의 앞뒤 쪽으로 남는다. 판의 높이(주 수)는 이때 바뀌고, 밀려난 화면은
+ * 미끄러진 패널을 바꿔 끼운다. 새 쪽이 제자리에 들어오고 옛 쪽은 빠져 반대편의 앞뒤 쪽으로 남는다. 패널의 높이(주 수)는 이때 바뀌고, 밀려난 화면은
  * 달력의 높이를 따라 움직인다(drop-panel.js `track`).
  * @param {-1 | 1} dir @param {PickerPage} old @param {PickerPage} next
  */
 function landPickerPage(dir, old, next) {
   const p = picker;
   if (!p) return;
-  // 두 쪽 떨어진 판은 빼고, 옛 쪽은 띠의 끝으로 옮겨 반대편 옆에 둔다. 새 쪽이 띠의 첫 쪽이 된다. 포커스는 새 쪽에 있으므로 옮기는 옛 쪽에는 없다
+  // 두 쪽 떨어진 패널은 빼고, 옛 쪽은 띠의 끝으로 옮겨 반대편 옆에 둔다. 새 쪽이 띠의 첫 쪽이 된다. 포커스는 새 쪽에 있으므로 옮기는 옛 쪽에는 없다
   for (const child of [...p.track.children]) if (child !== next.el && child !== old.el) child.remove();
   next.el.classList.remove("is-beside", "is-beside-prev", "is-beside-next");
   p.track.appendChild(old.el);
@@ -1334,7 +1334,7 @@ function landPickerPage(dir, old, next) {
   preparePickerBeside();
 }
 
-/** 끌던 판을 제자리에 둔다. 앞뒤 쪽은 옆에 그대로 둔다. */
+/** 끌던 패널을 제자리에 둔다. 앞뒤 쪽은 옆에 그대로 둔다. */
 function restPickerTrack() {
   const p = picker;
   if (!p) return;
@@ -1344,7 +1344,7 @@ function restPickerTrack() {
 }
 
 /**
- * 판의 띠를 `from`에서 `to`(px)로 미끄러뜨리고 끝나면 `done`을 부른다. 옮기기(transform)만 움직여 브라우저가 그려 둔 그림을 옮기므로 기기의 성능을
+ * 패널의 띠를 `from`에서 `to`(px)로 미끄러뜨리고 끝나면 `done`을 부른다. 옮기기(transform)만 움직여 브라우저가 그려 둔 그림을 옮기므로 기기의 성능을
  * 거의 타지 않는다.
  * @param {number} from @param {number} to @param {() => void} done
  */
@@ -1366,7 +1366,7 @@ function slidePickerTrack(from, to, done) {
 }
 
 /**
- * 미끄러지는 판을 바로 끝으로 보낸다. 판을 다시 그리거나, 다시 넘기거나, 닫기 전에 부른다. 손가락으로 끄는 중이면 판을 제자리에 두고 그 끌기를
+ * 미끄러지는 패널을 바로 끝으로 보낸다. 패널을 다시 그리거나, 다시 넘기거나, 닫기 전에 부른다. 손가락으로 끄는 중이면 패널을 제자리에 두고 그 끌기를
  * 그만둔다.
  */
 function settlePickerSlide() {
@@ -1378,8 +1378,8 @@ function settlePickerSlide() {
 }
 
 /**
- * 달력을 손가락으로 좌우로 끌면 판이 따라 움직이고 옆 달이 따라 들어온다. 손을 떼면 `swipeStepOf`가 넘길지 정하고, 넘기면 마저 미끄러지고 아니면
- * 제자리로 돌아온다(사용자 결정 2026-12-02, ADR-058 §3). 손가락만 본다. 마우스로 끄는 것은 글자 선택이다. 움직임을 줄이는 설정이면 판은 따라오지 않고
+ * 달력을 손가락으로 좌우로 끌면 패널이 따라 움직이고 옆 달이 따라 들어온다. 손을 떼면 `swipeStepOf`가 넘길지 정하고, 넘기면 마저 미끄러지고 아니면
+ * 제자리로 돌아온다(사용자 결정 2026-12-02, ADR-058 §3). 손가락만 본다. 마우스로 끄는 것은 글자 선택이다. 움직임을 줄이는 설정이면 패널은 따라오지 않고
  * 손을 뗄 때 바로 바뀐다.
  *
  * The surface carries `touch-action: pan-y pinch-zoom` (CSS), so a vertical drag still scrolls — the browser takes it
@@ -1395,7 +1395,7 @@ function dragPickerPages(surface) {
   /** @type {{ id: number, x: number, y: number, offset: number, how: "wait" | "drag" | "plain" | "off", slide: typeof pickerSlide } | null} */
   let g = null;
   surface.addEventListener("pointerdown", (e) => {
-    // 끄는 중에 두 번째 손가락이 닿으면 끌기를 그만둔다. 판을 옮겨 둔 채 두지 않고 제자리로 돌려보낸다. 그 뒤의 pointercancel은 이 끌기를 보지 못한다
+    // 끄는 중에 두 번째 손가락이 닿으면 끌기를 그만둔다. 패널을 옮겨 둔 채 두지 않고 제자리로 돌려보낸다. 그 뒤의 pointercancel은 이 끌기를 보지 못한다
     if (g?.how === "drag" && pickerSlide === g.slide) {
       pickerSlide = null;
       slidePickerTrack(g.offset, 0, restPickerTrack);
@@ -1419,7 +1419,7 @@ function dragPickerPages(surface) {
         g.how = "plain";
         return;
       }
-      // 끌기를 시작한다. 미끄러지던 판은 끝으로 보내고, 앞뒤 쪽을 옆에 둔다. 만들어 두지 않았으면 지금 만든다
+      // 끌기를 시작한다. 미끄러지던 패널은 끝으로 보내고, 앞뒤 쪽을 옆에 둔다. 만들어 두지 않았으면 지금 만든다
       settlePickerSlide();
       for (const dir of /** @type {const} */ ([-1, 1])) {
         const page = pickerBesidePage(dir);
@@ -1430,7 +1430,7 @@ function dragPickerPages(surface) {
       pickerSlide = g.slide;
       g.how = "drag";
     }
-    // 다른 일(판을 다시 그리기, 닫기)이 끌기를 그만두게 했다
+    // 다른 일(패널을 다시 그리기, 닫기)이 끌기를 그만두게 했다
     if (pickerSlide !== g.slide) {
       g.how = "off";
       return;
@@ -1512,8 +1512,8 @@ function onSwipeStep(surface, step) {
 }
 
 /**
- * 판의 자리. 큰 화면의 팝오버는 제목 아래 가운데에 두고 화면 밖으로 나가지 않게 당긴다. 작은 화면의 달력과 밀려난 화면을 덮는 바탕은 상단 바의 아래
- * 끝에서 시작한다(drop-panel.js `place`). 화면이 낮으면 판을 화면 안에 두고 판의 칸만 스크롤한다(CSS `.cal-picker-body`).
+ * 패널의 자리. 큰 화면의 팝오버는 제목 아래 가운데에 두고 화면 밖으로 나가지 않게 당긴다. 작은 화면의 달력과 밀려난 화면을 덮는 바탕은 상단 바의 아래
+ * 끝에서 시작한다(drop-panel.js `place`). 화면이 낮으면 패널을 화면 안에 두고 패널의 칸만 스크롤한다(CSS `.cal-picker-body`).
  */
 function placePicker() {
   const s = pickerState;
@@ -1522,7 +1522,7 @@ function placePicker() {
   window.appDropPanel.place(p.panel, s.trigger);
 }
 
-// 작은 화면의 달력이 밀어 낸 화면(ADR-058 §3, 사용자 결정 2026-11-28)은 장 고르기 판과 함께 쓰는 drop-panel.js가 맡는다. 줄의 자리를 화면에서 잴
+// 작은 화면의 달력이 밀어 낸 화면(ADR-058 §3, 사용자 결정 2026-11-28)은 장 고르기 패널과 함께 쓰는 drop-panel.js가 맡는다. 줄의 자리를 화면에서 잴
 // 때(getBoundingClientRect)는 밀어 낸 길이가 더해져 있으므로 `pushedBy`를 더해 견준다
 const { pushedBy, pushMoving, finishPushMotion } = window.appDropPanel;
 
@@ -1551,15 +1551,15 @@ function showDateInList(date) {
 }
 
 /**
- * 작은 화면의 달력이 열린 동안 목록의 맨 위 줄이 바뀌거나 날을 고르면 달력의 지금 보는 날도 그날로 바꾼다(ADR-058 §3). 날 판이 다른 달이면 그 달을
- * 보인다. 달 판과 해 판을 보는 중이면 판은 그대로 두고 지금 보는 날만 바꿔 둔다. 같은 달이면 칸의 표시만 옮겨, 누른 칸의 포커스를 잃지 않는다.
+ * 작은 화면의 달력이 열린 동안 목록의 맨 위 줄이 바뀌거나 날을 고르면 달력의 지금 보는 날도 그날로 바꾼다(ADR-058 §3). 날 패널이 다른 달이면 그 달을
+ * 보인다. 달 패널과 해 패널을 보는 중이면 패널은 그대로 두고 지금 보는 날만 바꿔 둔다. 같은 달이면 칸의 표시만 옮겨, 누른 칸의 포커스를 잃지 않는다.
  * @param {string} date
  */
 function selectPickerDay(date) {
   const s = pickerState;
   const p = picker;
   const d = parseDate(date);
-  // 큰 화면의 팝오버는 뒤를 막으므로, 그 뒤에서 목록이 스크롤돼도 보던 판을 바꾸지 않는다
+  // 큰 화면의 팝오버는 뒤를 막으므로, 그 뒤에서 목록이 스크롤돼도 보던 패널을 바꾸지 않는다
   if (!s || !p?.overlay.isOpen || s.view !== "list" || s.current === date || !d || !isSmallLayout()) return;
   s.current = date;
   s.currentMonth = { y: d.y, m: d.m };
@@ -1567,7 +1567,7 @@ function selectPickerDay(date) {
   if ([pickerBeside.prev, pickerBeside.next].some((page) => page && pickerBesideDue(s, page))) preparePickerBeside();
   if (s.mode !== "day") return;
   if (s.y === d.y && s.m === d.m) {
-    // 판이 미끄러지는 동안 띠의 앞뒤 쪽에도 같은 날(첫 주와 마지막 주의 흐린 날)이 있어 지금 쪽에서만 바꾼다
+    // 패널이 미끄러지는 동안 띠의 앞뒤 쪽에도 같은 날(첫 주와 마지막 주의 흐린 날)이 있어 지금 쪽에서만 바꾼다
     for (const a of /** @type {NodeListOf<HTMLElement>} */ ((pickerShown?.el ?? p.body).querySelectorAll(".cal-picker-day"))) {
       const on = a.dataset.date === date;
       a.classList.toggle("is-selected", on);
@@ -1583,7 +1583,7 @@ function selectPickerDay(date) {
   if (focused) focusInPicker(pickerFocusTarget());
 }
 
-/** 판의 요소와 오버레이 제어기를 처음 쓸 때 만든다. */
+/** 패널의 요소와 오버레이 제어기를 처음 쓸 때 만든다. */
 function ensurePicker() {
   if (picker) return picker;
   const panel = el("div", { className: "cal-picker drop-panel", role: "dialog", "aria-label": "날짜 고르기" });
@@ -1595,7 +1595,7 @@ function ensurePicker() {
   const next = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "cal-picker-step" }, headerIcon(PICKER_ICON.next)));
   const steps = el("span", { className: "cal-picker-steps" }, prev, next);
   const head = el("div", { className: "cal-picker-head" }, title, heading, steps);
-  // 판의 칸은 띠(track) 안에 있다. 넘길 때는 앞뒤 쪽을 띠의 옆에 두고 띠를 미끄러뜨린다(`turnPickerPage`)
+  // 패널의 칸은 띠(track) 안에 있다. 넘길 때는 앞뒤 쪽을 띠의 옆에 두고 띠를 미끄러뜨린다(`turnPickerPage`)
   const track = el("div", { className: "cal-picker-track" });
   const body = el("div", { className: "cal-picker-body" }, track);
   // 「닫기」 단추는 두지 않는다. 작은 화면의 달력은 아이콘을 다시 누르거나 Esc로 닫고, 팝오버는 바깥을 누르거나 Esc로 닫는다(사용자 결정 2026-11-28)
@@ -1612,7 +1612,7 @@ function ensurePicker() {
     // 큰 화면의 팝오버만 뒤를 막는다. 작은 화면의 달력은 밀려난 화면을 그대로 쓰게 두어, 막지 않고 Tab을 가두지 않으며 바깥을 눌러도 닫지 않는다
     // (ADR-058 §3). 아이콘을 다시 누르거나 Esc로 닫는다
     modal: () => large.matches,
-    // 팝오버가 열린 동안 상단 바도 막혀(inert) 제목 단추를 다시 누를 수 없다. 그 자리를 누르면 바깥 누르기 처리가 판을 닫는다
+    // 팝오버가 열린 동안 상단 바도 막혀(inert) 제목 단추를 다시 누를 수 없다. 그 자리를 누르면 바깥 누르기 처리가 패널을 닫는다
     closeOnOutside: true,
     // 팝오버가 열린 동안 막아 두는 뒤 화면. 책 고르기 시트와 같은 범위다(helpers.js `SHEET_INERT_SELECTORS`)
     inertSelectors: SHEET_INERT_SELECTORS,
@@ -1632,10 +1632,10 @@ function ensurePicker() {
         if (overlay.isOpen) focusInPicker(pickerFocusTarget());
       });
     },
-    // 포커스가 판 안에 있었으면 판을 연 단추로 돌려준다. 작은 화면의 달력은 뒤를 막지 않으므로, 밀려난 화면에 있던 포커스는 그 자리에 둔다
-    // 작은 화면에서 상단 바에 넣어 둔 머리(`mountPickerHead`)는 판의 머리로 돌려놓는다. 그 머리에 있던 포커스도 판을 연 단추로 간다
+    // 포커스가 패널 안에 있었으면 패널을 연 단추로 돌려준다. 작은 화면의 달력은 뒤를 막지 않으므로, 밀려난 화면에 있던 포커스는 그 자리에 둔다
+    // 작은 화면에서 상단 바에 넣어 둔 머리(`mountPickerHead`)는 패널의 머리로 돌려놓는다. 그 머리에 있던 포커스도 패널을 연 단추로 간다
     onClose: () => {
-      // 미끄러지던 판은 끝으로 보낸다. 상태와 머리는 이미 넘긴 쪽이다
+      // 미끄러지던 패널은 끝으로 보낸다. 상태와 머리는 이미 넘긴 쪽이다
       settlePickerSlide();
       const active = document.activeElement;
       const onHead = active === title || active === prev || active === next;
@@ -1646,9 +1646,9 @@ function ensurePicker() {
       }
     },
     // 작은 화면의 달력은 위로 미끄러져 닫힌다. 팝오버, 움직임을 줄인 설정, 작은 화면과 큰 화면의 경계를 넘을 때는 바로 닫는다
-    // 다른 화면으로 가면(라우터가 닫으면) 판을 바로 숨기지 않고 새 화면 위에서 접혀 올라가게 한다. 새 화면은 밀려나지 않은 제자리에 바로 그린다
-    // (사용자 결정 2026-11-28). 판이 열려 있었든 접히는 중이었든 라우터가 이것을 부른다. 화면이 올라가는 움직임을 끝으로 보내지 않으면 새 화면이
-    // 아래에서 올라온다. 판의 링크를 눌러 떠날 때는 판의 처리기가 먼저 닫고(아래) 같은 누름에서 라우터가 이것을 부른다
+    // 다른 화면으로 가면(라우터가 닫으면) 패널을 바로 숨기지 않고 새 화면 위에서 접혀 올라가게 한다. 새 화면은 밀려나지 않은 제자리에 바로 그린다
+    // (사용자 결정 2026-11-28). 패널이 열려 있었든 접히는 중이었든 라우터가 이것을 부른다. 화면이 올라가는 움직임을 끝으로 보내지 않으면 새 화면이
+    // 아래에서 올라온다. 패널의 링크를 눌러 떠날 때는 패널의 처리기가 먼저 닫고(아래) 같은 누름에서 라우터가 이것을 부른다
     onNavigateAway: window.appDropPanel.settle,
     closeTransition: (p, finalizeHide) => {
       if (layoutSwitching || large.matches || reduceMotion.matches) {
@@ -1656,7 +1656,7 @@ function ensurePicker() {
         window.appDropPanel.clearPlace(p);
         return;
       }
-      // 밀려난 화면도 함께 올라간다. 판이 숨거나 다른 화면으로 가면 drop-panel.js `settle`이 정리한다
+      // 밀려난 화면도 함께 올라간다. 패널이 숨거나 다른 화면으로 가면 drop-panel.js `settle`이 정리한다
       cancelClosing = window.appDropPanel.foldUp(p, "drop-closing", () => {
         cancelClosing = null;
         finalizeHide();
@@ -1664,14 +1664,14 @@ function ensurePicker() {
     },
   });
 
-  // 판이 숨으면 화면을 제자리에 둔다. 판을 바꾸거나 달을 옮기거나 목록을 스크롤해 주 수가 다른 달로 넘어가 달력의 높이가 바뀌면, 밀려난 화면은
+  // 패널이 숨으면 화면을 제자리에 둔다. 패널을 바꾸거나 달을 옮기거나 목록을 스크롤해 주 수가 다른 달로 넘어가 달력의 높이가 바뀌면, 밀려난 화면은
   // 달력이 펼쳐질 때와 같은 움직임으로 따라간다(drop-panel.js `track`, 사용자 결정 2026-11-28)
-  // 판이 열린 채 상단 바의 크기만 바뀌면(이어 읽기 배너나 구분 탭이 나타날 때, 글꼴이 늦게 들어올 때, 받은 설정으로 날짜 줄을 다시 그릴 때) 자리와
+  // 패널이 열린 채 상단 바의 크기만 바뀌면(이어 읽기 배너나 구분 탭이 나타날 때, 글꼴이 늦게 들어올 때, 받은 설정으로 날짜 줄을 다시 그릴 때) 자리와
   // 밀어 낸 길이를 다시 잡는다(known-issues §83)
   window.appDropPanel.track(panel, () => overlay.isOpen, placePicker);
   // 작은 화면에서 달력이 열린 채 상단 바를 다시 그리면 머리가 옛 줄과 함께 문서에서 빠진다. 날짜 줄은 그린 뒤 머리를 다시 넣지만
   // (`adoptPickerTrigger`), 받은 설정으로 다시 그린 화면이 실패 화면이면 그 줄이 없다. 상단 바의 내용이 바뀔 때마다 머리의 자리를 다시 정해, 새 줄에 넣거나
-  // 판 안으로 돌려놓는다(코드 리뷰 2026-11-29). 이미 제자리면 아무것도 하지 않는다
+  // 패널 안으로 돌려놓는다(코드 리뷰 2026-11-29). 이미 제자리면 아무것도 하지 않는다
   const titleRow = document.getElementById("page-title");
   if (titleRow) {
     new MutationObserver(() => {
@@ -1695,7 +1695,7 @@ function ensurePicker() {
   });
   prev.addEventListener("click", () => stepPicker(-1));
   next.addEventListener("click", () => stepPicker(1));
-  // 판을 좌우로 끌면 판이 따라 움직이고, 손을 떼면 ‹ ›처럼 넘어간다(사용자 결정 2026-12-02, ADR-058 §3)
+  // 패널을 좌우로 끌면 패널이 따라 움직이고, 손을 떼면 ‹ ›처럼 넘어간다(사용자 결정 2026-12-02, ADR-058 §3)
   dragPickerPages(panel);
   // 머리의 포커스를 기억한다. 문서에서 빠지며 잃은 포커스(blur가 오더라도 그 뒤 연결이 끊겨 있다)는 지우지 않는다
   for (const b of [title, prev, next]) {
@@ -1705,12 +1705,12 @@ function ensurePicker() {
       queueMicrotask(() => { if (pickerHeadFocus === b && b.isConnected && document.activeElement !== b) pickerHeadFocus = null; });
     });
   }
-  // 해를 고르면 그해의 달 판, 목록에서 달을 고르면 그달의 날 판으로 내려간다
+  // 해를 고르면 그해의 달 패널, 목록에서 달을 고르면 그달의 날 패널로 내려간다
   body.addEventListener("click", (e) => {
     const s = pickerState;
     const cell = e.target instanceof Element ? e.target.closest("button[data-year], button[data-month]") : null;
     if (!s || !(cell instanceof HTMLElement)) return;
-    // 다시 그리면 누른 칸이 판에서 빠지지만, 오버레이의 「바깥을 누르면 닫기」는 누른 때의 경로로 판 안을 가린다(overlay.js)
+    // 다시 그리면 누른 칸이 패널에서 빠지지만, 오버레이의 「바깥을 누르면 닫기」는 누른 때의 경로로 패널 안을 가린다(overlay.js)
     if (cell.dataset.year) {
       s.y = Number(cell.dataset.year);
       s.mode = "month";
@@ -1722,13 +1722,13 @@ function ensurePicker() {
     focusInPicker(pickerFocusTarget());
     announcePicker();
   });
-  // 날과 월간의 달은 링크다. 라우터가 그 화면으로 가기 전에 판을 닫아 포커스를 제목 단추로 돌려 둔다. 수정 키를 누른 클릭은 새 탭에서 열리고
-  // 라우터가 이 화면을 바꾸지 않으므로 판을 그대로 둔다(라우터와 같은 조건, helpers.js `isModifiedClick`)
+  // 날과 월간의 달은 링크다. 라우터가 그 화면으로 가기 전에 패널을 닫아 포커스를 제목 단추로 돌려 둔다. 수정 키를 누른 클릭은 새 탭에서 열리고
+  // 라우터가 이 화면을 바꾸지 않으므로 패널을 그대로 둔다(라우터와 같은 조건, helpers.js `isModifiedClick`)
   panel.addEventListener("click", (e) => {
     if (isModifiedClick(e)) return;
     const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
     if (!(a instanceof HTMLElement)) return;
-    // 작은 화면의 캘린더 목록에서 날을 고르면 판을 닫지 않고 그 아래 목록을 그날로 옮긴다(ADR-058 §3, 사용자 결정 2026-11-28). 라우터는 막은
+    // 작은 화면의 캘린더 목록에서 날을 고르면 패널을 닫지 않고 그 아래 목록을 그날로 옮긴다(ADR-058 §3, 사용자 결정 2026-11-28). 라우터는 막은
     // 클릭을 지나친다(routing.js). 포커스는 누른 칸에 있으므로 무엇이 바뀌었는지 알린다
     const date = a.dataset.date;
     if (date && !large.matches && pickerState?.view === "list" && showDateInList(date)) {
@@ -1740,7 +1740,7 @@ function ensurePicker() {
     }
     overlay.close();
   });
-  // 창 크기가 바뀌면 자리를 다시 잡는다. 작은 화면에서는 밀어 낸 길이도 다시 잰다(`placePicker`). 레이아웃의 경계를 넘으면 아래의 change 처리가 판을 닫는다
+  // 창 크기가 바뀌면 자리를 다시 잡는다. 작은 화면에서는 밀어 낸 길이도 다시 잰다(`placePicker`). 레이아웃의 경계를 넘으면 아래의 change 처리가 패널을 닫는다
   window.addEventListener("resize", () => {
     if (overlay.isOpen) placePicker();
   });
@@ -1758,7 +1758,7 @@ function ensurePicker() {
 
 /**
  * 작은 화면에서 달력이 열린 동안 달력의 머리(제목 단추와 ‹ ›)를 상단 바의 글자 칸과 ‹ › 자리에 넣는다(ADR-062 §3). 상단 바의 글자와 ‹ ›는
- * 그동안 CSS가 숨긴다(`#page-title:has(.cal-picker-title)`). 판이 닫히면, 그리고 큰 화면의 팝오버에서는 판의 머리로 돌려놓는다. 상단 바를 다시 그리면
+ * 그동안 CSS가 숨긴다(`#page-title:has(.cal-picker-title)`). 패널이 닫히면, 그리고 큰 화면의 팝오버에서는 패널의 머리로 돌려놓는다. 상단 바를 다시 그리면
  * (목록의 범위 끝, 받은 설정) 새 줄에 다시 넣는다(`adoptPickerTrigger`). 다른 화면으로 가면 새 줄을 그리며 빠지고, 다음에 열 때 제자리로 돌아온다.
  * 요소를 옮기므로 처리기와 이름은 그대로다.
  */
@@ -1786,11 +1786,11 @@ function mountPickerHead() {
   const wasInBar = p.title.parentElement !== p.head;
   if (wasInBar) {
     p.head.prepend(p.title, p.heading);
-    // 상단 바에서 줄인 표기(「1월」)를 판 안에서는 쓰지 않는다. 판 안의 머리는 줄이지 않는다(큰 화면의 팝오버와 같다)
+    // 상단 바에서 줄인 표기(「1월」)를 패널 안에서는 쓰지 않는다. 패널 안의 머리는 줄이지 않는다(큰 화면의 팝오버와 같다)
     for (const holder of [...p.title.querySelectorAll(".fit-text"), ...p.heading.querySelectorAll(".fit-text")]) if (holder instanceof HTMLElement) holder.dataset.len = "0";
   }
   if (p.prev.parentElement !== p.steps) p.steps.append(p.prev, p.next);
-  // 열린 채 상단 바가 날짜 줄이 아닌 화면(실패 화면)으로 바뀌었으면 머리는 판 안에 보인다(CSS). 거기서 포커스를 돌려준다
+  // 열린 채 상단 바가 날짜 줄이 아닌 화면(실패 화면)으로 바뀌었으면 머리는 패널 안에 보인다(CSS). 거기서 포커스를 돌려준다
   if (p.overlay.isOpen) giveBack();
   else pickerHeadFocus = null;
   // 상단 바의 글자는 달력이 열린 동안 숨어 있어 표기를 고르지 않았다(views.js `fitDateCell`). 그사이 폭이나 글자 크기가 바뀌었을 수 있다
@@ -1798,20 +1798,20 @@ function mountPickerHead() {
 }
 
 /**
- * 제목 단추를 누르면 판을 연다. 월간은 달 판, 목록과 전례독서는 날 판으로 연다. 목록에서 지금 보는 날은 상단 바 바로 아래 줄이고,
+ * 제목 단추를 누르면 패널을 연다. 월간은 달 패널, 목록과 전례독서는 날 패널로 연다. 목록에서 지금 보는 날은 상단 바 바로 아래 줄이고,
  * 전례독서에서는 그 화면의 날(제목 단추의 `data-date`)이다. 전례독서 화면은 이 함수를 모듈을 불러온 뒤 부른다(lectionary.js `openDatePicker`).
  * @param {HTMLElement} trigger @param {PickerView} view
  * @param {boolean} pointer  손가락이나 마우스로 눌렀다(키보드면 false)
  */
 function openCalendarPicker(trigger, view, pointer) {
   const p = ensurePicker();
-  // 전례독서 화면은 판을 불러오는 사이 날짜를 두 번 누를 수 있다. 열린 판의 상태와 칸을 다시 만들지 않는다(코드 리뷰 2026-11-18)
+  // 전례독서 화면은 패널을 불러오는 사이 날짜를 두 번 누를 수 있다. 열린 패널의 상태와 칸을 다시 만들지 않는다(코드 리뷰 2026-11-18)
   if (p.overlay.isOpen) return;
   const listRoot = view === "list" ? $app.querySelector(".cal-list") : null;
   const current = view === "lectionary" ? trigger.dataset.date || null
     : listRoot instanceof HTMLElement ? rowUnderBar(listRoot)?.dataset.date ?? null : null;
   const cp = current ? parseDate(current) : null;
-  // 목록은 판의 달과 지금 보는 날을 같은 줄(맨 위 줄)에서 정한다. 상단 바의 달은 스크롤 뒤 다음 화면을 그릴 때 그 줄을 따라가므로(`followTopMonth`),
+  // 목록은 패널의 달과 지금 보는 날을 같은 줄(맨 위 줄)에서 정한다. 상단 바의 달은 스크롤 뒤 다음 화면을 그릴 때 그 줄을 따라가므로(`followTopMonth`),
   // 그 사이에 누르면 앞의 달일 수 있다
   const [ty, tm] = (trigger.dataset.ym || "").split("-").map(Number);
   const y = cp ? cp.y : ty;
@@ -1822,15 +1822,15 @@ function openCalendarPicker(trigger, view, pointer) {
     view, mode: view === "month" ? "month" : "day", y, m, yearStart: pickerYearStart(y),
     current, currentMonth: { y, m }, today: todayKey(new Date()), trigger, pointer,
   };
-  // 판의 이름은 제목 단추가 알리는 일과 같게 한다. 월간은 해와 달까지만 고른다
+  // 패널의 이름은 제목 단추가 알리는 일과 같게 한다. 월간은 해와 달까지만 고른다
   p.panel.setAttribute("aria-label", view === "month" ? "해와 달 고르기" : "날짜 고르기");
   renderPicker();
   p.overlay.open(null);
 }
 
 /**
- * 열린 판을 닫는다. 닫았으면 true다. 판이 없거나 닫히는 움직임 중이면 이미 닫혔으므로 false다. 앱 전체의 Esc 처리(app.js)가 판부터 닫고, false면
- * Esc가 다음 단계로 간다. 작은 화면의 달력 아이콘과 전례독서의 아이콘(lectionary.js `openDatePicker`)도 열린 판을 이것으로 닫는다.
+ * 열린 패널을 닫는다. 닫았으면 true다. 패널이 없거나 닫히는 움직임 중이면 이미 닫혔으므로 false다. 앱 전체의 Esc 처리(app.js)가 패널부터 닫고, false면
+ * Esc가 다음 단계로 간다. 작은 화면의 달력 아이콘과 전례독서의 아이콘(lectionary.js `openDatePicker`)도 열린 패널을 이것으로 닫는다.
  */
 function closeCalendarPicker() {
   if (!picker?.overlay.isOpen) return false;
@@ -1840,9 +1840,9 @@ function closeCalendarPicker() {
 window.closeCalendarPicker = closeCalendarPicker;
 
 /**
- * 판이 열린 채 상단 바를 다시 그리면 새 단추를 판의 단추로 삼는다. 데스크톱 목록에서 팝오버 아래로 스크롤해 계산 범위 끝에 이른 때와, 다른 기기에서
+ * 패널이 열린 채 상단 바를 다시 그리면 새 단추를 패널의 단추로 삼는다. 데스크톱 목록에서 팝오버 아래로 스크롤해 계산 범위 끝에 이른 때와, 다른 기기에서
  * 받은 설정으로 같은 화면을 다시 그릴 때(작은 화면의 달력은 열린 채로 있다. routing.js `redrawIfSyncedSettingsChanged`)다. 그러지 않으면 닫을 때
- * 포커스를 돌려줄 곳과 팝오버의 자리를 잴 곳이 문서에서 빠진 단추이고, 새 단추는 판이 닫혀 있다고 알린다(`aria-expanded`).
+ * 포커스를 돌려줄 곳과 팝오버의 자리를 잴 곳이 문서에서 빠진 단추이고, 새 단추는 패널이 닫혀 있다고 알린다(`aria-expanded`).
  * @param {HTMLElement} trigger
  * @param {PickerView} view
  * @returns {boolean} 삼았으면 true
@@ -1861,13 +1861,13 @@ function adoptPickerTrigger(trigger, view) {
 }
 window.adoptCalendarPickerTrigger = adoptPickerTrigger;
 
-/** 받은 설정으로 같은 화면을 다시 그리는 중이고 판이 열려 있다(routing.js `redrawIfSyncedSettingsChanged`). 새 단추를 삼을 때 판도 다시 그린다. */
+/** 받은 설정으로 같은 화면을 다시 그리는 중이고 패널이 열려 있다(routing.js `redrawIfSyncedSettingsChanged`). 새 단추를 삼을 때 패널도 다시 그린다. */
 let pickerRedrawPending = false;
 window.addEventListener("route:before-redraw", () => {
   if (picker?.overlay.isOpen) pickerRedrawPending = true;
 });
 
-/** 판을 같은 단계로 다시 그린다. 판 안의 포커스와 칸의 스크롤은 같은 자리에 둔다. */
+/** 패널을 같은 단계로 다시 그린다. 패널 안의 포커스와 칸의 스크롤은 같은 자리에 둔다. */
 function rerenderPickerKeepingFocus() {
   const p = picker;
   if (!p) return;
@@ -2855,9 +2855,9 @@ async function renderCalendarView(parsed) {
 }
 
 /**
- * 앱 화면이 작은 화면과 큰 화면의 경계를 넘으면(iPad에서 창을 나눌 때) 열린 판을 닫고 그 레이아웃의 캘린더로 바꾼다(ADR-058 §1). 목록은 두 레이아웃에
+ * 앱 화면이 작은 화면과 큰 화면의 경계를 넘으면(iPad에서 창을 나눌 때) 열린 패널을 닫고 그 레이아웃의 캘린더로 바꾼다(ADR-058 §1). 목록은 두 레이아웃에
  * 있으므로 상단 바의 줄만 다시 그려 보던 줄이 그대로다. 월간은 작은 화면에 없으므로 라우터가 목록으로 다시 그린다. 포커스는 같은 단추로
- * 돌려주고, 그 레이아웃에 없는 단추였으면 날짜 고르기 단추로 간다(WCAG 2.4.3). 판을 먼저 닫는 것은 route()가 닫으면 닫는 움직임이 시작되기 때문이다.
+ * 돌려주고, 그 레이아웃에 없는 단추였으면 날짜 고르기 단추로 간다(WCAG 2.4.3). 패널을 먼저 닫는 것은 route()가 닫으면 닫는 움직임이 시작되기 때문이다.
  * 설정처럼 다른 창이 열려 있으면 route()가 그 창을 닫으므로, 창이 닫힌 뒤에 다시 그린다.
  */
 function onLayoutChange() {
@@ -2865,7 +2865,7 @@ function onLayoutChange() {
   layoutSwitching = true;
   picker?.overlay.close();
   layoutSwitching = false;
-  // 전례독서의 줄은 lectionary.js가 먼저 다시 그려, 판을 연 단추가 이미 문서에 없다. 새 단추로 포커스를 돌려준다
+  // 전례독서의 줄은 lectionary.js가 먼저 다시 그려, 패널을 연 단추가 이미 문서에 없다. 새 단추로 포커스를 돌려준다
   if (wasOpen && !pickerState?.trigger.isConnected) {
     focusInPicker(/** @type {HTMLElement | null} */ (_$("page-title").querySelector(".cal-picker-trigger")));
   }
@@ -2910,5 +2910,5 @@ if (typeof window.matchMedia === "function") {
   window.matchMedia(LARGE_LAYOUT_QUERY).addEventListener("change", onLayoutChange);
 }
 
-// 전례독서 화면은 이 모듈을 부팅 때 받지 않고 날짜를 누를 때 불러와 판을 연다(lectionary.js `openDatePicker`, 보기 "lectionary")
+// 전례독서 화면은 이 모듈을 부팅 때 받지 않고 날짜를 누를 때 불러와 패널을 연다(lectionary.js `openDatePicker`, 보기 "lectionary")
 export { renderCalendarView, buildMonthGrid, calendarDay, openCalendarPicker };

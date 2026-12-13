@@ -288,10 +288,10 @@ TERMS_CONTEXT += "|가르(?![치침쳐쳤친칠칩마])|가른|가를|갈라(?![
 # (「링 버퍼(ring buffer)」) is allowed, and 「DOM id」 or the git remote `origin` keep the English.
 TERMS_CONTEXT += "|[Pp]ull-to-refresh|save modal|tree render|drag handle|sheet drag|primitives|ring buffer|quota"
 TERMS_CONTEXT += r"|origin(?![/A-Za-z])|(?<![-_./#])id(?![-_:A-Za-z0-9]|\.[A-Za-z])"
-# 「판」 alone is right only for the panel that drops below the top bar and for a printed edition; a version is
-# 「버전」 and a rising sheet 「시트」 (docs/writing.md 「용어」, 2026-12-13). Words that merely hold it (판단, 판별,
-# 판관 for Judges) never match: the next letter must be a particle, a space or punctuation.
-TERMS_CONTEXT += r"|판(?=[ 이을은의에과도와로으만마까,.)]|$)"
+# 「판」 alone is right only for a printed edition (「다음 판 기도서」); a version is 「버전」, a rising sheet 「시트」
+# and the panel below the top bar 「패널」 (docs/writing.md 「용어」, 2026-12-13). Words that merely hold it (판단,
+# 판별, 판관 for Judges) never match: the next letter must be a particle or no Hangul at all.
+TERMS_CONTEXT += r"|판(?=[이을은의에과도와로으만마까들부째]|[^가-힣]|$)"
 RE_TERM =re.compile(r"(?<![가-힣])(?:" + TERMS + r")")
 RE_TERM_CONTEXT = re.compile(r"(?<![가-힣A-Za-z])(?:" + TERMS_CONTEXT + r")")
 RE_KKOL = re.compile(r"(?<![가-힣])꼴(?:[을이은로의에도만]|(?![가-힣]))")

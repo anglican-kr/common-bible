@@ -94,6 +94,7 @@ class CheckLineTest(unittest.TestCase):
         self.assertIn("term?", checks("옛 판의 기기가 올린다"))
         self.assertIn("term?", checks("장 고르기 판이 열린다"))
         self.assertIn("term?", checks("판마다 다르다"))
+        self.assertIn("term?", checks("화면 폭의 판(`.drop-panel`)이 내려온다"))
         self.assertNotIn("term?", checks("판관 13:5를 본다"))
         self.assertNotIn("term?", checks("판단한다"))
         self.assertNotIn("term?", checks("판별 결과를 본다"))
