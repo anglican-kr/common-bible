@@ -14,7 +14,7 @@
 - **TypeScript 점진 도입** (ADR-012). 앱 모듈은 모두 검사하고, `sw.js`만 남았다.
   - 코드에 JSDoc으로 타입을 적고 `tsc --noEmit`으로 검사한다. `js/`의 모든 클라이언트 JS를 검사한다(`checkJs: true`, 2026-10-17).
   - CI의 필수 「Unit tests」 잡이 `npm run typecheck`(앱 설정과 워커 설정 둘)를 돌리고, 오류가 없어야 머지된다.
-  - TypeScript 7을 쓴다(2026-11-08부터). Go로 다시 만든 판이라 JSDoc을 TypeScript 파일과 같은 기준으로 읽는다. 타입 술어는 `@returns {v is T}`로 달고, 받는 인자는 `arguments` 대신 나머지 매개변수로 선언한다(ADR-012 「TypeScript 7」).
+  - TypeScript 7을 쓴다(2026-11-08부터). Go로 다시 만든 버전이라 JSDoc을 TypeScript 파일과 같은 기준으로 읽는다. 타입 술어는 `@returns {v is T}`로 달고, 받는 인자는 `arguments` 대신 나머지 매개변수로 선언한다(ADR-012 「TypeScript 7」).
   - 상대 경로에는 확장자를 꼭 적는다(2026-11-08부터). 모듈 경로 규칙이 `nodenext`이고 `js/package.json`이 `"type": "module"`이어서, 확장자 없는 `import` 경로를 타입 검사가 오류로 잡는다. 브라우저는 그런 경로의 파일을 찾지 못한다. 타입 주석도 `import("../types.js")`로 적는다. 어느 파일이 모듈인지는 `import`나 `export`가 있는지로 정하므로(`moduleDetection: "legacy"`), 모듈로 불러오는 파일에는 `export {};`라도 둔다. 빠뜨리면 유닛 테스트 `tsconfig.test.js`가 CI에서 잡는다(ADR-012 「컴파일러 옵션」, ADR-019).
   - 예전에 파일마다 지시문으로 검사를 켜던 때, 지시문이 둘째 줄에 있어 검사 밖이던 파일이 22개 있었다. 2026-10-17 묶음 ① 16개, 2026-10-18 묶음 ② 2개(`views`, `search`)와 묶음 ③ 4개(bookmark 계열)로 모두 검사에 넣었다. `// @ts-nocheck`로 빠진 파일은 없다.
   - 서비스 워커 `sw.js`만 아직 어느 설정에도 들지 않는다(`known-issues.md` §7, 아래 「남은 일」의 known-issues §7.1).
@@ -42,7 +42,7 @@
   - 부팅을 빠르게 하려면 다른 곳을 본다. 첫 본문까지 실행한 JS는 화면 그리기(`js/app/views.js`, 약 95ms), 탭 바(`js/app/tabbar.js`, 약 50ms), 탭 기록(`js/app/tab-history.js`, 약 28ms)이 대부분이었고, 늦게 받을 후보 모듈은 하나에 3-6ms였다(CPU 프로파일).
   - 다시 볼 조건: 실제 기기에서 첫 화면이 느리다는 보고가 있을 때, 첫 화면에 쓰지 않는 모듈이 크게 자라 부팅 때 실행하는 시간에서 뚜렷한 몫을 차지할 때. 설계(ADR-067 초안), 측정 방법과 표는 닫은 PR #780의 원장과 남겨 둔 브랜치 `perf/lazy-boot-modules`에 있다. ADR-067 번호는 쓰지 않았다.
 - **보안 헤더 6종 통합** (2026-05-08). nginx의 server 수준 설정 조각(snippet)으로, dev와 prod 두 vhost에 모두 적용했다. `common-bible-server/nginx/security-headers.example.conf`를 본다.
-- **구글 애널리틱스 측정 ID는 `G-2Q4SRGVNQN`이다** (2026-11-23). 애널리틱스 관리 화면의 웹 스트림 「공동번역성서」(`https://bible.anglican.kr`, 스트림 ID 14348950825)의 것이다. `index.html`의 태그 주소와 `js/gtag-init.js`의 `config` 두 곳에 같은 값을 적는다. 2026-05-05부터 이 값으로 되돌린 판을 운영에 낼 때까지는 두 곳이 `G-CWVVPW11TE`여서 이 스트림에 데이터가 오지 않았다(원장 `docs/changes/2026-11-23-analytics-measurement-id.md`).
+- **구글 애널리틱스 측정 ID는 `G-2Q4SRGVNQN`이다** (2026-11-23). 애널리틱스 관리 화면의 웹 스트림 「공동번역성서」(`https://bible.anglican.kr`, 스트림 ID 14348950825)의 것이다. `index.html`의 태그 주소와 `js/gtag-init.js`의 `config` 두 곳에 같은 값을 적는다. 2026-05-05부터 이 값으로 되돌린 버전을 운영에 낼 때까지는 두 곳이 `G-CWVVPW11TE`여서 이 스트림에 데이터가 오지 않았다(원장 `docs/changes/2026-11-23-analytics-measurement-id.md`).
 - **이 측정 ID의 속성은 구글 시그널이 켜져 있다** (사용자 결정 2026-11-24). 구글 태그가 연령대, 성별, 관심 분야 보고서를 위해 `analytics.google.com`, `stats.g.doubleclick.net`, `www.google.co.kr`로도 요청을 보내고, CSP가 이 주소들을 허용하며 `privacy.html`이 그 사실을 밝힌다. `js/gtag-init.js`에서 시그널을 끄거나 측정 ID를 바꾸면 CSP와 `privacy.html`을 함께 맞춘다(`architecture.md` 「보안 모델」의 CSP 줄, 원장 `docs/changes/2026-11-24-csp-google-signals.md`).
 - **방문 기록(구글 애널리틱스)**. 앱이 화면마다 방문을 1건 보낸다.
   - 화면을 다 그리고 문서 제목을 정한 뒤, 브라우저가 한가할 때 보낸다(`routing.js`의 `trackPageView`). 제목은 그 화면의 문서 제목이고 주소는 그때의 주소 전체다. 전례독서의 주소와 세례명 줄, 축성일 화면의 제목은 아래처럼 가린다. 둘 다 화면을 다 그린 때 읽어 두므로, 보내기 전에 다음 화면으로 옮겨도 앞 화면의 방문은 앞 화면의 것이다(2026-12-02, known-issues §76). 보내기 전에 업데이트로 다시 불러오면 그 직전에 바로 보낸다(2026-12-07, `flushPageViews`). 다시 불러온 페이지는 그 화면의 방문을 보낸 것으로 보기 때문이다(ADR-067 §4). 그 기억을 적지 못했으면(저장소가 막힘) 다시 불러온 페이지가 보낸다. `route()`의 모든 갈래와 실패 화면이 호출하므로 첫 화면, 링크로 옮긴 화면, 뒤로 가기와 앞으로 가기, 실패 화면이 모두 1건이다. 화면을 그리며 주소를 고치는 경우(절 범위를 장 끝으로 자르기, 트랙 적기, 검색의 구절 바로 열기)도 고친 주소로 1건이다.

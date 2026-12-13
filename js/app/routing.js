@@ -608,7 +608,7 @@ function redrawIfSyncedSettingsChanged() {
   if (!changed) return undefined;
   // 캘린더 목록은 맨 위 줄을 스크롤이 멈출 때 주소에 남긴다. route()가 순번을 올리면 낡은 화면이라 남기지 못하므로 그 전에 알린다(ADR-038 §2).
   window.dispatchEvent(new Event("route:before-redraw"));
-  // 같은 주소를 다시 그리므로 작은 화면의 달력처럼 뒤를 막지 않는 판은 열어 둔다(ADR-058 §3, 코드 리뷰 2026-11-28)
+  // 같은 주소를 다시 그리므로 작은 화면의 달력처럼 뒤를 막지 않는 패널은 열어 둔다(ADR-058 §3, 코드 리뷰 2026-11-28)
   return route({ keepNonBlocking: true });
 }
 
@@ -616,7 +616,7 @@ function redrawIfSyncedSettingsChanged() {
  * 주소의 화면을 그린다.
  * @param {{ pageView?: boolean, keepNonBlocking?: boolean, followsAudio?: boolean }} [opts]  `pageView: false`면 방문(page_view)을 보내지 않는다. 읽는 분이 화면을 연 것이
  *   아니라 창 크기가 바뀌어 다시 그릴 때 쓴다(calendar.js `redrawForLayout`). 주소를 바꿔도 방문이 늘지 않는 것과 같은 원칙이다(ADR-038 §2, 사용자 결정
- *   2026-11-23). `keepNonBlocking: true`면 뒤를 막지 않고 열린 판(작은 화면의 달력)을 닫지 않는다. 같은 주소를 다시 그릴 때 쓴다(overlay.js `closeAllOverlays`).
+ *   2026-11-23). `keepNonBlocking: true`면 뒤를 막지 않고 열린 패널(작은 화면의 달력)을 닫지 않는다. 같은 주소를 다시 그릴 때 쓴다(overlay.js `closeAllOverlays`).
  *   `followsAudio: true`면 `followsAudio` 시트(플레이어 시트)를 닫지 않는다. 재생 모듈이 소리를 따라 화면을 옮길 때(`replaceRoute`)만 쓴다(ADR-073 §3).
  */
 async function route(opts) {

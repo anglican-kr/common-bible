@@ -288,13 +288,17 @@ TERMS_CONTEXT += "|가르(?![치침쳐쳤친칠칩마])|가른|가를|갈라(?![
 # (「링 버퍼(ring buffer)」) is allowed, and 「DOM id」 or the git remote `origin` keep the English.
 TERMS_CONTEXT += "|[Pp]ull-to-refresh|save modal|tree render|drag handle|sheet drag|primitives|ring buffer|quota"
 TERMS_CONTEXT += r"|origin(?![/A-Za-z])|(?<![-_./#])id(?![-_:A-Za-z0-9]|\.[A-Za-z])"
+# 「판」 alone is right only for a printed edition (「다음 판 기도서」); a version is 「버전」, a rising sheet 「시트」
+# and the panel below the top bar 「패널」 (docs/writing.md 「용어」, 2026-12-13). Words that merely hold it (판단,
+# 판별, 판관 for Judges) never match: the next letter must be a particle or no Hangul at all.
+TERMS_CONTEXT += r"|판(?=[이을은의에과도와로으만마까들부째]|[^가-힣]|$)"
 RE_TERM =re.compile(r"(?<![가-힣])(?:" + TERMS + r")")
 RE_TERM_CONTEXT = re.compile(r"(?<![가-힣A-Za-z])(?:" + TERMS_CONTEXT + r")")
 RE_KKOL = re.compile(r"(?<![가-힣])꼴(?:[을이은로의에도만]|(?![가-힣]))")
 
 # Verbs that borrow a body movement or a place for what a program does
 # (docs/writing.md 「시스템이 하는 일은 실제 동작의 동사로 쓴다」).
-VERB_STEMS = "흡수|견디|견딘|얹|앉|닿|갇|가둠|가둔|가두|삼키|삼킨|삼켜|먹히|먹힌|먹혀|뚫|밟"
+VERB_STEMS = "흡수|물러나|물러난|물러남|물러날|견디|견딘|얹|앉|닿|갇|가둠|가둔|가두|삼키|삼킨|삼켜|먹히|먹힌|먹혀|뚫|밟"
 VERB_FORMS = "걸면|걸어 둔|걸어둔|걸린다|걸려|걸리면|걸리는|건다|걸고|탄다|타고|타는|타면|태운다|태워|먹는다|먹어|먹는|샌다|새는|새어|피해 둔|피해서|피한다|피하려"
 RE_VERB = re.compile(r"(?<![가-힣])(?:(?:" + VERB_STEMS + r")|(?:" + VERB_FORMS + r")" + NOT_HANGUL_NEXT + ")")
 
