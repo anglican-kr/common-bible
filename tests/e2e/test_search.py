@@ -1209,6 +1209,17 @@ def test_in_operator_multiple_aliases_or(page, base_url):
     assert book_ids <= {"john", "matt"}, f"Expected subset of {{john, matt}}, got: {book_ids}"
 
 
+def test_results_without_chosen_books_are_in_bible_order(page):
+    """책을 고르지 않은 검색의 결과도 성경의 차례(메타 파일의 책 차례)다(ADR-005, known-issues §132). 색인은 신약, 외경, 구약의
+    차례로 받으므로 그대로 이으면 「다윗」의 첫 결과가 마태오의 복음서였다(2026-12-13 사용자 보고)."""
+    _goto_search(page, "다윗")
+    order = page.evaluate("async () => Object.keys((await (await fetch('/data/search-meta.json')).json()).books)")
+    ids = _result_book_ids(page)
+    assert ids and order.index(ids[0]) < order.index("matt"), ids[:3]
+    positions = [order.index(b) for b in ids]
+    assert positions == sorted(positions), ids
+
+
 @pytest.mark.parametrize("name, particle", [("없는책", "이라는"), ("없는송가", "라는")])
 def test_in_operator_unmatched_alias_blocks_search(name, particle, page, base_url):
     """`사랑 in:없는책`은 찾지 않고, 다른 결과 없음 화면과 같은 모양으로 그 책을 찾지 못했다고 알리며 고치는 방법을 적는다. 검색 예시에는
