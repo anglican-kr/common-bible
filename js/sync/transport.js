@@ -396,6 +396,16 @@ function _driveFileName() {
   return typeof name === "string" && name !== "" ? name : "sync.json";
 }
 
+// The part of this page's Drive file names that tells the environment apart: what _driveFileName puts before
+// "sync.json" — "dev-" off production, "" on it. The other files a page keeps in appDataFolder take it too (the
+// reading-log files, reading-log.js), so a dev page neither reads, writes nor deletes production's files. Derived from
+// the one name drive-sync.js sets, so the two never disagree.
+/** @returns {string} */
+function _driveFilePrefix() {
+  const name = _driveFileName();
+  return name.endsWith("sync.json") ? name.slice(0, name.length - "sync.json".length) : "";
+}
+
 // Looks up the sync file in appDataFolder (_driveFileName). `status` tells "no file yet" (2xx with fileId null) apart from a
 // failed lookup (any other status; 0 = network error or an unreadable body) — read as "no file", a
 // failure made the sync cycle create a second sync.json next to the one it could not see. `fileIds`
@@ -560,6 +570,7 @@ window.syncTransport = {
   fetchUserInfo,
   driveFetch,
   driveFileName: _driveFileName,
+  driveFilePrefix: _driveFilePrefix,
   findSyncFileId,
   listFiles,
   downloadSyncFile,

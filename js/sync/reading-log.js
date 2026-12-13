@@ -112,7 +112,8 @@ async function all() {
 
 // ── One Drive file per device ────────────────────────────────────────────────
 // docs/design/verse-reading-progress.md §7 「드라이브의 기기마다의 파일」. Each device writes only its own appDataFolder file,
-// reading-log-<deviceId>.json (the sync store's device id), and reads every other device's. Drive in production sends
+// reading-log-<deviceId>.json (the sync store's device id; dev-reading-log-<deviceId>.json off production, like
+// dev-sync.json), and reads every other device's. Drive in production sends
 // no ETag, so a file several devices write can lose writes; a file with one writer cannot. The sync state machine calls
 // syncFile after each bookmark sync that succeeds. A failure ends this round only: the next round starts from the top.
 
@@ -292,9 +293,11 @@ async function _syncFile(token) {
     return { status: 200, uploaded: false, skipped: true };
   }
 
-  const listed = await T.listFiles(token, LOG_FILE_PREFIX);
+  // "dev-reading-log-" off production (transport.js _driveFilePrefix): a dev page leaves production's files alone.
+  const prefix = T.driveFilePrefix() + LOG_FILE_PREFIX;
+  const listed = await T.listFiles(token, prefix);
   if (listed.status < 200 || listed.status >= 300) return { status: listed.status, uploaded: false };
-  const ownName = `${LOG_FILE_PREFIX}${S.getDeviceId()}.json`;
+  const ownName = `${prefix}${S.getDeviceId()}.json`;
   const files = listed.files.filter((f) => f.name.endsWith(".json"));
   /** @type {number | null} the first failure of this round */
   let failed = null;

@@ -357,6 +357,8 @@ export interface SyncTransport {
   driveFetch: (path: string, opts: DriveFetchOptions) => Promise<DriveFetchResult>;
   /** The appDataFolder sync file name this page uses: `window._syncFileName`, or "sync.json" when unset. */
   driveFileName: () => string;
+  /** What `driveFileName()` puts before "sync.json" ("dev-" off production, ""): the other appDataFolder files take it too. */
+  driveFilePrefix: () => string;
   findSyncFileId: (token: string) => Promise<DriveFindResult>;
   listFiles: (token: string, prefix: string) => Promise<DriveListResult>;
   downloadSyncFile: (

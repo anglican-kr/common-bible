@@ -116,6 +116,11 @@ function makeTransportStub({
       const name = this.win?._syncFileName;
       return typeof name === "string" && name !== "" ? name : "sync.json";
     },
+    // Stand-in for transport.js _driveFilePrefix.
+    driveFilePrefix() {
+      const name = this.driveFileName();
+      return name.endsWith("sync.json") ? name.slice(0, name.length - "sync.json".length) : "";
+    },
     DRIVE_HOSTNAMES: [],
   };
 }

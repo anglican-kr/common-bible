@@ -3093,6 +3093,25 @@ test("a failed listing of the reading-log files leaves the delete unconfirmed", 
     && e.reason === "log_lookup_http_503"));
 });
 
+test("off production delete lists only dev-reading-log-*.json, so a dev page leaves production's reading-log files", async () => {
+  const lists = [];
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    overrideStubs: {
+      T: {
+        findSyncFileId: async () => ({ fileId: "fid-1", fileIds: ["fid-1"], status: 200 }),
+        listFiles: async (_t, prefix) => { lists.push(prefix); return { files: [], status: 200 }; },
+        downloadSyncFile: async () => ({ doc: null, etag: null, status: 304 }),
+      },
+    },
+  });
+  h.ctx._syncFileName = "dev-sync.json";
+  h.machine.enable();
+  await h.drain(8);
+  assert.equal(await h.machine.deleteRemoteFile(), true);
+  assert.deepEqual(lists, ["dev-reading-log-"]);
+});
+
 test("90. 운영 `sync.json`의 fileId를 캐시한 dev 기기 — 이름이 다른 캐시는 버리고 `dev-sync.json`을 찾으며, 「파일도 삭제」도 캐시된 운영 파일을 지우지 않는다", async () => {
   const finds = [];
   const downloads = [];

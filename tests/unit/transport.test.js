@@ -504,6 +504,19 @@ test("uploadSyncFile creates the file under the given name", async () => {
   assert.equal(await metaName(dflt.fetchCalls[0]), "sync.json");
 });
 
+test("driveFilePrefix is what the sync file name puts before sync.json: \"dev-\" off production, \"\" on it or unset", () => {
+  const dev = loadTransport({});
+  dev.ctx._syncFileName = "dev-sync.json";
+  assert.equal(dev.transport.driveFilePrefix(), "dev-");
+  const prod = loadTransport({});
+  prod.ctx._syncFileName = "sync.json";
+  assert.equal(prod.transport.driveFilePrefix(), "");
+  assert.equal(loadTransport({}).transport.driveFilePrefix(), "", "정하지 않았으면 운영");
+  const odd = loadTransport({});
+  odd.ctx._syncFileName = "other.json";
+  assert.equal(odd.transport.driveFilePrefix(), "", "sync.json으로 끝나지 않는 이름");
+});
+
 test("27. 파일 이름은 페이지가 정한 `_syncFileName`을 쓴다 — 운영이 아닌 주소의 「dev-sync.json」, 정하지 않았으면 「sync.json」", async () => {
   const files = driveResponse(200, async () => ({ files: [] }));
   const dev = loadTransport({ fetch: files });

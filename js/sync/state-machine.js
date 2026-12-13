@@ -1265,7 +1265,8 @@ function createSyncMachine({ onStateChange } = {}) {
   // (CYCLE_WAIT_MS at most — a hung request must not hold the sign-out) so a request it already sent has
   // landed: a create landing after the delete would put the file back. Every sync file the lookup lists
   // is deleted, plus the cached file and any this page created (the listing may lag behind a create) —
-  // and every device's reading-log-<deviceId>.json (listed by the name's start, plus the ids this page's cycles created).
+  // and every device's reading-log-<deviceId>.json (dev-reading-log-… off production; listed by the name's start, plus
+  // the ids this page's cycles created).
   // If the cycle did not settle in time, it waits once more and deletes again. A 401 gets one quiet
   // refresh with `refreshToken`. The token is revoked here, after the delete.
   /**
@@ -1310,7 +1311,7 @@ function createSyncMachine({ onStateChange } = {}) {
       if (cachedId) ids.add(cachedId);
       for (const id of _createdFileIds) ids.add(id);
       // Listed by name also on a page without window.readingLog (its module failed to load): other pages made them.
-      const foundLog = await withAuth((t) => T.listFiles(t, RL?.LOG_FILE_PREFIX ?? "reading-log-"));
+      const foundLog = await withAuth((t) => T.listFiles(t, T.driveFilePrefix() + (RL?.LOG_FILE_PREFIX ?? "reading-log-")));
       const logIds = foundLog.files.filter((f) => f.name.endsWith(".json")).map((f) => f.id);
       L.log({ kind: "NETWORK", event: "DELETE_FIND_LOG_FILE", status: foundLog.status, files: logIds.length });
       if (!_is2xx(foundLog.status)) { unconfirmed = `log_lookup_http_${foundLog.status}`; return false; }

@@ -208,6 +208,9 @@ function makeFakeDrive() {
   return {
     files,
     calls,
+    /** The environment prefix every device on this Drive gets from transport.js _driveFilePrefix ("dev-" off production). */
+    envPrefix: "",
+    driveFilePrefix() { return this.envPrefix; },
     /** @param {"list" | "download" | "upload" | "delete"} op @param {number} status */
     failNext(op, status) { failures[op] = status; },
     /** @param {string} name @param {unknown} doc @param {{ id?: string, createdTime?: string | null }} [opts] */
@@ -348,6 +351,23 @@ test("two devices each write only their own file, and each ends with both device
       assert.ok(up.name === fileOf(dev.token.slice(4)) || own.includes(/** @type {string} */ (up.fileId)), JSON.stringify(up));
     }
   }
+});
+
+test("off production the files take the dev- prefix: a dev page lists, creates and reads only dev-reading-log-*.json", async () => {
+  const drive = makeFakeDrive();
+  drive.envPrefix = "dev-";
+  const prodFile = drive.put(fileOf("phone"), docOf("phone", [C]));
+  const clock = { now: T0 };
+  const a = device(drive, "pc", { clock });
+  const b = device(drive, "tablet", { clock });
+  await a.readingLog.add(/** @type {any} */ (A));
+  await a.sync();
+  await b.sync();
+  assert.deepEqual(drive.calls.filter((c) => c.op === "list").map((c) => c.prefix), ["dev-reading-log-", "dev-reading-log-"]);
+  assert.deepEqual(drive.uploads().map((c) => c.name), ["dev-reading-log-pc.json"]);
+  assert.deepEqual(plain(await b.readingLog.all()), [A], "another dev device reads it");
+  assert.ok(!drive.calls.some((c) => c.fileId === prodFile), "production's file is neither read, written nor deleted");
+  assert.deepEqual(drive.docNamed(fileOf("phone")), docOf("phone", [C]));
 });
 
 test("a device never uploads to another device's file, even when it holds entries that file lacks", async () => {

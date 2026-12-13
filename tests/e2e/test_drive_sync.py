@@ -34,9 +34,11 @@ BASE_URL = "http://localhost:8080"
 # ── Fake Drive server ─────────────────────────────────────────────────────────
 
 class FakeDrive:
-    """Thread-safe in-memory Drive appDataFolder of named files, with ETag support on sync.json.
+    """Thread-safe in-memory Drive appDataFolder of named files, with ETag support on the sync file.
 
-    Files are kept by name (`sync.json`, `reading-log-<deviceId>.json`); each create gets its own id and
+    localhost is not the production host, so the page syncs with `dev-sync.json` and writes
+    `dev-reading-log-<deviceId>.json` (drive-sync.js `_syncFileName`, ADR-011 「개발 주소의 파일 이름」).
+    Files are kept by name (`SYNC`, `LOG` + `<deviceId>.json`); each create gets its own id and
     every write raises the file's `version`, the list honours `q=name='…'` and `q=name contains '…'`,
     and download · PATCH · DELETE find the file by id. `_file` is sync.json's
     content (None when there is none); `doc_named(name)` reads any file. Like the real API it answers
@@ -46,7 +48,8 @@ class FakeDrive:
     on that await. `fail_list = <status>` answers every files.list with that status.
     """
 
-    SYNC = "sync.json"
+    SYNC = "dev-sync.json"
+    LOG = "dev-reading-log-"
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -912,23 +915,29 @@ def test_drive_disconnect_delete_file(browser, fake_drive, fake_oauth):
 
 def test_reading_log_reaches_its_own_file_and_delete_removes_both(browser, fake_drive, fake_oauth):
     """A counted chapter goes to this device's reading-log-<deviceId>.json, not sync.json (ADR-078 §4) — and
-    '파일도 삭제' removes sync.json and every device's reading-log file."""
+    '파일도 삭제' removes sync.json and every device's reading-log file. On localhost both names start with
+    `dev-`: production's files of the same account are never read nor deleted."""
     fake_drive.reset()
+    log = FakeDrive.LOG
     # Another device's file: its entry comes into this device's DB and the file is never written.
     other = [1_800_000_000, "gen", 1, 30]
+    prod_files = ["reading-log-prod-device.json", "sync.json"]
     with fake_drive._lock:
-        other_id = fake_drive._create("reading-log-other-device.json",
+        other_id = fake_drive._create(f"{log}other-device.json",
                                       {"schemaVersion": 1, "deviceId": "other-device", "entries": [other]})
+        for name in prod_files:
+            fake_drive._create(name, {"schemaVersion": 1, "deviceId": "prod-device", "entries": [[1_700_000_000, "exo", 3, 60]]})
     page = _make_page(browser, fake_drive, fake_oauth)
     try:
         _load(page)
         _enable_sync(page)
         _wait_idle(page)
         device_id = page.evaluate("() => window.syncStoreV2.getDeviceId()")
-        own = f"reading-log-{device_id}.json"
-        assert fake_drive.names() == ["reading-log-other-device.json", "sync.json"], \
+        own = f"{log}{device_id}.json"
+        assert fake_drive.names() == sorted([f"{log}other-device.json", FakeDrive.SYNC, *prod_files]), \
             "no own file while this device has no entry"
-        assert page.evaluate("async () => (await window.readingLog.all()).length") == 1, "the other device's entry"
+        assert page.evaluate("async () => (await window.readingLog.all()).length") == 1, \
+            "the other dev device's entry, not production's"
 
         # A short chapter counts after 10 s on screen; the count's save starts a sync round.
         page.evaluate("(p) => navigate(p)", "/ps/117")
@@ -953,10 +962,11 @@ def test_reading_log_reaches_its_own_file_and_delete_removes_both(browser, fake_
         page.click("#drive-disconnect-delete")
         page.wait_for_function("() => window.driveSync.getStatus() === 'DISABLED'", timeout=5_000)
         for _ in range(40):
-            if not fake_drive.names():
+            if fake_drive.names() == prod_files:
                 break
             page.wait_for_timeout(100)
-        assert fake_drive.names() == [], "sync.json and every device's reading-log file are deleted"
+        assert fake_drive.names() == prod_files, \
+            "the sync file and every dev device's reading-log file are deleted, production's are left"
     finally:
         page.context.close()
 
