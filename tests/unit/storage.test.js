@@ -726,13 +726,14 @@ test("saveReadingPosition: verse defaults to null when omitted", () => {
     { bookId: "ps", chapter: 23, verse: null });
 });
 
-test("saveReadingPosition: notifies syncStoreV2.saveLastRead and driveSync", () => {
+test("saveReadingPosition: notifies syncStoreV2.saveLastRead and does not ask for a sync", () => {
   const h = loadStorage();
   h.appStorage.saveReadingPosition("gen", 2, 5);
   assert.equal(h.syncStoreV2._calls.saveLastRead.length, 1);
   assert.deepEqual(rehydrate(h.syncStoreV2._calls.saveLastRead[0]),
     { bookId: "gen", chapter: 2, verse: 5 });
-  assert.equal(h.driveSync._calls.scheduleUpload, 1);
+  // 읽던 위치는 정한 때에 동기화한다(ADR-079 §1)
+  assert.equal(h.driveSync._calls.scheduleUpload, 0);
 });
 
 test("saveReadingPosition: works without syncStoreV2 / driveSync (no throw)", () => {

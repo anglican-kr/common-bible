@@ -70,6 +70,8 @@ let _isInitialLoad = true;
 // ADR-031: route() 호출마다 증가. 리다이렉트(books→resume 등)로 route 가 재진입하면
 // 바깥 호출의 finally(onRouteEnd 스크롤 복원)가 이미 낡았음을 알도록 시퀀스로 검사한다.
 let _routeSeq = 0;
+/** The view the last route() started drawing; `null` before the first (leavesReading, ADR-079 §1). @type {string | null} */
+let _shownView = null;
 // 같은 화면을 다시 그리는 링크(`data-focus-key` — 전례독서의 날짜 이동 · 전례독서 목록 · 세그먼트, 캘린더의 달 이동, 구분 탭,
 // 검색의 페이지 이동)를 누른 자리(WCAG 2.4.3, ADR-031 §5). 아래 클릭 인터셉터가 이동 직전에 재고(helpers.js focusSpotOf),
 // route() 가 시작하자마자 꺼내 비운다 — 그래서 자리는 그것을 남긴 누름의 route() 에만 쓰인다(뒤로 가기 · 탭 전환 ·
@@ -185,6 +187,8 @@ function startScrollTracking(bookId, chapter) {
   if (_scrollTrackCleanup) _scrollTrackCleanup();
   /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
+  // 장의 맨 아래 동기화는 장을 열 때마다 한 번이다. 올렸다가 다시 내려와도 하지 않는다(ADR-079 §1)
+  let bottomSynced = false;
   const handler = () => {
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(() => {
@@ -192,6 +196,10 @@ function startScrollTracking(bookId, chapter) {
       const verseNumber = (v) => parseInt(v.getAttribute("data-vref") ?? "", 10);
       const verse = itemAtReadingLine(document.querySelectorAll(".verse[data-vref]"), (v) => Number.isFinite(verseNumber(v)));
       if (verse) saveReadingPosition(bookId, chapter, verseNumber(verse));
+      if (!bottomSynced && atPageBottom(window.scrollY, window.innerHeight, document.documentElement.scrollHeight)) {
+        bottomSynced = true;
+        window.driveSync?.scheduleUpload("reading-bottom");
+      }
     }, 500);
   };
   window.addEventListener("scroll", handler, { passive: true });
@@ -667,6 +675,8 @@ async function route(opts) {
     history.pushState(null, "", "/old_testament");
     return route(opts);
   }
+  const leaving = leavesReading(_shownView, target.view);
+  _shownView = target.view;
   const isInitialLoad = _isInitialLoad;
   _isInitialLoad = false;
   // 이 route 를 시작한 누름의 자리(위 `_pendingFocusSpot`) — await 앞에서 꺼내 비운다.
@@ -689,6 +699,8 @@ async function route(opts) {
   if (_scrollTrackCleanup) _scrollTrackCleanup();
   // 떠나는 장의 읽기 재기를 멈춘다. 그 장의 시간은 더 쌓이지 않는다(설계 reading-progress §5)
   stopReadingTracker();
+  // 읽던 화면을 떠나면 동기화한다. 떠나는 장의 멈춘 곳을 저장한 뒤이므로 그 기록도 함께 올라간다(ADR-079 §1)
+  if (leaving) window.driveSync?.scheduleUpload("leave-reading");
   // After the tracker's flush: a waiting partial it saves is part of the screen this route draws, not a change to
   // redraw for at the next merge.
   _drawnWith = drawnSettings();

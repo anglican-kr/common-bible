@@ -999,6 +999,163 @@ def test_drive_settings_reopened_during_delete_updates_after_sign_out(browser, f
         page.context.close()
 
 
+# ── 읽는 동안 동기화하는 때(ADR-079 §1) ─────────────────────────────────────
+
+# 스크롤이 충분히 긴 장. 한 화면에 다 보이는 장에는 맨 아래 동기화가 없다
+_LONG_CHAPTER = "/gen/24"
+
+
+def _open_chapter(page: Page, path: str):
+    page.evaluate("(path) => window.navigate(path)", path)
+    page.wait_for_selector(".chapter-text", timeout=20_000)
+
+
+def _drive_writes(fake_drive) -> int:
+    """Uploads the fake Drive received: the create (POST) and update (PATCH) requests to /upload/."""
+    return sum(1 for method, url in fake_drive.requests if "/upload/" in url and method in ("POST", "PATCH"))
+
+
+def _scroll_to(page: Page, fraction: float):
+    """Scroll to `fraction` of the scrollable height, then wait past the 500 ms scroll-stop timer. Instant: the page's
+    smooth scrolling would still be moving when the wait ends."""
+    page.evaluate("""(f) => window.scrollTo({
+        top: (document.documentElement.scrollHeight - window.innerHeight) * f, behavior: "instant" })""", fraction)
+    page.wait_for_timeout(700)
+
+
+def _wait_writes(page: Page, fake_drive, n: int, timeout_ms=5_000):
+    """Wait until the fake Drive has received at least `n` uploads, then for the cycle to finish."""
+    waited = 0
+    while _drive_writes(fake_drive) < n and waited < timeout_ms:
+        page.wait_for_timeout(100)
+        waited += 100
+    assert _drive_writes(fake_drive) >= n, f"uploads: {_drive_writes(fake_drive)} < {n}"
+    _wait_idle(page)
+
+
+def _last_read_verse(page: Page):
+    return page.evaluate("() => JSON.parse(localStorage.getItem('bible-last-read'))?.verse ?? null")
+
+
+def _connected_on_chapter(browser, fake_drive, fake_oauth) -> Page:
+    fake_drive.reset()
+    page = _make_page(browser, fake_drive, fake_oauth)
+    _load(page)
+    _enable_sync(page)
+    _wait_idle(page)
+    _open_chapter(page, _LONG_CHAPTER)
+    page.wait_for_timeout(500)
+    _wait_idle(page)
+    return page
+
+
+def test_scroll_stops_do_not_sync(browser, fake_drive, fake_oauth):
+    """읽는 동안 스크롤이 멈출 때는 읽던 위치를 저장만 하고 동기화하지 않는다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        before = len(fake_drive.requests)
+        verses = []
+        for f in (0.3, 0.5, 0.6):
+            _scroll_to(page, f)
+            verses.append(_last_read_verse(page))
+        assert len(set(verses)) > 1, f"읽던 절이 바뀌어야 한다: {verses}"
+        page.wait_for_timeout(1_500)
+        assert len(fake_drive.requests) == before, fake_drive.requests[before:]
+    finally:
+        page.context.close()
+
+
+def test_reaching_the_bottom_syncs_once_per_visit(browser, fake_drive, fake_oauth):
+    """장의 맨 아래에 이르면 한 번 동기화한다. 올렸다가 다시 내려와도 다시 하지 않는다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        writes = _drive_writes(fake_drive)
+        _scroll_to(page, 1.0)
+        _wait_writes(page, fake_drive, writes + 1)
+        assert fake_drive._file["lastRead"]["v"] == {"bookId": "gen", "chapter": 24, "verse": _last_read_verse(page)}
+        writes = _drive_writes(fake_drive)
+        _scroll_to(page, 0.5)
+        _scroll_to(page, 1.0)
+        page.wait_for_timeout(1_500)
+        assert _drive_writes(fake_drive) == writes
+    finally:
+        page.context.close()
+
+
+def test_leaving_reading_syncs_the_position(browser, fake_drive, fake_oauth):
+    """장 화면에서 다른 화면으로 옮기면 읽던 위치를 동기화한다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        writes = _drive_writes(fake_drive)
+        _scroll_to(page, 0.5)
+        page.wait_for_timeout(500)
+        assert _drive_writes(fake_drive) == writes, "스크롤이 멈춘 것만으로는 올리지 않는다"
+        page.evaluate("window.navigate('/bookmarks')")
+        _wait_writes(page, fake_drive, writes + 1)
+        assert fake_drive._file["lastRead"]["v"]["verse"] == _last_read_verse(page)
+    finally:
+        page.context.close()
+
+
+def test_next_chapter_does_not_sync(browser, fake_drive, fake_oauth):
+    """장에서 다음 장으로 옮기는 것은 읽던 화면을 떠나는 것이 아니다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        _scroll_to(page, 0.5)
+        before = len(fake_drive.requests)
+        _open_chapter(page, "/gen/25")
+        page.wait_for_timeout(1_500)
+        assert len(fake_drive.requests) == before, fake_drive.requests[before:]
+    finally:
+        page.context.close()
+
+
+def test_leaving_reading_uploads_the_reading_record(browser, fake_drive, fake_oauth):
+    """장을 읽는 동안 저장한 읽기 기록은 저장할 때 올라가지 않고, 화면을 떠날 때의 동기화가 함께 올린다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        before = len(fake_drive.requests)
+        device = page.evaluate("""() => {
+            const store = window.syncStoreV2;
+            const device = store.getDeviceId();
+            const reading = store.loadReading();
+            reading.counts ??= {};
+            reading.counts[device] ??= {};
+            const gen = reading.counts[device].gen ?? [];
+            while (gen.length < 24) gen.push(0);
+            gen[23] = 1;
+            reading.counts[device].gen = gen;
+            store.saveReading(reading);
+            return device;
+        }""")
+        page.wait_for_timeout(1_500)
+        assert len(fake_drive.requests) == before, fake_drive.requests[before:]
+        writes = _drive_writes(fake_drive)
+        page.evaluate("window.navigate('/bookmarks')")
+        _wait_writes(page, fake_drive, writes + 1)
+        assert fake_drive._file["reading"]["counts"][device]["gen"][23] == 1
+    finally:
+        page.context.close()
+
+
+def test_signed_out_reading_sends_nothing(browser, fake_drive, fake_oauth):
+    """연결하지 않은 기기에서는 맨 아래까지 읽고 다른 화면으로 옮겨도 드라이브에 요청하지 않고 오류도 없다."""
+    fake_drive.reset()
+    page = _make_page(browser, fake_drive, fake_oauth)
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        _load(page)
+        _open_chapter(page, _LONG_CHAPTER)
+        _scroll_to(page, 1.0)
+        page.evaluate("window.navigate('/bookmarks')")
+        page.wait_for_timeout(1_000)
+        assert fake_drive.requests == []
+        assert errors == []
+    finally:
+        page.context.close()
+
+
 # ── 동기화 기록은 설정 「디버깅」의 「보내기」가 보낸다(ADR-077 §2, §5) ─────────────
 
 def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):

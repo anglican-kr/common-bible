@@ -71,3 +71,14 @@ test("5. 이메일은 첫 글자와 도메인도 남기지 않고 가린다(ADR-
   assert.equal(L.mask("email", "someone@anglican.kr"), "[email]");
   assert.equal(L.mask("email", null), null);
 });
+
+test("6. 잇따른 LOCAL_CHANGE는 요청한 까닭(reason)이 같을 때만 하나로 합친다(ADR-079 §1)", () => {
+  const L = loadDebugLog();
+  L.log({ kind: "ACTION", event: "LOCAL_CHANGE", reason: "edit" });
+  L.log({ kind: "ACTION", event: "LOCAL_CHANGE", reason: "edit" });
+  L.log({ kind: "ACTION", event: "LOCAL_CHANGE", reason: "leave-reading" });
+  const lines = L.dump().split("\n").filter((l) => l.includes("LOCAL_CHANGE"));
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /LOCAL_CHANGE reason:edit \(×2 in/);
+  assert.match(lines[1], /LOCAL_CHANGE reason:leave-reading$/);
+});

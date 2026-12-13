@@ -545,7 +545,7 @@ export interface DriveSyncFacade {
   // delete succeeds, the user reconnects or keeps the file.
   isDeletePending: () => boolean;
   clearDeletePending: () => void;
-  scheduleUpload: () => void;
+  scheduleUpload: (reason?: string) => void;
   requestSync: () => void;
   // Throttled requestSync for visibilitychange-style polling: drops the
   // request if a cycle finished within the last POLL_THROTTLE_MS.
