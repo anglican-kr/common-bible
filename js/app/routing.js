@@ -141,6 +141,45 @@ function holdReadingPlace(selector) {
   }, { signal: hold.signal });
 }
 
+// ── BEGIN SYNC_MOMENTS ──
+// 읽는 동안에는 읽던 화면에서 다른 화면으로 옮길 때와 장의 맨 아래에 이르렀을 때만 동기화한다(ADR-079 §1).
+// 장에서 다른 장이나 머리말로 옮기는 것은 떠나는 것이 아니다. 다음 장으로 넘어가기 전에는 대개 맨 아래 동기화가 이미 있었다.
+
+/**
+ * Chapter and prologue are the reading views.
+ * @param {string | null} view
+ * @returns {boolean}
+ */
+function isReadingView(view) {
+  return view === "chapter" || view === "prologue";
+}
+
+/**
+ * True when a route moves from a reading view to a view that is not one.
+ * @param {string | null} fromView  the view the last route() drew, `null` before the first
+ * @param {string} toView
+ * @returns {boolean}
+ */
+function leavesReading(fromView, toView) {
+  return isReadingView(fromView) && !isReadingView(toView);
+}
+
+/** Slack for iOS's fractional scroll offsets, which can stop just short of the true bottom. */
+const BOTTOM_SLACK_PX = 8;
+
+/**
+ * True when the viewport's bottom is within BOTTOM_SLACK_PX of the page's bottom. Any non-finite input is false.
+ * @param {number} scrollTop
+ * @param {number} viewportHeight
+ * @param {number} pageHeight
+ * @returns {boolean}
+ */
+function atPageBottom(scrollTop, viewportHeight, pageHeight) {
+  if (!Number.isFinite(scrollTop) || !Number.isFinite(viewportHeight) || !Number.isFinite(pageHeight)) return false;
+  return scrollTop + viewportHeight >= pageHeight - BOTTOM_SLACK_PX;
+}
+// ── END SYNC_MOMENTS ──
+
 /** @param {string} bookId @param {number} chapter */
 function startScrollTracking(bookId, chapter) {
   if (_scrollTrackCleanup) _scrollTrackCleanup();
