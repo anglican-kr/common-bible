@@ -180,12 +180,8 @@ function createSyncMachine({ onStateChange } = {}) {
     if (typeof window.rebuildDriveSyncSection === "function") window.rebuildDriveSyncSection();
   }
 
-  // How many notices this machine has shown: a notice held back for a redraw checks that nothing newer came first.
-  let _snackbarCount = 0;
-
   /** @param {string} msg */
   function _snackbar(msg) {
-    _snackbarCount++;
     if (typeof window._showSyncSnackbar === "function") window._showSyncSnackbar(msg);
   }
 
@@ -650,8 +646,8 @@ function createSyncMachine({ onStateChange } = {}) {
       L.log({ kind: "ERROR", event: "MERGE_SAVE_FAIL", reason: hadRemoteChanges ? outcome : `${outcome}, no remote changes` });
       // 저장 공간이 차서 거절됐으면 다른 기기의 변경이 없어도 알린다. 이 기기의 편집도 올라가지 못하므로, 알리지 않으면 동기화가
       // 말없이 멈춘다. 이 안내는 저장하지 못하는 상태가 처음 생길 때 한 번만 띄운다(사용자 결정 2026-10-31). Any other refusal
-      // is said only when something came from the other devices — the same turn as the success line below (사용자 결정
-      // 2026-10-26, known-issues §15.4). Deleting a bookmark frees room and wakes the sync (scheduleUpload).
+      // is said only when something came from the other devices (사용자 결정 2026-10-26, known-issues §15.4). Deleting a
+      // bookmark frees room and wakes the sync (scheduleUpload).
       if (outcome === "full") {
         if (!_storageFullNoticed) {
           _snackbar("저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.");
@@ -677,7 +673,7 @@ function createSyncMachine({ onStateChange } = {}) {
     else if (typeof window.renderBookmarkTree === "function") window.renderBookmarkTree();
     // The saved values may now differ from what the open view drew, with or without a newer time: of two copies with
     // the same time the merge keeps Drive's. The function compares them and redraws only then (ADR-041 §8).
-    const redrawn = window.redrawIfSyncedSettingsChanged?.();
+    window.redrawIfSyncedSettingsChanged?.();
     // The merged reading record is saved: a chapter another device finished may complete the 73 books here (ADR-069 §4).
     window.readingProgress?.cheerIfDue?.();
     if (hadRemoteChanges) {
@@ -690,14 +686,7 @@ function createSyncMachine({ onStateChange } = {}) {
       if (s.theme?.v       != null && typeof window.applyTheme       === "function") window.applyTheme(/** @type {string} */ (s.theme.v));
       if (s.citeShow?.v    != null && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
       if (s.audioShow?.v   != null && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
-      const notify = () => _snackbar("다른 기기에서 변경된 데이터를 불러왔습니다.");
-      if (redrawn) {
-        // A redrawn view announces its title: say this after it, or a screen reader hears only the title. Dropped if
-        // something newer came meanwhile: an error from the rest of this cycle, or the user moved to another view.
-        const seq = window.routeSeq?.();
-        const said = _snackbarCount;
-        redrawn.finally(() => { if (window.routeSeq?.() === seq && _snackbarCount === said) notify(); });
-      } else notify();
+      // 다른 기기의 변경을 불러와도 알리지 않는다. 오류만 알린다(ADR-079 §2)
     }
     return outcome;
   }
