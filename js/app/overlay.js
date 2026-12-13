@@ -106,13 +106,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** @type {Array<() => void>} */
   const _whenClear = [];
 
-  // 뒤를 막는 창만 센다. 뒤를 막지 않는 판(작은 화면의 달력)은 같은 주소를 다시 그려도 열린 채로 있으므로(`closeAllOverlays`의
+  // 뒤를 막는 창만 센다. 뒤를 막지 않는 패널(작은 화면의 달력)은 같은 주소를 다시 그려도 열린 채로 있으므로(`closeAllOverlays`의
   // `keepNonBlocking`) 다시 그리기를 미룰 까닭이 없다. 미루면 달력을 닫을 때까지 아래 화면이 옛 내용이다(코드 리뷰 2026-11-28)
   function anyOverlayOpen() {
     return _overlayRegistry.some(({ panel, controller, blocking }) => panel.isConnected && controller.isOpen && blocking());
   }
 
-  // 뒤를 막지 않는 판까지 열린 창을 모두 센다. 자동 업데이트는 창이 하나라도 열려 있으면 화면을 다시 불러오지 않는다(ADR-067 §2).
+  // 뒤를 막지 않는 패널까지 열린 창을 모두 센다. 자동 업데이트는 창이 하나라도 열려 있으면 화면을 다시 불러오지 않는다(ADR-067 §2).
   // `exceptFollowsAudio`: not counting the player sheet, which is open while the user just listens (`window.userBusy`, ADR-073 §3).
   // `exceptPanel`: not counting that one panel — the update dialog, which holds nothing to lose and must not hold back the
   // update it announces (app.js `idleForUpdate`, ADR-075 §2).

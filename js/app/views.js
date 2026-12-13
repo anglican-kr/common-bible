@@ -87,11 +87,11 @@ function setTitle(text, mobileText) {
 // ── BEGIN POPOVER ──
 // Exercised by tests/unit/views.test.js. setTitleWithChapterPicker renders the title button; the chapter picker it
 // toggles is one panel kept right after the top bar (ensureChapterPicker) and refilled from the current book on open.
-// 장 고르기 판(ADR-062 §6): 작은 화면에서는 상단 바 아래로 화면 폭의 판이 내려오고 본문을 판의 아래 끝까지 밀어 낸다. 내려오는 달력과 같이 뒤를
-// 막지 않고, 제목을 다시 누르거나 Esc를 누르면 접혀 올라간다(drop-panel.js). 큰 화면에서는 제목 아래의 팝오버다. 판은 제목 칸 밖에 둔다. 제목 칸은
-// 고정 위치(position: fixed)의 기준이 되고(drop-panel.js 머리 주석), 장을 옮겨 제목을 다시 그려도 판이 새 화면 위에서 접혀 올라가야 한다.
+// 장 고르기 패널(ADR-062 §6): 작은 화면에서는 상단 바 아래로 화면 폭의 패널이 내려오고 본문을 패널의 아래 끝까지 밀어 낸다. 내려오는 달력과 같이 뒤를
+// 막지 않고, 제목을 다시 누르거나 Esc를 누르면 접혀 올라간다(drop-panel.js). 큰 화면에서는 제목 아래의 팝오버다. 패널은 제목 칸 밖에 둔다. 제목 칸은
+// 고정 위치(position: fixed)의 기준이 되고(drop-panel.js 머리 주석), 장을 옮겨 제목을 다시 그려도 패널이 새 화면 위에서 접혀 올라가야 한다.
 
-/** 작은 화면의 판이 화면에서 차지하는 높이의 상한(창 높이에 대한 비율). 시편 150편의 판이 본문을 모두 밀어 내지 않게 한다. */
+/** 작은 화면의 패널이 화면에서 차지하는 높이의 상한(창 높이에 대한 비율). 시편 150편의 패널이 본문을 모두 밀어 내지 않게 한다. */
 const CHAPTER_DROP_MAX = 0.6;
 
 /** The chapter number the picker gives a book's prologue (집회서 머리말), as the audio player does (`sir-0`). */
@@ -106,7 +106,7 @@ const PROLOGUE_CH = 0;
 let chapterPicker = null;
 
 /**
- * 판의 칸을 그 책의 장으로 채운다. 지금 장에는 표시를 단다.
+ * 패널의 칸을 그 책의 장으로 채운다. 지금 장에는 표시를 단다.
  * @param {HTMLElement} panel
  * @param {BookEntry} book
  * @param {number} currentCh  PROLOGUE_CH on the prologue screen
@@ -139,7 +139,7 @@ function fillChapterPicker(panel, book, currentCh) {
   panel.appendChild(grid);
 }
 
-/** 장 고르기 판을 한 번 만들어 상단 바 바로 뒤에 둔다. @returns {ChapterPicker} */
+/** 장 고르기 패널을 한 번 만들어 상단 바 바로 뒤에 둔다. @returns {ChapterPicker} */
 function ensureChapterPicker() {
   if (chapterPicker) return chapterPicker;
   const drop = window.appDropPanel;
@@ -161,11 +161,11 @@ function ensureChapterPicker() {
   // aria-expanded is set on the current title button in onOpen/onClose. outsideIgnore is the toggle button itself.
   const overlay = createOverlay({
     panel,
-    // 큰 화면의 팝오버만 Tab을 가두고 바깥을 누르면 닫힌다. 작은 화면의 판은 밀려난 본문을 그대로 쓰게 두어 막지 않는다(ADR-062 §6)
+    // 큰 화면의 팝오버만 Tab을 가두고 바깥을 누르면 닫힌다. 작은 화면의 패널은 밀려난 본문을 그대로 쓰게 두어 막지 않는다(ADR-062 §6)
     modal: () => large.matches,
     closeOnOutside: true,
     outsideIgnore: ".title-picker-btn",
-    // 포커스는 onClose가 돌려준다. 작은 화면에서 판이 열린 동안 본문으로 옮긴 포커스는 그 자리에 둔다
+    // 포커스는 onClose가 돌려준다. 작은 화면에서 패널이 열린 동안 본문으로 옮긴 포커스는 그 자리에 둔다
     returnFocus: false,
     onOpen: () => {
       cancelFold?.();
@@ -198,9 +198,9 @@ function ensureChapterPicker() {
       const active = document.activeElement;
       if (btn?.isConnected && (!active || active === document.body || panel.contains(active))) btn.focus();
     },
-    // 장을 고르면 판이 새 장의 화면 위에서 접혀 올라가고, 새 화면은 밀려나지 않은 제자리에 바로 그린다(내려오는 달력과 같다, ADR-058 §3)
+    // 장을 고르면 패널이 새 장의 화면 위에서 접혀 올라가고, 새 화면은 밀려나지 않은 제자리에 바로 그린다(내려오는 달력과 같다, ADR-058 §3)
     onNavigateAway: drop.settle,
-    // 작은 화면의 판은 위로 접히며 닫힌다. 팝오버, 움직임을 줄인 설정, 작은 화면과 큰 화면의 경계를 넘을 때는 바로 닫는다
+    // 작은 화면의 패널은 위로 접히며 닫힌다. 팝오버, 움직임을 줄인 설정, 작은 화면과 큰 화면의 경계를 넘을 때는 바로 닫는다
     closeTransition: (p, finalizeHide) => {
       if (layoutSwitching || large.matches || reduceMotion.matches) {
         finalizeHide();
@@ -213,13 +213,13 @@ function ensureChapterPicker() {
       });
     },
   });
-  // 판이 열린 채 상단 바의 크기만 바뀌면(다른 기기에서 받은 글자 크기, 상태 표시줄의 높이) 자리와 밀어 낸 길이를 다시 잡는다(known-issues §98)
+  // 패널이 열린 채 상단 바의 크기만 바뀌면(다른 기기에서 받은 글자 크기, 상태 표시줄의 높이) 자리와 밀어 낸 길이를 다시 잡는다(known-issues §98)
   drop.track(panel, () => overlay.isOpen, place);
   panel.addEventListener("click", (e) => {
     const t = e.target;
     if (t instanceof Element && t.tagName === "A") overlay.close();
   });
-  // 창 크기가 바뀌면 자리를 다시 잡는다. 레이아웃의 경계를 넘으면 판을 움직임 없이 닫는다. 판의 모양과 막는 범위가 레이아웃마다 다르다
+  // 창 크기가 바뀌면 자리를 다시 잡는다. 레이아웃의 경계를 넘으면 패널을 움직임 없이 닫는다. 패널의 모양과 막는 범위가 레이아웃마다 다르다
   window.addEventListener("resize", () => {
     if (overlay.isOpen) place();
   });
@@ -247,7 +247,7 @@ function setTitleWithChapterPicker(book, currentCh) {
   $title.classList.remove("compact");
   // 송가는 번호 대신 송가 이름이고, 단위를 이름으로 쓰는 자리는 「송가 선택」이다(ADR-047 §2, §3)
   const unit = chUnitNoun(book.id);
-  // 머리말 화면의 제목도 장 고르기 판을 연다(사용자 결정 2026-12-07, ADR-062 §6). 북마크는 장과 절에만 있어 북마크 단추는 두지 않는다
+  // 머리말 화면의 제목도 장 고르기 패널을 연다(사용자 결정 2026-12-07, ADR-062 §6). 북마크는 장과 절에만 있어 북마크 단추는 두지 않는다
   const isPrologue = currentCh === PROLOGUE_CH;
   /** @param {string} name */
   const titleOf = (name) => (isPrologue ? `${name} 머리말` : chapterLabel(book, currentCh, name));
@@ -275,9 +275,9 @@ function setTitleWithChapterPicker(book, currentCh) {
   btn.appendChild(label);
 
   const picker = ensureChapterPicker();
-  // 판이 열린 채(키보드로 연 판에서 Tab으로 본문의 링크를 눌러) 다른 장으로 오면 라우터가 판을 닫는다. 판은 다음에 열 때 이 장으로 다시 채운다
+  // 패널이 열린 채(키보드로 연 패널에서 Tab으로 본문의 링크를 눌러) 다른 장으로 오면 라우터가 패널을 닫는다. 패널은 다음에 열 때 이 장으로 다시 채운다
   picker.target = { book, ch: currentCh, btn: /** @type {HTMLButtonElement} */ (btn) };
-  // 같은 주소를 다시 그리면 뒤를 막지 않는 판은 열려 있다(overlay.js `closeAllOverlays`의 keepNonBlocking). 새 단추도 열린 상태를 알린다
+  // 같은 주소를 다시 그리면 뒤를 막지 않는 패널은 열려 있다(overlay.js `closeAllOverlays`의 keepNonBlocking). 새 단추도 열린 상태를 알린다
   if (picker.overlay.isOpen) btn.setAttribute("aria-expanded", "true");
   btn.addEventListener("click", () => {
     if (picker.overlay.isOpen) picker.overlay.close(); else picker.overlay.open();

@@ -1737,7 +1737,7 @@ let titleModel = null;
  * 수 있게. 그전엔 본문 맨 위 줄이었고, 머리에는 「전례독서」가 있었다). 「전례독서」는 문서 제목(setTitle)에 남는다. 날짜는 「2027년 1월 2일」이고
  * 폭이 모자라면 「27년 1월 2일」, 「1월 2일」로 줄인다(ADR-062 §4, `titleDateLengths`). 스크린 리더는 늘 요일까지 전체 날짜를 읽는다(작은 화면은
  * 숨긴 글, 큰 화면은 날짜 단추의 이름). 오른쪽 단추는 마지막으로 쓴 보기의 그 날짜로 간다(ADR-038 §2).
- * 큰 화면의 날짜는 날짜 고르기 판을 여는 단추다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 캘린더의 달 제목과 같은 단추이고 펼침 표시는 없다.
+ * 큰 화면의 날짜는 날짜 고르기 패널을 여는 단추다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 캘린더의 달 제목과 같은 단추이고 펼침 표시는 없다.
  * 세 탭의 줄이 같다(ADR-060 §1). 아침기도와 저녁기도 탭에서는 ‹ ›와 「오늘」이 같은 탭으로 간다(모델의 `hrefs`).
  * @param {DateNavModel} m
  */
@@ -1760,11 +1760,11 @@ function commitTitleDateNav(m) {
       next: { href: m.hrefs.next, label: "다음날" },
       view: { trigger: drop },
     });
-    // 달력이 열린 채 같은 화면을 다시 그리면(다른 기기에서 받은 설정) 새 단추가 판의 단추다(calendar.js `adoptPickerTrigger`)
+    // 달력이 열린 채 같은 화면을 다시 그리면(다른 기기에서 받은 설정) 새 단추가 패널의 단추다(calendar.js `adoptPickerTrigger`)
     window.adoptCalendarPickerTrigger?.(drop, "lectionary");
     return;
   }
-  // 캘린더의 달 제목과 같은 단추다(helpers.js `datePickerTrigger`). 판에서 날을 고르면 새 화면의 이 단추로 포커스가 돌아온다. 단추의 이름은
+  // 캘린더의 달 제목과 같은 단추다(helpers.js `datePickerTrigger`). 패널에서 날을 고르면 새 화면의 이 단추로 포커스가 돌아온다. 단추의 이름은
   // 전체 날짜로 시작해, 보이는 표기(「2027년 1월 2일」, 「27년 1월 2일」, 「1월 2일」)가 모두 그 안에 있다. 음성으로 조작하는 사용자가 보이는 글을
   // 말해도 누를 수 있어야 한다(WCAG 2.5.3, 코드 리뷰 2026-11-18). 스크린 리더는 이 이름으로 전체 날짜를 읽는다
   const trigger = datePickerTrigger(label, `${full}, 날짜 고르기`);
@@ -1783,22 +1783,22 @@ function commitTitleDateNav(m) {
   });
 }
 
-/** 날짜 고르기 판의 모듈을 불러오는 중이다(`openDatePicker`). */
+/** 날짜 고르기 패널의 모듈을 불러오는 중이다(`openDatePicker`). */
 let datePickerLoading = false;
 
 /**
- * 날짜 고르기 판을 연다. 판은 캘린더 모듈(calendar.js)에 있어 날짜를 누를 때 불러온다. 전례독서 화면을 여는 데는 그 모듈이 필요 없어 부팅과
+ * 날짜 고르기 패널을 연다. 패널은 캘린더 모듈(calendar.js)에 있어 날짜를 누를 때 불러온다. 전례독서 화면을 여는 데는 그 모듈이 필요 없어 부팅과
  * 첫 화면은 그대로이고, 서비스 워커가 설치 때 미리 받아 두므로 오프라인에서도 열린다.
  * @param {HTMLElement} trigger @param {boolean} pointer  손가락이나 마우스로 눌렀다
  */
 async function openDatePicker(trigger, pointer) {
-  // 작은 화면의 달력은 뒤를 막지 않아 열린 동안에도 아이콘을 누를 수 있다. 다시 누르면 닫는다(ADR-058 §3). 판을 불러오는 동안 다시 누른 것은 지나친다.
-  // 불러온 뒤에 차례로 열고 닫으면 판이 열리자마자 닫힌다
+  // 작은 화면의 달력은 뒤를 막지 않아 열린 동안에도 아이콘을 누를 수 있다. 다시 누르면 닫는다(ADR-058 §3). 패널을 불러오는 동안 다시 누른 것은 지나친다.
+  // 불러온 뒤에 차례로 열고 닫으면 패널이 열리자마자 닫힌다
   if (datePickerLoading || window.closeCalendarPicker?.()) return;
   datePickerLoading = true;
   try {
     const mod = await import("./calendar.js");
-    // 불러오는 사이에 다른 화면으로 갔거나 다른 창(설정 등)을 열었으면 열지 않는다. 판이 그 위에 겹치면 막는 범위와 Esc의 차례가 꼬인다(코드 리뷰 2026-11-18)
+    // 불러오는 사이에 다른 화면으로 갔거나 다른 창(설정 등)을 열었으면 열지 않는다. 패널이 그 위에 겹치면 막는 범위와 Esc의 차례가 꼬인다(코드 리뷰 2026-11-18)
     if (trigger.isConnected && !window.appOverlay.anyOverlayOpen()) mod.openCalendarPicker(trigger, "lectionary", pointer);
   } catch (err) {
     // 단추를 눌렀는데 아무 일도 없으면 고장 난 것처럼 보인다. 알림은 라이브 영역에도 들어간다(drive-sync.js `_showSyncSnackbar`, 코드 리뷰 2026-11-18).
