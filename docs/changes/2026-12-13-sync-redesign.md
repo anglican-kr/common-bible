@@ -1,4 +1,5 @@
 ---
+pr: 928
 date: 2026-12-13
 branch: docs/sync-redesign
 title: "docs: 드라이브 동기화 재설계"
