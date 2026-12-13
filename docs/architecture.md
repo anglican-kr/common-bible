@@ -304,6 +304,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
                        │  settings-ui.js (연결 · 상태)               │
                        │  bookmark.js (연결 해제 모달)               │
                        │  storage.js, routing.js (scheduleUpload)    │
+                       │  reading-progress.js (scheduleUpload)       │
                        │  app.js (pollSync · initDriveSync)          │
                        └────────────────────┬────────────────────────┘
                                             │ window.driveSync (메서드 13개)

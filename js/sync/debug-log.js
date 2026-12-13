@@ -8,7 +8,7 @@
 //
 // Coalescing: consecutive LOCAL_CHANGE entries with the same (changeKind, changeId, reason)
 // are merged into one entry with a repeat count, preventing high-frequency saves
-// (font-size drag, scroll lastRead) from filling the buffer before a failure.
+// (font-size drag, a run of bookmark edits) from filling the buffer before a failure.
 
 /** @typedef {import("../types.js").SyncLogEntry}     SyncLogEntry */
 /** @typedef {import("../types.js").SyncLogMaskField} SyncLogMaskField */
