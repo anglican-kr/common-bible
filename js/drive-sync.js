@@ -34,6 +34,10 @@ const _CLIENT_ID = _IS_PROD_HOST
 // docs/decisions/011-bookmark-sync.md.
 window._syncClientId = _CLIENT_ID;
 
+// Non-production hosts sync with "dev-sync.json" (transport.js `_driveFileName`): dev and production share one Google
+// Cloud project, so an account signed in on both would otherwise read and write the same appDataFolder file.
+window._syncFileName = _IS_PROD_HOST ? "sync.json" : "dev-sync.json";
+
 // One-shot cleanup of Phase 2g's `bible-drive-silent-blocked` key (Phase 2h
 // 단계 5). The key is dead — no code reads or writes it after step 4 — but
 // existing user devices may still carry it. removeItem on a missing key is a
@@ -237,7 +241,7 @@ function clearDeletePending() { localStorage.removeItem(DELETE_PENDING_KEY); }
 // mid-delete goes first: the IDB refresh token (kept in memory for one quiet refresh), the sign-in flag
 // and the account keys. The delete itself only needs the in-memory tokens (state-machine.js
 // deleteRemoteFile — sync stops first so no cycle puts the file back). Resolves true when Drive holds no
-// sync.json any more, false when that could not be confirmed, null when not connected.
+// sync file (sync.json, or dev-sync.json off production) any more, false when that could not be confirmed, null when not connected.
 /** @returns {Promise<boolean | null>} */
 async function deleteRemoteFile() {
   window.syncDebugLog?.log({ kind: "ACTION", event: "DELETE_REMOTE_FILE" });

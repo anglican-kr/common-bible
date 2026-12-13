@@ -305,6 +305,19 @@ def test_bookmark_tab_takes_focus_back_even_when_the_click_gave_it_none(desktop_
     assert page.evaluate("() => document.activeElement.id") == "header-bookmarks"
 
 
+def test_closing_the_bookmark_panel_before_the_next_frame_keeps_focus_on_the_tab(desktop_context):
+    """⑨ 패널을 연 다음 프레임에 하는 첫 포커스 옮기기는 그 전에 닫으면 하지 않는다(known-issues §129, overlay.js `open`). 그전에는 닫기가 탭으로
+    돌려준 포커스를 그 프레임이 닫히는 패널의 닫기 단추로 옮기고, 패널이 숨으면 포커스가 페이지(body)로 떨어졌다. 여는 클릭과 닫는 Esc를 한 번에
+    보내 늘 그 프레임 전에 닫는다."""
+    page = desktop_context.new_page()
+    _open_chapter(page)
+    page.evaluate("""() => { document.activeElement?.blur();
+        document.getElementById('header-bookmarks').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }""")
+    page.wait_for_selector("#bookmark-drawer", state="hidden")
+    assert page.evaluate("() => document.activeElement.id") == "header-bookmarks"
+
+
 # ── ⑩ 가운데 칸이 들어가지 않을 때 (PR #564 리뷰 2회차) ──
 
 def _sized(browser, width, font=18):

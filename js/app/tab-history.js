@@ -182,6 +182,9 @@ window.tabHistory = (() => {
   let drawn = false;
   // 라우트가 화면을 그리는 중인가(`onRouteStart`부터 `onRouteEnd`까지). 그 사이의 주소는 링크로 간 곳이라 업데이트 뒤에도 스크롤을 되살리지 않는다.
   let routing = false;
+  // Counts route starts, so a restore's late next-frame scroll can tell that any route (even one to the same address)
+  // has started since — `currentPath` alone misses a re-route of the same address.
+  let routeStarts = 0;
   // 업데이트로 다시 불러온 화면에서 첫 라우트가 되살릴 주소. 첫 라우트가 이 주소를 다 그릴 때만 되살리고, 그 전에 다른 라우트가 시작하면
   // (받는 동안 누른 링크) 버린다. 링크로 간 곳은 되살리지 않는다(ADR-031 §1).
   /** @type {string | null} */
@@ -244,6 +247,7 @@ window.tabHistory = (() => {
   // 다시 넣어 기억의 차례가 쓴 차례가 되게 한다(Map은 있는 키를 고쳐도 자리가 그대로다). 업데이트 때 적는 기억이 최근에 쓴 것을 남긴다.
   function onRouteStart() {
     routing = true;
+    routeStarts++;
     if (firstRoute) firstRoute = false;
     else {
       // 같은 주소를 다시 그리는 라우트(받는 동안 화면 크기가 바뀜)는 링크로 간 것이 아니라 되살리기를 그대로 둔다.
@@ -365,9 +369,18 @@ window.tabHistory = (() => {
     if (!doRestore) return;
     const y = scrollMemory.get(path);
     if (y == null) return; // 기억 없음 → 뷰가 정한 스크롤(보통 최상단) 유지
-    window.scrollTo(0, y);
+    // `instant`: the root's `scroll-behavior: smooth` would slide from wherever the view left the page (the top, or the
+    // previous screen's position under `keepScroll`) to y for ~400ms (known-issues §128).
+    window.scrollTo({ top: y, behavior: "instant" });
     // 폰트·인용 등 비동기 레이아웃 이동으로 높이가 늦게 잡힐 수 있어 다음 프레임 한 번 더.
-    requestAnimationFrame(() => window.scrollTo(0, y));
+    // Skip it once another route has started (to any address, the same one included): a frame that runs late (a busy
+    // page, a test's paused clock) would otherwise throw the next screen to this screen's position. Smooth, it used to be cancelled by the next view's own
+    // instant scroll; instant, it would win (PR #920 CI, the calendar list jumped to the top).
+    const startsAtRestore = routeStarts;
+    requestAnimationFrame(() => {
+      if (routeStarts !== startsAtRestore) return;
+      window.scrollTo({ top: y, behavior: "instant" });
+    });
   }
 
   /**

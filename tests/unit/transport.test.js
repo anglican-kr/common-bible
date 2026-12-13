@@ -503,3 +503,19 @@ test("uploadSyncFile creates the file under the given name", async () => {
   await dflt.transport.uploadSyncFile("t", { a: 1 });
   assert.equal(await metaName(dflt.fetchCalls[0]), "sync.json");
 });
+
+test("27. 파일 이름은 페이지가 정한 `_syncFileName`을 쓴다 — 운영이 아닌 주소의 「dev-sync.json」, 정하지 않았으면 「sync.json」", async () => {
+  const files = driveResponse(200, async () => ({ files: [] }));
+  const dev = loadTransport({ fetch: files });
+  dev.ctx._syncFileName = "dev-sync.json";
+  await dev.transport.findSyncFileId("t");
+  assert.ok(String(dev.fetchCalls[0].url).includes("name='dev-sync.json'"), "찾기의 이름");
+  const devCreate = loadTransport({ fetch: driveResponse(200, async () => ({ id: "fid" })) });
+  devCreate.ctx._syncFileName = "dev-sync.json";
+  await devCreate.transport.uploadSyncFile("t", { schemaVersion: 2 });
+  const meta = await devCreate.fetchCalls[0].init.body.get("metadata").text();
+  assert.equal(JSON.parse(meta).name, "dev-sync.json", "만들기의 이름");
+  const prod = loadTransport({ fetch: files });
+  await prod.transport.findSyncFileId("t");
+  assert.ok(String(prod.fetchCalls[0].url).includes("name='sync.json'"), "정하지 않았으면 운영의 이름");
+});

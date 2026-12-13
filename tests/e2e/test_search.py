@@ -1209,6 +1209,17 @@ def test_in_operator_multiple_aliases_or(page, base_url):
     assert book_ids <= {"john", "matt"}, f"Expected subset of {{john, matt}}, got: {book_ids}"
 
 
+def test_results_without_chosen_books_are_in_bible_order(page):
+    """책을 고르지 않은 검색의 결과도 성경의 차례(메타 파일의 책 차례)다(ADR-005, known-issues §132). 색인은 신약, 외경, 구약의
+    차례로 받으므로 그대로 이으면 「다윗」의 첫 결과가 마태오의 복음서였다(2026-12-13 사용자 보고)."""
+    _goto_search(page, "다윗")
+    order = page.evaluate("async () => Object.keys((await (await fetch('/data/search-meta.json')).json()).books)")
+    ids = _result_book_ids(page)
+    assert ids and order.index(ids[0]) < order.index("matt"), ids[:3]
+    positions = [order.index(b) for b in ids]
+    assert positions == sorted(positions), ids
+
+
 @pytest.mark.parametrize("name, particle", [("없는책", "이라는"), ("없는송가", "라는")])
 def test_in_operator_unmatched_alias_blocks_search(name, particle, page, base_url):
     """`사랑 in:없는책`은 찾지 않고, 다른 결과 없음 화면과 같은 모양으로 그 책을 찾지 못했다고 알리며 고치는 방법을 적는다. 검색 예시에는
@@ -2348,6 +2359,26 @@ def test_lectionary_days_wait_while_bible_chunks_load_with_nothing_found(browser
     page.wait_for_selector(".lect-rows a", timeout=15_000)
     assert page.inner_text("h2.search-count") == "전례일 1건"
     ctx.close()
+
+
+def test_whole_result_keeps_the_scroll_of_the_partial_result(mobile_context):
+    """앱을 연 뒤 첫 검색은 신약 묶음으로 찾은 중간 결과를 먼저 그리고, 나머지 묶음이 오면 전체 결과를 다시 그린다. 화면은 첫 그림에서만 맨 위로
+    올리고, 전체 결과로 바뀔 때는 사용자가 내린 자리를 그대로 둔다(known-issues §130, 사용자 결정 2026-12-13). 그전에는 전체 결과를 그린 뒤 맨
+    위로 올려, 중간 결과를 내려 보던 화면이 튀어 올라갔다. 구약 묶음을 붙잡아 중간 결과를 보는 동안 내린다."""
+    held = []
+    mobile_context.route("**/data/search-ot.json", lambda route: held.append(route))
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
+    page.wait_for_selector(".search-result-item", timeout=20_000)
+    assert held, "구약 묶음을 받는 중이다"
+    assert page.locator(".search-pagination").count() == 0, "중간 결과다(쪽 번호는 전체 결과에만 있다)"
+    page.evaluate("() => window.scrollTo({ top: 400, behavior: 'instant' })")
+    page.wait_for_function("() => window.scrollY > 100", timeout=3_000)
+    for route in held:
+        route.continue_()
+    page.wait_for_selector(".search-pagination", timeout=20_000)
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.scrollY") > 100, "전체 결과로 바뀌어도 내린 자리에 있다"
 
 
 # ── 성시 검색(ADR-046) ───────────────────────────────────────────────────────
