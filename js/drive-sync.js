@@ -263,7 +263,8 @@ async function deleteRemoteFile() {
 /**
  * Sync 300 ms after the last request. Called with no reason by the bookmark and settings saves (storage.js), by
  * routing.js with `"leave-reading"` on leaving a reading view and `"reading-bottom"` at a chapter's bottom, and by
- * reading-progress.js with `"audio-count"` when a chapter heard to the end is counted (ADR-079 §1).
+ * reading-progress.js with `"audio-count"` when a chapter heard to the end is counted and `"cheer"` when the read-through
+ * count it congratulated rises (ADR-079 §1).
  * The reason goes into the sync log, so a sent log tells which moment asked for the sync.
  * @param {string} [reason]
  */

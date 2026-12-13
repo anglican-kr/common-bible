@@ -1113,6 +1113,40 @@ def test_audio_heard_to_the_end_syncs_the_count(browser, fake_drive, fake_oauth)
         page.context.close()
 
 
+def test_opening_the_bookmark_drawer_right_after_the_bottom_still_syncs(browser, fake_drive, fake_oauth):
+    """맨 아래에 이르자마자 북마크 패널을 열어도 맨 아래 동기화를 한다. 패널은 본문을 고정해 스크롤 위치를 0으로 만드므로,
+    고정하기 전에 기다리던 판단을 먼저 한다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        writes = _drive_writes(fake_drive)
+        _scroll_now(page, 1.0)
+        page.locator(".title-bookmark-btn").click()
+        page.wait_for_selector("#bookmark-drawer:not([hidden])")
+        _wait_writes(page, fake_drive, writes + 1)
+    finally:
+        page.context.close()
+
+
+def test_raising_the_cheer_count_syncs_right_away(browser, fake_drive, fake_oauth):
+    """통독 축하 횟수가 오르면 바로 동기화한다. 다른 기기의 기록을 합쳐 통독을 마친 기기가 올린 횟수를 다른 기기가 늦게 받으면
+    그 기기에서 같은 축하가 다시 뜬다(PR #929 Copilot 리뷰)."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        page.evaluate("""() => {
+            const s = window.syncStoreV2, r = s.loadReading(), counts = {};
+            for (const b of window.getBooksCache()) if (b.division !== "liturgical") counts[b.id] = Array(b.chapter_count).fill(1);
+            r.counts = { ...(r.counts || {}), [s.getDeviceId()]: counts };
+            r.cheered = 0;
+            s.saveReading(r);
+        }""")
+        writes = _drive_writes(fake_drive)
+        page.evaluate("() => window.readingProgress.cheerIfDue()")
+        _wait_writes(page, fake_drive, writes + 1)
+        assert fake_drive._file["reading"]["cheered"] == 1
+    finally:
+        page.context.close()
+
+
 def test_next_chapter_does_not_sync(browser, fake_drive, fake_oauth):
     """장에서 다음 장으로 옮기는 것은 읽던 화면을 떠나는 것이 아니다."""
     page = _connected_on_chapter(browser, fake_drive, fake_oauth)

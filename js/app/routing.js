@@ -66,6 +66,8 @@ const $searchBar = _$("search-bar");
 // ── Reading-position scroll tracker + route state ──
 /** Stops the chapter's scroll tracker; `flush` first runs a scroll-stop still waiting on its timer. @type {((flush?: boolean) => void) | null} */
 let _scrollTrackCleanup = null;
+/** Runs a scroll-stop still waiting on its timer now, and keeps tracking. @type {(() => void) | null} */
+let _scrollTrackFlush = null;
 let _isInitialLoad = true;
 // ADR-031: route() 호출마다 증가. 리다이렉트(books→resume 등)로 route 가 재진입하면
 // 바깥 호출의 finally(onRouteEnd 스크롤 복원)가 이미 낡았음을 알도록 시퀀스로 검사한다.
@@ -208,15 +210,19 @@ function startScrollTracking(bookId, chapter) {
     timer = setTimeout(settle, 500);
   };
   window.addEventListener("scroll", handler, { passive: true });
+  _scrollTrackFlush = () => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    settle();
+  };
   _scrollTrackCleanup = (flush = false) => {
-    if (timer !== null) {
-      clearTimeout(timer);
-      // 떠나는 장에서 멈춘 지 0.5초가 안 된 스크롤도 위치를 저장하고 맨 아래를 확인한다. 떠날 때의 동기화가 그 위치를 올린다(ADR-079 §1).
-      // Only route() flushes, before it draws the next view: the DOM still shows this chapter.
-      if (flush) settle();
-    }
+    // 떠나는 장에서 멈춘 지 0.5초가 안 된 스크롤도 위치를 저장하고 맨 아래를 확인한다. 떠날 때의 동기화가 그 위치를 올린다(ADR-079 §1).
+    // Only route() flushes, before it draws the next view: the DOM still shows this chapter.
+    if (flush) _scrollTrackFlush?.();
+    else if (timer !== null) clearTimeout(timer);
     window.removeEventListener("scroll", handler);
     _scrollTrackCleanup = null;
+    _scrollTrackFlush = null;
   };
 }
 
@@ -1158,6 +1164,9 @@ window.navigate = navigate;
 // audio-player → audio-engine).
 window.replaceRoute = replaceRoute;
 window.redrawIfSyncedSettingsChanged = redrawIfSyncedSettingsChanged;
+// 본문을 고정하는 창(북마크 패널, 설치 안내)은 고정하기 전에 이것을 호출한다. 고정한 동안에는 스크롤 위치가 0으로 읽혀, 기다리던
+// 위치 저장과 맨 아래 판단이 틀린 값을 본다(ADR-079 §1, PR #929 Copilot 리뷰).
+window.flushReadingScroll = () => { _scrollTrackFlush?.(); };
 // Monotonic route counter (ADR-031): async view renderers (search.js) read this
 // before awaiting and bail if it changed, so a late completion never overwrites
 // a newer view (ADR-033).

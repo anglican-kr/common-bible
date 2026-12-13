@@ -651,7 +651,9 @@ function cheerIfDue() {
   if (n <= cheered) return;
   reading.cheered = n;
   if (store.saveReading(reading) !== "saved") return;
-  // 읽기 기록은 읽던 위치와 같은 때에 동기화한다(ADR-079 §1)
+  // 올린 축하 횟수는 바로 동기화한다. 다른 기기의 기록을 합쳐 통독을 마친 때에는 그 동기화가 올릴지 판단한 뒤에 이 값을 저장하므로,
+  // 다시 요청하지 않으면 다른 기기가 늦게 받아 같은 축하를 다시 띄운다. 통독을 마칠 때 한 번뿐이다(ADR-079 §1)
+  window.driveSync?.scheduleUpload("cheer");
   // The notice reuses the confirm dialog, so it waits for any open dialog (a delete confirm, the save modal) to close:
   // opened over the confirm it would replace that dialog's text and OK action.
   const message = cheerMessage(n, Math.random());

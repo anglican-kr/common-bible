@@ -1998,6 +1998,8 @@ declare global {
     // routing.js: redraws the open view when a synced setting changed what it shows; state-machine.js calls it,
     // and so does settings-ui.js when the settings popover closes.
     redrawIfSyncedSettingsChanged?: () => Promise<void> | undefined;
+    // Runs a chapter scroll-stop still waiting on its timer, before a panel fixes the body (routing.js, ADR-079 §1).
+    flushReadingScroll?: () => void;
     // routing.js: draws a path in place of the current address (history.replaceState, no new entry) and sends no page
     // view. audio-engine.js moves the screen to the chapter playing next with it (ADR-073 §3).
     replaceRoute?: (path: string) => void;
