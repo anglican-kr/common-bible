@@ -597,7 +597,7 @@ function flushPartial(t) {
   setPartial(reading, t.bookId, t.chapter, n, v, (kept?.d ?? 0) + sec);
   // 저장이 거절되어도(기기 저장 공간이 가득 참) 알리지 않는다. 마지막에 읽은 곳의 저장과 같다(known-issues §35)
   store.saveReading(reading);
-  window.driveSync?.scheduleUpload();
+  // 읽기 기록은 읽던 위치와 같은 때에 동기화한다(ADR-079 §1)
 }
 
 /**
@@ -623,7 +623,7 @@ function countVisit(t, heardSec = null) {
   addChapterRead(reading, store.getDeviceId(), t.bookId, t.chapter);
   addReadLog(reading, t.bookId, t.chapter, Math.floor(Date.now() / 1000), took, heardSec !== null);
   store.saveReading(reading);
-  window.driveSync?.scheduleUpload();
+  // 읽기 기록은 읽던 위치와 같은 때에 동기화한다(ADR-079 §1)
   // A chapter counted by screen needs no heard ranges any more (설계 §5)
   const { loadAudioHeard, saveAudioHeard } = window.appStorage;
   const heard = loadAudioHeard();
@@ -651,7 +651,9 @@ function cheerIfDue() {
   if (n <= cheered) return;
   reading.cheered = n;
   if (store.saveReading(reading) !== "saved") return;
-  window.driveSync?.scheduleUpload();
+  // 올린 축하 횟수는 바로 동기화한다. 다른 기기의 기록을 합쳐 통독을 마친 때에는 그 동기화가 올릴지 판단한 뒤에 이 값을 저장하므로,
+  // 다시 요청하지 않으면 다른 기기가 늦게 받아 같은 축하를 다시 띄운다. 통독을 마칠 때 한 번뿐이다(ADR-079 §1)
+  window.driveSync?.scheduleUpload("cheer");
   // The notice reuses the confirm dialog, so it waits for any open dialog (a delete confirm, the save modal) to close:
   // opened over the confirm it would replace that dialog's text and OK action.
   const message = cheerMessage(n, Math.random());
@@ -713,6 +715,9 @@ function chapterHeard(bookId, chapter, heardSec = 0) {
   const t = _tracker;
   if (!t || t.counted || t.bookId !== bookId || t.chapter !== chapter) return false;
   countVisit(t, Number.isFinite(heardSec) ? heardSec : 0);
+  // 오디오로 장을 끝까지 들어 센 횟수는 바로 동기화한다. 화면을 잠그고 듣는 동안에는 다른 화면으로 옮기거나 맨 아래에 이르는 일이
+  // 없기 때문이다(ADR-079 §1). 화면으로 읽어 센 장은 읽던 위치와 같은 때에 올라간다.
+  window.driveSync?.scheduleUpload("audio-count");
   return true;
 }
 

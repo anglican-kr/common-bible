@@ -313,6 +313,8 @@ const drawerOverlay = createOverlay({
   onOpen: () => {
     if (_bookmarkDrawerCloseTimer) { clearTimeout(_bookmarkDrawerCloseTimer); _bookmarkDrawerCloseTimer = null; }
     $bookmarkDrawer.classList.remove("drawer-closing"); // cancel any in-flight close anim
+    // Before the body is fixed: a scroll-stop still waiting would read the locked page's scroll of 0 (routing.js).
+    window.flushReadingScroll?.();
     const scrollY = window.scrollY;
     document.body.style.overflow = "hidden";
     document.body.style.position = "fixed";

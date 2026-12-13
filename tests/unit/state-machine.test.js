@@ -2262,7 +2262,6 @@ test("75c. 저장 공간 안내는 저장하지 못하는 동안 한 번만 뜨�
   assert.equal(outcomes.length, 0, "네 번 동기화했다");
   assert.deepEqual(h.snackbar, [
     "저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.",
-    "다른 기기에서 변경된 데이터를 불러왔습니다.",
     "저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.",
   ]);
   assert.equal(h.uploads.length, 1, "저장한 사이클만 올린다");
@@ -2290,14 +2289,14 @@ test("75a. 이 기기에 없던 항목이 들어오면 수정 시각이 0이어�
   };
   for (const [outcome, said] of [
     ["full", "저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다."],
-    ["saved", "다른 기기에서 변경된 데이터를 불러왔습니다."],
+    ["saved", null],   // 저장하면 알리지 않는다(ADR-079 §2)
   ]) {
     const h = mergeSaveMachine({ outcome, v2: { mergeDocs: oldItemMerge } });
     h.machine.enable();
     await h.drain(8);
     const merge = h.logEntries.find((e) => e.kind === "ACTION" && e.event === "MERGE");
     assert.equal(merge?.hadRemoteChanges, true, outcome);
-    assert.deepEqual(h.snackbar, [said], outcome);
+    assert.deepEqual(h.snackbar, said ? [said] : [], outcome);
   }
 });
 
@@ -2350,7 +2349,7 @@ test("76. 병합 결과를 저장한 뒤 옛 키 쓰기에서 예외가 나도 �
   await h.drain(8);
   assert.equal(h.uploads.length, 1);
   assert.equal(h.rerenders.count, 1);
-  assert.deepEqual(h.snackbar, ["다른 기기에서 변경된 데이터를 불러왔습니다."]);
+  assert.deepEqual(h.snackbar, []);
   assert.equal(h.machine.getState(), "IDLE");
 });
 
@@ -2360,7 +2359,7 @@ test("77. 병합 결과를 저장한 뒤 브라우저가 옛 키 몇 개의 쓰�
   await h.drain(8);
   assert.equal(h.uploads.length, 1);
   assert.ok(h.logEntries.some((e) => e.event === "LEGACY_KEYS_FAIL" && e.reason === "bible-theme, bible-bookmarks"));
-  assert.deepEqual(h.snackbar, ["다른 기기에서 변경된 데이터를 불러왔습니다."]);
+  assert.deepEqual(h.snackbar, []);
   assert.equal(h.machine.getState(), "IDLE");
 });
 
@@ -2376,49 +2375,6 @@ test("77b. 병합 결과를 저장하면 옛 키를 쓴 뒤 열린 화면을 다
   assert.deepEqual(await run({}), [1], "옛 키를 쓴 뒤에 호출한다 — 설정을 다시 읽어 견주기 때문이다");
   assert.deepEqual(await run({ outcome: "full" }), []);
   assert.deepEqual(await run({ v2: { mergeDocs: (l) => l } }), [1], "다른 기기의 변경으로 세지 않는 병합도 판단하게 한다");
-});
-
-test("77c. 동기화가 화면을 다시 그리면 안내는 그 뒤에 띄운다 — 다시 그린 화면의 제목 알림이 안내를 덮지 않게(ADR-041 §8)", async () => {
-  const h = mergeSaveMachine();
-  let finishRedraw;
-  h.ctx.redrawIfSyncedSettingsChanged = () => new Promise((resolve) => { finishRedraw = resolve; });
-  h.machine.enable();
-  await h.drain(8);
-  assert.deepEqual(h.snackbar, [], "다시 그리는 동안에는 띄우지 않는다");
-  finishRedraw();
-  await h.drain(2);
-  assert.deepEqual(h.snackbar, ["다른 기기에서 변경된 데이터를 불러왔습니다."]);
-});
-
-test("77d. 다시 그리는 동안 오류 안내가 뜨거나 다른 화면으로 옮기면 늦은 성공 안내를 띄우지 않는다 — 더 새로운 안내와 제목을 덮지 않게", async () => {
-  const pendingRedraw = (h) => {
-    let finish;
-    h.ctx.redrawIfSyncedSettingsChanged = () => new Promise((resolve) => { finish = resolve; });
-    return () => finish();
-  };
-
-  // 사이클의 남은 단계(올리기)가 실패해 오류 안내가 먼저 뜬다
-  const failed = mergeSaveMachine();
-  const finishFailed = pendingRedraw(failed);
-  failed.stubs.T.uploadSyncFile = async () => { throw new Error("boom"); };
-  failed.machine.enable();
-  await failed.drain(8);
-  assert.deepEqual(failed.snackbar, ["동기화 중 오류가 발생했습니다. 설정에서 재연결해 주세요."]);
-  finishFailed();
-  await failed.drain(2);
-  assert.deepEqual(failed.snackbar, ["동기화 중 오류가 발생했습니다. 설정에서 재연결해 주세요."], "오류 안내가 마지막에 남는다");
-
-  // 다시 그리는 동안 사용자가 다른 화면으로 옮겼다
-  const moved = mergeSaveMachine();
-  const finishMoved = pendingRedraw(moved);
-  let seq = 1;
-  moved.ctx.routeSeq = () => seq;
-  moved.machine.enable();
-  await moved.drain(8);
-  seq = 2;
-  finishMoved();
-  await moved.drain(2);
-  assert.deepEqual(moved.snackbar, [], "새 화면의 제목 알림을 덮지 않는다");
 });
 
 // ── Group 20: 기준 목록 1단계 (사용자 결정 2026-10-31) ─────────────────────────────────────────────
@@ -2769,21 +2725,35 @@ test("87. reading이 같고 다른 것도 같으면 → 올리지 않는다", as
   assert.equal(seen.uploads.length, 0);
 });
 
-test("88. 드라이브의 reading만 새로우면 → 「다른 기기에서 변경된 데이터를 불러왔습니다.」를 띄우지 않는다", async () => {
-  const clock = { now: Date.UTC(2026, 11, 4) };
-  const drive = fakeDrive();
-  const seen = watchDrive(drive);
-  const A = realDevice(drive, clock);
-  await A.open();
-  await A.sync();
-  watchSnackbar(seen, A);
-  const lastReadBefore = A.store.loadLocal().lastRead;
-  drive.doc.reading = { counts: { B: { gen: [2] } }, cheered: 1 };
-  await A.sync();
-  assert.deepEqual(A.store.loadReading(), drive.doc.reading, "받아서 저장했다");
-  assert.equal(lastMerge(A).hadRemoteChanges, false);
-  assert.deepEqual(seen.snackbar, []);
-  assert.deepEqual(A.store.loadLocal().lastRead, lastReadBefore);
+test("88. 다른 기기의 변경을 병합해 저장해도 알리지 않는다 — 설정은 적용하고, 다시 그릴지 판단한다", async () => {
+  // 성공 알림은 없앴다(ADR-079 §2). 받은 설정의 적용과 열린 화면을 다시 그릴지의 판단(ADR-041 §8)은 그대로다.
+  // 읽기 기록만 들어오면 다른 기기의 변경으로 세지 않는다(ADR-069 §6).
+  const cases = [
+    ["bookmark", (doc, u) => { doc.bookmarks.items.b1 = { ...bmNode("b1"), parentId: null, _order: 0, _u: u }; }, true],
+    ["fontSize", (doc, u) => { doc.settings.fontSize = { v: 22, _u: u }; }, true],
+    ["lastRead", (doc, u) => { doc.lastRead = { v: { bookId: "exo", chapter: 3, verse: 4 }, _u: u }; }, true],
+    ["reading", (doc) => { doc.reading = { counts: { B: { gen: [2] } }, cheered: 1 }; }, false],
+  ];
+  for (const [name, change, remote] of cases) {
+    const clock = { now: Date.UTC(2026, 11, 4) };
+    const drive = fakeDrive();
+    const seen = watchDrive(drive);
+    const A = realDevice(drive, clock);
+    await A.open();
+    await A.sync();
+    watchSnackbar(seen, A);
+    const fonts = [];
+    let redraws = 0;
+    A.h.ctx.applyFontSize = (v) => { fonts.push(v); };
+    A.h.ctx.redrawIfSyncedSettingsChanged = () => { redraws++; };
+    change(drive.doc, clock.now + 1000);
+    await A.sync();
+    assert.equal(lastMerge(A).hadRemoteChanges, remote, name);
+    assert.deepEqual(seen.snackbar, [], name);
+    assert.deepEqual(fonts, name === "fontSize" ? [22] : [], name);
+    assert.equal(redraws, 1, name);
+    if (name === "reading") assert.deepEqual(A.store.loadReading(), drive.doc.reading, "받아서 저장했다");
+  }
 });
 
 test("89. 병합 결과를 저장하면 readingProgress.cheerIfDue를 한 번 호출하고, 저장이 거절되면 호출하지 않는다", async () => {

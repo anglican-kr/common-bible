@@ -64,12 +64,16 @@ const $searchClear = _$("search-clear");
 const $searchBar = _$("search-bar");
 
 // ── Reading-position scroll tracker + route state ──
-/** @type {(() => void) | null} */
+/** Stops the chapter's scroll tracker; `flush` first runs a scroll-stop still waiting on its timer. @type {((flush?: boolean) => void) | null} */
 let _scrollTrackCleanup = null;
+/** Runs a scroll-stop still waiting on its timer now, and keeps tracking. @type {(() => void) | null} */
+let _scrollTrackFlush = null;
 let _isInitialLoad = true;
 // ADR-031: route() 호출마다 증가. 리다이렉트(books→resume 등)로 route 가 재진입하면
 // 바깥 호출의 finally(onRouteEnd 스크롤 복원)가 이미 낡았음을 알도록 시퀀스로 검사한다.
 let _routeSeq = 0;
+/** The view the last route() started drawing; `null` before the first (leavesReading, ADR-079 §1). @type {string | null} */
+let _shownView = null;
 // 같은 화면을 다시 그리는 링크(`data-focus-key` — 전례독서의 날짜 이동 · 전례독서 목록 · 세그먼트, 캘린더의 달 이동, 구분 탭,
 // 검색의 페이지 이동)를 누른 자리(WCAG 2.4.3, ADR-031 §5). 아래 클릭 인터셉터가 이동 직전에 재고(helpers.js focusSpotOf),
 // route() 가 시작하자마자 꺼내 비운다 — 그래서 자리는 그것을 남긴 누름의 route() 에만 쓰인다(뒤로 가기 · 탭 전환 ·
@@ -141,25 +145,84 @@ function holdReadingPlace(selector) {
   }, { signal: hold.signal });
 }
 
+// ── BEGIN SYNC_MOMENTS ──
+// 읽는 동안에는 읽던 화면에서 다른 화면으로 옮길 때와 장의 맨 아래에 이르렀을 때만 동기화한다(ADR-079 §1).
+// 장에서 다른 장이나 머리말로 옮기는 것은 떠나는 것이 아니다. 다음 장으로 넘어가기 전에는 대개 맨 아래 동기화가 이미 있었다.
+
+/**
+ * Chapter and prologue are the reading views.
+ * @param {string | null} view
+ * @returns {boolean}
+ */
+function isReadingView(view) {
+  return view === "chapter" || view === "prologue";
+}
+
+/**
+ * True when a route moves from a reading view to a view that is not one.
+ * @param {string | null} fromView  the view the last route() drew, `null` before the first
+ * @param {string} toView
+ * @returns {boolean}
+ */
+function leavesReading(fromView, toView) {
+  return isReadingView(fromView) && !isReadingView(toView);
+}
+
+/** Slack for iOS's fractional scroll offsets, which can stop just short of the true bottom. */
+const BOTTOM_SLACK_PX = 8;
+
+/**
+ * True when a page taller than the viewport is scrolled to within BOTTOM_SLACK_PX of its bottom. A page that fits the
+ * viewport is not: iOS's bounce and toolbar scroll events alone must not sync a short chapter. Any non-finite input is
+ * false.
+ * @param {number} scrollTop
+ * @param {number} viewportHeight
+ * @param {number} pageHeight
+ * @returns {boolean}
+ */
+function atPageBottom(scrollTop, viewportHeight, pageHeight) {
+  if (!Number.isFinite(scrollTop) || !Number.isFinite(viewportHeight) || !Number.isFinite(pageHeight)) return false;
+  if (pageHeight <= viewportHeight) return false;
+  return scrollTop + viewportHeight >= pageHeight - BOTTOM_SLACK_PX;
+}
+// ── END SYNC_MOMENTS ──
+
 /** @param {string} bookId @param {number} chapter */
 function startScrollTracking(bookId, chapter) {
   if (_scrollTrackCleanup) _scrollTrackCleanup();
   /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
+  // 장의 맨 아래 동기화는 장을 열 때마다 한 번이다. 올렸다가 다시 내려와도 하지 않는다(ADR-079 §1)
+  let bottomSynced = false;
+  const settle = () => {
+    timer = null;
+    /** @param {Element} v */
+    const verseNumber = (v) => parseInt(v.getAttribute("data-vref") ?? "", 10);
+    const verse = itemAtReadingLine(document.querySelectorAll(".verse[data-vref]"), (v) => Number.isFinite(verseNumber(v)));
+    if (verse) saveReadingPosition(bookId, chapter, verseNumber(verse));
+    if (!bottomSynced && atPageBottom(window.scrollY, window.innerHeight, document.documentElement.scrollHeight)) {
+      bottomSynced = true;
+      window.driveSync?.scheduleUpload("reading-bottom");
+    }
+  };
   const handler = () => {
     if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => {
-      /** @param {Element} v */
-      const verseNumber = (v) => parseInt(v.getAttribute("data-vref") ?? "", 10);
-      const verse = itemAtReadingLine(document.querySelectorAll(".verse[data-vref]"), (v) => Number.isFinite(verseNumber(v)));
-      if (verse) saveReadingPosition(bookId, chapter, verseNumber(verse));
-    }, 500);
+    timer = setTimeout(settle, 500);
   };
   window.addEventListener("scroll", handler, { passive: true });
-  _scrollTrackCleanup = () => {
-    if (timer !== null) clearTimeout(timer);
+  _scrollTrackFlush = () => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    settle();
+  };
+  _scrollTrackCleanup = (flush = false) => {
+    // 떠나는 장에서 멈춘 지 0.5초가 안 된 스크롤도 위치를 저장하고 맨 아래를 확인한다. 떠날 때의 동기화가 그 위치를 올린다(ADR-079 §1).
+    // Only route() flushes, before it draws the next view: the DOM still shows this chapter.
+    if (flush) _scrollTrackFlush?.();
+    else if (timer !== null) clearTimeout(timer);
     window.removeEventListener("scroll", handler);
     _scrollTrackCleanup = null;
+    _scrollTrackFlush = null;
   };
 }
 
@@ -590,7 +653,7 @@ let _drawnWith = drawnSettings();
  * 그리고 설정 팝오버가 닫힐 때 호출되지만, 값이 그대로이거나 그 값을 쓰지 않는 화면이면 다시 그리지 않아 읽던 위치와 열린 창이 그대로 남는다.
  * 대체 독서 표시, 소속교회, 세례명은 전례독서 화면과 캘린더 목록이 쓰고, 검색 결과는 소속교회를 쓴다. 소속교회와 세례명은 바뀌는 일이 드물어 그린 날의 축성일이나 축일과
  * 견주지 않고, 바뀌면 다시 그린다(PR #542 리뷰 3회차. 견주던 판정이 그린 뒤에 더한 목록 줄과 어긋났다). 외경은 화면에 성서 목록이 있는지로 본다. 데스크톱의 설정, 북마크, 빈 검색 주소도 성서 목록을 그리기 때문이다.
- * @returns {Promise<void> | undefined} 다시 그릴 때 그 끝을 알리는 약속. 다시 그린 화면이 제목을 알리므로 동기화 안내는 그 뒤에 띄운다
+ * @returns {Promise<void> | undefined} 다시 그릴 때 그 끝을 알리는 약속
  */
 function redrawIfSyncedSettingsChanged() {
   const here = parsePath();
@@ -628,6 +691,8 @@ async function route(opts) {
     history.pushState(null, "", "/old_testament");
     return route(opts);
   }
+  const leaving = leavesReading(_shownView, target.view);
+  _shownView = target.view;
   const isInitialLoad = _isInitialLoad;
   _isInitialLoad = false;
   // 이 route 를 시작한 누름의 자리(위 `_pendingFocusSpot`) — await 앞에서 꺼내 비운다.
@@ -647,9 +712,11 @@ async function route(opts) {
   // Tab-bar active state + sliding indicator moved to tabbar.js (ADR-034 PR3).
   // Facade call: tabbar ↔ views is a cycle, so this stays on window.
   window.syncTabBarActive?.();
-  if (_scrollTrackCleanup) _scrollTrackCleanup();
+  if (_scrollTrackCleanup) _scrollTrackCleanup(true);
   // 떠나는 장의 읽기 재기를 멈춘다. 그 장의 시간은 더 쌓이지 않는다(설계 reading-progress §5)
   stopReadingTracker();
+  // 읽던 화면을 떠나면 동기화한다. 떠나는 장의 멈춘 곳을 저장한 뒤이므로 그 기록도 함께 올라간다(ADR-079 §1)
+  if (leaving) window.driveSync?.scheduleUpload("leave-reading");
   // After the tracker's flush: a waiting partial it saves is part of the screen this route draws, not a change to
   // redraw for at the next merge.
   _drawnWith = drawnSettings();
@@ -1097,6 +1164,9 @@ window.navigate = navigate;
 // audio-player → audio-engine).
 window.replaceRoute = replaceRoute;
 window.redrawIfSyncedSettingsChanged = redrawIfSyncedSettingsChanged;
+// 본문을 고정하는 창(북마크 패널, 설치 안내)은 고정하기 전에 이것을 호출한다. 고정한 동안에는 스크롤 위치가 0으로 읽혀, 기다리던
+// 위치 저장과 맨 아래 판단이 틀린 값을 본다(ADR-079 §1, PR #929 Copilot 리뷰).
+window.flushReadingScroll = () => { _scrollTrackFlush?.(); };
 // Monotonic route counter (ADR-031): async view renderers (search.js) read this
 // before awaiting and bail if it changed, so a late completion never overwrites
 // a newer view (ADR-033).

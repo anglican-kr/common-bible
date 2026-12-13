@@ -111,7 +111,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
       // LastReadValue (verseSpec?: string). Excess properties on a variable
       // are not checked at the call site, so this is safe.
       window.syncStoreV2?.saveLastRead(/** @type {import("../types.js").LastReadValue} */ (val));
-      if (window.driveSync) window.driveSync.scheduleUpload();
+      // 읽던 위치는 저장할 때 동기화하지 않는다. 읽던 화면을 떠날 때와 장의 맨 아래에 이르렀을 때 동기화한다(ADR-079 §1)
     } catch (_) {}
   }
 

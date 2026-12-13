@@ -1496,6 +1496,24 @@ def test_info_close_button_sits_beside_the_first_line(browser):
         ctx.close()
 
 
+def test_drive_info_says_sync_is_not_real_time(browser):
+    """백업 & 동기화 설명은 실시간 동기화가 아니라고 적고(ADR-079 §3), 320px 화면에서 가로로 넘치지 않는다."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        view = page.locator(".settings-view")
+        view.get_by_role("button", name="백업 및 동기화 안내").click()
+        desc = view.locator(".settings-drive-info-row:not([hidden]) .settings-drive-info-desc")
+        assert desc.text_content() == (
+            "북마크·설정·읽기 기록을 Google Drive에 백업하고 여러 기기에서 동기화합니다. "
+            "실시간 동기화가 아니어서 다른 기기의 변경이 바로 보이지 않을 수 있습니다.")
+        assert desc.evaluate("(d) => d.scrollWidth <= d.clientWidth")
+    finally:
+        ctx.close()
+
+
 # ── 버전 줄 (ADR-063 §1) ─────────────────────────────────────────────────────
 
 def _version_link(page):

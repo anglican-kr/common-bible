@@ -545,7 +545,7 @@ export interface DriveSyncFacade {
   // delete succeeds, the user reconnects or keeps the file.
   isDeletePending: () => boolean;
   clearDeletePending: () => void;
-  scheduleUpload: () => void;
+  scheduleUpload: (reason?: string) => void;
   requestSync: () => void;
   // Throttled requestSync for visibilitychange-style polling: drops the
   // request if a cycle finished within the last POLL_THROTTLE_MS.
@@ -1998,6 +1998,8 @@ declare global {
     // routing.js: redraws the open view when a synced setting changed what it shows; state-machine.js calls it,
     // and so does settings-ui.js when the settings popover closes.
     redrawIfSyncedSettingsChanged?: () => Promise<void> | undefined;
+    // Runs a chapter scroll-stop still waiting on its timer, before a panel fixes the body (routing.js, ADR-079 §1).
+    flushReadingScroll?: () => void;
     // routing.js: draws a path in place of the current address (history.replaceState, no new entry) and sends no page
     // view. audio-engine.js moves the screen to the chapter playing next with it (ADR-073 §3).
     replaceRoute?: (path: string) => void;

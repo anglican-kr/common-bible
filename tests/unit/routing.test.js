@@ -642,3 +642,42 @@ test("trackPageView: 기다리던 방문을 보낼 때 그 뒤에 그린 화면�
   assert.deepStrictEqual(log.at(-1), ["event", "page_view", { page_title: "창세기 1장 — 공동번역성서", page_location: `${SITE}/gen/1`, page_path: "/gen/1" }]);
   assert.deepStrictEqual(log.filter((a) => a[0] === "set").at(-1), ["set", { page_title: "창세기 2장 — 공동번역성서", page_location: `${SITE}/gen/2` }]);
 });
+
+// ── SYNC_MOMENTS ─────────────────────────────────────────────────────────────
+// Pure predicates route() and startScrollTracking use to decide when reading asks for a sync (ADR-079 §1).
+
+function loadSyncMoments() {
+  const ctx = { Number };
+  vm.createContext(ctx);
+  vm.runInContext(
+    extractBlock("SYNC_MOMENTS", ROUTING_SOURCE, "routing.js")
+      + "\nthis.leavesReading = leavesReading; this.atPageBottom = atPageBottom;",
+    ctx,
+    { filename: "routing.js" },
+  );
+  return ctx;
+}
+
+test("leavesReading: 장과 머리말에서 그 둘이 아닌 화면으로 옮길 때만 참이다", () => {
+  const { leavesReading } = loadSyncMoments();
+  for (const [from, to] of [["chapter", "bookmarks"], ["prologue", "search"], ["chapter", "books"], ["chapter", "lectionary"]]) {
+    assert.strictEqual(leavesReading(from, to), true, `${from} → ${to}`);
+  }
+  // 같은 장을 다시 그리는 일(받은 설정으로 다시 그리기)과 다음 장으로 넘기는 일은 화면을 떠나는 것이 아니다
+  for (const [from, to] of [["chapter", "chapter"], ["chapter", "prologue"], ["prologue", "chapter"], ["books", "bookmarks"], [null, "chapter"], [null, "books"]]) {
+    assert.strictEqual(leavesReading(from, to), false, `${from} → ${to}`);
+  }
+});
+
+test("atPageBottom: 화면보다 긴 페이지가 맨 아래에서 8px 안이면 참이다", () => {
+  const { atPageBottom } = loadSyncMoments();
+  assert.strictEqual(atPageBottom(1192, 800, 2000), true);
+  assert.strictEqual(atPageBottom(1191, 800, 2000), false);
+  assert.strictEqual(atPageBottom(1300, 800, 2000), true);
+  assert.strictEqual(atPageBottom(0, 800, 805), true, "조금이라도 스크롤하는 페이지");
+  // 화면 하나에 다 보이는 짧은 장은 맨 아래로 보지 않는다. iOS의 튕김 스크롤이 내는 이벤트만으로 동기화하지 않게(ADR-079 §1)
+  assert.strictEqual(atPageBottom(0, 800, 800), false);
+  assert.strictEqual(atPageBottom(0, 800, 600), false);
+  assert.strictEqual(atPageBottom(NaN, 800, 2000), false);
+  assert.strictEqual(atPageBottom(0, 800, Infinity), false);
+});

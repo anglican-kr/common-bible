@@ -1700,7 +1700,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         // Info row — description always present; the account line only when authenticated. Same part as 소속교회
         // (makeInfoRow): closing returns focus to the ⓘ button, so the destructive 초기화 button below doesn't grab focus
         // by DOM order when the close button hides itself. The sync log is sent from 「디버깅」 now (ADR-077 §2).
-        const infoRow = makeInfoRow(infoBtn, "북마크·설정·읽기 위치를 Google Drive에 백업하고, 여러 기기를 이용하는 경우 자동으로 동기화합니다.", {
+        const infoRow = makeInfoRow(infoBtn, "북마크·설정·읽기 기록을 Google Drive에 백업하고 여러 기기에서 동기화합니다. 실시간 동기화가 아니어서 다른 기기의 변경이 바로 보이지 않을 수 있습니다.", {
           head: driveAuthed ? el("div", { className: "settings-drive-info-email" }, `계정: ${window.driveSync.getUserEmail() ?? "연결됨"}`) : null,
         });
         systemSection.appendChild(infoRow);

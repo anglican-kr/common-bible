@@ -6,9 +6,9 @@
 //   recent  (200 entries) — all events; oldest dropped first
 //   errors  (20 entries)  — ERROR-class events only; survives normal activity
 //
-// Coalescing: consecutive LOCAL_CHANGE entries with the same (changeKind, changeId)
+// Coalescing: consecutive LOCAL_CHANGE entries with the same (changeKind, changeId, reason)
 // are merged into one entry with a repeat count, preventing high-frequency saves
-// (font-size drag, scroll lastRead) from filling the buffer before a failure.
+// (font-size drag, a run of bookmark edits) from filling the buffer before a failure.
 
 /** @typedef {import("../types.js").SyncLogEntry}     SyncLogEntry */
 /** @typedef {import("../types.js").SyncLogMaskField} SyncLogMaskField */
@@ -72,13 +72,15 @@ function log(entry) {
   const ts = Date.now();
   const isLocalChange = entry.kind === "ACTION" && entry.event === "LOCAL_CHANGE";
 
-  // Coalesce consecutive LOCAL_CHANGE entries with same (changeKind, changeId).
+  // Coalesce consecutive LOCAL_CHANGE entries with same (changeKind, changeId, reason). The reason keeps a sync asked
+  // for on leaving a chapter apart from the edits before it.
   if (isLocalChange && _recent.length > 0) {
     const prev = _recent[_recent.length - 1];
     if (
       prev.event === "LOCAL_CHANGE" &&
       prev.changeKind === entry.changeKind &&
-      prev.changeId === entry.changeId
+      prev.changeId === entry.changeId &&
+      prev.reason === entry.reason
     ) {
       prev._count = (prev._count ?? 1) + 1;
       prev._lastTs = ts;

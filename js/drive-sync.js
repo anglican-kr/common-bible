@@ -260,10 +260,17 @@ async function deleteRemoteFile() {
   return deleted;
 }
 
-// Called by all save* functions in app.js after any local data change.
-function scheduleUpload() {
+/**
+ * Sync 300 ms after the last request. Called with no reason by the bookmark and settings saves (storage.js), by
+ * routing.js with `"leave-reading"` on leaving a reading view and `"reading-bottom"` at a chapter's bottom, and by
+ * reading-progress.js with `"audio-count"` when a chapter heard to the end is counted and `"cheer"` when the read-through
+ * count it congratulated rises (ADR-079 §1).
+ * The reason goes into the sync log, so a sent log tells which moment asked for the sync.
+ * @param {string} [reason]
+ */
+function scheduleUpload(reason) {
   const state = _machine.getState();
-  window.syncDebugLog?.log({ kind: "ACTION", event: "LOCAL_CHANGE", syncState: state, willUpload: _machine.isAuthenticated() });
+  window.syncDebugLog?.log({ kind: "ACTION", event: "LOCAL_CHANGE", reason: reason ?? "edit", syncState: state, willUpload: _machine.isAuthenticated() });
   if (!_machine.isAuthenticated()) return;
   _clearUploadTimer();
   _uploadTimer = setTimeout(() => {
