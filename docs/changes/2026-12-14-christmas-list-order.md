@@ -1,4 +1,5 @@
 ---
+pr: 935
 date: 2026-12-14
 branch: claude/vigilant-hawking-l2xun2
 title: "docs: 전례독서 화면의 성탄 목록 차례를 그대로 두기"
