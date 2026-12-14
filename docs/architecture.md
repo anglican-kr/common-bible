@@ -254,6 +254,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/sync/state-machine.js` | 동기화 상태 머신(PKCE 단일 경로, [ADR-011](decisions/011-bookmark-sync.md) Phase 2h). 사이클에서 기다릴 때마다 `_leftSyncing`으로 확인하고, 끄는 길은 `_stopSync` 하나이며, 「파일도 삭제」는 `deleteRemoteFile`이 맡는다 | ~1,160  |
 | `js/sync/transport.js`     | PKCE 기본 함수, Drive REST, `/oauth/token` BFF ([ADR-017](decisions/017-oauth-bff-proxy.md)). 찾기, 내려받기, 올리기, 지우기는 상태 코드를 함께 돌려준다 | ~525    |
 | `js/sync/store-v2.js`      | 레코드별 수정 시각(mtime)과 삭제 표시(툼스톤) 병합. 읽기 기록의 병합(`mergeReading`, `sameReading`)과 문서의 모르는 칸 보존([ADR-069](decisions/069-reading-progress.md) §6) | ~1,140  |
+| `js/sync/accounts.js`      | 로그인한 계정의 확인([ADR-082](decisions/082-merge-into-signed-in-account.md)). 계정 해시, 이 기기가 마지막으로 동기화한 계정(`bible-sync-account`), 계정이 바뀌면 앞 계정의 파일에 대해 적어 둔 것(동기화 캐시, 기준 목록) 지우기, 기억한 계정이 바뀐 페이지가 계정 데이터를 쓰지 않게 하는 `writable` | ~150    |
 | `js/sync/refresh-store.js` | OAuth 갱신 토큰(refresh token)을 암호화해 저장하는 IndexedDB(AES-GCM 비추출 키)                                              | ~190    |
 | `js/sync/debug-log.js`     | 오래된 줄부터 덮어쓰는 진단 로그                                                                           | ~160    |
 
@@ -415,6 +416,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-font-size`, `bible-theme`, `bible-color-scheme`, `bible-book-order`, `bible-startup`, `bible-start-page`, `bible-cite-show`, `bible-audio-show`, `bible-audio-continuous`, `bible-lectionary-alt-show`, `bible-office-body`, `bible-office-canticles`, `bible-baptismal-saint`, `bible-parish` | 설정 14종 (v2 문서의 설정과 같은 값) | ✅ |
 | `localStorage` | `bible-last-read` | 마지막 읽기 위치 (이어읽기 배너) | ✅ |
 | `localStorage` | `bible-sync-meta` | `{schemaVersion, deviceId}` | (메타) |
+| `localStorage` | `bible-sync-account` | `{hash}`. 이 기기가 마지막으로 동기화한 계정의 해시(`sub`의 SHA-256 앞 32자). 계정이 바뀌면 앞 계정의 파일에 대해 적어 둔 것을 지우는 데 쓰고, 기기 밖으로 보내지 않는다([ADR-082](decisions/082-merge-into-signed-in-account.md) §2) | 로컬 전용 |
 | `localStorage` | `bible-drive-sync` | 켬 표지("0", "1"). 다른 탭은 이 키의 `storage` 이벤트로 로그아웃을 안다 | (메타) |
 | `localStorage` | `bible-drive-sync-email` | 마지막 인증 이메일 (OAuth `login_hint`) | (메타) |
 | `localStorage` | `bible-drive-cache-file-id`, `bible-drive-cache-file-name`, `bible-drive-cache-etag`, `bible-drive-cache-synced-hash` | 동기화 캐시. fileId, 그 파일의 이름(식별자와 함께 JSON `{name, fileId}`), ETag, 마지막으로 맞춘 문서의 지문을 담고, 목록 요청과 내려받기를 건너뛰는 데 쓴다. 이름이 없거나 다른 식별자의 것이면 `sync.json`으로 읽고, 페이지의 파일 이름과 다르면 캐시를 버린다. 구글이 ETag를 보내지 않아 운영에서는 ETag가 비어 있다 | (메타) |
@@ -661,8 +663,9 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [077](decisions/077-debug-switch-and-diagnostics.md) | 설정 「시스템」의 맨 끝에 스위치 「디버깅」을 두고(운영 기본 끔, dev 기본 켬, 기기마다 따로), 켜면 「진단 정보」의 「보내기」와 「재생 기록」의 「지우기」가 보인다. 재생 기록과 화면 진단 기록은 켠 동안에만 남긴다. 「보내기」는 확인 창에서 보내는 것, 목적, 받는 곳, 보관 기간을 알리고 동의를 받은 뒤, 재생, 동기화, 화면 진단 기록을 한 파일로 묶어 기기의 공유 창으로 넘긴다. 사용자가 help@anglican.kr로 보내고, 운영자 서버는 받지 않는다. 진단 정보에는 계정, 토큰, 북마크와 노트의 글, 세례명, 소속교회, 위치를 담지 않는다. 받은 메일은 문제를 고치면 바로 지운다 |
 | [078](decisions/078-verse-reading-progress.md) | 읽은 것을 절 단위(장 데이터의 `verses` 원소)로 세어, 1초마다 흐른 시간 × 33음절을 보이는 줄에 위에서부터 나눠 준다. 장의 횟수, 멈춘 곳, 축하한 횟수는 그대로 두고 일부만 읽은 절의 구간을 기기마다 더한다. 전례독서의 모든 탭과 전례시편 화면에서 읽은 성서 본문도 센다(성시와 전례시편은 대조표로 시편의 절로). 읽은 때의 기록은 기기에서는 IndexedDB에, 드라이브에서는 기기마다 자기 파일에 두고, 세부는 드라이브 동기화 재설계가 정한다. 세 단계로 나눠 낸다(ADR-069 §1의 화면으로 읽기, §2의 읽은 때와 걸린 시간, §6의 동기화를 대체한다. 구현 대기) |
 | [079](decisions/079-sync-timing.md) | 읽는 동안의 동기화는 앱을 열 때, 장이나 머리말 화면에서 다른 화면으로 옮길 때, 장 화면을 맨 아래까지 스크롤했을 때, 앱으로 돌아올 때, 장을 셀 때(화면으로 다 읽었거나 오디오로 끝까지 들었을 때)만 한다. 읽던 위치와 멈춘 곳은 저장할 때 동기화하지 않고, 북마크와 설정은 고친 뒤 바로 동기화한다. 앱이 보이는 동안에는 30초쯤마다 받기만 한다. 다른 기기의 변경을 불러왔다는 알림은 띄우지 않고, 설정의 설명에 실시간 동기화가 아니라고 적는다(드라이브 동기화 재설계의 0단계. ADR-011의 「동기화 트리거」와 「충돌 해결 스낵바」를 대체한다) |
-| [080](decisions/080-account-scoped-data.md) | 북마크, 설정, 읽던 위치, 읽기 기록, 읽은 때의 기록, 기기 식별자를 로그인한 구글 계정(`sub`의 해시)마다 나눈다. 다른 계정으로 바꾸면 앞 계정의 데이터는 IndexedDB의 계정 보관함에 숨겨 두고, 로그아웃하면 마지막 계정의 데이터를 그대로 보인다. 로그아웃한 채 업데이트한 기기에 예전에 동기화한 흔적이 있으면 첫 로그인에서 합칠지 묻는다(재설계의 1단계, 구현 대기) |
+| [080](decisions/080-account-scoped-data.md) | 기기의 데이터를 구글 계정마다 나눠, 다른 계정의 것은 기기의 보관함에 숨긴다. 1단계를 구현하며 ADR-082가 대체했다(2026-12-14, 구현하지 않음) |
 | [081](decisions/081-per-device-sync-files.md) | 드라이브 동기화 파일을 기기마다 기능별로 두고 파일마다 쓰는 기기는 하나다(전체 파일과 변경분 파일, 운영이 아닌 주소는 `dev-`). 동기화할 때마다 파일 목록의 체크섬으로 바뀐 파일만 받고, 병합은 차례와 상관없이 같은 결과를 내며, 이 기기에서 고친 것이 있을 때만 올린다. 새 버전은 `sync.json`을 읽기만 하고 옮겨 담는다. 「파일도 삭제」는 삭제 요청 표시를 남기고, 90일 넘게 동기화하지 않은 기기의 파일은 다른 기기가 옮겨 담은 뒤 지운다(재설계의 2-5단계, 구현 대기. ADR-011의 파일 형식, 같은 수정 시각, 기준 목록, Phase 2i를 대체한다) |
+| [082](decisions/082-merge-into-signed-in-account.md) | 이 기기의 데이터는 계정마다 나누지 않고 로그인한 구글 계정에 합친다(지금 운영과 같다). 기기는 마지막으로 동기화한 계정(`sub`의 해시)을 기억하고, 계정이 바뀌면 앞 계정의 파일에 대해 적어 둔 것을 지운다. 동기화는 토큰의 계정을 판단한 뒤에만 드라이브에 요청한다(재설계의 1단계, 2026-12-14 구현) |
 | [083](decisions/083-christmas-midnight-eucharist.md) | 성탄 밤 감사성찬례는 성탄일 0시부터 드린다. 12월 24일 저녁의 전례로 두지 않고 12월 25일에 성탄 밤, 새벽, 낮이 함께 있으며, 처음 여는 독서와 색은 성탄 낮이다. 캘린더와 시작 화면에서 연 전례독서는 12월 25일 0시부터 5시 전까지 성탄 밤을, 7시부터 10시 전까지 성탄 새벽을 연다. 두 목록은 밤, 새벽, 낮의 차례다. ADR-074 §5의 12월 24일과 §1의 12월 25일 7-10시를 대체한다 |
 
 026의 처음 버전(1.6.0 노트와 캘린더 설계)은 개발을 멈춘 `release/1.6.0` 브랜치에 있고, 위 표의 026은 2026-12-07에 다시 쓴 버전이다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL, 073 웹 성경에서 주석과 병행 들여오기)은 그 저장소의 `docs/decisions/`에 있다.

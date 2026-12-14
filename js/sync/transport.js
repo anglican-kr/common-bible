@@ -341,20 +341,45 @@ function revokeToken(token) {
 
 // ── User info ─────────────────────────────────────────────────────────────────
 
-// Returns { email } or { email: null } on failure.
+// The account the token belongs to (ADR-082 §3): the state machine waits for this before any Drive request, so it never
+// throws and gives up after USERINFO_TIMEOUT_MS. `ok` is a 2xx with a readable body; `status` 0 is a network error, an
+// unreadable body or the time limit. `sub` (Google's stable user id) or `email` may be missing from a 2xx: null then.
+const USERINFO_TIMEOUT_MS = 15_000;
+
 /**
  * @param {string} token
- * @returns {Promise<{ email: string | null }>}
+ * @returns {Promise<import("../types.js").UserInfoResult>}
  */
 async function fetchUserInfo(token) {
+  /** @param {number} status @returns {import("../types.js").UserInfoResult} */
+  const failed = (status) => ({ ok: false, status, email: null, sub: null });
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  // A timer rather than AbortSignal.timeout: it ends the wait where AbortController is missing too.
+  /** @type {Promise<import("../types.js").UserInfoResult>} */
+  const timedOut = new Promise((resolve) => {
+    timer = setTimeout(() => { ctrl?.abort(); resolve(failed(0)); }, USERINFO_TIMEOUT_MS);
+  });
+  const request = (async () => {
+    try {
+      /** @type {RequestInit} */
+      const init = { headers: { Authorization: `Bearer ${token}` } };
+      if (ctrl) init.signal = ctrl.signal;
+      const r = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", init);
+      if (!r.ok) return failed(r.status);
+      let info;
+      try { info = await r.json(); } catch { return failed(0); }
+      /** @param {unknown} v */
+      const str = (v) => (typeof v === "string" && v !== "" ? v : null);
+      return { ok: true, status: r.status, email: str(info?.email), sub: str(info?.sub) };
+    } catch { return failed(0); }
+  })();
   try {
-    const r = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!r.ok) return { email: null };
-    const info = await r.json();
-    return { email: info.email ?? null };
-  } catch { return { email: null }; }
+    return await Promise.race([request, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ── Drive API primitives ──────────────────────────────────────────────────────

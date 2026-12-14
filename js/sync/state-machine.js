@@ -35,6 +35,10 @@
 //     accounts.google.com → callback ?code=…&state=… → acceptRedirectCode
 //     exchanges for access + refresh tokens, persists refresh to IDB → IDLE.
 //   • 401 mid-sync → silent refresh; if no refresh token, NEEDS_CONSENT.
+//
+// Account of the token (ADR-082 §3): every token's account is settled (userinfo, then syncAccounts.settle, which clears
+// the previous account's file bookkeeping when the account changes) before a cycle makes any Drive request — see
+// _settleAccount. The device's data then merges into that account's file as on any first sign-in (§1).
 
 /** @typedef {import("../types.js").SyncState}      SyncState */
 /** @typedef {import("../types.js").SyncEvent}      SyncEvent */
@@ -58,6 +62,8 @@ const MAX_REDIRECT_ATTEMPTS = 3;
 // 「파일도 삭제」 waits at most this long for a running cycle to finish the request it already sent.
 const CYCLE_WAIT_MS = 10_000;
 const REDIRECT_ATTEMPTS_KEY = "bible-drive-redirect-attempts";
+// The Web Lock that lets one tab at a time go from "no sync file" to creating it (_findOrCreateSyncFile).
+const CREATE_LOCK_NAME = "bible-sync-create";
 const SCOPE = "https://www.googleapis.com/auth/drive.appdata email";
 
 // ── Sync cache (per-cycle round-trip elimination) ────────────────────────────
@@ -96,15 +102,17 @@ const CACHE_FILE_NAME_KEY   = "bible-drive-cache-file-name";
 // ── Factory ───────────────────────────────────────────────────────────────────
 
 /**
- * @param {{ onStateChange?: (state: SyncState) => void }} [opts]
+ * @param {import("../types.js").SyncMachineOptions} [opts]
+ *   reloadApp: reloads the page when another tab changed the remembered account (tests count it instead).
  * @returns {SyncMachine}
  */
-function createSyncMachine({ onStateChange } = {}) {
+function createSyncMachine({ onStateChange, reloadApp = () => location.reload() } = {}) {
   const SYNC_ENABLED_KEY = "bible-drive-sync";
   const SYNC_EMAIL_KEY   = "bible-drive-sync-email";
   const T  = window.syncTransport;
   const L  = window.syncDebugLog;
   const V2 = window.syncStoreV2;
+  const A  = window.syncAccounts;
   const _deviceId = V2.getDeviceId();
 
   /** @type {SyncState} */
@@ -152,6 +160,23 @@ function createSyncMachine({ onStateChange } = {}) {
   // those errors pushed earlier ones (DELETE_UNCONFIRMED and the like) out of the diagnostic's 20 lines — so it is
   // logged once until a list saves (사용자 결정 2026-10-31), with the first failure's reason.
   let _baseIdsFailLogged = false;
+
+  // ── Account of the token (ADR-082 §3) ─────────────────────────────────────
+  // _storeToken starts userinfo for every token (sign-in, silent refresh at start, NET_RECOVERED, a 401's re-auth) and
+  // keeps the request. A cycle waits for it before any Drive request (_settleAccount). A failed request other than 401
+  // is dropped, so the next cycle asks again.
+  /** @type {{ token: string, info: Promise<import("../types.js").UserInfoResult> | null } | null} */
+  let _gate = null;
+  // The token whose account is settled and that account's hash: later cycles with that token do not decide again, they
+  // only check that the account in use is still that one (_accountMoved).
+  /** @type {string | null} */
+  let _settledToken = null;
+  /** @type {string | null} */
+  let _settledHash = null;
+  // Sync held for the rest of this page: "stopped" — the account could not be settled (no sub, or remembering it
+  // failed); "reloading" — the page reloads. Requests start no cycle meanwhile and settle nothing (no SYNC_DONE).
+  /** @type {null | "stopped" | "reloading"} */
+  let _held = null;
 
   // ── Context (all "hidden state" in one place) ─────────────────────────────
   // Mutated only by _transition().
@@ -418,6 +443,7 @@ function createSyncMachine({ onStateChange } = {}) {
       _refreshUI();
       return;
     }
+    // The account is settled by the first cycle, which starts only below, after the refresh token is saved (ADR-082 §3).
     _storeToken(resp.access_token);
     if (resp.refresh_token && window.refreshStore) {
       try {
@@ -544,15 +570,114 @@ function createSyncMachine({ onStateChange } = {}) {
   function _storeToken(token) {
     _token = token;
     L.log({ kind: "ACTION", event: "TOKEN_STORED", token: L.mask("token", token) });
-    T.fetchUserInfo(token).then(({ email }) => {
-      _email = email;
-      localStorage.setItem(SYNC_EMAIL_KEY, email ?? "");
-      // Only that it came: the address stays out of the log (ADR-077 §5).
-      L.log({ kind: "ACTION", event: "EMAIL_FETCHED", ok: !!email });
-      if (email) _refreshUI();
-    }).catch((err) => {
-      L.log({ kind: "ERROR", event: "EMAIL_FETCH_FAILED", reason: err instanceof Error ? err.message : String(err) });
+    _gate = { token, info: null };
+    _fetchAccount(_gate);
+  }
+
+  // userinfo for the gate's token. The email is stored only once the token's account is remembered (_rememberAccount).
+  /**
+   * @param {{ token: string, info: Promise<import("../types.js").UserInfoResult> | null }} gate
+   * @returns {Promise<import("../types.js").UserInfoResult>}
+   */
+  function _fetchAccount(gate) {
+    const info = T.fetchUserInfo(gate.token)
+      .catch(() => ({ ok: false, status: 0, email: null, sub: null }))
+      .then((r) => {
+        // Only that it came: the address stays out of the log (ADR-077 §5).
+        L.log({ kind: "ACTION", event: "EMAIL_FETCHED", ok: !!r.email });
+        return r;
+      });
+    gate.info = info;
+    return info;
+  }
+
+  // Holds sync for the rest of this page (see _held). A cycle that holds it ends in IDLE without SYNC_DONE: that would
+  // clear the redirect attempts and read as synced.
+  /**
+   * @param {"stopped" | "reloading"} why
+   * @param {string} [failReason] logged as ACCOUNT_FAIL
+   */
+  function _hold(why, failReason) {
+    _held = why;
+    if (failReason) L.log({ kind: "ERROR", event: "ACCOUNT_FAIL", reason: failReason });
+    _resyncRequested = false;
+    if (_state === S.SYNCING) _transition(S.IDLE, {}, { type: `HELD_${why.toUpperCase()}` });
+    _refreshUI();
+  }
+
+  // ADR-082 §2: the remembered account is no longer this token's, or this page may not write (another tab signed in
+  // with another account and merged into it). This page's token and memory are the previous account's: uploading them
+  // would put the merged data in the previous account. Nothing is uploaded, and the page reloads. Synchronous, so
+  // nothing separates it from the upload that follows.
+  /** @param {string} at */
+  function _accountMoved(at) {
+    if (A.rememberedHash() === _settledHash && A.writable()) return false;
+    L.log({ kind: "ACTION", event: "ACCOUNT_MISMATCH", at });
+    _hold("reloading");
+    reloadApp();
+    return true;
+  }
+
+  // Settles the token's account before the cycle's first Drive request: true to go on. The log says what was settled,
+  // never the sub, the hash or the email (ADR-077 §5, ADR-082 §3).
+  /** @param {boolean} pull */
+  async function _settleAccount(pull) {
+    const gate = _gate;
+    if (!gate || gate.token !== _token) throw new Error("no_token");
+    if (_settledToken !== gate.token) {
+      const info = await (gate.info ?? _fetchAccount(gate));
+      if (_leftSyncing("userinfo")) return false;
+      if (!info.ok) {
+        // A failed request, not a decision: logged with the other requests, not among the errors (a pull retries it).
+        L.log({ kind: "NETWORK", event: "ACCOUNT_FAIL", reason: `userinfo_${info.status}` });
+        if (info.status === 401) { dispatch({ type: "SYNC_FAIL", reason: "401" }); return false; }   // re-auth
+        if (_gate === gate) gate.info = null;   // the next cycle asks again
+        dispatch({ type: pull ? "PULL_FAIL" : "SYNC_FAIL", reason: `http_${info.status}` });
+        return false;
+      }
+      if (!info.sub) { _hold("stopped", "no_sub"); return false; }
+      const hash = await A.accountHash(info.sub);
+      if (_leftSyncing("account_hash")) return false;
+      const remembered = await _rememberAccount(hash, info.email);
+      _refreshUI();   // the email may have changed
+      if (!remembered) return false;
+      _settledToken = gate.token;
+      _settledHash = hash;
+    }
+    return !_accountMoved("cycle_start");
+  }
+
+  // The account is settled under the account lock, so two tabs do not settle at once. True when the cycle goes on with
+  // this account: the same one, or another (or the first) one whose bookkeeping syncAccounts cleared (ADR-082 §2).
+  /** @param {string} hash @param {string | null} email the token's, from the same userinfo @returns {Promise<boolean>} */
+  async function _rememberAccount(hash, email) {
+    const goesOn = await A.withAccountLock(async () => {
+      if (_leftSyncing("account_lock")) return false;
+      // Another tab remembered another account while this page waited (userinfo, the hash, the lock): this page's
+      // memory and token are the previous account's. Settling now would put that account back and let this page
+      // upload the merged data to it (PR #936 review). Reload instead, as _accountMoved does.
+      if (!A.writable()) {
+        L.log({ kind: "ACTION", event: "ACCOUNT_MISMATCH", at: "settle" });
+        _hold("reloading");
+        reloadApp();
+        return false;
+      }
+      const result = A.settle(hash);
+      // Not saved: no sync this session. The previous account would stay remembered: another tab holding its token
+      // would not reload, and that account's next sign-in would find this account's cache as its own.
+      if (result === "failed") { _hold("stopped", "adopt"); return false; }
+      L.log({ kind: "ACTION", event: result === "same" ? "ACCOUNT_SAME" : "ACCOUNT_ADOPT" });
+      // The email goes with the account just remembered, in the same synchronous block as the check that this page may
+      // write (PR #936 review): a late answer for the previous account no longer overwrites the new account's email,
+      // and an answer without one removes the previous account's (settings and the next login_hint name the account).
+      _email = email || null;
+      try {
+        if (_email) localStorage.setItem(SYNC_EMAIL_KEY, _email);
+        else        localStorage.removeItem(SYNC_EMAIL_KEY);
+      } catch {}
+      return true;
     });
+    return goesOn && !_leftSyncing("account_lock");
   }
 
   // ── Sync cache helpers ────────────────────────────────────────────────────
@@ -608,6 +733,9 @@ function createSyncMachine({ onStateChange } = {}) {
    *   discover divergence on next cycle than to drop into the slow path.
    */
   function _saveCache({ fileId, etag, syncedHash } = {}) {
+    // A request sent before another tab signed in with another account may end after that tab cleared the cache: its
+    // file id is the previous account's (ADR-082 §2). Removing (_clearCache) is harmless and stays.
+    if (!A.writable()) return;
     try {
       // The fingerprint goes before the etag: when storage refuses the second write, an old etag beside a new
       // fingerprint only downloads once more, where a new etag beside an old fingerprint uploads once more.
@@ -748,6 +876,54 @@ function createSyncMachine({ onStateChange } = {}) {
     return true;
   }
 
+  // files.list for the sync file: its id, null when there is none, undefined when the cycle has ended. Only a successful
+  // lookup may read as "no file yet" — a failed one retries instead of creating a second sync file next to the one it
+  // could not see.
+  /** @param {boolean} pull @returns {Promise<string | null | undefined>} */
+  async function _findSyncFile(pull) {
+    const found = await T.findSyncFileId(/** @type {string} */ (_token));
+    L.log({ kind: "NETWORK", event: "FIND_FILE", status: found.status, fileId: L.mask("fileId", found.fileId) });
+    if (_leftSyncing("find_file")) return undefined;
+    if (found.status === 401)  { dispatch({ type: "SYNC_FAIL", reason: "401" });                                         return undefined; }
+    if (!_is2xx(found.status)) { dispatch({ type: pull ? "PULL_FAIL" : "SYNC_FAIL", reason: `http_${found.status}` }); return undefined; }
+    return found.fileId;
+  }
+
+  // A full cycle's lookup and, with no file, the create, one tab at a time (PR #936 review). After another tab
+  // remembers a new account, this page reloads and syncs with the same refresh token at about the same time as that
+  // tab: both found no file in that account's Drive and each created a sync file, and their caches named different
+  // files. Under a Web Lock the cache (another tab's create, which the listing may not show yet) is read again, then
+  // the listing, and the file is created only when both have none. Without Web Locks (iOS before 15.4) this runs as is.
+  // The create answers with the new id: cache it (the next cycle skips files.list) and remember it for 「파일도 삭제」.
+  // The etag stays uncached — the next cycle downloads once without If-None-Match.
+  // Returns the file the cycle goes on with, or null when the cycle has ended (created, failed or stopped).
+  /** @returns {Promise<string | null>} */
+  async function _findOrCreateSyncFile() {
+    /** @type {() => Promise<string | null>} */
+    const run = async () => {
+      if (_leftSyncing("create_lock")) return null;
+      const cached = _loadCache().fileId;
+      if (cached) {
+        L.log({ kind: "ACTION", event: "FIND_FILE_CACHED", at: "create_lock", fileId: L.mask("fileId", cached) });
+        return cached;
+      }
+      const found = await _findSyncFile(false);
+      if (found !== null) return found ?? null;   // a file, or the cycle has ended
+      if (_accountMoved("upload_new")) return null;
+      const { ok, status, fileId: createdId } = await T.uploadSyncFile(/** @type {string} */ (_token), V2.buildSyncPayload(_deviceId));
+      if (createdId) _createdFileIds.add(createdId);
+      L.log({ kind: "NETWORK", event: "UPLOAD_NEW", ok, status, fileId: L.mask("fileId", createdId ?? null) });
+      if (_leftSyncing("upload_new")) return null;
+      if (_uploadFailed(ok, status)) return null;
+      if (createdId) _saveCache({ fileId: createdId });
+      dispatch({ type: "SYNC_DONE" });
+      return null;
+    };
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    if (!locks || typeof locks.request !== "function") return run();
+    return locks.request(CREATE_LOCK_NAME, run);
+  }
+
   // The one place a cycle starts — a cycle still running (it left SYNCING and came back) settles this
   // SYNCING itself (see _leftSyncing), and _cycleDone keeps pointing at it.
   /** @param {boolean} [pull] receive only: download and merge, upload nothing (ADR-079 §1) */
@@ -763,6 +939,7 @@ function createSyncMachine({ onStateChange } = {}) {
     try {
       if (!_token) throw new Error("no_token");
       if (pull) L.log({ kind: "ACTION", event: "PULL" });
+      if (!(await _settleAccount(pull))) return;
 
       const cache     = _loadCache();
 
@@ -770,34 +947,19 @@ function createSyncMachine({ onStateChange } = {}) {
       // The appDataFolder sync file's ID (sync.json, dev-sync.json off production) is stable for the lifetime of the
       // file, so caching it after first discovery is safe. Stale cache (file
       // deleted from another device) → 404 below → clear + retry next cycle.
+      // With no file yet a full cycle creates one, uploading local state (_findOrCreateSyncFile). A receive-only cycle
+      // has nothing to receive and creates nothing: the next full cycle does.
       let fileId = cache.fileId;
-      if (!fileId) {
-        const found = await T.findSyncFileId(_token);
-        L.log({ kind: "NETWORK", event: "FIND_FILE", status: found.status, fileId: L.mask("fileId", found.fileId) });
-        if (_leftSyncing("find_file")) return;
-        // Only a successful lookup may read as "no file yet" — a failed one retries instead of creating a
-        // second sync.json next to the one it could not see.
-        if (found.status === 401)   { dispatch({ type: "SYNC_FAIL", reason: "401" });                   return; }
-        if (!_is2xx(found.status))  { dispatch({ type: pull ? "PULL_FAIL" : "SYNC_FAIL", reason: `http_${found.status}` }); return; }
-        fileId = found.fileId;
-      } else {
+      if (fileId) {
         L.log({ kind: "ACTION", event: "FIND_FILE_CACHED", fileId: L.mask("fileId", fileId) });
-      }
-
-      // ── No remote file yet: upload local state ──
-      // The create answers with the new id: cache it (the next cycle skips files.list) and remember it
-      // for 「파일도 삭제」. The etag stays uncached — the next cycle downloads once without If-None-Match.
-      // A receive-only cycle has nothing to receive and creates nothing: the next full cycle does.
-      if (!fileId && pull) { dispatch({ type: "SYNC_DONE" }); return; }
-      if (!fileId) {
-        const { ok, status, fileId: createdId } = await T.uploadSyncFile(_token, V2.buildSyncPayload(_deviceId));
-        if (createdId) _createdFileIds.add(createdId);
-        L.log({ kind: "NETWORK", event: "UPLOAD_NEW", ok, status, fileId: L.mask("fileId", createdId ?? null) });
-        if (_leftSyncing("upload_new")) return;
-        if (_uploadFailed(ok, status)) return;
-        if (createdId) _saveCache({ fileId: createdId });
-        dispatch({ type: "SYNC_DONE" });
-        return;
+      } else if (pull) {
+        const found = await _findSyncFile(true);
+        if (found === undefined) return;
+        if (!found) { dispatch({ type: "SYNC_DONE" }); return; }
+        fileId = found;
+      } else {
+        fileId = await _findOrCreateSyncFile();
+        if (!fileId) return;   // created, failed or stopped: the cycle has ended
       }
 
       // ── Conditional download with cached etag (304 fast path) ──
@@ -856,6 +1018,7 @@ function createSyncMachine({ onStateChange } = {}) {
           dispatch({ type: "SYNC_DONE" });
           return;
         }
+        if (_accountMoved("upload_update")) return;
         const payload = V2.buildSyncPayload(_deviceId);
         const { ok, status, etag: newEtag } = await T.uploadSyncFile(
           _token, payload,
@@ -877,6 +1040,7 @@ function createSyncMachine({ onStateChange } = {}) {
         L.log({ kind: "ACTION", event: "REMOTE_SCHEMA_MISMATCH", schema: remote?.schemaVersion });
         // Upgrading Drive is an upload: left to the next full cycle.
         if (pull) { dispatch({ type: "SYNC_DONE" }); return; }
+        if (_accountMoved("upload_upgrade")) return;
         const payload = V2.buildSyncPayload(_deviceId);
         const { ok, status, etag: newEtag } = await T.uploadSyncFile(_token, payload, { fileId, ifMatch: etag });
         L.log({ kind: "NETWORK", event: "UPLOAD_UPDATE", ok, status });
@@ -973,6 +1137,7 @@ function createSyncMachine({ onStateChange } = {}) {
         L.log({ kind: "ACTION", event: "PULL_KEPT_LOCAL" });
         _saveCache({ fileId, etag, syncedHash: V2.fingerprint(remote) });
       } else if (mergedMaxU > remoteMaxU || mergedCount > remoteCount || addsToRemote) {
+        if (_accountMoved("upload_merged")) return;
         const payload = V2.buildSyncPayload(_deviceId);
         const { ok, status, etag: newEtag } = await T.uploadSyncFile(_token, payload, { fileId, ifMatch: etag });
         L.log({ kind: "NETWORK", event: "UPLOAD_UPDATE", ok, status });
@@ -1067,7 +1232,8 @@ function createSyncMachine({ onStateChange } = {}) {
         break;
 
       case S.IDLE:
-        if (event.type === "SYNC_REQUEST") {
+        // While held (see _held) no cycle starts: a silent refresh's or a timer's request is dropped too.
+        if (event.type === "SYNC_REQUEST" && !_held) {
           // A receive-only request (requestSync `pull`) uploads nothing. A re-run still owed to an edit makes it a
           // full cycle, so the edit is not left waiting for the next moment that uploads.
           const pull = event.pull === true && !_resyncRequested;
@@ -1095,9 +1261,11 @@ function createSyncMachine({ onStateChange } = {}) {
           _transition(S.IDLE, {}, event); // all counts reset, timer cleared
           if (_resyncRequested) {
             _resyncRequested = false;
-            // Next microtask: this dispatch runs inside the finishing cycle, whose finally (_syncPending
-            // = false) has not run yet — a SYNC_REQUEST now would find a cycle "still running".
-            void Promise.resolve().then(() => dispatch({ type: "SYNC_REQUEST" }));
+            // After the cycle ends: this dispatch runs inside the finishing cycle, whose finally (_syncPending
+            // = false) has not run yet — a SYNC_REQUEST now would find a cycle "still running" and leave the state
+            // SYNCING with no cycle. A dispatch from a function the cycle awaits (_settleAccount) is more than one
+            // microtask from that finally, so the next microtask is not enough (PR #936 review).
+            void _cycleDone.then(() => dispatch({ type: "SYNC_REQUEST" }));
           }
         } else if (event.type === "SYNC_FAIL") {
           _handleSyncFail(event);
@@ -1113,7 +1281,7 @@ function createSyncMachine({ onStateChange } = {}) {
             _transition(S.IDLE, {}, event);
             if (_resyncRequested) {
               _resyncRequested = false;
-              void Promise.resolve().then(() => dispatch({ type: "SYNC_REQUEST" }));   // as after SYNC_DONE
+              void _cycleDone.then(() => dispatch({ type: "SYNC_REQUEST" }));   // as after SYNC_DONE
             }
           }
         }
@@ -1247,6 +1415,7 @@ function createSyncMachine({ onStateChange } = {}) {
   // pull then is dropped; it would also cancel that timer. Its throttle is not logged: it asks every few seconds.
   /** @param {{ throttleMs?: number, pull?: boolean }} [opts] */
   function requestSync(opts) {
+    if (_held) return;   // dropped unlogged: pulls ask every 10 s
     const throttleMs = opts?.throttleMs;
     const pull = opts?.pull === true;
     const isPoll = pull || (typeof throttleMs === "number" && throttleMs > 0);
@@ -1281,6 +1450,19 @@ function createSyncMachine({ onStateChange } = {}) {
   function isEnabled()       { return _state !== S.DISABLED && _state !== S.ERROR; }
   function isAuthenticated() { return !!_token; }
 
+  // Sign-out that keeps the file (the disconnect modal's 「파일 유지」, through drive-sync.js): the token is revoked, the
+  // saved refresh token goes so the next start lands in NEEDS_CONSENT rather than signing in again as that account, and
+  // sync stops. The data, the remembered account and Drive's files stay (ADR-082 §1).
+  function signOut() {
+    L.log({ kind: "ACTION", event: "SIGN_OUT" });
+    if (_token) T.revokeToken(_token);
+    void window.refreshStore?.clearRefreshToken().catch(() => {});
+    localStorage.removeItem(SYNC_EMAIL_KEY);
+    localStorage.removeItem("bible-drive-sync-updated");
+    localStorage.setItem(SYNC_ENABLED_KEY, "0");
+    disable();
+  }
+
   // "파일도 삭제" disconnect (bookmark.js; drive-sync.js has already cleared what would outlive a page
   // closed mid-delete — the IDB refresh token, the sign-in flag, the account keys — and signOut() follows).
   // Resolves true when Drive holds no sync file (sync.json, or dev-sync.json off production) any more, false when that could not be confirmed, null
@@ -1293,6 +1475,11 @@ function createSyncMachine({ onStateChange } = {}) {
   // is deleted, plus the cached file and any this page created (the listing may lag behind a create).
   // If the cycle did not settle in time, it waits once more and deletes again. A 401 gets one quiet
   // refresh with `refreshToken`. The token is revoked here, after the delete.
+  //
+  // ADR-082 §3: Drive is touched only with a token whose account is settled as the remembered one. Before that (the
+  // user signed in with another account and userinfo has not answered, or failed) settings still shows the remembered
+  // account's email, and the file deleted would be the signed-in account's: no Drive request, false (unconfirmed). The
+  // token is still revoked, as everywhere else on this path.
   /**
    * @param {{ refreshToken?: string | null }} [opts]
    * @returns {Promise<boolean | null>}
@@ -1300,12 +1487,23 @@ function createSyncMachine({ onStateChange } = {}) {
   async function deleteRemoteFile({ refreshToken = null } = {}) {
     let token = _token;
     if (!token) return null;
+    // Read before _stopSync drops the token.
+    const settledHash = _settledToken === token && A.rememberedHash() === _settledHash && A.writable() ? _settledHash : null;
     const cachedId = _loadCache().fileId;
     _stopSync({ type: "DELETE_REMOTE_FILE" });   // the cached file is about to go; a stopped cycle won't refill it
+    if (!settledHash) {
+      L.log({ kind: "ERROR", event: "DELETE_UNCONFIRMED", reason: "account_unsettled" });
+      // The disconnect still ends this page's sign-in, as 「파일 유지」 does: signOut() that follows finds no token
+      // (_stopSync dropped it), so this is the only place left to revoke it.
+      T.revokeToken(token);
+      return false;
+    }
 
     let refreshed = false;
     /**
-     * One quiet refresh on the first 401 — no state change; the new token is the one revoked below.
+     * One quiet refresh on the first 401 — no state change; the new token is the one revoked below. The stored refresh
+     * token may be another tab's sign-in of another account (ADR-082 §3): the new token is used only when its userinfo
+     * is the settled account's. Otherwise it is left alone (that tab's sign-in is live) and the 401 stands.
      * @template {{ status: number }} R
      * @param {(t: string) => Promise<R>} call
      * @returns {Promise<R>}
@@ -1316,7 +1514,7 @@ function createSyncMachine({ onStateChange } = {}) {
         refreshed = true;
         const resp = await T.refreshAccessToken(refreshToken, /** @type {string} */ (window._syncClientId));
         L.log({ kind: "ACTION", event: "DELETE_TOKEN_REFRESH", ok: resp.ok, ...(resp.ok ? {} : { status: resp.status }) });
-        if (resp.ok) {
+        if (resp.ok && await _isSettledAccount(resp.access_token, settledHash)) {
           if (token) T.revokeToken(token);   // the expired one — harmless, keeps nothing behind
           token = resp.access_token;
           res = await call(token);
@@ -1358,6 +1556,17 @@ function createSyncMachine({ onStateChange } = {}) {
     return deleted;
   }
 
+  // Whether `token` belongs to the account whose hash is `hash` (userinfo). A failed request is not that account.
+  /** @param {string} token @param {string} hash @returns {Promise<boolean>} */
+  async function _isSettledAccount(token, hash) {
+    /** @type {import("../types.js").UserInfoResult} */
+    let info;
+    try { info = await T.fetchUserInfo(token); } catch { info = { ok: false, status: 0, email: null, sub: null }; }
+    const same = !!info.ok && !!info.sub && (await A.accountHash(info.sub)) === hash;
+    if (!same) L.log({ kind: "ACTION", event: "DELETE_TOKEN_ACCOUNT", reason: info.ok ? "other_account" : `userinfo_${info.status}` });
+    return same;
+  }
+
   /**
    * True when `p` settles within `ms`, false when the time runs out first (the timer is cleared either way).
    * @param {Promise<unknown>} p
@@ -1372,7 +1581,7 @@ function createSyncMachine({ onStateChange } = {}) {
     });
   }
 
-  return { enable, disable, requestSync, dispatch,
+  return { enable, disable, signOut, requestSync, dispatch,
            acceptRedirectCode,
            getState, getToken, getEmail, isEnabled, isAuthenticated, deleteRemoteFile };
 }

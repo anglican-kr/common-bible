@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { stripEsmMarker, makeLocalStorage, loadStoreV2 } from "./harness.js";
+import { stripEsmMarker, makeLocalStorage, loadStoreV2, loadAccounts } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = stripEsmMarker(
@@ -337,6 +337,48 @@ test("브라우저가 쓰기를 거절하면 저장 공간이 찼을 때는 full
     assert.equal(store.saveBookmarks([{ type: "folder", id: "after", name: "나", children: [] }]), outcome, name);
     assert.deepEqual(plain(store.loadBookmarks()).map((n) => n.id), ["before"], name);
   }
+});
+
+// ── 계정이 바뀐 페이지의 쓰기 막기 (ADR-082 §2) ──
+
+test("saveLocal은 기억한 계정이 이 페이지가 아는 계정과 다르면 쓰지 않는다", () => {
+  const A = "a".repeat(32);
+  const B = "b".repeat(32);
+  const before = JSON.stringify(doc({ settings: { theme: { v: "light", _u: 1 } } }));
+  const next = doc({ settings: { theme: { v: "dark", _u: 2 } }, items: { x: { id: "x", type: "folder", name: "가", parentId: null, _order: 0, _u: 2 } } });
+  /** @param {any} page @param {string} name */
+  const refuses = (page, name) => {
+    assert.equal(page.store.saveLocal(next), "failed", name);
+    assert.equal(page.localStorage.getItem("bible-bookmarks-v2"), before, name);
+    const refused = plain(page.store.applyToLegacyKeys(next));
+    assert.deepEqual(refused, ["bible-theme", "bible-bookmarks"], name);
+    assert.equal(page.localStorage.getItem("bible-theme"), "light", name);
+    assert.equal(page.localStorage.getItem("bible-bookmarks"), null, name);
+  };
+  const initialStorage = { "bible-sync-account": JSON.stringify({ hash: A }), "bible-bookmarks-v2": before, "bible-theme": "light" };
+
+  const page = loadAccounts({ initialStorage });
+  assert.equal(page.accounts.writable(), true);
+  loadAccounts({ shareWith: page }).accounts.settle(B);
+  refuses(page, "다른 탭이 다른 계정으로 로그인한 페이지");
+
+  // 처음 로그인에서 합친 페이지는 다시 불러오지 않고 그대로 저장한다.
+  const fresh = loadAccounts({ initialStorage: { "bible-bookmarks-v2": before, "bible-theme": "light" } });
+  assert.equal(fresh.accounts.settle(A), "adopted");
+  assert.equal(fresh.store.saveLocal(next), "saved");
+  assert.deepEqual(plain(fresh.store.applyToLegacyKeys(next)), []);
+  assert.equal(fresh.localStorage.getItem("bible-theme"), "dark");
+
+  // 다른 탭이 합친 것은 이 페이지가 모르는 계정이다.
+  const stale = loadAccounts({ initialStorage: { "bible-bookmarks-v2": before, "bible-theme": "light" } });
+  loadAccounts({ shareWith: stale }).accounts.settle(A);
+  refuses(stale, "다른 탭이 합친 페이지");
+});
+
+test("계정 모듈이 없으면 saveLocal은 지금처럼 쓴다", () => {
+  const { store, localStorage } = load({ "bible-sync-account": "{}" });
+  assert.equal(store.saveLocal(doc()), "saved");
+  assert.notEqual(localStorage.getItem("bible-bookmarks-v2"), null);
 });
 
 // ── 옛 키의 목록 옮기기 (known-issues §34) ──

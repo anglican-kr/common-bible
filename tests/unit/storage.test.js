@@ -27,6 +27,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { loadAccounts } from "./harness.js";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_PATH = path.resolve(__dirname, "../../js/app/storage.js");
 // Strip the trailing `export {};` ESM marker so vm.runInContext (classic
@@ -771,6 +773,47 @@ test("loadReadingPosition: returns null on malformed JSON", () => {
 
 test("clearReadingPosition: removes the key", () => {
   const h = loadStorage({ localStorageInit: { "bible-last-read": "{}" } });
+  h.appStorage.clearReadingPosition();
+  assert.equal(h.localStorage._raw["bible-last-read"], undefined);
+});
+
+// 다른 탭이 다른 계정으로 로그인한 뒤 다시 불러오기 전의 페이지는 계정 데이터를 쓰지 않는다(ADR-082 §2). 읽던 위치는 이
+// 파일이 직접 쓰므로 동기화 저장소의 막기가 닿지 않는다.
+test("saveReadingPosition: 다른 탭이 다른 계정으로 로그인한 뒤에는 읽던 위치를 덮지 않는다", () => {
+  const A = "a".repeat(32), B = "b".repeat(32);
+  const tab1 = loadAccounts({ locks: true, initialStorage: {
+    "bible-sync-account": JSON.stringify({ hash: A }),
+    "bible-sync-meta": JSON.stringify({ schemaVersion: 2, deviceId: "dev-A" }),
+    "bible-last-read": JSON.stringify({ bookId: "gen", chapter: 1, verse: null }),
+  } });
+  const tab2 = loadAccounts({ shareWith: tab1 });   // 다른 탭에서 창세기 50장을 읽는 중
+  tab2.ctx.parseFloat = parseFloat;
+  vm.runInContext(APP_SOURCE, tab2.ctx, { filename: "storage.js" });
+  assert.equal(tab1.accounts.settle(B), "adopted");
+  // 둘째 탭의 스크롤이 다시 불러오기 전에 멈춘다.
+  tab2.ctx.appStorage.saveReadingPosition("gen", 50, 3);
+  assert.deepEqual(JSON.parse(tab2.localStorage.getItem("bible-last-read")), { bookId: "gen", chapter: 1, verse: null });
+  // 다시 불러온 페이지는 쓴다.
+  const tab3 = loadAccounts({ shareWith: tab1 });
+  tab3.ctx.parseFloat = parseFloat;
+  vm.runInContext(APP_SOURCE, tab3.ctx, { filename: "storage.js" });
+  tab3.ctx.appStorage.saveReadingPosition("ps", 23, 1);
+  assert.deepEqual(JSON.parse(tab3.localStorage.getItem("bible-last-read")), { bookId: "ps", chapter: 23, verse: 1 });
+});
+
+test("계정 데이터를 쓰지 못하는 페이지: 읽던 위치 지우기와 옛 북마크 고쳐 쓰기도 하지 않는다", () => {
+  const position = JSON.stringify({ bookId: "gen", chapter: 1, verse: null });
+  const tree = JSON.stringify([{ type: "bookmark", id: "c", bookId: "matt", chapter: 10, verseSpec: "35a", label: "마태 10:35a" }]);
+  const h = loadStorage({ localStorageInit: { "bible-last-read": position, "bible-bookmarks": tree } });
+  h.ctx.syncAccounts = { writable: () => false };
+  h.syncStoreV2.loadLocal = () => ({ bookmarks: { items: {} } });
+  h.appStorage.clearReadingPosition();
+  h.appStorage.rewriteBookmarks((bm) => { bm.verseSpec = "35"; return true; });
+  h.appStorage.saveReadingPosition("ps", 23, 1);
+  assert.equal(h.localStorage._raw["bible-last-read"], position);
+  assert.equal(h.localStorage._raw["bible-bookmarks"], tree);
+  // 쓸 수 있게 되면(다시 불러온 페이지) 그대로 한다.
+  h.ctx.syncAccounts = { writable: () => true };
   h.appStorage.clearReadingPosition();
   assert.equal(h.localStorage._raw["bible-last-read"], undefined);
 });
