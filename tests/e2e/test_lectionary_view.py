@@ -184,7 +184,7 @@ def test_title_follows_the_choice_and_stays_in_place(desktop_context):
     저녁 전례(설계서 R-6.1-evening — 사용자 결정 2026-10-15)의 대표는 그대로다: 성 토요일의 대표는 성 토요일(적색)이고, 부활밤을
     누르면 제목 부활밤, 「저녁 전례」, 백색, 부활밤 복음, ?obs=, 문서 제목도 부활밤이다. 그 문장이 줄 위에 생겨도 맨 위에서 눌렀으면
     화면을 스크롤하지 않아 제목과 머리 사이의 여백이 그대로다(사용자 결정 2026-11-03, 11-04). 줄을 누르면 돌아온다.
-    성탄 밤은 12.24에 있고 12.25에는 없다."""
+    성탄 밤은 12.25 0시의 감사성찬례라 12.25의 목록에 있고 12.24에는 없다(ADR-083)."""
     page = desktop_context.new_page()
     _open(page, "lectionary/2026-04-04")
     assert page.inner_text(".lect-day") == "성 토요일"
@@ -210,12 +210,15 @@ def test_title_follows_the_choice_and_stays_in_place(desktop_context):
 
     _open(page, "lectionary/2026-12-24")
     assert page.inner_text(".lect-day") == "성탄 1일 전"
-    assert _choices(page) == ["성탄 밤 · 저녁"]
+    assert _choices(page) == []   # 고를 후보가 하나뿐이라 목록이 없다
     assert _colors(page) == ["자색", "대체 청색"]   # 그날 낮(대림 평일)의 색 · 대체색
     assert page.locator(".lect-chip, .lect-chips").count() == 0
     _open(page, "lectionary/2026-12-25")
     assert page.inner_text(".lect-day") == "성탄 낮"
-    assert _choices(page) == ["성탄 새벽"]
+    assert _choices(page) == ["성탄 밤", "성탄 새벽"]   # 처음 여는 것은 성탄 낮이고, 목록은 드리는 차례(밤, 새벽, 낮)다(ADR-083 §3)
+    page.locator(".lect-choice", has_text="성탄 새벽").click()
+    page.wait_for_selector(".lect-day:has-text('성탄 새벽')")
+    assert _choices(page) == ["성탄 밤", "성탄 낮"]
 
 
 def test_choice_rows_fit_on_phones_and_large_type(browser):
