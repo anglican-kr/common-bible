@@ -3724,3 +3724,45 @@ test("115. 탭 2가 받기를 기다리는 사이 탭 1이 B로 로그인하면 
   const items = Object.keys(world.drive.get("B").doc.bookmarks.items).sort();
   assert.deepEqual(items, ["bm-A0", "bm-A1", "bm-B"], "이 기기의 데이터가 B에 합쳐졌다");
 });
+
+test("116. 탭 2가 A의 사용자 정보를 기다리는 사이 탭 1이 B로 로그인하면, 탭 2는 기억한 계정을 A로 되돌리지 않고 드라이브에 요청하지 않으며 다시 불러온다", async () => {
+  // PR #936 리뷰(Copilot): 다시 불러오기가 끝나기 전에 탭 2의 판단이 이어지면 settle이 기억한 계정을 A로 되돌리고,
+  // 그 뒤의 검사도 통과해 B에서 받은 데이터까지 A에 올렸다.
+  const world = makeAccountWorld();
+  world.drive.set("A", fileOf("A", bookmarkItem("bm-A0", 5)));
+  world.drive.set("B", fileOf("B", bookmarkItem("bm-B", 9)));
+  const t1 = loadAccountPage({ world, initialStorage: { [SYNC_ENABLED_KEY]: "1" } });
+  startAccountPage(t1);
+  await t1.machine.acceptRedirectCode("code:A", "v");
+  await t1.settle();
+  const hashA = t1.accounts.rememberedHash();
+  // 탭 2: A의 갱신 토큰으로 조용히 로그인하는데, 사용자 정보가 늦다.
+  let releaseInfo = () => {};
+  let holdA = true;
+  world.userinfo.hook = (token) => (holdA && world.subOf(token) === "A"
+    ? new Promise((r) => { releaseInfo = () => r(null); })
+    : null);
+  const t2 = loadAccountPage({ world, shareWith: t1 });
+  startAccountPage(t2);
+  t2.machine.enable();
+  await t2.settle();
+  // 탭 1: 로그아웃하고 B로 로그인한다. B의 데이터가 이 기기에 합쳐진다.
+  t1.machine.signOut();
+  const t1b = loadAccountPage({ world, shareWith: t1 });
+  t1b.localStorage.setItem(SYNC_ENABLED_KEY, "1");
+  startAccountPage(t1b);
+  await t1b.machine.acceptRedirectCode("code:B", "v");
+  await t1b.settle();
+  const hashB = t1b.accounts.rememberedHash();
+  assert.notEqual(hashB, hashA);
+  const aBefore = JSON.stringify(world.drive.get("A").doc);
+  const requestsBefore = world.requests.length;
+  // 탭 2의 사용자 정보가 이제 온다.
+  holdA = false;
+  releaseInfo();
+  await t2.settle();
+  assert.equal(t2.accounts.rememberedHash(), hashB, "기억한 계정은 B 그대로");
+  assert.deepEqual(world.requests.slice(requestsBefore), [], "탭 2는 드라이브에 요청하지 않는다");
+  assert.equal(JSON.stringify(world.drive.get("A").doc), aBefore, "A의 드라이브는 그대로");
+  assert.equal(t2.reloads.count, 1, "탭 2는 다시 불러온다");
+});

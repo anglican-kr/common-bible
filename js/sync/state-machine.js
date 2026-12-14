@@ -655,6 +655,15 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   async function _rememberAccount(hash) {
     const goesOn = await A.withAccountLock(async () => {
       if (_leftSyncing("account_lock")) return false;
+      // Another tab remembered another account while this page waited (userinfo, the hash, the lock): this page's
+      // memory and token are the previous account's. Settling now would put that account back and let this page
+      // upload the merged data to it (PR #936 review). Reload instead, as _accountMoved does.
+      if (!A.writable()) {
+        L.log({ kind: "ACTION", event: "ACCOUNT_MISMATCH", at: "settle" });
+        _hold("reloading");
+        reloadApp();
+        return false;
+      }
       const result = A.settle(hash);
       // Not saved: no sync this session. The previous account would stay remembered: another tab holding its token
       // would not reload, and that account's next sign-in would find this account's cache as its own.
