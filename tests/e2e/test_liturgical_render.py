@@ -123,29 +123,30 @@ def test_발췌_렌더는_전체_장_기준_인스턴스_키를_따른다(deskto
     assert ids == ["v9-2"], ids
 
 
-_JOB32_BOOKMARK = [{
-    "type": "bookmark", "id": "bm-job32", "bookId": "job", "chapter": 32,
-    "label": "욥기 32장 발췌", "verseSpec": "5-9",
+_SIR29_BOOKMARK = [{
+    "type": "bookmark", "id": "bm-sir29", "bookId": "sir", "chapter": 29,
+    "label": "집회서 29장 발췌", "verseSpec": "11-15",
 }]
 
 
 def test_중복_마커_장의_발췌_id가_전체_장_렌더와_일치한다(browser):
-    """욥 32:9 는 원본 절 마커 중복으로 number=9 가 둘이다(서수 폴백 `~2`).
+    """집회 29:15 는 원본 절 마커 중복으로 number=15 가 둘이다(서수 폴백 `~2`, known-issues §11.2).
     발췌 렌더의 DOM id 는 전체 장 렌더와 같아야 한다 — selKeys 전달이
-    어긋나면(정렬 밀림 등) 여기서 갈라진다."""
+    어긋나면(정렬 밀림 등) 여기서 갈라진다. 처음에는 욥 32:9 로 시험했는데, 데이터 PR #116(2026-12-09)이
+    그 절 번호를 고쳐 중복이 없어졌다. 집회 29:15 도 고쳐지면 이 시험은 맞는 장을 다시 찾거나 지운다."""
     ctx = browser.new_context()
     page = ctx.new_page()
     page.add_init_script("localStorage.removeItem('bible-bookmarks');")
-    _open(page, "job/32")
+    _open(page, "sir/29")
     full_ids = page.eval_on_selector_all(
         "article.chapter-text .verse[id]", "els => els.map(e => e.id)")
-    assert "v9" in full_ids and "v9-2" in full_ids, full_ids  # 중복 쌍 전제 확인
-    page.evaluate(f"() => window.syncStoreV2.saveBookmarks({json.dumps(_JOB32_BOOKMARK)})")
+    assert "v15" in full_ids and "v15-2" in full_ids, full_ids  # 중복 쌍 전제 확인
+    page.evaluate(f"() => window.syncStoreV2.saveBookmarks({json.dumps(_SIR29_BOOKMARK)})")
     _open(page, "read")
     sub_ids = page.eval_on_selector_all("#app .verse[id]", "els => els.map(e => e.id)")
     assert len(sub_ids) == len(set(sub_ids)), f"DOM id 중복: {sub_ids}"
     assert set(sub_ids) <= set(full_ids), f"전체 장에 없는 id: {set(sub_ids) - set(full_ids)}"
-    assert "v9" in sub_ids and "v9-2" in sub_ids, sub_ids
+    assert "v15" in sub_ids and "v15-2" in sub_ids, sub_ids
     ctx.close()
 
 

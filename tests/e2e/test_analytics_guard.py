@@ -37,10 +37,12 @@ from .conftest import (
     wait_app_ready,
 )
 
-# CSP가 허용한 바깥 주소 가운데 애널리틱스가 아닌 것. 드라이브 동기화와 로그인(OAuth), 그리고 글꼴이 쓴다.
+# CSP가 허용한 바깥 주소 가운데 애널리틱스가 아닌 것. 드라이브 동기화와 로그인(OAuth), 글꼴, 그리고 업데이트 알림의 릴리스 노트
+# (`js/app/release-notes.js`가 GitHub에서 받는다, PR #906)가 쓴다.
 NOT_ANALYTICS = {
     "oauth2.googleapis.com", "www.googleapis.com", "content.googleapis.com",
     "fonts.googleapis.com", "fonts.gstatic.com",
+    "api.github.com",
 }
 
 # 구글 태그가 요청을 보내는 것이 확인된 주소(원장 `docs/changes/2026-11-24-csp-google-signals.md`)와 태그 스크립트의 주소.
