@@ -1,4 +1,5 @@
 ---
+pr: 930
 date: 2026-12-14
 branch: fix/screen-count-sync
 title: "fix: 화면으로 끝까지 읽어 센 장도 바로 동기화하기"
