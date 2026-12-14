@@ -2651,7 +2651,8 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 .offline-row,
 .auto-update-row,
 .sunset-row,
-.debug-row {
+.debug-row,
+.drive-check-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -2667,6 +2668,13 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 /* 「디버깅」 (ADR-077 §2): while on, the hint to use the app as when the problem came goes across the row below. */
 .debug-row > :last-child { margin-left: 0; }
 .debug-caption {
+  grid-column: 1 / -1;
+  line-height: var(--leading-normal);
+}
+/* 「드라이브 확인」 (dev hosts only, drive-check.js): the step it is on, then that it finished, across the row below. */
+.drive-check-row > :last-child { margin-left: 0; }
+.drive-check-row .settings-action-btn { justify-self: end; }
+.drive-check-caption {
   grid-column: 1 / -1;
   line-height: var(--leading-normal);
 }

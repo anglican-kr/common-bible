@@ -108,6 +108,8 @@ const SHELL_FILES = [
   "/js/app/release-notes.js",
   // 설정 「디버깅」의 「보내기」가 import()로 불러오는 진단 정보 모듈(ADR-077 §4).
   "/js/app/diagnostics.js",
+  // dev 호스트의 설정 「디버깅」에서 「드라이브 확인」이 import()로 불러오는 모듈. 운영에서는 불러오지 않지만 닫힘 검사가 따라간다.
+  "/js/app/drive-check.js",
   "/js/search-worker.js",
   "/css/style.css",
   "/version.json",

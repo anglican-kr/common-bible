@@ -2046,15 +2046,15 @@ def test_screen_diagnostic_logs_what_lies_at_the_top_of_the_screen(browser):
 
 
 def test_debug_switch_shows_its_rows_and_off_clears_the_logs(browser):
-    """「디버깅」 is the last row of 시스템. On, the hint and the rows 「진단 정보」 and 「재생 기록」 show; off hides them, keeps
-    「0」 (a dev host's default is on) and clears the play and screen logs. On again starts both logs from that moment
-    (ADR-077 §1-§3)."""
+    """「디버깅」 is the last row of 시스템. On, the hint and the rows 「진단 정보」 and 「재생 기록」 show, and on a dev host
+    (localhost is one) 「드라이브 확인」 below them; off hides them, keeps 「0」 (a dev host's default is on) and clears the
+    play and screen logs. On again starts both logs from that moment (ADR-077 §1-§3)."""
     ctx, page = _debug_page(browser, init_scripts=[DEBUG_LOG_LINE])
     try:
         view = page.locator(".settings-view")
         rows = page.evaluate("""() => [...document.querySelectorAll('.settings-view .settings-section')].at(-1)
           .querySelectorAll(':scope > .settings-row').length""")
-        last_row = view.locator(".settings-section").last.locator(":scope > .settings-row").nth(rows - 3)
+        last_row = view.locator(".settings-section").last.locator(":scope > .settings-row").nth(rows - 4)
         assert "디버깅" in last_row.text_content()
         switch = _debug_switch(page)
         assert switch.is_checked()
@@ -2063,12 +2063,13 @@ def test_debug_switch_shows_its_rows_and_off_clears_the_logs(browser):
         assert switch.get_attribute("aria-describedby") == hint.get_attribute("id")
         assert view.get_by_role("button", name="진단 정보 보내기", exact=True).is_visible()
         assert view.get_by_role("button", name="재생 기록 지우기", exact=True).is_visible()
+        assert view.get_by_role("button", name="드라이브 확인 시작", exact=True).is_visible()
         assert "앞 페이지의 줄" in page.evaluate("() => window.audioLog.report()")
 
         switch.click()
         assert not switch.is_checked()
         assert not hint.is_visible()
-        for name in ("진단 정보 보내기", "재생 기록 지우기"):
+        for name in ("진단 정보 보내기", "재생 기록 지우기", "드라이브 확인 시작"):
             button = view.locator(f'button[aria-label="{name}"]')
             assert button.count() == 1 and not button.is_visible(), name
         assert _ls(page, "bible-debug") == "0"
@@ -2083,6 +2084,21 @@ def test_debug_switch_shows_its_rows_and_off_clears_the_logs(browser):
         assert len(lines) == 1 and "디버깅 켬 navigate /settings" in lines[0], lines
         screen = page.evaluate("() => window.viewportDiag.report()").split("켠 때부터):\n", 1)[1].splitlines()
         assert screen[0].split(": ", 1)[0].endswith(" on"), screen
+    finally:
+        ctx.close()
+
+
+def test_drive_check_asks_to_connect_first(browser):
+    """「드라이브 확인」 needs the sign-in of 「백업 & 동기화」: without it the press says so and sends nothing."""
+    ctx, page = _debug_page(browser)
+    try:
+        page.evaluate(RECORD_ANNOUNCEMENTS)
+        requests = []
+        page.on("request", lambda r: requests.append(r.url) if "googleapis.com" in r.url else None)
+        page.locator(".settings-view").get_by_role("button", name="드라이브 확인 시작", exact=True).click()
+        page.wait_for_selector("#notice-stack .snackbar:text-is('백업 & 동기화를 먼저 연결해 주세요.')")
+        assert requests == []
+        assert page.locator(".settings-view .drive-check-caption").is_hidden()
     finally:
         ctx.close()
 

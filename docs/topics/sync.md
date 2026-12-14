@@ -1,6 +1,6 @@
 # Drive 동기화, OAuth
 
-소유 코드: `js/drive-sync.js`, `js/sync/*.js`
+소유 코드: `js/drive-sync.js`, `js/sync/*.js`, `js/app/drive-check.js`
 
 북마크, 설정, 읽기 기록을 사용자의 Google Drive(앱 전용 숨은 폴더 appdata)에 동기화하는 일과, 로그인(OAuth PKCE)과 토큰 교환을 다룬다. 토큰 교환은 서버의 nginx가 대신 해 준다(BFF). 동기화 저장소의 형식과 병합 규칙은 이 문서가, 북마크 자체는 북마크 주제 문서(`topics/bookmark.md`)가 다룬다.
 
@@ -28,6 +28,12 @@
   - 동기화 기록(`debug-log.js`)은 지금처럼 메모리에 늘 적는다(최근 200줄과 오류 20줄). 「디버깅」의 「보내기」가 복사하는 글(`dump`)을 진단 정보에 담는다(`topics/design-system.md` 「디버깅」). 전에는 연결한 동안 「백업 & 동기화」 설명 안의 「동기화 진단 정보 복사」가 복사했다.
   - 이메일을 받은 일은 받았는지만 적는다(`EMAIL_FETCHED ok:true`). 주소를 가리는 `mask("email")`도 첫 글자와 도메인을 남기지 않고 `[email]`이다. 토큰은 메모리에 8자리 지문으로, 파일 식별자는 끝 8자리로 적지만 `dump`에는 나오지 않는다.
   - 테스트: 유닛(`debug-log.test.js`의 4, 5), e2e(`test_drive_sync.py`의 `test_drive_sync_log_leaves_out_the_account`).
+- **dev 주소에서는 설정 「디버깅」의 「드라이브 확인」으로 실제 드라이브의 동작을 잰다** (2026-12-14, 설계 `docs/design/drive-sync-redesign.md` 「구현 전에 확인할 것」).
+  - dev 호스트(dev.anglican.kr과 로컬, `helpers.js isDevHost`)에서 「디버깅」을 켜면 「재생 기록」 아래에 「드라이브 확인」과 「시작」 단추가 있다. 누르면 로그인한 계정의 appDataFolder에 시험 파일(`dev-check-<무작위>.json`) 하나를 만들고, 고치고, 크기마다 두 번씩 올리고, 지운다(`drive-check.js runDriveCheck`). 동기화 파일은 목록으로 읽기만 한다. 확인하는 동안 단추 아래에 지금 하는 일을 보이고, 설정을 닫아도 확인은 이어진다.
+  - 재는 것: `userinfo`가 `sub`을 주는지(값은 적지 않고 숫자인지와 길이만), 목록과 올리기 응답의 `md5Checksum`과 `version`, `modifiedTime`을 보내지 않았을 때 서버가 적은 값과 기기 시각의 차이, 만든 파일과 고친 내용과 지운 파일이 목록에 보이기까지의 시간(0.5초마다 30초까지), 16KB, 70KB, 300KB를 올리는 시간이다. 앱 관리 메뉴의 이름은 사람이 본다.
+  - 결과는 진단 정보의 맨 끝 절 「드라이브 확인」이 되어 「보내기」로 받는다(`diagnostics.js buildReport`). 계정의 값, 토큰, 파일 식별자는 적지 않는다(ADR-077 §5). 「디버깅」을 끄면 결과도 지운다.
+  - 토큰은 운영 주소가 아닐 때만 `driveSync.getAccessToken`으로 읽을 수 있다. 401을 받으면 멈추고, 중간에 멈춰 남은 시험 파일은 다음 확인이 이름으로 찾아 지운다. 연결하지 않았으면 「백업 & 동기화를 먼저 연결해 주세요.」를 띄운다.
+  - 테스트: 유닛 `drive-check.test.js`, `diagnostics.test.js`, e2e `test_drive_sync.py`의 `test_drive_check_result_goes_with_the_diagnostics`, `test_settings.py`의 `test_drive_check_asks_to_connect_first`.
 - **연결을 해제하면 기기에 남은 로그인 정보를 쓰지 않는다** (2026-12-07, PR #863).
   - 연결 해제(「파일 유지」, 「파일도 삭제」, `refresh-store.js clearRefreshToken`)는 IndexedDB에 가기 전에 `localStorage`의 지움 표시(`bible-drive-token-generation`)에 새 임의 값을 쓴다. 기다리지 않는 호출(`signOut`)에서도 돌아오기 전에 쓴다.
   - 로그인 정보(refresh token)는 저장을 시작할 때 본 표시 값(`gen`)과 함께 저장하고, 읽을 때 그 값이 지금 표시와 같아야 쓴다. 다르면 지우고 「토큰 없음」으로 답한다. 다음 연결은 동의를 거친다.
@@ -199,7 +205,7 @@ Drive와 주고받는 함수(전송 함수)가 실패를 정상 결과와 같은
 
 ## 남은 일
 
-- **드라이브 동기화를 기기마다 기능별 파일로 바꾼다**(설계 `docs/design/drive-sync-redesign.md`, 사용자 승인 2026-12-13). 파일마다 쓰는 기기를 하나로 하고, 기기의 데이터를 구글 계정마다 나누며, 새 버전은 `sync.json`을 읽기만 한다. 구현은 여섯 단계(설계의 「구현 단계」)이고, 결정은 ADR-079(0단계), ADR-080(1단계), ADR-081(2-5단계)에 있다. 0단계(동기화하는 때와 알림)는 마쳤다(2026-12-14). 단계마다 계획을 먼저 쓴다(`docs/design/drive-sync-redesign-plan.md` 「다음 단계」). 1단계를 시작하기 전에 실제 드라이브의 값을 사용자의 다른 개인 계정으로 dev에서 확인한다(사용자 결정 2026-12-14). 그 확인에 쓸 단추는 Claude가 dev 주소에서만 보이게 설정 「디버깅」 아래에 만든다.
+- **드라이브 동기화를 기기마다 기능별 파일로 바꾼다**(설계 `docs/design/drive-sync-redesign.md`, 사용자 승인 2026-12-13). 파일마다 쓰는 기기를 하나로 하고, 기기의 데이터를 구글 계정마다 나누며, 새 버전은 `sync.json`을 읽기만 한다. 구현은 여섯 단계(설계의 「구현 단계」)이고, 결정은 ADR-079(0단계), ADR-080(1단계), ADR-081(2-5단계)에 있다. 0단계(동기화하는 때와 알림)는 마쳤다(2026-12-14). 단계마다 계획을 먼저 쓴다(`docs/design/drive-sync-redesign-plan.md` 「다음 단계」). 1단계를 시작하기 전에 실제 드라이브의 값을 사용자의 다른 개인 계정으로 dev에서 확인한다(사용자 결정 2026-12-14). 그 확인에 쓸 단추는 dev 주소의 설정 「디버깅」에 만들었다(2026-12-14, 「지금 동작」의 「드라이브 확인」).
 - **읽기 기록을 파일로 내보내고 가져오기**(검토할 것, 2026-12-12). 구글 계정을 연결하지 않는 사람이 기기를 옮길 때 쓴다. 내보내기는 이 기기 DB의 모든 건과 지금 상태의 기록(장 횟수, 멈춘 곳 등)을 담고, 가져오기는 건을 DB에 넣고 같은 건은 하나만 남긴다. 가져온 건은 드라이브 동기화의 규칙대로 이 기기의 파일로 올라간다(`docs/design/drive-sync-redesign.md`). 장 횟수는 기기 식별자째 동기화 병합과 같은 규칙으로 합친다. 북마크 내보내기와 가져오기(ADR-040)와 한 파일로 할지는 정하지 않았다.
 
 - **known-issues §15.5** **앱이 모르는 필드만 바뀐 항목은 동기화되지 않는다**(main부터).
