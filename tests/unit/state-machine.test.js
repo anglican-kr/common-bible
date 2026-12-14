@@ -2946,3 +2946,120 @@ test("94. pull은 도는 사이클이나 기다리는 다시 시도가 있으면
   assert.equal(machine.getState(), "IDLE");
   assert.ok(!logEntries.some((e) => e.event === "SYNC_THROTTLED"), "pull의 건너뜀은 기록하지 않는다");
 });
+
+test("95. pull은 앱으로 돌아올 때의 동기화(throttle 폴)를 대신하지 않는다 — 바로 뒤의 폴도, 도는 pull 중의 폴도 보통 동기화로 돈다", async () => {
+  let mode = "ok";
+  /** @type {(v: any) => void} */
+  let release = () => {};
+  const { machine, drain, logEntries } = loadMachine({
+    initialRefreshToken: "rt-x",
+    initialStorage: { [CACHE_FILE_ID_KEY]: "fid-cached", [CACHE_ETAG_KEY]: '"e-cached"', [CACHE_SYNCED_HASH_KEY]: "0" },
+    overrideStubs: { T: { downloadSyncFile: () => {
+      if (mode === "hold") return new Promise((r) => { release = r; });
+      return Promise.resolve({ doc: null, etag: null, status: 304 });
+    } } },
+  });
+  const downloads = () => logEntries.filter((e) => e.event === "DOWNLOAD").length;
+  machine.enable();
+  await drain(8);
+  // 보통 동기화가 끝난 지 1ms 넘게 지난 뒤 pull이 끝났다. 앱으로 돌아올 때의 폴은 보통 동기화로부터의 시간만 센다.
+  await new Promise((r) => setTimeout(r, 5));
+  machine.requestSync({ pull: true });
+  await drain(8);
+  assert.ok(logEntries.some((e) => e.event === "PULL"));
+  const before = downloads();
+  machine.requestSync({ throttleMs: 2 });
+  await drain(8);
+  assert.equal(downloads(), before + 1, "pull 바로 뒤의 폴도 돈다");
+  assert.ok(!logEntries.some((e) => e.event === "SYNC_THROTTLED"));
+
+  // 도는 pull 중에 온 폴은 끝난 뒤 보통 사이클을 한 번 더 남긴다
+  await new Promise((r) => setTimeout(r, 5));
+  mode = "hold";
+  machine.requestSync({ pull: true });
+  await drain(4);
+  assert.equal(machine.getState(), "SYNCING");
+  machine.requestSync({ throttleMs: 15_000 });
+  mode = "ok";
+  release({ doc: null, etag: null, status: 304 });
+  await drain(10);
+  assert.equal(downloads(), before + 3, "pull 뒤에 보통 사이클이 돈다");
+  assert.equal(machine.getState(), "IDLE");
+});
+
+test("96. pull이 드라이브에서 파일이 사라진 것(404)을 보면 만들지 않고 다시 시도도 남기지 않는다", async () => {
+  let gone = false;
+  const uploads = [];
+  const { machine, drain, fireAllTimers } = loadMachine({
+    initialRefreshToken: "rt-x",
+    useRealTimers: false,
+    initialStorage: { [CACHE_FILE_ID_KEY]: "fid-cached", [CACHE_ETAG_KEY]: '"e-cached"', [CACHE_SYNCED_HASH_KEY]: "0" },
+    overrideStubs: { T: {
+      findSyncFileId: async () => ({ status: 200, fileId: null }),
+      downloadSyncFile: async () => ({ doc: null, etag: null, status: gone ? 404 : 304 }),
+      uploadSyncFile: async () => { uploads.push(1); return { ok: true, status: 200, etag: '"e1"', fileId: "fid-new" }; },
+    } },
+  });
+  machine.enable();
+  await drain(8);
+  assert.equal(machine.getState(), "IDLE");
+  // 다른 기기가 「파일도 삭제」로 지운 뒤의 pull
+  gone = true;
+  machine.requestSync({ pull: true });
+  await drain(8);
+  fireAllTimers();
+  await drain(8);
+  assert.equal(machine.getState(), "IDLE");
+  assert.equal(uploads.length, 0, "pull도, 그 뒤의 다시 시도도 파일을 만들지 않는다");
+  // 다음 보통 동기화가 만든다
+  machine.requestSync();
+  await drain(8);
+  assert.equal(uploads.length, 1);
+});
+
+test("97. OFFLINE에서 pull은 30초 창마다 한 번만 다시 연결한다 — 10초마다 토큰을 갱신하지 않는다", async () => {
+  let refreshes = 0;
+  const { machine, drain, ctx } = loadMachine({
+    initialRefreshToken: "rt-x",
+    onlineFlag: false,
+    findFileId: "fid",
+    overrideStubs: { T: {
+      downloadSyncFile: async () => ({ doc: null, etag: null, status: 500 }),
+      refreshAccessToken: async () => { refreshes++; return refreshes === 1
+        ? { ok: true, status: 200, access_token: "at-1" }
+        : { ok: false, status: 0 }; },
+    } },
+  });
+  machine.enable();
+  await drain(8);
+  assert.equal(machine.getState(), "OFFLINE");
+  // 인터넷이 막힌 와이파이: 기기는 온라인으로 보인다
+  ctx.navigator.onLine = true;
+  const before = refreshes;
+  for (let i = 0; i < 3; i++) {
+    machine.requestSync({ pull: true, throttleMs: 30_000 });
+    await drain(8);
+  }
+  assert.equal(machine.getState(), "OFFLINE");
+  assert.equal(refreshes, before + 1, "30초 안의 pull 셋은 한 번만 다시 연결한다");
+  // 사용자가 시작한 요청은 그대로 다시 연결한다
+  machine.requestSync();
+  await drain(8);
+  assert.equal(refreshes, before + 2);
+});
+
+test("98. pull이 다른 기기의 변경을 저장하지 못하면 알리지 않는다 — 저장 공간 안내는 한 번, 「불러오지 못했습니다」는 정한 때의 동기화가 띄운다", async () => {
+  // 저장 공간 안내는 앱을 연 때의 동기화가 이미 한 번 띄웠다(저장할 때까지 다시 띄우지 않는다).
+  for (const outcome of ["failed", "full"]) {
+    const h = mergeSaveMachine({ outcome });
+    h.machine.enable();
+    await h.drain(8);
+    h.snackbar.length = 0;
+    for (let i = 0; i < 3; i++) { h.machine.requestSync({ pull: true }); await h.drain(8); }
+    assert.deepEqual(h.uploads, [], outcome);
+    assert.deepEqual(h.snackbar, [], `${outcome}: 받기만 하는 동안`);
+    h.machine.requestSync();
+    await h.drain(8);
+    assert.deepEqual(h.snackbar, outcome === "full" ? [] : ["다른 기기에서 변경된 데이터를 불러오지 못했습니다."], `${outcome}: 정한 때`);
+  }
+});

@@ -131,6 +131,15 @@ function createSyncMachine({ onStateChange } = {}) {
   // full 1+s round-trip even when nothing has changed. 0 means no cycle has
   // completed yet, so the first request always proceeds.
   let _lastSyncEndAt = 0;
+  // The same for the last cycle that could upload (not a receive-only `pull`). A non-pull poll (returning to the app,
+  // ADR-079 §1) throttles on this one: a pull just before it uploaded nothing, so it must not stand in for that sync.
+  let _lastFullSyncEndAt = 0;
+  // Whether the running cycle is receive-only. A non-pull poll arriving during it is not served by it (it uploads
+  // nothing), so it is kept for one more cycle like a user-driven request.
+  let _cyclePull = false;
+  // When a receive-only request last tried to reconnect from OFFLINE (NET_RECOVERED). Pulls ask every 10 s, and each
+  // reconnect is a token refresh — so from OFFLINE a pull reconnects at most once per its throttle window.
+  let _lastPullRecoverAt = 0;
   // Set when a merged doc was refused for lack of room and the notice was shown. While storage stays full every cycle
   // is refused again — and cycles run on each scroll stop and chapter change — so the notice is shown once until a
   // merged doc saves (사용자 결정 2026-10-31).
@@ -635,9 +644,10 @@ function createSyncMachine({ onStateChange } = {}) {
   /**
    * @param {import("../types.js").SyncDoc} merged
    * @param {boolean} hadRemoteChanges
+   * @param {boolean} [pull] a receive-only cycle (ADR-079 §1): it does not say a refused save of other devices' changes
    * @returns {import("../types.js").SaveOutcome} the merged doc's save — anything but "saved" leaves this device as it was
    */
-  function _applyMergedDoc(merged, hadRemoteChanges) {
+  function _applyMergedDoc(merged, hadRemoteChanges, pull = false) {
     // 옛 버전의 북마크 절 범위(2026-06-06 #205 전의 줄 글자)는 지금 표기로 옮겨 저장한다 — per-item times unchanged,
     // so the merge's pick between two copies of one time cannot bring the old form back (coding-pitfalls §38).
     if (typeof window.migrateLegacyBookmarkDoc === "function") window.migrateLegacyBookmarkDoc(merged);
@@ -653,7 +663,8 @@ function createSyncMachine({ onStateChange } = {}) {
           _snackbar("저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.");
           _storageFullNoticed = true;
         }
-      } else if (hadRemoteChanges) {
+      } else if (hadRemoteChanges && !pull) {
+        // 받기만 하는 동기화는 30초쯤마다 돌아, 같은 실패를 그때마다 알리게 된다. 그 알림은 정한 때의 동기화가 띄운다.
         _snackbar("다른 기기에서 변경된 데이터를 불러오지 못했습니다.");
       }
       return outcome;
@@ -734,6 +745,7 @@ function createSyncMachine({ onStateChange } = {}) {
   /** @param {boolean} pull */
   async function _syncCycle(pull) {
     _syncPending = true;
+    _cyclePull = pull;
     try {
       if (!_token) throw new Error("no_token");
       if (pull) L.log({ kind: "ACTION", event: "PULL" });
@@ -793,6 +805,9 @@ function createSyncMachine({ onStateChange } = {}) {
         // Drop the cache so the next cycle re-discovers via files.list and
         // creates a fresh sync.json.
         _clearCache();
+        // A receive-only cycle creates nothing, and a failure would schedule a full retry that does — within seconds.
+        // The next full cycle re-creates the file.
+        if (pull) { dispatch({ type: "SYNC_DONE" }); return; }
         dispatch({ type: "SYNC_FAIL", reason: `http_${dlStatus}` });
         return;
       }
@@ -890,7 +905,7 @@ function createSyncMachine({ onStateChange } = {}) {
       // would have dropped is only counted, so a copied diagnostic shows whether stage 2 would ever drop anything.
       const baseWouldDrop = V2.goneFromDrive(fileId, local, remote).length;
       L.log({ kind: "ACTION", event: "MERGE", localMaxU, remoteMaxU, mergedMaxU, hadRemoteChanges, baseWouldDrop });
-      if (_applyMergedDoc(merged, hadRemoteChanges) !== "saved") {
+      if (_applyMergedDoc(merged, hadRemoteChanges, pull) !== "saved") {
         // The payload is read back from local storage (buildSyncPayload), which still holds the doc from before the
         // merge — uploading it would put Drive back to it and drop the other devices' edits for every device. That holds
         // even when no newer time came in: of two copies with the same time the merge keeps Drive's, so the stored doc
@@ -967,7 +982,9 @@ function createSyncMachine({ onStateChange } = {}) {
       dispatch({ type: "SYNC_FAIL", reason: msg === "no_token" ? "no_token" : "exception" });
     } finally {
       _syncPending = false;
+      _cyclePull = false;
       _lastSyncEndAt = Date.now();
+      if (!pull) _lastFullSyncEndAt = _lastSyncEndAt;
     }
   }
 
@@ -1204,15 +1221,23 @@ function createSyncMachine({ onStateChange } = {}) {
     const throttleMs = opts?.throttleMs;
     const pull = opts?.pull === true;
     const isPoll = pull || (typeof throttleMs === "number" && throttleMs > 0);
-    // A poll during a cycle is already served by it; a user-driven request is kept for one more cycle.
-    if (_state === S.SYNCING && !isPoll) { _resyncRequested = true; return; }
+    // A poll during a cycle is already served by it; a user-driven request is kept for one more cycle. A receive-only
+    // cycle serves only pulls: it uploads nothing, so any other request during it is kept too.
+    if (_state === S.SYNCING && (!isPoll || (_cyclePull && !pull))) { _resyncRequested = true; return; }
     // OFFLINE waits for the `online` event, which never fires on a device that stayed online (requests
-    // that kept failing while connected) — any request retries from there instead.
-    if (_state === S.OFFLINE && navigator.onLine) { dispatch({ type: "NET_RECOVERED" }); return; }
+    // that kept failing while connected) — any request retries from there instead. A pull does so once per its window.
+    if (_state === S.OFFLINE && navigator.onLine) {
+      if (pull && typeof throttleMs === "number" && Date.now() - _lastPullRecoverAt < throttleMs) return;
+      if (pull) _lastPullRecoverAt = Date.now();
+      dispatch({ type: "NET_RECOVERED" });
+      return;
+    }
     if (_state !== S.IDLE) return;
     if (pull && _ctx.backoffTimer) return;
-    if (isPoll && typeof throttleMs === "number" && _lastSyncEndAt > 0) {
-      const elapsed = Date.now() - _lastSyncEndAt;
+    // A pull waits for any cycle; any other poll only for one that could upload.
+    const lastEndAt = pull ? _lastSyncEndAt : _lastFullSyncEndAt;
+    if (isPoll && typeof throttleMs === "number" && lastEndAt > 0) {
+      const elapsed = Date.now() - lastEndAt;
       if (elapsed < throttleMs) {
         if (!pull) L.log({ kind: "ACTION", event: "SYNC_THROTTLED", elapsedMs: elapsed, throttleMs });
         return;
