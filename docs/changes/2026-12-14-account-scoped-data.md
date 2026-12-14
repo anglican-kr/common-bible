@@ -1,4 +1,5 @@
 ---
+pr: 936
 date: 2026-12-14
 branch: feat/account-scoped-data
 title: "feat: 한 기기는 한 구글 계정과 동기화하기"
