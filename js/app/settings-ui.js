@@ -1145,6 +1145,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       if (btn) {
         btn.disabled = driveCheck.running;
         btn.textContent = driveCheck.running ? "확인 중" : "시작";
+        // The name carries the text shown (WCAG 2.5.3): a running check is not read as 「시작」.
+        btn.setAttribute("aria-label", driveCheck.running ? "드라이브 확인 중" : "드라이브 확인 시작");
       }
       if (cap) {
         cap.textContent = driveCheck.running
