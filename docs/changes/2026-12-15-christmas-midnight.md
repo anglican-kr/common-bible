@@ -1,4 +1,5 @@
 ---
+pr: 940
 date: 2026-12-15
 branch: feat/christmas-midnight
 title: "feat: 성탄 밤 감사성찬례를 성탄일 0시로 옮기기"
