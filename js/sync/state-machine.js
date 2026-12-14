@@ -693,7 +693,7 @@ function createSyncMachine({ onStateChange, askAccountMerge, reloadApp = () => l
       // "ask": 닫기는 「합치지 않기」가 아니다(해석 4). 이 기기의 데이터를 버리지 않고 그 세션은 기다린다.
       /** @type {"merge" | "discard" | null} */
       let answer = null;
-      try { answer = askAccountMerge ? await askAccountMerge() : null; } catch { answer = null; }
+      try { answer = askAccountMerge ? await askAccountMerge({ email }) : null; } catch { answer = null; }
       L.log({ kind: "ACTION", event: "ACCOUNT_ASK", answer: answer ?? "closed" });
       if (_leftSyncing("account_ask")) return "stop";
       if (answer === "merge") return _adopt(hash) ? "go" : "stop";
@@ -1561,6 +1561,7 @@ function createSyncMachine({ onStateChange, askAccountMerge, reloadApp = () => l
 window.createSyncMachine = createSyncMachine;
 window._syncScope = SCOPE;
 window._syncRedirectAttemptsKey = REDIRECT_ATTEMPTS_KEY;
+window._syncSwitchFailedText = SWITCH_FAILED_TEXT;
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that
 // this file is module-scoped, isolating function/typedef names.

@@ -3240,16 +3240,19 @@ test("103. 처음 로그인: 흔적 없음은 묻지 않고 합친다", async ()
 test("104. 처음 로그인: 흔적이 있고 이메일이 다르면 묻는다 — 합치면 올리고, 합치지 않으면 버리고 다시 불러온다", async () => {
   const run = async (answer) => {
     const { requests, T } = countDrive();
+    const asked = [];
     const h = loadMachine({
       accounts: { active: null, firstDecision: "ask" },
       overrideStubs: { T },
-      machineOpts: { askAccountMerge: async () => answer },
+      machineOpts: { askAccountMerge: async (opts) => { asked.push(opts); return answer; } },
     });
     await h.machine.acceptRedirectCode("code", "verifier");
     await h.drain(10);
-    return { ...h, requests };
+    return { ...h, requests, asked };
   };
   const merged = await run("merge");
+  // 묻는 창의 본문이 그 토큰의 userinfo 이메일을 쓴다. 저장된 이메일은 흔적의 다른 계정의 것일 수 있다.
+  assert.deepEqual(JSON.parse(JSON.stringify(merged.asked)), [{ email: "test@example.com" }]);
   assert.deepEqual(merged.stubs.A.calls.adopt, ["h:test-sub"]);
   assert.deepEqual(merged.requests, ["find", "upload"], "합치면 지금 데이터를 올린다");
   assert.equal(merged.reloads.count, 0);

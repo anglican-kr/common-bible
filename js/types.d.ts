@@ -226,10 +226,11 @@ export interface SyncMachineCtx {
 }
 
 // createSyncMachine options (drive-sync.js). askAccountMerge: whether to merge this device's data into the signed-in
-// account (account-ui.js), null when the question was closed. reloadApp: reloads the page after an account change.
+// account (account-ui.js; `email` is that account's, from its token's userinfo), null when the question was closed.
+// reloadApp: reloads the page after an account change.
 export interface SyncMachineOptions {
   onStateChange?: (state: SyncState) => void;
-  askAccountMerge?: () => Promise<"merge" | "discard" | null>;
+  askAccountMerge?: (opts: { email: string | null }) => Promise<"merge" | "discard" | null>;
   reloadApp?: () => void;
 }
 
@@ -614,8 +615,12 @@ export interface SyncAccountsApi {
   switchAccount: (to: string) => Promise<"switched" | "failed">;
   /** Finishes a switch that stopped; "none" when there is none. */
   resumeSwitch: () => Promise<"none" | "resumed" | "failed">;
+  /** The start's resumeSwitch() — app.js sets it before anything else; initDriveSync waits for it ("none" until set). */
+  ready: Promise<"none" | "resumed" | "failed">;
   /** No switch under way and the account in use is the one this page knows. */
   writable: () => boolean;
+  /** Whether another tab's localStorage write means this page reloads: a switch began, or `active` changed (해석 10). */
+  reloadsOnStorage: (e: { key: string | null; oldValue: string | null; newValue: string | null }) => boolean;
 }
 
 // ── Debug log ────────────────────────────────────────────────────────────────
@@ -643,7 +648,8 @@ export interface SyncDebugLog {
 // ── Drive sync facade (drive-sync.js) ────────────────────────────────────────
 
 export interface DriveSyncFacade {
-  initDriveSync: () => void;
+  // Waits for the start's resumeSwitch (syncAccounts.ready) before sync starts; false when the page reloads instead.
+  initDriveSync: () => Promise<boolean>;
   signIn: () => void;
   signOut: () => void;
   deleteRemoteFile: () => Promise<boolean | null>;
@@ -1987,6 +1993,8 @@ declare global {
     _syncFileName?: string;
     _syncScope?: string;
     _syncRedirectAttemptsKey?: string;
+    /** The snackbar when an account switch failed (state-machine.js); drive-sync.js shows it when the start's resume fails. */
+    _syncSwitchFailedText?: string;
     // PKCE callback stash — populated by the IIFE in drive-sync.js, consumed
     // by initDriveSync().
     __pendingRedirectCode?: { code: string; verifier: string };
@@ -2043,7 +2051,7 @@ declare global {
     // js/app/account-ui.js (ADR-080 §2, §3): the merge question (null when closed) and the notice after an account
     // change reloaded the page. drive-sync.js hands askMerge to the state machine.
     appAccountUi?: {
-      askMerge: () => Promise<"merge" | "discard" | null>;
+      askMerge: (opts?: { email?: string | null }) => Promise<"merge" | "discard" | null>;
       noticeAfterReload: () => void;
     };
     // settings-ui.js: closes the 「진단 정보 보내기」 consent dialog if it is open (ADR-077 §4). app.js's Escape calls it.

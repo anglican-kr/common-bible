@@ -102,13 +102,18 @@ window._showSyncSnackbar = function (msg) {
   setTimeout(() => el.remove(), 3500);
 };
 
+// The one way this page reloads after an account change: the machine's (a switch, 「합치지 않기」), the start's resume and
+// another tab's switch (구현 계획 해석 5, 6, 10).
+const _reloadApp = () => location.reload();
+
 const _machine = window.createSyncMachine({
   onStateChange: (state) => {
     window.syncDebugLog?.log({ kind: "TRANSITION", event: "STATE_CHANGE", state });
   },
   // Read when the question is asked: account-ui.js may load after this file. Without it the question counts as closed
   // (the session waits, ADR-080 §2).
-  askAccountMerge: () => window.appAccountUi?.askMerge() ?? Promise.resolve(null),
+  askAccountMerge: (opts) => window.appAccountUi?.askMerge(opts) ?? Promise.resolve(null),
+  reloadApp: _reloadApp,
 });
 
 // ── Network recovery ──────────────────────────────────────────────────────────
@@ -135,6 +140,14 @@ setInterval(() => {
 // 「파일도 삭제」) the flag turns "0" — stop here too, or this tab's next cycle would find no cached file
 // and re-create sync.json with every bookmark.
 window.addEventListener("storage", (e) => {
+  // Another tab began switching accounts or changed the account in use (구현 계획 해석 10): this page's memory (the
+  // bookmark tree, the token) is the other account's. Reload before it writes or syncs any of it.
+  if (window.syncAccounts?.reloadsOnStorage(e)) {
+    window.syncDebugLog?.log({ kind: "ACTION", event: "ACCOUNT_CHANGED_ELSEWHERE" });
+    _clearUploadTimer();
+    _reloadApp();
+    return;
+  }
   if (e.key !== "bible-drive-sync" || e.newValue !== "0" || !_machine.isEnabled()) return;
   window.syncDebugLog?.log({ kind: "ACTION", event: "SIGNED_OUT_ELSEWHERE" });
   _clearUploadTimer();
@@ -178,8 +191,31 @@ function _redirectErrorMessage(reason) {
   }
 }
 
-// Called by app.js after DOMContentLoaded idle.
-function initDriveSync() {
+// Called by app.js after DOMContentLoaded idle. Waits for the start's resume of a stopped account switch (app.js,
+// syncAccounts.ready): sync starts only after it. Resolves false when the page reloads instead.
+/** @returns {Promise<boolean>} */
+async function initDriveSync() {
+  /** @type {"none" | "resumed" | "failed"} */
+  let resumed;
+  try { resumed = await (window.syncAccounts?.ready ?? "none"); } catch { resumed = "failed"; }
+  if (resumed === "resumed") {
+    // The keys are another account's now: read everything again (해석 6). Told after the reload like a switch.
+    window.syncDebugLog?.log({ kind: "ACTION", event: "ACCOUNT_RESUMED" });
+    try { sessionStorage.setItem("bible-account-notice", "switched"); } catch {}
+    _reloadApp();
+    return false;
+  }
+  if (resumed === "failed") {
+    // The keys may be half one account's: no sync this session. The next start tries again (해석 6, 12).
+    window.syncDebugLog?.log({ kind: "ERROR", event: "ACCOUNT_FAIL", reason: "resume" });
+    if (window._syncSwitchFailedText) window._showSyncSnackbar?.(window._syncSwitchFailedText);
+    return true;
+  }
+  _startSync();
+  return true;
+}
+
+function _startSync() {
   const enabled = localStorage.getItem("bible-drive-sync") === "1";
   window.syncDebugLog?.log({ kind: "ACTION", event: "INIT", enabled });
 

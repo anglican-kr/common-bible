@@ -163,6 +163,16 @@ async function clearAllCaches() {
   }
 }
 
+// Account-scoped data (ADR-080), before anything on this load writes the data: the trace of the version before this one
+// is read as the previous session left it (구현 계획 해석 2). drive-sync.js ran its redirect absorption already (module
+// scripts run in document order), so __pendingRedirectCode says whether this load came back from the sign-in page.
+// Then a stopped account switch is finished; initDriveSync waits for it (syncAccounts.ready, 해석 6). Until it ends
+// the marker keeps the account's data unwritable (syncAccounts.writable).
+if (window.syncAccounts) {
+  window.syncAccounts.snapshotLegacy({ redirectReturn: !!window.__pendingRedirectCode });
+  window.syncAccounts.ready = window.syncAccounts.resumeSwitch().catch(() => /** @type {const} */ ("failed"));
+}
+
 // Apply saved settings on load
 window.syncStoreV2?.migrateLegacyIfNeeded();
 window.syncStoreV2?.sweepRetiredSettings();
@@ -730,7 +740,10 @@ window.addEventListener("DOMContentLoaded", () => {
         .catch(() => { /* best-effort */ })
         .finally(() => window.offlineSave?.resume());
       maybeShowInstallNudge();
-      if (window.driveSync) window.driveSync.initDriveSync();
+      // The notice after an account change reloaded the page (account-ui.js) comes once sync has started, unless the
+      // start reloads again (a stopped switch was finished).
+      Promise.resolve(window.driveSync?.initDriveSync() ?? true)
+        .then((goesOn) => { if (goesOn) window.appAccountUi?.noticeAfterReload(); }, () => {});
       // Last: an in-app browser hands the page to the device browser (ADR-008 §7).
       // Everything above is already under way if the hand-off stalls this document.
       window.maybeLeaveInAppBrowser?.();

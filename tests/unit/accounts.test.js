@@ -483,3 +483,36 @@ test("switchAccount: 앞 버전으로 되돌렸던 기기는 bible-sync-meta의 
   assert.equal(await onA.accounts.switchAccount(B), "switched");
   assert.equal(accountsOf(onA.localStorage).devices[A], "dev-A");
 });
+
+// ── 다른 탭의 바꾸기 ─────────────────────────────────────────────────────────
+
+test("reloadsOnStorage: 바꾸기 표시가 생기거나 active가 바뀔 때만 다시 불러온다", () => {
+  const { accounts } = loadAccounts();
+  const SWITCHING_KEY = "bible-drive-switching";
+  const list = (active, extra = {}) => JSON.stringify({ active, devices: {}, ...extra });
+  const marker = JSON.stringify({ from: A, to: B, id: "s1" });
+  const cases = [
+    // [이름, key, oldValue, newValue, 다시 불러오는가]
+    ["표시가 생긴다", SWITCHING_KEY, null, marker, true],
+    ["망가진 표시가 생겨도", SWITCHING_KEY, null, "{", true],
+    ["표시가 지워진다(바꾸기를 마쳤다. active가 바뀐 때 이미 다시 불렀다)", SWITCHING_KEY, marker, null, false],
+    ["표시가 다시 쓰인다", SWITCHING_KEY, marker, marker, false],
+    ["다른 계정으로 바뀐다", ACCOUNTS_KEY, list(A), list(B), true],
+    ["처음 로그인에서 합쳤다(없음에서 계정으로)", ACCOUNTS_KEY, list(null), list(A), true],
+    ["목록이 지워진다", ACCOUNTS_KEY, list(A), null, true],
+    ["망가진 값에서 계정으로", ACCOUNTS_KEY, "{", list(A), true],
+    ["흔적을 처음 적는다(active: null)", ACCOUNTS_KEY, null, list(null, { legacy: { email: "", trace: false, signedIn: false } }), false],
+    ["기기 식별자만 바뀐다", ACCOUNTS_KEY, list(A), JSON.stringify({ active: A, devices: { [A]: "dev-2" } }), false],
+    ["망가진 값끼리", ACCOUNTS_KEY, "{", "[]", false],
+    ["다른 키", "bible-bookmarks-v2", null, "{}", false],
+    ["모두 지웠다(clear)", null, null, null, false],
+  ];
+  for (const [name, key, oldValue, newValue, want] of cases) {
+    assert.equal(accounts.reloadsOnStorage({ key, oldValue, newValue }), want, name);
+  }
+});
+
+test("ready: 앱이 시작에서 놓기 전에는 이어 할 것이 없다", async () => {
+  const { accounts } = loadAccounts();
+  assert.equal(await accounts.ready, "none");
+});

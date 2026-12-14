@@ -382,6 +382,25 @@
     return (readAccounts()?.active ?? null) === knownActive;
   }
 
+  // ── Another tab changed the account (해석 10) ──────────────────────────────
+  // A `storage` event (another tab's write) after which this page must reload: a switch began (the marker appeared), or
+  // the account in use changed. A write that keeps `active` (snapshotLegacy's first list, decide's device ids) does not.
+  // A missing or damaged value counts as no account.
+  /** @param {string | null} raw @returns {string | null} */
+  function activeOf(raw) {
+    try {
+      const v = JSON.parse(raw ?? "null");
+      return isRecord(v) && typeof v.active === "string" && v.active !== "" ? v.active : null;
+    } catch { return null; }
+  }
+
+  /** @param {{ key: string | null, oldValue: string | null, newValue: string | null }} e @returns {boolean} */
+  function reloadsOnStorage({ key, oldValue, newValue }) {
+    if (key === SWITCHING_KEY) return oldValue === null && newValue !== null;
+    if (key === ACCOUNTS_KEY) return activeOf(oldValue) !== activeOf(newValue);
+    return false;
+  }
+
   window.syncAccounts = {
     ACCOUNTS_KEY,
     accountHash,
@@ -394,7 +413,10 @@
     withSwitchLock,
     adopt, discardAndAdopt,
     switchAccount, resumeSwitch,
+    // The start's resumeSwitch() (app.js puts it here); initDriveSync waits for it before sync starts.
+    ready: /** @type {Promise<"none" | "resumed" | "failed">} */ (Promise.resolve("none")),
     writable,
+    reloadsOnStorage,
   };
 })();
 
