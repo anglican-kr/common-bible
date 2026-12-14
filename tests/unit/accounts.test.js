@@ -222,3 +222,264 @@ test("restoreKeys: 쓰기가 거절되면 앞 계정의 키가 남지 않는다"
   assert.equal(localStorage.getItem("bible-bookmarks"), null);
   assert.equal(localStorage.getItem("bible-theme"), null);
 });
+
+// ── 계정 바꾸기와 이어 하기 ──────────────────────────────────────────────────
+
+const SWITCHING_KEY = "bible-drive-switching";
+const CACHE_KEYS = ["bible-drive-cache-file-id", "bible-drive-cache-etag", "bible-drive-cache-synced-hash"];
+const A = "a".repeat(32);
+const B = "b".repeat(32);
+
+/** An account's data: a sync document with one bookmark and its device's chapter counts, a setting, the reading position. */
+function accountData(name, deviceId) {
+  return {
+    [DOC_KEY]: JSON.stringify({
+      bookmarks: { items: { [`bm-${name}`]: { id: `bm-${name}`, type: "bookmark", label: name, _u: 1 } }, tombstones: {} },
+      settings: { fontSize: { v: name === "A" ? 20 : 16, _u: 1 } }, lastRead: { v: null, _u: 0 },
+      reading: { counts: { [deviceId]: { gen: [1] } } },
+    }),
+    "bible-bookmarks": JSON.stringify([{ id: `bm-${name}` }]),
+    "bible-font-size": name === "A" ? "20" : "16",
+    "bible-last-read": JSON.stringify({ bookId: name === "A" ? "gen" : "exo", chapter: 1 }),
+  };
+}
+const dataA = accountData("A", "dev-A");
+const dataB = accountData("B", "dev-B");
+
+/** The account keys as stored, null for a missing one. */
+const accountKeysOf = (page) => Object.fromEntries(page.accounts.ACCOUNT_KEYS.map((k) => [k, page.localStorage.getItem(k)]));
+const expectKeys = (page, data, msg) => {
+  for (const k of page.accounts.ACCOUNT_KEYS) assert.equal(page.localStorage.getItem(k), data[k] ?? null, `${msg}: ${k}`);
+};
+const deviceIdOf = (page) => JSON.parse(page.localStorage.getItem(META_KEY)).deviceId;
+
+/** A device using A, with B's data archived from earlier. Cache keys and device-only keys are set. */
+async function deviceOnA({ withB = true, locks = false } = {}) {
+  const page = loadAccounts({
+    locks,
+    initialStorage: {
+      ...(withB ? dataB : {}), [META_KEY]: meta("dev-B"), [SEARCH_KEY]: "[]", [ATTEMPTS_KEY]: "0",
+      ...Object.fromEntries(CACHE_KEYS.map((k) => [k, "x"])),
+    },
+  });
+  if (withB) {
+    await page.accounts.archive(B, "earlier");
+    page.accounts.writeAccounts({ active: B, devices: { B: "dev-B" } });
+  }
+  for (const k of page.accounts.ACCOUNT_KEYS) page.localStorage.removeItem(k);
+  for (const [k, v] of Object.entries(dataA)) page.localStorage.setItem(k, v);
+  page.localStorage.setItem(META_KEY, meta("dev-A"));
+  page.accounts.writeAccounts({ active: A, devices: withB ? { [B]: "dev-B", [A]: "dev-A" } : { [A]: "dev-A" } });
+  return loadAccounts({ shareWith: page });
+}
+
+/** The state an uninterrupted switch from A to B leaves. */
+function expectSwitchedToB(page, msg) {
+  expectKeys(page, dataB, msg);
+  assert.equal(page.localStorage.getItem(SWITCHING_KEY), null, msg);
+  assert.deepEqual(accountsOf(page.localStorage), { active: B, devices: { [A]: "dev-A", [B]: "dev-B" } }, msg);
+  assert.equal(deviceIdOf(page), "dev-B", msg);
+  for (const k of CACHE_KEYS) assert.equal(page.localStorage.getItem(k), null, `${msg}: ${k}`);
+  assert.deepEqual(plain(page.archived(A).keys), plain(Object.fromEntries(page.accounts.ACCOUNT_KEYS.map((k) => [k, dataA[k] ?? null]))), msg);
+  assert.equal(page.localStorage.getItem(SEARCH_KEY), "[]", msg);
+}
+
+test("switchAccount: A에서 B로, 다시 A로", async () => {
+  const onA = await deviceOnA({ withB: false });
+  assert.equal(await onA.accounts.switchAccount(B), "switched");
+  const onB = loadAccounts({ shareWith: onA });   // 바꾼 뒤 다시 불러온다
+  const bDevice = deviceIdOf(onB);
+  const docB = JSON.parse(dataB[DOC_KEY]);
+  assert.equal(onB.store.saveLocal(docB), "saved");
+  assert.equal(await onB.accounts.switchAccount(A), "switched");
+  const back = loadAccounts({ shareWith: onB });
+  expectKeys(back, dataA, "A의 데이터");
+  assert.deepEqual(plain(back.store.loadReading().counts), { "dev-A": { gen: [1] } });
+  assert.equal(deviceIdOf(back), "dev-A");
+  assert.equal(back.store.getDeviceId(), "dev-A");
+  assert.equal(back.archived(B).keys[DOC_KEY], JSON.stringify(docB));
+  assert.deepEqual(accountsOf(back.localStorage), { active: A, devices: { [A]: "dev-A", [B]: bDevice } });
+});
+
+test("switchAccount: 처음 보는 계정은 빈 상태와 새 식별자", async () => {
+  const onA = await deviceOnA({ withB: false });
+  assert.equal(await onA.accounts.switchAccount(B), "switched");
+  for (const k of onA.accounts.ACCOUNT_KEYS) assert.equal(onA.localStorage.getItem(k), null, k);
+  for (const k of CACHE_KEYS) assert.equal(onA.localStorage.getItem(k), null, k);
+  const { active, devices } = accountsOf(onA.localStorage);
+  assert.equal(active, B);
+  assert.equal(typeof devices[B], "string");
+  assert.notEqual(devices[B], "dev-A");
+  assert.equal(devices[A], "dev-A");
+  assert.equal(deviceIdOf(onA), devices[B]);
+  assert.equal(onA.localStorage.getItem(SEARCH_KEY), "[]");
+  assert.equal(onA.localStorage.getItem(ATTEMPTS_KEY), "0");
+});
+
+test("switchAccount: 바꾼 결과는 이어 하기의 기준과 같다", async () => {
+  const onA = await deviceOnA();
+  assert.equal(await onA.accounts.switchAccount(B), "switched");
+  expectSwitchedToB(onA, "멈추지 않은 바꾸기");
+});
+
+test("resumeSwitch: 단계마다 멈췄다 다시 연다", async () => {
+  const marker = JSON.stringify({ from: A, to: B, id: "s1" });
+  /** @type {Record<string, (page: any) => Promise<void>>} */
+  const stops = {
+    "표시만 쓴 뒤": async (p) => { p.localStorage.setItem(SWITCHING_KEY, marker); },
+    "보관 트랜잭션이 취소된 뒤": async (p) => {
+      p.localStorage.setItem(SWITCHING_KEY, marker);
+      p.failNextCommit();
+      await assert.rejects(p.accounts.archive(A, "s1"));
+    },
+    "보관한 뒤": async (p) => {
+      p.localStorage.setItem(SWITCHING_KEY, marker);
+      await p.accounts.archive(A, "s1");
+    },
+    "키 일부를 바꾼 뒤": async (p) => {
+      p.localStorage.setItem(SWITCHING_KEY, marker);
+      await p.accounts.archive(A, "s1");
+      for (const k of p.accounts.ACCOUNT_KEYS) p.localStorage.removeItem(k);
+      p.localStorage.setItem(DOC_KEY, dataB[DOC_KEY]);
+    },
+    "active를 바꾼 뒤": async (p) => {
+      p.localStorage.setItem(SWITCHING_KEY, marker);
+      await p.accounts.archive(A, "s1");
+      assert.equal(p.accounts.restoreKeys(await p.accounts.readArchive(B)), true);
+      p.accounts.writeAccounts({ active: B, devices: { [A]: "dev-A", [B]: "dev-B" } });
+    },
+  };
+  for (const [name, stop] of Object.entries(stops)) {
+    const onA = await deviceOnA();
+    await stop(onA);
+    const reopened = loadAccounts({ shareWith: onA });
+    assert.equal(reopened.accounts.writable(), false, `${name}: 표시가 있는 동안 쓰지 않는다`);
+    assert.equal(await reopened.accounts.resumeSwitch(), "resumed", name);
+    expectSwitchedToB(reopened, name);
+    assert.equal(await reopened.accounts.resumeSwitch(), "none", `${name}: 두 번째`);
+  }
+});
+
+test("resumeSwitch: 지난 바꾸기의 보관 기록을 마친 것으로 보지 않는다", async () => {
+  const onA = await deviceOnA();
+  const stale = { ...dataA, "bible-font-size": "12" };
+  for (const [k, v] of Object.entries(stale)) onA.localStorage.setItem(k, v);
+  await onA.accounts.archive(A, "earlier");   // A의 옛 기록
+  for (const [k, v] of Object.entries(dataA)) onA.localStorage.setItem(k, v);
+  onA.localStorage.setItem(SWITCHING_KEY, JSON.stringify({ from: A, to: B, id: "s2" }));
+  const reopened = loadAccounts({ shareWith: onA });
+  assert.equal(await reopened.accounts.resumeSwitch(), "resumed");
+  expectSwitchedToB(reopened, "처음부터");
+  assert.equal(reopened.archived(A).switchId, "s2");
+});
+
+test("switchAccount: 표시가 남아 있으면 다시 보관하지 않는다", async () => {
+  const onA = await deviceOnA();
+  onA.localStorage.setItem(SWITCHING_KEY, JSON.stringify({ from: A, to: B, id: "s1" }));
+  await onA.accounts.archive(A, "s1");
+  assert.equal(onA.accounts.restoreKeys(await onA.accounts.readArchive(B)), true);
+  // active를 바꾸기 전에 멈췄다. 다시 연 페이지가 같은 계정으로 다시 바꾼다.
+  const reopened = loadAccounts({ shareWith: onA });
+  assert.equal(await reopened.accounts.switchAccount(B), "switched");
+  expectSwitchedToB(reopened, "이어 했다");
+  assert.equal(reopened.archived(A).keys[DOC_KEY], dataA[DOC_KEY]);
+});
+
+test("switchAccount: 복원이 거절되면 A로 되돌린다", async () => {
+  const onA = await deviceOnA();
+  const setItem = onA.localStorage.setItem;
+  onA.localStorage.setItem = (k, v) => {
+    if (k === "bible-bookmarks" && v === dataB["bible-bookmarks"]) throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+    setItem(k, v);
+  };
+  assert.equal(await onA.accounts.switchAccount(B), "failed");
+  expectKeys(onA, dataA, "A의 키");
+  assert.equal(accountsOf(onA.localStorage).active, A);
+  assert.equal(onA.localStorage.getItem(SWITCHING_KEY), null);
+  assert.equal(deviceIdOf(onA), "dev-A");
+  assert.equal(onA.accounts.writable(), true);
+});
+
+test("switchAccount: 되돌리기도 거절되면 표시를 남기고 다음에 이어 한다", async () => {
+  const onA = await deviceOnA();
+  const setItem = onA.localStorage.setItem;
+  onA.localStorage.setItem = (k, v) => {
+    if (k === "bible-bookmarks") throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+    setItem(k, v);
+  };
+  assert.equal(await onA.accounts.switchAccount(B), "failed");
+  assert.notEqual(onA.localStorage.getItem(SWITCHING_KEY), null);
+  assert.equal(onA.archived(A).keys[DOC_KEY], dataA[DOC_KEY]);
+  assert.equal(onA.accounts.writable(), false);
+  onA.localStorage.setItem = setItem;   // 저장 공간이 생겼다
+  const reopened = loadAccounts({ shareWith: onA });
+  assert.equal(await reopened.accounts.resumeSwitch(), "resumed");
+  expectSwitchedToB(reopened, "다음에 연 앱");
+});
+
+test("switchAccount: 보관하지 못하면 바꾸지 않는다", async () => {
+  const onA = await deviceOnA();
+  onA.failNextCommit();
+  assert.equal(await onA.accounts.switchAccount(B), "failed");
+  expectKeys(onA, dataA, "A의 키");
+  assert.equal(accountsOf(onA.localStorage).active, A);
+  assert.equal(onA.localStorage.getItem(SWITCHING_KEY), null);
+  assert.equal(onA.archived(A), undefined);
+  assert.equal(onA.accounts.writable(), true);
+});
+
+test("discardAndAdopt: 계정 데이터만 지운다", async () => {
+  const page = loadAccounts({
+    initialStorage: {
+      ...dataA, [BASE_KEY]: "{}", [META_KEY]: meta("dev-old"), [SEARCH_KEY]: "[]", [ATTEMPTS_KEY]: "1",
+      ...Object.fromEntries(CACHE_KEYS.map((k) => [k, "x"])),
+    },
+  });
+  page.accounts.snapshotLegacy({ redirectReturn: false });
+  assert.equal(page.accounts.discardAndAdopt(A), true);
+  for (const k of [...page.accounts.ACCOUNT_KEYS, ...CACHE_KEYS]) assert.equal(page.localStorage.getItem(k), null, k);
+  assert.equal(page.localStorage.getItem(SEARCH_KEY), "[]");
+  assert.equal(page.localStorage.getItem(ATTEMPTS_KEY), "1");
+  const id = deviceIdOf(page);
+  assert.notEqual(id, "dev-old");
+  assert.deepEqual(accountsOf(page.localStorage), { active: A, devices: { [A]: id } });
+  assert.equal(page.accounts.writable(), true);
+});
+
+test("adopt: 지금 식별자를 이어받고 흔적을 지운다, 저장하지 못하면 거짓", () => {
+  const page = loadAccounts({ initialStorage: { [META_KEY]: meta("dev-1"), [SYNC_KEY]: "1" } });
+  page.accounts.snapshotLegacy({ redirectReturn: false });
+  assert.equal(page.accounts.adopt(A), true);
+  assert.deepEqual(accountsOf(page.localStorage), { active: A, devices: { [A]: "dev-1" } });
+  const other = loadAccounts({ initialStorage: { [META_KEY]: meta("dev-1") } });
+  const setItem = other.localStorage.setItem;
+  other.localStorage.setItem = (k, v) => { if (k === ACCOUNTS_KEY) throw new Error("refused"); setItem(k, v); };
+  assert.equal(other.accounts.adopt(A), false);
+  assert.equal(other.accounts.writable(), true, "이 페이지가 아는 계정도 그대로다");
+});
+
+test("withSwitchLock: 잠금이 있으면 하나씩, 없으면 그냥 실행한다", async () => {
+  const first = loadAccounts({ locks: true });
+  const second = loadAccounts({ shareWith: first });   // 같은 기기의 다른 탭
+  const order = [];
+  const run = (page, name) => page.accounts.withSwitchLock(async () => {
+    order.push(`${name} 시작`);
+    await new Promise((r) => setTimeout(r, 5));
+    order.push(`${name} 끝`);
+    return name;
+  });
+  assert.deepEqual(await Promise.all([run(first, "1"), run(second, "2")]), ["1", "2"]);
+  assert.deepEqual(order, ["1 시작", "1 끝", "2 시작", "2 끝"]);
+  const onA = await deviceOnA({ locks: true });
+  await onA.accounts.switchAccount(B);
+  assert.ok(onA.locks.granted.includes("bible-account-switch"));
+  const bare = loadAccounts();
+  assert.equal(await bare.accounts.withSwitchLock(async () => 7), 7);
+});
+
+test("switchAccount: 앞 버전으로 되돌렸던 기기는 bible-sync-meta의 식별자를 앞 계정의 것으로 적는다", async () => {
+  const onA = await deviceOnA();
+  onA.accounts.writeAccounts({ active: A, devices: { [A]: "before-rollback", [B]: "dev-B" } });
+  assert.equal(await onA.accounts.switchAccount(B), "switched");
+  assert.equal(accountsOf(onA.localStorage).devices[A], "dev-A");
+});

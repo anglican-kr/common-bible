@@ -487,7 +487,12 @@ export interface SyncStoreV2 {
     meta: string;
   }>;
   getDeviceId: () => string;
+  /** Writes `id` as this device's id (bible-sync-meta); false when the browser refused the write. */
+  setDeviceId: (id: string) => boolean;
+  /** A random v4-shaped id from Math.random, for browsers without crypto.randomUUID. */
+  uuid: () => string;
   loadLocal: () => SyncDoc;
+  /** "failed" without writing on a page that may not write the account's data (syncAccounts.writable()). */
   saveLocal: (doc: SyncDoc) => SaveOutcome;
   /** Drops retired settings entries ({ v: null }) older than ageDays; bookmark tombstones are kept. */
   sweepRetiredSettings: (ageDays?: number) => void;
@@ -519,7 +524,7 @@ export interface SyncStoreV2 {
   buildSyncPayload: (deviceId: string) => SyncPayload;
   validateRemote: (data: unknown) => boolean;
   bookmarkTreeFromFlat: (items: { [id: string]: SyncFlatItem }) => BookmarkTreeNode[];
-  /** Writes the merged doc to the keys app.js reads; returns the keys the browser refused. */
+  /** Writes the merged doc to the keys app.js reads; returns the keys the browser refused (all of them, unwritten, on a page that may not write the account's data). */
   applyToLegacyKeys: (doc: SyncDoc) => string[];
 }
 
@@ -550,6 +555,13 @@ export interface AccountArchive {
   at: number;
 }
 
+// localStorage "bible-drive-switching": a switch under way. The archive of `from` carries `id` as its switchId.
+export interface AccountSwitchMarker {
+  from: string;
+  to: string;
+  id: string;
+}
+
 export interface SyncAccountsApi {
   ACCOUNTS_KEY: string;
   /** The first 32 hex digits of the SHA-256 of `sub`; rejects an empty or non-string `sub`. */
@@ -570,6 +582,19 @@ export interface SyncAccountsApi {
   readArchive: (hash: string) => Promise<AccountArchive | null>;
   /** Removes every account key, then writes the record's values; false when a write was refused. */
   restoreKeys: (rec: AccountArchive | null) => boolean;
+  SWITCHING_KEY: string;
+  /** Runs fn under the Web Lock "bible-account-switch" (as is where navigator.locks is missing). */
+  withSwitchLock: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** active = hash, devices[hash] = bible-sync-meta's id, legacy dropped; false when the list was not saved. */
+  adopt: (hash: string) => boolean;
+  /** Removes the account keys and the sync.json cache, gives the device a new id, then adopt(hash). */
+  discardAndAdopt: (hash: string) => boolean;
+  /** Archives the account in use and brings `to`'s data in; finishes a stopped switch instead when one is marked. */
+  switchAccount: (to: string) => Promise<"switched" | "failed">;
+  /** Finishes a switch that stopped; "none" when there is none. */
+  resumeSwitch: () => Promise<"none" | "resumed" | "failed">;
+  /** No switch under way and the account in use is the one this page knows. */
+  writable: () => boolean;
 }
 
 // ── Debug log ────────────────────────────────────────────────────────────────

@@ -212,6 +212,176 @@
     } catch { return false; }
   }
 
+  // ── Taking the data as an account's ─────────────────────────────────────────
+
+  // The account this page read when it loaded, or took itself (adopt). Its writes go to that account's keys only.
+  let knownActive = readAccounts()?.active ?? null;
+
+  /** @returns {string} */
+  const randomId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : V2().uuid());
+
+  // The data on this device is `hash`'s from now on; it keeps the device id in use (ADR-080 §2: 합치면 지금 식별자를
+  // 이어받는다). The id is the one in bible-sync-meta even when the list held another (해석 8).
+  /** @param {string} hash @returns {boolean} false when the list could not be saved (do not sync then, 해석 3) */
+  function adopt(hash) {
+    const a = readAccounts();
+    if (!writeAccounts({ active: hash, devices: { ...a?.devices, [hash]: V2().getDeviceId() } })) return false;
+    knownActive = hash;
+    return true;
+  }
+
+  const CACHE_PREFIX = "bible-drive-cache-";
+
+  // The `sync.json` cache names the previous account's file; it is not archived.
+  function clearCache() {
+    /** @type {string[]} */
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k !== null && k.startsWith(CACHE_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) localStorage.removeItem(k);
+  }
+
+  // 「합치지 않기」: 이 기기의 계정 데이터를 버리고 새 식별자로 `hash`의 것이 된다. 지우기를 먼저 한다(해석 7). 거꾸로 하면
+  // 그사이 멈췄을 때 버리려던 데이터를 그 계정에 합친다.
+  /** @param {string} hash @returns {boolean} */
+  function discardAndAdopt(hash) {
+    try {
+      if (!restoreKeys(null)) return false;
+      clearCache();
+    } catch { return false; }
+    if (!V2().setDeviceId(randomId())) return false;
+    return adopt(hash);
+  }
+
+  // ── Switching accounts ──────────────────────────────────────────────────────
+  // 한 번에 하나(해석 6). localStorage "bible-drive-switching" { from, to, id } marks a switch under way; the archive
+  // of `from` carries the same id (switchId), so a switch that stopped can tell whether that archive is done. The
+  // account keys change only once it is: until then they are still `from`'s.
+
+  /** @typedef {import("../types.js").AccountSwitchMarker} AccountSwitchMarker */
+
+  const SWITCHING_KEY = "bible-drive-switching";
+  const LOCK_NAME = "bible-account-switch";
+
+  // Web Locks across tabs; without them (iOS before 15.4) fn runs as is.
+  /**
+   * @template T
+   * @param {() => Promise<T>} fn
+   * @returns {Promise<T>}
+   */
+  function withSwitchLock(fn) {
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    if (!locks || typeof locks.request !== "function") return fn();
+    return locks.request(LOCK_NAME, () => fn());
+  }
+
+  /** @returns {AccountSwitchMarker | "damaged" | null} */
+  function readMarker() {
+    const raw = localStorage.getItem(SWITCHING_KEY);
+    if (raw === null) return null;
+    try {
+      const m = JSON.parse(raw);
+      const ok = (/** @type {unknown} */ x) => typeof x === "string" && x !== "";
+      if (isRecord(m) && ok(m.from) && ok(m.to) && ok(m.id)) return { from: String(m.from), to: String(m.to), id: String(m.id) };
+    } catch {}
+    return "damaged";
+  }
+
+  const removeMarker = () => {
+    try { localStorage.removeItem(SWITCHING_KEY); return true; } catch { return false; }
+  };
+
+  // From the archive of `m.from` (done, with m.id) on: the keys, the list and the device id become `m.to`'s. Each
+  // step gives the same result when it runs again, so a switch that stopped anywhere here runs it again from the
+  // top. A refused write puts `m.from`'s keys back and leaves `m.from` in use (해석 7).
+  /** @param {AccountSwitchMarker} m @returns {Promise<"switched" | "failed">} */
+  async function finishSwitch(m) {
+    /** @type {AccountArchive | null} */
+    let toRec;
+    /** @type {AccountArchive | null} */
+    let fromRec;
+    try {
+      toRec = await readArchive(m.to);
+      fromRec = await readArchive(m.from);
+    } catch { return "failed"; }  // the keys may be half restored: the marker stays
+    if (fromRec?.switchId !== m.id) return "failed";
+    const a = readAccounts();
+    const devices = { ...a?.devices };
+    // The id `m.from` counted with: bible-sync-meta's while it is still in use (해석 8).
+    const fromId = a?.active === m.from ? V2().getDeviceId() : devices[m.from];
+    if (fromId) devices[m.from] = fromId;
+    const toId = devices[m.to] ?? randomId();
+    let switched = false;
+    try {
+      switched = restoreKeys(toRec);
+      if (switched) clearCache();
+    } catch { switched = false; }
+    switched = switched && writeAccounts({ active: m.to, devices: { ...devices, [m.to]: toId } }) && V2().setDeviceId(toId);
+    if (switched) return removeMarker() ? "switched" : "failed";
+    // 되돌린다. 되돌리기도 거절되면 표시를 남긴다: 보관함에 있으므로 잃지 않고, 다음에 앱을 열면 이어 한다.
+    const reverted = restoreKeys(fromRec) && writeAccounts({ active: m.from, devices }) &&
+      (!fromId || V2().setDeviceId(fromId));
+    if (reverted) removeMarker();
+    return "failed";
+  }
+
+  /** @returns {Promise<"none" | "resumed" | "failed">} */
+  async function resumeLocked() {
+    const m = readMarker();
+    if (m === null) return "none";
+    // Nothing tells which accounts it was about; the page reloads on what the keys hold.
+    if (m === "damaged") return removeMarker() ? "resumed" : "failed";
+    /** @type {AccountArchive | null} */
+    let rec;
+    try { rec = await readArchive(m.from); } catch { return "failed"; }
+    // 보관을 마치지 않았으면(지난 바꾸기의 기록이거나 없다) 지금 키는 아직 앞 계정의 것이다. 처음부터 한다.
+    if (rec?.switchId !== m.id) {
+      try { await archive(m.from, m.id); } catch {
+        // The keys were never changed: drop the switch, `m.from` stays in use (해석 12).
+        removeMarker();
+        return "failed";
+      }
+    }
+    return (await finishSwitch(m)) === "switched" ? "resumed" : "failed";
+  }
+
+  // A switch that stopped (the app closed) is finished, not started again: archiving again would put the half
+  // restored keys over `from`'s archive.
+  /** @returns {Promise<"none" | "resumed" | "failed">} */
+  function resumeSwitch() {
+    return withSwitchLock(resumeLocked);
+  }
+
+  /** @param {string} to @returns {Promise<"switched" | "failed">} */
+  function switchAccount(to) {
+    return withSwitchLock(async () => {
+      if (readMarker() !== null) return (await resumeLocked()) === "resumed" ? "switched" : "failed";
+      const a = readAccounts();
+      if (!a?.active) return "failed";
+      if (a.active === to) return "switched";  // another tab switched first: the caller reloads
+      /** @type {AccountSwitchMarker} */
+      const m = { from: a.active, to, id: randomId() };
+      try { localStorage.setItem(SWITCHING_KEY, JSON.stringify(m)); } catch { return "failed"; }
+      try { await archive(m.from, m.id); } catch {
+        removeMarker();
+        return "failed";
+      }
+      return finishSwitch(m);
+    });
+  }
+
+  // Whether this page may write the account's data: no switch under way, and the account in use is the one this
+  // page knows. Another tab's switch, or this tab's own before it reloads, ends it (해석 10).
+  /** @returns {boolean} */
+  function writable() {
+    try {
+      if (localStorage.getItem(SWITCHING_KEY) !== null) return false;
+    } catch { return true; }
+    return (readAccounts()?.active ?? null) === knownActive;
+  }
+
   window.syncAccounts = {
     ACCOUNTS_KEY,
     accountHash,
@@ -220,6 +390,11 @@
     decide,
     USER_DATA_DB, ACCOUNT_KEYS,
     archive, readArchive, restoreKeys,
+    SWITCHING_KEY,
+    withSwitchLock,
+    adopt, discardAndAdopt,
+    switchAccount, resumeSwitch,
+    writable,
   };
 })();
 

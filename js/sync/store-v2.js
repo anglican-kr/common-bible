@@ -91,6 +91,26 @@ function _getOrCreateMeta() {
 /** @returns {string} */
 function getDeviceId() { return _getOrCreateMeta().deviceId; }
 
+// Makes `id` this device's id for the account in use (accounts.js, ADR-080: each account keeps its own).
+/** @param {string} id @returns {boolean} false when the browser refused the write */
+function setDeviceId(id) {
+  try {
+    localStorage.setItem(_META_KEY, JSON.stringify({ schemaVersion: 2, deviceId: id }));
+    _unsavedMeta = null;
+    return true;
+  } catch { return false; }
+}
+
+// ── Account guard ─────────────────────────────────────────────────────────────
+// 계정을 바꾸는 중이거나 다른 탭이 계정을 바꾼 페이지는 계정 데이터를 쓰지 않는다(ADR-080, 구현 계획 해석 10). 그 페이지의
+// 메모리에는 앞 계정의 북마크 트리가 있고, 북마크 저장은 문서 전체를 쓴다. accounts.js loads after this file; with no
+// accounts module (unit tests of this file alone) every write goes ahead as before.
+/** @returns {boolean} */
+function _accountWritable() {
+  const accounts = window.syncAccounts;
+  return !accounts || accounts.writable();
+}
+
 // ── Flat-map helpers ──────────────────────────────────────────────────────────
 
 // An id-keyed map's own entry, or undefined. Items and tombstones are plain objects keyed by id, and a plain object
@@ -320,6 +340,7 @@ function _isQuotaError(err) {
 // 2026-10-31).
 /** @param {SyncDoc} doc @returns {SaveOutcome} */
 function saveLocal(doc) {
+  if (!_accountWritable()) return "failed";
   let text;
   try { text = JSON.stringify(doc); } catch { return "failed"; }
   /** @returns {SaveOutcome} */
@@ -1148,8 +1169,11 @@ function sweepRetiredSettings(ageDays = 30) {
 function applyToLegacyKeys(doc) {
   /** @type {string[]} */
   const refused = [];
+  // Every key counts as refused on a page that may not write the account's data.
+  const blocked = !_accountWritable();
   /** @param {string} lsKey @param {string} value */
   const write = (lsKey, value) => {
+    if (blocked) { refused.push(lsKey); return; }
     try { localStorage.setItem(lsKey, value); } catch { refused.push(lsKey); }
   };
   for (const [key, lsKey] of Object.entries(_SETTING_LS_KEYS)) {
@@ -1181,7 +1205,7 @@ const storageKeys = Object.freeze({
 
 window.syncStoreV2 = {
   storageKeys,
-  getDeviceId,
+  getDeviceId, setDeviceId, uuid: _uuid,
   loadLocal, saveLocal,
   sweepRetiredSettings,
   saveBaseIds, clearBaseIds, goneFromDrive,
