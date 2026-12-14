@@ -22,6 +22,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 import urllib.parse
 import pytest
 from playwright.sync_api import Page, BrowserContext, Route
@@ -1642,21 +1643,17 @@ def test_pkce_returnto_preserved_through_redirect(browser, fake_drive, fake_oaut
         page.context.close()
 
 
-# ── 한 기기 한 계정(ADR-082) ─────────────────────────────────────────────────
+# ── 로그인한 계정에 합친다(ADR-082) ─────────────────────────────────────────────
 
 OTHER_SUB = "100000000000000000002"
 OTHER_EMAIL = "other@example.com"
-SWITCH_MODAL = "#account-switch-modal"
-CANCELLED_NOTICE = "로그인을 취소했습니다. 이 기기의 데이터는 그대로입니다."
-
-
-def _switched_notice(email: str) -> str:
-    return f"{email} 계정의 데이터로 바꿨습니다."
+# The default account's sync file id in FakeDrive: another account's token asking for it would be a request for A's file.
+DEFAULT_FILE_ID = "sync-file-id"
 
 
 def _seed_before_first_load(js: str) -> str:
     """An init script that runs `js` on the first page load only. Init scripts run on every navigation (the sign-in
-    redirect, a reload); the app reads what an old version left once, at its first start (ADR-082 §1)."""
+    redirect, a reload); what an old version left is there once, before the first start."""
     return f"""(() => {{
   if (localStorage.getItem('__e2e-seeded')) return;
   localStorage.setItem('__e2e-seeded', '1');
@@ -1667,49 +1664,14 @@ def _seed_before_first_load(js: str) -> str:
 # 앞 버전에서 로그아웃한 기기의 흔적: 로그인 시도 횟수 키만 남고 이메일은 지워졌다.
 OLD_DEVICE_SIGNED_OUT = _seed_before_first_load("localStorage.setItem('bible-drive-redirect-attempts', '0');")
 
-# 앞 버전에서 기본 계정으로 로그인한 채 업데이트한 기기: 동기화가 켜져 있고 이메일이 남아 있다. 갱신 토큰은 없다(새 컨텍스트).
-OLD_DEVICE_SIGNED_IN = _seed_before_first_load(
-    "localStorage.setItem('bible-drive-sync', '1');"
-    f"localStorage.setItem('bible-drive-sync-email', {json.dumps(DEFAULT_EMAIL)});")
-
-# 다시 불러와도 이어지는 알림 기록: 뜬 스낵바의 글을 sessionStorage `__e2e-notices`에 모은다. 동기화 기록은 메모리에만 있다.
-RECORD_NOTICES = """(() => {
-  new MutationObserver((muts) => {
-    for (const m of muts) for (const n of m.addedNodes) {
-      if (n.nodeType !== 1 || !n.classList.contains('snackbar')) continue;
-      const list = JSON.parse(sessionStorage.getItem('__e2e-notices') || '[]');
-      list.push(n.textContent);
-      sessionStorage.setItem('__e2e-notices', JSON.stringify(list));
-    }
-  }).observe(document, { childList: true, subtree: true });
-})();"""
-
 
 def _account_hash(sub: str) -> str:
-    """ADR-082 §1: the first 32 hex characters of the sub's SHA-256."""
+    """ADR-082 §2: the first 32 hex characters of the sub's SHA-256."""
     return hashlib.sha256(sub.encode()).hexdigest()[:32]
 
 
 def _remembered(page: Page) -> dict | None:
     return page.evaluate("() => JSON.parse(localStorage.getItem('bible-sync-account'))")
-
-
-def _sign_in_without_waiting(page: Page):
-    """Start sign-in (the redirect reloads the page); the caller waits for what follows (the dialog, a reload)."""
-    page.evaluate("window.driveSync.signIn()")
-
-
-def _wait_switch_dialog(page: Page):
-    page.locator(SWITCH_MODAL).wait_for(state="visible", timeout=20_000)
-
-
-def _wait_notice(page: Page, text: str):
-    """A snackbar — after a reload it shows once sync has started on the reloaded page."""
-    page.locator("#notice-stack > .snackbar", has_text=text).wait_for(state="visible", timeout=20_000)
-
-
-def _notices(page: Page) -> list[str]:
-    return page.evaluate("() => JSON.parse(sessionStorage.getItem('__e2e-notices') || '[]')")
 
 
 def _wait_drive_file(page: Page, fake_drive, sub: str, timeout_ms=10_000):
@@ -1722,6 +1684,10 @@ def _wait_drive_file(page: Page, fake_drive, sub: str, timeout_ms=10_000):
 
 def _drive_requests_of(fake_drive, sub: str) -> list[tuple[str, str]]:
     return [(m, u) for s, m, u in fake_drive.account_requests if s == sub]
+
+
+def _uploads_of(fake_drive, sub: str) -> list[tuple[str, str]]:
+    return [(m, u) for m, u in _drive_requests_of(fake_drive, sub) if "/upload/" in u]
 
 
 def _upload_from_another_device(browser, fake_drive, fake_oauth, name: str, sub: str = DEFAULT_SUB):
@@ -1740,7 +1706,8 @@ def _upload_from_another_device(browser, fake_drive, fake_oauth, name: str, sub:
 
 
 def _remember_default_account(page: Page, bookmark: str):
-    """This device syncs with the default account, makes a bookmark, uploads it and signs out: the account is remembered."""
+    """This device syncs with the default account, makes a bookmark, uploads it and signs out (「파일 유지」): the
+    account is remembered."""
     _load(page)
     _enable_sync(page)
     _wait_idle(page)
@@ -1749,23 +1716,44 @@ def _remember_default_account(page: Page, bookmark: str):
     page.evaluate("window.driveSync.signOut()")
 
 
-def test_first_sign_in_on_a_fresh_device_does_not_ask(browser, fake_drive, fake_oauth):
+def _signs_in_with_other_and_merges(page: Page, fake_drive, fake_oauth, device_id: str):
+    """Sign in with the other account on Google's screen: no question, this device's bookmark and the other account's
+    pre-existing one end up on both its Drive and this device; nothing is asked of A's file with its token."""
+    fake_oauth.sign_in_as = OTHER_SUB
+    _enable_sync(page)
+    _wait_idle(page, timeout=15_000)
+    page.wait_for_function("() => window.syncStoreV2.loadBookmarks().length === 2", timeout=10_000)
+    _wait_idle(page, timeout=15_000)
+    assert sorted(_bookmark_names(page)) == ["A-Mark", "B-Mark"]
+    assert _drive_names(fake_drive, OTHER_SUB) == ["A-Mark", "B-Mark"], "B의 것은 남고 이 기기의 것이 더해진다"
+    assert _drive_names(fake_drive) == ["A-Mark"], "A의 드라이브는 그대로다"
+    assert not [r for r in _drive_requests_of(fake_drive, OTHER_SUB) if DEFAULT_FILE_ID in r[1]], \
+        "B의 토큰으로 A의 파일에 요청하지 않는다"
+    assert _remembered(page) == {"hash": _account_hash(OTHER_SUB)}
+    assert page.evaluate("() => window.syncStoreV2.getDeviceId()") == device_id, "기기 식별자는 그대로"
+    assert page.locator("[role=dialog]:visible").count() == 0, "묻지 않는다"
+    dump = page.evaluate("() => window.syncDebugLog.dump()")
+    assert "ACCOUNT_ADOPT" in dump
+    for leaked in ("@", "example.com", DEFAULT_SUB, OTHER_SUB, _account_hash(DEFAULT_SUB), _account_hash(OTHER_SUB)):
+        assert leaked not in dump, leaked
+
+
+def test_first_sign_in_on_a_fresh_device_merges(browser, fake_drive, fake_oauth):
     """로그인한 적 없는 기기에서 북마크를 만들고 로그인하면 묻지 않고 그 계정에 합친다. 북마크가 그 계정의 드라이브에 올라가고, 기기는
     그 계정을 기억한다(ADR-082 §1, §2)."""
     fake_drive.reset()
     page = _make_page(browser, fake_drive, fake_oauth)
     try:
         _load(page)
-        assert _remembered(page) == {"hash": None, "email": ""}
+        assert _remembered(page) is None
         _add_bookmark(page, "Before-Sign-In")
         _enable_sync(page)
         _wait_idle(page, timeout=15_000)
         _wait_drive_file(page, fake_drive, DEFAULT_SUB)
-        assert page.locator(SWITCH_MODAL).is_hidden()
         assert _drive_names(fake_drive) == ["Before-Sign-In"]
-        assert _remembered(page) == {"hash": _account_hash(DEFAULT_SUB), "email": DEFAULT_EMAIL}
+        assert _remembered(page) == {"hash": _account_hash(DEFAULT_SUB)}
         dump = page.evaluate("() => window.syncDebugLog.dump()")
-        assert "ACCOUNT_ADOPT" in dump and "ACCOUNT_ASK" not in dump
+        assert "ACCOUNT_ADOPT" in dump
         # 기록에는 판단의 결과만 있고 계정의 값은 없다(ADR-077 §5)
         for leaked in ("@", "example.com", DEFAULT_SUB, _account_hash(DEFAULT_SUB)):
             assert leaked not in dump, leaked
@@ -1773,20 +1761,19 @@ def test_first_sign_in_on_a_fresh_device_does_not_ask(browser, fake_drive, fake_
         page.context.close()
 
 
-def test_old_device_signed_out_with_traces_merges_without_asking(browser, fake_drive, fake_oauth):
-    """앞 버전에서 로그아웃한 기기(시도 횟수 키만 남았다)는 이메일이 없어 처음 로그인한 계정에 묻지 않고 합친다(ADR-082 §2)."""
+def test_old_device_signed_out_with_traces_merges(browser, fake_drive, fake_oauth):
+    """앞 버전에서 로그아웃한 기기(시도 횟수 키만 남았다)는 처음 로그인한 계정에 묻지 않고 합친다(ADR-082 §1)."""
     fake_drive.reset()
     _upload_from_another_device(browser, fake_drive, fake_oauth, "From-Drive")
     page = _make_page(browser, fake_drive, fake_oauth)
     page.context.add_init_script(OLD_DEVICE_SIGNED_OUT)
     try:
         _load(page)
-        assert _remembered(page) == {"hash": None, "email": ""}
+        assert _remembered(page) is None
         _add_bookmark(page, "On-This-Device")
         _enable_sync(page)
         _wait_idle(page, timeout=15_000)
         page.wait_for_function("() => window.syncStoreV2.loadBookmarks().length === 2", timeout=10_000)
-        assert page.locator(SWITCH_MODAL).is_hidden()
         assert sorted(_bookmark_names(page)) == ["From-Drive", "On-This-Device"]
         assert _drive_names(fake_drive) == ["From-Drive", "On-This-Device"]
         assert "ACCOUNT_ADOPT" in page.evaluate("() => window.syncDebugLog.dump()")
@@ -1794,141 +1781,58 @@ def test_old_device_signed_out_with_traces_merges_without_asking(browser, fake_d
         page.context.close()
 
 
-def test_old_device_signed_in_signing_in_again_with_that_account_does_not_ask(browser, fake_drive, fake_oauth):
-    """앞 버전에서 로그인한 채 업데이트한 기기는 남은 이메일을 마지막 계정으로 둔다. 같은 이메일의 계정으로 로그인하면 묻지 않고
-    합친다(ADR-082 §1, §2)."""
-    fake_drive.reset()
-    page = _make_page(browser, fake_drive, fake_oauth)
-    page.context.add_init_script(OLD_DEVICE_SIGNED_IN)
-    try:
-        _load(page)
-        assert _remembered(page) == {"hash": None, "email": DEFAULT_EMAIL}
-        _add_bookmark(page, "On-This-Device")
-        _enable_sync(page)
-        _wait_idle(page, timeout=15_000)
-        _wait_drive_file(page, fake_drive, DEFAULT_SUB)
-        assert page.locator(SWITCH_MODAL).is_hidden()
-        assert _drive_names(fake_drive) == ["On-This-Device"]
-        assert _remembered(page)["hash"] == _account_hash(DEFAULT_SUB)
-    finally:
-        page.context.close()
-
-
-def test_old_device_signed_in_signing_in_with_another_account_asks(browser, fake_drive, fake_oauth):
-    """앞 버전에서 기본 계정으로 로그인한 채 업데이트한 기기가 다른 이메일의 계정으로 로그인하면 바꿀지 묻는다. 묻는 동안에는 드라이브에
-    요청하지 않는다(ADR-082 §2, §3, §4)."""
-    fake_drive.reset()
-    fake_oauth.add_account(OTHER_SUB, OTHER_EMAIL)
-    fake_oauth.sign_in_as = OTHER_SUB
-    page = _make_page(browser, fake_drive, fake_oauth)
-    page.context.add_init_script(OLD_DEVICE_SIGNED_IN)
-    try:
-        _load(page)
-        _add_bookmark(page, "On-This-Device")
-        _sign_in_without_waiting(page)
-        _wait_switch_dialog(page)
-        body = page.inner_text("#account-switch-body")
-        assert f"{DEFAULT_EMAIL} 계정의 것입니다" in body and f"{OTHER_EMAIL} 계정의 데이터를 받습니다" in body, body
-        page.wait_for_timeout(500)
-        assert fake_drive.requests == [], "묻는 동안 드라이브에 요청하지 않는다"
-        assert _bookmark_names(page) == ["On-This-Device"]
-    finally:
-        page.context.close()
-
-
-def test_switching_to_another_account_replaces_this_devices_data(browser, fake_drive, fake_oauth):
-    """A를 기억한 기기가 B로 로그인하면 두 이메일을 보이며 묻는다. 「바꾸기」를 누르면 다시 불러온 뒤 A의 북마크와 글자 크기가 없고 B의
-    드라이브의 북마크가 보이며 알림이 한 번 뜬다. A의 드라이브는 그대로이고, 비운 기기의 첫 동기화가 B의 파일을 비우지 않는다(ADR-082 §3)."""
+def test_signing_in_with_another_account_after_disconnecting_merges(browser, fake_drive, fake_oauth):
+    """A와 동기화하고 연결을 해제한(「파일 유지」) 기기가 B로 로그인하면 묻지 않고 B에 합친다. B의 드라이브에는 이 기기의 북마크와 B에
+    있던 북마크가 모두 있고, A의 드라이브는 그대로이며, B의 토큰으로 A의 파일에 요청하지 않는다(ADR-082 §1, §2)."""
     fake_drive.reset()
     fake_oauth.add_account(OTHER_SUB, OTHER_EMAIL)
     _upload_from_another_device(browser, fake_drive, fake_oauth, "B-Mark", OTHER_SUB)
     page = _make_page(browser, fake_drive, fake_oauth)
-    page.context.add_init_script(RECORD_NOTICES)
+    try:
+        _remember_default_account(page, "A-Mark")
+        assert _remembered(page) == {"hash": _account_hash(DEFAULT_SUB)}
+        device_id = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+        _signs_in_with_other_and_merges(page, fake_drive, fake_oauth, device_id)
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("expiry", ["invalid_grant", "refresh_token_gone"])
+def test_signing_in_with_another_account_after_the_login_expired_merges(browser, fake_drive, fake_oauth, expiry):
+    """A와 동기화한 기기의 로그인이 만료되어(NEEDS_CONSENT) 다시 연결하며 구글 화면에서 B를 고르면 묻지 않고 B에 합친다(ADR-082 §1).
+    갱신 토큰이 거절되면(invalid_grant) 지금도 동기화 캐시를 지운다. 저장한 갱신 토큰이 없어진 기기는 A의 파일을 적은 캐시가 남아
+    있어, 계정을 판단하며 지우지 않으면 B의 토큰으로 A의 파일을 요청한다(ADR-082 §2)."""
+    fake_drive.reset()
+    fake_oauth.add_account(OTHER_SUB, OTHER_EMAIL)
+    _upload_from_another_device(browser, fake_drive, fake_oauth, "B-Mark", OTHER_SUB)
+    page = _make_page(browser, fake_drive, fake_oauth)
     try:
         _load(page)
         _enable_sync(page)
         _wait_idle(page)
         _add_bookmark(page, "A-Mark")
-        page.evaluate("window.appStorage.saveFontSize(24)")
         _sync_now(page)
-        page.evaluate("window.driveSync.signOut()")
-        device_a = page.evaluate("() => window.syncStoreV2.getDeviceId()")
-        b_requests = len(_drive_requests_of(fake_drive, OTHER_SUB))
-
-        fake_oauth.sign_in_as = OTHER_SUB
-        _sign_in_without_waiting(page)
-        _wait_switch_dialog(page)
-        body = page.inner_text("#account-switch-body")
-        assert f"{DEFAULT_EMAIL} 계정의 것입니다" in body and f"{OTHER_EMAIL} 계정의 데이터를 받습니다" in body, body
-        page.wait_for_timeout(500)
-        assert len(_drive_requests_of(fake_drive, OTHER_SUB)) == b_requests, "창이 떠 있는 동안 드라이브에 요청하지 않는다"
-
-        page.click("#account-switch-yes")
-        _wait_notice(page, _switched_notice(OTHER_EMAIL))
-        page.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'B-Mark')",
-                               timeout=15_000)
-        _wait_idle(page, timeout=15_000)
-        assert _bookmark_names(page) == ["B-Mark"]
-        assert page.evaluate("localStorage.getItem('bible-font-size')") is None
-        assert page.evaluate("() => window.syncStoreV2.getDeviceId()") != device_a, "새 기기 식별자"
-        assert _remembered(page) == {"hash": _account_hash(OTHER_SUB), "email": OTHER_EMAIL}
-
-        _sync_now(page)
-        assert _drive_names(fake_drive, OTHER_SUB) == ["B-Mark"], "비운 기기가 B의 파일을 비우지 않는다"
-        assert _drive_names(fake_drive) == ["A-Mark"], "A의 드라이브는 그대로다"
-
+        device_id = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+        if expiry == "invalid_grant":
+            fake_oauth.token_status = 400
+        else:
+            page.evaluate("() => window.refreshStore.clearRefreshToken()")
         page.reload()
-        page.wait_for_function("() => window.driveSync?.getStatus() === 'IDLE'", timeout=15_000)
-        page.wait_for_timeout(500)
-        assert _notices(page).count(_switched_notice(OTHER_EMAIL)) == 1, _notices(page)
-    finally:
-        page.context.close()
-
-
-def test_cancelling_the_switch_signs_out_and_keeps_the_data(browser, fake_drive, fake_oauth):
-    """A를 기억한 기기가 B로 로그인하고 「취소」를 누르면 그 로그인을 버린다. 로그아웃되고, 이 기기의 데이터와 기억한 계정은 그대로이며,
-    B의 드라이브에는 요청하지 않는다. 그 뒤 A로 로그인하면 묻지 않는다(ADR-082 §3)."""
-    fake_drive.reset()
-    fake_oauth.add_account(OTHER_SUB, OTHER_EMAIL)
-    page = _make_page(browser, fake_drive, fake_oauth)
-    try:
-        _remember_default_account(page, "A-Mark")
-        page.evaluate("window.appStorage.saveFontSize(24)")
-        remembered = _remembered(page)
-
-        fake_oauth.sign_in_as = OTHER_SUB
-        _sign_in_without_waiting(page)
-        _wait_switch_dialog(page)
-        assert page.evaluate("() => document.activeElement?.id") == "account-switch-cancel", "첫 포커스는 취소"
-        page.click("#account-switch-cancel")
-        _wait_notice(page, CANCELLED_NOTICE)
-        page.wait_for_function("() => window.driveSync.getStatus() === 'DISABLED'", timeout=5_000)
-        assert page.evaluate("window.driveSync.isAuthenticated()") is False
-        assert page.evaluate("localStorage.getItem('bible-drive-sync')") == "0"
-        assert page.evaluate("localStorage.getItem('bible-drive-sync-email')") is None
-        assert _remembered(page) == remembered
-        assert _bookmark_names(page) == ["A-Mark"]
-        assert page.evaluate("localStorage.getItem('bible-font-size')") == "24"
-        assert _drive_requests_of(fake_drive, OTHER_SUB) == [], "B의 드라이브에 요청하지 않는다"
-        assert "ACCOUNT_ASK" in page.evaluate("() => window.syncDebugLog.dump()")
-
-        fake_oauth.sign_in_as = DEFAULT_SUB
-        _enable_sync(page)
-        _wait_idle(page, timeout=15_000)
-        page.wait_for_function("() => window.syncDebugLog.dump().includes('ACCOUNT_SAME')", timeout=10_000)
-        assert page.locator(SWITCH_MODAL).is_hidden()
-        assert _bookmark_names(page) == ["A-Mark"]
-        assert _drive_requests_of(fake_drive, OTHER_SUB) == []
+        page.wait_for_function("() => window.driveSync?.getStatus() === 'NEEDS_CONSENT'", timeout=15_000)
+        fake_oauth.token_status = 200
+        if expiry == "refresh_token_gone":
+            assert page.evaluate("localStorage.getItem('bible-drive-cache-file-id')") == DEFAULT_FILE_ID, \
+                "A의 파일을 적은 캐시가 남아 있다"
+        assert _remembered(page) == {"hash": _account_hash(DEFAULT_SUB)}
+        _signs_in_with_other_and_merges(page, fake_drive, fake_oauth, device_id)
     finally:
         page.context.close()
 
 
 def test_signing_in_again_with_the_same_account_keeps_everything(browser, fake_drive, fake_oauth):
-    """로그아웃한 뒤 같은 계정으로 다시 로그인하면 묻지도 바꾸지도 않는다. 로그아웃한 동안 만든 것까지 북마크와 설정이 그대로이고
-    알림도 없다(ADR-082 §1)."""
+    """로그아웃한 뒤 같은 계정으로 다시 로그인하면 로그아웃한 동안 만든 것까지 북마크와 설정이 그대로다(ADR-082 §1)."""
     fake_drive.reset()
     page = _make_page(browser, fake_drive, fake_oauth)
-    page.context.add_init_script(RECORD_NOTICES)
     try:
         _remember_default_account(page, "Kept")
         page.evaluate("window.appStorage.saveFontSize(24)")
@@ -1938,26 +1842,26 @@ def test_signing_in_again_with_the_same_account_keeps_everything(browser, fake_d
         _wait_idle(page, timeout=15_000)
         page.wait_for_function("() => window.syncDebugLog.dump().includes('ACCOUNT_SAME')", timeout=10_000)
         _sync_now(page)
-        assert page.locator(SWITCH_MODAL).is_hidden()
         assert sorted(_bookmark_names(page)) == ["Kept", "Kept-While-Signed-Out"]
         assert page.evaluate("localStorage.getItem('bible-font-size')") == "24"
         assert _drive_names(fake_drive) == ["Kept", "Kept-While-Signed-Out"]
-        dump = page.evaluate("() => window.syncDebugLog.dump()")
-        assert "ACCOUNT_ASK" not in dump
-        assert not any("바꿨습니다" in n or "취소했습니다" in n for n in _notices(page)), _notices(page)
+        assert "ACCOUNT_ADOPT" not in page.evaluate("() => window.syncDebugLog.dump()")
     finally:
         page.context.close()
 
 
-def test_switch_in_one_tab_reloads_the_other_and_its_edit_stays_out(browser, fake_drive, fake_oauth):
-    """두 탭에서 한 탭이 B로 바꾸면 다른 탭이 다시 불러와 A의 북마크를 보이지 않는다. 다시 불러오기 직전에 그 탭이 저장한 북마크는 B의
-    데이터와 B의 드라이브에 없다(ADR-082 §3).
+def test_sign_in_with_another_account_in_one_tab_reloads_the_other_and_its_edit_stays_out(browser, fake_drive, fake_oauth):
+    """두 탭에서 한 탭이 B로 로그인하면, A의 토큰을 아직 쥔 다른 탭이 다시 불러온다. 그 탭은 A에 아무것도 올리지 않고, 다시 불러오기
+    직전에 저장한 북마크는 이 기기와 두 드라이브 어디에도 없다(ADR-082 §2).
 
-    다른 탭의 다시 불러오기 요청을 붙잡아 두어, 바꾸기를 마친 뒤(계정 데이터를 지우고 B를 기억한 뒤)에도 그 탭의 옛 페이지가 살아 있게
-    한다. 그 페이지의 메모리는 A의 것이고, 그때 저장하는 것을 계정 확인이 막아야 한다. 다시 불러오기가 붙잡혀 있는 동안 Playwright의
-    evaluate는 기다리기만 하므로, 저장은 그 페이지 안의 `storage` 듣기가 하고 결과를 sessionStorage에 남긴다."""
+    다른 탭의 다시 불러오기 요청을 붙잡아 두어, B로 판단을 마친 뒤(앞 파일의 기록을 지우고 B를 기억한 뒤)에도 그 탭의 옛 페이지가 A의
+    토큰을 쥔 채 살아 있게 한다. 그 페이지의 메모리는 합치기 전의 것이고, 그때 저장하는 것은 쓰기 막기가, 올리는 것은 사이클의 계정
+    확인이 막아야 한다. 다시 불러오기가 붙잡혀 있는 동안 Playwright의 evaluate는 기다리기만 하므로, 저장은 그 페이지 안의 `storage`
+    듣기가 하고 결과를 sessionStorage에 남긴다. 그 듣기는 2초 뒤에 동기화를 요청한다: 사이클의 계정 확인도 다시 불러오므로, 다시
+    불러오기가 그보다 먼저 오면 `storage` 이벤트가 한 것이다."""
     fake_drive.reset()
     fake_oauth.add_account(OTHER_SUB, OTHER_EMAIL)
+    _upload_from_another_device(browser, fake_drive, fake_oauth, "B-Mark", OTHER_SUB)
     ctx: BrowserContext = browser.new_context()
     held_docs: list[Route] = []
     holding = [True]
@@ -1971,9 +1875,13 @@ def test_switch_in_one_tab_reloads_the_other_and_its_edit_stays_out(browser, fak
         _load(tab_b)   # the shared refresh token signs this tab in silently
         tab_b.wait_for_function("() => window.driveSync.getStatus() === 'IDLE'", timeout=15_000)
         assert _bookmark_names(tab_b) == ["A-Mark"]
+        assert tab_b.evaluate("window.driveSync.isAuthenticated()") is True
+
+        reload_at: list[float] = []
 
         def hold_document(route: Route):
             if holding[0] and route.request.resource_type == "document":
+                reload_at.append(time.time() * 1000)
                 held_docs.append(route)
             else:
                 route.fallback()
@@ -1988,36 +1896,41 @@ def test_switch_in_one_tab_reloads_the_other_and_its_edit_stays_out(browser, fak
             let result;
             try { result = String(window.syncStoreV2.saveBookmarks(tree)); } catch (err) { result = 'threw'; }
             sessionStorage.setItem('__e2e-edit', result);
-            window.driveSync.scheduleUpload();
+            sessionStorage.setItem('__e2e-event-at', String(Date.now()));
+            setTimeout(() => window.driveSync.scheduleUpload(), 2000);
         })""")
 
-        tab_a.evaluate("window.driveSync.signOut()")
+        # 탭 1은 연결을 해제하지 않고 다시 로그인하며 구글 화면에서 B를 고른다: 탭 2는 A의 토큰을 쥔 채 동기화 중이다.
+        a_uploads = len(_uploads_of(fake_drive, DEFAULT_SUB))
         fake_oauth.sign_in_as = OTHER_SUB
-        _sign_in_without_waiting(tab_a)
-        _wait_switch_dialog(tab_a)
-        tab_a.click("#account-switch-yes")
-        _wait_notice(tab_a, _switched_notice(OTHER_EMAIL))
+        with tab_a.expect_navigation(url=re.compile(r"[?&]code="), timeout=15_000):
+            tab_a.evaluate("window.driveSync.signIn()")
+        tab_a.wait_for_function(
+            "() => window.syncStoreV2?.loadBookmarks().some((b) => b.name === 'B-Mark')", timeout=15_000)
         for _ in range(100):
             if held_docs:
                 break
             tab_a.wait_for_timeout(50)
         assert held_docs, "the other tab never reloaded"
-        tab_a.wait_for_timeout(500)   # the old page's upload timer (300 ms) would fire by now
+        tab_a.wait_for_timeout(3_000)   # the old page's sync request (2 s) and its cycle would have run by now
+        assert len(_uploads_of(fake_drive, DEFAULT_SUB)) == a_uploads, "A의 토큰을 쥔 탭이 A에 올리지 않는다"
 
         holding[0] = False
         for route in held_docs:
             route.continue_()
         tab_b.wait_for_function("() => window.driveSync?.getStatus() === 'IDLE'", timeout=15_000)
         edit = tab_b.evaluate("() => sessionStorage.getItem('__e2e-edit')")
-        assert edit is not None, "the old page never saw the switch"
+        assert edit is not None, "the old page never saw the account change"
         assert edit == "failed", f"the old page's save must be refused: {edit}"
-        _wait_drive_file(tab_a, fake_drive, OTHER_SUB)
+        event_at = float(tab_b.evaluate("() => sessionStorage.getItem('__e2e-event-at')"))
+        assert reload_at[0] - event_at < 1_500, "the storage event reloads the page, before any sync of the old page"
         _wait_idle(tab_a, timeout=15_000)
         _sync_now(tab_b)
 
-        assert _bookmark_names(tab_b) == []
-        assert _bookmark_names(tab_a) == []
-        assert _drive_names(fake_drive, OTHER_SUB) == [], "B의 드라이브에 A의 북마크도, 다른 탭의 저장도 없다"
-        assert _drive_names(fake_drive) == ["A-Mark"]
+        assert sorted(_bookmark_names(tab_b)) == ["A-Mark", "B-Mark"]
+        assert sorted(_bookmark_names(tab_a)) == ["A-Mark", "B-Mark"]
+        assert _drive_names(fake_drive, OTHER_SUB) == ["A-Mark", "B-Mark"], "다른 탭의 저장은 B에 없다"
+        assert _drive_names(fake_drive) == ["A-Mark"], "A의 드라이브는 그대로다"
+        assert len(_uploads_of(fake_drive, DEFAULT_SUB)) == a_uploads
     finally:
         ctx.close()
