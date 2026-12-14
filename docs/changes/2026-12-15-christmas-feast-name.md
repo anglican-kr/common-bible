@@ -1,4 +1,5 @@
 ---
+pr: 943
 date: 2026-12-15
 branch: feat/christmas-feast-name
 title: "feat: 캘린더에서 12월 25일을 성탄대축일로 적기"
