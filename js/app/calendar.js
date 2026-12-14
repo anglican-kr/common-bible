@@ -610,7 +610,8 @@ function listRowOf(m, today, week, office = null, more = []) {
   // 감사성찬례가 둘 이상인 날(12.24의 성탄 밤, 12.25의 성탄 새벽과 낮, 성 토요일의 부활밤)은 모두 적고, 저마다 「감사성찬례」 아래에 전례일의 이름을
   // 적어 구별한다(사용자 결정 2026-12-14, ADR-060 §2). 이름은 전례독서 목록의 줄 이름이고, 차례는 드리는 때의 차례다(성탄은 밤, 새벽, 낮)
   const eucharists = [m, ...more].filter((x) => (x.slots || []).length).sort(byEucharistTime);
-  const named = eucharists.length > 1;
+  // 하나만 남아도 그날 처음 보이는 독서가 아니면(그날의 독서가 없고 저녁 전례만 있으면) 이름을 적는다. 그날의 독서로 읽히지 않게 한다
+  const named = eucharists.length > 1 || (eucharists.length === 1 && eucharists[0] !== m);
   /** @type {ListReading[]} */
   const readings = eucharists.map((x) => {
     const slots = x.slots || [];

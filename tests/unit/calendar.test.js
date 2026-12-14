@@ -589,11 +589,12 @@ test("otherEucharistIdsOf: 그날 따로 드리는 감사성찬례는 저녁 전
   const advent = cand(obs("grid:advent-4-weekday-thu", "성탄 1일 전", { rank: "feria" }));
   const night = cand(obs("d1225-성탄-밤", "성탄 밤", { rank: "principal" }), "proper", { evening: true });
   same(ctx.otherEucharistIdsOf({ selected: advent, choices: [row(advent, true), row(night, false)] }), ["d1225-성탄-밤"]);
-  // 사계재의 지향, 추수감사주일은 한 감사성찬례에서 고르는 독서다. 세트마다 줄이 있는 후보도 한 번만 센다
+  // 사계재의 지향, 추수감사주일은 한 감사성찬례에서 고르는 독서다. 세트마다 줄이 있는 후보는 한 번만 센다(성탄 밤의 두 줄)
   const ember = cand(obs("ember-autumn-fri", "추계재", { rank: "minor_feast" }));
   const sunday = cand(obs("grid:ordinary-33", "연중 33주일", { rank: "sunday" }));
   const harvest = cand(obs("t-추수감사주일", "추수감사주일", { rank: "major_feast" }));
   same(ctx.otherEucharistIdsOf({ selected: weekday, choices: [row(ember, false, "성직후보자"), row(ember, false, "수도자"), row(weekday, true)] }), []);
+  same(ctx.otherEucharistIdsOf({ selected: advent, choices: [row(advent, true), row(night, false, "가"), row(night, false, "나")] }), ["d1225-성탄-밤"]);
   same(ctx.otherEucharistIdsOf({ selected: sunday, choices: [row(sunday, true), row(harvest, false)] }), []);
   // 주일로 옮겨 지킬 수 있는 대축일(`optional`)은 그 주일의 감사성찬례에서 고르는 독서다
   const epiphany = cand(obs("d0106-공현대축일", "공현대축일", { rank: "principal" }), "optional", { from: "2026-01-06" });
@@ -625,6 +626,8 @@ test("listRowOf: 감사성찬례가 둘 이상인 날은 모두 적고, 「감�
   same(ctx.listRowOf({ ...m, track: 1 }, "2026-01-01", "대림 4주", null, [eve]).readings[0].note, "성탄 1일 전 · 연속 독서");
   // 독서가 없는 감사성찬례는 줄을 두지 않고, 남은 하나에는 이름을 적지 않는다
   same(ctx.listRowOf(m, "2026-01-01", "대림 4주", null, [{ ...eve, slots: [] }]).readings.map((x) => x.note), [null]);
+  // 그날의 독서가 없고 저녁 전례만 남으면 이름을 적는다. 그날의 감사성찬례로 읽히지 않게 한다
+  same(ctx.listRowOf({ ...m, slots: [] }, "2026-01-01", "대림 4주", null, [eve]).readings.map((x) => x.note), ["성탄 밤"]);
 });
 
 test("listRowOf: 감사성찬례는 드리는 때의 차례다 — 성탄은 밤, 새벽, 낮이고 저녁 전례는 맨 뒤다(사용자 확인 2026-12-14, ADR-060 §2)", () => {

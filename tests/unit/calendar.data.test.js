@@ -386,7 +386,7 @@ test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영�
     if (/[월화수목금토]요일/.test(r.title)) keeps.add(r.title.replace(/[월화수목금토]요일/g, "X요일"));
     assert.ok(r.colors.length > 0, d);
     assert.ok(!/undefined|null/.test(r.label), `${d}: ${r.label}`);
-    for (const text of [r.title, ...r.embers, ...r.feasts, ...r.meta, ...r.lines, ...r.readings.flatMap((x) => x.refs)]) assert.ok(r.label.includes(text), `${d}: ${text}`);   // 보이는 글이 링크 이름에 있다(WCAG 2.5.3)
+    for (const text of [r.title, ...r.embers, ...r.feasts, ...r.meta, ...r.lines, ...r.readings.flatMap((x) => [x.name, x.note, ...x.refs]).filter(Boolean)]) assert.ok(r.label.includes(text), `${d}: ${text}`);   // 보이는 글이 링크 이름에 있다(WCAG 2.5.3)
     assert.ok(!r.meta.some((t) => /해$/.test(t)), `${d}: ${r.meta}`);   // 해는 적지 않는다
   }
   // 요일이 남는 제목은 ADR-058 §2가 든 날뿐이다. 새 이름이 생기면 요일을 뺄지 정해야 한다
