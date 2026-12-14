@@ -593,14 +593,18 @@ def test_verse_select_bookmark_still_saves_by_number(page):
 
 
 def test_verse_select_duplicated_marker_cites_the_number(page):
-    """토비 11:15 — 원본에 절 표시가 중복된 곳이다(운문 두 줄인 15절과 한 줄인 둘째 15절). 15절을 고르면 출처는 줄 글자 없이
-    「11:15」다(리뷰 2026-10-21 — 한때 「11:15a,15b」)."""
+    """집회 29:15 — 원본에 절 표시가 중복된 곳이다(운문 두 줄인 15절이 두 번 있다, known-issues §11.2). 어느 쪽 15절을
+    골라도 출처는 줄 글자 없이 「29:15」다(리뷰 2026-10-21 — 그때 시험한 토비 11:15에서 한때 「11:15a,15b」). 토비 11:15는
+    데이터 저장소 PR #59(2026-11-06)에서 하나가 되어 이 장으로 옮겼다(2026-12-15). 토비 11:15는 두 15절의 줄 글자가
+    겹치지 않았고(15a · 15b와 15) 집회 29:15는 겹친다. 겹치지 않는 경우는 만든 자료로 유닛 `verse-spec.test.js`의
+    「selectionCitation: 원본의 중복 절 표시도 …」가 확인한다."""
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-    ids, label = _verse_select(page, "tob/11", "v15")
-    assert ids == ["v15"], ids
-    assert label == "15절 선택됨", label
-    text = _copy_selection(page)
-    assert text.endswith("\n\n— 토비트 11:15 (공동번역성서)"), text[-80:]
+    for first in ("v15", "v15-2"):
+        ids, label = _verse_select(page, "sir/29", first)
+        assert ids == [first], ids
+        assert label == "15절 선택됨", label
+        text = _copy_selection(page)
+        assert text.endswith("\n\n— 집회서 29:15 (공동번역성서)"), text[-80:]
 
 
 # ── 절 선택 — 여러 줄 절은 절 전체, 반쪽 절은 「ㄱ · ㄴ」 (사용자 결정 2026-10-22) ──────────────────────

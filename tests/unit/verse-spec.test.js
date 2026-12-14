@@ -103,7 +103,7 @@ test("verseInstanceKeys: 에스델 추가 본문처럼 한 번호 아래 여러 
 });
 
 test("verseInstanceKeys: 원본 중복 마커는 절을 버리지 않고 순번을 붙인다", () => {
-  // 원본 자체에 같은 번호가 두 번 찍힌 장(욥 32:9 등) — 어느 쪽도 버리면 안 된다.
+  // 원본 자체에 같은 번호가 두 번 찍힌 장(집회 29:15) — 어느 쪽도 버리면 안 된다.
   // vm 실현체의 배열이라 프로토타입이 달라 deepStrictEqual 을 쓰지 않는다.
   const keys = plain(ctx.verseInstanceKeys([{ number: 9 }, { number: 9 }]));
   assert.deepStrictEqual(keys, ["9", "9~2"]);
@@ -202,8 +202,10 @@ test("selectionCitation: 에스 4:17 — 한 번호 아래 여러 절이면 줄 
   assert.strictEqual(citeSpec(["16/16", "17/17"], a), "16-17");
 });
 
-test("selectionCitation: 토비 11:15 — 원본의 중복 절 표시도 한 번호를 함께 쓰는 다른 절이라 번호로 적는다(줄 글자가 겹치지 않아도)", () => {
+test("selectionCitation: 원본의 중복 절 표시도 한 번호를 함께 쓰는 다른 절이라 번호로 적는다(줄 글자가 겹치지 않아도)", () => {
   // 15절은 운문 두 줄(15a · 15b), 중복 표시된 둘째 15절(15~2)은 한 줄(15) — data-vref 는 겹치지 않는다(리뷰 2026-10-21).
+  // 만든 자료다. 실제 데이터의 토비 11:15가 이랬는데 2026-11-06 데이터 수정으로 하나가 되었다. 지금 데이터의 중복 절(집회 29:15)은
+  // 두 15절의 줄 글자가 겹쳐, 이 경우는 이 시험만 확인한다(e2e `test_copy.py`의 중복 표시 시험은 겹치는 경우다).
   const a = articleOf([["14/14"], ["15/15a", "verse-poetry"], ["15/15b", "verse-poetry"], ["15~2/15"], ["16/16"]]);
   assert.strictEqual(citeSpec(["15/15a", "15/15b"], a), "15");
   assert.strictEqual(citeSpec(["14/14", "15/15a", "15/15b"], a), "14-15");
