@@ -200,9 +200,11 @@ export type SyncEvent =
   | { type: "ENABLE" }
   | { type: "DISABLE" }
   | { type: "USER_CONSENT_REQUEST" }
-  | { type: "SYNC_REQUEST" }
+  | { type: "SYNC_REQUEST"; pull?: boolean }
   | { type: "SYNC_DONE" }
   | { type: "SYNC_FAIL"; reason: string }
+  // A receive-only cycle (ADR-079 §1) failed: no retry, the next pull tries again.
+  | { type: "PULL_FAIL"; reason: string }
   | { type: "NET_RECOVERED" }
   // Internal "tag" events used only for transition logging — never dispatched
   // through the public API but still reach _transition's `event` parameter.
@@ -228,7 +230,7 @@ export interface SyncMachine {
   disable: () => void;
   // opts.throttleMs: skip if a cycle finished within this many ms. Used by
   // poll-style callers (visibilitychange) to avoid back-to-back round-trips.
-  requestSync: (opts?: { throttleMs?: number }) => void;
+  requestSync: (opts?: { throttleMs?: number; pull?: boolean }) => void;
   dispatch: (event: SyncEvent) => void;
   // PKCE entry: drive-sync.js IIFE stashes {code, verifier} from a redirect
   // callback; initDriveSync hands them off here. Exchanges for access+refresh

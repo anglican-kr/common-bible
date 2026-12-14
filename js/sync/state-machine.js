@@ -13,7 +13,7 @@
 //
 // States:  DISABLED | IDLE | SYNCING | OFFLINE | NEEDS_CONSENT | ERROR
 // Events:  ENABLE | DISABLE | USER_CONSENT_REQUEST | SYNC_REQUEST |
-//          SYNC_DONE | SYNC_FAIL { reason } | NET_RECOVERED
+//          SYNC_DONE | SYNC_FAIL { reason } | PULL_FAIL { reason } | NET_RECOVERED
 //
 // SYNC_FAIL reasons:
 //   "401"       — token expired  → silent refresh from IDB; if no refresh
@@ -131,10 +131,23 @@ function createSyncMachine({ onStateChange } = {}) {
   // full 1+s round-trip even when nothing has changed. 0 means no cycle has
   // completed yet, so the first request always proceeds.
   let _lastSyncEndAt = 0;
+  // The same for the last cycle that could upload (not a receive-only `pull`). A non-pull poll (returning to the app,
+  // ADR-079 §1) throttles on this one: a pull just before it uploaded nothing, so it must not stand in for that sync.
+  let _lastFullSyncEndAt = 0;
+  // Whether the running cycle is receive-only. A non-pull poll arriving during it is not served by it (it uploads
+  // nothing), so it is kept for one more cycle like a user-driven request.
+  let _cyclePull = false;
+  // When a receive-only request last tried to reconnect from OFFLINE (NET_RECOVERED). Pulls ask every 10 s, and each
+  // reconnect is a token refresh — so from OFFLINE a pull reconnects at most once per its throttle window.
+  let _lastPullRecoverAt = 0;
   // Set when a merged doc was refused for lack of room and the notice was shown. While storage stays full every cycle
   // is refused again — and cycles run on each scroll stop and chapter change — so the notice is shown once until a
   // merged doc saves (사용자 결정 2026-10-31).
   let _storageFullNoticed = false;
+  // Set when a receive-only cycle logged a refused merge save. A refused save caches nothing, so every pull (each
+  // 30-40 s) downloads and is refused again — its ERROR line would push every other error out of the 20 kept. A pull
+  // logs it once until a merged doc saves; a full cycle always logs it.
+  let _pullMergeFailLogged = false;
   // Set when an unsaved base list was logged. On a nearly full storage the list is left out at every saved merge, and
   // those errors pushed earlier ones (DELETE_UNCONFIRMED and the like) out of the diagnostic's 20 lines — so it is
   // logged once until a list saves (사용자 결정 2026-10-31), with the first failure's reason.
@@ -635,15 +648,20 @@ function createSyncMachine({ onStateChange } = {}) {
   /**
    * @param {import("../types.js").SyncDoc} merged
    * @param {boolean} hadRemoteChanges
+   * @param {boolean} [pull] a receive-only cycle (ADR-079 §1): it does not say a refused save of other devices' changes
+   * @param {Partial<import("../types.js").SyncSettings>} [before] this device's settings before the merge: unchanged ones are not applied again
    * @returns {import("../types.js").SaveOutcome} the merged doc's save — anything but "saved" leaves this device as it was
    */
-  function _applyMergedDoc(merged, hadRemoteChanges) {
+  function _applyMergedDoc(merged, hadRemoteChanges, pull = false, before = undefined) {
     // 옛 버전의 북마크 절 범위(2026-06-06 #205 전의 줄 글자)는 지금 표기로 옮겨 저장한다 — per-item times unchanged,
     // so the merge's pick between two copies of one time cannot bring the old form back (coding-pitfalls §38).
     if (typeof window.migrateLegacyBookmarkDoc === "function") window.migrateLegacyBookmarkDoc(merged);
     const outcome = V2.saveLocal(merged);
     if (outcome !== "saved") {
-      L.log({ kind: "ERROR", event: "MERGE_SAVE_FAIL", reason: hadRemoteChanges ? outcome : `${outcome}, no remote changes` });
+      if (!pull || !_pullMergeFailLogged) {
+        L.log({ kind: "ERROR", event: "MERGE_SAVE_FAIL", reason: hadRemoteChanges ? outcome : `${outcome}, no remote changes` });
+      }
+      if (pull) _pullMergeFailLogged = true;
       // 저장 공간이 차서 거절됐으면 다른 기기의 변경이 없어도 알린다. 이 기기의 편집도 올라가지 못하므로, 알리지 않으면 동기화가
       // 말없이 멈춘다. 이 안내는 저장하지 못하는 상태가 처음 생길 때 한 번만 띄운다(사용자 결정 2026-10-31). Any other refusal
       // is said only when something came from the other devices (사용자 결정 2026-10-26, known-issues §15.4). Deleting a
@@ -653,12 +671,14 @@ function createSyncMachine({ onStateChange } = {}) {
           _snackbar("저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.");
           _storageFullNoticed = true;
         }
-      } else if (hadRemoteChanges) {
+      } else if (hadRemoteChanges && !pull) {
+        // 받기만 하는 동기화는 30초쯤마다 돌아, 같은 실패를 그때마다 알리게 된다. 그 알림은 정한 때의 동기화가 띄운다.
         _snackbar("다른 기기에서 변경된 데이터를 불러오지 못했습니다.");
       }
       return outcome;
     }
     _storageFullNoticed = false;
+    _pullMergeFailLogged = false;
     // The doc above is saved, so a key the browser refuses here must not end the cycle in the "reconnect" error
     // (ADR-015 D7). A refused bookmark key is a stale second copy; a refused setting or reading-position key leaves
     // its old value for the next start until a later merge writes it (known-issues §35).
@@ -681,11 +701,16 @@ function createSyncMachine({ onStateChange } = {}) {
       // narrowed primitive types. Cast at the boundary — runtime guarantees
       // the value matches because saveSetting is the only writer.
       const s = merged.settings;
-      if (s.fontSize?.v    != null && typeof window.applyFontSize    === "function") window.applyFontSize(/** @type {number | string} */ (s.fontSize.v));
-      if (s.colorScheme?.v != null && typeof window.applyColorScheme === "function") window.applyColorScheme(/** @type {string} */ (s.colorScheme.v));
-      if (s.theme?.v       != null && typeof window.applyTheme       === "function") window.applyTheme(/** @type {string} */ (s.theme.v));
-      if (s.citeShow?.v    != null && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
-      if (s.audioShow?.v   != null && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
+      // Only a value the merge changed is applied: any remote change (another device's reading position) comes here, and
+      // a receive-only cycle does every 30-40 s (ADR-079 §1). applyAudioShow redraws the bar for the chapter on screen,
+      // which stops a chapter the player moved on to while the screen waits for the user (ADR-073 §3).
+      /** @param {keyof import("../types.js").SyncSettings} k */
+      const changed = (k) => s[k]?.v != null && s[k].v !== before?.[k]?.v;
+      if (changed("fontSize")    && typeof window.applyFontSize    === "function") window.applyFontSize(/** @type {number | string} */ (s.fontSize.v));
+      if (changed("colorScheme") && typeof window.applyColorScheme === "function") window.applyColorScheme(/** @type {string} */ (s.colorScheme.v));
+      if (changed("theme")       && typeof window.applyTheme       === "function") window.applyTheme(/** @type {string} */ (s.theme.v));
+      if (changed("citeShow")    && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
+      if (changed("audioShow")   && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
       // 다른 기기의 변경을 불러와도 알리지 않는다. 오류만 알린다(ADR-079 §2)
     }
     return outcome;
@@ -725,15 +750,19 @@ function createSyncMachine({ onStateChange } = {}) {
 
   // The one place a cycle starts — a cycle still running (it left SYNCING and came back) settles this
   // SYNCING itself (see _leftSyncing), and _cycleDone keeps pointing at it.
-  function _startCycle() {
+  /** @param {boolean} [pull] receive only: download and merge, upload nothing (ADR-079 §1) */
+  function _startCycle(pull = false) {
     if (_syncPending) return;
-    _cycleDone = _syncCycle();
+    _cycleDone = _syncCycle(pull);
   }
 
-  async function _syncCycle() {
+  /** @param {boolean} pull */
+  async function _syncCycle(pull) {
     _syncPending = true;
+    _cyclePull = pull;
     try {
       if (!_token) throw new Error("no_token");
+      if (pull) L.log({ kind: "ACTION", event: "PULL" });
 
       const cache     = _loadCache();
 
@@ -749,7 +778,7 @@ function createSyncMachine({ onStateChange } = {}) {
         // Only a successful lookup may read as "no file yet" — a failed one retries instead of creating a
         // second sync.json next to the one it could not see.
         if (found.status === 401)   { dispatch({ type: "SYNC_FAIL", reason: "401" });                   return; }
-        if (!_is2xx(found.status))  { dispatch({ type: "SYNC_FAIL", reason: `http_${found.status}` }); return; }
+        if (!_is2xx(found.status))  { dispatch({ type: pull ? "PULL_FAIL" : "SYNC_FAIL", reason: `http_${found.status}` }); return; }
         fileId = found.fileId;
       } else {
         L.log({ kind: "ACTION", event: "FIND_FILE_CACHED", fileId: L.mask("fileId", fileId) });
@@ -758,6 +787,8 @@ function createSyncMachine({ onStateChange } = {}) {
       // ── No remote file yet: upload local state ──
       // The create answers with the new id: cache it (the next cycle skips files.list) and remember it
       // for 「파일도 삭제」. The etag stays uncached — the next cycle downloads once without If-None-Match.
+      // A receive-only cycle has nothing to receive and creates nothing: the next full cycle does.
+      if (!fileId && pull) { dispatch({ type: "SYNC_DONE" }); return; }
       if (!fileId) {
         const { ok, status, fileId: createdId } = await T.uploadSyncFile(_token, V2.buildSyncPayload(_deviceId));
         if (createdId) _createdFileIds.add(createdId);
@@ -788,6 +819,9 @@ function createSyncMachine({ onStateChange } = {}) {
         // Drop the cache so the next cycle re-discovers via files.list and
         // creates a fresh sync.json.
         _clearCache();
+        // A receive-only cycle creates nothing, and a failure would schedule a full retry that does — within seconds.
+        // The next full cycle re-creates the file.
+        if (pull) { dispatch({ type: "SYNC_DONE" }); return; }
         dispatch({ type: "SYNC_FAIL", reason: `http_${dlStatus}` });
         return;
       }
@@ -795,7 +829,7 @@ function createSyncMachine({ onStateChange } = {}) {
       // 400 or another 403 stops at the retry cap. `doc` is null on any failure, so falling through would
       // read it as "no remote doc" and settle with SYNC_DONE.
       if (typeof dlStatus === "number" && dlStatus !== 304 && !_is2xx(dlStatus)) {
-        dispatch({ type: "SYNC_FAIL", reason: `http_${dlStatus}` });
+        dispatch({ type: pull ? "PULL_FAIL" : "SYNC_FAIL", reason: `http_${dlStatus}` });
         return;
       }
 
@@ -817,7 +851,8 @@ function createSyncMachine({ onStateChange } = {}) {
       // The largest time could not tell these apart: a bookmark made on a slow-clock device kept it where it was, and
       // the edit never went up while Drive stayed the same (known-issues §38).
       if (dlStatus === 304) {
-        if (V2.fingerprint(local) === cache.syncedHash) {
+        // Receive-only: Drive has nothing new, and this device's edits wait for a moment that uploads.
+        if (pull || V2.fingerprint(local) === cache.syncedHash) {
           dispatch({ type: "SYNC_DONE" });
           return;
         }
@@ -840,6 +875,8 @@ function createSyncMachine({ onStateChange } = {}) {
       // ── Remote is legacy v1: upgrade Drive to v2 ──
       if (!V2.validateRemote(remote)) {
         L.log({ kind: "ACTION", event: "REMOTE_SCHEMA_MISMATCH", schema: remote?.schemaVersion });
+        // Upgrading Drive is an upload: left to the next full cycle.
+        if (pull) { dispatch({ type: "SYNC_DONE" }); return; }
         const payload = V2.buildSyncPayload(_deviceId);
         const { ok, status, etag: newEtag } = await T.uploadSyncFile(_token, payload, { fileId, ifMatch: etag });
         L.log({ kind: "NETWORK", event: "UPLOAD_UPDATE", ok, status });
@@ -882,7 +919,7 @@ function createSyncMachine({ onStateChange } = {}) {
       // would have dropped is only counted, so a copied diagnostic shows whether stage 2 would ever drop anything.
       const baseWouldDrop = V2.goneFromDrive(fileId, local, remote).length;
       L.log({ kind: "ACTION", event: "MERGE", localMaxU, remoteMaxU, mergedMaxU, hadRemoteChanges, baseWouldDrop });
-      if (_applyMergedDoc(merged, hadRemoteChanges) !== "saved") {
+      if (_applyMergedDoc(merged, hadRemoteChanges, pull, local.settings) !== "saved") {
         // The payload is read back from local storage (buildSyncPayload), which still holds the doc from before the
         // merge — uploading it would put Drive back to it and drop the other devices' edits for every device. That holds
         // even when no newer time came in: of two copies with the same time the merge keeps Drive's, so the stored doc
@@ -928,7 +965,14 @@ function createSyncMachine({ onStateChange } = {}) {
         !V2.sameReading(merged, remote)
       );
 
-      if (mergedMaxU > remoteMaxU || mergedCount > remoteCount || addsToRemote) {
+      if (pull && (mergedMaxU > remoteMaxU || mergedCount > remoteCount || addsToRemote)) {
+        // Receive-only: the merge is saved here, and what this device adds waits for a moment that uploads. The cache
+        // names Drive's file as downloaded, so the next cycle gets 304 while Drive stays the same — and its fingerprint is
+        // Drive's, not the merge's, so that 304 path still sees this device's additions and uploads them. A fingerprint
+        // that differs for any other reason only costs one upload.
+        L.log({ kind: "ACTION", event: "PULL_KEPT_LOCAL" });
+        _saveCache({ fileId, etag, syncedHash: V2.fingerprint(remote) });
+      } else if (mergedMaxU > remoteMaxU || mergedCount > remoteCount || addsToRemote) {
         const payload = V2.buildSyncPayload(_deviceId);
         const { ok, status, etag: newEtag } = await T.uploadSyncFile(_token, payload, { fileId, ifMatch: etag });
         L.log({ kind: "NETWORK", event: "UPLOAD_UPDATE", ok, status });
@@ -952,7 +996,9 @@ function createSyncMachine({ onStateChange } = {}) {
       dispatch({ type: "SYNC_FAIL", reason: msg === "no_token" ? "no_token" : "exception" });
     } finally {
       _syncPending = false;
+      _cyclePull = false;
       _lastSyncEndAt = Date.now();
+      if (!pull) _lastFullSyncEndAt = _lastSyncEndAt;
     }
   }
 
@@ -1022,6 +1068,9 @@ function createSyncMachine({ onStateChange } = {}) {
 
       case S.IDLE:
         if (event.type === "SYNC_REQUEST") {
+          // A receive-only request (requestSync `pull`) uploads nothing. A re-run still owed to an edit makes it a
+          // full cycle, so the edit is not left waiting for the next moment that uploads.
+          const pull = event.pull === true && !_resyncRequested;
           // Carry failure counts forward — they must accumulate across retry cycles.
           // backoffTimer is NOT carried (cleared by _transition default).
           _transition(S.SYNCING, {
@@ -1029,9 +1078,9 @@ function createSyncMachine({ onStateChange } = {}) {
             conflictFails: _ctx.conflictFails,
             reAuthFails:  _ctx.reAuthFails,
           }, event);
-          // A new cycle reads local state afresh, so a pending re-run is covered by it.
-          _resyncRequested = false;
-          _startCycle();
+          // A new full cycle reads local state afresh, so a pending re-run is covered by it.
+          if (!pull) _resyncRequested = false;
+          _startCycle(pull);
         }
         break;
 
@@ -1052,6 +1101,21 @@ function createSyncMachine({ onStateChange } = {}) {
           }
         } else if (event.type === "SYNC_FAIL") {
           _handleSyncFail(event);
+        } else if (event.type === "PULL_FAIL") {
+          // A receive-only cycle that failed (not 401, which re-authenticates through SYNC_FAIL) does not retry: the
+          // next pull, 30-40 s later, is its retry. A backoff from each pull restarted a five-try run every 30 s for as
+          // long as Drive kept refusing (rate limits, 5xx). The redirect-attempts counter stays: nothing succeeded. A
+          // device gone offline waits in OFFLINE for the `online` event, as after a failed full cycle.
+          if (!navigator.onLine) {
+            _transition(S.OFFLINE, {}, event);
+            _refreshUI();
+          } else {
+            _transition(S.IDLE, {}, event);
+            if (_resyncRequested) {
+              _resyncRequested = false;
+              void Promise.resolve().then(() => dispatch({ type: "SYNC_REQUEST" }));   // as after SYNC_DONE
+            }
+          }
         }
         break;
 
@@ -1178,24 +1242,37 @@ function createSyncMachine({ onStateChange } = {}) {
   // when a cycle finished within that window; used by visibilitychange polls
   // where firing four 1+s round-trips in 10 seconds (observed in logs) buys
   // no value over a single recent cycle.
-  /** @param {{ throttleMs?: number }} [opts] */
+  // `pull` asks for a receive-only cycle (drive-sync.js, every 30 s while the app shows, ADR-079 §1): it downloads and
+  // merges and uploads nothing. A retry already waiting (backoff or 412 timer) is a full cycle that receives too, so a
+  // pull then is dropped; it would also cancel that timer. Its throttle is not logged: it asks every few seconds.
+  /** @param {{ throttleMs?: number, pull?: boolean }} [opts] */
   function requestSync(opts) {
     const throttleMs = opts?.throttleMs;
-    const isPoll = typeof throttleMs === "number" && throttleMs > 0;
-    // A poll during a cycle is already served by it; a user-driven request is kept for one more cycle.
-    if (_state === S.SYNCING && !isPoll) { _resyncRequested = true; return; }
+    const pull = opts?.pull === true;
+    const isPoll = pull || (typeof throttleMs === "number" && throttleMs > 0);
+    // A poll during a cycle is already served by it; a user-driven request is kept for one more cycle. A receive-only
+    // cycle serves only pulls: it uploads nothing, so any other request during it is kept too.
+    if (_state === S.SYNCING && (!isPoll || (_cyclePull && !pull))) { _resyncRequested = true; return; }
     // OFFLINE waits for the `online` event, which never fires on a device that stayed online (requests
-    // that kept failing while connected) — any request retries from there instead.
-    if (_state === S.OFFLINE && navigator.onLine) { dispatch({ type: "NET_RECOVERED" }); return; }
+    // that kept failing while connected) — any request retries from there instead. A pull does so once per its window.
+    if (_state === S.OFFLINE && navigator.onLine) {
+      if (pull && typeof throttleMs === "number" && Date.now() - _lastPullRecoverAt < throttleMs) return;
+      if (pull) _lastPullRecoverAt = Date.now();
+      dispatch({ type: "NET_RECOVERED" });
+      return;
+    }
     if (_state !== S.IDLE) return;
-    if (isPoll && _lastSyncEndAt > 0) {
-      const elapsed = Date.now() - _lastSyncEndAt;
+    if (pull && _ctx.backoffTimer) return;
+    // A pull waits for any cycle; any other poll only for one that could upload.
+    const lastEndAt = pull ? _lastSyncEndAt : _lastFullSyncEndAt;
+    if (isPoll && typeof throttleMs === "number" && lastEndAt > 0) {
+      const elapsed = Date.now() - lastEndAt;
       if (elapsed < throttleMs) {
-        L.log({ kind: "ACTION", event: "SYNC_THROTTLED", elapsedMs: elapsed, throttleMs });
+        if (!pull) L.log({ kind: "ACTION", event: "SYNC_THROTTLED", elapsedMs: elapsed, throttleMs });
         return;
       }
     }
-    dispatch({ type: "SYNC_REQUEST" });
+    dispatch(pull ? { type: "SYNC_REQUEST", pull: true } : { type: "SYNC_REQUEST" });
   }
 
   function getState()        { return _state; }

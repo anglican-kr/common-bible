@@ -2825,3 +2825,306 @@ test("91. 캐시의 이름은 함께 적은 식별자에만 쓴다 — 옛 판�
     assert.deepEqual(downloads, ["fid-dev"], label);
   }
 });
+
+// ── 받기만 하는 동기화(pull, ADR-079 §1) ──────────────────────────────────────
+// 앱이 보이는 동안 30초쯤마다(drive-sync.js) 다른 기기의 변경을 받아 온다. 받기만 하고 이 기기의 변경은 올리지 않는다. 이 기기의
+// 변경은 정한 때의 보통 동기화가 올린다.
+
+/** fakeDrive with ETags: a download that names the current ETag gets 304. `touch()` is another device's write. */
+function etagDrive() {
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const drive = fakeDrive();
+  const seen = { downloads: [], uploads: [] };
+  let n = 0;
+  drive.etag = null;
+  const upload = drive.T.uploadSyncFile;
+  drive.T.uploadSyncFile = async (t, payload, opts = {}) => {
+    seen.uploads.push(clone(payload));
+    const r = await upload(t, payload, opts);
+    drive.etag = `"e${++n}"`;
+    return { ...r, etag: drive.etag };
+  };
+  drive.T.downloadSyncFile = async (_t, id, opts = {}) => {
+    seen.downloads.push(opts.ifNoneMatch ?? null);
+    if (!drive.doc || id !== drive.id) return { doc: null, etag: null, status: 404 };
+    if (opts.ifNoneMatch && opts.ifNoneMatch === drive.etag) return { doc: null, etag: null, status: 304 };
+    return { doc: clone(drive.doc), etag: drive.etag, status: 200 };
+  };
+  drive.touch = () => { drive.etag = `"e${++n}"`; };
+  return { drive, seen };
+}
+
+const pull = async (dev) => { dev.h.machine.requestSync({ pull: true }); await dev.h.drain(12); };
+
+test("92. pull은 다른 기기의 변경을 병합해 저장하고 올리지 않는다 — 이 기기의 변경은 다음 보통 동기화가 올린다", async () => {
+  const clock = { now: Date.UTC(2026, 11, 14) };
+  const { drive, seen } = etagDrive();
+  const A = realDevice(drive, clock);
+  await A.open();
+  await A.sync();
+  // A가 읽는 동안 저장한 위치는 정한 때에 올라간다. 그사이 다른 기기가 북마크를 더했다.
+  clock.now += 1000;
+  A.store.saveLastRead({ bookId: "mrk", chapter: 2, verse: 5 });
+  drive.doc.bookmarks.items.b1 = { ...bmNode("b1"), parentId: null, _order: 0, _u: clock.now };
+  drive.touch();
+  seen.uploads.length = 0;
+
+  await pull(A);
+  assert.deepEqual(A.ids(), ["b1"], "받아서 저장했다");
+  assert.equal(seen.uploads.length, 0, "올리지 않는다");
+  assert.equal(drive.doc.lastRead?.v ?? null, null, "A의 위치는 드라이브에 없다");
+  assert.ok(A.h.logEntries.some((e) => e.event === "PULL_KEPT_LOCAL"));
+
+  // 드라이브가 그대로면 다음 pull은 받은 파일의 ETag로 304를 받는다
+  await pull(A);
+  assert.equal(seen.downloads.at(-1), drive.etag);
+  assert.equal(seen.uploads.length, 0);
+
+  // 보통 동기화(예: 장을 떠날 때)는 304에서도 A의 위치를 알아보고 올린다
+  await A.sync();
+  assert.equal(seen.uploads.length, 1);
+  assert.deepEqual(drive.doc.lastRead.v, { bookId: "mrk", chapter: 2, verse: 5 });
+  assert.deepEqual(drive.alive(), ["b1"]);
+});
+
+test("93. pull은 드라이브가 그대로(304)면 이 기기에 올리지 않은 변경이 있어도 올리지 않는다", async () => {
+  const clock = { now: Date.UTC(2026, 11, 14) };
+  const { drive, seen } = etagDrive();
+  const A = realDevice(drive, clock);
+  await A.open();
+  await A.sync();
+  clock.now += 1000;
+  A.store.saveLastRead({ bookId: "gen", chapter: 3, verse: 1 });
+  seen.uploads.length = 0;
+  await pull(A);
+  assert.equal(seen.downloads.at(-1), drive.etag, "조건부로 받았다");
+  assert.equal(seen.uploads.length, 0);
+  await A.sync();
+  assert.equal(seen.uploads.length, 1);
+  assert.deepEqual(drive.doc.lastRead.v, { bookId: "gen", chapter: 3, verse: 1 });
+});
+
+test("94. pull은 도는 사이클이나 기다리는 다시 시도가 있으면 하지 않고, 편집의 요청과 달리 다음 사이클을 남기지 않는다", async () => {
+  let mode = "fail";
+  let downloads = 0;
+  /** @type {(v: any) => void} */
+  let release = () => {};
+  const { machine, drain, fireAllTimers, logEntries } = loadMachine({
+    initialRefreshToken: "rt-x",
+    useRealTimers: false,
+    initialStorage: { [CACHE_FILE_ID_KEY]: "fid-cached", [CACHE_ETAG_KEY]: '"e-cached"', [CACHE_SYNCED_HASH_KEY]: "0" },
+    overrideStubs: { T: { downloadSyncFile: () => {
+      downloads++;
+      if (mode === "hold") return new Promise((r) => { release = r; });
+      return Promise.resolve({ doc: null, etag: null, status: mode === "fail" ? 500 : 304 });
+    } } },
+  });
+  machine.enable();
+  await drain(6);
+  assert.equal(downloads, 1);
+  assert.equal(machine.getState(), "IDLE");
+  // 실패한 사이클의 다시 시도가 기다린다: pull은 하지 않는다(그 타이머를 지우지도 않는다)
+  machine.requestSync({ pull: true });
+  await drain(6);
+  assert.equal(downloads, 1, "pull은 하지 않았다");
+  mode = "ok";
+  fireAllTimers();
+  await drain(6);
+  assert.equal(downloads, 2, "다시 시도는 그대로 돈다");
+  assert.ok(!logEntries.some((e) => e.event === "PULL"), "다시 시도는 보통 동기화다");
+
+  // 도는 사이클 중의 pull은 버린다. 편집의 요청은 한 사이클을 더 남긴다.
+  mode = "hold";
+  machine.requestSync();
+  await drain(4);
+  assert.equal(machine.getState(), "SYNCING");
+  machine.requestSync({ pull: true });
+  mode = "ok";
+  release({ doc: null, etag: null, status: 304 });
+  await drain(8);
+  assert.equal(downloads, 3, "사이클 중의 pull은 다음 사이클을 남기지 않는다");
+  assert.equal(machine.getState(), "IDLE");
+  assert.ok(!logEntries.some((e) => e.event === "SYNC_THROTTLED"), "pull의 건너뜀은 기록하지 않는다");
+});
+
+test("95. pull은 앱으로 돌아올 때의 동기화(throttle 폴)를 대신하지 않는다 — 바로 뒤의 폴도, 도는 pull 중의 폴도 보통 동기화로 돈다", async () => {
+  let mode = "ok";
+  /** @type {(v: any) => void} */
+  let release = () => {};
+  const { machine, drain, logEntries } = loadMachine({
+    initialRefreshToken: "rt-x",
+    initialStorage: { [CACHE_FILE_ID_KEY]: "fid-cached", [CACHE_ETAG_KEY]: '"e-cached"', [CACHE_SYNCED_HASH_KEY]: "0" },
+    overrideStubs: { T: { downloadSyncFile: () => {
+      if (mode === "hold") return new Promise((r) => { release = r; });
+      return Promise.resolve({ doc: null, etag: null, status: 304 });
+    } } },
+  });
+  const downloads = () => logEntries.filter((e) => e.event === "DOWNLOAD").length;
+  machine.enable();
+  await drain(8);
+  // 보통 동기화가 끝난 지 1ms 넘게 지난 뒤 pull이 끝났다. 앱으로 돌아올 때의 폴은 보통 동기화로부터의 시간만 센다.
+  await new Promise((r) => setTimeout(r, 5));
+  machine.requestSync({ pull: true });
+  await drain(8);
+  assert.ok(logEntries.some((e) => e.event === "PULL"));
+  const before = downloads();
+  machine.requestSync({ throttleMs: 2 });
+  await drain(8);
+  assert.equal(downloads(), before + 1, "pull 바로 뒤의 폴도 돈다");
+  assert.ok(!logEntries.some((e) => e.event === "SYNC_THROTTLED"));
+
+  // 도는 pull 중에 온 폴은 끝난 뒤 보통 사이클을 한 번 더 남긴다
+  await new Promise((r) => setTimeout(r, 5));
+  mode = "hold";
+  machine.requestSync({ pull: true });
+  await drain(4);
+  assert.equal(machine.getState(), "SYNCING");
+  machine.requestSync({ throttleMs: 15_000 });
+  mode = "ok";
+  release({ doc: null, etag: null, status: 304 });
+  await drain(10);
+  assert.equal(downloads(), before + 3, "pull 뒤에 보통 사이클이 돈다");
+  assert.equal(machine.getState(), "IDLE");
+});
+
+test("96. pull이 드라이브에서 파일이 사라진 것(404)을 보면 만들지 않고 다시 시도도 남기지 않는다", async () => {
+  let gone = false;
+  const uploads = [];
+  const { machine, drain, fireAllTimers } = loadMachine({
+    initialRefreshToken: "rt-x",
+    useRealTimers: false,
+    initialStorage: { [CACHE_FILE_ID_KEY]: "fid-cached", [CACHE_ETAG_KEY]: '"e-cached"', [CACHE_SYNCED_HASH_KEY]: "0" },
+    overrideStubs: { T: {
+      findSyncFileId: async () => ({ status: 200, fileId: null }),
+      downloadSyncFile: async () => ({ doc: null, etag: null, status: gone ? 404 : 304 }),
+      uploadSyncFile: async () => { uploads.push(1); return { ok: true, status: 200, etag: '"e1"', fileId: "fid-new" }; },
+    } },
+  });
+  machine.enable();
+  await drain(8);
+  assert.equal(machine.getState(), "IDLE");
+  // 다른 기기가 「파일도 삭제」로 지운 뒤의 pull
+  gone = true;
+  machine.requestSync({ pull: true });
+  await drain(8);
+  fireAllTimers();
+  await drain(8);
+  assert.equal(machine.getState(), "IDLE");
+  assert.equal(uploads.length, 0, "pull도, 그 뒤의 다시 시도도 파일을 만들지 않는다");
+  // 다음 보통 동기화가 만든다
+  machine.requestSync();
+  await drain(8);
+  assert.equal(uploads.length, 1);
+});
+
+test("97. OFFLINE에서 pull은 30초 창마다 한 번만 다시 연결한다 — 10초마다 토큰을 갱신하지 않는다", async () => {
+  let refreshes = 0;
+  const { machine, drain, ctx } = loadMachine({
+    initialRefreshToken: "rt-x",
+    onlineFlag: false,
+    findFileId: "fid",
+    overrideStubs: { T: {
+      downloadSyncFile: async () => ({ doc: null, etag: null, status: 500 }),
+      refreshAccessToken: async () => { refreshes++; return refreshes === 1
+        ? { ok: true, status: 200, access_token: "at-1" }
+        : { ok: false, status: 0 }; },
+    } },
+  });
+  machine.enable();
+  await drain(8);
+  assert.equal(machine.getState(), "OFFLINE");
+  // 인터넷이 막힌 와이파이: 기기는 온라인으로 보인다
+  ctx.navigator.onLine = true;
+  const before = refreshes;
+  for (let i = 0; i < 3; i++) {
+    machine.requestSync({ pull: true, throttleMs: 30_000 });
+    await drain(8);
+  }
+  assert.equal(machine.getState(), "OFFLINE");
+  assert.equal(refreshes, before + 1, "30초 안의 pull 셋은 한 번만 다시 연결한다");
+  // 사용자가 시작한 요청은 그대로 다시 연결한다
+  machine.requestSync();
+  await drain(8);
+  assert.equal(refreshes, before + 2);
+});
+
+test("98. pull이 다른 기기의 변경을 저장하지 못하면 알리지 않는다 — 저장 공간 안내는 한 번, 「불러오지 못했습니다」는 정한 때의 동기화가 띄운다", async () => {
+  // 저장 공간 안내는 앱을 연 때의 동기화가 이미 한 번 띄웠다(저장할 때까지 다시 띄우지 않는다).
+  for (const outcome of ["failed", "full"]) {
+    const h = mergeSaveMachine({ outcome });
+    h.machine.enable();
+    await h.drain(8);
+    h.snackbar.length = 0;
+    const saveFails = () => h.logEntries.filter((e) => e.kind === "ERROR" && e.event === "MERGE_SAVE_FAIL").length;
+    const before = saveFails();
+    for (let i = 0; i < 3; i++) { h.machine.requestSync({ pull: true }); await h.drain(8); }
+    assert.deepEqual(h.uploads, [], outcome);
+    assert.deepEqual(h.snackbar, [], `${outcome}: 받기만 하는 동안`);
+    // 저장하지 못하면 캐시를 남기지 않아 pull마다 다시 거절된다. 오류 기록(20줄)을 채우지 않게 pull은 한 번만 적는다.
+    assert.equal(saveFails(), before + 1, `${outcome}: pull의 저장 실패 기록은 한 번`);
+    h.machine.requestSync();
+    await h.drain(8);
+    assert.deepEqual(h.snackbar, outcome === "full" ? [] : ["다른 기기에서 변경된 데이터를 불러오지 못했습니다."], `${outcome}: 정한 때`);
+    assert.equal(saveFails(), before + 2, `${outcome}: 보통 사이클은 그대로 적는다`);
+  }
+});
+
+test("99. 실패한 pull은 다시 시도하지 않는다 — 다음 pull이 다시 시도이고, 오프라인이면 OFFLINE에서 기다린다", async () => {
+  let downloads = 0;
+  let status = 200;
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    useRealTimers: false,
+    initialStorage: { [CACHE_FILE_ID_KEY]: "fid-cached", [CACHE_ETAG_KEY]: '"e-cached"', [CACHE_SYNCED_HASH_KEY]: "0" },
+    overrideStubs: { T: { downloadSyncFile: async () => { downloads++; return { doc: null, etag: null, status }; } } },
+  });
+  h.machine.enable();
+  await h.drain(8);
+  assert.equal(h.machine.getState(), "IDLE");
+  // 드라이브가 요청 제한(429)을 계속 돌려준다: pull마다 한 번만 묻고, 다시 시도를 잡지 않는다
+  status = 429;
+  const before = downloads;
+  for (let i = 0; i < 3; i++) {
+    h.machine.requestSync({ pull: true });
+    await h.drain(8);
+    h.fireAllTimers();
+    await h.drain(8);
+  }
+  assert.equal(downloads, before + 3, "pull 세 번에 요청 세 번");
+  assert.equal(h.machine.getState(), "IDLE");
+  assert.ok(!h.logEntries.some((e) => e.event === "RETRY_SCHEDULED"), "다시 시도를 잡지 않는다");
+  assert.ok(!h.logEntries.some((e) => e.kind === "ERROR"), "오류 기록을 채우지 않는다");
+  // 기기가 오프라인이 되면 OFFLINE에서 `online` 이벤트를 기다리고, 그동안 pull은 묻지 않는다
+  status = 0;
+  h.ctx.navigator.onLine = false;
+  h.machine.requestSync({ pull: true });
+  await h.drain(8);
+  assert.equal(h.machine.getState(), "OFFLINE");
+  const offline = downloads;
+  h.machine.requestSync({ pull: true });
+  await h.drain(8);
+  assert.equal(downloads, offline);
+});
+
+test("100. 병합한 설정은 값이 바뀐 것만 적용한다 — 다른 기기의 읽던 위치만 오면 오디오북 바와 글자 크기를 다시 그리지 않는다", async () => {
+  // applyAudioShow는 화면의 장으로 바를 다시 그려, 화면이 사용자를 기다리는 동안 다음 장으로 넘어간 소리를 멈춘다(ADR-073 §3).
+  // pull은 30-40초마다 오므로(ADR-079 §1), 다른 기기의 변경이 있을 때마다 다시 적용하면 그때마다 멈춘다.
+  const clock = { now: Date.UTC(2026, 11, 14) };
+  const drive = fakeDrive();
+  const A = realDevice(drive, clock);
+  await A.open();
+  await A.sync();
+  drive.doc.settings.fontSize = { v: 22, _u: clock.now + 500 };
+  drive.doc.settings.audioShow = { v: true, _u: clock.now + 500 };
+  await A.sync();
+  const applied = [];
+  A.h.ctx.applyFontSize = (v) => { applied.push(["fontSize", v]); };
+  A.h.ctx.applyAudioShow = (v) => { applied.push(["audioShow", v]); };
+  drive.doc.lastRead = { v: { bookId: "exo", chapter: 3, verse: 4 }, _u: clock.now + 1000 };
+  await A.sync();
+  assert.equal(lastMerge(A).hadRemoteChanges, true);
+  assert.deepEqual(applied, [], "바뀐 설정이 없다");
+  drive.doc.settings.fontSize = { v: 24, _u: clock.now + 2000 };
+  await A.sync();
+  assert.deepEqual(applied, [["fontSize", 24]], "바뀐 글자 크기만 적용한다");
+});

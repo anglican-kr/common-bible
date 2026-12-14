@@ -114,6 +114,19 @@ window.addEventListener("online", () => {
   if (_machine.isEnabled()) _machine.dispatch({ type: "NET_RECOVERED" });
 });
 
+// ── Receive-only sync while the app shows (ADR-079 §1) ──────────────────────────
+// 앱이 보이는 동안 다른 기기의 변경을 30초쯤마다 받아 온다(사용자 결정 2026-12-14). 받기만 하고 이 기기의 변경은 올리지 않는다:
+// 이 기기의 변경은 ADR-079 §1의 정한 때에 올라가므로, 두 기기가 같은 파일을 덮어쓸 기회는 늘지 않는다(known-issues §42).
+// Every PULL_CHECK_MS, while the page is visible and signed in, it asks for a receive-only cycle, which requestSync drops
+// when any cycle ended within PULL_INTERVAL_MS — so a pull comes 30-40 s after the last sync. A hidden page (another
+// tab, a locked screen) asks nothing; iOS stops the timer there anyway.
+const PULL_INTERVAL_MS = 30_000;
+const PULL_CHECK_MS = 10_000;
+setInterval(() => {
+  if (document.visibilityState !== "visible" || !_machine.isAuthenticated()) return;
+  _machine.requestSync({ pull: true, throttleMs: PULL_INTERVAL_MS });
+}, PULL_CHECK_MS);
+
 // ── Another tab signed out ────────────────────────────────────────────────────
 // The sign-in flag is shared by every tab, the machine is per tab. When another tab signs out (or starts
 // 「파일도 삭제」) the flag turns "0" — stop here too, or this tab's next cycle would find no cached file

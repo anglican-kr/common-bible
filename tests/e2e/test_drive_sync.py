@@ -1176,6 +1176,45 @@ def test_raising_the_cheer_count_syncs_right_away(browser, fake_drive, fake_oaut
         page.context.close()
 
 
+def test_visible_app_receives_other_devices_edits_every_30s_without_uploading(browser, fake_drive, fake_oauth):
+    """앱이 보이는 동안 30초쯤마다 다른 기기의 변경을 받아 온다. 받기만 하므로, 이 기기가 저장만 해 둔 읽던 위치는 그때 올라가지
+    않고 정한 때의 동기화가 올린다(ADR-079 §1). B의 시계를 40초 앞당겨 기다리지 않는다."""
+    fake_drive.reset()
+    page_a = _make_page(browser, fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth)
+    page_b.clock.install()
+    try:
+        for page in (page_a, page_b):
+            _load(page)
+            _enable_sync(page)
+            _wait_idle(page)
+        position = {"bookId": "mrk", "chapter": 2, "verse": 5}
+        page_b.evaluate("(v) => window.syncStoreV2.saveLastRead(v)", position)
+        b_writes = []
+        page_b.on("request", lambda r: b_writes.append(r.url) if r.method in ("POST", "PATCH") and "/upload/" in r.url else None)
+
+        _add_bookmark(page_a, "Exodus 3")
+        _sync_now(page_a)
+        assert "Exodus 3" not in _bookmark_names(page_b)
+
+        page_b.clock.fast_forward(41_000)
+        page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'Exodus 3')",
+                                 timeout=10_000)
+        _wait_idle(page_b)
+        assert b_writes == [], "받기만 한다"
+        assert (fake_drive._file.get("lastRead") or {}).get("v") != position
+        assert "PULL" in page_b.evaluate("() => window.syncDebugLog.dump()")
+
+        # 정한 때의 동기화(여기서는 바로 요청한 동기화)가 B의 위치를 올린다
+        _sync_now(page_b)
+        assert len(b_writes) == 1
+        assert fake_drive._file["lastRead"]["v"] == position
+        assert "Exodus 3" in [it.get("name") for it in fake_drive._file["bookmarks"]["items"].values()]
+    finally:
+        page_a.context.close()
+        page_b.context.close()
+
+
 def test_next_chapter_does_not_sync(browser, fake_drive, fake_oauth):
     """장에서 다음 장으로 옮기는 것은 읽던 화면을 떠나는 것이 아니다."""
     page = _connected_on_chapter(browser, fake_drive, fake_oauth)
