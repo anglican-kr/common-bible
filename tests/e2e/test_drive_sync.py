@@ -19,6 +19,7 @@ Run with the dev server active:
 """
 
 import json
+import re
 import threading
 import urllib.parse
 import pytest
@@ -30,24 +31,72 @@ from .conftest import FULL_STORAGE, RECORD_ANNOUNCEMENTS, fill_storage
 BASE_URL = "http://localhost:8080"
 
 
+# ── Fake accounts ─────────────────────────────────────────────────────────────
+#
+# Every token the fakes hand out carries its account: `mock-access-token.<sub>`, `mock-refresh-token.<sub>`, and the
+# auth code `mock-auth-code.<sub>`. The fake userinfo and `FakeDrive` read the sub back from the bearer token, so each
+# account has its own Drive files. A token without that suffix (a `token_response` override) counts as the default
+# account. `sub` values are digit strings like Google's.
+
+DEFAULT_SUB = "100000000000000000001"
+DEFAULT_EMAIL = "test@example.com"
+
+
+def access_token_for(sub: str) -> str:
+    return f"mock-access-token.{sub}"
+
+
+def refresh_token_for(sub: str) -> str:
+    return f"mock-refresh-token.{sub}"
+
+
+def _sub_of_token(token: str) -> str | None:
+    """The account a fake token belongs to; `None` for a missing token (`null` after sign-out)."""
+    if token in ("", "null", "undefined"):
+        return None
+    for prefix in ("mock-access-token.", "mock-refresh-token.", "mock-auth-code."):
+        if token.startswith(prefix) and token[len(prefix):]:
+            return token[len(prefix):]
+    return DEFAULT_SUB
+
+
+def _sub_of_request(req) -> str | None:
+    auth = req.headers.get("authorization", "")
+    return _sub_of_token(auth[len("Bearer "):] if auth.startswith("Bearer ") else auth)
+
+
 # ── Fake Drive server ─────────────────────────────────────────────────────────
 
+class _AccountFiles:
+    """One account's appDataFolder: at most one sync file and its ETag counter."""
+
+    def __init__(self, file_id: str):
+        self.file_id = file_id
+        self.file: dict | None = None
+        self.etag = "etag-0"
+        self.etag_n = 0
+
+
 class FakeDrive:
-    """Thread-safe in-memory Drive appDataFolder with ETag support.
+    """Thread-safe in-memory Drive appDataFolder with ETag support, one per account.
+
+    The request's bearer token picks the account (`_sub_of_request`). The default account's file id is `sync-file-id`,
+    another account's `sync-file-<sub>`; a file id of another account answers 404 like the real API. `_file`, `_etag`
+    and `_etag_n` are the default account's (older tests read and write them under `_lock`); `file(sub)`,
+    `set_file(doc, sub)`, `bump_etag(sub)` and `file_names(sub)` take an account.
 
     Like the real API it answers 401 to a request without a token (`Bearer null` — what the app
-    sends once sign-out has cleared it). `requests` logs every (method, url) it receives.
-    `hold_list = True` / `hold_create = True` keep the next files.list / multipart create pending
-    until `release_held()` serves them — a sync cycle parked on that await. `fail_list = <status>`
-    answers every files.list with that status.
+    sends once sign-out has cleared it). `requests` logs every (method, url) it receives, and `account_requests` the same
+    with the token's sub first (`None` without a token). `hold_list = True` / `hold_create = True` keep the next
+    files.list / multipart create pending until `release_held()` serves them — a sync cycle parked on that await.
+    `fail_list = <status>` answers every files.list with that status.
     """
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._file: dict | None = None
-        self._etag = "etag-0"
-        self._etag_n = 0
+        self._accounts: dict[str, _AccountFiles] = {}
         self.requests: list[tuple[str, str]] = []
+        self.account_requests: list[tuple[str | None, str, str]] = []
         self.hold_list = False
         self.hold_create = False
         self.fail_list: int | None = None
@@ -55,14 +104,71 @@ class FakeDrive:
 
     def reset(self):
         with self._lock:
-            self._file = None
-            self._etag = "etag-0"
-            self._etag_n = 0
+            self._accounts = {}
         self.requests = []
+        self.account_requests = []
         self.hold_list = False
         self.hold_create = False
         self.fail_list = None
         self.held = []
+
+    # Per-account state. Call with `_lock` held, or through the public helpers below.
+    def _acct(self, sub: str | None = None) -> _AccountFiles:
+        sub = sub or DEFAULT_SUB
+        if sub not in self._accounts:
+            self._accounts[sub] = _AccountFiles("sync-file-id" if sub == DEFAULT_SUB else f"sync-file-{sub}")
+        return self._accounts[sub]
+
+    # The default account's state, as the tests written before accounts use it.
+    @property
+    def _file(self) -> dict | None:
+        return self._acct().file
+
+    @_file.setter
+    def _file(self, value):
+        self._acct().file = value
+
+    @property
+    def _etag(self) -> str:
+        return self._acct().etag
+
+    @_etag.setter
+    def _etag(self, value):
+        self._acct().etag = value
+
+    @property
+    def _etag_n(self) -> int:
+        return self._acct().etag_n
+
+    @_etag_n.setter
+    def _etag_n(self, value):
+        self._acct().etag_n = value
+
+    def file(self, sub: str | None = None) -> dict | None:
+        """The account's sync file as stored (the dict itself; copy it to keep a snapshot)."""
+        with self._lock:
+            return self._acct(sub).file
+
+    def set_file(self, doc: dict | None, sub: str | None = None):
+        """Seed or replace the account's sync file, as another device's upload would (new ETag)."""
+        with self._lock:
+            a = self._acct(sub)
+            a.file = doc
+            a.etag_n += 1
+            a.etag = f"etag-{a.etag_n}"
+
+    def bump_etag(self, sub: str | None = None):
+        """Change the account's ETag without changing the file — the next conditional upload gets 412."""
+        with self._lock:
+            a = self._acct(sub)
+            a.etag_n += 1
+            a.etag = f"etag-{a.etag_n}"
+
+    def file_names(self, sub: str | None = None) -> list[str]:
+        """Sorted names of the bookmarks in the account's sync file."""
+        with self._lock:
+            items = (self._acct(sub).file or {}).get("bookmarks", {}).get("items", {})
+            return sorted(v.get("name") for v in items.values())
 
     def release_held(self):
         """Serve the held requests now — the list answers with the file list as it is at this point."""
@@ -73,9 +179,11 @@ class FakeDrive:
     def handle(self, route: Route):
         req = route.request
         url = req.url
+        sub = _sub_of_request(req)
         self.requests.append((req.method, url))
+        self.account_requests.append((sub, req.method, url))
 
-        if req.headers.get("authorization", "") in ("", "Bearer null", "Bearer undefined"):
+        if sub is None:
             route.fulfill(status=401)
             return
         is_list = "spaces=appDataFolder" in url and "fields=files" in url
@@ -91,6 +199,9 @@ class FakeDrive:
     def _serve(self, route: Route):
         req = route.request
         url = req.url
+        sub = _sub_of_request(req)
+        m = re.search(r"/files/([^/?]+)", urllib.parse.urlparse(url).path + "?")
+        file_id = m.group(1) if m else None
 
         # List files
         if "spaces=appDataFolder" in url and "fields=files" in url:
@@ -98,70 +209,70 @@ class FakeDrive:
                 route.fulfill(status=self.fail_list)
                 return
             with self._lock:
-                files = [{"id": "sync-file-id"}] if self._file is not None else []
+                a = self._acct(sub)
+                files = [{"id": a.file_id}] if a.file is not None else []
             route.fulfill(status=200, content_type="application/json",
                           body=json.dumps({"files": files}))
             return
 
-        # Download file
-        if "sync-file-id?alt=media" in url:
-            with self._lock:
-                if self._file is None:
-                    route.fulfill(status=404)
-                    return
-                route.fulfill(
-                    status=200,
-                    content_type="application/json",
-                    headers={"ETag": self._etag},
-                    body=json.dumps(self._file),
-                )
-            return
-
-        # Upload (PATCH — update)
-        if "uploadType=media" in url and "sync-file-id" in url:
-            if_match = req.headers.get("if-match")
-            with self._lock:
-                if if_match and if_match != self._etag:
-                    route.fulfill(status=412)
-                    return
-                self._etag_n += 1
-                self._etag = f"etag-{self._etag_n}"
-                self._file = json.loads(req.post_data)
-                route.fulfill(status=200, headers={"ETag": self._etag})
-            return
-
-        # Upload (POST — create)
+        # Create (POST multipart) has no file id in the path.
         if "uploadType=multipart" in url:
             # Multipart body — extract JSON part (second part after boundary)
             raw = req.post_data_buffer
             parts = raw.split(b"\r\n\r\n")
             doc_part = parts[-1].split(b"\r\n--")[0] if len(parts) > 1 else parts[-1]
             with self._lock:
+                a = self._acct(sub)
                 try:
-                    self._file = json.loads(doc_part)
+                    a.file = json.loads(doc_part)
                 except Exception:
-                    self._file = {}
-                self._etag_n += 1
-                self._etag = f"etag-{self._etag_n}"
+                    a.file = {}
+                a.etag_n += 1
+                a.etag = f"etag-{a.etag_n}"
                 # Like the API, the create answers with the new file's metadata (its id).
-                route.fulfill(status=200, headers={"ETag": self._etag}, content_type="application/json",
-                              body=json.dumps({"kind": "drive#file", "id": "sync-file-id", "name": "sync.json"}))
+                route.fulfill(status=200, headers={"ETag": a.etag}, content_type="application/json",
+                              body=json.dumps({"kind": "drive#file", "id": a.file_id, "name": "sync.json"}))
             return
 
-        # Delete file
-        if "sync-file-id" in url and req.method == "DELETE":
-            with self._lock:
-                self._file = None
-                self._etag = "etag-0"
-                self._etag_n = 0
-            route.fulfill(status=204)
+        if file_id is None:
+            route.continue_()
             return
+        with self._lock:
+            a = self._acct(sub)
+            if file_id != a.file_id or a.file is None:
+                # Another account's file id, or a deleted file: the real API answers 404 to both.
+                route.fulfill(status=404)
+                return
 
-        # userinfo
-        if "userinfo" in url:
-            route.fulfill(status=200, content_type="application/json",
-                          body=json.dumps({"email": "test@example.com"}))
-            return
+            # Download file
+            if "alt=media" in url and req.method == "GET":
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    headers={"ETag": a.etag},
+                    body=json.dumps(a.file),
+                )
+                return
+
+            # Upload (PATCH — update)
+            if "uploadType=media" in url:
+                if_match = req.headers.get("if-match")
+                if if_match and if_match != a.etag:
+                    route.fulfill(status=412)
+                    return
+                a.etag_n += 1
+                a.etag = f"etag-{a.etag_n}"
+                a.file = json.loads(req.post_data)
+                route.fulfill(status=200, headers={"ETag": a.etag})
+                return
+
+            # Delete file
+            if req.method == "DELETE":
+                a.file = None
+                a.etag = "etag-0"
+                a.etag_n = 0
+                route.fulfill(status=204)
+                return
 
         route.continue_()
 
@@ -169,34 +280,55 @@ class FakeDrive:
 # ── Fake OAuth endpoint (PKCE) ────────────────────────────────────────────────
 
 class FakeOAuth:
-    """Intercepts `accounts.google.com/o/oauth2/v2/auth` and same-origin `/oauth/token`.
+    """Intercepts `accounts.google.com/o/oauth2/v2/auth`, same-origin `/oauth/token` and the userinfo endpoint.
 
     Default behavior:
-      • /auth: 302 to `redirect_uri?code=AUTH_CODE&state={state}`
-      • /token: 200 with access_token + refresh_token
+      • /auth: 302 to `redirect_uri?code=mock-auth-code.<sub>&state={state}` for the account `sign_in_as`
+      • /token: 200 with access_token + refresh_token of the code's (or refresh token's) account
+      • userinfo: 200 `{"sub", "email"}` of the bearer token's account; 401 without a token
+
+    Accounts: `accounts` maps sub → email and starts with the default account (`DEFAULT_SUB`, `DEFAULT_EMAIL`).
+    `add_account(sub, email)` adds one; `sign_in_as = <sub>` picks the account the next sign-in (the Google account
+    chooser) yields. A refresh yields its refresh token's account, unless `refresh_as = <sub>` overrides it.
 
     Configurable via attributes:
       • mode = "ok" | "error" | "tampered_state"
       • token_response: dict to override /token response body
       • token_status: HTTP status for /token (default 200)
+      • userinfo_status: HTTP status for userinfo (default 200; e.g. 401, 503)
+      • userinfo_no_sub: answer 200 without `sub`
+      • hold_userinfo: keep userinfo requests pending (in `held_userinfo`) until `release_userinfo()` — a slow userinfo
+    `calls_userinfo` counts userinfo requests and `userinfo_subs` logs each one's token account.
     """
 
     def __init__(self):
+        self.accounts: dict[str, str] = {DEFAULT_SUB: DEFAULT_EMAIL}
+        self.reset()
+
+    def reset(self):
+        self.accounts = {DEFAULT_SUB: DEFAULT_EMAIL}
+        self.sign_in_as = DEFAULT_SUB
+        self.refresh_as: str | None = None
         self.mode = "ok"
         self.error_code = "access_denied"
-        self.code_value = "mock-auth-code"
         self.calls_auth = 0
         self.calls_token = 0
         self.token_response = None  # None → defaults
         self.token_status = 200
+        self.userinfo_status = 200
+        self.userinfo_no_sub = False
+        self.hold_userinfo = False
+        self.held_userinfo: list[Route] = []
+        self.calls_userinfo = 0
+        self.userinfo_subs: list[str | None] = []
 
-    def reset(self):
-        self.mode = "ok"
-        self.error_code = "access_denied"
-        self.calls_auth = 0
-        self.calls_token = 0
-        self.token_response = None
-        self.token_status = 200
+    def add_account(self, sub: str, email: str) -> str:
+        self.accounts[sub] = email
+        return sub
+
+    @property
+    def code_value(self) -> str:
+        return f"mock-auth-code.{self.sign_in_as}"
 
     def handle_auth(self, route: Route):
         self.calls_auth += 1
@@ -224,9 +356,14 @@ class FakeOAuth:
                 body=json.dumps({"error": "invalid_grant"}),
             )
             return
+        form = urllib.parse.parse_qs(route.request.post_data or "")
+        if form.get("grant_type", [""])[0] == "refresh_token":
+            sub = self.refresh_as or _sub_of_token(form.get("refresh_token", [""])[0]) or DEFAULT_SUB
+        else:
+            sub = _sub_of_token(form.get("code", [""])[0]) or DEFAULT_SUB
         body = self.token_response or {
-            "access_token": "mock-access-token",
-            "refresh_token": "mock-refresh-token",
+            "access_token": access_token_for(sub),
+            "refresh_token": refresh_token_for(sub),
             "expires_in": 3600,
             "scope": "https://www.googleapis.com/auth/drive.appdata email",
             "token_type": "Bearer",
@@ -236,6 +373,34 @@ class FakeOAuth:
             content_type="application/json",
             body=json.dumps(body),
         )
+
+    def handle_userinfo(self, route: Route):
+        self.calls_userinfo += 1
+        self.userinfo_subs.append(_sub_of_request(route.request))
+        if self.hold_userinfo:
+            self.held_userinfo.append(route)
+            return
+        self._serve_userinfo(route)
+
+    def release_userinfo(self):
+        """Answer the held userinfo requests now, with the settings as they are at this point."""
+        held, self.held_userinfo = self.held_userinfo, []
+        for route in held:
+            self._serve_userinfo(route)
+
+    def _serve_userinfo(self, route: Route):
+        sub = _sub_of_request(route.request)
+        if sub is None:
+            route.fulfill(status=401)
+            return
+        if self.userinfo_status != 200:
+            route.fulfill(status=self.userinfo_status, content_type="application/json",
+                          body=json.dumps({"error": "fake_failure"}))
+            return
+        body = {"email": self.accounts.get(sub, f"{sub}@example.com")}
+        if not self.userinfo_no_sub:
+            body = {"sub": sub, **body}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -258,7 +423,7 @@ def _wire(page: Page, fake_drive, fake_oauth) -> Page:
     """Route a page's Drive · OAuth requests to the fakes."""
     page.route("**/*googleapis.com/drive/**", fake_drive.handle)
     page.route("**/*googleapis.com/upload/**", fake_drive.handle)
-    page.route("**/*googleapis.com/oauth2/v3/userinfo", fake_drive.handle)
+    page.route("**/*googleapis.com/oauth2/v3/userinfo", fake_oauth.handle_userinfo)
     # SPA POSTs to same-origin /oauth/token (BFF, ADR-017). In production nginx
     # forwards to oauth2.googleapis.com/token with server-side client_secret;
     # in tests we intercept the same-origin request directly.
@@ -631,10 +796,9 @@ def test_v0_migration_syncs_correctly(browser, fake_drive, fake_oauth):
         page.context.close()
 
 
-def _drive_names(fake_drive) -> list[str]:
-    with fake_drive._lock:
-        items = (fake_drive._file or {}).get("bookmarks", {}).get("items", {})
-        return sorted(v.get("name") for v in items.values())
+def _drive_names(fake_drive, sub: str | None = None) -> list[str]:
+    """Sorted bookmark names in the account's sync file (the default account without `sub`)."""
+    return fake_drive.file_names(sub)
 
 
 def test_merge_refused_by_full_storage_keeps_drive_as_it_was(browser, fake_drive, fake_oauth):
@@ -1298,7 +1462,7 @@ def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
         dump = page.evaluate("() => window.syncDebugLog.dump()")
         assert "EMAIL_FETCHED ok:true" in dump
         assert "TOKEN_STORED" in dump
-        for leaked in ("@", "example.com", "token:", "ya29"):
+        for leaked in ("@", "example.com", "token:", "ya29", DEFAULT_SUB):
             assert leaked not in dump, leaked
     finally:
         page.context.close()
@@ -1383,12 +1547,12 @@ def test_drive_check_result_goes_with_the_diagnostics(browser, fake_drive, fake_
         lines = page.get_by_role("textbox", name="보낼 내용").input_value().splitlines()
         part = lines[lines.index("== 드라이브 확인 ==") + 1:]
         assert part[0].startswith("시작 "), part
-        assert part[1].startswith("계정 정보 http:200 ") and " sub:없음 " in part[1], part[1]
+        assert part[1].startswith("계정 정보 http:200 ") and f" sub:있음(숫자 {len(DEFAULT_SUB)}자) " in part[1], part[1]
         assert "- dev-sync.json 100B md5:있음 version:5 modifiedTime:2026-12-14T12:00:00.000Z" in part
         assert any(line.startswith("만든 파일이 목록에 보이기까지 ") for line in part), part
         assert any(line.startswith("지운 파일이 목록에서 사라지기까지 ") for line in part), part
         assert part[-1].startswith("끝 "), part
-        for leaked in ("test@example.com", "mock-access-token", "check-file-id", "sync-file-id"):
+        for leaked in (DEFAULT_EMAIL, DEFAULT_SUB, "mock-access-token", "check-file-id", "sync-file-id"):
             assert leaked not in "\n".join(lines), leaked
     finally:
         page.context.close()
@@ -1448,8 +1612,11 @@ def test_pkce_signin_clears_attempt_counter(browser, fake_drive, fake_oauth):
     page = _make_page(browser, fake_drive, fake_oauth)
     try:
         _load(page)
+        # 시도 횟수 키는 계정 판단의 흔적이다. 같은 계정의 이메일을 함께 두어 묻는 창 없이 지나가게 한다(ADR-080 §2)
         page.evaluate(
-            "localStorage.setItem('bible-drive-redirect-attempts', '99')"
+            "(email) => { localStorage.setItem('bible-drive-redirect-attempts', '99');"
+            " localStorage.setItem('bible-drive-sync-email', email); }",
+            DEFAULT_EMAIL,
         )
         _enable_sync(page)
         _wait_idle(page)

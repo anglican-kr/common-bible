@@ -39,8 +39,11 @@ CLEAR_APP_STORAGE = """
     'bible-start-page', 'bible-lectionary-alt-show', 'bible-baptismal-saint', 'bible-parish',
     'bible-offline-save', 'bible-keep-awake-minutes', 'bible-auto-update',
     'bible-audio-heard', 'bible-reading-folder-expanded',
+    'bible-sync-accounts', 'bible-drive-switching',
   ];
   for (const k of keys) try { localStorage.removeItem(k); } catch(_) {}
+  // 계정 보관함(ADR-080). 지우기 요청은 그 뒤에 여는 요청보다 먼저 처리된다(IndexedDB 명세)
+  try { indexedDB.deleteDatabase('bible-user-data'); } catch(_) {}
   // Suppress the install-promo nudge so the #install-scrim overlay never covers
   // the tab bar / intercepts clicks during tests. The default ({visits:0,
   // nextShow:2}) already skips the first visit, but a test that boots the app

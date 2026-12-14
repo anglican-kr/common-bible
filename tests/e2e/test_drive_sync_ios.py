@@ -98,7 +98,7 @@ class FakeDrive:
 
         if "userinfo" in url:
             route.fulfill(status=200, content_type="application/json",
-                          body=json.dumps({"email": "ios-user@example.com"}))
+                          body=json.dumps({"sub": "200000000000000000001", "email": "ios-user@example.com"}))
             return
 
         route.continue_()
