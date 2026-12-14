@@ -627,6 +627,21 @@ test("listRowOf: 감사성찬례가 둘 이상인 날은 모두 적고, 「감�
   same(ctx.listRowOf(m, "2026-01-01", "대림 4주", null, [{ ...eve, slots: [] }]).readings.map((x) => x.note), [null]);
 });
 
+test("listRowOf: 감사성찬례는 드리는 때의 차례다 — 성탄은 밤, 새벽, 낮이고 저녁 전례는 맨 뒤다(사용자 확인 2026-12-14, ADR-060 §2)", () => {
+  const model = (candidate, label) => headModel("2026-12-25", resolvedOf("2026-12-25", [candidate]), {
+    selected: candidate, choices: [{ candidate, name: String(candidate.observance.name), suffix: "", active: true }], slots: [{ label }], track: null,
+  });
+  const day = model(cand(obs("d1225-성탄-낮", "성탄 낮", { rank: "principal" })), "요한 1:1-14");
+  const dawn = model(cand(obs("d1225-성탄-새벽", "성탄 새벽", { rank: "principal" })), "루가 2:1-20");
+  // 처음 보이는 독서(낮)가 앞에 와도 새벽이 먼저다
+  same(ctx.listRowOf(day, "2026-01-01", "성탄 후 주간", null, [dawn]).readings.map((x) => x.note), ["성탄 새벽", "성탄 낮"]);
+  // 저녁 전례(성탄 밤, 부활밤)는 그날 낮의 감사성찬례 뒤다. 표에 없는 평일은 받은 차례 그대로 앞이다
+  const weekday = model(cand(obs("grid:advent-4-weekday-thu", "성탄 1일 전", { rank: "feria" })), "루가 1:67-79");
+  const night = model(cand(obs("d1225-성탄-밤", "성탄 밤", { rank: "principal" }), "proper", { evening: true }), "루가 2:1-14");
+  same(ctx.listRowOf(night, "2026-01-01", "대림 4주", null, [weekday]).readings.map((x) => x.note), ["성탄 1일 전", "성탄 밤"]);
+  same(ctx.listRowOf(weekday, "2026-01-01", "대림 4주", null, [night]).readings.map((x) => x.note), ["성탄 1일 전", "성탄 밤"]);
+});
+
 test("rowTitleOf: 주간 라벨과 같은 평일 이름은 적지 않고, 성인 축일과 기념일은 제목으로 올리지 않고 아래 줄에 둔다(사용자 결정 2026-12-02, ADR-060 §2)", () => {
   same(ctx.rowTitleOf("연중 34주", ["클레멘트(로마의 주교, 순교자, 100년경) 축일"], "연중 34주"),
     { title: "", subtitle: null, feasts: ["클레멘트(로마의 주교, 순교자, 100년경)"], lines: [] });

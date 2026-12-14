@@ -400,12 +400,13 @@ test("목록 줄 — 감사성찬례가 둘 이상인 날은 모두 적고 저�
   const notes = (d) => eucharists(d).map((x) => x.note);
   same(notes("2026-12-24"), ["성탄 1일 전", "성탄 밤"]);
   same(notes("2028-12-24"), ["대림 4주일", "성탄 밤"]);   // 주일인 12.24
-  same(notes("2026-12-25"), ["성탄 낮", "성탄 새벽"]);
+  // 성탄 감사성찬례의 차례는 밤, 새벽, 낮이다. 밤은 편의상 12.24 저녁에 둔다(사용자 확인 2026-12-14). 저녁 전례는 맨 뒤다
+  same(notes("2026-12-25"), ["성탄 새벽", "성탄 낮"]);
   same(notes("2026-04-04"), ["성 토요일", "부활밤"]);
   // 장절은 그 전례일을 처음 연 전례독서 화면의 독서다
-  for (const [d, obs] of [["2026-12-24", "d1225-성탄-밤"], ["2026-12-25", "d1225-성탄-새벽"], ["2026-04-04", "t-부활밤"]]) {
-    same(eucharists(d)[1].refs, headModel(d, "", "", obs).slots.map((s) => s.label), d);
-    same(eucharists(d)[0].refs, headModel(d).slots.map((s) => s.label), d);
+  const labels = (d, obs = null) => headModel(d, "", "", obs).slots.map((s) => s.label);
+  for (const [d, first, second] of [["2026-12-24", null, "d1225-성탄-밤"], ["2026-12-25", "d1225-성탄-새벽", null], ["2026-04-04", null, "t-부활밤"]]) {
+    same(eucharists(d).map((x) => x.refs), [labels(d, first), labels(d, second)], d);
   }
   // 고르는 독서(추수감사주일, 사계재의 지향, 주일로 옮겨 지킬 수 있는 공현대축일과 승천대축일, 설날)는 늘어놓지 않는다
   // 감사성찬례는 하나이고 전례일 이름을 달지 않는다(트랙 이름은 그대로다)
