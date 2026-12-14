@@ -1223,9 +1223,11 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
           _transition(S.IDLE, {}, event); // all counts reset, timer cleared
           if (_resyncRequested) {
             _resyncRequested = false;
-            // Next microtask: this dispatch runs inside the finishing cycle, whose finally (_syncPending
-            // = false) has not run yet — a SYNC_REQUEST now would find a cycle "still running".
-            void Promise.resolve().then(() => dispatch({ type: "SYNC_REQUEST" }));
+            // After the cycle ends: this dispatch runs inside the finishing cycle, whose finally (_syncPending
+            // = false) has not run yet — a SYNC_REQUEST now would find a cycle "still running" and leave the state
+            // SYNCING with no cycle. A dispatch from a function the cycle awaits (_settleAccount) is more than one
+            // microtask from that finally, so the next microtask is not enough (PR #936 review).
+            void _cycleDone.then(() => dispatch({ type: "SYNC_REQUEST" }));
           }
         } else if (event.type === "SYNC_FAIL") {
           _handleSyncFail(event);
@@ -1241,7 +1243,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
             _transition(S.IDLE, {}, event);
             if (_resyncRequested) {
               _resyncRequested = false;
-              void Promise.resolve().then(() => dispatch({ type: "SYNC_REQUEST" }));   // as after SYNC_DONE
+              void _cycleDone.then(() => dispatch({ type: "SYNC_REQUEST" }));   // as after SYNC_DONE
             }
           }
         }

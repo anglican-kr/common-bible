@@ -3766,3 +3766,39 @@ test("116. 탭 2가 A의 사용자 정보를 기다리는 사이 탭 1이 B로 �
   assert.equal(JSON.stringify(world.drive.get("A").doc), aBefore, "A의 드라이브는 그대로");
   assert.equal(t2.reloads.count, 1, "탭 2는 다시 불러온다");
 });
+
+test("117. 받기가 사용자 정보를 기다리는 사이 편집의 요청이 오고 사용자 정보가 실패해도 SYNCING에 멈추지 않는다 — 남은 요청은 사이클이 끝난 뒤 돈다", async () => {
+  // PR #936 리뷰(Copilot): PULL_FAIL이 사이클 안의 함수(_settleAccount)에서 나가면, 남은 요청의 다시 실행이 사이클의
+  // 마무리(_syncPending = false)보다 먼저 돌아 SYNCING으로만 바뀌고 사이클은 시작하지 않았다.
+  const { requests, T } = countDrive();
+  let calls = 0;
+  let release = () => {};
+  const fetchUserInfo = () => {
+    calls++;
+    if (calls <= 6) return Promise.resolve({ ok: false, status: 503, email: null, sub: null });
+    if (calls === 7) return new Promise((r) => { release = () => r({ ok: false, status: 503, email: null, sub: null }); });
+    return Promise.resolve({ ok: true, status: 200, email: "test@example.com", sub: "test-sub" });
+  };
+  const { machine, drain, fireAllTimers, logEntries } = loadMachine({
+    initialRefreshToken: "rt-x", useRealTimers: false, overrideStubs: { T: { ...T, fetchUserInfo } },
+  });
+  machine.enable();
+  await drain(10);
+  for (let i = 0; i < 6; i++) { fireAllTimers(); await drain(10); }
+  assert.ok(logEntries.some((e) => e.event === "RETRIES_EXHAUSTED"), "보통 동기화가 다시 시도를 다 썼다");
+  assert.equal(machine.getState(), "IDLE");
+  machine.requestSync({ pull: true, throttleMs: 0 });
+  await drain(5);
+  assert.equal(machine.getState(), "SYNCING", "받기가 사용자 정보를 기다린다");
+  assert.equal(calls, 7);
+  machine.requestSync();   // 편집의 요청: 받기가 끝난 뒤 한 번 더 돈다
+  release();
+  await drain(15);
+  assert.equal(calls, 8, "남은 요청의 사이클이 사용자 정보를 다시 요청한다");
+  assert.deepEqual(requests, ["find", "upload"], "남은 요청의 사이클이 동기화한다");
+  assert.equal(machine.getState(), "IDLE", "SYNCING에 멈추지 않는다");
+  machine.requestSync();
+  await drain(10);
+  assert.ok(requests.length > 2, "그 뒤의 요청도 사이클을 시작한다");
+  assert.equal(machine.getState(), "IDLE");
+});
