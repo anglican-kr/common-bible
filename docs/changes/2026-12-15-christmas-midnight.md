@@ -52,5 +52,14 @@ title: "feat: 성탄 밤 감사성찬례를 성탄일 0시로 옮기기"
 - `docs/architecture.md`: 부록 A의 ADR-074 줄과 ADR-083 줄
 - `docs/design/liturgical-engine/06-rank-transfer-color.md`: R-6.1-evening, 12.25의 같은 순위 행
 - `docs/design/liturgical-engine/05-lookup-layer.md`: 후보 상태와 저녁 전례의 자리
-- `docs/design/liturgical-engine/09-open-items.md`: 미결20에 ADR-083의 대체 표시
+- `docs/design/liturgical-engine/09-open-items.md`: 미결20에 ADR-083의 대체 표시, 미결12의 성탄 밤
+- `docs/decisions/056-daily-office-engine.md`: 성무일과 줄의 `observance_ids`에 성탄 밤이 없는 까닭에 ADR-083의 대체 표시
 - `docs/topics/liturgical.md`: 저녁 전례, 월간 칸, 캘린더 목록의 장절, 시각으로 여는 자정 전례, 전례독서 목록, 결정 목록, 확정 사실(책자 원칙의 예외, 성 금요일), 남은 일(감사성찬례 전례독서의 예식문), pitfalls §25
+
+## 리뷰 반영
+
+1회차(코드 리뷰 `/code-review` medium, 2026-12-15)
+
+- 코드에서는 지적이 없었다. 성탄 밤을 여는 시각과 주소, 열 때의 밑줄, 12월 25일 성탄 밤의 상태(`proper`), 지운 이름을 쓰는 곳이 없는지, 책자 대조 도구의 짝짓기를 확인했다.
+- 고침: 성탄 밤을 아직 12월 24일 저녁으로 적은 문서 세 곳. ADR-074 요약 5항과 ADR-056 §60행에는 옛 문장을 두고 ADR-083의 대체 표시를 붙였고(옛 ADR의 본문은 고치지 않는다), 설계서 미결12의 잠정 답은 성탄 밤도 12월 25일의 별도 전례일이라고 고쳤다. 리뷰는 옛 ADR의 문장을 고쳐 썼는데, `docs/writing.md` 「ADR의 수명」대로 되돌리고 표시만 붙였다.
+- 성무일과 표의 성탄절 줄(`observance_ids`)에는 성탄 낮과 새벽만 있다. 그날의 줄을 지정 전례일인 성탄 낮으로 찾으므로 데이터는 바꾸지 않았다.
