@@ -237,9 +237,10 @@ export interface SyncMachineOptions {
 export interface SyncMachine {
   enable: () => void;
   disable: () => void;
-  // Revokes the token, clears the saved refresh token and the email, and stops sync (「파일 유지」, and a cancelled
-  // account question, ADR-082 §3). The data, the remembered account and Drive's files stay.
-  signOut: () => void;
+  // Revokes the token, clears the saved refresh token and the email, and stops sync (「파일 유지」). A cancelled account
+  // question (ADR-082 §3) passes { revoke: false }: the same without the revoke. The data, the remembered account and
+  // Drive's files stay.
+  signOut: (opts?: { revoke?: boolean }) => void;
   // opts.throttleMs: skip if a cycle finished within this many ms. Used by
   // poll-style callers (visibilitychange) to avoid back-to-back round-trips.
   requestSync: (opts?: { throttleMs?: number; pull?: boolean }) => void;
@@ -557,7 +558,7 @@ export interface SyncAccountRecord {
   email: string;
 }
 
-export type AccountDecision = "same" | "adopt" | "other";
+export type AccountDecision = "same" | "adopt" | "other" | "unknown";
 
 export interface SyncAccountsApi {
   ACCOUNT_KEY: string;
@@ -570,7 +571,7 @@ export interface SyncAccountsApi {
   /** At app start: when there is no record, writes { hash: null, email: the version before's signed-in email or "" }. */
   ensureRecord: () => void;
   /** same: the remembered account (its email is updated quietly); adopt: none remembered and the data may be taken as
-   *  this account's; other: another account. */
+   *  this account's; other: another account; unknown: the version before's email is left and userinfo gave none. */
   decide: (args: { hash: string; email: string | null }) => AccountDecision;
   /** Remembers the account and makes it the one this page knows; keeps the device id. false when not saved. */
   adopt: (hash: string, email: string) => boolean;

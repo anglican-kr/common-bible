@@ -256,7 +256,7 @@ function signIn() {
 
 // Called by disconnect modal "파일 유지" path. The machine revokes the token, clears the refresh token from IDB (so the
 // next cold start lands in NEEDS_CONSENT rather than silently re-authenticating as the user that just signed out) and
-// stops sync — the same path as a cancelled account question (ADR-082 §3).
+// stops sync — the path a cancelled account question takes too, without the revoke (ADR-082 §3).
 function signOut() {
   _clearUploadTimer();
   _machine.signOut();

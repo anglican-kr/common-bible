@@ -677,6 +677,9 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
       if (_leftSyncing("account_lock")) return false;
       const decision = A.decide({ hash, email });
       if (decision === "same") { L.log({ kind: "ACTION", event: "ACCOUNT_SAME" }); return true; }
+      // A device signed in on the version before, and userinfo gave no email to compare: asking would put the switch
+      // question to the same person, merging could put another account's data in. Neither, for this session.
+      if (decision === "unknown") { _hold("stopped", "no_email"); return false; }
       if (decision === "adopt") {
         // Not saved: no sync this session, or the next sign-in of another account would merge into this one too.
         if (!A.adopt(hash, email ?? "")) { _hold("stopped", "adopt"); return false; }
@@ -700,8 +703,10 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
         }
         return false;
       }
-      // 취소, 닫기: 그 로그인을 버린다. 연결 해제의 「파일 유지」와 같다(ADR-082 §3). 기기의 데이터와 기억한 계정은 그대로다.
-      signOut();
+      // 취소, 닫기: 그 로그인을 버린다. 연결 해제의 「파일 유지」와 같되 구글에 토큰 취소를 보내지 않는다: 취소가 그
+      // 계정의 권한을 끝내 다른 기기의 로그인까지 풀 수 있는데, 사용자는 이 기기에서 쓰지 않기로 했을 뿐이다(ADR-082 §3).
+      // 기기의 데이터와 기억한 계정은 그대로다.
+      signOut({ revoke: false });
       _snackbar(SWITCH_CANCELLED_TEXT);
       return false;
     });
@@ -1447,10 +1452,12 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
   // Sign-out that keeps the file (the disconnect modal's 「파일 유지」, through drive-sync.js) and the cancelled question
   // whether to replace this device's data (ADR-082 §3): the token is revoked, the saved refresh token goes so the next
   // start lands in NEEDS_CONSENT rather than signing in again as that account, and sync stops. The data, the remembered
-  // account and Drive's files stay.
-  function signOut() {
-    L.log({ kind: "ACTION", event: "SIGN_OUT" });
-    if (_token) T.revokeToken(_token);
+  // account and Drive's files stay. The cancelled question passes `revoke: false`: Google's revoke may end the grant,
+  // signing that account out on its other devices, while the user only declined it on this one.
+  /** @param {{ revoke?: boolean }} [opts] */
+  function signOut({ revoke = true } = {}) {
+    L.log({ kind: "ACTION", event: "SIGN_OUT", ...(revoke ? {} : { revoke: false }) });
+    if (_token && revoke) T.revokeToken(_token);
     void window.refreshStore?.clearRefreshToken().catch(() => {});
     localStorage.removeItem(SYNC_EMAIL_KEY);
     localStorage.removeItem("bible-drive-sync-updated");
@@ -1470,6 +1477,10 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
   // is deleted, plus the cached file and any this page created (the listing may lag behind a create).
   // If the cycle did not settle in time, it waits once more and deletes again. A 401 gets one quiet
   // refresh with `refreshToken`. The token is revoked here, after the delete.
+  //
+  // ADR-082 §4: Drive is touched only with a token whose account is settled as the remembered one. Before that (the
+  // user signed in with another account and userinfo has not answered, or failed) settings still shows the remembered
+  // account's email, and the file deleted would be the signed-in account's: no request, false (unconfirmed).
   /**
    * @param {{ refreshToken?: string | null }} [opts]
    * @returns {Promise<boolean | null>}
@@ -1477,12 +1488,20 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
   async function deleteRemoteFile({ refreshToken = null } = {}) {
     let token = _token;
     if (!token) return null;
+    // Read before _stopSync drops the token.
+    const settledHash = _settledToken === token && A.read().hash === _settledHash && A.writable() ? _settledHash : null;
     const cachedId = _loadCache().fileId;
     _stopSync({ type: "DELETE_REMOTE_FILE" });   // the cached file is about to go; a stopped cycle won't refill it
+    if (!settledHash) {
+      L.log({ kind: "ERROR", event: "DELETE_UNCONFIRMED", reason: "account_unsettled" });
+      return false;
+    }
 
     let refreshed = false;
     /**
-     * One quiet refresh on the first 401 — no state change; the new token is the one revoked below.
+     * One quiet refresh on the first 401 — no state change; the new token is the one revoked below. The stored refresh
+     * token may be another tab's sign-in of another account (ADR-082 §4): the new token is used only when its userinfo
+     * is the settled account's. Otherwise it is left alone (that tab's sign-in is live) and the 401 stands.
      * @template {{ status: number }} R
      * @param {(t: string) => Promise<R>} call
      * @returns {Promise<R>}
@@ -1493,7 +1512,7 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
         refreshed = true;
         const resp = await T.refreshAccessToken(refreshToken, /** @type {string} */ (window._syncClientId));
         L.log({ kind: "ACTION", event: "DELETE_TOKEN_REFRESH", ok: resp.ok, ...(resp.ok ? {} : { status: resp.status }) });
-        if (resp.ok) {
+        if (resp.ok && await _isSettledAccount(resp.access_token, settledHash)) {
           if (token) T.revokeToken(token);   // the expired one — harmless, keeps nothing behind
           token = resp.access_token;
           res = await call(token);
@@ -1533,6 +1552,17 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
     else V2.clearBaseIds();
     T.revokeToken(token);
     return deleted;
+  }
+
+  // Whether `token` belongs to the account whose hash is `hash` (userinfo). A failed request is not that account.
+  /** @param {string} token @param {string} hash @returns {Promise<boolean>} */
+  async function _isSettledAccount(token, hash) {
+    /** @type {import("../types.js").UserInfoResult} */
+    let info;
+    try { info = await T.fetchUserInfo(token); } catch { info = { ok: false, status: 0, email: null, sub: null }; }
+    const same = !!info.ok && !!info.sub && (await A.accountHash(info.sub)) === hash;
+    if (!same) L.log({ kind: "ACTION", event: "DELETE_TOKEN_ACCOUNT", reason: info.ok ? "other_account" : `userinfo_${info.status}` });
+    return same;
   }
 
   /**

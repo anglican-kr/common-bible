@@ -92,7 +92,9 @@
   // What to do with the data on this device for the account a token belongs to (ADR-082 §2, §3):
   //   "same"  the remembered account — nothing moves;
   //   "adopt" no account remembered yet and the data is this account's (or nobody's) — take it as is;
-  //   "other" another account — the state machine asks whether to replace this device's data.
+  //   "other" another account — the state machine asks whether to replace this device's data;
+  //   "unknown" a device signed in on the version before whose token's userinfo gave no email — nothing to compare the
+  //           remembered email with, so neither "adopt" nor "other": the state machine stops sync for the session.
   /**
    * @param {{ hash: string, email: string | null }} args
    * @returns {AccountDecision}
@@ -106,7 +108,11 @@
       return "same";
     }
     // 옛 버전에서 로그인한 채 업데이트한 기기: 그때의 이메일과 같아야 그 계정의 데이터다(§2).
-    if (rec.email !== "") return email && sameEmail(rec.email, email) ? "adopt" : "other";
+    // 이메일을 모르면 같은 사람인지 알 수 없다: 묻지도 합치지도 않는다.
+    if (rec.email !== "") {
+      if (!email) return "unknown";
+      return sameEmail(rec.email, email) ? "adopt" : "other";
+    }
     // 로그인한 적 없는 기기, 옛 버전에서 로그아웃한 기기: 묻지 않고 합친다(§2).
     return "adopt";
   }

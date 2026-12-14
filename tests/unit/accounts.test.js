@@ -104,7 +104,8 @@ test("decide: 표대로 판단한다", () => {
     ["기억한 계정이 있고 이메일이 없다", { [ACCOUNT_KEY]: record(A, "") }, { hash: B, email: "b@x" }, "other"],
     ["옛 버전의 이메일과 같다(대소문자, 공백)", { [ACCOUNT_KEY]: record(null, "A@Example.com ") }, { hash: A, email: " a@example.COM" }, "adopt"],
     ["옛 버전의 이메일과 다르다", { [ACCOUNT_KEY]: record(null, "a@example.com") }, { hash: B, email: "b@example.com" }, "other"],
-    ["옛 버전의 이메일이 있고 userinfo의 이메일이 없다", { [ACCOUNT_KEY]: record(null, "a@example.com") }, { hash: A, email: null }, "other"],
+    ["옛 버전의 이메일이 있고 userinfo의 이메일이 없다(판단하지 못한다)", { [ACCOUNT_KEY]: record(null, "a@example.com") }, { hash: A, email: null }, "unknown"],
+    ["옛 버전의 이메일이 있고 userinfo의 이메일이 비었다", { [ACCOUNT_KEY]: record(null, "a@example.com") }, { hash: A, email: "" }, "unknown"],
     ["옛 버전의 이메일도 없다", { [ACCOUNT_KEY]: record(null, "") }, { hash: A, email: "a@x" }, "adopt"],
     ["기록이 없다", {}, { hash: A, email: null }, "adopt"],
   ];
