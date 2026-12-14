@@ -1113,6 +1113,35 @@ def test_audio_heard_to_the_end_syncs_the_count(browser, fake_drive, fake_oauth)
         page.context.close()
 
 
+def test_reading_a_chapter_to_the_end_syncs_the_count(browser, fake_drive, fake_oauth):
+    """화면으로 장을 끝까지 읽어 그 장을 세면 바로 동기화한다. 맨 아래 동기화는 맨 아래에 이르고 0.5초 뒤에 실행되지만, 장은 마지막
+    화면의 절이 10초 보인 뒤에야 센다. 그래서 맨 아래 동기화만으로는 센 횟수가 다른 기기에 가지 않는다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        # 마지막 요소 하나만 남기고 읽은 멈춘 기록을 둔다. 장을 다시 열면 그 앞부분은 다시 재지 않는다(ADR-069 §2)
+        device = page.evaluate("""() => {
+            const items = [...document.querySelectorAll('#app .verse[data-vkey]')].filter((e) => e.getClientRects().length > 0);
+            const n = items.length - 1;
+            const s = window.syncStoreV2, r = s.loadReading();
+            window.readingProgress.setPartial(r, 'gen', 24, n, parseInt(items[n - 1].getAttribute('data-vref'), 10));
+            s.saveReading(r);
+            return s.getDeviceId();
+        }""")
+        _open_chapter(page, "/gen/25")
+        _open_chapter(page, _LONG_CHAPTER)
+        page.wait_for_timeout(500)
+        writes = _drive_writes(fake_drive)
+        _scroll_to(page, 1.0)
+        _wait_writes(page, fake_drive, writes + 1)
+        assert not fake_drive._file["reading"].get("counts", {}).get(device, {}).get("gen"), "맨 아래 동기화 때는 아직 세지 않았다"
+        page.wait_for_function("""(d) => window.syncStoreV2.loadReading().counts?.[d]?.gen?.[23] === 1""",
+                               arg=device, timeout=15_000)
+        _wait_writes(page, fake_drive, writes + 2)
+        assert fake_drive._file["reading"]["counts"][device]["gen"][23] == 1
+    finally:
+        page.context.close()
+
+
 def test_opening_the_bookmark_drawer_right_after_the_bottom_still_syncs(browser, fake_drive, fake_oauth):
     """맨 아래에 이르자마자 북마크 패널을 열어도 맨 아래 동기화를 한다. 패널은 본문을 고정해 스크롤 위치를 0으로 만드므로,
     고정하기 전에 기다리던 판단을 먼저 한다."""

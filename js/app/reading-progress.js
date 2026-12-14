@@ -623,7 +623,9 @@ function countVisit(t, heardSec = null) {
   addChapterRead(reading, store.getDeviceId(), t.bookId, t.chapter);
   addReadLog(reading, t.bookId, t.chapter, Math.floor(Date.now() / 1000), took, heardSec !== null);
   store.saveReading(reading);
-  // 읽기 기록은 읽던 위치와 같은 때에 동기화한다(ADR-079 §1)
+  // 장을 세면 바로 동기화한다. 화면으로 읽은 장은 마지막 화면의 절이 10초 보인 뒤에 세므로 맨 아래 동기화가 먼저 실행되고, 화면을
+  // 잠그고 듣는 동안에는 다른 화면으로 옮기거나 맨 아래에 이르는 일이 없다(ADR-079 §1)
+  window.driveSync?.scheduleUpload(heardSec === null ? "screen-count" : "audio-count");
   // A chapter counted by screen needs no heard ranges any more (설계 §5)
   const { loadAudioHeard, saveAudioHeard } = window.appStorage;
   const heard = loadAudioHeard();
@@ -715,9 +717,6 @@ function chapterHeard(bookId, chapter, heardSec = 0) {
   const t = _tracker;
   if (!t || t.counted || t.bookId !== bookId || t.chapter !== chapter) return false;
   countVisit(t, Number.isFinite(heardSec) ? heardSec : 0);
-  // 오디오로 장을 끝까지 들어 센 횟수는 바로 동기화한다. 화면을 잠그고 듣는 동안에는 다른 화면으로 옮기거나 맨 아래에 이르는 일이
-  // 없기 때문이다(ADR-079 §1). 화면으로 읽어 센 장은 읽던 위치와 같은 때에 올라간다.
-  window.driveSync?.scheduleUpload("audio-count");
   return true;
 }
 
