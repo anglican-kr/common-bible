@@ -3802,3 +3802,63 @@ test("117. 받기가 사용자 정보를 기다리는 사이 편집의 요청이
   assert.ok(requests.length > 2, "그 뒤의 요청도 사이클을 시작한다");
   assert.equal(machine.getState(), "IDLE");
 });
+
+test("118. 두 탭이 새 계정의 동기화 파일이 없음을 함께 보아도 파일은 하나만 만들고, 두 탭이 같은 파일을 쓴다", async () => {
+  // PR #936 리뷰(Copilot): 기억한 계정이 바뀌면 다른 탭이 다시 불러와 같은 갱신 토큰으로 곧바로 동기화한다. 그 계정의
+  // 드라이브에 파일이 없으면 두 탭이 함께 "없음"을 보고 각자 `sync.json`을 만들었다.
+  const world = makeAccountWorld();
+  /** @type {string[]} the files created, in order */
+  const creates = [];
+  let releaseFind = () => {};
+  const findHeld = new Promise((r) => { releaseFind = r; });
+  let finds = 0;
+  // 탭 1의 첫 찾기는 드라이브가 "없음"이라고 답한 뒤 그 답이 늦게 온다. 만들 때마다 새 파일이 생기고, 목록은 처음 것을 보인다.
+  const wrap = (p) => {
+    const tr = p.ctx.syncTransport;
+    const find = tr.findSyncFileId;
+    const upload = tr.uploadSyncFile;
+    tr.findSyncFileId = async (token) => {
+      const n = ++finds;
+      const answer = await find(token);
+      if (n === 1) await findHeld;
+      return answer;
+    };
+    tr.uploadSyncFile = async (token, payload, opts = {}) => {
+      if (opts.fileId) return upload(token, payload, opts);
+      const sub = world.subOf(token);
+      const id = `file-${sub}-${creates.length + 1}`;
+      creates.push(id);
+      world.requests.push({ kind: "upload", sub, fileId: null });
+      if (!world.drive.has(sub)) world.drive.set(sub, { fileId: id, doc: JSON.parse(JSON.stringify(payload)), v: 1 });
+      return { ok: true, status: 200, etag: '"e-1"', fileId: id };
+    };
+  };
+  const t1 = loadAccountPage({ world, initialStorage: { [SYNC_ENABLED_KEY]: "1" } });
+  startAccountPage(t1);
+  wrap(t1);
+  t1.store.saveBookmarks(bm("bm-1"));
+  void t1.machine.acceptRedirectCode("code:B", "v");
+  await t1.settle();
+  assert.equal(finds, 1, "탭 1이 B를 기억하고 파일을 찾는다");
+  // 탭 2: 기억한 계정이 바뀌어 다시 불러왔고, 같은 갱신 토큰으로 동기화한다.
+  const t2 = loadAccountPage({ world, shareWith: t1 });
+  startAccountPage(t2);
+  wrap(t2);
+  t2.machine.enable();
+  await t2.settle();
+  releaseFind();
+  await Promise.all([t1.settle(), t2.settle()]);
+  assert.deepEqual(creates, ["file-B-1"], "파일은 하나만 만든다");
+  assert.equal(t1.localStorage.getItem(CACHE_FILE_ID_KEY), "file-B-1", "만든 파일을 캐시한다");
+  assert.equal(t1.machine.getState(), "IDLE");
+  assert.equal(t2.machine.getState(), "IDLE");
+  // 두 탭의 다음 동기화가 모두 그 파일을 받는다.
+  const before = world.requests.length;
+  t1.machine.requestSync();
+  await t1.settle();
+  t2.machine.requestSync();
+  await t2.settle();
+  const downloads = world.requests.slice(before).filter((r) => r.kind === "download");
+  assert.deepEqual(downloads.map((r) => r.fileId), ["file-B-1", "file-B-1"], "두 탭이 같은 파일을 쓴다");
+  assert.equal(t1.reloads.count + t2.reloads.count, 0);
+});

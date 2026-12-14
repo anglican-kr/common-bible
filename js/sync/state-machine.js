@@ -62,6 +62,8 @@ const MAX_REDIRECT_ATTEMPTS = 3;
 // 「파일도 삭제」 waits at most this long for a running cycle to finish the request it already sent.
 const CYCLE_WAIT_MS = 10_000;
 const REDIRECT_ATTEMPTS_KEY = "bible-drive-redirect-attempts";
+// The Web Lock that lets one tab at a time go from "no sync file" to creating it (_findOrCreateSyncFile).
+const CREATE_LOCK_NAME = "bible-sync-create";
 const SCOPE = "https://www.googleapis.com/auth/drive.appdata email";
 
 // ── Sync cache (per-cycle round-trip elimination) ────────────────────────────
@@ -870,6 +872,54 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     return true;
   }
 
+  // files.list for the sync file: its id, null when there is none, undefined when the cycle has ended. Only a successful
+  // lookup may read as "no file yet" — a failed one retries instead of creating a second sync file next to the one it
+  // could not see.
+  /** @param {boolean} pull @returns {Promise<string | null | undefined>} */
+  async function _findSyncFile(pull) {
+    const found = await T.findSyncFileId(/** @type {string} */ (_token));
+    L.log({ kind: "NETWORK", event: "FIND_FILE", status: found.status, fileId: L.mask("fileId", found.fileId) });
+    if (_leftSyncing("find_file")) return undefined;
+    if (found.status === 401)  { dispatch({ type: "SYNC_FAIL", reason: "401" });                                         return undefined; }
+    if (!_is2xx(found.status)) { dispatch({ type: pull ? "PULL_FAIL" : "SYNC_FAIL", reason: `http_${found.status}` }); return undefined; }
+    return found.fileId;
+  }
+
+  // A full cycle's lookup and, with no file, the create, one tab at a time (PR #936 review). After another tab
+  // remembers a new account, this page reloads and syncs with the same refresh token at about the same time as that
+  // tab: both found no file in that account's Drive and each created a sync file, and their caches named different
+  // files. Under a Web Lock the cache (another tab's create, which the listing may not show yet) is read again, then
+  // the listing, and the file is created only when both have none. Without Web Locks (iOS before 15.4) this runs as is.
+  // The create answers with the new id: cache it (the next cycle skips files.list) and remember it for 「파일도 삭제」.
+  // The etag stays uncached — the next cycle downloads once without If-None-Match.
+  // Returns the file the cycle goes on with, or null when the cycle has ended (created, failed or stopped).
+  /** @returns {Promise<string | null>} */
+  async function _findOrCreateSyncFile() {
+    /** @type {() => Promise<string | null>} */
+    const run = async () => {
+      if (_leftSyncing("create_lock")) return null;
+      const cached = _loadCache().fileId;
+      if (cached) {
+        L.log({ kind: "ACTION", event: "FIND_FILE_CACHED", at: "create_lock", fileId: L.mask("fileId", cached) });
+        return cached;
+      }
+      const found = await _findSyncFile(false);
+      if (found !== null) return found ?? null;   // a file, or the cycle has ended
+      if (_accountMoved("upload_new")) return null;
+      const { ok, status, fileId: createdId } = await T.uploadSyncFile(/** @type {string} */ (_token), V2.buildSyncPayload(_deviceId));
+      if (createdId) _createdFileIds.add(createdId);
+      L.log({ kind: "NETWORK", event: "UPLOAD_NEW", ok, status, fileId: L.mask("fileId", createdId ?? null) });
+      if (_leftSyncing("upload_new")) return null;
+      if (_uploadFailed(ok, status)) return null;
+      if (createdId) _saveCache({ fileId: createdId });
+      dispatch({ type: "SYNC_DONE" });
+      return null;
+    };
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    if (!locks || typeof locks.request !== "function") return run();
+    return locks.request(CREATE_LOCK_NAME, run);
+  }
+
   // The one place a cycle starts — a cycle still running (it left SYNCING and came back) settles this
   // SYNCING itself (see _leftSyncing), and _cycleDone keeps pointing at it.
   /** @param {boolean} [pull] receive only: download and merge, upload nothing (ADR-079 §1) */
@@ -893,35 +943,19 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       // The appDataFolder sync file's ID (sync.json, dev-sync.json off production) is stable for the lifetime of the
       // file, so caching it after first discovery is safe. Stale cache (file
       // deleted from another device) → 404 below → clear + retry next cycle.
+      // With no file yet a full cycle creates one, uploading local state (_findOrCreateSyncFile). A receive-only cycle
+      // has nothing to receive and creates nothing: the next full cycle does.
       let fileId = cache.fileId;
-      if (!fileId) {
-        const found = await T.findSyncFileId(_token);
-        L.log({ kind: "NETWORK", event: "FIND_FILE", status: found.status, fileId: L.mask("fileId", found.fileId) });
-        if (_leftSyncing("find_file")) return;
-        // Only a successful lookup may read as "no file yet" — a failed one retries instead of creating a
-        // second sync.json next to the one it could not see.
-        if (found.status === 401)   { dispatch({ type: "SYNC_FAIL", reason: "401" });                   return; }
-        if (!_is2xx(found.status))  { dispatch({ type: pull ? "PULL_FAIL" : "SYNC_FAIL", reason: `http_${found.status}` }); return; }
-        fileId = found.fileId;
-      } else {
+      if (fileId) {
         L.log({ kind: "ACTION", event: "FIND_FILE_CACHED", fileId: L.mask("fileId", fileId) });
-      }
-
-      // ── No remote file yet: upload local state ──
-      // The create answers with the new id: cache it (the next cycle skips files.list) and remember it
-      // for 「파일도 삭제」. The etag stays uncached — the next cycle downloads once without If-None-Match.
-      // A receive-only cycle has nothing to receive and creates nothing: the next full cycle does.
-      if (!fileId && pull) { dispatch({ type: "SYNC_DONE" }); return; }
-      if (!fileId) {
-        if (_accountMoved("upload_new")) return;
-        const { ok, status, fileId: createdId } = await T.uploadSyncFile(_token, V2.buildSyncPayload(_deviceId));
-        if (createdId) _createdFileIds.add(createdId);
-        L.log({ kind: "NETWORK", event: "UPLOAD_NEW", ok, status, fileId: L.mask("fileId", createdId ?? null) });
-        if (_leftSyncing("upload_new")) return;
-        if (_uploadFailed(ok, status)) return;
-        if (createdId) _saveCache({ fileId: createdId });
-        dispatch({ type: "SYNC_DONE" });
-        return;
+      } else if (pull) {
+        const found = await _findSyncFile(true);
+        if (found === undefined) return;
+        if (!found) { dispatch({ type: "SYNC_DONE" }); return; }
+        fileId = found;
+      } else {
+        fileId = await _findOrCreateSyncFile();
+        if (!fileId) return;   // created, failed or stopped: the cycle has ended
       }
 
       // ── Conditional download with cached etag (304 fast path) ──
