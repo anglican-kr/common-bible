@@ -2,6 +2,7 @@
 import datetime
 import json
 import re
+import urllib.parse
 
 from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_ANNOUNCEMENTS, close_popovers, open_settings
 
@@ -2094,7 +2095,8 @@ def test_drive_check_asks_to_connect_first(browser):
     try:
         page.evaluate(RECORD_ANNOUNCEMENTS)
         requests = []
-        page.on("request", lambda r: requests.append(r.url) if "googleapis.com" in r.url else None)
+        page.on("request", lambda r: requests.append(r.url)
+                if (urllib.parse.urlparse(r.url).hostname or "").endswith(".googleapis.com") else None)
         page.locator(".settings-view").get_by_role("button", name="드라이브 확인 시작", exact=True).click()
         page.wait_for_selector("#notice-stack .snackbar:text-is('백업 & 동기화를 먼저 연결해 주세요.')")
         assert requests == []
