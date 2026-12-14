@@ -1,4 +1,5 @@
 ---
+pr: 933
 date: 2026-12-14
 branch: claude/vigilant-hawking-l2xun2
 title: "feat: 캘린더 목록에 그날의 감사성찬례 독서를 모두 적기"
