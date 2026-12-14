@@ -1,5 +1,5 @@
 ---
-pr:
+pr: 931
 date: 2026-12-14
 branch: feat/drive-check
 title: "feat: dev 주소에서 실제 드라이브의 동작을 재는 확인 단추"
