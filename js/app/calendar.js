@@ -266,6 +266,8 @@ function calendarDay(date, resolved) {
     return { date, day, weekday, href: null, cellName: "", cellTitle: "", cellSuffix: "", primary: null, others: [], plainName: null, colors: [], cycle: null, yearStart: null };
   }
   const cell = cellCandidateOf(resolved);
+  // 감사성찬례를 여럿 드리는 축일(12.25)은 칸에 축일 이름 하나를 적는다(「성탄대축일」, ADR-083 §3)
+  const feastCell = !!cell && EUCHARIST_ORDER.includes(cell.observance.id);
   const official = resolved.official || null;
   const others = resolved.candidates
     .filter((c) => !isGrid(c) && c !== official)
@@ -283,9 +285,8 @@ function calendarDay(date, resolved) {
   return {
     date, day, weekday,
     href: `/calendar/list/${date}`,
-    // 감사성찬례를 여럿 드리는 축일(12.25)은 칸에 축일 이름 하나를 적는다(「성탄대축일」, ADR-083 §3)
-    cellName: cell ? (EUCHARIST_ORDER.includes(cell.observance.id) ? EUCHARIST_FEAST_NAME : cellLabel(cell.observance.name)) : "",
-    cellTitle: cell ? (EUCHARIST_ORDER.includes(cell.observance.id) ? EUCHARIST_FEAST_NAME : String(cell.observance.name || "")) : "",
+    cellName: cell ? (feastCell ? EUCHARIST_FEAST_NAME : cellLabel(cell.observance.name)) : "",
+    cellTitle: cell ? (feastCell ? EUCHARIST_FEAST_NAME : String(cell.observance.name || "")) : "",
     cellSuffix: cell ? statusSuffix(cell) : "",
     primary: official ? nameOfCandidate(official) : null,
     others,

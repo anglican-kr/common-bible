@@ -172,14 +172,14 @@ test("고유명 평일 — 2026-03-30 성주간 월요일 · 2026-02-19 재의 �
   assert.strictEqual(day("2026-03-03").cellName, "");   // 번호 있는 사순 평일
 });
 
-test("저녁 전례 — 평일 12.24 칸은 이름 없이, 12.25 칸은 성탄 낮이고 밤과 새벽은 줄에, 성 토요일 칸은 「성 토요일」(PR #349 — R-6.1-evening, ADR-083)", { skip: SKIP }, () => {
+test("저녁 전례 — 평일 12.24 칸은 이름 없이, 12.25 칸은 성탄대축일이고 대표는 성탄 낮, 성 토요일 칸은 「성 토요일」(PR #349 — R-6.1-evening, ADR-083)", { skip: SKIP }, () => {
   // 평일 12.24 칸이 저녁 전례 「성탄 밤」 이름에 그날 색(자) 점을 달던 결함(PR #349 리뷰)이 있었다. 성탄 밤은 이제 12.25 그날의 후보다(ADR-083 §1)
   for (let y = 2025; y <= 2034; y++) {
     const eve = `${y}-12-24`;
     const d = day(eve);
     assert.ok(!others(d).some((o) => o.startsWith("성탄 밤")), `${eve} ${others(d)}`);
-    if (d.weekday === 0) { assert.strictEqual(d.cellName, "대림4주", eve); continue; }   // 주일이면 대림 4주일
-    assert.strictEqual(d.cellName, "", eve);
+    assert.strictEqual(d.cellName, d.weekday === 0 ? "대림4주" : "", eve);   // 주일이면 대림 4주일
+    // 12.25는 12.24가 주일인 해(2028)에도 본다
     const xmas = day(`${y}-12-25`);
     // 칸은 감사성찬례 이름 대신 축일 이름 하나다(사용자 결정 2026-12-15, ADR-083 §3). 그날의 대표는 성탄 낮 그대로다
     same([xmas.cellName, xmas.cellTitle, codes(xmas.colors), xmas.primary.name], ["성탄대축일", "성탄대축일", ["white"], "성탄 낮"], `${y}-12-25`);
