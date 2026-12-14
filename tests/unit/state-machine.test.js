@@ -3105,3 +3105,26 @@ test("99. 실패한 pull은 다시 시도하지 않는다 — 다음 pull이 다
   await h.drain(8);
   assert.equal(downloads, offline);
 });
+
+test("100. 병합한 설정은 값이 바뀐 것만 적용한다 — 다른 기기의 읽던 위치만 오면 오디오북 바와 글자 크기를 다시 그리지 않는다", async () => {
+  // applyAudioShow는 화면의 장으로 바를 다시 그려, 화면이 사용자를 기다리는 동안 다음 장으로 넘어간 소리를 멈춘다(ADR-073 §3).
+  // pull은 30-40초마다 오므로(ADR-079 §1), 다른 기기의 변경이 있을 때마다 다시 적용하면 그때마다 멈춘다.
+  const clock = { now: Date.UTC(2026, 11, 14) };
+  const drive = fakeDrive();
+  const A = realDevice(drive, clock);
+  await A.open();
+  await A.sync();
+  drive.doc.settings.fontSize = { v: 22, _u: clock.now + 500 };
+  drive.doc.settings.audioShow = { v: true, _u: clock.now + 500 };
+  await A.sync();
+  const applied = [];
+  A.h.ctx.applyFontSize = (v) => { applied.push(["fontSize", v]); };
+  A.h.ctx.applyAudioShow = (v) => { applied.push(["audioShow", v]); };
+  drive.doc.lastRead = { v: { bookId: "exo", chapter: 3, verse: 4 }, _u: clock.now + 1000 };
+  await A.sync();
+  assert.equal(lastMerge(A).hadRemoteChanges, true);
+  assert.deepEqual(applied, [], "바뀐 설정이 없다");
+  drive.doc.settings.fontSize = { v: 24, _u: clock.now + 2000 };
+  await A.sync();
+  assert.deepEqual(applied, [["fontSize", 24]], "바뀐 글자 크기만 적용한다");
+});

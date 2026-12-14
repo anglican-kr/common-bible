@@ -649,9 +649,10 @@ function createSyncMachine({ onStateChange } = {}) {
    * @param {import("../types.js").SyncDoc} merged
    * @param {boolean} hadRemoteChanges
    * @param {boolean} [pull] a receive-only cycle (ADR-079 §1): it does not say a refused save of other devices' changes
+   * @param {Partial<import("../types.js").SyncSettings>} [before] this device's settings before the merge: unchanged ones are not applied again
    * @returns {import("../types.js").SaveOutcome} the merged doc's save — anything but "saved" leaves this device as it was
    */
-  function _applyMergedDoc(merged, hadRemoteChanges, pull = false) {
+  function _applyMergedDoc(merged, hadRemoteChanges, pull = false, before = undefined) {
     // 옛 버전의 북마크 절 범위(2026-06-06 #205 전의 줄 글자)는 지금 표기로 옮겨 저장한다 — per-item times unchanged,
     // so the merge's pick between two copies of one time cannot bring the old form back (coding-pitfalls §38).
     if (typeof window.migrateLegacyBookmarkDoc === "function") window.migrateLegacyBookmarkDoc(merged);
@@ -700,11 +701,16 @@ function createSyncMachine({ onStateChange } = {}) {
       // narrowed primitive types. Cast at the boundary — runtime guarantees
       // the value matches because saveSetting is the only writer.
       const s = merged.settings;
-      if (s.fontSize?.v    != null && typeof window.applyFontSize    === "function") window.applyFontSize(/** @type {number | string} */ (s.fontSize.v));
-      if (s.colorScheme?.v != null && typeof window.applyColorScheme === "function") window.applyColorScheme(/** @type {string} */ (s.colorScheme.v));
-      if (s.theme?.v       != null && typeof window.applyTheme       === "function") window.applyTheme(/** @type {string} */ (s.theme.v));
-      if (s.citeShow?.v    != null && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
-      if (s.audioShow?.v   != null && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
+      // Only a value the merge changed is applied: any remote change (another device's reading position) comes here, and
+      // a receive-only cycle does every 30-40 s (ADR-079 §1). applyAudioShow redraws the bar for the chapter on screen,
+      // which stops a chapter the player moved on to while the screen waits for the user (ADR-073 §3).
+      /** @param {keyof import("../types.js").SyncSettings} k */
+      const changed = (k) => s[k]?.v != null && s[k].v !== before?.[k]?.v;
+      if (changed("fontSize")    && typeof window.applyFontSize    === "function") window.applyFontSize(/** @type {number | string} */ (s.fontSize.v));
+      if (changed("colorScheme") && typeof window.applyColorScheme === "function") window.applyColorScheme(/** @type {string} */ (s.colorScheme.v));
+      if (changed("theme")       && typeof window.applyTheme       === "function") window.applyTheme(/** @type {string} */ (s.theme.v));
+      if (changed("citeShow")    && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
+      if (changed("audioShow")   && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
       // 다른 기기의 변경을 불러와도 알리지 않는다. 오류만 알린다(ADR-079 §2)
     }
     return outcome;
@@ -913,7 +919,7 @@ function createSyncMachine({ onStateChange } = {}) {
       // would have dropped is only counted, so a copied diagnostic shows whether stage 2 would ever drop anything.
       const baseWouldDrop = V2.goneFromDrive(fileId, local, remote).length;
       L.log({ kind: "ACTION", event: "MERGE", localMaxU, remoteMaxU, mergedMaxU, hadRemoteChanges, baseWouldDrop });
-      if (_applyMergedDoc(merged, hadRemoteChanges, pull) !== "saved") {
+      if (_applyMergedDoc(merged, hadRemoteChanges, pull, local.settings) !== "saved") {
         // The payload is read back from local storage (buildSyncPayload), which still holds the doc from before the
         // merge — uploading it would put Drive back to it and drop the other devices' edits for every device. That holds
         // even when no newer time came in: of two copies with the same time the merge keeps Drive's, so the stored doc
