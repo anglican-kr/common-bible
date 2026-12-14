@@ -53,23 +53,29 @@
 
   // Settles the token's account `hash` (ADR-082 §2), before the state machine's first Drive request with that token:
   //   "same"    the remembered account — nothing changes;
-  //   "adopted" another account or the first one — the sync cache and the base ids are cleared, then `hash` is
-  //             remembered and becomes the account this page knows. The device's data and device id stay: the sync
+  //   "adopted" another account or the first one — `hash` is remembered and becomes the account this page knows;
+  //             only when another account was remembered are the sync cache and the base ids cleared first. The device's data and device id stay: the sync
   //             that follows merges them into this account's file. Cleared before written: stopped in between, the
   //             remembered account is still the previous one and the next sign-in clears again;
   //   "failed"  the browser refused a step — the state machine stops sync for the session.
   /** @param {string} hash @returns {"same" | "adopted" | "failed"} */
   function settle(hash) {
-    if (rememberedHash() === hash) return "same";
+    const remembered = rememberedHash();
+    if (remembered === hash) return "same";
     try {
-      /** @type {string[]} */
-      const cache = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k !== null && k.startsWith(CACHE_PREFIX)) cache.push(k);
+      // Only another remembered account's bookkeeping is wrong for this one. With none remembered (the first sign-in,
+      // or the first run of this version on a device that was signed in) the cache is most likely this account's own:
+      // a stale file id answers 404 and is dropped, and the base list is kept per file id anyway.
+      if (remembered !== null) {
+        /** @type {string[]} */
+        const cache = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k !== null && k.startsWith(CACHE_PREFIX)) cache.push(k);
+        }
+        for (const k of cache) localStorage.removeItem(k);
+        localStorage.removeItem(BASE_IDS_KEY);
       }
-      for (const k of cache) localStorage.removeItem(k);
-      localStorage.removeItem(BASE_IDS_KEY);
       localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ hash }));
     } catch { return "failed"; }
     knownHash = hash;

@@ -96,12 +96,13 @@ test("settle: 같은 계정이면 아무것도 지우거나 쓰지 않는다", (
   assert.equal(otherTab.accounts.writable(), true, "다른 탭도 그대로 쓴다");
 });
 
-test("settle: 처음 계정과 다른 계정은 앞 파일의 기록(동기화 캐시, 기준 목록)만 지우고 새 계정을 기억한다 — 데이터와 기기 식별자는 그대로", () => {
-  for (const [name, before] of [["처음 로그인", {}], ["다른 계정", { [ACCOUNT_KEY]: record(A) }], ["망가진 값", { [ACCOUNT_KEY]: "{" }]]) {
+test("settle: 다른 계정이면 앞 파일의 기록(동기화 캐시, 기준 목록)만 지우고, 기억한 계정이 없으면 지우지 않고 새 계정을 기억한다 — 데이터와 기기 식별자는 그대로", () => {
+  // 기억한 계정이 없으면(처음 로그인, 이 버전을 처음 실행한 로그인한 기기) 캐시는 대개 이 계정의 것이다. 지우면 기준 목록의 첫 발견 날짜가 다시 시작된다.
+  for (const [name, before, cleared] of [["처음 로그인", {}, false], ["다른 계정", { [ACCOUNT_KEY]: record(A) }, true], ["망가진 값", { [ACCOUNT_KEY]: "{" }, false]]) {
     const page = loadAccounts({ initialStorage: { ...kept, ...bookkeeping, ...before } });
     const otherTab = loadAccounts({ shareWith: page });
     assert.equal(page.accounts.settle(B), "adopted", name);
-    for (const k of Object.keys(bookkeeping)) assert.equal(page.localStorage.getItem(k), null, `${name}: ${k}`);
+    for (const [k, v] of Object.entries(bookkeeping)) assert.equal(page.localStorage.getItem(k), cleared ? null : v, `${name}: ${k}`);
     assertKept(page, name);
     assert.deepEqual(recordOf(page.localStorage), { hash: B }, `${name}: 해시만 적는다`);
     assert.equal(page.accounts.rememberedHash(), B);
