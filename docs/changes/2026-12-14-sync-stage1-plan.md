@@ -1,4 +1,5 @@
 ---
+pr: 934
 date: 2026-12-14
 branch: docs/sync-stage1-plan
 title: "docs: 드라이브 확인 결과와 동기화 재설계 1단계 계획"
