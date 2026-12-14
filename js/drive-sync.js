@@ -300,6 +300,10 @@ window.driveSync = {
   getStatus,
 };
 
+// The access token, off production only: the dev host's 「드라이브 확인」 (settings 「디버깅」, js/app/drive-check.js) makes its own
+// requests with it. Production pages never hand the token out of the state machine.
+if (!_IS_PROD_HOST) window.driveSync.getAccessToken = () => _machine.getToken();
+
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that
 // this file is module-scoped, isolating function/typedef names.
 export {};

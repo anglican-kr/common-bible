@@ -55,10 +55,11 @@ export function scrubReport(text) {
 
 /**
  * 세 기록을 재생 기록, 동기화 기록, 화면 진단 정보의 차례로 한 글에 담는다(ADR-077 §4). 머리에는 빌드, 만든 때, 기기를 적는다.
- * @param {{ now: Date, build: string, device: string, standalone: boolean, play: string, sync: string, screen: string }} parts
+ * dev 호스트에서 「드라이브 확인」을 했으면(drive-check.js) 그 결과를 맨 끝 절에 담는다. 하지 않았으면 그 절이 없다.
+ * @param {{ now: Date, build: string, device: string, standalone: boolean, play: string, sync: string, screen: string, drive?: string }} parts
  *   build: 앱과 데이터의 빌드 한 줄(helpers.js `versionFooter`의 `label`). 빈 기록은 「(없음)」이다.
  */
-export function buildReport({ now, build, device, standalone, play, sync, screen }) {
+export function buildReport({ now, build, device, standalone, play, sync, screen, drive = "" }) {
   /** @param {string} log */
   const body = (log) => log.trim() || "(없음)";
   return scrubReport([
@@ -76,6 +77,7 @@ export function buildReport({ now, build, device, standalone, play, sync, screen
     "== 화면 진단 정보 ==",
     body(screen),
     "",
+    ...(drive.trim() ? ["== 드라이브 확인 ==", drive.trim(), ""] : []),
   ].join("\n"));
 }
 

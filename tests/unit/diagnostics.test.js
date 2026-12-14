@@ -5,7 +5,8 @@
 // so it is imported as is; the browser's share sheet and clipboard come in as a fake navigator.
 //
 // Coverage:
-//   - buildReport: 첫 줄(받는 쪽이 나누는 제목), 머리(빌드, 만든 때, 기기, 홈 화면 앱), 세 기록의 차례, 빈 기록은 「(없음)」
+//   - buildReport: 첫 줄(받는 쪽이 나누는 제목), 머리(빌드, 만든 때, 기기, 홈 화면 앱), 세 기록의 차례, 빈 기록은 「(없음)」,
+//     드라이브 확인(dev 호스트)의 결과는 했을 때만 맨 끝 절
 //   - scrubReport: 이메일 주소, Google의 접근 토큰과 갱신 토큰, Bearer 뒤의 값, 주소의 access_token= 같은 값을 가린다.
 //     기록의 다른 글(장, 시각, 주소의 경로)은 그대로 둔다
 //   - reportFileName, reportTime: 앱 이름과 기기 시각의 만든 때만
@@ -48,6 +49,16 @@ test("buildReport: 홈 화면 앱이 아니면 기기 줄에 적지 않고, 빈 
   const text = buildReport({ ...PARTS, standalone: false, play: "", sync: "  \n", screen: "" });
   assert.match(text, /^기기 Mozilla\/5\.0 \(iPhone; CPU iPhone OS 27_2 like Mac OS X\)$/m);
   assert.equal(text.split("(없음)").length - 1, 3);
+});
+
+test("buildReport: 드라이브 확인을 했으면 그 결과가 맨 끝 절이고, 하지 않았으면 그 절이 없다", () => {
+  const without = buildReport(PARTS);
+  assert.ok(!without.includes("== 드라이브 확인 =="));
+  assert.equal(buildReport({ ...PARTS, drive: " \n" }), without);
+  const lines = buildReport({ ...PARTS, drive: "시작 21:05:00\n계정 정보 http:200 120ms sub:있음(숫자 21자)\n" }).split("\n");
+  const at = lines.indexOf("== 드라이브 확인 ==");
+  assert.ok(at > lines.indexOf("== 화면 진단 정보 =="));
+  assert.deepEqual(lines.slice(at + 1), ["시작 21:05:00", "계정 정보 http:200 120ms sub:있음(숫자 21자)", ""]);
 });
 
 test("buildReport: 기록에 섞인 이메일 주소와 토큰을 가린다(ADR-077 §5)", () => {

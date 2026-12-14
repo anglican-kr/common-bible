@@ -554,6 +554,8 @@ export interface DriveSyncFacade {
   isAuthenticated: () => boolean;
   getUserEmail: () => string | null;
   getStatus: () => SyncState;
+  // Off production only (drive-sync.js): the token the dev host's 「드라이브 확인」 sends (js/app/drive-check.js).
+  getAccessToken?: () => string | null;
 }
 
 // ── App-level (app.js) domain types ─────────────────────────────────────────

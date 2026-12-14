@@ -13,6 +13,7 @@ import { eveningStartOf, eveningCaption } from "./sunset.js";
 //   - window.viewportDiag (tabbar.js) and window.audioLog (audio-engine.js): the screen and play logs 「디버깅」 sends
 //     and clears (ADR-077); window.syncDebugLog (sync layer) the sync log
 //   - diagnostics.js (import() at the first 「보내기」): the report and the share sheet (ADR-077 §4)
+//   - drive-check.js (import() at the first 「드라이브 확인」 on a dev host): the Drive check the report carries
 //   - window.appStorage: load/save × Settings + COLOR_SCHEMES/FONT_SIZES
 //   - app.js (still global, will modularize): announce, openInstallModal,
 //     openDriveDisconnectModal, clearAllCaches, parsePath, route, install
@@ -28,7 +29,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").StartPage} StartPage */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
 
-  const { _$, el, clearNode, parishGroups, versionFooter, SHEET_INERT_SELECTORS } = window.appHelpers;
+  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
   const { barShift } = window.appBars;
   const { createOverlay } = window.appOverlay;
   const {
@@ -1031,8 +1032,18 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // 켠 동안 스위치 아래에 보이는 안내. 기록은 켠 때부터 남으므로 문제가 다시 생겨야 담긴다(§2). 앱의 다른 안내처럼 편한 말투다.
   const DEBUG_HINT = "이제부터 기록을 남겨요. 문제가 생겼을 때처럼 앱을 써 보시고, 다시 생기면 ‘보내기’를 눌러 주세요.";
 
-  // Another tab switched 「디버깅」, or a 「보내기」 here turned it off: every switch drawn follows, with its rows.
+  // 「드라이브 확인」(dev 호스트만)의 상태. 아래 「드라이브 확인」 절이 쓴다.
+  // dropped: 「디버깅」 was turned off while a check ran, so its result is not kept even if it is turned back on.
+  const driveCheck = { running: false, step: "", report: "", dropped: false };
+
+  // Another tab switched 「디버깅」, or a 「보내기」 here turned it off: every switch drawn follows, with its rows. Turning it off
+  // drops the 「드라이브 확인」 result too, as it does the play and screen logs (ADR-077 §3).
   watchDebug((on) => {
+    if (!on) {
+      driveCheck.report = "";
+      driveCheck.dropped = true;
+      renderDriveCheck();
+    }
     for (const node of document.querySelectorAll('[data-setting="debug"]')) {
       const input = /** @type {HTMLInputElement} */ (node);
       input.checked = on;
@@ -1091,6 +1102,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     });
     clearRow.appendChild(clearBtn);
 
+    const checkRow = isDevHost(location.hostname) ? makeDriveCheckRow() : null;
+
     const render = () => {
       hint.hidden = !input.checked;
       // A description pointed at by aria-describedby is read even while hidden: the switch that is off would still say
@@ -1099,6 +1112,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       else input.removeAttribute("aria-describedby");
       sendRow.hidden = !input.checked;
       clearRow.hidden = !input.checked;
+      if (checkRow) checkRow.hidden = !input.checked;
     };
     input.checked = loadDebug();
     render();
@@ -1116,7 +1130,86 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       }
     });
 
-    return [row, infoRow, sendRow, clearRow];
+    return checkRow ? [row, infoRow, sendRow, clearRow, checkRow] : [row, infoRow, sendRow, clearRow];
+  }
+
+  // ── 드라이브 확인 (dev 호스트만) ──
+  // 드라이브 동기화 재설계의 「구현 전에 확인할 것」을 실제 계정으로 잰다(설계 docs/design/drive-sync-redesign.md, drive-check.js).
+  // 「디버깅」을 켠 동안 「재생 기록」 아래에 「드라이브 확인 [시작]」이 보인다. 결과는 진단 정보의 맨 끝 절이 되어 「보내기」로 받는다.
+  // 확인은 설정을 닫아도 이어진다. 데스크톱 팝오버와 모바일 설정 화면의 줄이 모두 같은 상태를 보인다.
+  /** Every 「드라이브 확인」 row drawn shows the shared state: its button and the line under it. */
+  function renderDriveCheck() {
+    for (const node of document.querySelectorAll("[data-drive-check]")) {
+      const btn = /** @type {HTMLButtonElement | null} */ (node.querySelector("button"));
+      const cap = /** @type {HTMLElement | null} */ (node.querySelector(".drive-check-caption"));
+      if (btn) {
+        btn.disabled = driveCheck.running;
+        btn.textContent = driveCheck.running ? "확인 중" : "시작";
+        // The name carries the text shown (WCAG 2.5.3): a running check is not read as 「시작」.
+        btn.setAttribute("aria-label", driveCheck.running ? "드라이브 확인 중" : "드라이브 확인 시작");
+      }
+      if (cap) {
+        cap.textContent = driveCheck.running
+          ? `${driveCheck.step}…`
+          : driveCheck.report ? "마쳤어요. ‘보내기’를 누르면 결과가 함께 가요." : "";
+        cap.hidden = cap.textContent === "";
+      }
+    }
+  }
+
+  /** @returns {HTMLElement} */
+  function makeDriveCheckRow() {
+    const row = el("div", { className: "settings-row drive-check-row" });
+    row.dataset.driveCheck = "";
+    row.appendChild(el("span", { className: "settings-label" }, "드라이브 확인"));
+    const btn = el("button", { className: "settings-action-btn", type: "button", "aria-label": "드라이브 확인 시작" }, "시작");
+    btn.addEventListener("click", () => { void startDriveCheck(); });
+    row.appendChild(btn);
+    row.appendChild(el("span", { className: "settings-toggle-caption drive-check-caption", role: "status" }));
+    // Drawn after the others are in the DOM: the next render reaches this row too.
+    queueMicrotask(renderDriveCheck);
+    return row;
+  }
+
+  async function startDriveCheck() {
+    if (driveCheck.running) return;
+    const token = window.driveSync?.getAccessToken?.() ?? null;
+    if (!token) {
+      window._showSyncSnackbar?.("백업 & 동기화를 먼저 연결해 주세요.");
+      return;
+    }
+    driveCheck.running = true;
+    driveCheck.dropped = false;
+    driveCheck.step = "시작하는 중";
+    renderDriveCheck();
+    try {
+      const mod = await import("./drive-check.js");
+      // Android Chrome tells the kind of network (wifi, cellular) and its speed class; effectiveType alone says "4g" on
+      // Wi-Fi too. iOS tells neither.
+      /** @type {{ type?: string, effectiveType?: string } | undefined} */
+      const connection = /** @type {any} */ (navigator).connection;
+      const report = await mod.runDriveCheck({
+        token,
+        fetch: (url, init) => fetch(url, init),
+        now: () => Date.now(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        id: Math.random().toString(36).slice(2, 10),
+        net: [connection?.type, connection?.effectiveType].filter(Boolean).join(" ") || undefined,
+        progress: (step) => {
+          driveCheck.step = step;
+          renderDriveCheck();
+        },
+      });
+      // Turned off meanwhile (here or in another tab): nothing is kept, as for the other logs. Followed through watchDebug
+      // rather than read back from storage, which a full or private-mode storage may not have written.
+      driveCheck.report = driveCheck.dropped ? "" : report;
+      if (!driveCheck.dropped) window._showSyncSnackbar?.("드라이브 확인을 마쳤어요. ‘보내기’로 결과를 보내 주세요.");
+    } catch {
+      window._showSyncSnackbar?.("드라이브 확인을 하지 못했어요. 잠시 뒤에 다시 눌러 주세요.");
+    } finally {
+      driveCheck.running = false;
+      renderDriveCheck();
+    }
   }
 
   // ── 진단 정보 보내기 확인 (ADR-077 §4) ──
@@ -1176,6 +1269,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       play: window.audioLog?.report() ?? "",
       sync: window.syncDebugLog?.dump() ?? "",
       screen: viewportDiag?.report?.() ?? "",
+      drive: driveCheck.report,
     });
     diagFile = diagModule.reportFileName(now);
     $diagPreview.value = diagText;
