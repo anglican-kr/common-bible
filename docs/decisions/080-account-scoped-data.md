@@ -1,6 +1,6 @@
 # ADR-080: 기기의 사용자 데이터를 구글 계정마다 나눈다
 
-- 상태: 승인됨 — 구현 중(드라이브 동기화 재설계의 1단계, ADR-081 §9. 구현 계획 `docs/design/drive-sync-redesign-stage1-plan.md`)
+- 상태: 승인됨 — 구현 완료(2026-12-14, 드라이브 동기화 재설계의 1단계, ADR-081 §9. 구현 계획 `docs/design/drive-sync-redesign-stage1-plan.md`)
 - 관련: ADR-011(동기화), ADR-015 D3(사용자 자료 DB `bible-user-data`), ADR-069(읽기 기록), ADR-077 §5(동기화 기록에 적지 않는 것), ADR-078 §4(읽은 때의 기록), ADR-079(동기화하는 때와 알림), ADR-081(기기별 파일. 기기 식별자를 계정마다 둔다), 설계 `docs/design/drive-sync-redesign.md` 「기기 안의 저장」, 「계정 바꾸기」
 
 ## 요약

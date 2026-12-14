@@ -204,7 +204,7 @@
 단계마다 이 문서의 형식으로 계획을 먼저 쓰고(설계 폴더에 `drive-sync-redesign-stage1-plan.md`처럼 단계 번호를 붙인 이름), 단계마다 PR 하나를 연다. 닫은 PR #919의 브랜치 `feat/reading-log-idb`는 지우지 않고 가져다 쓸 자료로 둔다.
 
 - **1단계, 계정마다 나누기**(계정 ADR)
-  - 계획: `docs/design/drive-sync-redesign-stage1-plan.md`.
+  - 계획: `docs/design/drive-sync-redesign-stage1-plan.md`. 구현을 마쳤다(2026-12-14, 원장 `docs/changes/2026-12-14-account-scoped-data.md`).
   - 먼저 할 일(마침, 2026-12-14): 지금 범위(`drive.appdata email`)로 `userinfo`가 `sub`을 주는 것을 실제 계정으로 확인했다(설계 「구현 전에 확인할 것」). 이 확인 없이는 계정을 구별할 값을 정할 수 없다. 확인은 사용자의 다른 개인 계정으로 dev에서 한다(사용자 결정 2026-12-14). 그래서 dev 주소에서만 보이는 확인 단추를 설정 「디버깅」 아래에 먼저 만들었다(2026-12-14, `js/app/drive-check.js`, `topics/sync.md` 「지금 동작」의 「드라이브 확인」). 같은 단추가 2단계의 확인(목록과 올리기 응답의 값, `modifiedTime`, 목록에 보이기까지의 시간)과 3단계의 올리는 시간도 잰다.
   - 가져다 쓸 것: #919의 `tests/unit/harness.js`가 넓힌 가짜 IndexedDB, `js/idb.js`가 사용자 자료 DB(`bible-user-data`)를 여는 부분.
   - 시험에 넣을 것: 설계 「시험」의 「계정 바꾸기의 각 단계에서 멈췄다 다시 열기」.
