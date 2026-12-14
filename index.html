@@ -456,6 +456,8 @@
   <!-- store-v2 is ESM-opted-in (ADR-018) so its `saveBookmarks`/`loadBookmarks`
        names don't collide with js/app/storage.js at the global TS scope. -->
   <script type="module" src="/js/sync/store-v2.js"></script>
+  <!-- accounts after store-v2 (it reads window.syncStoreV2), before the state machine that decides with it (ADR-080). -->
+  <script type="module" src="/js/sync/accounts.js"></script>
   <script type="module" src="/js/sync/state-machine.js"></script>
   <script type="module" src="/js/drive-sync.js"></script>
   <!-- audio-cache.js is loaded both here and via sw.js's importScripts(),

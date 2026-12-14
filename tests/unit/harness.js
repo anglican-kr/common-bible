@@ -423,6 +423,67 @@ export function loadStoreV2({ initialStorage = {}, clock } = {}) {
   return { store: ctx.syncStoreV2, localStorage };
 }
 
+// ── accounts loader (js/sync/accounts.js, ADR-080) ───────────────────────────
+// One page: idb.js, the real store-v2.js and accounts.js in one vm context, as index.html loads them. Pass
+// `shareWith` (an earlier result) to load another page on the same localStorage, IndexedDB and Web Locks: the same
+// tab after a reload, or a second tab. The module reads the account it knows (writable) when it loads, so a new page
+// is how a test reloads.
+//   - localStorage is makeLocalStorage(): to refuse a write, replace its setItem (shared with every page).
+//   - fake.failNextCommit(): the next read-write transaction aborts while committing (QuotaExceededError) and rolls back.
+//   - locks: true gives navigator.locks a minimal Web Locks (one exclusive queue per name, shared through shareWith);
+//     false leaves navigator.locks out, as on iOS before 15.4.
+
+const ACCOUNTS_PATH = path.resolve(__dirname, "../../js/sync/accounts.js");
+
+function makeFakeLocks() {
+  /** @type {Map<string, Promise<void>>} */
+  const tails = new Map();
+  /** @type {string[]} the names granted, in order */
+  const granted = [];
+  return {
+    granted,
+    /** @template T @param {string} name @param {() => Promise<T> | T} fn @returns {Promise<T>} */
+    request(name, fn) {
+      const prev = tails.get(name) ?? Promise.resolve();
+      const run = prev.then(() => { granted.push(name); return fn(); });
+      tails.set(name, run.then(() => {}, () => {}));
+      return run;
+    },
+  };
+}
+
+/** @param {{ initialStorage?: Record<string, string>, shareWith?: any, locks?: boolean, crypto?: any }} [opts] */
+export function loadAccounts({ initialStorage = {}, shareWith = null, locks = false, crypto = globalThis.crypto } = {}) {
+  const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(initialStorage);
+  const fake = shareWith ? shareWith.fake : makeFakeIndexedDB();
+  const fakeLocks = shareWith ? shareWith.locks : (locks ? makeFakeLocks() : null);
+  const ctx = {
+    localStorage,
+    indexedDB: fake.indexedDB,
+    navigator: fakeLocks ? { locks: fakeLocks } : {},
+    crypto, TextEncoder, Uint8Array, ArrayBuffer,
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, Promise,
+    console, Error, TypeError, isNaN, parseInt, DOMException,
+    setTimeout, clearTimeout,
+  };
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
+  vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
+  return {
+    accounts: ctx.syncAccounts,
+    store: ctx.syncStoreV2,
+    localStorage,
+    fake,
+    locks: fakeLocks,
+    /** The record kept for an account hash in bible-user-data / accounts, or undefined. */
+    archived: (hash) => fake._peek("bible-user-data", "accounts")?.get(hash),
+    failNextCommit: fake._failNextCommit,
+    ctx,
+  };
+}
+
 // ── transport loader (for PKCE function tests) ───────────────────────────────
 // transport.js needs only: location/sessionStorage/localStorage stubs, real
 // Web Crypto, real fetch (overridable per-test), and Node base globals. No

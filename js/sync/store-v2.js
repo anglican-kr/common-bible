@@ -1168,7 +1168,19 @@ function applyToLegacyKeys(doc) {
   return refused;
 }
 
+// The localStorage keys this store reads and writes, for accounts.js: it archives the ones that belong to one account
+// (ADR-080 §1) and reads the others for its first-run trace. One list, so the two files cannot drift apart.
+const storageKeys = Object.freeze({
+  doc: _STORE_KEY,
+  legacyBookmarks: _LEGACY_BM_KEY,
+  settings: Object.freeze(Object.values(_SETTING_LS_KEYS)),
+  lastRead: _LR_KEY,
+  baseIds: _BASE_KEY,
+  meta: _META_KEY,
+});
+
 window.syncStoreV2 = {
+  storageKeys,
   getDeviceId,
   loadLocal, saveLocal,
   sweepRetiredSettings,

@@ -477,6 +477,15 @@ export interface OfflineSave {
 // ── Store v2 ─────────────────────────────────────────────────────────────────
 
 export interface SyncStoreV2 {
+  /** The localStorage keys this store reads and writes (accounts.js archives the account's ones, ADR-080). */
+  storageKeys: Readonly<{
+    doc: string;
+    legacyBookmarks: string;
+    settings: readonly string[];
+    lastRead: string;
+    baseIds: string;
+    meta: string;
+  }>;
   getDeviceId: () => string;
   loadLocal: () => SyncDoc;
   saveLocal: (doc: SyncDoc) => SaveOutcome;
@@ -512,6 +521,38 @@ export interface SyncStoreV2 {
   bookmarkTreeFromFlat: (items: { [id: string]: SyncFlatItem }) => BookmarkTreeNode[];
   /** Writes the merged doc to the keys app.js reads; returns the keys the browser refused. */
   applyToLegacyKeys: (doc: SyncDoc) => string[];
+}
+
+// ── Accounts (js/sync/accounts.js, ADR-080) ─────────────────────────────────
+
+// What this device held when this version first ran (구현 계획 해석 2): the signed-in email then, whether it had synced
+// before, and whether sync was on.
+export interface SyncAccountsLegacy {
+  email: string;
+  trace: boolean;
+  signedIn: boolean;
+}
+
+// localStorage "bible-sync-accounts": the account in use and each account's device id, keyed by account hash.
+export interface SyncAccounts {
+  active: string | null;
+  devices: Record<string, string>;
+  legacy?: SyncAccountsLegacy;
+}
+
+export type AccountDecision = "same" | "adopt" | "ask" | "switch";
+
+export interface SyncAccountsApi {
+  ACCOUNTS_KEY: string;
+  /** The first 32 hex digits of the SHA-256 of `sub`; rejects an empty or non-string `sub`. */
+  accountHash: (sub: string) => Promise<string>;
+  /** The stored account list, or null when there is none or it is damaged. */
+  readAccounts: () => SyncAccounts | null;
+  /** false when the browser refused the write. */
+  writeAccounts: (a: SyncAccounts) => boolean;
+  /** Writes `legacy` once, when there is no account list yet, and keeps it in memory for the session. */
+  snapshotLegacy: (opts: { redirectReturn: boolean }) => void;
+  decide: (args: { hash: string; email: string | null; source: "redirect" | "refresh" }) => AccountDecision;
 }
 
 // ── Debug log ────────────────────────────────────────────────────────────────
@@ -1823,6 +1864,7 @@ declare global {
     // Sync layer singletons (set by their respective modules at load time).
     syncTransport: SyncTransport;
     syncStoreV2: SyncStoreV2;
+    syncAccounts: SyncAccountsApi;
     syncDebugLog: SyncDebugLog;
     refreshStore: RefreshTokenStore;
     bibleAudioCache: BibleAudioCache;
