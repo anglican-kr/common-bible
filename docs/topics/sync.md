@@ -6,15 +6,14 @@
 
 ## 지금 동작
 
-- **한 기기는 한 구글 계정과 동기화한다** (2026-12-14, ADR-082, 드라이브 동기화 재설계의 1단계).
-  - 기기는 마지막으로 동기화한 계정의 해시(`sub`의 SHA-256 앞 32자)와 이메일을 기억한다(`bible-sync-account`, `accounts.js`). 옛 버전에서 올라오면 처음 실행할 때 적혀 있던 이메일만 둔다(`app.js`가 `ensureRecord` 실행). 로그아웃해도 지우지 않는다.
-  - 토큰을 받을 때마다 사이클이 드라이브에 요청하기 전에 계정을 판단한다(`state-machine.js _settleAccount`). 판단을 마친 토큰은 다시 판단하지 않는다. 그래서 토큰마다 첫 동기화가 `userinfo`만큼 늦다. `userinfo`가 401이면 재인증, 그 밖의 실패는 다시 시도하고, `sub`이 없으면 그 세션은 동기화하지 않는다.
-  - 판단(`accounts.js decide`): 기억한 계정과 같으면 그대로 간다. 기억한 계정이 없으면 처음 로그인한 계정에 묻지 않고 합친다(옛 버전에서 로그아웃한 기기도). 옛 버전의 이메일만 있으면 이메일로 비교하고, 사용자 정보에 이메일이 없으면 그 세션은 동기화하지 않는다(`unknown`, `no_email`). 다르면 확인 창을 띄운다.
-  - 확인 창(`account-ui.js askSwitch`)은 「바꾸기」와 「취소」다. 「바꾸기」는 계정 키와 동기화 캐시를 지우고 새 기기 식별자를 만든 뒤 새 계정을 기억하고(`replaceWith`) 앱을 다시 불러온다. 다시 불러온 뒤 그 계정의 드라이브 파일을 받고 알림을 한 번 띄운다(sessionStorage `bible-account-notice`, `noticeAfterReload`). 「취소」와 닫기는 그 로그인을 이 기기에서 버린다(`state-machine.js signOut({ revoke: false })`). 연결 해제의 「파일 유지」와 같지만 구글에 권한 해제를 보내지 않는다. 그 계정의 다른 기기 로그인을 끊지 않으려는 것이다. 창이 떠 있는 동안 드라이브에 요청하지 않는다.
+- **로그인한 계정을 확인한 뒤에 동기화하고, 이 기기의 데이터는 그 계정에 합친다** (2026-12-14, ADR-082, 드라이브 동기화 재설계의 1단계).
+  - 토큰을 받을 때마다 사이클이 드라이브에 요청하기 전에 `userinfo`로 그 토큰의 계정을 판단한다(`state-machine.js _settleAccount`). 판단을 마친 토큰은 다시 판단하지 않는다. 그래서 토큰마다 첫 동기화가 `userinfo`만큼 늦다. `userinfo`가 401이면 재인증, 그 밖의 실패는 다시 시도하고, `sub`이 없으면 그 세션은 동기화하지 않는다. 저장한 이메일은 받았을 때만 바꾼다.
+  - 기기는 마지막으로 동기화한 계정의 해시(`sub`의 SHA-256 앞 32자)를 기억한다(`bible-sync-account`, `accounts.js settle`). 기억한 계정과 다른 계정이면 앞 계정의 파일에 대해 적어 둔 것(동기화 캐시 `bible-drive-cache-*`, 기준 목록)을 지우고 새 계정을 기억한다. 기억한 계정이 없으면(처음 로그인, 이 버전을 처음 실행한 기기) 지우지 않고 기억만 한다.
+  - 어느 계정이든 이 기기의 데이터는 지금의 병합 규칙으로 그 계정의 파일과 합친다. 묻지 않고 알리지도 않으며 기기 식별자는 이어 간다. 지금 운영과 같다. 다른 계정은 연결 해제 뒤나 로그인이 만료된 뒤에만 들어오고, 만료 뒤에는 앞 계정의 이메일을 `login_hint`로 넘겨 구글 화면이 앞 계정을 미리 골라 둔다(`transport.js beginRedirectAuth`).
   - 「파일도 삭제」(`deleteRemoteFile`)는 기억한 계정으로 판단을 마친 토큰으로만 지운다. 판단하기 전이면 지우지 않고(`DELETE_UNCONFIRMED`, 까닭 `account_unsettled`) 파일이 남아 있을 수 있다고 알린다. 401로 토큰을 새로 받으면 그 토큰의 계정도 확인하고, 다르면 쓰지 않는다(`DELETE_TOKEN_ACCOUNT`).
-  - 다른 탭은 기억한 계정이 바뀌면 다시 불러온다(`reloadsOnStorage`, 뒤로 가기 캐시에서 돌아온 페이지는 `pageshow`). 그 전에 저장하지 않도록 기억한 계정이 페이지가 아는 계정과 다르면 계정 데이터를 저장하지 않는다(`writable`, `store-v2.js saveLocal`, `applyToLegacyKeys`, `storage.js`의 읽던 위치와 옛 북마크 키). 「바꾸기」를 누른 페이지도 다시 불러올 때까지 쓰지 않는다. 사이클은 시작할 때와 올리기 직전에 계정을 다시 보고, 다르면 올리지 않고 다시 불러온다(`ACCOUNT_MISMATCH`). 동기화 캐시도 그때는 쓰지 않는다. `storage.js`가 설정 키에 바로 쓰는 것은 막지 않는다.
-  - 동기화 기록에는 `ACCOUNT_SAME`, `ACCOUNT_ADOPT`, `ACCOUNT_ASK`(답), `ACCOUNT_FAIL`(까닭), `ACCOUNT_MISMATCH`, `ACCOUNT_CHANGED_ELSEWHERE`를 적고, `sub`, 해시, 이메일은 적지 않는다(ADR-077 §5).
-  - 테스트: 유닛 `accounts.test.js`, `account-ui.test.js`, `state-machine.test.js`의 101-121, `transport.test.js`의 `fetchUserInfo`, `store-v2.test.js`와 `storage.test.js`의 쓰기 막기. e2e `test_drive_sync.py`의 `test_first_sign_in_on_a_fresh_device_does_not_ask`, `test_old_device_signed_out_with_traces_merges_without_asking`, `test_old_device_signed_in_signing_in_again_with_that_account_does_not_ask`, `test_old_device_signed_in_signing_in_with_another_account_asks`, `test_switching_to_another_account_replaces_this_devices_data`, `test_cancelling_the_switch_signs_out_and_keeps_the_data`, `test_signing_in_again_with_the_same_account_keeps_everything`, `test_switch_in_one_tab_reloads_the_other_and_its_edit_stays_out`.
+  - 다른 탭은 기억한 계정이 바뀌면 다시 불러온다(`reloadsOnStorage`, 뒤로 가기 캐시에서 돌아온 페이지는 `pageshow`). 그 탭은 앞 계정의 토큰을 쥐고 있어, 그대로 동기화하면 합친 데이터를 앞 계정에 올린다. 그 전에 저장하지 않도록 기억한 계정이 페이지가 아는 계정과 다르면 계정 데이터를 저장하지 않는다(`writable`, `store-v2.js saveLocal`, `applyToLegacyKeys`, `storage.js`의 읽던 위치와 옛 북마크 키). 사이클은 시작할 때와 올리기 직전에 계정을 다시 보고, 다르면 올리지 않고 다시 불러온다(`ACCOUNT_MISMATCH`). 동기화 캐시도 그때는 쓰지 않는다. `storage.js`가 설정 키에 바로 쓰는 것은 막지 않는다.
+  - 동기화 기록에는 `ACCOUNT_SAME`, `ACCOUNT_ADOPT`, `ACCOUNT_FAIL`(까닭), `ACCOUNT_MISMATCH`, `ACCOUNT_CHANGED_ELSEWHERE`를 적고, `sub`, 해시, 이메일은 적지 않는다(ADR-077 §5).
+  - 테스트: 유닛 `accounts.test.js`, `state-machine.test.js`의 101-115, `transport.test.js`의 `fetchUserInfo`, `store-v2.test.js`와 `storage.test.js`의 쓰기 막기. e2e `test_drive_sync.py`의 `test_first_sign_in_on_a_fresh_device_merges`, `test_old_device_signed_out_with_traces_merges`, `test_signing_in_with_another_account_after_disconnecting_merges`, `test_signing_in_with_another_account_after_the_login_expired_merges`, `test_signing_in_again_with_the_same_account_keeps_everything`, `test_sign_in_with_another_account_in_one_tab_reloads_the_other_and_its_edit_stays_out`.
 - **읽는 동안의 동기화는 정한 때에만 한다** (2026-12-14, ADR-079 §1, 드라이브 동기화 재설계의 0단계).
   - 동기화하는 때는 앱을 열 때(`drive-sync.js initDriveSync`), 장이나 머리말 화면에서 다른 화면으로 옮길 때, 장 화면을 맨 아래까지 스크롤했을 때, 앱으로 돌아올 때(`app.js`의 `visibilitychange`에서 호출하는 `pollSync`. 15초 안에 동기화를 마쳤으면 건너뛴다), 장을 셀 때(`reading-progress.js countVisit`. 화면으로 다 읽었거나 오디오로 끝까지 들었을 때)다. 북마크와 설정은 고친 뒤 300ms에 동기화한다(`storage.js`의 저장 함수가 `scheduleUpload`를 호출한다).
   - 읽던 위치(`storage.js saveReadingPosition`)와 읽기 기록의 멈춘 곳(`reading-progress.js flushPartial`)은 저장할 때 동기화를 요청하지 않는다. 저장한 값은 위의 때에 동기화 문서와 함께 올라간다. 장 횟수는 센 뒤 바로 동기화한다. 화면으로 읽은 장은 마지막 화면의 절이 10초 보인 뒤에야 세므로 맨 아래 동기화가 먼저 실행되고(dev 실제 기기 확인 2026-12-14), 화면을 잠그고 들으면 다른 때가 오지 않는다(사용자 결정 2026-12-14). 통독 축하 횟수도 올린 뒤 바로 동기화한다(`cheerIfDue`). 다른 기기의 기록을 합쳐 통독을 마친 때에는 그 동기화가 올릴지 판단한 뒤에 횟수를 저장하므로, 다시 요청하지 않으면 다른 기기가 늦게 받아 같은 축하를 다시 띄운다(PR #929 Copilot 리뷰). 그전에는 스크롤이 0.5초 멈출 때마다, 그리고 읽는 줄이 나아갈 때마다 동기화했다.
@@ -152,7 +151,7 @@
 
 - ADR-011 「북마크 디바이스 간 동기화」
 - ADR-079 「읽는 동안의 동기화는 정한 때에만 하고, 다른 기기의 변경을 불러왔다는 알림은 띄우지 않는다」(드라이브 동기화 재설계의 0단계)
-- ADR-082 「한 기기는 한 구글 계정과 동기화한다」(재설계의 1단계, 2026-12-14 구현. 계정마다 나누기로 한 ADR-080을 대체했다)
+- ADR-082 「이 기기의 데이터는 로그인한 구글 계정에 합친다」(재설계의 1단계, 2026-12-14 구현. 계정마다 나누기로 한 ADR-080을 대체했다)
 - ADR-081 「드라이브 동기화 파일을 기기마다 기능별로 두고, 파일마다 쓰는 기기는 하나다」(재설계의 2-5단계, 구현 대기)
 - ADR-017 「OAuth `/token` 요청을 nginx BFF 프록시로 격리」
 - ADR-015 「클라이언트 스토리지 전략」, 저장이 거절될 때는 D7
@@ -215,7 +214,7 @@ Drive와 주고받는 함수(전송 함수)가 실패를 정상 결과와 같은
 
 ## 남은 일
 
-- **드라이브 동기화를 기기마다 기능별 파일로 바꾼다**(설계 `docs/design/drive-sync-redesign.md`, 사용자 승인 2026-12-13). 파일마다 쓰는 기기를 하나로 하고, 한 기기는 한 구글 계정과 동기화하며, 새 버전은 `sync.json`을 읽기만 한다. 구현은 여섯 단계(설계의 「구현 단계」)이고, 결정은 ADR-079(0단계), ADR-082(1단계, ADR-080을 대체했다), ADR-081(2-5단계)에 있다. 0단계(동기화하는 때와 알림)와 1단계(한 기기 한 계정)는 마쳤다(2026-12-14). 2단계의 계획은 1단계가 운영에 배포된 뒤 쓴다. 단계마다 계획을 먼저 쓴다(`docs/design/drive-sync-redesign-plan.md` 「다음 단계」). 실제 드라이브의 값은 「드라이브 확인」(「지금 동작」)으로 확인했다(2026-12-14, 설계 「구현 전에 확인할 것」). 1단계의 계획은 `docs/design/drive-sync-redesign-stage1-plan.md`다.
+- **드라이브 동기화를 기기마다 기능별 파일로 바꾼다**(설계 `docs/design/drive-sync-redesign.md`, 사용자 승인 2026-12-13). 파일마다 쓰는 기기를 하나로 하고, 새 버전은 `sync.json`을 읽기만 한다. 구현은 여섯 단계(설계의 「구현 단계」)이고, 결정은 ADR-079(0단계), ADR-082(1단계, ADR-080을 대체했다), ADR-081(2-5단계)에 있다. 0단계(동기화하는 때와 알림)와 1단계(로그인한 계정을 확인한 뒤에 동기화)는 마쳤다(2026-12-14). 2단계의 계획은 1단계가 운영에 배포된 뒤 쓴다. 단계마다 계획을 먼저 쓴다(`docs/design/drive-sync-redesign-plan.md` 「다음 단계」). 실제 드라이브의 값은 「드라이브 확인」(「지금 동작」)으로 확인했다(2026-12-14, 설계 「구현 전에 확인할 것」). 1단계의 계획은 `docs/design/drive-sync-redesign-stage1-plan.md`다.
 - **읽기 기록을 파일로 내보내고 가져오기**(검토할 것, 2026-12-12). 구글 계정을 연결하지 않는 사람이 기기를 옮길 때 쓴다. 내보내기는 이 기기 DB의 모든 건과 지금 상태의 기록(장 횟수, 멈춘 곳 등)을 담고, 가져오기는 건을 DB에 넣고 같은 건은 하나만 남긴다. 가져온 건은 드라이브 동기화의 규칙대로 이 기기의 파일로 올라간다(`docs/design/drive-sync-redesign.md`). 장 횟수는 기기 식별자째 동기화 병합과 같은 규칙으로 합친다. 북마크 내보내기와 가져오기(ADR-040)와 한 파일로 할지는 정하지 않았다.
 
 - **known-issues §15.5** **앱이 모르는 필드만 바뀐 항목은 동기화되지 않는다**(main부터).
