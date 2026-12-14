@@ -225,18 +225,21 @@ export interface SyncMachineCtx {
   backoffTimer: ReturnType<typeof setTimeout> | null;
 }
 
-// createSyncMachine options (drive-sync.js). askAccountMerge: whether to merge this device's data into the signed-in
-// account (account-ui.js; `email` is that account's, from its token's userinfo), null when the question was closed.
-// reloadApp: reloads the page after an account change.
+// createSyncMachine options (drive-sync.js). askAccountSwitch: whether to replace this device's data with the signed-in
+// account's (account-ui.js, ADR-082 §3; `fromEmail` is the remembered account's, `toEmail` the token's userinfo, null
+// when unknown), null when cancelled or closed. reloadApp: reloads the page after the data was replaced.
 export interface SyncMachineOptions {
   onStateChange?: (state: SyncState) => void;
-  askAccountMerge?: (opts: { email: string | null }) => Promise<"merge" | "discard" | null>;
+  askAccountSwitch?: (args: { fromEmail: string | null; toEmail: string | null }) => Promise<"switch" | null>;
   reloadApp?: () => void;
 }
 
 export interface SyncMachine {
   enable: () => void;
   disable: () => void;
+  // Revokes the token, clears the saved refresh token and the email, and stops sync (「파일 유지」, and a cancelled
+  // account question, ADR-082 §3). The data, the remembered account and Drive's files stay.
+  signOut: () => void;
   // opts.throttleMs: skip if a cycle finished within this many ms. Used by
   // poll-style callers (visibilitychange) to avoid back-to-back round-trips.
   requestSync: (opts?: { throttleMs?: number; pull?: boolean }) => void;
@@ -255,10 +258,6 @@ export interface SyncMachine {
   // the machine (settings shows "연결" at once), deletes, then revokes it. `refreshToken` (already gone from
   // IDB) buys one quiet refresh if the access token has expired.
   deleteRemoteFile: (opts?: { refreshToken?: string | null }) => Promise<boolean | null>;
-  // ADR-080 §5: the merge question was closed and sync waits for the rest of the page (settings shows it).
-  isAccountWaiting: () => boolean;
-  // Asks the merge question again (through a new cycle); does nothing unless waiting.
-  askAccountAgain: () => void;
 }
 
 // ── Transport (Drive REST + PKCE OAuth) ──────────────────────────────────────
@@ -394,8 +393,6 @@ export interface BibleIdb {
     storeName: string,
     mode: IDBTransactionMode,
     fn: (store: IDBObjectStore) => Promise<T>,
-    /** Passed to db.transaction, e.g. { durability: "strict" }; browsers that do not know an option ignore it. */
-    options?: IDBTransactionOptions,
   ) => Promise<T>;
   request: <T>(req: IDBRequest<T>) => Promise<T>;
   done: (tx: IDBTransaction) => Promise<void>;
@@ -493,14 +490,13 @@ export interface OfflineSave {
 // ── Store v2 ─────────────────────────────────────────────────────────────────
 
 export interface SyncStoreV2 {
-  /** The localStorage keys this store reads and writes (accounts.js archives the account's ones, ADR-080). */
+  /** The localStorage keys of one account's data (accounts.js removes them when it replaces the data, ADR-082 §3). */
   storageKeys: Readonly<{
     doc: string;
     legacyBookmarks: string;
     settings: readonly string[];
     lastRead: string;
     baseIds: string;
-    meta: string;
   }>;
   getDeviceId: () => string;
   /** Writes `id` as this device's id (bible-sync-meta); false when the browser refused the write. */
@@ -544,7 +540,7 @@ export interface SyncStoreV2 {
   applyToLegacyKeys: (doc: SyncDoc) => string[];
 }
 
-// ── Accounts (js/sync/accounts.js, ADR-080) ─────────────────────────────────
+// ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────
 
 // transport.js fetchUserInfo: `sub` and `email` are null when the answer lacks them (or on failure).
 export interface UserInfoResult {
@@ -554,76 +550,38 @@ export interface UserInfoResult {
   sub: string | null;
 }
 
-// What this device held when this version first ran (구현 계획 해석 2): the signed-in email then, whether it had synced
-// before, and whether sync was on.
-export interface SyncAccountsLegacy {
+// localStorage "bible-sync-account": the account this device synced with last. `hash` is null until a sign-in on this
+// version settled one; `email` (possibly "") is only shown, as it can change.
+export interface SyncAccountRecord {
+  hash: string | null;
   email: string;
-  trace: boolean;
-  signedIn: boolean;
 }
 
-// localStorage "bible-sync-accounts": the account in use and each account's device id, keyed by account hash.
-export interface SyncAccounts {
-  active: string | null;
-  devices: Record<string, string>;
-  legacy?: SyncAccountsLegacy;
-}
-
-export type AccountDecision = "same" | "adopt" | "ask" | "switch";
-
-// IndexedDB bible-user-data / accounts, keyed by account hash: the account's keys as stored strings (null for a key
-// that was not there), the switch that saved it, and when.
-export interface AccountArchive {
-  keys: Record<string, string | null>;
-  switchId: string;
-  at: number;
-}
-
-// localStorage "bible-drive-switching": a switch under way. The archive of `from` carries `id` as its switchId.
-export interface AccountSwitchMarker {
-  from: string;
-  to: string;
-  id: string;
-}
+export type AccountDecision = "same" | "adopt" | "other";
 
 export interface SyncAccountsApi {
-  ACCOUNTS_KEY: string;
+  ACCOUNT_KEY: string;
+  /** The keys of one account's data, removed by replaceWith (ADR-082 §3). */
+  ACCOUNT_KEYS: readonly string[];
   /** The first 32 hex digits of the SHA-256 of `sub`; rejects an empty or non-string `sub`. */
   accountHash: (sub: string) => Promise<string>;
-  /** The stored account list, or null when there is none or it is damaged. */
-  readAccounts: () => SyncAccounts | null;
-  /** false when the browser refused the write. */
-  writeAccounts: (a: SyncAccounts) => boolean;
-  /** Writes `legacy` once, when there is no account list yet, and keeps it in memory for the session. */
-  snapshotLegacy: (opts: { redirectReturn: boolean }) => void;
-  /** Sets legacy.signedIn false (in memory and stored) while no account is in use: a sign-in replaced the refresh token. */
-  forgetSignedIn: () => void;
-  decide: (args: { hash: string; email: string | null; source: "redirect" | "refresh" }) => AccountDecision;
-  /** bible-user-data v1, store `accounts` keyed by account hash. */
-  USER_DATA_DB: IdbSpec;
-  /** The keys that belong to one account (구현 계획 해석 7). */
-  ACCOUNT_KEYS: readonly string[];
-  /** Saves the account keys under `hash` in one transaction; resolves once it has completed, rejects when it aborts. */
-  archive: (hash: string, switchId: string) => Promise<void>;
-  readArchive: (hash: string) => Promise<AccountArchive | null>;
-  /** Removes every account key, then writes the record's values; false when a write was refused. */
-  restoreKeys: (rec: AccountArchive | null) => boolean;
-  SWITCHING_KEY: string;
+  /** The remembered account: stored, else the one the start meant to write, else { hash: null, email: "" }. */
+  read: () => SyncAccountRecord;
+  /** At app start: when there is no record, writes { hash: null, email: the version before's signed-in email or "" }. */
+  ensureRecord: () => void;
+  /** same: the remembered account (its email is updated quietly); adopt: none remembered and the data may be taken as
+   *  this account's; other: another account. */
+  decide: (args: { hash: string; email: string | null }) => AccountDecision;
+  /** Remembers the account and makes it the one this page knows; keeps the device id. false when not saved. */
+  adopt: (hash: string, email: string) => boolean;
+  /** Removes the account keys and the sync.json cache, sets a new device id, then remembers the account. This page
+   *  keeps the account it knew (it may not write until it reloads). false when a step was refused. */
+  replaceWith: (hash: string, email: string) => boolean;
   /** Runs fn under the Web Lock "bible-account-switch" (as is where navigator.locks is missing). */
   withSwitchLock: <T>(fn: () => Promise<T>) => Promise<T>;
-  /** active = hash, devices[hash] = bible-sync-meta's id, legacy dropped; false when the list was not saved. */
-  adopt: (hash: string) => boolean;
-  /** Removes the account keys and the sync.json cache, gives the device a new id, then adopt(hash). */
-  discardAndAdopt: (hash: string) => boolean;
-  /** Archives the account in use and brings `to`'s data in; finishes a stopped switch instead when one is marked. */
-  switchAccount: (to: string) => Promise<"switched" | "failed">;
-  /** Finishes a switch that stopped; "none" when there is none. */
-  resumeSwitch: () => Promise<"none" | "resumed" | "failed">;
-  /** The start's resumeSwitch() — app.js sets it before anything else; initDriveSync waits for it ("none" until set). */
-  ready: Promise<"none" | "resumed" | "failed">;
-  /** No switch under way and the account in use is the one this page knows. */
+  /** The remembered account is the one this page knows. */
   writable: () => boolean;
-  /** Whether another tab's localStorage write means this page reloads: a switch began, or `active` changed (해석 10). */
+  /** Whether another tab's localStorage write means this page reloads: the remembered account changed (해석 10). */
   reloadsOnStorage: (e: { key: string | null; oldValue: string | null; newValue: string | null }) => boolean;
 }
 
@@ -652,8 +610,7 @@ export interface SyncDebugLog {
 // ── Drive sync facade (drive-sync.js) ────────────────────────────────────────
 
 export interface DriveSyncFacade {
-  // Waits for the start's resumeSwitch (syncAccounts.ready) before sync starts; false when the page reloads instead.
-  initDriveSync: () => Promise<boolean>;
+  initDriveSync: () => void;
   signIn: () => void;
   signOut: () => void;
   deleteRemoteFile: () => Promise<boolean | null>;
@@ -670,9 +627,6 @@ export interface DriveSyncFacade {
   isAuthenticated: () => boolean;
   getUserEmail: () => string | null;
   getStatus: () => SyncState;
-  // ADR-080 §5 — the settings row: the merge question was closed and sync waits; its button asks again.
-  isAccountWaiting: () => boolean;
-  askAccountAgain: () => void;
   // Off production only (drive-sync.js): the token the dev host's 「드라이브 확인」 sends (js/app/drive-check.js).
   getAccessToken?: () => string | null;
 }
@@ -1997,8 +1951,6 @@ declare global {
     _syncFileName?: string;
     _syncScope?: string;
     _syncRedirectAttemptsKey?: string;
-    /** The snackbar when an account switch failed (state-machine.js); drive-sync.js shows it when the start's resume fails. */
-    _syncSwitchFailedText?: string;
     // PKCE callback stash — populated by the IIFE in drive-sync.js, consumed
     // by initDriveSync().
     __pendingRedirectCode?: { code: string; verifier: string };
@@ -2052,10 +2004,11 @@ declare global {
     // audio-engine.js: the play log kept in localStorage (`bible-audio-log`) while 「디버깅」 is on (ADR-077 §3). app.js notes
     // an update reload in it; settings-ui.js sends it in the report and clears it.
     audioLog?: { note(what: string, detail?: string): void; report(): string; clear(): void };
-    // js/app/account-ui.js (ADR-080 §2, §3): the merge question (null when closed) and the notice after an account
-    // change reloaded the page. drive-sync.js hands askMerge to the state machine.
+    // js/app/account-ui.js (ADR-082 §3): whether to replace this device's data with another account's (null when
+    // cancelled or closed) and the notice after the replacement reloaded the page. drive-sync.js hands askSwitch to the
+    // state machine.
     appAccountUi?: {
-      askMerge: (opts?: { email?: string | null }) => Promise<"merge" | "discard" | null>;
+      askSwitch: (args?: { fromEmail?: string | null; toEmail?: string | null }) => Promise<"switch" | null>;
       noticeAfterReload: () => void;
     };
     // settings-ui.js: closes the 「진단 정보 보내기」 consent dialog if it is open (ADR-077 §4). app.js's Escape calls it.

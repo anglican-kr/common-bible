@@ -91,7 +91,7 @@ function _getOrCreateMeta() {
 /** @returns {string} */
 function getDeviceId() { return _getOrCreateMeta().deviceId; }
 
-// Makes `id` this device's id for the account in use (accounts.js, ADR-080: each account keeps its own).
+// Makes `id` this device's id (accounts.js: replacing this device's data with another account's starts a new id, ADR-082 §3).
 /** @param {string} id @returns {boolean} false when the browser refused the write */
 function setDeviceId(id) {
   try {
@@ -102,7 +102,7 @@ function setDeviceId(id) {
 }
 
 // ── Account guard ─────────────────────────────────────────────────────────────
-// 계정을 바꾸는 중이거나 다른 탭이 계정을 바꾼 페이지는 계정 데이터를 쓰지 않는다(ADR-080, 구현 계획 해석 10). 그 페이지의
+// 기억한 계정이 이 페이지가 아는 계정과 다르면(다른 탭이나 이 페이지가 계정을 바꿨다) 계정 데이터를 쓰지 않는다(ADR-082 §3, 구현 계획 해석 10). 그 페이지의
 // 메모리에는 앞 계정의 북마크 트리가 있고, 북마크 저장은 문서 전체를 쓴다. accounts.js loads after this file; with no
 // accounts module (unit tests of this file alone) every write goes ahead as before.
 /** @returns {boolean} */
@@ -1192,15 +1192,14 @@ function applyToLegacyKeys(doc) {
   return refused;
 }
 
-// The localStorage keys this store reads and writes, for accounts.js: it archives the ones that belong to one account
-// (ADR-080 §1) and reads the others for its first-run trace. One list, so the two files cannot drift apart.
+// The localStorage keys of one account's data, for accounts.js: replacing this device's data with another account's
+// removes them (ADR-082 §3). One list, so the two files cannot drift apart.
 const storageKeys = Object.freeze({
   doc: _STORE_KEY,
   legacyBookmarks: _LEGACY_BM_KEY,
   settings: Object.freeze(Object.values(_SETTING_LS_KEYS)),
   lastRead: _LR_KEY,
   baseIds: _BASE_KEY,
-  meta: _META_KEY,
 });
 
 window.syncStoreV2 = {

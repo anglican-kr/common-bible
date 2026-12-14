@@ -163,18 +163,10 @@ async function clearAllCaches() {
   }
 }
 
-// Account-scoped data (ADR-080), before anything on this load writes the data: the trace of the version before this one
-// is read as the previous session left it (구현 계획 해석 2). drive-sync.js ran its redirect absorption already (module
-// scripts run in document order), so __pendingRedirectCode, or __pendingRedirectError for a cancelled or failed
-// sign-in, says whether this load came back from the sign-in page. Either way the version before had turned sync on
-// when the button was pressed.
-// Then a stopped account switch is finished; initDriveSync waits for it (syncAccounts.ready, 해석 6). Until it ends
-// the marker keeps the account's data unwritable (syncAccounts.writable).
+// The account this device syncs with (ADR-082 §1), before anything on this load writes the data: a device updated from
+// the version before this one remembers the email that version left as the last account's.
 // ── BEGIN ACCOUNT_START ── (tests/unit/app.test.js 가 슬라이스해 검증)
-if (window.syncAccounts) {
-  window.syncAccounts.snapshotLegacy({ redirectReturn: !!(window.__pendingRedirectCode || window.__pendingRedirectError) });
-  window.syncAccounts.ready = window.syncAccounts.resumeSwitch().catch(() => /** @type {const} */ ("failed"));
-}
+window.syncAccounts?.ensureRecord();
 // ── END ACCOUNT_START ──
 
 // Apply saved settings on load
@@ -744,10 +736,9 @@ window.addEventListener("DOMContentLoaded", () => {
         .catch(() => { /* best-effort */ })
         .finally(() => window.offlineSave?.resume());
       maybeShowInstallNudge();
-      // The notice after an account change reloaded the page (account-ui.js) comes once sync has started, unless the
-      // start reloads again (a stopped switch was finished).
-      Promise.resolve(window.driveSync?.initDriveSync() ?? true)
-        .then((goesOn) => { if (goesOn) window.appAccountUi?.noticeAfterReload(); }, () => {});
+      if (window.driveSync) window.driveSync.initDriveSync();
+      // The notice after replacing this device's data reloaded the page (account-ui.js), once sync has started.
+      window.appAccountUi?.noticeAfterReload();
       // Last: an in-app browser hands the page to the device browser (ADR-008 §7).
       // Everything above is already under way if the hand-off stalls this document.
       window.maybeLeaveInAppBrowser?.();

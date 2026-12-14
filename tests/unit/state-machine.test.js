@@ -12,6 +12,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   loadMachine,
   REDIRECT_ATTEMPTS_KEY,
@@ -3132,12 +3133,14 @@ test("100. 병합한 설정은 값이 바뀐 것만 적용한다 — 다른 기�
   assert.deepEqual(applied, [["fontSize", 24]], "바뀐 글자 크기만 적용한다");
 });
 
-// ── Group 25: 계정을 판단한 뒤에 동기화한다 (ADR-080 §5, 구현 계획 해석 1, 3, 4, 10) ─────────────────────
-// 토큰을 받으면 userinfo로 그 토큰의 계정을 판단하고, 판단, 묻기, 바꾸기를 마친 뒤에만 사이클이 드라이브에 요청한다. 계정 목록과
-// 바꾸기는 하네스의 syncAccounts 가짜(makeAccountsStub)가 맡는다. 계정 해시는 "h:" + sub이다.
+// ── Group 25: 계정을 판단한 뒤에 동기화한다 (ADR-082 §3, §4, 구현 계획 해석 1, 10) ─────────────────────
+// 토큰을 받으면 userinfo로 그 토큰의 계정을 판단하고, 판단과 확인을 마친 뒤에만 사이클이 드라이브에 요청한다. 기억한 계정과
+// 바꾸기는 하네스의 syncAccounts 가짜(makeAccountsStub)가 맡는다. 계정 해시는 "h:" + sub이다. 화면 글은 pending-decisions
+// 3-29의 권고안(①)이다.
 
 const NOTICE_KEY = "bible-account-notice";
-const SWITCH_FAILED_TEXT = "계정을 바꾸지 못해 동기화를 멈췄습니다. 앱을 다시 열어 주세요.";
+const SWITCH_FAILED_TEXT = "계정을 바꾸지 못했습니다. 앱을 다시 열어 주세요.";
+const SWITCH_CANCELLED_TEXT = "로그인을 취소했습니다. 이 기기의 데이터는 그대로입니다.";
 
 // The Drive requests a machine makes (find, download, upload), in order.
 function countDrive({ fileId = null, download } = {}) {
@@ -3168,6 +3171,17 @@ function assertNoAccountInLog(logEntries, subs = ["test-sub"]) {
 }
 
 const accountEvents = (logEntries) => logEntries.filter((e) => String(e.event).startsWith("ACCOUNT_"));
+
+// The dialog held open until the test answers it.
+function heldAsk() {
+  const asked = [];
+  const ask = { asked, answer: (/** @type {"switch" | null} */ _a) => {} };
+  const askAccountSwitch = (args) => {
+    asked.push(JSON.parse(JSON.stringify(args)));
+    return new Promise((r) => { ask.answer = r; });
+  };
+  return { ask, askAccountSwitch };
+}
 
 test("101. 계정을 판단하기 전에는 사이클이 드라이브에 요청하지 않는다 — 편집의 동기화, 받기, 돌아올 때의 동기화 모두", async () => {
   const { requests, T } = countDrive();
@@ -3202,158 +3216,146 @@ test("102. 로그인 직후 바꾸기는 갱신 토큰을 저장한 뒤에 한�
   };
   const { requests, T } = countDrive();
   const { machine, drain, stubs, sessionStorage, logEntries } = loadMachine({
-    accounts: { active: "h:other" },
+    accounts: { hash: "h:other", email: "other@example.com" },
     overrideStubs: { T, refreshStore },
-    machineOpts: { reloadApp: () => { order.push("reload"); } },
+    machineOpts: { reloadApp: () => { order.push("reload"); }, askAccountSwitch: async () => "switch" },
   });
   void machine.acceptRedirectCode("code", "verifier");
   await drain(10);
   assert.equal(stubs.A.calls.decide.length, 0, "갱신 토큰을 저장하기 전에는 판단하지 않는다");
-  assert.deepEqual(stubs.A.calls.switchAccount, []);
+  assert.deepEqual(stubs.A.calls.replaceWith, []);
   assert.deepEqual(order, []);
   releaseSave();
   await drain(10);
   assert.deepEqual(order, ["saved", "reload"], "저장한 뒤에 바꾸고 다시 불러온다");
-  assert.deepEqual(stubs.A.calls.decide.map((d) => d.source), ["redirect"], "로그인으로 받은 토큰");
-  assert.deepEqual(stubs.A.calls.switchAccount, ["h:test-sub"]);
+  assert.equal(stored, "test-refresh", "바꾼 뒤에도 로그인이 남는다");
+  assert.deepEqual(stubs.A.calls.replaceWith, [["h:test-sub", "test@example.com"]]);
   assert.equal(sessionStorage.getItem(NOTICE_KEY), "switched", "다시 불러온 뒤의 알림 표시");
   assert.deepEqual(requests, [], "바꾸는 사이클은 드라이브에 요청하지 않는다");
   assertNoAccountInLog(logEntries, ["test-sub", "h:other"]);
 });
 
-test("103. 처음 로그인: 흔적 없음은 묻지 않고 합친다", async () => {
+test("103. 기억한 계정이 없으면 묻지 않고 합친다", async () => {
   let asks = 0;
   const { requests, T } = countDrive();
   const { machine, drain, stubs, logEntries, reloads } = loadMachine({
-    accounts: { active: null, firstDecision: "adopt" },
+    accounts: { hash: null, email: "", firstDecision: "adopt" },
     overrideStubs: { T },
-    machineOpts: { askAccountMerge: async () => { asks++; return "merge"; } },
+    machineOpts: { askAccountSwitch: async () => { asks++; return "switch"; } },
   });
   await machine.acceptRedirectCode("code", "verifier");
   await drain(10);
   assert.equal(asks, 0, "묻지 않는다");
-  assert.deepEqual(stubs.A.calls.adopt, ["h:test-sub"]);
-  assert.equal(stubs.A.state.active, "h:test-sub");
+  assert.deepEqual(stubs.A.calls.adopt, [["h:test-sub", "test@example.com"]]);
+  assert.equal(stubs.A.state.hash, "h:test-sub");
   assert.deepEqual(requests, ["find", "upload"], "지금처럼 이 기기의 데이터를 올린다");
   assert.equal(reloads.count, 0);
   assert.deepEqual(accountEvents(logEntries).map((e) => e.event), ["ACCOUNT_ADOPT"]);
   assertNoAccountInLog(logEntries);
 });
 
-test("104. 처음 로그인: 흔적이 있고 이메일이 다르면 묻는다 — 합치면 올리고, 합치지 않으면 버리고 다시 불러온다", async () => {
-  const run = async (answer) => {
-    const { requests, T } = countDrive();
-    const asked = [];
-    const h = loadMachine({
-      accounts: { active: null, firstDecision: "ask" },
-      overrideStubs: { T },
-      machineOpts: { askAccountMerge: async (opts) => { asked.push(opts); return answer; } },
-    });
-    await h.machine.acceptRedirectCode("code", "verifier");
-    await h.drain(10);
-    return { ...h, requests, asked };
-  };
-  const merged = await run("merge");
-  // 묻는 창의 본문이 그 토큰의 userinfo 이메일을 쓴다. 저장된 이메일은 흔적의 다른 계정의 것일 수 있다.
-  assert.deepEqual(JSON.parse(JSON.stringify(merged.asked)), [{ email: "test@example.com" }]);
-  assert.deepEqual(merged.stubs.A.calls.adopt, ["h:test-sub"]);
-  assert.deepEqual(merged.requests, ["find", "upload"], "합치면 지금 데이터를 올린다");
-  assert.equal(merged.reloads.count, 0);
-  assert.deepEqual(accountEvents(merged.logEntries).map((e) => [e.event, e.answer]), [["ACCOUNT_ASK", "merge"], ["ACCOUNT_ADOPT", undefined]]);
-
-  const discarded = await run("discard");
-  assert.deepEqual(discarded.stubs.A.calls.discardAndAdopt, ["h:test-sub"]);
-  assert.deepEqual(discarded.stubs.A.calls.adopt, []);
-  assert.equal(discarded.reloads.count, 1, "다시 불러온다");
-  assert.equal(discarded.sessionStorage.getItem(NOTICE_KEY), "discarded");
-  assert.deepEqual(discarded.requests, [], "드라이브에 올리지 않는다");
-  assert.ok(!discarded.logEntries.some((e) => e.event === "SYNC_DONE"));
-  assert.deepEqual(accountEvents(discarded.logEntries).map((e) => [e.event, e.answer]), [["ACCOUNT_ASK", "discard"]]);
-  assertNoAccountInLog(discarded.logEntries);
-});
-
-test("105. 묻는 창을 닫으면 그 세션은 기다린다 — 요청은 사이클을 시작하지 않고, 새 토큰도 다시 묻지 않으며, askAccountAgain이 다시 묻는다", async () => {
-  const answers = [null, "merge"];
-  let asks = 0;
+test("104. 다른 계정 → 바꾸기: 창이 떠 있는 동안 드라이브에 요청하지 않고, 바꾸고 다시 불러온다", async () => {
   const { requests, T } = countDrive();
-  let userinfoCalls = 0;
-  const { machine, drain, stubs, logEntries, localStorage } = loadMachine({
+  const { ask, askAccountSwitch } = heldAsk();
+  const h = loadMachine({
     initialRefreshToken: "rt-x",
-    accounts: { active: null, firstDecision: "ask" },
-    overrideStubs: { T: { ...T, fetchUserInfo: async () => { userinfoCalls++; return { ok: true, status: 200, email: "test@example.com", sub: "test-sub" }; } } },
-    machineOpts: { askAccountMerge: async () => { asks++; return answers.shift(); } },
+    accounts: { hash: "h:other", email: "other@example.com" },
+    overrideStubs: { T },
+    machineOpts: { askAccountSwitch },
   });
-  assert.equal(machine.isAccountWaiting(), false);
-  machine.enable();
-  await drain(10);
-  assert.equal(asks, 1);
-  assert.equal(machine.isAccountWaiting(), true, "설정의 줄이 기다리는 상태를 보인다");
-  assert.equal(machine.getState(), "IDLE");
-  assert.deepEqual(requests, []);
-  assert.ok(!logEntries.some((e) => e.event === "SYNC_DONE"), "동기화했다로 끝내지 않는다");
-  assert.deepEqual(accountEvents(logEntries).map((e) => [e.event, e.answer]), [["ACCOUNT_ASK", "closed"]]);
-
-  const requestsBefore = logEntries.filter((e) => e.event === "SYNC_REQUEST").length;
-  machine.requestSync();
-  machine.requestSync({ pull: true, throttleMs: 30_000 });
-  await drain(5);
-  assert.equal(logEntries.filter((e) => e.event === "SYNC_REQUEST").length, requestsBefore, "요청은 사이클을 시작하지 않는다");
-  assert.deepEqual(requests, []);
-
-  // 그 세션에서 새 토큰을 받아도 다시 묻지 않는다. 기다리는 동안은 사이클이 없어 401 재인증이 생기지 않으므로, 끄고 다시 켜
-  // 조용한 갱신으로 새 토큰을 받는다(켬 표지는 signIn처럼 "1"로 둔다. "0"이면 조용한 갱신이 결과를 버린다).
-  machine.disable();
-  localStorage.setItem(SYNC_ENABLED_KEY, "1");
-  machine.enable();
-  await drain(10);
-  assert.equal(logEntries.filter((e) => e.event === "TOKEN_STORED").length, 2, "새 토큰을 받았다");
-  assert.equal(asks, 1, "다시 묻지 않는다");
-  assert.equal(machine.isAccountWaiting(), true);
-  assert.deepEqual(requests, []);
-  assert.deepEqual(stubs.A.calls.adopt, []);
-
-  machine.askAccountAgain();
-  await drain(10);
-  assert.equal(asks, 2, "설정의 단추가 다시 묻는다");
-  assert.equal(machine.isAccountWaiting(), false);
-  assert.deepEqual(stubs.A.calls.adopt, ["h:test-sub"]);
-  assert.deepEqual(requests, ["find", "upload"], "합치면 동기화한다");
-  assert.ok(logEntries.some((e) => e.event === "SYNC_DONE"));
-  assert.ok(userinfoCalls >= 2);
-  assertNoAccountInLog(logEntries);
+  h.machine.enable();
+  await h.drain(10);
+  assert.deepEqual(ask.asked, [{ fromEmail: "other@example.com", toEmail: "test@example.com" }], "앞 계정과 새 계정의 이메일");
+  assert.equal(h.stubs.A.calls.lock, 1, "판단과 확인은 잠금 안에서 한다");
+  h.machine.requestSync();
+  h.machine.requestSync({ pull: true, throttleMs: 30_000 });
+  h.machine.requestSync({ throttleMs: 15_000 });
+  await h.drain(10);
+  assert.deepEqual(requests, [], "창이 떠 있는 동안 드라이브에 요청하지 않는다");
+  assert.deepEqual(h.stubs.A.calls.replaceWith, []);
+  ask.answer("switch");
+  await h.drain(10);
+  assert.deepEqual(h.stubs.A.calls.replaceWith, [["h:test-sub", "test@example.com"]]);
+  assert.equal(h.reloads.count, 1, "다시 불러온다");
+  assert.equal(h.sessionStorage.getItem(NOTICE_KEY), "switched");
+  h.machine.requestSync();
+  await h.drain(5);
+  assert.deepEqual(requests, [], "드라이브에 요청하지 않는다");
+  assert.ok(!h.logEntries.some((e) => e.event === "SYNC_DONE"));
+  assert.deepEqual(accountEvents(h.logEntries).map((e) => [e.event, e.answer]), [["ACCOUNT_ASK", "switch"]]);
+  assertNoAccountInLog(h.logEntries, ["test-sub", "h:other"]);
 });
 
-test("106. 다른 계정의 토큰이면 바꾸고 다시 불러온다 — 바꾸지 못하면 동기화하지 않고 알린다", async () => {
-  const switched = (() => {
+test("105. 다른 계정 → 취소: 그 로그인을 버린다 — 「파일 유지」처럼 로그아웃하고 데이터와 기억한 계정은 그대로, 드라이브 요청 없음", async () => {
+  for (const close of ["취소", "닫기"]) {
     const { requests, T } = countDrive();
-    return { requests, h: loadMachine({ initialRefreshToken: "rt-x", accounts: { active: "h:other" }, overrideStubs: { T } }) };
-  })();
-  switched.h.machine.enable();
-  await switched.h.drain(10);
-  assert.deepEqual(switched.h.stubs.A.calls.decide.map((d) => d.source), ["refresh"], "조용한 갱신으로 받은 토큰");
-  assert.deepEqual(switched.h.stubs.A.calls.switchAccount, ["h:test-sub"]);
-  assert.equal(switched.h.stubs.A.calls.lock, 1, "판단은 잠금 안에서 한다(바꾸기는 바꾸기가 스스로 잠근다)");
-  assert.equal(switched.h.reloads.count, 1);
-  assert.equal(switched.h.sessionStorage.getItem(NOTICE_KEY), "switched");
-  assert.deepEqual(switched.requests, [], "그 사이클은 드라이브에 요청하지 않는다");
-  assert.deepEqual(accountEvents(switched.h.logEntries).map((e) => [e.event, e.result]), [["ACCOUNT_SWITCH", "switched"]]);
-  assertNoAccountInLog(switched.h.logEntries, ["test-sub", "h:other"]);
+    const revoked = [];
+    const snackbar = [];
+    const saves = { count: 0 };
+    const { ask, askAccountSwitch } = heldAsk();
+    const h = loadMachine({
+      initialRefreshToken: "rt-x",
+      initialStorage: { "bible-drive-sync-updated": "1" },
+      accounts: { hash: "h:other", email: "" },
+      overrideStubs: {
+        T: { ...T, revokeToken: (t) => { revoked.push(t); } },
+        V2: { saveLocal: () => { saves.count++; return "saved"; }, applyToLegacyKeys: () => { saves.count++; return []; } },
+      },
+      machineOpts: { askAccountSwitch },
+    });
+    h.ctx._showSyncSnackbar = (msg) => { snackbar.push(msg); };
+    h.machine.enable();
+    await h.drain(10);
+    assert.deepEqual(ask.asked, [{ fromEmail: null, toEmail: "test@example.com" }], `${close}: 앞 계정의 이메일을 모르면 null`);
+    const token = h.machine.getToken();
+    ask.answer(null);   // 취소, 닫기, 바깥 누르기, Escape는 모두 null이다(account-ui.js)
+    await h.drain(10);
+    assert.equal(h.machine.getState(), "DISABLED", close);
+    assert.equal(h.machine.isAuthenticated(), false, `${close}: 토큰을 버린다`);
+    assert.equal(h.refreshStore._peek(), null, `${close}: 저장한 갱신 토큰도 지운다`);
+    assert.deepEqual(revoked, [token], `${close}: 토큰을 취소한다`);
+    assert.equal(h.localStorage.getItem(SYNC_ENABLED_KEY), "0", `${close}: 동기화를 끈다`);
+    assert.equal(h.localStorage.getItem("bible-drive-sync-email"), null);
+    assert.equal(h.localStorage.getItem("bible-drive-sync-updated"), null);
+    assert.deepEqual(h.stubs.A.state.hash, "h:other", `${close}: 기억한 계정은 그대로`);
+    assert.deepEqual(h.stubs.A.calls.replaceWith, []);
+    assert.deepEqual(h.stubs.A.calls.adopt, []);
+    assert.equal(saves.count, 0, `${close}: 데이터를 쓰지 않는다`);
+    assert.deepEqual(requests, [], `${close}: 드라이브에 요청하지 않는다`);
+    assert.equal(h.reloads.count, 0);
+    assert.deepEqual(snackbar, [SWITCH_CANCELLED_TEXT]);
+    assert.ok(h.logEntries.some((e) => e.event === "SIGN_OUT"), "연결 해제와 같은 길");
+    assert.deepEqual(accountEvents(h.logEntries).map((e) => [e.event, e.answer]), [["ACCOUNT_ASK", "cancel"]]);
+    // 그 세션을 멈추지 않는다: 다시 로그인하면 다시 묻는다.
+    h.localStorage.setItem(SYNC_ENABLED_KEY, "1");
+    void h.machine.acceptRedirectCode("code", "verifier");
+    await h.drain(10);
+    assert.equal(ask.asked.length, 2, `${close}: 다시 로그인하면 다시 묻는다`);
+    assertNoAccountInLog(h.logEntries, ["test-sub", "h:other"]);
+  }
+});
 
+test("106. 바꾸지 못하면 그 세션은 동기화하지 않고 알린다", async () => {
   const { requests, T } = countDrive();
   const snackbar = [];
-  const failed = loadMachine({ initialRefreshToken: "rt-x", accounts: { active: "h:other", switchResult: "failed" }, overrideStubs: { T } });
+  const failed = loadMachine({
+    initialRefreshToken: "rt-x",
+    accounts: { hash: "h:other", replaceFails: true },
+    overrideStubs: { T },
+    machineOpts: { askAccountSwitch: async () => "switch" },
+  });
   failed.ctx._showSyncSnackbar = (msg) => { snackbar.push(msg); };
   failed.machine.enable();
   await failed.drain(10);
   assert.equal(failed.reloads.count, 0);
   assert.equal(failed.sessionStorage.getItem(NOTICE_KEY), null);
   assert.deepEqual(snackbar, [SWITCH_FAILED_TEXT]);
-  assert.ok(failed.logEntries.some((e) => e.kind === "ERROR" && e.event === "ACCOUNT_FAIL"), "ACCOUNT_FAIL을 남긴다");
+  assert.ok(failed.logEntries.some((e) => e.kind === "ERROR" && e.event === "ACCOUNT_FAIL" && e.reason === "replace"));
   assert.ok(!failed.logEntries.some((e) => e.event === "SYNC_DONE"));
   failed.machine.requestSync();
   await failed.drain(5);
   assert.deepEqual(requests, [], "그 세션에서는 동기화하지 않는다");
-  assert.deepEqual(failed.stubs.A.calls.switchAccount, ["h:test-sub"], "다시 바꾸지도 않는다");
+  assert.deepEqual(failed.stubs.A.calls.replaceWith, [["h:test-sub", "test@example.com"]], "다시 바꾸지도 않는다");
   assertNoAccountInLog(failed.logEntries, ["test-sub", "h:other"]);
 });
 
@@ -3437,7 +3439,7 @@ test("108. 사이클 중 계정이 바뀌면 올리지 않고 다시 불러온�
       initialRefreshToken: "rt-x",
       overrideStubs: {
         T: {
-          findSyncFileId: async () => { h.stubs.A.state.active = "h:other"; return { fileId: null, fileIds: [], status: 200 }; },
+          findSyncFileId: async () => { h.stubs.A.state.hash = "h:other"; return { fileId: null, fileIds: [], status: 200 }; },
           uploadSyncFile: async () => { uploads.push(1); return { ok: true, status: 200, etag: '"e1"' }; },
         },
       },
@@ -3459,7 +3461,7 @@ test("108. 사이클 중 계정이 바뀌면 올리지 않고 다시 불러온�
       overrideStubs: {
         T: {
           downloadSyncFile: async () => {
-            h.stubs.A.state.active = "h:other";
+            h.stubs.A.state.hash = "h:other";
             return { doc: { ...localDoc("remote"), schemaVersion: 2, deviceId: "remote" }, etag: '"e-remote"', status: 200 };
           },
           uploadSyncFile: async () => { uploads.push(1); return { ok: true, status: 200, etag: '"e-new"' }; },
@@ -3482,7 +3484,7 @@ test("108. 사이클 중 계정이 바뀌면 올리지 않고 다시 불러온�
     await h.drain(10);
     assert.ok(requests.includes("upload"), "첫 사이클은 동기화한다");
     requests.length = 0;
-    if (change === "active") h.stubs.A.state.active = "h:other";
+    if (change === "active") h.stubs.A.state.hash = "h:other";
     else h.stubs.A.state.writable = false;
     h.machine.requestSync();
     await h.drain(10);
@@ -3509,18 +3511,18 @@ test("109. 판단을 기다리는 동안 로그아웃하면 사이클이 멈춘�
   assert.ok(logEntries.some((e) => e.event === "SYNC_ABORTED" && e.at === "userinfo"));
 });
 
-test("110. 같은 계정의 갱신 토큰은 묻지도 바꾸지도 않는다", async () => {
+test("110. 같은 계정의 토큰은 묻지도 바꾸지도 않는다", async () => {
   let asks = 0;
   const { requests, T } = countDrive();
   const { machine, drain, stubs, logEntries, reloads } = loadMachine({
     initialRefreshToken: "rt-x",
     overrideStubs: { T },
-    machineOpts: { askAccountMerge: async () => { asks++; return "merge"; } },
+    machineOpts: { askAccountSwitch: async () => { asks++; return "switch"; } },
   });
   machine.enable();
   await drain(10);
   assert.equal(asks, 0);
-  assert.deepEqual(stubs.A.calls.switchAccount, []);
+  assert.deepEqual(stubs.A.calls.replaceWith, []);
   assert.deepEqual(stubs.A.calls.adopt, []);
   assert.equal(reloads.count, 0);
   assert.deepEqual(requests, ["find", "upload"]);
@@ -3529,120 +3531,141 @@ test("110. 같은 계정의 갱신 토큰은 묻지도 바꾸지도 않는다", 
 });
 
 test("111. 합친 계정을 저장하지 못하면 그 세션은 동기화하지 않는다 — 다음 로그인이 다른 계정이어도 다시 합치지 않게", async () => {
-  for (const firstDecision of ["adopt", "ask"]) {
-    const { requests, T } = countDrive();
-    const { machine, drain, logEntries } = loadMachine({
-      initialRefreshToken: "rt-x",
-      accounts: { active: null, firstDecision, adoptFails: true },
-      overrideStubs: { T },
-      machineOpts: { askAccountMerge: async () => "merge" },
-    });
-    machine.enable();
-    await drain(10);
-    assert.ok(logEntries.some((e) => e.kind === "ERROR" && e.event === "ACCOUNT_FAIL" && e.reason === "adopt"), firstDecision);
-    machine.requestSync();
-    await drain(5);
-    assert.deepEqual(requests, [], `${firstDecision}: 동기화하지 않는다`);
-  }
+  const { requests, T } = countDrive();
+  const { machine, drain, logEntries } = loadMachine({
+    initialRefreshToken: "rt-x",
+    accounts: { hash: null, firstDecision: "adopt", adoptFails: true },
+    overrideStubs: { T },
+  });
+  machine.enable();
+  await drain(10);
+  assert.ok(logEntries.some((e) => e.kind === "ERROR" && e.event === "ACCOUNT_FAIL" && e.reason === "adopt"));
+  machine.requestSync();
+  await drain(5);
+  assert.deepEqual(requests, [], "동기화하지 않는다");
 });
 
-// ── 112-115: 계정을 바꾼 뒤와 업데이트 전의 로그인(ADR-080 §2, §3) ──────────────────────────────────────────
+// ── 112-115: 업데이트 전의 로그인과 바꾼 뒤(ADR-082 §1-§3) ──────────────────────────────────────────
 // 실제 store-v2.js, accounts.js, state-machine.js를 페이지마다 싣고 저장소를 함께 쓰는 하네스(loadAccountPage)로 본다.
 
 const OLD_DOC_KEY = "bible-bookmarks-v2";
-// 옛 버전에서 A로 로그인해 있던 기기: 동기화 켜짐, A의 이메일, A의 데이터.
-const signedInOldDevice = () => ({
-  [SYNC_ENABLED_KEY]: "1",
-  "bible-drive-sync-email": "A@example.com",
+const ACCOUNT_KEY = "bible-sync-account";
+// 옛 버전의 기기: A의 데이터. 로그인해 있었으면 동기화 켜짐과 A의 이메일이 있다.
+const oldDevice = ({ signedIn }) => ({
+  ...(signedIn ? { [SYNC_ENABLED_KEY]: "1", "bible-drive-sync-email": "A@example.com" } : { [SYNC_ENABLED_KEY]: "0" }),
   "bible-sync-meta": JSON.stringify({ schemaVersion: 2, deviceId: "dev-1" }),
+  "bible-drive-base-ids": "{}",
   [OLD_DOC_KEY]: JSON.stringify({
     schemaVersion: 2,
     bookmarks: { items: { "bm-old": { id: "bm-old", type: "bookmark", label: "OLD-ACCOUNT", _u: 5 } }, tombstones: {} },
     settings: {}, lastRead: { v: null, _u: 0 },
-    reading: { counts: { "dev-1": { gen: [1] } } },
+    reading: { counts: { "dev-1": { gen: [1] }, "dev-0": { exo: [1] } } },
   }),
 });
-/** @param {ReturnType<typeof makeAccountWorld>} world */
-const oldDataInB = (world) => world.uploads.filter((u) => u.sub === "B" && Object.hasOwn(u.payload.bookmarks?.items ?? {}, "bm-old"));
-// A의 갱신 토큰은 죽었다(취소나 만료): 옛 버전은 동기화를 켠 채 재연결을 기다리고 있었다.
-/** @param {ReturnType<typeof makeAccountWorld>} world */
-function deadRefreshOfA(world) {
-  world.refresh.token = "rt:A";
-  world.net.hook = async (kind, rt) => (kind === "refresh" && rt === "rt:A" ? { ok: false, status: 400, error: "invalid_grant" } : null);
-}
+/** @param {ReturnType<typeof makeAccountWorld>} world @param {string} sub */
+const oldDataIn = (world, sub) => world.uploads.filter((u) => u.sub === sub && Object.hasOwn(u.payload.bookmarks?.items ?? {}, "bm-old"));
+const hashOf = (sub) => createHash("sha256").update(sub).digest("hex").slice(0, 32);
 
-test("112. 업데이트 전에 A로 로그인해 있던 기기에서 B로 로그인해 묻는 창을 닫으면, 다음 시작의 갱신 토큰도 다시 묻는다", async () => {
-  const world = makeAccountWorld();
-  deadRefreshOfA(world);
-  let asks = 0;
-  const ask = async () => { asks++; return null; };
-  const p1 = loadAccountPage({ world, initialStorage: signedInOldDevice(), askAccountMerge: ask });
-  await startAccountPage(p1);
-  assert.equal(JSON.parse(p1.localStorage.getItem("bible-sync-accounts")).legacy.signedIn, true);
-  p1.machine.enable();
-  await p1.settle();
-  assert.equal(p1.machine.getState(), "NEEDS_CONSENT");
-  // B로 로그인한다(로그인 페이지에서 새 페이지로 돌아온다).
-  const p2 = loadAccountPage({ world, shareWith: p1, askAccountMerge: ask });
-  await startAccountPage(p2, { redirectReturn: true });
-  await p2.machine.acceptRedirectCode("code:B", "verifier");
-  await p2.settle();
-  assert.equal(asks, 1, "흔적이 있고 이메일이 다르면 묻는다");
-  assert.equal(p2.machine.isAccountWaiting(), true, "닫으면 기다린다");
-  assert.equal(JSON.parse(p2.localStorage.getItem("bible-sync-accounts")).legacy.signedIn, false);
-  // 앱을 닫았다 다시 연다: B의 갱신 토큰으로 조용히 갱신한다.
-  const p3 = loadAccountPage({ world, shareWith: p1, askAccountMerge: ask });
-  await startAccountPage(p3);
-  p3.machine.enable();
-  await p3.settle();
-  assert.deepEqual(oldDataInB(world), [], "A의 옛 데이터가 대답 없이 B의 드라이브에 가지 않는다");
-  assert.equal(asks, 2, "다음 시작에서 다시 묻는다");
+test("112. 옛 버전에서 로그인한 채 업데이트한 기기: 같은 계정이면 묻지 않고 합치고, 로그아웃한 기기는 어느 계정이든 합친다", async () => {
+  // A로 로그인해 있었다: 갱신 토큰으로 조용히 받은 토큰의 userinfo 이메일이 같다.
+  {
+    const world = makeAccountWorld();
+    world.refresh.token = "rt:A";
+    world.userinfo.hook = async (token) => ({ ok: true, status: 200, email: "a@EXAMPLE.com", sub: world.subOf(token) });
+    let asks = 0;
+    const p = loadAccountPage({ world, initialStorage: oldDevice({ signedIn: true }), askAccountSwitch: async () => { asks++; return null; } });
+    startAccountPage(p);
+    assert.deepEqual(JSON.parse(p.localStorage.getItem(ACCOUNT_KEY)), { hash: null, email: "A@example.com" });
+    p.machine.enable();
+    await p.settle();
+    assert.equal(asks, 0, "묻지 않는다");
+    assert.equal(oldDataIn(world, "A").length, 1, "A의 데이터를 A에 올린다");
+    assert.deepEqual(JSON.parse(p.localStorage.getItem(ACCOUNT_KEY)), { hash: hashOf("A"), email: "a@EXAMPLE.com" });
+    assert.equal(JSON.parse(p.localStorage.getItem("bible-sync-meta")).deviceId, "dev-1", "기기 식별자를 이어 간다");
+  }
+  // 옛 버전에서 로그아웃한 기기(이메일이 없다): 흔적이 있어도 처음 로그인한 계정에 묻지 않고 합친다(지금 운영과 같다).
+  {
+    const world = makeAccountWorld();
+    let asks = 0;
+    const p = loadAccountPage({ world, initialStorage: oldDevice({ signedIn: false }), askAccountSwitch: async () => { asks++; return null; } });
+    startAccountPage(p);
+    p.localStorage.setItem(SYNC_ENABLED_KEY, "1");
+    await p.machine.acceptRedirectCode("code:B", "v");
+    await p.settle();
+    assert.equal(asks, 0);
+    assert.equal(oldDataIn(world, "B").length, 1);
+    assert.equal(JSON.parse(p.localStorage.getItem(ACCOUNT_KEY)).hash, hashOf("B"));
+  }
 });
 
-test("113. 같은 세션: B로 로그인한 뒤 userinfo가 실패하고 오프라인에서 돌아와 받은 갱신 토큰도 묻는다", async () => {
+test("113. 옛 버전의 A 기기에서 B로 로그인: 묻고, 취소하면 아무것도 바뀌지 않고, 다시 로그인해 바꾸면 B의 데이터만 남는다", async () => {
   const world = makeAccountWorld();
-  deadRefreshOfA(world);
-  let asks = 0;
-  const ask = async () => { asks++; return null; };
-  const p1 = loadAccountPage({ world, initialStorage: signedInOldDevice(), askAccountMerge: ask });
-  await startAccountPage(p1);
-  p1.machine.enable();
+  world.drive.set("B", { fileId: "file-B", v: 1, doc: {
+    schemaVersion: 2, deviceId: "dev-B",
+    bookmarks: { items: { "bm-B": { id: "bm-B", type: "bookmark", label: "B", _u: 9, parentId: null, _order: 0 } }, tombstones: {} },
+    settings: {}, lastRead: { v: null, _u: 0 },
+  } });
+  const answers = [null, "switch"];
+  const asked = [];
+  const ask = async (args) => { asked.push(JSON.parse(JSON.stringify(args))); return answers.shift() ?? null; };
+  const p1 = loadAccountPage({ world, initialStorage: oldDevice({ signedIn: true }), askAccountSwitch: ask });
+  startAccountPage(p1);
+  const before = p1.localStorage.getItem(OLD_DOC_KEY);
+  p1.localStorage.setItem(SYNC_ENABLED_KEY, "1");
+  await p1.machine.acceptRedirectCode("code:B", "v");
   await p1.settle();
-  const p2 = loadAccountPage({ world, shareWith: p1, askAccountMerge: ask });
-  await startAccountPage(p2, { redirectReturn: true });
-  // 로그인의 userinfo가 불안한 네트워크에서 시간을 넘기고, 기기가 오프라인이 된다.
-  let first = true;
-  world.userinfo.hook = async () => {
-    if (!first) return null;
-    first = false;
-    p2.ctx.navigator.onLine = false;
-    return { ok: false, status: 0, email: null, sub: null };
-  };
-  await p2.machine.acceptRedirectCode("code:B", "verifier");
+  assert.deepEqual(asked, [{ fromEmail: "A@example.com", toEmail: "B@example.com" }]);
+  // 취소: 그 로그인을 버린다.
+  assert.equal(p1.machine.getState(), "DISABLED");
+  assert.equal(world.refresh.token, null, "B의 갱신 토큰을 지운다");
+  assert.equal(world.revoked.length, 1);
+  assert.deepEqual(world.requests, [], "드라이브에 요청하지 않는다");
+  assert.equal(p1.localStorage.getItem(OLD_DOC_KEY), before, "데이터는 그대로");
+  assert.deepEqual(JSON.parse(p1.localStorage.getItem(ACCOUNT_KEY)), { hash: null, email: "A@example.com" }, "기억한 계정도 그대로");
+  assert.deepEqual(p1.snackbar, [SWITCH_CANCELLED_TEXT]);
+
+  // 다시 B로 로그인해 바꾼다.
+  p1.localStorage.setItem(SYNC_ENABLED_KEY, "1");
+  const p2 = loadAccountPage({ world, shareWith: p1, askAccountSwitch: ask });
+  startAccountPage(p2);
+  await p2.machine.acceptRedirectCode("code:B", "v");
   await p2.settle();
-  assert.equal(p2.machine.getState(), "OFFLINE");
-  p2.ctx.navigator.onLine = true;
-  p2.machine.dispatch({ type: "NET_RECOVERED" });
-  await p2.settle();
-  assert.deepEqual(oldDataInB(world), [], "A의 옛 데이터가 대답 없이 B의 드라이브에 가지 않는다");
-  assert.equal(asks, 1, "B의 로그인을 묻는다");
+  assert.equal(asked.length, 2);
+  assert.equal(p2.reloads.count, 1);
+  assert.deepEqual(world.requests, [], "바꾸는 사이클도 드라이브에 요청하지 않는다");
+  assert.equal(p2.localStorage.getItem(OLD_DOC_KEY), null, "A의 데이터를 지웠다");
+  assert.notEqual(JSON.parse(p2.localStorage.getItem("bible-sync-meta")).deviceId, "dev-1", "새 기기 식별자");
+  assert.deepEqual(JSON.parse(p2.localStorage.getItem(ACCOUNT_KEY)), { hash: hashOf("B"), email: "B@example.com" });
+  assert.equal(world.refresh.token, "rt:B", "로그인은 남는다");
+
+  // 다시 불러온 페이지: B의 갱신 토큰으로 받고, 같은 계정이라 묻지 않고 B의 데이터를 받는다.
+  const p3 = loadAccountPage({ world, shareWith: p1, askAccountSwitch: ask });
+  startAccountPage(p3);
+  p3.machine.enable();
+  await p3.settle();
+  assert.equal(asked.length, 2, "다시 묻지 않는다");
+  assert.deepEqual(oldDataIn(world, "B"), [], "A의 옛 데이터가 B에 가지 않는다");
+  const items = JSON.parse(p3.localStorage.getItem(OLD_DOC_KEY)).bookmarks.items;
+  assert.deepEqual(Object.keys(items), ["bm-B"], "B의 데이터만 있다");
+  assert.equal(p3.ctx.sessionStorage.getItem(NOTICE_KEY), "switched", "알림은 다시 불러온 페이지가 띄운다(account-ui.js)");
+  assertNoAccountInLog([...p1.logEntries, ...p2.logEntries, ...p3.logEntries], ["rt:", hashOf("A"), hashOf("B")]);
 });
 
 test("114. 다른 탭에서 바꾸기 전에 보낸 올리기가 바꾼 뒤에 끝나도 동기화 캐시에 A의 파일을 적지 않는다", async () => {
   const world = makeAccountWorld();
   const bm = (id) => [{ type: "bookmark", id, bookId: "gen", chapter: 1, verse: 1, label: id }];
   let p = loadAccountPage({ world });
-  await startAccountPage(p);
+  startAccountPage(p);
   p.store.saveBookmarks(bm("bm-A"));
   // A로 로그인한다.
   p = loadAccountPage({ world, shareWith: p });
   p.localStorage.setItem(SYNC_ENABLED_KEY, "1");
-  await startAccountPage(p, { redirectReturn: true });
+  startAccountPage(p);
   await p.machine.acceptRedirectCode("code:A", "v");
   await p.settle();
   // 둘째 탭이 올리기를 보내고, 그 응답이 늦는다.
   const t2 = loadAccountPage({ world, shareWith: p });
-  await startAccountPage(t2);
+  startAccountPage(t2);
   t2.machine.enable();
   await t2.settle();
   /** @type {() => void} */
@@ -3653,11 +3676,10 @@ test("114. 다른 탭에서 바꾸기 전에 보낸 올리기가 바꾼 뒤에 �
   t2.machine.requestSync();
   await t2.settle();
   // 첫 탭에서 로그아웃하고 B로 로그인해 바꾼다.
-  p.machine.disable();
-  world.refresh.token = null;
-  const pb = loadAccountPage({ world, shareWith: p });
+  p.machine.signOut();
+  const pb = loadAccountPage({ world, shareWith: p, askAccountSwitch: async () => "switch" });
   pb.localStorage.setItem(SYNC_ENABLED_KEY, "1");
-  await startAccountPage(pb, { redirectReturn: true });
+  startAccountPage(pb);
   await pb.machine.acceptRedirectCode("code:B", "v");
   await pb.settle();
   assert.equal(pb.reloads.count, 1, "바꿨다");
@@ -3667,18 +3689,30 @@ test("114. 다른 탭에서 바꾸기 전에 보낸 올리기가 바꾼 뒤에 �
   assert.equal(pb.localStorage.getItem(CACHE_ETAG_KEY), null);
 });
 
-test("115. 로그인 코드를 받으면 갱신 토큰을 저장하기 전에 업데이트 전의 로그인을 잊는다", async () => {
-  /** @type {string[]} */
-  const order = [];
-  const refreshStore = {
-    saveRefreshToken: async () => { order.push("save"); return true; },
-    loadRefreshToken: async () => null,
-    clearRefreshToken: async () => {},
-  };
-  const { machine, drain } = loadMachine({
-    overrideStubs: { refreshStore, A: { forgetSignedIn: () => { order.push("forget"); } } },
-  });
-  await machine.acceptRedirectCode("code", "verifier");
-  await drain(5);
-  assert.deepEqual(order.slice(0, 2), ["forget", "save"]);
+test("115. 바꾸기가 지운 뒤 계정을 적지 못하면 알리고, 다음 로그인이 다시 확인해 섞이지 않는다", async () => {
+  const world = makeAccountWorld();
+  const p1 = loadAccountPage({ world, initialStorage: {
+    ...oldDevice({ signedIn: true }), [ACCOUNT_KEY]: JSON.stringify({ hash: hashOf("A"), email: "A@example.com" }),
+  }, askAccountSwitch: async () => "switch" });
+  startAccountPage(p1);
+  // 저장 공간이 꽉 차 기억한 계정을 적지 못한다(지우기는 된다).
+  const setItem = p1.localStorage.setItem;
+  p1.localStorage.setItem = (k, v) => { if (k === ACCOUNT_KEY) throw new Error("QuotaExceededError"); setItem(k, v); };
+  p1.localStorage.setItem(SYNC_ENABLED_KEY, "1");
+  await p1.machine.acceptRedirectCode("code:B", "v");
+  await p1.settle();
+  assert.deepEqual(p1.snackbar, [SWITCH_FAILED_TEXT]);
+  assert.equal(p1.reloads.count, 0);
+  assert.equal(p1.localStorage.getItem(OLD_DOC_KEY), null, "지우기까지는 했다");
+  assert.equal(JSON.parse(p1.localStorage.getItem(ACCOUNT_KEY)).hash, hashOf("A"), "기억한 계정은 A 그대로");
+  assert.deepEqual(world.requests, []);
+  p1.localStorage.setItem = setItem;
+  // 다음에 앱을 열면 B의 갱신 토큰이 남아 있지만 다시 확인한다.
+  let asks = 0;
+  const p2 = loadAccountPage({ world, shareWith: p1, askAccountSwitch: async () => { asks++; return null; } });
+  startAccountPage(p2);
+  p2.machine.enable();
+  await p2.settle();
+  assert.equal(asks, 1, "다시 확인한다");
+  assert.deepEqual(world.requests, [], "확인 전에는 B의 드라이브에 요청하지 않는다");
 });

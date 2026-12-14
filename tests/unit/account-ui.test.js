@@ -1,13 +1,13 @@
 // ── Unit tests for js/app/account-ui.js ──────────────────────────────────────
 // Run with: node --test tests/unit/account-ui.test.js
 //
-// 계정마다 나누기(ADR-080 §2, 구현 계획 해석 4, 5)의 묻는 창과 다시 불러온 뒤의 알림. The module runs in a vm context over
-// a small stub: elements by id, and an overlay controller (overlay.js has its own tests) that records its options and
-// runs onClose on close like the real one. The dialog's look and focus run in the e2e tests.
+// 한 기기 한 계정(ADR-082 §3)의 확인 창과 바꾼 뒤의 알림. 화면 글은 pending-decisions 3-29의 권고안(①)이다. The module
+// runs in a vm context over a small stub: elements by id, and an overlay controller (overlay.js has its own tests) that
+// records its options and runs onClose on close like the real one. The dialog's look and focus run in the e2e tests.
 //
 // Sections:
-//   - 묻는 창: 단추마다의 답, 닫기는 null이고 「합치지 않기」가 아니다, 본문의 이메일, 열린 동안 다시 물으면 같은 답
-//   - 다시 불러온 뒤의 알림: 한 번만, 모르는 값은 지우기만
+//   - 확인 창: 단추마다의 답, 닫기는 null이고 「바꾸기」가 아니다, 본문의 이메일, 열린 동안 다시 물으면 같은 답
+//   - 바꾼 뒤의 알림: 한 번만, 기억한 계정의 이메일, 모르는 값은 지우기만
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -35,9 +35,9 @@ function makeElement(id) {
   };
 }
 
-/** @param {{ notice?: string, storageThrows?: boolean }} [opts] */
-function load({ notice, storageThrows = false } = {}) {
-  const ids = ["account-merge-scrim", "account-merge-modal", "account-merge-body", "account-merge-yes", "account-merge-no", "account-merge-later"];
+/** @param {{ notice?: string, storageThrows?: boolean, record?: { hash: string | null, email: string } | null }} [opts] */
+function load({ notice, storageThrows = false, record = null } = {}) {
+  const ids = ["account-switch-scrim", "account-switch-modal", "account-switch-body", "account-switch-yes", "account-switch-cancel"];
   const els = Object.fromEntries(ids.map((id) => [id, makeElement(id)]));
   const store = new Map(notice === undefined ? [] : [[NOTICE_KEY, notice]]);
   const sessionStorage = {
@@ -72,6 +72,8 @@ function load({ notice, storageThrows = false } = {}) {
     sessionStorage,
     appOverlay: { createOverlay: (opts) => { overlayOpts = opts; return overlay; } },
     _showSyncSnackbar: (msg) => { snackbar.push(msg); },
+    // The remembered account after the reload (accounts.js read()).
+    syncAccounts: record ? { read: () => record } : undefined,
     Object, Promise,
   };
   ctx.window = ctx;
@@ -88,14 +90,14 @@ async function settled(p) {
   return done;
 }
 
-// ── 묻는 창 ──────────────────────────────────────────────────────────────────
+// ── 확인 창 ──────────────────────────────────────────────────────────────────
 
-test("askMerge: 단추마다 답한다 — 합치기는 merge, 합치지 않기는 discard, 나중에는 null", async () => {
-  for (const [button, want] of [["account-merge-yes", "merge"], ["account-merge-no", "discard"], ["account-merge-later", null]]) {
+test("askSwitch: 단추마다 답한다 — 바꾸기는 switch, 취소는 null", async () => {
+  for (const [button, want] of [["account-switch-yes", "switch"], ["account-switch-cancel", null]]) {
     const { ui, els, overlay } = load();
-    const p = ui.askMerge({ email: "b@example.com" });
+    const p = ui.askSwitch({ fromEmail: "a@example.com", toEmail: "b@example.com" });
     assert.equal(overlay.isOpen, true, button);
-    assert.equal(els["account-merge-modal"].hidden, false, button);
+    assert.equal(els["account-switch-modal"].hidden, false, button);
     assert.equal(await settled(p), false, `${button}: 누르기 전에는 답하지 않는다`);
     els[button].click();
     assert.equal(await p, want, button);
@@ -103,89 +105,97 @@ test("askMerge: 단추마다 답한다 — 합치기는 merge, 합치지 않기�
   }
 });
 
-test("askMerge: 닫기는 null이다 — Escape, 바깥 누르기, 화면 옮기기는 「합치지 않기」가 아니다", async () => {
+test("askSwitch: 닫기는 null이다 — Escape, 바깥 누르기, 화면 옮기기는 「바꾸기」가 아니다", async () => {
   const { overlayOpts } = load();
   assert.equal(overlayOpts.closeOnEsc, true, "Escape로 닫힌다");
-  assert.equal(overlayOpts.initialFocus().id, "account-merge-later", "처음 초점은 데이터를 바꾸지 않는 「나중에」");
+  assert.equal(overlayOpts.initialFocus().id, "account-switch-cancel", "처음 초점은 데이터를 지우지 않는 「취소」");
 
   // Escape와 화면 옮기기(closeAllOverlays)는 컨트롤러의 close()로 온다.
   {
     const { ui, overlay } = load();
-    const p = ui.askMerge({ email: "b@example.com" });
+    const p = ui.askSwitch({ fromEmail: "a@example.com", toEmail: "b@example.com" });
     overlay.close();
     assert.equal(await p, null);
   }
   {
     const { ui, els } = load();
-    const p = ui.askMerge({ email: "b@example.com" });
-    els["account-merge-scrim"].click();
+    const p = ui.askSwitch({ fromEmail: "a@example.com", toEmail: "b@example.com" });
+    els["account-switch-scrim"].click();
     assert.equal(await p, null);
   }
-  // 「합치지 않기」의 답은 닫기가 null로 덮지 않는다.
+  // 「바꾸기」의 답은 닫기가 null로 덮지 않는다.
   {
     const { ui, els, overlay } = load();
-    const p = ui.askMerge({});
-    els["account-merge-no"].click();
+    const p = ui.askSwitch({});
+    els["account-switch-yes"].click();
     overlay.close();
-    assert.equal(await p, "discard");
+    assert.equal(await p, "switch");
   }
 });
 
-test("askMerge: 본문은 그 계정의 이메일을 쓰고, 이메일이 없으면 「로그인한 계정」이라 쓴다", async () => {
+test("askSwitch: 본문은 두 계정의 이메일을 쓰고, 모르면 「이 기기의 계정」, 「로그인한 계정」이라 쓴다", async () => {
   const { ui, els } = load();
-  const body = () => els["account-merge-body"].textContent;
-  let p = ui.askMerge({ email: "someone@example.com" });
-  assert.match(body(), /^이 기기의 북마크, 설정, 읽기 기록을 someone@example\.com 계정에 합칩니다\. /);
-  assert.match(body(), /합치지 않으면 이 기기의 데이터를 지우고 계정의 데이터를 받습니다\. 마지막 동기화 뒤 이 기기에서만 바꾼 것은 사라집니다\.$/);
-  els["account-merge-later"].click();
-  await p;
-  for (const opts of [{ email: null }, { email: "" }, {}, undefined]) {
-    p = ui.askMerge(opts);
-    assert.match(body(), /읽기 기록을 로그인한 계정에 합칩니다\./, JSON.stringify(opts));
-    assert.doesNotMatch(body(), /someone/);
-    els["account-merge-later"].click();
+  const body = () => els["account-switch-body"].textContent;
+  /** @param {any} args */
+  const ask = async (args) => {
+    const p = ui.askSwitch(args);
+    const text = body();
+    els["account-switch-cancel"].click();
     await p;
+    return text;
+  };
+  assert.equal(await ask({ fromEmail: "a@example.com", toEmail: "b@example.com" }),
+    "이 기기의 북마크, 설정, 읽기 기록은 a@example.com 계정의 것입니다. 바꾸면 이 기기의 데이터를 지우고 b@example.com 계정의 데이터를 받습니다. " +
+    "a@example.com 계정에 동기화한 것은 그 계정에 남지만, 마지막 동기화 뒤 이 기기에서만 바꾼 것은 사라집니다.");
+  for (const args of [{ fromEmail: null, toEmail: null }, { fromEmail: "", toEmail: "" }, {}, undefined]) {
+    assert.equal(await ask(args),
+      "이 기기의 북마크, 설정, 읽기 기록은 이 기기의 계정의 것입니다. 바꾸면 이 기기의 데이터를 지우고 로그인한 계정의 데이터를 받습니다. " +
+      "이 기기의 계정에 동기화한 것은 그 계정에 남지만, 마지막 동기화 뒤 이 기기에서만 바꾼 것은 사라집니다.", JSON.stringify(args));
   }
+  const onlyTo = await ask({ fromEmail: null, toEmail: "b@example.com" });
+  assert.match(onlyTo, /^이 기기의 북마크, 설정, 읽기 기록은 이 기기의 계정의 것입니다\. 바꾸면 이 기기의 데이터를 지우고 b@example\.com 계정의 데이터를 받습니다\./);
+  assert.doesNotMatch(onlyTo, /a@example/);
 });
 
-test("askMerge: 열린 동안 다시 물으면 창을 하나만 열고 같은 답을 준다, 답한 뒤에는 새로 묻는다", async () => {
+test("askSwitch: 열린 동안 다시 물으면 창을 하나만 열고 같은 답을 준다, 답한 뒤에는 새로 묻는다", async () => {
   const { ui, els, overlay } = load();
-  const p1 = ui.askMerge({ email: "a@example.com" });
-  const p2 = ui.askMerge({ email: "other@example.com" });
+  const p1 = ui.askSwitch({ fromEmail: "a@example.com", toEmail: "b@example.com" });
+  const p2 = ui.askSwitch({ fromEmail: "a@example.com", toEmail: "other@example.com" });
   assert.equal(overlay.opens, 1);
-  assert.match(els["account-merge-body"].textContent, /a@example\.com/, "처음 물은 계정 그대로");
-  els["account-merge-yes"].click();
-  assert.deepEqual([await p1, await p2], ["merge", "merge"]);
-  const p3 = ui.askMerge({ email: "a@example.com" });
+  assert.match(els["account-switch-body"].textContent, /b@example\.com/, "처음 물은 계정 그대로");
+  els["account-switch-yes"].click();
+  assert.deepEqual([await p1, await p2], ["switch", "switch"]);
+  const p3 = ui.askSwitch({ fromEmail: "a@example.com", toEmail: "b@example.com" });
   assert.equal(overlay.opens, 2);
-  els["account-merge-no"].click();
-  assert.equal(await p3, "discard");
+  els["account-switch-cancel"].click();
+  assert.equal(await p3, null);
 });
 
-// ── 다시 불러온 뒤의 알림 ────────────────────────────────────────────────────
+// ── 바꾼 뒤의 알림 ───────────────────────────────────────────────────────────
 
-test("noticeAfterReload: 바꾼 뒤와 합치지 않은 뒤에 알림을 한 번 띄우고 지운다", () => {
+test("noticeAfterReload: 바꾼 뒤에 기억한 계정의 이메일로 알림을 한 번 띄우고 지운다", () => {
   const cases = [
-    ["switched", "계정을 바꿨습니다. 앞 계정의 데이터는 그 계정으로 로그인하면 다시 보입니다."],
-    ["discarded", "계정의 데이터로 바꿨습니다."],
+    [{ hash: "h", email: "b@example.com" }, "b@example.com 계정의 데이터로 바꿨습니다."],
+    [{ hash: "h", email: "" }, "로그인한 계정의 데이터로 바꿨습니다."],
+    [null, "로그인한 계정의 데이터로 바꿨습니다."],
   ];
-  for (const [value, text] of cases) {
-    const { ui, store, snackbar } = load({ notice: value });
+  for (const [record, text] of cases) {
+    const { ui, store, snackbar } = load({ notice: "switched", record });
     ui.noticeAfterReload();
-    assert.deepEqual(snackbar, [text], value);
-    assert.equal(store.has(NOTICE_KEY), false, `${value}: 지운다`);
+    assert.deepEqual(snackbar, [text], text);
+    assert.equal(store.has(NOTICE_KEY), false, `${text}: 지운다`);
     ui.noticeAfterReload();
-    assert.deepEqual(snackbar, [text], `${value}: 두 번 띄우지 않는다`);
+    assert.deepEqual(snackbar, [text], `${text}: 두 번 띄우지 않는다`);
   }
 });
 
 test("noticeAfterReload: 표시가 없으면 아무것도 하지 않고, 모르는 값은 지우기만 한다", () => {
   {
-    const { ui, snackbar } = load();
+    const { ui, snackbar } = load({ record: { hash: "h", email: "b@example.com" } });
     ui.noticeAfterReload();
     assert.deepEqual(snackbar, []);
   }
-  for (const value of ["", "other", "toString", "__proto__"]) {
+  for (const value of ["", "discarded", "other", "toString", "__proto__"]) {
     const { ui, store, snackbar } = load({ notice: value });
     ui.noticeAfterReload();
     assert.deepEqual(snackbar, [], value);

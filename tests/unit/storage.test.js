@@ -777,23 +777,23 @@ test("clearReadingPosition: removes the key", () => {
   assert.equal(h.localStorage._raw["bible-last-read"], undefined);
 });
 
-// 계정을 바꾼 뒤 다시 불러오기 전의 페이지는 계정 데이터를 쓰지 않는다(ADR-080 §3, 구현 계획 해석 10). 읽던 위치는 이
+// 계정을 바꾼 뒤 다시 불러오기 전의 페이지는 계정 데이터를 쓰지 않는다(ADR-082 §3, 구현 계획 해석 10). 읽던 위치는 이
 // 파일이 직접 쓰므로 동기화 저장소의 막기가 닿지 않는다.
-test("saveReadingPosition: 다른 탭이 계정을 바꾼 뒤에는 새 계정의 읽던 위치를 덮지 않는다", async () => {
+test("saveReadingPosition: 다른 탭이 계정을 바꾼 뒤에는 새 계정의 읽던 위치를 덮지 않는다", () => {
   const A = "a".repeat(32), B = "b".repeat(32);
   const tab1 = loadAccounts({ locks: true, initialStorage: {
-    "bible-sync-accounts": JSON.stringify({ active: A, devices: { [A]: "dev-A" } }),
+    "bible-sync-account": JSON.stringify({ hash: A, email: "a@example.com" }),
     "bible-sync-meta": JSON.stringify({ schemaVersion: 2, deviceId: "dev-A" }),
     "bible-last-read": JSON.stringify({ bookId: "gen", chapter: 1, verse: null }),
   } });
   const tab2 = loadAccounts({ shareWith: tab1 });   // 다른 탭에서 창세기 50장을 읽는 중
   tab2.ctx.parseFloat = parseFloat;
   vm.runInContext(APP_SOURCE, tab2.ctx, { filename: "storage.js" });
-  assert.equal(await tab1.accounts.switchAccount(B), "switched");
-  // B는 처음 보는 계정이라 읽던 위치가 없다. 둘째 탭의 스크롤이 다시 불러오기 전에 멈춘다.
+  assert.equal(tab1.accounts.replaceWith(B, "b@example.com"), true);
+  // 바꾸면 읽던 위치가 없다. 둘째 탭의 스크롤이 다시 불러오기 전에 멈춘다.
   tab2.ctx.appStorage.saveReadingPosition("gen", 50, 3);
   assert.equal(tab2.localStorage.getItem("bible-last-read"), null);
-  // 바꾼 탭(다시 불러온 페이지)은 쓴다.
+  // 다시 불러온 페이지는 쓴다.
   const tab3 = loadAccounts({ shareWith: tab1 });
   tab3.ctx.parseFloat = parseFloat;
   vm.runInContext(APP_SOURCE, tab3.ctx, { filename: "storage.js" });

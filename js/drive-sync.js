@@ -12,8 +12,9 @@
 //   2. js/sync/refresh-store.js → window.refreshStore
 //   3. js/sync/transport.js     → window.syncTransport
 //   4. js/sync/store-v2.js      → window.syncStoreV2
-//   5. js/sync/state-machine.js → window.createSyncMachine
-//   6. js/drive-sync.js (this file)
+//   5. js/sync/accounts.js      → window.syncAccounts
+//   6. js/sync/state-machine.js → window.createSyncMachine
+//   7. js/drive-sync.js (this file)
 
 // Prod hostname is the only allowlisted production origin. Any other host
 // (dev domain, forks, locally served bundles) routes to the dev Client ID,
@@ -102,17 +103,17 @@ window._showSyncSnackbar = function (msg) {
   setTimeout(() => el.remove(), 3500);
 };
 
-// The one way this page reloads after an account change: the machine's (a switch, 「합치지 않기」), the start's resume and
-// another tab's switch (구현 계획 해석 5, 6, 10).
+// The one way this page reloads after an account change: the machine's (this device's data was replaced) and another
+// tab's (구현 계획 해석 10).
 const _reloadApp = () => location.reload();
 
 const _machine = window.createSyncMachine({
   onStateChange: (state) => {
     window.syncDebugLog?.log({ kind: "TRANSITION", event: "STATE_CHANGE", state });
   },
-  // Read when the question is asked: account-ui.js may load after this file. Without it the question counts as closed
-  // (the session waits, ADR-080 §2).
-  askAccountMerge: (opts) => window.appAccountUi?.askMerge(opts) ?? Promise.resolve(null),
+  // Read when the question is asked: account-ui.js loads after this file. Without it the question counts as cancelled
+  // (ADR-082 §3).
+  askAccountSwitch: (args) => window.appAccountUi?.askSwitch(args) ?? Promise.resolve(null),
   reloadApp: _reloadApp,
 });
 
@@ -140,8 +141,8 @@ setInterval(() => {
 // 「파일도 삭제」) the flag turns "0" — stop here too, or this tab's next cycle would find no cached file
 // and re-create sync.json with every bookmark.
 window.addEventListener("storage", (e) => {
-  // Another tab began switching accounts or changed the account in use (구현 계획 해석 10): this page's memory (the
-  // bookmark tree, the token) is the other account's. Reload before it writes or syncs any of it.
+  // Another tab changed the remembered account (ADR-082 §3, 구현 계획 해석 10): this page's memory (the bookmark tree,
+  // the token) is the other account's. Reload before it writes or syncs any of it.
   if (window.syncAccounts?.reloadsOnStorage(e)) {
     window.syncDebugLog?.log({ kind: "ACTION", event: "ACCOUNT_CHANGED_ELSEWHERE" });
     _clearUploadTimer();
@@ -200,31 +201,8 @@ function _redirectErrorMessage(reason) {
   }
 }
 
-// Called by app.js after DOMContentLoaded idle. Waits for the start's resume of a stopped account switch (app.js,
-// syncAccounts.ready): sync starts only after it. Resolves false when the page reloads instead.
-/** @returns {Promise<boolean>} */
-async function initDriveSync() {
-  /** @type {"none" | "resumed" | "failed"} */
-  let resumed;
-  try { resumed = await (window.syncAccounts?.ready ?? "none"); } catch { resumed = "failed"; }
-  if (resumed === "resumed") {
-    // The keys are another account's now: read everything again (해석 6). Told after the reload like a switch.
-    window.syncDebugLog?.log({ kind: "ACTION", event: "ACCOUNT_RESUMED" });
-    try { sessionStorage.setItem("bible-account-notice", "switched"); } catch {}
-    _reloadApp();
-    return false;
-  }
-  if (resumed === "failed") {
-    // The keys may be half one account's: no sync this session. The next start tries again (해석 6, 12).
-    window.syncDebugLog?.log({ kind: "ERROR", event: "ACCOUNT_FAIL", reason: "resume" });
-    if (window._syncSwitchFailedText) window._showSyncSnackbar?.(window._syncSwitchFailedText);
-    return true;
-  }
-  _startSync();
-  return true;
-}
-
-function _startSync() {
+// Called by app.js after DOMContentLoaded idle.
+function initDriveSync() {
   const enabled = localStorage.getItem("bible-drive-sync") === "1";
   window.syncDebugLog?.log({ kind: "ACTION", event: "INIT", enabled });
 
@@ -276,19 +254,12 @@ function signIn() {
   void T.beginRedirectAuth(_CLIENT_ID, /** @type {string} */ (window._syncScope), { prompt: "consent" });
 }
 
-// Called by disconnect modal "파일 유지" path.
+// Called by disconnect modal "파일 유지" path. The machine revokes the token, clears the refresh token from IDB (so the
+// next cold start lands in NEEDS_CONSENT rather than silently re-authenticating as the user that just signed out) and
+// stops sync — the same path as a cancelled account question (ADR-082 §3).
 function signOut() {
-  window.syncDebugLog?.log({ kind: "ACTION", event: "SIGN_OUT" });
   _clearUploadTimer();
-  const token = _machine.getToken();
-  if (token) window.syncTransport.revokeToken(token);
-  // Clear refresh token from IDB so the next cold start lands in NEEDS_CONSENT
-  // rather than silently re-authenticating as the user that just signed out.
-  void window.refreshStore?.clearRefreshToken().catch(() => {});
-  localStorage.removeItem("bible-drive-sync-email");
-  localStorage.removeItem("bible-drive-sync-updated");
-  localStorage.setItem("bible-drive-sync", "0");
-  _machine.disable();
+  _machine.signOut();
 }
 
 // A 「파일도 삭제」 that has not been confirmed — set before it starts, cleared when the delete succeeds,
@@ -359,9 +330,6 @@ window.driveSync = {
   isAuthenticated,
   getUserEmail,
   getStatus,
-  // The settings row (ADR-080 §2): the merge question was closed and sync waits; its button asks again.
-  isAccountWaiting: () => _machine.isAccountWaiting(),
-  askAccountAgain: () => _machine.askAccountAgain(),
 };
 
 // The access token, off production only: the dev host's 「드라이브 확인」 (settings 「디버깅」, js/app/drive-check.js) makes its own

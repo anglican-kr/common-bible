@@ -100,7 +100,7 @@ function makeTransportStub({
     refreshAccessToken: async () => (refreshResult ?? {
       ok: true, access_token: "test-access-2", refresh_token: null, expires_in: 3600,
     }),
-    // The signed-in account (ADR-080 §5): makeAccountsStub reads "test-sub" as the account in use by default.
+    // The signed-in account (ADR-082 §4): makeAccountsStub reads "test-sub" as the remembered account by default.
     fetchUserInfo: async () => ({ ok: true, status: 200, email: "test@example.com", sub: "test-sub" }),
     // `findFileId` is the file the lookup finds (null = none yet); a failed lookup is an override.
     findSyncFileId: async () => {
@@ -173,44 +173,38 @@ function makeStoreV2Stub() {
   };
 }
 
-// window.syncAccounts for state-machine tests (js/sync/accounts.js has its own tests). By default the account in use is
-// the stub user's ("test-sub"), so every token is the same account and existing tests sync as before. `state` is the
-// account list the stub holds: set `active` (null = no account yet), `firstDecision` (what decide() answers with no
-// account), `adoptFails`, `switchResult` ("switched" | "failed"), `writable`. `calls` records what the machine asked.
+// window.syncAccounts for state-machine tests (js/sync/accounts.js has its own tests). By default the remembered account
+// is the stub user's ("test-sub"), so every token is the same account and existing tests sync as before. `state` is the
+// record the stub holds: set `hash` (null = none remembered), `email`, `firstDecision` (what decide() answers with no
+// hash: "adopt" or "other"), `adoptFails`, `replaceFails`, `writable`. `calls` records what the machine asked.
 // The hash is "h:" + sub, so a test can tell it in a log without hashing.
-function makeAccountsStub({ active = "h:test-sub", firstDecision = "adopt", adoptFails = false, switchResult = "switched", writable = true } = {}) {
-  const state = { active, firstDecision, adoptFails, switchResult, writable };
-  const calls = { decide: [], adopt: [], discardAndAdopt: [], switchAccount: [], lock: 0, forgetSignedIn: 0 };
+function makeAccountsStub({ hash = "h:test-sub", email = "test@example.com", firstDecision = "adopt", adoptFails = false, replaceFails = false, writable = true } = {}) {
+  const state = { hash, email, firstDecision, adoptFails, replaceFails, writable };
+  const calls = { decide: [], adopt: [], replaceWith: [], lock: 0 };
   return {
     state, calls,
     accountHash: async (sub) => `h:${sub}`,
-    readAccounts: () => ({ active: state.active, devices: {} }),
+    read: () => ({ hash: state.hash, email: state.email }),
     decide(args) {
       calls.decide.push(args);
-      if (state.active === args.hash) return "same";
-      if (state.active) return "switch";
-      return state.firstDecision;
+      if (state.hash === null) return state.firstDecision;
+      return state.hash === args.hash ? "same" : "other";
     },
-    adopt(hash) {
-      calls.adopt.push(hash);
+    adopt(h, e) {
+      calls.adopt.push([h, e]);
       if (state.adoptFails) return false;
-      state.active = hash;
+      state.hash = h;
+      state.email = e;
       return true;
     },
-    discardAndAdopt(hash) {
-      calls.discardAndAdopt.push(hash);
-      if (state.adoptFails) return false;
-      state.active = hash;
+    replaceWith(h, e) {
+      calls.replaceWith.push([h, e]);
+      if (state.replaceFails) return false;
+      state.hash = h;
+      state.email = e;
+      state.writable = false;   // this page keeps the account it knew until it reloads
       return true;
     },
-    switchAccount: async (to) => {
-      calls.switchAccount.push(to);
-      if (state.switchResult !== "switched") return state.switchResult;
-      state.active = to;
-      return "switched";
-    },
-    resumeSwitch: async () => "none",
-    forgetSignedIn: () => { calls.forgetSignedIn++; },
     withSwitchLock: async (fn) => { calls.lock++; return fn(); },
     writable: () => state.writable,
   };
@@ -250,8 +244,6 @@ function makeFakeIndexedDB() {
   const databases = new Map();
   // Read-write transactions left to fail while committing (QuotaExceededError, changes rolled back).
   let failCommits = 0;
-  /** @type {{ db: string, names: string[], mode: string, options: any }[]} every transaction made, with its options */
-  const transactions = [];
 
   /** @param {Promise<void>} [ready] the transaction has started (an earlier read-write one has finished) */
   function _fireAsync(req, fn, onSettled, ready = Promise.resolve()) {
@@ -347,7 +339,7 @@ function makeFakeIndexedDB() {
     return tx;
   }
 
-  function _makeDb(record, dbName) {
+  function _makeDb(record) {
     return {
       get objectStoreNames() {
         return { contains: (n) => record.stores.has(n) };
@@ -356,10 +348,8 @@ function makeFakeIndexedDB() {
         if (!record.stores.has(name)) record.stores.set(name, new Map());
         return _makeStore(record.stores.get(name));
       },
-      // `options` ({ durability }) is recorded only: the fake commits at once either way.
-      transaction(storeNames, mode = "readonly", options = undefined) {
+      transaction(storeNames, mode = "readonly") {
         const names = Array.isArray(storeNames) ? storeNames : [storeNames];
-        transactions.push({ db: dbName, names, mode, options });
         return _makeTx(record, names, mode);
       },
       close() {},
@@ -379,7 +369,7 @@ function makeFakeIndexedDB() {
           record = { version: 0, stores: new Map() };
           databases.set(name, record);
         }
-        const dbHandle = _makeDb(record, name);
+        const dbHandle = _makeDb(record);
         req.result = dbHandle;
         if (isUpgrade) {
           const oldVersion = record.version;
@@ -402,7 +392,6 @@ function makeFakeIndexedDB() {
     _reset: () => databases.clear(),
     /** The next read-write transaction aborts while committing, as on a full disk. */
     _failNextCommit: () => { failCommits++; },
-    _transactions: transactions,
   };
 }
 
@@ -472,13 +461,11 @@ export function loadStoreV2({ initialStorage = {}, clock } = {}) {
   return { store: ctx.syncStoreV2, localStorage };
 }
 
-// ── accounts loader (js/sync/accounts.js, ADR-080) ───────────────────────────
-// One page: idb.js, the real store-v2.js and accounts.js in one vm context, as index.html loads them. Pass
-// `shareWith` (an earlier result) to load another page on the same localStorage, IndexedDB and Web Locks: the same
-// tab after a reload, or a second tab. The module reads the account it knows (writable) when it loads, so a new page
-// is how a test reloads.
+// ── accounts loader (js/sync/accounts.js, ADR-082) ───────────────────────────
+// One page: the real store-v2.js and accounts.js in one vm context, as index.html loads them. Pass `shareWith` (an
+// earlier result) to load another page on the same localStorage and Web Locks: the same tab after a reload, or a second
+// tab. The module reads the account it knows (writable) when it loads, so a new page is how a test reloads.
 //   - localStorage is makeLocalStorage(): to refuse a write, replace its setItem (shared with every page).
-//   - fake.failNextCommit(): the next read-write transaction aborts while committing (QuotaExceededError) and rolls back.
 //   - locks: true gives navigator.locks a minimal Web Locks (one exclusive queue per name, shared through shareWith);
 //     false leaves navigator.locks out, as on iOS before 15.4.
 
@@ -504,11 +491,9 @@ function makeFakeLocks() {
 /** @param {{ initialStorage?: Record<string, string>, shareWith?: any, locks?: boolean, crypto?: any }} [opts] */
 export function loadAccounts({ initialStorage = {}, shareWith = null, locks = false, crypto = globalThis.crypto } = {}) {
   const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(initialStorage);
-  const fake = shareWith ? shareWith.fake : makeFakeIndexedDB();
   const fakeLocks = shareWith ? shareWith.locks : (locks ? makeFakeLocks() : null);
   const ctx = {
     localStorage,
-    indexedDB: fake.indexedDB,
     navigator: fakeLocks ? { locks: fakeLocks } : {},
     crypto, TextEncoder, Uint8Array, ArrayBuffer,
     JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, Promise,
@@ -517,34 +502,23 @@ export function loadAccounts({ initialStorage = {}, shareWith = null, locks = fa
   };
   vm.createContext(ctx);
   ctx.window = ctx;
-  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
-  return {
-    accounts: ctx.syncAccounts,
-    store: ctx.syncStoreV2,
-    localStorage,
-    fake,
-    locks: fakeLocks,
-    /** The record kept for an account hash in bible-user-data / accounts, or undefined. */
-    archived: (hash) => fake._peek("bible-user-data", "accounts")?.get(hash),
-    failNextCommit: fake._failNextCommit,
-    /** Every IndexedDB transaction made on this storage: { db, names, mode, options }. */
-    transactions: fake._transactions,
-    ctx,
-  };
+  return { accounts: ctx.syncAccounts, store: ctx.syncStoreV2, localStorage, locks: fakeLocks, ctx };
 }
 
-// ── account pages (state-machine tests across pages, ADR-080) ────────────────
-// One page = idb.js + the real store-v2.js, accounts.js and state-machine.js in one vm context (loadAccounts plus the
-// machine), with a fake Google whose tokens carry the account's sub and a fake Drive holding one file per account.
-// `shareWith` loads another page (a reload or a second tab) on the same localStorage, sessionStorage, IndexedDB, Web
-// Locks, refresh token and Drive. The world:
+// ── account pages (state-machine tests across pages, ADR-082) ────────────────
+// One page = the real store-v2.js, accounts.js and state-machine.js in one vm context (loadAccounts plus the machine),
+// with a fake Google whose tokens carry the account's sub and a fake Drive holding one file per account. `shareWith`
+// loads another page (a reload or a second tab) on the same localStorage, sessionStorage, Web Locks, refresh token and
+// Drive. The world:
 //   - uploads: every upload, as { sub, payload };
+//   - requests: every Drive request, as { kind, sub } (find, download, upload);
 //   - refresh.token: the refresh token in IndexedDB (shared by every page);
+//   - revoked: the tokens revoked;
 //   - net.hook(kind, refreshToken): may answer a token refresh instead of the fake (a dead refresh token);
-//   - userinfo.hook(token): may answer userinfo instead of the fake (a timeout).
-// A sign-in code is "code:<sub>"; its tokens are "tok:<sub>:<n>" and "rt:<sub>".
+//   - userinfo.hook(token): may answer userinfo instead of the fake (a missing email).
+// A sign-in code is "code:<sub>"; its tokens are "tok:<sub>:<n>" and "rt:<sub>". The email of sub X is X@example.com.
 
 export function makeAccountWorld() {
   let n = 0;
@@ -552,8 +526,11 @@ export function makeAccountWorld() {
   const drive = new Map();
   /** @type {{ sub: string, payload: any }[]} */
   const uploads = [];
+  /** @type {{ kind: string, sub: string }[]} */
+  const requests = [];
   return {
-    drive, uploads,
+    drive, uploads, requests,
+    revoked: /** @type {string[]} */ ([]),
     refresh: { token: /** @type {string | null} */ (null) },
     userinfo: { hook: /** @type {((token: string) => Promise<any>) | null} */ (null) },
     net: { hook: /** @type {((kind: string, rt: string) => Promise<any>) | null} */ (null) },
@@ -567,7 +544,7 @@ function makeAccountTransport(world) {
   const copy = (x) => JSON.parse(JSON.stringify(x));
   return {
     isIOS: () => false,
-    revokeToken: () => {},
+    revokeToken: (token) => { if (token) world.revoked.push(token); },
     beginRedirectAuth: async () => {},
     consumeRedirectCallback: () => null,
     exchangeCodeForToken: async (code) => {
@@ -586,16 +563,19 @@ function makeAccountTransport(world) {
       return { ok: true, status: 200, email: `${sub}@example.com`, sub };
     },
     findSyncFileId: async (token) => {
+      world.requests.push({ kind: "find", sub: world.subOf(token) });
       const f = world.drive.get(world.subOf(token));
       return { fileId: f?.fileId ?? null, fileIds: f ? [f.fileId] : [], status: 200 };
     },
     downloadSyncFile: async (token, fileId) => {
+      world.requests.push({ kind: "download", sub: world.subOf(token) });
       const f = world.drive.get(world.subOf(token));
       if (!f || f.fileId !== fileId) return { doc: null, etag: null, status: 404 };
       return { doc: copy(f.doc), etag: `"e-${f.v}"`, status: 200 };
     },
     uploadSyncFile: async (token, payload, opts = {}) => {
       const sub = world.subOf(token);
+      world.requests.push({ kind: "upload", sub });
       world.uploads.push({ sub, payload: copy(payload) });
       let f = world.drive.get(sub);
       if (!f) { f = { fileId: `file-${sub}`, doc: null, v: 0 }; world.drive.set(sub, f); }
@@ -611,9 +591,9 @@ function makeAccountTransport(world) {
 
 /**
  * @param {{ world: ReturnType<typeof makeAccountWorld>, initialStorage?: Record<string, string>, shareWith?: any,
- *   askAccountMerge?: (opts: { email: string | null }) => Promise<"merge" | "discard" | null> }} opts
+ *   askAccountSwitch?: (args: { fromEmail: string | null, toEmail: string | null }) => Promise<"switch" | null> }} opts
  */
-export function loadAccountPage({ world, initialStorage = {}, shareWith = null, askAccountMerge }) {
+export function loadAccountPage({ world, initialStorage = {}, shareWith = null, askAccountSwitch }) {
   const page = loadAccounts({ initialStorage, shareWith: shareWith?.page ?? null, locks: true });
   const ctx = page.ctx;
   ctx.syncTransport = makeAccountTransport(world);
@@ -626,30 +606,31 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null, 
   ctx.sessionStorage = shareWith ? shareWith.ctx.sessionStorage : makeLocalStorage();
   ctx.navigator.onLine = true;
   ctx.location = { reload() {} };
+  /** @type {string[]} */
+  const snackbar = [];
+  ctx._showSyncSnackbar = (msg) => { snackbar.push(msg); };
   Object.assign(ctx, { Symbol, isFinite, parseFloat, setImmediate, clearImmediate, _syncClientId: "test-client-id" });
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
   const reloads = { count: 0 };
-  const machine = ctx.createSyncMachine({ onStateChange: () => {}, reloadApp: () => { reloads.count++; }, askAccountMerge });
-  // Lets the cycles run to the end, IndexedDB's timers included.
+  const machine = ctx.createSyncMachine({ onStateChange: () => {}, reloadApp: () => { reloads.count++; }, askAccountSwitch });
+  // Lets the cycles run to the end.
   const settle = async () => {
     for (let i = 0; i < 6; i++) {
       for (let j = 0; j < 10; j++) await new Promise((r) => setImmediate(r));
       await new Promise((r) => setTimeout(r, 5));
     }
   };
-  return { page, ctx, machine, accounts: page.accounts, store: page.store, localStorage: page.localStorage, reloads, settle };
+  return { page, ctx, machine, accounts: page.accounts, store: page.store, localStorage: page.localStorage, reloads, snackbar,
+    logEntries: ctx.syncDebugLog.entries, settle };
 }
 
 /**
- * What app.js does when a page starts: the trace of the version before, the resume of a stopped switch, the move of
- * the legacy keys. `redirectReturn`: the page came back from the sign-in page.
+ * What app.js does when a page starts: the record of the account (ACCOUNT_START), then the move of the legacy keys.
  * @param {ReturnType<typeof loadAccountPage>} p
  */
-export function startAccountPage(p, { redirectReturn = false } = {}) {
-  p.accounts.snapshotLegacy({ redirectReturn });
-  p.accounts.ready = p.accounts.resumeSwitch().catch(() => "failed");
+export function startAccountPage(p) {
+  p.accounts.ensureRecord();
   p.store.migrateLegacyIfNeeded();
-  return p.accounts.ready;
 }
 
 // ── transport loader (for PKCE function tests) ───────────────────────────────
@@ -839,7 +820,7 @@ export function loadMachine(opts = {}) {
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
 
   const onStateChange = () => {};
-  // reloadApp counts instead of reloading; askAccountMerge is left out (answers null) unless a test gives one.
+  // reloadApp counts instead of reloading; askAccountSwitch is left out (answers null) unless a test gives one.
   const reloads = { count: 0 };
   const machine = ctx.createSyncMachine({ onStateChange, reloadApp: () => { reloads.count++; }, ...machineOpts });
 

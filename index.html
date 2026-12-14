@@ -373,15 +373,14 @@
     </div>
   </div>
 
-  <!-- ── Account Merge Modal (ADR-080 §2; js/app/account-ui.js fills the body) ── -->
-  <div id="account-merge-scrim" aria-hidden="true" hidden></div>
-  <div id="account-merge-modal" role="dialog" aria-modal="true" aria-labelledby="account-merge-title" aria-describedby="account-merge-body" hidden>
-    <h2 id="account-merge-title">이 기기의 데이터를 합칠까요?</h2>
-    <p id="account-merge-body"></p>
-    <div id="account-merge-actions">
-      <button id="account-merge-yes" type="button">합치기</button>
-      <button id="account-merge-no" type="button">합치지 않기</button>
-      <button id="account-merge-later" type="button">나중에</button>
+  <!-- ── Account Switch Modal (ADR-082 §3; js/app/account-ui.js fills the body. 화면 글은 pending-decisions 3-29의 권고안) ── -->
+  <div id="account-switch-scrim" aria-hidden="true" hidden></div>
+  <div id="account-switch-modal" role="dialog" aria-modal="true" aria-labelledby="account-switch-title" aria-describedby="account-switch-body" hidden>
+    <h2 id="account-switch-title">다른 계정으로 바꿀까요?</h2>
+    <p id="account-switch-body"></p>
+    <div id="account-switch-actions">
+      <button id="account-switch-cancel" type="button">취소</button>
+      <button id="account-switch-yes" type="button">바꾸기</button>
     </div>
   </div>
 
@@ -468,7 +467,7 @@
   <!-- store-v2 is ESM-opted-in (ADR-018) so its `saveBookmarks`/`loadBookmarks`
        names don't collide with js/app/storage.js at the global TS scope. -->
   <script type="module" src="/js/sync/store-v2.js"></script>
-  <!-- accounts after store-v2 (it reads window.syncStoreV2), before the state machine that decides with it (ADR-080). -->
+  <!-- accounts after store-v2 (it reads window.syncStoreV2), before the state machine that decides with it (ADR-082). -->
   <script type="module" src="/js/sync/accounts.js"></script>
   <script type="module" src="/js/sync/state-machine.js"></script>
   <script type="module" src="/js/drive-sync.js"></script>

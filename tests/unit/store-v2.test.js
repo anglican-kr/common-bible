@@ -339,14 +339,13 @@ test("브라우저가 쓰기를 거절하면 저장 공간이 찼을 때는 full
   }
 });
 
-// ── 계정이 바뀐 페이지의 쓰기 막기 (ADR-080, 구현 계획 해석 10) ──
+// ── 계정이 바뀐 페이지의 쓰기 막기 (ADR-082 §3, 구현 계획 해석 10) ──
 
-test("saveLocal은 바꾸는 중이거나 계정이 바뀐 페이지에서 쓰지 않는다", () => {
+test("saveLocal은 기억한 계정이 이 페이지가 아는 계정과 다르면 쓰지 않는다", () => {
   const A = "a".repeat(32);
   const B = "b".repeat(32);
   const before = JSON.stringify(doc({ settings: { theme: { v: "light", _u: 1 } } }));
   const next = doc({ settings: { theme: { v: "dark", _u: 2 } }, items: { x: { id: "x", type: "folder", name: "가", parentId: null, _order: 0, _u: 2 } } });
-  const accounts = JSON.stringify({ active: A, devices: { [A]: "d" } });
   /** @param {any} page @param {string} name */
   const refuses = (page, name) => {
     assert.equal(page.store.saveLocal(next), "failed", name);
@@ -356,33 +355,39 @@ test("saveLocal은 바꾸는 중이거나 계정이 바뀐 페이지에서 쓰�
     assert.equal(page.localStorage.getItem("bible-theme"), "light", name);
     assert.equal(page.localStorage.getItem("bible-bookmarks"), null, name);
   };
-  const initialStorage = { "bible-sync-accounts": accounts, "bible-bookmarks-v2": before, "bible-theme": "light" };
-
-  const switching = loadAccounts({ initialStorage: { ...initialStorage, "bible-drive-switching": JSON.stringify({ from: A, to: B, id: "s" }) } });
-  refuses(switching, "바꾸는 중");
+  const initialStorage = {
+    "bible-sync-account": JSON.stringify({ hash: A, email: "a@example.com" }), "bible-bookmarks-v2": before, "bible-theme": "light",
+  };
 
   const page = loadAccounts({ initialStorage });
   assert.equal(page.accounts.writable(), true);
   const otherTab = loadAccounts({ shareWith: page });
-  otherTab.accounts.writeAccounts({ active: B, devices: { [A]: "d", [B]: "e" } });
+  otherTab.localStorage.setItem("bible-bookmarks-v2", before);
+  otherTab.localStorage.setItem("bible-sync-account", JSON.stringify({ hash: B, email: "b@example.com" }));
   refuses(page, "다른 탭이 계정을 바꾼 페이지");
+
+  const replaced = loadAccounts({ initialStorage });
+  replaced.accounts.replaceWith(B, "b@example.com");
+  replaced.localStorage.setItem("bible-bookmarks-v2", before);
+  replaced.localStorage.setItem("bible-theme", "light");
+  refuses(replaced, "바꾸고 다시 불러오기 전의 페이지");
 
   // 처음 로그인에서 합친 페이지는 다시 불러오지 않고 그대로 저장한다.
   const fresh = loadAccounts({ initialStorage: { "bible-bookmarks-v2": before, "bible-theme": "light" } });
-  fresh.accounts.snapshotLegacy({ redirectReturn: false });
-  assert.equal(fresh.accounts.adopt(A), true);
+  fresh.accounts.ensureRecord();
+  assert.equal(fresh.accounts.adopt(A, "a@example.com"), true);
   assert.equal(fresh.store.saveLocal(next), "saved");
   assert.deepEqual(plain(fresh.store.applyToLegacyKeys(next)), []);
   assert.equal(fresh.localStorage.getItem("bible-theme"), "dark");
 
   // 다른 탭이 합친 것은 이 페이지가 모르는 계정이다.
   const stale = loadAccounts({ initialStorage: { "bible-bookmarks-v2": before, "bible-theme": "light" } });
-  loadAccounts({ shareWith: stale }).accounts.adopt(A);
+  loadAccounts({ shareWith: stale }).accounts.adopt(A, "a@example.com");
   refuses(stale, "다른 탭이 합친 페이지");
 });
 
 test("계정 모듈이 없으면 saveLocal은 지금처럼 쓴다", () => {
-  const { store, localStorage } = load({ "bible-drive-switching": "{}" });
+  const { store, localStorage } = load({ "bible-sync-account": "{}" });
   assert.equal(store.saveLocal(doc()), "saved");
   assert.notEqual(localStorage.getItem("bible-bookmarks-v2"), null);
 });

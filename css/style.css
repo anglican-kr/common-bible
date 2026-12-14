@@ -2263,7 +2263,7 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 /* ── Drive disconnect modal (the bookmark modals share these rules) ── */
 
 #drive-disconnect-scrim,
-#account-merge-scrim,
+#account-switch-scrim,
 #bm-move-scrim {
   display: none;
   position: fixed;
@@ -2272,10 +2272,10 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   background: rgba(0, 0, 0, 0.45);
 }
 #drive-disconnect-scrim:not([hidden]),
-#account-merge-scrim:not([hidden]) { display: block; }
+#account-switch-scrim:not([hidden]) { display: block; }
 
 #drive-disconnect-modal,
-#account-merge-modal {
+#account-switch-modal {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   display: none;
   position: fixed;
@@ -2291,10 +2291,10 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   padding: var(--space-6);
 }
 #drive-disconnect-modal:not([hidden]),
-#account-merge-modal:not([hidden]) { display: block; }
+#account-switch-modal:not([hidden]) { display: block; }
 
 #drive-disconnect-title,
-#account-merge-title,
+#account-switch-title,
 #bm-merge-title,
 #bm-confirm-title,
 #bm-move-title,
@@ -2337,10 +2337,10 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   cursor: pointer;
 }
 
-/* Account merge question (ADR-080 §2, account-ui.js). Three answers stacked full width, as an alert with three actions
-   (HIG): the email in the body can be long, and three buttons side by side do not fit a 320px screen. 「합치지 않기」
-   deletes this device's data, so it is the outlined destructive button (DESIGN.md §2 danger, surface text). */
-#account-merge-body {
+/* Another account's sign-in (ADR-082 §3, account-ui.js). Two short buttons side by side, as the disconnect modal's;
+   they wrap on a narrow screen. 「바꾸기」 deletes this device's data, so it is the outlined destructive button
+   (DESIGN.md §2 danger, surface text). The email in the body can be long and has no spaces to break at. */
+#account-switch-body {
   font-size: var(--font-sm);
   margin: 0 0 var(--space-4);
   color: var(--text-secondary);
@@ -2348,22 +2348,18 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-#account-merge-actions { display: flex; flex-direction: column; gap: var(--space-2); }
-#account-merge-actions > button {
+#account-switch-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
+#account-switch-actions > button {
   min-height: var(--touch-target);
   padding: var(--space-2) var(--space-4);
+  background: none;
   border-radius: var(--radius);
   font-family: inherit;
   font-size: var(--font-sm);
   cursor: pointer;
 }
-#account-merge-yes { background: var(--accent); color: var(--bg); border: 1px solid var(--accent); }
-#account-merge-no { background: none; color: var(--danger-text); border: 1px solid var(--danger-border); }
-#account-merge-later { background: none; color: var(--text-secondary); border: 1px solid var(--border); }
-
-/* The account row's 「정하기」 (settings-ui.js) while the merge question waits: the note takes the line, the button
-   goes to its own line when the note does not leave it room. */
-.settings-drive-wait .settings-drive-note { flex: 1 1 12rem; min-width: 0; padding: 0; }
+#account-switch-cancel { color: var(--text-secondary); border: 1px solid var(--border); }
+#account-switch-yes { color: var(--danger-text); border: 1px solid var(--danger-border); }
 
 .settings-row {
   display: flex;
@@ -9086,7 +9082,7 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
    and the dialog moves by half the difference so it sits between the two. 100dvh follows the browser's toolbars; the
    on-screen keyboard does not shrink it on iOS. The width bound is 92vw again unless a side safe area is wider than 4vw. */
 #drive-disconnect-modal,
-#account-merge-modal,
+#account-switch-modal,
 #bm-save-modal,
 #bm-new-folder-modal,
 #bm-merge-modal,

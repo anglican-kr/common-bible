@@ -37,10 +37,9 @@
 // Public surface attached to globalThis.bibleIdb:
 //   open(spec)          — open (and upgrade) the DB; the caller closes it
 //   withDB(spec, fn)    — open, run fn(db), close even when fn throws
-//   withStore(spec, store, mode, fn, options?)
+//   withStore(spec, store, mode, fn)
 //                       — one transaction on one store: fn(objectStore), then wait
 //                         for the transaction to complete; resolves with fn's value.
-//                         `options` goes to db.transaction ({ durability }).
 //                         When fn rejects, the transaction is aborted if it is still
 //                         running (fn that awaited non-IndexedDB work may find it committed).
 //   request(req)        — an IDBRequest as a promise
@@ -158,12 +157,11 @@
    * @param {string} storeName
    * @param {IDBTransactionMode} mode
    * @param {(store: IDBObjectStore) => Promise<T>} fn
-   * @param {IDBTransactionOptions} [options]
    * @returns {Promise<T>}
    */
-  function withStore(spec, storeName, mode, fn, options) {
+  function withStore(spec, storeName, mode, fn) {
     return withDB(spec, async (db) => {
-      const tx = db.transaction(storeName, mode, options);
+      const tx = db.transaction(storeName, mode);
       const committed = done(tx);
       // fn's own error is the one to report; a commit failure after fn
       // succeeded is still thrown below.

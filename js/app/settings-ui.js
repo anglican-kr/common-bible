@@ -1784,21 +1784,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
           driveRow.appendChild(connectBtn);
         }
         systemSection.appendChild(driveRow);
-        // The merge question was closed and sync waits (ADR-080 §2, 구현 계획 해석 4): a home-screen app on iPhone opens
-        // again only after it is closed for good, so this row asks again. 화면 글은 pending-decisions 3-22의 권고안이다.
-        if (driveAuthed && window.driveSync.isAccountWaiting()) {
-          const note = el("p", { className: "settings-drive-note", id: `settings-note-${++_toggleIdSeq}` },
-            "이 기기의 데이터를 합칠지 정할 때까지 동기화하지 않습니다.");
-          const decideBtn = el("button", {
-            className: "settings-action-btn",
-            // Both settings surfaces (popover and the settings screen) may hold the row, so no id.
-            "data-account-decide": "",
-            "aria-label": "이 기기의 데이터를 합칠지 정하기",
-            "aria-describedby": note.id,
-          }, "정하기");
-          decideBtn.addEventListener("click", () => { dismiss(); window.driveSync.askAccountAgain(); });
-          systemSection.appendChild(el("div", { className: "settings-row settings-drive-wait" }, note, decideBtn));
-        }
         // An unfinished 「파일도 삭제」 (failed, or the page closed mid-way) — stays until a delete succeeds,
         // the user reconnects or keeps the file (the snackbar at the time was gone in seconds).
         if (!driveAuthed && window.driveSync.isDeletePending()) {
