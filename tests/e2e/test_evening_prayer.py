@@ -1,6 +1,7 @@
 """E2E: 해 질 때 저녁기도(ADR-074). 시각으로 연 전례독서(`/lectionary?office=auto`)가 고르는 탭과 고쳐 쓴 주소를 본다.
   ① 시각표: 자정부터 5시 전의 밤기도(「예식문 전체」), 해 질 때부터의 저녁기도, 위치가 없거나 시간대가 다를 때의 17시
-  ② 저녁 전례와 자정 전례: 해 질 때부터 부활밤을, 12월 25일 0시부터 5시 전까지 성탄 밤을 감사성찬례 탭에서 먼저 연다(ADR-074 §5, ADR-083 §2)
+  ② 저녁 전례와 성탄 감사성찬례: 해 질 때부터 부활밤을, 12월 25일 0시부터 5시 전까지 성탄 밤을, 7시부터 10시 전까지 성탄 새벽을 감사성찬례
+     탭에서 먼저 연다(ADR-074 §5, ADR-083 §2)
   ③ 설정 줄 「해 질 때 저녁기도」: 켜고 끌 때 위치를 받고 지우는 일, 줄 아래 글, 알림, 위치를 기기 밖으로 보내지 않는지
 브라우저의 시간대는 서울로 두고 시계를 서울 시각으로 고정한다. 위치는 설정을 켠 기기처럼 저장소에 넣는다.
 실데이터(data/ 서브모듈)가 필요해 로컬에서만 돈다(CLAUDE.md 「테스트」).
@@ -109,6 +110,7 @@ def test_시간대가_다르면_17시부터_저녁기도(seoul_context):
 # ── ② 저녁 전례와 자정 전례 ──
 
 CHRISTMAS_NIGHT = "d1225-성탄-밤"
+CHRISTMAS_DAWN = "d1225-성탄-새벽"
 EASTER_VIGIL = "t-부활밤"
 
 
@@ -154,12 +156,32 @@ def test_12월_25일_0시부터_성탄_밤(seoul_context, when, rite):
     assert "성탄 밤" in page.title()
 
 
+@pytest.mark.parametrize(("when", "rite"), [
+    pytest.param((2026, 12, 25, 7, 0), False, id="0700-readings"),
+    pytest.param((2026, 12, 25, 9, 59), True, id="0959-rite"),
+])
+def test_12월_25일_7시부터_성탄_새벽(seoul_context, when, rite):
+    """12월 25일 7시부터 10시 전까지는 아침기도 대신 감사성찬례 탭을 성탄 새벽으로 연다. 날짜를 넣은 주소에 적는다(ADR-083 §2)."""
+    page = seoul_context.new_page()
+    if rite:
+        _set_rite(page)
+    _at(page, *when)
+    page.goto(f"{BASE}/lectionary?office=auto")
+    _wait_obs(page, CHRISTMAS_DAWN)
+    assert _current_tab(page) == "감사성찬례"
+    assert page.evaluate("() => location.pathname") == "/lectionary/2026-12-25"
+    assert "성탄 새벽" in page.title()
+
+
 @pytest.mark.parametrize(("when", "address", "current"), [
     pytest.param((2026, 12, 25, 5, 0), "/lectionary?office=morning&rite=1", "아침기도", id="1225-0500"),
+    pytest.param((2026, 12, 25, 6, 59), "/lectionary?office=morning&rite=1", "아침기도", id="1225-0659"),
+    pytest.param((2026, 12, 25, 10, 0), "/lectionary", "감사성찬례", id="1225-1000"),
     pytest.param((2026, 12, 26, 0, 30), "/lectionary?office=compline", "밤기도", id="1226-0030"),
+    pytest.param((2026, 12, 26, 7, 0), "/lectionary?office=morning&rite=1", "아침기도", id="1226-0700"),
 ])
-def test_성탄_밤_밖의_새벽은_시각표대로(seoul_context, when, address, current):
-    """12월 25일 5시부터는 아침기도이고, 다른 날의 0시대는 밤기도다(ADR-083 §2, ADR-074 §1)."""
+def test_성탄_감사성찬례_밖의_시간은_시각표대로(seoul_context, when, address, current):
+    """12월 25일 5시부터 7시 전은 아침기도이고 10시부터는 그날의 감사성찬례(성탄 낮)다. 다른 날은 시각표대로다(ADR-083 §2, ADR-074 §1)."""
     page = seoul_context.new_page()
     _set_rite(page)
     _at(page, *when)

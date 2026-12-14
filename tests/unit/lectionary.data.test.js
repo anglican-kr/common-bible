@@ -597,11 +597,12 @@ test("A3 2026-04-04 성 토요일 — 그날의 대표 · 초기 선택은 성 �
   same(plain(model("2026-04-04", { obs: "grid:lent-x-weekday-sat" }).colors), ["red"]);
 });
 
-test("A3 2026-12-25 · 12-24 — 12.25 는 성탄 낮(초기 · 미결12)이고 전례독서 목록은 낮, 밤, 새벽, 12.24 에는 성탄 밤이 없다(ADR-083)", { skip: SKIP }, () => {
+test("A3 2026-12-25 · 12-24 — 12.25 는 성탄 낮(초기 · 미결12)이고 전례독서 목록은 드리는 차례인 밤, 새벽, 낮, 12.24 에는 성탄 밤이 없다(ADR-083)", { skip: SKIP }, () => {
   const m = model("2026-12-25");
   assert.strictEqual(id(m.selected), "d1225-성탄-낮");
-  // 처음 여는 성탄 낮이 맨 앞이고 밤, 새벽이 잇는다(ADR-083 §3). 성탄 금요일 격자는 본문이 없어 전례독서 목록에 없다(2026-11-04)
-  same(labels(m), ["성탄 낮", "성탄 밤", "성탄 새벽"]);
+  // 목록은 드리는 차례(밤, 새벽, 낮)다. 처음 여는 것은 성탄 낮 그대로다(ADR-083 §3). 성탄 금요일 격자는 본문이 없어 전례독서 목록에 없다(2026-11-04)
+  same(labels(m), ["성탄 밤", "성탄 새벽", "성탄 낮"]);
+  same(labels(model("2026-12-25", { obs: "d1225-성탄-새벽" })), ["성탄 밤", "성탄 새벽", "성탄 낮"]);   // 무엇을 골라도 차례는 같다
   assert.strictEqual(m.collects.length, 1);   // 성탄 낮 본기도만 — 밤과 새벽은 그 전례독서 목록에서
   const eve = model("2026-12-24");
   assert.strictEqual(id(eve.selected), "grid:advent-4-weekday-thu");   // 그날의 대표 · 초기 선택은 대림 평일(자)
@@ -623,16 +624,17 @@ test("eveningLiturgyId: 해 질 때 먼저 여는 저녁 전례는 성 토요일
   assert.strictEqual(ctx.eveningLiturgyId(resolve("2026-12-10").candidates), null);
 });
 
-test("timedLiturgyId: 12.25 0시부터 5시 전은 성탄 밤, 성 토요일 해 질 때부터는 부활밤이고 그 밖은 없다(ADR-083 §2, ADR-074 §5)", { skip: SKIP }, () => {
+test("timedLiturgyId: 12.25 0시부터 5시 전은 성탄 밤, 7시부터 10시 전은 성탄 새벽, 성 토요일 해 질 때부터는 부활밤이고 그 밖은 없다(ADR-083 §2, ADR-074 §5)", { skip: SKIP }, () => {
   const at = (d, minutes) => ctx.timedLiturgyId(resolve(d).candidates, minutes, 17 * 60);
-  same([0, 60, 299, 300, 600, 1020, 1439].map((m) => at("2026-12-25", m)),
-    ["d1225-성탄-밤", "d1225-성탄-밤", "d1225-성탄-밤", null, null, null, null]);
+  same([0, 60, 299, 300, 419, 420, 599, 600, 1020, 1439].map((m) => at("2026-12-25", m)),
+    ["d1225-성탄-밤", "d1225-성탄-밤", "d1225-성탄-밤", null, null, "d1225-성탄-새벽", "d1225-성탄-새벽", null, null, null]);
   same([0, 299, 1019, 1020, 1439].map((m) => at("2026-12-24", m)), [null, null, null, null, null]);   // 12.24 저녁은 저녁기도다
   same([60, 1019, 1020, 1439].map((m) => at("2027-03-27", m)), [null, null, "t-부활밤", "t-부활밤"]);
   same([60, 1200].map((m) => at("2026-12-26", m)), [null, null]);
-  // 2025-2050 모든 해에 12.25 0시의 성탄 밤이 열린다(지키는 후보로 늘 있다)
+  same([420, 599].map((m) => at("2026-12-26", m)), [null, null]);
+  // 2025-2050 모든 해에 12.25 0시의 성탄 밤과 7시의 성탄 새벽이 열린다(지키는 후보로 늘 있다)
   const missing = [];
-  for (let y = 2025; y <= 2050; y++) if (at(`${y}-12-25`, 0) !== "d1225-성탄-밤") missing.push(y);
+  for (let y = 2025; y <= 2050; y++) if (at(`${y}-12-25`, 0) !== "d1225-성탄-밤" || at(`${y}-12-25`, 420) !== "d1225-성탄-새벽") missing.push(y);
   same(missing, []);
 });
 

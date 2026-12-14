@@ -38,7 +38,7 @@ import {
 } from "./views.js";
 import {
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
-  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER,
+  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER,
 } from "./lectionary.js";
 import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
 
@@ -441,13 +441,8 @@ function rowLevelOf(m) {
 }
 
 /**
- * 한 축일에 감사성찬례를 여럿 드리는 날의 차례(ADR-060 §2). 성탄은 밤, 새벽, 낮이다. 셋 다 12.25의 감사성찬례다(ADR-083 §1).
- */
-const EUCHARIST_ORDER = ["d1225-성탄-밤", "d1225-성탄-새벽", "d1225-성탄-낮"];
-
-/**
  * 목록 줄의 감사성찬례를 드리는 때의 차례로 놓는 비교 함수(ADR-060 §2). 저녁 전례(성 토요일의 부활밤)는 맨 뒤이고, 같은 축일의
- * 감사성찬례끼리는 `EUCHARIST_ORDER`의 차례다. 표에 없는 감사성찬례는 표에 있는 것보다 앞이고, 같은 자리끼리는 받은 차례 그대로다(정렬이 안정적이다).
+ * 감사성찬례끼리는 `EUCHARIST_ORDER`(lectionary.js)의 차례다. 표에 없는 감사성찬례는 표에 있는 것보다 앞이고, 같은 자리끼리는 받은 차례 그대로다(정렬이 안정적이다).
  * @param {LectionaryModel} a @param {LectionaryModel} b
  */
 function byEucharistTime(a, b) {

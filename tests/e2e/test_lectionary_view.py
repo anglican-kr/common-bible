@@ -215,7 +215,10 @@ def test_title_follows_the_choice_and_stays_in_place(desktop_context):
     assert page.locator(".lect-chip, .lect-chips").count() == 0
     _open(page, "lectionary/2026-12-25")
     assert page.inner_text(".lect-day") == "성탄 낮"
-    assert _choices(page) == ["성탄 밤", "성탄 새벽"]   # 처음 여는 성탄 낮이 제목이고 밤, 새벽이 잇는다(ADR-083 §3)
+    assert _choices(page) == ["성탄 밤", "성탄 새벽"]   # 처음 여는 것은 성탄 낮이고, 목록은 드리는 차례(밤, 새벽, 낮)다(ADR-083 §3)
+    page.locator(".lect-choice", has_text="성탄 새벽").click()
+    page.wait_for_selector(".lect-day:has-text('성탄 새벽')")
+    assert _choices(page) == ["성탄 밤", "성탄 낮"]
 
 
 def test_choice_rows_fit_on_phones_and_large_type(browser):

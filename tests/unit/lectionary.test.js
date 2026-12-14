@@ -1904,11 +1904,14 @@ test("eveningLiturgyId: 저녁 후보의 id, 없으면 null(ADR-074 §5)", () =>
   assert.strictEqual(ctx.eveningLiturgyId([day, grid]), null);
 });
 
-test("timedLiturgyId: 해 질 때부터 저녁 전례, 0시부터 5시 전은 그날 지키는 성탄 밤, 그 밖은 null(ADR-074 §5, ADR-083 §2)", () => {
+test("timedLiturgyId: 해 질 때부터 저녁 전례, 0시부터 5시 전은 성탄 밤, 7시부터 10시 전은 성탄 새벽, 그 밖은 null(ADR-074 §5, ADR-083 §2)", () => {
   const grid = { observance: { id: "grid:x" }, status: "proper" };
   const night = { observance: { id: "d1225-성탄-밤" }, status: "proper" };
+  const dawn = { observance: { id: "d1225-성탄-새벽" }, status: "proper" };
   const easterEve = { observance: { id: "t-부활밤" }, status: "proper", evening: true };
-  same([0, 299, 300, 1019, 1020].map((m) => ctx.timedLiturgyId([grid, night], m, 1020)), ["d1225-성탄-밤", "d1225-성탄-밤", null, null, null]);
+  same([0, 299, 300, 419, 420, 599, 600, 1019, 1020].map((m) => ctx.timedLiturgyId([grid, night, dawn], m, 1020)),
+    ["d1225-성탄-밤", "d1225-성탄-밤", null, null, "d1225-성탄-새벽", "d1225-성탄-새벽", null, null, null]);
+  same([0, 420].map((m) => ctx.timedLiturgyId([grid, night], m, 1020)), ["d1225-성탄-밤", null]);   // 그날 지키는 것만 연다
   same([299, 1019, 1020, 1439].map((m) => ctx.timedLiturgyId([grid, easterEve], m, 1020)), [null, null, "t-부활밤", "t-부활밤"]);
   // 지키지 않는 성탄 밤(옮겨 가거나 기념만 하는 경우)은 열지 않는다. 지금 교회력에는 없는 경우다
   assert.strictEqual(ctx.timedLiturgyId([grid, { ...night, status: "commemorated" }], 0, 1020), null);
