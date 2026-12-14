@@ -725,15 +725,18 @@ function createSyncMachine({ onStateChange } = {}) {
 
   // The one place a cycle starts — a cycle still running (it left SYNCING and came back) settles this
   // SYNCING itself (see _leftSyncing), and _cycleDone keeps pointing at it.
-  function _startCycle() {
+  /** @param {boolean} [pull] receive only: download and merge, upload nothing (ADR-079 §1) */
+  function _startCycle(pull = false) {
     if (_syncPending) return;
-    _cycleDone = _syncCycle();
+    _cycleDone = _syncCycle(pull);
   }
 
-  async function _syncCycle() {
+  /** @param {boolean} pull */
+  async function _syncCycle(pull) {
     _syncPending = true;
     try {
       if (!_token) throw new Error("no_token");
+      if (pull) L.log({ kind: "ACTION", event: "PULL" });
 
       const cache     = _loadCache();
 
@@ -758,6 +761,8 @@ function createSyncMachine({ onStateChange } = {}) {
       // ── No remote file yet: upload local state ──
       // The create answers with the new id: cache it (the next cycle skips files.list) and remember it
       // for 「파일도 삭제」. The etag stays uncached — the next cycle downloads once without If-None-Match.
+      // A receive-only cycle has nothing to receive and creates nothing: the next full cycle does.
+      if (!fileId && pull) { dispatch({ type: "SYNC_DONE" }); return; }
       if (!fileId) {
         const { ok, status, fileId: createdId } = await T.uploadSyncFile(_token, V2.buildSyncPayload(_deviceId));
         if (createdId) _createdFileIds.add(createdId);
@@ -817,7 +822,8 @@ function createSyncMachine({ onStateChange } = {}) {
       // The largest time could not tell these apart: a bookmark made on a slow-clock device kept it where it was, and
       // the edit never went up while Drive stayed the same (known-issues §38).
       if (dlStatus === 304) {
-        if (V2.fingerprint(local) === cache.syncedHash) {
+        // Receive-only: Drive has nothing new, and this device's edits wait for a moment that uploads.
+        if (pull || V2.fingerprint(local) === cache.syncedHash) {
           dispatch({ type: "SYNC_DONE" });
           return;
         }
@@ -840,6 +846,8 @@ function createSyncMachine({ onStateChange } = {}) {
       // ── Remote is legacy v1: upgrade Drive to v2 ──
       if (!V2.validateRemote(remote)) {
         L.log({ kind: "ACTION", event: "REMOTE_SCHEMA_MISMATCH", schema: remote?.schemaVersion });
+        // Upgrading Drive is an upload: left to the next full cycle.
+        if (pull) { dispatch({ type: "SYNC_DONE" }); return; }
         const payload = V2.buildSyncPayload(_deviceId);
         const { ok, status, etag: newEtag } = await T.uploadSyncFile(_token, payload, { fileId, ifMatch: etag });
         L.log({ kind: "NETWORK", event: "UPLOAD_UPDATE", ok, status });
@@ -928,7 +936,14 @@ function createSyncMachine({ onStateChange } = {}) {
         !V2.sameReading(merged, remote)
       );
 
-      if (mergedMaxU > remoteMaxU || mergedCount > remoteCount || addsToRemote) {
+      if (pull && (mergedMaxU > remoteMaxU || mergedCount > remoteCount || addsToRemote)) {
+        // Receive-only: the merge is saved here, and what this device adds waits for a moment that uploads. The cache
+        // names Drive's file as downloaded, so the next cycle gets 304 while Drive stays the same — and its fingerprint is
+        // Drive's, not the merge's, so that 304 path still sees this device's additions and uploads them. A fingerprint
+        // that differs for any other reason only costs one upload.
+        L.log({ kind: "ACTION", event: "PULL_KEPT_LOCAL" });
+        _saveCache({ fileId, etag, syncedHash: V2.fingerprint(remote) });
+      } else if (mergedMaxU > remoteMaxU || mergedCount > remoteCount || addsToRemote) {
         const payload = V2.buildSyncPayload(_deviceId);
         const { ok, status, etag: newEtag } = await T.uploadSyncFile(_token, payload, { fileId, ifMatch: etag });
         L.log({ kind: "NETWORK", event: "UPLOAD_UPDATE", ok, status });
@@ -1022,6 +1037,9 @@ function createSyncMachine({ onStateChange } = {}) {
 
       case S.IDLE:
         if (event.type === "SYNC_REQUEST") {
+          // A receive-only request (requestSync `pull`) uploads nothing. A re-run still owed to an edit makes it a
+          // full cycle, so the edit is not left waiting for the next moment that uploads.
+          const pull = event.pull === true && !_resyncRequested;
           // Carry failure counts forward — they must accumulate across retry cycles.
           // backoffTimer is NOT carried (cleared by _transition default).
           _transition(S.SYNCING, {
@@ -1029,9 +1047,9 @@ function createSyncMachine({ onStateChange } = {}) {
             conflictFails: _ctx.conflictFails,
             reAuthFails:  _ctx.reAuthFails,
           }, event);
-          // A new cycle reads local state afresh, so a pending re-run is covered by it.
-          _resyncRequested = false;
-          _startCycle();
+          // A new full cycle reads local state afresh, so a pending re-run is covered by it.
+          if (!pull) _resyncRequested = false;
+          _startCycle(pull);
         }
         break;
 
@@ -1178,24 +1196,29 @@ function createSyncMachine({ onStateChange } = {}) {
   // when a cycle finished within that window; used by visibilitychange polls
   // where firing four 1+s round-trips in 10 seconds (observed in logs) buys
   // no value over a single recent cycle.
-  /** @param {{ throttleMs?: number }} [opts] */
+  // `pull` asks for a receive-only cycle (drive-sync.js, every 30 s while the app shows, ADR-079 §1): it downloads and
+  // merges and uploads nothing. A retry already waiting (backoff or 412 timer) is a full cycle that receives too, so a
+  // pull then is dropped; it would also cancel that timer. Its throttle is not logged: it asks every few seconds.
+  /** @param {{ throttleMs?: number, pull?: boolean }} [opts] */
   function requestSync(opts) {
     const throttleMs = opts?.throttleMs;
-    const isPoll = typeof throttleMs === "number" && throttleMs > 0;
+    const pull = opts?.pull === true;
+    const isPoll = pull || (typeof throttleMs === "number" && throttleMs > 0);
     // A poll during a cycle is already served by it; a user-driven request is kept for one more cycle.
     if (_state === S.SYNCING && !isPoll) { _resyncRequested = true; return; }
     // OFFLINE waits for the `online` event, which never fires on a device that stayed online (requests
     // that kept failing while connected) — any request retries from there instead.
     if (_state === S.OFFLINE && navigator.onLine) { dispatch({ type: "NET_RECOVERED" }); return; }
     if (_state !== S.IDLE) return;
-    if (isPoll && _lastSyncEndAt > 0) {
+    if (pull && _ctx.backoffTimer) return;
+    if (isPoll && typeof throttleMs === "number" && _lastSyncEndAt > 0) {
       const elapsed = Date.now() - _lastSyncEndAt;
       if (elapsed < throttleMs) {
-        L.log({ kind: "ACTION", event: "SYNC_THROTTLED", elapsedMs: elapsed, throttleMs });
+        if (!pull) L.log({ kind: "ACTION", event: "SYNC_THROTTLED", elapsedMs: elapsed, throttleMs });
         return;
       }
     }
-    dispatch({ type: "SYNC_REQUEST" });
+    dispatch(pull ? { type: "SYNC_REQUEST", pull: true } : { type: "SYNC_REQUEST" });
   }
 
   function getState()        { return _state; }
