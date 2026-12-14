@@ -726,7 +726,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   // 설정 「해 질 때 저녁기도」(ADR-074 §3)
   const SUNSET_LABEL = "해 질 때 저녁기도";
-  const SUNSET_INFO = "켜면 이 기기의 위치로 그날 해 지는 시각을 계산해, 그때부터 저녁기도를 먼저 보여줍니다. 12월 24일과 성 토요일에는 그때부터 성탄 밤과 부활밤을 먼저 보여줍니다. 위치는 이 기기에만 저장합니다.";
+  const SUNSET_INFO = "켜면 이 기기의 위치로 그날 해 지는 시각을 계산해, 그때부터 저녁기도를 먼저 보여줍니다. 성 토요일에는 그때부터 부활밤을 먼저 보여줍니다. 위치는 이 기기에만 저장합니다.";
   const SUNSET_ASKING = "위치를 확인하는 중…";
   const SUNSET_FAILED = "위치를 받지 못해 오후 5시부터 저녁기도를 엽니다";
   // Every 「해 질 때 저녁기도」 row built so far, so a location that arrives after the settings surface was rebuilt

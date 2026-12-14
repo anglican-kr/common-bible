@@ -186,9 +186,8 @@ function collectsAt(d, prefix) {
   return e.collects;
 }
 const recOf = (g) => ix().rec.get(g.id);
-/** 저녁 전례(→ R-6.1-evening)는 정의 날짜가 아니라 드리는 날의 후보다 — 성탄 밤(12.25 정의)은 12.24 저녁. */
+/** 저녁 전례(→ R-6.1-evening — 부활밤)는 정의 날짜 그날 저녁에 드린다. 성탄 밤은 12.25 그날의 후보다(ADR-083 §1). */
 const EVENING = vm.runInContext("EVENING_LITURGIES", ctx);
-const heldOn = (id, d) => (Object.prototype.hasOwnProperty.call(EVENING, id) ? ctx.addDays(d, EVENING[id]) : d);
 const colOf = (c) => ix().col.get(c.id);
 const WD = [null, "mon", "tue", "wed", "thu", "fri", "sat"];
 
@@ -349,7 +348,7 @@ test("C-5.6-4 성인 공통 독서 폴백 — 양성 · 음성 · 불변식 81 /
   const kasi = read("kasi-lunar.json");
   let fallback = 0, properWithCommon = 0, memorialEmpty = 0;
   for (const row of read("sanctoral.json").entries) {
-    const d = heldOn(row.id, row.date ? `2028-${row.date.replace(".", "-")}` : ctx.lunarDatesOf(kasi, 2028)[row.lunar]);
+    const d = row.date ? `2028-${row.date.replace(".", "-")}` : ctx.lunarDatesOf(kasi, 2028)[row.lunar];
     const gs = groupsAt(d, row.id);
     if (row.rank === "commemoration") { if (gs.length === 0) memorialEmpty++; continue; }
     if (gs.length > 0 && gs.every((g) => g.common !== null)) fallback++;
@@ -362,7 +361,7 @@ test("§5.6 본기도 폴백은 빈틈 없이 닫힌다 — has_proper 참은 �
   const kasi = read("kasi-lunar.json");
   const bad = [];
   for (const row of read("sanctoral.json").entries) {
-    const d = heldOn(row.id, row.date ? `2028-${row.date.replace(".", "-")}` : ctx.lunarDatesOf(kasi, 2028)[row.lunar]);
+    const d = row.date ? `2028-${row.date.replace(".", "-")}` : ctx.lunarDatesOf(kasi, 2028)[row.lunar];
     const cs = collectsAt(d, row.id);
     // 성인 분류가 없는 축일(세계평화 — 기도서에 본기도가 없다, 미결51)은 공통도 없다. 병자를 위한 기도일은 2026-11-07부터 고유 본기도가 있다
     const ok = row.rank === "commemoration" ? cs.length === 0
@@ -407,7 +406,7 @@ test("C-5.5-4 2026-01-20 — periods 에 그리스도인 일치 기도 주간, c
 
 test("미결12 잠정 — 실데이터 1:N 좁히기 (C-5.6-5 는 미결12 가 닫힐 때까지 열려 있다)", { skip: SKIP }, () => {
   for (const id of ["d1225-성탄-낮", "d1225-성탄-밤", "d1225-성탄-새벽"]) {
-    const gs = groupsAt(heldOn(id, "2026-12-25"), id);   // 성탄 밤은 12.24 저녁(→ R-6.1-evening) — 본문은 여전히 12.25 키
+    const gs = groupsAt("2026-12-25", id);   // 셋 다 12.25 그날의 후보다(ADR-083 §1)
     const name = ix().cal.sanctoralByDate.get("12.25").find((o) => o.id === id).name;
     assert.ok(gs.length > 0 && gs.every((g) => recOf(g).name === name), id);
   }
@@ -688,10 +687,10 @@ test("§5.5 성탄 평일의 제목 2025-2050 — 한 성탄절기 안에서 겹
   same(["2025-01-07", "2026-01-05"].map(nameOn), ["성탄 2주 화요일", "성탄 2주 월요일"]);
 });
 
-test("C-6.1-13 저녁 전례(R-6.1-evening) 2025~2050 — 성 토요일은 지정 전례일이 성 토요일 · 홍 · 맨 끝 부활밤, 12.24 는 지정 전례일이 낮 · 자 · 맨 끝 성탄 밤, 12.25 엔 성탄 밤 없음, 저녁 후보는 그 두 날뿐", { skip: SKIP }, () => {
+test("C-6.1-13 저녁 전례(R-6.1-evening) 2025~2050 — 성 토요일은 지정 전례일이 성 토요일 · 홍 · 맨 끝 부활밤, 저녁 후보는 그날뿐이다. 성탄 밤은 12.25 그날의 후보이고 12.25 의 지정 전례일은 성탄 낮이다(ADR-083 §1)", { skip: SKIP }, () => {
   // 상수의 id 가 실데이터에 실재한다 — 표의 이름(곧 id)이 바뀌면 여기서 멈춘다
   const ids = new Set([...read("temporal-feasts.json").entries, ...read("sanctoral.json").entries].map((e) => e.id));
-  for (const id of Object.keys(EVENING)) assert.ok(ids.has(id), `${id} 가 정의 표에 없다`);
+  for (const id of EVENING) assert.ok(ids.has(id), `${id} 가 정의 표에 없다`);
   const bad = [];
   for (let y = 2025; y <= 2050; y++) {
     const sat = resolve(ctx.addDays(ctx.easterDate(y), -1));
@@ -700,11 +699,12 @@ test("C-6.1-13 저녁 전례(R-6.1-evening) 2025~2050 — 성 토요일은 지�
       bad.push(`${sat.date} ${offId(sat)} ${sat.color} ${sl.observance.id}`);
     }
     const eve = resolve(`${y}-12-24`);
-    const el = eve.candidates[eve.candidates.length - 1];
-    if (el.observance.id !== "d1225-성탄-밤" || el.evening !== true || eve.official.evening || eve.color !== "violet") {
-      bad.push(`${eve.date} ${offId(eve)} ${eve.color} ${el.observance.id}`);
+    if (eve.candidates.some((c) => c.observance.id === "d1225-성탄-밤") || eve.color !== "violet") bad.push(`${eve.date} ${offId(eve)} ${eve.color}`);
+    const xmas = resolve(`${y}-12-25`);
+    const night = xmas.candidates.find((c) => c.observance.id === "d1225-성탄-밤");
+    if (!night || night.status !== "proper" || night.evening || offId(xmas) !== "d1225-성탄-낮" || xmas.color !== "white") {
+      bad.push(`${xmas.date} ${offId(xmas)} ${xmas.color} ${night ? night.status : "성탄 밤 없음"}`);
     }
-    if (resolve(`${y}-12-25`).candidates.some((c) => c.observance.id === "d1225-성탄-밤")) bad.push(`${y}-12-25 에 성탄 밤`);
   }
   same(bad, []);
   const evenings = [];
@@ -712,7 +712,7 @@ test("C-6.1-13 저녁 전례(R-6.1-evening) 2025~2050 — 성 토요일은 지�
     const ev = resolve(d).candidates.filter((c) => c.evening).map((c) => c.observance.id);
     if (ev.length) evenings.push(`${d}:${ev.join(",")}`);
   }
-  same(evenings, ["2026-04-04:t-부활밤", "2026-12-24:d1225-성탄-밤"]);
+  same(evenings, ["2026-04-04:t-부활밤"]);
 });
 
 test("C-6.4-1 절기 기본색 · 지정 전례일의 색 — 성주간 전체 홍(성 목 · 금 · 토 — 그날 지키는 월별 축일만 축일 색) · 성령강림 홍 · 삼위일체 · 왕이신 그리스도 백 · 대림 3주일 장미 · 청 · 사순 4주일 장미 (2025~2050)", { skip: SKIP }, () => {

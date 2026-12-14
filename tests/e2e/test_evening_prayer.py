@@ -1,6 +1,6 @@
 """E2E: 해 질 때 저녁기도(ADR-074). 시각으로 연 전례독서(`/lectionary?office=auto`)가 고르는 탭과 고쳐 쓴 주소를 본다.
   ① 시각표: 자정부터 5시 전의 밤기도(「예식문 전체」), 해 질 때부터의 저녁기도, 위치가 없거나 시간대가 다를 때의 17시
-  ② 저녁 전례: 해 질 때부터 성탄 밤과 부활밤을 감사성찬례 탭에서 먼저 연다
+  ② 저녁 전례와 자정 전례: 해 질 때부터 부활밤을, 12월 25일 0시부터 5시 전까지 성탄 밤을 감사성찬례 탭에서 먼저 연다(ADR-074 §5, ADR-083 §2)
   ③ 설정 줄 「해 질 때 저녁기도」: 켜고 끌 때 위치를 받고 지우는 일, 줄 아래 글, 알림, 위치를 기기 밖으로 보내지 않는지
 브라우저의 시간대는 서울로 두고 시계를 서울 시각으로 고정한다. 위치는 설정을 켠 기기처럼 저장소에 넣는다.
 실데이터(data/ 서브모듈)가 필요해 로컬에서만 돈다(CLAUDE.md 「테스트」).
@@ -106,7 +106,7 @@ def test_시간대가_다르면_17시부터_저녁기도(seoul_context):
     assert _current_tab(page) == "저녁기도"
 
 
-# ── ② 저녁 전례 ──
+# ── ② 저녁 전례와 자정 전례 ──
 
 CHRISTMAS_NIGHT = "d1225-성탄-밤"
 EASTER_VIGIL = "t-부활밤"
@@ -122,41 +122,49 @@ def _wait_obs(page, obs):
     page.wait_for_selector(".lect-reading .verse", timeout=20_000)
 
 
-@pytest.mark.parametrize(("minute", "obs", "title"), [
-    pytest.param(17, None, "성탄 1일 전", id="1717"),
-    pytest.param(18, CHRISTMAS_NIGHT, "성탄 밤", id="1718"),
+@pytest.mark.parametrize(("minute", "address", "current"), [
+    pytest.param(17, "/lectionary", "감사성찬례", id="1717"),
+    pytest.param(18, "/lectionary?office=evening", "저녁기도", id="1718"),
 ])
-def test_해_질_때부터_성탄_밤(seoul_context, minute, obs, title):
-    """12월 24일에는 해 질 때부터 감사성찬례 탭을 성탄 밤으로 연다. 2026-12-24 서울은 17시 18분이다(ADR-074 §5)."""
+def test_12월_24일_해_진_뒤는_저녁기도(seoul_context, minute, address, current):
+    """12월 24일 해 진 뒤는 다른 날처럼 저녁기도다. 성탄 밤은 12월 25일 0시의 감사성찬례다(ADR-083 §2). 2026-12-24 서울은 17시 18분이다."""
     page = seoul_context.new_page()
     _set_place(page)
     _at(page, 2026, 12, 24, 17, minute)
-    if obs:
-        page.goto(f"{BASE}/lectionary?office=auto")
-        _wait_obs(page, obs)
-    else:
-        _open_by_the_hour(page, "/lectionary")
-    assert _obs(page) == obs
-    assert _current_tab(page) == "감사성찬례"
-    assert title in page.title()
+    _open_by_the_hour(page, address)
+    assert _obs(page) is None
+    assert _current_tab(page) == current
 
 
-def test_예식문_전체여도_성탄_밤(seoul_context):
-    """저녁 전례는 설정 「성무일과」와 상관없이 저녁기도와 밤기도보다 앞선다(ADR-074 §5)."""
+@pytest.mark.parametrize(("when", "rite"), [
+    pytest.param((2026, 12, 25, 0, 0), False, id="0000-readings"),
+    pytest.param((2026, 12, 25, 0, 30), True, id="0030-rite"),
+    pytest.param((2026, 12, 25, 4, 59), True, id="0459-rite"),
+])
+def test_12월_25일_0시부터_성탄_밤(seoul_context, when, rite):
+    """12월 25일 0시부터 5시 전까지는 설정 「성무일과」와 상관없이 감사성찬례 탭을 성탄 밤으로 연다. 날짜를 넣은 주소에 적는다(ADR-083 §2)."""
     page = seoul_context.new_page()
-    _set_rite(page)
-    _at(page, 2026, 12, 24, 21, 30)
+    if rite:
+        _set_rite(page)
+    _at(page, *when)
     page.goto(f"{BASE}/lectionary?office=auto")
     _wait_obs(page, CHRISTMAS_NIGHT)
     assert _current_tab(page) == "감사성찬례"
+    assert page.evaluate("() => location.pathname") == "/lectionary/2026-12-25"
+    assert "성탄 밤" in page.title()
 
 
-def test_성탄_다음_날_새벽은_밤기도(seoul_context):
+@pytest.mark.parametrize(("when", "address", "current"), [
+    pytest.param((2026, 12, 25, 5, 0), "/lectionary?office=morning&rite=1", "아침기도", id="1225-0500"),
+    pytest.param((2026, 12, 26, 0, 30), "/lectionary?office=compline", "밤기도", id="1226-0030"),
+])
+def test_성탄_밤_밖의_새벽은_시각표대로(seoul_context, when, address, current):
+    """12월 25일 5시부터는 아침기도이고, 다른 날의 0시대는 밤기도다(ADR-083 §2, ADR-074 §1)."""
     page = seoul_context.new_page()
     _set_rite(page)
-    _at(page, 2026, 12, 25, 0, 30)
-    _open_by_the_hour(page, "/lectionary?office=compline")
-    assert _current_tab(page) == "밤기도"
+    _at(page, *when)
+    _open_by_the_hour(page, address)
+    assert _current_tab(page) == current
 
 
 def test_해_질_때부터_부활밤(seoul_context):
@@ -174,20 +182,37 @@ def test_다른_날짜도_해_진_뒤면_저녁_전례(seoul_context):
     """캘린더에서 다른 날짜의 줄을 눌러도 지금 해가 졌는지로 고른다. 위치가 없으면 17시다(ADR-074 §2, §5)."""
     page = seoul_context.new_page()
     _at(page, 2026, 12, 10, 18, 0)
-    page.goto(f"{BASE}/lectionary/2026-12-24?office=auto")
-    _wait_obs(page, CHRISTMAS_NIGHT)
-    assert page.evaluate("() => location.pathname") == "/lectionary/2026-12-24"
+    page.goto(f"{BASE}/lectionary/2027-03-27?office=auto")
+    _wait_obs(page, EASTER_VIGIL)
+    assert page.evaluate("() => location.pathname") == "/lectionary/2027-03-27"
 
 
-def test_자정을_넘겨_새로_고침해도_성탄_밤(seoul_context):
-    """오늘의 주소에 고른 저녁 전례를 적으면 날짜도 함께 적는다. 날짜 없는 주소는 늘 기기의 오늘로 읽혀, 성탄 밤 미사 중 자정을 넘겨
-    새로 고침하면 12월 25일이 되어 성탄 밤을 찾지 못했다(코드 리뷰 2026-12-11)."""
+def test_다른_날짜도_0시대면_성탄_밤(seoul_context):
+    """캘린더에서 12월 25일 줄을 누르면 다른 날이어도 지금 0시부터 5시 전인지로 성탄 밤을 고른다(ADR-083 §2, ADR-066 §1)."""
     page = seoul_context.new_page()
-    _at(page, 2026, 12, 24, 23, 30)
+    _at(page, 2026, 12, 10, 0, 30)
+    page.goto(f"{BASE}/lectionary/2026-12-25?office=auto")
+    _wait_obs(page, CHRISTMAS_NIGHT)
+    assert page.evaluate("() => location.pathname") == "/lectionary/2026-12-25"
+
+
+def test_시각이_지나_새로_고침해도_고른_전례(seoul_context):
+    """오늘의 주소에 시각으로 고른 전례를 적으면 날짜도 함께 적는다. 날짜 없는 주소는 늘 기기의 오늘로 읽혀, 부활밤 예식 중 자정을 넘겨
+    새로 고침하면 다음 날이 되어 그 전례를 찾지 못했다(코드 리뷰 2026-12-11). 성탄 밤도 5시를 넘겨 새로 고치면 주소대로 성탄 밤이다(ADR-083 §2)."""
+    page = seoul_context.new_page()
+    _at(page, 2027, 3, 27, 23, 30)
+    page.goto(f"{BASE}/lectionary?office=auto")
+    _wait_obs(page, EASTER_VIGIL)
+    assert page.evaluate("() => location.pathname") == "/lectionary/2027-03-27"
+    _at(page, 2027, 3, 28, 0, 20)
+    page.reload()
+    _wait_obs(page, EASTER_VIGIL)
+    assert "부활밤" in page.title()
+
+    _at(page, 2026, 12, 25, 4, 50)
     page.goto(f"{BASE}/lectionary?office=auto")
     _wait_obs(page, CHRISTMAS_NIGHT)
-    assert page.evaluate("() => location.pathname") == "/lectionary/2026-12-24"
-    _at(page, 2026, 12, 25, 0, 20)
+    _at(page, 2026, 12, 25, 5, 10)
     page.reload()
     _wait_obs(page, CHRISTMAS_NIGHT)
     assert "성탄 밤" in page.title()
@@ -218,29 +243,31 @@ def test_저녁_전례_주소를_다시_열면_같은_화면(seoul_context):
     """고른 저녁 전례는 주소에 남아, 다른 탭에 다녀오거나 새로 고침해도 같은 화면이다(ADR-074 §5, ADR-066 §3)."""
     page = seoul_context.new_page()
     _at(page, 2026, 12, 10, 18, 0)
-    page.goto(f"{BASE}/lectionary/2026-12-24?office=auto")
-    _wait_obs(page, CHRISTMAS_NIGHT)
+    page.goto(f"{BASE}/lectionary/2027-03-27?office=auto")
+    _wait_obs(page, EASTER_VIGIL)
     page.locator(f"{TABS}[data-focus-key='tab:morning']").click()
     page.wait_for_function("() => new URL(location.href).searchParams.get('office') === 'morning'", timeout=20_000)
     page.go_back()
-    _wait_obs(page, CHRISTMAS_NIGHT)
+    _wait_obs(page, EASTER_VIGIL)
     assert _current_tab(page) == "감사성찬례"
     page.reload()
-    _wait_obs(page, CHRISTMAS_NIGHT)
-    assert "성탄 밤" in page.title()
+    _wait_obs(page, EASTER_VIGIL)
+    assert "부활밤" in page.title()
 
 
 def test_교회력을_받지_못하면_실패_화면(browser):
-    """해 진 뒤 저녁 전례를 찾으려다 교회력 자료를 받지 못해도 지금과 같은 실패 화면이다. 서비스 워커를 막아야 `page.route`가 요청을 본다."""
+    """해 진 뒤 저녁 전례를 찾으려다 교회력 자료를 받지 못해도 지금과 같은 실패 화면이다. 서비스 워커를 막아야 `page.route`가 요청을 본다.
+    0시부터 5시 전의 자정 전례(성탄 밤)를 찾을 때도 같다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, timezone_id="Asia/Seoul", service_workers="block")
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
         page = ctx.new_page()
         page.route("**/lectionary/sanctoral.json", lambda route: route.abort())
-        _at(page, 2026, 12, 24, 18, 0)
-        page.goto(f"{BASE}/lectionary?office=auto")
-        page.wait_for_selector("#app .empty-state-title", timeout=20_000)
-        assert page.locator("#app .state-action > button").inner_text() == "다시 불러오기"
+        for when in [(2027, 3, 27, 19, 0), (2026, 12, 25, 0, 30)]:
+            _at(page, *when)
+            page.goto(f"{BASE}/lectionary?office=auto")
+            page.wait_for_selector("#app .empty-state-title", timeout=20_000)
+            assert page.locator("#app .state-action > button").inner_text() == "다시 불러오기", when
     finally:
         ctx.close()
 

@@ -597,29 +597,43 @@ test("A3 2026-04-04 성 토요일 — 그날의 대표 · 초기 선택은 성 �
   same(plain(model("2026-04-04", { obs: "grid:lent-x-weekday-sat" }).colors), ["red"]);
 });
 
-test("A3 2026-12-25 · 12-24 — 12.25 는 성탄 낮(초기 · 미결12) · 새벽 전례독서 목록, 성탄 밤은 12.24 의 「· 저녁」 전례독서 목록(R-6.1-evening)", { skip: SKIP }, () => {
+test("A3 2026-12-25 · 12-24 — 12.25 는 성탄 낮(초기 · 미결12)이고 전례독서 목록은 낮, 밤, 새벽, 12.24 에는 성탄 밤이 없다(ADR-083)", { skip: SKIP }, () => {
   const m = model("2026-12-25");
   assert.strictEqual(id(m.selected), "d1225-성탄-낮");
-  same(labels(m), ["성탄 낮", "성탄 새벽"]);   // 성탄 금요일 격자는 본문이 없어 전례독서 목록에 없다(2026-11-04)
-  assert.strictEqual(m.collects.length, 1);   // 성탄 낮 본기도만 — 새벽은 그 전례독서 목록에서
+  // 처음 여는 성탄 낮이 맨 앞이고 밤, 새벽이 잇는다(ADR-083 §3). 성탄 금요일 격자는 본문이 없어 전례독서 목록에 없다(2026-11-04)
+  same(labels(m), ["성탄 낮", "성탄 밤", "성탄 새벽"]);
+  assert.strictEqual(m.collects.length, 1);   // 성탄 낮 본기도만 — 밤과 새벽은 그 전례독서 목록에서
   const eve = model("2026-12-24");
   assert.strictEqual(id(eve.selected), "grid:advent-4-weekday-thu");   // 그날의 대표 · 초기 선택은 대림 평일(자)
   same(plain(eve.colors), ["violet"]);
-  same(labels(eve), ["성탄 1일 전", "성탄 밤 · 저녁"]);   // 날짜 전용 본문의 이름(사용자 결정 2026-11-03)
-  const night = model("2026-12-24", { obs: "d1225-성탄-밤" });
+  assert.ok(!eve.choices.some((c) => id(c.candidate) === "d1225-성탄-밤"), labels(eve).join());
+  const night = model("2026-12-25", { obs: "d1225-성탄-밤" });
   same(plain(night.colors), ["white"]);
-  // 성탄 밤의 본문 · 본기도 — 12.24 에서 12.25 키로 좁힌다. 새벽(이사 62 · 루가 2:1-7, 8-20 · 본기도 280)과 가르는 값으로 고정한다
+  // 성탄 밤의 본문 · 본기도. 새벽(이사 62 · 루가 2:1-7, 8-20 · 본기도 280)과 가르는 값으로 고정한다
   // (「루가 2:1」 로 시작하는지만 보면 새벽 본문도 통과했다 — PR #349 리뷰)
   assert.strictEqual(night.group.title, "성탄 밤");
   same(night.slots.map((sl) => sl.label), ["이사 9:1-6", "시편 96", "디도 2:11-14", "루가 2:1-14, 15-20"]);
   same(night.collects.map((c) => c.id), [279]);
 });
 
-test("eveningLiturgyId: 해 질 때 먼저 여는 저녁 전례는 12월 24일의 성탄 밤과 성 토요일의 부활밤이다(ADR-074 §5)", { skip: SKIP }, () => {
-  assert.strictEqual(ctx.eveningLiturgyId(resolve("2026-12-24").candidates), "d1225-성탄-밤");
+test("eveningLiturgyId: 해 질 때 먼저 여는 저녁 전례는 성 토요일의 부활밤이다(ADR-074 §5). 12.24 에는 없다(ADR-083)", { skip: SKIP }, () => {
+  assert.strictEqual(ctx.eveningLiturgyId(resolve("2026-12-24").candidates), null);
   assert.strictEqual(ctx.eveningLiturgyId(resolve("2027-03-27").candidates), "t-부활밤");
   assert.strictEqual(ctx.eveningLiturgyId(resolve("2026-12-25").candidates), null);
   assert.strictEqual(ctx.eveningLiturgyId(resolve("2026-12-10").candidates), null);
+});
+
+test("timedLiturgyId: 12.25 0시부터 5시 전은 성탄 밤, 성 토요일 해 질 때부터는 부활밤이고 그 밖은 없다(ADR-083 §2, ADR-074 §5)", { skip: SKIP }, () => {
+  const at = (d, minutes) => ctx.timedLiturgyId(resolve(d).candidates, minutes, 17 * 60);
+  same([0, 60, 299, 300, 600, 1020, 1439].map((m) => at("2026-12-25", m)),
+    ["d1225-성탄-밤", "d1225-성탄-밤", "d1225-성탄-밤", null, null, null, null]);
+  same([0, 299, 1019, 1020, 1439].map((m) => at("2026-12-24", m)), [null, null, null, null, null]);   // 12.24 저녁은 저녁기도다
+  same([60, 1019, 1020, 1439].map((m) => at("2027-03-27", m)), [null, null, "t-부활밤", "t-부활밤"]);
+  same([60, 1200].map((m) => at("2026-12-26", m)), [null, null]);
+  // 2025-2050 모든 해에 12.25 0시의 성탄 밤이 열린다(지키는 후보로 늘 있다)
+  const missing = [];
+  for (let y = 2025; y <= 2050; y++) if (at(`${y}-12-25`, 0) !== "d1225-성탄-밤") missing.push(y);
+  same(missing, []);
 });
 
 test("A3 2026-06-14 연중 11주일 — 트랙 기억이 기본, URL 이 앞서고, 괄호 선택 구절 세트는 바탕에 합쳐져 긴 본문 + 선택 구절", { skip: SKIP }, () => {
@@ -768,8 +782,9 @@ test("A3 전례독서 목록 — 2025-2050 모든 날, 어느 후보를 눌러�
   }
   same(bad, []);
   // 2.11의 대체 독서 줄로 25일이 늘었다(2032-02-11은 설날의 평일 줄이 있어 전에도 목록이 있었다). 2026-11-15에 14일이 더 늘었다.
-  // 옮겨 온 라틴 문 앞의 사도 성 요한(6해), 사도 성 베드로의 탈옥(4해)과 연중 주일에 지키는 성 세례 요한의 참수(4해)다
-  assert.strictEqual(days, 1668);
+  // 옮겨 온 라틴 문 앞의 사도 성 요한(6해), 사도 성 베드로의 탈옥(4해)과 연중 주일에 지키는 성 세례 요한의 참수(4해)다.
+  // 2026-12-14에 26일이 줄었다. 성탄 밤이 12.25로 가서(ADR-083) 12.24에는 목록이 없다
+  assert.strictEqual(days, 1642);
   assert.ok(longest.length <= 30, `${longest.length} ${longest}`);   // 320px에서 두 줄 안에 든다(e2e가 그 줄을 본다)
 });
 
@@ -1170,7 +1185,9 @@ test("책자 대조의 엔진 덤프(tools/booklet/engine-dump.mjs) — 지금 �
       assert.ok(d.official && d.color && d.candidates.length, `${d.date} official · color · candidates`);
       for (const c of d.candidates) assert.ok(Array.isArray(d.groups[c.id]), `${d.date} groups[${c.id}]`);
     }
-    assert.ok(days[0].candidates.some((c) => c.evening), "12.24의 성탄 밤은 저녁 후보다 — compare.py 가 12.25 세트를 찾을 때 쓴다");
+    // 성탄 밤은 12.25 그날의 후보다(ADR-083 §1) — compare.py 가 책자의 12.25 블록(밤, 새벽, 낮)을 그날의 후보와 짝짓는다
+    assert.ok(!days[0].candidates.some((c) => c.id === "d1225-성탄-밤"), "12.24 에 성탄 밤이 있다");
+    assert.ok(days[1].candidates.some((c) => c.id === "d1225-성탄-밤" && !c.evening), "12.25 에 성탄 밤이 없다");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -1326,7 +1343,7 @@ test("A3 대체 독서 표시를 꺼도 사계재, 옮겨 지킬 수 있는 축�
   same(off("2025-06-11"), ["성직자의 성소를 위한 하계재"]);      // 제 날짜 주요축일의 사계재
   same(off("2026-01-04"), ["공현대축일 · 1월 6일에서 옮겨 지킬 수 있음"]);
   same(off("2026-08-06"), ["연중 18주 목요일 · 주의 변모 축일 대체 독서"]);   // 옮겨 지킬 수 있는 축일이 평일에 온 날
-  same(off("2025-12-24"), ["성탄 밤 · 저녁"]);
+  same(off("2025-12-25"), ["성탄 밤", "성탄 새벽"]);   // 성탄 밤과 새벽은 대체 독서가 아니라 따로 드리는 감사성찬례다(ADR-083)
   same(off("2025-11-16"), ["추수감사주일"]);
   same(off("2025-03-01"), ["삼일절 · 대체 독서"]);    // 삼일절(2026-11-15부터 기본 독서는 평일이고 삼일절이 대체 독서다)
   same(off("2025-01-29"), ["연중 3주 수요일"]);    // 명절(설날)

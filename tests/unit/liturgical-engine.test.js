@@ -653,7 +653,7 @@ const CAL_TABLES = {
     SAN("d0301-samil", "03.01", "삼일절", { sanctoral_class: "national" }),
     SAN("d0301-david", "03.01", "데이빗(주교, 601년경)", { sanctoral_class: "pastor", common_names: ["데이빗"], has_proper: false }),
     SAN("d1225-day", "12.25", "성탄 낮", { rank: "principal", precedence: 1 }),
-    SAN("d1225-성탄-밤", "12.25", "성탄 밤", { rank: "principal", precedence: 1 }),   // 저녁 전례 — 실제 id(EVENING_LITURGIES 키, R-6.1-evening)
+    SAN("d1225-성탄-밤", "12.25", "성탄 밤", { rank: "principal", precedence: 1 }),   // 실제 id — 12.25 그날의 후보(ADR-083 §1)
     SAN("d1225-dawn", "12.25", "성탄 새벽", { rank: "principal", precedence: 1 }),
     SAN("d0929-founding", "09.29", "대한성공회 설립 기념일", { rank: "major_feast", precedence: 4 }),
     SAN("d0929-michael", "09.29", "성 미카엘과 모든 천사들", { rank: "major_feast", precedence: 3 }),
@@ -844,7 +844,7 @@ test("C-5.5-1 · C-5.5-5 ⑤ 옮겨 온 축일 · 옮겨 간 축일 · 선택 �
 test("C-5.5-5 표시 순서 — ① 축일 · 재일(우선순위 순, 같은 값이면 id 순 — 배열 순서에 기대지 않는다) → ③ 격자", () => {
   const r = resolve("2026-12-25");
   same(r.candidates.map((c) => c.observance.id),
-    ["d1225-dawn", "d1225-day", "grid:christmas-x-weekday-fri"]);   // 성탄 밤은 12.24 저녁(R-6.1-evening)
+    ["d1225-dawn", "d1225-day", "d1225-성탄-밤", "grid:christmas-x-weekday-fri"]);   // 성탄 밤도 12.25 그날의 후보다(ADR-083 §1)
   const reversed = ctx.buildCalendarIndex({ ...CAL_TABLES, sanctoral: { entries: [...CAL_TABLES.sanctoral.entries].reverse() } });
   same(ctx.resolveDateIn(reversed, "2026-12-25", ctx.EMPTY_PASS()).candidates.map((c) => c.observance.id),
     r.candidates.map((c) => c.observance.id));
@@ -1226,10 +1226,8 @@ test("C-5.6-3 findCollects — 전례일별 원소 · candidates 순 · 대체�
 test("미결12 잠정 — 1:N 좁히기: 12.25 세 갈래 · 09.29 합성 레코드는 둘 다 · 12.31 성탄주간은 성인 것이 아니다", () => {
   // C-5.6-5(🔴)는 미결12 가 닫힐 때까지 열려 있다 — 이 테스트는 잠정 구현이 그 항목을 지키는지 본다
   const xmas = resolve("2026-12-25");
-  for (const id of ["d1225-day", "d1225-dawn"]) same(readingIds(xmas, cand(xmas, id)), [id]);
-  // 성탄 밤은 12.24 저녁의 후보(R-6.1-evening) — 본문은 여전히 정의 날짜 12.25 키로 좁힌다
-  const xmasEve = resolve("2026-12-24");
-  same(readingIds(xmasEve, cand(xmasEve, "d1225-성탄-밤")), ["d1225-성탄-밤"]);
+  // 성탄 밤도 12.25 그날의 후보다(ADR-083 §1). 세 본문이 저마다 제 것으로 좁혀진다
+  for (const id of ["d1225-day", "d1225-dawn", "d1225-성탄-밤"]) same(readingIds(xmas, cand(xmas, id)), [id]);
   const mich = resolve("2026-09-29");
   same(readingIds(mich, cand(mich, "d0929-michael")), ["d0929-joint"]);   // 좁히기 실패 → 남은 것 전부
   same(readingIds(mich, cand(mich, "d0929-founding")), ["d0929-joint"]);
@@ -1581,20 +1579,20 @@ test("C-6.4-4 성 토요일은 홍 — 부활밤(백)은 저녁 전례라 그날
   same([vigil.evening, vigil.observance.color], [true, "white"]);   // 백은 그 후보가 든다 — 뷰가 그 칩을 고를 때
 });
 
-test("C-6.1-13 저녁 전례(R-6.1-evening) — 성탄 밤은 12.24 후보 끝 · 12.25 에는 없다 · 부활밤은 성 토요일 저녁, 둘 다 지정 전례일 · 색 · 재분류 밖", () => {
+test("C-6.1-13 저녁 전례(R-6.1-evening) — 부활밤은 성 토요일 저녁이고 지정 전례일 · 색 · 재분류 밖, 성탄 밤은 12.25 그날의 후보다(ADR-083 §1)", () => {
   const xmasEve = resolve("2026-12-24");
-  const last = xmasEve.candidates[xmasEve.candidates.length - 1];
-  same([last.observance.id, last.status, last.evening], ["d1225-성탄-밤", "proper", true]);
-  same(officialId(xmasEve), "grid:advent-4-weekday-thu");   // 12.24 의 대표는 낮(대림 평일) — 저녁 후보는 판정 밖
+  assert.ok(!xmasEve.candidates.some((c) => c.observance.id === "d1225-성탄-밤" || c.evening), "12.24 에는 성탄 밤도 저녁 후보도 없다");
+  same(officialId(xmasEve), "grid:advent-4-weekday-thu");
   const xmas = resolve("2026-12-25");
-  assert.ok(!xmas.candidates.some((c) => c.observance.id === "d1225-성탄-밤"), "12.25 에는 성탄 밤이 없다");
-  same(officialId(xmas), "d1225-dawn");   // 12.25 의 대표는 낮 · 새벽 가운데 id 순(C-6.1-8) — 항상 참이던 확인을 id 로(PR #349 리뷰)
+  const night = cand(xmas, "d1225-성탄-밤");
+  same([night.status, night.evening], ["proper", undefined]);   // 그날 낮의 후보와 같이 판정에 든다
+  same(officialId(xmas), "d1225-dawn");   // 12.25 의 대표는 세 대축일 가운데 id 순(C-6.1-8). 합성 표의 id 라 새벽이고, 실데이터는 낮이다
   const sat = rb("2026-04-04");
   same(sat.candidates.filter((c) => c.evening).map((c) => c.observance.id), ["t-부활밤"]);
   same([officialId(sat), sat.color], ["t-holy-sat", "red"]);
   for (const d of ["2026-04-05", "2026-12-23", "2026-12-26"]) assert.ok(!resolve(d).candidates.some((c) => c.evening), d);
-  // 상수는 두 id 뿐 — 늘면 이 확인과 설계서 R-6.1-evening 을 함께 고친다
-  same(Object.entries(vm.runInContext("EVENING_LITURGIES", ctx)), [["t-부활밤", 0], ["d1225-성탄-밤", -1]]);
+  // 상수는 부활밤 하나뿐 — 늘면 이 확인과 설계서 R-6.1-evening 을 함께 고친다
+  same([...vm.runInContext("EVENING_LITURGIES", ctx)], ["t-부활밤"]);
 });
 
 test("C-6.3-2 재일 판정에 저녁 후보는 들지 않는다 — 저녁 전례가 사순의 대축일이어도 그날 낮의 소재일은 그대로(→ R-6.1-evening)", () => {

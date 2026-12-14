@@ -93,8 +93,6 @@
 /**
  * 캘린더 묶음의 인덱스(설계서 §5.4 권장 인덱스 1 · 2 · 4). `movable` 은 규칙 파생 전례일의
  * 연도 메모다 — 표에 의존하므로 `anchorCache` 처럼 순수 파생값이 아니라 인덱스에 붙는다.
- * `eveningTomorrowDays` 는 내일로 정의돼 오늘 저녁에 드리는 저녁 전례(→ R-6.1-evening)의 정의 월일 — `resolveDateIn`
- * 이 그 전날에만 내일의 전례일을 본다. null(규칙 · 음력 행이 끼어 미리 모른다) · 없음(손으로 만든 인덱스)이면 날마다 본다.
  * `saintFeasts` 는 세례명의 성인 식별자 → 그 성인이 지키는 축일의 전례일 id(ADR-041 §5, 월별 축일 표의 `saints`). 없으면(손으로 만든 인덱스,
  * 업데이트 전의 표) 세례명 줄이 없다.
  * @typedef {{
@@ -103,7 +101,6 @@
  *   ordinal: ReturnType<typeof buildOrdinalIndex>,
  *   kasi: {years?: Record<string, Record<string, string>>} | null,
  *   movable: Map<number, Map<string, Observance[]>>,
- *   eveningTomorrowDays?: Set<string> | null,
  *   saintFeasts?: Map<string, string[]>,
  * }} CalendarIndex
  */
@@ -772,17 +769,16 @@ const DATED_WEEKDAY_NAMES = Object.freeze({
  * 계산(옮김 계산, §6.5 `computeTransfers`)에도. 후보 목록 맨 끝에 `evening: true` 로 실려 독서 화면에서 칩으로 고른다.
  * 성 토요일에 걸린 주요축일을 미는 것은 성 토요일 행 자신이다(데이터 등급 「대축일」 · prec 1 — 사용자 결정
  * 2026-10-15 「성 토요일은 부활밤에 밀리지 않아」, → R-6.3-holy-week-guard).
- * 값은 데이터의 정의 날짜에서 실제로 드리는 날까지의 날 수다: 부활밤은 정의 날짜(성 토요일 — `easter_offset: -1`)
- * 그날 저녁(0), 성탄 밤은 12.25 로 정의돼 있지만 전날 12.24 저녁(-1 — 2024 · 2025 · 2026 책자가 12.24 칸에
- * 「성탄밤 [백]」으로 싣는다). 이 둘만 지원한다 — 다른 값이면 후보가 어느 날에도 실리지 않으므로 타입이 막는다.
- * 키는 정의 표의 id 다 — 실데이터 테스트가 두 id 의 실재를 지킨다.
- * @type {Readonly<Record<string, 0 | -1>>}
+ * 저녁 전례는 정의 날짜 그날 저녁에 드린다. 지금은 부활밤 하나다(정의 날짜가 성 토요일 — `easter_offset: -1`).
+ * 성탄 밤은 12.24 저녁 전례였다가, 원칙대로 정의 날짜(12.25) 0시에 드리는 그날의 전례일이 되었다(ADR-083 §1).
+ * 값은 정의 표의 id 다 — 실데이터 테스트가 실재를 지킨다.
+ * @type {ReadonlySet<string>}
  */
-const EVENING_LITURGIES = Object.freeze({ "t-부활밤": 0, "d1225-성탄-밤": -1 });
+const EVENING_LITURGIES = Object.freeze(new Set(["t-부활밤"]));
 
 /** 저녁 전례인가(→ R-6.1-evening) — 그날의 판정 · 옮김 계산이 이 행을 빼고 센다. @param {Observance} obs */
 function isEveningLiturgy(obs) {
-  return Object.prototype.hasOwnProperty.call(EVENING_LITURGIES, obs.id);
+  return EVENING_LITURGIES.has(obs.id);
 }
 
 // ── §5.2 표기 정규화 · 공용 ──
@@ -909,27 +905,8 @@ function buildCalendarIndex(tables) {
     ordinal: buildOrdinalIndex(t.ordinalWeeks || null),
     kasi: t.kasi && typeof t.kasi === "object" ? t.kasi : null,
     movable: new Map(),
-    eveningTomorrowDays: eveningTomorrowDaysOf(sanctoralByDate),
     saintFeasts,
   };
-}
-
-/**
- * 내일로 정의돼 오늘 저녁에 드리는 저녁 전례(`EVENING_LITURGIES` 값 −1)의 정의 월일(→ R-6.1-evening — 성탄 밤 12.25).
- * 날짜로 정의된 월별 축일(sanctoral) 행만 미리 알 수 있다 — 그 밖(규칙 · 음력 행이거나 표에 없음)이면 null 이라 날마다 내일을 본다.
- * @param {Map<string, Observance[]>} sanctoralByDate
- * @returns {Set<string> | null}
- */
-function eveningTomorrowDaysOf(sanctoralByDate) {
-  /** @type {Set<string>} */
-  const days = new Set();
-  for (const [id, offset] of Object.entries(EVENING_LITURGIES)) {
-    if (offset !== -1) continue;
-    const md = [...sanctoralByDate].find(([, rows]) => rows.some((r) => r.id === id));
-    if (!md) return null;
-    days.add(md[0]);
-  }
-  return days;
 }
 
 /**
@@ -1696,8 +1673,8 @@ function fastOf(resolved) {
 /**
  * 그 날의 후보 **전부**(§5.5) — 출처 다섯: ① 격자 ② 양력 날짜 ③ 음력(②, ③은 월별 축일) ④ 규칙 파생 ⑤ 옮겨 온 축일.
  * ①~④ 가 그 날짜의 고유 후보(`proper`)이고 ⑤ 만 다른 날짜에서 온다 — 다만 저녁 전례(→ R-6.1-evening)는
- * 자리를 옮긴다: 그 날짜로 정의돼 그날 저녁에 드리는 것(부활밤)은 고유 후보에서 빼 끝에 저녁 후보로, 다음 날짜로
- * 정의돼 그날 저녁에 드리는 것(성탄 밤)은 그날의 저녁 후보로 가져온다(`evening: true` · `proper` — 판정에 넣지 않는다).
+ * 자리를 옮긴다: 그 날짜로 정의돼 그날 저녁에 드리는 것(부활밤)은 고유 후보에서 빼 끝에 저녁 후보로 둔다(`evening: true`
+ * · `proper` — 판정에 넣지 않는다).
  * 옮김 계산의 옮겨 간 축일 색인에 있는 고유 후보는 `transferred_out` 으로, 선택 봉헌은 `optional` 로 덧붙는다. 그 위에서
  * B1 이 지정 전례일을 정하고 밀린 고유 후보를 재분류하며(`settle`) 그날의 색을 낸다(`dayColorsOf`). 후보는 하나도
  * 버리지 않는다(ADR-036 §7 「밀린 독서 보존」).
@@ -1714,19 +1691,11 @@ function resolveDateIn(index, dateStr, pass) {
   /** @type {Map<string, Candidate>} */
   const departed = new Map();
   for (const c of pass.departures.get(dateStr) || []) departed.set(c.observance.id, c);
-  // 저녁 전례(→ R-6.1-evening)는 어떤 판정(지정 전례일 · 색 · 재분류 — `settle`)에도 넣지 않는다. 오늘로 정의돼 오늘 저녁에
-  // 드리는 것(부활밤)과 내일로 정의돼 오늘 저녁에 드리는 것(성탄 밤 — 12.24 저녁)이 오늘의 저녁 후보이고, 오늘로
-  // 정의됐지만 전날 저녁에 드리는 것(12.25 의 성탄 밤)은 오늘의 후보가 아니다. 내일의 전례일은 내일로 정의된 저녁
-  // 전례가 있는 날에만 모은다 — 날마다 모으면 조회가 한 번 더 돈다(PR #349 리뷰 — 12.31 엔 다음 해 표까지 만든다).
+  // 저녁 전례(→ R-6.1-evening — 부활밤)는 어떤 판정(지정 전례일 · 색 · 재분류 — `settle`)에도 넣지 않는다. 오늘로 정의돼
+  // 오늘 저녁에 드리는 것이 오늘의 저녁 후보다. 성탄 밤은 12.25 그날의 후보다(ADR-083 §1)
   const ownRows = ownObservancesOn(index, dateStr);
-  const tomorrow = shift(dateStr, 1);
-  const eves = index.eveningTomorrowDays;
   /** @type {Observance[]} */
-  const eveningRows = [
-    ...ownRows.filter((o) => EVENING_LITURGIES[o.id] === 0),
-    ...(!eves || eves.has(monthDayOf(tomorrow))
-      ? ownObservancesOn(index, tomorrow).filter((o) => EVENING_LITURGIES[o.id] === -1) : []),
-  ];
+  const eveningRows = ownRows.filter(isEveningLiturgy);
   /** @type {Candidate[]} */
   const feasts = ownRows
     .filter((o) => !isEveningLiturgy(o))

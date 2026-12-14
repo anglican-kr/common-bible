@@ -522,9 +522,9 @@ def test_old_table_without_observance_ids_counts_as_not_loaded(mobile_context):
     assert page.locator(".lect-reading").count() == 0
     page.goto(f"{BASE}/calendar/list/2026-12-25")
     page.wait_for_selector(".cal-list li[data-date='2026-12-25']")
-    # 12.25는 감사성찬례가 둘(성탄 새벽, 낮)이고 전례일 이름이 이름 칸 안의 작은 글이다(ADR-060 §2). 이름만 견준다
+    # 12.25는 감사성찬례가 셋(성탄 밤, 새벽, 낮)이고 전례일 이름이 이름 칸 안의 작은 글이다(ADR-060 §2, ADR-083). 이름만 견준다
     names = page.eval_on_selector_all("li[data-date='2026-12-25'] .cal-row-office", "els => els.map(e => e.firstChild.textContent)")
-    assert names == ["감사성찬례", "감사성찬례"], names
+    assert names == ["감사성찬례", "감사성찬례", "감사성찬례"], names
 
 
 def test_list_drops_office_lines_when_the_table_fails(mobile_context):

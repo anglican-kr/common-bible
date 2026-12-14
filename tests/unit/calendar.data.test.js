@@ -172,14 +172,17 @@ test("고유명 평일 — 2026-03-30 성주간 월요일 · 2026-02-19 재의 �
   assert.strictEqual(day("2026-03-03").cellName, "");   // 번호 있는 사순 평일
 });
 
-test("저녁 전례 — 평일 12.24 칸은 이름 없이(성탄 밤은 줄에 「· 저녁」), 성 토요일 칸은 「성 토요일」(PR #349 — R-6.1-evening)", { skip: SKIP }, () => {
-  // 1900 ~ 2100 의 평일 12.24 칸이 「성탄 밤」 이름에 그날 색(자) 점을 달던 결함(PR #349 리뷰) — 그날의 대표는 대림 평일이다
+test("저녁 전례 — 평일 12.24 칸은 이름 없이, 12.25 칸은 성탄 낮이고 밤과 새벽은 줄에, 성 토요일 칸은 「성 토요일」(PR #349 — R-6.1-evening, ADR-083)", { skip: SKIP }, () => {
+  // 평일 12.24 칸이 저녁 전례 「성탄 밤」 이름에 그날 색(자) 점을 달던 결함(PR #349 리뷰)이 있었다. 성탄 밤은 이제 12.25 그날의 후보다(ADR-083 §1)
   for (let y = 2025; y <= 2034; y++) {
     const eve = `${y}-12-24`;
     const d = day(eve);
+    assert.ok(!others(d).some((o) => o.startsWith("성탄 밤")), `${eve} ${others(d)}`);
     if (d.weekday === 0) { assert.strictEqual(d.cellName, "대림4주", eve); continue; }   // 주일이면 대림 4주일
     assert.strictEqual(d.cellName, "", eve);
-    assert.ok(others(d).includes("성탄 밤 · 저녁"), `${eve} ${others(d)}`);
+    const xmas = day(`${y}-12-25`);
+    same([xmas.cellName, codes(xmas.colors)], ["성탄 낮", ["white"]], `${y}-12-25`);
+    assert.ok(["성탄 밤", "성탄 새벽"].every((n) => others(xmas).includes(n)), `${y}-12-25 ${others(xmas)}`);
   }
   for (const sat of ["2026-04-04", "2027-03-27", "2042-04-05"]) {
     const d = day(sat);
@@ -343,7 +346,8 @@ test("목록 줄 — 주일, 전례년 첫날, 옮겨 온 축일, 저녁 전례,
   // 설과 겹쳐 옮겨 온 해는 안내가 이어져 있다(「2월 2일에서 옮겨 옴 · 1월 31일로 옮겨 지킬 수 있음」). 옮겨 옴만 뺀다
   const lunar = rowOf("2049-02-03");
   assert.ok(lunar.lines.includes("1월 31일로 옮겨 지킬 수 있음") && !lunar.label.includes("옮겨 옴"), lunar.label);
-  assert.ok(rowOf("2026-12-24").lines.includes("성탄 밤 · 저녁"));
+  // 성탄 밤은 12.25 그날의 전례일이라 「· 저녁」이 없고, 12.24 줄에는 없다(ADR-083 §1)
+  assert.ok(rowOf("2026-12-25").lines.includes("성탄 밤") && !rowOf("2026-12-24").lines.some((l) => l.startsWith("성탄 밤")), rowOf("2026-12-25").lines.join(" | "));
   same(rowOf("2026-12-13").colors.map((c) => c.code), ["violet"]);   // 대림 3주일의 장미, 청은 전례독서 머리에만
   assert.ok(headModel("2026-12-13").colorAlt.length > 0);
 });
@@ -395,26 +399,26 @@ test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영�
   same([...weeks].sort(), ["대림 N주", "부활 N주", "사순 N주", "사순 시작", "성주간", "성탄 N주", "성탄 후 주간", "연중 N주"]);
 });
 
-test("목록 줄 — 감사성찬례가 둘 이상인 날은 모두 적고 저마다 전례일 이름을 단다(사용자 결정 2026-12-14, ADR-060 §2)", { skip: SKIP }, () => {
+test("목록 줄 — 감사성찬례가 둘 이상인 날은 모두 적고 저마다 전례일 이름을 단다(사용자 결정 2026-12-14, ADR-060 §2, ADR-083)", { skip: SKIP }, () => {
   const eucharists = (d) => rowOf(d).readings.filter((x) => x.name === "감사성찬례");
   const notes = (d) => eucharists(d).map((x) => x.note);
-  same(notes("2026-12-24"), ["성탄 1일 전", "성탄 밤"]);
-  same(notes("2028-12-24"), ["대림 4주일", "성탄 밤"]);   // 주일인 12.24
-  // 성탄 감사성찬례의 차례는 밤, 새벽, 낮이다. 밤은 편의상 12.24 저녁에 둔다(사용자 확인 2026-12-14). 저녁 전례는 맨 뒤다
-  same(notes("2026-12-25"), ["성탄 새벽", "성탄 낮"]);
+  // 성탄 밤은 12.25 0시의 감사성찬례다(ADR-083 §1). 12.24는 감사성찬례가 하나라 이름을 달지 않는다
+  same(notes("2026-12-24"), [null]);
+  same(notes("2028-12-24"), [null]);   // 주일인 12.24
+  // 성탄 감사성찬례의 차례는 밤, 새벽, 낮이다(사용자 확인 2026-12-14). 저녁 전례는 맨 뒤다
+  same(notes("2026-12-25"), ["성탄 밤", "성탄 새벽", "성탄 낮"]);
   same(notes("2026-04-04"), ["성 토요일", "부활밤"]);
   // 장절은 그 전례일을 처음 연 전례독서 화면의 독서다
   const labels = (d, obs = null) => headModel(d, "", "", obs).slots.map((s) => s.label);
-  for (const [d, first, second] of [["2026-12-24", null, "d1225-성탄-밤"], ["2026-12-25", "d1225-성탄-새벽", null], ["2026-04-04", null, "t-부활밤"]]) {
-    same(eucharists(d).map((x) => x.refs), [labels(d, first), labels(d, second)], d);
-  }
+  same(eucharists("2026-12-25").map((x) => x.refs), [labels("2026-12-25", "d1225-성탄-밤"), labels("2026-12-25", "d1225-성탄-새벽"), labels("2026-12-25")]);
+  same(eucharists("2026-04-04").map((x) => x.refs), [labels("2026-04-04"), labels("2026-04-04", "t-부활밤")]);
   // 고르는 독서(추수감사주일, 사계재의 지향, 주일로 옮겨 지킬 수 있는 공현대축일과 승천대축일, 설날)는 늘어놓지 않는다
   // 감사성찬례는 하나이고 전례일 이름을 달지 않는다(트랙 이름은 그대로다)
   for (const d of ["2026-11-15", "2026-09-18", "2026-01-04", "2026-05-17", "2026-02-17"]) {
     const [note, ...rest] = notes(d);
     assert.ok(!rest.length && [null, "연속 독서", "복음 주제"].includes(note), `${d}: ${notes(d)}`);
   }
-  // 그런 날은 12.24, 12.25, 성 토요일뿐이다. 새 날이 생기면 그날의 감사성찬례가 정말 둘인지 정한다
+  // 그런 날은 12.25와 성 토요일뿐이다. 새 날이 생기면 그날의 감사성찬례가 정말 둘인지 정한다
   const found = new Set();
   for (let d = "2025-01-01"; d <= "2050-12-31"; d = ctx.addDays(d, 1)) {
     const ids = ctx.otherEucharistIdsOf(headModel(d));
@@ -422,7 +426,7 @@ test("목록 줄 — 감사성찬례가 둘 이상인 날은 모두 적고 저�
     const holySaturday = ctx.addDays(ctx.easterDate(Number(d.slice(0, 4))), -1);
     found.add(`${d === holySaturday ? "성 토요일" : d.slice(5)} ${ids.join()}`);
   }
-  same([...found].sort(), ["12-24 d1225-성탄-밤", "12-25 d1225-성탄-새벽", "성 토요일 t-부활밤"]);
+  same([...found].sort(), ["12-25 d1225-성탄-밤,d1225-성탄-새벽", "성 토요일 t-부활밤"]);
 });
 
 test("주간 라벨 — 주 번호가 없는 주일과 주 중간에 절기가 바뀌는 날(ADR-060 §2, 사용자 결정 2026-11-27)", { skip: SKIP }, () => {

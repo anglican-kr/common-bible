@@ -178,8 +178,8 @@ function cellCandidateOf(resolved) {
   const grid = isGrid(official) ? official : resolved.candidates.find(isGrid) || null;
   if (grid && resolved.coord && resolved.coord.type === "sunday") return grid;
   if (grid && grid.observance.properWeekday === true) return grid;
-  // 저녁 전례(성탄 밤 — 12.24 저녁)는 그날의 이름이 아니다(→ 설계서 R-6.1-evening — 그날 낮의 대표 · 색에 참여하지 않는다) —
-  // 칸에 실으면 「성탄 밤」 이름에 그날 색(자) 점이 붙는다(PR #349 리뷰). 목록 줄에는 「· 저녁」 상태 표시로 남는다.
+  // 저녁 전례(부활밤 — 성 토요일 저녁)는 그날의 이름이 아니다(→ 설계서 R-6.1-evening — 그날 낮의 대표 · 색에 참여하지 않는다) —
+  // 칸에 실으면 「부활밤」 이름에 그날 색(홍) 점이 붙는다(PR #349 리뷰). 목록 줄에는 「· 저녁」 상태 표시로 남는다.
   return resolved.candidates.find((c) => !isGrid(c) && !isQuietFeast(c) && !isAwayCandidate(c) && c.status !== "optional" && !c.evening) || null;
 }
 
@@ -441,13 +441,12 @@ function rowLevelOf(m) {
 }
 
 /**
- * 한 축일에 감사성찬례를 여럿 드리는 날의 차례(ADR-060 §2). 성탄은 밤, 새벽, 낮이다. 성탄 밤은 편의상 12.24 저녁으로 옮겨 두었으므로(설계서
- * R-6.1-evening) 12.25의 줄에서는 새벽, 낮이다(사용자 확인 2026-12-14).
+ * 한 축일에 감사성찬례를 여럿 드리는 날의 차례(ADR-060 §2). 성탄은 밤, 새벽, 낮이다. 셋 다 12.25의 감사성찬례다(ADR-083 §1).
  */
 const EUCHARIST_ORDER = ["d1225-성탄-밤", "d1225-성탄-새벽", "d1225-성탄-낮"];
 
 /**
- * 목록 줄의 감사성찬례를 드리는 때의 차례로 놓는 비교 함수(ADR-060 §2). 저녁 전례(12.24의 성탄 밤, 성 토요일의 부활밤)는 맨 뒤이고, 같은 축일의
+ * 목록 줄의 감사성찬례를 드리는 때의 차례로 놓는 비교 함수(ADR-060 §2). 저녁 전례(성 토요일의 부활밤)는 맨 뒤이고, 같은 축일의
  * 감사성찬례끼리는 `EUCHARIST_ORDER`의 차례다. 표에 없는 감사성찬례는 표에 있는 것보다 앞이고, 같은 자리끼리는 받은 차례 그대로다(정렬이 안정적이다).
  * @param {LectionaryModel} a @param {LectionaryModel} b
  */
@@ -458,8 +457,8 @@ function byEucharistTime(a, b) {
 }
 
 /**
- * 그날 따로 드리는 다른 감사성찬례의 전례일 id(ADR-060 §2). 전례독서 목록의 줄 가운데 처음 보이는 독서와 다른 때에 드리는 것이다. 저녁 전례(12.24의
- * 성탄 밤, 성 토요일의 부활밤, 설계서 R-6.1-evening)와 같은 날 지키는 다른 대축일(12.25의 성탄 새벽)이다. 대축일 둘이 한 날에 겹치면 옮김 계산이
+ * 그날 따로 드리는 다른 감사성찬례의 전례일 id(ADR-060 §2). 전례독서 목록의 줄 가운데 처음 보이는 독서와 다른 때에 드리는 것이다. 저녁 전례(성
+ * 토요일의 부활밤, 설계서 R-6.1-evening)와 같은 날 지키는 다른 대축일(12.25의 성탄 밤과 새벽)이다. 대축일 둘이 한 날에 겹치면 옮김 계산이
  * 하나를 옮기므로, 한 날에 함께 남은 대축일은 한 축일의 여러 감사성찬례다(성탄일은 밤, 새벽, 낮의 세 감사성찬례. ADR-044 §3). 그 밖의 줄(사계재의
  * 지향, 추수감사주일과 연중 주일, 설날과 평일, 대체 독서, 옮겨 지킬 수 있는 축일)은 한 감사성찬례에서 고르는 독서라 넣지 않는다. 줄에 적는 차례는
  * `byEucharistTime`이 정한다.
@@ -607,7 +606,7 @@ function listRowOf(m, today, week, office = null, more = []) {
   // 축성일은 그날이 평일이어도 백색, `ownColor`)은 머리의 색 그대로다
   const dayColors = m.ownColor ? m.colors.map((code) => ({ code, or: false })) : calendarColorsOf(m.resolved);
   const colorNamesText = colorNames(dayColors);
-  // 감사성찬례가 둘 이상인 날(12.24의 성탄 밤, 12.25의 성탄 새벽과 낮, 성 토요일의 부활밤)은 모두 적고, 저마다 「감사성찬례」 아래에 전례일의 이름을
+  // 감사성찬례가 둘 이상인 날(12.25의 성탄 밤과 새벽과 낮, 성 토요일의 부활밤)은 모두 적고, 저마다 「감사성찬례」 아래에 전례일의 이름을
   // 적어 구별한다(사용자 결정 2026-12-14, ADR-060 §2). 이름은 전례독서 목록의 줄 이름이고, 차례는 드리는 때의 차례다(성탄은 밤, 새벽, 낮)
   const eucharists = [m, ...more].filter((x) => (x.slots || []).length).sort(byEucharistTime);
   // 하나만 남아도 그날 처음 보이는 독서가 아니면(그날의 독서가 없고 저녁 전례만 있으면) 이름을 적는다. 그날의 독서로 읽히지 않게 한다
@@ -2848,7 +2847,7 @@ async function renderListView(param, today, isStale) {
     const resolveIn = (/** @type {string | null} */ d) => (d === date ? resolved : (d !== null && isComputableDate(d) ? resolveDate(d) : null));
     const sundayOf = () => resolveIn(sundayDate);
     const mondayOf = () => resolveIn(sundayDate !== null ? addDays(sundayDate, 1) : null);
-    // 그날 따로 드리는 다른 감사성찬례는 그 전례일을 처음 연 화면의 독서다(ADR-060 §2). 12.24, 12.25, 성 토요일에만 있다
+    // 그날 따로 드리는 다른 감사성찬례는 그 전례일을 처음 연 화면의 독서다(ADR-060 §2). 12.25와 성 토요일에만 있다
     const more = otherEucharistIdsOf(m).flatMap((obs) => lectionaryModelOf(resolved, { obs, track: null, set: null, collect: null }) || []);
     // 줄을 더할 때마다 다시 본다. 처음에 받지 못한 표를 뒤에서 받았으면 그 뒤에 더하는 줄부터 싣는다
     return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf), isOfficeLoaded() ? findOffice(date) : null, more);

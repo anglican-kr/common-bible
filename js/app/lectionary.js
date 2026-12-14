@@ -19,9 +19,9 @@
 // docs/changes/2026-10-12-lectionary-view.md):
 //   미결25 고유 독서 없는 축일의 초기 독서 = 격자(그날의 주일 · 평일) 독서 — 책자대로. 헤더 제목은 고른 전례일, 색은 고른
 //          본문의 색 하나(headerColors — 격자면 그날의 대표색 + 대체색, 2026-12-01), 본기도는 고른 전례일의 것. (닫힘)
-//   미결20 성 토요일 · 성탄 밤: 저녁 전례 — 엔진이 부활밤(성 토요일 저녁) · 성탄 밤(12.24 저녁)을 그날의 대표에서 빼고
-//          후보 끝에 `evening` 으로 싣는다(사용자 결정 2026-10-15, 닫힘). 전례독서 목록의 상태 표시 「· 저녁」, 헤더 색은 「고른 본문의 색」
-//          — 성 토요일(그날의 대표)은 홍, 부활밤을 누르면 백.
+//   미결20 성 토요일 · 성탄 밤: 저녁 전례 — 엔진이 부활밤(성 토요일 저녁)을 그날의 대표에서 빼고 후보 끝에 `evening` 으로
+//          싣는다(사용자 결정 2026-10-15, 닫힘). 전례독서 목록의 상태 표시 「· 저녁」, 헤더 색은 「고른 본문의 색」 — 성 토요일(그날의
+//          대표)은 홍, 부활밤을 누르면 백. 성탄 밤은 12.24 저녁이었다가 12.25 그날의 전례일이 되었다(ADR-083 §1, 2026-12-14).
 //   미결38 대안 세트: 「또는」 대안과 트랙은 달라지는 항목 수와 상관없이 독서 카드로 통째로 고른다(사용자 결정 2026-11-05), 조건부는
 //          「…로 지킬 때」가 카드 이름, 괄호 선택 구절 세트는 바탕 세트에 합쳐 긴 본문 + 〔 〕 표시. (닫힘)
 //   미결42 전례독서 목록의 이름은 괄호 설명을 뗀 이름이고, 전체 이름은 title 속성. 주기와 독서 N은 붙이지 않는다 — 제목 아래 줄과
@@ -346,7 +346,7 @@ function shortName(name) {
  * @param {Candidate} c
  */
 function statusSuffix(c) {
-  // 저녁 전례(부활밤 — 성 토요일 저녁, 성탄 밤 — 12.24 저녁): 그날의 대표가 아니라 그날 저녁의 감사성찬례(설계서 R-6.1-evening)
+  // 저녁 전례(부활밤 — 성 토요일 저녁): 그날의 대표가 아니라 그날 저녁의 감사성찬례(설계서 R-6.1-evening)
   if (c.evening) return " · 저녁";
   if (c.observance.rank === "commemoration") return " · 기념일";
   switch (c.status) {
@@ -1155,12 +1155,32 @@ function withObs(search, obs) {
 }
 
 /**
- * 그날의 저녁 전례(교회력 계산이 후보에 「저녁」으로 싣는 전례일, 설계서 R-6.1-evening)의 식별자. 지금은 12월 24일의 성탄 밤과 성 토요일의
- * 부활밤이다. 날짜를 따로 적지 않고 교회력 계산을 따른다(ADR-074 §5). 없으면 `null`.
+ * 그날의 저녁 전례(교회력 계산이 후보에 「저녁」으로 싣는 전례일, 설계서 R-6.1-evening)의 식별자. 지금은 성 토요일의 부활밤이다. 날짜를
+ * 따로 적지 않고 교회력 계산을 따른다(ADR-074 §5). 없으면 `null`.
  * @param {Candidate[]} candidates @returns {string | null}
  */
 function eveningLiturgyId(candidates) {
   return candidates.find((c) => c.evening)?.observance.id ?? null;
+}
+
+/**
+ * 자정에 시작하는 감사성찬례(ADR-083 §2). 성탄 밤은 성탄일 0시에 시작하는 것이 원칙이라, 시각으로 연 화면이 그날 0시부터 5시 전이면 감사성찬례
+ * 탭을 성탄 밤으로 연다. 5시부터는 시각표대로 아침기도다(ADR-074 §1).
+ */
+const MIDNIGHT_LITURGY_ID = "d1225-성탄-밤";
+/** 자정 전례를 여는 끝 시각(자정부터의 분). 이 시각부터 아침기도다. */
+const MIDNIGHT_LITURGY_END = 5 * 60;
+
+/**
+ * 시각으로 연 화면이 감사성찬례 탭에서 먼저 고르는 전례일(ADR-074 §5, ADR-083 §2). 해 질 때부터 자정 전이면 그날의 저녁 전례(부활밤),
+ * 자정부터 5시 전이면 그날 지키는 자정 전례(성탄 밤)다. 그때 그 전례가 없으면 `null`이라 시각표대로 연다.
+ * @param {Candidate[]} candidates @param {number} minutes  기기 시각(자정부터의 분) @param {number} eveningStart  저녁기도를 여는 시각(`officeTabAt`과 같다)
+ * @returns {string | null}
+ */
+function timedLiturgyId(candidates, minutes, eveningStart) {
+  if (minutes >= eveningStart) return eveningLiturgyId(candidates);
+  if (minutes >= MIDNIGHT_LITURGY_END) return null;
+  return candidates.some((c) => c.observance.id === MIDNIGHT_LITURGY_ID && c.status === "proper") ? MIDNIGHT_LITURGY_ID : null;
 }
 
 /**
@@ -3296,29 +3316,32 @@ async function renderLectionaryView(parsed) {
   const minutes = now.getHours() * 60 + now.getMinutes();
   const eveningStart = parsed.byTime ? eveningStartOf(loadSunsetPlace(), now, Intl.DateTimeFormat().resolvedOptions().timeZone).minutes : 0;
   let office = parsed.byTime ? officeTabAt(minutes, settingForm() !== "readings", eveningStart) : parsed.office ?? null;
-  // 저녁 전례(ADR-074 §5). 시각으로 연 화면이 해 질 때부터 자정 전이고 그날에 저녁 전례(성탄 밤, 부활밤)가 있으면, 설정 「성무일과」와 상관없이
-  // 감사성찬례 탭을 그 저녁 전례로 연다. 후보는 교회력 계산이 정하므로 탭을 고르기 전에 교회력 자료를 기다린다. 받지 못하면 저녁 전례가 없는
-  // 것으로 두고, 아래에서 같은 자료를 기다리는 곳이 실패 화면을 낸다
+  // 시각으로 고르는 전례(ADR-074 §5, ADR-083 §2). 시각으로 연 화면이 해 질 때부터 자정 전이고 그날에 저녁 전례(부활밤)가 있거나, 자정부터 5시
+  // 전이고 그날에 자정 전례(성탄 밤)가 있으면, 설정 「성무일과」와 상관없이 감사성찬례 탭을 그 전례로 연다. 후보는 교회력 계산이 정하므로 탭을
+  // 고르기 전에 교회력 자료를 기다린다. 받지 못하면 그 전례가 없는 것으로 두고, 아래에서 같은 자료를 기다리는 곳이 실패 화면을 낸다
   /** @type {string | null} */
-  let eveningObs = null;
-  if (parsed.byTime && minutes >= eveningStart) {
+  let timedObs = null;
+  const isEvening = minutes >= eveningStart;
+  if (parsed.byTime && (isEvening || minutes < MIDNIGHT_LITURGY_END)) {
     // Start the other tables now: waiting for the calendar alone would put them one round trip later on a cold load.
     // Their failures are reported where they are awaited below.
     preloadLectionary().catch(() => {});
     preloadOffice().catch(() => {});
     try {
       await preloadCalendar();
-      eveningObs = eveningLiturgyId(resolveDate(date)?.candidates ?? []);
+      timedObs = timedLiturgyId(resolveDate(date)?.candidates ?? [], minutes, eveningStart);
     } catch { /* the Promise.all below draws the failure screen */ }
     if (isStale()) return PAGE_TITLE;
-    if (eveningObs) office = null;
+    if (timedObs) office = null;
   }
   // 캘린더나 시작 화면에서 열면 탭 줄이 아직 없다. 그 줄의 밑줄은 앞 시간대의 탭에서 온다(ADR-066 §4). 탭 줄이 있으면 누른 탭처럼 앞 탭에서 온다
   if (parsed.byTime && !$tabs.querySelector(".lect-tab")) {
     const tab = office ?? "eucharist";
     const fixed = showsFixed(tab);
-    // 저녁 전례의 앞 시간대도 그날 낮의 감사성찬례라 밑줄이 움직이지 않는다(ADR-074 §5)
-    openingFrom = eveningObs ? "eucharist" : hourBefore(tab, fixed.includes("compline"), fixed.includes("midday") && minutes >= 14 * 60);
+    // 저녁 전례의 앞 시간대도 그날 낮의 감사성찬례라 밑줄이 움직이지 않는다(ADR-074 §5). 자정 전례의 앞 시간대는 전날 밤이라, 아침기도처럼
+    // 밤기도(탭 줄에 없으면 저녁기도)에서 온다(ADR-083 §2)
+    openingFrom = timedObs ? (isEvening ? "eucharist" : hourBefore("morning", fixed.includes("compline")))
+      : hourBefore(tab, fixed.includes("compline"), fixed.includes("midday") && minutes >= 14 * 60);
   }
   markTab(office ?? "eucharist");
   // 형식(ADR-059 §1). 주소가 정하고, 설정을 따라 연 기록은 설정이 바뀌었으면 새 설정을 따른다(`officeBodyOf`). 시각으로 고른 성무일과 탭은
@@ -3349,9 +3372,9 @@ async function renderLectionaryView(parsed) {
   const resolved = resolveDate(date);
   if (!resolved) return pickAnotherDate("이 날짜는 교회력에 없습니다");
   // 오늘의 주소에는 날짜가 없다. 탭도 그 주소에 붙여, 다음 날 다시 열면 그날의 같은 탭이다
-  // 시각으로 고른 저녁 전례는 날짜를 넣은 주소에 적는다. 날짜 없는 주소는 늘 기기의 오늘로 읽혀, 자정을 넘겨 새로 고치면 다음 날이 되어
-  // 그 저녁 전례를 찾지 못한다(코드 리뷰 2026-12-11)
-  const base = parsed.date || eveningObs ? `/lectionary/${date}` : "/lectionary";
+  // 시각으로 고른 전례(저녁 전례, 자정 전례)는 날짜를 넣은 주소에 적는다. 날짜 없는 주소는 늘 기기의 오늘로 읽혀, 자정을 넘겨 새로 고치면
+  // 다음 날이 되어 그 저녁 전례를 찾지 못한다(코드 리뷰 2026-12-11)
+  const base = parsed.date || timedObs ? `/lectionary/${date}` : "/lectionary";
   if (office === "midday" || office === "compline") {
     return renderFixedRite(office, resolved, date, base, parsed, /** @type {Promise<boolean>} */ (riteReady), isStale);
   }
@@ -3412,7 +3435,7 @@ async function renderLectionaryView(parsed) {
     commitOffice(tab, lectionaryTabs(base, office, address, body.form, showsFixed(office)), officeChapters, { blocks, collects, pickHref, picks });
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
   }
-  const model = lectionaryModelOf(resolved, eveningObs ? { ...parsed, obs: eveningObs } : parsed);
+  const model = lectionaryModelOf(resolved, timedObs ? { ...parsed, obs: timedObs } : parsed);
   if (!model) return pickAnotherDate("이 날짜는 교회력에 없습니다");
 
   const chapters = await loadSlotChapters(model.slots);
@@ -3421,12 +3444,12 @@ async function renderLectionaryView(parsed) {
   // 그대로 돌아오고(뒤로 가기), 공유한 주소가 받는 사람의 기억과 무관하게 같은 화면이며, 스크롤 기억(ADR-031 — 경로
   // 키)도 이 주소로 잡힌다. route() 의 onRouteEnd 가 이 뒤에 지금 경로를 읽는다(자체 리뷰 2026-10-13).
   // 시각으로 고른 감사성찬례 탭은 주소에서 `office=auto`를 뺀다(ADR-066 §3). 다시 열어도 감사성찬례다
-  // 시각으로 고른 저녁 전례는 주소에 적는다. 새로 고침, 뒤로 가기, 공유한 링크가 같은 화면을 연다(ADR-074 §5)
+  // 시각으로 고른 전례는 주소에 적는다. 새로 고침, 뒤로 가기, 공유한 링크가 같은 화면을 연다(ADR-074 §5, ADR-083 §2)
   const byTimeSearch = parsed.byTime ? withoutQuery(location.search, ["office"]) : location.search;
-  const own = eveningObs ? withObs(byTimeSearch, eveningObs) : byTimeSearch;
+  const own = timedObs ? withObs(byTimeSearch, timedObs) : byTimeSearch;
   const search = model.tracks.length > 1 && model.track ? withTrack(own, model.track) : own;
   // 고른 감사성찬례 탭은 이 화면의 주소다. 다시 눌러도 고른 전례일과 독서 세트, 트랙이 그대로이고 방문 기록이 늘지 않는다(코드 리뷰 2026-11-30)
-  const path = eveningObs ? base : location.pathname;
+  const path = timedObs ? base : location.pathname;
   commit(model, lectionaryTabs(base, null, path + search, settingForm(), showsFixed(null)), chapters);
   if (path + search !== location.pathname + location.search) history.replaceState(history.state, "", path + search);
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다). 주소를 고쳐 쓴 뒤에 적는다. WebKit은 기록 예산을 넘기면
