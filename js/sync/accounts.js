@@ -186,7 +186,9 @@
   }
   const ACCOUNT_KEYS = Object.freeze(accountKeys());
 
-  // Saves the account's keys as they are now under `hash`, in one transaction; resolves once it has completed.
+  // Saves the account's keys as they are now under `hash`, in one transaction; resolves once it has completed. Strict
+  // durability: the keys change right after, so the archive must be on disk when it completes, not after a power loss
+  // could drop it. A browser that does not know the option ignores it.
   /** @param {string} hash @param {string} switchId @returns {Promise<void>} */
   async function archive(hash, switchId) {
     /** @type {Record<string, string | null>} */
@@ -196,7 +198,7 @@
     const rec = { keys, switchId, at: Date.now() };
     await bibleIdb.withStore(USER_DATA_DB, ARCHIVE_STORE, "readwrite", async (store) => {
       await bibleIdb.request(store.put(rec, hash));
-    });
+    }, { durability: "strict" });
   }
 
   /** @param {unknown} x @returns {x is AccountArchive} */

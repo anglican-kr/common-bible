@@ -235,6 +235,16 @@ test("archive와 restoreKeys: 보관한 키가 그대로 돌아온다", async ()
   assert.equal(await accounts.readArchive("nobody"), null);
 });
 
+test("archive: 보관 트랜잭션은 디스크에 쓴 뒤에 끝난다(durability strict)", async () => {
+  // 기본(relaxed)이면 끝난 뒤 디스크에 쓰기 전에 전원이 꺼질 때 보관 기록을 잃을 수 있다. 그때 localStorage는 이미 다음
+  // 계정의 키를 담는다.
+  const page = loadAccounts({ initialStorage: accountStorage });
+  await page.accounts.archive("h1", "s1");
+  const writes = page.transactions.filter((t) => t.db === "bible-user-data" && t.mode === "readwrite");
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].options?.durability, "strict");
+});
+
 test("archive: 트랜잭션이 취소되면 거절한다", async () => {
   const page = loadAccounts({ initialStorage: accountStorage });
   await page.accounts.archive("h1", "old");

@@ -154,6 +154,15 @@ window.addEventListener("storage", (e) => {
   _machine.disable();
 });
 
+// A page restored from the back/forward cache (back past Google's sign-in page) missed the storage events above, and
+// its memory may be another account's: reload when it may no longer write (해석 10).
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted || !window.syncAccounts || window.syncAccounts.writable()) return;
+  window.syncDebugLog?.log({ kind: "ACTION", event: "ACCOUNT_CHANGED_ELSEWHERE", at: "bfcache" });
+  _clearUploadTimer();
+  _reloadApp();
+});
+
 // ── Upload debounce ────────────────────────────────────────────────────────────
 /** @type {ReturnType<typeof setTimeout> | null} */
 let _uploadTimer = null;

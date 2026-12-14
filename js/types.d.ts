@@ -394,6 +394,8 @@ export interface BibleIdb {
     storeName: string,
     mode: IDBTransactionMode,
     fn: (store: IDBObjectStore) => Promise<T>,
+    /** Passed to db.transaction, e.g. { durability: "strict" }; browsers that do not know an option ignore it. */
+    options?: IDBTransactionOptions,
   ) => Promise<T>;
   request: <T>(req: IDBRequest<T>) => Promise<T>;
   done: (tx: IDBTransaction) => Promise<void>;

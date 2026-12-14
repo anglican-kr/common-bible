@@ -774,6 +774,9 @@ function createSyncMachine({ onStateChange, askAccountMerge, reloadApp = () => l
    *   discover divergence on next cycle than to drop into the slow path.
    */
   function _saveCache({ fileId, etag, syncedHash } = {}) {
+    // A request sent before another tab switched accounts may end after the switch removed the cache: its file id is
+    // the previous account's (해석 10). Removing (_clearCache) is harmless and stays.
+    if (!A.writable()) return;
     try {
       // The fingerprint goes before the etag: when storage refuses the second write, an old etag beside a new
       // fingerprint only downloads once more, where a new etag beside an old fingerprint uploads once more.

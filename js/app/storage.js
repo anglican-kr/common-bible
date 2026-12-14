@@ -98,12 +98,19 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
 
   // ── Reading position ──
 
+  // A page that may not write the account's data — another tab switched accounts, or a switch is under way (ADR-080
+  // §3, 구현 계획 해석 10) — leaves the reading position and the legacy bookmark key alone: this file writes them
+  // directly, past the sync store's guard. The settings keys are left out on purpose (ADR-080 §3).
+  /** @returns {boolean} */
+  const accountWritable = () => window.syncAccounts?.writable() !== false;
+
   /**
    * @param {string} bookId
    * @param {number | "prologue"} chapter
    * @param {number | null} [verse]
    */
   function saveReadingPosition(bookId, chapter, verse = null) {
+    if (!accountWritable()) return;
     try {
       const val = { bookId, chapter, verse };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(val));
@@ -128,6 +135,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   function clearReadingPosition() {
+    if (!accountWritable()) return;
     try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
   }
 
@@ -554,6 +562,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
       }
       return changed;
     };
+    if (!accountWritable()) return;
     try {
       const raw = localStorage.getItem(BOOKMARK_KEY);
       const tree = raw ? JSON.parse(raw) : null;

@@ -3628,6 +3628,45 @@ test("113. 같은 세션: B로 로그인한 뒤 userinfo가 실패하고 오프�
   assert.equal(asks, 1, "B의 로그인을 묻는다");
 });
 
+test("114. 다른 탭에서 바꾸기 전에 보낸 올리기가 바꾼 뒤에 끝나도 동기화 캐시에 A의 파일을 적지 않는다", async () => {
+  const world = makeAccountWorld();
+  const bm = (id) => [{ type: "bookmark", id, bookId: "gen", chapter: 1, verse: 1, label: id }];
+  let p = loadAccountPage({ world });
+  await startAccountPage(p);
+  p.store.saveBookmarks(bm("bm-A"));
+  // A로 로그인한다.
+  p = loadAccountPage({ world, shareWith: p });
+  p.localStorage.setItem(SYNC_ENABLED_KEY, "1");
+  await startAccountPage(p, { redirectReturn: true });
+  await p.machine.acceptRedirectCode("code:A", "v");
+  await p.settle();
+  // 둘째 탭이 올리기를 보내고, 그 응답이 늦는다.
+  const t2 = loadAccountPage({ world, shareWith: p });
+  await startAccountPage(t2);
+  t2.machine.enable();
+  await t2.settle();
+  /** @type {() => void} */
+  let release = () => {};
+  const upload = t2.ctx.syncTransport.uploadSyncFile;
+  t2.ctx.syncTransport.uploadSyncFile = (...args) => new Promise((r) => { release = () => r(upload(...args)); });
+  t2.store.saveBookmarks(bm("bm-A2"));
+  t2.machine.requestSync();
+  await t2.settle();
+  // 첫 탭에서 로그아웃하고 B로 로그인해 바꾼다.
+  p.machine.disable();
+  world.refresh.token = null;
+  const pb = loadAccountPage({ world, shareWith: p });
+  pb.localStorage.setItem(SYNC_ENABLED_KEY, "1");
+  await startAccountPage(pb, { redirectReturn: true });
+  await pb.machine.acceptRedirectCode("code:B", "v");
+  await pb.settle();
+  assert.equal(pb.reloads.count, 1, "바꿨다");
+  release();
+  await t2.settle();
+  assert.equal(pb.localStorage.getItem(CACHE_FILE_ID_KEY), null, "B의 캐시가 A의 파일을 가리키지 않는다");
+  assert.equal(pb.localStorage.getItem(CACHE_ETAG_KEY), null);
+});
+
 test("115. 로그인 코드를 받으면 갱신 토큰을 저장하기 전에 업데이트 전의 로그인을 잊는다", async () => {
   /** @type {string[]} */
   const order = [];
