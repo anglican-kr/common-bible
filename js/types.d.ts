@@ -225,6 +225,14 @@ export interface SyncMachineCtx {
   backoffTimer: ReturnType<typeof setTimeout> | null;
 }
 
+// createSyncMachine options (drive-sync.js). askAccountMerge: whether to merge this device's data into the signed-in
+// account (account-ui.js), null when the question was closed. reloadApp: reloads the page after an account change.
+export interface SyncMachineOptions {
+  onStateChange?: (state: SyncState) => void;
+  askAccountMerge?: () => Promise<"merge" | "discard" | null>;
+  reloadApp?: () => void;
+}
+
 export interface SyncMachine {
   enable: () => void;
   disable: () => void;
@@ -246,6 +254,10 @@ export interface SyncMachine {
   // the machine (settings shows "연결" at once), deletes, then revokes it. `refreshToken` (already gone from
   // IDB) buys one quiet refresh if the access token has expired.
   deleteRemoteFile: (opts?: { refreshToken?: string | null }) => Promise<boolean | null>;
+  // ADR-080 §5: the merge question was closed and sync waits for the rest of the page (settings shows it).
+  isAccountWaiting: () => boolean;
+  // Asks the merge question again (through a new cycle); does nothing unless waiting.
+  askAccountAgain: () => void;
 }
 
 // ── Transport (Drive REST + PKCE OAuth) ──────────────────────────────────────
@@ -339,7 +351,8 @@ export interface SyncTransport {
     clientId: string,
   ) => Promise<RefreshTokenResponse>;
   revokeToken: (token: string | null) => void;
-  fetchUserInfo: (token: string) => Promise<{ email: string | null }>;
+  /** The token's account; never throws, status 0 for a network error, an unreadable body or 15 s without an answer. */
+  fetchUserInfo: (token: string) => Promise<UserInfoResult>;
   driveFetch: (path: string, opts: DriveFetchOptions) => Promise<DriveFetchResult>;
   /** The appDataFolder sync file name this page uses: `window._syncFileName`, or "sync.json" when unset. */
   driveFileName: () => string;
@@ -530,6 +543,14 @@ export interface SyncStoreV2 {
 
 // ── Accounts (js/sync/accounts.js, ADR-080) ─────────────────────────────────
 
+// transport.js fetchUserInfo: `sub` and `email` are null when the answer lacks them (or on failure).
+export interface UserInfoResult {
+  ok: boolean;
+  status: number;
+  email: string | null;
+  sub: string | null;
+}
+
 // What this device held when this version first ran (구현 계획 해석 2): the signed-in email then, whether it had synced
 // before, and whether sync was on.
 export interface SyncAccountsLegacy {
@@ -639,6 +660,9 @@ export interface DriveSyncFacade {
   isAuthenticated: () => boolean;
   getUserEmail: () => string | null;
   getStatus: () => SyncState;
+  // ADR-080 §5 — the settings row: the merge question was closed and sync waits; its button asks again.
+  isAccountWaiting: () => boolean;
+  askAccountAgain: () => void;
   // Off production only (drive-sync.js): the token the dev host's 「드라이브 확인」 sends (js/app/drive-check.js).
   getAccessToken?: () => string | null;
 }
@@ -1912,9 +1936,7 @@ declare global {
     bibleAudioCache: BibleAudioCache;
     manifestSync: ManifestSync;
     offlineSave: OfflineSave;
-    createSyncMachine: (opts?: {
-      onStateChange?: (state: SyncState) => void;
-    }) => SyncMachine;
+    createSyncMachine: (opts?: SyncMachineOptions) => SyncMachine;
     driveSync: DriveSyncFacade;
     // 읽기 기록(ADR-069). js/app/reading-progress.js 가 노출한다.
     readingProgress?: ReadingProgressFacade;
@@ -2018,6 +2040,12 @@ declare global {
     // audio-engine.js: the play log kept in localStorage (`bible-audio-log`) while 「디버깅」 is on (ADR-077 §3). app.js notes
     // an update reload in it; settings-ui.js sends it in the report and clears it.
     audioLog?: { note(what: string, detail?: string): void; report(): string; clear(): void };
+    // js/app/account-ui.js (ADR-080 §2, §3): the merge question (null when closed) and the notice after an account
+    // change reloaded the page. drive-sync.js hands askMerge to the state machine.
+    appAccountUi?: {
+      askMerge: () => Promise<"merge" | "discard" | null>;
+      noticeAfterReload: () => void;
+    };
     // settings-ui.js: closes the 「진단 정보 보내기」 consent dialog if it is open (ADR-077 §4). app.js's Escape calls it.
     closeDiagnosticsDialog?: () => boolean;
     // Google Analytics gtag.js wrapper — set by gtag-init.js (window.gtag).

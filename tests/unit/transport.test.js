@@ -470,3 +470,43 @@ test("27. 파일 이름은 페이지가 정한 `_syncFileName`을 쓴다 — 운
   await prod.transport.findSyncFileId("t");
   assert.ok(String(prod.fetchCalls[0].url).includes("name='sync.json'"), "정하지 않았으면 운영의 이름");
 });
+
+// ── User info (ADR-080 §5) ───────────────────────────────────────────────────
+// 동기화는 토큰의 계정(`sub`)을 판단한 뒤에 한다. 상태 기계가 결과를 기다리므로 예외를 내지 않고, 답이 없으면 15초에
+// 끝난다.
+
+test("28. fetchUserInfo는 sub과 email을 돌려주고 실패해도 예외를 내지 않는다", async () => {
+  const ok = loadTransport({ fetch: driveResponse(200, async () => ({ sub: "1234", email: "a@example.com" })) });
+  assert.deepEqual(norm(await ok.transport.fetchUserInfo("t")), { ok: true, status: 200, email: "a@example.com", sub: "1234" });
+  assert.equal(ok.fetchCalls[0].init.headers.Authorization, "Bearer t");
+  const noSub = loadTransport({ fetch: driveResponse(200, async () => ({ email: "a@example.com" })) });
+  assert.deepEqual(norm(await noSub.transport.fetchUserInfo("t")), { ok: true, status: 200, email: "a@example.com", sub: null },
+    "sub이 없는 답도 성공이다 — 상태 기계가 그 세션의 동기화를 멈춘다");
+  for (const status of [401, 503]) {
+    const failed = loadTransport({ fetch: driveResponse(status, async () => ({ error: "x" })) });
+    assert.deepEqual(norm(await failed.transport.fetchUserInfo("t")), { ok: false, status, email: null, sub: null });
+  }
+  const network = loadTransport({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
+  assert.deepEqual(norm(await network.transport.fetchUserInfo("t")), { ok: false, status: 0, email: null, sub: null });
+  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("cut"); }) });
+  assert.deepEqual(norm(await unreadable.transport.fetchUserInfo("t")), { ok: false, status: 0, email: null, sub: null });
+});
+
+test("29. fetchUserInfo는 15초 안에 답이 없으면 status 0으로 끝내고 요청을 취소한다", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  /** @type {AbortSignal | undefined} */
+  let signal;
+  const { transport } = loadTransport({
+    fetch: (_url, init) => { signal = init.signal; return new Promise(() => {}); },
+  });
+  let result = null;
+  void transport.fetchUserInfo("t").then((r) => { result = r; });
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(14_999);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(result, null, "15초 전에는 기다린다");
+  t.mock.timers.tick(1);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(norm(result), { ok: false, status: 0, email: null, sub: null });
+  assert.equal(signal?.aborted, true, "보낸 요청은 취소한다");
+});

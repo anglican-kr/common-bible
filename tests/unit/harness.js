@@ -100,7 +100,8 @@ function makeTransportStub({
     refreshAccessToken: async () => (refreshResult ?? {
       ok: true, access_token: "test-access-2", refresh_token: null, expires_in: 3600,
     }),
-    fetchUserInfo: async () => ({ email: "test@example.com" }),
+    // The signed-in account (ADR-080 §5): makeAccountsStub reads "test-sub" as the account in use by default.
+    fetchUserInfo: async () => ({ ok: true, status: 200, email: "test@example.com", sub: "test-sub" }),
     // `findFileId` is the file the lookup finds (null = none yet); a failed lookup is an override.
     findSyncFileId: async () => {
       const fileId = findFileId !== undefined ? findFileId : null;
@@ -169,6 +170,48 @@ function makeStoreV2Stub() {
     validateRemote: () => true,
     bookmarkTreeFromFlat: () => [],
     applyToLegacyKeys: () => [],
+  };
+}
+
+// window.syncAccounts for state-machine tests (js/sync/accounts.js has its own tests). By default the account in use is
+// the stub user's ("test-sub"), so every token is the same account and existing tests sync as before. `state` is the
+// account list the stub holds: set `active` (null = no account yet), `firstDecision` (what decide() answers with no
+// account), `adoptFails`, `switchResult` ("switched" | "failed"), `writable`. `calls` records what the machine asked.
+// The hash is "h:" + sub, so a test can tell it in a log without hashing.
+function makeAccountsStub({ active = "h:test-sub", firstDecision = "adopt", adoptFails = false, switchResult = "switched", writable = true } = {}) {
+  const state = { active, firstDecision, adoptFails, switchResult, writable };
+  const calls = { decide: [], adopt: [], discardAndAdopt: [], switchAccount: [], lock: 0 };
+  return {
+    state, calls,
+    accountHash: async (sub) => `h:${sub}`,
+    readAccounts: () => ({ active: state.active, devices: {} }),
+    decide(args) {
+      calls.decide.push(args);
+      if (state.active === args.hash) return "same";
+      if (state.active) return "switch";
+      return state.firstDecision;
+    },
+    adopt(hash) {
+      calls.adopt.push(hash);
+      if (state.adoptFails) return false;
+      state.active = hash;
+      return true;
+    },
+    discardAndAdopt(hash) {
+      calls.discardAndAdopt.push(hash);
+      if (state.adoptFails) return false;
+      state.active = hash;
+      return true;
+    },
+    switchAccount: async (to) => {
+      calls.switchAccount.push(to);
+      if (state.switchResult !== "switched") return state.switchResult;
+      state.active = to;
+      return "switched";
+    },
+    resumeSwitch: async () => "none",
+    withSwitchLock: async (fn) => { calls.lock++; return fn(); },
+    writable: () => state.writable,
   };
 }
 
@@ -568,6 +611,7 @@ export function loadTransport(opts = {}) {
     localStorage,
     navigator: { userAgent, platform: "Linux x86_64", maxTouchPoints: 0 },
     FormData, Blob,   // uploadSyncFile's multipart create
+    AbortController,  // fetchUserInfo cancels a request past its time limit
     fetch: (url, init) => fetch(url, init),
   };
   vm.createContext(ctx);
@@ -600,6 +644,8 @@ export function loadMachine(opts = {}) {
     overrideStubs = {},
     useRealTimers = true,
     onlineFlag = true,
+    accounts = {},
+    machineOpts = {},
   } = opts;
 
   const localStorage = makeLocalStorage(initialStorage);
@@ -612,6 +658,7 @@ export function loadMachine(opts = {}) {
   };
   const V2 = { ...makeStoreV2Stub(), ...overrideStubs.V2 };
   const L = makeDebugLogStub();
+  const A = { ...makeAccountsStub(accounts), ...overrideStubs.A };
   const refreshStore = overrideStubs.refreshStore ?? makeRefreshStoreStub({ initialToken: initialRefreshToken });
 
   const fakePending = new Map();
@@ -648,9 +695,11 @@ export function loadMachine(opts = {}) {
     setImmediate,
     clearImmediate,
     localStorage,
+    sessionStorage: makeLocalStorage(),
     navigator: { onLine: onlineFlag },
     syncTransport: T,
     syncStoreV2: V2,
+    syncAccounts: A,
     syncDebugLog: L,
     refreshStore,
     _syncClientId: "test-client-id",
@@ -665,7 +714,9 @@ export function loadMachine(opts = {}) {
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
 
   const onStateChange = () => {};
-  const machine = ctx.createSyncMachine({ onStateChange });
+  // reloadApp counts instead of reloading; askAccountMerge is left out (answers null) unless a test gives one.
+  const reloads = { count: 0 };
+  const machine = ctx.createSyncMachine({ onStateChange, reloadApp: () => { reloads.count++; }, ...machineOpts });
 
   // Helper: find ctx snapshot at a specific event in the log.
   function ctxAt(eventType) {
@@ -681,9 +732,11 @@ export function loadMachine(opts = {}) {
   return {
     machine,
     ctx,
-    stubs: { T, V2, L, refreshStore },
+    stubs: { T, V2, L, A, refreshStore },
     logEntries: L.entries,
     localStorage,
+    sessionStorage: ctx.sessionStorage,
+    reloads,
     refreshStore,
     ctxAt,
     drain,

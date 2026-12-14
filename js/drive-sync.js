@@ -106,6 +106,9 @@ const _machine = window.createSyncMachine({
   onStateChange: (state) => {
     window.syncDebugLog?.log({ kind: "TRANSITION", event: "STATE_CHANGE", state });
   },
+  // Read when the question is asked: account-ui.js may load after this file. Without it the question counts as closed
+  // (the session waits, ADR-080 §2).
+  askAccountMerge: () => window.appAccountUi?.askMerge() ?? Promise.resolve(null),
 });
 
 // ── Network recovery ──────────────────────────────────────────────────────────
@@ -311,6 +314,9 @@ window.driveSync = {
   isAuthenticated,
   getUserEmail,
   getStatus,
+  // The settings row (ADR-080 §2): the merge question was closed and sync waits; its button asks again.
+  isAccountWaiting: () => _machine.isAccountWaiting(),
+  askAccountAgain: () => _machine.askAccountAgain(),
 };
 
 // The access token, off production only: the dev host's 「드라이브 확인」 (settings 「디버깅」, js/app/drive-check.js) makes its own
