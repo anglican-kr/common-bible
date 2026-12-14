@@ -98,10 +98,10 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
 
   // ── Reading position ──
 
-  // A page that may not write the account's data — another tab, or this page before it reloads, changed the remembered
-  // account (ADR-082 §3, 구현 계획 해석 10) — leaves the reading position and the legacy bookmark key alone: this file
-  // writes them directly, past the sync store's guard. The settings keys are left out on purpose (ADR-082 §3: a setting
-  // changed in another tab at that moment may reach the new account; small, accepted).
+  // A page that may not write the account's data — another tab changed the remembered account and this page reloads
+  // (ADR-082 §2) — leaves the reading position and the legacy bookmark key alone: this file writes them directly, past
+  // the sync store's guard. The settings keys are left out on purpose: a setting changed in another tab at that moment
+  // may reach the new account; small, accepted.
   /** @returns {boolean} */
   const accountWritable = () => window.syncAccounts?.writable() !== false;
 

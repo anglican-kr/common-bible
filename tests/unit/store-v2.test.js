@@ -339,7 +339,7 @@ test("브라우저가 쓰기를 거절하면 저장 공간이 찼을 때는 full
   }
 });
 
-// ── 계정이 바뀐 페이지의 쓰기 막기 (ADR-082 §3, 구현 계획 해석 10) ──
+// ── 계정이 바뀐 페이지의 쓰기 막기 (ADR-082 §2) ──
 
 test("saveLocal은 기억한 계정이 이 페이지가 아는 계정과 다르면 쓰지 않는다", () => {
   const A = "a".repeat(32);
@@ -355,34 +355,23 @@ test("saveLocal은 기억한 계정이 이 페이지가 아는 계정과 다르�
     assert.equal(page.localStorage.getItem("bible-theme"), "light", name);
     assert.equal(page.localStorage.getItem("bible-bookmarks"), null, name);
   };
-  const initialStorage = {
-    "bible-sync-account": JSON.stringify({ hash: A, email: "a@example.com" }), "bible-bookmarks-v2": before, "bible-theme": "light",
-  };
+  const initialStorage = { "bible-sync-account": JSON.stringify({ hash: A }), "bible-bookmarks-v2": before, "bible-theme": "light" };
 
   const page = loadAccounts({ initialStorage });
   assert.equal(page.accounts.writable(), true);
-  const otherTab = loadAccounts({ shareWith: page });
-  otherTab.localStorage.setItem("bible-bookmarks-v2", before);
-  otherTab.localStorage.setItem("bible-sync-account", JSON.stringify({ hash: B, email: "b@example.com" }));
-  refuses(page, "다른 탭이 계정을 바꾼 페이지");
-
-  const replaced = loadAccounts({ initialStorage });
-  replaced.accounts.replaceWith(B, "b@example.com");
-  replaced.localStorage.setItem("bible-bookmarks-v2", before);
-  replaced.localStorage.setItem("bible-theme", "light");
-  refuses(replaced, "바꾸고 다시 불러오기 전의 페이지");
+  loadAccounts({ shareWith: page }).accounts.settle(B);
+  refuses(page, "다른 탭이 다른 계정으로 로그인한 페이지");
 
   // 처음 로그인에서 합친 페이지는 다시 불러오지 않고 그대로 저장한다.
   const fresh = loadAccounts({ initialStorage: { "bible-bookmarks-v2": before, "bible-theme": "light" } });
-  fresh.accounts.ensureRecord();
-  assert.equal(fresh.accounts.adopt(A, "a@example.com"), true);
+  assert.equal(fresh.accounts.settle(A), "adopted");
   assert.equal(fresh.store.saveLocal(next), "saved");
   assert.deepEqual(plain(fresh.store.applyToLegacyKeys(next)), []);
   assert.equal(fresh.localStorage.getItem("bible-theme"), "dark");
 
   // 다른 탭이 합친 것은 이 페이지가 모르는 계정이다.
   const stale = loadAccounts({ initialStorage: { "bible-bookmarks-v2": before, "bible-theme": "light" } });
-  loadAccounts({ shareWith: stale }).accounts.adopt(A, "a@example.com");
+  loadAccounts({ shareWith: stale }).accounts.settle(A);
   refuses(stale, "다른 탭이 합친 페이지");
 });
 

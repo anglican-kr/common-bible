@@ -100,7 +100,7 @@ function makeTransportStub({
     refreshAccessToken: async () => (refreshResult ?? {
       ok: true, access_token: "test-access-2", refresh_token: null, expires_in: 3600,
     }),
-    // The signed-in account (ADR-082 §4): makeAccountsStub reads "test-sub" as the remembered account by default.
+    // The signed-in account (ADR-082 §3): makeAccountsStub reads "test-sub" as the remembered account by default.
     fetchUserInfo: async () => ({ ok: true, status: 200, email: "test@example.com", sub: "test-sub" }),
     // `findFileId` is the file the lookup finds (null = none yet); a failed lookup is an override.
     findSyncFileId: async () => {
@@ -174,38 +174,25 @@ function makeStoreV2Stub() {
 }
 
 // window.syncAccounts for state-machine tests (js/sync/accounts.js has its own tests). By default the remembered account
-// is the stub user's ("test-sub"), so every token is the same account and existing tests sync as before. `state` is the
-// record the stub holds: set `hash` (null = none remembered), `email`, `firstDecision` (what decide() answers with no
-// hash: "adopt" or "other"), `adoptFails`, `replaceFails`, `writable`. `calls` records what the machine asked.
-// The hash is "h:" + sub, so a test can tell it in a log without hashing.
-function makeAccountsStub({ hash = "h:test-sub", email = "test@example.com", firstDecision = "adopt", adoptFails = false, replaceFails = false, writable = true } = {}) {
-  const state = { hash, email, firstDecision, adoptFails, replaceFails, writable };
-  const calls = { decide: [], adopt: [], replaceWith: [], lock: 0 };
+// is the stub user's ("test-sub"), so every token is the same account and existing tests sync as before. `state` is what
+// the stub holds: set `hash` (null = none remembered), `settleFails` (the browser refuses to remember another account),
+// `writable`. `calls` records what the machine asked. The hash is "h:" + sub, so a test can tell it in a log without
+// hashing.
+function makeAccountsStub({ hash = "h:test-sub", settleFails = false, writable = true } = {}) {
+  const state = { hash, settleFails, writable };
+  const calls = { settle: [], lock: 0 };
   return {
     state, calls,
     accountHash: async (sub) => `h:${sub}`,
-    read: () => ({ hash: state.hash, email: state.email }),
-    decide(args) {
-      calls.decide.push(args);
-      if (state.hash === null) return state.firstDecision;
-      return state.hash === args.hash ? "same" : "other";
-    },
-    adopt(h, e) {
-      calls.adopt.push([h, e]);
-      if (state.adoptFails) return false;
+    rememberedHash: () => state.hash,
+    settle(h) {
+      calls.settle.push(h);
+      if (state.hash === h) return "same";
+      if (state.settleFails) return "failed";
       state.hash = h;
-      state.email = e;
-      return true;
+      return "adopted";
     },
-    replaceWith(h, e) {
-      calls.replaceWith.push([h, e]);
-      if (state.replaceFails) return false;
-      state.hash = h;
-      state.email = e;
-      state.writable = false;   // this page keeps the account it knew until it reloads
-      return true;
-    },
-    withSwitchLock: async (fn) => { calls.lock++; return fn(); },
+    withAccountLock: async (fn) => { calls.lock++; return fn(); },
     writable: () => state.writable,
   };
 }
@@ -513,7 +500,8 @@ export function loadAccounts({ initialStorage = {}, shareWith = null, locks = fa
 // loads another page (a reload or a second tab) on the same localStorage, sessionStorage, Web Locks, refresh token and
 // Drive. The world:
 //   - uploads: every upload, as { sub, payload };
-//   - requests: every Drive request, as { kind, sub } (find, download, upload);
+//   - requests: every Drive request, as { kind, sub, fileId } (find, download, upload; fileId for download and an
+//     update);
 //   - refresh.token: the refresh token in IndexedDB (shared by every page);
 //   - revoked: the tokens revoked;
 //   - net.hook(kind, refreshToken): may answer a token refresh instead of the fake (a dead refresh token);
@@ -568,14 +556,14 @@ function makeAccountTransport(world) {
       return { fileId: f?.fileId ?? null, fileIds: f ? [f.fileId] : [], status: 200 };
     },
     downloadSyncFile: async (token, fileId) => {
-      world.requests.push({ kind: "download", sub: world.subOf(token) });
+      world.requests.push({ kind: "download", sub: world.subOf(token), fileId });
       const f = world.drive.get(world.subOf(token));
       if (!f || f.fileId !== fileId) return { doc: null, etag: null, status: 404 };
       return { doc: copy(f.doc), etag: `"e-${f.v}"`, status: 200 };
     },
     uploadSyncFile: async (token, payload, opts = {}) => {
       const sub = world.subOf(token);
-      world.requests.push({ kind: "upload", sub });
+      world.requests.push({ kind: "upload", sub, fileId: opts.fileId ?? null });
       world.uploads.push({ sub, payload: copy(payload) });
       let f = world.drive.get(sub);
       if (!f) { f = { fileId: `file-${sub}`, doc: null, v: 0 }; world.drive.set(sub, f); }
@@ -590,10 +578,9 @@ function makeAccountTransport(world) {
 }
 
 /**
- * @param {{ world: ReturnType<typeof makeAccountWorld>, initialStorage?: Record<string, string>, shareWith?: any,
- *   askAccountSwitch?: (args: { fromEmail: string | null, toEmail: string | null }) => Promise<"switch" | null> }} opts
+ * @param {{ world: ReturnType<typeof makeAccountWorld>, initialStorage?: Record<string, string>, shareWith?: any }} opts
  */
-export function loadAccountPage({ world, initialStorage = {}, shareWith = null, askAccountSwitch }) {
+export function loadAccountPage({ world, initialStorage = {}, shareWith = null }) {
   const page = loadAccounts({ initialStorage, shareWith: shareWith?.page ?? null, locks: true });
   const ctx = page.ctx;
   ctx.syncTransport = makeAccountTransport(world);
@@ -612,7 +599,7 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null, 
   Object.assign(ctx, { Symbol, isFinite, parseFloat, setImmediate, clearImmediate, _syncClientId: "test-client-id" });
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
   const reloads = { count: 0 };
-  const machine = ctx.createSyncMachine({ onStateChange: () => {}, reloadApp: () => { reloads.count++; }, askAccountSwitch });
+  const machine = ctx.createSyncMachine({ onStateChange: () => {}, reloadApp: () => { reloads.count++; } });
   // Lets the cycles run to the end.
   const settle = async () => {
     for (let i = 0; i < 6; i++) {
@@ -625,11 +612,10 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null, 
 }
 
 /**
- * What app.js does when a page starts: the record of the account (ACCOUNT_START), then the move of the legacy keys.
+ * What app.js does with the data when a page starts: the move of the legacy keys.
  * @param {ReturnType<typeof loadAccountPage>} p
  */
 export function startAccountPage(p) {
-  p.accounts.ensureRecord();
   p.store.migrateLegacyIfNeeded();
 }
 
@@ -801,7 +787,6 @@ export function loadMachine(opts = {}) {
     setImmediate,
     clearImmediate,
     localStorage,
-    sessionStorage: makeLocalStorage(),
     navigator: { onLine: onlineFlag },
     syncTransport: T,
     syncStoreV2: V2,
@@ -820,7 +805,7 @@ export function loadMachine(opts = {}) {
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
 
   const onStateChange = () => {};
-  // reloadApp counts instead of reloading; askAccountSwitch is left out (answers null) unless a test gives one.
+  // reloadApp counts instead of reloading.
   const reloads = { count: 0 };
   const machine = ctx.createSyncMachine({ onStateChange, reloadApp: () => { reloads.count++; }, ...machineOpts });
 
@@ -841,7 +826,6 @@ export function loadMachine(opts = {}) {
     stubs: { T, V2, L, A, refreshStore },
     logEntries: L.entries,
     localStorage,
-    sessionStorage: ctx.sessionStorage,
     reloads,
     refreshStore,
     ctxAt,

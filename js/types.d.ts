@@ -225,22 +225,19 @@ export interface SyncMachineCtx {
   backoffTimer: ReturnType<typeof setTimeout> | null;
 }
 
-// createSyncMachine options (drive-sync.js). askAccountSwitch: whether to replace this device's data with the signed-in
-// account's (account-ui.js, ADR-082 §3; `fromEmail` is the remembered account's, `toEmail` the token's userinfo, null
-// when unknown), null when cancelled or closed. reloadApp: reloads the page after the data was replaced.
+// createSyncMachine options (drive-sync.js). reloadApp: reloads the page when a cycle finds that another tab changed
+// the remembered account (ADR-082 §2).
 export interface SyncMachineOptions {
   onStateChange?: (state: SyncState) => void;
-  askAccountSwitch?: (args: { fromEmail: string | null; toEmail: string | null }) => Promise<"switch" | null>;
   reloadApp?: () => void;
 }
 
 export interface SyncMachine {
   enable: () => void;
   disable: () => void;
-  // Revokes the token, clears the saved refresh token and the email, and stops sync (「파일 유지」). A cancelled account
-  // question (ADR-082 §3) passes { revoke: false }: the same without the revoke. The data, the remembered account and
-  // Drive's files stay.
-  signOut: (opts?: { revoke?: boolean }) => void;
+  // Revokes the token, clears the saved refresh token and the email, and stops sync (「파일 유지」). The data, the
+  // remembered account and Drive's files stay (ADR-082 §1).
+  signOut: () => void;
   // opts.throttleMs: skip if a cycle finished within this many ms. Used by
   // poll-style callers (visibilitychange) to avoid back-to-back round-trips.
   requestSync: (opts?: { throttleMs?: number; pull?: boolean }) => void;
@@ -491,19 +488,7 @@ export interface OfflineSave {
 // ── Store v2 ─────────────────────────────────────────────────────────────────
 
 export interface SyncStoreV2 {
-  /** The localStorage keys of one account's data (accounts.js removes them when it replaces the data, ADR-082 §3). */
-  storageKeys: Readonly<{
-    doc: string;
-    legacyBookmarks: string;
-    settings: readonly string[];
-    lastRead: string;
-    baseIds: string;
-  }>;
   getDeviceId: () => string;
-  /** Writes `id` as this device's id (bible-sync-meta); false when the browser refused the write. */
-  setDeviceId: (id: string) => boolean;
-  /** A random v4-shaped id from Math.random, for browsers without crypto.randomUUID. */
-  uuid: () => string;
   loadLocal: () => SyncDoc;
   /** "failed" without writing on a page that may not write the account's data (syncAccounts.writable()). */
   saveLocal: (doc: SyncDoc) => SaveOutcome;
@@ -551,38 +536,23 @@ export interface UserInfoResult {
   sub: string | null;
 }
 
-// localStorage "bible-sync-account": the account this device synced with last. `hash` is null until a sign-in on this
-// version settled one; `email` (possibly "") is only shown, as it can change.
-export interface SyncAccountRecord {
-  hash: string | null;
-  email: string;
-}
-
-export type AccountDecision = "same" | "adopt" | "other" | "unknown";
-
 export interface SyncAccountsApi {
+  /** localStorage "bible-sync-account": { hash } of the account this device synced with last (other fields ignored). */
   ACCOUNT_KEY: string;
-  /** The keys of one account's data, removed by replaceWith (ADR-082 §3). */
-  ACCOUNT_KEYS: readonly string[];
   /** The first 32 hex digits of the SHA-256 of `sub`; rejects an empty or non-string `sub`. */
   accountHash: (sub: string) => Promise<string>;
-  /** The remembered account: stored, else the one the start meant to write, else { hash: null, email: "" }. */
-  read: () => SyncAccountRecord;
-  /** At app start: when there is no record, writes { hash: null, email: the version before's signed-in email or "" }. */
-  ensureRecord: () => void;
-  /** same: the remembered account (its email is updated quietly); adopt: none remembered and the data may be taken as
-   *  this account's; other: another account; unknown: the version before's email is left and userinfo gave none. */
-  decide: (args: { hash: string; email: string | null }) => AccountDecision;
-  /** Remembers the account and makes it the one this page knows; keeps the device id. false when not saved. */
-  adopt: (hash: string, email: string) => boolean;
-  /** Removes the account keys and the sync.json cache, sets a new device id, then remembers the account. This page
-   *  keeps the account it knew (it may not write until it reloads). false when a step was refused. */
-  replaceWith: (hash: string, email: string) => boolean;
-  /** Runs fn under the Web Lock "bible-account-switch" (as is where navigator.locks is missing). */
-  withSwitchLock: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** The remembered account's hash, null when none (or the value is damaged). */
+  rememberedHash: () => string | null;
+  /** same: the remembered account, nothing changes. adopted: another (or the first) account — the sync cache and the
+   *  base ids were cleared, then `hash` remembered as this page's account; the device's data and id stay.
+   *  failed: the browser refused a step. */
+  settle: (hash: string) => "same" | "adopted" | "failed";
+  /** Runs fn under the Web Lock "bible-sync-account" (as is where navigator.locks is missing). */
+  withAccountLock: <T>(fn: () => Promise<T>) => Promise<T>;
   /** The remembered account is the one this page knows. */
   writable: () => boolean;
-  /** Whether another tab's localStorage write means this page reloads: the remembered account changed (해석 10). */
+  /** Whether another tab's localStorage write means this page reloads: the remembered account changed (none → an
+   *  account included). */
   reloadsOnStorage: (e: { key: string | null; oldValue: string | null; newValue: string | null }) => boolean;
 }
 
@@ -2005,13 +1975,6 @@ declare global {
     // audio-engine.js: the play log kept in localStorage (`bible-audio-log`) while 「디버깅」 is on (ADR-077 §3). app.js notes
     // an update reload in it; settings-ui.js sends it in the report and clears it.
     audioLog?: { note(what: string, detail?: string): void; report(): string; clear(): void };
-    // js/app/account-ui.js (ADR-082 §3): whether to replace this device's data with another account's (null when
-    // cancelled or closed) and the notice after the replacement reloaded the page. drive-sync.js hands askSwitch to the
-    // state machine.
-    appAccountUi?: {
-      askSwitch: (args?: { fromEmail?: string | null; toEmail?: string | null }) => Promise<"switch" | null>;
-      noticeAfterReload: () => void;
-    };
     // settings-ui.js: closes the 「진단 정보 보내기」 consent dialog if it is open (ADR-077 §4). app.js's Escape calls it.
     closeDiagnosticsDialog?: () => boolean;
     // Google Analytics gtag.js wrapper — set by gtag-init.js (window.gtag).

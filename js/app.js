@@ -163,12 +163,6 @@ async function clearAllCaches() {
   }
 }
 
-// The account this device syncs with (ADR-082 §1), before anything on this load writes the data: a device updated from
-// the version before this one remembers the email that version left as the last account's.
-// ── BEGIN ACCOUNT_START ── (tests/unit/app.test.js 가 슬라이스해 검증)
-window.syncAccounts?.ensureRecord();
-// ── END ACCOUNT_START ──
-
 // Apply saved settings on load
 window.syncStoreV2?.migrateLegacyIfNeeded();
 window.syncStoreV2?.sweepRetiredSettings();
@@ -737,8 +731,6 @@ window.addEventListener("DOMContentLoaded", () => {
         .finally(() => window.offlineSave?.resume());
       maybeShowInstallNudge();
       if (window.driveSync) window.driveSync.initDriveSync();
-      // The notice after replacing this device's data reloaded the page (account-ui.js), once sync has started.
-      window.appAccountUi?.noticeAfterReload();
       // Last: an in-app browser hands the page to the device browser (ADR-008 §7).
       // Everything above is already under way if the hand-off stalls this document.
       window.maybeLeaveInAppBrowser?.();

@@ -2263,7 +2263,6 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 /* ── Drive disconnect modal (the bookmark modals share these rules) ── */
 
 #drive-disconnect-scrim,
-#account-switch-scrim,
 #bm-move-scrim {
   display: none;
   position: fixed;
@@ -2271,11 +2270,9 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   z-index: 78;
   background: rgba(0, 0, 0, 0.45);
 }
-#drive-disconnect-scrim:not([hidden]),
-#account-switch-scrim:not([hidden]) { display: block; }
+#drive-disconnect-scrim:not([hidden]) { display: block; }
 
-#drive-disconnect-modal,
-#account-switch-modal {
+#drive-disconnect-modal {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   display: none;
   position: fixed;
@@ -2290,11 +2287,9 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   box-shadow: var(--shadow-4);
   padding: var(--space-6);
 }
-#drive-disconnect-modal:not([hidden]),
-#account-switch-modal:not([hidden]) { display: block; }
+#drive-disconnect-modal:not([hidden]) { display: block; }
 
 #drive-disconnect-title,
-#account-switch-title,
 #bm-merge-title,
 #bm-confirm-title,
 #bm-move-title,
@@ -2336,30 +2331,6 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   font-size: var(--font-sm);
   cursor: pointer;
 }
-
-/* Another account's sign-in (ADR-082 §3, account-ui.js). Two short buttons side by side, as the disconnect modal's;
-   they wrap on a narrow screen. 「바꾸기」 deletes this device's data, so it is the outlined destructive button
-   (DESIGN.md §2 danger, surface text). The email in the body can be long and has no spaces to break at. */
-#account-switch-body {
-  font-size: var(--font-sm);
-  margin: 0 0 var(--space-4);
-  color: var(--text-secondary);
-  line-height: var(--leading-snug);
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-#account-switch-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
-#account-switch-actions > button {
-  min-height: var(--touch-target);
-  padding: var(--space-2) var(--space-4);
-  background: none;
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-}
-#account-switch-cancel { color: var(--text-secondary); border: 1px solid var(--border); }
-#account-switch-yes { color: var(--danger-text); border: 1px solid var(--danger-border); }
 
 .settings-row {
   display: flex;
@@ -9082,7 +9053,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
    and the dialog moves by half the difference so it sits between the two. 100dvh follows the browser's toolbars; the
    on-screen keyboard does not shrink it on iOS. The width bound is 92vw again unless a side safe area is wider than 4vw. */
 #drive-disconnect-modal,
-#account-switch-modal,
 #bm-save-modal,
 #bm-new-folder-modal,
 #bm-merge-modal,

@@ -1,6 +1,6 @@
 # Drive 동기화, OAuth
 
-소유 코드: `js/drive-sync.js`, `js/sync/*.js`, `js/app/drive-check.js`, `js/app/account-ui.js`
+소유 코드: `js/drive-sync.js`, `js/sync/*.js`, `js/app/drive-check.js`
 
 북마크, 설정, 읽기 기록을 사용자의 Google Drive(앱 전용 숨은 폴더 appdata)에 동기화하는 일과, 로그인(OAuth PKCE)과 토큰 교환을 다룬다. 토큰 교환은 서버의 nginx가 대신 해 준다(BFF). 동기화 저장소의 형식과 병합 규칙은 이 문서가, 북마크 자체는 북마크 주제 문서(`topics/bookmark.md`)가 다룬다.
 

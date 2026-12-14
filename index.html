@@ -373,17 +373,6 @@
     </div>
   </div>
 
-  <!-- ── Account Switch Modal (ADR-082 §3; js/app/account-ui.js fills the body. 화면 글은 pending-decisions 3-29의 권고안) ── -->
-  <div id="account-switch-scrim" aria-hidden="true" hidden></div>
-  <div id="account-switch-modal" role="dialog" aria-modal="true" aria-labelledby="account-switch-title" aria-describedby="account-switch-body" hidden>
-    <h2 id="account-switch-title">다른 계정으로 바꿀까요?</h2>
-    <p id="account-switch-body"></p>
-    <div id="account-switch-actions">
-      <button id="account-switch-cancel" type="button">취소</button>
-      <button id="account-switch-yes" type="button">바꾸기</button>
-    </div>
-  </div>
-
   <!-- ── Verse Selection Action Bar (ADR-010; ADR-030 형식 통일) ──
        탭 dock 미러: 투명 flex dock = [아이콘 글래스 pill] + [취소 글래스 원형].
        선택 카운트는 캡슐 위 부유 글래스 칩(aria-live). 기존 ID 는 e2e·inert 셀렉터
@@ -467,7 +456,7 @@
   <!-- store-v2 is ESM-opted-in (ADR-018) so its `saveBookmarks`/`loadBookmarks`
        names don't collide with js/app/storage.js at the global TS scope. -->
   <script type="module" src="/js/sync/store-v2.js"></script>
-  <!-- accounts after store-v2 (it reads window.syncStoreV2), before the state machine that decides with it (ADR-082). -->
+  <!-- accounts before the state machine that settles the signed-in account with it (ADR-082). -->
   <script type="module" src="/js/sync/accounts.js"></script>
   <script type="module" src="/js/sync/state-machine.js"></script>
   <script type="module" src="/js/drive-sync.js"></script>
@@ -481,8 +470,6 @@
   <script type="module" src="/js/app/helpers.js"></script>
   <script type="module" src="/js/app/bars.js"></script>
   <script type="module" src="/js/app/overlay.js"></script>
-  <!-- After overlay.js, which it builds on. drive-sync.js reads window.appAccountUi only when it asks. -->
-  <script type="module" src="/js/app/account-ui.js"></script>
   <script type="module" src="/js/app/drop-panel.js"></script>
   <script type="module" src="/js/app/storage.js"></script>
   <script type="module" src="/js/app/settings-ui.js"></script>

@@ -36,8 +36,9 @@
 //     exchanges for access + refresh tokens, persists refresh to IDB → IDLE.
 //   • 401 mid-sync → silent refresh; if no refresh token, NEEDS_CONSENT.
 //
-// Account of the token (ADR-082 §4): every token's account is settled (userinfo, then syncAccounts decide, adopt, or
-// the question whether to replace this device's data) before a cycle makes any Drive request — see _settleAccount.
+// Account of the token (ADR-082 §3): every token's account is settled (userinfo, then syncAccounts.settle, which clears
+// the previous account's file bookkeeping when the account changes) before a cycle makes any Drive request — see
+// _settleAccount. The device's data then merges into that account's file as on any first sign-in (§1).
 
 /** @typedef {import("../types.js").SyncState}      SyncState */
 /** @typedef {import("../types.js").SyncEvent}      SyncEvent */
@@ -62,11 +63,6 @@ const MAX_REDIRECT_ATTEMPTS = 3;
 const CYCLE_WAIT_MS = 10_000;
 const REDIRECT_ATTEMPTS_KEY = "bible-drive-redirect-attempts";
 const SCOPE = "https://www.googleapis.com/auth/drive.appdata email";
-// sessionStorage: what the reload after an account change tells once ("switched"), read by account-ui.js.
-const ACCOUNT_NOTICE_KEY = "bible-account-notice";
-// 화면 글은 pending-decisions 3-29의 권고안(①)이다. 사용자가 고르기 전이다. Screen text: no corner brackets.
-const SWITCH_FAILED_TEXT = "계정을 바꾸지 못했습니다. 앱을 다시 열어 주세요.";
-const SWITCH_CANCELLED_TEXT = "로그인을 취소했습니다. 이 기기의 데이터는 그대로입니다.";
 
 // ── Sync cache (per-cycle round-trip elimination) ────────────────────────────
 // localStorage cache populated after every successful sync. Survives reloads
@@ -105,12 +101,10 @@ const CACHE_FILE_NAME_KEY   = "bible-drive-cache-file-name";
 
 /**
  * @param {import("../types.js").SyncMachineOptions} [opts]
- *   askAccountSwitch: asks whether to replace this device's data with the signed-in account's (account-ui.js);
- *   "switch" or null (취소, closed), and null is also what a missing one means. reloadApp: reloads the page after the
- *   data was replaced (tests count it instead).
+ *   reloadApp: reloads the page when another tab changed the remembered account (tests count it instead).
  * @returns {SyncMachine}
  */
-function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => location.reload() } = {}) {
+function createSyncMachine({ onStateChange, reloadApp = () => location.reload() } = {}) {
   const SYNC_ENABLED_KEY = "bible-drive-sync";
   const SYNC_EMAIL_KEY   = "bible-drive-sync-email";
   const T  = window.syncTransport;
@@ -165,7 +159,7 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
   // logged once until a list saves (사용자 결정 2026-10-31), with the first failure's reason.
   let _baseIdsFailLogged = false;
 
-  // ── Account of the token (ADR-082 §4, 구현 계획 해석 1) ────────────────────
+  // ── Account of the token (ADR-082 §3) ─────────────────────────────────────
   // _storeToken starts userinfo for every token (sign-in, silent refresh at start, NET_RECOVERED, a 401's re-auth) and
   // keeps the request. A cycle waits for it before any Drive request (_settleAccount). A failed request other than 401
   // is dropped, so the next cycle asks again.
@@ -177,7 +171,7 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
   let _settledToken = null;
   /** @type {string | null} */
   let _settledHash = null;
-  // Sync held for the rest of this page: "stopped" — the account could not be settled (no sub, adopt or replacement
+  // Sync held for the rest of this page: "stopped" — the account could not be settled (no sub, or remembering it
   // failed); "reloading" — the page reloads. Requests start no cycle meanwhile and settle nothing (no SYNC_DONE).
   /** @type {null | "stopped" | "reloading"} */
   let _held = null;
@@ -447,8 +441,7 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
       _refreshUI();
       return;
     }
-    // The account is settled by the first cycle, which starts only below, after the refresh token is saved: replacing
-    // this device's data and the reload then keep the sign-in (ADR-082 §4).
+    // The account is settled by the first cycle, which starts only below, after the refresh token is saved (ADR-082 §3).
     _storeToken(resp.access_token);
     if (resp.refresh_token && window.refreshStore) {
       try {
@@ -616,30 +609,21 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
     _refreshUI();
   }
 
-  // After this device's data was replaced the keys are another account's: the screen, the applied settings and
-  // _deviceId are all read again by reloading. `notice` is told once after the reload (account-ui.js).
-  /** @param {"switched" | null} notice */
-  function _reload(notice) {
-    if (notice) {
-      try { sessionStorage.setItem(ACCOUNT_NOTICE_KEY, notice); } catch {}
-    }
-    _hold("reloading");
-    reloadApp();
-  }
-
-  // 해석 10: the remembered account is no longer this token's, or this page may not write (another tab changed the
-  // account). This page's memory is the other account's: nothing is uploaded, and the page reloads. Synchronous, so
+  // ADR-082 §2: the remembered account is no longer this token's, or this page may not write (another tab signed in
+  // with another account and merged into it). This page's token and memory are the previous account's: uploading them
+  // would put the merged data in the previous account. Nothing is uploaded, and the page reloads. Synchronous, so
   // nothing separates it from the upload that follows.
   /** @param {string} at */
   function _accountMoved(at) {
-    if (A.read().hash === _settledHash && A.writable()) return false;
+    if (A.rememberedHash() === _settledHash && A.writable()) return false;
     L.log({ kind: "ACTION", event: "ACCOUNT_MISMATCH", at });
-    _reload(null);
+    _hold("reloading");
+    reloadApp();
     return true;
   }
 
-  // Settles the token's account before the cycle's first Drive request: true to go on. The log says what was decided,
-  // never the sub, the hash or the email (ADR-077 §5).
+  // Settles the token's account before the cycle's first Drive request: true to go on. The log says what was settled,
+  // never the sub, the hash or the email (ADR-077 §5, ADR-082 §3).
   /** @param {boolean} pull */
   async function _settleAccount(pull) {
     const gate = _gate;
@@ -658,57 +642,25 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
       if (!info.sub) { _hold("stopped", "no_sub"); return false; }
       const hash = await A.accountHash(info.sub);
       if (_leftSyncing("account_hash")) return false;
-      if (!(await _decideAccount(hash, info.email))) return false;
+      if (!(await _rememberAccount(hash))) return false;
       _settledToken = gate.token;
       _settledHash = hash;
     }
     return !_accountMoved("cycle_start");
   }
 
-  // decide, adopt, the question and the replacement run under the switch lock, so two tabs do not settle at once. True
-  // when the cycle goes on with this account.
-  /**
-   * @param {string} hash
-   * @param {string | null} email
-   * @returns {Promise<boolean>}
-   */
-  async function _decideAccount(hash, email) {
-    const goesOn = await A.withSwitchLock(async () => {
+  // The account is settled under the account lock, so two tabs do not settle at once. True when the cycle goes on with
+  // this account: the same one, or another (or the first) one whose bookkeeping syncAccounts cleared (ADR-082 §2).
+  /** @param {string} hash @returns {Promise<boolean>} */
+  async function _rememberAccount(hash) {
+    const goesOn = await A.withAccountLock(async () => {
       if (_leftSyncing("account_lock")) return false;
-      const decision = A.decide({ hash, email });
-      if (decision === "same") { L.log({ kind: "ACTION", event: "ACCOUNT_SAME" }); return true; }
-      // A device signed in on the version before, and userinfo gave no email to compare: asking would put the switch
-      // question to the same person, merging could put another account's data in. Neither, for this session.
-      if (decision === "unknown") { _hold("stopped", "no_email"); return false; }
-      if (decision === "adopt") {
-        // Not saved: no sync this session, or the next sign-in of another account would merge into this one too.
-        if (!A.adopt(hash, email ?? "")) { _hold("stopped", "adopt"); return false; }
-        L.log({ kind: "ACTION", event: "ACCOUNT_ADOPT" });
-        return true;
-      }
-      // "other" (ADR-082 §3): asks once. Nothing is requested from Drive while the dialog is open: this cycle waits here.
-      const fromEmail = A.read().email || null;
-      /** @type {"switch" | null} */
-      let answer = null;
-      try { answer = askAccountSwitch ? await askAccountSwitch({ fromEmail, toEmail: email }) : null; } catch { answer = null; }
-      L.log({ kind: "ACTION", event: "ACCOUNT_ASK", answer: answer ?? "cancel" });
-      if (_leftSyncing("account_ask")) return false;
-      if (answer === "switch") {
-        if (A.replaceWith(hash, email ?? "")) {
-          _reload("switched");
-        } else {
-          // Stopped after the removal at worst: the remembered account is still the previous one (accounts.js).
-          _hold("stopped", "replace");
-          _snackbar(SWITCH_FAILED_TEXT);
-        }
-        return false;
-      }
-      // 취소, 닫기: 그 로그인을 버린다. 연결 해제의 「파일 유지」와 같되 구글에 토큰 취소를 보내지 않는다: 취소가 그
-      // 계정의 권한을 끝내 다른 기기의 로그인까지 풀 수 있는데, 사용자는 이 기기에서 쓰지 않기로 했을 뿐이다(ADR-082 §3).
-      // 기기의 데이터와 기억한 계정은 그대로다.
-      signOut({ revoke: false });
-      _snackbar(SWITCH_CANCELLED_TEXT);
-      return false;
+      const result = A.settle(hash);
+      // Not saved: no sync this session. The previous account would stay remembered: another tab holding its token
+      // would not reload, and that account's next sign-in would find this account's cache as its own.
+      if (result === "failed") { _hold("stopped", "adopt"); return false; }
+      L.log({ kind: "ACTION", event: result === "same" ? "ACCOUNT_SAME" : "ACCOUNT_ADOPT" });
+      return true;
     });
     return goesOn && !_leftSyncing("account_lock");
   }
@@ -766,8 +718,8 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
    *   discover divergence on next cycle than to drop into the slow path.
    */
   function _saveCache({ fileId, etag, syncedHash } = {}) {
-    // A request sent before another tab switched accounts may end after the switch removed the cache: its file id is
-    // the previous account's (해석 10). Removing (_clearCache) is harmless and stays.
+    // A request sent before another tab signed in with another account may end after that tab cleared the cache: its
+    // file id is the previous account's (ADR-082 §2). Removing (_clearCache) is harmless and stays.
     if (!A.writable()) return;
     try {
       // The fingerprint goes before the etag: when storage refuses the second write, an old etag beside a new
@@ -1449,15 +1401,12 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
   function isEnabled()       { return _state !== S.DISABLED && _state !== S.ERROR; }
   function isAuthenticated() { return !!_token; }
 
-  // Sign-out that keeps the file (the disconnect modal's 「파일 유지」, through drive-sync.js) and the cancelled question
-  // whether to replace this device's data (ADR-082 §3): the token is revoked, the saved refresh token goes so the next
-  // start lands in NEEDS_CONSENT rather than signing in again as that account, and sync stops. The data, the remembered
-  // account and Drive's files stay. The cancelled question passes `revoke: false`: Google's revoke may end the grant,
-  // signing that account out on its other devices, while the user only declined it on this one.
-  /** @param {{ revoke?: boolean }} [opts] */
-  function signOut({ revoke = true } = {}) {
-    L.log({ kind: "ACTION", event: "SIGN_OUT", ...(revoke ? {} : { revoke: false }) });
-    if (_token && revoke) T.revokeToken(_token);
+  // Sign-out that keeps the file (the disconnect modal's 「파일 유지」, through drive-sync.js): the token is revoked, the
+  // saved refresh token goes so the next start lands in NEEDS_CONSENT rather than signing in again as that account, and
+  // sync stops. The data, the remembered account and Drive's files stay (ADR-082 §1).
+  function signOut() {
+    L.log({ kind: "ACTION", event: "SIGN_OUT" });
+    if (_token) T.revokeToken(_token);
     void window.refreshStore?.clearRefreshToken().catch(() => {});
     localStorage.removeItem(SYNC_EMAIL_KEY);
     localStorage.removeItem("bible-drive-sync-updated");
@@ -1478,7 +1427,7 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
   // If the cycle did not settle in time, it waits once more and deletes again. A 401 gets one quiet
   // refresh with `refreshToken`. The token is revoked here, after the delete.
   //
-  // ADR-082 §4: Drive is touched only with a token whose account is settled as the remembered one. Before that (the
+  // ADR-082 §3: Drive is touched only with a token whose account is settled as the remembered one. Before that (the
   // user signed in with another account and userinfo has not answered, or failed) settings still shows the remembered
   // account's email, and the file deleted would be the signed-in account's: no Drive request, false (unconfirmed). The
   // token is still revoked, as everywhere else on this path.
@@ -1490,7 +1439,7 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
     let token = _token;
     if (!token) return null;
     // Read before _stopSync drops the token.
-    const settledHash = _settledToken === token && A.read().hash === _settledHash && A.writable() ? _settledHash : null;
+    const settledHash = _settledToken === token && A.rememberedHash() === _settledHash && A.writable() ? _settledHash : null;
     const cachedId = _loadCache().fileId;
     _stopSync({ type: "DELETE_REMOTE_FILE" });   // the cached file is about to go; a stopped cycle won't refill it
     if (!settledHash) {
@@ -1504,7 +1453,7 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
     let refreshed = false;
     /**
      * One quiet refresh on the first 401 — no state change; the new token is the one revoked below. The stored refresh
-     * token may be another tab's sign-in of another account (ADR-082 §4): the new token is used only when its userinfo
+     * token may be another tab's sign-in of another account (ADR-082 §3): the new token is used only when its userinfo
      * is the settled account's. Otherwise it is left alone (that tab's sign-in is live) and the 401 stands.
      * @template {{ status: number }} R
      * @param {(t: string) => Promise<R>} call

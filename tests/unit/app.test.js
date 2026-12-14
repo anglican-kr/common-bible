@@ -17,8 +17,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadAccounts } from "./harness.js";
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app.js"), "utf8");
 
@@ -192,25 +190,4 @@ test("UPDATE_CHECK: 오프라인이면 찾지 않고 10분 뒤에 다시 본다 
   state.online = true;
   checker.look();
   assert.equal(state.updates, 1);
-});
-
-// ── 시작할 때의 계정(ADR-082 §1) ──
-// The `// ── BEGIN ACCOUNT_START ──` block, run in the context of the real accounts.js (loadAccounts): a device updated
-// from the version before remembers that version's signed-in email as the last account's, once.
-
-test("ACCOUNT_START: 기억한 계정이 없으면 옛 버전의 이메일로 적고, 있으면 그대로 둔다", () => {
-  /** @param {Record<string, string>} initialStorage */
-  const start = (initialStorage) => {
-    const page = loadAccounts({ initialStorage });
-    vm.runInContext(extractBlock("ACCOUNT_START"), page.ctx);
-    return JSON.parse(page.localStorage.getItem("bible-sync-account"));
-  };
-  assert.deepEqual(start({ "bible-drive-sync-email": "a@example.com" }), { hash: null, email: "a@example.com" });
-  assert.deepEqual(start({}), { hash: null, email: "" });
-  const kept = { hash: "a".repeat(32), email: "a@example.com" };
-  assert.deepEqual(start({ "bible-sync-account": JSON.stringify(kept), "bible-drive-sync-email": "b@example.com" }), kept);
-  // 계정 모듈이 없어도 시작을 막지 않는다.
-  const ctx = vm.createContext({});
-  ctx.window = ctx;
-  assert.doesNotThrow(() => vm.runInContext(extractBlock("ACCOUNT_START"), ctx));
 });

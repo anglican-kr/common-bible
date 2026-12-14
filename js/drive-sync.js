@@ -103,17 +103,14 @@ window._showSyncSnackbar = function (msg) {
   setTimeout(() => el.remove(), 3500);
 };
 
-// The one way this page reloads after an account change: the machine's (this device's data was replaced) and another
-// tab's (구현 계획 해석 10).
+// The one way this page reloads after another tab signed in with another account (ADR-082 §2): the machine's (found
+// in a cycle) and the storage and pageshow listeners'.
 const _reloadApp = () => location.reload();
 
 const _machine = window.createSyncMachine({
   onStateChange: (state) => {
     window.syncDebugLog?.log({ kind: "TRANSITION", event: "STATE_CHANGE", state });
   },
-  // Read when the question is asked: account-ui.js loads after this file. Without it the question counts as cancelled
-  // (ADR-082 §3).
-  askAccountSwitch: (args) => window.appAccountUi?.askSwitch(args) ?? Promise.resolve(null),
   reloadApp: _reloadApp,
 });
 
@@ -141,8 +138,8 @@ setInterval(() => {
 // 「파일도 삭제」) the flag turns "0" — stop here too, or this tab's next cycle would find no cached file
 // and re-create sync.json with every bookmark.
 window.addEventListener("storage", (e) => {
-  // Another tab changed the remembered account (ADR-082 §3, 구현 계획 해석 10): this page's memory (the bookmark tree,
-  // the token) is the other account's. Reload before it writes or syncs any of it.
+  // Another tab signed in with another account and merged this device's data into it (ADR-082 §2): this page's memory
+  // (the bookmark tree) is from before, its token the previous account's. Reload before it writes or syncs any of it.
   if (window.syncAccounts?.reloadsOnStorage(e)) {
     window.syncDebugLog?.log({ kind: "ACTION", event: "ACCOUNT_CHANGED_ELSEWHERE" });
     _clearUploadTimer();
@@ -156,7 +153,7 @@ window.addEventListener("storage", (e) => {
 });
 
 // A page restored from the back/forward cache (back past Google's sign-in page) missed the storage events above, and
-// its memory may be another account's: reload when it may no longer write (해석 10).
+// its memory may be from before another account's sign-in: reload when it may no longer write (ADR-082 §2).
 window.addEventListener("pageshow", (e) => {
   if (!e.persisted || !window.syncAccounts || window.syncAccounts.writable()) return;
   window.syncDebugLog?.log({ kind: "ACTION", event: "ACCOUNT_CHANGED_ELSEWHERE", at: "bfcache" });
@@ -256,7 +253,7 @@ function signIn() {
 
 // Called by disconnect modal "파일 유지" path. The machine revokes the token, clears the refresh token from IDB (so the
 // next cold start lands in NEEDS_CONSENT rather than silently re-authenticating as the user that just signed out) and
-// stops sync — the path a cancelled account question takes too, without the revoke (ADR-082 §3).
+// stops sync. The data and the remembered account stay (ADR-082 §1).
 function signOut() {
   _clearUploadTimer();
   _machine.signOut();

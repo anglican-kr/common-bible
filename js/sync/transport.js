@@ -341,7 +341,7 @@ function revokeToken(token) {
 
 // ── User info ─────────────────────────────────────────────────────────────────
 
-// The account the token belongs to (ADR-082 §4): the state machine waits for this before any Drive request, so it never
+// The account the token belongs to (ADR-082 §3): the state machine waits for this before any Drive request, so it never
 // throws and gives up after USERINFO_TIMEOUT_MS. `ok` is a 2xx with a readable body; `status` 0 is a network error, an
 // unreadable body or the time limit. `sub` (Google's stable user id) or `email` may be missing from a 2xx: null then.
 const USERINFO_TIMEOUT_MS = 15_000;
