@@ -3749,6 +3749,7 @@ test("116. 「파일도 삭제」는 토큰의 계정을 기억한 계정으로 
   assert.deepEqual(world.requests, [], "드라이브에 요청하지 않는다");
   assert.ok(world.drive.has("B"));
   assert.equal(p.machine.isAuthenticated(), false, "동기화는 멈춘다");
+  assert.deepEqual(world.revoked.map(world.subOf), ["B"], "연결 해제는 이 페이지의 로그인을 해제한다(뒤따르는 signOut에는 토큰이 없다)");
   assert.ok(p.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "account_unsettled"));
 });
 

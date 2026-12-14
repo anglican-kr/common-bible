@@ -1480,7 +1480,8 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
   //
   // ADR-082 §4: Drive is touched only with a token whose account is settled as the remembered one. Before that (the
   // user signed in with another account and userinfo has not answered, or failed) settings still shows the remembered
-  // account's email, and the file deleted would be the signed-in account's: no request, false (unconfirmed).
+  // account's email, and the file deleted would be the signed-in account's: no Drive request, false (unconfirmed). The
+  // token is still revoked, as everywhere else on this path.
   /**
    * @param {{ refreshToken?: string | null }} [opts]
    * @returns {Promise<boolean | null>}
@@ -1494,6 +1495,9 @@ function createSyncMachine({ onStateChange, askAccountSwitch, reloadApp = () => 
     _stopSync({ type: "DELETE_REMOTE_FILE" });   // the cached file is about to go; a stopped cycle won't refill it
     if (!settledHash) {
       L.log({ kind: "ERROR", event: "DELETE_UNCONFIRMED", reason: "account_unsettled" });
+      // The disconnect still ends this page's sign-in, as 「파일 유지」 does: signOut() that follows finds no token
+      // (_stopSync dropped it), so this is the only place left to revoke it.
+      T.revokeToken(token);
       return false;
     }
 
