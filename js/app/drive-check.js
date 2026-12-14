@@ -6,7 +6,7 @@
 // 지우며 재설계가 기대는 드라이브의 동작을 잰다: `userinfo`의 `sub`, 목록과 올리기 응답의 `md5Checksum`과 `version`, 서버가 매기는
 // `modifiedTime`, 만든 파일과 고친 내용이 목록에 보이기까지의 시간, 16KB, 70KB, 300KB를 올리는 시간. 결과는 진단 정보의 한 절이
 // 되어 「보내기」로 받는다(settings-ui.js, diagnostics.js). 동기화 파일(dev-sync.json)은 목록에서 읽기만 한다.
-// 결과에는 계정의 값(이메일, `sub`), 토큰, 파일 식별자를 적지 않는다(ADR-077 §5). `sub`은 있는지와 꼴만 적는다.
+// 결과에는 계정의 값(이메일, `sub`), 토큰, 파일 식별자를 적지 않는다(ADR-077 §5). `sub`은 있는지와 형식만 적는다.
 // Leaf module: no imports, nothing runs at load; the token, fetch and the clock come in as arguments.
 
 /** 시험 파일의 이름 앞부분. 동기화 파일과 겹치지 않고, 앞선 확인이 남긴 파일을 이 이름으로 찾아 지운다. */
@@ -21,6 +21,9 @@ export const UPLOAD_ROUNDS = 2;
 /** 목록에 보이기(또는 사라지기)를 기다리는 가장 긴 시간과, 그동안 목록을 다시 읽는 간격(ms). */
 export const WAIT_MS = 30_000;
 export const POLL_MS = 500;
+
+/** 이보다 오래전에 고친 시험 파일만 남은 것으로 보고 지운다(ms). 한 번의 확인이 걸리는 시간보다 넉넉히 길다. */
+export const LEFTOVER_MS = 30 * 60_000;
 
 const DRIVE = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
@@ -89,13 +92,14 @@ function fileLine(f) {
 }
 
 /**
- * 요청 하나. 401이면 `Expired`를 던진다. 본문은 JSON이면 읽고, 아니면 null이다.
+ * 요청 하나. 401이면 `Expired`를 던진다(`stopOn401`이 거짓이면 그 응답을 돌려준다). 본문은 JSON이면 읽고, 아니면 null이다.
  * @param {CheckEnv} env
  * @param {string} url
  * @param {RequestInit & { headers?: Record<string, string> }} [init]
+ * @param {{ stopOn401?: boolean }} [opts]
  * @returns {Promise<CallResult>}
  */
-async function call(env, url, init = {}) {
+async function call(env, url, init = {}, { stopOn401 = true } = {}) {
   const started = env.now();
   /** @type {Response} */
   let res;
@@ -104,7 +108,7 @@ async function call(env, url, init = {}) {
   } catch {
     return { status: 0, ms: env.now() - started, body: null };
   }
-  if (res.status === 401) throw new Expired();
+  if (res.status === 401 && stopOn401) throw new Expired();
   let body = null;
   if (res.status !== 204) {
     try { body = await res.json(); } catch { /* no JSON body */ }
@@ -153,13 +157,20 @@ export async function runDriveCheck(env) {
   const t0 = env.now();
   out.push(`시작 ${clock(t0)}${env.net ? `, 망 ${env.net}` : ""}`);
   const step = (/** @type {string} */ s) => env.progress?.(s);
+  // Every way out, an early stop included, ends with the same closing line.
+  const finish = () => {
+    out.push(`끝 ${clock(env.now())}(걸린 시간 ${sec(env.now() - t0)})`);
+    return out.join("\n");
+  };
   /** @type {string | null} */
   let fileId = null;
   let deleted = false;
   try {
     // 1. userinfo: 계정을 구별할 `sub`이 지금 범위(drive.appdata email)로 오는가.
     step("계정 정보");
-    const ui = await call(env, USERINFO);
+    // A 401 here may be a scope userinfo does not accept, not an expired token: it is written down, and the list below
+    // stops the check if the token has really expired.
+    const ui = await call(env, USERINFO, {}, { stopOn401: false });
     const sub = ui.body?.sub;
     const subText = typeof sub === "string" && sub !== ""
       ? `있음(${/^\d+$/.test(sub) ? "숫자" : "숫자 아님"} ${sub.length}자)`
@@ -174,8 +185,10 @@ export async function runDriveCheck(env) {
     out.push(`목록 http:${listed.status} ${listed.ms}ms 파일 ${files.length}개${listed.body?.nextPageToken ? ", 다음 쪽 있음" : ""}`);
     for (const f of files) out.push(fileLine(f));
 
-    // 앞선 확인이 멈추며 남긴 시험 파일을 지운다.
-    const left = files.filter((f) => typeof f?.name === "string" && f.name.startsWith(CHECK_PREFIX) && typeof f?.id === "string");
+    // 앞선 확인이 멈추며 남긴 시험 파일을 지운다. 최근 `LEFTOVER_MS` 안에 고친 것은 다른 탭이나 기기가 지금 확인하는 파일일 수 있어 두고
+    // 다음 확인에 맡긴다.
+    const left = files.filter((f) => typeof f?.name === "string" && f.name.startsWith(CHECK_PREFIX) && typeof f?.id === "string"
+      && !(t0 - Date.parse(f?.modifiedTime) < LEFTOVER_MS));
     if (left.length) {
       step("남은 시험 파일 지우기");
       /** @type {string[]} */
@@ -185,7 +198,7 @@ export async function runDriveCheck(env) {
     }
     if (listed.status !== 200) {
       out.push("멈춤: 목록을 읽지 못함");
-      return out.join("\n");
+      return finish();
     }
 
     // 3. 만들기: 올리기 응답이 fields로 md5Checksum과 version을 주는가. modifiedTime을 보내지 않으면 서버가 매기는가.
@@ -198,7 +211,7 @@ export async function runDriveCheck(env) {
     const madeAt = env.now();
     if (made.status !== 200 || typeof made.body?.id !== "string") {
       out.push(`만들기 http:${made.status} ${made.ms}ms`, "멈춤: 시험 파일을 만들지 못함");
-      return out.join("\n");
+      return finish();
     }
     fileId = made.body.id;
     const v0 = made.body.version;
@@ -282,6 +295,5 @@ export async function runDriveCheck(env) {
       }
     }
   }
-  out.push(`끝 ${clock(env.now())}(걸린 시간 ${sec(env.now() - t0)})`);
-  return out.join("\n");
+  return finish();
 }

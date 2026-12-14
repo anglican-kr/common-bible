@@ -32,7 +32,7 @@
   - dev 호스트(dev.anglican.kr과 로컬, `helpers.js isDevHost`)에서 「디버깅」을 켜면 「재생 기록」 아래에 「드라이브 확인」과 「시작」 단추가 있다. 누르면 로그인한 계정의 appDataFolder에 시험 파일(`dev-check-<무작위>.json`) 하나를 만들고, 고치고, 크기마다 두 번씩 올리고, 지운다(`drive-check.js runDriveCheck`). 동기화 파일은 목록으로 읽기만 한다. 확인하는 동안 단추 아래에 지금 하는 일을 보이고, 설정을 닫아도 확인은 이어진다.
   - 재는 것: `userinfo`가 `sub`을 주는지(값은 적지 않고 숫자인지와 길이만), 목록과 올리기 응답의 `md5Checksum`과 `version`, `modifiedTime`을 보내지 않았을 때 서버가 적은 값과 기기 시각의 차이, 만든 파일과 고친 내용과 지운 파일이 목록에 보이기까지의 시간(0.5초마다 30초까지), 16KB, 70KB, 300KB를 올리는 시간이다. 앱 관리 메뉴의 이름은 사람이 본다.
   - 결과는 진단 정보의 맨 끝 절 「드라이브 확인」이 되어 「보내기」로 받는다(`diagnostics.js buildReport`). 계정의 값, 토큰, 파일 식별자는 적지 않는다(ADR-077 §5). 「디버깅」을 끄면 결과도 지운다.
-  - 토큰은 운영 주소가 아닐 때만 `driveSync.getAccessToken`으로 읽을 수 있다. 401을 받으면 멈추고, 중간에 멈춰 남은 시험 파일은 다음 확인이 이름으로 찾아 지운다. 연결하지 않았으면 「백업 & 동기화를 먼저 연결해 주세요.」를 띄운다.
+  - 토큰은 운영 주소가 아닐 때만 `driveSync.getAccessToken`으로 읽을 수 있다. 401을 받으면 멈추고(계정 정보 요청의 401은 범위 문제일 수 있어 적고 이어 간다), 중간에 멈춰 남은 시험 파일은 다음 확인이 이름으로 찾아 지운다. 30분 안에 고친 시험 파일은 다른 탭이나 기기가 확인하는 중일 수 있어 지우지 않는다. 연결하지 않았으면 「백업 & 동기화를 먼저 연결해 주세요.」를 띄운다.
   - 테스트: 유닛 `drive-check.test.js`, `diagnostics.test.js`, e2e `test_drive_sync.py`의 `test_drive_check_result_goes_with_the_diagnostics`, `test_settings.py`의 `test_drive_check_asks_to_connect_first`.
 - **연결을 해제하면 기기에 남은 로그인 정보를 쓰지 않는다** (2026-12-07, PR #863).
   - 연결 해제(「파일 유지」, 「파일도 삭제」, `refresh-store.js clearRefreshToken`)는 IndexedDB에 가기 전에 `localStorage`의 지움 표시(`bible-drive-token-generation`)에 새 임의 값을 쓴다. 기다리지 않는 호출(`signOut`)에서도 돌아오기 전에 쓴다.

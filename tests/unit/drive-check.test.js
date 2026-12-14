@@ -6,9 +6,9 @@
 // is fake (a request takes 100 ms, `sleep` moves the clock without waiting).
 //
 // Coverage:
-//   - 처음부터 끝까지: sub의 꼴, 목록의 md5Checksum과 version, 만들기와 고치기 응답의 칸, 목록에 보이기까지의 시간, 크기마다 올리는
+//   - 처음부터 끝까지: sub의 형식, 목록의 md5Checksum과 version, 만들기와 고치기 응답의 칸, 목록에 보이기까지의 시간, 크기마다 올리는
 //     시간(정확한 바이트 수), 지우기와 사라지기. 결과에 계정의 값, 토큰, 파일 식별자가 없다. 시험 파일이 남지 않는다
-//   - 앞선 확인이 남긴 시험 파일만 지우고 동기화 파일은 건드리지 않는다
+//   - 앞선 확인이 남긴 시험 파일만 지우고 동기화 파일은 건드리지 않는다. 최근에 고친 시험 파일은 다른 확인의 것일 수 있어 남긴다
 //   - 목록이 늦게 보이면 그 시간을, WAIT_MS를 넘으면 보이지 않았다고 적고 이어 간다
 //   - 401이면 멈추고, 만든 시험 파일은 지우려 한다. 목록을 읽지 못하면 파일을 만들지 않고 멈춘다
 //   - payload: 정확히 그 바이트 수의 JSON
@@ -17,7 +17,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-const { runDriveCheck, payload, CHECK_PREFIX, UPLOAD_SIZES, UPLOAD_ROUNDS, WAIT_MS } = await import("../../js/app/drive-check.js");
+const { runDriveCheck, payload, CHECK_PREFIX, UPLOAD_SIZES, UPLOAD_ROUNDS, WAIT_MS, LEFTOVER_MS } = await import("../../js/app/drive-check.js");
 
 const TOKEN = "ya29.fake-token-value";
 const SUB = "112233445566778899001";
@@ -34,7 +34,7 @@ function fakeDrive({ createLag = 0, updateLag = 0, fail, files = [] } = {}) {
   let n = 0;
   /** @type {Map<string, { name: string, history: { at: number, version: string, md5: string, size: number }[], deletedAt?: number }>} */
   const store = new Map();
-  for (const f of files) store.set(f.id, { name: f.name, history: [{ at: -Infinity, version: f.version, md5: f.md5, size: f.size }] });
+  for (const f of files) store.set(f.id, { name: f.name, history: [{ at: f.at ?? -Infinity, version: f.version, md5: f.md5, size: f.size }] });
   /** @type {{ method: string, url: string, bytes?: number, auth: string }[]} */
   const requests = [];
   const md5 = (/** @type {string} */ s) => createHash("md5").update(s).digest("hex");
@@ -166,6 +166,15 @@ test("runDriveCheck: 앞선 확인이 남긴 시험 파일만 지운다", async 
   assert.deepEqual(drive.remaining(), [{ id: SYNC_FILE.id, name: "dev-sync.json" }]);
 });
 
+test("runDriveCheck: LEFTOVER_MS 안에 고친 시험 파일은 다른 확인의 것일 수 있어 남긴다", async () => {
+  const now = Date.UTC(2026, 11, 14, 12, 0, 0);
+  const busy = { id: "busy-id", name: `${CHECK_PREFIX}other.json`, version: "3", md5: "x", size: 10, at: now - LEFTOVER_MS + 60_000 };
+  const drive = fakeDrive({ files: [SYNC_FILE, busy] });
+  const report = await runDriveCheck(drive.env());
+  assert.ok(!report.includes("남은 시험 파일"), report);
+  assert.deepEqual(drive.remaining(), [{ id: SYNC_FILE.id, name: "dev-sync.json" }, { id: "busy-id", name: busy.name }]);
+});
+
 test("runDriveCheck: 목록이 WAIT_MS를 넘어도 보이지 않으면 그렇게 적고 이어 간다", async () => {
   const drive = fakeDrive({ createLag: WAIT_MS + 5_000, updateLag: WAIT_MS + 5_000 });
   const report = await runDriveCheck(drive.env());
@@ -184,11 +193,12 @@ test("runDriveCheck: 401이면 멈추고, 만든 시험 파일은 지우려 한�
   assert.match(report, /^멈춤: http:401 로그인이 만료됨\. 앱을 다시 열고 누른다$/m);
   assert.ok(drive.requests.some((r) => r.method === "DELETE"), "it tried to delete the test file");
 
-  // 401 on the very first request: nothing made, nothing to delete.
+  // 401 on every request: userinfo's 401 is written down (it may be the scope), the list's stops the check. Nothing made.
   const first = fakeDrive({ fail: () => 401 });
   report = await runDriveCheck(first.env());
+  assert.match(report, /^계정 정보 http:401 /m);
   assert.match(report, /^멈춤: http:401/m);
-  assert.equal(first.requests.length, 1);
+  assert.equal(first.requests.length, 2);
   assert.ok(!report.includes("시험 파일"));
 
   // Refused at the delete only: the file is left for the next check, which finds it by name.

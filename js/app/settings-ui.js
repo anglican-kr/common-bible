@@ -1033,13 +1033,15 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const DEBUG_HINT = "이제부터 기록을 남겨요. 문제가 생겼을 때처럼 앱을 써 보시고, 다시 생기면 ‘보내기’를 눌러 주세요.";
 
   // 「드라이브 확인」(dev 호스트만)의 상태. 아래 「드라이브 확인」 절이 쓴다.
-  const driveCheck = { running: false, step: "", report: "" };
+  // dropped: 「디버깅」 was turned off while a check ran, so its result is not kept even if it is turned back on.
+  const driveCheck = { running: false, step: "", report: "", dropped: false };
 
   // Another tab switched 「디버깅」, or a 「보내기」 here turned it off: every switch drawn follows, with its rows. Turning it off
   // drops the 「드라이브 확인」 result too, as it does the play and screen logs (ADR-077 §3).
   watchDebug((on) => {
     if (!on) {
       driveCheck.report = "";
+      driveCheck.dropped = true;
       renderDriveCheck();
     }
     for (const node of document.querySelectorAll('[data-setting="debug"]')) {
@@ -1175,6 +1177,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       return;
     }
     driveCheck.running = true;
+    driveCheck.dropped = false;
     driveCheck.step = "시작하는 중";
     renderDriveCheck();
     try {
@@ -1195,9 +1198,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
           renderDriveCheck();
         },
       });
-      // Turned off meanwhile: nothing is kept, as for the other logs.
-      driveCheck.report = loadDebug() ? report : "";
-      window._showSyncSnackbar?.("드라이브 확인을 마쳤어요. ‘보내기’로 결과를 보내 주세요.");
+      // Turned off meanwhile (here or in another tab): nothing is kept, as for the other logs. Followed through watchDebug
+      // rather than read back from storage, which a full or private-mode storage may not have written.
+      driveCheck.report = driveCheck.dropped ? "" : report;
+      if (!driveCheck.dropped) window._showSyncSnackbar?.("드라이브 확인을 마쳤어요. ‘보내기’로 결과를 보내 주세요.");
     } catch {
       window._showSyncSnackbar?.("드라이브 확인을 하지 못했어요. 잠시 뒤에 다시 눌러 주세요.");
     } finally {
