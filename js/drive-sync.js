@@ -12,8 +12,9 @@
 //   2. js/sync/refresh-store.js → window.refreshStore
 //   3. js/sync/transport.js     → window.syncTransport
 //   4. js/sync/store-v2.js      → window.syncStoreV2
-//   5. js/sync/state-machine.js → window.createSyncMachine
-//   6. js/drive-sync.js (this file)
+//   5. js/sync/accounts.js      → window.syncAccounts
+//   6. js/sync/state-machine.js → window.createSyncMachine
+//   7. js/drive-sync.js (this file)
 
 // Prod hostname is the only allowlisted production origin. Any other host
 // (dev domain, forks, locally served bundles) routes to the dev Client ID,
@@ -102,10 +103,15 @@ window._showSyncSnackbar = function (msg) {
   setTimeout(() => el.remove(), 3500);
 };
 
+// The one way this page reloads after another tab signed in with another account (ADR-082 §2): the machine's (found
+// in a cycle) and the storage and pageshow listeners'.
+const _reloadApp = () => location.reload();
+
 const _machine = window.createSyncMachine({
   onStateChange: (state) => {
     window.syncDebugLog?.log({ kind: "TRANSITION", event: "STATE_CHANGE", state });
   },
+  reloadApp: _reloadApp,
 });
 
 // ── Network recovery ──────────────────────────────────────────────────────────
@@ -132,10 +138,27 @@ setInterval(() => {
 // 「파일도 삭제」) the flag turns "0" — stop here too, or this tab's next cycle would find no cached file
 // and re-create sync.json with every bookmark.
 window.addEventListener("storage", (e) => {
+  // Another tab signed in with another account and merged this device's data into it (ADR-082 §2): this page's memory
+  // (the bookmark tree) is from before, its token the previous account's. Reload before it writes or syncs any of it.
+  if (window.syncAccounts?.reloadsOnStorage(e)) {
+    window.syncDebugLog?.log({ kind: "ACTION", event: "ACCOUNT_CHANGED_ELSEWHERE" });
+    _clearUploadTimer();
+    _reloadApp();
+    return;
+  }
   if (e.key !== "bible-drive-sync" || e.newValue !== "0" || !_machine.isEnabled()) return;
   window.syncDebugLog?.log({ kind: "ACTION", event: "SIGNED_OUT_ELSEWHERE" });
   _clearUploadTimer();
   _machine.disable();
+});
+
+// A page restored from the back/forward cache (back past Google's sign-in page) missed the storage events above, and
+// its memory may be from before another account's sign-in: reload when it may no longer write (ADR-082 §2).
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted || !window.syncAccounts || window.syncAccounts.writable()) return;
+  window.syncDebugLog?.log({ kind: "ACTION", event: "ACCOUNT_CHANGED_ELSEWHERE", at: "bfcache" });
+  _clearUploadTimer();
+  _reloadApp();
 });
 
 // ── Upload debounce ────────────────────────────────────────────────────────────
@@ -228,19 +251,12 @@ function signIn() {
   void T.beginRedirectAuth(_CLIENT_ID, /** @type {string} */ (window._syncScope), { prompt: "consent" });
 }
 
-// Called by disconnect modal "파일 유지" path.
+// Called by disconnect modal "파일 유지" path. The machine revokes the token, clears the refresh token from IDB (so the
+// next cold start lands in NEEDS_CONSENT rather than silently re-authenticating as the user that just signed out) and
+// stops sync. The data and the remembered account stay (ADR-082 §1).
 function signOut() {
-  window.syncDebugLog?.log({ kind: "ACTION", event: "SIGN_OUT" });
   _clearUploadTimer();
-  const token = _machine.getToken();
-  if (token) window.syncTransport.revokeToken(token);
-  // Clear refresh token from IDB so the next cold start lands in NEEDS_CONSENT
-  // rather than silently re-authenticating as the user that just signed out.
-  void window.refreshStore?.clearRefreshToken().catch(() => {});
-  localStorage.removeItem("bible-drive-sync-email");
-  localStorage.removeItem("bible-drive-sync-updated");
-  localStorage.setItem("bible-drive-sync", "0");
-  _machine.disable();
+  _machine.signOut();
 }
 
 // A 「파일도 삭제」 that has not been confirmed — set before it starts, cleared when the delete succeeds,

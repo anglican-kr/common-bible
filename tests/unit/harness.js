@@ -100,7 +100,8 @@ function makeTransportStub({
     refreshAccessToken: async () => (refreshResult ?? {
       ok: true, access_token: "test-access-2", refresh_token: null, expires_in: 3600,
     }),
-    fetchUserInfo: async () => ({ email: "test@example.com" }),
+    // The signed-in account (ADR-082 §3): makeAccountsStub reads "test-sub" as the remembered account by default.
+    fetchUserInfo: async () => ({ ok: true, status: 200, email: "test@example.com", sub: "test-sub" }),
     // `findFileId` is the file the lookup finds (null = none yet); a failed lookup is an override.
     findSyncFileId: async () => {
       const fileId = findFileId !== undefined ? findFileId : null;
@@ -169,6 +170,30 @@ function makeStoreV2Stub() {
     validateRemote: () => true,
     bookmarkTreeFromFlat: () => [],
     applyToLegacyKeys: () => [],
+  };
+}
+
+// window.syncAccounts for state-machine tests (js/sync/accounts.js has its own tests). By default the remembered account
+// is the stub user's ("test-sub"), so every token is the same account and existing tests sync as before. `state` is what
+// the stub holds: set `hash` (null = none remembered), `settleFails` (the browser refuses to remember another account),
+// `writable`. `calls` records what the machine asked. The hash is "h:" + sub, so a test can tell it in a log without
+// hashing.
+function makeAccountsStub({ hash = "h:test-sub", settleFails = false, writable = true } = {}) {
+  const state = { hash, settleFails, writable };
+  const calls = { settle: [], lock: 0 };
+  return {
+    state, calls,
+    accountHash: async (sub) => `h:${sub}`,
+    rememberedHash: () => state.hash,
+    settle(h) {
+      calls.settle.push(h);
+      if (state.hash === h) return "same";
+      if (state.settleFails) return "failed";
+      state.hash = h;
+      return "adopted";
+    },
+    withAccountLock: async (fn) => { calls.lock++; return fn(); },
+    writable: () => state.writable,
   };
 }
 
@@ -423,6 +448,177 @@ export function loadStoreV2({ initialStorage = {}, clock } = {}) {
   return { store: ctx.syncStoreV2, localStorage };
 }
 
+// ── accounts loader (js/sync/accounts.js, ADR-082) ───────────────────────────
+// One page: the real store-v2.js and accounts.js in one vm context, as index.html loads them. Pass `shareWith` (an
+// earlier result) to load another page on the same localStorage and Web Locks: the same tab after a reload, or a second
+// tab. The module reads the account it knows (writable) when it loads, so a new page is how a test reloads.
+//   - localStorage is makeLocalStorage(): to refuse a write, replace its setItem (shared with every page).
+//   - locks: true gives navigator.locks a minimal Web Locks (one exclusive queue per name, shared through shareWith);
+//     false leaves navigator.locks out, as on iOS before 15.4.
+
+const ACCOUNTS_PATH = path.resolve(__dirname, "../../js/sync/accounts.js");
+
+function makeFakeLocks() {
+  /** @type {Map<string, Promise<void>>} */
+  const tails = new Map();
+  /** @type {string[]} the names granted, in order */
+  const granted = [];
+  return {
+    granted,
+    /** @template T @param {string} name @param {() => Promise<T> | T} fn @returns {Promise<T>} */
+    request(name, fn) {
+      const prev = tails.get(name) ?? Promise.resolve();
+      const run = prev.then(() => { granted.push(name); return fn(); });
+      tails.set(name, run.then(() => {}, () => {}));
+      return run;
+    },
+  };
+}
+
+/** @param {{ initialStorage?: Record<string, string>, shareWith?: any, locks?: boolean, crypto?: any }} [opts] */
+export function loadAccounts({ initialStorage = {}, shareWith = null, locks = false, crypto = globalThis.crypto } = {}) {
+  const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(initialStorage);
+  const fakeLocks = shareWith ? shareWith.locks : (locks ? makeFakeLocks() : null);
+  const ctx = {
+    localStorage,
+    navigator: fakeLocks ? { locks: fakeLocks } : {},
+    crypto, TextEncoder, Uint8Array, ArrayBuffer,
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, Promise,
+    console, Error, TypeError, isNaN, parseInt, DOMException,
+    setTimeout, clearTimeout,
+  };
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
+  return { accounts: ctx.syncAccounts, store: ctx.syncStoreV2, localStorage, locks: fakeLocks, ctx };
+}
+
+// ── account pages (state-machine tests across pages, ADR-082) ────────────────
+// One page = the real store-v2.js, accounts.js and state-machine.js in one vm context (loadAccounts plus the machine),
+// with a fake Google whose tokens carry the account's sub and a fake Drive holding one file per account. `shareWith`
+// loads another page (a reload or a second tab) on the same localStorage, sessionStorage, Web Locks, refresh token and
+// Drive. The world:
+//   - uploads: every upload, as { sub, payload };
+//   - requests: every Drive request, as { kind, sub, fileId } (find, download, upload; fileId for download and an
+//     update);
+//   - refresh.token: the refresh token in IndexedDB (shared by every page);
+//   - revoked: the tokens revoked;
+//   - net.hook(kind, refreshToken): may answer a token refresh instead of the fake (a dead refresh token);
+//   - userinfo.hook(token): may answer userinfo instead of the fake (a missing email).
+// A sign-in code is "code:<sub>"; its tokens are "tok:<sub>:<n>" and "rt:<sub>". The email of sub X is X@example.com.
+
+export function makeAccountWorld() {
+  let n = 0;
+  /** @type {Map<string, { fileId: string, doc: any, v: number }>} sub -> that account's sync file */
+  const drive = new Map();
+  /** @type {{ sub: string, payload: any }[]} */
+  const uploads = [];
+  /** @type {{ kind: string, sub: string }[]} */
+  const requests = [];
+  return {
+    drive, uploads, requests,
+    revoked: /** @type {string[]} */ ([]),
+    refresh: { token: /** @type {string | null} */ (null) },
+    userinfo: { hook: /** @type {((token: string) => Promise<any>) | null} */ (null) },
+    net: { hook: /** @type {((kind: string, rt: string) => Promise<any>) | null} */ (null) },
+    accessFor: (/** @type {string} */ sub) => `tok:${sub}:${++n}`,
+    subOf: (/** @type {string} */ token) => String(token).split(":")[1],
+  };
+}
+
+/** @param {ReturnType<typeof makeAccountWorld>} world */
+function makeAccountTransport(world) {
+  const copy = (x) => JSON.parse(JSON.stringify(x));
+  return {
+    isIOS: () => false,
+    revokeToken: (token) => { if (token) world.revoked.push(token); },
+    beginRedirectAuth: async () => {},
+    consumeRedirectCallback: () => null,
+    exchangeCodeForToken: async (code) => {
+      const sub = String(code).replace(/^code:/, "");
+      return { ok: true, access_token: world.accessFor(sub), refresh_token: `rt:${sub}`, expires_in: 3600 };
+    },
+    refreshAccessToken: async (rt) => {
+      const hooked = world.net.hook && await world.net.hook("refresh", rt);
+      if (hooked) return hooked;
+      return { ok: true, access_token: world.accessFor(String(rt).replace(/^rt:/, "")), refresh_token: null, expires_in: 3600 };
+    },
+    fetchUserInfo: async (token) => {
+      const hooked = world.userinfo.hook && await world.userinfo.hook(token);
+      if (hooked) return hooked;
+      const sub = world.subOf(token);
+      return { ok: true, status: 200, email: `${sub}@example.com`, sub };
+    },
+    findSyncFileId: async (token) => {
+      world.requests.push({ kind: "find", sub: world.subOf(token) });
+      const f = world.drive.get(world.subOf(token));
+      return { fileId: f?.fileId ?? null, fileIds: f ? [f.fileId] : [], status: 200 };
+    },
+    downloadSyncFile: async (token, fileId) => {
+      world.requests.push({ kind: "download", sub: world.subOf(token), fileId });
+      const f = world.drive.get(world.subOf(token));
+      if (!f || f.fileId !== fileId) return { doc: null, etag: null, status: 404 };
+      return { doc: copy(f.doc), etag: `"e-${f.v}"`, status: 200 };
+    },
+    uploadSyncFile: async (token, payload, opts = {}) => {
+      const sub = world.subOf(token);
+      world.requests.push({ kind: "upload", sub, fileId: opts.fileId ?? null });
+      world.uploads.push({ sub, payload: copy(payload) });
+      let f = world.drive.get(sub);
+      if (!f) { f = { fileId: `file-${sub}`, doc: null, v: 0 }; world.drive.set(sub, f); }
+      f.doc = copy(payload);
+      f.v++;
+      return { ok: true, status: 200, etag: `"e-${f.v}"`, fileId: opts.fileId ? undefined : f.fileId };
+    },
+    deleteSyncFile: async () => ({ ok: true, status: 204 }),
+    driveFileName: () => "sync.json",
+    DRIVE_HOSTNAMES: [],
+  };
+}
+
+/**
+ * @param {{ world: ReturnType<typeof makeAccountWorld>, initialStorage?: Record<string, string>, shareWith?: any }} opts
+ */
+export function loadAccountPage({ world, initialStorage = {}, shareWith = null }) {
+  const page = loadAccounts({ initialStorage, shareWith: shareWith?.page ?? null, locks: true });
+  const ctx = page.ctx;
+  ctx.syncTransport = makeAccountTransport(world);
+  ctx.syncDebugLog = makeDebugLogStub();
+  ctx.refreshStore = {
+    saveRefreshToken: async (t) => { world.refresh.token = t; return true; },
+    loadRefreshToken: async () => world.refresh.token,
+    clearRefreshToken: async () => { world.refresh.token = null; },
+  };
+  ctx.sessionStorage = shareWith ? shareWith.ctx.sessionStorage : makeLocalStorage();
+  ctx.navigator.onLine = true;
+  ctx.location = { reload() {} };
+  /** @type {string[]} */
+  const snackbar = [];
+  ctx._showSyncSnackbar = (msg) => { snackbar.push(msg); };
+  Object.assign(ctx, { Symbol, isFinite, parseFloat, setImmediate, clearImmediate, _syncClientId: "test-client-id" });
+  vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
+  const reloads = { count: 0 };
+  const machine = ctx.createSyncMachine({ onStateChange: () => {}, reloadApp: () => { reloads.count++; } });
+  // Lets the cycles run to the end.
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) {
+      for (let j = 0; j < 10; j++) await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  return { page, ctx, machine, accounts: page.accounts, store: page.store, localStorage: page.localStorage, reloads, snackbar,
+    logEntries: ctx.syncDebugLog.entries, settle };
+}
+
+/**
+ * What app.js does with the data when a page starts: the move of the legacy keys.
+ * @param {ReturnType<typeof loadAccountPage>} p
+ */
+export function startAccountPage(p) {
+  p.store.migrateLegacyIfNeeded();
+}
+
 // ── transport loader (for PKCE function tests) ───────────────────────────────
 // transport.js needs only: location/sessionStorage/localStorage stubs, real
 // Web Crypto, real fetch (overridable per-test), and Node base globals. No
@@ -507,6 +703,7 @@ export function loadTransport(opts = {}) {
     localStorage,
     navigator: { userAgent, platform: "Linux x86_64", maxTouchPoints: 0 },
     FormData, Blob,   // uploadSyncFile's multipart create
+    AbortController,  // fetchUserInfo cancels a request past its time limit
     fetch: (url, init) => fetch(url, init),
   };
   vm.createContext(ctx);
@@ -539,6 +736,8 @@ export function loadMachine(opts = {}) {
     overrideStubs = {},
     useRealTimers = true,
     onlineFlag = true,
+    accounts = {},
+    machineOpts = {},
   } = opts;
 
   const localStorage = makeLocalStorage(initialStorage);
@@ -551,6 +750,7 @@ export function loadMachine(opts = {}) {
   };
   const V2 = { ...makeStoreV2Stub(), ...overrideStubs.V2 };
   const L = makeDebugLogStub();
+  const A = { ...makeAccountsStub(accounts), ...overrideStubs.A };
   const refreshStore = overrideStubs.refreshStore ?? makeRefreshStoreStub({ initialToken: initialRefreshToken });
 
   const fakePending = new Map();
@@ -590,6 +790,7 @@ export function loadMachine(opts = {}) {
     navigator: { onLine: onlineFlag },
     syncTransport: T,
     syncStoreV2: V2,
+    syncAccounts: A,
     syncDebugLog: L,
     refreshStore,
     _syncClientId: "test-client-id",
@@ -604,7 +805,9 @@ export function loadMachine(opts = {}) {
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
 
   const onStateChange = () => {};
-  const machine = ctx.createSyncMachine({ onStateChange });
+  // reloadApp counts instead of reloading.
+  const reloads = { count: 0 };
+  const machine = ctx.createSyncMachine({ onStateChange, reloadApp: () => { reloads.count++; }, ...machineOpts });
 
   // Helper: find ctx snapshot at a specific event in the log.
   function ctxAt(eventType) {
@@ -620,9 +823,10 @@ export function loadMachine(opts = {}) {
   return {
     machine,
     ctx,
-    stubs: { T, V2, L, refreshStore },
+    stubs: { T, V2, L, A, refreshStore },
     logEntries: L.entries,
     localStorage,
+    reloads,
     refreshStore,
     ctxAt,
     drain,

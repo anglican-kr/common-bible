@@ -225,9 +225,19 @@ export interface SyncMachineCtx {
   backoffTimer: ReturnType<typeof setTimeout> | null;
 }
 
+// createSyncMachine options (drive-sync.js). reloadApp: reloads the page when a cycle finds that another tab changed
+// the remembered account (ADR-082 §2).
+export interface SyncMachineOptions {
+  onStateChange?: (state: SyncState) => void;
+  reloadApp?: () => void;
+}
+
 export interface SyncMachine {
   enable: () => void;
   disable: () => void;
+  // Revokes the token, clears the saved refresh token and the email, and stops sync (「파일 유지」). The data, the
+  // remembered account and Drive's files stay (ADR-082 §1).
+  signOut: () => void;
   // opts.throttleMs: skip if a cycle finished within this many ms. Used by
   // poll-style callers (visibilitychange) to avoid back-to-back round-trips.
   requestSync: (opts?: { throttleMs?: number; pull?: boolean }) => void;
@@ -339,7 +349,8 @@ export interface SyncTransport {
     clientId: string,
   ) => Promise<RefreshTokenResponse>;
   revokeToken: (token: string | null) => void;
-  fetchUserInfo: (token: string) => Promise<{ email: string | null }>;
+  /** The token's account; never throws, status 0 for a network error, an unreadable body or 15 s without an answer. */
+  fetchUserInfo: (token: string) => Promise<UserInfoResult>;
   driveFetch: (path: string, opts: DriveFetchOptions) => Promise<DriveFetchResult>;
   /** The appDataFolder sync file name this page uses: `window._syncFileName`, or "sync.json" when unset. */
   driveFileName: () => string;
@@ -479,6 +490,7 @@ export interface OfflineSave {
 export interface SyncStoreV2 {
   getDeviceId: () => string;
   loadLocal: () => SyncDoc;
+  /** "failed" without writing on a page that may not write the account's data (syncAccounts.writable()). */
   saveLocal: (doc: SyncDoc) => SaveOutcome;
   /** Drops retired settings entries ({ v: null }) older than ageDays; bookmark tombstones are kept. */
   sweepRetiredSettings: (ageDays?: number) => void;
@@ -510,8 +522,38 @@ export interface SyncStoreV2 {
   buildSyncPayload: (deviceId: string) => SyncPayload;
   validateRemote: (data: unknown) => boolean;
   bookmarkTreeFromFlat: (items: { [id: string]: SyncFlatItem }) => BookmarkTreeNode[];
-  /** Writes the merged doc to the keys app.js reads; returns the keys the browser refused. */
+  /** Writes the merged doc to the keys app.js reads; returns the keys the browser refused (all of them, unwritten, on a page that may not write the account's data). */
   applyToLegacyKeys: (doc: SyncDoc) => string[];
+}
+
+// ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────
+
+// transport.js fetchUserInfo: `sub` and `email` are null when the answer lacks them (or on failure).
+export interface UserInfoResult {
+  ok: boolean;
+  status: number;
+  email: string | null;
+  sub: string | null;
+}
+
+export interface SyncAccountsApi {
+  /** localStorage "bible-sync-account": { hash } of the account this device synced with last (other fields ignored). */
+  ACCOUNT_KEY: string;
+  /** The first 32 hex digits of the SHA-256 of `sub`; rejects an empty or non-string `sub`. */
+  accountHash: (sub: string) => Promise<string>;
+  /** The remembered account's hash, null when none (or the value is damaged). */
+  rememberedHash: () => string | null;
+  /** same: the remembered account, nothing changes. adopted: another (or the first) account — the sync cache and the
+   *  base ids were cleared, then `hash` remembered as this page's account; the device's data and id stay.
+   *  failed: the browser refused a step. */
+  settle: (hash: string) => "same" | "adopted" | "failed";
+  /** Runs fn under the Web Lock "bible-sync-account" (as is where navigator.locks is missing). */
+  withAccountLock: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** The remembered account is the one this page knows. */
+  writable: () => boolean;
+  /** Whether another tab's localStorage write means this page reloads: the remembered account changed (none → an
+   *  account included). */
+  reloadsOnStorage: (e: { key: string | null; oldValue: string | null; newValue: string | null }) => boolean;
 }
 
 // ── Debug log ────────────────────────────────────────────────────────────────
@@ -1823,14 +1865,13 @@ declare global {
     // Sync layer singletons (set by their respective modules at load time).
     syncTransport: SyncTransport;
     syncStoreV2: SyncStoreV2;
+    syncAccounts: SyncAccountsApi;
     syncDebugLog: SyncDebugLog;
     refreshStore: RefreshTokenStore;
     bibleAudioCache: BibleAudioCache;
     manifestSync: ManifestSync;
     offlineSave: OfflineSave;
-    createSyncMachine: (opts?: {
-      onStateChange?: (state: SyncState) => void;
-    }) => SyncMachine;
+    createSyncMachine: (opts?: SyncMachineOptions) => SyncMachine;
     driveSync: DriveSyncFacade;
     // 읽기 기록(ADR-069). js/app/reading-progress.js 가 노출한다.
     readingProgress?: ReadingProgressFacade;

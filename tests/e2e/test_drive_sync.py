@@ -18,8 +18,11 @@ Run with the dev server active:
     pytest tests/e2e/test_drive_sync.py -v
 """
 
+import hashlib
 import json
+import re
 import threading
+import time
 import urllib.parse
 import pytest
 from playwright.sync_api import Page, BrowserContext, Route
@@ -30,24 +33,72 @@ from .conftest import FULL_STORAGE, RECORD_ANNOUNCEMENTS, fill_storage
 BASE_URL = "http://localhost:8080"
 
 
+# ── Fake accounts ─────────────────────────────────────────────────────────────
+#
+# Every token the fakes hand out carries its account: `mock-access-token.<sub>`, `mock-refresh-token.<sub>`, and the
+# auth code `mock-auth-code.<sub>`. The fake userinfo and `FakeDrive` read the sub back from the bearer token, so each
+# account has its own Drive files. A token without that suffix (a `token_response` override) counts as the default
+# account. `sub` values are digit strings like Google's.
+
+DEFAULT_SUB = "100000000000000000001"
+DEFAULT_EMAIL = "test@example.com"
+
+
+def access_token_for(sub: str) -> str:
+    return f"mock-access-token.{sub}"
+
+
+def refresh_token_for(sub: str) -> str:
+    return f"mock-refresh-token.{sub}"
+
+
+def _sub_of_token(token: str) -> str | None:
+    """The account a fake token belongs to; `None` for a missing token (`null` after sign-out)."""
+    if token in ("", "null", "undefined"):
+        return None
+    for prefix in ("mock-access-token.", "mock-refresh-token.", "mock-auth-code."):
+        if token.startswith(prefix) and token[len(prefix):]:
+            return token[len(prefix):]
+    return DEFAULT_SUB
+
+
+def _sub_of_request(req) -> str | None:
+    auth = req.headers.get("authorization", "")
+    return _sub_of_token(auth[len("Bearer "):] if auth.startswith("Bearer ") else auth)
+
+
 # ── Fake Drive server ─────────────────────────────────────────────────────────
 
+class _AccountFiles:
+    """One account's appDataFolder: at most one sync file and its ETag counter."""
+
+    def __init__(self, file_id: str):
+        self.file_id = file_id
+        self.file: dict | None = None
+        self.etag = "etag-0"
+        self.etag_n = 0
+
+
 class FakeDrive:
-    """Thread-safe in-memory Drive appDataFolder with ETag support.
+    """Thread-safe in-memory Drive appDataFolder with ETag support, one per account.
+
+    The request's bearer token picks the account (`_sub_of_request`). The default account's file id is `sync-file-id`,
+    another account's `sync-file-<sub>`; a file id of another account answers 404 like the real API. `_file`, `_etag`
+    and `_etag_n` are the default account's (older tests read and write them under `_lock`); `file(sub)`,
+    `set_file(doc, sub)`, `bump_etag(sub)` and `file_names(sub)` take an account.
 
     Like the real API it answers 401 to a request without a token (`Bearer null` — what the app
-    sends once sign-out has cleared it). `requests` logs every (method, url) it receives.
-    `hold_list = True` / `hold_create = True` keep the next files.list / multipart create pending
-    until `release_held()` serves them — a sync cycle parked on that await. `fail_list = <status>`
-    answers every files.list with that status.
+    sends once sign-out has cleared it). `requests` logs every (method, url) it receives, and `account_requests` the same
+    with the token's sub first (`None` without a token). `hold_list = True` / `hold_create = True` keep the next
+    files.list / multipart create pending until `release_held()` serves them — a sync cycle parked on that await.
+    `fail_list = <status>` answers every files.list with that status.
     """
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._file: dict | None = None
-        self._etag = "etag-0"
-        self._etag_n = 0
+        self._accounts: dict[str, _AccountFiles] = {}
         self.requests: list[tuple[str, str]] = []
+        self.account_requests: list[tuple[str | None, str, str]] = []
         self.hold_list = False
         self.hold_create = False
         self.fail_list: int | None = None
@@ -55,14 +106,71 @@ class FakeDrive:
 
     def reset(self):
         with self._lock:
-            self._file = None
-            self._etag = "etag-0"
-            self._etag_n = 0
+            self._accounts = {}
         self.requests = []
+        self.account_requests = []
         self.hold_list = False
         self.hold_create = False
         self.fail_list = None
         self.held = []
+
+    # Per-account state. Call with `_lock` held, or through the public helpers below.
+    def _acct(self, sub: str | None = None) -> _AccountFiles:
+        sub = sub or DEFAULT_SUB
+        if sub not in self._accounts:
+            self._accounts[sub] = _AccountFiles("sync-file-id" if sub == DEFAULT_SUB else f"sync-file-{sub}")
+        return self._accounts[sub]
+
+    # The default account's state, as the tests written before accounts use it.
+    @property
+    def _file(self) -> dict | None:
+        return self._acct().file
+
+    @_file.setter
+    def _file(self, value):
+        self._acct().file = value
+
+    @property
+    def _etag(self) -> str:
+        return self._acct().etag
+
+    @_etag.setter
+    def _etag(self, value):
+        self._acct().etag = value
+
+    @property
+    def _etag_n(self) -> int:
+        return self._acct().etag_n
+
+    @_etag_n.setter
+    def _etag_n(self, value):
+        self._acct().etag_n = value
+
+    def file(self, sub: str | None = None) -> dict | None:
+        """The account's sync file as stored (the dict itself; copy it to keep a snapshot)."""
+        with self._lock:
+            return self._acct(sub).file
+
+    def set_file(self, doc: dict | None, sub: str | None = None):
+        """Seed or replace the account's sync file, as another device's upload would (new ETag)."""
+        with self._lock:
+            a = self._acct(sub)
+            a.file = doc
+            a.etag_n += 1
+            a.etag = f"etag-{a.etag_n}"
+
+    def bump_etag(self, sub: str | None = None):
+        """Change the account's ETag without changing the file — the next conditional upload gets 412."""
+        with self._lock:
+            a = self._acct(sub)
+            a.etag_n += 1
+            a.etag = f"etag-{a.etag_n}"
+
+    def file_names(self, sub: str | None = None) -> list[str]:
+        """Sorted names of the bookmarks in the account's sync file."""
+        with self._lock:
+            items = (self._acct(sub).file or {}).get("bookmarks", {}).get("items", {})
+            return sorted(v.get("name") for v in items.values())
 
     def release_held(self):
         """Serve the held requests now — the list answers with the file list as it is at this point."""
@@ -73,9 +181,11 @@ class FakeDrive:
     def handle(self, route: Route):
         req = route.request
         url = req.url
+        sub = _sub_of_request(req)
         self.requests.append((req.method, url))
+        self.account_requests.append((sub, req.method, url))
 
-        if req.headers.get("authorization", "") in ("", "Bearer null", "Bearer undefined"):
+        if sub is None:
             route.fulfill(status=401)
             return
         is_list = "spaces=appDataFolder" in url and "fields=files" in url
@@ -91,6 +201,9 @@ class FakeDrive:
     def _serve(self, route: Route):
         req = route.request
         url = req.url
+        sub = _sub_of_request(req)
+        m = re.search(r"/files/([^/?]+)", urllib.parse.urlparse(url).path + "?")
+        file_id = m.group(1) if m else None
 
         # List files
         if "spaces=appDataFolder" in url and "fields=files" in url:
@@ -98,70 +211,70 @@ class FakeDrive:
                 route.fulfill(status=self.fail_list)
                 return
             with self._lock:
-                files = [{"id": "sync-file-id"}] if self._file is not None else []
+                a = self._acct(sub)
+                files = [{"id": a.file_id}] if a.file is not None else []
             route.fulfill(status=200, content_type="application/json",
                           body=json.dumps({"files": files}))
             return
 
-        # Download file
-        if "sync-file-id?alt=media" in url:
-            with self._lock:
-                if self._file is None:
-                    route.fulfill(status=404)
-                    return
-                route.fulfill(
-                    status=200,
-                    content_type="application/json",
-                    headers={"ETag": self._etag},
-                    body=json.dumps(self._file),
-                )
-            return
-
-        # Upload (PATCH — update)
-        if "uploadType=media" in url and "sync-file-id" in url:
-            if_match = req.headers.get("if-match")
-            with self._lock:
-                if if_match and if_match != self._etag:
-                    route.fulfill(status=412)
-                    return
-                self._etag_n += 1
-                self._etag = f"etag-{self._etag_n}"
-                self._file = json.loads(req.post_data)
-                route.fulfill(status=200, headers={"ETag": self._etag})
-            return
-
-        # Upload (POST — create)
+        # Create (POST multipart) has no file id in the path.
         if "uploadType=multipart" in url:
             # Multipart body — extract JSON part (second part after boundary)
             raw = req.post_data_buffer
             parts = raw.split(b"\r\n\r\n")
             doc_part = parts[-1].split(b"\r\n--")[0] if len(parts) > 1 else parts[-1]
             with self._lock:
+                a = self._acct(sub)
                 try:
-                    self._file = json.loads(doc_part)
+                    a.file = json.loads(doc_part)
                 except Exception:
-                    self._file = {}
-                self._etag_n += 1
-                self._etag = f"etag-{self._etag_n}"
+                    a.file = {}
+                a.etag_n += 1
+                a.etag = f"etag-{a.etag_n}"
                 # Like the API, the create answers with the new file's metadata (its id).
-                route.fulfill(status=200, headers={"ETag": self._etag}, content_type="application/json",
-                              body=json.dumps({"kind": "drive#file", "id": "sync-file-id", "name": "sync.json"}))
+                route.fulfill(status=200, headers={"ETag": a.etag}, content_type="application/json",
+                              body=json.dumps({"kind": "drive#file", "id": a.file_id, "name": "sync.json"}))
             return
 
-        # Delete file
-        if "sync-file-id" in url and req.method == "DELETE":
-            with self._lock:
-                self._file = None
-                self._etag = "etag-0"
-                self._etag_n = 0
-            route.fulfill(status=204)
+        if file_id is None:
+            route.continue_()
             return
+        with self._lock:
+            a = self._acct(sub)
+            if file_id != a.file_id or a.file is None:
+                # Another account's file id, or a deleted file: the real API answers 404 to both.
+                route.fulfill(status=404)
+                return
 
-        # userinfo
-        if "userinfo" in url:
-            route.fulfill(status=200, content_type="application/json",
-                          body=json.dumps({"email": "test@example.com"}))
-            return
+            # Download file
+            if "alt=media" in url and req.method == "GET":
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    headers={"ETag": a.etag},
+                    body=json.dumps(a.file),
+                )
+                return
+
+            # Upload (PATCH — update)
+            if "uploadType=media" in url:
+                if_match = req.headers.get("if-match")
+                if if_match and if_match != a.etag:
+                    route.fulfill(status=412)
+                    return
+                a.etag_n += 1
+                a.etag = f"etag-{a.etag_n}"
+                a.file = json.loads(req.post_data)
+                route.fulfill(status=200, headers={"ETag": a.etag})
+                return
+
+            # Delete file
+            if req.method == "DELETE":
+                a.file = None
+                a.etag = "etag-0"
+                a.etag_n = 0
+                route.fulfill(status=204)
+                return
 
         route.continue_()
 
@@ -169,34 +282,55 @@ class FakeDrive:
 # ── Fake OAuth endpoint (PKCE) ────────────────────────────────────────────────
 
 class FakeOAuth:
-    """Intercepts `accounts.google.com/o/oauth2/v2/auth` and same-origin `/oauth/token`.
+    """Intercepts `accounts.google.com/o/oauth2/v2/auth`, same-origin `/oauth/token` and the userinfo endpoint.
 
     Default behavior:
-      • /auth: 302 to `redirect_uri?code=AUTH_CODE&state={state}`
-      • /token: 200 with access_token + refresh_token
+      • /auth: 302 to `redirect_uri?code=mock-auth-code.<sub>&state={state}` for the account `sign_in_as`
+      • /token: 200 with access_token + refresh_token of the code's (or refresh token's) account
+      • userinfo: 200 `{"sub", "email"}` of the bearer token's account; 401 without a token
+
+    Accounts: `accounts` maps sub → email and starts with the default account (`DEFAULT_SUB`, `DEFAULT_EMAIL`).
+    `add_account(sub, email)` adds one; `sign_in_as = <sub>` picks the account the next sign-in (the Google account
+    chooser) yields. A refresh yields its refresh token's account, unless `refresh_as = <sub>` overrides it.
 
     Configurable via attributes:
       • mode = "ok" | "error" | "tampered_state"
       • token_response: dict to override /token response body
       • token_status: HTTP status for /token (default 200)
+      • userinfo_status: HTTP status for userinfo (default 200; e.g. 401, 503)
+      • userinfo_no_sub: answer 200 without `sub`
+      • hold_userinfo: keep userinfo requests pending (in `held_userinfo`) until `release_userinfo()` — a slow userinfo
+    `calls_userinfo` counts userinfo requests and `userinfo_subs` logs each one's token account.
     """
 
     def __init__(self):
+        self.accounts: dict[str, str] = {DEFAULT_SUB: DEFAULT_EMAIL}
+        self.reset()
+
+    def reset(self):
+        self.accounts = {DEFAULT_SUB: DEFAULT_EMAIL}
+        self.sign_in_as = DEFAULT_SUB
+        self.refresh_as: str | None = None
         self.mode = "ok"
         self.error_code = "access_denied"
-        self.code_value = "mock-auth-code"
         self.calls_auth = 0
         self.calls_token = 0
         self.token_response = None  # None → defaults
         self.token_status = 200
+        self.userinfo_status = 200
+        self.userinfo_no_sub = False
+        self.hold_userinfo = False
+        self.held_userinfo: list[Route] = []
+        self.calls_userinfo = 0
+        self.userinfo_subs: list[str | None] = []
 
-    def reset(self):
-        self.mode = "ok"
-        self.error_code = "access_denied"
-        self.calls_auth = 0
-        self.calls_token = 0
-        self.token_response = None
-        self.token_status = 200
+    def add_account(self, sub: str, email: str) -> str:
+        self.accounts[sub] = email
+        return sub
+
+    @property
+    def code_value(self) -> str:
+        return f"mock-auth-code.{self.sign_in_as}"
 
     def handle_auth(self, route: Route):
         self.calls_auth += 1
@@ -224,9 +358,14 @@ class FakeOAuth:
                 body=json.dumps({"error": "invalid_grant"}),
             )
             return
+        form = urllib.parse.parse_qs(route.request.post_data or "")
+        if form.get("grant_type", [""])[0] == "refresh_token":
+            sub = self.refresh_as or _sub_of_token(form.get("refresh_token", [""])[0]) or DEFAULT_SUB
+        else:
+            sub = _sub_of_token(form.get("code", [""])[0]) or DEFAULT_SUB
         body = self.token_response or {
-            "access_token": "mock-access-token",
-            "refresh_token": "mock-refresh-token",
+            "access_token": access_token_for(sub),
+            "refresh_token": refresh_token_for(sub),
             "expires_in": 3600,
             "scope": "https://www.googleapis.com/auth/drive.appdata email",
             "token_type": "Bearer",
@@ -236,6 +375,34 @@ class FakeOAuth:
             content_type="application/json",
             body=json.dumps(body),
         )
+
+    def handle_userinfo(self, route: Route):
+        self.calls_userinfo += 1
+        self.userinfo_subs.append(_sub_of_request(route.request))
+        if self.hold_userinfo:
+            self.held_userinfo.append(route)
+            return
+        self._serve_userinfo(route)
+
+    def release_userinfo(self):
+        """Answer the held userinfo requests now, with the settings as they are at this point."""
+        held, self.held_userinfo = self.held_userinfo, []
+        for route in held:
+            self._serve_userinfo(route)
+
+    def _serve_userinfo(self, route: Route):
+        sub = _sub_of_request(route.request)
+        if sub is None:
+            route.fulfill(status=401)
+            return
+        if self.userinfo_status != 200:
+            route.fulfill(status=self.userinfo_status, content_type="application/json",
+                          body=json.dumps({"error": "fake_failure"}))
+            return
+        body = {"email": self.accounts.get(sub, f"{sub}@example.com")}
+        if not self.userinfo_no_sub:
+            body = {"sub": sub, **body}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -258,7 +425,7 @@ def _wire(page: Page, fake_drive, fake_oauth) -> Page:
     """Route a page's Drive · OAuth requests to the fakes."""
     page.route("**/*googleapis.com/drive/**", fake_drive.handle)
     page.route("**/*googleapis.com/upload/**", fake_drive.handle)
-    page.route("**/*googleapis.com/oauth2/v3/userinfo", fake_drive.handle)
+    page.route("**/*googleapis.com/oauth2/v3/userinfo", fake_oauth.handle_userinfo)
     # SPA POSTs to same-origin /oauth/token (BFF, ADR-017). In production nginx
     # forwards to oauth2.googleapis.com/token with server-side client_secret;
     # in tests we intercept the same-origin request directly.
@@ -631,10 +798,9 @@ def test_v0_migration_syncs_correctly(browser, fake_drive, fake_oauth):
         page.context.close()
 
 
-def _drive_names(fake_drive) -> list[str]:
-    with fake_drive._lock:
-        items = (fake_drive._file or {}).get("bookmarks", {}).get("items", {})
-        return sorted(v.get("name") for v in items.values())
+def _drive_names(fake_drive, sub: str | None = None) -> list[str]:
+    """Sorted bookmark names in the account's sync file (the default account without `sub`)."""
+    return fake_drive.file_names(sub)
 
 
 def test_merge_refused_by_full_storage_keeps_drive_as_it_was(browser, fake_drive, fake_oauth):
@@ -1298,7 +1464,7 @@ def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
         dump = page.evaluate("() => window.syncDebugLog.dump()")
         assert "EMAIL_FETCHED ok:true" in dump
         assert "TOKEN_STORED" in dump
-        for leaked in ("@", "example.com", "token:", "ya29"):
+        for leaked in ("@", "example.com", "token:", "ya29", DEFAULT_SUB):
             assert leaked not in dump, leaked
     finally:
         page.context.close()
@@ -1383,12 +1549,12 @@ def test_drive_check_result_goes_with_the_diagnostics(browser, fake_drive, fake_
         lines = page.get_by_role("textbox", name="보낼 내용").input_value().splitlines()
         part = lines[lines.index("== 드라이브 확인 ==") + 1:]
         assert part[0].startswith("시작 "), part
-        assert part[1].startswith("계정 정보 http:200 ") and " sub:없음 " in part[1], part[1]
+        assert part[1].startswith("계정 정보 http:200 ") and f" sub:있음(숫자 {len(DEFAULT_SUB)}자) " in part[1], part[1]
         assert "- dev-sync.json 100B md5:있음 version:5 modifiedTime:2026-12-14T12:00:00.000Z" in part
         assert any(line.startswith("만든 파일이 목록에 보이기까지 ") for line in part), part
         assert any(line.startswith("지운 파일이 목록에서 사라지기까지 ") for line in part), part
         assert part[-1].startswith("끝 "), part
-        for leaked in ("test@example.com", "mock-access-token", "check-file-id", "sync-file-id"):
+        for leaked in (DEFAULT_EMAIL, DEFAULT_SUB, "mock-access-token", "check-file-id", "sync-file-id"):
             assert leaked not in "\n".join(lines), leaked
     finally:
         page.context.close()
@@ -1448,8 +1614,11 @@ def test_pkce_signin_clears_attempt_counter(browser, fake_drive, fake_oauth):
     page = _make_page(browser, fake_drive, fake_oauth)
     try:
         _load(page)
+        # 같은 계정의 이메일을 함께 둔다. 앞 버전에서 로그인한 채 업데이트한 기기로 보여도 같은 계정이라 묻지 않는다(ADR-082 §2)
         page.evaluate(
-            "localStorage.setItem('bible-drive-redirect-attempts', '99')"
+            "(email) => { localStorage.setItem('bible-drive-redirect-attempts', '99');"
+            " localStorage.setItem('bible-drive-sync-email', email); }",
+            DEFAULT_EMAIL,
         )
         _enable_sync(page)
         _wait_idle(page)
@@ -1472,3 +1641,296 @@ def test_pkce_returnto_preserved_through_redirect(browser, fake_drive, fake_oaut
         assert page.evaluate("location.search") == ""
     finally:
         page.context.close()
+
+
+# ── 로그인한 계정에 합친다(ADR-082) ─────────────────────────────────────────────
+
+OTHER_SUB = "100000000000000000002"
+OTHER_EMAIL = "other@example.com"
+# The default account's sync file id in FakeDrive: another account's token asking for it would be a request for A's file.
+DEFAULT_FILE_ID = "sync-file-id"
+
+
+def _seed_before_first_load(js: str) -> str:
+    """An init script that runs `js` on the first page load only. Init scripts run on every navigation (the sign-in
+    redirect, a reload); what an old version left is there once, before the first start."""
+    return f"""(() => {{
+  if (localStorage.getItem('__e2e-seeded')) return;
+  localStorage.setItem('__e2e-seeded', '1');
+  {js}
+}})();"""
+
+
+# 앞 버전에서 로그아웃한 기기의 흔적: 로그인 시도 횟수 키만 남고 이메일은 지워졌다.
+OLD_DEVICE_SIGNED_OUT = _seed_before_first_load("localStorage.setItem('bible-drive-redirect-attempts', '0');")
+
+
+def _account_hash(sub: str) -> str:
+    """ADR-082 §2: the first 32 hex characters of the sub's SHA-256."""
+    return hashlib.sha256(sub.encode()).hexdigest()[:32]
+
+
+def _remembered(page: Page) -> dict | None:
+    return page.evaluate("() => JSON.parse(localStorage.getItem('bible-sync-account'))")
+
+
+def _wait_drive_file(page: Page, fake_drive, sub: str, timeout_ms=10_000):
+    waited = 0
+    while fake_drive.file(sub) is None and waited < timeout_ms:
+        page.wait_for_timeout(100)
+        waited += 100
+    assert fake_drive.file(sub) is not None, f"no sync file for {sub}"
+
+
+def _drive_requests_of(fake_drive, sub: str) -> list[tuple[str, str]]:
+    return [(m, u) for s, m, u in fake_drive.account_requests if s == sub]
+
+
+def _uploads_of(fake_drive, sub: str) -> list[tuple[str, str]]:
+    return [(m, u) for m, u in _drive_requests_of(fake_drive, sub) if "/upload/" in u]
+
+
+def _upload_from_another_device(browser, fake_drive, fake_oauth, name: str, sub: str = DEFAULT_SUB):
+    """Another device signed in with `sub` puts a bookmark on that account's Drive."""
+    before = fake_oauth.sign_in_as
+    fake_oauth.sign_in_as = sub
+    other = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(other)
+        _enable_sync(other)
+        _add_bookmark(other, name)
+        _sync_now(other)
+    finally:
+        other.context.close()
+        fake_oauth.sign_in_as = before
+
+
+def _remember_default_account(page: Page, bookmark: str):
+    """This device syncs with the default account, makes a bookmark, uploads it and signs out (「파일 유지」): the
+    account is remembered."""
+    _load(page)
+    _enable_sync(page)
+    _wait_idle(page)
+    _add_bookmark(page, bookmark)
+    _sync_now(page)
+    page.evaluate("window.driveSync.signOut()")
+
+
+def _signs_in_with_other_and_merges(page: Page, fake_drive, fake_oauth, device_id: str):
+    """Sign in with the other account on Google's screen: no question, this device's bookmark and the other account's
+    pre-existing one end up on both its Drive and this device; nothing is asked of A's file with its token."""
+    fake_oauth.sign_in_as = OTHER_SUB
+    _enable_sync(page)
+    _wait_idle(page, timeout=15_000)
+    page.wait_for_function("() => window.syncStoreV2.loadBookmarks().length === 2", timeout=10_000)
+    _wait_idle(page, timeout=15_000)
+    assert sorted(_bookmark_names(page)) == ["A-Mark", "B-Mark"]
+    assert _drive_names(fake_drive, OTHER_SUB) == ["A-Mark", "B-Mark"], "B의 것은 남고 이 기기의 것이 더해진다"
+    assert _drive_names(fake_drive) == ["A-Mark"], "A의 드라이브는 그대로다"
+    assert not [r for r in _drive_requests_of(fake_drive, OTHER_SUB) if DEFAULT_FILE_ID in r[1]], \
+        "B의 토큰으로 A의 파일에 요청하지 않는다"
+    assert _remembered(page) == {"hash": _account_hash(OTHER_SUB)}
+    assert page.evaluate("() => window.syncStoreV2.getDeviceId()") == device_id, "기기 식별자는 그대로"
+    assert page.locator("[role=dialog]:visible").count() == 0, "묻지 않는다"
+    dump = page.evaluate("() => window.syncDebugLog.dump()")
+    assert "ACCOUNT_ADOPT" in dump
+    for leaked in ("@", "example.com", DEFAULT_SUB, OTHER_SUB, _account_hash(DEFAULT_SUB), _account_hash(OTHER_SUB)):
+        assert leaked not in dump, leaked
+
+
+def test_first_sign_in_on_a_fresh_device_merges(browser, fake_drive, fake_oauth):
+    """로그인한 적 없는 기기에서 북마크를 만들고 로그인하면 묻지 않고 그 계정에 합친다. 북마크가 그 계정의 드라이브에 올라가고, 기기는
+    그 계정을 기억한다(ADR-082 §1, §2)."""
+    fake_drive.reset()
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page)
+        assert _remembered(page) is None
+        _add_bookmark(page, "Before-Sign-In")
+        _enable_sync(page)
+        _wait_idle(page, timeout=15_000)
+        _wait_drive_file(page, fake_drive, DEFAULT_SUB)
+        assert _drive_names(fake_drive) == ["Before-Sign-In"]
+        assert _remembered(page) == {"hash": _account_hash(DEFAULT_SUB)}
+        dump = page.evaluate("() => window.syncDebugLog.dump()")
+        assert "ACCOUNT_ADOPT" in dump
+        # 기록에는 판단의 결과만 있고 계정의 값은 없다(ADR-077 §5)
+        for leaked in ("@", "example.com", DEFAULT_SUB, _account_hash(DEFAULT_SUB)):
+            assert leaked not in dump, leaked
+    finally:
+        page.context.close()
+
+
+def test_old_device_signed_out_with_traces_merges(browser, fake_drive, fake_oauth):
+    """앞 버전에서 로그아웃한 기기(시도 횟수 키만 남았다)는 처음 로그인한 계정에 묻지 않고 합친다(ADR-082 §1)."""
+    fake_drive.reset()
+    _upload_from_another_device(browser, fake_drive, fake_oauth, "From-Drive")
+    page = _make_page(browser, fake_drive, fake_oauth)
+    page.context.add_init_script(OLD_DEVICE_SIGNED_OUT)
+    try:
+        _load(page)
+        assert _remembered(page) is None
+        _add_bookmark(page, "On-This-Device")
+        _enable_sync(page)
+        _wait_idle(page, timeout=15_000)
+        page.wait_for_function("() => window.syncStoreV2.loadBookmarks().length === 2", timeout=10_000)
+        assert sorted(_bookmark_names(page)) == ["From-Drive", "On-This-Device"]
+        assert _drive_names(fake_drive) == ["From-Drive", "On-This-Device"]
+        assert "ACCOUNT_ADOPT" in page.evaluate("() => window.syncDebugLog.dump()")
+    finally:
+        page.context.close()
+
+
+def test_signing_in_with_another_account_after_disconnecting_merges(browser, fake_drive, fake_oauth):
+    """A와 동기화하고 연결을 해제한(「파일 유지」) 기기가 B로 로그인하면 묻지 않고 B에 합친다. B의 드라이브에는 이 기기의 북마크와 B에
+    있던 북마크가 모두 있고, A의 드라이브는 그대로이며, B의 토큰으로 A의 파일에 요청하지 않는다(ADR-082 §1, §2)."""
+    fake_drive.reset()
+    fake_oauth.add_account(OTHER_SUB, OTHER_EMAIL)
+    _upload_from_another_device(browser, fake_drive, fake_oauth, "B-Mark", OTHER_SUB)
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _remember_default_account(page, "A-Mark")
+        assert _remembered(page) == {"hash": _account_hash(DEFAULT_SUB)}
+        device_id = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+        _signs_in_with_other_and_merges(page, fake_drive, fake_oauth, device_id)
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("expiry", ["invalid_grant", "refresh_token_gone"])
+def test_signing_in_with_another_account_after_the_login_expired_merges(browser, fake_drive, fake_oauth, expiry):
+    """A와 동기화한 기기의 로그인이 만료되어(NEEDS_CONSENT) 다시 연결하며 구글 화면에서 B를 고르면 묻지 않고 B에 합친다(ADR-082 §1).
+    갱신 토큰이 거절되면(invalid_grant) 지금도 동기화 캐시를 지운다. 저장한 갱신 토큰이 없어진 기기는 A의 파일을 적은 캐시가 남아
+    있어, 계정을 판단하며 지우지 않으면 B의 토큰으로 A의 파일을 요청한다(ADR-082 §2)."""
+    fake_drive.reset()
+    fake_oauth.add_account(OTHER_SUB, OTHER_EMAIL)
+    _upload_from_another_device(browser, fake_drive, fake_oauth, "B-Mark", OTHER_SUB)
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        _add_bookmark(page, "A-Mark")
+        _sync_now(page)
+        device_id = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+        if expiry == "invalid_grant":
+            fake_oauth.token_status = 400
+        else:
+            page.evaluate("() => window.refreshStore.clearRefreshToken()")
+        page.reload()
+        page.wait_for_function("() => window.driveSync?.getStatus() === 'NEEDS_CONSENT'", timeout=15_000)
+        fake_oauth.token_status = 200
+        if expiry == "refresh_token_gone":
+            assert page.evaluate("localStorage.getItem('bible-drive-cache-file-id')") == DEFAULT_FILE_ID, \
+                "A의 파일을 적은 캐시가 남아 있다"
+        assert _remembered(page) == {"hash": _account_hash(DEFAULT_SUB)}
+        _signs_in_with_other_and_merges(page, fake_drive, fake_oauth, device_id)
+    finally:
+        page.context.close()
+
+
+def test_signing_in_again_with_the_same_account_keeps_everything(browser, fake_drive, fake_oauth):
+    """로그아웃한 뒤 같은 계정으로 다시 로그인하면 로그아웃한 동안 만든 것까지 북마크와 설정이 그대로다(ADR-082 §1)."""
+    fake_drive.reset()
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _remember_default_account(page, "Kept")
+        page.evaluate("window.appStorage.saveFontSize(24)")
+        _add_bookmark(page, "Kept-While-Signed-Out")
+
+        _enable_sync(page)
+        _wait_idle(page, timeout=15_000)
+        page.wait_for_function("() => window.syncDebugLog.dump().includes('ACCOUNT_SAME')", timeout=10_000)
+        _sync_now(page)
+        assert sorted(_bookmark_names(page)) == ["Kept", "Kept-While-Signed-Out"]
+        assert page.evaluate("localStorage.getItem('bible-font-size')") == "24"
+        assert _drive_names(fake_drive) == ["Kept", "Kept-While-Signed-Out"]
+        assert "ACCOUNT_ADOPT" not in page.evaluate("() => window.syncDebugLog.dump()")
+    finally:
+        page.context.close()
+
+
+def test_sign_in_with_another_account_in_one_tab_reloads_the_other_and_its_edit_stays_out(browser, fake_drive, fake_oauth):
+    """두 탭에서 한 탭이 B로 로그인하면, A의 토큰을 아직 쥔 다른 탭이 다시 불러온다. 그 탭은 A에 아무것도 올리지 않고, 다시 불러오기
+    직전에 저장한 북마크는 이 기기와 두 드라이브 어디에도 없다(ADR-082 §2).
+
+    다른 탭의 다시 불러오기 요청을 붙잡아 두어, B로 판단을 마친 뒤(앞 파일의 기록을 지우고 B를 기억한 뒤)에도 그 탭의 옛 페이지가 A의
+    토큰을 쥔 채 살아 있게 한다. 그 페이지의 메모리는 합치기 전의 것이고, 그때 저장하는 것은 쓰기 막기가, 올리는 것은 사이클의 계정
+    확인이 막아야 한다. 다시 불러오기가 붙잡혀 있는 동안 Playwright의 evaluate는 기다리기만 하므로, 저장은 그 페이지 안의 `storage`
+    듣기가 하고 결과를 sessionStorage에 남긴다. 그 듣기는 2초 뒤에 동기화를 요청한다: 사이클의 계정 확인도 다시 불러오므로, 다시
+    불러오기가 그보다 먼저 오면 `storage` 이벤트가 한 것이다."""
+    fake_drive.reset()
+    fake_oauth.add_account(OTHER_SUB, OTHER_EMAIL)
+    _upload_from_another_device(browser, fake_drive, fake_oauth, "B-Mark", OTHER_SUB)
+    ctx: BrowserContext = browser.new_context()
+    held_docs: list[Route] = []
+    holding = [True]
+    try:
+        tab_a = _wire(ctx.new_page(), fake_drive, fake_oauth)
+        _load(tab_a)
+        _enable_sync(tab_a)
+        _add_bookmark(tab_a, "A-Mark")
+        _sync_now(tab_a)
+        tab_b = _wire(ctx.new_page(), fake_drive, fake_oauth)
+        _load(tab_b)   # the shared refresh token signs this tab in silently
+        tab_b.wait_for_function("() => window.driveSync.getStatus() === 'IDLE'", timeout=15_000)
+        assert _bookmark_names(tab_b) == ["A-Mark"]
+        assert tab_b.evaluate("window.driveSync.isAuthenticated()") is True
+
+        reload_at: list[float] = []
+
+        def hold_document(route: Route):
+            if holding[0] and route.request.resource_type == "document":
+                reload_at.append(time.time() * 1000)
+                held_docs.append(route)
+            else:
+                route.fallback()
+        tab_b.route(BASE_URL + "/**", hold_document)
+        tab_b.evaluate("""() => window.addEventListener('storage', (e) => {
+            if (e.key !== 'bible-sync-account') return;
+            const hash = (v) => { try { return JSON.parse(v)?.hash ?? null; } catch { return null; } };
+            if (hash(e.oldValue) === hash(e.newValue)) return;
+            const tree = window.syncStoreV2.loadBookmarks();
+            tree.push({ id: 'bm-b-tab-edit', type: 'bookmark', name: 'B-Tab-Edit', bookId: 'gen', chapter: 1,
+                        vref: 'gen 1:1', verseSpec: '1' });
+            let result;
+            try { result = String(window.syncStoreV2.saveBookmarks(tree)); } catch (err) { result = 'threw'; }
+            sessionStorage.setItem('__e2e-edit', result);
+            sessionStorage.setItem('__e2e-event-at', String(Date.now()));
+            setTimeout(() => window.driveSync.scheduleUpload(), 2000);
+        })""")
+
+        # 탭 1은 연결을 해제하지 않고 다시 로그인하며 구글 화면에서 B를 고른다: 탭 2는 A의 토큰을 쥔 채 동기화 중이다.
+        a_uploads = len(_uploads_of(fake_drive, DEFAULT_SUB))
+        fake_oauth.sign_in_as = OTHER_SUB
+        with tab_a.expect_navigation(url=re.compile(r"[?&]code="), timeout=15_000):
+            tab_a.evaluate("window.driveSync.signIn()")
+        tab_a.wait_for_function(
+            "() => window.syncStoreV2?.loadBookmarks().some((b) => b.name === 'B-Mark')", timeout=15_000)
+        for _ in range(100):
+            if held_docs:
+                break
+            tab_a.wait_for_timeout(50)
+        assert held_docs, "the other tab never reloaded"
+        tab_a.wait_for_timeout(3_000)   # the old page's sync request (2 s) and its cycle would have run by now
+        assert len(_uploads_of(fake_drive, DEFAULT_SUB)) == a_uploads, "A의 토큰을 쥔 탭이 A에 올리지 않는다"
+
+        holding[0] = False
+        for route in held_docs:
+            route.continue_()
+        tab_b.wait_for_function("() => window.driveSync?.getStatus() === 'IDLE'", timeout=15_000)
+        edit = tab_b.evaluate("() => sessionStorage.getItem('__e2e-edit')")
+        assert edit is not None, "the old page never saw the account change"
+        assert edit == "failed", f"the old page's save must be refused: {edit}"
+        event_at = float(tab_b.evaluate("() => sessionStorage.getItem('__e2e-event-at')"))
+        assert reload_at[0] - event_at < 1_500, "the storage event reloads the page, before any sync of the old page"
+        _wait_idle(tab_a, timeout=15_000)
+        _sync_now(tab_b)
+
+        assert sorted(_bookmark_names(tab_b)) == ["A-Mark", "B-Mark"]
+        assert sorted(_bookmark_names(tab_a)) == ["A-Mark", "B-Mark"]
+        assert _drive_names(fake_drive, OTHER_SUB) == ["A-Mark", "B-Mark"], "다른 탭의 저장은 B에 없다"
+        assert _drive_names(fake_drive) == ["A-Mark"], "A의 드라이브는 그대로다"
+        assert len(_uploads_of(fake_drive, DEFAULT_SUB)) == a_uploads
+    finally:
+        ctx.close()
