@@ -154,3 +154,71 @@ test("decide: 같은 계정의 식별자가 다르면 bible-sync-meta의 것을 
   assert.equal(accounts.decide({ hash: "h1", email: "a@example.com", source: "refresh" }), "same");
   assert.deepEqual(accountsOf(localStorage).devices, { h1: "rolled-back", h2: "other" });
 });
+
+// ── 보관함 ───────────────────────────────────────────────────────────────────
+
+const SEARCH_KEY = "bible-search-history";
+const accountStorage = {
+  [DOC_KEY]: JSON.stringify({ bookmarks: { items: { b1: { id: "b1", _u: 1 } }, tombstones: {} }, settings: {}, lastRead: { v: null, _u: 0 } }),
+  "bible-bookmarks": JSON.stringify([{ id: "b1" }]),
+  "bible-font-size": "20",
+  "bible-theme": "dark",
+  "bible-last-read": JSON.stringify({ bookId: "gen", chapter: 3 }),
+};
+
+test("ACCOUNT_KEYS: 동기화 문서, 옛 트리, 설정 14개, 읽던 위치, 기준 목록", () => {
+  const { accounts, store } = loadAccounts();
+  assert.deepEqual([...accounts.ACCOUNT_KEYS], [
+    DOC_KEY, "bible-bookmarks", ...store.storageKeys.settings, "bible-last-read", BASE_KEY,
+  ]);
+  assert.equal(store.storageKeys.settings.length, 14);
+});
+
+test("archive와 restoreKeys: 보관한 키가 그대로 돌아온다", async () => {
+  const page = loadAccounts({ initialStorage: { ...accountStorage, [SEARCH_KEY]: '["창세기"]' } });
+  const { accounts, localStorage } = page;
+  await accounts.archive("h1", "s1");
+  const rec = page.archived("h1");
+  assert.equal(rec.switchId, "s1");
+  assert.equal(typeof rec.at, "number");
+  assert.equal(rec.keys["bible-color-scheme"], null);
+  for (const k of accounts.ACCOUNT_KEYS) localStorage.removeItem(k);
+  const back = await accounts.readArchive("h1");
+  assert.equal(accounts.restoreKeys(back), true);
+  for (const [k, v] of Object.entries(accountStorage)) assert.equal(localStorage.getItem(k), v, k);
+  for (const k of accounts.ACCOUNT_KEYS) if (!(k in accountStorage)) assert.equal(localStorage.getItem(k), null, k);
+  assert.equal(localStorage.getItem(SEARCH_KEY), '["창세기"]');
+  assert.equal(await accounts.readArchive("nobody"), null);
+});
+
+test("archive: 트랜잭션이 취소되면 거절한다", async () => {
+  const page = loadAccounts({ initialStorage: accountStorage });
+  await page.accounts.archive("h1", "old");
+  page.failNextCommit();
+  await assert.rejects(page.accounts.archive("h1", "new"), (e) => e.name === "QuotaExceededError");
+  assert.equal(page.archived("h1").switchId, "old");
+  for (const [k, v] of Object.entries(accountStorage)) assert.equal(page.localStorage.getItem(k), v, k);
+});
+
+test("restoreKeys: 기록이 없으면 계정 키를 지운다", () => {
+  const { accounts, localStorage } = loadAccounts({
+    initialStorage: { ...accountStorage, [BASE_KEY]: "{}", [SEARCH_KEY]: "[]", [META_KEY]: meta("d") },
+  });
+  assert.equal(accounts.restoreKeys(null), true);
+  for (const k of accounts.ACCOUNT_KEYS) assert.equal(localStorage.getItem(k), null, k);
+  assert.equal(localStorage.getItem(SEARCH_KEY), "[]");
+  assert.equal(localStorage.getItem(META_KEY), meta("d"));
+});
+
+test("restoreKeys: 쓰기가 거절되면 앞 계정의 키가 남지 않는다", () => {
+  const { accounts, localStorage } = loadAccounts({ initialStorage: accountStorage });
+  const setItem = localStorage.setItem;
+  localStorage.setItem = (k, v) => {
+    if (k === "bible-bookmarks") throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+    setItem(k, v);
+  };
+  const other = { switchId: "s", at: 1, keys: { [DOC_KEY]: "{}", "bible-bookmarks": "[]", "bible-font-size": "16" } };
+  assert.equal(accounts.restoreKeys(other), false);
+  assert.equal(localStorage.getItem("bible-bookmarks"), null);
+  assert.equal(localStorage.getItem("bible-theme"), null);
+});

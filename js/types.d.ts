@@ -542,6 +542,14 @@ export interface SyncAccounts {
 
 export type AccountDecision = "same" | "adopt" | "ask" | "switch";
 
+// IndexedDB bible-user-data / accounts, keyed by account hash: the account's keys as stored strings (null for a key
+// that was not there), the switch that saved it, and when.
+export interface AccountArchive {
+  keys: Record<string, string | null>;
+  switchId: string;
+  at: number;
+}
+
 export interface SyncAccountsApi {
   ACCOUNTS_KEY: string;
   /** The first 32 hex digits of the SHA-256 of `sub`; rejects an empty or non-string `sub`. */
@@ -553,6 +561,15 @@ export interface SyncAccountsApi {
   /** Writes `legacy` once, when there is no account list yet, and keeps it in memory for the session. */
   snapshotLegacy: (opts: { redirectReturn: boolean }) => void;
   decide: (args: { hash: string; email: string | null; source: "redirect" | "refresh" }) => AccountDecision;
+  /** bible-user-data v1, store `accounts` keyed by account hash. */
+  USER_DATA_DB: IdbSpec;
+  /** The keys that belong to one account (구현 계획 해석 7). */
+  ACCOUNT_KEYS: readonly string[];
+  /** Saves the account keys under `hash` in one transaction; resolves once it has completed, rejects when it aborts. */
+  archive: (hash: string, switchId: string) => Promise<void>;
+  readArchive: (hash: string) => Promise<AccountArchive | null>;
+  /** Removes every account key, then writes the record's values; false when a write was refused. */
+  restoreKeys: (rec: AccountArchive | null) => boolean;
 }
 
 // ── Debug log ────────────────────────────────────────────────────────────────

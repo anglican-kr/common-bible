@@ -144,12 +144,82 @@
     return legacy.trace ? "ask" : "adopt";
   }
 
+  // ── Archive of the other accounts' data ─────────────────────────────────────
+  // IndexedDB bible-user-data / accounts (ADR-080 §4, ADR-015 D3): per account hash, the stored strings of the
+  // account's keys while another account is in use. Version 1 creates the store; later stages raise the version to
+  // add theirs.
+
+  /** @typedef {import("../types.js").IdbSpec} IdbSpec */
+  /** @typedef {import("../types.js").AccountArchive} AccountArchive */
+
+  const ARCHIVE_STORE = "accounts";
+  /** @type {IdbSpec} */
+  const USER_DATA_DB = {
+    name: "bible-user-data",
+    version: 1,
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) db.createObjectStore(ARCHIVE_STORE);
+    },
+  };
+
+  // 계정마다 나누는 키(구현 계획 해석 7): 동기화 문서, 옛 트리, 설정 14개, 읽던 위치, 기준 목록. The `sync.json`
+  // cache (bible-drive-cache-*) is not kept: a switch removes it.
+  /** @returns {string[]} */
+  function accountKeys() {
+    const k = V2().storageKeys;
+    return [k.doc, k.legacyBookmarks, ...k.settings, k.lastRead, k.baseIds];
+  }
+  const ACCOUNT_KEYS = Object.freeze(accountKeys());
+
+  // Saves the account's keys as they are now under `hash`, in one transaction; resolves once it has completed.
+  /** @param {string} hash @param {string} switchId @returns {Promise<void>} */
+  async function archive(hash, switchId) {
+    /** @type {Record<string, string | null>} */
+    const keys = {};
+    for (const k of ACCOUNT_KEYS) keys[k] = localStorage.getItem(k);
+    /** @type {AccountArchive} */
+    const rec = { keys, switchId, at: Date.now() };
+    await bibleIdb.withStore(USER_DATA_DB, ARCHIVE_STORE, "readwrite", async (store) => {
+      await bibleIdb.request(store.put(rec, hash));
+    });
+  }
+
+  /** @param {unknown} x @returns {x is AccountArchive} */
+  const isArchive = (x) => isRecord(x) && typeof x.switchId === "string" && isRecord(x.keys) &&
+    Object.values(x.keys).every((v) => v === null || typeof v === "string");
+
+  /** @param {string} hash @returns {Promise<AccountArchive | null>} null when there is none (or it is damaged) */
+  async function readArchive(hash) {
+    const rec = await bibleIdb.withStore(USER_DATA_DB, ARCHIVE_STORE, "readonly",
+      (store) => bibleIdb.request(store.get(hash)));
+    return isArchive(rec) ? rec : null;
+  }
+
+  // Removes every account key, then writes the record's values (none for a key it holds as null, or for no record).
+  // Removing first: a refused write then leaves a key empty, not the other account's value next to this one's (a new
+  // account's empty document would show the old tree's bookmarks, store-v2.js _load). Removing is not refused for a
+  // full storage. Stops at the first refused write.
+  /** @param {AccountArchive | null} rec @returns {boolean} false when a write (or a removal) was refused */
+  function restoreKeys(rec) {
+    try {
+      for (const k of ACCOUNT_KEYS) localStorage.removeItem(k);
+      if (!rec) return true;
+      for (const k of ACCOUNT_KEYS) {
+        const v = Object.hasOwn(rec.keys, k) ? rec.keys[k] : null;
+        if (typeof v === "string") localStorage.setItem(k, v);
+      }
+      return true;
+    } catch { return false; }
+  }
+
   window.syncAccounts = {
     ACCOUNTS_KEY,
     accountHash,
     readAccounts, writeAccounts,
     snapshotLegacy,
     decide,
+    USER_DATA_DB, ACCOUNT_KEYS,
+    archive, readArchive, restoreKeys,
   };
 })();
 
