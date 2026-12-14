@@ -1304,6 +1304,96 @@ def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
         page.context.close()
 
 
+# ── 드라이브 확인 (dev 호스트, 설정 「디버깅」) ─────────────────────────────
+
+class CheckDrive:
+    """The test file 「드라이브 확인」 makes, lists, updates and deletes (js/app/drive-check.js). Registered after `_wire`, it
+    answers the check's requests first and passes the sync's own to `FakeDrive` (`route.fallback`). Lists show changes at
+    once; the lag is unit-tested."""
+
+    def __init__(self):
+        self.file: dict | None = None
+        self.requests: list[tuple[str, str]] = []
+
+    def handle(self, route: Route):
+        req = route.request
+        url = req.url
+        ours = "md5Checksum" in url or "fields=version" in url or "dev-check-" in urllib.parse.unquote(url) \
+            or "check-file-id" in url
+        if not ours:
+            route.fallback()
+            return
+        self.requests.append((req.method, url))
+        now = "2026-12-14T12:00:00.000Z"
+        if req.method == "GET" and "q=" in url:
+            files = [self.file] if self.file else []
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"files": files}))
+        elif req.method == "GET":
+            sync = {"id": "sync-file-id", "name": "dev-sync.json", "md5Checksum": "abc", "version": "5", "size": "100",
+                    "modifiedTime": now}
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"files": [sync] + ([self.file] if self.file else [])}))
+        elif req.method == "POST":
+            self.file = {"id": "check-file-id", "name": "dev-check-x.json", "md5Checksum": "m1", "version": "1",
+                         "size": "1024", "modifiedTime": now}
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(self.file))
+        elif req.method == "PATCH":
+            n = int(self.file["version"]) + 1
+            self.file = {**self.file, "version": str(n), "md5Checksum": f"m{n}"}
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(self.file))
+        elif req.method == "DELETE":
+            self.file = None
+            route.fulfill(status=204)
+        else:
+            route.fallback()
+
+
+def test_drive_check_result_goes_with_the_diagnostics(browser, fake_drive, fake_oauth):
+    """On a dev host (localhost is one) 「디버깅」 shows 「드라이브 확인 [시작]」. It runs with the signed-in token, makes,
+    updates and deletes its own test file without touching the sync file, says where it is under the row, and its result
+    is the last part of what 「보내기」 sends."""
+    fake_drive.reset()
+    page = _make_page(browser, fake_drive, fake_oauth)
+    check = CheckDrive()
+    page.route("**/*googleapis.com/drive/**", check.handle)
+    page.route("**/*googleapis.com/upload/**", check.handle)
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        synced = json.dumps(fake_drive._file, sort_keys=True)
+
+        page.locator("#settings-anchor .settings-btn").click()
+        page.wait_for_selector(".settings-popover", state="visible")
+        start = page.get_by_role("button", name="드라이브 확인 시작", exact=True)
+        start.click()
+        page.wait_for_selector(".drive-check-caption:text-is('마쳤어요. ‘보내기’를 누르면 결과가 함께 가요.')", timeout=15_000)
+        assert start.text_content() == "시작" and start.is_enabled()
+        page.wait_for_selector("#notice-stack .snackbar:text-is('드라이브 확인을 마쳤어요. ‘보내기’로 결과를 보내 주세요.')")
+
+        methods = [m for m, _ in check.requests]
+        assert methods.count("POST") == 1 and methods.count("DELETE") == 1 and methods.count("PATCH") == 7, methods
+        assert check.file is None, "the test file is gone"
+        assert json.dumps(fake_drive._file, sort_keys=True) == synced, "the sync file is untouched"
+        assert not any(m != "GET" and "sync-file-id" in u for m, u in check.requests + fake_drive.requests[-20:])
+
+        page.get_by_role("button", name="진단 정보 보내기", exact=True).click()
+        page.wait_for_selector("#diag-modal:not([hidden])")
+        page.get_by_role("button", name="보낼 내용 보기", exact=True).click()
+        lines = page.get_by_role("textbox", name="보낼 내용").input_value().splitlines()
+        part = lines[lines.index("== 드라이브 확인 ==") + 1:]
+        assert part[0].startswith("시작 "), part
+        assert part[1].startswith("계정 정보 http:200 ") and " sub:없음 " in part[1], part[1]
+        assert "- dev-sync.json 100B md5:있음 version:5 modifiedTime:2026-12-14T12:00:00.000Z" in part
+        assert any(line.startswith("만든 파일이 목록에 보이기까지 ") for line in part), part
+        assert any(line.startswith("지운 파일이 목록에서 사라지기까지 ") for line in part), part
+        assert part[-1].startswith("끝 "), part
+        for leaked in ("test@example.com", "mock-access-token", "check-file-id", "sync-file-id"):
+            assert leaked not in "\n".join(lines), leaked
+    finally:
+        page.context.close()
+
+
 # ── Phase 2h 단계 4: PKCE 콜백 보안 회귀 ────────────────────────────────────
 
 def test_pkce_callback_state_mismatch_rejected(browser, fake_drive, fake_oauth):
