@@ -181,8 +181,10 @@ test("저녁 전례 — 평일 12.24 칸은 이름 없이, 12.25 칸은 성탄 �
     if (d.weekday === 0) { assert.strictEqual(d.cellName, "대림4주", eve); continue; }   // 주일이면 대림 4주일
     assert.strictEqual(d.cellName, "", eve);
     const xmas = day(`${y}-12-25`);
-    same([xmas.cellName, codes(xmas.colors)], ["성탄 낮", ["white"]], `${y}-12-25`);
+    // 칸은 감사성찬례 이름 대신 축일 이름 하나다(사용자 결정 2026-12-15, ADR-083 §3). 그날의 대표는 성탄 낮 그대로다
+    same([xmas.cellName, xmas.cellTitle, codes(xmas.colors), xmas.primary.name], ["성탄대축일", "성탄대축일", ["white"], "성탄 낮"], `${y}-12-25`);
     assert.ok(["성탄 밤", "성탄 새벽"].every((n) => others(xmas).includes(n)), `${y}-12-25 ${others(xmas)}`);
+    assert.ok(ctx.dayAriaLabel(xmas, false).includes("성탄대축일"), ctx.dayAriaLabel(xmas, false));
   }
   for (const sat of ["2026-04-04", "2027-03-27", "2042-04-05"]) {
     const d = day(sat);
@@ -347,13 +349,21 @@ test("목록 줄 — 주일, 전례년 첫날, 옮겨 온 축일, 저녁 전례,
   const lunar = rowOf("2049-02-03");
   assert.ok(lunar.lines.includes("1월 31일로 옮겨 지킬 수 있음") && !lunar.label.includes("옮겨 옴"), lunar.label);
   // 성탄 밤은 12.25 그날의 전례일이라 「· 저녁」이 없고, 12.24 줄에는 없다(ADR-083 §1)
-  assert.ok(rowOf("2026-12-25").lines.includes("성탄 밤") && !rowOf("2026-12-24").lines.some((l) => l.startsWith("성탄 밤")), rowOf("2026-12-25").lines.join(" | "));
+  // 12.25 줄은 제목 「성탄대축일」 하나이고 감사성찬례 이름(성탄 밤, 새벽)은 아래 줄에 없다. 그 이름은 장절의 「감사성찬례」 아래에 있다(ADR-083 §3)
+  const xmasRow = rowOf("2026-12-25");
+  same([xmasRow.title, xmasRow.subtitle, xmasRow.feasts, xmasRow.lines], ["성탄대축일", null, [], []]);
+  same(xmasRow.readings.filter((x) => x.name === "감사성찬례").map((x) => x.note), ["성탄 밤", "성탄 새벽", "성탄 낮"]);
+  assert.ok(!rowOf("2026-12-24").lines.some((l) => l.startsWith("성탄 밤")), rowOf("2026-12-24").lines.join(" | "));
   same(rowOf("2026-12-13").colors.map((c) => c.code), ["violet"]);   // 대림 3주일의 장미, 청은 전례독서 머리에만
   assert.ok(headModel("2026-12-13").colorAlt.length > 0);
 });
 
 test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영역과 같다(평일 이름은 주간 라벨로, 성인 축일과 기념일은 아래 줄로, ADR-060 §2)", { skip: SKIP }, () => {
   const keeps = new Set();   // 요일이 남은 제목
+  const xmasDays = [];   // 제목이 축일 이름(성탄대축일)인 날
+  // 블록의 `const`는 맥락의 속성이 아니라 `vm`으로 꺼낸다
+  const EUCHARIST_ORDER = vm.runInContext("EUCHARIST_ORDER", ctx);
+  const EUCHARIST_FEAST_NAME = vm.runInContext("EUCHARIST_FEAST_NAME", ctx);
   const weeks = new Set();
   for (let d = "2025-01-01"; d <= "2030-12-31"; d = ctx.addDays(d, 1)) {
     const m = headModel(d);
@@ -381,7 +391,15 @@ test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영�
     assert.ok(!shownLines.includes(week), `${d}: ${shownLines}`);
     // 그날 제목의 괄호 설명은 제목 바로 아래(subtitle)로 내린다. 다시 붙이면 원래 제목이다
     const whole = r.subtitle && base !== week ? `${r.title}(${r.subtitle})` : r.title;
-    if (whole === short(base) && base !== week) same([r.feasts, r.lines], split(all), d);
+    // 감사성찬례를 여럿 드리는 축일(12.25)은 제목이 축일 이름이고 다른 감사성찬례의 이름을 아래 줄에서 뺀다(ADR-083 §3). 나머지 줄은 같다
+    const feastDay = EUCHARIST_ORDER.includes(m.selected.observance.id);
+    if (feastDay) {
+      assert.strictEqual(r.title, EUCHARIST_FEAST_NAME, d);
+      const members = m.resolved.candidates.filter((c) => EUCHARIST_ORDER.includes(c.observance.id)).map((c) => ctx.shortName(c.observance.name));
+      const [feastLines, otherLines] = split(all);
+      same([r.feasts, r.lines], [feastLines.filter((l) => !members.includes(l)), otherLines.filter((l) => !members.includes(l))], d);
+      xmasDays.push(d);
+    } else if (whole === short(base) && base !== week) same([r.feasts, r.lines], split(all), d);
     else {
       assert.strictEqual(base, week, d);   // 적지 않거나 바꾼 제목은 주간 라벨과 같은 평일 이름뿐이다
       // 성인 축일과 기념일도 제목으로 올리지 않는다(사용자 결정 2026-12-02)
@@ -397,6 +415,7 @@ test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영�
   same([...keeps].sort(), ["성 X요일", "성주간 X요일", "성탄 후 X요일", "재의 X요일", "재의 X요일 후 X요일"]);
   // 주간 라벨은 「절기 N주」와 주 번호가 없는 셋뿐이다(ADR-060 §2)
   same([...weeks].sort(), ["대림 N주", "부활 N주", "사순 N주", "사순 시작", "성주간", "성탄 N주", "성탄 후 주간", "연중 N주"]);
+  same(xmasDays.map((d) => d.slice(5)), Array(6).fill("12-25"));   // 2025-2030의 12.25뿐이다
 });
 
 test("목록 줄 — 감사성찬례가 둘 이상인 날은 모두 적고 저마다 전례일 이름을 단다(사용자 결정 2026-12-14, ADR-060 §2, ADR-083)", { skip: SKIP }, () => {

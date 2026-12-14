@@ -38,7 +38,7 @@ import {
 } from "./views.js";
 import {
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
-  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER,
+  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME,
 } from "./lectionary.js";
 import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
 
@@ -283,8 +283,9 @@ function calendarDay(date, resolved) {
   return {
     date, day, weekday,
     href: `/calendar/list/${date}`,
-    cellName: cell ? cellLabel(cell.observance.name) : "",
-    cellTitle: cell ? String(cell.observance.name || "") : "",
+    // 감사성찬례를 여럿 드리는 축일(12.25)은 칸에 축일 이름 하나를 적는다(「성탄대축일」, ADR-083 §3)
+    cellName: cell ? (EUCHARIST_ORDER.includes(cell.observance.id) ? EUCHARIST_FEAST_NAME : cellLabel(cell.observance.name)) : "",
+    cellTitle: cell ? (EUCHARIST_ORDER.includes(cell.observance.id) ? EUCHARIST_FEAST_NAME : String(cell.observance.name || "")) : "",
     cellSuffix: cell ? statusSuffix(cell) : "",
     primary: official ? nameOfCandidate(official) : null,
     others,
@@ -590,11 +591,18 @@ function listRowOf(m, today, week, office = null, more = []) {
   const optional = head.notes.flatMap((note) => note.split(" · ").filter((part) => / 옮겨 지킬 수 있음$/.test(part)));
   // 다른 전례일로 내려간 소속교회의 축성일(주일, 축일과 겹친 날)도 「축성」으로 줄인다
   const shown = rowTitleOf(rowTextOf(head.title), [...optional, ...names, ...head.others.map((o) => short(rowTextOf(o)))], week);
-  const { subtitle, feasts, lines } = shown;
+  // 감사성찬례를 여럿 드리는 축일(12.25)은 제목을 축일 이름 하나로 적고, 다른 감사성찬례의 이름(성탄 밤, 새벽)은 아래 줄에 적지 않는다. 그 이름은
+  // 장절의 「감사성찬례」 아래에 있다(사용자 결정 2026-12-15, ADR-083 §3)
+  const feastDay = EUCHARIST_ORDER.includes(m.selected.observance.id);
+  const memberNames = new Set(feastDay ? m.resolved.candidates.filter((c) => EUCHARIST_ORDER.includes(c.observance.id))
+    .map((c) => shortName(String(c.observance.name || ""))) : []);
+  const subtitle = feastDay ? null : shown.subtitle;
+  const feasts = shown.feasts.filter((line) => !memberNames.has(line));
+  const lines = shown.lines.filter((line) => !memberNames.has(line));
   // 사계재는 괄호 설명 바로 아래, 성인 축일과 소재일, 축성의 줄보다 먼저다. 그날의 색(자색)을 정하고 그날이 소재일인 까닭이며, 월간 칸도 성인 대신
   // 사계재를 적는다(사용자 결정 2026-12-02, ADR-060 §2)
   const embers = head.embers.map((e) => short(rowTextOf(e)));
-  const title = short(shown.title);
+  const title = feastDay ? EUCHARIST_FEAST_NAME : short(shown.title);
   const isToday = date === today;
   // 색은 그날의 색이다(월간 칸과 같은 `calendarColorsOf`). 사계재 날의 축일이면 자색과 축일 색을, 성인의 색이 다른 날은 「적색 또는 백색」을 그린다.
   // 전례독서 머리의 색(`m.colors`)은 고른 독서의 색 하나라 쓰지 않는다(사용자 결정 2026-12-01). 처음 화면이 자기 색을 가진 후보인 날(소속교회의

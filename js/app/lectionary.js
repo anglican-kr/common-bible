@@ -1321,6 +1321,11 @@ function wantsGloria(slot, lastChapter) {
  * 전례독서 화면의 목록과 캘린더 목록의 장절이 이 차례다. 그날 처음 여는 독서는 이 차례와 상관없이 지정 전례일(성탄 낮)이다.
  */
 const EUCHARIST_ORDER = ["d1225-성탄-밤", "d1225-성탄-새벽", "d1225-성탄-낮"];
+/**
+ * 그 감사성찬례들을 드리는 축일의 이름(ADR-083 §3). 캘린더(월간 칸과 목록 줄의 제목)는 그날을 감사성찬례 이름(성탄 낮, 밤, 새벽) 대신 이 이름
+ * 하나로 적는다. 전례독서 화면의 제목은 고른 감사성찬례의 이름 그대로다.
+ */
+const EUCHARIST_FEAST_NAME = "성탄대축일";
 
 /**
  * 목록에서 `EUCHARIST_ORDER`에 든 것끼리만 그 차례로 바꿔 놓는다. 다른 것의 자리는 그대로다(성탄 평일 격자는 맨 끝 그대로).
@@ -3541,5 +3546,5 @@ function nextReadingHref(found) {
 export {
   renderLectionaryView, buildLectionaryModel,
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
-  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER,
+  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME,
 };

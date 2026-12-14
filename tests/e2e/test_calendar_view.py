@@ -248,6 +248,21 @@ def test_cells_show_one_name_colour_dots_and_full_label(desktop_context):
     assert _cell(page, "2026-02-14").get_attribute("aria-label") == "2월 14일 토요일, 연중 5주 토요일, 적색 또는 백색"
 
 
+def test_christmas_day_is_one_feast_name_in_the_calendar(desktop_context, mobile_context):
+    """12월 25일은 월간 칸과 목록 줄의 제목을 「성탄대축일」 하나로 적는다. 감사성찬례마다의 이름(성탄 밤, 새벽, 낮)은 목록 줄의 장절에만
+    있다(사용자 결정 2026-12-15, ADR-083 §3)."""
+    page = desktop_context.new_page()
+    _open(page, "calendar/2026-12")
+    assert _cell(page, "2026-12-25").locator(".cal-name").inner_text() == "성탄대축일"
+    assert _cell(page, "2026-12-25").get_attribute("aria-label") == "12월 25일 금요일, 성탄대축일, 백색"
+    page = mobile_context.new_page()
+    _open_list(page, "calendar/list/2026-12-25")
+    row = _row(page, "2026-12-25")
+    assert row.locator(".cal-row-title").inner_text() == "성탄대축일"
+    assert row.locator(".cal-row-line").count() == 0, row.locator(".cal-row-line").all_inner_texts()
+    assert row.locator(".cal-row-track").all_inner_texts() == ["성탄 밤", "성탄 새벽", "성탄 낮"]
+
+
 def test_advent_sunday_marks_the_new_liturgical_year(desktop_context):
     """2026-11-29 대림 1주일 — 「나해」 표지(title 「나해 시작」) + 「대림1주」, 링크 이름에 「나해 시작」."""
     page = desktop_context.new_page()
