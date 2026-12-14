@@ -93,7 +93,10 @@
   }
 
   // When the page came back from the sign-in page (the user pressed sign-in in the version before this one), sync
-  // being on and the attempts key may be that sign-in's own, so they do not count as a trace.
+  // being on and the attempts key may be that sign-in's own, so they do not count as a trace. A cancelled or failed
+  // sign-in comes back too: the version before turned sync on when the button was pressed. A stored email does count:
+  // the version before removes it only on sign-out, so the device was that account's. decide() compares the email
+  // first, so the same account is still not asked.
   /** @param {{ redirectReturn: boolean }} opts */
   function snapshotLegacy({ redirectReturn }) {
     let stored;
@@ -101,14 +104,24 @@
     if (stored !== null) return;
     const syncOn = read(SYNC_ENABLED_KEY) === "1";
     const attempts = read(REDIRECT_ATTEMPTS_KEY) !== null;
+    const email = read(SYNC_EMAIL_KEY) ?? "";
     /** @type {SyncAccountsLegacy} */
     const legacy = {
-      email: read(SYNC_EMAIL_KEY) ?? "",
-      trace: (!redirectReturn && (syncOn || attempts)) || hasBaseIds() || hasOtherDeviceCounts(),
+      email,
+      trace: (!redirectReturn && (syncOn || attempts)) || email !== "" || hasBaseIds() || hasOtherDeviceCounts(),
       signedIn: !redirectReturn && syncOn,
     };
     memLegacy = legacy;
     writeAccounts({ active: null, devices: {}, legacy });
+  }
+
+  // A sign-in on this version replaced the refresh token: from then on a refresh token is not the one of the account
+  // signed in before the update, so `signedIn` no longer vouches for it (state-machine.js acceptRedirectCode, before it
+  // saves the new refresh token). Only while no account is in use: adopt() drops `legacy` anyway.
+  function forgetSignedIn() {
+    if (memLegacy) memLegacy = { ...memLegacy, signedIn: false };
+    const a = readAccounts();
+    if (a && !a.active && a.legacy?.signedIn) writeAccounts({ ...a, legacy: { ...a.legacy, signedIn: false } });
   }
 
   // ── Decision ────────────────────────────────────────────────────────────────
@@ -137,8 +150,10 @@
     }
     const legacy = a?.legacy ?? memLegacy;
     if (!legacy) return hasBaseIds() || hasOtherDeviceCounts() ? "ask" : "adopt";
-    // 로그인한 채 업데이트한 기기: 갱신 토큰은 그때 로그인한 계정의 것이다.
-    if (source === "refresh" && legacy.signedIn) return "adopt";
+    // 로그인한 채 업데이트한 기기: 갱신 토큰은 그때 로그인한 계정의 것이다. 이 버전에서 로그인하면 forgetSignedIn이 지우지만,
+    // 그때 적은 이메일이 다른 계정이면 받아들이지 않고 아래 규칙으로 판단한다.
+    if (source === "refresh" && legacy.signedIn &&
+        (legacy.email === "" || (typeof email === "string" && sameEmail(legacy.email, email)))) return "adopt";
     // 갱신 토큰을 잃고 같은 계정으로 다시 로그인했다.
     if (legacy.email !== "" && typeof email === "string" && sameEmail(legacy.email, email)) return "adopt";
     return legacy.trace ? "ask" : "adopt";
@@ -405,7 +420,7 @@
     ACCOUNTS_KEY,
     accountHash,
     readAccounts, writeAccounts,
-    snapshotLegacy,
+    snapshotLegacy, forgetSignedIn,
     decide,
     USER_DATA_DB, ACCOUNT_KEYS,
     archive, readArchive, restoreKeys,

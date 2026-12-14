@@ -22,6 +22,9 @@ import {
   CACHE_SYNCED_HASH_KEY,
   LEGACY_CACHE_SYNCED_U_KEY,
   loadStoreV2,
+  makeAccountWorld,
+  loadAccountPage,
+  startAccountPage,
 } from "./harness.js";
 
 // ── Group 1: 초기 상태 + ENABLE 분기 ─────────────────────────────────────────
@@ -3541,4 +3544,102 @@ test("111. 합친 계정을 저장하지 못하면 그 세션은 동기화하지
     await drain(5);
     assert.deepEqual(requests, [], `${firstDecision}: 동기화하지 않는다`);
   }
+});
+
+// ── 112-115: 계정을 바꾼 뒤와 업데이트 전의 로그인(ADR-080 §2, §3) ──────────────────────────────────────────
+// 실제 store-v2.js, accounts.js, state-machine.js를 페이지마다 싣고 저장소를 함께 쓰는 하네스(loadAccountPage)로 본다.
+
+const OLD_DOC_KEY = "bible-bookmarks-v2";
+// 옛 버전에서 A로 로그인해 있던 기기: 동기화 켜짐, A의 이메일, A의 데이터.
+const signedInOldDevice = () => ({
+  [SYNC_ENABLED_KEY]: "1",
+  "bible-drive-sync-email": "A@example.com",
+  "bible-sync-meta": JSON.stringify({ schemaVersion: 2, deviceId: "dev-1" }),
+  [OLD_DOC_KEY]: JSON.stringify({
+    schemaVersion: 2,
+    bookmarks: { items: { "bm-old": { id: "bm-old", type: "bookmark", label: "OLD-ACCOUNT", _u: 5 } }, tombstones: {} },
+    settings: {}, lastRead: { v: null, _u: 0 },
+    reading: { counts: { "dev-1": { gen: [1] } } },
+  }),
+});
+/** @param {ReturnType<typeof makeAccountWorld>} world */
+const oldDataInB = (world) => world.uploads.filter((u) => u.sub === "B" && Object.hasOwn(u.payload.bookmarks?.items ?? {}, "bm-old"));
+// A의 갱신 토큰은 죽었다(취소나 만료): 옛 버전은 동기화를 켠 채 재연결을 기다리고 있었다.
+/** @param {ReturnType<typeof makeAccountWorld>} world */
+function deadRefreshOfA(world) {
+  world.refresh.token = "rt:A";
+  world.net.hook = async (kind, rt) => (kind === "refresh" && rt === "rt:A" ? { ok: false, status: 400, error: "invalid_grant" } : null);
+}
+
+test("112. 업데이트 전에 A로 로그인해 있던 기기에서 B로 로그인해 묻는 창을 닫으면, 다음 시작의 갱신 토큰도 다시 묻는다", async () => {
+  const world = makeAccountWorld();
+  deadRefreshOfA(world);
+  let asks = 0;
+  const ask = async () => { asks++; return null; };
+  const p1 = loadAccountPage({ world, initialStorage: signedInOldDevice(), askAccountMerge: ask });
+  await startAccountPage(p1);
+  assert.equal(JSON.parse(p1.localStorage.getItem("bible-sync-accounts")).legacy.signedIn, true);
+  p1.machine.enable();
+  await p1.settle();
+  assert.equal(p1.machine.getState(), "NEEDS_CONSENT");
+  // B로 로그인한다(로그인 페이지에서 새 페이지로 돌아온다).
+  const p2 = loadAccountPage({ world, shareWith: p1, askAccountMerge: ask });
+  await startAccountPage(p2, { redirectReturn: true });
+  await p2.machine.acceptRedirectCode("code:B", "verifier");
+  await p2.settle();
+  assert.equal(asks, 1, "흔적이 있고 이메일이 다르면 묻는다");
+  assert.equal(p2.machine.isAccountWaiting(), true, "닫으면 기다린다");
+  assert.equal(JSON.parse(p2.localStorage.getItem("bible-sync-accounts")).legacy.signedIn, false);
+  // 앱을 닫았다 다시 연다: B의 갱신 토큰으로 조용히 갱신한다.
+  const p3 = loadAccountPage({ world, shareWith: p1, askAccountMerge: ask });
+  await startAccountPage(p3);
+  p3.machine.enable();
+  await p3.settle();
+  assert.deepEqual(oldDataInB(world), [], "A의 옛 데이터가 대답 없이 B의 드라이브에 가지 않는다");
+  assert.equal(asks, 2, "다음 시작에서 다시 묻는다");
+});
+
+test("113. 같은 세션: B로 로그인한 뒤 userinfo가 실패하고 오프라인에서 돌아와 받은 갱신 토큰도 묻는다", async () => {
+  const world = makeAccountWorld();
+  deadRefreshOfA(world);
+  let asks = 0;
+  const ask = async () => { asks++; return null; };
+  const p1 = loadAccountPage({ world, initialStorage: signedInOldDevice(), askAccountMerge: ask });
+  await startAccountPage(p1);
+  p1.machine.enable();
+  await p1.settle();
+  const p2 = loadAccountPage({ world, shareWith: p1, askAccountMerge: ask });
+  await startAccountPage(p2, { redirectReturn: true });
+  // 로그인의 userinfo가 불안한 네트워크에서 시간을 넘기고, 기기가 오프라인이 된다.
+  let first = true;
+  world.userinfo.hook = async () => {
+    if (!first) return null;
+    first = false;
+    p2.ctx.navigator.onLine = false;
+    return { ok: false, status: 0, email: null, sub: null };
+  };
+  await p2.machine.acceptRedirectCode("code:B", "verifier");
+  await p2.settle();
+  assert.equal(p2.machine.getState(), "OFFLINE");
+  p2.ctx.navigator.onLine = true;
+  p2.machine.dispatch({ type: "NET_RECOVERED" });
+  await p2.settle();
+  assert.deepEqual(oldDataInB(world), [], "A의 옛 데이터가 대답 없이 B의 드라이브에 가지 않는다");
+  assert.equal(asks, 1, "B의 로그인을 묻는다");
+});
+
+test("115. 로그인 코드를 받으면 갱신 토큰을 저장하기 전에 업데이트 전의 로그인을 잊는다", async () => {
+  /** @type {string[]} */
+  const order = [];
+  const refreshStore = {
+    saveRefreshToken: async () => { order.push("save"); return true; },
+    loadRefreshToken: async () => null,
+    clearRefreshToken: async () => {},
+  };
+  const { machine, drain } = loadMachine({
+    overrideStubs: { refreshStore, A: { forgetSignedIn: () => { order.push("forget"); } } },
+  });
+  await machine.acceptRedirectCode("code", "verifier");
+  await drain(5);
+  assert.deepEqual(order.slice(0, 2), ["forget", "save"]);
 });

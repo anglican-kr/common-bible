@@ -113,6 +113,46 @@ test("snapshotLegacy: 로그인에서 돌아온 페이지에서는 켜짐과 시
   }
 });
 
+test("snapshotLegacy: 업데이트 전에 남은 이메일은 흔적이다 — 로그인에서 돌아온 페이지여도", async () => {
+  // 옛 버전은 로그아웃할 때만 이메일을 지운다. 남은 이메일은 그 계정으로 쓰던 기기라는 뜻이다(기준 목록이 저장 공간 부족으로
+  // 지워진 한 기기 사용자, 옛 버전에서 연결을 누른 뒤 업데이트가 끼어 돌아온 경우).
+  const { accounts, localStorage } = loadAccounts({ initialStorage: {
+    [SYNC_KEY]: "1", [EMAIL_KEY]: "a@example.com", [ATTEMPTS_KEY]: "0",
+    [META_KEY]: meta("dev-1"), [DOC_KEY]: docWithCounts(["dev-1"]),
+  } });
+  accounts.snapshotLegacy({ redirectReturn: true });
+  assert.deepEqual(accountsOf(localStorage).legacy, { email: "a@example.com", trace: true, signedIn: false });
+  const B = await accounts.accountHash("b");
+  assert.equal(accounts.decide({ hash: B, email: "b@example.com", source: "redirect" }), "ask");
+  // 같은 계정이면 묻지 않는다: 이메일 비교가 흔적보다 먼저다.
+  assert.equal(accounts.decide({ hash: B, email: "A@Example.com", source: "redirect" }), "adopt");
+});
+
+test("forgetSignedIn: 계정이 정해지기 전에만 업데이트 전의 로그인을 지운다", async () => {
+  const { accounts, localStorage } = loadAccounts({ initialStorage: { [SYNC_KEY]: "1", [EMAIL_KEY]: "a@example.com" } });
+  accounts.snapshotLegacy({ redirectReturn: false });
+  const B = await accounts.accountHash("b");
+  accounts.forgetSignedIn();
+  assert.deepEqual(accountsOf(localStorage).legacy, { email: "a@example.com", trace: true, signedIn: false });
+  assert.equal(accounts.decide({ hash: B, email: "b@example.com", source: "refresh" }), "ask");
+  // 목록을 저장하지 못한 세션도 메모리의 값을 지운다.
+  {
+    const page = loadAccounts({ initialStorage: { [SYNC_KEY]: "1", [EMAIL_KEY]: "a@example.com" } });
+    const setItem = page.localStorage.setItem;
+    page.localStorage.setItem = (k, v) => { if (k === ACCOUNTS_KEY) throw new Error("refused"); setItem(k, v); };
+    page.accounts.snapshotLegacy({ redirectReturn: false });
+    page.accounts.forgetSignedIn();
+    assert.equal(page.accounts.decide({ hash: B, email: "b@example.com", source: "refresh" }), "ask");
+  }
+  // 계정이 정해졌으면 목록을 바꾸지 않는다.
+  {
+    const kept = JSON.stringify({ active: "h", devices: { h: "d" } });
+    const page = loadAccounts({ initialStorage: { [ACCOUNTS_KEY]: kept } });
+    page.accounts.forgetSignedIn();
+    assert.equal(page.localStorage.getItem(ACCOUNTS_KEY), kept);
+  }
+});
+
 // ── 판단 ─────────────────────────────────────────────────────────────────────
 
 test("decide: 표대로 판단한다", async () => {
@@ -136,6 +176,10 @@ test("decide: 표대로 판단한다", async () => {
   assert.equal(decide(legacy({ email: "x@example.com", trace: false, signedIn: false }), { hash: A, email: "a@example.com", source: "redirect" }), "adopt");
   // 로그인한 채 업데이트한 기기라도 로그인 단추로 받은 토큰이면 이메일과 흔적으로 판단한다.
   assert.equal(decide(legacy({ email: "x@example.com", trace: true, signedIn: true }), { hash: A, email: "a@example.com", source: "redirect" }), "ask");
+  // 갱신 토큰도 업데이트 전의 이메일이 다른 계정이면 이메일과 흔적으로 판단한다. 이메일이 같거나 없으면 받아들인다.
+  assert.equal(decide(legacy({ email: "x@example.com", trace: true, signedIn: true }), { hash: A, email: "a@example.com", source: "refresh" }), "ask");
+  assert.equal(decide(legacy({ email: "x@example.com", trace: true, signedIn: true }), { hash: A, email: null, source: "refresh" }), "ask");
+  assert.equal(decide(legacy({ email: "A@Example.com", trace: true, signedIn: true }), { hash: A, email: "a@example.com", source: "refresh" }), "adopt");
 
   // legacy를 읽지 못하면 기준 목록과 다른 기기의 장 횟수만 본다.
   const broken = { [ACCOUNTS_KEY]: "{" };

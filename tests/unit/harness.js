@@ -180,7 +180,7 @@ function makeStoreV2Stub() {
 // The hash is "h:" + sub, so a test can tell it in a log without hashing.
 function makeAccountsStub({ active = "h:test-sub", firstDecision = "adopt", adoptFails = false, switchResult = "switched", writable = true } = {}) {
   const state = { active, firstDecision, adoptFails, switchResult, writable };
-  const calls = { decide: [], adopt: [], discardAndAdopt: [], switchAccount: [], lock: 0 };
+  const calls = { decide: [], adopt: [], discardAndAdopt: [], switchAccount: [], lock: 0, forgetSignedIn: 0 };
   return {
     state, calls,
     accountHash: async (sub) => `h:${sub}`,
@@ -210,6 +210,7 @@ function makeAccountsStub({ active = "h:test-sub", firstDecision = "adopt", adop
       return "switched";
     },
     resumeSwitch: async () => "none",
+    forgetSignedIn: () => { calls.forgetSignedIn++; },
     withSwitchLock: async (fn) => { calls.lock++; return fn(); },
     writable: () => state.writable,
   };
@@ -249,6 +250,8 @@ function makeFakeIndexedDB() {
   const databases = new Map();
   // Read-write transactions left to fail while committing (QuotaExceededError, changes rolled back).
   let failCommits = 0;
+  /** @type {{ db: string, names: string[], mode: string, options: any }[]} every transaction made, with its options */
+  const transactions = [];
 
   /** @param {Promise<void>} [ready] the transaction has started (an earlier read-write one has finished) */
   function _fireAsync(req, fn, onSettled, ready = Promise.resolve()) {
@@ -344,7 +347,7 @@ function makeFakeIndexedDB() {
     return tx;
   }
 
-  function _makeDb(record) {
+  function _makeDb(record, dbName) {
     return {
       get objectStoreNames() {
         return { contains: (n) => record.stores.has(n) };
@@ -353,8 +356,10 @@ function makeFakeIndexedDB() {
         if (!record.stores.has(name)) record.stores.set(name, new Map());
         return _makeStore(record.stores.get(name));
       },
-      transaction(storeNames, mode = "readonly") {
+      // `options` ({ durability }) is recorded only: the fake commits at once either way.
+      transaction(storeNames, mode = "readonly", options = undefined) {
         const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+        transactions.push({ db: dbName, names, mode, options });
         return _makeTx(record, names, mode);
       },
       close() {},
@@ -374,7 +379,7 @@ function makeFakeIndexedDB() {
           record = { version: 0, stores: new Map() };
           databases.set(name, record);
         }
-        const dbHandle = _makeDb(record);
+        const dbHandle = _makeDb(record, name);
         req.result = dbHandle;
         if (isUpgrade) {
           const oldVersion = record.version;
@@ -397,6 +402,7 @@ function makeFakeIndexedDB() {
     _reset: () => databases.clear(),
     /** The next read-write transaction aborts while committing, as on a full disk. */
     _failNextCommit: () => { failCommits++; },
+    _transactions: transactions,
   };
 }
 
@@ -523,8 +529,127 @@ export function loadAccounts({ initialStorage = {}, shareWith = null, locks = fa
     /** The record kept for an account hash in bible-user-data / accounts, or undefined. */
     archived: (hash) => fake._peek("bible-user-data", "accounts")?.get(hash),
     failNextCommit: fake._failNextCommit,
+    /** Every IndexedDB transaction made on this storage: { db, names, mode, options }. */
+    transactions: fake._transactions,
     ctx,
   };
+}
+
+// ── account pages (state-machine tests across pages, ADR-080) ────────────────
+// One page = idb.js + the real store-v2.js, accounts.js and state-machine.js in one vm context (loadAccounts plus the
+// machine), with a fake Google whose tokens carry the account's sub and a fake Drive holding one file per account.
+// `shareWith` loads another page (a reload or a second tab) on the same localStorage, sessionStorage, IndexedDB, Web
+// Locks, refresh token and Drive. The world:
+//   - uploads: every upload, as { sub, payload };
+//   - refresh.token: the refresh token in IndexedDB (shared by every page);
+//   - net.hook(kind, refreshToken): may answer a token refresh instead of the fake (a dead refresh token);
+//   - userinfo.hook(token): may answer userinfo instead of the fake (a timeout).
+// A sign-in code is "code:<sub>"; its tokens are "tok:<sub>:<n>" and "rt:<sub>".
+
+export function makeAccountWorld() {
+  let n = 0;
+  /** @type {Map<string, { fileId: string, doc: any, v: number }>} sub -> that account's sync file */
+  const drive = new Map();
+  /** @type {{ sub: string, payload: any }[]} */
+  const uploads = [];
+  return {
+    drive, uploads,
+    refresh: { token: /** @type {string | null} */ (null) },
+    userinfo: { hook: /** @type {((token: string) => Promise<any>) | null} */ (null) },
+    net: { hook: /** @type {((kind: string, rt: string) => Promise<any>) | null} */ (null) },
+    accessFor: (/** @type {string} */ sub) => `tok:${sub}:${++n}`,
+    subOf: (/** @type {string} */ token) => String(token).split(":")[1],
+  };
+}
+
+/** @param {ReturnType<typeof makeAccountWorld>} world */
+function makeAccountTransport(world) {
+  const copy = (x) => JSON.parse(JSON.stringify(x));
+  return {
+    isIOS: () => false,
+    revokeToken: () => {},
+    beginRedirectAuth: async () => {},
+    consumeRedirectCallback: () => null,
+    exchangeCodeForToken: async (code) => {
+      const sub = String(code).replace(/^code:/, "");
+      return { ok: true, access_token: world.accessFor(sub), refresh_token: `rt:${sub}`, expires_in: 3600 };
+    },
+    refreshAccessToken: async (rt) => {
+      const hooked = world.net.hook && await world.net.hook("refresh", rt);
+      if (hooked) return hooked;
+      return { ok: true, access_token: world.accessFor(String(rt).replace(/^rt:/, "")), refresh_token: null, expires_in: 3600 };
+    },
+    fetchUserInfo: async (token) => {
+      const hooked = world.userinfo.hook && await world.userinfo.hook(token);
+      if (hooked) return hooked;
+      const sub = world.subOf(token);
+      return { ok: true, status: 200, email: `${sub}@example.com`, sub };
+    },
+    findSyncFileId: async (token) => {
+      const f = world.drive.get(world.subOf(token));
+      return { fileId: f?.fileId ?? null, fileIds: f ? [f.fileId] : [], status: 200 };
+    },
+    downloadSyncFile: async (token, fileId) => {
+      const f = world.drive.get(world.subOf(token));
+      if (!f || f.fileId !== fileId) return { doc: null, etag: null, status: 404 };
+      return { doc: copy(f.doc), etag: `"e-${f.v}"`, status: 200 };
+    },
+    uploadSyncFile: async (token, payload, opts = {}) => {
+      const sub = world.subOf(token);
+      world.uploads.push({ sub, payload: copy(payload) });
+      let f = world.drive.get(sub);
+      if (!f) { f = { fileId: `file-${sub}`, doc: null, v: 0 }; world.drive.set(sub, f); }
+      f.doc = copy(payload);
+      f.v++;
+      return { ok: true, status: 200, etag: `"e-${f.v}"`, fileId: opts.fileId ? undefined : f.fileId };
+    },
+    deleteSyncFile: async () => ({ ok: true, status: 204 }),
+    driveFileName: () => "sync.json",
+    DRIVE_HOSTNAMES: [],
+  };
+}
+
+/**
+ * @param {{ world: ReturnType<typeof makeAccountWorld>, initialStorage?: Record<string, string>, shareWith?: any,
+ *   askAccountMerge?: (opts: { email: string | null }) => Promise<"merge" | "discard" | null> }} opts
+ */
+export function loadAccountPage({ world, initialStorage = {}, shareWith = null, askAccountMerge }) {
+  const page = loadAccounts({ initialStorage, shareWith: shareWith?.page ?? null, locks: true });
+  const ctx = page.ctx;
+  ctx.syncTransport = makeAccountTransport(world);
+  ctx.syncDebugLog = makeDebugLogStub();
+  ctx.refreshStore = {
+    saveRefreshToken: async (t) => { world.refresh.token = t; return true; },
+    loadRefreshToken: async () => world.refresh.token,
+    clearRefreshToken: async () => { world.refresh.token = null; },
+  };
+  ctx.sessionStorage = shareWith ? shareWith.ctx.sessionStorage : makeLocalStorage();
+  ctx.navigator.onLine = true;
+  ctx.location = { reload() {} };
+  Object.assign(ctx, { Symbol, isFinite, parseFloat, setImmediate, clearImmediate, _syncClientId: "test-client-id" });
+  vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
+  const reloads = { count: 0 };
+  const machine = ctx.createSyncMachine({ onStateChange: () => {}, reloadApp: () => { reloads.count++; }, askAccountMerge });
+  // Lets the cycles run to the end, IndexedDB's timers included.
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) {
+      for (let j = 0; j < 10; j++) await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  return { page, ctx, machine, accounts: page.accounts, store: page.store, localStorage: page.localStorage, reloads, settle };
+}
+
+/**
+ * What app.js does when a page starts: the trace of the version before, the resume of a stopped switch, the move of
+ * the legacy keys. `redirectReturn`: the page came back from the sign-in page.
+ * @param {ReturnType<typeof loadAccountPage>} p
+ */
+export function startAccountPage(p, { redirectReturn = false } = {}) {
+  p.accounts.snapshotLegacy({ redirectReturn });
+  p.accounts.ready = p.accounts.resumeSwitch().catch(() => "failed");
+  p.store.migrateLegacyIfNeeded();
+  return p.accounts.ready;
 }
 
 // ── transport loader (for PKCE function tests) ───────────────────────────────

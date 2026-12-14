@@ -594,6 +594,8 @@ export interface SyncAccountsApi {
   writeAccounts: (a: SyncAccounts) => boolean;
   /** Writes `legacy` once, when there is no account list yet, and keeps it in memory for the session. */
   snapshotLegacy: (opts: { redirectReturn: boolean }) => void;
+  /** Sets legacy.signedIn false (in memory and stored) while no account is in use: a sign-in replaced the refresh token. */
+  forgetSignedIn: () => void;
   decide: (args: { hash: string; email: string | null; source: "redirect" | "refresh" }) => AccountDecision;
   /** bible-user-data v1, store `accounts` keyed by account hash. */
   USER_DATA_DB: IdbSpec;

@@ -191,3 +191,30 @@ test("UPDATE_CHECK: 오프라인이면 찾지 않고 10분 뒤에 다시 본다 
   checker.look();
   assert.equal(state.updates, 1);
 });
+
+// ── 시작할 때의 계정(ADR-080 §2) ──
+// The `// ── BEGIN ACCOUNT_START ──` block, run with a fake syncAccounts. The trace of the version before is read as a
+// sign-in return when drive-sync.js found the sign-in page's answer — a code, or a cancel or failure: the version
+// before turned sync on when the button was pressed, so either way sync being on is that press's own.
+
+/** @param {Record<string, unknown>} pending what drive-sync.js left on window */
+function runAccountStart(pending) {
+  /** @type {any[]} */
+  const snapshots = [];
+  const ctx = vm.createContext({
+    ...pending,
+    syncAccounts: {
+      snapshotLegacy: (opts) => { snapshots.push(JSON.parse(JSON.stringify(opts))); },
+      resumeSwitch: () => Promise.resolve("none"),
+    },
+  });
+  ctx.window = ctx;
+  vm.runInContext(extractBlock("ACCOUNT_START"), ctx);
+  return snapshots;
+}
+
+test("ACCOUNT_START: 로그인에서 돌아온 페이지는 취소나 실패여도 로그인에서 돌아온 것으로 적는다", () => {
+  assert.deepEqual(runAccountStart({}), [{ redirectReturn: false }]);
+  assert.deepEqual(runAccountStart({ __pendingRedirectCode: { code: "c", verifier: "v" } }), [{ redirectReturn: true }]);
+  assert.deepEqual(runAccountStart({ __pendingRedirectError: "access_denied" }), [{ redirectReturn: true }]);
+});

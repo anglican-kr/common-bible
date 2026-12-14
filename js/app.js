@@ -165,13 +165,17 @@ async function clearAllCaches() {
 
 // Account-scoped data (ADR-080), before anything on this load writes the data: the trace of the version before this one
 // is read as the previous session left it (구현 계획 해석 2). drive-sync.js ran its redirect absorption already (module
-// scripts run in document order), so __pendingRedirectCode says whether this load came back from the sign-in page.
+// scripts run in document order), so __pendingRedirectCode, or __pendingRedirectError for a cancelled or failed
+// sign-in, says whether this load came back from the sign-in page. Either way the version before had turned sync on
+// when the button was pressed.
 // Then a stopped account switch is finished; initDriveSync waits for it (syncAccounts.ready, 해석 6). Until it ends
 // the marker keeps the account's data unwritable (syncAccounts.writable).
+// ── BEGIN ACCOUNT_START ── (tests/unit/app.test.js 가 슬라이스해 검증)
 if (window.syncAccounts) {
-  window.syncAccounts.snapshotLegacy({ redirectReturn: !!window.__pendingRedirectCode });
+  window.syncAccounts.snapshotLegacy({ redirectReturn: !!(window.__pendingRedirectCode || window.__pendingRedirectError) });
   window.syncAccounts.ready = window.syncAccounts.resumeSwitch().catch(() => /** @type {const} */ ("failed"));
 }
+// ── END ACCOUNT_START ──
 
 // Apply saved settings on load
 window.syncStoreV2?.migrateLegacyIfNeeded();

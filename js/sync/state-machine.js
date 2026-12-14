@@ -449,6 +449,9 @@ function createSyncMachine({ onStateChange, askAccountMerge, reloadApp = () => l
     // The account is settled by the first cycle, which starts only below, after the refresh token is saved: a switch
     // and its reload then keep the sign-in (ADR-080 §5).
     _storeToken(resp.access_token, "redirect");
+    // The refresh token saved below is this sign-in's, not the one of the account signed in before the update: a
+    // later refresh token (the next start, NET_RECOVERED, a 401's re-auth) is decided by email and trace (ADR-080 §2).
+    A.forgetSignedIn();
     if (resp.refresh_token && window.refreshStore) {
       try {
         await window.refreshStore.saveRefreshToken(resp.refresh_token);
