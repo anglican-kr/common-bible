@@ -103,7 +103,7 @@ test("verseInstanceKeys: 에스델 추가 본문처럼 한 번호 아래 여러 
 });
 
 test("verseInstanceKeys: 원본 중복 마커는 절을 버리지 않고 순번을 붙인다", () => {
-  // 원본 자체에 같은 번호가 두 번 찍힌 장(욥 32:9 등) — 어느 쪽도 버리면 안 된다.
+  // 원본 자체에 같은 번호가 두 번 찍힌 장(집회 29:15) — 어느 쪽도 버리면 안 된다.
   // vm 실현체의 배열이라 프로토타입이 달라 deepStrictEqual 을 쓰지 않는다.
   const keys = plain(ctx.verseInstanceKeys([{ number: 9 }, { number: 9 }]));
   assert.deepStrictEqual(keys, ["9", "9~2"]);

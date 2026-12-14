@@ -11,6 +11,7 @@ dev에서 실패하던 e2e 둘을 지금의 CSP와 데이터에 맞췄다. 앱 �
 
 - `test_analytics_guard.py`의 `test_guard_covers_every_analytics_address_the_csp_allows`: CSP가 허용한 바깥 주소 가운데 애널리틱스가 아닌 것의 목록(`NOT_ANALYTICS`)에 `api.github.com`을 더했다. 업데이트 알림의 릴리스 노트가 GitHub에서 노트를 받으려고 CSP에 더한 주소다(PR #906, 2026-12-11). 이 시험은 목록에 없는 CSP 주소를 모두 애널리틱스로 보고, 막는 목록이 덮는지 확인한다.
 - `test_liturgical_render.py`의 `test_중복_마커_장의_발췌_id가_전체_장_렌더와_일치한다`: 같은 절 번호가 두 번 있는 장으로 욥 32장 대신 집회 29장을 쓴다. 데이터 저장소 PR #116(2026-12-09)이 욥 32:9의 절 번호를 고쳐 중복이 없어졌다.
+- `test_copy.py`의 `test_verse_select_duplicated_marker_cites_the_number`: 실패하지는 않았지만 중복이 없어진 토비 11장을 열어 아무것도 확인하지 못한 채 통과하고 있었다(PR 뒤 코드 리뷰가 찾았다). 집회 29장으로 옮기고, 두 15절을 각각 골라도 출처가 「29:15」인지 본다.
 
 ## 확정 · 근거
 
@@ -20,9 +21,10 @@ dev에서 실패하던 e2e 둘을 지금의 CSP와 데이터에 맞췄다. 앱 �
 
 ## 검증
 
-- e2e `test_analytics_guard.py::test_guard_covers_every_analytics_address_the_csp_allows`, `test_liturgical_render.py`의 중복 마커 시험 둘: 3건 통과(작업 폴더, 포트 8094).
-- 문서 검사 유닛 23건 통과.
+- e2e `test_analytics_guard.py::test_guard_covers_every_analytics_address_the_csp_allows`, `test_liturgical_render.py`의 중복 마커 시험 둘, `test_copy.py`의 중복 표시 시험: 4건 통과(작업 폴더, 포트 8094).
+- 유닛 `verse-spec.test.js`, `views.test.js`(주석의 사례만 고쳤다)와 문서 검사 167건 통과.
 
 ## 갱신한 문서
 
 - `docs/topics/bible-text.md`: known-issues §11.2의 남은 곳을 집회 29:15 하나로 고쳤다.
+- `docs/topics/bookmark.md`: 번호만 적는 출처의 예를 토비 11:15에서 집회 29:15로 바꾸고, 2026-10-21 리뷰 기록에는 토비 11:15가 그 뒤 하나가 되었다고 덧붙였다.

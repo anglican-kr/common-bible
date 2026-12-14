@@ -1347,7 +1347,7 @@ test("_verseSelectionUnit: 번호가 같은 다른 절은 한 단위가 아니�
   const dan = makeArticleStub([["26_lxx/26a", true], ["26_lxx/26b", true], ["26_93/26", false]]);
   assert.deepEqual(h.verseSelectionUnit(dan, "26_lxx/26b"), ["26_lxx/26a", "26_lxx/26b"]);
   assert.deepEqual(h.verseSelectionUnit(dan, "26_93/26"), ["26_93/26"]);
-  // 원본 중복 마커(욥 32:9 등)의 두 절도 따로다.
+  // 원본 중복 마커(집회 29:15)의 두 절도 따로다.
   const job = makeArticleStub([["9/9a", true], ["9/9b", true], ["9~2/9a", true], ["9~2/9b", true]]);
   assert.deepEqual(h.verseSelectionUnit(job, "9~2/9a"), ["9~2/9a", "9~2/9b"]);
 });
