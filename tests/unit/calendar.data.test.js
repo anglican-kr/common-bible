@@ -259,7 +259,7 @@ const lec = () => (lecIndex ??= ctx.buildLectionaryIndex({
   commons: read("commons.json"), localObservances: read("local-observances.json"),
 }));
 /** 공개 래퍼(`lectionaryModelOf`)와 같은 조합의 전례독서 모델. `parish`는 설정 「소속교회」의 교회 식별자, `saint`는 「세례명」의 성인 식별자다. */
-function headModel(d, parish = "", saint = "") {
+function headModel(d, parish = "", saint = "", obs = null) {
   const r = resolve(d);
   const cache = new Map();
   const groupsOf = (c) => {
@@ -270,7 +270,7 @@ function headModel(d, parish = "", saint = "") {
   const dedications = lec().dedications.get(key) || [];
   const mine = ctx.myDedicationOf(dedications, parish);
   const collects = ctx.findCollectsIn(lec(), index(), mine ? { ...r, candidates: [mine.candidate, ...r.candidates] } : r);
-  return ctx.buildLectionaryModel(r, { obs: null, track: null, set: null, collect: null }, groupsOf, collects, null,
+  return ctx.buildLectionaryModel(r, { obs, track: null, set: null, collect: null }, groupsOf, collects, null,
     dedications, false, ctx.findFoundingsIn(lec(), key, parish), mine, new Set((saint && index().saintFeasts.get(saint)) || []));
 }
 /** 그날이 속한 주의 이름 — 목록이 주일을 함께 풀어 정한다(ADR-060 §2). */
@@ -278,7 +278,12 @@ const weekOf = (d) => {
   const sunday = ctx.addDays(d, -ctx.dayOfWeek(d));
   return ctx.weekLabelOf(resolve(d), () => resolve(sunday), () => resolve(ctx.addDays(sunday, 1)));
 };
-const rowOf = (d, parish = "", saint = "") => ctx.listRowOf(headModel(d, parish, saint), "2026-11-07", weekOf(d));
+/** 그날 따로 드리는 다른 감사성찬례의 모델 — 목록(`renderListView`)처럼 그 전례일을 처음 연 화면이다(ADR-060 §2). */
+const moreOf = (d, m, parish = "", saint = "") => ctx.otherEucharistIdsOf(m).map((obs) => headModel(d, parish, saint, obs));
+const rowOf = (d, parish = "", saint = "") => {
+  const m = headModel(d, parish, saint);
+  return ctx.listRowOf(m, "2026-11-07", weekOf(d), null, moreOf(d, m, parish, saint));
+};
 /** 본당 표에서 교회 이름으로 찾은 교회 식별자. */
 const churchIdOf = (name) => read("local-observances.json").parishes.find((p) => p.name === name).church_id;
 
@@ -350,7 +355,7 @@ test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영�
     const m = headModel(d);
     const head = ctx.headLinesOf(m);
     const week = weekOf(d);
-    const r = ctx.listRowOf(m, "2026-11-07", week);
+    const r = ctx.listRowOf(m, "2026-11-07", week, null, moreOf(d, m));
     weeks.add(week.replace(/\d+/, "N"));
     const base = ctx.rowTextOf(head.title);
     // 옮김 안내(notes)는 적지 않고, 축성일은 대재일, 소재일과 한 줄(meta)이다. 주간 라벨과 같은 줄도 적지 않는다
@@ -381,13 +386,43 @@ test("목록 줄 — 2025-2030의 모든 날에 줄이 있고 글이 제목 영�
     if (/[월화수목금토]요일/.test(r.title)) keeps.add(r.title.replace(/[월화수목금토]요일/g, "X요일"));
     assert.ok(r.colors.length > 0, d);
     assert.ok(!/undefined|null/.test(r.label), `${d}: ${r.label}`);
-    for (const text of [r.title, ...r.embers, ...r.feasts, ...r.meta, ...r.lines, ...r.readings.flatMap((x) => x.refs)]) assert.ok(r.label.includes(text), `${d}: ${text}`);   // 보이는 글이 링크 이름에 있다(WCAG 2.5.3)
+    for (const text of [r.title, ...r.embers, ...r.feasts, ...r.meta, ...r.lines, ...r.readings.flatMap((x) => [x.name, x.note, ...x.refs]).filter(Boolean)]) assert.ok(r.label.includes(text), `${d}: ${text}`);   // 보이는 글이 링크 이름에 있다(WCAG 2.5.3)
     assert.ok(!r.meta.some((t) => /해$/.test(t)), `${d}: ${r.meta}`);   // 해는 적지 않는다
   }
   // 요일이 남는 제목은 ADR-058 §2가 든 날뿐이다. 새 이름이 생기면 요일을 뺄지 정해야 한다
   same([...keeps].sort(), ["성 X요일", "성주간 X요일", "성탄 후 X요일", "재의 X요일", "재의 X요일 후 X요일"]);
   // 주간 라벨은 「절기 N주」와 주 번호가 없는 셋뿐이다(ADR-060 §2)
   same([...weeks].sort(), ["대림 N주", "부활 N주", "사순 N주", "사순 시작", "성주간", "성탄 N주", "성탄 후 주간", "연중 N주"]);
+});
+
+test("목록 줄 — 감사성찬례가 둘 이상인 날은 모두 적고 저마다 전례일 이름을 단다(사용자 결정 2026-12-14, ADR-060 §2)", { skip: SKIP }, () => {
+  const eucharists = (d) => rowOf(d).readings.filter((x) => x.name === "감사성찬례");
+  const notes = (d) => eucharists(d).map((x) => x.note);
+  same(notes("2026-12-24"), ["성탄 1일 전", "성탄 밤"]);
+  same(notes("2028-12-24"), ["대림 4주일", "성탄 밤"]);   // 주일인 12.24
+  // 성탄 감사성찬례의 차례는 밤, 새벽, 낮이다. 밤은 편의상 12.24 저녁에 둔다(사용자 확인 2026-12-14). 저녁 전례는 맨 뒤다
+  same(notes("2026-12-25"), ["성탄 새벽", "성탄 낮"]);
+  same(notes("2026-04-04"), ["성 토요일", "부활밤"]);
+  // 장절은 그 전례일을 처음 연 전례독서 화면의 독서다
+  const labels = (d, obs = null) => headModel(d, "", "", obs).slots.map((s) => s.label);
+  for (const [d, first, second] of [["2026-12-24", null, "d1225-성탄-밤"], ["2026-12-25", "d1225-성탄-새벽", null], ["2026-04-04", null, "t-부활밤"]]) {
+    same(eucharists(d).map((x) => x.refs), [labels(d, first), labels(d, second)], d);
+  }
+  // 고르는 독서(추수감사주일, 사계재의 지향, 주일로 옮겨 지킬 수 있는 공현대축일과 승천대축일, 설날)는 늘어놓지 않는다
+  // 감사성찬례는 하나이고 전례일 이름을 달지 않는다(트랙 이름은 그대로다)
+  for (const d of ["2026-11-15", "2026-09-18", "2026-01-04", "2026-05-17", "2026-02-17"]) {
+    const [note, ...rest] = notes(d);
+    assert.ok(!rest.length && [null, "연속 독서", "복음 주제"].includes(note), `${d}: ${notes(d)}`);
+  }
+  // 그런 날은 12.24, 12.25, 성 토요일뿐이다. 새 날이 생기면 그날의 감사성찬례가 정말 둘인지 정한다
+  const found = new Set();
+  for (let d = "2025-01-01"; d <= "2050-12-31"; d = ctx.addDays(d, 1)) {
+    const ids = ctx.otherEucharistIdsOf(headModel(d));
+    if (!ids.length) continue;
+    const holySaturday = ctx.addDays(ctx.easterDate(Number(d.slice(0, 4))), -1);
+    found.add(`${d === holySaturday ? "성 토요일" : d.slice(5)} ${ids.join()}`);
+  }
+  same([...found].sort(), ["12-24 d1225-성탄-밤", "12-25 d1225-성탄-새벽", "성 토요일 t-부활밤"]);
 });
 
 test("주간 라벨 — 주 번호가 없는 주일과 주 중간에 절기가 바뀌는 날(ADR-060 §2, 사용자 결정 2026-11-27)", { skip: SKIP }, () => {
