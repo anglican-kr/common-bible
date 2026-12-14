@@ -76,7 +76,7 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
  *   hrefs: { prev: string | null, next: string | null, today: string, view: string },
  * }} CalendarMonth
  */
-/** 목록 줄의 장절 한 줄 — 「감사성찬례」와 트랙 이름, 장절들(ADR-060 §2). @typedef {{ name: string, note: string | null, refs: string[] }} ListReading */
+/** 목록 줄의 장절 한 줄 — 「감사성찬례」와 그 아래 작은 글(감사성찬례가 둘 이상인 날의 전례일 이름, 트랙 이름), 장절들(ADR-060 §2). @typedef {{ name: string, note: string | null, refs: string[] }} ListReading */
 /**
  * 목록 줄 하나 — 순수 함수 `listRowOf` 의 반환.
  * @typedef {{
@@ -441,6 +441,23 @@ function rowLevelOf(m) {
 }
 
 /**
+ * 그날 따로 드리는 다른 감사성찬례의 전례일 id(ADR-060 §2). 전례독서 목록의 줄 가운데 처음 보이는 독서와 다른 때에 드리는 것이다. 저녁 전례(12.24의
+ * 성탄 밤, 성 토요일의 부활밤, 설계서 R-6.1-evening)와 같은 날 지키는 다른 대축일(12.25의 성탄 새벽)이다. 대축일 둘이 한 날에 겹치면 옮김 계산이
+ * 하나를 옮기므로, 한 날에 함께 남은 대축일은 한 축일의 여러 감사성찬례다(성탄일은 밤, 새벽, 낮의 세 감사성찬례. ADR-044 §3). 그 밖의 줄(사계재의
+ * 지향, 추수감사주일과 연중 주일, 설날과 평일, 대체 독서, 옮겨 지킬 수 있는 축일)은 한 감사성찬례에서 고르는 독서라 넣지 않는다. 차례는 전례독서
+ * 목록의 차례다.
+ * @param {LectionaryModel} m  그날 처음 보이는 독서의 모델
+ * @returns {string[]}
+ */
+function otherEucharistIdsOf(m) {
+  // 주일로 옮겨 지킬 수 있는 대축일(`optional`, 성탄 2주일의 공현대축일)은 그 주일의 감사성찬례에서 고르는 독서다
+  const ids = m.choices.filter((c) => c.candidate !== m.selected
+    && (c.candidate.evening || (c.candidate.observance.rank === "principal" && c.candidate.status === "proper")))
+    .map((c) => c.candidate.observance.id);
+  return [...new Set(ids)];
+}
+
+/**
  * 줄의 글에서 요일을 뺀다(ADR-058 §2). 왼쪽 날짜 칸이 요일을 보이므로, 절기와 주 번호로 만든 평일 이름의 끝 요일만 뺀다. 「연중 34주 화요일」은
  * 「연중 34주」다. 요일이 이름의 일부인 날(성주간 월요일, 재의 수요일)과 주 번호가 없는 이름(「성탄 후 화요일」)은 그대로다. 뒤의 상태
  * 표시(「 · 저녁」)는 남긴다.
@@ -534,16 +551,18 @@ function rowTitleOf(title, all, week) {
 /**
  * 목록 줄 하나(ADR-060 §2, ADR-038 §2 「목록 보기」). 글은 전례독서 제목 영역과 같고(`headLinesOf`), 주간 라벨과 같은 평일 이름은 적지 않는다(`rowTitleOf`).
  * 해(「짝수해」, 「나해 시작」)와 색 이름은 줄에 적지 않는다. 색은 날짜 칸의 막대이고, 색 이름은 링크 이름에 싣는다. 선택 대체색은 싣지 않는다
- * (DESIGN.md §2). 장절은 전례독서 화면이 처음 보이는 독서(기본 전례일, 첫째 세트, 기억한 트랙)다. 그 아래에 아침기도와 저녁기도의 장절을 엔진이
+ * (DESIGN.md §2). 장절은 전례독서 화면이 처음 보이는 독서(기본 전례일, 첫째 세트, 기억한 트랙)다. 그날 따로 드리는 감사성찬례가 더 있으면
+ * (`otherEucharistIdsOf`) 그 독서도 차례로 적고, 감사성찬례마다 「감사성찬례」 아래에 그 전례일의 이름을 적는다. 그 아래에 아침기도와 저녁기도의 장절을 엔진이
  * 낸 대로 적는다(ADR-056 §3). 생략할 수 있는 시편의 표시는 기도서 표의 글자 그대로이고, 「또는」이 있는 칸은 앞의 것만 적는다(감사성찬례의
  * 줄과 같다). 그날 그 기도의 독서가 없거나 성무일과 독서 표를 받지 못했으면(`office`가 null) 그 줄을 뺀다.
  * @param {LectionaryModel} m
  * @param {string} today  "YYYY-MM-DD"
  * @param {string} week  그날이 속한 주의 이름(`weekLabelOf`)
  * @param {OfficeDay | null} [office]  그날의 아침기도와 저녁기도
+ * @param {LectionaryModel[]} [more]  그날 따로 드리는 다른 감사성찬례의 모델(`otherEucharistIdsOf`의 차례). 저마다 그 전례일을 처음 연 화면이다
  * @returns {ListRow}
  */
-function listRowOf(m, today, week, office = null) {
+function listRowOf(m, today, week, office = null, more = []) {
   const { date } = m;
   const head = headLinesOf(m);
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(date));
@@ -571,11 +590,17 @@ function listRowOf(m, today, week, office = null) {
   // 축성일은 그날이 평일이어도 백색, `ownColor`)은 머리의 색 그대로다
   const dayColors = m.ownColor ? m.colors.map((code) => ({ code, or: false })) : calendarColorsOf(m.resolved);
   const colorNamesText = colorNames(dayColors);
-  const slots = m.slots || [];
+  // 감사성찬례가 둘 이상인 날(12.24의 성탄 밤, 12.25의 성탄 새벽과 낮, 성 토요일의 부활밤)은 모두 적고, 저마다 「감사성찬례」 아래에 전례일의 이름을
+  // 적어 구별한다(사용자 결정 2026-12-14, ADR-060 §2). 이름은 전례독서 목록의 줄 이름이다
+  const eucharists = [m, ...more].filter((x) => (x.slots || []).length);
+  const named = eucharists.length > 1;
   /** @type {ListReading[]} */
-  const readings = slots.length
-    ? [{ name: "감사성찬례", note: m.track ? TRACK_NAME[m.track] : null, refs: slots.map((s) => s.label).filter(Boolean) }]
-    : [];
+  const readings = eucharists.map((x) => {
+    const slots = x.slots || [];
+    const own = named ? (x.choices.find((c) => c.candidate === x.selected && c.active)?.name ?? shortName(String(x.selected.observance.name || ""))) : null;
+    const note = [own ? rowTextOf(own) : null, x.track ? TRACK_NAME[x.track] : null].filter(Boolean).join(" · ") || null;
+    return { name: "감사성찬례", note, refs: slots.map((s) => s.label).filter(Boolean) };
+  });
   for (const key of /** @type {const} */ (["morning", "evening"])) {
     const refs = office ? office[key].readings.map((r) => r.label).filter(Boolean) : [];
     if (refs.length) readings.push({ name: OFFICE_NAME[key], note: null, refs });
@@ -2805,8 +2830,10 @@ async function renderListView(param, today, isStale) {
     const resolveIn = (/** @type {string | null} */ d) => (d === date ? resolved : (d !== null && isComputableDate(d) ? resolveDate(d) : null));
     const sundayOf = () => resolveIn(sundayDate);
     const mondayOf = () => resolveIn(sundayDate !== null ? addDays(sundayDate, 1) : null);
+    // 그날 따로 드리는 다른 감사성찬례는 그 전례일을 처음 연 화면의 독서다(ADR-060 §2). 12.24, 12.25, 성 토요일에만 있다
+    const more = otherEucharistIdsOf(m).flatMap((obs) => lectionaryModelOf(resolved, { obs, track: null, set: null, collect: null }) || []);
     // 줄을 더할 때마다 다시 본다. 처음에 받지 못한 표를 뒤에서 받았으면 그 뒤에 더하는 줄부터 싣는다
-    return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf), isOfficeLoaded() ? findOffice(date) : null);
+    return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf), isOfficeLoaded() ? findOffice(date) : null, more);
   }, isStale);
   window.tabHistory?.rememberCalendarView();
   return listTitleOf(month);
