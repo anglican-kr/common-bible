@@ -55,3 +55,9 @@ title: "feat: 로그인한 계정을 확인한 뒤에 동기화하기"
 - `docs/architecture.md`: `js/sync/accounts.js`, 저장소 표의 `bible-sync-account`, ADR 인덱스의 080과 082.
 - `tests/README.md`: 새 유닛 파일과 바뀐 시험의 설명과 수.
 - `privacy.html`: 위 「확정 · 근거」.
+
+## 리뷰 반영 (2026-12-14, 1회차)
+
+- **Copilot: 탭 2가 A의 사용자 정보를 기다리는 사이 탭 1이 B로 로그인하면, 탭 2가 다시 불러오기 전에 앞 계정을 다시 기억해 B의 데이터를 A에 올릴 수 있다** — 맞다. 유닛 시험 116으로 재현했다(기억한 계정이 A로 되돌아갔다). 계정을 기억하기 직전(잠금 안)에 이 페이지가 쓸 수 있는지 보고, 아니면 기억하지 않고 다시 불러온다(`state-machine.js _rememberAccount`). 이 검사를 빼면 116이 실패한다. ADR-082 §2와 주제 문서에 「계정을 기억하기 직전」을 더했다.
+- 유닛 2891건, 타입 검사 통과. 동기화 e2e(`test_drive_sync.py`, `test_drive_sync_ios.py`) 52건 통과.
+
