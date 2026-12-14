@@ -32,3 +32,10 @@ title: "fix: 화면으로 끝까지 읽어 센 장도 바로 동기화하기"
 - `docs/architecture.md`: 부록 A의 ADR-079 줄.
 - `docs/design/drive-sync-redesign-plan.md`: 「해석과 판단」에 이 고침을 적었다.
 - `tests/README.md`: `test_drive_sync.py`의 설명과 수.
+
+## 리뷰 반영
+
+### 1회차(code-review medium)
+
+- 코드 지적은 없었다. 동기화 요청을 `countVisit`로 옮겨도 오디오로 센 장의 기록 이름은 `audio-count` 그대로이고, 한 번 연 장은 한 번만 세므로 요청이 겹치지 않는다.
+- 계획의 「해석과 판단」 2번이 고치기 전의 동작만 적고 있어, 장 횟수와 축하한 통독 횟수는 바로 동기화한다는 문장을 더했다.
