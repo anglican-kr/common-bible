@@ -574,8 +574,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     _fetchAccount(_gate);
   }
 
-  // userinfo for the gate's token. The stored email changes only on success, and a late answer after sign-out does not
-  // write it back.
+  // userinfo for the gate's token. The email is stored only once the token's account is remembered (_rememberAccount).
   /**
    * @param {{ token: string, info: Promise<import("../types.js").UserInfoResult> | null }} gate
    * @returns {Promise<import("../types.js").UserInfoResult>}
@@ -586,11 +585,6 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       .then((r) => {
         // Only that it came: the address stays out of the log (ADR-077 §5).
         L.log({ kind: "ACTION", event: "EMAIL_FETCHED", ok: !!r.email });
-        if (r.ok && r.email && gate.token === _token) {
-          _email = r.email;
-          try { localStorage.setItem(SYNC_EMAIL_KEY, r.email); } catch {}
-          _refreshUI();
-        }
         return r;
       });
     gate.info = info;
@@ -644,7 +638,9 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       if (!info.sub) { _hold("stopped", "no_sub"); return false; }
       const hash = await A.accountHash(info.sub);
       if (_leftSyncing("account_hash")) return false;
-      if (!(await _rememberAccount(hash))) return false;
+      const remembered = await _rememberAccount(hash, info.email);
+      _refreshUI();   // the email may have changed
+      if (!remembered) return false;
       _settledToken = gate.token;
       _settledHash = hash;
     }
@@ -653,8 +649,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
 
   // The account is settled under the account lock, so two tabs do not settle at once. True when the cycle goes on with
   // this account: the same one, or another (or the first) one whose bookkeeping syncAccounts cleared (ADR-082 §2).
-  /** @param {string} hash @returns {Promise<boolean>} */
-  async function _rememberAccount(hash) {
+  /** @param {string} hash @param {string | null} email the token's, from the same userinfo @returns {Promise<boolean>} */
+  async function _rememberAccount(hash, email) {
     const goesOn = await A.withAccountLock(async () => {
       if (_leftSyncing("account_lock")) return false;
       // Another tab remembered another account while this page waited (userinfo, the hash, the lock): this page's
@@ -671,6 +667,14 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       // would not reload, and that account's next sign-in would find this account's cache as its own.
       if (result === "failed") { _hold("stopped", "adopt"); return false; }
       L.log({ kind: "ACTION", event: result === "same" ? "ACCOUNT_SAME" : "ACCOUNT_ADOPT" });
+      // The email goes with the account just remembered, in the same synchronous block as the check that this page may
+      // write (PR #936 review): a late answer for the previous account no longer overwrites the new account's email,
+      // and an answer without one removes the previous account's (settings and the next login_hint name the account).
+      _email = email || null;
+      try {
+        if (_email) localStorage.setItem(SYNC_EMAIL_KEY, _email);
+        else        localStorage.removeItem(SYNC_EMAIL_KEY);
+      } catch {}
       return true;
     });
     return goesOn && !_leftSyncing("account_lock");

@@ -3862,3 +3862,56 @@ test("118. 두 탭이 새 계정의 동기화 파일이 없음을 함께 보아�
   assert.deepEqual(downloads.map((r) => r.fileId), ["file-B-1", "file-B-1"], "두 탭이 같은 파일을 쓴다");
   assert.equal(t1.reloads.count + t2.reloads.count, 0);
 });
+
+test("119. 탭 2의 A 사용자 정보가 탭 1이 B로 로그인한 뒤에 와도 저장한 이메일은 B 그대로다", async () => {
+  // PR #936 리뷰(Copilot): 사용자 정보가 오면 계정을 판단하기 전에 이메일을 적어, 늦게 온 A의 답이 B의 이메일을 덮었다.
+  // 설정 화면과 다음 로그인의 login_hint가 A를 가리켰다.
+  const world = makeAccountWorld();
+  world.drive.set("A", fileOf("A", bookmarkItem("bm-A0", 5)));
+  world.drive.set("B", fileOf("B", bookmarkItem("bm-B", 9)));
+  const t1 = loadAccountPage({ world, initialStorage: { [SYNC_ENABLED_KEY]: "1" } });
+  startAccountPage(t1);
+  await t1.machine.acceptRedirectCode("code:A", "v");
+  await t1.settle();
+  let releaseInfo = () => {};
+  let holdA = true;
+  world.userinfo.hook = (token) => (holdA && world.subOf(token) === "A"
+    ? new Promise((r) => { releaseInfo = () => r(null); })
+    : null);
+  const t2 = loadAccountPage({ world, shareWith: t1 });
+  startAccountPage(t2);
+  t2.machine.enable();
+  await t2.settle();
+  t1.machine.signOut();
+  const t1b = loadAccountPage({ world, shareWith: t1 });
+  t1b.localStorage.setItem(SYNC_ENABLED_KEY, "1");
+  startAccountPage(t1b);
+  await t1b.machine.acceptRedirectCode("code:B", "v");
+  await t1b.settle();
+  assert.equal(t1b.localStorage.getItem("bible-drive-sync-email"), "B@example.com");
+  holdA = false;
+  releaseInfo();
+  await t2.settle();
+  assert.equal(t2.reloads.count, 1, "탭 2는 다시 불러온다");
+  assert.equal(t1b.localStorage.getItem("bible-drive-sync-email"), "B@example.com", "A의 답이 B의 이메일을 덮지 않는다");
+  assert.equal(t2.machine.getEmail(), "B@example.com", "탭 2도 A의 이메일을 보이지 않는다");
+});
+
+test("120. 판단을 마친 계정의 사용자 정보에 이메일이 없으면 앞 계정의 이메일을 지운다", async () => {
+  // PR #936 리뷰(Copilot): 이메일이 없는 B의 답은 저장한 A의 이메일을 그대로 두었다.
+  const world = makeAccountWorld();
+  world.refresh.token = "rt:B";
+  world.userinfo.hook = async (token) => (world.subOf(token) === "B" ? { ok: true, status: 200, email: null, sub: "B" } : null);
+  const t = loadAccountPage({ world, initialStorage: {
+    [SYNC_ENABLED_KEY]: "1",
+    "bible-drive-sync-email": "A@example.com",
+    [ACCOUNT_KEY]: JSON.stringify({ hash: hashOf("A") }),
+  } });
+  startAccountPage(t);
+  t.machine.enable();
+  await t.settle();
+  assert.equal(t.accounts.rememberedHash(), hashOf("B"), "B를 기억한다");
+  assert.equal(t.localStorage.getItem("bible-drive-sync-email"), null, "A의 이메일을 지운다");
+  assert.equal(t.machine.getEmail(), null);
+  assert.equal(t.machine.getState(), "IDLE");
+});
