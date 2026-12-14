@@ -1,4 +1,5 @@
 ---
+pr: 941
 date: 2026-12-15
 branch: fix/e2e-csp-and-marker
 title: "fix: e2e의 CSP 예외 목록과 중복 마커 장을 지금에 맞추기"
