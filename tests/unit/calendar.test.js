@@ -650,6 +650,26 @@ test("listRowOf: 감사성찬례는 드리는 때의 차례다 — 성탄은 밤
   same(ctx.listRowOf(saturday, "2026-01-01", "성주간", null, [vigil]).readings.map((x) => x.note), ["성 토요일", "부활밤"]);
 });
 
+test("성탄대축일: 감사성찬례를 여럿 드리는 축일은 월간 칸과 목록 줄의 제목을 축일 이름 하나로 적는다(사용자 결정 2026-12-15, ADR-083 §3)", () => {
+  const day = cand(obs("d1225-성탄-낮", "성탄 낮", { rank: "principal", precedence: 1, color: "white" }));
+  const night = cand(obs("d1225-성탄-밤", "성탄 밤", { rank: "principal", precedence: 1, color: "white" }));
+  const dawn = cand(obs("d1225-성탄-새벽", "성탄 새벽", { rank: "principal", precedence: 1, color: "white" }));
+  const resolved = resolvedOf("2026-12-25", [day, night, dawn], { color: "white", colors: ["white"] });
+  const cell = ctx.calendarDay("2026-12-25", resolved);
+  same([cell.cellName, cell.cellTitle, cell.primary.name], ["성탄대축일", "성탄대축일", "성탄 낮"]);
+  assert.strictEqual(ctx.dayAriaLabel(cell, false), "12월 25일 금요일, 성탄대축일, 백색");
+  const row = (candidate, active) => ({ candidate, name: String(candidate.observance.name), suffix: "", active });
+  const m = headModel("2026-12-25", resolved, {
+    dayName: "성탄 낮", colors: ["white"], choices: [row(night, false), row(dawn, false), row(day, true)], slots: [{ label: "요한 1:1-14" }], track: null,
+  });
+  const r = ctx.listRowOf(m, "2026-01-01", "성탄 후 주간");
+  same([r.title, r.subtitle, r.feasts, r.lines], ["성탄대축일", null, [], []]);   // 성탄 밤, 새벽은 아래 줄에 적지 않는다
+  assert.ok(r.label.startsWith("12월 25일 금요일, 성탄대축일, 백색"), r.label);
+  // 다른 날은 그대로다
+  const plain = ctx.listRowOf(headModel("2026-12-26", resolvedOf("2026-12-26", [cand(obs("d1226", "성 스테파노", { rank: "major_feast" }))]), { dayName: "성 스테파노" }), "2026-01-01", "성탄 후 주간");
+  assert.strictEqual(plain.title, "성 스테파노");
+});
+
 test("rowTitleOf: 주간 라벨과 같은 평일 이름은 적지 않고, 성인 축일과 기념일은 제목으로 올리지 않고 아래 줄에 둔다(사용자 결정 2026-12-02, ADR-060 §2)", () => {
   same(ctx.rowTitleOf("연중 34주", ["클레멘트(로마의 주교, 순교자, 100년경) 축일"], "연중 34주"),
     { title: "", subtitle: null, feasts: ["클레멘트(로마의 주교, 순교자, 100년경)"], lines: [] });
