@@ -13,7 +13,7 @@
 //
 // States:  DISABLED | IDLE | SYNCING | OFFLINE | NEEDS_CONSENT | ERROR
 // Events:  ENABLE | DISABLE | USER_CONSENT_REQUEST | SYNC_REQUEST |
-//          SYNC_DONE | SYNC_FAIL { reason } | NET_RECOVERED
+//          SYNC_DONE | SYNC_FAIL { reason } | PULL_FAIL { reason } | NET_RECOVERED
 //
 // SYNC_FAIL reasons:
 //   "401"       — token expired  → silent refresh from IDB; if no refresh
@@ -144,6 +144,10 @@ function createSyncMachine({ onStateChange } = {}) {
   // is refused again — and cycles run on each scroll stop and chapter change — so the notice is shown once until a
   // merged doc saves (사용자 결정 2026-10-31).
   let _storageFullNoticed = false;
+  // Set when a receive-only cycle logged a refused merge save. A refused save caches nothing, so every pull (each
+  // 30-40 s) downloads and is refused again — its ERROR line would push every other error out of the 20 kept. A pull
+  // logs it once until a merged doc saves; a full cycle always logs it.
+  let _pullMergeFailLogged = false;
   // Set when an unsaved base list was logged. On a nearly full storage the list is left out at every saved merge, and
   // those errors pushed earlier ones (DELETE_UNCONFIRMED and the like) out of the diagnostic's 20 lines — so it is
   // logged once until a list saves (사용자 결정 2026-10-31), with the first failure's reason.
@@ -653,7 +657,10 @@ function createSyncMachine({ onStateChange } = {}) {
     if (typeof window.migrateLegacyBookmarkDoc === "function") window.migrateLegacyBookmarkDoc(merged);
     const outcome = V2.saveLocal(merged);
     if (outcome !== "saved") {
-      L.log({ kind: "ERROR", event: "MERGE_SAVE_FAIL", reason: hadRemoteChanges ? outcome : `${outcome}, no remote changes` });
+      if (!pull || !_pullMergeFailLogged) {
+        L.log({ kind: "ERROR", event: "MERGE_SAVE_FAIL", reason: hadRemoteChanges ? outcome : `${outcome}, no remote changes` });
+      }
+      if (pull) _pullMergeFailLogged = true;
       // 저장 공간이 차서 거절됐으면 다른 기기의 변경이 없어도 알린다. 이 기기의 편집도 올라가지 못하므로, 알리지 않으면 동기화가
       // 말없이 멈춘다. 이 안내는 저장하지 못하는 상태가 처음 생길 때 한 번만 띄운다(사용자 결정 2026-10-31). Any other refusal
       // is said only when something came from the other devices (사용자 결정 2026-10-26, known-issues §15.4). Deleting a
@@ -670,6 +677,7 @@ function createSyncMachine({ onStateChange } = {}) {
       return outcome;
     }
     _storageFullNoticed = false;
+    _pullMergeFailLogged = false;
     // The doc above is saved, so a key the browser refuses here must not end the cycle in the "reconnect" error
     // (ADR-015 D7). A refused bookmark key is a stale second copy; a refused setting or reading-position key leaves
     // its old value for the next start until a later merge writes it (known-issues §35).
@@ -764,7 +772,7 @@ function createSyncMachine({ onStateChange } = {}) {
         // Only a successful lookup may read as "no file yet" — a failed one retries instead of creating a
         // second sync.json next to the one it could not see.
         if (found.status === 401)   { dispatch({ type: "SYNC_FAIL", reason: "401" });                   return; }
-        if (!_is2xx(found.status))  { dispatch({ type: "SYNC_FAIL", reason: `http_${found.status}` }); return; }
+        if (!_is2xx(found.status))  { dispatch({ type: pull ? "PULL_FAIL" : "SYNC_FAIL", reason: `http_${found.status}` }); return; }
         fileId = found.fileId;
       } else {
         L.log({ kind: "ACTION", event: "FIND_FILE_CACHED", fileId: L.mask("fileId", fileId) });
@@ -815,7 +823,7 @@ function createSyncMachine({ onStateChange } = {}) {
       // 400 or another 403 stops at the retry cap. `doc` is null on any failure, so falling through would
       // read it as "no remote doc" and settle with SYNC_DONE.
       if (typeof dlStatus === "number" && dlStatus !== 304 && !_is2xx(dlStatus)) {
-        dispatch({ type: "SYNC_FAIL", reason: `http_${dlStatus}` });
+        dispatch({ type: pull ? "PULL_FAIL" : "SYNC_FAIL", reason: `http_${dlStatus}` });
         return;
       }
 
@@ -1087,6 +1095,21 @@ function createSyncMachine({ onStateChange } = {}) {
           }
         } else if (event.type === "SYNC_FAIL") {
           _handleSyncFail(event);
+        } else if (event.type === "PULL_FAIL") {
+          // A receive-only cycle that failed (not 401, which re-authenticates through SYNC_FAIL) does not retry: the
+          // next pull, 30-40 s later, is its retry. A backoff from each pull restarted a five-try run every 30 s for as
+          // long as Drive kept refusing (rate limits, 5xx). The redirect-attempts counter stays: nothing succeeded. A
+          // device gone offline waits in OFFLINE for the `online` event, as after a failed full cycle.
+          if (!navigator.onLine) {
+            _transition(S.OFFLINE, {}, event);
+            _refreshUI();
+          } else {
+            _transition(S.IDLE, {}, event);
+            if (_resyncRequested) {
+              _resyncRequested = false;
+              void Promise.resolve().then(() => dispatch({ type: "SYNC_REQUEST" }));   // as after SYNC_DONE
+            }
+          }
         }
         break;
 

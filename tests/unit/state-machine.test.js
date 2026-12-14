@@ -3055,11 +3055,53 @@ test("98. pull이 다른 기기의 변경을 저장하지 못하면 알리지 �
     h.machine.enable();
     await h.drain(8);
     h.snackbar.length = 0;
+    const saveFails = () => h.logEntries.filter((e) => e.kind === "ERROR" && e.event === "MERGE_SAVE_FAIL").length;
+    const before = saveFails();
     for (let i = 0; i < 3; i++) { h.machine.requestSync({ pull: true }); await h.drain(8); }
     assert.deepEqual(h.uploads, [], outcome);
     assert.deepEqual(h.snackbar, [], `${outcome}: 받기만 하는 동안`);
+    // 저장하지 못하면 캐시를 남기지 않아 pull마다 다시 거절된다. 오류 기록(20줄)을 채우지 않게 pull은 한 번만 적는다.
+    assert.equal(saveFails(), before + 1, `${outcome}: pull의 저장 실패 기록은 한 번`);
     h.machine.requestSync();
     await h.drain(8);
     assert.deepEqual(h.snackbar, outcome === "full" ? [] : ["다른 기기에서 변경된 데이터를 불러오지 못했습니다."], `${outcome}: 정한 때`);
+    assert.equal(saveFails(), before + 2, `${outcome}: 보통 사이클은 그대로 적는다`);
   }
+});
+
+test("99. 실패한 pull은 다시 시도하지 않는다 — 다음 pull이 다시 시도이고, 오프라인이면 OFFLINE에서 기다린다", async () => {
+  let downloads = 0;
+  let status = 200;
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    useRealTimers: false,
+    initialStorage: { [CACHE_FILE_ID_KEY]: "fid-cached", [CACHE_ETAG_KEY]: '"e-cached"', [CACHE_SYNCED_HASH_KEY]: "0" },
+    overrideStubs: { T: { downloadSyncFile: async () => { downloads++; return { doc: null, etag: null, status }; } } },
+  });
+  h.machine.enable();
+  await h.drain(8);
+  assert.equal(h.machine.getState(), "IDLE");
+  // 드라이브가 요청 제한(429)을 계속 돌려준다: pull마다 한 번만 묻고, 다시 시도를 잡지 않는다
+  status = 429;
+  const before = downloads;
+  for (let i = 0; i < 3; i++) {
+    h.machine.requestSync({ pull: true });
+    await h.drain(8);
+    h.fireAllTimers();
+    await h.drain(8);
+  }
+  assert.equal(downloads, before + 3, "pull 세 번에 요청 세 번");
+  assert.equal(h.machine.getState(), "IDLE");
+  assert.ok(!h.logEntries.some((e) => e.event === "RETRY_SCHEDULED"), "다시 시도를 잡지 않는다");
+  assert.ok(!h.logEntries.some((e) => e.kind === "ERROR"), "오류 기록을 채우지 않는다");
+  // 기기가 오프라인이 되면 OFFLINE에서 `online` 이벤트를 기다리고, 그동안 pull은 묻지 않는다
+  status = 0;
+  h.ctx.navigator.onLine = false;
+  h.machine.requestSync({ pull: true });
+  await h.drain(8);
+  assert.equal(h.machine.getState(), "OFFLINE");
+  const offline = downloads;
+  h.machine.requestSync({ pull: true });
+  await h.drain(8);
+  assert.equal(downloads, offline);
 });
