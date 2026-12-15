@@ -887,6 +887,33 @@ test("30. delete with no other file deletes every file of this device, any suffi
   assert.equal(failed.reason, "delete_http_503");
 });
 
+test("30b. a file made in the cycle whose answer could not be read leaves the delete unconfirmed", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  // Every create is applied on Drive, but its answer body cannot be read: the new file's id is unknown here.
+  const realFetch = world.fetch;
+  world.fetch = async (who, url, init = {}) => {
+    const res = await realFetch(who, url, init);
+    if (init.method === "POST" && res.ok) return { ...res, json: async () => { throw new SyntaxError("cut"); } };
+    return res;
+  };
+  const done = await A.run();
+  assert.equal(done.type, "done");
+  assert.equal(done.hasOthers, false);
+  assert.ok(ownNames(A).every((n) => world.byName(n).length === 1), "파일은 드라이브에 만들어졌다");
+  assert.deepEqual([...done.pending].sort(), ownNames(A).sort(), "식별자를 모르는 새 파일은 확인하지 못한 것이다");
+
+  const result = await A.finishDelete(done);
+  assert.deepEqual(result, { ok: false, reason: "pending" }, "남은 파일을 두고 지웠다고 하지 않는다");
+
+  // The next listing names them: the files are this device's own writes, deleted on the next try.
+  world.fetch = realFetch;
+  const next = await A.run();
+  assert.deepEqual(next.pending, []);
+  assert.deepEqual(await A.finishDelete(next), { ok: true });
+  assert.ok(ownNames(A).every((n) => world.byName(n).length === 0));
+});
+
 test("31. an old device's file or sync.json counts as another file", async () => {
   // A device not seen for a year: its files are another device's (the cleanup of old devices is stage 4).
   {

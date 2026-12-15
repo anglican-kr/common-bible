@@ -531,6 +531,9 @@
       book.own[u.name] = entry;
       book.forced = book.forced.filter((n) => n !== u.name);
       if (entry.id !== "" && !ownIds.includes(entry.id)) ownIds.push(entry.id);
+      // A file made this cycle whose answer could not be read: its id is unknown, so 「파일도 삭제」 right after could not
+      // delete it. It stays pending until a listing names it (OWN_WRITE_FOUND).
+      else if (entry.id === "") unconfirmed.add(u.name);
       saveBook(book, "upload");
 
       // The other files of the name, merged above, go once the kept one holds what they held (해석 6).
