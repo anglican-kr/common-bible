@@ -820,7 +820,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     if (typeof window.rerenderActiveBookmarkTree === "function") window.rerenderActiveBookmarkTree();
     else if (typeof window.renderBookmarkTree === "function") window.renderBookmarkTree();
     // The saved values may now differ from what the open view drew, with or without a newer time: of two copies with
-    // the same time the merge keeps Drive's. The function compares them and redraws only then (ADR-041 §8).
+    // the same time the merge may keep the other one (store-v2.js _tieKeeps). The function compares them and redraws
+    // only then (ADR-041 §8).
     window.redrawIfSyncedSettingsChanged?.();
     // The merged reading record is saved: a chapter another device finished may complete the 73 books here (ADR-069 §4).
     window.readingProgress?.cheerIfDue?.();
@@ -1056,28 +1057,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       const merged     = V2.mergeDocs(local, remote, _deviceId);
       const mergedMaxU = V2.maxU(merged);
 
-      // Local bookmark entries are read as own entries only: an id like `toString` read an inherited function
-      // there, and a tombstone received for it counted as no change (known-issues §15.2).
-      const localItems      = local.bookmarks?.items      ?? {};
-      const localTombstones = local.bookmarks?.tombstones ?? {};
-      // 읽기 기록은 판단에 넣지 않는다(ADR-069 §6): 읽은 기록이 다른 기기에서 들어와도 사용자에게 알릴 변경이 아니다.
-      const hadRemoteChanges = (
-        Object.keys(merged.settings).some(k =>
-          (merged.settings[k]?._u ?? 0) > (local.settings?.[k]?._u ?? 0)) ||
-        (merged.lastRead?._u ?? 0) > (local.lastRead?._u ?? 0) ||
-        // An item this device lacks came from Drive whatever its time: one moved from an old build's list has time 0
-        // (store-v2.js _LEGACY_U), and read against 0 it went unseen — a refused save then said nothing (PR #451 review).
-        // Equal times keep Drive's copy (store-v2.js mergeDocs) but do not count here: the list is redrawn after every
-        // merge anyway, and an old verse range meeting its moved form at the same time is no change to tell about.
-        Object.keys(merged.bookmarks?.items ?? {}).some(id =>
-          !Object.hasOwn(localItems, id) || (merged.bookmarks.items[id]?._u ?? 0) > (localItems[id]._u ?? 0)) ||
-        // A tombstone counts only when it removes an item this device shows. Counting every tombstone newer than this
-        // device's showed 「다른 기기에서 변경된 데이터를 불러왔습니다.」 at every start: the 30-day cleanup of builds
-        // before 2026-10-31 dropped old tombstones here and the merge brought them back from Drive (2026-10-31 리뷰).
-        Object.keys(localItems).some(id =>
-          !Object.hasOwn(merged.bookmarks?.items ?? {}, id)
-          && !((Object.hasOwn(localTombstones, id) ? localTombstones[id] : -Infinity) > (localItems[id]?._u ?? 0)))
-      );
+      const hadRemoteChanges = V2.remoteChanges(local, merged);
 
       // 기준 목록 1단계(사용자 결정 2026-10-31): the merge does not read the list. What the first-seen-30-days rule
       // would have dropped is only counted, so a copied diagnostic shows whether stage 2 would ever drop anything.
@@ -1086,8 +1066,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       if (_applyMergedDoc(merged, hadRemoteChanges, pull, local.settings) !== "saved") {
         // The payload is read back from local storage (buildSyncPayload), which still holds the doc from before the
         // merge — uploading it would put Drive back to it and drop the other devices' edits for every device. That holds
-        // even when no newer time came in: of two copies with the same time the merge keeps Drive's, so the stored doc
-        // is not the merge (PR #445 review). No upload and no cache: the next cycle downloads
+        // even when no newer time came in: of two copies with the same time the merge may keep Drive's (store-v2.js
+        // _tieKeeps), so the stored doc is not the merge (PR #445 review). No upload and no cache: the next cycle downloads
         // and merges again; this device's own edits wait for room (known-issues §15.4, ADR-015 D7).
         dispatch({ type: "SYNC_DONE" });
         return;

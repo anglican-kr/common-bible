@@ -160,6 +160,8 @@ function makeStoreV2Stub() {
     saveLastRead: () => {},
     migrateLegacyIfNeeded: () => {},
     mergeDocs: (local) => local,
+    // The real one: a pure function of the two docs, so the tests that stub mergeDocs still see what the machine logs.
+    remoteChanges: (local, merged) => realStoreV2().remoteChanges(local, merged),
     maxU: () => 0,
     sameReading: () => true,
     // Follows the test's maxU, so a test that marks a local change by raising maxU also changes the fingerprint.
@@ -432,6 +434,11 @@ export function loadRefreshStore({ withIdb = true, shareWith = null, crypto = gl
 
 const STORE_V2_PATH = path.resolve(__dirname, "../../js/sync/store-v2.js");
 const STORE_V2_SOURCE = stripEsmMarker(fs.readFileSync(STORE_V2_PATH, "utf8"));
+
+/** @type {any} */
+let _realStoreV2 = null;
+/** The real store-v2.js, loaded once, for the stub's pure functions. */
+function realStoreV2() { return (_realStoreV2 ??= loadStoreV2().store); }
 
 /** @param {{ initialStorage?: Record<string, string>, clock?: { now: number } }} [opts] */
 export function loadStoreV2({ initialStorage = {}, clock } = {}) {

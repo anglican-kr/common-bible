@@ -515,10 +515,21 @@ export interface SyncStoreV2 {
   loadReading: () => ReadingRecord;
   saveReading: (reading: ReadingRecord) => SaveOutcome;
   migrateLegacyIfNeeded: () => void;
-  mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId: string) => SyncDoc;
+  /** Merges two docs; equal times go by the tie rule, which looks at the two copies only. The third argument is unused. */
+  mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId?: string) => SyncDoc;
+  /** `local` merged with every source, the same result in any order of `sources`; a folder's expand state is `local`'s alone. */
+  mergeAll: (local: SyncDoc, sources: SyncDoc[]) => SyncDoc;
+  /** Whether the merge brought in a setting, reading position or bookmark change to tell the user about (the reading record is left out). */
+  remoteChanges: (local: SyncDoc, merged: SyncDoc) => boolean;
   maxU: (doc: SyncDoc) => number;
   /** A short value that changes whenever the doc's bookmarks, settings, reading position or reading record do (the record only when present). */
   fingerprint: (doc: SyncDoc) => string;
+  /** cyrb53 of `JSON.stringify(value) ?? "null"`, to compare one feature's data on this device. */
+  dataHash: (value: unknown) => string;
+  /** Whether the stored doc is the one saveLocal last wrote ("bible-sync-doc-hash"); true when there is neither doc nor hash. */
+  docHashMatches: () => boolean;
+  /** Writes a new device id to "bible-sync-meta" and returns it; a refused write keeps it for the page load. */
+  renewDeviceId: () => string;
   buildSyncPayload: (deviceId: string) => SyncPayload;
   validateRemote: (data: unknown) => boolean;
   bookmarkTreeFromFlat: (items: { [id: string]: SyncFlatItem }) => BookmarkTreeNode[];
