@@ -678,8 +678,8 @@ test("50. 대기 중 disable() 뒤 사이클이 예외로 끝나면 — 사유�
 // 「파일도 삭제」는 동기화를 먼저 멈추고 잠금을 기다린 뒤, 잠금 안에서 사이클을 한 번 돌리고 그 결과로 마무리한다(2단계 계획
 // 해석 11). 마무리(표시를 쓸지, 이 기기의 파일을 지울지)는 cycle.test.js 29-35가 본다.
 
-test("53. 실패한 사이클(http_403, book_save) → SYNC_DONE이 아니라 SYNC_FAIL — 백오프로 다시 시도, redirect 시도 횟수는 그대로", async () => {
-  for (const reason of ["http_403", "book_save"]) {
+test("53. 실패한 사이클(http_403, book_save, book_full) → SYNC_DONE이 아니라 SYNC_FAIL — 백오프로 다시 시도, redirect 시도 횟수는 그대로", async () => {
+  for (const reason of ["http_403", "book_save", "book_full"]) {
     const { machine, drain, logEntries, localStorage } = loadMachine({
       initialRefreshToken: "rt-x",
       useRealTimers: false,
@@ -1161,6 +1161,40 @@ test("75c. 저장 공간 안내는 저장하지 못하는 동안 한 번만 뜨�
   }
   assert.equal(mixed.length, 0);
   assert.deepEqual(m.snackbar, ["저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.", "다른 기기에서 변경된 데이터를 불러오지 못했습니다."]);
+});
+
+// 올리기 전에 보낼 것을 적는 기록(bible-drive-files)이 저장 공간이 차서 거절되면 사이클은 book_full로 끝난다(cycle.test.js 24).
+// 알리지 않으면 이 기기의 편집이 말없이 올라가지 않는다. 같은 안내를 같은 규칙으로 한 번만 띄운다. 이 안내를 다시 띄울 수 있게
+// 되는 것은 동기화를 마쳤을 때다: 기록을 다시 받는 사이클은 같은 병합 결과를 저장할 수 있어, 병합 결과의 저장만으로 풀면
+// 사이클마다 다시 뜬다.
+test("75d. 올리기 전 기록이 저장 공간이 차서 거절되면 같은 안내를 한 번만 띄우고, 동기화를 마친 뒤 다시 거절되면 다시 띄운다", async () => {
+  const FULL_NOTICE = "저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.";
+  const saves = [];
+  const mergeThen = (saveOutcome, outcome) => (deps) => { saves.push(saveOutcome); deps.apply(remoteChangeMerge(), false, localDoc("local").settings); return outcome; };
+  const steps = [
+    [FAIL("book_full"), 1],                              // 처음 거절: 띄운다
+    [FAIL("book_full"), 1],                              // 거절이 이어지는 동안: 띄우지 않는다
+    [mergeThen("saved", FAIL("book_full")), 1],          // 병합 결과는 저장했지만 기록은 여전히 거절: 띄우지 않는다
+    [mergeThen("full", DONE), 1],                        // 병합 결과도 거절: 같은 안내이므로 띄우지 않는다
+    [mergeThen("saved", DONE), 1],                       // 저장하고 동기화를 마쳤다
+    [FAIL("book_full"), 2],                              // 다시 거절: 다시 띄운다
+  ];
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    useRealTimers: false,
+    cycle: steps.map(([outcome]) => outcome),
+    overrideStubs: { V2: { saveLocal: () => saves.shift() ?? "saved", applyToLegacyKeys: () => [] } },
+  });
+  const snackbar = [];
+  h.ctx._showSyncSnackbar = (msg) => { snackbar.push(msg); };
+  h.machine.enable();
+  await h.drain(8);
+  for (let i = 0; i < steps.length; i++) {
+    if (i > 0) { h.machine.requestSync(); await h.drain(8); }
+    assert.equal(h.cycle.calls.length, i + 1, `${i + 1}번째 사이클이 돌았다`);
+    assert.deepEqual(snackbar, Array(steps[i][1]).fill(FULL_NOTICE), `${i + 1}번째 사이클 뒤의 안내`);
+  }
+  assert.equal(h.machine.getState(), "IDLE", "다시 연결하라는 오류 상태로 가지 않는다");
 });
 
 test("76. 병합 결과를 저장한 뒤 옛 키 쓰기에서 예외가 나도 사이클을 마친다 — 다시 연결하라는 오류로 가지 않는다", async () => {

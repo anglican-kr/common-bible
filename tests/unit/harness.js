@@ -884,7 +884,8 @@ export const DEVICE_ACCOUNT = "a".repeat(32);
 // migrateLegacyIfNeeded.
 //   run(opts) runs syncCycle.run with deps whose apply does saveLocal and applyToLegacyKeys; opts overrides pull,
 //   isLive, accountMoved, apply, appVersion. `last` holds this device's requests of the last run.
-//   refuse(key) makes the browser refuse writes of that key (QuotaExceededError) until allow(key).
+//   refuse(key, name) makes the browser refuse writes of that key until allow(key), with an error of that name
+//   (QuotaExceededError when none: a full storage).
 /**
  * @param {{ world: ReturnType<typeof makeDriveWorld>, storage?: Record<string, string>, shareWith?: any, name?: string,
  *   clock?: { now: number }, ua?: string, standalone?: boolean }} opts
@@ -895,11 +896,12 @@ export const DEVICE_ACCOUNT = "a".repeat(32);
  */
 export function loadDevice({ world, storage = {}, shareWith = null, name = "A", clock, ua, standalone = false }) {
   const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(storage);
-  const refused = shareWith ? shareWith.refused : new Set();
+  /** @type {Map<string, string>} key → the name of the error a write of it throws */
+  const refused = shareWith ? shareWith.refused : new Map();
   if (!shareWith) {
     const setItem = localStorage.setItem;
     localStorage.setItem = (k, v) => {
-      if (refused.has(k)) throw Object.assign(new Error("quota"), { name: "QuotaExceededError" });
+      if (refused.has(k)) throw Object.assign(new Error("refused"), { name: refused.get(k) });
       setItem(k, v);
     };
   }
@@ -954,7 +956,7 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
       if (outcome !== "saved") throw new Error(`edit not saved: ${outcome}`);
     },
     book: () => JSON.parse(localStorage.getItem("bible-drive-files") ?? "null"),
-    refuse: (key) => { refused.add(key); },
+    refuse: (key, name = "QuotaExceededError") => { refused.set(key, name); },
     allow: (key) => { refused.delete(key); },
     /** @param {DeviceRunOpts} [opts] */
     async run(opts = {}) {

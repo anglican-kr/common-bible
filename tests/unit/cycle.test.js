@@ -701,16 +701,20 @@ test("23. an edit made during the downloads still goes up", async () => {
   assert.ok(world.body(A.name("bookmarks")).data.items.mine, "그 사이클에서 올라간다");
 });
 
-test("24. when sending cannot be saved nothing is uploaded and the cycle fails with book_save", async () => {
+test("24. when sending cannot be saved nothing is uploaded and the cycle fails with book_full or book_save", async () => {
   const world = makeDriveWorld();
   const A = loadDevice({ world });
   await A.run();
   addBookmark(A, "b1", T0 + 1);
   A.refuse("bible-drive-files");
+  assert.deepEqual(await A.run(), { type: "fail", reason: "book_full" }, "저장 공간이 차서 거절됐다");
+  assert.equal(uploads(A).length, 0);
+  assert.deepEqual(await A.run(), { type: "fail", reason: "book_full" });
+  assert.equal(A.log.filter((e) => e.event === "BOOK_SAVE_FAIL").length, 1, "저장 공간이 찬 동안 한 번만 기록한다");
+  // Any other refusal by the browser.
+  A.refuse("bible-drive-files", "SecurityError");
   assert.deepEqual(await A.run(), { type: "fail", reason: "book_save" });
   assert.equal(uploads(A).length, 0);
-  assert.deepEqual(await A.run(), { type: "fail", reason: "book_save" });
-  assert.equal(A.log.filter((e) => e.event === "BOOK_SAVE_FAIL").length, 1, "저장 공간이 찬 동안 한 번만 기록한다");
 
   A.allow("bible-drive-files");
   const id = A.id();

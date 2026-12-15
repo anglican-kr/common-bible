@@ -80,7 +80,7 @@
   const is2xx = (s) => s >= 200 && s < 300;
   /** @returns {CycleOutcome} */
   const ended = () => ({ type: "ended" });
-  /** @param {"401" | "book_save" | `http_${number}`} reason @returns {CycleOutcome} */
+  /** @param {"401" | "book_save" | "book_full" | `http_${number}`} reason @returns {CycleOutcome} */
   const fail = (reason) => ({ type: "fail", reason });
 
   /**
@@ -181,15 +181,15 @@
   // A refused save of the record is logged once until a save goes through: while storage is full every cycle meets it,
   // and an error line each time would push the others out of the diagnostics (해석 9, as _pullMergeFailLogged).
   let bookSaveFailLogged = false;
-  /** @param {FilesBook} book @param {string} at @returns {boolean} */
+  /** @param {FilesBook} book @param {string} at @returns {import("../types.js").SaveOutcome} */
   function saveBook(book, at) {
-    const saved = window.syncDriveBook.save(book);
-    if (saved) bookSaveFailLogged = false;
+    const outcome = window.syncDriveBook.saveOutcome(book);
+    if (outcome === "saved") bookSaveFailLogged = false;
     else if (!bookSaveFailLogged) {
-      window.syncDebugLog.log({ kind: "ERROR", event: "BOOK_SAVE_FAIL", at });
+      window.syncDebugLog.log({ kind: "ERROR", event: "BOOK_SAVE_FAIL", at, reason: outcome });
       bookSaveFailLogged = true;
     }
-    return saved;
+    return outcome;
   }
 
   // A 2xx body that is no JSON (transport `unreadable`) stays a failed download: a body cut on the way may look the same,
@@ -505,7 +505,9 @@
       // cycle. Unsaved, that write would read as another device's, and a new id would follow (해석 5).
       const prev = entryOf(book.own, u.name);
       book.own[u.name] = { ...(prev ?? { id: "", version: "", md5: "" }), sending: u.hash };
-      if (!saveBook(book, "sending")) return fail("book_save");
+      // Refused for a full storage, the state machine tells the user (book_full): no edit goes up until room is freed.
+      const sending = saveBook(book, "sending");
+      if (sending !== "saved") return fail(sending === "full" ? "book_full" : "book_save");
       const text = DF.wrap(deviceId, u.data);
       let id = prev?.id || undefined;
       let res = await T.uploadFile(deps.token, { id, name: u.name, text });
@@ -597,7 +599,7 @@
     // reads the file as this device's write and keeps the rest of this entry, so connecting again still writes the
     // file without the request (해석 10).
     book.own[name] = { ...(prev ?? { id: "", version: "", md5: "" }), sending: hash, deleteRequested: true };
-    if (!saveBook(book, "sending")) return { ok: false, reason: "book_save" };
+    if (saveBook(book, "sending") !== "saved") return { ok: false, reason: "book_save" };
     const text = DF.wrap(deviceId, data);
     let id = prev?.id || undefined;
     let res = await T.uploadFile(deps.token, { id, name, text });

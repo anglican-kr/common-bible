@@ -599,6 +599,8 @@ export interface SyncDriveBookApi {
   load: (account: string, deviceId: string) => FilesBook;
   /** false on a page that may not write, when the stored record is not the one loaded (its gen), or when storage refuses. */
   save: (book: FilesBook) => boolean;
+  /** The same write: "full" when the browser refused it for its storage quota, "failed" for any other refusal. */
+  saveOutcome: (book: FilesBook) => SaveOutcome;
 }
 
 // ── Sync cycle (js/sync/cycle.js, 2단계 계획 작업 5) ──────────────────────────────
@@ -624,12 +626,13 @@ export interface CycleDeps {
  *   `ownIds` — this device's files after the cycle, any suffix; `pending` — this device's files not written over because
  *   they were not confirmed (a failed download, a skipped file) and, when the merge was not saved, every file that
  *   needed an upload; `rerun` — a new device id was made: the next cycle is needed now.
- * - fail: a failed listing, a 401 anywhere, a failed upload (the first ends the cycle), or `sending` not saved.
+ * - fail: a failed listing, a 401 anywhere, a failed upload (the first ends the cycle), or `sending` not saved
+ *   (`book_full` when the browser refused it for its storage quota, `book_save` for any other refusal).
  * - ended: stopped (sign-out, the account moved); the state machine dispatches nothing.
  */
 export type CycleOutcome =
   | { type: "done"; hasOthers: boolean; ownIds: string[]; pending: string[]; rerun: boolean }
-  | { type: "fail"; reason: "401" | "book_save" | `http_${number}` }
+  | { type: "fail"; reason: "401" | "book_save" | "book_full" | `http_${number}` }
   | { type: "ended" };
 
 export interface SyncCycleApi {

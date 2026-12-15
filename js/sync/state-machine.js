@@ -22,7 +22,9 @@
 //   "exception" — JS error       → ERROR (deterministic)
 //   other       — any other failed request (network · 403 · 429 · 5xx …, as
 //                  `http_<status>`), or the Drive file record not saved before
-//                  an upload (`book_save`) → backoff (max 5); out of retries, a
+//                  an upload (`book_save`; `book_full` when refused for lack of
+//                  room, also said once with the storage-full notice) →
+//                  backoff (max 5); out of retries, a
 //                  network failure (`http_0`) parks in OFFLINE, any other one
 //                  goes back to IDLE (the next request retries)
 //
@@ -114,6 +116,11 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // is refused again — and cycles run on each scroll stop and chapter change — so the notice is shown once until a
   // merged doc saves (사용자 결정 2026-10-31).
   let _storageFullNoticed = false;
+  // The same notice when the record of the Drive files was refused for lack of room before an upload (cycle `book_full`):
+  // this device's edits go up no more. Re-armed when a full cycle ends done, not by a merged doc saved: a cycle that
+  // reads the files again (their record was refused too) saves the same merged doc, and the notice would come back with
+  // every cycle. While either is set the notice is not shown again.
+  let _bookFullNoticed = false;
   // Set when a receive-only cycle logged a refused merge save. A refused save notes nothing, so every pull (each
   // 30-40 s) downloads and is refused again — its ERROR line would push every other error out of the 20 kept. A pull
   // logs it once until a merged doc saves; a full cycle always logs it.
@@ -626,6 +633,13 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
 
   // ── v2 data operations ────────────────────────────────────────────────────
 
+  // 저장 공간이 차서 동기화가 멈췄다는 안내. 병합 결과의 저장(_storageFullNoticed)과 올리기 전 기록의 저장(_bookFullNoticed) 가운데
+  // 어느 쪽이든 이미 알렸으면 다시 띄우지 않는다(사용자 결정 2026-10-31). 부르는 쪽이 자기 표시를 세운다.
+  function _noticeStorageFull() {
+    if (_storageFullNoticed || _bookFullNoticed) return;
+    _snackbar("저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.");
+  }
+
   /**
    * @param {import("../types.js").SyncDoc} merged
    * @param {boolean} hadRemoteChanges
@@ -648,10 +662,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       // is said only when something came from the other devices (사용자 결정 2026-10-26, known-issues §15.4). Deleting a
       // bookmark frees room and wakes the sync (scheduleUpload).
       if (outcome === "full") {
-        if (!_storageFullNoticed) {
-          _snackbar("저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.");
-          _storageFullNoticed = true;
-        }
+        _noticeStorageFull();
+        _storageFullNoticed = true;
       } else if (hadRemoteChanges && !pull) {
         // 받기만 하는 동기화는 30초쯤마다 돌아, 같은 실패를 그때마다 알리게 된다. 그 알림은 정한 때의 동기화가 띄운다.
         _snackbar("다른 기기에서 변경된 데이터를 불러오지 못했습니다.");
@@ -788,8 +800,14 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     if (outcome.type === "done") {
       // A new device id was made: the next cycle uploads everything under it, now (2단계 계획 해석 6).
       if (outcome.rerun) _resyncRequested = true;
+      if (!pull) _bookFullNoticed = false;
       dispatch({ type: "SYNC_DONE" });
       return;
+    }
+    // The record of the Drive files refused for lack of room before an upload: said once (_bookFullNoticed).
+    if (outcome.reason === "book_full") {
+      _noticeStorageFull();
+      _bookFullNoticed = true;
     }
     // A 401 re-authenticates through SYNC_FAIL whatever the cycle; any other failure of a receive-only cycle is left
     // to the next pull (PULL_FAIL).

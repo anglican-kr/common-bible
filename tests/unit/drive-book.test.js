@@ -193,6 +193,46 @@ test("save returns false when storage refuses the write", () => {
   assert.equal(book.save(b), false);
 });
 
+test("saveOutcome tells a refusal for the storage quota apart from the others", () => {
+  // Saved.
+  {
+    const { book } = loadDriveBook();
+    assert.equal(book.saveOutcome(book.load(ACC, DEV)), "saved");
+  }
+  // The browser's quota: "full", and save is false.
+  {
+    const { book, localStorage } = loadDriveBook();
+    const b = book.load(ACC, DEV);
+    localStorage.setItem = () => { throw Object.assign(new Error("full"), { name: "QuotaExceededError" }); };
+    assert.equal(book.saveOutcome(b), "full");
+    assert.equal(book.save(b), false);
+  }
+  // Any other refusal by the browser.
+  {
+    const { book, localStorage } = loadDriveBook();
+    const b = book.load(ACC, DEV);
+    localStorage.setItem = () => { throw Object.assign(new Error("denied"), { name: "SecurityError" }); };
+    assert.equal(book.saveOutcome(b), "failed");
+  }
+  // The stored record is not the one loaded.
+  {
+    const { book, localStorage } = loadDriveBook({ initialStorage: withRecord(record()) });
+    const b = book.load(ACC, DEV);
+    localStorage.setItem(KEY, JSON.stringify(record({ gen: "g2" })));
+    assert.equal(book.saveOutcome(b), "failed");
+  }
+  // A page that may not write.
+  {
+    const { book, localStorage } = loadDriveBook({
+      initialStorage: { [ACCOUNT_KEY]: JSON.stringify({ hash: ACC }), ...withRecord(record()) },
+      accounts: true,
+    });
+    const b = book.load(ACC, DEV);
+    localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ hash: "c".repeat(32) }));
+    assert.equal(book.saveOutcome(b), "failed");
+  }
+});
+
 // ── at module load ──────────────────────────────────────────────────────────
 
 test("loading drops the record when the doc hash does not match, and keeps it when it does", () => {

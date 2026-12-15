@@ -93,21 +93,27 @@
   }
 
   /**
-   * Writes `book` over the record it was loaded with. false on a page that may not write the account's data, when the
-   * stored record is no longer that one, or when storage refuses.
-   * @param {FilesBook} book @returns {boolean}
+   * Writes `book` over the record it was loaded with. "failed" on a page that may not write the account's data, when the
+   * stored record is no longer that one, or when storage refuses for another reason than its quota; "full" when the
+   * browser refused it for its quota (QuotaExceededError, as store-v2.js saveLocal), so the cycle can say so.
+   * @param {FilesBook} book @returns {import("../types.js").SaveOutcome}
    */
-  function save(book) {
+  function saveOutcome(book) {
     const accounts = window.syncAccounts;
-    if (accounts && !accounts.writable()) return false;
-    if (genOf(parse(readRaw())) !== book.loadedGen) return false;
+    if (accounts && !accounts.writable()) return "failed";
+    if (genOf(parse(readRaw())) !== book.loadedGen) return "failed";
     const { v, gen, account, deviceId, firstConnected, own, others, base, forced, listed } = book;
     try {
       localStorage.setItem(KEY, JSON.stringify({ v, gen, account, deviceId, firstConnected, own, others, base, forced, listed }));
-    } catch { return false; }
+    } catch (err) {
+      return /** @type {{ name?: unknown } | null} */ (err)?.name === "QuotaExceededError" ? "full" : "failed";
+    }
     book.loadedGen = gen;
-    return true;
+    return "saved";
   }
+
+  /** saveOutcome as true when saved. @param {FilesBook} book @returns {boolean} */
+  const save = (book) => saveOutcome(book) === "saved";
 
   // ── At load ─────────────────────────────────────────────────────────────────
   // Any error in the check drops the record too: kept, it could name files the doc no longer matches (the safe side is
@@ -121,7 +127,7 @@
     try { localStorage.removeItem(k); } catch {}
   }
 
-  window.syncDriveBook = { KEY, load, save };
+  window.syncDriveBook = { KEY, load, save, saveOutcome };
 })();
 
 // Marker so TypeScript treats this file as an ES module, as the other sync files (store-v2.js).
