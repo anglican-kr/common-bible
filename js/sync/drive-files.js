@@ -102,23 +102,43 @@
 
   // ── The sync doc split by feature (해석 7) ────────────────────────────────
 
+  /** @param {[string, unknown]} a @param {[string, unknown]} b @returns {number} */
+  const byKey = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  // An object's entries in key order, as an object. Object.fromEntries defines each key, so an id "__proto__" stays an
+  // entry (an assignment would set the prototype).
+  /** @param {object} o @param {(value: any) => unknown} [map] @returns {Record<string, unknown>} */
+  const sortedObject = (o, map = (v) => v) => Object.fromEntries(Object.entries(o).sort(byKey).map(([k, v]) => [k, map(v)]));
+
+  // A setting or the reading position as written: a _u that is no finite number goes up as 0, what the merge reads it as
+  // (store-v2.js _time). Written as it was, the whole settings file was malformed to every other device (unwrap).
+  /** @param {Record<string, unknown>} entry @returns {Record<string, unknown>} */
+  const timed = (entry) => (isTime(entry._u) ? entry : { ...entry, _u: 0 });
+
   // This device's files but the device info file. Top-level fields this build does not know stay on the device. A
   // missing reading position is written as the empty one ({ v: null, _u: 0 }, what the merge reads for none), since
-  // unwrap's null means a file to skip.
+  // unwrap's null means a file to skip; so is one that is no object.
+  //
+  // The bookmark data is written in one order whatever the doc's: items and tombstones in id order, each item's keys in
+  // name order. Saving bookmarks writes the items in tree order (store-v2.js _docWithBookmarks), opening a folder saves
+  // them (bookmark-tree.js), and the data hash (dataHash) follows the key order: without it the file went up again with
+  // nothing changed. A setting entry that is no object is left out: written, it made other devices skip the whole file.
   /** @param {SyncDoc} doc @param {string} deviceId @returns {{ name: string, kind: FileKind, data: unknown }[]} */
   function ownFiles(doc, deviceId) {
-    /** @type {Record<string, unknown>} */
-    const items = {};
-    for (const [id, item] of Object.entries(doc.bookmarks?.items ?? {})) {
+    const items = sortedObject(doc.bookmarks?.items ?? {}, (item) => {
       const { expanded: _expanded, ...rest } = item;
-      items[id] = rest;
-    }
+      return sortedObject(rest);
+    });
+    const tombstones = sortedObject(doc.bookmarks?.tombstones ?? {});
+    // In the doc's order, which a save keeps: an unchanged settings file keeps its data hash.
+    const settings = Object.fromEntries(Object.entries(doc.settings ?? {})
+      .filter((e) => isRecord(e[1])).map(([key, entry]) => [key, timed(/** @type {Record<string, unknown>} */ (entry))]));
+    const lastRead = isRecord(doc.lastRead) ? timed(doc.lastRead) : { v: null, _u: 0 };
     const { log, ...progress } = /** @type {ReadingRecord} */ (doc.reading ?? {});
     /** @type {{ name: string, kind: FileKind, data: unknown }[]} */
     const out = [
-      { name: ownName("bookmarks", deviceId), kind: "bookmarks", data: { items, tombstones: doc.bookmarks?.tombstones ?? {} } },
-      { name: ownName("settings", deviceId), kind: "settings", data: doc.settings ?? {} },
-      { name: ownName("position", deviceId), kind: "position", data: doc.lastRead ?? { v: null, _u: 0 } },
+      { name: ownName("bookmarks", deviceId), kind: "bookmarks", data: { items, tombstones } },
+      { name: ownName("settings", deviceId), kind: "settings", data: settings },
+      { name: ownName("position", deviceId), kind: "position", data: lastRead },
       { name: ownName("progress", deviceId), kind: "progress", data: progress },
     ];
     // The read log by the UTC year of each read's time (seconds). An entry with no usable time is left out: the merge
