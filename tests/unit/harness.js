@@ -107,7 +107,7 @@ function makeTransportStub({ isIOS = false, refreshResult, exchangeResult } = {}
 // deps.isLive or deps.accountMoved as the real cycle does. Past the list every run takes `fallback` (`DONE`). `calls` holds the deps of
 // every run, in order. finishDelete (「파일도 삭제」 after a cycle) answers with the next of `finishes` (a result, or a
 // function (deps, done) => result), then `{ ok: true }`; `finishCalls` holds its { deps, done }.
-export const DONE = Object.freeze({ type: "done", hasOthers: false, ownIds: [], legacyIds: [], pending: [], rerun: false });
+export const DONE = Object.freeze({ type: "done", hasOthers: false, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: false });
 /** @param {string} reason */
 export const FAIL = (reason) => ({ type: "fail", reason });
 export const ENDED = Object.freeze({ type: "ended" });

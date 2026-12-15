@@ -258,7 +258,13 @@
     for (const file of listing.files) {
       if (file.name === legacy) { legacyIds.push(file.id); track(file, null, false); continue; }
       const parsed = DF.parseName(file.name);
-      if (!parsed) continue;   // another host's file, or a name this build does not know
+      if (!parsed) {
+        // Another device's file of a kind this build does not know (a later build's) counts too (ADR-081 §6). It is
+        // never read, written or deleted. Another host's file and any other name do not count.
+        const owner = DF.ownerOf(file.name);
+        if (owner !== null && owner !== deviceId) hasOthers = true;
+        continue;
+      }
       if (parsed.deviceId !== deviceId) {
         hasOthers = true;
         // Another device's info file holds nothing to merge.
@@ -336,6 +342,9 @@
       if (stop === "ended" || !deps.isLive("download")) return ended();
       if (stop === "401") return fail("401");
     }
+    // A sync.json this cycle could not download: what it holds is not on this device, so 「파일도 삭제」 must not
+    // delete it. One skipped as unreadable (FILE_SKIPPED) holds nothing this build can merge.
+    let legacyUnmerged = jobs.some((job) => !job.parsed && job.got !== "ok" && job.got !== "invalid");
 
     // What the own files came to (해석 6).
     let otherDevice = false;
@@ -404,7 +413,8 @@
         const pending = new Set(unconfirmed);
         for (const [name, hash] of before) if (needsFeature(name, hash)) pending.add(name);
         if (needsDevice(deviceName)) pending.add(deviceName);
-        return { type: "done", hasOthers, ownIds, legacyIds, pending: [...pending], rerun: false };
+        if (fromLegacy) legacyUnmerged = true;
+        return { type: "done", hasOthers, ownIds, legacyIds, legacyUnmerged, pending: [...pending], rerun: false };
       }
       doc = merged;
     }
@@ -484,13 +494,13 @@
       const renewedBook = Book.load(deps.account, renewed);
       renewedBook.firstConnected = book.firstConnected;
       saveBook(renewedBook, "renew");
-      return { type: "done", hasOthers: true, ownIds: [], legacyIds: [], pending: [], rerun: true };
+      return { type: "done", hasOthers: true, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: true };
     }
 
     // A refused save is logged and the cycle goes on: the next one reads these files again (해석 9).
     if (storedText(book) !== bookAtStart) saveBook(book, "merge");
 
-    if (deps.pull) return { type: "done", hasOthers, ownIds, legacyIds, pending: [...unconfirmed], rerun: false };
+    if (deps.pull) return { type: "done", hasOthers, ownIds, legacyIds, legacyUnmerged, pending: [...unconfirmed], rerun: false };
 
     // ── 6. Upload ──
     /** @type {Upload[]} */
@@ -557,7 +567,7 @@
       }
     }
 
-    return { type: "done", hasOthers, ownIds, legacyIds, pending: [...unconfirmed], rerun: false };
+    return { type: "done", hasOthers, ownIds, legacyIds, legacyUnmerged, pending: [...unconfirmed], rerun: false };
   }
 
   // 「파일도 삭제」 after a cycle (해석 11의 4-5). The state machine runs it under the sync lock right after run(), with
@@ -568,7 +578,9 @@
   //     still merge this device's files, so they and sync.json stay, and this device's info file says
   //     `deleteRequested: true` (설계 「범위 밖과 남은 일」 2단계 첫째). The record notes it, so connecting again writes
   //     the file without it (해석 10). Written as an upload: `sending` saved first (해석 5).
-  //   - None: every sync.json of this host goes (`legacyIds`), then every file of this device, any suffix (`ownIds`),
+  //   - None: unconfirmed when the cycle could not merge a sync.json here (`legacyUnmerged`: its download failed, or
+  //     the merge was not saved): deleting it would lose what only it holds. Otherwise
+  //     every sync.json of this host goes (`legacyIds`), then every file of this device, any suffix (`ownIds`),
   //     as 2.3.19 deleted sync.json (ADR-081 §6, 사용자 결정 2026-12-15). sync.json first: a failure part-way never
   //     leaves the stale shared copy without this device's files, which hold its tombstones. An older build that still
   //     syncs writes sync.json again from its own data. One already gone (404) counts as deleted.
@@ -586,6 +598,7 @@
     if (done.pending.length) return { ok: false, reason: "pending" };
 
     if (!done.hasOthers) {
+      if (done.legacyUnmerged) return { ok: false, reason: "legacy_unmerged" };
       for (const [ids, at, event] of /** @type {const} */ ([
         [done.legacyIds, "delete_legacy", "DELETE_LEGACY"],
         [done.ownIds, "delete_own", "DELETE_OWN"],

@@ -82,7 +82,7 @@ test("1. first sync writes one file per feature and the device file, never sync.
   addBookmark(A, "b1", T0);
 
   const out = await A.run();
-  assert.deepEqual(out, { type: "done", hasOthers: false, ownIds: out.ownIds, legacyIds: [legacyId], pending: [], rerun: false });
+  assert.deepEqual(out, { type: "done", hasOthers: false, ownIds: out.ownIds, legacyIds: [legacyId], legacyUnmerged: false, pending: [], rerun: false });
   assert.deepEqual(world.names(), ["dev-sync.json", ...ownNames(A)].sort());
   assert.equal(out.ownIds.length, 5);
   const legacyAfter = world.files.get(legacyId);
@@ -261,7 +261,7 @@ test("8. a copied device that overwrote our file is merged, then everything goes
   const oldFiles = new Map([...world.files.values()].filter((f) => f.name.includes(oldId)).map((f) => [f.id, f.text]));
   const oldBookmarks = A.name("bookmarks");
   const out = await A.run();
-  assert.deepEqual(out, { type: "done", hasOthers: true, ownIds: [], legacyIds: [], pending: [], rerun: true });
+  assert.deepEqual(out, { type: "done", hasOthers: true, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: true });
   assert.equal(uploads(A).length + A.last.filter((r) => r.kind === "delete").length, 0, "판단한 사이클은 아무것도 올리지 않는다");
   for (const [id, text] of oldFiles) assert.equal(world.files.get(id)?.text, text, "옛 이름의 파일은 바뀌지 않는다");
   assert.notEqual(A.id(), oldId, "새 기기 식별자");
@@ -1029,6 +1029,68 @@ test("31d. the other host's sync.json and a name this build does not know are ne
   assert.deepEqual({ prodLegacy: snapshot(world, prodLegacy), unknown: snapshot(world, unknown) }, before);
 });
 
+test("31e. another device's file of a kind this build does not know makes the delete a request", async () => {
+  const world = makeDriveWorld();
+  const legacyId = world.put("dev-sync.json", legacyDoc({}));
+  // A later build's feature file, without its device info file yet; the other host's one does not count.
+  const later = world.put(`dev-highlights-${OTHER}.json`, wrapFor(OTHER, { marks: [] }));
+  world.put(`highlights-${OTHER}.json`, wrapFor(OTHER, { marks: [] }));
+  const A = loadDevice({ world });
+  await A.run();
+  const done = await A.run();
+  assert.equal(done.hasOthers, true, "모르는 종류도 다른 기기의 파일이다");
+  const before = { later: snapshot(world, later), legacy: snapshot(world, legacyId) };
+  assert.deepEqual(await A.finishDelete(done), { ok: true });
+  assert.equal(world.body(A.name("device")).data.deleteRequested, true);
+  assert.ok(!writes(A).some((r) => r.kind === "delete"), "아무것도 지우지 않는다");
+  assert.deepEqual({ later: snapshot(world, later), legacy: snapshot(world, legacyId) }, before);
+
+  // Only this host's other-host name and this device's own later-build file: nothing of another device.
+  const world2 = makeDriveWorld();
+  world2.put(`highlights-${OTHER}.json`, wrapFor(OTHER, { marks: [] }));
+  const B = loadDevice({ world: world2, name: "B" });
+  await B.run();
+  const mine = world2.put(`dev-highlights-${B.id()}.json`, wrapFor(B.id(), { marks: [] }));
+  const doneB = await B.run();
+  assert.equal(doneB.hasOthers, false, "이 기기의 모르는 종류와 다른 주소의 파일");
+  assert.ok(!doneB.ownIds.includes(mine), "모르는 종류는 지우지 않는다");
+});
+
+test("31f. a sync.json not merged here in the cycle is never deleted: its download failed, or the merge was not saved", async () => {
+  for (const how of ["download", "save"]) {
+    const world = makeDriveWorld();
+    const A = loadDevice({ world });
+    await A.run();
+    // An older build that still syncs adds a bookmark that only sync.json holds.
+    const legacyId = world.put("dev-sync.json", legacyDoc({ items: { fromOld: bm("fromOld", 20) } }));
+    if (how === "download") world.failDownload(legacyId, 503);
+    const done = await A.run(how === "save" ? { apply: () => "full" } : {});
+    assert.equal(done.type, "done", how);
+    assert.equal(done.hasOthers, false, how);
+    assert.deepEqual(done.pending, [], `${how}: 이 기기의 파일은 올릴 것이 없다`);
+    assert.equal(done.legacyUnmerged, true, how);
+    assert.deepEqual(await A.finishDelete(done), { ok: false, reason: "legacy_unmerged" }, how);
+    assert.ok(!writes(A).some((r) => r.kind === "delete"), `${how}: 아무것도 지우지 않는다`);
+    assert.equal(world.byName("dev-sync.json").length, 1, how);
+
+    // Merged on the next try: then it goes, and what it held stays on this device.
+    world.failDownload(legacyId, null);
+    const next = await A.run();
+    assert.equal(next.legacyUnmerged, false, how);
+    assert.deepEqual(await A.finishDelete(next), { ok: true }, how);
+    assert.deepEqual(world.names(), [], how);
+    assert.ok(A.doc().bookmarks.items.fromOld, `${how}: sync.json에만 있던 북마크는 이 기기에 있다`);
+  }
+  // A sync.json skipped as unreadable holds nothing to merge: it does not stop the delete.
+  const world = makeDriveWorld();
+  world.put("dev-sync.json", { not: "a sync doc" });
+  const C = loadDevice({ world, name: "C" });
+  await C.run();
+  const doneC = await C.run();
+  assert.equal(doneC.legacyUnmerged, false);
+  assert.deepEqual(await C.finishDelete(doneC), { ok: true });
+});
+
 test("32. delete is unconfirmed when the cycle left a file pending", async () => {
   const world = makeDriveWorld();
   const A = loadDevice({ world, name: "A" });
@@ -1053,7 +1115,7 @@ test("32. delete is unconfirmed when the cycle left a file pending", async () =>
   for (const [outcome, reason] of [
     [{ type: "fail", reason: "http_503" }, "cycle_http_503"],
     [{ type: "ended" }, "cycle_ended"],
-    [{ type: "done", hasOthers: false, ownIds: [], legacyIds: [], pending: [], rerun: true }, "rerun"],
+    [{ type: "done", hasOthers: false, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: true }, "rerun"],
   ]) {
     const r = await A.finishDelete(outcome);
     assert.deepEqual(r, { ok: false, reason });

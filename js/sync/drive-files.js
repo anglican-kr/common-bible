@@ -21,6 +21,8 @@
   /** @type {readonly FileKind[]} */
   const KINDS = Object.freeze(["bookmarks", "settings", "position", "progress", "reading-log", "device"]);
   const NAME_RE = /^(dev-)?(bookmarks|settings|position|progress|reading-log|device)-([0-9a-f-]{36})((-[a-z0-9]+)*)\.json$/;
+  // A device's file of any kind, a later build's too: `<kind>-<device id>[-suffix].json`.
+  const OWNER_RE = /^(dev-)?([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})((-[a-z0-9]+)*)\.json$/;
   // The first second (UTC) of year 10000: a read log file name holds a four-digit year (1970-9999).
   const LOG_TIME_END = Date.UTC(10000, 0, 1) / 1000;
   const SCHEMA_VERSION = 1;
@@ -43,6 +45,16 @@
     const m = typeof name === "string" ? NAME_RE.exec(name) : null;
     if (!m || (m[1] ?? "") !== prefix()) return null;
     return { kind: /** @type {FileKind} */ (m[2]), deviceId: m[3], suffix: m[4] };
+  }
+
+  // The device id in the name of a device's file of this host, of any kind (ADR-081 §6: another device's file of any
+  // kind makes 「파일도 삭제」 a request). Null for another host's file and for any other name. parseName reads only
+  // the kinds this build writes.
+  /** @param {string} name @returns {string | null} */
+  function ownerOf(name) {
+    const m = typeof name === "string" ? OWNER_RE.exec(name) : null;
+    if (!m || (m[1] ?? "") !== prefix()) return null;
+    return m[3];
   }
 
   /** @param {FileKind} kind @param {string} deviceId @param {number} [year] @returns {string} */
@@ -192,7 +204,7 @@
 
   window.syncDriveFiles = {
     KINDS,
-    prefix, legacyName, parseName, ownName,
+    prefix, legacyName, parseName, ownerOf, ownName,
     wrap, unwrap,
     ownFiles, docFrom,
     deviceInfo,

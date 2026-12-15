@@ -76,6 +76,24 @@ test("parseName: production rejects dev- names, dev rejects names without dev-",
 
 // ── ownName ─────────────────────────────────────────────────────────────────
 
+test("ownerOf: the device id of a file of this host of any kind, a later build's too; null for anything else", () => {
+  const p = prod().files, d = dev().files;
+  assert.equal(p.ownerOf(`bookmarks-${DEV}.json`), DEV);
+  assert.equal(p.ownerOf(`reading-log-${DEV}-2026.json`), DEV);
+  assert.equal(p.ownerOf(`highlights-${OTHER}.json`), OTHER, "이 빌드가 모르는 종류");
+  assert.equal(p.ownerOf(`study-notes-${OTHER}-delta.json`), OTHER);
+  assert.equal(d.ownerOf(`dev-highlights-${OTHER}.json`), OTHER);
+  assert.equal(d.ownerOf(`dev-device-${OTHER}.json`), OTHER);
+  // Another host's file, and names of no device.
+  assert.equal(p.ownerOf(`dev-highlights-${OTHER}.json`), null, "운영 주소에서 dev- 이름");
+  assert.equal(d.ownerOf(`highlights-${OTHER}.json`), null, "dev 주소에서 dev- 없는 이름");
+  for (const name of ["sync.json", "dev-sync.json", "notes.json", `${OTHER}.json`, `highlights-${OTHER.toUpperCase()}.json`,
+    `highlights-${OTHER.slice(1)}.json`, `highlights-${OTHER}.txt`, `-${OTHER}.json`]) {
+    assert.equal(p.ownerOf(name), null, name);
+    assert.equal(d.ownerOf(name), null, name);
+  }
+});
+
 test("ownName: prefix, feature, device, the year for the read log; parseName reads it back", () => {
   const p = prod(), d = dev();
   assert.equal(p.files.ownName("bookmarks", DEV), `bookmarks-${DEV}.json`);
