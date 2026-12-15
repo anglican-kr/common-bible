@@ -2,6 +2,7 @@
 date: 2026-12-15
 branch: fix/sync-bookmark-order-settings-u
 title: "fix: 북마크 파일의 순서를 맞추고 숫자가 아닌 _u를 0으로 쓰기"
+pr: 962
 ---
 
 ## 요약
