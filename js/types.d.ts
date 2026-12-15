@@ -266,6 +266,8 @@ export interface DriveFetchOptions {
   body?: BodyInit | null;
   headers?: Record<string, string>;
   ifMatch?: string | null;
+  // The time limit's signal (transport.js `_driveTimed`).
+  signal?: AbortSignal;
 }
 
 export interface DriveFetchResult {
@@ -296,6 +298,36 @@ export interface DriveUploadResult {
   etag: string | null;
   // multipart create only — the id of the file it made.
   fileId?: string;
+}
+
+// One file of appDataFolder as listAppFiles reads it (2단계 계획 작업 3). A value Drive leaves out or gives with the wrong type
+// is null.
+export interface DriveListedFile {
+  id: string;
+  name: string;
+  md5: string | null;
+  version: string | null;
+  modifiedTime: string | null;
+  createdTime: string | null;
+}
+
+// Every page of the listing; any failed page (0 = network error, an unreadable body or the time limit) fails it, `files: []`.
+export interface DriveListResult {
+  status: number;
+  files: DriveListedFile[];
+}
+
+// downloadFile — `body` is the parsed JSON of a 2xx, null otherwise; an unreadable 2xx is status 0.
+export interface DriveFileDownload {
+  status: number;
+  body: unknown;
+}
+
+// uploadFile — `file` from a 2xx answer, null when its body cannot be read or the write failed.
+export interface DriveFileUpload {
+  ok: boolean;
+  status: number;
+  file: { id: string; version: string | null; md5: string | null } | null;
 }
 
 // PKCE Authorization Code callback. Success branch carries the auth code and
@@ -351,7 +383,13 @@ export interface SyncTransport {
   revokeToken: (token: string | null) => void;
   /** The token's account; never throws, status 0 for a network error, an unreadable body or 15 s without an answer. */
   fetchUserInfo: (token: string) => Promise<UserInfoResult>;
+  /** Every Drive request ends as status 0 after this many milliseconds (30 s). */
+  DRIVE_TIMEOUT_MS: number;
   driveFetch: (path: string, opts: DriveFetchOptions) => Promise<DriveFetchResult>;
+  listAppFiles: (token: string) => Promise<DriveListResult>;
+  downloadFile: (token: string, id: string) => Promise<DriveFileDownload>;
+  uploadFile: (token: string, upload: { id?: string; name: string; text: string }) => Promise<DriveFileUpload>;
+  deleteFile: (token: string, id: string) => Promise<{ ok: boolean; status: number }>;
   /** The appDataFolder sync file name this page uses: `window._syncFileName`, or "sync.json" when unset. */
   driveFileName: () => string;
   findSyncFileId: (token: string) => Promise<DriveFindResult>;

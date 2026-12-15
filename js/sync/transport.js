@@ -13,6 +13,10 @@
 /** @typedef {import("../types.js").DriveUploadResult}      DriveUploadResult */
 /** @typedef {import("../types.js").RedirectCallbackResult} RedirectCallbackResult */
 /** @typedef {import("../types.js").SyncPayload}            SyncPayload */
+/** @typedef {import("../types.js").DriveListedFile}        DriveListedFile */
+/** @typedef {import("../types.js").DriveListResult}        DriveListResult */
+/** @typedef {import("../types.js").DriveFileDownload}      DriveFileDownload */
+/** @typedef {import("../types.js").DriveFileUpload}        DriveFileUpload */
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const DRIVE_UPLOAD_API = "https://www.googleapis.com/upload/drive/v3";
@@ -384,14 +388,42 @@ async function fetchUserInfo(token) {
 
 // ── Drive API primitives ──────────────────────────────────────────────────────
 
-// Returns { res, status, ok, etag } — never throws on HTTP errors, only on
-// network-level failures (no connection, timeout etc.).
+// Every Drive request gives up after DRIVE_TIMEOUT_MS and ends as status 0 (2단계 계획 전체 제약). The sync cycle holds the
+// `bible-drive-sync` lock across its requests, so one that never answers would keep every other tab from syncing.
+const DRIVE_TIMEOUT_MS = 30_000;
+
+/**
+ * Run one Drive operation (the request and the reading of its body) under DRIVE_TIMEOUT_MS. `run` gets the signal to hand to
+ * fetch; past the limit the request is aborted and `onTimeout()` is the result. A timer rather than AbortSignal.timeout, as in
+ * fetchUserInfo: it ends the wait where AbortController is missing too.
+ * @template T
+ * @param {(signal: AbortSignal | undefined) => Promise<T>} run
+ * @param {() => T} onTimeout
+ * @returns {Promise<T>}
+ */
+async function _driveTimed(run, onTimeout) {
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  /** @type {Promise<T>} */
+  const timedOut = new Promise((resolve) => {
+    timer = setTimeout(() => { ctrl?.abort(); resolve(onTimeout()); }, DRIVE_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([run(ctrl?.signal), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Returns { res, status, ok, etag } — never throws on HTTP errors, only on network-level failures (no connection, an
+// aborted request). Callers run it inside _driveTimed and pass its `signal`, so the time limit covers the body read too.
 /**
  * @param {string} path
  * @param {DriveFetchOptions} opts
  * @returns {Promise<DriveFetchResult>}
  */
-async function driveFetch(path, { token, method = "GET", body, headers = {}, ifMatch } = /** @type {DriveFetchOptions} */ ({})) {
+async function driveFetch(path, { token, method = "GET", body, headers = {}, ifMatch, signal } = /** @type {DriveFetchOptions} */ ({})) {
   /** @type {Record<string, string>} */
   const fetchHeaders = {
     Authorization: `Bearer ${token}`,
@@ -401,6 +433,7 @@ async function driveFetch(path, { token, method = "GET", body, headers = {}, ifM
   /** @type {RequestInit} */
   const opts = { method, headers: fetchHeaders };
   if (body !== undefined && body !== null) opts.body = body;
+  if (signal) opts.signal = signal;
   const res = await fetch(`${DRIVE_API}${path}`, opts);
   return {
     res,
@@ -409,6 +442,143 @@ async function driveFetch(path, { token, method = "GET", body, headers = {}, ifM
     etag: res.headers.get("ETag") ?? null,
   };
 }
+
+/** @param {unknown} v @returns {string | null} */
+const _str = (v) => (typeof v === "string" ? v : null);
+
+// ── Per-device files (2단계 계획 작업 3) ──────────────────────────────────────
+
+const _LIST_FIELDS = "nextPageToken,files(id,name,md5Checksum,version,modifiedTime,createdTime)";
+
+// Every file in appDataFolder, every page. No `q`: the cycle sorts the names itself (drive-files.js), and a file it does not
+// know is still listed so it is never taken for "missing". A page that fails fails the whole listing (status, `files: []`) —
+// a partial list would read as files gone from Drive. An unreadable body is status 0.
+/**
+ * @param {string} token
+ * @returns {Promise<DriveListResult>}
+ */
+function listAppFiles(token) {
+  /** @param {number} status @returns {DriveListResult} */
+  const failed = (status) => ({ status, files: [] });
+  return _driveTimed(async (signal) => {
+    try {
+      /** @type {DriveListedFile[]} */
+      const files = [];
+      /** @type {string | null} */
+      let pageToken = null;
+      let status = 0;
+      do {
+        const params = new URLSearchParams({ spaces: "appDataFolder", pageSize: "1000", fields: _LIST_FIELDS });
+        if (pageToken) params.set("pageToken", pageToken);
+        const r = await driveFetch(`/files?${params}`, { token, signal });
+        if (!r.ok) return failed(r.status);
+        status = r.status;
+        let data;
+        try { data = await r.res.json(); } catch { return failed(0); }
+        for (const f of Array.isArray(data?.files) ? data.files : []) {
+          if (typeof f?.id !== "string" || typeof f?.name !== "string") continue;
+          files.push({
+            id: f.id,
+            name: f.name,
+            md5: _str(f.md5Checksum),
+            version: _str(f.version),
+            modifiedTime: _str(f.modifiedTime),
+            createdTime: _str(f.createdTime),
+          });
+        }
+        pageToken = typeof data?.nextPageToken === "string" && data.nextPageToken !== "" ? data.nextPageToken : null;
+      } while (pageToken);
+      return { status, files };
+    } catch { return failed(0); }
+  }, () => failed(0));
+}
+
+// A file's content, parsed as JSON. `body` is null on any failure; a 2xx whose body cannot be read is status 0.
+/**
+ * @param {string} token
+ * @param {string} id
+ * @returns {Promise<DriveFileDownload>}
+ */
+function downloadFile(token, id) {
+  /** @param {number} status @returns {DriveFileDownload} */
+  const failed = (status) => ({ status, body: null });
+  return _driveTimed(async (signal) => {
+    try {
+      const r = await driveFetch(`/files/${encodeURIComponent(id)}?alt=media`, { token, signal });
+      if (!r.ok) return failed(r.status);
+      /** @type {unknown} */
+      let body;
+      try { body = await r.res.json(); } catch { return failed(0); }
+      return { status: r.status, body };
+    } catch { return failed(0); }
+  }, () => failed(0));
+}
+
+const _UPLOAD_FIELDS = "fields=id,version,md5Checksum";
+
+// Write `text` to the file `id` (PATCH, media upload), or create `name` in appDataFolder (multipart POST) when there is no id.
+// `file` is the id, version and md5 from a 2xx answer (null if the body cannot be read: the write happened all the same);
+// a non-2xx status passes through — 404 for an id that no longer exists, so the cycle can create the file anew.
+/**
+ * @param {string} token
+ * @param {{ id?: string, name: string, text: string }} upload
+ * @returns {Promise<DriveFileUpload>}
+ */
+function uploadFile(token, { id, name, text }) {
+  /** @param {number} status @returns {DriveFileUpload} */
+  const failed = (status) => ({ ok: false, status, file: null });
+  return _driveTimed(async (signal) => {
+    try {
+      /** @type {RequestInit} */
+      let init;
+      /** @type {string} */
+      let url;
+      if (id) {
+        url = `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(id)}?uploadType=media&${_UPLOAD_FIELDS}`;
+        init = {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: text,
+        };
+      } else {
+        url = `${DRIVE_UPLOAD_API}/files?uploadType=multipart&${_UPLOAD_FIELDS}`;
+        const form = new FormData();
+        form.append("metadata", new Blob([JSON.stringify({ name, parents: ["appDataFolder"] })], { type: "application/json" }));
+        form.append("file", new Blob([text], { type: "application/json" }));
+        init = { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form };
+      }
+      if (signal) init.signal = signal;
+      const res = await fetch(url, init);
+      if (!res.ok) return failed(res.status);
+      /** @type {DriveFileUpload["file"]} */
+      let file = null;
+      try {
+        const meta = await res.json();
+        if (typeof meta?.id === "string") {
+          file = { id: meta.id, version: _str(meta.version), md5: _str(meta.md5Checksum) };
+        }
+      } catch { /* body unreadable — the write happened; the next listing shows the file */ }
+      return { ok: true, status: res.status, file };
+    } catch { return failed(0); }
+  }, () => failed(0));
+}
+
+// Delete a file. Returns { ok, status } — 404 means it was already gone; 0 = network error or the time limit.
+/**
+ * @param {string} token
+ * @param {string} fileId
+ * @returns {Promise<{ ok: boolean, status: number }>}
+ */
+function deleteFile(token, fileId) {
+  return _driveTimed(async (signal) => {
+    try {
+      const { ok, status } = await driveFetch(`/files/${encodeURIComponent(fileId)}`, { token, method: "DELETE", signal });
+      return { ok, status };
+    } catch { return { ok: false, status: 0 }; }
+  }, () => ({ ok: false, status: 0 }));
+}
+
+// ── sync.json (1단계; 작업 6이 상태 기계를 바꾸며 지운다) ─────────────────────
 
 // The Drive file this page syncs with: "sync.json" on the production host, "dev-sync.json" elsewhere, set by
 // drive-sync.js (`window._syncFileName`, the same host rule as the client ID). dev and production share one Google Cloud
@@ -430,11 +600,11 @@ function _driveFileName() {
  * @param {string} token
  * @returns {Promise<import("../types.js").DriveFindResult>}
  */
-async function findSyncFileId(token) {
-  try {
+function findSyncFileId(token) {
+  return _driveTimed(async (signal) => { try {
     const { res, ok, status } = await driveFetch(
       `/files?spaces=appDataFolder&fields=files(id)&q=name='${_driveFileName()}'`,
-      { token }
+      { token, signal }
     );
     if (!ok) return { fileId: null, fileIds: [], status };
     let data;
@@ -443,7 +613,7 @@ async function findSyncFileId(token) {
     const fileIds = [];
     for (const f of data.files ?? []) if (typeof f?.id === "string") fileIds.push(f.id);
     return { fileId: fileIds[0] ?? null, fileIds, status };
-  } catch { return { fileId: null, fileIds: [], status: 0 }; }
+  } catch { return { fileId: null, fileIds: [], status: 0 }; } }, () => ({ fileId: null, fileIds: [], status: 0 }));
 }
 
 // Returns { doc, etag, status } or { doc: null, etag: null, status } on any
@@ -456,12 +626,12 @@ async function findSyncFileId(token) {
  * @param {{ ifNoneMatch?: string | null }} [opts]
  * @returns {Promise<DriveDownloadResult>}
  */
-async function downloadSyncFile(token, fileId, { ifNoneMatch } = {}) {
-  try {
+function downloadSyncFile(token, fileId, { ifNoneMatch } = {}) {
+  return _driveTimed(async (signal) => { try {
     /** @type {Record<string, string>} */
     const headers = {};
     if (ifNoneMatch) headers["If-None-Match"] = ifNoneMatch;
-    const { res, ok, etag, status } = await driveFetch(`/files/${fileId}?alt=media`, { token, headers });
+    const { res, ok, etag, status } = await driveFetch(`/files/${fileId}?alt=media`, { token, headers, signal });
     // 304 Not Modified: ok is false (only 2xx is "ok"), no body to parse.
     // Caller relies on the cached etag — we don't echo it back here.
     if (status === 304) return { doc: null, etag: null, status: 304 };
@@ -471,7 +641,7 @@ async function downloadSyncFile(token, fileId, { ifNoneMatch } = {}) {
     // status 0 like a network error; read as the 2xx it came with, it settled as "no remote doc".
     try { doc = await res.json(); } catch { return { doc: null, etag: null, status: 0 }; }
     return { doc, etag, status };
-  } catch { return { doc: null, etag: null, status: 0 }; }
+  } catch { return { doc: null, etag: null, status: 0 }; } }, () => ({ doc: null, etag: null, status: 0 }));
 }
 
 // Returns { ok, status, etag }. Never throws.
@@ -482,9 +652,9 @@ async function downloadSyncFile(token, fileId, { ifNoneMatch } = {}) {
  * @param {{ fileId?: string; ifMatch?: string | null }} [opts]
  * @returns {Promise<DriveUploadResult>}
  */
-async function uploadSyncFile(token, body, { fileId, ifMatch } = {}) {
+function uploadSyncFile(token, body, { fileId, ifMatch } = {}) {
   const bodyStr = JSON.stringify(body);
-  try {
+  return _driveTimed(async (signal) => { try {
     /** @type {Response} */
     let res;
     /** @type {string | null} */
@@ -500,6 +670,7 @@ async function uploadSyncFile(token, body, { fileId, ifMatch } = {}) {
         method: "PATCH",
         headers,
         body: bodyStr,
+        signal,
       });
       etag = res.headers.get("ETag");
     } else {
@@ -511,6 +682,7 @@ async function uploadSyncFile(token, body, { fileId, ifMatch } = {}) {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         body: form,
+        signal,
       });
       etag = res.headers.get("ETag");
       // The create answers with the new file's metadata — its id lets the cycle cache the file without
@@ -523,20 +695,7 @@ async function uploadSyncFile(token, body, { fileId, ifMatch } = {}) {
       }
     }
     return { ok: res.ok, status: res.status, etag: etag ?? null };
-  } catch { return { ok: false, status: 0, etag: null }; }
-}
-
-// Delete the sync file. Returns { ok, status } — 404 means it was already gone; 0 = network error.
-/**
- * @param {string} token
- * @param {string} fileId
- * @returns {Promise<{ ok: boolean, status: number }>}
- */
-async function deleteSyncFile(token, fileId) {
-  try {
-    const { ok, status } = await driveFetch(`/files/${fileId}`, { token, method: "DELETE" });
-    return { ok, status };
-  } catch { return { ok: false, status: 0 }; }
+  } catch { return { ok: false, status: 0, etag: null }; } }, () => ({ ok: false, status: 0, etag: null }));
 }
 
 window.syncTransport = {
@@ -549,12 +708,18 @@ window.syncTransport = {
   refreshAccessToken,
   revokeToken,
   fetchUserInfo,
+  DRIVE_TIMEOUT_MS,
   driveFetch,
+  listAppFiles,
+  downloadFile,
+  uploadFile,
+  deleteFile,
   driveFileName: _driveFileName,
   findSyncFileId,
   downloadSyncFile,
   uploadSyncFile,
-  deleteSyncFile,
+  // The old name the state machine still calls; 작업 6 moves it to deleteFile.
+  deleteSyncFile: deleteFile,
 };
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that

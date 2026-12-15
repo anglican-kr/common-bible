@@ -1,11 +1,10 @@
 // ── Unit tests for js/sync/transport.js ─────────────────────────────────────
 // Run with: node --test tests/unit/transport.test.js
 //
-// Currently exercises the PKCE primitives + `/token` endpoint helpers.
-// Drive REST helpers (findSyncFileId / downloadSyncFile / uploadSyncFile /
-// deleteSyncFile) are not yet covered; future cases will land here under
-// additional `// ── <영역> ──` sections (per ADR-013 2026-05-09 naming
-// convention: one test file per source module).
+// Exercises the PKCE primitives, the `/token` endpoint helpers, user info and
+// the Drive REST helpers (the per-device file requests of 2단계 계획 작업 3,
+// their 30 s time limit, and the sync.json helpers task 6 removes), one
+// `// ── <영역> ──` section each (ADR-013: one test file per source module).
 //
 // Loads transport.js into a vm context with location/sessionStorage/fetch
 // stubs and Node's real Web Crypto. The RFC 7636 §4.2 verifier→challenge
@@ -509,4 +508,139 @@ test("29. fetchUserInfo는 15초 안에 답이 없으면 status 0으로 끝내�
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(norm(result), { ok: false, status: 0, email: null, sub: null });
   assert.equal(signal?.aborted, true, "보낸 요청은 취소한다");
+});
+
+// ── Drive files (2단계 계획 작업 3) ──────────────────────────────────────────
+// 기기마다 기능별 파일: appDataFolder의 모든 파일을 쪽마다 읽고, 받고, 올리고, 지운다. 드라이브 요청은 모두
+// DRIVE_TIMEOUT_MS(30초)가 지나면 중단하고 status 0으로 끝낸다.
+
+/** A fetch that answers each call with the next of `pages` ([status, body]), recording URLs. */
+const pagedFetch = (pages) => {
+  let i = 0;
+  return async () => {
+    const [status, body] = pages[Math.min(i++, pages.length - 1)];
+    return { ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => body };
+  };
+};
+
+test("30. listAppFiles reads every page", async () => {
+  const { transport, fetchCalls } = loadTransport({
+    fetch: pagedFetch([
+      [200, { nextPageToken: "p2", files: [
+        { id: "A", name: "bookmarks-x.json", md5Checksum: "m1", version: "3", modifiedTime: "2026-12-15T00:00:00Z", createdTime: "2026-12-01T00:00:00Z" },
+        { id: 7, name: "bad-id.json" },
+        { id: "N" },
+      ] }],
+      [200, { files: [{ id: "B", name: "sync.json", md5Checksum: 5, version: "9" }] }],
+    ]),
+  });
+  const res = norm(await transport.listAppFiles("t"));
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.files, [
+    { id: "A", name: "bookmarks-x.json", md5: "m1", version: "3", modifiedTime: "2026-12-15T00:00:00Z", createdTime: "2026-12-01T00:00:00Z" },
+    { id: "B", name: "sync.json", md5: null, version: "9", modifiedTime: null, createdTime: null },
+  ], "id와 이름이 문자열이 아닌 건은 건너뛰고, 형식이 틀린 칸은 null");
+  assert.equal(fetchCalls.length, 2);
+  assert.equal(new URL(fetchCalls[0].url).searchParams.get("pageToken"), null);
+  assert.equal(new URL(fetchCalls[1].url).searchParams.get("pageToken"), "p2");
+  assert.equal(fetchCalls[0].init.headers.Authorization, "Bearer t");
+});
+
+test("31. a failed second page fails the listing", async () => {
+  const failed = loadTransport({ fetch: pagedFetch([[200, { nextPageToken: "p2", files: [{ id: "A", name: "a" }] }], [503, {}]]) });
+  assert.deepEqual(norm(await failed.transport.listAppFiles("t")), { status: 503, files: [] });
+  const unreadable = loadTransport({
+    fetch: driveResponse(200, async () => { throw new SyntaxError("cut"); }),
+  });
+  assert.deepEqual(norm(await unreadable.transport.listAppFiles("t")), { status: 0, files: [] }, "읽지 못한 본문은 0");
+  const network = loadTransport({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
+  assert.deepEqual(norm(await network.transport.listAppFiles("t")), { status: 0, files: [] });
+});
+
+test("32. the list asks for md5Checksum, version, modifiedTime and createdTime", async () => {
+  const { transport, fetchCalls } = loadTransport({ fetch: pagedFetch([[200, { files: [] }]]) });
+  assert.deepEqual(norm(await transport.listAppFiles("t")), { status: 200, files: [] });
+  const url = new URL(fetchCalls[0].url);
+  assert.equal(url.origin + url.pathname, "https://www.googleapis.com/drive/v3/files");
+  assert.equal(url.searchParams.get("spaces"), "appDataFolder");
+  assert.equal(url.searchParams.get("pageSize"), "1000");
+  assert.equal(url.searchParams.get("fields"), "nextPageToken,files(id,name,md5Checksum,version,modifiedTime,createdTime)");
+  assert.equal(url.searchParams.has("q"), false, "이름으로 거르지 않고 모두 읽는다");
+});
+
+test("33. downloadFile returns the body, a failure's status, and 0 for an unreadable 2xx", async () => {
+  const ok = loadTransport({ fetch: driveResponse(200, async () => ({ schemaVersion: 1 })) });
+  assert.deepEqual(norm(await ok.transport.downloadFile("t", "fid")), { status: 200, body: { schemaVersion: 1 } });
+  assert.equal(ok.fetchCalls[0].url, "https://www.googleapis.com/drive/v3/files/fid?alt=media");
+  const failed = loadTransport({ fetch: driveResponse(401, async () => ({})) });
+  assert.deepEqual(norm(await failed.transport.downloadFile("t", "fid")), { status: 401, body: null });
+  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("cut"); }) });
+  assert.deepEqual(norm(await unreadable.transport.downloadFile("t", "fid")), { status: 0, body: null });
+});
+
+test("34. uploadFile creates with name and parent and returns id, version and md5", async () => {
+  const { transport, fetchCalls } = loadTransport({
+    fetch: driveResponse(200, async () => ({ id: "fid-new", version: "1", md5Checksum: "abc" })),
+  });
+  const res = norm(await transport.uploadFile("t", { name: "bookmarks-x.json", text: '{"a":1}' }));
+  assert.deepEqual(res, { ok: true, status: 200, file: { id: "fid-new", version: "1", md5: "abc" } });
+  const call = fetchCalls[0];
+  assert.equal(call.init.method, "POST");
+  assert.equal(call.url, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,version,md5Checksum");
+  assert.equal(call.init.headers.Authorization, "Bearer t");
+  assert.deepEqual(JSON.parse(await call.init.body.get("metadata").text()), { name: "bookmarks-x.json", parents: ["appDataFolder"] });
+  assert.equal(await call.init.body.get("file").text(), '{"a":1}');
+  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("cut"); }) });
+  assert.deepEqual(norm(await unreadable.transport.uploadFile("t", { name: "n", text: "{}" })), { ok: true, status: 200, file: null },
+    "본문을 읽지 못해도 올리기는 됐다");
+});
+
+test("35. uploadFile updates by id and passes a 404 through", async () => {
+  const { transport, fetchCalls } = loadTransport({
+    fetch: driveResponse(200, async () => ({ id: "fid", version: "8", md5Checksum: "m8" })),
+  });
+  const res = norm(await transport.uploadFile("t", { id: "fid", name: "bookmarks-x.json", text: '{"b":2}' }));
+  assert.deepEqual(res, { ok: true, status: 200, file: { id: "fid", version: "8", md5: "m8" } });
+  const call = fetchCalls[0];
+  assert.equal(call.init.method, "PATCH");
+  assert.equal(call.url, "https://www.googleapis.com/upload/drive/v3/files/fid?uploadType=media&fields=id,version,md5Checksum");
+  assert.equal(call.init.body, '{"b":2}');
+  assert.equal(call.init.headers["Content-Type"], "application/json");
+  const gone = loadTransport({ fetch: driveResponse(404, async () => ({ error: {} })) });
+  assert.deepEqual(norm(await gone.transport.uploadFile("t", { id: "fid", name: "n", text: "{}" })), { ok: false, status: 404, file: null });
+  const network = loadTransport({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
+  assert.deepEqual(norm(await network.transport.uploadFile("t", { name: "n", text: "{}" })), { ok: false, status: 0, file: null });
+});
+
+test("36. deleteFile deletes by id; deleteSyncFile stays as its old name", async () => {
+  const { transport, fetchCalls } = loadTransport({ fetch: driveResponse(204, async () => ({})) });
+  assert.deepEqual(norm(await transport.deleteFile("t", "fid")), { ok: true, status: 204 });
+  assert.equal(fetchCalls[0].init.method, "DELETE");
+  assert.equal(fetchCalls[0].url, "https://www.googleapis.com/drive/v3/files/fid");
+  assert.equal(transport.deleteSyncFile, transport.deleteFile);
+});
+
+test("37. a request that never answers ends with status 0 after DRIVE_TIMEOUT_MS", async () => {
+  /** @type {{ delay: number }[]} */
+  const timers = [];
+  /** @type {AbortSignal[]} */
+  const signals = [];
+  const { transport, ctx } = loadTransport({
+    fetch: (_url, init) => { signals.push(init.signal); return new Promise(() => {}); },
+  });
+  assert.equal(transport.DRIVE_TIMEOUT_MS, 30_000);
+  // The time limit fires at once: every call below would otherwise wait forever.
+  ctx.setTimeout = (fn, delay) => { timers.push({ delay }); fn(); return 0; };
+  assert.deepEqual(norm(await transport.listAppFiles("t")), { status: 0, files: [] });
+  assert.deepEqual(norm(await transport.downloadFile("t", "fid")), { status: 0, body: null });
+  assert.deepEqual(norm(await transport.uploadFile("t", { name: "n", text: "{}" })), { ok: false, status: 0, file: null });
+  assert.deepEqual(norm(await transport.uploadFile("t", { id: "fid", name: "n", text: "{}" })), { ok: false, status: 0, file: null });
+  assert.deepEqual(norm(await transport.deleteFile("t", "fid")), { ok: false, status: 0 });
+  assert.deepEqual(norm(await transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 0 });
+  assert.deepEqual(norm(await transport.downloadSyncFile("t", "fid")), { doc: null, etag: null, status: 0 });
+  assert.deepEqual(norm(await transport.uploadSyncFile("t", { schemaVersion: 2 })), { ok: false, status: 0, etag: null });
+  assert.equal(timers.length, 8);
+  assert.ok(timers.every((t) => t.delay === 30_000), "모두 30초");
+  assert.equal(signals.length, 8);
+  assert.ok(signals.every((s) => s?.aborted === true), "보낸 요청은 모두 취소한다");
 });
