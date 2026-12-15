@@ -1909,6 +1909,8 @@ declare global {
       recordPath: (path: string) => void;
       rememberCalendarView: () => void;
       rememberReadingDate: (date: string) => void;
+      // 그 주소를 떠날 때 기억한 스크롤. 「오늘」이 같은 시간대의 읽던 자리로 돌아갈 때 읽는다(ADR-084 §3)
+      scrollOf: (path: string) => number | null;
       lastCalendarView: () => string;
       isCalendarListPath: (path: string) => boolean;
       calendarTabDest: () => string;

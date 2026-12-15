@@ -7125,12 +7125,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
     --bar-icon-shift: calc((var(--touch-target) - var(--bar-icon)) / 2 + var(--bar-glyph-inset));
     --bar-icon-shift-sm: calc((var(--icon-btn-touch) - var(--bar-icon)) / 2 + var(--bar-glyph-inset-fill));
   }
-  /* ‹의 누르는 영역을 날짜 칸과 0.1rem 겹쳐 날짜 칸의 폭을 지킨다. 겹치지 않으면 폭 320px, 글자 24px에서 날짜 글씨가
-     한 단계 준다. 날짜 칸은 누르는 곳이 아니고 ‹ 그림은 단추의 왼쪽 끝에서 15px 넘게 안쪽이라 글자를 덮지 않는다. */
-  .lect-bar-end {
-    margin-inline-start: -0.1rem;
-    margin-inline-end: calc(-1 * var(--bar-icon-shift));
-  }
+  .lect-bar-end { margin-inline-end: calc(-1 * var(--bar-icon-shift)); }
   #page-title > .title-bookmark-btn,
   #page-title > .title-actions { right: calc(-1 * var(--bar-icon-shift-sm)); }
   /* 「전체 선택」은 글자 단추라 안쪽 여백만큼 민다 */
@@ -7145,7 +7140,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   #page-title:has(> .title-bookmark-btn:not(.has-bookmark, .is-list)) { padding-inline-end: calc(var(--icon-btn-touch) - var(--bar-icon-shift-sm)); }
   #page-title:has(> .title-actions) { padding-inline-end: calc(var(--icon-btn-touch) * 2 + var(--space-1) - var(--bar-icon-shift-sm)); }
 
-  /* 캘린더와 전례독서(ADR-062 §2): 글자 칸이 남는 폭을 다 쓰고 단추 칸은 늘 오른쪽 끝이다. */
+  /* 캘린더와 전례독서(ADR-085 §1): 글자 칸이 남는 폭을 다 쓰고 그 안에 달이나 날짜와 ‹ ›가 왼쪽부터 선다. 그 뒤는 비고, 단추 칸(「오늘」, 월간
+     달력 단추)은 늘 오른쪽 끝이다. */
   #page-title:has(> .lect-bar-title) {
     display: flex;
     align-items: center;
@@ -7161,10 +7157,22 @@ body.cites-shown .note-anchor--variant:focus-visible {
     overflow: hidden;
     text-align: start;
   }
+  /* 글자 묶음은 views.js `fitDateCell`이 고른 표기의 가장 긴 글의 폭으로 둔다(ADR-085 §2). 날을 옮겨도 뒤의 ‹ ›가 움직이지 않는다. */
+  .lect-bar-title .fit-text { display: inline-block; }
+  .lect-bar-title > .lect-datenav-btn,
+  .lect-bar-title > .cal-picker-step {
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+  }
+  /* ‹가 글자 칸과 8px 겹쳐 글자에 붙어 보인다(큰 화면의 `.lect-bar-mid`와 같다). 글자 칸은 누르는 곳이 아니고, 달력의 제목 단추는 펼침 표시 뒤의
+     여백만 덮인다. ‹를 위에 두어 누르는 영역을 지킨다. */
+  .lect-bar-title > .lect-date + .lect-datenav-btn,
+  .lect-bar-title > .cal-picker-title + .cal-picker-step { margin-inline-start: -8px; }
   .lect-bar-end { flex-shrink: 0; }
-  /* 달력이 열린 동안에는 달력의 머리가 상단 바의 글자와 ‹ › 자리에 들어온다(ADR-062 §3, calendar.js `mountPickerHead`). */
+  /* 달력이 열린 동안에는 달력의 머리가 상단 바의 글자와 ‹ › 자리에 들어온다(ADR-062 §3, ADR-085 §3, calendar.js `mountPickerHead`). */
   #page-title:has(> .lect-bar-title > .cal-picker-title) > .lect-bar-title > .lect-date,
-  #page-title:has(> .lect-bar-end > .cal-picker-step) > .lect-bar-end > .lect-datenav-btn { display: none; }
+  .lect-bar-title:has(> .cal-picker-step) > .lect-datenav-btn { display: none; }
   /* 패널 안의 머리 줄은 머리가 상단 바로 가 비었으면 감춘다. 열린 채 상단 바가 날짜 줄이 아닌 화면(실패 화면)으로 바뀌면
      머리가 패널로 돌아와 보인다. 닫을 때도 돌아오지만(`mountPickerHead`) 접혀 올라가는 동안에는 감춘다. */
   .cal-picker-head:not(:has(.cal-picker-step)),
@@ -7182,13 +7190,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
   .lect-bar-title > .cal-picker-title[hidden] { display: none; }
   .lect-bar-title > .cal-picker-title .title-back-icon { width: 0.7em; height: 0.7em; }
-  .lect-bar-end > .cal-picker-step {
-    flex-shrink: 0;
-    margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2);
-  }
+  .lect-bar-title > .cal-picker-step { margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2); }
   /* 상단 바에 들어온 달력의 ‹ ›는 상단 바의 ‹ ›와 같은 크기와 선 굵기다. */
-  .lect-bar-end > .cal-picker-step .title-back-icon { width: var(--bar-icon); height: var(--bar-icon); }
-  .lect-bar-end > .cal-picker-step .title-back-icon path { stroke-width: var(--bar-stroke); }
+  .lect-bar-title > .cal-picker-step .title-back-icon { width: var(--bar-icon); height: var(--bar-icon); }
+  .lect-bar-title > .cal-picker-step .title-back-icon path { stroke-width: var(--bar-stroke); }
 }
 
 @media (max-width: 480px) {

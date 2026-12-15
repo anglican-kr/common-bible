@@ -1,15 +1,18 @@
-"""E2E: 작은 화면의 상단 바 — 제목은 왼쪽, 단추는 오른쪽 (ADR-062).
+"""E2E: 작은 화면의 상단 바 — 제목은 왼쪽, 단추는 오른쪽 (ADR-062, ADR-085).
 
   ① 모든 화면에서 제목은 왼쪽에서 시작하고 단추는 오른쪽 끝이다. 맨 오른쪽 그림은 제목과 같은 여백에서 끝난다(§1)
-  ② 캘린더와 전례독서: 왼쪽에 달이나 날짜, 오른쪽에 ‹ › 「오늘」 월간 달력 단추. 두 화면에서 단추의 자리가 같다(§2)
+  ② 캘린더와 전례독서: 왼쪽에 달이나 날짜와 ‹ ›, 오른쪽 끝에 「오늘」 월간 달력 단추(ADR-085 §1). 날을 옮겨도 ‹ ›가 움직이지 않고(ADR-085 §2),
+     두 화면에서 「오늘」과 월간 달력 단추의 자리가 같다
   ③ 달과 날짜의 표기 — 폭에 따라 「2027년 1월 2일」, 「27년 1월 2일」, 「1월 2일」. 가장 긴 날짜로 정해 날을 옮겨도 같다. 가장 큰 글자에
      320px보다 좁은 화면에서는 제목 글씨를 줄인다(§4)
-  ④ 달력을 내리면 달력의 머리가 상단 바의 글자와 ‹ › 자리에 들어가고, ‹ ›는 달력만 옮기며, 닫으면 돌아온다(§3)
+  ④ 달력을 내리면 달력의 머리가 상단 바의 글자와 ‹ › 자리에 들어가고(달력의 ‹ ›는 머리의 제목 바로 오른쪽, ADR-085 §3), ‹ ›는 달력만
+     옮기며, 닫으면 돌아온다(§3)
   ⑤ 「오늘」은 오늘의 날을 적은 캘린더 아이콘이고 월간 달력 단추와 크기가 같다(§5). ‹ ›의 그림도 같은 크기다. 큰 화면의 ‹ ›는 캘린더와
-     전례독서에서 같은 자리다
+     전례독서에서 같은 자리다. 오늘의 전례독서에서는 「오늘」을 숨기고 자리를 남긴다(ADR-084 §1)
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
+import datetime
 import re
 
 import pytest
@@ -126,18 +129,24 @@ def test_bookmark_list_title_does_not_run_under_its_buttons(browser):
 BARS = [("/calendar/list/2027-01-15", ".cal-list .cal-row"), ("/lectionary/2027-01-02", ".lect-day")]
 
 
+# 상단 바의 단추: 글자 칸의 ‹ ›(ADR-085 §1)와 오른쪽 칸의 단추를 문서의 차례로
+BAR_CONTROLS = "#page-title > .lect-bar-title > .lect-datenav-btn, #page-title > .lect-bar-end > *"
+
+
 def _bar_controls(page):
     return page.evaluate(
-        """() => [...document.querySelectorAll('#page-title > .lect-bar-end > *')]
+        """(sel) => [...document.querySelectorAll(sel)]
             .filter((e) => e.getClientRects().length)
             .map((e) => { const r = e.getBoundingClientRect();
               return { kind: e.matches('.lect-today') ? 'today' : e.matches('.cal-picker-trigger') ? 'calendar' : e.dataset.focusKey,
-                       left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10 }; })"""
+                       left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10 }; })""",
+        BAR_CONTROLS,
     )
 
 
 def test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right(browser):
-    """② 왼쪽에 달이나 날짜, 오른쪽에 ‹ › 「오늘」 월간 달력 단추가 화면의 차례와 문서의 차례로 같다. 두 화면에서 단추의 자리가 같다."""
+    """② 왼쪽에 달이나 날짜와 ‹ ›, 오른쪽 끝에 「오늘」 월간 달력 단추가 화면의 차례와 문서의 차례로 같다(ADR-085 §1). 두 화면에서 「오늘」과
+    월간 달력 단추의 자리가 같다."""
     ctx = _context(browser)
     page = ctx.new_page()
     seen = []
@@ -149,14 +158,33 @@ def test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right(browser)
         assert [c["kind"] for c in controls] == ["prev", "next", "today", "calendar"], path
         assert all(a["right"] <= b["left"] + 0.5 for a, b in zip(controls, controls[1:])), path
         assert abs(page.evaluate(GLYPH_RIGHT, "#page-title .cal-picker-trigger") - right) <= 1.5, path
-        # 글자 칸은 ‹의 누르는 영역과 0.1rem만 겹치고(그림을 키우며 줄어든 칸의 폭을 되찾는다, 사용자 결정 2026-11-29) ‹ 그림보다 8px 넘게 앞에서
-        # 끝난다
-        cell = _box(page, "#page-title > .lect-bar-title")["right"]
-        rem = page.evaluate("() => parseFloat(getComputedStyle(document.documentElement).fontSize)")
-        assert abs(cell - controls[0]["left"] - 0.1 * rem) <= 0.5, path
-        assert cell + 8 <= page.evaluate(GLYPH_LEFT, "#page-title > .lect-bar-end > a.lect-datenav-btn"), path
-        seen.append(controls)
+        # ‹의 누르는 영역은 글자 칸과 8px 겹치고(큰 화면과 같다), 보이는 글은 ‹ 그림보다 8px 넘게 앞에서 끝난다(ADR-085 §2)
+        cell = _box(page, "#page-title > .lect-bar-title > .lect-date")["right"]
+        assert abs(cell - 8 - controls[0]["left"]) <= 0.5, path
+        text = page.evaluate("""() => [...document.querySelectorAll('#page-title .fit-len')].find((e) => e.getClientRects().length)
+            .getBoundingClientRect().right""")
+        assert text + 8 <= page.evaluate(GLYPH_LEFT, "#page-title > .lect-bar-title > a.lect-datenav-btn"), path
+        # › 와 「오늘」 사이는 비어 있다
+        assert controls[2]["left"] - controls[1]["right"] > 20, path
+        seen.append(controls[2:])
     assert seen[0] == seen[1]
+    ctx.close()
+
+
+@pytest.mark.parametrize("width, dates", [
+    (390, [("/lectionary/2027-01-02", ".lect-day"), ("/lectionary/2027-12-28", ".lect-day"), ("/lectionary/2027-09-09", ".lect-day")]),
+    (390, [("/calendar/list/2027-01-15", ".cal-list .cal-row"), ("/calendar/list/2027-12-15", ".cal-list .cal-row")]),
+    (320, [("/lectionary/2027-01-02", ".lect-day"), ("/lectionary/2027-12-28", ".lect-day")]),
+], ids=["390px-lectionary", "390px-calendar", "320px-lectionary"])
+def test_steps_stay_put_from_date_to_date(browser, width, dates):
+    """② 글자 칸이 고른 표기의 가장 긴 글의 폭이라 1월 2일에서 12월 28일로 옮겨도 ‹ ›가 움직이지 않는다(ADR-085 §2)."""
+    ctx = _context(browser, width=width)
+    page = ctx.new_page()
+    seen = []
+    for path, ready in dates:
+        _open(page, path, ready)
+        seen.append([_box(page, f"#page-title a.lect-datenav-btn[data-focus-key='{k}']")["left"] for k in ("prev", "next")])
+    assert all(abs(a[0] - seen[0][0]) <= 0.5 and abs(a[1] - seen[0][1]) <= 0.5 for a in seen), seen
     ctx.close()
 
 
@@ -175,7 +203,7 @@ def test_date_length_follows_the_width(browser, width, path, ready, shown):
     full = "2027년 1월 2일 (토)" if "lectionary" in path else "2027년 1월"
     assert page.locator("#page-title .lect-date .sr-only").text_content() == full
     assert page.locator("#page-title .cal-picker-trigger").get_attribute("aria-label").startswith(full)
-    # 한 줄이고 날짜 칸 안에서 끝난다. 칸은 ‹ 그림 앞에서 끝난다(`test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right`)
+    # 한 줄이고 날짜 칸 안에서 끝난다. 글은 ‹ 그림 앞에서 끝난다(`test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right`)
     text = page.evaluate(
         """() => { const e = [...document.querySelectorAll('#page-title .fit-len')].find((x) => x.getClientRects().length);
             return { rects: e.getClientRects().length, right: e.getBoundingClientRect().right }; }"""
@@ -195,9 +223,10 @@ def test_date_length_is_chosen_by_the_longest_date(browser):
     ctx.close()
 
 
-# 2026-11-29에 다시 잰 폭이다. 글자 24px의 「12월 28일」은 폭 320px에는 들어가고, 319-305px에서 한 단계, 304-296px에서 두 단계를 줄인다.
-# 320px은 상단 바 아이콘을 키운 뒤에도(2026-11-29) 줄이지 않는다. ‹가 날짜 칸과 겹치지 않으면 한 단계 줄였다
-@pytest.mark.parametrize("width, step", [(320, None), (310, "title-shrink-1"), (300, "title-shrink-2")])
+# CI(Ubuntu의 글꼴)에서 잰 폭이다. 2026-11-29에는 글자 24px의 「12월 28일」이 폭 320px에는 들어가고, 319-305px에서 한 단계, 304-296px에서
+# 두 단계를 줄였다. ‹ ›를 날짜 바로 오른쪽으로 옮기며(ADR-085) 글자의 자리가 5.6px 넓어져(‹의 겹침이 0.1rem에서 8px로) 한 단계는 313-300px쯤,
+# 두 단계는 298-291px쯤이다. 300px은 2026-12-15에 CI에서 한 단계였다
+@pytest.mark.parametrize("width, step", [(320, None), (310, "title-shrink-1"), (295, "title-shrink-2")])
 def test_date_shrinks_its_font_when_even_the_shortest_length_does_not_fit(browser, width, step):
     """③ 글자 24px에서 폭 320px은 「12월 28일」이 그대로 들어가고, 그보다 좁으면 장 제목처럼 제목 글씨를 한 단계씩 줄인다. 잘리지 않는다."""
     ctx = _context(browser, width=width, height=568, font=24)
@@ -224,7 +253,8 @@ def test_date_shrinks_its_font_when_even_the_shortest_length_does_not_fit(browse
     ("/calendar/list/2027-01-15", ".cal-list .cal-row", "2027년 1월"),
 ])
 def test_open_calendar_puts_its_head_in_the_bar(browser, path, ready, title):
-    """④ 달력을 내리면 머리가 상단 바로 올라오고, ‹ ›는 달력만 옮기며, 닫으면 상단 바가 돌아온다(ADR-062 §3)."""
+    """④ 달력을 내리면 머리가 상단 바로 올라오고(달력의 ‹ ›는 머리 제목 바로 오른쪽, ADR-085 §3), ‹ ›는 달력만 옮기며, 닫으면 상단 바가
+    돌아온다(ADR-062 §3)."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page, path, ready)
@@ -241,20 +271,23 @@ def test_open_calendar_puts_its_head_in_the_bar(browser, path, ready, title):
     assert not page.locator("#page-title .lect-date").is_visible()
     assert page.locator("#page-title a.lect-datenav-btn").count() == 2
     assert all(not a.is_visible() for a in page.locator("#page-title a.lect-datenav-btn").all())
-    steps = page.locator("#page-title > .lect-bar-end > .cal-picker-step")
+    steps = page.locator("#page-title > .lect-bar-title > .cal-picker-step")
     assert steps.count() == 2
+    # 달력의 ‹ ›는 머리 제목과 8px 겹쳐 그 바로 오른쪽이다. 「오늘」과 월간 달력 단추는 그대로다
+    assert abs(_box(page, "#page-title > .lect-bar-title > .cal-picker-step")["left"]
+               - (_box(page, "#page-title > .lect-bar-title > button.cal-picker-title")["right"] - 8)) <= 0.5
     opened = page.evaluate(
         """() => [...document.querySelectorAll('#page-title > .lect-bar-end > *')].filter((e) => e.getClientRects().length)
             .map((e) => Math.round(e.getBoundingClientRect().left * 10) / 10)"""
     )
-    assert opened == [c["left"] for c in before]
+    assert opened == [c["left"] for c in before[2:]]
     assert not page.locator(".cal-picker .cal-picker-head").is_visible()
     # 달력의 머리 줄이 없어 요일 머리가 달력의 맨 위다
     assert _box(page, ".cal-picker-days thead")["top"] - _box(page, ".cal-picker")["top"] < 16
 
     # ‹ ›는 달력만 옮긴다 — 아래 화면과 주소는 그대로다
     url = page.url
-    press_center(page, "#page-title > .lect-bar-end > .cal-picker-step >> nth=1")
+    press_center(page, "#page-title > .lect-bar-title > .cal-picker-step >> nth=1")
     page.wait_for_timeout(200)
     assert page.evaluate(SHOWN_DATE) == "2027년 2월"
     assert page.url == url
@@ -290,7 +323,7 @@ def test_year_picker_head_in_the_bar_stays_left_of_the_steps(browser, width, sho
         page.wait_for_timeout(200)
     state = page.evaluate(
         """() => { const h = document.querySelector('#page-title > .lect-bar-title > span.cal-picker-title:not([hidden])');
-            const step = document.querySelector('#page-title > .lect-bar-end > .cal-picker-step').getBoundingClientRect();
+            const step = document.querySelector('#page-title > .lect-bar-title > .cal-picker-step').getBoundingClientRect();
             const len = [...h.querySelectorAll('.fit-len')].find((e) => e.getClientRects().length);
             const r = len.getBoundingClientRect();
             return { text: len.textContent, full: h.dataset.text, sr: h.querySelector('.sr-only')?.textContent ?? null,
@@ -300,7 +333,7 @@ def test_year_picker_head_in_the_bar_stays_left_of_the_steps(browser, width, sho
     assert re.match(r"^\d{4}-\d{4}년$", state["full"]), state   # 알리는 글은 늘 전체 해
     assert state["sr"] == state["full"], state   # 스크린 리더는 머리를 전체 해로 읽는다(보이는 표기는 숨긴다, 코드 리뷰 2026-11-29)
     assert state["lines"] == 1, state
-    assert state["right"] <= state["step"] + 0.5, state
+    assert state["right"] <= state["step"] + 8.5, state   # ‹의 누르는 영역은 머리와 8px 겹친다(ADR-085 §2)
     ctx.close()
 
 
@@ -311,7 +344,7 @@ def test_closing_the_calendar_from_its_head_gives_focus_to_the_button(browser):
     _open(page, "/lectionary/2027-01-02", ".lect-day")
     page.locator("#page-title .cal-picker-trigger").click()
     page.wait_for_selector(".cal-picker:not([hidden]) .cal-picker-day")
-    page.locator("#page-title > .lect-bar-end > .cal-picker-step").first.focus()
+    page.locator("#page-title > .lect-bar-title > .cal-picker-step").first.focus()
     page.keyboard.press("Escape")
     page.wait_for_timeout(400)
     assert page.evaluate("() => document.activeElement.matches('#page-title .cal-picker-trigger')")
@@ -328,8 +361,8 @@ def test_today_icon_shows_the_day(browser):
         today = page.locator("#page-title .lect-today")
         assert today.get_attribute("aria-label") == f"오늘, {m}월 {d}일"
         assert today.locator(".lect-today-num").text_content() == str(d)
-        # 캘린더의 「오늘」은 시각으로 탭을 고르고(ADR-066 §2), 감사성찬례 탭의 「오늘」은 감사성찬례 탭이다(ADR-060 §1)
-        assert today.get_attribute("href") == ("/lectionary?office=auto" if path.startswith("/calendar") else "/lectionary")
+        # 캘린더와 전례독서의 「오늘」은 시각으로 탭을 고른다(ADR-066 §2, ADR-084 §2)
+        assert today.get_attribute("href") == "/lectionary?office=auto"
         assert today.locator("use").get_attribute("href") == "#tab-glyph-calendar"
         box = _box(page, "#page-title .lect-today")
         assert box["width"] >= 44
@@ -347,12 +380,61 @@ def test_today_icon_shows_the_day(browser):
     ctx.close()
 
 
+def test_today_is_hidden_on_todays_lectionary_and_keeps_its_place(browser):
+    """⑤ 전례독서가 오늘이면 어느 탭이든 「오늘」을 숨기고 같은 크기의 빈 칸을 남긴다. 다른 날로 옮겨 「오늘」이 나타나도 ‹ ›와 달력 단추가 움직이지
+    않는다. 캘린더의 「오늘」은 그대로다(ADR-084 §1)."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 12))
+    _open(page, "/lectionary", ".lect-day")
+    assert page.locator("#page-title a.lect-today").count() == 0
+    slot = page.locator("#page-title > .lect-bar-end > span.lect-today")
+    assert slot.get_attribute("aria-hidden") == "true" and slot.get_attribute("data-focus-key") is None
+    hidden = [_box(page, s) for s in ("#page-title .lect-today", "#page-title a[data-focus-key='next']", "#page-title .cal-picker-trigger")]
+    for tab in ("?office=morning", "?office=evening"):
+        _open(page, f"/lectionary/2027-01-02{tab}", ".lect-reading .verse")
+        assert page.locator("#page-title a.lect-today").count() == 0, tab
+    _open(page, "/lectionary/2027-01-03", ".lect-day")
+    assert page.locator("#page-title a.lect-today").count() == 1
+    shown = [_box(page, s) for s in ("#page-title .lect-today", "#page-title a[data-focus-key='next']", "#page-title .cal-picker-trigger")]
+    assert shown == hidden
+    _open(page, "/calendar/list", ".cal-list .cal-row")
+    assert page.locator("#page-title a.lect-today").count() == 1
+    ctx.close()
+
+
+def test_today_follows_the_date_after_midnight(browser):
+    """⑤ 앱을 켜 둔 채 날이 바뀌면 다시 볼 때 그린 날과 오늘을 견주어, 어제를 보던 화면에는 「오늘」이 나타나고 내일을 보던 화면에서는 숨는다
+    (ADR-084 §1). 숨는 「오늘」에 포커스가 있었으면 날짜 고르기 단추로 옮긴다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 23, 50))
+    _open(page, "/lectionary", ".lect-day")
+    assert page.locator("#page-title a.lect-today").count() == 0
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 3, 0, 10))
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    today = page.locator("#page-title a.lect-today")
+    assert today.count() == 1
+    assert today.get_attribute("aria-label") == "오늘, 1월 3일"
+    assert today.get_attribute("href") == "/lectionary?office=auto"
+    # 내일(1월 3일)을 보던 화면은 자정을 넘기면 오늘이라 숨는다
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 23, 50))
+    _open(page, "/lectionary/2027-01-03", ".lect-day")
+    page.locator("#page-title a.lect-today").focus()
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 3, 0, 10))
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    assert page.locator("#page-title a.lect-today").count() == 0
+    assert page.evaluate("() => document.activeElement.matches('#page-title .cal-picker-trigger')")
+    ctx.close()
+
+
 # 화면에서의 선 굵기(px) — CSS가 속성을 덮으므로 계산된 값을 읽는다. 탭 바 아이콘은 svg에 굵기가 있다
 SCREEN_STROKE = """(g) => { const shape = g.querySelector('[stroke-width]') ?? g;
   return Math.round(g.getScreenCTM().a * parseFloat(getComputedStyle(shape).strokeWidth) * 100) / 100; }"""
-# 상단 바 오른쪽 칸의 보이는 그림마다 상자 크기와 화면에서의 선 굵기
+# 상단 바의 ‹ ›(ADR-085 §1)와 오른쪽 칸의 보이는 그림마다 상자 크기와 화면에서의 선 굵기
 BAR_ICON_SIZES = f"""() => {{ const stroke = {SCREEN_STROKE};
-  return [...document.querySelectorAll('#page-title > .lect-bar-end svg')].filter((g) => g.getClientRects().length)
+  return [...document.querySelectorAll('#page-title > .lect-bar-title > :is(.lect-datenav-btn, .cal-picker-step) svg, #page-title > .lect-bar-end svg')]
+    .filter((g) => g.getClientRects().length)
     .map((g) => {{ const r = g.getBoundingClientRect();
       return {{ svg: [Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10], stroke: stroke(g) }}; }}); }}"""
 
@@ -376,7 +458,7 @@ def test_steps_are_the_same_size_as_the_other_bar_icons(browser, path, ready):
     )
     assert widths[1] < widths[0], widths
     press_center(page, "#page-title .cal-picker-trigger")
-    page.wait_for_selector("#page-title > .lect-bar-end > .cal-picker-step")
+    page.wait_for_selector("#page-title > .lect-bar-title > .cal-picker-step")
     page.wait_for_timeout(400)
     opened = page.evaluate(BAR_ICON_SIZES)
     assert opened == closed
@@ -423,14 +505,14 @@ def test_redrawing_the_bar_keeps_the_focus_on_the_calendar_head(browser, path, r
     page.locator("#page-title .cal-picker-trigger").click()
     page.wait_for_selector(".cal-picker:not([hidden]) .cal-picker-day")
     page.wait_for_timeout(400)
-    step = "#page-title > .lect-bar-end > .cal-picker-step:nth-of-type(2)"
+    step = "#page-title > .lect-bar-title > .cal-picker-step >> nth=1"
     page.locator(step).focus()
-    page.evaluate("() => { window.__end = document.querySelector('#page-title > .lect-bar-end'); }")
+    page.evaluate("() => { window.__cell = document.querySelector('#page-title > .lect-bar-title'); }")
     page.evaluate("() => { localStorage.setItem('bible-lectionary-alt-show', '1'); window.redrawIfSyncedSettingsChanged(); }")
-    page.wait_for_function("() => !window.__end.isConnected && document.querySelector('#page-title > .lect-bar-end > .cal-picker-step')")
+    page.wait_for_function("() => !window.__cell.isConnected && document.querySelector('#page-title > .lect-bar-title > .cal-picker-step')")
     page.wait_for_timeout(300)
     assert page.evaluate("""() => { const a = document.activeElement;
-        return a.matches('#page-title > .lect-bar-end > .cal-picker-step') && a.getAttribute('aria-label') === '다음 달'; }""")
+        return a.matches('#page-title > .lect-bar-title > .cal-picker-step') && a.getAttribute('aria-label') === '다음 달'; }""")
     ctx.close()
 
 

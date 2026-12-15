@@ -37,7 +37,7 @@ import {
   applyTitleCompactness, buildFitText,
 } from "./views.js";
 import {
-  shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
+  LECTIONARY_TODAY_BY_TIME, shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
   CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME,
 } from "./lectionary.js";
 import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
@@ -118,12 +118,6 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
 // block and lectionary's LECTIONARY_MODEL block alongside, so parseDate /
 // addDays / liturgicalYearOf / shortName / statusSuffix are the real functions.
 // Names here must not collide with those blocks — they share one vm context.
-
-/**
- * 오늘의 전례독서 주소. 탭은 전례독서 화면이 기기의 시각으로 고른다(ADR-066 §2). 오늘은 날짜 없이 `/lectionary`라 다음 날 다시 열면 그날이다.
- * 목록의 줄도 같은 쿼리(`?office=auto`)를 붙인다.
- */
-const LECTIONARY_TODAY_BY_TIME = "/lectionary?office=auto";
 
 /** 월간 표 — 6주 × 7일. 달마다 줄 수가 바뀌지 않아 이전/다음 달로 넘겨도 표가 뛰지 않는다(설계서 §4.9 의 42칸). */
 const CAL_WEEKS = 6;
@@ -1803,8 +1797,8 @@ function ensurePicker() {
 }
 
 /**
- * 작은 화면에서 달력이 열린 동안 달력의 머리(제목 단추와 ‹ ›)를 상단 바의 글자 칸과 ‹ › 자리에 넣는다(ADR-062 §3). 상단 바의 글자와 ‹ ›는
- * 그동안 CSS가 숨긴다(`#page-title:has(.cal-picker-title)`). 패널이 닫히면, 그리고 큰 화면의 팝오버에서는 패널의 머리로 돌려놓는다. 상단 바를 다시 그리면
+ * 작은 화면에서 달력이 열린 동안 달력의 머리(제목 단추와 ‹ ›)를 상단 바의 글자 칸에 넣는다(ADR-062 §3). 달력의 ‹ ›는 제목 바로 오른쪽이다
+ * (ADR-085 §3). 상단 바의 글자와 ‹ ›는 그동안 CSS가 숨긴다(`#page-title:has(.cal-picker-title)`). 패널이 닫히면, 그리고 큰 화면의 팝오버에서는 패널의 머리로 돌려놓는다. 상단 바를 다시 그리면
  * (목록의 범위 끝, 받은 설정) 새 줄에 다시 넣는다(`adoptPickerTrigger`). 다른 화면으로 가면 새 줄을 그리며 빠지고, 다음에 열 때 제자리로 돌아온다.
  * 요소를 옮기므로 처리기와 이름은 그대로다.
  */
@@ -1813,17 +1807,15 @@ function mountPickerHead() {
   if (!p) return;
   const bar = document.getElementById("page-title");
   const cell = bar?.querySelector(":scope > .lect-bar-title");
-  const end = bar?.querySelector(":scope > .lect-bar-end");
   // 옛 줄과 함께 문서에서 빠진 머리 단추에 포커스가 있었으면 다시 넣은 뒤 돌려준다
   const lost = pickerHeadFocus && !pickerHeadFocus.isConnected ? pickerHeadFocus : null;
   const giveBack = () => {
     const active = document.activeElement;
     if (lost && lost.isConnected && !lost.hidden && (!active || active === document.body)) focusInPicker(lost);
   };
-  if (p.overlay.isOpen && !window.matchMedia(LARGE_LAYOUT_QUERY).matches && cell && end) {
-    const moved = p.title.parentElement !== cell || p.prev.parentElement !== end;
-    if (p.title.parentElement !== cell) cell.append(p.title, p.heading);
-    if (p.prev.parentElement !== end) end.prepend(p.prev, p.next);
+  if (p.overlay.isOpen && !window.matchMedia(LARGE_LAYOUT_QUERY).matches && cell) {
+    const moved = p.title.parentElement !== cell || p.prev.parentElement !== cell;
+    if (moved) cell.append(p.title, p.heading, p.prev, p.next);
     // Already in place (the bar's observer firing after `adoptPickerTrigger` did the move): nothing to fit again.
     if (moved) applyTitleCompactness();
     giveBack();
@@ -1832,8 +1824,12 @@ function mountPickerHead() {
   const wasInBar = p.title.parentElement !== p.head;
   if (wasInBar) {
     p.head.prepend(p.title, p.heading);
-    // 상단 바에서 줄인 표기(「1월」)를 패널 안에서는 쓰지 않는다. 패널 안의 머리는 줄이지 않는다(큰 화면의 팝오버와 같다)
-    for (const holder of [...p.title.querySelectorAll(".fit-text"), ...p.heading.querySelectorAll(".fit-text")]) if (holder instanceof HTMLElement) holder.dataset.len = "0";
+    // 상단 바에서 줄인 표기(「1월」)와 고정한 폭(views.js `fitDateCell`, ADR-085 §2)을 패널 안에서는 쓰지 않는다. 패널 안의 머리는 줄이지 않는다
+    // (큰 화면의 팝오버와 같다)
+    p.title.style.minWidth = "";
+    for (const holder of [...p.title.querySelectorAll(".fit-text"), ...p.heading.querySelectorAll(".fit-text")]) {
+      if (holder instanceof HTMLElement) { holder.dataset.len = "0"; holder.style.minWidth = ""; }
+    }
   }
   if (p.prev.parentElement !== p.steps) p.steps.append(p.prev, p.next);
   // 열린 채 상단 바가 날짜 줄이 아닌 화면(실패 화면)으로 바뀌었으면 머리는 패널 안에 보인다(CSS). 거기서 포커스를 돌려준다

@@ -372,8 +372,9 @@ def test_alternatives_are_picked_with_chips(mobile_context):
 
 # ── ④ 날짜 이동, 「오늘」, 내려오는 달력 ──
 
-def test_date_steps_and_today_keep_the_tab(mobile_context):
-    """아침기도와 저녁기도 탭에서는 ‹ ›로 날을 옮겨도, 「오늘」을 눌러도 같은 탭이다(ADR-060 §1)."""
+def test_date_steps_keep_the_tab_and_today_picks_it_by_the_time(mobile_context):
+    """아침기도와 저녁기도 탭에서는 ‹ ›로 날을 옮겨도 같은 탭이다(ADR-060 §1). 「오늘」은 보던 탭이 아니라 시각으로 고른다(ADR-084 §2). 17시
+    전에 저녁기도 탭에서 누르면 오늘의 감사성찬례다."""
     page = mobile_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     _open(page, "lectionary/2026-11-26?office=evening")
@@ -386,17 +387,17 @@ def test_date_steps_and_today_keep_the_tab(mobile_context):
     page.wait_for_url(f"{BASE}/lectionary/2026-11-26?office=evening")
     # 주소는 누르자마자 바뀌고 머리는 본문을 받은 뒤에 다시 그린다. 새 머리를 기다리지 않으면 다시 그리는 순간에 사라지는 옛 단추를 잰다
     page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-26']")
+    assert page.get_attribute("#page-title a.lect-today", "href") == "/lectionary?office=auto"
     press_center(page, "#page-title a.lect-today")
-    page.wait_for_url(f"{BASE}/lectionary?office=evening")
-    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-17']")
-    assert [t[2] for t in _tabs(page)] == [None, None, "page"]
-    # 오늘의 주소에는 날짜가 없고, 탭도 그 주소에 붙는다
-    assert [t[1] for t in _tabs(page)] == ["/lectionary", "/lectionary?office=morning", "/lectionary?office=evening"]
-    # 감사성찬례 탭에서는 그대로 탭 없는 주소다
-    press_center(page, "#lect-tabs-slot .lect-tab[href='/lectionary']")
+    # 감사성찬례 탭은 탭 없는 주소다(ADR-066 §3)
     page.wait_for_url(f"{BASE}/lectionary")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-17']")
     # 감사성찬례 탭의 본문(그날의 독서)을 받은 뒤에 머리와 탭 줄을 다시 그린다. 그 전의 ›는 저녁기도 탭의 다음 날로 간다
     page.wait_for_selector("#lect-tabs-slot .lect-tab[href='/lectionary'][aria-current='page']")
+    # 오늘의 주소에는 날짜가 없고, 탭도 그 주소에 붙는다
+    assert [t[1] for t in _tabs(page)] == ["/lectionary", "/lectionary?office=morning", "/lectionary?office=evening"]
+    # 오늘의 전례독서에는 「오늘」이 없다(ADR-084 §1)
+    assert page.locator("#page-title a.lect-today").count() == 0
     press_center(page, "#page-title a.lect-datenav-btn[aria-label='다음날']")
     page.wait_for_url(f"{BASE}/lectionary/2026-11-18")
 

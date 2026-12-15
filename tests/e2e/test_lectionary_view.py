@@ -1617,11 +1617,12 @@ def test_redraws_keep_keyboard_focus_on_the_pressed_control(desktop_context):
     _enter_on(page, ".lect-collects .lect-collect-num >> nth=1")
     page.wait_for_selector(".lect-collects .lect-collect-num.active[aria-label='본기도 2']")
     assert _focused(page) == {"key": "collect:2", **ok}
-    # 오늘 — 브라우저의 날짜로
+    # 오늘 — 브라우저의 날짜로. 오늘의 전례독서에는 「오늘」이 없어(ADR-084 §1) 포커스는 날짜 고르기 단추가 넘겨받는다
     today = datetime.date(*page.evaluate("() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()]; }"))
     _enter_on(page, "#page-title .lect-today")
     page.wait_for_selector(f".lect-date time[datetime='{today.isoformat()}']")
-    assert _focused(page) == {"key": "today", **ok}
+    assert page.locator("#page-title a.lect-today").count() == 0
+    assert _focused(page) == {"key": "date-picker-title", **ok}
     # 계산 범위 끝 — 9999-12-31 에는 「다음날」이 없다(그 화면의 「전날」은 있다)
     _open(page, "lectionary/9999-12-30")
     _enter_on(page, ".lect-datenav-btn[aria-label='다음날']")
@@ -1821,7 +1822,7 @@ def test_gospel_copy_bridges_verse_numbers_absent_in_translation(desktop_context
 
 def _title_date(page):
     """머리에 보이는 날짜 글자(표기 셋 가운데 보이는 것, ADR-062 §4)와 「오늘」, 앞뒤 단추, 달력 단추의 자리. `start`는 상단 바의 글이 시작하는 자리다.
-    `cell`은 날짜 칸의 오른쪽 끝이다. 칸은 ‹의 누르는 영역과 0.1rem 겹치므로(2026-11-29) 글자는 ‹ 단추가 아니라 칸 안에서 끝나는지 본다. 칸이 ‹
+    `cell`은 날짜 칸의 오른쪽 끝이다. 칸은 ‹의 누르는 영역과 8px 겹치므로(ADR-085 §2) 글자는 ‹ 단추가 아니라 칸 안에서 끝나는지 본다. 글자가 ‹
     그림 앞에서 끝나는 것은 `test_small_top_bar.py`가 본다."""
     return page.evaluate("""() => {
       const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -1831,7 +1832,7 @@ def _title_date(page):
       return { text: shown.textContent, left: d.left, right: d.right, top: d.top, bottom: d.bottom, lines: shown.getClientRects().length,
                start: title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft),
                todayLeft: t.left, todayRight: t.right, todayMid: (t.top + t.bottom) / 2,
-               prev: r("#page-title a.lect-datenav-btn[aria-label='전날']").left, cell: r('#page-title > .lect-bar-title').right,
+               prev: r("#page-title a.lect-datenav-btn[aria-label='전날']").left, cell: r('#page-title > .lect-bar-title > .lect-date').right,
                next: r("#page-title a.lect-datenav-btn[aria-label='다음날']").right,
                view: r('#page-title .title-view-btn').left,
                height: r('#page-title').height, scrollWidth: document.documentElement.scrollWidth };
@@ -1839,7 +1840,7 @@ def _title_date(page):
 
 
 def test_title_row_is_the_date_nav_with_the_date_at_the_left(mobile_context):
-    """머리의 제목 자리가 날짜 이동 줄이고 본문 맨 위의 날짜 줄은 없다. 작은 화면은 왼쪽에 날짜, 오른쪽에 ‹ › 「오늘」 달력 단추다(ADR-062 §2).
+    """머리의 제목 자리가 날짜 이동 줄이고 본문 맨 위의 날짜 줄은 없다. 작은 화면은 왼쪽에 날짜와 ‹ ›, 오른쪽에 「오늘」 달력 단추다(ADR-085 §1).
     보이는 날짜는 「2026년 12월 30일」이고 요일이 없으며, 스크린 리더는 전체 날짜를 읽는다(ADR-062 §4)."""
     page = mobile_context.new_page()
     _open(page, "lectionary/2026-12-30")
@@ -2641,7 +2642,7 @@ def test_settings_from_another_device_redraw_the_lectionary_under_the_open_calen
     # 달력의 머리는 다시 그린 상단 바에 그대로 있다(ADR-062 §3)
     assert page.evaluate("""() => { const bar = document.getElementById('page-title');
         const head = bar.querySelector(':scope > .lect-bar-title > button.cal-picker-title');
-        return !!head && head.getClientRects().length > 0 && bar.querySelectorAll(':scope > .lect-bar-end > .cal-picker-step').length === 2
+        return !!head && head.getClientRects().length > 0 && bar.querySelectorAll(':scope > .lect-bar-title > .cal-picker-step').length === 2
           && !bar.querySelector('.lect-date').getClientRects().length; }""")
     press_center(page, btn)
     page.wait_for_timeout(500)
@@ -2776,32 +2777,89 @@ def test_keyboard_focus_with_the_calendar_open_neither_jumps_nor_hides(mobile_co
     assert seen["inApp"] and seen["top"] >= seen["below"] - 1 and seen["bottom"] <= seen["h"], seen
 
 
-def test_today_always_opens_todays_lectionary_from_the_top(mobile_context):
-    """「오늘」을 누르면 오늘의 전례독서를 보고 있었든, 캘린더 목록에서 왔든 늘 오늘 전례독서의 맨 위부터 보인다(ADR-038 §3, 사용자 결정 2026-11-28).
-    자료가 이미 있는 기기에서는 새 화면이 뼈대보다 먼저 들어와, 뼈대가 스크롤을 맨 위로 눌러 주지 않는다. 문서 높이를 고정해 그 경우를 만든다."""
-    page = mobile_context.new_page()
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 28, 12))
-    pin = "() => { document.documentElement.style.minHeight = '30000px'; }"
-    _open(page, "lectionary")
+def _read_down(page):
+    """본문을 1500px쯤 내려 읽는다. 내린 자리를 돌려준다."""
     page.mouse.move(195, 500)
     page.mouse.wheel(0, 1500)
     page.wait_for_timeout(400)
-    assert page.evaluate("scrollY") > 1000
-    page.evaluate(pin)
-    press_center(page, "#page-title a[data-focus-key='today']")   # 오늘을 보다가
-    page.wait_for_timeout(800)
-    assert page.evaluate("[location.pathname, scrollY]") == ["/lectionary", 0]
-    page.mouse.wheel(0, 1500)
+    y = page.evaluate("scrollY")
+    assert y > 1000
+    return y
+
+
+def test_today_returns_to_the_reading_place_in_the_same_time_slot(mobile_context):
+    """「오늘」은 지금의 시간대가 오늘 그 시간대의 탭을 읽던 때와 같으면 그 화면의 읽던 자리로 연다. 다른 날에서 눌러도, 캘린더 목록에서 눌러도
+    같다(ADR-084 §3). 오늘의 전례독서에는 「오늘」이 없다(ADR-084 §1)."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 28, 12))
+    _open(page, "lectionary")   # 12시는 감사성찬례의 시간대다
+    assert page.locator("#page-title a.lect-today").count() == 0
+    read = _read_down(page)
+    press_center(page, "#page-title a[data-focus-key='next']")   # 다른 날을 보다가
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-29']")
     page.wait_for_timeout(400)
+    assert page.evaluate("scrollY") == 0
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-28']")
+    page.wait_for_timeout(800)
+    assert page.evaluate("location.pathname + location.search") == "/lectionary"
+    assert abs(page.evaluate("scrollY") - read) <= 2
+    press_center(page, "#tab-bar a[data-tab='calendar']")   # 캘린더 목록에서
+    page.wait_for_selector(".cal-list li[data-date]")
+    page.wait_for_timeout(600)
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_selector(".lectionary")
+    page.wait_for_timeout(800)
+    assert page.evaluate("location.pathname + location.search") == "/lectionary"
+    assert abs(page.evaluate("scrollY") - read) <= 2
+
+
+def test_today_returns_to_the_picked_choices_of_the_time_slot(mobile_context):
+    """읽던 화면의 주소에 적힌 것(낮기도에서 고른 시편)도 그대로 돌아온다(ADR-084 §3). 「예식문 전체」의 12시는 낮기도의 시간대다."""
+    page = mobile_context.new_page()
+    page.add_init_script("try { localStorage.setItem('bible-office-body', 'rite') } catch (e) {}")
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 28, 12))
+    _open(page, "lectionary?office=midday&psalm=2")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    read = _read_down(page)
+    press_center(page, "#page-title a[data-focus-key='prev']")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-27']")
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-28']")
+    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
+    page.wait_for_timeout(800)
+    assert page.evaluate("location.pathname + location.search") == "/lectionary?office=midday&psalm=2"
+    assert abs(page.evaluate("scrollY") - read) <= 2
+
+
+def test_today_opens_a_new_time_slot_from_the_top(mobile_context):
+    """시간대가 바뀌었거나 읽던 화면이 시간대의 탭이 아니면 「오늘」은 지금 시간대의 탭을 맨 위부터 연다(ADR-084 §3). 자료가 이미 있는 기기에서는
+    새 화면이 뼈대보다 먼저 들어와 뼈대가 스크롤을 맨 위로 눌러 주지 않는다. 문서 높이를 고정해 그 경우를 만든다."""
+    page = mobile_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 28, 12))
+    pin = "() => { document.documentElement.style.minHeight = '30000px'; }"
+    # 12시에 저녁기도를 미리 읽었다. 시간대의 탭이 아니라 기억하지 않는다
+    _open(page, "lectionary?office=evening")
+    _read_down(page)
     press_center(page, "#tab-bar a[data-tab='calendar']")
     page.wait_for_selector(".cal-list li[data-date]")
     page.wait_for_timeout(600)
-    assert page.evaluate("scrollY") > 1000
     page.evaluate(pin)
-    press_center(page, "#page-title a[data-focus-key='today']")   # 캘린더 목록에서
-    page.wait_for_selector(".lectionary")
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_selector(".lectionary .lect-reading .verse", timeout=20_000)
     page.wait_for_timeout(800)
-    assert page.evaluate("[location.pathname, scrollY]") == ["/lectionary", 0]
+    assert page.evaluate("[location.pathname + location.search, scrollY]") == ["/lectionary", 0]
+    # 감사성찬례를 읽다가 해 질 때(17시)가 지나 「오늘」을 누르면 저녁기도의 맨 위다
+    _read_down(page)
+    press_center(page, "#tab-bar a[data-tab='calendar']")
+    page.wait_for_selector(".cal-list li[data-date]")
+    page.wait_for_timeout(600)
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 28, 17, 30))
+    page.evaluate(pin)
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_selector(".lectionary .lect-reading .verse", timeout=20_000)
+    page.wait_for_timeout(800)
+    assert page.evaluate("[location.pathname + location.search, scrollY]") == ["/lectionary?office=evening", 0]
 
 
 def test_title_date_opens_the_picker_as_a_popover_on_desktop(desktop_context):

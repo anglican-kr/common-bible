@@ -58,7 +58,7 @@ import { eveningStartOf } from "./sunset.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
-  LARGE_LAYOUT_QUERY, isLargeLayout, datePickerTrigger, calendarDropTrigger, chapterTitle, holdResponsoryMarks,
+  LARGE_LAYOUT_QUERY, isLargeLayout, datePickerTrigger, calendarDropTrigger, DATE_PICKER_FOCUS_KEY, chapterTitle, holdResponsoryMarks,
   tabUnderlineSpot, slideTabUnderline, revealTopTab,
 } = window.appHelpers;
 const {
@@ -79,10 +79,23 @@ let committedTab = null;
 let committedRite = false;
 /**
  * 「오늘」을 눌러 가는 주소와 그 누름이 여는 라우트의 순번. 그 라우트의 그리기는 같은 날이어도 맨 위에서 시작한다(commit, 사용자 결정 2026-11-28).
+ * 같은 시간대의 읽던 화면으로 가면 그 자리다(`resumeOnNextDraw`, ADR-084 §3).
  * 순번이 다르면 그 라우트가 그리지 못하고 끝난 것이라(실패, 다른 화면으로 감) 뒤의 다시 그리기에 남기지 않는다.
  * @type {{ path: string, seq: number | null } | null}
  */
 let topOnNextDraw = null;
+/**
+ * 오늘의 시간대 탭을 마지막으로 그린 화면(ADR-084 §3, `noteSlotReading`). 「오늘」은 지금의 시간대가 이 시간대(같은 날, 같은 칸의 시작, 같은 탭과
+ * 시각으로 여는 전례, 같은 「성무일과」 설정)이면 이 주소로 가서 이 화면을 떠날 때의 스크롤로 돌아간다(tab-history.js `scrollOf`). 앱을 쓰는 동안만 둔다.
+ * @type {{ date: string, start: number, tab: LectionaryTabKey, obs: string | null, form: OfficeForm, path: string } | null}
+ */
+let slotReading = null;
+/**
+ * 「오늘」이 읽던 자리로 연 라우트의 순번과 그 스크롤(ADR-084 §3). 그 라우트의 그리기는 맨 위가 아니라 이 자리에서 시작한다(`scrollAfterDraw`).
+ * 순번이 다르면 그 라우트가 그리지 못하고 끝난 것이라 쓰지 않는다.
+ * @type {{ y: number, seq: number | null } | null}
+ */
+let resumeOnNextDraw = null;
 /**
  * 설정을 바꿔 이 화면을 다시 그리는 라우트의 순번과 그때 보던 스크롤(settings-ui.js `redrawThenAnnounce`). 라우터는 그리기 전에 「불러오는 중」을
  * 그려 페이지가 짧아지므로 스크롤이 맨 위로 간다. 맨 위부터 그리지 않는 그리기(`startsFromTop`)는 이 자리로 돌아간다. 순번이 다르면(다른 화면으로
@@ -209,6 +222,11 @@ const NO_PICKS = { of: {}, href: () => "" };
 // 감사성찬례 평일의 해와 이름이 같다(사용자 결정 2026-12-02). 감사성찬례의 해(가해 등)는 한 머리에 함께 적지 않는다(ADR-057 §3).
 /** @type {Record<1 | 2, string>} */
 const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
+/**
+ * 「오늘」이 가는 주소(ADR-084 §2, ADR-066 §2). 캘린더와 전례독서의 「오늘」이 같고, 탭은 전례독서 화면이 기기의 시각으로 고른다. 오늘은 날짜 없이
+ * `/lectionary`라 다음 날 다시 열면 그날이다.
+ */
+const LECTIONARY_TODAY_BY_TIME = "/lectionary?office=auto";
 
 /**
  * 시각으로 고르는 탭(ADR-074 §1. ADR-066 §1, ADR-068 §2, ADR-071 §2의 시각표를 대체했다). 0시부터 아침기도, 10시부터 감사성찬례(null), 해 질 때부터
@@ -1085,7 +1103,7 @@ function buildOfficeTabModel(day, tab, office, loaded, form = "readings") {
     loaded: fixed || loaded,
     readings: prayer ? prayer.readings : [],
     rite: fixed || form !== "readings",
-    hrefs: { prev: stepHref(day.date, -1, tab, form), next: stepHref(day.date, 1, tab, form), today: `/lectionary${officeQuery(tab, form)}` },
+    hrefs: { prev: stepHref(day.date, -1, tab, form), next: stepHref(day.date, 1, tab, form), today: LECTIONARY_TODAY_BY_TIME },
   };
 }
 
@@ -1185,6 +1203,22 @@ function timedLiturgyId(candidates, minutes, eveningStart) {
   if (minutes >= eveningStart) return eveningLiturgyId(candidates);
   const timed = TIMED_EUCHARISTS.find((t) => minutes >= t.from && minutes < t.to);
   return timed && candidates.some((c) => c.observance.id === timed.id && c.status === "proper") ? timed.id : null;
+}
+
+/**
+ * 시각으로 탭을 고르는 표에서 그 시각이 든 칸(시간대)이 시작하는 분(ADR-084 §3). 같은 날 두 시각의 시작이 같으면 같은 시간대다. 칸은 `officeTabAt`이
+ * 고르는 탭이 바뀌는 때와 그날 시각으로 여는 성탄 감사성찬례(`TIMED_EUCHARISTS`)의 처음과 끝에서 나뉜다. 그래서 「예식문 전체」의 10시대 감사성찬례와
+ * 14시부터의 감사성찬례, 자정부터의 밤기도와 21시부터의 밤기도는 탭이 같아도 다른 칸이다. 성 토요일의 저녁 전례(ADR-074 §5)는 해 질 때 시작해 이미
+ * 칸의 경계다.
+ * @param {number} minutes  기기 시각(자정부터의 분) @param {boolean} rite  설정 「성무일과」가 예식문 전체인가
+ * @param {number} eveningStart  저녁기도를 여는 시각(`officeTabAt`과 같다) @param {string} monthDay  그날의 "MM-DD"
+ * @returns {number}
+ */
+function slotStartAt(minutes, rite, eveningStart, monthDay) {
+  const starts = [0, 10 * 60, eveningStart];
+  if (rite) starts.push(5 * 60, 11 * 60, 14 * 60, 21 * 60);
+  for (const t of TIMED_EUCHARISTS) if (t.monthDay === monthDay) starts.push(t.from, t.to);
+  return Math.max(...starts.filter((s) => s <= minutes));
 }
 
 /**
@@ -1537,7 +1571,7 @@ function buildLectionaryModel(resolved, query, groupsOf, collectEntries, storedT
     hrefs: {
       prev: stepHref(date, -1),
       next: stepHref(date, 1),
-      today: "/lectionary",
+      today: LECTIONARY_TODAY_BY_TIME,
       tracks: trackHrefs,
       options: optionHrefs,
       collects: collects.map((_, j) => hrefFor(date, { ...base, collect: j + 1 }, defaults)),
@@ -1702,14 +1736,51 @@ function buildTodayIcon(href) {
   }, svg);
 }
 
-// 앱을 켜 둔 채 날이 바뀌면 다시 볼 때 「오늘」의 숫자와 이름을 그날로 고친다(ADR-062 §5). 가는 곳(`/lectionary`, 오늘 줄)은 늘 그날이다.
+/**
+ * 날짜 이동 줄의 「오늘」 자리(ADR-084 §1). 전례독서가 그린 날(`shownDate`)이 기기의 오늘이면 「오늘」과 같은 크기의 빈 칸이라 옆 단추가 움직이지
+ * 않는다. 캘린더는 그린 날을 주지 않아 늘 단추다. 빈 칸은 스크린 리더에 숨기고 포커스 열쇠가 없어, 다른 날이나 캘린더에서 누른 「오늘」의 포커스는
+ * 날짜 고르기 단추가 넘겨받는다(`data-focus-fallback`, 라우터의 `restoreFocusSpot`). 그린 날과 가는 곳을 적어 두어 날이 바뀌면 바꿔 그린다
+ * (아래 `visibilitychange`).
+ * @param {string} href @param {string | null} shownDate  "YYYY-MM-DD"
+ * @returns {HTMLElement}
+ */
+function buildTodaySlot(href, shownDate) {
+  if (shownDate && shownDate === todayKey(new Date())) {
+    return el("span", { className: "lect-today", "aria-hidden": "true", "data-date": shownDate, "data-href": href });
+  }
+  const today = buildTodayIcon(href);
+  today.dataset.focusFallback = DATE_PICKER_FOCUS_KEY;
+  if (shownDate) today.dataset.date = shownDate;
+  // 「오늘」로 가는 전례독서는 맨 위부터 그린다(commit). 새 탭으로 여는 클릭은 이 화면을 바꾸지 않으므로 남기지 않는다
+  today.addEventListener("click", (e) => {
+    // 이 처리기가 라우터(문서의 클릭 처리)보다 먼저 돌므로 이 누름의 라우트는 다음 순번이다
+    const seq = window.routeSeq?.();
+    if (!isModifiedClick(e)) topOnNextDraw = { path: new URL(href, location.origin).pathname, seq: seq === undefined ? null : seq + 1 };
+  });
+  return today;
+}
+
+// 앱을 켜 둔 채 날이 바뀌면 다시 볼 때 「오늘」의 숫자와 이름을 그날로 고친다(ADR-062 §5). 가는 곳(`/lectionary?office=auto`)은 늘 그날이다.
+// 전례독서는 그린 날을 다시 오늘과 견주어, 어제를 보던 화면에는 「오늘」을 보이고 내일을 보던 화면에서는 숨긴다(ADR-084 §1). 숨는 「오늘」에 포커스가
+// 있었으면 날짜 고르기 단추로 옮긴다
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   const now = new Date();
-  for (const a of document.querySelectorAll("#page-title .lect-today")) {
-    const num = a.querySelector(".lect-today-num");
+  for (const slot of document.querySelectorAll("#page-title .lect-today")) {
+    if (!(slot instanceof HTMLElement)) continue;
+    const date = slot.dataset.date ?? null;
+    const link = slot instanceof HTMLAnchorElement;
+    if (date && link === (date === todayKey(now))) {
+      const focused = slot === document.activeElement;
+      slot.replaceWith(buildTodaySlot(slot.dataset.href ?? slot.getAttribute("href") ?? LECTIONARY_TODAY_BY_TIME, date));
+      const picker = focused ? $title.querySelector(".cal-picker-trigger") : null;
+      if (picker instanceof HTMLElement) picker.focus({ preventScroll: true });
+      continue;
+    }
+    if (!link) continue;
+    const num = slot.querySelector(".lect-today-num");
     if (num) num.textContent = String(now.getDate());
-    a.setAttribute("aria-label", todayIconLabel(now));
+    slot.setAttribute("aria-label", todayIconLabel(now));
   }
 });
 
@@ -1717,24 +1788,20 @@ document.addEventListener("visibilitychange", () => {
  * 캘린더와 전례독서의 머리(DESIGN.md §6 「날짜 이동 줄」). 화면마다 다른 것은 글자(날짜 `<time>` · 달)와 라벨, 단추가 가는 곳뿐이다. 모두 문장 안
  * 요소(`<a>` · `<span>` · `<button>`)라 머리의 `<h1>` 안에 넣을 수 있다. 「오늘」의 `data-focus-key`는 `today` — 앞뒤 단추가 자리만 남는 범위
  * 끝에서 포커스가 돌아갈 대체 자리다.
- * - 작은 화면(ADR-062 §2): 왼쪽 칸(`.lect-bar-title`)에 글자, 오른쪽 칸(`.lect-bar-end`)에 ‹ › 「오늘」 월간 달력 단추. 단추는 오른쪽 끝에서부터
- *   늘 같은 자리라 글자 칸의 폭을 고정하지 않는다. 내려오는 달력이 열리면 calendar.js `mountPickerHead`가 달력의 머리를 이 두 칸에 넣는다.
+ * - 작은 화면(ADR-062 §2, ADR-085 §1): 왼쪽 칸(`.lect-bar-title`)에 글자와 ‹ ›, 오른쪽 칸(`.lect-bar-end`)에 「오늘」 월간 달력 단추. 왼쪽 칸이
+ *   남는 폭을 다 쓰고 그 안의 글자와 ‹ ›는 왼쪽에 붙어, 그 사이가 비어 보인다. 글자 묶음의 폭은 고른 표기의 가장 긴 글에 맞춰(views.js
+ *   `fitDateCell`, ADR-085 §2) 날을 옮겨도 ‹ ›가 움직이지 않는다. 내려오는 달력이 열리면 calendar.js `mountPickerHead`가 달력의 머리를 왼쪽 칸에 넣는다.
  * - 큰 화면(ADR-043 §1): ‹ 글자 › 「오늘」 보기 전환 단추가 한 덩어리로 가운데에 선다. 데스크톱에서 성서 목록으로 가는 길은 상단 바의 「성서」
  *   탭이다(ADR-043 §3).
  * 레이아웃이 바뀌면 다시 그린다(캘린더는 화면을, 전례독서는 이 줄을, 아래 `LARGE_LAYOUT_QUERY` 처리).
- * @param {{ title: HTMLElement, todayHref: string,
+ * @param {{ title: HTMLElement, todayHref: string, shownDate?: string,
  *   prev: { href: string | null, label: string }, next: { href: string | null, label: string },
  *   view?: { href: string, label: string, icon: string } | { trigger: HTMLElement } }} o
+ *   `shownDate`는 전례독서가 그린 날이다. 오늘이면 「오늘」 자리를 비운다(ADR-084 §1, `buildTodaySlot`)
  */
 function commitDateBar(o) {
   const small = !isLargeLayout();
-  const today = buildTodayIcon(o.todayHref);
-  // 「오늘」로 가는 전례독서는 맨 위부터 그린다(commit). 새 탭으로 여는 클릭은 이 화면을 바꾸지 않으므로 남기지 않는다
-  today.addEventListener("click", (e) => {
-    // 이 처리기가 라우터(문서의 클릭 처리)보다 먼저 돌므로 이 누름의 라우트는 다음 순번이다
-    const seq = window.routeSeq?.();
-    if (!isModifiedClick(e)) topOnNextDraw = { path: new URL(o.todayHref, location.origin).pathname, seq: seq === undefined ? null : seq + 1 };
-  });
+  const today = buildTodaySlot(o.todayHref, o.shownDate ?? null);
   const prev = buildDateStep("prev", o.prev.href, o.prev.label, small);
   const next = buildDateStep("next", o.next.href, o.next.label, small);
   const date = el("span", { className: "lect-date" }, o.title);
@@ -1749,9 +1816,9 @@ function commitDateBar(o) {
   }
   clearNode($title);
   if (small) {
-    end.append(prev, next, today);
+    end.appendChild(today);
     if (view) end.appendChild(view);
-    $title.append(el("span", { className: "lect-bar-title" }, date), end);
+    $title.append(el("span", { className: "lect-bar-title" }, date, prev, next), end);
   } else {
     end.appendChild(today);
     if (view) end.appendChild(view);
@@ -1786,7 +1853,8 @@ let titleModel = null;
  * 폭이 모자라면 「27년 1월 2일」, 「1월 2일」로 줄인다(ADR-062 §4, `titleDateLengths`). 스크린 리더는 늘 요일까지 전체 날짜를 읽는다(작은 화면은
  * 숨긴 글, 큰 화면은 날짜 단추의 이름). 오른쪽 단추는 마지막으로 쓴 보기의 그 날짜로 간다(ADR-038 §2).
  * 큰 화면의 날짜는 날짜 고르기 패널을 여는 단추다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 캘린더의 달 제목과 같은 단추이고 펼침 표시는 없다.
- * 세 탭의 줄이 같다(ADR-060 §1). 아침기도와 저녁기도 탭에서는 ‹ ›와 「오늘」이 같은 탭으로 간다(모델의 `hrefs`).
+ * 세 탭의 줄이 같다(ADR-060 §1). 성무일과 탭에서는 ‹ ›가 같은 탭으로 가고, 「오늘」은 어느 탭에서나 시각으로 고르는 주소로 간다(모델의 `hrefs`,
+ * ADR-084 §2). 그린 날이 오늘이면 「오늘」 자리를 비운다(ADR-084 §1).
  * @param {DateNavModel} m
  */
 function commitTitleDateNav(m) {
@@ -1804,6 +1872,7 @@ function commitTitleDateNav(m) {
     commitDateBar({
       title: label,
       todayHref: m.hrefs.today,
+      shownDate: m.date,
       prev: { href: m.hrefs.prev, label: "전날" },
       next: { href: m.hrefs.next, label: "다음날" },
       view: { trigger: drop },
@@ -1823,6 +1892,7 @@ function commitTitleDateNav(m) {
   commitDateBar({
     title: trigger,
     todayHref: m.hrefs.today,
+    shownDate: m.date,
     prev: { href: m.hrefs.prev, label: "전날" },
     next: { href: m.hrefs.next, label: "다음날" },
     view: toList
@@ -2813,8 +2883,8 @@ function announceDay(m) {
  * 이번 그리기를 맨 위에서 시작하는가. 그린 날짜와 탭을 기억한다.
  * 날짜가 바뀌면 새 날은 맨 위부터 — 날짜 이동은 스크롤해도 보이는 머리에 있어 읽던 자리에서 누른다. 자료가 이미 있으면
  * 스켈레톤이 그려지기 전에 이 화면이 들어와 스크롤이 그대로 남았다. 같은 날의 전례독서 목록 · 독서 카드는 누른 자리로 돌아오고(라우터),
- * 뒤로 가기는 이 뒤에 떠날 때의 스크롤을 되살린다(tab-history.js onRouteEnd). 「오늘」은 오늘을 보고 있었어도, 같은 날을 전에 그렸어도
- * 늘 맨 위부터다(사용자 결정 2026-11-28, ADR-038 §3). 같은 날이면 위의 규칙으로는 스크롤이 남는다.
+ * 뒤로 가기는 이 뒤에 떠날 때의 스크롤을 되살린다(tab-history.js onRouteEnd). 「오늘」은 같은 날을 전에 그렸어도 맨 위부터다(`topOnNextDraw`).
+ * 같은 날이면 위의 규칙으로는 스크롤이 남는다. 다만 같은 시간대의 읽던 화면으로 가는 「오늘」은 그 자리다(`scrollAfterDraw`, ADR-084 §3).
  * 탭도 스크롤해도 보이는 머리에 있어 읽던 자리에서 누른다. 탭을 바꾸면 본문이 통째로 바뀌므로 새 탭도 맨 위부터다(ADR-060 §1).
  * 아침기도와 저녁기도 탭의 형식(독서만, 예식문 전체)이 바뀌어도 본문이 통째로 바뀌므로 맨 위부터다(ADR-059 §1). 예식문 안에서 요일별 송가만
  * 켜고 끄면 독서 후 송가의 자리만 바뀌므로 보던 자리에서 다시 그린다. 초대 시편 칩과 같다(ADR-059 §1 「요일별 송가」, 2026-11-30).
@@ -2839,6 +2909,10 @@ function startsFromTop(date, tab, rite = false) {
 function scrollAfterDraw(fromTop) {
   const place = placeOnNextDraw;
   placeOnNextDraw = null;
+  // 「오늘」이 같은 시간대의 읽던 화면을 연 그리기는 그 자리다(ADR-084 §3). 날짜나 탭이 바뀌어 맨 위부터일 그리기도 그렇다
+  const resume = resumeOnNextDraw;
+  resumeOnNextDraw = null;
+  if (resume && (resume.seq === null || resume.seq === window.routeSeq?.())) return resume.y;
   if (fromTop) return 0;
   return place && (place.seq === null || place.seq === window.routeSeq?.()) ? place.y : null;
 }
@@ -3314,7 +3388,28 @@ async function renderFixedRite(id, resolved, date, base, parsed, riteReady, isSt
   if (address !== location.pathname + location.search) history.replaceState(history.state, "", address);
   // 아침기도와 저녁기도 탭은 설정의 형식으로 연다. 낮기도와 밤기도에는 이어 갈 형식이 없다(ADR-068 §1)
   commitOffice(tab, lectionaryTabs(base, id, address, settingForm(), showsFixed(id)), chapters, { blocks, collects, pickHref });
+  noteSlotReading(date, resolved, id, null);
   return `${shortName(tab.dayName)} ${OFFICE_NAME[id]}`;
+}
+
+/**
+ * 그린 화면이 오늘의 시간대 탭이면 그 주소와 시간대를 기억한다(ADR-084 §3, `slotReading`). 시간대 탭은 지금 시각으로 고르는 탭이고, 시각으로 여는
+ * 전례(부활밤, 성탄 밤과 새벽)가 있으면 그 전례를 고른 감사성찬례 탭이다. 어떻게 들어왔든(「오늘」, 캘린더, 탭, ‹ ›) 같다. 시간대 탭이 아닌 화면은
+ * 기억을 바꾸지 않는다. 주소를 고쳐 쓴 뒤에 부른다.
+ * @param {string} date  그린 날 @param {ResolvedDate} resolved  그날의 교회력 @param {LectionaryTabKey} tab  그린 탭
+ * @param {string | null} obs  감사성찬례 탭에서 고른 전례일(성무일과 탭은 null)
+ */
+function noteSlotReading(date, resolved, tab, obs) {
+  const now = new Date();
+  if (date !== todayKey(now)) return;
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const form = settingForm();
+  const rite = form !== "readings";
+  const eveningStart = eveningStartOf(loadSunsetPlace(), now, Intl.DateTimeFormat().resolvedOptions().timeZone).minutes;
+  const timed = timedLiturgyId(resolved.candidates, minutes, eveningStart);
+  const slotTab = timed ? "eucharist" : officeTabAt(minutes, rite, eveningStart) ?? "eucharist";
+  if (tab !== slotTab || (timed && obs !== timed)) return;
+  slotReading = { date, start: slotStartAt(minutes, rite, eveningStart, date.slice(5)), tab, obs: timed, form, path: location.pathname + location.search };
 }
 
 /**
@@ -3374,6 +3469,19 @@ async function renderLectionaryView(parsed) {
       ? officeTabAt(timedSlot.from - 1, settingForm() !== "readings", eveningStart) ?? "eucharist" : null;
     openingFrom = timedObs ? (isEvening ? "eucharist" : before ?? hourBefore("morning", fixed.includes("compline")))
       : hourBefore(tab, fixed.includes("compline"), fixed.includes("midday") && minutes >= 14 * 60);
+  }
+  // 「오늘」(날짜 없는 시각의 주소)이고 지금의 시간대가 오늘 읽던 시간대와 같으면 그 화면을 읽던 자리로 연다(ADR-084 §3). 주소를 그 화면의 주소로
+  // 고쳐 쓰고 그 주소로 그린다. 고른 칩, 본기도 번호, 독서 세트가 그대로다. 캘린더 목록의 줄(날짜가 있는 시각의 주소)과 시작 화면은 앱을 쓰는 동안 이
+  // 기억이 없거나 이 규칙을 쓰지 않는다
+  const kept = slotReading;
+  if (parsed.byTime && !parsed.date && kept && kept.date === date && kept.tab === (office ?? "eucharist") && kept.obs === timedObs
+    && kept.form === settingForm() && kept.start === slotStartAt(minutes, settingForm() !== "readings", eveningStart, date.slice(5))) {
+    const y = window.tabHistory?.scrollOf(kept.path) ?? null;
+    history.replaceState(history.state, "", kept.path);
+    parsed = /** @type {LectionaryRoute} */ (window.parsePath());
+    office = parsed.office ?? null;
+    timedObs = null;   // 그 화면의 주소가 고른 전례(`?obs=`)를 싣고 있다
+    if (y !== null) resumeOnNextDraw = { y, seq: entrySeq };
   }
   markTab(office ?? "eucharist");
   // 형식(ADR-059 §1). 주소가 정하고, 설정을 따라 연 기록은 설정이 바뀌었으면 새 설정을 따른다(`officeBodyOf`). 시각으로 고른 성무일과 탭은
@@ -3465,6 +3573,7 @@ async function renderLectionaryView(parsed) {
     }
     // 고른 탭은 이 화면의 주소(본기도 대체안까지)다. 다시 눌러도 고른 대체안이 그대로이고 방문 기록이 늘지 않는다
     commitOffice(tab, lectionaryTabs(base, office, address, body.form, showsFixed(office)), officeChapters, { blocks, collects, pickHref, picks });
+    noteSlotReading(date, resolved, office, null);
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
   }
   const model = lectionaryModelOf(resolved, timedObs ? { ...parsed, obs: timedObs } : parsed);
@@ -3487,6 +3596,7 @@ async function renderLectionaryView(parsed) {
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다). 주소를 고쳐 쓴 뒤에 적는다. WebKit은 기록 예산을 넘기면
   // `replaceState`에서 던져 실패 화면이 되는데, 그 앞에서 적으면 실패 화면에서도 이 날로 간다
   window.tabHistory?.rememberReadingDate(model.date);
+  noteSlotReading(model.date, resolved, "eucharist", model.selected.observance.id);
   // 문서 제목도 머리처럼 고른 전례일의 이름이다(2026-11-04, buildHeader). 다만 소속교회의 축성일과 세례명 줄이면 「전례독서」뿐이다(ADR-041 §8).
   // 방문 기록의 제목은 그날을 소속교회와 세례명 없이 열 때의 제목이라, 이 화면의 방문은 그날 다른 사람의 방문과 같다(ADR-041 §8)
   if (model.privateSelection) {
@@ -3544,7 +3654,7 @@ function nextReadingHref(found) {
 
 // 캘린더 탭(calendar.js — ADR-038 §2 A2)이 같은 이름 · 날짜 · 색 규칙을 쓴다(복제 금지 — 칸 · 줄의 이름이 전례독서 목록과 같아야 한다).
 export {
-  renderLectionaryView, buildLectionaryModel,
+  renderLectionaryView, buildLectionaryModel, LECTIONARY_TODAY_BY_TIME,
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
   CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME,
 };

@@ -102,22 +102,24 @@ def test_address_decides_the_body_whatever_the_setting(mobile_context):
     assert _here(page) == f"/{DAY}?office=evening"
 
 
-def test_date_steps_today_and_drop_calendar_keep_the_rite(mobile_context):
-    """예식문으로 보던 탭에서 ‹ ›, 「오늘」, 내려오는 달력의 날짜는 예식문으로 간다(ADR-059 §1)."""
+def test_date_steps_and_drop_calendar_keep_the_rite(mobile_context):
+    """예식문으로 보던 탭에서 ‹ ›와 내려오는 달력의 날짜는 예식문으로 간다(ADR-059 §1). 「오늘」은 탭과 형식을 시각과 설정으로 고른다(ADR-084 §2).
+    설정이 「독서만」이면 18시의 「오늘」은 독서만의 저녁기도다."""
     page = mobile_context.new_page()
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 18))
     _open_rite(page, EVENING_RITE)
     press_center(page, "#page-title a.lect-datenav-btn[aria-label='다음날']")
     page.wait_for_url(f"{BASE}/lectionary/2026-11-27?office=evening&rite=1")
     page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-27']")
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
-    press_center(page, "#page-title a.lect-today")
-    page.wait_for_url(f"{BASE}/lectionary?office=evening&rite=1")
-    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-17']")
-    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     page.locator(".title-view-btn, .cal-title-btn").first.click()
     page.wait_for_selector(".cal-picker a[data-date='2026-11-20']")
     assert page.get_attribute(".cal-picker a[data-date='2026-11-20']", "href") == "/lectionary/2026-11-20?office=evening&rite=1"
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_url(f"{BASE}/lectionary?office=evening")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-17']")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.locator(".rite-section").count() == 0
 
 
 # ── ③ 설정을 바꾸면 ──
@@ -764,13 +766,14 @@ def test_tab_opened_by_the_setting_follows_the_canticle_setting(mobile_context):
 
 
 def test_date_steps_and_choices_keep_the_canticles(mobile_context):
-    """요일별 송가로 보던 탭의 ‹ ›, 「오늘」, 초대 시편 칩, 본기도 번호, 내려오는 달력의 날짜는 canticles=1을 이어 간다(ADR-059 §1)."""
+    """요일별 송가로 보던 탭의 ‹ ›, 초대 시편 칩, 본기도 번호, 내려오는 달력의 날짜는 canticles=1을 이어 간다(ADR-059 §1). 「오늘」은 시각과
+    설정으로 고르는 주소다(ADR-084 §2)."""
     page = mobile_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
     here = "/lectionary/2026-12-24?office=morning&rite=1&canticles=1"
     _open_rite(page, here[1:])
     assert page.get_attribute(".lect-datenav-btn[data-focus-key=next]", "href") == "/lectionary/2026-12-25?office=morning&rite=1&canticles=1"
-    assert page.get_attribute("#page-title a.lect-today", "href") == "/lectionary?office=morning&rite=1&canticles=1"
+    assert page.get_attribute("#page-title a.lect-today", "href") == "/lectionary?office=auto"
     assert page.eval_on_selector_all(".rite-choice .lect-collect-num", "els => els.map(a => a.getAttribute('href'))") == [here, f"{here}&invitatory=2"]
     assert page.eval_on_selector_all(".rite-section .lect-collects .lect-collect-num", "els => els.map(a => a.getAttribute('href'))") == [here, f"{here}&collect=2"]
     page.locator(".title-view-btn, .cal-title-btn").first.click()
