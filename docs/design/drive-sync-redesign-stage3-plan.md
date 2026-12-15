@@ -153,11 +153,11 @@
 
 | 넘겨받은 것 | 판정 | 까닭 |
 | --- | --- | --- |
-| 병합한 뒤 북마크를 저장하면서 키 순서가 바뀌면 북마크 파일을 한 번 더 올린다 | 범위 안(작업 3) | 폴더를 펼치기만 해도 북마크를 저장하고(`bookmark-tree.js`), 저장은 항목을 트리 차례로 다시 적는다(`store-v2.js _docWithBookmarks`). 북마크 파일에 항목과 삭제 기록을 식별자 순서로, 항목의 키를 이름 순서로 적어 해시가 순서를 따르지 않게 한다. 대가로 북마크가 있는 기기마다 업데이트한 뒤 북마크 파일을 한 번 다시 올린다 |
+| 병합한 뒤 북마크를 저장하면서 키 순서가 바뀌면 북마크 파일을 한 번 더 올린다 | 범위 안(작업 3), 따로 마침(2026-12-15) | 폴더를 펼치기만 해도 북마크를 저장하고(`bookmark-tree.js`), 저장은 항목을 트리 차례로 다시 적는다(`store-v2.js _docWithBookmarks`). 북마크 파일에 항목과 삭제 기록을 식별자 순서로, 항목의 키를 이름 순서로 적어 해시가 순서를 따르지 않게 한다. 대가로 북마크가 있는 기기마다 업데이트한 뒤 북마크 파일을 한 번 다시 올린다 |
 | 보통 사이클이 동기화 잠금을 끝없이 기다린다 | 범위 밖 | 변경분 파일과 상관없는 탭 사이의 문제다. 잠금을 쥔 채 멈춘 탭에서 잠금을 안전하게 넘겨받는 방법과, 브라우저마다 멈춘 탭이 잠금을 쥐는지를 따로 조사해야 한다. 3단계는 잠금 안에서 기다리는 일을 3초로 묶으므로(해석 10) 잠금을 쥐는 시간을 더 늘리지 않는다 |
 | 받지 못한 자기 파일을 남긴 사이클이 마친 것으로 끝나 곧바로 다시 시도하지 않는다 | 범위 밖 | 상태 기계의 다시 시도 규칙이다. 받지 못한 까닭이 일시적인지(받기 실패) 계속되는지(형식이 맞지 않는 자기 파일)를 구별해야 되풀이를 막는다. 그때까지 그 편집은 다음 보통 동기화에서 올라간다 |
 | 30초 시간 제한 하나가 본문을 보내는 시간까지 잰다 | 범위 밖 | `fetch`는 본문을 얼마나 보냈는지 알려 주지 않아, 보낸 뒤의 기다림만 재려면 요청 방식을 바꿔야 한다. 300KB를 30초 안에 올리지 못하는 회선은 80kbps보다 느린 경우이고, 실제 기기에서 300KB는 1.8-3.6초였다. 다시 볼 때는 진단 정보에 시간 제한으로 끝난 올리기(`UPLOAD`의 status 0)가 보일 때다 |
-| 숫자 시각 `_u`가 없는 설정 항목 때문에 다른 기기가 이 기기의 설정 파일을 건너뛴다 | 범위 안(작업 3) | 설정 파일과 읽던 위치 파일에 쓸 때 숫자가 아닌 `_u`를 0으로 적는다. 병합이 그 값을 0으로 읽는 것과 같다(`store-v2.js _time`). 기록을 버린 뒤 이미 그렇게 올라간 자기 설정 파일을 확인하지 못하는 문제는 남는다 |
+| 숫자 시각 `_u`가 없는 설정 항목 때문에 다른 기기가 이 기기의 설정 파일을 건너뛴다 | 범위 안(작업 3), 따로 마침(2026-12-15) | 설정 파일과 읽던 위치 파일에 쓸 때 숫자가 아닌 `_u`를 0으로 적는다. 병합이 그 값을 0으로 읽는 것과 같다(`store-v2.js _time`). 기록을 버린 뒤 이미 그렇게 올라간 자기 설정 파일을 확인하지 못하는 문제는 남는다 |
 | 「파일도 삭제」가 받지 못한 자기 `-delta` 파일도 지운다(`sync.md` 「남은 일」) | 범위 안(작업 4) | 변경분을 쓰는 기능의 `-delta` 파일은 자기가 쓰는 파일이 되어, 받지 못하면 확인하지 못한 것으로 끝난다(해석 9). 다른 기능의 `-delta` 파일은 그대로다 |
 
 ## 검토할 곳
@@ -224,7 +224,7 @@
   - `deltaName(kind, deviceId): string`: `ownName`에 `-delta`를 붙인 이름이다.
   - `byteSize(text): number`: UTF-8 바이트 수다.
   - `logDelta(parts, copies): unknown[]`: `parts`(해 파일의 이름과 건)의 건 가운데 `copies`(이름마다 사본의 건)의 어느 것에도 없는 건이다(해석 5).
-- `ownFiles`의 두 고침(「넘겨받은 것의 판정」):
+- `ownFiles`의 두 고침(「넘겨받은 것의 판정」). 3단계를 미루면서 이 둘만 2026-12-15에 따로 구현했다(원장 `docs/changes/2026-12-15-sync-bookmark-order-settings-u.md`, `drive-files.test.js`의 같은 이름 시험과 `cycle.test.js` 54-56). 3단계의 작업 3은 이 둘과 그 두 시험을 빼고 한다:
   - 북마크의 `items`와 `tombstones`를 식별자 순서로 적고, 항목마다 키를 이름 순서로 적는다.
   - 설정 항목과 읽던 위치의 `_u`가 숫자가 아니면 0으로 적는다. 객체가 아닌 설정 항목은 적지 않는다.
 
@@ -233,8 +233,8 @@
   - `byteSize counts UTF-8 bytes: a Korean letter is three`(검토할 곳 1)
   - `logDelta holds the entries no copy holds, in the parts' order; an entry that differs in one value is new`
   - `logDelta with no copy holds every entry; with every entry copied it is empty`
-  - `ownFiles gives the same bookmark data whatever the key order of the items map and of each item`: 키 순서만 다른 두 문서의 `dataHash`가 같다.
-  - `ownFiles writes a setting and the reading position whose _u is no number with _u 0, and unwrap reads the file`
+  - `ownFiles gives the same bookmark data whatever the key order of the items map and of each item`: 키 순서만 다른 두 문서의 `dataHash`가 같다(2026-12-15에 마침).
+  - `ownFiles writes a setting and the reading position whose _u is no number with _u 0, and unwrap reads the file`(2026-12-15에 마침)
 - [ ] **2단계: 실행해 실패를 확인한다.** `node --test tests/unit/drive-files.test.js`
 - [ ] **3단계: 구현한다.** `round trip` 시험(2단계)이 그대로 통과해야 한다.
 - [ ] **4단계: 실행해 통과를 확인한다.** `npm run typecheck && node --test tests/unit/*.test.js`. 북마크 데이터의 해시에 기댄 `cycle.test.js`의 시험이 있으면 새 순서에 맞춘다.
