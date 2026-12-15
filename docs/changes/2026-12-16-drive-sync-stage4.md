@@ -52,6 +52,7 @@ title: "feat: 오래된 기기와 삭제를 요청한 기기, sync.json의 파�
   - `npm run typecheck` 통과, 유닛 3,053건 통과, `node --test tests/unit/docs-*.test.js` 23건 통과.
   - e2e(커밋 `14eef344`, 포트 8094): `test_drive_sync.py`의 정리와 「파일도 삭제」, 드라이브 확인 시험 8건 통과(32초), `test_drive_sync_ios.py` 8건 통과(11초), `test_drive_sync_old_version.py`는 2.3.21 빌드로 1건 통과, 2건 건너뜀(6초).
   - `test_drive_sync_old_version.py`를 2.3.19 빌드로 한 번 실행했다. 1단계 앞 버전 시험 둘(2.3.19 기기가 4단계가 `sync.json`을 지운 뒤 돌아오는 경우)이 통과하고, 2단계 앞 버전 시험 하나는 건너뛰었다(8초).
+- PR 뒤 `/code-review xhigh --fix`가 여섯 건을 냈다. 고친 것은 넷이다. 앞 버전 시험이 4단계 빌드를 2단계로 읽던 것(`_old_stage`), e2e 도우미 `_aged_device_cleaned`가 도중에 실패하면 브라우저 컨텍스트를 닫지 않던 것, `serverNow`의 타입 설명, `MAX_DEVICES`만 늘려도 `pickCleanup`은 한 대만 정리한다는 주석이다. 2.3.20이 응답을 잃은 자기 설정 파일 때문에 새 기기 식별자가 생기는 드문 경우는 `docs/topics/sync.md` 「남은 일」에 적었다. 병합이 형식이 맞지 않는 읽은 때의 기록 건과 `progress` 값을 버린 뒤 그 파일을 정리하는 경우는 사용자 결정을 기다린다. 고친 뒤 `test_drive_sync.py`의 정리 시험 6건이 통과했다(27초).
 
 ## 실제 기기에서 확인할 것
 

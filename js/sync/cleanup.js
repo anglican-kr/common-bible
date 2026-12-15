@@ -24,6 +24,8 @@
 
 (function () {
   const STALE_MS = 90 * 24 * 60 * 60 * 1000;
+  // cycle.js pickCleanup cleans only the first picked device (one per cycle keeps the lock time inside 「파일도 삭제」's
+  // 35 s wait, 해석 13). Raising this alone does not clean more: pickCleanup must then handle every device.
   const MAX_DEVICES = 1;
   /** @type {readonly FileKind[]} what sync.json holds: the five features (해석 7, 11) */
   const LEGACY_KINDS = Object.freeze(/** @type {FileKind[]} */ (["bookmarks", "settings", "position", "progress", "reading-log"]));

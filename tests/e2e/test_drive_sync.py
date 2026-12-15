@@ -2387,49 +2387,57 @@ def _aged_device_cleaned(browser, fake_drive, fake_oauth) -> tuple[BrowserContex
     A's page closes (its context keeps its storage) and Drive's clock moves 91 days on. B changes a setting and syncs:
     that cycle's listing is still all old, so nothing is aged yet (4단계 해석 2). B's next cycle uploads its own files
     again, A's bookmark in its bookmark file, and deletes every file of A, telling nothing (해석 7, 15).
-    Returns A's context, B's page, A's device id and the names A's files had."""
+    Returns A's context, B's page, A's device id and the names A's files had. When a step fails it closes both contexts
+    itself: the caller never receives them, so its `finally` could not."""
     ctx_a = browser.new_context()
-    page_a = _wire(ctx_a.new_page(), fake_drive, fake_oauth)
-    page_b = _make_page(browser, fake_drive, fake_oauth)
-    _load(page_a)
-    _enable_sync(page_a)
-    _wait_idle(page_a)
-    _add_shown_bookmark(page_a, "From-A")
-    _sync_now(page_a)
-    _load(page_b)
-    _enable_sync(page_b)
-    _wait_idle(page_b)
-    page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'From-A')",
-                             timeout=10_000)
-    _add_shown_bookmark(page_b, "From-B")
-    _sync_now(page_b)
-    _add_shown_bookmark(page_a, "A-Late")
-    _sync_now(page_a)
-    _sync_now(page_b)
-    assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-A", "From-B"]
-    assert _own_bookmark_names(fake_drive, page_b) == ["From-A", "From-B"], "A-Late is in A's file only"
+    page_b = None
+    try:
+        page_a = _wire(ctx_a.new_page(), fake_drive, fake_oauth)
+        page_b = _make_page(browser, fake_drive, fake_oauth)
+        _load(page_a)
+        _enable_sync(page_a)
+        _wait_idle(page_a)
+        _add_shown_bookmark(page_a, "From-A")
+        _sync_now(page_a)
+        _load(page_b)
+        _enable_sync(page_b)
+        _wait_idle(page_b)
+        page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'From-A')",
+                                 timeout=10_000)
+        _add_shown_bookmark(page_b, "From-B")
+        _sync_now(page_b)
+        _add_shown_bookmark(page_a, "A-Late")
+        _sync_now(page_a)
+        _sync_now(page_b)
+        assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-A", "From-B"]
+        assert _own_bookmark_names(fake_drive, page_b) == ["From-A", "From-B"], "A-Late is in A's file only"
 
-    a = _device_id(page_a)
-    a_files = _files_of(fake_drive, a)
-    assert f"{PREFIX}bookmarks-{a}.json" in a_files and f"{PREFIX}device-{a}.json" in a_files
-    page_a.close()
-    fake_drive.advance(_NINETY_ONE_DAYS)
+        a = _device_id(page_a)
+        a_files = _files_of(fake_drive, a)
+        assert f"{PREFIX}bookmarks-{a}.json" in a_files and f"{PREFIX}device-{a}.json" in a_files
+        page_a.close()
+        fake_drive.advance(_NINETY_ONE_DAYS)
 
-    page_b.evaluate(RECORD_SNACKBARS)
-    page_b.evaluate("window.appStorage.saveLectionaryAltShow(true)")
-    _sync_now(page_b)
-    assert _files_of(fake_drive, a) == a_files, "the first listing after the 91 days holds no newer time yet"
+        page_b.evaluate(RECORD_SNACKBARS)
+        page_b.evaluate("window.appStorage.saveLectionaryAltShow(true)")
+        _sync_now(page_b)
+        assert _files_of(fake_drive, a) == a_files, "the first listing after the 91 days holds no newer time yet"
 
-    _sync_now(page_b)
-    assert _files_of(fake_drive, a) == [], "every file of A is gone"
-    assert _own_bookmark_names(fake_drive, page_b) == ["A-Late", "From-A", "From-B"], "B's file holds what A's held"
-    assert fake_drive.bookmarks_seen() == ["A-Late", "From-A", "From-B"]
-    assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-A", "From-B"]
-    assert _cleanup_logged(page_b, "device", "aged", len(a_files))
-    page_b.wait_for_timeout(500)
-    assert _snackbars(page_b) == [], "the cleanup tells nothing"
-    assert page_b.evaluate("window.driveSync.getStatus()") == "IDLE"
-    return ctx_a, page_b, a, a_files
+        _sync_now(page_b)
+        assert _files_of(fake_drive, a) == [], "every file of A is gone"
+        assert _own_bookmark_names(fake_drive, page_b) == ["A-Late", "From-A", "From-B"], "B's file holds what A's held"
+        assert fake_drive.bookmarks_seen() == ["A-Late", "From-A", "From-B"]
+        assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-A", "From-B"]
+        assert _cleanup_logged(page_b, "device", "aged", len(a_files))
+        page_b.wait_for_timeout(500)
+        assert _snackbars(page_b) == [], "the cleanup tells nothing"
+        assert page_b.evaluate("window.driveSync.getStatus()") == "IDLE"
+        return ctx_a, page_b, a, a_files
+    except BaseException:
+        ctx_a.close()
+        if page_b is not None:
+            page_b.context.close()
+        raise
 
 
 def test_old_device_files_are_cleaned_after_90_days_and_bookmarks_stay(browser, fake_drive, fake_oauth):

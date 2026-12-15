@@ -650,7 +650,9 @@ export interface SyncCleanupApi {
   /** 90 days in ms. */
   STALE_MS: number;
   MAX_DEVICES: number;
-  /** The latest modifiedTime (ms) of this host's device files and sync.json; null with none. */
+  /** The latest modifiedTime (ms) of this host's files this build reads: device files of a known kind (suffixed ones
+   *  too) and sync.json. Another host's files, unknown names and a kind this build does not know are left out; null with
+   *  none that has a readable time. */
   serverNow: (files: DriveListedFile[]) => number | null;
   pick: (o: { files: DriveListedFile[]; others: FilesBook["others"]; deviceId: string }) => CleanupPicked;
   /** Whether a target picked from `first` still stands in the listing taken again just before deleting. */

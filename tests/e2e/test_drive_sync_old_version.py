@@ -74,8 +74,12 @@ def _old_root() -> pathlib.Path:
 
 def _old_stage() -> int:
     """1 for an old build that keeps one sync.json, 2 for one that writes this device's files (its store has
-    `docHashMatches`, 2.3.20 and later)."""
-    return 2 if "docHashMatches" in (_old_root() / "js/sync/store-v2.js").read_text() else 1
+    `docHashMatches`, 2.3.20 and later), 4 for one that cleans up other devices' files (it has `js/sync/cleanup.js`).
+    A stage-4 old build is no stage-2 one: the stage-2 test expects the old device not to clean up."""
+    root = _old_root()
+    if (root / "js/sync/cleanup.js").is_file():
+        return 4
+    return 2 if "docHashMatches" in (root / "js/sync/store-v2.js").read_text() else 1
 
 
 def _needs_old_stage(stage: int):
@@ -133,14 +137,16 @@ def _open(ctx: BrowserContext, fake_drive, fake_oauth) -> Page:
 
 
 def _assert_old_build(page: Page):
-    """The page runs the old build: its version.json, and the store of its stage (`_old_stage`) without the cleanup
-    module of stage 4 (`window.syncCleanup`). The version alone does not tell the builds apart before the release that
-    bumps it."""
+    """The page runs the old build: its version.json, and the modules of its stage (`_old_stage`): the cleanup module
+    (`window.syncCleanup`) from stage 4 only, the doc hash (`docHashMatches`) from stage 2. The version alone does not
+    tell the builds apart before the release that bumps it."""
     version = page.evaluate("() => fetch('/version.json', {cache: 'no-store'}).then((r) => r.json())")["version"]
     assert version == _old_version()
-    assert page.evaluate("() => typeof window.syncCleanup") == "undefined", "the page runs the new build"
+    stage = _old_stage()
+    has_cleanup = page.evaluate("() => typeof window.syncCleanup") != "undefined"
+    assert has_cleanup == (stage >= 4), "the page runs another build than OLD_APP_DIR"
     has_doc_hash = page.evaluate("() => typeof window.syncStoreV2.docHashMatches") == "function"
-    assert has_doc_hash == (_old_stage() == 2), "the page runs another build than OLD_APP_DIR"
+    assert has_doc_hash == (stage >= 2), "the page runs another build than OLD_APP_DIR"
 
 
 def _legacy_bookmark_names(body) -> list[str]:
