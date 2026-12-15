@@ -6,17 +6,19 @@
 // is fake (a request takes 100 ms, `sleep` moves the clock without waiting).
 //
 // Coverage:
-//   - 처음부터 끝까지: sub의 형식, 목록의 md5Checksum과 version, 만들기와 고치기 응답의 칸, 목록에 보이기까지의 시간, 크기마다 올리는
+//   - 처음부터 끝까지: sub의 형식, 목록의 md5Checksum과 version, 만들기와 고치기 응답의 필드, 목록에 보이기까지의 시간, 크기마다 올리는
 //     시간(정확한 바이트 수), 지우기와 사라지기. 결과에 계정의 값, 토큰, 파일 식별자가 없다. 시험 파일이 남지 않는다
 //   - 앞선 확인이 남긴 시험 파일만 지우고 동기화 파일은 건드리지 않는다. 최근에 고친 시험 파일은 다른 확인의 것일 수 있어 남긴다
 //   - 목록이 늦게 보이면 그 시간을, WAIT_MS를 넘으면 보이지 않았다고 적고 이어 간다
 //   - 401이면 멈추고, 만든 시험 파일은 지우려 한다. 목록을 읽지 못하면 파일을 만들지 않고 멈춘다
-//   - 동기화가 받는 파일 메타데이터로 읽은 목록과 세 가지만 받은 목록의 본문 바이트 수, 변경 목록의 시작 페이지 토큰(칸 이름만)과 바뀐 것이 없을 때의
+//   - 동기화가 받는 파일 메타데이터로 읽은 목록과 세 가지만 받은 목록의 본문 바이트 수, 변경 목록의 시작 페이지 토큰(필드 이름만)과 바뀐 것이 없을 때의
 //     응답, 만들고 고치고 지운 것이 변경 목록에 보이기까지의 시간과 본문 크기. 결과에 페이지 토큰의 값이 없다
 //   - 변경 목록이 403이나 400이면 상태와 까닭을 적고 변경 목록 없이 이어 가며, 시험 파일을 지운다(시작 페이지 토큰, 처음, 중간).
 //     처음 읽기의 503은 거절이 아니라 적고 기다리는 동안 다시 읽는다
 //   - 변경 목록이 WAIT_MS를 넘어 보이지 않으면 그렇게 적고 이어 간다
 //   - 변경 목록을 한 번 읽을 때 nextPageToken을 따라가고, 다음 읽기는 newStartPageToken부터다
+//   - 같은 내용을 다시 올리면: 드라이브가 version을 올리고 modifiedTime을 옮기는 경우와 셋 다 그대로 두는 경우를 적는다.
+//     두 번 올린 본문은 바이트가 같고, 그 사이에 SAME_WAIT_MS를 쉰다
 //   - payload: 정확히 그 바이트 수의 JSON
 
 import test from "node:test";
@@ -24,7 +26,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-const { runDriveCheck, payload, CHECK_PREFIX, UPLOAD_SIZES, UPLOAD_ROUNDS, WAIT_MS, LEFTOVER_MS } = await import("../../js/app/drive-check.js");
+const { runDriveCheck, payload, CHECK_PREFIX, UPLOAD_SIZES, UPLOAD_ROUNDS, WAIT_MS, LEFTOVER_MS, SAME_WAIT_MS } = await import("../../js/app/drive-check.js");
 
 const TOKEN = "ya29.fake-token-value";
 const SUB = "112233445566778899001";
@@ -34,10 +36,12 @@ const EMAIL = "someone@example.com";
  * A fake appDataFolder. `createLag` / `updateLag`: ms before a create / an update shows in a list. `fail(req)` may answer a
  * request with a status (or "throw") before Drive does. Every create, update and delete is also a change: `changeLag` is the
  * ms before it shows in the change list, which shows changes in order (a late one holds back those after it), at most
- * `changePageSize` a page. Page tokens are `tok-<index>`, so the report can be searched for them.
- * @param {{ createLag?: number, updateLag?: number, changeLag?: number, changePageSize?: number, fail?: (req: { method: string, url: URL, n: number }) => number | "throw" | undefined | { status: number, body: any }, files?: any[] }} [opts]
+ * `changePageSize` a page. Page tokens are `tok-<index>`, so the report can be searched for them. `sameBytes`: what an update
+ * with the bytes the file already holds does: "bump" stores a new version like any update, "keep" changes nothing (same
+ * version, md5Checksum and modifiedTime, no change) and answers with the file as it was.
+ * @param {{ createLag?: number, updateLag?: number, changeLag?: number, changePageSize?: number, sameBytes?: "bump" | "keep", fail?: (req: { method: string, url: URL, n: number }) => number | "throw" | undefined | { status: number, body: any }, files?: any[] }} [opts]
  */
-function fakeDrive({ createLag = 0, updateLag = 0, changeLag = 0, changePageSize = 100, fail, files = [] } = {}) {
+function fakeDrive({ createLag = 0, updateLag = 0, changeLag = 0, changePageSize = 100, sameBytes = "bump", fail, files = [] } = {}) {
   let t = Date.UTC(2026, 11, 14, 12, 0, 0);
   let seq = 0;
   let n = 0;
@@ -55,7 +59,7 @@ function fakeDrive({ createLag = 0, updateLag = 0, changeLag = 0, changePageSize
     return m ? Number(m[1]) : NaN;
   };
   for (const f of files) store.set(f.id, { name: f.name, history: [{ at: f.at ?? -Infinity, version: f.version, md5: f.md5, size: f.size }] });
-  /** @type {{ method: string, url: string, bytes?: number, auth: string }[]} */
+  /** @type {{ method: string, url: string, bytes?: number, body?: string, auth: string }[]} */
   const requests = [];
   const md5 = (/** @type {string} */ s) => createHash("md5").update(s).digest("hex");
   const meta = (/** @type {string} */ id, /** @type {any} */ h) => ({
@@ -82,7 +86,7 @@ function fakeDrive({ createLag = 0, updateLag = 0, changeLag = 0, changePageSize
     const headers = /** @type {Record<string, string>} */ (init.headers ?? {});
     let bytes;
     if (typeof init.body === "string") bytes = Buffer.byteLength(init.body);
-    requests.push({ method, url: url.href, bytes, auth: headers.Authorization });
+    requests.push({ method, url: url.href, bytes, body: typeof init.body === "string" ? init.body : undefined, auth: headers.Authorization });
     t += 100;
     n++;
     const failed = fail?.({ method, url, n });
@@ -129,9 +133,13 @@ function fakeDrive({ createLag = 0, updateLag = 0, changeLag = 0, changePageSize
       const f = store.get(upd[1]);
       if (!f) return json(404, {});
       const last = f.history[f.history.length - 1];
-      const h = { at: t, version: String(Number(last.version) + 1), md5: md5(String(init.body)), size: Number(bytes) };
-      f.history.push(h);
-      changeLog.push({ at: t, id: upd[1], removed: false, version: h.version, md5: h.md5 });
+      const sum = md5(String(init.body));
+      const keep = sameBytes === "keep" && sum === last.md5;
+      const h = keep ? last : { at: t, version: String(Number(last.version) + 1), md5: sum, size: Number(bytes) };
+      if (!keep) {
+        f.history.push(h);
+        changeLog.push({ at: t, id: upd[1], removed: false, version: h.version, md5: h.md5 });
+      }
       const all = meta(upd[1], h);
       const fields = url.searchParams.get("fields")?.split(",") ?? ["id"];
       return json(200, Object.fromEntries(Object.entries(all).filter(([k]) => fields.includes(k))));
@@ -171,7 +179,7 @@ test("runDriveCheck: 처음부터 끝까지 재고, 시험 파일을 남기지 �
   const lines = report.split("\n");
 
   assert.match(lines[0], /^시작 \d\d:\d\d:\d\d, 망 4g$/);
-  assert.match(report, /^계정 정보 http:200 \d+ms sub:있음\(숫자 21자\) 칸:email,email_verified,picture,sub$/m);
+  assert.match(report, /^계정 정보 http:200 \d+ms sub:있음\(숫자 21자\) 필드:email,email_verified,picture,sub$/m);
   assert.match(report, /^목록 http:200 \d+ms 파일 1개$/m);
   assert.ok(lines.includes("- dev-sync.json 5123B md5:있음 version:57 modifiedTime:2026-12-13T12:00:00.200Z"), report);
   // The listing the sync cycle makes, then the same with three fields: the body sizes are the fake's JSON, byte for byte.
@@ -186,26 +194,31 @@ test("runDriveCheck: 처음부터 끝까지 재고, 시험 파일을 남기지 �
   assert.equal(new URL(listUrl).searchParams.get("fields"), syncFields);
   // The change list before anything changed: field names only, never the token.
   const quiet = Buffer.byteLength(JSON.stringify({ newStartPageToken: "tok-0", changes: [] }));
-  assert.ok(lines.includes("변경 목록 시작 페이지 토큰 http:200 100ms 칸:kind,startPageToken"), report);
+  assert.ok(lines.includes("변경 목록 시작 페이지 토큰 http:200 100ms 필드:kind,startPageToken"), report);
   assert.ok(lines.includes(`변경 목록(바뀐 것 없음) http:200 100ms 변경 0개 본문 ${quiet}B`), report);
-  assert.match(report, /^만들기 http:200 \d+ms 응답 칸:id,md5Checksum,modifiedTime,name,size,version version:1 md5:있음 modifiedTime-기기시각:\+0\.0s$/m);
+  assert.match(report, /^만들기 http:200 \d+ms 응답 필드:id,md5Checksum,modifiedTime,name,size,version version:1 md5:있음 modifiedTime-기기시각:\+0\.0s$/m);
   // The list and the change list are polled in turns from the create: a round is a list (100 ms), a change list (100 ms) and
   // 500 ms of sleep. The change shows 0.7 s after the create (second round, 0.9 s), the list 1.2 s after (third, 1.5 s:
   // that round has no change-list request left).
   assert.match(report, /^만든 파일이 목록에 보이기까지 1\.5s\(3번째 목록\), 만들기 응답과 version 같음, md5 같음$/m);
   assert.match(report, /^만든 파일이 변경 목록에 보이기까지 0\.9s\(2번째 변경 목록\), md5:있음 version:있음, 본문 \d+B$/m);
-  assert.match(report, /^고치기 http:200 \d+ms 응답 칸:id,md5Checksum,modifiedTime,name,size,version version:1→2 md5:바뀜 modifiedTime:\+\d+\.\ds$/m);
+  assert.match(report, /^고치기 http:200 \d+ms 응답 필드:id,md5Checksum,modifiedTime,name,size,version version:1→2 md5:바뀜 modifiedTime:\+\d+\.\ds$/m);
   assert.match(report, /^고친 version이 목록에 보이기까지 0\.8s\(2번째 목록\), md5 같음$/m);
   assert.match(report, /^고친 version이 변경 목록에 보이기까지 0\.9s\(2번째 변경 목록\), md5 같음, 본문 \d+B$/m);
   for (const size of UPLOAD_SIZES) {
     assert.match(report, new RegExp(`^올리기 ${size / 1024}KB: ${Array(UPLOAD_ROUNDS).fill("\\d+ms").join(", ")}$`, "m"));
   }
   assert.match(report, new RegExp(`^올리기 ${UPLOAD_SIZES.length * UPLOAD_ROUNDS}번 뒤 version:2→${2 + UPLOAD_SIZES.length * UPLOAD_ROUNDS}$`, "m"));
+  // An identical rewrite: this fake stores it as a new version, 2.1 s later (SAME_WAIT_MS and the request). The list and the
+  // change list show it on the second round, as for the update.
+  assert.ok(lines.includes("같은 내용 다시 올리기 http:200 100ms version:9→10 md5:그대로 modifiedTime:+2.1s"), report);
+  assert.ok(lines.includes("같은 내용을 다시 올린 뒤 목록 0.8s(2번째 목록) modifiedTime-첫 응답:+2.1s, 두 번째 응답과 version 같음, md5 같음"), report);
+  assert.match(report, /^다시 올린 version이 변경 목록에 보이기까지 0\.9s\(2번째 변경 목록\), md5 같음, 본문 \d+B$/m);
   assert.match(report, /^지우기 http:204 \d+ms$/m);
   assert.match(report, /^지운 파일이 목록에서 사라지기까지 1\.5s\(3번째 목록\)$/m);
   // The delete's poll also carries the six timed uploads, so its body is bigger.
   assert.match(report, /^지운 파일이 변경 목록에 보이기까지 0\.9s\(2번째 변경 목록\), removed:true file:없음, 본문 \d+B$/m);
-  assert.ok(lines.includes(`변경 목록(마지막, 바뀐 것 없음) http:200 100ms 변경 0개 본문 ${Buffer.byteLength(JSON.stringify({ newStartPageToken: "tok-9", changes: [] }))}B`), report);
+  assert.ok(lines.includes(`변경 목록(마지막, 바뀐 것 없음) http:200 100ms 변경 0개 본문 ${Buffer.byteLength(JSON.stringify({ newStartPageToken: "tok-11", changes: [] }))}B`), report);
   // Every change-list request reads only appDataFolder with the fields asked for.
   const changeUrls = drive.requests.filter((r) => new URL(r.url).pathname === "/drive/v3/changes").map((r) => new URL(r.url));
   assert.ok(changeUrls.length >= 7);
@@ -292,7 +305,7 @@ test("runDriveCheck: 변경 목록이 403이면 까닭을 적고, 변경 목록 
   // The start token comes, the change list is refused.
   let drive = fakeDrive({ fail: ({ url }) => url.pathname === "/drive/v3/changes" ? refused : undefined });
   let report = await runDriveCheck(drive.env());
-  assert.match(report, /^변경 목록 시작 페이지 토큰 http:200 \d+ms 칸:kind,startPageToken$/m);
+  assert.match(report, /^변경 목록 시작 페이지 토큰 http:200 \d+ms 필드:kind,startPageToken$/m);
   assert.match(report, /^변경 목록 http:403 까닭:insufficientPermissions \d+ms, 변경 목록은 재지 않음$/m);
   assert.equal(drive.requests.filter((r) => new URL(r.url).pathname === "/drive/v3/changes").length, 1, "no change list after a 403");
   assert.ok(!report.includes("변경 목록에 보이기까지") && !report.includes("변경 목록(마지막"), report);
@@ -303,7 +316,7 @@ test("runDriveCheck: 변경 목록이 403이면 까닭을 적고, 변경 목록 
   // The start token itself refused: written down, the rest goes on.
   drive = fakeDrive({ fail: ({ url }) => url.pathname === "/drive/v3/changes/startPageToken" ? refused : undefined });
   report = await runDriveCheck(drive.env());
-  assert.match(report, /^변경 목록 시작 페이지 토큰 http:403 \d+ms 칸:error$/m);
+  assert.match(report, /^변경 목록 시작 페이지 토큰 http:403 \d+ms 필드:error$/m);
   assert.match(report, /^변경 목록 시작 페이지 토큰을 받지 못함\(http:403 까닭:insufficientPermissions\), 변경 목록은 재지 않음$/m);
   assert.ok(!drive.requests.some((r) => new URL(r.url).pathname === "/drive/v3/changes"));
   assert.match(report, /^올리기 6번 뒤/m);
@@ -336,7 +349,7 @@ test("runDriveCheck: 변경 목록이 WAIT_MS를 넘어도 보이지 않으면 �
   assert.match(report, /^만든 파일이 30\.0s 안에 변경 목록에 보이지 않음\(http:200\)$/m);
   // The create's change shows during the update's wait; the update's, during the delete's.
   assert.match(report, /^고친 version이 30\.0s 안에 변경 목록에 보이지 않음\(http:200, 변경 목록 version:1\)$/m);
-  assert.match(report, /^지운 파일이 30\.0s 안에 변경 목록에 보이지 않음\(http:200, 마지막 변경 removed:false file:있음\(칸:md5Checksum,name,version\)\)$/m);
+  assert.match(report, /^지운 파일이 30\.0s 안에 변경 목록에 보이지 않음\(http:200, 마지막 변경 removed:false file:있음\(필드:md5Checksum,name,version\)\)$/m);
   assert.match(report, /^지우기 http:204/m);
   assert.ok(!report.includes("멈춤"), report);
   assert.ok(!report.includes("tok-"), report);
@@ -344,15 +357,16 @@ test("runDriveCheck: 변경 목록이 WAIT_MS를 넘어도 보이지 않으면 �
 });
 
 test("runDriveCheck: 변경 목록은 한 번 읽을 때 nextPageToken을 따라가고, 다음에는 newStartPageToken부터 읽는다", async () => {
-  // Two changes a page: the delete's poll carries the six timed uploads and the delete (7 changes, 4 pages).
+  // Two changes a page: the identical rewrite's poll carries the six timed uploads and the two rewrites (8 changes, 4 pages).
   const drive = fakeDrive({ changePageSize: 2 });
   const report = await runDriveCheck(drive.env());
-  assert.match(report, /^지운 파일이 변경 목록에 보이기까지 \d+\.\ds\(1번째 변경 목록\), removed:true file:없음, 본문 \d+B, 쪽 4개$/m);
+  assert.match(report, /^다시 올린 version이 변경 목록에 보이기까지 \d+\.\ds\(1번째 변경 목록\), md5 같음, 본문 \d+B, 쪽 4개$/m);
+  assert.match(report, /^지운 파일이 변경 목록에 보이기까지 \d+\.\ds\(1번째 변경 목록\), removed:true file:없음, 본문 \d+B$/m);
   const tokens = drive.requests.filter((r) => new URL(r.url).pathname === "/drive/v3/changes")
     .map((r) => new URL(r.url).searchParams.get("pageToken"));
-  // Before the create, the create, the update, the four pages of the delete, the last call: each starts where the one before
-  // ended, and nothing is read twice.
-  assert.deepEqual(tokens, ["tok-0", "tok-0", "tok-1", "tok-2", "tok-4", "tok-6", "tok-8", "tok-9"]);
+  // Before the create, the create, the update, the four pages of the identical rewrite, the delete, the last call: each starts
+  // where the one before ended, and nothing is read twice.
+  assert.deepEqual(tokens, ["tok-0", "tok-0", "tok-1", "tok-2", "tok-4", "tok-6", "tok-8", "tok-10", "tok-11"]);
   assert.match(report, /^변경 목록\(마지막, 바뀐 것 없음\) http:200 \d+ms 변경 0개 본문 \d+B$/m);
 });
 
@@ -365,6 +379,63 @@ test("runDriveCheck: 본문을 읽다 끊긴 응답은 상태 0으로 적고, �
   assert.ok(lines.some((l) => l.startsWith("변경 목록(바뀐 것 없음) http:0 ")), report);
   assert.ok(!lines.some((l) => l.startsWith("변경 목록(바뀐 것 없음) http:200 ")), report);
   assert.ok(lines.some((l) => l.startsWith("만든 파일이 변경 목록에 보이기까지 ")), "끊긴 뒤에도 이어 잰다");
+});
+
+/**
+ * The run's PATCH requests that ask for every field (the update and the two identical rewrites), and the sleeps by the number of
+ * requests made before each.
+ * @param {ReturnType<typeof fakeDrive>} drive
+ */
+async function runWithSleeps(drive) {
+  /** @type {{ ms: number, after: number }[]} */
+  const sleeps = [];
+  const env = drive.env();
+  const sleep = env.sleep;
+  const report = await runDriveCheck({ ...env, sleep: async (ms) => { sleeps.push({ ms, after: drive.requests.length }); await sleep(ms); } });
+  const full = drive.requests.map((r, i) => ({ ...r, i })).filter((r) => r.method === "PATCH" && !r.url.endsWith("fields=version"));
+  return { report, sleeps, full };
+}
+
+test("runDriveCheck: 같은 내용을 다시 올리면 SAME_WAIT_MS 사이를 두고 바이트가 같은 본문을 두 번 보낸다", async () => {
+  const drive = fakeDrive();
+  const { full, sleeps } = await runWithSleeps(drive);
+  assert.equal(full.length, 3, "the update and the two rewrites");
+  const [, a, b] = full;
+  assert.equal(a.body, b.body);
+  assert.equal(a.bytes, 1024);
+  // Different from every upload before, so the first rewrite is a real change.
+  assert.ok(!drive.requests.slice(0, a.i).some((r) => r.body === a.body));
+  for (const r of [a, b]) {
+    const u = new URL(r.url);
+    assert.equal(u.searchParams.get("uploadType"), "media");
+    assert.equal(u.searchParams.get("fields"), "id,name,md5Checksum,version,modifiedTime,size");
+  }
+  // The one sleep between them is SAME_WAIT_MS.
+  const between = sleeps.filter((s) => s.after > a.i && s.after <= b.i);
+  assert.deepEqual(between.map((s) => s.ms), [SAME_WAIT_MS]);
+});
+
+test("runDriveCheck: 같은 내용을 다시 올려도 드라이브가 그대로 두면 version, md5, modifiedTime이 그대로라고 적는다", async () => {
+  const drive = fakeDrive({ sameBytes: "keep" });
+  const { report } = await runWithSleeps(drive);
+  const lines = report.split("\n");
+  assert.ok(lines.includes("같은 내용 다시 올리기 http:200 100ms version:9→9 md5:그대로 modifiedTime:+0.0s"), report);
+  assert.ok(lines.includes("같은 내용을 다시 올린 뒤 목록 0.1s(1번째 목록) modifiedTime-첫 응답:+0.0s, 두 번째 응답과 version 같음, md5 같음"), report);
+  assert.ok(lines.includes("다시 올린 내용은 version이 그대로라 변경 목록에서 기다리지 않음"), report);
+  assert.ok(!report.includes("다시 올린 version이"), report);
+  // The check goes on and cleans up.
+  assert.match(report, /^지운 파일이 변경 목록에 보이기까지 /m);
+  assert.deepEqual(drive.remaining(), []);
+});
+
+test("runDriveCheck: 같은 내용 다시 올리기가 실패하면 상태를 적고 이어 간다", async () => {
+  let k = 0;
+  const drive = fakeDrive({ fail: ({ method, url }) => method === "PATCH" && !url.search.endsWith("fields=version") && ++k === 3 ? 503 : undefined });
+  const report = await runDriveCheck(drive.env());
+  assert.match(report, /^같은 내용 다시 올리기 http:503 \d+ms version:9→없음 md5:없음 modifiedTime:읽을 수 없음$/m);
+  assert.ok(!report.includes("같은 내용을 다시 올린 뒤 목록"), report);
+  assert.match(report, /^지운 파일이 목록에서 사라지기까지 /m);
+  assert.deepEqual(drive.remaining(), []);
 });
 
 test("payload: 정확히 그 바이트 수의 JSON이고, n마다 내용이 다르다", () => {
