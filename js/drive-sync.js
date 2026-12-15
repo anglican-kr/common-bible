@@ -35,9 +35,10 @@ const _CLIENT_ID = _IS_PROD_HOST
 // docs/decisions/011-bookmark-sync.md.
 window._syncClientId = _CLIENT_ID;
 
-// Non-production hosts sync with "dev-sync.json" (transport.js `_driveFileName`): dev and production share one Google
-// Cloud project, so an account signed in on both would otherwise read and write the same appDataFolder file.
-window._syncFileName = _IS_PROD_HOST ? "sync.json" : "dev-sync.json";
+// The Drive files (js/sync/drive-files.js, 2단계 계획) carry no prefix on production and "dev-" elsewhere ("dev-sync.json"
+// among them): dev and production share one Google Cloud project, so an account signed in on both would otherwise read
+// and write the same appDataFolder files.
+window._syncFilePrefix = _IS_PROD_HOST ? "" : "dev-";
 
 // One-shot cleanup of Phase 2g's `bible-drive-silent-blocked` key (Phase 2h
 // 단계 5). The key is dead — no code reads or writes it after step 4 — but
@@ -135,8 +136,8 @@ setInterval(() => {
 
 // ── Another tab signed out ────────────────────────────────────────────────────
 // The sign-in flag is shared by every tab, the machine is per tab. When another tab signs out (or starts
-// 「파일도 삭제」) the flag turns "0" — stop here too, or this tab's next cycle would find no cached file
-// and re-create sync.json with every bookmark.
+// 「파일도 삭제」) the flag turns "0" — stop here too, or this tab's next cycle would upload this device's files again
+// right after the delete removed them (2단계 계획 해석 11).
 window.addEventListener("storage", (e) => {
   // Another tab signed in with another account and merged this device's data into it (ADR-082 §2): this page's memory
   // (the bookmark tree) is from before, its token the previous account's. Reload before it writes or syncs any of it.
@@ -259,9 +260,9 @@ function signOut() {
   _machine.signOut();
 }
 
-// A 「파일도 삭제」 that has not been confirmed — set before it starts, cleared when the delete succeeds,
-// the user reconnects (signIn) or keeps the file. Survives a reload, so settings can keep saying the file
-// may still be on Drive (a snackbar alone is gone in seconds).
+// A 「파일도 삭제」 of this device's files that has not been confirmed — set before it starts, cleared when the delete
+// succeeds (the request written or the files deleted), the user reconnects (signIn) or keeps the files. Survives a
+// reload, so settings can keep saying the files may still be on Drive (a snackbar alone is gone in seconds).
 const DELETE_PENDING_KEY = "bible-drive-delete-pending";
 function isDeletePending()    { return localStorage.getItem(DELETE_PENDING_KEY) === "1"; }
 function clearDeletePending() { localStorage.removeItem(DELETE_PENDING_KEY); }
@@ -269,8 +270,9 @@ function clearDeletePending() { localStorage.removeItem(DELETE_PENDING_KEY); }
 // Called by disconnect modal "파일도 삭제" path — signOut() follows. What would outlive a page closed
 // mid-delete goes first: the IDB refresh token (kept in memory for one quiet refresh), the sign-in flag
 // and the account keys. The delete itself only needs the in-memory tokens (state-machine.js
-// deleteRemoteFile — sync stops first so no cycle puts the file back). Resolves true when Drive holds no
-// sync file (sync.json, or dev-sync.json off production) any more, false when that could not be confirmed, null when not connected.
+// deleteRemoteFile — sync stops first, then one cycle under the sync lock uploads what is left and deletes this device's
+// files or writes the delete request, 2단계 계획 해석 11). Resolves true when that was confirmed, false when it could not
+// be, null when not connected.
 /** @returns {Promise<boolean | null>} */
 async function deleteRemoteFile() {
   window.syncDebugLog?.log({ kind: "ACTION", event: "DELETE_REMOTE_FILE" });
@@ -282,7 +284,6 @@ async function deleteRemoteFile() {
   try { refreshToken = (await window.refreshStore?.loadRefreshToken()) ?? null; } catch { /* none to use */ }
   await window.refreshStore?.clearRefreshToken().catch(() => {});
   localStorage.removeItem("bible-drive-sync-email");
-  localStorage.removeItem("bible-drive-sync-updated");
   localStorage.setItem("bible-drive-sync", "0");
   const deleted = await _machine.deleteRemoteFile({ refreshToken });
   if (deleted) clearDeletePending();
@@ -312,6 +313,7 @@ function isEnabled()       { return _machine.isEnabled(); }
 function isAuthenticated() { return _machine.isAuthenticated(); }
 function getUserEmail()    { return _machine.getEmail(); }
 function getStatus()       { return _machine.getState(); }
+function isHeld()          { return _machine.isHeld(); }
 
 window.driveSync = {
   initDriveSync,
@@ -327,6 +329,7 @@ window.driveSync = {
   isAuthenticated,
   getUserEmail,
   getStatus,
+  isHeld,
 };
 
 // The access token, off production only: the dev host's 「드라이브 확인」 (settings 「디버그 모드」, js/app/drive-check.js) makes its own

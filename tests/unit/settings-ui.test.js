@@ -8,6 +8,9 @@
 //     the test resolves or rejects, a fake document (an EventTarget with
 //     visibilityState), and a fake clock the test moves forward.
 //
+//   - DRIVE_STATUS_LINE: driveStatusLine(sync) — the line under 백업 & 동기화 that says why sync does not run: the
+//     session expired (ERROR), or sync stopped for this page (driveSync.isHeld, 2단계 계획 해석 12).
+//
 // Out of scope: the settings rows themselves (DOM-heavy) — tests/e2e/test_settings.py.
 
 import { test } from "node:test";
@@ -454,4 +457,31 @@ test("다른 탭의 변경을 처음 받는 탭은 사용 기록이 없으므로
   const k = createKeepAwake(nav, makeDoc(), clock);
   k.apply(5, { countAsUse: false });
   assert.equal(requests.length, 1);
+});
+
+// ── 백업 & 동기화의 상태 줄 (DRIVE_STATUS_LINE) ─────────────────────────────────
+
+function loadDriveStatusLine() {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(extractBlock("DRIVE_STATUS_LINE") + "\nglobalThis.driveStatusLine = driveStatusLine;", ctx, {
+    filename: "settings-ui-drive-status-line.js",
+  });
+  return ctx.driveStatusLine;
+}
+
+/** A driveSync with the given state. */
+const syncAt = ({ authed = true, status = "IDLE", held = false } = {}) => ({
+  isAuthenticated: () => authed, getStatus: () => status, isHeld: () => held,
+});
+
+test("settings shows the stopped line only while held", () => {
+  const line = loadDriveStatusLine();
+  const stopped = "동기화를 멈췄습니다. 앱을 다시 열어 주세요.";
+  assert.equal(line(syncAt({ held: true })), stopped, "계정을 판단하지 못해 멈췄다(상태는 IDLE)");
+  assert.equal(line(syncAt({ held: false })), null, "멈추지 않았으면 줄이 없다");
+  assert.equal(line(syncAt({ status: "SYNCING" })), null);
+  assert.equal(line(syncAt({ authed: false, status: "DISABLED" })), null, "연결하지 않았으면 줄이 없다");
+  // The session line stays as it was.
+  assert.equal(line(syncAt({ authed: false, status: "ERROR" })), "세션 만료. 재연결해 주세요.");
 });

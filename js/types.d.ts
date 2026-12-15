@@ -160,30 +160,10 @@ export type ReadingRecord = {
   [key: string]: unknown;
 };
 
-// Outgoing payload always includes schemaVersion + deviceId.
-export interface SyncPayload extends SyncDoc {
-  schemaVersion: 2;
-  deviceId: string;
-}
-
 // What a write to localStorage came to: "saved"; "full" when the browser refused it for its storage quota
 // (QuotaExceededError); "failed" for any other refusal. Bookmark saves and the sync's merge result report it
 // (known-issues §15.4).
 export type SaveOutcome = "saved" | "full" | "failed";
-
-// The base list in localStorage "bible-drive-base-ids" (store-v2.js), kept on this device only: the bookmark ids alive
-// in the Drive file last downloaded and merged, grouped under the day this device first saw them in that file
-// (whole days of this device's clock since 1970-01-01 UTC). `at` is this device's time of the last write, never below
-// the previous list's.
-export interface DriveBaseIds {
-  fileId: string;
-  at: number;
-  days: { [day: string]: string[] };
-}
-
-// What saving the base list came to (store-v2.js saveBaseIds): "saved"; "headroom" when it was left out because
-// localStorage would pass the storage budget (fitsStorage); "refused" when the write failed. Both leave no list.
-export type BaseIdsOutcome = "saved" | "headroom" | "refused";
 
 // ── State machine ────────────────────────────────────────────────────────────
 // Phase 2h 단계 4: GIS와 묶여있던 INITIALIZING/IDENTIFYING/AUTHENTICATING 제거.
@@ -205,6 +185,8 @@ export type SyncEvent =
   | { type: "SYNC_FAIL"; reason: string }
   // A receive-only cycle (ADR-079 §1) failed: no retry, the next pull tries again.
   | { type: "PULL_FAIL"; reason: string }
+  // A receive-only cycle found the sync lock held by another tab (2단계 계획 해석 4): it did nothing.
+  | { type: "SYNC_SKIPPED" }
   | { type: "NET_RECOVERED" }
   // Internal "tag" events used only for transition logging — never dispatched
   // through the public API but still reach _transition's `event` parameter.
@@ -220,9 +202,19 @@ export type SyncEvent =
 
 export interface SyncMachineCtx {
   netFails: number;
-  conflictFails: number;
   reAuthFails: number;
   backoffTimer: ReturnType<typeof setTimeout> | null;
+}
+
+// What the state machine knows of its token's account (state-machine.js `_session`, 2단계 계획 해석 12): userinfo for
+// the token (`gate`), the token whose account is settled and its hash, why sync is held for the rest of the page, and the
+// settled account's email once remembered.
+export interface SyncSession {
+  gate: { token: string; info: Promise<UserInfoResult> | null } | null;
+  settledToken: string | null;
+  settledHash: string | null;
+  held: null | "stopped" | "reloading";
+  email: string | null;
 }
 
 // createSyncMachine options (drive-sync.js). reloadApp: reloads the page when a cycle finds that another tab changed
@@ -247,55 +239,53 @@ export interface SyncMachine {
   // tokens, persists refresh to IndexedDB, transitions to IDLE.
   acceptRedirectCode: (code: string, verifier: string) => Promise<void>;
   getState: () => SyncState;
+  // Sync stopped for the rest of the page: the account could not be settled (no sub, or remembering it failed).
+  isHeld: () => boolean;
   getToken: () => string | null;
   getEmail: () => string | null;
   isEnabled: () => boolean;
   isAuthenticated: () => boolean;
-  // "파일도 삭제" disconnect — true when Drive holds no sync.json any more, false when that could not be
-  // confirmed, null when there was nothing to do (not connected). Stops sync first, takes the token out of
-  // the machine (settings shows "연결" at once), deletes, then revokes it. `refreshToken` (already gone from
-  // IDB) buys one quiet refresh if the access token has expired.
+  // "파일도 삭제" disconnect (2단계 계획 해석 11) — true when the delete request was written to this device's info file
+  // or this device's files were deleted, false when that could not be confirmed, null when there was nothing to do
+  // (not connected). Stops sync first, takes the token out of the machine (settings shows "연결" at once), runs one
+  // cycle under the sync lock, then revokes the token. `refreshToken` (already gone from IDB) buys one quiet refresh
+  // if the access token has expired.
   deleteRemoteFile: (opts?: { refreshToken?: string | null }) => Promise<boolean | null>;
 }
 
 // ── Transport (Drive REST + PKCE OAuth) ──────────────────────────────────────
 
-export interface DriveFetchOptions {
-  token: string;
-  method?: string;
-  body?: BodyInit | null;
-  headers?: Record<string, string>;
-  ifMatch?: string | null;
+
+// One file of appDataFolder as listAppFiles reads it (2단계 계획 작업 3). A value Drive leaves out or gives with the wrong type
+// is null.
+export interface DriveListedFile {
+  id: string;
+  name: string;
+  md5: string | null;
+  version: string | null;
+  modifiedTime: string | null;
+  createdTime: string | null;
 }
 
-export interface DriveFetchResult {
-  res: Response;
+// Every page of the listing; any failed page (0 = network error, an unreadable body or the time limit) fails it, `files: []`.
+export interface DriveListResult {
   status: number;
-  ok: boolean;
-  etag: string | null;
+  files: DriveListedFile[];
 }
 
-export interface DriveDownloadResult {
-  doc: SyncDoc | null;
-  etag: string | null;
-  status?: number;
-}
-
-// findSyncFileId — 2xx with fileId null is "no file yet"; any other status (0 = network error or an
-// unreadable body) is a failed lookup, never "no file".
-export interface DriveFindResult {
-  fileId: string | null;
-  // Every sync.json the lookup listed (`fileId` is the first) — 「파일도 삭제」 deletes them all.
-  fileIds: string[];
+// downloadFile — `body` is the parsed JSON of a 2xx, null otherwise; an unreadable 2xx is status 0. `unreadable`: the
+// 2xx body arrived but is no JSON (still a failed download; the cycle logs it once per file and checksum).
+export interface DriveFileDownload {
   status: number;
+  body: unknown;
+  unreadable?: true;
 }
 
-export interface DriveUploadResult {
+// uploadFile — `file` from a 2xx answer, null when its body cannot be read or the write failed.
+export interface DriveFileUpload {
   ok: boolean;
   status: number;
-  etag: string | null;
-  // multipart create only — the id of the file it made.
-  fileId?: string;
+  file: { id: string; version: string | null; md5: string | null } | null;
 }
 
 // PKCE Authorization Code callback. Success branch carries the auth code and
@@ -351,21 +341,12 @@ export interface SyncTransport {
   revokeToken: (token: string | null) => void;
   /** The token's account; never throws, status 0 for a network error, an unreadable body or 15 s without an answer. */
   fetchUserInfo: (token: string) => Promise<UserInfoResult>;
-  driveFetch: (path: string, opts: DriveFetchOptions) => Promise<DriveFetchResult>;
-  /** The appDataFolder sync file name this page uses: `window._syncFileName`, or "sync.json" when unset. */
-  driveFileName: () => string;
-  findSyncFileId: (token: string) => Promise<DriveFindResult>;
-  downloadSyncFile: (
-    token: string,
-    fileId: string,
-    opts?: { ifNoneMatch?: string | null },
-  ) => Promise<DriveDownloadResult>;
-  uploadSyncFile: (
-    token: string,
-    body: SyncPayload,
-    opts?: { fileId?: string; ifMatch?: string | null },
-  ) => Promise<DriveUploadResult>;
-  deleteSyncFile: (token: string, fileId: string) => Promise<{ ok: boolean; status: number }>;
+  /** Every Drive request ends as status 0 after this many milliseconds (30 s). */
+  DRIVE_TIMEOUT_MS: number;
+  listAppFiles: (token: string) => Promise<DriveListResult>;
+  downloadFile: (token: string, id: string) => Promise<DriveFileDownload>;
+  uploadFile: (token: string, upload: { id?: string; name: string; text: string }) => Promise<DriveFileUpload>;
+  deleteFile: (token: string, id: string) => Promise<{ ok: boolean; status: number }>;
 }
 
 // ── IndexedDB plumbing (js/idb.js, ADR-015 D3) ──────────────────────────────
@@ -494,17 +475,11 @@ export interface SyncStoreV2 {
   saveLocal: (doc: SyncDoc) => SaveOutcome;
   /** Drops retired settings entries ({ v: null }) older than ageDays; bookmark tombstones are kept. */
   sweepRetiredSettings: (ageDays?: number) => void;
-  /** Saves the base list from the downloaded file; "headroom" or "refused" (and no list) when it is not saved. */
-  saveBaseIds: (fileId: string, remote: SyncDoc) => BaseIdsOutcome;
-  /** Removes the base list; true when there was one. */
-  clearBaseIds: () => boolean;
-  /** Bookmarks the planned first-seen-30-days rule would drop in a merge with `remote` — only counted for now. */
-  goneFromDrive: (fileId: string, local: SyncDoc, remote: SyncDoc) => string[];
   /** Whether localStorage holding this many characters (keys and values) leaves 64 KiB of Safari's 5 MiB, 2 bytes a character. */
   fitsStorage: (chars: number) => boolean;
   loadBookmarks: () => BookmarkTreeNode[];
   saveBookmarks: (tree: BookmarkTreeNode[]) => SaveOutcome;
-  /** This store's entry once saveBookmarks(tree) ran — its key, the characters of key and value, and the keys the save removes when storage is full. */
+  /** This store's entry once saveBookmarks(tree) ran — its key, the characters of key and value, and the keys the save removes when storage is full (none since 2단계). */
   projectedBookmarksEntry: (tree: BookmarkTreeNode[]) => { key: string; chars: number; givesUp: string[] };
   saveSetting: (key: SettingKey, value: unknown) => void;
   saveLastRead: (value: LastReadValue) => void;
@@ -515,15 +490,164 @@ export interface SyncStoreV2 {
   loadReading: () => ReadingRecord;
   saveReading: (reading: ReadingRecord) => SaveOutcome;
   migrateLegacyIfNeeded: () => void;
-  mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId: string) => SyncDoc;
-  maxU: (doc: SyncDoc) => number;
-  /** A short value that changes whenever the doc's bookmarks, settings, reading position or reading record do (the record only when present). */
-  fingerprint: (doc: SyncDoc) => string;
-  buildSyncPayload: (deviceId: string) => SyncPayload;
+  /** Merges two docs; equal times go by the tie rule, which looks at the two copies only. The third argument is unused. */
+  mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId?: string) => SyncDoc;
+  /** `local` merged with every source, the same result in any order of `sources`; a folder's expand state is `local`'s alone. */
+  mergeAll: (local: SyncDoc, sources: SyncDoc[]) => SyncDoc;
+  /** Whether the merge brought in a setting, reading position or bookmark change to tell the user about (the reading record is left out). */
+  remoteChanges: (local: SyncDoc, merged: SyncDoc) => boolean;
+  /** cyrb53 of `JSON.stringify(value) ?? "null"`, to compare one feature's data on this device. */
+  dataHash: (value: unknown) => string;
+  /** Whether the stored doc is the one saveLocal last wrote ("bible-sync-doc-hash"); true when there is neither doc nor hash. */
+  docHashMatches: () => boolean;
+  /** Writes a new device id to "bible-sync-meta" and returns it; a refused write keeps it for the page load. */
+  renewDeviceId: () => string;
   validateRemote: (data: unknown) => boolean;
   bookmarkTreeFromFlat: (items: { [id: string]: SyncFlatItem }) => BookmarkTreeNode[];
   /** Writes the merged doc to the keys app.js reads; returns the keys the browser refused (all of them, unwritten, on a page that may not write the account's data). */
   applyToLegacyKeys: (doc: SyncDoc) => string[];
+}
+
+// ── Drive files (js/sync/drive-files.js, 2단계 계획 작업 2) ────────────────────
+
+/** A feature with its own Drive file on each device (2단계 계획 해석 7, 10). */
+export type FileKind = "bookmarks" | "settings" | "position" | "progress" | "reading-log" | "device";
+
+/** A file name read by parseName: `suffix` is "" or what follows the device id ("-2026", "-delta"). */
+export interface ParsedName { kind: FileKind; deviceId: string; suffix: string; }
+
+/** The data of a device info file (`device-<기기>.json`, 해석 10). os and browser are a guess from the user agent. */
+export interface DeviceInfoData {
+  platform: {
+    os: "ios" | "android" | "macos" | "windows" | "linux" | "other";
+    browser: "safari" | "chrome" | "firefox" | "edge" | "samsung" | "other";
+    standalone: boolean;
+  };
+  /** "YYYY-MM-DD" */
+  firstConnected: string;
+  appVersion: string;
+  deleteRequested?: true;
+}
+
+export interface SyncDriveFilesApi {
+  KINDS: readonly FileKind[];
+  /** "" when `window._syncFilePrefix` is "", "dev-" otherwise (unset included). */
+  prefix: () => "" | "dev-";
+  /** prefix() + "sync.json" */
+  legacyName: () => string;
+  /** null for a name that is no feature file of this host. */
+  parseName: (name: string) => ParsedName | null;
+  /** The device id in the name of a device's file of this host, of any kind (a later build's too); else null. */
+  ownerOf: (name: string) => string | null;
+  /** This host's name of a device's file; `year` gives the read log's yearly file. */
+  ownName: (kind: FileKind, deviceId: string, year?: number) => string;
+  /** The file body: JSON of { schemaVersion: 1, deviceId, data }. */
+  wrap: (deviceId: string, data: unknown) => string;
+  /** The data of a parsed body; null when the body is not this file's (schemaVersion, deviceId, the feature's shape). */
+  unwrap: (parsed: ParsedName, body: unknown) => unknown | null;
+  /** This device's files but the device info file; the read log has one a year (UTC). */
+  ownFiles: (doc: SyncDoc, deviceId: string) => { name: string; kind: FileKind; data: unknown }[];
+  /** A sync doc holding one feature's data, to merge. */
+  docFrom: (kind: FileKind, data: unknown) => SyncDoc;
+  deviceInfo: (o: { ua: string; standalone: boolean; appVersion: string; firstConnected: string; deleteRequested?: boolean }) => DeviceInfoData;
+}
+
+// ── Drive file book (js/sync/drive-book.js, 2단계 계획 작업 4) ──────────────────
+
+/** What this device noted about one of its own files (해석 3, 5, 10). */
+export interface OwnFileEntry {
+  id: string;
+  version: string;
+  md5: string;
+  /** dataHash of the data last sent with a success. */
+  sent?: string;
+  /** dataHash of the data being sent, written before the upload. */
+  sending?: string;
+  deleteRequested?: boolean;
+  /** Device time (ms) this device last wrote the file; for the device info file. */
+  writtenAt?: number;
+}
+
+/** A file of another device (or sync.json) read last; `skipped` when its body was not a file of that name (해석 9). */
+export interface OtherFileEntry { name: string; md5: string; skipped?: boolean; }
+
+/** localStorage "bible-drive-files" (해석 3), plus `loadedGen`, which is not stored. */
+export interface FilesBook {
+  v: 1;
+  gen: string;
+  /** The account hash (syncAccounts.accountHash). */
+  account: string;
+  deviceId: string;
+  /** "YYYY-MM-DD"; null until set. */
+  firstConnected: string | null;
+  /** By this device's file name. */
+  own: { [name: string]: OwnFileEntry };
+  /** By Drive file id. */
+  others: { [fileId: string]: OtherFileEntry };
+  /** By this device's file name: dataHash of the data last merged or sent (해석 1). */
+  base: { [name: string]: string };
+  /** This device's file names to upload whatever the hashes say. */
+  forced: string[];
+  /** Drive file ids of the last listing. */
+  listed: string[];
+  /** The stored record's gen when the book was loaded (null: none); save writes only over that record. Not stored. */
+  loadedGen: string | null;
+}
+
+export interface SyncDriveBookApi {
+  /** "bible-drive-files" */
+  KEY: string;
+  /** The record of this account and device id; an empty book (nothing forced) when missing, damaged or another's. */
+  load: (account: string, deviceId: string) => FilesBook;
+  /** false on a page that may not write, when the stored record is not the one loaded (its gen), or when storage refuses. */
+  save: (book: FilesBook) => boolean;
+  /** The same write: "full" when the browser refused it for its storage quota, "failed" for any other refusal. */
+  saveOutcome: (book: FilesBook) => SaveOutcome;
+}
+
+// ── Sync cycle (js/sync/cycle.js, 2단계 계획 작업 5) ──────────────────────────────
+
+/** What one cycle needs from the state machine. */
+export interface CycleDeps {
+  token: string;
+  /** A receive-only cycle (ADR-079 §1): it downloads and merges, and uploads nothing (the device info file neither). */
+  pull: boolean;
+  /** The settled account's hash (syncAccounts.accountHash): whose record of the Drive files to read. */
+  account: string;
+  appVersion: string;
+  /** Checked after every await: false when the cycle must stop (sign-out); the cycle then ends with "ended". */
+  isLive: (at: string) => boolean;
+  /** Checked right before every upload and delete, synchronously: true when the account moved; the cycle ends with "ended". */
+  accountMoved: (at: string) => boolean;
+  /** Saves the merged doc; anything but "saved" leaves this device as it was (the cycle uploads nothing). */
+  apply: (merged: SyncDoc, hadRemoteChanges: boolean, before: SyncDoc["settings"]) => SaveOutcome;
+}
+
+/**
+ * - done: `hasOthers` — the listing held another device's file of this host (any kind, any suffix; sync.json is not
+ *   one); `ownIds` — this device's files after the cycle, any suffix; `legacyIds` — every sync.json of this host listed;
+ *   `legacyUnmerged` — a sync.json of this host whose download failed, or whose merge was not saved, this cycle;
+ *   `pending` — this device's files not written over because
+ *   they were not confirmed (a failed download, a skipped file) and, when the merge was not saved, every file that
+ *   needed an upload; `rerun` — a new device id was made: the next cycle is needed now.
+ * - fail: a failed listing, a 401 anywhere, a failed upload (the first ends the cycle), or `sending` not saved
+ *   (`book_full` when the browser refused it for its storage quota, `book_save` for any other refusal).
+ * - ended: stopped (sign-out, the account moved); the state machine dispatches nothing.
+ */
+export type CycleOutcome =
+  | { type: "done"; hasOthers: boolean; ownIds: string[]; legacyIds: string[]; legacyUnmerged: boolean; pending: string[]; rerun: boolean }
+  | { type: "fail"; reason: "401" | "book_save" | "book_full" | `http_${number}` }
+  | { type: "ended" };
+
+export interface SyncCycleApi {
+  run: (deps: CycleDeps) => Promise<CycleOutcome>;
+  /**
+   * 「파일도 삭제」 after a cycle (해석 11의 4-5). Unconfirmed (ok false) unless `done` is done with nothing pending and no
+   * rerun. Then, when the listing held another device's file of this host, this device's info file gets
+   * `deleteRequested: true`; otherwise, unless a sync.json was not merged (`legacyUnmerged`), every sync.json of this host (`legacyIds`) is deleted, then every file of this
+   * device (`ownIds`). ok true: the request written or the files deleted; `reason` says why not ("401" asks the caller for a refreshed token).
+   */
+  finishDelete: (deps: CycleDeps, done: CycleOutcome) => Promise<{ ok: boolean; reason?: string }>;
 }
 
 // ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────
@@ -543,12 +667,10 @@ export interface SyncAccountsApi {
   accountHash: (sub: string) => Promise<string>;
   /** The remembered account's hash, null when none (or the value is damaged). */
   rememberedHash: () => string | null;
-  /** same: the remembered account, nothing changes. adopted: another (or the first) account — the sync cache and the
-   *  base ids were cleared, then `hash` remembered as this page's account; the device's data and id stay.
-   *  failed: the browser refused a step. */
+  /** same: the remembered account, nothing changes. adopted: another (or the first) account — `hash` remembered as
+   *  this page's account; the device's data and id stay, and nothing is cleared (the record of the Drive files names its
+   *  account). failed: the browser refused to remember it. */
   settle: (hash: string) => "same" | "adopted" | "failed";
-  /** Runs fn under the Web Lock "bible-sync-account" (as is where navigator.locks is missing). */
-  withAccountLock: <T>(fn: () => Promise<T>) => Promise<T>;
   /** The remembered account is the one this page knows. */
   writable: () => boolean;
   /** Whether another tab's localStorage write means this page reloads: the remembered account changed (none → an
@@ -570,7 +692,7 @@ export interface SyncLogEntry {
   [key: string]: any;
 }
 
-export type SyncLogMaskField = "token" | "email" | "fileId" | "etag" | "payload" | string;
+export type SyncLogMaskField = "token" | "email" | "fileId" | "payload" | string;
 
 export interface SyncDebugLog {
   log: (entry: SyncLogEntry) => void;
@@ -584,9 +706,10 @@ export interface DriveSyncFacade {
   initDriveSync: () => void;
   signIn: () => void;
   signOut: () => void;
+  // 「파일도 삭제」 (2단계 계획 해석 11): true when the delete request was written or this device's files were deleted.
   deleteRemoteFile: () => Promise<boolean | null>;
-  // A 「파일도 삭제」 that did not finish (failed, or the page closed mid-way) — settings keeps a note until a
-  // delete succeeds, the user reconnects or keeps the file.
+  // A 「파일도 삭제」 of this device's files that did not finish (failed, or the page closed mid-way) — settings keeps a
+  // note until a delete succeeds, the user reconnects or keeps the file.
   isDeletePending: () => boolean;
   clearDeletePending: () => void;
   scheduleUpload: (reason?: string) => void;
@@ -598,6 +721,8 @@ export interface DriveSyncFacade {
   isAuthenticated: () => boolean;
   getUserEmail: () => string | null;
   getStatus: () => SyncState;
+  // Sync stopped for the rest of the page (state-machine.js isHeld).
+  isHeld: () => boolean;
   // Off production only (drive-sync.js): the token the dev host's 「드라이브 확인」 sends (js/app/drive-check.js).
   getAccessToken?: () => string | null;
 }
@@ -1866,6 +1991,9 @@ declare global {
     syncTransport: SyncTransport;
     syncStoreV2: SyncStoreV2;
     syncAccounts: SyncAccountsApi;
+    syncDriveFiles: SyncDriveFilesApi;
+    syncDriveBook: SyncDriveBookApi;
+    syncCycle: SyncCycleApi;
     syncDebugLog: SyncDebugLog;
     refreshStore: RefreshTokenStore;
     bibleAudioCache: BibleAudioCache;
@@ -1920,8 +2048,8 @@ declare global {
 
     // Cross-module globals set by drive-sync.js / state-machine.js.
     _syncClientId?: string;
-    /** The appDataFolder sync file name: "sync.json" on the production host, "dev-sync.json" elsewhere (drive-sync.js). */
-    _syncFileName?: string;
+    /** The prefix of the per-device Drive files: "" on the production host, "dev-" elsewhere (drive-sync.js). */
+    _syncFilePrefix?: string;
     _syncScope?: string;
     _syncRedirectAttemptsKey?: string;
     // PKCE callback stash — populated by the IIFE in drive-sync.js, consumed

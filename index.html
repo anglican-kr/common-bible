@@ -365,7 +365,7 @@
   <div id="drive-disconnect-modal" role="dialog" aria-modal="true" aria-labelledby="drive-disconnect-title" hidden>
     <h2 id="drive-disconnect-title">Google Drive 연결 해제</h2>
     <p id="drive-disconnect-body">Google Drive 동기화를 해제합니다.<br>로컬 데이터는 유지됩니다.</p>
-    <p id="drive-disconnect-file-question">Drive에 저장된 동기화 파일도 삭제할까요?</p>
+    <p id="drive-disconnect-file-question">이 기기의 동기화 파일도 Drive에서 삭제할까요? 다른 기기의 파일은 남습니다.</p>
     <div id="drive-disconnect-actions">
       <button id="drive-disconnect-delete" type="button">파일도 삭제</button>
       <button id="drive-disconnect-keep" type="button">파일 유지</button>
@@ -456,8 +456,14 @@
   <!-- store-v2 is ESM-opted-in (ADR-018) so its `saveBookmarks`/`loadBookmarks`
        names don't collide with js/app/storage.js at the global TS scope. -->
   <script type="module" src="/js/sync/store-v2.js"></script>
+  <!-- drive-files: the per-device Drive file names and format, over store-v2 (2단계 계획). -->
+  <script type="module" src="/js/sync/drive-files.js"></script>
+  <!-- drive-book: what this device noted about the account's Drive files ("bible-drive-files", 2단계 계획 작업 4). -->
+  <script type="module" src="/js/sync/drive-book.js"></script>
   <!-- accounts before the state machine that settles the signed-in account with it (ADR-082). -->
   <script type="module" src="/js/sync/accounts.js"></script>
+  <!-- cycle: one sync cycle over the per-device files, called by the state machine (2단계 계획 작업 5). -->
+  <script type="module" src="/js/sync/cycle.js"></script>
   <script type="module" src="/js/sync/state-machine.js"></script>
   <script type="module" src="/js/drive-sync.js"></script>
   <!-- audio-cache.js is loaded both here and via sw.js's importScripts(),

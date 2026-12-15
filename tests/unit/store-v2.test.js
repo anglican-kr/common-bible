@@ -31,7 +31,7 @@ function load(initialStorage = {}, { now, localStorage: inUse } = {}) {
     localStorage,
     window: win,
     JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date: ClockDate,
-    console, Error, isNaN, parseInt,
+    console, Error, isNaN, parseInt, crypto: globalThis.crypto, Uint8Array,
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
@@ -65,14 +65,12 @@ test("설정은 병합하면 _u 가 큰 쪽이 남는다", () => {
   assert.deepEqual(plain(merged.settings.theme), { v: "dark", _u: 200 });
 });
 
-test("설정 _u 가 같으면 병합할 때 원격이 남는다", () => {
+test("설정 _u 가 같으면 병합할 때 어느 쪽이 기기의 것이든 같은 쪽이 남는다", () => {
   const { store } = load();
-  const merged = store.mergeDocs(
-    doc({ settings: { theme: { v: "dark", _u: 100 } } }),
-    doc({ settings: { theme: { v: "light", _u: 100 } } }),
-    "device-a",
-  );
-  assert.equal(merged.settings.theme.v, "light");
+  const dark = doc({ settings: { theme: { v: "dark", _u: 100 } } });
+  const light = doc({ settings: { theme: { v: "light", _u: 100 } } });
+  assert.equal(store.mergeDocs(dark, light, "device-a").settings.theme.v, "light");
+  assert.equal(store.mergeDocs(light, dark, "device-a").settings.theme.v, "light");
 });
 
 test("한쪽에만 있는 알려진 설정도 살아남는다", () => {
@@ -158,19 +156,20 @@ test("항목이 삭제 표식보다 새로우면 되살아난다", () => {
 });
 
 // 기기 id 순서에 따라 한쪽을 남기던 때는 비교 상대가 마지막으로 올린 기기라, 한 기기는 자기 사본을 남기고 올리지도 않아 기기마다
-// 다른 사본이 남았다(2026-10-31 리뷰, 사용자 결정).
-test("수정 시각이 같으면 기기 id와 상관없이 드라이브의 사본이 남는다", () => {
+// 다른 사본이 남았다(2026-10-31 리뷰, 사용자 결정). 2단계부터는 두 사본만 보고 정한다(2단계 계획 해석 15).
+test("수정 시각이 같으면 기기 id와 어느 쪽이 드라이브의 사본인지에 상관없이 같은 사본이 남는다", () => {
   const { store } = load();
   const local  = doc({ items: { b1: { id: "b1", type: "bookmark", name: "L", _u: 100 } } });
   const remote = doc({ items: { b1: { id: "b1", type: "bookmark", name: "R", _u: 100 } },
                        deviceId: "device-z" });
   assert.equal(store.mergeDocs(local, remote, "device-a").bookmarks.items.b1.name, "R");
   assert.equal(store.mergeDocs(local, remote, "device-zz").bookmarks.items.b1.name, "R");
+  assert.equal(store.mergeDocs(remote, local, "device-a").bookmarks.items.b1.name, "R");
 });
 
 // 펼침 상태는 내용이 아니라서(_contentKey) 폴더를 열어도 수정 시각이 그대로다. 드라이브의 사본을 그대로 남기면 방금 연
 // 폴더가 동기화 뒤에 닫혔다(2026-10-31 리뷰, 사용자 결정).
-test("수정 시각이 같으면 폴더의 펼침 상태는 이 기기의 것이 남는다 — 이름은 드라이브의 것", () => {
+test("폴더의 펼침 상태는 늘 이 기기의 것이 남는다 — 이름은 남는 사본의 것", () => {
   const { store } = load();
   const folder = (extra) => ({ id: "f", type: "folder", parentId: null, _order: 0, _u: 100, ...extra });
   const tie = store.mergeDocs(
@@ -184,7 +183,8 @@ test("수정 시각이 같으면 폴더의 펼침 상태는 이 기기의 것이
     doc({ items: { f: folder({ name: "R", expanded: false, _u: 200 }) } }),
     "device-a",
   );
-  assert.equal(remoteNewer.bookmarks.items.f.expanded, false, "드라이브의 사본이 더 늦으면 그 펼침 상태가 남는다");
+  assert.deepEqual(plain(remoteNewer.bookmarks.items.f), folder({ name: "R", expanded: true, _u: 200 }),
+    "드라이브의 사본이 더 늦어도 펼침 상태는 이 기기의 것이다(규칙 26)");
   const remoteLacks = store.mergeDocs(
     doc({ items: { f: folder({ name: "L", expanded: true }) } }),
     doc({ items: { f: folder({ name: "R" }) } }),
@@ -201,14 +201,6 @@ test("수정 시각이 같으면 이 기기에 펼침 값이 없는 폴더는 �
   const local = doc({ items: { f: folder() } });
   const merged = store.mergeDocs(local, doc({ items: { f: folder({ expanded: true }) } }), "device-a");
   assert.equal(Object.hasOwn(merged.bookmarks.items.f, "expanded"), false);
-  assert.equal(store.fingerprint(merged), store.fingerprint(plain(merged)), "저장했다 다시 읽은 문서와 지문이 같다");
-});
-
-// ── maxU ──
-
-test("maxU 는 모르는 설정 키의 _u 도 센다", () => {
-  const { store } = load();
-  assert.equal(store.maxU(doc({ settings: { "future-setting": { v: 1, _u: 555 } } })), 555);
 });
 
 // ── 저장 왕복 ──
@@ -218,15 +210,6 @@ test("모르는 설정 키는 저장·로드를 통과한다", () => {
   const d = doc({ settings: { "future-setting": { v: "keep", _u: 42 } } });
   store.saveLocal(d);
   assert.equal(store.loadLocal().settings["future-setting"].v, "keep");
-});
-
-test("buildSyncPayload 는 모르는 키까지 담아 올린다", () => {
-  const { store } = load();
-  store.saveLocal(doc({ settings: { "future-setting": { v: "keep", _u: 42 } } }));
-  const payload = store.buildSyncPayload("device-a");
-  assert.equal(payload.schemaVersion, 2);
-  assert.equal(payload.deviceId, "device-a");
-  assert.equal(payload.settings["future-setting"].v, "keep");
 });
 
 test("applyToLegacyKeys 는 아는 키만 localStorage 에 쓴다", () => {
@@ -564,7 +547,7 @@ test("projectedBookmarksEntry는 saveBookmarks가 쓸 항목의 글자 수 그�
     store.saveBookmarks(tree);
     assert.equal(entry.key, "bible-bookmarks-v2");
     assert.equal(entry.chars, entry.key.length + localStorage.getItem(entry.key).length);
-    assert.deepEqual(plain(entry.givesUp), ["bible-drive-base-ids"], "저장 공간이 차면 저장이 먼저 지우는 기준 목록");
+    assert.deepEqual(plain(entry.givesUp), [], "저장 공간이 차도 먼저 지우는 키가 없다(기준 목록은 2단계에서 없앴다)");
     // 폴더의 키 · id, 자식 둘의 parentId — 덮어쓴 뒤에는 삭제 기록의 키 하나
     assert.equal(occurrences(longId), longIds);
   }
@@ -974,7 +957,7 @@ test("동기화를 끈 채 지운 북마크는 40일 뒤 앱을 열고 다시 �
   const tree = [treeBm("a1"), treeBm("a2")];
   const { store: before, localStorage } = load({}, { now: t0 });
   before.saveBookmarks(tree);
-  const drive = plain(before.buildSyncPayload("device-a"));            // 끄기 전 마지막으로 올린 파일
+  const drive = { ...plain(before.loadLocal()), schemaVersion: 2, deviceId: "device-a" };   // 끄기 전 마지막으로 올린 파일
   const { store: off } = load({}, { localStorage, now: t0 + DAY });
   off.saveBookmarks([treeBm("a2")]);                                    // 끈 동안 지운다
   const { store: back } = load({}, { localStorage, now: t0 + 41 * DAY });
@@ -1065,27 +1048,7 @@ test("숫자가 아닌 이전 시각은 0으로 본다 — 숫자 문자열 시�
   assert.equal(local.settings.fontSize._u, T);
 });
 
-// ── 문서 지문 (known-issues §38, 사용자 결정 2026-10-31) ──
-
-test("지문은 키 순서와 문서 맨 위의 다른 필드에 상관없고, 내용이 바뀌면 달라진다", () => {
-  const { store } = load();
-  const a = doc({ items: { a: bm(), b: bm({ id: "b", _order: 1 }) }, settings: { theme: { v: "dark", _u: T } } });
-  const reordered = {
-    lastRead: a.lastRead, settings: { theme: { _u: T, v: "dark" } },
-    bookmarks: { tombstones: {}, items: { b: bm({ id: "b", _order: 1 }), a: { ...bm(), _u: T } } },
-    schemaVersion: 2, deviceId: "x",
-  };
-  assert.equal(store.fingerprint(reordered), store.fingerprint(a));
-  assert.notEqual(store.fingerprint(doc({ items: { a: bm({ note: "고침" }), b: bm({ id: "b", _order: 1 }) }, settings: a.settings })), store.fingerprint(a));
-});
-
-test("가장 늦은 수정 시각이 같아도 북마크가 늘면 지문이 달라진다 — 시계가 느린 기기의 새 북마크", () => {
-  const { store } = load();
-  const synced = doc({ items: { a: bm() } });
-  const withNew = doc({ items: { a: bm(), b: bm({ id: "b", _order: 1, _u: SLOW }) } });
-  assert.equal(store.maxU(withNew), store.maxU(synced));
-  assert.notEqual(store.fingerprint(withNew), store.fingerprint(synced));
-});
+// ── 시계가 느린 기기의 편집 ──
 
 test("시계가 느린 기기가 받은 북마크를 다른 폴더로 옮기면 이전 수정 시각보다 늦은 시각으로 기록한다", () => {
   const received = doc({ items: {
@@ -1114,128 +1077,10 @@ test("저장된 삭제 기록에 가려진 북마크를 같은 내용으로 다�
   assert.deepEqual(plain(store.loadBookmarks()).map((n) => n.id), ["a"]);
 });
 
-test("지문은 설정과 읽던 위치가 바뀌어도 달라진다", () => {
-  const { store } = load();
-  const base = doc({ settings: { theme: { v: "dark", _u: T } }, lastRead: { v: { bookId: "gen", chapter: 1 }, _u: T } });
-  const setting = doc({ settings: { theme: { v: "light", _u: T } }, lastRead: base.lastRead });
-  const reading = doc({ settings: base.settings, lastRead: { v: { bookId: "gen", chapter: 2 }, _u: T } });
-  assert.notEqual(store.fingerprint(setting), store.fingerprint(base));
-  assert.notEqual(store.fingerprint(reading), store.fingerprint(base));
-});
-
-test("아주 깊게 중첩된 필드가 있어도 지문 계산이 멈추지 않고 빈 값을 돌려준다", () => {
-  // 가져오기는 모르는 필드를 그대로 두므로 이런 북마크도 저장되고 올라간다. 지문 계산이 예외를 내면 동기화 전체가
-  // 오류로 끝났다(2026-10-31 리뷰). 빈 값은 저장된 어느 지문과도 같지 않아 304 경로가 올린다.
-  const { store } = load();
-  let deep = {};
-  for (let i = 0; i < 20000; i++) deep = { x: deep };
-  assert.equal(store.fingerprint(doc({ items: { a: bm({ extra: deep }) } })), "");
-});
-
-// ── 기준 목록 1단계 (사용자 결정 2026-10-31) ──
-// 마지막으로 내려받아 병합한 드라이브 파일에 살아 있던 북마크 id를, 이 기기가 그 파일에서 처음 본 날별로 묶어 둔다
-// (bible-drive-base-ids). 1단계는 저장만 하고 병합 판단에는 쓰지 않으며, 2단계 규칙(30일 규칙)이 지웠을 북마크
-// 수만 센다.
-
-const BASE_KEY = "bible-drive-base-ids";
 const T0 = Date.UTC(2026, 9, 1, 9);
-const DAY0 = Math.floor(T0 / DAY);
-const baseOf = (localStorage) => JSON.parse(localStorage.getItem(BASE_KEY));
-const sortedDays = (days) => Object.fromEntries(Object.entries(days).map(([d, ids]) => [d, [...ids].sort()]));
 const item = (id, _u, extra = {}) => ({ id, type: "bookmark", bookId: "gen", chapter: 1, parentId: null, _order: 0, _u, ...extra });
 
-test("기준 목록은 내려받은 파일에 살아 있는 id만, 파일 id와 함께 오늘 날짜에 묶어 저장한다 — 폴더도 든다", () => {
-  const { store, localStorage } = load({}, { now: T0 });
-  const remote = remoteWith(doc({
-    items: {
-      a: item("a", 5),
-      f: { id: "f", type: "folder", name: "가", parentId: null, _order: 1, _u: 6 },
-      dead: item("dead", 3),        // 더 늦은 삭제 기록에 가려졌다
-      same: item("same", 4),        // 삭제 기록과 시각이 같다. 병합은 지운 것으로 본다
-    },
-    tombstones: { dead: 4, same: 4, gone: 9 },
-  }));
-  assert.equal(store.saveBaseIds("F1", remote), "saved");
-  const base = baseOf(localStorage);
-  assert.equal(base.fileId, "F1");
-  assert.equal(base.at, T0, "마지막으로 저장한 기기 시각");
-  assert.deepEqual(sortedDays(base.days), { [DAY0]: ["a", "f"] });
-});
-
-test("같은 파일의 목록에 있던 id는 처음 본 날을 그대로 두고, 새 id는 오늘로, 파일에서 사라진 id는 뺀다", () => {
-  const { store: first, localStorage } = load({}, { now: T0 });
-  first.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1), b: item("b", 1) } })));
-  const { store: later } = load({}, { localStorage, now: T0 + 3 * DAY });
-  later.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1), c: item("c", 2) } })));
-  const base = baseOf(localStorage);
-  assert.equal(base.at, T0 + 3 * DAY);
-  assert.deepEqual(sortedDays(base.days), { [DAY0]: ["a"], [DAY0 + 3]: ["c"] });
-});
-
-test("파일 id가 다르면 목록을 새로 시작한다 — 다시 만든 파일이나 다른 계정의 파일", () => {
-  const { store: first, localStorage } = load({}, { now: T0 });
-  first.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1) } })));
-  const { store: later } = load({}, { localStorage, now: T0 + 3 * DAY });
-  later.saveBaseIds("F2", remoteWith(doc({ items: { a: item("a", 1) } })));
-  const base = baseOf(localStorage);
-  assert.equal(base.fileId, "F2");
-  assert.deepEqual(sortedDays(base.days), { [DAY0 + 3]: ["a"] });
-});
-
-test("목록에서 같은 id가 두 날에 있으면 이른 날을 처음 본 날로 남긴다", () => {
-  const { store, localStorage } = load({ [BASE_KEY]: JSON.stringify({
-    fileId: "F1", at: T0, days: { [DAY0]: ["a"], [DAY0 - 5]: ["a"] },
-  }) }, { now: T0 });
-  const local = doc({ items: { a: item("a", 1) } });
-  const at = (days) => load({}, { localStorage, now: T0 + days * DAY }).store;
-  assert.deepEqual(plain(at(26).goneFromDrive("F1", local, remoteWith(doc()))), ["a"], "이른 날부터 31일");
-  store.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1) } })));
-  assert.deepEqual(sortedDays(baseOf(localStorage).days), { [DAY0 - 5]: ["a"] });
-});
-
-// 기기 시각이 실제보다 이른 동안(배터리가 다 닳은 뒤 시계가 1970년으로 돌아간 휴대폰) 처음 본 id에 그날을 적으면, 시계를 고친 뒤 실제보다 오래된
-// 것으로 세어 2단계에서 30일 보호가 작동하지 않는다. 새 id의 날은 오늘과 마지막 저장 시각(at)의 날 가운데 늦은 쪽이고,
-// at도 줄어들지 않는다(사용자 결정 2026-10-31).
-test("기록하는 날은 뒤로 가지 않는다 — 기기 시각이 실제보다 이른 동안 처음 본 id는 마지막 저장의 날로 적고, at도 줄어들지 않는다", () => {
-  const { store: first, localStorage } = load({}, { now: T0 });
-  first.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1) } })));
-
-  const { store: dead } = load({}, { localStorage, now: 5 * DAY });           // 시계가 1970년으로 돌아갔다
-  dead.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1), b: item("b", 2) } })));
-  let base = baseOf(localStorage);
-  assert.equal(base.at, T0);
-  assert.deepEqual(sortedDays(base.days), { [DAY0]: ["a", "b"] });
-
-  const { store: fixed } = load({}, { localStorage, now: T0 + 3 * DAY });    // 시계를 고쳤다
-  fixed.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1), b: item("b", 2), c: item("c", 3) } })));
-  base = baseOf(localStorage);
-  assert.equal(base.at, T0 + 3 * DAY);
-  assert.deepEqual(sortedDays(base.days), { [DAY0]: ["a", "b"], [DAY0 + 3]: ["c"] });
-  const local = doc({ items: { a: item("a", 1), b: item("b", 2), c: item("c", 3) } });
-  const withoutB = remoteWith(doc({ items: { a: item("a", 1), c: item("c", 3) } }));
-  assert.deepEqual(plain(fixed.goneFromDrive("F1", local, withoutB)), [], "b는 처음 본 지 3일이다");
-
-  // 시계를 다시 뒤로 돌려도 at은 그대로이고, 다른 파일의 목록도 그 시각부터 적는다.
-  const { store: slow } = load({}, { localStorage, now: T0 + DAY });
-  slow.saveBaseIds("F2", remoteWith(doc({ items: { d: item("d", 4) } })));
-  base = baseOf(localStorage);
-  assert.equal(base.at, T0 + 3 * DAY);
-  assert.deepEqual(sortedDays(base.days), { [DAY0 + 3]: ["d"] });
-});
-
-test("기준 목록 저장이 거절되면 옛 목록을 남기지 않고 지운다", () => {
-  const { store, localStorage } = load({}, { now: T0 });
-  store.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1) } })));
-  const setItem = localStorage.setItem;
-  localStorage.setItem = (k, v) => {
-    if (k === BASE_KEY) throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
-    setItem(k, v);
-  };
-  assert.equal(store.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1), b: item("b", 2) } }))), "refused");
-  assert.equal(localStorage.getItem(BASE_KEY), null);
-});
-
-// ── 저장 공간의 예산 (가져오기와 기준 목록이 함께 쓰는 규칙, 사용자 결정 2026-11-01) ──
+// ── 저장 공간의 예산 (가져오기가 쓰는 규칙, 사용자 결정 2026-11-01) ──
 // Safari 한도 5 MiB에서 64 KiB를 남긴다. 글자 하나를 2바이트로 센다. 가져오기의 크기 검사(bookmark-import.js
 // _fitsStorage)도 이 함수를 쓴다.
 
@@ -1251,110 +1096,27 @@ test("fitsStorage: 키와 값의 글자를 2바이트로 세어 Safari의 5 MiB�
 
 // 동기화는 병합 결과를 저장할 때마다 목록을 다시 쓴다. 저장 공간이 거의 찬 기기에서는 그 목록이 가져오기가 남긴 64 KiB
 // 여유를 써서, 거절을 알리지 않는 작은 저장(검색 기록, 오디오 위치)이 거절될 수 있었다(PR #460 3회차 리뷰).
-test("기준 목록은 저장하면 localStorage 전체가 64 KiB 여유를 넘을 때 저장하지 않고, 있던 목록도 지운다 — 경계에서는 저장한다", () => {
-  const { store, localStorage } = load({}, { now: T0 });
-  const remote = remoteWith(doc({ items: { a: item("a", 1), b: item("b", 2) } }));
-  assert.equal(store.saveBaseIds("F1", remote), "saved");
-  const text = localStorage.getItem(BASE_KEY);   // 같은 파일, 같은 시각이면 다음 저장도 이 글자다
-  const others = () => Object.entries(localStorage._raw)
-    .filter(([k]) => k !== BASE_KEY).reduce((n, [k, v]) => n + k.length + v.length, 0);
-  const fill = (chars) => { localStorage.setItem("bible-filler", ""); localStorage.setItem("bible-filler", "x".repeat(chars - others())); };
-  let written = 0;
-  const setItem = localStorage.setItem;
-  localStorage.setItem = (k, v) => { if (k === BASE_KEY) written++; setItem(k, v); };
-
-  // 목록을 넣어 꼭 예산만큼이면 저장한다. 지금 있는 목록은 바뀔 목록이라 세지 않는다.
-  fill(BUDGET_CHARS - BASE_KEY.length - text.length);
-  assert.equal(store.saveBaseIds("F1", remote), "saved");
-  assert.equal(localStorage.getItem(BASE_KEY), text);
-  assert.equal(written, 1);
-
-  // 한 글자 넘으면 쓰지 않고, 있던 목록도 지운다.
-  fill(BUDGET_CHARS - BASE_KEY.length - text.length + 1);
-  assert.equal(store.saveBaseIds("F1", remote), "headroom");
-  assert.equal(localStorage.getItem(BASE_KEY), null, "이 PR 전처럼 목록이 없다");
-  assert.equal(written, 1, "목록을 써 보지 않는다");
-
-  // 목록이 없을 때도 같다. 자리가 나면 다음 저장이 다시 만든다.
-  assert.equal(store.saveBaseIds("F1", remote), "headroom");
-  assert.equal(localStorage.getItem(BASE_KEY), null);
-  fill(BUDGET_CHARS - BASE_KEY.length - text.length);
-  assert.equal(store.saveBaseIds("F1", remote), "saved");
-  assert.equal(localStorage.getItem(BASE_KEY), text);
-});
-
-test("동기화 저장소 저장이 저장 공간 부족으로 거절되면 기준 목록을 지우고 한 번 더 저장한다", () => {
-  const ids = Array.from({ length: 40 }, (_, i) => `bookmark-${i}`);
-  const remote = remoteWith(doc({ items: Object.fromEntries(ids.map((id) => [id, item(id, 1)])) }));
-
-  // 목록을 지우면 들어간다.
+test("동기화 저장소 저장이 저장 공간 부족으로 거절되면 full, 다른 까닭이면 failed — 다른 키를 지우고 다시 저장하지 않는다", () => {
   {
     const { store, localStorage } = load({}, { now: T0 });
-    store.saveBaseIds("F1", remote);
-    const big = doc({ items: { x: item("x", 1, { note: "가".repeat(200) }) } });
-    const docChars = "bible-bookmarks-v2".length + JSON.stringify(big).length;
-    assert.ok(BASE_KEY.length + localStorage.getItem(BASE_KEY).length > 100);
-    fillStorage(localStorage, docChars - 100);       // 목록이 있으면 모자라고, 지우면 남는다
-    assert.equal(store.saveLocal(big), "saved");
-    assert.equal(localStorage.getItem(BASE_KEY), null, "목록을 먼저 내준다");
-    assert.equal(storedDoc(localStorage).bookmarks.items.x.note.length, 200);
-  }
-  // 목록을 지워도 모자라면 "full"이고, 목록은 지운 채로 남는다.
-  {
-    const { store, localStorage } = load({}, { now: T0 });
-    store.saveBaseIds("F1", remote);
+    localStorage.setItem("bible-drive-base-ids", "{}");   // 옛 버전의 기준 목록(앱을 열 때 drive-book.js가 지운다)
     fillStorage(localStorage, 0);
     const huge = doc({ items: { x: item("x", 1, { note: "가".repeat(5000) }) } });
+    let writes = 0;
+    const setItem = localStorage.setItem;
+    localStorage.setItem = (k, v) => { if (k === "bible-bookmarks-v2") writes++; setItem(k, v); };
     assert.equal(store.saveLocal(huge), "full");
-    assert.equal(localStorage.getItem(BASE_KEY), null);
+    assert.equal(writes, 1, "한 번만 써 본다");
+    assert.equal(localStorage.getItem("bible-drive-base-ids"), "{}", "다른 키를 지우지 않는다");
   }
-  // 저장 공간이 아닌 까닭의 거절은 목록을 지우지 않는다.
   {
     const { store, localStorage } = load({}, { now: T0 });
-    store.saveBaseIds("F1", remote);
     const setItem = localStorage.setItem;
     localStorage.setItem = (k, v) => {
       if (k === "bible-bookmarks-v2") throw Object.assign(new Error("blocked"), { name: "SecurityError" });
       setItem(k, v);
     };
     assert.equal(store.saveLocal(doc()), "failed");
-    assert.notEqual(localStorage.getItem(BASE_KEY), null);
-  }
-});
-
-test("30일 규칙의 조건을 모두 만족하는 북마크만 센다 — 병합 결과는 그대로다", () => {
-  // 목록: 첫날 a, b, c, d를 보고, 20일째 y를 처음 본다.
-  const { store: day0, localStorage } = load({}, { now: T0 });
-  day0.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1), b: item("b", 1), c: item("c", 1), d: item("d", 1) } })));
-  const { store: day20 } = load({}, { localStorage, now: T0 + 20 * DAY });
-  day20.saveBaseIds("F1", remoteWith(doc({ items: {
-    a: item("a", 1), b: item("b", 1), c: item("c", 1), d: item("d", 1), y: item("y", 2),
-  } })));
-
-  const local = doc({
-    items: { a: item("a", 1), b: item("b", 1), c: item("c", 1), d: item("d", 1), y: item("y", 2), z: item("z", 3) },
-    tombstones: { d: 5 },                       // d: 이 기기에서 이미 지웠다
-  });
-  const remote = remoteWith(doc({
-    items: { b: item("b", 1) },                 // b: 드라이브에 있다
-    tombstones: { c: 4 },                       // c: 드라이브에 삭제 기록이 있다
-  }));                                          // a: 항목도 삭제 기록도 없다, y: 처음 본 지 11일, z: 목록에 없다
-  const at = (days) => load({}, { localStorage, now: T0 + days * DAY }).store;
-  assert.deepEqual(plain(at(31).goneFromDrive("F1", local, remote)), ["a"]);
-  assert.deepEqual(plain(at(30).goneFromDrive("F1", local, remote)), [], "처음 본 날부터 30일이 넘어야 센다");
-  assert.deepEqual(plain(at(31).goneFromDrive("F2", local, remote)), [], "다른 파일의 목록은 읽지 않는다");
-  const merged = plain(at(31).mergeDocs(local, remote, "device-a"));
-  assert.deepEqual(Object.keys(merged.bookmarks.items).sort(), ["a", "b", "y", "z"], "세기만 하고 지우지 않는다");
-});
-
-test("기준 목록이 없거나 깨졌으면 세지 않고, 다음 저장이 목록을 새로 만든다", () => {
-  const local = doc({ items: { a: item("a", 1) } });
-  const remote = remoteWith(doc());
-  for (const raw of [undefined, "not json", JSON.stringify({ fileId: "F1", days: [] }), JSON.stringify({ fileId: "F1", at: 1, days: { x: ["a"], 1: "a" } })]) {
-    const { store, localStorage } = load(raw === undefined ? {} : { [BASE_KEY]: raw }, { now: T0 + 60 * DAY });
-    assert.deepEqual(plain(store.goneFromDrive("F1", local, remote)), [], String(raw));
-    store.saveBaseIds("F1", remoteWith(doc({ items: { a: item("a", 1) } })));
-    assert.deepEqual(sortedDays(baseOf(localStorage).days), { [DAY0 + 60]: ["a"] }, String(raw));
   }
 });
 
@@ -1392,12 +1154,12 @@ test("읽기 기록: 축하한 횟수는 큰 값이 남는다", () => {
   assert.equal(Object.hasOwn(none.reading, "cheered"), false);
 });
 
-test("읽기 기록: 모르는 칸은 드라이브의 값이, 없으면 이 기기의 값이 남는다(맨 위 단계와 reading 안)", () => {
+test("읽기 기록: 모르는 칸은 두 쪽에 있으면 같은 시각 규칙으로, 한쪽에만 있으면 그 값이 남는다(맨 위 단계와 reading 안)", () => {
   const { store } = load();
   const local = doc({ future: 2, only: "x", reading: { extra: "L", lonely: 1 } });
   const remote = doc({ future: 1, reading: { extra: "R" } });
   const m = plain(store.mergeDocs(local, remote));
-  assert.equal(m.future, 1);
+  assert.equal(m.future, 2);
   assert.equal(m.only, "x");
   assert.equal(m.reading.extra, "R");
   assert.equal(m.reading.lonely, 1);
@@ -1437,15 +1199,6 @@ test("읽기 기록: 양쪽에 없으면 병합 결과에도 reading 칸이 없�
   const { store } = load();
   assert.equal(Object.hasOwn(store.mergeDocs(doc(), doc()), "reading"), false);
   assert.equal(store.mergeReading(undefined, undefined), undefined);
-});
-
-test("지문: reading이 없는 문서의 지문은 전과 같고, reading이 바뀌면 지문이 바뀐다", () => {
-  const { store } = load();
-  const base = store.fingerprint(doc());
-  assert.equal(store.fingerprint({ ...doc(), reading: undefined }), base);
-  const a = store.fingerprint(doc({ reading: { cheered: 1 } }));
-  assert.notEqual(a, base);
-  assert.notEqual(store.fingerprint(doc({ reading: { cheered: 2 } })), a);
 });
 
 test("읽기 기록: sameReading은 키 순서와 상관없이 reading만 견준다", () => {
@@ -1488,7 +1241,7 @@ for (const strict of [false, true]) {
     };
     const src = (strict ? '"use strict";\n' : "") + SOURCE;
     const win = {};
-    const ctx = { localStorage: makeLocalStorage(), window: win, JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, console, Error, isNaN, parseInt };
+    const ctx = { localStorage: makeLocalStorage(), window: win, JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, console, Error, isNaN, parseInt, crypto: globalThis.crypto, Uint8Array };
     ctx.globalThis = ctx;
     vm.createContext(ctx);
     vm.runInContext(src, ctx, { filename: "store-v2.js" });
@@ -1583,10 +1336,11 @@ test("읽기 기록: 회차와 절 수가 같은 멈춘 기록은 걸린 시간�
   const local = doc({ reading: rec(70) }), remote = doc({ reading: rec(40) });
   assert.equal(store.sameReading(store.mergeDocs(local, remote), remote), false);
   assert.equal(store.sameReading(store.mergeDocs(remote, local), local), true);
-  // 걸린 시간이 같으면 전처럼 드라이브의 것이 남는다
+  // 걸린 시간이 같으면 같은 시각 규칙으로 정한다. 어느 쪽이 드라이브의 것이든 같다
   assert.deepEqual(plain(store.mergeReading(rec(40, 7), rec(40, 9)).partial.gen[1]), { r: 0, n: 5, v: 9, d: 40 });
-  // 한쪽에 걸린 시간이 없으면(2.3.12까지의 버전이 쓴 기록) 전처럼 드라이브의 것이 남는다. 시간이 있는 쪽을 남기면 그 버전과 서로 다시 올린다
-  assert.deepEqual(plain(store.mergeReading(rec(70), rec(undefined)).partial.gen[1]), { r: 0, n: 5, v: 5 });
+  assert.deepEqual(plain(store.mergeReading(rec(40, 9), rec(40, 7)).partial.gen[1]), { r: 0, n: 5, v: 9, d: 40 });
+  // 걸린 시간이 없는 기록(2.3.12까지의 버전이 쓴 기록)은 가장 작게 본다. 2단계는 sync.json에 쓰지 않아 그 버전과 서로 다시 올리지 않는다
+  assert.deepEqual(plain(store.mergeReading(rec(70), rec(undefined)).partial.gen[1]), { r: 0, n: 5, v: 5, d: 70 });
   assert.deepEqual(plain(store.mergeReading(rec(undefined), rec(70)).partial.gen[1]), { r: 0, n: 5, v: 5, d: 70 });
   // 절 수가 많은 쪽은 걸린 시간이 작아도 남는다
   const far = { partial: { gen: { 1: { r: 0, n: 9, v: 9, d: 10 } } } };
@@ -1594,9 +1348,305 @@ test("읽기 기록: 회차와 절 수가 같은 멈춘 기록은 걸린 시간�
   assert.deepEqual(plain(store.mergeReading(far, rec(70)).partial.gen[1]), { r: 0, n: 9, v: 9, d: 10 });
 });
 
-test("읽기 기록: 중단한 읽기가 회차와 절 수까지 같고 v만 다르면 드라이브의 것이 이긴다 — 양쪽 어느 쪽이든", () => {
+test("읽기 기록: 중단한 읽기가 회차와 절 수까지 같고 v만 다르면 어느 쪽이 드라이브의 것이든 같은 기록이 남는다", () => {
   const { store } = load();
   const rec = (v) => ({ partial: { gen: { 1: { r: 0, n: 5, v } } } });
   assert.deepEqual(plain(store.mergeReading(rec(7), rec(9)).partial.gen[1]), { r: 0, n: 5, v: 9 });
-  assert.deepEqual(plain(store.mergeReading(rec(9), rec(7)).partial.gen[1]), { r: 0, n: 5, v: 7 });
+  assert.deepEqual(plain(store.mergeReading(rec(9), rec(7)).partial.gen[1]), { r: 0, n: 5, v: 9 });
+});
+
+// ── 시각이 같은 사본과 합치는 차례(2단계 계획 해석 15) ──
+// 2단계에서는 기기 안의 문서, 다른 기기의 파일 여럿, sync.json을 차례와 상관없이 합친다. 그래서 시각이 같으면 드라이브의
+// 사본을 남기지 않고 두 사본만 보고 정한다: 값이 있는 쪽(설정과 읽던 위치), 자기 키가 많은 쪽, _stableJson이 뒤에 오는 쪽.
+
+// JSON with every object's keys sorted, to compare merge results whatever order their keys came in.
+function sortedJson(v) {
+  if (Array.isArray(v)) return `[${v.map(sortedJson).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${sortedJson(v[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+
+// mergeDocs(a, b) and mergeDocs(b, a), compared whatever their key order.
+function bothOrders(store, a, b) {
+  const ab = store.mergeDocs(a, b), ba = store.mergeDocs(b, a);
+  assert.equal(sortedJson(ab), sortedJson(ba), "both orders give the same document");
+  return plain(ab);
+}
+
+test("merge: same time keeps the copy whose stable JSON sorts later, on either side", () => {
+  const { store } = load();
+  const item = (name) => ({ id: "b1", type: "bookmark", name, parentId: null, _order: 0, _u: 100 });
+  const m = bothOrders(store,
+    doc({ items: { b1: item("R") }, settings: { theme: { v: "light", _u: 5 } }, lastRead: { v: { bookId: "john", chapter: 1 }, _u: 9 } }),
+    doc({ items: { b1: item("L") }, settings: { theme: { v: "dark", _u: 5 } }, lastRead: { v: { bookId: "gen", chapter: 1 }, _u: 9 } }),
+  );
+  assert.equal(m.bookmarks.items.b1.name, "R");
+  assert.equal(m.settings.theme.v, "light");
+  assert.equal(m.lastRead.v.bookId, "john");
+});
+
+// 1.3.0 전부터 쓴 기기에서 옮긴 설정은 시각이 0이다(_docFromLegacyKeys). 받은 파일은 그 기능만 담은 문서라 다른 기능의 설정은
+// 빈 기본값 { v: null, _u: 0 }이고, 문자열만 비교하면 "null"이 뒤에 와 옮긴 설정을 덮었다(2026-12-15 계획 리뷰).
+test("merge: a setting moved from the legacy keys at time 0 stays over the empty default", () => {
+  const { store } = load();
+  for (const v of [18, false, "dark", 0]) {
+    const m = bothOrders(store, doc({ settings: { fontSize: { v, _u: 0 } } }), doc({ settings: { fontSize: { v: null, _u: 0 } } }));
+    assert.equal(m.settings.fontSize.v, v, String(v));
+    const lr = bothOrders(store, doc({ lastRead: { v, _u: 0 } }), doc());
+    assert.equal(lr.lastRead.v, v, `lastRead ${v}`);
+  }
+});
+
+test("merge: at the same time the copy with more keys stays", () => {
+  const { store } = load();
+  // By text alone `{"_u":5,"v":"a"}` sorts after `{"_u":5,"v":"a","x":1}` (`}` > `,`).
+  const m = bothOrders(store,
+    doc({ settings: { theme: { v: "a", _u: 5, x: 1 } }, items: { b1: { id: "b1", type: "bookmark", name: "a", _u: 3, note: "n" } } }),
+    doc({ settings: { theme: { v: "a", _u: 5 } }, items: { b1: { id: "b1", type: "bookmark", name: "a", _u: 3 } } }),
+  );
+  assert.equal(m.settings.theme.x, 1);
+  assert.equal(m.bookmarks.items.b1.note, "n");
+  const p = (extra) => ({ partial: { gen: { 1: { r: 0, n: 5, v: 5, d: 9, ...extra } } } });
+  assert.equal(plain(store.mergeReading(p({ u: 1 }), p({}))).partial.gen[1].u, 1);
+  assert.equal(plain(store.mergeReading(p({}), p({ u: 1 }))).partial.gen[1].u, 1);
+});
+
+test("merge: a stopped read keeps all its fields", () => {
+  const { store } = load();
+  const kept = { r: 0, n: 9, v: 9, d: 30, u: [[1, 9]] };
+  const other = { r: 0, n: 5, v: 5, d: 40 };
+  for (const [a, b] of [[kept, other], [other, kept]]) {
+    assert.deepEqual(plain(store.mergeReading({ partial: { gen: { 1: a } } }, { partial: { gen: { 1: b } } })).partial.gen[1], kept);
+  }
+});
+
+test("merge: a folder keeps this device's expanded whichever copy stays", () => {
+  const { store } = load();
+  const folder = (extra) => ({ id: "f", type: "folder", parentId: null, _order: 0, ...extra });
+  const m = plain(store.mergeDocs(
+    doc({ items: { f: folder({ name: "L", _u: 100, expanded: true }) } }),
+    doc({ items: { f: folder({ name: "R", _u: 200 }) } }),
+  ));
+  assert.deepEqual(m.bookmarks.items.f, folder({ name: "R", _u: 200, expanded: true }));
+  // Another copy's expanded never comes in, later or not.
+  const closed = plain(store.mergeDocs(
+    doc({ items: { f: folder({ name: "L", _u: 100 }) } }),
+    doc({ items: { f: folder({ name: "R", _u: 200, expanded: true }) } }),
+  ));
+  assert.equal(Object.hasOwn(closed.bookmarks.items.f, "expanded"), false);
+  // At the same time the copies are compared without it: `expanded: false` would make the first copy's keys as many.
+  const a = doc({ items: { f: folder({ name: "R", _u: 100, expanded: false }) } });
+  const b = doc({ items: { f: folder({ name: "R", _u: 100, z: 1 }) } });
+  assert.deepEqual(plain(store.mergeDocs(a, b)).bookmarks.items.f, folder({ name: "R", _u: 100, z: 1, expanded: false }));
+  assert.deepEqual(plain(store.mergeDocs(b, a)).bookmarks.items.f, folder({ name: "R", _u: 100, z: 1 }));
+});
+
+test("merge: stopped reads compare round, verses, time, then text", () => {
+  const { store } = load();
+  const both = (a, b) => {
+    const ab = plain(store.mergeReading({ partial: { gen: { 1: a } } }, { partial: { gen: { 1: b } } })).partial.gen[1];
+    const ba = plain(store.mergeReading({ partial: { gen: { 1: b } } }, { partial: { gen: { 1: a } } })).partial.gen[1];
+    assert.deepEqual(ab, ba);
+    return ab;
+  };
+  assert.deepEqual(both({ r: 1, n: 1, v: 1 }, { r: 0, n: 9, v: 9, d: 99 }), { r: 1, n: 1, v: 1 });
+  assert.deepEqual(both({ r: 0, n: 6, v: 1 }, { r: 0, n: 5, v: 9, d: 99 }), { r: 0, n: 6, v: 1 });
+  assert.deepEqual(both({ r: 0, n: 5, v: 1, d: 50 }, { r: 0, n: 5, v: 9, d: 40 }), { r: 0, n: 5, v: 1, d: 50 });
+  // 걸린 시간이 없는 기록(2.3.12까지의 버전)은 가장 작게 본다. 0보다도 작다.
+  assert.deepEqual(both({ r: 0, n: 5, v: 9 }, { r: 0, n: 5, v: 1, d: 0 }), { r: 0, n: 5, v: 1, d: 0 });
+  assert.deepEqual(both({ r: 0, n: 5, v: 7, d: 40 }, { r: 0, n: 5, v: 9, d: 40 }), { r: 0, n: 5, v: 9, d: 40 });
+});
+
+// The comparison sees the record as it is kept: a d that is not a count and an own "__proto__" key are dropped first.
+// Compared raw, the extra key decided at one step and was gone at the next, so the order of sources changed the result.
+test("merge: a stopped read is compared as it is kept, whatever the order of sources", () => {
+  const { store } = load();
+  const A = { r: 0, n: 5, v: 1, d: "x" };
+  const B = { r: 0, n: 5, v: 9 };
+  const C = JSON.parse('{"__proto__":1,"r":0,"n":5,"v":1}');
+  const src = (p) => doc({ reading: { partial: { gen: { 1: p } } } });
+  for (const other of [A, C]) {
+    const results = [[src(other), src(B)], [src(B), src(other)]].map((order) =>
+      plain(store.mergeAll(doc(), order)).reading.partial.gen[1]);
+    results.push(plain(store.mergeDocs(src(other), src(B))).reading.partial.gen[1]);
+    results.push(plain(store.mergeDocs(src(B), src(other))).reading.partial.gen[1]);
+    for (const got of results) assert.deepEqual(got, { r: 0, n: 5, v: 9 });
+  }
+});
+
+test("merge: an unknown field that differs keeps the later stable JSON on both orders", () => {
+  const { store } = load();
+  const m = bothOrders(store,
+    doc({ future: 1, obj: { a: 1, b: 0 }, reading: { extra: "R" } }),
+    doc({ future: 2, obj: { a: 1 }, reading: { extra: "L", lonely: 1 } }),
+  );
+  assert.equal(m.future, 2);
+  assert.deepEqual(m.obj, { a: 1, b: 0 }, "more keys first");
+  assert.equal(m.reading.extra, "R");
+  assert.equal(m.reading.lonely, 1, "a field one side lacks stays");
+});
+
+// A small seeded generator (mulberry32), so a failing case can be run again.
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// A document whose records share ids and times with the others: few ids, few times, time 0 next to the empty default.
+function randomDoc(rand) {
+  const pick = (list) => list[Math.floor(rand() * list.length)];
+  const maybe = (p = 0.5) => rand() < p;
+  const items = {}, tombstones = {};
+  for (const id of ["a", "b", "c", "d", "e"]) {
+    if (maybe(0.7)) {
+      items[id] = {
+        id, type: id === "a" ? "folder" : "bookmark", name: pick(["가", "나", "다"]), parentId: pick([null, "a"]),
+        _order: pick([0, 1]), _u: pick([0, 1, 2]),
+        ...(maybe(0.3) ? { expanded: maybe() } : {}), ...(maybe(0.2) ? { note: pick(["x", "y"]) } : {}),
+      };
+    }
+    if (maybe(0.3)) tombstones[id] = pick([1, 2, 3]);
+  }
+  const settings = {};
+  for (const key of ["fontSize", "theme", "future-setting"]) {
+    if (maybe(0.8)) settings[key] = { v: pick([null, 18, 20, false, 0, "dark"]), _u: pick([0, 0, 1]), ...(maybe(0.1) ? { x: 1 } : {}) };
+  }
+  const partial = { gen: {} };
+  for (const ch of ["1", "2"]) {
+    if (maybe(0.7)) {
+      partial.gen[ch] = { r: pick([0, 1]), n: pick([3, 5]), v: pick([1, 5, 9]), ...(maybe() ? { d: pick([0, 10, 20, "x"]) } : {}),
+        ...(maybe(0.3) ? { u: pick([[[1, 3]], [[2, 5]]]) } : {}) };
+      // An own "__proto__" key, as JSON.parse leaves it: the merge drops it.
+      if (maybe(0.2)) partial.gen[ch] = JSON.parse(`{"__proto__":1,${JSON.stringify(partial.gen[ch]).slice(1)}`);
+    }
+  }
+  const log = [];
+  for (let i = 0; i < 3; i++) if (maybe()) log.push([pick([100, 200]), pick(["gen", "exo"]), pick([1, 2]), pick([10, 20]), ...(maybe(0.3) ? [1] : [])]);
+  return {
+    bookmarks: { items, tombstones },
+    settings,
+    lastRead: maybe(0.8) ? { v: pick([null, { bookId: "gen", chapter: 1 }, { bookId: "exo", chapter: 2 }]), _u: pick([0, 1]) } : { v: null, _u: 0 },
+    reading: {
+      counts: { [pick(["A", "B"])]: { gen: [pick([0, 1]), pick([0, 1])] } },
+      partial, log, cheered: pick([0, 1]),
+      ...(maybe() ? { extra: pick(["p", "q", { k: 1 }, { k: 1, j: 2 }]) } : {}),
+    },
+    ...(maybe() ? { future: pick([1, 2, "z", [1]]) } : {}),
+  };
+}
+
+/** @template T @param {T[]} list @returns {T[][]} */
+function permutations(list) {
+  if (list.length <= 1) return [list];
+  return list.flatMap((x, i) => permutations([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest]));
+}
+
+test("mergeAll: every order of four sources gives the same document", () => {
+  const { store } = load();
+  for (let seed = 1; seed <= 60; seed++) {   // from seed 43: stopped reads that tie but for a d that is not a count
+    const rand = rng(seed);
+    const local = randomDoc(rand);
+    const sources = [randomDoc(rand), randomDoc(rand), randomDoc(rand), randomDoc(rand)];
+    const orders = permutations(sources);
+    assert.equal(orders.length, 24);
+    const want = sortedJson(store.mergeAll(local, orders[0]));
+    for (const order of orders) assert.equal(sortedJson(store.mergeAll(local, order)), want, `seed ${seed}`);
+    // expanded is this device's alone.
+    const merged = store.mergeAll(local, sources);
+    for (const [id, item] of Object.entries(merged.bookmarks.items)) {
+      const own = local.bookmarks.items[id];
+      assert.equal(item.expanded, own && Object.hasOwn(own, "expanded") ? own.expanded : undefined, `seed ${seed} ${id}`);
+      assert.equal(Object.hasOwn(item, "expanded"), Boolean(own && Object.hasOwn(own, "expanded")), `seed ${seed} ${id}`);
+    }
+  }
+});
+
+// ── 문서 해시와 기기 식별자(2단계 계획 해석 1, 2, 6) ──
+
+test("dataHash hashes the JSON text, undefined as null", () => {
+  const { store } = load();
+  assert.equal(store.dataHash({ a: 1 }), store.dataHash(JSON.parse('{"a":1}')));
+  assert.notEqual(store.dataHash({ a: 1 }), store.dataHash({ a: 2 }));
+  assert.equal(store.dataHash(undefined), store.dataHash(null));
+  assert.match(store.dataHash([]), /^[0-9a-z]+$/);
+});
+
+test("saveLocal writes the doc hash; a doc an older build wrote does not match; no doc and no hash match", () => {
+  const { store, localStorage } = load();
+  assert.equal(store.docHashMatches(), true, "no doc and no hash");
+  const d = doc({ settings: { theme: { v: "dark", _u: 5 } } });
+  assert.equal(store.saveLocal(d), "saved");
+  assert.equal(localStorage.getItem("bible-sync-doc-hash"), `s2:${store.dataHash(d)}`);
+  assert.equal(store.docHashMatches(), true);
+  // An older build saves the doc without the hash.
+  localStorage.setItem("bible-bookmarks-v2", JSON.stringify(doc({ settings: { theme: { v: "light", _u: 6 } } })));
+  assert.equal(store.docHashMatches(), false);
+  assert.equal(load({ "bible-bookmarks-v2": JSON.stringify(d) }).store.docHashMatches(), false, "a doc and no hash");
+  assert.equal(load({ "bible-sync-doc-hash": "s2:x" }).store.docHashMatches(), false, "a hash and no doc");
+  // The hash write refused: the key goes, so the next start reads the doc as changed.
+  store.saveLocal(d);
+  const setItem = localStorage.setItem;
+  localStorage.setItem = (k, v) => {
+    if (k === "bible-sync-doc-hash") throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+    setItem(k, v);
+  };
+  assert.equal(store.saveLocal(doc()), "saved");
+  assert.equal(localStorage.getItem("bible-sync-doc-hash"), null);
+  assert.equal(store.docHashMatches(), false);
+});
+
+test("renewDeviceId writes a new 36-character id and getDeviceId returns it", () => {
+  const { store, localStorage } = load();
+  const before = store.getDeviceId();
+  const id = store.renewDeviceId();
+  assert.match(id, /^[0-9a-f-]{36}$/);
+  assert.notEqual(id, before);
+  assert.equal(store.getDeviceId(), id);
+  assert.equal(JSON.parse(localStorage.getItem("bible-sync-meta")).deviceId, id);
+  // A refused write keeps the new id for this page, not the stored one.
+  localStorage.setItem = () => { throw Object.assign(new Error("full"), { name: "QuotaExceededError" }); };
+  const unsaved = store.renewDeviceId();
+  assert.notEqual(unsaved, id);
+  assert.equal(store.getDeviceId(), unsaved);
+  assert.equal(JSON.parse(localStorage.getItem("bible-sync-meta")).deviceId, id);
+});
+
+// ── 다른 기기의 변경으로 치는 병합 (remoteChanges, known-issues §15.2) ──
+// 상태 기계의 시험(72, 72b, 72c)에서 옮겼다. 2단계부터 이 판단은 cycle.js가 병합한 직후에 부른다.
+// 「다른 기기에서 바뀐 것이 있는가」는 로컬 문서를 id로 찾는다. 일반 객체는 toString 같은 이름에 물려받은 함수로 답해, 그 id의
+// 삭제 기록만 새로 받은 병합을 바뀐 것이 없다고 보았다(안내가 뜨지 않았다).
+test("remoteChanges: 기본 속성 이름의 id라도, 이 기기에 보이는 북마크를 지운 삭제 기록은 다른 기기의 변경으로 친다", () => {
+  const { store } = load();
+  const local = doc({ items: { toString: { id: "toString", type: "bookmark", parentId: null, _order: 0, _u: 5 } } });
+  assert.equal(store.remoteChanges(local, doc({ tombstones: { toString: 10 } })), true);
+});
+
+// 2026-10-31 전의 버전은 앱을 시작할 때 30일 지난 삭제 기록을 기기에서 지웠고, 첫 병합이 드라이브에서 그 기록을 다시 넣었다.
+// 그 기록을 다른 기기의 변경으로 세어, 그런 기록이 있는 사용자는 앱을 열 때마다 안내를 보았다(2026-10-31 리뷰).
+test("remoteChanges: 이 기기에 없는 북마크의 삭제 기록은 다른 기기의 변경으로 치지 않는다 — 다시 들어온 옛 삭제 기록", () => {
+  const { store } = load();
+  assert.equal(store.remoteChanges(doc(), doc({ tombstones: { gone: 10 } })), false);
+});
+
+// 옛 버전은 삭제 기록보다 이른 북마크를 문서에 남겼다. 그 북마크는 이 기기에서도 보이지 않으므로, 병합이 지워도 바뀐 것이 아니다.
+test("remoteChanges: 이 기기에서 이미 삭제 기록에 가려진 북마크가 병합에서 빠져도 다른 기기의 변경으로 치지 않는다", () => {
+  const { store } = load();
+  const local = doc({ items: { hidden: { id: "hidden", type: "bookmark", parentId: null, _order: 0, _u: 5 } }, tombstones: { hidden: 10 } });
+  assert.equal(store.remoteChanges(local, doc({ tombstones: { hidden: 10 } })), false);
+});
+
+// 옛 버전의 목록에서 옮긴 항목은 수정 시각이 0이다(known-issues §34). 그 목록을 처음 받는 기기에서 시각을 0과 견주면 변경으로
+// 보지 않아, 저장이 거절돼도 알리지 않았다(PR #451 리뷰). 상태 기계의 시험 75a에서 옮겼다.
+test("remoteChanges: 이 기기에 없던 항목이 들어오면 수정 시각이 0이어도 다른 기기의 변경으로 본다", () => {
+  const { store } = load();
+  const merged = doc({ items: { old: { id: "old", type: "bookmark", parentId: null, _order: 0, _u: 0 } } });
+  assert.equal(store.remoteChanges(doc(), merged), true);
 });

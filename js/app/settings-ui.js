@@ -166,6 +166,22 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
   // ── END KEEP_AWAKE ──
 
+  // ── BEGIN DRIVE_STATUS_LINE ──
+  // The line under 백업 & 동기화 that says why sync does not run, null when it runs or is not connected. Exercised by
+  // tests/unit/settings-ui.test.js. Sync stopped for this page (isHeld: the account could not be settled, 2단계 계획
+  // 해석 12) shows while the state machine sits in IDLE; opening the app again settles the account anew. A page about to
+  // reload is not held. 문구는 docs/pending-decisions.md 3-30.
+  /**
+   * @param {{ isAuthenticated: () => boolean, getStatus: () => string, isHeld: () => boolean }} sync
+   * @returns {string | null}
+   */
+  function driveStatusLine(sync) {
+    if (sync.isHeld()) return "동기화를 멈췄습니다. 앱을 다시 열어 주세요.";
+    if (!sync.isAuthenticated() && sync.getStatus() === "ERROR") return "세션 만료. 재연결해 주세요.";
+    return null;
+  }
+  // ── END DRIVE_STATUS_LINE ──
+
   const keepAwake = createKeepAwake(navigator, document, {
     now: () => Date.now(),
     setTimeout: (fn, ms) => window.setTimeout(fn, ms),
@@ -1799,11 +1815,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         });
         systemSection.appendChild(infoRow);
 
-        if (!driveAuthed) {
-          const statusText = window.driveSync.getStatus();
-          if (statusText === "ERROR") {
-            systemSection.appendChild(el("p", { style: "font-size:0.78rem;color:var(--accent);padding:0 0.25rem 0.25rem;margin:0;" }, "세션 만료. 재연결해 주세요."));
-          }
+        const statusLine = driveStatusLine(window.driveSync);
+        if (statusLine) {
+          systemSection.appendChild(el("p", { style: "font-size:0.78rem;color:var(--accent);padding:0 0.25rem 0.25rem;margin:0;" }, statusLine));
         }
       }
 

@@ -138,7 +138,7 @@ git submodule update --init --recursive
 | `signOut()` | Google `/revoke`를 호출하고, IDB를 비우고, localStorage의 email과 state를 정리한다 |
 | 동기화 도중 로그아웃 | 진행 중이던 사이클은 다음 대기에서 멈춘다. 로그아웃 뒤에는 Drive로 요청을 보내지 않고, 원격 자료를 로컬에 쓰지 않으며, 비운 캐시를 다시 채우지 않는다 |
 | 요청 실패 (네트워크, 403, 429, 5xx 등. 401은 제외) | 지수 백오프(1, 2, 4, 8, 16초)로 다섯 번까지 다시 시도한다. 그래도 실패하면 네트워크 실패는 OFFLINE이 되고(`online` 이벤트나 다음 요청이 다시 시도한다), 그 밖의 실패는 IDLE이 된다(다음 요청이 다시 시도한다). 실패한 응답을 「파일 없음」이나 「원격 없음」으로 읽지 않는다 |
-| 연결 해제 때 「파일도 삭제」를 누르면 | 자격 증명(IDB의 refresh token과 계정 키)을 먼저 지우고, 진행 중인 사이클을 10초까지 기다린 뒤 appDataFolder의 `sync.json`을 모두 지운다(만료된 토큰이면 한 번 갱신한다). 지우지 못하면 스낵바로 알리고, 다시 연결할 때까지 설정에 안내를 남긴다 |
+| 연결 해제 때 「파일도 삭제」를 누르면 | 자격 증명(IDB의 refresh token과 계정 키)을 먼저 지우고, 동기화 잠금을 35초까지 기다린 뒤 한 번 동기화해 올리지 않은 변경을 올린다. 다른 기기의 파일이 있으면 이 기기의 기기 정보 파일에 삭제 요청 표시를 남기고, 없으면 `sync.json`과 이 기기의 파일을 모두 지운다(만료된 토큰이면 한 번 갱신한다, ADR-081 §6). 지우지 못하면 스낵바로 알리고, 다시 연결할 때까지 설정에 안내를 남긴다 |
 | 다른 탭에서 로그아웃 | 공유 켬 표지(`bible-drive-sync`)가 "0"이 되면(`storage` 이벤트) 이 탭도 멈춘다 |
 
 **OAuth /token BFF**: `/oauth/token`은 nginx가 같은 출처에서 받은 요청에 서버 쪽에서 `client_secret`을 넣은 뒤 `oauth2.googleapis.com/token`으로 전달한다. Google "Web application" 클라이언트 유형은 RFC 7636에서 벗어나 PKCE에서도 secret을 요구하고, GitHub secret scanner가 secret을 자동으로 무효화할 위험도 있다. 이 두 문제를 피하려는 것이다 ([ADR-017](docs/decisions/017-oauth-bff-proxy.md), `common-bible-server/nginx/oauth-proxy.example.conf`).

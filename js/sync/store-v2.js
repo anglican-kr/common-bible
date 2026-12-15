@@ -2,13 +2,13 @@
 // ── Sync Store v2 ─────────────────────────────────────────────────────────────
 // Per-record mtime (_u) + tombstones + flat-map bookmark storage.
 // Provides: loadLocal, saveLocal, loadBookmarks, saveBookmarks, save*/lastRead,
-//           migrateLegacyIfNeeded, mergeDocs, buildSyncPayload, applyToLegacyKeys,
-//           saveBaseIds/clearBaseIds/goneFromDrive (the base list), fitsStorage (the storage budget).
+//           migrateLegacyIfNeeded, mergeDocs, mergeAll, applyToLegacyKeys,
+//           dataHash/docHashMatches (the doc hash), renewDeviceId, fitsStorage (the storage budget).
 //
 // v2 layout in localStorage:
 //   "bible-sync-meta"       { schemaVersion: 2, deviceId }
+//   "bible-sync-doc-hash"   "s2:" + cyrb53 of the doc text saveLocal last wrote
 //   "bible-bookmarks-v2"    { bookmarks: {items, tombstones}, settings, lastRead, reading }
-//   "bible-drive-base-ids"  { fileId, at, days: { [day]: [id, …] } } — this device only, never uploaded
 
 /** @typedef {import("../types.js").SyncDoc}            SyncDoc */
 /** @typedef {import("../types.js").SyncFlatItem}       SyncFlatItem */
@@ -19,8 +19,6 @@
 /** @typedef {import("../types.js").ReadingRecord}      ReadingRecord */
 /** @typedef {import("../types.js").ReadingPartial}     ReadingPartial */
 /** @typedef {import("../types.js").ReadingLogEntry}    ReadingLogEntry */
-/** @typedef {import("../types.js").DriveBaseIds}       DriveBaseIds */
-/** @typedef {import("../types.js").BaseIdsOutcome}     BaseIdsOutcome */
 
 const _META_KEY  = "bible-sync-meta";
 const _STORE_KEY = "bible-bookmarks-v2";
@@ -64,32 +62,54 @@ function _legacySettingValue(raw) {
 // ── Device ID ─────────────────────────────────────────────────────────────────
 
 /** @returns {string} */
+// A version-4 UUID from crypto (randomUUID where the browser has it, iOS 15.4 and later): the device id names this
+// device's Drive files, so two devices must not draw the same one.
 function _uuid() {
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = Math.random() * 16 | 0;
-    return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
-  });
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 /** @type {{ schemaVersion: 2; deviceId: string } | null} */
 let _unsavedMeta = null;
+// Whether _unsavedMeta replaces the stored id (renewDeviceId) rather than standing in for none: the stored one is then
+// another device's too, and is not read again.
+let _unsavedRenews = false;
 
 // A full storage refuses even this small write. The id then lasts for the page load instead of throwing: drive-sync.js
 // reads it as it loads (createSyncMachine), before app.js, and a throw there left the page without sync.
 /** @returns {{ schemaVersion: 2; deviceId: string }} */
 function _getOrCreateMeta() {
-  try {
-    const m = JSON.parse(localStorage.getItem(_META_KEY) ?? "null");
-    if (m?.schemaVersion === 2 && m.deviceId) return m;
-  } catch {}
+  if (!_unsavedRenews) {
+    try {
+      const m = JSON.parse(localStorage.getItem(_META_KEY) ?? "null");
+      if (m?.schemaVersion === 2 && m.deviceId) return m;
+    } catch {}
+  }
   /** @type {{ schemaVersion: 2; deviceId: string }} */
   const meta = _unsavedMeta ?? { schemaVersion: 2, deviceId: _uuid() };
-  try { localStorage.setItem(_META_KEY, JSON.stringify(meta)); _unsavedMeta = null; } catch { _unsavedMeta = meta; }
+  try {
+    localStorage.setItem(_META_KEY, JSON.stringify(meta));
+    _unsavedMeta = null;
+    _unsavedRenews = false;
+  } catch { _unsavedMeta = meta; }
   return meta;
 }
 
 /** @returns {string} */
 function getDeviceId() { return _getOrCreateMeta().deviceId; }
+
+// A new id for this device, when another device turned out to use the same one (a restored backup; 2단계 계획 해석 6).
+// A refused write keeps it for the page load, as _getOrCreateMeta does, and tries the write again at the next read.
+/** @returns {string} */
+function renewDeviceId() {
+  _unsavedMeta = { schemaVersion: 2, deviceId: _uuid() };
+  _unsavedRenews = true;
+  return _getOrCreateMeta().deviceId;
+}
 
 // ── Account guard ─────────────────────────────────────────────────────────────
 // 기억한 계정이 이 페이지가 아는 계정과 다르면(다른 탭이 다른 계정으로 로그인했다) 계정 데이터를 쓰지 않는다(ADR-082 §2).
@@ -325,25 +345,53 @@ function _isQuotaError(err) {
 
 // Says what the write came to rather than swallowing a refusal: bookmark saves and the sync's merge result tell the
 // user (known-issues §15.4). Settings and the reading position still ignore it.
-// A full storage gives up the base list first and tries once more: nothing decides on the list yet, and the next
-// saved merge writes it again when it fits the budget (saveBaseIds; 저장 공간이 부족하면 목록을 지운다, 사용자 결정
-// 2026-10-31).
 /** @param {SyncDoc} doc @returns {SaveOutcome} */
 function saveLocal(doc) {
   if (!_accountWritable()) return "failed";
   let text;
   try { text = JSON.stringify(doc); } catch { return "failed"; }
-  /** @returns {SaveOutcome} */
-  const write = () => {
-    try {
-      localStorage.setItem(_STORE_KEY, text);
-      return "saved";
-    } catch (err) {
-      return _isQuotaError(err) ? "full" : "failed";
-    }
-  };
-  const outcome = write();
-  return outcome === "full" && _dropBaseIds() ? write() : outcome;
+  try {
+    localStorage.setItem(_STORE_KEY, text);
+  } catch (err) {
+    return _isQuotaError(err) ? "full" : "failed";
+  }
+  _writeDocHash(text);
+  return "saved";
+}
+
+// ── Doc hash ──────────────────────────────────────────────────────────────────
+// The hash of the text saveLocal last wrote, so a start can tell whether the doc changed under another build — an older
+// one saves without it, or one rolled back to (2단계 계획 해석 2). A refused write removes the key: the next start then
+// reads the doc as changed, the safe side.
+const _DOC_HASH_KEY = "bible-sync-doc-hash";
+const _DOC_HASH_PREFIX = "s2:";
+
+/** @param {string} text */
+function _writeDocHash(text) {
+  try {
+    localStorage.setItem(_DOC_HASH_KEY, _DOC_HASH_PREFIX + _cyrb53(text));
+  } catch {
+    try { localStorage.removeItem(_DOC_HASH_KEY); } catch {}
+  }
+}
+
+// Whether the stored doc is the one saveLocal last wrote. No doc and no hash match (nothing was saved); a storage that
+// cannot be read does not.
+/** @returns {boolean} */
+function docHashMatches() {
+  try {
+    const text = localStorage.getItem(_STORE_KEY);
+    const hash = localStorage.getItem(_DOC_HASH_KEY);
+    if (text === null || hash === null) return text === hash;
+    return hash === _DOC_HASH_PREFIX + _cyrb53(text);
+  } catch { return false; }
+}
+
+// The hash of one feature's data, to compare on this device alone (2단계 계획 해석 1, 5): the key order need not be
+// settled, and JSON.stringify does not fail on what was read from storage, where _stableJson can (deep values).
+/** @param {unknown} value @returns {string} */
+function dataHash(value) {
+  return _cyrb53(JSON.stringify(value) ?? "null");
 }
 
 // ── Storage budget ────────────────────────────────────────────────────────────
@@ -359,164 +407,11 @@ const _STORAGE_QUOTA_BYTES = 5 * 1024 * 1024;
 // sort state).
 const _STORAGE_HEADROOM_BYTES = 64 * 1024;
 
-// Whether localStorage holding `chars` characters, keys and values, stays within the budget. The bookmark import
-// (bookmark-import.js _fitsStorage, ADR-040) and the base list (saveBaseIds) both ask here, so the two cannot drift
-// apart (사용자 결정 2026-11-01).
+// Whether localStorage holding `chars` characters, keys and values, stays within the budget. The bookmark import asks
+// here (bookmark-import.js _fitsStorage, ADR-040).
 /** @param {number} chars @returns {boolean} */
 function fitsStorage(chars) {
   return 2 * chars <= _STORAGE_QUOTA_BYTES - _STORAGE_HEADROOM_BYTES;
-}
-
-// The characters localStorage holds, keys and values, leaving out the key `except`.
-/** @param {string} except @returns {number} */
-function _storedChars(except) {
-  let chars = 0;
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key === null || key === except) continue;
-    chars += key.length + (localStorage.getItem(key) ?? "").length;
-  }
-  return chars;
-}
-
-// ── Base list ─────────────────────────────────────────────────────────────────
-// The bookmark ids alive in the Drive file this device last downloaded and merged, each under the day this device
-// first saw it in that file. It lives on this device only and names the file it was read from: another file (made
-// again after 「파일도 삭제」, or another account's) starts a new list.
-// 1단계(사용자 결정 2026-10-31): 목록을 저장만 하고 병합 판단에는 쓰지 않는다. 2단계에서는 이 기기에는 살아 있는데
-// 드라이브에는 항목도 삭제 기록도 없는 북마크를, 목록에 있고 처음 본 지 30일이 넘었으면 다른 기기에서 지운 것으로 볼
-// 계획이다(30일 규칙). 그때까지는 그런 북마크의 수만 센다(goneFromDrive).
-// Days are whole days of this device's clock since 1970-01-01 (UTC), grouped so an id costs its own characters only.
-const _BASE_KEY = "bible-drive-base-ids";
-const _DAY_MS = 864e5;
-// The age past which the first-seen-30-days rule would read a missing bookmark as deleted elsewhere: more than this
-// many whole days between the day it was first seen and today, so at least 30 days have passed (a day key covers the
-// whole day).
-const _BASE_AGE_DAYS = 30;
-
-/** @returns {number} */
-function _today() { return Math.floor(Date.now() / _DAY_MS); }
-
-/** @returns {boolean} true when there was a list and it is gone */
-function _dropBaseIds() {
-  try {
-    if (localStorage.getItem(_BASE_KEY) === null) return false;
-    localStorage.removeItem(_BASE_KEY);
-    return true;
-  } catch { return false; }
-}
-
-/** @returns {boolean} true when there was a list and it is gone */
-function clearBaseIds() { return _dropBaseIds(); }
-
-/** @returns {Partial<DriveBaseIds> | null} the stored record as parsed, or null when there is none or it is not JSON */
-function _readBase() {
-  try {
-    const rec = JSON.parse(localStorage.getItem(_BASE_KEY) ?? "null");
-    return rec && typeof rec === "object" ? rec : null;
-  } catch { return null; }
-}
-
-// The stored list as id → day first seen, or null when there is none for `fileId`. A malformed list reads as none.
-// An id under two days keeps the earlier one.
-/** @param {string} fileId @param {Partial<DriveBaseIds> | null} [rec] @returns {Map<string, number> | null} */
-function _loadBaseIds(fileId, rec = _readBase()) {
-  try {
-    if (!rec || rec.fileId !== fileId) return null;
-    const days = rec.days;
-    if (!days || typeof days !== "object") return null;
-    /** @type {Map<string, number>} */
-    const seen = new Map();
-    for (const [key, ids] of Object.entries(days)) {
-      const day = Number(key);
-      if (!Number.isInteger(day) || !Array.isArray(ids)) continue;
-      for (const id of ids) {
-        if (typeof id !== "string") continue;
-        const prev = seen.get(id);
-        if (prev === undefined || day < prev) seen.set(id, day);
-      }
-    }
-    return seen;
-  } catch { return null; }
-}
-
-// Ids of the bookmark items (folders too) a document holds alive: its time is later than its id's tombstone, the
-// same test mergeDocs makes. "__proto__" is left out, as the merge leaves it out.
-/** @param {SyncDoc} doc @returns {string[]} */
-function _aliveIds(doc) {
-  const items = doc?.bookmarks?.items ?? {};
-  const tombs = doc?.bookmarks?.tombstones ?? {};
-  /** @type {string[]} */
-  const out = [];
-  for (const [id, node] of Object.entries(items)) {
-    if (id === "__proto__" || !node) continue;
-    if (node._u > (_own(tombs, id) ?? -Infinity)) out.push(id);
-  }
-  return out;
-}
-
-// Writes the list from `remote`, the file just downloaded — not from what is uploaded next: Drive does not guard
-// writes (known-issues §42), so an upload can be overwritten by a device that never saw it, and an id this device
-// only sent must not read as one Drive held. An id the previous list (same file) held keeps its day, a new one gets
-// today, and one the file no longer holds drops out. A refused write leaves no list rather than an old one.
-// 기준 목록도 64 KiB 여유를 지킨다(사용자 결정 2026-11-01): a list that would leave localStorage past the budget the
-// import keeps (fitsStorage) is not saved, and the one stored is removed too, as before the list existed. Every saved
-// merge writes the list again, so on a nearly full device it took the headroom an import had left, and the small
-// writes that drop a refusal silently were refused.
-// 기록하는 날은 뒤로 가지 않는다(사용자 결정 2026-10-31). `at` never goes below the previous list's (whatever file it
-// names), and a new id gets the day of that time when the clock reads earlier: an id first seen while the clock was
-// set back (a phone whose clock fell to 1970 on a flat battery) would otherwise read as long seen once the clock is
-// fixed, and stage 2 would drop it without its 30 days. The guard goes with the list (a full storage, an import that
-// fits only without the list, the budget above or 「파일도 삭제」 removes it); stage 2 settles the device clock as a whole
-// (사용자 결정 2026-11-01).
-/**
- * @param {string} fileId @param {SyncDoc} remote
- * @returns {BaseIdsOutcome} "saved"; "headroom" when the list was left out for the budget; "refused" when localStorage
- *   threw (the write refused, or storage blocked). Both leave no list.
- */
-function saveBaseIds(fileId, remote) {
-  try {
-    const stored = _readBase();
-    const prev = _loadBaseIds(fileId, stored);
-    const prevAt = typeof stored?.at === "number" && Number.isFinite(stored.at) ? stored.at : 0;
-    const at = Math.max(Date.now(), prevAt);
-    const today = Math.floor(at / _DAY_MS);
-    /** @type {DriveBaseIds} */
-    const rec = { fileId, at, days: {} };
-    for (const id of _aliveIds(remote)) {
-      const day = prev?.get(id) ?? today;
-      (rec.days[day] ??= []).push(id);
-    }
-    const text = JSON.stringify(rec);
-    if (!fitsStorage(_storedChars(_BASE_KEY) + _BASE_KEY.length + text.length)) {
-      _dropBaseIds();
-      return "headroom";
-    }
-    localStorage.setItem(_BASE_KEY, text);
-    return "saved";
-  } catch {
-    _dropBaseIds();
-    return "refused";
-  }
-}
-
-// The bookmarks the first-seen-30-days rule would drop in this merge: shown on this device, held by `remote` neither as
-// an item nor as a tombstone, and in the list of this same file for more than _BASE_AGE_DAYS days. Stage 1 only counts
-// them; the merge keeps them as before.
-/** @param {string} fileId @param {SyncDoc} local @param {SyncDoc} remote @returns {string[]} */
-function goneFromDrive(fileId, local, remote) {
-  try {
-    const seen = _loadBaseIds(fileId);
-    if (!seen?.size) return [];
-    const today = _today();
-    const rItems = remote?.bookmarks?.items ?? {};
-    const rTombs = remote?.bookmarks?.tombstones ?? {};
-    return _aliveIds(local).filter((id) => {
-      if (Object.hasOwn(rItems, id) || Object.hasOwn(rTombs, id)) return false;
-      const day = seen.get(id);
-      return day !== undefined && today - day > _BASE_AGE_DAYS;
-    });
-  } catch { return []; }
 }
 
 // ── Bookmark CRUD (tree ↔ flat-map) ──────────────────────────────────────────
@@ -644,14 +539,14 @@ function saveBookmarks(tree) {
 // This store's localStorage entry once saveBookmarks(tree) ran — its key, and the characters of key and value. The
 // bookmark import adds it up with the rest before saving (storage.js projectedStorageChars, ADR-040): measured from
 // the very document saveBookmarks writes, so a parentId repeated under every child and the tombstones an overwrite
-// leaves are counted as they will be stored. `givesUp` names the keys the save removes when storage is full (saveLocal):
-// they are not counted.
+// leaves are counted as they will be stored. `givesUp` names the keys the save removes when storage is full: none since
+// the base list went (2단계 계획 해석 13), so every key is counted.
 /** @param {BookmarkTreeNode[]} tree @returns {{ key: string, chars: number, givesUp: string[] }} */
 function projectedBookmarksEntry(tree) {
   return {
     key: _STORE_KEY,
     chars: _STORE_KEY.length + JSON.stringify(_docWithBookmarks(tree)).length,
-    givesUp: [_BASE_KEY],
+    givesUp: [],
   };
 }
 
@@ -753,9 +648,34 @@ function _mergeCounts(a, b) {
   return out;
 }
 
-// Stopped reads: the later round wins, at the same round the one with more verses seen, at the same verses the one with
-// more time spent (d). A record whose round the merged counts already finished (the chapter's total is above r) is
-// dropped, as a read that ended on another device ends it.
+// Stopped reads: the later round stays, at the same round the one with more verses seen, then the one with more time
+// spent (d; none counts below 0), then the tie rule (2단계 계획 해석 15, 설계 「병합」). The record that stays is kept
+// whole — a field a later build added stays with it — but for a d that is not a count, which is left out (ADR-069 §6).
+// 한쪽에 걸린 시간이 없으면 드라이브의 것을 남기던 규칙은 2.3.11, 2.3.12 버전과 sync.json을 서로 다시 올리지 않으려고 둔
+// 것이다. 2단계는 sync.json에 쓰지 않으므로 그 일이 생기지 않는다.
+// A record whose round the merged counts already finished (the chapter's total is above r) is dropped, as a read that
+// ended on another device ends it.
+/** @param {ReadingPartial} a @param {ReadingPartial} b @returns {boolean} whether `a` stays over `b` */
+function _partialKeeps(a, b) {
+  if (a.r !== b.r) return a.r > b.r;
+  if (a.n !== b.n) return a.n > b.n;
+  const da = _isCount(a.d) ? a.d : -1, db = _isCount(b.d) ? b.d : -1;
+  if (da !== db) return da > db;
+  return _tieKeeps(a, b, false);
+}
+
+// A stopped read as the merge keeps it: every own key but "__proto__", and d only when it is a count. Records are
+// compared in this form: compared raw, a key dropped afterwards decided one merge and was gone at the next, so the
+// order of sources changed the result.
+/** @param {ReadingPartial} p @returns {ReadingPartial} */
+function _keptPartial(p) {
+  /** @type {Record<string, unknown>} */
+  const kept = {};
+  for (const k of Object.keys(p)) if (k !== "__proto__") kept[k] = /** @type {Record<string, unknown>} */ (p)[k];
+  if (!_isCount(kept.d)) delete kept.d;
+  return /** @type {ReadingPartial} */ (kept);
+}
+
 /** @param {unknown} a @param {unknown} b @param {Record<string, Record<string, number[]>>} counts @returns {Record<string, Record<string, ReadingPartial>>} */
 function _mergePartial(a, b, counts) {
   /** @type {Record<string, Record<string, ReadingPartial>>} */
@@ -773,16 +693,8 @@ function _mergePartial(a, b, counts) {
       for (const c of chapters) {
         const p = _own(c, key);
         if (!_isPartial(p)) continue;
-        // Chapters run local first, then Drive's, so at an equal round and equal n Drive's record wins even if its v
-        // differs. The same pick on both devices lets them settle instead of uploading back and forth (설계 §3).
-        // The time spent (d) follows the record that stays; a value that is not a count is left out (ADR-069 §6).
-        // 회차와 절 수가 같고 두 쪽 모두 걸린 시간이 있으면 시간이 큰 쪽이 남는다. 더 읽지 않고 머문 시간은 d만 늘리므로,
-        // 드라이브의 것이 늘 이기면 그 시간이 다음 동기화에서 사라진다. 한쪽에 d가 없으면(2.3.12까지의 버전은 d를 빼고 쓴다)
-        // 전처럼 드라이브의 것이 이긴다: 시간이 있는 쪽을 남기면 그 버전과 서로 끝없이 다시 올린다.
-        const shorter = best && p.r === best.r && p.n === best.n && _isCount(p.d) && _isCount(best.d) && p.d < best.d;
-        if (!best || p.r > best.r || (p.r === best.r && p.n >= best.n && !shorter)) {
-          best = _isCount(p.d) ? { r: p.r, n: p.n, v: p.v, d: p.d } : { r: p.r, n: p.n, v: p.v };
-        }
+        const kept = _keptPartial(p);
+        if (!best || _partialKeeps(kept, best)) best = kept;
       }
       if (!best || _chapterTotal(counts, id, Number(key)) > best.r) continue;
       (Object.hasOwn(out, id) ? out[id] : (out[id] = {}))[key] = best;
@@ -828,16 +740,17 @@ function _mergeLog(a, b) {
 const _DOC_KNOWN = ["bookmarks", "settings", "lastRead", "reading", "schemaVersion", "deviceId"];
 const _READING_KNOWN = ["counts", "partial", "cheered", "log"];
 
-// Fields this build does not know: Drive's value when it has the key, else this device's (as a newer client's field
-// survives a merge with an older one, the way the settings' unknown keys do).
+// Fields this build does not know are kept, as a newer client's field survives a merge with an older one (the way the
+// settings' unknown keys do). Two values that differ go by the tie rule (2단계 계획 해석 15): there is no time to compare.
 /** @param {Record<string, unknown>} out @param {unknown} local @param {unknown} remote @param {string[]} known */
 function _copyUnknown(out, local, remote, known) {
-  for (const src of [local, remote]) {
-    if (!_isRecord(src)) continue;
-    for (const key of Object.keys(src)) {
-      if (key === "__proto__" || known.includes(key)) continue;
-      if (src === remote || !(_isRecord(remote) && Object.hasOwn(remote, key))) out[key] = src[key];
-    }
+  const L = _isRecord(local) ? local : undefined;
+  const R = _isRecord(remote) ? remote : undefined;
+  for (const key of new Set([...Object.keys(L ?? {}), ...Object.keys(R ?? {})])) {
+    if (key === "__proto__" || known.includes(key)) continue;
+    const inL = L !== undefined && Object.hasOwn(L, key), inR = R !== undefined && Object.hasOwn(R, key);
+    if (inL && inR) out[key] = _tieKeeps(L[key], R[key], false) ? L[key] : R[key];
+    else out[key] = inL ? /** @type {Record<string, unknown>} */ (L)[key] : /** @type {Record<string, unknown>} */ (R)[key];
   }
 }
 
@@ -867,7 +780,7 @@ function mergeReading(local, remote) {
 /** @param {{ reading?: unknown }} a @param {{ reading?: unknown }} b @returns {boolean} */
 function sameReading(a, b) {
   // A record nested deeply enough (an import keeps unknown fields) overflows the walk. Unserializable counts as
-  // different, so the caller uploads — the policy fingerprint() has with its "".
+  // different, so the caller redraws.
   try {
     return _stableJson(a?.reading ?? null) === _stableJson(b?.reading ?? null);
   } catch { return false; }
@@ -959,20 +872,6 @@ function migrateLegacyIfNeeded() {
 
 // ── Merge ─────────────────────────────────────────────────────────────────────
 
-// Returns the maximum _u across all records in a doc (for quick staleness check).
-/**
- * @param {SyncDoc} doc
- * @returns {number}
- */
-function maxU(doc) {
-  let m = 0;
-  for (const n of Object.values(doc.bookmarks?.items    ?? {})) m = Math.max(m, n._u ?? 0);
-  for (const t of Object.values(doc.bookmarks?.tombstones ?? {})) m = Math.max(m, t);
-  for (const s of Object.values(doc.settings ?? {})) m = Math.max(m, s._u ?? 0);
-  if (doc.lastRead?._u) m = Math.max(m, doc.lastRead._u);
-  return m;
-}
-
 // JSON with every object's keys in sorted order, so the same content always gives the same text.
 /** @param {unknown} v @returns {string} */
 function _stableJson(v) {
@@ -984,24 +883,57 @@ function _stableJson(v) {
   return JSON.stringify(v) ?? "null";
 }
 
-// A short value that changes whenever the synced part of a document does (bookmarks, settings, reading position,
-// reading record) — cyrb53 (53-bit) over the sorted JSON. The 304 path compares it with the value saved at the last
-// sync to tell whether this device has anything to upload (known-issues §38). The largest time could not tell: a
-// bookmark made on a slow-clock device, or one moved from an old build's list (time 0), keeps the largest time where it
-// was.
-/** @param {SyncDoc} doc @returns {string} */
-function fingerprint(doc) {
-  let s;
-  // A value nested a few thousand levels deep (an import keeps unknown fields) overflows this walk before it would
-  // overflow JSON.stringify, so such a doc was stored and uploaded and then failed the whole sync cycle here. "" matches
-  // no saved fingerprint: the 304 path uploads instead.
-  try {
-    // reading joins the hash only when the doc has it, so a device that never read keeps the fingerprint it cached.
-    s = _stableJson({
-      bookmarks: doc?.bookmarks ?? null, settings: doc?.settings ?? null, lastRead: doc?.lastRead ?? null,
-      ...(doc?.reading !== undefined ? { reading: doc.reading } : {}),
-    });
-  } catch { return ""; }
+// ── Equal times ──
+// 시각이 같은 두 사본은 두 사본만 보고 남길 쪽을 정한다(2단계 계획 해석 15). 기기 안의 사본인지 드라이브의 사본인지 보지
+// 않으므로, 여러 파일을 어떤 차례로 합쳐도 같은 쪽이 남는다. Compared in turn, the first difference decides:
+//   1. the copy with a value (`v` neither null nor missing) — settings and the reading position only (`valued`): a
+//      setting moved from the legacy keys at time 0 stays over the empty default { v: null, _u: 0 };
+//   2. the copy with more own keys: a record a later build added a field to stays over one without it;
+//   3. the copy whose _stableJson sorts later (JSON.stringify where _stableJson fails).
+// Each step reads one copy at a time, so this is a total order and the merge does not depend on the order of sources.
+
+/** @param {unknown} x @returns {number} */
+function _keyCount(x) { return x !== null && typeof x === "object" ? Object.keys(x).length : 0; }
+
+/** @param {unknown} x @returns {string} */
+function _tieText(x) {
+  try { return _stableJson(x); } catch {}
+  try { return JSON.stringify(x) ?? "null"; } catch { return ""; }
+}
+
+/** @param {unknown} x @returns {boolean} */
+function _hasValue(x) {
+  const v = _isRecord(x) ? x.v : undefined;
+  return v !== null && v !== undefined;
+}
+
+// Whether `a` stays over `b` at the same time. Copies that tie at every step hold the same content; `a` stays.
+/** @param {unknown} a @param {unknown} b @param {boolean} valued @returns {boolean} */
+function _tieKeeps(a, b, valued) {
+  if (valued) {
+    const va = _hasValue(a), vb = _hasValue(b);
+    if (va !== vb) return va;
+  }
+  const ka = _keyCount(a), kb = _keyCount(b);
+  if (ka !== kb) return ka > kb;
+  return _tieText(a) >= _tieText(b);
+}
+
+// Of two timed records (a setting, the reading position), the one that stays: the later time, then the tie rule.
+/**
+ * @template {{ _u?: unknown }} T
+ * @param {T} a @param {T} b
+ * @returns {T}
+ */
+function _laterRecord(a, b) {
+  const ta = _time(a._u), tb = _time(b._u);
+  if (ta !== tb) return ta > tb ? a : b;
+  return _tieKeeps(a, b, true) ? a : b;
+}
+
+// cyrb53 (53-bit), base 36.
+/** @param {string} s @returns {string} */
+function _cyrb53(s) {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
@@ -1013,27 +945,40 @@ function fingerprint(doc) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-// Drive's copy with this device's expand state: its value, or no value when this device holds none. Leaving the key
-// out (rather than setting it to undefined) keeps the fingerprint of the merge equal to that of the stored doc.
+// The copy that stays with this device's expand state: its value, or no value when this device holds none. Another
+// copy's expand state never comes in (규칙 26): expanding is no content (_contentKey leaves it out, so opening a folder
+// keeps its time), and taken from another copy it closed the folder the user had just opened, or opened one never
+// touched here (2026-10-31 리뷰, 사용자 결정). Leaving the key out (rather than setting it to undefined) keeps the
+// merge equal to the doc as stored and read back.
 /**
- * @param {SyncFlatItem} remote
- * @param {SyncFlatItem} local
+ * @param {SyncFlatItem} kept
+ * @param {SyncFlatItem | undefined} local
  * @returns {SyncFlatItem}
  */
-function _withLocalExpand(remote, local) {
-  const { expanded: _drop, ...rest } = remote;
-  return Object.hasOwn(local, "expanded") ? { ...rest, expanded: local.expanded } : rest;
+function _withLocalExpand(kept, local) {
+  const { expanded: _drop, ...rest } = kept;
+  return local && Object.hasOwn(local, "expanded") ? { ...rest, expanded: local.expanded } : rest;
 }
 
-// Per-record merge: the copy with the later time stays. Equal times keep Drive's copy, as settings do, so every device
-// on this version ends with the copy Drive holds — but for a folder's expand state, which stays this device's
-// (_withLocalExpand). 시각이 같을 때 기기 id 순서에 따라 한쪽을 남기던 때는 비교 상대가 마지막으로 올린 기기라, 한 기기는
-// 자기 사본을 남기고 시각이 같아 올리지도 않았다. 드라이브와 다른 기기는 다른 사본을 보였다(2026-10-31 리뷰, 사용자
-// 결정).
+// Of two copies of a bookmark item, the one that stays: the later time, then the tie rule over the copies without
+// their expand state.
+/** @param {SyncFlatItem} L @param {SyncFlatItem} R @returns {SyncFlatItem} */
+function _laterItem(L, R) {
+  const tl = _time(L._u), tr = _time(R._u);
+  if (tl !== tr) return tl > tr ? L : R;
+  const { expanded: _l, ...l } = L;
+  const { expanded: _r, ...r } = R;
+  return _tieKeeps(l, r, false) ? L : R;
+}
+
+// Per-record merge: the copy with the later time stays. Equal times go by the tie rule (_tieKeeps), which looks at the
+// two copies only, so merging many documents in any order gives one result (2단계 계획 해석 15). A folder's expand
+// state stays this device's (_withLocalExpand). 시각이 같을 때 기기 id 순서에 따라 한쪽을 남기던 때는 비교 상대가
+// 마지막으로 올린 기기라, 한 기기는 자기 사본을 남기고 시각이 같아 올리지도 않았다(2026-10-31 리뷰, 사용자 결정).
 /**
  * @param {SyncDoc} local
  * @param {SyncDoc} remote
- * @param {string} _deviceId  no longer used — ties keep Drive's copy; kept so the callers need not change
+ * @param {string} [_deviceId]  no longer used; kept so the callers need not change
  * @returns {SyncDoc}
  */
 function mergeDocs(local, remote, _deviceId) {
@@ -1063,15 +1008,9 @@ function mergeDocs(local, remote, _deviceId) {
 
     if (!aliveL && !aliveR) {
       if (isFinite(death)) merged.bookmarks.tombstones[id] = death;
-    } else if (aliveL && aliveR) {
-      // A folder keeps this device's expand state at equal times: it is no content (_contentKey leaves it out, so
-      // opening a folder keeps its time), and taken from Drive it closed the folder the user had just opened (2026-10-31
-      // 리뷰, 사용자 결정). A folder with no stored state keeps none, so it stays closed here too.
-      merged.bookmarks.items[id] = L._u > R._u ? L
-        : L._u === R._u && L.type === "folder" && L.expanded !== R.expanded ? _withLocalExpand(R, L)
-        : R;
     } else {
-      merged.bookmarks.items[id] = /** @type {SyncFlatItem} */ (aliveL ? L : R);
+      const kept = aliveL && aliveR ? _laterItem(L, R) : /** @type {SyncFlatItem} */ (aliveL ? L : R);
+      merged.bookmarks.items[id] = _withLocalExpand(kept, L);
     }
   }
 
@@ -1088,13 +1027,11 @@ function mergeDocs(local, remote, _deviceId) {
     if (key === "__proto__") continue; // same prototype-rewrite guard as above
     const lv = local.settings?.[key]  ?? { v: null, _u: 0 };
     const rv = remote.settings?.[key] ?? { v: null, _u: 0 };
-    merged.settings[key] = rv._u >= lv._u ? rv : lv;
+    merged.settings[key] = _laterRecord(lv, rv);
   }
 
   // lastRead: LWW
-  const ll = local.lastRead  ?? { v: null, _u: 0 };
-  const rl = remote.lastRead ?? { v: null, _u: 0 };
-  merged.lastRead = rl._u >= ll._u ? rl : ll;
+  merged.lastRead = _laterRecord(local.lastRead ?? { v: null, _u: 0 }, remote.lastRead ?? { v: null, _u: 0 });
 
   // Reading record (ADR-069)
   const reading = mergeReading(local.reading, remote.reading);
@@ -1106,15 +1043,43 @@ function mergeDocs(local, remote, _deviceId) {
   return merged;
 }
 
-// ── Sync payload (for upload) ─────────────────────────────────────────────────
+// This device's doc merged with every source (other devices' files, sync.json), one after another. The result does not
+// depend on the order of `sources`. A folder's expand state is `local`'s alone: set again from `local` at the end, as an
+// item a source's tombstone hid in between loses it on the way (2단계 계획).
+/** @param {SyncDoc} local @param {SyncDoc[]} sources @returns {SyncDoc} */
+function mergeAll(local, sources) {
+  if (!sources.length) return local;
+  const merged = sources.reduce((acc, src) => mergeDocs(acc, src), local);
+  const items = merged.bookmarks.items;
+  for (const id of Object.keys(items)) items[id] = _withLocalExpand(items[id], _own(local.bookmarks?.items, id));
+  return merged;
+}
 
-/**
- * @param {string} deviceId
- * @returns {import("../types.js").SyncPayload}
- */
-function buildSyncPayload(deviceId) {
-  const doc = loadLocal();
-  return { ...doc, schemaVersion: /** @type {2} */ (2), deviceId };
+// Whether a merge brought in something to tell the user about (「다른 기기에서 변경된 데이터를 불러왔습니다.」).
+// Local bookmark entries are read as own entries only: an id like `toString` read an inherited function there, and a
+// tombstone received for it counted as no change (known-issues §15.2).
+// 읽기 기록은 판단에 넣지 않는다(ADR-069 §6): 읽은 기록이 다른 기기에서 들어와도 사용자에게 알릴 변경이 아니다.
+/** @param {SyncDoc} local @param {SyncDoc} merged @returns {boolean} */
+function remoteChanges(local, merged) {
+  const localItems      = local.bookmarks?.items      ?? {};
+  const localTombstones = local.bookmarks?.tombstones ?? {};
+  return (
+    Object.keys(merged.settings).some((k) =>
+      (merged.settings[k]?._u ?? 0) > (local.settings?.[k]?._u ?? 0)) ||
+    (merged.lastRead?._u ?? 0) > (local.lastRead?._u ?? 0) ||
+    // An item this device lacks came from another copy whatever its time: one moved from an old build's list has time 0
+    // (_LEGACY_U), and read against 0 it went unseen — a refused save then said nothing (PR #451 review). A copy
+    // kept at an equal time (the tie rule) does not count: the list is redrawn after every merge anyway, and an old
+    // verse range meeting its moved form at the same time is no change to tell about.
+    Object.keys(merged.bookmarks?.items ?? {}).some((id) =>
+      !Object.hasOwn(localItems, id) || (merged.bookmarks.items[id]?._u ?? 0) > (localItems[id]._u ?? 0)) ||
+    // A tombstone counts only when it removes an item this device shows. Counting every tombstone newer than this
+    // device's showed 「다른 기기에서 변경된 데이터를 불러왔습니다.」 at every start: the 30-day cleanup of builds
+    // before 2026-10-31 dropped old tombstones here and the merge brought them back from Drive (2026-10-31 리뷰).
+    Object.keys(localItems).some((id) =>
+      !Object.hasOwn(merged.bookmarks?.items ?? {}, id)
+      && !((Object.hasOwn(localTombstones, id) ? localTombstones[id] : -Infinity) > (localItems[id]?._u ?? 0)))
+  );
 }
 
 // Validate a remote doc is v2.
@@ -1138,10 +1103,10 @@ function validateRemote(data) {
 // 북마크 삭제 기록은 지우지 않는다(사용자 결정 2026-10-31, known-issues §39). Swept on this device only, a tombstone
 // came back from Drive at the next merge, so the sweep freed nothing while sync was on; a bookmark deleted with sync
 // off lost its tombstone once 30 days had passed since the delete, and turning sync on after that brought it back
-// from Drive. Their cleanup waits for stage 2 of the base list.
+// from Drive. Their cleanup waits for a later stage of the Drive sync redesign.
 /** @param {number} [ageDays] */
 function sweepRetiredSettings(ageDays = 30) {
-  const cutoff = Date.now() - ageDays * _DAY_MS;
+  const cutoff = Date.now() - ageDays * 864e5;
   const doc = loadLocal();
   let removed = 0;
   for (const [key, s] of Object.entries(doc.settings ?? {})) {
@@ -1186,14 +1151,13 @@ window.syncStoreV2 = {
   getDeviceId,
   loadLocal, saveLocal,
   sweepRetiredSettings,
-  saveBaseIds, clearBaseIds, goneFromDrive,
   fitsStorage,
   loadBookmarks, saveBookmarks, projectedBookmarksEntry,
   saveSetting, saveLastRead,
   mergeReading, sameReading, loadReading, saveReading,
   migrateLegacyIfNeeded,
-  mergeDocs, maxU, fingerprint,
-  buildSyncPayload, validateRemote,
+  mergeDocs, mergeAll, remoteChanges, dataHash, docHashMatches, renewDeviceId,
+  validateRemote,
   bookmarkTreeFromFlat, applyToLegacyKeys,
 };
 

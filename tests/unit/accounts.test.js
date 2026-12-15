@@ -28,8 +28,10 @@ const meta = (deviceId) => JSON.stringify({ schemaVersion: 2, deviceId });
 const recordOf = (ls) => JSON.parse(ls.getItem(ACCOUNT_KEY));
 const record = (hash) => JSON.stringify({ hash });
 
-// The previous account's file bookkeeping: the sync cache and the base id list.
+// What a device noted about the previous account's files: the record of the Drive files (drive-book.js, it names its
+// account) and the retired sync.json cache and base id list (drive-book.js removes them when the app opens).
 const bookkeeping = {
+  "bible-drive-files": JSON.stringify({ v: 1, gen: "g", account: "a".repeat(32), deviceId: "dev-1", own: {}, others: {} }),
   ...Object.fromEntries(CACHE_KEYS.map((k) => [k, `${k}-A`])),
   [BASE_KEY]: JSON.stringify({ fileId: "file-A", at: 1, days: { 1: ["x"] } }),
 };
@@ -96,13 +98,12 @@ test("settle: 같은 계정이면 아무것도 지우거나 쓰지 않는다", (
   assert.equal(otherTab.accounts.writable(), true, "다른 탭도 그대로 쓴다");
 });
 
-test("settle: 다른 계정이면 앞 파일의 기록(동기화 캐시, 기준 목록)만 지우고, 기억한 계정이 없으면 지우지 않고 새 계정을 기억한다 — 데이터와 기기 식별자는 그대로", () => {
-  // 기억한 계정이 없으면(처음 로그인, 이 버전을 처음 실행한 로그인한 기기) 캐시는 대개 이 계정의 것이다. 지우면 기준 목록의 첫 발견 날짜가 다시 시작된다.
-  for (const [name, before, cleared] of [["처음 로그인", {}, false], ["다른 계정", { [ACCOUNT_KEY]: record(A) }, true], ["망가진 값", { [ACCOUNT_KEY]: "{" }, false]]) {
+test("settle: 다른 계정이나 처음 계정이면 아무것도 지우지 않고 새 계정을 기억한다 — 데이터, 기기 식별자, 파일의 기록은 그대로(기록은 계정을 함께 적는다)", () => {
+  for (const [name, before] of [["처음 로그인", {}], ["다른 계정", { [ACCOUNT_KEY]: record(A) }], ["망가진 값", { [ACCOUNT_KEY]: "{" }]]) {
     const page = loadAccounts({ initialStorage: { ...kept, ...bookkeeping, ...before } });
     const otherTab = loadAccounts({ shareWith: page });
     assert.equal(page.accounts.settle(B), "adopted", name);
-    for (const [k, v] of Object.entries(bookkeeping)) assert.equal(page.localStorage.getItem(k), cleared ? null : v, `${name}: ${k}`);
+    for (const [k, v] of Object.entries(bookkeeping)) assert.equal(page.localStorage.getItem(k), v, `${name}: ${k}`);
     assertKept(page, name);
     assert.deepEqual(recordOf(page.localStorage), { hash: B }, `${name}: 해시만 적는다`);
     assert.equal(page.accounts.rememberedHash(), B);
@@ -112,20 +113,14 @@ test("settle: 다른 계정이면 앞 파일의 기록(동기화 캐시, 기준 
   }
 });
 
-test("settle: 지운 뒤에 계정을 적는다 — 적지 못하면 failed, 기억한 계정은 앞 계정 그대로라 다음 로그인이 다시 지운다", () => {
+test("settle: 계정을 적지 못하면 failed — 기억한 계정은 앞 계정 그대로라 다음 로그인이 다시 판단한다", () => {
   const page = loadAccounts({ initialStorage: { ...kept, ...bookkeeping, [ACCOUNT_KEY]: record(A) } });
   refuseWrites(page.localStorage, (k) => k === ACCOUNT_KEY);
   assert.equal(page.accounts.settle(B), "failed");
-  for (const k of Object.keys(bookkeeping)) assert.equal(page.localStorage.getItem(k), null, `지우기까지는 했다: ${k}`);
+  for (const [k, v] of Object.entries(bookkeeping)) assert.equal(page.localStorage.getItem(k), v, k);
   assert.equal(page.accounts.rememberedHash(), A, "기억한 계정은 A 그대로");
   assert.equal(page.accounts.writable(), true, "이 페이지가 아는 계정도 A 그대로");
   assertKept(page, "적지 못함");
-
-  // 지우기가 거절되면 적지도 않는다.
-  const refusedRemove = loadAccounts({ initialStorage: { ...bookkeeping, [ACCOUNT_KEY]: record(A) } });
-  refusedRemove.localStorage.removeItem = () => { throw new Error("SecurityError"); };
-  assert.equal(refusedRemove.accounts.settle(B), "failed");
-  assert.equal(refusedRemove.accounts.rememberedHash(), A);
 });
 
 // ── 쓰기와 다른 탭 ───────────────────────────────────────────────────────────
@@ -161,19 +156,6 @@ test("reloadsOnStorage: 기억한 계정의 해시가 바뀔 때만 다시 불�
   assert.equal(ev(null, null, null), false, "clear()");
 });
 
-test("withAccountLock: 잠금이 있으면 하나씩, 없으면 그냥 실행한다", async () => {
-  const first = loadAccounts({ locks: true });
-  const second = loadAccounts({ shareWith: first });   // 같은 기기의 다른 탭
-  const order = [];
-  const run = (page, name) => page.accounts.withAccountLock(async () => {
-    order.push(`${name} 시작`);
-    await new Promise((r) => setTimeout(r, 5));
-    order.push(`${name} 끝`);
-    return name;
-  });
-  assert.deepEqual(await Promise.all([run(first, "1"), run(second, "2")]), ["1", "2"]);
-  assert.deepEqual(order, ["1 시작", "1 끝", "2 시작", "2 끝"]);
-  assert.deepEqual(first.locks.granted, ["bible-sync-account", "bible-sync-account"]);
-  const bare = loadAccounts();
-  assert.equal(await bare.accounts.withAccountLock(async () => 7), 7);
+test("the account lock is gone: the state machine settles under its sync lock (2단계 계획 해석 4)", () => {
+  assert.equal("withAccountLock" in loadAccounts({ locks: true }).accounts, false);
 });

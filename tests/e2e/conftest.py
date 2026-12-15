@@ -40,6 +40,7 @@ CLEAR_APP_STORAGE = """
     'bible-offline-save', 'bible-keep-awake-minutes', 'bible-auto-update',
     'bible-audio-heard', 'bible-reading-folder-expanded',
     'bible-sync-account',
+    'bible-drive-files', 'bible-sync-doc-hash',
   ];
   for (const k of keys) try { localStorage.removeItem(k); } catch(_) {}
   // Suppress the install-promo nudge so the #install-scrim overlay never covers

@@ -1,0 +1,279 @@
+"""앞 운영 버전과 새 버전을 한 가짜 드라이브에서 함께 쓰고, 앞 버전으로 되돌렸다 다시 올라와도 잃는 것이 없는지 본다(드라이브 동기화
+재설계 2단계 계획 작업 9, 해석 2와 14).
+
+앞 버전은 `rollback.yml`이 되돌리는 버전, 곧 마지막 정식 Release다. 그 태그의 작업 폴더를 환경 변수 `OLD_APP_DIR`로 넘긴다. 없으면
+이 파일의 시험을 모두 건너뛴다. 준비와 실행은 `tests/README.md` 「앞 버전과 함께 쓰는 시험」에 있다.
+
+앞 버전은 새 버전과 같은 출처에서 연다. 그 컨텍스트에 `context.route`를 두어 이 출처의 요청을 `OLD_APP_DIR`의 파일로 답한다(없는
+경로는 `index.html`). 그래서 두 앱이 `localStorage`와 IndexedDB(로그인 토큰)를 그대로 이어 쓴다. 서비스 워커는 막는다. 워커가 화면을
+넘겨받으면 `route`가 워커의 요청을 잡지 못해 새 버전의 파일이 섞인다. 구글로 가는 요청은 페이지의 `route`(`FakeDrive`,
+`FakeOAuth`)가 먼저 받는다.
+"""
+
+import calendar
+import json
+import mimetypes
+import os
+import pathlib
+import urllib.parse
+
+import pytest
+from playwright.sync_api import BrowserContext, Page, Route
+
+from .test_drive_sync import (  # noqa: F401 (fake_drive, fake_oauth are fixtures)
+    BASE_URL,
+    PREFIX,
+    SYNC_JSON,
+    _add_bookmark,
+    _bookmark_names,
+    _device_id,
+    _enable_sync,
+    _load,
+    _own_bookmark_names,
+    _own_name,
+    _sync_now,
+    _wait_idle,
+    _wait_own,
+    _wire,
+    fake_drive,
+    fake_oauth,
+)
+
+OLD_APP_DIR = os.environ.get("OLD_APP_DIR", "")
+
+pytestmark = pytest.mark.skipif(
+    not OLD_APP_DIR,
+    reason="OLD_APP_DIR가 없다. 마지막 정식 태그의 작업 폴더를 준비해 그 경로를 넘긴다(tests/README.md 「앞 버전과 함께 쓰는 시험」)",
+)
+
+_ORIGIN = urllib.parse.urlsplit(BASE_URL)
+# A page of the app's origin that runs no app code: the rollback test edits storage there between the two builds.
+_BLANK_PATH = "/__e2e-blank__"
+
+
+def _is_google_api(url: str) -> bool:
+    """A request to Google's API hosts (the fake Drive answers them), by the parsed host name."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return host == "googleapis.com" or host.endswith(".googleapis.com")
+
+
+def _old_root() -> pathlib.Path:
+    root = pathlib.Path(OLD_APP_DIR)
+    for need in ("index.html", "version.json", "data/books.json"):
+        assert (root / need).is_file(), f"OLD_APP_DIR에 {need}가 없다(데이터는 심링크로 둔다): {root}"
+    return root
+
+
+def _old_version() -> str:
+    return json.loads((_old_root() / "version.json").read_text())["version"]
+
+
+def _old_app_handler(root: pathlib.Path):
+    """A context route answering this origin's GETs from the old build's files, `index.html` for a path that is no file
+    (the SPA fallback of scripts/serve.py and nginx). Other origins and the same-origin token endpoint go on to the
+    page's routes or the network."""
+    index = root / "index.html"
+
+    def handle(route: Route):
+        req = route.request
+        u = urllib.parse.urlsplit(req.url)
+        if (u.scheme, u.netloc) != (_ORIGIN.scheme, _ORIGIN.netloc) or req.method != "GET" or u.path == "/oauth/token":
+            route.fallback()
+            return
+        headers = {"Cache-Control": "no-store"}
+        if u.path == _BLANK_PATH:
+            route.fulfill(status=200, content_type="text/html", headers=headers, body="<!doctype html><title>blank</title>")
+            return
+        parts = [p for p in urllib.parse.unquote(u.path).split("/") if p]
+        path = root.joinpath(*parts) if parts and ".." not in parts else index
+        if not path.is_file():
+            path = index
+        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if path.suffix in (".js", ".mjs"):
+            content_type = "text/javascript"
+        route.fulfill(status=200, content_type=content_type, headers=headers, body=path.read_bytes())
+
+    return handle
+
+
+def _run_old_app(ctx: BrowserContext):
+    """From now on the context's pages of this origin run the old build. Returns the route, for `ctx.unroute("**/*", …)`."""
+    handler = _old_app_handler(_old_root())
+    ctx.route("**/*", handler)
+    return handler
+
+
+def _context(browser) -> BrowserContext:
+    return browser.new_context(service_workers="block")
+
+
+def _open(ctx: BrowserContext, fake_drive, fake_oauth) -> Page:
+    page = _wire(ctx.new_page(), fake_drive, fake_oauth)
+    _load(page)
+    return page
+
+
+def _assert_old_build(page: Page):
+    """The page runs the old build: its version.json, and no doc hash (the stage-2 store has `docHashMatches`; the version
+    alone does not tell the builds apart before the release that bumps it)."""
+    version = page.evaluate("() => fetch('/version.json', {cache: 'no-store'}).then((r) => r.json())")["version"]
+    assert version == _old_version()
+    assert page.evaluate("() => typeof window.syncStoreV2.docHashMatches") == "undefined", "the page runs the new build"
+
+
+def _legacy_bookmark_names(body) -> list[str]:
+    bm = (body or {}).get("bookmarks") or {}
+    return sorted(it["name"] for it in (bm.get("items") or {}).values() if it.get("type") == "bookmark")
+
+
+def _wait_for(page: Page, ok, what: str, timeout_ms=10_000):
+    waited = 0
+    while not ok():
+        assert waited < timeout_ms, what
+        page.wait_for_timeout(100)
+        waited += 100
+
+
+def _non_get_on(fake_drive, file_id: str, since: int) -> list[tuple[str, str]]:
+    return [(m, u) for m, u in fake_drive.requests[since:] if file_id in u and m != "GET"]
+
+
+def _downloads_of(fake_drive, file_id: str, since: int) -> list[str]:
+    return [u for m, u in fake_drive.requests[since:] if m == "GET" and f"/files/{file_id}?" in u and "alt=media" in u]
+
+
+def test_old_device_edit_reaches_new_device(browser, fake_drive, fake_oauth):
+    """앞 버전의 기기가 `sync.json`에 넣은 북마크는 새 버전의 기기에 보이고 그 기기의 북마크 파일로 올라간다. 앞 버전이 다시 고친
+    것도 받는다. 새 버전은 `sync.json`을 읽기만 한다(ADR-081 §4, 2단계 계획 전체 제약)."""
+    fake_drive.reset()
+    old_ctx, new_ctx = _context(browser), _context(browser)
+    try:
+        _run_old_app(old_ctx)   # old_ctx runs the old build until it closes
+        old = _open(old_ctx, fake_drive, fake_oauth)
+        _assert_old_build(old)
+        _enable_sync(old)
+        _wait_idle(old)
+        _add_bookmark(old, "Old-Mark")
+        _sync_now(old)
+        assert fake_drive.names() == [SYNC_JSON], "the old build keeps one sync.json"
+        assert _legacy_bookmark_names(fake_drive.body_named(SYNC_JSON)) == ["Old-Mark"]
+        legacy = fake_drive.file_named(SYNC_JSON)
+        assert legacy is not None
+
+        new = _open(new_ctx, fake_drive, fake_oauth)
+        new_writes: list[tuple[str, str]] = []
+        new.on("request", lambda r: new_writes.append((r.method, r.url)) if r.method != "GET" and _is_google_api(r.url) else None)
+        _enable_sync(new)
+        new.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'Old-Mark')",
+                              timeout=10_000)
+        _wait_own(new, fake_drive, "bookmarks", lambda d: any(it.get("name") == "Old-Mark" for it in d["items"].values()))
+        assert fake_drive.file_named(SYNC_JSON) == legacy, "the new build does not write sync.json"
+
+        # 앞 버전의 기기가 북마크를 하나 더한다. 새 버전은 다음 동기화에서 받는다
+        _add_bookmark(old, "Old-Second")
+        _sync_now(old)
+        edited = fake_drive.file_named(SYNC_JSON)
+        assert edited is not None and edited["version"] != legacy["version"]
+        _sync_now(new)
+        assert sorted(_bookmark_names(new)) == ["Old-Mark", "Old-Second"]
+        assert _own_bookmark_names(fake_drive, new) == ["Old-Mark", "Old-Second"]
+        assert fake_drive.file_named(SYNC_JSON) == edited, "sync.json holds only what the old build wrote"
+        assert fake_drive.names().count(SYNC_JSON) == 1
+        assert new_writes, "the new build wrote its own files"
+        assert [w for w in new_writes if legacy["id"] in w[1]] == [], "the new build never writes or deletes sync.json"
+    finally:
+        old_ctx.close()
+        new_ctx.close()
+
+
+# Two counted reads of 2026 (ADR-069 §2: [t in UTC seconds, bookId, chapter, seconds it took]). A fixed year keeps both in
+# one reading-log file whatever the day the test runs.
+_READ_KEPT = [calendar.timegm((2026, 6, 1, 9, 0, 0)), "gen", 1, 300]
+_READ_DROPPED = [calendar.timegm((2026, 6, 2, 9, 0, 0)), "gen", 2, 240]
+
+# Leaves a bookmark and a read out of the stored doc without a tombstone, as a build that loses them would. The merge
+# keeps every log entry and a bookmark no tombstone hides, so only a copy elsewhere can bring them back.
+_DROP_FROM_DOC = """([bookmarkId, read]) => {
+    const doc = JSON.parse(localStorage.getItem('bible-bookmarks-v2'));
+    delete doc.bookmarks.items[bookmarkId];
+    doc.reading.log = doc.reading.log.filter((e) => JSON.stringify(e) !== JSON.stringify(read));
+    localStorage.setItem('bible-bookmarks-v2', JSON.stringify(doc));
+}"""
+
+
+def _local_log(page: Page) -> list:
+    return page.evaluate("() => window.syncStoreV2.loadReading().log || []")
+
+
+def test_rollback_keeps_new_data(browser, fake_drive, fake_oauth):
+    """새 버전에서 만든 북마크와 읽은 때의 기록은 앞 버전으로 되돌렸다 다시 올라와도 남는다(설계 「앞 버전으로 되돌린 뒤」, 2단계
+    계획 해석 2).
+
+    1. 새 버전이 북마크 둘과 읽은 기록 둘을 만들어 자기 파일에 올린다.
+    2. 같은 저장소로 앞 버전을 연다. 그사이 문서에서 북마크 하나와 기록 한 건이 빠진다(앞 버전이 무엇을 빠뜨린 경우를 흉내 낸다).
+       앞 버전은 동기화해 `sync.json`을 만들고, 북마크를 하나 더한다. `sync.json`에는 남은 북마크와 기록이 있고 빠진 것은 없다.
+    3. 새 버전을 다시 연다. 문서가 새 버전이 마지막으로 저장한 것이 아니어서 문서 해시가 다르므로 파일에 대해 적어 둔 것을 버리고, 올리기 전에 자기 파일을
+       받아 합친다. 빠진 북마크와 기록이 자기 파일에서 돌아오고 앞 버전의 북마크도 받는다. 자기 파일은 그 전보다 적게 담지 않는다.
+       적어 둔 것을 믿으면 자기 파일을 받지 않고, 빠진 문서로 자기 파일을 덮어써 둘을 잃는다."""
+    fake_drive.reset()
+    ctx = _context(browser)
+    try:
+        # 1. 새 버전
+        new = _open(ctx, fake_drive, fake_oauth)
+        _enable_sync(new)
+        _wait_idle(new)
+        _add_bookmark(new, "Kept-Mark")
+        dropped_id = _add_bookmark(new, "Dropped-Mark")
+        new.evaluate("""(log) => {
+            const s = window.syncStoreV2, r = s.loadReading();
+            r.log = [...(r.log || []), ...log];
+            s.saveReading(r);
+        }""", [_READ_KEPT, _READ_DROPPED])
+        _sync_now(new)
+        me = _device_id(new)
+        log_name = f"{PREFIX}reading-log-{me}-2026.json"
+        bookmarks_name = _own_name(new, "bookmarks")
+        assert _own_bookmark_names(fake_drive, new) == ["Dropped-Mark", "Kept-Mark"]
+        assert fake_drive.body_named(log_name)["data"] == [_READ_KEPT, _READ_DROPPED]
+        assert SYNC_JSON not in fake_drive.names()
+        own_files = {n: fake_drive.file_named(n) for n in (bookmarks_name, log_name)}
+        new.close()
+
+        # 2. 앞 버전
+        old_app = _run_old_app(ctx)
+        blank = ctx.new_page()
+        blank.goto(BASE_URL + _BLANK_PATH)
+        blank.evaluate(_DROP_FROM_DOC, [dropped_id, _READ_DROPPED])
+        blank.close()
+
+        old = _open(ctx, fake_drive, fake_oauth)
+        _assert_old_build(old)
+        _wait_for(old, lambda: SYNC_JSON in fake_drive.names(), "the old build syncs when it opens")
+        _wait_idle(old)
+        _add_bookmark(old, "Old-Mark")
+        _sync_now(old)
+        legacy = fake_drive.body_named(SYNC_JSON)
+        assert _legacy_bookmark_names(legacy) == ["Kept-Mark", "Old-Mark"]
+        assert legacy["reading"]["log"] == [_READ_KEPT], "sync.json holds the kept read and not the dropped one"
+        assert {n: fake_drive.file_named(n) for n in own_files} == own_files, "the old build leaves the new files"
+        old.close()
+        ctx.unroute("**/*", old_app)
+        legacy_file = fake_drive.file_named(SYNC_JSON)
+
+        # 3. 새 버전을 다시 연다
+        since = len(fake_drive.requests)
+        new = _open(ctx, fake_drive, fake_oauth)
+        # 앞 버전의 북마크는 sync.json으로 온다. 그것이 자기 파일에 올라간 뒤(그 사이클이 끝난 뒤)를 본다
+        new.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'Old-Mark')",
+                              timeout=15_000)
+        _wait_own(new, fake_drive, "bookmarks", lambda d: any(it.get("name") == "Old-Mark" for it in d["items"].values()))
+        assert _own_bookmark_names(fake_drive, new) == ["Dropped-Mark", "Kept-Mark", "Old-Mark"]
+        assert fake_drive.body_named(log_name)["data"] == [_READ_KEPT, _READ_DROPPED], "the read stays in its file"
+        assert sorted(_bookmark_names(new)) == ["Dropped-Mark", "Kept-Mark", "Old-Mark"]
+        assert sorted(map(tuple, _local_log(new))) == sorted(map(tuple, [_READ_KEPT, _READ_DROPPED]))
+        for name, meta in own_files.items():
+            assert _downloads_of(fake_drive, meta["id"], since), f"{name}: the own file is read again before uploading"
+        assert fake_drive.file_named(SYNC_JSON) == legacy_file, "sync.json stays as the old build wrote it"
+        assert _non_get_on(fake_drive, legacy_file["id"], since) == []
+    finally:
+        ctx.close()

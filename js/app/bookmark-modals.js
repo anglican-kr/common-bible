@@ -769,8 +769,6 @@ const importOverlay = createOverlay({
 
 function closeImportModal() { importOverlay.close(); }
 
-const _giveUpBaseList = () => window.syncStoreV2?.clearBaseIds();
-
 // Said in the dialog, which stays open, and to the live region — a snackbar sat over the dialog's buttons on a phone
 // held sideways (PR #359 review). One paragraph holds the latest refusal: 병합 refused after 덮어쓰기 (or the other way)
 // replaces the words rather than adding a second paragraph.
@@ -837,7 +835,7 @@ function openImportModal(items, skipped, shortened = 0, shortenedFolders = 0) {
   // (bookmark-import.js _pressImport).
   /** @param {"merge" | "overwrite"} pressed */
   const press = (pressed) => {
-    const pressedWay = _pressImport(pressed, items, loadBookmarks, projectedStorageChars, _giveUpBaseList);
+    const pressedWay = _pressImport(pressed, items, loadBookmarks, projectedStorageChars);
     if ("refusal" in pressedWay) {
       _refuseImport(pressedWay.refusal);
       return;
