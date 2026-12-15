@@ -4,7 +4,7 @@
 // 드라이브 확인(설계 `docs/design/drive-sync-redesign.md` 「구현 전에 확인할 것」, 계획 `drive-sync-redesign-plan.md` 「다음 단계」).
 // dev 호스트의 설정 「디버그 모드」에서 「드라이브 확인」의 「시작」을 누르면, 로그인한 계정의 appDataFolder에 시험 파일 하나를 만들어 고치고
 // 지우며 재설계가 기대는 드라이브의 동작을 잰다: `userinfo`의 `sub`, 목록과 올리기 응답의 `md5Checksum`과 `version`, 서버가 매기는
-// `modifiedTime`, 만든 파일과 고친 내용이 목록에 보이기까지의 시간, 16KB, 70KB, 300KB를 올리는 시간. 동기화가 쓰는 칸으로 읽은 목록의
+// `modifiedTime`, 만든 파일과 고친 내용이 목록에 보이기까지의 시간, 16KB, 70KB, 300KB를 올리는 시간. 동기화가 받는 파일 메타데이터로 읽은 목록의
 // 본문 크기와, 목록 대신 쓸 수 있는지 보려는 변경 목록(Changes API)의 응답과 크기, 시험 파일의 변경이 변경 목록에 보이기까지의 시간도
 // 잰다(계획 「다음 단계」의 「2단계 뒤의 차례」, ADR-081 「검토한 대안」). 결과는 진단 정보의 한 절이
 // 되어 「보내기」로 받는다(settings-ui.js, diagnostics.js). 동기화 파일(dev-sync.json)은 목록에서 읽기만 한다.
@@ -124,7 +124,8 @@ async function call(env, url, init = {}, { stopOn401 = true } = {}) {
   let bytes = 0;
   if (res.status !== 204) {
     let text = "";
-    try { text = await res.text(); } catch { /* body not readable */ }
+    // The connection dropped after the headers: a failed request (status 0), not an empty answer of that status.
+    try { text = await res.text(); } catch { return { status: 0, ms: env.now() - started, body: null, bytes: 0 }; }
     bytes = new TextEncoder().encode(text).length;
     try { body = JSON.parse(text); } catch { /* no JSON body */ }
   }
@@ -336,7 +337,7 @@ export async function runDriveCheck(env) {
       return finish();
     }
 
-    // 2a. 동기화가 읽는 칸으로 읽은 목록의 본문 크기(`transport.js listAppFiles`)와, 바뀌었는지 보는 데 필요한 칸만 읽은 크기.
+    // 2a. 동기화가 받는 파일 메타데이터로 읽은 목록의 본문 크기(`transport.js listAppFiles`)와, 바뀌었는지 보는 데 필요한 세 가지만 받은 크기.
     step("동기화 목록의 크기");
     const syncList = await call(env, `${DRIVE}/files?spaces=appDataFolder&pageSize=1000&fields=${SYNC_LIST_FIELDS}`);
     const syncFiles = Array.isArray(syncList.body?.files) ? syncList.body.files.length : 0;

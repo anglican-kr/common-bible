@@ -11,7 +11,7 @@
 //   - 앞선 확인이 남긴 시험 파일만 지우고 동기화 파일은 건드리지 않는다. 최근에 고친 시험 파일은 다른 확인의 것일 수 있어 남긴다
 //   - 목록이 늦게 보이면 그 시간을, WAIT_MS를 넘으면 보이지 않았다고 적고 이어 간다
 //   - 401이면 멈추고, 만든 시험 파일은 지우려 한다. 목록을 읽지 못하면 파일을 만들지 않고 멈춘다
-//   - 동기화가 쓰는 칸으로 읽은 목록과 세 칸만 읽은 목록의 본문 바이트 수, 변경 목록의 시작 표지(칸 이름만)와 바뀐 것이 없을 때의
+//   - 동기화가 받는 파일 메타데이터로 읽은 목록과 세 가지만 받은 목록의 본문 바이트 수, 변경 목록의 시작 표지(칸 이름만)와 바뀐 것이 없을 때의
 //     응답, 만들고 고치고 지운 것이 변경 목록에 보이기까지의 시간과 본문 크기. 결과에 표지의 값이 없다
 //   - 변경 목록이 403이나 400이면 상태와 까닭을 적고 변경 목록 없이 이어 가며, 시험 파일을 지운다(시작 표지, 처음, 중간).
 //     처음 읽기의 503은 거절이 아니라 적고 기다리는 동안 다시 읽는다
@@ -87,6 +87,8 @@ function fakeDrive({ createLag = 0, updateLag = 0, changeLag = 0, changePageSize
     n++;
     const failed = fail?.({ method, url, n });
     if (failed === "throw") throw new TypeError("Failed to fetch");
+    // Headers arrived, then the connection dropped while the body was read.
+    if (failed === "cut") return /** @type {any} */ ({ status: 200, text: async () => { throw new TypeError("network error"); } });
     if (typeof failed === "object") return json(failed.status, failed.body);
     if (failed) return json(failed, { error: { code: failed } });
 
@@ -352,6 +354,17 @@ test("runDriveCheck: 변경 목록은 한 번 읽을 때 nextPageToken을 따라
   // ended, and nothing is read twice.
   assert.deepEqual(tokens, ["tok-0", "tok-0", "tok-1", "tok-2", "tok-4", "tok-6", "tok-8", "tok-9"]);
   assert.match(report, /^변경 목록\(마지막, 바뀐 것 없음\) http:200 \d+ms 변경 0개 본문 \d+B$/m);
+});
+
+test("runDriveCheck: 본문을 읽다 끊긴 응답은 상태 0으로 적고, 빈 변경 목록으로 읽지 않는다", async () => {
+  // 머리 정보까지 받은 뒤 끊기면 200과 0B로 적혀, 「바뀐 것 없음」의 크기를 0B로 잘못 남겼다(PR #957 리뷰).
+  let cut = 0;
+  const drive = fakeDrive({ fail: ({ method, url }) => method === "GET" && url.pathname === "/drive/v3/changes" && cut++ === 0 ? "cut" : undefined });
+  const report = await runDriveCheck(drive.env());
+  const lines = report.split("\n");
+  assert.ok(lines.some((l) => l.startsWith("변경 목록(바뀐 것 없음) http:0 ")), report);
+  assert.ok(!lines.some((l) => l.startsWith("변경 목록(바뀐 것 없음) http:200 ")), report);
+  assert.ok(lines.some((l) => l.startsWith("만든 파일이 변경 목록에 보이기까지 ")), "끊긴 뒤에도 이어 잰다");
 });
 
 test("payload: 정확히 그 바이트 수의 JSON이고, n마다 내용이 다르다", () => {
