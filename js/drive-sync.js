@@ -136,8 +136,8 @@ setInterval(() => {
 
 // ── Another tab signed out ────────────────────────────────────────────────────
 // The sign-in flag is shared by every tab, the machine is per tab. When another tab signs out (or starts
-// 「파일도 삭제」) the flag turns "0" — stop here too, or this tab's next cycle would find no cached file
-// and re-create sync.json with every bookmark.
+// 「파일도 삭제」) the flag turns "0" — stop here too, or this tab's next cycle would upload this device's files again
+// right after the delete removed them (2단계 계획 해석 11).
 window.addEventListener("storage", (e) => {
   // Another tab signed in with another account and merged this device's data into it (ADR-082 §2): this page's memory
   // (the bookmark tree) is from before, its token the previous account's. Reload before it writes or syncs any of it.
