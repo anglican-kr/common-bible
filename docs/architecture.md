@@ -253,10 +253,11 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | -------------------------- | ----------------------------------------------------------------------------------------------- | ------- |
 | `js/sync/state-machine.js` | 동기화 상태 머신(PKCE 단일 경로, [ADR-011](decisions/011-bookmark-sync.md) Phase 2h). 사이클 전체를 Web Lock `bible-drive-sync` 안에서 실행하고, 그 안에서 계정을 판단한 뒤 `cycle.js`를 호출해 그 결과로 상태를 바꾼다([ADR-082](decisions/082-merge-into-signed-in-account.md) §2). 계정 상태는 세션 객체 하나(`_session`)에 둔다. 사이클에서 기다릴 때마다 `_leftSyncing`으로 확인하고, 끄는 길은 `_stopSync` 하나이며, 「파일도 삭제」는 `deleteRemoteFile`이 맡는다 | ~1,250  |
 | `js/sync/transport.js`     | PKCE 기본 함수, Drive REST, `/oauth/token` BFF ([ADR-017](decisions/017-oauth-bff-proxy.md)). appDataFolder의 목록(모든 쪽), 내려받기, 올리기, 지우기, 변경 목록의 시작 페이지 토큰과 바뀐 것이 있는지 묻기는 상태 코드를 함께 돌려주고, 드라이브 요청과 토큰 갱신마다 30초(`DRIVE_TIMEOUT_MS`)가 지나면 상태 0으로 끝난다 | ~660    |
-| `js/sync/store-v2.js`      | 레코드별 수정 시각(mtime)과 삭제 표시(툼스톤) 병합. 시각이 같은 두 사본의 규칙(`_tieKeeps`), 여러 문서를 차례와 상관없이 합치기(`mergeAll`), 읽기 기록의 병합(`mergeReading`, `sameReading`)과 문서의 모르는 칸 보존([ADR-069](decisions/069-reading-progress.md) §6), 데이터와 문서의 해시(`dataHash`, `docHashMatches`), 새 기기 식별자(`renewDeviceId`) | ~1,170  |
-| `js/sync/drive-files.js`   | 기기마다 기능별 드라이브 파일의 이름과 본문([ADR-081](decisions/081-per-device-sync-files.md) §1). 이름 읽기(`parseName`, 운영이 아닌 주소는 `dev-`), 본문 만들기와 검사(`wrap`, `unwrap`), 동기화 문서를 기능별 데이터로 나누고 되돌리기(`ownFiles`, `docFrom`), 기기 정보(`deviceInfo`). 드라이브 요청과 저장은 하지 않는다 | ~200    |
+| `js/sync/store-v2.js`      | 레코드별 수정 시각(mtime)과 삭제 표시(툼스톤) 병합. 시각이 같은 두 사본의 규칙(`_tieKeeps`), 여러 문서를 차례와 상관없이 합치기(`mergeAll`), 읽기 기록의 병합(`mergeReading`, `sameReading`)과 문서의 모르는 칸 보존([ADR-069](decisions/069-reading-progress.md) §6), 데이터와 문서의 해시(`dataHash`, `docHashMatches`), 새 기기 식별자(`renewDeviceId`), 이 빌드가 모르는 읽기 기록 필드의 이름(`unknownReadingFields`, ADR-081 §7) | ~1,180  |
+| `js/sync/drive-files.js`   | 기기마다 기능별 드라이브 파일의 이름과 본문([ADR-081](decisions/081-per-device-sync-files.md) §1). 이름 읽기(`parseName`, 운영이 아닌 주소는 `dev-`), 본문 만들기와 검사(`wrap`, `unwrap`), 동기화 문서를 기능별 데이터로 나누고 되돌리기(`ownFiles`, `docFrom`), 기기 정보(`deviceInfo`). 설정 파일과 읽던 위치 파일의 숫자가 아닌 수정 시각은 0으로 고쳐 읽는다(`unwrap`, §2). 드라이브 요청과 저장은 하지 않는다 | ~230    |
 | `js/sync/drive-book.js`    | 이 계정의 드라이브 파일에 대해 적어 둔 것(`bible-drive-files`)을 읽고 쓴다(`load`, `save`). 계정 해시와 기기 식별자가 다른 기록은 읽지 않고, 저장된 기록의 `gen`이 읽을 때와 같을 때만 저장한다. 불러올 때 동기화 문서의 해시를 비교해 다르면 기록을 지우고, 1단계까지의 키 일곱을 지운다([ADR-081](decisions/081-per-device-sync-files.md) §8) | ~130    |
-| `js/sync/cycle.js`         | 동기화 한 번의 차례(`run`): 목록, 자기 파일 확인, 받기, 병합, 기록, 올리기. 받기만 하는 사이클은 목록 앞에 변경 목록에 바뀐 것이 있는지 묻고, 없으면 거기서 끝낸다. 이벤트를 보내지 않고 결과(`done`, `fail`, `ended`)를 돌려준다. 「파일도 삭제」의 마무리(`finishDelete`)도 맡는다([ADR-081](decisions/081-per-device-sync-files.md) §2-§6) | ~690    |
+| `js/sync/cycle.js`         | 동기화 한 번의 차례(`run`): 목록, 자기 파일 확인, 받기, 병합, 기록, 올리기, 정리. 받기만 하는 사이클은 목록 앞에 변경 목록에 바뀐 것이 있는지 묻고, 없으면 거기서 끝낸다. 보통 사이클은 정리할 다른 기기의 파일과 `sync.json`이 있으면 그 기능의 자기 파일을 올린 뒤 목록을 다시 받아 지운다. 이벤트를 보내지 않고 결과(`done`, `fail`, `ended`)를 돌려준다. 「파일도 삭제」의 마무리(`finishDelete`)도 맡는다([ADR-081](decisions/081-per-device-sync-files.md) §2-§7) | ~930    |
+| `js/sync/cleanup.js`       | 드라이브에서 정리할 것을 고르는 순수 함수([ADR-081](decisions/081-per-device-sync-files.md) §6, §7). 목록의 `modifiedTime`으로 드라이브의 지금 시각을 재고(`serverNow`), 90일 넘게 쓰지 않은 기기와 삭제를 요청한 기기, 90일 넘은 `sync.json`을 고르며(`pick`), 다시 받은 목록에서 여전히 지울 대상인지 본다(`stillHolds`). 드라이브 요청과 기기 시계는 쓰지 않는다 | ~160    |
 | `js/sync/accounts.js`      | 로그인한 계정의 확인([ADR-082](decisions/082-merge-into-signed-in-account.md)). 계정 해시, 이 기기가 마지막으로 동기화한 계정(`bible-sync-account`), 기억한 계정이 바뀐 페이지가 계정 데이터를 쓰지 않게 하는 `writable` | ~90     |
 | `js/sync/refresh-store.js` | OAuth 갱신 토큰(refresh token)을 암호화해 저장하는 IndexedDB(AES-GCM 비추출 키)                                              | ~190    |
 | `js/sync/debug-log.js`     | 오래된 줄부터 덮어쓰는 진단 로그                                                                           | ~160    |
@@ -302,7 +303,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 
 ### 4.3 동기화 (Drive 앱 전용 폴더와 PKCE)
 
-가장 복잡한 하위 시스템이다. 파사드 `drive-sync.js`와 `js/sync/`의 아홉 파일이 역할을 나눈다. 아래 그림에는 다섯 파일만 그렸다. 계정 확인(`accounts.js`), 드라이브 파일의 이름과 본문(`drive-files.js`), 파일 기록(`drive-book.js`), 동기화 한 번의 차례(`cycle.js`)는 위 표에 있다. 상태 머신이 잠금을 쥐고 계정을 판단한 뒤 `cycle.js`를 호출한다:
+가장 복잡한 하위 시스템이다. 파사드 `drive-sync.js`와 `js/sync/`의 열 파일이 역할을 나눈다. 아래 그림에는 다섯 파일만 그렸다. 계정 확인(`accounts.js`), 드라이브 파일의 이름과 본문(`drive-files.js`), 파일 기록(`drive-book.js`), 동기화 한 번의 차례(`cycle.js`), 정리할 것 고르기(`cleanup.js`)는 위 표에 있다. 상태 머신이 잠금을 쥐고 계정을 판단한 뒤 `cycle.js`를 호출한다:
 
 ```
                        ┌─────────────────────────────────────────────┐
@@ -420,7 +421,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-last-read` | 마지막 읽기 위치 (이어읽기 배너) | ✅ |
 | `localStorage` | `bible-sync-meta` | `{schemaVersion, deviceId}` | (메타) |
 | `localStorage` | `bible-sync-account` | `{hash}`. 이 기기가 마지막으로 동기화한 계정의 해시(`sub`의 SHA-256 앞 32자). 새 토큰의 계정이 같은지 판단하고 다른 탭이 계정이 바뀐 것을 아는 데 쓰며, 기기 밖으로 보내지 않는다([ADR-082](decisions/082-merge-into-signed-in-account.md) §2) | 로컬 전용 |
-| `localStorage` | `bible-drive-files` | 이 계정의 드라이브 파일에 대해 적어 둔 것 `{v, gen, account, deviceId, firstConnected, own, others, base, forced, listed}`. 자기 파일마다 식별자, `version`, 체크섬, 보낸 데이터의 해시, 기준 해시, 다른 파일마다 마지막으로 합치거나 건너뛴 체크섬, 지난 목록. 계정 해시나 기기 식별자가 다르면 읽지 않고, 연결을 해제해도 지우지 않는다([ADR-081](decisions/081-per-device-sync-files.md) §2, §5, `js/sync/drive-book.js`) | (메타) |
+| `localStorage` | `bible-drive-files` | 이 계정의 드라이브 파일에 대해 적어 둔 것 `{v, gen, account, deviceId, firstConnected, own, others, base, forced, listed}`. 자기 파일마다 식별자, `version`, 체크섬, 보낸 데이터의 해시, 기준 해시, 다른 파일마다 마지막으로 합치거나 건너뛴 체크섬과 다른 기기의 삭제 요청 표시, 지난 목록. 계정 해시나 기기 식별자가 다르면 읽지 않고, 연결을 해제해도 지우지 않는다([ADR-081](decisions/081-per-device-sync-files.md) §2, §5, `js/sync/drive-book.js`) | (메타) |
 | `localStorage` | `bible-sync-doc-hash` | 이 빌드가 마지막으로 저장한 동기화 문서의 해시(`s2:`와 cyrb53). 앱을 열 때 저장된 문서와 다르거나 없으면 `bible-drive-files`를 지운다. 앞 버전으로 되돌렸다 올라온 기기를 확인하는 데 쓴다([ADR-081](decisions/081-per-device-sync-files.md) §8) | (메타) |
 | `localStorage` | `bible-drive-sync` | 켬 표지("0", "1"). 다른 탭은 이 키의 `storage` 이벤트로 로그아웃을 안다 | (메타) |
 | `localStorage` | `bible-drive-sync-email` | 마지막 인증 이메일 (OAuth `login_hint`) | (메타) |
@@ -710,5 +711,5 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 - 머지 알고리즘: `js/sync/store-v2.js`의 `mergeDocs()`(읽기 기록은 `mergeReading()`)
 - SW 캐시 전략: `sw.js`의 `fetch` 리스너
 - Drive REST 호출: `js/sync/transport.js` (모든 요청이 이 한 파일을 거친다)
-- 동기화 한 번의 차례(목록, 받기, 병합, 올리기)와 「파일도 삭제」의 마무리: `js/sync/cycle.js`. 파일 이름과 본문은 `js/sync/drive-files.js`, 파일 기록은 `js/sync/drive-book.js`
+- 동기화 한 번의 차례(목록, 받기, 병합, 올리기, 정리)와 「파일도 삭제」의 마무리: `js/sync/cycle.js`. 파일 이름과 본문은 `js/sync/drive-files.js`, 파일 기록은 `js/sync/drive-book.js`, 정리할 것 고르기는 `js/sync/cleanup.js`
 - 도메인 타입: `js/types.d.ts`
