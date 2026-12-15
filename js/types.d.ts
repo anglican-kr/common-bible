@@ -215,6 +215,8 @@ export interface SyncSession {
   settledHash: string | null;
   held: null | "stopped" | "reloading";
   email: string | null;
+  /** The page token for the next receive-only cycle (ADR-081 §2); replaced by an empty holder whenever it is dropped. */
+  changes: ChangesHolder;
 }
 
 // createSyncMachine options (drive-sync.js). reloadApp: reloads the page when a cycle finds that another tab changed
@@ -288,6 +290,27 @@ export interface DriveFileUpload {
   file: { id: string; version: string | null; md5: string | null } | null;
 }
 
+// getStartPageToken — `token` is the change list's startPageToken from a 2xx, null otherwise (a 2xx without one keeps its
+// status; a body cut while read is status 0).
+// `reason`: Drive's for a 403 (a rate limit or another refusal), null otherwise.
+export interface DriveStartTokenResult {
+  status: number;
+  token: string | null;
+  reason: string | null;
+}
+
+// checkChanges — `changed` from well-formed 2xx pages (null otherwise; a malformed 2xx keeps its status, a body cut while
+// read is status 0). `next` is the last
+// page's newStartPageToken when nothing changed, null otherwise. `pages`: the requests sent (empty pages are followed, five
+// at most). `reason`: Drive's for a 403, null otherwise.
+export interface DriveChangesResult {
+  status: number;
+  changed: boolean | null;
+  next: string | null;
+  pages: number;
+  reason: string | null;
+}
+
 // PKCE Authorization Code callback. Success branch carries the auth code and
 // PKCE verifier for the follow-up POST to /token.
 export type RedirectCallbackResult =
@@ -347,6 +370,13 @@ export interface SyncTransport {
   downloadFile: (token: string, id: string) => Promise<DriveFileDownload>;
   uploadFile: (token: string, upload: { id?: string; name: string; text: string }) => Promise<DriveFileUpload>;
   deleteFile: (token: string, id: string) => Promise<{ ok: boolean; status: number }>;
+  /** The change list's start page token now (ADR-081 §2). */
+  getStartPageToken: (token: string) => Promise<DriveStartTokenResult>;
+  /** Whether appDataFolder changed since `pageToken` (ADR-081 §2); empty pages are followed, CHANGE_PAGES_MAX at most. */
+  checkChanges: (token: string, pageToken: string) => Promise<DriveChangesResult>;
+  CHANGE_PAGES_MAX: number;
+  /** Drive asks to wait: status 0, 429, a 5xx, or a 403 whose reason is a rate limit. */
+  asksToWait: (status: number, reason: string | null) => boolean;
 }
 
 // ── IndexedDB plumbing (js/idb.js, ADR-015 D3) ──────────────────────────────
@@ -621,6 +651,26 @@ export interface CycleDeps {
   accountMoved: (at: string) => boolean;
   /** Saves the merged doc; anything but "saved" leaves this device as it was (the cycle uploads nothing). */
   apply: (merged: SyncDoc, hadRemoteChanges: boolean, before: SyncDoc["settings"]) => SaveOutcome;
+  /**
+   * Receive-only cycles only (ADR-081 §2): the page's change-list token. With a token the cycle asks the change list
+   * first and ends without listing when nothing changed. It leaves a new token for the next pull only when it ended
+   * clean (null otherwise), except that a pull ended by an answer asking to wait (0, 429, a 5xx, a 403 rate limit:
+   * transport `asksToWait`) puts the held token back and lists nothing. Without the holder a pull lists every time.
+   */
+  changes?: ChangesHolder;
+}
+
+/**
+ * The change list's page token a page keeps for its next receive-only cycle; page memory only (ADR-081 §2). `relist`:
+ * the last pull listed, so the next one lists once more even when the change list is empty. `gen`: the generation of the
+ * record of the Drive files the token was kept with; another one (or none) stored means the pull lists. `listedAt`: when
+ * a pull last listed (Date.now()); ten minutes on, the next pull lists.
+ */
+export interface ChangesHolder {
+  token: string | null;
+  relist: boolean;
+  gen: string | null;
+  listedAt: number | null;
 }
 
 /**
@@ -648,6 +698,8 @@ export interface SyncCycleApi {
    * device (`ownIds`). ok true: the request written or the files deleted; `reason` says why not ("401" asks the caller for a refreshed token).
    */
   finishDelete: (deps: CycleDeps, done: CycleOutcome) => Promise<{ ok: boolean; reason?: string }>;
+  /** A receive-only cycle lists when its last listing is this old (10 minutes), the change list empty or not. */
+  PULL_RELIST_MS: number;
 }
 
 // ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────

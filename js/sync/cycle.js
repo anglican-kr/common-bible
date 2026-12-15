@@ -70,6 +70,9 @@
 (function () {
   const DOWNLOADS_AT_ONCE = 4;
   const DEVICE_FILE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+  // A receive-only cycle lists when its last listing is this old, the change list empty or not (ADR-081 §2): the way back
+  // when the listing and the confirming listing both lagged, short of the next ordinary cycle.
+  const PULL_RELIST_MS = 10 * 60_000;
   /** @type {readonly FileKind[]} what sync.json holds: every feature but the device info */
   const LEGACY_KINDS = ["bookmarks", "settings", "position", "progress", "reading-log"];
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -213,6 +216,82 @@
     const bookAtStart = storedText(book);
     /** @param {string} name */
     const force = (name) => { if (!book.forced.includes(name)) book.forced.push(name); };
+
+    // ── 0. A receive-only cycle asks the change list first (ADR-081 §2) ──
+    // With a page token from an earlier pull and nothing changed since, the cycle ends here: no listing. Otherwise it
+    // takes a fresh start page token before it lists, so a change made after the token rings the next pull even when
+    // this listing already holds it (or does not yet). That token is kept for the next pull only when this cycle merged
+    // and saved everything it read (the end of step 5); the holder is emptied now, so no early return leaves a new token.
+    // The one exception is an answer asking to wait (below): it puts the held token back and lists nothing. A refusal
+    // that waiting would not change (400, 404, 410, another 403, a malformed answer) means listing, as before; a 401 is
+    // the cycle's 401.
+    //
+    // A write made just before the start page token may not be in this listing yet (a listing that lags), and being
+    // before the token it never rings the change list. So the pull after a clean listing lists once more (`relist`),
+    // the change list empty or not. It still asks the change list first: when nothing changed it keeps the reply's
+    // newStartPageToken, and its listing, 30 s after the earlier token, holds every write before that token; the flag
+    // is then cleared. When something changed it takes a fresh token, and the pull after it confirms again. Taking a
+    // fresh token without asking would put a write made just before it out of every later answer.
+    //
+    // When Drive asks to wait (no answer, 429, a 5xx, a 403 rate limit: transport.js asksToWait), the pull ends there with
+    // that failure and lists nothing (ADR-079 §1: a pull piles up no requests; PULL_FAIL, the next pull is the retry). The
+    // held page token is put back as it was, since Drive took it. A refusal that waiting would not change (400, 404, 410,
+    // another 403, a malformed answer) drops it and lists, as above.
+    //
+    // The token goes with the generation (`gen`) of the record of the Drive files it was kept with. A record no longer
+    // stored, or of another generation (another tab's load dropped it: the doc did not match its hash), means every file
+    // is to be read again, which Drive's change list cannot tell: the token and the flag are dropped and the pull lists.
+    // A pull whose last listing is PULL_RELIST_MS old lists too, as a confirming pull does.
+    const changes = deps.pull && deps.changes ? deps.changes : null;
+    /** @type {string | null} */
+    let freshToken = null;
+    // This listing only confirms the one before it: nothing changed since the held token.
+    let confirming = false;
+    if (changes) {
+      const was = { token: changes.token, relist: changes.relist === true, gen: changes.gen ?? null, listedAt: changes.listedAt ?? null };
+      changes.token = null;
+      changes.relist = false;
+      // The stored record's generation now; null with none of this account and device id (Book.load made a new book).
+      const storedGen = book.loadedGen === book.gen ? book.gen : null;
+      const sameRecord = was.gen !== null && was.gen === storedGen;
+      const held = sameRecord ? was.token : null;
+      const relist = was.relist || (was.listedAt !== null && Date.now() - was.listedAt >= PULL_RELIST_MS);
+      if (was.token !== null && !sameRecord) L.log({ kind: "ACTION", event: "CHANGES_DROPPED", reason: "book" });
+      // Put back as they were: Drive only asked to wait.
+      const putBack = () => { Object.assign(changes, was); };
+      // Drive answered the held token (changed or not), so it is still good to ask with.
+      let heldTaken = false;
+      if (held !== null) {
+        const asked = await T.checkChanges(deps.token, held);
+        if (!deps.isLive("changes")) return ended();
+        // Never the token itself (ADR-077 §5).
+        L.log({ kind: "NETWORK", event: "CHANGES", status: asked.status, changed: asked.changed, pages: asked.pages,
+          ...(asked.reason ? { reason: asked.reason } : {}) });
+        if (asked.status === 401) return fail("401");
+        if (T.asksToWait(asked.status, asked.reason)) { putBack(); return fail(`http_${asked.status}`); }
+        heldTaken = asked.changed !== null;
+        if (asked.changed === false && asked.next !== null) {
+          if (!relist) {
+            Object.assign(changes, was, { token: asked.next });
+            // Nothing listed: the arrays are empty (finishDelete never follows a receive-only cycle).
+            return { type: "done", hasOthers: false, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: false };
+          }
+          confirming = true;
+          freshToken = asked.next;
+        }
+      }
+      if (!confirming) {
+        const start = await T.getStartPageToken(deps.token);
+        if (!deps.isLive("start_token")) return ended();
+        L.log({ kind: "NETWORK", event: "START_TOKEN", status: start.status, ...(start.reason ? { reason: start.reason } : {}) });
+        if (start.status === 401) return fail("401");
+        if (T.asksToWait(start.status, start.reason)) {
+          if (heldTaken) putBack();
+          return fail(`http_${start.status}`);
+        }
+        freshToken = start.token;
+      }
+    }
 
     // ── 1. List ──
     const listing = await T.listAppFiles(deps.token);
@@ -500,9 +579,22 @@
     }
 
     // A refused save is logged and the cycle goes on: the next one reads these files again (해석 9).
-    if (storedText(book) !== bookAtStart) saveBook(book, "merge");
+    const bookSaved = storedText(book) === bookAtStart || saveBook(book, "merge") === "saved";
 
-    if (deps.pull) return { type: "done", hasOthers, ownIds, legacyIds, legacyUnmerged, pending: [...unconfirmed], rerun: false };
+    if (deps.pull) {
+      // Clean: every file read was merged or noted skipped, the merge saved (a refused one returned above), the record
+      // saved, nothing left unconfirmed. Otherwise the next pull lists again and reads what this one could not.
+      const clean = bookSaved && unconfirmed.size === 0 && jobs.every((job) => job.got === "ok" || job.got === "invalid");
+      if (changes && clean && freshToken !== null) {
+        changes.token = freshToken;
+        // The record as this cycle leaves it (saved, or as loaded); null when none is stored, so the next pull lists.
+        changes.gen = book.loadedGen === book.gen ? book.gen : null;
+        changes.listedAt = Date.now();
+        // A listing that only confirmed the one before it needs no confirming of its own.
+        changes.relist = !confirming;
+      }
+      return { type: "done", hasOthers, ownIds, legacyIds, legacyUnmerged, pending: [...unconfirmed], rerun: false };
+    }
 
     // ── 6. Upload ──
     /** @type {Upload[]} */
@@ -653,7 +745,7 @@
     return { ok: true };
   }
 
-  window.syncCycle = { run, finishDelete };
+  window.syncCycle = { run, finishDelete, PULL_RELIST_MS };
 })();
 
 // Marker so TypeScript treats this file as an ES module, as the other sync files (store-v2.js).

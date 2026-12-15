@@ -592,7 +592,8 @@ export function loadDriveBook({ initialStorage = {}, accounts = false, beforeBoo
 // localStorage, sessionStorage, Web Locks, refresh token and Drives. `locks: false` leaves navigator.locks out (iOS before
 // 15.4); `driveTimeoutMs` shortens transport.js's 30-second limit for the page. The world:
 //   - drive(sub): that account's Drive (makeDriveWorld; put, byName, names, holdUpload, …);
-//   - requests: every Drive request of every page, as { kind: "list" | "download" | "update" | "create" | "delete", sub };
+//   - requests: every Drive request of every page, as { kind: "list" | "download" | "update" | "create" | "delete" |
+//     "changes" | "start_token", sub };
 //   - legacy: the name of sync.json on these pages ("dev-sync.json": the pages are not the production host);
 //   - bookmarks(sub): the bookmark ids alive across that account's bookmark files and sync.json;
 //   - refresh.token: the refresh token in IndexedDB (shared by every page);
@@ -642,6 +643,7 @@ export function makeAccountWorld() {
       const u = new URL(url);
       const method = init.method ?? "GET";
       const kind = u.pathname === "/drive/v3/files" ? "list"
+        : u.pathname === "/drive/v3/changes/startPageToken" ? "start_token" : u.pathname === "/drive/v3/changes" ? "changes"
         : method === "DELETE" ? "delete" : method === "PATCH" ? "update" : method === "POST" ? "create" : "download";
       requests.push({ kind, sub });
       return world.drive(sub).fetch(token, url, init);
@@ -742,9 +744,19 @@ export function startAccountPage(p) {
 // listAppFiles, downloadFile, uploadFile and deleteFile. A file has a name, its text, the real md5 of the text, a version
 // that goes up by one at each write, and createdTime and modifiedTime from the world's clock (one second a write).
 //   - requests: every request, as { who (the device's token), kind: "list" | "download" | "update" | "create" |
-//     "delete", id?, name? }.
+//     "delete" | "changes" | "start_token", id?, name? }.
 //   - put(name, body, { createdTime? }) writes a file as another build or device would (body: a value, or a string kept as
 //     it is); set(id, body) rewrites it; remove(id) deletes it.
+//   - The change list (ADR-081 §2): every create, write and delete, by a device or by the helpers above, adds one change
+//     (`changes`, by file id). `changes/startPageToken` answers "ptok-<the count so far>" (`pageToken(n)`; not a bare number,
+//     so a test can look for it in the log); `changes?pageToken=ptok-<n>` answers the changes after n, a page of
+//     `pageSize` (one when asked), with `nextPageToken` while more follow and `newStartPageToken` on the last page. Any
+//     other token answers 400. failChanges(status, body?) and
+//     failStartToken(status, body?) answer with `status` (and that body) until called with null; elsewhere(n) adds n
+//     changes of the account's other Drive files, which fill pages with nothing; changesBody(text) answers the change list with
+//     that 200 body once; afterStartToken(fn) runs fn once right after the next start token is taken (a change made
+//     between the token and the listing). freezeInList(id) makes the listing show that file's metadata as it is now
+//     (its checksum, version and time) until freezeInList(id, false): a listing that lags behind a write.
 //   - failList(status), failDownload(id, status), failUpload(name, status) answer with `status` until called again with
 //     null; loseResponse(name) applies the next upload of that name and answers as a dropped connection (status 0);
 //     holdUpload(name) and holdDownload(id) hold the next such request until `release()` (`reached` resolves when it
@@ -761,7 +773,14 @@ export function makeDriveWorld() {
     list: /** @type {number | null} */ (null),
     download: new Map(), upload: new Map(), lose: new Set(), hidden: new Set(),
     holdUpload: new Map(), holdDownload: new Map(),
+    /** @type {Map<string, { md5: string, version: number, modifiedTime: string }>} the metadata a lagging listing shows */
+    frozen: new Map(),
+    changes: /** @type {[number, string] | null} */ (null), startToken: /** @type {[number, string] | null} */ (null),
+    changesBody: /** @type {string | null} */ (null), afterStartToken: /** @type {(() => void) | null} */ (null),
   };
+  /** @type {(string | null)[]} the file id of each change, in order: the change list (null: a change of the account's
+   *  other Drive files, which the appDataFolder filter leaves out) */
+  const changes = [];
   const md5 = (text) => createHash("md5").update(text).digest("hex");
   const tick = () => new Date(clock += 1000).toISOString();
   const textOf = (body) => (typeof body === "string" ? body : JSON.stringify(body));
@@ -784,6 +803,7 @@ export function makeDriveWorld() {
     const now = tick();
     const f = { id, name, text, md5: md5(text), version: 1, createdTime: createdTime ?? now, modifiedTime: now };
     files.set(id, f);
+    changes.push(id);
     return f;
   }
   function rewrite(f, text) {
@@ -791,14 +811,22 @@ export function makeDriveWorld() {
     f.md5 = md5(text);
     f.version++;
     f.modifiedTime = tick();
+    changes.push(f.id);
+  }
+  /** @param {string} id */
+  function drop(id) {
+    files.delete(id);
+    changes.push(id);
   }
 
   const world = {
-    files, requests,
+    files, requests, changes,
     pageSize: 1000,
+    /** The change list's token after `n` changes. @param {number} n */
+    pageToken: (n) => `ptok-${n}`,
     put(name, body, { createdTime } = {}) { return create(name, textOf(body), createdTime).id; },
     set(id, body) { rewrite(/** @type {any} */ (files.get(id)), textOf(body)); },
-    remove(id) { files.delete(id); },
+    remove(id) { drop(id); },
     byName(name) { return [...files.values()].filter((f) => f.name === name); },
     names() { return [...files.values()].map((f) => f.name).sort(); },
     /** The parsed text of the one file of that name. */
@@ -812,13 +840,50 @@ export function makeDriveWorld() {
     failUpload(name, status = 500) { if (status === null) hooks.upload.delete(name); else hooks.upload.set(name, status); },
     loseResponse(name) { hooks.lose.add(name); },
     hideFromList(id, hidden = true) { if (hidden) hooks.hidden.add(id); else hooks.hidden.delete(id); },
+    freezeInList(id, frozen = true) {
+      const f = /** @type {any} */ (files.get(id));
+      if (frozen) hooks.frozen.set(id, { md5: f.md5, version: f.version, modifiedTime: f.modifiedTime });
+      else hooks.frozen.delete(id);
+    },
     holdUpload(name) { const g = gate(); hooks.holdUpload.set(name, g); return g; },
     holdDownload(id) { const g = gate(); hooks.holdDownload.set(id, g); return g; },
+    failChanges(status = 500, body = "{}") { hooks.changes = status === null ? null : [status, body]; },
+    failStartToken(status = 500, body = "{}") { hooks.startToken = status === null ? null : [status, body]; },
+    /** `n` changes of the account's other Drive files: they move the change list on and fill its pages with nothing. */
+    elsewhere(n) { for (let i = 0; i < n; i++) changes.push(null); },
+    changesBody(text) { hooks.changesBody = text; },
+    afterStartToken(fn) { hooks.afterStartToken = fn; },
 
     /** @param {string} who @param {string} url @param {any} [init] */
     async fetch(who, url, init = {}) {
       const u = new URL(url);
       const method = init.method ?? "GET";
+      if (u.pathname === "/drive/v3/changes/startPageToken" && method === "GET") {
+        requests.push({ who, kind: "start_token" });
+        if (hooks.startToken !== null) return answer(...hooks.startToken);
+        const res = answer(200, JSON.stringify({ kind: "drive#startPageToken", startPageToken: world.pageToken(changes.length) }));
+        const after = hooks.afterStartToken;
+        hooks.afterStartToken = null;
+        after?.();
+        return res;
+      }
+      if (u.pathname === "/drive/v3/changes" && method === "GET") {
+        requests.push({ who, kind: "changes" });
+        if (hooks.changes !== null) return answer(...hooks.changes);
+        if (hooks.changesBody !== null) { const text = hooks.changesBody; hooks.changesBody = null; return answer(200, text); }
+        const at = /^ptok-(\d+)$/.exec(u.searchParams.get("pageToken") ?? "");
+        if (!at || Number(at[1]) > changes.length) return answer(400, "{}");
+        const size = Number(u.searchParams.get("pageSize") ?? 100);
+        // A page covers `size` entries of the log; what the appDataFolder filter leaves out is not in it.
+        const after = changes.slice(Number(at[1]));
+        const page = after.slice(0, size).filter((fileId) => fileId !== null);
+        return answer(200, JSON.stringify({
+          kind: "drive#changeList",
+          ...(after.length > size ? { nextPageToken: world.pageToken(Number(at[1]) + size) }
+            : { newStartPageToken: world.pageToken(changes.length) }),
+          changes: page.map((fileId) => ({ fileId })),
+        }));
+      }
       if (u.pathname === "/drive/v3/files" && method === "GET") {
         requests.push({ who, kind: "list" });
         if (hooks.list !== null) return answer(hooks.list, "{}");
@@ -827,10 +892,13 @@ export function makeDriveWorld() {
         const end = start + world.pageSize;
         return answer(200, JSON.stringify({
           ...(end < all.length ? { nextPageToken: String(end) } : {}),
-          files: all.slice(start, end).map((f) => ({
-            id: f.id, name: f.name, md5Checksum: f.md5, version: String(f.version),
-            createdTime: f.createdTime, modifiedTime: f.modifiedTime,
-          })),
+          files: all.slice(start, end).map((f) => {
+            const seen = hooks.frozen.get(f.id) ?? f;
+            return {
+              id: f.id, name: f.name, md5Checksum: seen.md5, version: String(seen.version),
+              createdTime: f.createdTime, modifiedTime: seen.modifiedTime,
+            };
+          }),
         }));
       }
       let m = /^\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
@@ -847,7 +915,7 @@ export function makeDriveWorld() {
         const id = decodeURIComponent(m[1]);
         requests.push({ who, kind: "delete", id });
         if (!files.has(id)) return answer(404, "{}");
-        files.delete(id);
+        drop(id);
         return answer(204, "");
       }
       m = /^\/upload\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
@@ -887,7 +955,9 @@ export const DEVICE_ACCOUNT = "a".repeat(32);
 // (a reload) on the same localStorage and clock. `clock.now` is the device's clock (Date.now). app.js's start runs:
 // migrateLegacyIfNeeded.
 //   run(opts) runs syncCycle.run with deps whose apply does saveLocal and applyToLegacyKeys; opts overrides pull,
-//   isLive, accountMoved, apply, appVersion. `last` holds this device's requests of the last run.
+//   isLive, accountMoved, apply, appVersion. A receive-only run gets the device's change-list holder (`changes`, one per
+//   device as the state machine keeps one per page) unless opts.changes gives another (null: none). `last` holds this
+//   device's requests of the last run.
 //   refuse(key, name) makes the browser refuse writes of that key until allow(key), with an error of that name
 //   (QuotaExceededError when none: a full storage).
 /**
@@ -896,7 +966,8 @@ export const DEVICE_ACCOUNT = "a".repeat(32);
  */
 /**
  * @typedef {{ pull?: boolean, isLive?: (at: string) => boolean, accountMoved?: (at: string) => boolean,
- *   apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string }} DeviceRunOpts
+ *   apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string,
+ *   changes?: { token: string | null, relist: boolean, gen: string | null, listedAt: number | null } | null }} DeviceRunOpts
  */
 export function loadDevice({ world, storage = {}, shareWith = null, name = "A", clock, ua, standalone = false }) {
   const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(storage);
@@ -948,6 +1019,9 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
     ctx, store, files: ctx.syncDriveFiles, localStorage, refused, clock: devClock, token, log: entries,
     /** @type {{ who: string, kind: string, id?: string, name?: string }[]} */
     last: [],
+    /** The change-list holder a receive-only run gets (state-machine.js `_session.changes`): page memory, so a reload
+     *  (shareWith) starts without one. */
+    changes: { token: /** @type {string | null} */ (null), relist: false, gen: /** @type {string | null} */ (null), listedAt: /** @type {number | null} */ (null) },
     id: () => store.getDeviceId(),
     /** This device's file name of a feature (the read log's file of `year`). */
     name: (kind, year) => ctx.syncDriveFiles.ownName(kind, store.getDeviceId(), year),
@@ -983,9 +1057,12 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
   };
   /** @param {DeviceRunOpts} opts */
   function depsOf(opts) {
+    const pull = opts.pull ?? false;
+    const changes = opts.changes === undefined ? device.changes : opts.changes;
     return {
       token,
-      pull: opts.pull ?? false,
+      pull,
+      ...(pull && changes ? { changes } : {}),
       account: DEVICE_ACCOUNT,
       appVersion: opts.appVersion ?? "2.4.0",
       isLive: opts.isLive ?? (() => true),

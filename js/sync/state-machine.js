@@ -140,8 +140,24 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   //                   remembering it failed); "reloading" — the page reloads. Requests start no cycle meanwhile and
   //                   settle nothing (no SYNC_DONE).
   //   email         — the settled account's email, once remembered (_rememberAccount).
+  //   changes       — the change list's page token for the next receive-only cycle (ADR-081 §2), handed to pulls only;
+  //                   cycle.js asks the change list with it and leaves the next one, `relist` when the next pull
+  //                   lists once more after a listing, the record's generation (`gen`) and when a pull last listed
+  //                   (`listedAt`). Page memory: dropped with every new
+  //                   access token (sign-in, refresh, a 401's re-auth: the account may change), when the account is
+  //                   adopted, when sync is held and when it stops (_dropChangesToken).
   /** @type {import("../types.js").SyncSession} */
-  const _session = { gate: null, settledToken: null, settledHash: null, held: null, email: null };
+  const _session = { gate: null, settledToken: null, settledHash: null, held: null, email: null, changes: _emptyChanges() };
+
+  /** @returns {import("../types.js").ChangesHolder} */
+  function _emptyChanges() { return { token: null, relist: false, gen: null, listedAt: null }; }
+
+  // Empties the holder a running pull may still hold and gives the next pull a new one, so a pull that ends after this
+  // leaves its token where no later pull reads it.
+  function _dropChangesToken() {
+    Object.assign(_session.changes, _emptyChanges());
+    _session.changes = _emptyChanges();
+  }
 
   // ── Context (all "hidden state" in one place) ─────────────────────────────
   // Mutated only by _transition().
@@ -523,6 +539,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     _token = token;
     L.log({ kind: "ACTION", event: "TOKEN_STORED", token: L.mask("token", token) });
     _session.gate = { token, info: null };
+    _dropChangesToken();
     _fetchAccount(_session.gate);
   }
 
@@ -551,6 +568,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
    */
   function _hold(why, failReason) {
     _session.held = why;
+    _dropChangesToken();
     if (failReason) L.log({ kind: "ERROR", event: "ACCOUNT_FAIL", reason: failReason });
     _resyncRequested = false;
     if (_state === S.SYNCING) _transition(S.IDLE, {}, { type: `HELD_${why.toUpperCase()}` });
@@ -620,6 +638,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     // would not reload.
     if (result === "failed") { _hold("stopped", "adopt"); return false; }
     L.log({ kind: "ACTION", event: result === "same" ? "ACCOUNT_SAME" : "ACCOUNT_ADOPT" });
+    if (result !== "same") _dropChangesToken();
     // The email goes with the account just remembered, in the same synchronous block as the check that this page may
     // write (PR #936 review): a late answer for the previous account no longer overwrites the new account's email, and an
     // answer without one removes the previous account's (settings and the next login_hint name the account).
@@ -796,6 +815,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       isLive: (at) => !_leftSyncing(at),
       accountMoved: _accountMoved,
       apply: (merged, hadRemoteChanges, before) => _applyMergedDoc(merged, hadRemoteChanges, pull, before),
+      // A pull may ask the change list first and end without listing (ADR-081 §2); that is a SYNC_DONE as well.
+      ...(pull ? { changes: _session.changes } : {}),
     });
     if (outcome.type === "ended") return;   // stopped (sign-out) or the page reloads: nothing to settle
     if (outcome.type === "done") {
@@ -821,13 +842,15 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   //   • The flag goes to "0" first, so in-flight async work (silent refresh, code exchange) sees the
   //     intent through the flag guards even when no transition fires (already DISABLED, a silent
   //     refresh still pending).
-  //   • The token goes, so no cycle can start and a running one stops at its next await (_leftSyncing).
+  //   • The token goes, so no cycle can start and a running one stops at its next await (_leftSyncing). The change list's
+  //     page token goes with it (_dropChangesToken).
   //   • Settings redraws in every state — deleteRemoteFile() → signOut() → disable() lands in DISABLED.
 
   /** @param {SyncEvent | { type: string }} event */
   function _stopSync(event) {
     localStorage.setItem(SYNC_ENABLED_KEY, "0");
     _token = null;
+    _dropChangesToken();
     _transition(S.DISABLED, {}, event);   // from DISABLED this only resets the ctx
     _refreshUI();
   }

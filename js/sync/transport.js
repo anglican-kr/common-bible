@@ -562,6 +562,116 @@ function uploadFile(token, { id, name, text }) {
   }, () => failed(0));
 }
 
+// ── The change list (ADR-081 §2) ──────────────────────────────────────────────
+// A receive-only cycle asks it whether anything changed in appDataFolder since a page token, before it lists. The
+// listing stays the only way to find which files changed: these two only decide whether to list.
+
+/** @param {unknown} x @returns {x is Record<string, unknown>} */
+const _isRecord = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+
+// Drive's reason for a refusal: `error.errors[0].reason`, else `error.status` (the same reading as drive-check.js
+// reasonOf), only when it is one word. Read only for a 403, where it tells a rate limit from a missing permission; null
+// when the body arrived whole but is no JSON. A body cut while it was read throws, as in _changeBody: the caller's
+// status 0, so a pull waits instead of taking a cut rate-limit answer for another 403 (PR #959 리뷰).
+/** @param {Response} res @returns {Promise<string | null>} */
+async function _errorReason(res) {
+  /** @type {any} */
+  let body;
+  try { body = await res.json(); } catch (err) {
+    if (/** @type {{ name?: unknown } | null} */ (err)?.name === "SyntaxError") return null;
+    throw err;
+  }
+  const r = body?.error?.errors?.[0]?.reason ?? body?.error?.status;
+  return typeof r === "string" && /^[A-Za-z_]{1,64}$/.test(r) ? r : null;
+}
+
+const _RATE_LIMIT_REASONS = ["rateLimitExceeded", "userRateLimitExceeded"];
+
+// A 2xx body of the change list, parsed. `undefined` when it arrived whole but is no JSON (a SyntaxError, by name: the
+// error may come from another realm, as in downloadFile); any other error (the connection cut while reading) throws.
+/** @param {Response} res @returns {Promise<unknown>} */
+async function _changeBody(res) {
+  try { return await res.json(); } catch (err) {
+    if (/** @type {{ name?: unknown } | null} */ (err)?.name === "SyntaxError") return undefined;
+    throw err;
+  }
+}
+
+// Whether Drive asks to wait: no answer (status 0: a network failure, an unreadable body, the time limit), 429, a 5xx, or a
+// 403 whose reason is a rate limit (Drive's guide: back off and try again later). A receive-only cycle that meets one
+// ends there rather than make more requests (ADR-079 §1); the next pull, 30-40 s later, is its retry. Any other failure
+// (400, 404, 410, another 403) says the request itself is wrong, and waiting would not change the answer.
+/** @param {number} status @param {string | null} reason @returns {boolean} */
+function asksToWait(status, reason) {
+  return status === 0 || status === 429 || status >= 500 || (status === 403 && reason !== null && _RATE_LIMIT_REASONS.includes(reason));
+}
+
+// The change list's position now (`changes/startPageToken`; no `spaces`: the answer is the same for appDataFolder, measured
+// 2026-12-15). `token` is null on any failure. A 2xx whose body has no startPageToken keeps its status with no token (a
+// malformed answer, not a reason to wait); a body cut while it was read is status 0. `reason` is Drive's for a 403
+// (_errorReason), null otherwise.
+/**
+ * @param {string} token
+ * @returns {Promise<import("../types.js").DriveStartTokenResult>}
+ */
+function getStartPageToken(token) {
+  /** @param {number} status @param {string | null} [reason] @returns {import("../types.js").DriveStartTokenResult} */
+  const failed = (status, reason = null) => ({ status, token: null, reason });
+  return _driveTimed(async (signal) => {
+    try {
+      const r = await driveFetch("/changes/startPageToken", { token, signal });
+      if (!r.ok) return failed(r.status, r.status === 403 ? await _errorReason(r.res) : null);
+      const data = await _changeBody(r.res);
+      const start = _isRecord(data) ? data.startPageToken : undefined;
+      return typeof start === "string" && start !== "" ? { status: r.status, token: start, reason: null } : failed(r.status);
+    } catch { return failed(0); }
+  }, () => failed(0));
+}
+
+const _CHANGE_FIELDS = "newStartPageToken,nextPageToken,changes(fileId)";
+// The pages one check reads at most. The change log is the account's: changes to its other Drive files leave pages that are
+// empty after the appDataFolder filter yet carry nextPageToken (PR #959 리뷰).
+const CHANGE_PAGES_MAX = 5;
+
+// Whether appDataFolder changed since `pageToken`. A page with a change is changed. An empty page with nextPageToken is
+// followed, CHANGE_PAGES_MAX pages at most; still another page after them is taken as changed (the safe side: the caller
+// lists). The last page's newStartPageToken after empty pages is nothing changed: `next` is that token for the next
+// question. A 2xx that is neither (no `changes` list, no newStartPageToken, no JSON) is a failure with `changed` null and
+// its status kept, never "nothing changed": a malformed answer, which waiting would not change. A body cut while it was
+// read is status 0. `pages` is the requests sent; one time limit covers them all. `reason` is Drive's for a 403.
+/**
+ * @param {string} token
+ * @param {string} pageToken
+ * @returns {Promise<import("../types.js").DriveChangesResult>}
+ */
+function checkChanges(token, pageToken) {
+  let pages = 0;
+  /** @param {number} status @param {string | null} [reason] @returns {import("../types.js").DriveChangesResult} */
+  const failed = (status, reason = null) => ({ status, changed: null, next: null, pages, reason });
+  return _driveTimed(async (signal) => {
+    try {
+      let at = pageToken;
+      for (;;) {
+        const params = new URLSearchParams({ pageToken: at, spaces: "appDataFolder", pageSize: "100", fields: _CHANGE_FIELDS });
+        pages++;
+        const r = await driveFetch(`/changes?${params}`, { token, signal });
+        if (!r.ok) return failed(r.status, r.status === 403 ? await _errorReason(r.res) : null);
+        const data = await _changeBody(r.res);
+        if (!_isRecord(data) || !Array.isArray(data.changes)) return failed(r.status);
+        if (data.changes.length > 0) return { status: r.status, changed: true, next: null, pages, reason: null };
+        const more = data.nextPageToken;
+        if (typeof more === "string" && more !== "") {
+          if (pages >= CHANGE_PAGES_MAX) return { status: r.status, changed: true, next: null, pages, reason: null };
+          at = more;
+          continue;
+        }
+        const next = data.newStartPageToken;
+        return typeof next === "string" && next !== "" ? { status: r.status, changed: false, next, pages, reason: null } : failed(r.status);
+      }
+    } catch { return failed(0); }
+  }, () => failed(0));
+}
+
 // Delete a file. Returns { ok, status } — 404 means it was already gone; 0 = network error or the time limit.
 /**
  * @param {string} token
@@ -592,6 +702,10 @@ window.syncTransport = {
   downloadFile,
   uploadFile,
   deleteFile,
+  getStartPageToken,
+  checkChanges,
+  CHANGE_PAGES_MAX,
+  asksToWait,
 };
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that

@@ -123,6 +123,9 @@ function _format(e, baseTs) {
   if (e.own !== undefined) parts.push(`own:${e.own}`);
   if (e.files != null)   parts.push(`files:${e.files}`);
   if (e.sources != null) parts.push(`sources:${e.sources}`);
+  // A receive-only cycle's change list (ADR-081 §2): whether anything changed; missing when the answer was not read.
+  if (e.changed != null) parts.push(`changed:${e.changed}`);
+  if (e.pages != null)   parts.push(`pages:${e.pages}`);   // the change-list pages read in one check
   if (e.changeKind) parts.push(`kind:${e.changeKind}`);
   if (e.changeId)   parts.push(`id:${e.changeId}`);
   if (e._count)     parts.push(`(×${e._count} in ${(e._lastTs ?? e.ts) - e.ts}ms)`);

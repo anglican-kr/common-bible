@@ -86,3 +86,18 @@ test("6. 잇따른 LOCAL_CHANGE는 요청한 까닭(reason)이 같을 때만 하
   assert.match(lines[0], /LOCAL_CHANGE reason:edit \(×2 in/);
   assert.match(lines[1], /LOCAL_CHANGE reason:leave-reading$/);
 });
+
+test("7. 받기만 하는 동기화의 변경 목록 줄은 상태와 바뀐 것이 있는지를 찍는다(ADR-081 §2)", () => {
+  const L = loadDebugLog();
+  L.log({ kind: "NETWORK", event: "CHANGES", status: 200, changed: false, pages: 3 });
+  L.log({ kind: "NETWORK", event: "CHANGES", status: 200, changed: true, pages: 1 });
+  L.log({ kind: "NETWORK", event: "CHANGES", status: 0, changed: null, pages: 1 });
+  L.log({ kind: "NETWORK", event: "CHANGES", status: 403, changed: null, pages: 1, reason: "rateLimitExceeded" });
+  L.log({ kind: "NETWORK", event: "START_TOKEN", status: 200 });
+  const dump = L.dump();
+  assert.match(dump, /CHANGES http:200 changed:false pages:3\n/, "따라간 쪽 수");
+  assert.match(dump, /CHANGES http:200 changed:true pages:1\n/);
+  assert.match(dump, /CHANGES http:0 pages:1\n/, "답을 읽지 못했으면 상태만");
+  assert.match(dump, /CHANGES reason:rateLimitExceeded http:403 pages:1\n/, "403의 까닭");
+  assert.match(dump, /START_TOKEN http:200\n/);
+});
