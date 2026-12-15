@@ -1,4 +1,5 @@
 ---
+pr: 949
 date: 2026-12-15
 branch: claude/gracious-planck-gk8967
 title: "feat: 「오늘」 단추의 동작과 상단 바 ‹ › 자리 바꾸기"
