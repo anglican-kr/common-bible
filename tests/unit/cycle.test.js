@@ -1722,3 +1722,104 @@ test("53. ten minutes after a pull last listed, the next pull lists although not
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes"]);
 });
+
+// ── 54-56: the bookmark file's key order and a setting whose _u is no number ──────────────────────────────────────
+// Saving bookmarks writes the items in tree order (store-v2.js _docWithBookmarks) and opening a folder saves them
+// (bookmark-tree.js), while the data hash (dataHash) follows the key order. ownFiles writes the bookmark data in id
+// order and each item's keys in name order, so a new order alone uploads nothing. A setting or the reading position
+// whose _u is no number goes up with _u 0, what the merge reads it as (store-v2.js _time): otherwise every other device
+// skipped the whole settings file as malformed.
+
+test("54. a cycle after only reordering items (as a folder toggle does) uploads nothing", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  A.edit((d) => {
+    d.bookmarks.items.f1 = { id: "f1", type: "folder", name: "폴더", parentId: null, _order: 0, _u: T0, expanded: false };
+    d.bookmarks.items.b1 = bm("b1", T0, { parentId: "f1" });
+    d.bookmarks.items.a1 = bm("a1", T0, { _order: 1 });
+  });
+  await A.run();
+  // The folder opened: the doc is written again with the items in another order and each item's keys in another order.
+  A.edit((d) => {
+    const items = Object.entries(d.bookmarks.items).reverse()
+      .map(([id, item]) => [id, Object.fromEntries(Object.entries(item).reverse())]);
+    d.bookmarks.items = Object.fromEntries(items);
+    d.bookmarks.items.f1.expanded = true;
+  });
+  assert.deepEqual(Object.keys(A.doc().bookmarks.items), ["a1", "b1", "f1"]);
+  const out = await A.run();
+  assert.equal(out.type, "done");
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"], "순서만 바뀐 북마크는 올리지 않는다");
+});
+
+test("54b. a device whose base hash was taken in the old order uploads its bookmark file once, then not again", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  A.edit((d) => { d.bookmarks.items.b2 = bm("b2", T0); d.bookmarks.items.b1 = bm("b1", T0, { _order: 1 }); });
+  await A.run();
+  // The base hash an earlier build noted: the data in the doc's order (b2 before b1, each item's keys as stored).
+  const name = A.name("bookmarks");
+  const doc = A.doc();
+  const book = A.book();
+  book.base[name] = A.store.dataHash({ items: doc.bookmarks.items, tombstones: doc.bookmarks.tombstones });
+  assert.notEqual(book.base[name], A.store.dataHash(world.body(name).data), "옛 순서의 해시는 새 순서의 해시와 다르다");
+  A.localStorage._raw["bible-drive-files"] = JSON.stringify(book);
+
+  await A.run();
+  assert.deepEqual(uploadedNames(A), [name], "업데이트한 뒤 한 번 다시 올린다");
+  await A.run();
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"]);
+});
+
+test("55. a device whose settings carry a non-numeric _u uploads a settings file that another device merges rather than skips", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  // Only a damaged sync.json merged before leaves such entries: one with no _u, one whose _u is a string.
+  A.edit((d) => {
+    d.settings.theme = { v: "dark" };
+    d.settings.fontSize = { v: 20, _u: "x" };
+    d.lastRead = { v: { bookId: "exo", chapter: 4 } };
+  });
+  await A.run();
+  assert.deepEqual(world.body(A.name("settings")).data.theme, { v: "dark", _u: 0 });
+  assert.deepEqual(world.body(A.name("position")).data, { v: { bookId: "exo", chapter: 4 }, _u: 0 });
+
+  const B = loadDevice({ world, name: "B" });
+  await B.run();
+  assert.equal(B.log.some((e) => e.event === "FILE_SKIPPED"), false, "B는 A의 파일을 건너뛰지 않는다");
+  assert.deepEqual(B.doc().settings.theme, { v: "dark", _u: 0 });
+  assert.deepEqual(B.doc().settings.fontSize, { v: 20, _u: 0 });
+  assert.deepEqual(B.doc().lastRead, { v: { bookId: "exo", chapter: 4 }, _u: 0 });
+  await A.run();
+  assert.equal(uploads(A).length, 0, "고친 파일을 다시 올리지 않는다");
+});
+
+test("56. an own settings file an earlier build uploaded malformed is rewritten; with the record reset it is still skipped and stays", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  A.edit((d) => { d.settings.theme = { v: "dark" }; });
+  await A.run();
+  // What an earlier build wrote and noted: the entry without _u, its checksum and its data hash as the base.
+  const name = A.name("settings");
+  const id = idOf(world, name);
+  const malformed = { ...world.body(name).data, theme: { v: "dark" } };
+  world.set(id, wrapFor(A.id(), malformed));
+  const book = A.book();
+  book.own[name] = { ...book.own[name], md5: world.files.get(id).md5, version: String(world.files.get(id).version), sent: A.store.dataHash(malformed) };
+  book.base[name] = A.store.dataHash(malformed);
+  A.localStorage._raw["bible-drive-files"] = JSON.stringify(book);
+
+  await A.run();
+  assert.deepEqual(uploadedNames(A), [name], "데이터 해시가 기준 해시와 달라 다시 올린다");
+  assert.deepEqual(world.body(name).data.theme, { v: "dark", _u: 0 });
+
+  // With the record reset the own file is read first, and a malformed one is skipped: it stays unconfirmed and is not
+  // written over (sync.md 「남은 일」).
+  world.set(id, wrapFor(A.id(), malformed));
+  delete A.localStorage._raw["bible-drive-files"];
+  const again = loadDevice({ world, shareWith: A });
+  const out = await again.run();
+  assert.equal(out.type, "done");
+  assert.ok(out.pending.includes(name), "확인하지 못한 자기 파일로 남는다");
+  assert.ok(!uploadedNames(again).includes(name));
+});

@@ -271,6 +271,67 @@ test("ownFiles: a doc with no reading position or reading record gives the empty
   assert.equal(own.some((f) => f.kind === "reading-log"), false);
 });
 
+// Saving bookmarks writes the items in tree order (store-v2.js _docWithBookmarks), and opening a folder saves them
+// (bookmark-tree.js). The data hash (dataHash) follows the key order, so without a set order the bookmark file went up
+// again with no change in it.
+test("ownFiles gives the same bookmark data whatever the key order of the items map and of each item", () => {
+  const { files, store } = prod();
+  const a = fullDoc();
+  const b = fullDoc();
+  a.bookmarks.items.b2 = { id: "b2", type: "bookmark", bookId: "exo", chapter: 2, parentId: null, _order: 1, _u: 13 };
+  a.bookmarks.tombstones.old = 3;
+  // b: the same items and tombstones, the maps and each item's keys in the reverse order.
+  const reversed = (o) => Object.fromEntries(Object.entries(o).reverse());
+  b.bookmarks.items = reversed({ ...a.bookmarks.items });
+  for (const id of Object.keys(b.bookmarks.items)) b.bookmarks.items[id] = reversed(b.bookmarks.items[id]);
+  b.bookmarks.tombstones = reversed({ ...a.bookmarks.tombstones });
+  const data = (doc) => files.ownFiles(doc, DEV).find((f) => f.kind === "bookmarks").data;
+  assert.equal(store.dataHash(data(a)), store.dataHash(data(b)));
+  assert.deepEqual(Object.keys(data(b).items), ["b1", "b2", "f1"], "항목은 식별자 순서");
+  assert.deepEqual(Object.keys(data(b).tombstones), ["gone", "old"], "삭제 기록은 식별자 순서");
+  assert.deepEqual(Object.keys(data(b).items.b1), ["_order", "_u", "bookId", "chapter", "id", "parentId", "type"], "항목의 키는 이름 순서");
+  // An item whose id is "__proto__" stays an item of its own (an assignment would set the object's prototype).
+  const c = fullDoc();
+  c.bookmarks.items = { ...c.bookmarks.items, ...JSON.parse('{"__proto__": {"id": "__proto__", "type": "bookmark", "parentId": null, "_order": 2, "_u": 14}}') };
+  assert.ok(Object.hasOwn(data(c).items, "__proto__"));
+});
+
+test("ownFiles writes a setting and the reading position whose _u is no number with _u 0, and unwrap reads the file", () => {
+  const { files } = prod();
+  const doc = fullDoc();
+  doc.settings.theme = { v: "dark" };
+  doc.settings.fontSize = { v: 18, _u: "5" };
+  doc.settings.lineHeight = { v: 1.8, _u: Infinity };
+  doc.lastRead = { v: { bookId: "gen", chapter: 3 }, _u: null };
+  const own = files.ownFiles(doc, DEV);
+  const settings = own.find((f) => f.kind === "settings");
+  const position = own.find((f) => f.kind === "position");
+  assert.deepEqual(plain(settings.data), {
+    fontSize: { v: 18, _u: 0 }, theme: { v: "dark", _u: 0 }, futureKey: { v: 1, _u: 21 }, lineHeight: { v: 1.8, _u: 0 },
+  });
+  assert.deepEqual(plain(position.data), { v: { bookId: "gen", chapter: 3 }, _u: 0 });
+  for (const f of [settings, position]) {
+    const body = JSON.parse(files.wrap(DEV, f.data));
+    assert.notEqual(files.unwrap(files.parseName(f.name), body), null, f.kind);
+  }
+  assert.deepEqual(doc.settings.theme, { v: "dark" }, "기기의 문서는 그대로");
+});
+
+test("ownFiles leaves out a setting entry that is no object and writes a reading position that is no object as the empty one; the file is still read", () => {
+  const { files } = prod();
+  const doc = fullDoc();
+  doc.settings.broken = "big";
+  doc.settings.nothing = null;
+  doc.settings.list = [1, 2];
+  doc.lastRead = "gen";
+  const own = files.ownFiles(doc, DEV);
+  const settings = own.find((f) => f.kind === "settings");
+  assert.deepEqual(Object.keys(settings.data), ["fontSize", "theme", "futureKey"]);
+  assert.deepEqual(plain(own.find((f) => f.kind === "position").data), { v: null, _u: 0 }, "객체가 아닌 읽던 위치는 빈 위치로");
+  const body = JSON.parse(files.wrap(DEV, settings.data));
+  assert.notEqual(files.unwrap(files.parseName(settings.name), body), null);
+});
+
 // ── round trip ──────────────────────────────────────────────────────────────
 
 // The synced part of a doc: bookmarks without the expand state, settings, reading position, reading record. Top-level
