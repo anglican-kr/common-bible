@@ -666,54 +666,59 @@ test("38. a body that never finishes ends with status 0 after DRIVE_TIMEOUT_MS; 
 
 test("39. getStartPageToken asks changes/startPageToken and returns its startPageToken; a failure or a body without one has none", async () => {
   const ok = loadTransport({ fetch: driveResponse(200, async () => ({ kind: "drive#startPageToken", startPageToken: "1234" })) });
-  assert.deepEqual(norm(await ok.transport.getStartPageToken("t")), { status: 200, token: "1234" });
+  assert.deepEqual(norm(await ok.transport.getStartPageToken("t")), { status: 200, token: "1234", reason: null });
   assert.equal(ok.fetchCalls[0].url, "https://www.googleapis.com/drive/v3/changes/startPageToken");
   assert.equal(ok.fetchCalls[0].init.headers.Authorization, "Bearer t");
   assert.equal(ok.fetchCalls[0].init.method, "GET");
   const failed = loadTransport({ fetch: driveResponse(401, async () => ({})) });
-  assert.deepEqual(norm(await failed.transport.getStartPageToken("t")), { status: 401, token: null });
+  assert.deepEqual(norm(await failed.transport.getStartPageToken("t")), { status: 401, token: null, reason: null });
   for (const body of [{ kind: "drive#startPageToken" }, { startPageToken: 5 }, { startPageToken: "" }, null, []]) {
     const malformed = loadTransport({ fetch: driveResponse(200, async () => body) });
-    assert.deepEqual(norm(await malformed.transport.getStartPageToken("t")), { status: 0, token: null }, JSON.stringify(body));
+    assert.deepEqual(norm(await malformed.transport.getStartPageToken("t")), { status: 200, token: null, reason: null }, JSON.stringify(body));
   }
-  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("cut"); }) });
-  assert.deepEqual(norm(await unreadable.transport.getStartPageToken("t")), { status: 0, token: null });
+  // No JSON is a malformed answer; a body cut while it was read is a network failure.
+  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("Unexpected token"); }) });
+  assert.deepEqual(norm(await unreadable.transport.getStartPageToken("t")), { status: 200, token: null, reason: null });
+  const cut = loadTransport({ fetch: driveResponse(200, async () => { throw new TypeError("network error"); }) });
+  assert.deepEqual(norm(await cut.transport.getStartPageToken("t")), { status: 0, token: null, reason: null });
   const network = loadTransport({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
-  assert.deepEqual(norm(await network.transport.getStartPageToken("t")), { status: 0, token: null });
+  assert.deepEqual(norm(await network.transport.getStartPageToken("t")), { status: 0, token: null, reason: null });
 });
 
-test("40. checkChanges asks one change from the page token: nothing changed gives newStartPageToken; a malformed 200 is a failure", async () => {
+test("40. checkChanges asks the change list from the page token: nothing changed gives newStartPageToken; a malformed 200 is a failure that keeps its status", async () => {
   const quiet = loadTransport({ fetch: driveResponse(200, async () => ({ kind: "drive#changeList", newStartPageToken: "1240", changes: [] })) });
-  assert.deepEqual(norm(await quiet.transport.checkChanges("t", "12/34")), { status: 200, changed: false, next: "1240" });
+  assert.deepEqual(norm(await quiet.transport.checkChanges("t", "12/34")), { status: 200, changed: false, next: "1240", pages: 1, reason: null });
   const url = new URL(quiet.fetchCalls[0].url);
   assert.equal(url.origin + url.pathname, "https://www.googleapis.com/drive/v3/changes");
   assert.deepEqual([...url.searchParams.keys()], ["pageToken", "spaces", "pageSize", "fields"]);
   assert.equal(url.searchParams.get("pageToken"), "12/34", "토큰은 인코딩해 보낸다");
   assert.equal(url.searchParams.get("spaces"), "appDataFolder");
-  assert.equal(url.searchParams.get("pageSize"), "1");
+  assert.equal(url.searchParams.get("pageSize"), "100");
   assert.equal(url.searchParams.get("fields"), "newStartPageToken,nextPageToken,changes(fileId)");
   assert.equal(quiet.fetchCalls[0].init.headers.Authorization, "Bearer t");
 
   for (const body of [
     { changes: [{ fileId: "f" }], newStartPageToken: "9" },
     { changes: [{ fileId: "f" }], nextPageToken: "8" },
-    { changes: [], nextPageToken: "8" },   // a page with none, more to follow: something may still come
   ]) {
     const changed = loadTransport({ fetch: driveResponse(200, async () => body) });
-    assert.deepEqual(norm(await changed.transport.checkChanges("t", "1")), { status: 200, changed: true, next: null }, JSON.stringify(body));
+    assert.deepEqual(norm(await changed.transport.checkChanges("t", "1")), { status: 200, changed: true, next: null, pages: 1, reason: null }, JSON.stringify(body));
   }
-  for (const status of [400, 401, 403, 404, 410, 500]) {
+  for (const status of [400, 401, 403, 404, 410, 429, 500]) {
     const failed = loadTransport({ fetch: driveResponse(status, async () => ({ error: {} })) });
-    assert.deepEqual(norm(await failed.transport.checkChanges("t", "1")), { status, changed: null, next: null }, String(status));
+    assert.deepEqual(norm(await failed.transport.checkChanges("t", "1")), { status, changed: null, next: null, pages: 1, reason: null }, String(status));
   }
   for (const body of [{ kind: "drive#changeList" }, { changes: [] }, { changes: [], newStartPageToken: "" }, { changes: {}, newStartPageToken: "9" }, null, "x"]) {
     const malformed = loadTransport({ fetch: driveResponse(200, async () => body) });
-    assert.deepEqual(norm(await malformed.transport.checkChanges("t", "1")), { status: 0, changed: null, next: null }, JSON.stringify(body));
+    assert.deepEqual(norm(await malformed.transport.checkChanges("t", "1")), { status: 200, changed: null, next: null, pages: 1, reason: null }, JSON.stringify(body));
   }
-  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("cut"); }) });
-  assert.deepEqual(norm(await unreadable.transport.checkChanges("t", "1")), { status: 0, changed: null, next: null });
+  // No JSON is a malformed answer; a body cut while it was read is a network failure.
+  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("Unexpected token"); }) });
+  assert.deepEqual(norm(await unreadable.transport.checkChanges("t", "1")), { status: 200, changed: null, next: null, pages: 1, reason: null });
+  const cut = loadTransport({ fetch: driveResponse(200, async () => { throw new TypeError("network error"); }) });
+  assert.deepEqual(norm(await cut.transport.checkChanges("t", "1")), { status: 0, changed: null, next: null, pages: 1, reason: null });
   const network = loadTransport({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
-  assert.deepEqual(norm(await network.transport.checkChanges("t", "1")), { status: 0, changed: null, next: null });
+  assert.deepEqual(norm(await network.transport.checkChanges("t", "1")), { status: 0, changed: null, next: null, pages: 1, reason: null });
 });
 
 test("41. the change-list requests end with status 0 after DRIVE_TIMEOUT_MS, an answer or a body that never comes alike", async () => {
@@ -729,8 +734,8 @@ test("41. the change-list requests end with status 0 after DRIVE_TIMEOUT_MS, an 
     ctx.setTimeout = (fn, delay) => { assert.equal(delay, 30_000); timers.push(fn); return timers.length; };
     ctx.clearTimeout = () => {};
     for (const [call, want] of [
-      [() => transport.getStartPageToken("t"), { status: 0, token: null }],
-      [() => transport.checkChanges("t", "1"), { status: 0, changed: null, next: null }],
+      [() => transport.getStartPageToken("t"), { status: 0, token: null, reason: null }],
+      [() => transport.checkChanges("t", "1"), { status: 0, changed: null, next: null, pages: 1, reason: null }],
     ]) {
       timers.length = 0;
       let settled = false;
@@ -742,5 +747,58 @@ test("41. the change-list requests end with status 0 after DRIVE_TIMEOUT_MS, an 
       assert.deepEqual(norm(await pending), want);
     }
     assert.ok(signals.every((s) => s?.aborted === true), "보낸 요청은 취소한다");
+  }
+});
+
+// The change log is the account's: changes to its other Drive files leave pages that are empty after the appDataFolder
+// filter yet carry nextPageToken (PR #959 리뷰). Within one check such pages are followed, at most CHANGE_PAGES_MAX.
+test("42. checkChanges follows empty pages: newStartPageToken after them is nothing changed, a change on a later page or more than five pages is changed", async () => {
+  const pages = (bodies) => {
+    let i = 0;
+    return async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => bodies[Math.min(i++, bodies.length - 1)] });
+  };
+  const empty = (n) => ({ changes: [], nextPageToken: `p${n}` });
+
+  const quiet = loadTransport({ fetch: pages([empty(2), empty(3), { changes: [], newStartPageToken: "9" }]) });
+  assert.deepEqual(norm(await quiet.transport.checkChanges("t", "p1")), { status: 200, changed: false, next: "9", pages: 3, reason: null });
+  assert.deepEqual(quiet.fetchCalls.map((c) => new URL(c.url).searchParams.get("pageToken")), ["p1", "p2", "p3"]);
+
+  const second = loadTransport({ fetch: pages([empty(2), { changes: [{ fileId: "f" }], nextPageToken: "p3" }]) });
+  assert.deepEqual(norm(await second.transport.checkChanges("t", "p1")), { status: 200, changed: true, next: null, pages: 2, reason: null });
+  assert.equal(second.fetchCalls.length, 2, "변경을 보면 더 읽지 않는다");
+
+  assert.equal(quiet.transport.CHANGE_PAGES_MAX, 5);
+  const many = loadTransport({ fetch: pages([empty(2), empty(3), empty(4), empty(5), empty(6), empty(7)]) });
+  assert.deepEqual(norm(await many.transport.checkChanges("t", "p1")), { status: 200, changed: true, next: null, pages: 5, reason: null },
+    "다섯 쪽을 읽고도 다음 쪽이 있으면 바뀐 것으로 본다");
+  assert.equal(many.fetchCalls.length, 5);
+
+  // A later page that fails fails the check, with that page's status.
+  let n = 0;
+  const failing = loadTransport({ fetch: async () => (n++ === 0
+    ? { ok: true, status: 200, headers: { get: () => null }, json: async () => empty(2) }
+    : { ok: false, status: 503, headers: { get: () => null }, json: async () => ({}) }) });
+  assert.deepEqual(norm(await failing.transport.checkChanges("t", "p1")), { status: 503, changed: null, next: null, pages: 2, reason: null });
+});
+
+test("43. a 403 carries Drive's error reason, and asksToWait tells a network failure, 429, 5xx and a 403 rate limit from the rest", async () => {
+  const limited = { error: { code: 403, errors: [{ domain: "usageLimits", reason: "userRateLimitExceeded" }], status: "PERMISSION_DENIED" } };
+  const check = loadTransport({ fetch: driveResponse(403, async () => limited) });
+  assert.deepEqual(norm(await check.transport.checkChanges("t", "1")), { status: 403, changed: null, next: null, pages: 1, reason: "userRateLimitExceeded" });
+  const start = loadTransport({ fetch: driveResponse(403, async () => limited) });
+  assert.deepEqual(norm(await start.transport.getStartPageToken("t")), { status: 403, token: null, reason: "userRateLimitExceeded" });
+  const other = loadTransport({ fetch: driveResponse(403, async () => ({ error: { errors: [{ reason: "insufficientPermissions" }] } })) });
+  assert.equal((await other.transport.checkChanges("t", "1")).reason, "insufficientPermissions");
+  const odd = loadTransport({ fetch: driveResponse(403, async () => ({ error: { errors: [{ reason: "not a word!" }] } })) });
+  assert.equal((await odd.transport.checkChanges("t", "1")).reason, null, "낱말 하나가 아니면 적지 않는다");
+  const noBody = loadTransport({ fetch: driveResponse(403, async () => { throw new SyntaxError("no body"); }) });
+  assert.equal((await noBody.transport.checkChanges("t", "1")).reason, null);
+
+  const T = check.transport;
+  for (const [status, reason] of [[0, null], [429, null], [500, null], [503, null], [403, "rateLimitExceeded"], [403, "userRateLimitExceeded"]]) {
+    assert.equal(T.asksToWait(status, reason), true, `${status} ${reason}`);
+  }
+  for (const [status, reason] of [[200, null], [400, null], [401, null], [403, null], [403, "insufficientPermissions"], [404, null], [410, null]]) {
+    assert.equal(T.asksToWait(status, reason), false, `${status} ${reason}`);
   }
 });

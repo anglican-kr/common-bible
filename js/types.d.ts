@@ -290,18 +290,25 @@ export interface DriveFileUpload {
   file: { id: string; version: string | null; md5: string | null } | null;
 }
 
-// getStartPageToken — `token` is the change list's startPageToken from a 2xx, null otherwise; a 2xx without one is status 0.
+// getStartPageToken — `token` is the change list's startPageToken from a 2xx, null otherwise (a 2xx without one keeps its
+// status; a body cut while read is status 0).
+// `reason`: Drive's for a 403 (a rate limit or another refusal), null otherwise.
 export interface DriveStartTokenResult {
   status: number;
   token: string | null;
+  reason: string | null;
 }
 
-// checkChanges — `changed` from a well-formed 2xx (null otherwise; a malformed 2xx is status 0). `next` is the reply's
-// newStartPageToken when nothing changed, null otherwise.
+// checkChanges — `changed` from well-formed 2xx pages (null otherwise; a malformed 2xx keeps its status, a body cut while
+// read is status 0). `next` is the last
+// page's newStartPageToken when nothing changed, null otherwise. `pages`: the requests sent (empty pages are followed, five
+// at most). `reason`: Drive's for a 403, null otherwise.
 export interface DriveChangesResult {
   status: number;
   changed: boolean | null;
   next: string | null;
+  pages: number;
+  reason: string | null;
 }
 
 // PKCE Authorization Code callback. Success branch carries the auth code and
@@ -365,8 +372,11 @@ export interface SyncTransport {
   deleteFile: (token: string, id: string) => Promise<{ ok: boolean; status: number }>;
   /** The change list's start page token now (ADR-081 §2). */
   getStartPageToken: (token: string) => Promise<DriveStartTokenResult>;
-  /** Whether appDataFolder changed since `pageToken` (ADR-081 §2). */
+  /** Whether appDataFolder changed since `pageToken` (ADR-081 §2); empty pages are followed, CHANGE_PAGES_MAX at most. */
   checkChanges: (token: string, pageToken: string) => Promise<DriveChangesResult>;
+  CHANGE_PAGES_MAX: number;
+  /** Drive asks to wait: status 0, 429, a 5xx, or a 403 whose reason is a rate limit. */
+  asksToWait: (status: number, reason: string | null) => boolean;
 }
 
 // ── IndexedDB plumbing (js/idb.js, ADR-015 D3) ──────────────────────────────

@@ -751,8 +751,9 @@ export function startAccountPage(p) {
 //     (`changes`, by file id). `changes/startPageToken` answers "ptok-<the count so far>" (`pageToken(n)`; not a bare number,
 //     so a test can look for it in the log); `changes?pageToken=ptok-<n>` answers the changes after n, a page of
 //     `pageSize` (one when asked), with `nextPageToken` while more follow and `newStartPageToken` on the last page. Any
-//     other token answers 400. failChanges(status) and
-//     failStartToken(status) answer with `status` until called with null; changesBody(text) answers the change list with
+//     other token answers 400. failChanges(status, body?) and
+//     failStartToken(status, body?) answer with `status` (and that body) until called with null; elsewhere(n) adds n
+//     changes of the account's other Drive files, which fill pages with nothing; changesBody(text) answers the change list with
 //     that 200 body once; afterStartToken(fn) runs fn once right after the next start token is taken (a change made
 //     between the token and the listing). freezeInList(id) makes the listing show that file's metadata as it is now
 //     (its checksum, version and time) until freezeInList(id, false): a listing that lags behind a write.
@@ -774,10 +775,11 @@ export function makeDriveWorld() {
     holdUpload: new Map(), holdDownload: new Map(),
     /** @type {Map<string, { md5: string, version: number, modifiedTime: string }>} the metadata a lagging listing shows */
     frozen: new Map(),
-    changes: /** @type {number | null} */ (null), startToken: /** @type {number | null} */ (null),
+    changes: /** @type {[number, string] | null} */ (null), startToken: /** @type {[number, string] | null} */ (null),
     changesBody: /** @type {string | null} */ (null), afterStartToken: /** @type {(() => void) | null} */ (null),
   };
-  /** @type {string[]} the file id of each change, in order: the change list */
+  /** @type {(string | null)[]} the file id of each change, in order: the change list (null: a change of the account's
+   *  other Drive files, which the appDataFolder filter leaves out) */
   const changes = [];
   const md5 = (text) => createHash("md5").update(text).digest("hex");
   const tick = () => new Date(clock += 1000).toISOString();
@@ -845,8 +847,10 @@ export function makeDriveWorld() {
     },
     holdUpload(name) { const g = gate(); hooks.holdUpload.set(name, g); return g; },
     holdDownload(id) { const g = gate(); hooks.holdDownload.set(id, g); return g; },
-    failChanges(status = 500) { hooks.changes = status; },
-    failStartToken(status = 500) { hooks.startToken = status; },
+    failChanges(status = 500, body = "{}") { hooks.changes = status === null ? null : [status, body]; },
+    failStartToken(status = 500, body = "{}") { hooks.startToken = status === null ? null : [status, body]; },
+    /** `n` changes of the account's other Drive files: they move the change list on and fill its pages with nothing. */
+    elsewhere(n) { for (let i = 0; i < n; i++) changes.push(null); },
     changesBody(text) { hooks.changesBody = text; },
     afterStartToken(fn) { hooks.afterStartToken = fn; },
 
@@ -856,7 +860,7 @@ export function makeDriveWorld() {
       const method = init.method ?? "GET";
       if (u.pathname === "/drive/v3/changes/startPageToken" && method === "GET") {
         requests.push({ who, kind: "start_token" });
-        if (hooks.startToken !== null) return answer(hooks.startToken, "{}");
+        if (hooks.startToken !== null) return answer(...hooks.startToken);
         const res = answer(200, JSON.stringify({ kind: "drive#startPageToken", startPageToken: world.pageToken(changes.length) }));
         const after = hooks.afterStartToken;
         hooks.afterStartToken = null;
@@ -865,13 +869,14 @@ export function makeDriveWorld() {
       }
       if (u.pathname === "/drive/v3/changes" && method === "GET") {
         requests.push({ who, kind: "changes" });
-        if (hooks.changes !== null) return answer(hooks.changes, "{}");
+        if (hooks.changes !== null) return answer(...hooks.changes);
         if (hooks.changesBody !== null) { const text = hooks.changesBody; hooks.changesBody = null; return answer(200, text); }
         const at = /^ptok-(\d+)$/.exec(u.searchParams.get("pageToken") ?? "");
         if (!at || Number(at[1]) > changes.length) return answer(400, "{}");
         const size = Number(u.searchParams.get("pageSize") ?? 100);
+        // A page covers `size` entries of the log; what the appDataFolder filter leaves out is not in it.
         const after = changes.slice(Number(at[1]));
-        const page = after.slice(0, size);
+        const page = after.slice(0, size).filter((fileId) => fileId !== null);
         return answer(200, JSON.stringify({
           kind: "drive#changeList",
           ...(after.length > size ? { nextPageToken: world.pageToken(Number(at[1]) + size) }

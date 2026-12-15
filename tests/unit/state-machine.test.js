@@ -2538,3 +2538,29 @@ test("122. the page token is dropped on sign-out, on a new access token (a 401's
     assert.deepEqual({ ...holder }, { token: null, relist: false }, "멈추면 비운다");
   }
 });
+
+test("123. a pull Drive answers with a rate limit or a server error is one request and PULL_FAIL: no listing, no retry", async () => {
+  const world = makeAccountWorld();
+  const p = loadAccountPage({ world, initialStorage: { [SYNC_ENABLED_KEY]: "1" } });
+  startAccountPage(p);
+  await p.machine.acceptRedirectCode("code:A", "v");
+  await p.settle();
+  for (let i = 0; i < 2; i++) { p.machine.requestSync({ pull: true }); await p.settle(); }   // a page token, then its confirming listing
+  const rateLimit = JSON.stringify({ error: { code: 403, errors: [{ domain: "usageLimits", reason: "rateLimitExceeded" }] } });
+  for (const [status, body] of [[429, "{}"], [503, "{}"], [403, rateLimit]]) {
+    world.drive("A").failChanges(status, body);
+    const before = world.requests.length;
+    const fails = p.logEntries.filter((e) => e.kind === "ACTION" && e.event === "PULL_FAIL").length;
+    p.machine.requestSync({ pull: true });
+    await p.settle();
+    assert.deepEqual(world.requests.slice(before).map((r) => r.kind), ["changes"], `${status}: 요청 하나`);
+    assert.equal(p.logEntries.filter((e) => e.kind === "ACTION" && e.event === "PULL_FAIL").length, fails + 1, `${status}: PULL_FAIL`);
+    assert.equal(p.machine.getState(), "IDLE");
+    assert.ok(!p.logEntries.slice(-5).some((e) => e.event === "RETRY_SCHEDULED"), "다시 시도를 잡지 않는다");
+  }
+  world.drive("A").failChanges(null);
+  const before = world.requests.length;
+  p.machine.requestSync({ pull: true });
+  await p.settle();
+  assert.deepEqual(world.requests.slice(before).map((r) => r.kind), ["changes"], "페이지 토큰이 남아 다음 받기는 묻기만 한다");
+});

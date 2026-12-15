@@ -227,6 +227,11 @@
     // newStartPageToken, and its listing, 30 s after the earlier token, holds every write before that token; the flag
     // is then cleared. When something changed it takes a fresh token, and the pull after it confirms again. Taking a
     // fresh token without asking would put a write made just before it out of every later answer.
+    //
+    // When Drive asks to wait (no answer, 429, a 5xx, a 403 rate limit: transport.js asksToWait), the pull ends there with
+    // that failure and lists nothing (ADR-079 §1: a pull piles up no requests; PULL_FAIL, the next pull is the retry). The
+    // held page token is put back as it was, since Drive took it. A refusal that waiting would not change (400, 404, 410,
+    // another 403, a malformed answer) drops it and lists, as above.
     const changes = deps.pull && deps.changes ? deps.changes : null;
     /** @type {string | null} */
     let freshToken = null;
@@ -237,12 +242,19 @@
       const relist = changes.relist === true;
       changes.token = null;
       changes.relist = false;
+      // Put back as they were: Drive only asked to wait.
+      const putBack = () => { changes.token = held; changes.relist = relist; };
+      // Drive answered the held token (changed or not), so it is still good to ask with.
+      let heldTaken = false;
       if (held !== null) {
         const asked = await T.checkChanges(deps.token, held);
         if (!deps.isLive("changes")) return ended();
         // Never the token itself (ADR-077 §5).
-        L.log({ kind: "NETWORK", event: "CHANGES", status: asked.status, changed: asked.changed });
+        L.log({ kind: "NETWORK", event: "CHANGES", status: asked.status, changed: asked.changed, pages: asked.pages,
+          ...(asked.reason ? { reason: asked.reason } : {}) });
         if (asked.status === 401) return fail("401");
+        if (T.asksToWait(asked.status, asked.reason)) { putBack(); return fail(`http_${asked.status}`); }
+        heldTaken = asked.changed !== null;
         if (asked.changed === false && asked.next !== null) {
           if (!relist) {
             changes.token = asked.next;
@@ -256,8 +268,12 @@
       if (!confirming) {
         const start = await T.getStartPageToken(deps.token);
         if (!deps.isLive("start_token")) return ended();
-        L.log({ kind: "NETWORK", event: "START_TOKEN", status: start.status });
+        L.log({ kind: "NETWORK", event: "START_TOKEN", status: start.status, ...(start.reason ? { reason: start.reason } : {}) });
         if (start.status === 401) return fail("401");
+        if (T.asksToWait(start.status, start.reason)) {
+          if (heldTaken) putBack();
+          return fail(`http_${start.status}`);
+        }
         freshToken = start.token;
       }
     }
