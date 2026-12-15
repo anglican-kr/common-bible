@@ -2,6 +2,7 @@
 date: 2026-12-15
 branch: feat/drive-check-changes
 title: "feat: 드라이브 확인에 변경 목록과 목록 본문 크기 재기"
+pr: 957
 ---
 
 ## 요약
