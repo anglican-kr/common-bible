@@ -308,6 +308,29 @@ test("stillHolds is false when a file's checksum or version differs, a file of t
   assert.equal(S.stillHolds(first, second([...b, ...c.map((f) => ({ ...f, md5: "x" })), file("sync.json", NOW)]), aged), true);
 });
 
+test("stillHolds is false when a file was written again between the listings with the same checksum and version: a changed modifiedTime is a change too", () => {
+  const S = load();
+  const b = deviceFiles(B, NOW - 120 * DAY);
+  const legacy = file("sync.json", NOW - 100 * DAY);
+  const first = [...mine(), ...b, legacy];
+  const picked = S.pick({ files: first, others: noted(first), deviceId: ME });
+  const [aged] = picked.devices;
+  const [old] = picked.legacy;
+  assert.equal(aged.deviceId, B);
+  assert.ok(old);
+  const later = NOW + 60 * 1000;
+  const uploaded = mine(later);
+  const replace = (list, from, to) => list.map((f) => (f === from ? to : f));
+  // The other device wrote one of its files again with the same content (a checksum and a version that did not move):
+  // the newest time measured on the first listing no longer is that device's newest write.
+  const rewritten = { ...b[0], modifiedTime: iso(later) };
+  assert.equal(S.stillHolds(first, [...uploaded, ...replace(b, b[0], rewritten), legacy], aged), false);
+  assert.equal(S.stillHolds(first, [...uploaded, ...b, { ...legacy, modifiedTime: iso(later) }], old), false);
+  // The same times in the second listing still hold.
+  assert.equal(S.stillHolds(first, [...uploaded, ...b, legacy], aged), true);
+  assert.equal(S.stillHolds(first, [...uploaded, ...b, legacy], old), true);
+});
+
 test("two device files of one name of which only one holds deleteRequested are no request; the device is still picked once aged", () => {
   const S = load();
   const make = (age) => {

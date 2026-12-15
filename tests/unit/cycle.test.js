@@ -2624,3 +2624,77 @@ test("86. a device held for an unknown progress field does not keep the next dev
   assert.deepEqual(A.last.map((r) => r.kind), ["list"], "다음 사이클은 막힌 기기를 다시 받지도 고르지도 않는다");
   assert.deepEqual(left(world, held), held);
 });
+
+test("87. a request withdrawn between the listings deletes nothing of that device, in that cycle or a later one", async () => {
+  const { world, A, B, bIds } = await requestedPair();
+  const hold = world.holdUpload(A.name("bookmarks"));
+  const running = A.run();
+  await arrives(hold, running);
+  // B reconnects: its cycle rewrites the device file without the request.
+  const outB = await B.run();
+  assert.equal(outB.type, "done");
+  assert.notEqual(world.body(B.name("device")).data.deleteRequested, true);
+  hold.release();
+  const out = await running;
+  assert.equal(out.type, "done");
+  assert.deepEqual(deletes(A), []);
+  assert.equal(left(world, bIds).length, bIds.length);
+  assert.equal(out.hasOthers, true);
+  A.clock.now += 2 * HOUR;
+  await A.run();
+  assert.deepEqual(deletes(A), [], "요청이 없어졌으니 정리하지 않는다");
+});
+
+test("88. a file of an unknown kind left after the cleaning keeps 「파일도 삭제」 a request: hasOthers is true and this device's files stay", async () => {
+  const { world, A, bIds } = await requestedPair();
+  world.put(`dev-notes-${OTHER}.json`, wrapFor(OTHER, { x: 1 }));
+  const done = await A.run();
+  assert.deepEqual(left(world, bIds), []);
+  assert.equal(done.hasOthers, true, "모르는 종류의 파일도 다른 기기의 파일로 센다");
+  assert.deepEqual(await A.finishDelete(done), { ok: true });
+  assert.equal(world.body(A.name("device")).data.deleteRequested, true);
+  assert.equal(world.byName(A.name("bookmarks")).length, 1);
+});
+
+test("89. a device appearing between the listings keeps 「파일도 삭제」 a request; the requested device is still cleaned", async () => {
+  const { world, A, bIds } = await requestedPair();
+  const hold = world.holdUpload(A.name("bookmarks"));
+  const running = A.run();
+  await arrives(hold, running);
+  const C = loadDevice({ world, name: "C" });
+  addBookmark(C, "fromC", T0 + 5);
+  await C.run();
+  hold.release();
+  const done = await running;
+  assert.equal(done.type, "done");
+  assert.deepEqual(left(world, bIds), [], "B는 정리한다");
+  assert.equal(done.hasOthers, true, "두 번째 목록에 C의 파일이 있다");
+  assert.deepEqual(await A.finishDelete(done), { ok: true });
+  assert.equal(world.body(A.name("device")).data.deleteRequested, true);
+  assert.equal(world.byName(A.name("bookmarks")).length, 1, "A의 파일은 남는다");
+});
+
+test("90. a cleaned device's settings, reading position, counts and cheered reach this device's files before the delete", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  addBookmark(A, "fromA", T0);
+  seedB(B);
+  B.edit((d) => {
+    d.settings.fontSize = { v: 22, _u: T0 + 10 };
+    d.lastRead = { v: { bookId: "exo", chapter: 4 }, _u: T0 + 10 };
+    d.reading = { ...(d.reading ?? {}), counts: { [B.id()]: { gen: [3] } }, cheered: 1 };
+  });
+  await A.run(); await B.run(); await A.run();
+  // A merged B's values but its own files do not hold them: B's files do.
+  assert.equal(world.body(A.name("settings")).data.fontSize.v, null);
+  assert.equal(world.body(A.name("position")).data.v, null);
+  assert.equal(world.body(A.name("progress")).data.counts?.[B.id()], undefined);
+  assert.deepEqual(await B.finishDelete(await B.run()), { ok: true });
+  await A.run();
+  assert.deepEqual(left(world, filesOf(world, B.id())), []);
+  assert.equal(world.body(A.name("settings")).data.fontSize.v, 22);
+  assert.deepEqual(world.body(A.name("position")).data.v, { bookId: "exo", chapter: 4 });
+  assert.deepEqual(world.body(A.name("progress")).data.counts[B.id()], { gen: [3] });
+  assert.equal(world.body(A.name("progress")).data.cheered, 1);
+});

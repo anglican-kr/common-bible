@@ -2344,10 +2344,11 @@ def _snackbars(page: Page) -> list[str]:
     return page.evaluate("() => window.__snackbars")
 
 
-def _cleanup_logged(page: Page, reason: str, files: int) -> bool:
-    """The sync log has a CLEANUP of `files` files for `reason` (aged, requested): the one place a cleanup shows."""
+def _cleanup_logged(page: Page, what: str, reason: str, files: int) -> bool:
+    """The sync log has a CLEANUP of `files` files of `what` (device, sync.json) for `reason` (aged, requested): the one
+    place a cleanup shows."""
     dump = page.evaluate("() => window.syncDebugLog.dump()")
-    return re.search(rf"\] CLEANUP reason:{reason} files:{files}\b", dump) is not None
+    return re.search(rf"\] CLEANUP what:{re.escape(what)} reason:{reason} files:{files}\b", dump) is not None
 
 
 def _drawer_bookmark_names(page: Page) -> list[str]:
@@ -2424,7 +2425,7 @@ def _aged_device_cleaned(browser, fake_drive, fake_oauth) -> tuple[BrowserContex
     assert _own_bookmark_names(fake_drive, page_b) == ["A-Late", "From-A", "From-B"], "B's file holds what A's held"
     assert fake_drive.bookmarks_seen() == ["A-Late", "From-A", "From-B"]
     assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-A", "From-B"]
-    assert _cleanup_logged(page_b, "aged", len(a_files))
+    assert _cleanup_logged(page_b, "device", "aged", len(a_files))
     page_b.wait_for_timeout(500)
     assert _snackbars(page_b) == [], "the cleanup tells nothing"
     assert page_b.evaluate("window.driveSync.getStatus()") == "IDLE"
@@ -2470,7 +2471,10 @@ def test_cleaned_device_returns_and_writes_its_files_again(browser, fake_drive, 
 
         _sync_now(page_b)
         assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-B"]
-        assert sorted(_files_of(fake_drive, a)) == sorted(set(_files_of(fake_drive, a))), "one file of each name"
+        a_after = _files_of(fake_drive, a)
+        for kind in ("bookmarks", "settings", "position", "progress", "device"):
+            assert f"{PREFIX}{kind}-{a}.json" in a_after, f"{kind} is still there after B's sync"
+        assert sorted(a_after) == sorted(set(a_after)), "one file of each name"
     finally:
         for c in (ctx_a, page_b.context if page_b else None):
             if c:
@@ -2511,7 +2515,7 @@ def test_delete_requested_device_is_cleaned_by_the_next_device(browser, fake_dri
         assert _files_of(fake_drive, a) == [], "every file of A is gone"
         assert _own_bookmark_names(fake_drive, page_b) == ["A-Late", "From-A", "From-B"], "B's file holds what A's held"
         assert fake_drive.bookmarks_seen() == ["A-Late", "From-A", "From-B"]
-        assert _cleanup_logged(page_b, "requested", len(a_files))
+        assert _cleanup_logged(page_b, "device", "requested", len(a_files))
         page_b.wait_for_timeout(500)
         assert _snackbars(page_b) == [], "the cleanup tells nothing"
         assert _drawer_bookmark_names(page_b) == ["A-Late", "From-A", "From-B"]
@@ -2553,7 +2557,7 @@ def test_old_sync_json_is_deleted_after_90_days(browser, fake_drive, fake_oauth)
         assert sorted(_bookmark_names(page)) == ["Mine", "Old-1"]
         dump = page.evaluate("() => window.syncDebugLog.dump()")
         assert re.search(r"\] DELETE_LEGACY http:204 ok:true", dump), dump
-        assert _cleanup_logged(page, "aged", 1)
+        assert _cleanup_logged(page, "sync.json", "aged", 1)
         page.wait_for_timeout(500)
         assert _snackbars(page) == [], "the cleanup tells nothing"
         assert _drawer_bookmark_names(page) == ["Mine", "Old-1"]

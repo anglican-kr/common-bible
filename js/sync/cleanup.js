@@ -137,10 +137,12 @@
     return { now, devices: found.slice(0, MAX_DEVICES).map((x) => x.target), legacy };
   }
 
-  // The target as the second listing shows it, just before deleting (해석 8): every file still listed has the checksum
-  // and version of the first listing, no new file of the device appeared, and the reason still stands (a request is
-  // read at the device file's checksum, so a changed device file has already failed; an aged one is measured again
-  // against the second listing's time). A file gone since is fine: another device is deleting it.
+  // The target as the second listing shows it, just before deleting (해석 8): every file still listed has the checksum,
+  // version and modifiedTime of the first listing, no new file of the device appeared, and the reason still stands (a
+  // request is read at the device file's checksum, so a changed device file has already failed; an aged one is measured
+  // again against the second listing's time, with the device's times of the first listing, which the modifiedTime check
+  // keeps true: a rewrite of the same content moves no checksum but is a write of that device). A file gone since is
+  // fine: another device is deleting it.
   /** @param {DriveListedFile[]} first @param {DriveListedFile[]} second @param {CleanupTarget} target @returns {boolean} */
   function stillHolds(first, second, target) {
     const DF = window.syncDriveFiles;
@@ -150,7 +152,8 @@
     const before = new Map(first.filter(mineOf).map((f) => [f.id, f]));
     for (const f of second.filter(mineOf)) {
       const was = before.get(f.id);
-      if (!was || was.name !== f.name || was.md5 !== f.md5 || was.version !== f.version) return false;
+      if (!was || was.name !== f.name || was.md5 !== f.md5 || was.version !== f.version
+        || was.modifiedTime !== f.modifiedTime) return false;
     }
     if (target.why === "aged") return isAged(serverNow(second), newestOf([...before.values()]));
     return true;
