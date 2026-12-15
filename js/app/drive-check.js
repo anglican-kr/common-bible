@@ -8,7 +8,7 @@
 // 본문 크기와, 목록 대신 쓸 수 있는지 보려는 변경 목록(Changes API)의 응답과 크기, 시험 파일의 변경이 변경 목록에 보이기까지의 시간도
 // 잰다(계획 「다음 단계」의 「2단계 뒤의 차례」, ADR-081 「검토한 대안」). 결과는 진단 정보의 한 절이
 // 되어 「보내기」로 받는다(settings-ui.js, diagnostics.js). 동기화 파일(dev-sync.json)은 목록에서 읽기만 한다.
-// 결과에는 계정의 값(이메일, `sub`), 토큰, 파일 식별자, 변경 목록의 표지(page token)를 적지 않는다(ADR-077 §5). `sub`은 있는지와
+// 결과에는 계정의 값(이메일, `sub`), 토큰, 파일 식별자, 변경 목록의 페이지 토큰(`pageToken`)을 적지 않는다(ADR-077 §5). `sub`은 있는지와
 // 형식만 적는다.
 // Leaf module: no imports, nothing runs at load; the token, fetch and the clock come in as arguments.
 
@@ -148,7 +148,7 @@ function reasonOf(body) {
  * @property {number} bytes  쪽마다의 본문 바이트 수를 더한 것
  * @property {number} pages
  * @property {any[]} changes
- * @property {string | null} next  다음에 읽기 시작할 표지(`newStartPageToken`, 쪽을 다 읽지 못했으면 `nextPageToken`)
+ * @property {string | null} next  다음에 읽기 시작할 페이지 토큰(`newStartPageToken`, 쪽을 다 읽지 못했으면 `nextPageToken`)
  * @property {string | null} reason
  */
 
@@ -223,7 +223,7 @@ function listWaiter(env, name, done) {
 }
 
 /**
- * 변경 목록을 `chg.token`부터 읽어 `done`인 변경이 나올 때까지 다시 읽는다. 읽을 때마다 `chg.token`을 새 표지로 옮긴다.
+ * 변경 목록을 `chg.token`부터 읽어 `done`인 변경이 나올 때까지 다시 읽는다. 읽을 때마다 `chg.token`을 새 페이지 토큰으로 옮긴다.
  * 400이나 403이면 더 읽지 않는다(`refused`).
  * @param {CheckEnv} env
  * @param {{ token: string }} chg
@@ -296,7 +296,7 @@ export async function runDriveCheck(env) {
   /** @type {string | null} */
   let fileId = null;
   let deleted = false;
-  /** 변경 목록을 다음에 읽기 시작할 표지. null이면 변경 목록은 재지 않는다(시작 표지를 받지 못했거나 400, 403). */
+  /** 변경 목록을 다음에 읽기 시작할 페이지 토큰. null이면 변경 목록은 재지 않는다(시작 페이지 토큰(`startPageToken`)을 받지 못했거나 400, 403). */
   /** @type {{ token: string } | null} */
   let chg = null;
   /** @param {{ status: number, reason: string | null }} r */
@@ -346,11 +346,11 @@ export async function runDriveCheck(env) {
     const slimList = await call(env, `${DRIVE}/files?spaces=appDataFolder&pageSize=1000&fields=${SLIM_LIST_FIELDS}`);
     out.push(`동기화 목록(id,name,md5Checksum만) http:${slimList.status} ${slimList.ms}ms 본문 ${slimList.bytes}B`);
 
-    // 2b. 변경 목록(Changes API): 시작 표지와, 바뀐 것이 없을 때의 응답. 표지의 값은 적지 않는다.
+    // 2b. 변경 목록(Changes API): 시작 페이지 토큰과, 바뀐 것이 없을 때의 응답. 페이지 토큰의 값은 적지 않는다.
     step("변경 목록");
     const start = await call(env, `${DRIVE}/changes/startPageToken`);
     const startToken = start.body?.startPageToken;
-    out.push(`변경 목록 시작 표지 http:${start.status} ${start.ms}ms 칸:${keysOf(start.body)}`);
+    out.push(`변경 목록 시작 페이지 토큰 http:${start.status} ${start.ms}ms 칸:${keysOf(start.body)}`);
     if (start.status === 200 && typeof startToken === "string" && startToken !== "") {
       chg = { token: startToken };
       const quiet = await readChanges(env, chg.token);
@@ -365,7 +365,7 @@ export async function runDriveCheck(env) {
         out.push(`변경 목록(바뀐 것 없음) ${refusedText(quiet)} ${quiet.ms}ms`);
       }
     } else {
-      out.push(`변경 목록 시작 표지를 받지 못함${start.status === 200 ? "" : `(${refusedText({ status: start.status, reason: reasonOf(start.body) })})`}, 변경 목록은 재지 않음`);
+      out.push(`변경 목록 시작 페이지 토큰을 받지 못함${start.status === 200 ? "" : `(${refusedText({ status: start.status, reason: reasonOf(start.body) })})`}, 변경 목록은 재지 않음`);
     }
 
     // 3. 만들기: 올리기 응답이 fields로 md5Checksum과 version을 주는가. modifiedTime을 보내지 않으면 서버가 매기는가.
