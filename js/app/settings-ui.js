@@ -10,7 +10,7 @@ import { eveningStartOf, eveningCaption } from "./sunset.js";
 // Cross-module dependencies:
 //   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, SHEET_INERT_SELECTORS
 //   - window.appBars: barShift
-//   - window.viewportDiag (tabbar.js) and window.audioLog (audio-engine.js): the screen and play logs 「디버깅」 sends
+//   - window.viewportDiag (tabbar.js) and window.audioLog (audio-engine.js): the screen and play logs 「디버그 모드」 sends
 //     and clears (ADR-077); window.syncDebugLog (sync layer) the sync log
 //   - diagnostics.js (import() at the first 「보내기」): the report and the share sheet (ADR-077 §4)
 //   - drive-check.js (import() at the first 「드라이브 확인」 on a dev host): the Drive check the report carries
@@ -1036,23 +1036,23 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     return [row, infoRow, makeUpdateCheckRow()];
   }
 
-  // ── 디버깅 (ADR-077) ──
+  // ── 디버그 모드 (ADR-077) ──
   // 설정 「시스템」 맨 끝의 스위치(§1). 켜면 안내 한 줄과 「진단 정보 [보내기]」, 「재생 기록 [지우기]」가 보인다(§2). 「보내기」는 확인 창에서
-  // 동의를 받은 뒤 세 기록을 한 파일로 묶어 공유 창에 넘기고(diagnostics.js, §4), 보냈거나 복사했으면 「디버깅」을 끈다. 기록을 남기는
+  // 동의를 받은 뒤 세 기록을 한 파일로 묶어 공유 창에 넘기고(diagnostics.js, §4), 보냈거나 복사했으면 「디버그 모드」를 끈다. 기록을 남기는
   // 일은 audio-engine.js(재생 기록)와 tabbar.js(화면 진단 기록)가 이 설정을 따라 한다(§3).
   // 받는 곳은 diagnostics.js `HELP_ADDRESS`와 같다. 바꾸면 index.html의 확인 창과 privacy.html도 고친다.
   const HELP_ADDRESS = "help@anglican.kr";
   const DEBUG_INFO = `앱이 예상과 다르게 동작할 때 ‘보내기’를 누르면, 그때의 기록을 메일이나 메시지로 ${HELP_ADDRESS}에 보낼 수 있습니다. `
     + "기록에는 계정, 북마크와 메모, 위치를 담지 않습니다. 재생 기록은 켜 두는 동안에만 이 기기에 남기고, 끄면 지웁니다. "
-    + "보내고 나면 디버깅을 끕니다.";
+    + "보내고 나면 디버그 모드를 끕니다.";
   // 켠 동안 스위치 아래에 보이는 안내. 기록은 켠 때부터 남으므로 문제가 다시 생겨야 담긴다(§2). 앱의 다른 안내처럼 편한 말투다.
   const DEBUG_HINT = "이제부터 기록을 남겨요. 문제가 생겼을 때처럼 앱을 써 보시고, 다시 생기면 ‘보내기’를 눌러 주세요.";
 
   // 「드라이브 확인」(dev 호스트만)의 상태. 아래 「드라이브 확인」 절이 쓴다.
-  // dropped: 「디버깅」 was turned off while a check ran, so its result is not kept even if it is turned back on.
+  // dropped: 「디버그 모드」 was turned off while a check ran, so its result is not kept even if it is turned back on.
   const driveCheck = { running: false, step: "", report: "", dropped: false };
 
-  // Another tab switched 「디버깅」, or a 「보내기」 here turned it off: every switch drawn follows, with its rows. Turning it off
+  // Another tab switched 「디버그 모드」, or a 「보내기」 here turned it off: every switch drawn follows, with its rows. Turning it off
   // drops the 「드라이브 확인」 result too, as it does the play and screen logs (ADR-077 §3).
   watchDebug((on) => {
     if (!on) {
@@ -1068,7 +1068,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   });
 
   /**
-   * The 「디버깅」 switch row with its hint, its ⓘ description, and the two rows shown while it is on (ADR-077 §1, §2).
+   * The 「디버그 모드」 switch row with its hint, its ⓘ description, and the two rows shown while it is on (ADR-077 §1, §2).
    * The setting stays on this device.
    * @param {() => void} dismiss closes the desktop popover before the consent dialog opens
    * @returns {HTMLElement[]}
@@ -1078,8 +1078,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const row = el("div", { className: "settings-row debug-row" });
 
     const labelWrap = el("span", { className: "settings-label" });
-    labelWrap.appendChild(el("label", { for: id }, "디버깅"));
-    const infoBtn = makeInfoButton("디버깅 안내");
+    labelWrap.appendChild(el("label", { for: id }, "디버그 모드"));
+    const infoBtn = makeInfoButton("디버그 모드 안내");
     labelWrap.appendChild(infoBtn);
     row.appendChild(labelWrap);
 
@@ -1151,7 +1151,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   // ── 드라이브 확인 (dev 호스트만) ──
   // 드라이브 동기화 재설계의 「구현 전에 확인할 것」을 실제 계정으로 잰다(설계 docs/design/drive-sync-redesign.md, drive-check.js).
-  // 「디버깅」을 켠 동안 「재생 기록」 아래에 「드라이브 확인 [시작]」이 보인다. 결과는 진단 정보의 맨 끝 절이 되어 「보내기」로 받는다.
+  // 「디버그 모드」를 켠 동안 「재생 기록」 아래에 「드라이브 확인 [시작]」이 보인다. 결과는 진단 정보의 맨 끝 절이 되어 「보내기」로 받는다.
   // 확인은 설정을 닫아도 이어진다. 데스크톱 팝오버와 모바일 설정 화면의 줄이 모두 같은 상태를 보인다.
   /** Every 「드라이브 확인」 row drawn shows the shared state: its button and the line under it. */
   function renderDriveCheck() {
@@ -1328,14 +1328,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       return;
     }
     diagOverlay.close();
-    // Sent or copied: 「디버깅」 turns off and the logs it kept are cleared (§2, §3). What was sent was built at open.
+    // Sent or copied: 「디버그 모드」 turns off and the logs it kept are cleared (§2, §3). What was sent was built at open.
     saveDebug(false);
     // The dialog gave focus back to 「보내기」, whose row has just hidden: the switch that turned off takes it (the mobile
     // settings screen; the desktop popover closed before the dialog opened).
     /** @type {HTMLElement | null} */ (document.querySelector('.settings-view [data-setting="debug"]'))?.focus();
     window._showSyncSnackbar?.(result === "shared"
-      ? "보내 주셔서 고마워요. 디버깅을 껐어요."
-      : `복사했어요. ${HELP_ADDRESS}로 보내 주세요. 디버깅을 껐어요.`);
+      ? "보내 주셔서 고마워요. 디버그 모드를 껐어요."
+      : `복사했어요. ${HELP_ADDRESS}로 보내 주세요. 디버그 모드를 껐어요.`);
   });
 
   // ── 목록에서 고르는 설정: 세례명, 소속교회 (ADR-041 §5, §6, §7, §9) ──
@@ -1756,7 +1756,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const showOffline = showCache && !!window.offlineSave;
     const showDrive = !!window.driveSync;
     const showUpdateCheck = "serviceWorker" in navigator;
-    // 「디버깅」(ADR-077 §1) is on every browser, so the section always shows.
+    // 「디버그 모드」(ADR-077 §1) is on every browser, so the section always shows.
     {
       const systemSection = makeSection("시스템");
 
@@ -1809,7 +1809,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
         // Info row — description always present; the account line only when authenticated. Same part as 소속교회
         // (makeInfoRow): closing returns focus to the ⓘ button, so the destructive 초기화 button below doesn't grab focus
-        // by DOM order when the close button hides itself. The sync log is sent from 「디버깅」 now (ADR-077 §2).
+        // by DOM order when the close button hides itself. The sync log is sent from 「디버그 모드」 now (ADR-077 §2).
         const infoRow = makeInfoRow(infoBtn, "북마크·설정·읽기 기록을 Google Drive에 백업하고 여러 기기에서 동기화합니다. 실시간 동기화가 아니어서 다른 기기의 변경이 바로 보이지 않을 수 있습니다.", {
           head: driveAuthed ? el("div", { className: "settings-drive-info-email" }, `계정: ${window.driveSync.getUserEmail() ?? "연결됨"}`) : null,
         });

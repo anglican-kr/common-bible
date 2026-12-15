@@ -1,7 +1,7 @@
 // ── Unit tests for js/app/diagnostics.js ────────────────────────────────────
 // Run with: node --test tests/unit/diagnostics.test.js
 //
-// 설정 「디버깅」의 「보내기」가 만드는 진단 정보(ADR-077 §4, §5). The module is a leaf ES module that touches nothing at load,
+// 설정 「디버그 모드」의 「보내기」가 만드는 진단 정보(ADR-077 §4, §5). The module is a leaf ES module that touches nothing at load,
 // so it is imported as is; the browser's share sheet and clipboard come in as a fake navigator.
 //
 // Coverage:

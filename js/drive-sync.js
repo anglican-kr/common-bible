@@ -332,7 +332,7 @@ window.driveSync = {
   isHeld,
 };
 
-// The access token, off production only: the dev host's 「드라이브 확인」 (settings 「디버깅」, js/app/drive-check.js) makes its own
+// The access token, off production only: the dev host's 「드라이브 확인」 (settings 「디버그 모드」, js/app/drive-check.js) makes its own
 // requests with it. Production pages never hand the token out of the state machine.
 if (!_IS_PROD_HOST) window.driveSync.getAccessToken = () => _machine.getToken();
 

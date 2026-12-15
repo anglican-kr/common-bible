@@ -448,10 +448,10 @@ if ($notices) {
   watch(); // a snackbar drive-sync.js showed before this module ran
 }
 
-// ── 화면 진단 기록(known-issues §93, 설정 「디버깅」을 켠 동안. ADR-077 §3) ──
+// ── 화면 진단 기록(known-issues §93, 설정 「디버그 모드」를 켠 동안. ADR-077 §3) ──
 // 아이폰 홈 화면 앱에서 업데이트 직후 탭 바가 상태 표시줄 높이만큼 아래로 밀렸다(사용자 보고 2026-12-02). 원인을 정하려면 그때의
-// 기기 값이 필요해 진단 단추로 먼저 받기로 했다(사용자 결정 2026-12-02). 앱을 연 때나 「디버깅」을 켠 때부터 화면 높이, 보이는 영역,
-// 고정 위치의 기준 영역, 붙잡은 길이가 바뀔 때마다 한 줄씩 적어 두고, 설정 「디버깅」의 「보내기」(settings-ui.js)가 그때의 값과 함께 진단 정보에 담는다.
+// 기기 값이 필요해 진단 단추로 먼저 받기로 했다(사용자 결정 2026-12-02). 앱을 연 때나 「디버그 모드」를 켠 때부터 화면 높이, 보이는 영역,
+// 고정 위치의 기준 영역, 붙잡은 길이가 바뀔 때마다 한 줄씩 적어 두고, 설정 「디버그 모드」의 「보내기」(settings-ui.js)가 그때의 값과 함께 진단 정보에 담는다.
 // 상태 표시줄 자리가 흐려지고 앱을 끌 때까지 남는 일(known-issues §126, 2026-12-11)을 위해 상태 표시줄 높이와, iOS가 상태 표시줄 자리에 칠할
 // 색을 찾는 자리(고정 위치 기준 영역의 맨 위 가운데)에 있는 요소도 적는다. 창이 열리고 닫혀 그 요소가 바뀔 때도 한 줄을 적는다.
 // ── BEGIN VIEWPORT_DIAG ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
@@ -516,7 +516,7 @@ function diagLine(e) {
 // ── END VIEWPORT_DIAG ──
 
 // 화면 진단 기록. 탭 바와 오디오 바가 제자리를 벗어난 일(known-issues §93)과 상태 표시줄 자리가 흐려진 일(§126)을 보려고 dev에만
-// 넣었고, 운영에서도 쓰도록 설정 「디버깅」을 켠 동안에만 잰다(ADR-077 §3). 스크롤할 때마다 화면을 재므로 끈 동안에는 재지 않는다.
+// 넣었고, 운영에서도 쓰도록 설정 「디버그 모드」를 켠 동안에만 잰다(ADR-077 §3). 스크롤할 때마다 화면을 재므로 끈 동안에는 재지 않는다.
 // 기록은 메모리에만 두고, 끄면 버린다. 설정의 「보내기」가 진단 정보에 담는다(ADR-077 §4).
 {
   let diagOn = window.appStorage?.loadDebug?.() ?? false;
@@ -612,7 +612,7 @@ function diagLine(e) {
     childWatch.observe(document.body, { childList: true });
   };
   if (diagOn) watchDom();
-  // 「디버깅」 on starts the log from that moment; off stops measuring and drops what was kept (ADR-077 §3).
+  // 「디버그 모드」 on starts the log from that moment; off stops measuring and drops what was kept (ADR-077 §3).
   /** @param {boolean} on */
   const follow = (on) => {
     if (on === diagOn) return;
@@ -683,7 +683,7 @@ function diagLine(e) {
   };
 
   W.viewportDiag = {
-    /** The numbers now and the log since the app was opened or 「디버깅」 turned on, as text for the report. */
+    /** The numbers now and the log since the app was opened or 「디버그 모드」 turned on, as text for the report. */
     report() {
       if (diagOn) pushDiag(diagLog, sample("report"));
       const root = document.documentElement;
@@ -726,7 +726,7 @@ function diagLine(e) {
         },
       };
       const { label } = window.appHelpers.versionFooter(W.appVersion, W.appBuild, location.hostname);
-      return `화면 진단 ${label}\n${JSON.stringify(now, null, 1)}\n변화 기록(앱을 연 때나 디버깅을 켠 때부터):\n${diagLog.map(diagLine).join("\n")}\n`;
+      return `화면 진단 ${label}\n${JSON.stringify(now, null, 1)}\n변화 기록(앱을 연 때나 디버그 모드를 켠 때부터):\n${diagLog.map(diagLine).join("\n")}\n`;
     },
   };
 }

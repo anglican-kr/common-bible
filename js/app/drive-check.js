@@ -2,7 +2,7 @@
 "use strict";
 
 // 드라이브 확인(설계 `docs/design/drive-sync-redesign.md` 「구현 전에 확인할 것」, 계획 `drive-sync-redesign-plan.md` 「다음 단계」).
-// dev 호스트의 설정 「디버깅」에서 「드라이브 확인」의 「시작」을 누르면, 로그인한 계정의 appDataFolder에 시험 파일 하나를 만들어 고치고
+// dev 호스트의 설정 「디버그 모드」에서 「드라이브 확인」의 「시작」을 누르면, 로그인한 계정의 appDataFolder에 시험 파일 하나를 만들어 고치고
 // 지우며 재설계가 기대는 드라이브의 동작을 잰다: `userinfo`의 `sub`, 목록과 올리기 응답의 `md5Checksum`과 `version`, 서버가 매기는
 // `modifiedTime`, 만든 파일과 고친 내용이 목록에 보이기까지의 시간, 16KB, 70KB, 300KB를 올리는 시간. 결과는 진단 정보의 한 절이
 // 되어 「보내기」로 받는다(settings-ui.js, diagnostics.js). 동기화 파일(dev-sync.json)은 목록에서 읽기만 한다.

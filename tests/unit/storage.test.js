@@ -281,7 +281,7 @@ test("saveAutoUpdate: 기기마다 따로라 동기화를 부르지 않는다(AD
   assert.equal(h.driveSync._calls.scheduleUpload, 0);
 });
 
-// 「디버깅」(ADR-077 §1): the host decides the default, and the window's events carry a change to the other modules.
+// 「디버그 모드」(ADR-077 §1): the host decides the default, and the window's events carry a change to the other modules.
 function loadDebugStorage({ host = "bible.anglican.kr", localStorageInit = {}, localStorageThrowOn = null } = {}) {
   const h = loadStorage({ localStorageInit, localStorageThrowOn });
   const listeners = {};
@@ -330,7 +330,7 @@ test("saveDebug: 저장이 거절되어도 이 탭의 듣는 쪽에는 알린다
   assert.deepEqual(seen, [true]);
 });
 
-test("watchDebug: 다른 탭이 「디버깅」을 바꾸거나 저장소를 비우면 부르고, 다른 키는 듣지 않는다", () => {
+test("watchDebug: 다른 탭이 「디버그 모드」를 바꾸거나 저장소를 비우면 부르고, 다른 키는 듣지 않는다", () => {
   const h = loadDebugStorage();
   const seen = [];
   h.appStorage.watchDebug((on) => seen.push(on));

@@ -1552,10 +1552,10 @@ def test_signed_out_reading_sends_nothing(browser, fake_drive, fake_oauth):
         page.context.close()
 
 
-# ── 동기화 기록은 설정 「디버깅」의 「보내기」가 보낸다(ADR-077 §2, §5) ─────────────
+# ── 동기화 기록은 설정 「디버그 모드」의 「보내기」가 보낸다(ADR-077 §2, §5) ─────────────
 
 def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
-    """The 「백업 & 동기화」 description keeps the account line only: the sync log goes with 「디버깅」's 「보내기」. Its text
+    """The 「백업 & 동기화」 description keeps the account line only: the sync log goes with 「디버그 모드」's 「보내기」. Its text
     says the address came, not what it is, and holds no token or Drive file id."""
     fake_drive.reset()
     page = _make_page(browser, fake_drive, fake_oauth)
@@ -1582,7 +1582,7 @@ def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
         page.context.close()
 
 
-# ── 드라이브 확인 (dev 호스트, 설정 「디버깅」) ─────────────────────────────
+# ── 드라이브 확인 (dev 호스트, 설정 「디버그 모드」) ─────────────────────────────
 
 class CheckDrive:
     """The test file 「드라이브 확인」 makes, lists, updates and deletes (js/app/drive-check.js). Registered after `_wire`, it
@@ -1627,7 +1627,7 @@ class CheckDrive:
 
 
 def test_drive_check_result_goes_with_the_diagnostics(browser, fake_drive, fake_oauth):
-    """On a dev host (localhost is one) 「디버깅」 shows 「드라이브 확인 [시작]」. It runs with the signed-in token, makes,
+    """On a dev host (localhost is one) 「디버그 모드」 shows 「드라이브 확인 [시작]」. It runs with the signed-in token, makes,
     updates and deletes its own test file without touching the sync files, says where it is under the row, and its result
     is the last part of what 「보내기」 sends."""
     fake_drive.reset()
