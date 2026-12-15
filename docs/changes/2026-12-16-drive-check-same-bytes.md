@@ -24,8 +24,9 @@ dev 주소의 「드라이브 확인」(`js/app/drive-check.js`)이 바이트가
 
 - `node --test tests/unit/drive-check.test.js`: 14건 통과. 가짜 드라이브가 같은 내용의 올리기를 새 `version`으로 저장하는 경우와 아무것도 바꾸지 않는 경우를 둘 다 시험한다. 두 PATCH 본문이 바이트까지 같고 그 사이에 `SAME_WAIT_MS`를 한 번 쉬는지도 본다.
 - 변이 검사: 두 번째 올리기의 내용을 바꾸면 3건, 2초 쉬기를 빼면 2건이 실패했다. 되돌린 뒤 모두 통과했다.
-- `node --test tests/unit/*.test.js`, `node --test tests/unit/docs-*.test.js`, `npm run typecheck` 통과.
-- 실제 드라이브에서는 아직 재지 않았다. dev에 배포되면 아이폰에서 설정 「디버그 모드」의 「드라이브 확인」에서 「시작」을 누르고, 끝나면 「보내기」로 결과를 보내 주시기 바랍니다.
+- `node --test tests/unit/*.test.js`(2,996건), `npm run typecheck` 통과.
+- e2e `test_drive_sync.py`의 `test_drive_check_result_goes_with_the_diagnostics` 통과. 올리기(PATCH)가 7번에서 9번이 되어 그 수를 고쳤고, 보낼 내용에 「같은 내용 다시 올리기」 줄이 있는지도 본다.
+- 실제 드라이브에서는 아직 재지 않았다. dev에 배포되면 사용자가 아이폰에서 설정 「디버그 모드」의 「드라이브 확인」에서 「시작」을 누르고, 끝나면 「보내기」로 결과를 보낸다.
 
 ## 갱신한 문서
 
