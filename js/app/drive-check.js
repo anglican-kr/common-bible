@@ -356,9 +356,12 @@ export async function runDriveCheck(env) {
       if (quiet.status === 200) {
         if (quiet.next) chg.token = quiet.next;
         out.push(`변경 목록(바뀐 것 없음) http:200 ${quiet.ms}ms 변경 ${quiet.changes.length}개 본문 ${quiet.bytes}B${pagesText(quiet)}`);
-      } else {
+      } else if (quiet.status === 400 || quiet.status === 403) {
         out.push(`변경 목록 ${refusedText(quiet)} ${quiet.ms}ms, 변경 목록은 재지 않음`);
         chg = null;
+      } else {
+        // A failed connection or a 5xx/429 says nothing about whether the change list works; the waits below read it again.
+        out.push(`변경 목록(바뀐 것 없음) ${refusedText(quiet)} ${quiet.ms}ms`);
       }
     } else {
       out.push(`변경 목록 시작 표지를 받지 못함${start.status === 200 ? "" : `(${refusedText({ status: start.status, reason: reasonOf(start.body) })})`}, 변경 목록은 재지 않음`);

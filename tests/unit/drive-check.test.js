@@ -13,7 +13,8 @@
 //   - 401이면 멈추고, 만든 시험 파일은 지우려 한다. 목록을 읽지 못하면 파일을 만들지 않고 멈춘다
 //   - 동기화가 쓰는 칸으로 읽은 목록과 세 칸만 읽은 목록의 본문 바이트 수, 변경 목록의 시작 표지(칸 이름만)와 바뀐 것이 없을 때의
 //     응답, 만들고 고치고 지운 것이 변경 목록에 보이기까지의 시간과 본문 크기. 결과에 표지의 값이 없다
-//   - 변경 목록이 403이나 400이면 상태와 까닭을 적고 변경 목록 없이 이어 가며, 시험 파일을 지운다(시작 표지, 처음, 중간)
+//   - 변경 목록이 403이나 400이면 상태와 까닭을 적고 변경 목록 없이 이어 가며, 시험 파일을 지운다(시작 표지, 처음, 중간).
+//     처음 읽기의 503은 거절이 아니라 적고 기다리는 동안 다시 읽는다
 //   - 변경 목록이 WAIT_MS를 넘어 보이지 않으면 그렇게 적고 이어 간다
 //   - 변경 목록을 한 번 읽을 때 nextPageToken을 따라가고, 다음 읽기는 newStartPageToken부터다
 //   - payload: 정확히 그 바이트 수의 JSON
@@ -21,6 +22,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 const { runDriveCheck, payload, CHECK_PREFIX, UPLOAD_SIZES, UPLOAD_ROUNDS, WAIT_MS, LEFTOVER_MS } = await import("../../js/app/drive-check.js");
 
@@ -176,7 +178,10 @@ test("runDriveCheck: 처음부터 끝까지 재고, 시험 파일을 남기지 �
   assert.ok(lines.includes(`동기화 목록 http:200 100ms 파일 1개 본문 ${Buffer.byteLength(syncBody)}B`), report);
   assert.ok(lines.includes(`동기화 목록(id,name,md5Checksum만) http:200 100ms 본문 ${Buffer.byteLength(slimBody)}B`), report);
   const listUrl = drive.requests.find((r) => r.url.includes("pageSize=1000"))?.url ?? "";
-  assert.equal(new URL(listUrl).searchParams.get("fields"), "nextPageToken,files(id,name,md5Checksum,version,modifiedTime,createdTime)");
+  // The fields are the sync's own (`transport.js _LIST_FIELDS`), so a change there does not leave the check measuring another list.
+  const syncFields = readFileSync(new URL("../../js/sync/transport.js", import.meta.url), "utf8").match(/const _LIST_FIELDS = "([^"]+)";/)?.[1];
+  assert.ok(syncFields, "transport.js _LIST_FIELDS");
+  assert.equal(new URL(listUrl).searchParams.get("fields"), syncFields);
   // The change list before anything changed: field names only, never the token.
   const quiet = Buffer.byteLength(JSON.stringify({ newStartPageToken: "tok-0", changes: [] }));
   assert.ok(lines.includes("변경 목록 시작 표지 http:200 100ms 칸:kind,startPageToken"), report);
@@ -310,6 +315,15 @@ test("runDriveCheck: 변경 목록이 403이면 까닭을 적고, 변경 목록 
   assert.match(report, /^변경 목록 http:400, 이 뒤의 변경 목록은 재지 않음$/m);
   assert.equal(calls, 3);
   assert.ok(!report.includes("지운 파일이 변경 목록"), report);
+  assert.deepEqual(drive.remaining(), []);
+
+  // A 503 on the first read is not a refusal: written down, and the waits read the change list again.
+  calls = 0;
+  drive = fakeDrive({ fail: ({ url }) => url.pathname === "/drive/v3/changes" && ++calls === 1 ? 503 : undefined });
+  report = await runDriveCheck(drive.env());
+  assert.match(report, /^변경 목록\(바뀐 것 없음\) http:503 \d+ms$/m);
+  assert.match(report, /^만든 파일이 변경 목록에 보이기까지 /m);
+  assert.match(report, /^지운 파일이 변경 목록에 보이기까지 /m);
   assert.deepEqual(drive.remaining(), []);
 });
 
