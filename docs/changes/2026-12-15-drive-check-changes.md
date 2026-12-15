@@ -22,9 +22,9 @@ dev 주소의 「드라이브 확인」(`drive-check.js runDriveCheck`)이 드�
 ## 검증
 
 - `node --test tests/unit/drive-check.test.js`: 10개 통과(새 시험 3개, 처음부터 끝까지의 시험에 새 줄 검사를 더함).
-- `node --test tests/unit/*.test.js`: 2959개 가운데 2673개 통과, 286개 건너뜀(데이터 서브모듈을 받지 않아 실데이터 시험이 건너뛴다), 실패 0.
+- `node --test tests/unit/*.test.js`: 2,959개 통과(데이터 서브모듈을 받아 실데이터 시험까지).
 - `npm run typecheck`: 통과.
-- e2e는 돌리지 않았다. 화면은 바뀌지 않았고 결과 글의 줄만 늘었다. 실제 드라이브에서의 동작은 dev 주소에서 「드라이브 확인」을 실행해 본다.
+- e2e `test_drive_sync.py`의 `test_drive_check_result_goes_with_the_diagnostics`와 `test_settings.py`의 `test_drive_check_asks_to_connect_first`: 통과(작업 폴더 서버 8949). e2e의 가짜 드라이브는 변경 목록 요청에 400으로 답해, 확인이 변경 목록을 건너뛰고 끝까지 가는 경우를 본다. 변경 목록을 읽는 경우는 유닛 시험이 본다. 실제 드라이브에서의 동작은 dev 주소에서 「드라이브 확인」을 실행해 본다.
 
 ## 갱신한 문서
 
