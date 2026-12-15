@@ -38,6 +38,8 @@ window._syncClientId = _CLIENT_ID;
 // Non-production hosts sync with "dev-sync.json" (transport.js `_driveFileName`): dev and production share one Google
 // Cloud project, so an account signed in on both would otherwise read and write the same appDataFolder file.
 window._syncFileName = _IS_PROD_HOST ? "sync.json" : "dev-sync.json";
+// The per-device files (js/sync/drive-files.js, 2단계 계획) take the same split: no prefix on production, "dev-" elsewhere.
+window._syncFilePrefix = _IS_PROD_HOST ? "" : "dev-";
 
 // One-shot cleanup of Phase 2g's `bible-drive-silent-blocked` key (Phase 2h
 // 단계 5). The key is dead — no code reads or writes it after step 4 — but

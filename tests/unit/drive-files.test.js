@@ -1,0 +1,300 @@
+// ── Unit tests for js/sync/drive-files.js ────────────────────────────────────
+// File names and the file format of the per-device, per-feature Drive files (2단계 계획 작업 2, 해석 7, 10, 15). The
+// harness loads the real store-v2.js and drive-files.js in one vm context (loadDriveFiles); `ctx._syncFilePrefix` is the
+// value drive-sync.js sets ("" on the production host, "dev-" elsewhere).
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { loadDriveFiles } from "./harness.js";
+
+const DEV = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const OTHER = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+// Values from the vm context have that context's prototypes; compare them as JSON.
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+function prod() { const page = loadDriveFiles(); page.ctx._syncFilePrefix = ""; return page; }
+function dev() { const page = loadDriveFiles(); page.ctx._syncFilePrefix = "dev-"; return page; }
+
+// ── prefix, legacyName ──────────────────────────────────────────────────────
+
+test("prefix: \"\" only when drive-sync.js set \"\"; dev- otherwise, also when unset", () => {
+  assert.equal(prod().files.prefix(), "");
+  assert.equal(dev().files.prefix(), "dev-");
+  assert.equal(loadDriveFiles().files.prefix(), "dev-");
+});
+
+test("legacyName: sync.json on production, dev-sync.json elsewhere", () => {
+  assert.equal(prod().files.legacyName(), "sync.json");
+  assert.equal(dev().files.legacyName(), "dev-sync.json");
+});
+
+test("KINDS: the six features in the plan's order", () => {
+  assert.deepEqual(plain(prod().files.KINDS), ["bookmarks", "settings", "position", "progress", "reading-log", "device"]);
+});
+
+// ── parseName ───────────────────────────────────────────────────────────────
+
+test("parseName: reads production and dev names on their own host", () => {
+  assert.deepEqual(plain(prod().files.parseName(`bookmarks-${DEV}.json`)), { kind: "bookmarks", deviceId: DEV, suffix: "" });
+  assert.deepEqual(plain(dev().files.parseName(`dev-settings-${DEV}.json`)), { kind: "settings", deviceId: DEV, suffix: "" });
+  for (const kind of ["position", "progress", "reading-log", "device"]) {
+    assert.equal(prod().files.parseName(`${kind}-${DEV}.json`)?.kind, kind);
+  }
+});
+
+test("parseName: rejects an unknown feature, a 35-character id, upper case", () => {
+  const { files } = prod();
+  assert.equal(files.parseName(`notes-${DEV}.json`), null);
+  assert.equal(files.parseName(`reading-${DEV}.json`), null);
+  assert.equal(files.parseName(`bookmarks-${DEV.slice(1)}.json`), null);
+  assert.equal(files.parseName(`bookmarks-${DEV.slice(1)}-2026.json`), null);
+  assert.equal(files.parseName(`bookmarks-${DEV.toUpperCase()}.json`), null);
+  assert.equal(files.parseName(`Bookmarks-${DEV}.json`), null);
+  assert.equal(files.parseName(`reading-log-${DEV}-Delta.json`), null);
+  assert.equal(files.parseName(`bookmarks-${DEV}.JSON`), null);
+});
+
+test("parseName: takes the suffixes -2026, -delta, -2027-delta", () => {
+  const { files } = prod();
+  assert.deepEqual(plain(files.parseName(`reading-log-${DEV}-2026.json`)), { kind: "reading-log", deviceId: DEV, suffix: "-2026" });
+  assert.deepEqual(plain(files.parseName(`bookmarks-${DEV}-delta.json`)), { kind: "bookmarks", deviceId: DEV, suffix: "-delta" });
+  assert.deepEqual(plain(files.parseName(`reading-log-${DEV}-2027-delta.json`)),
+    { kind: "reading-log", deviceId: DEV, suffix: "-2027-delta" });
+});
+
+test("parseName: sync.json is no feature file", () => {
+  assert.equal(prod().files.parseName("sync.json"), null);
+  assert.equal(dev().files.parseName("dev-sync.json"), null);
+});
+
+test("parseName: production rejects dev- names, dev rejects names without dev-", () => {
+  assert.equal(prod().files.parseName(`dev-bookmarks-${DEV}.json`), null);
+  assert.equal(dev().files.parseName(`bookmarks-${DEV}.json`), null);
+});
+
+// ── ownName ─────────────────────────────────────────────────────────────────
+
+test("ownName: prefix, feature, device, the year for the read log; parseName reads it back", () => {
+  const p = prod(), d = dev();
+  assert.equal(p.files.ownName("bookmarks", DEV), `bookmarks-${DEV}.json`);
+  assert.equal(d.files.ownName("device", DEV), `dev-device-${DEV}.json`);
+  assert.equal(p.files.ownName("reading-log", DEV, 2026), `reading-log-${DEV}-2026.json`);
+  assert.deepEqual(plain(d.files.parseName(d.files.ownName("reading-log", DEV, 2027))),
+    { kind: "reading-log", deviceId: DEV, suffix: "-2027" });
+});
+
+// ── wrap, unwrap ────────────────────────────────────────────────────────────
+
+test("wrap: {schemaVersion: 1, deviceId, data} as JSON; unwrap returns the data", () => {
+  const { files } = prod();
+  const data = { items: {}, tombstones: { x: 5 } };
+  const text = files.wrap(DEV, data);
+  assert.deepEqual(JSON.parse(text), { schemaVersion: 1, deviceId: DEV, data });
+  const parsed = files.parseName(`bookmarks-${DEV}.json`);
+  assert.deepEqual(plain(files.unwrap(parsed, JSON.parse(text))), data);
+});
+
+test("unwrap: null for another schemaVersion, another device, a wrong data shape, a body that was no JSON", () => {
+  const { files } = prod();
+  const bm = files.parseName(`bookmarks-${DEV}.json`);
+  const log = files.parseName(`reading-log-${DEV}-2026.json`);
+  const good = { items: {}, tombstones: {} };
+  assert.equal(files.unwrap(bm, { schemaVersion: 2, deviceId: DEV, data: good }), null);
+  assert.equal(files.unwrap(bm, { schemaVersion: 1, deviceId: OTHER, data: good }), null);
+  assert.equal(files.unwrap(bm, { schemaVersion: 1, deviceId: DEV, data: { tombstones: {} } }), null);
+  assert.equal(files.unwrap(bm, { schemaVersion: 1, deviceId: DEV }), null);
+  assert.equal(files.unwrap(log, { schemaVersion: 1, deviceId: DEV, data: { log: [] } }), null);
+  assert.deepEqual(plain(files.unwrap(log, { schemaVersion: 1, deviceId: DEV, data: [] })), []);
+  assert.equal(files.unwrap(bm, null), null);
+  assert.equal(files.unwrap(bm, "text"), null);
+  assert.equal(files.unwrap(bm, [good]), null);
+});
+
+test("unwrap: the shape of each feature", () => {
+  const { files } = prod();
+  const of = (kind, data) => files.unwrap(files.parseName(`${kind}-${DEV}.json`), { schemaVersion: 1, deviceId: DEV, data });
+  assert.notEqual(of("settings", { fontSize: { v: 18, _u: 1 } }), null);
+  assert.equal(of("settings", []), null);
+  // unwrap's null means "skip this file", so a position is always a record (ownFiles writes { v: null, _u: 0 } for none).
+  assert.equal(of("position", null), null);
+  assert.notEqual(of("position", { v: { bookId: "gen", chapter: 1 }, _u: 1 }), null);
+  assert.equal(of("position", "gen"), null);
+  assert.notEqual(of("progress", { counts: {} }), null);
+  assert.equal(of("progress", 3), null);
+  assert.notEqual(of("device", { platform: {}, firstConnected: "2026-12-15", appVersion: "2.3.19" }), null);
+  assert.equal(of("device", "x"), null);
+});
+
+// ── ownFiles ────────────────────────────────────────────────────────────────
+
+/** A doc with every feature: a folder with its expand state, a setting moved from the legacy keys at time 0, a reading
+ * record with an unknown field and reads in two years, one at 2026-12-31 23:30 UTC (2027-01-01 08:30 in Korea). */
+function fullDoc() {
+  const lateDec = Date.UTC(2026, 11, 31, 23, 30) / 1000;
+  return {
+    bookmarks: {
+      items: {
+        f1: { id: "f1", type: "folder", name: "폴더", parentId: null, _order: 0, _u: 10, expanded: true },
+        b1: { id: "b1", type: "bookmark", bookId: "gen", chapter: 1, parentId: "f1", _order: 0, _u: 11 },
+      },
+      tombstones: { gone: 12 },
+    },
+    settings: {
+      fontSize: { v: 18, _u: 0 },
+      theme: { v: "dark", _u: 20 },
+      futureKey: { v: 1, _u: 21 },
+    },
+    lastRead: { v: { bookId: "gen", chapter: 3 }, _u: 30 },
+    reading: {
+      counts: { [DEV]: { gen: [1, 2] } },
+      partial: { gen: { "3": { r: 0, n: 4, v: 5, d: 60 } } },
+      cheered: 1,
+      log: [
+        [Date.UTC(2026, 5, 1) / 1000, "gen", 1, 300],
+        [lateDec, "gen", 2, 200],
+        [Date.UTC(2027, 0, 2) / 1000, "gen", 2, 100, 1],
+      ],
+      futureField: { a: 1 },
+    },
+    futureTop: "only on this device",
+  };
+}
+
+test("ownFiles: one file a feature, the read log one a year; no device info file", () => {
+  const { files } = prod();
+  const names = files.ownFiles(fullDoc(), DEV).map((f) => f.name);
+  assert.deepEqual(plain(names), [
+    `bookmarks-${DEV}.json`, `settings-${DEV}.json`, `position-${DEV}.json`, `progress-${DEV}.json`,
+    `reading-log-${DEV}-2026.json`, `reading-log-${DEV}-2027.json`,
+  ]);
+});
+
+test("ownFiles: bookmarks lose their expand state", () => {
+  const { files } = prod();
+  const bm = files.ownFiles(fullDoc(), DEV).find((f) => f.kind === "bookmarks");
+  assert.equal(Object.hasOwn(bm.data.items.f1, "expanded"), false);
+  assert.deepEqual(plain(bm.data.tombstones), { gone: 12 });
+});
+
+test("ownFiles: progress has no log and keeps the reading record's unknown field", () => {
+  const { files } = prod();
+  const progress = files.ownFiles(fullDoc(), DEV).find((f) => f.kind === "progress");
+  assert.equal(Object.hasOwn(progress.data, "log"), false);
+  assert.deepEqual(plain(progress.data.futureField), { a: 1 });
+  assert.equal(progress.data.cheered, 1);
+});
+
+test("ownFiles: a read counted at 2026-12-31 23:30 UTC (2027-01-01 08:30 in Korea) goes to the 2026 file", () => {
+  const { files } = prod();
+  const logs = files.ownFiles(fullDoc(), DEV).filter((f) => f.kind === "reading-log");
+  const y2026 = logs.find((f) => f.name.endsWith("-2026.json"));
+  const y2027 = logs.find((f) => f.name.endsWith("-2027.json"));
+  assert.deepEqual(plain(y2026.data.map((e) => e[0])), [Date.UTC(2026, 5, 1) / 1000, Date.UTC(2026, 11, 31, 23, 30) / 1000]);
+  assert.deepEqual(plain(y2027.data.map((e) => e[0])), [Date.UTC(2027, 0, 2) / 1000]);
+});
+
+test("ownFiles: a doc with no reading position or reading record gives the empty position, an empty progress, no log file", () => {
+  const { files, store } = prod();
+  const doc = store.loadLocal();
+  delete doc.lastRead;
+  const own = files.ownFiles(doc, DEV);
+  assert.deepEqual(plain(own.find((f) => f.kind === "position").data), { v: null, _u: 0 });
+  assert.deepEqual(plain(own.find((f) => f.kind === "progress").data), {});
+  assert.equal(own.some((f) => f.kind === "reading-log"), false);
+});
+
+// ── round trip ──────────────────────────────────────────────────────────────
+
+// The synced part of a doc: bookmarks without the expand state, settings, reading position, reading record. Top-level
+// unknown fields stay on the device (해석 7).
+function syncedPart(doc) {
+  const items = {};
+  for (const [id, item] of Object.entries(doc.bookmarks.items)) {
+    const { expanded: _e, ...rest } = item;
+    items[id] = rest;
+  }
+  return plain({
+    bookmarks: { items, tombstones: doc.bookmarks.tombstones },
+    settings: doc.settings, lastRead: doc.lastRead,
+    ...(doc.reading !== undefined ? { reading: doc.reading } : {}),
+  });
+}
+
+test("round trip: mergeAll(an empty doc, docFrom of each own file) holds the doc's synced part, the time-0 setting too", () => {
+  const { files, store } = prod();
+  const doc = fullDoc();
+  // Through JSON, as the files travel: what the other device reads is the parsed body.
+  const sources = files.ownFiles(doc, DEV).map((f) => {
+    const body = JSON.parse(files.wrap(DEV, f.data));
+    return files.docFrom(f.kind, files.unwrap(files.parseName(f.name), body));
+  });
+  const merged = store.mergeAll(store.loadLocal(), sources);
+  // The empty doc's other settings are its { v: null, _u: 0 } defaults; the doc compared holds them too.
+  const expected = syncedPart({ ...doc, settings: { ...plain(store.loadLocal().settings), ...doc.settings } });
+  assert.deepEqual(syncedPart(merged), expected);
+  assert.deepEqual(plain(merged.settings.fontSize), { v: 18, _u: 0 });
+  assert.equal(Object.hasOwn(merged, "futureTop"), false);
+});
+
+test("round trip: the same result in any order of the files", () => {
+  const { files, store } = prod();
+  const sources = files.ownFiles(fullDoc(), DEV).map((f) => files.docFrom(f.kind, f.data));
+  const a = store.mergeAll(store.loadLocal(), sources);
+  const b = store.mergeAll(store.loadLocal(), [...sources].reverse());
+  assert.deepEqual(syncedPart(a), syncedPart(b));
+});
+
+test("docFrom: an empty progress adds no reading record; device info adds nothing", () => {
+  const { files } = prod();
+  assert.equal(Object.hasOwn(files.docFrom("progress", {}), "reading"), false);
+  const d = files.docFrom("device", { platform: {}, firstConnected: "2026-12-15", appVersion: "2.3.19" });
+  assert.deepEqual(plain(d.bookmarks), { items: {}, tombstones: {} });
+  assert.equal(Object.hasOwn(d, "reading"), false);
+});
+
+// ── deviceInfo ──────────────────────────────────────────────────────────────
+
+const UA = {
+  iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+  android: "Mozilla/5.0 (Linux; Android 15; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
+  // Safari on a Mac — iPadOS Safari sends this same string, so an iPad reads as a Mac (설계).
+  mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+  samsung: "Mozilla/5.0 (Linux; Android 15; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36",
+  edge: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36 Edg/138.0.0.0",
+  firefoxLinux: "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+  chromeIos: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/138.0 Mobile/15E148 Safari/604.1",
+};
+
+const info = (ua, more = {}) => plain(prod().files.deviceInfo({
+  ua, standalone: false, appVersion: "2.3.19", firstConnected: "2026-12-15", ...more,
+}));
+
+test("deviceInfo: an iPhone home-screen app is iOS Safari, standalone", () => {
+  assert.deepEqual(info(UA.iphone, { standalone: true }), {
+    platform: { os: "ios", browser: "safari", standalone: true }, firstConnected: "2026-12-15", appVersion: "2.3.19",
+  });
+});
+
+test("deviceInfo: Android Chrome", () => {
+  assert.deepEqual(info(UA.android).platform, { os: "android", browser: "chrome", standalone: false });
+});
+
+test("deviceInfo: Mac Safari, which an iPad also reports", () => {
+  assert.deepEqual(info(UA.mac).platform, { os: "macos", browser: "safari", standalone: false });
+});
+
+test("deviceInfo: the other browsers and systems", () => {
+  assert.deepEqual(info(UA.samsung).platform, { os: "android", browser: "samsung", standalone: false });
+  assert.deepEqual(info(UA.edge).platform, { os: "windows", browser: "edge", standalone: false });
+  assert.deepEqual(info(UA.firefoxLinux).platform, { os: "linux", browser: "firefox", standalone: false });
+  assert.deepEqual(info(UA.chromeIos).platform, { os: "ios", browser: "chrome", standalone: false });
+  assert.deepEqual(info("curl/8").platform, { os: "other", browser: "other", standalone: false });
+});
+
+test("deviceInfo: deleteRequested only when true", () => {
+  assert.equal(info(UA.mac, { deleteRequested: true }).deleteRequested, true);
+  assert.equal(Object.hasOwn(info(UA.mac, { deleteRequested: false }), "deleteRequested"), false);
+  assert.equal(Object.hasOwn(info(UA.mac), "deleteRequested"), false);
+});

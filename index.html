@@ -456,6 +456,8 @@
   <!-- store-v2 is ESM-opted-in (ADR-018) so its `saveBookmarks`/`loadBookmarks`
        names don't collide with js/app/storage.js at the global TS scope. -->
   <script type="module" src="/js/sync/store-v2.js"></script>
+  <!-- drive-files: the per-device Drive file names and format, over store-v2 (2단계 계획). -->
+  <script type="module" src="/js/sync/drive-files.js"></script>
   <!-- accounts before the state machine that settles the signed-in account with it (ADR-082). -->
   <script type="module" src="/js/sync/accounts.js"></script>
   <script type="module" src="/js/sync/state-machine.js"></script>

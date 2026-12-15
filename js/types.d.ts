@@ -537,6 +537,48 @@ export interface SyncStoreV2 {
   applyToLegacyKeys: (doc: SyncDoc) => string[];
 }
 
+// ── Drive files (js/sync/drive-files.js, 2단계 계획 작업 2) ────────────────────
+
+/** A feature with its own Drive file on each device (2단계 계획 해석 7, 10). */
+export type FileKind = "bookmarks" | "settings" | "position" | "progress" | "reading-log" | "device";
+
+/** A file name read by parseName: `suffix` is "" or what follows the device id ("-2026", "-delta"). */
+export interface ParsedName { kind: FileKind; deviceId: string; suffix: string; }
+
+/** The data of a device info file (`device-<기기>.json`, 해석 10). os and browser are a guess from the user agent. */
+export interface DeviceInfoData {
+  platform: {
+    os: "ios" | "android" | "macos" | "windows" | "linux" | "other";
+    browser: "safari" | "chrome" | "firefox" | "edge" | "samsung" | "other";
+    standalone: boolean;
+  };
+  /** "YYYY-MM-DD" */
+  firstConnected: string;
+  appVersion: string;
+  deleteRequested?: true;
+}
+
+export interface SyncDriveFilesApi {
+  KINDS: readonly FileKind[];
+  /** "" when `window._syncFilePrefix` is "", "dev-" otherwise (unset included). */
+  prefix: () => "" | "dev-";
+  /** prefix() + "sync.json" */
+  legacyName: () => string;
+  /** null for a name that is no feature file of this host. */
+  parseName: (name: string) => ParsedName | null;
+  /** This host's name of a device's file; `year` gives the read log's yearly file. */
+  ownName: (kind: FileKind, deviceId: string, year?: number) => string;
+  /** The file body: JSON of { schemaVersion: 1, deviceId, data }. */
+  wrap: (deviceId: string, data: unknown) => string;
+  /** The data of a parsed body; null when the body is not this file's (schemaVersion, deviceId, the feature's shape). */
+  unwrap: (parsed: ParsedName, body: unknown) => unknown | null;
+  /** This device's files but the device info file; the read log has one a year (UTC). */
+  ownFiles: (doc: SyncDoc, deviceId: string) => { name: string; kind: FileKind; data: unknown }[];
+  /** A sync doc holding one feature's data, to merge. */
+  docFrom: (kind: FileKind, data: unknown) => SyncDoc;
+  deviceInfo: (o: { ua: string; standalone: boolean; appVersion: string; firstConnected: string; deleteRequested?: boolean }) => DeviceInfoData;
+}
+
 // ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────
 
 // transport.js fetchUserInfo: `sub` and `email` are null when the answer lacks them (or on failure).
@@ -1877,6 +1919,7 @@ declare global {
     syncTransport: SyncTransport;
     syncStoreV2: SyncStoreV2;
     syncAccounts: SyncAccountsApi;
+    syncDriveFiles: SyncDriveFilesApi;
     syncDebugLog: SyncDebugLog;
     refreshStore: RefreshTokenStore;
     bibleAudioCache: BibleAudioCache;
@@ -1931,6 +1974,8 @@ declare global {
     _syncClientId?: string;
     /** The appDataFolder sync file name: "sync.json" on the production host, "dev-sync.json" elsewhere (drive-sync.js). */
     _syncFileName?: string;
+    /** The prefix of the per-device Drive files: "" on the production host, "dev-" elsewhere (drive-sync.js). */
+    _syncFilePrefix?: string;
     _syncScope?: string;
     _syncRedirectAttemptsKey?: string;
     // PKCE callback stash — populated by the IIFE in drive-sync.js, consumed

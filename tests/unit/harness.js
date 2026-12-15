@@ -501,6 +501,26 @@ export function loadAccounts({ initialStorage = {}, shareWith = null, locks = fa
   return { accounts: ctx.syncAccounts, store: ctx.syncStoreV2, localStorage, locks: fakeLocks, ctx };
 }
 
+// ── drive-files loader (js/sync/drive-files.js, 2단계 계획 작업 2) ──────────────
+// The real store-v2.js and drive-files.js in one vm context, as index.html loads them. drive-files.js reads
+// `window._syncFilePrefix` when called: set `ctx._syncFilePrefix` ("" for the production host, "dev-" elsewhere).
+
+const DRIVE_FILES_PATH = path.resolve(__dirname, "../../js/sync/drive-files.js");
+
+export function loadDriveFiles({ initialStorage = {} } = {}) {
+  const localStorage = makeLocalStorage(initialStorage);
+  const ctx = {
+    localStorage,
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date,
+    console, Error, TypeError, isNaN, parseInt,
+  };
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_FILES_PATH, "utf8")), ctx, { filename: "drive-files.js" });
+  return { files: ctx.syncDriveFiles, store: ctx.syncStoreV2, localStorage, ctx };
+}
+
 // ── account pages (state-machine tests across pages, ADR-082) ────────────────
 // One page = the real store-v2.js, accounts.js and state-machine.js in one vm context (loadAccounts plus the machine),
 // with a fake Google whose tokens carry the account's sub and a fake Drive holding one file per account. `shareWith`
