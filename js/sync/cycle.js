@@ -221,8 +221,10 @@
     // With a page token from an earlier pull and nothing changed since, the cycle ends here: no listing. Otherwise it
     // takes a fresh start page token before it lists, so a change made after the token rings the next pull even when
     // this listing already holds it (or does not yet). That token is kept for the next pull only when this cycle merged
-    // and saved everything it read (the end of step 5); the holder is emptied now, so no early return leaves a token.
-    // A failed or malformed answer only means listing, as before; a 401 is the cycle's 401.
+    // and saved everything it read (the end of step 5); the holder is emptied now, so no early return leaves a new token.
+    // The one exception is an answer asking to wait (below): it puts the held token back and lists nothing. A refusal
+    // that waiting would not change (400, 404, 410, another 403, a malformed answer) means listing, as before; a 401 is
+    // the cycle's 401.
     //
     // A write made just before the start page token may not be in this listing yet (a listing that lags), and being
     // before the token it never rings the change list. So the pull after a clean listing lists once more (`relist`),

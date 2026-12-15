@@ -653,8 +653,9 @@ export interface CycleDeps {
   apply: (merged: SyncDoc, hadRemoteChanges: boolean, before: SyncDoc["settings"]) => SaveOutcome;
   /**
    * Receive-only cycles only (ADR-081 §2): the page's change-list token. With a token the cycle asks the change list
-   * first and ends without listing when nothing changed. It leaves the token for the next pull only when it ended clean
-   * (null otherwise). Without the holder a pull lists every time.
+   * first and ends without listing when nothing changed. It leaves a new token for the next pull only when it ended
+   * clean (null otherwise), except that a pull ended by an answer asking to wait (0, 429, a 5xx, a 403 rate limit:
+   * transport `asksToWait`) puts the held token back and lists nothing. Without the holder a pull lists every time.
    */
   changes?: ChangesHolder;
 }
