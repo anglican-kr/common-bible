@@ -221,6 +221,28 @@ test("ownFiles: a read counted at 2026-12-31 23:30 UTC (2027-01-01 08:30 in Kore
   assert.deepEqual(plain(y2027.data.map((e) => e[0])), [Date.UTC(2027, 0, 2) / 1000]);
 });
 
+// A time in milliseconds instead of seconds, or past year 9999, made a five-digit year the cycle never reads as written
+// (uploaded every full cycle) or `-NaN` past 8.64e15 ms. Such an entry stays in the doc but goes into no file.
+test("ownFiles: a read whose time gives a year outside 1970-9999 goes into no file and stays in the doc", () => {
+  const { files } = prod();
+  const doc = fullDoc();
+  const lastSecond = Date.UTC(9999, 11, 31, 23, 59, 59) / 1000;
+  doc.reading.log.push(
+    [Date.UTC(2026, 5, 2), "gen", 3, 60],            // milliseconds: year 58,000 and more
+    [Date.UTC(10000, 0, 1) / 1000, "gen", 4, 60],     // the first second of year 10000
+    [9e12, "gen", 5, 60],                             // past the Date range: an invalid date
+    [lastSecond, "gen", 6, 60],                       // the last second of 9999 still has a file
+  );
+  const before = JSON.stringify(doc.reading.log);
+  const logs = files.ownFiles(doc, DEV).filter((f) => f.kind === "reading-log");
+  assert.deepEqual(plain(logs.map((f) => f.name)), [
+    `reading-log-${DEV}-2026.json`, `reading-log-${DEV}-2027.json`, `reading-log-${DEV}-9999.json`,
+  ]);
+  assert.deepEqual(plain(logs[2].data), [[lastSecond, "gen", 6, 60]]);
+  for (const f of logs) assert.ok(/-\d{4}\.json$/.test(f.name), f.name);
+  assert.equal(JSON.stringify(doc.reading.log), before);
+});
+
 test("ownFiles: a doc with no reading position or reading record gives the empty position, an empty progress, no log file", () => {
   const { files, store } = prod();
   const doc = store.loadLocal();

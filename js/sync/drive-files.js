@@ -21,6 +21,8 @@
   /** @type {readonly FileKind[]} */
   const KINDS = Object.freeze(["bookmarks", "settings", "position", "progress", "reading-log", "device"]);
   const NAME_RE = /^(dev-)?(bookmarks|settings|position|progress|reading-log|device)-([0-9a-f-]{36})((-[a-z0-9]+)*)\.json$/;
+  // The first second (UTC) of year 10000: a read log file name holds a four-digit year (1970-9999).
+  const LOG_TIME_END = Date.UTC(10000, 0, 1) / 1000;
   const SCHEMA_VERSION = 1;
 
   /** @param {unknown} x @returns {x is Record<string, unknown>} */
@@ -108,12 +110,13 @@
       { name: ownName("progress", deviceId), kind: "progress", data: progress },
     ];
     // The read log by the UTC year of each read's time (seconds). An entry with no usable time is left out: the merge
-    // drops it too.
+    // drops it too. So is one whose year is past 9999 (a time in milliseconds, say): the cycle reads only a four-digit
+    // year as a file it writes, and past the Date range the year is NaN. That entry stays in the doc, in no file.
     /** @type {Map<number, unknown[]>} */
     const years = new Map();
     for (const entry of Array.isArray(log) ? log : []) {
       const t = Array.isArray(entry) ? entry[0] : undefined;
-      if (typeof t !== "number" || !Number.isFinite(t) || t < 0) continue;
+      if (typeof t !== "number" || !Number.isFinite(t) || t < 0 || t >= LOG_TIME_END) continue;
       const year = new Date(t * 1000).getUTCFullYear();
       const list = years.get(year);
       if (list) list.push(entry); else years.set(year, [entry]);

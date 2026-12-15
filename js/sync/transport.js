@@ -286,6 +286,9 @@ async function exchangeCodeForToken(code, verifier, clientId) {
  * Posts to the same-origin /oauth/token proxy (see exchangeCodeForToken) which
  * injects client_secret server-side.
  *
+ * Gives up after DRIVE_TIMEOUT_MS, the request and the body read alike, and ends as the network failure: 「파일도 삭제」
+ * refreshes on a 401 inside the sync lock, so an answer that never comes would keep every other tab from syncing.
+ *
  * @param {string} refreshToken
  * @param {string} clientId
  * @returns {Promise<import("../types.js").RefreshTokenResponse>}
@@ -296,33 +299,40 @@ async function refreshAccessToken(refreshToken, clientId) {
     refresh_token: refreshToken,
     client_id: clientId,
   });
-  try {
-    const res = await fetch(_OAUTH_TOKEN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
-    /** @type {Record<string, unknown>} */
-    let json;
-    try { json = await res.json(); } catch { json = {}; }
-    if (!res.ok) {
-      return {
-        ok: false,
-        status: res.status,
-        error: typeof json.error === "string" ? json.error : "http_error",
+  /** @returns {import("../types.js").RefreshTokenResponse} */
+  const network = () => ({ ok: false, status: 0, error: "network" });
+  return _driveTimed(async (signal) => {
+    try {
+      /** @type {RequestInit} */
+      const init = {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
       };
+      if (signal) init.signal = signal;
+      const res = await fetch(_OAUTH_TOKEN_URL, init);
+      /** @type {Record<string, unknown>} */
+      let json;
+      try { json = await res.json(); } catch { json = {}; }
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          error: typeof json.error === "string" ? json.error : "http_error",
+        };
+      }
+      return {
+        ok: true,
+        access_token: typeof json.access_token === "string" ? json.access_token : "",
+        // Only present when Google rotates — caller checks for non-null/non-empty.
+        refresh_token: typeof json.refresh_token === "string" && json.refresh_token
+          ? json.refresh_token : null,
+        expires_in: typeof json.expires_in === "number" ? json.expires_in : 3600,
+      };
+    } catch {
+      return network();
     }
-    return {
-      ok: true,
-      access_token: typeof json.access_token === "string" ? json.access_token : "",
-      // Only present when Google rotates — caller checks for non-null/non-empty.
-      refresh_token: typeof json.refresh_token === "string" && json.refresh_token
-        ? json.refresh_token : null,
-      expires_in: typeof json.expires_in === "number" ? json.expires_in : 3600,
-    };
-  } catch {
-    return { ok: false, status: 0, error: "network" };
-  }
+  }, network);
 }
 
 // Revoke an access (or refresh) token via Google's /revoke endpoint. Best
@@ -388,7 +398,7 @@ async function fetchUserInfo(token) {
 const DRIVE_TIMEOUT_MS = 30_000;
 
 /**
- * Run one Drive operation (the request and the reading of its body) under DRIVE_TIMEOUT_MS. `run` gets the signal to hand to
+ * Run one Drive operation (the request and the reading of its body) under DRIVE_TIMEOUT_MS; refreshAccessToken uses it too. `run` gets the signal to hand to
  * fetch; past the limit the request is aborted and `onTimeout()` is the result. A timer rather than AbortSignal.timeout, as in
  * fetchUserInfo: it ends the wait where AbortController is missing too.
  * @template T

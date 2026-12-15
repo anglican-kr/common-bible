@@ -414,6 +414,36 @@ test("23. refreshAccessToken: refresh_token이 빈 문자열로 와도 null로 �
   assert.equal(result.refresh_token, null);
 });
 
+// 「파일도 삭제」의 401 갱신은 동기화 잠금 안에서 이 요청을 기다린다. 답이 없으면 다른 탭이 모두 기다리므로, 드라이브
+// 요청과 같이 30초가 지나면 중단하고 네트워크 실패와 같은 값으로 끝낸다(상태 기계는 그 값을 OFFLINE으로 읽는다).
+test("23b. refreshAccessToken: 답이나 본문이 오지 않으면 30초 뒤 요청을 취소하고 네트워크 실패로 끝낸다", async () => {
+  const never = () => new Promise(() => {});
+  const cases = [
+    ["no answer", (_url, init) => { signals.push(init.signal); return never(); }],
+    ["no body", async (_url, init) => {
+      signals.push(init.signal);
+      return { ok: true, status: 200, headers: { get: () => null }, json: never };
+    }],
+  ];
+  /** @type {AbortSignal[]} */
+  const signals = [];
+  for (const [name, fetch] of cases) {
+    /** @type {(() => void)[]} */
+    const timers = [];
+    const { transport, ctx } = loadTransport({ fetch });
+    ctx.setTimeout = (fn, delay) => { assert.equal(delay, 30_000, name); timers.push(fn); return timers.length; };
+    ctx.clearTimeout = () => {};
+    let settled = false;
+    const pending = transport.refreshAccessToken("rt", "id").then((r) => { settled = true; return r; });
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(settled, false, `${name}: 30초 전에는 기다린다`);
+    assert.equal(timers.length, 1, name);
+    timers[0]();
+    assert.deepEqual(norm(await pending), { ok: false, status: 0, error: "network" }, name);
+    assert.equal(signals.at(-1)?.aborted, true, `${name}: 보낸 요청은 취소한다`);
+  }
+});
+
 // ── Drive REST — 실패를 「없음」 · 「성공」과 같은 값으로 돌려주지 않는다 ─────────
 // coding-pitfalls §28. 파일 찾기는 「없음」(2xx · fileId null)과 「실패」(그 밖의 status, 0 = 네트워크 ·
 // 읽지 못한 응답)를 가르고, 본문을 읽지 못한 2xx 내려받기는 status 0(실패)이다.

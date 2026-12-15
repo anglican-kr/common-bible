@@ -519,6 +519,20 @@ test("16. reading-log entries go to their UTC year's file; an unchanged year is 
   assert.equal(world.body(A.name("reading-log", 2026)).data.length, 2);
 });
 
+test("16b. a read whose time gives a year past 9999 makes no file and is not uploaded every cycle", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  const ms = Date.UTC(2026, 5, 1);   // a time in milliseconds, not seconds: year 58,000 and more
+  A.edit((d) => { d.reading = { log: [[Date.UTC(2026, 0, 2) / 1000, "gen", 2, 60], [ms, "gen", 3, 60]] }; });
+  await A.run();
+  assert.deepEqual(world.names().filter((n) => n.includes("reading-log")), [A.name("reading-log", 2026)]);
+
+  const out = await A.run();
+  assert.equal(out.type, "done");
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"], "고친 것이 없으면 목록 한 번");
+  assert.ok(A.doc().reading.log.some((e) => e[0] === ms), "그 기록은 이 기기의 문서에 남는다");
+});
+
 test("17. the device file is written when missing or older than 24 h, not otherwise; a receive-only cycle never writes it", async () => {
   const world = makeDriveWorld();
   const A = loadDevice({ world, standalone: true });
