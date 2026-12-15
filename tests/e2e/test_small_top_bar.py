@@ -223,9 +223,10 @@ def test_date_length_is_chosen_by_the_longest_date(browser):
     ctx.close()
 
 
-# 2026-11-29에 다시 잰 폭이다. 글자 24px의 「12월 28일」은 폭 320px에는 들어가고, 319-305px에서 한 단계, 304-296px에서 두 단계를 줄인다.
-# 320px은 상단 바 아이콘을 키운 뒤에도(2026-11-29) 줄이지 않는다. ‹ ›가 날짜 바로 오른쪽으로 옮긴 뒤(ADR-085)에도 글자의 자리는 그보다 넓다
-@pytest.mark.parametrize("width, step", [(320, None), (310, "title-shrink-1"), (300, "title-shrink-2")])
+# CI(Ubuntu의 글꼴)에서 잰 폭이다. 2026-11-29에는 글자 24px의 「12월 28일」이 폭 320px에는 들어가고, 319-305px에서 한 단계, 304-296px에서
+# 두 단계를 줄였다. ‹ ›를 날짜 바로 오른쪽으로 옮기며(ADR-085) 글자의 자리가 5.6px 넓어져(‹의 겹침이 0.1rem에서 8px로) 한 단계는 313-300px쯤,
+# 두 단계는 298-291px쯤이다. 300px은 2026-12-15에 CI에서 한 단계였다
+@pytest.mark.parametrize("width, step", [(320, None), (310, "title-shrink-1"), (295, "title-shrink-2")])
 def test_date_shrinks_its_font_when_even_the_shortest_length_does_not_fit(browser, width, step):
     """③ 글자 24px에서 폭 320px은 「12월 28일」이 그대로 들어가고, 그보다 좁으면 장 제목처럼 제목 글씨를 한 단계씩 줄인다. 잘리지 않는다."""
     ctx = _context(browser, width=width, height=568, font=24)
