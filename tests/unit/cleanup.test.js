@@ -57,7 +57,8 @@ test("serverNow is the newest modifiedTime among this host's device files and sy
   const files = [
     file(`bookmarks-${ME}.json`, NOW - 5 * DAY),
     file(`device-${B}.json`, NOW - 3 * DAY),
-    file(`notes-${C}.json`, NOW - 2 * DAY),           // a later build's kind of a device: still this host's device file
+    file(`notes-${C}.json`, NOW + 5 * DAY),           // a kind this build does not read: who set its time is unknown
+    file(`reading-log-${B}-2026.json`, NOW - 2 * DAY), // a suffixed file of a known kind counts
     file("sync.json", NOW - DAY),
     file(`dev-bookmarks-${ME}.json`, NOW + 10 * DAY), // another host
     file("dev-sync.json", NOW + 10 * DAY),            // another host
@@ -71,6 +72,18 @@ test("serverNow is the newest modifiedTime among this host's device files and sy
   assert.equal(S.serverNow([file("notes-index.json", NOW), file(`dev-device-${B}.json`, NOW)]), null);
   // On a dev page the dev- names count and the production ones do not.
   assert.equal(load("dev-").serverNow(files), NOW + 10 * DAY);
+});
+
+test("an unknown-kind file of a device does not raise serverNow and still keeps its device from being picked", () => {
+  const S = load();
+  const b = deviceFiles(B, NOW - 300 * DAY);
+  const later = file(`notes-${B}.json`, NOW + 400 * DAY);
+  const c = deviceFiles(C, NOW - 120 * DAY);
+  const files = [...mine(), ...b, later, ...c];
+  const picked = plain(S.pick({ files, others: noted(files), deviceId: ME }));
+  assert.equal(picked.now, NOW);
+  // B is left out for its unknown file; C is aged against Drive's time, not the unknown file's.
+  assert.deepEqual(picked.devices.map((x) => x.deviceId), [C]);
 });
 
 test("a device is aged when its newest file is more than STALE_MS before serverNow: at exactly STALE_MS it stays, one second past it goes", () => {
@@ -293,4 +306,51 @@ test("stillHolds is false when a file's checksum or version differs, a file of t
   assert.equal(S.stillHolds(first, second([]), old), true);
   // Another device's or another sync.json's change does not matter.
   assert.equal(S.stillHolds(first, second([...b, ...c.map((f) => ({ ...f, md5: "x" })), file("sync.json", NOW)]), aged), true);
+});
+
+test("two device files of one name of which only one holds deleteRequested are no request; the device is still picked once aged", () => {
+  const S = load();
+  const make = (age) => {
+    const b = deviceFiles(B, NOW - age);
+    const second = file(`device-${B}.json`, NOW - age);
+    const list = [...b, second];
+    const files = [...mine(), ...list];
+    const info = b.find((f) => f.name.startsWith("device-"));
+    return { files, others: noted(files, { [info.id]: { deleteRequested: true } }), info, second };
+  };
+  const young = make(DAY);
+  assert.deepEqual(plain(S.pick({ files: young.files, others: young.others, deviceId: ME })).devices, []);
+  const old = make(120 * DAY);
+  const picked = plain(S.pick({ files: old.files, others: old.others, deviceId: ME }));
+  assert.deepEqual(picked.devices.map((x) => [x.deviceId, x.why]), [[B, "aged"]]);
+  assert.deepEqual(picked.devices[0].files.slice(-2).map((f) => f.id).sort(), [old.info.id, old.second.id].sort());
+  // Both marked: a request.
+  const both = { ...young.others, [young.second.id]: { name: young.second.name, md5: young.second.md5, deleteRequested: true } };
+  assert.deepEqual(plain(S.pick({ files: young.files, others: both, deviceId: ME })).devices.map((x) => x.why), ["requested"]);
+});
+
+test("pick on a dev page takes the dev- device and dev-sync.json, never the production names; a production page the converse", () => {
+  const files = [
+    ...deviceFiles(ME, NOW, "dev-"), ...mine(),
+    ...deviceFiles(B, NOW - 120 * DAY, "dev-"), file("dev-sync.json", NOW - 120 * DAY),
+    ...deviceFiles(C, NOW - 120 * DAY), file("sync.json", NOW - 120 * DAY),
+  ];
+  const others = noted(files);
+  const dev = plain(load("dev-").pick({ files, others, deviceId: ME }));
+  assert.deepEqual(dev.devices.map((x) => x.deviceId), [B]);
+  assert.ok(dev.devices[0].files.every((f) => f.name.startsWith("dev-")));
+  assert.deepEqual(dev.legacy.map((x) => x.files[0].name), ["dev-sync.json"]);
+  const prod = plain(load("").pick({ files, others, deviceId: ME }));
+  assert.deepEqual(prod.devices.map((x) => x.deviceId), [C]);
+  assert.ok(prod.devices[0].files.every((f) => !f.name.startsWith("dev-")));
+  assert.deepEqual(prod.legacy.map((x) => x.files[0].name), ["sync.json"]);
+});
+
+test("aged devices of the same newest time go in device id order", () => {
+  const S = load();
+  // B sorts after C by id ("7c9e…" > "16fd…"); listed first, B must not win for being first.
+  const files = [...mine(), ...deviceFiles(B, NOW - 120 * DAY), ...deviceFiles(C, NOW - 120 * DAY)];
+  assert.deepEqual(plain(S.pick({ files, others: noted(files), deviceId: ME })).devices.map((x) => x.deviceId), [C]);
+  const flipped = [...mine(), ...deviceFiles(C, NOW - 120 * DAY), ...deviceFiles(B, NOW - 120 * DAY)];
+  assert.deepEqual(plain(S.pick({ files: flipped, others: noted(flipped), deviceId: ME })).devices.map((x) => x.deviceId), [C]);
 });

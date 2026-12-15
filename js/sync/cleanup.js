@@ -4,7 +4,7 @@
 // module only picks: from a listing and the other-file entries of the file record (drive-book.js `others`). No Drive
 // request and no device clock; the cycle (cycle.js) uploads, lists again and deletes.
 //
-// - Time is Drive's: "now" is the latest modifiedTime of this host's files in the listing (해석 2).
+// - Time is Drive's: "now" is the latest modifiedTime of this host's files this build reads, in the listing (해석 2).
 // - A device is aged when its newest file is more than STALE_MS before now; a file with no readable modifiedTime keeps
 //   it from being aged (해석 3). A device asked for deletion when the entry of its device info file, noted at the
 //   checksum listed now, holds deleteRequested (해석 4).
@@ -34,10 +34,13 @@
     return Number.isFinite(t) ? t : null;
   }
 
-  // A file of this host whose time Drive set and the app reads: a device's file of any kind, or sync.json. Another
-  // host's files and other names are left out: nobody knows who wrote them (해석 2).
+  // A file of this host this build reads: a device's file of a known kind (suffixed ones too), or sync.json. Every
+  // version that writes them leaves modifiedTime to Drive, so none is later than the real time. Another host's files,
+  // other names and a device's file of a kind this build does not know (a later build, the note experiment) are left
+  // out: nobody knows who wrote them, nor whether the writer set the time (해석 2). A device's age still goes by all
+  // its files (해석 3).
   /** @param {DriveListedFile} f */
-  const ofHost = (f) => f.name === window.syncDriveFiles.legacyName() || window.syncDriveFiles.ownerOf(f.name) !== null;
+  const ofHost = (f) => f.name === window.syncDriveFiles.legacyName() || window.syncDriveFiles.parseName(f.name) !== null;
 
   /** @param {DriveListedFile[]} files @returns {number | null} */
   function serverNow(files) {
