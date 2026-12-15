@@ -1824,10 +1824,12 @@ function mountPickerHead() {
   const wasInBar = p.title.parentElement !== p.head;
   if (wasInBar) {
     p.head.prepend(p.title, p.heading);
-    // 상단 바에서 고정한 폭(views.js `fitDateCell`, ADR-085 §2)은 패널 안에서 쓰지 않는다
-    for (const node of [p.title, ...p.title.querySelectorAll(".fit-text"), ...p.heading.querySelectorAll(".fit-text")]) if (node instanceof HTMLElement) node.style.minWidth = "";
-    // 상단 바에서 줄인 표기(「1월」)를 패널 안에서는 쓰지 않는다. 패널 안의 머리는 줄이지 않는다(큰 화면의 팝오버와 같다)
-    for (const holder of [...p.title.querySelectorAll(".fit-text"), ...p.heading.querySelectorAll(".fit-text")]) if (holder instanceof HTMLElement) holder.dataset.len = "0";
+    // 상단 바에서 줄인 표기(「1월」)와 고정한 폭(views.js `fitDateCell`, ADR-085 §2)을 패널 안에서는 쓰지 않는다. 패널 안의 머리는 줄이지 않는다
+    // (큰 화면의 팝오버와 같다)
+    p.title.style.minWidth = "";
+    for (const holder of [...p.title.querySelectorAll(".fit-text"), ...p.heading.querySelectorAll(".fit-text")]) {
+      if (holder instanceof HTMLElement) { holder.dataset.len = "0"; holder.style.minWidth = ""; }
+    }
   }
   if (p.prev.parentElement !== p.steps) p.steps.append(p.prev, p.next);
   // 열린 채 상단 바가 날짜 줄이 아닌 화면(실패 화면)으로 바뀌었으면 머리는 패널 안에 보인다(CSS). 거기서 포커스를 돌려준다

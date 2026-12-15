@@ -574,9 +574,9 @@ def test_month_nav_keeps_keyboard_focus_on_the_pressed_control(desktop_context):
     page.locator("#page-title .lect-today").focus()
     # 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 그 화면에는 「오늘」이 없어(ADR-084 §1) 포커스는 날짜 고르기 단추에 있다
     page.keyboard.press("Enter")
-    page.wait_for_url(re.compile(rf"{BASE}/lectionary(\?office=\w+.*)?$"))
-    page.wait_for_selector("#page-title .lect-date", timeout=20_000)
-    assert _focused(page)["key"] == "date-picker-title"
+    page.wait_for_selector(".lectionary", timeout=20_000)
+    page.wait_for_function("() => document.activeElement?.dataset?.focusKey === 'date-picker-title'")
+    assert not page.url.endswith("office=auto")   # 시각으로 고른 탭의 주소로 고쳐 썼다(ADR-066 §3)
     _open(page, "calendar/9999-11")
     page.locator(".lect-datenav-btn[aria-label='다음 달']").focus()
     page.keyboard.press("Enter")
@@ -2809,7 +2809,7 @@ def test_settings_from_another_device_redraw_the_list_under_the_open_calendar(mo
     # 상단 바에 목록의 달과 그 ‹ ›가 돌아왔다)
     assert page.evaluate("""() => { const bar = document.getElementById('page-title');
         const head = bar.querySelector(':scope > .lect-bar-title > button.cal-picker-title');
-        return !!head && head.getClientRects().length > 0 && bar.querySelectorAll(':scope > .lect-bar-end > .cal-picker-step').length === 2
+        return !!head && head.getClientRects().length > 0 && bar.querySelectorAll(':scope > .lect-bar-title > .cal-picker-step').length === 2
           && !bar.querySelector('.lect-date').getClientRects().length; }""")
     _press(page, ".cal-picker-trigger")   # 새로 그린 아이콘으로 닫는다
     page.wait_for_timeout(500)
