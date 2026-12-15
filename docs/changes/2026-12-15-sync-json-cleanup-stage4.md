@@ -2,6 +2,7 @@
 date: 2026-12-15
 branch: docs/sync-json-cleanup-stage4
 title: "docs: 4단계에서 sync.json을 반드시 정리한다는 결정"
+pr: 951
 ---
 
 ## 요약
