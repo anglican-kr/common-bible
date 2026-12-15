@@ -37,7 +37,7 @@ import {
   applyTitleCompactness, buildFitText,
 } from "./views.js";
 import {
-  shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
+  LECTIONARY_TODAY_BY_TIME, shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
   CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME,
 } from "./lectionary.js";
 import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
@@ -118,12 +118,6 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
 // block and lectionary's LECTIONARY_MODEL block alongside, so parseDate /
 // addDays / liturgicalYearOf / shortName / statusSuffix are the real functions.
 // Names here must not collide with those blocks — they share one vm context.
-
-/**
- * 오늘의 전례독서 주소. 탭은 전례독서 화면이 기기의 시각으로 고른다(ADR-066 §2). 오늘은 날짜 없이 `/lectionary`라 다음 날 다시 열면 그날이다.
- * 목록의 줄도 같은 쿼리(`?office=auto`)를 붙인다.
- */
-const LECTIONARY_TODAY_BY_TIME = "/lectionary?office=auto";
 
 /** 월간 표 — 6주 × 7일. 달마다 줄 수가 바뀌지 않아 이전/다음 달로 넘겨도 표가 뛰지 않는다(설계서 §4.9 의 42칸). */
 const CAL_WEEKS = 6;

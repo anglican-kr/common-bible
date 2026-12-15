@@ -1002,6 +1002,8 @@ test("buildLectionaryModel: 사계재 날 — 초기 선택은 격자, 색은 �
   assert.strictEqual(m.cycle, "짝수해");
   assert.strictEqual(m.hrefs.prev, "/lectionary/2026-09-15");
   assert.strictEqual(m.hrefs.next, "/lectionary/2026-09-17");
+  // 「오늘」은 탭을 시각으로 고른다(ADR-084 §2)
+  assert.strictEqual(m.hrefs.today, "/lectionary?office=auto");
   // 초기 선택(격자)의 href는 쿼리가 없고, 다른 후보는 obs를 싣는다.
   assert.strictEqual(m.choices[1].href, "/lectionary/2026-09-16");
   assert.ok(m.choices[0].href.startsWith("/lectionary/2026-09-16?obs="));
@@ -1728,7 +1730,7 @@ const officeReading = (slotName, label, refs, extra = {}) => ({ slot: slotName, 
 const officeDay = (morning, evening) => ({ date: "2026-11-26", cycle: 2, morning, evening });
 const officeRow = (id, extra = {}) => ({ id, title: id, name: null, cycle: 2, eve: false, ...extra });
 
-test("buildOfficeTabModel: 머리는 그날의 이름과 색, 그 기도에 쓴 줄의 해다. 날짜 이동과 「오늘」은 같은 탭으로 간다", () => {
+test("buildOfficeTabModel: 머리는 그날의 이름과 색, 그 기도에 쓴 줄의 해다. 날짜 이동은 같은 탭으로, 「오늘」은 시각으로 고르는 주소로 간다", () => {
   const psalm = officeReading("psalm", "시편 131, 132, [133]", [{ chapter: 131, verseSpec: "all" }]);
   const office = officeDay(
     { row: officeRow("ordinary-34-thu-c2"), readings: [psalm] },
@@ -1741,18 +1743,18 @@ test("buildOfficeTabModel: 머리는 그날의 이름과 색, 그 기도에 쓴 
   assert.strictEqual(m.eveName, null);
   assert.strictEqual(m.loaded, true);
   same(m.readings, [psalm]);
-  same(m.hrefs, { prev: "/lectionary/2026-11-25?office=morning", next: "/lectionary/2026-11-27?office=morning", today: "/lectionary?office=morning" });
+  same(m.hrefs, { prev: "/lectionary/2026-11-25?office=morning", next: "/lectionary/2026-11-27?office=morning", today: "/lectionary?office=auto" });
   assert.strictEqual(m.rite, false);
-  // 예식문으로 보면 날짜 이동과 「오늘」도 예식문이다(ADR-059 §1)
+  // 예식문으로 보면 날짜 이동도 예식문이다(ADR-059 §1). 「오늘」은 탭과 형식을 시각과 설정으로 고른다(ADR-084 §2)
   const r = ctx.buildOfficeTabModel(dayModel("2026-11-26"), "evening", office, true, "rite");
   assert.strictEqual(r.rite, true);
-  same(r.hrefs, { prev: "/lectionary/2026-11-25?office=evening&rite=1", next: "/lectionary/2026-11-27?office=evening&rite=1", today: "/lectionary?office=evening&rite=1" });
+  same(r.hrefs, { prev: "/lectionary/2026-11-25?office=evening&rite=1", next: "/lectionary/2026-11-27?office=evening&rite=1", today: "/lectionary?office=auto" });
   // 요일별 송가로 보면 그것도 이어 간다
   const w = ctx.buildOfficeTabModel(dayModel("2026-11-26"), "evening", office, true, "weekly");
   assert.strictEqual(w.rite, true);
   same(w.hrefs, {
     prev: "/lectionary/2026-11-25?office=evening&rite=1&canticles=1", next: "/lectionary/2026-11-27?office=evening&rite=1&canticles=1",
-    today: "/lectionary?office=evening&rite=1&canticles=1",
+    today: "/lectionary?office=auto",
   });
 });
 
@@ -1780,7 +1782,7 @@ test("buildOfficeTabModel: 성무일과 독서 표를 받지 못했으면 독서
   assert.strictEqual(m.loaded, false);
   same(m.readings, []);
   assert.strictEqual(m.cycle, null);
-  assert.strictEqual(m.hrefs.today, "/lectionary?office=evening");
+  assert.strictEqual(m.hrefs.today, "/lectionary?office=auto");
 });
 
 test("buildOfficeTabModel: 밤기도의 머리는 그날의 이름과 색뿐이고, 독서 표를 받지 못했어도 실패가 아니다(ADR-068 §1)", () => {
@@ -1801,7 +1803,7 @@ test("buildOfficeTabModel: 밤기도의 머리는 그날의 이름과 색뿐이�
     assert.strictEqual(m.loaded, true);
     assert.strictEqual(m.rite, true, "밤기도는 늘 예식문이다");
     same(m.readings, []);
-    same(m.hrefs, { prev: "/lectionary/2026-12-23?office=compline", next: "/lectionary/2026-12-25?office=compline", today: "/lectionary?office=compline" });
+    same(m.hrefs, { prev: "/lectionary/2026-12-23?office=compline", next: "/lectionary/2026-12-25?office=compline", today: "/lectionary?office=auto" });
   }
 });
 
@@ -1814,7 +1816,7 @@ test("buildOfficeTabModel: 낮기도의 머리도 그날의 이름과 색뿐이�
   assert.strictEqual(m.loaded, true);
   assert.strictEqual(m.rite, true);
   same(m.readings, []);
-  same(m.hrefs, { prev: "/lectionary/2026-12-05?office=midday", next: "/lectionary/2026-12-07?office=midday", today: "/lectionary?office=midday" });
+  same(m.hrefs, { prev: "/lectionary/2026-12-05?office=midday", next: "/lectionary/2026-12-07?office=midday", today: "/lectionary?office=auto" });
 });
 
 test("officeOptionalTest: 생략할 수 있는 절은 그 절만, 시편이 아닌 칸의 「all」은 그 조각 전체다", () => {
@@ -1895,6 +1897,25 @@ test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
   same([1019, 1020].map((m) => ctx.officeTabAt(m, false)), [null, "evening"]);
   same([839, 840].map((m) => ctx.officeTabAt(m, true, 900)), ["midday", null]);
   same([1033, 1034].map((m) => ctx.officeTabAt(m, false, 1034)), [null, "evening"]);
+});
+
+test("slotStartAt: 독서만이면 시간대가 0시, 10시, 해 질 때에 나뉜다(ADR-084 §3)", () => {
+  same([0, 599, 600, 1019, 1020, 1439].map((m) => ctx.slotStartAt(m, false, 1020, "12-15")), [0, 0, 600, 600, 1020, 1020]);
+  // 해 지는 시각을 쓰면 그 분에서 나뉜다
+  same([1033, 1034].map((m) => ctx.slotStartAt(m, false, 1034, "12-15")), [600, 1034]);
+});
+
+test("slotStartAt: 예식문 전체이면 5시, 11시, 14시, 21시에도 나뉘어 감사성찬례와 밤기도가 두 칸씩이다(ADR-084 §3)", () => {
+  same([299, 300, 630, 660, 839, 870, 1020, 1259, 1260].map((m) => ctx.slotStartAt(m, true, 1020, "12-15")),
+    [0, 300, 600, 660, 660, 840, 1020, 1020, 1260]);
+  // 10시대의 감사성찬례와 14시 이후의 감사성찬례는 탭이 같아도 시작이 다르다
+  assert.notStrictEqual(ctx.slotStartAt(H(10) + 30, true, 1020, "12-15"), ctx.slotStartAt(H(14) + 30, true, 1020, "12-15"));
+});
+
+test("slotStartAt: 12월 25일에는 성탄 밤과 새벽의 처음과 끝에서도 나뉜다(ADR-083 §2, ADR-084 §3)", () => {
+  same([299, 300, 419, 420, 599, 600].map((m) => ctx.slotStartAt(m, false, 1020, "12-25")), [0, 300, 300, 420, 420, 600]);
+  // 다른 날의 독서만에서는 그 시각에 나뉘지 않는다
+  same([300, 420].map((m) => ctx.slotStartAt(m, false, 1020, "12-24")), [0, 0]);
 });
 
 test("eveningLiturgyId: 저녁 후보의 id, 없으면 null(ADR-074 §5)", () => {

@@ -209,6 +209,11 @@ const NO_PICKS = { of: {}, href: () => "" };
 // 감사성찬례 평일의 해와 이름이 같다(사용자 결정 2026-12-02). 감사성찬례의 해(가해 등)는 한 머리에 함께 적지 않는다(ADR-057 §3).
 /** @type {Record<1 | 2, string>} */
 const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
+/**
+ * 「오늘」이 가는 주소(ADR-084 §2, ADR-066 §2). 캘린더와 전례독서의 「오늘」이 같고, 탭은 전례독서 화면이 기기의 시각으로 고른다. 오늘은 날짜 없이
+ * `/lectionary`라 다음 날 다시 열면 그날이다.
+ */
+const LECTIONARY_TODAY_BY_TIME = "/lectionary?office=auto";
 
 /**
  * 시각으로 고르는 탭(ADR-074 §1. ADR-066 §1, ADR-068 §2, ADR-071 §2의 시각표를 대체했다). 0시부터 아침기도, 10시부터 감사성찬례(null), 해 질 때부터
@@ -1085,7 +1090,7 @@ function buildOfficeTabModel(day, tab, office, loaded, form = "readings") {
     loaded: fixed || loaded,
     readings: prayer ? prayer.readings : [],
     rite: fixed || form !== "readings",
-    hrefs: { prev: stepHref(day.date, -1, tab, form), next: stepHref(day.date, 1, tab, form), today: `/lectionary${officeQuery(tab, form)}` },
+    hrefs: { prev: stepHref(day.date, -1, tab, form), next: stepHref(day.date, 1, tab, form), today: LECTIONARY_TODAY_BY_TIME },
   };
 }
 
@@ -1185,6 +1190,22 @@ function timedLiturgyId(candidates, minutes, eveningStart) {
   if (minutes >= eveningStart) return eveningLiturgyId(candidates);
   const timed = TIMED_EUCHARISTS.find((t) => minutes >= t.from && minutes < t.to);
   return timed && candidates.some((c) => c.observance.id === timed.id && c.status === "proper") ? timed.id : null;
+}
+
+/**
+ * 시각으로 탭을 고르는 표에서 그 시각이 든 칸(시간대)이 시작하는 분(ADR-084 §3). 같은 날 두 시각의 시작이 같으면 같은 시간대다. 칸은 `officeTabAt`이
+ * 고르는 탭이 바뀌는 때와 그날 시각으로 여는 성탄 감사성찬례(`TIMED_EUCHARISTS`)의 처음과 끝에서 나뉜다. 그래서 「예식문 전체」의 10시대 감사성찬례와
+ * 14시부터의 감사성찬례, 자정부터의 밤기도와 21시부터의 밤기도는 탭이 같아도 다른 칸이다. 성 토요일의 저녁 전례(ADR-074 §5)는 해 질 때 시작해 이미
+ * 칸의 경계다.
+ * @param {number} minutes  기기 시각(자정부터의 분) @param {boolean} rite  설정 「성무일과」가 예식문 전체인가
+ * @param {number} eveningStart  저녁기도를 여는 시각(`officeTabAt`과 같다) @param {string} monthDay  그날의 "MM-DD"
+ * @returns {number}
+ */
+function slotStartAt(minutes, rite, eveningStart, monthDay) {
+  const starts = [0, 10 * 60, eveningStart];
+  if (rite) starts.push(5 * 60, 11 * 60, 14 * 60, 21 * 60);
+  for (const t of TIMED_EUCHARISTS) if (t.monthDay === monthDay) starts.push(t.from, t.to);
+  return Math.max(...starts.filter((s) => s <= minutes));
 }
 
 /**
@@ -1537,7 +1558,7 @@ function buildLectionaryModel(resolved, query, groupsOf, collectEntries, storedT
     hrefs: {
       prev: stepHref(date, -1),
       next: stepHref(date, 1),
-      today: "/lectionary",
+      today: LECTIONARY_TODAY_BY_TIME,
       tracks: trackHrefs,
       options: optionHrefs,
       collects: collects.map((_, j) => hrefFor(date, { ...base, collect: j + 1 }, defaults)),
@@ -3544,7 +3565,7 @@ function nextReadingHref(found) {
 
 // 캘린더 탭(calendar.js — ADR-038 §2 A2)이 같은 이름 · 날짜 · 색 규칙을 쓴다(복제 금지 — 칸 · 줄의 이름이 전례독서 목록과 같아야 한다).
 export {
-  renderLectionaryView, buildLectionaryModel,
+  renderLectionaryView, buildLectionaryModel, LECTIONARY_TODAY_BY_TIME,
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
   CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME,
 };
