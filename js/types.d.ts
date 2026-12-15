@@ -617,6 +617,57 @@ export interface SyncDriveFilesApi {
   deviceInfo: (o: { ua: string; standalone: boolean; appVersion: string; firstConnected: string; deleteRequested?: boolean }) => DeviceInfoData;
 }
 
+// ── Drive file book (js/sync/drive-book.js, 2단계 계획 작업 4) ──────────────────
+
+/** What this device noted about one of its own files (해석 3, 5, 10). */
+export interface OwnFileEntry {
+  id: string;
+  version: string;
+  md5: string;
+  /** dataHash of the data last sent with a success. */
+  sent?: string;
+  /** dataHash of the data being sent, written before the upload. */
+  sending?: string;
+  deleteRequested?: boolean;
+  /** Device time (ms) this device last wrote the file; for the device info file. */
+  writtenAt?: number;
+}
+
+/** A file of another device (or sync.json) read last; `skipped` when its body was not a file of that name (해석 9). */
+export interface OtherFileEntry { name: string; md5: string; skipped?: boolean; }
+
+/** localStorage "bible-drive-files" (해석 3), plus `loadedGen`, which is not stored. */
+export interface FilesBook {
+  v: 1;
+  gen: string;
+  /** The account hash (syncAccounts.accountHash). */
+  account: string;
+  deviceId: string;
+  /** "YYYY-MM-DD"; null until set. */
+  firstConnected: string | null;
+  /** By this device's file name. */
+  own: { [name: string]: OwnFileEntry };
+  /** By Drive file id. */
+  others: { [fileId: string]: OtherFileEntry };
+  /** By this device's file name: dataHash of the data last merged or sent (해석 1). */
+  base: { [name: string]: string };
+  /** This device's file names to upload whatever the hashes say. */
+  forced: string[];
+  /** Drive file ids of the last listing. */
+  listed: string[];
+  /** The stored record's gen when the book was loaded (null: none); save writes only over that record. Not stored. */
+  loadedGen: string | null;
+}
+
+export interface SyncDriveBookApi {
+  /** "bible-drive-files" */
+  KEY: string;
+  /** The record of this account and device id; an empty book (nothing forced) when missing, damaged or another's. */
+  load: (account: string, deviceId: string) => FilesBook;
+  /** false on a page that may not write, when the stored record is not the one loaded (its gen), or when storage refuses. */
+  save: (book: FilesBook) => boolean;
+}
+
 // ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────
 
 // transport.js fetchUserInfo: `sub` and `email` are null when the answer lacks them (or on failure).
@@ -1958,6 +2009,7 @@ declare global {
     syncStoreV2: SyncStoreV2;
     syncAccounts: SyncAccountsApi;
     syncDriveFiles: SyncDriveFilesApi;
+    syncDriveBook: SyncDriveBookApi;
     syncDebugLog: SyncDebugLog;
     refreshStore: RefreshTokenStore;
     bibleAudioCache: BibleAudioCache;

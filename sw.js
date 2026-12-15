@@ -101,6 +101,7 @@ const SHELL_FILES = [
   "/js/sync/transport.js",
   "/js/sync/store-v2.js",
   "/js/sync/drive-files.js",
+  "/js/sync/drive-book.js",
   "/js/sync/accounts.js",
   "/js/sync/state-machine.js",
   "/js/pre-fetch.js",

@@ -521,6 +521,30 @@ export function loadDriveFiles({ initialStorage = {} } = {}) {
   return { files: ctx.syncDriveFiles, store: ctx.syncStoreV2, localStorage, ctx };
 }
 
+// ── drive-book loader (js/sync/drive-book.js, 2단계 계획 작업 4) ────────────────
+// The real store-v2.js, drive-files.js and drive-book.js in one vm context on one fake localStorage, as index.html
+// loads them; `accounts: true` adds accounts.js after them (it loads after drive-book.js in index.html), so save sees
+// syncAccounts.writable(). drive-book.js clears keys when it loads: pass the stored values as `initialStorage`.
+
+const DRIVE_BOOK_PATH = path.resolve(__dirname, "../../js/sync/drive-book.js");
+
+/** @param {{ initialStorage?: Record<string, string>, accounts?: boolean }} [opts] */
+export function loadDriveBook({ initialStorage = {}, accounts = false } = {}) {
+  const localStorage = makeLocalStorage(initialStorage);
+  const ctx = {
+    localStorage,
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date,
+    console, Error, TypeError, isNaN, parseInt,
+  };
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_FILES_PATH, "utf8")), ctx, { filename: "drive-files.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  if (accounts) vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
+  return { book: ctx.syncDriveBook, store: ctx.syncStoreV2, accounts: ctx.syncAccounts, localStorage, ctx };
+}
+
 // ── account pages (state-machine tests across pages, ADR-082) ────────────────
 // One page = the real store-v2.js, accounts.js and state-machine.js in one vm context (loadAccounts plus the machine),
 // with a fake Google whose tokens carry the account's sub and a fake Drive holding one file per account. `shareWith`
