@@ -127,6 +127,32 @@ test("unwrap: the shape of each feature", () => {
   assert.equal(of("device", "x"), null);
 });
 
+test("unwrap: a setting or the reading position without a numeric _u, or a tombstone that is no number, skips the file", () => {
+  const { files, store } = prod();
+  const of = (kind, data) => files.unwrap(files.parseName(`${kind}-${DEV}.json`), { schemaVersion: 1, deviceId: DEV, data });
+  // What the merge would do with them: a value with no time stands over the empty default, and a tombstone that is no
+  // number drops the bookmark here without leaving a tombstone (the time of death is NaN).
+  const local = { bookmarks: { items: { b: { id: "b", type: "bookmark", parentId: null, _order: 0, _u: 5 } }, tombstones: {} }, settings: {}, lastRead: { v: null, _u: 0 } };
+  const merged = plain(store.mergeAll(local, [
+    files.docFrom("settings", { theme: { v: "dark" } }),
+    files.docFrom("bookmarks", { items: {}, tombstones: { b: "x" } }),
+  ]));
+  assert.deepEqual(merged.settings.theme, { v: "dark" });
+  assert.deepEqual(merged.bookmarks, { items: {}, tombstones: {} });
+
+  assert.equal(of("settings", { theme: { v: "dark" } }), null);
+  assert.equal(of("settings", { fontSize: "big" }), null);
+  assert.equal(of("settings", { fontSize: { v: 18, _u: "1" } }), null);
+  assert.notEqual(of("settings", { fontSize: { v: 18, _u: 0 }, retired: { v: null, _u: 5 } }), null);
+  assert.notEqual(of("settings", {}), null);
+  assert.equal(of("position", {}), null);
+  assert.equal(of("position", { v: { bookId: "gen", chapter: 1 } }), null);
+  assert.notEqual(of("position", { v: null, _u: 0 }), null);
+  assert.equal(of("bookmarks", { items: {}, tombstones: { b: "x" } }), null);
+  assert.equal(of("bookmarks", { items: {}, tombstones: { b: null } }), null);
+  assert.notEqual(of("bookmarks", { items: { a: { _u: 1 } }, tombstones: { b: 5 } }), null);
+});
+
 // ── ownFiles ────────────────────────────────────────────────────────────────
 
 /** A doc with every feature: a folder with its expand state, a setting moved from the legacy keys at time 0, a reading

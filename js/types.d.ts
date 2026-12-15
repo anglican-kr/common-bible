@@ -668,6 +668,43 @@ export interface SyncDriveBookApi {
   save: (book: FilesBook) => boolean;
 }
 
+// ── Sync cycle (js/sync/cycle.js, 2단계 계획 작업 5) ──────────────────────────────
+
+/** What one cycle needs from the state machine. */
+export interface CycleDeps {
+  token: string;
+  /** A receive-only cycle (ADR-079 §1): it downloads and merges, and uploads nothing (the device info file neither). */
+  pull: boolean;
+  /** The settled account's hash (syncAccounts.accountHash): whose record of the Drive files to read. */
+  account: string;
+  appVersion: string;
+  /** Checked after every await: false when the cycle must stop (sign-out); the cycle then ends with "ended". */
+  isLive: (at: string) => boolean;
+  /** Checked right before every upload and delete, synchronously: true when the account moved; the cycle ends with "ended". */
+  accountMoved: (at: string) => boolean;
+  /** Saves the merged doc; anything but "saved" leaves this device as it was (the cycle uploads nothing). */
+  apply: (merged: SyncDoc, hadRemoteChanges: boolean, before: SyncDoc["settings"]) => SaveOutcome;
+}
+
+/**
+ * - done: `hasOthers` — the listing held a file of this host that is not this device's (another device's, sync.json);
+ *   `ownIds` — this device's files after the cycle, any suffix; `pending` — this device's files not written over because
+ *   they were not confirmed (a failed download, a skipped file) and, when the merge was not saved, every file that
+ *   needed an upload; `rerun` — a new device id was made: the next cycle is needed now.
+ * - fail: a failed listing, a 401 anywhere, a failed upload (the first ends the cycle), or `sending` not saved.
+ * - ended: stopped (sign-out, the account moved); the state machine dispatches nothing.
+ */
+export type CycleOutcome =
+  | { type: "done"; hasOthers: boolean; ownIds: string[]; pending: string[]; rerun: boolean }
+  | { type: "fail"; reason: "401" | "book_save" | `http_${number}` }
+  | { type: "ended" };
+
+export interface SyncCycleApi {
+  run: (deps: CycleDeps) => Promise<CycleOutcome>;
+  /** 「파일도 삭제」 after a cycle (해석 11의 4-5); 작업 7. true: the request written or the files deleted. */
+  finishDelete: (deps: CycleDeps, done: CycleOutcome) => Promise<{ ok: boolean; reason?: string }>;
+}
+
 // ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────
 
 // transport.js fetchUserInfo: `sub` and `email` are null when the answer lacks them (or on failure).
@@ -2010,6 +2047,7 @@ declare global {
     syncAccounts: SyncAccountsApi;
     syncDriveFiles: SyncDriveFilesApi;
     syncDriveBook: SyncDriveBookApi;
+    syncCycle: SyncCycleApi;
     syncDebugLog: SyncDebugLog;
     refreshStore: RefreshTokenStore;
     bibleAudioCache: BibleAudioCache;

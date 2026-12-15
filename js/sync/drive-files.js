@@ -55,11 +55,23 @@
     return JSON.stringify({ schemaVersion: SCHEMA_VERSION, deviceId, data });
   }
 
-  // Whether `data` has the shape of the feature's data (what ownFiles writes, deviceInfo for the device file).
+  /** @param {unknown} x @returns {boolean} */
+  const isTime = (x) => typeof x === "number" && Number.isFinite(x);
+  // A setting or the reading position: { v, _u } with a time. Merged without one, a value stood over the empty default
+  // { v: null, _u: 0 } and stayed in the doc without a time (작업 5).
+  /** @param {unknown} x @returns {boolean} */
+  const isTimed = (x) => isRecord(x) && isTime(x._u);
+
+  // Whether `data` has the shape of the feature's data (what ownFiles writes, deviceInfo for the device file). What the
+  // merge reads apart, entry by entry, is checked as far as a wrong entry would harm the merged doc: a tombstone that is
+  // no number made the time of death NaN and dropped the bookmark here without leaving a tombstone (작업 5).
   /** @param {FileKind} kind @param {unknown} data @returns {boolean} */
   function shapeFits(kind, data) {
     switch (kind) {
-      case "bookmarks": return isRecord(data) && isRecord(data.items) && isRecord(data.tombstones);
+      case "bookmarks":
+        return isRecord(data) && isRecord(data.items) && isRecord(data.tombstones) && Object.values(data.tombstones).every(isTime);
+      case "settings": return isRecord(data) && Object.values(data).every(isTimed);
+      case "position": return isTimed(data);
       case "reading-log": return Array.isArray(data);
       default: return isRecord(data);
     }

@@ -13,6 +13,7 @@
 import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -668,6 +669,252 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null }
  */
 export function startAccountPage(p) {
   p.store.migrateLegacyIfNeeded();
+}
+
+// ── Drive world and devices (cycle tests, 2단계 계획 작업 5) ──────────────────
+// makeDriveWorld() is one account's appDataFolder behind a fake `fetch` that answers the Drive v3 requests transport.js
+// makes (list with pages, alt=media, PATCH media upload, multipart create, delete), so a device runs the real
+// listAppFiles, downloadFile, uploadFile and deleteFile. A file has a name, its text, the real md5 of the text, a version
+// that goes up by one at each write, and createdTime and modifiedTime from the world's clock (one second a write).
+//   - requests: every request, as { who (the device's token), kind: "list" | "download" | "update" | "create" |
+//     "delete", id?, name? }.
+//   - put(name, body, { createdTime? }) writes a file as another build or device would (body: a value, or a string kept as
+//     it is); set(id, body) rewrites it; remove(id) deletes it.
+//   - failList(status), failDownload(id, status), failUpload(name, status) answer with `status` until called again with
+//     null; loseResponse(name) applies the next upload of that name and answers as a dropped connection (status 0);
+//     holdUpload(name) and holdDownload(id) hold the next such request until `release()` (`reached` resolves when it
+//     arrives); hideFromList(id) leaves a file out of the listing (a listing that lags); pageSize is the files a page.
+
+export function makeDriveWorld() {
+  let seq = 0;
+  let clock = Date.UTC(2026, 11, 15, 0, 0, 0);
+  /** @type {Map<string, { id: string, name: string, text: string, md5: string, version: number, createdTime: string, modifiedTime: string }>} */
+  const files = new Map();
+  /** @type {{ who: string, kind: string, id?: string, name?: string }[]} */
+  const requests = [];
+  const hooks = {
+    list: /** @type {number | null} */ (null),
+    download: new Map(), upload: new Map(), lose: new Set(), hidden: new Set(),
+    holdUpload: new Map(), holdDownload: new Map(),
+  };
+  const md5 = (text) => createHash("md5").update(text).digest("hex");
+  const tick = () => new Date(clock += 1000).toISOString();
+  const textOf = (body) => (typeof body === "string" ? body : JSON.stringify(body));
+  const gate = () => {
+    let reach, release;
+    const reached = new Promise((r) => { reach = r; });
+    const released = new Promise((r) => { release = r; });
+    return { reached, release, reach, released };
+  };
+  /** @param {number} status @param {string} text */
+  const answer = (status, text) => ({
+    ok: status >= 200 && status < 300, status,
+    headers: { get: () => null },
+    json: async () => JSON.parse(text),
+  });
+  const meta = (f) => JSON.stringify({ id: f.id, version: String(f.version), md5Checksum: f.md5 });
+
+  function create(name, text, createdTime) {
+    const id = `f${++seq}`;
+    const now = tick();
+    const f = { id, name, text, md5: md5(text), version: 1, createdTime: createdTime ?? now, modifiedTime: now };
+    files.set(id, f);
+    return f;
+  }
+  function rewrite(f, text) {
+    f.text = text;
+    f.md5 = md5(text);
+    f.version++;
+    f.modifiedTime = tick();
+  }
+
+  const world = {
+    files, requests,
+    pageSize: 1000,
+    put(name, body, { createdTime } = {}) { return create(name, textOf(body), createdTime).id; },
+    set(id, body) { rewrite(/** @type {any} */ (files.get(id)), textOf(body)); },
+    remove(id) { files.delete(id); },
+    byName(name) { return [...files.values()].filter((f) => f.name === name); },
+    names() { return [...files.values()].map((f) => f.name).sort(); },
+    /** The parsed text of the one file of that name. */
+    body(name) {
+      const found = world.byName(name);
+      if (found.length !== 1) throw new Error(`${found.length} files named ${name}`);
+      return JSON.parse(found[0].text);
+    },
+    failList(status = 500) { hooks.list = status; },
+    failDownload(id, status = 500) { if (status === null) hooks.download.delete(id); else hooks.download.set(id, status); },
+    failUpload(name, status = 500) { if (status === null) hooks.upload.delete(name); else hooks.upload.set(name, status); },
+    loseResponse(name) { hooks.lose.add(name); },
+    hideFromList(id, hidden = true) { if (hidden) hooks.hidden.add(id); else hooks.hidden.delete(id); },
+    holdUpload(name) { const g = gate(); hooks.holdUpload.set(name, g); return g; },
+    holdDownload(id) { const g = gate(); hooks.holdDownload.set(id, g); return g; },
+
+    /** @param {string} who @param {string} url @param {any} [init] */
+    async fetch(who, url, init = {}) {
+      const u = new URL(url);
+      const method = init.method ?? "GET";
+      if (u.pathname === "/drive/v3/files" && method === "GET") {
+        requests.push({ who, kind: "list" });
+        if (hooks.list !== null) return answer(hooks.list, "{}");
+        const all = [...files.values()].filter((f) => !hooks.hidden.has(f.id));
+        const start = Number(u.searchParams.get("pageToken") ?? 0);
+        const end = start + world.pageSize;
+        return answer(200, JSON.stringify({
+          ...(end < all.length ? { nextPageToken: String(end) } : {}),
+          files: all.slice(start, end).map((f) => ({
+            id: f.id, name: f.name, md5Checksum: f.md5, version: String(f.version),
+            createdTime: f.createdTime, modifiedTime: f.modifiedTime,
+          })),
+        }));
+      }
+      let m = /^\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
+      if (m && method === "GET") {
+        const id = decodeURIComponent(m[1]);
+        requests.push({ who, kind: "download", id });
+        const held = hooks.holdDownload.get(id);
+        if (held) { hooks.holdDownload.delete(id); held.reach(); await held.released; }
+        if (hooks.download.has(id)) return answer(hooks.download.get(id), "{}");
+        const f = files.get(id);
+        return f ? answer(200, f.text) : answer(404, "{}");
+      }
+      if (m && method === "DELETE") {
+        const id = decodeURIComponent(m[1]);
+        requests.push({ who, kind: "delete", id });
+        if (!files.has(id)) return answer(404, "{}");
+        files.delete(id);
+        return answer(204, "");
+      }
+      m = /^\/upload\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
+      const isCreate = u.pathname === "/upload/drive/v3/files" && method === "POST";
+      if ((m && method === "PATCH") || isCreate) {
+        const id = m ? decodeURIComponent(m[1]) : undefined;
+        const name = isCreate ? JSON.parse(await init.body.get("metadata").text()).name : files.get(/** @type {string} */ (id))?.name;
+        const text = isCreate ? await init.body.get("file").text() : String(init.body);
+        requests.push({ who, kind: isCreate ? "create" : "update", id, name });
+        const held = name !== undefined ? hooks.holdUpload.get(name) : undefined;
+        if (held) { hooks.holdUpload.delete(name); held.reach(); await held.released; }
+        if (name !== undefined && hooks.upload.has(name)) return answer(hooks.upload.get(name), "{}");
+        let f;
+        if (isCreate) f = create(name, text);
+        else {
+          f = files.get(/** @type {string} */ (id));
+          if (!f) return answer(404, "{}");
+          rewrite(f, text);
+        }
+        if (hooks.lose.has(f.name)) { hooks.lose.delete(f.name); throw new TypeError("Failed to fetch"); }
+        return answer(200, meta(f));
+      }
+      return answer(400, "{}");
+    },
+  };
+  return world;
+}
+
+const DRIVE_FILES_SOURCE = () => stripEsmMarker(fs.readFileSync(DRIVE_FILES_PATH, "utf8"));
+const CYCLE_PATH = path.resolve(__dirname, "../../js/sync/cycle.js");
+/** The account hash every device of a world signs in with. */
+export const DEVICE_ACCOUNT = "a".repeat(32);
+
+// One device: the real store-v2.js, drive-files.js, drive-book.js, accounts.js, transport.js and cycle.js in one vm
+// context on its own localStorage, talking to `world` with the token "tok-<name>". `storage` (plain key → value) starts a
+// new device with that storage, a copy: a device restored from another's backup. `shareWith` loads the same device again
+// (a reload) on the same localStorage and clock. `clock.now` is the device's clock (Date.now). app.js's start runs:
+// migrateLegacyIfNeeded.
+//   run(opts) runs syncCycle.run with deps whose apply does saveLocal and applyToLegacyKeys; opts overrides pull,
+//   isLive, accountMoved, apply, appVersion. `last` holds this device's requests of the last run.
+//   refuse(key) makes the browser refuse writes of that key (QuotaExceededError) until allow(key).
+/**
+ * @param {{ world: ReturnType<typeof makeDriveWorld>, storage?: Record<string, string>, shareWith?: any, name?: string,
+ *   clock?: { now: number }, ua?: string, standalone?: boolean }} opts
+ */
+export function loadDevice({ world, storage = {}, shareWith = null, name = "A", clock, ua, standalone = false }) {
+  const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(storage);
+  const refused = shareWith ? shareWith.refused : new Set();
+  if (!shareWith) {
+    const setItem = localStorage.setItem;
+    localStorage.setItem = (k, v) => {
+      if (refused.has(k)) throw Object.assign(new Error("quota"), { name: "QuotaExceededError" });
+      setItem(k, v);
+    };
+  }
+  const devClock = shareWith ? shareWith.clock : (clock ?? { now: Date.UTC(2026, 11, 15, 9, 0, 0) });
+  const token = shareWith ? shareWith.token : `tok-${name}`;
+  const ClockDate = class extends Date { static now() { return devClock.now; } };
+  /** @type {any[]} */
+  const entries = [];
+  const L = {
+    entries,
+    log: (entry) => { entries.push(entry); },
+    mask: (field, value) => (value == null ? value : field === "fileId" ? ".." + String(value).slice(-8) : `[${field}]`),
+    dump: () => "",
+  };
+  const ctx = {
+    localStorage,
+    navigator: { userAgent: ua ?? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1" },
+    matchMedia: (q) => ({ media: q, matches: standalone }),
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date: ClockDate, Promise, Symbol,
+    console, Error, TypeError, isNaN, isFinite, parseInt, parseFloat, encodeURIComponent,
+    URL, URLSearchParams, FormData, Blob, AbortController, TextEncoder, Uint8Array, ArrayBuffer,
+    crypto: globalThis.crypto, setTimeout, clearTimeout,
+    fetch: (url, init) => world.fetch(token, url, init),
+    syncDebugLog: L,
+  };
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
+  vm.runInContext(DRIVE_FILES_SOURCE(), ctx, { filename: "drive-files.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
+  // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
+  vm.runInContext(`(function () {\n${TRANSPORT_SOURCE}\n})();`, ctx, { filename: "transport.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(CYCLE_PATH, "utf8")), ctx, { filename: "cycle.js" });
+  const store = ctx.syncStoreV2;
+  store.migrateLegacyIfNeeded();
+  const plainOf = (x) => JSON.parse(JSON.stringify(x));
+
+  const device = {
+    ctx, store, files: ctx.syncDriveFiles, localStorage, refused, clock: devClock, token, log: entries,
+    /** @type {{ who: string, kind: string, id?: string, name?: string }[]} */
+    last: [],
+    id: () => store.getDeviceId(),
+    /** This device's file name of a feature (the read log's file of `year`). */
+    name: (kind, year) => ctx.syncDriveFiles.ownName(kind, store.getDeviceId(), year),
+    doc: () => plainOf(store.loadLocal()),
+    /** @param {(doc: any) => void} fn */
+    edit(fn) {
+      const doc = store.loadLocal();
+      fn(doc);
+      const outcome = store.saveLocal(doc);
+      if (outcome !== "saved") throw new Error(`edit not saved: ${outcome}`);
+    },
+    book: () => JSON.parse(localStorage.getItem("bible-drive-files") ?? "null"),
+    refuse: (key) => { refused.add(key); },
+    allow: (key) => { refused.delete(key); },
+    /** @param {{ pull?: boolean, isLive?: (at: string) => boolean, accountMoved?: (at: string) => boolean, apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string }} [opts] */
+    async run(opts = {}) {
+      const start = world.requests.length;
+      const deps = {
+        token,
+        pull: opts.pull ?? false,
+        account: DEVICE_ACCOUNT,
+        appVersion: opts.appVersion ?? "2.4.0",
+        isLive: opts.isLive ?? (() => true),
+        accountMoved: opts.accountMoved ?? (() => false),
+        apply: opts.apply ?? ((merged) => {
+          const outcome = store.saveLocal(merged);
+          if (outcome === "saved") store.applyToLegacyKeys(merged);
+          return outcome;
+        }),
+      };
+      try {
+        return plainOf(await ctx.syncCycle.run(deps));
+      } finally {
+        device.last = world.requests.slice(start).filter((r) => r.who === token);
+      }
+    },
+  };
+  return device;
 }
 
 // ── transport loader (for PKCE function tests) ───────────────────────────────
