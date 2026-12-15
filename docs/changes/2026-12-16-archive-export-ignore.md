@@ -1,4 +1,5 @@
 ---
+pr: 965
 date: 2026-12-16
 branch: chore/archive-export-ignore
 title: "chore: 소스 코드 압축 파일에서 .github, .claude 빼기"
