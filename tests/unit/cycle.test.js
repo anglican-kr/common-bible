@@ -2698,3 +2698,164 @@ test("90. a cleaned device's settings, reading position, counts and cheered reac
   assert.deepEqual(world.body(A.name("progress")).data.counts[B.id()], { gen: [3] });
   assert.equal(world.body(A.name("progress")).data.cheered, 1);
 });
+
+// ── 91-95: the stage-4 items found and left before (PR #968 리뷰) ──────────────────────────────────────────────────────
+
+test("91. a progress file read for unknown fields whose body is no JSON is logged FILE_UNREADABLE once a file and checksum, and its device is left out", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  await A.run();
+  // Merged while it was young and not asked for deletion.
+  const ids = putDevice(world, OTHER, { at: "2026-12-14T00:00:00.000Z" });
+  await A.run();
+  assert.deepEqual(deletes(A), []);
+  // The listing keeps the progress file's checksum as merged while its body turns into no JSON; then the device asks
+  // for deletion, so the cleanup downloads the progress file to look for unknown fields.
+  const progress = ids[3];
+  world.freezeInList(progress);
+  world.set(progress, "{not json");
+  world.set(ids[4], wrapFor(OTHER, deviceData({ deleteRequested: true })));
+  const unreadable = () => plain(logged(A, "FILE_UNREADABLE"));
+
+  for (let i = 0; i < 2; i++) {
+    const out = await A.run();
+    assert.equal(out.type, "done");
+    assert.ok(downloads(A).some((r) => r.id === progress), `${i}: 모르는 필드를 보려고 받는다`);
+    assert.deepEqual(deletes(A), [], `${i}: 그 기기는 그 사이클에서 빠진다`);
+  }
+  assert.deepEqual(unreadable(), [{ kind: "ERROR", event: "FILE_UNREADABLE", reason: "progress", own: false, fileId: ".." + progress }],
+    "파일과 체크섬마다 한 번 기록한다");
+  assert.deepEqual(left(world, ids), ids);
+});
+
+test("92. CLEANUP_HELD for a changed target is logged once a state of its files in the second listing; the retry wait is set each time", async () => {
+  const { world, A, B, bIds } = await requestedPair();
+  // A file of B the first listing does not show and the second one does: B changed between the listings.
+  const late = world.put(`dev-bookmarks-${B.id()}-delta.json`, wrapFor(B.id(), { items: {}, tombstones: {} }));
+  const changed = () => logged(A, "CLEANUP_HELD").filter((e) => e.reason === "changed");
+  const cycle = async () => {
+    world.hideFromList(late);
+    const hold = world.holdUpload(A.name("bookmarks"));
+    const running = A.run();
+    await arrives(hold, running);
+    world.hideFromList(late, false);
+    hold.release();
+    assert.equal((await running).type, "done");
+    assert.equal(lists(A), 2);
+    assert.deepEqual(deletes(A), []);
+  };
+
+  await cycle();
+  assert.equal(changed().length, 1);
+  A.clock.now += 30 * 60e3;
+  world.hideFromList(late);
+  await A.run();
+  assert.equal(lists(A), 1, "한 시간 안에는 다시 고르지 않는다");
+  A.clock.now += 31 * 60e3;
+  await cycle();
+  assert.equal(changed().length, 1, "같은 상태는 다시 기록하지 않는다");
+  A.clock.now += 30 * 60e3;
+  world.hideFromList(late);
+  await A.run();
+  assert.equal(lists(A), 1, "기록하지 않아도 다시 하기 대기는 둔다");
+
+  A.clock.now += 31 * 60e3;
+  world.set(late, wrapFor(B.id(), { items: { more: bm("more", T0 + 9) }, tombstones: {} }));
+  await cycle();
+  assert.equal(changed().length, 2, "상태가 바뀌면 다시 기록한다");
+  assert.deepEqual(left(world, bIds), bIds);
+});
+
+test("93. a target that needs an own file left unconfirmed this cycle is passed over: the next device is cleaned in the same cycle", { timeout: 10_000 }, async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  await A.run();
+  // Both asked for deletion; the one holding bookmarks is older, so pick chooses it first.
+  const withMarks = putDevice(world, OTHER, { at: OLD, request: true, items: { m: bm("m", 1) } });
+  const times = { modifiedTime: "2026-10-01T00:00:00.000Z" };
+  const noMarks = [
+    world.put(`dev-settings-${OTHER2}.json`, wrapFor(OTHER2, { theme: { v: "sepia", _u: 3 } }), times),
+    world.put(`dev-device-${OTHER2}.json`, wrapFor(OTHER2, deviceData({ deleteRequested: true })), times),
+  ];
+  // This device's bookmarks file changed on Drive and cannot be downloaded: unconfirmed this cycle.
+  const mine = idOf(world, A.name("bookmarks"));
+  world.set(mine, { ...world.body(A.name("bookmarks")), extra: 1 });
+  world.failDownload(mine, 503);
+
+  const out = await A.run();
+  assert.equal(out.type, "done");
+  assert.deepEqual(out.pending, [A.name("bookmarks")]);
+  assert.deepEqual([...deletedIds(A)].sort(), [...noMarks].sort(), "북마크 파일이 없는 기기를 같은 사이클에서 정리한다");
+  assert.deepEqual(left(world, withMarks), withMarks, "확인하지 못한 자기 파일이 필요한 기기는 그대로 둔다");
+  assert.equal(world.body(A.name("settings")).data.theme.v, "sepia");
+  assert.deepEqual(logged(A, "CLEANUP_HELD"), [], "새 기록은 없다");
+
+  world.failDownload(mine, null);
+  await A.run();
+  assert.deepEqual(left(world, withMarks), [], "자기 파일을 확인한 다음 사이클에 정리한다");
+  assert.ok(world.body(A.name("bookmarks")).data.items.m);
+
+  // sync.json needs every feature: with one own file unconfirmed it waits, and nothing is forced up for it.
+  const legacyId = world.put("dev-sync.json", legacyDoc(), { modifiedTime: OLD });
+  world.set(mine, { ...world.body(A.name("bookmarks")), extra: 2 });
+  world.failDownload(mine, 503);
+  const outLegacy = await A.run();
+  assert.equal(outLegacy.type, "done");
+  assert.deepEqual(deletes(A), [], "sync.json은 기다린다");
+  assert.deepEqual(uploads(A), [], "그 때문에 자기 파일을 올리지 않는다");
+  world.failDownload(mine, null);
+  await A.run();
+  assert.equal(world.files.has(legacyId), false, "다음 사이클에 지운다");
+});
+
+test("94. a second listing that fails sets the retry wait: within the hour nothing is forced up again, after it the target is cleaned", async () => {
+  const { world, A, bIds } = await requestedPair();
+  const hold = world.holdUpload(A.name("bookmarks"));
+  const running = A.run();
+  await arrives(hold, running);
+  world.failList(500);
+  hold.release();
+  const out = await running;
+  world.failList(null);
+  assert.equal(out.type, "done");
+  assert.deepEqual(uploadedNames(A).sort(), aFeatures(A).sort());
+  assert.equal(lists(A), 2);
+  assert.deepEqual(deletes(A), []);
+
+  A.clock.now += 30 * 60e3;
+  await A.run();
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"], "한 시간 안에는 자기 파일을 다시 올리지 않는다");
+  assert.deepEqual(left(world, bIds), bIds);
+  A.clock.now += 31 * 60e3;
+  await A.run();
+  assert.deepEqual(left(world, bIds), [], "한 시간 뒤 정리한다");
+});
+
+test("95. an own settings file a 2.3.20 build sent with _u null, its answer lost, is read as this device's write and written again with _u 0", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  A.edit((d) => { d.settings.theme = { v: "dark", _u: T0 }; });
+  await A.run();
+  const name = A.name("settings");
+  const id = idOf(world, name);
+  // What 2.3.20 did after merging a damaged sync.json: the entry holds _u null, `sending` noted, the answer lost.
+  A.edit((d) => { d.settings.theme = { v: "light", _u: null }; });
+  const raw = { ...world.body(name).data, theme: { v: "light", _u: null } };
+  world.set(id, wrapFor(A.id(), raw));
+  const book = A.book();
+  book.own[name].sending = A.store.dataHash(raw);
+  A.localStorage._raw["bible-drive-files"] = JSON.stringify(book);
+  const deviceId = A.id();
+
+  const again = loadDevice({ world, shareWith: A });   // the update: a new page
+  const out = await again.run();
+  assert.equal(out.type, "done");
+  assert.equal(out.rerun, false);
+  assert.equal(again.id(), deviceId, "식별자를 바꾸지 않는다");
+  assert.deepEqual(logged(again, "DEVICE_ID_RENEWED"), []);
+  assert.deepEqual(plain(logged(again, "OWN_WRITE_FOUND")).map((e) => e.file), ["settings"]);
+  assert.deepEqual(uploadedNames(again), [name], "숫자인 _u로 다시 올린다");
+  assert.deepEqual(world.body(name).data.theme, { v: "light", _u: 0 });
+  await again.run();
+  assert.equal(uploads(again).length, 0);
+});

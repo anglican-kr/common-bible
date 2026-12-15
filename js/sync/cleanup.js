@@ -147,12 +147,8 @@
   // fine: another device is deleting it.
   /** @param {DriveListedFile[]} first @param {DriveListedFile[]} second @param {CleanupTarget} target @returns {boolean} */
   function stillHolds(first, second, target) {
-    const DF = window.syncDriveFiles;
-    const mineOf = target.deviceId === null
-      ? (/** @type {DriveListedFile} */ f) => target.files.some((t) => t.id === f.id)
-      : (/** @type {DriveListedFile} */ f) => DF.ownerOf(f.name) === target.deviceId;
-    const before = new Map(first.filter(mineOf).map((f) => [f.id, f]));
-    for (const f of second.filter(mineOf)) {
+    const before = new Map(ofTarget(first, target).map((f) => [f.id, f]));
+    for (const f of ofTarget(second, target)) {
       const was = before.get(f.id);
       if (!was || was.name !== f.name || was.md5 !== f.md5 || was.version !== f.version
         || was.modifiedTime !== f.modifiedTime) return false;
@@ -161,7 +157,17 @@
     return true;
   }
 
-  window.syncCleanup = { STALE_MS, MAX_DEVICES, serverNow, pick, stillHolds };
+  // The files of a listing that stillHolds compares for `target`: a sync.json by its id, a device's by its owner (any
+  // kind and suffix, so a new file of that device counts).
+  /** @param {DriveListedFile[]} files @param {CleanupTarget} target @returns {DriveListedFile[]} */
+  function ofTarget(files, target) {
+    const DF = window.syncDriveFiles;
+    return target.deviceId === null
+      ? files.filter((f) => target.files.some((t) => t.id === f.id))
+      : files.filter((f) => DF.ownerOf(f.name) === target.deviceId);
+  }
+
+  window.syncCleanup = { STALE_MS, MAX_DEVICES, serverNow, pick, stillHolds, ofTarget };
 })();
 
 // Marker so TypeScript treats this file as an ES module, as the other sync files (store-v2.js).

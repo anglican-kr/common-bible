@@ -657,6 +657,8 @@ export interface SyncCleanupApi {
   pick: (o: { files: DriveListedFile[]; others: FilesBook["others"]; deviceId: string }) => CleanupPicked;
   /** Whether a target picked from `first` still stands in the listing taken again just before deleting. */
   stillHolds: (first: DriveListedFile[], second: DriveListedFile[], target: CleanupTarget) => boolean;
+  /** The files of a listing that stillHolds compares for `target`: a sync.json by its id, a device's by its owner. */
+  ofTarget: (files: DriveListedFile[], target: CleanupTarget) => DriveListedFile[];
 }
 
 export interface SyncDriveBookApi {
