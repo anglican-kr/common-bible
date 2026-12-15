@@ -4,9 +4,12 @@
 // 드라이브 확인(설계 `docs/design/drive-sync-redesign.md` 「구현 전에 확인할 것」, 계획 `drive-sync-redesign-plan.md` 「다음 단계」).
 // dev 호스트의 설정 「디버그 모드」에서 「드라이브 확인」의 「시작」을 누르면, 로그인한 계정의 appDataFolder에 시험 파일 하나를 만들어 고치고
 // 지우며 재설계가 기대는 드라이브의 동작을 잰다: `userinfo`의 `sub`, 목록과 올리기 응답의 `md5Checksum`과 `version`, 서버가 매기는
-// `modifiedTime`, 만든 파일과 고친 내용이 목록에 보이기까지의 시간, 16KB, 70KB, 300KB를 올리는 시간. 결과는 진단 정보의 한 절이
+// `modifiedTime`, 만든 파일과 고친 내용이 목록에 보이기까지의 시간, 16KB, 70KB, 300KB를 올리는 시간. 동기화가 쓰는 칸으로 읽은 목록의
+// 본문 크기와, 목록 대신 쓸 수 있는지 보려는 변경 목록(Changes API)의 응답과 크기, 시험 파일의 변경이 변경 목록에 보이기까지의 시간도
+// 잰다(계획 「다음 단계」의 「2단계 뒤의 차례」, ADR-081 「검토한 대안」). 결과는 진단 정보의 한 절이
 // 되어 「보내기」로 받는다(settings-ui.js, diagnostics.js). 동기화 파일(dev-sync.json)은 목록에서 읽기만 한다.
-// 결과에는 계정의 값(이메일, `sub`), 토큰, 파일 식별자를 적지 않는다(ADR-077 §5). `sub`은 있는지와 형식만 적는다.
+// 결과에는 계정의 값(이메일, `sub`), 토큰, 파일 식별자, 변경 목록의 표지(page token)를 적지 않는다(ADR-077 §5). `sub`은 있는지와
+// 형식만 적는다.
 // Leaf module: no imports, nothing runs at load; the token, fetch and the clock come in as arguments.
 
 /** 시험 파일의 이름 앞부분. 동기화 파일과 겹치지 않고, 앞선 확인이 남긴 파일을 이 이름으로 찾아 지운다. */
@@ -29,6 +32,12 @@ const DRIVE = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
 const USERINFO = "https://www.googleapis.com/oauth2/v3/userinfo";
 const FILE_FIELDS = "id,name,md5Checksum,version,modifiedTime,size";
+/** The fields the sync cycle lists with (`transport.js listAppFiles`, `_LIST_FIELDS`), and the smallest set it could do with. */
+const SYNC_LIST_FIELDS = "nextPageToken,files(id,name,md5Checksum,version,modifiedTime,createdTime)";
+const SLIM_LIST_FIELDS = "nextPageToken,files(id,name,md5Checksum)";
+const CHANGE_FIELDS = "newStartPageToken,nextPageToken,changes(fileId,removed,time,file(name,md5Checksum,version))";
+/** A poll of the change list follows `nextPageToken` at most this many pages; the rest waits for the next poll. */
+const MAX_CHANGE_PAGES = 20;
 
 /**
  * @typedef {object} CheckEnv
@@ -43,8 +52,8 @@ const FILE_FIELDS = "id,name,md5Checksum,version,modifiedTime,size";
  */
 
 /**
- * @typedef {{ status: number, ms: number, body: any }} CallResult
- *   status 0은 연결 실패이거나 응답의 본문을 읽지 못한 것이다.
+ * @typedef {{ status: number, ms: number, body: any, bytes: number }} CallResult
+ *   status 0은 연결 실패이거나 응답의 본문을 읽지 못한 것이다. `bytes`는 응답 본문의 UTF-8 바이트 수다(본문이 없으면 0).
  */
 
 /** 401을 받으면 확인을 멈춘다. 토큰이 만료되었고, 새 토큰은 동기화가 받아 둔다. */
@@ -93,6 +102,8 @@ function fileLine(f) {
 
 /**
  * 요청 하나. 401이면 `Expired`를 던진다(`stopOn401`이 거짓이면 그 응답을 돌려준다). 본문은 JSON이면 읽고, 아니면 null이다.
+ * `bytes` is the body as fetch hands it over, already decompressed: what crosses the network (gzip) is smaller and is not
+ * measured here.
  * @param {CheckEnv} env
  * @param {string} url
  * @param {RequestInit & { headers?: Record<string, string> }} [init]
@@ -106,15 +117,72 @@ async function call(env, url, init = {}, { stopOn401 = true } = {}) {
   try {
     res = await env.fetch(url, { ...init, headers: { Authorization: `Bearer ${env.token}`, ...(init.headers ?? {}) } });
   } catch {
-    return { status: 0, ms: env.now() - started, body: null };
+    return { status: 0, ms: env.now() - started, body: null, bytes: 0 };
   }
   if (res.status === 401 && stopOn401) throw new Expired();
   let body = null;
+  let bytes = 0;
   if (res.status !== 204) {
-    try { body = await res.json(); } catch { /* no JSON body */ }
+    let text = "";
+    try { text = await res.text(); } catch { /* body not readable */ }
+    bytes = new TextEncoder().encode(text).length;
+    try { body = JSON.parse(text); } catch { /* no JSON body */ }
   }
-  return { status: res.status, ms: env.now() - started, body };
+  return { status: res.status, ms: env.now() - started, body, bytes };
 }
+
+/**
+ * 오류 응답의 까닭(`error.errors[0].reason`, 없으면 `error.status`). 낱말 하나일 때만 적는다.
+ * @param {any} body
+ */
+function reasonOf(body) {
+  const r = body?.error?.errors?.[0]?.reason ?? body?.error?.status;
+  return typeof r === "string" && /^[A-Za-z_]{1,64}$/.test(r) ? r : null;
+}
+
+/**
+ * @typedef {object} ChangesRead
+ * @property {number} status  200이 아니면 그 쪽의 상태
+ * @property {number} ms  쪽마다의 시간을 더한 것
+ * @property {number} bytes  쪽마다의 본문 바이트 수를 더한 것
+ * @property {number} pages
+ * @property {any[]} changes
+ * @property {string | null} next  다음에 읽기 시작할 표지(`newStartPageToken`, 쪽을 다 읽지 못했으면 `nextPageToken`)
+ * @property {string | null} reason
+ */
+
+/**
+ * `token`부터의 변경 목록을 한 번 읽는다. `nextPageToken`이 있으면 이어 읽고, 마지막 쪽의 `newStartPageToken`을 돌려준다.
+ * @param {CheckEnv} env
+ * @param {string} token
+ * @returns {Promise<ChangesRead>}
+ */
+async function readChanges(env, token) {
+  /** @type {any[]} */
+  const changes = [];
+  let ms = 0;
+  let bytes = 0;
+  let pages = 0;
+  let pageToken = token;
+  for (;;) {
+    const r = await call(env, `${DRIVE}/changes?pageToken=${encodeURIComponent(pageToken)}&spaces=appDataFolder&fields=${CHANGE_FIELDS}`);
+    pages++;
+    ms += r.ms;
+    bytes += r.bytes;
+    if (r.status !== 200) return { status: r.status, ms, bytes, pages, changes, next: null, reason: reasonOf(r.body) };
+    if (Array.isArray(r.body?.changes)) changes.push(...r.body.changes);
+    const nextPage = r.body?.nextPageToken;
+    if (typeof nextPage === "string" && nextPage !== "") {
+      if (pages < MAX_CHANGE_PAGES) { pageToken = nextPage; continue; }
+      return { status: 200, ms, bytes, pages, changes, next: nextPage, reason: null };
+    }
+    const fresh = r.body?.newStartPageToken;
+    return { status: 200, ms, bytes, pages, changes, next: typeof fresh === "string" && fresh !== "" ? fresh : null, reason: null };
+  }
+}
+
+/** @param {{ pages: number }} r */
+const pagesText = (r) => r.pages > 1 ? `, 쪽 ${r.pages}개` : "";
 
 /**
  * 이름이 `name`인 파일을 목록에서 찾는다. 찾지 못했거나 목록을 읽지 못했으면 null이다.
@@ -129,19 +197,81 @@ async function listByName(env, name) {
 }
 
 /**
- * `done`이 참이 될 때까지 목록을 다시 읽는다(`WAIT_MS`까지, `POLL_MS` 간격).
+ * 기다리기 하나: `poll`은 한 번 읽고 끝났는지 돌려준다. `waitAll`이 `tries`와 `waited`를 채운다.
+ * @typedef {{ poll: () => Promise<boolean>, done?: boolean, tries: number, waited: number }} Waiter
+ */
+
+/**
+ * 목록에서 `name`을 찾아 `done`이 참이 될 때까지 다시 읽는다.
  * @param {CheckEnv} env
  * @param {string} name
  * @param {(file: any) => boolean} done  목록에서 찾은 파일(없으면 null)을 받는다
- * @returns {Promise<{ ok: boolean, waited: number, tries: number, file: any, status: number }>}
  */
-async function waitList(env, name, done) {
+function listWaiter(env, name, done) {
+  const w = {
+    tries: 0, waited: 0, ok: false, status: 0, file: /** @type {any} */ (null),
+    poll: async () => {
+      const r = await listByName(env, name);
+      w.status = r.status;
+      w.file = r.file;
+      w.ok = r.listed && done(r.file);
+      return w.ok;
+    },
+  };
+  return w;
+}
+
+/**
+ * 변경 목록을 `chg.token`부터 읽어 `done`인 변경이 나올 때까지 다시 읽는다. 읽을 때마다 `chg.token`을 새 표지로 옮긴다.
+ * 400이나 403이면 더 읽지 않는다(`refused`).
+ * @param {CheckEnv} env
+ * @param {{ token: string }} chg
+ * @param {(change: any) => boolean} done
+ * @param {(change: any) => boolean} mine  이 파일의 변경인가(마지막으로 본 것을 적는다)
+ */
+function changesWaiter(env, chg, done, mine) {
+  const w = {
+    tries: 0, waited: 0, ok: false, refused: false, status: 0, bytes: 0, pages: 0,
+    reason: /** @type {string | null} */ (null), change: /** @type {any} */ (null), last: /** @type {any} */ (null),
+    poll: async () => {
+      const r = await readChanges(env, chg.token);
+      w.status = r.status;
+      if (r.status === 400 || r.status === 403) {
+        w.refused = true;
+        w.reason = r.reason;
+        return true;
+      }
+      if (r.status !== 200) return false;
+      if (r.next) chg.token = r.next;
+      w.bytes = r.bytes;
+      w.pages = r.pages;
+      for (const c of r.changes) if (mine(c)) w.last = c;
+      w.change = r.changes.find(done) ?? null;
+      w.ok = w.change !== null;
+      return w.ok;
+    },
+  };
+  return w;
+}
+
+/**
+ * 기다리기들을 함께 돌린다: 한 바퀴에 끝나지 않은 것마다 한 번 읽고, `POLL_MS` 쉰다. 모두 끝나거나 `WAIT_MS`가 지나면 돌아온다.
+ * Waiting together keeps the list and the change list on the same clock, so their times compare; each time still includes the
+ * other's request in the same round (about one request's worth).
+ * @param {CheckEnv} env
+ * @param {(Waiter | null)[]} waiters
+ */
+async function waitAll(env, waiters) {
   const started = env.now();
-  for (let tries = 1; ; tries++) {
-    const { status, file, listed } = await listByName(env, name);
-    const waited = env.now() - started;
-    if (listed && done(file)) return { ok: true, waited, tries, file, status };
-    if (waited >= WAIT_MS) return { ok: false, waited, tries, file, status };
+  const active = /** @type {Waiter[]} */ (waiters.filter(Boolean));
+  for (let round = 1; ; round++) {
+    for (const w of active) {
+      if (w.done) continue;
+      w.tries = round;
+      w.done = await w.poll();
+      w.waited = env.now() - started;
+    }
+    if (active.every((w) => w.done) || env.now() - started >= WAIT_MS) return;
     await env.sleep(POLL_MS);
   }
 }
@@ -165,6 +295,11 @@ export async function runDriveCheck(env) {
   /** @type {string | null} */
   let fileId = null;
   let deleted = false;
+  /** 변경 목록을 다음에 읽기 시작할 표지. null이면 변경 목록은 재지 않는다(시작 표지를 받지 못했거나 400, 403). */
+  /** @type {{ token: string } | null} */
+  let chg = null;
+  /** @param {{ status: number, reason: string | null }} r */
+  const refusedText = (r) => `http:${r.status}${r.reason ? ` 까닭:${r.reason}` : ""}`;
   try {
     // 1. userinfo: 계정을 구별할 `sub`이 지금 범위(drive.appdata email)로 오는가.
     step("계정 정보");
@@ -201,6 +336,34 @@ export async function runDriveCheck(env) {
       return finish();
     }
 
+    // 2a. 동기화가 읽는 칸으로 읽은 목록의 본문 크기(`transport.js listAppFiles`)와, 바뀌었는지 보는 데 필요한 칸만 읽은 크기.
+    step("동기화 목록의 크기");
+    const syncList = await call(env, `${DRIVE}/files?spaces=appDataFolder&pageSize=1000&fields=${SYNC_LIST_FIELDS}`);
+    const syncFiles = Array.isArray(syncList.body?.files) ? syncList.body.files.length : 0;
+    out.push(`동기화 목록 http:${syncList.status} ${syncList.ms}ms 파일 ${syncFiles}개 본문 ${syncList.bytes}B`
+      + `${syncList.body?.nextPageToken ? ", 다음 쪽 있음" : ""}`);
+    const slimList = await call(env, `${DRIVE}/files?spaces=appDataFolder&pageSize=1000&fields=${SLIM_LIST_FIELDS}`);
+    out.push(`동기화 목록(id,name,md5Checksum만) http:${slimList.status} ${slimList.ms}ms 본문 ${slimList.bytes}B`);
+
+    // 2b. 변경 목록(Changes API): 시작 표지와, 바뀐 것이 없을 때의 응답. 표지의 값은 적지 않는다.
+    step("변경 목록");
+    const start = await call(env, `${DRIVE}/changes/startPageToken`);
+    const startToken = start.body?.startPageToken;
+    out.push(`변경 목록 시작 표지 http:${start.status} ${start.ms}ms 칸:${keysOf(start.body)}`);
+    if (start.status === 200 && typeof startToken === "string" && startToken !== "") {
+      chg = { token: startToken };
+      const quiet = await readChanges(env, chg.token);
+      if (quiet.status === 200) {
+        if (quiet.next) chg.token = quiet.next;
+        out.push(`변경 목록(바뀐 것 없음) http:200 ${quiet.ms}ms 변경 ${quiet.changes.length}개 본문 ${quiet.bytes}B${pagesText(quiet)}`);
+      } else {
+        out.push(`변경 목록 ${refusedText(quiet)} ${quiet.ms}ms, 변경 목록은 재지 않음`);
+        chg = null;
+      }
+    } else {
+      out.push(`변경 목록 시작 표지를 받지 못함${start.status === 200 ? "" : `(${refusedText({ status: start.status, reason: reasonOf(start.body) })})`}, 변경 목록은 재지 않음`);
+    }
+
     // 3. 만들기: 올리기 응답이 fields로 md5Checksum과 version을 주는가. modifiedTime을 보내지 않으면 서버가 매기는가.
     step("시험 파일 만들기");
     const name = `${CHECK_PREFIX}${env.id}.json`;
@@ -219,9 +382,14 @@ export async function runDriveCheck(env) {
     out.push(`만들기 http:200 ${made.ms}ms 응답 칸:${keysOf(made.body)} version:${v0 ?? "없음"} `
       + `md5:${made.body.md5Checksum ? "있음" : "없음"} modifiedTime-기기시각:${Number.isNaN(mt0) ? "읽을 수 없음" : signed(mt0 - madeAt)}`);
 
-    // 4. 방금 만든 파일이 목록에 보이기까지.
+    // 4. 방금 만든 파일이 목록과 변경 목록에 보이기까지. 두 목록을 함께 기다린다.
     step("목록에 보이기 기다리기");
-    const seen = await waitList(env, name, (f) => f !== null);
+    const id0 = fileId;
+    /** @param {any} c */
+    const mine = (c) => c?.fileId === id0 || c?.file?.name === name;
+    const seen = listWaiter(env, name, (f) => f !== null);
+    const seenChg = chg && changesWaiter(env, chg, (c) => mine(c) && c.removed !== true && c.file != null, mine);
+    await waitAll(env, [seen, seenChg]);
     if (seen.ok) {
       out.push(`만든 파일이 목록에 보이기까지 ${sec(seen.waited)}(${seen.tries}번째 목록), 만들기 응답과 `
         + `version ${seen.file.version === v0 ? "같음" : `다름(${seen.file.version})`}, `
@@ -229,6 +397,27 @@ export async function runDriveCheck(env) {
     } else {
       out.push(`만든 파일이 ${sec(WAIT_MS)} 안에 목록에 보이지 않음(http:${seen.status})`);
     }
+    /**
+     * 변경 목록 기다리기의 결과 줄. 400, 403이면 적고 이 뒤의 변경 목록은 재지 않는다.
+     * @param {ReturnType<typeof changesWaiter> | null} w
+     * @param {string} what  「만든 파일이」
+     * @param {(c: any) => string} found  찾은 변경에서 적을 것
+     * @param {(last: any) => string} missed  찾지 못했을 때 마지막으로 본 이 파일의 변경에서 적을 것
+     */
+    const changesLine = (w, what, found, missed) => {
+      if (!w) return;
+      if (w.refused) {
+        out.push(`변경 목록 ${refusedText(w)}, 이 뒤의 변경 목록은 재지 않음`);
+        chg = null;
+      } else if (w.ok) {
+        out.push(`${what} 변경 목록에 보이기까지 ${sec(w.waited)}(${w.tries}번째 변경 목록), ${found(w.change)}, 본문 ${w.bytes}B${pagesText(w)}`);
+      } else {
+        out.push(`${what} ${sec(WAIT_MS)} 안에 변경 목록에 보이지 않음(http:${w.status}${missed(w.last)})`);
+      }
+    };
+    changesLine(seenChg, "만든 파일이",
+      (c) => `md5:${c.file?.md5Checksum ? "있음" : "없음"} version:${c.file?.version !== undefined ? "있음" : "없음"}`,
+      () => "");
 
     // 5. 고치기: version이 얼마나 오르고, md5와 modifiedTime이 바뀌는가.
     step("시험 파일 고치기");
@@ -240,14 +429,19 @@ export async function runDriveCheck(env) {
       + `md5:${upd.body?.md5Checksum ? (upd.body.md5Checksum === made.body.md5Checksum ? "그대로" : "바뀜") : "없음"} `
       + `modifiedTime:${Number.isNaN(mt0) || Number.isNaN(mt1) ? "읽을 수 없음" : signed(mt1 - mt0)}`);
 
-    // 6. 고친 내용이 목록에 보이기까지.
+    // 6. 고친 내용이 목록과 변경 목록에 보이기까지.
     if (upd.status === 200 && v1 !== undefined) {
       step("고친 내용이 목록에 보이기 기다리기");
-      const fresh = await waitList(env, name, (f) => f?.version === v1);
+      const fresh = listWaiter(env, name, (f) => f?.version === v1);
+      const freshChg = chg && changesWaiter(env, chg, (c) => mine(c) && c.file?.version === v1, mine);
+      await waitAll(env, [fresh, freshChg]);
       out.push(fresh.ok
         ? `고친 version이 목록에 보이기까지 ${sec(fresh.waited)}(${fresh.tries}번째 목록), `
           + `md5 ${fresh.file.md5Checksum === upd.body.md5Checksum ? "같음" : "다름"}`
         : `고친 version이 ${sec(WAIT_MS)} 안에 목록에 보이지 않음(목록 version:${fresh.file?.version ?? "?"})`);
+      changesLine(freshChg, "고친 version이",
+        (c) => `md5 ${c.file?.md5Checksum === upd.body.md5Checksum ? "같음" : "다름"}`,
+        (last) => `, 변경 목록 version:${last?.file?.version ?? "?"}`);
     }
 
     // 7. 크기마다 올리는 시간. 크기를 번갈아 UPLOAD_ROUNDS번 잰다.
@@ -275,10 +469,27 @@ export async function runDriveCheck(env) {
     out.push(`지우기 http:${del.status} ${del.ms}ms`);
     if (deleted) {
       step("지운 파일이 목록에서 사라지기 기다리기");
-      const gone = await waitList(env, name, (f) => f === null);
+      const gone = listWaiter(env, name, (f) => f === null);
+      // A deleted file's change is expected to say `removed: true`; one that keeps `file` but drops the version is taken too,
+      // and the line writes down what it carried.
+      const goneChg = chg && changesWaiter(env, chg,
+        (c) => mine(c) && (c.removed === true || c.file == null || c.file.version === undefined), mine);
+      await waitAll(env, [gone, goneChg]);
       out.push(gone.ok
         ? `지운 파일이 목록에서 사라지기까지 ${sec(gone.waited)}(${gone.tries}번째 목록)`
         : `지운 파일이 ${sec(WAIT_MS)} 뒤에도 목록에 보임`);
+      /** @param {any} c */
+      const what = (c) => `removed:${c?.removed ?? "없음"} file:${c?.file ? `있음(칸:${keysOf(c.file)})` : "없음"}`;
+      changesLine(goneChg, "지운 파일이", what, (last) => last ? `, 마지막 변경 ${what(last)}` : "");
+    }
+
+    // 9. 다 지운 뒤 바뀐 것이 없을 때의 변경 목록.
+    if (chg) {
+      step("변경 목록");
+      const end = await readChanges(env, chg.token);
+      out.push(end.status === 200
+        ? `변경 목록(마지막, 바뀐 것 없음) http:200 ${end.ms}ms 변경 ${end.changes.length}개 본문 ${end.bytes}B${pagesText(end)}`
+        : `변경 목록(마지막) ${refusedText(end)} ${end.ms}ms`);
     }
   } catch (e) {
     out.push(e instanceof Expired
