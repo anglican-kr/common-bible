@@ -1,7 +1,7 @@
 // @ts-check
 "use strict";
 
-// 진단 정보(ADR-077 §4, §5). 설정 「디버깅」의 「보내기」가 재생 기록, 동기화 기록, 화면 진단 정보를 한 텍스트 파일로 묶어 기기의
+// 진단 정보(ADR-077 §4, §5). 설정 「디버그 모드」의 「보내기」가 재생 기록, 동기화 기록, 화면 진단 정보를 한 텍스트 파일로 묶어 기기의
 // 공유 창에 넘긴다. 받는 곳은 help@anglican.kr이고, 운영자 서버는 받지 않는다. settings-ui.js가 「보내기」를 누를 때 import()로
 // 불러온다. Leaf module: no imports, nothing runs at load; the clock, the logs and the browser come in as arguments.
 

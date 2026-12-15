@@ -2665,7 +2665,7 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 .auto-update-row .switch,
 .sunset-row .switch,
 .debug-row .switch { justify-self: end; }
-/* 「디버깅」 (ADR-077 §2): while on, the hint to use the app as when the problem came goes across the row below. */
+/* 「디버그 모드」 (ADR-077 §2): while on, the hint to use the app as when the problem came goes across the row below. */
 .debug-row > :last-child { margin-left: 0; }
 .debug-caption {
   grid-column: 1 / -1;
