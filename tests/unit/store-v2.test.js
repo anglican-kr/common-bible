@@ -31,7 +31,7 @@ function load(initialStorage = {}, { now, localStorage: inUse } = {}) {
     localStorage,
     window: win,
     JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date: ClockDate,
-    console, Error, isNaN, parseInt,
+    console, Error, isNaN, parseInt, crypto: globalThis.crypto, Uint8Array,
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
@@ -1241,7 +1241,7 @@ for (const strict of [false, true]) {
     };
     const src = (strict ? '"use strict";\n' : "") + SOURCE;
     const win = {};
-    const ctx = { localStorage: makeLocalStorage(), window: win, JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, console, Error, isNaN, parseInt };
+    const ctx = { localStorage: makeLocalStorage(), window: win, JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, console, Error, isNaN, parseInt, crypto: globalThis.crypto, Uint8Array };
     ctx.globalThis = ctx;
     vm.createContext(ctx);
     vm.runInContext(src, ctx, { filename: "store-v2.js" });

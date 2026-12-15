@@ -39,7 +39,9 @@
   const isMapOf = (x, ok) => isRecord(x) && Object.values(x).every(ok);
 
   // Random enough to tell two records apart; not a secret.
-  const newGen = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+  // Random from crypto, as every other id this app makes (refresh-store.js, transport.js).
+  const newGen = () => Date.now().toString(36) + "-"
+    + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
 
   /** @returns {string | null} */
   function readRaw() {

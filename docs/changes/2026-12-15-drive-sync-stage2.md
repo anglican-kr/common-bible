@@ -143,3 +143,8 @@ pr: 948
 검증: `npm run typecheck` 통과, `node --test tests/unit/*.test.js` 2,945건 통과. 고친 넷은 고치기 전의 코드에서 새 시험이 실패하는 것을 확인했다(3은 리뷰가 고친 그대로 커밋해 확인하지 않았다). e2e `test_drive_sync.py` 47건이 코드의 마지막 커밋 `5f8d97ee`에서 통과했다.
 
 갱신한 문서: `docs/topics/sync.md`(올리기 전 기록의 저장 공간 안내, 「파일도 삭제」의 잠금 기다림, 새 식별자의 처음 연결한 날, 시험 목록과 transport 23b), `docs/design/drive-sync-redesign.md`(같은 셋), `docs/design/drive-sync-redesign-plan.md`(3단계의 넘긴 항목).
+
+### 2회차 — CodeQL
+
+- `js/insecure-randomness` 넷: 파일 기록의 `gen`(`drive-book.js newGen`)과 기기 식별자(`store-v2.js _uuid`)를 `Math.random`으로 만들고 있었다. 둘 다 보안 값은 아니지만, 기기 식별자는 기기마다의 파일 이름이라 두 기기가 같은 값을 뽑으면 안 된다. `crypto.randomUUID`(없으면 `crypto.getRandomValues`)로 바꿨다. 유닛 시험의 vm 문맥 셋에 `crypto`를 넣었다.
+- `py/incomplete-url-substring-sanitization` 하나: `test_drive_sync_old_version.py`가 요청 주소에 `googleapis.com`이 들어 있는지로 구글 요청을 가렸다. 주소를 해석한 호스트 이름으로 비교한다.

@@ -451,6 +451,7 @@ export function loadStoreV2({ initialStorage = {}, clock } = {}) {
     localStorage,
     JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date: ClockDate,
     console, Error, isNaN, parseInt,
+    crypto: globalThis.crypto, Uint8Array,
   };
   vm.createContext(ctx);
   ctx.window = ctx;
@@ -548,6 +549,7 @@ export function loadDriveFiles({ initialStorage = {} } = {}) {
     localStorage,
     JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date,
     console, Error, TypeError, isNaN, parseInt,
+    crypto: globalThis.crypto, Uint8Array,
   };
   vm.createContext(ctx);
   ctx.window = ctx;
@@ -571,6 +573,7 @@ export function loadDriveBook({ initialStorage = {}, accounts = false, beforeBoo
     localStorage,
     JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date,
     console, Error, TypeError, isNaN, parseInt,
+    crypto: globalThis.crypto, Uint8Array,
   };
   vm.createContext(ctx);
   ctx.window = ctx;

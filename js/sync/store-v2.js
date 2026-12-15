@@ -62,11 +62,15 @@ function _legacySettingValue(raw) {
 // ── Device ID ─────────────────────────────────────────────────────────────────
 
 /** @returns {string} */
+// A version-4 UUID from crypto (randomUUID where the browser has it, iOS 15.4 and later): the device id names this
+// device's Drive files, so two devices must not draw the same one.
 function _uuid() {
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = Math.random() * 16 | 0;
-    return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
-  });
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 /** @type {{ schemaVersion: 2; deviceId: string } | null} */

@@ -51,6 +51,12 @@ _ORIGIN = urllib.parse.urlsplit(BASE_URL)
 _BLANK_PATH = "/__e2e-blank__"
 
 
+def _is_google_api(url: str) -> bool:
+    """A request to Google's API hosts (the fake Drive answers them), by the parsed host name."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return host == "googleapis.com" or host.endswith(".googleapis.com")
+
+
 def _old_root() -> pathlib.Path:
     root = pathlib.Path(OLD_APP_DIR)
     for need in ("index.html", "version.json", "data/books.json"):
@@ -156,7 +162,7 @@ def test_old_device_edit_reaches_new_device(browser, fake_drive, fake_oauth):
 
         new = _open(new_ctx, fake_drive, fake_oauth)
         new_writes: list[tuple[str, str]] = []
-        new.on("request", lambda r: new_writes.append((r.method, r.url)) if r.method != "GET" and "googleapis.com" in r.url else None)
+        new.on("request", lambda r: new_writes.append((r.method, r.url)) if r.method != "GET" and _is_google_api(r.url) else None)
         _enable_sync(new)
         new.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'Old-Mark')",
                               timeout=10_000)
