@@ -52,8 +52,6 @@ function mask(field, value) {
       return "[email]";
     case "fileId":
       return ".." + s.slice(-8);
-    case "etag":
-      return s.length > 64 ? s.slice(0, 16) + ".." : s;
     case "payload":
       // value should be the raw JSON string — only expose size
       return `payload(${s.length}B)`;
@@ -117,12 +115,6 @@ function _format(e, baseTs) {
   if (e.reason)     parts.push(`reason:${e.reason}`);
   if (e.status != null) parts.push(`http:${e.status}`); // 0 = network error / unreadable body — shown too
   if (e.ok !== undefined) parts.push(`ok:${e.ok}`);
-  // Pre-masked by caller via mask("etag", value). Surfacing it in the dump
-  // lets us diagnose why conditional GET (If-None-Match) never resolves to
-  // 304 — `etag:null` here = ETag header missing in download response, which
-  // is the case we most want to see, so check for `undefined` (field absent
-  // on log entries that don't carry etag) rather than truthy.
-  if (e.etag !== undefined) parts.push(`etag:${e.etag ?? "null"}`);
   if (e.elapsedMs != null) parts.push(`elapsed:${e.elapsedMs}ms`);
   if (e.throttleMs != null) parts.push(`throttle:${e.throttleMs}ms`);
   // The per-device files (cycle.js): a file by its feature and whether it is this device's own, the files listed and the

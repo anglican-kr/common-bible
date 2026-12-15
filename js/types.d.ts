@@ -508,9 +508,6 @@ export interface SyncStoreV2 {
   mergeAll: (local: SyncDoc, sources: SyncDoc[]) => SyncDoc;
   /** Whether the merge brought in a setting, reading position or bookmark change to tell the user about (the reading record is left out). */
   remoteChanges: (local: SyncDoc, merged: SyncDoc) => boolean;
-  maxU: (doc: SyncDoc) => number;
-  /** A short value that changes whenever the doc's bookmarks, settings, reading position or reading record do (the record only when present). */
-  fingerprint: (doc: SyncDoc) => string;
   /** cyrb53 of `JSON.stringify(value) ?? "null"`, to compare one feature's data on this device. */
   dataHash: (value: unknown) => string;
   /** Whether the stored doc is the one saveLocal last wrote ("bible-sync-doc-hash"); true when there is neither doc nor hash. */
@@ -695,7 +692,7 @@ export interface SyncLogEntry {
   [key: string]: any;
 }
 
-export type SyncLogMaskField = "token" | "email" | "fileId" | "etag" | "payload" | string;
+export type SyncLogMaskField = "token" | "email" | "fileId" | "payload" | string;
 
 export interface SyncDebugLog {
   log: (entry: SyncLogEntry) => void;

@@ -776,7 +776,7 @@ function mergeReading(local, remote) {
 /** @param {{ reading?: unknown }} a @param {{ reading?: unknown }} b @returns {boolean} */
 function sameReading(a, b) {
   // A record nested deeply enough (an import keeps unknown fields) overflows the walk. Unserializable counts as
-  // different, so the caller uploads — the policy fingerprint() has with its "".
+  // different, so the caller redraws.
   try {
     return _stableJson(a?.reading ?? null) === _stableJson(b?.reading ?? null);
   } catch { return false; }
@@ -868,20 +868,6 @@ function migrateLegacyIfNeeded() {
 
 // ── Merge ─────────────────────────────────────────────────────────────────────
 
-// Returns the maximum _u across all records in a doc (for quick staleness check).
-/**
- * @param {SyncDoc} doc
- * @returns {number}
- */
-function maxU(doc) {
-  let m = 0;
-  for (const n of Object.values(doc.bookmarks?.items    ?? {})) m = Math.max(m, n._u ?? 0);
-  for (const t of Object.values(doc.bookmarks?.tombstones ?? {})) m = Math.max(m, t);
-  for (const s of Object.values(doc.settings ?? {})) m = Math.max(m, s._u ?? 0);
-  if (doc.lastRead?._u) m = Math.max(m, doc.lastRead._u);
-  return m;
-}
-
 // JSON with every object's keys in sorted order, so the same content always gives the same text.
 /** @param {unknown} v @returns {string} */
 function _stableJson(v) {
@@ -955,32 +941,11 @@ function _cyrb53(s) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-// A short value that changes whenever the synced part of a document does (bookmarks, settings, reading position,
-// reading record) — cyrb53 (53-bit) over the sorted JSON. The 304 path compares it with the value saved at the last
-// sync to tell whether this device has anything to upload (known-issues §38). The largest time could not tell: a
-// bookmark made on a slow-clock device, or one moved from an old build's list (time 0), keeps the largest time where it
-// was.
-/** @param {SyncDoc} doc @returns {string} */
-function fingerprint(doc) {
-  let s;
-  // A value nested a few thousand levels deep (an import keeps unknown fields) overflows this walk before it would
-  // overflow JSON.stringify, so such a doc was stored and uploaded and then failed the whole sync cycle here. "" matches
-  // no saved fingerprint: the 304 path uploads instead.
-  try {
-    // reading joins the hash only when the doc has it, so a device that never read keeps the fingerprint it cached.
-    s = _stableJson({
-      bookmarks: doc?.bookmarks ?? null, settings: doc?.settings ?? null, lastRead: doc?.lastRead ?? null,
-      ...(doc?.reading !== undefined ? { reading: doc.reading } : {}),
-    });
-  } catch { return ""; }
-  return _cyrb53(s);
-}
-
 // The copy that stays with this device's expand state: its value, or no value when this device holds none. Another
 // copy's expand state never comes in (규칙 26): expanding is no content (_contentKey leaves it out, so opening a folder
 // keeps its time), and taken from another copy it closed the folder the user had just opened, or opened one never
 // touched here (2026-10-31 리뷰, 사용자 결정). Leaving the key out (rather than setting it to undefined) keeps the
-// fingerprint of the merge equal to that of the stored doc.
+// merge equal to the doc as stored and read back.
 /**
  * @param {SyncFlatItem} kept
  * @param {SyncFlatItem | undefined} local
@@ -1187,7 +1152,7 @@ window.syncStoreV2 = {
   saveSetting, saveLastRead,
   mergeReading, sameReading, loadReading, saveReading,
   migrateLegacyIfNeeded,
-  mergeDocs, mergeAll, remoteChanges, maxU, fingerprint, dataHash, docHashMatches, renewDeviceId,
+  mergeDocs, mergeAll, remoteChanges, dataHash, docHashMatches, renewDeviceId,
   validateRemote,
   bookmarkTreeFromFlat, applyToLegacyKeys,
 };

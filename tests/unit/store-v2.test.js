@@ -201,14 +201,6 @@ test("수정 시각이 같으면 이 기기에 펼침 값이 없는 폴더는 �
   const local = doc({ items: { f: folder() } });
   const merged = store.mergeDocs(local, doc({ items: { f: folder({ expanded: true }) } }), "device-a");
   assert.equal(Object.hasOwn(merged.bookmarks.items.f, "expanded"), false);
-  assert.equal(store.fingerprint(merged), store.fingerprint(plain(merged)), "저장했다 다시 읽은 문서와 지문이 같다");
-});
-
-// ── maxU ──
-
-test("maxU 는 모르는 설정 키의 _u 도 센다", () => {
-  const { store } = load();
-  assert.equal(store.maxU(doc({ settings: { "future-setting": { v: 1, _u: 555 } } })), 555);
 });
 
 // ── 저장 왕복 ──
@@ -1056,27 +1048,7 @@ test("숫자가 아닌 이전 시각은 0으로 본다 — 숫자 문자열 시�
   assert.equal(local.settings.fontSize._u, T);
 });
 
-// ── 문서 지문 (known-issues §38, 사용자 결정 2026-10-31) ──
-
-test("지문은 키 순서와 문서 맨 위의 다른 필드에 상관없고, 내용이 바뀌면 달라진다", () => {
-  const { store } = load();
-  const a = doc({ items: { a: bm(), b: bm({ id: "b", _order: 1 }) }, settings: { theme: { v: "dark", _u: T } } });
-  const reordered = {
-    lastRead: a.lastRead, settings: { theme: { _u: T, v: "dark" } },
-    bookmarks: { tombstones: {}, items: { b: bm({ id: "b", _order: 1 }), a: { ...bm(), _u: T } } },
-    schemaVersion: 2, deviceId: "x",
-  };
-  assert.equal(store.fingerprint(reordered), store.fingerprint(a));
-  assert.notEqual(store.fingerprint(doc({ items: { a: bm({ note: "고침" }), b: bm({ id: "b", _order: 1 }) }, settings: a.settings })), store.fingerprint(a));
-});
-
-test("가장 늦은 수정 시각이 같아도 북마크가 늘면 지문이 달라진다 — 시계가 느린 기기의 새 북마크", () => {
-  const { store } = load();
-  const synced = doc({ items: { a: bm() } });
-  const withNew = doc({ items: { a: bm(), b: bm({ id: "b", _order: 1, _u: SLOW }) } });
-  assert.equal(store.maxU(withNew), store.maxU(synced));
-  assert.notEqual(store.fingerprint(withNew), store.fingerprint(synced));
-});
+// ── 시계가 느린 기기의 편집 ──
 
 test("시계가 느린 기기가 받은 북마크를 다른 폴더로 옮기면 이전 수정 시각보다 늦은 시각으로 기록한다", () => {
   const received = doc({ items: {
@@ -1103,24 +1075,6 @@ test("저장된 삭제 기록에 가려진 북마크를 같은 내용으로 다�
   store.saveBookmarks([node]);
   assert.equal(plain(store.loadLocal()).bookmarks.items.a._u, ahead + 1);
   assert.deepEqual(plain(store.loadBookmarks()).map((n) => n.id), ["a"]);
-});
-
-test("지문은 설정과 읽던 위치가 바뀌어도 달라진다", () => {
-  const { store } = load();
-  const base = doc({ settings: { theme: { v: "dark", _u: T } }, lastRead: { v: { bookId: "gen", chapter: 1 }, _u: T } });
-  const setting = doc({ settings: { theme: { v: "light", _u: T } }, lastRead: base.lastRead });
-  const reading = doc({ settings: base.settings, lastRead: { v: { bookId: "gen", chapter: 2 }, _u: T } });
-  assert.notEqual(store.fingerprint(setting), store.fingerprint(base));
-  assert.notEqual(store.fingerprint(reading), store.fingerprint(base));
-});
-
-test("아주 깊게 중첩된 필드가 있어도 지문 계산이 멈추지 않고 빈 값을 돌려준다", () => {
-  // 가져오기는 모르는 필드를 그대로 두므로 이런 북마크도 저장되고 올라간다. 지문 계산이 예외를 내면 동기화 전체가
-  // 오류로 끝났다(2026-10-31 리뷰). 빈 값은 저장된 어느 지문과도 같지 않아 304 경로가 올린다.
-  const { store } = load();
-  let deep = {};
-  for (let i = 0; i < 20000; i++) deep = { x: deep };
-  assert.equal(store.fingerprint(doc({ items: { a: bm({ extra: deep }) } })), "");
 });
 
 const T0 = Date.UTC(2026, 9, 1, 9);
@@ -1245,15 +1199,6 @@ test("읽기 기록: 양쪽에 없으면 병합 결과에도 reading 칸이 없�
   const { store } = load();
   assert.equal(Object.hasOwn(store.mergeDocs(doc(), doc()), "reading"), false);
   assert.equal(store.mergeReading(undefined, undefined), undefined);
-});
-
-test("지문: reading이 없는 문서의 지문은 전과 같고, reading이 바뀌면 지문이 바뀐다", () => {
-  const { store } = load();
-  const base = store.fingerprint(doc());
-  assert.equal(store.fingerprint({ ...doc(), reading: undefined }), base);
-  const a = store.fingerprint(doc({ reading: { cheered: 1 } }));
-  assert.notEqual(a, base);
-  assert.notEqual(store.fingerprint(doc({ reading: { cheered: 2 } })), a);
 });
 
 test("읽기 기록: sameReading은 키 순서와 상관없이 reading만 견준다", () => {
