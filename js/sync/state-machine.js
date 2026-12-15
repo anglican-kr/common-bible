@@ -63,8 +63,6 @@ const S = Object.freeze({
 const MAX_REAUTH    = 3;
 const MAX_NET_RETRIES = 5; // 5 retries → delays 1s/2s/4s/8s/16s; on the 6th failure a network one parks in OFFLINE, an HTTP one goes back to IDLE
 const MAX_REDIRECT_ATTEMPTS = 3;
-// 「파일도 삭제」 waits at most this long for the sync lock (without Web Locks, for this page's running cycle).
-const CYCLE_WAIT_MS = 10_000;
 const REDIRECT_ATTEMPTS_KEY = "bible-drive-redirect-attempts";
 // The Web Lock one sync cycle holds from the account check to its last Drive request (2단계 계획 해석 4).
 const SYNC_LOCK_NAME = "bible-drive-sync";
@@ -81,6 +79,9 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   const SYNC_ENABLED_KEY = "bible-drive-sync";
   const SYNC_EMAIL_KEY   = "bible-drive-sync-email";
   const T  = window.syncTransport;
+  // 「파일도 삭제」 waits at most this long for the sync lock (without Web Locks, for this page's running cycle): one Drive
+  // request's limit and 5 s more, so a holder's request still within its time ends before the delete gives up.
+  const CYCLE_WAIT_MS = T.DRIVE_TIMEOUT_MS + 5_000;
   const L  = window.syncDebugLog;
   const V2 = window.syncStoreV2;
   const A  = window.syncAccounts;
@@ -1109,7 +1110,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // the IDB refresh token, the sign-in flag, the account keys — and signOut() follows). 2단계 계획 해석 11:
   //   1. The settled account is checked and sync stops: the token leaves `_token` — settings draws "연결" at once, no new
   //      cycle starts, a running one stops at its next await (_leftSyncing).
-  //   2. It waits for the sync lock, CYCLE_WAIT_MS at most (a hung request in another tab must not hold the sign-out).
+  //   2. It waits for the sync lock, CYCLE_WAIT_MS at most (35 s: one Drive request's limit and 5 s more; a hung request
+  //      in another tab must not hold the sign-out).
   //      Without Web Locks it waits as long for this page's running cycle.
   //   3. Inside the lock one ordinary cycle runs, so an edit not uploaded yet goes up first. Its deps differ from a sync's:
   //      the token read before the stop, `isLive` always true, `accountMoved` without the reload. A 401 gets one quiet

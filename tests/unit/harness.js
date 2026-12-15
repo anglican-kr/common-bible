@@ -97,6 +97,7 @@ function makeTransportStub({ isIOS = false, refreshResult, exchangeResult } = {}
     }),
     // The signed-in account (ADR-082 §3): makeAccountsStub reads "test-sub" as the remembered account by default.
     fetchUserInfo: async () => ({ ok: true, status: 200, email: "test@example.com", sub: "test-sub" }),
+    DRIVE_TIMEOUT_MS: 30_000,   // transport.js's
     DRIVE_HOSTNAMES: [],
   };
 }

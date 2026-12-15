@@ -855,7 +855,8 @@ test("delete runs the cycle again after a new device id", async () => {
 });
 
 test("delete that cannot get the lock within CYCLE_WAIT_MS is unconfirmed", async () => {
-  // Another tab of this device holds the lock (its request hangs), and tab 2's next cycle waits for it.
+  // Another tab of this device holds the lock (its request hangs), and tab 2's next cycle waits for it. The wait outlasts
+  // one Drive request (transport DRIVE_TIMEOUT_MS, 30 s) by 5 s: a holder's request still in time ends first.
   const locks = makeFakeLocks();
   const held = heldCycle();
   const tab1 = loadMachine({ initialRefreshToken: "rt-x", locks, cycle: [DONE, held.outcome] });
@@ -872,7 +873,7 @@ test("delete that cannot get the lock within CYCLE_WAIT_MS is unconfirmed", asyn
   assert.equal(tab2.machine.getState(), "SYNCING", "탭 2의 사이클은 잠금을 기다린다");
   const done = tab2.machine.deleteRemoteFile();
   await tab2.drain(3);
-  assert.ok([...tab2.pendingTimers.values()].some((t) => t.delay === 10_000), "기다림 상한은 10초");
+  assert.ok([...tab2.pendingTimers.values()].some((t) => t.delay === 35_000), "기다림 상한은 드라이브 요청의 시간 제한에 5초를 더한 35초");
   tab2.fireAllTimers();
   assert.equal(await done, false, "확인하지 못했다");
   assert.ok(tab2.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "lock_timeout"));
@@ -889,6 +890,7 @@ test("delete that cannot get the lock within CYCLE_WAIT_MS is unconfirmed", asyn
   assert.equal(bare.machine.getState(), "SYNCING");
   const bareDone = bare.machine.deleteRemoteFile();
   await bare.drain(3);
+  assert.ok([...bare.pendingTimers.values()].some((t) => t.delay === 35_000), "Web Locks가 없어도 같은 35초");
   bare.fireAllTimers();
   assert.equal(await bareDone, false);
   assert.ok(bare.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "cycle_still_running"));
