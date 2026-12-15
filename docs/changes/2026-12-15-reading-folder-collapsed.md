@@ -1,4 +1,5 @@
 ---
+pr: 955
 date: 2026-12-15
 branch: claude/brave-knuth-bu1w4y
 title: "feat: 「읽던 위치」 폴더를 목록을 열 때마다 접기"
