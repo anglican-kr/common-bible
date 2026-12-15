@@ -2469,9 +2469,9 @@ test("122. the page token is dropped on sign-out, on a new access token (a 401's
     machine.requestSync({ pull: true });
     await drain(8);
     const holder = cycle.calls[1].changes;
-    assert.deepEqual({ ...holder }, { token: "t1", relist: true });
+    assert.deepEqual({ ...holder }, { token: "t1", relist: true, gen: null, listedAt: null });
     machine.disable();
-    assert.deepEqual({ ...holder }, { token: null, relist: false }, "로그아웃하면 비운다");
+    assert.deepEqual({ ...holder }, { token: null, relist: false, gen: null, listedAt: null }, "로그아웃하면 비운다");
     localStorage.setItem(SYNC_ENABLED_KEY, "1");   // what drive-sync.js does before it connects again
     machine.enable();
     await drain(8);
@@ -2500,7 +2500,7 @@ test("122. the page token is dropped on sign-out, on a new access token (a 401's
     const holder = cycle.calls[1].changes;
     machine.requestSync({ pull: true });
     await drain(20);
-    assert.deepEqual({ ...holder }, { token: null, relist: false }, "새 토큰을 받으면 비운다");
+    assert.deepEqual({ ...holder }, { token: null, relist: false, gen: null, listedAt: null }, "새 토큰을 받으면 비운다");
     assert.equal(stubs.A.state.hash, "h:other-sub", "다른 계정을 기억했다");
     machine.requestSync({ pull: true });
     await drain(8);
@@ -2520,7 +2520,7 @@ test("122. the page token is dropped on sign-out, on a new access token (a 401's
     machine.requestSync({ pull: true });
     await drain(20);
     assert.equal(stubs.A.calls.settle.at(-1), "h:test-sub", "같은 계정");
-    assert.deepEqual({ ...holder }, { token: null, relist: false }, "새 토큰을 받으면 비운다");
+    assert.deepEqual({ ...holder }, { token: null, relist: false, gen: null, listedAt: null }, "새 토큰을 받으면 비운다");
   }
   // Held: another tab remembered another account, this page reloads.
   {
@@ -2535,7 +2535,7 @@ test("122. the page token is dropped on sign-out, on a new access token (a 401's
     h.machine.requestSync({ pull: true });
     await h.drain(8);
     assert.equal(h.reloads.count, 1);
-    assert.deepEqual({ ...holder }, { token: null, relist: false }, "멈추면 비운다");
+    assert.deepEqual({ ...holder }, { token: null, relist: false, gen: null, listedAt: null }, "멈추면 비운다");
   }
 });
 

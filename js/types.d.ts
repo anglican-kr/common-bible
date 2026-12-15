@@ -661,11 +661,15 @@ export interface CycleDeps {
 
 /**
  * The change list's page token a page keeps for its next receive-only cycle; page memory only (ADR-081 §2). `relist`:
- * the last pull listed, so the next one lists once more even when the change list is empty.
+ * the last pull listed, so the next one lists once more even when the change list is empty. `gen`: the generation of the
+ * record of the Drive files the token was kept with; another one (or none) stored means the pull lists. `listedAt`: when
+ * a pull last listed (Date.now()); ten minutes on, the next pull lists.
  */
 export interface ChangesHolder {
   token: string | null;
   relist: boolean;
+  gen: string | null;
+  listedAt: number | null;
 }
 
 /**
@@ -693,6 +697,8 @@ export interface SyncCycleApi {
    * device (`ownIds`). ok true: the request written or the files deleted; `reason` says why not ("401" asks the caller for a refreshed token).
    */
   finishDelete: (deps: CycleDeps, done: CycleOutcome) => Promise<{ ok: boolean; reason?: string }>;
+  /** A receive-only cycle lists when its last listing is this old (10 minutes), the change list empty or not. */
+  PULL_RELIST_MS: number;
 }
 
 // ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────

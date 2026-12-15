@@ -967,7 +967,7 @@ export const DEVICE_ACCOUNT = "a".repeat(32);
 /**
  * @typedef {{ pull?: boolean, isLive?: (at: string) => boolean, accountMoved?: (at: string) => boolean,
  *   apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string,
- *   changes?: { token: string | null, relist: boolean } | null }} DeviceRunOpts
+ *   changes?: { token: string | null, relist: boolean, gen: string | null, listedAt: number | null } | null }} DeviceRunOpts
  */
 export function loadDevice({ world, storage = {}, shareWith = null, name = "A", clock, ua, standalone = false }) {
   const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(storage);
@@ -1021,7 +1021,7 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
     last: [],
     /** The change-list holder a receive-only run gets (state-machine.js `_session.changes`): page memory, so a reload
      *  (shareWith) starts without one. */
-    changes: { token: /** @type {string | null} */ (null), relist: false },
+    changes: { token: /** @type {string | null} */ (null), relist: false, gen: /** @type {string | null} */ (null), listedAt: /** @type {number | null} */ (null) },
     id: () => store.getDeviceId(),
     /** This device's file name of a feature (the read log's file of `year`). */
     name: (kind, year) => ctx.syncDriveFiles.ownName(kind, store.getDeviceId(), year),

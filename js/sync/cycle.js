@@ -70,6 +70,9 @@
 (function () {
   const DOWNLOADS_AT_ONCE = 4;
   const DEVICE_FILE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+  // A receive-only cycle lists when its last listing is this old, the change list empty or not (ADR-081 §2): the way back
+  // when the listing and the confirming listing both lagged, short of the next ordinary cycle.
+  const PULL_RELIST_MS = 10 * 60_000;
   /** @type {readonly FileKind[]} what sync.json holds: every feature but the device info */
   const LEGACY_KINDS = ["bookmarks", "settings", "position", "progress", "reading-log"];
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -232,18 +235,28 @@
     // that failure and lists nothing (ADR-079 §1: a pull piles up no requests; PULL_FAIL, the next pull is the retry). The
     // held page token is put back as it was, since Drive took it. A refusal that waiting would not change (400, 404, 410,
     // another 403, a malformed answer) drops it and lists, as above.
+    //
+    // The token goes with the generation (`gen`) of the record of the Drive files it was kept with. A record no longer
+    // stored, or of another generation (another tab's load dropped it: the doc did not match its hash), means every file
+    // is to be read again, which Drive's change list cannot tell: the token and the flag are dropped and the pull lists.
+    // A pull whose last listing is PULL_RELIST_MS old lists too, as a confirming pull does.
     const changes = deps.pull && deps.changes ? deps.changes : null;
     /** @type {string | null} */
     let freshToken = null;
     // This listing only confirms the one before it: nothing changed since the held token.
     let confirming = false;
     if (changes) {
-      const held = changes.token;
-      const relist = changes.relist === true;
+      const was = { token: changes.token, relist: changes.relist === true, gen: changes.gen ?? null, listedAt: changes.listedAt ?? null };
       changes.token = null;
       changes.relist = false;
+      // The stored record's generation now; null with none of this account and device id (Book.load made a new book).
+      const storedGen = book.loadedGen === book.gen ? book.gen : null;
+      const sameRecord = was.gen !== null && was.gen === storedGen;
+      const held = sameRecord ? was.token : null;
+      const relist = was.relist || (was.listedAt !== null && Date.now() - was.listedAt >= PULL_RELIST_MS);
+      if (was.token !== null && !sameRecord) L.log({ kind: "ACTION", event: "CHANGES_DROPPED", reason: "book" });
       // Put back as they were: Drive only asked to wait.
-      const putBack = () => { changes.token = held; changes.relist = relist; };
+      const putBack = () => { Object.assign(changes, was); };
       // Drive answered the held token (changed or not), so it is still good to ask with.
       let heldTaken = false;
       if (held !== null) {
@@ -257,7 +270,7 @@
         heldTaken = asked.changed !== null;
         if (asked.changed === false && asked.next !== null) {
           if (!relist) {
-            changes.token = asked.next;
+            Object.assign(changes, was, { token: asked.next });
             // Nothing listed: the arrays are empty (finishDelete never follows a receive-only cycle).
             return { type: "done", hasOthers: false, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: false };
           }
@@ -572,6 +585,9 @@
       const clean = bookSaved && unconfirmed.size === 0 && jobs.every((job) => job.got === "ok" || job.got === "invalid");
       if (changes && clean && freshToken !== null) {
         changes.token = freshToken;
+        // The record as this cycle leaves it (saved, or as loaded); null when none is stored, so the next pull lists.
+        changes.gen = book.loadedGen === book.gen ? book.gen : null;
+        changes.listedAt = Date.now();
         // A listing that only confirmed the one before it needs no confirming of its own.
         changes.relist = !confirming;
       }
@@ -727,7 +743,7 @@
     return { ok: true };
   }
 
-  window.syncCycle = { run, finishDelete };
+  window.syncCycle = { run, finishDelete, PULL_RELIST_MS };
 })();
 
 // Marker so TypeScript treats this file as an ES module, as the other sync files (store-v2.js).
