@@ -1089,6 +1089,17 @@ test("31f. a sync.json not merged here in the cycle is never deleted: its downlo
   const doneC = await C.run();
   assert.equal(doneC.legacyUnmerged, false);
   assert.deepEqual(await C.finishDelete(doneC), { ok: true });
+
+  // A body that is no JSON may be one cut on the way: it is not merged, so the delete waits. A file stored broken keeps
+  // it unconfirmed; removing the app's hidden data in Drive is the way out.
+  const world3 = makeDriveWorld();
+  world3.put("dev-sync.json", "{not json");
+  const D = loadDevice({ world: world3, name: "D" });
+  await D.run();
+  const doneD = await D.run();
+  assert.equal(doneD.legacyUnmerged, true);
+  assert.deepEqual(await D.finishDelete(doneD), { ok: false, reason: "legacy_unmerged" });
+  assert.equal(world3.byName("dev-sync.json").length, 1);
 });
 
 test("32. delete is unconfirmed when the cycle left a file pending", async () => {

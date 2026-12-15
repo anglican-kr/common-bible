@@ -342,8 +342,10 @@
       if (stop === "ended" || !deps.isLive("download")) return ended();
       if (stop === "401") return fail("401");
     }
-    // A sync.json this cycle could not download: what it holds is not on this device, so 「파일도 삭제」 must not
-    // delete it. One skipped as unreadable (FILE_SKIPPED) holds nothing this build can merge.
+    // A sync.json this cycle could not merge: its download failed, or its body was no JSON (FILE_UNREADABLE, perhaps
+    // cut on the way). What it holds is not on this device, so 「파일도 삭제」 must not delete it. A file stored broken
+    // keeps the delete unconfirmed; removing the app's hidden data in Drive is the way out (privacy.html 5). One whose
+    // JSON is no sync doc (FILE_SKIPPED) holds nothing this build can merge and may go.
     let legacyUnmerged = jobs.some((job) => !job.parsed && job.got !== "ok" && job.got !== "invalid");
 
     // What the own files came to (해석 6).
