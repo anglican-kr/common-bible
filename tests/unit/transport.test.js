@@ -793,6 +793,12 @@ test("43. a 403 carries Drive's error reason, and asksToWait tells a network fai
   assert.equal((await odd.transport.checkChanges("t", "1")).reason, null, "낱말 하나가 아니면 적지 않는다");
   const noBody = loadTransport({ fetch: driveResponse(403, async () => { throw new SyntaxError("no body"); }) });
   assert.equal((await noBody.transport.checkChanges("t", "1")).reason, null);
+  // A 403 whose body is cut while it is read may be a rate limit: a network failure (status 0), so the pull waits rather
+  // than read it as another 403 and list (PR #959 리뷰).
+  const cut = loadTransport({ fetch: driveResponse(403, async () => { throw new TypeError("network error"); }) });
+  assert.deepEqual(norm(await cut.transport.checkChanges("t", "1")), { status: 0, changed: null, next: null, pages: 1, reason: null });
+  const cutStart = loadTransport({ fetch: driveResponse(403, async () => { throw new TypeError("network error"); }) });
+  assert.deepEqual(norm(await cutStart.transport.getStartPageToken("t")), { status: 0, token: null, reason: null });
 
   const T = check.transport;
   for (const [status, reason] of [[0, null], [429, null], [500, null], [503, null], [403, "rateLimitExceeded"], [403, "userRateLimitExceeded"]]) {

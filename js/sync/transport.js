@@ -571,14 +571,18 @@ const _isRecord = (x) => x !== null && typeof x === "object" && !Array.isArray(x
 
 // Drive's reason for a refusal: `error.errors[0].reason`, else `error.status` (the same reading as drive-check.js
 // reasonOf), only when it is one word. Read only for a 403, where it tells a rate limit from a missing permission; null
-// when the body cannot be read.
+// when the body arrived whole but is no JSON. A body cut while it was read throws, as in _changeBody: the caller's
+// status 0, so a pull waits instead of taking a cut rate-limit answer for another 403 (PR #959 리뷰).
 /** @param {Response} res @returns {Promise<string | null>} */
 async function _errorReason(res) {
-  try {
-    const body = await res.json();
-    const r = body?.error?.errors?.[0]?.reason ?? body?.error?.status;
-    return typeof r === "string" && /^[A-Za-z_]{1,64}$/.test(r) ? r : null;
-  } catch { return null; }
+  /** @type {any} */
+  let body;
+  try { body = await res.json(); } catch (err) {
+    if (/** @type {{ name?: unknown } | null} */ (err)?.name === "SyntaxError") return null;
+    throw err;
+  }
+  const r = body?.error?.errors?.[0]?.reason ?? body?.error?.status;
+  return typeof r === "string" && /^[A-Za-z_]{1,64}$/.test(r) ? r : null;
 }
 
 const _RATE_LIMIT_REASONS = ["rateLimitExceeded", "userRateLimitExceeded"];
