@@ -220,12 +220,23 @@
     // this listing already holds it (or does not yet). That token is kept for the next pull only when this cycle merged
     // and saved everything it read (the end of step 5); the holder is emptied now, so no early return leaves a token.
     // A failed or malformed answer only means listing, as before; a 401 is the cycle's 401.
+    //
+    // A write made just before the start page token may not be in this listing yet (a listing that lags), and being
+    // before the token it never rings the change list. So the pull after a clean listing lists once more (`relist`),
+    // the change list empty or not. It still asks the change list first: when nothing changed it keeps the reply's
+    // newStartPageToken, and its listing, 30 s after the earlier token, holds every write before that token; the flag
+    // is then cleared. When something changed it takes a fresh token, and the pull after it confirms again. Taking a
+    // fresh token without asking would put a write made just before it out of every later answer.
     const changes = deps.pull && deps.changes ? deps.changes : null;
     /** @type {string | null} */
     let freshToken = null;
+    // This listing only confirms the one before it: nothing changed since the held token.
+    let confirming = false;
     if (changes) {
       const held = changes.token;
+      const relist = changes.relist === true;
       changes.token = null;
+      changes.relist = false;
       if (held !== null) {
         const asked = await T.checkChanges(deps.token, held);
         if (!deps.isLive("changes")) return ended();
@@ -233,16 +244,22 @@
         L.log({ kind: "NETWORK", event: "CHANGES", status: asked.status, changed: asked.changed });
         if (asked.status === 401) return fail("401");
         if (asked.changed === false && asked.next !== null) {
-          changes.token = asked.next;
-          // Nothing listed: the arrays are empty (finishDelete never follows a receive-only cycle).
-          return { type: "done", hasOthers: false, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: false };
+          if (!relist) {
+            changes.token = asked.next;
+            // Nothing listed: the arrays are empty (finishDelete never follows a receive-only cycle).
+            return { type: "done", hasOthers: false, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: false };
+          }
+          confirming = true;
+          freshToken = asked.next;
         }
       }
-      const start = await T.getStartPageToken(deps.token);
-      if (!deps.isLive("start_token")) return ended();
-      L.log({ kind: "NETWORK", event: "START_TOKEN", status: start.status });
-      if (start.status === 401) return fail("401");
-      freshToken = start.token;
+      if (!confirming) {
+        const start = await T.getStartPageToken(deps.token);
+        if (!deps.isLive("start_token")) return ended();
+        L.log({ kind: "NETWORK", event: "START_TOKEN", status: start.status });
+        if (start.status === 401) return fail("401");
+        freshToken = start.token;
+      }
     }
 
     // ── 1. List ──
@@ -537,7 +554,11 @@
       // Clean: every file read was merged or noted skipped, the merge saved (a refused one returned above), the record
       // saved, nothing left unconfirmed. Otherwise the next pull lists again and reads what this one could not.
       const clean = bookSaved && unconfirmed.size === 0 && jobs.every((job) => job.got === "ok" || job.got === "invalid");
-      if (changes && clean) changes.token = freshToken;
+      if (changes && clean && freshToken !== null) {
+        changes.token = freshToken;
+        // A listing that only confirmed the one before it needs no confirming of its own.
+        changes.relist = !confirming;
+      }
       return { type: "done", hasOthers, ownIds, legacyIds, legacyUnmerged, pending: [...unconfirmed], rerun: false };
     }
 

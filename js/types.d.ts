@@ -649,9 +649,13 @@ export interface CycleDeps {
   changes?: ChangesHolder;
 }
 
-/** The change list's page token a page keeps for its next receive-only cycle; page memory only (ADR-081 §2). */
+/**
+ * The change list's page token a page keeps for its next receive-only cycle; page memory only (ADR-081 §2). `relist`:
+ * the last pull listed, so the next one lists once more even when the change list is empty.
+ */
 export interface ChangesHolder {
   token: string | null;
+  relist: boolean;
 }
 
 /**

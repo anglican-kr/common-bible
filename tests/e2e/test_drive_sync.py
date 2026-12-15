@@ -1532,7 +1532,8 @@ def test_visible_app_receives_other_devices_edits_every_30s_without_uploading(br
 
 def test_quiet_pull_asks_the_change_list_and_lists_only_after_a_change(browser, fake_drive, fake_oauth):
     """앱이 보이는 동안의 받기만 하는 동기화는 먼저 드라이브의 변경 목록에 묻고, 바뀐 것이 없으면 목록을 받지 않는다. 다른
-    기기가 북마크를 고친 뒤의 받기는 목록을 받아 그 북마크를 보인다(ADR-081 §2). B의 시계를 앞당겨 기다리지 않는다."""
+    기기가 북마크를 고친 뒤의 받기는 목록을 받아 그 북마크를 보인다. 목록을 받은 다음 받기 한 번은 목록이 늦게 보였을 때를
+    위해 바뀐 것이 없어도 목록을 한 번 더 받는다(ADR-081 §2). B의 시계를 앞당겨 기다리지 않는다."""
     fake_drive.reset()
     page_a = _make_page(browser, fake_drive, fake_oauth)
     page_b = _make_page(browser, fake_drive, fake_oauth)
@@ -1558,6 +1559,7 @@ def test_quiet_pull_asks_the_change_list_and_lists_only_after_a_change(browser, 
             return [urllib.parse.urlparse(u).path.rsplit("/drive/v3", 1)[-1] for u in b_drive[start:]]
 
         assert pull() == ["/changes/startPageToken", "/files"], "페이지 토큰이 없는 첫 받기는 시작 페이지 토큰을 받고 목록을 받는다"
+        assert pull() == ["/changes", "/files"], "목록을 받은 다음 받기는 목록을 한 번 더 받는다"
         assert pull() == ["/changes"], "바뀐 것이 없으면 변경 목록에만 묻는다"
 
         _add_bookmark(page_a, "Exodus 3")
@@ -1566,6 +1568,7 @@ def test_quiet_pull_asks_the_change_list_and_lists_only_after_a_change(browser, 
         paths = pull()
         assert paths[:3] == ["/changes", "/changes/startPageToken", "/files"], paths
         assert "Exodus 3" in _bookmark_names(page_b)
+        assert pull() == ["/changes", "/files"]
         assert pull() == ["/changes"]
         dump = page_b.evaluate("() => window.syncDebugLog.dump()")
         assert "CHANGES http:200 changed:true" in dump and "CHANGES http:200 changed:false" in dump

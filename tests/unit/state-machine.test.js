@@ -2429,8 +2429,14 @@ test("a stuck request in one tab ends and the other tab syncs", async () => {
 // 페이지마다 페이지 토큰 하나를 메모리에 두고(`_session.changes`) 받기만 하는 사이클에만 넘긴다. 토큰을 쓰고 바꾸는 일은
 // cycle.js가 한다(cycle.test.js 37-45). 계정이 바뀌거나 토큰을 새로 받거나 동기화를 멈추면 비운다.
 
-/** A pull that leaves `token` in its holder, noting the token it was given. */
-const pullLeaving = (token, seen = []) => (deps) => { seen.push(deps.changes?.token); deps.changes.token = token; return DONE; };
+/** A pull that leaves `token` in its holder after a listing (`relist`), noting the holder it was given. */
+const pullLeaving = (token, seen = []) => (deps) => {
+  seen.push(deps.changes?.token);
+  assert.equal(deps.changes.relist, deps.changes.token !== null, "a holder starts empty, the flag with the token");
+  deps.changes.token = token;
+  deps.changes.relist = true;
+  return DONE;
+};
 
 test("121. the change-list holder goes to pulls only, stays across them, and a quiet pull ends with SYNC_DONE", async () => {
   const seen = [];
@@ -2463,9 +2469,9 @@ test("122. the page token is dropped on sign-out, on a new access token (a 401's
     machine.requestSync({ pull: true });
     await drain(8);
     const holder = cycle.calls[1].changes;
-    assert.equal(holder.token, "t1");
+    assert.deepEqual({ ...holder }, { token: "t1", relist: true });
     machine.disable();
-    assert.equal(holder.token, null, "로그아웃하면 비운다");
+    assert.deepEqual({ ...holder }, { token: null, relist: false }, "로그아웃하면 비운다");
     localStorage.setItem(SYNC_ENABLED_KEY, "1");   // what drive-sync.js does before it connects again
     machine.enable();
     await drain(8);
@@ -2494,7 +2500,7 @@ test("122. the page token is dropped on sign-out, on a new access token (a 401's
     const holder = cycle.calls[1].changes;
     machine.requestSync({ pull: true });
     await drain(20);
-    assert.equal(holder.token, null, "새 토큰을 받으면 비운다");
+    assert.deepEqual({ ...holder }, { token: null, relist: false }, "새 토큰을 받으면 비운다");
     assert.equal(stubs.A.state.hash, "h:other-sub", "다른 계정을 기억했다");
     machine.requestSync({ pull: true });
     await drain(8);
@@ -2514,7 +2520,7 @@ test("122. the page token is dropped on sign-out, on a new access token (a 401's
     machine.requestSync({ pull: true });
     await drain(20);
     assert.equal(stubs.A.calls.settle.at(-1), "h:test-sub", "같은 계정");
-    assert.equal(holder.token, null, "새 토큰을 받으면 비운다");
+    assert.deepEqual({ ...holder }, { token: null, relist: false }, "새 토큰을 받으면 비운다");
   }
   // Held: another tab remembered another account, this page reloads.
   {
@@ -2529,6 +2535,6 @@ test("122. the page token is dropped on sign-out, on a new access token (a 401's
     h.machine.requestSync({ pull: true });
     await h.drain(8);
     assert.equal(h.reloads.count, 1);
-    assert.equal(holder.token, null, "멈추면 비운다");
+    assert.deepEqual({ ...holder }, { token: null, relist: false }, "멈추면 비운다");
   }
 });

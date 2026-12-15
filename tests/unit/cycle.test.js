@@ -1250,15 +1250,16 @@ test("36. a delete request whose answer was lost, or whose record was not saved,
   }
 });
 
-// ── 37-45: a receive-only cycle asks the change list first (ADR-081 §2, ADR-079 §1) ──────────────────────────────────
+// ── 37-47: a receive-only cycle asks the change list first (ADR-081 §2, ADR-079 §1) ──────────────────────────────────
 // A pull holding a page token asks Drive's change list whether anything changed since; with nothing changed it ends
 // there. Otherwise it takes a fresh start page token, lists and syncs as before, and keeps that token for the next pull
-// only when it merged and saved everything it read. The device's holder (`changes`) is page memory, as in the state
-// machine.
+// only when it merged and saved everything it read. The pull after a listing lists once more, the change list empty or
+// not (`relist`): a write made just before the start page token may not be in that listing yet. The device's holder
+// (`changes`) is page memory, as in the state machine.
 
 const kinds = (dev) => dev.last.map((r) => r.kind);
 
-/** Two devices that synced each other's files, A holding a page token from a clean pull. */
+/** Two devices that synced each other's files, A holding a page token from a clean pull and its confirming listing. */
 async function pairWithToken() {
   const world = makeDriveWorld();
   const A = loadDevice({ world, name: "A" });
@@ -1268,7 +1269,10 @@ async function pairWithToken() {
   await A.run();
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["start_token", "list"], "페이지 토큰이 없는 첫 받기는 시작 페이지 토큰을 받은 뒤 목록을 받는다");
-  assert.equal(A.changes.token, world.pageToken(world.changes.length));
+  assert.deepEqual(plain(A.changes), { token: world.pageToken(world.changes.length), relist: true });
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes", "list"], "목록을 받은 다음 받기는 바뀐 것이 없어도 목록을 한 번 더 받는다");
+  assert.deepEqual(plain(A.changes), { token: world.pageToken(world.changes.length), relist: false });
   return { world, A, B };
 }
 
@@ -1279,11 +1283,10 @@ test("37. a quiet pull holding a page token is one change-list request, no listi
     const out = await A.run({ pull: true });
     assert.deepEqual(out, { type: "done", hasOthers: false, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: false });
     assert.deepEqual(kinds(A), ["changes"], "목록을 받지 않는다");
-    assert.equal(A.changes.token, token);
+    assert.deepEqual(plain(A.changes), { token, relist: false });
   }
   const lines = A.log.filter((e) => e.event === "CHANGES");
-  assert.equal(lines.length, 2);
-  assert.deepEqual(plain(lines[1]), { kind: "NETWORK", event: "CHANGES", status: 200, changed: false });
+  assert.deepEqual(plain(lines.at(-1)), { kind: "NETWORK", event: "CHANGES", status: 200, changed: false });
 });
 
 test("38. a pull after another device's upload lists, merges and keeps the start page token taken before the listing", async () => {
@@ -1297,15 +1300,18 @@ test("38. a pull after another device's upload lists, merges and keeps the start
   assert.deepEqual(kinds(A), ["changes", "start_token", "list", "download"]);
   assert.ok(A.doc().bookmarks.items.b1);
   assert.equal(uploads(A).length, 0);
-  assert.equal(A.changes.token, taken);
+  assert.deepEqual(plain(A.changes), { token: taken, relist: true });
   assert.deepEqual(plain(A.log.filter((e) => e.event === "CHANGES").at(-1)), { kind: "NETWORK", event: "CHANGES", status: 200, changed: true });
 
   await A.run({ pull: true });
-  assert.deepEqual(kinds(A), ["changes"], "다음 받기는 묻기만 한다");
+  assert.deepEqual(kinds(A), ["changes", "list"], "다음 받기는 목록을 한 번 더 받는다");
+  assert.deepEqual(plain(A.changes), { token: taken, relist: false });
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes"], "그다음은 묻기만 한다");
 });
 
 test("39. a change made between the start page token and the listing is merged now or next, and rings the next pull", async () => {
-  // Seen by the listing: merged now, and the next pull lists once more.
+  // Seen by the listing: merged now, and the next pull lists once more for it.
   {
     const { world, A } = await pairWithToken();
     world.failChanges(500);   // no answer: the pull takes a fresh token
@@ -1315,6 +1321,8 @@ test("39. a change made between the start page token and the listing is merged n
     assert.ok(A.doc().bookmarks.items.x, "목록에 보인 변경은 지금 합친다");
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["changes", "start_token", "list"], "토큰 뒤의 변경이라 다음 받기가 목록을 다시 받는다");
+    await A.run({ pull: true });
+    assert.deepEqual(kinds(A), ["changes", "list"]);
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["changes"]);
   }
@@ -1347,7 +1355,7 @@ test("40. a failed download of another device's file drops the token: the next p
   world.failDownload(id, 503);
   const out = await A.run({ pull: true });
   assert.equal(out.type, "done");
-  assert.equal(A.changes.token, null, "받지 못한 파일이 있으면 토큰을 버린다");
+  assert.deepEqual(plain(A.changes), { token: null, relist: false }, "받지 못한 파일이 있으면 토큰을 버린다");
   assert.equal(A.doc().bookmarks.items.b1, undefined);
 
   world.failDownload(id, null);
@@ -1355,6 +1363,8 @@ test("40. a failed download of another device's file drops the token: the next p
   assert.deepEqual(kinds(A), ["start_token", "list", "download"], "토큰이 없으니 묻지 않고 목록을 받는다");
   assert.ok(A.doc().bookmarks.items.b1);
   assert.ok(A.changes.token);
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes", "list"]);
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes"]);
 });
@@ -1366,7 +1376,7 @@ test("41. a refused merge save or a refused record save drops the token; so does
     addBookmark(B, "b1", T0);
     await B.run();
     await A.run({ pull: true, apply: () => "full" });
-    assert.equal(A.changes.token, null);
+    assert.deepEqual(plain(A.changes), { token: null, relist: false });
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["start_token", "list", "download"], "같은 파일을 다시 받는다");
     assert.ok(A.doc().bookmarks.items.b1);
@@ -1381,7 +1391,7 @@ test("41. a refused merge save or a refused record save drops the token; so does
     const out = await A.run({ pull: true });
     assert.equal(out.type, "done");
     assert.ok(A.doc().bookmarks.items.b1, "병합은 저장했다");
-    assert.equal(A.changes.token, null, "기록을 저장하지 못했다");
+    assert.deepEqual(plain(A.changes), { token: null, relist: false }, "기록을 저장하지 못했다");
     A.allow("bible-drive-files");
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["start_token", "list", "download"], "적지 못한 파일을 다시 받는다");
@@ -1399,7 +1409,7 @@ test("41. a refused merge save or a refused record save drops the token; so does
     await copy.run();
     const out = await A.run({ pull: true });
     assert.equal(out.rerun, true);
-    assert.equal(A.changes.token, null, "새 식별자를 만든 받기는 토큰을 남기지 않는다");
+    assert.deepEqual(plain(A.changes), { token: null, relist: false }, "새 식별자를 만든 받기는 토큰을 남기지 않는다");
   }
   // This device's file changed on Drive into one it cannot read: unconfirmed (pending), so no token either.
   {
@@ -1423,17 +1433,19 @@ test("42. a change list answering 400, 410, 5xx or a malformed 200, or no start 
     assert.equal(out.type, "done", String(fault));
     assert.deepEqual(kinds(A), ["changes", "start_token", "list", "download"], String(fault));
     assert.ok(A.doc().bookmarks.items.b1, String(fault));
-    assert.equal(A.changes.token, world.pageToken(world.changes.length), "새 시작 페이지 토큰을 쓴다");
+    assert.deepEqual(plain(A.changes), { token: world.pageToken(world.changes.length), relist: true }, "새 시작 페이지 토큰을 쓴다");
     const line = A.log.filter((e) => e.event === "CHANGES").at(-1);
     assert.equal(line.status, typeof fault === "number" ? fault : 0, "본문이 맞지 않으면 상태 0");
     assert.equal(line.changed, null);
   }
-  // A token Drive no longer takes (400 here) is one listing, then a fresh token.
+  // A token Drive no longer takes (400 here) is one listing, its confirming listing, then quiet.
   {
     const { A } = await pairWithToken();
     A.changes.token = "ptok-999";
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["changes", "start_token", "list"]);
+    await A.run({ pull: true });
+    assert.deepEqual(kinds(A), ["changes", "list"]);
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["changes"]);
   }
@@ -1446,7 +1458,7 @@ test("42. a change list answering 400, 410, 5xx or a malformed 200, or no start 
     const out = await A.run({ pull: true });
     assert.equal(out.type, "done");
     assert.ok(A.doc().bookmarks.items.b1);
-    assert.equal(A.changes.token, null);
+    assert.deepEqual(plain(A.changes), { token: null, relist: false });
     world.failStartToken(null);
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["start_token", "list"]);
@@ -1459,12 +1471,12 @@ test("43. a 401 on the change list or the start page token fails the pull with 4
   world.failChanges(401);
   assert.deepEqual(await A.run({ pull: true }), { type: "fail", reason: "401" });
   assert.deepEqual(kinds(A), ["changes"]);
-  assert.equal(A.changes.token, null);
+  assert.deepEqual(plain(A.changes), { token: null, relist: false });
   world.failChanges(null);
   world.failStartToken(401);
   assert.deepEqual(await A.run({ pull: true }), { type: "fail", reason: "401" });
   assert.deepEqual(kinds(A), ["start_token"]);
-  assert.equal(A.changes.token, null);
+  assert.deepEqual(plain(A.changes), { token: null, relist: false });
 });
 
 test("44. a normal cycle never asks the change list and leaves the pull's token; a pull without a holder lists", async () => {
@@ -1476,8 +1488,8 @@ test("44. a normal cycle never asks the change list and leaves the pull's token;
   await A.run();
   assert.ok(!A.last.some((r) => r.kind === "changes" || r.kind === "start_token"));
   assert.ok(A.doc().bookmarks.items.b1);
-  assert.equal(A.changes.token, token, "보통 사이클은 토큰을 건드리지 않는다");
-  // Its own upload and B's file are in the change list: the next pull lists once.
+  assert.deepEqual(plain(A.changes), { token, relist: false }, "보통 사이클은 토큰을 건드리지 않는다");
+  // Its own upload and B's file are in the change list: the next pull lists.
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes", "start_token", "list"]);
 
@@ -1498,4 +1510,50 @@ test("45. no page token goes into the log", async () => {
   assert.ok(!text.includes("ptok-"), "페이지 토큰의 값을 적지 않는다");
   assert.equal(A.log.filter((e) => e.event === "START_TOKEN").length, 3);
   assertLogClean(A, [A.id(), B.id()]);
+});
+
+test("46. a write the listing does not show yet when the pull lists is merged by the next pull's listing; the one after is quiet", async () => {
+  const { world, A, B } = await pairWithToken();
+  const id = idOf(world, B.name("bookmarks"));
+  world.freezeInList(id);   // the listing goes on showing the version before B's write
+  addBookmark(B, "late", T0);
+  await B.run();
+
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes", "start_token", "list"], "변경 목록은 울리지만 목록에는 아직 옛 버전이다");
+  assert.equal(A.doc().bookmarks.items.late, undefined);
+  assert.equal(A.changes.relist, true);
+
+  world.freezeInList(id, false);
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes", "list", "download"], "변경 목록이 비어도 목록을 한 번 더 받는다");
+  assert.ok(A.doc().bookmarks.items.late, "그 목록이 B의 변경을 받아 합친다");
+  assert.equal(A.changes.relist, false);
+
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes"], "확인한 뒤의 받기는 묻기만 한다");
+});
+
+test("47. the confirming pull still asks the change list: a write just before it is caught even when its listing lags too", async () => {
+  // A pull that skipped the change list and took a fresh start page token would put that write before its token, and a
+  // lagging listing would hide it from every later pull.
+  const { world, A, B } = await pairWithToken();
+  addBookmark(B, "b1", T0);
+  await B.run();
+  await A.run({ pull: true });
+  assert.equal(A.changes.relist, true);
+
+  const late = world.put(`dev-bookmarks-${OTHER}.json`, wrapFor(OTHER, { items: { z: bm("z", 7) }, tombstones: {} }));
+  world.hideFromList(late);
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes", "start_token", "list"], "확인하는 받기도 변경 목록에 물어 새 변경을 본다");
+  assert.equal(A.doc().bookmarks.items.z, undefined, "목록에 아직 없다");
+  assert.equal(A.changes.relist, true, "변경이 있어 받은 목록이라 다음 받기가 다시 확인한다");
+
+  world.hideFromList(late, false);
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes", "list", "download"]);
+  assert.ok(A.doc().bookmarks.items.z, "놓치지 않는다");
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes"]);
 });

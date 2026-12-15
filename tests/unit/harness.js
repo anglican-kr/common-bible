@@ -754,7 +754,8 @@ export function startAccountPage(p) {
 //     other token answers 400. failChanges(status) and
 //     failStartToken(status) answer with `status` until called with null; changesBody(text) answers the change list with
 //     that 200 body once; afterStartToken(fn) runs fn once right after the next start token is taken (a change made
-//     between the token and the listing).
+//     between the token and the listing). freezeInList(id) makes the listing show that file's metadata as it is now
+//     (its checksum, version and time) until freezeInList(id, false): a listing that lags behind a write.
 //   - failList(status), failDownload(id, status), failUpload(name, status) answer with `status` until called again with
 //     null; loseResponse(name) applies the next upload of that name and answers as a dropped connection (status 0);
 //     holdUpload(name) and holdDownload(id) hold the next such request until `release()` (`reached` resolves when it
@@ -771,6 +772,8 @@ export function makeDriveWorld() {
     list: /** @type {number | null} */ (null),
     download: new Map(), upload: new Map(), lose: new Set(), hidden: new Set(),
     holdUpload: new Map(), holdDownload: new Map(),
+    /** @type {Map<string, { md5: string, version: number, modifiedTime: string }>} the metadata a lagging listing shows */
+    frozen: new Map(),
     changes: /** @type {number | null} */ (null), startToken: /** @type {number | null} */ (null),
     changesBody: /** @type {string | null} */ (null), afterStartToken: /** @type {(() => void) | null} */ (null),
   };
@@ -835,6 +838,11 @@ export function makeDriveWorld() {
     failUpload(name, status = 500) { if (status === null) hooks.upload.delete(name); else hooks.upload.set(name, status); },
     loseResponse(name) { hooks.lose.add(name); },
     hideFromList(id, hidden = true) { if (hidden) hooks.hidden.add(id); else hooks.hidden.delete(id); },
+    freezeInList(id, frozen = true) {
+      const f = /** @type {any} */ (files.get(id));
+      if (frozen) hooks.frozen.set(id, { md5: f.md5, version: f.version, modifiedTime: f.modifiedTime });
+      else hooks.frozen.delete(id);
+    },
     holdUpload(name) { const g = gate(); hooks.holdUpload.set(name, g); return g; },
     holdDownload(id) { const g = gate(); hooks.holdDownload.set(id, g); return g; },
     failChanges(status = 500) { hooks.changes = status; },
@@ -879,10 +887,13 @@ export function makeDriveWorld() {
         const end = start + world.pageSize;
         return answer(200, JSON.stringify({
           ...(end < all.length ? { nextPageToken: String(end) } : {}),
-          files: all.slice(start, end).map((f) => ({
-            id: f.id, name: f.name, md5Checksum: f.md5, version: String(f.version),
-            createdTime: f.createdTime, modifiedTime: f.modifiedTime,
-          })),
+          files: all.slice(start, end).map((f) => {
+            const seen = hooks.frozen.get(f.id) ?? f;
+            return {
+              id: f.id, name: f.name, md5Checksum: seen.md5, version: String(seen.version),
+              createdTime: f.createdTime, modifiedTime: seen.modifiedTime,
+            };
+          }),
         }));
       }
       let m = /^\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
@@ -951,7 +962,7 @@ export const DEVICE_ACCOUNT = "a".repeat(32);
 /**
  * @typedef {{ pull?: boolean, isLive?: (at: string) => boolean, accountMoved?: (at: string) => boolean,
  *   apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string,
- *   changes?: { token: string | null } | null }} DeviceRunOpts
+ *   changes?: { token: string | null, relist: boolean } | null }} DeviceRunOpts
  */
 export function loadDevice({ world, storage = {}, shareWith = null, name = "A", clock, ua, standalone = false }) {
   const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(storage);
@@ -1005,7 +1016,7 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
     last: [],
     /** The change-list holder a receive-only run gets (state-machine.js `_session.changes`): page memory, so a reload
      *  (shareWith) starts without one. */
-    changes: { token: /** @type {string | null} */ (null) },
+    changes: { token: /** @type {string | null} */ (null), relist: false },
     id: () => store.getDeviceId(),
     /** This device's file name of a feature (the read log's file of `year`). */
     name: (kind, year) => ctx.syncDriveFiles.ownName(kind, store.getDeviceId(), year),

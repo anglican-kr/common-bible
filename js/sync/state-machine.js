@@ -141,17 +141,19 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   //                   settle nothing (no SYNC_DONE).
   //   email         — the settled account's email, once remembered (_rememberAccount).
   //   changes       — the change list's page token for the next receive-only cycle (ADR-081 §2), handed to pulls only;
-  //                   cycle.js asks the change list with it and leaves the next one. Page memory: dropped with every new
+  //                   cycle.js asks the change list with it and leaves the next one, and `relist` when the next pull
+  //                   lists once more after a listing. Page memory: dropped with every new
   //                   access token (sign-in, refresh, a 401's re-auth: the account may change), when the account is
   //                   adopted, when sync is held and when it stops (_dropChangesToken).
   /** @type {import("../types.js").SyncSession} */
-  const _session = { gate: null, settledToken: null, settledHash: null, held: null, email: null, changes: { token: null } };
+  const _session = { gate: null, settledToken: null, settledHash: null, held: null, email: null, changes: { token: null, relist: false } };
 
   // Empties the holder a running pull may still hold and gives the next pull a new one, so a pull that ends after this
   // leaves its token where no later pull reads it.
   function _dropChangesToken() {
     _session.changes.token = null;
-    _session.changes = { token: null };
+    _session.changes.relist = false;
+    _session.changes = { token: null, relist: false };
   }
 
   // ── Context (all "hidden state" in one place) ─────────────────────────────
