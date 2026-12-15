@@ -255,7 +255,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/sync/transport.js`     | PKCE 기본 함수, Drive REST, `/oauth/token` BFF ([ADR-017](decisions/017-oauth-bff-proxy.md)). appDataFolder의 목록(모든 쪽), 내려받기, 올리기, 지우기는 상태 코드를 함께 돌려주고, 드라이브 요청마다 30초(`DRIVE_TIMEOUT_MS`)가 지나면 상태 0으로 끝난다 | ~590    |
 | `js/sync/store-v2.js`      | 레코드별 수정 시각(mtime)과 삭제 표시(툼스톤) 병합. 시각이 같은 두 사본의 규칙(`_tieKeeps`), 여러 문서를 차례와 상관없이 합치기(`mergeAll`), 읽기 기록의 병합(`mergeReading`, `sameReading`)과 문서의 모르는 칸 보존([ADR-069](decisions/069-reading-progress.md) §6), 데이터와 문서의 해시(`dataHash`, `docHashMatches`), 새 기기 식별자(`renewDeviceId`) | ~1,170  |
 | `js/sync/drive-files.js`   | 기기마다 기능별 드라이브 파일의 이름과 본문([ADR-081](decisions/081-per-device-sync-files.md) §1). 이름 읽기(`parseName`, 운영이 아닌 주소는 `dev-`), 본문 만들기와 검사(`wrap`, `unwrap`), 동기화 문서를 기능별 데이터로 나누고 되돌리기(`ownFiles`, `docFrom`), 기기 정보(`deviceInfo`). 드라이브 요청과 저장은 하지 않는다 | ~200    |
-| `js/sync/drive-book.js`    | 이 계정의 드라이브 파일에 대해 적어 둔 것(`bible-drive-files`)을 읽고 쓴다(`load`, `save`). 계정 해시와 기기 식별자가 다른 기록은 읽지 않고, 읽은 때의 기록(`gen`)이 그대로일 때만 저장한다. 불러올 때 동기화 문서의 해시를 비교해 다르면 기록을 지우고, 1단계까지의 키 일곱을 지운다([ADR-081](decisions/081-per-device-sync-files.md) §8) | ~130    |
+| `js/sync/drive-book.js`    | 이 계정의 드라이브 파일에 대해 적어 둔 것(`bible-drive-files`)을 읽고 쓴다(`load`, `save`). 계정 해시와 기기 식별자가 다른 기록은 읽지 않고, 저장된 기록의 `gen`이 읽을 때와 같을 때만 저장한다. 불러올 때 동기화 문서의 해시를 비교해 다르면 기록을 지우고, 1단계까지의 키 일곱을 지운다([ADR-081](decisions/081-per-device-sync-files.md) §8) | ~130    |
 | `js/sync/cycle.js`         | 동기화 한 번의 차례(`run`): 목록, 자기 파일 확인, 받기, 병합, 기록, 올리기. 이벤트를 보내지 않고 결과(`done`, `fail`, `ended`)를 돌려준다. 「파일도 삭제」의 마무리(`finishDelete`)도 맡는다([ADR-081](decisions/081-per-device-sync-files.md) §2-§6) | ~630    |
 | `js/sync/accounts.js`      | 로그인한 계정의 확인([ADR-082](decisions/082-merge-into-signed-in-account.md)). 계정 해시, 이 기기가 마지막으로 동기화한 계정(`bible-sync-account`), 기억한 계정이 바뀐 페이지가 계정 데이터를 쓰지 않게 하는 `writable` | ~90     |
 | `js/sync/refresh-store.js` | OAuth 갱신 토큰(refresh token)을 암호화해 저장하는 IndexedDB(AES-GCM 비추출 키)                                              | ~190    |
@@ -701,7 +701,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 - 상단 바와 화면 아래 막대를 재는 일(상단 바의 아래쪽, 상단 바를 내린 길이, 바로 아래에 두는 스크롤, 크기 변화 알림, 화면 아래 막대가 가리기 시작하는 자리, iOS에서 막대를 보이는 화면에 붙잡는 보정): `js/app/bars.js`
 - 오버레이 컨트롤러와 시트 팩토리 (모달, 드로어, 시트, 팝오버의 생명주기): `js/app/overlay.js`
 - 상단 바 아래로 내려오는 패널이 화면을 밀어 내는 일(달력, 장 고르기): `js/app/drop-panel.js`
-- localStorage 영속화: `js/app/storage.js` (동기화 캐시, 북마크 정렬, 인용 안내 키는 각 모듈이 직접 쓴다. §5)
+- localStorage 영속화: `js/app/storage.js` (동기화 파일 기록, 북마크 정렬, 인용 안내 키는 각 모듈이 직접 쓴다. §5)
 - 검색 워커 프로토콜: `js/search-worker.js:1` (헤더 주석)
 - 상태 머신 진입점: `js/sync/state-machine.js`의 `dispatch()`, 끄는 길은 `_stopSync()`
 - Drive 파사드 (PKCE 콜백, 로그아웃, 「파일도 삭제」, 다른 탭): `js/drive-sync.js`
