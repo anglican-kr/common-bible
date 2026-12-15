@@ -39,6 +39,7 @@
 ## 릴리스
 
 - 태그는 annotated로 만들고 이름에 `v`를 붙이지 않는다(1.0.5부터). 태그 1.6.4와 1.5.12는 lightweight로 만들어져 이 규칙과 어긋난다. 정식 태그 `X.Y.Z`와 pre-release 태그 `X.Y.Z.N`은 배포한 뒤 워크플로가 만든다(ADR-072 §3). 사람은 태그를 만들지 않는다. 워크플로가 만든 태그에는 서명이 없다.
+- **Release의 소스 코드 압축 파일**(GitHub가 태그의 커밋으로 만드는 zip과 tar.gz)에는 `.claude` 디렉터리를 넣지 않는다. 루트의 `.gitattributes`가 `export-ignore`를 주고, 이 파일이 들어간 뒤 만든 태그부터 적용된다. `.github`와 `CLAUDE.md`는 빌드와 배포의 기록, 저장소 규칙이라 남긴다(사용자 결정 2026-12-16).
 - **dev 배포**(ADR-072 §1, §2): 빌드를 바꾸는 PR을 dev에 머지하면 CI `deploy-dev.yml`이 그 커밋을 dev.anglican.kr에 배포한다. 진행은 `gh run list --workflow deploy-dev.yml`로 본다.
   - 빌드를 바꾸는 PR은 배포 목록의 앱 파일, `scripts/strip_deploy.mjs`, `scripts/shell_revisions.mjs`, `.github/server-commit`을 바꾸거나, `package.json`이나 `package-lock.json`에 적힌 terser나 acorn의 버전을 바꾼 PR이다. 문서만 바꾼 PR, 데이터 포인터 자동 PR, 다른 패키지만 바꾼 PR은 배포하지 않는다. 그 실행은 `plan` 잡만 돌고 끝난다.
   - 빌드 폴더의 이름은 `bible-X.Y.Z-<빌드 커밋 7자>`다. 빌드 커밋은 거슬러 올라가 빌드를 마지막으로 바꾼 커밋이다.
