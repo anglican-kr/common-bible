@@ -24,3 +24,9 @@ GitHub Release의 소스 코드 압축 파일(zip, tar.gz)에 `.github`와 `.cla
 ## 갱신한 문서
 
 - `docs/workflow.md` 「릴리스」: 소스 코드 압축 파일에서 빼는 디렉터리.
+
+## 리뷰 반영
+
+### 1회차(code-review medium)
+
+- `docs/workflow.md`의 경계를 버전(「2.3.21까지」)이 아니라 `.gitattributes`가 들어간 커밋으로 적었다. 이 PR보다 릴리스 PR이 먼저 머지되면 그 pre-release에는 두 디렉터리가 남기 때문이다. 이유 설명은 원장에 두고, 정리 층에는 규칙과 함정(배포나 CI에 `git archive`를 쓰면 `.github/server-commit`도 빠진다)만 남겼다.
