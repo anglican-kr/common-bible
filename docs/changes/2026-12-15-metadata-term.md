@@ -2,6 +2,7 @@
 date: 2026-12-15
 branch: docs/metadata-term
 title: "docs: 드라이브 목록의 칸을 파일 메타데이터로"
+pr: 958
 ---
 
 ## 요약
