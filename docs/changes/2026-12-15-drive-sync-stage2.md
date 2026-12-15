@@ -2,6 +2,7 @@
 date: 2026-12-15
 branch: feat/drive-sync-stage2
 title: "feat: 동기화를 기기마다 기능별 파일로"
+pr: 948
 ---
 
 ## 요약
