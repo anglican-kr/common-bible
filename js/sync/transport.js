@@ -493,7 +493,9 @@ function listAppFiles(token) {
   }, () => failed(0));
 }
 
-// A file's content, parsed as JSON. `body` is null on any failure; a 2xx whose body cannot be read is status 0.
+// A file's content, parsed as JSON. `body` is null on any failure; a 2xx whose body cannot be read is status 0. One that
+// arrived whole but is no JSON is marked `unreadable` as well: still a failed download (a body cut on the way may look
+// the same), but the cycle logs it once so a damaged file shows in the diagnostics (2단계 계획 작업 5).
 /**
  * @param {string} token
  * @param {string} id
@@ -508,7 +510,10 @@ function downloadFile(token, id) {
       if (!r.ok) return failed(r.status);
       /** @type {unknown} */
       let body;
-      try { body = await r.res.json(); } catch { return failed(0); }
+      try { body = await r.res.json(); } catch (err) {
+        // By name: the error may come from another realm (a test's fetch).
+        return /** @type {{ name?: unknown } | null} */ (err)?.name === "SyntaxError" ? { ...failed(0), unreadable: true } : failed(0);
+      }
       return { status: r.status, body };
     } catch { return failed(0); }
   }, () => failed(0));

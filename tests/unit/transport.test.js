@@ -574,8 +574,12 @@ test("33. downloadFile returns the body, a failure's status, and 0 for an unread
   assert.equal(ok.fetchCalls[0].url, "https://www.googleapis.com/drive/v3/files/fid?alt=media");
   const failed = loadTransport({ fetch: driveResponse(401, async () => ({})) });
   assert.deepEqual(norm(await failed.transport.downloadFile("t", "fid")), { status: 401, body: null });
-  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("cut"); }) });
-  assert.deepEqual(norm(await unreadable.transport.downloadFile("t", "fid")), { status: 0, body: null });
+  // A 2xx whose body is no JSON is marked, so the cycle can log it; it is still a failed download.
+  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("Unexpected token"); }) });
+  assert.deepEqual(norm(await unreadable.transport.downloadFile("t", "fid")), { status: 0, body: null, unreadable: true });
+  // A body cut while it was read is a network failure, not a damaged file.
+  const cut = loadTransport({ fetch: driveResponse(200, async () => { throw new TypeError("network error"); }) });
+  assert.deepEqual(norm(await cut.transport.downloadFile("t", "fid")), { status: 0, body: null });
 });
 
 test("34. uploadFile creates with name and parent and returns id, version and md5", async () => {

@@ -317,10 +317,12 @@ export interface DriveListResult {
   files: DriveListedFile[];
 }
 
-// downloadFile — `body` is the parsed JSON of a 2xx, null otherwise; an unreadable 2xx is status 0.
+// downloadFile — `body` is the parsed JSON of a 2xx, null otherwise; an unreadable 2xx is status 0. `unreadable`: the
+// 2xx body arrived but is no JSON (still a failed download; the cycle logs it once per file and checksum).
 export interface DriveFileDownload {
   status: number;
   body: unknown;
+  unreadable?: true;
 }
 
 // uploadFile — `file` from a 2xx answer, null when its body cannot be read or the write failed.

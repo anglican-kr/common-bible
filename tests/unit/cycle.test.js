@@ -447,7 +447,7 @@ test("14. a reset record downloads this device's own files before it uploads", a
   assert.equal(again.book().others[bId].name, B.name("bookmarks"));
 });
 
-test("15. a damaged file or one with another deviceId is skipped and logged; the rest syncs", async () => {
+test("15. a damaged-shape or wrong-deviceId file is skipped and noted once; a non-JSON body is read again and logged once as an error; the rest syncs", async () => {
   const world = makeDriveWorld();
   const A = loadDevice({ world });
   A.edit((d) => {
@@ -463,6 +463,8 @@ test("15. a damaged file or one with another deviceId is skipped and logged; the
   const badTombstone = world.put(`dev-bookmarks-${OTHER2}.json`, wrapFor(OTHER2, { items: {}, tombstones: { mine: "x" } }));
   addBookmark(A, "mine", T0);
   world.put(`dev-progress-${OTHER}.json`, wrapFor(OTHER, { counts: { [OTHER]: { gen: [2] } } }));
+  const events = (event) => A.log.filter((e) => e.event === event);
+  const skippedIds = [otherDevice, badSettings, noTime, badTombstone];
 
   const out = await A.run();
   assert.equal(out.type, "done");
@@ -474,13 +476,29 @@ test("15. a damaged file or one with another deviceId is skipped and logged; the
   assert.ok(doc.bookmarks.items.mine);
   assert.deepEqual(uploadedNames(A).sort(), ownNames(A).sort(), "자기 파일은 올린다");
 
-  const skipped = A.log.filter((e) => e.event === "FILE_SKIPPED");
-  assert.deepEqual(skipped.map((e) => e.fileId).sort(), [otherDevice, badSettings, noTime, badTombstone].map((id) => ".." + id).sort());
-  const book = A.book();
-  for (const id of [otherDevice, badSettings, noTime, badTombstone]) assert.equal(book.others[id].skipped, true);
-  // A body that is no JSON is a failed download (transport.js answers status 0): logged, not noted, read again next time.
-  assert.ok(A.log.some((e) => e.event === "DOWNLOAD" && e.fileId === ".." + notJson && e.status === 0));
-  assert.equal(book.others[notJson], undefined);
+  // Skipped: noted with its checksum, logged once, not read again.
+  assert.deepEqual(events("FILE_SKIPPED").map((e) => e.fileId).sort(), skippedIds.map((id) => ".." + id).sort());
+  for (const id of skippedIds) assert.equal(A.book().others[id].skipped, true);
+  // A body that is no JSON may be one cut on the way: a failed download, read again, never noted as merged or skipped,
+  // and one error line so diagnostics show it.
+  assert.deepEqual(events("FILE_UNREADABLE").map((e) => [e.kind, e.reason, e.own, e.fileId]), [["ERROR", "bookmarks", false, ".." + notJson]]);
+  assert.equal(A.book().others[notJson], undefined);
+
+  await A.run({ pull: true });
+  await A.run();
+  assert.ok(downloads(A).some((r) => r.id === notJson), "다음 사이클에 다시 받는다");
+  assert.ok(!downloads(A).some((r) => skippedIds.includes(r.id)), "건너뛴 파일은 체크섬이 같으면 받지 않는다");
+  assert.equal(events("FILE_UNREADABLE").length, 1, "같은 파일과 체크섬은 한 번만 기록한다");
+  assert.equal(events("FILE_SKIPPED").length, 4);
+  assert.equal(A.book().others[notJson], undefined);
+
+  world.set(notJson, "{still not json");
+  await A.run();
+  assert.equal(events("FILE_UNREADABLE").length, 2, "체크섬이 바뀌면 다시 기록한다");
+  world.set(notJson, wrapFor(OTHER, { items: { fixed: bm("fixed", 5) }, tombstones: {} }));
+  await A.run();
+  assert.ok(A.doc().bookmarks.items.fixed);
+  assert.equal(A.book().others[notJson].skipped, undefined);
   assertLogClean(A, [A.id(), OTHER, OTHER2]);
 });
 

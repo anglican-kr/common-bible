@@ -179,6 +179,13 @@
     return saved;
   }
 
+  // A 2xx body that is no JSON (transport `unreadable`) stays a failed download: a body cut on the way may look the same,
+  // and noting it skipped would hide that file's changes until its device writes again. It is read again every cycle and
+  // logged as an error once a file and checksum, so a damaged file shows in the diagnostics (작업 5 리뷰). By file id: the
+  // checksum it was listed with. Kept for the page load.
+  /** @type {Map<string, string>} */
+  const unreadableLogged = new Map();
+
   /**
    * @param {CycleDeps} deps
    * @returns {Promise<CycleOutcome>}
@@ -289,7 +296,15 @@
           if (stop === "ended" || !deps.isLive("download")) { stop = "ended"; return; }
           L.log({ kind: "NETWORK", event: "DOWNLOAD", file: label(job), own: job.own, fileId: L.mask("fileId", job.file.id), status: res.status });
           if (res.status === 401) { stop = "401"; return; }
-          if (!is2xx(res.status)) { job.got = "failed"; continue; }
+          if (!is2xx(res.status)) {
+            job.got = "failed";
+            const md5 = job.file.md5 ?? "";
+            if (res.unreadable && unreadableLogged.get(job.file.id) !== md5) {
+              unreadableLogged.set(job.file.id, md5);
+              L.log({ kind: "ERROR", event: "FILE_UNREADABLE", reason: label(job), own: job.own, fileId: L.mask("fileId", job.file.id) });
+            }
+            continue;
+          }
           const data = job.parsed ? DF.unwrap(job.parsed, res.body) : (V2.validateRemote(res.body) ? res.body : null);
           if (data === null) {
             // Logged when read, and read again only once its checksum changes: once a checksum (해석 9).
