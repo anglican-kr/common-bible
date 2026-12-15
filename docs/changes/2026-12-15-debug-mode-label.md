@@ -2,6 +2,7 @@
 date: 2026-12-15
 branch: fix/debug-mode-label
 title: "fix: 설정의 디버깅을 디버그 모드로"
+pr: 947
 ---
 
 ## 요약
