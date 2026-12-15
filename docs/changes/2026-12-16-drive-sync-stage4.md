@@ -1,6 +1,7 @@
 ---
 date: 2026-12-16
 branch: feat/drive-sync-stage4
+pr: 968
 title: "feat: 오래된 기기와 삭제를 요청한 기기, sync.json의 파일 정리"
 ---
 
