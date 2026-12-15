@@ -125,8 +125,12 @@ function _format(e, baseTs) {
   if (e.etag !== undefined) parts.push(`etag:${e.etag ?? "null"}`);
   if (e.elapsedMs != null) parts.push(`elapsed:${e.elapsedMs}ms`);
   if (e.throttleMs != null) parts.push(`throttle:${e.throttleMs}ms`);
-  // MERGE: bookmarks the base list's planned rule (stage 2) would have dropped — counted only (store-v2.js goneFromDrive).
-  if (e.baseWouldDrop) parts.push(`baseWouldDrop:${e.baseWouldDrop}`);
+  // The per-device files (cycle.js): a file by its feature and whether it is this device's own, the files listed and the
+  // files merged. The masked file id (`fileId`) stays out: no Drive file id goes into the copied text (ADR-077 §5).
+  if (e.file)       parts.push(`file:${e.file}`);
+  if (e.own !== undefined) parts.push(`own:${e.own}`);
+  if (e.files != null)   parts.push(`files:${e.files}`);
+  if (e.sources != null) parts.push(`sources:${e.sources}`);
   if (e.changeKind) parts.push(`kind:${e.changeKind}`);
   if (e.changeId)   parts.push(`id:${e.changeId}`);
   if (e._count)     parts.push(`(×${e._count} in ${(e._lastTs ?? e.ts) - e.ts}ms)`);

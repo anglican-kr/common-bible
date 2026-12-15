@@ -225,6 +225,17 @@ test("loading drops the record when the doc hash does not match, and keeps it wh
   }
 });
 
+test("loading drops the record when the doc hash cannot be checked: the check throws or the store is missing", () => {
+  const hooks = [
+    (ctx) => { ctx.syncStoreV2.docHashMatches = () => { throw new TypeError("boom"); }; },
+    (ctx) => { ctx.syncStoreV2 = undefined; },
+  ];
+  for (const beforeBook of hooks) {
+    const page = loadDriveBook({ initialStorage: withRecord(record()), beforeBook });
+    assert.equal(page.localStorage.getItem(KEY), null, "the safe side: the next cycle reads every file again");
+  }
+});
+
 test("loading removes the seven retired keys", () => {
   const initial = { "bible-drive-sync": "1", [ACCOUNT_KEY]: JSON.stringify({ hash: ACC }) };
   for (const k of RETIRED) initial[k] = "x";

@@ -35,10 +35,9 @@ const _CLIENT_ID = _IS_PROD_HOST
 // docs/decisions/011-bookmark-sync.md.
 window._syncClientId = _CLIENT_ID;
 
-// Non-production hosts sync with "dev-sync.json" (transport.js `_driveFileName`): dev and production share one Google
-// Cloud project, so an account signed in on both would otherwise read and write the same appDataFolder file.
-window._syncFileName = _IS_PROD_HOST ? "sync.json" : "dev-sync.json";
-// The per-device files (js/sync/drive-files.js, 2단계 계획) take the same split: no prefix on production, "dev-" elsewhere.
+// The Drive files (js/sync/drive-files.js, 2단계 계획) carry no prefix on production and "dev-" elsewhere ("dev-sync.json"
+// among them): dev and production share one Google Cloud project, so an account signed in on both would otherwise read
+// and write the same appDataFolder files.
 window._syncFilePrefix = _IS_PROD_HOST ? "" : "dev-";
 
 // One-shot cleanup of Phase 2g's `bible-drive-silent-blocked` key (Phase 2h
@@ -284,7 +283,6 @@ async function deleteRemoteFile() {
   try { refreshToken = (await window.refreshStore?.loadRefreshToken()) ?? null; } catch { /* none to use */ }
   await window.refreshStore?.clearRefreshToken().catch(() => {});
   localStorage.removeItem("bible-drive-sync-email");
-  localStorage.removeItem("bible-drive-sync-updated");
   localStorage.setItem("bible-drive-sync", "0");
   const deleted = await _machine.deleteRemoteFile({ refreshToken });
   if (deleted) clearDeletePending();
@@ -314,6 +312,7 @@ function isEnabled()       { return _machine.isEnabled(); }
 function isAuthenticated() { return _machine.isAuthenticated(); }
 function getUserEmail()    { return _machine.getEmail(); }
 function getStatus()       { return _machine.getState(); }
+function isHeld()          { return _machine.isHeld(); }
 
 window.driveSync = {
   initDriveSync,
@@ -329,6 +328,7 @@ window.driveSync = {
   isAuthenticated,
   getUserEmail,
   getStatus,
+  isHeld,
 };
 
 // The access token, off production only: the dev host's 「드라이브 확인」 (settings 「디버깅」, js/app/drive-check.js) makes its own

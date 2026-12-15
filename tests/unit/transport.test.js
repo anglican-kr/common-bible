@@ -437,37 +437,14 @@ test("24. findSyncFileId: 2xx의 빈 목록은 「없음」, 실패는 그 statu
     "두 기기의 첫 동기화가 겹쳐 생긴 둘 — 「파일도 삭제」는 둘 다 지운다");
 });
 
-test("25. downloadSyncFile: 본문을 읽지 못한 2xx는 status 0(실패) — 「원격 없음」이 아니다", async () => {
-  const { transport } = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("cut"); }) });
-  assert.deepEqual(norm(await transport.downloadSyncFile("t", "fid")), { doc: null, etag: null, status: 0 });
-});
-
-test("26. uploadSyncFile: 새 파일 만들기는 응답의 id를 돌려준다 — 목록을 거치지 않고 캐시 · 삭제에 쓴다", async () => {
-  const { transport, fetchCalls } = loadTransport({ fetch: driveResponse(200, async () => ({ kind: "drive#file", id: "fid-new" })) });
-  const res = norm(await transport.uploadSyncFile("t", { schemaVersion: 2 }));
-  assert.equal(res.fileId, "fid-new");
-  assert.equal(res.ok, true);
-  assert.ok(String(fetchCalls[0].url).includes("uploadType=multipart"), "만들기(multipart)");
-  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("cut"); }) });
-  const r2 = norm(await unreadable.transport.uploadSyncFile("t", { schemaVersion: 2 }));
-  assert.equal(r2.ok, true, "본문을 못 읽어도 만들기는 됐다 — 다음 찾기가 그 파일을 본다");
-  assert.equal(r2.fileId, undefined);
-});
-
-test("27. 파일 이름은 페이지가 정한 `_syncFileName`을 쓴다 — 운영이 아닌 주소의 「dev-sync.json」, 정하지 않았으면 「sync.json」", async () => {
+test("27. findSyncFileId looks up this host's sync.json (syncDriveFiles.legacyName); without drive-files, dev-sync.json — never production's", async () => {
   const files = driveResponse(200, async () => ({ files: [] }));
-  const dev = loadTransport({ fetch: files });
-  dev.ctx._syncFileName = "dev-sync.json";
-  await dev.transport.findSyncFileId("t");
-  assert.ok(String(dev.fetchCalls[0].url).includes("name='dev-sync.json'"), "찾기의 이름");
-  const devCreate = loadTransport({ fetch: driveResponse(200, async () => ({ id: "fid" })) });
-  devCreate.ctx._syncFileName = "dev-sync.json";
-  await devCreate.transport.uploadSyncFile("t", { schemaVersion: 2 });
-  const meta = await devCreate.fetchCalls[0].init.body.get("metadata").text();
-  assert.equal(JSON.parse(meta).name, "dev-sync.json", "만들기의 이름");
-  const prod = loadTransport({ fetch: files });
-  await prod.transport.findSyncFileId("t");
-  assert.ok(String(prod.fetchCalls[0].url).includes("name='sync.json'"), "정하지 않았으면 운영의 이름");
+  for (const [legacy, want] of [["dev-sync.json", "dev-sync.json"], ["sync.json", "sync.json"], [null, "dev-sync.json"]]) {
+    const page = loadTransport({ fetch: files });
+    if (legacy) page.ctx.syncDriveFiles = { legacyName: () => legacy };
+    await page.transport.findSyncFileId("t");
+    assert.ok(String(page.fetchCalls[0].url).includes(`name='${want}'`), String(legacy));
+  }
 });
 
 // ── User info (ADR-082 §3) ───────────────────────────────────────────────────
@@ -641,10 +618,38 @@ test("37. a request that never answers ends with status 0 after DRIVE_TIMEOUT_MS
   assert.deepEqual(norm(await transport.uploadFile("t", { id: "fid", name: "n", text: "{}" })), { ok: false, status: 0, file: null });
   assert.deepEqual(norm(await transport.deleteFile("t", "fid")), { ok: false, status: 0 });
   assert.deepEqual(norm(await transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 0 });
-  assert.deepEqual(norm(await transport.downloadSyncFile("t", "fid")), { doc: null, etag: null, status: 0 });
-  assert.deepEqual(norm(await transport.uploadSyncFile("t", { schemaVersion: 2 })), { ok: false, status: 0, etag: null });
-  assert.equal(timers.length, 8);
+  assert.equal(timers.length, 6);
   assert.ok(timers.every((t) => t.delay === 30_000), "모두 30초");
-  assert.equal(signals.length, 8);
+  assert.equal(signals.length, 6);
   assert.ok(signals.every((s) => s?.aborted === true), "보낸 요청은 모두 취소한다");
+});
+
+// 2단계 계획 「검토할 곳」 3: the sync lock is held for the whole cycle, so a request whose answer starts and then stops
+// must still end, or the other tabs would wait for ever. The headers arrive (fetch resolves) and the body never does.
+test("38. a body that never finishes ends with status 0 after DRIVE_TIMEOUT_MS; driveFetch, which has no limit of its own, is not exported", async () => {
+  /** @type {(() => void)[]} */
+  const timers = [];
+  const { transport, ctx } = loadTransport({
+    fetch: async () => ({ ok: true, status: 200, headers: { get: () => null }, json: () => new Promise(() => {}) }),
+  });
+  ctx.setTimeout = (fn, delay) => { assert.equal(delay, 30_000); timers.push(fn); return timers.length; };
+  ctx.clearTimeout = () => {};
+  assert.equal(transport.driveFetch, undefined, "callers outside could not get the time limit");
+  const calls = [
+    ["listAppFiles", () => transport.listAppFiles("t"), { status: 0, files: [] }],
+    ["downloadFile", () => transport.downloadFile("t", "fid"), { status: 0, body: null }],
+    ["uploadFile create", () => transport.uploadFile("t", { name: "n", text: "{}" }), { ok: false, status: 0, file: null }],
+    ["uploadFile update", () => transport.uploadFile("t", { id: "fid", name: "n", text: "{}" }), { ok: false, status: 0, file: null }],
+    ["findSyncFileId", () => transport.findSyncFileId("t"), { fileId: null, fileIds: [], status: 0 }],
+  ];
+  for (const [name, call, want] of calls) {
+    timers.length = 0;
+    let settled = false;
+    const pending = call().then((r) => { settled = true; return r; });
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(settled, false, `${name}: still reading the body`);
+    assert.equal(timers.length, 1, name);
+    timers[0]();
+    assert.deepEqual(norm(await pending), want, name);
+  }
 });

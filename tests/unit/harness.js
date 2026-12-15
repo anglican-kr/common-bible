@@ -60,11 +60,8 @@ export const REDIRECT_ATTEMPTS_KEY = "bible-drive-redirect-attempts";
 export const SYNC_ENABLED_KEY = "bible-drive-sync";
 export const SYNC_EMAIL_KEY = "bible-drive-sync-email";
 export const MAX_REDIRECT_ATTEMPTS = 3;
-// Sync cache keys (mirrored from state-machine.js).
-export const CACHE_FILE_ID_KEY  = "bible-drive-cache-file-id";
-export const CACHE_ETAG_KEY     = "bible-drive-cache-etag";
-export const CACHE_SYNCED_HASH_KEY = "bible-drive-cache-synced-hash";
-export const LEGACY_CACHE_SYNCED_U_KEY = "bible-drive-cache-synced-u";
+// The Web Lock one sync cycle holds (state-machine.js SYNC_LOCK_NAME).
+export const SYNC_LOCK_NAME = "bible-drive-sync";
 
 // ── In-memory localStorage ───────────────────────────────────────────────────
 
@@ -75,7 +72,7 @@ export function makeLocalStorage(initial = {}) {
     setItem: (k, v) => { store[k] = String(v); },
     removeItem: (k) => { delete store[k]; },
     clear: () => { for (const k of Object.keys(store)) delete store[k]; },
-    // Walked by code that measures what is stored (store-v2.js saveBaseIds), as the browser's localStorage is.
+    // Walked by code that measures what is stored (storage.js projectedStorageChars), as the browser's localStorage is.
     key: (i) => Object.keys(store)[i] ?? null,
     get length() { return Object.keys(store).length; },
     _raw: store,
@@ -84,10 +81,7 @@ export function makeLocalStorage(initial = {}) {
 
 // ── Stub factories ───────────────────────────────────────────────────────────
 
-function makeTransportStub({
-  isIOS = false, uploadResult, findFileId, downloadResult,
-  refreshResult, exchangeResult,
-} = {}) {
+function makeTransportStub({ isIOS = false, refreshResult, exchangeResult } = {}) {
   return {
     isIOS: () => isIOS,
     revokeToken: () => {},
@@ -103,21 +97,51 @@ function makeTransportStub({
     }),
     // The signed-in account (ADR-082 §3): makeAccountsStub reads "test-sub" as the remembered account by default.
     fetchUserInfo: async () => ({ ok: true, status: 200, email: "test@example.com", sub: "test-sub" }),
-    // `findFileId` is the file the lookup finds (null = none yet); a failed lookup is an override.
-    findSyncFileId: async () => {
-      const fileId = findFileId !== undefined ? findFileId : null;
-      return { fileId, fileIds: fileId ? [fileId] : [], status: 200 };
-    },
-    downloadSyncFile: async () => (downloadResult ?? { doc: null, etag: null, status: 200 }),
-    uploadSyncFile: async () => (uploadResult ?? { ok: true, status: 200, etag: '"etag-1"' }),
+    // 「파일도 삭제」 (deleteRemoteFile) until 2단계 작업 7: the sync.json lookup and delete. No file by default.
+    findSyncFileId: async () => ({ fileId: null, fileIds: [], status: 200 }),
     deleteSyncFile: async () => ({ ok: true, status: 204 }),
-    // Stand-in for transport.js _driveFileName, reading the test's window._syncFileName — loadMachine binds `win`.
-    driveFileName() {
-      const name = this.win?._syncFileName;
-      return typeof name === "string" && name !== "" ? name : "sync.json";
-    },
     DRIVE_HOSTNAMES: [],
   };
+}
+
+// window.syncCycle for state-machine tests (js/sync/cycle.js has its own tests). Each run takes the next of `outcomes`:
+// a CycleOutcome, or a function (deps) => outcome (or a promise of one) that can hold the cycle, call deps.apply,
+// deps.isLive or deps.accountMoved as the real cycle does. Past the list every run takes `fallback` (`DONE`). `calls` holds the deps of
+// every run, in order.
+export const DONE = Object.freeze({ type: "done", hasOthers: false, ownIds: [], pending: [], rerun: false });
+/** @param {string} reason */
+export const FAIL = (reason) => ({ type: "fail", reason });
+export const ENDED = Object.freeze({ type: "ended" });
+/** @param {any[]} [outcomes] @param {any} [fallback] what every run past `outcomes` takes */
+export function makeCycleStub(outcomes = [], fallback = DONE) {
+  const queue = [...outcomes];
+  /** @type {any[]} */
+  const calls = [];
+  return {
+    calls, queue,
+    /** @param {any} deps */
+    run: async (deps) => {
+      calls.push(deps);
+      const next = queue.length ? queue.shift() : fallback;
+      const outcome = typeof next === "function" ? await next(deps) : next;
+      return JSON.parse(JSON.stringify(outcome ?? DONE));
+    },
+    finishDelete: async () => ({ ok: false, reason: "unconfirmed" }),
+  };
+}
+
+/** A cycle outcome held until `release(outcome)`; `reached` resolves when the cycle runs. */
+export function heldCycle() {
+  /** @type {(v?: any) => void} */
+  let reach = () => {};
+  /** @type {(v?: any) => void} */
+  let release = () => {};
+  const reached = new Promise((r) => { reach = r; });
+  const released = new Promise((r) => { release = r; });
+  /** @type {any} */
+  let deps = null;
+  const outcome = async (/** @type {any} */ d) => { deps = d; reach(); return (await released) ?? DONE; };
+  return { outcome, reached, release: (/** @type {any} */ o) => release(o), deps: () => deps };
 }
 
 // In-memory refreshStore for state-machine tests. Mirrors the IDB-backed
@@ -137,65 +161,35 @@ function makeRefreshStoreStub({ initialToken = null } = {}) {
   };
 }
 
+// What the state machine reads of window.syncStoreV2 itself: the merged doc's save and the legacy keys (_applyMergedDoc).
+// The cycle (stubbed) reads the rest.
 function makeStoreV2Stub() {
-  const emptyDoc = () => ({
-    bookmarks: { items: {}, tombstones: {} },
-    settings: {
-      fontSize: { v: null, _u: 0 }, colorScheme: { v: null, _u: 0 },
-      theme: { v: null, _u: 0 }, bookOrder: { v: null, _u: 0 },
-      startupBehavior: { v: null, _u: 0 },
-    },
-    lastRead: { v: null, _u: 0 },
-  });
   return {
-    getDeviceId: () => "test-device",
-    loadLocal: () => emptyDoc(),
     saveLocal: () => "saved",
-    sweepRetiredSettings: () => {},
-    saveBaseIds: () => "saved",
-    clearBaseIds: () => false,
-    goneFromDrive: () => [],
-    loadBookmarks: () => [],
-    saveBookmarks: () => "saved",
-    saveSetting: () => {},
-    saveLastRead: () => {},
-    migrateLegacyIfNeeded: () => {},
-    mergeDocs: (local) => local,
-    // The real one: a pure function of the two docs, so the tests that stub mergeDocs still see what the machine logs.
-    remoteChanges: (local, merged) => realStoreV2().remoteChanges(local, merged),
-    maxU: () => 0,
-    sameReading: () => true,
-    // Follows the test's maxU, so a test that marks a local change by raising maxU also changes the fingerprint.
-    // Tests about the fingerprint itself replace it with a content-based one.
-    /** @this {{ maxU: (doc: unknown) => number }} @param {unknown} doc */
-    fingerprint(doc) { return String(this.maxU(doc)); },
-    buildSyncPayload: (deviceId) => ({ schemaVersion: 2, deviceId, ...emptyDoc() }),
-    validateRemote: () => true,
-    bookmarkTreeFromFlat: () => [],
     applyToLegacyKeys: () => [],
   };
 }
 
 // window.syncAccounts for state-machine tests (js/sync/accounts.js has its own tests). By default the remembered account
-// is the stub user's ("test-sub"), so every token is the same account and existing tests sync as before. `state` is what
-// the stub holds: set `hash` (null = none remembered), `settleFails` (the browser refuses to remember another account),
-// `writable`. `calls` records what the machine asked. The hash is "h:" + sub, so a test can tell it in a log without
-// hashing.
+// is the stub user's ("test-sub"), so every token is the same account. `state` is what the stub holds: set `hash` (null =
+// none remembered), `settleFails` (the browser refuses to remember another account), `writable`. `calls.settle` records
+// what the machine settled; `calls.settleLocked` whether the sync lock was held then (null without locks). The hash is
+// "h:" + sub, so a test can tell it in a log without hashing.
 function makeAccountsStub({ hash = "h:test-sub", settleFails = false, writable = true } = {}) {
-  const state = { hash, settleFails, writable };
-  const calls = { settle: [], lock: 0 };
+  const state = { hash, settleFails, writable, /** @type {any} */ locks: null };
+  const calls = { /** @type {string[]} */ settle: [], /** @type {(boolean | null)[]} */ settleLocked: [] };
   return {
     state, calls,
     accountHash: async (sub) => `h:${sub}`,
     rememberedHash: () => state.hash,
     settle(h) {
       calls.settle.push(h);
+      calls.settleLocked.push(state.locks ? state.locks.held(SYNC_LOCK_NAME) : null);
       if (state.hash === h) return "same";
       if (state.settleFails) return "failed";
       state.hash = h;
       return "adopted";
     },
-    withAccountLock: async (fn) => { calls.lock++; return fn(); },
     writable: () => state.writable,
   };
 }
@@ -466,18 +460,36 @@ export function loadStoreV2({ initialStorage = {}, clock } = {}) {
 
 const ACCOUNTS_PATH = path.resolve(__dirname, "../../js/sync/accounts.js");
 
-function makeFakeLocks() {
+// A minimal Web Locks: one exclusive queue per name. request(name, [options], fn): `ifAvailable` calls fn(null) at once
+// when the name is held or asked for; otherwise fn gets a lock object once the requests before it are done. `held(name)`
+// tells whether the name is held or asked for; `granted` lists the names granted, in order.
+export function makeFakeLocks() {
   /** @type {Map<string, Promise<void>>} */
   const tails = new Map();
+  /** @type {Map<string, number>} requests of a name not finished yet */
+  const busy = new Map();
   /** @type {string[]} the names granted, in order */
   const granted = [];
   return {
     granted,
-    /** @template T @param {string} name @param {() => Promise<T> | T} fn @returns {Promise<T>} */
-    request(name, fn) {
+    /** @param {string} name */
+    held: (name) => (busy.get(name) ?? 0) > 0,
+    /**
+     * @template T
+     * @param {string} name
+     * @param {{ ifAvailable?: boolean } | ((lock: any) => Promise<T> | T)} a
+     * @param {(lock: any) => Promise<T> | T} [b]
+     * @returns {Promise<T>}
+     */
+    request(name, a, b) {
+      const opts = typeof a === "function" ? {} : a;
+      const fn = /** @type {(lock: any) => Promise<T> | T} */ (typeof a === "function" ? a : b);
+      if (opts.ifAvailable && (busy.get(name) ?? 0) > 0) return Promise.resolve().then(() => fn(null));
+      busy.set(name, (busy.get(name) ?? 0) + 1);
       const prev = tails.get(name) ?? Promise.resolve();
-      const run = prev.then(() => { granted.push(name); return fn(); });
-      tails.set(name, run.then(() => {}, () => {}));
+      const run = prev.then(() => { granted.push(name); return fn({ name }); });
+      const done = run.then(() => {}, () => {}).then(() => { busy.set(name, (busy.get(name) ?? 1) - 1); });
+      tails.set(name, done);
       return run;
     },
   };
@@ -526,11 +538,12 @@ export function loadDriveFiles({ initialStorage = {} } = {}) {
 // The real store-v2.js, drive-files.js and drive-book.js in one vm context on one fake localStorage, as index.html
 // loads them; `accounts: true` adds accounts.js after them (it loads after drive-book.js in index.html), so save sees
 // syncAccounts.writable(). drive-book.js clears keys when it loads: pass the stored values as `initialStorage`.
+// `beforeBook(ctx)` runs after store-v2.js and drive-files.js, just before drive-book.js loads.
 
 const DRIVE_BOOK_PATH = path.resolve(__dirname, "../../js/sync/drive-book.js");
 
-/** @param {{ initialStorage?: Record<string, string>, accounts?: boolean }} [opts] */
-export function loadDriveBook({ initialStorage = {}, accounts = false } = {}) {
+/** @param {{ initialStorage?: Record<string, string>, accounts?: boolean, beforeBook?: (ctx: any) => void }} [opts] */
+export function loadDriveBook({ initialStorage = {}, accounts = false, beforeBook } = {}) {
   const localStorage = makeLocalStorage(initialStorage);
   const ctx = {
     localStorage,
@@ -541,52 +554,119 @@ export function loadDriveBook({ initialStorage = {}, accounts = false } = {}) {
   ctx.window = ctx;
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_FILES_PATH, "utf8")), ctx, { filename: "drive-files.js" });
+  beforeBook?.(ctx);
   vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
   if (accounts) vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
   return { book: ctx.syncDriveBook, store: ctx.syncStoreV2, accounts: ctx.syncAccounts, localStorage, ctx };
 }
 
 // ── account pages (state-machine tests across pages, ADR-082) ────────────────
-// One page = the real store-v2.js, accounts.js and state-machine.js in one vm context (loadAccounts plus the machine),
-// with a fake Google whose tokens carry the account's sub and a fake Drive holding one file per account. `shareWith`
-// loads another page (a reload or a second tab) on the same localStorage, sessionStorage, Web Locks, refresh token and
-// Drive. The world:
-//   - uploads: every upload, as { sub, payload };
-//   - requests: every Drive request, as { kind, sub, fileId } (find, download, upload; fileId for download and an
-//     update);
+// One page = the real store-v2.js, drive-files.js, drive-book.js, accounts.js, transport.js, cycle.js and state-machine.js
+// in one vm context, as index.html loads them, with a fake Google whose tokens carry the account's sub and one fake Drive
+// (makeDriveWorld) per account behind `fetch`. `shareWith` loads another page (a reload or a second tab) on the same
+// localStorage, sessionStorage, Web Locks, refresh token and Drives. `locks: false` leaves navigator.locks out (iOS before
+// 15.4); `driveTimeoutMs` shortens transport.js's 30-second limit for the page. The world:
+//   - drive(sub): that account's Drive (makeDriveWorld; put, byName, names, holdUpload, …);
+//   - requests: every Drive request of every page, as { kind: "list" | "download" | "update" | "create" | "delete", sub };
+//   - legacy: the name of sync.json on these pages ("dev-sync.json": the pages are not the production host);
+//   - bookmarks(sub): the bookmark ids alive across that account's bookmark files and sync.json;
 //   - refresh.token: the refresh token in IndexedDB (shared by every page);
 //   - revoked: the tokens revoked;
 //   - net.hook(kind, refreshToken): may answer a token refresh instead of the fake (a dead refresh token);
-//   - userinfo.hook(token): may answer userinfo instead of the fake (a missing email).
+//   - userinfo.hook(token): may answer userinfo instead of the fake (a missing email, a held answer).
 // A sign-in code is "code:<sub>"; its tokens are "tok:<sub>:<n>" and "rt:<sub>". The email of sub X is X@example.com.
 
 export function makeAccountWorld() {
   let n = 0;
-  /** @type {Map<string, { fileId: string, doc: any, v: number }>} sub -> that account's sync file */
-  const drive = new Map();
-  /** @type {{ sub: string, payload: any }[]} */
-  const uploads = [];
+  /** @type {Map<string, ReturnType<typeof makeDriveWorld>>} */
+  const drives = new Map();
   /** @type {{ kind: string, sub: string }[]} */
   const requests = [];
-  return {
-    drive, uploads, requests,
+  const world = {
+    drives, requests,
+    legacy: "dev-sync.json",
     revoked: /** @type {string[]} */ ([]),
     refresh: { token: /** @type {string | null} */ (null) },
     userinfo: { hook: /** @type {((token: string) => Promise<any>) | null} */ (null) },
     net: { hook: /** @type {((kind: string, rt: string) => Promise<any>) | null} */ (null) },
     accessFor: (/** @type {string} */ sub) => `tok:${sub}:${++n}`,
     subOf: (/** @type {string} */ token) => String(token).split(":")[1],
+    /** @param {string} sub */
+    drive(sub) {
+      let d = drives.get(sub);
+      if (!d) { d = makeDriveWorld(); drives.set(sub, d); }
+      return d;
+    },
+    /** @param {string} sub @returns {string[]} */
+    bookmarks(sub) {
+      /** @type {Map<string, number>} */ const items = new Map();
+      /** @type {Map<string, number>} */ const tombs = new Map();
+      for (const f of world.drive(sub).files.values()) {
+        let body;
+        try { body = JSON.parse(f.text); } catch { continue; }
+        const bm = f.name === world.legacy ? body?.bookmarks : /bookmarks-/.test(f.name) ? body?.data : null;
+        for (const [id, it] of Object.entries(bm?.items ?? {})) items.set(id, Math.max(items.get(id) ?? -Infinity, /** @type {any} */ (it)._u ?? 0));
+        for (const [id, t] of Object.entries(bm?.tombstones ?? {})) tombs.set(id, Math.max(tombs.get(id) ?? -Infinity, Number(t)));
+      }
+      return [...items].filter(([id, u]) => u > (tombs.get(id) ?? -Infinity)).map(([id]) => id).sort();
+    },
+    /** @param {string} url @param {any} [init] */
+    async fetch(url, init = {}) {
+      const token = String(init.headers?.Authorization ?? "").replace(/^Bearer /, "");
+      const sub = world.subOf(token);
+      const u = new URL(url);
+      const method = init.method ?? "GET";
+      const kind = u.pathname === "/drive/v3/files" ? "list"
+        : method === "DELETE" ? "delete" : method === "PATCH" ? "update" : method === "POST" ? "create" : "download";
+      requests.push({ kind, sub });
+      return world.drive(sub).fetch(token, url, init);
+    },
   };
+  return world;
 }
 
-/** @param {ReturnType<typeof makeAccountWorld>} world */
-function makeAccountTransport(world) {
-  const copy = (x) => JSON.parse(JSON.stringify(x));
-  return {
-    isIOS: () => false,
+const ACCOUNT_PAGE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
+
+/**
+ * @param {{ world: ReturnType<typeof makeAccountWorld>, initialStorage?: Record<string, string>, shareWith?: any,
+ *   locks?: boolean, driveTimeoutMs?: number }} opts
+ */
+export function loadAccountPage({ world, initialStorage = {}, shareWith = null, locks = true, driveTimeoutMs }) {
+  const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(initialStorage);
+  const fakeLocks = shareWith ? shareWith.locks : (locks ? makeFakeLocks() : null);
+  /** @type {(fn: () => void, ms?: number) => any} */
+  const pageSetTimeout = driveTimeoutMs ? (fn, ms) => setTimeout(fn, ms === 30_000 ? driveTimeoutMs : ms) : setTimeout;
+  /** @type {string[]} */
+  const snackbar = [];
+  const ctx = {
+    localStorage,
+    sessionStorage: shareWith ? shareWith.ctx.sessionStorage : makeLocalStorage(),
+    navigator: { onLine: true, userAgent: ACCOUNT_PAGE_UA, ...(fakeLocks ? { locks: fakeLocks } : {}) },
+    location: { reload() {}, hostname: "localhost", origin: "http://localhost:8080", pathname: "/", search: "", hash: "" },
+    matchMedia: (q) => ({ media: q, matches: false }),
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, Promise, Symbol,
+    console, Error, TypeError, isNaN, isFinite, parseInt, parseFloat, encodeURIComponent, DOMException,
+    URL, URLSearchParams, FormData, Blob, AbortController, TextEncoder, Uint8Array, ArrayBuffer,
+    crypto: globalThis.crypto,
+    setTimeout: pageSetTimeout, clearTimeout, setImmediate, clearImmediate,
+    fetch: (url, init) => world.fetch(url, init),
+    _syncClientId: "test-client-id",
+    _showSyncSnackbar: (msg) => { snackbar.push(msg); },
+  };
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
+  vm.runInContext(DRIVE_FILES_SOURCE(), ctx, { filename: "drive-files.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
+  // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
+  vm.runInContext(`(function () {\n${TRANSPORT_SOURCE}\n})();`, ctx, { filename: "transport.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(CYCLE_PATH, "utf8")), ctx, { filename: "cycle.js" });
+  // Google's side: the fake world's sign-in, refresh, userinfo and revoke. The Drive requests go through the real
+  // transport.js to the world's fetch.
+  Object.assign(ctx.syncTransport, {
     revokeToken: (token) => { if (token) world.revoked.push(token); },
     beginRedirectAuth: async () => {},
-    consumeRedirectCallback: () => null,
     exchangeCodeForToken: async (code) => {
       const sub = String(code).replace(/^code:/, "");
       return { ok: true, access_token: world.accessFor(sub), refresh_token: `rt:${sub}`, expires_in: 3600 };
@@ -602,64 +682,24 @@ function makeAccountTransport(world) {
       const sub = world.subOf(token);
       return { ok: true, status: 200, email: `${sub}@example.com`, sub };
     },
-    findSyncFileId: async (token) => {
-      world.requests.push({ kind: "find", sub: world.subOf(token) });
-      const f = world.drive.get(world.subOf(token));
-      return { fileId: f?.fileId ?? null, fileIds: f ? [f.fileId] : [], status: 200 };
-    },
-    downloadSyncFile: async (token, fileId) => {
-      world.requests.push({ kind: "download", sub: world.subOf(token), fileId });
-      const f = world.drive.get(world.subOf(token));
-      if (!f || f.fileId !== fileId) return { doc: null, etag: null, status: 404 };
-      return { doc: copy(f.doc), etag: `"e-${f.v}"`, status: 200 };
-    },
-    uploadSyncFile: async (token, payload, opts = {}) => {
-      const sub = world.subOf(token);
-      world.requests.push({ kind: "upload", sub, fileId: opts.fileId ?? null });
-      world.uploads.push({ sub, payload: copy(payload) });
-      let f = world.drive.get(sub);
-      if (!f) { f = { fileId: `file-${sub}`, doc: null, v: 0 }; world.drive.set(sub, f); }
-      f.doc = copy(payload);
-      f.v++;
-      return { ok: true, status: 200, etag: `"e-${f.v}"`, fileId: opts.fileId ? undefined : f.fileId };
-    },
-    deleteSyncFile: async () => ({ ok: true, status: 204 }),
-    driveFileName: () => "sync.json",
-    DRIVE_HOSTNAMES: [],
-  };
-}
-
-/**
- * @param {{ world: ReturnType<typeof makeAccountWorld>, initialStorage?: Record<string, string>, shareWith?: any }} opts
- */
-export function loadAccountPage({ world, initialStorage = {}, shareWith = null }) {
-  const page = loadAccounts({ initialStorage, shareWith: shareWith?.page ?? null, locks: true });
-  const ctx = page.ctx;
-  ctx.syncTransport = makeAccountTransport(world);
+  });
   ctx.syncDebugLog = makeDebugLogStub();
   ctx.refreshStore = {
     saveRefreshToken: async (t) => { world.refresh.token = t; return true; },
     loadRefreshToken: async () => world.refresh.token,
     clearRefreshToken: async () => { world.refresh.token = null; },
   };
-  ctx.sessionStorage = shareWith ? shareWith.ctx.sessionStorage : makeLocalStorage();
-  ctx.navigator.onLine = true;
-  ctx.location = { reload() {} };
-  /** @type {string[]} */
-  const snackbar = [];
-  ctx._showSyncSnackbar = (msg) => { snackbar.push(msg); };
-  Object.assign(ctx, { Symbol, isFinite, parseFloat, setImmediate, clearImmediate, _syncClientId: "test-client-id" });
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
   const reloads = { count: 0 };
   const machine = ctx.createSyncMachine({ onStateChange: () => {}, reloadApp: () => { reloads.count++; } });
   // Lets the cycles run to the end.
   const settle = async () => {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 10; i++) {
       for (let j = 0; j < 10; j++) await new Promise((r) => setImmediate(r));
       await new Promise((r) => setTimeout(r, 5));
     }
   };
-  return { page, ctx, machine, accounts: page.accounts, store: page.store, localStorage: page.localStorage, reloads, snackbar,
+  return { ctx, machine, accounts: ctx.syncAccounts, store: ctx.syncStoreV2, localStorage, locks: fakeLocks, reloads, snackbar,
     logEntries: ctx.syncDebugLog.entries, settle };
 }
 
@@ -757,7 +797,9 @@ export function makeDriveWorld() {
       if (u.pathname === "/drive/v3/files" && method === "GET") {
         requests.push({ who, kind: "list" });
         if (hooks.list !== null) return answer(hooks.list, "{}");
-        const all = [...files.values()].filter((f) => !hooks.hidden.has(f.id));
+        // `q` as findSyncFileId sends it (name='…'); the cycle's listing sends none.
+        const named = /name='([^']*)'/.exec(u.searchParams.get("q") ?? "")?.[1];
+        const all = [...files.values()].filter((f) => !hooks.hidden.has(f.id) && (named === undefined || f.name === named));
         const start = Number(u.searchParams.get("pageToken") ?? 0);
         const end = start + world.pageSize;
         return answer(200, JSON.stringify({
@@ -1000,7 +1042,7 @@ export function loadTransport(opts = {}) {
     sessionStorage,
     localStorage,
     navigator: { userAgent, platform: "Linux x86_64", maxTouchPoints: 0 },
-    FormData, Blob,   // uploadSyncFile's multipart create
+    FormData, Blob,   // uploadFile's multipart create
     AbortController,  // fetchUserInfo cancels a request past its time limit
     fetch: (url, init) => fetch(url, init),
   };
@@ -1020,13 +1062,13 @@ export function loadTransport(opts = {}) {
 }
 
 // ── Main loader ──────────────────────────────────────────────────────────────
+// The state machine alone, with every module it calls stubbed. `cycle` is the cycle stub's outcomes (makeCycleStub) or a
+// stub to share; `locks: true` gives navigator.locks a fake Web Locks (makeFakeLocks), or pass one to share between two
+// machines (two tabs); without it navigator.locks is missing (iOS before 15.4).
 
 export function loadMachine(opts = {}) {
   const {
     isIOS = false,
-    uploadResult,
-    findFileId,
-    downloadResult,
     refreshResult,
     exchangeResult,
     initialRefreshToken = null,
@@ -1036,19 +1078,21 @@ export function loadMachine(opts = {}) {
     onlineFlag = true,
     accounts = {},
     machineOpts = {},
+    cycle = [],
+    locks = false,
   } = opts;
 
   const localStorage = makeLocalStorage(initialStorage);
   const T = {
-    ...makeTransportStub({
-      isIOS, uploadResult, findFileId, downloadResult,
-      refreshResult, exchangeResult,
-    }),
+    ...makeTransportStub({ isIOS, refreshResult, exchangeResult }),
     ...overrideStubs.T,
   };
   const V2 = { ...makeStoreV2Stub(), ...overrideStubs.V2 };
   const L = makeDebugLogStub();
   const A = { ...makeAccountsStub(accounts), ...overrideStubs.A };
+  const C = Array.isArray(cycle) ? makeCycleStub(cycle) : cycle;
+  const fakeLocks = locks === true ? makeFakeLocks() : (locks || null);
+  if (A.state) A.state.locks = fakeLocks;
   const refreshStore = overrideStubs.refreshStore ?? makeRefreshStoreStub({ initialToken: initialRefreshToken });
 
   const fakePending = new Map();
@@ -1085,10 +1129,11 @@ export function loadMachine(opts = {}) {
     setImmediate,
     clearImmediate,
     localStorage,
-    navigator: { onLine: onlineFlag },
+    navigator: fakeLocks ? { onLine: onlineFlag, locks: fakeLocks } : { onLine: onlineFlag },
     syncTransport: T,
     syncStoreV2: V2,
     syncAccounts: A,
+    syncCycle: C,
     syncDebugLog: L,
     refreshStore,
     _syncClientId: "test-client-id",
@@ -1099,7 +1144,6 @@ export function loadMachine(opts = {}) {
   // bag of globals that the script writes to (e.g. `window.createSyncMachine = ...`).
   ctx.window = ctx;
 
-  T.win = ctx;
   vm.runInContext(SOURCE, ctx, { filename: "state-machine.js" });
 
   const onStateChange = () => {};
@@ -1122,6 +1166,8 @@ export function loadMachine(opts = {}) {
     machine,
     ctx,
     stubs: { T, V2, L, A, refreshStore },
+    cycle: C,
+    locks: fakeLocks,
     logEntries: L.entries,
     localStorage,
     reloads,

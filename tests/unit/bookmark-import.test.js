@@ -92,7 +92,6 @@ function loadImportCalc({ syncStore = true } = {}) {
     _countBookmarks: ctx._countBookmarks,
     _sanitizeImportItems: ctx._sanitizeImportItems,
     _fitsStorage: ctx._fitsStorage,
-    _makeRoomForImport: ctx._makeRoomForImport,
     _importRefusal: ctx._importRefusal,
     _importWays: ctx._importWays,
     _importOpens: ctx._importOpens,
@@ -700,7 +699,7 @@ test("메모 64자: a long note already on the device, or arriving by sync, is l
   // By sync: another device's payload merged into this one keeps it whole, through the tree the list draws.
   const other = loadSyncStore();
   other.saveBookmarks([appBookmark({ id: "b", note: long + "!" })]);
-  const remote = other.buildSyncPayload("other-device");
+  const remote = { ...other.loadLocal(), schemaVersion: 2, deviceId: "other-device" };
   assert.ok(here.validateRemote(remote));
   const merged = here.mergeDocs(here.loadLocal(), remote, "this-device");
   here.saveLocal(merged);
@@ -1035,110 +1034,6 @@ function storedChars(storage) {
   return chars;
 }
 
-// The check leaves the base list (bible-drive-base-ids) out — counted, it refused overwrites the save takes (PR #460
-// review, 사용자 결정 2026-10-31). An import let in only that way gives the list up before it is saved: the save gives it
-// up only when storage is full, so the list would otherwise sit in the headroom (사용자 결정 2026-11-01).
-test("_makeRoomForImport: over a base list, the largest overwrite the check lets in gives the list up first, is stored in full and leaves the headroom", () => {
-  const h = loadImportCalc();
-  const folders = (prefix, n) => Array.from({ length: n }, (_, i) => ({ type: "folder", id: `${prefix}${i.toString(36).padStart(30, "0")}`, name: i ? "" : "가", children: [] }));
-  const webKit = makeWebKitLocalStorage();
-  const { appStorage, syncStore } = loadAppStorage(webKit);
-  assert.equal(appStorage.saveBookmarks(folders("a", 6000)), "saved");
-  assert.equal(syncStore.saveBaseIds("F1", syncStore.buildSyncPayload("device-a")), "saved");
-  const baseChars = "bible-drive-base-ids".length + webKit.getItem("bible-drive-base-ids").length;
-  assert.ok(baseChars > 64 * 1024, "more than the 64 KiB the check leaves");
-  const fits = (n) => h._fitsStorage(appStorage.projectedStorageChars(folders("b", n)));
-  let lo = 0, hi = 20000;
-  assert.ok(fits(lo) && !fits(hi));
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (fits(mid)) lo = mid; else hi = mid;
-  }
-  const store = folders("b", lo);
-  assert.equal(h._fitsStorage(appStorage.projectedStorageChars(store, true)), false, "counting the list would have refused it");
-  h._makeRoomForImport(store, appStorage.projectedStorageChars, () => syncStore.clearBaseIds());
-  assert.equal(webKit.getItem("bible-drive-base-ids"), null);
-  assert.equal(appStorage.saveBookmarks(store), "saved");
-  assert.equal(syncStore.loadBookmarks().length, lo);
-  assert.equal(JSON.parse(webKit.getItem("bible-bookmarks")).length, lo, "the legacy copy too");
-  assert.ok(2 * storedChars(webKit) <= h.STORAGE_QUOTA_BYTES - h.STORAGE_HEADROOM_BYTES, "the headroom is left after the save");
-  // The sync the import asks for writes the list again from the file it merges — it is left out, as the import left it
-  // out, and the headroom stays free (기준 목록도 64 KiB 여유를 지킨다, 사용자 결정 2026-11-01).
-  assert.equal(syncStore.saveBaseIds("F1", syncStore.buildSyncPayload("device-a")), "headroom");
-  assert.equal(webKit.getItem("bible-drive-base-ids"), null);
-  assert.ok(2 * storedChars(webKit) <= h.STORAGE_QUOTA_BYTES - h.STORAGE_HEADROOM_BYTES, "the headroom is still left");
-});
-
-test("_makeRoomForImport: an import that fits with the base list counted keeps the list", () => {
-  const h = loadImportCalc();
-  const folders = (prefix, n) => Array.from({ length: n }, (_, i) => ({ type: "folder", id: `${prefix}${i.toString(36)}`, name: "", children: [] }));
-  const webKit = makeWebKitLocalStorage();
-  const { appStorage, syncStore } = loadAppStorage(webKit);
-  assert.equal(appStorage.saveBookmarks(folders("a", 100)), "saved");
-  assert.equal(syncStore.saveBaseIds("F1", syncStore.buildSyncPayload("device-a")), "saved");
-  const list = webKit.getItem("bible-drive-base-ids");
-  let calls = 0;
-  h._makeRoomForImport(folders("b", 100), appStorage.projectedStorageChars, () => { calls++; return syncStore.clearBaseIds(); });
-  assert.equal(calls, 0);
-  assert.equal(webKit.getItem("bible-drive-base-ids"), list);
-});
-
-// A list well under the edge keeps the base list whatever the measure; at the edge, only a check that counts the list
-// keeps it there and gives it up one folder later (PR #460 3회차 리뷰).
-test("_makeRoomForImport: the largest import that fits with the base list counted keeps the list and the headroom — one folder more gives it up", () => {
-  const h = loadImportCalc();
-  const folders = (prefix, n) => Array.from({ length: n }, (_, i) => ({ type: "folder", id: `${prefix}${i.toString(36).padStart(30, "0")}`, name: i ? "" : "가", children: [] }));
-  const webKit = makeWebKitLocalStorage();
-  const { appStorage, syncStore } = loadAppStorage(webKit);
-  assert.equal(appStorage.saveBookmarks(folders("a", 6000)), "saved");
-  assert.equal(syncStore.saveBaseIds("F1", syncStore.buildSyncPayload("device-a")), "saved");
-  const list = webKit.getItem("bible-drive-base-ids");
-  const fitsWithList = (n) => h._fitsStorage(appStorage.projectedStorageChars(folders("b", n), true));
-  let lo = 0, hi = 20000;
-  assert.ok(fitsWithList(lo) && !fitsWithList(hi));
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (fitsWithList(mid)) lo = mid; else hi = mid;
-  }
-  let calls = 0;
-  const count = () => { calls++; };
-  h._makeRoomForImport(folders("b", lo + 1), appStorage.projectedStorageChars, count);
-  assert.equal(calls, 1, "one folder more fits only without the list");
-  h._makeRoomForImport(folders("b", lo), appStorage.projectedStorageChars, () => { calls++; return syncStore.clearBaseIds(); });
-  assert.equal(calls, 1, "the list is kept at the edge");
-  assert.equal(appStorage.saveBookmarks(folders("b", lo)), "saved");
-  assert.equal(webKit.getItem("bible-drive-base-ids"), list);
-  assert.equal(syncStore.loadBookmarks().length, lo);
-  assert.ok(2 * storedChars(webKit) <= h.STORAGE_QUOTA_BYTES - h.STORAGE_HEADROOM_BYTES, "the headroom is left with the list kept");
-});
-
-// A save at full storage over a large legacy copy (notes): the sync store is written while the legacy key still holds
-// the old list, so it is the sync store's write that gives up the base list (store-v2.js saveLocal), and the legacy
-// key is written after it (PR #460 재리뷰).
-test("saveBookmarks at full storage over a large legacy copy: the sync store gives up the base list and both copies are stored", () => {
-  const h = loadImportCalc();
-  const folders = (prefix, n) => Array.from({ length: n }, (_, i) => ({ type: "folder", id: `${prefix}${i.toString(36).padStart(30, "0")}`, name: i ? "" : "가", children: [] }));
-  const notes = Array.from({ length: 800 }, (_, i) => ({ type: "bookmark", id: `n${i.toString(36).padStart(18, "0")}`, bookId: "john", chapter: 3, verseSpec: "16", label: "요한 3:16", note: "메".repeat(1200), createdAt: 1, updatedAt: 1 }));
-  const webKit = makeWebKitLocalStorage();
-  const { appStorage, syncStore } = loadAppStorage(webKit);
-  assert.equal(appStorage.saveBookmarks(notes), "saved");
-  const remote = syncStore.buildSyncPayload("device-a");
-  for (let i = 0; i < 6000; i++) remote.bookmarks.items[`r${i.toString(36).padStart(29, "0")}`] = { type: "folder", _u: 1 };
-  assert.equal(syncStore.saveBaseIds("F1", remote), "saved");
-  // A list near the edge: the largest the import's check lets in with the base list left out.
-  const fits = (n) => h._fitsStorage(appStorage.projectedStorageChars(folders("b", n)));
-  let lo = 0, hi = 40000;
-  assert.ok(fits(lo) && !fits(hi));
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (fits(mid)) lo = mid; else hi = mid;
-  }
-  assert.equal(appStorage.saveBookmarks(folders("b", lo)), "saved");
-  assert.equal(syncStore.loadBookmarks().length, lo);
-  assert.equal(JSON.parse(webKit.getItem("bible-bookmarks")).length, lo, "the legacy copy too");
-  assert.equal(webKit.getItem("bible-drive-base-ids"), null);
-});
-
 // What a press of 병합 or 덮어쓰기 says when it does not fit (사용자 결정 2026-11-02). Neither way is always the larger, so a
 // refused press measures the other way to say which button is left; the words are a stand-in for now.
 test("_importRefusal: the pressed way that fits is saved, and the other way is not measured", () => {
@@ -1224,9 +1119,6 @@ test("_fitsStorage without the sync store: it does not throw", () => {
   const h = loadImportCalc({ syncStore: false });
   assert.equal(h._fitsStorage(0), true);
   assert.equal(h._fitsStorage(10 * 1024 * 1024), true, "past the budget too");
-  let gaveUp = 0;
-  h._makeRoomForImport([], () => 10 * 1024 * 1024, () => { gaveUp++; });
-  assert.equal(gaveUp, 0, "no base list to give up");
   assert.match(h.IMPORT_NO_SYNC_STORE, /가져올 수 없습니다/);
 });
 
@@ -1355,13 +1247,11 @@ test("_prepareImport · _pressImport: a bookmark on both sides — 병합 keeps 
   const ready = readAndPrepare(h, exportFile(file), current);
   assert.equal(ready.skipped, 1);
   assert.deepEqual(ready.nodes.map((n) => n.id), ["same", "new"]);
-  let gaveUp = 0;
-  const press = (way) => h._pressImport(way, ready.nodes, () => current, () => 0, () => { gaveUp++; });
+  const press = (way) => h._pressImport(way, ready.nodes, () => current, () => 0);
   const merged = plain(press("merge").store);
   assert.deepEqual(merged.map((n) => [n.id, n.note ?? null]), [["same", "이 기기"], ["kind", null], ["new", ""]]);
   const overwritten = plain(press("overwrite").store);
   assert.deepEqual(overwritten.map((n) => [n.id, n.note]), [["same", "파일"], ["new", ""]]);
-  assert.equal(gaveUp, 0, "both fit with the base list counted");
   assert.deepEqual(current.map((n) => n.id), ["same", "kind"], "the current list passed in is left as it was");
 });
 
@@ -1376,16 +1266,10 @@ test("_prepareImport · _pressImport: over the budget — the file read stops wh
   const byLength = (list) => (list.length > 1 ? budget + 1 : budget);
   const ready = readAndPrepare(h, file, current, byLength);
   assert.deepEqual(ready.nodes.map((n) => n.id), ["theirs"]);
-  const press = (way, measure) => plain(h._pressImport(way, ready.nodes, () => current, measure, () => {}));
+  const press = (way, measure) => plain(h._pressImport(way, ready.nodes, () => current, measure));
   assert.deepEqual(press("merge", byLength), { refusal: h.IMPORT_MERGE_REFUSAL });
   assert.deepEqual(press("overwrite", byLength).store.map((n) => n.id), ["theirs"]);
   assert.deepEqual(press("merge", () => budget + 1), { refusal: h.IMPORT_NO_ROOM_REFUSAL });
-  // Fits only with the base list left out: the press gives the list up before the save (_makeRoomForImport)
-  let gaveUp = 0;
-  const withoutList = (list, withGivenUp) => (withGivenUp ? budget + 1 : budget);
-  const pressed = h._pressImport("overwrite", ready.nodes, () => current, withoutList, () => { gaveUp++; });
-  assert.deepEqual(plain(pressed).store.map((n) => n.id), ["theirs"]);
-  assert.equal(gaveUp, 1);
 });
 
 test("_prepareImport: a current list that cannot be read — nothing to compare kinds with, 병합 does not fit, 덮어쓰기 mends it", () => {
@@ -1394,6 +1278,6 @@ test("_prepareImport: a current list that cannot be read — nothing to compare 
   const read = h._readImportFile(exportFile([appBookmark({ id: "a" })]));
   const ready = h._prepareImport(read.items, FILE_BOOKS, broken, () => 0);
   assert.deepEqual(ready.nodes.map((n) => n.id), ["a"]);
-  assert.deepEqual(plain(h._pressImport("merge", ready.nodes, broken, () => 0, () => {})), { refusal: h.IMPORT_MERGE_REFUSAL });
-  assert.deepEqual(plain(h._pressImport("overwrite", ready.nodes, broken, () => 0, () => {})).store.map((n) => n.id), ["a"]);
+  assert.deepEqual(plain(h._pressImport("merge", ready.nodes, broken, () => 0)), { refusal: h.IMPORT_MERGE_REFUSAL });
+  assert.deepEqual(plain(h._pressImport("overwrite", ready.nodes, broken, () => 0)).store.map((n) => n.id), ["a"]);
 });

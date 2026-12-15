@@ -329,8 +329,7 @@ function _sanitizeImportItems(items, chapterCountOf, existingTypeOf = () => null
 
 /**
  * Whether the device takes a save, counted the strictest way: Safari's 5 MiB, 2 bytes a character, 64 KiB left free.
- * The rule is the sync store's (store-v2.js fitsStorage, loaded before this module), which keeps its base list within
- * it too — one rule, so the import and the list cannot drift apart (사용자 결정 2026-11-01). The measure is what will
+ * The rule is the sync store's (store-v2.js fitsStorage, loaded before this module). The measure is what will
  * actually be stored, not the list: a fixed budget on the list's JSON (600,000 characters) let a 1,000-character folder
  * id through — the sync store repeats it under every child, 21 times the list — yet turned away the app's own backup of
  * notes, about twice the list (PR #359 review).
@@ -342,19 +341,6 @@ function _fitsStorage(chars) {
   // store from throwing — asking it threw, and the import stopped without a word (PR #460 4회차 리뷰).
   const store = window.syncStoreV2;
   return store ? store.fitsStorage(chars) : true;
-}
-
-// An import let in only with the base list left out (projectedStorageChars) gives the list up before it is saved. The
-// save gives it up only when storage is full, so the list would otherwise sit in the headroom kept for what the app
-// saves next (기준 목록을 먼저 지운다, 사용자 결정 2026-11-01). The next sync writes the list again once it fits the same
-// budget (store-v2.js saveBaseIds); this keeps the headroom while sync is off or offline.
-/**
- * @param {BookmarkTreeNode[]} store  the list about to be saved
- * @param {(store: BookmarkTreeNode[], withGivenUp: boolean) => number} measure  storage.js projectedStorageChars
- * @param {() => unknown} giveUp  removes the base list (store-v2.js clearBaseIds)
- */
-function _makeRoomForImport(store, measure, giveUp) {
-  if (!_fitsStorage(measure(store, true))) giveUp();
 }
 
 // What the dialog says when the pressed way does not fit — one for each case, kept here together. The buttons are
@@ -480,22 +466,18 @@ function _prepareImport(items, books, loadList, measure) {
 /**
  * A press of 병합 or 덮어쓰기: the list to save, or what the dialog says instead. Both ways are measured again on the
  * press — the file was measured when it was read, and what else is stored can grow while the dialog is open: a sync
- * saving a larger list let an overwrite past the budget be stored (PR #460 3회차 리뷰, 사용자 결정 2026-11-01). A list
- * let in only with the base list left out gives the base list up first (_makeRoomForImport).
+ * saving a larger list let an overwrite past the budget be stored (PR #460 3회차 리뷰, 사용자 결정 2026-11-01).
  * @param {"merge" | "overwrite"} pressed
  * @param {BookmarkTreeNode[]} items  the import's items (_prepareImport)
  * @param {() => BookmarkTreeNode[]} loadList  the current list (storage.js loadBookmarks)
- * @param {(store: BookmarkTreeNode[], withGivenUp?: boolean) => number} measure  storage.js projectedStorageChars
- * @param {() => unknown} giveUp  removes the base list (store-v2.js clearBaseIds)
+ * @param {(store: BookmarkTreeNode[]) => number} measure  storage.js projectedStorageChars
  * @returns {{ refusal: string } | { store: BookmarkTreeNode[] }}
  */
-function _pressImport(pressed, items, loadList, measure, giveUp) {
+function _pressImport(pressed, items, loadList, measure) {
   const { listOf, fits } = _importWays(items, loadList, measure);
   const refusal = _importRefusal(pressed, fits);
   if (refusal !== null) return { refusal };
-  const store = /** @type {BookmarkTreeNode[]} */ (listOf(pressed));   // it fits, so it was made
-  _makeRoomForImport(store, measure, giveUp);
-  return { store };
+  return { store: /** @type {BookmarkTreeNode[]} */ (listOf(pressed)) };   // it fits, so it was made
 }
 // ── END IMPORT_CALC ──
 

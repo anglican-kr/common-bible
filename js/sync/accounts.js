@@ -1,8 +1,10 @@
 // @ts-check
 // ── The account this device syncs with (ADR-082) ──────────────────────────────
-// Whatever account signs in, this device's data merges into its sync file (ADR-082 §1). This module remembers the
-// account the device synced with last (§2): when a token's account is another one, or the first one, it clears what
-// this device noted about the previous account's file before any Drive request, then remembers the new account.
+// Whatever account signs in, this device's data merges into its Drive files (ADR-082 §1). This module remembers the
+// account the device synced with last (§2): when a token's account is another one, or the first one, it remembers the
+// new account before any Drive request. Nothing about the previous account's files needs clearing: the record of them
+// (drive-book.js) names its account and is not read for another (2단계 계획 해석 3). The state machine settles under its
+// sync lock (bible-drive-sync), so two tabs do not settle at once.
 //
 // localStorage:
 //   "bible-sync-account"  { hash } — this device, never uploaded. Fields other than `hash` are ignored (a branch build
@@ -13,10 +15,6 @@
 
 (function () {
   const ACCOUNT_KEY = "bible-sync-account";
-  // The previous account's file bookkeeping (ADR-082 §2): the sync.json cache (state-machine.js CACHE_*_KEY) and the
-  // base id list (store-v2.js _BASE_KEY). Both name that account's file id, wrong for another account.
-  const CACHE_PREFIX = "bible-drive-cache-";
-  const BASE_IDS_KEY = "bible-drive-base-ids";
 
   // ── Account hash ────────────────────────────────────────────────────────────
 
@@ -53,49 +51,17 @@
 
   // Settles the token's account `hash` (ADR-082 §2), before the state machine's first Drive request with that token:
   //   "same"    the remembered account — nothing changes;
-  //   "adopted" another account or the first one — `hash` is remembered and becomes the account this page knows;
-  //             only when another account was remembered are the sync cache and the base ids cleared first. The device's data and device id stay: the sync
-  //             that follows merges them into this account's file. Cleared before written: stopped in between, the
-  //             remembered account is still the previous one and the next sign-in clears again;
-  //   "failed"  the browser refused a step — the state machine stops sync for the session.
+  //   "adopted" another account or the first one — `hash` is remembered and becomes the account this page knows. The
+  //             device's data and device id stay: the sync that follows merges them into this account's files;
+  //   "failed"  the browser refused to remember it — the state machine stops sync for the session.
   /** @param {string} hash @returns {"same" | "adopted" | "failed"} */
   function settle(hash) {
-    const remembered = rememberedHash();
-    if (remembered === hash) return "same";
+    if (rememberedHash() === hash) return "same";
     try {
-      // Only another remembered account's bookkeeping is wrong for this one. With none remembered (the first sign-in,
-      // or the first run of this version on a device that was signed in) the cache is most likely this account's own:
-      // a stale file id answers 404 and is dropped, and the base list is kept per file id anyway.
-      if (remembered !== null) {
-        /** @type {string[]} */
-        const cache = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k !== null && k.startsWith(CACHE_PREFIX)) cache.push(k);
-        }
-        for (const k of cache) localStorage.removeItem(k);
-        localStorage.removeItem(BASE_IDS_KEY);
-      }
       localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ hash }));
     } catch { return "failed"; }
     knownHash = hash;
     return "adopted";
-  }
-
-  // ── One at a time across tabs ───────────────────────────────────────────────
-
-  const LOCK_NAME = "bible-sync-account";
-
-  // Web Locks across tabs, so two tabs do not settle at once; without them (iOS before 15.4) fn runs as is.
-  /**
-   * @template T
-   * @param {() => Promise<T>} fn
-   * @returns {Promise<T>}
-   */
-  function withAccountLock(fn) {
-    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-    if (!locks || typeof locks.request !== "function") return fn();
-    return locks.request(LOCK_NAME, () => fn());
   }
 
   // ── Pages that may no longer write (ADR-082 §2) ─────────────────────────────
@@ -119,7 +85,6 @@
     ACCOUNT_KEY,
     accountHash,
     rememberedHash, settle,
-    withAccountLock,
     writable, reloadsOnStorage,
   };
 })();

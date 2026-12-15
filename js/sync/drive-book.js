@@ -110,9 +110,13 @@
   }
 
   // ── At load ─────────────────────────────────────────────────────────────────
-  try {
-    if (!window.syncStoreV2.docHashMatches()) localStorage.removeItem(KEY);
-  } catch {}
+  // Any error in the check drops the record too: kept, it could name files the doc no longer matches (the safe side is
+  // to read every file again).
+  let docMatches = false;
+  try { docMatches = window.syncStoreV2.docHashMatches(); } catch {}
+  if (!docMatches) {
+    try { localStorage.removeItem(KEY); } catch {}
+  }
   for (const k of RETIRED_KEYS) {
     try { localStorage.removeItem(k); } catch {}
   }

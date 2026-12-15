@@ -42,14 +42,18 @@ test("2. 확인하지 못한 「파일도 삭제」는 오류 칸에 남는다",
   assert.match(errors, /DELETE_UNCONFIRMED reason:lookup_http_503/);
 });
 
-test("3. 병합 기록의 baseWouldDrop(기준 목록 2단계 규칙이 지웠을 북마크 수)은 0이 아닐 때 찍는다", () => {
+test("3. 기기별 파일의 기록은 기능, 자기 파일인지, 목록과 병합한 파일 수를 찍고 파일 식별자는 찍지 않는다(ADR-077 §5)", () => {
   const L = loadDebugLog();
-  L.log({ kind: "ACTION", event: "MERGE", hadRemoteChanges: false, baseWouldDrop: 0 });
-  L.log({ kind: "ACTION", event: "MERGE", hadRemoteChanges: true, baseWouldDrop: 3 });
-  const lines = L.dump().split("\n").filter((l) => l.includes("MERGE"));
-  assert.equal(lines.length, 2);
-  assert.doesNotMatch(lines[0], /baseWouldDrop/);
-  assert.match(lines[1], /MERGE baseWouldDrop:3/);
+  L.log({ kind: "NETWORK", event: "LIST", status: 200, files: 0 });
+  L.log({ kind: "NETWORK", event: "DOWNLOAD", file: "bookmarks", own: false, fileId: L.mask("fileId", "1AbCdEfGhIjKlMnOp"), status: 200 });
+  L.log({ kind: "ACTION", event: "MERGE", sources: 3, hadRemoteChanges: true });
+  L.log({ kind: "NETWORK", event: "UPLOAD", file: "device", ok: true, status: 200, fileId: L.mask("fileId", "1AbCdEfGhIjKlMnOp") });
+  const dump = L.dump();
+  assert.match(dump, /LIST http:200 files:0/);
+  assert.match(dump, /DOWNLOAD http:200 file:bookmarks own:false/);
+  assert.match(dump, /MERGE sources:3/);
+  assert.match(dump, /UPLOAD http:200 ok:true file:device/);
+  assert.ok(!dump.includes("KlMnOp"), "파일 식별자는 가린 것도 찍지 않는다");
 });
 
 test("4. 진단 정보에 담는 dump에는 계정 이메일, 토큰, Drive 파일 식별자가 나오지 않는다(ADR-077 §5)", () => {
