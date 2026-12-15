@@ -90,7 +90,7 @@
   - 지우기: 올리기가 끝나면 목록을 한 번 더 받아(`RELIST`) 대상의 파일이 처음 목록과 같은 체크섬과 `version`인지, 새 파일이 없는지, 오래됐거나 표시가 있는지를 다시 본다(`stillHolds`). 다르면 건너뛴다(`CLEANUP_HELD`, 까닭 `changed`). `sync.json`을 먼저, 그다음 기능 파일, 기기 정보 파일을 마지막에 지운다. 삭제마다 직전에 계정을 다시 보고, 404는 지운 것으로, 401은 사이클의 401로 본다. 그 밖의 실패는 정리를 멈추고 사이클은 마친 것으로 끝낸다. 달라졌거나 실패한 대상은 그 페이지에서 한 시간(`CLEANUP_RETRY_MS`) 동안 다시 고르지 않는다.
   - 다시 받은 목록과 삭제 사이에 그 기기가 쓴 것은 막지 못한다(드라이브에 조건부 삭제가 없다). 그 기기는 다음 보통 사이클에서 목록에 없는 자기 파일을 모두 다시 만들므로 잃는 것은 없다.
   - 지운 파일의 식별자는 파일 기록의 `listed`와 `others`에서 빼므로, 정리한 기기는 그 파일을 사라진 파일로 세지 않는다. 다른 기기들은 지금 규칙대로 그 기능의 자기 파일을 한 번 올린다.
-  - 사이클의 결과 `hasOthers`는 정리를 마친 뒤 다시 받은 목록에 남은 다른 기기의 파일로 센다. 그래서 오래된 기기나 삭제를 요청한 기기의 파일만 남아 있던 계정에서 「파일도 삭제」를 누르면, 그 파일을 옮겨 담아 지운 뒤 `sync.json`과 이 기기의 파일까지 지운다.
+  - 사이클의 결과 `hasOthers`는 정리를 마친 뒤 다시 받은 목록에 남은 다른 기기의 파일로 센다. 그래서 다른 기기의 파일이 오래된 기기나 삭제를 요청한 기기 한 대의 것뿐이던 계정에서 「파일도 삭제」를 누르면, 그 파일을 옮겨 담아 지운 뒤 `sync.json`과 이 기기의 파일까지 지운다. 그런 기기가 둘 이상이면 한 사이클에 한 대만 정리하므로, 남은 기기의 파일이 있어 삭제 요청 표시만 남긴다.
   - 다른 주소의 파일과 모르는 이름의 파일은 지우지 않는다. 노트 실험 파일 `note-<36자>.json`은 운영 주소에서 모르는 종류의 다른 기기 파일로 세어져 정리되지 않는다. 그 파일이 있는 계정의 사용자가 드라이브의 앱 관리에서 지운다(`privacy.html` 5번 항목, 사용자 결정 2026-12-16).
   - 동기화 기록: 정리를 마친 대상마다 `CLEANUP`(무엇을, 까닭, 파일 수), 삭제마다 `DELETE_STALE`이나 `DELETE_LEGACY`, 다시 받은 목록은 `RELIST`다. 파일 이름과 기기 식별자는 적지 않는다(ADR-077 §5). 알리지 않으므로 이 기록이 정리를 확인할 유일한 곳이다.
   - 테스트: 유닛 `cleanup.test.js`, `cycle.test.js`의 19, 57-80, 85, 86, e2e `test_drive_sync.py`의 `test_old_device_files_are_cleaned_after_90_days_and_bookmarks_stay`, `test_cleaned_device_returns_and_writes_its_files_again`, `test_delete_requested_device_is_cleaned_by_the_next_device`, `test_old_sync_json_is_deleted_after_90_days`, `test_drive_sync_old_version.py`의 `test_stage2_device_uploads_once_after_a_cleaning`.
