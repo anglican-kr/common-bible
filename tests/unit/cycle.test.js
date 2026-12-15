@@ -788,3 +788,222 @@ test("28. a setting at time 0 on an old device reaches a new device through sync
   await C.run();
   assert.deepEqual(C.doc().settings.fontSize, { v: 18, _u: 0 }, "A의 설정 파일로 새 기기에 전해진다");
 });
+
+// ── 29-35: 「파일도 삭제」 after a cycle (finishDelete, 해석 11의 4-5) ──────────────────────────────────────────────
+// A file of this host that is not this device's (another device's, an old device's, sync.json) makes the delete a
+// request on this device's info file: the feature files stay, so the other devices still merge them. With none, every
+// file of this device goes, any suffix. A cycle that left a file pending confirms nothing. sync.json and another
+// device's files are never written or deleted.
+
+/** Every request of the last run or finishDelete that wrote or deleted. */
+const writes = (dev) => dev.last.filter((r) => r.kind !== "list" && r.kind !== "download");
+/** A file's text and version, to tell it was not touched. */
+const snapshot = (world, id) => ({ text: world.files.get(id).text, version: world.files.get(id).version });
+
+test("29. delete with another device's files writes the delete request and keeps the feature files", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  addBookmark(A, "a1", T0);
+  await A.run();
+  await B.run();
+  const done = await A.run();
+  assert.equal(done.hasOthers, true);
+
+  const result = await A.finishDelete(done);
+  assert.deepEqual(result, { ok: true });
+  const device = A.name("device");
+  assert.deepEqual(writes(A).map((r) => [r.kind, r.name]), [["update", device]], "기기 정보 파일 하나만 다시 쓴다");
+  assert.equal(world.body(device).data.deleteRequested, true);
+  assert.equal(world.body(device).data.firstConnected, "2026-12-15", "처음 연결한 날은 그대로");
+  for (const name of ownNames(A)) assert.equal(world.byName(name).length, 1, `${name}은 남는다`);
+  assert.ok(world.body(A.name("bookmarks")).data.items.a1, "그 기기의 북마크는 다른 기기가 계속 합친다");
+  const entry = A.book().own[device];
+  assert.equal(entry.deleteRequested, true, "다시 연결하면 표시를 지우도록 적는다");
+  assert.equal(entry.sending, undefined);
+  assert.equal(typeof entry.sent, "string");
+  assertLogClean(A, [A.id(), B.id()]);
+
+  // The delete request is a write of this device: the next cycle does not take it for another device's.
+  const next = await A.run();
+  assert.equal(next.rerun, false);
+  assert.ok(!A.log.some((e) => e.event === "DEVICE_ID_RENEWED"));
+});
+
+test("30. delete with no other file deletes every file of this device, any suffix", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  addBookmark(A, "a1", T0);
+  A.edit((d) => { d.reading = { log: [{ b: "gen", c: 1, t: T0 }] }; });
+  await A.run();
+  // A later build's file of this device, and names this check must leave alone: the other host's file of another device
+  // (a production page writes it) and a name this build does not know.
+  const delta = world.put(`dev-bookmarks-${A.id()}-delta.json`, wrapFor(A.id(), { items: {}, tombstones: {} }));
+  const prodOther = world.put(`bookmarks-${OTHER}.json`, wrapFor(OTHER, { items: {}, tombstones: {} }));
+  const unknown = world.put("notes.json", { hello: 1 });
+  const done = await A.run();
+  assert.equal(done.hasOthers, false, "다른 주소의 파일과 모르는 이름은 다른 기기의 파일로 세지 않는다");
+  assert.ok(done.ownIds.includes(delta));
+
+  const before = { prodOther: snapshot(world, prodOther), unknown: snapshot(world, unknown) };
+  const result = await A.finishDelete(done);
+  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(world.names(), ["bookmarks-" + OTHER + ".json", "notes.json"].sort(), "이 기기의 파일은 모두 지웠다");
+  assert.ok(writes(A).every((r) => r.kind === "delete"), "지우기만 한다");
+  assert.equal(writes(A).length, done.ownIds.length);
+  assert.deepEqual(snapshot(world, prodOther), before.prodOther);
+  assert.deepEqual(snapshot(world, unknown), before.unknown);
+  assertLogClean(A, [A.id()]);
+
+  // A file already gone (another tab, a retry) counts as deleted.
+  const again = await A.finishDelete(done);
+  assert.deepEqual(again, { ok: true });
+  // A delete that fails is not confirmed.
+  const world2 = makeDriveWorld();
+  const C = loadDevice({ world: world2, name: "C" });
+  await C.run();
+  const doneC = await C.run();
+  const ownId = doneC.ownIds[0];
+  const realFetch = world2.fetch;
+  world2.fetch = async (who, url, init = {}) => (init.method === "DELETE" && url.endsWith(`/${ownId}`)
+    ? { ok: false, status: 503, headers: { get: () => null }, json: async () => ({}) }
+    : realFetch(who, url, init));
+  const failed = await C.finishDelete(doneC);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.reason, "delete_http_503");
+});
+
+test("31. an old device's file or sync.json counts as another file", async () => {
+  // A device not seen for a year: its files are another device's (the cleanup of old devices is stage 4).
+  {
+    const world = makeDriveWorld();
+    world.put(`dev-bookmarks-${OTHER}.json`, wrapFor(OTHER, { items: {}, tombstones: {} }), { createdTime: "2025-01-01T00:00:00.000Z" });
+    world.put(`dev-device-${OTHER}.json`, wrapFor(OTHER, deviceData({ appVersion: "2.3.19", firstConnected: "2025-01-01" })), { createdTime: "2025-01-01T00:00:00.000Z" });
+    const A = loadDevice({ world });
+    await A.run();
+    const done = await A.run();
+    assert.equal(done.hasOthers, true, "오래된 기기의 파일");
+    assert.deepEqual(await A.finishDelete(done), { ok: true });
+    assert.equal(world.body(A.name("device")).data.deleteRequested, true);
+    assert.ok(!writes(A).some((r) => r.kind === "delete"));
+  }
+  // Only sync.json besides this device's files.
+  {
+    const world = makeDriveWorld();
+    world.put("dev-sync.json", legacyDoc({ items: { old: bm("old", 5) } }));
+    const A = loadDevice({ world });
+    await A.run();
+    const done = await A.run();
+    assert.equal(done.hasOthers, true, "sync.json");
+    assert.deepEqual(await A.finishDelete(done), { ok: true });
+    assert.equal(world.body(A.name("device")).data.deleteRequested, true);
+    assert.ok(!writes(A).some((r) => r.kind === "delete"));
+    for (const name of ownNames(A)) assert.equal(world.byName(name).length, 1);
+  }
+});
+
+test("32. delete is unconfirmed when the cycle left a file pending", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  await A.run();
+  await B.run();
+  // This device's bookmarks file changed on Drive and cannot be read (해석 11의 4).
+  const id = idOf(world, A.name("bookmarks"));
+  world.set(id, wrapFor(A.id(), { items: { x: bm("x", 9) }, tombstones: {} }));
+  world.failDownload(id, 500);
+  const done = await A.run();
+  assert.deepEqual(done.pending, [A.name("bookmarks")]);
+  const deviceBefore = snapshot(world, idOf(world, A.name("device")));
+
+  const result = await A.finishDelete(done);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "pending");
+  assert.deepEqual(A.last, [], "드라이브에 요청하지 않는다");
+  assert.deepEqual(snapshot(world, idOf(world, A.name("device"))), deviceBefore, "표시를 쓰지 않는다");
+
+  // A cycle that failed, ended or made a new device id confirms nothing either.
+  for (const [outcome, reason] of [
+    [{ type: "fail", reason: "http_503" }, "cycle_http_503"],
+    [{ type: "ended" }, "cycle_ended"],
+    [{ type: "done", hasOthers: false, ownIds: [], pending: [], rerun: true }, "rerun"],
+  ]) {
+    const r = await A.finishDelete(outcome);
+    assert.deepEqual(r, { ok: false, reason });
+    assert.deepEqual(A.last, []);
+  }
+});
+
+test("33. delete never writes or deletes sync.json or another device's file", async () => {
+  const world = makeDriveWorld();
+  const legacyId = world.put("dev-sync.json", legacyDoc({ items: { old: bm("old", 5) } }));
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  addBookmark(B, "b1", T0);
+  await B.run();
+  await A.run();
+  const kept = [legacyId, ...ownNames(B).map((n) => idOf(world, n))];
+  const before = kept.map((id) => snapshot(world, id));
+  const done = await A.run();
+  const result = await A.finishDelete(done);
+  assert.deepEqual(result, { ok: true });
+  assert.ok(writes(A).every((r) => !kept.includes(r.id)), "그 파일들에는 쓰지도 지우지도 않는다");
+  assert.deepEqual(kept.map((id) => snapshot(world, id)), before);
+  // The device file of this device was never listed (gone since): the request makes it anew.
+  const world2 = makeDriveWorld();
+  world2.put("dev-sync.json", legacyDoc({}));
+  const C = loadDevice({ world: world2, name: "C" });
+  await C.run();
+  world2.remove(idOf(world2, C.name("device")));
+  const doneC = await C.run({ pull: true });
+  assert.deepEqual(await C.finishDelete(doneC), { ok: true });
+  assert.deepEqual(writes(C).map((r) => r.kind), ["update", "create"], "적어 둔 식별자가 404이면 새로 만든다");
+  assert.equal(world2.body(C.name("device")).data.deleteRequested, true);
+});
+
+test("34. reconnecting rewrites the device file without the request", async () => {
+  const world = makeDriveWorld();
+  world.put("dev-sync.json", legacyDoc({}));
+  const A = loadDevice({ world });
+  await A.run();
+  const done = await A.run();
+  assert.deepEqual(await A.finishDelete(done), { ok: true });
+  const device = A.name("device");
+  assert.equal(world.body(device).data.deleteRequested, true);
+
+  // The next sync of this device (connected again) takes the request back, within 24 hours too.
+  A.clock.now += HOUR;
+  await A.run({ pull: true });
+  assert.equal(world.body(device).data.deleteRequested, true, "받기만 하는 사이클은 쓰지 않는다");
+  await A.run();
+  assert.deepEqual(uploadedNames(A), [device]);
+  assert.equal(world.body(device).data.deleteRequested, undefined);
+  assert.equal(A.book().own[device].deleteRequested, undefined);
+
+  // After the files were deleted, reconnecting writes them all again.
+  const world2 = makeDriveWorld();
+  const C = loadDevice({ world: world2, name: "C" });
+  addBookmark(C, "c1", T0);
+  await C.run();
+  assert.deepEqual(await C.finishDelete(await C.run()), { ok: true });
+  assert.deepEqual(world2.names(), []);
+  await C.run();
+  assert.deepEqual(world2.names(), ownNames(C).sort());
+  assert.ok(world2.body(C.name("bookmarks")).data.items.c1);
+});
+
+test("35. a 401 or a moved account during the delete confirms nothing", async () => {
+  const world = makeDriveWorld();
+  world.put("dev-sync.json", legacyDoc({}));
+  const A = loadDevice({ world });
+  await A.run();
+  const done = await A.run();
+  world.failUpload(A.name("device"), 401);
+  assert.deepEqual(await A.finishDelete(done), { ok: false, reason: "401" });
+  world.failUpload(A.name("device"), null);
+  assert.deepEqual(await A.finishDelete(done, { accountMoved: () => true }), { ok: false, reason: "ended" });
+  assert.deepEqual(writes(A), [], "계정이 바뀌었으면 요청하지 않는다");
+  // The retry the caller makes with a refreshed token goes through.
+  assert.deepEqual(await A.finishDelete(done), { ok: true });
+  assert.equal(world.body(A.name("device")).data.deleteRequested, true);
+});

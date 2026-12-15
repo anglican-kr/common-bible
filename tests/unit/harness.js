@@ -97,9 +97,6 @@ function makeTransportStub({ isIOS = false, refreshResult, exchangeResult } = {}
     }),
     // The signed-in account (ADR-082 §3): makeAccountsStub reads "test-sub" as the remembered account by default.
     fetchUserInfo: async () => ({ ok: true, status: 200, email: "test@example.com", sub: "test-sub" }),
-    // 「파일도 삭제」 (deleteRemoteFile) until 2단계 작업 7: the sync.json lookup and delete. No file by default.
-    findSyncFileId: async () => ({ fileId: null, fileIds: [], status: 200 }),
-    deleteSyncFile: async () => ({ ok: true, status: 204 }),
     DRIVE_HOSTNAMES: [],
   };
 }
@@ -107,7 +104,8 @@ function makeTransportStub({ isIOS = false, refreshResult, exchangeResult } = {}
 // window.syncCycle for state-machine tests (js/sync/cycle.js has its own tests). Each run takes the next of `outcomes`:
 // a CycleOutcome, or a function (deps) => outcome (or a promise of one) that can hold the cycle, call deps.apply,
 // deps.isLive or deps.accountMoved as the real cycle does. Past the list every run takes `fallback` (`DONE`). `calls` holds the deps of
-// every run, in order.
+// every run, in order. finishDelete (「파일도 삭제」 after a cycle) answers with the next of `finishes` (a result, or a
+// function (deps, done) => result), then `{ ok: true }`; `finishCalls` holds its { deps, done }.
 export const DONE = Object.freeze({ type: "done", hasOthers: false, ownIds: [], pending: [], rerun: false });
 /** @param {string} reason */
 export const FAIL = (reason) => ({ type: "fail", reason });
@@ -126,7 +124,16 @@ export function makeCycleStub(outcomes = [], fallback = DONE) {
       const outcome = typeof next === "function" ? await next(deps) : next;
       return JSON.parse(JSON.stringify(outcome ?? DONE));
     },
-    finishDelete: async () => ({ ok: false, reason: "unconfirmed" }),
+    /** @type {any[]} */
+    finishes: [],
+    /** @type {{ deps: any, done: any }[]} */
+    finishCalls: [],
+    /** @param {any} deps @param {any} done */
+    async finishDelete(deps, done) {
+      this.finishCalls.push({ deps, done: JSON.parse(JSON.stringify(done)) });
+      const next = this.finishes.length ? this.finishes.shift() : { ok: true };
+      return typeof next === "function" ? await next(deps, done) : next;
+    },
   };
 }
 
@@ -461,8 +468,9 @@ export function loadStoreV2({ initialStorage = {}, clock } = {}) {
 const ACCOUNTS_PATH = path.resolve(__dirname, "../../js/sync/accounts.js");
 
 // A minimal Web Locks: one exclusive queue per name. request(name, [options], fn): `ifAvailable` calls fn(null) at once
-// when the name is held or asked for; otherwise fn gets a lock object once the requests before it are done. `held(name)`
-// tells whether the name is held or asked for; `granted` lists the names granted, in order.
+// when the name is held or asked for; otherwise fn gets a lock object once the requests before it are done. A `signal`
+// aborted before the grant rejects the request with its reason, and fn never runs. `held(name)` tells whether the name
+// is held or asked for; `granted` lists the names granted, in order.
 export function makeFakeLocks() {
   /** @type {Map<string, Promise<void>>} */
   const tails = new Map();
@@ -477,7 +485,7 @@ export function makeFakeLocks() {
     /**
      * @template T
      * @param {string} name
-     * @param {{ ifAvailable?: boolean } | ((lock: any) => Promise<T> | T)} a
+     * @param {{ ifAvailable?: boolean, signal?: AbortSignal } | ((lock: any) => Promise<T> | T)} a
      * @param {(lock: any) => Promise<T> | T} [b]
      * @returns {Promise<T>}
      */
@@ -487,8 +495,21 @@ export function makeFakeLocks() {
       if (opts.ifAvailable && (busy.get(name) ?? 0) > 0) return Promise.resolve().then(() => fn(null));
       busy.set(name, (busy.get(name) ?? 0) + 1);
       const prev = tails.get(name) ?? Promise.resolve();
-      const run = prev.then(() => { granted.push(name); return fn({ name }); });
-      const done = run.then(() => {}, () => {}).then(() => { busy.set(name, (busy.get(name) ?? 1) - 1); });
+      const signal = opts.signal;
+      /** @type {() => void} */
+      let finish = () => {};
+      const finished = new Promise((r) => { finish = () => r(undefined); });
+      const run = /** @type {Promise<T>} */ (new Promise((resolve, reject) => {
+        let got = false;
+        signal?.addEventListener("abort", () => { if (!got) reject(signal.reason); }, { once: true });
+        prev.then(() => {
+          if (signal?.aborted) { reject(signal.reason); finish(); return; }
+          got = true;
+          granted.push(name);
+          Promise.resolve().then(() => fn({ name })).then(resolve, reject).finally(finish);
+        });
+      }));
+      const done = finished.then(() => { busy.set(name, (busy.get(name) ?? 1) - 1); });
       tails.set(name, done);
       return run;
     },
@@ -797,9 +818,7 @@ export function makeDriveWorld() {
       if (u.pathname === "/drive/v3/files" && method === "GET") {
         requests.push({ who, kind: "list" });
         if (hooks.list !== null) return answer(hooks.list, "{}");
-        // `q` as findSyncFileId sends it (name='…'); the cycle's listing sends none.
-        const named = /name='([^']*)'/.exec(u.searchParams.get("q") ?? "")?.[1];
-        const all = [...files.values()].filter((f) => !hooks.hidden.has(f.id) && (named === undefined || f.name === named));
+        const all = [...files.values()].filter((f) => !hooks.hidden.has(f.id));
         const start = Number(u.searchParams.get("pageToken") ?? 0);
         const end = start + world.pageSize;
         return answer(200, JSON.stringify({
@@ -870,6 +889,10 @@ export const DEVICE_ACCOUNT = "a".repeat(32);
  * @param {{ world: ReturnType<typeof makeDriveWorld>, storage?: Record<string, string>, shareWith?: any, name?: string,
  *   clock?: { now: number }, ua?: string, standalone?: boolean }} opts
  */
+/**
+ * @typedef {{ pull?: boolean, isLive?: (at: string) => boolean, accountMoved?: (at: string) => boolean,
+ *   apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string }} DeviceRunOpts
+ */
 export function loadDevice({ world, storage = {}, shareWith = null, name = "A", clock, ua, standalone = false }) {
   const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(storage);
   const refused = shareWith ? shareWith.refused : new Set();
@@ -933,29 +956,41 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
     book: () => JSON.parse(localStorage.getItem("bible-drive-files") ?? "null"),
     refuse: (key) => { refused.add(key); },
     allow: (key) => { refused.delete(key); },
-    /** @param {{ pull?: boolean, isLive?: (at: string) => boolean, accountMoved?: (at: string) => boolean, apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string }} [opts] */
+    /** @param {DeviceRunOpts} [opts] */
     async run(opts = {}) {
       const start = world.requests.length;
-      const deps = {
-        token,
-        pull: opts.pull ?? false,
-        account: DEVICE_ACCOUNT,
-        appVersion: opts.appVersion ?? "2.4.0",
-        isLive: opts.isLive ?? (() => true),
-        accountMoved: opts.accountMoved ?? (() => false),
-        apply: opts.apply ?? ((merged) => {
-          const outcome = store.saveLocal(merged);
-          if (outcome === "saved") store.applyToLegacyKeys(merged);
-          return outcome;
-        }),
-      };
       try {
-        return plainOf(await ctx.syncCycle.run(deps));
+        return plainOf(await ctx.syncCycle.run(depsOf(opts)));
+      } finally {
+        device.last = world.requests.slice(start).filter((r) => r.who === token);
+      }
+    },
+    /** syncCycle.finishDelete after `done` (a run's outcome), with the deps run() gives. @param {any} done @param {DeviceRunOpts} [opts] */
+    async finishDelete(done, opts = {}) {
+      const start = world.requests.length;
+      try {
+        return plainOf(await ctx.syncCycle.finishDelete(depsOf(opts), done));
       } finally {
         device.last = world.requests.slice(start).filter((r) => r.who === token);
       }
     },
   };
+  /** @param {DeviceRunOpts} opts */
+  function depsOf(opts) {
+    return {
+      token,
+      pull: opts.pull ?? false,
+      account: DEVICE_ACCOUNT,
+      appVersion: opts.appVersion ?? "2.4.0",
+      isLive: opts.isLive ?? (() => true),
+      accountMoved: opts.accountMoved ?? (() => false),
+      apply: opts.apply ?? ((merged) => {
+        const outcome = store.saveLocal(merged);
+        if (outcome === "saved") store.applyToLegacyKeys(merged);
+        return outcome;
+      }),
+    };
+  }
   return device;
 }
 
@@ -1128,6 +1163,7 @@ export function loadMachine(opts = {}) {
     clearTimeout: useRealTimers ? clearTimeout : fakeClearTimeout,
     setImmediate,
     clearImmediate,
+    AbortController,
     localStorage,
     navigator: fakeLocks ? { onLine: onlineFlag, locks: fakeLocks } : { onLine: onlineFlag },
     syncTransport: T,

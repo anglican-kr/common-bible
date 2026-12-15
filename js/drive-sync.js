@@ -260,9 +260,9 @@ function signOut() {
   _machine.signOut();
 }
 
-// A 「파일도 삭제」 that has not been confirmed — set before it starts, cleared when the delete succeeds,
-// the user reconnects (signIn) or keeps the file. Survives a reload, so settings can keep saying the file
-// may still be on Drive (a snackbar alone is gone in seconds).
+// A 「파일도 삭제」 of this device's files that has not been confirmed — set before it starts, cleared when the delete
+// succeeds (the request written or the files deleted), the user reconnects (signIn) or keeps the files. Survives a
+// reload, so settings can keep saying the files may still be on Drive (a snackbar alone is gone in seconds).
 const DELETE_PENDING_KEY = "bible-drive-delete-pending";
 function isDeletePending()    { return localStorage.getItem(DELETE_PENDING_KEY) === "1"; }
 function clearDeletePending() { localStorage.removeItem(DELETE_PENDING_KEY); }
@@ -270,8 +270,9 @@ function clearDeletePending() { localStorage.removeItem(DELETE_PENDING_KEY); }
 // Called by disconnect modal "파일도 삭제" path — signOut() follows. What would outlive a page closed
 // mid-delete goes first: the IDB refresh token (kept in memory for one quiet refresh), the sign-in flag
 // and the account keys. The delete itself only needs the in-memory tokens (state-machine.js
-// deleteRemoteFile — sync stops first so no cycle puts the file back). Resolves true when Drive holds no
-// sync file (sync.json, or dev-sync.json off production) any more, false when that could not be confirmed, null when not connected.
+// deleteRemoteFile — sync stops first, then one cycle under the sync lock uploads what is left and deletes this device's
+// files or writes the delete request, 2단계 계획 해석 11). Resolves true when that was confirmed, false when it could not
+// be, null when not connected.
 /** @returns {Promise<boolean | null>} */
 async function deleteRemoteFile() {
   window.syncDebugLog?.log({ kind: "ACTION", event: "DELETE_REMOTE_FILE" });

@@ -61,7 +61,7 @@ const S = Object.freeze({
 const MAX_REAUTH    = 3;
 const MAX_NET_RETRIES = 5; // 5 retries → delays 1s/2s/4s/8s/16s; on the 6th failure a network one parks in OFFLINE, an HTTP one goes back to IDLE
 const MAX_REDIRECT_ATTEMPTS = 3;
-// 「파일도 삭제」 waits at most this long for a running cycle to finish the request it already sent.
+// 「파일도 삭제」 waits at most this long for the sync lock (without Web Locks, for this page's running cycle).
 const CYCLE_WAIT_MS = 10_000;
 const REDIRECT_ATTEMPTS_KEY = "bible-drive-redirect-attempts";
 // The Web Lock one sync cycle holds from the account check to its last Drive request (2단계 계획 해석 4).
@@ -92,8 +92,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // may already have read or uploaded local state without the edit it carries. One more cycle runs once
   // this one settles with SYNC_DONE (a failure retries through its own backoff anyway).
   let _resyncRequested = false;
-  // The running _syncCycle (resolved when none). deleteRemoteFile waits on it so that a request the
-  // cycle already sent has landed before the lookup that decides what to delete.
+  // The running _syncCycle (resolved when none). Without Web Locks deleteRemoteFile waits on it, so that its own cycle
+  // does not run alongside this page's.
   /** @type {Promise<void>} */
   let _cycleDone = Promise.resolve();
   // Timestamp (ms) when the last _syncCycle finished. Read by requestSync()
@@ -698,9 +698,6 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     return outcome;
   }
 
-  /** @param {number | undefined} status */
-  function _is2xx(status) { return typeof status === "number" && status >= 200 && status < 300; }
-
   // DISABLE (signOut · disable) can land during any network await of a cycle. Sync is off from then
   // on, so the rest of the cycle must not touch Drive or local data — no upload built after the await
   // (it would carry edits made after sign-out, sent with the token already cleared), no remote data
@@ -737,7 +734,6 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     _cyclePull = pull;
     try {
       if (!_token) throw new Error("no_token");
-      if (pull) L.log({ kind: "ACTION", event: "PULL" });
       const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
       if (!locks || typeof locks.request !== "function") {
         await _lockedCycle(pull);
@@ -770,6 +766,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // cycle of cycle.js runs and its outcome becomes an event.
   /** @param {boolean} pull */
   async function _lockedCycle(pull) {
+    // Logged once it holds the lock: a pull another tab's cycle skipped (SYNC_SKIPPED) did not run.
+    if (pull) L.log({ kind: "ACTION", event: "PULL" });
     if (_leftSyncing("lock")) return;
     if (!A.writable()) { _reloadForAccount("lock"); return; }
     const account = await _settleAccount(pull);
@@ -1089,21 +1087,24 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     disable();
   }
 
-  // "파일도 삭제" disconnect (bookmark.js; drive-sync.js has already cleared what would outlive a page
-  // closed mid-delete — the IDB refresh token, the sign-in flag, the account keys — and signOut() follows).
-  // Resolves true when Drive holds no sync file (sync.json, or dev-sync.json off production) any more, false when that could not be confirmed, null
-  // when there was nothing to do (not connected).
-  //
-  // Sync stops first and stays stopped: the token leaves `_token` — settings draws "연결" at once, no new
-  // cycle can start, a running one stops at its next await (_leftSyncing) — and this waits for that cycle
-  // (CYCLE_WAIT_MS at most — a hung request must not hold the sign-out) so a request it already sent has
-  // landed. Every sync file the lookup lists is deleted. 2단계 작업 7 rewrites this to delete only this
-  // device's files. If the cycle did not settle in time, it waits once more and deletes again. A 401 gets one quiet
-  // refresh with `refreshToken`. The token is revoked here, after the delete.
+  // "파일도 삭제" disconnect (bookmark.js; drive-sync.js has already cleared what would outlive a page closed mid-delete —
+  // the IDB refresh token, the sign-in flag, the account keys — and signOut() follows). 2단계 계획 해석 11:
+  //   1. The settled account is checked and sync stops: the token leaves `_token` — settings draws "연결" at once, no new
+  //      cycle starts, a running one stops at its next await (_leftSyncing).
+  //   2. It waits for the sync lock, CYCLE_WAIT_MS at most (a hung request in another tab must not hold the sign-out).
+  //      Without Web Locks it waits as long for this page's running cycle.
+  //   3. Inside the lock one ordinary cycle runs, so an edit not uploaded yet goes up first. Its deps differ from a sync's:
+  //      the token read before the stop, `isLive` always true, `accountMoved` without the reload. A 401 gets one quiet
+  //      refresh with `refreshToken` and the cycle runs again; a cycle that made a new device id (rerun) runs once more.
+  //   4-5. syncCycle.finishDelete: unconfirmed unless that cycle is done with nothing pending; then the delete request in
+  //      this device's info file, or every file of this device deleted (cycle.js).
+  //   6. The token is revoked.
+  // Resolves true when the request was written or the files deleted, false when that could not be confirmed, null when
+  // there was nothing to do (not connected). Why it was not confirmed is logged as DELETE_UNCONFIRMED.
   //
   // ADR-082 §3: Drive is touched only with a token whose account is settled as the remembered one. Before that (the
   // user signed in with another account and userinfo has not answered, or failed) settings still shows the remembered
-  // account's email, and the file deleted would be the signed-in account's: no Drive request, false (unconfirmed). The
+  // account's email, and the files would be the signed-in account's: no Drive request, false (unconfirmed). The
   // token is still revoked, as everywhere else on this path.
   /**
    * @param {{ refreshToken?: string | null }} [opts]
@@ -1115,7 +1116,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     // Read before _stopSync drops the token.
     const settledHash = _session.settledToken === token && A.rememberedHash() === _session.settledHash && A.writable()
       ? _session.settledHash : null;
-    _stopSync({ type: "DELETE_REMOTE_FILE" });   // the file is about to go; a stopped cycle uploads nothing more
+    _stopSync({ type: "DELETE_REMOTE_FILE" });   // a stopped cycle uploads nothing more
     if (!settledHash) {
       L.log({ kind: "ERROR", event: "DELETE_UNCONFIRMED", reason: "account_unsettled" });
       // The disconnect still ends this page's sign-in, as 「파일 유지」 does: signOut() that follows finds no token
@@ -1125,53 +1126,87 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     }
 
     let refreshed = false;
-    /**
-     * One quiet refresh on the first 401 — no state change; the new token is the one revoked below. The stored refresh
-     * token may be another tab's sign-in of another account (ADR-082 §3): the new token is used only when its userinfo
-     * is the settled account's. Otherwise it is left alone (that tab's sign-in is live) and the 401 stands.
-     * @template {{ status: number }} R
-     * @param {(t: string) => Promise<R>} call
-     * @returns {Promise<R>}
-     */
-    const withAuth = async (call) => {
-      let res = await call(/** @type {string} */ (token));
-      if (res.status === 401 && refreshToken && !refreshed) {
-        refreshed = true;
-        const resp = await T.refreshAccessToken(refreshToken, /** @type {string} */ (window._syncClientId));
-        L.log({ kind: "ACTION", event: "DELETE_TOKEN_REFRESH", ok: resp.ok, ...(resp.ok ? {} : { status: resp.status }) });
-        if (resp.ok && await _isSettledAccount(resp.access_token, settledHash)) {
-          if (token) T.revokeToken(token);   // the expired one — harmless, keeps nothing behind
-          token = resp.access_token;
-          res = await call(token);
-        }
-      }
-      return res;
-    };
-    /** @type {string | null} why the delete could not be confirmed — reported as an ERROR entry */
-    let unconfirmed = null;
-    const deleteAll = async () => {
-      const found = await withAuth((t) => T.findSyncFileId(t));
-      L.log({ kind: "NETWORK", event: "DELETE_FIND_FILE", status: found.status, fileId: L.mask("fileId", found.fileId) });
-      if (!_is2xx(found.status)) { unconfirmed = `lookup_http_${found.status}`; return false; }
-      for (const id of new Set(found.fileIds)) {
-        const { ok, status } = await withAuth((t) => T.deleteSyncFile(t, id));
-        L.log({ kind: "NETWORK", event: "DELETE_FILE", ok, status, fileId: L.mask("fileId", id) });
-        if (!ok && status !== 404) { unconfirmed = `delete_http_${status}`; return false; }   // 404 — already gone
-      }
+    // One quiet refresh on the first 401 — no state change; the new token is the one revoked at the end. The stored
+    // refresh token may be another tab's sign-in of another account (ADR-082 §3): the new token is used only when its
+    // userinfo is the settled account's. Otherwise it is left alone (that tab's sign-in is live) and the 401 stands.
+    const refresh = async () => {
+      if (!refreshToken || refreshed) return false;
+      refreshed = true;
+      const resp = await T.refreshAccessToken(refreshToken, /** @type {string} */ (window._syncClientId));
+      L.log({ kind: "ACTION", event: "DELETE_TOKEN_REFRESH", ok: resp.ok, ...(resp.ok ? {} : { status: resp.status }) });
+      if (!resp.ok || !(await _isSettledAccount(resp.access_token, settledHash))) return false;
+      T.revokeToken(token);   // the expired one — harmless, keeps nothing behind
+      token = resp.access_token;
       return true;
     };
+    /** @returns {import("../types.js").CycleDeps} */
+    const deps = () => ({
+      token: /** @type {string} */ (token),
+      pull: false,
+      account: settledHash,
+      appVersion: String(window.appVersion ?? ""),
+      isLive: () => true,
+      // The account moved meanwhile (another tab signed in with another): nothing more goes to Drive. No reload: the
+      // page is signing out.
+      accountMoved: (at) => {
+        if (A.rememberedHash() === settledHash && A.writable()) return false;
+        L.log({ kind: "ACTION", event: "DELETE_ACCOUNT_MOVED", at });
+        return true;
+      },
+      apply: (merged, hadRemoteChanges, before) => _applyMergedDoc(merged, hadRemoteChanges, false, before),
+    });
+    // Steps 3-5, inside the lock: null when confirmed, else why not.
+    /** @returns {Promise<string | null>} */
+    const inLock = async () => {
+      const C = window.syncCycle;
+      let reran = false;
+      let outcome = await C.run(deps());
+      for (;;) {
+        if (outcome.type === "fail" && outcome.reason === "401" && await refresh()) outcome = await C.run(deps());
+        else if (outcome.type === "done" && outcome.rerun && !reran) { reran = true; outcome = await C.run(deps()); }
+        else break;
+      }
+      if (outcome.type !== "done") return outcome.type === "fail" ? `cycle_${outcome.reason}` : "cycle_ended";
+      let fin = await C.finishDelete(deps(), outcome);
+      if (!fin.ok && fin.reason === "401" && await refresh()) fin = await C.finishDelete(deps(), outcome);
+      return fin.ok ? null : (fin.reason ?? "unknown");
+    };
 
-    let settled = await _settles(_cycleDone, CYCLE_WAIT_MS);
-    let deleted = await deleteAll();
-    if (deleted && !settled) {
-      // The cycle's request may still land and create a file — wait once more, then look again.
-      settled = await _settles(_cycleDone, CYCLE_WAIT_MS);
-      if (!settled) unconfirmed = "cycle_still_running";
-      deleted = settled && await deleteAll();
+    /** @type {string | null} */
+    let unconfirmed;
+    try {
+      unconfirmed = await _underDeleteLock(inLock);
+    } catch (err) {
+      unconfirmed = `exception: ${err instanceof Error ? err.message : String(err)}`;
     }
-    if (!deleted) L.log({ kind: "ERROR", event: "DELETE_UNCONFIRMED", reason: unconfirmed ?? "unknown" });
+    if (unconfirmed) L.log({ kind: "ERROR", event: "DELETE_UNCONFIRMED", reason: unconfirmed });
     T.revokeToken(token);
-    return deleted;
+    return unconfirmed === null;
+  }
+
+  // Runs `fn` under the sync lock, asked for at most CYCLE_WAIT_MS (2단계 계획 해석 11의 2): what it returns, or why it
+  // did not run. Without Web Locks, after this page's running cycle has ended within that time.
+  /** @param {() => Promise<string | null>} fn @returns {Promise<string | null>} */
+  async function _underDeleteLock(fn) {
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    if (!locks || typeof locks.request !== "function") {
+      return (await _settles(_cycleDone, CYCLE_WAIT_MS)) ? fn() : "cycle_still_running";
+    }
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), CYCLE_WAIT_MS);
+    let granted = false;
+    try {
+      return await locks.request(SYNC_LOCK_NAME, { signal: ctl.signal }, () => {
+        granted = true;
+        clearTimeout(timer);
+        return fn();
+      });
+    } catch (err) {
+      if (!granted && ctl.signal.aborted) return "lock_timeout";
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // Whether `token` belongs to the account whose hash is `hash` (userinfo). A failed request is not that account.

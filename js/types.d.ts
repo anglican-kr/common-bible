@@ -245,23 +245,15 @@ export interface SyncMachine {
   getEmail: () => string | null;
   isEnabled: () => boolean;
   isAuthenticated: () => boolean;
-  // "파일도 삭제" disconnect — true when Drive holds no sync.json any more, false when that could not be
-  // confirmed, null when there was nothing to do (not connected). Stops sync first, takes the token out of
-  // the machine (settings shows "연결" at once), deletes, then revokes it. `refreshToken` (already gone from
-  // IDB) buys one quiet refresh if the access token has expired.
+  // "파일도 삭제" disconnect (2단계 계획 해석 11) — true when the delete request was written to this device's info file
+  // or this device's files were deleted, false when that could not be confirmed, null when there was nothing to do
+  // (not connected). Stops sync first, takes the token out of the machine (settings shows "연결" at once), runs one
+  // cycle under the sync lock, then revokes the token. `refreshToken` (already gone from IDB) buys one quiet refresh
+  // if the access token has expired.
   deleteRemoteFile: (opts?: { refreshToken?: string | null }) => Promise<boolean | null>;
 }
 
 // ── Transport (Drive REST + PKCE OAuth) ──────────────────────────────────────
-
-// findSyncFileId — 2xx with fileId null is "no file yet"; any other status (0 = network error or an
-// unreadable body) is a failed lookup, never "no file".
-export interface DriveFindResult {
-  fileId: string | null;
-  // Every sync.json the lookup listed (`fileId` is the first) — 「파일도 삭제」 deletes them all.
-  fileIds: string[];
-  status: number;
-}
 
 
 // One file of appDataFolder as listAppFiles reads it (2단계 계획 작업 3). A value Drive leaves out or gives with the wrong type
@@ -355,10 +347,6 @@ export interface SyncTransport {
   downloadFile: (token: string, id: string) => Promise<DriveFileDownload>;
   uploadFile: (token: string, upload: { id?: string; name: string; text: string }) => Promise<DriveFileUpload>;
   deleteFile: (token: string, id: string) => Promise<{ ok: boolean; status: number }>;
-  /** This host's sync.json (syncDriveFiles.legacyName) in appDataFolder; 「파일도 삭제」 until 작업 7. */
-  findSyncFileId: (token: string) => Promise<DriveFindResult>;
-  /** deleteFile under its old name; 「파일도 삭제」 until 작업 7. */
-  deleteSyncFile: (token: string, fileId: string) => Promise<{ ok: boolean; status: number }>;
 }
 
 // ── IndexedDB plumbing (js/idb.js, ADR-015 D3) ──────────────────────────────
@@ -646,7 +634,12 @@ export type CycleOutcome =
 
 export interface SyncCycleApi {
   run: (deps: CycleDeps) => Promise<CycleOutcome>;
-  /** 「파일도 삭제」 after a cycle (해석 11의 4-5); 작업 7. true: the request written or the files deleted. */
+  /**
+   * 「파일도 삭제」 after a cycle (해석 11의 4-5). Unconfirmed (ok false) unless `done` is done with nothing pending and no
+   * rerun. Then, when the listing held a file not this device's (another device's, sync.json), this device's info file
+   * gets `deleteRequested: true`; otherwise every file of this device (`ownIds`) is deleted. ok true: the request written
+   * or the files deleted; `reason` says why not ("401" asks the caller for a refreshed token).
+   */
   finishDelete: (deps: CycleDeps, done: CycleOutcome) => Promise<{ ok: boolean; reason?: string }>;
 }
 
@@ -706,9 +699,10 @@ export interface DriveSyncFacade {
   initDriveSync: () => void;
   signIn: () => void;
   signOut: () => void;
+  // 「파일도 삭제」 (2단계 계획 해석 11): true when the delete request was written or this device's files were deleted.
   deleteRemoteFile: () => Promise<boolean | null>;
-  // A 「파일도 삭제」 that did not finish (failed, or the page closed mid-way) — settings keeps a note until a
-  // delete succeeds, the user reconnects or keeps the file.
+  // A 「파일도 삭제」 of this device's files that did not finish (failed, or the page closed mid-way) — settings keeps a
+  // note until a delete succeeds, the user reconnects or keeps the file.
   isDeletePending: () => boolean;
   clearDeletePending: () => void;
   scheduleUpload: (reason?: string) => void;

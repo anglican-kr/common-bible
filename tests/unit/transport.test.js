@@ -425,28 +425,6 @@ const driveResponse = (status, json) => async () => ({
   json,
 });
 
-test("24. findSyncFileId: 2xx의 빈 목록은 「없음」, 실패는 그 status, 읽지 못한 응답은 0 · 찾은 id는 모두", async () => {
-  const empty = loadTransport({ fetch: driveResponse(200, async () => ({ files: [] })) });
-  assert.deepEqual(norm(await empty.transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 200 });
-  const failed = loadTransport({ fetch: driveResponse(503, async () => ({})) });
-  assert.deepEqual(norm(await failed.transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 503 });
-  const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("bad json"); }) });
-  assert.deepEqual(norm(await unreadable.transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 0 });
-  const two = loadTransport({ fetch: driveResponse(200, async () => ({ files: [{ id: "A" }, { id: "B" }] })) });
-  assert.deepEqual(norm(await two.transport.findSyncFileId("t")), { fileId: "A", fileIds: ["A", "B"], status: 200 },
-    "두 기기의 첫 동기화가 겹쳐 생긴 둘 — 「파일도 삭제」는 둘 다 지운다");
-});
-
-test("27. findSyncFileId looks up this host's sync.json (syncDriveFiles.legacyName); without drive-files, dev-sync.json — never production's", async () => {
-  const files = driveResponse(200, async () => ({ files: [] }));
-  for (const [legacy, want] of [["dev-sync.json", "dev-sync.json"], ["sync.json", "sync.json"], [null, "dev-sync.json"]]) {
-    const page = loadTransport({ fetch: files });
-    if (legacy) page.ctx.syncDriveFiles = { legacyName: () => legacy };
-    await page.transport.findSyncFileId("t");
-    assert.ok(String(page.fetchCalls[0].url).includes(`name='${want}'`), String(legacy));
-  }
-});
-
 // ── User info (ADR-082 §3) ───────────────────────────────────────────────────
 // 동기화는 토큰의 계정(`sub`)을 판단한 뒤에 한다. 상태 기계가 결과를 기다리므로 예외를 내지 않고, 답이 없으면 15초에
 // 끝난다.
@@ -593,12 +571,13 @@ test("35. uploadFile updates by id and passes a 404 through", async () => {
   assert.deepEqual(norm(await network.transport.uploadFile("t", { name: "n", text: "{}" })), { ok: false, status: 0, file: null });
 });
 
-test("36. deleteFile deletes by id; deleteSyncFile stays as its old name", async () => {
+test("36. deleteFile deletes by id; the sync.json lookup and its delete are gone (2단계 작업 7)", async () => {
   const { transport, fetchCalls } = loadTransport({ fetch: driveResponse(204, async () => ({})) });
   assert.deepEqual(norm(await transport.deleteFile("t", "fid")), { ok: true, status: 204 });
   assert.equal(fetchCalls[0].init.method, "DELETE");
   assert.equal(fetchCalls[0].url, "https://www.googleapis.com/drive/v3/files/fid");
-  assert.equal(transport.deleteSyncFile, transport.deleteFile);
+  assert.equal(transport.deleteSyncFile, undefined);
+  assert.equal(transport.findSyncFileId, undefined);
 });
 
 test("37. a request that never answers ends with status 0 after DRIVE_TIMEOUT_MS", async () => {
@@ -617,10 +596,9 @@ test("37. a request that never answers ends with status 0 after DRIVE_TIMEOUT_MS
   assert.deepEqual(norm(await transport.uploadFile("t", { name: "n", text: "{}" })), { ok: false, status: 0, file: null });
   assert.deepEqual(norm(await transport.uploadFile("t", { id: "fid", name: "n", text: "{}" })), { ok: false, status: 0, file: null });
   assert.deepEqual(norm(await transport.deleteFile("t", "fid")), { ok: false, status: 0 });
-  assert.deepEqual(norm(await transport.findSyncFileId("t")), { fileId: null, fileIds: [], status: 0 });
-  assert.equal(timers.length, 6);
+  assert.equal(timers.length, 5);
   assert.ok(timers.every((t) => t.delay === 30_000), "모두 30초");
-  assert.equal(signals.length, 6);
+  assert.equal(signals.length, 5);
   assert.ok(signals.every((s) => s?.aborted === true), "보낸 요청은 모두 취소한다");
 });
 
@@ -640,7 +618,6 @@ test("38. a body that never finishes ends with status 0 after DRIVE_TIMEOUT_MS; 
     ["downloadFile", () => transport.downloadFile("t", "fid"), { status: 0, body: null }],
     ["uploadFile create", () => transport.uploadFile("t", { name: "n", text: "{}" }), { ok: false, status: 0, file: null }],
     ["uploadFile update", () => transport.uploadFile("t", { id: "fid", name: "n", text: "{}" }), { ok: false, status: 0, file: null }],
-    ["findSyncFileId", () => transport.findSyncFileId("t"), { fileId: null, fileIds: [], status: 0 }],
   ];
   for (const [name, call, want] of calls) {
     timers.length = 0;

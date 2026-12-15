@@ -567,34 +567,6 @@ function deleteFile(token, fileId) {
   }, () => ({ ok: false, status: 0 }));
 }
 
-// ── sync.json (「파일도 삭제」 until 2단계 작업 7, which removes this) ─────────────
-
-// Looks up this host's sync.json in appDataFolder: "sync.json" on the production host, "dev-sync.json" elsewhere
-// (syncDriveFiles.legacyName, the same host rule as the client ID). dev and production share one Google Cloud project and
-// so one appDataFolder per account; the prefix keeps a dev page from deleting production's file. `status` tells "no
-// file" (2xx with fileId null) apart from a failed lookup (any other status; 0 = network error or an unreadable body).
-// `fileIds` lists every file of that name found: 「파일도 삭제」 deletes them all.
-/**
- * @param {string} token
- * @returns {Promise<import("../types.js").DriveFindResult>}
- */
-function findSyncFileId(token) {
-  const name = window.syncDriveFiles?.legacyName() ?? "dev-sync.json";
-  return _driveTimed(async (signal) => { try {
-    const { res, ok, status } = await driveFetch(
-      `/files?spaces=appDataFolder&fields=files(id)&q=name='${name}'`,
-      { token, signal }
-    );
-    if (!ok) return { fileId: null, fileIds: [], status };
-    let data;
-    try { data = await res.json(); } catch { return { fileId: null, fileIds: [], status: 0 }; }
-    /** @type {string[]} */
-    const fileIds = [];
-    for (const f of data.files ?? []) if (typeof f?.id === "string") fileIds.push(f.id);
-    return { fileId: fileIds[0] ?? null, fileIds, status };
-  } catch { return { fileId: null, fileIds: [], status: 0 }; } }, () => ({ fileId: null, fileIds: [], status: 0 }));
-}
-
 window.syncTransport = {
   DRIVE_HOSTNAMES,
   isIOS,
@@ -610,9 +582,6 @@ window.syncTransport = {
   downloadFile,
   uploadFile,
   deleteFile,
-  findSyncFileId,
-  // The old name 「파일도 삭제」 still calls; 2단계 작업 7 moves it to deleteFile.
-  deleteSyncFile: deleteFile,
 };
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that

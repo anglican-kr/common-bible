@@ -165,6 +165,19 @@
   /** @param {Job} job */
   const label = (job) => job.parsed?.kind ?? "sync.json";
 
+  // This device's info file (해석 10); `firstConnected` is set in `book` when it has none yet.
+  /** @param {CycleDeps} deps @param {FilesBook} book @param {boolean} deleteRequested */
+  function deviceInfoOf(deps, book, deleteRequested) {
+    if (book.firstConnected === null) book.firstConnected = today();
+    return window.syncDriveFiles.deviceInfo({
+      ua: typeof navigator === "undefined" ? "" : navigator.userAgent,
+      standalone: standalone(),
+      appVersion: deps.appVersion,
+      firstConnected: book.firstConnected,
+      ...(deleteRequested ? { deleteRequested: true } : {}),
+    });
+  }
+
   // A refused save of the record is logged once until a save goes through: while storage is full every cycle meets it,
   // and an error line each time would push the others out of the diagnostics (해석 9, as _pullMergeFailLogged).
   let bookSaveFailLogged = false;
@@ -482,13 +495,7 @@
       queue.push({ name: f.name, kind: f.kind, data: f.data, hash, extra: ownNames.get(f.name)?.extra ?? [] });
     }
     if (!unconfirmed.has(deviceName) && needsDevice(deviceName)) {
-      if (book.firstConnected === null) book.firstConnected = today();
-      const data = DF.deviceInfo({
-        ua: typeof navigator === "undefined" ? "" : navigator.userAgent,
-        standalone: standalone(),
-        appVersion: deps.appVersion,
-        firstConnected: book.firstConnected,
-      });
+      const data = deviceInfoOf(deps, book, false);
       queue.push({ name: deviceName, kind: "device", data, hash: V2.dataHash(data), extra: ownNames.get(deviceName)?.extra ?? [] });
     }
 
@@ -542,11 +549,70 @@
     return { type: "done", hasOthers, ownIds, pending: [...unconfirmed], rerun: false };
   }
 
-  // 「파일도 삭제」 after a cycle (해석 11의 4-5): 작업 7 implements it with its tests. Until then it confirms nothing,
-  // the safe answer for a caller.
-  /** @param {CycleDeps} _deps @param {CycleOutcome} _done @returns {Promise<{ ok: boolean, reason?: string }>} */
-  async function finishDelete(_deps, _done) {
-    return { ok: false, reason: "unconfirmed" };
+  // 「파일도 삭제」 after a cycle (해석 11의 4-5). The state machine runs it under the sync lock right after run(), with
+  // the same deps, so nothing changed on Drive in between that this device would write.
+  //   - Nothing is confirmed unless the cycle is done with nothing pending and no rerun: a file not uploaded (its download
+  //     failed, the merge was not saved) would leave the bookmarks just deleted here without their tombstones on Drive.
+  //   - A file of this host that is not this device's (another device's, an old device's, sync.json: `hasOthers`): the
+  //     other devices still merge this device's files, so they stay, and this device's info file says
+  //     `deleteRequested: true` (설계 「범위 밖과 남은 일」 2단계 첫째). The record notes it, so connecting again writes
+  //     the file without it (해석 10). Written as an upload: `sending` saved first (해석 5).
+  //   - None: every file of this device goes, any suffix (`ownIds`). One already gone (404) counts as deleted.
+  // sync.json and another device's files are never written or deleted (전체 제약).
+  /**
+   * @param {CycleDeps} deps
+   * @param {CycleOutcome} done
+   * @returns {Promise<{ ok: boolean, reason?: string }>}
+   */
+  async function finishDelete(deps, done) {
+    const V2 = window.syncStoreV2, DF = window.syncDriveFiles, Book = window.syncDriveBook;
+    const T = window.syncTransport, L = window.syncDebugLog;
+    if (done.type !== "done") return { ok: false, reason: done.type === "fail" ? `cycle_${done.reason}` : "cycle_ended" };
+    if (done.rerun) return { ok: false, reason: "rerun" };
+    if (done.pending.length) return { ok: false, reason: "pending" };
+
+    if (!done.hasOthers) {
+      for (const id of done.ownIds) {
+        if (deps.accountMoved("delete_own")) return { ok: false, reason: "ended" };
+        const del = await T.deleteFile(deps.token, id);
+        if (!deps.isLive("delete_own")) return { ok: false, reason: "ended" };
+        L.log({ kind: "NETWORK", event: "DELETE_OWN", ok: del.ok, status: del.status, fileId: L.mask("fileId", id) });
+        if (del.status === 401) return { ok: false, reason: "401" };
+        if (!del.ok && del.status !== 404) return { ok: false, reason: `delete_http_${del.status}` };
+      }
+      return { ok: true };
+    }
+
+    const deviceId = V2.getDeviceId();
+    const book = tidy(Book.load(deps.account, deviceId));
+    const name = DF.ownName("device", deviceId);
+    const data = deviceInfoOf(deps, book, true);
+    const hash = V2.dataHash(data);
+    const prev = entryOf(book.own, name);
+    if (deps.accountMoved("delete_request")) return { ok: false, reason: "ended" };
+    book.own[name] = { ...(prev ?? { id: "", version: "", md5: "" }), sending: hash };
+    if (!saveBook(book, "sending")) return { ok: false, reason: "book_save" };
+    const text = DF.wrap(deviceId, data);
+    let id = prev?.id || undefined;
+    let res = await T.uploadFile(deps.token, { id, name, text });
+    if (!deps.isLive("delete_request")) return { ok: false, reason: "ended" };
+    L.log({ kind: "NETWORK", event: "DELETE_REQUEST", ok: res.ok, status: res.status, fileId: L.mask("fileId", id ?? res.file?.id) });
+    if (res.status === 404 && id) {
+      if (deps.accountMoved("delete_request_new")) return { ok: false, reason: "ended" };
+      id = undefined;
+      res = await T.uploadFile(deps.token, { name, text });
+      if (!deps.isLive("delete_request_new")) return { ok: false, reason: "ended" };
+      L.log({ kind: "NETWORK", event: "DELETE_REQUEST_NEW", ok: res.ok, status: res.status, fileId: L.mask("fileId", res.file?.id) });
+    }
+    if (res.status === 401) return { ok: false, reason: "401" };
+    if (!res.ok) return { ok: false, reason: `request_http_${res.status}` };
+    book.own[name] = {
+      id: res.file?.id ?? id ?? "", version: res.file?.version ?? "", md5: res.file?.md5 ?? "", sent: hash,
+      writtenAt: Date.now(), deleteRequested: true,
+    };
+    // Refused, the next cycle of this device reads the file as its own write (`sending`) and notes it then.
+    saveBook(book, "delete_request");
+    return { ok: true };
   }
 
   window.syncCycle = { run, finishDelete };

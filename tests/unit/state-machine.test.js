@@ -675,7 +675,8 @@ test("50. 대기 중 disable() 뒤 사이클이 예외로 끝나면 — 사유�
 
 // ── Group 15: 실패를 성공으로 치지 않는다 · 「파일도 삭제」 ─────────────────────
 // 사이클의 실패(목록, 받기의 401, 올리기, 기록 저장)는 SYNC_FAIL로 간다. 401 밖의 까닭은 백오프로 다시 시도한다.
-// 「파일도 삭제」는 동기화를 먼저 멈추고, 진행 중 사이클이 이미 보낸 요청이 끝난 뒤에 찾아 지운다(2단계 작업 7이 다시 쓴다).
+// 「파일도 삭제」는 동기화를 먼저 멈추고 잠금을 기다린 뒤, 잠금 안에서 사이클을 한 번 돌리고 그 결과로 마무리한다(2단계 계획
+// 해석 11). 마무리(표시를 쓸지, 이 기기의 파일을 지울지)는 cycle.test.js 29-35가 본다.
 
 test("53. 실패한 사이클(http_403, book_save) → SYNC_DONE이 아니라 SYNC_FAIL — 백오프로 다시 시도, redirect 시도 횟수는 그대로", async () => {
   for (const reason of ["http_403", "book_save"]) {
@@ -695,21 +696,14 @@ test("53. 실패한 사이클(http_403, book_save) → SYNC_DONE이 아니라 SY
   }
 });
 
-test("55. deleteRemoteFile — 진행 중 사이클이 끝난 뒤에 찾아 지운다 · 토큰은 곧바로 내려놓고 지운 뒤 폐기한다", async () => {
+test("55. deleteRemoteFile — 진행 중 사이클이 잠금을 놓은 뒤 사이클을 한 번 돌리고 finishDelete를 부른다 · 토큰은 곧바로 내려놓고 끝난 뒤 폐기한다", async () => {
   const held = heldCycle();
-  const finds = [];
-  const deletes = [];
   const revoked = [];
-  const { machine, drain } = loadMachine({
+  const { machine, drain, cycle, locks } = loadMachine({
     initialRefreshToken: "rt-x",
+    locks: true,
     cycle: [held.outcome],
-    overrideStubs: {
-      T: {
-        findSyncFileId: async () => { finds.push(1); return { fileId: "fid-1", fileIds: ["fid-1"], status: 200 }; },
-        deleteSyncFile: async (token, fileId) => { deletes.push({ token, fileId }); return { ok: true, status: 204 }; },
-        revokeToken: (token) => { revoked.push(token); },
-      },
-    },
+    overrideStubs: { T: { revokeToken: (token) => { revoked.push(token); } } },
   });
   machine.enable();
   await held.reached;
@@ -719,42 +713,55 @@ test("55. deleteRemoteFile — 진행 중 사이클이 끝난 뒤에 찾아 지�
   assert.equal(machine.getState(), "DISABLED", "지우기 전에 동기화를 멈춘다");
   assert.equal(machine.isAuthenticated(), false, "토큰을 곧바로 내려놓는다 — 설정은 「연결」");
   await drain(3);
-  assert.equal(finds.length, 0, "지우기의 찾기는 사이클이 끝나기를 기다린다");
+  assert.equal(cycle.calls.length, 1, "지우기의 사이클은 잠금을 기다린다");
+  assert.equal(locks.held(SYNC_LOCK_NAME), true);
   held.release(ENDED);
-  assert.equal(await done, true, "지웠다");
-  assert.deepEqual(deletes, [{ token, fileId: "fid-1" }]);
-  assert.deepEqual(revoked, [token], "지운 뒤 그 토큰을 폐기한다");
+  assert.equal(await done, true, "표시를 썼거나 지웠다");
+  assert.equal(cycle.calls.length, 2);
+  const deps = cycle.calls[1];
+  assert.equal(deps.token, token, "멈추기 전에 읽어 둔 토큰");
+  assert.equal(deps.pull, false);
+  assert.equal(deps.account, "h:test-sub", "판단한 계정");
+  assert.equal(deps.isLive("upload"), true, "상태 기계는 멈췄지만 이 사이클은 살아 있다");
+  assert.equal(deps.accountMoved("upload"), false);
+  assert.equal(cycle.finishCalls.length, 1);
+  assert.deepEqual(cycle.finishCalls[0].done, DONE, "그 사이클의 결과로 마무리한다");
+  assert.equal(cycle.finishCalls[0].deps.token, token);
+  assert.equal(locks.held(SYNC_LOCK_NAME), false, "끝나면 잠금을 놓는다");
+  assert.deepEqual(locks.granted, [SYNC_LOCK_NAME, SYNC_LOCK_NAME]);
+  assert.deepEqual(revoked, [token], "끝난 뒤 그 토큰을 폐기한다");
+  assert.equal(machine.getState(), "DISABLED", "다시 동기화하지 않는다");
 });
 
-test("56. deleteRemoteFile — 파일 찾기가 실패하면 false · 지우기를 보내지 않는다, 연결되어 있지 않으면 null(요청 없음)", async () => {
-  let failFind = false;
-  let finds = 0;
-  const deletes = [];
-  const { machine, drain, logEntries } = loadMachine({
-    initialRefreshToken: "rt-x",
-    overrideStubs: {
-      T: {
-        findSyncFileId: async () => {
-          finds++;
-          return failFind ? { fileId: null, fileIds: [], status: 503 } : { fileId: "fid-1", fileIds: ["fid-1"], status: 200 };
-        },
-        deleteSyncFile: async (_t, fileId) => { deletes.push(fileId); return { ok: true, status: 204 }; },
-      },
-    },
-  });
+test("56. deleteRemoteFile — 사이클이 실패하거나 마무리가 확인하지 못하면 false, 연결되어 있지 않으면 null(요청 없음)", async () => {
+  const { machine, drain, cycle, logEntries } = loadMachine({ initialRefreshToken: "rt-x" });
   machine.enable();
   await drain(6);
   assert.equal(machine.getState(), "IDLE", "첫 사이클 끝");
-  failFind = true;
-  assert.equal(await machine.deleteRemoteFile(), false, "찾기 실패 — 지웠는지 알 수 없다");
-  assert.deepEqual(deletes, [], "지우기를 보내지 않음");
-  assert.ok(logEntries.some((e) => e.kind === "ERROR" && e.event === "DELETE_UNCONFIRMED" && e.reason === "lookup_http_503"),
+  cycle.queue.push(FAIL("http_503"));
+  assert.equal(await machine.deleteRemoteFile(), false, "올리지 않은 변경을 올렸는지 알 수 없다");
+  assert.equal(cycle.finishCalls.length, 0, "마무리하지 않는다");
+  assert.ok(logEntries.some((e) => e.kind === "ERROR" && e.event === "DELETE_UNCONFIRMED" && e.reason === "cycle_http_503"),
     "진단의 오류 칸에 남는다");
   assert.equal(machine.getState(), "DISABLED");
-  failFind = false;   // 찾기가 된다 해도 —
-  const before = finds;
+  const calls = cycle.calls.length;
   assert.equal(await machine.deleteRemoteFile(), null, "토큰이 없으면 할 일이 없다(실패가 아니다)");
-  assert.equal(finds, before, "토큰 없이 요청을 보내지 않는다(Bearer null)");
+  assert.equal(cycle.calls.length, calls, "토큰 없이 사이클을 돌리지 않는다");
+
+  const p = loadMachine({ initialRefreshToken: "rt-x" });
+  p.machine.enable();
+  await p.drain(6);
+  p.cycle.finishes.push({ ok: false, reason: "pending" });
+  assert.equal(await p.machine.deleteRemoteFile(), false);
+  assert.ok(p.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "pending"));
+  // A cycle that throws confirms nothing either, and the error is in the log.
+  const q = loadMachine({ initialRefreshToken: "rt-x", locks: true });
+  q.machine.enable();
+  await q.drain(6);
+  q.cycle.queue.push(() => { throw new Error("boom"); });
+  assert.equal(await q.machine.deleteRemoteFile(), false);
+  assert.ok(q.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "exception: boom"));
+  assert.equal(q.locks.held(SYNC_LOCK_NAME), false, "예외가 나도 잠금을 놓는다");
 });
 
 test("57. 「파일도 삭제」는 시작하자마자 설정을 다시 그린다 · 이어지는 signOut의 disable()도 다시 그린다(Copilot 1회차)", async () => {
@@ -776,53 +783,17 @@ test("57. 「파일도 삭제」는 시작하자마자 설정을 다시 그린�
   assert.equal(rebuilds, before + 1, "이미 DISABLED 여도 다시 그린다");
 });
 
-test("64. 「파일도 삭제」는 목록의 모든 sync.json을 지운다", async () => {
-  const deletes = [];
-  const { machine, drain } = loadMachine({
-    initialRefreshToken: "rt-x",
-    overrideStubs: {
-      T: {
-        findSyncFileId: async () => ({ fileId: "fid-A", fileIds: ["fid-A", "fid-B"], status: 200 }),
-        deleteSyncFile: async (_t, fileId) => { deletes.push(fileId); return { ok: true, status: 204 }; },
-      },
-    },
-  });
-  machine.enable();
-  await drain(6);
-  assert.equal(await machine.deleteRemoteFile(), true);
-  assert.deepEqual([...deletes].sort(), ["fid-A", "fid-B"], "두 기기가 만든 둘");
-});
-
-test("65. 「파일도 삭제」 — 지우기가 404면 이미 없어진 것이라 true", async () => {
-  const { machine, drain } = loadMachine({
-    initialRefreshToken: "rt-x",
-    overrideStubs: { T: {
-      findSyncFileId: async () => ({ fileId: "fid-1", fileIds: ["fid-1"], status: 200 }),
-      deleteSyncFile: async () => ({ ok: false, status: 404 }),
-    } },
-  });
-  machine.enable();
-  await drain(6);
-  assert.equal(await machine.deleteRemoteFile(), true);
-});
-
-test("66. 「파일도 삭제」 — 401이면 넘겨받은 refresh token으로 한 번 갱신해 다시 시도한다", async () => {
-  const findTokens = [];
+test("66. 「파일도 삭제」 — 401이면 넘겨받은 refresh token으로 한 번 갱신해 사이클을 다시 돌린다 · 마무리의 401도 같다", async () => {
   const refreshes = [];
   const revoked = [];
   let deleting = false;
-  const { machine, drain } = loadMachine({
+  const { machine, drain, cycle } = loadMachine({
     initialRefreshToken: "rt-x",
     overrideStubs: {
       T: {
         refreshAccessToken: async (rt) => {
           refreshes.push(rt);
           return { ok: true, access_token: deleting ? "fresh" : "boot", refresh_token: null, expires_in: 3600 };
-        },
-        findSyncFileId: async (token) => {
-          if (deleting) findTokens.push(token);
-          if (deleting && token !== "fresh") return { fileId: null, fileIds: [], status: 401 };   // 만료된 토큰
-          return { fileId: "fid-1", fileIds: ["fid-1"], status: 200 };
         },
         revokeToken: (token) => { revoked.push(token); },
       },
@@ -832,55 +803,110 @@ test("66. 「파일도 삭제」 — 401이면 넘겨받은 refresh token으로 
   await drain(6);
   assert.equal(machine.getToken(), "boot");
   deleting = true;   // 그 뒤 한 시간쯤 사이클이 없어 액세스 토큰이 만료됐다
-  assert.equal(await machine.deleteRemoteFile({ refreshToken: "rt-mem" }), true, "갱신한 토큰으로 지웠다");
-  assert.deepEqual(findTokens, ["boot", "fresh"], "401 뒤 갱신한 토큰으로 다시 찾는다");
+  cycle.queue.push((deps) => (deps.token === "fresh" ? DONE : FAIL("401")));
+  cycle.queue.push((deps) => (deps.token === "fresh" ? DONE : FAIL("401")));
+  const before = cycle.calls.length;
+  assert.equal(await machine.deleteRemoteFile({ refreshToken: "rt-mem" }), true, "갱신한 토큰으로 마쳤다");
+  assert.deepEqual(cycle.calls.slice(before).map((d) => d.token), ["boot", "fresh"], "401 뒤 갱신한 토큰으로 다시 돌린다");
   assert.deepEqual(refreshes.slice(1), ["rt-mem"], "넘겨받은 refresh token으로 한 번만");
+  assert.equal(cycle.finishCalls[0].deps.token, "fresh");
   assert.deepEqual(revoked, ["boot", "fresh"], "만료된 토큰과 갱신한 토큰 모두 폐기");
+
+  // The 401 comes at the delete itself: one refresh, then finishDelete again with the new token.
+  let deleting2 = false;
+  const p = loadMachine({ initialRefreshToken: "rt-x", overrideStubs: { T: {
+    refreshAccessToken: async () => ({ ok: true, access_token: deleting2 ? "fresh2" : "boot2", refresh_token: null, expires_in: 3600 }),
+  } } });
+  p.machine.enable();
+  await p.drain(6);
+  deleting2 = true;
+  p.cycle.finishes.push({ ok: false, reason: "401" }, (deps) => (deps.token === "fresh2" ? { ok: true } : { ok: false, reason: "401" }));
+  assert.equal(await p.machine.deleteRemoteFile({ refreshToken: "rt-mem" }), true);
+  assert.deepEqual(p.cycle.finishCalls.map((c) => c.deps.token), ["boot2", "fresh2"]);
+  // Without a refresh token the 401 stands.
+  const q = loadMachine({ initialRefreshToken: "rt-x" });
+  q.machine.enable();
+  await q.drain(6);
+  q.cycle.queue.push(FAIL("401"));
+  assert.equal(await q.machine.deleteRemoteFile(), false);
+  assert.ok(q.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "cycle_401"));
 });
 
-/** 사이클을 쥐고 있는 기계 — 「파일도 삭제」의 기다림 상한을 가짜 타이머로 본다. */
-function heldCycleMachine() {
+test("delete runs the cycle again after a new device id", async () => {
+  const rerun = { ...DONE, hasOthers: true, rerun: true };
+  const second = { ...DONE, hasOthers: true, ownIds: ["f-new"] };
+  const { machine, drain, cycle } = loadMachine({ initialRefreshToken: "rt-x" });
+  machine.enable();
+  await drain(6);
+  const before = cycle.calls.length;
+  cycle.queue.push(rerun, second);
+  assert.equal(await machine.deleteRemoteFile(), true);
+  assert.equal(cycle.calls.length - before, 2, "새 식별자로 모두 올리는 사이클을 한 번 더 돌린다");
+  assert.deepEqual(cycle.finishCalls.map((c) => c.done), [second], "두 번째 사이클의 결과로 마무리한다");
+  // Twice in a row is not run a third time.
+  const p = loadMachine({ initialRefreshToken: "rt-x" });
+  p.machine.enable();
+  await p.drain(6);
+  const pBefore = p.cycle.calls.length;
+  p.cycle.queue.push(rerun, rerun, DONE);
+  p.cycle.finishes.push((_deps, done) => (done.rerun ? { ok: false, reason: "rerun" } : { ok: true }));
+  assert.equal(await p.machine.deleteRemoteFile(), false);
+  assert.equal(p.cycle.calls.length - pBefore, 2, "한 번만 더 돌린다");
+});
+
+test("delete that cannot get the lock within CYCLE_WAIT_MS is unconfirmed", async () => {
+  // Another tab of this device holds the lock (its request hangs), and tab 2's next cycle waits for it.
+  const locks = makeFakeLocks();
   const held = heldCycle();
-  const deletes = [];
-  const loaded = loadMachine({
-    initialRefreshToken: "rt-x",
-    useRealTimers: false,
-    cycle: [held.outcome],
-    overrideStubs: {
-      T: {
-        findSyncFileId: async () => ({ fileId: "fid-1", fileIds: ["fid-1"], status: 200 }),
-        deleteSyncFile: async (_t, fileId) => { deletes.push(fileId); return { ok: true, status: 204 }; },
-      },
-    },
-  });
-  return { ...loaded, held, deletes };
-}
+  const tab1 = loadMachine({ initialRefreshToken: "rt-x", locks, cycle: [DONE, held.outcome] });
+  const tab2 = loadMachine({ initialRefreshToken: "rt-x", locks, useRealTimers: false });
+  tab1.machine.enable();
+  tab2.machine.enable();
+  await tab1.drain(8);
+  await tab2.drain(8);
+  assert.equal(tab2.cycle.calls.length, 1, "탭 2도 계정을 판단했다");
+  tab1.machine.requestSync();
+  await held.reached;
+  tab2.machine.requestSync();
+  await tab2.drain(6);
+  assert.equal(tab2.machine.getState(), "SYNCING", "탭 2의 사이클은 잠금을 기다린다");
+  const done = tab2.machine.deleteRemoteFile();
+  await tab2.drain(3);
+  assert.ok([...tab2.pendingTimers.values()].some((t) => t.delay === 10_000), "기다림 상한은 10초");
+  tab2.fireAllTimers();
+  assert.equal(await done, false, "확인하지 못했다");
+  assert.ok(tab2.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "lock_timeout"));
+  held.release(DONE);
+  await tab2.drain(10);
+  assert.equal(tab2.cycle.finishCalls.length, 0, "늦게 잠금이 풀려도 지우지 않는다");
+  assert.equal(tab2.cycle.calls.length, 1, "로그아웃이 멈춘 탭 2의 사이클도, 포기한 지우기의 사이클도 돌지 않는다");
+  assert.equal(locks.held(SYNC_LOCK_NAME), false, "포기한 요청은 잠금을 붙잡지 않는다");
 
-test("67a. 「파일도 삭제」 — 진행 중 사이클이 기다림 상한을 두 번 넘기면 false(안내가 남는다) · 로그아웃을 붙잡지 않는다", async () => {
-  const { machine, drain, fireAllTimers, logEntries } = heldCycleMachine();
-  machine.enable();
-  await drain(4);
-  assert.equal(machine.getState(), "SYNCING", "사이클이 멈춰 있다");
-  const done = machine.deleteRemoteFile();
-  await drain(3);
-  fireAllTimers();   // 첫 기다림(10초) 끝
-  await drain(3);
-  fireAllTimers();   // 두 번째 기다림도 끝 — 그 사이클의 요청이 뒤늦게 도착할 수 있다
-  assert.equal(await done, false, "지웠다고 말할 수 없다");
-  assert.ok(logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "cycle_still_running"));
+  // Without Web Locks: this page's running cycle must end within the limit.
+  const bare = loadMachine({ initialRefreshToken: "rt-x", useRealTimers: false, cycle: [heldCycle().outcome] });
+  bare.machine.enable();
+  await bare.drain(4);
+  assert.equal(bare.machine.getState(), "SYNCING");
+  const bareDone = bare.machine.deleteRemoteFile();
+  await bare.drain(3);
+  bare.fireAllTimers();
+  assert.equal(await bareDone, false);
+  assert.ok(bare.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "cycle_still_running"));
+  assert.equal(bare.cycle.calls.length, 1, "지우기의 사이클을 돌리지 않는다");
 });
 
-test("67b. 「파일도 삭제」 — 두 번째 기다림 안에 그 사이클이 끝나면 다시 찾아 지운다", async () => {
-  const { machine, drain, fireAllTimers, deletes, held } = heldCycleMachine();
+test("delete without Web Locks waits for this page's cycle, then runs its own", async () => {
+  const held = heldCycle();
+  const { machine, drain, cycle } = loadMachine({ initialRefreshToken: "rt-x", cycle: [held.outcome] });
   machine.enable();
-  await drain(4);
+  await held.reached;
   const done = machine.deleteRemoteFile();
   await drain(3);
-  fireAllTimers();   // 첫 기다림 끝 — 찾아 지운다
-  await drain(3);
-  held.release(ENDED);   // 늦게 끝난 사이클
-  assert.equal(await done, true, "다시 찾아 지웠다");
-  assert.deepEqual(deletes, ["fid-1", "fid-1"]);
+  assert.equal(cycle.calls.length, 1, "도는 사이클이 끝나기를 기다린다");
+  held.release(ENDED);
+  assert.equal(await done, true);
+  assert.equal(cycle.calls.length, 2);
+  assert.equal(cycle.finishCalls.length, 1);
 });
 
 // ── Group 16: 사이클 도중의 요청 — 버리지 않는다 ────────────────────────────────
@@ -1552,6 +1578,66 @@ test("the account is settled inside the sync lock", async () => {
   assert.equal(bare.cycle.calls.length, 1);
 });
 
+test("a queued full cycle stopped by sign-out frees the lock", async () => {
+  const locks = makeFakeLocks();
+  const held = heldCycle();
+  const tab1 = loadMachine({ initialRefreshToken: "rt-x", locks, cycle: [held.outcome] });
+  tab1.machine.enable();
+  await held.reached;
+  const tab2 = loadMachine({ initialRefreshToken: "rt-x", locks });
+  tab2.machine.enable();
+  await tab2.drain(8);
+  assert.equal(tab2.machine.getState(), "SYNCING", "탭 2의 보통 사이클이 잠금을 기다린다");
+  tab2.machine.disable();   // 기다리는 사이 로그아웃
+  held.release(DONE);
+  await tab2.drain(8);
+  assert.equal(tab2.cycle.calls.length, 0, "잠금을 받아도 사이클을 돌리지 않는다");
+  assert.equal(locks.held(SYNC_LOCK_NAME), false, "잠금을 곧바로 놓는다");
+  assert.ok(!tab2.logEntries.some((e) => e.kind === "ACTION" && (e.event === "SYNC_DONE" || e.event === "SYNC_FAIL")));
+  tab1.machine.requestSync();
+  await tab1.drain(8);
+  assert.equal(tab1.cycle.calls.length, 2, "다음 사이클이 잠금을 받는다");
+  assert.equal(tab1.machine.getState(), "IDLE");
+});
+
+test("an exception inside the lock releases it", async () => {
+  const { machine, drain, locks, logEntries, cycle } = loadMachine({
+    initialRefreshToken: "rt-x", locks: true, cycle: [() => { throw new Error("boom"); }],
+  });
+  machine.enable();
+  await drain(8);
+  assert.ok(logEntries.some((e) => e.event === "SYNC_EXCEPTION" && e.reason === "boom"));
+  assert.equal(machine.getState(), "ERROR", "예외는 지금처럼 오류로 끝난다");
+  assert.equal(locks.held(SYNC_LOCK_NAME), false, "잠금을 놓는다");
+  // Another request (another tab of this device) gets it.
+  let ran = false;
+  await locks.request(SYNC_LOCK_NAME, () => { ran = true; });
+  assert.equal(ran, true);
+  assert.equal(cycle.calls.length, 1);
+});
+
+test("a receive-only cycle logs PULL only once it holds the lock", async () => {
+  const locks = makeFakeLocks();
+  const held = heldCycle();
+  const tab1 = loadMachine({ initialRefreshToken: "rt-x", locks, cycle: [DONE, held.outcome] });
+  const tab2 = loadMachine({ initialRefreshToken: "rt-x", locks });
+  tab1.machine.enable();
+  tab2.machine.enable();
+  await tab1.drain(8);
+  await tab2.drain(8);
+  tab1.machine.requestSync();
+  await held.reached;
+  tab2.machine.requestSync({ pull: true });
+  await tab2.drain(8);
+  assert.ok(tab2.logEntries.some((e) => e.event === "SYNC_SKIPPED"));
+  assert.ok(!tab2.logEntries.some((e) => e.event === "PULL"), "잠금을 받지 못한 pull은 PULL을 남기지 않는다");
+  held.release(DONE);
+  await tab1.drain(8);
+  tab2.machine.requestSync({ pull: true, throttleMs: 0 });
+  await tab2.drain(8);
+  assert.equal(tab2.logEntries.filter((e) => e.event === "PULL").length, 1, "잠금을 받은 pull은 남긴다");
+});
+
 test("isHeld is true after no_sub and false after a new page", async () => {
   const noSub = { fetchUserInfo: async () => ({ ok: true, status: 200, email: "test@example.com", sub: null }) };
   const h = loadMachine({ initialRefreshToken: "rt-x", overrideStubs: { T: noSub } });
@@ -2039,8 +2125,6 @@ test("113. 「파일도 삭제」는 토큰의 계정을 기억한 계정으로 
     [SYNC_ENABLED_KEY]: "1",
   } });
   startAccountPage(p);
-  const deleted = [];
-  p.ctx.syncTransport.deleteSyncFile = async (token, id) => { deleted.push({ sub: world.subOf(token), id }); return { ok: true, status: 204 }; };
   // userinfo가 답하지 않아(503) 계정을 판단하지 못했다.
   world.userinfo.hook = async () => ({ ok: false, status: 503, email: null, sub: null });
   await p.machine.acceptRedirectCode("code:B", "v");   // 구글 계정 선택 화면에서 B를 골랐다
@@ -2049,7 +2133,6 @@ test("113. 「파일도 삭제」는 토큰의 계정을 기억한 계정으로 
   assert.equal(p.machine.getEmail(), "A@example.com", "설정에는 「계정: A@example.com」");
   const mark = world.requests.length;
   assert.equal(await p.machine.deleteRemoteFile({ refreshToken: world.refresh.token }), false, "지웠는지 알 수 없다(안내가 남는다)");
-  assert.deepEqual(deleted, [], "B의 파일을 지우지 않는다");
   assert.deepEqual(sinceMark(world, mark), [], "드라이브에 요청하지 않는다");
   assert.equal(world.drive("B").byName(world.legacy).length, 1);
   assert.equal(p.machine.isAuthenticated(), false, "동기화는 멈춘다");
@@ -2068,34 +2151,70 @@ test("114. 「파일도 삭제」의 401 갱신은 다른 계정의 갱신 토�
   await t1.settle();
   assert.equal(t1.accounts.rememberedHash(), hashOf("A"));
   // 그 뒤 A의 액세스 토큰이 만료됐다(401).
-  const deleted = [];
   const T = t1.ctx.syncTransport;
-  for (const k of ["findSyncFileId", "deleteSyncFile"]) {
-    const orig = T[k];
-    T[k] = async (token, ...rest) => {
-      if (world.subOf(token) === "A") return { ok: false, status: 401, fileId: null, fileIds: [] };
-      if (k === "deleteSyncFile") { deleted.push({ sub: world.subOf(token), id: rest[0] }); return { ok: true, status: 204 }; }
-      return orig(token, ...rest);
-    };
-  }
-  // 탭 2에서 B로 로그인해 B의 갱신 토큰을 저장했고, 그 토큰의 계정을 아직 판단하지 못했다(userinfo가 늦다).
+  const list = T.listAppFiles;
+  T.listAppFiles = async (token) => (world.subOf(token) === "A" ? { status: 401, files: [] } : list(token));
+  // 탭 2에서 B로 로그인해 B의 갱신 토큰을 저장했고, 그 토큰의 계정을 아직 판단하지 못했다(userinfo가 실패했다). 사용자
+  // 정보를 기다리는 사이클은 잠금을 쥐므로, 답하지 않는 대신 실패하게 하고 탭 2를 멈춰 다시 시도하지 않게 한다.
   let holdB = true;
-  world.userinfo.hook = (token) => (holdB && world.subOf(token) === "B" ? new Promise(() => {}) : null);
+  world.userinfo.hook = async (token) => (holdB && world.subOf(token) === "B" ? { ok: false, status: 503, email: null, sub: null } : null);
   const t2 = loadAccountPage({ world, shareWith: t1 });
   startAccountPage(t2);
   await t2.machine.acceptRedirectCode("code:B", "v");
   await t2.settle();
+  t2.machine.disable();
   holdB = false;
   assert.equal(world.refresh.token, "rt:B");
   assert.equal(t1.accounts.writable(), true, "기억한 계정은 아직 A다");
   // 탭 1은 아직 A로 연결되어 있다. 「파일도 삭제」(drive-sync.js가 IndexedDB의 갱신 토큰을 넘긴다).
   const revokedBefore = world.revoked.length;
+  const bBefore = driveText(world, "B");
+  const mark = world.requests.length;
   assert.equal(await t1.machine.deleteRemoteFile({ refreshToken: world.refresh.token }), false, "401 — 지웠는지 알 수 없다");
-  assert.deepEqual(deleted, [], "B의 파일을 지우지 않는다");
-  assert.equal(world.drive("B").byName(world.legacy).length, 1);
+  assert.ok(sinceMark(world, mark).every((r) => r.sub !== "B"), "B의 드라이브에 요청하지 않는다");
+  assert.equal(driveText(world, "B"), bBefore);
   assert.ok(!world.revoked.slice(revokedBefore).some((t) => world.subOf(t) === "B"), "다른 탭의 B 로그인을 취소하지 않는다");
   assert.ok(t1.logEntries.some((e) => e.event === "DELETE_TOKEN_ACCOUNT" && e.reason === "other_account"));
-  assert.ok(t1.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "lookup_http_401"));
+  assert.ok(t1.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "cycle_401"));
+});
+
+test("delete uploads an edit made just before it", async () => {
+  // An old device's sync.json is on Drive: the delete leaves the request and keeps this device's files.
+  const world = makeAccountWorld();
+  legacyFile(world, "A", bookmarkItem("bm-A0", 5));
+  const p = loadAccountPage({ world, initialStorage: { [SYNC_ENABLED_KEY]: "1" } });
+  startAccountPage(p);
+  await p.machine.acceptRedirectCode("code:A", "v");
+  await p.settle();
+  const legacy = world.drive("A").byName(world.legacy)[0];
+  const legacyBefore = { text: legacy.text, version: legacy.version };
+  const token = p.machine.getToken();
+  // Saved just before 「파일도 삭제」: the 300 ms upload timer (drive-sync.js) has not fired.
+  p.store.saveBookmarks(bm("bm-last"));
+  const mark = world.requests.length;
+  assert.equal(await p.machine.deleteRemoteFile({ refreshToken: world.refresh.token }), true);
+  assert.ok(world.bookmarks("A").includes("bm-last"), "표시를 쓰기 전에 그 편집을 올렸다");
+  const names = (/** @type {string} */ kind) => p.ctx.syncDriveFiles.ownName(kind, deviceIdOf(p));
+  const writes = sinceMark(world, mark).filter((r) => r.kind === "update" || r.kind === "create" || r.kind === "delete");
+  assert.deepEqual(writes.map((r) => r.kind), ["update", "update"], "북마크 파일을 올린 뒤 기기 정보 파일에 표시를 쓴다");
+  assert.equal(world.drive("A").body(names("device")).data.deleteRequested, true);
+  assert.equal(world.drive("A").byName(names("bookmarks")).length, 1, "이 기기의 파일은 남는다");
+  assert.deepEqual({ text: legacy.text, version: legacy.version }, legacyBefore, "sync.json은 그대로");
+  assert.deepEqual(world.revoked, [token], "끝난 뒤 토큰을 폐기한다");
+  assert.equal(p.machine.getState(), "DISABLED");
+
+  // Nothing but this device's files: they all go, the edit's upload first.
+  const world2 = makeAccountWorld();
+  const p2 = loadAccountPage({ world: world2, initialStorage: { [SYNC_ENABLED_KEY]: "1" } });
+  startAccountPage(p2);
+  await p2.machine.acceptRedirectCode("code:A", "v");
+  await p2.settle();
+  assert.ok(world2.drive("A").names().length > 0);
+  p2.store.saveBookmarks(bm("bm-last"));
+  const mark2 = world2.requests.length;
+  assert.equal(await p2.machine.deleteRemoteFile(), true);
+  assert.deepEqual(world2.drive("A").names(), [], "이 기기의 파일을 모두 지웠다");
+  assert.equal(sinceMark(world2, mark2).find((r) => r.kind !== "list" && r.kind !== "download")?.kind, "update", "지우기 전에 편집을 올렸다");
 });
 
 test("115. the account is settled inside the sync lock: tab 1's sign-in with B waits until tab 2's cycle for A ends, then B gets this device's data", async () => {
