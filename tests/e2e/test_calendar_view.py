@@ -572,10 +572,11 @@ def test_month_nav_keeps_keyboard_focus_on_the_pressed_control(desktop_context):
     page.wait_for_selector(".cal-month:has-text('2027년 1월')")
     assert _focused(page)["key"] == "prev"
     page.locator("#page-title .lect-today").focus()
-    page.keyboard.press("Enter")   # 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 포커스는 그 화면의 「오늘」에 있다
-    page.wait_for_url(f"{BASE}/lectionary")
-    page.wait_for_selector(".lect-day", timeout=20_000)
-    assert _focused(page)["key"] == "today"
+    # 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 그 화면에는 「오늘」이 없어(ADR-084 §1) 포커스는 날짜 고르기 단추에 있다
+    page.keyboard.press("Enter")
+    page.wait_for_url(re.compile(rf"{BASE}/lectionary(\?office=\w+.*)?$"))
+    page.wait_for_selector("#page-title .lect-date", timeout=20_000)
+    assert _focused(page)["key"] == "date-picker-title"
     _open(page, "calendar/9999-11")
     page.locator(".lect-datenav-btn[aria-label='다음 달']").focus()
     page.keyboard.press("Enter")
@@ -586,7 +587,7 @@ def test_month_nav_keeps_keyboard_focus_on_the_pressed_control(desktop_context):
 
 def _month_nav(page):
     """달 이동 줄에 보이는 달 글자와 ‹ ›, 「오늘」, 달력을 내리는 단추의 자리. `start`는 상단 바의 글이 시작하는 자리다. `cell`은 달 칸의 오른쪽
-    끝이다. 칸은 ‹의 누르는 영역과 0.1rem 겹치므로(2026-11-29) 글자는 ‹ 단추가 아니라 칸 안에서 끝나는지 본다. 칸이 ‹ 그림 앞에서 끝나는 것은
+    끝이다. 칸은 ‹의 누르는 영역과 8px 겹치므로(ADR-085 §2) 글자는 ‹ 단추가 아니라 칸 안에서 끝나는지 본다. 글자가 ‹ 그림 앞에서 끝나는 것은
     `test_small_top_bar.py`가 본다."""
     return page.evaluate("""() => {
       const t = document.getElementById('page-title');
@@ -596,7 +597,7 @@ def _month_nav(page):
       return { text: shown.textContent, left: m.left, right: m.right, top: m.top, bottom: m.bottom, lines: shown.getClientRects().length,
                start: t.getBoundingClientRect().left + parseFloat(getComputedStyle(t).paddingLeft),
                prev: box("a.lect-datenav-btn[data-focus-key='prev']").left, next: box("a.lect-datenav-btn[data-focus-key='next']").right,
-               cell: box('.lect-bar-title').right,
+               cell: box('.lect-bar-title > .lect-date').right,
                todayLeft: today.left, todayRight: today.right, todayMid: (today.top + today.bottom) / 2, drop: box('.cal-picker-trigger').left,
                scrollWidth: document.documentElement.scrollWidth };
     }""")
@@ -719,8 +720,9 @@ def _bar(page):
 
 
 def test_list_and_lectionary_share_the_head_row(mobile_context):
-    """작은 화면의 목록과 전례독서의 상단 바는 같은 줄(왼쪽에 글자, 오른쪽에 ‹ › 「오늘」 달력 단추, ADR-062 §2)이고 단추가 같은 자리에 있다.
-    달력에서 날짜를 눌러도 단추가 움직이지 않는다. 「캘린더」 글자와 표 위의 달 이동 줄은 없고, 「캘린더」는 문서 제목에 남는다."""
+    """작은 화면의 목록과 전례독서의 상단 바는 같은 줄(왼쪽에 글자와 ‹ ›, 오른쪽에 「오늘」 달력 단추, ADR-085 §1)이고 「오늘」과 달력 단추가 같은
+    자리에 있다. ‹ ›는 달이나 날짜 바로 오른쪽이라 두 화면에서 자리가 다르다. 「캘린더」 글자와 표 위의 달 이동 줄은 없고, 「캘린더」는 문서 제목에
+    남는다."""
     page = mobile_context.new_page()
     for width in (320, 390, 430):
         page.set_viewport_size({"width": width, "height": 844})
@@ -733,7 +735,7 @@ def test_list_and_lectionary_share_the_head_row(mobile_context):
         page.goto(f"{BASE}/lectionary/2026-12-30")
         page.wait_for_selector(".lect-day", timeout=20_000)
         day = _bar(page)
-        for key in ("today", "prev", "next", "view"):
+        for key in ("today", "view"):
             assert abs(month[key]["left"] - day[key]["left"]) <= 1, (width, key, month, day)
         assert day["prev"]["right"] <= day["next"]["left"] + 0.5 and day["next"]["right"] <= day["today"]["left"] + 0.5, (width, day)
         assert day["today"]["right"] <= day["view"]["left"] + 0.5, (width, day)

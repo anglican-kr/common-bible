@@ -428,6 +428,14 @@ window.tabHistory = (() => {
   }
 
   /**
+   * 그 주소를 떠날 때 기억한 스크롤(`onRouteStart`). 「오늘」이 같은 시간대의 읽던 자리로 돌아갈 때 읽는다(lectionary.js, ADR-084 §3).
+   * @param {string} path @returns {number | null} 기억이 없으면 null
+   */
+  function scrollOf(path) {
+    return scrollMemory.get(path) ?? null;
+  }
+
+  /**
    * 캘린더 탭을 누르면 갈 곳(ADR-038 §1, `pickCalendarTabDest`). 지금 보이는 화면(`currentPath`, 마지막으로 다 그린 라우트)으로 정한다. 다음
    * 화면을 받는 동안에는 주소가 먼저 바뀌어도 앞 화면이 보이기 때문이다. 홈에서 전례독서 링크를 누르고 받는 동안 탭을 누르면 다른 탭에서 누른
    * 것이라 마지막 캘린더 화면이다(코드 리뷰 2026-11-30)
@@ -456,6 +464,7 @@ window.tabHistory = (() => {
     recordPath,
     rememberCalendarView,
     rememberReadingDate,
+    scrollOf,
     lastCalendarView: getLastCalendarView,
     isCalendarListPath,
     calendarTabDest,

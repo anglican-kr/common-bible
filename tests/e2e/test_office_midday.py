@@ -251,7 +251,8 @@ def test_opening_underline_comes_from_the_hour_before_with_midday(mobile_context
 
 
 def test_date_steps_stay_on_midday_without_picks(mobile_context):
-    """‹ ›, 「오늘」, 내려오는 달력은 그날의 낮기도로 간다. 고른 것은 기억하지 않아 다시 첫째다(ADR-071 §1)."""
+    """‹ ›와 내려오는 달력은 그날의 낮기도로 간다. 고른 것은 기억하지 않아 다시 첫째다(ADR-071 §1). 「오늘」은 시각으로 고른다(ADR-084 §2).
+    설정이 「독서만」이면 12시의 「오늘」은 감사성찬례다."""
     page = mobile_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 12, 3, 12))
     _open_midday(page, f"{MIDDAY}&psalm=3&prayer=4")
@@ -260,13 +261,12 @@ def test_date_steps_stay_on_midday_without_picks(mobile_context):
     page.wait_for_selector("#page-title .lect-date time[datetime='2026-12-04']")
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _psalm_chapters(page) == ["119"]
-    press_center(page, "#page-title a.lect-today")
-    page.wait_for_url(f"{BASE}/lectionary?office=midday")
-    page.wait_for_selector("#page-title .lect-date time[datetime='2026-12-03']")
-    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     page.locator(".title-view-btn, .cal-title-btn").first.click()
     page.wait_for_selector(".cal-picker a[data-date='2026-12-10']")
     assert page.get_attribute(".cal-picker a[data-date='2026-12-10']", "href") == "/lectionary/2026-12-10?office=midday"
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_url(f"{BASE}/lectionary")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-12-03']")
 
 
 def test_midday_fits_a_320px_screen(browser):

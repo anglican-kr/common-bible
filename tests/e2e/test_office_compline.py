@@ -246,8 +246,9 @@ def test_rite_data_without_compline_counts_as_not_loaded(mobile_context):
 
 # ── ④ 날짜 이동, 어두운 화면, 좁은 화면 ──
 
-def test_date_steps_and_today_stay_on_compline_without_picks(mobile_context):
-    """‹ ›, 「오늘」, 내려오는 달력은 그날의 밤기도로 간다. 고른 것은 기억하지 않아 다시 첫째다(ADR-068 §1, §3)."""
+def test_date_steps_stay_on_compline_without_picks(mobile_context):
+    """‹ ›와 내려오는 달력은 그날의 밤기도로 간다. 고른 것은 기억하지 않아 다시 첫째다(ADR-068 §1, §3). 「오늘」은 시각으로 고른다(ADR-084 §2).
+    설정이 「독서만」이면 22시의 「오늘」은 저녁기도다."""
     page = mobile_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 12, 3, 22))
     _open_compline(page, f"{COMPLINE}&psalm=3&collect=2")
@@ -256,13 +257,12 @@ def test_date_steps_and_today_stay_on_compline_without_picks(mobile_context):
     page.wait_for_selector("#page-title .lect-date time[datetime='2026-12-04']")
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _psalm_chapters(page) == ["4"]
-    press_center(page, "#page-title a.lect-today")
-    page.wait_for_url(f"{BASE}/lectionary?office=compline")
-    page.wait_for_selector("#page-title .lect-date time[datetime='2026-12-03']")
-    page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     page.locator(".title-view-btn, .cal-title-btn").first.click()
     page.wait_for_selector(".cal-picker a[data-date='2026-12-10']")
     assert page.get_attribute(".cal-picker a[data-date='2026-12-10']", "href") == "/lectionary/2026-12-10?office=compline"
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_url(f"{BASE}/lectionary?office=evening")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-12-03']")
 
 
 def test_numbers_wear_the_rubric_colour_in_the_dark(browser):

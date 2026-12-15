@@ -8,10 +8,11 @@
   ④ 달력을 내리면 달력의 머리가 상단 바의 글자와 ‹ › 자리에 들어가고(달력의 ‹ ›는 머리의 제목 바로 오른쪽, ADR-085 §3), ‹ ›는 달력만
      옮기며, 닫으면 돌아온다(§3)
   ⑤ 「오늘」은 오늘의 날을 적은 캘린더 아이콘이고 월간 달력 단추와 크기가 같다(§5). ‹ ›의 그림도 같은 크기다. 큰 화면의 ‹ ›는 캘린더와
-     전례독서에서 같은 자리다
+     전례독서에서 같은 자리다. 오늘의 전례독서에서는 「오늘」을 숨기고 자리를 남긴다(ADR-084 §1)
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
+import datetime
 import re
 
 import pytest
@@ -375,6 +376,54 @@ def test_today_icon_shows_the_day(browser):
         assert sizes[0]["svg"] == sizes[1]["svg"]
         assert abs(sizes[0]["rect"] - sizes[1]["rect"]) <= 0.5
         assert abs(sizes[0]["stroke"] - sizes[1]["stroke"]) <= 0.01
+    ctx.close()
+
+
+def test_today_is_hidden_on_todays_lectionary_and_keeps_its_place(browser):
+    """⑤ 전례독서가 오늘이면 어느 탭이든 「오늘」을 숨기고 같은 크기의 빈 칸을 남긴다. 다른 날로 옮겨 「오늘」이 나타나도 ‹ ›와 달력 단추가 움직이지
+    않는다. 캘린더의 「오늘」은 그대로다(ADR-084 §1)."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 12))
+    _open(page, "/lectionary", ".lect-day")
+    assert page.locator("#page-title a.lect-today").count() == 0
+    slot = page.locator("#page-title > .lect-bar-end > span.lect-today")
+    assert slot.get_attribute("aria-hidden") == "true" and slot.get_attribute("data-focus-key") is None
+    hidden = [_box(page, s) for s in ("#page-title .lect-today", "#page-title a[data-focus-key='next']", "#page-title .cal-picker-trigger")]
+    for tab in ("?office=morning", "?office=evening"):
+        _open(page, f"/lectionary/2027-01-02{tab}", ".lect-reading .verse")
+        assert page.locator("#page-title a.lect-today").count() == 0, tab
+    _open(page, "/lectionary/2027-01-03", ".lect-day")
+    assert page.locator("#page-title a.lect-today").count() == 1
+    shown = [_box(page, s) for s in ("#page-title .lect-today", "#page-title a[data-focus-key='next']", "#page-title .cal-picker-trigger")]
+    assert shown == hidden
+    _open(page, "/calendar/list", ".cal-list .cal-row")
+    assert page.locator("#page-title a.lect-today").count() == 1
+    ctx.close()
+
+
+def test_today_follows_the_date_after_midnight(browser):
+    """⑤ 앱을 켜 둔 채 날이 바뀌면 다시 볼 때 그린 날과 오늘을 견주어, 어제를 보던 화면에는 「오늘」이 나타나고 내일을 보던 화면에서는 숨는다
+    (ADR-084 §1). 숨는 「오늘」에 포커스가 있었으면 날짜 고르기 단추로 옮긴다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 23, 50))
+    _open(page, "/lectionary", ".lect-day")
+    assert page.locator("#page-title a.lect-today").count() == 0
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 3, 0, 10))
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    today = page.locator("#page-title a.lect-today")
+    assert today.count() == 1
+    assert today.get_attribute("aria-label") == "오늘, 1월 3일"
+    assert today.get_attribute("href") == "/lectionary?office=auto"
+    # 내일(1월 3일)을 보던 화면은 자정을 넘기면 오늘이라 숨는다
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 23, 50))
+    _open(page, "/lectionary/2027-01-03", ".lect-day")
+    page.locator("#page-title a.lect-today").focus()
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 3, 0, 10))
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    assert page.locator("#page-title a.lect-today").count() == 0
+    assert page.evaluate("() => document.activeElement.matches('#page-title .cal-picker-trigger')")
     ctx.close()
 
 
