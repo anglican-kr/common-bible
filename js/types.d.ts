@@ -600,8 +600,9 @@ export interface OwnFileEntry {
   writtenAt?: number;
 }
 
-/** A file of another device (or sync.json) read last; `skipped` when its body was not a file of that name (해석 9). */
-export interface OtherFileEntry { name: string; md5: string; skipped?: boolean; }
+/** A file of another device (or sync.json) read last; `skipped` when its body was not a file of that name (해석 9).
+ *  `deleteRequested`: another device's info file read at `md5` asked for its device's files to be deleted (4단계 해석 4). */
+export interface OtherFileEntry { name: string; md5: string; skipped?: boolean; deleteRequested?: true; }
 
 /** localStorage "bible-drive-files" (해석 3), plus `loadedGen`, which is not stored. */
 export interface FilesBook {
@@ -624,6 +625,36 @@ export interface FilesBook {
   listed: string[];
   /** The stored record's gen when the book was loaded (null: none); save writes only over that record. Not stored. */
   loadedGen: string | null;
+}
+
+// ── Cleanup (js/sync/cleanup.js, 4단계 계획 작업 2) ──────────────────────────────
+
+/** Another device's files, or one sync.json (`deviceId` null), to delete once its content went up in this device's files.
+ *  `files` in the order to delete (the device info file last); `kinds`: this device's features to upload first. */
+export interface CleanupTarget {
+  deviceId: string | null;
+  why: "requested" | "aged";
+  files: DriveListedFile[];
+  kinds: FileKind[];
+}
+
+/** `now`: Drive's time read from the listing (null with no file of this host); requested devices first, then the longest
+ *  unwritten, MAX_DEVICES at most; every aged sync.json. */
+export interface CleanupPicked {
+  now: number | null;
+  devices: CleanupTarget[];
+  legacy: CleanupTarget[];
+}
+
+export interface SyncCleanupApi {
+  /** 90 days in ms. */
+  STALE_MS: number;
+  MAX_DEVICES: number;
+  /** The latest modifiedTime (ms) of this host's device files and sync.json; null with none. */
+  serverNow: (files: DriveListedFile[]) => number | null;
+  pick: (o: { files: DriveListedFile[]; others: FilesBook["others"]; deviceId: string }) => CleanupPicked;
+  /** Whether a target picked from `first` still stands in the listing taken again just before deleting. */
+  stillHolds: (first: DriveListedFile[], second: DriveListedFile[], target: CleanupTarget) => boolean;
 }
 
 export interface SyncDriveBookApi {
@@ -2044,6 +2075,7 @@ declare global {
     syncAccounts: SyncAccountsApi;
     syncDriveFiles: SyncDriveFilesApi;
     syncDriveBook: SyncDriveBookApi;
+    syncCleanup: SyncCleanupApi;
     syncCycle: SyncCycleApi;
     syncDebugLog: SyncDebugLog;
     refreshStore: RefreshTokenStore;

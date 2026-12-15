@@ -946,14 +946,15 @@ export function makeDriveWorld() {
 
 const DRIVE_FILES_SOURCE = () => stripEsmMarker(fs.readFileSync(DRIVE_FILES_PATH, "utf8"));
 const CYCLE_PATH = path.resolve(__dirname, "../../js/sync/cycle.js");
+const CLEANUP_PATH = path.resolve(__dirname, "../../js/sync/cleanup.js");
 /** The account hash every device of a world signs in with. */
 export const DEVICE_ACCOUNT = "a".repeat(32);
 
-// One device: the real store-v2.js, drive-files.js, drive-book.js, accounts.js, transport.js and cycle.js in one vm
-// context on its own localStorage, talking to `world` with the token "tok-<name>". `storage` (plain key → value) starts a
-// new device with that storage, a copy: a device restored from another's backup. `shareWith` loads the same device again
-// (a reload) on the same localStorage and clock. `clock.now` is the device's clock (Date.now). app.js's start runs:
-// migrateLegacyIfNeeded.
+// One device: the real store-v2.js, drive-files.js, drive-book.js, cleanup.js, accounts.js, transport.js and cycle.js in
+// one vm context on its own localStorage, talking to `world` with the token "tok-<name>". `storage` (plain key → value)
+// starts a new device with that storage, a copy: a device restored from another's backup. `shareWith` loads the same
+// device again (a reload) on the same localStorage and clock. `clock.now` is the device's clock (Date.now). app.js's
+// start runs: migrateLegacyIfNeeded.
 //   run(opts) runs syncCycle.run with deps whose apply does saveLocal and applyToLegacyKeys; opts overrides pull,
 //   isLive, accountMoved, apply, appVersion. A receive-only run gets the device's change-list holder (`changes`, one per
 //   device as the state machine keeps one per page) unless opts.changes gives another (null: none). `last` holds this
@@ -1007,6 +1008,7 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   vm.runInContext(DRIVE_FILES_SOURCE(), ctx, { filename: "drive-files.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(CLEANUP_PATH, "utf8")), ctx, { filename: "cleanup.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
   // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
   vm.runInContext(`(function () {\n${TRANSPORT_SOURCE}\n})();`, ctx, { filename: "transport.js" });
