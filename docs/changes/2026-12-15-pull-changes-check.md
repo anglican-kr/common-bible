@@ -2,6 +2,7 @@
 date: 2026-12-15
 branch: feat/pull-changes-check
 title: "feat: 받기만 하는 동기화는 변경 목록에 먼저 묻기"
+pr: 959
 ---
 
 ## 요약
