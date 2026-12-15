@@ -2,6 +2,7 @@
 date: 2026-12-15
 branch: docs/drive-sync-stage3-plan
 title: "docs: 드라이브 동기화 재설계 3단계 구현 계획"
+pr: 956
 ---
 
 ## 요약
