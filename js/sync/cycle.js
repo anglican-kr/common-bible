@@ -477,7 +477,10 @@
     if (otherDevice) {
       const renewed = V2.renewDeviceId();
       L.log({ kind: "ACTION", event: "DEVICE_ID_RENEWED" });
-      saveBook(Book.load(deps.account, renewed), "renew");
+      // The device is the same one: its info file under the new id still says when it first connected (해석 10).
+      const renewedBook = Book.load(deps.account, renewed);
+      renewedBook.firstConnected = book.firstConnected;
+      saveBook(renewedBook, "renew");
       return { type: "done", hasOthers: true, ownIds: [], pending: [], rerun: true };
     }
 

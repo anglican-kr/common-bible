@@ -280,6 +280,23 @@ test("8. a copied device that overwrote our file is merged, then everything goes
   assert.ok(copy.doc().bookmarks.items.fromA);
 });
 
+test("8b. the new device id keeps the date this device first connected", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  await A.run();
+  assert.equal(A.book().firstConnected, "2026-12-15");
+  const copy = loadDevice({ world, name: "copy", storage: { ...A.localStorage._raw } });
+  addBookmark(copy, "fromCopy", T0 + 10);
+  await copy.run();
+
+  A.clock.now += 3 * DAY;
+  const out = await A.run();
+  assert.equal(out.rerun, true);
+  assert.equal(A.book().firstConnected, "2026-12-15", "새 식별자의 기록에 처음 연결한 날을 옮긴다");
+  await A.run();
+  assert.equal(world.body(A.name("device")).data.firstConnected, "2026-12-15", "새 기기 파일도 처음 연결한 날을 쓴다");
+});
+
 test("9. a lost upload response is our own write", async () => {
   const world = makeDriveWorld();
   const A = loadDevice({ world });
