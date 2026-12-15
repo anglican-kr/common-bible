@@ -2,6 +2,7 @@
 date: 2026-12-15
 branch: fix/prerelease-compare-link
 title: "fix: pre-release 노트의 비교 링크를 빌드 태그로"
+pr: 954
 ---
 
 ## 요약
