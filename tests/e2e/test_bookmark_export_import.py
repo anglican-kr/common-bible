@@ -703,13 +703,12 @@ def test_import_merge_too_big_says_so_in_the_dialog(browser, tmp_path):
     ctx.close()
 
 
-# ── 기준 목록과 저장 공간의 예산 (사용자 결정 2026-11-01) ─────────────────────
+# ── 저장 공간의 예산 (사용자 결정 2026-11-01) ─────────────────────────────────
 #
-# 기준 목록(`bible-drive-base-ids`)은 동기화가 병합할 때마다 다시 쓴다. 가져오기의 크기 검사는 그 목록을 세지 않고, 목록을
-# 빼야만 들어가는 가져오기는 저장하기 전에 목록을 지운다(`_makeRoomForImport`). 크롬은 localStorage 한도를 글자 수
-# (5,242,880자)로 세고 예산은 한 글자를 2바이트로 세므로, 큰 임시 키로 예산 근처를 만든다. 동기화는 꺼져 있다.
+# 가져오기는 저장하기 전에 저장될 크기를 예산과 비교한다. 크롬은 localStorage 한도를 글자 수(5,242,880자)로 세고 예산은 한
+# 글자를 2바이트로 세므로, 큰 임시 키로 예산 근처를 만든다. 동기화는 꺼져 있다. 동기화가 다시 쓰던 기준 목록
+# (`bible-drive-base-ids`)은 드라이브 동기화 재설계 2단계에서 없어졌다(2단계 계획 해석 13).
 
-_BASE_KEY = "bible-drive-base-ids"
 _BUDGET_CHARS = (5 * 1024 * 1024 - 64 * 1024) // 2   # 2,588,672자
 _FILLER_KEY = "e2e-filler"
 # 누른 쪽이 넘을 때 대화상자의 안내(bookmark-import.js `_importRefusal`). 둘 다 넘음, 병합만 넘음, 덮어쓰기만 넘음의 차례다.
@@ -729,16 +728,8 @@ def _save_both_copies(page, store: list) -> None:
     assert page.evaluate("(s) => window.appStorage.saveBookmarks(s)", store) == "saved"
 
 
-def _save_base_list(page) -> str:
-    """지금 목록을 내려받은 드라이브 파일로 보고 기준 목록을 저장한다 — 동기화가 병합 결과를 저장한 뒤 하는 일."""
-    assert page.evaluate(
-        "() => window.syncStoreV2.saveBaseIds('F1', window.syncStoreV2.buildSyncPayload('device-e2e'))"
-    ) == "saved"
-    return page.evaluate("(k) => localStorage.getItem(k)", _BASE_KEY)
-
-
 def _fill_storage(page, store: list, over: int) -> None:
-    """임시 키의 길이를 맞춰, `store`를 저장할 때의 크기(기준 목록을 빼고 센 값)를 예산보다 `over`자 많게 한다."""
+    """임시 키의 길이를 맞춰, `store`를 저장할 때의 크기를 예산보다 `over`자 많게 한다."""
     page.evaluate(
         """([store, budget, over, key]) => {
             localStorage.setItem(key, "");
@@ -750,9 +741,9 @@ def _fill_storage(page, store: list, over: int) -> None:
 
 
 def _stored(page) -> dict:
-    """두 사본과 기준 목록, 그리고 localStorage의 키와 값을 합한 글자 수."""
+    """두 사본, 그리고 localStorage의 키와 값을 합한 글자 수."""
     return page.evaluate(
-        """(baseKey) => {
+        """() => {
             let chars = 0;
             for (let i = 0; i < localStorage.length; i++) {
                 const k = localStorage.key(i);
@@ -761,11 +752,9 @@ def _stored(page) -> dict:
             return {
                 v2: localStorage.getItem('bible-bookmarks-v2'),
                 legacy: localStorage.getItem('bible-bookmarks'),
-                base: localStorage.getItem(baseKey),
                 chars,
             };
-        }""",
-        _BASE_KEY,
+        }"""
     )
 
 
@@ -776,7 +765,7 @@ def _write_import(tmp_path, name: str, items: list):
 
 
 def _saved(page) -> dict:
-    """두 사본과 기준 목록. 앱의 다른 작은 저장은 보지 않는다."""
+    """두 사본. 앱의 다른 작은 저장은 보지 않는다."""
     return {k: v for k, v in _stored(page).items() if k != "chars"}
 
 
@@ -795,82 +784,6 @@ def _press_and_wait_refusal(page, button: str, text: str) -> None:
     assert page.locator("#bm-import-modal").get_attribute("hidden") is None, "대화상자는 열려 있다"
 
 
-def test_import_overwrite_that_fits_only_without_the_base_list_gives_the_list_up(browser, tmp_path):
-    """기준 목록을 빼야만 예산에 드는 덮어쓰기는 저장하기 전에 목록을 지우고 저장된다. 그래서 64 KiB가 남는다.
-    동기화가 꺼져 있어도 같다."""
-    items = [_BM_A, _BM_B]
-    import_file = _write_import(tmp_path, "two.json", items)
-
-    ctx = browser.new_context(service_workers="block")
-    page = ctx.new_page()
-    _open_bookmark_drawer(page)
-    _save_both_copies(page, _bookmarks(300))
-    base = _save_base_list(page)
-    list_chars = len(_BASE_KEY) + len(base)
-    _fill_storage(page, items, -(list_chars // 2))   # 목록을 빼면 들고, 세면 넘는다
-
-    page.locator("#bm-import-input").set_input_files(str(import_file))
-    page.wait_for_selector("#bm-import-modal:not([hidden])")
-    page.locator("#bm-import-overwrite").click()
-    page.wait_for_selector("#bm-import-modal", state="hidden")
-
-    stored = _stored(page)
-    assert [n["id"] for n in _get_bookmarks(page)] == ["bm-a", "bm-b"]
-    assert [n["id"] for n in json.loads(stored["legacy"])] == ["bm-a", "bm-b"]
-    assert stored["base"] is None
-    assert stored["chars"] <= _BUDGET_CHARS, "64 KiB가 남는다"
-
-    ctx.close()
-
-
-def test_import_merge_that_fits_only_without_the_base_list_gives_the_list_up(browser, tmp_path):
-    """병합도 같다. 합친 목록이 기준 목록을 빼야만 예산에 들면 저장하기 전에 목록을 지운다."""
-    import_file = _write_import(tmp_path, "one.json", [_BM_C])
-
-    ctx = browser.new_context(service_workers="block")
-    page = ctx.new_page()
-    _open_bookmark_drawer(page)
-    _save_both_copies(page, _bookmarks(300))
-    base = _save_base_list(page)
-    list_chars = len(_BASE_KEY) + len(base)
-    merged = page.evaluate("(items) => [...window.appStorage.loadBookmarks(), ...items]", [_BM_C])
-    _fill_storage(page, merged, -(list_chars // 2))
-
-    page.locator("#bm-import-input").set_input_files(str(import_file))
-    page.wait_for_selector("#bm-import-modal:not([hidden])")
-    page.locator("#bm-import-merge").click()
-    page.wait_for_selector("#bm-import-modal", state="hidden")
-
-    stored = _stored(page)
-    ids = [n["id"] for n in _get_bookmarks(page)]
-    assert len(ids) == 301 and ids[-1] == "bm-c"
-    assert stored["base"] is None
-    assert stored["chars"] <= _BUDGET_CHARS, "64 KiB가 남는다"
-
-    ctx.close()
-
-
-def test_import_small_keeps_the_base_list(browser, tmp_path):
-    """기준 목록까지 세어도 예산에 드는 가져오기는 목록을 남긴다."""
-    import_file = _write_import(tmp_path, "two.json", [_BM_A, _BM_B])
-
-    ctx = browser.new_context(service_workers="block")
-    page = ctx.new_page()
-    _open_bookmark_drawer(page)
-    _save_both_copies(page, _bookmarks(300))
-    base = _save_base_list(page)
-
-    page.locator("#bm-import-input").set_input_files(str(import_file))
-    page.wait_for_selector("#bm-import-modal:not([hidden])")
-    page.locator("#bm-import-overwrite").click()
-    page.wait_for_selector("#bm-import-modal", state="hidden")
-
-    assert [n["id"] for n in _get_bookmarks(page)] == ["bm-a", "bm-b"]
-    assert _stored(page)["base"] == base
-
-    ctx.close()
-
-
 def test_import_overwrite_measures_again_on_the_press(browser, tmp_path):
     """파일을 읽은 뒤 저장된 값이 커지면(대화상자가 열린 동안 동기화가 더 큰 목록을 저장한 경우) 누를 때 다시 잰다
     (사용자 결정 2026-11-01). 둘 다 넘으면 어느 단추를 눌러도 「취소」만 안내하고 아무것도 저장하지 않는다(사용자 결정
@@ -882,7 +795,6 @@ def test_import_overwrite_measures_again_on_the_press(browser, tmp_path):
     page = ctx.new_page()
     _open_bookmark_drawer(page)
     _save_both_copies(page, [{**_BM_C, "note": "가" * 2000}])   # 병합이 덮어쓰기보다 이 메모만큼 크다
-    _save_base_list(page)
 
     page.locator("#bm-import-input").set_input_files(str(import_file))
     page.wait_for_selector("#bm-import-modal:not([hidden])")
@@ -898,7 +810,7 @@ def test_import_overwrite_measures_again_on_the_press(browser, tmp_path):
     _fill_storage(page, items, 100)
     for button in ("#bm-import-overwrite", "#bm-import-merge"):
         _press_and_wait_refusal(page, button, _NO_ROOM_REFUSAL)
-        assert _saved(page) == before, "두 사본도 기준 목록도 그대로다"
+        assert _saved(page) == before, "두 사본 모두 그대로다"
 
     page.locator("#bm-import-cancel").click()
     page.wait_for_selector("#bm-import-modal", state="hidden")

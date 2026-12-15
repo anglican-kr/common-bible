@@ -18,6 +18,7 @@ Run with the dev server active:
     pytest tests/e2e/test_drive_sync.py -v
 """
 
+import datetime
 import hashlib
 import json
 import re
@@ -69,127 +70,244 @@ def _sub_of_request(req) -> str | None:
 
 # ── Fake Drive server ─────────────────────────────────────────────────────────
 
-class _AccountFiles:
-    """One account's appDataFolder: at most one sync file and its ETag counter."""
+# localhost is not the production host: every file the app reads and writes there starts with "dev-" (drive-files.js).
+PREFIX = "dev-"
+SYNC_JSON = PREFIX + "sync.json"
+_BOOKMARKS_FILE = re.compile(r"^dev-bookmarks-[0-9a-f-]{36}(-[a-z0-9]+)*\.json$")
 
-    def __init__(self, file_id: str):
-        self.file_id = file_id
-        self.file: dict | None = None
-        self.etag = "etag-0"
-        self.etag_n = 0
+
+class _DriveFile:
+    """One file in an account's appDataFolder. `body` is the text as stored; `md5` follows it."""
+
+    def __init__(self, file_id: str, name: str, body: str, now: str):
+        self.id = file_id
+        self.name = name
+        self.created = now
+        self.version = 0
+        self.write(body, now)
+
+    def write(self, body: str, now: str):
+        self.body = body
+        self.md5 = hashlib.md5(body.encode()).hexdigest()
+        self.version += 1
+        self.modified = now
+
+    def meta(self, fields: list[str] | None = None) -> dict:
+        full = {"kind": "drive#file", "id": self.id, "name": self.name, "md5Checksum": self.md5,
+                "version": str(self.version), "createdTime": self.created, "modifiedTime": self.modified,
+                "size": str(len(self.body.encode()))}
+        return {k: full[k] for k in (fields or ["kind", "id", "name"]) if k in full}
+
+
+def _fields_of(query: dict, part: str | None = None) -> list[str] | None:
+    """The fields a request asks for: of `files(...)` when `part` is "files", else the top-level ones. None without any."""
+    fields = query.get("fields", [""])[0]
+    if not fields:
+        return None
+    if part == "files":
+        m = re.search(r"files\(([^)]*)\)", fields)
+        return m.group(1).split(",") if m else None
+    return [f for f in re.sub(r"\([^)]*\)", "", fields).split(",") if f]
+
+
+def _multipart(req) -> tuple[dict, str]:
+    """The metadata and the content of a multipart create (FormData: the parts "metadata" and "file")."""
+    ctype = req.headers.get("content-type", "")
+    m = re.search(r"boundary=([^;]+)", ctype)
+    meta: dict = {}
+    content = ""
+    if not m:
+        return meta, content
+    for part in req.post_data_buffer.split(b"--" + m.group(1).strip('"').encode()):
+        head, sep, body = part.partition(b"\r\n\r\n")
+        if not sep:
+            continue
+        if body.endswith(b"\r\n"):
+            body = body[:-2]
+        if b'name="metadata"' in head:
+            try:
+                meta = json.loads(body)
+            except Exception:
+                meta = {}
+        elif b'name="file"' in head:
+            content = body.decode("utf-8", "replace")
+    return meta, content
 
 
 class FakeDrive:
-    """Thread-safe in-memory Drive appDataFolder with ETag support, one per account.
+    """Thread-safe in-memory Drive appDataFolder holding many files, one folder per account (API v3 as the app uses it).
 
-    The request's bearer token picks the account (`_sub_of_request`). The default account's file id is `sync-file-id`,
-    another account's `sync-file-<sub>`; a file id of another account answers 404 like the real API. `_file`, `_etag`
-    and `_etag_n` are the default account's (older tests read and write them under `_lock`); `file(sub)`,
-    `set_file(doc, sub)`, `bump_etag(sub)` and `file_names(sub)` take an account.
+    The request's bearer token picks the account (`_sub_of_request`); a file id of another account answers 404 like the
+    real API. Every file has an id, a name, its text, the md5 of that text, a `version` that grows on every write, and
+    `createdTime` / `modifiedTime` from the fake's clock (one second on per write; `advance(seconds)` moves it on).
 
-    Like the real API it answers 401 to a request without a token (`Bearer null` — what the app
-    sends once sign-out has cleared it). `requests` logs every (method, url) it receives, and `account_requests` the same
-    with the token's sub first (`None` without a token). `hold_list = True` / `hold_create = True` keep the next
-    files.list / multipart create pending until `release_held()` serves them — a sync cycle parked on that await.
-    `fail_list = <status>` answers every files.list with that status.
+    Handled: the listing (`spaces=appDataFolder`, with the `fields` asked for, `q` as `name='…'` or `name contains '…'`,
+    pages of `pageSize` files or of `page_size` when a test sets it, `pageToken`), a download (`alt=media`), a multipart
+    create (the name from its metadata part), a media upload (PATCH), metadata (GET) and DELETE.
+
+    Helpers take an account (`sub`; the default account without one): `names`, `body_named` (the parsed body of the
+    earliest file of that name), `file_named` (its metadata), `put` (seed a file as another device or an old version
+    would: written over when the name exists, else made), `bookmarks_seen` (the live bookmarks of every bookmark file and
+    sync.json merged), `ids_ever` (every file id the account ever had), `snapshot`.
+
+    Like the real API it answers 401 to a request without a token (`Bearer null` — what the app sends once sign-out has
+    cleared it). `requests` logs every (method, url) it receives, and `account_requests` the same with the token's sub
+    first (`None` without a token). `hold_list = True` / `hold_create = True` keep the next listing / multipart create
+    pending until `release_held()` serves them — a sync cycle parked on that await. `fail_list = <status>` answers every
+    listing with that status.
     """
+
+    START = datetime.datetime(2026, 12, 15, 0, 0, 0, tzinfo=datetime.timezone.utc)
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._accounts: dict[str, _AccountFiles] = {}
+        self.reset()
+
+    def reset(self):
+        with self._lock:
+            self._accounts: dict[str, dict[str, _DriveFile]] = {}
+            self._ever: dict[str, set[str]] = {}
+            self._next_id = 0
+            self._now = self.START
         self.requests: list[tuple[str, str]] = []
         self.account_requests: list[tuple[str | None, str, str]] = []
         self.hold_list = False
         self.hold_create = False
         self.fail_list: int | None = None
+        self.page_size: int | None = None
         self.held: list[Route] = []
 
-    def reset(self):
+    # ── State; call with `_lock` held ──
+
+    def _files(self, sub: str | None) -> dict[str, _DriveFile]:
+        return self._accounts.setdefault(sub or DEFAULT_SUB, {})
+
+    def _tick(self) -> str:
+        now = self._now
+        self._now += datetime.timedelta(seconds=1)
+        return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+
+    def _create(self, sub: str | None, name: str, body: str) -> _DriveFile:
+        self._next_id += 1
+        f = _DriveFile(f"file-{self._next_id:04d}", name, body, self._tick())
+        self._files(sub)[f.id] = f
+        self._ever.setdefault(sub or DEFAULT_SUB, set()).add(f.id)
+        return f
+
+    def _named(self, sub: str | None, name: str) -> list[_DriveFile]:
+        return sorted((f for f in self._files(sub).values() if f.name == name), key=lambda f: (f.created, f.id))
+
+    # ── Helpers ──
+
+    def advance(self, seconds: float):
+        """Move the clock that stamps createdTime and modifiedTime."""
         with self._lock:
-            self._accounts = {}
-        self.requests = []
-        self.account_requests = []
-        self.hold_list = False
-        self.hold_create = False
-        self.fail_list = None
-        self.held = []
+            self._now += datetime.timedelta(seconds=seconds)
 
-    # Per-account state. Call with `_lock` held, or through the public helpers below.
-    def _acct(self, sub: str | None = None) -> _AccountFiles:
-        sub = sub or DEFAULT_SUB
-        if sub not in self._accounts:
-            self._accounts[sub] = _AccountFiles("sync-file-id" if sub == DEFAULT_SUB else f"sync-file-{sub}")
-        return self._accounts[sub]
-
-    # The default account's state, as the tests written before accounts use it.
-    @property
-    def _file(self) -> dict | None:
-        return self._acct().file
-
-    @_file.setter
-    def _file(self, value):
-        self._acct().file = value
-
-    @property
-    def _etag(self) -> str:
-        return self._acct().etag
-
-    @_etag.setter
-    def _etag(self, value):
-        self._acct().etag = value
-
-    @property
-    def _etag_n(self) -> int:
-        return self._acct().etag_n
-
-    @_etag_n.setter
-    def _etag_n(self, value):
-        self._acct().etag_n = value
-
-    def file(self, sub: str | None = None) -> dict | None:
-        """The account's sync file as stored (the dict itself; copy it to keep a snapshot)."""
+    def names(self, sub: str | None = None) -> list[str]:
+        """Sorted names of the account's files (a name twice when two files have it)."""
         with self._lock:
-            return self._acct(sub).file
+            return sorted(f.name for f in self._files(sub).values())
 
-    def set_file(self, doc: dict | None, sub: str | None = None):
-        """Seed or replace the account's sync file, as another device's upload would (new ETag)."""
+    def body_named(self, name: str, sub: str | None = None):
+        """The parsed body of the earliest file of that name (its text when it is no JSON); None when there is none."""
         with self._lock:
-            a = self._acct(sub)
-            a.file = doc
-            a.etag_n += 1
-            a.etag = f"etag-{a.etag_n}"
+            files = self._named(sub, name)
+            if not files:
+                return None
+            try:
+                return json.loads(files[0].body)
+            except ValueError:
+                return files[0].body
 
-    def bump_etag(self, sub: str | None = None):
-        """Change the account's ETag without changing the file — the next conditional upload gets 412."""
+    def file_named(self, name: str, sub: str | None = None) -> dict | None:
+        """The metadata of the earliest file of that name: id, name, md5Checksum, version, createdTime, modifiedTime."""
         with self._lock:
-            a = self._acct(sub)
-            a.etag_n += 1
-            a.etag = f"etag-{a.etag_n}"
+            files = self._named(sub, name)
+            return files[0].meta(["id", "name", "md5Checksum", "version", "createdTime", "modifiedTime"]) if files else None
 
-    def file_names(self, sub: str | None = None) -> list[str]:
-        """Sorted names of the bookmarks in the account's sync file."""
+    def put(self, name: str, body, sub: str | None = None) -> str:
+        """Write a file as another device or an old version of the app would: over the earliest file of that name, or a
+        new one. `body` is JSON-encoded unless it is a string. Returns the file id."""
+        text = body if isinstance(body, str) else json.dumps(body)
         with self._lock:
-            items = (self._acct(sub).file or {}).get("bookmarks", {}).get("items", {})
-            return sorted(v.get("name") for v in items.values())
+            files = self._named(sub, name)
+            if files:
+                files[0].write(text, self._tick())
+                return files[0].id
+            return self._create(sub, name, text).id
+
+    def bookmark_items_seen(self, sub: str | None = None) -> dict[str, dict]:
+        """The live bookmark items of every bookmark file and sync.json together, merged as the app merges them: an id
+        stays when one of its copies is newer than its latest tombstone, and the newest copy is kept."""
+        with self._lock:
+            sources = []
+            for f in self._files(sub).values():
+                try:
+                    body = json.loads(f.body)
+                except ValueError:
+                    continue
+                if f.name == SYNC_JSON:
+                    sources.append((body.get("bookmarks") or {}))
+                elif _BOOKMARKS_FILE.match(f.name):
+                    sources.append(body.get("data") or {})
+        death: dict[str, float] = {}
+        copies: dict[str, list[dict]] = {}
+        for src in sources:
+            for id_, t in (src.get("tombstones") or {}).items():
+                death[id_] = max(death.get(id_, float("-inf")), t)
+            for id_, item in (src.get("items") or {}).items():
+                copies.setdefault(id_, []).append(item)
+        seen = {}
+        for id_, items in copies.items():
+            alive = [it for it in items if it.get("_u", 0) > death.get(id_, float("-inf"))]
+            if alive:
+                seen[id_] = max(alive, key=lambda it: it.get("_u", 0))
+        return seen
+
+    def bookmarks_seen(self, sub: str | None = None) -> list[str]:
+        """Sorted names of the live bookmarks across every bookmark file and sync.json (`bookmark_items_seen`)."""
+        return sorted(it.get("name") for it in self.bookmark_items_seen(sub).values() if it.get("type") == "bookmark")
+
+    def ids_ever(self, sub: str | None = None) -> set[str]:
+        """Every file id the account has had, deleted ones too."""
+        with self._lock:
+            return set(self._ever.get(sub or DEFAULT_SUB, set()))
+
+    def snapshot(self, sub: str | None = None) -> list[tuple[str, str, str, int]]:
+        """(id, name, md5, version) of every file: equal snapshots mean nothing was made, written or deleted."""
+        with self._lock:
+            return sorted((f.id, f.name, f.md5, f.version) for f in self._files(sub).values())
 
     def release_held(self):
-        """Serve the held requests now — the list answers with the file list as it is at this point."""
+        """Serve the held requests now — the listing answers with the files as they are at this point."""
         held, self.held = self.held, []
         for route in held:
             self._serve(route)
 
+    # ── Routes ──
+
+    @staticmethod
+    def _is_list_url(url: str) -> bool:
+        u = urllib.parse.urlparse(url)
+        return u.path.endswith("/drive/v3/files") and "appDataFolder" in urllib.parse.parse_qs(u.query).get("spaces", [])
+
+    @classmethod
+    def _is_list(cls, req) -> bool:
+        return req.method == "GET" and cls._is_list_url(req.url)
+
     def handle(self, route: Route):
         req = route.request
-        url = req.url
         sub = _sub_of_request(req)
-        self.requests.append((req.method, url))
-        self.account_requests.append((sub, req.method, url))
+        self.requests.append((req.method, req.url))
+        self.account_requests.append((sub, req.method, req.url))
 
         if sub is None:
             route.fulfill(status=401)
             return
-        is_list = "spaces=appDataFolder" in url and "fields=files" in url
-        if (is_list and self.hold_list) or ("uploadType=multipart" in url and self.hold_create):
+        is_list = self._is_list(req)
+        is_create = req.method == "POST" and "uploadType=multipart" in req.url
+        if (is_list and self.hold_list) or (is_create and self.hold_create):
             if is_list:
                 self.hold_list = False
             else:
@@ -200,83 +318,67 @@ class FakeDrive:
 
     def _serve(self, route: Route):
         req = route.request
-        url = req.url
         sub = _sub_of_request(req)
-        m = re.search(r"/files/([^/?]+)", urllib.parse.urlparse(url).path + "?")
-        file_id = m.group(1) if m else None
+        u = urllib.parse.urlparse(req.url)
+        query = urllib.parse.parse_qs(u.query)
+        status, body = self._answer(req, sub, u.path, query)
+        if body is None:
+            route.fulfill(status=status)
+        else:
+            route.fulfill(status=status, content_type="application/json",
+                          body=body if isinstance(body, str) else json.dumps(body))
 
-        # List files
-        if "spaces=appDataFolder" in url and "fields=files" in url:
+    def _answer(self, req, sub: str | None, path: str, query: dict) -> tuple[int, object]:
+        """(status, body) for a request: a dict is sent as JSON, a string as it is, None sends no body."""
+        if self._is_list(req):
             if self.fail_list is not None:
-                route.fulfill(status=self.fail_list)
-                return
+                return self.fail_list, None
+            q = query.get("q", [""])[0]
+            exact = re.fullmatch(r"name='(.*)'", q)
+            part = re.fullmatch(r"name contains '(.*)'", q)
             with self._lock:
-                a = self._acct(sub)
-                files = [{"id": a.file_id}] if a.file is not None else []
-            route.fulfill(status=200, content_type="application/json",
-                          body=json.dumps({"files": files}))
-            return
+                files = sorted(self._files(sub).values(), key=lambda f: (f.created, f.id))
+                if exact:
+                    files = [f for f in files if f.name == exact.group(1)]
+                elif part:
+                    files = [f for f in files if part.group(1) in f.name]
+                size = self.page_size or int(query.get("pageSize", ["100"])[0])
+                start = int(query.get("pageToken", ["0"])[0])
+                page = files[start:start + size]
+                out: dict = {"files": [f.meta(_fields_of(query, "files")) for f in page]}
+            top = _fields_of(query)
+            if start + size < len(files) and (top is None or "nextPageToken" in top):
+                out["nextPageToken"] = str(start + size)
+            return 200, out
 
-        # Create (POST multipart) has no file id in the path.
-        if "uploadType=multipart" in url:
-            # Multipart body — extract JSON part (second part after boundary)
-            raw = req.post_data_buffer
-            parts = raw.split(b"\r\n\r\n")
-            doc_part = parts[-1].split(b"\r\n--")[0] if len(parts) > 1 else parts[-1]
+        if req.method == "POST" and path.endswith("/upload/drive/v3/files"):
+            meta, content = _multipart(req)
+            name = meta.get("name")
+            if not isinstance(name, str) or meta.get("parents") != ["appDataFolder"]:
+                return 400, None
             with self._lock:
-                a = self._acct(sub)
-                try:
-                    a.file = json.loads(doc_part)
-                except Exception:
-                    a.file = {}
-                a.etag_n += 1
-                a.etag = f"etag-{a.etag_n}"
-                # Like the API, the create answers with the new file's metadata (its id).
-                route.fulfill(status=200, headers={"ETag": a.etag}, content_type="application/json",
-                              body=json.dumps({"kind": "drive#file", "id": a.file_id, "name": "sync.json"}))
-            return
+                f = self._create(sub, name, content)
+                return 200, f.meta(_fields_of(query))
 
-        if file_id is None:
-            route.continue_()
-            return
+        if "/files/" not in path:
+            return 400, None
+        file_id = urllib.parse.unquote(path.rsplit("/files/", 1)[1])
         with self._lock:
-            a = self._acct(sub)
-            if file_id != a.file_id or a.file is None:
+            f = self._files(sub).get(file_id)
+            if f is None:
                 # Another account's file id, or a deleted file: the real API answers 404 to both.
-                route.fulfill(status=404)
-                return
-
-            # Download file
-            if "alt=media" in url and req.method == "GET":
-                route.fulfill(
-                    status=200,
-                    content_type="application/json",
-                    headers={"ETag": a.etag},
-                    body=json.dumps(a.file),
-                )
-                return
-
-            # Upload (PATCH — update)
-            if "uploadType=media" in url:
-                if_match = req.headers.get("if-match")
-                if if_match and if_match != a.etag:
-                    route.fulfill(status=412)
-                    return
-                a.etag_n += 1
-                a.etag = f"etag-{a.etag_n}"
-                a.file = json.loads(req.post_data)
-                route.fulfill(status=200, headers={"ETag": a.etag})
-                return
-
-            # Delete file
+                return 404, None
+            if req.method == "GET" and query.get("alt") == ["media"]:
+                return 200, f.body
+            if req.method == "GET":
+                return 200, f.meta(_fields_of(query))
+            if req.method == "PATCH" and query.get("uploadType") == ["media"]:
+                f.write(req.post_data or "", self._tick())
+                return 200, f.meta(_fields_of(query))
             if req.method == "DELETE":
-                a.file = None
-                a.etag = "etag-0"
-                a.etag_n = 0
-                route.fulfill(status=204)
-                return
-
-        route.continue_()
+                del self._files(sub)[file_id]
+                return 204, None
+        return 400, None
 
 
 # ── Fake OAuth endpoint (PKCE) ────────────────────────────────────────────────
@@ -511,6 +613,34 @@ def _sync_now(page: Page, timeout=10_000):
     _wait_idle(page, timeout=timeout)
 
 
+def _device_id(page: Page) -> str:
+    return page.evaluate("() => window.syncStoreV2.getDeviceId()")
+
+
+def _own_name(page: Page, kind: str, device_id: str | None = None) -> str:
+    """The name of this device's file of a feature (drive-files.js `ownName`), on a dev host."""
+    return f"{PREFIX}{kind}-{device_id or _device_id(page)}.json"
+
+
+def _own_data(fake_drive, page: Page, kind: str, sub: str | None = None):
+    """The `data` of this device's file of a feature; None when the file is not on Drive."""
+    body = fake_drive.body_named(_own_name(page, kind), sub)
+    return body["data"] if isinstance(body, dict) else None
+
+
+def _own_bookmark_names(fake_drive, page: Page, sub: str | None = None) -> list[str]:
+    """Sorted names of the bookmarks in this device's bookmark file that no tombstone of the file hides."""
+    data = _own_data(fake_drive, page, "bookmarks", sub) or {}
+    tombs = data.get("tombstones", {})
+    return sorted(it["name"] for id_, it in data.get("items", {}).items()
+                  if it.get("type") == "bookmark" and not tombs.get(id_, float("-inf")) > it.get("_u", 0))
+
+
+def _wrapped(device_id: str, data) -> dict:
+    """A feature file's body (drive-files.js `wrap`)."""
+    return {"schemaVersion": 1, "deviceId": device_id, "data": data}
+
+
 # ── Tests ─────────────────────────────────────────────────────────────────────
 
 def test_pkce_round_trip_reaches_idle(browser, fake_drive, fake_oauth):
@@ -625,10 +755,12 @@ def test_synced_setting_redraws_only_the_view_it_changes(browser, fake_drive, fa
 
 
 def test_drive_copy_with_equal_time_redraws_open_view(browser, fake_drive, fake_oauth):
-    """수정 시각이 같은 사본은 「다른 기기의 변경」으로 세지 않지만 병합은 드라이브의 값을 남긴다. 열린 화면도 저장된 그 값을 따른다(ADR-041 §8)."""
+    """수정 시각이 같은 사본은 「다른 기기의 변경」으로 세지 않지만, 병합이 다른 기기의 값을 남기면 열린 화면도 저장된 그 값을 따른다
+    (ADR-041 §8). 시각이 같으면 문자열이 사전순으로 뒤에 오는 쪽이 남으므로(2단계 계획 해석 15) 켬(true)이 끔(false)보다 남는다."""
     fake_drive.reset()
     page = _make_page(browser, fake_drive, fake_oauth)
     row = ".lect-choice:has-text('연중 13주 월요일')"
+    other = "00000000-0000-4000-8000-0000000000aa"
     try:
         _load(page)
         _enable_sync(page)
@@ -638,10 +770,11 @@ def test_drive_copy_with_equal_time_redraws_open_view(browser, fake_drive, fake_
         page.evaluate("(path) => window.navigate(path)", "/lectionary/2026-06-29")
         page.wait_for_selector(".lectionary", timeout=20_000)
         assert page.locator(row).count() == 0
-        with fake_drive._lock:
-            fake_drive._file["settings"]["lectionaryAltShow"]["v"] = True   # 시각은 그대로 두고 값만 다른 사본
-            fake_drive._etag_n += 1
-            fake_drive._etag = f"etag-{fake_drive._etag_n}"
+        mine = _own_data(fake_drive, page, "settings")["lectionaryAltShow"]
+        assert mine["v"] is False
+        # 다른 기기의 설정 파일: 시각은 같고 값만 다른 사본
+        fake_drive.put(f"{PREFIX}settings-{other}.json",
+                       _wrapped(other, {"lectionaryAltShow": {**mine, "v": True}}))
         _sync_now(page)
         assert page.evaluate("() => localStorage.getItem('bible-lectionary-alt-show')") == "true"
         page.wait_for_selector(row)
@@ -679,27 +812,6 @@ def test_concurrent_adds_both_preserved(browser, fake_drive, fake_oauth):
         page_b.context.close()
 
 
-def test_412_triggers_remerge(browser, fake_drive, fake_oauth):
-    """A 412 response causes the machine to re-download, re-merge, and retry."""
-    fake_drive.reset()
-    page = _make_page(browser, fake_drive, fake_oauth)
-    try:
-        _load(page)
-        _enable_sync(page)
-
-        with fake_drive._lock:
-            fake_drive._etag_n += 1
-            fake_drive._etag = f"etag-{fake_drive._etag_n}"
-
-        _add_bookmark(page, "After-412")
-        _sync_now(page, timeout=8_000)
-
-        status = page.evaluate("window.driveSync.getStatus()")
-        assert status == "IDLE", f"Expected IDLE after 412 recovery, got {status}"
-    finally:
-        page.context.close()
-
-
 def test_sign_out_clears_sync(browser, fake_drive, fake_oauth):
     """Signing out disables sync; a later edit + scheduleUpload sends nothing to Drive.
 
@@ -725,12 +837,7 @@ def test_sign_out_clears_sync(browser, fake_drive, fake_oauth):
         page.wait_for_timeout(500)
 
         assert fake_drive.requests[sent_before:] == [], f"Drive requests after sign-out: {fake_drive.requests[sent_before:]}"
-        with fake_drive._lock:
-            file = fake_drive._file
-        if file:
-            items = list(file.get("bookmarks", {}).get("items", {}).values())
-            names = [it.get("name") for it in items]
-            assert "After-Sign-Out" not in names, "Bookmark uploaded after sign-out"
+        assert "After-Sign-Out" not in fake_drive.bookmarks_seen(), "Bookmark uploaded after sign-out"
     finally:
         page.context.close()
 
@@ -789,18 +896,16 @@ def test_v0_migration_syncs_correctly(browser, fake_drive, fake_oauth):
         names = _bookmark_names(page)
         assert "Legacy BM" in names, f"Legacy bookmark missing after migration: {names}"
 
-        with fake_drive._lock:
-            assert fake_drive._file is not None, "Nothing uploaded to Drive"
-            items = fake_drive._file.get("bookmarks", {}).get("items", {})
-            drive_names = [v.get("name") for v in items.values()]
-        assert "Legacy BM" in drive_names, f"Legacy bookmark not on Drive: {drive_names}"
+        drive_names = _own_bookmark_names(fake_drive, page)
+        assert "Legacy BM" in drive_names, f"Legacy bookmark not in this device's bookmark file: {drive_names}"
     finally:
         page.context.close()
 
 
 def _drive_names(fake_drive, sub: str | None = None) -> list[str]:
-    """Sorted bookmark names in the account's sync file (the default account without `sub`)."""
-    return fake_drive.file_names(sub)
+    """Sorted names of the live bookmarks on the account's Drive, every device's file and sync.json together (the
+    default account without `sub`)."""
+    return fake_drive.bookmarks_seen(sub)
 
 
 def test_merge_refused_by_full_storage_keeps_drive_as_it_was(browser, fake_drive, fake_oauth):
@@ -897,9 +1002,9 @@ def test_bookmark_put_in_folder_deleted_elsewhere_stays(browser, fake_drive, fak
         assert _bookmark_names(page_a) == ["Top", "Put-In-Folder"]
         _add_bookmark(page_a, "After")                          # A에서 무엇이든 저장한다
         _sync_now(page_a)
-        assert _drive_names(fake_drive) == ["After", "Put-In-Folder", "Top"], "삭제 기록이 되지 않는다"
-        with fake_drive._lock:
-            assert fake_drive._file["bookmarks"]["items"]["bm-put"]["parentId"] is None, "맨 위 항목으로 올라갔다"
+        assert _own_bookmark_names(fake_drive, page_a) == ["After", "Put-In-Folder", "Top"], "A의 파일에서 삭제 기록이 되지 않는다"
+        assert _own_data(fake_drive, page_a, "bookmarks")["items"]["bm-put"]["parentId"] is None, "맨 위 항목으로 올라갔다"
+        assert _drive_names(fake_drive) == ["After", "Put-In-Folder", "Top"]
 
         _sync_now(page_b)
         assert _bookmark_names(page_b) == ["Top", "Put-In-Folder", "After"]
@@ -927,14 +1032,13 @@ def test_drive_disconnect_keep_file(browser, fake_drive, fake_oauth):
 
         assert page.evaluate("window.driveSync.getStatus()") == "DISABLED", \
             "Sync should be DISABLED after disconnect"
-        with fake_drive._lock:
-            assert fake_drive._file is not None, "Drive file should be preserved"
+        assert _own_bookmark_names(fake_drive, page) == ["Keep-me"], "this device's files are preserved"
     finally:
         page.context.close()
 
 
 def test_drive_disconnect_delete_file(browser, fake_drive, fake_oauth):
-    """'파일도 삭제' 경로: 동기화 해제 후 Drive 파일도 삭제된다."""
+    """'파일도 삭제' 경로: 다른 기기의 파일이 없으면 동기화를 해제하고 이 기기의 파일을 모두 지운다."""
     fake_drive.reset()
     page = _make_page(browser, fake_drive, fake_oauth)
     try:
@@ -946,12 +1050,11 @@ def test_drive_disconnect_delete_file(browser, fake_drive, fake_oauth):
         page.evaluate("openDriveDisconnectModal()")
         page.wait_for_selector("#drive-disconnect-modal:not([hidden])")
         page.click("#drive-disconnect-delete")
-        page.wait_for_timeout(800)  # deleteRemoteFile is async
+        page.wait_for_function("() => window.driveSync.isDeletePending() === false", timeout=15_000)
 
         assert page.evaluate("window.driveSync.getStatus()") == "DISABLED", \
             "Sync should be DISABLED after disconnect"
-        with fake_drive._lock:
-            assert fake_drive._file is None, "Drive file should have been deleted"
+        assert fake_drive.names() == [], "this device's files should have been deleted"
     finally:
         page.context.close()
 
@@ -967,8 +1070,8 @@ def _wait_held(page: Page, fake_drive: "FakeDrive"):
 def test_drive_disconnect_delete_waits_for_inflight_create(browser, fake_drive, fake_oauth):
     """'파일도 삭제' while the first cycle's create is still in flight — the file must not come back.
 
-    The create is parked; the delete path stops sync, then waits for that cycle before it looks the
-    file up. It used to look up at once (no file yet), delete nothing, and let the create land after.
+    The create is parked; the delete path stops sync, then waits for the sync lock that cycle holds before its own cycle
+    lists the files. Listing at once (no file yet) would delete nothing and let the create land after.
     """
     fake_drive.reset()
     fake_drive.hold_create = True
@@ -984,18 +1087,17 @@ def test_drive_disconnect_delete_waits_for_inflight_create(browser, fake_drive, 
         page.wait_for_timeout(300)
         assert page.evaluate("window.driveSync.getStatus()") == "DISABLED", "sync stops before the delete"
         fake_drive.release_held()   # the create lands
-        page.wait_for_timeout(800)
+        page.wait_for_function("() => window.driveSync.isDeletePending() === false", timeout=15_000)
 
-        with fake_drive._lock:
-            assert fake_drive._file is None, "the in-flight create re-made the deleted file"
+        assert fake_drive.names() == [], "the in-flight create re-made a deleted file"
         assert page.evaluate("window.driveSync.getStatus()") == "DISABLED"
     finally:
         page.context.close()
 
 
 def test_drive_disconnect_delete_failure_says_so(browser, fake_drive, fake_oauth):
-    """'파일도 삭제' when the file can't be looked up: the disconnect still happens, and a snackbar says
-    the file stayed on Drive (it used to say nothing)."""
+    """'파일도 삭제' when the files can't be listed: the disconnect still happens, and a snackbar says
+    the files stayed on Drive (it used to say nothing)."""
     fake_drive.reset()
     page = _make_page(browser, fake_drive, fake_oauth)
     try:
@@ -1020,8 +1122,7 @@ def test_drive_disconnect_delete_failure_says_so(browser, fake_drive, fake_oauth
             timeout=5_000,
         )
         assert page.evaluate("window.driveSync.getStatus()") == "DISABLED", "the disconnect still happens"
-        with fake_drive._lock:
-            assert fake_drive._file is not None, "the file is still on Drive"
+        assert _own_bookmark_names(fake_drive, page) == ["Stays-on-Drive"], "the files are still on Drive"
 
         # The snackbar is gone in seconds — settings keeps saying so, also after a reload (WCAG 2.2.1).
         note = ".settings-popover .settings-drive-note"
@@ -1038,8 +1139,8 @@ def test_drive_disconnect_delete_failure_says_so(browser, fake_drive, fake_oauth
 
 def test_drive_sign_out_in_one_tab_stops_the_other(browser, fake_drive, fake_oauth):
     """Two tabs of the same browser, both connected: '파일도 삭제' in one stops the other too (the sign-in
-    flag is shared, the machine is per tab) — the other tab's next edit used to find no cached file and
-    re-create sync.json with every bookmark (code review 10)."""
+    flag is shared, the machine is per tab) — the other tab's next edit must not make this device's files
+    again (code review 10)."""
     fake_drive.reset()
     ctx: BrowserContext = browser.new_context()
     try:
@@ -1055,20 +1156,17 @@ def test_drive_sign_out_in_one_tab_stops_the_other(browser, fake_drive, fake_oau
         tab_a.evaluate("openDriveDisconnectModal()")
         tab_a.wait_for_selector("#drive-disconnect-modal:not([hidden])")
         tab_a.click("#drive-disconnect-delete")
-        for _ in range(100):   # until the fake Drive has seen the delete
-            with fake_drive._lock:
-                if fake_drive._file is None:
-                    break
+        for _ in range(100):   # until the fake Drive has seen the deletes
+            if not fake_drive.names():
+                break
             tab_a.wait_for_timeout(50)
-        with fake_drive._lock:
-            assert fake_drive._file is None, "deleted from tab A"
+        assert fake_drive.names() == [], "deleted from tab A"
 
         tab_b.wait_for_function("() => window.driveSync.getStatus() === 'DISABLED'", timeout=5_000)
         _add_bookmark(tab_b, "From-B-after-A-signed-out")
         tab_b.evaluate("window.driveSync.scheduleUpload()")
         tab_b.wait_for_timeout(800)
-        with fake_drive._lock:
-            assert fake_drive._file is None, "tab B re-created the deleted file"
+        assert fake_drive.names() == [], "tab B re-created a deleted file"
     finally:
         ctx.close()
 
@@ -1091,8 +1189,8 @@ def test_drive_mobile_settings_view_redraws_after_delete(browser, fake_drive, fa
         page.click("#drive-disconnect-delete")
         page.wait_for_selector('.settings-view [aria-label="Google Drive 연결"]', timeout=5_000)
         assert page.locator('.settings-view [aria-label="Google Drive 연결 해제"]').count() == 0
-        with fake_drive._lock:
-            assert fake_drive._file is None
+        page.wait_for_function("() => window.driveSync.isDeletePending() === false", timeout=15_000)
+        assert fake_drive.names() == []
         assert not page.evaluate(
             "() => [...document.body.children].some((n) => n.textContent.includes('삭제하지 못했습니다'))"
         ), "no failure notice after a delete that worked"
@@ -1111,7 +1209,7 @@ def test_drive_settings_reopened_during_delete_updates_after_sign_out(browser, f
         _enable_sync(page)
         _add_bookmark(page, "Delete-me")
         _sync_now(page)
-        fake_drive.hold_list = True   # the delete path's lookup waits (cycles use the cached fileId)
+        fake_drive.hold_list = True   # the delete path's cycle waits on its listing
 
         page.evaluate("openDriveDisconnectModal()")
         page.wait_for_selector("#drive-disconnect-modal:not([hidden])")
@@ -1126,8 +1224,7 @@ def test_drive_settings_reopened_during_delete_updates_after_sign_out(browser, f
         fake_drive.release_held()
         page.wait_for_function("() => window.driveSync.isDeletePending() === false", timeout=5_000)
         assert page.locator('.settings-popover [aria-label="Google Drive 연결"]').count() == 1
-        with fake_drive._lock:
-            assert fake_drive._file is None, "the file was deleted"
+        assert fake_drive.names() == [], "the files were deleted"
     finally:
         page.context.close()
 
@@ -1163,6 +1260,20 @@ def _wait_writes(page: Page, fake_drive, n: int, timeout_ms=5_000):
         page.wait_for_timeout(100)
         waited += 100
     assert _drive_writes(fake_drive) >= n, f"uploads: {_drive_writes(fake_drive)} < {n}"
+    _wait_idle(page)
+
+
+def _wait_own(page: Page, fake_drive, kind: str, ok, timeout_ms=10_000):
+    """Wait until `ok(data)` holds for the data of this device's file of `kind`, then for the cycle to finish."""
+    waited = 0
+    while waited < timeout_ms:
+        data = _own_data(fake_drive, page, kind)
+        if data is not None and ok(data):
+            break
+        page.wait_for_timeout(100)
+        waited += 100
+    data = _own_data(fake_drive, page, kind)
+    assert data is not None and ok(data), f"{kind}: {data}"
     _wait_idle(page)
 
 
@@ -1205,7 +1316,7 @@ def test_reaching_the_bottom_syncs_once_per_visit(browser, fake_drive, fake_oaut
         writes = _drive_writes(fake_drive)
         _scroll_to(page, 1.0)
         _wait_writes(page, fake_drive, writes + 1)
-        assert fake_drive._file["lastRead"]["v"] == {"bookId": "gen", "chapter": 24, "verse": _last_read_verse(page)}
+        assert _own_data(fake_drive, page, "position")["v"] == {"bookId": "gen", "chapter": 24, "verse": _last_read_verse(page)}
         writes = _drive_writes(fake_drive)
         _scroll_to(page, 0.5)
         _scroll_to(page, 1.0)
@@ -1225,7 +1336,7 @@ def test_leaving_reading_syncs_the_position(browser, fake_drive, fake_oauth):
         assert _drive_writes(fake_drive) == writes, "스크롤이 멈춘 것만으로는 올리지 않는다"
         page.evaluate("window.navigate('/bookmarks')")
         _wait_writes(page, fake_drive, writes + 1)
-        assert fake_drive._file["lastRead"]["v"]["verse"] == _last_read_verse(page)
+        assert _own_data(fake_drive, page, "position")["v"]["verse"] == _last_read_verse(page)
     finally:
         page.context.close()
 
@@ -1249,7 +1360,7 @@ def test_leaving_right_after_a_scroll_uploads_the_new_position(browser, fake_dri
         _wait_writes(page, fake_drive, writes + 1)
         saved = _last_read_verse(page)
         assert saved != first, f"떠나기 직전의 스크롤 위치가 저장되어야 한다: {first} → {saved}"
-        assert fake_drive._file["lastRead"]["v"] == {"bookId": "gen", "chapter": 24, "verse": saved}
+        assert _own_data(fake_drive, page, "position")["v"] == {"bookId": "gen", "chapter": 24, "verse": saved}
     finally:
         page.context.close()
 
@@ -1274,7 +1385,7 @@ def test_audio_heard_to_the_end_syncs_the_count(browser, fake_drive, fake_oauth)
         assert page.evaluate("() => window.readingProgress.chapterHeard('gen', 24, 95)") is True
         _wait_writes(page, fake_drive, writes + 1)
         device = page.evaluate("() => window.syncStoreV2.getDeviceId()")
-        assert fake_drive._file["reading"]["counts"][device]["gen"][23] == 1
+        assert _own_data(fake_drive, page, "progress")["counts"][device]["gen"][23] == 1
     finally:
         page.context.close()
 
@@ -1299,11 +1410,12 @@ def test_reading_a_chapter_to_the_end_syncs_the_count(browser, fake_drive, fake_
         writes = _drive_writes(fake_drive)
         _scroll_to(page, 1.0)
         _wait_writes(page, fake_drive, writes + 1)
-        assert not fake_drive._file["reading"].get("counts", {}).get(device, {}).get("gen"), "맨 아래 동기화 때는 아직 세지 않았다"
+        assert not _own_data(fake_drive, page, "progress").get("counts", {}).get(device, {}).get("gen"), "맨 아래 동기화 때는 아직 세지 않았다"
         page.wait_for_function("""(d) => window.syncStoreV2.loadReading().counts?.[d]?.gen?.[23] === 1""",
                                arg=device, timeout=15_000)
-        _wait_writes(page, fake_drive, writes + 2)
-        assert fake_drive._file["reading"]["counts"][device]["gen"][23] == 1
+        # 센 뒤의 동기화가 진도 파일에 올린다. 맨 아래 동기화는 파일마다 올리므로 올린 횟수로는 그 동기화를 가리지 못한다
+        _wait_own(page, fake_drive, "progress",
+                  lambda d: (((d.get("counts") or {}).get(device) or {}).get("gen") or [])[23:24] == [1])
     finally:
         page.context.close()
 
@@ -1337,7 +1449,7 @@ def test_raising_the_cheer_count_syncs_right_away(browser, fake_drive, fake_oaut
         writes = _drive_writes(fake_drive)
         page.evaluate("() => window.readingProgress.cheerIfDue()")
         _wait_writes(page, fake_drive, writes + 1)
-        assert fake_drive._file["reading"]["cheered"] == 1
+        assert _own_data(fake_drive, page, "progress")["cheered"] == 1
     finally:
         page.context.close()
 
@@ -1368,14 +1480,14 @@ def test_visible_app_receives_other_devices_edits_every_30s_without_uploading(br
                                  timeout=10_000)
         _wait_idle(page_b)
         assert b_writes == [], "받기만 한다"
-        assert (fake_drive._file.get("lastRead") or {}).get("v") != position
+        assert (_own_data(fake_drive, page_b, "position") or {}).get("v") != position
         assert "PULL" in page_b.evaluate("() => window.syncDebugLog.dump()")
 
         # 정한 때의 동기화(여기서는 바로 요청한 동기화)가 B의 위치를 올린다
         _sync_now(page_b)
         assert len(b_writes) == 1
-        assert fake_drive._file["lastRead"]["v"] == position
-        assert "Exodus 3" in [it.get("name") for it in fake_drive._file["bookmarks"]["items"].values()]
+        assert _own_data(fake_drive, page_b, "position")["v"] == position, "the position goes up in B's own file"
+        assert "Exodus 3" in _own_bookmark_names(fake_drive, page_a), "A's bookmark stays in A's file"
     finally:
         page_a.context.close()
         page_b.context.close()
@@ -1417,7 +1529,7 @@ def test_leaving_reading_uploads_the_reading_record(browser, fake_drive, fake_oa
         writes = _drive_writes(fake_drive)
         page.evaluate("window.navigate('/bookmarks')")
         _wait_writes(page, fake_drive, writes + 1)
-        assert fake_drive._file["reading"]["counts"][device]["gen"][23] == 1
+        assert _own_data(fake_drive, page, "progress")["counts"][device]["gen"][23] == 1
     finally:
         page.context.close()
 
@@ -1474,8 +1586,8 @@ def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
 
 class CheckDrive:
     """The test file 「드라이브 확인」 makes, lists, updates and deletes (js/app/drive-check.js). Registered after `_wire`, it
-    answers the check's requests first and passes the sync's own to `FakeDrive` (`route.fallback`). Lists show changes at
-    once; the lag is unit-tested."""
+    answers the check's requests first and passes the sync's own to `FakeDrive` (`route.fallback`). The check asks for the
+    `size` field, which the sync never does, or names its own file. Lists show changes at once; the lag is unit-tested."""
 
     def __init__(self):
         self.file: dict | None = None
@@ -1484,8 +1596,8 @@ class CheckDrive:
     def handle(self, route: Route):
         req = route.request
         url = req.url
-        ours = "md5Checksum" in url or "fields=version" in url or "dev-check-" in urllib.parse.unquote(url) \
-            or "check-file-id" in url
+        query = urllib.parse.unquote(urllib.parse.urlparse(url).query)
+        ours = "size" in query or "fields=version" in query or "dev-check-" in query or "check-file-id" in url
         if not ours:
             route.fallback()
             return
@@ -1516,7 +1628,7 @@ class CheckDrive:
 
 def test_drive_check_result_goes_with_the_diagnostics(browser, fake_drive, fake_oauth):
     """On a dev host (localhost is one) 「디버깅」 shows 「드라이브 확인 [시작]」. It runs with the signed-in token, makes,
-    updates and deletes its own test file without touching the sync file, says where it is under the row, and its result
+    updates and deletes its own test file without touching the sync files, says where it is under the row, and its result
     is the last part of what 「보내기」 sends."""
     fake_drive.reset()
     page = _make_page(browser, fake_drive, fake_oauth)
@@ -1527,7 +1639,9 @@ def test_drive_check_result_goes_with_the_diagnostics(browser, fake_drive, fake_
         _load(page)
         _enable_sync(page)
         _wait_idle(page)
-        synced = json.dumps(fake_drive._file, sort_keys=True)
+        synced = fake_drive.snapshot()
+        assert synced, "the first sync wrote this device's files"
+        sync_sent = len(fake_drive.requests)
 
         page.locator("#settings-anchor .settings-btn").click()
         page.wait_for_selector(".settings-popover", state="visible")
@@ -1540,8 +1654,9 @@ def test_drive_check_result_goes_with_the_diagnostics(browser, fake_drive, fake_
         methods = [m for m, _ in check.requests]
         assert methods.count("POST") == 1 and methods.count("DELETE") == 1 and methods.count("PATCH") == 7, methods
         assert check.file is None, "the test file is gone"
-        assert json.dumps(fake_drive._file, sort_keys=True) == synced, "the sync file is untouched"
-        assert not any(m != "GET" and "sync-file-id" in u for m, u in check.requests + fake_drive.requests[-20:])
+        assert fake_drive.snapshot() == synced, "the sync files are untouched"
+        assert not any(m != "GET" for m, _ in fake_drive.requests[sync_sent:]), fake_drive.requests[sync_sent:]
+        assert not any(m != "GET" and "sync-file-id" in u for m, u in check.requests)
 
         page.get_by_role("button", name="진단 정보 보내기", exact=True).click()
         page.wait_for_selector("#diag-modal:not([hidden])")
@@ -1647,8 +1762,6 @@ def test_pkce_returnto_preserved_through_redirect(browser, fake_drive, fake_oaut
 
 OTHER_SUB = "100000000000000000002"
 OTHER_EMAIL = "other@example.com"
-# The default account's sync file id in FakeDrive: another account's token asking for it would be a request for A's file.
-DEFAULT_FILE_ID = "sync-file-id"
 
 
 def _seed_before_first_load(js: str) -> str:
@@ -1675,11 +1788,13 @@ def _remembered(page: Page) -> dict | None:
 
 
 def _wait_drive_file(page: Page, fake_drive, sub: str, timeout_ms=10_000):
+    """Wait until this device's bookmark file is on the account's Drive."""
+    name = _own_name(page, "bookmarks")
     waited = 0
-    while fake_drive.file(sub) is None and waited < timeout_ms:
+    while fake_drive.body_named(name, sub) is None and waited < timeout_ms:
         page.wait_for_timeout(100)
         waited += 100
-    assert fake_drive.file(sub) is not None, f"no sync file for {sub}"
+    assert fake_drive.body_named(name, sub) is not None, f"no bookmark file of this device for {sub}"
 
 
 def _drive_requests_of(fake_drive, sub: str) -> list[tuple[str, str]]:
@@ -1727,7 +1842,9 @@ def _signs_in_with_other_and_merges(page: Page, fake_drive, fake_oauth, device_i
     assert sorted(_bookmark_names(page)) == ["A-Mark", "B-Mark"]
     assert _drive_names(fake_drive, OTHER_SUB) == ["A-Mark", "B-Mark"], "B의 것은 남고 이 기기의 것이 더해진다"
     assert _drive_names(fake_drive) == ["A-Mark"], "A의 드라이브는 그대로다"
-    assert not [r for r in _drive_requests_of(fake_drive, OTHER_SUB) if DEFAULT_FILE_ID in r[1]], \
+    a_ids = fake_drive.ids_ever(DEFAULT_SUB)
+    assert a_ids, "A의 드라이브에 파일이 있었다"
+    assert not [r for r in _drive_requests_of(fake_drive, OTHER_SUB) if any(i in r[1] for i in a_ids)], \
         "B의 토큰으로 A의 파일에 요청하지 않는다"
     assert _remembered(page) == {"hash": _account_hash(OTHER_SUB)}
     assert page.evaluate("() => window.syncStoreV2.getDeviceId()") == device_id, "기기 식별자는 그대로"
@@ -1800,8 +1917,8 @@ def test_signing_in_with_another_account_after_disconnecting_merges(browser, fak
 @pytest.mark.parametrize("expiry", ["invalid_grant", "refresh_token_gone"])
 def test_signing_in_with_another_account_after_the_login_expired_merges(browser, fake_drive, fake_oauth, expiry):
     """A와 동기화한 기기의 로그인이 만료되어(NEEDS_CONSENT) 다시 연결하며 구글 화면에서 B를 고르면 묻지 않고 B에 합친다(ADR-082 §1).
-    갱신 토큰이 거절되면(invalid_grant) 지금도 동기화 캐시를 지운다. 저장한 갱신 토큰이 없어진 기기는 A의 파일을 적은 캐시가 남아
-    있어, 계정을 판단하며 지우지 않으면 B의 토큰으로 A의 파일을 요청한다(ADR-082 §2)."""
+    갱신 토큰이 거절되었든(invalid_grant) 저장한 갱신 토큰이 없어졌든 A의 파일을 적은 기록(`bible-drive-files`)은 남아 있다. 그
+    기록은 계정마다 읽으므로 B의 토큰으로 A의 파일을 요청하지 않는다(ADR-082 §2, 2단계 계획 해석 3)."""
     fake_drive.reset()
     fake_oauth.add_account(OTHER_SUB, OTHER_EMAIL)
     _upload_from_another_device(browser, fake_drive, fake_oauth, "B-Mark", OTHER_SUB)
@@ -1820,9 +1937,9 @@ def test_signing_in_with_another_account_after_the_login_expired_merges(browser,
         page.reload()
         page.wait_for_function("() => window.driveSync?.getStatus() === 'NEEDS_CONSENT'", timeout=15_000)
         fake_oauth.token_status = 200
-        if expiry == "refresh_token_gone":
-            assert page.evaluate("localStorage.getItem('bible-drive-cache-file-id')") == DEFAULT_FILE_ID, \
-                "A의 파일을 적은 캐시가 남아 있다"
+        book = page.evaluate("() => JSON.parse(localStorage.getItem('bible-drive-files'))")
+        assert book and book["account"] == _account_hash(DEFAULT_SUB), "A의 파일을 적은 기록이 남아 있다"
+        assert {e["id"] for e in book["own"].values()} <= fake_drive.ids_ever(DEFAULT_SUB), book["own"]
         assert _remembered(page) == {"hash": _account_hash(DEFAULT_SUB)}
         _signs_in_with_other_and_merges(page, fake_drive, fake_oauth, device_id)
     finally:
@@ -1854,7 +1971,7 @@ def test_sign_in_with_another_account_in_one_tab_reloads_the_other_and_its_edit_
     """두 탭에서 한 탭이 B로 로그인하면, A의 토큰을 아직 쥔 다른 탭이 다시 불러온다. 그 탭은 A에 아무것도 올리지 않고, 다시 불러오기
     직전에 저장한 북마크는 이 기기와 두 드라이브 어디에도 없다(ADR-082 §2).
 
-    다른 탭의 다시 불러오기 요청을 붙잡아 두어, B로 판단을 마친 뒤(앞 파일의 기록을 지우고 B를 기억한 뒤)에도 그 탭의 옛 페이지가 A의
+    다른 탭의 다시 불러오기 요청을 붙잡아 두어, B로 판단을 마친 뒤(B를 기억한 뒤)에도 그 탭의 옛 페이지가 A의
     토큰을 쥔 채 살아 있게 한다. 그 페이지의 메모리는 합치기 전의 것이고, 그때 저장하는 것은 쓰기 막기가, 올리는 것은 사이클의 계정
     확인이 막아야 한다. 다시 불러오기가 붙잡혀 있는 동안 Playwright의 evaluate는 기다리기만 하므로, 저장은 그 페이지 안의 `storage`
     듣기가 하고 결과를 sessionStorage에 남긴다. 그 듣기는 2초 뒤에 동기화를 요청한다: 사이클의 계정 확인도 다시 불러오므로, 다시
@@ -1934,3 +2051,175 @@ def test_sign_in_with_another_account_in_one_tab_reloads_the_other_and_its_edit_
         assert len(_uploads_of(fake_drive, DEFAULT_SUB)) == a_uploads
     finally:
         ctx.close()
+
+
+# ── 기기마다 기능별 파일(2단계, ADR-081) ─────────────────────────────────────────
+
+OTHER_DEVICE = "00000000-0000-4000-8000-0000000000bb"
+
+
+def _legacy_doc(bookmarks: list[dict], u: int) -> dict:
+    """An old version's sync.json holding `bookmarks` as top-level items saved at `u` (ms)."""
+    items = {b["id"]: {**b, "parentId": None, "_order": i, "_u": u} for i, b in enumerate(bookmarks)}
+    return {"schemaVersion": 2, "bookmarks": {"items": items, "tombstones": {}},
+            "settings": {}, "lastRead": {"v": None, "_u": 0}}
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _delete_files(page: Page):
+    """「해제」 → 「파일도 삭제」, then wait until the delete has finished (confirmed: the pending note is cleared)."""
+    page.evaluate("openDriveDisconnectModal()")
+    page.wait_for_selector("#drive-disconnect-modal:not([hidden])")
+    page.click("#drive-disconnect-delete")
+    page.wait_for_function("() => window.driveSync.isDeletePending() === false", timeout=15_000)
+    assert page.evaluate("window.driveSync.getStatus()") == "DISABLED"
+    assert not page.evaluate(
+        "() => [...document.body.children].some((n) => n.textContent.includes('삭제하지 못했습니다'))"
+    ), "no failure notice"
+
+
+def test_two_devices_see_each_others_bookmark(browser, fake_drive, fake_oauth):
+    """두 기기가 같은 계정에서 각자 자기 파일에 쓰고 다른 기기의 파일은 읽기만 한다. 한 기기의 북마크가 다른 기기에 보이고,
+    다른 기기의 변경을 합치기만 한 기기는 올리지 않으며, 아무도 sync.json을 만들지 않는다(ADR-081, 2단계 계획 해석 1). 목록은
+    세 파일씩 여러 쪽으로 온다."""
+    fake_drive.reset()
+    fake_drive.page_size = 3
+    page_a = _make_page(browser, fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page_a)
+        _enable_sync(page_a)
+        _wait_idle(page_a)
+        _add_bookmark(page_a, "From-A")
+        _sync_now(page_a)
+
+        _load(page_b)
+        _enable_sync(page_b)
+        _wait_idle(page_b)
+        page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'From-A')",
+                                 timeout=10_000)
+        _add_bookmark(page_b, "From-B")
+        _sync_now(page_b)
+
+        a, b = _device_id(page_a), _device_id(page_b)
+        assert a != b
+        names = fake_drive.names()
+        assert SYNC_JSON not in names, "sync.json is never made"
+        for name in names:
+            assert re.fullmatch(rf"dev-[a-z-]+-({a}|{b})(-\d{{4}})?\.json", name), name
+        for device in (a, b):
+            for kind in ("bookmarks", "settings", "position", "progress", "device"):
+                assert f"{PREFIX}{kind}-{device}.json" in names, (kind, device, names)
+        assert _own_bookmark_names(fake_drive, page_b) == ["From-A", "From-B"], "B's file holds B's whole list"
+
+        b_files = [fake_drive.file_named(n) for n in names if b in n]
+        a_uploads = []
+        page_a.on("request", lambda r: a_uploads.append(r.url) if r.method in ("POST", "PATCH", "DELETE") else None)
+        _sync_now(page_a)
+        assert sorted(_bookmark_names(page_a)) == ["From-A", "From-B"]
+        assert a_uploads == [], "merging B's change alone uploads nothing"
+        assert _own_bookmark_names(fake_drive, page_a) == ["From-A"]
+        assert [fake_drive.file_named(n) for n in names if b in n] == b_files, "A never writes B's files"
+        lists = [u for m, u in fake_drive.requests if m == "GET" and FakeDrive._is_list_url(u)]
+        assert any("pageToken=" in u for u in lists), "a later page was asked for"
+    finally:
+        page_a.context.close()
+        page_b.context.close()
+
+
+def test_old_sync_json_edit_reaches_new_device_and_stays_unwritten(browser, fake_drive, fake_oauth):
+    """앞 버전의 기기가 쓴 sync.json의 북마크는 새 기기에 보이고 새 기기의 북마크 파일로 올라간다. 앞 버전이 sync.json을 다시
+    고치면 그 변경도 받는다. 새 기기는 sync.json에 쓰지도 지우지도 않는다(2단계 계획 전체 제약, 해석 8)."""
+    fake_drive.reset()
+    old_1 = {"id": "bm-old-1", "type": "bookmark", "name": "Old-1", "label": "Old-1",
+             "bookId": "gen", "chapter": 1, "vref": "gen 1:1", "verseSpec": "1"}
+    old_2 = {**old_1, "id": "bm-old-2", "name": "Old-2", "label": "Old-2", "vref": "gen 1:2", "verseSpec": "2"}
+    legacy_id = fake_drive.put(SYNC_JSON, _legacy_doc([old_1], _now_ms() - 60_000))
+    seeded = fake_drive.file_named(SYNC_JSON)
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        page.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'Old-1')",
+                               timeout=10_000)
+        _wait_own(page, fake_drive, "bookmarks", lambda d: "bm-old-1" in d["items"])
+        assert fake_drive.file_named(SYNC_JSON) == seeded, "sync.json is read only"
+
+        # 앞 버전의 기기가 sync.json에 북마크를 더한다
+        fake_drive.put(SYNC_JSON, _legacy_doc([old_1, old_2], _now_ms()))
+        edited = fake_drive.file_named(SYNC_JSON)
+        _sync_now(page)
+        assert sorted(_bookmark_names(page)) == ["Old-1", "Old-2"]
+        assert _own_bookmark_names(fake_drive, page) == ["Old-1", "Old-2"], "what sync.json changed goes up here"
+        assert fake_drive.file_named(SYNC_JSON) == edited, "sync.json is still only what the old version wrote"
+        touched = [(m, u) for m, u in fake_drive.requests if legacy_id in u and m != "GET"]
+        assert touched == [], touched
+    finally:
+        page.context.close()
+
+
+def test_delete_files_with_another_device_leaves_delete_request(browser, fake_drive, fake_oauth):
+    """다른 기기의 파일이 있으면 「파일도 삭제」는 이 기기의 파일을 지우지 않고 기기 정보 파일에 삭제 요청 표시를 남긴다. 다른
+    기기가 이 기기의 파일을 아직 합치기 때문이다. 다른 기기의 파일은 그대로다(2단계 계획 해석 11)."""
+    fake_drive.reset()
+    other_mark = {"id": "bm-other", "type": "bookmark", "name": "Other-Mark", "label": "Other-Mark",
+                  "bookId": "gen", "chapter": 1, "vref": "gen 1:1", "verseSpec": "1",
+                  "parentId": None, "_order": 0, "_u": _now_ms() - 60_000}
+    fake_drive.put(f"{PREFIX}bookmarks-{OTHER_DEVICE}.json",
+                   _wrapped(OTHER_DEVICE, {"items": {"bm-other": other_mark}, "tombstones": {}}))
+    fake_drive.put(f"{PREFIX}device-{OTHER_DEVICE}.json", _wrapped(OTHER_DEVICE, {
+        "platform": {"os": "android", "browser": "chrome", "standalone": True},
+        "firstConnected": "2026-12-01", "appVersion": "2.3.19"}))
+    other_files = fake_drive.snapshot()
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        _add_bookmark(page, "Mine")
+        _sync_now(page)
+        assert sorted(_bookmark_names(page)) == ["Mine", "Other-Mark"]
+        own = sorted(n for n in fake_drive.names() if _device_id(page) in n)
+        assert _own_data(fake_drive, page, "device").get("deleteRequested") is None
+
+        _delete_files(page)
+        assert _own_data(fake_drive, page, "device").get("deleteRequested") is True
+        assert sorted(n for n in fake_drive.names() if OTHER_DEVICE not in n) == own, "this device's files stay"
+        assert "Mine" in _own_bookmark_names(fake_drive, page)
+        assert [f for f in fake_drive.snapshot() if OTHER_DEVICE in f[1]] == other_files, "the other device's files stay as they were"
+    finally:
+        page.context.close()
+
+
+def test_delete_files_alone_removes_this_devices_files(browser, fake_drive, fake_oauth):
+    """다른 기기의 파일이 없으면 「파일도 삭제」는 이 기기 이름의 파일을 뒷부분과 상관없이 모두 지운다. 운영 주소의 파일과 모르는
+    이름의 파일은 다른 기기의 것으로 세지 않고 지우지도 않는다(2단계 계획 전체 제약, 해석 11)."""
+    fake_drive.reset()
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page)
+        me = _device_id(page)
+        # A later build's file of this device (a suffix this build does not write), this device's file on the production
+        # host, and a name no build of the app uses.
+        later = f"{PREFIX}reading-log-{me}-delta.json"
+        fake_drive.put(later, _wrapped(me, []))
+        kept = sorted([f"bookmarks-{me}.json", f"{PREFIX}notes.json"])
+        fake_drive.put(kept[0], _wrapped(me, {"items": {}, "tombstones": {}}))
+        fake_drive.put(kept[1], {"note": "not the app's"})
+        _enable_sync(page)
+        _wait_idle(page)
+        _add_bookmark(page, "Mine")
+        _sync_now(page)
+        assert _own_bookmark_names(fake_drive, page) == ["Mine"]
+        assert later in fake_drive.names()
+        kept_before = [f for f in fake_drive.snapshot() if f[1] in kept]
+
+        _delete_files(page)
+        assert fake_drive.names() == kept, "every file of this device goes, the others stay"
+        assert [f for f in fake_drive.snapshot() if f[1] in kept] == kept_before
+    finally:
+        page.context.close()

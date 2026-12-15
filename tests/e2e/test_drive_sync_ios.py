@@ -17,10 +17,11 @@ Run with the dev server active:
 """
 
 import json
-import threading
 import urllib.parse
 import pytest
 from playwright.sync_api import Page, BrowserContext, Route
+
+from .test_drive_sync import FakeDrive
 
 
 BASE_URL = "http://localhost:8080"
@@ -32,76 +33,17 @@ IPHONE_UA = (
 )
 
 
-# ── Fake Drive (subset of test_drive_sync.py FakeDrive) ───────────────────────
+# ── Fake Drive and userinfo ───────────────────────────────────────────────────
+#
+# The many-file `FakeDrive` of test_drive_sync.py: the sync reads and writes this device's files there as on any other
+# browser. Its tokens (`ios-mock-access-token`) carry no account, which the fake reads as the default account.
 
-class FakeDrive:
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._file: dict | None = None
-        self._etag = "etag-0"
-        self._etag_n = 0
+IOS_SUB = "200000000000000000001"
 
-    def reset(self):
-        with self._lock:
-            self._file = None
-            self._etag = "etag-0"
-            self._etag_n = 0
 
-    def handle(self, route: Route):
-        req = route.request
-        url = req.url
-
-        if "spaces=appDataFolder" in url and "fields=files" in url:
-            with self._lock:
-                files = [{"id": "sync-file-id"}] if self._file is not None else []
-            route.fulfill(status=200, content_type="application/json",
-                          body=json.dumps({"files": files}))
-            return
-
-        if "sync-file-id?alt=media" in url:
-            with self._lock:
-                if self._file is None:
-                    route.fulfill(status=404)
-                    return
-                route.fulfill(
-                    status=200, content_type="application/json",
-                    headers={"ETag": self._etag},
-                    body=json.dumps(self._file),
-                )
-            return
-
-        if "uploadType=media" in url and "sync-file-id" in url:
-            if_match = req.headers.get("if-match")
-            with self._lock:
-                if if_match and if_match != self._etag:
-                    route.fulfill(status=412)
-                    return
-                self._etag_n += 1
-                self._etag = f"etag-{self._etag_n}"
-                self._file = json.loads(req.post_data)
-                route.fulfill(status=200, headers={"ETag": self._etag})
-            return
-
-        if "uploadType=multipart" in url:
-            raw = req.post_data_buffer
-            parts = raw.split(b"\r\n\r\n")
-            doc_part = parts[-1].split(b"\r\n--")[0] if len(parts) > 1 else parts[-1]
-            with self._lock:
-                try:
-                    self._file = json.loads(doc_part)
-                except Exception:
-                    self._file = {}
-                self._etag_n += 1
-                self._etag = f"etag-{self._etag_n}"
-                route.fulfill(status=200, headers={"ETag": self._etag})
-            return
-
-        if "userinfo" in url:
-            route.fulfill(status=200, content_type="application/json",
-                          body=json.dumps({"sub": "200000000000000000001", "email": "ios-user@example.com"}))
-            return
-
-        route.continue_()
+def _userinfo(route: Route):
+    route.fulfill(status=200, content_type="application/json",
+                  body=json.dumps({"sub": IOS_SUB, "email": "ios-user@example.com"}))
 
 
 # ── PKCE OAuth endpoint simulator ─────────────────────────────────────────────
@@ -182,7 +124,7 @@ def _make_ios_page(browser, fake_drive, fake_oauth) -> Page:
     page = ctx.new_page()
     page.route("**/*googleapis.com/drive/**", fake_drive.handle)
     page.route("**/*googleapis.com/upload/**", fake_drive.handle)
-    page.route("**/*googleapis.com/oauth2/v3/userinfo", fake_drive.handle)
+    page.route("**/*googleapis.com/oauth2/v3/userinfo", _userinfo)
     # SPA POSTs to same-origin /oauth/token (BFF, ADR-017). See test_drive_sync.py.
     page.route("**/oauth/token", fake_oauth.handle_token)
     page.route("**/accounts.google.com/o/oauth2/**", fake_oauth.handle_auth)
@@ -217,7 +159,8 @@ def test_ios_detected_by_user_agent(browser, fake_drive, fake_oauth):
 
 
 def test_ios_signin_redirect_round_trip(browser, fake_drive, fake_oauth):
-    """signIn() → /auth redirect → callback → /token exchange → IDLE."""
+    """signIn() → /auth redirect → callback → /token exchange → IDLE. The first sync writes this device's files, and its
+    device info file says an iPhone's Safari (2단계 계획 해석 10)."""
     fake_drive.reset()
     page = _make_ios_page(browser, fake_drive, fake_oauth)
     try:
@@ -232,6 +175,10 @@ def test_ios_signin_redirect_round_trip(browser, fake_drive, fake_oauth):
         assert fake_oauth.calls_token >= 1, "OAuth /token should be called at least once"
         assert "code=" not in page.evaluate("location.search"), "code stripped from URL"
         assert page.evaluate("window.driveSync.getStatus()") == "IDLE"
+        device = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+        info = fake_drive.body_named(f"dev-device-{device}.json")
+        assert info and info["data"]["platform"]["os"] == "ios" and info["data"]["platform"]["browser"] == "safari", info
+        assert f"dev-bookmarks-{device}.json" in fake_drive.names()
     finally:
         page.context.close()
 
