@@ -2603,3 +2603,24 @@ test("85. no cleaning in a cycle that made a new device id, could not save the m
     assert.deepEqual(left(world, bIds), []);
   }
 });
+
+test("86. a device held for an unknown progress field does not keep the next device waiting: that one is cleaned in the same cycle", { timeout: 10_000 }, async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  await A.run();
+  // Both asked for deletion; the held one is older, so pick chooses it first and the cycle asks again without it.
+  const held = putDevice(world, OTHER, { at: OLD, request: true, progress: { verses: { gen: { 1: [1] } } } });
+  const clean = putDevice(world, OTHER2, { at: "2026-10-01T00:00:00.000Z", request: true, items: { k: bm("k", 1) } });
+
+  const out = await A.run();
+  assert.equal(out.type, "done");
+  assert.deepEqual([...deletedIds(A)].sort(), [...clean].sort(), "막힌 기기 옆의 기기를 같은 사이클에서 정리한다");
+  assert.deepEqual(left(world, held), held, "막힌 기기는 그대로 둔다");
+  assert.equal(logged(A, "CLEANUP_HELD").filter((e) => e.reason === "unknown_field").length, 1);
+  assert.ok(world.body(A.name("bookmarks")).data.items.k);
+  assert.equal(out.hasOthers, true, "막힌 기기의 파일이 남았다");
+
+  await A.run();
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"], "다음 사이클은 막힌 기기를 다시 받지도 고르지도 않는다");
+  assert.deepEqual(left(world, held), held);
+});
