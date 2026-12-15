@@ -2424,3 +2424,111 @@ test("a stuck request in one tab ends and the other tab syncs", async () => {
   t1.machine.disable();
   t2.machine.disable();
 });
+
+// ── 받기만 하는 동기화는 먼저 변경 목록에 묻는다(ADR-081 §2) ─────────────────────────────────────────
+// 페이지마다 페이지 토큰 하나를 메모리에 두고(`_session.changes`) 받기만 하는 사이클에만 넘긴다. 토큰을 쓰고 바꾸는 일은
+// cycle.js가 한다(cycle.test.js 37-45). 계정이 바뀌거나 토큰을 새로 받거나 동기화를 멈추면 비운다.
+
+/** A pull that leaves `token` in its holder, noting the token it was given. */
+const pullLeaving = (token, seen = []) => (deps) => { seen.push(deps.changes?.token); deps.changes.token = token; return DONE; };
+
+test("121. the change-list holder goes to pulls only, stays across them, and a quiet pull ends with SYNC_DONE", async () => {
+  const seen = [];
+  const { machine, drain, cycle, logEntries } = loadMachine({
+    initialRefreshToken: "rt-x",
+    cycle: [DONE, pullLeaving("t1", seen), pullLeaving("t1", seen), DONE, pullLeaving("t2", seen)],
+  });
+  machine.enable();
+  await drain(8);
+  for (const opts of [{ pull: true }, { pull: true }, undefined, { pull: true }]) {
+    machine.requestSync(opts);
+    await drain(8);
+    assert.equal(machine.getState(), "IDLE");
+  }
+  assert.equal(cycle.calls.length, 5);
+  assert.equal(cycle.calls[0].changes, undefined, "보통 사이클에는 넘기지 않는다");
+  assert.equal(cycle.calls[3].changes, undefined);
+  assert.deepEqual(seen, [null, "t1", "t1"], "앞 받기가 남긴 토큰을 다음 받기가 받는다");
+  assert.equal(cycle.calls[1].changes, cycle.calls[2].changes, "같은 보관 자리");
+  assert.equal(logEntries.filter((e) => e.kind === "ACTION" && e.event === "SYNC_DONE").length, 5, "묻기만 한 받기도 SYNC_DONE");
+});
+
+test("122. the page token is dropped on sign-out, on a new access token (a 401's re-auth, another account) and on hold", async () => {
+  // Sign-out (disable), then sync again.
+  {
+    const seen = [];
+    const { machine, drain, cycle, localStorage } = loadMachine({ initialRefreshToken: "rt-x", cycle: [DONE, pullLeaving("t1"), DONE, pullLeaving("t2", seen)] });
+    machine.enable();
+    await drain(8);
+    machine.requestSync({ pull: true });
+    await drain(8);
+    const holder = cycle.calls[1].changes;
+    assert.equal(holder.token, "t1");
+    machine.disable();
+    assert.equal(holder.token, null, "로그아웃하면 비운다");
+    localStorage.setItem(SYNC_ENABLED_KEY, "1");   // what drive-sync.js does before it connects again
+    machine.enable();
+    await drain(8);
+    machine.requestSync({ pull: true });
+    await drain(8);
+    assert.deepEqual(seen, [null]);
+  }
+  // A 401 re-authenticates; the new token's account is another one.
+  {
+    const seen = [];
+    let sub = "test-sub";
+    let n = 0;
+    const T = {
+      fetchUserInfo: async () => ({ ok: true, status: 200, email: "x@example.com", sub }),
+      refreshAccessToken: async () => ({ ok: true, access_token: `access-${++n}`, refresh_token: null, expires_in: 3600 }),
+    };
+    const { machine, drain, cycle, stubs } = loadMachine({
+      initialRefreshToken: "rt-x",
+      overrideStubs: { T },
+      cycle: [DONE, pullLeaving("t1"), () => { sub = "other-sub"; return FAIL("401"); }, DONE, pullLeaving("t2", seen)],
+    });
+    machine.enable();
+    await drain(8);
+    machine.requestSync({ pull: true });
+    await drain(8);
+    const holder = cycle.calls[1].changes;
+    machine.requestSync({ pull: true });
+    await drain(20);
+    assert.equal(holder.token, null, "새 토큰을 받으면 비운다");
+    assert.equal(stubs.A.state.hash, "h:other-sub", "다른 계정을 기억했다");
+    machine.requestSync({ pull: true });
+    await drain(8);
+    assert.equal(cycle.calls.length, 5);
+    assert.deepEqual(seen, [null], "다른 계정의 첫 받기는 목록부터");
+  }
+  // A 401's re-auth with the same account: a new access token drops it too.
+  {
+    let n = 0;
+    const T = { refreshAccessToken: async () => ({ ok: true, access_token: `access-${++n}`, refresh_token: null, expires_in: 3600 }) };
+    const { machine, drain, cycle, stubs } = loadMachine({ initialRefreshToken: "rt-x", overrideStubs: { T }, cycle: [DONE, pullLeaving("t1"), FAIL("401")] });
+    machine.enable();
+    await drain(8);
+    machine.requestSync({ pull: true });
+    await drain(8);
+    const holder = cycle.calls[1].changes;
+    machine.requestSync({ pull: true });
+    await drain(20);
+    assert.equal(stubs.A.calls.settle.at(-1), "h:test-sub", "같은 계정");
+    assert.equal(holder.token, null, "새 토큰을 받으면 비운다");
+  }
+  // Held: another tab remembered another account, this page reloads.
+  {
+    const h = loadMachine({ initialRefreshToken: "rt-x", cycle: [DONE, pullLeaving("t1")] });
+    h.machine.enable();
+    await h.drain(8);
+    h.machine.requestSync({ pull: true });
+    await h.drain(8);
+    const holder = h.cycle.calls[1].changes;
+    assert.equal(holder.token, "t1");
+    h.stubs.A.state.hash = "h:other";
+    h.machine.requestSync({ pull: true });
+    await h.drain(8);
+    assert.equal(h.reloads.count, 1);
+    assert.equal(holder.token, null, "멈추면 비운다");
+  }
+});

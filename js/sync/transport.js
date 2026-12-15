@@ -562,6 +562,64 @@ function uploadFile(token, { id, name, text }) {
   }, () => failed(0));
 }
 
+// ── The change list (ADR-081 §2) ──────────────────────────────────────────────
+// A receive-only cycle asks it whether anything changed in appDataFolder since a page token, before it lists. The
+// listing stays the only way to find which files changed: these two only decide whether to list.
+
+/** @param {unknown} x @returns {x is Record<string, unknown>} */
+const _isRecord = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+
+// The change list's position now (`changes/startPageToken`; no `spaces`: the answer is the same for appDataFolder, measured
+// 2026-12-15). `token` is null on any failure; a 2xx whose body has no startPageToken is status 0.
+/**
+ * @param {string} token
+ * @returns {Promise<import("../types.js").DriveStartTokenResult>}
+ */
+function getStartPageToken(token) {
+  /** @param {number} status @returns {import("../types.js").DriveStartTokenResult} */
+  const failed = (status) => ({ status, token: null });
+  return _driveTimed(async (signal) => {
+    try {
+      const r = await driveFetch("/changes/startPageToken", { token, signal });
+      if (!r.ok) return failed(r.status);
+      let data;
+      try { data = await r.res.json(); } catch { return failed(0); }
+      const start = _isRecord(data) ? data.startPageToken : undefined;
+      return typeof start === "string" && start !== "" ? { status: r.status, token: start } : failed(0);
+    } catch { return failed(0); }
+  }, () => failed(0));
+}
+
+const _CHANGE_FIELDS = "newStartPageToken,nextPageToken,changes(fileId)";
+
+// Whether appDataFolder changed since `pageToken`: one change at most is asked for. `changed` is true when the page holds a
+// change or another page follows (`nextPageToken`); false with `next` (the reply's newStartPageToken, the token for the
+// next question) when nothing changed. A 2xx that is neither (no `changes` list, no newStartPageToken) is status 0, a
+// failure, never "nothing changed": the caller then lists.
+/**
+ * @param {string} token
+ * @param {string} pageToken
+ * @returns {Promise<import("../types.js").DriveChangesResult>}
+ */
+function checkChanges(token, pageToken) {
+  /** @param {number} status @returns {import("../types.js").DriveChangesResult} */
+  const failed = (status) => ({ status, changed: null, next: null });
+  return _driveTimed(async (signal) => {
+    try {
+      const params = new URLSearchParams({ pageToken, spaces: "appDataFolder", pageSize: "1", fields: _CHANGE_FIELDS });
+      const r = await driveFetch(`/changes?${params}`, { token, signal });
+      if (!r.ok) return failed(r.status);
+      let data;
+      try { data = await r.res.json(); } catch { return failed(0); }
+      if (!_isRecord(data) || !Array.isArray(data.changes)) return failed(0);
+      const more = typeof data.nextPageToken === "string" && data.nextPageToken !== "";
+      if (data.changes.length > 0 || more) return { status: r.status, changed: true, next: null };
+      const next = data.newStartPageToken;
+      return typeof next === "string" && next !== "" ? { status: r.status, changed: false, next } : failed(0);
+    } catch { return failed(0); }
+  }, () => failed(0));
+}
+
 // Delete a file. Returns { ok, status } — 404 means it was already gone; 0 = network error or the time limit.
 /**
  * @param {string} token
@@ -592,6 +650,8 @@ window.syncTransport = {
   downloadFile,
   uploadFile,
   deleteFile,
+  getStartPageToken,
+  checkChanges,
 };
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that

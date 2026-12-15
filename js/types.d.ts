@@ -215,6 +215,8 @@ export interface SyncSession {
   settledHash: string | null;
   held: null | "stopped" | "reloading";
   email: string | null;
+  /** The page token for the next receive-only cycle (ADR-081 §2); replaced by an empty holder whenever it is dropped. */
+  changes: ChangesHolder;
 }
 
 // createSyncMachine options (drive-sync.js). reloadApp: reloads the page when a cycle finds that another tab changed
@@ -288,6 +290,20 @@ export interface DriveFileUpload {
   file: { id: string; version: string | null; md5: string | null } | null;
 }
 
+// getStartPageToken — `token` is the change list's startPageToken from a 2xx, null otherwise; a 2xx without one is status 0.
+export interface DriveStartTokenResult {
+  status: number;
+  token: string | null;
+}
+
+// checkChanges — `changed` from a well-formed 2xx (null otherwise; a malformed 2xx is status 0). `next` is the reply's
+// newStartPageToken when nothing changed, null otherwise.
+export interface DriveChangesResult {
+  status: number;
+  changed: boolean | null;
+  next: string | null;
+}
+
 // PKCE Authorization Code callback. Success branch carries the auth code and
 // PKCE verifier for the follow-up POST to /token.
 export type RedirectCallbackResult =
@@ -347,6 +363,10 @@ export interface SyncTransport {
   downloadFile: (token: string, id: string) => Promise<DriveFileDownload>;
   uploadFile: (token: string, upload: { id?: string; name: string; text: string }) => Promise<DriveFileUpload>;
   deleteFile: (token: string, id: string) => Promise<{ ok: boolean; status: number }>;
+  /** The change list's start page token now (ADR-081 §2). */
+  getStartPageToken: (token: string) => Promise<DriveStartTokenResult>;
+  /** Whether appDataFolder changed since `pageToken` (ADR-081 §2). */
+  checkChanges: (token: string, pageToken: string) => Promise<DriveChangesResult>;
 }
 
 // ── IndexedDB plumbing (js/idb.js, ADR-015 D3) ──────────────────────────────
@@ -621,6 +641,17 @@ export interface CycleDeps {
   accountMoved: (at: string) => boolean;
   /** Saves the merged doc; anything but "saved" leaves this device as it was (the cycle uploads nothing). */
   apply: (merged: SyncDoc, hadRemoteChanges: boolean, before: SyncDoc["settings"]) => SaveOutcome;
+  /**
+   * Receive-only cycles only (ADR-081 §2): the page's change-list token. With a token the cycle asks the change list
+   * first and ends without listing when nothing changed. It leaves the token for the next pull only when it ended clean
+   * (null otherwise). Without the holder a pull lists every time.
+   */
+  changes?: ChangesHolder;
+}
+
+/** The change list's page token a page keeps for its next receive-only cycle; page memory only (ADR-081 §2). */
+export interface ChangesHolder {
+  token: string | null;
 }
 
 /**

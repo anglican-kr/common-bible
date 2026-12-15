@@ -214,6 +214,37 @@
     /** @param {string} name */
     const force = (name) => { if (!book.forced.includes(name)) book.forced.push(name); };
 
+    // ── 0. A receive-only cycle asks the change list first (ADR-081 §2) ──
+    // With a page token from an earlier pull and nothing changed since, the cycle ends here: no listing. Otherwise it
+    // takes a fresh start page token before it lists, so a change made after the token rings the next pull even when
+    // this listing already holds it (or does not yet). That token is kept for the next pull only when this cycle merged
+    // and saved everything it read (the end of step 5); the holder is emptied now, so no early return leaves a token.
+    // A failed or malformed answer only means listing, as before; a 401 is the cycle's 401.
+    const changes = deps.pull && deps.changes ? deps.changes : null;
+    /** @type {string | null} */
+    let freshToken = null;
+    if (changes) {
+      const held = changes.token;
+      changes.token = null;
+      if (held !== null) {
+        const asked = await T.checkChanges(deps.token, held);
+        if (!deps.isLive("changes")) return ended();
+        // Never the token itself (ADR-077 §5).
+        L.log({ kind: "NETWORK", event: "CHANGES", status: asked.status, changed: asked.changed });
+        if (asked.status === 401) return fail("401");
+        if (asked.changed === false && asked.next !== null) {
+          changes.token = asked.next;
+          // Nothing listed: the arrays are empty (finishDelete never follows a receive-only cycle).
+          return { type: "done", hasOthers: false, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: false };
+        }
+      }
+      const start = await T.getStartPageToken(deps.token);
+      if (!deps.isLive("start_token")) return ended();
+      L.log({ kind: "NETWORK", event: "START_TOKEN", status: start.status });
+      if (start.status === 401) return fail("401");
+      freshToken = start.token;
+    }
+
     // ── 1. List ──
     const listing = await T.listAppFiles(deps.token);
     if (!deps.isLive("list")) return ended();
@@ -500,9 +531,15 @@
     }
 
     // A refused save is logged and the cycle goes on: the next one reads these files again (해석 9).
-    if (storedText(book) !== bookAtStart) saveBook(book, "merge");
+    const bookSaved = storedText(book) === bookAtStart || saveBook(book, "merge") === "saved";
 
-    if (deps.pull) return { type: "done", hasOthers, ownIds, legacyIds, legacyUnmerged, pending: [...unconfirmed], rerun: false };
+    if (deps.pull) {
+      // Clean: every file read was merged or noted skipped, the merge saved (a refused one returned above), the record
+      // saved, nothing left unconfirmed. Otherwise the next pull lists again and reads what this one could not.
+      const clean = bookSaved && unconfirmed.size === 0 && jobs.every((job) => job.got === "ok" || job.got === "invalid");
+      if (changes && clean) changes.token = freshToken;
+      return { type: "done", hasOthers, ownIds, legacyIds, legacyUnmerged, pending: [...unconfirmed], rerun: false };
+    }
 
     // ── 6. Upload ──
     /** @type {Upload[]} */

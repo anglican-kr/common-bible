@@ -145,6 +145,11 @@ class FakeDrive:
     pages of `pageSize` files or of `page_size` when a test sets it, `pageToken`), a download (`alt=media`), a multipart
     create (the name from its metadata part), a media upload (PATCH), metadata (GET) and DELETE.
 
+    The change list (ADR-081 §2): every create, write (`put` too) and delete adds one change to the account's list.
+    `changes/startPageToken` answers the count so far as the start page token; `changes?pageToken=<n>` answers the
+    changes after n, `pageSize` at most, with `nextPageToken` while more follow and `newStartPageToken` on the last page;
+    any other page token answers 400. `fail_changes = <status>` answers every change-list request with that status.
+
     Helpers take an account (`sub`; the default account without one): `names`, `body_named` (the parsed body of the
     earliest file of that name), `file_named` (its metadata), `put` (seed a file as another device or an old version
     would: written over when the name exists, else made), `bookmarks_seen` (the live bookmarks of every bookmark file and
@@ -167,6 +172,7 @@ class FakeDrive:
         with self._lock:
             self._accounts: dict[str, dict[str, _DriveFile]] = {}
             self._ever: dict[str, set[str]] = {}
+            self._changes: dict[str, list[str]] = {}
             self._next_id = 0
             self._now = self.START
         self.requests: list[tuple[str, str]] = []
@@ -174,6 +180,7 @@ class FakeDrive:
         self.hold_list = False
         self.hold_create = False
         self.fail_list: int | None = None
+        self.fail_changes: int | None = None
         self.page_size: int | None = None
         self.held: list[Route] = []
 
@@ -181,6 +188,9 @@ class FakeDrive:
 
     def _files(self, sub: str | None) -> dict[str, _DriveFile]:
         return self._accounts.setdefault(sub or DEFAULT_SUB, {})
+
+    def _changed(self, sub: str | None, file_id: str):
+        self._changes.setdefault(sub or DEFAULT_SUB, []).append(file_id)
 
     def _tick(self) -> str:
         now = self._now
@@ -192,6 +202,7 @@ class FakeDrive:
         f = _DriveFile(f"file-{self._next_id:04d}", name, body, self._tick())
         self._files(sub)[f.id] = f
         self._ever.setdefault(sub or DEFAULT_SUB, set()).add(f.id)
+        self._changed(sub, f.id)
         return f
 
     def _named(self, sub: str | None, name: str) -> list[_DriveFile]:
@@ -234,6 +245,7 @@ class FakeDrive:
             files = self._named(sub, name)
             if files:
                 files[0].write(text, self._tick())
+                self._changed(sub, files[0].id)
                 return files[0].id
             return self._create(sub, name, text).id
 
@@ -360,6 +372,29 @@ class FakeDrive:
                 f = self._create(sub, name, content)
                 return 200, f.meta(_fields_of(query))
 
+        if req.method == "GET" and path.endswith("/drive/v3/changes/startPageToken"):
+            if self.fail_changes is not None:
+                return self.fail_changes, None
+            with self._lock:
+                count = len(self._changes.get(sub or DEFAULT_SUB, []))
+            return 200, {"kind": "drive#startPageToken", "startPageToken": str(count)}
+        if req.method == "GET" and path.endswith("/drive/v3/changes"):
+            if self.fail_changes is not None:
+                return self.fail_changes, None
+            at = query.get("pageToken", [""])[0]
+            with self._lock:
+                log = list(self._changes.get(sub or DEFAULT_SUB, []))
+            if not at.isdigit() or int(at) > len(log):
+                return 400, None
+            size = int(query.get("pageSize", ["100"])[0])
+            after = log[int(at):]
+            out = {"kind": "drive#changeList", "changes": [{"fileId": i} for i in after[:size]]}
+            if len(after) > size:
+                out["nextPageToken"] = str(int(at) + size)
+            else:
+                out["newStartPageToken"] = str(len(log))
+            return 200, out
+
         if "/files/" not in path:
             return 400, None
         file_id = urllib.parse.unquote(path.rsplit("/files/", 1)[1])
@@ -374,9 +409,11 @@ class FakeDrive:
                 return 200, f.meta(_fields_of(query))
             if req.method == "PATCH" and query.get("uploadType") == ["media"]:
                 f.write(req.post_data or "", self._tick())
+                self._changed(sub, f.id)
                 return 200, f.meta(_fields_of(query))
             if req.method == "DELETE":
                 del self._files(sub)[file_id]
+                self._changed(sub, file_id)
                 return 204, None
         return 400, None
 
@@ -1493,6 +1530,50 @@ def test_visible_app_receives_other_devices_edits_every_30s_without_uploading(br
         page_b.context.close()
 
 
+def test_quiet_pull_asks_the_change_list_and_lists_only_after_a_change(browser, fake_drive, fake_oauth):
+    """앱이 보이는 동안의 받기만 하는 동기화는 먼저 드라이브의 변경 목록에 묻고, 바뀐 것이 없으면 목록을 받지 않는다. 다른
+    기기가 북마크를 고친 뒤의 받기는 목록을 받아 그 북마크를 보인다(ADR-081 §2). B의 시계를 앞당겨 기다리지 않는다."""
+    fake_drive.reset()
+    page_a = _make_page(browser, fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth)
+    page_b.clock.install()
+    try:
+        for page in (page_a, page_b):
+            _load(page)
+            _enable_sync(page)
+            _wait_idle(page)
+        _sync_now(page_a)   # A's files and B's are both on Drive and read by each other
+        _sync_now(page_b)
+        b_drive: list[str] = []
+        page_b.on("request", lambda r: b_drive.append(r.url) if "googleapis.com/drive/" in r.url else None)
+
+        def pull() -> list[str]:
+            """One receive-only cycle of B: its Drive requests, as paths."""
+            start = len(b_drive)
+            pulls = page_b.evaluate("() => (window.syncDebugLog.dump().match(/\\] PULL$/gm) || []).length")
+            page_b.clock.fast_forward(41_000)
+            page_b.wait_for_function(
+                """(n) => (window.syncDebugLog.dump().match(/\\] PULL$/gm) || []).length > n
+                         && window.driveSync.getStatus() === 'IDLE'""", arg=pulls, timeout=10_000)
+            return [urllib.parse.urlparse(u).path.rsplit("/drive/v3", 1)[-1] for u in b_drive[start:]]
+
+        assert pull() == ["/changes/startPageToken", "/files"], "페이지 토큰이 없는 첫 받기는 시작 페이지 토큰을 받고 목록을 받는다"
+        assert pull() == ["/changes"], "바뀐 것이 없으면 변경 목록에만 묻는다"
+
+        _add_bookmark(page_a, "Exodus 3")
+        _sync_now(page_a)
+        assert "Exodus 3" not in _bookmark_names(page_b)
+        paths = pull()
+        assert paths[:3] == ["/changes", "/changes/startPageToken", "/files"], paths
+        assert "Exodus 3" in _bookmark_names(page_b)
+        assert pull() == ["/changes"]
+        dump = page_b.evaluate("() => window.syncDebugLog.dump()")
+        assert "CHANGES http:200 changed:true" in dump and "CHANGES http:200 changed:false" in dump
+    finally:
+        page_a.context.close()
+        page_b.context.close()
+
+
 def test_next_chapter_does_not_sync(browser, fake_drive, fake_oauth):
     """장에서 다음 장으로 옮기는 것은 읽던 화면을 떠나는 것이 아니다."""
     page = _connected_on_chapter(browser, fake_drive, fake_oauth)
@@ -1587,7 +1668,9 @@ def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
 class CheckDrive:
     """The test file 「드라이브 확인」 makes, lists, updates and deletes (js/app/drive-check.js). Registered after `_wire`, it
     answers the check's requests first and passes the sync's own to `FakeDrive` (`route.fallback`). The check asks for the
-    `size` field, which the sync never does, or names its own file. Lists show changes at once; the lag is unit-tested."""
+    `size` field, which the sync never does, or names its own file. Lists show changes at once; the lag is unit-tested.
+    The change list answers 400 on this page, as it did before `FakeDrive` had one: the check goes on without it (its
+    test file is not in `FakeDrive`'s change list), and a pull here lists as without a page token."""
 
     def __init__(self):
         self.file: dict | None = None
@@ -1597,6 +1680,10 @@ class CheckDrive:
         req = route.request
         url = req.url
         query = urllib.parse.unquote(urllib.parse.urlparse(url).query)
+        if "/drive/v3/changes" in urllib.parse.urlparse(url).path:
+            self.requests.append((req.method, url))
+            route.fulfill(status=400)
+            return
         ours = "size" in query or "fields=version" in query or "dev-check-" in query or "check-file-id" in url
         if not ours:
             route.fallback()
