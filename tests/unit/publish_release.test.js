@@ -134,6 +134,31 @@ test("pre는 prerelease로 만든다", () => {
   assert.notEqual(rel.make_latest, "true");
 });
 
+test("pre는 노트의 비교 링크를 이 빌드의 태그로 바꾸고, final은 그대로 둔다", () => {
+  // 정식 태그 2.3.13은 운영 배포가 끝나야 생긴다. pre-release의 링크는 이 빌드의 태그를 가리켜야 열린다(PR #952 리뷰).
+  const base = `https://github.com/${REPO}/compare/2.3.12...`;
+  const notes = [
+    "요약입니다.",
+    "",
+    `**전체 변경 내역**: ${base}2.3.13`,
+    `- 괄호 안 (${base}2.3.13) 끝`,
+    `- 이미 빌드 태그 ${base}2.3.13.1`,
+    `- 다른 버전 ${base}2.3.130`,
+    `- 링크가 아닌 2.3.12...2.3.13`,
+    "",
+  ].join("\n");
+  const pre = run(["2.3.13.4", COMMIT, "pre", "@NOTES"], absent("2.3.13.4"), { notes });
+  assert.equal(pre.status, 0, pre.stderr);
+  assert.equal(
+    payload(pre.calls, `${R}/releases`).body,
+    notes.replace(`: ${base}2.3.13\n`, `: ${base}2.3.13.4\n`).replace(`(${base}2.3.13)`, `(${base}2.3.13.4)`),
+  );
+  assert.equal(payload(pre.calls, `${R}/git/tags`).message, "2.3.13.4 pre-release\n\n요약입니다.\n", "태그 메시지는 그대로");
+  const final = run(["2.3.13", COMMIT, "final", "@NOTES", "제목"], absent("2.3.13"), { notes });
+  assert.equal(final.status, 0, final.stderr);
+  assert.equal(payload(final.calls, `${R}/releases`).body, notes);
+});
+
 test("final은 최신으로 만든다", () => {
   const r = run(["2.3.13", COMMIT, "final", "@NOTES", "제목"], absent("2.3.13"));
   assert.equal(r.status, 0, r.stderr);

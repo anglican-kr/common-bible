@@ -89,7 +89,7 @@
   - `release.py`: `version.json`과 `sw-version.js`를 올리고 커밋한다. `sw.js`가 `sw-version.js`를 `importScripts`로 가져와 셸 캐시 이름을 만든다(ADR-021).
   - `changelog.py`: 릴리스 노트용 변경 목록이다. 앱 git log와 data 서브모듈의 비교를 함께 보며, `--generate-notes`를 대신한다.
   - `release_notes.py`: 릴리스 PR 원장(머리말 `branch: release/X.Y.Z`)에서 「릴리스 노트 초안」 절을 찍는다. `--tag-title`이면 머리말의 `tag_title`만 찍는다. 원장이나 절이 없으면 종료 코드 3이다. 배포 워크플로가 태그와 Release의 노트를 만들 때 쓴다(ADR-072 §3).
-  - `publish_release.sh`: 태그와 Release를 만든다(`<태그> <커밋> <pre|final> <노트 파일> [제목]`). `gh api`만 쓰고, 태그가 이미 있으면 옮기지 않는다. 같은 커밋의 태그면 빠진 Release만 만든다. 배포 워크플로의 쓰기 잡이 이 파일 하나만 받아 실행한다.
+  - `publish_release.sh`: 태그와 Release를 만든다(`<태그> <커밋> <pre|final> <노트 파일> [제목]`). `gh api`만 쓰고, 태그가 이미 있으면 옮기지 않는다. 같은 커밋의 태그면 빠진 Release만 만든다. pre는 노트의 비교 링크 끝(`...X.Y.Z`)을 빌드 태그(`X.Y.Z.N`)로 바꾼다. 정식 태그는 운영 배포가 끝나야 생겨 그 전에는 링크가 열리지 않았다(PR #952 리뷰). 배포 워크플로의 쓰기 잡이 이 파일 하나만 받아 실행한다.
   - `deploy_plan.sh`: dev에 들어온 push가 새 빌드 커밋을 담는지 보고 `deploy=true`나 `deploy=false`를 찍는다(`<before> <빌드 커밋>`). 판정할 수 없으면 `true`다.
   - 세 스크립트의 시험은 `tests/unit/publish_release.test.js`, `tests/unit/deploy_plan.test.js`, `scripts/test_release_notes.py`다. 파이썬 시험은 `python3 -m unittest discover -s scripts -p 'test_*.py'`로 실행한다.
   - `serve.py`: History API 경로를 아는 로컬 서버다. e2e는 이 서버를 8080에 띄워 돌린다.

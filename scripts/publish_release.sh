@@ -5,7 +5,9 @@
 #
 # - 태그 메시지: 첫 줄은 pre가 「<태그> pre-release」, final이 「<태그> — <제목>」(제목이 없으면 「<태그>」),
 #   빈 줄 뒤에 노트의 첫 문단(첫 빈 줄 앞까지). 태그를 만든 사람은 API의 기본값이다.
-# - Release: 이름은 태그와 같고 본문은 노트 파일 전체다. final은 make_latest=true.
+# - Release: 이름은 태그와 같고 본문은 노트 파일 전체다. final은 make_latest=true. pre는 노트의 비교 링크
+#   (`compare/<앞 태그>...X.Y.Z`)의 끝을 이 빌드의 태그(X.Y.Z.N)로 바꾼다. 정식 태그 X.Y.Z는 운영 배포가 끝나야
+#   생겨, 그 전에는 pre-release의 링크가 열리지 않았다(PR #952 리뷰). 태그 메시지는 그대로다.
 # - 태그가 이미 있으면 가리키는 커밋을 풀어 비교한다. 같은 커밋이면 Release만 만들고(있으면 아무것도 하지 않는다),
 #   다른 커밋이면 pre는 아무것도 하지 않고 0으로 끝난다(빌드 도구만 바꾼 배포는 빌드 식별자가 앞 배포와 같다,
 #   머지로 시작하는 배포의 설계 §4). final은 1로 멈춘다.
@@ -118,7 +120,10 @@ if [ "$rc" -eq 0 ]; then
   exit 0
 fi
 if [ "$kind" = pre ]; then prerelease=true latest=false; else prerelease=false latest=true; fi
+# The version's own compare target (X.Y.Z, not X.Y.Z.N or X.Y.Z0) becomes this build's tag on a pre-release.
 jq -n --arg tag "$tag" --rawfile body "$notes" --argjson prerelease "$prerelease" --arg latest "$latest" \
-    '{tag_name: $tag, name: $tag, body: $body, prerelease: $prerelease, make_latest: $latest}' \
+    '($tag | sub("\\.[0-9]+$"; "") | gsub("\\."; "\\.")) as $ver
+     | (if $prerelease then $body | gsub("(?<head>/compare/[^\\s)]+?\\.\\.\\.)" + $ver + "(?!\\.?[0-9])"; "\(.head)\($tag)") else $body end) as $text
+     | {tag_name: $tag, name: $tag, body: $text, prerelease: $prerelease, make_latest: $latest}' \
   | api_post "$repo/releases" >/dev/null
 echo "Release $tag 를 만들었습니다."
