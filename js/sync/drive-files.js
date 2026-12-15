@@ -71,33 +71,39 @@
 
   /** @param {unknown} x @returns {boolean} */
   const isTime = (x) => typeof x === "number" && Number.isFinite(x);
-  // A setting or the reading position: { v, _u } with a time. Merged without one, a value stood over the empty default
-  // { v: null, _u: 0 } and stayed in the doc without a time (작업 5).
-  /** @param {unknown} x @returns {boolean} */
-  const isTimed = (x) => isRecord(x) && isTime(x._u);
 
-  // Whether `data` has the shape of the feature's data (what ownFiles writes, deviceInfo for the device file). What the
-  // merge reads apart, entry by entry, is checked as far as a wrong entry would harm the merged doc: a tombstone that is
-  // no number made the time of death NaN and dropped the bookmark here without leaving a tombstone (작업 5).
-  /** @param {FileKind} kind @param {unknown} data @returns {boolean} */
-  function shapeFits(kind, data) {
-    switch (kind) {
-      case "bookmarks":
-        return isRecord(data) && isRecord(data.items) && isRecord(data.tombstones) && Object.values(data.tombstones).every(isTime);
-      case "settings": return isRecord(data) && Object.values(data).every(isTimed);
-      case "position": return isTimed(data);
-      case "reading-log": return Array.isArray(data);
-      default: return isRecord(data);
-    }
-  }
+  // A setting or the reading position with a time: a _u that is no finite number reads as 0, what the merge reads it as
+  // (store-v2.js _time). Merged without one, a value stood over the empty default { v: null, _u: 0 } and stayed in the
+  // doc without a time (2단계 작업 5). ownFiles writes by this rule and unwrap reads by it (4단계 계획 해석 19, ADR-081
+  // §2). A new object when the time changes: the body or the doc given stays as it was.
+  /** @param {Record<string, unknown>} entry @returns {Record<string, unknown>} */
+  const timed = (entry) => (isTime(entry._u) ? entry : { ...entry, _u: 0 });
+  // The settings data with every entry timed and an entry that is no object left out, in the data's order. A new object;
+  // Object.fromEntries defines each key, so a key "__proto__" stays an entry.
+  /** @param {Record<string, unknown>} settings @returns {Record<string, unknown>} */
+  const timedSettings = (settings) => Object.fromEntries(Object.entries(settings)
+    .filter((e) => isRecord(e[1])).map(([key, entry]) => [key, timed(/** @type {Record<string, unknown>} */ (entry))]));
 
   // The data of a parsed body, or null to skip the file: another schemaVersion, another device than the name's, a data
-  // shape not the feature's, or no body (a body that was no JSON is passed as null).
+  // shape not the feature's, or no body (a body that was no JSON is passed as null). Settings and the reading position
+  // are read as ownFiles writes them (timed, timedSettings), as a new object with the body untouched: an earlier build
+  // uploaded entries without a time, and skipped, such a file kept its device from being cleaned up and a device that
+  // lost its file record from confirming its own settings file (4단계 계획 해석 19). A tombstone that is no number still
+  // skips the bookmark file: read as 0, it would bring the bookmark back; merged as it was, the time of death was NaN
+  // and dropped the bookmark here without leaving a tombstone (2단계 작업 5).
   /** @param {ParsedName} parsed @param {unknown} body @returns {unknown | null} */
   function unwrap(parsed, body) {
     if (!isRecord(body)) return null;
     if (body.schemaVersion !== SCHEMA_VERSION || body.deviceId !== parsed.deviceId) return null;
-    return shapeFits(parsed.kind, body.data) ? body.data : null;
+    const data = body.data;
+    switch (parsed.kind) {
+      case "bookmarks":
+        return isRecord(data) && isRecord(data.items) && isRecord(data.tombstones) && Object.values(data.tombstones).every(isTime) ? data : null;
+      case "settings": return isRecord(data) ? timedSettings(data) : null;
+      case "position": return isRecord(data) ? { ...timed(data) } : null;
+      case "reading-log": return Array.isArray(data) ? data : null;
+      default: return isRecord(data) ? data : null;
+    }
   }
 
   // ── The sync doc split by feature (해석 7) ────────────────────────────────
@@ -108,11 +114,6 @@
   // entry (an assignment would set the prototype).
   /** @param {object} o @param {(value: any) => unknown} [map] @returns {Record<string, unknown>} */
   const sortedObject = (o, map = (v) => v) => Object.fromEntries(Object.entries(o).sort(byKey).map(([k, v]) => [k, map(v)]));
-
-  // A setting or the reading position as written: a _u that is no finite number goes up as 0, what the merge reads it as
-  // (store-v2.js _time). Written as it was, the whole settings file was malformed to every other device (unwrap).
-  /** @param {Record<string, unknown>} entry @returns {Record<string, unknown>} */
-  const timed = (entry) => (isTime(entry._u) ? entry : { ...entry, _u: 0 });
 
   // This device's files but the device info file. Top-level fields this build does not know stay on the device. A
   // missing reading position is written as the empty one ({ v: null, _u: 0 }, what the merge reads for none), since
@@ -130,8 +131,7 @@
     });
     const tombstones = sortedObject(doc.bookmarks?.tombstones ?? {});
     // In the doc's order, which a save keeps: an unchanged settings file keeps its data hash.
-    const settings = Object.fromEntries(Object.entries(doc.settings ?? {})
-      .filter((e) => isRecord(e[1])).map(([key, entry]) => [key, timed(/** @type {Record<string, unknown>} */ (entry))]));
+    const settings = timedSettings(doc.settings ?? {});
     const lastRead = isRecord(doc.lastRead) ? timed(doc.lastRead) : { v: null, _u: 0 };
     const { log, ...progress } = /** @type {ReadingRecord} */ (doc.reading ?? {});
     /** @type {{ name: string, kind: FileKind, data: unknown }[]} */

@@ -519,6 +519,8 @@ export interface SyncStoreV2 {
   sameReading: (a: { reading?: unknown }, b: { reading?: unknown }) => boolean;
   loadReading: () => ReadingRecord;
   saveReading: (reading: ReadingRecord) => SaveOutcome;
+  /** The fields of a progress file's data this build does not know (not counts, partial, cheered, log); [] for data that is no object. */
+  unknownReadingFields: (data: unknown) => string[];
   migrateLegacyIfNeeded: () => void;
   /** Merges two docs; equal times go by the tie rule, which looks at the two copies only. The third argument is unused. */
   mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId?: string) => SyncDoc;
@@ -573,7 +575,7 @@ export interface SyncDriveFilesApi {
   ownName: (kind: FileKind, deviceId: string, year?: number) => string;
   /** The file body: JSON of { schemaVersion: 1, deviceId, data }. */
   wrap: (deviceId: string, data: unknown) => string;
-  /** The data of a parsed body; null when the body is not this file's (schemaVersion, deviceId, the feature's shape). */
+  /** The data of a parsed body; null when the body is not this file's (schemaVersion, deviceId, the feature's shape). Settings and the reading position come back as a new object with a _u that is no finite number read as 0 and a setting that is no object left out. */
   unwrap: (parsed: ParsedName, body: unknown) => unknown | null;
   /** This device's files but the device info file; the read log has one a year (UTC). */
   ownFiles: (doc: SyncDoc, deviceId: string) => { name: string; kind: FileKind; data: unknown }[];

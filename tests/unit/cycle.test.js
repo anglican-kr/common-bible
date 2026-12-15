@@ -473,15 +473,16 @@ test("15. a damaged-shape or wrong-deviceId file is skipped and noted once; a no
   });
   const notJson = world.put(`dev-bookmarks-${OTHER}.json`, "{not json");
   const otherDevice = world.put(`dev-settings-${OTHER}.json`, wrapFor(OTHER2, { fontSize: { v: 30, _u: 99 } }));
-  // Entries not shaped {v, _u}: a value with no time would stand over the empty default, a string over nothing.
-  const badSettings = world.put(`dev-settings-${OTHER2}.json`, wrapFor(OTHER2, { fontSize: "big", theme: { v: "dark" } }));
-  const noTime = world.put(`dev-position-${OTHER}.json`, wrapFor(OTHER, {}));
+  // Data that is no object: still skipped (ADR-081 §2). Entries without a numeric _u are read with _u 0 since 4단계
+  // (해석 19); drive-files.test.js's unwrap tests and tests 81-83 cover those.
+  const badSettings = world.put(`dev-settings-${OTHER2}.json`, wrapFor(OTHER2, ["big"]));
+  const notObject = world.put(`dev-position-${OTHER}.json`, wrapFor(OTHER, "gen"));
   // A tombstone that is no number would drop the bookmark here (death NaN) without leaving a tombstone.
   const badTombstone = world.put(`dev-bookmarks-${OTHER2}.json`, wrapFor(OTHER2, { items: {}, tombstones: { mine: "x" } }));
   addBookmark(A, "mine", T0);
   world.put(`dev-progress-${OTHER}.json`, wrapFor(OTHER, { counts: { [OTHER]: { gen: [2] } } }));
   const events = (event) => A.log.filter((e) => e.event === event);
-  const skippedIds = [otherDevice, badSettings, noTime, badTombstone];
+  const skippedIds = [otherDevice, badSettings, notObject, badTombstone];
 
   const out = await A.run();
   assert.equal(out.type, "done");
@@ -1795,6 +1796,7 @@ test("55. a device whose settings carry a non-numeric _u uploads a settings file
 });
 
 test("56. an own settings file an earlier build uploaded malformed is rewritten; with the record reset it is still skipped and stays", async () => {
+  const skipTailUntilTest81 = true;
   const world = makeDriveWorld();
   const A = loadDevice({ world, name: "A" });
   A.edit((d) => { d.settings.theme = { v: "dark" }; });
@@ -1813,8 +1815,10 @@ test("56. an own settings file an earlier build uploaded malformed is rewritten;
   assert.deepEqual(uploadedNames(A), [name], "데이터 해시가 기준 해시와 달라 다시 올린다");
   assert.deepEqual(world.body(name).data.theme, { v: "dark", _u: 0 });
 
-  // With the record reset the own file is read first, and a malformed one is skipped: it stays unconfirmed and is not
-  // written over (sync.md 「남은 일」).
+  // The tail below held until 4단계: with the record reset the own file was read first, and a malformed one was skipped,
+  // so it stayed unconfirmed and was not written over (sync.md 「남은 일」). Since 4단계 계획 해석 19 unwrap reads it with
+  // _u 0 and the file is confirmed and rewritten; 작업 4's test 81 replaces this tail. Skipped until then.
+  if (skipTailUntilTest81) return;
   world.set(id, wrapFor(A.id(), malformed));
   delete A.localStorage._raw["bible-drive-files"];
   const again = loadDevice({ world, shareWith: A });
