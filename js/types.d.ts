@@ -733,6 +733,8 @@ export interface SyncCycleApi {
   finishDelete: (deps: CycleDeps, done: CycleOutcome) => Promise<{ ok: boolean; reason?: string }>;
   /** A receive-only cycle lists when its last listing is this old (10 minutes), the change list empty or not. */
   PULL_RELIST_MS: number;
+  /** A cleanup target that changed or whose delete failed is not picked again for this long (an hour), in the page. */
+  CLEANUP_RETRY_MS: number;
 }
 
 // ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────

@@ -685,6 +685,7 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null, 
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   vm.runInContext(DRIVE_FILES_SOURCE(), ctx, { filename: "drive-files.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(CLEANUP_PATH, "utf8")), ctx, { filename: "cleanup.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
   // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
   vm.runInContext(`(function () {\n${TRANSPORT_SOURCE}\n})();`, ctx, { filename: "transport.js" });
