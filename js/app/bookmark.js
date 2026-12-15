@@ -89,7 +89,7 @@ import { initBookmarkMenu, exportBookmarks } from "./bookmark-menu.js";
 // the three drawer/header callbacks the tree reaches back for via initBookmarkTree.
 import {
   initBookmarkTree,
-  renderBookmarkTree, _rerenderActiveBookmarkTree, renderBookmarksView,
+  renderBookmarkTree, _rerenderActiveBookmarkTree, renderBookmarksView, collapseReadingFolder,
 } from "./bookmark-tree.js";
 
 
@@ -357,6 +357,7 @@ function openBookmarkDrawer(bookId, chapter, returnFocusEl) {
   const inChapter = bookId && chapter;
   $bmSaveChapterBtn.disabled = !inChapter;
   $bmSelectVersesBtn.disabled = !inChapter;
+  collapseReadingFolder();   // 목록을 열 때마다 「읽던 위치」 폴더를 접는다(ADR-069 §5)
   _rerenderActiveBookmarkTree();
   drawerOverlay.open(returnFocusEl);
 }

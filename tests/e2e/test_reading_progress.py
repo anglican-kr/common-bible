@@ -19,7 +19,7 @@ Covers:
   - 성서 목록의 책 링크는 읽던 장과 절로 간다(ADR-069 §4). 스크롤을 되살리는 장(뒤로 가기, 업데이트)은 `?at=`의 절로 옮기지
     않고, 업데이트 뒤에는 이어읽기가 기억한 절을 남긴다. 같은 기록으로는 성서 목록을 다시 그리지 않는다
   - 북마크 목록 맨 끝의 「읽던 위치」 폴더: 정렬과 상관없는 자리, 성서 차례와 완독 배지, 고칠 수 없음, 선택 모드(스크린 리더에도
-    비활성), 기기에 남는 펼침(ADR-069 §5)
+    비활성), 목록을 열 때마다 접힘(ADR-069 §5)
 """
 
 import datetime
@@ -775,7 +775,8 @@ def test_읽던_위치_폴더는_정렬과_상관없이_맨_끝에_있다(browse
 def test_읽던_위치_폴더는_성서_차례로_책을_보이고_완독_배지를_단다(browser):
     """읽기 시작한 책마다 북마크 하나를 성서 차례로 보이고, 책 차례 설정(외경을 구약에 섞기)을 따른다. 행은 책 이름과 읽던 위치를
     보이고 완독한 책에는 배지(✓, 두 번부터 ✓N)를 단다. 배지는 스크린 리더가 읽지 않고, 링크 이름의 완독 횟수가 뜻을 전한다
-    (ADR-069 §5). 누르면 성서 목록과 같은 곳으로 가고, 그 화면에서 열면 폴더가 펼쳐져 그 행이 지금 화면으로 표시된다."""
+    (ADR-069 §5). 누르면 성서 목록과 같은 곳으로 가고, 그 화면에서 다시 열어도 폴더는 접혀 있으며 펼치면 그 행이 지금 화면으로
+    표시된다."""
     ctx = _seed_reading(browser, _READING)
     page = ctx.new_page()
     try:
@@ -805,11 +806,11 @@ def test_읽던_위치_폴더는_성서_차례로_책을_보이고_완독_배지
         page.wait_for_selector("article.chapter-text .verse")
         assert page.evaluate("() => location.pathname + location.search") == "/gen/3?at=7"
 
-        # 그 장에서 다시 열면 펼쳐 둔 기록이 없어도 펼쳐지고, 그 책의 행이 지금 화면으로 표시된다
-        page.evaluate("() => localStorage.removeItem('bible-reading-folder-expanded')")
+        # 그 장에서 다시 열면 앞서 펼쳤어도, 지금 화면이 안의 북마크여도 접혀 있다. 펼치면 그 책의 행이 지금 화면으로 표시된다
         page.locator(".title-bookmark-btn").click()
         page.wait_for_selector("#bookmark-drawer:not([hidden])")
-        assert page.get_attribute(folder, "aria-expanded") == "true"
+        assert page.get_attribute(folder, "aria-expanded") == "false"
+        page.click(f"{folder} > .bm-folder-row")
         assert [r["active"] for r in page.evaluate(READING_ROWS, DRAWER)] == [True, False, False, False]
     finally:
         ctx.close()
@@ -935,34 +936,44 @@ def test_선택_모드에서_읽던_위치_행은_아무것도_하지_않는다(
         ctx.close()
 
 
-def test_읽던_위치_폴더의_펼침은_기기에_남는다(browser):
-    """펼치고 접은 상태는 이 기기의 키에 두어 다시 그려도 그대로다. 패널의 방향 키로 펼치고 접어도 같다. 동기화 문서의 북마크에는
-    이 폴더가 없다(ADR-069 §5)."""
+def test_읽던_위치_폴더는_목록을_열_때마다_접혀_있다(browser):
+    """펼치고 접은 상태는 목록을 보는 동안에는 다시 그려도(동기화 병합) 그대로다. 패널의 방향 키로 펼치고 접어도 같다. 기기에는
+    남기지 않아, 패널을 닫고 다시 열거나 작은 화면의 북마크 탭으로 다시 오면 접혀 있다. 펼침을 기억하던 옛 키가 남은 기기에서도
+    접혀 있고, 그 키는 지운다. 동기화 문서의 북마크에는 이 폴더가 없다(ADR-069 §5, 사용자 결정 2026-12-15)."""
+    old_key = "() => localStorage.getItem('bible-reading-folder-expanded')"
     ctx = _seed_reading(browser, _READING)
+    ctx.add_init_script("localStorage.setItem('bible-reading-folder-expanded', '1');")   # 2026-12-15 전에 펼쳐 둔 기기
     try:
         page = ctx.new_page()
         _open_drawer_on_book_list(page)
         _save_bookmarks(page, _SAVED)
         folder = f"{DRAWER} > .bm-reading-folder"
 
-        def state():
-            return (page.get_attribute(folder, "aria-expanded"),
-                    page.evaluate("() => localStorage.getItem('bible-reading-folder-expanded')"))
+        def expanded():
+            return page.get_attribute(folder, "aria-expanded")
 
-        assert state() == ("false", None)
+        assert expanded() == "false"
+        assert page.evaluate(old_key) is None
         page.click(f"{folder} > .bm-folder-row")
-        assert state() == ("true", "1")
-        page.evaluate("() => renderBookmarkTree()")
-        assert state() == ("true", "1")
+        assert expanded() == "true"
+        page.evaluate("() => window.rerenderActiveBookmarkTree()")   # 동기화 병합처럼 목록을 보는 동안 다시 그린다
+        assert expanded() == "true"
 
         page.focus(folder)
         page.keyboard.press("ArrowLeft")
-        assert state() == ("false", None)
-        page.evaluate("() => renderBookmarkTree()")
-        assert state() == ("false", None)
+        assert expanded() == "false"
+        page.evaluate("() => window.rerenderActiveBookmarkTree()")
+        assert expanded() == "false"
         page.focus(folder)
         page.keyboard.press("ArrowRight")
-        assert state() == ("true", "1")
+        assert expanded() == "true"
+
+        page.evaluate("() => closeBookmarkDrawer()")
+        page.wait_for_selector("#bookmark-drawer", state="hidden")
+        page.evaluate("() => openBookmarkDrawer(null, null)")
+        page.wait_for_selector("#bookmark-drawer:not([hidden])")
+        assert expanded() == "false"
+        assert page.evaluate(old_key) is None
 
         doc = page.evaluate("() => localStorage.getItem('bible-bookmarks-v2')")
         assert "읽던 위치" not in doc
@@ -970,10 +981,27 @@ def test_읽던_위치_폴더의_펼침은_기기에_남는다(browser):
     finally:
         ctx.close()
 
+    # 작은 화면: 북마크 탭을 떠났다가 앱 안에서 다시 오면 접혀 있다
+    ctx = _seed_reading(browser, _READING, **_MOBILE)
+    try:
+        page = ctx.new_page()
+        _open_bookmarks_view(page)
+        folder = f"{FULL_VIEW} > .bm-reading-folder"
+        page.click(f"{folder} > .bm-folder-row")
+        page.evaluate("() => window.rerenderActiveBookmarkTree()")
+        assert page.get_attribute(folder, "aria-expanded") == "true"
+        page.evaluate("() => navigate('/settings')")
+        page.wait_for_selector(FULL_VIEW, state="detached")
+        page.evaluate("() => navigate('/bookmarks')")
+        page.wait_for_selector(folder)
+        assert page.get_attribute(folder, "aria-expanded") == "false"
+    finally:
+        ctx.close()
+
 
 def test_선택_모드에서는_키보드로도_읽던_위치_폴더를_펼치거나_접지_않는다(browser):
-    """선택 모드의 폴더는 눌러도 펼침이 바뀌지 않으므로, 패널의 방향 키와 Enter, 스페이스로도 바뀌지 않고 기기의 키에도 적지 않는다.
-    초점은 그대로 옮겨 다닌다. 선택 모드를 끝내면 키로 다시 펼친다(ADR-069 §5, 코드 리뷰 2026-12-04)."""
+    """선택 모드의 폴더는 눌러도 펼침이 바뀌지 않으므로, 패널의 방향 키와 Enter, 스페이스로도 바뀌지 않는다. 초점은 그대로 옮겨
+    다닌다. 선택 모드를 끝내면 키로 다시 펼친다(ADR-069 §5, 코드 리뷰 2026-12-04)."""
     ctx = _seed_reading(browser, _READING)
     try:
         page = ctx.new_page()
@@ -981,20 +1009,16 @@ def test_선택_모드에서는_키보드로도_읽던_위치_폴더를_펼치�
         _save_bookmarks(page, _SAVED)
         folder = f"{DRAWER} > .bm-reading-folder"
 
-        def state():
-            return (page.get_attribute(folder, "aria-expanded"),
-                    page.evaluate("() => localStorage.getItem('bible-reading-folder-expanded')"))
-
         page.evaluate("async () => (await import('/js/app/bookmark-select.js')).enterBookmarkSelectMode()")
         page.wait_for_selector("#bm-select-bar:not([hidden])")
         for key in ("Enter", " ", "ArrowRight"):
             page.focus(folder)
             page.keyboard.press(key)
-            assert state() == ("false", None), key
+            assert page.get_attribute(folder, "aria-expanded") == "false", key
         page.evaluate("async () => (await import('/js/app/bookmark-select.js')).exitBookmarkSelectMode()")
         page.focus(folder)
         page.keyboard.press("Enter")
-        assert state() == ("true", "1")
+        assert page.get_attribute(folder, "aria-expanded") == "true"
     finally:
         ctx.close()
 

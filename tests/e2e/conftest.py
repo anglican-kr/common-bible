@@ -38,7 +38,7 @@ CLEAR_APP_STORAGE = """
     'bible-lectionary-track', 'bible-lectionary-cards-folded',
     'bible-start-page', 'bible-lectionary-alt-show', 'bible-baptismal-saint', 'bible-parish',
     'bible-offline-save', 'bible-keep-awake-minutes', 'bible-auto-update',
-    'bible-audio-heard', 'bible-reading-folder-expanded',
+    'bible-audio-heard',
     'bible-sync-account',
     'bible-drive-files', 'bible-sync-doc-hash',
   ];

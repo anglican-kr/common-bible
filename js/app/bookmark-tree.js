@@ -25,7 +25,7 @@
 /** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
 
 const { _$, el, clearNode, emptyState, chUnit } = window.appHelpers;
-const { loadBookmarks, loadReadingFolderExpanded, saveReadingFolderExpanded } = window.appStorage;
+const { loadBookmarks } = window.appStorage;
 
 import {
   sortBookmarkNodes, getBookmarkSort, markBookmarkViewed, _forgetViewed,
@@ -448,9 +448,19 @@ function _buildEmptyState() {
 // 「읽던 위치」 폴더는 저장된 북마크가 아니라 읽기 기록에서 그릴 때마다 만든다. 그래서 내보내기, 가져오기, 동기화 병합이 이 폴더를
 // 모르고, 지우거나 고칠 대상도 없다. 행은 저장된 항목의 행 함수와 따로 만든다: 수정과 삭제 단추, 밀어서 버튼 보기, 끌기 손잡이,
 // 선택 원, 모아 읽기 단추가 없다. `data-id`도 두지 않는다. 끌어 놓을 자리(bookmark-gestures.js `closest("[data-id]")`)와 선택
-// 모드의 원과 수(bookmark-select.js, 저장된 목록에서 센다)가 이 행을 보지 않는다. 펼침만 기기의 키에 둔다.
+// 모드의 원과 수(bookmark-select.js, 저장된 목록에서 센다)가 이 행을 보지 않는다.
 
 const READING_FOLDER_NAME = "읽던 위치";
+
+// 「읽던 위치」 폴더는 북마크 목록을 열 때마다 접혀 있다. 펼침은 목록을 보는 동안에만 둔다(ADR-069 §5, 사용자 결정 2026-12-15).
+// Held here, not in storage, so a re-render while the list stays open (a sync merge, a rename) keeps it open;
+// collapseReadingFolder clears it when the drawer or the full view opens.
+let _readingFolderOpen = false;
+
+/** Fold the 읽던 위치 folder for a list about to open: the drawer (openBookmarkDrawer) and the full view. */
+function collapseReadingFolder() {
+  _readingFolderOpen = false;
+}
 
 /**
  * One bookmark per started book: the book's name and reading place, linking where the book list links (ADR-069 §4).
@@ -509,8 +519,9 @@ function _buildReadingFolder(books, reading) {
     }
   }
   if (!items.length) return null;
-  // Open when the screen is one of its bookmarks, as a saved folder with an active bookmark is (_hasActiveDescendant).
-  const expanded = items.some((li) => li.querySelector(".bm-active")) || loadReadingFolderExpanded();
+  // Unlike a saved folder (_hasActiveDescendant), the screen being one of its bookmarks does not open it: that is
+  // nearly every time the list opens over a chapter (ADR-069 §5).
+  const expanded = _readingFolderOpen;
   const li = el("li", {
     role: "treeitem",
     className: "bm-folder bm-reading-folder",
@@ -524,7 +535,7 @@ function _buildReadingFolder(books, reading) {
   content.appendChild(toggle);
   content.appendChild(el("span", { className: "bm-folder-name" }, READING_FOLDER_NAME));
   row.appendChild(content);
-  // No _setupDragHandle: it would wire swipe-to-reveal and drag-to-reorder. A tap only folds (saved by _toggleFolder).
+  // No _setupDragHandle: it would wire swipe-to-reveal and drag-to-reorder. A tap only folds (kept by _toggleFolder).
   row.addEventListener("click", () => {
     if (_bmSelectMode) return;   // 선택 모드에서는 고를 수 없고 펼침도 바꾸지 않는다(ADR-069 §5)
     _toggleFolder(li);
@@ -631,6 +642,7 @@ function renderBookmarksView() {
   const tree = el("ul", { id: "bookmarks-view-tree", role: "tree", className: "bm-tree", "aria-label": "북마크 목록" });
   panel.appendChild(tree);
   $app.appendChild(panel);
+  collapseReadingFolder();
   renderBookmarkTree(tree);
 }
 
@@ -668,9 +680,9 @@ function _toggleFolder(li) {
   const newExpanded = li.getAttribute("aria-expanded") !== "true";
   li.setAttribute("aria-expanded", String(newExpanded));
   if (toggle) toggle.replaceChildren(_buildFolderToggleIcon(newExpanded));
-  // The 읽던 위치 folder keeps its state on this device, by tap or by arrow key (ADR-069 §5). A saved folder's tap
-  // stores it in the bookmark itself (_buildFolderItem); its arrow keys do not.
-  if (li.classList.contains("bm-reading-folder")) saveReadingFolderExpanded(newExpanded);
+  // The 읽던 위치 folder keeps its state, by tap or by arrow key, until the list opens again (ADR-069 §5). A saved
+  // folder's tap stores it in the bookmark itself (_buildFolderItem); its arrow keys do not.
+  if (li.classList.contains("bm-reading-folder")) _readingFolderOpen = newExpanded;
 }
 
 // Tap on empty drawer area closes any revealed mobile-swipe actions.
@@ -746,5 +758,5 @@ $bookmarkDrawerBody.addEventListener("keydown", (e) => {
 
 export {
   initBookmarkTree,
-  renderBookmarkTree, _rerenderActiveBookmarkTree, renderBookmarksView,
+  renderBookmarkTree, _rerenderActiveBookmarkTree, renderBookmarksView, collapseReadingFolder,
 };
