@@ -39,7 +39,7 @@ const EMAIL = "someone@example.com";
  * `changePageSize` a page. Page tokens are `tok-<index>`, so the report can be searched for them. `sameBytes`: what an update
  * with the bytes the file already holds does: "bump" stores a new version like any update, "keep" changes nothing (same
  * version, md5Checksum and modifiedTime, no change) and answers with the file as it was.
- * @param {{ createLag?: number, updateLag?: number, changeLag?: number, changePageSize?: number, sameBytes?: "bump" | "keep", fail?: (req: { method: string, url: URL, n: number }) => number | "throw" | undefined | { status: number, body: any }, files?: any[] }} [opts]
+ * @param {{ createLag?: number, updateLag?: number, changeLag?: number, changePageSize?: number, sameBytes?: "bump" | "keep", fail?: (req: { method: string, url: URL, n: number, body?: string }) => number | "throw" | undefined | { status: number, body: any }, files?: any[] }} [opts]
  */
 function fakeDrive({ createLag = 0, updateLag = 0, changeLag = 0, changePageSize = 100, sameBytes = "bump", fail, files = [] } = {}) {
   let t = Date.UTC(2026, 11, 14, 12, 0, 0);
@@ -89,7 +89,7 @@ function fakeDrive({ createLag = 0, updateLag = 0, changeLag = 0, changePageSize
     requests.push({ method, url: url.href, bytes, body: typeof init.body === "string" ? init.body : undefined, auth: headers.Authorization });
     t += 100;
     n++;
-    const failed = fail?.({ method, url, n });
+    const failed = fail?.({ method, url, n, body: typeof init.body === "string" ? init.body : undefined });
     if (failed === "throw") throw new TypeError("Failed to fetch");
     // Headers arrived, then the connection dropped while the body was read.
     if (failed === "cut") return /** @type {any} */ ({ status: 200, text: async () => { throw new TypeError("network error"); } });
@@ -428,9 +428,48 @@ test("runDriveCheck: 같은 내용을 다시 올려도 드라이브가 그대로
   assert.deepEqual(drive.remaining(), []);
 });
 
+test("runDriveCheck: 드라이브가 version을 그대로 두어도 목록이 늦으면 두 번째 응답의 version이 보일 때까지 기다린다", async () => {
+  // The first identical upload changes the content (the step before uploaded 300KB), so a list that lags past SAME_WAIT_MS
+  // still shows the version before it. Reading that list once would report its older modifiedTime.
+  const drive = fakeDrive({ sameBytes: "keep", updateLag: 3_000 });
+  const { report } = await runWithSleeps(drive);
+  const line = report.split("\n").find((l) => l.startsWith("같은 내용을 다시 올린 뒤 목록 "));
+  assert.ok(line, report);
+  assert.match(line, /^같은 내용을 다시 올린 뒤 목록 \d+\.\ds\((\d+)번째 목록\) modifiedTime-첫 응답:\+0\.0s, 두 번째 응답과 version 같음, md5 같음$/);
+  assert.ok(Number(/\((\d+)번째 목록\)/.exec(line)?.[1]) > 1, line);
+  assert.deepEqual(drive.remaining(), []);
+});
+
+test("runDriveCheck: 다시 올린 응답에 version이 없으면 목록을 읽지 않는다고 적는다", async () => {
+  /** @type {string | undefined} */
+  let prev;
+  const drive = fakeDrive({
+    fail: ({ method, body }) => {
+      if (method !== "PATCH") return undefined;
+      const again = body !== undefined && body === prev;
+      prev = body;
+      return again ? { status: 200, body: { id: "x", md5Checksum: "m" } } : undefined;
+    },
+  });
+  const report = await runDriveCheck(drive.env());
+  assert.match(report, /^같은 내용 다시 올리기 http:200 \d+ms version:9→없음 /m);
+  assert.ok(report.split("\n").includes("다시 올린 응답에 version이 없어 목록은 읽지 않음"), report);
+  assert.ok(!report.includes("같은 내용을 다시 올린 뒤 목록"), report);
+  assert.deepEqual(drive.remaining(), []);
+});
+
 test("runDriveCheck: 같은 내용 다시 올리기가 실패하면 상태를 적고 이어 간다", async () => {
-  let k = 0;
-  const drive = fakeDrive({ fail: ({ method, url }) => method === "PATCH" && !url.search.endsWith("fields=version") && ++k === 3 ? 503 : undefined });
+  // Fail only the PATCH whose body repeats the one before it: the second upload of the same content.
+  /** @type {string | undefined} */
+  let prev;
+  const drive = fakeDrive({
+    fail: ({ method, body }) => {
+      if (method !== "PATCH") return undefined;
+      const again = body !== undefined && body === prev;
+      prev = body;
+      return again ? 503 : undefined;
+    },
+  });
   const report = await runDriveCheck(drive.env());
   assert.match(report, /^같은 내용 다시 올리기 http:503 \d+ms version:9→없음 md5:없음 modifiedTime:읽을 수 없음$/m);
   assert.ok(!report.includes("같은 내용을 다시 올린 뒤 목록"), report);

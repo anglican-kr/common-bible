@@ -491,11 +491,12 @@ export async function runDriveCheck(env) {
         + `md5:${sa.body?.md5Checksum && sb.body?.md5Checksum ? (sa.body.md5Checksum === sb.body.md5Checksum ? "그대로" : "바뀜") : "없음"} `
         + `modifiedTime:${Number.isNaN(mta) || Number.isNaN(mtb) ? "읽을 수 없음" : signed(mtb - mta)}`);
       if (sb.status === 200 && vb !== undefined) {
-        // 정리하는 기기는 목록의 modifiedTime을 읽는다. version이 바뀌었으면 목록에 그 version이 보이기를 기다리고, 그대로면 한 번 읽는다.
+        // 정리하는 기기는 목록의 modifiedTime을 읽는다. 목록에 두 번째 응답의 version이 보이기를 기다린다. version이 그대로여도 기다린다:
+        // 첫 번째 올리기는 내용을 바꿨으므로, 목록이 늦으면 그 앞의 version과 modifiedTime이 보인다.
         // version이 그대로면 변경 목록은 기다리지 않는다: 이 파일의 변경은 첫 번째 올리기의 것과 같은 version을 담아 둘을 구별할 수 없다.
         step("다시 올린 뒤 목록 읽기");
         const moved = vb !== va;
-        const back = listWaiter(env, name, moved ? (f) => f?.version === vb : (f) => f !== null);
+        const back = listWaiter(env, name, (f) => f?.version === vb);
         const backChg = moved && chg ? changesWaiter(env, chg, (c) => mine(c) && c.file?.version === vb, mine) : null;
         await waitAll(env, [back, backChg]);
         if (back.ok) {
@@ -503,11 +504,9 @@ export async function runDriveCheck(env) {
           out.push(`같은 내용을 다시 올린 뒤 목록 ${sec(back.waited)}(${back.tries}번째 목록) `
             + `modifiedTime-첫 응답:${Number.isNaN(mta) || Number.isNaN(mtl) ? "읽을 수 없음" : signed(mtl - mta)}, `
             + `두 번째 응답과 version ${back.file.version === vb ? "같음" : `다름(${back.file.version ?? "없음"})`}, `
-            + `md5 ${back.file.md5Checksum === sb.body.md5Checksum ? "같음" : "다름"}`);
+            + `md5 ${back.file.md5Checksum && sb.body.md5Checksum ? (back.file.md5Checksum === sb.body.md5Checksum ? "같음" : "다름") : "없음"}`);
         } else {
-          out.push(moved
-            ? `다시 올린 version이 ${sec(WAIT_MS)} 안에 목록에 보이지 않음(목록 version:${back.file?.version ?? "?"})`
-            : `같은 내용을 다시 올린 뒤 목록에서 시험 파일을 읽지 못함(http:${back.status})`);
+          out.push(`다시 올린 version이 ${sec(WAIT_MS)} 안에 목록에 보이지 않음(http:${back.status}, 목록 version:${back.file?.version ?? "?"})`);
         }
         if (moved) {
           changesLine(backChg, "다시 올린 version이",
@@ -516,6 +515,8 @@ export async function runDriveCheck(env) {
         } else if (chg) {
           out.push("다시 올린 내용은 version이 그대로라 변경 목록에서 기다리지 않음");
         }
+      } else if (sb.status === 200) {
+        out.push("다시 올린 응답에 version이 없어 목록은 읽지 않음");
       }
     }
 
