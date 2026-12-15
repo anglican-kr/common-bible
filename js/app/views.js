@@ -710,19 +710,35 @@ function fitTextIn(holder, room) {
 
 /**
  * The small layout's date bar: the cell left of the buttons takes the leftover width (CSS flex), and each month or date shown in it gets
- * the longest length that fits. While the drop-down calendar is open its title button stands there instead (calendar.js
- * `mountPickerHead`); its chevron and gap take room too. A holder that is not shown (the bar's own date then) is fitted when it shows.
+ * the longest length that fits beside the ‹ › that follow it (ADR-085 §1). While the drop-down calendar is open its title button and
+ * steps stand there instead (calendar.js `mountPickerHead`); the title's chevron and gap take room too. A holder that is not shown (the
+ * bar's own date then) is fitted when it shows. The chosen length is held at the width of its longest text (its probe), the open
+ * calendar's title with its chevron, so ‹ › stay put from date to date (ADR-085 §2).
  * @param {HTMLElement} cell
  */
 function fitDateCell(cell) {
-  const room = cell.clientWidth;
+  let steps = 0;
+  for (const b of cell.querySelectorAll(":scope > .lect-datenav-btn, :scope > .cal-picker-step")) {
+    if (!(b instanceof HTMLElement) || !b.getClientRects().length) continue;
+    const cs = getComputedStyle(b);
+    steps += b.getBoundingClientRect().width + (parseFloat(cs.marginInlineStart) || 0) + (parseFloat(cs.marginInlineEnd) || 0);
+  }
+  // The cell's exact width: `clientWidth` rounds it down, and at 320px with 24px letters 「12월 28일」 needs that fraction (ADR-062 §4).
+  const room = cell.getBoundingClientRect().width - steps;
   const fitAll = () => {
     let fits = true;
+    // A width held by the last fit (or the last font step) would count as the chevron's room below (`extra`): measure from the natural widths.
+    for (const node of cell.querySelectorAll(".fit-text, :scope > .cal-picker-title")) if (node instanceof HTMLElement) node.style.minWidth = "";
     for (const holder of cell.querySelectorAll(".fit-text")) {
       if (!(holder instanceof HTMLElement) || !holder.getClientRects().length) continue;
       const box = holder.closest("button");
-      const extra = box && cell.contains(box) ? box.getBoundingClientRect().width - holder.getBoundingClientRect().width : 0;
+      const inBox = !!box && cell.contains(box);
+      const extra = inBox && box ? box.getBoundingClientRect().width - holder.getBoundingClientRect().width : 0;
       fits = fitTextIn(holder, room - extra) && fits;
+      /** @type {string[]} */
+      const probes = JSON.parse(holder.dataset.probes || "[]");
+      const longest = probes[Number(holder.dataset.len) || 0];
+      if (longest) (inBox && box ? box : holder).style.minWidth = `${Math.ceil(fitProbeWidth(holder, longest) + extra)}px`;
     }
     // The open calendar's head without lengths — the month picker's year (「2027년 ⌄」) and the year picker's range (「2016-2027년」) —
     // has one form only; when it is wider than the cell the font steps down too, or it runs under ‹ ›.

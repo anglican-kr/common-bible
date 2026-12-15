@@ -127,7 +127,7 @@ def test_today_follows_the_next_step_on_desktop(desktop_context, path, ready):
 
 
 def test_today_follows_the_next_step_on_mobile(mobile_context):
-    """⑤ 모바일 — 오른쪽 칸에 ‹ › 「오늘」 월간 달력 단추의 차례다(ADR-062 §2). 포커스도 그 차례로 옮겨 간다."""
+    """⑤ 모바일 — 왼쪽 칸에 달과 ‹ ›, 오른쪽 칸에 「오늘」 월간 달력 단추의 차례다(ADR-085 §1). 포커스도 그 차례로 옮겨 간다."""
     page = mobile_context.new_page()
     page.goto(f"{BASE}/calendar/2026-12")
     page.wait_for_selector(".cal-rows", timeout=20_000)
@@ -136,6 +136,11 @@ def test_today_follows_the_next_step_on_mobile(mobile_context):
     today = _box(page, "#page-title .lect-today")
     drop = _box(page, "#page-title .cal-picker-trigger")
     assert prev["right"] <= nxt["left"] + 0.5 and nxt["right"] <= today["left"] + 0.5 and today["right"] <= drop["left"] + 0.5
+    # ‹ ›는 달 바로 오른쪽이고(8px 겹친다), 「오늘」과 월간 달력 단추는 오른쪽 끝이라 그 사이가 빈다
+    month = _box(page, "#page-title .lect-bar-title > .lect-date")
+    assert abs(prev["left"] - (month["right"] - 8)) <= 1
+    assert today["left"] - nxt["right"] > 40
+    assert page.locator("#page-title > .lect-bar-title > .lect-datenav-btn").count() == 2
     order = page.evaluate(
         "() => [...document.querySelectorAll('#page-title a, #page-title button')].map((a) => a.dataset.focusKey)"
     )
@@ -252,14 +257,14 @@ def test_widening_the_window_brings_the_full_title_back(browser):
         ctx.close()
 
 
-# 레이아웃마다의 「오늘」 자리 — 큰 화면은 ‹ 글자 › 다음 오른쪽 칸의 맨 앞, 작은 화면은 오른쪽 칸의 ‹ › 다음이다(ADR-062 §2)
+# 레이아웃마다의 「오늘」 자리 — 큰 화면은 ‹ 글자 › 다음 오른쪽 칸의 맨 앞, 작은 화면은 글자와 ‹ › 다음 오른쪽 칸의 맨 앞이다(ADR-085 §1)
 TODAY_IN_LARGE_ROW = "#page-title > .lect-bar-mid + .lect-bar-end > .lect-today:first-child"
-TODAY_IN_SMALL_ROW = "#page-title > .lect-bar-title + .lect-bar-end > a.lect-datenav-btn[data-focus-key='next'] + .lect-today"
+TODAY_IN_SMALL_ROW = "#page-title > .lect-bar-title + .lect-bar-end > .lect-today:first-child"
 
 
 def test_today_moves_with_the_layout_when_the_window_crosses_the_breakpoint(desktop_context):
     """⑨ 그린 뒤 창 크기가 작은 화면과 큰 화면의 경계(ADR-050 §2)를 넘으면 「오늘」이 그 레이아웃의 줄로 옮겨 간다. 큰 화면은 가운데 덩어리의
-    › 오른쪽, 작은 화면은 오른쪽 칸의 › 오른쪽이고 월간 달력 단추가 그 뒤다(ADR-062 §2). 「오늘」은 하나다."""
+    › 오른쪽, 작은 화면은 글자 칸의 › 뒤 오른쪽 칸이고 월간 달력 단추가 그 뒤다(ADR-085 §1). 「오늘」은 하나다."""
     page = desktop_context.new_page()
     page.goto(f"{BASE}/calendar/2026-12")
     page.wait_for_selector(".cal-grid", timeout=20_000)

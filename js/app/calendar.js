@@ -1797,8 +1797,8 @@ function ensurePicker() {
 }
 
 /**
- * 작은 화면에서 달력이 열린 동안 달력의 머리(제목 단추와 ‹ ›)를 상단 바의 글자 칸과 ‹ › 자리에 넣는다(ADR-062 §3). 상단 바의 글자와 ‹ ›는
- * 그동안 CSS가 숨긴다(`#page-title:has(.cal-picker-title)`). 패널이 닫히면, 그리고 큰 화면의 팝오버에서는 패널의 머리로 돌려놓는다. 상단 바를 다시 그리면
+ * 작은 화면에서 달력이 열린 동안 달력의 머리(제목 단추와 ‹ ›)를 상단 바의 글자 칸에 넣는다(ADR-062 §3). 달력의 ‹ ›는 제목 바로 오른쪽이다
+ * (ADR-085 §3). 상단 바의 글자와 ‹ ›는 그동안 CSS가 숨긴다(`#page-title:has(.cal-picker-title)`). 패널이 닫히면, 그리고 큰 화면의 팝오버에서는 패널의 머리로 돌려놓는다. 상단 바를 다시 그리면
  * (목록의 범위 끝, 받은 설정) 새 줄에 다시 넣는다(`adoptPickerTrigger`). 다른 화면으로 가면 새 줄을 그리며 빠지고, 다음에 열 때 제자리로 돌아온다.
  * 요소를 옮기므로 처리기와 이름은 그대로다.
  */
@@ -1807,17 +1807,15 @@ function mountPickerHead() {
   if (!p) return;
   const bar = document.getElementById("page-title");
   const cell = bar?.querySelector(":scope > .lect-bar-title");
-  const end = bar?.querySelector(":scope > .lect-bar-end");
   // 옛 줄과 함께 문서에서 빠진 머리 단추에 포커스가 있었으면 다시 넣은 뒤 돌려준다
   const lost = pickerHeadFocus && !pickerHeadFocus.isConnected ? pickerHeadFocus : null;
   const giveBack = () => {
     const active = document.activeElement;
     if (lost && lost.isConnected && !lost.hidden && (!active || active === document.body)) focusInPicker(lost);
   };
-  if (p.overlay.isOpen && !window.matchMedia(LARGE_LAYOUT_QUERY).matches && cell && end) {
-    const moved = p.title.parentElement !== cell || p.prev.parentElement !== end;
-    if (p.title.parentElement !== cell) cell.append(p.title, p.heading);
-    if (p.prev.parentElement !== end) end.prepend(p.prev, p.next);
+  if (p.overlay.isOpen && !window.matchMedia(LARGE_LAYOUT_QUERY).matches && cell) {
+    const moved = p.title.parentElement !== cell || p.prev.parentElement !== cell;
+    if (moved) cell.append(p.title, p.heading, p.prev, p.next);
     // Already in place (the bar's observer firing after `adoptPickerTrigger` did the move): nothing to fit again.
     if (moved) applyTitleCompactness();
     giveBack();
@@ -1826,6 +1824,8 @@ function mountPickerHead() {
   const wasInBar = p.title.parentElement !== p.head;
   if (wasInBar) {
     p.head.prepend(p.title, p.heading);
+    // 상단 바에서 고정한 폭(views.js `fitDateCell`, ADR-085 §2)은 패널 안에서 쓰지 않는다
+    for (const node of [p.title, ...p.title.querySelectorAll(".fit-text"), ...p.heading.querySelectorAll(".fit-text")]) if (node instanceof HTMLElement) node.style.minWidth = "";
     // 상단 바에서 줄인 표기(「1월」)를 패널 안에서는 쓰지 않는다. 패널 안의 머리는 줄이지 않는다(큰 화면의 팝오버와 같다)
     for (const holder of [...p.title.querySelectorAll(".fit-text"), ...p.heading.querySelectorAll(".fit-text")]) if (holder instanceof HTMLElement) holder.dataset.len = "0";
   }

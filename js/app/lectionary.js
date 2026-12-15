@@ -1738,8 +1738,9 @@ document.addEventListener("visibilitychange", () => {
  * 캘린더와 전례독서의 머리(DESIGN.md §6 「날짜 이동 줄」). 화면마다 다른 것은 글자(날짜 `<time>` · 달)와 라벨, 단추가 가는 곳뿐이다. 모두 문장 안
  * 요소(`<a>` · `<span>` · `<button>`)라 머리의 `<h1>` 안에 넣을 수 있다. 「오늘」의 `data-focus-key`는 `today` — 앞뒤 단추가 자리만 남는 범위
  * 끝에서 포커스가 돌아갈 대체 자리다.
- * - 작은 화면(ADR-062 §2): 왼쪽 칸(`.lect-bar-title`)에 글자, 오른쪽 칸(`.lect-bar-end`)에 ‹ › 「오늘」 월간 달력 단추. 단추는 오른쪽 끝에서부터
- *   늘 같은 자리라 글자 칸의 폭을 고정하지 않는다. 내려오는 달력이 열리면 calendar.js `mountPickerHead`가 달력의 머리를 이 두 칸에 넣는다.
+ * - 작은 화면(ADR-062 §2, ADR-085 §1): 왼쪽 칸(`.lect-bar-title`)에 글자와 ‹ ›, 오른쪽 칸(`.lect-bar-end`)에 「오늘」 월간 달력 단추. 왼쪽 칸이
+ *   남는 폭을 다 쓰고 그 안의 글자와 ‹ ›는 왼쪽에 붙어, 그 사이가 비어 보인다. 글자 묶음의 폭은 고른 표기의 가장 긴 글에 맞춰(views.js
+ *   `fitDateCell`, ADR-085 §2) 날을 옮겨도 ‹ ›가 움직이지 않는다. 내려오는 달력이 열리면 calendar.js `mountPickerHead`가 달력의 머리를 왼쪽 칸에 넣는다.
  * - 큰 화면(ADR-043 §1): ‹ 글자 › 「오늘」 보기 전환 단추가 한 덩어리로 가운데에 선다. 데스크톱에서 성서 목록으로 가는 길은 상단 바의 「성서」
  *   탭이다(ADR-043 §3).
  * 레이아웃이 바뀌면 다시 그린다(캘린더는 화면을, 전례독서는 이 줄을, 아래 `LARGE_LAYOUT_QUERY` 처리).
@@ -1770,9 +1771,9 @@ function commitDateBar(o) {
   }
   clearNode($title);
   if (small) {
-    end.append(prev, next, today);
+    end.appendChild(today);
     if (view) end.appendChild(view);
-    $title.append(el("span", { className: "lect-bar-title" }, date), end);
+    $title.append(el("span", { className: "lect-bar-title" }, date, prev, next), end);
   } else {
     end.appendChild(today);
     if (view) end.appendChild(view);
