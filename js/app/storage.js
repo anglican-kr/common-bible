@@ -48,9 +48,6 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const AUDIO_CONTINUOUS_KEY = "bible-audio-continuous";
   const AUDIO_POS_KEY = "bible-audio-pos";
   const AUDIO_HEARD_KEY = "bible-audio-heard"; // heard ranges per chapter; not synced (설계 reading-progress §5)
-  // 북마크 목록 끝의 「읽던 위치」 폴더를 펼쳐 두었는가(ADR-069 §5). 값 "1"이면 펼침이고, 없으면 접힘이다. 기기마다 따로라
-  // 동기화하지 않는다.
-  const READING_FOLDER_EXPANDED_KEY = "bible-reading-folder-expanded";
   const BOOKMARK_KEY = "bible-bookmarks";
   const INSTALL_NUDGE_KEY = "bible-install-nudge";
   const SEARCH_HISTORY_KEY = "bible-search-history";
@@ -185,23 +182,6 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   /** @param {import("../types.js").HeardStore} store */
   function saveAudioHeard(store) {
     try { localStorage.setItem(AUDIO_HEARD_KEY, JSON.stringify(store)); } catch (_) {}
-  }
-
-  /** @returns {boolean} */
-  function loadReadingFolderExpanded() {
-    try {
-      return localStorage.getItem(READING_FOLDER_EXPANDED_KEY) === "1";
-    } catch {
-      return false;
-    }
-  }
-
-  /** @param {boolean} open */
-  function saveReadingFolderExpanded(open) {
-    try {
-      if (open) localStorage.setItem(READING_FOLDER_EXPANDED_KEY, "1");
-      else localStorage.removeItem(READING_FOLDER_EXPANDED_KEY);
-    } catch { /* quota / private mode: the folder stays as clicked until the next render */ }
   }
 
   // ── BEGIN SEARCH HISTORY HELPERS ──
@@ -926,11 +906,13 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     } catch (_) {}
   }
 
+  // 「읽던 위치」 폴더의 펼침을 기억하던 키(2026-12-04부터 12-15까지). 이제 목록을 열 때마다 접으므로(ADR-069 §5) 남은 값을 지운다
+  try { localStorage.removeItem("bible-reading-folder-expanded"); } catch { /* storage blocked: nothing to clear */ }
+
   return {
     FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, SEARCH_HISTORY_MAX, START_PAGES, OFFICE_BODIES,
     saveReadingPosition, loadReadingPosition, clearReadingPosition,
     saveAudioTime, loadAudioTime, clearAudioTime, loadAudioHeard, saveAudioHeard,
-    loadReadingFolderExpanded, saveReadingFolderExpanded,
     normalizeSearchQuery, loadSearchHistory, loadSearchHistoryEntries, saveSearchHistory,
     pushSearchHistory, removeSearchHistory, clearSearchHistory,
     loadStartupBehavior, saveStartupBehavior,

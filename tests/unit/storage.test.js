@@ -227,6 +227,13 @@ test("loadLectionaryCardsFolded/saveLectionaryCardsFolded: 처음에는 펼치�
   assert.equal(loadStorage({ localStorageInit: { "bible-lectionary-cards-folded": "0" } }).appStorage.loadLectionaryCardsFolded(), false);
 });
 
+test("「읽던 위치」 폴더의 펼침을 기억하던 옛 키는 불러올 때 지운다(ADR-069 §5, 사용자 결정 2026-12-15)", () => {
+  const h = loadStorage({ localStorageInit: { "bible-reading-folder-expanded": "1", "bible-lectionary-cards-folded": "1" } });
+  assert.equal(h.localStorage.getItem("bible-reading-folder-expanded"), null);
+  assert.equal(h.localStorage.getItem("bible-lectionary-cards-folded"), "1");   // 다른 키는 그대로다
+  assert.equal("loadReadingFolderExpanded" in h.appStorage, false);
+});
+
 test("loadKeepAwakeMinutes/saveKeepAwakeMinutes: 처음에는 끔(0)이고, 눈금의 분을 저장하며, 끔이면 키를 지운다(ADR-065 §1)", () => {
   const h = loadStorage();
   assert.deepEqual([...h.appStorage.KEEP_AWAKE_STOPS], [0, 5, 10, 15, 30, 60, 120]);
