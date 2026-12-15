@@ -2132,7 +2132,8 @@ def test_two_devices_see_each_others_bookmark(browser, fake_drive, fake_oauth):
 
 def test_old_sync_json_edit_reaches_new_device_and_stays_unwritten(browser, fake_drive, fake_oauth):
     """앞 버전의 기기가 쓴 sync.json의 북마크는 새 기기에 보이고 새 기기의 북마크 파일로 올라간다. 앞 버전이 sync.json을 다시
-    고치면 그 변경도 받는다. 새 기기는 sync.json에 쓰지도 지우지도 않는다(2단계 계획 전체 제약, 해석 8)."""
+    고치면 그 변경도 받는다. 새 기기는 동기화하며 sync.json에 쓰지도 지우지도 않는다(2단계 계획 전체 제약, 해석 8). 지우는
+    것은 다른 기기의 파일이 없을 때의 「파일도 삭제」뿐이다(ADR-081 §6)."""
     fake_drive.reset()
     old_1 = {"id": "bm-old-1", "type": "bookmark", "name": "Old-1", "label": "Old-1",
              "bookId": "gen", "chapter": 1, "vref": "gen 1:1", "verseSpec": "1"}
@@ -2164,8 +2165,9 @@ def test_old_sync_json_edit_reaches_new_device_and_stays_unwritten(browser, fake
 
 def test_delete_files_with_another_device_leaves_delete_request(browser, fake_drive, fake_oauth):
     """다른 기기의 파일이 있으면 「파일도 삭제」는 이 기기의 파일을 지우지 않고 기기 정보 파일에 삭제 요청 표시를 남긴다. 다른
-    기기가 이 기기의 파일을 아직 합치기 때문이다. 다른 기기의 파일은 그대로다(2단계 계획 해석 11)."""
+    기기가 이 기기의 파일을 아직 합치기 때문이다. 다른 기기의 파일과 sync.json은 그대로다(2단계 계획 해석 11, ADR-081 §6)."""
     fake_drive.reset()
+    fake_drive.put(SYNC_JSON, _legacy_doc([], _now_ms() - 120_000))
     other_mark = {"id": "bm-other", "type": "bookmark", "name": "Other-Mark", "label": "Other-Mark",
                   "bookId": "gen", "chapter": 1, "vref": "gen 1:1", "verseSpec": "1",
                   "parentId": None, "_order": 0, "_u": _now_ms() - 60_000}
@@ -2175,6 +2177,7 @@ def test_delete_files_with_another_device_leaves_delete_request(browser, fake_dr
         "platform": {"os": "android", "browser": "chrome", "standalone": True},
         "firstConnected": "2026-12-01", "appVersion": "2.3.19"}))
     other_files = fake_drive.snapshot()
+    legacy_before = fake_drive.file_named(SYNC_JSON)
     page = _make_page(browser, fake_drive, fake_oauth)
     try:
         _load(page)
@@ -2188,38 +2191,44 @@ def test_delete_files_with_another_device_leaves_delete_request(browser, fake_dr
 
         _delete_files(page)
         assert _own_data(fake_drive, page, "device").get("deleteRequested") is True
-        assert sorted(n for n in fake_drive.names() if OTHER_DEVICE not in n) == own, "this device's files stay"
+        assert sorted(n for n in fake_drive.names() if OTHER_DEVICE not in n and n != SYNC_JSON) == own, "this device's files stay"
         assert "Mine" in _own_bookmark_names(fake_drive, page)
-        assert [f for f in fake_drive.snapshot() if OTHER_DEVICE in f[1]] == other_files, "the other device's files stay as they were"
+        assert [f for f in fake_drive.snapshot() if OTHER_DEVICE in f[1]] == [f for f in other_files if OTHER_DEVICE in f[1]], \
+            "the other device's files stay as they were"
+        assert fake_drive.file_named(SYNC_JSON) == legacy_before, "sync.json stays as it was"
     finally:
         page.context.close()
 
 
 def test_delete_files_alone_removes_this_devices_files(browser, fake_drive, fake_oauth):
-    """다른 기기의 파일이 없으면 「파일도 삭제」는 이 기기 이름의 파일을 뒷부분과 상관없이 모두 지운다. 운영 주소의 파일과 모르는
-    이름의 파일은 다른 기기의 것으로 세지 않고 지우지도 않는다(2단계 계획 전체 제약, 해석 11)."""
+    """다른 기기의 파일이 없으면 「파일도 삭제」는 이 주소의 sync.json과 이 기기 이름의 파일을 뒷부분과 상관없이 모두 지운다
+    (ADR-081 §6, 사용자 결정 2026-12-15). 운영 주소의 파일과 모르는 이름의 파일은 다른 기기의 것으로 세지 않고 지우지도
+    않는다(2단계 계획 전체 제약, 해석 11)."""
     fake_drive.reset()
     page = _make_page(browser, fake_drive, fake_oauth)
     try:
         _load(page)
         me = _device_id(page)
-        # A later build's file of this device (a suffix this build does not write), this device's file on the production
-        # host, and a name no build of the app uses.
+        # A later build's file of this device (a suffix this build does not write), an old version's sync.json of this
+        # host, this device's file and sync.json on the production host, and a name no build of the app uses.
         later = f"{PREFIX}reading-log-{me}-delta.json"
         fake_drive.put(later, _wrapped(me, []))
-        kept = sorted([f"bookmarks-{me}.json", f"{PREFIX}notes.json"])
-        fake_drive.put(kept[0], _wrapped(me, {"items": {}, "tombstones": {}}))
-        fake_drive.put(kept[1], {"note": "not the app's"})
+        fake_drive.put(SYNC_JSON, _legacy_doc([], _now_ms() - 120_000))
+        kept = sorted([f"bookmarks-{me}.json", f"{PREFIX}notes.json", "sync.json"])
+        fake_drive.put(f"bookmarks-{me}.json", _wrapped(me, {"items": {}, "tombstones": {}}))
+        fake_drive.put(f"{PREFIX}notes.json", {"note": "not the app's"})
+        fake_drive.put("sync.json", _legacy_doc([], _now_ms() - 120_000))
         _enable_sync(page)
         _wait_idle(page)
         _add_bookmark(page, "Mine")
         _sync_now(page)
         assert _own_bookmark_names(fake_drive, page) == ["Mine"]
         assert later in fake_drive.names()
+        assert SYNC_JSON in fake_drive.names()
         kept_before = [f for f in fake_drive.snapshot() if f[1] in kept]
 
         _delete_files(page)
-        assert fake_drive.names() == kept, "every file of this device goes, the others stay"
+        assert fake_drive.names() == kept, "this host's sync.json and every file of this device go, the others stay"
         assert [f for f in fake_drive.snapshot() if f[1] in kept] == kept_before
     finally:
         page.context.close()

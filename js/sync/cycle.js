@@ -234,6 +234,9 @@
     const jobById = new Map();
     /** @type {string[]} */
     const ownIds = [];
+    /** @type {string[]} every sync.json of this host: 「파일도 삭제」 deletes them when no other device's file is listed */
+    const legacyIds = [];
+    // Another device's file of this host is listed. sync.json does not count: every device updated from 2.3.19 has one.
     let hasOthers = false;
 
     /** @param {DriveListedFile} file @param {ParsedName | null} parsed @param {boolean} own */
@@ -253,7 +256,7 @@
     };
 
     for (const file of listing.files) {
-      if (file.name === legacy) { hasOthers = true; track(file, null, false); continue; }
+      if (file.name === legacy) { legacyIds.push(file.id); track(file, null, false); continue; }
       const parsed = DF.parseName(file.name);
       if (!parsed) continue;   // another host's file, or a name this build does not know
       if (parsed.deviceId !== deviceId) {
@@ -401,7 +404,7 @@
         const pending = new Set(unconfirmed);
         for (const [name, hash] of before) if (needsFeature(name, hash)) pending.add(name);
         if (needsDevice(deviceName)) pending.add(deviceName);
-        return { type: "done", hasOthers, ownIds, pending: [...pending], rerun: false };
+        return { type: "done", hasOthers, ownIds, legacyIds, pending: [...pending], rerun: false };
       }
       doc = merged;
     }
@@ -481,13 +484,13 @@
       const renewedBook = Book.load(deps.account, renewed);
       renewedBook.firstConnected = book.firstConnected;
       saveBook(renewedBook, "renew");
-      return { type: "done", hasOthers: true, ownIds: [], pending: [], rerun: true };
+      return { type: "done", hasOthers: true, ownIds: [], legacyIds: [], pending: [], rerun: true };
     }
 
     // A refused save is logged and the cycle goes on: the next one reads these files again (해석 9).
     if (storedText(book) !== bookAtStart) saveBook(book, "merge");
 
-    if (deps.pull) return { type: "done", hasOthers, ownIds, pending: [...unconfirmed], rerun: false };
+    if (deps.pull) return { type: "done", hasOthers, ownIds, legacyIds, pending: [...unconfirmed], rerun: false };
 
     // ── 6. Upload ──
     /** @type {Upload[]} */
@@ -554,19 +557,22 @@
       }
     }
 
-    return { type: "done", hasOthers, ownIds, pending: [...unconfirmed], rerun: false };
+    return { type: "done", hasOthers, ownIds, legacyIds, pending: [...unconfirmed], rerun: false };
   }
 
   // 「파일도 삭제」 after a cycle (해석 11의 4-5). The state machine runs it under the sync lock right after run(), with
   // the same deps, so nothing changed on Drive in between that this device would write.
   //   - Nothing is confirmed unless the cycle is done with nothing pending and no rerun: a file not uploaded (its download
   //     failed, the merge was not saved) would leave the bookmarks just deleted here without their tombstones on Drive.
-  //   - A file of this host that is not this device's (another device's, an old device's, sync.json: `hasOthers`): the
-  //     other devices still merge this device's files, so they stay, and this device's info file says
+  //   - Another device's file of this host (any kind, any suffix, an old device's too: `hasOthers`): the other devices
+  //     still merge this device's files, so they and sync.json stay, and this device's info file says
   //     `deleteRequested: true` (설계 「범위 밖과 남은 일」 2단계 첫째). The record notes it, so connecting again writes
   //     the file without it (해석 10). Written as an upload: `sending` saved first (해석 5).
-  //   - None: every file of this device goes, any suffix (`ownIds`). One already gone (404) counts as deleted.
-  // sync.json and another device's files are never written or deleted (전체 제약).
+  //   - None: every sync.json of this host goes (`legacyIds`), then every file of this device, any suffix (`ownIds`),
+  //     as 2.3.19 deleted sync.json (ADR-081 §6, 사용자 결정 2026-12-15). sync.json first: a failure part-way never
+  //     leaves the stale shared copy without this device's files, which hold its tombstones. An older build that still
+  //     syncs writes sync.json again from its own data. One already gone (404) counts as deleted.
+  // Another device's files are never written or deleted (전체 제약). sync.json is never written, and deleted only here.
   /**
    * @param {CycleDeps} deps
    * @param {CycleOutcome} done
@@ -580,13 +586,18 @@
     if (done.pending.length) return { ok: false, reason: "pending" };
 
     if (!done.hasOthers) {
-      for (const id of done.ownIds) {
-        if (deps.accountMoved("delete_own")) return { ok: false, reason: "ended" };
-        const del = await T.deleteFile(deps.token, id);
-        if (!deps.isLive("delete_own")) return { ok: false, reason: "ended" };
-        L.log({ kind: "NETWORK", event: "DELETE_OWN", ok: del.ok, status: del.status, fileId: L.mask("fileId", id) });
-        if (del.status === 401) return { ok: false, reason: "401" };
-        if (!del.ok && del.status !== 404) return { ok: false, reason: `delete_http_${del.status}` };
+      for (const [ids, at, event] of /** @type {const} */ ([
+        [done.legacyIds, "delete_legacy", "DELETE_LEGACY"],
+        [done.ownIds, "delete_own", "DELETE_OWN"],
+      ])) {
+        for (const id of ids) {
+          if (deps.accountMoved(at)) return { ok: false, reason: "ended" };
+          const del = await T.deleteFile(deps.token, id);
+          if (!deps.isLive(at)) return { ok: false, reason: "ended" };
+          L.log({ kind: "NETWORK", event, ok: del.ok, status: del.status, fileId: L.mask("fileId", id) });
+          if (del.status === 401) return { ok: false, reason: "401" };
+          if (!del.ok && del.status !== 404) return { ok: false, reason: `delete_http_${del.status}` };
+        }
       }
       return { ok: true };
     }

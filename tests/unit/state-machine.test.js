@@ -2215,9 +2215,15 @@ test("114. 「파일도 삭제」의 401 갱신은 다른 계정의 갱신 토�
 });
 
 test("delete uploads an edit made just before it", async () => {
-  // An old device's sync.json is on Drive: the delete leaves the request and keeps this device's files.
+  // Another device's file and an old device's sync.json are on Drive: the delete leaves the request and keeps this
+  // device's files and sync.json.
   const world = makeAccountWorld();
   legacyFile(world, "A", bookmarkItem("bm-A0", 5));
+  const otherId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+  world.drive("A").put(`dev-device-${otherId}.json`, {
+    schemaVersion: 1, deviceId: otherId,
+    data: { platform: { os: "android", browser: "chrome", standalone: false }, firstConnected: "2026-11-01", appVersion: "2.4.0" },
+  });
   const p = loadAccountPage({ world, initialStorage: { [SYNC_ENABLED_KEY]: "1" } });
   startAccountPage(p);
   await p.machine.acceptRedirectCode("code:A", "v");
@@ -2239,8 +2245,9 @@ test("delete uploads an edit made just before it", async () => {
   assert.deepEqual(world.revoked, [token], "끝난 뒤 토큰을 폐기한다");
   assert.equal(p.machine.getState(), "DISABLED");
 
-  // Nothing but this device's files: they all go, the edit's upload first.
+  // Nothing but this device's files and sync.json: they all go, the edit's upload first (사용자 결정 2026-12-15).
   const world2 = makeAccountWorld();
+  legacyFile(world2, "A", bookmarkItem("bm-A0", 5));
   const p2 = loadAccountPage({ world: world2, initialStorage: { [SYNC_ENABLED_KEY]: "1" } });
   startAccountPage(p2);
   await p2.machine.acceptRedirectCode("code:A", "v");
@@ -2249,7 +2256,7 @@ test("delete uploads an edit made just before it", async () => {
   p2.store.saveBookmarks(bm("bm-last"));
   const mark2 = world2.requests.length;
   assert.equal(await p2.machine.deleteRemoteFile(), true);
-  assert.deepEqual(world2.drive("A").names(), [], "이 기기의 파일을 모두 지웠다");
+  assert.deepEqual(world2.drive("A").names(), [], "sync.json과 이 기기의 파일을 모두 지웠다");
   assert.equal(sinceMark(world2, mark2).find((r) => r.kind !== "list" && r.kind !== "download")?.kind, "update", "지우기 전에 편집을 올렸다");
 });
 

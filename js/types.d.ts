@@ -622,8 +622,9 @@ export interface CycleDeps {
 }
 
 /**
- * - done: `hasOthers` — the listing held a file of this host that is not this device's (another device's, sync.json);
- *   `ownIds` — this device's files after the cycle, any suffix; `pending` — this device's files not written over because
+ * - done: `hasOthers` — the listing held another device's file of this host (any kind, any suffix; sync.json is not
+ *   one); `ownIds` — this device's files after the cycle, any suffix; `legacyIds` — every sync.json of this host listed;
+ *   `pending` — this device's files not written over because
  *   they were not confirmed (a failed download, a skipped file) and, when the merge was not saved, every file that
  *   needed an upload; `rerun` — a new device id was made: the next cycle is needed now.
  * - fail: a failed listing, a 401 anywhere, a failed upload (the first ends the cycle), or `sending` not saved
@@ -631,7 +632,7 @@ export interface CycleDeps {
  * - ended: stopped (sign-out, the account moved); the state machine dispatches nothing.
  */
 export type CycleOutcome =
-  | { type: "done"; hasOthers: boolean; ownIds: string[]; pending: string[]; rerun: boolean }
+  | { type: "done"; hasOthers: boolean; ownIds: string[]; legacyIds: string[]; pending: string[]; rerun: boolean }
   | { type: "fail"; reason: "401" | "book_save" | "book_full" | `http_${number}` }
   | { type: "ended" };
 
@@ -639,9 +640,9 @@ export interface SyncCycleApi {
   run: (deps: CycleDeps) => Promise<CycleOutcome>;
   /**
    * 「파일도 삭제」 after a cycle (해석 11의 4-5). Unconfirmed (ok false) unless `done` is done with nothing pending and no
-   * rerun. Then, when the listing held a file not this device's (another device's, sync.json), this device's info file
-   * gets `deleteRequested: true`; otherwise every file of this device (`ownIds`) is deleted. ok true: the request written
-   * or the files deleted; `reason` says why not ("401" asks the caller for a refreshed token).
+   * rerun. Then, when the listing held another device's file of this host, this device's info file gets
+   * `deleteRequested: true`; otherwise every sync.json of this host (`legacyIds`) is deleted, then every file of this
+   * device (`ownIds`). ok true: the request written or the files deleted; `reason` says why not ("401" asks the caller for a refreshed token).
    */
   finishDelete: (deps: CycleDeps, done: CycleOutcome) => Promise<{ ok: boolean; reason?: string }>;
 }

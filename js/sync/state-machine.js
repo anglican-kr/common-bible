@@ -1117,7 +1117,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   //      the token read before the stop, `isLive` always true, `accountMoved` without the reload. A 401 gets one quiet
   //      refresh with `refreshToken` and the cycle runs again; a cycle that made a new device id (rerun) runs once more.
   //   4-5. syncCycle.finishDelete: unconfirmed unless that cycle is done with nothing pending; then the delete request in
-  //      this device's info file, or every file of this device deleted (cycle.js).
+  //      this device's info file when another device's file is listed, or else every sync.json of this host and every
+  //      file of this device deleted (cycle.js, ADR-081 §6).
   //   6. The token is revoked.
   // Resolves true when the request was written or the files deleted, false when that could not be confirmed, null when
   // there was nothing to do (not connected). Why it was not confirmed is logged as DELETE_UNCONFIRMED.
