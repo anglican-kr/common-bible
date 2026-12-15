@@ -1706,6 +1706,23 @@ test("merge: stopped reads compare round, verses, time, then text", () => {
   assert.deepEqual(both({ r: 0, n: 5, v: 7, d: 40 }, { r: 0, n: 5, v: 9, d: 40 }), { r: 0, n: 5, v: 9, d: 40 });
 });
 
+// The comparison sees the record as it is kept: a d that is not a count and an own "__proto__" key are dropped first.
+// Compared raw, the extra key decided at one step and was gone at the next, so the order of sources changed the result.
+test("merge: a stopped read is compared as it is kept, whatever the order of sources", () => {
+  const { store } = load();
+  const A = { r: 0, n: 5, v: 1, d: "x" };
+  const B = { r: 0, n: 5, v: 9 };
+  const C = JSON.parse('{"__proto__":1,"r":0,"n":5,"v":1}');
+  const src = (p) => doc({ reading: { partial: { gen: { 1: p } } } });
+  for (const other of [A, C]) {
+    const results = [[src(other), src(B)], [src(B), src(other)]].map((order) =>
+      plain(store.mergeAll(doc(), order)).reading.partial.gen[1]);
+    results.push(plain(store.mergeDocs(src(other), src(B))).reading.partial.gen[1]);
+    results.push(plain(store.mergeDocs(src(B), src(other))).reading.partial.gen[1]);
+    for (const got of results) assert.deepEqual(got, { r: 0, n: 5, v: 9 });
+  }
+});
+
 test("merge: an unknown field that differs keeps the later stable JSON on both orders", () => {
   const { store } = load();
   const m = bothOrders(store,
@@ -1752,8 +1769,10 @@ function randomDoc(rand) {
   const partial = { gen: {} };
   for (const ch of ["1", "2"]) {
     if (maybe(0.7)) {
-      partial.gen[ch] = { r: pick([0, 1]), n: pick([3, 5]), v: pick([1, 5, 9]), ...(maybe() ? { d: pick([0, 10, 20]) } : {}),
+      partial.gen[ch] = { r: pick([0, 1]), n: pick([3, 5]), v: pick([1, 5, 9]), ...(maybe() ? { d: pick([0, 10, 20, "x"]) } : {}),
         ...(maybe(0.3) ? { u: pick([[[1, 3]], [[2, 5]]]) } : {}) };
+      // An own "__proto__" key, as JSON.parse leaves it: the merge drops it.
+      if (maybe(0.2)) partial.gen[ch] = JSON.parse(`{"__proto__":1,${JSON.stringify(partial.gen[ch]).slice(1)}`);
     }
   }
   const log = [];
@@ -1779,7 +1798,7 @@ function permutations(list) {
 
 test("mergeAll: every order of four sources gives the same document", () => {
   const { store } = load();
-  for (let seed = 1; seed <= 40; seed++) {
+  for (let seed = 1; seed <= 60; seed++) {   // from seed 43: stopped reads that tie but for a d that is not a count
     const rand = rng(seed);
     const local = randomDoc(rand);
     const sources = [randomDoc(rand), randomDoc(rand), randomDoc(rand), randomDoc(rand)];

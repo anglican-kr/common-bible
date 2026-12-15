@@ -826,6 +826,18 @@ function _partialKeeps(a, b) {
   return _tieKeeps(a, b, false);
 }
 
+// A stopped read as the merge keeps it: every own key but "__proto__", and d only when it is a count. Records are
+// compared in this form: compared raw, a key dropped afterwards decided one merge and was gone at the next, so the
+// order of sources changed the result.
+/** @param {ReadingPartial} p @returns {ReadingPartial} */
+function _keptPartial(p) {
+  /** @type {Record<string, unknown>} */
+  const kept = {};
+  for (const k of Object.keys(p)) if (k !== "__proto__") kept[k] = /** @type {Record<string, unknown>} */ (p)[k];
+  if (!_isCount(kept.d)) delete kept.d;
+  return /** @type {ReadingPartial} */ (kept);
+}
+
 /** @param {unknown} a @param {unknown} b @param {Record<string, Record<string, number[]>>} counts @returns {Record<string, Record<string, ReadingPartial>>} */
 function _mergePartial(a, b, counts) {
   /** @type {Record<string, Record<string, ReadingPartial>>} */
@@ -842,14 +854,12 @@ function _mergePartial(a, b, counts) {
       let best;
       for (const c of chapters) {
         const p = _own(c, key);
-        if (_isPartial(p) && (!best || _partialKeeps(p, best))) best = p;
+        if (!_isPartial(p)) continue;
+        const kept = _keptPartial(p);
+        if (!best || _partialKeeps(kept, best)) best = kept;
       }
       if (!best || _chapterTotal(counts, id, Number(key)) > best.r) continue;
-      /** @type {Record<string, unknown>} */
-      const kept = {};
-      for (const k of Object.keys(best)) if (k !== "__proto__") kept[k] = /** @type {Record<string, unknown>} */ (best)[k];
-      if (!_isCount(kept.d)) delete kept.d;
-      (Object.hasOwn(out, id) ? out[id] : (out[id] = {}))[key] = /** @type {ReadingPartial} */ (kept);
+      (Object.hasOwn(out, id) ? out[id] : (out[id] = {}))[key] = best;
     }
   }
   return out;
