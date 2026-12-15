@@ -251,10 +251,13 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 
 | 파일                       | 역할                                                                                            | 라인 수 |
 | -------------------------- | ----------------------------------------------------------------------------------------------- | ------- |
-| `js/sync/state-machine.js` | 동기화 상태 머신(PKCE 단일 경로, [ADR-011](decisions/011-bookmark-sync.md) Phase 2h). 사이클에서 기다릴 때마다 `_leftSyncing`으로 확인하고, 끄는 길은 `_stopSync` 하나이며, 「파일도 삭제」는 `deleteRemoteFile`이 맡는다 | ~1,160  |
-| `js/sync/transport.js`     | PKCE 기본 함수, Drive REST, `/oauth/token` BFF ([ADR-017](decisions/017-oauth-bff-proxy.md)). 찾기, 내려받기, 올리기, 지우기는 상태 코드를 함께 돌려준다 | ~525    |
-| `js/sync/store-v2.js`      | 레코드별 수정 시각(mtime)과 삭제 표시(툼스톤) 병합. 읽기 기록의 병합(`mergeReading`, `sameReading`)과 문서의 모르는 칸 보존([ADR-069](decisions/069-reading-progress.md) §6) | ~1,140  |
-| `js/sync/accounts.js`      | 로그인한 계정의 확인([ADR-082](decisions/082-merge-into-signed-in-account.md)). 계정 해시, 이 기기가 마지막으로 동기화한 계정(`bible-sync-account`), 계정이 바뀌면 앞 계정의 파일에 대해 적어 둔 것(동기화 캐시, 기준 목록) 지우기, 기억한 계정이 바뀐 페이지가 계정 데이터를 쓰지 않게 하는 `writable` | ~150    |
+| `js/sync/state-machine.js` | 동기화 상태 머신(PKCE 단일 경로, [ADR-011](decisions/011-bookmark-sync.md) Phase 2h). 사이클 전체를 Web Lock `bible-drive-sync` 안에서 실행하고, 그 안에서 계정을 판단한 뒤 `cycle.js`를 호출해 그 결과로 상태를 바꾼다([ADR-082](decisions/082-merge-into-signed-in-account.md) §2). 계정 상태는 세션 객체 하나(`_session`)에 둔다. 사이클에서 기다릴 때마다 `_leftSyncing`으로 확인하고, 끄는 길은 `_stopSync` 하나이며, 「파일도 삭제」는 `deleteRemoteFile`이 맡는다 | ~1,250  |
+| `js/sync/transport.js`     | PKCE 기본 함수, Drive REST, `/oauth/token` BFF ([ADR-017](decisions/017-oauth-bff-proxy.md)). appDataFolder의 목록(모든 쪽), 내려받기, 올리기, 지우기는 상태 코드를 함께 돌려주고, 드라이브 요청마다 30초(`DRIVE_TIMEOUT_MS`)가 지나면 상태 0으로 끝난다 | ~590    |
+| `js/sync/store-v2.js`      | 레코드별 수정 시각(mtime)과 삭제 표시(툼스톤) 병합. 시각이 같은 두 사본의 규칙(`_tieKeeps`), 여러 문서를 차례와 상관없이 합치기(`mergeAll`), 읽기 기록의 병합(`mergeReading`, `sameReading`)과 문서의 모르는 칸 보존([ADR-069](decisions/069-reading-progress.md) §6), 데이터와 문서의 해시(`dataHash`, `docHashMatches`), 새 기기 식별자(`renewDeviceId`) | ~1,170  |
+| `js/sync/drive-files.js`   | 기기마다 기능별 드라이브 파일의 이름과 본문([ADR-081](decisions/081-per-device-sync-files.md) §1). 이름 읽기(`parseName`, 운영이 아닌 주소는 `dev-`), 본문 만들기와 검사(`wrap`, `unwrap`), 동기화 문서를 기능별 데이터로 나누고 되돌리기(`ownFiles`, `docFrom`), 기기 정보(`deviceInfo`). 드라이브 요청과 저장은 하지 않는다 | ~200    |
+| `js/sync/drive-book.js`    | 이 계정의 드라이브 파일에 대해 적어 둔 것(`bible-drive-files`)을 읽고 쓴다(`load`, `save`). 계정 해시와 기기 식별자가 다른 기록은 읽지 않고, 읽은 때의 기록(`gen`)이 그대로일 때만 저장한다. 불러올 때 동기화 문서의 해시를 비교해 다르면 기록을 지우고, 1단계까지의 키 일곱을 지운다([ADR-081](decisions/081-per-device-sync-files.md) §8) | ~130    |
+| `js/sync/cycle.js`         | 동기화 한 번의 차례(`run`): 목록, 자기 파일 확인, 받기, 병합, 기록, 올리기. 이벤트를 보내지 않고 결과(`done`, `fail`, `ended`)를 돌려준다. 「파일도 삭제」의 마무리(`finishDelete`)도 맡는다([ADR-081](decisions/081-per-device-sync-files.md) §2-§6) | ~630    |
+| `js/sync/accounts.js`      | 로그인한 계정의 확인([ADR-082](decisions/082-merge-into-signed-in-account.md)). 계정 해시, 이 기기가 마지막으로 동기화한 계정(`bible-sync-account`), 기억한 계정이 바뀐 페이지가 계정 데이터를 쓰지 않게 하는 `writable` | ~90     |
 | `js/sync/refresh-store.js` | OAuth 갱신 토큰(refresh token)을 암호화해 저장하는 IndexedDB(AES-GCM 비추출 키)                                              | ~190    |
 | `js/sync/debug-log.js`     | 오래된 줄부터 덮어쓰는 진단 로그                                                                           | ~160    |
 
@@ -299,7 +302,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 
 ### 4.3 동기화 (Drive 앱 전용 폴더와 PKCE)
 
-가장 복잡한 하위 시스템이다. 파사드 `drive-sync.js`와 `js/sync/`의 다섯 파일이 역할을 나눈다:
+가장 복잡한 하위 시스템이다. 파사드 `drive-sync.js`와 `js/sync/`의 아홉 파일이 역할을 나눈다. 아래 그림에는 다섯 파일만 그렸다. 계정 확인(`accounts.js`), 드라이브 파일의 이름과 본문(`drive-files.js`), 파일 기록(`drive-book.js`), 동기화 한 번의 차례(`cycle.js`)는 위 표에 있다. 상태 머신이 잠금을 쥐고 계정을 판단한 뒤 `cycle.js`를 호출한다:
 
 ```
                        ┌─────────────────────────────────────────────┐
@@ -345,15 +348,15 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 - **PKCE 단일 경로**: 데스크톱, Android, iOS가 같은 흐름을 쓴다. 앱을 다시 켰을 때 IndexedDB에 저장된 갱신 토큰(refresh token)으로 사용자 모르게 `/token`을 호출해 새 접근 토큰을 받는다. 갱신 토큰이 없으면 `NEEDS_CONSENT`로 바뀌고 사용자에게 다시 로그인을 요청한다([ADR-011](decisions/011-bookmark-sync.md), `docs/archive/design/pkce-migration.md`).
 - **OAuth `/token` BFF**: `transport.js`는 `https://oauth2.googleapis.com/token`이 아니라 같은 출처(same-origin)의 `/oauth/token`으로 요청을 보낸다. 웹 서버(nginx)가 비밀 키(`client_secret`)를 서버 쪽에서 넣은 뒤 Google로 전달한다. Google의 "Web application" 클라이언트는 PKCE에서도 비밀 키를 요구해 RFC 7636(PKCE 표준)에서 벗어나는데, 이 방식으로 그 문제가 생기지 않게 한다(자세한 내용은 [ADR-017](decisions/017-oauth-bff-proxy.md)).
 - **탭 복귀 폴**: 사용자가 탭으로 돌아올 때(`visibilitychange`의 visible 분기) `pollSync()`(`requestSync({ throttleMs: 15000 })`와 같다)를 한 번 호출한다. 다른 기기의 변경분을 새로 고침 없이 가져온다. 사이클이 끝난 지 15초 안이면 건너뛰고, 사이클이 도는 중이면 호출을 버린다(도는 사이클이 그 폴을 대신한다). OFFLINE이고 기기가 온라인이면 다시 시도한다.
-- **상태 머신의 모든 변경은 `_transition()` 한 곳을 거친다.** 카운터(`{netFails, conflictFails, reAuthFails, backoffTimer}`)도 이때 함께 초기화된다. 다음 상태로 이어 가야 할 값은 명시적으로 넘겨야만 보존된다(`state-machine.js`의 머리 주석).
-- **동시 실행 검사**: 상태(`_state`)를 검사하고, `localStorage["bible-drive-sync"]`의 켬 표지를 검사하고, 비동기 대기(`await`) 직후마다 다시 검사한다. 그래서 백그라운드 토큰 갱신, `code` 교환, 동기화 사이클(대기 여섯 곳마다 `_leftSyncing`) 도중에 연결을 끊어도 사용자의 의도가 지켜진다. 사이클은 하나만 돈다(`_startCycle`의 `_syncPending`). 확인은 대기마다 한 줄이며, 진행 중인 요청을 취소하는 구조(`AbortController`)로 바꾸지 않는다. 결정과 재검토 조건은 [coding-pitfalls.md](coding-pitfalls.md) §11에 있다.
-- **끄는 길은 하나**: `_stopSync`다. 이 함수가 켬 표지를 "0"으로 쓰고, 동기화 캐시와 토큰을 지우고, DISABLED로 전환하고, 설정을 다시 그린다. `disable()`(어느 상태에서든)과 「파일도 삭제」가 함께 쓴다. 다른 탭은 켬 표지의 `storage` 이벤트로 멈춘다.
-- **사이클 도중의 편집**: 병합 직전(내려받기 뒤)에 로컬을 다시 읽어서, 대기하는 동안 저장한 북마크와 설정을 덮어쓰지 않는다. 사이클이 도는 동안 들어온 사용자 요청은 사이클이 끝난 뒤 한 번 더 돈다(`_resyncRequested`, 다음 마이크로태스크).
-- **캐시와 304**: fileId, ETag, 마지막으로 맞춘 문서의 지문을 캐시해 두고(`bible-drive-cache-*`) 목록 요청을 건너뛴다. 조건부 GET(`If-None-Match`)이 304를 돌려주면 내려받지 않고, 로컬 문서의 지문이 다르면 올리기만 한다. 구글이 앱에 ETag를 주지 않아 운영에서는 304가 오지 않는다(2026-10-30 확인, known-issues §42).
-- **실패 처리**: 응답에 따라 다르게 처리한다. 401은 조용한 갱신으로 처리한다(갱신 토큰이 없으면 NEEDS_CONSENT, 새 토큰도 거절되면 상한에서 ERROR). 412는 다시 병합한다(세 번까지, 그 뒤에는 스낵바와 IDLE). 운영에서는 ETag가 없어 412가 오지 않는다(위 「캐시와 304」). 코드 오류(`no_token`, 예외)는 ERROR다. 그 밖의 실패(`http_<status>`. 네트워크 0, 403, 429, 5xx 등)는 1, 2, 4, 8, 16초로 백오프하고, 그래도 실패하면 네트워크 실패만 OFFLINE으로, HTTP 실패는 IDLE로 둔다(다음 요청이 다시 시도한다). 기기가 오프라인이면 곧바로 OFFLINE이다. 전송 함수는 실패를 「없음」과 다른 값(상태 코드)으로 돌려주고, 본문을 읽지 못한 2xx도 실패로 본다([coding-pitfalls.md](coding-pitfalls.md) §28).
-- **카운터 상한**: `MAX_REAUTH=3`(반복되는 401), `MAX_CONFLICTS=3`(412 ETag), `MAX_NET_RETRIES=5`(1, 2, 4, 8, 16초로 점점 늘리는 대기), `MAX_REDIRECT_ATTEMPTS=3`(끝없는 리디렉션 방지).
-- **연결 해제**: 「파일 유지」는 토큰을 폐기하고(Google `/revoke`), IndexedDB의 갱신 토큰과 계정 키를 지우고(갱신 토큰은 지움 표시를 먼저 써서, 지우지 못해도 다시 쓰지 않는다. [topics/sync.md](topics/sync.md) 「지금 동작」), 켬 표지를 "0"으로 쓴 뒤 `_stopSync`를 호출한다. 「파일도 삭제」는 페이지가 닫혀도 남으면 안 되는 것을 먼저 지운다. IndexedDB의 갱신 토큰(한 번 갱신할 몫은 메모리에만 둔다), 켬 표지, 계정 키가 그것이다. 그다음 토큰을 상태 머신에서 곧바로 지워 동기화를 멈추고, 진행 중인 사이클이 이미 보낸 요청을 10초까지 기다린 뒤 appDataFolder의 `sync.json`을 모두 지운다(목록, 캐시된 식별자, 이 페이지가 만든 식별자를 대상으로 하며, 404는 이미 없는 것으로 보고, 401이면 한 번 갱신하고, 기다림 시간을 넘겼으면 한 번 더 기다렸다가 다시 시도한다). 끝나면 토큰을 폐기한다. 결과는 `true`, `false`, `null`이고, 삭제를 확인하지 못하면 스낵바와 설정의 안내를 남긴다(`bible-drive-delete-pending`. 다시 연결할 때까지 남는다).
-- **병합 정책**: 항목마다 마지막 수정 시각(`_u`, 밀리초)과 삭제 표시(툼스톤)를 함께 저장한다. 항목 단위로 나중에 수정한 쪽을 남기고, 파일 전체를 단위로 하지 않는다. 그래서 서로 다른 기기에서 다른 북마크를 추가해도 둘 다 보존된다.
+- **상태 머신의 모든 변경은 `_transition()` 한 곳을 거친다.** 카운터(`{netFails, reAuthFails, backoffTimer}`)도 이때 함께 초기화된다. 다음 상태로 이어 가야 할 값은 명시적으로 넘겨야만 보존된다(`state-machine.js`의 머리 주석).
+- **동시 실행 검사**: 상태(`_state`)를 검사하고, `localStorage["bible-drive-sync"]`의 켬 표지를 검사하고, 비동기 대기(`await`) 직후마다 다시 검사한다. 그래서 백그라운드 토큰 갱신, `code` 교환, 동기화 사이클(대기 여섯 곳마다 `_leftSyncing`) 도중에 연결을 끊어도 사용자의 의도가 지켜진다. 한 페이지에서 사이클은 하나만 돌고(`_startCycle`의 `_syncPending`), 같은 기기의 탭 사이에서는 사이클 전체를 Web Lock `bible-drive-sync`로 잠근다. 받기만 하는 사이클은 잠금을 기다리지 않는다(다른 탭이 쥐면 `SYNC_SKIPPED`). 확인은 대기마다 한 줄이며, 진행 중인 요청을 취소하는 구조(`AbortController`)로 바꾸지 않는다. 결정과 재검토 조건은 [coding-pitfalls.md](coding-pitfalls.md) §11에 있다.
+- **끄는 길은 하나**: `_stopSync`다. 이 함수가 켬 표지를 "0"으로 쓰고, 토큰을 지우고, DISABLED로 전환하고, 설정을 다시 그린다. `disable()`(어느 상태에서든)과 「파일도 삭제」가 함께 쓴다. 다른 탭은 켬 표지의 `storage` 이벤트로 멈춘다.
+- **사이클 도중의 편집**: 병합 직전(내려받기 뒤)에 로컬을 읽어서(`cycle.js`), 대기하는 동안 저장한 북마크와 설정을 덮어쓰지 않는다. 사이클이 도는 동안 들어온 사용자 요청은 사이클이 끝난 뒤 한 번 더 돈다(`_resyncRequested`, 다음 마이크로태스크).
+- **기기마다 기능별 파일**: 각 기기는 기능마다 자기 파일(`bookmarks-<기기>.json` 등)에만 쓰고, 다른 기기의 파일과 옛 버전의 `sync.json`은 읽기만 한다([ADR-081](decisions/081-per-device-sync-files.md)). 동기화할 때마다 appDataFolder의 목록을 한 번 읽고, 체크섬이 지난번과 다른 파일만 받는다. 자기 파일은 그 데이터의 해시가 마지막으로 합치거나 보낸 때와 다를 때만 올린다. 조건부 요청(ETag, 304, 412)과 `sync.json` 캐시는 쓰지 않는다(2026-12-15에 없앴다). 자세한 차례는 [topics/sync.md](topics/sync.md) 「지금 동작」.
+- **실패 처리**: 응답에 따라 다르게 처리한다. 401은 조용한 갱신으로 처리한다(갱신 토큰이 없으면 NEEDS_CONSENT, 새 토큰도 거절되면 상한에서 ERROR). 코드 오류(`no_token`, 예외)는 ERROR다. 그 밖의 실패(`http_<status>`. 네트워크 0, 403, 429, 5xx 등)는 1, 2, 4, 8, 16초로 백오프하고, 그래도 실패하면 네트워크 실패만 OFFLINE으로, HTTP 실패는 IDLE로 둔다(다음 요청이 다시 시도한다). 기기가 오프라인이면 곧바로 OFFLINE이다. 전송 함수는 실패를 「없음」과 다른 값(상태 코드)으로 돌려주고, 본문을 읽지 못한 2xx도 실패로 본다([coding-pitfalls.md](coding-pitfalls.md) §28).
+- **카운터 상한**: `MAX_REAUTH=3`(반복되는 401), `MAX_NET_RETRIES=5`(1, 2, 4, 8, 16초로 점점 늘리는 대기), `MAX_REDIRECT_ATTEMPTS=3`(끝없는 리디렉션 방지).
+- **연결 해제**: 「파일 유지」는 토큰을 폐기하고(Google `/revoke`), IndexedDB의 갱신 토큰과 계정 키를 지우고(갱신 토큰은 지움 표시를 먼저 써서, 지우지 못해도 다시 쓰지 않는다. [topics/sync.md](topics/sync.md) 「지금 동작」), 켬 표지를 "0"으로 쓴 뒤 `_stopSync`를 호출한다. 「파일도 삭제」는 페이지가 닫혀도 남으면 안 되는 것을 먼저 지운다. IndexedDB의 갱신 토큰(한 번 갱신할 몫은 메모리에만 둔다), 켬 표지, 계정 키가 그것이다. 그다음 토큰을 상태 머신에서 곧바로 지워 동기화를 멈추고, 동기화 잠금을 10초까지 기다린 뒤 그 안에서 한 번 동기화해 올리지 않은 변경을 먼저 올린다. 그 목록에 다른 기기의 파일이나 `sync.json`이 있으면 이 기기의 기기 정보 파일에 삭제 요청 표시를 남기고, 없으면 이 기기의 파일을 모두 지운다(404는 이미 없는 것으로 보고, 401이면 한 번 갱신한다, [ADR-081](decisions/081-per-device-sync-files.md) §6). 다른 기기의 파일과 `sync.json`은 쓰거나 지우지 않는다. 끝나면 토큰을 폐기한다. 결과는 `true`, `false`, `null`이고, 삭제를 확인하지 못하면 스낵바와 설정의 안내를 남긴다(`bible-drive-delete-pending`. 다시 연결할 때까지 남는다).
+- **병합 정책**: 항목마다 마지막 수정 시각(`_u`, 밀리초)과 삭제 표시(툼스톤)를 함께 저장한다. 항목 단위로 나중에 수정한 쪽을 남기고, 파일 전체를 단위로 하지 않는다. 그래서 서로 다른 기기에서 다른 북마크를 추가해도 둘 다 보존된다. 시각이 같으면 값이 있는 쪽, 칸이 많은 쪽, 키 순서를 맞춘 JSON 문자열이 사전순으로 뒤에 오는 쪽이 남아, 여러 기기의 파일을 어떤 차례로 합쳐도 결과가 같다.
 
 진입과 복귀 시나리오는 [README §Google Drive 동기화](../README.md#google-drive-동기화-북마크-설정-읽기-위치)의 표를 본다.
 
@@ -416,11 +419,11 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-font-size`, `bible-theme`, `bible-color-scheme`, `bible-book-order`, `bible-startup`, `bible-start-page`, `bible-cite-show`, `bible-audio-show`, `bible-audio-continuous`, `bible-lectionary-alt-show`, `bible-office-body`, `bible-office-canticles`, `bible-baptismal-saint`, `bible-parish` | 설정 14종 (v2 문서의 설정과 같은 값) | ✅ |
 | `localStorage` | `bible-last-read` | 마지막 읽기 위치 (이어읽기 배너) | ✅ |
 | `localStorage` | `bible-sync-meta` | `{schemaVersion, deviceId}` | (메타) |
-| `localStorage` | `bible-sync-account` | `{hash}`. 이 기기가 마지막으로 동기화한 계정의 해시(`sub`의 SHA-256 앞 32자). 계정이 바뀌면 앞 계정의 파일에 대해 적어 둔 것을 지우는 데 쓰고, 기기 밖으로 보내지 않는다([ADR-082](decisions/082-merge-into-signed-in-account.md) §2) | 로컬 전용 |
+| `localStorage` | `bible-sync-account` | `{hash}`. 이 기기가 마지막으로 동기화한 계정의 해시(`sub`의 SHA-256 앞 32자). 새 토큰의 계정이 같은지 판단하고 다른 탭이 계정이 바뀐 것을 아는 데 쓰며, 기기 밖으로 보내지 않는다([ADR-082](decisions/082-merge-into-signed-in-account.md) §2) | 로컬 전용 |
+| `localStorage` | `bible-drive-files` | 이 계정의 드라이브 파일에 대해 적어 둔 것 `{v, gen, account, deviceId, firstConnected, own, others, base, forced, listed}`. 자기 파일마다 식별자, `version`, 체크섬, 보낸 데이터의 해시, 기준 해시, 다른 파일마다 마지막으로 합치거나 건너뛴 체크섬, 지난 목록. 계정 해시나 기기 식별자가 다르면 읽지 않고, 연결을 해제해도 지우지 않는다([ADR-081](decisions/081-per-device-sync-files.md) §2, §5, `js/sync/drive-book.js`) | (메타) |
+| `localStorage` | `bible-sync-doc-hash` | 이 빌드가 마지막으로 저장한 동기화 문서의 해시(`s2:`와 cyrb53). 앱을 열 때 저장된 문서와 다르거나 없으면 `bible-drive-files`를 지운다. 앞 버전으로 되돌렸다 올라온 기기를 확인하는 데 쓴다([ADR-081](decisions/081-per-device-sync-files.md) §8) | (메타) |
 | `localStorage` | `bible-drive-sync` | 켬 표지("0", "1"). 다른 탭은 이 키의 `storage` 이벤트로 로그아웃을 안다 | (메타) |
 | `localStorage` | `bible-drive-sync-email` | 마지막 인증 이메일 (OAuth `login_hint`) | (메타) |
-| `localStorage` | `bible-drive-cache-file-id`, `bible-drive-cache-file-name`, `bible-drive-cache-etag`, `bible-drive-cache-synced-hash` | 동기화 캐시. fileId, 그 파일의 이름(식별자와 함께 JSON `{name, fileId}`), ETag, 마지막으로 맞춘 문서의 지문을 담고, 목록 요청과 내려받기를 건너뛰는 데 쓴다. 이름이 없거나 다른 식별자의 것이면 `sync.json`으로 읽고, 페이지의 파일 이름과 다르면 캐시를 버린다. 구글이 ETag를 보내지 않아 운영에서는 ETag가 비어 있다 | (메타) |
-| `localStorage` | `bible-drive-base-ids` | 기준 목록. 마지막으로 내려받아 병합한 드라이브 파일에 살아 있던 북마크 식별자를 이 기기가 처음 본 날별로 묶어 파일 식별자와 함께 두고, 아직 병합 판단에는 쓰지 않는다(ADR-011 Phase 2c) | (메타) |
 | `localStorage` | `bible-drive-redirect-attempts` | 끝없는 리디렉션을 막는 카운터(상한 3) | (메타) |
 | `localStorage` | `bible-drive-delete-pending` | 끝나지 않은 「파일도 삭제」. 설정에 남는 안내이며 다시 연결하면 지운다 | 로컬 전용 |
 | `localStorage` | `bible-drive-token-generation` | 지움 표시. 연결을 해제할 때마다 새 임의 값(16자리 16진수)을 쓴다(구글이 거절한 토큰을 지울 때는 쓰지 않는다). IndexedDB의 갱신 토큰은 저장할 때 본 값과 함께 두고, 지금 값과 같을 때만 쓴다. 지우지 않는다 | 로컬 전용 |
@@ -452,9 +455,10 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | Cache Storage | `data` (DATA_CACHE) | 본문 장 JSON(전례시편과 송가 포함), 검색 청크 넷, 교회력 표와 전례독서 표, 크기 목록, 데이터 버전 | (누적. 오프라인 저장을 켜면 모두) |
 | Cache Storage | `audio` (AUDIO_CACHE) | 장별 mp3 (필요 시 다운로드) | (누적) |
 | Cache Storage | `fonts` (FONT_CACHE) | Google Font 파일 | (영구) |
-| Google Drive (`appDataFolder`) | `sync.json` | 동기화 페이로드(v2 문서, `schemaVersion`, `deviceId`)와 ETag | ☁️ 원격 |
+| Google Drive (`appDataFolder`) | `bookmarks-<기기>.json`, `settings-<기기>.json`, `position-<기기>.json`, `progress-<기기>.json`, `reading-log-<기기>-<해>.json`, `device-<기기>.json` | 기기마다 기능별 파일. 본문은 `{schemaVersion: 1, deviceId, data}`이고, 각 기기는 자기 파일에만 쓴다. 운영이 아닌 주소는 이름 앞에 `dev-`를 붙인다([ADR-081](decisions/081-per-device-sync-files.md) §1) | ☁️ 원격 |
+| Google Drive (`appDataFolder`) | `sync.json` | 2.3.19까지의 버전이 쓰는 동기화 파일(v2 문서). 새 버전은 읽기만 한다([ADR-081](decisions/081-per-device-sync-files.md) §4) | ☁️ 원격 (읽기만) |
 
-동기화 대상이 아닌 항목(오디오 위치, 정렬, 캐시 등)은 의도적으로 기기에만 둔다. 기기 식별자는 올리는 페이로드에 실린다. 지금 버전의 병합은 이 값을 읽지 않지만, 2026-10-31 전의 버전은 시각이 같을 때 남길 사본을 정하는 데 이 값을 읽으므로 계속 싣는다. 옛 키(`bible-drive-sync-updated`, `bible-drive-silent-blocked`, `bible-drive-cache-synced-u`)는 지우기만 한다. 앱을 연 뒤 처음 북마크를 저장하거나 오디오를 재생할 때, 그리고 「오프라인 저장」을 켤 때 `navigator.storage.persist()`를 요청한다. 허락받으면 기기의 저장 공간이 모자랄 때 지우는 대상에서 빠질 수 있다. 아래 「알려진 한계」의 Safari 탭 7일 삭제까지 막는지는 WebKit이 밝히지 않는다(ADR-015 「미결 사항」). 어느 저장소에 무엇을 두는지의 기준은 [ADR-015](decisions/015-storage-strategy.md)이고, 키를 더하거나 형식을 바꾸는 PR은 이 표를 고친다. 동기화 페이로드 스키마는 `js/types.d.ts`의 `SyncDoc` 타입과 `js/sync/store-v2.js:1`의 헤더 주석에 정의되어 있다.
+동기화 대상이 아닌 항목(오디오 위치, 정렬, 캐시 등)은 의도적으로 기기에만 둔다. 기기 식별자는 드라이브 파일의 이름과 `deviceId`에 실린다. 옛 키(`bible-drive-silent-blocked`)는 지우기만 한다. 1단계까지의 동기화 키 일곱(`bible-drive-cache-file-id`, `bible-drive-cache-file-name`, `bible-drive-cache-etag`, `bible-drive-cache-synced-hash`, `bible-drive-cache-synced-u`, `bible-drive-base-ids`, `bible-drive-sync-updated`)은 2026-12-15부터 앱을 열 때 지운다(`drive-book.js`). 앱을 연 뒤 처음 북마크를 저장하거나 오디오를 재생할 때, 그리고 「오프라인 저장」을 켤 때 `navigator.storage.persist()`를 요청한다. 허락받으면 기기의 저장 공간이 모자랄 때 지우는 대상에서 빠질 수 있다. 아래 「알려진 한계」의 Safari 탭 7일 삭제까지 막는지는 WebKit이 밝히지 않는다(ADR-015 「미결 사항」). 어느 저장소에 무엇을 두는지의 기준은 [ADR-015](decisions/015-storage-strategy.md)이고, 키를 더하거나 형식을 바꾸는 PR은 이 표를 고친다. 동기화 페이로드 스키마는 `js/types.d.ts`의 `SyncDoc` 타입과 `js/sync/store-v2.js:1`의 헤더 주석에 정의되어 있다.
 
 ## 6. 정적 타입 검사: JSDoc과 `tsc --noEmit`
 
@@ -664,8 +668,8 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [078](decisions/078-verse-reading-progress.md) | 읽은 것을 절 단위(장 데이터의 `verses` 원소)로 세어, 1초마다 흐른 시간 × 33음절을 보이는 줄에 위에서부터 나눠 준다. 장의 횟수, 멈춘 곳, 축하한 횟수는 그대로 두고 일부만 읽은 절의 구간을 기기마다 더한다. 전례독서의 모든 탭과 전례시편 화면에서 읽은 성서 본문도 센다(성시와 전례시편은 대조표로 시편의 절로). 읽은 때의 기록은 기기에서는 IndexedDB에, 드라이브에서는 기기마다 자기 파일에 두고, 세부는 드라이브 동기화 재설계가 정한다. 세 단계로 나눠 낸다(ADR-069 §1의 화면으로 읽기, §2의 읽은 때와 걸린 시간, §6의 동기화를 대체한다. 구현 대기) |
 | [079](decisions/079-sync-timing.md) | 읽는 동안의 동기화는 앱을 열 때, 장이나 머리말 화면에서 다른 화면으로 옮길 때, 장 화면을 맨 아래까지 스크롤했을 때, 앱으로 돌아올 때, 장을 셀 때(화면으로 다 읽었거나 오디오로 끝까지 들었을 때)만 한다. 읽던 위치와 멈춘 곳은 저장할 때 동기화하지 않고, 북마크와 설정은 고친 뒤 바로 동기화한다. 앱이 보이는 동안에는 30초쯤마다 받기만 한다. 다른 기기의 변경을 불러왔다는 알림은 띄우지 않고, 설정의 설명에 실시간 동기화가 아니라고 적는다(드라이브 동기화 재설계의 0단계. ADR-011의 「동기화 트리거」와 「충돌 해결 스낵바」를 대체한다) |
 | [080](decisions/080-account-scoped-data.md) | 기기의 데이터를 구글 계정마다 나눠, 다른 계정의 것은 기기의 보관함에 숨긴다. 1단계를 구현하며 ADR-082가 대체했다(2026-12-14, 구현하지 않음) |
-| [081](decisions/081-per-device-sync-files.md) | 드라이브 동기화 파일을 기기마다 기능별로 두고 파일마다 쓰는 기기는 하나다(전체 파일과 변경분 파일, 운영이 아닌 주소는 `dev-`). 동기화할 때마다 파일 목록의 체크섬으로 바뀐 파일만 받고, 병합은 차례와 상관없이 같은 결과를 내며, 이 기기에서 고친 것이 있을 때만 올린다. 새 버전은 `sync.json`을 읽기만 하고 옮겨 담는다. 「파일도 삭제」는 삭제 요청 표시를 남기고, 90일 넘게 동기화하지 않은 기기의 파일은 다른 기기가 옮겨 담은 뒤 지운다(재설계의 2-5단계, 구현 대기. ADR-011의 파일 형식, 같은 수정 시각, 기준 목록, Phase 2i를 대체한다) |
-| [082](decisions/082-merge-into-signed-in-account.md) | 이 기기의 데이터는 계정마다 나누지 않고 로그인한 구글 계정에 합친다(지금 운영과 같다). 기기는 마지막으로 동기화한 계정(`sub`의 해시)을 기억하고, 계정이 바뀌면 앞 계정의 파일에 대해 적어 둔 것을 지운다. 동기화는 토큰의 계정을 판단한 뒤에만 드라이브에 요청한다(재설계의 1단계, 2026-12-14 구현) |
+| [081](decisions/081-per-device-sync-files.md) | 드라이브 동기화 파일을 기기마다 기능별로 두고 파일마다 쓰는 기기는 하나다(전체 파일과 변경분 파일, 운영이 아닌 주소는 `dev-`). 동기화할 때마다 파일 목록의 체크섬으로 바뀐 파일만 받고, 병합은 차례와 상관없이 같은 결과를 내며, 이 기기에서 고친 것이 있을 때만 올린다. 새 버전은 `sync.json`을 읽기만 하고 옮겨 담는다. 「파일도 삭제」는 삭제 요청 표시를 남기고, 90일 넘게 동기화하지 않은 기기의 파일은 다른 기기가 옮겨 담은 뒤 지운다(재설계의 2-5단계. 2단계는 2026-12-15 구현, 3-5단계는 구현 대기. ADR-011의 파일 형식, 같은 수정 시각, 기준 목록, Phase 2i를 대체한다) |
+| [082](decisions/082-merge-into-signed-in-account.md) | 이 기기의 데이터는 계정마다 나누지 않고 로그인한 구글 계정에 합친다(지금 운영과 같다). 기기는 마지막으로 동기화한 계정(`sub`의 해시)을 기억하고, 계정이 바뀌면 앞 계정의 파일에 대해 적어 둔 것을 쓰지 않는다. 동기화는 토큰의 계정을 판단한 뒤에만 드라이브에 요청하고, 같은 기기의 두 탭은 동시에 동기화하지 않는다(재설계의 1단계, 2026-12-14 구현. 탭 사이의 잠금은 2단계, 2026-12-15) |
 | [083](decisions/083-christmas-midnight-eucharist.md) | 성탄 밤 감사성찬례는 성탄일 0시부터 드린다. 12월 24일 저녁의 전례로 두지 않고 12월 25일에 성탄 밤, 새벽, 낮이 함께 있으며, 처음 여는 독서와 색은 성탄 낮이다. 캘린더와 시작 화면에서 연 전례독서는 12월 25일 0시부터 5시 전까지 성탄 밤을, 7시부터 10시 전까지 성탄 새벽을 연다. 두 목록은 밤, 새벽, 낮의 차례이고, 캘린더의 칸과 목록 줄 제목은 「성탄대축일」 하나다. ADR-074 §5의 12월 24일과 §1의 12월 25일 7-10시를 대체한다 |
 
 026의 처음 버전(1.6.0 노트와 캘린더 설계)은 개발을 멈춘 `release/1.6.0` 브랜치에 있고, 위 표의 026은 2026-12-07에 다시 쓴 버전이다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL, 073 웹 성경에서 주석과 병행 들여오기)은 그 저장소의 `docs/decisions/`에 있다.
@@ -705,4 +709,5 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 - 머지 알고리즘: `js/sync/store-v2.js`의 `mergeDocs()`(읽기 기록은 `mergeReading()`)
 - SW 캐시 전략: `sw.js`의 `fetch` 리스너
 - Drive REST 호출: `js/sync/transport.js` (모든 요청이 이 한 파일을 거친다)
+- 동기화 한 번의 차례(목록, 받기, 병합, 올리기)와 「파일도 삭제」의 마무리: `js/sync/cycle.js`. 파일 이름과 본문은 `js/sync/drive-files.js`, 파일 기록은 `js/sync/drive-book.js`
 - 도메인 타입: `js/types.d.ts`
