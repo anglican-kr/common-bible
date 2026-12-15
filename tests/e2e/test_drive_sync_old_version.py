@@ -1,5 +1,9 @@
 """앞 운영 버전과 새 버전을 한 가짜 드라이브에서 함께 쓰고, 앞 버전으로 되돌렸다 다시 올라와도 잃는 것이 없는지 본다(드라이브 동기화
-재설계 2단계 계획 작업 9, 해석 2와 14).
+재설계 2단계 계획 작업 9, 해석 2와 14). 새 버전이 다른 기기의 파일을 정리한 뒤 앞 버전의 기기가 잃는 것이 없는지도 본다(4단계 계획
+작업 5, 해석 10과 18).
+
+1단계의 앞 버전(`sync.json`을 쓰는 버전, 2.3.19까지)을 위한 시험과 2단계의 앞 버전(2.3.20부터)을 위한 시험이 있다. 앞 버전이 맞지
+않는 시험은 건너뛴다(`_needs_old_stage`).
 
 앞 버전은 `rollback.yml`이 되돌리는 버전, 곧 마지막 정식 Release다. 그 태그의 작업 폴더를 환경 변수 `OLD_APP_DIR`로 넘긴다. 없으면
 이 파일의 시험을 모두 건너뛴다. 준비와 실행은 `tests/README.md` 「앞 버전과 함께 쓰는 시험」에 있다.
@@ -23,8 +27,11 @@ from playwright.sync_api import BrowserContext, Page, Route
 from .test_drive_sync import (  # noqa: F401 (fake_drive, fake_oauth are fixtures)
     BASE_URL,
     PREFIX,
+    RECORD_SNACKBARS,
     SYNC_JSON,
+    _NINETY_ONE_DAYS,
     _add_bookmark,
+    _add_shown_bookmark,
     _bookmark_names,
     _device_id,
     _enable_sync,
@@ -35,6 +42,7 @@ from .test_drive_sync import (  # noqa: F401 (fake_drive, fake_oauth are fixture
     _wait_idle,
     _wait_own,
     _wire,
+    _wrapped,
     fake_drive,
     fake_oauth,
 )
@@ -62,6 +70,17 @@ def _old_root() -> pathlib.Path:
     for need in ("index.html", "version.json", "data/books.json"):
         assert (root / need).is_file(), f"OLD_APP_DIR에 {need}가 없다(데이터는 심링크로 둔다): {root}"
     return root
+
+
+def _old_stage() -> int:
+    """1 for an old build that keeps one sync.json, 2 for one that writes this device's files (its store has
+    `docHashMatches`, 2.3.20 and later)."""
+    return 2 if "docHashMatches" in (_old_root() / "js/sync/store-v2.js").read_text() else 1
+
+
+def _needs_old_stage(stage: int):
+    if _old_stage() != stage:
+        pytest.skip(f"앞 버전({_old_version()})이 {_old_stage()}단계라 {stage}단계의 앞 버전을 위한 시험을 건너뛴다")
 
 
 def _old_version() -> str:
@@ -114,11 +133,14 @@ def _open(ctx: BrowserContext, fake_drive, fake_oauth) -> Page:
 
 
 def _assert_old_build(page: Page):
-    """The page runs the old build: its version.json, and no doc hash (the stage-2 store has `docHashMatches`; the version
-    alone does not tell the builds apart before the release that bumps it)."""
+    """The page runs the old build: its version.json, and the store of its stage (`_old_stage`) without the cleanup
+    module of stage 4 (`window.syncCleanup`). The version alone does not tell the builds apart before the release that
+    bumps it."""
     version = page.evaluate("() => fetch('/version.json', {cache: 'no-store'}).then((r) => r.json())")["version"]
     assert version == _old_version()
-    assert page.evaluate("() => typeof window.syncStoreV2.docHashMatches") == "undefined", "the page runs the new build"
+    assert page.evaluate("() => typeof window.syncCleanup") == "undefined", "the page runs the new build"
+    has_doc_hash = page.evaluate("() => typeof window.syncStoreV2.docHashMatches") == "function"
+    assert has_doc_hash == (_old_stage() == 2), "the page runs another build than OLD_APP_DIR"
 
 
 def _legacy_bookmark_names(body) -> list[str]:
@@ -145,6 +167,7 @@ def _downloads_of(fake_drive, file_id: str, since: int) -> list[str]:
 def test_old_device_edit_reaches_new_device(browser, fake_drive, fake_oauth):
     """앞 버전의 기기가 `sync.json`에 넣은 북마크는 새 버전의 기기에 보이고 그 기기의 북마크 파일로 올라간다. 앞 버전이 다시 고친
     것도 받는다. 새 버전은 `sync.json`을 읽기만 한다(ADR-081 §4, 2단계 계획 전체 제약)."""
+    _needs_old_stage(1)
     fake_drive.reset()
     old_ctx, new_ctx = _context(browser), _context(browser)
     try:
@@ -215,6 +238,7 @@ def test_rollback_keeps_new_data(browser, fake_drive, fake_oauth):
     3. 새 버전을 다시 연다. 문서가 새 버전이 마지막으로 저장한 것이 아니어서 문서 해시가 다르므로 파일에 대해 적어 둔 것을 버리고, 올리기 전에 자기 파일을
        받아 합친다. 빠진 북마크와 기록이 자기 파일에서 돌아오고 앞 버전의 북마크도 받는다. 자기 파일은 그 전보다 적게 담지 않는다.
        적어 둔 것을 믿으면 자기 파일을 받지 않고, 빠진 문서로 자기 파일을 덮어써 둘을 잃는다."""
+    _needs_old_stage(1)
     fake_drive.reset()
     ctx = _context(browser)
     try:
@@ -277,3 +301,84 @@ def test_rollback_keeps_new_data(browser, fake_drive, fake_oauth):
         assert _non_get_on(fake_drive, legacy_file["id"], since) == []
     finally:
         ctx.close()
+
+
+# A third device that last synced before the 91 days: its bookmark file and its device info file.
+_GONE_DEVICE = "00000000-0000-4000-8000-0000000000cc"
+
+
+def test_stage2_device_uploads_once_after_a_cleaning(browser, fake_drive, fake_oauth):
+    """새 버전이 91일 동안 동기화하지 않은 기기의 파일을 지우면, 앞 버전(2단계)의 기기는 다음 동기화에서 그 파일이 사라진 것을 보고
+    그 기능의 자기 파일을 한 번 올린다. 그다음 동기화는 아무것도 올리지 않는다. 사라진 기기의 북마크는 두 기기의 화면과 파일에
+    남는다(4단계 계획 해석 10, 18).
+
+    1. 사라질 기기의 파일을 드라이브의 시각으로 91일 전에 둔다.
+    2. 앞 버전의 기기가 연결해 그 북마크를 받고 자기 북마크를 더한다. 그 기기의 파일이 드라이브의 지금 시각을 정한다.
+    3. 새 버전의 기기가 연결한다. 처음 연결한 사이클도 보통 사이클이라, 그 기기의 북마크를 자기 파일에 올리고 파일을 지운다
+       (해석 1). 알리지 않는다.
+    4. 앞 버전의 기기가 두 번 동기화한다."""
+    _needs_old_stage(2)
+    fake_drive.reset()
+    gone_mark = {"id": "bm-gone", "type": "bookmark", "name": "Gone-Mark", "label": "Gone-Mark",
+                 "bookId": "gen", "chapter": 1, "vref": "gen 1:1", "verseSpec": "1",
+                 "parentId": None, "_order": 0, "_u": 1_765_000_000_000}
+    fake_drive.put(f"{PREFIX}bookmarks-{_GONE_DEVICE}.json",
+                   _wrapped(_GONE_DEVICE, {"items": {"bm-gone": gone_mark}, "tombstones": {}}))
+    fake_drive.put(f"{PREFIX}device-{_GONE_DEVICE}.json", _wrapped(_GONE_DEVICE, {
+        "platform": {"os": "android", "browser": "chrome", "standalone": True},
+        "firstConnected": "2026-09-01", "appVersion": "2.3.21"}))
+    gone_files = sorted(n for n in fake_drive.names() if _GONE_DEVICE in n)
+    fake_drive.advance(_NINETY_ONE_DAYS)
+    old_ctx, new_ctx = _context(browser), _context(browser)
+    try:
+        # 2. 앞 버전
+        _run_old_app(old_ctx)
+        old = _open(old_ctx, fake_drive, fake_oauth)
+        _assert_old_build(old)
+        _enable_sync(old)
+        _wait_idle(old)
+        old.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'Gone-Mark')",
+                              timeout=10_000)
+        _add_shown_bookmark(old, "Old-Mark")
+        _sync_now(old)
+        assert _own_bookmark_names(fake_drive, old) == ["Gone-Mark", "Old-Mark"]
+        old_me = _device_id(old)
+
+        # 3. 새 버전. 로그인하며 페이지를 다시 여므로 스낵바는 페이지를 열 때부터 모은다
+        assert sorted(n for n in fake_drive.names() if _GONE_DEVICE in n) == gone_files
+        new_ctx.add_init_script(f"document.addEventListener('DOMContentLoaded', {RECORD_SNACKBARS})")
+        new = _open(new_ctx, fake_drive, fake_oauth)
+        _enable_sync(new)
+        _wait_idle(new)
+        new.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'Old-Mark')",
+                              timeout=10_000)
+        _wait_for(new, lambda: not any(_GONE_DEVICE in n for n in fake_drive.names()), "the gone device's files are deleted")
+        _wait_idle(new)
+        assert _own_bookmark_names(fake_drive, new) == ["Gone-Mark", "Old-Mark"]
+        new.wait_for_timeout(500)
+        assert new.evaluate("() => window.__snackbars") == []
+
+        # 4. 앞 버전이 사라진 파일을 보고 자기 북마크 파일을 한 번 올린다
+        old_own = {n: fake_drive.file_named(n) for n in fake_drive.names() if old_me in n}
+        writes: list[tuple[str, str]] = []
+        old.on("request", lambda r: writes.append((r.method, r.url)) if r.method != "GET" and _is_google_api(r.url) else None)
+        _sync_now(old)
+        assert writes, "the old build uploads again what the deleted file held"
+        assert len(writes) == len(set(writes)), f"each file once: {writes}"
+        written_ids = {u.split("/files/")[1].split("?")[0] for _, u in writes if "/files/" in u}
+        assert written_ids <= {m["id"] for m in old_own.values()}, f"only its own files, none made anew: {writes}"
+        assert old_own[_own_name(old, "bookmarks", old_me)]["id"] in written_ids
+        assert [m for m, _ in writes if m == "DELETE"] == []
+        writes.clear()
+        _sync_now(old)
+        assert writes == [], "once"
+
+        assert sorted(_bookmark_names(old)) == ["Gone-Mark", "Old-Mark"]
+        assert _own_bookmark_names(fake_drive, old) == ["Gone-Mark", "Old-Mark"]
+        _sync_now(new)
+        assert sorted(_bookmark_names(new)) == ["Gone-Mark", "Old-Mark"]
+        assert fake_drive.bookmarks_seen() == ["Gone-Mark", "Old-Mark"]
+        assert sorted(n for n in fake_drive.names() if old_me in n) == sorted(old_own), "the old build's files stay"
+    finally:
+        old_ctx.close()
+        new_ctx.close()

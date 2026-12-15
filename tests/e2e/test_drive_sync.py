@@ -2323,3 +2323,239 @@ def test_delete_files_alone_removes_this_devices_files(browser, fake_drive, fake
         assert [f for f in fake_drive.snapshot() if f[1] in kept] == kept_before
     finally:
         page.context.close()
+
+
+# ── 오래된 기기와 삭제를 요청한 기기, sync.json의 정리(4단계, ADR-081 §6, §7) ─────────────────────────
+
+_NINETY_ONE_DAYS = 91 * 24 * 3600
+
+# Every snackbar the page shows from now on, in order, in window.__snackbars. The cleanup tells nothing (4단계 해석 15).
+RECORD_SNACKBARS = """() => {
+  window.__snackbars = [];
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) {
+      if (n.nodeType === 1 && n.classList.contains('snackbar')) window.__snackbars.push(n.textContent);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+}"""
+
+
+def _snackbars(page: Page) -> list[str]:
+    return page.evaluate("() => window.__snackbars")
+
+
+def _cleanup_logged(page: Page, reason: str, files: int) -> bool:
+    """The sync log has a CLEANUP of `files` files for `reason` (aged, requested): the one place a cleanup shows."""
+    dump = page.evaluate("() => window.syncDebugLog.dump()")
+    return re.search(rf"\] CLEANUP reason:{reason} files:{files}\b", dump) is not None
+
+
+def _drawer_bookmark_names(page: Page) -> list[str]:
+    """Sorted names of the bookmarks the bookmark drawer shows, opened over Genesis 1."""
+    page.evaluate("() => window.navigate('/gen/1')")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.locator(".title-bookmark-btn").click()
+    page.wait_for_selector("#bookmark-drawer:not([hidden])")
+    return sorted(t.strip() for t in page.locator("#bookmark-drawer li.bm-bookmark .bm-bookmark-label").all_text_contents())
+
+
+def _add_shown_bookmark(page: Page, name: str) -> str:
+    """`_add_bookmark` with a label as well: the drawer shows a bookmark by its label."""
+    id_ = _add_bookmark(page, name)
+    page.evaluate("""([id, name]) => {
+        const s = window.syncStoreV2;
+        s.saveBookmarks(s.loadBookmarks().map((b) => (b.id === id ? { ...b, label: name } : b)));
+    }""", [id_, name])
+    return id_
+
+
+def _remove_bookmark(page: Page, name: str):
+    """Delete a bookmark through the store, as the drawer does: the saved tree leaves it out and a tombstone stays."""
+    page.evaluate("""(name) => {
+        const s = window.syncStoreV2;
+        s.saveBookmarks(s.loadBookmarks().filter((b) => b.name !== name));
+    }""", name)
+
+
+def _files_of(fake_drive, device_id: str) -> list[str]:
+    return [n for n in fake_drive.names() if device_id in n]
+
+
+def _aged_device_cleaned(browser, fake_drive, fake_oauth) -> tuple[BrowserContext, Page, str, list[str]]:
+    """A and B connect; A's last bookmark reaches B's document but not B's bookmark file (merging alone uploads nothing).
+    A's page closes (its context keeps its storage) and Drive's clock moves 91 days on. B changes a setting and syncs:
+    that cycle's listing is still all old, so nothing is aged yet (4단계 해석 2). B's next cycle uploads its own files
+    again, A's bookmark in its bookmark file, and deletes every file of A, telling nothing (해석 7, 15).
+    Returns A's context, B's page, A's device id and the names A's files had."""
+    ctx_a = browser.new_context()
+    page_a = _wire(ctx_a.new_page(), fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth)
+    _load(page_a)
+    _enable_sync(page_a)
+    _wait_idle(page_a)
+    _add_shown_bookmark(page_a, "From-A")
+    _sync_now(page_a)
+    _load(page_b)
+    _enable_sync(page_b)
+    _wait_idle(page_b)
+    page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'From-A')",
+                             timeout=10_000)
+    _add_shown_bookmark(page_b, "From-B")
+    _sync_now(page_b)
+    _add_shown_bookmark(page_a, "A-Late")
+    _sync_now(page_a)
+    _sync_now(page_b)
+    assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-A", "From-B"]
+    assert _own_bookmark_names(fake_drive, page_b) == ["From-A", "From-B"], "A-Late is in A's file only"
+
+    a = _device_id(page_a)
+    a_files = _files_of(fake_drive, a)
+    assert f"{PREFIX}bookmarks-{a}.json" in a_files and f"{PREFIX}device-{a}.json" in a_files
+    page_a.close()
+    fake_drive.advance(_NINETY_ONE_DAYS)
+
+    page_b.evaluate(RECORD_SNACKBARS)
+    page_b.evaluate("window.appStorage.saveLectionaryAltShow(true)")
+    _sync_now(page_b)
+    assert _files_of(fake_drive, a) == a_files, "the first listing after the 91 days holds no newer time yet"
+
+    _sync_now(page_b)
+    assert _files_of(fake_drive, a) == [], "every file of A is gone"
+    assert _own_bookmark_names(fake_drive, page_b) == ["A-Late", "From-A", "From-B"], "B's file holds what A's held"
+    assert fake_drive.bookmarks_seen() == ["A-Late", "From-A", "From-B"]
+    assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-A", "From-B"]
+    assert _cleanup_logged(page_b, "aged", len(a_files))
+    page_b.wait_for_timeout(500)
+    assert _snackbars(page_b) == [], "the cleanup tells nothing"
+    assert page_b.evaluate("window.driveSync.getStatus()") == "IDLE"
+    return ctx_a, page_b, a, a_files
+
+
+def test_old_device_files_are_cleaned_after_90_days_and_bookmarks_stay(browser, fake_drive, fake_oauth):
+    """91일 동안 동기화하지 않은 기기의 파일은 다른 기기의 다음 동기화에서 지워진다. 지우기 전에 그 기기의 북마크를 남은 기기의
+    파일에 올리므로 북마크는 남은 기기의 화면과 파일에 그대로 있다. 정리했다고 알리지 않는다(4단계 계획 해석 2, 3, 7, 15).
+    90일은 드라이브가 매긴 수정 시각끼리 비교하므로, 91일 뒤 첫 사이클의 목록은 아직 옛 시각뿐이라 정리하지 않는다."""
+    fake_drive.reset()
+    ctx_a, page_b = None, None
+    try:
+        ctx_a, page_b, _, _ = _aged_device_cleaned(browser, fake_drive, fake_oauth)
+        assert _drawer_bookmark_names(page_b) == ["A-Late", "From-A", "From-B"]
+        assert _snackbars(page_b) == []
+    finally:
+        for c in (ctx_a, page_b.context if page_b else None):
+            if c:
+                c.close()
+
+
+def test_cleaned_device_returns_and_writes_its_files_again(browser, fake_drive, fake_oauth):
+    """정리된 기기를 다시 열면 목록에 없는 자기 파일을 모두 다시 만든다. 그동안 다른 기기에서 지운 북마크는 되살아나지 않는다.
+    정리한 기기가 그 기기의 북마크와 함께 자기가 지운 기록을 올렸기 때문이다(4단계 계획 해석 8, 14)."""
+    fake_drive.reset()
+    ctx_a, page_b = None, None
+    try:
+        ctx_a, page_b, a, a_files = _aged_device_cleaned(browser, fake_drive, fake_oauth)
+        _remove_bookmark(page_b, "From-A")
+        _sync_now(page_b)
+        assert _own_bookmark_names(fake_drive, page_b) == ["A-Late", "From-B"]
+
+        page_a = _wire(ctx_a.new_page(), fake_drive, fake_oauth)
+        _load(page_a)
+        assert _device_id(page_a) == a, "the same device comes back"
+        _wait_own(page_a, fake_drive, "bookmarks", lambda d: True)
+        for kind in ("bookmarks", "settings", "position", "progress", "device"):
+            assert f"{PREFIX}{kind}-{a}.json" in _files_of(fake_drive, a), kind
+        assert sorted(_bookmark_names(page_a)) == ["A-Late", "From-B"], "From-A stays deleted"
+        assert _own_bookmark_names(fake_drive, page_a) == ["A-Late", "From-B"]
+        assert fake_drive.bookmarks_seen() == ["A-Late", "From-B"]
+
+        _sync_now(page_b)
+        assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-B"]
+        assert sorted(_files_of(fake_drive, a)) == sorted(set(_files_of(fake_drive, a))), "one file of each name"
+    finally:
+        for c in (ctx_a, page_b.context if page_b else None):
+            if c:
+                c.close()
+
+
+def test_delete_requested_device_is_cleaned_by_the_next_device(browser, fake_drive, fake_oauth):
+    """「파일도 삭제」로 연결을 해제한 기기는 다른 기기의 파일이 있어 삭제 요청 표시만 남긴다. 다음에 동기화하는 기기가 그 기기의
+    북마크를 자기 파일에 올린 뒤 그 기기의 파일을 모두 지운다. 90일을 기다리지 않고, 알리지 않는다(4단계 계획 해석 4, 13, 15)."""
+    fake_drive.reset()
+    page_a = _make_page(browser, fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page_a)
+        _enable_sync(page_a)
+        _wait_idle(page_a)
+        _add_shown_bookmark(page_a, "From-A")
+        _sync_now(page_a)
+        _load(page_b)
+        _enable_sync(page_b)
+        _wait_idle(page_b)
+        page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'From-A')",
+                                 timeout=10_000)
+        _add_shown_bookmark(page_b, "From-B")
+        _sync_now(page_b)
+        _add_shown_bookmark(page_a, "A-Late")
+        _sync_now(page_a)
+        a = _device_id(page_a)
+
+        _delete_files(page_a)
+        assert _own_data(fake_drive, page_a, "device").get("deleteRequested") is True
+        a_files = _files_of(fake_drive, a)
+        assert f"{PREFIX}bookmarks-{a}.json" in a_files, "B's files are there, so A's stay for now"
+        assert _own_bookmark_names(fake_drive, page_b) == ["From-A", "From-B"]
+
+        page_b.evaluate(RECORD_SNACKBARS)
+        _sync_now(page_b)
+        assert _files_of(fake_drive, a) == [], "every file of A is gone"
+        assert _own_bookmark_names(fake_drive, page_b) == ["A-Late", "From-A", "From-B"], "B's file holds what A's held"
+        assert fake_drive.bookmarks_seen() == ["A-Late", "From-A", "From-B"]
+        assert _cleanup_logged(page_b, "requested", len(a_files))
+        page_b.wait_for_timeout(500)
+        assert _snackbars(page_b) == [], "the cleanup tells nothing"
+        assert _drawer_bookmark_names(page_b) == ["A-Late", "From-A", "From-B"]
+    finally:
+        page_a.context.close()
+        page_b.context.close()
+
+
+def test_old_sync_json_is_deleted_after_90_days(browser, fake_drive, fake_oauth):
+    """90일 넘게 아무도 쓰지 않은 sync.json은 그 내용을 이 기기의 파일에 올린 뒤 지운다. 그 북마크는 화면과 파일에 남고, 알리지
+    않는다(4단계 계획 해석 11, 15). 기기의 파일이 아니므로 sync.json 하나를 지우고 기기는 정리하지 않는다."""
+    fake_drive.reset()
+    old_1 = {"id": "bm-old-1", "type": "bookmark", "name": "Old-1", "label": "Old-1",
+             "bookId": "gen", "chapter": 1, "vref": "gen 1:1", "verseSpec": "1"}
+    fake_drive.put(SYNC_JSON, _legacy_doc([old_1], _now_ms() - 60_000))
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        page.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'Old-1')",
+                               timeout=10_000)
+        _wait_own(page, fake_drive, "bookmarks", lambda d: "bm-old-1" in d["items"])
+        _add_shown_bookmark(page, "Mine")
+        _sync_now(page)
+        own = sorted(_files_of(fake_drive, _device_id(page)))
+        fake_drive.advance(_NINETY_ONE_DAYS)
+
+        page.evaluate(RECORD_SNACKBARS)
+        page.evaluate("window.appStorage.saveLectionaryAltShow(true)")
+        _sync_now(page)
+        assert SYNC_JSON in fake_drive.names(), "the first listing after the 91 days holds no newer time yet"
+
+        _sync_now(page)
+        assert SYNC_JSON not in fake_drive.names()
+        assert sorted(_files_of(fake_drive, _device_id(page))) == own, "this device's files stay"
+        assert _own_bookmark_names(fake_drive, page) == ["Mine", "Old-1"]
+        assert fake_drive.bookmarks_seen() == ["Mine", "Old-1"]
+        assert sorted(_bookmark_names(page)) == ["Mine", "Old-1"]
+        dump = page.evaluate("() => window.syncDebugLog.dump()")
+        assert re.search(r"\] DELETE_LEGACY http:204 ok:true", dump), dump
+        assert _cleanup_logged(page, "aged", 1)
+        page.wait_for_timeout(500)
+        assert _snackbars(page) == [], "the cleanup tells nothing"
+        assert _drawer_bookmark_names(page) == ["Mine", "Old-1"]
+    finally:
+        page.context.close()
