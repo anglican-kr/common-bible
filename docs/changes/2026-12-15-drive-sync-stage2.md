@@ -50,8 +50,8 @@ title: "feat: 동기화를 기기마다 기능별 파일로"
 ## 검증
 
 - `npm run typecheck` 통과. `node --test tests/unit/*.test.js` 2,941건 통과(2단계 전 2,898건). 새 시험은 작업마다 고치기 전의 코드에서 실패하는 것을 확인했다.
-- e2e(작업 8의 마지막 커밋): `test_drive_sync.py` 47건, `test_drive_sync_ios.py` 8건, `test_bookmark_export_import.py`의 바뀐 시험 4건, 모두 59건 통과(2분 48초).
-- 옛 버전과 함께(작업 9): `test_drive_sync_old_version.py` 2건이 2.3.19 태그의 앱과 함께 통과했다. 불러올 때의 문서 해시 확인을 끄면 되돌리기 시험이 실패한다(북마크와 읽은 기록을 잃는다). `OLD_APP_DIR`가 없으면 건너뛴다.
+- e2e(PR을 열기 전의 마지막 커밋 `76fa559f`): `test_drive_sync.py` 47건, `test_drive_sync_ios.py` 8건, `test_bookmark_export_import.py`의 바뀐 시험 4건, 모두 59건 통과.
+- 옛 버전과 함께: `test_drive_sync_old_version.py` 2건이 2.3.19 태그의 앱과 함께 통과했다(같은 커밋). 불러올 때의 문서 해시 확인을 끄면 되돌리기 시험이 실패한다(북마크와 읽은 기록을 잃는다). `OLD_APP_DIR`가 없으면 건너뛴다.
 - 문서마다 `python3 tools/prose/prose.py lint --detail`을 돌렸다.
 
 ### 지운 유닛 시험
