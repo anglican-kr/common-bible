@@ -590,7 +590,10 @@
     const hash = V2.dataHash(data);
     const prev = entryOf(book.own, name);
     if (deps.accountMoved("delete_request")) return { ok: false, reason: "ended" };
-    book.own[name] = { ...(prev ?? { id: "", version: "", md5: "" }), sending: hash };
+    // Noted with the request from the start: when the answer is lost or the entry below is refused, the next cycle
+    // reads the file as this device's write and keeps the rest of this entry, so connecting again still writes the
+    // file without the request (해석 10).
+    book.own[name] = { ...(prev ?? { id: "", version: "", md5: "" }), sending: hash, deleteRequested: true };
     if (!saveBook(book, "sending")) return { ok: false, reason: "book_save" };
     const text = DF.wrap(deviceId, data);
     let id = prev?.id || undefined;
@@ -610,7 +613,8 @@
       id: res.file?.id ?? id ?? "", version: res.file?.version ?? "", md5: res.file?.md5 ?? "", sent: hash,
       writtenAt: Date.now(), deleteRequested: true,
     };
-    // Refused, the next cycle of this device reads the file as its own write (`sending`) and notes it then.
+    // Refused, the `sending` entry stays: the next cycle reads the file as its own write and, the request noted, writes
+    // the device file again.
     saveBook(book, "delete_request");
     return { ok: true };
   }

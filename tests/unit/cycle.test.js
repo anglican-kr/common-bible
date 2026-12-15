@@ -1007,3 +1007,45 @@ test("35. a 401 or a moved account during the delete confirms nothing", async ()
   assert.deepEqual(await A.finishDelete(done), { ok: true });
   assert.equal(world.body(A.name("device")).data.deleteRequested, true);
 });
+
+test("36. a delete request whose answer was lost, or whose record was not saved, is still taken back on reconnecting", async () => {
+  // The answer is lost on the way: the request is on Drive, finishDelete cannot confirm it.
+  {
+    const world = makeDriveWorld();
+    world.put("dev-sync.json", legacyDoc({}));
+    const A = loadDevice({ world });
+    await A.run();
+    const done = await A.run();
+    const device = A.name("device");
+    world.loseResponse(device);
+    assert.deepEqual(await A.finishDelete(done), { ok: false, reason: "request_http_0" });
+    assert.equal(world.body(device).data.deleteRequested, true, "표시는 드라이브에 있다");
+    A.clock.now += HOUR;
+    await A.run();
+    assert.deepEqual(uploadedNames(A), [device], "다시 연결하면 24시간 안이어도 다시 쓴다");
+    assert.equal(world.body(device).data.deleteRequested, undefined);
+    assert.ok(!A.log.some((e) => e.event === "DEVICE_ID_RENEWED"), "자기 쓰기로 판단한다");
+  }
+  // The record of the written request is refused (storage full) after the upload.
+  {
+    const world = makeDriveWorld();
+    world.put("dev-sync.json", legacyDoc({}));
+    const A = loadDevice({ world });
+    await A.run();
+    const done = await A.run();
+    const device = A.name("device");
+    const hold = world.holdUpload(device);
+    const running = A.finishDelete(done);
+    await arrives(hold, running);
+    A.refuse("bible-drive-files");
+    hold.release();
+    assert.deepEqual(await running, { ok: true });
+    A.allow("bible-drive-files");
+    assert.equal(world.body(device).data.deleteRequested, true);
+    A.clock.now += HOUR;
+    await A.run();
+    assert.deepEqual(uploadedNames(A), [device], "다시 연결하면 다시 쓴다");
+    assert.equal(world.body(device).data.deleteRequested, undefined);
+    assert.equal(A.book().own[device].deleteRequested, undefined);
+  }
+});
