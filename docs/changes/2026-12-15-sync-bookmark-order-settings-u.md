@@ -36,3 +36,10 @@ pr: 962
 - `docs/design/drive-sync-redesign-stage3-plan.md`: 「넘겨받은 것의 판정」의 두 줄과 작업 3에 따로 마친 것을 적었다. 3단계의 작업 3은 이 둘을 빼고 한다.
 - `docs/roadmap.md`: 다음 작업 줄(4단계 전에 2.3.21 배포).
 - `tests/README.md`: `drive-files.test.js`와 `cycle.test.js`의 내용과 개수.
+
+## 리뷰 반영
+
+### 1회차 — /code-review medium
+
+- 옛 버전이 숫자가 아닌 `_u`를 담아 올린 자기 읽던 위치 파일도 설정 파일과 같은 경우다(`shapeFits`의 `position`). `docs/topics/sync.md`의 두 줄에 읽던 위치 파일을 더했다(`06ca6034`).
+- 그 파일들이 파일 기록을 버린 뒤에는 확인하지 못한 자기 파일로 남아 고쳐지지 않는다는 지적은 이 PR 전부터 있던 문제다. 형식이 맞지 않는 자기 파일을 덮어써도 되는지가 정해지지 않아 고치지 않았고, `docs/topics/sync.md` 「남은 일」에 있다.
