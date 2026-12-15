@@ -1,6 +1,7 @@
 ---
 date: 2026-12-16
 branch: feat/drive-check-same-bytes
+pr: 967
 title: "feat: 드라이브 확인에 같은 내용을 다시 올렸을 때의 modifiedTime 재기"
 ---
 
