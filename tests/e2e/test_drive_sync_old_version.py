@@ -372,7 +372,9 @@ def test_stage2_device_uploads_once_after_a_cleaning(browser, fake_drive, fake_o
         assert writes, "the old build uploads again what the deleted file held"
         assert len(writes) == len(set(writes)), f"each file once: {writes}"
         written_ids = {u.split("/files/")[1].split("?")[0] for _, u in writes if "/files/" in u}
-        assert written_ids <= {m["id"] for m in old_own.values()}, f"only its own files, none made anew: {writes}"
+        assert written_ids <= {m["id"] for m in old_own.values()}, f"only its own files: {writes}"
+        # A create (POST …/files?…) has no /files/<id>, so written_ids leaves it out.
+        assert [u for m, u in writes if m == "POST"] == [], f"none made anew: {writes}"
         assert old_own[_own_name(old, "bookmarks", old_me)]["id"] in written_ids
         assert [m for m, _ in writes if m == "DELETE"] == []
         writes.clear()
