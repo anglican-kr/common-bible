@@ -6,7 +6,8 @@
 // 지우며 재설계가 기대는 드라이브의 동작을 잰다: `userinfo`의 `sub`, 목록과 올리기 응답의 `md5Checksum`과 `version`, 서버가 매기는
 // `modifiedTime`, 만든 파일과 고친 내용이 목록에 보이기까지의 시간, 16KB, 70KB, 300KB를 올리는 시간. 동기화가 받는 파일 메타데이터로 읽은 목록의
 // 본문 크기와, 목록 대신 쓸 수 있는지 보려는 변경 목록(Changes API)의 응답과 크기, 시험 파일의 변경이 변경 목록에 보이기까지의 시간도
-// 잰다(계획 「다음 단계」의 「2단계 뒤의 차례」, ADR-081 「검토한 대안」). 결과는 진단 정보의 한 절이
+// 잰다(계획 「다음 단계」의 「2단계 뒤의 차례」, ADR-081 「검토한 대안」). 바이트가 같은 내용을 다시 올렸을 때 `version`,
+// `md5Checksum`, `modifiedTime`이 바뀌는지도 잰다(4단계 계획 PR #966 「먼저 확인할 것」). 결과는 진단 정보의 한 절이
 // 되어 「보내기」로 받는다(settings-ui.js, diagnostics.js). 동기화 파일(dev-sync.json)은 목록에서 읽기만 한다.
 // 결과에는 계정의 값(이메일, `sub`), 토큰, 파일 식별자, 변경 목록의 페이지 토큰(`pageToken`)을 적지 않는다(ADR-077 §5). `sub`은 있는지와
 // 형식만 적는다.
@@ -24,6 +25,9 @@ export const UPLOAD_ROUNDS = 2;
 /** 목록에 보이기(또는 사라지기)를 기다리는 가장 긴 시간과, 그동안 목록을 다시 읽는 간격(ms). */
 export const WAIT_MS = 30_000;
 export const POLL_MS = 500;
+
+/** 같은 내용을 두 번 올리는 사이에 쉬는 시간(ms). `modifiedTime`이 바뀌면 적어도 2초쯤의 차이로 보이게 한다. */
+export const SAME_WAIT_MS = 2_000;
 
 /** 이보다 오래전에 고친 시험 파일만 남은 것으로 보고 지운다(ms). 한 번의 확인이 걸리는 시간보다 넉넉히 길다. */
 export const LEFTOVER_MS = 30 * 60_000;
@@ -75,7 +79,7 @@ const sec = (ms) => `${(ms / 1000).toFixed(1)}s`;
 const signed = (ms) => `${ms >= 0 ? "+" : "-"}${sec(Math.abs(ms))}`;
 
 /**
- * 응답에 있는 칸의 이름(값은 적지 않는다).
+ * 응답에 있는 필드의 이름(값은 적지 않는다).
  * @param {unknown} body
  */
 const keysOf = (body) => body && typeof body === "object" ? Object.keys(body).sort().join(",") : "(없음)";
@@ -311,7 +315,7 @@ export async function runDriveCheck(env) {
     const subText = typeof sub === "string" && sub !== ""
       ? `있음(${/^\d+$/.test(sub) ? "숫자" : "숫자 아님"} ${sub.length}자)`
       : "없음";
-    out.push(`계정 정보 http:${ui.status} ${ui.ms}ms sub:${subText} 칸:${keysOf(ui.body)}`);
+    out.push(`계정 정보 http:${ui.status} ${ui.ms}ms sub:${subText} 필드:${keysOf(ui.body)}`);
 
     // 2. 목록: appDataFolder의 파일마다 md5Checksum과 version이 오는가.
     step("파일 목록");
@@ -350,7 +354,7 @@ export async function runDriveCheck(env) {
     step("변경 목록");
     const start = await call(env, `${DRIVE}/changes/startPageToken`);
     const startToken = start.body?.startPageToken;
-    out.push(`변경 목록 시작 페이지 토큰 http:${start.status} ${start.ms}ms 칸:${keysOf(start.body)}`);
+    out.push(`변경 목록 시작 페이지 토큰 http:${start.status} ${start.ms}ms 필드:${keysOf(start.body)}`);
     if (start.status === 200 && typeof startToken === "string" && startToken !== "") {
       chg = { token: startToken };
       const quiet = await readChanges(env, chg.token);
@@ -383,7 +387,7 @@ export async function runDriveCheck(env) {
     fileId = made.body.id;
     const v0 = made.body.version;
     const mt0 = Date.parse(made.body.modifiedTime);
-    out.push(`만들기 http:200 ${made.ms}ms 응답 칸:${keysOf(made.body)} version:${v0 ?? "없음"} `
+    out.push(`만들기 http:200 ${made.ms}ms 응답 필드:${keysOf(made.body)} version:${v0 ?? "없음"} `
       + `md5:${made.body.md5Checksum ? "있음" : "없음"} modifiedTime-기기시각:${Number.isNaN(mt0) ? "읽을 수 없음" : signed(mt0 - madeAt)}`);
 
     // 4. 방금 만든 파일이 목록과 변경 목록에 보이기까지. 두 목록을 함께 기다린다.
@@ -429,7 +433,7 @@ export async function runDriveCheck(env) {
       { method: "PATCH", headers: { "Content-Type": "application/json" }, body: payload(1024, 1) });
     const v1 = upd.body?.version;
     const mt1 = Date.parse(upd.body?.modifiedTime);
-    out.push(`고치기 http:${upd.status} ${upd.ms}ms 응답 칸:${keysOf(upd.body)} version:${v0 ?? "?"}→${v1 ?? "없음"} `
+    out.push(`고치기 http:${upd.status} ${upd.ms}ms 응답 필드:${keysOf(upd.body)} version:${v0 ?? "?"}→${v1 ?? "없음"} `
       + `md5:${upd.body?.md5Checksum ? (upd.body.md5Checksum === made.body.md5Checksum ? "그대로" : "바뀜") : "없음"} `
       + `modifiedTime:${Number.isNaN(mt0) || Number.isNaN(mt1) ? "읽을 수 없음" : signed(mt1 - mt0)}`);
 
@@ -466,6 +470,56 @@ export async function runDriveCheck(env) {
     for (const [size, list] of times) out.push(`올리기 ${size / 1024}KB: ${list.join(", ")}`);
     out.push(`올리기 ${total}번 뒤 version:${v1 ?? "?"}→${vLast ?? "?"}`);
 
+    // 7a. 같은 내용 다시 올리기: 바이트가 같은 내용을 다시 올리면 version, md5Checksum, modifiedTime이 바뀌는가(4단계 계획 PR #966
+    // 「먼저 확인할 것」). 4단계는 기기 정보 파일의 modifiedTime으로 90일 동안 쓰지 않은 기기를 가리는데, 그 파일은 날마다 같은 내용으로
+    // 다시 쓴다. 동기화가 파일을 고치는 요청(`transport.js uploadFile`)과 같은 요청을 쓴다.
+    step("같은 내용 다시 올리기");
+    const same = payload(1024, n++);
+    const upload = () => call(env, `${UPLOAD}/files/${fileId}?uploadType=media&fields=${FILE_FIELDS}`,
+      { method: "PATCH", headers: { "Content-Type": "application/json" }, body: same });
+    const sa = await upload();
+    if (sa.status !== 200) {
+      out.push(`같은 내용 올리기(첫 번째) http:${sa.status} ${sa.ms}ms, 다시 올리기는 재지 않음`);
+    } else {
+      await env.sleep(SAME_WAIT_MS);
+      const sb = await upload();
+      const va = sa.body?.version;
+      const vb = sb.body?.version;
+      const mta = Date.parse(sa.body?.modifiedTime);
+      const mtb = Date.parse(sb.body?.modifiedTime);
+      out.push(`같은 내용 다시 올리기 http:${sb.status} ${sb.ms}ms version:${va ?? "없음"}→${vb ?? "없음"} `
+        + `md5:${sa.body?.md5Checksum && sb.body?.md5Checksum ? (sa.body.md5Checksum === sb.body.md5Checksum ? "그대로" : "바뀜") : "없음"} `
+        + `modifiedTime:${Number.isNaN(mta) || Number.isNaN(mtb) ? "읽을 수 없음" : signed(mtb - mta)}`);
+      if (sb.status === 200 && vb !== undefined) {
+        // 정리하는 기기는 목록의 modifiedTime을 읽는다. 목록에 두 번째 응답의 version이 보이기를 기다린다. version이 그대로여도 기다린다:
+        // 첫 번째 올리기는 내용을 바꿨으므로, 목록이 늦으면 그 앞의 version과 modifiedTime이 보인다.
+        // version이 그대로면 변경 목록은 기다리지 않는다: 이 파일의 변경은 첫 번째 올리기의 것과 같은 version을 담아 둘을 구별할 수 없다.
+        step("다시 올린 뒤 목록 읽기");
+        const moved = vb !== va;
+        const back = listWaiter(env, name, (f) => f?.version === vb);
+        const backChg = moved && chg ? changesWaiter(env, chg, (c) => mine(c) && c.file?.version === vb, mine) : null;
+        await waitAll(env, [back, backChg]);
+        if (back.ok) {
+          const mtl = Date.parse(back.file.modifiedTime);
+          out.push(`같은 내용을 다시 올린 뒤 목록 ${sec(back.waited)}(${back.tries}번째 목록) `
+            + `modifiedTime-첫 응답:${Number.isNaN(mta) || Number.isNaN(mtl) ? "읽을 수 없음" : signed(mtl - mta)}, `
+            + `두 번째 응답과 version ${back.file.version === vb ? "같음" : `다름(${back.file.version ?? "없음"})`}, `
+            + `md5 ${back.file.md5Checksum && sb.body.md5Checksum ? (back.file.md5Checksum === sb.body.md5Checksum ? "같음" : "다름") : "없음"}`);
+        } else {
+          out.push(`다시 올린 version이 ${sec(WAIT_MS)} 안에 목록에 보이지 않음(http:${back.status}, 목록 version:${back.file?.version ?? "?"})`);
+        }
+        if (moved) {
+          changesLine(backChg, "다시 올린 version이",
+            (c) => `md5 ${c.file?.md5Checksum === sb.body.md5Checksum ? "같음" : "다름"}`,
+            (last) => `, 변경 목록 version:${last?.file?.version ?? "?"}`);
+        } else if (chg) {
+          out.push("다시 올린 내용은 version이 그대로라 변경 목록에서 기다리지 않음");
+        }
+      } else if (sb.status === 200) {
+        out.push("다시 올린 응답에 version이 없어 목록은 읽지 않음");
+      }
+    }
+
     // 8. 지우기와, 지운 파일이 목록에서 사라지기까지.
     step("시험 파일 지우기");
     const del = await call(env, `${DRIVE}/files/${fileId}`, { method: "DELETE" });
@@ -483,7 +537,7 @@ export async function runDriveCheck(env) {
         ? `지운 파일이 목록에서 사라지기까지 ${sec(gone.waited)}(${gone.tries}번째 목록)`
         : `지운 파일이 ${sec(WAIT_MS)} 뒤에도 목록에 보임`);
       /** @param {any} c */
-      const what = (c) => `removed:${c?.removed ?? "없음"} file:${c?.file ? `있음(칸:${keysOf(c.file)})` : "없음"}`;
+      const what = (c) => `removed:${c?.removed ?? "없음"} file:${c?.file ? `있음(필드:${keysOf(c.file)})` : "없음"}`;
       changesLine(goneChg, "지운 파일이", what, (last) => last ? `, 마지막 변경 ${what(last)}` : "");
     }
 

@@ -1742,7 +1742,7 @@ def test_drive_check_result_goes_with_the_diagnostics(browser, fake_drive, fake_
         page.wait_for_selector("#notice-stack .snackbar:text-is('드라이브 확인을 마쳤어요. ‘보내기’로 결과를 보내 주세요.')")
 
         methods = [m for m, _ in check.requests]
-        assert methods.count("POST") == 1 and methods.count("DELETE") == 1 and methods.count("PATCH") == 7, methods
+        assert methods.count("POST") == 1 and methods.count("DELETE") == 1 and methods.count("PATCH") == 9, methods
         assert check.file is None, "the test file is gone"
         assert fake_drive.snapshot() == synced, "the sync files are untouched"
         assert not any(m != "GET" for m, _ in fake_drive.requests[sync_sent:]), fake_drive.requests[sync_sent:]
@@ -1757,6 +1757,7 @@ def test_drive_check_result_goes_with_the_diagnostics(browser, fake_drive, fake_
         assert part[1].startswith("계정 정보 http:200 ") and f" sub:있음(숫자 {len(DEFAULT_SUB)}자) " in part[1], part[1]
         assert "- dev-sync.json 100B md5:있음 version:5 modifiedTime:2026-12-14T12:00:00.000Z" in part
         assert any(line.startswith("만든 파일이 목록에 보이기까지 ") for line in part), part
+        assert any(line.startswith("같은 내용 다시 올리기 http:200 ") for line in part), part
         assert any(line.startswith("지운 파일이 목록에서 사라지기까지 ") for line in part), part
         assert part[-1].startswith("끝 "), part
         for leaked in (DEFAULT_EMAIL, DEFAULT_SUB, "mock-access-token", "check-file-id", "sync-file-id"):
