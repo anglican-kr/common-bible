@@ -46,3 +46,4 @@ title: "feat: 받기만 하는 동기화는 변경 목록에 먼저 묻기"
 - `docs/roadmap.md`: 다음 작업 줄.
 - `docs/architecture.md`: `transport.js`와 `cycle.js`의 줄.
 - `tests/README.md`: 해당 시험 파일의 내용과 개수.
+- `docs/writing.md` 「용어」: 「표지」 대신 「페이지 토큰(`pageToken`)」(사용자 교정 2026-12-15)
