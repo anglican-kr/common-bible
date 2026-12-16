@@ -855,7 +855,8 @@ function eucharistSpecialParts(c, join) {
 function eucharistJoinPlan(c, join, parts) {
   const omit = new Set((join.omit || []).map(eucharistKey));
   const optionalKey = (/** @type {EucharistEntry} */ it) => (it.type === "slot" ? EUCHARIST_OPTIONAL_SECTION[it.name] || "" : "");
-  // 2형식의 기원송가 자리는 죄의 고백 소제목 안에 있다. 죄의 고백을 빼도 자리는 남긴다(제 소제목을 단다)
+  // 빼는 소제목 안에 2형식의 고르는 자리(`EUCHARIST_OPTIONAL_SECTION`, 지금은 신앙고백)가 있으면, 그 자리가 빼는 목록에 없을 때 자리만 남긴다.
+  // 2형식의 기원송가 자리(죄의 고백 안)는 2026-12-16부터 싣지 않아 함께 빠진다
   let out = parts.map((part) => ({
     ...part,
     sections: part.sections.flatMap((s) => {
@@ -1119,10 +1120,10 @@ function eucharistSpecialSet(rite, title) {
 /**
  * 그날의 감사성찬례 예식문(ADR-086 §3-§5, 설계 §6, §6-2). 화면이 차례대로 그리는 블록이다(`RiteBlock`).
  * - 맨 앞은 형식 칩(1형식이 처음), 그 뒤 2형식 머리의 안내, 부(`part`)마다 소제목과 그 글이다.
- * - 고르는 묶음은 칩과 고른 것의 글이다. 처음 값은 `eucharistDefaults`(기원송가, 신경)와 첫째이고, 2형식의 기원송가, 신앙고백, 거룩하시다는
- *   「하지 않음」이다.
- * - 1형식에는 그날의 특정문(`properSetOf`)을 넣는다. 칩은 그 부분의 선택지가 둘 이상일 때만이다. 2형식은 고른 1형식 1-3양식의 감사서문
- *   특송 자리에만 넣는다.
+ * - 고르는 묶음은 칩과 고른 것의 글이다. 처음 값은 `eucharistDefaults`(신경)와 첫째이고, 2형식의 신앙고백은 「하지 않음」, 성찬기도는
+ *   5양식이다. 1형식의 기원송가는 칩 없이 `eucharistDefaults`의 것 하나이고, 2형식에는 기원송가와 거룩하시다를 싣지 않는다.
+ * - 1형식에 인쇄된 기본 글은 그대로 싣고, 그날의 특정문(`properSetOf`)은 글이 인쇄되지 않은 자리(복음환호송, 감사서문 특송)만 채운다. 칩은
+ *   그 자리의 선택지가 둘 이상일 때만이다. 2형식은 고른 1형식 1-3양식의 감사서문 특송 자리에만 넣는다.
  * - 그날의 독서는 `eureading`과 `eupsalm`이 자리를 잡고, 본문은 화면이 `readings`에서 그린다.
  * - 그날의 전례일이 특별절기 예식(데이터 `special`)의 날이면 `SPECIAL_JOINS`대로 잇는다. 성 금요일은 그 예식만이고 형식 칩이 없다. 부활밤은
  *   특정문 대신 그 예식의 성찬의 전례를 쓴다(`properSetOf`는 두 날을 연중으로 본다).
