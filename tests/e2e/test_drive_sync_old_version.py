@@ -3,8 +3,8 @@
 작업 5, 해석 10과 18). 읽은 때의 기록을 사용자 자료 DB로 옮긴 새 버전으로 업데이트하고, 되돌리고, 앞 버전 탭과 함께 열어도 기록을
 잃지 않는지 본다(5단계 계획 작업 6, 해석 6, 8, 9, 15).
 
-1단계의 앞 버전(`sync.json`을 쓰는 버전, 2.3.19까지)을 위한 시험, 2단계의 앞 버전(2.3.20부터)을 위한 시험, 2단계 이상의 앞 버전을
-위한 5단계의 시험이 있다. 앞 버전이 맞지 않는 시험은 건너뛴다(`_needs_old_stage`, `_needs_old_stage_from`).
+1단계의 앞 버전(`sync.json`을 쓰는 버전, 2.3.19까지)을 위한 시험, 2단계의 앞 버전(2.3.20부터)을 위한 시험, 2-4단계의 앞 버전을
+위한 5단계의 시험이 있다. 앞 버전이 맞지 않는 시험은 건너뛴다(`_needs_old_stage`, `_needs_old_stage_before_db`).
 
 앞 버전은 `rollback.yml`이 되돌리는 버전, 곧 마지막 정식 Release다. 그 태그의 작업 폴더를 환경 변수 `OLD_APP_DIR`로 넘긴다. 없으면
 이 파일의 시험을 모두 건너뛴다. 준비와 실행은 `tests/README.md` 「앞 버전과 함께 쓰는 시험」에 있다.
@@ -102,10 +102,16 @@ def _needs_old_stage(stage: int):
         pytest.skip(f"앞 버전({_old_version()})이 {_old_stage()}단계라 {stage}단계의 앞 버전을 위한 시험을 건너뛴다")
 
 
-def _needs_old_stage_from(stage: int):
-    """Skip unless the old build is of `stage` or a later one (5단계 계획 해석 15: its tests run on stage 2 and later)."""
-    if _old_stage() < stage:
-        pytest.skip(f"앞 버전({_old_version()})이 {_old_stage()}단계라 {stage}단계 이상의 앞 버전을 위한 시험을 건너뛴다")
+def _needs_old_stage_before_db():
+    """Skip unless the old build is of stage 2, 3 or 4: one that writes this device's files but keeps the read log in
+    the old field and reads only `v: 1` records. The stage-5 tests guard against such a build; once a stage-5 build is
+    the previous version that risk is gone, and their premises (an old field the old build fills, a `v: 1` record) no
+    longer hold (controller ruling 2026-12-16, 5단계 계획 해석 15)."""
+    stage = _old_stage()
+    if stage < 2:
+        pytest.skip(f"앞 버전({_old_version()})이 {stage}단계라 2-4단계의 앞 버전을 위한 시험을 건너뛴다")
+    if stage >= 5:
+        pytest.skip(f"앞 버전({_old_version()})도 읽은 때의 기록을 사용자 자료 DB에 둔다")
 
 
 def _old_version() -> str:
@@ -266,7 +272,8 @@ def test_rollback_keeps_new_data(browser, fake_drive, fake_oauth):
        앞 버전은 동기화해 `sync.json`을 만들고, 북마크를 하나 더한다. `sync.json`에는 남은 북마크와 기록이 있고 빠진 것은 없다.
     3. 새 버전을 다시 연다. 문서가 새 버전이 마지막으로 저장한 것이 아니어서 문서 해시가 다르므로 파일에 대해 적어 둔 것을 버리고, 올리기 전에 자기 파일을
        받아 합친다. 빠진 북마크와 기록이 자기 파일에서 돌아오고 앞 버전의 북마크도 받는다. 자기 파일은 그 전보다 적게 담지 않는다.
-       적어 둔 것을 믿으면 자기 파일을 받지 않고, 빠진 문서로 자기 파일을 덮어써 둘을 잃는다."""
+       적어 둔 것을 믿으면 자기 파일을 받지 않고, 빠진 문서로 자기 파일을 덮어써 둘을 잃는다. 5단계부터 빠진 기록은 사용자
+       자료 DB에 남아, 이 확인이 지키는 것은 북마크다."""
     _needs_old_stage(1)
     fake_drive.reset()
     ctx = _context(browser)
@@ -449,7 +456,7 @@ def test_update_moves_the_log_and_reads_only_log_files_again(browser, fake_drive
     """앞 버전이 읽은 때의 기록을 옛 필드에 두고 자기 해 파일에 올린 뒤 새 버전으로 열면, 첫 사이클이 옛 필드의 건을 사용자 자료 DB에
     넣는다. 파일 기록에 DB 식별자가 없어(`v: 1`) 읽은 때의 기록 파일과 `sync.json`에 대해 적어 둔 것만 버리고 다시 받는다. 북마크와
     진도 같은 다른 기능의 파일은 다시 받지 않는다. 옛 필드는 그대로 남는다(5단계 계획 해석 1, 3, 6, 9). 다시 받는 것은 한 번이다."""
-    _needs_old_stage_from(2)
+    _needs_old_stage_before_db()
     fake_drive.reset()
     ctx = _context(browser)
     try:
@@ -495,7 +502,7 @@ def test_rollback_after_the_log_moved_keeps_new_reads(browser, fake_drive, fake_
     """새 버전에서 센 건(사용자 자료 DB에만 있다)을 올린 뒤 앞 버전을 열면, 앞 버전은 문서 해시의 표기(`s5:`)가 달라 파일 기록을
     지우고 자기 해 파일을 받아 옛 필드에 합친 뒤 올린다. 그 파일에 새 버전의 건이 남고, 앞 버전이 센 건도 더해진다. 다시 새 버전으로
     열면 DB에 모든 건이 있다(5단계 계획 해석 8, 9). 앞 버전이 적어 둔 체크섬을 믿으면 옛 필드로 자기 파일을 덮어써 새 건을 잃는다."""
-    _needs_old_stage_from(2)
+    _needs_old_stage_before_db()
     fake_drive.reset()
     ctx = _context(browser)
     try:
@@ -545,7 +552,7 @@ def test_old_tab_beside_a_new_tab_keeps_new_reads(browser, fake_drive, fake_oaut
     자기 해 파일을 올린 뒤에도 그 파일에 남는다. 새 버전이 파일 기록을 `v: 2`로 적으므로 앞 버전은 그 기록을 빈 기록으로 읽고, 자기 파일까지 받아
     옛 필드에 합친 뒤 올린다. 새 버전은 앞 버전이 적은 `v: 1` 기록에 DB 식별자가 없어 읽은 때의 기록 파일을 다시 받는다(5단계 계획
     해석 6, 8). 앞 버전이 새 버전의 기록을 믿으면 옛 필드로 만든 파일로 자기 파일을 덮어써 DB에만 있는 건이 드라이브에서 빠진다."""
-    _needs_old_stage_from(2)
+    _needs_old_stage_before_db()
     fake_drive.reset()
     ctx = _context(browser)
     try:
