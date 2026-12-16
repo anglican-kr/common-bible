@@ -298,7 +298,7 @@ window.appBars = (/** @returns {AppBars} */ () => {
   // ── 상태 표시줄 자리가 흐린 방식으로 열린 앱을 한 번 다시 불러오기(known-issues §126, ADR-087) ──
   // 아이폰 홈 화면 앱은 열 때마다 페이지를 상태 표시줄 아래에서 시작하게 하거나 그 밑까지 그린다. 밑까지 그린 방식에서만 iOS가 상태 표시줄 자리를
   // 흐리게 하고, 앱을 끄고 다시 열면 사라진다(사용자 확인 2026-12-16). 다시 불러오기가 같은 일을 하는지 보려고 dev에서만 한 번 해 본다.
-  // ── BEGIN STATUS_BAR_BLUR ── (tests/unit/bars.test.js 가 슬라이스해 검증)
+  // ── BEGIN STATUS_BAR_BLUR ── (tests/unit/bars.test.js가 슬라이스해 검증)
   /**
    * Whether iOS draws the page under the status bar: the Home Screen app in portrait, with a status-bar inset and a window as tall as
    * the screen. Measured on an iPhone: 62 and 874 of 874 in the blurred state, 0 and 812 of 874 in the other one.
