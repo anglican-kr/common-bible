@@ -317,8 +317,12 @@ const RITE_QA = { 문: "문) ", 답: "답) " };
 const riteMarkClass = (mark) => (mark && RITE_MARK_SHAPE[mark] ? `rite-mark ${RITE_MARK_SHAPE[mark]}` : "rite-mark");
 // 두 탭의 ⓘ 단추가 여는 안내(§2, 사용자 결정 2026-11-30)
 const OFFICE_INFO_LABEL = "아침기도와 저녁기도 안내";
-// 설정 이름은 2026-12-16에 「성무일과」에서 「전례/예식문 보기」로 바뀌었다(ADR-086 §1)
-const OFFICE_INFO_TEXT = "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. 설정의 ‘전례/예식문 보기’에서 바꿉니다.";
+// 설정 이름은 2026-12-16에 「성무일과」에서 「전례/예식문 보기」로 바뀌었다(ADR-086 §1). 뒤 문장은 지금의 설정과 반대로 바꾸는 방법이다
+// (켜져 있으면 끄는 법, 꺼져 있으면 켜는 법. 사용자 결정 2026-12-16)
+const OFFICE_INFO_TEXT = {
+  on: "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. 늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다.",
+  off: "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. 늘 예식문 전체로 보려면 설정의 ‘전례/예식문 보기’를 켭니다.",
+};
 const OFFICE_INFO_LINK = "설정 열기";
 // 예식문의 ⓘ 안내에 적는 기호의 뜻(ADR-059 §2, 사용자 결정 2026-11-30). 기도서를 옮겨 적은 데이터의 안내를 따른다.
 // ◯(반절 표시)는 인도자의 ○와 같은 원으로 그려 비슷해 보이므로 적지 않는다. 기호 앞에 무엇의 설명인지 알리는 문장을 둔다
@@ -328,10 +332,13 @@ const OFFICE_INFO_MARKS = /** @type {const} */ ([
   { marks: ["⦿", "●"], name: "회중" },
 ]);
 // 감사성찬례 탭 제목 줄의 그날 스위치와 ⓘ(ADR-086 §2, 설계 docs/design/eucharist-rite.md §5). 스위치의 이름은 라벨과 같다.
-// ⓘ 문구는 세 안 가운데 사용자가 고른 1안이고, 설정을 하나로 합치며 뒤 문장을 바꿨다(사용자 결정 2026-12-16)
+// ⓘ 문구는 세 안 가운데 사용자가 고른 1안이고, 설정을 하나로 합치며 뒤 문장을 지금의 설정과 반대로 바꾸는 방법으로 했다(사용자 결정 2026-12-16)
 const EUCHARIST_SWITCH_LABEL = "예식문";
 const EUCHARIST_INFO_LABEL = "감사성찬례 안내";
-const EUCHARIST_INFO_TEXT = "예식문 스위치는 이 날에만 적용됩니다. 늘 쓰는 방식은 설정의 ‘전례/예식문 보기’에서 바꿉니다.";
+const EUCHARIST_INFO_TEXT = {
+  on: "예식문 스위치는 이 날에만 적용됩니다. 늘 본기도와 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다.",
+  off: "예식문 스위치는 이 날에만 적용됩니다. 늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다.",
+};
 // 감사성찬례 예식문의 기호(ADR-086 §5). 집전자의 †를 더하고, ✠는 줄 앞 기호가 아니라 본문 안의 표시라 따로 한 줄로 적는다
 const EUCHARIST_INFO_MARKS = /** @type {const} */ ([
   { marks: ["†"], name: RITE_ROLE.celebrant },
@@ -340,8 +347,9 @@ const EUCHARIST_INFO_MARKS = /** @type {const} */ ([
 ]);
 const EUCHARIST_INFO_CROSS = "십자 성호를 긋는 곳";
 /**
- * 탭의 ⓘ 안내 하나(`buildTabInfo`). `marks`는 예식문을 그릴 때 안내 아래에 적는 기호의 뜻이고, `cross`가 있으면 그 아래에 ✠의 뜻을 한 줄 더 적는다.
- * @typedef {{ id: string, label: string, text: string, focusKey: string,
+ * 탭의 ⓘ 안내 하나(`buildTabInfo`). `text`는 설정 「전례/예식문 보기」가 켜졌을 때(`on`)와 꺼졌을 때(`off`)의 글이다. `marks`는 예식문을
+ * 그릴 때 안내 아래에 적는 기호의 뜻이고, `cross`가 있으면 그 아래에 ✠의 뜻을 한 줄 더 적는다.
+ * @typedef {{ id: string, label: string, text: { on: string, off: string }, focusKey: string,
  *   marks: ReadonlyArray<{ marks: ReadonlyArray<string>, name: string }>, cross: string | null }} TabInfo
  */
 /** @type {TabInfo} */
@@ -2382,7 +2390,7 @@ function buildTabInfo(info, rite = false, open = false) {
     + '<line x1="12" y1="11.5" x2="12" y2="16.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></line></svg>';
   const panel = el("div", { className: "lect-info", id: panelId });
   panel.hidden = !open;
-  const desc = el("p", { className: "lect-info-desc" }, `${info.text} `);
+  const desc = el("p", { className: "lect-info-desc" }, `${loadOfficeBody() === "rite" ? info.text.on : info.text.off} `);
   const link = el("a", { className: "lect-info-link", href: "/settings", "data-focus-key": `${info.focusKey}-settings` }, OFFICE_INFO_LINK);
   link.addEventListener("click", (e) => {
     if (e.defaultPrevented || isModifiedClick(e) || !isLargeLayout()) return;

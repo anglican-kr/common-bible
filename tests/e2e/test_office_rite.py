@@ -618,9 +618,10 @@ def test_info_button_opens_and_closes_the_note(mobile_context):
         assert btn.bounding_box()["width"] >= 44 and btn.bounding_box()["height"] >= 44
         press_center(page, ".lect-info-btn")
         assert btn.get_attribute("aria-expanded") == "true"
+        # 시험 환경은 설정이 꺼짐이라(conftest) 켜는 방법을 알린다
         assert page.inner_text(".lect-info-desc") == (
             "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. "
-            "설정의 ‘전례/예식문 보기’에서 바꿉니다. 설정 열기")
+            "늘 예식문 전체로 보려면 설정의 ‘전례/예식문 보기’를 켭니다. 설정 열기")
         press_center(page, ".lect-info-close")
         assert page.locator(".lect-info").is_hidden()
         assert page.evaluate("() => document.activeElement.classList.contains('lect-info-btn')")
