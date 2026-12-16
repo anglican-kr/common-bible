@@ -236,6 +236,7 @@ test("applyToLegacyKeys는 시작 화면과 대체 독서 표시를 앱이 읽�
       startPage: { v: "lectionary", _u: 1 },
       lectionaryAltShow: { v: true, _u: 1 },
       audioContinuous: { v: false, _u: 1 },
+      eucharistBody: { v: "rite", _u: 1 },
       officeBody: { v: "rite", _u: 1 },
       officeCanticles: { v: "weekly", _u: 1 },
     },
@@ -245,6 +246,7 @@ test("applyToLegacyKeys는 시작 화면과 대체 독서 표시를 앱이 읽�
   assert.equal(localStorage.getItem("bible-audio-continuous"), "false");
   assert.equal(localStorage.getItem("bible-office-body"), "rite");
   assert.equal(localStorage.getItem("bible-office-canticles"), "weekly");
+  assert.equal(localStorage.getItem("bible-eucharist-body"), "rite", "round-trips bible-eucharist-body");
 });
 
 test("applyToLegacyKeys는 소속교회 식별자를 그대로 쓰고, 해제(빈 문자열)도 쓴다(ADR-041 §8)", () => {

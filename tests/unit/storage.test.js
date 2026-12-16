@@ -455,6 +455,21 @@ test("loadOfficeCanticles/saveOfficeCanticles: 처음에는 인쇄된 송가, �
   }
 });
 
+test("loadEucharistBody: 처음에는 독서만, 모르는 값과 constructor도 독서만이다", () => {
+  const h = loadStorage();
+  assert.equal(h.appStorage.loadEucharistBody(), "readings");
+  assert.equal(loadStorage({ localStorageInit: { "bible-eucharist-body": "compline" } }).appStorage.loadEucharistBody(), "readings");
+  assert.equal(loadStorage({ localStorageInit: { "bible-eucharist-body": "constructor" } }).appStorage.loadEucharistBody(), "readings");
+});
+
+test("saveEucharistBody: 저장하면 동기화 eucharistBody에 알린다", () => {
+  const h = loadStorage();
+  h.appStorage.saveEucharistBody("rite");
+  assert.equal(h.appStorage.loadEucharistBody(), "rite");
+  assert.equal(h.localStorage.getItem("bible-eucharist-body"), "rite");
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, [{ key: "eucharistBody", val: "rite" }]);
+});
+
 test("loadOfficeBody/saveOfficeBody: 처음에는 독서만, 모르는 값도 독서만이고, 저장하면 동기화에 알린다(ADR-059 §1)", () => {
   const h = loadStorage();
   assert.equal(h.appStorage.loadOfficeBody(), "readings");

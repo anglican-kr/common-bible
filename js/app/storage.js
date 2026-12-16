@@ -31,6 +31,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   /** @typedef {import("../types.js").SaveOutcome} SaveOutcome */
   /** @typedef {import("../types.js").InstallNudgeState} InstallNudgeState */
   /** @typedef {import("../types.js").StartPage} StartPage */
+  /** @typedef {import("../types.js").EucharistBody} EucharistBody */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
   /** @typedef {import("../types.js").OfficeCanticles} OfficeCanticles */
   /** @typedef {import("../types.js").SunsetPlace} SunsetPlace */
@@ -58,6 +59,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 채로 보인다(사용자 결정 2026-11-05). 로컬 전용.
   const LECTIONARY_CARDS_FOLDED_KEY = "bible-lectionary-cards-folded";
   const LECTIONARY_ALT_SHOW_KEY = "bible-lectionary-alt-show"; // "1"/"0" or "true"/"false" via sync; default OFF when unset
+  const EUCHARIST_BODY_KEY = "bible-eucharist-body"; // "readings" | "rite"; unset = "readings" (감사성찬례 예식문)
   const OFFICE_BODY_KEY = "bible-office-body"; // "readings" | "rite"; unset = "readings" (ADR-059 §1)
   const OFFICE_CANTICLES_KEY = "bible-office-canticles"; // "printed" | "weekly"; unset = "printed" (ADR-059 §1, 요일별 송가)
   // 설정 「해 질 때 저녁기도」의 위치 `{lat, lon, zone}`. 없으면 꺼짐이다. 로컬 전용, 동기화하지 않는다(ADR-074 §4)
@@ -326,6 +328,15 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
    * @type {Record<OfficeBody, { label: string }>}
    */
   const OFFICE_BODIES = {
+    readings: { label: "독서만" },
+    rite: { label: "예식문 전체" },
+  };
+
+  /**
+   * 「감사성찬례」 설정의 값마다 단추에 보일 이름. 「성무일과」와 같은 두 값이다.
+   * @type {Record<EucharistBody, { label: string }>}
+   */
+  const EUCHARIST_BODIES = {
     readings: { label: "독서만" },
     rite: { label: "예식문 전체" },
   };
@@ -797,6 +808,28 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     }
   }
 
+  /**
+   * 감사성찬례 탭을 여는 형식. 그날의 독서만(`readings`)이거나 예식문 전체(`rite`)다. 처음에는 독서만이고, 표에 없는 값도 독서만이다.
+   * @returns {EucharistBody}
+   */
+  function loadEucharistBody() {
+    try {
+      const body = localStorage.getItem(EUCHARIST_BODY_KEY);
+      return body !== null && Object.hasOwn(EUCHARIST_BODIES, body) ? /** @type {EucharistBody} */ (body) : "readings";
+    } catch {
+      return "readings";
+    }
+  }
+
+  /** @param {EucharistBody} body */
+  function saveEucharistBody(body) {
+    try {
+      localStorage.setItem(EUCHARIST_BODY_KEY, body);
+      window.syncStoreV2?.saveSetting("eucharistBody", body);
+      if (window.driveSync) window.driveSync.scheduleUpload();
+    } catch (_) {}
+  }
+
   /** @param {OfficeBody} body */
   function saveOfficeBody(body) {
     try {
@@ -910,7 +943,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   try { localStorage.removeItem("bible-reading-folder-expanded"); } catch { /* storage blocked: nothing to clear */ }
 
   return {
-    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, SEARCH_HISTORY_MAX, START_PAGES, OFFICE_BODIES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, SEARCH_HISTORY_MAX, START_PAGES, OFFICE_BODIES, EUCHARIST_BODIES,
     saveReadingPosition, loadReadingPosition, clearReadingPosition,
     saveAudioTime, loadAudioTime, clearAudioTime, loadAudioHeard, saveAudioHeard,
     normalizeSearchQuery, loadSearchHistory, loadSearchHistoryEntries, saveSearchHistory,
@@ -931,6 +964,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadAutoUpdate, saveAutoUpdate,
     loadDebug, saveDebug, watchDebug,
     loadLectionaryAltShow, saveLectionaryAltShow,
+    loadEucharistBody, saveEucharistBody,
     loadOfficeBody, saveOfficeBody,
     loadOfficeCanticles, saveOfficeCanticles,
     loadSunsetPlace, saveSunsetPlace,

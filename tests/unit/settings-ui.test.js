@@ -485,3 +485,11 @@ test("settings shows the stopped line only while held", () => {
   // The session line stays as it was.
   assert.equal(line(syncAt({ authed: false, status: "ERROR" })), "세션 만료. 재연결해 주세요.");
 });
+
+test("eucharist row precedes office row", () => {
+  const eu = SOURCE.indexOf('labelText: "감사성찬례"');
+  const office = SOURCE.indexOf('labelText: "성무일과"');
+  assert.ok(eu > 0 && office > 0);
+  assert.ok(eu < office);
+  assert.match(SOURCE.slice(eu, office), /loadEucharistBody\(\)/);
+});
