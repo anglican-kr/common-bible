@@ -646,8 +646,9 @@ export function loadDriveBook({ initialStorage = {}, accounts = false, beforeBoo
 }
 
 // ── account pages (state-machine tests across pages, ADR-082) ────────────────
-// One page = the real store-v2.js, drive-files.js, drive-book.js, accounts.js, transport.js, cycle.js and state-machine.js
-// in one vm context, as index.html loads them, with a fake Google whose tokens carry the account's sub and one fake Drive
+// One page = js/idb.js and the real store-v2.js, drive-files.js, drive-book.js, reading-log.js, accounts.js, transport.js,
+// cycle.js and state-machine.js in one vm context, as index.html loads them, on a fake IndexedDB (shared with `shareWith`,
+// as the pages of one origin share it), with a fake Google whose tokens carry the account's sub and one fake Drive
 // (makeDriveWorld) per account behind `fetch`. `shareWith` loads another page (a reload or a second tab) on the same
 // localStorage, sessionStorage, Web Locks, refresh token and Drives. `locks: false` leaves navigator.locks out (iOS before
 // 15.4); `driveTimeoutMs` shortens transport.js's 30-second limit for the page. The world:
@@ -718,6 +719,7 @@ const ACCOUNT_PAGE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) 
  */
 export function loadAccountPage({ world, initialStorage = {}, shareWith = null, locks = true, driveTimeoutMs }) {
   const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(initialStorage);
+  const fakeDb = shareWith ? shareWith.fakeDb : makeFakeIndexedDB();
   const fakeLocks = shareWith ? shareWith.locks : (locks ? makeFakeLocks() : null);
   /** @type {(fn: () => void, ms?: number) => any} */
   const pageSetTimeout = driveTimeoutMs ? (fn, ms) => setTimeout(fn, ms === 30_000 ? driveTimeoutMs : ms) : setTimeout;
@@ -737,12 +739,15 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null, 
     fetch: (url, init) => world.fetch(url, init),
     _syncClientId: "test-client-id",
     _showSyncSnackbar: (msg) => { snackbar.push(msg); },
+    indexedDB: fakeDb.indexedDB,
   };
   vm.createContext(ctx);
   ctx.window = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   vm.runInContext(DRIVE_FILES_SOURCE(), ctx, { filename: "drive-files.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(READING_LOG_PATH, "utf8")), ctx, { filename: "reading-log.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(CLEANUP_PATH, "utf8")), ctx, { filename: "cleanup.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
   // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
@@ -785,7 +790,7 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null, 
     }
   };
   return { ctx, machine, accounts: ctx.syncAccounts, store: ctx.syncStoreV2, localStorage, locks: fakeLocks, reloads, snackbar,
-    logEntries: ctx.syncDebugLog.entries, settle };
+    logEntries: ctx.syncDebugLog.entries, settle, fakeDb };
 }
 
 /**
@@ -1028,21 +1033,31 @@ export const DEVICE_ACCOUNT = "a".repeat(32);
 // device again (a reload) on the same localStorage and clock. `clock.now` is the device's clock (Date.now). app.js's
 // start runs: migrateLegacyIfNeeded.
 //   run(opts) runs syncCycle.run with deps whose apply does saveLocal and applyToLegacyKeys; opts overrides pull,
-//   isLive, accountMoved, apply, appVersion. A receive-only run gets the device's change-list holder (`changes`, one per
+//   isLive, accountMoved, apply, appVersion, account. A receive-only run gets the device's change-list holder (`changes`, one per
 //   device as the state machine keeps one per page) unless opts.changes gives another (null: none). `last` holds this
 //   device's requests of the last run.
 //   refuse(key, name) makes the browser refuse writes of that key until allow(key), with an error of that name
 //   (QuotaExceededError when none: a full storage).
+// The user-data DB (js/idb.js and reading-log.js, 5단계 계획 작업 5): each device has its own fake IndexedDB; `shareWith`
+// shares it (a reload or a second tab), a device restored from `storage` shares one only when `db` names it (another
+// device's `db`), and `db: null` is a page with no indexedDB.
+//   count(bookId, chapter, t, d) counts a read as reading-progress.js countVisit does: the entry into the old field
+//   (addReadLog, saveReading), then readingLog.moveEntry; it resolves with moveEntry's result. The chapter count is left
+//   out: the progress file stays as it was.
+//   db.reset() empties the DB (IndexedDB cleared alone), db.failOpens(on) makes every open fail until called with false,
+//   db.failNextCommit() aborts the next read-write transaction as a full disk does. log() is readingLog.all().
 /**
  * @param {{ world: ReturnType<typeof makeDriveWorld>, storage?: Record<string, string>, shareWith?: any, name?: string,
- *   clock?: { now: number }, ua?: string, standalone?: boolean }} opts
+ *   clock?: { now: number }, ua?: string, standalone?: boolean, db?: any }} opts
  */
 /**
  * @typedef {{ pull?: boolean, isLive?: (at: string) => boolean, accountMoved?: (at: string) => boolean,
- *   apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string,
+ *   apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string, account?: string,
  *   changes?: { token: string | null, relist: boolean, gen: string | null, listedAt: number | null } | null }} DeviceRunOpts
  */
-export function loadDevice({ world, storage = {}, shareWith = null, name = "A", clock, ua, standalone = false }) {
+export function loadDevice({ world, storage = {}, shareWith = null, name = "A", clock, ua, standalone = false, db }) {
+  /** @type {any} */
+  const dbCtl = db !== undefined ? db : shareWith ? shareWith.db : makeDbControl(makeFakeIndexedDB());
   const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(storage);
   /** @type {Map<string, string>} key → the name of the error a write of it throws */
   const refused = shareWith ? shareWith.refused : new Map();
@@ -1074,12 +1089,16 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
     crypto: globalThis.crypto, setTimeout, clearTimeout,
     fetch: (url, init) => world.fetch(token, url, init),
     syncDebugLog: L,
+    DOMException,
   };
+  if (dbCtl) ctx.indexedDB = dbCtl.fake.indexedDB;
   vm.createContext(ctx);
   ctx.window = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   vm.runInContext(DRIVE_FILES_SOURCE(), ctx, { filename: "drive-files.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(READING_LOG_PATH, "utf8")), ctx, { filename: "reading-log.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(CLEANUP_PATH, "utf8")), ctx, { filename: "cleanup.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
   // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
@@ -1090,7 +1109,7 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
   const plainOf = (x) => JSON.parse(JSON.stringify(x));
 
   const device = {
-    ctx, store, files: ctx.syncDriveFiles, localStorage, refused, clock: devClock, token, log: entries,
+    ctx, store, files: ctx.syncDriveFiles, localStorage, refused, clock: devClock, token, log: entries, db: dbCtl,
     /** @type {{ who: string, kind: string, id?: string, name?: string }[]} */
     last: [],
     /** The change-list holder a receive-only run gets (state-machine.js `_session.changes`): page memory, so a reload
@@ -1108,6 +1127,19 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
       if (outcome !== "saved") throw new Error(`edit not saved: ${outcome}`);
     },
     book: () => JSON.parse(localStorage.getItem("bible-drive-files") ?? "null"),
+    /** Every entry in the DB, as plain arrays. */
+    dbLog: async () => plainOf(await ctx.readingLog.all()),
+    /**
+     * Counts a read as countVisit does; resolves with moveEntry's result (false with no indexedDB).
+     * @param {string} bookId @param {number} chapter @param {number} t @param {number} [d]
+     */
+    async count(bookId, chapter, t, d = 60) {
+      const reading = store.loadReading();
+      const entry = [t, bookId, chapter, d];
+      reading.log = [...(Array.isArray(reading.log) ? reading.log : []), entry];
+      store.saveReading(reading);
+      return ctx.readingLog.moveEntry(entry);
+    },
     refuse: (key, name = "QuotaExceededError") => { refused.set(key, name); },
     allow: (key) => { refused.delete(key); },
     /** @param {DeviceRunOpts} [opts] */
@@ -1137,7 +1169,7 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
       token,
       pull,
       ...(pull && changes ? { changes } : {}),
-      account: DEVICE_ACCOUNT,
+      account: opts.account ?? DEVICE_ACCOUNT,
       appVersion: opts.appVersion ?? "2.4.0",
       isLive: opts.isLive ?? (() => true),
       accountMoved: opts.accountMoved ?? (() => false),
@@ -1149,6 +1181,18 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
     };
   }
   return device;
+}
+
+/** A device's handle on its fake IndexedDB (loadDevice `db`). @param {ReturnType<typeof makeFakeIndexedDB>} fake */
+function makeDbControl(fake) {
+  const name = "bible-user-data";
+  return {
+    fake,
+    reset: () => fake._reset(),
+    /** @param {boolean} [on] */
+    failOpens: (on = true) => { if (on) fake._failOpens(name); else fake._allowOpens(name); },
+    failNextCommit: () => fake._failNextCommit(),
+  };
 }
 
 // ── transport loader (for PKCE function tests) ───────────────────────────────

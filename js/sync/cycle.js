@@ -5,20 +5,34 @@
 // 차례」 2-8, 해석 1, 5-10):
 //
 //   1. List appDataFolder, every page. A failed listing ends the cycle; nothing is created or deleted (해석 9).
+//      Then read the user-data DB (readingLog.snapshot, 5단계 계획 해석 3, 6): the old field's entries the DB lacks go
+//      in, and the DB's id and every entry come out, in one transaction. A record noted against another DB id (or none)
+//      drops what it noted about the read-log files and sync.json, so they are read again (LOG_DB_RESET).
 //   2. Check this device's own files against what was noted (해석 6, 설계 「복원한 기기」).
 //   3. Download, four at a time, the other files whose checksum changed since they were merged or skipped, and the own
 //      files that need checking. A failed download skips that file and notes no checksum; a 401 is the cycle's 401.
+//      Then put the read log entries received (every source's reading.log, splitLog) in the DB and wait for the commit
+//      (5단계 해석 4, 5). Only the rest of each source is merged: the old field never grows from a merge.
 //   4. Read this device's doc and merge. Nothing awaits between that read and the save (deps.apply), so an edit saved
 //      while the requests ran is in the doc merged. A refused save uploads nothing and notes nothing.
-//   5. Note the checksums, the base hashes (해석 1), what sync.json changed (해석 8) and what vanished (설계 6).
+//   5. Note the checksums, the base hashes (해석 1), what sync.json changed (해석 8) and what vanished (설계 6). This
+//      device's read-log files are built from the DB's entries read in step 1 and those received, in memory: a read
+//      counted meanwhile (this tab or another) is no merge result, and goes up next cycle (5단계 해석 4).
 //   6. Upload every own file that needs it, `sending` saved first (해석 5); the device info file last (해석 10).
-//   7. Clean up (4단계 계획 작업 4): a normal cycle that saved the merge and the record picks another device asked for
+//   7. Clean up (4단계 계획 작업 4): a normal cycle that read the DB, put the entries received in it (5단계 해석 12),
+//      saved the merge and the record picks another device asked for
 //      deletion or unwritten for 90 days, and sync.json files unwritten for 90 days (cleanup.js pick). Before step 6 it
 //      forces every own file of the features they hold; after it, when all of those went up, it lists again and deletes
 //      what still stands (stillHolds), a device's info file last. Deleted ids leave the record (4단계 해석 1-14).
 //
 // A file goes up when its data on this device differs from its base hash (what was last merged into it or sent), when
 // it is forced, or when nothing is noted about it (해석 1). Merging another device's change alone uploads nothing.
+//
+// A cycle that could not read the DB, or whose put of the entries received was refused (5단계 해석 5, 7), syncs the
+// other features as usual but notes no read-log file and no sync.json, reads no read-log file when the DB could not be
+// read, uploads none of this device's read-log files (they count as unconfirmed: `pending`, and no page token is kept)
+// and cleans nothing. A page with no indexedDB at all works as stage 4: the read log stays in the old field, received
+// entries merge into it, and the read-log files are built from it.
 //
 // The log names a file by its feature, whether it is this device's, and its masked id: never the file name, which
 // holds the device id (전체 제약).
@@ -36,6 +50,8 @@
 /** @typedef {import("../types.js").CycleDeps} CycleDeps */
 /** @typedef {import("../types.js").CycleOutcome} CycleOutcome */
 /** @typedef {import("../types.js").CleanupTarget} CleanupTarget */
+/** @typedef {import("../types.js").ReadingLogEntry} ReadingLogEntry */
+/** @typedef {import("../types.js").ReadingLogApi} ReadingLogApi */
 
 /**
  * A file to download.
@@ -141,8 +157,8 @@
 
   /** What drive-book.js stores of `book`, to tell whether it changed. @param {FilesBook} book */
   function storedText(book) {
-    const { v, gen, account, deviceId, firstConnected, own, others, base, forced, listed } = book;
-    return JSON.stringify({ v, gen, account, deviceId, firstConnected, own, others, base, forced, listed });
+    const { v, gen, account, deviceId, firstConnected, logDbId, own, others, base, forced, listed } = book;
+    return JSON.stringify({ v, gen, account, deviceId, firstConnected, logDbId, own, others, base, forced, listed });
   }
 
   /** @template T @param {{ [key: string]: T }} map @param {string} key @returns {T | undefined} */
@@ -204,6 +220,17 @@
       bookSaveFailLogged = true;
     }
     return outcome;
+  }
+
+  // The user-data DB refusing to open, read or put is logged once until a cycle reads it and puts what it received
+  // (5단계 계획 전체 제약): while it fails every cycle meets it. The error's name only, never an entry or an id.
+  let logDbFailLogged = false;
+  /** @param {"snapshot" | "put"} at @param {unknown} err */
+  function logDbFail(at, err) {
+    if (logDbFailLogged) return;
+    logDbFailLogged = true;
+    const name = /** @type {{ name?: unknown } | null | undefined} */ (err)?.name;
+    window.syncDebugLog.log({ kind: "ERROR", event: "LOG_DB_FAIL", at, reason: typeof name === "string" && name ? name : "Error" });
   }
 
   // A 2xx body that is no JSON (transport `unreadable`) stays a failed download: a body cut on the way may look the same,
@@ -350,8 +377,56 @@
     if (listing.status === 401) return fail("401");
     if (!is2xx(listing.status)) return fail(`http_${listing.status}`);
 
+    // ── 1b. Read the DB (5단계 계획 해석 3, 7) ──
+    // window.readingLog is missing only when its script did not load: the DB cannot be read then, as when it fails.
+    const RL = /** @type {ReadingLogApi | undefined} */ (window.readingLog);
+    // A page with no indexedDB: stage 4's read log in the old field (해석 7).
+    const legacyLog = RL !== undefined && !RL.hasIndexedDB();
+    /** @type {{ id: string, entries: ReadingLogEntry[] } | null} the DB's id and entries; null when not read */
+    let snap = null;
+    if (!legacyLog) {
+      if (!RL) logDbFail("snapshot", { name: "NoModule" });
+      else {
+        try {
+          snap = await RL.snapshot(V2.loadReading().log);
+        } catch (err) {
+          logDbFail("snapshot", err);
+        }
+        if (!deps.isLive("snapshot")) return ended();
+      }
+    }
+    // The DB could not be read: no read-log file is read, noted or written this cycle (해석 7).
+    const noDb = !legacyLog && snap === null;
+    // What the cycle notes about the read-log files and sync.json stands: stage 4's page, or the DB read and (step 3)
+    // the entries received put in it.
+    let logOk = !noDb;
+
     // ── 2. Sort the listing ──
     const legacy = DF.legacyName();
+    /** @param {string} name */
+    const isLogFile = (name) => name === legacy || DF.parseName(name)?.kind === "reading-log";
+    // What was noted before the DB id check below: a file gone since the last listing is told by it (step 5).
+    const notedOthers = book.others;
+    // The notes on the read-log files (this device's too, any suffix) and sync.json were taken against the DB `logDbId`
+    // names. Another DB (emptied, restored, or none noted: an earlier build's v 1 record) may lack what they say was
+    // merged: they are dropped, so every such file is read again before any of this device's is written (해석 6). This
+    // device's file with nothing noted is read, merged and forced (설계 「복원한 기기」).
+    if (snap && book.logDbId !== snap.id) {
+      let dropped = false;
+      for (const map of [book.own, book.base]) {
+        for (const name of Object.keys(map)) if (isLogFile(name)) { delete map[name]; dropped = true; }
+      }
+      /** @type {FilesBook["others"]} */
+      const kept = {};
+      for (const [id, e] of Object.entries(book.others)) {
+        if (isLogFile(e.name)) dropped = true;
+        else kept[id] = e;
+      }
+      book.others = kept;
+      // A new record has nothing to drop.
+      if (dropped || book.logDbId !== null) L.log({ kind: "ACTION", event: "LOG_DB_RESET" });
+      book.logDbId = snap.id;
+    }
     const listedIds = new Set(listing.files.map((f) => f.id));
     /** @type {Map<string, OwnName>} */
     const ownNames = new Map();
@@ -388,6 +463,8 @@
     /** @param {DriveListedFile} file @param {ParsedName | null} parsed @param {boolean} own */
     const track = (file, parsed, own) => {
       tracked.push(file);
+      // Nowhere to put what it holds: listed, not read, its note kept (해석 7).
+      if (noDb && parsed?.kind === "reading-log") return;
       const prev = entryOf(book.others, file.id);
       if (!(prev && prev.name === file.name && unchanged(file, prev.md5) && (!prev.skipped || staysSkipped(file, parsed)))) {
         addJob(file, parsed, own);
@@ -432,6 +509,8 @@
       o.noted = noted;
       o.notedFile = noted ? o.files.find((f) => f.id === noted.id) : undefined;
       o.check = o.notedFile && noted ? (unchanged(o.notedFile, noted.md5) ? null : o.notedFile) : (noted ? o.files[0] : null);
+      // Not read with no DB to put it in: unconfirmed below.
+      if (noDb && o.parsed.kind === "reading-log") continue;
       for (const f of o.files) {
         if (f === o.notedFile && o.check !== f) continue;
         const prev = entryOf(book.others, f.id);
@@ -512,16 +591,71 @@
     // ── 4. Merge ──
     /** @type {SyncDoc[]} */
     const sources = [];
+    /** @type {ReadingLogEntry[]} the read log entries of every source (5단계 해석 4) */
+    const received = [];
     let fromLegacy = false;
     for (const job of jobs) {
       if (job.got !== "ok") continue;
-      if (!job.parsed) { sources.push(/** @type {SyncDoc} */ (job.data)); fromLegacy = true; }
-      else if (job.parsed.kind !== "device") sources.push(DF.docFrom(job.parsed.kind, job.data));
+      /** @type {SyncDoc | null} */
+      let src = null;
+      if (!job.parsed) { src = /** @type {SyncDoc} */ (job.data); fromLegacy = true; }
+      else if (job.parsed.kind !== "device") src = DF.docFrom(job.parsed.kind, job.data);
       else if (job.own && book.firstConnected === null) {
         const first = isRecord(job.data) ? job.data.firstConnected : undefined;
         if (typeof first === "string" && DATE_RE.test(first)) book.firstConnected = first;
       }
+      if (!src) continue;
+      if (legacyLog) { sources.push(src); continue; }
+      // The log goes to the DB, the rest to the merge. With no DB read, the log stays on Drive: its file is not noted.
+      const split = V2.splitLog(src);
+      sources.push(split.doc);
+      received.push(...split.log);
     }
+
+    // The received entries the DB lacks, put before the doc is merged and saved (5단계 해석 5): whether they went in
+    // decides which files are noted. The read log this device's files are built from, before and after the merge: the
+    // DB's entries read in step 1 and, after, those received (해석 4). null: no read-log file (해석 7).
+    /** @type {ReadingLogEntry[] | null} */
+    let logBefore = null;
+    /** @type {ReadingLogEntry[] | null} */
+    let logAfter = null;
+    if (snap && RL) {
+      const held = new Set(snap.entries.map((e) => JSON.stringify(e)));
+      const fresh = V2.mergeLog(received, []).filter((e) => !held.has(JSON.stringify(e)));
+      let put = true;
+      if (fresh.length) {
+        try {
+          await RL.putMany(fresh);
+        } catch (err) {
+          put = false;
+          logDbFail("put", err);
+        }
+        if (!deps.isLive("put")) return ended();
+      }
+      if (put) {
+        logDbFailLogged = false;
+        logBefore = snap.entries;
+        logAfter = V2.mergeLog(snap.entries, fresh);
+      } else logOk = false;
+    }
+    if (!logOk) {
+      // No read-log file of this device is confirmed, so none is written over: the names noted, the names listed and
+      // this year's (해석 7). A sync.json listed counts as not merged: 「파일도 삭제」 must not delete what the DB lacks.
+      const year = new Date(Date.now()).getUTCFullYear();
+      for (const name of [...Object.keys(book.own), ...ownNames.keys(), DF.ownName("reading-log", deviceId, year)]) {
+        if (DF.parseName(name)?.kind === "reading-log") unconfirmed.add(name);
+      }
+      for (const o of ownNames.values()) {
+        if (o.parsed.kind !== "reading-log") continue;
+        o.ownWrite = null;
+        o.adopt = false;
+        o.extra = [];
+      }
+      if (legacyIds.length) legacyUnmerged = true;
+    }
+    // This device's files of `d`: the read log from `log`, or on a page with no indexedDB from the old field (해석 7).
+    /** @param {SyncDoc} d @param {ReadingLogEntry[] | null} log */
+    const filesOf = (d, log) => DF.ownFiles(d, deviceId, legacyLog ? (d.reading?.log ?? null) : log);
 
     /** @param {string} name @param {string | undefined} hash */
     const needsFeature = (name, hash) => {
@@ -547,7 +681,7 @@
     /** @type {Map<string, string>} the data hashes of this device's files before the merge */
     const before = new Map();
     if (sources.length) {
-      for (const f of DF.ownFiles(local, deviceId, local.reading?.log ?? null)) before.set(f.name, V2.dataHash(f.data));
+      for (const f of filesOf(local, logBefore)) before.set(f.name, V2.dataHash(f.data));
       const merged = V2.mergeAll(local, sources);
       const hadRemoteChanges = V2.remoteChanges(local, merged);
       const outcome = deps.apply(merged, hadRemoteChanges, local.settings);
@@ -578,7 +712,7 @@
     if (sources.length) {
       // Base hashes (해석 1), from the merged doc as saved (deps.apply moves old verse ranges in it): a file with no edit
       // here before the merge takes the merge's hash, so another device's change alone does not go up.
-      for (const f of DF.ownFiles(doc, deviceId, doc.reading?.log ?? null)) {
+      for (const f of filesOf(doc, logAfter)) {
         const hash = V2.dataHash(f.data);
         if (before.get(f.name) === entryOf(book.base, f.name)) book.base[f.name] = hash;
         // sync.json has no other place on Drive in this version: what it changed goes up (해석 8).
@@ -600,6 +734,8 @@
     const others = {};
     /** @param {DriveListedFile} file @param {Job | undefined} job */
     const note = (file, job) => {
+      // What it holds of the read log is not in the DB: read again next cycle (5단계 해석 5, 7).
+      if (job?.got === "ok" && !logOk && (job.parsed === null || job.parsed.kind === "reading-log")) job = undefined;
       if (job?.got === "ok") {
         others[file.id] = { name: file.name, md5: file.md5 ?? "" };
         // Another device's delete request, read at this checksum (4단계 해석 4).
@@ -621,7 +757,7 @@
     /** @type {Set<FileKind>} */
     const gone = new Set();
     for (const id of book.listed) {
-      const prev = listedIds.has(id) ? undefined : entryOf(book.others, id);
+      const prev = listedIds.has(id) ? undefined : entryOf(notedOthers, id);
       if (!prev || prev.skipped) continue;
       const parsed = prev.name === legacy ? null : DF.parseName(prev.name);
       if (prev.name === legacy) LEGACY_KINDS.forEach((k) => gone.add(k));
@@ -631,8 +767,12 @@
     }
     book.others = others;
     book.listed = [...listedIds];
-    const docFiles = DF.ownFiles(doc, deviceId, doc.reading?.log ?? null);
+    const docFiles = filesOf(doc, logAfter);
     for (const f of docFiles) if (gone.has(f.kind)) force(f.name);
+    // With no read-log file built, the record keeps it: the next cycle that puts the read log writes them (해석 7).
+    if (!logOk && gone.has("reading-log")) {
+      for (const name of Object.keys(book.own)) if (DF.parseName(name)?.kind === "reading-log") force(name);
+    }
 
     // Another device uses this device id (a restored backup): its file is merged above. Uploading under this id would
     // write over its files, so this cycle uploads nothing, and the next one writes everything under a new id (해석 6).
@@ -669,7 +809,8 @@
     // checksums noted now are what this device's doc holds (조건 1, 3). The entries passed to pick are the ones saved.
     /** @type {{ target: CleanupTarget, needs: string[] }[]} */
     const targets = [];
-    if (bookSaved) {
+    // And only when the read log is in the DB: a target's read-log files noted merged are in it (5단계 해석 12).
+    if (bookSaved && logOk) {
       // A target that needs an own file not confirmed this cycle cannot have it written over (조건 5).
       /** @param {CleanupTarget} t */
       const waitsOwn = (t) => docFiles.some((f) => t.kinds.includes(f.kind) && unconfirmed.has(f.name));

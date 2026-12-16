@@ -741,10 +741,13 @@ export interface ChangesHolder {
 /**
  * - done: `hasOthers` — the listing held another device's file of this host (any kind, any suffix; sync.json is not
  *   one); `ownIds` — this device's files after the cycle, any suffix; `legacyIds` — every sync.json of this host listed;
- *   `legacyUnmerged` — a sync.json of this host whose download failed, or whose merge was not saved, this cycle;
+ *   `legacyUnmerged` — a sync.json of this host whose download failed, or whose merge was not saved, this cycle, or any
+ *   sync.json listed when the read log could not be put in the user-data DB (5단계 계획 해석 7);
  *   `pending` — this device's files not written over because
- *   they were not confirmed (a failed download, a skipped file) and, when the merge was not saved, every file that
- *   needed an upload; `rerun` — a new device id was made: the next cycle is needed now.
+ *   they were not confirmed (a failed download, a skipped file; every read-log file of this device, the names noted,
+ *   listed and this year's, when the cycle could not read the user-data DB or put the entries received in it) and, when
+ *   the merge was not saved, every file that needed an upload; `rerun` — a new device id was made: the next cycle is
+ *   needed now.
  * - fail: a failed listing, a 401 anywhere, a failed upload (the first ends the cycle), or `sending` not saved
  *   (`book_full` when the browser refused it for its storage quota, `book_save` for any other refusal).
  * - ended: stopped (sign-out, the account moved); the state machine dispatches nothing.
