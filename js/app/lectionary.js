@@ -327,7 +327,7 @@ const OFFICE_INFO_MARKS = /** @type {const} */ ([
   { marks: ["⦿", "●"], name: "회중" },
 ]);
 // 감사성찬례 탭 제목 줄의 그날 스위치와 ⓘ(ADR-086 §2, 설계 docs/design/eucharist-rite.md §5). 스위치의 이름은 라벨과 같다.
-// ⓘ 문구는 1안이다(2026-12-16). 사용자가 세 안에서 고르면 이 상수만 바꾼다
+// ⓘ 문구는 세 안 가운데 사용자가 고른 1안이다(2026-12-16)
 const EUCHARIST_SWITCH_LABEL = "예식문";
 const EUCHARIST_INFO_LABEL = "감사성찬례 안내";
 const EUCHARIST_INFO_TEXT = "예식문 스위치는 이 날에만 적용됩니다. 늘 예식문으로 보려면 설정의 ‘감사성찬례’에서 바꿉니다.";

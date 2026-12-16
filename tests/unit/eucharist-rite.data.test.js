@@ -458,6 +458,20 @@ test("easter vigil continues at the peace", { skip: SKIP }, () => {
   }
 });
 
+test("easter vigil offertory prayer leaves the amen to the people", { skip: SKIP }, () => {
+  // 145쪽 예물기도는 「…보게 하소서. 아멘」으로 끝난다. 1형식(256쪽)과 2형식(277쪽)은 회중의 ⦿ 아멘을 따로 인쇄하므로
+  // 기도 끝의 「아멘」을 뺀다(사용자 결정 2026-12-16)
+  for (const picks of [{}, { form: 2 }, { form: 2, ep: 1 }]) {
+    const label = JSON.stringify(picks);
+    const lines = sectionBlocks(build(VIGIL, picks, VIGIL_READINGS), "봉헌 준비").filter((b) => b.kind === "line");
+    const i = lines.findIndex((b) => b.lines.includes("이곳에 오소서. 이곳에 임하소서."));
+    assert.ok(i >= 0, label);
+    assert.deepStrictEqual([lines[i].mark, lines[i].lines.at(-1)], ["†", "우리가 이 예물을 바치며 이 빵을 나눌 때에 주님을 보게 하소서."], label);
+    assert.strictEqual(lines[i + 1].mark, "⦿", label);
+    assert.match(lines[i + 1].lines.join(" "), /^아멘\.?$/, label);
+  }
+});
+
 test("ordinary form 2 keeps its printed eucharist texts", { skip: SKIP }, () => {
   // 부활밤 밖의 날은 2형식에 특정문을 넣지 않는다(설계 §6). 부활절기 주일과 연중 주일
   for (const date of ["2027-04-04", "2026-12-20"]) {

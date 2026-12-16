@@ -456,7 +456,8 @@ function eucharistProperMissing(c, id) {
  * 그날의 벌의 한 부분. 선택지가 둘 이상이면 칩(처음은 1)과 고른 것의 글이다. 복음환호송은 사순절이면 회중 응답을 바꾸고, 두 응답이 함께
  * 인쇄된 줄은 그날의 것 하나만 싣는다(282쪽). `replaced`는 이 글이 대신하는 인쇄된 단락이다. 말하는 사람과 기호를 넘겨받고, 그 첫 줄이
  * 「기도합시다.」면 그 줄을 남긴다(봉헌 준비). 그 끝 줄이 「아멘」으로 끝나고 새 글은 그렇지 않으면 끝에 「아멘」을 남긴다(2형식 영성체후기도
- * 280쪽은 회중의 「아멘」을 따로 두지 않고 기도 끝에 붙여 인쇄했다).
+ * 280쪽은 회중의 「아멘」을 따로 두지 않고 기도 끝에 붙여 인쇄했다). 거꾸로 대신하는 단락이 「아멘」 없이 끝나고 새 글이 「아멘」으로
+ * 끝나면 새 글의 「아멘」을 뺀다. 그 단락 뒤에 회중의 ⦿ 아멘이 따로 인쇄되어 있다(부활밤 예물기도 145쪽, 사용자 결정 2026-12-16).
  * @param {EucharistContext} c @param {EucharistProperPartId} id @param {EucharistItem | null} replaced
  * @returns {RiteBlock[] | null}  벌이 없으면 null(인쇄된 글을 싣는다)
  */
@@ -493,8 +494,12 @@ function eucharistProperBlocks(c, id, replaced) {
     const old = replaced.lines || [];
     const keep = old[0] === "기도합시다." ? ["기도합시다."] : [];
     const lines = [...keep, ...(it.lines || [])];
-    if (/\s아멘\.?$/.test(old[old.length - 1] || "") && lines.length && !/아멘\.?$/.test(lines[lines.length - 1])) {
-      lines[lines.length - 1] = `${lines[lines.length - 1]} 아멘`;
+    const oldAmen = /\s아멘\.?$/.test(old[old.length - 1] || "");
+    const last = lines.length ? lines[lines.length - 1] : "";
+    if (oldAmen && lines.length && !/아멘\.?$/.test(last)) {
+      lines[lines.length - 1] = `${last} 아멘`;
+    } else if (!oldAmen && /\s아멘\.?$/.test(last)) {
+      lines[lines.length - 1] = last.replace(/\s아멘\.?$/, "");
     }
     items[first] = {
       ...it, role: it.role || replaced.role, mark: it.mark || replaced.mark, lines,
