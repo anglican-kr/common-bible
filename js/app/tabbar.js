@@ -708,6 +708,8 @@ function diagLine(e) {
         visualViewport: vv ? { width: r1(vv.width), height: r1(vv.height), offsetTop: r1(vv.offsetTop), pageTop: r1(vv.pageTop), scale: vv.scale } : null,
         scrollY: Math.round(window.scrollY),
         scrollHeight: document.scrollingElement?.scrollHeight ?? null,
+        // dev에서 흐린 방식으로 열려 한 번 다시 불러왔으면 그 기록(ADR-087). 다시 불러오기 전의 값이다. 지금의 안전 영역과 견준다.
+        statusBarReload: window.appBars?.statusBarReloadNote?.() ?? null,
         units: { vh: lengthOf("100vh"), svh: lengthOf("100svh"), lvh: lengthOf("100lvh"), dvh: lengthOf("100dvh") },
         safeArea: safeArea(),
         fixed: { top: r1(fixed.top), height: r1(fixed.height) },

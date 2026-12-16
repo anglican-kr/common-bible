@@ -95,6 +95,10 @@
   // A receive-only cycle lists when its last listing is this old, the change list empty or not (ADR-081 §2): the way back
   // when the listing and the confirming listing both lagged, short of the next ordinary cycle.
   const PULL_RELIST_MS = 10 * 60_000;
+  // The confirming listing (`relist`) comes from the first pull this long after the listing it confirms: pulls may come
+  // 3 s apart (ADR-079 §1), and a listing so soon after one that lagged could lag the same way. Pulls before it are plain
+  // change-list checks that keep the flag.
+  const RELIST_AFTER_MS = 30_000;
   // A cleanup target that changed in the second listing, whose second listing failed or whose delete failed is not picked
   // again for this long, on this device's clock, in this page: every pick uploads this device's files again (4단계 해석 13).
   const CLEANUP_RETRY_MS = 60 * 60 * 1000;
@@ -304,11 +308,13 @@
     // the cycle's 401.
     //
     // A write made just before the start page token may not be in this listing yet (a listing that lags), and being
-    // before the token it never rings the change list. So the pull after a clean listing lists once more (`relist`),
-    // the change list empty or not. It still asks the change list first: when nothing changed it keeps the reply's
-    // newStartPageToken, and its listing, 30 s after the earlier token, holds every write before that token; the flag
-    // is then cleared. When something changed it takes a fresh token, and the pull after it confirms again. Taking a
-    // fresh token without asking would put a write made just before it out of every later answer.
+    // before the token it never rings the change list. So the first pull RELIST_AFTER_MS after a clean listing lists
+    // once more (`relist`), the change list empty or not; the pulls before it only ask the change list and keep the flag
+    // (and the listing's time). It still asks the change list first: when nothing changed it keeps the reply's
+    // newStartPageToken, and its listing, at least RELIST_AFTER_MS after the earlier token, holds every write before that
+    // token; the flag is then cleared. When something changed it takes a fresh token, and the first pull
+    // RELIST_AFTER_MS after its listing confirms again. Taking a fresh token without asking would put a write made just
+    // before it out of every later answer.
     //
     // When Drive asks to wait (no answer, 429, a 5xx, a 403 rate limit: transport.js asksToWait), the pull ends there with
     // that failure and lists nothing (ADR-079 §1: a pull piles up no requests; PULL_FAIL, the next pull is the retry). The
@@ -348,7 +354,9 @@
         if (T.asksToWait(asked.status, asked.reason)) { putBack(); return fail(`http_${asked.status}`); }
         heldTaken = asked.changed !== null;
         if (asked.changed === false && asked.next !== null) {
-          if (!relist) {
+          // Too soon to confirm: a plain check that keeps `relist` and `listedAt` as they were.
+          const early = was.relist && was.listedAt !== null && Date.now() - was.listedAt < RELIST_AFTER_MS;
+          if (!relist || early) {
             Object.assign(changes, was, { token: asked.next });
             // Nothing listed: the arrays are empty (finishDelete never follows a receive-only cycle).
             return { type: "done", hasOthers: false, ownIds: [], legacyIds: [], legacyUnmerged: false, pending: [], rerun: false };
@@ -1097,7 +1105,7 @@
     return { ok: true };
   }
 
-  window.syncCycle = { run, finishDelete, PULL_RELIST_MS, CLEANUP_RETRY_MS };
+  window.syncCycle = { run, finishDelete, PULL_RELIST_MS, RELIST_AFTER_MS, CLEANUP_RETRY_MS };
 })();
 
 // Marker so TypeScript treats this file as an ES module, as the other sync files (store-v2.js).

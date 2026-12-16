@@ -112,12 +112,17 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     if (!accountWritable()) return;
     try {
       const val = { bookId, chapter, verse };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(val));
+      const json = JSON.stringify(val);
+      const changed = localStorage.getItem(STORAGE_KEY) !== json;
+      localStorage.setItem(STORAGE_KEY, json);
       // Local form (verse: number|null) intentionally diverges from the synced
       // LastReadValue (verseSpec?: string). Excess properties on a variable
       // are not checked at the call site, so this is safe.
       window.syncStoreV2?.saveLastRead(/** @type {import("../types.js").LastReadValue} */ (val));
-      // 읽던 위치는 저장할 때 동기화하지 않는다. 읽던 화면을 떠날 때와 장의 맨 아래에 이르렀을 때 동기화한다(ADR-079 §1)
+      // 읽던 위치는 저장할 때 바로 동기화하지 않는다. 읽기를 멈추고 10초 뒤에, 1분에 한 번까지 동기화한다(사용자 결정
+      // 2026-12-16, ADR-079 §1). 그 시각은 drive-sync.js가 잰다. Re-saving the same position (re-rendering the chapter)
+      // tells nothing: there is nothing new to upload.
+      if (changed) window.driveSync?.positionSaved?.();
     } catch (_) {}
   }
 

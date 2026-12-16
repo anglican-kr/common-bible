@@ -498,3 +498,41 @@ test("style.css: 큰 화면의 오디오 바는 어긋난 동안 아래 고정 �
   assert.ok(large.some((d) => /bottom: calc\(-1 \* var\(--vv-bottom-shift\)\)/.test(d)), "large-screen #audio-bar bottom");
   assert.ok(!large.some((d) => /translate:/.test(d)), "large-screen #audio-bar must not translate");
 });
+
+// ── pageUnderStatusBar · statusBarAction (STATUS_BAR_BLUR, sliced out and run alone) ──────
+
+function statusBarCtx() {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(extractBarsBlock("STATUS_BAR_BLUR"), ctx, { filename: "bars-status-bar.js" });
+  return ctx;
+}
+
+test("pageUnderStatusBar: 흐릴 때 받은 값(안전 영역 62, 창 874의 화면 874)은 참, 흐리지 않을 때 받은 값(0, 812)은 거짓 — 2026-12-16 아이폰", () => {
+  const { pageUnderStatusBar } = statusBarCtx();
+  const base = { standalone: true, portrait: true, screenH: 874 };
+  assert.equal(pageUnderStatusBar({ ...base, safeTop: 62, innerH: 874 }), true);
+  assert.equal(pageUnderStatusBar({ ...base, safeTop: 0, innerH: 812 }), false);
+});
+
+test("pageUnderStatusBar: 홈 화면 앱이 아니거나 가로 화면이거나 안전 영역이 0이거나 창이 화면보다 낮으면 거짓", () => {
+  const { pageUnderStatusBar } = statusBarCtx();
+  const blurred = { standalone: true, portrait: true, safeTop: 62, innerH: 874, screenH: 874 };
+  assert.equal(pageUnderStatusBar({ ...blurred, standalone: false }), false);   // 브라우저 탭
+  assert.equal(pageUnderStatusBar({ ...blurred, portrait: false }), false);
+  assert.equal(pageUnderStatusBar({ ...blurred, safeTop: 0 }), false);
+  assert.equal(pageUnderStatusBar({ ...blurred, innerH: 812 }), false);
+});
+
+test("statusBarAction: 흐린 방식이고 아직 다시 불러오지 않았으면 쓰던 것이 없을 때 다시 불러오고, 있으면 기다린다", () => {
+  const { statusBarAction } = statusBarCtx();
+  assert.equal(statusBarAction(true, false, false), "reload");
+  assert.equal(statusBarAction(true, false, true), "wait");
+});
+
+test("statusBarAction: 흐리지 않거나 이미 한 번 다시 불러왔으면 아무것도 하지 않는다 — 다시 불러와도 그대로일 때 깜빡이지 않는다", () => {
+  const { statusBarAction } = statusBarCtx();
+  assert.equal(statusBarAction(false, false, false), "none");
+  assert.equal(statusBarAction(true, true, false), "none");
+  assert.equal(statusBarAction(true, true, true), "none");
+});

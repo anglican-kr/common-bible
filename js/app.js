@@ -128,13 +128,9 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     _enforceAudioSoftCap();
   } else if (document.visibilityState === "visible") {
-    // Pull updates from Drive when the user returns to this tab so changes
-    // made on another device are reflected without a manual reload. pollSync
-    // applies a throttle (POLL_THROTTLE_MS) so rapid tab switches don't fan
-    // out into back-to-back full sync cycles — the 304 fast path isn't
-    // currently free in practice (each GET is a 1+s round-trip with status
-    // 200, see sync debug log analysis), so swallowing redundant polls is the
-    // cheaper option until ETag conditional-GET observability lands.
+    // Sync when the user returns to this tab, so changes made on another device show without a reload and what this
+    // device saved meanwhile goes up. pollSync drops it when a sync ended within POLL_THROTTLE_MS (15 s), so rapid tab
+    // switches don't fan out into back-to-back cycles, and receives now and 4 s and 10 s later (drive-sync.js, ADR-079 §1).
     window.driveSync?.pollSync?.();
   }
 });
@@ -707,6 +703,18 @@ window.addEventListener("DOMContentLoaded", () => {
   // out of its scroll anchoring with it, and a list opened first gets its web fonts late (bars.js). The same
   // observer tells what follows the bar (`onBarResize`) when its size changes.
   watchBar();
+
+  // iOS opens the Home Screen app one of two ways each launch; in the one that draws the page under the status bar it blurs
+  // that strip (known-issues §126). On dev, reload once to see whether that opens the other way (ADR-087), keeping the
+  // screen like an update's reload and waiting for what an update's reload waits for.
+  if (window.appHelpers.isDevHost(location.hostname)) {
+    window.appBars.watchStatusBarMode(() => {
+      window.dispatchEvent(new Event("route:before-redraw"));
+      if (window.tabHistory?.saveForUpdate(false)) window.flushPageViews?.();
+      window.audioLog?.note("상태 표시줄 자리가 흐린 방식이라 다시 불러옴", document.visibilityState);
+      window.location.reload();
+    }, () => updateBlocked(document, window.getCurrentAudio?.() ?? null, window.appOverlay?.anyOverlayShown() ?? false, searchedQuery()));
+  }
 
   // 1. Prioritize UI rendering — once the stored bookmarks' pre-#205 verse ranges are in today's form, so the first
   //    view already reads them (coding-pitfalls §38). Only a start with something to move waits (for the book list).
