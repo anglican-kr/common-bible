@@ -1,6 +1,7 @@
 ---
 date: 2026-12-16
 branch: claude/focused-cori-yv819o
+pr: 971
 title: "feat: 잘린 따옴표의 짝을 흐린 색으로 채우기"
 ---
 
