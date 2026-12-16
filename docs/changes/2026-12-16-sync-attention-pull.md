@@ -1,6 +1,7 @@
 ---
 date: 2026-12-16
 branch: feat/sync-attention-pull
+pr: 978
 title: "feat: 기기를 다시 볼 때 바로 받기, PC 10초 확인, 읽던 위치 올리기"
 ---
 
