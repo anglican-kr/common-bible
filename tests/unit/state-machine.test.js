@@ -696,14 +696,12 @@ test("53. 실패한 사이클(http_403, book_save, book_full) → SYNC_DONE이 �
   }
 });
 
-test("55. deleteRemoteFile — 진행 중 사이클이 잠금을 놓은 뒤 사이클을 한 번 돌리고 finishDelete를 부른다 · 토큰은 곧바로 내려놓고 끝난 뒤 폐기한다", async () => {
+test("55. deleteRemoteFile — 진행 중 사이클이 잠금을 놓은 뒤 사이클을 한 번 돌리고 finishDelete를 부른다 · 토큰은 곧바로 내려놓고 구글에서 취소하지 않는다", async () => {
   const held = heldCycle();
-  const revoked = [];
   const { machine, drain, cycle, locks } = loadMachine({
     initialRefreshToken: "rt-x",
     locks: true,
     cycle: [held.outcome],
-    overrideStubs: { T: { revokeToken: (token) => { revoked.push(token); } } },
   });
   machine.enable();
   await held.reached;
@@ -729,7 +727,8 @@ test("55. deleteRemoteFile — 진행 중 사이클이 잠금을 놓은 뒤 사�
   assert.equal(cycle.finishCalls[0].deps.token, token);
   assert.equal(locks.held(SYNC_LOCK_NAME), false, "끝나면 잠금을 놓는다");
   assert.deepEqual(locks.granted, [SYNC_LOCK_NAME, SYNC_LOCK_NAME]);
-  assert.deepEqual(revoked, [token], "끝난 뒤 그 토큰을 폐기한다");
+  assert.equal(machine.getToken(), null, "끝난 뒤에도 토큰을 다시 쥐지 않는다");
+  assert.equal(machine.isAuthenticated(), false);
   assert.equal(machine.getState(), "DISABLED", "다시 동기화하지 않는다");
 });
 
@@ -785,7 +784,6 @@ test("57. 「파일도 삭제」는 시작하자마자 설정을 다시 그린�
 
 test("66. 「파일도 삭제」 — 401이면 넘겨받은 refresh token으로 한 번 갱신해 사이클을 다시 돌린다 · 마무리의 401도 같다", async () => {
   const refreshes = [];
-  const revoked = [];
   let deleting = false;
   const { machine, drain, cycle } = loadMachine({
     initialRefreshToken: "rt-x",
@@ -795,7 +793,6 @@ test("66. 「파일도 삭제」 — 401이면 넘겨받은 refresh token으로 
           refreshes.push(rt);
           return { ok: true, access_token: deleting ? "fresh" : "boot", refresh_token: null, expires_in: 3600 };
         },
-        revokeToken: (token) => { revoked.push(token); },
       },
     },
   });
@@ -810,7 +807,7 @@ test("66. 「파일도 삭제」 — 401이면 넘겨받은 refresh token으로 
   assert.deepEqual(cycle.calls.slice(before).map((d) => d.token), ["boot", "fresh"], "401 뒤 갱신한 토큰으로 다시 돌린다");
   assert.deepEqual(refreshes.slice(1), ["rt-mem"], "넘겨받은 refresh token으로 한 번만");
   assert.equal(cycle.finishCalls[0].deps.token, "fresh");
-  assert.deepEqual(revoked, ["boot", "fresh"], "만료된 토큰과 갱신한 토큰 모두 폐기");
+  assert.equal(machine.getToken(), null, "갱신한 토큰을 상태 기계에 남기지 않는다");
 
   // The 401 comes at the delete itself: one refresh, then finishDelete again with the new token.
   let deleting2 = false;
@@ -2014,10 +2011,10 @@ async function syncedWithA(world, after) {
   await p.machine.acceptRedirectCode("code:A", "v");
   await p.settle();
   assert.equal(bookOf(p).account, hashOf("A"), "A의 파일을 적었다");
-  const tokenA = p.machine.getToken();
   if (after === "연결 해제") {
     p.machine.signOut();   // 「파일 유지」
-    assert.deepEqual(world.revoked, [tokenA], "연결 해제는 A의 토큰을 해제한다");
+    assert.equal(p.machine.getToken(), null, "연결 해제는 A의 토큰을 버린다");
+    assert.equal(world.refresh.token, null, "저장한 갱신 토큰도 지운다");
   } else {
     // 다음에 앱을 열면 A의 갱신 토큰이 죽어 있거나 없다(NEEDS_CONSENT).
     if (after === "로그인 만료") {
@@ -2172,7 +2169,7 @@ test("113. 「파일도 삭제」는 토큰의 계정을 기억한 계정으로 
   assert.deepEqual(sinceMark(world, mark), [], "드라이브에 요청하지 않는다");
   assert.equal(world.drive("B").byName(world.legacy).length, 1);
   assert.equal(p.machine.isAuthenticated(), false, "동기화는 멈춘다");
-  assert.deepEqual(world.revoked.map(world.subOf), ["B"], "연결 해제는 이 페이지의 로그인을 해제한다(뒤따르는 signOut에는 토큰이 없다)");
+  assert.equal(p.machine.getToken(), null, "연결 해제는 이 페이지의 토큰을 버린다(뒤따르는 signOut에는 토큰이 없다)");
   assert.ok(p.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "account_unsettled"));
 });
 
@@ -2203,13 +2200,12 @@ test("114. 「파일도 삭제」의 401 갱신은 다른 계정의 갱신 토�
   assert.equal(world.refresh.token, "rt:B");
   assert.equal(t1.accounts.writable(), true, "기억한 계정은 아직 A다");
   // 탭 1은 아직 A로 연결되어 있다. 「파일도 삭제」(drive-sync.js가 IndexedDB의 갱신 토큰을 넘긴다).
-  const revokedBefore = world.revoked.length;
   const bBefore = driveText(world, "B");
   const mark = world.requests.length;
   assert.equal(await t1.machine.deleteRemoteFile({ refreshToken: world.refresh.token }), false, "401 — 지웠는지 알 수 없다");
   assert.ok(sinceMark(world, mark).every((r) => r.sub !== "B"), "B의 드라이브에 요청하지 않는다");
   assert.equal(driveText(world, "B"), bBefore);
-  assert.ok(!world.revoked.slice(revokedBefore).some((t) => world.subOf(t) === "B"), "다른 탭의 B 로그인을 취소하지 않는다");
+  assert.equal(world.refresh.token, "rt:B", "다른 탭의 B 로그인(저장한 갱신 토큰)은 그대로다");
   assert.ok(t1.logEntries.some((e) => e.event === "DELETE_TOKEN_ACCOUNT" && e.reason === "other_account"));
   assert.ok(t1.logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "cycle_401"));
 });
@@ -2230,7 +2226,6 @@ test("delete uploads an edit made just before it", async () => {
   await p.settle();
   const legacy = world.drive("A").byName(world.legacy)[0];
   const legacyBefore = { text: legacy.text, version: legacy.version };
-  const token = p.machine.getToken();
   // Saved just before 「파일도 삭제」: the 300 ms upload timer (drive-sync.js) has not fired.
   p.store.saveBookmarks(bm("bm-last"));
   const mark = world.requests.length;
@@ -2242,7 +2237,7 @@ test("delete uploads an edit made just before it", async () => {
   assert.equal(world.drive("A").body(names("device")).data.deleteRequested, true);
   assert.equal(world.drive("A").byName(names("bookmarks")).length, 1, "이 기기의 파일은 남는다");
   assert.deepEqual({ text: legacy.text, version: legacy.version }, legacyBefore, "sync.json은 그대로");
-  assert.deepEqual(world.revoked, [token], "끝난 뒤 토큰을 폐기한다");
+  assert.equal(p.machine.getToken(), null, "끝난 뒤 토큰을 다시 쥐지 않는다");
   assert.equal(p.machine.getState(), "DISABLED");
 
   // Nothing but this device's files and sync.json: they all go, the edit's upload first (사용자 결정 2026-12-15).

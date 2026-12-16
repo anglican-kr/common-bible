@@ -229,8 +229,8 @@ export interface SyncMachineOptions {
 export interface SyncMachine {
   enable: () => void;
   disable: () => void;
-  // Revokes the token, clears the saved refresh token and the email, and stops sync (「파일 유지」). The data, the
-  // remembered account and Drive's files stay (ADR-082 §1).
+  // Drops the token, clears the saved refresh token and the email, and stops sync (「파일 유지」). Nothing is revoked at
+  // Google (ADR-081 §6). The data, the remembered account and Drive's files stay (ADR-082 §1).
   signOut: () => void;
   // opts.throttleMs: skip if a cycle finished within this many ms. Used by
   // poll-style callers (visibilitychange) to avoid back-to-back round-trips.
@@ -250,8 +250,8 @@ export interface SyncMachine {
   // "파일도 삭제" disconnect (2단계 계획 해석 11) — true when the delete request was written to this device's info file
   // or this device's files were deleted, false when that could not be confirmed, null when there was nothing to do
   // (not connected). Stops sync first, takes the token out of the machine (settings shows "연결" at once), runs one
-  // cycle under the sync lock, then revokes the token. `refreshToken` (already gone from IDB) buys one quiet refresh
-  // if the access token has expired.
+  // cycle under the sync lock; nothing is revoked at Google (ADR-081 §6). `refreshToken` (already gone from IDB) buys one
+  // quiet refresh if the access token has expired.
   deleteRemoteFile: (opts?: { refreshToken?: string | null }) => Promise<boolean | null>;
 }
 
@@ -361,7 +361,6 @@ export interface SyncTransport {
     refreshToken: string,
     clientId: string,
   ) => Promise<RefreshTokenResponse>;
-  revokeToken: (token: string | null) => void;
   /** The token's account; never throws, status 0 for a network error, an unreadable body or 15 s without an answer. */
   fetchUserInfo: (token: string) => Promise<UserInfoResult>;
   /** Every Drive request ends as status 0 after this many milliseconds (30 s). */

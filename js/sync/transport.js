@@ -21,7 +21,6 @@ const _OAUTH_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 // keeps client_secret out of the SPA bundle, git history, and GitHub's secret
 // scanner — only the server has it.
 const _OAUTH_TOKEN_URL = "/oauth/token";
-const _OAUTH_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 
 // Hostnames that must bypass the service worker cache (Drive + OAuth).
 /** @type {readonly string[]} */
@@ -333,19 +332,6 @@ async function refreshAccessToken(refreshToken, clientId) {
       return network();
     }
   }, network);
-}
-
-// Revoke an access (or refresh) token via Google's /revoke endpoint. Best
-// effort — never throws. Used by signOut() for explicit credential cleanup.
-/** @param {string | null} token */
-function revokeToken(token) {
-  if (!token) return;
-  try {
-    void fetch(`${_OAUTH_REVOKE_URL}?token=${encodeURIComponent(token)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    }).catch(() => {});
-  } catch (_) {}
 }
 
 // ── User info ─────────────────────────────────────────────────────────────────
@@ -695,7 +681,6 @@ window.syncTransport = {
   consumeRedirectCallback,
   exchangeCodeForToken,
   refreshAccessToken,
-  revokeToken,
   fetchUserInfo,
   DRIVE_TIMEOUT_MS,
   listAppFiles,

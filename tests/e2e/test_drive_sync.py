@@ -440,6 +440,12 @@ class FakeOAuth:
       • userinfo_no_sub: answer 200 without `sub`
       • hold_userinfo: keep userinfo requests pending (in `held_userinfo`) until `release_userinfo()` — a slow userinfo
     `calls_userinfo` counts userinfo requests and `userinfo_subs` logs each one's token account.
+
+    Revocation (`oauth2.googleapis.com/revoke`): Google's /revoke ends the whole grant the account gave the app, not one
+    token, so every device of that account loses its sign-in. `handle_revoke` logs the token in `revoke_calls` and marks
+    its account revoked: from then on a refresh of that account answers 400 `invalid_grant`, and `is_revoked(sub)` tells
+    the Drive and userinfo routes to answer 401 to its access tokens. A new consent (an auth code of that account) grants
+    again. The app never calls it (ADR-081 §6); the model is there so a call would fail the other device's test.
     """
 
     def __init__(self):
@@ -462,6 +468,8 @@ class FakeOAuth:
         self.held_userinfo: list[Route] = []
         self.calls_userinfo = 0
         self.userinfo_subs: list[str | None] = []
+        self.revoke_calls: list[str] = []
+        self.revoked_subs: set[str] = set()
 
     def add_account(self, sub: str, email: str) -> str:
         self.accounts[sub] = email
@@ -500,8 +508,12 @@ class FakeOAuth:
         form = urllib.parse.parse_qs(route.request.post_data or "")
         if form.get("grant_type", [""])[0] == "refresh_token":
             sub = self.refresh_as or _sub_of_token(form.get("refresh_token", [""])[0]) or DEFAULT_SUB
+            if sub in self.revoked_subs:
+                route.fulfill(status=400, content_type="application/json", body=json.dumps({"error": "invalid_grant"}))
+                return
         else:
             sub = _sub_of_token(form.get("code", [""])[0]) or DEFAULT_SUB
+            self.revoked_subs.discard(sub)   # a new consent grants again
         body = self.token_response or {
             "access_token": access_token_for(sub),
             "refresh_token": refresh_token_for(sub),
@@ -531,7 +543,7 @@ class FakeOAuth:
 
     def _serve_userinfo(self, route: Route):
         sub = _sub_of_request(route.request)
-        if sub is None:
+        if sub is None or self.is_revoked(sub):
             route.fulfill(status=401)
             return
         if self.userinfo_status != 200:
@@ -542,6 +554,20 @@ class FakeOAuth:
         if not self.userinfo_no_sub:
             body = {"sub": sub, **body}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    def handle_revoke(self, route: Route):
+        token = urllib.parse.parse_qs(urllib.parse.urlparse(route.request.url).query).get("token", [""])[0]
+        if not token:
+            token = urllib.parse.parse_qs(route.request.post_data or "").get("token", [""])[0]
+        self.revoke_calls.append(token)
+        sub = _sub_of_token(token)
+        if sub is not None:
+            self.revoked_subs.add(sub)
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    def is_revoked(self, sub: str | None) -> bool:
+        """Whether the account's grant was revoked (and no consent since): its access tokens are no longer accepted."""
+        return sub is not None and sub in self.revoked_subs
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -560,10 +586,28 @@ def fake_oauth():
     oauth.reset()
 
 
+_OAUTH_REVOKE_URL = re.compile(r"^https://oauth2\.googleapis\.com/revoke(\?|$)")
+
+
+def _drive_route(fake_drive, fake_oauth):
+    """The fake Drive, except that an access token of a revoked account answers 401 (`FakeOAuth` 「Revocation」)."""
+    def handle(route: Route):
+        sub = _sub_of_request(route.request)
+        if fake_oauth.is_revoked(sub):
+            fake_drive.requests.append((route.request.method, route.request.url))
+            fake_drive.account_requests.append((sub, route.request.method, route.request.url))
+            route.fulfill(status=401)
+            return
+        fake_drive.handle(route)
+    return handle
+
+
 def _wire(page: Page, fake_drive, fake_oauth) -> Page:
     """Route a page's Drive · OAuth requests to the fakes."""
-    page.route("**/*googleapis.com/drive/**", fake_drive.handle)
-    page.route("**/*googleapis.com/upload/**", fake_drive.handle)
+    drive = _drive_route(fake_drive, fake_oauth)
+    page.route("**/*googleapis.com/drive/**", drive)
+    page.route("**/*googleapis.com/upload/**", drive)
+    page.route(_OAUTH_REVOKE_URL, fake_oauth.handle_revoke)
     page.route("**/*googleapis.com/oauth2/v3/userinfo", fake_oauth.handle_userinfo)
     # SPA POSTs to same-origin /oauth/token (BFF, ADR-017). In production nginx
     # forwards to oauth2.googleapis.com/token with server-side client_secret;
@@ -2216,6 +2260,53 @@ def test_two_devices_see_each_others_bookmark(browser, fake_drive, fake_oauth):
         assert [fake_drive.file_named(n) for n in names if b in n] == b_files, "A never writes B's files"
         lists = [u for m, u in fake_drive.requests if m == "GET" and FakeDrive._is_list_url(u)]
         assert any("pageToken=" in u for u in lists), "a later page was asked for"
+    finally:
+        page_a.context.close()
+        page_b.context.close()
+
+
+@pytest.mark.parametrize("button", ["#drive-disconnect-keep", "#drive-disconnect-delete"], ids=["keep", "delete"])
+def test_disconnecting_one_device_keeps_the_other_signed_in(browser, fake_drive, fake_oauth, button):
+    """같은 계정으로 연결한 두 기기에서 한 기기의 연결을 해제해도(「파일 유지」, 「파일도 삭제」) 다른 기기는 연결된 채로 동기화한다.
+    구글의 /revoke는 토큰 하나가 아니라 그 계정이 앱에 준 허가 전체를 취소해 다른 기기의 로그인까지 끝낸다. 그래서 연결 해제는
+    /revoke를 보내지 않고 이 기기의 토큰만 버린다(ADR-081 §6, 2026-12-16 실기기 보고). 가짜 OAuth가 그 취소를 흉내 낸다
+    (`FakeOAuth` 「Revocation」)."""
+    fake_drive.reset()
+    page_a = _make_page(browser, fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page_a)
+        _enable_sync(page_a)
+        _wait_idle(page_a)
+        _add_bookmark(page_a, "From-A")
+        _sync_now(page_a)
+        _load(page_b)
+        _enable_sync(page_b)
+        _wait_idle(page_b)
+        page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'From-A')",
+                                 timeout=10_000)
+
+        page_a.evaluate("openDriveDisconnectModal()")
+        page_a.wait_for_selector("#drive-disconnect-modal:not([hidden])")
+        page_a.click(button)
+        page_a.wait_for_function("() => window.driveSync.isDeletePending() === false", timeout=15_000)
+        page_a.wait_for_function("() => window.driveSync.getStatus() === 'DISABLED'", timeout=5_000)
+        page_a.wait_for_timeout(500)   # a /revoke A sent would have reached the fake by now
+        assert page_a.evaluate("window.driveSync.isAuthenticated()") is False, "A의 토큰은 버렸다"
+
+        _add_bookmark(page_b, "From-B-after-A-left")
+        page_b.evaluate("window.driveSync.scheduleUpload()")
+        for _ in range(100):
+            if "From-B-after-A-left" in _own_bookmark_names(fake_drive, page_b):
+                break
+            if page_b.evaluate("window.driveSync.getStatus()") in ("NEEDS_CONSENT", "ERROR", "DISABLED"):
+                break
+            page_b.wait_for_timeout(100)
+        status_b = page_b.evaluate("window.driveSync.getStatus()")
+        assert status_b in ("IDLE", "SYNCING") and page_b.evaluate("window.driveSync.isAuthenticated()"), \
+            f"B는 연결된 채로 남는다(지금 {status_b}, /revoke 요청 {len(fake_oauth.revoke_calls)}건)"
+        assert "From-B-after-A-left" in _own_bookmark_names(fake_drive, page_b), "B의 변경이 드라이브에 올라간다"
+        assert fake_oauth.revoke_calls == [], f"구글의 /revoke로 보낸 요청: {fake_oauth.revoke_calls}"
     finally:
         page_a.context.close()
         page_b.context.close()
