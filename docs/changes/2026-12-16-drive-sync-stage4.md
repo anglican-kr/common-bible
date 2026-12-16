@@ -65,6 +65,7 @@ title: "feat: 오래된 기기와 삭제를 요청한 기기, sync.json의 파�
   - 변이 검사: 고침을 하나씩 되돌리자 91-95 가운데 그 고침의 시험만 실패했다(91 `FILE_UNREADABLE`, 92 같은 상태의 기록, 93 다음 기기 고르기, 94 다시 받는 목록의 대기, 95 받은 그대로의 해시). `run`의 6a에서 `sync.json`을 기다리게 하는 검사를 빼면 93의 `sync.json` 부분이 실패했다.
   - `npm run typecheck` 통과. 유닛 3,058건 통과(`cycle.test.js` 103건). `node --test tests/unit/docs-*.test.js` 23건 통과.
   - e2e(커밋 `f89747c6`, 포트 8094): `test_drive_sync.py`의 정리와 「파일도 삭제」 시험 6건 통과(27초). `test_drive_sync_old_version.py`는 2.3.21 빌드로 1건 통과, 2건 건너뜀(6초). 앞 버전이 파일을 새로 만들지 않는지 보는 확인은 새로 만드는 요청(`POST`)을 빠뜨렸다. 그 요청이 없는지 따로 확인한다.
+- 그 뒤 `/code-review medium --fix`가 한 건을 냈고 고쳤다. `drive-book.js`의 머리 주석에서 파일 기록 `others`의 형식에 `deleteRequested`가 빠져 있었다. 동작은 바뀌지 않는다.
 
 ## 실제 기기에서 확인할 것
 
