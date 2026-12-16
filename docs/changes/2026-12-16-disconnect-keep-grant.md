@@ -17,7 +17,7 @@ title: "fix: 한 기기의 연결 해제가 다른 기기의 연결까지 해제
 - **원인.** 사용자가 아이폰과 PC를 같은 계정으로 연결한 뒤 아이폰에서 연결을 해제하자 PC의 연결도 해제되었다(사용자 보고 2026-12-16). 연결 해제의 두 경로(`state-machine.js signOut`, `deleteRemoteFile`)는 끝에 이 기기의 액세스 토큰으로 구글의 토큰 취소를 호출했다. 구글 OAuth 문서 「Token revocation」은 취소가 그 프로젝트에 준 범위를 모두 없애고 이미 발급한 액세스 토큰과 갱신 토큰을 모두 무효로 한다고 적는다("Revocation removes all OAuth 2.0 scopes previously granted to a project, invalidating any issued access or refresh tokens for all clients registered under that project."). 그래서 다른 기기는 다음 토큰 갱신에서 거절되고(`SILENT_REFRESH_INVALID`) 동의가 필요한 상태(`NEEDS_CONSENT`)로 바뀌어 연결 단추를 보였다. 이 동작은 2026-05의 PKCE 전환(ADR-011 Phase 2h) 때부터 있었다.
 - **고친 방법.** 연결 해제는 구글의 토큰 취소를 호출하지 않는다. 메모리의 액세스 토큰과 IndexedDB의 갱신 토큰을 지우는 것은 그대로다. 구글에는 기기 하나의 토큰만 취소하는 방법이 없다. 결정은 ADR-081 §6에 옮기고, ADR-011 Phase 2h의 「revoke 경로」에 대체되었다고 적었다. 쓰지 않게 된 `transport.js revokeToken`은 지웠다.
 - **대가.** 기기에서 지운 갱신 토큰은 구글에서 유효한 채로 남고, 여섯 달 동안 쓰지 않으면 만료된다. 그 전에 기기에서 빼낸 토큰이 있으면 사용자가 권한을 회수할 때까지 쓸 수 있다. 연결할 때마다 새 갱신 토큰이 생기고, 한 계정에서 이 앱의 토큰이 100개를 넘으면 구글이 가장 오래된 것을 무효로 한다. 버린 두 방법(지금처럼 취소, 다른 기기의 파일이 없을 때만 취소)은 ADR-081 「검토한 대안」에 있다. 고친 방법은 Claude가 정했고 사용자가 바꿀 수 있다.
-- 콘텐츠 보안 정책(CSP, `index.html`)의 `connect-src`에 있는 `oauth2.googleapis.com`은 이제 아무 요청도 쓰지 않는다. 토큰 교환은 같은 출처의 `/oauth/token`으로 간다. 빼도 허용 목록이 한 주소 줄 뿐 막는 것이 거의 없고, 그 목록을 읽는 시험(`test_analytics_guard.py`)과 문서를 함께 바꿔야 해 그대로 둔다(Claude 판단 2026-12-16).
+- 콘텐츠 보안 정책(CSP, `index.html`)의 `connect-src`에서 `oauth2.googleapis.com`을 뺐다. 토큰 교환은 같은 출처의 `/oauth/token`으로 가므로, 이 주소로 가는 요청은 토큰 취소뿐이었다. 서버는 CSP 헤더를 보내지 않는다(`docs/architecture.md` 「콘텐츠 보안 정책」). 서비스 워커가 캐시하지 않는 주소 목록(`sw.js`와 `transport.js`의 `DRIVE_HOSTNAMES`)에는 남겨 둔다. 요청이 없으니 영향이 없다.
 
 ## 검증
 
@@ -25,6 +25,7 @@ title: "fix: 한 기기의 연결 해제가 다른 기기의 연결까지 해제
   - 고치기 전의 코드에서 두 경우 모두 실패했다(다른 기기가 `NEEDS_CONSENT`, `/revoke` 요청 1건). 두 번 실행해 두 번 실패했다. 고친 뒤 통과한다.
 - 유닛 3,058건 통과(24초), `npm run typecheck` 통과. `revokeToken`이 없어져 상태 기계 시험의 취소 확인을 빼고, 토큰을 버렸는지와 저장한 갱신 토큰을 지웠는지만 본다.
 - e2e(포트 8095): 연결 해제와 「파일도 삭제」 관련 17건 통과(50초). 드라이브 요청을 가짜로 받는 경로가 바뀌어 `test_drive_sync.py` 전체 54건도 실행해 통과했다(3분 6초).
+- PR 뒤 `/code-review medium --fix`가 두 건을 냈다. `coding-pitfalls.md`에 남은 「토큰을 폐기한다」 문장을 고쳤고, CSP의 `oauth2.googleapis.com`을 뺐다(위 「확정 · 근거」). CSP를 바꾼 뒤 `test_analytics_guard.py` 14건(15초)과 새 회귀 시험 2건(9초)이 통과했다. `csp.test.js`와 문서 검사도 통과한다.
 
 ## 실제 기기에서 확인할 것
 
@@ -41,3 +42,4 @@ dev에 배포한 뒤 실제 기기 둘에서 확인을 부탁드린다.
 - `docs/design/drive-sync-redesign.md`: 「파일도 삭제」의 6.
 - `docs/architecture.md`: 외부 호출 그림의 `/revoke`, 상태 기계 그림의 「토큰 갱신·revoke」 줄, 「연결 해제」 두 곳.
 - `README.md`: 동기화 시나리오 표의 `signOut()` 줄.
+- `docs/coding-pitfalls.md`: 「파일도 삭제」의 해결에서 토큰을 폐기한다는 문장.
