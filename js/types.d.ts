@@ -244,6 +244,9 @@ export interface SyncMachine {
   // tokens, persists refresh to IndexedDB, transitions to IDLE.
   acceptRedirectCode: (code: string, verifier: string) => Promise<void>;
   getState: () => SyncState;
+  // When the last cycle that could upload (not a receive-only pull) started and ended (Date.now() ms, 0 when none has).
+  // drive-sync.js times the reading position's sync with it (ADR-079 §1).
+  lastFullSync: () => { startedAt: number; endedAt: number };
   // Sync stopped for the rest of the page: the account could not be settled (no sub, or remembering it failed).
   isHeld: () => boolean;
   getToken: () => string | null;
@@ -841,9 +844,12 @@ export interface DriveSyncFacade {
   clearDeletePending: () => void;
   scheduleUpload: (reason?: string) => void;
   requestSync: () => void;
-  // Throttled requestSync for visibilitychange-style polling: drops the
-  // request if a cycle finished within the last POLL_THROTTLE_MS.
+  // Returning to the app (app.js visibilitychange): a sync unless one that could upload finished within the last
+  // POLL_THROTTLE_MS, then receive-only pulls 4 s and 10 s later (ADR-079 §1).
   pollSync: () => void;
+  // The reading position was saved with a new value (storage.js saveReadingPosition): syncs 10 s after the last save,
+  // at most once a minute (ADR-079 §1).
+  positionSaved: () => void;
   isEnabled: () => boolean;
   isAuthenticated: () => boolean;
   getUserEmail: () => string | null;

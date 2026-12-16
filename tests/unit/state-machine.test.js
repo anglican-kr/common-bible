@@ -1391,6 +1391,37 @@ test("97. OFFLINE에서 pull은 30초 창마다 한 번만 다시 연결한다 �
   assert.equal(refreshes, before + 2);
 });
 
+test("124. lastFullSync는 올릴 수 있는 사이클이 시작하고 끝난 때만 담는다 — 받기만 하는 사이클은 바꾸지 않는다(읽던 위치의 동기화가 본다, ADR-079 §1)", async () => {
+  const held = heldCycle();
+  const { machine, drain, cycle } = loadMachine({ initialRefreshToken: "rt-x", cycle: [DONE, held.outcome, DONE] });
+  assert.deepEqual({ ...machine.lastFullSync() }, { startedAt: 0, endedAt: 0 }, "아직 사이클이 없다");
+  const t0 = Date.now();
+  machine.enable();
+  await drain(8);
+  assert.equal(cycle.calls.length, 1);
+  const first = { ...machine.lastFullSync() };
+  assert.ok(first.startedAt >= t0 && first.endedAt >= first.startedAt, JSON.stringify(first));
+
+  // 도는 보통 사이클: 시작한 때는 바로 바뀌고, 끝난 때는 끝난 뒤에 바뀐다
+  await new Promise((r) => setTimeout(r, 5));
+  machine.requestSync();
+  await held.reached;
+  const running = { ...machine.lastFullSync() };
+  assert.ok(running.startedAt > first.endedAt, "시작한 때는 사이클을 시작할 때 적는다");
+  assert.equal(running.endedAt, first.endedAt, "끝난 때는 아직 앞 사이클의 것이다");
+  held.release(DONE);
+  await drain(8);
+  const second = { ...machine.lastFullSync() };
+  assert.ok(second.endedAt >= second.startedAt && second.startedAt === running.startedAt);
+
+  // 받기만 하는 사이클은 바꾸지 않는다
+  await new Promise((r) => setTimeout(r, 5));
+  machine.requestSync({ pull: true });
+  await drain(8);
+  assert.equal(cycle.calls[2].pull, true);
+  assert.deepEqual({ ...machine.lastFullSync() }, second);
+});
+
 test("98. pull이 다른 기기의 변경을 저장하지 못하면 알리지 않는다 — 저장 공간 안내는 한 번, 「불러오지 못했습니다」는 정한 때의 동기화가 띄운다", async () => {
   // 저장 공간 안내는 앱을 연 때의 동기화가 이미 한 번 띄웠다(저장할 때까지 다시 띄우지 않는다).
   for (const outcome of ["failed", "full"]) {

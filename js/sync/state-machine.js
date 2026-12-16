@@ -107,10 +107,13 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // The same for the last cycle that could upload (not a receive-only `pull`). A non-pull poll (returning to the app,
   // ADR-079 §1) throttles on this one: a pull just before it uploaded nothing, so it must not stand in for that sync.
   let _lastFullSyncEndAt = 0;
+  // When the last cycle that could upload started (0: none yet). The reading position's sync (drive-sync.js, ADR-079 §1)
+  // skips when such a cycle started after the save: that cycle read the saved position and carries it.
+  let _lastFullSyncStartAt = 0;
   // Whether the running cycle is receive-only. A non-pull poll arriving during it is not served by it (it uploads
   // nothing), so it is kept for one more cycle like a user-driven request.
   let _cyclePull = false;
-  // When a receive-only request last tried to reconnect from OFFLINE (NET_RECOVERED). Pulls ask every 10 s, and each
+  // When a receive-only request last tried to reconnect from OFFLINE (NET_RECOVERED). Pulls ask every 5-10 s, and each
   // reconnect is a token refresh — so from OFFLINE a pull reconnects at most once per its throttle window.
   let _lastPullRecoverAt = 0;
   // Set when a merged doc was refused for lack of room and the notice was shown. While storage stays full every cycle
@@ -123,7 +126,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // every cycle. While either is set the notice is not shown again.
   let _bookFullNoticed = false;
   // Set when a receive-only cycle logged a refused merge save. A refused save notes nothing, so every pull (each
-  // 30-40 s) downloads and is refused again — its ERROR line would push every other error out of the 20 kept. A pull
+  // 10-40 s) downloads and is refused again — its ERROR line would push every other error out of the 20 kept. A pull
   // logs it once until a merged doc saves; a full cycle always logs it.
   let _pullMergeFailLogged = false;
 
@@ -716,7 +719,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       // the value matches because saveSetting is the only writer.
       const s = merged.settings;
       // Only a value the merge changed is applied: any remote change (another device's reading position) comes here, and
-      // a receive-only cycle does every 30-40 s (ADR-079 §1). applyAudioShow redraws the bar for the chapter on screen,
+      // a receive-only cycle does every 10-40 s (ADR-079 §1). applyAudioShow redraws the bar for the chapter on screen,
       // which stops a chapter the player moved on to while the screen waits for the user (ADR-073 §3).
       /** @param {keyof import("../types.js").SyncSettings} k */
       const changed = (k) => s[k]?.v != null && s[k].v !== before?.[k]?.v;
@@ -764,6 +767,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   async function _syncCycle(pull) {
     _syncPending = true;
     _cyclePull = pull;
+    if (!pull) _lastFullSyncStartAt = Date.now();
     try {
       if (!_token) throw new Error("no_token");
       const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
@@ -947,7 +951,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
           }
         } else if (event.type === "PULL_FAIL") {
           // A receive-only cycle that failed (not 401, which re-authenticates through SYNC_FAIL) does not retry: the
-          // next pull, 30-40 s later, is its retry. A backoff from each pull restarted a five-try run every 30 s for as
+          // next pull, 4-40 s later, is its retry. A backoff from each pull restarted a five-try run every 30 s for as
           // long as Drive kept refusing (rate limits, 5xx). The redirect-attempts counter stays: nothing succeeded. A
           // device gone offline waits in OFFLINE for the `online` event, as after a failed full cycle.
           if (!navigator.onLine) {
@@ -1074,12 +1078,12 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // when a cycle finished within that window; used by visibilitychange polls
   // where firing four 1+s round-trips in 10 seconds (observed in logs) buys
   // no value over a single recent cycle.
-  // `pull` asks for a receive-only cycle (drive-sync.js, every 30 s while the app shows, ADR-079 §1): it downloads and
-  // merges and uploads nothing. A retry already waiting (backoff) is a full cycle that receives too, so a
+  // `pull` asks for a receive-only cycle (drive-sync.js while the app shows: every 10 s on a PC and 30 s elsewhere, and
+  // when the user turns to the device, ADR-079 §1): it downloads and merges and uploads nothing. A retry already waiting (backoff) is a full cycle that receives too, so a
   // pull then is dropped; it would also cancel that timer. Its throttle is not logged: it asks every few seconds.
   /** @param {{ throttleMs?: number, pull?: boolean }} [opts] */
   function requestSync(opts) {
-    if (_session.held) return;   // dropped unlogged: pulls ask every 10 s
+    if (_session.held) return;   // dropped unlogged: pulls ask every 5-10 s
     const throttleMs = opts?.throttleMs;
     const pull = opts?.pull === true;
     const isPoll = pull || (typeof throttleMs === "number" && throttleMs > 0);
@@ -1109,6 +1113,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   }
 
   function getState()        { return _state; }
+  // When the last cycle that could upload (not a receive-only pull) started and ended, 0 when none has.
+  function lastFullSync()    { return { startedAt: _lastFullSyncStartAt, endedAt: _lastFullSyncEndAt }; }
   // Sync stopped for the rest of this page because the account could not be settled (no sub, or remembering it failed);
   // settings says so (2단계 계획 해석 12). A page about to reload ("reloading") is not shown as held.
   function isHeld()          { return _session.held === "stopped"; }
@@ -1280,7 +1286,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
 
   return { enable, disable, signOut, requestSync, dispatch,
            acceptRedirectCode,
-           getState, isHeld, getToken, getEmail, isEnabled, isAuthenticated, deleteRemoteFile };
+           getState, lastFullSync, isHeld, getToken, getEmail, isEnabled, isAuthenticated, deleteRemoteFile };
 }
 
 window.createSyncMachine = createSyncMachine;

@@ -128,13 +128,9 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     _enforceAudioSoftCap();
   } else if (document.visibilityState === "visible") {
-    // Pull updates from Drive when the user returns to this tab so changes
-    // made on another device are reflected without a manual reload. pollSync
-    // applies a throttle (POLL_THROTTLE_MS) so rapid tab switches don't fan
-    // out into back-to-back full sync cycles — the 304 fast path isn't
-    // currently free in practice (each GET is a 1+s round-trip with status
-    // 200, see sync debug log analysis), so swallowing redundant polls is the
-    // cheaper option until ETag conditional-GET observability lands.
+    // Sync when the user returns to this tab, so changes made on another device show without a reload and what this
+    // device saved meanwhile goes up. pollSync drops it when a sync ended within POLL_THROTTLE_MS (3 s), so rapid tab
+    // switches don't fan out into back-to-back cycles, and pulls again 4 s and 10 s later (drive-sync.js, ADR-079 §1).
     window.driveSync?.pollSync?.();
   }
 });

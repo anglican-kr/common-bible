@@ -122,17 +122,116 @@ window.addEventListener("online", () => {
 });
 
 // ── Receive-only sync while the app shows (ADR-079 §1) ──────────────────────────
-// 앱이 보이는 동안 다른 기기의 변경을 30초쯤마다 받아 온다(사용자 결정 2026-12-14). 받기만 하고 이 기기의 변경은 올리지 않는다:
-// 이 기기의 변경은 ADR-079 §1의 정한 때에 올라가므로, 두 기기가 같은 파일을 덮어쓸 기회는 늘지 않는다(known-issues §42).
-// Every PULL_CHECK_MS, while the page is visible and signed in, it asks for a receive-only cycle, which requestSync drops
-// when any cycle ended within PULL_INTERVAL_MS — so a pull comes 30-40 s after the last sync. A hidden page (another
-// tab, a locked screen) asks nothing; iOS stops the timer there anyway.
+// 앱이 보이는 동안 다른 기기의 변경을 받아 온다. PC는 10초쯤마다, 그 밖의 기기는 30초쯤마다다(사용자 결정 2026-12-14에 30초,
+// 2026-12-16에 PC만 10초). 받기만 하고 이 기기의 변경은 올리지 않는다: 이 기기의 변경은 ADR-079 §1의 정한 때에 올라간다.
+// Every check period, while the page is visible and signed in, it asks for a receive-only cycle, which requestSync drops
+// when any cycle ended within the interval — so a pull comes 10-15 s (PC) or 30-40 s (others) after the last sync. "PC"
+// is the class settings-ui.js puts on <html> (os-desktop: not iOS, and a fine pointer), read at every check because
+// settings-ui.js sets it after this file runs. A hidden page (another tab, a locked screen) asks nothing; iOS stops the
+// timer there anyway. A chained setTimeout rather than setInterval, as the period depends on the class.
 const PULL_INTERVAL_MS = 30_000;
 const PULL_CHECK_MS = 10_000;
-setInterval(() => {
-  if (document.visibilityState !== "visible" || !_machine.isAuthenticated()) return;
-  _machine.requestSync({ pull: true, throttleMs: PULL_INTERVAL_MS });
-}, PULL_CHECK_MS);
+const DESKTOP_PULL_INTERVAL_MS = 10_000;
+const DESKTOP_PULL_CHECK_MS = 5_000;
+
+const _isDesktop = () => document.documentElement.classList.contains("os-desktop");
+const _canAsk = () => document.visibilityState === "visible" && _machine.isAuthenticated();
+
+function _pullTick() {
+  const desktop = _isDesktop();
+  if (_canAsk()) _machine.requestSync({ pull: true, throttleMs: desktop ? DESKTOP_PULL_INTERVAL_MS : PULL_INTERVAL_MS });
+  setTimeout(_pullTick, desktop ? DESKTOP_PULL_CHECK_MS : PULL_CHECK_MS);
+}
+setTimeout(_pullTick, _isDesktop() ? DESKTOP_PULL_CHECK_MS : PULL_CHECK_MS);
+
+// ── Receive when the user turns to this device (ADR-079 §1) ─────────────────────
+// 20초 넘게 입력이 없던 기기를 다시 만지거나 앱으로 돌아오면 다른 기기의 변경을 바로 받고, 4초와 10초 뒤에 한 번씩 더 받는다
+// (사용자 결정 2026-12-16). 다른 기기가 올린 변경은 드라이브의 변경 목록에 1.0-3.7초 늦게 보이므로(2026-12-16 아이폰에서 잼),
+// 바로 받은 것에 없던 변경을 뒤의 두 번이 받는다.
+// Each pull is dropped by requestSync when any cycle ended within ATTENTION_THROTTLE_MS. A new start clears the follow-ups
+// still waiting, so they never pile up in a page; each tab has its own, and the sync lock lets one cycle run at a time.
+// The input listeners are passive and only compare a timestamp; pointermove is heard only with a fine pointer (on a
+// touch screen it comes with touchstart, which is heard anyway).
+const ATTENTION_IDLE_MS = 20_000;
+const ATTENTION_THROTTLE_MS = 3_000;
+const FOLLOW_UP_MS = [4_000, 10_000];
+
+let _lastInputAt = Date.now();
+/** @type {Array<ReturnType<typeof setTimeout>>} */
+let _followUps = [];
+
+function _pullNow() {
+  if (_canAsk()) _machine.requestSync({ pull: true, throttleMs: ATTENTION_THROTTLE_MS });
+}
+
+function _scheduleFollowUps() {
+  for (const id of _followUps) clearTimeout(id);
+  _followUps = FOLLOW_UP_MS.map((ms) => setTimeout(_pullNow, ms));
+}
+
+function _onInput() {
+  const now = Date.now();
+  const idle = now - _lastInputAt;
+  _lastInputAt = now;
+  if (idle < ATTENTION_IDLE_MS || !_canAsk()) return;
+  _pullNow();
+  _scheduleFollowUps();
+}
+
+for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+  window.addEventListener(type, _onInput, { capture: true, passive: true });
+}
+if (window.matchMedia?.("(pointer: fine)").matches) {
+  window.addEventListener("pointermove", _onInput, { capture: true, passive: true });
+}
+
+// Returning to the app (app.js visibilitychange → pollSync). A sync, not a pull: it uploads what this device saved
+// meanwhile. Dropped when a cycle that could upload ended within POLL_THROTTLE_MS — rapid tab switches do not fan out
+// into back-to-back cycles. The follow-ups are receive-only. The return counts as input, so the first touch after it
+// does not start another pull. User actions (scheduleUpload after a local edit) bypass the throttle.
+const POLL_THROTTLE_MS = 3_000;
+
+function _onReturn() {
+  _lastInputAt = Date.now();
+  _machine.requestSync({ throttleMs: POLL_THROTTLE_MS });
+  if (_canAsk()) _scheduleFollowUps();
+}
+
+// ── Reading position after reading stops (ADR-079 §1) ────────────────────────────
+// 읽던 위치는 읽기를 멈추고 10초 뒤에 동기화하되 1분에 한 번까지다(사용자 결정 2026-12-16). 다른 기기에서 이어 읽을 때 위치가
+// 1분쯤 안에 보이게 한다. ADR-081 뒤로 기기마다 자기 파일에 쓰므로 자주 올려도 다른 기기의 위치를 덮지 않는다.
+// storage.js calls positionSaved when the position changes. One timer per page, restarted by each save. When it fires:
+// nothing when the page is hidden or signed out (the return to the app uploads it; iOS stops timers there anyway), nothing
+// when a cycle that could upload started after the save (it read the saved position and carries it), later when such a
+// cycle ended less than POSITION_MIN_GAP_MS ago, else a sync through scheduleUpload (logged `position-idle`).
+const POSITION_IDLE_MS = 10_000;
+const POSITION_MIN_GAP_MS = 60_000;
+
+/** @type {ReturnType<typeof setTimeout> | null} */
+let _positionTimer = null;
+let _positionSavedAt = 0;
+
+/** @param {number} ms */
+function _armPosition(ms) {
+  if (_positionTimer !== null) clearTimeout(_positionTimer);
+  _positionTimer = setTimeout(_positionDue, ms);
+}
+
+function _positionDue() {
+  _positionTimer = null;
+  if (!_canAsk()) return;
+  const { startedAt, endedAt } = _machine.lastFullSync();
+  if (startedAt > _positionSavedAt) return;
+  const wait = endedAt + POSITION_MIN_GAP_MS - Date.now();
+  if (wait > 0) { _armPosition(wait); return; }
+  scheduleUpload("position-idle");
+}
+
+function positionSaved() {
+  if (!_machine.isAuthenticated()) return;
+  _positionSavedAt = Date.now();
+  _armPosition(POSITION_IDLE_MS);
+}
 
 // ── Another tab signed out ────────────────────────────────────────────────────
 // The sign-in flag is shared by every tab, the machine is per tab. When another tab signs out (or starts
@@ -170,13 +269,6 @@ function _clearUploadTimer() {
   if (_uploadTimer !== null) clearTimeout(_uploadTimer);
   _uploadTimer = null;
 }
-
-// Throttle window for non-user-initiated polls (visibilitychange). A poll
-// within this window of the last finished cycle is dropped — there's no
-// remote change worth a fresh 1+s round-trip. User actions (pull-to-refresh,
-// scheduleUpload after a local edit) bypass this and call requestSync()
-// directly.
-const POLL_THROTTLE_MS = 15_000;
 
 // ── Public API ─────────────────────────────────────────────────────────────────
 
@@ -295,7 +387,8 @@ async function deleteRemoteFile() {
  * Sync 300 ms after the last request. Called with no reason by the bookmark and settings saves (storage.js), by
  * routing.js with `"leave-reading"` on leaving a reading view and `"reading-bottom"` at a chapter's bottom, and by
  * reading-progress.js with `"screen-count"` or `"audio-count"` when a chapter read or heard to the end is counted and
- * `"cheer"` when the read-through count it congratulated rises (ADR-079 §1).
+ * `"cheer"` when the read-through count it congratulated rises, and here with `"position-idle"` 10 s after the reading
+ * position was last saved (positionSaved, ADR-079 §1).
  * The reason goes into the sync log, so a sent log tells which moment asked for the sync.
  * @param {string} [reason]
  */
@@ -325,7 +418,8 @@ window.driveSync = {
   clearDeletePending,
   scheduleUpload,
   requestSync: () => _machine.requestSync(),
-  pollSync: () => _machine.requestSync({ throttleMs: POLL_THROTTLE_MS }),
+  pollSync: _onReturn,
+  positionSaved,
   isEnabled,
   isAuthenticated,
   getUserEmail,
