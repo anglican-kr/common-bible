@@ -295,7 +295,85 @@ window.appBars = (/** @returns {AppBars} */ () => {
     scheduleViewportShift();
   }
 
-  return { barBottom, barShift, bottomBarShift, fixedBox, scrollUnderBar, watchBar, onBarResize, bottomBarsTop, barsTopOf };
+  // ── 상태 표시줄 자리가 흐린 방식으로 열린 앱을 한 번 다시 불러오기(known-issues §126, ADR-087) ──
+  // 아이폰 홈 화면 앱은 열 때마다 페이지를 상태 표시줄 아래에서 시작하게 하거나 그 밑까지 그린다. 밑까지 그린 방식에서만 iOS가 상태 표시줄 자리를
+  // 흐리게 하고, 앱을 끄고 다시 열면 사라진다(사용자 확인 2026-12-16). 다시 불러오기가 같은 일을 하는지 보려고 dev에서만 한 번 해 본다.
+  // ── BEGIN STATUS_BAR_BLUR ── (tests/unit/bars.test.js가 슬라이스해 검증)
+  /**
+   * Whether iOS draws the page under the status bar: the Home Screen app in portrait, with a status-bar inset and a window as tall as
+   * the screen. Measured on an iPhone: 62 and 874 of 874 in the blurred state, 0 and 812 of 874 in the other one.
+   * @param {{ standalone: boolean, portrait: boolean, safeTop: number, innerH: number, screenH: number }} s
+   * @returns {boolean}
+   */
+  function pageUnderStatusBar(s) {
+    return s.standalone && s.portrait && s.safeTop > 0 && s.innerH >= s.screenH;
+  }
+  /**
+   * What to do about the blurred state: nothing (not blurred, or already reloaded once in this launch), wait (something is in
+   * progress that a reload would lose), or reload.
+   * @param {boolean} under  `pageUnderStatusBar`
+   * @param {boolean} tried  the page was reloaded for this already, or it cannot be noted
+   * @param {boolean} busy  something is in progress (app.js `updateBlocked`)
+   * @returns {"none" | "wait" | "reload"}
+   */
+  function statusBarAction(under, tried, busy) {
+    if (!under || tried) return "none";
+    return busy ? "wait" : "reload";
+  }
+  // ── END STATUS_BAR_BLUR ──
+  const STATUS_BAR_KEY = "bible-statusbar-reload";
+  const STATUS_BAR_SETTLE_MS = 1500;
+  const STATUS_BAR_RETRY_MS = 5000;
+
+  /** The note of the reload for the diagnostics (screen report), or null when this launch made none. @returns {string | null} */
+  function statusBarReloadNote() {
+    try { return sessionStorage.getItem(STATUS_BAR_KEY); } catch { return null; }
+  }
+
+  /**
+   * Reloads the page once when the app is in the blurred state. `reload` keeps the screen (app.js); `busy` tells whether a reload
+   * would lose something. Checked 1.5s after the start and after each resize, return from the background and page show, while
+   * the page is visible; a reload waits for `busy` to clear, looking again every 5s. At most one reload per launch: the note
+   * stays in `sessionStorage` until the app is closed, and tells the reloaded page's report what the page was before.
+   * @param {() => void} reload
+   * @param {() => boolean} busy
+   */
+  function watchStatusBarMode(reload, busy) {
+    let timer = 0;
+    const check = () => {
+      timer = 0;
+      if (document.visibilityState !== "visible") return;
+      const safeTop = measureSafeTop();
+      const under = pageUnderStatusBar({
+        standalone: /** @type {Navigator & { standalone?: boolean }} */ (navigator).standalone === true,
+        portrait: window.innerHeight > window.innerWidth, safeTop, innerH: window.innerHeight, screenH: window.screen.height,
+      });
+      const action = statusBarAction(under, statusBarReloadNote() !== null, busy());
+      if (action === "wait") { timer = window.setTimeout(check, STATUS_BAR_RETRY_MS); return; }
+      if (action !== "reload") return;
+      try {
+        sessionStorage.setItem(STATUS_BAR_KEY, JSON.stringify({ at: new Date().toISOString(), safeTop, inner: window.innerHeight, screen: window.screen.height }));
+      } catch { return; } // a note that cannot be kept could not stop a second reload
+      reload();
+    };
+    const later = () => { if (!timer) timer = window.setTimeout(check, STATUS_BAR_SETTLE_MS); };
+    later();
+    window.addEventListener("resize", later, { passive: true });
+    window.addEventListener("pageshow", later);
+    document.addEventListener("visibilitychange", later);
+  }
+  /** The status-bar inset (`env(safe-area-inset-top)`) in px, read off a box of its own. */
+  function measureSafeTop() {
+    const box = document.createElement("div");
+    box.setAttribute("aria-hidden", "true");
+    box.style.cssText = "position:absolute;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top)";
+    document.body.appendChild(box);
+    const px = parseFloat(getComputedStyle(box).paddingTop) || 0;
+    box.remove();
+    return px;
+  }
+
+  return { barBottom, barShift, bottomBarShift, fixedBox, scrollUnderBar, watchBar, onBarResize, bottomBarsTop, barsTopOf, watchStatusBarMode, statusBarReloadNote };
 })();
 
 export {};

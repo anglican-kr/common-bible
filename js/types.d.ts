@@ -1756,6 +1756,13 @@ export interface AppBars {
    */
   watchBar: () => void;
   /**
+   * 상태 표시줄 자리가 흐린 방식(홈 화면 앱이 페이지를 상태 표시줄 밑까지 그린 방식)으로 열렸으면 `reload`로 페이지를 한 번 다시 불러온다
+   * (known-issues §126, ADR-087). `busy`가 참인 동안은 기다린다. 앱을 끄기 전까지 한 번만이다. app.js가 dev에서만 한 번 부른다.
+   */
+  watchStatusBarMode: (reload: () => void, busy: () => boolean) => void;
+  /** 이 앱을 연 뒤 다시 불러온 기록(JSON 글). 없으면 null이다. 화면 진단이 싣는다. */
+  statusBarReloadNote: () => string | null;
+  /**
    * 창 크기는 그대로이고 상단 바의 크기만 바뀔 때마다 `fn`을 부른다. 상단 바의 아래 끝에 맞춰 둔 것(내려오는 판, 캘린더 목록의 고정된 주간
    * 라벨, 주석 툴팁)이 상단 바를 따로 지켜보지 않고 이것으로 따라간다. 구독할 때는 부르지 않는다. 돌려주는 함수나 `signal`의 중단으로 멈춘다.
    */
