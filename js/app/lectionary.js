@@ -28,6 +28,7 @@
 //          독서 카드에 있다(2026-11-04). (닫힘)
 
 /** @typedef {import("../types.js").ResolvedDate} ResolvedDate */
+/** @typedef {import("../types.js").EucharistDay} EucharistDay */
 /** @typedef {import("../types.js").Candidate} Candidate */
 /** @typedef {import("../types.js").ReadingGroup} ReadingGroup */
 /** @typedef {import("../types.js").ReadingSlot} ReadingSlot */
@@ -54,6 +55,7 @@ import {
   optionalDestOf, knownSlugIds, findReadingDay, headerColors,
 } from "./liturgical-engine.js";
 import { preloadOffice, findOffice, preloadRite, findRite, findFixedRite, riteAnnounce } from "./office-engine.js";
+import { EUCHARIST_PRINCIPAL, riteAvailable, properSetOf, eucharistDefaults } from "./eucharist-rite.js";
 import { eveningStartOf } from "./sunset.js";
 
 const {
@@ -1576,6 +1578,24 @@ function buildLectionaryModel(resolved, query, groupsOf, collectEntries, storedT
       options: optionHrefs,
       collects: collects.map((_, j) => hrefFor(date, { ...base, collect: j + 1 }, defaults)),
     },
+  };
+}
+
+/**
+ * 감사성찬례 예식문이 읽는 그날(eucharist-rite.js) — 고른 전례일과 그날의 절기 위치.
+ * @param {LectionaryModel} m
+ * @returns {EucharistDay}
+ */
+function eucharistDayOf(m) {
+  const o = m.selected.observance;
+  return {
+    date: m.date,
+    season: m.resolved.coord.season,
+    sunday: m.resolved.coord.type === "sunday",
+    observanceId: o.id,
+    kind: o.kind,
+    rank: o.rank ?? "",
+    sanctoralClass: o.sanctoral_class ?? null,
   };
 }
 
@@ -3654,7 +3674,7 @@ function nextReadingHref(found) {
 
 // 캘린더 탭(calendar.js — ADR-038 §2 A2)이 같은 이름 · 날짜 · 색 규칙을 쓴다(복제 금지 — 칸 · 줄의 이름이 전례독서 목록과 같아야 한다).
 export {
-  renderLectionaryView, buildLectionaryModel, LECTIONARY_TODAY_BY_TIME,
+  renderLectionaryView, buildLectionaryModel, eucharistDayOf, LECTIONARY_TODAY_BY_TIME,
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
   CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME,
 };

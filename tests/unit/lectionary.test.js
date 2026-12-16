@@ -1957,3 +1957,24 @@ test("hourBefore: 밤기도는 저녁기도에서, 아침기도는 탭 줄에 �
   same(tabs.map((t) => ctx.hourBefore(t, true)), ["evening", "eucharist", "morning", "compline"]);
   same(tabs.map((t) => ctx.hourBefore(t, false)), ["evening", "eucharist", "morning", "evening"]);
 });
+
+test("eucharistDayOf: 감사성찬례 예식문이 읽는 그날 — 고른 전례일과 절기 위치(2026-11-29 대림 1주일)", () => {
+  const NONE = { obs: null, track: null, set: null, collect: null };
+  const grid = cand(obs("grid:advent-1-sunday", "대림 1주일", { rank: "privileged_sunday", precedence: 2, color: "violet" }));
+  const r = resolvedOf("2026-11-29", [grid], grid, { coord: { season: "advent", week: 1, type: "sunday", weekday: null, year: "B" } });
+  const m = ctx.buildLectionaryModel(r, NONE, groupsOfFrom({ [grid.observance.id]: [group("g", FOUR)] }),
+    [{ candidate: grid, collects: [collect("c", "…")] }], null);
+  same(ctx.eucharistDayOf(m), {
+    date: "2026-11-29", season: "advent", sunday: true, observanceId: "grid:advent-1-sunday",
+    kind: "temporal", rank: "privileged_sunday", sanctoralClass: null,
+  });
+  // 축일을 고르면 그 축일의 등급과 분류
+  const andrew = cand(obs("d1130-사도-성-안드레", "사도 성 안드레", { rank: "major_feast", sanctoral_class: "apostle" }));
+  const weekday = resolvedOf("2026-11-30", [andrew], andrew, { coord: { season: "advent", week: 1, type: "weekday", weekday: "mon", year: "B" } });
+  const m2 = ctx.buildLectionaryModel(weekday, NONE, groupsOfFrom({ [andrew.observance.id]: [group("g", FOUR)] }),
+    [{ candidate: andrew, collects: [collect("c", "…")] }], null);
+  same(ctx.eucharistDayOf(m2), {
+    date: "2026-11-30", season: "advent", sunday: false, observanceId: "d1130-사도-성-안드레",
+    kind: "sanctoral", rank: "major_feast", sanctoralClass: "apostle",
+  });
+});

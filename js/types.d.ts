@@ -2334,3 +2334,26 @@ declare global {
   // views.js — the search view's full-screen failure, drawn in the results' place (ADR-048 §6).
   function renderSearchFailure(title: string, target: HTMLElement): void;
 }
+
+// ── 감사성찬례 예식문(js/app/eucharist-rite.js, docs/design/eucharist-rite.md) ─────────────
+
+/** 특정문 벌의 id — 데이터 `lectionary/eucharist-rite.json`의 `propers.sets` 키. */
+export type ProperSetId =
+  | "advent" | "christmas" | "epiphany" | "lent-early" | "lent-late" | "maundy-thursday"
+  | "easter" | "ascension" | "pentecost" | "trinity" | "corpus-christi" | "all-saints" | "ordinary"
+  | "saints" | "mary" | "apostles" | "dedication" | "baptism" | "unity" | "burial" | "marriage"
+  | "special-needs" | "nation" | "healing";
+
+/** 예식문이 읽는 그날 — 전례독서 화면 모델에서 `eucharistDayOf`로 만든다. */
+export type EucharistDay = {
+  date: string;
+  season: LiturgicalSeason;
+  sunday: boolean;
+  observanceId: string;
+  kind: "sanctoral" | "temporal" | string;
+  rank: string;
+  sanctoralClass: string | null;
+};
+
+/** 그날의 처음 값 — 기원송가(1 기리에, 2 거룩하신 하느님, 3 우리에게 오시어, 4 영광송), 신경(1 니케아, 2 사도신경). */
+export type EucharistDefaults = { kyrie: 1 | 2 | 3 | 4; creed: 1 | 2; easterDismissal: boolean; lent: boolean };

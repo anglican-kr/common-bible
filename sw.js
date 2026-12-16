@@ -84,6 +84,7 @@ const SHELL_FILES = [
   // tests/unit/sw.test.js의 닫힘 검사가 import()도 따라간다.
   "/js/app/liturgical-engine.js",
   "/js/app/office-engine.js",
+  "/js/app/eucharist-rite.js",
   "/js/app/lectionary.js",
   "/js/app/sunset.js",
   "/js/app/calendar.js",
