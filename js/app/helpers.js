@@ -294,10 +294,10 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
    * Put back, muted, the quotes an excerpt lost to the verses left out (`.quote-added`, ADR-038 §3 「독서 렌더」). Each
    * group is the lines of one run of verses that follow each other in the text (verseRuns), in order; the quotes are
    * counted on the lines' text. An opener goes before the first letter of the run's first line, after the line lead and
-   * a ¶; on a poetry line with no ¶ it hangs into the gutter like a printed leading quote (hangingQuoteClass). A closer
-   * goes after the last letter of the run's last line, before the line-end space; on a poetry line it joins the letter
-   * before it in a `.quote-run` so the line cannot break between them (ADR-053 §2). One element per quote, so each hangs
-   * by its own width. Copies keep them: verse-spec.js serializeVerseRange removes no such class.
+   * a ¶; on a poetry line with no ¶ the first of them hangs into the gutter like a printed leading quote (hangingQuoteClass).
+   * A closer goes after the last letter of the run's last line, before the line-end space; on a poetry line it joins the
+   * letter before it in a `.quote-run` so the line cannot break between them (ADR-053 §2). One element per quote. Copies
+   * keep them: verse-spec.js serializeVerseRange removes no such class.
    * Call it once the lines are final — half verses cut, quote runs wrapped (wrapQuoteRuns).
    * @param {ReadonlyArray<ReadonlyArray<Element>>} groups
    */
@@ -318,10 +318,18 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       if (at instanceof Element && at.matches(LINE_LEAD)) pilcrow ||= at.matches(".pilcrow");
       else if (!(at.nodeType === Node.TEXT_NODE && at.textContent === "⁠")) break;
     }
+    // Only the line's first glyph hangs, as a printed line opening with 「“‘」 does (views.js appendVerses): inline negative
+    // margins do not add up, so a second hanging quote was pulled back onto the first (에제 17:22, 리뷰 2026-12-16). A
+    // printed leading quote after the added ones stops hanging for the same reason.
     const hang = line.classList.contains("verse-poetry") && !pilcrow;
-    for (const ch of chars) {
-      line.insertBefore(el("span", { className: hang ? `quote-added ${hangingQuoteClass(ch)}` : "quote-added" }, ch), at);
+    if (hang && at instanceof Element && at.classList.contains("hanging-quote")) {
+      const glyph = at.firstChild;
+      at.replaceWith(...at.childNodes);
+      at = glyph;
     }
+    [...chars].forEach((ch, i) => {
+      line.insertBefore(el("span", { className: hang && i === 0 ? `quote-added ${hangingQuoteClass(ch)}` : "quote-added" }, ch), at);
+    });
   }
 
   /** @param {Element} line @param {string} chars  innermost first */

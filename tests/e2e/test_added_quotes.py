@@ -7,11 +7,15 @@
   2026-12-20 대림4주 나해 제1독서 사무하 7:1-11, 16: 11절 끝 「’”」, 16절 앞 「“‘」. 제2독서 로마 16:25-27과 복음 루가 1:26-38은 없다
   2026-12-26 성 스테파노 제2독서 사도 7:51-60: 51절의 ¶ 뒤 「“」
   2027-05-16 성령강림대축일 제1독서 사도 2:1-21: 21절(운문) 끝 「’」 뒤 「”」
+  2027-06-13 복음 주제(track=2) 제1독서 에제 17:22-24: 22절(운문) 앞 「“‘」. 첫째만 내어 쓴다
   2027-12-08 저녁기도 서신 묵시 1:17-2:7: 2:7 끝 「”」 하나. 1장 끝에서 2장으로 이어지는 말씀은 닫고 다시 열지 않는다
   마르 1장의 인용 시트: 「말라 3:1」(산문)과 「이사 40:3」(운문)은 끝에 「”」. 「› 더 보기」의 장 전체에는 넣지 않는다
 
 실데이터(data/ 서브모듈)가 필요하다. 로컬 전용이다(CLAUDE.md 「테스트」).
 """
+import json
+from pathlib import Path
+
 from .conftest import CLEAR_APP_STORAGE
 
 BASE = "http://localhost:8080"
@@ -76,11 +80,51 @@ def test_lectionary_poetry_opener_hangs_like_a_printed_quote(page):
 def test_lectionary_nested_quotes_and_none_where_pairs_hold(page):
     """큰따옴표 안의 작은따옴표까지 빠지면 둘을 넣고(끝은 안쪽부터, 앞은 바깥부터), 짝이 맞는 독서에는 넣지 않는다."""
     _open(page, "lectionary/2026-12-20")
-    # 따옴표 하나에 요소 하나다(운문 줄 맨 앞이면 따옴표마다 제 폭만큼 내어 쓴다)
+    # 따옴표 하나에 요소 하나다
     assert page.evaluate(_ADDED, "first") == ["’", "”", "“", "‘"]
     assert [p["key"] for p in page.evaluate(_PLACES, "first")] == ["11", "11", "16", "16"]
     assert page.evaluate(_ADDED, "second") == []
     assert page.evaluate(_ADDED, "gospel") == []
+
+
+def test_lectionary_two_poetry_openers_do_not_overlap(page):
+    """운문 줄 맨 앞에 따옴표 둘(「“‘」)을 넣으면 첫째만 왼쪽 여백으로 내어 쓰고 둘째는 그 뒤에 선다. 인쇄본의 「“‘」로 시작하는 줄과
+    같다(views.js는 줄의 첫 글자만 내어 쓴다). 둘 다 내어 쓰면 같은 자리에 겹쳐 「‘」가 가려졌다(2027-06-13 복음 주제 에제 17:22-24,
+    코드 리뷰 2026-12-16)."""
+    _open(page, "lectionary/2027-06-13?track=2")
+    got = page.evaluate("""() => {
+      const qs = [...document.querySelectorAll(".lect-reading[data-slot='first'] .quote-added")].slice(0, 2);
+      return qs.map((q) => { const r = q.getBoundingClientRect(); return { text: q.textContent, cls: q.className, left: r.left, right: r.right }; });
+    }""")
+    assert [g["text"] for g in got] == ["“", "‘"], got
+    assert "hanging-quote" in got[0]["cls"] and "hanging-quote" not in got[1]["cls"], got
+    assert got[1]["left"] >= got[0]["right"] - 0.5, got
+
+
+def test_lectionary_printed_leading_quote_stops_hanging_behind_an_added_one(page):
+    """운문 줄이 본래의 따옴표로 시작하는데 그 앞에 따옴표를 넣으면, 덧붙인 것만 내어 쓰고 본래의 것은 그 뒤에 선다. 실데이터에는
+    이런 줄이 없어, 이사 45:6의 셋째 줄(6하)을 「‘내가 야훼다.’ 누가 또 있느냐?」로 바꿔 그린다."""
+    data = json.loads((Path(__file__).resolve().parents[2] / "data" / "bible" / "isa-45.json").read_text(encoding="utf-8"))
+    v6 = next(v for v in data["verses"] if v["number"] == 6)
+    lines = v6["segments"][0]["text"].split("\n")
+    assert lines[2] == "내가 야훼다. 누가 또 있느냐?"
+    lines[2] = "‘내가 야훼다.’ 누가 또 있느냐?"
+    v6["segments"][0]["text"] = "\n".join(lines)
+    page.route("**/data/bible/isa-45.json", lambda route: route.fulfill(json=data))
+    _open(page, "lectionary/2026-12-16")
+    got = page.evaluate("""() => {
+      const q = document.querySelector(".lect-reading[data-slot='first'] .quote-added");
+      const line = q.closest('.verse');
+      const w = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      let printed = null;
+      for (let t = w.nextNode(); t; t = w.nextNode()) if (t.data.startsWith('‘')) { printed = t; break; }
+      const r = document.createRange(); r.setStart(printed, 0); r.setEnd(printed, 1);
+      return { text: q.textContent, cls: q.className, right: q.getBoundingClientRect().right, printedLeft: r.getBoundingClientRect().left,
+        printedHangs: !!printed.parentElement.closest('.hanging-quote') };
+    }""")
+    assert got["text"] == "“" and "hanging-quote--curly" in got["cls"], got
+    assert got["printedHangs"] is False, got
+    assert got["printedLeft"] >= got["right"] - 0.5, got
 
 
 def test_lectionary_added_quote_is_muted(page):
