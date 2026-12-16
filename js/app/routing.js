@@ -680,7 +680,8 @@ function redrawIfSyncedSettingsChanged() {
         // 감사성찬례의 형식은 탭 링크, 날짜 이동, 설정을 따라 연 감사성찬례 탭이 쓴다(ADR-086 §1)
         || loadEucharistBody() !== _drawnWith.eucharistBody))
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
-    : (here.view === "search" && here.query !== "" && parishChanged)
+    // 전례일 줄의 날짜 링크는 감사성찬례 설정의 형식을 싣는다(ADR-086 §1)
+    : (here.view === "search" && here.query !== "" && (parishChanged || loadEucharistBody() !== _drawnWith.eucharistBody))
       || ($app.querySelector(".book-list") !== null && (loadBookOrder() !== _drawnWith.bookOrder
         // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
         || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)));

@@ -994,6 +994,29 @@ test("stepHref drops eucharist picks", () => {
   assert.strictEqual(ctx.withEucharistSteps(m, "readings"), m);
 });
 
+test("followSetting: 설정을 따라 연 기록만 새 설정을 따르고, 받은 링크와 스위치로 정한 기록은 주소 그대로다(ADR-059 §1, ADR-086 §1)", () => {
+  const f = (prev, url, setting, key = "eucharistBody") => plain(ctx.followSetting(prev, key, url, setting));
+  // 처음 그리는 기록: 주소의 형식이 설정과 같으면 설정을 따라 연 기록(앱 안의 링크), 다르면 받은 링크
+  same(f({}, "rite", "rite"), { form: "rite", followed: "rite" });
+  same(f({}, "readings", "rite"), { form: "readings", followed: null });
+  same(f({}, "readings", "readings"), { form: "readings", followed: "readings" });
+  // 다른 탭의 기록 이름은 보지 않는다
+  same(f({ officeBody: "rite" }, "readings", "rite"), { form: "readings", followed: null });
+  // 설정을 따라 연 기록: 설정이 바뀌면 새 설정의 형식으로 그리고 새 설정을 적는다(설정 화면, 팝오버, 동기화)
+  same(f({ eucharistBody: "rite" }, "rite", "readings"), { form: "readings", followed: "readings" });
+  same(f({ eucharistBody: "readings" }, "readings", "rite"), { form: "rite", followed: "rite" });
+  same(f({ eucharistBody: "rite" }, "rite", "rite"), { form: "rite", followed: "rite" });
+  // 그날의 스위치로 정한 기록과 받은 링크(null)는 설정을 바꿔도, 설정이 그 형식과 같아져도 주소 그대로다
+  same(f({ eucharistBody: null }, "rite", "readings"), { form: "rite", followed: null });
+  same(f({ eucharistBody: null }, "rite", "rite"), { form: "rite", followed: null });
+  same(f({ eucharistBody: null }, "readings", "rite"), { form: "readings", followed: null });
+  // 주소를 손으로 고친 기록(적힌 설정과 주소의 형식이 다르다)은 주소 그대로이고 설정을 따라 연 기록이 아니다
+  same(f({ eucharistBody: "readings" }, "rite", "readings"), { form: "rite", followed: null });
+  // 성무일과 탭(요일별 송가까지 세 형식)도 같은 규칙이다
+  same(f({ officeBody: "rite" }, "rite", "weekly", "officeBody"), { form: "weekly", followed: "weekly" });
+  same(f({ officeBody: null }, "weekly", "readings", "officeBody"), { form: "weekly", followed: null });
+});
+
 test("eucharist tab link follows setting", () => {
   // 성무일과 탭에서 가는 감사성찬례 탭은 감사성찬례 설정의 형식이다(ADR-086 §1)
   assert.strictEqual(ctx.lectionaryTabs("/lectionary/2026-12-20", "morning", null, "readings", [], "rite")[0].href, "/lectionary/2026-12-20?rite=1");
