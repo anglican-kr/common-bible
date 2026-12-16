@@ -1,6 +1,7 @@
 ---
 date: 2026-12-16
 branch: fix/disconnect-keep-grant
+pr: 969
 title: "fix: 한 기기의 연결 해제가 다른 기기의 연결까지 해제하던 문제"
 ---
 
