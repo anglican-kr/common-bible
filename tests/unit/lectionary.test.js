@@ -939,6 +939,15 @@ test("withEucharistPicks: 고른 값을 바꿔 적고 rite와 다른 쿼리는 �
   assert.strictEqual(ctx.withEucharistPicks("?collect=2&rite=1&kyrie=4", {}), "?collect=2&rite=1");
 });
 
+test("eucharistNoRiteNote: 예식문으로 열었는데 그날 예식이 없을 때만 한 줄이다(ADR-086 §7)", () => {
+  const note = K("EUCHARIST_NO_RITE_NOTE");
+  assert.strictEqual(note, "성 토요일은 감사성찬례를 드리지 않습니다.");
+  assert.strictEqual(ctx.eucharistNoRiteNote(true, true, false), note, "성 토요일 낮을 예식문으로 열었다");
+  assert.strictEqual(ctx.eucharistNoRiteNote(false, true, false), null, "독서만으로 열었다");
+  assert.strictEqual(ctx.eucharistNoRiteNote(true, true, true), null, "예식문이 있는 날");
+  assert.strictEqual(ctx.eucharistNoRiteNote(true, false, false), null, "예식문 독서가 없는 전례일");
+});
+
 test("riteFoldsFor: 같은 날 같은 형식이면 접은 부가 남고, 날짜나 형식이 바뀌면 비운다", () => {
   const a = ctx.riteFoldsFor("2026-12-20", 1);
   a.add("말씀의 전례");

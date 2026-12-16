@@ -1849,6 +1849,21 @@ function headLinesOf(m) {
  */
 let riteFolds = null;
 
+/** 예식문으로 열었지만 그날 예식이 없을 때(성 토요일 낮) 독서 위에 두는 한 줄(ADR-086 §7, 설계 §1). 문구는 사용자 결정 2026-12-16 */
+const EUCHARIST_NO_RITE_NOTE = "성 토요일은 감사성찬례를 드리지 않습니다.";
+
+/**
+ * 독서만 그리는 감사성찬례 탭에 예식문이 없는 까닭을 적을지. 예식문으로 열었고(주소의 `rite=1`이나 설정) 그날의 독서가 있는데
+ * 예식이 없는 날(`riteAvailable`이 거짓, 성 토요일 낮)이면 그 한 줄, 아니면 `null`이다(ADR-086 §7).
+ * @param {boolean} riteOn  예식문으로 열었는가
+ * @param {boolean} hasDay  그날의 예식문 독서가 있는가(`eucharistReadingsOf`)
+ * @param {boolean} available  그날 예식문이 있는가(`riteAvailable`)
+ * @returns {string | null}
+ */
+function eucharistNoRiteNote(riteOn, hasDay, available) {
+  return riteOn && hasDay && !available ? EUCHARIST_NO_RITE_NOTE : null;
+}
+
 /**
  * 이 날 이 형식의 접은 부(`riteFolds`). 날짜나 형식이 다르면 새로 비운 것이다(ADR-086 §6).
  * @param {string} date @param {number} form @returns {Set<string>}
@@ -3642,8 +3657,9 @@ function commitOffice(o, tabs, chapters, rite) {
  * @param {LectionaryModel} m @param {LectionaryTab[]} tabs @param {Map<string, BibleChapter | null>} chapters
  * @param {EucharistRiteDraw | null} [rite]
  * @param {boolean} [switchable]  그날 예식문이 있어 제목 줄에 스위치와 ⓘ를 두는가(성 토요일 낮은 없다, `riteAvailable`)
+ * @param {string | null} [note]  독서만 그리는 화면의 본기도 위에 둘 한 줄(예식문으로 열었지만 예식이 없는 날, `eucharistNoRiteNote`)
  */
-function commit(m, tabs, chapters, rite = null, switchable = false) {
+function commit(m, tabs, chapters, rite = null, switchable = false, note = null) {
   // 문서 제목 「전례독서」 · 오디오 바(views.js), 머리의 제목 자리에는 날짜 이동 줄(사용자 결정 2026-11-03).
   const underlineFrom = tabUnderlineSpot($tabs);   // 탭 줄을 비우기 전에(`commitLiturgicalTitle`)
   const rowScroll = $tabs.querySelector(".lect-tabs")?.scrollLeft ?? 0;
@@ -3712,6 +3728,7 @@ function commit(m, tabs, chapters, rite = null, switchable = false) {
     return;
   }
 
+  if (note) root.appendChild(el("p", { className: "lect-rite-note" }, note));
   const collects = buildCollects(m);
   if (collects) root.appendChild(collects);
   // 독서 카드는 독서만 바꾸므로 본기도 아래, 제1독서 바로 위에 둔다(사용자 결정 2026-11-05)
@@ -4144,7 +4161,8 @@ async function renderLectionaryView(parsed) {
       return b && b.kind === "choice" && picks ? path + withEucharistPicks(search, eucharistPickAfter(picks, b, k)) : "";
     },
   };
-  commit(model, lectionaryTabs(base, null, path + search, settingForm(), showsFixed(null), eucharistForm), chapters, euRite, switchable);
+  commit(model, lectionaryTabs(base, null, path + search, settingForm(), showsFixed(null), eucharistForm), chapters, euRite, switchable,
+    eucharistNoRiteNote(riteOn, !!day, switchable));
   // 설정을 따라 연 기록인지를 이 기록에 남긴다(ADR-086 §1). 바뀐 것이 있을 때만 쓴다(성무일과 탭과 같은 까닭, WebKit의 기록 예산)
   const current = history.state && typeof history.state === "object" ? history.state : null;
   if (path + search !== location.pathname + location.search || !current || !Object.hasOwn(current, "eucharistBody")

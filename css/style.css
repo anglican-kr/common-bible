@@ -705,6 +705,12 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-size: var(--font-sm);
   color: var(--text-secondary);
 }
+/* 예식문으로 열었지만 그날 예식이 없을 때(성 토요일 낮) 본기도 위의 한 줄(ADR-086 §7). 제목 영역의 설명 줄과 같은 글씨 */
+.lect-rite-note {
+  margin: var(--space-4) 0 0;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
 .lect-meta {
   display: flex;
   flex-wrap: wrap;

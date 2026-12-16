@@ -263,13 +263,25 @@ def test_collapse_part(mobile_context):
 # ── ⑤ 특별절기 예식 ──
 
 def test_no_switch_on_holy_saturday(mobile_context):
-    """성 토요일(낮)에는 예식문이 없다. `?rite=1`로 열어도 독서만이고 스위치와 ⓘ가 없다. 같은 날의 부활밤은 예식문으로 간다(ADR-086 §7)."""
+    """성 토요일(낮)에는 예식문이 없다. `?rite=1`로 열어도 독서만이고 스위치와 ⓘ가 없으며, 본기도 위에 그 까닭을 한 줄로 적는다.
+    같은 날의 부활밤은 예식문으로 간다(ADR-086 §7)."""
     page = mobile_context.new_page()
     _open(page, "lectionary/2027-03-27?rite=1")
     page.wait_for_selector(".lect-reading .verse", timeout=20_000)
     assert page.locator(".rite-part").count() == 0
     assert page.locator("#lect-rite-switch").count() == 0
     assert page.locator("#lect-eucharist-info").count() == 0
+    # 예식문으로 열었으므로 본기도 위에 독서만 보이는 까닭을 한 줄로 적는다(ADR-086 §7)
+    note = page.locator(".lectionary > .lect-rite-note")
+    assert note.inner_text() == "성 토요일은 감사성찬례를 드리지 않습니다."
+    assert note.evaluate("e => e.nextElementSibling.classList.contains('lect-collects')"), note.evaluate("e => e.nextElementSibling.className")
+    assert note.get_attribute("aria-hidden") is None
+    # 독서만으로 열면 적지 않는다
+    _open(page, "lectionary/2027-03-27")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.locator(".lect-rite-note").count() == 0
+    _open(page, "lectionary/2027-03-27?rite=1")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
     vigil = page.locator(".lect-choice", has_text="부활밤")
     assert "rite=1" in vigil.get_attribute("href")
     vigil.click()
