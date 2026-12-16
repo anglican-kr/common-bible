@@ -1394,7 +1394,7 @@ test("97. OFFLINE에서 pull은 30초 창마다 한 번만 다시 연결한다 �
 test("124. lastFullSync는 올릴 수 있는 사이클이 시작하고 끝난 때만 담는다 — 받기만 하는 사이클은 바꾸지 않는다(읽던 위치의 동기화가 본다, ADR-079 §1)", async () => {
   const held = heldCycle();
   const { machine, drain, cycle } = loadMachine({ initialRefreshToken: "rt-x", cycle: [DONE, held.outcome, DONE] });
-  assert.deepEqual({ ...machine.lastFullSync() }, { startedAt: 0, endedAt: 0 }, "아직 사이클이 없다");
+  assert.deepEqual({ ...machine.lastFullSync() }, { startedAt: 0, endedAt: 0, okStartedAt: 0 }, "아직 사이클이 없다");
   const t0 = Date.now();
   machine.enable();
   await drain(8);
@@ -1474,6 +1474,31 @@ test("125. 앱으로 돌아올 때(drive-sync.js pollSync): 보통 동기화 요
   assert.equal(cycle.calls.length, 3, "사이클은 하나만 돈다");
   assert.equal(cycle.calls[2].pull, false);
   assert.equal(machine.getState(), "IDLE");
+});
+
+test("126. lastFullSync의 okStartedAt은 성공한 보통 사이클이 시작한 때다 — 실패한 사이클과 받기만 하는 사이클은 바꾸지 않는다", async () => {
+  const { machine, drain, cycle } = loadMachine({
+    initialRefreshToken: "rt-x",
+    useRealTimers: false,
+    cycle: [DONE, FAIL("http_500"), DONE],
+  });
+  machine.enable();
+  await drain(8);
+  const first = { ...machine.lastFullSync() };
+  assert.ok(first.okStartedAt > 0 && first.okStartedAt === first.startedAt, JSON.stringify(first));
+  await new Promise((r) => setImmediate(r));
+  const before = Date.now();
+  while (Date.now() === before) { /* the next ms, so the failed cycle starts later */ }
+  machine.requestSync();
+  await drain(8);
+  assert.equal(cycle.calls.length, 2);
+  const failed = { ...machine.lastFullSync() };
+  assert.ok(failed.startedAt > first.startedAt, "실패한 사이클도 시작한 때는 적는다");
+  assert.equal(failed.okStartedAt, first.okStartedAt, "실패한 사이클은 성공한 때를 바꾸지 않는다");
+  machine.dispatch({ type: "SYNC_REQUEST", pull: true });
+  await drain(8);
+  assert.equal(cycle.calls[2].pull, true);
+  assert.equal(machine.lastFullSync().okStartedAt, first.okStartedAt, "받기만 하는 사이클도 바꾸지 않는다");
 });
 
 test("98. pull이 다른 기기의 변경을 저장하지 못하면 알리지 않는다 — 저장 공간 안내는 한 번, 「불러오지 못했습니다」는 정한 때의 동기화가 띄운다", async () => {

@@ -63,7 +63,7 @@ function loadDriveSync({ desktop = false, signedIn = true, finePointer = desktop
   /** @type {Array<{ at: number, opts: any }>} */
   const requests = [];
   const log = [];
-  const full = { startedAt: 0, endedAt: 0 };
+  const full = { startedAt: 0, endedAt: 0, okStartedAt: 0 };
   const machine = {
     authenticated: signedIn,
     requestSync(opts) { requests.push({ at: clock.now(), opts: opts ? { ...opts } : undefined }); },
@@ -318,11 +318,57 @@ test("읽던 위치: 저장 뒤에 시작한 보통 동기화가 있으면 요�
   const t = h.clock.now();
   h.driveSync.positionSaved();
   h.clock.advance(3_000);
-  h.full.startedAt = h.clock.now();   // 맨 아래 동기화 등
+  h.full.startedAt = h.clock.now();   // 맨 아래 동기화 등, 성공했다
+  h.full.okStartedAt = h.full.startedAt;
   h.full.endedAt = h.clock.now() + 1_500;
   h.clock.advance(120_000);
   assert.deepEqual(uploads(h, t), []);
   assert.equal(positionLogs(h).length, 0);
+});
+
+test("읽던 위치: 저장 뒤에 시작한 보통 동기화가 실패했으면 그대로 요청한다(1분 간격은 지킨다)", () => {
+  const h = loadDriveSync();
+  h.clock.advance(120_000);
+  const t = h.clock.now();
+  h.driveSync.positionSaved();
+  h.clock.advance(3_000);
+  h.full.startedAt = h.clock.now();   // 시작했지만 실패해 okStartedAt은 그대로다
+  h.full.endedAt = h.clock.now() + 1_000;
+  h.clock.advance(120_000);
+  assert.deepEqual(uploads(h, t), [64_300], "실패한 동기화가 끝난 때부터 1분 뒤");
+  assert.equal(positionLogs(h).length, 1);
+});
+
+test("읽던 위치: 저장 뒤에 시작한 보통 동기화가 아직 도는 중이면 10초 뒤에 다시 보고, 성공했으면 요청하지 않는다", () => {
+  const h = loadDriveSync();
+  h.clock.advance(120_000);
+  const t = h.clock.now();
+  h.full.endedAt = t - 90_000;
+  h.driveSync.positionSaved();
+  h.clock.advance(3_000);
+  h.full.startedAt = h.clock.now();   // 도는 중: 끝난 때는 앞 사이클의 것이다
+  h.clock.advance(12_000);   // +15초: 10초가 지났을 때 아직 돌고 있었다
+  h.full.endedAt = h.clock.now();
+  h.full.okStartedAt = h.full.startedAt;   // 성공했다
+  h.clock.advance(120_000);
+  assert.deepEqual(uploads(h, t), []);
+});
+
+test("읽던 위치: 가려진 동안 10초가 지나 건너뛴 위치는 앱으로 돌아올 때 보통 동기화를 건너뛰어도 올린다(1분 간격은 지킨다)", () => {
+  const h = loadDriveSync();
+  h.clock.advance(120_000);
+  const t = h.clock.now();
+  h.full.startedAt = h.full.okStartedAt = t - 31_000;
+  h.full.endedAt = t - 30_000;
+  h.driveSync.positionSaved();
+  h.clock.advance(3_000);
+  h.document.visibilityState = "hidden";
+  h.clock.advance(9_000);   // +12초: 가려진 동안 10초가 지났다
+  assert.deepEqual(uploads(h, t), []);
+  h.document.visibilityState = "visible";
+  h.driveSync.pollSync();   // 상태 기계 대역은 사이클을 시작하지 않는다(15초 건너뛰기에 걸린 경우)
+  h.clock.advance(60_000);
+  assert.deepEqual(uploads(h, t), [30_300], "앞 보통 동기화가 끝나고 1분 뒤");
 });
 
 test("읽던 위치: 로그인하지 않았으면 타이머를 잡지 않고, 때가 되었을 때 가려졌거나 로그아웃했으면 요청하지 않는다", () => {

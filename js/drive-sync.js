@@ -200,6 +200,9 @@ function _onReturn() {
   _lastInputAt = Date.now();
   _machine.requestSync({ throttleMs: POLL_THROTTLE_MS });
   if (!_canAsk()) return;
+  // A position whose timer ended while hidden (and did nothing) is still due when the sync above was throttled: no cycle
+  // that could upload went through after its save. Re-arm it, so _positionDue and the minimum gap decide when it goes up.
+  if (_positionTimer === null && _positionSavedAt > _machine.lastFullSync().okStartedAt) _armPosition(0);
   _pullNow();
   _scheduleFollowUps();
 }
@@ -208,9 +211,10 @@ function _onReturn() {
 // 읽던 위치는 읽기를 멈추고 10초 뒤에 동기화하되 1분에 한 번까지다(사용자 결정 2026-12-16). 다른 기기에서 이어 읽을 때 위치가
 // 1분쯤 안에 보이게 한다. ADR-081 뒤로 기기마다 자기 파일에 쓰므로 자주 올려도 다른 기기의 위치를 덮지 않는다.
 // storage.js calls positionSaved when the position changes. One timer per page, restarted by each save. When it fires:
-// nothing when the page is hidden or signed out (the return to the app uploads it; iOS stops timers there anyway), nothing
-// when a cycle that could upload started after the save (it read the saved position and carries it), later when such a
-// cycle ended less than POSITION_MIN_GAP_MS ago, else a sync through scheduleUpload (logged `position-idle`).
+// nothing when the page is hidden or signed out (the return to the app re-arms it; iOS stops timers there anyway),
+// nothing when a cycle that could upload started after the save and ended done (it read the saved position and put it
+// up), later when such a cycle still runs or one ended less than POSITION_MIN_GAP_MS ago, else a sync through
+// scheduleUpload (logged `position-idle`).
 const POSITION_IDLE_MS = 10_000;
 const POSITION_MIN_GAP_MS = 60_000;
 
@@ -227,8 +231,11 @@ function _armPosition(ms) {
 function _positionDue() {
   _positionTimer = null;
   if (!_canAsk()) return;
-  const { startedAt, endedAt } = _machine.lastFullSync();
-  if (startedAt > _positionSavedAt) return;
+  const { startedAt, endedAt, okStartedAt } = _machine.lastFullSync();
+  // A cycle that started after the save and ended done read the saved position and put it up.
+  if (okStartedAt > _positionSavedAt) return;
+  // One that started after the save and still runs: look again after it. One that failed leaves the upload to this timer.
+  if (startedAt > _positionSavedAt && endedAt < startedAt) { _armPosition(POSITION_IDLE_MS); return; }
   const wait = endedAt + POSITION_MIN_GAP_MS - Date.now();
   if (wait > 0) { _armPosition(wait); return; }
   scheduleUpload("position-idle");

@@ -110,8 +110,11 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // ADR-079 §1) throttles on this one: a pull just before it uploaded nothing, so it must not stand in for that sync.
   let _lastFullSyncEndAt = 0;
   // When the last cycle that could upload started (0: none yet). The reading position's sync (drive-sync.js, ADR-079 §1)
-  // skips when such a cycle started after the save: that cycle read the saved position and carries it.
+  // waits while such a cycle that started after the save still runs.
   let _lastFullSyncStartAt = 0;
+  // The start of the last such cycle that ended done (0: none). A failed cycle read the position but may not have put it
+  // on Drive, so the reading position's sync goes by this one.
+  let _okFullSyncStartAt = 0;
   // Whether the running cycle is receive-only. A non-pull poll arriving during it is not served by it (it uploads
   // nothing), so it is kept for one more cycle like a user-driven request.
   let _cyclePull = false;
@@ -829,7 +832,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     if (outcome.type === "done") {
       // A new device id was made: the next cycle uploads everything under it, now (2단계 계획 해석 6).
       if (outcome.rerun) _resyncRequested = true;
-      if (!pull) _bookFullNoticed = false;
+      if (!pull) { _bookFullNoticed = false; _okFullSyncStartAt = _lastFullSyncStartAt; }
       dispatch({ type: "SYNC_DONE" });
       return;
     }
@@ -1116,8 +1119,11 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   }
 
   function getState()        { return _state; }
-  // When the last cycle that could upload (not a receive-only pull) started and ended, 0 when none has.
-  function lastFullSync()    { return { startedAt: _lastFullSyncStartAt, endedAt: _lastFullSyncEndAt }; }
+  // When the last cycle that could upload (not a receive-only pull) started and ended, and when the last one that ended
+  // done started; 0 when none has.
+  function lastFullSync() {
+    return { startedAt: _lastFullSyncStartAt, endedAt: _lastFullSyncEndAt, okStartedAt: _okFullSyncStartAt };
+  }
   // Sync stopped for the rest of this page because the account could not be settled (no sub, or remembering it failed);
   // settings says so (2단계 계획 해석 12). A page about to reload ("reloading") is not shown as held.
   function isHeld()          { return _session.held === "stopped"; }

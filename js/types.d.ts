@@ -244,9 +244,10 @@ export interface SyncMachine {
   // tokens, persists refresh to IndexedDB, transitions to IDLE.
   acceptRedirectCode: (code: string, verifier: string) => Promise<void>;
   getState: () => SyncState;
-  // When the last cycle that could upload (not a receive-only pull) started and ended (Date.now() ms, 0 when none has).
-  // drive-sync.js times the reading position's sync with it (ADR-079 §1).
-  lastFullSync: () => { startedAt: number; endedAt: number };
+  // When the last cycle that could upload (not a receive-only pull) started and ended, and when the last such cycle that
+  // ended done started (Date.now() ms, 0 when none has). drive-sync.js times the reading position's sync with it
+  // (ADR-079 §1).
+  lastFullSync: () => { startedAt: number; endedAt: number; okStartedAt: number };
   // Sync stopped for the rest of the page: the account could not be settled (no sub, or remembering it failed).
   isHeld: () => boolean;
   getToken: () => string | null;
