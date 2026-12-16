@@ -1827,13 +1827,23 @@ function eucharistDayWith(m, o) {
 
 /**
  * 「절기에 맞는 다른 …」 시트가 그날 대신 쓸 수 있는 특정문을 찾는 다른 후보(ADR-086 §9, eucharist-rite.js `eucharistDayPropers`). 전례독서 목록의
- * 고르지 않은 줄(`m.choices`, 축일, 기념일, 소속교회 축성일, 사계재)마다 그날과 목록에 보이는 이름이다. 그날은 날짜, 절기, 주일 여부가 같고
+ * 고르지 않은 줄(`m.choices`, 축일, 기념일, 소속교회 축성일, 사계재)의 전례일마다 그날과 그 전례일의 짧은 이름(`shortName`)이다. 그날은 날짜, 절기, 주일 여부가 같고
  * 전례일만 그 후보의 것이다. 목록의 차례다.
  * @param {LectionaryModel} m
  * @returns {Array<{ day: EucharistDay, name: string }>}
  */
 function eucharistOtherDaysOf(m) {
-  return m.choices.filter((c) => !c.active).map((c) => ({ day: eucharistDayWith(m, c.candidate.observance), name: c.name }));
+  // 세트마다 한 줄인 전례일(5.1, 사계재 금요일)은 하나로 모으고, 이름은 줄의 세트 제목이 아니라 전례일의 짧은 이름이다(PR #987 리뷰)
+  const seen = new Set(m.choices.filter((c) => c.active).map((c) => c.candidate.observance.id));
+  /** @type {Array<{ day: EucharistDay, name: string }>} */
+  const out = [];
+  for (const c of m.choices) {
+    const o = c.candidate.observance;
+    if (seen.has(o.id)) continue;
+    seen.add(o.id);
+    out.push({ day: eucharistDayWith(m, o), name: shortName(o.name) });
+  }
+  return out;
 }
 
 /**
@@ -3597,7 +3607,8 @@ function openPropersSheet(doc, days, part, opener) {
   clearNode(body);
   const article = el("div", { className: "propers-sheet-list", lang: "ko" });
   let n = 0;
-  for (const entry of view.days) article.appendChild(buildPropersEntry(entry, n, entry.label, "h3", n++ === 0));
+  // 맨 위(`propers-entry--today`)는 그날의 특정문뿐이다. 그 부분의 글이 없어 빠졌으면 다음 것(「절기」 등)에 붙이지 않는다
+  for (const entry of view.days) article.appendChild(buildPropersEntry(entry, n++, entry.label, "h3", entry.id === days[0]?.id));
   for (const g of view.groups) {
     if (!g.entries.length) continue;
     const group = el("section", { className: "propers-group" });
