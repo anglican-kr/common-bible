@@ -2,7 +2,7 @@
 "use strict";
 
 // ── 감사성찬례 예식문(js/app/eucharist-rite.js) ─────────────
-// 그날의 처음 값(기원송가, 신경, 파송)과 특정문 벌을 정하고, 그날의 예식문 블록을 조립한다(설계 docs/design/eucharist-rite.md, ADR-086).
+// 그날의 처음 값(기원송가, 신경, 파송)과 특정문을 정하고, 그날의 예식문 블록을 조립한다(설계 docs/design/eucharist-rite.md, ADR-086).
 // 특별절기 예식(양초축복, 재의 예식, 성지축복, 성 목요일, 성 금요일, 부활밤)과 사순절의 대연도, 참회연도도 여기서 붙인다(설계 §6-2).
 // 그날(`EucharistDay`)은 전례독서 화면 모델에서 `eucharistDayOf`(lectionary.js)로 만든다.
 //
@@ -46,7 +46,7 @@ const EUCHARIST_PRINCIPAL = new Set([
   "t-부활대축일", "t-승천대축일", "t-성령강림대축일", "t-성삼위일체대축일", "d1101-모든-성인의-날",
 ]);
 
-/** 전례일 id로 정해지는 특정문 벌. 날짜 구간과 축일보다 먼저 본다. @type {Record<string, ProperSetId>} */
+/** 전례일 id로 정해지는 특정문. 날짜 구간과 축일보다 먼저 본다. @type {Record<string, ProperSetId>} */
 const PROPER_SET_BY_ID = {
   "t-성-목요일": "maundy-thursday",
   "t-성삼위일체대축일": "trinity",
@@ -58,7 +58,16 @@ const PROPER_SET_BY_ID = {
   "d0815-성모안식": "mary",
   "d0908-성모-탄신": "mary",
   "d1208-성모시태": "mary",
+  // 특정문이 없는 축일에는 「적절한 내용의 특정문」(282쪽). 내용이 맞는 특별기원 특정문이 있는 두 날(사용자 결정 2026-12-16)
+  "d1102-모든-별세자의-날": "burial",
+  "d0211-병자를-위한-기도일": "healing",
 };
+
+/**
+ * 교회력 데이터에 성인 분류(`sanctoral_class`)가 없는 축일 가운데 성인축일 특정문을 쓰는 날. 분류가 없는 그 밖의 축일(세계평화를 위한
+ * 기도일, 대한성공회 설립기념일)은 그 절기의 특정문이다(ADR-086 §5).
+ */
+const SAINTS_WITHOUT_CLASS = new Set(["d0319-성-요셉", "d0929-성-미카엘과-모든-천사들"]);
 
 /**
  * 예식문을 보일 수 있는 날인가. 성 토요일 낮(`t-성-토요일`)만 예식이 없다(부활밤은 따로 된 후보 `t-부활밤`).
@@ -70,7 +79,7 @@ function riteAvailable(day) {
 }
 
 /**
- * 그날의 특정문 벌 — 전례일 id, 성인 축일, 날짜 구간의 차례로 본다. 날짜 구간은 그 날짜의 해의 앵커로 센다(1월의 날은 앞 해의
+ * 그날의 특정문 — 전례일 id, 성인 축일, 날짜 구간의 차례로 본다. 날짜 구간은 그 날짜의 해의 앵커로 센다(1월의 날은 앞 해의
  * 대림이 아니라 그 해의 공현과 주의 세례로).
  * @param {EucharistDay} day
  * @returns {ProperSetId}
@@ -80,7 +89,8 @@ function properSetOf(day) {
   if (byId) return byId;
   if (day.kind === "sanctoral" && (day.rank === "major_feast" || day.rank === "minor_feast")) {
     if (day.sanctoralClass === "apostle" || day.sanctoralClass === "evangelist") return "apostles";
-    if (day.sanctoralClass !== "lord" && day.sanctoralClass !== "national") return "saints";
+    if (day.sanctoralClass == null ? SAINTS_WITHOUT_CLASS.has(day.observanceId)
+      : day.sanctoralClass !== "lord" && day.sanctoralClass !== "national") return "saints";
   }
   const d = day.date;
   const p = parseDate(d);
@@ -193,6 +203,8 @@ const EUCHARIST_RUBRIC_TEXT = new Map([
   ["빵을 뗀 후에 집전자는 다음 두 가지 초대의 말 중 선택하여 사용한다.", "빵을 뗀 후에 집전자는 다음 두 가지 초대의 말 중 선택하여 사용합니다."],
   ["이제 통상적인 방법으로 성체를 나눈다.", "이제 통상적인 방법으로 성체를 나눕니다."],
   ["집전자는 다음이나 다른 알맞은 기도를 할 수 있다.", "집전자는 다음이나 다른 알맞은 기도를 할 수 있습니다."],
+  // 성찬례 특정문(282-325쪽): 별세성찬례 특정문의 축복문(319쪽)
+  ["장례성찬례에서는 위의 축복 대신 다음의 별세자를 위한 축복을 한다.", "장례성찬례에서는 위의 축복 대신 다음의 별세자를 위한 축복을 합니다."],
   // 십계명(326-328쪽)
   ["십계명은 사순절이나 참회의 절기에 죄의 고백을 대신하여 할 수 있다.", "십계명은 사순절이나 참회의 절기에 죄의 고백을 대신하여 할 수 있습니다."],
   ["여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드린다.", "여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드립니다."],
@@ -426,7 +438,7 @@ function eucharistChoice(param, name, titles, selected, initial, values, labels)
 }
 
 /**
- * 조립에 쓰는 그날의 값. `set`은 그날의 특정문 벌(부활밤은 그 예식의 성찬의 전례로 만든 벌), `special`은 그날의 특별절기 예식이다.
+ * 조립에 쓰는 그날의 값. `set`은 그날의 특정문(부활밤은 그 예식의 성찬의 전례로 만든 특정문), `special`은 그날의 특별절기 예식이다.
  * `form2Propers`면 2형식에도 그 예식의 특정문을 넣는다(`EUCHARIST_FORM2_PROPER_PLACES`, 부활밤).
  * @typedef {{
  *   doc: EucharistRiteDoc, form: 1 | 2, form1: EucharistRite, readings: EucharistReadings, picks: EucharistPicks,
@@ -442,7 +454,7 @@ function eucharistChoice(param, name, titles, selected, initial, values, labels)
 /** @typedef {{ title: string | null, sections: EucharistPlanSection[] }} EucharistPlanPart */
 
 /**
- * 그날의 벌의 한 부분이 비었는가(성찬제정일의 평화의 인사와 축복기도는 안내뿐이다). 벌이 없으면(2형식, 데이터에 없는 벌) 비지 않은 것으로
+ * 그날 특정문의 한 부분이 비었는가(성찬제정일의 평화의 인사와 축복기도는 안내뿐이다). 특정문이 없으면(2형식, 데이터에 없는 특정문) 비지 않은 것으로
  * 보고 인쇄된 기본 글을 싣는다.
  * @param {EucharistContext} c @param {EucharistProperPartId} id
  */
@@ -453,13 +465,13 @@ function eucharistProperMissing(c, id) {
 }
 
 /**
- * 그날의 벌의 한 부분. 선택지가 둘 이상이면 칩(처음은 1)과 고른 것의 글이다. 복음환호송은 사순절이면 회중 응답을 바꾸고, 두 응답이 함께
+ * 그날 특정문의 한 부분. 선택지가 둘 이상이면 칩(처음은 1)과 고른 것의 글이다. 복음환호송은 사순절이면 회중 응답을 바꾸고, 두 응답이 함께
  * 인쇄된 줄은 그날의 것 하나만 싣는다(282쪽). `replaced`는 이 글이 대신하는 인쇄된 단락이다. 말하는 사람과 기호를 넘겨받고, 그 첫 줄이
  * 「기도합시다.」면 그 줄을 남긴다(봉헌 준비). 그 끝 줄이 「아멘」으로 끝나고 새 글은 그렇지 않으면 끝에 「아멘」을 남긴다(2형식 영성체후기도
  * 280쪽은 회중의 「아멘」을 따로 두지 않고 기도 끝에 붙여 인쇄했다). 거꾸로 대신하는 단락이 「아멘」 없이 끝나고 새 글이 「아멘」으로
  * 끝나면 새 글의 「아멘」을 뺀다. 그 단락 뒤에 회중의 ⦿ 아멘이 따로 인쇄되어 있다(부활밤 예물기도 145쪽, 사용자 결정 2026-12-16).
  * @param {EucharistContext} c @param {EucharistProperPartId} id @param {EucharistItem | null} replaced
- * @returns {RiteBlock[] | null}  벌이 없으면 null(인쇄된 글을 싣는다)
+ * @returns {RiteBlock[] | null}  특정문이 없으면 null(인쇄된 글을 싣는다)
  */
 function eucharistProperBlocks(c, id, replaced) {
   const part = c.set ? c.set.parts[id] : undefined;
@@ -761,7 +773,7 @@ function riteRubricTextOf(it) {
 }
 
 /**
- * 소제목 하나를 싣지 않는가(설계 §6): 그날의 2독서(또는 1독서)가 없으면 그 독서의 소제목 전체, 그날의 벌에 그 부분의 글이 없으면(성찬제정일의
+ * 소제목 하나를 싣지 않는가(설계 §6): 그날의 2독서(또는 1독서)가 없으면 그 독서의 소제목 전체, 그날의 특정문에 그 부분의 글이 없으면(성찬제정일의
  * 평화의 인사와 축복기도) 그 부분이 대신하는 단락이 속한 소제목 전체다.
  * @param {EucharistContext} c @param {EucharistSection} section
  */
@@ -866,7 +878,7 @@ function eucharistJoinPlan(c, join, parts) {
 /**
  * 그날 싣는 부와 소제목의 차례. 예식문에 인쇄된 차례에서 그날 싣지 않는 소제목을 빼고(`eucharistSectionDropped`), 사순절의 대연도 칩을 두고,
  * 그날의 특별절기 예식이 있으면 그 규칙대로 잇는다(설계 §6-2). 형식 머리의 안내(2형식 273쪽)는 일반 예식문을 처음부터 실을 때만 싣는다
- * (성지주일과 부활밤은 입당이 없다). 일반 예식문 안에 넣는 예식(재의 수요일, 성 목요일)은 그 예식 머리의 안내를 예식문 첫머리에 싣는다.
+ * (성지주일과 부활밤은 입당이 없다). 특별절기 예식이 앞에 오면(주의 봉헌) 그 안내는 개회예식 부의 맨 앞이다. 일반 예식문 안에 넣는 예식(재의 수요일, 성 목요일)은 그 예식 머리의 안내를 예식문 첫머리에 싣는다.
  * @param {EucharistContext} c @param {EucharistRite} rite
  * @returns {EucharistPlanPart[]}
  */
@@ -874,18 +886,27 @@ function eucharistPlan(c, rite) {
   const join = c.special ? SPECIAL_JOINS[c.special.id] : undefined;
   if (join && join.only) return eucharistSpecialParts(c, join);
   /** @type {EucharistPlanPart[]} */
-  let parts = rite.parts.map((part) => ({
+  const printed = rite.parts.map((part) => ({
     title: part.title,
     sections: part.sections.filter((s) => !eucharistSectionDropped(c, s)).map((s) => ({ title: s.title, items: s.items, source: s })),
   }));
-  parts = eucharistLitanyPlan(c, parts);
-  if (join) parts = eucharistJoinPlan(c, join, parts);
+  const litany = eucharistLitanyPlan(c, printed);
+  let parts = join ? eucharistJoinPlan(c, join, litany) : litany;
+  // The litany chip heads the opening part. A rite that starts later (Palm Sunday) cuts the chip away with it, so a
+  // litany pick left in the address must not drop the intercessions either: plan again without the litany
+  if (join && litany !== printed && !parts.some((p) => p.sections.some((s) => s.blocks))) parts = eucharistJoinPlan(c, join, printed);
   const first = rite.parts.length ? rite.parts[0].sections[0] : undefined;
   const fromStart = parts.some((p) => p.sections.some((s) => s.source === first));
   /** @type {EucharistPlanPart[]} */
   const lead = fromStart && rite.intro && rite.intro.length ? [{ title: null, sections: [{ title: null, items: rite.intro }] }] : [];
   if (!join || !c.special) return [...lead, ...parts];
-  if (join.before) return [...eucharistSpecialParts(c, join), ...lead, ...parts];
+  if (join.before) {
+    // After a special rite's parts an untitled block would attach to that rite's last section (and fold with it), so
+    // the form's head rubric opens the opening part instead
+    const [opening, ...rest] = parts;
+    const head = lead.length && opening ? [{ ...opening, sections: [...lead[0].sections, ...opening.sections] }, ...rest] : [...lead, ...parts];
+    return [...eucharistSpecialParts(c, join), ...head];
+  }
   const intro = c.special.intro && c.special.intro.length ? [{ title: null, sections: [{ title: null, items: c.special.intro, special: true }] }] : [];
   return [...lead, ...intro, ...parts];
 }
@@ -1051,7 +1072,7 @@ function eucharistSpecialBlocks(c, join, section) {
 }
 
 /**
- * 부활밤의 성찬의 전례(145-146쪽)를 특정문 벌처럼(평화의 인사 서문, 예물기도, 감사서문 특송, 영성체후기도, 축복문).
+ * 부활밤의 성찬의 전례(145-146쪽)를 특정문처럼(평화의 인사 서문, 예물기도, 감사서문 특송, 영성체후기도, 축복문).
  * @param {EucharistSpecialRite} rite @param {string} title @returns {{ parts: EucharistProperSet["parts"] }}
  */
 function eucharistSpecialSet(rite, title) {
@@ -1070,11 +1091,11 @@ function eucharistSpecialSet(rite, title) {
  * - 맨 앞은 형식 칩(1형식이 처음), 그 뒤 2형식 머리의 안내, 부(`part`)마다 소제목과 그 글이다.
  * - 고르는 묶음은 칩과 고른 것의 글이다. 처음 값은 `eucharistDefaults`(기원송가, 신경)와 첫째이고, 2형식의 기원송가, 신앙고백, 거룩하시다는
  *   「하지 않음」이다.
- * - 1형식에는 그날의 특정문 벌(`properSetOf`)을 넣는다. 칩은 그 부분의 선택지가 둘 이상일 때만이다. 2형식은 고른 1형식 1-3양식의 감사서문
+ * - 1형식에는 그날의 특정문(`properSetOf`)을 넣는다. 칩은 그 부분의 선택지가 둘 이상일 때만이다. 2형식은 고른 1형식 1-3양식의 감사서문
  *   특송 자리에만 넣는다.
  * - 그날의 독서는 `eureading`과 `eupsalm`이 자리를 잡고, 본문은 화면이 `readings`에서 그린다.
  * - 그날의 전례일이 특별절기 예식(데이터 `special`)의 날이면 `SPECIAL_JOINS`대로 잇는다. 성 금요일은 그 예식만이고 형식 칩이 없다. 부활밤은
- *   특정문 벌 대신 그 예식의 성찬의 전례를 쓴다(`properSetOf`는 두 날을 연중으로 본다).
+ *   특정문 대신 그 예식의 성찬의 전례를 쓴다(`properSetOf`는 두 날을 연중으로 본다).
  * 예식문이 없는 날(성 토요일 낮)은 빈 목록이다.
  * @param {EucharistRiteDoc} doc @param {EucharistDay} day @param {EucharistReadings} readings
  * @param {EucharistPicks} [picks]  주소의 고른 값(1부터). 없거나 범위 밖이면 처음 값

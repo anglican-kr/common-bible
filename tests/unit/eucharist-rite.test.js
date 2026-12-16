@@ -1,7 +1,7 @@
 // ── Unit tests for js/app/eucharist-rite.js — 감사성찬례 예식문의 그날 규칙 ─────────────
 // Run with: node --test tests/unit/eucharist-rite.test.js
 //
-// 손으로 적은 그날(EucharistDay)만 쓴다(공개 CI에는 data/가 없다). 벌 id가 데이터에 있는지는
+// 손으로 적은 그날(EucharistDay)만 쓴다(공개 CI에는 data/가 없다). 특정문 id가 데이터에 있는지는
 // eucharist-rite.data.test.js가 본다. 엔진의 LITURGICAL_CORE 구간을 먼저 잘라 넣어 yearAnchors, seasonOf,
 // addDays는 진짜 함수다.
 
@@ -51,7 +51,7 @@ const day = (date, observanceId = `grid:${date}`, extra = {}) => ({
 });
 const feast = (date, id, rank, sanctoralClass = null) => day(date, id, { kind: "sanctoral", rank, sanctoralClass });
 
-test("properSetOf: 전례일 id, 축일, 날짜 구간의 차례로 벌 하나", () => {
+test("properSetOf: 전례일 id, 축일, 날짜 구간의 차례로 특정문 하나", () => {
   const rows = [
     [day("2026-11-29"), "advent"],
     [feast("2026-12-25", "d1225-성탄-낮", "principal"), "christmas"],
@@ -74,6 +74,12 @@ test("properSetOf: 전례일 id, 축일, 날짜 구간의 차례로 벌 하나",
     [feast("2027-05-14", "d0514-사도-성-마티아", "major_feast", "apostle"), "apostles"],
     [feast("2027-10-18", "d1018-성-루가", "major_feast", "evangelist"), "apostles"],
     [feast("2027-03-19", "d0319-성-요셉", "major_feast"), "saints"],   // 사순절이어도 성인축일
+    [feast("2027-09-29", "d0929-성-미카엘과-모든-천사들", "major_feast"), "saints"],
+    // 분류가 없는 그 밖의 축일: 내용이 맞는 특별기원 특정문이나 그 절기의 특정문(282쪽, 사용자 결정 2026-12-16)
+    [feast("2026-11-02", "d1102-모든-별세자의-날", "minor_feast"), "burial"],
+    [feast("2027-02-11", "d0211-병자를-위한-기도일", "minor_feast"), "healing"],   // 사순절이어도
+    [feast("2027-01-01", "d0101-세계평화를-위한-기도일", "minor_feast"), "christmas"],
+    [feast("2027-09-29", "d0929-대한성공회-설립기념일", "major_feast"), "ordinary"],
     [feast("2027-07-31", "d0731-성-아리마태아-요셉", "minor_feast", "saint"), "saints"],
     [feast("2027-04-05", "d0325-성모수태고지", "major_feast"), "christmas"],   // 옮겨 온 날도 id로
     [feast("2027-05-31", "d0531-성모-방문", "major_feast"), "mary"],
@@ -279,7 +285,7 @@ const FORM2 = {
   ],
 };
 
-/** 한 부분이 글 하나인 벌. 글은 「<벌> <부분>」이다. */
+/** 한 부분이 글 하나인 특정문. 글은 「<특정문> <부분>」이다. */
 const PART_IDS = ["exhortation", "gospel_acclamation", "peace", "offertory", "preface", "postcommunion", "blessing"];
 const PART_TITLES = ["죄의 고백 권고문", "복음환호송", "평화의 인사 서문", "예물기도", "감사서문 특송", "영성체후기도", "축복문"];
 const simpleSet = (id, overrides = {}) => ({
@@ -508,7 +514,7 @@ test("form 2 optional groups default to none", () => {
 
 test("proper set replaces defaults", () => {
   const blocks = build(ADVENT1);
-  // 죄의 고백 권고문: 벌의 글이 인쇄된 † 단락을 대신하고, 말하는 사람과 기호를 받는다
+  // 죄의 고백 권고문: 특정문의 글이 인쇄된 † 단락을 대신하고, 말하는 사람과 기호를 받는다
   const confession = sectionBlocks(blocks, "죄의 고백");
   const exhort = confession.find((b) => b.kind === "line");
   assert.deepStrictEqual([exhort.role, exhort.mark, exhort.lines[0]], ["celebrant", "†", "주님께서 오시면 어둠 속에 감추어진 것을 밝혀내시고,"]);
@@ -536,8 +542,8 @@ test("proper set replaces defaults", () => {
   const at2 = ep3b.findIndex((b) => b.kind === "choice" && b.param === "acclamation");
   assert.deepStrictEqual(ep3b[at2 + 1].lines, ["그리스도의 죽음으로 죽음은 사라졌고,"]);
   assert.strictEqual(choiceOf(build(ADVENT1), "acclamation"), undefined);
-  // 벌이 데이터에 없으면 인쇄된 기본 글
-  // (합성 문서에 공현 벌이 없다)
+  // 특정문이 데이터에 없으면 인쇄된 기본 글
+  // (합성 문서에 공현 특정문이 없다)
   const epiphany = build(day("2027-01-08"));
   assert.ok(texts(epiphany).includes("형제자매 여러분,"));
   assert.ok(sections(epiphany).includes("평화의 인사"));
@@ -573,7 +579,7 @@ test("lent acclamation response", () => {
   // 사순절 밖에는 괄호의 「또는」을 뺀다
   const summer = texts(sectionBlocks(build(feast("2027-07-22", "d0722-막달라-마리아", "major_feast", "saint")), "복음환호송"));
   assert.deepStrictEqual(summer, ["알렐루야, 알렐루야.", "이제 나는 너희를 친구라고 부르겠으니", "알렐루야, 알렐루야."]);
-  // lent_response가 없는 벌도 사순절이면 알렐루야를 바꾼다(성모수태고지의 성탄 벌)
+  // lent_response가 없는 특정문도 사순절이면 알렐루야를 바꾼다(성모수태고지의 성탄절 특정문)
   const annunciation = texts(sectionBlocks(build(feast("2027-03-25", "d0325-성모수태고지", "major_feast")), "복음환호송"));
   assert.deepStrictEqual(annunciation, ["그리스도여, 찬미와 영광 받으소서.", "말씀이 육신이 되어", "그리스도여, 찬미와 영광 받으소서."]);
 });

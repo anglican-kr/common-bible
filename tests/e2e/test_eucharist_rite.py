@@ -327,6 +327,23 @@ def test_info_legend(mobile_context):
     assert page.locator("#lect-eucharist-info .lect-info-legend").count() == 0
 
 
+def test_escape_closes_info_but_keeps_parts(desktop_context):
+    """Esc는 ⓘ 안내를 닫지만 부마다 접기 단추는 건드리지 않는다. 펼친 부의 꺾쇠가 접힌 모양으로 바뀌거나 화면이 맨 아래 부로 내려가지 않는다."""
+    page = desktop_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    btn = page.locator(".lect-rite-ctl .lect-info-btn")
+    btn.click()
+    assert btn.get_attribute("aria-expanded") == "true"
+    y = page.evaluate("() => scrollY")
+    page.keyboard.press("Escape")
+    assert btn.get_attribute("aria-expanded") == "false"
+    assert page.locator("#lect-eucharist-info").is_hidden()
+    assert page.eval_on_selector_all(".rite-part-fold", "els => els.map(b => b.getAttribute('aria-expanded'))") == ["true"] * 4
+    assert page.locator(".rite-part-body[hidden]").count() == 0
+    assert page.evaluate("() => scrollY") == y
+    assert not page.evaluate("() => document.activeElement.classList.contains('rite-part-fold')")
+
+
 def test_mobile_320(browser):
     """320px 폭에서 제목 줄의 스위치와 긴 전례일 이름이 겹치지 않고 가로로 넘치지 않는다. 짧은 이름은 한 줄에 함께 있다(ADR-086 §2, 설계 §5)."""
     ctx = browser.new_context(viewport={"width": 320, "height": 700}, user_agent=IPHONE_UA)

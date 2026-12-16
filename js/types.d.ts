@@ -2419,7 +2419,7 @@ declare global {
 
 // ── 감사성찬례 예식문(js/app/eucharist-rite.js, docs/design/eucharist-rite.md) ─────────────
 
-/** 특정문 벌의 id — 데이터 `lectionary/eucharist-rite.json`의 `propers.sets` 키. */
+/** 특정문의 id — 데이터 `lectionary/eucharist-rite.json`의 `propers.sets` 키. */
 export type ProperSetId =
   | "advent" | "christmas" | "epiphany" | "lent-early" | "lent-late" | "maundy-thursday"
   | "easter" | "ascension" | "pentecost" | "trinity" | "corpus-christi" | "all-saints" | "ordinary"
@@ -2502,7 +2502,7 @@ export interface EucharistSpecialRite {
 /** 여러 가지 연도(219-228쪽). `end`는 대연도에서 감사성찬례가 싣는 항목의 수다(222쪽의 기도와 「⦿ 아멘」까지). */
 export interface EucharistLitany { id: "great" | "penitential" | "pastoral"; title: string; pages?: number[]; rubrics?: EucharistItem[]; items: EucharistEntry[]; end?: number }
 
-/** 특정문 한 벌의 일곱 자리. */
+/** 특정문 하나의 일곱 자리. */
 export type EucharistProperPartId = "exhortation" | "gospel_acclamation" | "peace" | "offertory" | "preface" | "postcommunion" | "blessing";
 /**
  * 특정문 한 부분. `items`는 선택지 앞에 함께 싣는 글(선택지가 없으면 그 글 전체), `options`는 번호 선택지(`label`은 인쇄된 이름), `rubrics`는 앞의 안내다.

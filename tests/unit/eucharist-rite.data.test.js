@@ -1,7 +1,7 @@
-// ── Real-data tests for js/app/eucharist-rite.js — 특정문 벌 id와 데이터 ─────────────
+// ── Real-data tests for js/app/eucharist-rite.js — 특정문 id와 데이터 ─────────────
 // Run with: node --test tests/unit/eucharist-rite.data.test.js
 //
-// `properSetOf`가 낼 수 있는 벌 id가 데이터 lectionary/eucharist-rite.json에 모두 있는지, 벌을 정하는 성모 축일 id가
+// `properSetOf`가 낼 수 있는 특정문 id가 데이터 lectionary/eucharist-rite.json에 모두 있는지, 특정문을 정하는 성모 축일 id가
 // sanctoral.json에 있는지 본다. data/가 없으면 건너뛴다(공개 CI).
 
 import test from "node:test";
@@ -43,7 +43,7 @@ const read = (p) => JSON.parse(fs.readFileSync(path.join(LECTIONARY, p), "utf8")
 
 const MARY = ["d0531-성모-방문", "d0815-성모안식", "d0908-성모-탄신", "d1208-성모시태"];
 
-/** `properSetOf`가 낼 수 있는 id — 전례일 id로 정하는 벌, 축일의 벌, 다섯 해의 날마다의 날짜 구간. */
+/** `properSetOf`가 낼 수 있는 id — 전례일 id로 정하는 특정문, 축일의 특정문, 다섯 해의 날마다의 날짜 구간. */
 function producibleSets() {
   const out = new Set();
   const day = (date, observanceId, extra = {}) => ({
@@ -62,14 +62,25 @@ function producibleSets() {
 test("every proper set id exists in data", { skip: SKIP }, () => {
   const sets = new Set(read("eucharist-rite.json").propers.sets.map((s) => s.id));
   const ids = producibleSets();
-  assert.strictEqual(ids.size, 17, [...ids].join(", "));
+  assert.strictEqual(ids.size, 19, [...ids].join(", "));
   for (const id of ids) assert.ok(sets.has(id), `propers.sets에 ${id}가 없다`);
+});
+
+test("feasts without a sanctoral class are all decided", { skip: SKIP }, () => {
+  // 분류가 없는 축일은 성인축일 특정문인지 아닌지 데이터로 알 수 없다. 새로 생기면 이 시험이 실패해 그날의 특정문을 정하게 한다
+  const none = read("sanctoral.json").entries
+    .filter((e) => (e.rank === "major_feast" || e.rank === "minor_feast") && e.sanctoral_class == null).map((e) => e.id).sort();
+  const byId = vm.runInContext("PROPER_SET_BY_ID", ctx);
+  const saints = vm.runInContext("SAINTS_WITHOUT_CLASS", ctx);
+  const season = ["d0101-세계평화를-위한-기도일", "d0929-대한성공회-설립기념일"];
+  for (const id of none) assert.ok(id in byId || saints.has(id) || season.includes(id), `${id}의 특정문이 정해지지 않았다`);
+  assert.deepStrictEqual(none, [...Object.keys(byId).filter((id) => none.includes(id)), ...saints, ...season].sort());
 });
 
 test("mary ids exist", { skip: SKIP }, () => {
   const ids = new Set(read("sanctoral.json").entries.map((e) => e.id));
   for (const id of [...MARY, "d0325-성모수태고지"]) assert.ok(ids.has(id), `sanctoral.json에 ${id}가 없다`);
-  // 벌 표의 성모 축일은 이 넷이다
+  // 특정문 표의 성모 축일은 이 넷이다
   const byId = vm.runInContext("PROPER_SET_BY_ID", ctx);
   assert.deepStrictEqual(Object.keys(byId).filter((k) => byId[k] === "mary").sort(), [...MARY].sort());
 });
@@ -156,11 +167,11 @@ test("lent acclamation response", { skip: SKIP }, () => {
   assert.strictEqual(acclamation.at(-1).lines[0], "그리스도여, 찬미와 영광 받으소서.");
   assert.strictEqual(acclamation[0].lines[0], "그리스도여, 찬미와 영광 받으소서.");
   assert.ok(!texts(blocks).some((x) => x.includes("(또는")), "괄호의 「또는」이 남았다");
-  // 성인축일 벌, 기원송가 처음 값 기리에, 십계명 칩(Review Focus 4)
+  // 성인축일 특정문, 기원송가 처음 값 기리에, 십계명 칩(Review Focus 4)
   assert.strictEqual(choiceOf(blocks, "kyrie").selected, 0);
   assert.ok(choiceOf(blocks, "decalogue"));
   assert.ok(texts(blocks).some((x) => x.startsWith("죽기까지 충성하고")), "성인축일 권고문");
-  // 사순절 밖의 같은 벌은 알렐루야 하나
+  // 사순절 밖의 같은 특정문은 알렐루야 하나
   const summer = sectionBlocks(build(dayOf("2027-07-22", "d0722-막달라-마리아", { kind: "sanctoral", rank: "major_feast", sanctoralClass: "saint" })), "복음환호송");
   assert.strictEqual(summer.filter((b) => b.kind === "line").at(-1).lines[0], "알렐루야, 알렐루야.");
 });
@@ -202,7 +213,7 @@ test("every shown rubric is in EUCHARIST_RUBRIC_TEXT", { skip: SKIP }, () => {
       if (text && !shown.has(text)) missing.add(text);
     }
   };
-  // 그날의 값이 같은 날은 한 번만 본다(벌, 처음 값, 예식문이 있는 날인가)
+  // 그날의 값이 같은 날은 한 번만 본다(특정문, 처음 값, 예식문이 있는 날인가)
   const days = [];
   for (let d = "2026-01-01"; d <= "2028-12-31"; d = ctx.addDays(d, 1)) days.push(dayOf(d));
   const byId = vm.runInContext("PROPER_SET_BY_ID", ctx);
@@ -295,11 +306,11 @@ test("candlemas precedes opening", { skip: SKIP }, () => {
   assert.ok(indexOf(blocks, "section", "입당") > opening);
   // 시므온송가의 절은 절 블록으로 묶는다
   assert.ok(blocks.some((b) => b.kind === "verses" && b.verses.length === 3));
-  // 2형식도 양초축복 예식이 먼저이고, 2형식 머리의 안내는 개회예식 바로 앞이다
+  // 2형식도 양초축복 예식이 먼저이고, 2형식 머리의 안내는 개회예식 부의 맨 앞이다(양초축복 예식 부의 끝에 붙어 함께 접히지 않게)
   const two = build(CANDLEMAS, { form: 2 });
   assert.ok(indexOf(two, "part", "주의 봉헌일 양초축복 예식") < indexOf(two, "part", "개회예식"));
   const intro = two.findIndex((b) => b.kind === "rubric" && b.text.startsWith("집전자와 예식 진행자들이 입당할 때에"));
-  assert.strictEqual(intro, indexOf(two, "part", "개회예식") - 1);
+  assert.strictEqual(intro, indexOf(two, "part", "개회예식") + 1);
 });
 
 test("ash wednesday omits confession and creed", { skip: SKIP }, () => {
@@ -511,6 +522,10 @@ test("great litany replaces opening in lent", { skip: SKIP }, () => {
   // 연중 평일과 2형식에는 없다
   assert.strictEqual(choiceOf(build(dayOf("2027-07-13"), {}, WEEKDAY), "litany"), undefined);
   assert.strictEqual(choiceOf(build(LENT_WEEKDAY, { form: 2 }, WEEKDAY), "litany"), undefined);
+  // 성지주일은 개회예식을 싣지 않아 칩도 없다. 주소에 남은 대연도의 값으로 교회와 세상을 위한 기도를 빼지 않는다
+  const palm = build(PALM, { litany: 2 });
+  assert.strictEqual(choiceOf(palm, "litany"), undefined);
+  assert.ok(sectionTitles(palm).includes("교회와 세상을 위한 기도 Prayers of Intercession"), sectionTitles(palm).join(", "));
 });
 
 test("vigil lessons are chips", { skip: SKIP }, () => {
