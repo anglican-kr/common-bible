@@ -183,12 +183,15 @@ test("eucharist tab reads rite and picks", () => {
   // 값은 vm 컨텍스트의 객체라 펼쳐서 비교한다
   assert.deepStrictEqual({ ...r.eucharistPicks }, { form: 2, ep: 3 });
   // 이름 전부를 읽는다. 전례일, 트랙, 세트, 본기도 번호와 함께 쓴다
-  const names = ["form", "kyrie", "creed", "intercession", "ep", "acclamation", "sanctus", "decalogue", "veneration", "litany", "vigil",
+  // 기원송가(`kyrie`)와 2형식의 거룩하시다(`sanctus`)는 칩이 없어 읽지 않는다(ADR-086 §1, 2026-12-16)
+  const names = ["form", "creed", "intercession", "ep", "acclamation", "decalogue", "veneration", "litany", "vigil",
     "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"];
   const all = parse("/lectionary", `?obs=x&track=2&set=2&collect=3&rite=1&${names.map((k, i) => `${k}=${i + 1}`).join("&")}`);
   assert.deepStrictEqual({ ...all.eucharistPicks }, Object.fromEntries(names.map((k, i) => [k, i + 1])));
   assert.equal(all.collect, 3);
   assert.equal(all.obs, "x");
+  const gone = parse("/lectionary/2026-12-20", "?rite=1&kyrie=2&sanctus=1&ep=5");
+  assert.deepStrictEqual({ ...gone.eucharistPicks }, { ep: 5 });
   // 양의 정수가 아닌 값은 없다. 성무일과 탭의 값(canticles, invitatory, 「또는」의 칸)은 읽지 않는다
   const bad = parse("/lectionary/2026-12-20", "?rite=1&form=0&ep=2x&kyrie=-1&canticles=1&invitatory=2&gospel=2");
   for (const k of ["eucharistPicks", "canticles", "invitatory", "picks"]) assert.equal(k in bad, false, k);

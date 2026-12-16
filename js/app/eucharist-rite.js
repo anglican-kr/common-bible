@@ -198,7 +198,8 @@ const EUCHARIST_RUBRIC_TEXT = new Map([
   ["그날의 상황에 맞는 다른 기도문을 사용할 수 있다.", "그날의 상황에 맞는 다른 기도문을 사용할 수 있습니다."],
   ["집전자는 다음이나 또는 다른 말로 평화의 인사를 한다.", "집전자는 다음이나 또는 다른 말로 평화의 인사를 합니다."],
   ["성가를 부르며 봉헌 준비를 한다. 예물이 준비되면 아래의 기도를 드린다.", "성가를 부르며 봉헌 준비를 합니다. 예물이 준비되면 아래의 기도를 드립니다."],
-  ["다음의 성찬기도 대신 1형식의 다른 성찬기도를 사용할 수 있다.", "다음의 성찬기도 대신 1형식의 다른 성찬기도를 사용할 수 있습니다."],
+  // 277쪽. 인쇄된 글과 다른 사용자 결정이다(2026-12-16). 칩이 1-5양식을 차례로 보이므로 다른 양식을 쓸 수 있다는 것은 칩이 알린다
+  ["다음의 성찬기도 대신 1형식의 다른 성찬기도를 사용할 수 있다.", "감사성찬례 2형식의 성찬기도는 5양식이 기본입니다."],
   ["집전자는 빵을 떼어 들어 보이면서 말한다.", "집전자는 빵을 떼어 들어 보이면서 말합니다."],
   ["빵을 뗀 후에 집전자는 다음 두 가지 초대의 말 중 선택하여 사용한다.", "빵을 뗀 후에 집전자는 다음 두 가지 초대의 말 중 선택하여 사용합니다."],
   ["이제 통상적인 방법으로 성체를 나눈다.", "이제 통상적인 방법으로 성체를 나눕니다."],
@@ -290,14 +291,16 @@ const EUCHARIST_PROPER_PARAM = /** @type {const} */ ({
 });
 /** 고르는 묶음마다 칩의 주소 이름과 스크린 리더에 들리는 이름. */
 const EUCHARIST_GROUP_PICK = /** @type {const} */ ({
-  kyrie: { param: "kyrie", name: "기원송가" },
   creed: { param: "creed", name: "신앙고백" },
   intercession: { param: "intercession", name: "교회와 세상을 위한 기도" },
   prayer: { param: "ep", name: "성찬기도" },
   veneration: { param: "veneration", name: "십자가 경배" },
 });
-/** 2형식의 고르는 자리(`slot`)가 1형식의 어느 묶음에서 글을 가져오는가. 칩의 첫째는 「하지 않음」이다(ADR-086 §3). */
-const EUCHARIST_FORM2_OPTIONAL = /** @type {const} */ ({ kyrie: "kyrie", creed: "creed" });
+/**
+ * 2형식의 고르는 자리(`slot`)가 1형식의 어느 묶음에서 글을 가져오는가. 칩의 첫째는 「하지 않음」이다(ADR-086 §3). 데이터의 자리 `kyrie`와 `sanctus`는
+ * 싣지 않는다. 2형식에 인쇄되지 않았다(사용자 결정 2026-12-16).
+ */
+const EUCHARIST_FORM2_OPTIONAL = /** @type {const} */ ({ creed: "creed" });
 const EUCHARIST_NONE = "하지 않음";
 /** 복음서의 책 id → 「성 (   )이/가 전한 거룩한 복음입니다」에 넣는 이름. */
 const EUCHARIST_EVANGELIST = /** @type {Readonly<Record<string, string>>} */ ({ matt: "마태오", mark: "마르코", luke: "루가", john: "요한" });
@@ -381,7 +384,7 @@ const EUCHARIST_FORM2_PROPER_PLACES = {
 /** 수난복음을 알리는 말(119쪽, 125쪽의 안내에 인쇄된 글). */
 const EUCHARIST_PASSION_ANNOUNCE = "우리 주 예수 그리스도의 수난복음입니다.";
 /** 2형식의 고르는 자리가 1형식의 어느 소제목에 해당하는가(`omit`이 함께 뺀다). */
-const EUCHARIST_OPTIONAL_SECTION = /** @type {Readonly<Record<string, string>>} */ ({ kyrie: "기원송가", creed: "신앙고백" });
+const EUCHARIST_OPTIONAL_SECTION = /** @type {Readonly<Record<string, string>>} */ ({ creed: "신앙고백" });
 /** 해의 안내(성지주일 117-118쪽의 「가해」 등). 주일 주기 A, B, C의 차례다. */
 const EUCHARIST_YEAR_LABELS = ["가해", "나해", "다해"];
 /**
@@ -398,6 +401,17 @@ const VIGIL_LESSON_REFS = {
   6: { bookId: "ezek", refs: [{ chapter: 37, verseSpec: "1-14" }] },
   7: { bookId: "zeph", refs: [{ chapter: 3, verseSpec: "14-20" }] },
 };
+
+/**
+ * 성지 축복의 복음(117-118쪽). 예식에 인쇄된 해마다의 장절이고, 차례는 주일 주기 A, B, C(가해, 나해, 다해)다. 인쇄된 본문 대신 이 장절의 성경 본문을
+ * 전례독서의 독서처럼 싣는다(사용자 결정 2026-12-16). 인쇄된 장절과 같은지는 실데이터 유닛이 본다(`palm gospel refs match the printed refs`).
+ * @type {ReadonlyArray<ReadingSlot>}
+ */
+const PALM_GOSPEL_REFS = [
+  { slot: "gospel", bookId: "matt", refs: [{ chapter: 21, verseSpec: "1-11" }], label: "마태 21:1-11" },
+  { slot: "gospel", bookId: "mark", refs: [{ chapter: 11, verseSpec: "1-11" }], label: "마르 11:1-11" },
+  { slot: "gospel", bookId: "luke", refs: [{ chapter: 19, verseSpec: "28-40" }], label: "루가 19:28-40" },
+];
 
 /**
  * 소제목을 견주는 열쇠. 괄호, 한자, 영어 이름, 앞 번호, 띄어쓰기를 뗀다(「정심(淨心)기도」 → 「정심기도」, 「1. 대연도(Great Litany)」 → 「대연도」).
@@ -417,11 +431,13 @@ function eucharistPickIndex(value, count) {
 }
 
 /**
- * 고르는 묶음의 칩 글자. 인쇄된 제목에서 영어 이름과 「성찬기도 」를 뗀다(「기리에 Kyrie Eleison」 → 「기리에」, 「성찬기도 1양식」 → 「1양식」).
+ * 고르는 묶음의 칩 글자. 인쇄된 제목에서 영어 이름, 「성찬기도 」, 한자를 뗀다(「기리에 Kyrie Eleison」 → 「기리에」, 「성찬기도 1양식」 → 「1양식」,
+ * 「책망가(責望歌)」 → 「책망가」). 한자를 괄호에 넣은 제목(데이터 2026-12-16 뒤)은 괄호째 뗀다.
  * @param {string} title
  */
 function eucharistChipTitle(title) {
-  return title.replace(/^성찬기도\s+/, "").replace(/\s+[A-Za-z].*$/, "").replace(/[\u3400-\u9fff\uf900-\ufaff]/g, "");
+  return title.replace(/^성찬기도\s+/, "").replace(/\s+[A-Za-z].*$/, "").replace(/\s*\([\u3400-\u9fff\uf900-\ufaff]+\)/g, "")
+    .replace(/[\u3400-\u9fff\uf900-\ufaff]/g, "");
 }
 
 /**
@@ -523,7 +539,7 @@ function eucharistProperBlocks(c, id, replaced) {
 }
 
 /**
- * 1형식의 고르는 묶음에서 한 선택지의 글(고르는 자리 2형식 `kyrie`, `creed`가 쓴다).
+ * 1형식의 고르는 묶음에서 한 선택지의 글(2형식의 고르는 자리 `creed`와 부활밤의 영광송이 쓴다).
  * @param {EucharistContext} c @param {"kyrie" | "creed"} group
  * @returns {{ section: string, options: EucharistGroup["options"] } | null}
  */
@@ -552,23 +568,31 @@ function eucharistForm1Prayers(c) {
 }
 
 /**
- * 고르는 묶음 하나(기원송가, 신앙고백, 교회와 세상을 위한 기도, 성찬기도). 선택지가 하나면 칩 없이 그 글이다. 2형식의 성찬기도는 칩이
- * 5양식(처음)과 1형식의 1-4양식이고 주소의 값은 양식 번호다(설계 §6).
+ * 고르는 묶음 하나(기원송가, 신앙고백, 교회와 세상을 위한 기도, 성찬기도). 선택지가 하나면 칩 없이 그 글이다.
+ * - 2형식의 성찬기도는 칩이 1형식의 1-4양식과 5양식의 차례이고 처음 값은 5양식이다. 주소의 값은 양식 번호다(ADR-086 §3, 사용자 결정 2026-12-16).
+ * - 1형식의 기원송가는 칩 없이 그날의 처음 값(`eucharistDefaults`의 `kyrie`) 하나를 싣고, 칩 자리에 그 기원송가의 제목을 소제목으로 단다(성찬기도의
+ *   「거룩하시다」 소제목과 같은 모양, 사용자 결정 2026-12-16). 주소의 `kyrie`는 읽지 않는다.
  * @param {EucharistContext} c @param {EucharistGroup} g @returns {RiteBlock[]}
  */
 function eucharistGroupBlocks(c, g) {
   if (g.group === "prayer" && c.form === 2) {
     const prayers = eucharistForm1Prayers(c);
     const own = g.options[0];
-    const titles = [own, ...prayers].map((o) => eucharistChipTitle(o.title));
-    const selected = eucharistPickIndex(c.picks.ep, prayers.length) !== null ? /** @type {number} */ (c.picks.ep) : 0;
-    const values = [5, ...prayers.map((_, k) => k + 1)];
-    const chosen = selected === 0 ? own : prayers[selected - 1];
-    return [eucharistChoice("ep", EUCHARIST_GROUP_PICK.prayer.name, titles, selected, 0, values), ...eucharistItemsBlocks(c, chosen.items)];
+    const options = [...prayers, own];
+    const titles = options.map((o) => eucharistChipTitle(o.title));
+    const initial = prayers.length;
+    const selected = eucharistPickIndex(c.picks.ep, prayers.length) ?? initial;
+    const values = [...prayers.map((_, k) => k + 1), 5];
+    return [eucharistChoice("ep", EUCHARIST_GROUP_PICK.prayer.name, titles, selected, initial, values), ...eucharistItemsBlocks(c, options[selected].items)];
+  }
+  if (g.group === "kyrie") {
+    const chosen = g.options[Math.max(0, Math.min(c.defaults.kyrie - 1, g.options.length - 1))];
+    if (!chosen) return [];
+    return [{ kind: "section", title: chosen.title.replace(/^\d+[.)]\s*/, "") }, ...eucharistItemsBlocks(c, chosen.items)];
   }
   if (g.options.length === 1) return eucharistItemsBlocks(c, g.options[0].items);
   const { param, name } = EUCHARIST_GROUP_PICK[g.group];
-  const initial = Math.min(g.group === "kyrie" ? c.defaults.kyrie - 1 : g.group === "creed" ? c.defaults.creed - 1 : 0, g.options.length - 1);
+  const initial = Math.min(g.group === "creed" ? c.defaults.creed - 1 : 0, g.options.length - 1);
   const selected = eucharistPickIndex(c.picks[param], g.options.length) ?? initial;
   return [
     eucharistChoice(param, name, g.options.map((o) => eucharistChipTitle(o.title)), selected, initial),
@@ -577,29 +601,11 @@ function eucharistGroupBlocks(c, g) {
 }
 
 /**
- * 2형식의 고르는 자리(기원송가, 신앙고백, 거룩하시다, ADR-086 §3). 1형식의 소제목을 두고 칩 「하지 않음」(처음)과 1형식에 인쇄된 것을
- * 둔다. 주소의 값은 1형식 묶음의 번호이고 「하지 않음」은 0이다.
- * @param {EucharistContext} c @param {"kyrie" | "creed" | "sanctus"} name @returns {RiteBlock[]}
+ * 2형식의 고르는 자리(신앙고백, ADR-086 §3). 1형식의 소제목을 두고 칩 「하지 않음」(처음)과 1형식에 인쇄된 것을 둔다. 주소의 값은 1형식 묶음의
+ * 번호이고 「하지 않음」은 0이다. 기원송가와 거룩하시다의 자리는 싣지 않는다(사용자 결정 2026-12-16).
+ * @param {EucharistContext} c @param {"creed"} name @returns {RiteBlock[]}
  */
 function eucharistOptionalBlocks(c, name) {
-  if (name === "sanctus") {
-    // 1형식 성찬기도 1양식의 소제목 「거룩하시다 Sanctus」와 그 뒤의 ⦿ 단락
-    const items = (eucharistForm1Prayers(c)[0] || { items: [] }).items;
-    const at = items.findIndex((it) => it.type === "heading");
-    const heading = items[at];
-    const text = items[at + 1];
-    if (at < 0 || !heading || heading.type !== "heading" || !text || text.type !== "text") return [];
-    const selected = c.picks.sanctus === 1 ? 1 : 0;
-    // 칩은 지금의 소제목(성찬기도) 안에 두고, 소제목 「거룩하시다 Sanctus」는 고를 때만 단다. 「하지 않음」이면 5양식의 나머지가 그 소제목
-    // 아래에 실리지 않는다
-    return [
-      eucharistChoice("sanctus", eucharistChipTitle(heading.title), [EUCHARIST_NONE, eucharistChipTitle(heading.title)], selected, 0, [0, 1]),
-      ...(selected ? [
-        /** @type {RiteBlock} */ ({ kind: "section", title: heading.title }),
-        ...riteLineBlocks({ ...text, blank_before: false }, false, EUCHARIST_RUBRIC_TEXT),
-      ] : []),
-    ];
-  }
   const found = eucharistForm1Group(c, EUCHARIST_FORM2_OPTIONAL[name]);
   if (!found) return [];
   const { param, name: label } = EUCHARIST_GROUP_PICK[name];
@@ -708,9 +714,10 @@ function eucharistItemsBlocks(c, items) {
         if (c.form === 1 || it.name === "preface") out.push(...(eucharistProperBlocks(c, it.name, null) || []));
       } else if (it.name === "acclamation") {
         out.push(...eucharistAcclamationBlocks(c));
-      } else if (it.name === "kyrie" || it.name === "creed" || it.name === "sanctus") {
+      } else if (it.name === "creed") {
         out.push(...eucharistOptionalBlocks(c, it.name));
       }
+      // 2형식의 `kyrie`와 `sanctus` 자리는 싣지 않는다(ADR-086 §3, 사용자 결정 2026-12-16)
     } else if (it.type === "rubric" && it.replace === "psalm" && c.readings.psalm) {
       out.push({ kind: "eupsalm" });
     } else if (it.type === "rubric" && next && next.type === "slot" && next.name === "collect") {
@@ -797,9 +804,10 @@ function eucharistLitanyPlan(c, parts) {
   if (c.form !== 1 || !c.defaults.lent || !great || !great.end) return parts;
   const opening = parts.findIndex((p) => p.sections.some((s) => eucharistKey(s.title) === "정심기도"));
   if (opening < 0) return parts;
-  const selected = c.picks.litany === 2 ? 1 : 0;
+  // 처음 값은 「대연도」다(사용자 결정 2026-12-16). 처음 값은 주소에 적지 않아 「통상」이 `litany=1`이다
+  const selected = c.picks.litany === 1 ? 0 : 1;
   /** @type {EucharistPlanSection} */
-  const chip = { title: null, items: [], blocks: [eucharistChoice("litany", parts[opening].title || "개회예식", ["통상", "대연도"], selected, 0)] };
+  const chip = { title: null, items: [], blocks: [eucharistChoice("litany", parts[opening].title || "개회예식", ["통상", "대연도"], selected, 1)] };
   const drop = new Set(selected ? ["죄의고백", "교회와세상을위한기도"] : []);
   return parts.map((part, k) => {
     const sections = part.sections.filter((s) => !drop.has(eucharistKey(s.title))).map((s) => (selected && eucharistKey(s.title) === "정심기도"
@@ -1013,6 +1021,7 @@ function eucharistSpecialGospel(c, how, passion) {
  * - 본기도 소제목의 인쇄된 기도는 그날의 본기도(`collect`)로 채운다. 「기도합시다.」는 남기고, 뒤의 「⦿ 아멘」은 본기도의 맺음말이 맡는다.
  * - 성서독서 표(`refs`)는 `join.readings`면 그날의 독서로 채우고 복음은 소제목 끝(표 뒤의 안내 다음)에 싣는다. 아니면 싣지 않는다.
  * - 해의 안내(「가해」 등) 뒤의 기호 없는 단락은 그해의 것만 싣고, 안내는 싣지 않는다. 「(마태오/마르코/루가)가」는 그해의 이름으로 채운다.
+ *   그해의 단락(성지 축복의 복음, 장절 줄과 인쇄된 본문)은 그해 장절의 성경 본문(`eulesson`, `PALM_GOSPEL_REFS`)으로 바꾼다(사용자 결정 2026-12-16).
  * @param {EucharistContext} c @param {typeof SPECIAL_JOINS[string] | undefined} join @param {EucharistPlanSection} section
  * @returns {RiteBlock[]}
  */
@@ -1029,16 +1038,25 @@ function eucharistSpecialBlocks(c, join, section) {
     return name ? eucharistSubject(name) : m;
   });
   let otherYear = false;
+  let thisYear = false;
   let amen = false;
   let gospel = false;
   for (const it of section.items) {
     const printed = it.type === "rubric" ? it.text || (it.lines || []).join(" ") : "";
     if (it.type === "rubric" && EUCHARIST_YEAR_LABELS.includes(printed)) {
       otherYear = printed !== year;
+      thisYear = printed === year;
       continue;
     }
     if (otherYear && it.type === "text" && !it.mark) continue;
+    const yearGospel = thisYear && it.type === "text" && !it.mark ? PALM_GOSPEL_REFS[c.cycle] : undefined;
     otherYear = false;
+    thisYear = false;
+    if (yearGospel) {
+      flush();
+      out.push({ kind: "eulesson", n: 0, reading: yearGospel });
+      continue;
+    }
     if (amen && it.type === "text" && it.mark === "⦿" && (it.lines || []).join("") === "아멘") {
       amen = false;
       continue;

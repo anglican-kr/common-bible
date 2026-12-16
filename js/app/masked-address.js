@@ -10,7 +10,7 @@
 // 감사성찬례 예식문에서 고른 형식, 양식, 특정문의 번호(ADR-086 §1)도 뺀다. 그날의 방문이 고른 칩마다 다른 주소로 나뉘지 않는다. 예식문인지(`rite`)는
 // 성무일과 탭처럼 남긴다
 const PICK_KEYS = ["obs", "track", "set", "collect",
-  "form", "kyrie", "creed", "intercession", "ep", "acclamation", "sanctus", "decalogue", "veneration", "litany", "vigil",
+  "form", "creed", "intercession", "ep", "acclamation", "decalogue", "veneration", "litany", "vigil",
   "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"];
 
 /**

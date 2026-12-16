@@ -336,7 +336,7 @@ function parsePath() {
     /** @type {import("../types.js").EucharistPicks} */
     const eucharistPicks = {};
     if (eucharistRite) {
-      for (const k of /** @type {const} */ (["form", "kyrie", "creed", "intercession", "ep", "acclamation", "sanctus", "decalogue", "veneration",
+      for (const k of /** @type {const} */ (["form", "creed", "intercession", "ep", "acclamation", "decalogue", "veneration",
         "litany", "vigil", "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"])) {
         const v = positive(k);
         if (v !== null) eucharistPicks[k] = v;

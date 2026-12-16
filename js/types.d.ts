@@ -1468,7 +1468,7 @@ export interface RiteScheduleRow {
  * 감사성찬례 예식문(`buildEucharistRite`, ADR-086)이 더하는 것:
  * - `part`: 붉은 큰 제목(개회예식, 말씀의 전례, 성찬의 전례, 파송예식). 화면이 그 부를 접고 펼치는 단추를 둔다.
  * - `choice`의 `param`이 감사성찬례의 이름(`EucharistPickParam`)이면, `values`는 칩마다 주소에 적는 값이다(없으면 차례 + 1). 2형식의 「하지 않음」은
- *   0, 성찬기도 칩은 양식 번호(5, 1, 2, 3, 4)다. `initial`은 그날의 처음 값인 칩의 차례(0부터)이고, 그 칩을 고르면 주소에 적지 않는다.
+ *   0, 성찬기도 칩은 양식 번호(1, 2, 3, 4, 5)다. `initial`은 그날의 처음 값인 칩의 차례(0부터)이고, 그 칩을 고르면 주소에 적지 않는다.
  * - `eureading`: 그날의 독서 칸(`slot`) 하나. 1독서와 2독서는 `n`이 알리는 말의 번호이고 `announce`가 인쇄된 틀(「1독서는 (   )의 말씀입니다.」,
  *   2형식은 「1(2)독서는 …」)이다. 복음은 `n`이 0, `announce`가 null이고, 알리는 † 줄은 앞의 `line`에 복음사가를 넣어 이미 실었다(`evangelist`).
  * - `eupsalm`: 그날의 시편 칸. `gloria`가 false면 끝에 영광송을 싣지 않는다(성 목요일과 성 금요일, 120쪽).
@@ -1476,8 +1476,8 @@ export interface RiteScheduleRow {
  * - `choice`의 `labels`: 칩마다 스크린 리더에 들리는 이름. 칩의 글자가 번호뿐인 부활밤 구약 독서(「1」 → 「1) 천지창조」)에 둔다.
  * - `choice`의 `slots`: 칩마다 본문을 읽는 독서 칸(부활밤 구약 독서). 화면이 고르지 않은 독서의 장도 미리 받는다. 독서 하나가 여러 장에 걸쳐
  *   장 하나뿐인 `refs`에 담지 못해 따로 둔다.
- * - `eulesson`: 그날의 독서 칸에 없는 독서(부활밤 구약 독서). `reading`이 본문을 읽을 장절이고 `label`이 인쇄된 출처다. 제목과 출처는 앞의
- *   `section`(`source`)이 소제목 줄에 적는다.
+ * - `eulesson`: 그날의 독서 칸에 없는 독서(부활밤 구약 독서, 성지 축복의 복음). `reading`이 본문을 읽을 장절이고 `label`이 인쇄된 출처다. 부활밤의
+ *   제목과 출처는 앞의 `section`(`source`)이 소제목 줄에 적는다. 성지 축복의 복음은 장절을 적지 않는다.
  * - `verses`: 특별절기 예식에 절로 인쇄된 시편과 송가(시므온송가, 시편 69, 22, 책망가).
  */
 export type RiteBlock =
@@ -2477,7 +2477,7 @@ export type EucharistDefaults = { kyrie: 1 | 2 | 3 | 4; creed: 1 | 2; easterDism
  * 부활밤 구약 독서의 번호(1-7)다.
  */
 export type EucharistPicks = Partial<Record<
-  "form" | "kyrie" | "creed" | "intercession" | "ep" | "acclamation" | "sanctus" | "decalogue" | "litany" | "veneration" | "vigil"
+  "form" | "creed" | "intercession" | "ep" | "acclamation" | "decalogue" | "litany" | "veneration" | "vigil"
   | "exhort" | "alleluia" | "peace" | "offertory" | "preface" | "postcomm" | "blessing", number>>;
 export type EucharistPickParam = keyof EucharistPicks;
 
@@ -2505,7 +2505,7 @@ export interface EucharistItem {
   qa?: "문" | "답";
   printed_n?: number;
 }
-/** 그날의 것을 넣는 자리. 1형식은 collect, first, second, gospel_acclamation, gospel, preface, acclamation, 2형식은 kyrie, collect, readings, gospel, creed, sanctus. */
+/** 그날의 것을 넣는 자리. 1형식은 collect, first, second, gospel_acclamation, gospel, preface, acclamation, 2형식은 kyrie, collect, readings, gospel, creed, sanctus(2형식의 kyrie와 sanctus는 싣지 않는다). */
 export interface EucharistSlot { type: "slot"; name: string; when?: "easter" | "not-easter" }
 /** 성찬기도 양식 안의 소제목(「거룩하시다 Sanctus」). */
 export interface EucharistHeading { type: "heading"; title: string; page?: number }
