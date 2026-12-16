@@ -1610,7 +1610,6 @@ test("54. a pull within 30 s of a listing only asks the change list and keeps re
   assert.equal(A.doc().bookmarks.items.late, undefined);
 
   A.clock.now += 1;   // 30 s after the listing
-  A.clock.now += RELIST_AFTER;
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes", "list", "download"], "30초가 지난 첫 받기가 목록을 받는다");
   assert.ok(A.doc().bookmarks.items.late, "늦게 보인 변경을 합친다");

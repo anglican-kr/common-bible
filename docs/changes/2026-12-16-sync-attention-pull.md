@@ -44,6 +44,8 @@ title: "feat: 기기를 다시 볼 때 바로 받기, PC 10초 확인, 읽던 �
 - e2e(작업 폴더의 서버를 8097에, 사본의 포트를 바꿔 실행): 동기화의 때가 모든 동기화 시험에 영향을 주므로 처음에 `test_drive_sync.py`, `test_drive_sync_ios.py`, `test_drive_sync_old_version.py`를 돌렸다. 68건 통과, 6건 건너뜀(앞 버전의 앱 폴더 `OLD_APP_DIR`을 주지 않아서), 3분 45초. 리뷰 뒤에는 바뀐 동작을 지나는 다섯 건(`test_turning_to_the_device_after_60s_receives_at_once`, `test_reading_position_goes_up_after_reading_stops`, `test_visible_app_receives_other_devices_edits_without_uploading`, `test_quiet_pull_asks_the_change_list_and_lists_only_after_a_change`, `test_scroll_stops_do_not_sync`)을 다시 돌려 통과했다. 새 시험 둘은 입력의 받기와 위치의 타이머를 끈 코드에서 실패하는 것도 확인했다.
 - `node --test tests/unit/docs-*.test.js` 통과, 바꾼 문서마다 `python3 tools/prose/prose.py lint --detail`.
 
+- 구현 뒤 따로 한 리뷰가 중요 지적 셋(목록을 다시 받는 때, 오프라인에서 다시 연결하는 간격, 휴대폰에서 읽는 동안의 요청 수)과 문서 지적을 냈고 모두 고쳤다(위 「리뷰에서 정한 것」). 고친 범위를 다시 리뷰해 통과했고, 그때 나온 문서 한 구절(ADR-081의 이력 문구)과 시험 한 줄(시험 54의 겹친 시계)을 고쳤다. 오프라인에서 앱으로 돌아올 때 토큰 갱신 요청이 둘 나갈 수 있는 것은 이 PR 전의 셋보다 줄었고 경합은 막혀 있어 그대로 둔다.
+
 ## 실제 기기에서 확인할 것
 
 dev에 배포한 뒤 아이폰과 PC에서 같은 계정으로 확인한다.
