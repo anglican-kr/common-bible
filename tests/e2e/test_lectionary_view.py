@@ -2053,6 +2053,10 @@ def test_two_saints_on_a_weekday_follow_the_class_order(desktop_context):
     assert page.locator(".lect-choices").count() == 0
 
 
+# 제목 영역의 링크. 감사성찬례 탭의 ⓘ 안내에 있는 「설정 열기」(ADR-086 §2)는 전례일의 링크가 아니라 뺀다
+HEAD_LINKS = ".lect-head a:not(.lect-info-link)"
+
+
 def test_days_only_commemorated_are_plain_text_without_links(desktop_context):
     """기념만 하는 후보는 누를 수 없는 글이다 — 고유 독서가 있어도 화면을 옮기지 않는다(사용자 결정 2026-11-04). 7.26(2026, 주일)
     안나와 요아킴은 이름 줄의 「… 축일」이고 전례독서 목록에 없으며, 주소로 가리켜도 주일 독서다. 주일에는 성인 본기도를 잇지 않는다(사용자 확인
@@ -2065,7 +2069,7 @@ def test_days_only_commemorated_are_plain_text_without_links(desktop_context):
     name_lines = lambda: page.eval_on_selector_all(".lect-day-saint", "els => els.map(e => e.textContent)")
     _open(page, "lectionary/2026-07-26")
     assert page.inner_text(".lect-day") == "연중 17주일"
-    assert page.locator(".lect-head a").count() == 0
+    assert page.locator(HEAD_LINKS).count() == 0
     assert any(line.startswith("안나와 요아킴") and line.endswith(" 축일") for line in name_lines()), name_lines()
     texts = collects()
     assert len(texts) == 1 and "안나와 요아킴" not in texts[0], texts
@@ -2076,7 +2080,7 @@ def test_days_only_commemorated_are_plain_text_without_links(desktop_context):
     assert page.inner_text(".lect-reading[data-slot='first'] .lect-ref") == sunday_first
     _open(page, "lectionary/2026-05-03")
     assert page.inner_text(".lect-day") == "부활 5주일"
-    assert page.locator(".lect-head a").count() == 0
+    assert page.locator(HEAD_LINKS).count() == 0
     assert "성 십자가 발견" in name_lines(), name_lines()
     assert "기념만" not in page.inner_text(".lect-head")
     _open(page, "lectionary/2026-03-01")
@@ -2099,7 +2103,7 @@ def test_days_only_commemorated_are_plain_text_without_links(desktop_context):
     assert len(texts) == 2 and "토마스 베켓" in texts[1], texts
     _open(page, "lectionary/2026-12-06")
     assert page.inner_text(".lect-day-note") == "성 니콜라 축일을 12월 7일로 옮김"
-    assert page.locator(".lect-head a").count() == 0
+    assert page.locator(HEAD_LINKS).count() == 0
 
 
 def test_ash_wednesday_moves_off_seollal(desktop_context):

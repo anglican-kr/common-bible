@@ -472,6 +472,28 @@ def test_info_legend(mobile_context):
     assert page.locator("#lect-eucharist-info .lect-info-legend").count() == 0
 
 
+def test_info_text_follows_the_setting(mobile_context):
+    """ⓘ 안내의 뒤 문장은 설정 「전례/예식문 보기」와 반대로 바꾸는 방법이다. 꺼져 있으면 켜는 법, 켜져 있으면 끄는 법이고 성무일과 탭도 같다
+    (사용자 결정 2026-12-16)."""
+    page = mobile_context.new_page()
+    for body, eucharist, office in (
+        ("readings", "늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다.", "늘 예식문 전체로 보려면 설정의 ‘전례/예식문 보기’를 켭니다."),
+        ("rite", "늘 본기도와 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다.", "늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다."),
+    ):
+        _open(page, DAY)
+        _set_body(page, body)
+        _open(page, DAY)
+        page.wait_for_selector(".lect-rite-ctl .lect-info-btn", timeout=20_000)
+        page.locator(".lect-rite-ctl .lect-info-btn").click()
+        text = page.inner_text("#lect-eucharist-info .lect-info-desc")
+        assert text.startswith("예식문 스위치는 이 날에만 적용됩니다. ") and eucharist in text, (body, text)
+        _open(page, f"{DAY}?office=morning")
+        page.wait_for_selector("#lect-office-info", state="attached", timeout=20_000)
+        page.locator(".lect-info-btn").click()
+        text = page.inner_text("#lect-office-info .lect-info-desc")
+        assert office in text, (body, text)
+
+
 def test_escape_closes_info_but_keeps_parts(desktop_context):
     """Esc는 ⓘ 안내를 닫지만 부마다 접기 단추는 건드리지 않는다. 펼친 부의 꺾쇠가 접힌 모양으로 바뀌거나 화면이 맨 아래 부로 내려가지 않는다."""
     page = desktop_context.new_page()

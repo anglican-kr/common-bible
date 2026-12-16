@@ -176,7 +176,8 @@ def test_12월_25일_7시부터_성탄_새벽(seoul_context, when, rite):
 @pytest.mark.parametrize(("when", "address", "current"), [
     pytest.param((2026, 12, 25, 5, 0), "/lectionary?office=morning&rite=1", "아침기도", id="1225-0500"),
     pytest.param((2026, 12, 25, 6, 59), "/lectionary?office=morning&rite=1", "아침기도", id="1225-0659"),
-    pytest.param((2026, 12, 25, 10, 0), "/lectionary", "감사성찬례", id="1225-1000"),
+    # 감사성찬례 탭도 설정 「전례/예식문 보기」를 따른다(ADR-086 §1, 2026-12-16에 한 설정이 되었다)
+    pytest.param((2026, 12, 25, 10, 0), "/lectionary?rite=1", "감사성찬례", id="1225-1000"),
     pytest.param((2026, 12, 26, 0, 30), "/lectionary?office=compline", "밤기도", id="1226-0030"),
     pytest.param((2026, 12, 26, 7, 0), "/lectionary?office=morning&rite=1", "아침기도", id="1226-0700"),
 ])
@@ -313,18 +314,21 @@ def _place_context(browser, allow=True, viewport=MOBILE_VIEWPORT):
 
 
 def _open_settings(page):
-    """설정 화면을 열고 「성무일과」를 「예식문 전체」로 고른다. 이 줄은 예식문 전체일 때만 보인다(ADR-074 §3, 사용자 결정 2026-12-11)."""
+    """설정 화면을 열고 「전례/예식문 보기」를 켠다. 이 줄은 켰을 때만 보인다(ADR-074 §3, 사용자 결정 2026-12-11. 「성무일과」 줄은 2026-12-16에
+    이 스위치가 되었다, ADR-086 §1)."""
     _at(page, 2026, 12, 10, 12, 0)
     page.goto(f"{BASE}/settings")
     page.wait_for_selector(SWITCH, state="attached", timeout=20_000)
     assert page.locator(".settings-view .sunset-row").is_hidden()
-    page.locator(".settings-view").get_by_role("group", name="성무일과").get_by_role("button", name="예식문 전체").click()
+    page.locator(".settings-view").get_by_role("switch", name="전례/예식문 보기").click()
     page.locator(".settings-view .sunset-row").wait_for(state="visible")
     page.evaluate(RECORD_ANNOUNCEMENTS)
 
 
 def _choose_readings_only(page):
-    page.locator(".settings-view").get_by_role("group", name="성무일과").get_by_role("button", name="독서만").click()
+    switch = page.locator(".settings-view").get_by_role("switch", name="전례/예식문 보기")
+    if switch.is_checked():
+        switch.click()
 
 
 def _toggle(page):

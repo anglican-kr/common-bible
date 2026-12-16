@@ -243,6 +243,10 @@ export interface SyncMachine {
   // tokens, persists refresh to IndexedDB, transitions to IDLE.
   acceptRedirectCode: (code: string, verifier: string) => Promise<void>;
   getState: () => SyncState;
+  // When the last cycle that could upload (not a receive-only pull) started and ended, and when the last such cycle that
+  // ended done started (Date.now() ms, 0 when none has). drive-sync.js times the reading position's sync with it
+  // (ADR-079 §1).
+  lastFullSync: () => { startedAt: number; endedAt: number; okStartedAt: number };
   // Sync stopped for the rest of the page: the account could not be settled (no sub, or remembering it failed).
   isHeld: () => boolean;
   getToken: () => string | null;
@@ -772,6 +776,8 @@ export interface SyncCycleApi {
   finishDelete: (deps: CycleDeps, done: CycleOutcome) => Promise<{ ok: boolean; reason?: string }>;
   /** A receive-only cycle lists when its last listing is this old (10 minutes), the change list empty or not. */
   PULL_RELIST_MS: number;
+  /** The confirming listing after a pull's listing comes from the first pull this long (30 s) after it (ADR-081 §2). */
+  RELIST_AFTER_MS: number;
   /** A cleanup target that changed or whose delete failed is not picked again for this long (an hour), in the page. */
   CLEANUP_RETRY_MS: number;
 }
@@ -840,9 +846,12 @@ export interface DriveSyncFacade {
   clearDeletePending: () => void;
   scheduleUpload: (reason?: string) => void;
   requestSync: () => void;
-  // Throttled requestSync for visibilitychange-style polling: drops the
-  // request if a cycle finished within the last POLL_THROTTLE_MS.
+  // Returning to the app (app.js visibilitychange): a sync unless one that could upload finished within the last
+  // POLL_THROTTLE_MS (15 s), then a receive-only pull now and 4 s and 10 s later (ADR-079 §1).
   pollSync: () => void;
+  // The reading position was saved with a new value (storage.js saveReadingPosition): syncs 10 s after the last save,
+  // at most once a minute (ADR-079 §1).
+  positionSaved: () => void;
   isEnabled: () => boolean;
   isAuthenticated: () => boolean;
   getUserEmail: () => string | null;
@@ -1745,6 +1754,13 @@ export interface AppBars {
    * `--top-bar-h`에 넣고(CSS용), `onBarResize`로 받은 함수를 부른다.
    */
   watchBar: () => void;
+  /**
+   * 상태 표시줄 자리가 흐린 방식(홈 화면 앱이 페이지를 상태 표시줄 밑까지 그린 방식)으로 열렸으면 `reload`로 페이지를 한 번 다시 불러온다
+   * (known-issues §126, ADR-087). `busy`가 참인 동안은 기다린다. 앱을 끄기 전까지 한 번만이다. app.js가 dev에서만 한 번 부른다.
+   */
+  watchStatusBarMode: (reload: () => void, busy: () => boolean) => void;
+  /** 이 앱을 연 뒤 다시 불러온 기록(JSON 글). 없으면 null이다. 화면 진단이 싣는다. */
+  statusBarReloadNote: () => string | null;
   /**
    * 창 크기는 그대로이고 상단 바의 크기만 바뀔 때마다 `fn`을 부른다. 상단 바의 아래 끝에 맞춰 둔 것(내려오는 판, 캘린더 목록의 고정된 주간
    * 라벨, 주석 툴팁)이 상단 바를 따로 지켜보지 않고 이것으로 따라간다. 구독할 때는 부르지 않는다. 돌려주는 함수나 `signal`의 중단으로 멈춘다.

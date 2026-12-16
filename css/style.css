@@ -1137,7 +1137,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 .rite-source { font-weight: 400; color: var(--text-tertiary); }
 /* 감사성찬례의 † 집전자(ADR-086 §8). 글꼴의 †는 iOS 시스템 글꼴에서 대문자 높이 가까이 올라가 윗첨자처럼 보여(사용자 확인 2026-12-16),
    ○, ⦿, ●처럼 CSS로 그린다. 상자의 가운데가 첫 행의 가운데이고, 세로 막대와 위에서 3분의 1쯤의 가로 막대를 배경으로 그린다.
-   글자는 투명하게 DOM에 남겨 복사한 글에 †가 남는다 */
+   글자는 투명하게 DOM에 남는다. 다른 줄 앞 기호처럼 복사한 글에는 들어가지 않는다(`.rite-mark`의 `user-select: none`) */
 .rite-mark--dagger {
   --dagger-h: calc(var(--mark-size) * 1.25);
   --dagger-bar: 0.11em;

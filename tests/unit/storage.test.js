@@ -84,9 +84,10 @@ function makeSyncStoreV2Spy(opts = {}) {
 }
 
 function makeDriveSyncSpy() {
-  const calls = { scheduleUpload: 0 };
+  const calls = { scheduleUpload: 0, positionSaved: 0 };
   return {
     scheduleUpload: () => { calls.scheduleUpload++; },
+    positionSaved: () => { calls.positionSaved++; },
     _calls: calls,
   };
 }
@@ -739,14 +740,24 @@ test("saveReadingPosition: verse defaults to null when omitted", () => {
     { bookId: "ps", chapter: 23, verse: null });
 });
 
-test("saveReadingPosition: notifies syncStoreV2.saveLastRead and does not ask for a sync", () => {
+test("saveReadingPosition: notifies syncStoreV2.saveLastRead and tells driveSync the position was saved, without asking for a sync", () => {
   const h = loadStorage();
   h.appStorage.saveReadingPosition("gen", 2, 5);
   assert.equal(h.syncStoreV2._calls.saveLastRead.length, 1);
   assert.deepEqual(rehydrate(h.syncStoreV2._calls.saveLastRead[0]),
     { bookId: "gen", chapter: 2, verse: 5 });
-  // 읽던 위치는 정한 때에 동기화한다(ADR-079 §1)
+  // 읽던 위치는 읽기를 멈추고 10초 뒤에 동기화한다. 그 시각은 drive-sync.js가 잰다(ADR-079 §1)
   assert.equal(h.driveSync._calls.scheduleUpload, 0);
+  assert.equal(h.driveSync._calls.positionSaved, 1);
+});
+
+test("saveReadingPosition: the same position again does not tell driveSync (no sync for nothing new)", () => {
+  const h = loadStorage();
+  h.appStorage.saveReadingPosition("gen", 2, 5);
+  h.appStorage.saveReadingPosition("gen", 2, 5);
+  assert.equal(h.driveSync._calls.positionSaved, 1);
+  h.appStorage.saveReadingPosition("gen", 2, 6);
+  assert.equal(h.driveSync._calls.positionSaved, 2);
 });
 
 test("saveReadingPosition: works without syncStoreV2 / driveSync (no throw)", () => {
