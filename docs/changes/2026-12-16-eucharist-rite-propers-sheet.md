@@ -40,3 +40,13 @@ title: "feat: 감사성찬례 예식문의 절기에 맞는 다른 글 시트"
 - `docs/topics/liturgical.md`: 「지금 동작」의 감사성찬례 예식문에 시트
 - `docs/architecture.md`: `eucharist-rite.js`의 모듈 표, ADR 인덱스 086(인쇄된 기본 글과 시트)
 - `DESIGN.md`: 바텀 시트 표와 「시트 vs 모달」에 `#propers-sheet`, 새 줄 「특정문 시트」
+
+## 리뷰 반영
+
+자체 리뷰의 지적 셋을 고쳤다(ADR-086 §9).
+
+- **시트 둘이 함께 열렸다.** 특정문 시트가 열린 채 뒤의 인용 칩을 누르면 인용 시트가 특정문 시트 밑에 열려 아무 일도 없어 보였다(같은 z-index). 이제 시트는 한 번에 하나다. 특정문 시트를 열면 인용 시트를(`closeCiteSheet`), 인용 시트를 열면 특정문 시트를(`window.closePropersSheet`) 각자의 닫는 길로 먼저 닫아 포커스 되돌림과 상태 정리가 돈다. 뒤를 덮는 막은 그대로 없다.
+- **Esc 한 번이 두 층을 닫았다.** 특정문 시트의 틀이 Esc를 따로 받아, 앱의 Esc 처리가 위의 설정 팝오버나 날짜 고르기 판을 닫은 같은 Esc에 시트도 닫혔다. 이제 틀은 Esc를 받지 않고(`closeOnEsc: false`), `js/app.js`의 Esc 차례가 위의 층 다음, 열린 표시를 끄는 마지막 단계 앞에서 시트를 닫는다. 뒤의 예식문에서 연 주석 툴팁이 열려 있으면 그 Esc는 툴팁만 닫는다. 인용 시트는 자기 Esc 처리(`citations.js`)로 닫히고 같은 문제가 있을 수 있으나 이번 범위 밖이다.
+- **안내 안의 말이 글과 함께 줄바꿈하지 않았다.** `<button>`이라 말이 통째로 다음 줄로 내려가고 앞 줄이 일찍 끊겼다. 이제 `span`(`role="button"`, `tabindex="0"`, `aria-haspopup="dialog"`)이고 Enter와 Space를 직접 받는다. 그 키는 문서까지 올라가지 않아 Space가 재생을 켜거나 화면을 내리지 않는다. 위아래 여백(0.3em)으로 누르는 자리를 넓히되 줄 높이는 그대로다.
+
+검증: e2e(포트 8095의 사본) `test_eucharist_rite.py`, `test_cite_sheet.py`, `test_lectionary_cites.py` 53개 통과(새 시험 4개: 두 시트가 서로 닫기, 큰 화면의 설정 팝오버와 Esc 두 번, 320px와 390px의 줄바꿈과 Enter, Space). 시트를 서로 닫는 코드와 `closeOnEsc: false`를 되돌리면 앞의 두 시험이 실패하는 것을 확인했다. 유닛 3221개 통과, 타입 검사 통과.
