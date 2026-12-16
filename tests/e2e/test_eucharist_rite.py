@@ -9,6 +9,7 @@
   ④ 부마다 접기
   ⑤ 특별절기 예식과 예식문이 없는 성 토요일(낮)
   ⑥ ⓘ 안내의 기호 설명과 좁은 화면의 제목 줄
+  ⑦ 예식문 데이터를 받지 못했을 때
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -350,3 +351,20 @@ def test_mobile_320(browser):
             assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
     finally:
         ctx.close()
+
+
+# ── ⑦ 예식문을 받지 못했을 때 ──
+
+def test_rite_load_failure_keeps_switch_and_picks(mobile_context):
+    """예식문 데이터를 받지 못하면 그 자리에 받지 못했다고 적고 「다시 불러오기」를 둔다. 스위치는 켜진 채이고 주소의 고른 값은 그대로다
+    (ADR-086 §8, 성무일과 탭과 같다)."""
+    page = mobile_context.new_page()
+    page.route(RITE_FILE, lambda route: route.abort())
+    chosen = f"/{DAY}?rite=1&form=2&ep=3"
+    page.goto(f"{BASE}{chosen}")
+    page.wait_for_selector(".lectionary .empty-state", timeout=20_000)
+    assert "예식문을 불러오지 못했습니다" in page.inner_text(".lectionary .empty-state")
+    assert page.locator(".lectionary .state-action button").inner_text() == "다시 불러오기"
+    assert page.locator(".rite-part").count() == 0
+    assert page.is_checked("#lect-rite-switch")
+    assert _here(page) == chosen

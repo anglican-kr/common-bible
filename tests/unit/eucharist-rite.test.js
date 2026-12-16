@@ -467,11 +467,19 @@ test("form 2 optional groups default to none", () => {
   assert.deepStrictEqual(sectionBlocks(blocks, "기원송가").map((b) => b.kind), ["choice"]);
   assert.deepStrictEqual(sectionBlocks(blocks, "신앙고백").map((b) => b.kind), ["choice"]);
   assert.ok(!texts(blocks).includes(SANCTUS_TEXT.lines[0]));
-  // 거룩하시다는 5양식의 첫 감사 단락 뒤(1형식에 인쇄된 소제목 아래 칩)
+  // 거룩하시다 칩은 5양식의 첫 감사 단락 뒤, 성찬기도 소제목 안이다. 「하지 않음」이면 소제목 「거룩하시다 Sanctus」를 달지 않아 5양식의
+  // 나머지가 성찬기도 소제목 아래에 남는다
+  const outline = (bs) => bs.map((b) => (b.kind === "line" ? b.lines[0] : b.kind === "section" ? b.title : b.kind));
   const ep5 = untilPart(blocks, "성찬기도 Eucharistic Prayer");
-  assert.deepStrictEqual(ep5.map((b) => (b.kind === "line" ? b.lines[0] : b.kind === "section" ? b.title : b.kind)), [
-    "rubric", "choice", "주님께서 여러분과 함께", "전능하신 하느님, 지극한 사랑으로 이 세상을 창조하시고,", "거룩하시다 Sanctus", "choice",
+  assert.deepStrictEqual(outline(ep5), [
+    "rubric", "choice", "주님께서 여러분과 함께", "전능하신 하느님, 지극한 사랑으로 이 세상을 창조하시고,", "choice",
     "이제 우리가 감사함으로 드리는 이 빵과 포도주를",
+  ]);
+  assert.ok(!blocks.some((b) => b.kind === "section" && b.title === "거룩하시다 Sanctus"));
+  // 고르면 칩 뒤에 소제목과 글
+  assert.deepStrictEqual(outline(untilPart(build(ORDINARY_SUNDAY, { form: 2, sanctus: 1 }), "성찬기도 Eucharistic Prayer")), [
+    "rubric", "choice", "주님께서 여러분과 함께", "전능하신 하느님, 지극한 사랑으로 이 세상을 창조하시고,", "choice", "거룩하시다 Sanctus",
+    SANCTUS_TEXT.lines[0], "이제 우리가 감사함으로 드리는 이 빵과 포도주를",
   ]);
   // 고르면 1형식에 인쇄된 글
   const picked = build(ORDINARY_SUNDAY, { form: 2, kyrie: 1, creed: 2, sanctus: 1 });

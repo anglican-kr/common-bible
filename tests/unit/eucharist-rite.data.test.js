@@ -423,6 +423,51 @@ test("easter vigil continues at the peace", { skip: SKIP }, () => {
   assert.ok(texts(lessons).includes("주님의 복음입니다"), "복음의 응답은 통상대로");
   // 영광송 소제목 아래에 영광송의 글
   assert.ok(texts(sectionBlocks(one, "영광송")).some((x) => x.startsWith("하늘 높은 곳에는 하느님께 영광")));
+  // 2형식: 부활밤의 성찬의 전례(145-146쪽)를 2형식의 자리(277-281쪽)에 넣는다. 처음 값 5양식과 고른 1양식
+  const PREFACE = "성부의 외아들 예수 그리스도께서는 과월절 참 어린 양으로서";
+  for (const picks of [{ form: 2 }, { form: 2, ep: 1 }]) {
+    const two = build(VIGIL, picks, VIGIL_READINGS);
+    const label = JSON.stringify(picks);
+    const lead = (title) => sectionBlocks(two, title).filter((b) => b.kind === "line").map((b) => [b.mark, b.lines[0], b.lines.at(-1)]);
+    assert.deepStrictEqual(lead("평화의 인사"), [
+      ["†", "부활하신 예수께서 제자들 가운데 나타나셔서", "제자들은 크게 기뻐했습니다. (요한 20:19-20)."],
+      ["†", "주님의 평화가 여러분과 함께", "주님의 평화가 여러분과 함께"],
+      ["⦿", "또한 사제와 함께 하소서.", "또한 사제와 함께 하소서."],
+      ["†", "서로 평화의 축복을 나눕시다.", "서로 평화의 축복을 나눕시다."],
+    ], label);
+    assert.deepStrictEqual(sectionBlocks(two, "봉헌 준비").find((b) => b.kind === "line").lines.slice(0, 2),
+      ["기도합시다.", "이곳에 오소서. 이곳에 임하소서."], label);
+    const post = sectionBlocks(two, "영성체후기도").find((b) => b.kind === "line");
+    assert.deepStrictEqual([post.mark, post.lines[0], post.lines[1], post.lines.at(-1)],
+      ["†", "기도합시다.", "자비로우신 하느님,", "그 사랑 속에 한마음이 되게 하시어 부활의 기쁨을 항상 누리게 하소서. 아멘"], label);
+    assert.deepStrictEqual(lead("축복기도"), [
+      ["†", "주님께서 여러분과 함께", "주님께서 여러분과 함께"],
+      ["⦿", "또한 사제와 함께 하소서.", "또한 사제와 함께 하소서."],
+      ["†", "구주 예수 그리스도를 부활하게 하시고,", "전능하신 하느님 ✠ 성부와 성자와 성령은 여러분에게 강복하소서."],
+      ["⦿", "아멘", "아멘"],
+    ], label);
+    for (const printed of ["그리스도는 우리의 평화이시니, 십자가로 우리를 하나 되게 하시고", "주님의 은혜로 우리가 이 땅에서 거둔 모든 것에 감사를 드리며",
+      "주님께서는 그리스도의 성체와 보혈을 신령한 양식으로", "하느님의 무한하신 평화가 교우들과 함께 하시어"]) {
+      assert.ok(!texts(two).includes(printed), `${label} ${printed}`);
+    }
+    // 감사서문 특송은 1-3양식의 자리에만. 5양식은 제 감사 그대로다. 파송은 2형식에 인쇄된 한 가지
+    assert.strictEqual(texts(two).some((x) => x.startsWith(PREFACE)), picks.ep === 1, label);
+    assert.deepStrictEqual(texts(sectionBlocks(two, "파송")), ["나가서 주님의 복음을 전합시다.", "그리스도의 이름으로. 아멘"], label);
+    // 2형식에는 특정문 칩이 없다
+    assert.ok(!two.some((b) => b.kind === "choice" && PROPER.includes(b.param)), label);
+  }
+});
+
+test("ordinary form 2 keeps its printed eucharist texts", { skip: SKIP }, () => {
+  // 부활밤 밖의 날은 2형식에 특정문을 넣지 않는다(설계 §6). 부활절기 주일과 연중 주일
+  for (const date of ["2027-04-04", "2026-12-20"]) {
+    const two = build(dayOf(date), { form: 2 });
+    assert.strictEqual(texts(sectionBlocks(two, "평화의 인사"))[0], "그리스도는 우리의 평화이시니, 십자가로 우리를 하나 되게 하시고", date);
+    assert.deepStrictEqual(sectionBlocks(two, "봉헌 준비").find((b) => b.kind === "line").lines.slice(0, 2),
+      ["기도합시다.", "주님의 은혜로 우리가 이 땅에서 거둔 모든 것에 감사를 드리며"], date);
+    assert.strictEqual(sectionBlocks(two, "영성체후기도").find((b) => b.kind === "line").lines.at(-1), "우리 주 예수 그리스도의 이름으로 기도하나이다. 아멘", date);
+    assert.ok(texts(sectionBlocks(two, "축복기도")).includes("하느님의 무한하신 평화가 교우들과 함께 하시어"), date);
+  }
 });
 
 test("lent confession choice has three", { skip: SKIP }, () => {
