@@ -53,13 +53,17 @@ def test_popover_has_labeled_sections_in_order(browser):
         lectionary = pop.locator(".settings-section", has=page.locator("h2", has_text="전례독서"))
         assert lectionary.get_by_role("switch", name="대체 독서 표시").is_checked() is False
         assert lectionary.get_by_label("소속교회", exact=True).count() == 1
-        # 대체 독서 표시, 성무일과, 요일별 송가, 해 질 때 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1, ADR-074 §3).
+        # 대체 독서 표시, 감사성찬례, 성무일과, 요일별 송가, 해 질 때 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1, ADR-074 §3,
+        # ADR-086 §1).
         # 요일별 송가와 해 질 때 저녁기도는 「성무일과」가 예식문 전체일 때만 보인다(사용자 결정 2026-12-11)
         office = lectionary.get_by_role("group", name="성무일과")
         assert office.locator("button[aria-pressed='true']").inner_text() == "독서만"
-        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "성무일과", "소속교회", "세례명"]
+        eucharist = lectionary.get_by_role("group", name="감사성찬례")
+        assert eucharist.locator("button[aria-pressed='true']").inner_text() == "독서만"
+        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "감사성찬례", "성무일과", "소속교회", "세례명"]
         office.get_by_role("button", name="예식문 전체").click()
-        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "성무일과", "요일별 송가", "해 질 때 저녁기도", "소속교회", "세례명"]
+        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "감사성찬례", "성무일과", "요일별 송가", "해 질 때 저녁기도",
+                                                                                   "소속교회", "세례명"]
         appearance = pop.locator(".settings-section", has=page.locator("h2", has_text="모양"))
         assert appearance.get_by_role("button", name="글자 크게").count() == 1
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
@@ -81,7 +85,7 @@ def test_weekly_canticles_row_follows_the_office_row(browser):
         page.wait_for_selector(".settings-view .btn-group")
         page.evaluate(RECORD_ANNOUNCEMENTS)
         lectionary = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="전례독서"))
-        assert lectionary.locator(".settings-label").all_inner_texts()[1:3] == ["성무일과", "요일별 송가"]
+        assert lectionary.locator(".settings-label").all_inner_texts()[2:4] == ["성무일과", "요일별 송가"]
         switch = lectionary.get_by_role("switch", name="요일별 송가")
         row = lectionary.locator(".settings-toggle-row", has=page.get_by_role("switch", name="요일별 송가"))
         assert switch.is_checked() is False
@@ -214,8 +218,8 @@ SEGMENT_WIDTHS = """(root) => [...document.querySelector(root).querySelectorAll(
 
 
 def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
-    """시작 화면, 성무일과, 글자 크기, 테마의 묶음은 폭과 오른쪽 끝이 같고, 단추는 묶음 안에서 폭이 같다. 글자를 키워도 같다.
-    320px에서 글자를 키우면 네 묶음이 모두 다음 줄로 내려가는데, 그래도 오른쪽 끝에 붙는다."""
+    """시작 화면, 감사성찬례, 성무일과, 글자 크기, 테마의 묶음은 폭과 오른쪽 끝이 같고, 단추는 묶음 안에서 폭이 같다. 글자를 키워도 같다.
+    320px에서 글자를 키우면 다섯 묶음이 모두 다음 줄로 내려가는데, 그래도 오른쪽 끝에 붙는다."""
     for root, options, font in (
         (".settings-popover", {}, 18),
         (".settings-view", {"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}, 18),
@@ -232,7 +236,7 @@ def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
                 page.goto(f"{BASE}/settings")
                 page.wait_for_selector(".settings-view .btn-group")
             groups = page.evaluate(SEGMENT_WIDTHS, root)
-            assert [len(g["buttons"]) for g in groups] == [2, 2, 3, 3], root
+            assert [len(g["buttons"]) for g in groups] == [2, 2, 2, 3, 3], root
             assert len({g["width"] for g in groups}) == 1, groups
             assert len({g["right"] for g in groups}) == 1, groups
             for g in groups:

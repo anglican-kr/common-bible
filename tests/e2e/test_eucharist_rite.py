@@ -1,0 +1,340 @@
+"""E2E: 감사성찬례 예식문 — 감사성찬례 탭을 예식문으로 볼 때(ADR-086).
+
+감사성찬례 예식 모듈(js/app/eucharist-rite.js `buildEucharistRite`)이 조립한 예식문을 전례독서 화면(js/app/lectionary.js)이 어떻게
+그리는지, 설정과 그날의 스위치와 주소가 형식을 어떻게 정하는지 본다. 유닛이 보지 못하는 것들이다.
+
+  ① 설정 「감사성찬례」와 탭의 링크, 설정을 따라 연 화면과 받은 링크, 동기화로 받은 설정
+  ② 그날의 스위치: 방문 기록과 보던 자리를 그대로 두고, 날짜를 옮기면 설정의 형식이다
+  ③ 칩과 전례독서 목록이 예식문과 고른 값을 잇는다
+  ④ 부마다 접기
+  ⑤ 특별절기 예식과 예식문이 없는 성 토요일(낮)
+  ⑥ ⓘ 안내의 기호 설명과 좁은 화면의 제목 줄
+
+실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
+"""
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, press_center
+
+BASE = "http://localhost:8080"
+RITE_FILE = "**/data/lectionary/eucharist-rite.json"
+BODY_KEY = "bible-eucharist-body"
+DAY = "lectionary/2026-12-20"   # 대림 4주일
+NEXT_DAY = "lectionary/2026-12-21"
+NEXT_BTN = "#page-title a.lect-datenav-btn[aria-label='다음날']"
+
+
+def _open(page, path):
+    page.goto(f"{BASE}/{path}")
+    page.wait_for_selector(".lectionary", timeout=20_000)
+    page.wait_for_timeout(100)
+
+
+def _open_rite(page, path):
+    _open(page, path)
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+
+
+def _here(page):
+    return page.evaluate("() => location.pathname + location.search")
+
+
+def _parts(page):
+    return page.eval_on_selector_all(".rite-part-h", "els => els.map(e => e.textContent)")
+
+
+def _sections(page):
+    return page.eval_on_selector_all(".rite-section > .rite-head > .rite-h", "els => els.map(e => e.textContent)")
+
+
+def _active(page, name):
+    """이름이 `name`인 칩 줄에서 고른 칩의 글."""
+    return page.inner_text(f".rite-choice[aria-label='{name}'] .lect-collect-num.active")
+
+
+def _set_body(page, body):
+    page.evaluate(f"() => localStorage.setItem('{BODY_KEY}', '{body}')")
+
+
+def _choose_setting(page, label):
+    """설정 화면의 「감사성찬례」 줄에서 고르고 뒤로 온다."""
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view")
+    page.get_by_role("group", name="감사성찬례").get_by_role("button", name=label).click()
+    page.go_back()
+
+
+def _wait_readings(page):
+    page.wait_for_function("() => !document.querySelector('.rite-part') && document.querySelector('.lect-reading .verse')",
+                           timeout=20_000)
+
+
+# ── ① 설정 ──
+
+def test_setting_opens_rite(mobile_context):
+    """설정 「감사성찬례」를 「예식문 전체」로 바꾸면 성무일과 탭에서 감사성찬례 탭의 링크가 `rite=1`이고, 누르면 예식문이다(ADR-086 §1)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view")
+    group = page.get_by_role("group", name="감사성찬례")
+    assert group.locator("button").all_inner_texts() == ["독서만", "예식문 전체"]
+    assert group.locator("button[aria-pressed='true']").inner_text() == "독서만"
+    group.get_by_role("button", name="예식문 전체").click()
+    assert page.evaluate(f"() => localStorage.getItem('{BODY_KEY}')") == "rite"
+    _open(page, f"{DAY}?office=morning")
+    tab = "#lect-tabs-slot .lect-tab[href='/lectionary/2026-12-20?rite=1']"
+    page.wait_for_selector(tab)
+    press_center(page, tab)
+    page.wait_for_url(f"{BASE}/{DAY}?rite=1")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    assert _parts(page) == ["개회예식", "말씀의 전례", "성찬의 전례", "파송예식"]
+    assert page.is_checked("#lect-rite-switch")
+
+
+def test_following_entry_follows_a_changed_setting(mobile_context):
+    """설정을 따라 연 화면은 설정을 「독서만」으로 바꾸면 독서만이 되고 주소에서 `rite`와 고른 값이 빠진다. 받은 링크(설정과 다른 형식)는
+    설정을 바꿔도 주소 그대로다(ADR-086 §1, ADR-059 §1의 규칙)."""
+    page = mobile_context.new_page()
+    _open(page, f"{DAY}?office=morning")
+    _set_body(page, "rite")
+    _open(page, f"{DAY}?office=morning")
+    press_center(page, "#lect-tabs-slot .lect-tab[href='/lectionary/2026-12-20?rite=1']")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    press_center(page, ".rite-choice[aria-label='형식'] .lect-collect-num:not(.active)")
+    page.wait_for_url(f"{BASE}/{DAY}?rite=1&form=2")
+    page.wait_for_selector(".rite-choice[aria-label='형식'] .lect-collect-num.active:has-text('2형식')")
+    _choose_setting(page, "독서만")
+    _wait_readings(page)
+    assert _here(page) == f"/{DAY}"
+    # 받은 링크: 설정이 「독서만」인데 예식문으로 연 주소는 설정을 오가도 그대로다
+    received = f"/{DAY}?rite=1&form=2"
+    _open_rite(page, received[1:])
+    _choose_setting(page, "예식문 전체")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    _choose_setting(page, "독서만")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    assert _here(page) == received
+    assert _active(page, "형식") == "2형식"
+
+
+def test_synced_setting_redraws_the_tab(mobile_context):
+    """다른 기기에서 동기화로 받은 `bible-eucharist-body`가 바뀌면 설정을 따라 연 감사성찬례 탭을 그 형식으로 다시 그린다
+    (routing.js `redrawIfSyncedSettingsChanged`)."""
+    page = mobile_context.new_page()
+    _open(page, DAY)
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.locator(".rite-part").count() == 0
+    page.evaluate(f"() => {{ localStorage.setItem('{BODY_KEY}', 'rite'); window.redrawIfSyncedSettingsChanged(); }}")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    assert _here(page) == f"/{DAY}?rite=1"
+    page.evaluate(f"() => {{ localStorage.setItem('{BODY_KEY}', 'readings'); window.redrawIfSyncedSettingsChanged(); }}")
+    _wait_readings(page)
+    assert _here(page) == f"/{DAY}"
+
+
+# ── ② 그날의 스위치 ──
+
+def test_switch_is_per_day(mobile_context):
+    """「독서만」 설정에서 제목 줄의 스위치를 켜면 그날만 예식문이다. 방문 기록이 늘지 않고, ›로 옮긴 다음 날은 설정대로 독서만이다.
+    고른 값이 있는 받은 링크에서 ›를 눌러도 다음 날은 설정의 형식과 처음 값이다(ADR-086 §2)."""
+    page = mobile_context.new_page()
+    _open(page, DAY)
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert not page.is_checked("#lect-rite-switch")
+    length = page.evaluate("() => history.length")
+    press_center(page, ".lect-rite-switch")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    assert _here(page) == f"/{DAY}?rite=1"
+    assert page.evaluate("() => history.length") == length
+    assert page.is_checked("#lect-rite-switch")
+    press_center(page, NEXT_BTN)
+    page.wait_for_url(f"{BASE}/{NEXT_DAY}")
+    _wait_readings(page)
+    # 받은 링크의 고른 값은 다음 날로 가지 않는다
+    _open_rite(page, f"{DAY}?rite=1&form=2&ep=3")
+    assert _active(page, "형식") == "2형식" and _active(page, "성찬기도") == "3양식"
+    press_center(page, NEXT_BTN)
+    page.wait_for_url(f"{BASE}/{NEXT_DAY}")
+    _wait_readings(page)
+    # 설정이 「예식문 전체」이면 다음 날은 1형식의 처음 값이다
+    _set_body(page, "rite")
+    _open_rite(page, f"{DAY}?rite=1&form=2&ep=3")
+    press_center(page, NEXT_BTN)
+    page.wait_for_url(f"{BASE}/{NEXT_DAY}?rite=1")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    assert _active(page, "형식") == "1형식" and _active(page, "성찬기도") == "1양식"
+
+
+def test_switch_keeps_the_scroll_position(mobile_context):
+    """스크롤한 채 스위치를 켜고 끄면 보던 자리에 머문다(ADR-086 §2)."""
+    page = mobile_context.new_page()
+    _open(page, DAY)
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    page.evaluate("() => window.scrollTo(0, 400)")
+    page.wait_for_function("() => window.scrollY === 400")
+    page.evaluate("() => document.getElementById('lect-rite-switch').focus({ preventScroll: true })")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.scrollY") == 400
+    assert page.evaluate("() => document.activeElement.id") == "lect-rite-switch"
+    page.keyboard.press("Enter")
+    _wait_readings(page)
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.scrollY") == 400
+    assert _here(page) == f"/{DAY}"
+
+
+# ── ③ 칩과 전례독서 목록 ──
+
+def test_switch_candidate_keeps_rite(mobile_context):
+    """2026-12-25 예식문(2형식)에서 전례독서 목록의 다른 감사성찬례(성탄 밤)를 눌러도 예식문과 `form=2`가 남는다(ADR-086 §1)."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2026-12-25?rite=1&form=2")
+    page.locator(".lect-choice", has_text="성탄 밤").click()
+    page.wait_for_url("**obs=d1225-*rite=1&form=2")
+    # 고른 전례는 목록에서 빠지고 제목이 된다
+    page.wait_for_function("() => ![...document.querySelectorAll('.lect-choice')].some(a => a.textContent.includes('성탄 밤'))",
+                           timeout=20_000)
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    assert _active(page, "형식") == "2형식"
+    assert page.is_checked("#lect-rite-switch")
+
+
+def test_form_chip_and_ep_chip(mobile_context):
+    """성찬기도 3양식 칩을 누르면 보던 자리에서 바뀌고 주소에 `ep=3`, 2형식 칩을 누르면 2형식이고 주소에 `form=2`다(ADR-086 §1, §3)."""
+    page = mobile_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    chip = ".rite-choice[aria-label='성찬기도'] .lect-collect-num:has-text('3양식')"
+    page.locator(chip).scroll_into_view_if_needed()
+    top = page.locator(chip).bounding_box()["y"]
+    press_center(page, chip)
+    page.wait_for_url(f"{BASE}/{DAY}?rite=1&ep=3")
+    page.wait_for_selector(f"{chip}.active")
+    assert abs(page.locator(chip).bounding_box()["y"] - top) <= 2
+    assert "1 독서" in _sections(page)
+    page.locator(".rite-choice[aria-label='형식'] .lect-collect-num:has-text('2형식')").click()
+    page.wait_for_url(f"{BASE}/{DAY}?rite=1&form=2")
+    page.wait_for_selector(".rite-choice[aria-label='형식'] .lect-collect-num.active:has-text('2형식')")
+    # 2형식의 말씀의 전례는 한 소제목 「독서」 아래에 독서마다 알린다(설계 §6). 형식을 바꾸면 다른 고른 값은 처음 값이다
+    sections = _sections(page)
+    assert "독서" in sections and "1 독서" not in sections, sections
+    assert _active(page, "성찬기도") == "5양식"
+
+
+# ── ④ 부마다 접기 ──
+
+def test_collapse_part(mobile_context):
+    """「말씀의 전례 접기」를 누르면 그 부의 글이 숨는다. 칩이나 본기도 번호를 바꿔 다시 그려도 접힌 채이고, ›로 옮기면 모두 펼쳐진다(ADR-086 §6)."""
+    page = mobile_context.new_page()
+    _open(page, "lectionary/2026-12-31")
+    _set_body(page, "rite")   # ›로 옮긴 날도 예식문으로 그리게
+    _open_rite(page, "lectionary/2026-12-31?rite=1")
+    fold = page.locator(".rite-part-fold[aria-label='말씀의 전례 접기']")
+    assert fold.get_attribute("aria-expanded") == "true"
+    box = fold.bounding_box()
+    assert box["width"] >= 44 and box["height"] >= 44
+    body = f"#{fold.get_attribute('aria-controls')}"
+    fold.click()
+    btn = page.locator(".rite-part-fold[aria-label='말씀의 전례 펼치기']")
+    assert btn.get_attribute("aria-expanded") == "false"
+    assert page.locator(body).is_hidden()
+    assert page.evaluate("() => document.activeElement.classList.contains('rite-part-fold')")
+    # 성찬기도 칩(성찬의 전례)을 바꿔 다시 그려도 접힌 채다
+    page.locator(".rite-choice[aria-label='성찬기도'] .lect-collect-num:has-text('2양식')").click()
+    page.wait_for_url(f"{BASE}/lectionary/2026-12-31?rite=1&ep=2")
+    page.wait_for_selector(".rite-choice[aria-label='성찬기도'] .lect-collect-num.active:has-text('2양식')")
+    assert page.locator(".rite-part-fold[aria-label='말씀의 전례 펼치기']").get_attribute("aria-expanded") == "false"
+    # 본기도는 말씀의 전례에 있다. 펼치고 성찬의 전례를 접은 뒤 본기도 번호를 바꾼다
+    page.locator(".rite-part-fold[aria-label='말씀의 전례 펼치기']").click()
+    page.locator(".rite-part-fold[aria-label='성찬의 전례 접기']").click()
+    page.locator(".rite-part .lect-collects .lect-collect-num:has-text('2')").click()
+    page.wait_for_url(f"{BASE}/lectionary/2026-12-31?collect=2&rite=1&ep=2")
+    page.wait_for_selector(".rite-part .lect-collects .lect-collect-num.active:has-text('2')")
+    assert page.locator(".rite-part-fold[aria-label='성찬의 전례 펼치기']").get_attribute("aria-expanded") == "false"
+    assert page.locator(".rite-part-body[hidden]").count() == 1
+    # ›로 옮긴 날은 모두 펼쳐져 있다
+    press_center(page, NEXT_BTN)
+    page.wait_for_url(f"{BASE}/lectionary/2027-01-01?rite=1")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2027-01-01']")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    assert page.locator(".rite-part-body[hidden]").count() == 0
+    assert page.eval_on_selector_all(".rite-part-fold", "els => els.map(b => b.getAttribute('aria-expanded'))") == ["true"] * 4
+
+
+# ── ⑤ 특별절기 예식 ──
+
+def test_no_switch_on_holy_saturday(mobile_context):
+    """성 토요일(낮)에는 예식문이 없다. `?rite=1`로 열어도 독서만이고 스위치와 ⓘ가 없다. 같은 날의 부활밤은 예식문으로 간다(ADR-086 §7)."""
+    page = mobile_context.new_page()
+    _open(page, "lectionary/2027-03-27?rite=1")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.locator(".rite-part").count() == 0
+    assert page.locator("#lect-rite-switch").count() == 0
+    assert page.locator("#lect-eucharist-info").count() == 0
+    vigil = page.locator(".lect-choice", has_text="부활밤")
+    assert "rite=1" in vigil.get_attribute("href")
+    vigil.click()
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    assert page.is_checked("#lect-rite-switch")
+
+
+def test_special_rites(mobile_context):
+    """성지주일 예식문은 「성지聖枝축복」으로 시작하고 개회예식이 없다. 성 금요일은 수난 예식 하나이고 「장엄기도」가 있으며 형식 칩이 없다(ADR-086 §7)."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2027-03-21?rite=1")
+    assert _sections(page)[0] == "성지聖枝축복"
+    assert "개회예식" not in _parts(page)
+    _open(page, "lectionary/2027-03-26?rite=1")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    assert _parts(page) == ["성 금요일(주의 수난) 예식"]
+    assert "장엄기도" in _sections(page)
+    assert page.locator(".rite-choice[aria-label='형식']").count() == 0
+
+
+# ── ⑥ ⓘ와 좁은 화면 ──
+
+def test_info_legend(mobile_context):
+    """ⓘ를 누르면 예식문일 때 기호 설명 넷(집전자, 인도자, 회중, 십자 성호)을 적는다. 독서만일 때는 적지 않는다(ADR-086 §2)."""
+    page = mobile_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    btn = page.locator(".lect-rite-ctl .lect-info-btn")
+    assert btn.get_attribute("aria-expanded") == "false"
+    btn.click()
+    assert btn.get_attribute("aria-expanded") == "true"
+    legend = page.locator("#lect-eucharist-info .lect-info-legend")
+    assert legend.get_attribute("aria-hidden") == "true"
+    names = legend.locator(".lect-info-mark-name").all_inner_texts()
+    cross = legend.locator(".lect-info-cross").inner_text()
+    assert names[:3] == ["집전자", "인도자", "회중"], names
+    assert "십자 성호를 긋는 곳" in cross, cross
+    assert legend.locator(".lect-info-cross .rite-cross").count() == 1
+    _open(page, DAY)
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    page.locator(".lect-rite-ctl .lect-info-btn").click()
+    assert page.locator("#lect-eucharist-info .lect-info-desc").is_visible()
+    assert page.locator("#lect-eucharist-info .lect-info-legend").count() == 0
+
+
+def test_mobile_320(browser):
+    """320px 폭에서 제목 줄의 스위치와 긴 전례일 이름이 겹치지 않고 가로로 넘치지 않는다. 짧은 이름은 한 줄에 함께 있다(ADR-086 §2, 설계 §5)."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 700}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        for path, same_line in ((f"{DAY}?rite=1", True), ("lectionary/2027-06-29?rite=1", False)):
+            _open_rite(page, path)
+            # 보이는 것끼리 잰다. 스위치 묶음의 상자는 누르는 자리(44px)라 제목 줄의 위아래로 조금 넘친다
+            facts = page.evaluate("""() => { const box = b => [b.left, b.top, b.right, b.bottom];
+              const textOf = e => { const r = document.createRange(); r.selectNodeContents(e); return [...r.getClientRects()].map(box); };
+              return { title: textOf(document.querySelector('.lect-head-row .lect-day')),
+                ctl: [...textOf(document.querySelector('.lect-rite-label')),
+                      box(document.querySelector('.lect-rite-ctl .switch-track').getBoundingClientRect())],
+                right: document.querySelector('.lect-rite-ctl').getBoundingClientRect().right }; }""")
+            meet = [(t, c) for t in facts["title"] for c in facts["ctl"]
+                    if t[0] < c[2] and c[0] < t[2] and t[1] < c[3] and c[1] < t[3]]
+            assert not meet, (path, facts)
+            # 짧은 이름은 스위치와 한 줄이고, 긴 이름이면 스위치가 다음 줄로 내려간다
+            assert (facts["ctl"][0][1] < facts["title"][0][3]) is same_line, (path, facts)
+            assert facts["right"] <= 320
+            assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+    finally:
+        ctx.close()
