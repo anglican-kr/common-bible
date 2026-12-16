@@ -455,35 +455,23 @@ test("loadOfficeCanticles/saveOfficeCanticles: 처음에는 인쇄된 송가, �
   }
 });
 
-test("loadEucharistBody: 처음에는 독서만, 모르는 값과 constructor도 독서만이다", () => {
+test("loadOfficeBody/saveOfficeBody: 설정 「전례/예식문 보기」는 처음에 켬(예식문 전체)이고, 저장된 「독서만」은 꺼진 채다(ADR-086 §1)", () => {
   const h = loadStorage();
-  assert.equal(h.appStorage.loadEucharistBody(), "readings");
-  assert.equal(loadStorage({ localStorageInit: { "bible-eucharist-body": "compline" } }).appStorage.loadEucharistBody(), "readings");
-  assert.equal(loadStorage({ localStorageInit: { "bible-eucharist-body": "constructor" } }).appStorage.loadEucharistBody(), "readings");
-});
-
-test("saveEucharistBody: 저장하면 동기화 eucharistBody에 알린다", () => {
-  const h = loadStorage();
-  h.appStorage.saveEucharistBody("rite");
-  assert.equal(h.appStorage.loadEucharistBody(), "rite");
-  assert.equal(h.localStorage.getItem("bible-eucharist-body"), "rite");
-  assert.deepEqual(h.syncStoreV2._calls.saveSetting, [{ key: "eucharistBody", val: "rite" }]);
-  assert.equal(h.driveSync._calls.scheduleUpload, 1);
-});
-
-test("loadOfficeBody/saveOfficeBody: 처음에는 독서만, 모르는 값도 독서만이고, 저장하면 동기화에 알린다(ADR-059 §1)", () => {
-  const h = loadStorage();
-  assert.equal(h.appStorage.loadOfficeBody(), "readings");
-  h.appStorage.saveOfficeBody("rite");
   assert.equal(h.appStorage.loadOfficeBody(), "rite");
-  assert.equal(h.localStorage.getItem("bible-office-body"), "rite");
-  assert.deepEqual(h.syncStoreV2._calls.saveSetting, [{ key: "officeBody", val: "rite" }]);
+  // 운영에서 「성무일과」를 「독서만」으로 직접 고른 사람
+  assert.equal(loadStorage({ localStorageInit: { "bible-office-body": "readings" } }).appStorage.loadOfficeBody(), "readings");
+  h.appStorage.saveOfficeBody("readings");
+  assert.equal(h.appStorage.loadOfficeBody(), "readings");
+  assert.equal(h.localStorage.getItem("bible-office-body"), "readings");
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, [{ key: "officeBody", val: "readings" }]);
   assert.equal(h.driveSync._calls.scheduleUpload, 1);
-  assert.equal(loadStorage({ localStorageInit: { "bible-office-body": "compline" } }).appStorage.loadOfficeBody(), "readings");
-  assert.equal(loadStorage({ localStorageInit: { "bible-office-body": "constructor" } }).appStorage.loadOfficeBody(), "readings");
-  const { OFFICE_BODIES } = h.appStorage;
-  assert.deepEqual(Object.keys(OFFICE_BODIES), ["readings", "rite"]);
-  assert.deepEqual([OFFICE_BODIES.readings.label, OFFICE_BODIES.rite.label], ["독서만", "예식문 전체"]);
+  // 모르는 값은 처음 값과 같다
+  assert.equal(loadStorage({ localStorageInit: { "bible-office-body": "compline" } }).appStorage.loadOfficeBody(), "rite");
+  assert.equal(loadStorage({ localStorageInit: { "bible-office-body": "constructor" } }).appStorage.loadOfficeBody(), "rite");
+  assert.deepEqual(Object.keys(h.appStorage.OFFICE_BODIES), ["readings", "rite"]);
+  // 감사성찬례의 따로 된 설정은 없앴다(dev에만 나갔다)
+  for (const gone of ["loadEucharistBody", "saveEucharistBody", "EUCHARIST_BODIES"]) assert.equal(h.appStorage[gone], undefined, gone);
+  assert.equal(loadStorage({ localStorageInit: { "bible-eucharist-body": "readings" } }).appStorage.loadOfficeBody(), "rite");
 });
 
 test("loadLectionaryAltShow/saveLectionaryAltShow: 처음에는 숨기고, 동기화가 쓰는 true/false도 읽는다(ADR-041 §4)", () => {

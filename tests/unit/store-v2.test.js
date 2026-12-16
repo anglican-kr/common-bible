@@ -246,7 +246,8 @@ test("applyToLegacyKeys는 시작 화면과 대체 독서 표시를 앱이 읽�
   assert.equal(localStorage.getItem("bible-audio-continuous"), "false");
   assert.equal(localStorage.getItem("bible-office-body"), "rite");
   assert.equal(localStorage.getItem("bible-office-canticles"), "weekly");
-  assert.equal(localStorage.getItem("bible-eucharist-body"), "rite", "round-trips bible-eucharist-body");
+  // 감사성찬례의 따로 된 설정(dev에만 나갔다)은 없앴다. 다른 기기의 문서에 남은 eucharistBody는 쓰지 않는다(ADR-086 §1)
+  assert.equal(localStorage.getItem("bible-eucharist-body"), null, "eucharistBody is no longer a setting");
 });
 
 test("applyToLegacyKeys는 소속교회 식별자를 그대로 쓰고, 해제(빈 문자열)도 쓴다(ADR-041 §8)", () => {

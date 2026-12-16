@@ -486,10 +486,16 @@ test("settings shows the stopped line only while held", () => {
   assert.equal(line(syncAt({ authed: false, status: "ERROR" })), "세션 만료. 재연결해 주세요.");
 });
 
-test("eucharist row precedes office row", () => {
-  const eu = SOURCE.indexOf('labelText: "감사성찬례"');
-  const office = SOURCE.indexOf('labelText: "성무일과"');
-  assert.ok(eu > 0 && office > 0);
-  assert.ok(eu < office);
-  assert.match(SOURCE.slice(eu, office), /loadEucharistBody\(\)/);
+test("one rite switch replaces the eucharist and office rows (ADR-086 §1)", () => {
+  // 설정 「감사성찬례」와 「성무일과」 두 줄을 스위치 「전례/예식문 보기」 하나로 합쳤다(사용자 결정 2026-12-16)
+  assert.ok(!SOURCE.includes('labelText: "감사성찬례"'));
+  assert.ok(!SOURCE.includes('labelText: "성무일과"'));
+  const at = SOURCE.indexOf('labelText: "전례/예식문 보기"');
+  assert.ok(at > 0);
+  const row = SOURCE.slice(SOURCE.lastIndexOf("makeToggleRow({", at), SOURCE.indexOf("}));", at));
+  assert.match(row, /checked: loadOfficeBody\(\) === "rite"/);
+  assert.match(row, /"감사성찬례와 성무일과를 예식문 전체로"/);
+  assert.match(row, /"본기도와 독서만"/);
+  assert.match(row, /saveOfficeBody\(on \? "rite" : "readings"\)/);
+  assert.ok(!/EucharistBody|EUCHARIST_BODIES/.test(SOURCE));
 });

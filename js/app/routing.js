@@ -49,7 +49,7 @@ const { _$, clearNode, chapterLabel, isModifiedClick, focusSpotOf, restoreFocusS
 const { barBottom } = window.appBars;
 const {
   START_PAGES, loadStartupBehavior, loadStartPage, loadReadingPosition, saveReadingPosition, loadBookOrder,
-  loadLectionaryAltShow, loadParish, loadBaptismalSaint, loadOfficeBody, loadOfficeCanticles, loadEucharistBody,
+  loadLectionaryAltShow, loadParish, loadBaptismalSaint, loadOfficeBody, loadOfficeCanticles,
 } = window.appStorage;
 const { dismissLaunchScreen } = window.appSettings;
 const { readingContext } = window;
@@ -658,7 +658,7 @@ function isFreshLaunch() {
 // on is kept (placeRecord): 읽은 시각과 걸린 시간만 바뀐 기록으로는 성서 목록을 다시 그리지 않는다(ADR-069 §2).
 const drawnSettings = () => ({
   altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder(), officeBody: loadOfficeBody(),
-  officeCanticles: loadOfficeCanticles(), eucharistBody: loadEucharistBody(), reading: placeRecord(window.syncStoreV2?.loadReading() ?? {}),
+  officeCanticles: loadOfficeCanticles(), reading: placeRecord(window.syncStoreV2?.loadReading() ?? {}),
 });
 let _drawnWith = drawnSettings();
 
@@ -674,14 +674,13 @@ function redrawIfSyncedSettingsChanged() {
   const parishChanged = loadParish() !== _drawnWith.parish;
   const changed = here.view === "lectionary" || (here.view === "calendar" && here.mode === "list")   // 목록 줄도 전례독서 목록의 글을 싣는다
     ? loadLectionaryAltShow() !== _drawnWith.altShow || parishChanged || loadBaptismalSaint() !== _drawnWith.saint
-      // 아침기도와 저녁기도의 형식과 요일별 송가는 전례독서 화면의 탭 링크와 설정을 따라 연 탭이 쓴다(ADR-059 §1). 요일별 송가는 예식문 전체일 때만 쓴다
+      // 설정 「전례/예식문 보기」와 요일별 송가는 전례독서 화면의 탭 링크와 날짜 이동, 설정을 따라 연 탭(감사성찬례와 성무일과)이 쓴다
+      // (ADR-059 §1, ADR-086 §1). 요일별 송가는 예식문 전체일 때만 쓴다
       || (here.view === "lectionary" && (loadOfficeBody() !== _drawnWith.officeBody
-        || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)
-        // 감사성찬례의 형식은 탭 링크, 날짜 이동, 설정을 따라 연 감사성찬례 탭이 쓴다(ADR-086 §1)
-        || loadEucharistBody() !== _drawnWith.eucharistBody))
+        || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)))
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
-    // 전례일 줄의 날짜 링크는 감사성찬례 설정의 형식을 싣는다(ADR-086 §1)
-    : (here.view === "search" && here.query !== "" && (parishChanged || loadEucharistBody() !== _drawnWith.eucharistBody))
+    // 전례일 줄의 날짜 링크는 설정 「전례/예식문 보기」의 형식을 싣는다(ADR-086 §1)
+    : (here.view === "search" && here.query !== "" && (parishChanged || loadOfficeBody() !== _drawnWith.officeBody))
       || ($app.querySelector(".book-list") !== null && (loadBookOrder() !== _drawnWith.bookOrder
         // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
         || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)));
