@@ -1851,19 +1851,17 @@ function headLinesOf(m) {
  */
 let riteFolds = null;
 
-/** 예식문으로 열었지만 그날 예식이 없을 때(성 토요일 낮) 독서 위에 두는 한 줄(ADR-086 §7, 설계 §1). 문구는 사용자 결정 2026-12-16 */
+/** 성 토요일(낮)의 감사성찬례 탭에서 독서 위에 두는 붉은 안내 글(ADR-086 §7, 설계 §1). 문구는 사용자 결정 2026-12-16 */
 const EUCHARIST_NO_RITE_NOTE = "성 토요일은 감사성찬례를 드리지 않습니다.";
 
 /**
- * 독서만 그리는 감사성찬례 탭에 예식문이 없는 까닭을 적을지. 예식문으로 열었고(주소의 `rite=1`이나 설정) 그날의 독서가 있는데
- * 예식이 없는 날(`riteAvailable`이 거짓, 성 토요일 낮)이면 그 한 줄, 아니면 `null`이다(ADR-086 §7).
- * @param {boolean} riteOn  예식문으로 열었는가
- * @param {boolean} hasDay  그날의 예식문 독서가 있는가(`eucharistReadingsOf`)
- * @param {boolean} available  그날 예식문이 있는가(`riteAvailable`)
+ * 감사성찬례 탭의 독서 위에 둘 안내. 그린 전례일이 성 토요일(낮, `t-성-토요일`)이면 독서만으로 열었든 예식문으로 열었든 시각과 상관없이 그 한 줄이고,
+ * 아니면 `null`이다(ADR-086 §7, 사용자 결정 2026-12-16). 같은 날 저녁의 부활밤(`t-부활밤`)에는 없다. 예식문이 없는 날(`riteAvailable`)과 같은 날이다.
+ * @param {string} observanceId  그린 전례일
  * @returns {string | null}
  */
-function eucharistNoRiteNote(riteOn, hasDay, available) {
-  return riteOn && hasDay && !available ? EUCHARIST_NO_RITE_NOTE : null;
+function eucharistNoRiteNote(observanceId) {
+  return observanceId === "t-성-토요일" ? EUCHARIST_NO_RITE_NOTE : null;
 }
 
 /**
@@ -1891,7 +1889,7 @@ function eucharistReadingsOf(m) {
 /**
  * 예식문의 본문을 읽으려고 받을 장들(ADR-059 §3): 오늘의 시편과 독서(「또는」 뒤의 칸까지), 전례시편이나 송가에서 읽는 시편과 송가.
  * 초대 시편과 낮기도, 밤기도 시편 칩의 고르지 않은 시편도 받아, 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다(ADR-068 §3, ADR-071 §3).
- * 감사성찬례 예식문은 그날의 독서 칸(`eureading`, `eupsalm`, `readings`에서)과 부활밤의 구약 독서를 받는다. 구약 독서는 고르지 않은 것까지
+ * 감사성찬례 예식문은 그날의 독서 칸(`eureading`, `eupsalm`, `readings`에서)과 부활밤의 구약 독서, 성지 축복의 복음(`eulesson`)을 받는다. 구약 독서는 고르지 않은 것까지
  * 일곱 모두다(칩의 `slots`).
  * @param {RiteBlock[]} blocks @param {Partial<Record<ReadingSlot["slot"], ReadingSlot>>} [readings]  감사성찬례 예식문의 그날 독서 칸
  * @returns {ReadingSlot[]}
@@ -3694,7 +3692,7 @@ function commitOffice(o, tabs, chapters, rite) {
  * @param {LectionaryModel} m @param {LectionaryTab[]} tabs @param {Map<string, BibleChapter | null>} chapters
  * @param {EucharistRiteDraw | null} [rite]
  * @param {boolean} [switchable]  그날 예식문이 있어 제목 줄에 스위치와 ⓘ를 두는가(성 토요일 낮은 없다, `riteAvailable`)
- * @param {string | null} [note]  독서만 그리는 화면의 본기도 위에 둘 한 줄(예식문으로 열었지만 예식이 없는 날, `eucharistNoRiteNote`)
+ * @param {string | null} [note]  독서만 그리는 화면의 본기도 위에 둘 붉은 안내 글(성 토요일, `eucharistNoRiteNote`)
  */
 function commit(m, tabs, chapters, rite = null, switchable = false, note = null) {
   // 문서 제목 「전례독서」 · 오디오 바(views.js), 머리의 제목 자리에는 날짜 이동 줄(사용자 결정 2026-11-03).
@@ -3765,7 +3763,7 @@ function commit(m, tabs, chapters, rite = null, switchable = false, note = null)
     return;
   }
 
-  if (note) root.appendChild(el("p", { className: "lect-rite-note" }, note));
+  if (note) root.appendChild(el("p", { className: "lect-rite-note rite-rubric" }, note));
   const collects = buildCollects(m);
   if (collects) root.appendChild(collects);
   // 독서 카드는 독서만 바꾸므로 본기도 아래, 제1독서 바로 위에 둔다(사용자 결정 2026-11-05)
@@ -4199,7 +4197,7 @@ async function renderLectionaryView(parsed) {
     },
   };
   commit(model, lectionaryTabs(base, null, path + search, settingForm(), showsFixed(null), eucharistForm), chapters, euRite, switchable,
-    eucharistNoRiteNote(riteOn, !!day, switchable));
+    eucharistNoRiteNote(model.selected.observance.id));
   // 설정을 따라 연 기록인지를 이 기록에 남긴다(ADR-086 §1). 바뀐 것이 있을 때만 쓴다(성무일과 탭과 같은 까닭, WebKit의 기록 예산)
   const current = history.state && typeof history.state === "object" ? history.state : null;
   if (path + search !== location.pathname + location.search || !current || !Object.hasOwn(current, "eucharistBody")

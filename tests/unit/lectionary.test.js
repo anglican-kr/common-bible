@@ -943,13 +943,13 @@ test("withEucharistPicks: 고른 값을 바꿔 적고 rite와 다른 쿼리는 �
   assert.strictEqual(ctx.withEucharistPicks("?collect=2&rite=1&creed=2", {}), "?collect=2&rite=1");
 });
 
-test("eucharistNoRiteNote: 예식문으로 열었는데 그날 예식이 없을 때만 한 줄이다(ADR-086 §7)", () => {
+test("eucharistNoRiteNote: 성 토요일이면 형식과 시각에 상관없이 한 줄이다(ADR-086 §7)", () => {
   const note = K("EUCHARIST_NO_RITE_NOTE");
   assert.strictEqual(note, "성 토요일은 감사성찬례를 드리지 않습니다.");
-  assert.strictEqual(ctx.eucharistNoRiteNote(true, true, false), note, "성 토요일 낮을 예식문으로 열었다");
-  assert.strictEqual(ctx.eucharistNoRiteNote(false, true, false), null, "독서만으로 열었다");
-  assert.strictEqual(ctx.eucharistNoRiteNote(true, true, true), null, "예식문이 있는 날");
-  assert.strictEqual(ctx.eucharistNoRiteNote(true, false, false), null, "예식문 독서가 없는 전례일");
+  // 독서만으로 열어도 예식문으로 열어도 같다(사용자 결정 2026-12-16). 인자는 그린 전례일 하나다
+  assert.strictEqual(ctx.eucharistNoRiteNote("t-성-토요일"), note);
+  assert.strictEqual(ctx.eucharistNoRiteNote("t-부활밤"), null, "같은 날 저녁의 부활밤");
+  for (const id of ["t-성-금요일", "grid:2027-03-27", "d1225-성탄-낮"]) assert.strictEqual(ctx.eucharistNoRiteNote(id), null, id);
 });
 
 test("riteFoldsFor: 같은 날 같은 형식이면 접은 부가 남고, 날짜나 형식이 바뀌면 비운다", () => {

@@ -706,10 +706,9 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   color: var(--text-secondary);
 }
 /* 예식문으로 열었지만 그날 예식이 없을 때(성 토요일 낮) 본기도 위의 한 줄(ADR-086 §7). 제목 영역의 설명 줄과 같은 글씨 */
-.lect-rite-note {
+/* 성 토요일 감사성찬례 탭의 안내(ADR-086 §7). 글의 모양은 예식문의 붉은 안내(`.rite-rubric`)이고 자리만 정한다 */
+.lect-rite-note.rite-rubric {
   margin: var(--space-4) 0 0;
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
 }
 .lect-meta {
   display: flex;
@@ -1174,6 +1173,10 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 /* 부의 첫 소제목은 제목 줄 바로 아래라 위를 덜 띄운다 */
 .rite-part-body > :first-child { margin-top: var(--space-4); }
 .rite-part-body[hidden] { display: none; }
+/* 감사성찬례 예식문의 독서 간격(ADR-086 §8, 사용자 결정 2026-12-16). 복음을 알리는 계응(⦿ 주님께 영광을 드립니다)과 복음 본문 사이, 1독서와 2독서와
+   복음의 본문과 낭독 후 응답 사이를 넓힌다. 시편 뒤와 성무일과 예식문(`.rite-part` 밖)의 간격은 그대로다 */
+.rite-part .lect-reading[data-slot="gospel"] { margin-top: var(--space-6); }
+.rite-part .lect-reading:not([data-slot="psalm"]) { margin-bottom: var(--space-6); }
 /* 접기 단추: 누르는 자리 44px, 꺾쇠는 독서 카드의 접기 단추와 같은 약화 글리프다 */
 .rite-part-fold {
   display: inline-flex;
