@@ -301,7 +301,7 @@ const RITE_LOAD_FAILURE = "예식문을 불러오지 못했습니다";
 /** @type {Record<"celebrant" | "leader" | "people", string>} */
 const RITE_ROLE = { celebrant: "집전자", leader: "인도자", people: "회중" };
 // 인쇄된 기호마다 CSS가 그리는 원의 모양. 글꼴마다 크기가 달라 글자로 그리지 않는다(css/style.css `.rite-mark--ring`).
-// 감사성찬례의 † 집전자(ADR-086 §5)는 원이 아니라 글자이고, 크기와 굵기를 CSS가 맞춘다(`.rite-mark--dagger`)
+// 감사성찬례의 † 집전자(ADR-086 §5, §8)도 원처럼 CSS가 그린다(`.rite-mark--dagger`, 2026-12-16). 글자는 투명하게 남는다
 /** @type {Record<string, string>} */
 const RITE_MARK_SHAPE = { "○": "rite-mark--ring", "⦿": "rite-mark--dot", "●": "rite-mark--fill", "†": "rite-mark--dagger" };
 // 본문 안의 ✠는 글자로 보이고 스크린 리더에는 이 말로 읽힌다(ADR-086 §5, 설계 docs/design/eucharist-rite.md §5의 ⓘ 기호 뜻과 같다)

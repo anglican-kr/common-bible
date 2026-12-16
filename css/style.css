@@ -1020,8 +1020,8 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 .lect-info-marks .rite-mark { margin-top: 0; }
 /* ✠의 뜻은 줄 앞 기호의 목록과 띄운 한 줄이다(ADR-086 §5) */
 .lect-info-cross { flex-direction: row; align-items: center; gap: 0; margin-top: var(--space-1); }
-/* †는 글자라 본문의 줄 높이(`.rite-mark--dagger`)를 쓰면 이 목록의 줄이 벌어진다 */
-.lect-info-marks .rite-mark--dagger { line-height: inherit; }
+/* 그린 †(`.rite-mark--dagger`)도 원처럼 목록 줄의 가운데에 선다 */
+.lect-info-marks .rite-mark--dagger { margin-top: 0; }
 .lect-info-close {
   position: relative;
   flex-shrink: 0;
@@ -1135,12 +1135,27 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 }
 .rite-title { margin-top: var(--space-4); }
 .rite-source { font-weight: 400; color: var(--text-tertiary); }
-/* 감사성찬례의 † 집전자(ADR-086 §5). 원으로 그리는 ○, ⦿, ●와 달리 글자이고, 산세리프의 †를 원과 같은 높이로 첫 행에 맞춘다 */
+/* 감사성찬례의 † 집전자(ADR-086 §8). 글꼴의 †는 iOS 시스템 글꼴에서 대문자 높이 가까이 올라가 윗첨자처럼 보여(사용자 확인 2026-12-16),
+   ○, ⦿, ●처럼 CSS로 그린다. 상자의 가운데가 첫 행의 가운데이고, 세로 막대와 위에서 3분의 1쯤의 가로 막대를 배경으로 그린다.
+   글자는 투명하게 DOM에 남겨 복사한 글에 †가 남는다 */
 .rite-mark--dagger {
+  --dagger-h: calc(var(--mark-size) * 1.25);
+  --dagger-bar: 0.11em;
   justify-self: start;
-  font-size: 1.05em;
-  font-weight: 600;
-  line-height: var(--leading-loose);
+  align-self: start;
+  box-sizing: border-box;
+  width: var(--mark-size);
+  height: var(--dagger-h);
+  margin-top: calc((var(--leading-loose) * 1em - var(--dagger-h)) / 2);
+  overflow: hidden;
+  color: transparent;
+  font-size: inherit;
+  line-height: var(--dagger-h);
+  background:
+    linear-gradient(var(--theme), var(--theme)) 50% 0 / var(--dagger-bar) 100% no-repeat,
+    linear-gradient(var(--theme), var(--theme)) 50% 30% / 80% var(--dagger-bar) no-repeat;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 /* 본문 안의 ✠(십자 성호를 긋는 자리). 기호와 같은 색이고 본문 글자보다 조금 작게 그린다. 복사한 글에는 남는다 */
 .rite-cross {
@@ -5419,7 +5434,8 @@ mark.search-highlight--cut-start {
   .responsory-mark,
   .rite-mark--ring,
   .rite-mark--dot,
-  .rite-mark--fill { forced-color-adjust: none; --theme: CanvasText; }
+  .rite-mark--fill,
+  .rite-mark--dagger { forced-color-adjust: none; --theme: CanvasText; }
 }
 
 /* ◯ and the last letter before it stay on one line (helpers.js holdResponsoryMarks, ADR-053 §2). */

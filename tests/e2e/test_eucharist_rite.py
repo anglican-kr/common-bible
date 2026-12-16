@@ -397,6 +397,32 @@ def test_reading_spacing_in_the_rite(mobile_context):
     assert set(office) == {"8px"}, office
 
 
+MARK_CENTERS = """() => Object.fromEntries(['rite-mark--dagger', 'rite-mark--dot', 'rite-mark--ring'].map(cls => {
+  const m = document.querySelector('.rite-part .rite-line .' + cls);
+  const b = m.getBoundingClientRect();
+  return [cls, (b.top + b.bottom) / 2 - m.closest('.rite-line').getBoundingClientRect().top];
+}))"""
+
+
+def test_dagger_mark_centers_like_circles(browser):
+    """집전자의 †는 ○, ⦿처럼 CSS가 그리고, 상자의 가운데가 첫 행의 가운데다. 글꼴의 †가 윗첨자처럼 보이던 것을 고쳤다(사용자 확인 2026-12-16,
+    ADR-086 §8). 폭 390px과 320px에서 †와 ⦿의 가운데가 줄 위에서 같은 거리다(±1px). 글자 †는 투명하게 남는다."""
+    for width in (390, 320):
+        ctx = browser.new_context(viewport={"width": width, "height": 844}, user_agent=IPHONE_UA)
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        page = ctx.new_page()
+        try:
+            _open_rite(page, f"{DAY}?rite=1")
+            centers = page.evaluate(MARK_CENTERS)
+            assert abs(centers["rite-mark--dagger"] - centers["rite-mark--dot"]) <= 1, (width, centers)
+            assert abs(centers["rite-mark--dagger"] - centers["rite-mark--ring"]) <= 1, (width, centers)
+            dagger = page.locator(".rite-part .rite-line .rite-mark--dagger").first
+            assert dagger.inner_text() == "†"
+            assert dagger.evaluate("e => getComputedStyle(e).color") == "rgba(0, 0, 0, 0)"
+        finally:
+            ctx.close()
+
+
 # ── ⑥ ⓘ와 좁은 화면 ──
 
 def test_info_legend(mobile_context):
