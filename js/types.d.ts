@@ -1518,6 +1518,9 @@ export interface AppHelpers {
   hangingQuoteClass: (ch: string | undefined) => string;
   quoteRuns: (text: string) => Array<[number, number]>;
   wrapQuoteRuns: (root: ParentNode) => void;
+  missingQuotes: (text: string) => { open: string; close: string };
+  fillMissingQuotes: (groups: ReadonlyArray<ReadonlyArray<Element>>) => void;
+  verseRuns: (picks: ReadonlyArray<{ chapter: number; verses: ReadonlyArray<BibleVerse>; verse: BibleVerse }>) => number[][];
   holdStart: (text: string) => number;
   holdResponsoryMarks: (root: ParentNode) => void;
   setInert: (on: boolean, selectors: string) => void;
