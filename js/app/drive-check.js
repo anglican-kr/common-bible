@@ -328,8 +328,11 @@ export async function runDriveCheck(env) {
   const t0 = env.now();
   out.push(`시작 ${clock(t0)}${env.net ? `, 망 ${env.net}` : ""}`);
   const step = (/** @type {string} */ s) => env.progress?.(s);
-  // Every way out, an early stop included, ends with the same closing line.
-  const finish = () => {
+  // Every way out, an early stop included, ends with the DB timing and the same closing line. The DB part needs no token
+  // and no Drive request: an expired token, a failed listing or a test file Drive would not make does not stop it.
+  const finish = async () => {
+    if (env.db) out.push(...(await runDbCheck({ ...env.db, progress: env.progress })).lines);
+    else out.push("DB 읽기는 재지 않음(IndexedDB 없음)");
     out.push(`끝 ${clock(env.now())}(걸린 시간 ${sec(env.now() - t0)})`);
     return out.join("\n");
   };
@@ -600,9 +603,6 @@ export async function runDriveCheck(env) {
       }
     }
   }
-  // After the Drive part, whichever way it ended: it needs no token, and an expired one does not stop it.
-  if (env.db) out.push(...(await runDbCheck({ ...env.db, progress: env.progress })).lines);
-  else out.push("DB 읽기는 재지 않음(IndexedDB 없음)");
   return finish();
 }
 
@@ -623,8 +623,9 @@ function deleteCheckDb(factory) {
 
 /**
  * 사용자 자료 DB를 읽는 시간(5단계 계획 「먼저 확인할 것」 1). 건 수마다 시험 DB를 새로 만들어 옛 형식의 건을 한 트랜잭션으로 넣고,
- * `readingLog.snapshot`과 같은 코드를 DB_ROUNDS번 잰다. 첫 번째는 DB 식별자를 만들고 옛 필드의 건 DB_LEGACY개를 넣는다. 잰 뒤의
- * snapshot으로 식별자와 넣은 건이 저장되었는지 본다. 끝나면(멈춰도) 시험 DB를 지운다.
+ * `readingLog.snapshot`과 같은 코드를 DB_ROUNDS번 잰다. 회마다 옛 필드로 시험 DB와 같은 N건을 넘긴다. 업데이트한 기기는 5단계 전의
+ * 건이 옛 필드에 그대로 있어 사이클마다 그 전부를 넘기기 때문이다. 첫 번째는 DB 식별자를 만들고 옛 필드에만 있는 건 DB_LEGACY개를
+ * 더 넣는다. 잰 뒤의 snapshot으로 식별자와 넣은 건이 저장되었는지 본다. 끝나면(멈춰도) 시험 DB를 지운다.
  * @param {DbCheckEnv} env
  * @returns {Promise<{ results: DbResult[], deleted: boolean, lines: string[] }>}
  */
@@ -643,20 +644,20 @@ export async function runDbCheck(env) {
       await deleteCheckDb(env.indexedDB);
       // Old-format entries [t, book, chapter, d] with distinct times (seconds, ten digits as in 2001-2286).
       const base = 1_700_000_000;
+      const stored = Array.from({ length: n }, (_, i) => [base + i * 60, "gen", (i % 50) + 1, 0]);
       await env.idb.withStore(spec, "reading-log", "readwrite", async (store) => {
-        for (let i = 0; i < n; i++) {
-          const entry = [base + i * 60, "gen", (i % 50) + 1, 0];
-          store.put(entry, JSON.stringify(entry));
-        }
+        for (const entry of stored) store.put(entry, JSON.stringify(entry));
       });
-      const legacy = Array.from({ length: DB_LEGACY }, (_, i) => [base + (n + i) * 60, "exo", i + 1, 0]);
+      // The old field of a device updated to stage 5 still holds every entry it had (the field is never emptied), and the
+      // cycle hands all of it to snapshot each time: time that work too. Round 0 also carries DB_LEGACY entries the DB lacks.
+      const fresh = Array.from({ length: DB_LEGACY }, (_, i) => [base + (n + i) * 60, "exo", i + 1, 0]);
       /** @type {number[]} */
       const ms = [];
       /** @type {string[]} */
       const ids = [];
       for (let r = 0; r < DB_ROUNDS; r++) {
         const t = env.now();
-        const snap = await env.readingLog._snapshotIn(spec, r === 0 ? legacy : []);
+        const snap = await env.readingLog._snapshotIn(spec, r === 0 ? [...stored, ...fresh] : stored);
         ms.push(Math.round(env.now() - t));
         ids.push(snap.id);
       }

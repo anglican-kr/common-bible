@@ -532,6 +532,22 @@ test("runDbCheck: 시험 DB에서 세 번씩 재고, 식별자와 넣은 건이 
   assert.ok(steps.includes("DB 읽기 7건"), steps.join());
 });
 
+test("runDbCheck: 회마다 옛 필드로 시험 DB와 같은 N건을 넘기고, 첫 회에만 DB에 없는 건 다섯을 더한다", async () => {
+  // A device updated to stage 5 hands its whole old field to snapshot every cycle (the field is never emptied).
+  const w = dbWorld();
+  /** @type {number[]} */
+  const handed = [];
+  const readingLog = { ...w.readingLog, _snapshotIn: (/** @type {any} */ spec, /** @type {unknown[]} */ legacy) => {
+    if (spec.name === CHECK_DB) handed.push(legacy.length);
+    return w.readingLog._snapshotIn(spec, legacy);
+  } };
+  const r = await runDbCheck(w.env({ sizes: [4], judgeAt: 4, readingLog }));
+  // three timed rounds, then the check snapshot with no old field
+  assert.deepEqual(handed, [4 + 5, 4, 4, 0]);
+  assert.equal(r.results[0].kept, true);
+  assert.equal(r.results[0].count, 4 + 5);
+});
+
 test("runDbCheck: 판단 크기의 가장 긴 시간이 DB_LIMIT_MS를 넘으면 키 범위로 읽기가 필요하다고 적는다", async () => {
   const w = dbWorld({ step: DB_LIMIT_MS + 1 });
   const r = await runDbCheck(w.env({ sizes: [4], judgeAt: 4 }));
@@ -574,6 +590,20 @@ test("runDriveCheck: 드라이브 확인 뒤, 끝 줄 앞에 DB 읽기 시간을
   report = await runDriveCheck(expired.env({ db: w.env({ sizes: [3], judgeAt: 3 }) }));
   assert.match(report, /^멈춤: http:401/m);
   assert.ok(report.includes("DB 읽기 3건: "), report);
+
+  // Nor does a Drive part that returns early: a listing Drive did not answer, a test file it would not make.
+  for (const [failing, stop] of /** @type {const} */ ([
+    [({ method, url }) => method === "GET" && url.pathname === "/drive/v3/files" ? 500 : undefined, "멈춤: 목록을 읽지 못함"],
+    [({ method }) => method === "POST" ? 500 : undefined, "멈춤: 시험 파일을 만들지 못함"],
+  ])) {
+    report = await runDriveCheck(fakeDrive({ fail: failing }).env({ db: w.env({ sizes: [3], judgeAt: 3 }) }));
+    lines = report.split("\n");
+    const stopped = lines.indexOf(stop);
+    assert.ok(stopped > 0, report);
+    assert.match(lines[stopped + 1], /^DB 읽기 3건: /, report);
+    assert.match(lines[lines.length - 1], /^끝 /);
+  }
+  assert.deepEqual(w.fakeDb._names(), []);
 
   report = await runDriveCheck(drive.env());
   lines = report.split("\n");
