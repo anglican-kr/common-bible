@@ -136,7 +136,7 @@ ADR-036의 폴백(맞는 성인이 없으면 「모든 성인의 날」)은 이 
 | --- | --- | --- | --- |
 | `bible-start-page` | `bible`, `lectionary` | `bible` | `startPage` |
 | `bible-lectionary-alt-show` | `1`, `0`(동기화를 거치면 `true`, `false`) | 끔 | `lectionaryAltShow` |
-| `bible-office-body` | `readings`, `rite`(ADR-059 §1) | `readings` | `officeBody` |
+| `bible-office-body` | `readings`, `rite`(ADR-059 §1. 설정 「전례/예식문 보기」, ADR-086 §1) | `rite`(2026-12-16부터) | `officeBody` |
 | `bible-office-canticles` | `printed`, `weekly`(ADR-059 §1) | `printed` | `officeCanticles` |
 | `bible-baptismal-saint` | 성인 식별자(§5), 빈 문자열은 선택 안 함 | 빈 문자열 | `baptismalSaint` |
 | `bible-parish` | 교회 식별자(§6), 빈 문자열은 선택 안 함 | 빈 문자열 | `parish` |
