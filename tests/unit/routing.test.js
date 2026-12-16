@@ -184,8 +184,7 @@ test("eucharist tab reads rite and picks", () => {
   assert.deepStrictEqual({ ...r.eucharistPicks }, { form: 2, ep: 3 });
   // 이름 전부를 읽는다. 전례일, 트랙, 세트, 본기도 번호와 함께 쓴다
   // 기원송가(`kyrie`)와 2형식의 거룩하시다(`sanctus`)는 칩이 없어 읽지 않는다(ADR-086 §1, 2026-12-16)
-  const names = ["form", "creed", "intercession", "ep", "acclamation", "decalogue", "veneration", "litany", "vigil",
-    "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"];
+  const names = ["form", "creed", "intercession", "ep", "acclamation", "decalogue", "veneration", "litany", "vigil", "alleluia", "preface"];
   const all = parse("/lectionary", `?obs=x&track=2&set=2&collect=3&rite=1&${names.map((k, i) => `${k}=${i + 1}`).join("&")}`);
   assert.deepStrictEqual({ ...all.eucharistPicks }, Object.fromEntries(names.map((k, i) => [k, i + 1])));
   assert.equal(all.collect, 3);

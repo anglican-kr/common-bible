@@ -846,10 +846,10 @@ test("hrefFor: 기본값과 같은 키는 쓰지 않고, 다른 것만 쿼리로
 
 test("hrefFor keeps rite and rite picks", () => {
   const d = { obs: "grid:ordinary-19-sunday", track: 1 };
-  const rite = { rite: true, eucharistPicks: { ep: 3, form: 2, blessing: 2 } };
+  const rite = { rite: true, eucharistPicks: { ep: 3, form: 2, preface: 2 } };
   // 고른 값은 정한 이름 차례로, 전례일, 트랙, 세트, 본기도 번호 뒤에 적는다
   assert.strictEqual(ctx.hrefFor("2026-08-09", { obs: "grid:ordinary-19-sunday", track: 1, set: 1, collect: 1, ...rite }, d),
-    "/lectionary/2026-08-09?rite=1&form=2&ep=3&blessing=2");
+    "/lectionary/2026-08-09?rite=1&form=2&ep=3&preface=2");
   assert.strictEqual(ctx.hrefFor("2026-08-09", { obs: "grid:ordinary-19-sunday", track: 2, set: 2, collect: null, rite: true }, d),
     "/lectionary/2026-08-09?track=2&set=2&rite=1");
   // 처음 값인 1형식은 적지 않는다. 예식문이 아니면 고른 값도 적지 않는다
@@ -882,11 +882,10 @@ test("withPick: 전례일, 트랙, 세트, 본기도 번호, 예식문, 고른 �
 });
 
 test("eucharistQuery: 고른 값을 정한 이름 차례로 적고, 없거나 처음 값인 1형식은 뺀다", () => {
-  assert.strictEqual(ctx.eucharistQuery({ blessing: 3, form: 2, vigil: 7, ep: 5 }), "&form=2&ep=5&vigil=7&blessing=3");
+  assert.strictEqual(ctx.eucharistQuery({ preface: 3, form: 2, vigil: 7, ep: 5 }), "&form=2&ep=5&vigil=7&preface=3");
   assert.strictEqual(ctx.eucharistQuery({ form: 1 }), "");
   assert.strictEqual(ctx.eucharistQuery({}), "");
-  same(K("EUCHARIST_PICK_PARAMS"), ["form", "creed", "intercession", "ep", "acclamation", "decalogue", "veneration", "litany", "vigil",
-    "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"]);
+  same(K("EUCHARIST_PICK_PARAMS"), ["form", "creed", "intercession", "ep", "acclamation", "decalogue", "veneration", "litany", "vigil", "alleluia", "preface"]);
 });
 
 test("eucharist pick names agree across routing, analytics and lectionary", () => {
@@ -913,11 +912,11 @@ test("eucharistPicksOf: 고른 칩의 값만 적고 처음 값은 뺀다", () =>
     { kind: "part", title: "개회예식" },
     choice("creed", 0, { values: [0, 1, 2] }),                  // 2형식 신앙고백 「하지 않음」(처음 값)
     choice("ep", 1, { values: [1, 2, 3, 4, 5], initial: 4 }),   // 2형식 2양식(처음 값은 5양식)
-    choice("postcomm", 3),
+    choice("alleluia", 3),
     choice("intercession", 2, { initial: 2 }),                  // 처음 값(차례 2)
     choice("invitatory", 1),                                     // 성무일과의 칩은 보지 않는다
   ];
-  same(ctx.eucharistPicksOf(blocks), { form: 2, ep: 2, postcomm: 4 });
+  same(ctx.eucharistPicksOf(blocks), { form: 2, ep: 2, alleluia: 4 });
   same(ctx.eucharistPicksOf([choice("form", 0)]), {});
   // 2형식 5양식(처음 값)은 적지 않는다. 사순절 대연도도 처음 값이라 「통상」이 `litany=1`이다(사용자 결정 2026-12-16)
   same(ctx.eucharistPicksOf([choice("ep", 4, { values: [1, 2, 3, 4, 5], initial: 4 }), choice("litany", 1, { initial: 1 })]), {});

@@ -387,8 +387,8 @@ test("form 1 starts with form choice and parts in order", () => {
   assert.deepStrictEqual(choiceOf(blocks, "creed").titles, ["니케아신경", "사도신경"]);
   assert.deepStrictEqual(choiceOf(blocks, "intercession").titles, ["1양식", "2양식", "3양식"]);
   assert.deepStrictEqual(choiceOf(blocks, "ep").titles, ["1양식", "2양식", "3양식", "4양식"]);
-  // 본기도 자리는 그 앞의 안내를 조각에 싣고, 안내는 경어체다
-  assert.deepStrictEqual(sectionBlocks(blocks, "오늘의 본기도").at(-1), { kind: "collect", rubric: "이제 본기도를 드립니다." });
+  // 본기도 자리 앞의 안내는 인쇄된 대로 경어체로 싣는다. 생략하라는 안내가 없다(사용자 결정 2026-12-16)
+  assert.deepStrictEqual(sectionBlocks(blocks, "오늘의 본기도").slice(-2), [{ kind: "rubric", text: "이제 본기도를 드립니다." }, { kind: "collect", rubric: null }]);
   assert.ok(!rubrics(blocks).includes("이제 본기도를 드린다."));
   assert.ok(rubrics(blocks).includes("잠시 묵상합니다."));
   // 성찬기도 1양식의 「거룩하시다」 소제목
@@ -507,23 +507,23 @@ test("form 2 has creed chip only, ep chips 1-5 with 5 first by default", () => {
   assert.strictEqual(choiceOf(build(ORDINARY_SUNDAY, { form: 2, ep: 7 }), "ep").selected, 4);
 });
 
-test("proper set replaces defaults", () => {
+test("printed defaults stay; only the slots take the day's propers", () => {
+  // 1형식에 인쇄된 기본 글(권고문, 평화의 인사 서문, 예물기도, 영성체후기도, 축복문)은 늘 보인다. 특정문이 저절로 대신하지 않는다
+  // (사용자 결정 2026-12-16, 282쪽 「선택하여 사용한다」). 글이 인쇄되지 않은 자리(복음환호송, 감사서문 특송)만 그날의 특정문으로 채운다
   const blocks = build(ADVENT1);
-  // 죄의 고백 권고문: 특정문의 글이 인쇄된 † 단락을 대신하고, 말하는 사람과 기호를 받는다
-  const confession = sectionBlocks(blocks, "죄의 고백");
-  const exhort = confession.find((b) => b.kind === "line");
-  assert.deepStrictEqual([exhort.role, exhort.mark, exhort.lines[0]], ["celebrant", "†", "주님께서 오시면 어둠 속에 감추어진 것을 밝혀내시고,"]);
-  assert.ok(!texts(blocks).includes("형제자매 여러분,"));
-  // 예물기도: 「기도합시다.」는 남기고 나머지를 바꾼다
+  const exhort = sectionBlocks(blocks, "죄의 고백").find((b) => b.kind === "line");
+  assert.deepStrictEqual([exhort.role, exhort.mark, exhort.lines[0]], ["celebrant", "†", "형제자매 여러분,"]);
   const offertory = sectionBlocks(blocks, "봉헌 준비").find((b) => b.kind === "line");
-  assert.deepStrictEqual(offertory.lines, ["기도합시다.", "주여, 권능과 영광과 경이로움과 위엄이 주님의 것이며,"]);
-  assert.strictEqual(offertory.role, "celebrant");
-  // 복음환호송과 감사서문 특송은 자리(slot)에 싣는다. 특송의 안내는 남긴다
+  assert.deepStrictEqual(offertory.lines, ["기도합시다.", "모든 것은 하느님께서 주신 것이기에"]);
+  for (const printed of ["우리는 다 함께 그리스도의 몸을 이루고 있으며", "전능하신 하느님, 주님께서는 그리스도의 성체와 보혈을", "하느님의 무한하신 평화가 교우들과 함께 하시어,"]) {
+    assert.ok(texts(blocks).includes(printed), printed);
+  }
+  for (const p of ["exhortation", "peace", "offertory", "postcommunion", "blessing"]) assert.ok(!texts(blocks).includes(`advent ${p}`), p);
+  // 복음환호송과 감사서문 특송은 자리(slot)에 그날의 특정문을 싣는다. 특송의 안내는 남긴다
   assert.deepStrictEqual(texts(sectionBlocks(blocks, "복음환호송")), ["알렐루야, 알렐루야.", "주님의 길을 예비하고 그의 길을 곧게 하라.", "알렐루야, 알렐루야."]);
   const ep = sectionBlocks(blocks, "성찬기도 Eucharistic Prayer");
   assert.ok(rubrics(ep).includes("여기에서 절기에 따른 특송을 드립니다."));
   assert.ok(texts(ep).includes("advent preface"));
-  for (const p of ["peace", "postcommunion", "blessing"]) assert.ok(texts(blocks).includes(`advent ${p}`), p);
   // 4양식은 제 감사서문을 그대로 둔다
   const ep4 = build(ADVENT1, { ep: 4 });
   assert.ok(!texts(ep4).includes("advent preface"));
@@ -537,34 +537,29 @@ test("proper set replaces defaults", () => {
   const at2 = ep3b.findIndex((b) => b.kind === "choice" && b.param === "acclamation");
   assert.deepStrictEqual(ep3b[at2 + 1].lines, ["그리스도의 죽음으로 죽음은 사라졌고,"]);
   assert.strictEqual(choiceOf(build(ADVENT1), "acclamation"), undefined);
-  // 특정문이 데이터에 없으면 인쇄된 기본 글
-  // (합성 문서에 공현 특정문이 없다)
+  // 특정문이 데이터에 없으면(합성 문서에 공현 특정문이 없다) 자리만 비고 인쇄된 글은 그대로다
   const epiphany = build(day("2027-01-08"));
   assert.ok(texts(epiphany).includes("형제자매 여러분,"));
   assert.ok(sections(epiphany).includes("평화의 인사"));
 });
 
-test("proper chips only when several", () => {
+test("proper chips only on the slots", () => {
   const PROPER = ["exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"];
   const sunday = build(ORDINARY_SUNDAY);
-  assert.deepStrictEqual(choices(sunday).filter((b) => PROPER.includes(b.param)).map((b) => b.param), PROPER);
-  const postcomm = choiceOf(sunday, "postcomm");
-  assert.deepStrictEqual([postcomm.titles.length, postcomm.titles[0], postcomm.name, postcomm.selected], [10, "영적 전투", "영성체후기도", 0]);
-  assert.deepStrictEqual(choiceOf(sunday, "exhort").titles, ["1", "2", "3"]);
-  // 칩 바로 뒤에 고른 글
-  const at = sunday.findIndex((b) => b.kind === "choice" && b.param === "postcomm");
-  assert.deepStrictEqual(sunday[at + 1].lines, ["ordinary postcommunion 1"]);
-  const third = build(ORDINARY_SUNDAY, { postcomm: 3, offertory: 2 });
-  assert.ok(texts(third).includes("ordinary postcommunion 3"));
-  assert.ok(!texts(third).includes("ordinary postcommunion 1"));
-  assert.deepStrictEqual(sectionBlocks(third, "봉헌 준비").find((b) => b.kind === "line").lines, ["기도합시다.", "ordinary offertory 2"]);
+  // 연중 주일: 칩은 인쇄된 글이 없는 두 자리(복음환호송 5, 감사서문 특송 3)에만 있다
+  assert.deepStrictEqual(choices(sunday).filter((b) => PROPER.includes(b.param)).map((b) => [b.param, b.titles.length]), [["alleluia", 5], ["preface", 3]]);
+  assert.ok(texts(sunday).includes("전능하신 하느님, 주님께서는 그리스도의 성체와 보혈을"));
+  assert.ok(!texts(sunday).some((x) => /^ordinary (exhortation|peace|offertory|postcommunion|blessing)/.test(x)));
+  // 칩 바로 뒤에 고른 글. 주소의 다른 특정문 번호(postcomm 등)는 읽지 않는다
+  const at = sunday.findIndex((b) => b.kind === "choice" && b.param === "preface");
+  assert.deepStrictEqual(sunday[at + 1].lines, ["ordinary preface 1"]);
+  assert.ok(texts(build(ORDINARY_SUNDAY, { preface: 3 })).includes("ordinary preface 3"));
+  assert.deepStrictEqual(build(ORDINARY_SUNDAY, { postcomm: 3, offertory: 2, exhort: 2, peace: 2, blessing: 2 }), sunday);
   // 4양식이면 감사서문 특송의 자리가 없어 그 칩도 없다
   assert.strictEqual(choiceOf(build(ORDINARY_SUNDAY, { ep: 4 }), "preface"), undefined);
-  // 대림절에는 특정문 칩이 없다
+  // 대림절과 그리스도의 성체일(영성체후기도 둘)에는 특정문 칩이 없다
   assert.deepStrictEqual(choices(build(ADVENT1)).filter((b) => PROPER.includes(b.param)), []);
-  // 그리스도의 성체일은 영성체후기도만, 칩의 글자는 번호
-  const corpus = choices(build(day("2027-05-27", "t-그리스도의-성체일"))).filter((b) => PROPER.includes(b.param));
-  assert.deepStrictEqual(corpus.map((b) => [b.param, b.titles]), [["postcomm", ["1", "2"]]]);
+  assert.deepStrictEqual(choices(build(day("2027-05-27", "t-그리스도의-성체일"))).filter((b) => PROPER.includes(b.param)), []);
 });
 
 test("lent acclamation response", () => {
@@ -580,12 +575,14 @@ test("lent acclamation response", () => {
 });
 
 test("maundy thursday drops peace and blessing", () => {
+  // 성찬제정일 특정문의 평화의 인사와 축복기도는 생략을 명시한 안내뿐이다(290, 291쪽). 그 밖의 인쇄된 글은 그대로다
   const blocks = build(day("2027-03-25", "t-성-목요일"));
   assert.ok(!sections(blocks).includes("평화의 인사"));
   assert.ok(!sections(blocks).includes("축복기도"));
   assert.ok(!texts(blocks).includes("주님의 평화가 여러분과 함께"));
   assert.ok(sections(blocks).includes("봉헌 준비"));
-  assert.ok(texts(blocks).includes("maundy-thursday offertory"));
+  assert.ok(texts(blocks).includes("모든 것은 하느님께서 주신 것이기에"));
+  assert.ok(!texts(blocks).includes("maundy-thursday offertory"));
 });
 
 test("easter dismissal only in easter season", () => {

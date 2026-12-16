@@ -11,7 +11,7 @@
 // 성무일과 탭처럼 남긴다
 const PICK_KEYS = ["obs", "track", "set", "collect",
   "form", "creed", "intercession", "ep", "acclamation", "decalogue", "veneration", "litany", "vigil",
-  "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"];
+  "alleluia", "preface"];
 
 /**
  * 방문 기록에 싣는 주소(ADR-041 §8). 전례독서 주소에서 고른 전례일, 트랙, 독서 세트, 본기도(`PICK_KEYS`)를 뺀다. 세례명 줄(`?obs=my-saint`)과

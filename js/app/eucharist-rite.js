@@ -284,11 +284,12 @@ const EUCHARIST_RUBRIC_TEXT = new Map([
   ["사순절이나 참회의 절기에 죄의 고백 대신에 할 수 있다.", "사순절이나 참회의 절기에 죄의 고백 대신에 할 수 있습니다."],
 ]);
 
-/** 특정문의 부분마다 칩의 주소 이름(ADR-086 §1). */
-const EUCHARIST_PROPER_PARAM = /** @type {const} */ ({
-  exhortation: "exhort", gospel_acclamation: "alleluia", peace: "peace", offertory: "offertory", preface: "preface",
-  postcommunion: "postcomm", blessing: "blessing",
-});
+/**
+ * 특정문의 부분마다 칩의 주소 이름(ADR-086 §1, §5). 칩은 1형식에 글이 인쇄되지 않은 자리(복음환호송, 감사서문 특송)에만 있다. 인쇄된 기본 글이
+ * 있는 부분(권고문, 평화의 인사 서문, 예물기도, 영성체후기도, 축복문)은 특정문이 대신하지 않아 칩이 없다(사용자 결정 2026-12-16).
+ * @type {Readonly<Partial<Record<EucharistProperPartId, "alleluia" | "preface">>>}
+ */
+const EUCHARIST_PROPER_PARAM = { gospel_acclamation: "alleluia", preface: "preface" };
 /** 고르는 묶음마다 칩의 주소 이름과 스크린 리더에 들리는 이름. */
 const EUCHARIST_GROUP_PICK = /** @type {const} */ ({
   creed: { param: "creed", name: "신앙고백" },
@@ -455,11 +456,13 @@ function eucharistChoice(param, name, titles, selected, initial, values, labels)
 
 /**
  * 조립에 쓰는 그날의 값. `set`은 그날의 특정문(부활밤은 그 예식의 성찬의 전례로 만든 특정문), `special`은 그날의 특별절기 예식이다.
- * `form2Propers`면 2형식에도 그 예식의 특정문을 넣는다(`EUCHARIST_FORM2_PROPER_PLACES`, 부활밤).
+ * `ownPropers`면 그 특정문이 특별절기 예식에 인쇄된 글이라(부활밤 145-146쪽) 인쇄된 기본 글을 대신한다. 아니면 그날의 특정문은 글이 인쇄되지 않은
+ * 자리(복음환호송, 감사서문 특송)만 채운다(ADR-086 §5, 사용자 결정 2026-12-16). `form2Propers`면 2형식에도 그 예식의 특정문을 넣는다
+ * (`EUCHARIST_FORM2_PROPER_PLACES`, 부활밤).
  * @typedef {{
  *   doc: EucharistRiteDoc, form: 1 | 2, form1: EucharistRite, readings: EucharistReadings, picks: EucharistPicks,
  *   defaults: EucharistDefaults, set: { parts: EucharistProperSet["parts"] } | null, special: EucharistSpecialRite | null, cycle: number,
- *   form2Propers: boolean,
+ *   ownPropers: boolean, form2Propers: boolean,
  * }} EucharistContext
  */
 /**
@@ -470,14 +473,14 @@ function eucharistChoice(param, name, titles, selected, initial, values, labels)
 /** @typedef {{ title: string | null, sections: EucharistPlanSection[] }} EucharistPlanPart */
 
 /**
- * 그날 특정문의 한 부분이 비었는가(성찬제정일의 평화의 인사와 축복기도는 안내뿐이다). 특정문이 없으면(2형식, 데이터에 없는 특정문) 비지 않은 것으로
- * 보고 인쇄된 기본 글을 싣는다.
+ * 그날 특정문이 그 부분을 생략하라고 적었는가. 글 없이 안내만 있는 부분이다(성찬제정일의 평화의 인사와 축복기도, 290, 291쪽 「성찬제정일 전례에서는
+ * 평화의 인사를 생략한다」, 「…축복기도가 없다」. 120쪽 「신앙고백, 평화의 인사와 축복기도는 생략한다」와 같다). 특정문이 없거나 그 부분이 없으면
+ * 생략하지 않고 인쇄된 기본 글을 싣는다. 명시적인 생략만 뺀다(사용자 결정 2026-12-16).
  * @param {EucharistContext} c @param {EucharistProperPartId} id
  */
 function eucharistProperMissing(c, id) {
-  if (!c.set) return false;
-  const part = c.set.parts[id];
-  return !part || (!(part.items || []).length && !(part.options || []).length);
+  const part = c.set ? c.set.parts[id] : undefined;
+  return !!part && !(part.items || []).length && !(part.options || []).length && !!(part.rubrics || []).length;
 }
 
 /**
@@ -497,12 +500,12 @@ function eucharistProperBlocks(c, id, replaced) {
   const options = part.options || [];
   /** @type {EucharistItem[]} */
   let items = [...(part.items || [])];
-  if (options.length > 1) {
-    const param = EUCHARIST_PROPER_PARAM[id];
+  const param = EUCHARIST_PROPER_PARAM[id];
+  if (options.length > 1 && param) {
     const selected = eucharistPickIndex(c.picks[param], options.length) ?? 0;
     out.push(eucharistChoice(param, part.title, options.map((o) => o.label || String(o.n)), selected, 0));
     items = items.concat(options[selected].items);
-  } else if (options.length === 1) {
+  } else if (options.length >= 1) {
     items = items.concat(options[0].items);
   }
   if (id === "gospel_acclamation") {
@@ -664,7 +667,7 @@ function eucharistEvangelist(c) {
  * 인쇄된 단락의 차례를 블록으로. 채우는 자리(`slot`), 특정문이 대신하는 단락(`replace`), 고르는 묶음(`group`), 철(`when`)을 처리한다.
  * - 독서를 알리는 틀 바로 뒤가 독서 자리면 틀은 `eureading`의 `announce`로 옮긴다. 2형식의 `readings`는 1독서, 시편, 2독서를 차례로 내고
  *   독서마다 자리 뒤의 인쇄된 글(안내, 응답 두 줄)을 되풀이한다.
- * - 본기도 자리 바로 앞의 안내는 `collect`의 `rubric`으로 옮긴다(그날의 본기도를 찾지 못한 화면만 보인다, ADR-059 §3).
+ * - 본기도 자리 바로 앞의 안내(「이제 본기도를 드린다」)는 인쇄된 대로 싣는다. 생략하라는 안내가 없다(사용자 결정 2026-12-16).
  * @param {EucharistContext} c @param {EucharistEntry[]} printedItems @returns {RiteBlock[]}
  */
 function eucharistItemsBlocks(c, printedItems) {
@@ -724,7 +727,7 @@ function eucharistItemsBlocks(c, printedItems) {
       } else if (it.name === "gospel") {
         if (c.readings.gospel) out.push({ kind: "eureading", n: 0, slot: "gospel", announce: null, ...(evangelist ? { evangelist: evangelist.name } : {}) });
       } else if (it.name === "collect") {
-        out.push({ kind: "collect", rubric: prev && prev.type === "rubric" ? riteRubricTextOf(prev) : null });
+        out.push({ kind: "collect", rubric: null });
       } else if (it.name === "gospel_acclamation" || it.name === "preface") {
         // 2형식에서 고른 1형식 1-3양식의 특송 자리도 그날의 특송이다(그 양식에 인쇄된 안내 「여기에서 절기에 따른 특송을 드린다」)
         if (c.form === 1 || it.name === "preface") out.push(...(eucharistProperBlocks(c, it.name, null) || []));
@@ -736,12 +739,11 @@ function eucharistItemsBlocks(c, printedItems) {
       // 2형식의 `kyrie`와 `sanctus` 자리는 싣지 않는다(ADR-086 §3, 사용자 결정 2026-12-16)
     } else if (it.type === "rubric" && it.replace === "psalm" && c.readings.psalm) {
       out.push({ kind: "eupsalm" });
-    } else if (it.type === "rubric" && next && next.type === "slot" && next.name === "collect") {
-      // 본기도 자리의 조각에 싣는다
     } else if (it.type === "text" && next && next.type === "slot" && ["first", "second", "readings"].includes(next.name)
       && EUCHARIST_ANNOUNCE.test((it.lines || [])[0] || "")) {
       // 독서 자리의 `announce`로 옮긴다
-    } else if (it.type === "text" && it.replace && it.replace !== "psalm" && (c.form === 1 || c.form2Propers) && c.set) {
+    } else if (it.type === "text" && it.replace && it.replace !== "psalm" && c.ownPropers && c.set) {
+      // 인쇄된 기본 글은 특별절기 예식이 그 자리의 글을 인쇄했을 때만 대신한다(부활밤 145-146쪽). 그 밖의 날은 인쇄된 글 그대로다(ADR-086 §5)
       out.push(...(eucharistProperBlocks(c, it.replace, it) || riteLineBlocks(it, false, EUCHARIST_RUBRIC_TEXT)));
     } else if (it.type === "text" && evangelist && (it.lines || []).some((l) => EUCHARIST_GOSPEL_BLANK.test(l))) {
       out.push(...riteLineBlocks({ ...it, lines: (it.lines || []).map((l) => l.replace(EUCHARIST_GOSPEL_BLANK, `성 ${evangelist.subject}`)) },
@@ -787,12 +789,6 @@ function eucharistLessonBlocks(c, lessons) {
   if (reading) out.push({ kind: "eulesson", n: lesson.n, reading });
   out.push(...eucharistItemsBlocks(c, lesson.items));
   return out;
-}
-
-/** 본기도 자리의 안내(화면의 글). 싣지 않는 안내면 null. @param {EucharistItem} it */
-function riteRubricTextOf(it) {
-  const blocks = riteLineBlocks(it, false, EUCHARIST_RUBRIC_TEXT);
-  return blocks.length && blocks[0].kind === "rubric" ? blocks[0].text : null;
 }
 
 /**
@@ -1151,7 +1147,7 @@ function buildEucharistRite(doc, day, readings, picks = {}) {
   else if (!only) set = doc.propers.sets.find((s) => s.id === properSetOf(day)) || null;
   /** @type {EucharistContext} */
   const c = {
-    doc, form, form1, readings, picks, set, special, form2Propers: form === 2 && !!(join && join.propers),
+    doc, form, form1, readings, picks, set, special, ownPropers: !!(join && join.propers), form2Propers: form === 2 && !!(join && join.propers),
     defaults: join && join.easter ? { ...defaults, easterDismissal: true, lent: false } : defaults,
     cycle: ["A", "B", "C"].indexOf(sundayCycle(day.date) || ""),
   };

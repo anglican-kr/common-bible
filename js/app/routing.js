@@ -337,7 +337,7 @@ function parsePath() {
     const eucharistPicks = {};
     if (eucharistRite) {
       for (const k of /** @type {const} */ (["form", "creed", "intercession", "ep", "acclamation", "decalogue", "veneration",
-        "litany", "vigil", "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"])) {
+        "litany", "vigil", "alleluia", "preface"])) {
         const v = positive(k);
         if (v !== null) eucharistPicks[k] = v;
       }

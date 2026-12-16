@@ -1274,9 +1274,10 @@ function hrefFor(date, state, defaults) {
  * 감사성찬례 예식문에서 고르는 값의 이름(ADR-086 §1). 주소에는 이 차례로 적는다. routing.js `parsePath`가 읽는 이름과 같다.
  * @type {ReadonlyArray<import("../types.js").EucharistPickParam>}
  */
-// 기원송가(`kyrie`)와 2형식의 거룩하시다(`sanctus`)는 2026-12-16에 칩을 없애 읽지 않는다(ADR-086 §1, §3)
+// 기원송가(`kyrie`)와 2형식의 거룩하시다(`sanctus`), 인쇄된 기본 글이 있는 특정문의 번호(`exhort`, `peace`, `offertory`, `postcomm`, `blessing`)는
+// 2026-12-16에 칩을 없애 읽지 않는다(ADR-086 §1, §3, §5)
 const EUCHARIST_PICK_PARAMS = Object.freeze(/** @type {const} */ (["form", "creed", "intercession", "ep", "acclamation", "decalogue",
-  "veneration", "litany", "vigil", "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"]));
+  "veneration", "litany", "vigil", "alleluia", "preface"]));
 
 /**
  * 감사성찬례 예식문에서 고른 값의 쿼리 꼬리(`&form=2&ep=3`). 이름은 `EUCHARIST_PICK_PARAMS`의 차례이고, 값이 없거나 0이면 적지 않는다. 처음 값은

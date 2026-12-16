@@ -2478,7 +2478,7 @@ export type EucharistDefaults = { kyrie: 1 | 2 | 3 | 4; creed: 1 | 2; easterDism
  */
 export type EucharistPicks = Partial<Record<
   "form" | "creed" | "intercession" | "ep" | "acclamation" | "decalogue" | "litany" | "veneration" | "vigil"
-  | "exhort" | "alleluia" | "peace" | "offertory" | "preface" | "postcomm" | "blessing", number>>;
+  | "alleluia" | "preface", number>>;
 export type EucharistPickParam = keyof EucharistPicks;
 
 /** 예식문에 넣는 그날의 독서 칸(전례독서 화면 모델의 `slots`에서). 2독서가 없는 날(주간)이 있다. */

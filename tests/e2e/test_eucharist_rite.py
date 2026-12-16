@@ -433,6 +433,20 @@ def test_memorial_acclamation_reads_as_versicle_and_response(mobile_context):
     assert [g[1] for g in gaps] == [True, False, True], gaps
 
 
+def test_printed_defaults_show_with_slot_chips(mobile_context):
+    """1형식에 인쇄된 기본 글(244쪽 권고문, 271쪽 영성체후기도)은 연중 평일에도 보이고 그 자리에 칩이 없다. 글이 인쇄되지 않은 복음환호송과
+    감사서문 특송만 그날의 특정문과 칩이다. 본기도 앞의 안내도 보인다(ADR-086 §5, 사용자 결정 2026-12-16)."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2026-09-01?rite=1")
+    lines = page.eval_on_selector_all(".rite-part .rite-line", "els => els.map(e => e.textContent.trim())")
+    assert any("형제자매 여러분," in x for x in lines), "244쪽 권고문"
+    assert any("전능하신 하느님, 주님께서는 그리스도의 성체와 보혈을" in x for x in lines), "271쪽 영성체후기도"
+    names = page.eval_on_selector_all(".rite-choice", "els => els.map(e => e.getAttribute('aria-label'))")
+    assert "영성체후기도" not in names and "죄의 고백 권고문" not in names, names
+    assert "복음환호송" in names and "감사서문 특송" in names, names
+    assert "이제 본기도를 드립니다." in page.eval_on_selector_all(".rite-part .rite-rubric", "els => els.map(e => e.textContent)")
+
+
 # ── ⑥ ⓘ와 좁은 화면 ──
 
 def test_info_legend(mobile_context):
