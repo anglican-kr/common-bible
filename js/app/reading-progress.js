@@ -8,7 +8,8 @@
 // read-through congratulation (bookmark-modals.js, which does not import this module back); the rest it uses is on
 // window.
 // 읽기 기록은 동기화 문서의 `reading` 칸이다. 장마다 읽은 횟수는 기기별 배열로 두고 장 화면의 합이 장의 횟수다.
-// 장을 셀 때마다 센 시각(UTC 초)과 걸린 시간(초)을 `log`에 한 건씩 남긴다(ADR-069 §2). 화면에는 아직 쓰지 않는다.
+// 장을 셀 때마다 센 시각(UTC 초)과 걸린 시간(초)을 한 건씩 남긴다(ADR-069 §2). 새 건은 장 횟수와 같은 저장으로 `log`에 먼저 들어가고,
+// 곧 사용자 자료 DB(window.readingLog)로 옮겨져 `log`에서 빠진다. 화면에는 아직 쓰지 않는다.
 
 import { openNoticeModal } from "./bookmark-modals.js";
 
@@ -222,10 +223,10 @@ function setPartial(reading, bookId, chapter, n, v, d) {
  * Mutates `reading`.
  * @param {ReadingRecord} reading @param {string} bookId @param {number} chapter @param {number} t @param {number} d
  * @param {boolean} audio
- * @returns {void}
+ * @returns {import("../types.js").ReadingLogEntry | null}  the entry added, or null when nothing was added
  */
 function addReadLog(reading, bookId, chapter, t, d, audio) {
-  if (!isCountValue(t)) return;
+  if (!isCountValue(t)) return null;
   /** @type {any} */
   let log = ownValue(reading, "log");
   if (!Array.isArray(log)) {
@@ -233,7 +234,10 @@ function addReadLog(reading, bookId, chapter, t, d, audio) {
     Object.defineProperty(reading, "log", { value: log, writable: true, enumerable: true, configurable: true });
   }
   const sec = Number.isFinite(d) && d > 0 ? Math.round(d) : 0;
-  log.push(audio ? [t, bookId, chapter, sec, 1] : [t, bookId, chapter, sec]);
+  /** @type {import("../types.js").ReadingLogEntry} */
+  const entry = audio ? [t, bookId, chapter, sec, 1] : [t, bookId, chapter, sec];
+  log.push(entry);
+  return entry;
 }
 
 /**
@@ -621,8 +625,12 @@ function countVisit(t, heardSec = null) {
   // Before addChapterRead, which drops the stopped read and its time
   const took = heardSec ?? partialSeconds(reading, t.bookId, t.chapter) + wholeSeconds(t.shown - t.added);
   addChapterRead(reading, store.getDeviceId(), t.bookId, t.chapter);
-  addReadLog(reading, t.bookId, t.chapter, Math.floor(Date.now() / 1000), took, heardSec !== null);
+  const entry = addReadLog(reading, t.bookId, t.chapter, Math.floor(Date.now() / 1000), took, heardSec !== null);
   store.saveReading(reading);
+  // The entry is in the old field now (saved with the count); the DB module puts it in the user-data DB and then drops
+  // it from the field. Not awaited: the order of the count, the celebration and the sync request stays.
+  const log = window.readingLog;
+  if (entry && log && log.hasIndexedDB()) void log.moveEntry(entry);
   // 장을 세면 바로 동기화한다. 화면으로 읽은 장은 마지막 화면의 절이 10초 보인 뒤에 세므로 맨 아래 동기화가 먼저 실행되고, 화면을
   // 잠그고 듣는 동안에는 다른 화면으로 옮기거나 맨 아래에 이르는 일이 없다(ADR-079 §1)
   window.driveSync?.scheduleUpload(heardSec === null ? "screen-count" : "audio-count");
