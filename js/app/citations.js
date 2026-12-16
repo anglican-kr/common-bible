@@ -69,7 +69,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       .join(";");
   }
 
-  const { el, clearNode, hangingQuoteClass, wrapQuoteRuns, headerIcon, HEADER_ICON_PATHS, isSmallLayout } = window.appHelpers;
+  const { el, clearNode, hangingQuoteClass, wrapQuoteRuns, verseRuns, fillMissingQuotes, headerIcon, HEADER_ICON_PATHS, isSmallLayout } = window.appHelpers;
   const { barBottom, onBarResize } = window.appBars;
   const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 
@@ -900,13 +900,20 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
    * @param {ReadonlyArray<BibleVerse>} verses
    * @param {Set<number> | null} [highlightedNumbers] verse numbers to mark as
    *   the originally-cited slice (full-chapter expanded view).
+   * @returns {HTMLElement[][]} each verse's lines, in the order of `verses` — the cited slice fills in the quotes it lost
+   *   (`fillMissingQuotes`, ADR-022 §6 「기본 본문」)
    */
   function _renderVerses(container, verses, highlightedNumbers) {
     const article = el("article", { className: "chapter-text cite-sheet-article", lang: "ko" });
     let isFirst = true;
     let prevVerseEndType = null;
+    /** @type {HTMLElement[][]} */
+    const linesOf = [];
 
     for (const v of verses) {
+      /** @type {HTMLElement[]} */
+      const verseLines = [];
+      linesOf.push(verseLines);
       const segs = v.segments || [{ type: "prose", text: v.text || "" }];
       const startsWithPoetry = segs[0]?.type === "poetry";
       const isCited = !!(highlightedNumbers && highlightedNumbers.has(v.number));
@@ -973,6 +980,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
             _appendLineText(span, line);
           }
           article.appendChild(span);
+          verseLines.push(span);
           isFirstLine = false;
         }
         prevSegType = seg.type;
@@ -984,6 +992,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
 
     wrapQuoteRuns(article);   // a quote stays on the line of the letters beside it (ADR-053 §2)
     container.appendChild(article);
+    return linesOf;
   }
 
   /**
@@ -1046,6 +1055,10 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       if (p.endCh) chapters.add(p.endCh);
     }
     const sortedChapters = [...chapters].sort((a, b) => a - b);
+    // The cited slice's verses in order, with the chapter file each comes from and its lines — the runs that follow each other
+    // in the text get back the quotes the slice cut off (ADR-022 §6 「기본 본문」). The whole chapter (expanded) gets none.
+    /** @type {Array<{ chapter: number, verses: ReadonlyArray<BibleVerse>, verse: BibleVerse, lines: HTMLElement[] }>} */
+    const picks = [];
 
     for (let ci = 0; ci < sortedChapters.length; ci++) {
       const ch = sortedChapters[ci];
@@ -1075,13 +1088,17 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
             _renderVerses(container, data.verses, cited);
           }
         } else {
-          _renderVerses(container, slice.length > 0 ? slice : (relocated?.verses ?? []), null);
+          const shown = slice.length > 0 || !relocated ? slice : relocated.verses;
+          const home = slice.length > 0 || !relocated ? { chapter: ch, verses: data.verses }
+            : { chapter: relocated.fromChapter, verses: relocated.chapterData.verses };
+          _renderVerses(container, shown, null).forEach((lines, i) => picks.push({ ...home, verse: shown[i], lines }));
         }
       } catch (_) {
         container.appendChild(el("p", { className: "cite-sheet-error" },
           `${parsed.abbr} ${ch}장을 불러오지 못했습니다.`));
       }
     }
+    if (!expanded) fillMissingQuotes(verseRuns(picks).map((run) => run.flatMap((i) => picks[i].lines)));
   }
 
   /**
