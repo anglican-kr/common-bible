@@ -1622,9 +1622,10 @@ def test_quiet_pull_asks_the_change_list_and_lists_only_after_a_change(browser, 
         page_b.context.close()
 
 
-def test_turning_to_the_device_after_20s_receives_at_once(browser, fake_drive, fake_oauth):
-    """20초 넘게 입력이 없던 기기에 입력이 오면 다른 기기의 변경을 바로 받는다(ADR-079 §1). B는 터치 기기라 기본 받기는 30초가
-    지나야 하므로, B의 시계를 21초 앞당긴 뒤 키 하나를 누르면 받는 것은 입력 때문이다."""
+def test_turning_to_the_device_after_60s_receives_at_once(browser, fake_drive, fake_oauth):
+    """입력이 없던 기기(터치 기기는 60초)에 입력이 오면 다른 기기의 변경을 바로 받는다(ADR-079 §1). B의 시계를 61초 앞당기면
+    기본 받기가 한 번 돌고, 다음 기본 받기는 30초 뒤다. 그사이 A가 북마크를 더한 뒤 B에서 키 하나를 누르면, 받는 것은 입력
+    때문이다."""
     fake_drive.reset()
     page_a = _make_page(browser, fake_drive, fake_oauth)
     page_b = _make_page(browser, fake_drive, fake_oauth, has_touch=True, is_mobile=True)
@@ -1635,11 +1636,11 @@ def test_turning_to_the_device_after_20s_receives_at_once(browser, fake_drive, f
             _enable_sync(page)
             _wait_idle(page)
         assert not page_b.evaluate("() => document.documentElement.classList.contains('os-desktop')"), "B는 PC가 아니다"
+        page_b.clock.fast_forward(61_000)   # 입력 없이 61초: 기본 받기가 한 번 돈다
+        _wait_idle(page_b)
+        page_b.wait_for_timeout(3_500)   # 받기의 3초 건너뛰기를 넘긴다
         _add_bookmark(page_a, "Exodus 3")
         _sync_now(page_a)
-
-        page_b.clock.fast_forward(21_000)
-        page_b.wait_for_timeout(1_000)
         assert "Exodus 3" not in _bookmark_names(page_b), "기본 받기는 아직이다"
         pulls = page_b.evaluate("() => (window.syncDebugLog.dump().match(/\\] PULL$/gm) || []).length")
         page_b.keyboard.press("Shift")

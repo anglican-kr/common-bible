@@ -129,8 +129,8 @@ document.addEventListener("visibilitychange", () => {
     _enforceAudioSoftCap();
   } else if (document.visibilityState === "visible") {
     // Sync when the user returns to this tab, so changes made on another device show without a reload and what this
-    // device saved meanwhile goes up. pollSync drops it when a sync ended within POLL_THROTTLE_MS (3 s), so rapid tab
-    // switches don't fan out into back-to-back cycles, and pulls again 4 s and 10 s later (drive-sync.js, ADR-079 §1).
+    // device saved meanwhile goes up. pollSync drops it when a sync ended within POLL_THROTTLE_MS (15 s), so rapid tab
+    // switches don't fan out into back-to-back cycles, and receives now and 4 s and 10 s later (drive-sync.js, ADR-079 §1).
     window.driveSync?.pollSync?.();
   }
 });

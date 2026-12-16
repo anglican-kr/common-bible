@@ -145,14 +145,16 @@ function _pullTick() {
 setTimeout(_pullTick, _isDesktop() ? DESKTOP_PULL_CHECK_MS : PULL_CHECK_MS);
 
 // ── Receive when the user turns to this device (ADR-079 §1) ─────────────────────
-// 20초 넘게 입력이 없던 기기를 다시 만지거나 앱으로 돌아오면 다른 기기의 변경을 바로 받고, 4초와 10초 뒤에 한 번씩 더 받는다
-// (사용자 결정 2026-12-16). 다른 기기가 올린 변경은 드라이브의 변경 목록에 1.0-3.7초 늦게 보이므로(2026-12-16 아이폰에서 잼),
-// 바로 받은 것에 없던 변경을 뒤의 두 번이 받는다.
+// 입력이 없던 기기를 다시 만지거나 앱으로 돌아오면 다른 기기의 변경을 바로 받고, 4초와 10초 뒤에 한 번씩 더 받는다(사용자 결정
+// 2026-12-16). 다른 기기가 올린 변경은 드라이브의 변경 목록에 1.0-3.7초 늦게 보이므로(2026-12-16 아이폰에서 잼), 바로 받은
+// 것에 없던 변경을 뒤의 두 번이 받는다. 쉰 시간의 기준은 PC 20초, 그 밖의 기기 60초다: 휴대폰으로 읽는 사람은 한 화면에
+// 20-40초를 쓰므로, 20초면 화면을 넘길 때마다 받아 모바일 데이터가 3-4배가 된다(리뷰 2026-12-16).
 // Each pull is dropped by requestSync when any cycle ended within ATTENTION_THROTTLE_MS. A new start clears the follow-ups
 // still waiting, so they never pile up in a page; each tab has its own, and the sync lock lets one cycle run at a time.
 // The input listeners are passive and only compare a timestamp; pointermove is heard only with a fine pointer (on a
 // touch screen it comes with touchstart, which is heard anyway).
 const ATTENTION_IDLE_MS = 20_000;
+const ATTENTION_IDLE_OTHER_MS = 60_000;
 const ATTENTION_THROTTLE_MS = 3_000;
 const FOLLOW_UP_MS = [4_000, 10_000];
 
@@ -173,7 +175,8 @@ function _onInput() {
   const now = Date.now();
   const idle = now - _lastInputAt;
   _lastInputAt = now;
-  if (idle < ATTENTION_IDLE_MS || !_canAsk()) return;
+  // The shorter (PC) threshold first, so an input after a short pause costs only the compare.
+  if (idle < ATTENTION_IDLE_MS || (idle < ATTENTION_IDLE_OTHER_MS && !_isDesktop()) || !_canAsk()) return;
   _pullNow();
   _scheduleFollowUps();
 }
@@ -185,16 +188,20 @@ if (window.matchMedia?.("(pointer: fine)").matches) {
   window.addEventListener("pointermove", _onInput, { capture: true, passive: true });
 }
 
-// Returning to the app (app.js visibilitychange → pollSync). A sync, not a pull: it uploads what this device saved
-// meanwhile. Dropped when a cycle that could upload ended within POLL_THROTTLE_MS — rapid tab switches do not fan out
-// into back-to-back cycles. The follow-ups are receive-only. The return counts as input, so the first touch after it
-// does not start another pull. User actions (scheduleUpload after a local edit) bypass the throttle.
-const POLL_THROTTLE_MS = 3_000;
+// Returning to the app (app.js visibilitychange → pollSync). First a sync that uploads what this device saved meanwhile,
+// dropped when a cycle that could upload ended within POLL_THROTTLE_MS (it lists every file, so rapid tab switches do
+// not fan out into back-to-back listings). Then a pull and the two follow-ups: when the sync started, the machine is
+// SYNCING and drops the pull (the running cycle receives too); when the sync was dropped, the pull (one change-list
+// request) runs unless a cycle ended within ATTENTION_THROTTLE_MS. The return counts as input, so the first touch after
+// it does not start another pull. User actions (scheduleUpload after a local edit) bypass the throttle.
+const POLL_THROTTLE_MS = 15_000;
 
 function _onReturn() {
   _lastInputAt = Date.now();
   _machine.requestSync({ throttleMs: POLL_THROTTLE_MS });
-  if (_canAsk()) _scheduleFollowUps();
+  if (!_canAsk()) return;
+  _pullNow();
+  _scheduleFollowUps();
 }
 
 // ── Reading position after reading stops (ADR-079 §1) ────────────────────────────

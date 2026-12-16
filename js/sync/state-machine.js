@@ -63,6 +63,8 @@ const S = Object.freeze({
 const MAX_REAUTH    = 3;
 const MAX_NET_RETRIES = 5; // 5 retries → delays 1s/2s/4s/8s/16s; on the 6th failure a network one parks in OFFLINE, an HTTP one goes back to IDLE
 const MAX_REDIRECT_ATTEMPTS = 3;
+// A receive-only request reconnects from OFFLINE (a token refresh) at most this often, however soon pulls follow.
+const PULL_RECOVER_MS = 30_000;
 const REDIRECT_ATTEMPTS_KEY = "bible-drive-redirect-attempts";
 // The Web Lock one sync cycle holds from the account check to its last Drive request (2단계 계획 해석 4).
 const SYNC_LOCK_NAME = "bible-drive-sync";
@@ -113,8 +115,9 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // Whether the running cycle is receive-only. A non-pull poll arriving during it is not served by it (it uploads
   // nothing), so it is kept for one more cycle like a user-driven request.
   let _cyclePull = false;
-  // When a receive-only request last tried to reconnect from OFFLINE (NET_RECOVERED). Pulls ask every 5-10 s, and each
-  // reconnect is a token refresh — so from OFFLINE a pull reconnects at most once per its throttle window.
+  // When a receive-only request last tried to reconnect from OFFLINE (NET_RECOVERED). Pulls ask every few seconds (3 s
+  // apart when the user turns to the device, ADR-079 §1), and each reconnect is a token refresh — so from OFFLINE a pull
+  // reconnects at most once per PULL_RECOVER_MS, or per its throttle window when that is longer.
   let _lastPullRecoverAt = 0;
   // Set when a merged doc was refused for lack of room and the notice was shown. While storage stays full every cycle
   // is refused again — and cycles run on each scroll stop and chapter change — so the notice is shown once until a
@@ -1093,7 +1096,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     // OFFLINE waits for the `online` event, which never fires on a device that stayed online (requests
     // that kept failing while connected) — any request retries from there instead. A pull does so once per its window.
     if (_state === S.OFFLINE && navigator.onLine) {
-      if (pull && typeof throttleMs === "number" && Date.now() - _lastPullRecoverAt < throttleMs) return;
+      if (pull && typeof throttleMs === "number" && Date.now() - _lastPullRecoverAt < Math.max(throttleMs, PULL_RECOVER_MS)) return;
       if (pull) _lastPullRecoverAt = Date.now();
       dispatch({ type: "NET_RECOVERED" });
       return;

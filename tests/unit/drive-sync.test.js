@@ -3,9 +3,10 @@
 //
 // drive-sync.js is the facade over the state machine. What is unit-tested here is WHEN it asks the machine for a cycle
 // (ADR-079 §1): the receive-only check while the page shows (PC every 10 s, other devices every 30 s), the pull when
-// the user turns to the device after 20 s without input or returns to the app (now, then 4 s and 10 s later), and the
-// reading position's sync 10 s after the last save, at most once a minute. The whole file runs in a vm with a fake
-// clock (setTimeout, setInterval, Date.now), a stub machine that records requestSync, and stub window and document.
+// the user turns to the device after a time without input or returns to the app (now, then 4 s and 10 s later), and the
+// reading position's sync 10 s after the last save, at most once a minute. The idle time before an input counts is 20 s
+// on a PC and 60 s elsewhere. The whole file runs in a vm with a fake clock (setTimeout, setInterval, Date.now), a stub
+// machine that records requestSync, and stub window and document.
 // What a cycle does is state-machine.test.js's and cycle.test.js's.
 
 import { test } from "node:test";
@@ -153,8 +154,8 @@ test("기본 간격: 가려진 페이지와 로그인하지 않은 페이지는 
 
 // ── Turning to the device ───────────────────────────────────────────────────
 
-test("입력: 20초 넘게 입력이 없다가 입력이 오면 바로 받고(throttleMs 3000), 4초와 10초 뒤에 한 번씩 더 받는다", () => {
-  const h = loadDriveSync();
+test("입력: PC는 20초 넘게 입력이 없다가 입력이 오면 바로 받고(throttleMs 3000), 4초와 10초 뒤에 한 번씩 더 받는다", () => {
+  const h = loadDriveSync({ desktop: true });
   h.clock.advance(25_000);
   const t = h.clock.now();
   h.fire("pointerdown");
@@ -162,8 +163,21 @@ test("입력: 20초 넘게 입력이 없다가 입력이 오면 바로 받고(th
   assert.deepEqual(h.asked(3_000, { from: t }), [0, 4_000, 10_000]);
 });
 
-test("입력: 20초가 안 되어 온 입력은 받지 않는다 — 입력마다 마지막 입력 시각을 새로 적는다", () => {
+test("입력: PC가 아닌 기기는 60초 넘게 입력이 없었을 때만 받는다 — 읽다가 화면을 넘기는 입력마다 받지 않는다", () => {
   const h = loadDriveSync();
+  h.clock.advance(59_000);
+  h.fire("touchstart");   // 페이지를 연 뒤 59초
+  h.clock.advance(15_000);
+  assert.deepEqual(h.asked(3_000), [], "60초가 안 되었다");
+  h.clock.advance(46_000);   // 마지막 입력 뒤 61초
+  const t = h.clock.now();
+  h.fire("touchstart");
+  h.clock.advance(15_000);
+  assert.deepEqual(h.asked(3_000, { from: t }), [0, 4_000, 10_000]);
+});
+
+test("입력: 기준보다 짧게 쉰 뒤의 입력은 받지 않는다 — 입력마다 마지막 입력 시각을 새로 적는다", () => {
+  const h = loadDriveSync({ desktop: true });
   h.clock.advance(19_000);
   h.fire("keydown");   // 페이지를 연 뒤 19초
   h.clock.advance(19_000);
@@ -197,13 +211,13 @@ test("입력: 받는 입력은 pointerdown, keydown, wheel, touchstart이고, po
 });
 
 test("입력: 가려졌거나 로그인하지 않았으면 받지 않고, 4초와 10초 뒤의 받기도 그때 가려졌거나 로그아웃했으면 하지 않는다", () => {
-  const signedOut = loadDriveSync({ signedIn: false });
+  const signedOut = loadDriveSync({ desktop: true, signedIn: false });
   signedOut.clock.advance(21_000);
   signedOut.fire("pointerdown");
   signedOut.clock.advance(15_000);
   assert.deepEqual(signedOut.asked(3_000), []);
 
-  const h = loadDriveSync();
+  const h = loadDriveSync({ desktop: true });
   h.clock.advance(21_000);
   const t = h.clock.now();
   h.fire("pointerdown");
@@ -218,25 +232,27 @@ test("입력: 가려졌거나 로그인하지 않았으면 받지 않고, 4초�
 
 // ── Returning to the app ────────────────────────────────────────────────────
 
-test("앱으로 돌아올 때: pollSync는 보통 동기화를 3초 건너뛰기로 요청하고, 4초와 10초 뒤에 받는다", () => {
+test("앱으로 돌아올 때: pollSync는 보통 동기화를 15초 건너뛰기로, 이어 받기를 3초 건너뛰기로 요청하고, 4초와 10초 뒤에 받는다", () => {
   const h = loadDriveSync();
   h.clock.advance(60_000);
   const t = h.clock.now();
   h.driveSync.pollSync();
   h.clock.advance(15_000);
-  assert.deepEqual(h.asked(3_000, { pull: false, from: t }), [0], "보통 동기화(올리기까지)다");
-  assert.deepEqual(h.asked(3_000, { from: t }), [4_000, 10_000]);
+  assert.deepEqual(h.asked(15_000, { pull: false, from: t }), [0], "보통 동기화(올리기까지)다");
+  assert.deepEqual(h.asked(3_000, { from: t }), [0, 4_000, 10_000]);
+  const order = h.requests.filter((r) => r.at === t && [15_000, 3_000].includes(r.opts.throttleMs)).map((r) => r.opts.pull === true);
+  assert.deepEqual(order, [false, true], "보통 동기화를 먼저 요청한다: 그것이 돌면 받기는 버려지고, 건너뛰면 받기가 돈다");
 });
 
 test("앱으로 돌아올 때: 돌아온 것이 입력의 기준이 되어, 바로 뒤의 첫 입력은 다시 받지 않는다", () => {
-  const h = loadDriveSync();
+  const h = loadDriveSync({ desktop: true });
   h.clock.advance(60_000);
   const t = h.clock.now();
   h.driveSync.pollSync();
   h.clock.advance(500);
   h.fire("touchstart");
   h.clock.advance(15_000);
-  assert.deepEqual(h.asked(3_000, { from: t }), [4_000, 10_000]);
+  assert.deepEqual(h.asked(3_000, { from: t }), [0, 4_000, 10_000]);
 });
 
 test("뒤따르는 받기는 쌓이지 않는다 — 새로 받기를 시작하면 기다리던 4초와 10초 뒤의 받기를 지우고 다시 잡는다", () => {
@@ -247,8 +263,8 @@ test("뒤따르는 받기는 쌓이지 않는다 — 새로 받기를 시작하�
   h.clock.advance(2_000);
   h.driveSync.pollSync();   // 2초 뒤 다시 돌아왔다
   h.clock.advance(15_000);
-  assert.deepEqual(h.asked(3_000, { from: t }), [6_000, 12_000], "앞의 둘은 지워졌다");
-  assert.deepEqual(h.asked(3_000, { pull: false, from: t }), [0, 2_000]);
+  assert.deepEqual(h.asked(3_000, { from: t }), [0, 2_000, 6_000, 12_000], "앞의 뒤따르는 둘은 지워졌다");
+  assert.deepEqual(h.asked(15_000, { pull: false, from: t }), [0, 2_000]);
 });
 
 // ── Reading position ────────────────────────────────────────────────────────
