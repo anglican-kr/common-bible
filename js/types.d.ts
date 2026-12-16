@@ -406,6 +406,23 @@ export interface BibleIdb {
   done: (tx: IDBTransaction) => Promise<void>;
 }
 
+// ── Read log in the user-data DB (js/sync/reading-log.js, 5단계 계획 작업 2) ──────
+// DB "bible-user-data" v1: "reading-log" (key = the entry's JSON text), "meta" (key "db" = the DB id), "uploaded".
+
+export interface ReadingLogApi {
+  USER_DATA_DB: IdbSpec;
+  /** Puts the well-formed entries in one transaction, each once under its JSON text; rejects when the DB cannot be opened or the commit fails. */
+  putMany: (entries: unknown[]) => Promise<void>;
+  /** Puts the entry, then takes it out of the old field (syncStoreV2.dropLogEntry). true when both went through; never rejects (LOG_DB_FAIL at "move", once until it succeeds). */
+  moveEntry: (entry: ReadingLogEntry) => Promise<boolean>;
+  /** One read-write transaction: the DB id (made when missing), the old field's entries the DB lacks put, every entry in merge order. Rejects on failure. */
+  snapshot: (legacy: unknown) => Promise<{ id: string; entries: ReadingLogEntry[] }>;
+  /** Every entry, read-only, in merge order. */
+  all: () => Promise<ReadingLogEntry[]>;
+  /** The page has indexedDB; false: the cycle and countVisit keep the log in the old field (해석 7). */
+  hasIndexedDB: () => boolean;
+}
+
 // ── Refresh Token Store (Phase 2h 단계 1) ────────────────────────────────────
 // AES-GCM encrypted IndexedDB persistence for OAuth refresh tokens.
 
@@ -2088,6 +2105,7 @@ declare global {
     syncAccounts: SyncAccountsApi;
     syncDriveFiles: SyncDriveFilesApi;
     syncDriveBook: SyncDriveBookApi;
+    readingLog: ReadingLogApi;
     syncCleanup: SyncCleanupApi;
     syncCycle: SyncCycleApi;
     syncDebugLog: SyncDebugLog;

@@ -226,8 +226,9 @@ function fireAllPending(pending) {
 }
 
 // ── Minimal in-memory IndexedDB ──────────────────────────────────────────────
-// Just enough surface for refresh-store.js: open() + transaction(name).objectStore(name)
-// + get/put/delete returning IDBRequest-shaped objects. CryptoKey values are
+// Just enough surface for refresh-store.js and reading-log.js: open() + transaction(name).objectStore(name)
+// + get/put/delete/getAll returning IDBRequest-shaped objects. An open with a version lower than the stored one fails
+// with VersionError, as in a browser after a later build raised the version. CryptoKey values are
 // stored by reference (no structured-clone) which is fine for unit tests.
 
 function makeFakeIndexedDB() {
@@ -235,6 +236,8 @@ function makeFakeIndexedDB() {
   const databases = new Map();
   // Read-write transactions left to fail while committing (QuotaExceededError, changes rolled back).
   let failCommits = 0;
+  /** @type {Set<string>} DB names whose opens fail (_failOpens), as in a private window or a broken DB */
+  const failedOpens = new Set();
 
   /** @param {Promise<void>} [ready] the transaction has started (an earlier read-write one has finished) */
   function _fireAsync(req, fn, onSettled, ready = Promise.resolve()) {
@@ -273,6 +276,11 @@ function makeFakeIndexedDB() {
       delete(key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
         fire(req, () => { map.delete(key); return undefined; });
+        return req;
+      },
+      getAll() {
+        const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+        fire(req, () => [...map.values()]);
         return req;
       },
     };
@@ -355,6 +363,16 @@ function makeFakeIndexedDB() {
       };
       Promise.resolve().then(() => {
         let record = databases.get(name);
+        const refused = failedOpens.has(name)
+          ? new DOMException(`${name} cannot be opened`, "UnknownError")
+          : record && record.version > version
+            ? new DOMException(`${name}: version ${version} is less than ${record.version}`, "VersionError")
+            : null;
+        if (refused) {
+          req.error = refused;
+          if (req.onerror) req.onerror({ target: req });
+          return;
+        }
         const isUpgrade = !record || record.version < version;
         if (!record) {
           record = { version: 0, stores: new Map() };
@@ -383,6 +401,10 @@ function makeFakeIndexedDB() {
     _reset: () => databases.clear(),
     /** The next read-write transaction aborts while committing, as on a full disk. */
     _failNextCommit: () => { failCommits++; },
+    /** Every open of this DB fails (UnknownError) until _allowOpens. @param {string} name */
+    _failOpens: (name) => { failedOpens.add(name); },
+    /** @param {string} name */
+    _allowOpens: (name) => { failedOpens.delete(name); },
   };
 }
 
@@ -456,6 +478,45 @@ export function loadStoreV2({ initialStorage = {}, clock } = {}) {
   ctx.window = ctx;
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   return { store: ctx.syncStoreV2, localStorage };
+}
+
+// ── reading-log loader (js/sync/reading-log.js, 5단계 계획 작업 2) ─────────────
+// One page: js/idb.js, the real store-v2.js and reading-log.js in one vm context. `fakeDb` is the fake IndexedDB of an
+// earlier load (another tab of the same origin, or the same page reloaded); `fakeDb: null` is a page with no indexedDB.
+// localStorage is the page's own (initialStorage): the tests that share a DB do not share the old field.
+
+const READING_LOG_PATH = path.resolve(__dirname, "../../js/sync/reading-log.js");
+
+/**
+ * @param {{ initialStorage?: Record<string, string>, fakeDb?: ReturnType<typeof makeFakeIndexedDB> | null }} [opts]
+ */
+export function loadReadingLog({ initialStorage = {}, fakeDb } = {}) {
+  const fake = fakeDb === undefined ? makeFakeIndexedDB() : fakeDb;
+  const localStorage = makeLocalStorage(initialStorage);
+  const debugLog = makeDebugLogStub();
+  /** @type {Record<string, unknown>} */
+  const ctx = {
+    localStorage,
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, Promise,
+    console, Error, DOMException, isNaN, parseInt,
+    crypto: globalThis.crypto, Uint8Array,
+    setTimeout, clearTimeout,
+    syncDebugLog: debugLog,
+  };
+  if (fake) ctx.indexedDB = fake.indexedDB;
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
+  vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(READING_LOG_PATH, "utf8")), ctx, { filename: "reading-log.js" });
+  return {
+    readingLog: ctx.readingLog,
+    store: ctx.syncStoreV2,
+    idb: ctx.bibleIdb,
+    fakeDb: fake,
+    localStorage,
+    logEntries: debugLog.entries,
+  };
 }
 
 // ── accounts loader (js/sync/accounts.js, ADR-082) ───────────────────────────
