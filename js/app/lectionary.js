@@ -3450,15 +3450,26 @@ function buildRiteRubric(text, propers) {
     p.textContent = text;
     return p;
   }
-  const button = el("button", { type: "button", className: "rite-propers-link", "aria-haspopup": "dialog" }, link.phrase);
-  button.addEventListener("click", () => propers(link.part, button));
-  p.append(text.slice(0, link.at), button, text.slice(link.at + link.phrase.length));
+  // 글과 함께 줄바꿈하는 인라인 요소다. <button>은 inline-block이라 말이 통째로 다음 줄로 내려가고 앞 줄이 일찍 끊겼다(PR #981 리뷰).
+  // 그래서 Enter와 Space를 직접 받는다. 문서의 keydown(app.js의 Space 재생, citations.js의 칩)까지 올라가지 않게 막는다
+  const trigger = el("span", { className: "rite-propers-link", role: "button", tabindex: "0", "aria-haspopup": "dialog" }, link.phrase);
+  trigger.addEventListener("click", () => propers(link.part, trigger));
+  trigger.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    e.stopPropagation();
+    propers(link.part, trigger);
+  });
+  p.append(text.slice(0, link.at), trigger, text.slice(link.at + link.phrase.length));
   return p;
 }
 
 // ── 「절기에 맞는 다른 …」 시트(ADR-086 §9) ─────────────
 // 모양과 동작은 인용 시트(citations.js, ADR-022)와 같다: 작은 화면은 아래 시트(끌어서 높이), 큰 화면은 오른쪽 패널(왼쪽 끝을 끌어 폭). 닫는 움직임이
 // 끝난 뒤에 숨긴다. 본문은 열 때마다 새로 그려, 다시 열면 처음 상태(맨 위만 펼침)다.
+// 시트는 한 번에 하나다. 이 시트를 열면 인용 시트를 닫고, 인용 시트를 열면 이 시트를 닫는다(`closePropersSheet`). 둘 다 z-index가 같아 나중에
+// 연 인용 시트가 이 시트 밑에 열렸다(PR #981 리뷰). Esc는 이 시트의 틀이 받지 않고 app.js의 Esc 차례가 `window.closePropersSheet`로 닫는다.
+// 위에 열린 층(설정 팝오버, 날짜 고르기 판, 업데이트 창)을 닫은 같은 Esc가 이 시트까지 닫지 않게 한다
 
 /** 맨 위 특정문의 제목 줄에 붙이는 표시(사용자 결정 2026-12-16) */
 const PROPERS_TODAY_LABEL = "이 날의 절기";
@@ -3478,7 +3489,7 @@ function propersSheetOverlay() {
   const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
   const overlay = createOverlay({
     panel: sheet,
-    closeOnEsc: true,
+    closeOnEsc: false,
     initialFocus: () => document.getElementById("propers-sheet-close"),
     onOpen: () => {
       if (propersCloseTimer) { clearTimeout(propersCloseTimer); propersCloseTimer = null; }
@@ -3503,6 +3514,18 @@ function propersSheetOverlay() {
   if (resize) attachSheetResize(resize, sheet);
   return overlay;
 }
+
+/**
+ * 열린 시트를 닫는다. 닫는 길은 닫기 단추와 같아(`overlay.close`) 포커스가 누른 말로 돌아간다. 열려 있지 않으면 false다. app.js의 Esc 차례와
+ * 인용 시트를 여는 `openCiteSheet`가 부른다.
+ * @returns {boolean}
+ */
+function closePropersSheet() {
+  if (!propersOverlay?.isOpen) return false;
+  propersOverlay.close();
+  return true;
+}
+window.closePropersSheet = closePropersSheet;
 
 /**
  * 시트의 특정문 하나: 제목 줄 단추와 그 아래의 글. 단추를 누르면 그 자리에서 글이 펼쳐지고 다시 누르면 접힌다(`aria-expanded`). 꺾쇠는 부마다
@@ -3565,6 +3588,8 @@ function openPropersSheet(doc, seasonId, part, opener) {
   body.scrollTop = 0;
   sheet.style.height = "";
   sheet.style.width = "";
+  // 시트는 한 번에 하나: 인용 시트를 그 닫는 길로 먼저 닫는다(포커스 되돌림과 상태 정리가 돈다)
+  window.appCitations?.closeCiteSheet();
   overlay.open(opener);
 }
 

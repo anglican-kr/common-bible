@@ -2313,6 +2313,8 @@ declare global {
     closeChapterPopover?: () => void;
     /** 캘린더의 날짜 고르기 판을 닫는다(calendar.js, ADR-038 §2). 캘린더 모듈을 받기 전에는 없다. */
     closeCalendarPicker?: () => boolean;
+    /** 감사성찬례 예식문의 「절기에 맞는 다른 …」 시트를 닫는다(lectionary.js, ADR-086 §9). 열려 있지 않으면 false. app.js의 Esc와 인용 시트가 부른다. */
+    closePropersSheet?: () => boolean;
     /** 판이 열린 채 다시 그린 상단 바의 새 단추를 판의 단추로 삼는다(calendar.js `adoptPickerTrigger`). 캘린더 모듈을 받기 전에는 없다. */
     adoptCalendarPickerTrigger?: (trigger: HTMLElement, view: "month" | "list" | "lectionary") => boolean;
     closeBookmarkDrawer?: () => void;

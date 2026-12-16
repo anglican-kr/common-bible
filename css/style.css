@@ -6141,13 +6141,12 @@ body.cites-shown .note-anchor--variant:focus-visible {
   color: var(--text-secondary);
 }
 /* 안내 안의 「절기에 맞는 다른 …」(ADR-086 §9): 붉은 안내의 글 그대로 밑줄을 그어 누를 수 있음을 보인다. 글 안의 단추라 누르는 자리는 글줄의
-   높이다(WCAG 2.5.8의 글 안 예외) */
+   높이다(WCAG 2.5.8의 글 안 예외). An inline span (role="button"), not a <button>: a button is inline-block, so the whole
+   phrase dropped to the next line and the line before broke early. The vertical padding widens the touch area without
+   changing the line height (inline boxes do not grow the line box). */
 .rite-propers-link {
-  padding: 0;
-  border: none;
-  background: none;
+  padding: 0.3em 0;
   color: inherit;
-  font: inherit;
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;

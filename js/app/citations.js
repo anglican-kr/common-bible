@@ -1227,6 +1227,9 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     // return-focus stays the first opener (ADR-032).
     sheet.style.height = "";
     sheet.style.width = "";
+    // One sheet at a time: close the eucharist rite's propers sheet (ADR-086 §9) through its own close path first. Both
+    // sheets share z-index 60 and the propers sheet comes later in the DOM, so this one would open unseen under it.
+    window.closePropersSheet?.();
     _citeSheetOverlay.open(returnFocusEl);
     _updateSheetHeader();
 
