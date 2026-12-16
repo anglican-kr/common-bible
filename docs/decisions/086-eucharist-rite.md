@@ -33,7 +33,7 @@
 
 - **형식은 주소가 정한다.** 감사성찬례 탭의 주소에 `rite=1`이 있으면 예식문이고(`/lectionary/YYYY-MM-DD?rite=1`), 없으면 독서만이다. 받은 링크는 받는 사람의 설정과 상관없이 보낸 사람의 형식으로 본다(ADR-041 §4의 원칙, ADR-059 §1과 같다).
 - **설정은 탭을 여는 형식을 정한다.** 캘린더, 시작 화면, 성무일과 탭에서 연 감사성찬례 탭은 설정의 형식이다. 감사성찬례 탭과 성무일과 탭 사이의 링크는 가는 탭의 설정을 따른다. 설정을 바꾸면 설정을 따라 연 탭만 새 설정을 따르고, 설정과 다른 형식으로 연 주소는 그대로다(ADR-059 §1과 같다).
-- **고른 형식과 양식도 주소에 적는다.** 이름은 `form`(형식), `kyrie`(기원송가), `creed`(신앙고백), `intercession`(교회와 세상을 위한 기도), `ep`(성찬기도), `acclamation`(기념환호송), `sanctus`(2형식의 거룩하시다), `decalogue`(사순절의 죄의 고백), `veneration`(성 금요일의 십자가 경배), `litany`(대연도), `vigil`(부활밤의 구약 독서)이고, 연중 특정문의 번호는 `exhort`, `alleluia`, `peace`, `offertory`, `preface`, `postcomm`, `blessing`이다. 값은 1부터이고, 처음 값이면 적지 않는다. 다른 탭의 `collect`, `invitatory` 같은 이름과 뜻이 겹치지 않는다.
+- **고른 형식과 양식도 주소에 적는다.** 이름은 `form`(형식), `kyrie`(기원송가), `creed`(신앙고백), `intercession`(교회와 세상을 위한 기도), `ep`(성찬기도), `acclamation`(기념환호송), `sanctus`(2형식의 거룩하시다), `decalogue`(사순절의 죄의 고백), `veneration`(성 금요일의 십자가 경배), `litany`(대연도), `vigil`(부활밤의 구약 독서)이고, 연중 특정문의 번호는 `exhort`, `alleluia`, `peace`, `offertory`, `preface`, `postcomm`, `blessing`이다. 값은 1부터이고, 처음 값이면 적지 않는다. 이름은 구현 계획(`docs/design/eucharist-rite-plan.md` 「Global Constraints」)에서 정했고, 다른 탭의 `prayer`, `psalm` 같은 이름과 뜻이 겹치지 않게 지었다.
 - 고른 형식과 양식은 기억하지 않는다. 날짜를 옮기면 처음 값이다(초대 시편 칩과 같다, ADR-059 §3).
 - 까닭: 예식문으로 함께 기도하려고 나눈 링크가 받는 사람에게 다른 본문이 되지 않아야 한다. 한 번 정해 두는 설정이 대부분의 사람에게 맞다.
 
