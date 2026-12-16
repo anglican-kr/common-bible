@@ -2662,3 +2662,217 @@ def test_old_sync_json_is_deleted_after_90_days(browser, fake_drive, fake_oauth)
         assert _drawer_bookmark_names(page) == ["Mine", "Old-1"]
     finally:
         page.context.close()
+
+
+# ── 읽은 때의 기록과 사용자 자료 DB(5단계 계획) ──────────────────────────────────
+
+# The page's read log: the user-data DB's entries (None when the page has no IndexedDB or the DB cannot be read) and the
+# old field `reading.log` of the sync doc (5단계 계획 해석 1, 2).
+READ_LOG = """async () => {
+    const RL = window.readingLog;
+    let db = null;
+    if (RL && RL.hasIndexedDB()) { try { db = await RL.all(); } catch { db = null; } }
+    return { db, field: window.syncStoreV2.loadReading().log || [] };
+}"""
+
+
+def _read_log(page: Page) -> dict:
+    return page.evaluate(READ_LOG)
+
+
+def _count_heard(page: Page, path: str) -> list:
+    """Open the chapter and count it as heard to the end (`chapterHeard`, the audio path), which also asks for a sync.
+    Returns the entry it added, from the DB or the old field: [t in UTC seconds, bookId, chapter, 95, 1]."""
+    _open_chapter(page, path)
+    book, ch = path.strip("/").split("/")
+    # false until the tracker runs on the chapter; true once it counted it
+    page.wait_for_function("([b, c]) => window.readingProgress.chapterHeard(b, c, 95)", arg=[book, int(ch)],
+                           timeout=10_000)
+    found: list = []
+
+    def added() -> bool:
+        got = _read_log(page)
+        found[:] = [e for e in [*(got["db"] or []), *got["field"]] if e[1:3] == [book, int(ch)]][:1]
+        return bool(found)
+    waited = 0
+    while not added():
+        assert waited < 5_000, f"{path}: no entry in the read log"
+        page.wait_for_timeout(50)
+        waited += 50
+    return found[0]
+
+
+def _wait_moved(page: Page, entries: list, timeout_ms=5_000):
+    """Wait until the DB holds exactly `entries` (any order) and the old field none."""
+    want = sorted(map(tuple, entries))
+    waited = 0
+    while True:
+        got = _read_log(page)
+        if got["db"] is not None and sorted(map(tuple, got["db"])) == want and not got["field"]:
+            return
+        assert waited < timeout_ms, f"read log: {got}"
+        page.wait_for_timeout(50)
+        waited += 50
+
+
+def _log_name(device_id: str, entry: list) -> str:
+    """This device's read-log file of the UTC year the entry was counted in (drive-files.js `ownFiles`)."""
+    year = datetime.datetime.fromtimestamp(entry[0], datetime.timezone.utc).year
+    return f"{PREFIX}reading-log-{device_id}-{year}.json"
+
+
+def _wait_file(page: Page, fake_drive, name: str, ok, timeout_ms=10_000):
+    """Wait until `ok(data)` holds for the data of the file `name`, then for the cycle to finish."""
+    waited = 0
+    while True:
+        body = fake_drive.body_named(name)
+        data = body.get("data") if isinstance(body, dict) else None
+        if data is not None and ok(data):
+            break
+        assert waited < timeout_ms, f"{name}: {body}"
+        page.wait_for_timeout(100)
+        waited += 100
+    _wait_idle(page)
+
+
+def _same_entries(*entries):
+    """An `ok` for `_wait_file`: the file holds these entries, in any order."""
+    want = sorted(map(tuple, entries))
+    return lambda data: sorted(map(tuple, data)) == want
+
+
+def _first_request(fake_drive, since: int, file_id: str, upload: bool) -> int | None:
+    """Index in `fake_drive.requests` of the first download (`upload` false) or upload of the file after `since`."""
+    for i, (method, url) in enumerate(fake_drive.requests[since:], since):
+        if f"/files/{file_id}?" not in url:
+            continue
+        if (not upload and method == "GET" and "alt=media" in url) or (upload and "/upload/" in url and method == "PATCH"):
+            return i
+    return None
+
+
+def test_counted_read_moves_to_the_db_and_goes_up(browser, fake_drive, fake_oauth):
+    """장을 세면 그 건은 장 횟수와 함께 동기화 문서의 옛 필드에 먼저 저장되고, 사용자 자료 DB로 옮겨진 뒤 옛 필드에서 빠진다. 센
+    뒤의 동기화가 그 건을 DB에서 읽어 이 기기의 그해 읽은 때의 기록 파일에 올린다(5단계 계획 해석 2, 4)."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        assert _read_log(page) == {"db": [], "field": []}
+        entry = _count_heard(page, "/gen/25")
+        _wait_moved(page, [entry])
+        name = _log_name(_device_id(page), entry)
+        _wait_file(page, fake_drive, name, _same_entries(entry))
+        assert _read_log(page) == {"db": [entry], "field": []}, "the doc's old field does not grow"
+        device = _device_id(page)
+        assert _own_data(fake_drive, page, "progress")["counts"][device]["gen"][24] == 1
+    finally:
+        page.context.close()
+
+
+def test_counted_read_without_indexeddb_stays_in_the_old_field_and_goes_up(browser, fake_drive, fake_oauth):
+    """`indexedDB`가 없는 페이지는 4단계처럼 동작한다. 센 건은 옛 필드에 남고, 동기화가 옛 필드로 이 기기의 그해 읽은 때의 기록
+    파일을 만든다(5단계 계획 해석 7). 장을 세는 곳의 확인(`hasIndexedDB`)은 유닛 하네스로 닿지 않아 여기서 본다."""
+    fake_drive.reset()
+    ctx = browser.new_context()
+    ctx.add_init_script("Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true })")
+    page = _wire(ctx.new_page(), fake_drive, fake_oauth)
+    try:
+        _load(page)
+        assert page.evaluate("() => window.readingLog.hasIndexedDB()") is False
+        _enable_sync(page)
+        _wait_idle(page)
+        _open_chapter(page, _LONG_CHAPTER)
+        entry = _count_heard(page, "/gen/25")
+        _wait_file(page, fake_drive, _log_name(_device_id(page), entry), _same_entries(entry))
+        assert _read_log(page) == {"db": None, "field": [entry]}
+        _sync_now(page)
+        assert _read_log(page)["field"] == [entry], "the cycle keeps the log in the old field"
+    finally:
+        ctx.close()
+
+
+_DELETE_USER_DB = """() => new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase('bible-user-data');
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+})"""
+
+
+def test_db_emptied_alone_reads_own_log_file_before_uploading(browser, fake_drive, fake_oauth):
+    """읽은 때의 기록을 올린 뒤 사용자 자료 DB만 지워지면(`localStorage`는 그대로), 다시 연 앱은 DB 식별자가 파일 기록의 것과 달라
+    읽은 때의 기록 파일에 대해 적어 둔 것을 버린다. 자기 해 파일을 받아 DB에 넣은 뒤에만 그 파일을 올리므로, 파일은 모든 건을
+    담고 DB도 모든 건을 다시 갖는다(5단계 계획 해석 6). 적어 둔 것을 믿으면 빈 DB로 자기 파일을 덮어써 건을 잃는다."""
+    page = _connected_on_chapter(browser, fake_drive, fake_oauth)
+    try:
+        first = _count_heard(page, "/gen/25")
+        second = _count_heard(page, "/gen/26")
+        _wait_moved(page, [first, second])
+        name = _log_name(_device_id(page), first)
+        assert name == _log_name(_device_id(page), second)
+        _wait_file(page, fake_drive, name, _same_entries(first, second))
+        file_id = fake_drive.file_named(name)["id"]
+
+        page.evaluate(_DELETE_USER_DB)
+        assert _read_log(page) == {"db": [], "field": []}, "the entries are only on Drive now"
+        since = len(fake_drive.requests)
+        page.reload()
+        page.wait_for_function("() => window.driveSync && window.syncTransport", timeout=10_000)
+        _wait_idle(page, timeout=10_000)
+        _sync_now(page)
+        _wait_moved(page, [first, second])
+        _wait_file(page, fake_drive, name, _same_entries(first, second))
+
+        downloaded = _first_request(fake_drive, since, file_id, upload=False)
+        uploaded = _first_request(fake_drive, since, file_id, upload=True)
+        assert downloaded is not None, "the own file is read again"
+        assert uploaded is None or downloaded < uploaded, fake_drive.requests[since:]
+        assert "LOG_DB_RESET" in page.evaluate("() => window.syncDebugLog.dump()")
+    finally:
+        page.context.close()
+
+
+# Makes the user-data DB fail to open, until the page sets the flag `e2e-user-db` to "open". Other DBs open.
+_BLOCK_USER_DB = """(() => {
+    if (localStorage.getItem('e2e-user-db') === 'open') return;
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, ...rest) {
+        if (name === 'bible-user-data') throw new DOMException('e2e: the user-data DB does not open', 'UnknownError');
+        return open.call(this, name, ...rest);
+    };
+})()"""
+
+
+def test_db_that_cannot_open_keeps_the_read_and_syncs_bookmarks(browser, fake_drive, fake_oauth):
+    """사용자 자료 DB를 열지 못하면 센 건은 옛 필드에 남는다. 북마크는 그대로 올라가고, 읽은 때의 기록 파일은 받지도 올리지도
+    않는다. 알리지 않는다(5단계 계획 해석 7, 14). DB가 다시 열리면 다음 사이클이 그 건을 DB로 가져가 올린다(해석 3)."""
+    fake_drive.reset()
+    ctx = browser.new_context()
+    ctx.add_init_script(_BLOCK_USER_DB)
+    page = _wire(ctx.new_page(), fake_drive, fake_oauth)
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        page.evaluate(RECORD_SNACKBARS)
+        _open_chapter(page, _LONG_CHAPTER)
+        entry = _count_heard(page, "/gen/25")
+        _add_bookmark(page, "While-Blocked")
+        _sync_now(page)
+        me = _device_id(page)
+        assert _own_bookmark_names(fake_drive, page) == ["While-Blocked"]
+        assert [n for n in fake_drive.names() if "reading-log" in n] == [], "no read-log file goes up"
+        assert _read_log(page) == {"db": None, "field": [entry]}
+        assert _own_data(fake_drive, page, "progress")["counts"][me]["gen"][24] == 1, "the count goes up"
+        assert "LOG_DB_FAIL at:snapshot" in page.evaluate("() => window.syncDebugLog.dump()")
+        page.wait_for_timeout(500)
+        assert _snackbars(page) == [], "it tells nothing"
+
+        page.evaluate("() => localStorage.setItem('e2e-user-db', 'open')")
+        page.reload()
+        page.wait_for_function("() => window.driveSync && window.syncTransport", timeout=10_000)
+        _wait_idle(page, timeout=10_000)
+        _sync_now(page)
+        _wait_file(page, fake_drive, _log_name(me, entry), _same_entries(entry))
+        got = _read_log(page)
+        assert got["db"] == [entry]
+    finally:
+        ctx.close()

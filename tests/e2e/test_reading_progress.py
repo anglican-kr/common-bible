@@ -15,7 +15,8 @@ Covers:
   - 상단 바와 화면 아래 막대(탭 바, 오디오 바, 절 선택 바와 카운트 칩)에 가린 글은 보인 것이 아니다
   - 절 선택 모드에서도 장의 끝까지 내리면 마지막 절이 선택 바와 카운트 칩 위에 온전히 보인다
   - 장을 세면 센 시각(UTC 초)과 걸린 시간(초)을 한 건 남긴다. 나눠 읽은 장은 멈춘 기록에 둔 시간을 합하고, 오디오로 센 장은 들은
-    길이를 적는다. 시각과 걸린 시간만 바뀐 기록으로는 성서 목록을 다시 그리지 않는다(ADR-069 §2)
+    길이를 적는다. 건은 사용자 자료 DB로 옮겨 가고 옛 필드에 남지 않는다. 시각과 걸린 시간만 바뀐 기록으로는 성서 목록을 다시
+    그리지 않는다(ADR-069 §2)
   - 성서 목록의 책 링크는 읽던 장과 절로 간다(ADR-069 §4). 스크롤을 되살리는 장(뒤로 가기, 업데이트)은 `?at=`의 절로 옮기지
     않고, 업데이트 뒤에는 이어읽기가 기억한 절을 남긴다. 같은 기록으로는 성서 목록을 다시 그리지 않는다
   - 북마크 목록 맨 끝의 「읽던 위치」 폴더: 정렬과 상관없는 자리, 성서 차례와 완독 배지, 고칠 수 없음, 선택 모드(스크린 리더에도
@@ -248,19 +249,41 @@ def test_장을_떠나면_시간이_쌓이지_않는다(desktop_context):
 
 NOW_S = "() => Math.floor(Date.now() / 1000)"
 
+# The read log: the user-data DB's entries and those of the old field `reading.log` (5단계 계획 해석 2).
+READ_LOG = """async () => ({
+  db: await window.readingLog.all(),
+  field: window.syncStoreV2.loadReading().log || [],
+})"""
+
+
+def _read_log(page, timeout_ms=5_000):
+    """The entries of the read log, once the old field holds none: a counted chapter's entry is saved there with the
+    count, then put in the user-data DB and taken out of the field (5단계 계획 해석 2). The DB does not run on the
+    page's clock, so the wait is the test's own."""
+    waited = 0
+    while True:
+        got = page.evaluate(READ_LOG)
+        if not got["field"]:
+            return got["db"]
+        assert waited < timeout_ms, f"옛 필드에 건이 남았다: {got}"
+        page.wait_for_timeout(50)
+        waited += 50
+
 
 def test_장을_세면_센_시각과_걸린_시간을_남긴다(desktop_context):
     """장을 읽은 것으로 셀 때마다 읽은 때의 기록에 한 건을 더한다: 센 시각(UTC 초), 책, 장, 걸린 시간(초). 오디오로 센 건은 들은
-    길이를 걸린 시간으로 적고 끝에 1을 단다(ADR-069 §2)."""
+    길이를 걸린 시간으로 적고 끝에 1을 단다(ADR-069 §2). 건은 사용자 자료 DB로 옮겨 가고 동기화 문서의 옛 필드에는 남지 않는다
+    (드라이브 동기화 재설계 5단계 계획 해석 2)."""
     page = desktop_context.new_page()
     _open(page, "/ps/117")
     page.clock.run_for(9_000)
     assert "log" not in _reading(page)
+    assert _read_log(page) == []
     page.clock.run_for(1_000)
     counted_at = page.evaluate(NOW_S)   # 시계는 시험이 돌릴 때만 흐른다. 방금 센 순간이다
-    assert _reading(page)["log"] == [[counted_at, "ps", 117, 10]]
+    assert _read_log(page) == [[counted_at, "ps", 117, 10]]
     page.clock.run_for(30_000)   # 계속 열어 두어도 건이 늘지 않는다
-    assert len(_reading(page)["log"]) == 1
+    assert len(_read_log(page)) == 1
 
     _go(page, "/ps/116")
     _go(page, "/ps/117")
@@ -268,7 +291,7 @@ def test_장을_세면_센_시각과_걸린_시간을_남긴다(desktop_context)
     assert page.evaluate("() => window.readingProgress.chapterHeard('ps', 117, 95)") is True
     heard_at = page.evaluate(NOW_S)
     assert heard_at == counted_at + 33
-    assert _reading(page)["log"] == [[counted_at, "ps", 117, 10], [heard_at, "ps", 117, 95, 1]]
+    assert _read_log(page) == [[counted_at, "ps", 117, 10], [heard_at, "ps", 117, 95, 1]]
     assert _count(page, "ps", 117) == 2
 
 
@@ -299,7 +322,7 @@ def test_나눠_읽은_장의_걸린_시간을_합한다(desktop_context):
     page.evaluate(ITEM_TO_TOP, first["n"])
     _read_screen_by_screen(page, 10_000)
     assert _count(page, "gen", 1) == 1
-    (entry,) = _reading(page)["log"]
+    (entry,) = _read_log(page)
     assert entry[1:3] == ["gen", 1] and len(entry) == 4
     assert entry[0] > opened_at
     assert entry[3] == 23 + (entry[0] - opened_at)
