@@ -3,6 +3,7 @@
 
 // ── 감사성찬례 예식문(js/app/eucharist-rite.js) ─────────────
 // 그날의 처음 값(기원송가, 신경, 파송)과 특정문 벌을 정하고, 그날의 예식문 블록을 조립한다(설계 docs/design/eucharist-rite.md, ADR-086).
+// 특별절기 예식(양초축복, 재의 예식, 성지축복, 성 목요일, 성 금요일, 부활밤)과 사순절의 대연도, 참회연도도 여기서 붙인다(설계 §6-2).
 // 그날(`EucharistDay`)은 전례독서 화면 모델에서 `eucharistDayOf`(lectionary.js)로 만든다.
 //
 // Three blocks:
@@ -25,9 +26,12 @@
 /** @typedef {import("../types.js").EucharistGroup} EucharistGroup */
 /** @typedef {import("../types.js").EucharistProperSet} EucharistProperSet */
 /** @typedef {import("../types.js").EucharistProperPartId} EucharistProperPartId */
+/** @typedef {import("../types.js").EucharistSpecialRite} EucharistSpecialRite */
+/** @typedef {import("../types.js").EucharistLesson} EucharistLesson */
+/** @typedef {import("../types.js").ReadingSlot} ReadingSlot */
 /** @typedef {import("../types.js").RiteBlock} RiteBlock */
 
-import { parseDate, toKey, addDays, yearAnchors } from "./liturgical-engine.js";
+import { parseDate, toKey, addDays, yearAnchors, sundayCycle } from "./liturgical-engine.js";
 import { riteLineBlocks } from "./office-engine.js";
 
 const DATA_DIR = "/data";   // data-fetch.js does not export it (office-engine.js keeps its own copy too)
@@ -129,7 +133,8 @@ function eucharistDefaults(day) {
  * 안내는 싣지 않는다: 그날의 철에 맞는 파송만 싣는 앱에서 「부활절부터 성령강림주일까지는」은 가리킬 것이 없고, 성찬기도 1-4양식 끝의
  * 「269쪽 주의 기도로 계속한다」는 화면에서 바로 뒤가 주의 기도다(2형식에서 고른 1-4양식이면 그 쪽은 1형식의 것이라 오히려 틀린다).
  * 1형식 1독서 뒤의 「독서 후에 성가나 시편을 할 수 있다」는 그날의 시편이 대신하고(데이터의 `replace: "psalm"`), 2독서 뒤의 같은 안내는
- * 싣는다(설계 §6). 표에 없는 안내는 인쇄된 글 그대로이고, 예식문이 싣는 안내가 모두 표에 있는지는 실데이터 유닛이 본다.
+ * 싣는다(설계 §6). 특별절기 예식(110-146쪽)과 대연도, 참회연도(219-227쪽)의 안내도 이 표에 있다. 성지주일 복음의 해 안내(「가해」 등)는
+ * 조립이 그해의 것만 남기고 싣지 않는다. 표에 없는 안내는 인쇄된 글 그대로이고, 예식문이 싣는 안내가 모두 표에 있는지는 실데이터 유닛이 본다.
  * @type {ReadonlyMap<string, string | null>}
  */
 const EUCHARIST_RUBRIC_TEXT = new Map([
@@ -190,7 +195,79 @@ const EUCHARIST_RUBRIC_TEXT = new Map([
   ["집전자는 다음이나 다른 알맞은 기도를 할 수 있다.", "집전자는 다음이나 다른 알맞은 기도를 할 수 있습니다."],
   // 십계명(326-328쪽)
   ["십계명은 사순절이나 참회의 절기에 죄의 고백을 대신하여 할 수 있다.", "십계명은 사순절이나 참회의 절기에 죄의 고백을 대신하여 할 수 있습니다."],
-  ["여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드린다.", "여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드립니다."],
+  ["여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드린다.", "여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드립니다."],  // 특별절기 예식(110-146쪽). 성지주일의 해 안내(「가해」 등)는 조립이 싣지 않는다
+  ["성찬례는 통상대로 진행하며 신앙고백, 평화의 인사와 축복기도는 생략한다. 지금까지 성막에 모셔 둔 성체는 이 날 성찬례에서 모두 영한다. 성금요일 영성체를 위해 새로운 성체를 넉넉히 축성한다. 이제부터 부활밤 예식 전까지 시편 끝에 하는 송영은 생략한다. 예식 이후 부활밤 예식 전까지 성찬례는 드리지 않는다.",
+    "성찬례는 통상대로 진행하며 신앙고백, 평화의 인사와 축복기도는 생략합니다. 지금까지 성막에 모셔 둔 성체는 이 날 성찬례에서 모두 영합니다. 성금요일 영성체를 위해 새로운 성체를 넉넉히 축성합니다. 이제부터 부활밤 예식 전까지 시편 끝에 하는 송영은 생략합니다. 예식 이후 부활밤 예식 전까지 성찬례는 드리지 않습니다."],
+  ["세족례를 지킨다면 설교 후에 다음 말로 시작한다.", "세족례를 지킨다면 설교 후에 다음 말로 시작합니다."],
+  ["세족례를 하는 동안 적절한 성가를 부를 수 있다.", "세족례를 하는 동안 적절한 성가를 부를 수 있습니다."],
+  ["영성체후기도 후에 아래의 시편을 송영 없이 교송하며, 제대초를 치운 후 제대보를 벗기고 묵상으로 예식을 마친다. 또는 성체보존예식 후에 할 수도 있다.",
+    "영성체후기도 후에 아래의 시편을 송영 없이 교송하며, 제대초를 치운 후 제대보를 벗기고 묵상으로 예식을 마칩니다. 또는 성체보존예식 후에 할 수도 있습니다."],
+  ["성당 또는 다른 적절한 장소에 성체 모실 준비를 미리 해둔다. 예식이 끝나면 집전자는 남은 성체를 모시고 준비된 장소로 순행하며, 회중은 이때 성체성가를 부른다. 집전자는 성체를 새로 마련한 장소에 모신 후에 분향한다. 집전자는 성체를 모실 때 마태오 복음 26:30-39 또는 36-46을 봉독한다. 성체를 모신 곳을 제외한 모든 곳의 불을 끄고 조용히 퇴장한다. 성체를 모신 곳에서 밤샘기도를 할 수 있다.",
+    "성당 또는 다른 적절한 장소에 성체 모실 준비를 미리 해둡니다. 예식이 끝나면 집전자는 남은 성체를 모시고 준비된 장소로 순행하며, 회중은 이때 성체성가를 부릅니다. 집전자는 성체를 새로 마련한 장소에 모신 후에 분향합니다. 집전자는 성체를 모실 때 마태오 복음 26:30-39 또는 36-46을 봉독합니다. 성체를 모신 곳을 제외한 모든 곳의 불을 끄고 조용히 퇴장합니다. 성체를 모신 곳에서 밤샘기도를 할 수 있습니다."],
+  ["성찬례 전에 제대 주위 또는 적절한 장소에서 양초축복 예식을 한다.", "성찬례 전에 제대 주위 또는 적절한 장소에서 양초축복 예식을 합니다."],
+  ["아래의 기도로 준비된 초를 축복한다.", "아래의 기도로 준비된 초를 축복합니다."],
+  ["여기에서 양초에 성수를 뿌리거나 분향할 수 있다. 축복한 초로 불을 켜고, 회중에게 작은 양초를 나누어 주었다면 이 초로부터 모두 불을 붙일 수 있다.",
+    "여기에서 양초에 성수를 뿌리거나 분향할 수 있습니다. 축복한 초로 불을 켜고, 회중에게 작은 양초를 나누어 주었다면 이 초로부터 모두 불을 붙일 수 있습니다."],
+  ["순행식이 있다면 적절한 성가를 부르며 순행을 시작한다. 제단에 이르러서 집전자는 아래의 말로 기도를 한다.", "순행식이 있다면 적절한 성가를 부르며 순행을 시작합니다. 제단에 이르러서 집전자는 아래의 말로 기도를 합니다."],
+  ["이제 입당성가로 성찬례를 시작한다. 촛불을 회중에게 나누어 주었다면 본기도 후에 회중은 촛불을 끈다.", "이제 입당성가로 성찬례를 시작합니다. 촛불을 회중에게 나누어 주었다면 본기도 후에 회중은 촛불을 끕니다."],
+  ["통상적으로 성찬례를 시작하되 개회예식에서 죄의 고백은 생략한다.", "통상적으로 성찬례를 시작하되 개회예식에서 죄의 고백은 생략합니다."],
+  ["여기에서 집전자는 미리 준비된 재를 아래의 기도로 축복한다.", "여기에서 집전자는 미리 준비된 재를 아래의 기도로 축복합니다."],
+  ["집전자는 재에 성수를 뿌리고 분향할 수 있다. 재 축복 후, 집전자는 먼저 자신의 이마에 재를 바르고, 신자들 이마에 재를 바르며 말한다.",
+    "집전자는 재에 성수를 뿌리고 분향할 수 있습니다. 재 축복 후, 집전자는 먼저 자신의 이마에 재를 바르고, 신자들 이마에 재를 바르며 말합니다."],
+  ["재를 바른 이들은 제자리로 돌아가 묵상한다. 이후에 모두 일어서서 참회연도를 드린다.", "재를 바른 이들은 제자리로 돌아가 묵상합니다. 이후에 모두 일어서서 참회연도를 드립니다."],
+  ["교회와 세상을 위한 기도를 생략하고 평화의 인사로 성찬례를 계속한다. 사순절 동안 죄의 고백은 십계명이나 참회연도로 바꿀 수 있다. 개회예식은 대연도와 기리에로 바꿀 수 있다. 대연도를 하면 교회와 세상을 위한 기도는 생략한다.",
+    "교회와 세상을 위한 기도를 생략하고 평화의 인사로 성찬례를 계속합니다. 사순절 동안 죄의 고백은 십계명이나 참회연도로 바꿀 수 있습니다. 개회예식은 대연도와 기리에로 바꿀 수 있습니다. 대연도를 하면 교회와 세상을 위한 기도는 생략합니다."],
+  ["고난주일 성찬례 전에 성지축복과 순행 예식을 한다. 사정이 허락하면 성당 문 앞에서 성지를 축복하고 성당 주위를 돌아 순행한다. 고난주일 전날부터 부활밤예식 전까지 제단의 십자가는 자색보로 가릴 수 있다.",
+    "고난주일 성찬례 전에 성지축복과 순행 예식을 합니다. 사정이 허락하면 성당 문 앞에서 성지를 축복하고 성당 주위를 돌아 순행합니다. 고난주일 전날부터 부활밤예식 전까지 제단의 십자가는 자색보로 가릴 수 있습니다."],
+  ["기도 후에 준비된 가지에 성수를 뿌리거나 분향할 수 있다.", "기도 후에 준비된 가지에 성수를 뿌리거나 분향할 수 있습니다."],
+  ["축복된 성지를 나누어주고 아래의 말로 순행을 시작한다. 순행 시에 적당한 성가나 시편 118:1-2, 19-29을 노래할 수 있다.",
+    "축복된 성지를 나누어주고 아래의 말로 순행을 시작합니다. 순행 시에 적당한 성가나 시편 118:1-2, 19-29을 노래할 수 있습니다."],
+  ["성당 문에 이르면 순행을 멈추고 다음 기도를 한다.", "성당 문에 이르면 순행을 멈추고 다음 기도를 합니다."],
+  ["입당성가를 부르고 본기도로 성찬례를 시작한다. 축복된 성지는 집에 있는 십자가에 걸어놓았다가 다음 해 사순절 전 주일에 성당으로 가져온다. 수난복음 낭독은 통상적인 인사와 응답은 생략하고 바로 “우리 주 예수 그리스도의 수난복음입니다.” 하는 말로 시작한다. 교회 전통에 따라 회중은 수난복음 때에 서서 들으며, 예수께서 십자가에서 돌아가시는 장면에서는 모두 무릎을 꿇는다. 또는 수난복음 때에 모두 앉아서 들을 수 있으며, 예수께서 십자가를 지고 가시는 장면부터 모두 일어선다.",
+    "입당성가를 부르고 본기도로 성찬례를 시작합니다. 축복된 성지는 집에 있는 십자가에 걸어놓았다가 다음 해 사순절 전 주일에 성당으로 가져옵니다. 수난복음 낭독은 통상적인 인사와 응답은 생략하고 바로 “우리 주 예수 그리스도의 수난복음입니다.” 하는 말로 시작합니다. 교회 전통에 따라 회중은 수난복음 때에 서서 들으며, 예수께서 십자가에서 돌아가시는 장면에서는 모두 무릎을 꿇습니다. 또는 수난복음 때에 모두 앉아서 들을 수 있으며, 예수께서 십자가를 지고 가시는 장면부터 모두 일어섭니다."],
+  ["이 날과 다음 날은 성당 안에서 하는 모든 성사는 중지한다. 제대는 촛대, 제대보를 모두 치운 채 둔다. 입당예절 없이 집전자는 말 없이 입장하여 제단 앞에 엎드리거나 꿇어앉아 잠시 묵상한 후에 본기도로 예식을 시작한다.",
+    "이 날과 다음 날은 성당 안에서 하는 모든 성사는 중지합니다. 제대는 촛대, 제대보를 모두 치운 채 둡니다. 입당예절 없이 집전자는 말 없이 입장하여 제단 앞에 엎드리거나 꿇어앉아 잠시 묵상한 후에 본기도로 예식을 시작합니다."],
+  ["수난복음 전후에는 통상적인 응답을 생략하고 “우리 주 예수 그리스도의 수난복음입니다.”라는 말로 시작한다. 요한복음을 읽을 때는 19장 16절까지는 회중은 앉아서 듣다가 17절에서 모두 일어선다. 설교 후에 집전자는 제단 앞에 꿇어앉아서 장엄기도를 인도한다.",
+    "수난복음 전후에는 통상적인 응답을 생략하고 “우리 주 예수 그리스도의 수난복음입니다.”라는 말로 시작합니다. 요한복음을 읽을 때는 19장 16절까지는 회중은 앉아서 듣다가 17절에서 모두 일어섭니다. 설교 후에 집전자는 제단 앞에 꿇어앉아서 장엄기도를 인도합니다."],
+  ["신자들은 무릎을 꿇는다. 이 기도는 부제나 다른 지정된 사람이 인도하며 집전자는 처음 도입부와 침묵 다음에 오는 본기도만 한다.",
+    "신자들은 무릎을 꿇습니다. 이 기도는 부제나 다른 지정된 사람이 인도하며 집전자는 처음 도입부와 침묵 다음에 오는 본기도만 합니다."],
+  ["여기에서 잠시 침묵한다.", "여기에서 잠시 침묵합니다."],
+  ["집전자는 복사와 함께 경배용 십자가를 들고 제단 앞으로 나오면서 회중을 향하여 세 번 십자가를 들고 말한다. 아래 응답을 하면서 집전자가 십자가를 높이 들면 모든 회중이 함께 경배하며 잠시 묵상한다.",
+    "집전자는 복사와 함께 경배용 십자가를 들고 제단 앞으로 나오면서 회중을 향하여 세 번 십자가를 들고 말합니다. 아래 응답을 하면서 집전자가 십자가를 높이 들면 모든 회중이 함께 경배하며 잠시 묵상합니다."],
+  ["십자가를 영성체하는 곳으로 옮겨 회중이 경배할 수 있는 곳에 두고 집전자가 먼저 경배하면 회중은 차례로 나와 경배한다. 십자가 경배를 하는 동안 성가대는 아래 책망가나 십자가 찬가를 노래한다. 또는 선창자와 회중이 교독한 후에 십자가 경배를 할 수 있다. 경배하는 동안 연주나 성가를 할 수 있다.",
+    "십자가를 영성체하는 곳으로 옮겨 회중이 경배할 수 있는 곳에 두고 집전자가 먼저 경배하면 회중은 차례로 나와 경배합니다. 십자가 경배를 하는 동안 성가대는 아래 책망가나 십자가 찬가를 노래합니다. 또는 선창자와 회중이 교독한 후에 십자가 경배를 할 수 있습니다. 경배하는 동안 연주나 성가를 할 수 있습니다."],
+  ["이하 같은 후렴으로 응답한다.", "이하 같은 후렴으로 응답합니다."],
+  ["경배가 끝나면 경배한 십자가는 적절한 장소에 둔다. 제대에 촛대를 올려 놓고 촛불을 켠다. 그리고 성체포를 펴고 성체를 모셔온다.",
+    "경배가 끝나면 경배한 십자가는 적절한 장소에 둡니다. 제대에 촛대를 올려 놓고 촛불을 켭니다. 그리고 성체포를 펴고 성체를 모셔옵니다."],
+  ["이제 전날 축성된 성체만 분배한다.", "이제 전날 축성된 성체만 분배합니다."],
+  ["영성체가 끝나면 아래의 기도로 수난예식을 마치고 집전자는 조용히 퇴장한다.", "영성체가 끝나면 아래의 기도로 수난예식을 마치고 집전자는 조용히 퇴장합니다."],
+  ["예식이 끝난 후 십자가와 촛대, 제대보를 모두 치운다. 제단 십자가를 가렸다면 부활밤 예식 전에는 벗겨야 한다.", "예식이 끝난 후 십자가와 촛대, 제대보를 모두 치웁니다. 제단 십자가를 가렸다면 부활밤 예식 전에는 벗겨야 합니다."],
+  ["성당의 불을 다 끈 후에 성당 입구에서 예식을 시작한다. 사제는 백색 예복을 입는다. 빛의 예식을 위하여 새 불 화로, 유향, 성수와 부활초를 준비하고, 회중에게는 작은 초를 미리 나누어준다. 모두 일어선다.",
+    "성당의 불을 다 끈 후에 성당 입구에서 예식을 시작합니다. 사제는 백색 예복을 입습니다. 빛의 예식을 위하여 새 불 화로, 유향, 성수와 부활초를 준비하고, 회중에게는 작은 초를 미리 나누어줍니다. 모두 일어섭니다."],
+  ["집전자는 다음 기도로 새 불을 축복한다.", "집전자는 다음 기도로 새 불을 축복합니다."],
+  ["집전자는 새 불에 분향할 수 있다.", "집전자는 새 불에 분향할 수 있습니다."],
+  ["집전자는 5개의 유향못을 축복한 후에 성수를 뿌린다. 다음과 같은 순서로 유향못을 부활초의 표시된 곳에 꽂으며 말한다.", "집전자는 5개의 유향못을 축복한 후에 성수를 뿌립니다. 다음과 같은 순서로 유향못을 부활초의 표시된 곳에 꽂으며 말합니다."],
+  ["새 불에서 불을 붙여 부활초를 켜면서 말한다.", "새 불에서 불을 붙여 부활초를 켜면서 말합니다."],
+  ["부활초를 아래의 기도로 축복한다.", "부활초를 아래의 기도로 축복합니다."],
+  ["이제 부활초를 앞세우고 집전자와 복사들은 성당 안으로 순행한다. 부제가 성당 입구와 중앙, 그리고 제단 앞에서 부활초를 높이 들면서 아래의 말을 하거나 노래하면 회중은 부활초를 향하여 예를 드린다.",
+    "이제 부활초를 앞세우고 집전자와 복사들은 성당 안으로 순행합니다. 부제가 성당 입구와 중앙, 그리고 제단 앞에서 부활초를 높이 들면서 아래의 말을 하거나 노래하면 회중은 부활초를 향하여 예를 드립니다."],
+  ["응답 후에 회중은 부활초에서 불을 옮겨 붙인다.", "응답 후에 회중은 부활초에서 불을 옮겨 붙입니다."],
+  ["제단에 이르러서 부활초를 촛대에 꽂는다. 부제는 부활촛대를 돌면서 분향한 후에 그 옆에서 아래 부활찬송을 한다. 선창자가 부활찬송을 한다면 인사와 계응은 부제가 한다.",
+    "제단에 이르러서 부활초를 촛대에 꽂습니다. 부제는 부활촛대를 돌면서 분향한 후에 그 옆에서 아래 부활찬송을 합니다. 선창자가 부활찬송을 한다면 인사와 계응은 부제가 합니다."],
+  ["부활찬송이 끝나면, 회중은 들고 있는 촛불을 끈다.", "부활찬송이 끝나면, 회중은 들고 있는 촛불을 끕니다."],
+  ["집전자는 성서 낭독에 앞서 다음과 같이 말한다.", "집전자는 성서 낭독에 앞서 다음과 같이 말합니다."],
+  ["모두 자리에 앉는다. 다음 성서 중에 출애굽기를 포함하여 3개 이상을 읽는다. 낭독 후에는 통상적인 방법으로 응답한다. 각 말씀에 따르는 본기도를 드리기 전에 잠시 침묵을 지킨다.",
+    "모두 자리에 앉습니다. 다음 성서 중에 출애굽기를 포함하여 3개 이상을 읽습니다. 낭독 후에는 통상적인 방법으로 응답합니다. 각 말씀에 따르는 본기도를 드리기 전에 잠시 침묵을 지킵니다."],
+  ["여기에서 모두 일어서고 부활초에서 제대초에 불을 붙인다. 그리고 성당의 모든 등을 켠 후 영광송을 시작한다. 이때 성당의 모든 종을 칠 수 있다.",
+    "여기에서 모두 일어서고 부활초에서 제대초에 불을 붙입니다. 그리고 성당의 모든 등을 켠 후 영광송을 시작합니다. 이때 성당의 모든 종을 칠 수 있습니다."],
+  ["통상적인 방법으로 복음환호송을 한 후에 복음을 낭독하고 설교를 한다.", "통상적인 방법으로 복음환호송을 한 후에 복음을 낭독하고 설교를 합니다."],
+  ["설교 후에 세례언약을 갱신한다. 세례식을 할 경우 회중은 아래 세례언약을 세례후보자와 함께 함으로써 서약갱신을 대신할 수 있다. 모두 일어서고 집전자는 아래와 같이 말한다.",
+    "설교 후에 세례언약을 갱신합니다. 세례식을 할 경우 회중은 아래 세례언약을 세례후보자와 함께 함으로써 서약갱신을 대신할 수 있습니다. 모두 일어서고 집전자는 아래와 같이 말합니다."],
+  ["집전자는 회중에게 성수를 뿌린다. 견진성사가 있을 경우, 언약 문답은 세례식에서 같이 하고 견진성사에서는 생략한다.", "집전자는 회중에게 성수를 뿌립니다. 견진성사가 있을 경우, 언약 문답은 세례식에서 같이 하고 견진성사에서는 생략합니다."],
+  // 여러 가지 연도(219-227쪽): 대연도와 참회연도 머리의 안내. 참회연도의 안내는 재의 예식(114쪽)에도 같은 글이다
+  ["대연도(大連禱)는 탄원기도라고도 하며 사순절기 동안 정심기도와 죄의 고백 대신 할 수 있다. 대연도를 하면 개회기도, 죄의 고백, 교회와 세상을 위한 기도를 생략한다. 집전자와 봉사자들은 제단 앞에 무릎을 꿇고, 회중은 모두 무릎을 꿇거나 선다.",
+    "대연도(大連禱)는 탄원기도라고도 하며 사순절기 동안 정심기도와 죄의 고백 대신 할 수 있습니다. 대연도를 하면 개회기도, 죄의 고백, 교회와 세상을 위한 기도를 생략합니다. 집전자와 봉사자들은 제단 앞에 무릎을 꿇고, 회중은 모두 무릎을 꿇거나 섭니다."],
+  ["사순절이나 참회의 절기에 죄의 고백 대신에 할 수 있다.", "사순절이나 참회의 절기에 죄의 고백 대신에 할 수 있습니다."],
 ]);
 
 /** 특정문의 부분마다 칩의 주소 이름(ADR-086 §1). */
@@ -204,6 +281,7 @@ const EUCHARIST_GROUP_PICK = /** @type {const} */ ({
   creed: { param: "creed", name: "신앙고백" },
   intercession: { param: "intercession", name: "교회와 세상을 위한 기도" },
   prayer: { param: "ep", name: "성찬기도" },
+  veneration: { param: "veneration", name: "십자가 경배" },
 });
 /** 2형식의 고르는 자리(`slot`)가 1형식의 어느 묶음에서 글을 가져오는가. 칩의 첫째는 「하지 않음」이다(ADR-086 §3). */
 const EUCHARIST_FORM2_OPTIONAL = /** @type {const} */ ({ kyrie: "kyrie", creed: "creed" });
@@ -220,6 +298,73 @@ const EUCHARIST_ALLELUIA = /^알렐루야, 알렐루야\.?$/;
 const EUCHARIST_ALLELUIA_OR = /^(알렐루야, 알렐루야\.?)\s*\(또는 [^()]*\)$/;
 
 /**
+ * 특별절기 예식이 일반 예식문과 이어지는 규칙(설계 §6-2, 110-146쪽의 안내). 예식 id(데이터 `special`의 `id`)마다 하나다. 소제목은 이름으로
+ * 찾고, 한자, 괄호, 영어 이름, 띄어쓰기는 견주지 않는다(`eucharistKey`. 1형식 「정심(淨心)기도」, 2형식 「영성체후기도」와 1형식 「영성체후 기도」).
+ * - `before`: 예식을 개회예식 앞에 싣는다(일반 예식문은 `startAt`부터).
+ * - `startAt`: 일반 예식문을 이어 가는 소제목. 그 앞의 소제목은 싣지 않는다.
+ * - `omit`: 일반 예식문에서 빼는 소제목. 2형식의 고르는 자리(기원송가, 신앙고백)도 그 이름의 소제목으로 보고 뺀다.
+ * - `insertAfter`: 일반 예식문의 소제목 뒤에 넣는 예식의 소제목들.
+ * - `endAfter`: 일반 예식문이 끝나는 소제목(그 뒤에 넣는 예식의 소제목은 싣는다).
+ * - `only`: 이 예식만 싣는다. 형식 칩을 두지 않는다.
+ * - `propers`: 특정문처럼 쓰는 예식의 부(부활밤 145-146쪽 「성찬의 전례」). 그 부는 따로 싣지 않는다.
+ * - `readings`: 예식에 인쇄된 성서독서 표를 그날의 독서로 채운다. `plain`은 복음을 통상적인 응답 없이(성 금요일 125쪽 「수난복음 전후에는
+ *   통상적인 응답을 생략하고」), `rite`는 1형식 복음서의 글과 함께 싣는다. 없으면 표를 싣지 않는다(일반 예식문의 말씀의 전례가 맡는다).
+ * - `gloria`: 이 소제목 아래에 1형식의 영광송을 싣는다(부활밤 141쪽 「영광송을 시작한다」).
+ * - `easter`: 부활절기로 본다(부활밤의 알렐루야 파송).
+ * @type {Readonly<Record<string, {
+ *   before?: boolean, startAt?: string, omit?: string[], insertAfter?: Record<string, string[]>, endAfter?: string, only?: boolean,
+ *   propers?: string, readings?: "plain" | "rite", gloria?: string, easter?: boolean,
+ * }>>}
+ */
+const SPECIAL_JOINS = {
+  // 111쪽 「이제 입당성가로 성찬례를 시작한다.」
+  candlemas: { before: true, startAt: "입당" },
+  // 112쪽 「개회예식에서 죄의 고백은 생략한다」, 「설교 후에 재의 예식을 시작한다」, 115쪽 「교회와 세상을 위한 기도를 생략하고 평화의 인사로」
+  "ash-wednesday": { omit: ["죄의 고백", "신앙고백", "교회와 세상을 위한 기도"], insertAfter: { 설교: ["재 축복", "참회연도"] } },
+  // 119쪽 「입당성가를 부르고 본기도로 성찬례를 시작한다.」
+  "palm-sunday": { before: true, startAt: "오늘의 본기도" },
+  // 120쪽 「신앙고백, 평화의 인사와 축복기도는 생략한다」, 「세족례를 지킨다면 설교 후에」, 121쪽 「영성체후기도 후에 … 묵상으로 예식을 마친다」
+  "maundy-thursday": {
+    omit: ["신앙고백", "평화의 인사", "축복기도"], insertAfter: { 설교: ["세족례"], 영성체후기도: ["제대보 걷음", "성체보존"] }, endAfter: "영성체후기도",
+  },
+  // 125쪽
+  "good-friday": { only: true, readings: "plain" },
+  // 145쪽 「성찬의 전례는 평화의 인사로 계속한다.」
+  "easter-vigil": { before: true, startAt: "평화의 인사", propers: "성찬의 전례", readings: "rite", gloria: "영광송", easter: true },
+};
+/** 부활밤 성찬의 전례(145-146쪽)의 소제목 → 특정문의 부분. */
+const SPECIAL_PROPER_PART = /** @type {Readonly<Record<string, EucharistProperPartId>>} */ ({
+  평화의인사서문: "peace", 예물기도: "offertory", 감사서문특송: "preface", 영성체후기도: "postcommunion", 축복문: "blessing",
+});
+/** 2형식의 고르는 자리가 1형식의 어느 소제목에 해당하는가(`omit`이 함께 뺀다). */
+const EUCHARIST_OPTIONAL_SECTION = /** @type {Readonly<Record<string, string>>} */ ({ kyrie: "기원송가", creed: "신앙고백" });
+/** 해의 안내(성지주일 117-118쪽의 「가해」 등). 주일 주기 A, B, C의 차례다. */
+const EUCHARIST_YEAR_LABELS = ["가해", "나해", "다해"];
+/**
+ * 부활밤 구약 독서 일곱(138-141쪽)의 장절. 데이터의 `lesson`은 인쇄된 출처(「창세기 1:1-2:4상」)만 있어 본문을 읽을 장절을 여기에 둔다.
+ * 출처와 같은 절을 덮는지는 실데이터 유닛이 본다(`vigil lesson refs cover the printed sources`).
+ * @type {Readonly<Record<number, { bookId: string, refs: Array<{ chapter: number, verseSpec: string }> }>>}
+ */
+const VIGIL_LESSON_REFS = {
+  1: { bookId: "gen", refs: [{ chapter: 1, verseSpec: "1-31" }, { chapter: 2, verseSpec: "1-3,4a" }] },
+  2: { bookId: "gen", refs: [{ chapter: 7, verseSpec: "1-5,11-18" }, { chapter: 8, verseSpec: "6-18" }, { chapter: 9, verseSpec: "8-13" }] },
+  3: { bookId: "gen", refs: [{ chapter: 22, verseSpec: "1-18" }] },
+  4: { bookId: "exod", refs: [{ chapter: 14, verseSpec: "10-31" }, { chapter: 15, verseSpec: "20-21" }] },
+  5: { bookId: "isa", refs: [{ chapter: 55, verseSpec: "1-11" }] },
+  6: { bookId: "ezek", refs: [{ chapter: 37, verseSpec: "1-14" }] },
+  7: { bookId: "zeph", refs: [{ chapter: 3, verseSpec: "14-20" }] },
+};
+
+/**
+ * 소제목을 견주는 열쇠. 괄호, 한자, 영어 이름, 앞 번호, 띄어쓰기를 뗀다(「정심(淨心)기도」 → 「정심기도」, 「1. 대연도(Great Litany)」 → 「대연도」).
+ * @param {string | null | undefined} title
+ */
+function eucharistKey(title) {
+  return String(title || "").replace(/\([^()]*\)/g, "").replace(/[㐀-鿿豈-﫿]/g, "").replace(/\s+[A-Za-z].*$/, "")
+    .replace(/^\d+\.\s*/, "").replace(/\s+/g, "");
+}
+
+/**
  * 주소의 값(1부터)이 `count`개 가운데 하나면 그 차례(0부터), 아니면 null.
  * @param {number | undefined} value @param {number} count @returns {number | null}
  */
@@ -232,26 +377,35 @@ function eucharistPickIndex(value, count) {
  * @param {string} title
  */
 function eucharistChipTitle(title) {
-  return title.replace(/^성찬기도\s+/, "").replace(/\s+[A-Za-z].*$/, "");
+  return title.replace(/^성찬기도\s+/, "").replace(/\s+[A-Za-z].*$/, "").replace(/[\u3400-\u9fff\uf900-\ufaff]/g, "");
 }
 
 /**
  * 칩 하나. `refs`는 성무일과의 칩과 같은 모양(본문을 따로 읽지 않아 모두 null)이다.
  * @param {EucharistPickParam} param @param {string} name @param {string[]} titles @param {number} selected @param {number} initial
  * @param {number[]} [values]  칩마다 주소에 적는 값. 차례 + 1과 다를 때만 준다
+ * @param {string[]} [labels]  칩마다 스크린 리더에 들리는 이름. 칩의 글자가 번호뿐일 때 준다(부활밤 구약 독서 「1) 천지창조」)
  * @returns {RiteBlock}
  */
-function eucharistChoice(param, name, titles, selected, initial, values) {
-  return { kind: "choice", param, name, titles, selected, refs: titles.map(() => null), initial, ...(values ? { values } : {}) };
+function eucharistChoice(param, name, titles, selected, initial, values, labels) {
+  return {
+    kind: "choice", param, name, titles, selected, refs: titles.map(() => null), initial, ...(values ? { values } : {}), ...(labels ? { labels } : {}),
+  };
 }
 
 /**
- * 조립에 쓰는 그날의 값.
+ * 조립에 쓰는 그날의 값. `set`은 그날의 특정문 벌(부활밤은 그 예식의 성찬의 전례로 만든 벌), `special`은 그날의 특별절기 예식이다.
  * @typedef {{
  *   doc: EucharistRiteDoc, form: 1 | 2, form1: EucharistRite, readings: EucharistReadings, picks: EucharistPicks,
- *   defaults: EucharistDefaults, set: EucharistProperSet | null,
+ *   defaults: EucharistDefaults, set: { parts: EucharistProperSet["parts"] } | null, special: EucharistSpecialRite | null, cycle: number,
  * }} EucharistContext
  */
+/**
+ * 그날 싣는 소제목 하나. `special`이면 특별절기 예식이나 연도의 소제목이다. `blocks`면 그 블록을 그대로 싣는다(대연도 칩).
+ * `source`는 예식문에 인쇄된 소제목이다(일반 예식문의 처음을 싣는가를 본다).
+ * @typedef {{ title: string | null, items: EucharistEntry[], special?: boolean, blocks?: RiteBlock[], source?: object }} EucharistPlanSection
+ */
+/** @typedef {{ title: string | null, sections: EucharistPlanSection[] }} EucharistPlanPart */
 
 /**
  * 그날의 벌의 한 부분이 비었는가(성찬제정일의 평화의 인사와 축복기도는 안내뿐이다). 벌이 없으면(2형식, 데이터에 없는 벌) 비지 않은 것으로
@@ -357,8 +511,8 @@ function eucharistGroupBlocks(c, g) {
   }
   if (g.options.length === 1) return eucharistItemsBlocks(c, g.options[0].items);
   const { param, name } = EUCHARIST_GROUP_PICK[g.group];
-  const initial = g.group === "kyrie" ? c.defaults.kyrie - 1 : g.group === "creed" ? c.defaults.creed - 1 : 0;
-  const selected = eucharistPickIndex(c.picks[param], g.options.length) ?? Math.min(initial, g.options.length - 1);
+  const initial = Math.min(g.group === "kyrie" ? c.defaults.kyrie - 1 : g.group === "creed" ? c.defaults.creed - 1 : 0, g.options.length - 1);
+  const selected = eucharistPickIndex(c.picks[param], g.options.length) ?? initial;
   return [
     eucharistChoice(param, name, g.options.map((o) => eucharistChipTitle(o.title)), selected, initial),
     ...eucharistItemsBlocks(c, g.options[selected].items),
@@ -421,9 +575,7 @@ function eucharistAcclamationBlocks(c) {
  */
 function eucharistEvangelist(c) {
   const name = c.readings.gospel ? EUCHARIST_EVANGELIST[c.readings.gospel.bookId] : undefined;
-  if (!name) return null;
-  const code = name.charCodeAt(name.length - 1) - 0xac00;
-  return { name, subject: `${name}${code >= 0 && code % 28 !== 0 ? "이" : "가"}` };
+  return name ? { name, subject: eucharistSubject(name) } : null;
 }
 
 /**
@@ -442,7 +594,30 @@ function eucharistItemsBlocks(c, items) {
     const it = items[i];
     const next = items[i + 1];
     if ((it.type === "text" || it.type === "slot" || it.type === "option") && it.when && (it.when === "easter") !== easter) continue;
-    if (it.type === "heading") {
+    if (it.type === "verse") {
+      // 절로 인쇄된 시편과 송가(특별절기 예식)는 이어진 절을 한 덩이로
+      const verses = [];
+      for (; i < items.length; i++) {
+        const v = items[i];
+        if (v.type !== "verse") break;
+        verses.push({ n: v.n || verses.length + 1, lines: v.lines || [] });
+      }
+      i--;
+      out.push({ kind: "verses", verses });
+    } else if (it.type === "lesson") {
+      // 부활밤 구약 독서 일곱(138-141쪽)은 번호 칩으로 하나를 고른다(설계 §8의 1)
+      /** @type {EucharistLesson[]} */
+      const lessons = [];
+      for (; i < items.length; i++) {
+        const l = items[i];
+        if (l.type !== "lesson") break;
+        lessons.push(l);
+      }
+      i--;
+      out.push(...eucharistLessonBlocks(c, lessons));
+    } else if (it.type === "refs") {
+      // 성서독서 표는 특별절기 예식의 조립(`eucharistSpecialBlocks`)이 그날의 독서로 바꾸거나 뺀다
+    } else if (it.type === "heading") {
       out.push({ kind: "section", title: it.title });
     } else if (it.type === "group") {
       out.push(...eucharistGroupBlocks(c, it));
@@ -468,7 +643,8 @@ function eucharistItemsBlocks(c, items) {
       } else if (it.name === "collect") {
         out.push({ kind: "collect", rubric: prev && prev.type === "rubric" ? riteRubricTextOf(prev) : null });
       } else if (it.name === "gospel_acclamation" || it.name === "preface") {
-        if (c.form === 1) out.push(...(eucharistProperBlocks(c, it.name, null) || []));
+        // 2형식에서 고른 1형식 1-3양식의 특송 자리도 그날의 특송이다(그 양식에 인쇄된 안내 「여기에서 절기에 따른 특송을 드린다」)
+        if (c.form === 1 || it.name === "preface") out.push(...(eucharistProperBlocks(c, it.name, null) || []));
       } else if (it.name === "acclamation") {
         out.push(...eucharistAcclamationBlocks(c));
       } else if (it.name === "kyrie" || it.name === "creed" || it.name === "sanctus") {
@@ -486,10 +662,32 @@ function eucharistItemsBlocks(c, items) {
     } else if (it.type === "text" && evangelist && (it.lines || []).some((l) => EUCHARIST_GOSPEL_BLANK.test(l))) {
       out.push(...riteLineBlocks({ ...it, lines: (it.lines || []).map((l) => l.replace(EUCHARIST_GOSPEL_BLANK, `성 ${evangelist.subject}`)) },
         false, EUCHARIST_RUBRIC_TEXT));
+    } else if (it.type === "text" && it.qa) {
+      // 세례언약 갱신의 문답(142-143쪽): 「문)」, 「답)」은 화면이 붙인다
+      out.push(...riteLineBlocks(it, false, EUCHARIST_RUBRIC_TEXT).map((b) => (b.kind === "line" ? { ...b, qa: it.qa } : b)));
     } else if (it.type === "text" || it.type === "rubric") {
       out.push(...riteLineBlocks(it, false, EUCHARIST_RUBRIC_TEXT));
     }
   }
+  return out;
+}
+
+/**
+ * 부활밤 구약 독서: 번호 칩(「1」-「7」, 스크린 리더에는 「1) 천지창조」), 고른 독서의 제목과 출처를 적은 소제목 줄, 본문, 본기도.
+ * @param {EucharistContext} c @param {EucharistLesson[]} lessons @returns {RiteBlock[]}
+ */
+function eucharistLessonBlocks(c, lessons) {
+  if (!lessons.length) return [];
+  const selected = eucharistPickIndex(c.picks.vigil, lessons.length) ?? 0;
+  const lesson = lessons[selected];
+  const at = VIGIL_LESSON_REFS[lesson.n];
+  /** @type {RiteBlock[]} */
+  const out = [
+    eucharistChoice("vigil", "구약 독서", lessons.map((l) => String(l.n)), selected, 0, undefined, lessons.map((l) => `${l.n}) ${l.title}`)),
+    { kind: "section", title: `${lesson.n}) ${lesson.title}`, source: lesson.source },
+  ];
+  if (at) out.push({ kind: "eulesson", n: lesson.n, reading: { slot: "first", bookId: at.bookId, refs: at.refs, label: lesson.source } });
+  out.push(...eucharistItemsBlocks(c, lesson.items));
   return out;
 }
 
@@ -514,42 +712,265 @@ function eucharistSectionDropped(c, section) {
 }
 
 /**
- * 그날 싣는 부와 소제목의 차례. 지금은 예식문에 인쇄된 차례 그대로다.
- * 특별절기 예식(설계 §6-2, Task B4b)은 여기서 소제목을 빼거나(재의 수요일의 죄의 고백 등) 예식의 소제목을 넣는다(개회예식 앞, 설교 뒤 등).
- * 빼는 규칙은 그 형식에 있는 소제목에만 적용한다.
- * @param {EucharistContext} c @param {EucharistRite} rite
- * @returns {Array<{ title: string, sections: EucharistSection[] }>}
+ * 대연도(219-222쪽, 설계 §6-2). 사순절 1형식의 개회예식 첫머리에 칩 「통상」, 「대연도」를 두고, 대연도면 정심기도 자리에 대연도를 222쪽의
+ * 기도와 「⦿ 아멘」까지(데이터의 `end`) 싣고 죄의 고백과 교회와 세상을 위한 기도를 뺀다. 기원송가는 그대로다(219쪽 「사순절기 동안 정심기도와
+ * 죄의 고백 대신 할 수 있다」, 「…교회와 세상을 위한 기도를 생략한다」, 115쪽 「개회예식은 대연도와 기리에로 바꿀 수 있다」).
+ * @param {EucharistContext} c @param {EucharistPlanPart[]} parts @returns {EucharistPlanPart[]}
  */
-function eucharistPlan(c, rite) {
-  return rite.parts.map((part) => ({ title: part.title, sections: part.sections.filter((s) => !eucharistSectionDropped(c, s)) }));
+function eucharistLitanyPlan(c, parts) {
+  const great = (c.doc.litanies || []).find((l) => l.id === "great");
+  if (c.form !== 1 || !c.defaults.lent || !great || !great.end) return parts;
+  const opening = parts.findIndex((p) => p.sections.some((s) => eucharistKey(s.title) === "정심기도"));
+  if (opening < 0) return parts;
+  const selected = c.picks.litany === 2 ? 1 : 0;
+  /** @type {EucharistPlanSection} */
+  const chip = { title: null, items: [], blocks: [eucharistChoice("litany", parts[opening].title || "개회예식", ["통상", "대연도"], selected, 0)] };
+  const drop = new Set(selected ? ["죄의고백", "교회와세상을위한기도"] : []);
+  return parts.map((part, k) => {
+    const sections = part.sections.filter((s) => !drop.has(eucharistKey(s.title))).map((s) => (selected && eucharistKey(s.title) === "정심기도"
+      ? { title: great.title.replace(/^\d+\.\s*/, ""), items: [...(great.rubrics || []), ...great.items.slice(0, great.end)], special: true, source: s.source }
+      : s));
+    return k === opening ? { ...part, sections: [chip, ...sections] } : { ...part, sections };
+  });
 }
 
 /**
- * 소제목 하나의 블록. 사순절 1형식의 죄의 고백은 소제목 아래에 칩 「죄의 고백」, 「십계명」을 두고, 십계명이면 소제목의 항목을 십계명으로
- * 바꾼다(244쪽, 326쪽). 참회연도(세째 칩)는 Task B4b가 더한다.
- * @param {EucharistContext} c @param {EucharistSection} section @returns {RiteBlock[]}
+ * 특별절기 예식의 부. 제목이 없는 부(부활밤 밖의 다섯 예식)는 예식의 제목이 부의 제목이고, 예식 머리의 안내(`intro`)는 첫 부의 첫머리다.
+ * 특정문처럼 쓰는 부(`propers`)는 싣지 않는다.
+ * @param {EucharistContext} c @param {NonNullable<typeof SPECIAL_JOINS[string]>} join @returns {EucharistPlanPart[]}
+ */
+function eucharistSpecialParts(c, join) {
+  const rite = /** @type {EucharistSpecialRite} */ (c.special);
+  const parts = rite.parts.filter((p) => !join.propers || eucharistKey(p.title) !== eucharistKey(join.propers));
+  return parts.map((p, k) => ({
+    title: p.title || rite.title,
+    sections: [
+      ...(k === 0 && rite.intro && rite.intro.length ? [{ title: null, items: rite.intro, special: true }] : []),
+      ...p.sections.map((s) => ({ title: s.title, items: s.items, special: true })),
+    ],
+  }));
+}
+
+/**
+ * 일반 예식문의 소제목에 특별절기 예식의 규칙(`SPECIAL_JOINS`)을 적용한다: 빼고(`omit`), 앞을 자르고(`startAt`), 뒤를 자르고(`endAfter`),
+ * 예식의 소제목을 넣는다(`insertAfter`). 그 형식에 없는 소제목은 건너뛴다(설계 §6-2 「그 형식에 있는 소제목에만」). 비게 된 부는 뺀다.
+ * @param {EucharistContext} c @param {NonNullable<typeof SPECIAL_JOINS[string]>} join @param {EucharistPlanPart[]} parts
+ * @returns {EucharistPlanPart[]}
+ */
+function eucharistJoinPlan(c, join, parts) {
+  const omit = new Set((join.omit || []).map(eucharistKey));
+  const optionalKey = (/** @type {EucharistEntry} */ it) => (it.type === "slot" ? EUCHARIST_OPTIONAL_SECTION[it.name] || "" : "");
+  // 2형식의 기원송가 자리는 죄의 고백 소제목 안에 있다. 죄의 고백을 빼도 자리는 남긴다(제 소제목을 단다)
+  let out = parts.map((part) => ({
+    ...part,
+    sections: part.sections.flatMap((s) => {
+      const items = s.items.filter((it) => !omit.has(optionalKey(it)));
+      if (!omit.has(eucharistKey(s.title))) return [{ ...s, items }];
+      const kept = items.filter((it) => optionalKey(it));
+      return kept.length ? [{ title: null, items: kept, source: s.source }] : [];
+    }),
+  }));
+  /** 소제목 하나의 자리(부, 소제목 차례). 없으면 null. @param {string} title */
+  const find = (title) => {
+    const key = eucharistKey(title);
+    for (let p = 0; p < out.length; p++) {
+      const at = out[p].sections.findIndex((s) => eucharistKey(s.title) === key);
+      if (at >= 0) return [p, at];
+    }
+    return null;
+  };
+  const start = join.startAt ? find(join.startAt) : null;
+  if (start) out = [{ ...out[start[0]], sections: out[start[0]].sections.slice(start[1]) }, ...out.slice(start[0] + 1)];
+  const end = join.endAfter ? find(join.endAfter) : null;
+  if (end) out = [...out.slice(0, end[0]), { ...out[end[0]], sections: out[end[0]].sections.slice(0, end[1] + 1) }];
+  const own = /** @type {EucharistSpecialRite} */ (c.special).parts.flatMap((p) => p.sections);
+  for (const [after, titles] of Object.entries(join.insertAfter || {})) {
+    const at = find(after);
+    if (!at) continue;
+    const added = titles.flatMap((t) => own.filter((s) => eucharistKey(s.title) === eucharistKey(t)))
+      .map((s) => ({ title: s.title, items: s.items, special: true }));
+    out[at[0]] = { ...out[at[0]], sections: [...out[at[0]].sections.slice(0, at[1] + 1), ...added, ...out[at[0]].sections.slice(at[1] + 1)] };
+  }
+  return out.filter((p) => p.sections.length);
+}
+
+/**
+ * 그날 싣는 부와 소제목의 차례. 예식문에 인쇄된 차례에서 그날 싣지 않는 소제목을 빼고(`eucharistSectionDropped`), 사순절의 대연도 칩을 두고,
+ * 그날의 특별절기 예식이 있으면 그 규칙대로 잇는다(설계 §6-2). 형식 머리의 안내(2형식 273쪽)는 일반 예식문을 처음부터 실을 때만 싣는다
+ * (성지주일과 부활밤은 입당이 없다). 일반 예식문 안에 넣는 예식(재의 수요일, 성 목요일)은 그 예식 머리의 안내를 예식문 첫머리에 싣는다.
+ * @param {EucharistContext} c @param {EucharistRite} rite
+ * @returns {EucharistPlanPart[]}
+ */
+function eucharistPlan(c, rite) {
+  const join = c.special ? SPECIAL_JOINS[c.special.id] : undefined;
+  if (join && join.only) return eucharistSpecialParts(c, join);
+  /** @type {EucharistPlanPart[]} */
+  let parts = rite.parts.map((part) => ({
+    title: part.title,
+    sections: part.sections.filter((s) => !eucharistSectionDropped(c, s)).map((s) => ({ title: s.title, items: s.items, source: s })),
+  }));
+  parts = eucharistLitanyPlan(c, parts);
+  if (join) parts = eucharistJoinPlan(c, join, parts);
+  const first = rite.parts.length ? rite.parts[0].sections[0] : undefined;
+  const fromStart = parts.some((p) => p.sections.some((s) => s.source === first));
+  /** @type {EucharistPlanPart[]} */
+  const lead = fromStart && rite.intro && rite.intro.length ? [{ title: null, sections: [{ title: null, items: rite.intro }] }] : [];
+  if (!join || !c.special) return [...lead, ...parts];
+  if (join.before) return [...eucharistSpecialParts(c, join), ...lead, ...parts];
+  const intro = c.special.intro && c.special.intro.length ? [{ title: null, sections: [{ title: null, items: c.special.intro, special: true }] }] : [];
+  return [...lead, ...intro, ...parts];
+}
+
+/**
+ * 소제목 하나의 블록. 사순절 1형식의 죄의 고백은 소제목 아래에 칩 「죄의 고백」, 「십계명」, 「참회연도」를 두고, 고른 것으로 소제목의 항목을
+ * 바꾼다(244쪽, 326쪽, 115쪽 「사순절 동안 죄의 고백은 십계명이나 참회연도로 바꿀 수 있다」). 참회연도는 「여러 가지 연도」(225-227쪽)의 것이다.
+ * @param {EucharistContext} c @param {EucharistPlanSection} section @returns {RiteBlock[]}
  */
 function eucharistSectionBlocks(c, section) {
   /** @type {RiteBlock[]} */
-  const out = [{ kind: "section", title: section.title }];
+  const out = section.title ? [{ kind: "section", title: section.title }] : [];
   let items = section.items;
   const confession = section.items.some((it) => it.type === "text" && it.replace === "exhortation");
   if (c.form === 1 && c.defaults.lent && confession && c.doc.decalogue) {
-    const selected = c.picks.decalogue === 2 ? 1 : 0;
-    out.push(eucharistChoice("decalogue", "죄의 고백", ["죄의 고백", c.doc.decalogue.title], selected, 0));
+    const penitential = (c.doc.litanies || []).find((l) => l.id === "penitential");
+    const titles = ["죄의 고백", c.doc.decalogue.title, ...(penitential ? [eucharistChipTitle(penitential.title.replace(/^\d+\.\s*/, ""))] : [])];
+    const selected = eucharistPickIndex(c.picks.decalogue, titles.length) ?? 0;
+    out.push(eucharistChoice("decalogue", "죄의 고백", titles, selected, 0));
     if (selected === 1) items = c.doc.decalogue.items;
+    if (selected === 2 && penitential) items = [...(penitential.rubrics || []), ...penitential.items];
   }
   out.push(...eucharistItemsBlocks(c, items));
   return out;
 }
 
+/** 받침이 있으면 「이」, 없으면 「가」를 붙인 이름. @param {string} name */
+function eucharistSubject(name) {
+  const code = name.charCodeAt(name.length - 1) - 0xac00;
+  return `${name}${code >= 0 && code % 28 !== 0 ? "이" : "가"}`;
+}
+
 /**
- * 그날의 감사성찬례 예식문(ADR-086 §3-§5, 설계 §6). 화면이 차례대로 그리는 블록이다(`RiteBlock`).
+ * 예식 안의 본기도인가: 「기도합시다.」로 시작하는 기도(성 금요일, 부활밤)나 기호 없이 인쇄된 기도(재의 수요일, 성 목요일).
+ * @param {EucharistEntry} it
+ */
+function eucharistIsCollect(it) {
+  if (it.type !== "text") return false;
+  const lines = it.lines || [];
+  return lines.length > 1 && (lines[0] === "기도합시다." || (!it.mark && !it.role));
+}
+
+/**
+ * 특별절기 예식에 인쇄된 성서독서 표 자리의 그날 독서: 1형식의 1독서와 2독서 소제목의 글(알리는 말, 응답, 시편)이다. 그날 없는 독서는 싣지 않는다.
+ * @param {EucharistContext} c @returns {RiteBlock[]}
+ */
+function eucharistSpecialReadings(c) {
+  return c.form1.parts.flatMap((p) => p.sections)
+    .filter((s) => s.items.some((it) => it.type === "slot" && (it.name === "first" || it.name === "second")) && !eucharistSectionDropped(c, s))
+    .flatMap((s) => eucharistItemsBlocks(c, s.items));
+}
+
+/**
+ * 특별절기 예식의 복음. `plain`은 복음 본문만(성 금요일의 수난복음), `rite`는 1형식 복음서 소제목의 글과 함께다.
+ * @param {EucharistContext} c @param {"plain" | "rite"} how @returns {RiteBlock[]}
+ */
+function eucharistSpecialGospel(c, how) {
+  if (!c.readings.gospel) return [];
+  if (how === "plain") {
+    const evangelist = eucharistEvangelist(c);
+    return [{ kind: "eureading", n: 0, slot: "gospel", announce: null, ...(evangelist ? { evangelist: evangelist.name } : {}) }];
+  }
+  const section = c.form1.parts.flatMap((p) => p.sections).find((s) => s.items.some((it) => it.type === "slot" && it.name === "gospel"));
+  return section ? eucharistItemsBlocks(c, section.items) : [];
+}
+
+/**
+ * 특별절기 예식이나 연도의 소제목 하나(설계 §6-2).
+ * - 본기도 소제목의 인쇄된 기도는 그날의 본기도(`collect`)로 채운다. 「기도합시다.」는 남기고, 뒤의 「⦿ 아멘」은 본기도의 맺음말이 맡는다.
+ * - 성서독서 표(`refs`)는 `join.readings`면 그날의 독서로 채우고 복음은 소제목 끝(표 뒤의 안내 다음)에 싣는다. 아니면 싣지 않는다.
+ * - 해의 안내(「가해」 등) 뒤의 기호 없는 단락은 그해의 것만 싣고, 안내는 싣지 않는다. 「(마태오/마르코/루가)가」는 그해의 이름으로 채운다.
+ * @param {EucharistContext} c @param {typeof SPECIAL_JOINS[string] | undefined} join @param {EucharistPlanSection} section
+ * @returns {RiteBlock[]}
+ */
+function eucharistSpecialBlocks(c, join, section) {
+  /** @type {RiteBlock[]} */
+  const out = section.title ? [{ kind: "section", title: section.title }] : [];
+  const key = eucharistKey(section.title);
+  const year = EUCHARIST_YEAR_LABELS[c.cycle];
+  /** @type {EucharistEntry[]} */
+  let run = [];
+  const flush = () => { out.push(...eucharistItemsBlocks(c, run)); run = []; };
+  const fill = (/** @type {string} */ line) => line.replace(/\(([^()]*\/[^()]*)\)(?:이|가)/, (m, names) => {
+    const name = String(names).split("/")[c.cycle];
+    return name ? eucharistSubject(name) : m;
+  });
+  let otherYear = false;
+  let amen = false;
+  let gospel = false;
+  for (const it of section.items) {
+    const printed = it.type === "rubric" ? it.text || (it.lines || []).join(" ") : "";
+    if (it.type === "rubric" && EUCHARIST_YEAR_LABELS.includes(printed)) {
+      otherYear = printed !== year;
+      continue;
+    }
+    if (otherYear && it.type === "text" && !it.mark) continue;
+    otherYear = false;
+    if (amen && it.type === "text" && it.mark === "⦿" && (it.lines || []).join("") === "아멘") {
+      amen = false;
+      continue;
+    }
+    amen = false;
+    if (it.type === "refs") {
+      if (join && join.readings && !gospel) {
+        flush();
+        out.push(...eucharistSpecialReadings(c));
+        gospel = true;
+      }
+      continue;
+    }
+    if (key === "본기도" && eucharistIsCollect(it) && it.type === "text") {
+      flush();
+      if ((it.lines || [])[0] === "기도합시다.") out.push(...riteLineBlocks({ ...it, lines: ["기도합시다."] }, false, EUCHARIST_RUBRIC_TEXT));
+      out.push({ kind: "collect", rubric: null });
+      amen = true;
+      continue;
+    }
+    run.push(it.type === "text" && it.lines ? { ...it, lines: it.lines.map(fill) } : it);
+  }
+  flush();
+  if (gospel && join && join.readings) out.push(...eucharistSpecialGospel(c, join.readings));
+  if (join && join.gloria && key === eucharistKey(join.gloria)) {
+    const kyrie = eucharistForm1Group(c, "kyrie");
+    const gloria = kyrie && kyrie.options.find((o) => eucharistChipTitle(o.title) === "영광송");
+    if (gloria) out.push(...eucharistItemsBlocks(c, gloria.items));
+  }
+  return out;
+}
+
+/**
+ * 부활밤의 성찬의 전례(145-146쪽)를 특정문 벌처럼(평화의 인사 서문, 예물기도, 감사서문 특송, 영성체후기도, 축복문).
+ * @param {EucharistSpecialRite} rite @param {string} title @returns {{ parts: EucharistProperSet["parts"] }}
+ */
+function eucharistSpecialSet(rite, title) {
+  const part = rite.parts.find((p) => eucharistKey(p.title) === eucharistKey(title));
+  /** @type {EucharistProperSet["parts"]} */
+  const parts = {};
+  for (const s of part ? part.sections : []) {
+    const id = SPECIAL_PROPER_PART[eucharistKey(s.title)];
+    if (id) parts[id] = { title: s.title || "", items: /** @type {EucharistItem[]} */ (s.items.filter((it) => it.type === "text" || it.type === "rubric")) };
+  }
+  return { parts };
+}
+
+/**
+ * 그날의 감사성찬례 예식문(ADR-086 §3-§5, 설계 §6, §6-2). 화면이 차례대로 그리는 블록이다(`RiteBlock`).
  * - 맨 앞은 형식 칩(1형식이 처음), 그 뒤 2형식 머리의 안내, 부(`part`)마다 소제목과 그 글이다.
  * - 고르는 묶음은 칩과 고른 것의 글이다. 처음 값은 `eucharistDefaults`(기원송가, 신경)와 첫째이고, 2형식의 기원송가, 신앙고백, 거룩하시다는
  *   「하지 않음」이다.
- * - 1형식에는 그날의 특정문 벌(`properSetOf`)을 넣는다. 칩은 그 부분의 선택지가 둘 이상일 때만이다.
+ * - 1형식에는 그날의 특정문 벌(`properSetOf`)을 넣는다. 칩은 그 부분의 선택지가 둘 이상일 때만이다. 2형식은 고른 1형식 1-3양식의 감사서문
+ *   특송 자리에만 넣는다.
  * - 그날의 독서는 `eureading`과 `eupsalm`이 자리를 잡고, 본문은 화면이 `readings`에서 그린다.
+ * - 그날의 전례일이 특별절기 예식(데이터 `special`)의 날이면 `SPECIAL_JOINS`대로 잇는다. 성 금요일은 그 예식만이고 형식 칩이 없다. 부활밤은
+ *   특정문 벌 대신 그 예식의 성찬의 전례를 쓴다(`properSetOf`는 두 날을 연중으로 본다).
  * 예식문이 없는 날(성 토요일 낮)은 빈 목록이다.
  * @param {EucharistRiteDoc} doc @param {EucharistDay} day @param {EucharistReadings} readings
  * @param {EucharistPicks} [picks]  주소의 고른 값(1부터). 없거나 범위 밖이면 처음 값
@@ -557,22 +978,33 @@ function eucharistSectionBlocks(c, section) {
  */
 function buildEucharistRite(doc, day, readings, picks = {}) {
   if (!riteAvailable(day)) return [];
-  const form = picks.form === 2 ? 2 : 1;
+  const special = (doc.special || []).find((r) => r.days.includes(day.observanceId) && SPECIAL_JOINS[r.id]) || null;
+  const join = special ? SPECIAL_JOINS[special.id] : undefined;
+  const only = !!(join && join.only);
+  const form = !only && picks.form === 2 ? 2 : 1;
   const rite = doc.rites.find((x) => x.id === `form-${form}`);
   const form1 = doc.rites.find((x) => x.id === "form-1");
   if (!rite || !form1) return [];
-  const setId = form === 1 ? properSetOf(day) : null;
+  const defaults = eucharistDefaults(day);
+  /** @type {EucharistContext["set"]} */
+  let set = null;
+  if (special && join && join.propers) set = eucharistSpecialSet(special, join.propers);
+  else if (!only) set = doc.propers.sets.find((s) => s.id === properSetOf(day)) || null;
   /** @type {EucharistContext} */
   const c = {
-    doc, form, form1, readings, picks, defaults: eucharistDefaults(day),
-    set: setId ? doc.propers.sets.find((s) => s.id === setId) || null : null,
+    doc, form, form1, readings, picks, set, special,
+    defaults: join && join.easter ? { ...defaults, easterDismissal: true, lent: false } : defaults,
+    cycle: ["A", "B", "C"].indexOf(sundayCycle(day.date) || ""),
   };
   /** @type {RiteBlock[]} */
-  const out = [eucharistChoice("form", "형식", ["1형식", "2형식"], form - 1, 0)];
-  for (const it of rite.intro || []) out.push(...riteLineBlocks(it, false, EUCHARIST_RUBRIC_TEXT));
+  const out = only ? [] : [eucharistChoice("form", "형식", ["1형식", "2형식"], form - 1, 0)];
   for (const part of eucharistPlan(c, rite)) {
-    out.push({ kind: "part", title: part.title });
-    for (const section of part.sections) out.push(...eucharistSectionBlocks(c, section));
+    if (part.title) out.push({ kind: "part", title: part.title });
+    for (const section of part.sections) {
+      if (section.blocks) out.push(...section.blocks);
+      else if (section.special) out.push(...eucharistSpecialBlocks(c, join, section));
+      else out.push(...eucharistSectionBlocks(c, section));
+    }
   }
   return out;
 }

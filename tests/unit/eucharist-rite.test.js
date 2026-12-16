@@ -35,9 +35,7 @@ vm.runInContext(extractBlock("LITURGICAL_CORE", ENGINE), ctx, { filename: "litur
 vm.runInContext(extractBlock("EUCHARIST_DAY", SOURCE), ctx, { filename: "eucharist-rite.js" });
 // 예식문 조립은 성무일과의 단락 함수(`riteLineBlocks`)를 함께 쓴다
 vm.runInContext(extractBlock("OFFICE_RITE", OFFICE), ctx, { filename: "office-engine.js#rite" });
-if (SOURCE.includes("// ── BEGIN EUCHARIST_RITE ──")) {
-  vm.runInContext(extractBlock("EUCHARIST_RITE", SOURCE), ctx, { filename: "eucharist-rite.js#rite" });
-}
+vm.runInContext(extractBlock("EUCHARIST_RITE", SOURCE), ctx, { filename: "eucharist-rite.js#rite" });
 
 const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
@@ -488,8 +486,11 @@ test("form 2 optional groups default to none", () => {
   assert.strictEqual(choiceOf(ep1, "sanctus"), undefined);
   assert.ok(texts(ep1).includes(SANCTUS_TEXT.lines[0]));
   assert.ok(!texts(ep1).includes("이제 우리가 감사함으로 드리는 이 빵과 포도주를"));
-  // 2형식에서 고른 1형식 성찬기도에는 특정문을 넣지 않는다(안내만 인쇄된 대로)
-  assert.ok(!texts(ep1).some((x) => x.startsWith("ordinary preface")));
+  // 2형식에서 고른 1형식 1-3양식의 감사서문 특송 자리는 그날의 특송이다(칩은 선택지가 여럿일 때). 다른 특정문은 넣지 않는다
+  assert.ok(texts(ep1).includes("ordinary preface 1"));
+  assert.strictEqual(choiceOf(ep1, "preface").titles.length, 3);
+  assert.ok(!texts(ep1).some((x) => x.startsWith("ordinary peace")));
+  assert.ok(!texts(blocks).some((x) => x.startsWith("ordinary preface")), "5양식에는 특송 자리가 없다");
   // 3양식이면 기념환호송 칩
   assert.ok(choiceOf(build(ORDINARY_SUNDAY, { form: 2, ep: 3 }), "acclamation"));
   // 5는 처음 값과 같고, 범위 밖은 처음 값
@@ -598,6 +599,12 @@ test("decalogue choice only in lent", () => {
   assert.strictEqual(confession[0].kind, "choice");
   assert.ok(texts(confession).includes("자비하신 하느님,"));
   // 십계명을 고르면 소제목의 항목이 십계명이다
+  // 「여러 가지 연도」가 있으면 셋째 칩 「참회연도」(115쪽)
+  const litanyDoc = { ...DOC, litanies: [{ id: "penitential", title: "2. 참회연도", rubrics: [r("사순절이나 참회의 절기에 죄의 고백 대신에 할 수 있다.")],
+    items: [t("지극히 거룩하시고 자비로우신 하느님,", C), t("아멘", P)] }] };
+  const three = sectionBlocks(build(lentDay, { decalogue: 3 }, SUNDAY, litanyDoc), "죄의 고백");
+  assert.deepStrictEqual([three[0].titles, three[0].selected], [["죄의 고백", "십계명", "참회연도"], 2]);
+  assert.deepStrictEqual(texts(three), ["지극히 거룩하시고 자비로우신 하느님,", "아멘"]);
   const ten = sectionBlocks(build(lentDay, { decalogue: 2 }), "죄의 고백");
   assert.strictEqual(ten[0].selected, 1);
   assert.deepStrictEqual(texts(ten), ["우리 주 예수 그리스도께서 다음과 같이 말씀하셨습니다.", "1. 나는 너희 하느님이니", "아멘"]);
@@ -609,4 +616,13 @@ test("decalogue choice only in lent", () => {
 test("no rite on holy saturday", () => {
   assert.deepStrictEqual(build(day("2027-03-27", "t-성-토요일")), []);
   assert.ok(build(day("2027-03-27", "t-부활밤")).length > 0);
+});
+
+test("group initial is clamped like selected", () => {
+  // 기원송가가 둘뿐인 문서에서 대림절의 처음 값(3, 우리에게 오시어)은 마지막 칩이다
+  const two = structuredClone(DOC);
+  const group = two.rites[0].parts[0].sections.find((x) => x.title === "기원송가").items.find((x) => x.type === "group");
+  group.options = group.options.slice(0, 2);
+  const kyrie = choiceOf(build(ADVENT1, {}, SUNDAY, two), "kyrie");
+  assert.deepStrictEqual([kyrie.selected, kyrie.initial], [1, 1]);
 });
