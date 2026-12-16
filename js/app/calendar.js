@@ -1067,7 +1067,7 @@ function pickerTabOf(view) {
   if (view !== "lectionary") return null;
   const here = window.parsePath?.();
   const office = here && here.view === "lectionary" ? here.office ?? null : null;
-  const form = office === null ? window.appStorage.loadEucharistBody()
+  const form = office === null ? window.appStorage.loadOfficeBody()
     : here && here.view === "lectionary" && here.rite ? (here.canticles ? "weekly" : "rite") : "readings";
   return { office, form };
 }

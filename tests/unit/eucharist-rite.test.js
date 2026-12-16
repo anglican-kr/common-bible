@@ -382,13 +382,13 @@ test("form 1 starts with form choice and parts in order", () => {
   });
   assert.deepStrictEqual(blocks.filter((b) => b.kind === "part").map((b) => b.title), ["개회예식", "말씀의 전례", "성찬의 전례", "파송예식"]);
   assert.strictEqual(blocks[1].kind, "part");
-  // 1형식의 고르는 묶음: 칩의 글자는 인쇄된 제목에서 영어와 「성찬기도」를 뗀 것
-  assert.deepStrictEqual(choiceOf(blocks, "kyrie").titles, ["기리에", "거룩하신 하느님", "우리에게 오시어", "영광송"]);
+  // 1형식의 고르는 묶음: 칩의 글자는 인쇄된 제목에서 영어와 「성찬기도」를 뗀 것. 기원송가는 칩이 없다(사용자 결정 2026-12-16)
+  assert.strictEqual(choiceOf(blocks, "kyrie"), undefined);
   assert.deepStrictEqual(choiceOf(blocks, "creed").titles, ["니케아신경", "사도신경"]);
   assert.deepStrictEqual(choiceOf(blocks, "intercession").titles, ["1양식", "2양식", "3양식"]);
   assert.deepStrictEqual(choiceOf(blocks, "ep").titles, ["1양식", "2양식", "3양식", "4양식"]);
-  // 본기도 자리는 그 앞의 안내를 조각에 싣고, 안내는 경어체다
-  assert.deepStrictEqual(sectionBlocks(blocks, "오늘의 본기도").at(-1), { kind: "collect", rubric: "이제 본기도를 드립니다." });
+  // 본기도 자리 앞의 안내는 인쇄된 대로 경어체로 싣는다. 생략하라는 안내가 없다(사용자 결정 2026-12-16)
+  assert.deepStrictEqual(sectionBlocks(blocks, "오늘의 본기도").slice(-2), [{ kind: "rubric", text: "이제 본기도를 드립니다." }, { kind: "collect", rubric: null }]);
   assert.ok(!rubrics(blocks).includes("이제 본기도를 드린다."));
   assert.ok(rubrics(blocks).includes("잠시 묵상합니다."));
   // 성찬기도 1양식의 「거룩하시다」 소제목
@@ -399,19 +399,22 @@ test("form 1 starts with form choice and parts in order", () => {
   assert.strictEqual(build(ADVENT1, { form: 2 })[0].selected, 1);
 });
 
-test("kyrie default follows season", () => {
-  const kyrie = (d, picks = {}) => choiceOf(build(d, picks), "kyrie");
-  assert.strictEqual(kyrie(ADVENT1).selected, 2);   // 우리에게 오시어
-  assert.strictEqual(kyrie(ADVENT1).initial, 2);
-  assert.strictEqual(kyrie(day("2027-02-17")).selected, 0);   // 사순절 기리에
-  assert.strictEqual(kyrie(day("2027-04-04")).selected, 3);   // 부활절기 영광송
-  assert.strictEqual(kyrie(ORDINARY_WEEKDAY).selected, 1);   // 거룩하신 하느님
-  // 주소의 값(1부터)이 처음 값보다 먼저다. 범위 밖이면 처음 값
-  assert.strictEqual(kyrie(ADVENT1, { kyrie: 4 }).selected, 3);
-  assert.strictEqual(kyrie(ADVENT1, { kyrie: 9 }).selected, 2);
-  // 고른 기원송가의 글만 싣는다
+test("kyrie is the season's one, titled instead of chips", () => {
+  // 칩 없이 그날의 기원송가 하나를 싣고, 칩 자리에 그 제목을 소제목으로 단다(사용자 결정 2026-12-16)
+  /** 기원송가 소제목 아래: 안내, 그 기원송가의 소제목, 글 */
+  const kyrie = (d, picks = {}) => {
+    const bs = untilPart(build(d, picks), "기원송가");
+    return { title: bs.find((b) => b.kind === "section")?.title, lines: texts(bs), chips: choices(bs).length, kinds: bs.map((b) => b.kind) };
+  };
+  assert.deepStrictEqual(kyrie(ADVENT1), {
+    title: "우리에게 오시어", lines: ["주여, 우리에게 오시어 주님의 은혜로 이끌어주소서."], chips: 0, kinds: ["rubric", "section", "line"],
+  });
+  assert.strictEqual(kyrie(day("2027-02-17")).title, "기리에 Kyrie Eleison");   // 사순절
+  assert.strictEqual(kyrie(day("2027-04-04")).title, "영광송 Gloria in excelsis");   // 부활절기
+  assert.strictEqual(kyrie(ORDINARY_WEEKDAY).title, "거룩하신 하느님 Trisagion");   // 연중
+  // 주소의 `kyrie`는 읽지 않는다
+  assert.deepStrictEqual(kyrie(ADVENT1, { kyrie: 4 }), kyrie(ADVENT1));
   const blocks = build(ADVENT1);
-  assert.deepStrictEqual(texts(sectionBlocks(blocks, "기원송가")), ["주여, 우리에게 오시어 주님의 은혜로 이끌어주소서."]);
   // 신경: 주일은 니케아(1), 평일은 사도신경(2)
   assert.strictEqual(choiceOf(blocks, "creed").selected, 0);
   assert.strictEqual(choiceOf(build(ORDINARY_WEEKDAY, {}, WEEKDAY), "creed").selected, 1);
@@ -458,47 +461,38 @@ test("form 2 numbers each reading", () => {
   assert.ok(texts(blocks).includes("성 마태오가 전한 거룩한 복음입니다."));
 });
 
-test("form 2 optional groups default to none", () => {
+test("form 2 has creed chip only, ep chips 1-5 with 5 first by default", () => {
   const blocks = build(ORDINARY_SUNDAY, { form: 2 });
-  const kyrie = choiceOf(blocks, "kyrie");
-  assert.deepStrictEqual(kyrie.titles, ["하지 않음", "기리에", "거룩하신 하느님", "우리에게 오시어", "영광송"]);
-  assert.deepStrictEqual([kyrie.selected, kyrie.initial, kyrie.values], [0, 0, [0, 1, 2, 3, 4]]);
+  // 2형식에는 기원송가와 거룩하시다를 싣지 않는다(칩도 글도, 사용자 결정 2026-12-16). 데이터의 자리(slot)는 남아 있다
+  assert.strictEqual(choiceOf(blocks, "kyrie"), undefined);
+  assert.strictEqual(choiceOf(blocks, "sanctus"), undefined);
+  assert.ok(!sections(blocks).includes("기원송가"));
+  assert.ok(!texts(blocks).some((x) => x.startsWith("주여, 우리") || x.startsWith("거룩하신 하느님") || x.startsWith("하늘 높은 곳")));
+  assert.ok(!texts(blocks).includes(SANCTUS_TEXT.lines[0]));
+  assert.ok(!blocks.some((b) => b.kind === "section" && b.title === "거룩하시다 Sanctus"));
+  // 주소에 남은 값도 읽지 않는다
+  assert.deepStrictEqual(build(ORDINARY_SUNDAY, { form: 2, kyrie: 1, sanctus: 1 }), blocks);
+  // 신앙고백은 그대로 「하지 않음」과 1형식의 두 신경
   const creed = choiceOf(blocks, "creed");
   assert.deepStrictEqual([creed.titles, creed.selected, creed.values], [["하지 않음", "니케아신경", "사도신경"], 0, [0, 1, 2]]);
-  const ep = choiceOf(blocks, "ep");
-  assert.deepStrictEqual([ep.titles, ep.selected, ep.initial, ep.values], [["5양식", "1양식", "2양식", "3양식", "4양식"], 0, 0, [5, 1, 2, 3, 4]]);
-  const sanctus = choiceOf(blocks, "sanctus");
-  assert.deepStrictEqual([sanctus.titles, sanctus.selected, sanctus.values], [["하지 않음", "거룩하시다"], 0, [0, 1]]);
-  // 「하지 않음」이면 글이 없다. 칩은 1형식의 소제목 아래에 둔다
-  assert.deepStrictEqual(sectionBlocks(blocks, "기원송가").map((b) => b.kind), ["choice"]);
   assert.deepStrictEqual(sectionBlocks(blocks, "신앙고백").map((b) => b.kind), ["choice"]);
-  assert.ok(!texts(blocks).includes(SANCTUS_TEXT.lines[0]));
-  // 거룩하시다 칩은 5양식의 첫 감사 단락 뒤, 성찬기도 소제목 안이다. 「하지 않음」이면 소제목 「거룩하시다 Sanctus」를 달지 않아 5양식의
-  // 나머지가 성찬기도 소제목 아래에 남는다
-  const outline = (bs) => bs.map((b) => (b.kind === "line" ? b.lines[0] : b.kind === "section" ? b.title : b.kind));
+  // 성찬기도 칩은 1양식부터 5양식까지 차례로, 처음 값은 5양식. 주소의 값은 양식 번호(사용자 결정 2026-12-16)
+  const ep = choiceOf(blocks, "ep");
+  assert.deepStrictEqual([ep.titles, ep.selected, ep.initial, ep.values], [["1양식", "2양식", "3양식", "4양식", "5양식"], 4, 4, [1, 2, 3, 4, 5]]);
+  // 277쪽 안내는 화면에서 사용자가 정한 글이다
   const ep5 = untilPart(blocks, "성찬기도 Eucharistic Prayer");
+  const outline = (bs) => bs.map((b) => (b.kind === "line" ? b.lines[0] : b.kind === "section" ? b.title : b.kind));
   assert.deepStrictEqual(outline(ep5), [
-    "rubric", "choice", "주님께서 여러분과 함께", "전능하신 하느님, 지극한 사랑으로 이 세상을 창조하시고,", "choice",
-    "이제 우리가 감사함으로 드리는 이 빵과 포도주를",
+    "rubric", "choice", "주님께서 여러분과 함께", "전능하신 하느님, 지극한 사랑으로 이 세상을 창조하시고,", "이제 우리가 감사함으로 드리는 이 빵과 포도주를",
   ]);
-  assert.ok(!blocks.some((b) => b.kind === "section" && b.title === "거룩하시다 Sanctus"));
-  // 고르면 칩 뒤에 소제목과 글
-  assert.deepStrictEqual(outline(untilPart(build(ORDINARY_SUNDAY, { form: 2, sanctus: 1 }), "성찬기도 Eucharistic Prayer")), [
-    "rubric", "choice", "주님께서 여러분과 함께", "전능하신 하느님, 지극한 사랑으로 이 세상을 창조하시고,", "choice", "거룩하시다 Sanctus",
-    SANCTUS_TEXT.lines[0], "이제 우리가 감사함으로 드리는 이 빵과 포도주를",
-  ]);
-  // 고르면 1형식에 인쇄된 글
-  const picked = build(ORDINARY_SUNDAY, { form: 2, kyrie: 1, creed: 2, sanctus: 1 });
-  assert.strictEqual(choiceOf(picked, "kyrie").selected, 1);
-  assert.deepStrictEqual(texts(sectionBlocks(picked, "기원송가")), ["주여, 우리를 불쌍히 여기소서. (기리에 엘레이손)"]);
-  assert.deepStrictEqual(texts(sectionBlocks(picked, "신앙고백")), ["우리의 신앙을 고백합시다."]);
-  assert.deepStrictEqual(texts(sectionBlocks(picked, "거룩하시다 Sanctus")), [SANCTUS_TEXT.lines[0], "이제 우리가 감사함으로 드리는 이 빵과 포도주를"]);
-  assert.strictEqual(choiceOf(picked, "sanctus").selected, 1);
-  // 성찬기도 1양식(ep=1)이면 거룩하시다 칩이 없고, 1형식의 1양식이 그 자리에 인쇄된 거룩하시다와 함께 실린다
+  assert.strictEqual(ep5[0].text, "감사성찬례 2형식의 성찬기도는 5양식이 기본입니다.");
+  // 고르면 1형식에 인쇄된 신경
+  assert.deepStrictEqual(texts(sectionBlocks(build(ORDINARY_SUNDAY, { form: 2, creed: 2 }), "신앙고백")), ["우리의 신앙을 고백합시다."]);
+  // 성찬기도 1양식(ep=1)이면 1형식의 1양식이 그 자리에 인쇄된 거룩하시다와 함께 실린다
   const ep1 = build(ORDINARY_SUNDAY, { form: 2, ep: 1 });
-  assert.strictEqual(choiceOf(ep1, "ep").selected, 1);
-  assert.strictEqual(choiceOf(ep1, "sanctus"), undefined);
+  assert.strictEqual(choiceOf(ep1, "ep").selected, 0);
   assert.ok(texts(ep1).includes(SANCTUS_TEXT.lines[0]));
+  assert.ok(sections(ep1).includes("거룩하시다 Sanctus"));
   assert.ok(!texts(ep1).includes("이제 우리가 감사함으로 드리는 이 빵과 포도주를"));
   // 2형식에서 고른 1형식 1-3양식의 감사서문 특송 자리는 그날의 특송이다(칩은 선택지가 여럿일 때). 다른 특정문은 넣지 않는다
   assert.ok(texts(ep1).includes("ordinary preface 1"));
@@ -507,28 +501,29 @@ test("form 2 optional groups default to none", () => {
   assert.ok(!texts(blocks).some((x) => x.startsWith("ordinary preface")), "5양식에는 특송 자리가 없다");
   // 3양식이면 기념환호송 칩
   assert.ok(choiceOf(build(ORDINARY_SUNDAY, { form: 2, ep: 3 }), "acclamation"));
+  assert.strictEqual(choiceOf(build(ORDINARY_SUNDAY, { form: 2, ep: 4 }), "ep").selected, 3);
   // 5는 처음 값과 같고, 범위 밖은 처음 값
-  assert.strictEqual(choiceOf(build(ORDINARY_SUNDAY, { form: 2, ep: 5 }), "ep").selected, 0);
-  assert.strictEqual(choiceOf(build(ORDINARY_SUNDAY, { form: 2, ep: 7 }), "ep").selected, 0);
+  assert.strictEqual(choiceOf(build(ORDINARY_SUNDAY, { form: 2, ep: 5 }), "ep").selected, 4);
+  assert.strictEqual(choiceOf(build(ORDINARY_SUNDAY, { form: 2, ep: 7 }), "ep").selected, 4);
 });
 
-test("proper set replaces defaults", () => {
+test("printed defaults stay; only the slots take the day's propers", () => {
+  // 1형식에 인쇄된 기본 글(권고문, 평화의 인사 서문, 예물기도, 영성체후기도, 축복문)은 늘 보인다. 특정문이 저절로 대신하지 않는다
+  // (사용자 결정 2026-12-16, 282쪽 「선택하여 사용한다」). 글이 인쇄되지 않은 자리(복음환호송, 감사서문 특송)만 그날의 특정문으로 채운다
   const blocks = build(ADVENT1);
-  // 죄의 고백 권고문: 특정문의 글이 인쇄된 † 단락을 대신하고, 말하는 사람과 기호를 받는다
-  const confession = sectionBlocks(blocks, "죄의 고백");
-  const exhort = confession.find((b) => b.kind === "line");
-  assert.deepStrictEqual([exhort.role, exhort.mark, exhort.lines[0]], ["celebrant", "†", "주님께서 오시면 어둠 속에 감추어진 것을 밝혀내시고,"]);
-  assert.ok(!texts(blocks).includes("형제자매 여러분,"));
-  // 예물기도: 「기도합시다.」는 남기고 나머지를 바꾼다
+  const exhort = sectionBlocks(blocks, "죄의 고백").find((b) => b.kind === "line");
+  assert.deepStrictEqual([exhort.role, exhort.mark, exhort.lines[0]], ["celebrant", "†", "형제자매 여러분,"]);
   const offertory = sectionBlocks(blocks, "봉헌 준비").find((b) => b.kind === "line");
-  assert.deepStrictEqual(offertory.lines, ["기도합시다.", "주여, 권능과 영광과 경이로움과 위엄이 주님의 것이며,"]);
-  assert.strictEqual(offertory.role, "celebrant");
-  // 복음환호송과 감사서문 특송은 자리(slot)에 싣는다. 특송의 안내는 남긴다
+  assert.deepStrictEqual(offertory.lines, ["기도합시다.", "모든 것은 하느님께서 주신 것이기에"]);
+  for (const printed of ["우리는 다 함께 그리스도의 몸을 이루고 있으며", "전능하신 하느님, 주님께서는 그리스도의 성체와 보혈을", "하느님의 무한하신 평화가 교우들과 함께 하시어,"]) {
+    assert.ok(texts(blocks).includes(printed), printed);
+  }
+  for (const p of ["exhortation", "peace", "offertory", "postcommunion", "blessing"]) assert.ok(!texts(blocks).includes(`advent ${p}`), p);
+  // 복음환호송과 감사서문 특송은 자리(slot)에 그날의 특정문을 싣는다. 특송의 안내는 남긴다
   assert.deepStrictEqual(texts(sectionBlocks(blocks, "복음환호송")), ["알렐루야, 알렐루야.", "주님의 길을 예비하고 그의 길을 곧게 하라.", "알렐루야, 알렐루야."]);
   const ep = sectionBlocks(blocks, "성찬기도 Eucharistic Prayer");
   assert.ok(rubrics(ep).includes("여기에서 절기에 따른 특송을 드립니다."));
   assert.ok(texts(ep).includes("advent preface"));
-  for (const p of ["peace", "postcommunion", "blessing"]) assert.ok(texts(blocks).includes(`advent ${p}`), p);
   // 4양식은 제 감사서문을 그대로 둔다
   const ep4 = build(ADVENT1, { ep: 4 });
   assert.ok(!texts(ep4).includes("advent preface"));
@@ -542,34 +537,29 @@ test("proper set replaces defaults", () => {
   const at2 = ep3b.findIndex((b) => b.kind === "choice" && b.param === "acclamation");
   assert.deepStrictEqual(ep3b[at2 + 1].lines, ["그리스도의 죽음으로 죽음은 사라졌고,"]);
   assert.strictEqual(choiceOf(build(ADVENT1), "acclamation"), undefined);
-  // 특정문이 데이터에 없으면 인쇄된 기본 글
-  // (합성 문서에 공현 특정문이 없다)
+  // 특정문이 데이터에 없으면(합성 문서에 공현 특정문이 없다) 자리만 비고 인쇄된 글은 그대로다
   const epiphany = build(day("2027-01-08"));
   assert.ok(texts(epiphany).includes("형제자매 여러분,"));
   assert.ok(sections(epiphany).includes("평화의 인사"));
 });
 
-test("proper chips only when several", () => {
+test("proper chips only on the slots", () => {
   const PROPER = ["exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"];
   const sunday = build(ORDINARY_SUNDAY);
-  assert.deepStrictEqual(choices(sunday).filter((b) => PROPER.includes(b.param)).map((b) => b.param), PROPER);
-  const postcomm = choiceOf(sunday, "postcomm");
-  assert.deepStrictEqual([postcomm.titles.length, postcomm.titles[0], postcomm.name, postcomm.selected], [10, "영적 전투", "영성체후기도", 0]);
-  assert.deepStrictEqual(choiceOf(sunday, "exhort").titles, ["1", "2", "3"]);
-  // 칩 바로 뒤에 고른 글
-  const at = sunday.findIndex((b) => b.kind === "choice" && b.param === "postcomm");
-  assert.deepStrictEqual(sunday[at + 1].lines, ["ordinary postcommunion 1"]);
-  const third = build(ORDINARY_SUNDAY, { postcomm: 3, offertory: 2 });
-  assert.ok(texts(third).includes("ordinary postcommunion 3"));
-  assert.ok(!texts(third).includes("ordinary postcommunion 1"));
-  assert.deepStrictEqual(sectionBlocks(third, "봉헌 준비").find((b) => b.kind === "line").lines, ["기도합시다.", "ordinary offertory 2"]);
+  // 연중 주일: 칩은 인쇄된 글이 없는 두 자리(복음환호송 5, 감사서문 특송 3)에만 있다
+  assert.deepStrictEqual(choices(sunday).filter((b) => PROPER.includes(b.param)).map((b) => [b.param, b.titles.length]), [["alleluia", 5], ["preface", 3]]);
+  assert.ok(texts(sunday).includes("전능하신 하느님, 주님께서는 그리스도의 성체와 보혈을"));
+  assert.ok(!texts(sunday).some((x) => /^ordinary (exhortation|peace|offertory|postcommunion|blessing)/.test(x)));
+  // 칩 바로 뒤에 고른 글. 주소의 다른 특정문 번호(postcomm 등)는 읽지 않는다
+  const at = sunday.findIndex((b) => b.kind === "choice" && b.param === "preface");
+  assert.deepStrictEqual(sunday[at + 1].lines, ["ordinary preface 1"]);
+  assert.ok(texts(build(ORDINARY_SUNDAY, { preface: 3 })).includes("ordinary preface 3"));
+  assert.deepStrictEqual(build(ORDINARY_SUNDAY, { postcomm: 3, offertory: 2, exhort: 2, peace: 2, blessing: 2 }), sunday);
   // 4양식이면 감사서문 특송의 자리가 없어 그 칩도 없다
   assert.strictEqual(choiceOf(build(ORDINARY_SUNDAY, { ep: 4 }), "preface"), undefined);
-  // 대림절에는 특정문 칩이 없다
+  // 대림절과 그리스도의 성체일(영성체후기도 둘)에는 특정문 칩이 없다
   assert.deepStrictEqual(choices(build(ADVENT1)).filter((b) => PROPER.includes(b.param)), []);
-  // 그리스도의 성체일은 영성체후기도만, 칩의 글자는 번호
-  const corpus = choices(build(day("2027-05-27", "t-그리스도의-성체일"))).filter((b) => PROPER.includes(b.param));
-  assert.deepStrictEqual(corpus.map((b) => [b.param, b.titles]), [["postcomm", ["1", "2"]]]);
+  assert.deepStrictEqual(choices(build(day("2027-05-27", "t-그리스도의-성체일"))).filter((b) => PROPER.includes(b.param)), []);
 });
 
 test("lent acclamation response", () => {
@@ -585,12 +575,14 @@ test("lent acclamation response", () => {
 });
 
 test("maundy thursday drops peace and blessing", () => {
+  // 성찬제정일 특정문의 평화의 인사와 축복기도는 생략을 명시한 안내뿐이다(290, 291쪽). 그 밖의 인쇄된 글은 그대로다
   const blocks = build(day("2027-03-25", "t-성-목요일"));
   assert.ok(!sections(blocks).includes("평화의 인사"));
   assert.ok(!sections(blocks).includes("축복기도"));
   assert.ok(!texts(blocks).includes("주님의 평화가 여러분과 함께"));
   assert.ok(sections(blocks).includes("봉헌 준비"));
-  assert.ok(texts(blocks).includes("maundy-thursday offertory"));
+  assert.ok(texts(blocks).includes("모든 것은 하느님께서 주신 것이기에"));
+  assert.ok(!texts(blocks).includes("maundy-thursday offertory"));
 });
 
 test("easter dismissal only in easter season", () => {
@@ -637,6 +629,51 @@ test("group initial is clamped like selected", () => {
   const two = structuredClone(DOC);
   const group = two.rites[0].parts[0].sections.find((x) => x.title === "기원송가").items.find((x) => x.type === "group");
   group.options = group.options.slice(0, 2);
-  const kyrie = choiceOf(build(ADVENT1, {}, SUNDAY, two), "kyrie");
-  assert.deepStrictEqual([kyrie.selected, kyrie.initial], [1, 1]);
+  const title = untilPart(build(ADVENT1, {}, SUNDAY, two), "기원송가").find((b) => b.kind === "section").title;
+  assert.strictEqual(title, "거룩하신 하느님 Trisagion");
+});
+
+test("titles compare without hanja, brackets and spaces", () => {
+  // 데이터 저장소가 제목의 한자를 괄호에 넣고 띄어 쓴다(「성지聖枝축복」 → 「성지(聖枝) 축복」). 조립이 소제목을 찾는 열쇠와 칩의 글자는 같다
+  for (const [before, after] of [["성지聖枝축복", "성지(聖枝) 축복"], ["세족례洗足禮", "세족례(洗足禮)"], ["영성체후 기도", "영성체후기도"], ["책망가責望歌", "책망가(責望歌)"]]) {
+    assert.strictEqual(ctx.eucharistKey(before), ctx.eucharistKey(after), before);
+  }
+  assert.strictEqual(ctx.eucharistChipTitle("책망가責望歌"), "책망가");
+  assert.strictEqual(ctx.eucharistChipTitle("책망가(責望歌)"), "책망가");
+  assert.strictEqual(ctx.eucharistChipTitle("십자가 찬가"), "십자가 찬가");
+  // 라틴어와 영어 이름도 괄호에 넣는다(데이터 2026-12-16). 칩과 열쇠는 같다
+  for (const [before, after, chip] of [["기리에 Kyrie Eleison", "기리에(Kyrie Eleison)", "기리에"], ["파 송 Dismissal", "파송(Dismissal)", "파송"],
+    ["사도신경 Apostles' Creed", "사도신경(Apostles' Creed)", "사도신경"], ["거룩하신 하느님 Trisagion", "거룩하신 하느님(Trisagion)", "거룩하신 하느님"]]) {
+    assert.strictEqual(ctx.eucharistKey(before), ctx.eucharistKey(after), before);
+    assert.strictEqual(ctx.eucharistChipTitle(after), chip, after);
+  }
+  // 한자가 아닌 괄호는 그대로다
+  assert.strictEqual(ctx.eucharistChipTitle("참회연도(1)"), "참회연도(1)");
+});
+
+test("memorial acclamation reads as versicle and response", () => {
+  // 기념환호송은 계응처럼 보인다. 앞 단락과는 띄우고 † 줄과 ⦿ 응답 사이는 띄우지 않는다. 인쇄된 빈 줄(259쪽 ⦿ 앞)과 일부러 다르다
+  // (사용자 결정 2026-12-16). 데이터의 `blank_before`는 인쇄된 대로 두고 화면의 규칙으로 바꾼다
+  const gaps = (blocks, from) => {
+    const at = blocks.findIndex((b) => b.kind === "line" && b.lines[0] === from);
+    return blocks.slice(at, at + 3).map((b) => (b.kind === "line" ? [b.lines[0], b.gap] : [b.kind]));
+  };
+  // 1양식: † 앞을 띄우고 ⦿ 앞은 붙인다
+  const ep1 = build(ORDINARY_SUNDAY);
+  assert.deepStrictEqual(gaps(ep1, "우리는 신앙의 신비를 선포합니다.").slice(0, 2),
+    [["우리는 신앙의 신비를 선포합니다.", true], ["그리스도는 죽으셨고,", false]]);
+  // 2양식: ⦿ 하나이고 앞을 띄운다
+  assert.deepStrictEqual(gaps(build(ORDINARY_SUNDAY, { ep: 2 }), "그리스도의 죽음으로 죽음은 사라졌고,").slice(0, 1),
+    [["그리스도의 죽음으로 죽음은 사라졌고,", true]]);
+  // 3양식의 칩 아래에 넣은 환호송: 칩 바로 뒤라 띄우지 않고, † 뒤의 ⦿도 붙인다
+  const ep3 = build(ORDINARY_SUNDAY, { ep: 3 });
+  const at = ep3.findIndex((b) => b.kind === "choice" && b.param === "acclamation");
+  assert.deepStrictEqual(ep3.slice(at + 1, at + 3).map((b) => [b.lines[0], b.gap]),
+    [["우리는 신앙의 신비를 선포합니다.", false], ["그리스도는 죽으셨고,", false]]);
+  const ep3b = build(ORDINARY_SUNDAY, { ep: 3, acclamation: 2 });
+  const at2 = ep3b.findIndex((b) => b.kind === "choice" && b.param === "acclamation");
+  assert.deepStrictEqual([ep3b[at2 + 1].lines[0], ep3b[at2 + 1].gap], ["그리스도의 죽음으로 죽음은 사라졌고,", false]);
+  // 2형식에서 고른 1양식도 같다
+  assert.deepStrictEqual(gaps(build(ORDINARY_SUNDAY, { form: 2, ep: 1 }), "우리는 신앙의 신비를 선포합니다.").slice(0, 2),
+    [["우리는 신앙의 신비를 선포합니다.", true], ["그리스도는 죽으셨고,", false]]);
 });

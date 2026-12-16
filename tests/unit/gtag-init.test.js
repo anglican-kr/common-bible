@@ -98,8 +98,8 @@ test("pageViewAddress: 전례독서 주소에서 고른 전례일, 트랙, 독�
     ["/lectionary/2026-12-10?office=morning&collect=2&rite=1&gospel=2", "/lectionary/2026-12-10?office=morning&rite=1&gospel=2"],
     ["/lectionary/2026-01-01?obs=x#top", "/lectionary/2026-01-01#top"],
     // 감사성찬례 예식문에서 고른 값도 뺀다. 예식문인지는 성무일과 탭처럼 남긴다(ADR-086 §1)
-    ["/lectionary/2026-12-20?obs=x&rite=1&form=2&kyrie=1&creed=2&intercession=2&ep=3&acclamation=2&sanctus=1&decalogue=2&veneration=2&litany=2"
-      + "&vigil=4&exhort=2&alleluia=2&peace=2&offertory=2&preface=2&postcomm=2&blessing=2", "/lectionary/2026-12-20?rite=1"],
+    ["/lectionary/2026-12-20?obs=x&rite=1&form=2&creed=2&intercession=2&ep=3&acclamation=2&decalogue=2&veneration=2&litany=2"
+      + "&vigil=4&alleluia=2&preface=2", "/lectionary/2026-12-20?rite=1"],
   ];
   for (const [from, to] of cases) assert.equal(pageViewAddress(SITE + from), SITE + to, from);
 });

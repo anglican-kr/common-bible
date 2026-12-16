@@ -416,10 +416,11 @@ def test_setting_flipped_in_the_popover_keeps_the_tab_and_the_scroll(browser, ad
         page.evaluate(RECORD_ANNOUNCEMENTS)
         page.evaluate("() => scrollTo({ top: 400, behavior: 'instant' })")
         page.wait_for_function("() => Math.abs(scrollY - 400) < 1")
-        for body, href, names in zip(("독서만", "예식문 전체"), (f"/{DAY}?office=morning", f"/{DAY}?office=morning&rite=1"), rows):
-            open_settings(page).get_by_role("group", name="성무일과").get_by_role("button", name=body).click()
+        for body, href, names in zip(("끄기", "켜기"), (f"/{DAY}?office=morning", f"/{DAY}?office=morning&rite=1"), rows):
+            # 설정 「전례/예식문 보기」 스위치(ADR-086 §1, 2026-12-16에 「성무일과」 줄이 이 스위치가 되었다)를 끄고 다시 켠다
+            open_settings(page).get_by_role("switch", name="전례/예식문 보기").click()
             # 다시 그린 뒤에 알린다(settings-ui.js `redrawThenAnnounce`). 스크롤은 그 전에 제자리로 돌아와 있다
-            page.wait_for_function(f"() => window.__said.includes('성무일과는 {body}')")
+            page.wait_for_function(f"() => window.__said.includes('전례/예식문 보기 {body}')")
             assert page.get_attribute(morning, "href") == href, body
             assert _here(page) == address, body
             assert _current_tab(page) == current, body
@@ -680,7 +681,8 @@ def test_narrow_row_follows_the_pressed_tab(browser):
         page.wait_for_timeout(100)
         before = page.eval_on_selector(ROW, "n => n.scrollLeft")
         assert before == push, f"탭 줄이 옆으로 밀리지 않는다: {before}"
-        for key, url in (("evening", f"{BASE}/{DAY}?office=evening&rite=1"), ("eucharist", f"{BASE}/{DAY}")):
+        # 감사성찬례 탭도 설정 「전례/예식문 보기」를 따른다(ADR-086 §1, 2026-12-16)
+        for key, url in (("evening", f"{BASE}/{DAY}?office=evening&rite=1"), ("eucharist", f"{BASE}/{DAY}?rite=1")):
             page.evaluate(TRACE_ROW)
             _press_visible_part(page, key)
             page.wait_for_url(url)

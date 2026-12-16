@@ -207,10 +207,11 @@ def test_today_is_hidden_when_no_collect_is_found(mobile_context):
 # ── ④ 시각, 밑줄, 날짜 이동, 좁은 화면 ──
 
 @pytest.mark.parametrize(("hour", "minute", "rite", "address", "current"), [
-    pytest.param(10, 59, True, "/lectionary", "감사성찬례", id="1059-rite"),
+    # 설정이 예식문 전체면 감사성찬례 탭도 예식문이다(ADR-086 §1, 2026-12-16)
+    pytest.param(10, 59, True, "/lectionary?rite=1", "감사성찬례", id="1059-rite"),
     pytest.param(11, 0, True, "/lectionary?office=midday", "낮기도", id="1100-rite"),
     pytest.param(13, 59, True, "/lectionary?office=midday", "낮기도", id="1359-rite"),
-    pytest.param(14, 0, True, "/lectionary", "감사성찬례", id="1400-rite"),
+    pytest.param(14, 0, True, "/lectionary?rite=1", "감사성찬례", id="1400-rite"),
     pytest.param(12, 0, False, "/lectionary", "감사성찬례", id="1200-readings"),
 ])
 def test_by_the_hour_opens_midday_from_eleven(mobile_context, hour, minute, rite, address, current):

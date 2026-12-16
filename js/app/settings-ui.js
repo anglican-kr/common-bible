@@ -27,19 +27,16 @@ import { eveningStartOf, eveningCaption } from "./sunset.js";
 window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").ColorSchemeEntry} ColorSchemeEntry */
   /** @typedef {import("../types.js").StartPage} StartPage */
-  /** @typedef {import("../types.js").EucharistBody} EucharistBody */
-  /** @typedef {import("../types.js").OfficeBody} OfficeBody */
 
   const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
   const { barShift } = window.appBars;
   const { createOverlay } = window.appOverlay;
   const {
-    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES, EUCHARIST_BODIES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, START_PAGES,
     loadFontSize, saveFontSize,
     loadStartupBehavior, saveStartupBehavior,
     loadStartPage, saveStartPage,
     loadLectionaryAltShow, saveLectionaryAltShow,
-    loadEucharistBody, saveEucharistBody,
     loadOfficeBody, saveOfficeBody,
     loadOfficeCanticles, saveOfficeCanticles,
     loadSunsetPlace, saveSunsetPlace,
@@ -1625,36 +1622,23 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         else announce(result);
       },
     }));
-    // 감사성찬례 탭을 여는 형식. 바꾸면 전례독서 화면의 탭 링크와 본문이 달라지므로 다시 그린다
-    lectionarySection.appendChild(makeSegmentRow({
-      labelText: "감사성찬례",
-      value: loadEucharistBody(),
-      options: Object.entries(EUCHARIST_BODIES).map(([value, { label }]) => [value, label]),
-      onChange: (value) => {
-        const eucharistBody = /** @type {EucharistBody} */ (value);
-        saveEucharistBody(eucharistBody);
-        const result = `감사성찬례는 ${EUCHARIST_BODIES[eucharistBody].label}`;
+    // 감사성찬례 탭과 아침기도, 저녁기도 탭을 여는 형식(ADR-086 §1, ADR-059 §1). 2026-12-16에 「감사성찬례」, 「성무일과」 두 세그먼트를 스위치
+    // 하나로 합쳤고 처음 값은 켬이다(사용자 결정). 데스크톱 팝오버가 전례독서 화면 위에 열렸으면 그 화면의 탭 링크와 설정을 따라 연 탭이 바뀌므로
+    // 다시 그린다(대체 독서 표시와 같다)
+    lectionarySection.appendChild(makeToggleRow({
+      labelText: "전례/예식문 보기",
+      checked: loadOfficeBody() === "rite",
+      getCaption: (on) => (on ? "감사성찬례와 성무일과를 예식문 전체로" : "본기도와 독서만"),
+      onToggle: (on) => {
+        saveOfficeBody(on ? "rite" : "readings");
+        showRiteRows(on);
+        const result = on ? "전례/예식문 보기 켜기" : "전례/예식문 보기 끄기";
         if (parsePath().view === "lectionary") redrawThenAnnounce(result, true);
         else announce(result);
       },
     }));
-    // 아침기도와 저녁기도 탭을 여는 형식(ADR-059 §1, 사용자 결정 2026-11-30). 설정의 이름은 「성무일과」다. 데스크톱 팝오버가 전례독서 화면 위에 열렸으면 그 화면의 탭 링크와
-    // 설정을 따라 연 탭이 바뀌므로 다시 그린다(대체 독서 표시와 같다)
-    lectionarySection.appendChild(makeSegmentRow({
-      labelText: "성무일과",
-      value: loadOfficeBody(),
-      options: Object.entries(OFFICE_BODIES).map(([value, { label }]) => [value, label]),
-      onChange: (value) => {
-        const officeBody = /** @type {OfficeBody} */ (value);
-        saveOfficeBody(officeBody);
-        showRiteRows(officeBody === "rite");
-        const result = `성무일과는 ${OFFICE_BODIES[officeBody].label}`;
-        if (parsePath().view === "lectionary") redrawThenAnnounce(result, true);
-        else announce(result);
-      },
-    }));
-    // 예식문의 독서 후 송가(ADR-059 §1, §3, 사용자 결정 2026-11-30). 켜면 송가 배정표의 요일별 송가다. 줄은 「성무일과」가 예식문 전체일 때만 보인다
-    // (아래 `showRiteRows`). 설정을 따라 연 탭과 탭 링크가 바뀌므로 「성무일과」 줄과 같이 다시 그린다. 독서만이면 바뀌는 것이 없어 다시 그리지
+    // 예식문의 독서 후 송가(ADR-059 §1, §3, 사용자 결정 2026-11-30). 켜면 송가 배정표의 요일별 송가다. 줄은 「전례/예식문 보기」가 켜졌을 때만 보인다
+    // (아래 `showRiteRows`). 설정을 따라 연 탭과 탭 링크가 바뀌므로 「전례/예식문 보기」 줄과 같이 다시 그린다. 독서만이면 바뀌는 것이 없어 다시 그리지
     // 않는다(다시 그리면 큰 화면의 설정 팝오버가 닫힌다). 줄은 독서만일 때 숨지만, 동기화로 받은 형식이 설정 줄을 다시 그리기 전에 바뀔 수 있어 이 확인을 남긴다
     const canticlesRow = makeToggleRow({
       labelText: "요일별 송가",
@@ -1671,7 +1655,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // 해 질 때 저녁기도(ADR-074 §3). 기도를 여는 시각을 바꾸는 설정이라 전례독서 섹션에 둔다
     const sunsetRows = makeSunsetRows();
     for (const r of sunsetRows) lectionarySection.appendChild(r);
-    // 「요일별 송가」와 「해 질 때 저녁기도」는 「성무일과」가 예식문 전체일 때만 보인다(ADR-059 §1, ADR-074 §3, 사용자 결정 2026-12-11).
+    // 「요일별 송가」와 「해 질 때 저녁기도」는 「전례/예식문 보기」가 켜졌을 때만 보인다(ADR-059 §1, ADR-074 §3, 사용자 결정 2026-12-11).
     // 숨겨도 저장된 값은 그대로다. 해 질 때 저녁기도는 숨긴 동안에도 독서만의 저녁기도와 저녁 전례를 여는 시각에 쓴다(ADR-074 §1, §5).
     // 「읽던 페이지에서 시작」을 숨기는 방식과 같다(ADR-041 §3)
     /** @param {boolean} shown */

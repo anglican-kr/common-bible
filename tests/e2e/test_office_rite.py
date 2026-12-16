@@ -55,6 +55,13 @@ def _rite_head_refs(page):
         ".map(h => [h.querySelector('.rite-h').textContent, h.querySelector('.lect-ref').textContent])")
 
 
+def _switch(scope, on):
+    """설정 「전례/예식문 보기」 스위치를 `on`으로 둔다(ADR-086 §1). 「감사성찬례」와 「성무일과」 두 줄은 2026-12-16에 이 스위치 하나가 되었다."""
+    switch = scope.get_by_role("switch", name="전례/예식문 보기")
+    if switch.is_checked() != on:
+        switch.click()   # 전례독서 화면 위의 팝오버는 다시 그리며 닫히므로 누른 뒤의 상태는 읽지 않는다
+
+
 def _set_body(page, body):
     page.evaluate(f"() => localStorage.setItem('{OFFICE_BODY_KEY}', '{body}')")
 
@@ -62,29 +69,27 @@ def _set_body(page, body):
 # ── ① 설정과 탭의 링크 ──
 
 def test_setting_row_saves_the_body_and_tab_links_follow_it(mobile_context):
-    """설정의 전례독서 섹션에 「성무일과」가 있고 처음에는 「독서만」이다. 「예식문 전체」를 고르면 저장하고 알리며, 감사성찬례 탭에서
-    아침기도와 저녁기도 탭의 링크가 예식문 주소가 된다(ADR-059 §1)."""
+    """설정의 전례독서 섹션에 스위치 「전례/예식문 보기」가 있다(시험 환경은 꺼짐으로 고정, conftest). 켜면 저장하고 알리며, 감사성찬례 탭과
+    아침기도, 저녁기도 탭의 링크가 예식문 주소가 된다(ADR-059 §1, ADR-086 §1)."""
     page = mobile_context.new_page()
     _open(page, DAY)
     assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning", f"/{DAY}?office=evening"]
     page.goto(f"{BASE}/settings")
     page.wait_for_selector(".settings-view")
-    group = page.get_by_role("group", name="성무일과")
-    assert group.locator("button").all_inner_texts() == ["독서만", "예식문 전체"]
-    assert group.locator("button[aria-pressed='true']").inner_text() == "독서만"
+    assert page.get_by_role("switch", name="전례/예식문 보기").is_checked() is False
     page.evaluate(RECORD_ANNOUNCEMENTS)
-    group.get_by_role("button", name="예식문 전체").click()
+    _switch(page, True)
     assert page.evaluate(f"() => localStorage.getItem('{OFFICE_BODY_KEY}')") == "rite"
-    page.wait_for_function("() => window.__said.includes('성무일과는 예식문 전체')")
+    page.wait_for_function("() => window.__said.includes('전례/예식문 보기 켜기')")
     _open(page, DAY)
-    # 예식문 전체이면 낮기도와 밤기도 탭이 보인다(ADR-068 §1, ADR-071 §1)
+    # 켜면 낮기도와 밤기도 탭이 보인다(ADR-068 §1, ADR-071 §1). 주소로 연 감사성찬례 탭의 링크는 그 주소다
     assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning&rite=1", f"/{DAY}?office=midday", f"/{DAY}?office=evening&rite=1",
                            f"/{DAY}?office=compline"]
     press_center(page, "#lect-tabs-slot .lect-tab[href$='office=evening&rite=1']")
     page.wait_for_url(f"{BASE}/{EVENING_RITE}")
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
-    # 예식문으로 보던 탭에서는 다른 성무일과 탭도 예식문이고, 감사성찬례 탭은 형식이 없다
-    assert _tabs(page) == [f"/{DAY}", f"/{DAY}?office=morning&rite=1", f"/{DAY}?office=midday", f"/{EVENING_RITE}", f"/{DAY}?office=compline"]
+    # 예식문으로 보던 탭에서는 다른 성무일과 탭도 예식문이고, 감사성찬례 탭은 설정의 형식이다
+    assert _tabs(page) == [f"/{DAY}?rite=1", f"/{DAY}?office=morning&rite=1", f"/{DAY}?office=midday", f"/{EVENING_RITE}", f"/{DAY}?office=compline"]
 
 
 # ── ② 주소가 형식을 정한다 ──
@@ -132,14 +137,14 @@ def test_tab_opened_by_the_setting_follows_a_changed_setting(mobile_context):
     press_center(page, ".lect-info-btn")
     press_center(page, ".lect-info-link")
     page.wait_for_url(f"{BASE}/settings")
-    page.get_by_role("group", name="성무일과").get_by_role("button", name="예식문 전체").click()
+    _switch(page, True)
     page.go_back()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _here(page) == f"/{EVENING_RITE}"
     # 다시 「독서만」으로 바꾸고 뒤로 오면 독서만으로 돌아간다
     page.go_forward()
     page.wait_for_selector(".settings-view")
-    page.get_by_role("group", name="성무일과").get_by_role("button", name="독서만").click()
+    _switch(page, False)
     page.go_back()
     page.wait_for_function("() => !document.querySelector('.rite-section') && document.querySelector('.lect-reading .verse')")
     assert _here(page) == f"/{DAY}?office=evening"
@@ -159,20 +164,20 @@ def test_received_link_keeps_its_body_when_the_setting_changes(mobile_context):
     _open_rite(page, EVENING_RITE)   # 설정은 「독서만」
     page.goto(f"{BASE}/settings")
     page.wait_for_selector(".settings-view")
-    page.get_by_role("group", name="성무일과").get_by_role("button", name="예식문 전체").click()
-    page.get_by_role("group", name="성무일과").get_by_role("button", name="독서만").click()
+    _switch(page, True)
+    _switch(page, False)
     page.go_back()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _here(page) == f"/{EVENING_RITE}"
     # 설정이 그 형식과 같아진 채 다시 그려도 받은 링크는 설정을 따라 연 탭이 되지 않는다. 설정을 다시 바꿔도 그대로다
     page.go_forward()
     page.wait_for_selector(".settings-view")
-    page.get_by_role("group", name="성무일과").get_by_role("button", name="예식문 전체").click()
+    _switch(page, True)
     page.go_back()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     page.go_forward()
     page.wait_for_selector(".settings-view")
-    page.get_by_role("group", name="성무일과").get_by_role("button", name="독서만").click()
+    _switch(page, False)
     page.go_back()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _here(page) == f"/{EVENING_RITE}"
@@ -188,7 +193,7 @@ def test_settings_link_opens_the_popover_in_place_on_a_large_screen(desktop_cont
     pop = page.locator(".settings-popover")
     pop.wait_for(state="visible")
     assert _here(page) == f"/{DAY}?office=evening"
-    pop.get_by_role("group", name="성무일과").get_by_role("button", name="예식문 전체").click()
+    _switch(pop, True)
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _here(page) == f"/{EVENING_RITE}"
 
@@ -613,9 +618,10 @@ def test_info_button_opens_and_closes_the_note(mobile_context):
         assert btn.bounding_box()["width"] >= 44 and btn.bounding_box()["height"] >= 44
         press_center(page, ".lect-info-btn")
         assert btn.get_attribute("aria-expanded") == "true"
+        # 시험 환경은 설정이 꺼짐이라(conftest) 켜는 방법을 알린다
         assert page.inner_text(".lect-info-desc") == (
             "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. "
-            "설정의 ‘성무일과’에서 바꿉니다. 설정 열기")
+            "늘 예식문 전체로 보려면 설정의 ‘전례/예식문 보기’를 켭니다. 설정 열기")
         press_center(page, ".lect-info-close")
         assert page.locator(".lect-info").is_hidden()
         assert page.evaluate("() => document.activeElement.classList.contains('lect-info-btn')")
@@ -727,12 +733,12 @@ def test_received_canticle_link_keeps_its_canticles(mobile_context):
     _open_rite(page, here[1:])
     page.goto(f"{BASE}/settings")
     page.wait_for_selector(".settings-view")
-    office = page.locator(".settings-view").get_by_role("group", name="성무일과")
-    office.get_by_role("button", name="예식문 전체").click()
+    view = page.locator(".settings-view")
+    _switch(view, True)
     switch = page.get_by_role("switch", name="요일별 송가")
     switch.click()
     switch.click()
-    office.get_by_role("button", name="독서만").click()
+    _switch(view, False)
     page.go_back()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert _here(page) == here
@@ -801,8 +807,8 @@ def test_popover_canticles_toggle_redraws_the_rite_in_place(desktop_context):
     page.wait_for_function("() => window.__said.includes('요일별 송가 켜기')")
     assert _here(page) == f"/{DAY}?office=morning&rite=1&canticles=1"
     assert abs(page.evaluate("() => scrollY") - 400) <= 2
-    open_settings(page).get_by_role("group", name="성무일과").get_by_role("button", name="독서만").click()
-    page.wait_for_function("() => window.__said.includes('성무일과는 독서만')")
+    _switch(open_settings(page), False)
+    page.wait_for_function("() => window.__said.includes('전례/예식문 보기 끄기')")
     assert _here(page) == f"/{DAY}?office=morning"
     assert page.evaluate("() => scrollY") == 0
 

@@ -26,7 +26,7 @@ const { barBottom } = window.appBars;
 const {
   SEARCH_HISTORY_MAX,
   loadSearchHistory, loadSearchHistoryEntries,
-  pushSearchHistory, removeSearchHistory, clearSearchHistory, loadParish, saveParish, loadEucharistBody,
+  pushSearchHistory, removeSearchHistory, clearSearchHistory, loadParish, saveParish, loadOfficeBody,
 } = window.appStorage;
 const { dismissLaunchScreen, loadParishOptions, fillSelect } = window.appSettings;
 
@@ -1423,7 +1423,7 @@ function appendLectGroup(container, lect, screen) {
   watchUserInput();
   _lectDrawnAt.set(rows, performance.now());
   for (const item of lect.items) rows.appendChild(buildLectRow(lectRowOf(item, screen.readingLabel, screen.days?.get(item) ?? null, screen.today,
-    loadEucharistBody())));
+    loadOfficeBody())));
   container.appendChild(rows);
 }
 
@@ -1990,7 +1990,7 @@ function patchLectDays(target, lect, screen, labelOf) {
   lect.items.forEach((/** @type {any} */ item, /** @type {number} */ i) => {
     const li = rows[i];
     if (!li) return;
-    fillLectRow(li, lectRowOf(item, labelOf, screen.days?.get(item) ?? null, screen.today, loadEucharistBody()));
+    fillLectRow(li, lectRowOf(item, labelOf, screen.days?.get(item) ?? null, screen.today, loadOfficeBody()));
     rowOf.set(item, li);
   });
   const sorted = lectItemsByDay(lect, screen.days);
