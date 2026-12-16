@@ -6105,8 +6105,13 @@ body.cites-shown .note-anchor--variant:focus-visible {
   cursor: pointer;
 }
 .propers-toggle-title { flex: 1; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+/* 그날의 특정문의 표시(「이 날의 특정문」, 후보의 이름, 「절기」). 후보의 이름은 길 수 있어 제목과 나눠 줄을 바꾼다 */
 .propers-today {
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 45%;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-align: center;
   padding: 0.1em 0.5em;
   border-radius: var(--radius-xs);
   background: var(--bg-card);

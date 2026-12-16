@@ -1379,3 +1379,42 @@ test("감사성찬례 스위치의 판정은 2026-2028의 모든 날과 후보�
   // 같은 날의 부활밤은 예식문이 있다(스위치가 있다)
   same([...new Set(vigils)], ["2026-04-04", "2027-03-27", "2028-04-15"]);
 });
+
+// 「절기에 맞는 다른 …」 시트에 펼쳐 둘 그날의 특정문(ADR-086 §9, 사용자 결정 2026-12-16). 화면처럼 모델의 고른 후보와 목록의 다른 후보로 만든다
+test("특정문 시트의 그날의 특정문: 실제 날짜의 차례와 표시", { skip: SKIP }, () => {
+  if (typeof ctx.eucharistDayPropers !== "function") {
+    vm.runInContext(extractBlock("EUCHARIST_DAY", fs.readFileSync(path.join(ROOT, "js/app/eucharist-rite.js"), "utf8")), ctx, { filename: "eucharist-rite.js" });
+  }
+  const dayPropers = (m) => plain(ctx.eucharistDayPropers(ctx.eucharistDayOf(m), ctx.eucharistOtherDaysOf(m))).map((e) => [e.id, e.label]);
+  // 성 요셉(사순절 안의 축일): 성인축일, 그 아래 절기. 목록의 사순 5주 금요일은 절기와 같은 특정문이라 「절기」로 한 번
+  same(dayPropers(model("2027-03-19")), [["saints", "이 날의 특정문"], ["lent-late", "절기"]]);
+  same(dayPropers(model("2026-11-02")), [["burial", "이 날의 특정문"], ["ordinary", "절기"]]);
+  same(dayPropers(model("2026-12-20")), [["advent", "이 날의 특정문"]]);
+  // 소속교회가 석포리성당인 사용자: 처음 화면은 축성일이 맨 위이고, 대림 3주 수요일을 고르면 대림 아래에 축성일이 그 이름으로 있다
+  const SEOKPO = "9xzkxc";
+  same(dayPropers(model("2026-12-16", NONE, null, true, SEOKPO)), [["dedication", "이 날의 특정문"], ["advent", "절기"]]);
+  same(dayPropers(model("2026-12-16", { obs: "grid:advent-3-weekday-wed" }, null, true, SEOKPO)),
+    [["advent", "이 날의 특정문"], ["dedication", "석포리성당 축성일"]]);
+  // 부활밤: 특별절기 예식이 그날의 특정문을 대신해 부활절기, 예식이 없는 성 토요일(낮)은 없다
+  same(dayPropers(model("2027-03-27", { obs: "t-부활밤" })), [["easter", "이 날의 특정문"]]);
+});
+
+test("특정문 시트의 그날의 특정문은 2026-2028의 모든 날과 후보에서 데이터에 있고 한 번씩이다", { skip: SKIP }, () => {
+  if (typeof ctx.eucharistDayPropers !== "function") {
+    vm.runInContext(extractBlock("EUCHARIST_DAY", fs.readFileSync(path.join(ROOT, "js/app/eucharist-rite.js"), "utf8")), ctx, { filename: "eucharist-rite.js" });
+  }
+  const sets = new Set(read("eucharist-rite.json").propers.sets.map((x) => x.id));
+  let others = 0;
+  for (let d = "2026-01-01"; d <= "2028-12-31"; d = ctx.addDays(d, 1)) {
+    for (const obs of new Set([null, ...resolve(d).candidates.map(id)])) {
+      const m = model(d, { obs });
+      const list = plain(ctx.eucharistDayPropers(ctx.eucharistDayOf(m), ctx.eucharistOtherDaysOf(m)));
+      assert.strictEqual(list[0].label, "이 날의 특정문", `${d} ${obs}`);
+      same(new Set(list.map((e) => e.id)).size, list.length, `${d} ${obs} 같은 특정문이 둘`);
+      for (const e of list) assert.ok(sets.has(e.id) && e.label, `${d} ${obs} ${e.id}`);
+      others += list.filter((e) => e.label !== "이 날의 특정문" && e.label !== "절기").length;
+    }
+  }
+  // 다른 후보의 이름으로 보이는 특정문이 실제로 있다(축일이 평일과 겹친 날의 평일 화면 등)
+  assert.ok(others > 0, `다른 후보의 특정문 ${others}`);
+});

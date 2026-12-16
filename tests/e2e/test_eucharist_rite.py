@@ -15,6 +15,8 @@
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
 import datetime
+import json
+import pathlib
 import re
 
 import pytest
@@ -581,9 +583,10 @@ def _body_of(page, title):
     return button, page.locator(f"#{button.get_attribute('aria-controls')}")
 
 
-def test_propers_sheet_opens_on_the_days_season(mobile_context):
-    """영성체후기도의 「절기에 맞는 다른 영성체후기도」를 누르면 그 부분만 모은 시트가 열린다. 맨 위는 화면에 열린 날짜(대림 4주일)의 절기 특정문이고
-    펼친 채이며, 나머지는 접혀 있다. 시계의 오늘(연중)이 아니라 화면의 날짜다. 제목을 누르면 펼치고 다시 누르면 접는다."""
+def test_propers_sheet_opens_on_the_days_propers(mobile_context):
+    """영성체후기도의 「절기에 맞는 다른 영성체후기도」를 누르면 그 부분만 모은 시트가 열린다. 맨 위는 화면에 열린 전례일(대림 4주일)의 특정문이고
+    펼친 채이며 「이 날의 특정문」 표시가 있다. 그날의 절기도 대림이라 하나뿐이고, 나머지는 접혀 있다. 시계의 오늘(연중)이 아니라 화면의 날짜다.
+    제목을 누르면 펼치고 다시 누르면 접는다."""
     freeze_today(mobile_context)   # 2026-11-17, 연중
     page = mobile_context.new_page()
     _open_rite(page, f"{DAY}?rite=1")
@@ -596,8 +599,9 @@ def test_propers_sheet_opens_on_the_days_season(mobile_context):
     assert page.inner_text("#propers-sheet-title") == "영성체후기도"
     assert_sheet_close_button(page, "#propers-sheet-close")
     rows = _toggles(page)
-    assert rows[0] == ["대림1주부터 성탄일 전까지이 날의 절기", True], rows[:2]
-    assert page.locator(f"{SHEET} .propers-entry--today .propers-today").inner_text() == "이 날의 절기"
+    assert rows[0] == ["대림1주부터 성탄일 전까지이 날의 특정문", True], rows[:2]
+    assert page.locator(f"{SHEET} .propers-entry--today .propers-today").inner_text() == "이 날의 특정문"
+    assert page.locator(f"{SHEET} .propers-entry--day").count() == 1
     assert all(not open_ for _, open_ in rows[1:]), rows
     # 맨 위의 것은 아래 묶음에 다시 없다. 두 묶음의 이름
     assert [t for t, _ in rows].count("대림1주부터 성탄일 전까지") == 0
@@ -618,7 +622,7 @@ def test_propers_sheet_opens_on_the_days_season(mobile_context):
 
 def test_propers_sheet_always_opens_at_the_top(mobile_context):
     """시트는 읽던 자리를 기억하지 않는다. 영성체후기도 시트를 아래로 내려 읽고 닫은 뒤 축복문 시트를 열어도(같은 시트를 다시 열어도) 맨 위의
-    「이 날의 절기」 특정문부터 보인다(사용자 요청 2026-12-16)."""
+    「이 날의 특정문」부터 보인다(사용자 요청 2026-12-16)."""
     page = mobile_context.new_page()
     _open_rite(page, f"{DAY}?rite=1")
     body = "#propers-sheet-body"
@@ -672,15 +676,49 @@ def test_propers_sheet_escape_keeps_its_titles_and_closes(mobile_context):
     assert page.evaluate("() => document.activeElement.textContent") == "절기에 맞는 다른 영성체후기도"
 
 
-def test_propers_sheet_on_a_feast_tops_the_season(mobile_context):
-    """성 요셉(2027-03-19)처럼 그날의 특정문이 축일의 것이어도 맨 위는 그 날짜의 절기 특정문이다. 2027-03-19는 사순 5주간이라 「사순4주부터
-    성주간까지」다(사순 4주일 2027-03-07부터). 성인축일은 아래 묶음에 접혀 있다."""
+def test_propers_sheet_on_a_feast_tops_the_feast_then_the_season(mobile_context):
+    """성 요셉(2027-03-19)은 사순절 안의 축일이다. 감사서문 특송과 영성체후기도의 시트 모두 맨 위는 예식문이 넣는 그날의 특정문(성인축일,
+    「이 날의 특정문」)이고, 둘째는 그날의 절기(사순 5주간이라 「사순4주부터 성주간까지」, 「절기」)다. 둘 다 펼쳐 있고 나머지는 접혀 있으며,
+    위의 둘은 아래 묶음에 다시 없다(ADR-086 §9, 사용자 결정 2026-12-16)."""
     page = mobile_context.new_page()
     _open_rite(page, "lectionary/2027-03-19?rite=1")
-    _open_sheet(page, "절기에 맞는 다른 영성체후기도")
+    for phrase in ("절기에 따른 특송", "절기에 맞는 다른 영성체후기도"):
+        _open_sheet(page, phrase)
+        rows = _toggles(page)
+        assert rows[:2] == [["성인축일이 날의 특정문", True], ["사순4주부터 성주간까지절기", True]], (phrase, rows[:3])
+        assert all(not open_ for _, open_ in rows[2:]), (phrase, rows)
+        assert page.locator(f"{SHEET} .propers-entry--day .propers-today").all_inner_texts() == ["이 날의 특정문", "절기"]
+        titles = [t for t, _ in rows]
+        assert "성인축일" not in titles and "사순4주부터 성주간까지" not in titles, phrase
+        _, body = _body_of(page, "성인축일")
+        assert body.is_visible()
+        page.locator("#propers-sheet-close").click()
+        page.wait_for_selector(f"{SHEET}[hidden]", state="attached")
+
+
+LOCAL_OBSERVANCES = pathlib.Path(__file__).resolve().parents[2] / "data" / "lectionary" / "local-observances.json"
+
+
+def _with_parish(name):
+    """저장소를 비우는 스크립트 뒤에 실행되어 소속교회를 고른 기기를 만든다(test_lectionary_view.py와 같다)."""
+    parishes = json.loads(LOCAL_OBSERVANCES.read_text(encoding="utf-8"))["parishes"]
+    church = next(p["church_id"] for p in parishes if p["name"] == name)
+    return f"localStorage.setItem('bible-parish', {json.dumps(church)})"
+
+
+def test_propers_sheet_opens_the_days_other_candidates_by_name(mobile_context):
+    """소속교회가 석포리성당이면 2026-12-16(대림 3주 수요일, 동계재)의 전례독서 목록에 「석포리성당 축성일」이 있다. 대림 3주 수요일을 고른
+    화면의 시트는 맨 위가 대림 특정문(「이 날의 특정문」), 그 아래가 축성일의 성당축성일 특정문(표시는 목록의 이름 「석포리성당 축성일」)이고 둘 다
+    펼쳐 있다. 동계재와 절기는 대림과 같은 특정문이라 다시 없다(ADR-086 §9)."""
+    mobile_context.add_init_script(_with_parish("석포리성당"))
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2026-12-16?obs=grid%3Aadvent-3-weekday-wed&rite=1")
+    assert "석포리성당 축성일" in page.locator(".lect-choice-name").all_inner_texts()
+    _open_sheet(page, "절기에 맞는 다른 축복문")
     rows = _toggles(page)
-    assert rows[0] == ["사순4주부터 성주간까지이 날의 절기", True], rows[:2]
-    assert ["성인축일", False] in rows
+    assert rows[:2] == [["대림1주부터 성탄일 전까지이 날의 특정문", True], ["성당축성일석포리성당 축성일", True]], rows[:3]
+    assert all(not open_ for _, open_ in rows[2:]), rows
+    assert "성당축성일" not in [t for t, _ in rows]
 
 
 def test_propers_sheet_shows_only_the_pressed_part(mobile_context):
@@ -706,7 +744,7 @@ def test_propers_sheet_ordinary_weekday_lists_options(mobile_context):
     _open_rite(page, "lectionary/2027-07-13?rite=1")
     _open_sheet(page, "다른 절기에 맞는 권고문")
     assert page.inner_text("#propers-sheet-title") == "죄의 고백 권고문"
-    assert _toggles(page)[0] == ["연중주일 (3)이 날의 절기", True]
+    assert _toggles(page)[0] == ["연중주일 (3)이 날의 특정문", True]
     _, body = _body_of(page, "연중주일")
     assert body.locator(".propers-option").all_inner_texts() == ["1)", "2)", "3)"]
     assert body.locator(".rite-line").count() == 3

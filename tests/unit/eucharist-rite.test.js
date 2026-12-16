@@ -698,7 +698,7 @@ test("eucharistSeasonSetOf: 화면에 열린 날짜의 절기 특정문", () => 
     [day("2027-05-27", "t-그리스도의-성체일"), "corpus-christi"],
     [feast("2027-11-01", "d1101-모든-성인의-날", "principal"), "all-saints"],
     [day("2027-07-13"), "ordinary"],   // 연중 평일
-    // 축일이어도 맨 위는 그 절기의 특정문이다. 그날의 특정문(`properSetOf`)은 축일의 것
+    // 축일이어도 그 날짜의 절기 특정문이다. 그날의 특정문(`properSetOf`)은 축일의 것
     [feast("2027-03-19", "d0319-성-요셉", "major_feast"), "lent-late"],
     [feast("2027-04-05", "d0325-성모수태고지", "major_feast"), "easter"],
     [feast("2027-07-25", "d0725-성-야고보", "major_feast", "apostle"), "ordinary"],
@@ -710,6 +710,57 @@ test("eucharistSeasonSetOf: 화면에 열린 날짜의 절기 특정문", () => 
   assert.strictEqual(ctx.properSetOf(feast("2027-03-19", "d0319-성-요셉", "major_feast")), "saints");
   // 성 금요일과 성 토요일(낮)의 그날 특정문은 바뀌지 않는다(특별절기 예식이 맡는다)
   assert.strictEqual(ctx.properSetOf(day("2027-03-26", "t-성-금요일")), "ordinary");
+});
+
+/** 다른 후보 하나: 그날과 같은 날짜, 절기, 주일 여부에 전례일만 그 후보의 것 */
+const other = (base, observanceId, name, extra = {}) => ({
+  day: { ...base, observanceId, kind: "temporal", rank: "feria", sanctoralClass: null, ...extra }, name,
+});
+const pairs = (list) => plain(list).map((e) => [e.id, e.label]);
+
+test("eucharistDayPropers: 그날의 특정문, 다른 후보의 특정문, 절기의 차례(ADR-086 §9)", () => {
+  // 대림 4주일: 그날의 특정문이 곧 절기라 하나뿐이다
+  const advent4 = day("2026-12-20", "grid:advent-4-sunday", { sunday: true, rank: "privileged_sunday" });
+  assert.deepStrictEqual(pairs(ctx.eucharistDayPropers(advent4, [])), [["advent", "이 날의 특정문"]]);
+  // 성 요셉: 맨 위는 성인축일, 목록의 사순 평일은 절기와 같은 특정문이라 「절기」로 한 번
+  const joseph = feast("2027-03-19", "d0319-성-요셉", "major_feast");
+  assert.deepStrictEqual(pairs(ctx.eucharistDayPropers(joseph, [other(joseph, "grid:lent-5-weekday-fri", "사순 5주 금요일")])),
+    [["saints", "이 날의 특정문"], ["lent-late", "절기"]]);
+  // 모든 별세자의 날: 별세성찬례, 그 아래 연중
+  const souls = feast("2026-11-02", "d1102-모든-별세자의-날", "minor_feast");
+  assert.deepStrictEqual(pairs(ctx.eucharistDayPropers(souls, [other(souls, "grid:ordinary-31-weekday-mon", "연중 31주 월요일")])),
+    [["burial", "이 날의 특정문"], ["ordinary", "절기"]]);
+  // 대림 평일을 고른 화면에 소속교회 축성일과 사계재가 목록에 있다: 축성일은 그 이름으로, 사계재는 맨 위와 같아 빠진다
+  const wed = day("2026-12-16", "grid:advent-3-weekday-wed");
+  assert.deepStrictEqual(pairs(ctx.eucharistDayPropers(wed, [
+    other(wed, "t-동계재", "성직자의 성소를 위한 동계재"),
+    other(wed, "my-dedication", "석포리성당 축성일", { kind: "sanctoral", rank: "major_feast", sanctoralClass: "dedication" }),
+  ])), [["advent", "이 날의 특정문"], ["dedication", "석포리성당 축성일"]]);
+  // 축성일을 고른 화면(소속교회의 처음 화면)은 축성일이 맨 위이고, 사계재와 평일은 절기 하나로
+  const ded = { ...wed, observanceId: "my-dedication", kind: "sanctoral", rank: "major_feast", sanctoralClass: "dedication" };
+  assert.deepStrictEqual(pairs(ctx.eucharistDayPropers(ded, [
+    other(wed, "t-동계재", "성직자의 성소를 위한 동계재"), other(wed, "grid:advent-3-weekday-wed", "대림 3주 수요일"),
+  ])), [["dedication", "이 날의 특정문"], ["advent", "절기"]]);
+});
+
+test("eucharistDayPropers: 다른 후보는 목록의 차례, 같은 특정문은 한 번, 예식이 없는 후보는 빠진다", () => {
+  const weekday = day("2027-07-13");
+  const apostle = { kind: "sanctoral", rank: "major_feast", sanctoralClass: "apostle" };
+  const list = ctx.eucharistDayPropers(weekday, [
+    other(weekday, "d-mary", "성모 축일", { kind: "sanctoral", rank: "major_feast", sanctoralClass: "mary" }),
+    other(weekday, "d-apostle-1", "사도 갑", apostle),
+    other(weekday, "d-apostle-2", "사도 을", apostle),   // 같은 특정문: 앞의 이름 하나만
+    other(weekday, "my-dedication", "어느 성당 축성일"),
+  ]);
+  // 성모 분류(`mary`)는 성모 축일 id가 아니면 성인축일이다(properSetOf). 연중 절기는 맨 위와 같아 다시 없다
+  assert.deepStrictEqual(pairs(list), [["ordinary", "이 날의 특정문"], ["saints", "성모 축일"], ["apostles", "사도 갑"], ["dedication", "어느 성당 축성일"]]);
+  // 부활밤: 특별절기 예식이 그날의 특정문을 대신해 맨 위는 그날의 절기다. 예식이 없는 성 토요일(낮)은 두지 않는다
+  const vigil = day("2027-03-27", "t-부활밤", { rank: "principal" });
+  assert.deepStrictEqual(pairs(ctx.eucharistDayPropers(vigil, [other(vigil, "t-성-토요일", "성 토요일", { rank: "principal" })])),
+    [["easter", "이 날의 특정문"]]);
+  // 성 금요일도 그날의 절기다. 성찬제정일은 제 특정문이 곧 그날의 절기다
+  assert.deepStrictEqual(pairs(ctx.eucharistDayPropers(day("2027-03-26", "t-성-금요일"), [])), [["lent-late", "이 날의 특정문"]]);
+  assert.deepStrictEqual(pairs(ctx.eucharistDayPropers(day("2027-03-25", "t-성-목요일"), [])), [["maundy-thursday", "이 날의 특정문"]]);
 });
 
 /** 시트 시험의 특정문: 기도서 차례, 두 묶음, 안내뿐인 부분, 선택지 여럿인 부분 */
@@ -745,28 +796,43 @@ const SHEET_DOC = { rites: [FORM1, FORM2], decalogue: DOC.decalogue, propers: { 
     peace: { title: "평화의 인사 서문", rubrics: [r("장례성찬례에서는 평화의 인사를 생략한다.")], items: [t("주님께서는 죽음의 그늘 밑")] },
   }),
 ] } };
-const sheet = (part, seasonId) => plain(ctx.eucharistPropersSheet(SHEET_DOC, part, seasonId));
+/** 시트. `days`가 문자열이면 그 특정문 하나를 「이 날의 특정문」으로 둔다 */
+const sheet = (part, days) => plain(ctx.eucharistPropersSheet(SHEET_DOC, part,
+  typeof days === "string" ? [{ id: days, label: "이 날의 특정문" }] : days));
 const ids = (entries) => entries.map((e) => e.id);
 const lineTexts = (blocks) => blocks.filter((b) => b.kind === "line").flatMap((b) => b.lines);
 
-test("propers sheet: the day's season on top, the rest in two groups in printed order", () => {
+test("propers sheet: the day's propers on top, the rest in two groups in printed order", () => {
   const s = sheet("postcommunion", "advent");
   assert.strictEqual(s.title, "영성체후기도");
-  assert.strictEqual(s.top.id, "advent");
-  assert.strictEqual(s.top.title, "advent 제목");
-  assert.deepStrictEqual(lineTexts(s.top.blocks), ["advent postcommunion"]);
+  assert.strictEqual(s.days[0].id, "advent");
+  assert.strictEqual(s.days[0].title, "advent 제목");
+  assert.deepStrictEqual(lineTexts(s.days[0].blocks), ["advent postcommunion"]);
   assert.deepStrictEqual(s.groups.map((g) => g.name), ["절기 특정문", "축일 및 특별기원 특정문"]);
   // 맨 위의 것은 묶음에 다시 없다
   assert.deepStrictEqual(ids(s.groups[0].entries), ["christmas", "lent-early", "lent-late", "maundy-thursday", "easter", "corpus-christi", "ordinary"]);
   assert.deepStrictEqual(ids(s.groups[1].entries), ["saints", "mary", "burial"]);
   // 맨 위가 바뀌면 그 자리가 묶음에서 빠진다
   const lent = sheet("postcommunion", "lent-late");
-  assert.strictEqual(lent.top.id, "lent-late");
+  assert.strictEqual(lent.days[0].id, "lent-late");
   assert.deepStrictEqual(ids(lent.groups[0].entries), ["advent", "christmas", "lent-early", "maundy-thursday", "easter", "corpus-christi", "ordinary"]);
-  // 축일(성 요셉)에도 맨 위는 그 절기이고 성인축일은 아래 묶음의 제자리다
-  const joseph = sheet("postcommunion", ctx.eucharistSeasonSetOf(feast("2027-03-19", "d0319-성-요셉", "major_feast")));
-  assert.strictEqual(joseph.top.id, "lent-late");
-  assert.deepStrictEqual(ids(joseph.groups[1].entries), ["saints", "mary", "burial"]);
+  // 축일(성 요셉): 맨 위는 성인축일, 그 아래 절기. 둘 다 묶음에서 빠진다
+  const joseph = sheet("postcommunion", ctx.eucharistDayPropers(feast("2027-03-19", "d0319-성-요셉", "major_feast"),
+    [{ day: day("2027-03-19"), name: "사순 5주 금요일" }]));
+  assert.deepStrictEqual(joseph.days.map((e) => [e.id, e.label]), [["saints", "이 날의 특정문"], ["lent-late", "절기"]]);
+  assert.strictEqual(joseph.days[0].title, "saints 제목");
+  assert.deepStrictEqual(ids(joseph.groups[0].entries), ["advent", "christmas", "lent-early", "maundy-thursday", "easter", "corpus-christi", "ordinary"]);
+  assert.deepStrictEqual(ids(joseph.groups[1].entries), ["mary", "burial"]);
+});
+
+test("propers sheet: a listed set without the pressed part is left out, above and below", () => {
+  // 성찬제정일의 평화의 인사 서문은 안내뿐이다. 위에 두지 않고 묶음에도 다시 넣지 않는다
+  const s = sheet("peace", [{ id: "maundy-thursday", label: "이 날의 특정문" }, { id: "lent-late", label: "절기" }]);
+  assert.deepStrictEqual(s.days.map((e) => [e.id, e.label]), [["lent-late", "절기"]]);
+  assert.ok(!ids(s.groups[0].entries).includes("maundy-thursday"));
+  assert.ok(!ids(s.groups[0].entries).includes("lent-late"));
+  // 데이터에 없는 특정문 id는 건너뛴다
+  assert.deepStrictEqual(sheet("postcommunion", [{ id: "nope", label: "x" }, { id: "advent", label: "절기" }]).days.map((e) => e.id), ["advent"]);
 });
 
 test("propers sheet: only the pressed part, and parts with only a rubric drop out", () => {
@@ -777,7 +843,7 @@ test("propers sheet: only the pressed part, and parts with only a rubric drop ou
   assert.ok(ids(sheet("blessing", "advent").groups[0].entries).every((x) => x !== "maundy-thursday"));
   assert.ok(ids(sheet("postcommunion", "advent").groups[0].entries).includes("maundy-thursday"));
   // 누른 부분의 글만 있다. 다른 부분의 글이 섞이지 않는다
-  for (const e of [peace.top, ...peace.groups.flatMap((g) => g.entries)]) {
+  for (const e of [...peace.days, ...peace.groups.flatMap((g) => g.entries)]) {
     for (const line of lineTexts(e.blocks)) assert.ok(!/ (exhortation|offertory|preface|postcommunion|blessing|gospel_acclamation)$/.test(line), `${e.id}: ${line}`);
   }
   // 안내는 앞에 경어체로, 회중의 줄은 기호와 함께(예식문과 같은 블록)
@@ -789,27 +855,27 @@ test("propers sheet: only the pressed part, and parts with only a rubric drop ou
   assert.deepStrictEqual([saints.blocks[0].role, saints.blocks[0].mark, saints.blocks[0].lines], ["celebrant", "†", ["전능하신 하느님께서 ✠", "강복하소서."]]);
   // 맨 위의 특정문에 그 부분의 글이 없으면 맨 위가 없다
   const thursday = sheet("peace", "maundy-thursday");
-  assert.strictEqual(thursday.top, null);
+  assert.deepStrictEqual(thursday.days, []);
   assert.ok(!ids(thursday.groups[0].entries).includes("maundy-thursday"));
 });
 
 test("propers sheet: counts and numbered option titles", () => {
   const post = sheet("postcommunion", "ordinary");
-  assert.strictEqual(post.top.id, "ordinary");
-  assert.strictEqual(post.top.count, 10);
-  const titles = post.top.blocks.filter((b) => b.kind === "title").map((b) => b.text);
+  assert.strictEqual(post.days[0].id, "ordinary");
+  assert.strictEqual(post.days[0].count, 10);
+  const titles = post.days[0].blocks.filter((b) => b.kind === "title").map((b) => b.text);
   assert.deepStrictEqual(titles, POSTCOMM_LABELS.map((l, i) => `${i + 1}) ${l}`));
   // 선택지마다 번호 줄 바로 뒤에 그 글
-  const at = post.top.blocks.findIndex((b) => b.kind === "title" && b.text === "2) 교회");
-  assert.deepStrictEqual(post.top.blocks[at + 1].lines, ["ordinary postcommunion 2"]);
+  const at = post.days[0].blocks.findIndex((b) => b.kind === "title" && b.text === "2) 교회");
+  assert.deepStrictEqual(post.days[0].blocks[at + 1].lines, ["ordinary postcommunion 2"]);
   // 이름이 없는 선택지는 번호만
   const exhort = sheet("exhortation", "ordinary");
-  assert.strictEqual(exhort.top.count, 3);
-  assert.deepStrictEqual(exhort.top.blocks.filter((b) => b.kind === "title").map((b) => b.text), ["1)", "2)", "3)"]);
+  assert.strictEqual(exhort.days[0].count, 3);
+  assert.deepStrictEqual(exhort.days[0].blocks.filter((b) => b.kind === "title").map((b) => b.text), ["1)", "2)", "3)"]);
   // 성체일 영성체후기도 2, 하나뿐인 특정문은 개수가 없다
   const advent = sheet("postcommunion", "advent");
   assert.strictEqual(advent.groups[0].entries.find((e) => e.id === "corpus-christi").count, 2);
-  assert.strictEqual(advent.top.count, null);
+  assert.strictEqual(advent.days[0].count, null);
   for (const [part, n] of Object.entries({ peace: 7, offertory: 5, preface: 3, blessing: 6 })) {
     assert.strictEqual(sheet(part, "advent").groups[0].entries.find((e) => e.id === "ordinary").count, n, part);
   }

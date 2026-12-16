@@ -66,7 +66,7 @@ import {
 } from "./liturgical-engine.js";
 import { preloadOffice, findOffice, preloadRite, findRite, findFixedRite, riteAnnounce } from "./office-engine.js";
 import {
-  riteAvailable, buildEucharistRite, preloadEucharistRite, eucharistSeasonSetOf, eucharistPropersLink, eucharistPropersSheet,
+  riteAvailable, buildEucharistRite, preloadEucharistRite, eucharistDayPropers, eucharistPropersLink, eucharistPropersSheet,
 } from "./eucharist-rite.js";
 import { eveningStartOf } from "./sunset.js";
 
@@ -1805,7 +1805,15 @@ function buildLectionaryModel(resolved, query, groupsOf, collectEntries, storedT
  * @returns {EucharistDay}
  */
 function eucharistDayOf(m) {
-  const o = m.selected.observance;
+  return eucharistDayWith(m, m.selected.observance);
+}
+
+/**
+ * 그날의 날짜와 절기 위치에 전례일 `o`를 둔 그날(`eucharistDayOf`와 `eucharistOtherDaysOf`가 함께 쓴다).
+ * @param {LectionaryModel} m @param {Candidate["observance"]} o
+ * @returns {EucharistDay}
+ */
+function eucharistDayWith(m, o) {
   return {
     date: m.date,
     season: m.resolved.coord.season,
@@ -1815,6 +1823,17 @@ function eucharistDayOf(m) {
     rank: o.rank ?? "",
     sanctoralClass: o.sanctoral_class ?? null,
   };
+}
+
+/**
+ * 「절기에 맞는 다른 …」 시트가 그날 대신 쓸 수 있는 특정문을 찾는 다른 후보(ADR-086 §9, eucharist-rite.js `eucharistDayPropers`). 전례독서 목록의
+ * 고르지 않은 줄(`m.choices`, 축일, 기념일, 소속교회 축성일, 사계재)마다 그날과 목록에 보이는 이름이다. 그날은 날짜, 절기, 주일 여부가 같고
+ * 전례일만 그 후보의 것이다. 목록의 차례다.
+ * @param {LectionaryModel} m
+ * @returns {Array<{ day: EucharistDay, name: string }>}
+ */
+function eucharistOtherDaysOf(m) {
+  return m.choices.filter((c) => !c.active).map((c) => ({ day: eucharistDayWith(m, c.candidate.observance), name: c.name }));
 }
 
 /**
@@ -3466,13 +3485,10 @@ function buildRiteRubric(text, propers) {
 
 // ── 「절기에 맞는 다른 …」 시트(ADR-086 §9) ─────────────
 // 모양과 동작은 인용 시트(citations.js, ADR-022)와 같다: 작은 화면은 아래 시트(끌어서 높이), 큰 화면은 오른쪽 패널(왼쪽 끝을 끌어 폭). 닫는 움직임이
-// 끝난 뒤에 숨긴다. 본문은 열 때마다 새로 그려, 다시 열면 처음 상태(맨 위만 펼침)다.
+// 끝난 뒤에 숨긴다. 본문은 열 때마다 새로 그려, 다시 열면 처음 상태(그날의 특정문들만 펼침)다.
 // 시트는 한 번에 하나다. 이 시트를 열면 인용 시트를 닫고, 인용 시트를 열면 이 시트를 닫는다(`closePropersSheet`). 둘 다 z-index가 같아 나중에
 // 연 인용 시트가 이 시트 밑에 열렸다(PR #981 리뷰). Esc는 이 시트의 틀이 받지 않고 app.js의 Esc 차례가 `window.closePropersSheet`로 닫는다.
 // 위에 열린 층(설정 팝오버, 날짜 고르기 판, 업데이트 창)을 닫은 같은 Esc가 이 시트까지 닫지 않게 한다
-
-/** 맨 위 특정문의 제목 줄에 붙이는 표시(사용자 결정 2026-12-16) */
-const PROPERS_TODAY_LABEL = "이 날의 절기";
 
 /** @type {ReturnType<import("../types.js").AppOverlay["createOverlay"]> | null} */
 let propersOverlay = null;
@@ -3531,20 +3547,24 @@ window.closePropersSheet = closePropersSheet;
  * 시트의 특정문 하나: 제목 줄 단추와 그 아래의 글. 단추를 누르면 그 자리에서 글이 펼쳐지고 다시 누르면 접힌다(`aria-expanded`). 꺾쇠는 부마다
  * 접기 단추와 같은 모양이다. 선택지가 여럿이면 제목 뒤에 그 수를 적는다(「연중주일 (10)」). 글은 예식문과 같은 함수로 그린다(`buildRiteLine`,
  * `buildRiteRubric`). 선택지의 번호와 이름 줄은 제목보다 한 단계 아래 제목이다.
+ * 그날의 특정문(위의 묶음 밖, `label`이 있다)은 펼친 채로 그리고 제목 뒤에 그 표시(「이 날의 특정문」, 후보의 이름, 「절기」)를 단다. 맨 위 하나는
+ * `propers-entry--today`다.
  * @param {ReturnType<typeof eucharistPropersSheet>["groups"][number]["entries"][number]} entry
- * @param {number} n  시트 안의 차례(id) @param {boolean} today  맨 위의 그날 절기 특정문인가(펼친 채로 그린다)
+ * @param {number} n  시트 안의 차례(id) @param {string | null} label  그날의 특정문의 표시. 묶음의 특정문은 null(접어 그린다)
  * @param {"h3" | "h4"} tag  제목의 단계. 선택지의 줄은 한 단계 아래다
+ * @param {boolean} [top]  맨 위의 특정문인가
  */
-function buildPropersEntry(entry, n, today, tag) {
+function buildPropersEntry(entry, n, label, tag, top = false) {
   const id = `propers-entry-${n}`;
-  const section = el("section", { className: today ? "propers-entry propers-entry--today" : "propers-entry" });
+  const open = label !== null;
+  const section = el("section", { className: `propers-entry${open ? " propers-entry--day" : ""}${top ? " propers-entry--today" : ""}` });
   const h = el(tag, { className: "propers-entry-h" });
-  const button = el("button", { type: "button", className: "propers-toggle", "aria-controls": `${id}-body`, "aria-expanded": String(today) });
+  const button = el("button", { type: "button", className: "propers-toggle", "aria-controls": `${id}-body`, "aria-expanded": String(open) });
   button.appendChild(el("span", { className: "propers-toggle-title" }, entry.count ? `${entry.title} (${entry.count})` : entry.title));
-  if (today) button.appendChild(el("span", { className: "propers-today" }, PROPERS_TODAY_LABEL));
+  if (label !== null) button.appendChild(el("span", { className: "propers-today" }, label));
   h.appendChild(button);
   const body = el("div", { className: "propers-entry-body", id: `${id}-body` });
-  body.hidden = !today;
+  body.hidden = !open;
   for (const b of entry.blocks) {
     if (b.kind === "rubric") body.appendChild(buildRiteRubric(b.text, null));
     else if (b.kind === "line") body.appendChild(buildRiteLine(b));
@@ -3560,28 +3580,29 @@ function buildPropersEntry(entry, n, today, tag) {
 }
 
 /**
- * 「절기에 맞는 다른 …」 시트를 연다(ADR-086 §9). 누른 자리의 부분(`part`)만 모으고, 맨 위는 화면에 열린 날짜의 절기 특정문(`seasonId`)이다.
- * 포커스는 닫을 때 누른 단추로 돌아간다.
- * @param {import("../types.js").EucharistRiteDoc} doc @param {import("../types.js").ProperSetId} seasonId
+ * 「절기에 맞는 다른 …」 시트를 연다(ADR-086 §9). 누른 자리의 부분(`part`)만 모으고, 위에 그날의 특정문들(`days`, eucharist-rite.js
+ * `eucharistDayPropers`)을 펼쳐 둔다. 포커스는 닫을 때 누른 단추로 돌아간다.
+ * @param {import("../types.js").EucharistRiteDoc} doc
+ * @param {ReadonlyArray<{ id: import("../types.js").ProperSetId, label: string }>} days
  * @param {import("../types.js").EucharistProperPartId} part @param {HTMLElement} opener
  */
-function openPropersSheet(doc, seasonId, part, opener) {
+function openPropersSheet(doc, days, part, opener) {
   const overlay = propersSheetOverlay();
   const sheet = document.getElementById("propers-sheet");
   const title = document.getElementById("propers-sheet-title");
   const body = document.getElementById("propers-sheet-body");
   if (!overlay || !sheet || !title || !body) return;
-  const view = eucharistPropersSheet(doc, part, seasonId);
+  const view = eucharistPropersSheet(doc, part, days);
   title.textContent = view.title;
   clearNode(body);
   const article = el("div", { className: "propers-sheet-list", lang: "ko" });
   let n = 0;
-  if (view.top) article.appendChild(buildPropersEntry(view.top, n++, true, "h3"));
+  for (const entry of view.days) article.appendChild(buildPropersEntry(entry, n, entry.label, "h3", n++ === 0));
   for (const g of view.groups) {
     if (!g.entries.length) continue;
     const group = el("section", { className: "propers-group" });
     group.appendChild(el("h3", { className: "propers-group-h" }, g.name));
-    for (const entry of g.entries) group.appendChild(buildPropersEntry(entry, n++, false, "h4"));
+    for (const entry of g.entries) group.appendChild(buildPropersEntry(entry, n++, null, "h4"));
     article.appendChild(group);
   }
   body.appendChild(article);
@@ -3590,7 +3611,7 @@ function openPropersSheet(doc, seasonId, part, opener) {
   // 시트는 한 번에 하나: 인용 시트를 그 닫는 길로 먼저 닫는다(포커스 되돌림과 상태 정리가 돈다)
   window.appCitations?.closeCiteSheet();
   overlay.open(opener);
-  // 시트는 읽던 자리를 기억하지 않고 늘 맨 위(이 날의 절기)부터 보인다(사용자 요청 2026-12-16). 숨긴 동안(display: none)에는 scrollTop을
+  // 시트는 읽던 자리를 기억하지 않고 늘 맨 위(이 날의 특정문)부터 보인다(사용자 요청 2026-12-16). 숨긴 동안(display: none)에는 scrollTop을
   // 바꿀 수 없고 다시 보이면 앞의 자리가 남아 있으므로, 연 뒤에 맞추고 다음 프레임에 한 번 더 맞춘다
   body.scrollTop = 0;
   requestAnimationFrame(() => { body.scrollTop = 0; });
@@ -4368,8 +4389,8 @@ async function renderLectionaryView(parsed) {
       const b = blocks && picks ? blocks.find((x) => x.kind === "choice" && x.param === param) : null;
       return b && b.kind === "choice" && picks ? path + withEucharistPicks(search, eucharistPickAfter(picks, b, k)) : "";
     },
-    // 맨 위는 시계의 오늘이 아니라 이 화면의 날짜와 전례일의 절기 특정문이다(ADR-086 §9)
-    propers: riteDoc && day ? (part, opener) => openPropersSheet(riteDoc, eucharistSeasonSetOf(day), part, opener) : null,
+    // 시계의 오늘이 아니라 이 화면의 날짜와 전례일이다. 맨 위는 그날의 특정문, 그 아래 목록의 다른 후보와 절기의 특정문이다(ADR-086 §9)
+    propers: riteDoc && day ? (part, opener) => openPropersSheet(riteDoc, eucharistDayPropers(day, eucharistOtherDaysOf(found)), part, opener) : null,
   };
   commit(model, lectionaryTabs(base, null, path + search, settingForm(), showsFixed(null), eucharistForm), chapters, euRite, switchable,
     eucharistNoRiteNote(model.selected.observance.id));
