@@ -770,6 +770,8 @@ test("memorial acclamation gaps on the real rite", { skip: SKIP }, () => {
 // ── 「절기에 맞는 다른 …」 시트(ADR-086 §9) — 실제 데이터 ─────────────
 
 const SHEET_PARTS = ["exhortation", "peace", "offertory", "preface", "postcommunion", "blessing"];
+/** 특정문 하나를 맨 위(「이 날의 특정문」)에 둔 시트 */
+const sheetOf = (part, id) => plain(ctx.eucharistPropersSheet(doc(), part, [{ id, label: "이 날의 특정문" }]));
 
 test("propers sheet: every set builds a sheet for each of the six parts", { skip: SKIP }, () => {
   const sets = doc().propers.sets;
@@ -782,10 +784,11 @@ test("propers sheet: every set builds a sheet for each of the six parts", { skip
   const hasText = (s, part) => !!s.parts[part] && !!((s.parts[part].items || []).length || (s.parts[part].options || []).length);
   for (const part of SHEET_PARTS) {
     const want = sets.filter((s) => hasText(s, part)).map((s) => s.id);
-    for (const top of season) {
-      const sheet = plain(ctx.eucharistPropersSheet(doc(), part, top));
-      const all = [...(sheet.top ? [sheet.top] : []), ...sheet.groups.flatMap((g) => g.entries)];
-      assert.strictEqual(sheet.top ? sheet.top.id : null, want.includes(top) ? top : null, `${part} ${top}`);
+    // 맨 위는 절기 특정문만이 아니라 축일의 것(성인축일, 성당축성일 …)도 된다
+    for (const top of sets.map((s) => s.id)) {
+      const sheet = sheetOf(part, top);
+      const all = [...sheet.days, ...sheet.groups.flatMap((g) => g.entries)];
+      assert.deepStrictEqual(sheet.days.map((e) => e.id), want.includes(top) ? [top] : [], `${part} ${top}`);
       // 맨 위와 두 묶음에 그 부분의 글이 있는 특정문이 하나씩, 묶음 안은 기도서의 차례다
       assert.deepStrictEqual(all.map((e) => e.id).sort(), [...want].sort(), `${part} ${top}`);
       for (const g of sheet.groups) {
@@ -801,12 +804,12 @@ test("propers sheet: every set builds a sheet for each of the six parts", { skip
   }
   // 성찬제정일의 평화의 인사 서문과 축복문은 안내뿐이라 빠진다
   for (const part of ["peace", "blessing"]) {
-    const sheet = plain(ctx.eucharistPropersSheet(doc(), part, "advent"));
+    const sheet = sheetOf(part, "advent");
     assert.ok(!sheet.groups[0].entries.some((e) => e.id === "maundy-thursday"), part);
   }
   // 선택지가 여럿인 부분의 개수(연중 권고문 3, 평화의 인사 서문 7, 예물기도 5, 감사서문 특송 3, 영성체후기도 10, 축복문 6, 성체일 영성체후기도 2)
   const count = (part, id) => {
-    const sheet = plain(ctx.eucharistPropersSheet(doc(), part, "advent"));
+    const sheet = sheetOf(part, "advent");
     return sheet.groups.flatMap((g) => g.entries).find((e) => e.id === id).count;
   };
   const ordinary = { exhortation: 3, peace: 7, offertory: 5, preface: 3, postcommunion: 10, blessing: 6 };
@@ -814,9 +817,9 @@ test("propers sheet: every set builds a sheet for each of the six parts", { skip
   assert.strictEqual(count("postcommunion", "corpus-christi"), 2);
   assert.strictEqual(count("postcommunion", "christmas"), null);
   // 연중 영성체후기도는 번호와 이름, 권고문은 번호만
-  const post = plain(ctx.eucharistPropersSheet(doc(), "postcommunion", "ordinary")).top;
+  const post = sheetOf("postcommunion", "ordinary").days[0];
   assert.strictEqual(post.blocks.filter((b) => b.kind === "title")[0].text, "1) 영적 전투");
-  const exhort = plain(ctx.eucharistPropersSheet(doc(), "exhortation", "ordinary")).top;
+  const exhort = sheetOf("exhortation", "ordinary").days[0];
   assert.deepStrictEqual(exhort.blocks.filter((b) => b.kind === "title").map((b) => b.text), ["1)", "2)", "3)"]);
 });
 

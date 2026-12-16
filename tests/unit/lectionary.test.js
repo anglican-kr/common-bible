@@ -2177,6 +2177,32 @@ test("eucharistDayOf: 감사성찬례 예식문이 읽는 그날 — 고른 전�
   });
 });
 
+test("eucharistOtherDaysOf: 목록의 고르지 않은 후보마다 그날 — 날짜, 절기, 주일 여부는 같고 전례일만 그 후보의 것(ADR-086 §9)", () => {
+  const NONE = { obs: null, track: null, set: null, collect: null };
+  const andrew = cand(obs("d1130-사도-성-안드레", "사도 성 안드레(순교자)", { rank: "major_feast", sanctoral_class: "apostle" }));
+  const grid = cand(obs("grid:advent-1-weekday-mon", "대림 1주 월요일", { rank: "feria", precedence: 13 }));
+  const r = resolvedOf("2026-11-30", [andrew, grid], andrew, { coord: { season: "advent", week: 1, type: "weekday", weekday: "mon", year: "B" } });
+  const m = ctx.buildLectionaryModel(r, NONE, groupsOfFrom({ [andrew.observance.id]: [group("g", FOUR)], [grid.observance.id]: [group("h", FOUR)] }),
+    [{ candidate: andrew, collects: [collect("c", "…")] }, { candidate: grid, collects: [collect("d", "…")] }], null, [], true);
+  const away = m.choices.filter((c) => !c.active);
+  assert.ok(away.length >= 1, "목록에 다른 후보가 있다");
+  same(ctx.eucharistOtherDaysOf(m), away.map((c) => ({
+    day: { ...plain(ctx.eucharistDayOf(m)), observanceId: c.candidate.observance.id, kind: c.candidate.observance.kind,
+      rank: c.candidate.observance.rank ?? "", sanctoralClass: c.candidate.observance.sanctoral_class ?? null },
+    name: c.name,
+  })));
+  same(ctx.eucharistOtherDaysOf(m)[0], {
+    day: { date: "2026-11-30", season: "advent", sunday: false, observanceId: "grid:advent-1-weekday-mon", kind: "temporal", rank: "feria", sanctoralClass: null },
+    name: "대림 1주 월요일",
+  });
+  // 고른 후보를 바꾸면 사도 축일이 다른 후보다. 이름은 목록 줄의 이름(괄호 설명을 뗀 것)
+  const m2 = ctx.buildLectionaryModel(r, { ...NONE, obs: grid.observance.id },
+    groupsOfFrom({ [andrew.observance.id]: [group("g", FOUR)], [grid.observance.id]: [group("h", FOUR)] }),
+    [{ candidate: andrew, collects: [collect("c", "…")] }, { candidate: grid, collects: [collect("d", "…")] }], null, [], true);
+  same(ctx.eucharistOtherDaysOf(m2).map((o) => [o.day.observanceId, o.day.rank, o.day.sanctoralClass, o.name]),
+    [["d1130-사도-성-안드레", "major_feast", "apostle", "사도 성 안드레"]]);
+});
+
 test("withEucharistForm: 이 화면과 검색 결과(search.js)의 두 도우미가 같은 주소를 낸다(ADR-086 §1)", () => {
   // search.js는 처음 불러오는 모듈이라 이 화면 모듈을 불러오지 않아 같은 일을 하는 도우미가 둘이다. 그 함수만 잘라 따로 실행한다
   const SEARCH_SOURCE = fs.readFileSync(path.join(__dirname, "../../js/app/search.js"), "utf8");

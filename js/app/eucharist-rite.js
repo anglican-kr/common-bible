@@ -2,7 +2,7 @@
 "use strict";
 
 // ── 감사성찬례 예식문(js/app/eucharist-rite.js) ─────────────
-// 그날의 처음 값(기원송가, 신경, 파송)과 특정문을 정하고, 그날의 예식문 블록을 조립한다(설계 docs/design/eucharist-rite.md, ADR-086).
+// 그날의 처음 값(기원송가, 신경, 파송)과 특정문(시트에 펼쳐 둘 그날의 특정문들도)을 정하고, 그날의 예식문 블록을 조립한다(설계 docs/design/eucharist-rite.md, ADR-086).
 // 특별절기 예식(양초축복, 재의 예식, 성지축복, 성 목요일, 성 금요일, 부활밤)과 사순절의 대연도, 참회연도도 여기서 붙인다(설계 §6-2).
 // 그날(`EucharistDay`)은 전례독서 화면 모델에서 `eucharistDayOf`(lectionary.js)로 만든다.
 //
@@ -126,8 +126,8 @@ function seasonSetByDate(d) {
 }
 
 /**
- * 화면에 열린 날짜의 절기 특정문(ADR-086 §9, 사용자 결정 2026-12-16). 「절기에 맞는 다른 …」 시트의 맨 위다. 축일이라 그날의 특정문이 축일의
- * 것이어도(성 요셉의 성인축일, 성모수태고지의 성탄 특정문) 그 절기의 것이다. 전례일 id로 정하는 절기 특정문(성찬제정일, 성 삼위일체주일,
+ * 화면에 열린 날짜의 절기 특정문(ADR-086 §9, 사용자 결정 2026-12-16). 「절기에 맞는 다른 …」 시트에서 「절기」로 펼쳐 둔다. 축일이라 그날의 특정문이
+ * 축일의 것이어도(성 요셉의 성인축일, 성모수태고지의 성탄 특정문) 그 절기의 것이다. 전례일 id로 정하는 절기 특정문(성찬제정일, 성 삼위일체주일,
  * 그리스도의 성체일, 모든 성인의 날)은 그날이고, 부활밤은 「부활일부터 승천일 전까지」, 성 목요일부터 부활일 전까지의 다른 날(성 금요일,
  * 성 토요일 낮)은 「사순4주부터 성주간까지」다. 그 밖은 날짜 구간(`seasonSetByDate`)이다. 시계를 읽지 않고 그날의 날짜만 쓴다.
  * @param {EucharistDay} day
@@ -137,12 +137,55 @@ function eucharistSeasonSetOf(day) {
   const byId = SEASON_SET_BY_ID[day.observanceId];
   if (byId) return byId;
   if (day.observanceId === "t-부활밤") return "easter";
-  const p = parseDate(day.date);
-  if (p) {
-    const a = yearAnchors(p.y);
-    if (day.date >= /** @type {string} */ (addDays(a.easter, -3)) && day.date < a.easter) return "lent-late";
-  }
+  if (inTriduum(day.date)) return "lent-late";
   return seasonSetByDate(day.date);
+}
+
+/** 성 목요일부터 부활일 전까지인가(그 해의 앵커로 센다). @param {string} d @returns {boolean} */
+function inTriduum(d) {
+  const p = parseDate(d);
+  if (!p) return false;
+  const a = yearAnchors(p.y);
+  return d >= /** @type {string} */ (addDays(a.easter, -3)) && d < a.easter;
+}
+
+/** 「절기에 맞는 다른 …」 시트에서 맨 위 특정문의 표시와 그날의 절기 특정문의 표시(사용자 결정 2026-12-16. 처음 문구는 맨 위의 「이 날의 절기」였다) */
+const PROPERS_DAY_LABEL = "이 날의 특정문";
+const PROPERS_SEASON_LABEL = "절기";
+
+/**
+ * 시트에서 한 전례일의 특정문. 예식문이 빈 자리에 넣는 그날의 특정문(`properSetOf`)이다. 성 금요일과 부활밤은 특별절기 예식이 그날의 특정문을
+ * 대신하고 `properSetOf`가 연중으로 보므로, 그날의 절기 특정문(`eucharistSeasonSetOf`)을 쓴다.
+ * @param {EucharistDay} day @returns {ProperSetId}
+ */
+function sheetSetOf(day) {
+  return !PROPER_SET_BY_ID[day.observanceId] && inTriduum(day.date) ? eucharistSeasonSetOf(day) : properSetOf(day);
+}
+
+/**
+ * 「절기에 맞는 다른 …」 시트에서 펼쳐 둘 그날의 특정문과 그 차례(ADR-086 §9, 사용자 결정 2026-12-16). 맨 위는 고른 전례일의 특정문(「이 날의 특정문」),
+ * 그 아래는 전례독서 목록의 다른 후보마다 그 전례일의 특정문(목록의 차례, 표시는 그 전례일의 짧은 이름), 끝은 그날의 절기 특정문(「절기」)이다. 같은
+ * 특정문은 한 번만 둔다. 맨 위와 같은 것은 다시 두지 않고, 다른 후보의 특정문이 그날의 절기와 같으면(절기의 평일, 사계재) 그 후보의 이름이 아니라
+ * 「절기」로 한 번 둔다. 예식이 없는 후보(성 토요일 낮)는 두지 않는다. 다른 후보의 그날은 날짜, 절기, 주일 여부가 같고 전례일만 그 후보의 것이다.
+ * @param {EucharistDay} day  고른 전례일의 그날
+ * @param {ReadonlyArray<{ day: EucharistDay, name: string }>} others  전례독서 목록의 고르지 않은 후보(목록의 차례)
+ * @returns {Array<{ id: ProperSetId, label: string }>}
+ */
+function eucharistDayPropers(day, others) {
+  const top = sheetSetOf(day);
+  const season = eucharistSeasonSetOf(day);
+  /** @type {Array<{ id: ProperSetId, label: string }>} */
+  const out = [{ id: top, label: PROPERS_DAY_LABEL }];
+  const seen = new Set([top, season]);
+  for (const o of others) {
+    if (!riteAvailable(o.day)) continue;
+    const id = sheetSetOf(o.day);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, label: o.name });
+  }
+  if (season !== top) out.push({ id: season, label: PROPERS_SEASON_LABEL });
+  return out;
 }
 
 /**
@@ -1259,29 +1302,36 @@ function eucharistPropersEntry(set, id) {
 }
 
 /**
- * 「절기에 맞는 다른 …」 시트에 그릴 것(ADR-086 §9). 특정문 24가지에서 부분 `id` 하나만 모은다. 맨 위(`top`)는 화면에 열린 날짜의 절기
- * 특정문(`eucharistSeasonSetOf`)이고, 그 아래 두 묶음(절기 특정문, 축일 및 특별기원 특정문)에 나머지를 데이터(기도서)의 차례로 둔다. 맨 위의 것은
- * 묶음에 다시 두지 않는다. 그 부분의 글이 없는 특정문은 빠진다. 맨 위의 특정문에 그 부분이 없으면 `top`은 null이다.
- * @param {EucharistRiteDoc} doc @param {EucharistProperPartId} id @param {ProperSetId} seasonId  화면에 열린 날짜의 절기 특정문
- * @returns {{ title: string, top: NonNullable<ReturnType<typeof eucharistPropersEntry>> | null,
+ * 「절기에 맞는 다른 …」 시트에 그릴 것(ADR-086 §9). 특정문 24가지에서 부분 `id` 하나만 모은다. 위(`days`)는 그날의 특정문들(`eucharistDayPropers`의
+ * 차례와 표시)이고 펼쳐 그린다. 그 아래 두 묶음(절기 특정문, 축일 및 특별기원 특정문)에 나머지를 데이터(기도서)의 차례로 둔다. 위에 든 특정문은
+ * 묶음에 다시 두지 않는다. 그 부분의 글이 없는 특정문은 위에서도 묶음에서도 빠진다.
+ * @param {EucharistRiteDoc} doc @param {EucharistProperPartId} id
+ * @param {ReadonlyArray<{ id: ProperSetId, label: string }>} days  그날의 특정문들(`eucharistDayPropers`)
+ * @returns {{ title: string, days: Array<NonNullable<ReturnType<typeof eucharistPropersEntry>> & { label: string }>,
  *   groups: Array<{ name: string, entries: Array<NonNullable<ReturnType<typeof eucharistPropersEntry>>> }> }}
  */
-function eucharistPropersSheet(doc, id, seasonId) {
+function eucharistPropersSheet(doc, id, days) {
   const link = EUCHARIST_PROPERS_LINKS.find((l) => l.part === id);
   const sets = doc.propers.sets;
-  const topSet = sets.find((s) => s.id === seasonId && s.group === "season");
-  const top = topSet ? eucharistPropersEntry(topSet, id) : null;
+  const listed = new Set(days.map((d) => d.id));
+  /** @type {Array<NonNullable<ReturnType<typeof eucharistPropersEntry>> & { label: string }>} */
+  const top = [];
+  for (const d of days) {
+    const set = sets.find((s) => s.id === d.id);
+    const entry = set ? eucharistPropersEntry(set, id) : null;
+    if (entry) top.push({ ...entry, label: d.label });
+  }
   const groups = EUCHARIST_PROPERS_GROUPS.map(({ group, name }) => {
     /** @type {Array<NonNullable<ReturnType<typeof eucharistPropersEntry>>>} */
     const entries = [];
     for (const s of sets) {
-      if (s.group !== group || (top && s.id === top.id)) continue;
+      if (s.group !== group || listed.has(s.id)) continue;
       const entry = eucharistPropersEntry(s, id);
       if (entry) entries.push(entry);
     }
     return { name, entries };
   });
-  return { title: link ? link.name : "", top, groups };
+  return { title: link ? link.name : "", days: top, groups };
 }
 // ── END EUCHARIST_RITE ──
 
@@ -1312,6 +1362,6 @@ function preloadEucharistRite() {
 // ── END EUCHARIST_PRELOAD ──
 
 export {
-  EUCHARIST_PRINCIPAL, EUCHARIST_RUBRIC_TEXT, riteAvailable, properSetOf, eucharistSeasonSetOf, eucharistDefaults, buildEucharistRite,
-  eucharistPropersLink, eucharistPropersSheet, preloadEucharistRite,
+  EUCHARIST_PRINCIPAL, EUCHARIST_RUBRIC_TEXT, riteAvailable, properSetOf, eucharistSeasonSetOf, eucharistDayPropers, eucharistDefaults,
+  buildEucharistRite, eucharistPropersLink, eucharistPropersSheet, preloadEucharistRite,
 };

@@ -187,10 +187,10 @@
 
 결정은 ADR-086 §9다(사용자 결정 2026-12-16). 여기에는 구현의 나눔만 적는다.
 
-- **순수 함수**(`js/app/eucharist-rite.js`): 열린 날짜의 절기 특정문은 `EUCHARIST_DAY` 구간의 `eucharistSeasonSetOf`가 정한다. 그날의 특정문(`properSetOf`)과 같은 날짜 구간 함수를 쓰고, 전례일 id로 정하는 것은 성찬제정일, 성 삼위일체주일, 그리스도의 성체일, 모든 성인의 날과 부활밤이다. 성 목요일부터 부활일 전까지의 다른 날(성 금요일, 성 토요일 낮)은 「사순4주부터 성주간까지」다. 시트의 목록은 `EUCHARIST_RITE` 구간의 `eucharistPropersSheet`가 낸다(부분 id와 맨 위의 특정문 id를 받아 맨 위 하나와 두 묶음, 특정문마다 제목, 선택지 수, 그릴 블록). 안내에서 누르는 말을 찾는 것은 `eucharistPropersLink`다. 둘 다 화면의 날짜만 받고 시계를 읽지 않는다.
-- **화면**(`js/app/lectionary.js`): 예식문의 붉은 안내를 그릴 때 누르는 말을 단추(`aria-haspopup="dialog"`)로 바꾼다. 단추는 시트(`index.html`의 `#propers-sheet`)를 열고, 시트는 열 때마다 목록을 새로 그린다. 시트의 틀(높이, 끌기, 큰 화면의 오른쪽 패널, 닫는 움직임)은 인용 시트와 같은 CSS 규칙과 `createOverlay`, `attachSheetDrag`, `attachSheetResize`를 쓴다. 글은 예식문과 같은 함수(`buildRiteLine`, `.rite-rubric`)로 그린다.
+- **순수 함수**(`js/app/eucharist-rite.js`): 열린 날짜의 절기 특정문은 `EUCHARIST_DAY` 구간의 `eucharistSeasonSetOf`가 정한다. 그날의 특정문(`properSetOf`)과 같은 날짜 구간 함수를 쓰고, 전례일 id로 정하는 것은 성찬제정일, 성 삼위일체주일, 그리스도의 성체일, 모든 성인의 날과 부활밤이다. 성 목요일부터 부활일 전까지의 다른 날(성 금요일, 성 토요일 낮)은 「사순4주부터 성주간까지」다. 펼쳐 둘 그날의 특정문과 그 차례는 같은 구간의 `eucharistDayPropers`가 정한다. 입력은 고른 전례일의 그날과 다른 후보마다의 그날과 이름이고, 출력은 특정문 id와 제목 줄의 표시(「이 날의 특정문」, 후보의 이름, 「절기」)의 배열이다. 맨 위, 다른 후보(목록의 차례), 절기의 차례로 두고 같은 특정문은 한 번만 둔다(다른 후보의 것이 절기와 같으면 「절기」로). 시트의 목록은 `EUCHARIST_RITE` 구간의 `eucharistPropersSheet`가 낸다(부분 id와 그 배열을 받아 펼칠 그날의 특정문들과 두 묶음, 특정문마다 제목, 표시, 선택지 수, 그릴 블록). 안내에서 누르는 말을 찾는 것은 `eucharistPropersLink`다. 둘 다 화면의 날짜만 받고 시계를 읽지 않는다.
+- **화면**(`js/app/lectionary.js`): 예식문의 붉은 안내를 그릴 때 누르는 말을 단추(`aria-haspopup="dialog"`)로 바꾼다. 단추는 시트(`index.html`의 `#propers-sheet`)를 열고, 시트는 열 때마다 목록을 새로 그린다. 다른 후보의 그날은 화면 모델의 고르지 않은 목록 줄(`m.choices`)에서 `eucharistDayOf`와 같은 방식으로 만든다(`eucharistOtherDaysOf`, 날짜와 절기와 주일 여부는 같고 전례일만 그 후보의 것). 시트의 틀(높이, 끌기, 큰 화면의 오른쪽 패널, 닫는 움직임)은 인용 시트와 같은 CSS 규칙과 `createOverlay`, `attachSheetDrag`, `attachSheetResize`를 쓴다. 글은 예식문과 같은 함수(`buildRiteLine`, `.rite-rubric`)로 그린다.
 - **Esc**: 시트의 틀(`createOverlay`)은 Esc를 받지 않고, `js/app.js`의 Esc 차례가 위의 층 다음에 `window.closePropersSheet`로 닫는다(ADR-086 §9). `js/app.js`의 Esc 처리는 열린 표시(`aria-expanded`)를 모두 끄는데, 시트의 제목 단추(`.propers-toggle`)는 부마다 접기 단추처럼 뺀다.
-- **시험**: 유닛은 날짜마다의 절기 특정문, 목록의 차례와 묶음, 빠지는 특정문, 선택지 수와 이름, 여섯 안내의 누르는 말을 본다. 실데이터 유닛은 데이터의 모든 특정문으로 여섯 부분의 시트를 만들고, 시트의 안내가 모두 `EUCHARIST_RUBRIC_TEXT`에 있는지 본다. e2e는 `tests/e2e/test_eucharist_rite.py`에 더한다.
+- **시험**: 유닛은 날짜마다의 절기 특정문, 그날의 특정문들의 차례와 같은 특정문을 한 번만 두는 것, 목록의 차례와 묶음, 빠지는 특정문, 선택지 수와 이름, 여섯 안내의 누르는 말을 본다. 실데이터 유닛은 데이터의 모든 특정문으로 여섯 부분의 시트를 만들고, 시트의 안내가 모두 `EUCHARIST_RUBRIC_TEXT`에 있는지 본다. e2e는 `tests/e2e/test_eucharist_rite.py`에 더한다.
 
 ## 7. 코드와 검증(앱)
 
