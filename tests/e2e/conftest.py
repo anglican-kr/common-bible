@@ -53,6 +53,27 @@ CLEAR_APP_STORAGE = """
 """
 
 
+# 설정 「전례/예식문 보기」(`bible-office-body`)의 처음 값은 2026-12-16부터 켬(예식문 전체)이다(ADR-086 §1). 그 전에 쓴 시험 여럿이 키가 없는
+# 컨텍스트에서 감사성찬례와 성무일과 탭을 독서만으로 연다고 보므로, 시험 환경은 키가 없을 때 「독서만」(`readings`)을 넣는다. 조건부라 시험이
+# 넣은 값(`rite`)과 실행 차례가 어떻든 맞는다. 처음 값을 보는 시험은 `@pytest.mark.real_office_body`로 이 고정을 끈다(`_office_body_pin`).
+PIN_READINGS_DEFAULT = """
+try { if (localStorage.getItem('bible-office-body') === null) localStorage.setItem('bible-office-body', 'readings'); } catch (_) {}
+"""
+_PIN = {"readings": True}
+
+
+@pytest.fixture(autouse=True)
+def _office_body_pin(request):
+    """이 시험이 만드는 컨텍스트에 「독서만」 고정을 넣을지(`PIN_READINGS_DEFAULT`). `real_office_body` 표시가 있으면 넣지 않는다."""
+    _PIN["readings"] = request.node.get_closest_marker("real_office_body") is None
+    yield
+    _PIN["readings"] = True
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_office_body: 설정 「전례/예식문 보기」의 처음 값(켬)을 그대로 쓴다(conftest의 독서만 고정을 끈다)")
+
+
 # 스크린 리더에 알리는 글을 차례대로 window.__said에 모은다 — `page.evaluate(RECORD_ANNOUNCEMENTS)`.
 RECORD_ANNOUNCEMENTS = """() => {
   window.__said = [];
@@ -339,6 +360,8 @@ def browser(browser, browser_name):
         ctx = new_context(*args, **kwargs)
         if guard:
             guard_analytics(ctx)
+        if _PIN["readings"]:
+            ctx.add_init_script(PIN_READINGS_DEFAULT)
         return ctx
 
     browser.new_context = guarded_new_context

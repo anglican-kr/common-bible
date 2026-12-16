@@ -4,6 +4,8 @@ import json
 import re
 import urllib.parse
 
+import pytest
+
 from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_ANNOUNCEMENTS, close_popovers, open_settings
 
 BASE = "http://localhost:8080"
@@ -39,6 +41,7 @@ def _assert_sections(facts):
     assert all(f["rule"] == "1px" for f in facts[1:])
 
 
+@pytest.mark.real_office_body
 def test_popover_has_labeled_sections_in_order(browser):
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
@@ -53,17 +56,20 @@ def test_popover_has_labeled_sections_in_order(browser):
         lectionary = pop.locator(".settings-section", has=page.locator("h2", has_text="전례독서"))
         assert lectionary.get_by_role("switch", name="대체 독서 표시").is_checked() is False
         assert lectionary.get_by_label("소속교회", exact=True).count() == 1
-        # 대체 독서 표시, 감사성찬례, 성무일과, 요일별 송가, 해 질 때 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1, ADR-074 §3,
-        # ADR-086 §1).
-        # 요일별 송가와 해 질 때 저녁기도는 「성무일과」가 예식문 전체일 때만 보인다(사용자 결정 2026-12-11)
-        office = lectionary.get_by_role("group", name="성무일과")
-        assert office.locator("button[aria-pressed='true']").inner_text() == "독서만"
-        eucharist = lectionary.get_by_role("group", name="감사성찬례")
-        assert eucharist.locator("button[aria-pressed='true']").inner_text() == "독서만"
-        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "감사성찬례", "성무일과", "소속교회", "세례명"]
-        office.get_by_role("button", name="예식문 전체").click()
-        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "감사성찬례", "성무일과", "요일별 송가", "해 질 때 저녁기도",
+        # 대체 독서 표시, 전례/예식문 보기, 요일별 송가, 해 질 때 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1, ADR-074 §3,
+        # ADR-086 §1). 「감사성찬례」와 「성무일과」 두 줄은 스위치 「전례/예식문 보기」 하나다(사용자 결정 2026-12-16). 처음 값은 켬이다
+        # 요일별 송가와 해 질 때 저녁기도는 「전례/예식문 보기」가 켜졌을 때만 보인다(사용자 결정 2026-12-11)
+        assert lectionary.locator(".btn-group").count() == 0
+        rite = lectionary.get_by_role("switch", name="전례/예식문 보기")
+        assert rite.is_checked() is True
+        row = lectionary.locator(".settings-toggle-row", has=page.get_by_role("switch", name="전례/예식문 보기"))
+        assert row.locator(".settings-toggle-caption").inner_text() == "감사성찬례와 성무일과를 예식문 전체로"
+        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "전례/예식문 보기", "요일별 송가", "해 질 때 저녁기도",
                                                                                    "소속교회", "세례명"]
+        rite.click()
+        assert row.locator(".settings-toggle-caption").inner_text() == "본기도와 독서만"
+        assert _ls(page, "bible-office-body") == "readings"
+        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "전례/예식문 보기", "소속교회", "세례명"]
         appearance = pop.locator(".settings-section", has=page.locator("h2", has_text="모양"))
         assert appearance.get_by_role("button", name="글자 크게").count() == 1
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
@@ -75,7 +81,7 @@ def test_popover_has_labeled_sections_in_order(browser):
 
 
 def test_weekly_canticles_row_follows_the_office_row(browser):
-    """「요일별 송가」는 「성무일과」 다음의 켜고 끄는 줄이고, 작은 글씨가 상태를 알리며 고른 값을 저장한다(ADR-059 §1).
+    """「요일별 송가」는 「전례/예식문 보기」 다음의 켜고 끄는 줄이고, 작은 글씨가 상태를 알리며 고른 값을 저장한다(ADR-059 §1).
     가장 좁은 폭(320px)에서도 줄이 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 700}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-office-body', 'rite');")
@@ -85,7 +91,7 @@ def test_weekly_canticles_row_follows_the_office_row(browser):
         page.wait_for_selector(".settings-view .btn-group")
         page.evaluate(RECORD_ANNOUNCEMENTS)
         lectionary = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="전례독서"))
-        assert lectionary.locator(".settings-label").all_inner_texts()[2:4] == ["성무일과", "요일별 송가"]
+        assert lectionary.locator(".settings-label").all_inner_texts()[1:3] == ["전례/예식문 보기", "요일별 송가"]
         switch = lectionary.get_by_role("switch", name="요일별 송가")
         row = lectionary.locator(".settings-toggle-row", has=page.get_by_role("switch", name="요일별 송가"))
         assert switch.is_checked() is False
@@ -102,8 +108,8 @@ def test_weekly_canticles_row_follows_the_office_row(browser):
 
 
 def test_rite_only_rows_show_while_the_full_rite_is_chosen(browser):
-    """「요일별 송가」와 「해 질 때 저녁기도」는 「성무일과」가 예식문 전체일 때만 보인다(사용자 결정 2026-12-11, ADR-059 §1, ADR-074 §3).
-    독서만으로 돌아가면 다시 숨고, 열어 둔 ⓘ 안내도 닫힌다. 숨겨도 저장한 값은 그대로다."""
+    """「요일별 송가」와 「해 질 때 저녁기도」는 「전례/예식문 보기」가 켜졌을 때만 보인다(사용자 결정 2026-12-11, ADR-059 §1, ADR-074 §3).
+    끄면 다시 숨고, 열어 둔 ⓘ 안내도 닫힌다. 숨겨도 저장한 값은 그대로다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -112,7 +118,7 @@ def test_rite_only_rows_show_while_the_full_rite_is_chosen(browser):
         page.wait_for_selector(".settings-view .btn-group")
         page.evaluate(RECORD_ANNOUNCEMENTS)
         lectionary = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="전례독서"))
-        office = lectionary.get_by_role("group", name="성무일과")
+        office = lectionary.get_by_role("switch", name="전례/예식문 보기")
         canticles = lectionary.get_by_role("switch", name="요일별 송가")
         sunset = lectionary.get_by_role("switch", name="해 질 때 저녁기도")
         # 역할로 찾으면 숨은 단추는 없는 것으로 나온다. 숨은 뒤의 상태도 읽게 선택자로 찾는다
@@ -120,22 +126,23 @@ def test_rite_only_rows_show_while_the_full_rite_is_chosen(browser):
         sunset_desc = lectionary.locator(".settings-drive-info-row", has_text="해 지는 시각을 계산해")
         assert canticles.is_hidden() and sunset.is_hidden() and sunset_info.is_hidden()
 
-        office.get_by_role("button", name="예식문 전체").click()
-        page.wait_for_function("() => (window.__said || []).includes('성무일과는 예식문 전체')")
+        assert office.is_checked() is False   # 시험 환경은 「독서만」으로 고정했다(conftest `PIN_READINGS_DEFAULT`)
+        office.click()
+        page.wait_for_function("() => (window.__said || []).includes('전례/예식문 보기 켜기')")
         assert canticles.is_visible() and sunset_info.is_visible()
         assert lectionary.locator(".sunset-row").is_visible()
         canticles.click()
         sunset_info.click()
         assert sunset_desc.is_visible()
 
-        office.get_by_role("button", name="독서만").click()
+        office.click()
         assert canticles.is_hidden() and sunset_info.is_hidden()
         assert sunset_desc.is_hidden()
         assert sunset_info.get_attribute("aria-expanded") == "false"
         assert _ls(page, "bible-office-canticles") == "weekly"
 
-        # 다시 예식문 전체로 오면 숨기기 전의 값으로 보이고, 안내는 닫힌 채다
-        office.get_by_role("button", name="예식문 전체").click()
+        # 다시 켜면 숨기기 전의 값으로 보이고, 안내는 닫힌 채다
+        office.click()
         assert canticles.is_checked() is True
         assert sunset_desc.is_hidden()
         # 설정 화면을 새로 그려도 저장된 형식을 따른다
@@ -218,8 +225,8 @@ SEGMENT_WIDTHS = """(root) => [...document.querySelector(root).querySelectorAll(
 
 
 def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
-    """시작 화면, 감사성찬례, 성무일과, 글자 크기, 테마의 묶음은 폭과 오른쪽 끝이 같고, 단추는 묶음 안에서 폭이 같다. 글자를 키워도 같다.
-    320px에서 글자를 키우면 다섯 묶음이 모두 다음 줄로 내려가는데, 그래도 오른쪽 끝에 붙는다."""
+    """시작 화면, 글자 크기, 테마의 묶음은 폭과 오른쪽 끝이 같고, 단추는 묶음 안에서 폭이 같다. 글자를 키워도 같다.
+    320px에서 글자를 키우면 세 묶음이 모두 다음 줄로 내려가는데, 그래도 오른쪽 끝에 붙는다(감사성찬례와 성무일과의 묶음은 2026-12-16에 스위치가 되었다)."""
     for root, options, font in (
         (".settings-popover", {}, 18),
         (".settings-view", {"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}, 18),
@@ -236,7 +243,7 @@ def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
                 page.goto(f"{BASE}/settings")
                 page.wait_for_selector(".settings-view .btn-group")
             groups = page.evaluate(SEGMENT_WIDTHS, root)
-            assert [len(g["buttons"]) for g in groups] == [2, 2, 2, 3, 3], root
+            assert [len(g["buttons"]) for g in groups] == [2, 3, 3], root
             assert len({g["width"] for g in groups}) == 1, groups
             assert len({g["right"] for g in groups}) == 1, groups
             for g in groups:
