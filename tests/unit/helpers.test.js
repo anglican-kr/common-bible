@@ -15,6 +15,8 @@
 //   - clearNode (firstChild loop)
 //   - hangingQuoteClass (leading quote → gutter class, straight + curly)
 //   - quoteRuns (a quote and the character beside it on each side that is not a space stay on one poetry line, ADR-053 §2)
+//   - missingQuotes · verseRuns (the quotes an excerpt lost to the verses left out, and the runs of verses that follow
+//     each other in the text, ADR-038 §3 「독서 렌더」)
 //   - holdStart (where the box that holds a responsory ◯ on the line of the letter before it starts, ADR-053 §2)
 //   - setInert (inert + aria-hidden toggle on selector matches)
 //   - trapFocus (Tab / Shift-Tab cycling within a container)
@@ -357,6 +359,103 @@ test("quoteRuns: a no-break space is a space — the quote before ◯ goes only 
   const h = loadHelpers();
   assert.deepEqual(runTexts(h, "‘하느님’\u00a0"), ["‘하", "님’"]);
   assert.deepEqual(runTexts(h, "‘주님’\u00a0"), ["‘주님’"]);   // 「‘주」 and 「님’」 touch
+});
+
+// ── missingQuotes ──────────────────────────────────────────────────────────
+// An excerpt can lose one side of a pair to the verses left out (ADR-038 §3 「독서 렌더」).
+
+/** @returns {{ open: string, close: string }} the result as a plain object of this realm */
+function missingOf(h, text) {
+  return JSON.parse(JSON.stringify(h.helpers.missingQuotes(text)));
+}
+
+test("missingQuotes: a closing quote with no opener asks for the opener (이사 45:6하-8)", () => {
+  const h = loadHelpers();
+  assert.deepEqual(missingOf(h, "내가 야훼다. 누가 또 있느냐? 빛을 만든 것도 나요, … 창조한 것은 나 야훼다.”"), { open: "“", close: "" });
+});
+
+test("missingQuotes: an opener left open asks for the closer (이사 7:10-16)", () => {
+  const h = loadHelpers();
+  assert.deepEqual(missingOf(h, "이사야가 말하였다. “다윗 왕실은 들어라. … 저 두 왕의 땅은 황무지가 되리라."), { open: "", close: "”" });
+});
+
+test("missingQuotes: nested quotes missing on both levels come outer first in front, inner first behind", () => {
+  const h = loadHelpers();
+  // 에제 17:22-24 ends 「…이룬다.’”」 with both openers before the reading.
+  assert.deepEqual(missingOf(h, "주 야훼가 말한다. … 말한 대로 이룬다.’”"), { open: "“‘", close: "" });
+  assert.deepEqual(missingOf(h, "이룬다.’” 그리고 “너는 ‘가라"), { open: "“‘", close: "’”" });
+});
+
+test("missingQuotes: balanced text and text without quotes need nothing", () => {
+  const h = loadHelpers();
+  assert.deepEqual(missingOf(h, "“가 ‘나’ 다” 라"), { open: "", close: "" });
+  assert.deepEqual(missingOf(h, "들어라, 이스라엘아."), { open: "", close: "" });
+  assert.deepEqual(missingOf(h, ""), { open: "", close: "" });
+});
+
+test("missingQuotes: crossed pairs add nothing rather than a guess", () => {
+  const h = loadHelpers();
+  assert.deepEqual(missingOf(h, "“가 ‘나” 다’"), { open: "", close: "" });
+});
+
+// ── verseRuns ──────────────────────────────────────────────────────────────
+
+/** A verse of a synthetic chapter. @param {number} n @param {object} [extra] */
+const vOf = (n, extra = {}) => ({ number: n, segments: [], ...extra });
+
+/** @returns {number[][]} the runs as arrays of this realm */
+function runsOf(h, picks) {
+  return JSON.parse(JSON.stringify(h.helpers.verseRuns(picks)));
+}
+
+test("verseRuns: a skipped verse starts a new run (이사 61:1-4, 8-11)", () => {
+  const h = loadHelpers();
+  const verses = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => vOf(n));
+  const picks = [0, 1, 2, 3, 7, 8].map((i) => ({ chapter: 61, verses, verse: verses[i] }));
+  assert.deepEqual(runsOf(h, picks), [[0, 1, 2, 3], [4, 5]]);
+});
+
+test("verseRuns: a verse moved in from another chapter between two picks does not break the run (이사 40의 41:6-7)", () => {
+  const h = loadHelpers();
+  const verses = [vOf(19), vOf(6, { chapter_ref: 41 }), vOf(7, { chapter_ref: 41 }), vOf(20)];
+  assert.deepEqual(runsOf(h, [{ chapter: 40, verses, verse: verses[0] }, { chapter: 40, verses, verse: verses[3] }]), [[0, 1]]);
+});
+
+test("verseRuns: a verse of the Greek text between two picks breaks the run", () => {
+  const h = loadHelpers();
+  const verses = [vOf(1), vOf(1, { lxx_only: true }), vOf(2)];
+  assert.deepEqual(runsOf(h, [{ chapter: 4, verses, verse: verses[0] }, { chapter: 4, verses, verse: verses[2] }]), [[0], [1]]);
+});
+
+test("verseRuns: the last verse of a chapter runs on into the first verse of the next (요나 1:1-2:2)", () => {
+  const h = loadHelpers();
+  const one = [vOf(15), vOf(16), vOf(17)];
+  const two = [vOf(1), vOf(2)];
+  const picks = [{ chapter: 1, verses: one, verse: one[1] }, { chapter: 1, verses: one, verse: one[2] },
+    { chapter: 2, verses: two, verse: two[0] }, { chapter: 2, verses: two, verse: two[1] }];
+  assert.deepEqual(runsOf(h, picks), [[0, 1, 2, 3]]);
+});
+
+test("verseRuns: a verse moved in at a chapter's end does not stop the run going on into the next chapter", () => {
+  const h = loadHelpers();
+  const one = [vOf(16), vOf(17), vOf(9, { chapter_ref: 3 })];
+  const two = [vOf(13, { chapter_ref: 1 }), vOf(1)];
+  assert.deepEqual(runsOf(h, [{ chapter: 1, verses: one, verse: one[1] }, { chapter: 2, verses: two, verse: two[1] }]), [[0, 1]]);
+});
+
+test("verseRuns: a chapter left before its last verse, or a chapter skipped, does not run on", () => {
+  const h = loadHelpers();
+  const one = [vOf(16), vOf(17)];
+  const two = [vOf(1), vOf(2)];
+  const three = [vOf(1)];
+  assert.deepEqual(runsOf(h, [{ chapter: 1, verses: one, verse: one[0] }, { chapter: 2, verses: two, verse: two[0] }]), [[0], [1]]);
+  assert.deepEqual(runsOf(h, [{ chapter: 1, verses: one, verse: one[1] }, { chapter: 3, verses: three, verse: three[0] }]), [[0], [1]]);
+  assert.deepEqual(runsOf(h, [{ chapter: 1, verses: one, verse: one[1] }, { chapter: 2, verses: two, verse: two[1] }]), [[0], [1]]);
+});
+
+test("verseRuns: no picks make no runs", () => {
+  const h = loadHelpers();
+  assert.deepEqual(runsOf(h, []), []);
 });
 
 // ── holdStart ──────────────────────────────────────────────────────────────

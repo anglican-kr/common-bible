@@ -15,6 +15,7 @@
 /** @typedef {import("../types.js").AppHelpers} AppHelpers */
 /** @typedef {import("../types.js").FocusSpot} FocusSpot */
 /** @typedef {import("../types.js").TabUnderlineSpot} TabUnderlineSpot */
+/** @typedef {import("../types.js").BibleVerse} BibleVerse */
 
 // The return type is declared so a helper missing from `AppHelpers` (types.d.ts) fails typecheck here, not
 // later in whichever module destructures it.
@@ -221,6 +222,66 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
         node.replaceWith(frag);
       }
     }
+  }
+
+  // Curly quotes only: the text has no straight quotes (data repository tests/test_quotes.py), and a straight quote
+  // does not say which way it faces.
+  /** @type {Record<string, string>} */
+  const QUOTE_CLOSER = { "“": "”", "‘": "’" };
+  /** @type {Record<string, string>} */
+  const QUOTE_OPENER = { "”": "“", "’": "‘" };
+
+  /**
+   * The quotes an excerpt lost to the verses left out (ADR-038 §3 「독서 렌더」): the openers a closing quote with no
+   * opener asks for in front, outermost first, and the closers an opener left open asks for behind, innermost first.
+   * A later unmatched closer belongs to an outer quote, so it goes further out. The text has its pairs right in every
+   * book (data repository scripts/check_quotes.py), so a closer that meets an opener of the other kind only comes from
+   * pieces that do not follow each other; nothing is added then rather than a guess.
+   * @param {string} text
+   * @returns {{ open: string, close: string }}
+   */
+  function missingQuotes(text) {
+    /** @type {string[]} */
+    const stack = [];
+    let open = "";
+    for (const ch of text) {
+      if (QUOTE_CLOSER[ch]) stack.push(ch);
+      else if (QUOTE_OPENER[ch]) {
+        if (!stack.length) open = QUOTE_OPENER[ch] + open;
+        else if (stack[stack.length - 1] === QUOTE_OPENER[ch]) stack.pop();
+        else return { open: "", close: "" };
+      }
+    }
+    return { open, close: stack.reverse().map((ch) => QUOTE_CLOSER[ch]).join("") };
+  }
+
+  /**
+   * Group an excerpt's verses into runs that follow each other in the text (ADR-038 §3 「독서 렌더」). Two picks of one
+   * chapter follow each other when only verses moved in from another chapter (`chapter_ref`, ADR-003) stand between
+   * them; a pick runs on into the next chapter when it is that chapter's last verse of its own and the next pick is the
+   * first of its own in the chapter after. `verses` is the whole verse list of the pick's chapter file (one array for
+   * one chapter) and `verse` an element of it.
+   * @param {ReadonlyArray<{ chapter: number, verses: ReadonlyArray<BibleVerse>, verse: BibleVerse }>} picks  in reading order
+   * @returns {number[][]} indices into `picks`
+   */
+  function verseRuns(picks) {
+    /** @type {number[][]} */
+    const runs = [];
+    const own = (/** @type {BibleVerse} */ v) => v.chapter_ref == null;
+    const follows = (/** @type {typeof picks[number]} */ a, /** @type {typeof picks[number]} */ b) => {
+      if (a.verses === b.verses) {
+        const i = a.verses.indexOf(a.verse), j = b.verses.indexOf(b.verse);
+        return i >= 0 && j > i && a.verses.slice(i + 1, j).every((v) => !own(v));
+      }
+      if (b.chapter !== a.chapter + 1) return false;
+      const lastOwn = [...a.verses].reverse().find(own);
+      return a.verse === lastOwn && b.verse === b.verses.find(own);
+    };
+    picks.forEach((p, i) => {
+      if (i > 0 && follows(picks[i - 1], p)) runs[runs.length - 1].push(i);
+      else runs.push([i]);
+    });
+    return runs;
   }
 
   const HOLD_LETTER = /[\p{L}\p{N}]/u;
@@ -996,7 +1057,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   return {
-    _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
+    _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, missingQuotes, verseRuns, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
     isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS,
