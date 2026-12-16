@@ -59,7 +59,7 @@ import { eveningStartOf } from "./sunset.js";
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
   LARGE_LAYOUT_QUERY, isLargeLayout, datePickerTrigger, calendarDropTrigger, DATE_PICKER_FOCUS_KEY, chapterTitle, holdResponsoryMarks,
-  tabUnderlineSpot, slideTabUnderline, revealTopTab,
+  tabUnderlineSpot, slideTabUnderline, revealTopTab, verseRuns, fillMissingQuotes,
 } = window.appHelpers;
 const {
   loadLectionaryTrack, saveLectionaryTrack, loadLectionaryCardsFolded, saveLectionaryCardsFolded, loadLectionaryAltShow, loadParish, loadBaptismalSaint,
@@ -2487,6 +2487,33 @@ function trimHalfVerses(article, verseSpec, bookId, chapter) {
   if (trimmed.length) article.setAttribute("data-halves", trimmed.join(","));
 }
 
+/**
+ * 잘린 따옴표를 채울 토막(helpers.js `fillMissingQuotes`, ADR-038 §3 「독서 렌더」). 그린 장마다 고른 절의 줄을 모으고, 본문에서
+ * 이어지는 절끼리(`verseRuns`) 줄을 잇는다. 장의 마지막 절에서 다음 장 1절로 넘어가도 이어진다. 줄은 `data-vkey`의 「/」 앞(인스턴스
+ * 키)으로 고른 절에 맞춘다. 줄이 남지 않은 절(지운 화자 줄만이던 절)은 건너뛴다.
+ * @param {ReadonlyArray<{ article: HTMLElement, run: ReturnType<typeof slotVerseRuns>[number] }>} drawn
+ * @returns {HTMLElement[][]}
+ */
+function quoteGroups(drawn) {
+  /** @type {Array<{ chapter: number, verses: ReadonlyArray<import("../types.js").BibleVerse>, verse: import("../types.js").BibleVerse, lines: HTMLElement[] }>} */
+  const picks = [];
+  for (const { article, run } of drawn) {
+    if (!run.data) continue;
+    /** @type {Map<string, HTMLElement[]>} */
+    const linesOf = new Map();
+    for (const line of /** @type {NodeListOf<HTMLElement>} */ (article.querySelectorAll(".verse[data-vkey]"))) {
+      const key = (line.getAttribute("data-vkey") || "").split("/")[0];
+      linesOf.set(key, [...(linesOf.get(key) || []), line]);
+    }
+    const verses = run.data.verses;
+    run.verses.forEach((verse, i) => {
+      const lines = linesOf.get(run.keys[i]);
+      if (lines?.length) picks.push({ chapter: run.chapter, verses, verse, lines });
+    });
+  }
+  return verseRuns(picks).map((g) => g.flatMap((i) => picks[i].lines));
+}
+
 // 아가의 화자 줄 — 데이터에서 시행 한 줄을 차지한다(「(신부)」 「(신랑)」 「(합창단)」 「(신부와 신랑)」).
 const SPEAKER_LINE = /^\([^()]+\)$/;
 // 줄 사이 구분 표지의 세기 — 화자 줄을 지운 자리에 둘이 맞닿으면 센 쪽을 남긴다.
@@ -2753,6 +2780,8 @@ function buildReadingSection(slot, chapters, o = {}) {
   if (o.choice) section.appendChild(o.choice);
 
   // ref 마다 한 <article> — 같은 장의 ref 둘이 겹치면 한 번만(키는 장 + 절 인스턴스, `slotVerseRuns`).
+  /** @type {Array<{ article: HTMLElement, run: ReturnType<typeof slotVerseRuns>[number] }>} */
+  const drawn = [];
   slotVerseRuns(slot, (ch) => chapters.get(`${slot.bookId}:${ch}`)).forEach((run, i, runs) => {
     const psalm = o.psalmHeads ? o.psalmHeads[i] : null;
     if (psalm) {
@@ -2783,12 +2812,18 @@ function buildReadingSection(slot, chapters, o = {}) {
     });
     trimHalfVerses(article, run.spec, slot.bookId, run.chapter);
     dropReadingMarks(article, slot.bookId);
-    if (marksOptional) markOptionalVerses(article, run.chapter, mergedVerseTest(isOptional, slot, run.verses), o.optionalNoun);
+    drawn.push({ article, run });
     section.appendChild(article);
     // 같은 시편의 조각 둘(「68:1-20, 24-34」)은 한 편이라 끝에 한 번이다. 붙이는 책은 칸 끝의 영광송과 같다(`wantsGloria`)
     if (o.gloriaEach && (i === runs.length - 1 || runs[i + 1].chapter !== run.chapter) && wantsGloria(slot, run.data)) section.appendChild(buildGloria(o.gloriaPrinted || null));
   });
-  if (marksOptional) joinOptionalRuns(section);
+  // 잘려서 짝을 잃은 따옴표를 채운다(ADR-038 §3 「독서 렌더」). 줄이 정해진 뒤(반절 자르기, 화자 줄 지우기)이고, 장을 넘어 이어지는
+  // 토막이 있어 모든 장을 그린 뒤다. 괄호 선택 구절보다 먼저다. 운문의 〔는 내어 쓴 따옴표를 보고 그 자리를 정한다.
+  fillMissingQuotes(quoteGroups(drawn));
+  if (marksOptional) {
+    for (const { article, run } of drawn) markOptionalVerses(article, run.chapter, mergedVerseTest(isOptional, slot, run.verses), o.optionalNoun);
+    joinOptionalRuns(section);
+  }
   // 생략할 수 있는 절을 하나도 묶지 못했으면(읽지 못한 장) 안내도 두지 않는다
   if (o.optionalNote && !section.querySelector(".lect-optional")) section.querySelector(".lect-optional-note")?.remove();
   // 표기만 다르고 절이 같은 짧은 본문(장 전체와 그 장의 모든 절)은 빼는 절이 없다. 그때는 주석을 두지 않는다. 짧은 본문이

@@ -284,6 +284,72 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     return runs;
   }
 
+  // What starts a line before its first letter (views.js appendVerses, citations.js _renderVerses): the verse number or
+  // the ¶ of a verse with no number, the parallel ※, and a ¶ that opens a paragraph. U+2060 is a text node of its own.
+  const LINE_LEAD = ".verse-num, .versicle-mark, .parallel-anchor, .pilcrow";
+  // Marks at a line's end that are not its letters.
+  const LINE_END_MARKS = ".responsory-mark, .note-anchor--variant";
+
+  /**
+   * Put back, muted, the quotes an excerpt lost to the verses left out (`.quote-added`, ADR-038 §3 「독서 렌더」). Each
+   * group is the lines of one run of verses that follow each other in the text (verseRuns), in order; the quotes are
+   * counted on the lines' text. An opener goes before the first letter of the run's first line, after the line lead and
+   * a ¶; on a poetry line with no ¶ it hangs into the gutter like a printed leading quote (hangingQuoteClass). A closer
+   * goes after the last letter of the run's last line, before the line-end space; on a poetry line it joins the letter
+   * before it in a `.quote-run` so the line cannot break between them (ADR-053 §2). One element per quote, so each hangs
+   * by its own width. Copies keep them: verse-spec.js serializeVerseRange removes no such class.
+   * Call it once the lines are final — half verses cut, quote runs wrapped (wrapQuoteRuns).
+   * @param {ReadonlyArray<ReadonlyArray<Element>>} groups
+   */
+  function fillMissingQuotes(groups) {
+    for (const lines of groups) {
+      if (!lines.length) continue;
+      const { open, close } = missingQuotes(lines.map((line) => line.textContent || "").join(""));
+      if (open) addOpeners(lines[0], open);
+      if (close) addClosers(lines[lines.length - 1], close);
+    }
+  }
+
+  /** @param {Element} line @param {string} chars  outermost first */
+  function addOpeners(line, chars) {
+    let at = line.firstChild;
+    let pilcrow = false;
+    for (; at; at = at.nextSibling) {
+      if (at instanceof Element && at.matches(LINE_LEAD)) pilcrow ||= at.matches(".pilcrow");
+      else if (!(at.nodeType === Node.TEXT_NODE && at.textContent === "⁠")) break;
+    }
+    const hang = line.classList.contains("verse-poetry") && !pilcrow;
+    for (const ch of chars) {
+      line.insertBefore(el("span", { className: hang ? `quote-added ${hangingQuoteClass(ch)}` : "quote-added" }, ch), at);
+    }
+  }
+
+  /** @param {Element} line @param {string} chars  innermost first */
+  function addClosers(line, chars) {
+    const kids = [...line.childNodes];
+    let k = kids.length - 1;
+    for (; k >= 0; k--) {
+      const kid = kids[k];
+      if (kid instanceof Element && kid.matches(LINE_END_MARKS)) continue;
+      if (/\S/u.test((kid.textContent || "").replace(/⁠/g, ""))) break;
+    }
+    if (k < 0) return;
+    const last = kids[k];
+    const added = [...chars].map((ch) => el("span", { className: "quote-added" }, ch));
+    if (last.nodeType === Node.TEXT_NODE) {
+      const text = /** @type {Text} */ (last);
+      const end = text.data.replace(/\s+$/u, "").length;   // \s takes the no-break space before ◯ too
+      if (end < text.data.length) text.splitText(end);
+      if (line.classList.contains("verse-poetry")) {
+        const letter = end > 1 ? text.splitText(end - 1) : text;
+        const run = el("span", { className: "quote-run" });
+        line.insertBefore(run, letter);
+        run.append(letter, ...added);
+      } else text.after(...added);
+    } else if (last instanceof Element && last.classList.contains("quote-run")) last.append(...added);
+    else last.after(...added);
+  }
+
   const HOLD_LETTER = /[\p{L}\p{N}]/u;
   const HOLD_SPACE = /[ \t\n\r\f]/;   // a space a line may break at — not the no-break space before ◯
 
@@ -1057,7 +1123,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   return {
-    _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, missingQuotes, verseRuns, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
+    _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
     isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS,

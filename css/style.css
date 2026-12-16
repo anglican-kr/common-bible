@@ -5228,6 +5228,13 @@ mark.search-highlight--cut-start {
   margin-left: -0.2em;
 }
 
+/* A quote the excerpt lost to the verses left out, put back by the lectionary and the cite sheet (helpers.js
+   fillMissingQuotes). Muted because the text does not print it there (ADR-038 §3 「독서 렌더」); the muted glyph color
+   still meets 4.5:1 on --bg and --bg-card (DESIGN.md). */
+.quote-added {
+  color: var(--text-tertiary);
+}
+
 .verse-num {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   font-size: var(--font-2xs);
