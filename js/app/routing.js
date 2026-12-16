@@ -49,7 +49,7 @@ const { _$, clearNode, chapterLabel, isModifiedClick, focusSpotOf, restoreFocusS
 const { barBottom } = window.appBars;
 const {
   START_PAGES, loadStartupBehavior, loadStartPage, loadReadingPosition, saveReadingPosition, loadBookOrder,
-  loadLectionaryAltShow, loadParish, loadBaptismalSaint, loadOfficeBody, loadOfficeCanticles,
+  loadLectionaryAltShow, loadParish, loadBaptismalSaint, loadOfficeBody, loadOfficeCanticles, loadEucharistBody,
 } = window.appStorage;
 const { dismissLaunchScreen } = window.appSettings;
 const { readingContext } = window;
@@ -326,9 +326,22 @@ function parsePath() {
     const byTime = slug === null && office === "auto";
     // 보조 주소의 시작 날짜(ADR-044 §1). 날짜의 모양만 보고, 없는 날짜(2026-02-31)는 화면이 엔진으로 거른다
     const from = query.get("from") ?? "";
-    const rite = officeTab !== null && !fixed && query.get("rite") === "1";
-    const canticles = rite && query.get("canticles") === "1";
-    const invitatory = rite ? positive("invitatory") : null;
+    const officeRite = officeTab !== null && !fixed && query.get("rite") === "1";
+    // 감사성찬례 탭의 예식문(ADR-086 §1). 보조 주소와 시각으로 고르는 탭은 읽지 않는다. 시각으로 고른 감사성찬례 탭은 설정의 형식이다
+    const eucharistRite = slug === null && officeTab === null && !byTime && query.get("rite") === "1";
+    const rite = officeRite || eucharistRite;
+    const canticles = officeRite && query.get("canticles") === "1";
+    const invitatory = officeRite ? positive("invitatory") : null;
+    // 감사성찬례 예식문에서 고른 형식, 양식, 특정문의 번호(ADR-086 §1). 1부터이고 범위는 화면이 본다. 예식문 주소에서만 읽는다
+    /** @type {import("../types.js").EucharistPicks} */
+    const eucharistPicks = {};
+    if (eucharistRite) {
+      for (const k of /** @type {const} */ (["form", "kyrie", "creed", "intercession", "ep", "acclamation", "sanctus", "decalogue", "veneration",
+        "litany", "vigil", "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"])) {
+        const v = positive(k);
+        if (v !== null) eucharistPicks[k] = v;
+      }
+    }
     // 「또는」이 있는 칸에서 고른 것(ADR-060 §1). 칸의 이름이 키이고 값은 고른 차례(1부터)다. 아침기도나 저녁기도 탭에서만 읽고, 범위는 화면이 본다
     /** @type {Partial<Record<"psalm" | "first" | "second" | "gospel", number>>} */
     const picks = {};
@@ -360,8 +373,9 @@ function parsePath() {
       collect: positive("collect"),
       office: officeTab,
       ...(byTime ? { byTime: /** @type {const} */ (true) } : {}),
-      // 예식문(ADR-059 §1). 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있을 때만이고, 없으면 독서만이다
+      // 예식문(ADR-059 §1, ADR-086 §1). 아침기도나 저녁기도 탭, 또는 감사성찬례 탭의 주소에 `rite=1`이 있을 때만이고, 없으면 독서만이다
       ...(rite ? { rite: /** @type {const} */ (true) } : {}),
+      ...(Object.keys(eucharistPicks).length ? { eucharistPicks } : {}),
       // 요일별 송가(ADR-059 §1, §3). 예식문 주소에 `canticles=1`이 있을 때만이다
       ...(canticles ? { canticles: /** @type {const} */ (true) } : {}),
       // 예식문의 초대 시편(ADR-059 §3). 고른 시편의 차례이고, 예식문이 아니면 읽지 않는다
@@ -578,10 +592,10 @@ async function loadViewModule(load) {
 // group saves nothing. tests/unit/sw.test.js reads these lists — each must be exactly the first module's static
 // imports minus the boot graph, and every specifier a string literal (it follows them to check the offline precache).
 const loadCalendarView = () => Promise.all([
-  import("./calendar.js"), import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"),
+  import("./calendar.js"), import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"), import("./eucharist-rite.js"),
 ]).then(([mod]) => mod.renderCalendarView);
 const loadLectionaryView = () => Promise.all([
-  import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"),
+  import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"), import("./eucharist-rite.js"),
 ]).then(([mod]) => mod.renderLectionaryView);
 
 /** @type {Record<"calendar" | "lectionary", string>} */
@@ -644,7 +658,7 @@ function isFreshLaunch() {
 // on is kept (placeRecord): 읽은 시각과 걸린 시간만 바뀐 기록으로는 성서 목록을 다시 그리지 않는다(ADR-069 §2).
 const drawnSettings = () => ({
   altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder(), officeBody: loadOfficeBody(),
-  officeCanticles: loadOfficeCanticles(), reading: placeRecord(window.syncStoreV2?.loadReading() ?? {}),
+  officeCanticles: loadOfficeCanticles(), eucharistBody: loadEucharistBody(), reading: placeRecord(window.syncStoreV2?.loadReading() ?? {}),
 });
 let _drawnWith = drawnSettings();
 
@@ -662,9 +676,12 @@ function redrawIfSyncedSettingsChanged() {
     ? loadLectionaryAltShow() !== _drawnWith.altShow || parishChanged || loadBaptismalSaint() !== _drawnWith.saint
       // 아침기도와 저녁기도의 형식과 요일별 송가는 전례독서 화면의 탭 링크와 설정을 따라 연 탭이 쓴다(ADR-059 §1). 요일별 송가는 예식문 전체일 때만 쓴다
       || (here.view === "lectionary" && (loadOfficeBody() !== _drawnWith.officeBody
-        || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)))
+        || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)
+        // 감사성찬례의 형식은 탭 링크, 날짜 이동, 설정을 따라 연 감사성찬례 탭이 쓴다(ADR-086 §1)
+        || loadEucharistBody() !== _drawnWith.eucharistBody))
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
-    : (here.view === "search" && here.query !== "" && parishChanged)
+    // 전례일 줄의 날짜 링크는 감사성찬례 설정의 형식을 싣는다(ADR-086 §1)
+    : (here.view === "search" && here.query !== "" && (parishChanged || loadEucharistBody() !== _drawnWith.eucharistBody))
       || ($app.querySelector(".book-list") !== null && (loadBookOrder() !== _drawnWith.bookOrder
         // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
         || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)));

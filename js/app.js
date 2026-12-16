@@ -81,8 +81,10 @@ document.addEventListener("keydown", (e) => {
     if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
     if (document.querySelector(".chapter-popover:not([hidden])")) { window.closeChapterPopover?.(); return; }
     // Fallback: reset any stray aria-expanded trigger (e.g. bookmark overflow).
+    // Fold buttons that keep their own state (the rite parts and the reading list, ADR-086 §6) are not popups:
+    // Escape must not flip them, or every rite part shows a folded chevron and focus jumps to the last one.
     /** @type {NodeListOf<HTMLElement>} */ (
-      document.querySelectorAll("[aria-expanded='true']")
+      document.querySelectorAll("[aria-expanded='true']:not(.rite-part-fold):not(.lect-cards-fold)")
     ).forEach((b) => { b.setAttribute("aria-expanded", "false"); b.focus(); });
   }
   // Space to toggle audio playback (when not in an input/button). Audio

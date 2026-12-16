@@ -598,10 +598,12 @@ def test_copy_across_psalms_keeps_each_gloria_after_its_psalm(desktop_context):
 # ── ⑤ ⓘ 단추 ──
 
 def test_info_button_opens_and_closes_the_note(mobile_context):
-    """두 탭의 머리 오른쪽 끝의 ⓘ는 형식을 설정에서 바꿀 수 있다는 안내를 연다. ✕로 닫으면 단추로 돌아온다. 감사성찬례 탭에는 없다(ADR-059 §2)."""
+    """두 탭의 머리 오른쪽 끝의 ⓘ는 형식을 설정에서 바꿀 수 있다는 안내를 연다. ✕로 닫으면 단추로 돌아온다(ADR-059 §2). 감사성찬례 탭의 ⓘ는
+    제목 줄의 예식문 스위치 옆에 있고 그 안내는 test_eucharist_rite.py가 본다(ADR-086 §2)."""
     page = mobile_context.new_page()
     _open(page, DAY)
-    assert page.locator(".lect-info-btn").count() == 0
+    page.wait_for_selector(".lect-rite-ctl .lect-info-btn")
+    assert page.locator(".lect-info-btn").count() == 1
     for path in (f"{DAY}?office=morning", EVENING_RITE):
         _open(page, path)
         page.wait_for_selector(".lect-info-btn")

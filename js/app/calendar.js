@@ -378,16 +378,18 @@ function listPathOf(date, today) {
 /**
  * 그날의 전례독서 주소. 오늘은 날짜 없이 `/lectionary`라 다음 날 다시 열면 그날의 독서다(`listPathOf`와 같은 규칙). 전례독서 화면의 날짜
  * 고르기가 쓴다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 고른 전례일과 독서 세트(`?obs=` 등)는 붙이지 않아 그날의 기본 독서다.
- * 성무일과 탭에서 열었으면 그날의 같은 탭이다(ADR-060 §1, ADR-068 §1, ADR-071 §1).
+ * 성무일과 탭에서 열었으면 그날의 같은 탭이다(ADR-060 §1, ADR-068 §1, ADR-071 §1). 감사성찬례 탭(`office`가 null)은 `form`이 감사성찬례 설정의 형식이고,
+ * 예식문(`rite`)이면 `?rite=1`이다. 보던 형식과 고른 값은 넘기지 않는다(ADR-086 §2).
  * @param {string} date  "YYYY-MM-DD"
  * @param {string} today  "YYYY-MM-DD"
  * @param {"morning" | "midday" | "evening" | "compline" | null} [office]
  * @param {import("../types.js").OfficeForm} [form]  그 탭의 형식. 보던 형식을 이어 간다(ADR-059 §1). 낮기도와 밤기도는 늘 예식문이라 적지 않는다.
- *   쿼리는 lectionary.js `officeQuery`와 같다
+ *   쿼리는 lectionary.js `officeQuery`, `eucharistTabQuery`와 같다
  */
 function lectionaryPathOf(date, today, office = null, form = "readings") {
   const query = office === "midday" || office === "compline" ? `?office=${office}`
-    : office ? `?office=${office}${form === "readings" ? "" : "&rite=1"}${form === "weekly" ? "&canticles=1" : ""}` : "";
+    : office ? `?office=${office}${form === "readings" ? "" : "&rite=1"}${form === "weekly" ? "&canticles=1" : ""}`
+    : form === "rite" ? "?rite=1" : "";
   return `${date === today ? "/lectionary" : `/lectionary/${date}`}${query}`;
 }
 
@@ -1029,8 +1031,9 @@ function announcePicker() {
  * 날 패널의 날 하나. 목록에서 열었으면 그날의 줄을 맨 위에 두는 목록으로, 전례독서에서 열었으면 그날의 전례독서로 가는 링크다. 이름은 월간 칸처럼
  * 오늘, 날짜와 요일, 색이다.
  * @param {PickerDay} c @param {number} m @param {string} today  "YYYY-MM-DD" @param {PickerView} view
+ * @param {PickerTab | null} tab  전례독서에서 연 달력이 가는 탭과 형식(`pickerTabOf`). 목록에서 열었으면 null
  */
-function buildPickerDay(c, m, today, view) {
+function buildPickerDay(c, m, today, view, tab) {
   const cls = ["cal-picker-day"];
   if (c.isCurrent) cls.push("is-selected");
   if (c.isToday) cls.push("is-today");
@@ -1039,12 +1042,9 @@ function buildPickerDay(c, m, today, view) {
   const month = c.outside ? Number(c.date.slice(5, 7)) : m;
   const label = [c.isToday ? "오늘" : null, `${month}월 ${c.day}일 ${CAL_WEEKDAY_FULL[c.weekday]}`, c.colors.length ? colorNames(c.colors) : null]
     .filter(Boolean).join(", ");
-  // 전례독서의 성무일과 탭에서 연 달력은 그날의 같은 탭으로, 보던 형식으로 간다(ADR-060 §1, ADR-059 §1, ADR-068 §1, ADR-071 §1)
-  const here = view === "lectionary" ? window.parsePath?.() : null;
-  const office = here && here.view === "lectionary" ? here.office ?? null : null;
-  const form = here && here.view === "lectionary" && here.rite ? (here.canticles ? "weekly" : "rite") : "readings";
   const a = el("a", {
-    className: cls.join(" "), href: view === "lectionary" ? lectionaryPathOf(c.date, today, office, form) : listPathOf(c.date, today), "aria-label": label,
+    className: cls.join(" "), href: view === "lectionary" && tab ? lectionaryPathOf(c.date, today, tab.office, tab.form) : listPathOf(c.date, today),
+    "aria-label": label,
     "data-date": c.date, "data-focus-key": DATE_PICKER_FOCUS_KEY,
   });
   if (c.isCurrent) a.setAttribute("aria-current", "true");
@@ -1056,8 +1056,25 @@ function buildPickerDay(c, m, today, view) {
   return a;
 }
 
+/**
+ * 전례독서에서 연 달력의 날이 가는 탭과 형식. 달력 한 장에 한 번 읽는다(`buildPickerDays`). 성무일과 탭에서 연 달력은 그날의 같은 탭으로, 보던
+ * 형식으로 간다(ADR-060 §1, ADR-059 §1, ADR-068 §1, ADR-071 §1). 감사성찬례 탭에서 연 달력은 감사성찬례 설정의 형식으로 간다. 그날 스위치로 바꾼
+ * 형식은 넘기지 않는다(ADR-086 §2). 목록에서 연 달력은 null이다.
+ * @typedef {{ office: "morning" | "midday" | "evening" | "compline" | null, form: import("../types.js").OfficeForm }} PickerTab
+ * @param {PickerView} view @returns {PickerTab | null}
+ */
+function pickerTabOf(view) {
+  if (view !== "lectionary") return null;
+  const here = window.parsePath?.();
+  const office = here && here.view === "lectionary" ? here.office ?? null : null;
+  const form = office === null ? window.appStorage.loadEucharistBody()
+    : here && here.view === "lectionary" && here.rite ? (here.canticles ? "weekly" : "rite") : "readings";
+  return { office, form };
+}
+
 /** 날 패널: 요일 머리가 있는 표. 다른 달의 날은 빈 칸이거나(큰 화면) 흐린 날이다(작은 화면). @param {PickerDays} days @param {string} today  "YYYY-MM-DD" @param {PickerView} view */
 function buildPickerDays(days, today, view) {
+  const tab = pickerTabOf(view);
   const table = el("table", { className: "cal-picker-days" });
   table.appendChild(el("caption", { className: "sr-only" }, days.title));
   const head = el("tr");
@@ -1066,7 +1083,7 @@ function buildPickerDays(days, today, view) {
   const rows = el("tbody");
   for (let i = 0; i < days.cells.length; i += 7) {
     const tr = el("tr");
-    for (const c of days.cells.slice(i, i + 7)) tr.appendChild(el("td", null, c ? buildPickerDay(c, days.m, today, view) : null));
+    for (const c of days.cells.slice(i, i + 7)) tr.appendChild(el("td", null, c ? buildPickerDay(c, days.m, today, view, tab) : null));
     rows.appendChild(tr);
   }
   table.appendChild(rows);

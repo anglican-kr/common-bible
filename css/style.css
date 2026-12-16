@@ -705,6 +705,12 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-size: var(--font-sm);
   color: var(--text-secondary);
 }
+/* 예식문으로 열었지만 그날 예식이 없을 때(성 토요일 낮) 본기도 위의 한 줄(ADR-086 §7). 제목 영역의 설명 줄과 같은 글씨 */
+.lect-rite-note {
+  margin: var(--space-4) 0 0;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
 .lect-meta {
   display: flex;
   flex-wrap: wrap;
@@ -924,6 +930,37 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   cursor: pointer;
 }
 .lect-info-btn svg { width: 1.3rem; height: 1.3rem; }
+/* 감사성찬례 탭 제목 줄의 「예식문」 라벨, ⓘ, 그날 스위치(ADR-086 §2). 라벨, ⓘ, 스위치를 따로 누르고 셋 다 누르는 자리의 높이가 44px이다.
+   음수 여백으로 제목 줄 높이를 늘리지 않는다(ⓘ 단추와 같다) */
+.lect-rite-ctl {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--touch-target);
+  margin: calc((var(--font-xl) * var(--leading-snug) - var(--touch-target)) / 2) 0 calc((var(--font-xl) * var(--leading-snug) - var(--touch-target)) / 2) auto;
+}
+/* 이름과 스위치 묶음이 한 줄에 들어가지 않으면(좁은 화면의 긴 이름) 이름을 좁히지 않고 묶음을 이름 아래 줄의 오른쪽으로 보낸다.
+   이름은 한 줄 길이(max-content)를 바탕 크기로 두어, 그 길이와 묶음이 줄에 넘칠 때만 줄이 나뉜다 */
+.lect-head-row--rite { flex-wrap: wrap; row-gap: 0; }
+.lect-head-row--rite > .lect-day { flex: 1 1 auto; }
+.lect-rite-label {
+  display: flex;
+  align-items: center;
+  height: var(--touch-target);
+  padding-left: var(--space-2);
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lect-rite-ctl .lect-info-btn { margin: 0; }
+.lect-rite-switch {
+  display: flex;
+  align-items: center;
+  height: var(--touch-target);
+  cursor: pointer;
+}
+.lect-rite-switch .switch { margin-top: 0; }
 .lect-info-btn[aria-expanded="true"] { color: var(--text); }
 .lect-info-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 50%; }
 .lect-info {
@@ -982,6 +1019,10 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-size: var(--font-md);
 }
 .lect-info-marks .rite-mark { margin-top: 0; }
+/* ✠의 뜻은 줄 앞 기호의 목록과 띄운 한 줄이다(ADR-086 §5) */
+.lect-info-cross { flex-direction: row; align-items: center; gap: 0; margin-top: var(--space-1); }
+/* †는 글자라 본문의 줄 높이(`.rite-mark--dagger`)를 쓰면 이 목록의 줄이 벌어진다 */
+.lect-info-marks .rite-mark--dagger { line-height: inherit; }
 .lect-info-close {
   position: relative;
   flex-shrink: 0;
@@ -1095,6 +1136,76 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 }
 .rite-title { margin-top: var(--space-4); }
 .rite-source { font-weight: 400; color: var(--text-tertiary); }
+/* 감사성찬례의 † 집전자(ADR-086 §5). 원으로 그리는 ○, ⦿, ●와 달리 글자이고, 산세리프의 †를 원과 같은 높이로 첫 행에 맞춘다 */
+.rite-mark--dagger {
+  justify-self: start;
+  font-size: 1.05em;
+  font-weight: 600;
+  line-height: var(--leading-loose);
+}
+/* 본문 안의 ✠(십자 성호를 긋는 자리). 기호와 같은 색이고 본문 글자보다 조금 작게 그린다. 복사한 글에는 남는다 */
+.rite-cross {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: 0.9em;
+  color: var(--theme);
+}
+/* 세례언약 갱신의 「문)」, 「답)」 */
+.rite-qa { font-weight: 600; }
+/* 감사성찬례 예식문의 부(ADR-086 §6): 붉은 큰 제목 줄과 오른쪽 끝의 접고 펼치는 단추. 접은 부는 제목 줄만 남는다 */
+.rite-part { margin: var(--space-8) 0; }
+.rite-part-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+.rite-part-h {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: var(--font-lg);
+  font-weight: 700;
+  line-height: var(--leading-snug);
+  color: var(--rubric);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+/* 부의 첫 소제목은 제목 줄 바로 아래라 위를 덜 띄운다 */
+.rite-part-body > :first-child { margin-top: var(--space-4); }
+.rite-part-body[hidden] { display: none; }
+/* 접기 단추: 누르는 자리 44px, 꺾쇠는 독서 카드의 접기 단추와 같은 약화 글리프다 */
+.rite-part-fold {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  margin-inline-end: calc((0.45em + 4px - var(--touch-target)) / 2);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-md);
+  cursor: pointer;
+}
+.rite-part-fold::after {
+  content: "";
+  width: 0.5em;
+  height: 0.5em;
+  border-block-start: 2px solid var(--text-tertiary);
+  border-inline-end: 2px solid var(--text-tertiary);
+  transform: translateY(20%) rotate(-45deg);
+}
+.rite-part-fold[aria-expanded="false"]::after { transform: translateY(-20%) rotate(135deg); }
+.rite-part-fold:active { opacity: 0.7; }
+@media (hover: hover) {
+  .rite-part-fold:hover::after { border-color: var(--text); }
+}
+.rite-part--folded { margin-bottom: 0; }
+.rite-part--folded + .rite-part { margin-top: var(--space-4); }
 .rite-section .lect-collects { margin: var(--space-2) 0 0 var(--rite-gutter); }
 /* 예식문 안의 본기도와 끝맺는 말도 첫 줄을 반 글자 들여 써, 모든 행의 첫 글자가 같은 자리다(ADR-059 §5) */
 .rite-section .lect-collect-text,

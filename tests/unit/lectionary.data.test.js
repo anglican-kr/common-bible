@@ -1351,3 +1351,31 @@ test("A3 대체 독서 표시를 꺼도 사계재, 옮겨 지킬 수 있는 축�
   same(off("2025-01-29"), ["연중 3주 수요일"]);    // 명절(설날)
   same(off("2026-05-01"), ["노동자의 날"]);
 });
+
+// 감사성찬례 탭은 그릴 때마다 그날의 예식문 판정(`eucharistReadingsOf`, `eucharistDayOf`, eucharist-rite.js `riteAvailable`)을 계산한다(ADR-086 §2,
+// 제목 줄의 스위치). 세 해의 모든 날과 그날의 모든 후보(저녁 전례, 기념일, 본문 없는 날 포함)에서 던지지 않고, 예식문이 없는 것은 성 토요일 낮뿐이다
+test("감사성찬례 스위치의 판정은 2026-2028의 모든 날과 후보에서 던지지 않고, 예식문이 없는 것은 성 토요일 낮뿐이다", { skip: SKIP }, () => {
+  const EUCHARIST_SOURCE = fs.readFileSync(path.join(ROOT, "js/app/eucharist-rite.js"), "utf8");
+  vm.runInContext(extractBlock("EUCHARIST_DAY", EUCHARIST_SOURCE), ctx, { filename: "eucharist-rite.js" });
+  const unavailable = new Set();
+  const vigils = [];
+  let drawn = 0;
+  for (let d = "2026-01-01"; d <= "2028-12-31"; d = ctx.addDays(d, 1)) {
+    const ids = [null, ...resolve(d).candidates.map(id)];
+    for (const obs of new Set(ids)) {
+      const m = model(d, { obs });
+      const readings = m.empty ? null : ctx.eucharistReadingsOf(m);
+      const day = ctx.eucharistDayOf(m);
+      assert.ok(day && typeof day.observanceId === "string", `${d} ${obs}`);
+      if (!readings) continue;
+      drawn += 1;
+      // 고른 후보가 그날에 없거나 본문이 없으면 기본 독서로 그린다. 그래서 같은 날 여러 후보가 성 토요일로 그려진다
+      if (!ctx.riteAvailable(day)) unavailable.add(`${d} ${id(m.selected)}`);
+      else if (id(m.selected) === "t-부활밤") vigils.push(d);
+    }
+  }
+  assert.ok(drawn > 1096, `예식문을 그릴 수 있는 그리기 ${drawn}`);
+  same([...unavailable], ["2026-04-04 t-성-토요일", "2027-03-27 t-성-토요일", "2028-04-15 t-성-토요일"]);
+  // 같은 날의 부활밤은 예식문이 있다(스위치가 있다)
+  same([...new Set(vigils)], ["2026-04-04", "2027-03-27", "2028-04-15"]);
+});

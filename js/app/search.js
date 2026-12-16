@@ -26,7 +26,7 @@ const { barBottom } = window.appBars;
 const {
   SEARCH_HISTORY_MAX,
   loadSearchHistory, loadSearchHistoryEntries,
-  pushSearchHistory, removeSearchHistory, clearSearchHistory, loadParish, saveParish,
+  pushSearchHistory, removeSearchHistory, clearSearchHistory, loadParish, saveParish, loadEucharistBody,
 } = window.appStorage;
 const { dismissLaunchScreen, loadParishOptions, fillSelect } = window.appSettings;
 
@@ -890,6 +890,18 @@ function lectYearOf(item, day) {
 }
 
 /**
+ * 전례독서의 날짜 주소를 감사성찬례 설정의 형식으로 고친 주소(ADR-086 §1). 예식문 전체(`rite`)이면 `rite=1`을 붙인다. 이 줄들의 쿼리는 `obs`뿐이라
+ * 뒤에 붙여도 lectionary.js `withPick`의 키 차례와 같다. 보조 주소(`/lectionary/d/…`)는 그 화면이 찾은 날의 주소에 설정의 형식을 붙이므로 그대로 둔다
+ * (lectionary.js `openNextReading`). 그 화면의 같은 이름의 도우미(lectionary.js `withEucharistForm`)와 같은 결과를 낸다. 이 모듈은 처음 불러오는
+ * 모듈이라 그 화면 모듈을 불러오지 않는다(두 도우미를 둔다, 2026-12-16). 두 결과가 같은지는 tests/unit/lectionary.test.js가 본다.
+ * @param {string} href @param {import("../types.js").EucharistBody} form @returns {string}
+ */
+function withEucharistForm(href, form) {
+  if (form !== "rite" || !/^\/lectionary(\/\d{4}-\d{2}-\d{2})?(\?|$)/.test(href)) return href;
+  return `${href}${href.includes("?") ? "&" : "?"}rite=1`;
+}
+
+/**
  * 보조 주소. `from`이 있으면 그날부터 처음 지키는 날을 연다(다른 날로 가는 링크).
  * @param {string[]} ids @param {string | null} [from]
  */
@@ -909,11 +921,12 @@ function lectSlugHref(item) {
  * @param {(setId: string, slot: string) => string | null} labelOf
  * @param {LectDays | null} [days]
  * @param {string} [today]  "YYYY-MM-DD"
+ * @param {import("../types.js").EucharistBody} [form]  감사성찬례 설정의 형식. 날짜를 여는 줄은 이 형식으로 연다(`withEucharistForm`)
  * @returns {{ title: string, href: string, bold: boolean, found: { slot: string, text: string } | null,
  *   colors: Array<{ code: string, name: string }>, meta: string[], lines: string[], label: string,
  *   nexts: LectNext[] }}
  */
-function lectRowOf(item, labelOf, days = null, today = "") {
+function lectRowOf(item, labelOf, days = null, today = "", form = "readings") {
   const { obs } = item;
   // 주일은 등급이 비어 있어 이름으로 안다. 이동 축일의 이름만 본다(월별 축일에는 「주일」로 끝나는 이름이 없다)
   const bold = LECT_BOLD_RANKS.has(obs.rank) || (obs.kind === "temporal" && /주일$/.test(obs.name));
@@ -1007,9 +1020,9 @@ function lectRowOf(item, labelOf, days = null, today = "") {
     .filter(Boolean).join(", ");
   // 연도를 붙여 찾은 줄: 지키는 날은 그날부터 처음 지키는 날(곧 그날)을 고른 화면, 겹친 날은 그날의 기본 화면이다. 지역 축일은 날짜를
   // 계산하기 전이면 다음 그날이다(엔진 없이 셀 수 있다)
-  const href = item.local ? localHref(item, open ? open.date : nextMonthDay(obs.date, today))
+  const href = withEucharistForm(item.local ? localHref(item, open ? open.date : nextMonthDay(obs.date, today))
     : yearDay ? (yearDay.kind === "overlap" ? `/lectionary/${yearDay.date}` : lectHrefOf(lectSlugIds(item), yearDay.date))
-    : lectSlugHref(item);
+    : lectSlugHref(item), form);
   return { title, href, bold, found, colors, meta, lines, label, nexts };
 }
 
@@ -1409,7 +1422,8 @@ function appendLectGroup(container, lect, screen) {
   // 3초가 지나 날짜가 오면 그린 뒤 사용자가 화면을 건드렸는지 본다(`patchLectDays`)
   watchUserInput();
   _lectDrawnAt.set(rows, performance.now());
-  for (const item of lect.items) rows.appendChild(buildLectRow(lectRowOf(item, screen.readingLabel, screen.days?.get(item) ?? null, screen.today)));
+  for (const item of lect.items) rows.appendChild(buildLectRow(lectRowOf(item, screen.readingLabel, screen.days?.get(item) ?? null, screen.today,
+    loadEucharistBody())));
   container.appendChild(rows);
 }
 
@@ -1976,7 +1990,7 @@ function patchLectDays(target, lect, screen, labelOf) {
   lect.items.forEach((/** @type {any} */ item, /** @type {number} */ i) => {
     const li = rows[i];
     if (!li) return;
-    fillLectRow(li, lectRowOf(item, labelOf, screen.days?.get(item) ?? null, screen.today));
+    fillLectRow(li, lectRowOf(item, labelOf, screen.days?.get(item) ?? null, screen.today, loadEucharistBody()));
     rowOf.set(item, li);
   });
   const sorted = lectItemsByDay(lect, screen.days);

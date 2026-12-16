@@ -35,6 +35,7 @@
 /** @typedef {import("../types.js").RiteScheduleKey} RiteScheduleKey */
 /** @typedef {import("../types.js").RiteScheduleSeason} RiteScheduleSeason */
 /** @typedef {import("../types.js").RiteScheduleEntry} RiteScheduleEntry */
+/** @typedef {import("../types.js").EucharistItem} EucharistItem */
 
 /**
  * 표의 한 줄(데이터 레코드). 읽는 칸만 적는다.
@@ -319,10 +320,13 @@ const RITE_RUBRIC_TEXT = new Map([
  */
 const RITE_PROSE_SECTIONS = new Set(["은혜를 구하는 기도", "선교를 위한 기도", "평화를 위한 기도", "보호를 구하는 기도"]);
 
-/** 인쇄된 안내를 화면의 글로(`RITE_RUBRIC_TEXT`). 싣지 않는 안내는 null이다. @param {RiteLine} it @returns {string | null} */
-function riteRubricText(it) {
+/**
+ * 인쇄된 안내를 화면의 글로(`RITE_RUBRIC_TEXT`). 싣지 않는 안내는 null이다. 감사성찬례 예식문은 제 표(`EUCHARIST_RUBRIC_TEXT`)를 넘긴다.
+ * @param {RiteLine | EucharistItem} it @param {ReadonlyMap<string, string | null>} [table] @returns {string | null}
+ */
+function riteRubricText(it, table = RITE_RUBRIC_TEXT) {
   const printed = it.text || (it.lines || []).join(" ");
-  return RITE_RUBRIC_TEXT.has(printed) ? RITE_RUBRIC_TEXT.get(printed) ?? null : printed;
+  return table.has(printed) ? table.get(printed) ?? null : printed;
 }
 
 /**
@@ -330,11 +334,13 @@ function riteRubricText(it) {
  * 이어 한 문단으로 싣는다(`RITE_PROSE_SECTIONS`). `gap`은 기도서가 앞에 빈 줄을 찍은 단락이다(데이터의 `blank_before`, 사용자 결정 2026-12-04).
  * `gloria`는 끝 송영의 첫 줄로 시작하는 단락이고(시작송가의 계응에서는 인도자의 줄, 시편과 송가에서는 회중의 송영), 화면이 어디서나 그 앞을
  * 띄운다(사용자 요청 2026-12-04).
- * @param {RiteLine} it @param {boolean} [prose] @returns {RiteBlock[]}
+ * 감사성찬례 예식문(`eucharist-rite.js`)도 이 함수를 쓰고 안내의 표(`table`)만 제 것을 넘긴다.
+ * @param {RiteLine | EucharistItem} it @param {boolean} [prose] @param {ReadonlyMap<string, string | null>} [table]
+ * @returns {RiteBlock[]}
  */
-function riteLineBlocks(it, prose = false) {
+function riteLineBlocks(it, prose = false, table = RITE_RUBRIC_TEXT) {
   if (it.type === "rubric") {
-    const text = riteRubricText(it);
+    const text = riteRubricText(it, table);
     return text === null ? [] : [{ kind: "rubric", text }];
   }
   const lines = it.lines || (it.text ? [it.text] : []);
@@ -823,6 +829,6 @@ function findFixedRite(id, picks = {}, today = false) {
 // ── END OFFICE_PRELOAD ──
 
 export {
-  buildOfficeIndex, officeCycleOf, officeDayIn, preloadOffice, isOfficeLoaded, findOffice, buildRite, buildFixedRite, riteAnnounce, preloadRite,
-  findRite, findFixedRite,
+  buildOfficeIndex, officeCycleOf, officeDayIn, preloadOffice, isOfficeLoaded, findOffice, buildRite, buildFixedRite, riteAnnounce, riteLineBlocks,
+  preloadRite, findRite, findFixedRite,
 };

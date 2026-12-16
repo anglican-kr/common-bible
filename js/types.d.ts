@@ -72,6 +72,8 @@ export interface SyncFlatItem {
 // ── Settings ─────────────────────────────────────────────────────────────────
 
 export type StartPage = "bible" | "lectionary";
+/** 감사성찬례 탭을 여는 형식. 그날의 독서만이거나 예식문 전체다. */
+export type EucharistBody = "readings" | "rite";
 /** 아침기도와 저녁기도 탭을 여는 형식(ADR-059 §1). 그날의 시편과 독서만이거나 예식문 전체다. */
 export type OfficeBody = "readings" | "rite";
 /** 예식문의 독서 후 송가(ADR-059 §1, §3). 인쇄된 짝이거나 송가 배정표의 요일별 송가다. */
@@ -103,6 +105,7 @@ export type SettingKey =
   | "audioShow"
   | "audioContinuous"
   | "lectionaryAltShow"
+  | "eucharistBody"
   | "officeBody"
   | "officeCanticles"
   | "baptismalSaint"
@@ -1064,8 +1067,16 @@ export interface LectionaryRoute {
   office?: "morning" | "midday" | "evening" | "compline" | null;
   /** 시각으로 고르는 탭(ADR-066 §2): `?office=auto`면 화면이 기기의 시각으로 탭을 고르고 주소를 그 탭의 주소로 고쳐 쓴다. 이때 `office`는 null이다. */
   byTime?: true;
-  /** 예식문(ADR-059 §1): 아침기도나 저녁기도 탭의 주소에 `rite=1`이 있으면 그 탭이 예식문 전체다. 없으면 독서만이라 칸이 없다. */
+  /**
+   * 예식문(ADR-059 §1, ADR-086 §1): 아침기도나 저녁기도 탭, 또는 감사성찬례 탭의 주소에 `rite=1`이 있으면 그 탭이 예식문 전체다. 없으면 독서만이라
+   * 칸이 없다. 시각으로 고르는 탭(`byTime`)과 보조 주소(`slug`)에는 없다.
+   */
   rite?: true;
+  /**
+   * 감사성찬례 예식문에서 고른 형식, 양식, 특정문의 번호(ADR-086 §1): `?rite=1&form=2&ep=3`처럼 이름이 키이고 값은 1부터다. 감사성찬례 탭의 예식문
+   * 주소에만 있고, 범위는 화면이 본다.
+   */
+  eucharistPicks?: EucharistPicks;
   /** 요일별 송가(ADR-059 §1, §3): 예식문 주소에 `canticles=1`이 있으면 독서 후 송가가 송가 배정표를 따른다. 예식문 주소에만 있다. */
   canticles?: true;
   /** 예식문의 초대 시편(ADR-059 §3): `?invitatory=N`은 아침기도 시작송가의 칩에서 고른 시편의 차례(1부터)다. 예식문 주소에만 있다. */
@@ -1454,19 +1465,45 @@ export interface RiteScheduleRow {
  *   그것을 고르면(`selected === count`) 뒤에 오늘의 본기도 자리(`collect`)가 온다.
  * `section`의 `source`는 소제목 줄에 적는 인쇄된 출처(밤기도의 시므온송가)이고, `choice`와 `numbers`의 `param`은 고른 것을 적는 주소의 값,
  * `name`은 스크린 리더에 들리는 묶음의 이름이다.
+ *
+ * 감사성찬례 예식문(`buildEucharistRite`, ADR-086)이 더하는 것:
+ * - `part`: 붉은 큰 제목(개회예식, 말씀의 전례, 성찬의 전례, 파송예식). 화면이 그 부를 접고 펼치는 단추를 둔다.
+ * - `choice`의 `param`이 감사성찬례의 이름(`EucharistPickParam`)이면, `values`는 칩마다 주소에 적는 값이다(없으면 차례 + 1). 2형식의 「하지 않음」은
+ *   0, 성찬기도 칩은 양식 번호(5, 1, 2, 3, 4)다. `initial`은 그날의 처음 값인 칩의 차례(0부터)이고, 그 칩을 고르면 주소에 적지 않는다.
+ * - `eureading`: 그날의 독서 칸(`slot`) 하나. 1독서와 2독서는 `n`이 알리는 말의 번호이고 `announce`가 인쇄된 틀(「1독서는 (   )의 말씀입니다.」,
+ *   2형식은 「1(2)독서는 …」)이다. 복음은 `n`이 0, `announce`가 null이고, 알리는 † 줄은 앞의 `line`에 복음사가를 넣어 이미 실었다(`evangelist`).
+ * - `eupsalm`: 그날의 시편 칸. `gloria`가 false면 끝에 영광송을 싣지 않는다(성 목요일과 성 금요일, 120쪽).
+ * - `line`의 `role`에 `celebrant`(† 집전자). `qa`는 세례언약 갱신(부활밤 142-143쪽)의 문답이고, 화면이 줄 앞에 「문)」, 「답)」을 붙인다.
+ * - `choice`의 `labels`: 칩마다 스크린 리더에 들리는 이름. 칩의 글자가 번호뿐인 부활밤 구약 독서(「1」 → 「1) 천지창조」)에 둔다.
+ * - `choice`의 `slots`: 칩마다 본문을 읽는 독서 칸(부활밤 구약 독서). 화면이 고르지 않은 독서의 장도 미리 받는다. 독서 하나가 여러 장에 걸쳐
+ *   장 하나뿐인 `refs`에 담지 못해 따로 둔다.
+ * - `eulesson`: 그날의 독서 칸에 없는 독서(부활밤 구약 독서). `reading`이 본문을 읽을 장절이고 `label`이 인쇄된 출처다. 제목과 출처는 앞의
+ *   `section`(`source`)이 소제목 줄에 적는다.
+ * - `verses`: 특별절기 예식에 절로 인쇄된 시편과 송가(시므온송가, 시편 69, 22, 책망가).
  */
 export type RiteBlock =
   | { kind: "section"; title: string; source?: string | null }
+  | { kind: "part"; title: string }
   | { kind: "rubric"; text: string }
-  | { kind: "line"; role: "leader" | "people" | null; mark: string | null; lines: string[]; continues: boolean; gap: boolean; gloria: boolean }
+  | {
+    kind: "line"; role: "celebrant" | "leader" | "people" | null; mark: string | null; lines: string[]; continues: boolean; gap: boolean; gloria: boolean;
+    qa?: "문" | "답";
+  }
   | { kind: "title"; text: string; source: string | null }
   | { kind: "song"; ref: { bookId: string; chapter: number; verseSpec: string }; label: string }
   | { kind: "verses"; verses: Array<{ n: number; lines: string[] }> }
-  | { kind: "choice"; param: RitePickParam; name: string; titles: string[]; selected: number; refs: Array<{ bookId: string; chapter: number; verseSpec: string } | null> }
+  | {
+    kind: "choice"; param: RitePickParam | EucharistPickParam; name: string; titles: string[]; selected: number;
+    refs: Array<{ bookId: string; chapter: number; verseSpec: string } | null>; values?: number[]; initial?: number; labels?: string[];
+    slots?: ReadingSlot[];
+  }
   | { kind: "psalms"; reading: OfficeReading; gloria: { role: "leader" | "people" | null; mark: string | null; lines: string[] } | null }
   | { kind: "reading"; n: number; reading: OfficeReading; announce: string | null }
   | { kind: "collect"; rubric: string | null }
-  | { kind: "numbers"; param: "collect" | "prayer"; name: string; count: number; selected: number; rubric: string | null; today: boolean };
+  | { kind: "numbers"; param: "collect" | "prayer"; name: string; count: number; selected: number; rubric: string | null; today: boolean }
+  | { kind: "eureading"; n: number; slot: "first" | "second" | "gospel"; announce: string | null; evangelist?: string }
+  | { kind: "eupsalm"; gloria?: false }
+  | { kind: "eulesson"; n: number; reading: ReadingSlot };
 
 /** 예식문에서 고른 것을 적는 주소의 값. 아침기도의 초대 시편, 밤기도의 넷, 낮기도의 셋(psalm, lesson, prayer)이다(ADR-059 §3, ADR-068 §3, ADR-071 §3). */
 export type RitePickParam = "invitatory" | "psalm" | "lesson" | "collect" | "prayer";
@@ -1829,6 +1866,7 @@ export interface AppStorage {
   saveStartupBehavior: (val: string) => void;
   START_PAGES: Record<StartPage, { label: string; path: string }>;
   OFFICE_BODIES: Record<OfficeBody, { label: string }>;
+  EUCHARIST_BODIES: Record<EucharistBody, { label: string }>;
   loadStartPage: () => StartPage;
   saveStartPage: (page: StartPage) => void;
   loadFontSize: () => number;
@@ -1871,6 +1909,8 @@ export interface AppStorage {
   // 전례독서 목록에 대체 독서의 줄을 보이는가(ADR-038 §3). 처음에는 숨긴다(사용자 결정 2026-11-05).
   loadLectionaryAltShow: () => boolean;
   saveLectionaryAltShow: (on: boolean) => void;
+  loadEucharistBody: () => EucharistBody;
+  saveEucharistBody: (body: EucharistBody) => void;
   loadOfficeBody: () => OfficeBody;
   saveOfficeBody: (body: OfficeBody) => void;
   loadOfficeCanticles: () => OfficeCanticles;
@@ -2410,4 +2450,122 @@ declare global {
   function hideAudioBar(): void;
   // views.js — the search view's full-screen failure, drawn in the results' place (ADR-048 §6).
   function renderSearchFailure(title: string, target: HTMLElement): void;
+}
+
+// ── 감사성찬례 예식문(js/app/eucharist-rite.js, docs/design/eucharist-rite.md) ─────────────
+
+/** 특정문의 id — 데이터 `lectionary/eucharist-rite.json`의 `propers.sets` 키. */
+export type ProperSetId =
+  | "advent" | "christmas" | "epiphany" | "lent-early" | "lent-late" | "maundy-thursday"
+  | "easter" | "ascension" | "pentecost" | "trinity" | "corpus-christi" | "all-saints" | "ordinary"
+  | "saints" | "mary" | "apostles" | "dedication" | "baptism" | "unity" | "burial" | "marriage"
+  | "special-needs" | "nation" | "healing";
+
+/** 예식문이 읽는 그날 — 전례독서 화면 모델에서 `eucharistDayOf`로 만든다. */
+export type EucharistDay = {
+  date: string;
+  season: LiturgicalSeason;
+  sunday: boolean;
+  observanceId: string;
+  kind: "sanctoral" | "temporal" | string;
+  rank: string;
+  sanctoralClass: string | null;
+};
+
+/** 그날의 처음 값 — 기원송가(1 기리에, 2 거룩하신 하느님, 3 우리에게 오시어, 4 영광송), 신경(1 니케아, 2 사도신경). */
+export type EucharistDefaults = { kyrie: 1 | 2 | 3 | 4; creed: 1 | 2; easterDismissal: boolean; lent: boolean };
+
+/**
+ * 예식문에서 고른 것(주소의 값처럼 1부터, ADR-086 §1). 없거나 범위 밖이면 그날의 처음 값이다. `decalogue`는 사순절 죄의 고백(1 죄의 고백,
+ * 2 십계명, 3 참회연도), `litany`는 사순절 개회예식(1 통상, 2 대연도), `veneration`은 성 금요일 십자가 경배(1 책망가, 2 십자가 찬가), `vigil`은
+ * 부활밤 구약 독서의 번호(1-7)다.
+ */
+export type EucharistPicks = Partial<Record<
+  "form" | "kyrie" | "creed" | "intercession" | "ep" | "acclamation" | "sanctus" | "decalogue" | "litany" | "veneration" | "vigil"
+  | "exhort" | "alleluia" | "peace" | "offertory" | "preface" | "postcomm" | "blessing", number>>;
+export type EucharistPickParam = keyof EucharistPicks;
+
+/** 예식문에 넣는 그날의 독서 칸(전례독서 화면 모델의 `slots`에서). 2독서가 없는 날(주간)이 있다. */
+export type EucharistReadings = { first?: ReadingSlot; psalm: ReadingSlot; second?: ReadingSlot; gospel: ReadingSlot };
+
+/**
+ * 예식문 데이터(`lectionary/eucharist-rite.json`)의 인쇄된 단락. 모양은 성무일과의 `RiteLine`과 같고, 다음을 더한다.
+ * `replace`는 그날의 특정문이 대신하는 단락(`psalm`이면 시편이 대신하는 안내), `acclamation`은 성찬기도 1, 2양식에 인쇄된 기념환호송의 번호,
+ * `when`은 쓰는 철(파송), `n`은 십계명의 번호다.
+ */
+export interface EucharistItem {
+  type: "text" | "rubric" | "verse";
+  page?: number;
+  role?: "celebrant" | "leader" | "people";
+  mark?: string;
+  lines?: string[];
+  text?: string;
+  continues?: boolean;
+  blank_before?: boolean;
+  replace?: "exhortation" | "peace" | "offertory" | "postcommunion" | "blessing" | "psalm";
+  acclamation?: number;
+  when?: "easter" | "not-easter";
+  n?: number;
+  qa?: "문" | "답";
+  printed_n?: number;
+}
+/** 그날의 것을 넣는 자리. 1형식은 collect, first, second, gospel_acclamation, gospel, preface, acclamation, 2형식은 kyrie, collect, readings, gospel, creed, sanctus. */
+export interface EucharistSlot { type: "slot"; name: string; when?: "easter" | "not-easter" }
+/** 성찬기도 양식 안의 소제목(「거룩하시다 Sanctus」). */
+export interface EucharistHeading { type: "heading"; title: string; page?: number }
+/** 번호를 붙여 인쇄된 선택지 하나(파송의 세 문장). */
+export interface EucharistOption { type: "option"; n: number; items: EucharistEntry[]; when?: "easter" | "not-easter"; page?: number }
+/** 고르는 묶음(기원송가, 신앙고백, 교회와 세상을 위한 기도, 성찬기도, 성 금요일의 십자가 경배). */
+export interface EucharistGroup {
+  type: "group";
+  group: "kyrie" | "creed" | "intercession" | "prayer" | "veneration";
+  options: Array<{ title: string; n?: number; page?: number; items: EucharistEntry[] }>;
+}
+/** 특별절기 예식에 인쇄된 성서독서 표 한 줄. `label`은 그 앞의 해의 안내(「가해」). */
+export interface EucharistRefs { type: "refs"; label?: string; cells: string[]; page?: number }
+/** 부활밤 구약 독서 하나(138-141쪽). `items`는 독서 뒤의 본기도다. */
+export interface EucharistLesson { type: "lesson"; n: number; title: string; source: string; items: EucharistItem[]; page?: number }
+export type EucharistEntry = EucharistItem | EucharistSlot | EucharistHeading | EucharistOption | EucharistGroup | EucharistRefs | EucharistLesson;
+export interface EucharistSection { title: string; page?: number; items: EucharistEntry[] }
+export interface EucharistPart { title: string; page?: number; sections: EucharistSection[] }
+export interface EucharistRite { id: string; title: string; pages?: number[]; intro?: EucharistItem[]; parts: EucharistPart[] }
+/** 특별절기 예식(110-146쪽). `days`는 그 예식을 쓰는 전례일 id다. 제목이 없는 부와 소제목이 있다(부활밤 밖의 부, 말씀의 전례 첫머리). */
+export interface EucharistSpecialRite {
+  id: string; title: string; pages?: number[]; days: string[]; intro?: EucharistItem[];
+  parts: Array<{ title: string | null; page?: number; sections: Array<{ title: string | null; page?: number; items: EucharistEntry[] }> }>;
+}
+/** 여러 가지 연도(219-228쪽). `end`는 대연도에서 감사성찬례가 싣는 항목의 수다(222쪽의 기도와 「⦿ 아멘」까지). */
+export interface EucharistLitany { id: "great" | "penitential" | "pastoral"; title: string; pages?: number[]; rubrics?: EucharistItem[]; items: EucharistEntry[]; end?: number }
+
+/** 특정문 하나의 일곱 자리. */
+export type EucharistProperPartId = "exhortation" | "gospel_acclamation" | "peace" | "offertory" | "preface" | "postcommunion" | "blessing";
+/**
+ * 특정문 한 부분. `items`는 선택지 앞에 함께 싣는 글(선택지가 없으면 그 글 전체), `options`는 번호 선택지(`label`은 인쇄된 이름), `rubrics`는 앞의 안내다.
+ * `lent_response`는 「(또는 그리스도여, …)」가 함께 인쇄된 복음환호송의 사순절 응답이다.
+ */
+export interface EucharistProperPart {
+  title: string;
+  page?: number;
+  rubrics?: EucharistItem[];
+  items?: EucharistItem[];
+  options?: Array<{ n: number; label?: string; items: EucharistItem[] }>;
+  lent_response?: string;
+}
+export interface EucharistProperSet {
+  id: ProperSetId;
+  title: string;
+  page?: number;
+  group: "season" | "feast";
+  rubrics?: EucharistItem[];
+  parts: Partial<Record<EucharistProperPartId, EucharistProperPart>>;
+}
+/** `lectionary/eucharist-rite.json`. 「사목을 위한 연도」(`pastoral`)는 데이터에만 있고 앱은 쓰지 않는다(설계 §6-2). */
+export interface EucharistRiteDoc {
+  meta?: { source?: string; note?: string };
+  notes?: unknown[];
+  rites: EucharistRite[];
+  propers: { intro?: EucharistItem[]; sets: EucharistProperSet[] };
+  decalogue: { title: string; page?: number; items: EucharistItem[] };
+  special?: EucharistSpecialRite[];
+  litanies?: EucharistLitany[];
 }

@@ -844,6 +844,201 @@ test("hrefFor: 기본값과 같은 키는 쓰지 않고, 다른 것만 쿼리로
     "/lectionary/2026-08-09?track=2&set=2&collect=3");
 });
 
+test("hrefFor keeps rite and rite picks", () => {
+  const d = { obs: "grid:ordinary-19-sunday", track: 1 };
+  const rite = { rite: true, eucharistPicks: { ep: 3, form: 2, blessing: 2 } };
+  // 고른 값은 정한 이름 차례로, 전례일, 트랙, 세트, 본기도 번호 뒤에 적는다
+  assert.strictEqual(ctx.hrefFor("2026-08-09", { obs: "grid:ordinary-19-sunday", track: 1, set: 1, collect: 1, ...rite }, d),
+    "/lectionary/2026-08-09?rite=1&form=2&ep=3&blessing=2");
+  assert.strictEqual(ctx.hrefFor("2026-08-09", { obs: "grid:ordinary-19-sunday", track: 2, set: 2, collect: null, rite: true }, d),
+    "/lectionary/2026-08-09?track=2&set=2&rite=1");
+  // 처음 값인 1형식은 적지 않는다. 예식문이 아니면 고른 값도 적지 않는다
+  assert.strictEqual(ctx.hrefFor("2026-08-09", { obs: null, track: null, set: null, collect: null, rite: true, eucharistPicks: { form: 1, kyrie: 2 } }, d),
+    "/lectionary/2026-08-09?rite=1&kyrie=2");
+  assert.strictEqual(ctx.hrefFor("2026-08-09", { obs: null, track: null, set: null, collect: 2, eucharistPicks: { form: 2 } }, d),
+    "/lectionary/2026-08-09?collect=2");
+  // 화면 모델의 전례일, 트랙과 세트, 본기도 번호의 링크가 지금 주소의 예식문과 고른 값을 지킨다(Review Focus 2)
+  const NONE = { obs: null, track: null, set: null, collect: null };
+  const grid = cand(obs("grid:ordinary-17-sunday", "연중 17주일"));
+  const kept = cand(obs("d0806-주의-변모", "주의 변모"), "optional", { from: "2026-08-06" });
+  const candidates = [kept, grid];
+  const table = Object.fromEntries(candidates.map((c) => [c.observance.id, [group(`g-${c.observance.id}`, FOUR)]]));
+  const entries = candidates.map((c) => ({ candidate: c, collects: [collect(c.observance.id, "…"), collect(c.observance.id, "…")] }));
+  const r = resolvedOf("2026-07-26", candidates, grid);
+  const m = ctx.buildLectionaryModel(r, { ...NONE, rite: true, eucharistPicks: { form: 2, ep: 3 } }, groupsOfFrom(table), entries, null);
+  for (const href of [...m.choices.map((c) => c.href), ...m.hrefs.collects, ...m.hrefs.options, ...m.hrefs.tracks.map((t) => t.href)]) {
+    assert.match(href, /[?&]rite=1&form=2&ep=3$/, href);
+  }
+  assert.ok(m.choices.some((c) => c.href.includes("obs=d0806")));
+  // 독서만이면 그대로다
+  const plainModel = ctx.buildLectionaryModel(r, NONE, groupsOfFrom(table), entries, null);
+  assert.ok(![...plainModel.choices.map((c) => c.href), ...plainModel.hrefs.collects].some((h) => h.includes("rite")));
+});
+
+test("withPick: 전례일, 트랙, 세트, 본기도 번호, 예식문, 고른 값의 차례를 지키고 나머지는 뒤에 남긴다", () => {
+  assert.strictEqual(ctx.withPick("?ep=3&utm_source=x&rite=1&form=2&collect=2", "obs", "d0806"), "?obs=d0806&collect=2&rite=1&form=2&ep=3&utm_source=x");
+  assert.strictEqual(ctx.withPick("?rite=1", "track", "2"), "?track=2&rite=1");
+  assert.strictEqual(ctx.withPick("", "track", "1"), "?track=1");
+});
+
+test("eucharistQuery: 고른 값을 정한 이름 차례로 적고, 없거나 처음 값인 1형식은 뺀다", () => {
+  assert.strictEqual(ctx.eucharistQuery({ blessing: 3, form: 2, vigil: 7, ep: 5 }), "&form=2&ep=5&vigil=7&blessing=3");
+  assert.strictEqual(ctx.eucharistQuery({ form: 1 }), "");
+  assert.strictEqual(ctx.eucharistQuery({}), "");
+  same(K("EUCHARIST_PICK_PARAMS"), ["form", "kyrie", "creed", "intercession", "ep", "acclamation", "sanctus", "decalogue", "veneration", "litany", "vigil",
+    "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"]);
+});
+
+test("eucharist pick names agree across routing, analytics and lectionary", () => {
+  // 세 곳은 vm으로 자르는 블록이라 한 목록을 가져다 쓸 수 없다. 원본에서 목록을 잘라 견준다
+  const names = (src, from) => {
+    const at = src.indexOf(from);
+    assert.ok(at >= 0, `목록을 찾지 못함: ${from}`);
+    const list = src.slice(at, src.indexOf("]", at));
+    return [...list.matchAll(/"([a-z]+)"/g)].map((x) => x[1]);
+  };
+  const ROUTING = fs.readFileSync(path.join(ROOT, "js/app/routing.js"), "utf8");
+  const MASKED = fs.readFileSync(path.join(ROOT, "js/app/masked-address.js"), "utf8");
+  const lectionary = [...K("EUCHARIST_PICK_PARAMS")];
+  same(names(ROUTING, '(["form", "kyrie"'), lectionary, "routing.js parsePath");
+  // PICK_KEYS는 전례독서 화면의 고른 값(obs, track, set, collect) 뒤에 감사성찬례 예식문의 이름이 온다
+  same(names(MASKED, "const PICK_KEYS = [").slice(4), lectionary, "masked-address.js PICK_KEYS");
+  same(names(MASKED, "const PICK_KEYS = [").slice(0, 4), ["obs", "track", "set", "collect"]);
+});
+
+test("eucharistPicksOf: 고른 칩의 값만 적고 처음 값은 뺀다", () => {
+  const choice = (param, selected, extra = {}) => ({ kind: "choice", param, name: param, titles: ["a", "b", "c", "d", "e"], selected, refs: [], initial: 0, ...extra });
+  const blocks = [
+    choice("form", 1),
+    { kind: "part", title: "개회예식" },
+    choice("kyrie", 0, { values: [0, 1, 2, 3, 4] }),            // 2형식 「하지 않음」(처음 값)
+    choice("ep", 2, { values: [5, 1, 2, 3, 4] }),               // 2형식 2양식
+    choice("postcomm", 3),
+    choice("creed", 2, { initial: 2 }),                         // 그날의 처음 값(차례 2)
+    choice("invitatory", 1),                                     // 성무일과의 칩은 보지 않는다
+  ];
+  same(ctx.eucharistPicksOf(blocks), { form: 2, ep: 2, postcomm: 4 });
+  same(ctx.eucharistPicksOf([choice("form", 0)]), {});
+});
+
+test("eucharistPickAfter: 칩을 누르면 그 값만 바꾸고 형식 칩은 다른 값을 버린다", () => {
+  const choice = (param, extra = {}) => ({ kind: "choice", param, name: param, titles: ["a", "b", "c"], selected: 0, refs: [], initial: 0, ...extra });
+  const picks = { form: 2, ep: 3, kyrie: 1 };
+  same(ctx.eucharistPickAfter(picks, choice("ep", { values: [5, 1, 2, 3, 4] }), 2), { form: 2, ep: 2, kyrie: 1 });
+  same(ctx.eucharistPickAfter(picks, choice("ep", { values: [5, 1, 2, 3, 4] }), 0), { form: 2, kyrie: 1 });
+  same(ctx.eucharistPickAfter(picks, choice("form"), 0), {});
+  same(ctx.eucharistPickAfter({ ep: 3 }, choice("form"), 1), { form: 2 });
+  // 그날의 처음 값이 둘째인 칩(대림절의 기원송가): 첫째를 고르면 1을 적는다
+  same(ctx.eucharistPickAfter({}, choice("kyrie", { initial: 2 }), 0), { kyrie: 1 });
+  same(ctx.eucharistPickAfter({ kyrie: 1 }, choice("kyrie", { initial: 2 }), 2), {});
+});
+
+test("withEucharistPicks: 고른 값을 바꿔 적고 rite와 다른 쿼리는 남긴다", () => {
+  assert.strictEqual(ctx.withEucharistPicks("?rite=1&ep=9&form=2&utm_source=x&track=2", { form: 2, ep: 3 }), "?track=2&rite=1&form=2&ep=3&utm_source=x");
+  assert.strictEqual(ctx.withEucharistPicks("", {}), "?rite=1");
+  assert.strictEqual(ctx.withEucharistPicks("?collect=2&rite=1&kyrie=4", {}), "?collect=2&rite=1");
+});
+
+test("eucharistNoRiteNote: 예식문으로 열었는데 그날 예식이 없을 때만 한 줄이다(ADR-086 §7)", () => {
+  const note = K("EUCHARIST_NO_RITE_NOTE");
+  assert.strictEqual(note, "성 토요일은 감사성찬례를 드리지 않습니다.");
+  assert.strictEqual(ctx.eucharistNoRiteNote(true, true, false), note, "성 토요일 낮을 예식문으로 열었다");
+  assert.strictEqual(ctx.eucharistNoRiteNote(false, true, false), null, "독서만으로 열었다");
+  assert.strictEqual(ctx.eucharistNoRiteNote(true, true, true), null, "예식문이 있는 날");
+  assert.strictEqual(ctx.eucharistNoRiteNote(true, false, false), null, "예식문 독서가 없는 전례일");
+});
+
+test("riteFoldsFor: 같은 날 같은 형식이면 접은 부가 남고, 날짜나 형식이 바뀌면 비운다", () => {
+  const a = ctx.riteFoldsFor("2026-12-20", 1);
+  a.add("말씀의 전례");
+  assert.strictEqual(ctx.riteFoldsFor("2026-12-20", 1), a);
+  assert.ok(ctx.riteFoldsFor("2026-12-20", 1).has("말씀의 전례"));
+  assert.strictEqual(ctx.riteFoldsFor("2026-12-20", 2).size, 0, "형식이 바뀌면 비운다");
+  assert.strictEqual(ctx.riteFoldsFor("2026-12-20", 1).size, 0, "형식을 되돌려도 다시 펼친 것이다");
+  ctx.riteFoldsFor("2026-12-20", 1).add("개회예식");
+  assert.strictEqual(ctx.riteFoldsFor("2026-12-21", 1).size, 0, "날짜가 바뀌면 비운다");
+});
+
+test("eucharistReadingsOf: 시편과 복음이 있어야 하고, 2독서가 없는 날은 2독서가 없다", () => {
+  const sl = (x) => slot(x, "isa", 1, "1-5", `isa ${x}`);
+  const m = (slots, group = {}) => ({ group, slots });
+  same(ctx.eucharistReadingsOf(m([sl("first"), sl("psalm"), sl("gospel")])), { first: sl("first"), psalm: sl("psalm"), gospel: sl("gospel") });
+  assert.strictEqual(ctx.eucharistReadingsOf(m([sl("first"), sl("psalm"), sl("second"), sl("gospel")])).second.slot, "second");
+  assert.strictEqual(ctx.eucharistReadingsOf(m([sl("first"), sl("gospel")])), null, "시편이 없다");
+  assert.strictEqual(ctx.eucharistReadingsOf(m([sl("first"), sl("psalm")])), null, "복음이 없다");
+  assert.strictEqual(ctx.eucharistReadingsOf(m([sl("psalm"), sl("gospel")], null)), null, "독서 묶음이 없다");
+});
+
+test("riteSlots: 감사성찬례 예식문의 독서 칸과 부활밤 구약 독서 일곱을 받는다", () => {
+  const sl = (x, bookId = "isa", chapter = 1) => slot(x, bookId, chapter, "1-5", `${bookId} ${chapter}`);
+  const readings = { first: sl("first"), psalm: sl("psalm", "lps", 80), gospel: sl("gospel", "luke") };
+  const lessons = [sl("first", "gen", 1), sl("first", "gen", 7), sl("first", "exod", 14)];
+  const blocks = [
+    { kind: "choice", param: "vigil", name: "구약 독서", titles: ["1", "2", "3"], selected: 1, refs: [null, null, null], initial: 0, slots: lessons },
+    { kind: "eulesson", n: 2, reading: lessons[1] },
+    { kind: "eureading", n: 1, slot: "first", announce: null },
+    { kind: "eupsalm", gloria: false },
+    { kind: "eureading", n: 2, slot: "second", announce: "2독서는 (   )의 말씀입니다." },   // 2독서가 없는 날
+    { kind: "eureading", n: 0, slot: "gospel", announce: null },
+  ];
+  same(ctx.riteSlots(blocks, readings).map((x) => `${x.bookId}:${x.refs[0].chapter}`),
+    ["gen:1", "gen:7", "exod:14", "gen:7", "isa:1", "lps:80", "luke:1"]);
+});
+
+test("stepHref drops eucharist picks", () => {
+  // 감사성찬례 탭의 날짜 이동은 설정의 형식으로 연다. 보던 형식과 고른 값을 넘기지 않는다(ADR-086 §2)
+  assert.strictEqual(ctx.stepHref("2026-12-20", 1, null, "rite"), "/lectionary/2026-12-21?rite=1");
+  assert.strictEqual(ctx.stepHref("2026-12-20", -1, null, "readings"), "/lectionary/2026-12-19");
+  assert.strictEqual(ctx.stepHref("2026-12-20", 1), "/lectionary/2026-12-21");
+  const NONE = { obs: null, track: null, set: null, collect: null };
+  const grid = cand(obs("grid:ordinary-17-sunday", "연중 17주일"));
+  const r = resolvedOf("2026-07-26", [grid], grid);
+  const m = ctx.buildLectionaryModel(r, { ...NONE, rite: true, eucharistPicks: { form: 2, ep: 3 } },
+    groupsOfFrom({ [grid.observance.id]: [group("g", FOUR)] }), [{ candidate: grid, collects: [collect(grid.observance.id, "…")] }], null);
+  assert.strictEqual(m.hrefs.prev, "/lectionary/2026-07-25");
+  assert.strictEqual(m.hrefs.next, "/lectionary/2026-07-27");
+  // 같은 차례의 링크를 설정의 형식으로 고쳐 쓴다(`withEucharistSteps`)
+  same(ctx.withEucharistSteps(m, "rite").hrefs.prev, "/lectionary/2026-07-25?rite=1");
+  same(ctx.withEucharistSteps(m, "rite").hrefs.next, "/lectionary/2026-07-27?rite=1");
+  assert.strictEqual(ctx.withEucharistSteps(m, "readings"), m);
+});
+
+test("followSetting: 설정을 따라 연 기록만 새 설정을 따르고, 받은 링크와 스위치로 정한 기록은 주소 그대로다(ADR-059 §1, ADR-086 §1)", () => {
+  const f = (prev, url, setting, key = "eucharistBody") => plain(ctx.followSetting(prev, key, url, setting));
+  // 처음 그리는 기록: 주소의 형식이 설정과 같으면 설정을 따라 연 기록(앱 안의 링크), 다르면 받은 링크
+  same(f({}, "rite", "rite"), { form: "rite", followed: "rite" });
+  same(f({}, "readings", "rite"), { form: "readings", followed: null });
+  same(f({}, "readings", "readings"), { form: "readings", followed: "readings" });
+  // 다른 탭의 기록 이름은 보지 않는다
+  same(f({ officeBody: "rite" }, "readings", "rite"), { form: "readings", followed: null });
+  // 설정을 따라 연 기록: 설정이 바뀌면 새 설정의 형식으로 그리고 새 설정을 적는다(설정 화면, 팝오버, 동기화)
+  same(f({ eucharistBody: "rite" }, "rite", "readings"), { form: "readings", followed: "readings" });
+  same(f({ eucharistBody: "readings" }, "readings", "rite"), { form: "rite", followed: "rite" });
+  same(f({ eucharistBody: "rite" }, "rite", "rite"), { form: "rite", followed: "rite" });
+  // 그날의 스위치로 정한 기록과 받은 링크(null)는 설정을 바꿔도, 설정이 그 형식과 같아져도 주소 그대로다
+  same(f({ eucharistBody: null }, "rite", "readings"), { form: "rite", followed: null });
+  same(f({ eucharistBody: null }, "rite", "rite"), { form: "rite", followed: null });
+  same(f({ eucharistBody: null }, "readings", "rite"), { form: "readings", followed: null });
+  // 주소를 손으로 고친 기록(적힌 설정과 주소의 형식이 다르다)은 주소 그대로이고 설정을 따라 연 기록이 아니다
+  same(f({ eucharistBody: "readings" }, "rite", "readings"), { form: "rite", followed: null });
+  // 성무일과 탭(요일별 송가까지 세 형식)도 같은 규칙이다
+  same(f({ officeBody: "rite" }, "rite", "weekly", "officeBody"), { form: "weekly", followed: "weekly" });
+  same(f({ officeBody: null }, "weekly", "readings", "officeBody"), { form: "weekly", followed: null });
+});
+
+test("eucharist tab link follows setting", () => {
+  // 성무일과 탭에서 가는 감사성찬례 탭은 감사성찬례 설정의 형식이다(ADR-086 §1)
+  assert.strictEqual(ctx.lectionaryTabs("/lectionary/2026-12-20", "morning", null, "readings", [], "rite")[0].href, "/lectionary/2026-12-20?rite=1");
+  assert.strictEqual(ctx.lectionaryTabs("/lectionary", "evening", null, "rite", [], "readings")[0].href, "/lectionary");
+  assert.strictEqual(ctx.lectionaryTabs("/lectionary/2026-12-20", "compline", null, "rite", ["compline"])[0].href, "/lectionary/2026-12-20");
+  // 감사성찬례 탭에 있으면 그 탭은 이 화면의 주소다(고른 형식과 값까지)
+  const here = "/lectionary/2026-12-20?rite=1&form=2";
+  assert.strictEqual(ctx.lectionaryTabs("/lectionary/2026-12-20", null, here, "readings", [], "readings")[0].href, here);
+  // 감사성찬례 설정은 성무일과 탭의 링크를 바꾸지 않는다
+  same(ctx.lectionaryTabs("/lectionary/2026-12-20", null, here, "readings", [], "rite").slice(1).map((t) => t.href),
+    ["/lectionary/2026-12-20?office=morning", "/lectionary/2026-12-20?office=evening"]);
+});
+
 // ── 절 발췌 · 영광송 ──────────────────────────────────────────────────────────
 
 const CHAPTER = {
@@ -1956,4 +2151,48 @@ test("hourBefore: 밤기도는 저녁기도에서, 아침기도는 탭 줄에 �
   const tabs = ["compline", "evening", "eucharist", "morning"];
   same(tabs.map((t) => ctx.hourBefore(t, true)), ["evening", "eucharist", "morning", "compline"]);
   same(tabs.map((t) => ctx.hourBefore(t, false)), ["evening", "eucharist", "morning", "evening"]);
+});
+
+test("eucharistDayOf: 감사성찬례 예식문이 읽는 그날 — 고른 전례일과 절기 위치(2026-11-29 대림 1주일)", () => {
+  const NONE = { obs: null, track: null, set: null, collect: null };
+  const grid = cand(obs("grid:advent-1-sunday", "대림 1주일", { rank: "privileged_sunday", precedence: 2, color: "violet" }));
+  const r = resolvedOf("2026-11-29", [grid], grid, { coord: { season: "advent", week: 1, type: "sunday", weekday: null, year: "B" } });
+  const m = ctx.buildLectionaryModel(r, NONE, groupsOfFrom({ [grid.observance.id]: [group("g", FOUR)] }),
+    [{ candidate: grid, collects: [collect("c", "…")] }], null);
+  same(ctx.eucharistDayOf(m), {
+    date: "2026-11-29", season: "advent", sunday: true, observanceId: "grid:advent-1-sunday",
+    kind: "temporal", rank: "privileged_sunday", sanctoralClass: null,
+  });
+  // 축일을 고르면 그 축일의 등급과 분류
+  const andrew = cand(obs("d1130-사도-성-안드레", "사도 성 안드레", { rank: "major_feast", sanctoral_class: "apostle" }));
+  const weekday = resolvedOf("2026-11-30", [andrew], andrew, { coord: { season: "advent", week: 1, type: "weekday", weekday: "mon", year: "B" } });
+  const m2 = ctx.buildLectionaryModel(weekday, NONE, groupsOfFrom({ [andrew.observance.id]: [group("g", FOUR)] }),
+    [{ candidate: andrew, collects: [collect("c", "…")] }], null);
+  same(ctx.eucharistDayOf(m2), {
+    date: "2026-11-30", season: "advent", sunday: false, observanceId: "d1130-사도-성-안드레",
+    kind: "sanctoral", rank: "major_feast", sanctoralClass: "apostle",
+  });
+});
+
+test("withEucharistForm: 이 화면과 검색 결과(search.js)의 두 도우미가 같은 주소를 낸다(ADR-086 §1)", () => {
+  // search.js는 처음 불러오는 모듈이라 이 화면 모듈을 불러오지 않아 같은 일을 하는 도우미가 둘이다. 그 함수만 잘라 따로 실행한다
+  const SEARCH_SOURCE = fs.readFileSync(path.join(__dirname, "../../js/app/search.js"), "utf8");
+  const start = SEARCH_SOURCE.indexOf("function withEucharistForm(");
+  assert.ok(start >= 0, "search.js withEucharistForm");
+  const fn = SEARCH_SOURCE.slice(start, SEARCH_SOURCE.indexOf("\n}\n", start) + 2);
+  const sctx = {};
+  vm.createContext(sctx);
+  vm.runInContext(fn, sctx, { filename: "search.js#withEucharistForm" });
+  const hrefs = [
+    "/lectionary", "/lectionary/2027-03-21", "/lectionary/2026-01-31?obs=my-dedication", // 앱의 주소는 URLSearchParams로 만들어 한글이 퍼센트 인코딩되어 있다(`hrefFor`). 두 도우미는 그 주소를 받는다
+    `/lectionary/2026-12-24?obs=${encodeURIComponent("t-성탄-밤")}`,
+    "/lectionary/2026-07-12?track=2", "/lectionary/2026-07-12?obs=x&track=2", "/lectionary/2026-12-25?set=2",
+    `/lectionary/2026-12-25?obs=${encodeURIComponent("t-성탄-낮")}&set=2&collect=2`, "/lectionary/2026-11-01?collect=3", "/lectionary/2026-07-12?obs=x&track=2&set=3&collect=2",
+    "/lectionary/d/advent-1-sun-A-t1-s1", "/lectionary/d/x?from=2027-03-21", "/calendar/list",
+  ];
+  for (const form of ["readings", "rite"]) {
+    for (const href of hrefs) assert.strictEqual(ctx.withEucharistForm(href, form), sctx.withEucharistForm(href, form), `${form} ${href}`);
+  }
+  assert.strictEqual(ctx.withEucharistForm("/lectionary/2026-12-25?obs=x&set=2", "rite"), "/lectionary/2026-12-25?obs=x&set=2&rite=1");
+  assert.strictEqual(ctx.withEucharistForm("/lectionary", "rite"), "/lectionary?rite=1");
 });

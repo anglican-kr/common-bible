@@ -287,7 +287,8 @@ def test_transferred_and_optional_days_choose_by_rows_without_cards(desktop_cont
     assert page.inner_text(".lect-day").startswith("성 니콜라")
     assert "12월 6일에서 옮겨 옴" in page.inner_text(".lect-day-note")
     order = page.evaluate("""() => [...document.querySelectorAll('.lect-head > *')].map(e => e.className.split(' ')[0])""")
-    assert order == ["lect-day", "lect-meta", "lect-day-note", "lect-day-saints", "lect-choices"], order
+    # 감사성찬례 탭의 제목은 예식문 스위치와 한 줄(lect-head-row)이고, ⓘ 안내(lect-info)는 전례독서 목록 바로 앞이다(ADR-086 §2)
+    assert order == ["lect-head-row", "lect-meta", "lect-day-note", "lect-day-saints", "lect-info", "lect-choices"], order
 
 
 # ── ④ 대안 세트 · 트랙 ──
@@ -1529,7 +1530,7 @@ def test_transferred_out_feast_is_a_sentence_not_a_chip(desktop_context):
     assert page.locator(".lect-choices").count() == 0
     assert page.inner_text(".lect-day-note") == "성 니콜라 축일을 12월 7일로 옮김"
     order = page.evaluate("""() => [...document.querySelectorAll('.lect-head > *')].map(e => e.className.split(' ')[0])""")
-    assert order == ["lect-day", "lect-meta", "lect-day-note"], order
+    assert order == ["lect-head-row", "lect-meta", "lect-day-note", "lect-info"], order
     first = page.inner_text(".lect-reading[data-slot='first']")
     _open(page, "lectionary/2026-12-06?obs=d1206-성-니콜라")
     assert page.inner_text(".lect-reading[data-slot='first']") == first

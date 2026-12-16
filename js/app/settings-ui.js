@@ -27,17 +27,19 @@ import { eveningStartOf, eveningCaption } from "./sunset.js";
 window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").ColorSchemeEntry} ColorSchemeEntry */
   /** @typedef {import("../types.js").StartPage} StartPage */
+  /** @typedef {import("../types.js").EucharistBody} EucharistBody */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
 
   const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
   const { barShift } = window.appBars;
   const { createOverlay } = window.appOverlay;
   const {
-    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, START_PAGES, OFFICE_BODIES, EUCHARIST_BODIES,
     loadFontSize, saveFontSize,
     loadStartupBehavior, saveStartupBehavior,
     loadStartPage, saveStartPage,
     loadLectionaryAltShow, saveLectionaryAltShow,
+    loadEucharistBody, saveEucharistBody,
     loadOfficeBody, saveOfficeBody,
     loadOfficeCanticles, saveOfficeCanticles,
     loadSunsetPlace, saveSunsetPlace,
@@ -1620,6 +1622,19 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         // redraw closes the popover, as the 외경 toggle does over the book list.
         const here = parsePath();
         if (here.view === "lectionary" || (here.view === "calendar" && here.mode === "list")) redrawThenAnnounce(result);
+        else announce(result);
+      },
+    }));
+    // 감사성찬례 탭을 여는 형식. 바꾸면 전례독서 화면의 탭 링크와 본문이 달라지므로 다시 그린다
+    lectionarySection.appendChild(makeSegmentRow({
+      labelText: "감사성찬례",
+      value: loadEucharistBody(),
+      options: Object.entries(EUCHARIST_BODIES).map(([value, { label }]) => [value, label]),
+      onChange: (value) => {
+        const eucharistBody = /** @type {EucharistBody} */ (value);
+        saveEucharistBody(eucharistBody);
+        const result = `감사성찬례는 ${EUCHARIST_BODIES[eucharistBody].label}`;
+        if (parsePath().view === "lectionary") redrawThenAnnounce(result, true);
         else announce(result);
       },
     }));

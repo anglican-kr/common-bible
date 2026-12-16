@@ -2520,6 +2520,26 @@ test("lectRowOf: 축성일 줄은 축성일을 고른 화면을 열고 굵게, �
   assert.strictEqual(year.href, "/lectionary/2028-01-31?obs=my-dedication");
 });
 
+test("lectRowOf: 감사성찬례 설정이 예식문 전체이면 날짜를 여는 줄에 rite=1을 싣고, 보조 주소는 그대로다(ADR-086 §1)", () => {
+  const h = loadPureHelpers();
+  const ded = h.lectRowOf({ ...LOCAL_ITEM("dedication"), yearDay: { kind: "kept", ...DAY("2028-01-31", { obs: "local:dedication", setId: null, colors: ["white"] }),
+    from: null, by: null, bySaint: false } }, () => null, null, "2026-11-17", "rite");
+  assert.strictEqual(ded.href, "/lectionary/2028-01-31?obs=my-dedication&rite=1");
+  assert.strictEqual(h.lectRowOf(LOCAL_ITEM("province"), () => null, null, "2026-11-17", "rite").href, "/lectionary/2027-09-29?rite=1");
+  assert.strictEqual(h.lectRowOf(LOCAL_ITEM("province"), () => null, null, "2026-11-17", "readings").href, "/lectionary/2027-09-29");
+  const cranmer = { obs: OBS({ key: "d0321-토마스-크랜머", name: "토마스 크랜머", kind: "sanctoral", date: "03.21", rank: "minor_feast" }),
+    sets: [], yearDay: YDAY("2027-03-21", { kind: "overlap", by: "성지주일", colors: ["red"] }) };
+  assert.strictEqual(h.lectRowOf(cranmer, () => null, null, "2026-11-17", "rite").href, "/lectionary/2027-03-21?rite=1");
+  const item = { obs: OBS({ key: "lent-2-sun", name: "사순2주일" }), sets: [SET("lent-2-sun-A-t1-s1", "A")],
+    hits: [{ slot: 3, rows: [["john", 3, 1, 17]], sets: [SET("lent-2-sun-A-t1-s1", "A")] }] };
+  assert.strictEqual(h.lectRowOf(item, () => null, null, "", "rite").href, "/lectionary/d/lent-2-sun-A-t1-s1");
+  const wef = h.ctx.withEucharistForm;
+  assert.strictEqual(wef("/lectionary", "rite"), "/lectionary?rite=1");
+  assert.strictEqual(wef("/lectionary/2027-03-21", "readings"), "/lectionary/2027-03-21");
+  assert.strictEqual(wef("/lectionary/d/x?from=2027-03-21", "rite"), "/lectionary/d/x?from=2027-03-21");
+  assert.strictEqual(wef("/calendar/list", "rite"), "/calendar/list");
+});
+
 test("lectDaysOf, localYearDayOf: 지역 축일은 엔진의 표 없이 이번 전례년의 그날을 연다. 축성일은 본당 표의 색, 설립일은 그날의 색이다", async () => {
   const ctx = loadLectDays();
   const plain = (v) => JSON.parse(JSON.stringify(v));
