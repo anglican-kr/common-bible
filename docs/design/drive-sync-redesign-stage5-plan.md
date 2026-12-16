@@ -1,6 +1,6 @@
 # 드라이브 동기화 재설계 5단계 구현 계획: 읽은 때의 기록을 사용자 자료 DB로 옮기기
 
-> **에이전트 작업자에게:** 필수 하위 스킬은 superpowers:subagent-driven-development(권장) 또는 superpowers:executing-plans다. 작업마다 단계를 체크 상자(`- [ ]`)로 따라간다. 사용자가 정할 것 하나(「사용자가 정할 것」의 1)는 아직 정하지 않았다. 계획은 권고(①)대로 쓰고, 다른 것을 고르면 작업 5의 `LOG_DB_FAIL` 처리에 상태 기계의 안내 한 곳이 더해진다. 「먼저 확인할 것」은 작업 1-5를 막지 않는다.
+> **에이전트 작업자에게:** 필수 하위 스킬은 superpowers:subagent-driven-development(권장) 또는 superpowers:executing-plans다. 작업마다 단계를 체크 상자(`- [ ]`)로 따라간다. 사용자가 정할 것 하나(「사용자가 정할 것」의 1)는 ①로 정했다(사용자 결정 2026-12-16). 「먼저 확인할 것」은 작업 1-5를 막지 않는다.
 
 **목표:** 읽은 때의 기록을 동기화 문서(`localStorage`의 `bible-bookmarks-v2`)의 `reading.log`에서 IndexedDB의 사용자 자료 DB(`bible-user-data`, 저장소 `reading-log`)로 옮긴다(ADR-078 §4, §6의 1단계). 지금은 장을 셀 때마다 동기화 문서에 한 건이 늘고, 스크롤이 멈출 때마다 그 문서 전체를 다시 쓴다(`store-v2.js saveLastRead`, ADR-078 「배경」). 드라이브의 `reading-log` 파일은 이름과 형식이 그대로이고, 이 DB에서 만든다. 옮기는 동안에도, 앞 버전으로 되돌렸다 다시 올라와도 기록은 하나도 잃지 않는다.
 
@@ -98,7 +98,7 @@
 
 ## 사용자가 정할 것
 
-`docs/pending-decisions.md` 3-31에도 적었다.
+정했다. 1은 ①이다(사용자 결정 2026-12-16, `docs/pending-decisions.md` 3-31에서 옮겼다).
 
 1. **DB가 저장 공간이 모자라 받은 건을 넣지 못할 때 알릴지**
    - 지금: 동기화 문서가 저장 공간이 모자라 병합 결과를 받지 못하면 「저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.」를 한 번 띄운다(`state-machine.js`, ADR-015 D7). 장을 센 기록의 저장이 거절되면 알리지 않는다(known-issues §35).
@@ -235,6 +235,7 @@
 - `moveEntry(entry: ReadingLogEntry): Promise<boolean>`: 건을 넣고 트랜잭션이 끝나면 `syncStoreV2.dropLogEntry(entry)`를 호출한다. 둘 다 되면 `true`다. 실패하면 `LOG_DB_FAIL`(`at: "move"`)을 성공할 때까지 한 번 남긴다. 거절하지 않는다(해석 2).
 - `snapshot(legacy: unknown): Promise<{ id: string, entries: ReadingLogEntry[] }>`: `reading-log`와 `meta`의 읽기-쓰기 트랜잭션 하나에서 DB 식별자를 읽고(없으면 만든다), `legacy`의 형식이 맞는 건 가운데 DB에 없는 것을 넣고, 모든 건을 읽는다. 건은 병합의 차례(`syncStoreV2.mergeLog`)이고 건이 아닌 값은 뺀다. 실패하면 거절한다(해석 3, 6).
 - `all(): Promise<ReadingLogEntry[]>`: 읽기 전용으로 모든 건을 병합의 차례로 읽는다. 시험과 ADR-078 2단계가 쓴다.
+- `hasIndexedDB(): boolean`: 그 페이지에 `indexedDB`가 정의되어 있는지다. 거짓이면 사이클과 `countVisit`이 DB를 쓰지 않고 4단계처럼 옛 필드로 동작한다(해석 7).
 
 **하네스:**
 - 가짜 IndexedDB(`makeFakeIndexedDB`)에 `getAll`, 저장된 버전보다 낮은 버전으로 열면 `VersionError`, DB 이름마다 열기를 실패하게 하는 `_failOpens(name)`과 `_allowOpens(name)`을 더한다. #919의 `getAll`을 가져온다.
@@ -251,6 +252,7 @@
   - `snapshot of a DB emptied since gives a new id`
   - `snapshot rejects when the DB cannot be opened, and with VersionError for a DB a later build raised`
   - `all gives the entries in merge order and leaves out values that are no entry`
+  - `hasIndexedDB is false on a page with no indexedDB, and moveEntry there neither logs nor touches the old field`
 - [ ] **2단계: 실행해 실패를 확인한다.** `node --test tests/unit/reading-log.test.js`
 - [ ] **3단계: 구현한다.** 두 저장소의 트랜잭션은 `bibleIdb.withDB`와 `done`으로 연다(`withStore`는 저장소 하나다).
 - [ ] **4단계: 실행해 통과를 확인한다.** `npm run typecheck && node --test tests/unit/*.test.js`(`sw.test.js`가 `index.html`과 `SHELL_FILES`를 비교한다)
@@ -264,7 +266,7 @@
 
 **인터페이스:**
 - `addReadLog(reading, bookId, chapter, t, d, audio): ReadingLogEntry | null`: 더한 건을 돌려준다. 더하지 않았으면 `null`이다.
-- `countVisit`은 `saveReading` 뒤에 건이 있고 `window.readingLog`가 있으면 `void window.readingLog.moveEntry(entry)`를 호출한다. 기다리지 않는다. 장 횟수와 축하, 동기화 요청의 차례는 그대로다. 머리 주석의 「`log`에 한 건씩 남긴다」를 고친다.
+- `countVisit`은 `saveReading` 뒤에 건이 있고 `window.readingLog`가 있고 그 페이지에 IndexedDB가 있으면(`readingLog.hasIndexedDB()`, 해석 7) `void window.readingLog.moveEntry(entry)`를 호출한다. 기다리지 않는다. 장 횟수와 축하, 동기화 요청의 차례는 그대로다. 머리 주석의 「`log`에 한 건씩 남긴다」를 고친다.
 
 - [ ] **1단계: 실패하는 시험을 쓴다.** `addReadLog returns the entry it added, and null when it adds none`
 - [ ] **2단계: 실행해 실패를 확인한다.** `node --test tests/unit/reading-progress.test.js`
@@ -327,8 +329,9 @@
 - [ ] **3단계: 구현한다.**
   - 목록을 받은 뒤 `snapshot(V2.loadReading().log)`를 기다린다. 기다린 뒤 `isLive`를 본다. 거절되거나 `window.readingLog`가 없으면(그 스크립트를 불러오지 못한 페이지) DB를 읽지 못한 사이클이다(해석 7).
   - 읽었으면 `logDbId`와 DB 식별자를 비교하고, 다르면 읽은 때의 기록에 대해 적어 둔 것을 버린 뒤 `LOG_DB_RESET`을 남긴다(해석 6).
-  - 받을 파일을 정할 때, DB를 읽지 못한 사이클은 `reading-log` 종류와 `sync.json`을 목록의 파일로만 기억한다.
-  - 받기가 끝나면 `reading-log` 종류의 받은 데이터와 모든 출처의 `splitLog`에서 건을 모아 `putMany`를 기다린다. 거절되면 병합 결과를 저장하지 못한 때처럼 끝낸다(해석 5). 그다음은 지금처럼 기다림 없이 문서를 읽고 병합해 저장한다.
+  - 받을 파일을 정할 때, DB를 읽지 못한 사이클은 `reading-log` 종류를 목록의 파일로만 기억하고 받지 않는다. `sync.json`은 받아 `splitLog`의 나머지만 합치고 체크섬은 적지 않는다(해석 7).
+  - 그 페이지에 IndexedDB가 없으면(`readingLog.hasIndexedDB()`가 거짓) DB를 쓰지 않고 4단계처럼 받은 건을 옛 필드에 합치고 `ownFiles(doc, deviceId, doc.reading.log)`로 만든다(해석 7).
+  - 받기가 끝나면 `reading-log` 종류의 받은 데이터와 모든 출처의 `splitLog`에서 건을 모아 `putMany`를 기다린다. 거절되면 그 사이클은 기록을 DB에 넣지 못한 사이클이다. 받은 기록 파일과 `sync.json`의 체크섬은 적지 않고 자기 기록 파일은 올리지 않으며, 나머지는 병합해 저장하고 올린다(해석 5, 7). 그다음은 지금처럼 기다림 없이 문서를 읽고 병합해 저장한다.
   - 병합 전의 해시는 `ownFiles(local, deviceId, 읽은 건)`, 병합 뒤의 기준 해시와 올릴 파일은 `ownFiles(doc, deviceId, mergeLog(읽은 건, 받은 건))`로 만든다(해석 4).
   - 적을 때 `book.logDbId`를 DB 식별자로 둔다. DB를 읽지 못한 사이클은 해석 7의 `unconfirmed`, `forced`, `legacyUnmerged`를 정하고 정리하지 않는다.
   - 머리 주석의 차례(1-7)에 DB 읽기와 넣기를 적는다.
