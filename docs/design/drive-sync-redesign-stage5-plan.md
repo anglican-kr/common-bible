@@ -173,7 +173,7 @@
 | 넘겨받은 것 | 판정 | 까닭 |
 | --- | --- | --- |
 | IndexedDB만 비워진 기기가 빈 DB로 자기 기록 파일을 덮어쓰지 않게 검증하고 다시 받는다(설계 「범위 밖과 남은 일」) | 범위 안(작업 4, 5) | 해석 6 |
-| #919의 DB 코드와 시험을 가져다 쓴다(계획 「다음 단계」) | 범위 안(작업 2) | 가져다 쓰는 것: DB 정의, 키를 건의 JSON으로 두기, 한 트랜잭션의 `putMany`, 가짜 IndexedDB의 `getAll`, `js/idb.js`와 `store-v2.js`를 함께 한 vm 컨텍스트에 싣는 `loadReadingLog`. 버리는 것: 드라이브 파일 맞추기(`syncFile`, 2단계의 사이클이 한다), 저장한 버전과 지문(`bible-drive-log-versions`, `_covered`), 페이지 기억(`_importedLegacy`), DB가 실패할 때 옛 필드에 쓰기(해석 2) |
+| #919의 DB 코드와 시험을 가져다 쓴다(계획 「다음 단계」) | 범위 안(작업 2) | 가져다 쓰는 것: DB 정의, 키를 건의 JSON으로 두기, 한 트랜잭션의 `putMany`, 가짜 IndexedDB의 `getAll`, `js/idb.js`와 `store-v2.js`를 함께 한 `vm` 컨텍스트에서 불러오는 `loadReadingLog`. 버리는 것: 드라이브 파일 맞추기(`syncFile`, 2단계의 사이클이 한다), 저장한 버전과 지문(`bible-drive-log-versions`, `_covered`), 페이지 기억(`_importedLegacy`), DB가 실패할 때 옛 필드에 쓰기(해석 2) |
 | ADR-078 1단계 계획을 이 단계에 맞게 다시 쓴다(계획 「다음 단계」) | 이 계획 | 옛 계획은 보관 폴더로 옮겼다 |
 | #919 중요 지적 1: 적어 둔 것(`_covered`)이 앱을 다시 열어도 이어져, 다른 탭이나 복원한 기기가 덮어쓴 자기 파일을 다시 올리지 않았다 | 해당하지 않는다 | 5단계에는 「어느 건이 어느 파일에 있다」는 기록이 없다. 자기 파일이 적어 둔 체크섬과 다르면 받아서 보낸 해시와 비교하고(2단계 「복원한 기기」), 자기 파일은 DB의 모든 건으로 만들어 기준 해시와 다르면 올린다. 시험은 작업 5의 102 |
 | #919 중요 지적 2: 지문이 없으면 저장한 버전을 믿어, IndexedDB만 지워진 기기가 다른 기기의 파일을 다시 받지 않았다 | 범위 안(해석 6) | DB 식별자가 없거나 다르면 믿지 않는다. 시험은 작업 5의 100, 101 |
@@ -235,7 +235,7 @@
 
 **하네스:**
 - 가짜 IndexedDB(`makeFakeIndexedDB`)에 `getAll`, 저장된 버전보다 낮은 버전으로 열면 `VersionError`, DB 이름마다 열기를 실패하게 하는 `_failOpens(name)`과 `_allowOpens(name)`을 더한다. #919의 `getAll`을 가져온다.
-- `loadReadingLog({ initialStorage, fakeDb })`: `js/idb.js`, `store-v2.js`, `reading-log.js`를 한 vm 컨텍스트에 싣는다(#919의 것에서 드라이브 부분을 뺀다). `fakeDb`를 넘기면 같은 DB를 쓰는 다른 탭이다.
+- `loadReadingLog({ initialStorage, fakeDb })`: `js/idb.js`, `store-v2.js`, `reading-log.js`를 한 `vm` 컨텍스트에서 불러온다(#919의 것에서 드라이브 부분을 뺀다). `fakeDb`를 넘기면 같은 DB를 쓰는 다른 탭이다.
 
 - [ ] **1단계: 실패하는 시험을 쓴다.**
   - `USER_DATA_DB is bible-user-data version 1 and makes reading-log, meta and uploaded`
@@ -301,7 +301,7 @@
 **인터페이스:**
 - 쓰는 것: `readingLog.snapshot`, `putMany`(작업 2), `syncStoreV2.splitLog`, `mergeLog`(작업 1), `ownFiles(doc, deviceId, log)`, 파일 기록의 `logDbId`(작업 4).
 - 사이클의 결과(`CycleOutcome`)와 `finishDelete`의 인자와 결과는 바뀌지 않는다. DB를 읽지 못한 사이클은 `pending`과 `legacyUnmerged`로 알린다(해석 7).
-- `loadDevice`는 `js/idb.js`와 `reading-log.js`도 싣고 기기마다 가짜 IndexedDB를 둔다(`shareWith`는 같은 DB, `storage`로 복원한 기기는 `db`를 넘길 때만 같은 DB). `device.count(bookId, chapter, t)`는 `addReadLog`, `saveReading`, `moveEntry`의 차례를 따른다. `device.db`로 비우기(`reset`), 열기 실패, 다음 커밋 실패를 정한다. `device.log()`는 `readingLog.all()`이다.
+- `loadDevice`는 `js/idb.js`와 `reading-log.js`도 불러오고 기기마다 가짜 IndexedDB를 둔다(`shareWith`는 같은 DB, `storage`로 복원한 기기는 `db`를 넘길 때만 같은 DB). `device.count(bookId, chapter, t)`는 `addReadLog`, `saveReading`, `moveEntry`의 차례를 따른다. `device.db`로 비우기(`reset`), 열기 실패, 다음 커밋 실패를 정한다. `device.log()`는 `readingLog.all()`이다.
 
 - [ ] **1단계: 실패하는 시험을 쓴다.** 번호는 지금 시험(95까지)에 잇는다.
   - 96. `a read moved to the DB goes up in its year file and the doc's old field gains nothing`(검토할 곳 3)
