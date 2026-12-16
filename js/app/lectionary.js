@@ -46,9 +46,11 @@
 /** @typedef {(param: RitePickParam | import("../types.js").EucharistPickParam, k: number) => string} RitePickHref  예식문의 칩과 번호 단추의 주소(`k`는 0부터) */
 /**
  * 감사성찬례 예식문을 그릴 때 더 넘기는 것(`buildRiteBody`). `readings`는 그날의 독서 칸, `shortOf`는 괄호 선택 구절 세트의 짧은 바탕(감사성찬례
- * 탭의 `buildReading`과 같다), `folded`는 접은 부의 제목이다.
- * @typedef {{ readings: Partial<Record<ReadingSlot["slot"], ReadingSlot>>, shortOf: (slot: ReadingSlot) => ReadingSlot | null, folded: Set<string> }} EucharistRiteView
+ * 탭의 `buildReading`과 같다), `folded`는 접은 부의 제목이다. `propers`는 안내의 「절기에 맞는 다른 …」을 눌렀을 때 시트를 여는 일이다(ADR-086 §9).
+ * @typedef {{ readings: Partial<Record<ReadingSlot["slot"], ReadingSlot>>, shortOf: (slot: ReadingSlot) => ReadingSlot | null, folded: Set<string>,
+ *   propers: PropersOpener | null }} EucharistRiteView
  */
+/** @typedef {(part: import("../types.js").EucharistProperPartId, opener: HTMLElement) => void} PropersOpener */
 
 import { loadChapter, loadBooks, getBooksCache } from "./data-fetch.js";
 import {
@@ -63,7 +65,9 @@ import {
   optionalDestOf, knownSlugIds, findReadingDay, headerColors,
 } from "./liturgical-engine.js";
 import { preloadOffice, findOffice, preloadRite, findRite, findFixedRite, riteAnnounce } from "./office-engine.js";
-import { riteAvailable, buildEucharistRite, preloadEucharistRite } from "./eucharist-rite.js";
+import {
+  riteAvailable, buildEucharistRite, preloadEucharistRite, eucharistSeasonSetOf, eucharistPropersLink, eucharistPropersSheet,
+} from "./eucharist-rite.js";
 import { eveningStartOf } from "./sunset.js";
 
 const {
@@ -3435,6 +3439,161 @@ function buildRiteNumbers(b, pickHref) {
 }
 
 /**
+ * 예식문의 붉은 안내 하나(ADR-059 §5). 감사성찬례 예식문에서 안내에 「절기에 맞는 다른 …」(`eucharistPropersLink`)이 있으면 그 말을 단추로
+ * 그리고, 누르면 그 자리의 특정문을 모은 시트가 열린다(ADR-086 §9). 단추는 글 안에 있어 안내의 문장이 그대로 읽히고 복사된다.
+ * @param {string} text @param {PropersOpener | null} propers  감사성찬례 예식문이 아니면 null
+ */
+function buildRiteRubric(text, propers) {
+  const p = el("p", { className: "rite-rubric" });
+  const link = propers ? eucharistPropersLink(text) : null;
+  if (!propers || !link) {
+    p.textContent = text;
+    return p;
+  }
+  // 글과 함께 줄바꿈하는 인라인 요소다. <button>은 inline-block이라 말이 통째로 다음 줄로 내려가고 앞 줄이 일찍 끊겼다(PR #981 리뷰).
+  // 그래서 Enter와 Space를 직접 받는다. 문서의 keydown(app.js의 Space 재생, citations.js의 칩)까지 올라가지 않게 막는다
+  const trigger = el("span", { className: "rite-propers-link", role: "button", tabindex: "0", "aria-haspopup": "dialog" }, link.phrase);
+  trigger.addEventListener("click", () => propers(link.part, trigger));
+  trigger.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    e.stopPropagation();
+    propers(link.part, trigger);
+  });
+  p.append(text.slice(0, link.at), trigger, text.slice(link.at + link.phrase.length));
+  return p;
+}
+
+// ── 「절기에 맞는 다른 …」 시트(ADR-086 §9) ─────────────
+// 모양과 동작은 인용 시트(citations.js, ADR-022)와 같다: 작은 화면은 아래 시트(끌어서 높이), 큰 화면은 오른쪽 패널(왼쪽 끝을 끌어 폭). 닫는 움직임이
+// 끝난 뒤에 숨긴다. 본문은 열 때마다 새로 그려, 다시 열면 처음 상태(맨 위만 펼침)다.
+// 시트는 한 번에 하나다. 이 시트를 열면 인용 시트를 닫고, 인용 시트를 열면 이 시트를 닫는다(`closePropersSheet`). 둘 다 z-index가 같아 나중에
+// 연 인용 시트가 이 시트 밑에 열렸다(PR #981 리뷰). Esc는 이 시트의 틀이 받지 않고 app.js의 Esc 차례가 `window.closePropersSheet`로 닫는다.
+// 위에 열린 층(설정 팝오버, 날짜 고르기 판, 업데이트 창)을 닫은 같은 Esc가 이 시트까지 닫지 않게 한다
+
+/** 맨 위 특정문의 제목 줄에 붙이는 표시(사용자 결정 2026-12-16) */
+const PROPERS_TODAY_LABEL = "이 날의 절기";
+
+/** @type {ReturnType<import("../types.js").AppOverlay["createOverlay"]> | null} */
+let propersOverlay = null;
+/** @type {ReturnType<typeof setTimeout> | null} */
+let propersCloseTimer = null;
+
+/** 시트의 틀을 처음 열 때 한 번 잇는다. 시트(`index.html`의 `#propers-sheet`)가 없으면 null. */
+function propersSheetOverlay() {
+  if (propersOverlay) return propersOverlay;
+  const sheet = document.getElementById("propers-sheet");
+  const handle = document.getElementById("propers-sheet-handle");
+  const resize = document.getElementById("propers-sheet-resize");
+  if (!sheet || !window.appOverlay) return null;
+  const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
+  const overlay = createOverlay({
+    panel: sheet,
+    closeOnEsc: false,
+    initialFocus: () => document.getElementById("propers-sheet-close"),
+    onOpen: () => {
+      if (propersCloseTimer) { clearTimeout(propersCloseTimer); propersCloseTimer = null; }
+      sheet.classList.remove("propers-sheet-closing");
+    },
+    closeTransition: (panel, finalizeHide) => {
+      panel.classList.add("propers-sheet-closing");
+      const done = () => {
+        if (propersCloseTimer) { clearTimeout(propersCloseTimer); propersCloseTimer = null; }
+        finalizeHide();
+        panel.classList.remove("propers-sheet-closing");
+        panel.style.height = "";
+        panel.style.width = "";
+      };
+      panel.addEventListener("animationend", done, { once: true });
+      propersCloseTimer = setTimeout(done, 350);
+    },
+  });
+  propersOverlay = overlay;
+  document.getElementById("propers-sheet-close")?.addEventListener("click", () => overlay.close());
+  if (handle) attachSheetDrag(handle, sheet, { onClose: () => overlay.close() });
+  if (resize) attachSheetResize(resize, sheet);
+  return overlay;
+}
+
+/**
+ * 열린 시트를 닫는다. 닫는 길은 닫기 단추와 같아(`overlay.close`) 포커스가 누른 말로 돌아간다. 열려 있지 않으면 false다. app.js의 Esc 차례와
+ * 인용 시트를 여는 `openCiteSheet`가 부른다.
+ * @returns {boolean}
+ */
+function closePropersSheet() {
+  if (!propersOverlay?.isOpen) return false;
+  propersOverlay.close();
+  return true;
+}
+window.closePropersSheet = closePropersSheet;
+
+/**
+ * 시트의 특정문 하나: 제목 줄 단추와 그 아래의 글. 단추를 누르면 그 자리에서 글이 펼쳐지고 다시 누르면 접힌다(`aria-expanded`). 꺾쇠는 부마다
+ * 접기 단추와 같은 모양이다. 선택지가 여럿이면 제목 뒤에 그 수를 적는다(「연중주일 (10)」). 글은 예식문과 같은 함수로 그린다(`buildRiteLine`,
+ * `buildRiteRubric`). 선택지의 번호와 이름 줄은 제목보다 한 단계 아래 제목이다.
+ * @param {ReturnType<typeof eucharistPropersSheet>["groups"][number]["entries"][number]} entry
+ * @param {number} n  시트 안의 차례(id) @param {boolean} today  맨 위의 그날 절기 특정문인가(펼친 채로 그린다)
+ * @param {"h3" | "h4"} tag  제목의 단계. 선택지의 줄은 한 단계 아래다
+ */
+function buildPropersEntry(entry, n, today, tag) {
+  const id = `propers-entry-${n}`;
+  const section = el("section", { className: today ? "propers-entry propers-entry--today" : "propers-entry" });
+  const h = el(tag, { className: "propers-entry-h" });
+  const button = el("button", { type: "button", className: "propers-toggle", "aria-controls": `${id}-body`, "aria-expanded": String(today) });
+  button.appendChild(el("span", { className: "propers-toggle-title" }, entry.count ? `${entry.title} (${entry.count})` : entry.title));
+  if (today) button.appendChild(el("span", { className: "propers-today" }, PROPERS_TODAY_LABEL));
+  h.appendChild(button);
+  const body = el("div", { className: "propers-entry-body", id: `${id}-body` });
+  body.hidden = !today;
+  for (const b of entry.blocks) {
+    if (b.kind === "rubric") body.appendChild(buildRiteRubric(b.text, null));
+    else if (b.kind === "line") body.appendChild(buildRiteLine(b));
+    else if (b.kind === "title") body.appendChild(el(tag === "h3" ? "h4" : "h5", { className: "propers-option" }, b.text));
+  }
+  button.addEventListener("click", () => {
+    const open = body.hidden;
+    body.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+  });
+  section.append(h, body);
+  return section;
+}
+
+/**
+ * 「절기에 맞는 다른 …」 시트를 연다(ADR-086 §9). 누른 자리의 부분(`part`)만 모으고, 맨 위는 화면에 열린 날짜의 절기 특정문(`seasonId`)이다.
+ * 포커스는 닫을 때 누른 단추로 돌아간다.
+ * @param {import("../types.js").EucharistRiteDoc} doc @param {import("../types.js").ProperSetId} seasonId
+ * @param {import("../types.js").EucharistProperPartId} part @param {HTMLElement} opener
+ */
+function openPropersSheet(doc, seasonId, part, opener) {
+  const overlay = propersSheetOverlay();
+  const sheet = document.getElementById("propers-sheet");
+  const title = document.getElementById("propers-sheet-title");
+  const body = document.getElementById("propers-sheet-body");
+  if (!overlay || !sheet || !title || !body) return;
+  const view = eucharistPropersSheet(doc, part, seasonId);
+  title.textContent = view.title;
+  clearNode(body);
+  const article = el("div", { className: "propers-sheet-list", lang: "ko" });
+  let n = 0;
+  if (view.top) article.appendChild(buildPropersEntry(view.top, n++, true, "h3"));
+  for (const g of view.groups) {
+    if (!g.entries.length) continue;
+    const group = el("section", { className: "propers-group" });
+    group.appendChild(el("h3", { className: "propers-group-h" }, g.name));
+    for (const entry of g.entries) group.appendChild(buildPropersEntry(entry, n++, false, "h4"));
+    article.appendChild(group);
+  }
+  body.appendChild(article);
+  body.scrollTop = 0;
+  sheet.style.height = "";
+  sheet.style.width = "";
+  // 시트는 한 번에 하나: 인용 시트를 그 닫는 길로 먼저 닫는다(포커스 되돌림과 상태 정리가 돈다)
+  window.appCitations?.closeCiteSheet();
+  overlay.open(opener);
+}
+
+/**
  * 감사성찬례 예식문의 부(ADR-086 §6): 붉은 큰 제목 줄과 그 부의 글. 제목 줄의 오른쪽 끝 단추가 부를 접고 펼친다. 접은 부는 제목 줄만 남고, 글은
  * `hidden`이라 화면에도 스크린 리더에도 없고 복사되지도 않는다. 단추의 이름은 「말씀의 전례 접기」, 「말씀의 전례 펼치기」이고 펼침 상태를
  * 알린다(`aria-expanded`). 접은 상태는 `folded`(같은 날 같은 형식에서 다시 그려도 남는 모듈 변수, `riteFoldsFor`)에 둔다. 단추를 눌러도 다시
@@ -3550,7 +3709,7 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
       if (container) container.appendChild(section);
       else out.push(section);
     } else if (b.kind === "rubric") {
-      add(el("p", { className: "rite-rubric" }, b.text));
+      add(buildRiteRubric(b.text, eu ? eu.propers : null));
     } else if (b.kind === "line") {
       add(buildRiteLine(b));
     } else if (b.kind === "title" && head && section && section.lastElementChild === head) {
@@ -3684,8 +3843,9 @@ function commitOffice(o, tabs, chapters, rite) {
 }
 
 /**
- * 감사성찬례 탭의 예식문(ADR-086). `blocks`가 null이면 예식문 데이터를 받지 못했다. `pickHref`는 칩의 주소다.
- * @typedef {{ blocks: RiteBlock[] | null, pickHref: RitePickHref }} EucharistRiteDraw
+ * 감사성찬례 탭의 예식문(ADR-086). `blocks`가 null이면 예식문 데이터를 받지 못했다. `pickHref`는 칩의 주소다. `propers`는 안내의 「절기에 맞는 다른 …」이
+ * 여는 시트이고(ADR-086 §9), 맨 위는 이 화면에 열린 날짜의 절기 특정문이다.
+ * @typedef {{ blocks: RiteBlock[] | null, pickHref: RitePickHref, propers: PropersOpener | null }} EucharistRiteDraw
  */
 /**
  * 감사성찬례 탭 제목 줄의 그날 스위치(ADR-086 §2). `on`은 예식문을 그리는가, `marks`는 ⓘ 안내에 기호의 뜻을 적는가(예식문을 받았을 때),
@@ -3761,6 +3921,7 @@ function commit(m, tabs, chapters, rite = null, switchable = false, note = null)
     const readings = Object.fromEntries(m.slots.map((x) => [x.slot, x]));
     root.append(...buildRiteBody(rite.blocks, chapters, m, rite.pickHref, NO_PICKS, {
       readings, shortOf: (slot) => shortSlotOf(m, slot), folded: riteFoldsFor(m.date, form && form.kind === "choice" ? form.selected + 1 : 1),
+      propers: rite.propers,
     }));
     // 예식문의 글은 브라우저가 복사한다. 독서 본문만 출처를 붙인다(성무일과 탭의 예식문과 같다)
     bindCopyAttribution(root, copyCitation, {
@@ -4204,6 +4365,8 @@ async function renderLectionaryView(parsed) {
       const b = blocks && picks ? blocks.find((x) => x.kind === "choice" && x.param === param) : null;
       return b && b.kind === "choice" && picks ? path + withEucharistPicks(search, eucharistPickAfter(picks, b, k)) : "";
     },
+    // 맨 위는 시계의 오늘이 아니라 이 화면의 날짜와 전례일의 절기 특정문이다(ADR-086 §9)
+    propers: riteDoc && day ? (part, opener) => openPropersSheet(riteDoc, eucharistSeasonSetOf(day), part, opener) : null,
   };
   commit(model, lectionaryTabs(base, null, path + search, settingForm(), showsFixed(null), eucharistForm), chapters, euRite, switchable,
     eucharistNoRiteNote(model.selected.observance.id));

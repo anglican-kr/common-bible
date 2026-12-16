@@ -10,6 +10,7 @@
   ⑤ 특별절기 예식(성지 축복의 복음 본문), 예식문이 없는 성 토요일(낮)의 안내, 독서의 간격
   ⑥ ⓘ 안내의 기호 설명과 좁은 화면의 제목 줄
   ⑦ 예식문 데이터를 받지 못했을 때
+  ⑧ 안내의 「절기에 맞는 다른 …」이 여는 시트(ADR-086 §9)
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -18,7 +19,7 @@ import re
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, press_center
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, assert_sheet_close_button, freeze_today, press_center
 
 BASE = "http://localhost:8080"
 RITE_FILE = "**/data/lectionary/eucharist-rite.json"
@@ -551,3 +552,267 @@ def test_rite_load_failure_keeps_switch_and_picks(mobile_context):
     assert page.locator(".rite-part").count() == 0
     assert page.is_checked("#lect-rite-switch")
     assert _here(page) == chosen
+
+
+# ── ⑧ 「절기에 맞는 다른 …」 시트(ADR-086 §9) ──
+
+SHEET = "#propers-sheet"
+
+
+def _open_sheet(page, phrase):
+    """안내 안의 말 `phrase`를 눌러 시트를 연다. 여는 움직임이 끝날 때까지 기다린다."""
+    link = page.locator(f".rite-rubric .rite-propers-link:text-is('{phrase}')").first
+    link.scroll_into_view_if_needed()
+    link.click()
+    page.wait_for_selector(f"{SHEET}:not([hidden])")
+    page.wait_for_timeout(400)
+    return link
+
+
+def _toggles(page):
+    """시트의 제목 줄: (제목 글, 펼쳤는가)."""
+    return page.eval_on_selector_all(f"{SHEET} .propers-toggle",
+                                     "els => els.map(b => [b.textContent, b.getAttribute('aria-expanded') === 'true'])")
+
+
+def _body_of(page, title):
+    """제목이 `title`로 시작하는 특정문의 펼친 글 상자."""
+    button = page.locator(f"{SHEET} .propers-toggle", has_text=title).first
+    return button, page.locator(f"#{button.get_attribute('aria-controls')}")
+
+
+def test_propers_sheet_opens_on_the_days_season(mobile_context):
+    """영성체후기도의 「절기에 맞는 다른 영성체후기도」를 누르면 그 부분만 모은 시트가 열린다. 맨 위는 화면에 열린 날짜(대림 4주일)의 절기 특정문이고
+    펼친 채이며, 나머지는 접혀 있다. 시계의 오늘(연중)이 아니라 화면의 날짜다. 제목을 누르면 펼치고 다시 누르면 접는다."""
+    freeze_today(mobile_context)   # 2026-11-17, 연중
+    page = mobile_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    link = page.locator(".rite-rubric .rite-propers-link:text-is('절기에 맞는 다른 영성체후기도')")
+    assert link.get_attribute("aria-haspopup") == "dialog"
+    # 안내의 문장은 그대로 읽힌다
+    assert link.locator("xpath=..").inner_text() == "집전자는 아래의 기도나 절기에 맞는 다른 영성체후기도를 선택합니다."
+    _open_sheet(page, "절기에 맞는 다른 영성체후기도")
+    assert page.get_attribute(SHEET, "role") == "dialog" and page.get_attribute(SHEET, "aria-modal") == "true"
+    assert page.inner_text("#propers-sheet-title") == "영성체후기도"
+    assert_sheet_close_button(page, "#propers-sheet-close")
+    rows = _toggles(page)
+    assert rows[0] == ["대림1주부터 성탄일 전까지이 날의 절기", True], rows[:2]
+    assert page.locator(f"{SHEET} .propers-entry--today .propers-today").inner_text() == "이 날의 절기"
+    assert all(not open_ for _, open_ in rows[1:]), rows
+    # 맨 위의 것은 아래 묶음에 다시 없다. 두 묶음의 이름
+    assert [t for t, _ in rows].count("대림1주부터 성탄일 전까지") == 0
+    assert page.eval_on_selector_all(f"{SHEET} .propers-group-h", "els => els.map(e => e.textContent)") == ["절기 특정문", "축일 및 특별기원 특정문"]
+    assert "연중주일 (10)" in [t for t, _ in rows]
+    assert "그리스도의 성체일/성체성사 (2)" in [t for t, _ in rows]
+    # 「성탄일부터 공현일 전까지」를 누르면 그 자리에서 펼치고, 다시 누르면 접는다
+    button, body = _body_of(page, "성탄일부터 공현일 전까지")
+    assert body.is_hidden()
+    button.click()
+    assert button.get_attribute("aria-expanded") == "true" and body.is_visible()
+    assert "전능하신 하느님," in body.inner_text()
+    button.click()
+    assert button.get_attribute("aria-expanded") == "false" and body.is_hidden()
+    # 맨 위는 펼친 채다(여럿을 함께 펼칠 수 있다)
+    assert _toggles(page)[0][1] is True
+
+
+def test_propers_sheet_escape_keeps_its_titles_and_closes(mobile_context):
+    """시트 안에서 Esc를 누르면 시트가 닫히고 포커스는 누른 말로 돌아간다. 앱의 Esc 처리(app.js)가 시트의 펼친 제목이나 예식문의 부마다 접기 단추를
+    건드리지 않고, 같은 Esc로 열어 둔 ⓘ 안내까지 닫지 않는다(한 번의 Esc는 한 층만). 다시 열면 처음 상태(맨 위만 펼침)다."""
+    page = mobile_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    info = page.locator(".lect-rite-ctl .lect-info-btn")
+    info.click()
+    assert info.get_attribute("aria-expanded") == "true"
+    _open_sheet(page, "절기에 맞는 다른 영성체후기도")
+    button, _ = _body_of(page, "성탄일부터 공현일 전까지")
+    button.click()
+    before = _toggles(page)
+    assert [o for _, o in before].count(True) == 2
+    page.locator(f"{SHEET} .propers-toggle").first.focus()
+    page.keyboard.press("Escape")
+    page.wait_for_selector(SHEET, state="hidden")
+    assert _toggles(page) == before
+    assert page.evaluate("() => document.activeElement.classList.contains('rite-propers-link')")
+    assert page.evaluate("() => document.activeElement.textContent") == "절기에 맞는 다른 영성체후기도"
+    assert page.eval_on_selector_all(".rite-part-fold", "els => els.map(b => b.getAttribute('aria-expanded'))") == ["true"] * 4
+    assert info.get_attribute("aria-expanded") == "true"
+    # 다시 열면 맨 위만 펼쳐 있다
+    _open_sheet(page, "절기에 맞는 다른 영성체후기도")
+    assert [o for _, o in _toggles(page)].count(True) == 1
+    # 닫기 단추도 닫고 포커스를 돌려준다
+    page.click("#propers-sheet-close")
+    page.wait_for_selector(SHEET, state="hidden")
+    assert page.evaluate("() => document.activeElement.textContent") == "절기에 맞는 다른 영성체후기도"
+
+
+def test_propers_sheet_on_a_feast_tops_the_season(mobile_context):
+    """성 요셉(2027-03-19)처럼 그날의 특정문이 축일의 것이어도 맨 위는 그 날짜의 절기 특정문이다. 2027-03-19는 사순 5주간이라 「사순4주부터
+    성주간까지」다(사순 4주일 2027-03-07부터). 성인축일은 아래 묶음에 접혀 있다."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2027-03-19?rite=1")
+    _open_sheet(page, "절기에 맞는 다른 영성체후기도")
+    rows = _toggles(page)
+    assert rows[0] == ["사순4주부터 성주간까지이 날의 절기", True], rows[:2]
+    assert ["성인축일", False] in rows
+
+
+def test_propers_sheet_shows_only_the_pressed_part(mobile_context):
+    """「절기에 맞는 다른 서문」으로 연 시트의 머리는 「평화의 인사 서문」이고, 맨 위 대림 특정문의 글은 평화의 인사 서문뿐이다."""
+    page = mobile_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    _open_sheet(page, "절기에 맞는 다른 서문")
+    assert page.inner_text("#propers-sheet-title") == "평화의 인사 서문"
+    _, body = _body_of(page, "대림1주부터 성탄일 전까지")
+    text = body.inner_text()
+    assert "우리 하느님의 지극한 자비로" in text   # 대림 특정문의 평화의 인사 서문
+    for other in ("주여, 권능과 영광과 경이로움과 위엄이 주님의 것이며,",   # 예물기도
+                  "주님께서 오시면 어둠 속에 감추어진 것을 밝혀내시고,",   # 권고문
+                  "의로움의 빛이신 그리스도께서 교우들을 비추시어,"):   # 축복문
+        assert other not in page.inner_text(SHEET), other
+    # 성찬제정일의 평화의 인사 서문은 안내뿐이라 목록에 없다
+    assert "성찬제정일" not in [t for t, _ in _toggles(page)]
+
+
+def test_propers_sheet_ordinary_weekday_lists_options(mobile_context):
+    """연중 평일(2027-07-13)의 권고문 시트는 맨 위가 「연중주일 (3)」이고, 펼친 글에 선택지 셋이 번호와 함께 있다."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2027-07-13?rite=1")
+    _open_sheet(page, "다른 절기에 맞는 권고문")
+    assert page.inner_text("#propers-sheet-title") == "죄의 고백 권고문"
+    assert _toggles(page)[0] == ["연중주일 (3)이 날의 절기", True]
+    _, body = _body_of(page, "연중주일")
+    assert body.locator(".propers-option").all_inner_texts() == ["1)", "2)", "3)"]
+    assert body.locator(".rite-line").count() == 3
+
+
+def test_propers_sheet_320(browser):
+    """320px 폭에서 안내 안의 말과 시트, 펼친 글이 가로로 넘치지 않는다."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_rite(page, "lectionary/2027-07-13?rite=1")
+        link = page.locator(".rite-propers-link:text-is('절기에 맞는 다른 영성체후기도')")
+        link.scroll_into_view_if_needed()
+        assert link.bounding_box()["x"] + link.bounding_box()["width"] <= 320
+        _open_sheet(page, "절기에 맞는 다른 영성체후기도")
+        _body_of(page, "그리스도의 성체일")[0].click()
+        facts = page.evaluate("""() => { const s = document.querySelector('#propers-sheet');
+          const b = document.querySelector('#propers-sheet-body');
+          return { right: s.getBoundingClientRect().right, bodyFits: b.scrollWidth <= b.clientWidth,
+                   page: document.documentElement.scrollWidth <= innerWidth,
+                   rows: [...document.querySelectorAll('#propers-sheet .propers-toggle')].every(e => e.scrollWidth <= e.clientWidth + 1) }; }""")
+        assert facts == {"right": 320, "bodyFits": True, "page": True, "rows": True}, facts
+    finally:
+        ctx.close()
+
+
+def test_propers_sheet_is_a_side_panel_on_desktop(desktop_context):
+    """큰 화면에서는 오른쪽 패널로 열린다(인용 시트와 같다)."""
+    page = desktop_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    _open_sheet(page, "절기에 맞는 다른 축복문")
+    box = page.locator(SHEET).bounding_box()
+    width = page.evaluate("() => innerWidth")
+    height = page.evaluate("() => innerHeight")
+    assert abs(box["x"] + box["width"] - width) <= 1, box
+    assert box["width"] < width / 2 and box["height"] > height * 0.9, box
+    assert page.locator("#propers-sheet-handle").is_hidden()
+    assert page.inner_text("#propers-sheet-title") == "축복문"
+
+
+CITE_DAY = "lectionary/2026-11-29"   # 대림 1주일. 예식문의 복음에 인용 칩이 있다(인용 표시의 처음 값은 켬)
+CITE_CHIP = ".rite-part .lect-reading[data-slot='gospel'] .cite-chip"
+
+
+def _on_top(page, selector):
+    """`selector`의 가운데 점에서 맨 위에 그려진 요소가 그 안에 있는가. 같은 z-index의 다른 시트 밑에 열리면 false다."""
+    return page.evaluate("""(sel) => { const p = document.querySelector(sel); const r = p.getBoundingClientRect();
+        return p.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }""", selector)
+
+
+def test_propers_and_cite_sheets_open_one_at_a_time(mobile_context):
+    """시트는 한 번에 하나다(ADR-086 §9). 특정문 시트가 열린 채 뒤의 인용 칩을 누르면 특정문 시트가 닫히고 인용 시트가 맨 위에 열린다. 거꾸로
+    인용 시트가 열린 채 안내의 말을 누르면 인용 시트가 닫히고 특정문 시트가 열린다. 둘 다 z-index가 같아 나중에 연 인용 시트가 특정문 시트 밑에
+    열렸다(PR #981 리뷰). 닫는 길은 각 시트의 것이라 포커스는 그 시트를 연 것으로 돌아간다."""
+    page = mobile_context.new_page()
+    _open_rite(page, f"{CITE_DAY}?rite=1")
+    _open_sheet(page, "절기에 맞는 다른 영성체후기도")
+    # 시트 밖은 화면이 가려도 누를 수 있다(뒤를 덮는 막이 없다). 가려진 칩은 스크립트로 누른다
+    page.evaluate(f"() => document.querySelector(\"{CITE_CHIP}\").click()")
+    page.wait_for_selector("#cite-sheet:not([hidden])", timeout=8_000)
+    page.wait_for_selector(SHEET, state="hidden")
+    page.wait_for_timeout(400)
+    assert _on_top(page, "#cite-sheet")
+    # 거꾸로: 인용 시트가 열린 채 안내의 말을 누른다
+    page.evaluate("""() => [...document.querySelectorAll('.rite-propers-link')]
+        .find(e => e.textContent === '절기에 맞는 다른 축복문').click()""")
+    page.wait_for_selector(f"{SHEET}:not([hidden])")
+    page.wait_for_function("() => document.getElementById('cite-sheet').hidden")
+    page.wait_for_timeout(400)
+    assert page.inner_text("#propers-sheet-title") == "축복문"
+    assert _on_top(page, SHEET)
+    assert not page.evaluate("() => document.documentElement.classList.contains('cite-sheet-open')")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(SHEET, state="hidden")
+    assert page.evaluate("() => document.activeElement.textContent") == "절기에 맞는 다른 축복문"
+
+
+def test_one_escape_closes_the_settings_above_the_propers_sheet_first(desktop_context):
+    """특정문 시트가 열린 채 연 설정 팝오버는 Esc 한 번에 팝오버만 닫히고 시트는 열린 채다. 다음 Esc가 시트를 닫고 포커스는 누른 말로 돌아간다.
+    시트의 틀이 Esc를 따로 받아 같은 Esc가 두 층을 닫았다(PR #981 리뷰). 이제 시트는 app.js의 Esc 차례에서 위의 층 다음에 닫힌다."""
+    page = desktop_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    _open_sheet(page, "절기에 맞는 다른 축복문")
+    page.evaluate("() => document.querySelector('#settings-anchor .settings-btn').click()")
+    page.locator(".settings-popover").wait_for(state="visible")
+    page.keyboard.press("Escape")
+    page.locator(".settings-popover").wait_for(state="hidden")
+    page.wait_for_timeout(400)
+    assert page.locator(SHEET).is_visible()
+    assert not page.evaluate("() => document.getElementById('propers-sheet').classList.contains('propers-sheet-closing')")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(SHEET, state="hidden")
+    assert page.evaluate("() => document.activeElement.textContent") == "절기에 맞는 다른 축복문"
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_propers_link_wraps_with_the_text_and_takes_keys(browser, width):
+    """안내 안의 말은 글과 함께 줄바꿈한다. <button>은 inline-block이라 말이 통째로 다음 줄로 내려가고 앞 줄이 일찍 끊겼다(PR #981 리뷰).
+    「절기에 맞는 다른 영성체후기도」는 두 줄에 걸치고, 첫 조각은 앞 글과 같은 줄에서 이어진다(위아래 여백이 있어 가운데 높이를 비교한다). Enter와 Space로도 시트가 열린다."""
+    ctx = browser.new_context(viewport={"width": width, "height": 700}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_rite(page, f"{DAY}?rite=1")
+        phrase = "절기에 맞는 다른 영성체후기도"
+        link = page.locator(f".rite-rubric .rite-propers-link:text-is('{phrase}')")
+        link.scroll_into_view_if_needed()
+        facts = link.evaluate("""(e) => { const rects = [...e.getClientRects()];
+            const r = document.createRange();
+            r.setStart(e.parentElement.firstChild, 0); r.setEnd(e.parentElement.firstChild, e.parentElement.firstChild.length);
+            const before = [...r.getClientRects()].pop();
+            return { tag: e.tagName, display: getComputedStyle(e).display, role: e.getAttribute('role'), tabindex: e.tabIndex,
+                     rects: rects.length, sameLine: Math.abs((rects[0].top + rects[0].bottom) - (before.top + before.bottom)) < 4 }; }""")
+        assert facts["tag"] == "SPAN" and facts["display"] == "inline" and facts["role"] == "button" and facts["tabindex"] == 0, facts
+        assert facts["rects"] == 2 and facts["sameLine"], facts
+        # 줄 높이는 그대로다: 단추가 있는 안내와 같은 글자 크기의 다른 안내의 줄 간격이 같다
+        heights = page.evaluate("""() => { const lh = (p) => parseFloat(getComputedStyle(p).lineHeight);
+            const withLink = document.querySelector('.rite-propers-link').parentElement;
+            const r = withLink.getBoundingClientRect().height / lh(withLink); return Math.abs(r - Math.round(r)) < 0.05; }""")
+        assert heights
+        link.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector(f"{SHEET}:not([hidden])")
+        assert page.inner_text("#propers-sheet-title") == "영성체후기도"
+        page.wait_for_timeout(400)
+        page.keyboard.press("Escape")
+        page.wait_for_selector(SHEET, state="hidden")
+        assert page.evaluate("() => document.activeElement.textContent") == phrase
+        scroll = page.evaluate("() => scrollY")
+        page.keyboard.press(" ")
+        page.wait_for_selector(f"{SHEET}:not([hidden])")
+        assert page.evaluate("() => scrollY") == scroll   # Space가 화면을 내리지 않았다
+    finally:
+        ctx.close()
