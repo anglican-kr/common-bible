@@ -1,6 +1,7 @@
 ---
 date: 2026-12-16
 branch: feat/drive-sync-stage5
+pr: 973
 title: "feat: 읽은 때의 기록을 사용자 자료 DB로 옮기기"
 ---
 
