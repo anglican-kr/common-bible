@@ -644,6 +644,12 @@ test("titles compare without hanja, brackets and spaces", () => {
   assert.strictEqual(ctx.eucharistChipTitle("책망가責望歌"), "책망가");
   assert.strictEqual(ctx.eucharistChipTitle("책망가(責望歌)"), "책망가");
   assert.strictEqual(ctx.eucharistChipTitle("십자가 찬가"), "십자가 찬가");
+  // 라틴어와 영어 이름도 괄호에 넣는다(데이터 2026-12-16). 칩과 열쇠는 같다
+  for (const [before, after, chip] of [["기리에 Kyrie Eleison", "기리에(Kyrie Eleison)", "기리에"], ["파 송 Dismissal", "파송(Dismissal)", "파송"],
+    ["사도신경 Apostles' Creed", "사도신경(Apostles' Creed)", "사도신경"], ["거룩하신 하느님 Trisagion", "거룩하신 하느님(Trisagion)", "거룩하신 하느님"]]) {
+    assert.strictEqual(ctx.eucharistKey(before), ctx.eucharistKey(after), before);
+    assert.strictEqual(ctx.eucharistChipTitle(after), chip, after);
+  }
   // 한자가 아닌 괄호는 그대로다
   assert.strictEqual(ctx.eucharistChipTitle("참회연도(1)"), "참회연도(1)");
 });

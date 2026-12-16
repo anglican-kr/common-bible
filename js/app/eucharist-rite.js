@@ -432,12 +432,12 @@ function eucharistPickIndex(value, count) {
 
 /**
  * 고르는 묶음의 칩 글자. 인쇄된 제목에서 영어 이름, 「성찬기도 」, 한자를 뗀다(「기리에 Kyrie Eleison」 → 「기리에」, 「성찬기도 1양식」 → 「1양식」,
- * 「책망가(責望歌)」 → 「책망가」). 한자를 괄호에 넣은 제목(데이터 2026-12-16 뒤)은 괄호째 뗀다.
+ * 「책망가(責望歌)」 → 「책망가」). 한자와 라틴어 이름을 괄호에 넣은 제목(데이터 2026-12-16 뒤, 「기리에(Kyrie Eleison)」)은 괄호째 뗀다.
  * @param {string} title
  */
 function eucharistChipTitle(title) {
-  return title.replace(/^성찬기도\s+/, "").replace(/\s+[A-Za-z].*$/, "").replace(/\s*\([\u3400-\u9fff\uf900-\ufaff]+\)/g, "")
-    .replace(/[\u3400-\u9fff\uf900-\ufaff]/g, "");
+  return title.replace(/^성찬기도\s+/, "").replace(/\s*\((?:[\u3400-\u9fff\uf900-\ufaff]+|[A-Za-z][^()]*)\)/g, "")
+    .replace(/\s+[A-Za-z].*$/, "").replace(/[\u3400-\u9fff\uf900-\ufaff]/g, "");
 }
 
 /**
