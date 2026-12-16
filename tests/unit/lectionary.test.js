@@ -889,6 +889,56 @@ test("eucharistQuery: 고른 값을 정한 이름 차례로 적고, 없거나 �
     "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"]);
 });
 
+test("eucharist pick names agree across routing, analytics and lectionary", () => {
+  // 세 곳은 vm으로 자르는 블록이라 한 목록을 가져다 쓸 수 없다. 원본에서 목록을 잘라 견준다
+  const names = (src, from) => {
+    const at = src.indexOf(from);
+    assert.ok(at >= 0, `목록을 찾지 못함: ${from}`);
+    const list = src.slice(at, src.indexOf("]", at));
+    return [...list.matchAll(/"([a-z]+)"/g)].map((x) => x[1]);
+  };
+  const ROUTING = fs.readFileSync(path.join(ROOT, "js/app/routing.js"), "utf8");
+  const MASKED = fs.readFileSync(path.join(ROOT, "js/app/masked-address.js"), "utf8");
+  const lectionary = [...K("EUCHARIST_PICK_PARAMS")];
+  same(names(ROUTING, '(["form", "kyrie"'), lectionary, "routing.js parsePath");
+  // PICK_KEYS는 전례독서 화면의 고른 값(obs, track, set, collect) 뒤에 감사성찬례 예식문의 이름이 온다
+  same(names(MASKED, "const PICK_KEYS = [").slice(4), lectionary, "masked-address.js PICK_KEYS");
+  same(names(MASKED, "const PICK_KEYS = [").slice(0, 4), ["obs", "track", "set", "collect"]);
+});
+
+test("eucharistPicksOf: 고른 칩의 값만 적고 처음 값은 뺀다", () => {
+  const choice = (param, selected, extra = {}) => ({ kind: "choice", param, name: param, titles: ["a", "b", "c", "d", "e"], selected, refs: [], initial: 0, ...extra });
+  const blocks = [
+    choice("form", 1),
+    { kind: "part", title: "개회예식" },
+    choice("kyrie", 0, { values: [0, 1, 2, 3, 4] }),            // 2형식 「하지 않음」(처음 값)
+    choice("ep", 2, { values: [5, 1, 2, 3, 4] }),               // 2형식 2양식
+    choice("postcomm", 3),
+    choice("creed", 2, { initial: 2 }),                         // 그날의 처음 값(차례 2)
+    choice("invitatory", 1),                                     // 성무일과의 칩은 보지 않는다
+  ];
+  same(ctx.eucharistPicksOf(blocks), { form: 2, ep: 2, postcomm: 4 });
+  same(ctx.eucharistPicksOf([choice("form", 0)]), {});
+});
+
+test("eucharistPickAfter: 칩을 누르면 그 값만 바꾸고 형식 칩은 다른 값을 버린다", () => {
+  const choice = (param, extra = {}) => ({ kind: "choice", param, name: param, titles: ["a", "b", "c"], selected: 0, refs: [], initial: 0, ...extra });
+  const picks = { form: 2, ep: 3, kyrie: 1 };
+  same(ctx.eucharistPickAfter(picks, choice("ep", { values: [5, 1, 2, 3, 4] }), 2), { form: 2, ep: 2, kyrie: 1 });
+  same(ctx.eucharistPickAfter(picks, choice("ep", { values: [5, 1, 2, 3, 4] }), 0), { form: 2, kyrie: 1 });
+  same(ctx.eucharistPickAfter(picks, choice("form"), 0), {});
+  same(ctx.eucharistPickAfter({ ep: 3 }, choice("form"), 1), { form: 2 });
+  // 그날의 처음 값이 둘째인 칩(대림절의 기원송가): 첫째를 고르면 1을 적는다
+  same(ctx.eucharistPickAfter({}, choice("kyrie", { initial: 2 }), 0), { kyrie: 1 });
+  same(ctx.eucharistPickAfter({ kyrie: 1 }, choice("kyrie", { initial: 2 }), 2), {});
+});
+
+test("withEucharistPicks: 고른 값을 바꿔 적고 rite와 다른 쿼리는 남긴다", () => {
+  assert.strictEqual(ctx.withEucharistPicks("?rite=1&ep=9&form=2&utm_source=x&track=2", { form: 2, ep: 3 }), "?track=2&rite=1&form=2&ep=3&utm_source=x");
+  assert.strictEqual(ctx.withEucharistPicks("", {}), "?rite=1");
+  assert.strictEqual(ctx.withEucharistPicks("?collect=2&rite=1&kyrie=4", {}), "?collect=2&rite=1");
+});
+
 test("stepHref drops eucharist picks", () => {
   // 감사성찬례 탭의 날짜 이동은 설정의 형식으로 연다. 보던 형식과 고른 값을 넘기지 않는다(ADR-086 §2)
   assert.strictEqual(ctx.stepHref("2026-12-20", 1, null, "rite"), "/lectionary/2026-12-21?rite=1");
