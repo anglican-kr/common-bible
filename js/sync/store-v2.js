@@ -754,6 +754,19 @@ function _copyUnknown(out, local, remote, known) {
   }
 }
 
+// The fields of a progress file's data this build does not know, in the data's order. The merge keeps one of two copies
+// of such a field by the tie rule alone (_copyUnknown), where a build that knows it would have merged them: a device
+// whose progress file holds one is not cleaned up (4단계 계획 해석 6). Data that is no object has none.
+/**
+ * "__proto__" is left out: _copyUnknown never copies it, so no merge keeps it, and listing it would hold its device back
+ * from cleanup for good.
+ * @param {unknown} data @returns {string[]}
+ */
+function unknownReadingFields(data) {
+  if (!_isRecord(data)) return [];
+  return Object.keys(data).filter((key) => key !== "__proto__" && !_READING_KNOWN.includes(key));
+}
+
 /**
  * @param {ReadingRecord | undefined} local
  * @param {ReadingRecord | undefined} remote
@@ -1154,7 +1167,7 @@ window.syncStoreV2 = {
   fitsStorage,
   loadBookmarks, saveBookmarks, projectedBookmarksEntry,
   saveSetting, saveLastRead,
-  mergeReading, sameReading, loadReading, saveReading,
+  mergeReading, sameReading, loadReading, saveReading, unknownReadingFields,
   migrateLegacyIfNeeded,
   mergeDocs, mergeAll, remoteChanges, dataHash, docHashMatches, renewDeviceId,
   validateRemote,

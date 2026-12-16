@@ -460,6 +460,8 @@
   <script type="module" src="/js/sync/drive-files.js"></script>
   <!-- drive-book: what this device noted about the account's Drive files ("bible-drive-files", 2단계 계획 작업 4). -->
   <script type="module" src="/js/sync/drive-book.js"></script>
+  <!-- cleanup: picks the other devices' files and sync.json to delete, before cycle.js that deletes them (4단계 계획 작업 2). -->
+  <script type="module" src="/js/sync/cleanup.js"></script>
   <!-- accounts before the state machine that settles the signed-in account with it (ADR-082). -->
   <script type="module" src="/js/sync/accounts.js"></script>
   <!-- cycle: one sync cycle over the per-device files, called by the state machine (2단계 계획 작업 5). -->

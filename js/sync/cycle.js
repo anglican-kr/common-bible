@@ -12,6 +12,10 @@
 //      while the requests ran is in the doc merged. A refused save uploads nothing and notes nothing.
 //   5. Note the checksums, the base hashes (해석 1), what sync.json changed (해석 8) and what vanished (설계 6).
 //   6. Upload every own file that needs it, `sending` saved first (해석 5); the device info file last (해석 10).
+//   7. Clean up (4단계 계획 작업 4): a normal cycle that saved the merge and the record picks another device asked for
+//      deletion or unwritten for 90 days, and sync.json files unwritten for 90 days (cleanup.js pick). Before step 6 it
+//      forces every own file of the features they hold; after it, when all of those went up, it lists again and deletes
+//      what still stands (stillHolds), a device's info file last. Deleted ids leave the record (4단계 해석 1-14).
 //
 // A file goes up when its data on this device differs from its base hash (what was last merged into it or sent), when
 // it is forced, or when nothing is noted about it (해석 1). Merging another device's change alone uploads nothing.
@@ -31,6 +35,7 @@
 /** @typedef {import("../types.js").OtherFileEntry} OtherFileEntry */
 /** @typedef {import("../types.js").CycleDeps} CycleDeps */
 /** @typedef {import("../types.js").CycleOutcome} CycleOutcome */
+/** @typedef {import("../types.js").CleanupTarget} CleanupTarget */
 
 /**
  * A file to download.
@@ -40,6 +45,7 @@
  * @property {boolean} own
  * @property {"ok" | "invalid" | "failed" | null} got  null until downloaded
  * @property {unknown} data  the feature's data (sync.json: the doc) when `got` is "ok"
+ * @property {unknown} [raw]  the body's data as downloaded, before unwrap's lenient read, when `got` is "ok"
  */
 
 /**
@@ -73,6 +79,9 @@
   // A receive-only cycle lists when its last listing is this old, the change list empty or not (ADR-081 §2): the way back
   // when the listing and the confirming listing both lagged, short of the next ordinary cycle.
   const PULL_RELIST_MS = 10 * 60_000;
+  // A cleanup target that changed in the second listing, whose second listing failed or whose delete failed is not picked
+  // again for this long, on this device's clock, in this page: every pick uploads this device's files again (4단계 해석 13).
+  const CLEANUP_RETRY_MS = 60 * 60 * 1000;
   /** @type {readonly FileKind[]} what sync.json holds: every feature but the device info */
   const LEGACY_KINDS = ["bookmarks", "settings", "position", "progress", "reading-log"];
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -105,7 +114,9 @@
   /** @param {unknown} x @returns {OtherFileEntry | null} */
   function otherEntry(x) {
     if (!isRecord(x) || typeof x.name !== "string" || typeof x.md5 !== "string") return null;
-    return x.skipped === true ? { name: x.name, md5: x.md5, skipped: true } : { name: x.name, md5: x.md5 };
+    if (x.skipped === true) return { name: x.name, md5: x.md5, skipped: true };
+    // Another device's info file read at `md5` held the delete request (4단계 해석 4).
+    return x.deleteRequested === true ? { name: x.name, md5: x.md5, deleteRequested: true } : { name: x.name, md5: x.md5 };
   }
 
   // The book with every own and other entry the cycle can read; the rest count as nothing noted.
@@ -201,6 +212,45 @@
   // checksum it was listed with. Kept for the page load.
   /** @type {Map<string, string>} */
   const unreadableLogged = new Map();
+  // Logs FILE_UNREADABLE for `file` unless it was logged at the checksum listed now: the download of step 3 and the
+  // progress file the cleanup reads for unknown fields (pickCleanup) share it.
+  /** @param {DriveListedFile} file @param {string} reason @param {boolean} own */
+  function logUnreadable(file, reason, own) {
+    const md5 = file.md5 ?? "";
+    if (unreadableLogged.get(file.id) === md5) return;
+    unreadableLogged.set(file.id, md5);
+    const L = window.syncDebugLog;
+    L.log({ kind: "ERROR", event: "FILE_UNREADABLE", reason, own, fileId: L.mask("fileId", file.id) });
+  }
+
+  // A settings or position file noted skipped is read once more in a page (4단계 해석 19): unwrap reads a non-numeric _u
+  // as 0 since 4단계, so a file an earlier build skipped may merge now. One still skipped is kept here, by file id and the
+  // checksum it was read at, and not read again while the page lives.
+  /** @type {Set<string>} */
+  const skippedThisPage = new Set();
+  /** @param {DriveListedFile} f @param {ParsedName | null} parsed whether a skipped note of `f` stands */
+  const staysSkipped = (f, parsed) =>
+    !(parsed && (parsed.kind === "settings" || parsed.kind === "position")) || skippedThisPage.has(`${f.id}:${f.md5}`);
+
+  // Whether another device's progress file holds a field this build does not know, by file id and checksum (4단계 해석
+  // 6): read once a page, logged once (CLEANUP_HELD).
+  /** @type {Map<string, boolean>} */
+  const unknownFieldsSeen = new Map();
+  // When a cleanup target last failed, on this device's clock: "device:<id>" or "legacy:<file id>" (해석 13).
+  /** @type {Map<string, number>} */
+  const cleanupFailedAt = new Map();
+  // The state of a changed target's files in the second listing when CLEANUP_HELD (changed) was last logged, by retryKey:
+  // a target seen in the same state at its next pick is not logged again.
+  /** @type {Map<string, string>} */
+  const changedLogged = new Map();
+  /** @param {CleanupTarget} t */
+  const retryKey = (t) => (t.deviceId === null ? `legacy:${t.files[0]?.id}` : `device:${t.deviceId}`);
+  /** @param {string} key */
+  function waitsRetry(key) {
+    const at = cleanupFailedAt.get(key);
+    const now = Date.now();
+    return at !== undefined && now >= at && now - at < CLEANUP_RETRY_MS;
+  }
 
   /**
    * @param {CycleDeps} deps
@@ -317,6 +367,14 @@
     const legacyIds = [];
     // Another device's file of this host is listed. sync.json does not count: every device updated from 2.3.19 has one.
     let hasOthers = false;
+    // Another device's file of this host, of any kind: a later build's counts too (ADR-081 §6). Another host's file and
+    // any other name do not.
+    /** @param {string} name */
+    const ofOther = (name) => {
+      const parsed = DF.parseName(name);
+      const owner = parsed ? parsed.deviceId : DF.ownerOf(name);
+      return owner !== null && owner !== deviceId;
+    };
 
     /** @param {DriveListedFile} file @param {ParsedName | null} parsed @param {boolean} own */
     const addJob = (file, parsed, own) => {
@@ -331,7 +389,9 @@
     const track = (file, parsed, own) => {
       tracked.push(file);
       const prev = entryOf(book.others, file.id);
-      if (!(prev && prev.name === file.name && unchanged(file, prev.md5))) addJob(file, parsed, own);
+      if (!(prev && prev.name === file.name && unchanged(file, prev.md5) && (!prev.skipped || staysSkipped(file, parsed)))) {
+        addJob(file, parsed, own);
+      }
     };
 
     for (const file of listing.files) {
@@ -346,8 +406,8 @@
       }
       if (parsed.deviceId !== deviceId) {
         hasOthers = true;
-        // Another device's info file holds nothing to merge.
-        if (parsed.kind !== "device") track(file, parsed, false);
+        // Another device's info file holds nothing to merge, but its delete request (4단계 해석 4): read as the others.
+        track(file, parsed, false);
         continue;
       }
       ownIds.push(file.id);
@@ -377,7 +437,7 @@
         const prev = entryOf(book.others, f.id);
         /** @type {Job} */
         let job;
-        if (prev?.skipped && prev.name === f.name && unchanged(f, prev.md5)) {
+        if (prev?.skipped && prev.name === f.name && unchanged(f, prev.md5) && staysSkipped(f, o.parsed)) {
           // Skipped before and not changed since: not read again (해석 9).
           job = { file: f, parsed: o.parsed, own: true, got: "invalid", data: undefined };
         } else job = addJob(f, o.parsed, true);
@@ -399,21 +459,19 @@
           if (res.status === 401) { stop = "401"; return; }
           if (!is2xx(res.status)) {
             job.got = "failed";
-            const md5 = job.file.md5 ?? "";
-            if (res.unreadable && unreadableLogged.get(job.file.id) !== md5) {
-              unreadableLogged.set(job.file.id, md5);
-              L.log({ kind: "ERROR", event: "FILE_UNREADABLE", reason: label(job), own: job.own, fileId: L.mask("fileId", job.file.id) });
-            }
+            if (res.unreadable) logUnreadable(job.file, label(job), job.own);
             continue;
           }
           const data = job.parsed ? DF.unwrap(job.parsed, res.body) : (V2.validateRemote(res.body) ? res.body : null);
           if (data === null) {
             // Logged when read, and read again only once its checksum changes: once a checksum (해석 9).
             job.got = "invalid";
+            skippedThisPage.add(`${job.file.id}:${job.file.md5}`);
             L.log({ kind: "ERROR", event: "FILE_SKIPPED", reason: label(job), own: job.own, fileId: L.mask("fileId", job.file.id) });
           } else {
             job.got = "ok";
             job.data = data;
+            job.raw = job.parsed && isRecord(res.body) ? res.body.data : data;
           }
         }
       };
@@ -437,8 +495,12 @@
         const job = o.jobs.get(o.check.id);
         if (job?.got !== "ok") unconfirmed.add(o.name);
         else {
-          const hash = V2.dataHash(job.data);
-          if (hash === o.noted.sent || hash === o.noted.sending) o.ownWrite = { file: o.check, hash };
+          // The data as unwrap reads it, then as downloaded: unwrap reads a non-numeric _u as 0 (4단계 해석 19), so a
+          // body 2.3.20 sent with one matches its noted hash only as downloaded. The hash that matched is noted as sent
+          // (and base), so this device's data, written with a finite _u, differs from it and goes up again.
+          const noted = o.noted;
+          const hash = [V2.dataHash(job.data), V2.dataHash(job.raw)].find((h) => h === noted.sent || h === noted.sending);
+          if (hash !== undefined) o.ownWrite = { file: o.check, hash };
           else otherDevice = true;
         }
       }
@@ -471,8 +533,9 @@
     const needsDevice = (name) => {
       const e = entryOf(book.own, name);
       const o = ownNames.get(name);
+      // Noted at a time ahead of this device's clock: written while the clock ran fast (4단계 해석 16).
       return !e || !o || o.adopt || o.extra.length > 0 || e.deleteRequested === true || e.writtenAt === undefined ||
-        Date.now() - e.writtenAt > DEVICE_FILE_MAX_AGE_MS;
+        Date.now() - e.writtenAt > DEVICE_FILE_MAX_AGE_MS || e.writtenAt > Date.now();
     };
     const deviceName = DF.ownName("device", deviceId);
 
@@ -537,8 +600,13 @@
     const others = {};
     /** @param {DriveListedFile} file @param {Job | undefined} job */
     const note = (file, job) => {
-      if (job?.got === "ok") others[file.id] = { name: file.name, md5: file.md5 ?? "" };
-      else if (job?.got === "invalid") others[file.id] = { name: file.name, md5: file.md5 ?? "", skipped: true };
+      if (job?.got === "ok") {
+        others[file.id] = { name: file.name, md5: file.md5 ?? "" };
+        // Another device's delete request, read at this checksum (4단계 해석 4).
+        if (job.parsed?.kind === "device" && !job.own && isRecord(job.data) && job.data.deleteRequested === true) {
+          others[file.id].deleteRequested = true;
+        }
+      } else if (job?.got === "invalid") others[file.id] = { name: file.name, md5: file.md5 ?? "", skipped: true };
       else {
         const prev = entryOf(book.others, file.id);
         if (prev) others[file.id] = prev;
@@ -596,7 +664,31 @@
       return { type: "done", hasOthers, ownIds, legacyIds, legacyUnmerged, pending: [...unconfirmed], rerun: false };
     }
 
+    // ── 6a. What to clean up (4단계 해석 1, 5-7, 11, 13) ──
+    // Only when the merge and the record were saved (a refused merge returned above, a new device id too): the others'
+    // checksums noted now are what this device's doc holds (조건 1, 3). The entries passed to pick are the ones saved.
+    /** @type {{ target: CleanupTarget, needs: string[] }[]} */
+    const targets = [];
+    if (bookSaved) {
+      // A target that needs an own file not confirmed this cycle cannot have it written over (조건 5).
+      /** @param {CleanupTarget} t */
+      const waitsOwn = (t) => docFiles.some((f) => t.kinds.includes(f.kind) && unconfirmed.has(f.name));
+      const picked = await pickCleanup(deps, book, listing.files, deviceId, jobById, waitsOwn);
+      if (picked === "ended") return ended();
+      if (picked === "401") return fail("401");
+      for (const target of picked) {
+        // Every own file of the features it holds goes up this cycle, whatever the hashes say (해석 7). pickCleanup
+        // passed over a device that needs an own file not confirmed; a sync.json needs every feature, so it waits.
+        if (waitsOwn(target)) continue;
+        const needs = docFiles.filter((f) => target.kinds.includes(f.kind)).map((f) => f.name);
+        needs.forEach(force);
+        targets.push({ target, needs });
+      }
+    }
+
     // ── 6. Upload ──
+    /** @type {Set<string>} own files this cycle wrote and Drive answered with their id */
+    const sent = new Set();
     /** @type {Upload[]} */
     const queue = [];
     for (const f of docFiles) {
@@ -646,6 +738,7 @@
       // A file made this cycle whose answer could not be read: its id is unknown, so 「파일도 삭제」 right after could not
       // delete it. It stays pending until a listing names it (OWN_WRITE_FOUND).
       else if (entry.id === "") unconfirmed.add(u.name);
+      if (entry.id !== "") sent.add(u.name);
       saveBook(book, "upload");
 
       // The other files of the name, merged above, go once the kept one holds what they held (해석 6).
@@ -661,7 +754,125 @@
       }
     }
 
+    // ── 7. Clean up (4단계 해석 8-10, 13, 14) ──
+    // Only the targets whose own files all went up this cycle (조건 5). The listing is taken again and a target is
+    // deleted only when it still stands there (조건 6). sync.json first, as 「파일도 삭제」 does; a device's info file
+    // last (pick's order). A 404 counts as deleted; a 401 is the cycle's; any other failure stops the cleanup and the
+    // cycle ends done: the uploads are over, so it is no sync failure. Deleted ids leave the record's listing and other
+    // entries, so the next cycle does not take them for vanished (해석 10).
+    const ready = targets.filter((t) => t.needs.every((name) => sent.has(name))).map((t) => t.target)
+      .sort((a, b) => (a.deviceId === null ? 0 : 1) - (b.deviceId === null ? 0 : 1));
+    if (ready.length) {
+      const second = await T.listAppFiles(deps.token);
+      if (!deps.isLive("relist")) return ended();
+      L.log({ kind: "NETWORK", event: "RELIST", status: second.status, files: second.files.length });
+      if (second.status === 401) return fail("401");
+      // Not listed again, nothing is deleted. Each target waits as a changed one does: picked next cycle, it would
+      // force this device's files up again before the second listing could answer (해석 13).
+      if (!is2xx(second.status)) for (const target of ready) cleanupFailedAt.set(retryKey(target), Date.now());
+      else {
+        /** @type {Set<string>} */
+        const deleted = new Set();
+        let stopped = false;
+        for (const target of ready) {
+          const legacyFile = target.deviceId === null;
+          const what = legacyFile ? "sync.json" : "device";
+          if (!window.syncCleanup.stillHolds(listing.files, second.files, target)) {
+            const key = retryKey(target);
+            cleanupFailedAt.set(key, Date.now());
+            const state = JSON.stringify(window.syncCleanup.ofTarget(second.files, target)
+              .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((f) => [f.id, f.md5, f.version, f.modifiedTime]));
+            if (changedLogged.get(key) !== state) {
+              changedLogged.set(key, state);
+              L.log({ kind: "ACTION", event: "CLEANUP_HELD", what, reason: "changed" });
+            }
+            continue;
+          }
+          const at = legacyFile ? "delete_legacy" : "delete_stale";
+          for (const f of target.files) {
+            if (deps.accountMoved(at)) return ended();
+            const del = await T.deleteFile(deps.token, f.id);
+            if (!deps.isLive(at)) return ended();
+            L.log({ kind: "NETWORK", event: legacyFile ? "DELETE_LEGACY" : "DELETE_STALE",
+              ...(legacyFile ? {} : { file: DF.parseName(f.name)?.kind }), ok: del.ok, status: del.status,
+              fileId: L.mask("fileId", f.id) });
+            if (del.status === 401) return fail("401");
+            if (!del.ok && del.status !== 404) {
+              cleanupFailedAt.set(retryKey(target), Date.now());
+              stopped = true;
+              break;
+            }
+            deleted.add(f.id);
+            book.listed = book.listed.filter((id) => id !== f.id);
+            if (Object.hasOwn(book.others, f.id)) delete book.others[f.id];
+            saveBook(book, "cleanup");
+          }
+          if (stopped) break;
+          L.log({ kind: "ACTION", event: "CLEANUP", what, reason: target.why, files: target.files.length });
+        }
+        // What is left on Drive after the cleanup, by the second listing: 「파일도 삭제」 goes by it (해석 14).
+        hasOthers = second.files.some((f) => !deleted.has(f.id) && ofOther(f.name));
+        legacyIds.splice(0, legacyIds.length, ...legacyIds.filter((id) => !deleted.has(id)));
+      }
+    }
+
     return { type: "done", hasOthers, ownIds, legacyIds, legacyUnmerged, pending: [...unconfirmed], rerun: false };
+  }
+
+  // The targets to clean up this cycle (4단계 해석 5, 6, 11, 13): pick's choice over the listing and the saved entries,
+  // less those that failed within CLEANUP_RETRY_MS, the devices that need an own file not confirmed this cycle
+  // (`waitsOwn`) and the devices whose progress file holds a field this build does not know. Such a device is left out
+  // and pick asked again, so it does not keep the next one waiting. The progress file is the one this cycle downloaded,
+  // or is downloaded now; the result is kept by file id and checksum for the page. A download that fails leaves the
+  // device out of this cycle only; a body that is no JSON is logged as step 3 logs it.
+  /**
+   * @param {CycleDeps} deps @param {FilesBook} book @param {DriveListedFile[]} files @param {string} deviceId
+   * @param {Map<string, Job>} jobById @param {(target: CleanupTarget) => boolean} waitsOwn
+   * @returns {Promise<CleanupTarget[] | "ended" | "401">}
+   */
+  async function pickCleanup(deps, book, files, deviceId, jobById, waitsOwn) {
+    const DF = window.syncDriveFiles, V2 = window.syncStoreV2, T = window.syncTransport, L = window.syncDebugLog;
+    /** @type {Set<string>} device ids left out */
+    const out = new Set();
+    for (;;) {
+      // A file left out has no entry: pick reads its device as not merged, and a sync.json as not to delete.
+      const others = Object.fromEntries(Object.entries(book.others).filter(([id, e]) => {
+        if (e.name === DF.legacyName()) return !waitsRetry(`legacy:${id}`);
+        const owner = DF.ownerOf(e.name);
+        return owner === null || (!out.has(owner) && !waitsRetry(`device:${owner}`));
+      }));
+      const picked = window.syncCleanup.pick({ files, others, deviceId });
+      const device = picked.devices[0];
+      // A device left out and picked again (pick reading entries otherwise than this filter) ends the loop.
+      if (!device || out.has(/** @type {string} */ (device.deviceId))) return picked.legacy;
+      if (waitsOwn(device)) { out.add(/** @type {string} */ (device.deviceId)); continue; }
+      let held = false;
+      for (const f of device.files) {
+        const parsed = DF.parseName(f.name);
+        if (parsed?.kind !== "progress") continue;
+        const key = `${f.id}:${f.md5}`;
+        let unknown = unknownFieldsSeen.get(key);
+        if (unknown === undefined) {
+          const job = jobById.get(f.id);
+          let data = job?.got === "ok" ? job.data : null;
+          if (data === null) {
+            const res = await T.downloadFile(deps.token, f.id);
+            if (!deps.isLive("cleanup_check")) return "ended";
+            L.log({ kind: "NETWORK", event: "DOWNLOAD", file: "progress", own: false, fileId: L.mask("fileId", f.id), status: res.status });
+            if (res.status === 401) return "401";
+            if (res.unreadable) logUnreadable(f, "progress", false);
+            data = is2xx(res.status) ? DF.unwrap(parsed, res.body) : null;
+          }
+          if (data === null) { held = true; continue; }
+          unknown = V2.unknownReadingFields(data).length > 0;
+          unknownFieldsSeen.set(key, unknown);
+          if (unknown) L.log({ kind: "ACTION", event: "CLEANUP_HELD", what: "device", reason: "unknown_field", fileId: L.mask("fileId", f.id) });
+        }
+        if (unknown) held = true;
+      }
+      if (!held) return [...picked.legacy, device];
+      out.add(/** @type {string} */ (device.deviceId));
+    }
   }
 
   // 「파일도 삭제」 after a cycle (해석 11의 4-5). The state machine runs it under the sync lock right after run(), with
@@ -745,7 +956,7 @@
     return { ok: true };
   }
 
-  window.syncCycle = { run, finishDelete, PULL_RELIST_MS };
+  window.syncCycle = { run, finishDelete, PULL_RELIST_MS, CLEANUP_RETRY_MS };
 })();
 
 // Marker so TypeScript treats this file as an ES module, as the other sync files (store-v2.js).

@@ -685,6 +685,7 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null, 
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   vm.runInContext(DRIVE_FILES_SOURCE(), ctx, { filename: "drive-files.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(CLEANUP_PATH, "utf8")), ctx, { filename: "cleanup.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
   // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
   vm.runInContext(`(function () {\n${TRANSPORT_SOURCE}\n})();`, ctx, { filename: "transport.js" });
@@ -745,8 +746,10 @@ export function startAccountPage(p) {
 // that goes up by one at each write, and createdTime and modifiedTime from the world's clock (one second a write).
 //   - requests: every request, as { who (the device's token), kind: "list" | "download" | "update" | "create" |
 //     "delete" | "changes" | "start_token", id?, name? }.
-//   - put(name, body, { createdTime? }) writes a file as another build or device would (body: a value, or a string kept as
-//     it is); set(id, body) rewrites it; remove(id) deletes it.
+//   - put(name, body, { createdTime?, modifiedTime? }) writes a file as another build or device would (body: a value, or a
+//     string kept as it is; the times are ISO strings, by default the world's clock; modifiedTime: null leaves the
+//     file's modifiedTime out of the listing); set(id, body) rewrites it; remove(id) deletes it.
+//   - advance(ms) moves the world's clock forward: the writes after it get that later time.
 //   - The change list (ADR-081 §2): every create, write and delete, by a device or by the helpers above, adds one change
 //     (`changes`, by file id). `changes/startPageToken` answers "ptok-<the count so far>" (`pageToken(n)`; not a bare number,
 //     so a test can look for it in the log); `changes?pageToken=ptok-<n>` answers the changes after n, a page of
@@ -758,21 +761,22 @@ export function startAccountPage(p) {
 //     between the token and the listing). freezeInList(id) makes the listing show that file's metadata as it is now
 //     (its checksum, version and time) until freezeInList(id, false): a listing that lags behind a write.
 //   - failList(status), failDownload(id, status), failUpload(name, status) answer with `status` until called again with
-//     null; loseResponse(name) applies the next upload of that name and answers as a dropped connection (status 0);
-//     holdUpload(name) and holdDownload(id) hold the next such request until `release()` (`reached` resolves when it
+//     null; failDelete(id, status) does the same for that file's delete request (status 0: the request throws, a dropped
+//     connection; null: the file's delete is answered as usual again); loseResponse(name) applies the next upload of that name and answers as a dropped connection (status 0);
+//     holdUpload(name), holdDownload(id) and holdDelete(id) hold the next such request until `release()` (`reached` resolves when it
 //     arrives); hideFromList(id) leaves a file out of the listing (a listing that lags); pageSize is the files a page.
 
 export function makeDriveWorld() {
   let seq = 0;
   let clock = Date.UTC(2026, 11, 15, 0, 0, 0);
-  /** @type {Map<string, { id: string, name: string, text: string, md5: string, version: number, createdTime: string, modifiedTime: string }>} */
+  /** @type {Map<string, { id: string, name: string, text: string, md5: string, version: number, createdTime: string, modifiedTime: string | null }>} */
   const files = new Map();
   /** @type {{ who: string, kind: string, id?: string, name?: string }[]} */
   const requests = [];
   const hooks = {
     list: /** @type {number | null} */ (null),
-    download: new Map(), upload: new Map(), lose: new Set(), hidden: new Set(),
-    holdUpload: new Map(), holdDownload: new Map(),
+    download: new Map(), delete: new Map(), upload: new Map(), lose: new Set(), hidden: new Set(),
+    holdUpload: new Map(), holdDownload: new Map(), holdDelete: new Map(),
     /** @type {Map<string, { md5: string, version: number, modifiedTime: string }>} the metadata a lagging listing shows */
     frozen: new Map(),
     changes: /** @type {[number, string] | null} */ (null), startToken: /** @type {[number, string] | null} */ (null),
@@ -798,10 +802,10 @@ export function makeDriveWorld() {
   });
   const meta = (f) => JSON.stringify({ id: f.id, version: String(f.version), md5Checksum: f.md5 });
 
-  function create(name, text, createdTime) {
+  function create(name, text, createdTime, modifiedTime) {
     const id = `f${++seq}`;
     const now = tick();
-    const f = { id, name, text, md5: md5(text), version: 1, createdTime: createdTime ?? now, modifiedTime: now };
+    const f = { id, name, text, md5: md5(text), version: 1, createdTime: createdTime ?? now, modifiedTime: modifiedTime === undefined ? now : modifiedTime };
     files.set(id, f);
     changes.push(id);
     return f;
@@ -824,7 +828,9 @@ export function makeDriveWorld() {
     pageSize: 1000,
     /** The change list's token after `n` changes. @param {number} n */
     pageToken: (n) => `ptok-${n}`,
-    put(name, body, { createdTime } = {}) { return create(name, textOf(body), createdTime).id; },
+    put(name, body, { createdTime, modifiedTime } = {}) { return create(name, textOf(body), createdTime, modifiedTime).id; },
+    /** Moves the world's clock forward by `ms`. @param {number} ms */
+    advance(ms) { clock += ms; },
     set(id, body) { rewrite(/** @type {any} */ (files.get(id)), textOf(body)); },
     remove(id) { drop(id); },
     byName(name) { return [...files.values()].filter((f) => f.name === name); },
@@ -838,6 +844,7 @@ export function makeDriveWorld() {
     failList(status = 500) { hooks.list = status; },
     failDownload(id, status = 500) { if (status === null) hooks.download.delete(id); else hooks.download.set(id, status); },
     failUpload(name, status = 500) { if (status === null) hooks.upload.delete(name); else hooks.upload.set(name, status); },
+    failDelete(id, status = 500) { if (status === null) hooks.delete.delete(id); else hooks.delete.set(id, status); },
     loseResponse(name) { hooks.lose.add(name); },
     hideFromList(id, hidden = true) { if (hidden) hooks.hidden.add(id); else hooks.hidden.delete(id); },
     freezeInList(id, frozen = true) {
@@ -847,6 +854,7 @@ export function makeDriveWorld() {
     },
     holdUpload(name) { const g = gate(); hooks.holdUpload.set(name, g); return g; },
     holdDownload(id) { const g = gate(); hooks.holdDownload.set(id, g); return g; },
+    holdDelete(id) { const g = gate(); hooks.holdDelete.set(id, g); return g; },
     failChanges(status = 500, body = "{}") { hooks.changes = status === null ? null : [status, body]; },
     failStartToken(status = 500, body = "{}") { hooks.startToken = status === null ? null : [status, body]; },
     /** `n` changes of the account's other Drive files: they move the change list on and fill its pages with nothing. */
@@ -896,7 +904,7 @@ export function makeDriveWorld() {
             const seen = hooks.frozen.get(f.id) ?? f;
             return {
               id: f.id, name: f.name, md5Checksum: seen.md5, version: String(seen.version),
-              createdTime: f.createdTime, modifiedTime: seen.modifiedTime,
+              createdTime: f.createdTime, ...(seen.modifiedTime === null ? {} : { modifiedTime: seen.modifiedTime }),
             };
           }),
         }));
@@ -914,6 +922,13 @@ export function makeDriveWorld() {
       if (m && method === "DELETE") {
         const id = decodeURIComponent(m[1]);
         requests.push({ who, kind: "delete", id });
+        const held = hooks.holdDelete.get(id);
+        if (held) { hooks.holdDelete.delete(id); held.reach(); await held.released; }
+        if (hooks.delete.has(id)) {
+          const status = hooks.delete.get(id);
+          if (status === 0) throw new TypeError("Failed to fetch");
+          return answer(status, "{}");
+        }
         if (!files.has(id)) return answer(404, "{}");
         drop(id);
         return answer(204, "");
@@ -946,14 +961,15 @@ export function makeDriveWorld() {
 
 const DRIVE_FILES_SOURCE = () => stripEsmMarker(fs.readFileSync(DRIVE_FILES_PATH, "utf8"));
 const CYCLE_PATH = path.resolve(__dirname, "../../js/sync/cycle.js");
+const CLEANUP_PATH = path.resolve(__dirname, "../../js/sync/cleanup.js");
 /** The account hash every device of a world signs in with. */
 export const DEVICE_ACCOUNT = "a".repeat(32);
 
-// One device: the real store-v2.js, drive-files.js, drive-book.js, accounts.js, transport.js and cycle.js in one vm
-// context on its own localStorage, talking to `world` with the token "tok-<name>". `storage` (plain key → value) starts a
-// new device with that storage, a copy: a device restored from another's backup. `shareWith` loads the same device again
-// (a reload) on the same localStorage and clock. `clock.now` is the device's clock (Date.now). app.js's start runs:
-// migrateLegacyIfNeeded.
+// One device: the real store-v2.js, drive-files.js, drive-book.js, cleanup.js, accounts.js, transport.js and cycle.js in
+// one vm context on its own localStorage, talking to `world` with the token "tok-<name>". `storage` (plain key → value)
+// starts a new device with that storage, a copy: a device restored from another's backup. `shareWith` loads the same
+// device again (a reload) on the same localStorage and clock. `clock.now` is the device's clock (Date.now). app.js's
+// start runs: migrateLegacyIfNeeded.
 //   run(opts) runs syncCycle.run with deps whose apply does saveLocal and applyToLegacyKeys; opts overrides pull,
 //   isLive, accountMoved, apply, appVersion. A receive-only run gets the device's change-list holder (`changes`, one per
 //   device as the state machine keeps one per page) unless opts.changes gives another (null: none). `last` holds this
@@ -1007,6 +1023,7 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   vm.runInContext(DRIVE_FILES_SOURCE(), ctx, { filename: "drive-files.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(CLEANUP_PATH, "utf8")), ctx, { filename: "cleanup.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
   // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
   vm.runInContext(`(function () {\n${TRANSPORT_SOURCE}\n})();`, ctx, { filename: "transport.js" });

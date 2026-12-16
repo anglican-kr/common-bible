@@ -145,30 +145,74 @@ test("unwrap: the shape of each feature", () => {
   assert.equal(of("device", "x"), null);
 });
 
-test("unwrap: a setting or the reading position without a numeric _u, or a tombstone that is no number, skips the file", () => {
+// A settings or reading position file an earlier build uploaded with a _u that is no finite number is read with _u 0
+// (4단계 계획 해석 19, ADR-081 §2), the rule ownFiles writes by: skipped, such a file kept its device from ever being
+// cleaned up and a device that lost its file record from confirming its own settings file.
+test("unwrap reads a setting whose _u is a string, null or missing with _u 0, and leaves out a setting that is a string, an array or null", () => {
+  const { files } = prod();
+  const parsed = files.parseName(`settings-${DEV}.json`);
+  const data = {
+    theme: { v: "dark" }, fontSize: { v: 18, _u: "1" }, lineHeight: { v: 1.8, _u: null }, font: { v: "serif", _u: NaN },
+    kept: { v: 1, _u: 21 }, word: "big", list: [1, 2], nothing: null,
+  };
+  const body = { schemaVersion: 1, deviceId: DEV, data };
+  const before = JSON.stringify(body);
+  assert.deepEqual(plain(files.unwrap(parsed, body)), {
+    theme: { v: "dark", _u: 0 }, fontSize: { v: 18, _u: 0 }, lineHeight: { v: 1.8, _u: 0 }, font: { v: "serif", _u: 0 },
+    kept: { v: 1, _u: 21 },
+  });
+  assert.equal(JSON.stringify(body), before, "받은 본문은 그대로");
+  assert.notEqual(files.unwrap(parsed, body), data, "새 객체");
+  // A key "__proto__" stays an entry, as ownFiles keeps it.
+  const proto = JSON.parse('{"__proto__": {"v": 1}}');
+  assert.ok(Object.hasOwn(files.unwrap(parsed, { schemaVersion: 1, deviceId: DEV, data: proto }), "__proto__"));
+  assert.deepEqual(plain(files.unwrap(parsed, { schemaVersion: 1, deviceId: DEV, data: {} })), {});
+});
+
+test("unwrap reads a reading position whose _u is no finite number with _u 0", () => {
+  const { files } = prod();
+  const parsed = files.parseName(`position-${DEV}.json`);
+  const v = { bookId: "gen", chapter: 1 };
+  for (const u of [undefined, null, "5", Infinity, NaN]) {
+    const data = u === undefined ? { v } : { v, _u: u };
+    const body = { schemaVersion: 1, deviceId: DEV, data };
+    assert.deepEqual(plain(files.unwrap(parsed, body)), { v, _u: 0 }, String(u));
+    assert.equal(Object.hasOwn(body.data, "_u") ? body.data._u : undefined, u, "받은 본문은 그대로");
+  }
+  assert.deepEqual(plain(files.unwrap(parsed, { schemaVersion: 1, deviceId: DEV, data: {} })), { _u: 0 });
+  const good = { v, _u: 7 };
+  const read = files.unwrap(parsed, { schemaVersion: 1, deviceId: DEV, data: good });
+  assert.deepEqual(plain(read), { v, _u: 7 });
+  assert.notEqual(read, good, "새 객체");
+});
+
+test("a settings file whose data is no object, and a file of another schemaVersion or another deviceId, is still skipped", () => {
+  const { files } = prod();
+  for (const kind of ["settings", "position"]) {
+    const parsed = files.parseName(`${kind}-${DEV}.json`);
+    for (const data of [[{ v: 1 }], "dark", null, 3, undefined]) {
+      assert.equal(files.unwrap(parsed, { schemaVersion: 1, deviceId: DEV, data }), null, `${kind} ${JSON.stringify(data)}`);
+    }
+    const good = kind === "settings" ? { theme: { v: "dark" } } : { v: null };
+    assert.equal(files.unwrap(parsed, { schemaVersion: 2, deviceId: DEV, data: good }), null);
+    assert.equal(files.unwrap(parsed, { schemaVersion: 1, deviceId: OTHER, data: good }), null);
+    assert.notEqual(files.unwrap(parsed, { schemaVersion: 1, deviceId: DEV, data: good }), null);
+  }
+});
+
+// Read as 0, a tombstone time would bring the bookmark back; the file stays skipped.
+test("a bookmark file with a tombstone that is no number is still skipped", () => {
   const { files, store } = prod();
-  const of = (kind, data) => files.unwrap(files.parseName(`${kind}-${DEV}.json`), { schemaVersion: 1, deviceId: DEV, data });
-  // What the merge would do with them: a value with no time stands over the empty default, and a tombstone that is no
-  // number drops the bookmark here without leaving a tombstone (the time of death is NaN).
+  const of = (data) => files.unwrap(files.parseName(`bookmarks-${DEV}.json`), { schemaVersion: 1, deviceId: DEV, data });
+  // What the merge would do with it: a tombstone that is no number drops the bookmark here without leaving a tombstone
+  // (the time of death is NaN).
   const local = { bookmarks: { items: { b: { id: "b", type: "bookmark", parentId: null, _order: 0, _u: 5 } }, tombstones: {} }, settings: {}, lastRead: { v: null, _u: 0 } };
-  const merged = plain(store.mergeAll(local, [
-    files.docFrom("settings", { theme: { v: "dark" } }),
-    files.docFrom("bookmarks", { items: {}, tombstones: { b: "x" } }),
-  ]));
-  assert.deepEqual(merged.settings.theme, { v: "dark" });
+  const merged = plain(store.mergeAll(local, [files.docFrom("bookmarks", { items: {}, tombstones: { b: "x" } })]));
   assert.deepEqual(merged.bookmarks, { items: {}, tombstones: {} });
 
-  assert.equal(of("settings", { theme: { v: "dark" } }), null);
-  assert.equal(of("settings", { fontSize: "big" }), null);
-  assert.equal(of("settings", { fontSize: { v: 18, _u: "1" } }), null);
-  assert.notEqual(of("settings", { fontSize: { v: 18, _u: 0 }, retired: { v: null, _u: 5 } }), null);
-  assert.notEqual(of("settings", {}), null);
-  assert.equal(of("position", {}), null);
-  assert.equal(of("position", { v: { bookId: "gen", chapter: 1 } }), null);
-  assert.notEqual(of("position", { v: null, _u: 0 }), null);
-  assert.equal(of("bookmarks", { items: {}, tombstones: { b: "x" } }), null);
-  assert.equal(of("bookmarks", { items: {}, tombstones: { b: null } }), null);
-  assert.notEqual(of("bookmarks", { items: { a: { _u: 1 } }, tombstones: { b: 5 } }), null);
+  assert.equal(of({ items: {}, tombstones: { b: "x" } }), null);
+  assert.equal(of({ items: {}, tombstones: { b: null } }), null);
+  assert.notEqual(of({ items: { a: { _u: 1 } }, tombstones: { b: 5 } }), null);
 });
 
 // ── ownFiles ────────────────────────────────────────────────────────────────
@@ -363,6 +407,18 @@ test("round trip: mergeAll(an empty doc, docFrom of each own file) holds the doc
   assert.deepEqual(syncedPart(merged), expected);
   assert.deepEqual(plain(merged.settings.fontSize), { v: 18, _u: 0 });
   assert.equal(Object.hasOwn(merged, "futureTop"), false);
+});
+
+test("unwrap gives what ownFiles wrote back unchanged", () => {
+  const { files } = prod();
+  const doc = fullDoc();
+  doc.settings.broken = { v: 1 };
+  doc.settings.word = "big";
+  doc.lastRead = { v: { bookId: "gen", chapter: 3 } };
+  for (const f of files.ownFiles(doc, DEV)) {
+    const body = JSON.parse(files.wrap(DEV, f.data));
+    assert.deepEqual(plain(files.unwrap(files.parseName(f.name), body)), plain(f.data), f.name);
+  }
 });
 
 test("round trip: the same result in any order of the files", () => {

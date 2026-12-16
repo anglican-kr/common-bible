@@ -112,6 +112,8 @@ function _format(e, baseTs) {
   if (e.from)       parts.push(`${e.from}→${e.to ?? "?"}`);
   if (e.state)      parts.push(`state:${e.state}`);
   if (e.at)         parts.push(`at:${e.at}`);            // where a stopped sync cycle stopped (SYNC_ABORTED)
+  // What a cleanup deleted or held (CLEANUP, CLEANUP_HELD in cycle.js): "device" or "sync.json", never a file name or id.
+  if (e.what)       parts.push(`what:${e.what}`);
   if (e.reason)     parts.push(`reason:${e.reason}`);
   if (e.status != null) parts.push(`http:${e.status}`); // 0 = network error / unreadable body — shown too
   if (e.ok !== undefined) parts.push(`ok:${e.ok}`);
