@@ -518,6 +518,14 @@ export interface SyncStoreV2 {
   sameReading: (a: { reading?: unknown }, b: { reading?: unknown }) => boolean;
   loadReading: () => ReadingRecord;
   saveReading: (reading: ReadingRecord) => SaveOutcome;
+  /** Whether a value is a well-formed read log entry. */
+  isLogEntry: (x: unknown) => x is ReadingLogEntry;
+  /** Every entry of both sides, an identical entry once, in a settled order. */
+  mergeLog: (a: unknown, b: unknown) => ReadingLogEntry[];
+  /** A copy of the doc without reading.log, and that field's well-formed entries; the doc given is not changed. */
+  splitLog: (doc: SyncDoc) => { doc: SyncDoc; log: ReadingLogEntry[] };
+  /** Takes the entry (same JSON) out of the old field and saves; null, writing nothing, when it is not there. */
+  dropLogEntry: (entry: ReadingLogEntry) => SaveOutcome | null;
   /** The fields of a progress file's data this build does not know (not counts, partial, cheered, log); [] for data that is no object. */
   unknownReadingFields: (data: unknown) => string[];
   migrateLegacyIfNeeded: () => void;
