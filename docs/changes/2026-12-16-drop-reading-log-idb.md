@@ -1,4 +1,5 @@
 ---
+pr: 988
 date: 2026-12-16
 branch: docs/drop-reading-log-idb
 title: "docs: 닫은 #919의 브랜치 삭제 기록"
