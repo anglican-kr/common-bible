@@ -195,7 +195,8 @@ const EUCHARIST_RUBRIC_TEXT = new Map([
   ["집전자는 다음이나 다른 알맞은 기도를 할 수 있다.", "집전자는 다음이나 다른 알맞은 기도를 할 수 있습니다."],
   // 십계명(326-328쪽)
   ["십계명은 사순절이나 참회의 절기에 죄의 고백을 대신하여 할 수 있다.", "십계명은 사순절이나 참회의 절기에 죄의 고백을 대신하여 할 수 있습니다."],
-  ["여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드린다.", "여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드립니다."],  // 특별절기 예식(110-146쪽). 성지주일의 해 안내(「가해」 등)는 조립이 싣지 않는다
+  ["여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드린다.", "여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드립니다."],
+  // 특별절기 예식(110-146쪽). 성지주일의 해 안내(「가해」 등)는 조립이 싣지 않는다
   ["성찬례는 통상대로 진행하며 신앙고백, 평화의 인사와 축복기도는 생략한다. 지금까지 성막에 모셔 둔 성체는 이 날 성찬례에서 모두 영한다. 성금요일 영성체를 위해 새로운 성체를 넉넉히 축성한다. 이제부터 부활밤 예식 전까지 시편 끝에 하는 송영은 생략한다. 예식 이후 부활밤 예식 전까지 성찬례는 드리지 않는다.",
     "성찬례는 통상대로 진행하며 신앙고백, 평화의 인사와 축복기도는 생략합니다. 지금까지 성막에 모셔 둔 성체는 이 날 성찬례에서 모두 영합니다. 성금요일 영성체를 위해 새로운 성체를 넉넉히 축성합니다. 이제부터 부활밤 예식 전까지 시편 끝에 하는 송영은 생략합니다. 예식 이후 부활밤 예식 전까지 성찬례는 드리지 않습니다."],
   ["세족례를 지킨다면 설교 후에 다음 말로 시작한다.", "세족례를 지킨다면 설교 후에 다음 말로 시작합니다."],
@@ -307,13 +308,18 @@ const EUCHARIST_ALLELUIA_OR = /^(알렐루야, 알렐루야\.?)\s*\(또는 [^()]
  * - `endAfter`: 일반 예식문이 끝나는 소제목(그 뒤에 넣는 예식의 소제목은 싣는다).
  * - `only`: 이 예식만 싣는다. 형식 칩을 두지 않는다.
  * - `propers`: 특정문처럼 쓰는 예식의 부(부활밤 145-146쪽 「성찬의 전례」). 그 부는 따로 싣지 않는다.
- * - `readings`: 예식에 인쇄된 성서독서 표를 그날의 독서로 채운다. `plain`은 복음을 통상적인 응답 없이(성 금요일 125쪽 「수난복음 전후에는
- *   통상적인 응답을 생략하고」), `rite`는 1형식 복음서의 글과 함께 싣는다. 없으면 표를 싣지 않는다(일반 예식문의 말씀의 전례가 맡는다).
+ * - `readings`: 예식에 인쇄된 성서독서 표를 그날의 독서로 채운다. `plain`은 복음 본문만(앞에 수난복음의 말, `passionGospel`), `rite`는
+ *   1형식 복음서의 글과 함께 싣는다. 없으면 표를 싣지 않는다(일반 예식문의 말씀의 전례가 맡는다).
+ * - `numbered`: false면 예식의 성서독서 표 자리의 독서에 번호를 붙여 알리는 말(「1독서는 (   )의 말씀입니다.」)을 싣지 않는다. 부활밤은
+ *   구약 독서 일곱 뒤의 서신이라 번호가 맞지 않고, 기도서는 알리는 말을 따로 적지 않았다(141-142쪽). 응답은 통상대로 싣는다.
+ * - `passionGospel`: 복음은 수난복음이다. 통상적인 인사, 알리는 말, 응답 대신 † 「우리 주 예수 그리스도의 수난복음입니다.」로 시작한다
+ *   (성지주일 119쪽, 성 금요일 125쪽 「수난복음 … 통상적인 인사와 응답은 생략하고 … “우리 주 예수 그리스도의 수난복음입니다.” 하는 말로
+ *   시작한다」). 성지주일은 일반 예식문의 복음서 소제목에, 성 금요일은 예식의 성서독서 표 자리에 적용한다.
  * - `gloria`: 이 소제목 아래에 1형식의 영광송을 싣는다(부활밤 141쪽 「영광송을 시작한다」).
  * - `easter`: 부활절기로 본다(부활밤의 알렐루야 파송).
  * @type {Readonly<Record<string, {
  *   before?: boolean, startAt?: string, omit?: string[], insertAfter?: Record<string, string[]>, endAfter?: string, only?: boolean,
- *   propers?: string, readings?: "plain" | "rite", gloria?: string, easter?: boolean,
+ *   propers?: string, readings?: "plain" | "rite", numbered?: boolean, passionGospel?: boolean, gloria?: string, easter?: boolean,
  * }>>}
  */
 const SPECIAL_JOINS = {
@@ -322,20 +328,24 @@ const SPECIAL_JOINS = {
   // 112쪽 「개회예식에서 죄의 고백은 생략한다」, 「설교 후에 재의 예식을 시작한다」, 115쪽 「교회와 세상을 위한 기도를 생략하고 평화의 인사로」
   "ash-wednesday": { omit: ["죄의 고백", "신앙고백", "교회와 세상을 위한 기도"], insertAfter: { 설교: ["재 축복", "참회연도"] } },
   // 119쪽 「입당성가를 부르고 본기도로 성찬례를 시작한다.」
-  "palm-sunday": { before: true, startAt: "오늘의 본기도" },
+  "palm-sunday": { before: true, startAt: "오늘의 본기도", passionGospel: true },
   // 120쪽 「신앙고백, 평화의 인사와 축복기도는 생략한다」, 「세족례를 지킨다면 설교 후에」, 121쪽 「영성체후기도 후에 … 묵상으로 예식을 마친다」
   "maundy-thursday": {
     omit: ["신앙고백", "평화의 인사", "축복기도"], insertAfter: { 설교: ["세족례"], 영성체후기도: ["제대보 걷음", "성체보존"] }, endAfter: "영성체후기도",
   },
   // 125쪽
-  "good-friday": { only: true, readings: "plain" },
+  "good-friday": { only: true, readings: "plain", passionGospel: true },
   // 145쪽 「성찬의 전례는 평화의 인사로 계속한다.」
-  "easter-vigil": { before: true, startAt: "평화의 인사", propers: "성찬의 전례", readings: "rite", gloria: "영광송", easter: true },
+  "easter-vigil": {
+    before: true, startAt: "평화의 인사", propers: "성찬의 전례", readings: "rite", numbered: false, gloria: "영광송", easter: true,
+  },
 };
 /** 부활밤 성찬의 전례(145-146쪽)의 소제목 → 특정문의 부분. */
 const SPECIAL_PROPER_PART = /** @type {Readonly<Record<string, EucharistProperPartId>>} */ ({
   평화의인사서문: "peace", 예물기도: "offertory", 감사서문특송: "preface", 영성체후기도: "postcommunion", 축복문: "blessing",
 });
+/** 수난복음을 알리는 말(119쪽, 125쪽의 안내에 인쇄된 글). */
+const EUCHARIST_PASSION_ANNOUNCE = "우리 주 예수 그리스도의 수난복음입니다.";
 /** 2형식의 고르는 자리가 1형식의 어느 소제목에 해당하는가(`omit`이 함께 뺀다). */
 const EUCHARIST_OPTIONAL_SECTION = /** @type {Readonly<Record<string, string>>} */ ({ kyrie: "기원송가", creed: "신앙고백" });
 /** 해의 안내(성지주일 117-118쪽의 「가해」 등). 주일 주기 A, B, C의 차례다. */
@@ -360,7 +370,7 @@ const VIGIL_LESSON_REFS = {
  * @param {string | null | undefined} title
  */
 function eucharistKey(title) {
-  return String(title || "").replace(/\([^()]*\)/g, "").replace(/[㐀-鿿豈-﫿]/g, "").replace(/\s+[A-Za-z].*$/, "")
+  return String(title || "").replace(/\([^()]*\)/g, "").replace(/[\u3400-\u9fff\uf900-\ufaff]/g, "").replace(/\s+[A-Za-z].*$/, "")
     .replace(/^\d+\.\s*/, "").replace(/\s+/g, "");
 }
 
@@ -791,6 +801,12 @@ function eucharistJoinPlan(c, join, parts) {
       .map((s) => ({ title: s.title, items: s.items, special: true }));
     out[at[0]] = { ...out[at[0]], sections: [...out[at[0]].sections.slice(0, at[1] + 1), ...added, ...out[at[0]].sections.slice(at[1] + 1)] };
   }
+  if (join.passionGospel) {
+    out = out.map((p) => ({
+      ...p,
+      sections: p.sections.map((s) => (s.items.some((it) => it.type === "slot" && it.name === "gospel") ? { ...s, items: eucharistPassionItems(s.items) } : s)),
+    }));
+  }
   return out.filter((p) => p.sections.length);
 }
 
@@ -850,34 +866,53 @@ function eucharistSubject(name) {
 }
 
 /**
- * 예식 안의 본기도인가: 「기도합시다.」로 시작하는 기도(성 금요일, 부활밤)나 기호 없이 인쇄된 기도(재의 수요일, 성 목요일).
+ * 예식 안의 본기도인가: 본기도 소제목에서 「기도합시다.」로 시작하는 기도(성 금요일, 부활밤). 재의 수요일과 성 목요일의 본기도 소제목은
+ * 일반 예식문 안에 넣지 않아(`insertAfter`에 없다) 여기에 오지 않는다.
  * @param {EucharistEntry} it
  */
 function eucharistIsCollect(it) {
-  if (it.type !== "text") return false;
-  const lines = it.lines || [];
-  return lines.length > 1 && (lines[0] === "기도합시다." || (!it.mark && !it.role));
+  return it.type === "text" && (it.lines || []).length > 1 && (it.lines || [])[0] === "기도합시다.";
+}
+
+/**
+ * 수난복음의 복음서 소제목(`passionGospel`): 복음 앞의 인사와 알리는 말을 † 「우리 주 예수 그리스도의 수난복음입니다.」로 바꾸고, 복음 뒤의
+ * 응답과 그 앞의 안내(「복음 낭독 후 다음과 같이 말한다」)를 뺀다. 그 밖의 안내(「모두 앉고 복음 말씀을 잠시 묵상한다」)는 남긴다.
+ * @param {EucharistEntry[]} items @returns {EucharistEntry[]}
+ */
+function eucharistPassionItems(items) {
+  const at = items.findIndex((it) => it.type === "slot" && it.name === "gospel");
+  if (at < 0) return items;
+  const after = items.slice(at + 1);
+  /** @type {EucharistEntry} */
+  const announce = { type: "text", role: "celebrant", mark: "†", lines: [EUCHARIST_PASSION_ANNOUNCE] };
+  return [announce, items[at], ...after.filter((it, k) => it.type === "rubric" && !(after[k + 1] && after[k + 1].type === "text"))];
 }
 
 /**
  * 특별절기 예식에 인쇄된 성서독서 표 자리의 그날 독서: 1형식의 1독서와 2독서 소제목의 글(알리는 말, 응답, 시편)이다. 그날 없는 독서는 싣지 않는다.
- * @param {EucharistContext} c @returns {RiteBlock[]}
+ * `numbered`가 false면 알리는 말을 싣지 않는다(부활밤의 서신, `SPECIAL_JOINS`의 `numbered`).
+ * @param {EucharistContext} c @param {boolean} [numbered] @returns {RiteBlock[]}
  */
-function eucharistSpecialReadings(c) {
-  return c.form1.parts.flatMap((p) => p.sections)
+function eucharistSpecialReadings(c, numbered = true) {
+  const blocks = c.form1.parts.flatMap((p) => p.sections)
     .filter((s) => s.items.some((it) => it.type === "slot" && (it.name === "first" || it.name === "second")) && !eucharistSectionDropped(c, s))
     .flatMap((s) => eucharistItemsBlocks(c, s.items));
+  return numbered ? blocks : blocks.map((b) => (b.kind === "eureading" ? { ...b, announce: null } : b));
 }
 
 /**
- * 특별절기 예식의 복음. `plain`은 복음 본문만(성 금요일의 수난복음), `rite`는 1형식 복음서 소제목의 글과 함께다.
- * @param {EucharistContext} c @param {"plain" | "rite"} how @returns {RiteBlock[]}
+ * 특별절기 예식의 복음. `plain`은 복음 본문만이고 수난복음이면 그 앞에 † 「우리 주 예수 그리스도의 수난복음입니다.」(성 금요일),
+ * `rite`는 1형식 복음서 소제목의 글과 함께다.
+ * @param {EucharistContext} c @param {"plain" | "rite"} how @param {boolean} passion @returns {RiteBlock[]}
  */
-function eucharistSpecialGospel(c, how) {
+function eucharistSpecialGospel(c, how, passion) {
   if (!c.readings.gospel) return [];
   if (how === "plain") {
     const evangelist = eucharistEvangelist(c);
-    return [{ kind: "eureading", n: 0, slot: "gospel", announce: null, ...(evangelist ? { evangelist: evangelist.name } : {}) }];
+    return [
+      ...(passion ? riteLineBlocks({ type: "text", role: "celebrant", mark: "†", lines: [EUCHARIST_PASSION_ANNOUNCE] }, false, EUCHARIST_RUBRIC_TEXT) : []),
+      { kind: "eureading", n: 0, slot: "gospel", announce: null, ...(evangelist ? { evangelist: evangelist.name } : {}) },
+    ];
   }
   const section = c.form1.parts.flatMap((p) => p.sections).find((s) => s.items.some((it) => it.type === "slot" && it.name === "gospel"));
   return section ? eucharistItemsBlocks(c, section.items) : [];
@@ -922,7 +957,7 @@ function eucharistSpecialBlocks(c, join, section) {
     if (it.type === "refs") {
       if (join && join.readings && !gospel) {
         flush();
-        out.push(...eucharistSpecialReadings(c));
+        out.push(...eucharistSpecialReadings(c, join.numbered !== false));
         gospel = true;
       }
       continue;
@@ -937,7 +972,7 @@ function eucharistSpecialBlocks(c, join, section) {
     run.push(it.type === "text" && it.lines ? { ...it, lines: it.lines.map(fill) } : it);
   }
   flush();
-  if (gospel && join && join.readings) out.push(...eucharistSpecialGospel(c, join.readings));
+  if (gospel && join && join.readings) out.push(...eucharistSpecialGospel(c, join.readings, !!join.passionGospel));
   if (join && join.gloria && key === eucharistKey(join.gloria)) {
     const kyrie = eucharistForm1Group(c, "kyrie");
     const gloria = kyrie && kyrie.options.find((o) => eucharistChipTitle(o.title) === "영광송");

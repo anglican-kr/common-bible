@@ -219,6 +219,7 @@ test("every shown rubric is in EUCHARIST_RUBRIC_TEXT", { skip: SKIP }, () => {
   ];
   for (const [date, id] of special) days.push(dayOf(date, id));
   const seen = new Set();
+  const visited = new Set();
   let built = 0;
   for (const d of days) {
     const own = special.some(([date, id]) => d.date === date && d.observanceId === id) ? d.date : null;
@@ -229,6 +230,7 @@ test("every shown rubric is in EUCHARIST_RUBRIC_TEXT", { skip: SKIP }, () => {
       for (const form of [1, 2]) {
         const base = { form };
         const first = build(d, base, readings);
+        visited.add(d.observanceId);
         check(first);
         built++;
         const params = new Set(first.filter((b) => b.kind === "choice").map((b) => b.param));
@@ -237,6 +239,7 @@ test("every shown rubric is in EUCHARIST_RUBRIC_TEXT", { skip: SKIP }, () => {
           const values = b.values || b.titles.map((_, k) => k + 1);
           for (const v of values) {
             const picks = { ...base, [b.param]: v };
+            visited.add(`${b.param}=${v}`);
             const blocks = build(d, picks, readings);
             check(blocks);
             built++;
@@ -252,6 +255,10 @@ test("every shown rubric is in EUCHARIST_RUBRIC_TEXT", { skip: SKIP }, () => {
     }
   }
   assert.ok(built > 100, `built ${built}`);
+  // 특별절기 예식의 날(수난복음의 두 날 포함)과 새 칩의 값을 모두 돌았다
+  const want = ["d0202-주의-봉헌", "t-재의-수요일", "t-성지주일", "t-성-목요일", "t-성-금요일", "t-부활밤", "veneration=1", "veneration=2",
+    "litany=2", "decalogue=3", ...[1, 2, 3, 4, 5, 6, 7].map((n) => `vigil=${n}`)];
+  assert.deepStrictEqual(want.filter((x) => !visited.has(x)), [], "안내 검사가 돌지 않은 날과 칩 값");
   assert.deepStrictEqual([...missing], [], "EUCHARIST_RUBRIC_TEXT에 없는 안내");
 });
 
@@ -409,6 +416,11 @@ test("easter vigil continues at the peace", { skip: SKIP }, () => {
   assert.deepStrictEqual(lessons.filter((b) => b.kind === "eureading" || b.kind === "eupsalm").map((b) => b.slot || b.kind),
     ["first", "eupsalm", "gospel"]);
   assert.ok(texts(lessons).includes("성 마르코가 전한 거룩한 복음입니다."));
+  // 서신은 번호를 붙여 알리지 않고(구약 독서 일곱 뒤다) 응답은 통상대로
+  assert.strictEqual(lessons.find((b) => b.kind === "eureading" && b.slot === "first").announce, null);
+  assert.ok(!JSON.stringify(lessons).includes("독서는 ("), "부활밤 서신의 알리는 말");
+  assert.ok(texts(lessons).includes("주님의 말씀입니다") && texts(lessons).includes("하느님께 감사합니다."));
+  assert.ok(texts(lessons).includes("주님의 복음입니다"), "복음의 응답은 통상대로");
   // 영광송 소제목 아래에 영광송의 글
   assert.ok(texts(sectionBlocks(one, "영광송")).some((x) => x.startsWith("하늘 높은 곳에는 하느님께 영광")));
 });
@@ -522,4 +534,29 @@ test("form 2 fills the proper preface of a form 1 prayer", { skip: SKIP }, () =>
   // 연중 주일은 감사서문 특송 칩도
   assert.ok(choiceOf(build(dayOf("2027-07-11"), { form: 2, ep: 2 }), "preface"));
   assert.strictEqual(choiceOf(build(dayOf("2027-07-11"), { form: 2 }), "preface"), undefined);
+});
+
+test("passion gospel omits the ordinary greeting and responses", { skip: SKIP }, () => {
+  const PASSION = "우리 주 예수 그리스도의 수난복음입니다.";
+  // 성지주일 119쪽: 일반 예식문의 복음서 소제목
+  for (const form of [1, 2]) {
+    for (const d of [PALM, PALM_A]) {
+      const gospel = sectionBlocks(build(d, { form }), "복음서");
+      assert.deepStrictEqual(gospel.slice(0, 2).map((b) => b.kind), ["line", "eureading"], `${form}형식 ${d.date}`);
+      assert.deepStrictEqual([gospel[0].role, gospel[0].mark, gospel[0].lines], ["celebrant", "†", [PASSION]]);
+      assert.deepStrictEqual(texts(gospel), [PASSION], `${form}형식: 인사, 알리는 말, 응답이 남았다`);
+      assert.ok(!rubrics(gospel).includes("복음 낭독 후 다음과 같이 말합니다."));
+    }
+  }
+  // 1형식의 복음 뒤 묵상 안내는 남는다
+  assert.deepStrictEqual(rubrics(sectionBlocks(build(PALM), "복음서")), ["모두 앉고 복음 말씀을 잠시 묵상합니다."]);
+  // 다른 주일의 복음서는 그대로
+  assert.ok(texts(sectionBlocks(build(dayOf("2027-03-14"), {}), "복음서")).includes("주님께서 여러분과 함께"));
+  // 성 금요일 125쪽: 성서독서 표 자리의 복음(두 형식 모두 같은 예식)
+  for (const form of [1, 2]) {
+    const lessons = untilSection(build(GOOD_FRIDAY, { form }), "성서독서", "장엄기도");
+    const at = lessons.findIndex((b) => b.kind === "eureading" && b.slot === "gospel");
+    assert.deepStrictEqual([lessons[at - 1].kind, lessons[at - 1].lines], ["line", [PASSION]]);
+    assert.ok(!texts(lessons).some((x) => x.startsWith("주님의 복음입니다") || x.startsWith("주님께서 여러분과 함께") || x.includes("전한 거룩한 복음")));
+  }
 });
