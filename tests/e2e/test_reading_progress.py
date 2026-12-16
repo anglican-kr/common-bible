@@ -295,6 +295,21 @@ def test_장을_세면_센_시각과_걸린_시간을_남긴다(desktop_context)
     assert _count(page, "ps", 117) == 2
 
 
+def test_장의_저장이_거절되면_그_건을_DB에_넣지_않는다(desktop_context):
+    """동기화 문서의 저장이 거절되면(기기 저장 공간이 가득 참) 장의 횟수도 건도 남지 않는다. 건만 사용자 자료 DB에 넣으면 횟수 없는
+    건이 드라이브로 올라간다(5단계 계획 해석 2, known-issues §35)."""
+    page = desktop_context.new_page()
+    _open(page, "/ps/117")
+    page.clock.run_for(9_000)
+    # Every save from here on is refused, as a full localStorage would refuse it
+    page.evaluate("() => { window.syncStoreV2.saveReading = () => 'full'; }")
+    page.clock.run_for(1_000)
+    assert _count(page, "ps", 117) == 0
+    # The DB does not run on the page's clock: give a move that should not happen time to land
+    page.wait_for_timeout(1_000)
+    assert page.evaluate("() => window.readingLog.all()") == []
+
+
 def test_나눠_읽은_장의_걸린_시간을_합한다(desktop_context):
     """멈춘 기록에 그때까지 걸린 시간을 함께 두고, 그 장을 다시 열어 머문 시간을 떠날 때 더한다. 10초가 안 된 방문의 시간은 더하지
     않는다. 장을 끝까지 읽으면 그 합에 마지막 방문의 시간을 더해 읽은 때의 기록에 적는다(ADR-069 §2)."""

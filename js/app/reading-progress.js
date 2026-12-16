@@ -626,11 +626,13 @@ function countVisit(t, heardSec = null) {
   const took = heardSec ?? partialSeconds(reading, t.bookId, t.chapter) + wholeSeconds(t.shown - t.added);
   addChapterRead(reading, store.getDeviceId(), t.bookId, t.chapter);
   const entry = addReadLog(reading, t.bookId, t.chapter, Math.floor(Date.now() / 1000), took, heardSec !== null);
-  store.saveReading(reading);
-  // The entry is in the old field now (saved with the count); the DB module puts it in the user-data DB and then drops
-  // it from the field. Not awaited: the order of the count, the celebration and the sync request stays.
+  const saved = store.saveReading(reading) === "saved";
+  // Once saved, the entry is in the old field with the count; the DB module puts it in the user-data DB and then drops
+  // it from the field. A refused save keeps neither the count nor the entry, so nothing is moved: an entry in the DB
+  // without its count would be uploaded to every device (known-issues §35 covers the lost count). Not awaited: the
+  // order of the count, the celebration and the sync request stays.
   const log = window.readingLog;
-  if (entry && log && log.hasIndexedDB()) void log.moveEntry(entry);
+  if (saved && entry && log && log.hasIndexedDB()) void log.moveEntry(entry);
   // 장을 세면 바로 동기화한다. 화면으로 읽은 장은 마지막 화면의 절이 10초 보인 뒤에 세므로 맨 아래 동기화가 먼저 실행되고, 화면을
   // 잠그고 듣는 동안에는 다른 화면으로 옮기거나 맨 아래에 이르는 일이 없다(ADR-079 §1)
   window.driveSync?.scheduleUpload(heardSec === null ? "screen-count" : "audio-count");
