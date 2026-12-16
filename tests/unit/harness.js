@@ -84,7 +84,6 @@ export function makeLocalStorage(initial = {}) {
 function makeTransportStub({ isIOS = false, refreshResult, exchangeResult } = {}) {
   return {
     isIOS: () => isIOS,
-    revokeToken: () => {},
     beginRedirectAuth: async () => {},
     consumeRedirectCallback: () => null,
     generatePKCEPair: async () => ({ verifier: "v".repeat(43), challenge: "c".repeat(43) }),
@@ -597,7 +596,6 @@ export function loadDriveBook({ initialStorage = {}, accounts = false, beforeBoo
 //   - legacy: the name of sync.json on these pages ("dev-sync.json": the pages are not the production host);
 //   - bookmarks(sub): the bookmark ids alive across that account's bookmark files and sync.json;
 //   - refresh.token: the refresh token in IndexedDB (shared by every page);
-//   - revoked: the tokens revoked;
 //   - net.hook(kind, refreshToken): may answer a token refresh instead of the fake (a dead refresh token);
 //   - userinfo.hook(token): may answer userinfo instead of the fake (a missing email, a held answer).
 // A sign-in code is "code:<sub>"; its tokens are "tok:<sub>:<n>" and "rt:<sub>". The email of sub X is X@example.com.
@@ -611,7 +609,6 @@ export function makeAccountWorld() {
   const world = {
     drives, requests,
     legacy: "dev-sync.json",
-    revoked: /** @type {string[]} */ ([]),
     refresh: { token: /** @type {string | null} */ (null) },
     userinfo: { hook: /** @type {((token: string) => Promise<any>) | null} */ (null) },
     net: { hook: /** @type {((kind: string, rt: string) => Promise<any>) | null} */ (null) },
@@ -690,10 +687,9 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null, 
   // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
   vm.runInContext(`(function () {\n${TRANSPORT_SOURCE}\n})();`, ctx, { filename: "transport.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(CYCLE_PATH, "utf8")), ctx, { filename: "cycle.js" });
-  // Google's side: the fake world's sign-in, refresh, userinfo and revoke. The Drive requests go through the real
+  // Google's side: the fake world's sign-in, refresh and userinfo. The Drive requests go through the real
   // transport.js to the world's fetch.
   Object.assign(ctx.syncTransport, {
-    revokeToken: (token) => { if (token) world.revoked.push(token); },
     beginRedirectAuth: async () => {},
     exchangeCodeForToken: async (code) => {
       const sub = String(code).replace(/^code:/, "");
