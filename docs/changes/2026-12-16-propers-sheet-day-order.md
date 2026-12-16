@@ -1,4 +1,5 @@
 ---
+pr: 987
 date: 2026-12-16
 branch: feat/propers-sheet-day-order
 title: "feat: 특정문 시트를 그날의 특정문부터"
