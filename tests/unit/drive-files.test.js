@@ -250,9 +250,12 @@ function fullDoc() {
   };
 }
 
+// A cycle passes the DB's entries as the log (5단계 계획 해석 4); the tests below pass the doc's own log.
+const ownOf = (files, doc) => files.ownFiles(doc, DEV, doc.reading?.log ?? null);
+
 test("ownFiles: one file a feature, the read log one a year; no device info file", () => {
   const { files } = prod();
-  const names = files.ownFiles(fullDoc(), DEV).map((f) => f.name);
+  const names = ownOf(files, fullDoc()).map((f) => f.name);
   assert.deepEqual(plain(names), [
     `bookmarks-${DEV}.json`, `settings-${DEV}.json`, `position-${DEV}.json`, `progress-${DEV}.json`,
     `reading-log-${DEV}-2026.json`, `reading-log-${DEV}-2027.json`,
@@ -261,14 +264,14 @@ test("ownFiles: one file a feature, the read log one a year; no device info file
 
 test("ownFiles: bookmarks lose their expand state", () => {
   const { files } = prod();
-  const bm = files.ownFiles(fullDoc(), DEV).find((f) => f.kind === "bookmarks");
+  const bm = ownOf(files, fullDoc()).find((f) => f.kind === "bookmarks");
   assert.equal(Object.hasOwn(bm.data.items.f1, "expanded"), false);
   assert.deepEqual(plain(bm.data.tombstones), { gone: 12 });
 });
 
 test("ownFiles: progress has no log and keeps the reading record's unknown field", () => {
   const { files } = prod();
-  const progress = files.ownFiles(fullDoc(), DEV).find((f) => f.kind === "progress");
+  const progress = ownOf(files, fullDoc()).find((f) => f.kind === "progress");
   assert.equal(Object.hasOwn(progress.data, "log"), false);
   assert.deepEqual(plain(progress.data.futureField), { a: 1 });
   assert.equal(progress.data.cheered, 1);
@@ -276,11 +279,40 @@ test("ownFiles: progress has no log and keeps the reading record's unknown field
 
 test("ownFiles: a read counted at 2026-12-31 23:30 UTC (2027-01-01 08:30 in Korea) goes to the 2026 file", () => {
   const { files } = prod();
-  const logs = files.ownFiles(fullDoc(), DEV).filter((f) => f.kind === "reading-log");
+  const logs = ownOf(files, fullDoc()).filter((f) => f.kind === "reading-log");
   const y2026 = logs.find((f) => f.name.endsWith("-2026.json"));
   const y2027 = logs.find((f) => f.name.endsWith("-2027.json"));
   assert.deepEqual(plain(y2026.data.map((e) => e[0])), [Date.UTC(2026, 5, 1) / 1000, Date.UTC(2026, 11, 31, 23, 30) / 1000]);
   assert.deepEqual(plain(y2027.data.map((e) => e[0])), [Date.UTC(2027, 0, 2) / 1000]);
+});
+
+// 5단계 계획 작업 4, 해석 4: the read log files are built from the log the cycle passes (the DB's entries), never from
+// the doc's reading.log, which is the legacy field only the earlier builds write files from.
+test("ownFiles builds the reading-log files from the log given and leaves doc.reading.log out", () => {
+  const { files } = prod();
+  const doc = fullDoc();
+  const entry = [Date.UTC(2025, 2, 1) / 1000, "exo", 3, 90];
+  const own = files.ownFiles(doc, DEV, [entry]);
+  const logs = own.filter((f) => f.kind === "reading-log");
+  assert.deepEqual(plain(logs.map((f) => f.name)), [`reading-log-${DEV}-2025.json`], "넘긴 기록의 해만");
+  assert.deepEqual(plain(logs[0].data), [entry]);
+  assert.equal(Object.hasOwn(own.find((f) => f.kind === "progress").data, "log"), false);
+  // The other files are what the doc gives.
+  const without = (list) => plain(list.filter((f) => f.kind !== "reading-log"));
+  assert.deepEqual(without(own), without(files.ownFiles(doc, DEV, null)));
+});
+
+test("ownFiles with a null log gives no reading-log file; the progress file holds no log either way", () => {
+  const { files } = prod();
+  const doc = fullDoc();
+  const own = files.ownFiles(doc, DEV, null);
+  assert.equal(own.some((f) => f.kind === "reading-log"), false, "문서에 기록이 있어도 기록 파일을 내놓지 않는다");
+  assert.deepEqual(plain(own.map((f) => f.kind)), ["bookmarks", "settings", "position", "progress"]);
+  for (const log of [null, [], doc.reading.log]) {
+    const progress = files.ownFiles(doc, DEV, log).find((f) => f.kind === "progress");
+    assert.equal(Object.hasOwn(progress.data, "log"), false, JSON.stringify(log));
+    assert.equal(progress.data.cheered, 1);
+  }
 });
 
 // A time in milliseconds instead of seconds, or past year 9999, made a five-digit year the cycle never reads as written
@@ -296,7 +328,7 @@ test("ownFiles: a read whose time gives a year outside 1970-9999 goes into no fi
     [lastSecond, "gen", 6, 60],                       // the last second of 9999 still has a file
   );
   const before = JSON.stringify(doc.reading.log);
-  const logs = files.ownFiles(doc, DEV).filter((f) => f.kind === "reading-log");
+  const logs = ownOf(files, doc).filter((f) => f.kind === "reading-log");
   assert.deepEqual(plain(logs.map((f) => f.name)), [
     `reading-log-${DEV}-2026.json`, `reading-log-${DEV}-2027.json`, `reading-log-${DEV}-9999.json`,
   ]);
@@ -309,7 +341,7 @@ test("ownFiles: a doc with no reading position or reading record gives the empty
   const { files, store } = prod();
   const doc = store.loadLocal();
   delete doc.lastRead;
-  const own = files.ownFiles(doc, DEV);
+  const own = ownOf(files, doc);
   assert.deepEqual(plain(own.find((f) => f.kind === "position").data), { v: null, _u: 0 });
   assert.deepEqual(plain(own.find((f) => f.kind === "progress").data), {});
   assert.equal(own.some((f) => f.kind === "reading-log"), false);
@@ -329,7 +361,7 @@ test("ownFiles gives the same bookmark data whatever the key order of the items 
   b.bookmarks.items = reversed({ ...a.bookmarks.items });
   for (const id of Object.keys(b.bookmarks.items)) b.bookmarks.items[id] = reversed(b.bookmarks.items[id]);
   b.bookmarks.tombstones = reversed({ ...a.bookmarks.tombstones });
-  const data = (doc) => files.ownFiles(doc, DEV).find((f) => f.kind === "bookmarks").data;
+  const data = (doc) => ownOf(files, doc).find((f) => f.kind === "bookmarks").data;
   assert.equal(store.dataHash(data(a)), store.dataHash(data(b)));
   assert.deepEqual(Object.keys(data(b).items), ["b1", "b2", "f1"], "항목은 식별자 순서");
   assert.deepEqual(Object.keys(data(b).tombstones), ["gone", "old"], "삭제 기록은 식별자 순서");
@@ -347,7 +379,7 @@ test("ownFiles writes a setting and the reading position whose _u is no number w
   doc.settings.fontSize = { v: 18, _u: "5" };
   doc.settings.lineHeight = { v: 1.8, _u: Infinity };
   doc.lastRead = { v: { bookId: "gen", chapter: 3 }, _u: null };
-  const own = files.ownFiles(doc, DEV);
+  const own = ownOf(files, doc);
   const settings = own.find((f) => f.kind === "settings");
   const position = own.find((f) => f.kind === "position");
   assert.deepEqual(plain(settings.data), {
@@ -368,7 +400,7 @@ test("ownFiles leaves out a setting entry that is no object and writes a reading
   doc.settings.nothing = null;
   doc.settings.list = [1, 2];
   doc.lastRead = "gen";
-  const own = files.ownFiles(doc, DEV);
+  const own = ownOf(files, doc);
   const settings = own.find((f) => f.kind === "settings");
   assert.deepEqual(Object.keys(settings.data), ["fontSize", "theme", "futureKey"]);
   assert.deepEqual(plain(own.find((f) => f.kind === "position").data), { v: null, _u: 0 }, "객체가 아닌 읽던 위치는 빈 위치로");
@@ -397,7 +429,7 @@ test("round trip: mergeAll(an empty doc, docFrom of each own file) holds the doc
   const { files, store } = prod();
   const doc = fullDoc();
   // Through JSON, as the files travel: what the other device reads is the parsed body.
-  const sources = files.ownFiles(doc, DEV).map((f) => {
+  const sources = ownOf(files, doc).map((f) => {
     const body = JSON.parse(files.wrap(DEV, f.data));
     return files.docFrom(f.kind, files.unwrap(files.parseName(f.name), body));
   });
@@ -415,7 +447,7 @@ test("unwrap gives what ownFiles wrote back unchanged", () => {
   doc.settings.broken = { v: 1 };
   doc.settings.word = "big";
   doc.lastRead = { v: { bookId: "gen", chapter: 3 } };
-  for (const f of files.ownFiles(doc, DEV)) {
+  for (const f of ownOf(files, doc)) {
     const body = JSON.parse(files.wrap(DEV, f.data));
     assert.deepEqual(plain(files.unwrap(files.parseName(f.name), body)), plain(f.data), f.name);
   }
@@ -423,7 +455,7 @@ test("unwrap gives what ownFiles wrote back unchanged", () => {
 
 test("round trip: the same result in any order of the files", () => {
   const { files, store } = prod();
-  const sources = files.ownFiles(fullDoc(), DEV).map((f) => files.docFrom(f.kind, f.data));
+  const sources = ownOf(files, fullDoc()).map((f) => files.docFrom(f.kind, f.data));
   const a = store.mergeAll(store.loadLocal(), sources);
   const b = store.mergeAll(store.loadLocal(), [...sources].reverse());
   assert.deepEqual(syncedPart(a), syncedPart(b));

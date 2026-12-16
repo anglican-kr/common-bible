@@ -602,7 +602,8 @@ export interface SyncDriveFilesApi {
   /** The data of a parsed body; null when the body is not this file's (schemaVersion, deviceId, the feature's shape). Settings and the reading position come back as a new object with a _u that is no finite number read as 0 and a setting that is no object left out. */
   unwrap: (parsed: ParsedName, body: unknown) => unknown | null;
   /** This device's files but the device info file; the read log has one a year (UTC). */
-  ownFiles: (doc: SyncDoc, deviceId: string) => { name: string; kind: FileKind; data: unknown }[];
+  /** The read log files from `log` (never doc.reading.log); null: no read log file (5단계 계획 해석 4, 7). */
+  ownFiles: (doc: SyncDoc, deviceId: string, log: unknown[] | null) => { name: string; kind: FileKind; data: unknown }[];
   /** A sync doc holding one feature's data, to merge. */
   docFrom: (kind: FileKind, data: unknown) => SyncDoc;
   deviceInfo: (o: { ua: string; standalone: boolean; appVersion: string; firstConnected: string; deleteRequested?: boolean }) => DeviceInfoData;
@@ -630,13 +631,16 @@ export interface OtherFileEntry { name: string; md5: string; skipped?: boolean; 
 
 /** localStorage "bible-drive-files" (해석 3), plus `loadedGen`, which is not stored. */
 export interface FilesBook {
-  v: 1;
+  /** 2 from the 5단계 on; a stored v 1 record reads as 2 with logDbId null (5단계 계획 해석 8). */
+  v: 2;
   gen: string;
   /** The account hash (syncAccounts.accountHash). */
   account: string;
   deviceId: string;
   /** "YYYY-MM-DD"; null until set. */
   firstConnected: string | null;
+  /** The user-data DB id (reading-log meta "db") the read-log notes were taken against; null: none (해석 6). */
+  logDbId: string | null;
   /** By this device's file name. */
   own: { [name: string]: OwnFileEntry };
   /** By Drive file id. */

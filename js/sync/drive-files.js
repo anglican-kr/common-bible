@@ -123,8 +123,16 @@
   // name order. Saving bookmarks writes the items in tree order (store-v2.js _docWithBookmarks), opening a folder saves
   // them (bookmark-tree.js), and the data hash (dataHash) follows the key order: without it the file went up again with
   // nothing changed. A setting entry that is no object is left out: written, it made other devices skip the whole file.
-  /** @param {SyncDoc} doc @param {string} deviceId @returns {{ name: string, kind: FileKind, data: unknown }[]} */
-  function ownFiles(doc, deviceId) {
+  //
+  // The read log files are built from `log`, the entries the cycle read from the user-data DB merged with those it
+  // received, never from the doc's reading.log (the legacy field, 5단계 계획 해석 4). A null log (the cycle could not
+  // read the DB or put the received entries in it, 해석 7) gives no read log file. The progress file holds no log either
+  // way.
+  /**
+   * @param {SyncDoc} doc @param {string} deviceId @param {unknown[] | null} log
+   * @returns {{ name: string, kind: FileKind, data: unknown }[]}
+   */
+  function ownFiles(doc, deviceId, log) {
     const items = sortedObject(doc.bookmarks?.items ?? {}, (item) => {
       const { expanded: _expanded, ...rest } = item;
       return sortedObject(rest);
@@ -133,7 +141,7 @@
     // In the doc's order, which a save keeps: an unchanged settings file keeps its data hash.
     const settings = timedSettings(doc.settings ?? {});
     const lastRead = isRecord(doc.lastRead) ? timed(doc.lastRead) : { v: null, _u: 0 };
-    const { log, ...progress } = /** @type {ReadingRecord} */ (doc.reading ?? {});
+    const { log: _legacyLog, ...progress } = /** @type {ReadingRecord} */ (doc.reading ?? {});
     /** @type {{ name: string, kind: FileKind, data: unknown }[]} */
     const out = [
       { name: ownName("bookmarks", deviceId), kind: "bookmarks", data: { items, tombstones } },
@@ -143,7 +151,7 @@
     ];
     // The read log by the UTC year of each read's time (seconds). An entry with no usable time is left out: the merge
     // drops it too. So is one whose year is past 9999 (a time in milliseconds, say): the cycle reads only a four-digit
-    // year as a file it writes, and past the Date range the year is NaN. That entry stays in the doc, in no file.
+    // year as a file it writes, and past the Date range the year is NaN. That entry is in no file.
     /** @type {Map<number, unknown[]>} */
     const years = new Map();
     for (const entry of Array.isArray(log) ? log : []) {

@@ -547,7 +547,7 @@
     /** @type {Map<string, string>} the data hashes of this device's files before the merge */
     const before = new Map();
     if (sources.length) {
-      for (const f of DF.ownFiles(local, deviceId)) before.set(f.name, V2.dataHash(f.data));
+      for (const f of DF.ownFiles(local, deviceId, local.reading?.log ?? null)) before.set(f.name, V2.dataHash(f.data));
       const merged = V2.mergeAll(local, sources);
       const hadRemoteChanges = V2.remoteChanges(local, merged);
       const outcome = deps.apply(merged, hadRemoteChanges, local.settings);
@@ -578,7 +578,7 @@
     if (sources.length) {
       // Base hashes (해석 1), from the merged doc as saved (deps.apply moves old verse ranges in it): a file with no edit
       // here before the merge takes the merge's hash, so another device's change alone does not go up.
-      for (const f of DF.ownFiles(doc, deviceId)) {
+      for (const f of DF.ownFiles(doc, deviceId, doc.reading?.log ?? null)) {
         const hash = V2.dataHash(f.data);
         if (before.get(f.name) === entryOf(book.base, f.name)) book.base[f.name] = hash;
         // sync.json has no other place on Drive in this version: what it changed goes up (해석 8).
@@ -631,7 +631,7 @@
     }
     book.others = others;
     book.listed = [...listedIds];
-    const docFiles = DF.ownFiles(doc, deviceId);
+    const docFiles = DF.ownFiles(doc, deviceId, doc.reading?.log ?? null);
     for (const f of docFiles) if (gone.has(f.kind)) force(f.name);
 
     // Another device uses this device id (a restored backup): its file is merged above. Uploading under this id would
