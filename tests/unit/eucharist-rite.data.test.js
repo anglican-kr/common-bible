@@ -471,6 +471,40 @@ test("vigil lessons are chips", { skip: SKIP }, () => {
   assert.ok(!sectionTitles(four).includes("1) 천지창조"));
 });
 
+test("vigil chip carries every lesson's chapters", { skip: SKIP }, () => {
+  // 화면이 고르지 않은 독서의 장도 미리 받는다(riteSlots가 칩의 `slots`를 읽는다). 고른 독서와 상관없이 일곱 모두다
+  for (const vigil of [undefined, 4]) {
+    const chip = choiceOf(build(VIGIL, vigil ? { vigil } : {}, VIGIL_READINGS), "vigil");
+    assert.deepStrictEqual(chip.slots.map((x) => x.bookId), ["gen", "gen", "gen", "exod", "isa", "ezek", "zeph"]);
+    assert.deepStrictEqual(chip.slots[1].refs.map((r) => r.chapter), [7, 8, 9]);
+    assert.strictEqual(chip.slots[3].label, "출애굽기 14:10-31, 15:20-21");
+  }
+  // 고른 독서의 본문 칸은 칩의 그 칸과 같다
+  const four = build(VIGIL, { vigil: 4 }, VIGIL_READINGS);
+  assert.deepStrictEqual(four.find((b) => b.kind === "eulesson").reading, choiceOf(four, "vigil").slots[3]);
+});
+
+test("psalm gloria omitted from maundy thursday until the vigil", { skip: SKIP }, () => {
+  // 120쪽 「이제부터 부활밤 예식 전까지 시편 끝에 하는 송영은 생략한다」
+  for (const form of [1, 2]) {
+    for (const [d, readings] of [[MAUNDY, SUNDAY], [GOOD_FRIDAY, SUNDAY]]) {
+      const psalms = build(d, { form }, readings).filter((b) => b.kind === "eupsalm");
+      assert.ok(psalms.length > 0, d.observanceId);
+      assert.ok(psalms.every((b) => b.gloria === false), `${d.observanceId} ${form}형식`);
+    }
+    for (const [d, readings] of [[VIGIL, VIGIL_READINGS], [PALM, SUNDAY], [LENT_WEEKDAY, WEEKDAY]]) {
+      const psalms = build(d, { form }, readings).filter((b) => b.kind === "eupsalm");
+      assert.ok(psalms.length > 0, d.observanceId);
+      assert.ok(psalms.every((b) => !("gloria" in b)), `${d.observanceId} ${form}형식`);
+    }
+  }
+  // 성 목요일 제대보 걷음의 시편 22편과 성 금요일의 책망가는 송영이 인쇄되지 않았다(지울 것이 없다)
+  for (const d of [MAUNDY, GOOD_FRIDAY]) {
+    const verses = build(d).filter((b) => b.kind === "verses").flatMap((b) => b.verses.flatMap((v) => v.lines));
+    assert.ok(verses.length > 0 && !verses.some((x) => x.startsWith("영광이 성부와")), d.observanceId);
+  }
+});
+
 test("vigil lesson refs cover the printed sources", { skip: SKIP }, () => {
   const books = new Map(JSON.parse(fs.readFileSync(path.join(ROOT, "data", "books.json"), "utf8")).map((b) => [b.name_ko, b.id]));
   const lastVerse = (bookId, chapter) => {

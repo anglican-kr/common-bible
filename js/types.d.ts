@@ -1400,9 +1400,11 @@ export interface RiteScheduleRow {
  *   0, 성찬기도 칩은 양식 번호(5, 1, 2, 3, 4)다. `initial`은 그날의 처음 값인 칩의 차례(0부터)이고, 그 칩을 고르면 주소에 적지 않는다.
  * - `eureading`: 그날의 독서 칸(`slot`) 하나. 1독서와 2독서는 `n`이 알리는 말의 번호이고 `announce`가 인쇄된 틀(「1독서는 (   )의 말씀입니다.」,
  *   2형식은 「1(2)독서는 …」)이다. 복음은 `n`이 0, `announce`가 null이고, 알리는 † 줄은 앞의 `line`에 복음사가를 넣어 이미 실었다(`evangelist`).
- * - `eupsalm`: 그날의 시편 칸.
+ * - `eupsalm`: 그날의 시편 칸. `gloria`가 false면 끝에 영광송을 싣지 않는다(성 목요일과 성 금요일, 120쪽).
  * - `line`의 `role`에 `celebrant`(† 집전자). `qa`는 세례언약 갱신(부활밤 142-143쪽)의 문답이고, 화면이 줄 앞에 「문)」, 「답)」을 붙인다.
  * - `choice`의 `labels`: 칩마다 스크린 리더에 들리는 이름. 칩의 글자가 번호뿐인 부활밤 구약 독서(「1」 → 「1) 천지창조」)에 둔다.
+ * - `choice`의 `slots`: 칩마다 본문을 읽는 독서 칸(부활밤 구약 독서). 화면이 고르지 않은 독서의 장도 미리 받는다. 독서 하나가 여러 장에 걸쳐
+ *   장 하나뿐인 `refs`에 담지 못해 따로 둔다.
  * - `eulesson`: 그날의 독서 칸에 없는 독서(부활밤 구약 독서). `reading`이 본문을 읽을 장절이고 `label`이 인쇄된 출처다. 제목과 출처는 앞의
  *   `section`(`source`)이 소제목 줄에 적는다.
  * - `verses`: 특별절기 예식에 절로 인쇄된 시편과 송가(시므온송가, 시편 69, 22, 책망가).
@@ -1421,13 +1423,14 @@ export type RiteBlock =
   | {
     kind: "choice"; param: RitePickParam | EucharistPickParam; name: string; titles: string[]; selected: number;
     refs: Array<{ bookId: string; chapter: number; verseSpec: string } | null>; values?: number[]; initial?: number; labels?: string[];
+    slots?: ReadingSlot[];
   }
   | { kind: "psalms"; reading: OfficeReading; gloria: { role: "leader" | "people" | null; mark: string | null; lines: string[] } | null }
   | { kind: "reading"; n: number; reading: OfficeReading; announce: string | null }
   | { kind: "collect"; rubric: string | null }
   | { kind: "numbers"; param: "collect" | "prayer"; name: string; count: number; selected: number; rubric: string | null; today: boolean }
   | { kind: "eureading"; n: number; slot: "first" | "second" | "gospel"; announce: string | null; evangelist?: string }
-  | { kind: "eupsalm" }
+  | { kind: "eupsalm"; gloria?: false }
   | { kind: "eulesson"; n: number; reading: ReadingSlot };
 
 /** 예식문에서 고른 것을 적는 주소의 값. 아침기도의 초대 시편, 밤기도의 넷, 낮기도의 셋(psalm, lesson, prayer)이다(ADR-059 §3, ADR-068 §3, ADR-071 §3). */

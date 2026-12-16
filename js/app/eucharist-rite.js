@@ -317,9 +317,12 @@ const EUCHARIST_ALLELUIA_OR = /^(알렐루야, 알렐루야\.?)\s*\(또는 [^()]
  *   시작한다」). 성지주일은 일반 예식문의 복음서 소제목에, 성 금요일은 예식의 성서독서 표 자리에 적용한다.
  * - `gloria`: 이 소제목 아래에 1형식의 영광송을 싣는다(부활밤 141쪽 「영광송을 시작한다」).
  * - `easter`: 부활절기로 본다(부활밤의 알렐루야 파송).
+ * - `noPsalmGloria`: 그날의 시편(`eupsalm`) 끝에 영광송을 싣지 않는다(`gloria: false`). 120쪽 「이제부터 부활밤 예식 전까지 시편 끝에 하는 송영은
+ *   생략한다」라 성 목요일과 성 금요일이다. 이 예식들에 절로 인쇄된 시편(시편 22편, 책망가)에는 송영이 인쇄되지 않았다.
  * @type {Readonly<Record<string, {
  *   before?: boolean, startAt?: string, omit?: string[], insertAfter?: Record<string, string[]>, endAfter?: string, only?: boolean,
  *   propers?: string, readings?: "plain" | "rite", numbered?: boolean, passionGospel?: boolean, gloria?: string, easter?: boolean,
+ *   noPsalmGloria?: boolean,
  * }>>}
  */
 const SPECIAL_JOINS = {
@@ -329,12 +332,14 @@ const SPECIAL_JOINS = {
   "ash-wednesday": { omit: ["죄의 고백", "신앙고백", "교회와 세상을 위한 기도"], insertAfter: { 설교: ["재 축복", "참회연도"] } },
   // 119쪽 「입당성가를 부르고 본기도로 성찬례를 시작한다.」
   "palm-sunday": { before: true, startAt: "오늘의 본기도", passionGospel: true },
-  // 120쪽 「신앙고백, 평화의 인사와 축복기도는 생략한다」, 「세족례를 지킨다면 설교 후에」, 121쪽 「영성체후기도 후에 … 묵상으로 예식을 마친다」
+  // 120쪽 「신앙고백, 평화의 인사와 축복기도는 생략한다」, 「세족례를 지킨다면 설교 후에」, 121쪽 「영성체후기도 후에 … 묵상으로 예식을 마친다」.
+  // 120쪽 「이제부터 부활밤 예식 전까지 시편 끝에 하는 송영은 생략한다」
   "maundy-thursday": {
     omit: ["신앙고백", "평화의 인사", "축복기도"], insertAfter: { 설교: ["세족례"], 영성체후기도: ["제대보 걷음", "성체보존"] }, endAfter: "영성체후기도",
+    noPsalmGloria: true,
   },
-  // 125쪽
-  "good-friday": { only: true, readings: "plain", passionGospel: true },
+  // 125쪽. 시편의 송영은 성 목요일의 120쪽 안내대로 생략한다
+  "good-friday": { only: true, readings: "plain", passionGospel: true, noPsalmGloria: true },
   // 145쪽 「성찬의 전례는 평화의 인사로 계속한다.」
   "easter-vigil": {
     before: true, startAt: "평화의 인사", propers: "성찬의 전례", readings: "rite", numbered: false, gloria: "영광송", easter: true,
@@ -690,13 +695,27 @@ function eucharistLessonBlocks(c, lessons) {
   if (!lessons.length) return [];
   const selected = eucharistPickIndex(c.picks.vigil, lessons.length) ?? 0;
   const lesson = lessons[selected];
-  const at = VIGIL_LESSON_REFS[lesson.n];
+  /** @param {EucharistLesson} l @returns {ReadingSlot | null} */
+  const slotOf = (l) => {
+    const r = VIGIL_LESSON_REFS[l.n];
+    return r ? { slot: "first", bookId: r.bookId, refs: r.refs, label: l.source } : null;
+  };
+  // 칩마다 본문의 장절(`slots`)을 실어, 화면이 고르지 않은 독서의 장도 미리 받는다. 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다(성무일과 칩의 `refs`와
+  // 같은 뜻. 독서 하나가 여러 장에 걸쳐 장 하나뿐인 `refs`에 담지 못한다)
+  const chip = eucharistChoice("vigil", "구약 독서", lessons.map((l) => String(l.n)), selected, 0, undefined, lessons.map((l) => `${l.n}) ${l.title}`));
+  /** @type {ReadingSlot[]} */
+  const slots = [];
+  for (const l of lessons) {
+    const sl = slotOf(l);
+    if (sl) slots.push(sl);
+  }
   /** @type {RiteBlock[]} */
   const out = [
-    eucharistChoice("vigil", "구약 독서", lessons.map((l) => String(l.n)), selected, 0, undefined, lessons.map((l) => `${l.n}) ${l.title}`)),
+    chip.kind === "choice" ? { ...chip, slots } : chip,
     { kind: "section", title: `${lesson.n}) ${lesson.title}`, source: lesson.source },
   ];
-  if (at) out.push({ kind: "eulesson", n: lesson.n, reading: { slot: "first", bookId: at.bookId, refs: at.refs, label: lesson.source } });
+  const reading = slotOf(lesson);
+  if (reading) out.push({ kind: "eulesson", n: lesson.n, reading });
   out.push(...eucharistItemsBlocks(c, lesson.items));
   return out;
 }
@@ -1041,7 +1060,8 @@ function buildEucharistRite(doc, day, readings, picks = {}) {
       else out.push(...eucharistSectionBlocks(c, section));
     }
   }
-  return out;
+  // 성 목요일부터 부활밤 전까지 시편 끝의 송영을 생략한다(120쪽, `noPsalmGloria`)
+  return join && join.noPsalmGloria ? out.map((b) => (b.kind === "eupsalm" ? { ...b, gloria: false } : b)) : out;
 }
 // ── END EUCHARIST_RITE ──
 

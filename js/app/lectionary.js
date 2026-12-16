@@ -113,12 +113,6 @@ let resumeOnNextDraw = null;
  * @type {{ y: number, seq: number | null } | null}
  */
 let placeOnNextDraw = null;
-/**
- * 감사성찬례 예식문에서 접은 부(ADR-086 §6). 기억하지 않고 주소에도 적지 않는다. 같은 날 같은 형식을 다시 그리면(칩, 본기도 번호, 전례일, 독서 카드)
- * 남고, 날짜나 형식이 바뀌거나 그 탭을 독서만으로 그리면 비운다(`riteFoldsFor`). `key`는 「날짜|형식」이다.
- * @type {{ key: string, folded: Set<string> } | null}
- */
-let riteFolds = null;
 // Fired just before route() starts the redraw, so routeSeq() + 1 is the number of the route that draws it
 window.addEventListener("settings:before-redraw", () => {
   const seq = window.routeSeq?.();
@@ -1781,6 +1775,67 @@ function headLinesOf(m) {
     others: away.filter((c) => !isEmber(c.candidate.observance)).map(text),
   };
 }
+
+/**
+ * 감사성찬례 예식문에서 접은 부(ADR-086 §6). 기억하지 않고 주소에도 적지 않는다. 같은 날 같은 형식을 다시 그리면(칩, 본기도 번호, 전례일, 독서 카드)
+ * 남고, 날짜나 형식이 바뀌거나 그 탭을 독서만으로 그리면 비운다(`riteFoldsFor`). `key`는 「날짜|형식」이다.
+ * @type {{ key: string, folded: Set<string> } | null}
+ */
+let riteFolds = null;
+
+/**
+ * 이 날 이 형식의 접은 부(`riteFolds`). 날짜나 형식이 다르면 새로 비운 것이다(ADR-086 §6).
+ * @param {string} date @param {number} form @returns {Set<string>}
+ */
+function riteFoldsFor(date, form) {
+  const key = `${date}|${form}`;
+  if (!riteFolds || riteFolds.key !== key) riteFolds = { key, folded: new Set() };
+  return riteFolds.folded;
+}
+
+/**
+ * 감사성찬례 예식문에 넣는 그날의 독서 칸(ADR-086 §3). 시편이나 복음이 없는 전례일(독서 없이 본기도만 있는 날)은 예식문을 조립하지 않고 null이다.
+ * @param {LectionaryModel} m @returns {EucharistReadings | null}
+ */
+function eucharistReadingsOf(m) {
+  if (!m.group) return null;
+  /** @type {Partial<Record<ReadingSlot["slot"], ReadingSlot>>} */
+  const by = Object.fromEntries(m.slots.map((x) => [x.slot, x]));
+  const { first, psalm, second, gospel } = by;
+  return psalm && gospel ? { first, psalm, second, gospel } : null;
+}
+
+/**
+ * 예식문의 본문을 읽으려고 받을 장들(ADR-059 §3): 오늘의 시편과 독서(「또는」 뒤의 칸까지), 전례시편이나 송가에서 읽는 시편과 송가.
+ * 초대 시편과 낮기도, 밤기도 시편 칩의 고르지 않은 시편도 받아, 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다(ADR-068 §3, ADR-071 §3).
+ * 감사성찬례 예식문은 그날의 독서 칸(`eureading`, `eupsalm`, `readings`에서)과 부활밤의 구약 독서를 받는다. 구약 독서는 고르지 않은 것까지
+ * 일곱 모두다(칩의 `slots`).
+ * @param {RiteBlock[]} blocks @param {Partial<Record<ReadingSlot["slot"], ReadingSlot>>} [readings]  감사성찬례 예식문의 그날 독서 칸
+ * @returns {ReadingSlot[]}
+ */
+function riteSlots(blocks, readings = {}) {
+  /** @type {ReadingSlot[]} */
+  const out = [];
+  for (const b of blocks) {
+    if (b.kind === "eureading" || b.kind === "eupsalm") {
+      const slot = readings[b.kind === "eupsalm" ? "psalm" : b.slot];
+      if (slot) out.push(slot);
+    } else if (b.kind === "eulesson") {
+      out.push(b.reading);
+    } else if (b.kind === "psalms" || b.kind === "reading") {
+      for (const p of [b.reading, ...(b.reading.or || [])]) out.push({ slot: b.reading.slot, bookId: p.bookId, label: p.label, refs: p.refs });
+    } else if (b.kind === "song") {
+      out.push({ slot: "psalm", bookId: b.ref.bookId, label: b.label, refs: [{ chapter: b.ref.chapter, verseSpec: b.ref.verseSpec }] });
+    } else if (b.kind === "choice") {
+      b.refs.forEach((ref, k) => {
+        if (ref) out.push({ slot: "psalm", bookId: ref.bookId, label: b.titles[k], refs: [{ chapter: ref.chapter, verseSpec: ref.verseSpec }] });
+      });
+      out.push(...(b.slots || []));
+    }
+  }
+  return out;
+}
+
 // ── END LECTIONARY_MODEL ──
 
 // ── Chapter JSON cache ──
@@ -2804,18 +2859,6 @@ function buildReading(m, slot, chapters) {
 }
 
 /**
- * 감사성찬례 예식문에 넣는 그날의 독서 칸(ADR-086 §3). 시편이나 복음이 없는 전례일(독서 없이 본기도만 있는 날)은 예식문을 조립하지 않고 null이다.
- * @param {LectionaryModel} m @returns {EucharistReadings | null}
- */
-function eucharistReadingsOf(m) {
-  if (!m.group) return null;
-  /** @type {Partial<Record<ReadingSlot["slot"], ReadingSlot>>} */
-  const by = Object.fromEntries(m.slots.map((x) => [x.slot, x]));
-  const { first, psalm, second, gospel } = by;
-  return psalm && gospel ? { first, psalm, second, gospel } : null;
-}
-
-/**
  * 괄호 선택 구절 세트에 합쳐진 자리의 짧은 바탕(표기가 같으면 null). 감사성찬례 탭의 독서와 예식문의 독서가 같이 쓴다.
  * @param {LectionaryModel} m @param {ReadingSlot} slot @returns {ReadingSlot | null}
  */
@@ -3134,7 +3177,7 @@ function buildRiteLine(b) {
  * 예식문의 글은 브라우저가 복사한다(`commitOffice`의 `bailoutSelector`). 복사한 글에 ◯가 남게 이 표지는 고를 수 있고(`.rite-row .responsory-mark`),
  * 보이지 않는 문자(U+2060) 없이 ◯만 적는다. 전례시편의 복사가 ◯를 남기는 것과 같다(사용자 결정 2026-10-13).
  * 감사성찬례 본문 안의 ✠(십자 성호를 긋는 자리, ADR-086 §5)는 글자로 보이고 스크린 리더에 숨기며, 대신 「십자 성호」를 읽힌다. 복사한 글에는
- * ✠가 남고 「십자 성호」는 남지 않는다(`.rite-role`과 같다).
+ * ✠가 남고 「십자 성호」는 남지 않는다(`.rite-role`과 같다). 「십자 성호」는 앞뒤에 공백을 두어 이웃 낱말과 붙여 읽히지 않는다.
  * @param {string} line
  */
 function buildRiteRow(line) {
@@ -3145,7 +3188,8 @@ function buildRiteRow(line) {
       row.appendChild(el("span", { className: "responsory-mark", "aria-hidden": "true" }, "◯"));
     } else if (part === RITE_CROSS) {
       row.appendChild(el("span", { className: "rite-cross", "aria-hidden": "true" }, RITE_CROSS));
-      row.appendChild(el("span", { className: "sr-only rite-role" }, RITE_CROSS_NAME));
+      // 앞뒤의 공백은 스크린 리더가 이웃 낱말과 붙여 읽지 않게 한다. 고를 수 없는 글이라(`.rite-role`) 복사한 글에는 남지 않는다
+      row.appendChild(el("span", { className: "sr-only rite-role" }, ` ${RITE_CROSS_NAME} `));
     } else {
       const text = parts[i + 1] === "◯" && part.endsWith(" ") ? `${part.slice(0, -1)}\u00a0` : part;
       if (text) row.appendChild(document.createTextNode(text));
@@ -3163,36 +3207,6 @@ function officeBookName(piece, chapters) {
   const ref = piece.refs[0];
   return (ref && chapters.get(`${piece.bookId}:${ref.chapter}`)?.book_name_ko)
     || (getBooksCache() ?? []).find((x) => x.id === piece.bookId)?.name_ko || piece.bookId;
-}
-
-/**
- * 예식문의 본문을 읽으려고 받을 장들(ADR-059 §3): 오늘의 시편과 독서(「또는」 뒤의 칸까지), 전례시편이나 송가에서 읽는 시편과 송가.
- * 초대 시편과 낮기도, 밤기도 시편 칩의 고르지 않은 시편도 받아, 연결이 끊긴 뒤에 칩을 눌러도 본문이 보인다(ADR-068 §3, ADR-071 §3).
- * 감사성찬례 예식문은 그날의 독서 칸(`eureading`, `eupsalm`, `readings`에서)과 부활밤의 구약 독서(`eulesson`)를 받는다. 부활밤의 고르지 않은
- * 구약 독서는 받지 않는다. 칩을 누르면 그 장을 받는다.
- * @param {RiteBlock[]} blocks @param {Partial<Record<ReadingSlot["slot"], ReadingSlot>>} [readings]  감사성찬례 예식문의 그날 독서 칸
- * @returns {ReadingSlot[]}
- */
-function riteSlots(blocks, readings = {}) {
-  /** @type {ReadingSlot[]} */
-  const out = [];
-  for (const b of blocks) {
-    if (b.kind === "eureading" || b.kind === "eupsalm") {
-      const slot = readings[b.kind === "eupsalm" ? "psalm" : b.slot];
-      if (slot) out.push(slot);
-    } else if (b.kind === "eulesson") {
-      out.push(b.reading);
-    } else if (b.kind === "psalms" || b.kind === "reading") {
-      for (const p of [b.reading, ...(b.reading.or || [])]) out.push({ slot: b.reading.slot, bookId: p.bookId, label: p.label, refs: p.refs });
-    } else if (b.kind === "song") {
-      out.push({ slot: "psalm", bookId: b.ref.bookId, label: b.label, refs: [{ chapter: b.ref.chapter, verseSpec: b.ref.verseSpec }] });
-    } else if (b.kind === "choice") {
-      b.refs.forEach((ref, k) => {
-        if (ref) out.push({ slot: "psalm", bookId: ref.bookId, label: b.titles[k], refs: [{ chapter: ref.chapter, verseSpec: ref.verseSpec }] });
-      });
-    }
-  }
-  return out;
 }
 
 /**
@@ -3401,7 +3415,8 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
       const slot = eu.readings.psalm;
       if (!slot) return;
       addSlotRef(slot.label);
-      add(buildReadingSection(slot, chapters, { bare: true, gloriaEnd: true, idTag: `rite${i}`, shortSlot: eu.shortOf(slot) }));
+      // 성 목요일과 성 금요일은 시편 끝의 송영을 생략한다(`gloria: false`, 120쪽)
+      add(buildReadingSection(slot, chapters, { bare: true, gloriaEnd: b.gloria !== false, idTag: `rite${i}`, shortSlot: eu.shortOf(slot) }));
     } else if (b.kind === "eulesson") {
       add(buildReadingSection(b.reading, chapters, { bare: true, idTag: `rite${i}` }));
     }
@@ -3465,16 +3480,6 @@ function commitOffice(o, tabs, chapters, rite) {
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, tab-history.js `pickCalendarTabDest`). 화면을 다 그린 뒤에 적는다. 그리다 던지면 실패
   // 화면이라 오늘이고, 크기가 바뀌어 상단 바만 다시 그릴 때(`commitTitleDateNav`)는 이 라우트가 그린 것으로 치지 않는다
   window.tabHistory?.rememberReadingDate(o.date);
-}
-
-/**
- * 이 날 이 형식의 접은 부(`riteFolds`). 날짜나 형식이 다르면 새로 비운 것이다(ADR-086 §6).
- * @param {string} date @param {number} form @returns {Set<string>}
- */
-function riteFoldsFor(date, form) {
-  const key = `${date}|${form}`;
-  if (!riteFolds || riteFolds.key !== key) riteFolds = { key, folded: new Set() };
-  return riteFolds.folded;
 }
 
 /**

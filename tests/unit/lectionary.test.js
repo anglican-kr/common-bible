@@ -939,6 +939,43 @@ test("withEucharistPicks: 고른 값을 바꿔 적고 rite와 다른 쿼리는 �
   assert.strictEqual(ctx.withEucharistPicks("?collect=2&rite=1&kyrie=4", {}), "?collect=2&rite=1");
 });
 
+test("riteFoldsFor: 같은 날 같은 형식이면 접은 부가 남고, 날짜나 형식이 바뀌면 비운다", () => {
+  const a = ctx.riteFoldsFor("2026-12-20", 1);
+  a.add("말씀의 전례");
+  assert.strictEqual(ctx.riteFoldsFor("2026-12-20", 1), a);
+  assert.ok(ctx.riteFoldsFor("2026-12-20", 1).has("말씀의 전례"));
+  assert.strictEqual(ctx.riteFoldsFor("2026-12-20", 2).size, 0, "형식이 바뀌면 비운다");
+  assert.strictEqual(ctx.riteFoldsFor("2026-12-20", 1).size, 0, "형식을 되돌려도 다시 펼친 것이다");
+  ctx.riteFoldsFor("2026-12-20", 1).add("개회예식");
+  assert.strictEqual(ctx.riteFoldsFor("2026-12-21", 1).size, 0, "날짜가 바뀌면 비운다");
+});
+
+test("eucharistReadingsOf: 시편과 복음이 있어야 하고, 2독서가 없는 날은 2독서가 없다", () => {
+  const sl = (x) => slot(x, "isa", 1, "1-5", `isa ${x}`);
+  const m = (slots, group = {}) => ({ group, slots });
+  same(ctx.eucharistReadingsOf(m([sl("first"), sl("psalm"), sl("gospel")])), { first: sl("first"), psalm: sl("psalm"), gospel: sl("gospel") });
+  assert.strictEqual(ctx.eucharistReadingsOf(m([sl("first"), sl("psalm"), sl("second"), sl("gospel")])).second.slot, "second");
+  assert.strictEqual(ctx.eucharistReadingsOf(m([sl("first"), sl("gospel")])), null, "시편이 없다");
+  assert.strictEqual(ctx.eucharistReadingsOf(m([sl("first"), sl("psalm")])), null, "복음이 없다");
+  assert.strictEqual(ctx.eucharistReadingsOf(m([sl("psalm"), sl("gospel")], null)), null, "독서 묶음이 없다");
+});
+
+test("riteSlots: 감사성찬례 예식문의 독서 칸과 부활밤 구약 독서 일곱을 받는다", () => {
+  const sl = (x, bookId = "isa", chapter = 1) => slot(x, bookId, chapter, "1-5", `${bookId} ${chapter}`);
+  const readings = { first: sl("first"), psalm: sl("psalm", "lps", 80), gospel: sl("gospel", "luke") };
+  const lessons = [sl("first", "gen", 1), sl("first", "gen", 7), sl("first", "exod", 14)];
+  const blocks = [
+    { kind: "choice", param: "vigil", name: "구약 독서", titles: ["1", "2", "3"], selected: 1, refs: [null, null, null], initial: 0, slots: lessons },
+    { kind: "eulesson", n: 2, reading: lessons[1] },
+    { kind: "eureading", n: 1, slot: "first", announce: null },
+    { kind: "eupsalm", gloria: false },
+    { kind: "eureading", n: 2, slot: "second", announce: "2독서는 (   )의 말씀입니다." },   // 2독서가 없는 날
+    { kind: "eureading", n: 0, slot: "gospel", announce: null },
+  ];
+  same(ctx.riteSlots(blocks, readings).map((x) => `${x.bookId}:${x.refs[0].chapter}`),
+    ["gen:1", "gen:7", "exod:14", "gen:7", "isa:1", "lps:80", "luke:1"]);
+});
+
 test("stepHref drops eucharist picks", () => {
   // 감사성찬례 탭의 날짜 이동은 설정의 형식으로 연다. 보던 형식과 고른 값을 넘기지 않는다(ADR-086 §2)
   assert.strictEqual(ctx.stepHref("2026-12-20", 1, null, "rite"), "/lectionary/2026-12-21?rite=1");
