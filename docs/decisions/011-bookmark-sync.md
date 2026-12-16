@@ -973,7 +973,7 @@ Phase 2i 도입 후 실측 디버그 로그에서 확인한 것(로그 원문을
 ### 결정
 
 **(a) Public `requestSync(opts?: { throttleMs })` throttle.**
-`_lastSyncEndAt` (마지막 `_syncCycle` finally 시각)을 추적하고, `throttleMs` 지정 시 window 안의 호출은 `SYNC_THROTTLED` 로그를 남기고 버린다. 사용자 액션 경로(`scheduleUpload` 후 300ms 디바운스, 당겨서 새로고침)는 `throttleMs`를 넘기지 않아 항상 진행한다. visibilitychange만 `pollSync()` 래퍼로 `throttleMs: 15_000`을 지정한다. 이 15초는 ADR-079 §1이 3초로 바꿨다(2026-12-16). 앱으로 돌아올 때 뒤따르는 받기 두 번도 ADR-079 §1에 있다.
+`_lastSyncEndAt` (마지막 `_syncCycle` finally 시각)을 추적하고, `throttleMs` 지정 시 window 안의 호출은 `SYNC_THROTTLED` 로그를 남기고 버린다. 사용자 액션 경로(`scheduleUpload` 후 300ms 디바운스, 당겨서 새로고침)는 `throttleMs`를 넘기지 않아 항상 진행한다. visibilitychange만 `pollSync()` 래퍼로 `throttleMs: 15_000`을 지정한다. 앱으로 돌아올 때 이 동기화에 이어 받기만 하는 동기화를 바로, 그리고 4초와 10초 뒤에 요청하는 것은 ADR-079 §1에 있다(2026-12-16).
 
 내부 dispatch (silent refresh, conflict timer, backoff timer)는 `requestSync()` 우회해 직접 `dispatch({type:"SYNC_REQUEST"})` 호출 — throttle 영향 없음.
 
