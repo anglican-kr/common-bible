@@ -1,17 +1,19 @@
 """앞 운영 버전과 새 버전을 한 가짜 드라이브에서 함께 쓰고, 앞 버전으로 되돌렸다 다시 올라와도 잃는 것이 없는지 본다(드라이브 동기화
 재설계 2단계 계획 작업 9, 해석 2와 14). 새 버전이 다른 기기의 파일을 정리한 뒤 앞 버전의 기기가 잃는 것이 없는지도 본다(4단계 계획
-작업 5, 해석 10과 18).
+작업 5, 해석 10과 18). 읽은 때의 기록을 사용자 자료 DB로 옮긴 새 버전으로 업데이트하고, 되돌리고, 앞 버전 탭과 함께 열어도 기록을
+잃지 않는지 본다(5단계 계획 작업 6, 해석 6, 8, 9, 15).
 
-1단계의 앞 버전(`sync.json`을 쓰는 버전, 2.3.19까지)을 위한 시험과 2단계의 앞 버전(2.3.20부터)을 위한 시험이 있다. 앞 버전이 맞지
-않는 시험은 건너뛴다(`_needs_old_stage`).
+1단계의 앞 버전(`sync.json`을 쓰는 버전, 2.3.19까지)을 위한 시험, 2단계의 앞 버전(2.3.20부터)을 위한 시험, 2-4단계의 앞 버전을
+위한 5단계의 시험이 있다. 앞 버전이 맞지 않는 시험은 건너뛴다(`_needs_old_stage`, `_needs_old_stage_before_db`).
 
 앞 버전은 `rollback.yml`이 되돌리는 버전, 곧 마지막 정식 Release다. 그 태그의 작업 폴더를 환경 변수 `OLD_APP_DIR`로 넘긴다. 없으면
 이 파일의 시험을 모두 건너뛴다. 준비와 실행은 `tests/README.md` 「앞 버전과 함께 쓰는 시험」에 있다.
 
 앞 버전은 새 버전과 같은 출처에서 연다. 그 컨텍스트에 `context.route`를 두어 이 출처의 요청을 `OLD_APP_DIR`의 파일로 답한다(없는
-경로는 `index.html`). 그래서 두 앱이 `localStorage`와 IndexedDB(로그인 토큰)를 그대로 이어 쓴다. 서비스 워커는 막는다. 워커가 화면을
-넘겨받으면 `route`가 워커의 요청을 잡지 못해 새 버전의 파일이 섞인다. 구글로 가는 요청은 페이지의 `route`(`FakeDrive`,
-`FakeOAuth`)가 먼저 받는다.
+경로는 `index.html`). 그래서 두 앱이 `localStorage`와 IndexedDB(로그인 토큰, 사용자 자료 DB)를 그대로 이어 쓴다. 서비스 워커는
+막는다. 워커가 화면을 넘겨받으면 `route`가 워커의 요청을 잡지 못해 새 버전의 파일이 섞인다. 구글로 가는 요청은 페이지의
+`route`(`FakeDrive`, `FakeOAuth`)가 먼저 받는다. 두 버전을 한 컨텍스트에 함께 여는 시험은 새 버전 페이지에 이 출처의 요청을 서버로
+보내는 페이지의 `route`를 둔다. 페이지의 `route`가 컨텍스트의 것보다 먼저 적용된다(Playwright 1.60에서 확인, 2026-12-16).
 """
 
 import calendar
@@ -19,6 +21,7 @@ import json
 import mimetypes
 import os
 import pathlib
+import re
 import urllib.parse
 
 import pytest
@@ -33,13 +36,21 @@ from .test_drive_sync import (  # noqa: F401 (fake_drive, fake_oauth are fixture
     _add_bookmark,
     _add_shown_bookmark,
     _bookmark_names,
+    _count_heard,
     _device_id,
     _enable_sync,
+    _first_request,
     _load,
+    _log_name,
+    _open_chapter,
     _own_bookmark_names,
     _own_name,
+    _read_log,
+    _same_entries,
     _sync_now,
+    _wait_file,
     _wait_idle,
+    _wait_moved,
     _wait_own,
     _wire,
     _wrapped,
@@ -74,9 +85,13 @@ def _old_root() -> pathlib.Path:
 
 def _old_stage() -> int:
     """1 for an old build that keeps one sync.json, 2 for one that writes this device's files (its store has
-    `docHashMatches`, 2.3.20 and later), 4 for one that cleans up other devices' files (it has `js/sync/cleanup.js`).
-    A stage-4 old build is no stage-2 one: the stage-2 test expects the old device not to clean up."""
+    `docHashMatches`, 2.3.20 and later), 4 for one that cleans up other devices' files (it has `js/sync/cleanup.js`),
+    5 for one that keeps the read log in the user-data DB (it has `js/sync/reading-log.js`; checked first, as a stage-5
+    build has cleanup.js too). A stage-4 old build is no stage-2 one: the stage-2 test expects the old device not to
+    clean up."""
     root = _old_root()
+    if (root / "js/sync/reading-log.js").is_file():
+        return 5
     if (root / "js/sync/cleanup.js").is_file():
         return 4
     return 2 if "docHashMatches" in (root / "js/sync/store-v2.js").read_text() else 1
@@ -85,6 +100,18 @@ def _old_stage() -> int:
 def _needs_old_stage(stage: int):
     if _old_stage() != stage:
         pytest.skip(f"앞 버전({_old_version()})이 {_old_stage()}단계라 {stage}단계의 앞 버전을 위한 시험을 건너뛴다")
+
+
+def _needs_old_stage_before_db():
+    """Skip unless the old build is of stage 2, 3 or 4: one that writes this device's files but keeps the read log in
+    the old field and reads only `v: 1` records. The stage-5 tests guard against such a build; once a stage-5 build is
+    the previous version that risk is gone, and their premises (an old field the old build fills, a `v: 1` record) no
+    longer hold (controller ruling 2026-12-16, 5단계 계획 해석 15)."""
+    stage = _old_stage()
+    if stage < 2:
+        pytest.skip(f"앞 버전({_old_version()})이 {stage}단계라 2-4단계의 앞 버전을 위한 시험을 건너뛴다")
+    if stage >= 5:
+        pytest.skip(f"앞 버전({_old_version()})도 읽은 때의 기록을 사용자 자료 DB에 둔다")
 
 
 def _old_version() -> str:
@@ -137,12 +164,14 @@ def _open(ctx: BrowserContext, fake_drive, fake_oauth) -> Page:
 
 
 def _assert_old_build(page: Page):
-    """The page runs the old build: its version.json, and the modules of its stage (`_old_stage`): the cleanup module
-    (`window.syncCleanup`) from stage 4 only, the doc hash (`docHashMatches`) from stage 2. The version alone does not
-    tell the builds apart before the release that bumps it."""
+    """The page runs the old build: its version.json, and the modules of its stage (`_old_stage`): the read-log module
+    (`window.readingLog`) from stage 5 only, the cleanup module (`window.syncCleanup`) from stage 4, the doc hash
+    (`docHashMatches`) from stage 2. The version alone does not tell the builds apart before the release that bumps it."""
     version = page.evaluate("() => fetch('/version.json', {cache: 'no-store'}).then((r) => r.json())")["version"]
     assert version == _old_version()
     stage = _old_stage()
+    has_reading_log = page.evaluate("() => typeof window.readingLog") != "undefined"
+    assert has_reading_log == (stage >= 5), "the page runs another build than OLD_APP_DIR"
     has_cleanup = page.evaluate("() => typeof window.syncCleanup") != "undefined"
     assert has_cleanup == (stage >= 4), "the page runs another build than OLD_APP_DIR"
     has_doc_hash = page.evaluate("() => typeof window.syncStoreV2.docHashMatches") == "function"
@@ -243,7 +272,8 @@ def test_rollback_keeps_new_data(browser, fake_drive, fake_oauth):
        앞 버전은 동기화해 `sync.json`을 만들고, 북마크를 하나 더한다. `sync.json`에는 남은 북마크와 기록이 있고 빠진 것은 없다.
     3. 새 버전을 다시 연다. 문서가 새 버전이 마지막으로 저장한 것이 아니어서 문서 해시가 다르므로 파일에 대해 적어 둔 것을 버리고, 올리기 전에 자기 파일을
        받아 합친다. 빠진 북마크와 기록이 자기 파일에서 돌아오고 앞 버전의 북마크도 받는다. 자기 파일은 그 전보다 적게 담지 않는다.
-       적어 둔 것을 믿으면 자기 파일을 받지 않고, 빠진 문서로 자기 파일을 덮어써 둘을 잃는다."""
+       적어 둔 것을 믿으면 자기 파일을 받지 않고, 빠진 문서로 자기 파일을 덮어써 둘을 잃는다. 5단계부터 빠진 기록은 사용자
+       자료 DB에 남아, 이 확인이 지키는 것은 북마크다."""
     _needs_old_stage(1)
     fake_drive.reset()
     ctx = _context(browser)
@@ -300,7 +330,8 @@ def test_rollback_keeps_new_data(browser, fake_drive, fake_oauth):
         assert _own_bookmark_names(fake_drive, new) == ["Dropped-Mark", "Kept-Mark", "Old-Mark"]
         assert fake_drive.body_named(log_name)["data"] == [_READ_KEPT, _READ_DROPPED], "the read stays in its file"
         assert sorted(_bookmark_names(new)) == ["Dropped-Mark", "Kept-Mark", "Old-Mark"]
-        assert sorted(map(tuple, _local_log(new))) == sorted(map(tuple, [_READ_KEPT, _READ_DROPPED]))
+        # 5단계부터 기기의 모든 건은 사용자 자료 DB에 있다(5단계 계획 해석 1)
+        assert sorted(map(tuple, _read_log(new)["db"])) == sorted(map(tuple, [_READ_KEPT, _READ_DROPPED]))
         for name, meta in own_files.items():
             assert _downloads_of(fake_drive, meta["id"], since), f"{name}: the own file is read again before uploading"
         assert fake_drive.file_named(SYNC_JSON) == legacy_file, "sync.json stays as the old build wrote it"
@@ -390,3 +421,169 @@ def test_stage2_device_uploads_once_after_a_cleaning(browser, fake_drive, fake_o
     finally:
         old_ctx.close()
         new_ctx.close()
+
+
+# ── 5단계: 읽은 때의 기록을 사용자 자료 DB로 옮긴 새 버전 ──────────────────────────
+
+_THIS_ORIGIN = re.compile("^" + re.escape(BASE_URL) + r"(/|$)")
+
+
+def _open_new_beside(ctx: BrowserContext, fake_drive, fake_oauth) -> Page:
+    """A page of this build in a context whose route runs the old build (`_run_old_app`). The page's own route sends this
+    origin's requests on to the server; a page's routes are used before the context's (checked with Playwright 1.60,
+    2026-12-16). It is set before `_wire`, whose later routes come first for the token endpoint and Google."""
+    page = ctx.new_page()
+    page.route(_THIS_ORIGIN, lambda route: route.continue_())
+    _wire(page, fake_drive, fake_oauth)
+    _load(page)
+    assert page.evaluate("() => typeof window.readingLog") == "object", "the page runs this build"
+    return page
+
+
+def _downloaded_names(fake_drive, since: int) -> set[str]:
+    """Names of the files downloaded after `since` (their names now: the app never renames a file)."""
+    by_id = {}
+    for name in fake_drive.names():
+        meta = fake_drive.file_named(name)
+        if meta:
+            by_id[meta["id"]] = name
+    ids = {u.split("/files/")[1].split("?")[0] for m, u in fake_drive.requests[since:]
+           if m == "GET" and "alt=media" in u and "/files/" in u}
+    return {by_id.get(i, i) for i in ids}
+
+
+def test_update_moves_the_log_and_reads_only_log_files_again(browser, fake_drive, fake_oauth):
+    """앞 버전이 읽은 때의 기록을 옛 필드에 두고 자기 해 파일에 올린 뒤 새 버전으로 열면, 첫 사이클이 옛 필드의 건을 사용자 자료 DB에
+    넣는다. 파일 기록에 DB 식별자가 없어(`v: 1`) 읽은 때의 기록 파일과 `sync.json`에 대해 적어 둔 것만 버리고 다시 받는다. 북마크와
+    진도 같은 다른 기능의 파일은 다시 받지 않는다. 옛 필드는 그대로 남는다(5단계 계획 해석 1, 3, 6, 9). 다시 받는 것은 한 번이다."""
+    _needs_old_stage_before_db()
+    fake_drive.reset()
+    ctx = _context(browser)
+    try:
+        old_app = _run_old_app(ctx)
+        old = _open(ctx, fake_drive, fake_oauth)
+        _assert_old_build(old)
+        _enable_sync(old)
+        _wait_idle(old)
+        _add_bookmark(old, "Old-Mark")
+        old.evaluate("""(log) => {
+            const s = window.syncStoreV2, r = s.loadReading();
+            r.log = [...(r.log || []), ...log];
+            s.saveReading(r);
+        }""", [_READ_KEPT, _READ_DROPPED])
+        _sync_now(old)
+        me = _device_id(old)
+        log_name = f"{PREFIX}reading-log-{me}-2026.json"
+        assert fake_drive.body_named(log_name)["data"] == [_READ_KEPT, _READ_DROPPED]
+        assert _own_bookmark_names(fake_drive, old) == ["Old-Mark"]
+        old.close()
+        ctx.unroute("**/*", old_app)
+
+        since = len(fake_drive.requests)
+        new = _open(ctx, fake_drive, fake_oauth)
+        _sync_now(new)
+        log = _read_log(new)
+        assert sorted(map(tuple, log["db"])) == sorted(map(tuple, [_READ_KEPT, _READ_DROPPED])), log
+        assert log["field"] == [_READ_KEPT, _READ_DROPPED], "the old field stays"
+        downloaded = _downloaded_names(fake_drive, since)
+        assert log_name in downloaded, "the own read-log file is read again"
+        assert {n for n in downloaded if "-reading-log-" not in n and n != SYNC_JSON} == set(), downloaded
+        assert fake_drive.body_named(log_name)["data"] == [_READ_KEPT, _READ_DROPPED]
+        assert sorted(_bookmark_names(new)) == ["Old-Mark"]
+
+        again = len(fake_drive.requests)
+        _sync_now(new)
+        assert _downloaded_names(fake_drive, again) == set(), "read again once"
+    finally:
+        ctx.close()
+
+
+def test_rollback_after_the_log_moved_keeps_new_reads(browser, fake_drive, fake_oauth):
+    """새 버전에서 센 건(사용자 자료 DB에만 있다)을 올린 뒤 앞 버전을 열면, 앞 버전은 문서 해시의 표기(`s5:`)가 달라 파일 기록을
+    지우고 자기 해 파일을 받아 옛 필드에 합친 뒤 올린다. 그 파일에 새 버전의 건이 남고, 앞 버전이 센 건도 더해진다. 다시 새 버전으로
+    열면 DB에 모든 건이 있다(5단계 계획 해석 8, 9). 앞 버전이 적어 둔 체크섬을 믿으면 옛 필드로 자기 파일을 덮어써 새 건을 잃는다."""
+    _needs_old_stage_before_db()
+    fake_drive.reset()
+    ctx = _context(browser)
+    try:
+        # 1. 새 버전
+        new = _open(ctx, fake_drive, fake_oauth)
+        _enable_sync(new)
+        _wait_idle(new)
+        _open_chapter(new, "/gen/24")
+        new_read = _count_heard(new, "/gen/25")
+        _wait_moved(new, [new_read])
+        me = _device_id(new)
+        log_name = _log_name(me, new_read)
+        _wait_file(new, fake_drive, log_name, _same_entries(new_read))
+        log_id = fake_drive.file_named(log_name)["id"]
+        new.close()
+
+        # 2. 앞 버전
+        old_app = _run_old_app(ctx)
+        since = len(fake_drive.requests)
+        old = _open(ctx, fake_drive, fake_oauth)
+        _assert_old_build(old)
+        _wait_for(old, lambda: new_read in _local_log(old), "the old build merges the own file into its old field")
+        _wait_idle(old)
+        _sync_now(old)
+        downloaded = _first_request(fake_drive, since, log_id, upload=False)
+        uploaded = _first_request(fake_drive, since, log_id, upload=True)
+        assert downloaded is not None and (uploaded is None or downloaded < uploaded), fake_drive.requests[since:]
+        assert fake_drive.body_named(log_name)["data"] == [new_read], "the new read stays in its file"
+        _open_chapter(old, "/gen/24")
+        old_read = _count_heard(old, "/gen/26")
+        _wait_file(old, fake_drive, _log_name(me, old_read), lambda d: old_read in d)
+        assert sorted(map(tuple, fake_drive.body_named(log_name)["data"])) == sorted(map(tuple, [new_read, old_read]))
+        old.close()
+        ctx.unroute("**/*", old_app)
+
+        # 3. 새 버전을 다시 연다
+        new = _open(ctx, fake_drive, fake_oauth)
+        _sync_now(new)
+        assert sorted(map(tuple, _read_log(new)["db"])) == sorted(map(tuple, [new_read, old_read]))
+        assert sorted(map(tuple, fake_drive.body_named(log_name)["data"])) == sorted(map(tuple, [new_read, old_read]))
+    finally:
+        ctx.close()
+
+
+def test_old_tab_beside_a_new_tab_keeps_new_reads(browser, fake_drive, fake_oauth):
+    """한 기기에 앞 버전 탭과 새 버전 탭이 함께 열려 있다. 새 버전 탭이 센 건(사용자 자료 DB에만 있다)은 앞 버전 탭이 장을 세어
+    자기 해 파일을 올린 뒤에도 그 파일에 남는다. 새 버전이 파일 기록을 `v: 2`로 적으므로 앞 버전은 그 기록을 빈 기록으로 읽고, 자기 파일까지 받아
+    옛 필드에 합친 뒤 올린다. 새 버전은 앞 버전이 적은 `v: 1` 기록에 DB 식별자가 없어 읽은 때의 기록 파일을 다시 받는다(5단계 계획
+    해석 6, 8). 앞 버전이 새 버전의 기록을 믿으면 옛 필드로 만든 파일로 자기 파일을 덮어써 DB에만 있는 건이 드라이브에서 빠진다."""
+    _needs_old_stage_before_db()
+    fake_drive.reset()
+    ctx = _context(browser)
+    try:
+        _run_old_app(ctx)
+        new = _open_new_beside(ctx, fake_drive, fake_oauth)
+        _enable_sync(new)
+        _wait_idle(new)
+        old = _open(ctx, fake_drive, fake_oauth)
+        _assert_old_build(old)
+        _wait_idle(old)
+        _sync_now(old)   # the old tab notes its v 1 record
+
+        _open_chapter(new, "/gen/24")
+        new_read = _count_heard(new, "/gen/25")
+        me = _device_id(new)
+        log_name = _log_name(me, new_read)
+        _wait_file(new, fake_drive, log_name, lambda d: new_read in d)
+        _wait_moved(new, [new_read])
+        assert new_read not in _local_log(old), "only the DB holds the new read"
+
+        # 앞 버전 탭도 장을 센다. 그 건으로 자기 해 파일을 올려야 하므로, 기록을 믿으면 옛 필드로 만든 파일이 새 건을 지운다
+        _open_chapter(old, "/gen/24")
+        old_read = _count_heard(old, "/gen/26")
+        assert _log_name(me, old_read) == log_name
+        _wait_file(old, fake_drive, log_name, lambda d: old_read in d)
+        both = sorted(map(tuple, [new_read, old_read]))
+        assert sorted(map(tuple, fake_drive.body_named(log_name)["data"])) == both, "the old tab keeps the new read"
+        assert new_read in _local_log(old), "the old tab read the own file into its old field"
+        _sync_now(new)
+        _sync_now(old)
+        assert sorted(map(tuple, fake_drive.body_named(log_name)["data"])) == both
+        assert sorted(map(tuple, _read_log(new)["db"])) == both
+    finally:
+        ctx.close()

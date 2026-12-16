@@ -1597,18 +1597,18 @@ test("dataHash hashes the JSON text, undefined as null", () => {
   assert.match(store.dataHash([]), /^[0-9a-z]+$/);
 });
 
-test("saveLocal writes the doc hash; a doc an older build wrote does not match; no doc and no hash match", () => {
+test("saveLocal writes the doc hash as s5:; a doc an older build wrote does not match; no doc and no hash match", () => {
   const { store, localStorage } = load();
   assert.equal(store.docHashMatches(), true, "no doc and no hash");
   const d = doc({ settings: { theme: { v: "dark", _u: 5 } } });
   assert.equal(store.saveLocal(d), "saved");
-  assert.equal(localStorage.getItem("bible-sync-doc-hash"), `s2:${store.dataHash(d)}`);
+  assert.equal(localStorage.getItem("bible-sync-doc-hash"), `s5:${store.dataHash(d)}`);
   assert.equal(store.docHashMatches(), true);
   // An older build saves the doc without the hash.
   localStorage.setItem("bible-bookmarks-v2", JSON.stringify(doc({ settings: { theme: { v: "light", _u: 6 } } })));
   assert.equal(store.docHashMatches(), false);
   assert.equal(load({ "bible-bookmarks-v2": JSON.stringify(d) }).store.docHashMatches(), false, "a doc and no hash");
-  assert.equal(load({ "bible-sync-doc-hash": "s2:x" }).store.docHashMatches(), false, "a hash and no doc");
+  assert.equal(load({ "bible-sync-doc-hash": "s5:x" }).store.docHashMatches(), false, "a hash and no doc");
   // The hash write refused: the key goes, so the next start reads the doc as changed.
   store.saveLocal(d);
   const setItem = localStorage.setItem;
@@ -1619,6 +1619,87 @@ test("saveLocal writes the doc hash; a doc an older build wrote does not match; 
   assert.equal(store.saveLocal(doc()), "saved");
   assert.equal(localStorage.getItem("bible-sync-doc-hash"), null);
   assert.equal(store.docHashMatches(), false);
+});
+
+test("docHashMatches takes a doc hashed s2: by an earlier build or s5:, and no other notation", () => {
+  const { store, localStorage } = load();
+  const d = doc({ settings: { theme: { v: "dark", _u: 5 } } });
+  const text = JSON.stringify(d);
+  const h = store.dataHash(d);
+  localStorage.setItem("bible-bookmarks-v2", text);
+  for (const [hash, want] of [[`s2:${h}`, true], [`s5:${h}`, true], [`s3:${h}`, false], [`s9:${h}`, false], [h, false], [`s5:x`, false], [`s2:x`, false]]) {
+    localStorage.setItem("bible-sync-doc-hash", hash);
+    assert.equal(store.docHashMatches(), want, hash);
+  }
+});
+
+// ── 옛 필드의 읽은 때의 기록(5단계 계획 해석 2, 4) ──
+
+test("splitLog gives a copy without reading.log and that field's well-formed entries; the doc given stays as it was; a doc with no log gives none", () => {
+  const { store } = load();
+  const good = [[5, "gen", 1, 0], [3, "exo", 2, 1, 1]];
+  const d = doc({ reading: { counts: { gen: { 1: 2 } }, cheered: 3, log: [...good, [1, "", 1, 0], "x", [1, "a", 0, 0]], extra: { k: 1 } } });
+  const before = JSON.stringify(d);
+  const out = plain(store.splitLog(d));
+  assert.equal(JSON.stringify(d), before, "the doc given stays");
+  assert.deepEqual(out.log, good);
+  assert.deepEqual(out.doc.reading, { counts: { gen: { 1: 2 } }, cheered: 3, extra: { k: 1 } });
+  assert.deepEqual(out.doc.settings, d.settings);
+  assert.deepEqual(out.doc.bookmarks, d.bookmarks);
+  const noLog = doc({ reading: { counts: { gen: { 1: 1 } } } });
+  assert.deepEqual(plain(store.splitLog(noLog)), { doc: noLog, log: [] });
+  const noReading = doc();
+  assert.deepEqual(plain(store.splitLog(noReading)), { doc: noReading, log: [] });
+  const notArray = doc({ reading: { log: "x" } });
+  const s = plain(store.splitLog(notArray));
+  assert.deepEqual(s.log, []);
+  assert.equal("log" in s.doc.reading, false);
+});
+
+test("dropLogEntry takes that one entry out of the old field and saves; the other entries and the counts stay; null when it is not there", () => {
+  const { store, localStorage } = load();
+  const a = [5, "gen", 1, 0], b = [6, "gen", 2, 0], c = [7, "exo", 1, 1];
+  store.saveLocal(doc({ reading: { counts: { gen: { 1: 1, 2: 1 } }, cheered: 2, log: [a, b, c] } }));
+  assert.equal(store.dropLogEntry([...b]), "saved");
+  const r = JSON.parse(localStorage.getItem("bible-bookmarks-v2")).reading;
+  assert.deepEqual(r.log, [a, c]);
+  assert.deepEqual(r.counts, { gen: { 1: 1, 2: 1 } });
+  assert.equal(r.cheered, 2);
+  assert.equal(store.docHashMatches(), true);
+  const text = localStorage.getItem("bible-bookmarks-v2");
+  assert.equal(store.dropLogEntry([...b]), null, "already gone");
+  assert.equal(store.dropLogEntry([9, "gen", 1, 0]), null);
+  assert.equal(localStorage.getItem("bible-bookmarks-v2"), text, "nothing was written");
+  assert.equal(load().store.dropLogEntry(a), null, "no doc");
+  const none = load();
+  none.store.saveLocal(doc({ reading: { counts: {} } }));
+  assert.equal(none.store.dropLogEntry(a), null, "no log field");
+});
+
+test("dropLogEntry saves nothing on a page that may not write the account's data", () => {
+  const A = "a".repeat(32), B = "b".repeat(32);
+  const before = JSON.stringify(doc({ reading: { log: [[5, "gen", 1, 0]] } }));
+  const page = loadAccounts({ initialStorage: { "bible-sync-account": JSON.stringify({ hash: A }), "bible-bookmarks-v2": before } });
+  loadAccounts({ shareWith: page }).accounts.settle(B);
+  assert.equal(page.accounts.writable(), false);
+  assert.equal(page.store.dropLogEntry([5, "gen", 1, 0]), "failed");
+  assert.equal(page.localStorage.getItem("bible-bookmarks-v2"), before);
+});
+
+test("mergeReading keeps the local old field when the other side has no log", () => {
+  const { store } = load();
+  const log = [[5, "gen", 1, 0], [6, "gen", 2, 0]];
+  const local = { counts: { gen: { 1: 1 } }, log };
+  assert.deepEqual(plain(store.mergeReading(local, { counts: { gen: { 1: 2 } } }).log), log);
+  assert.deepEqual(plain(store.mergeReading({ counts: { gen: { 1: 2 } } }, local).log), log);
+  assert.equal("log" in store.mergeReading({ counts: {} }, { counts: {} }), false);
+});
+
+test("isLogEntry and mergeLog are exported", () => {
+  const { store } = load();
+  assert.equal(store.isLogEntry([1, "gen", 1, 0]), true);
+  assert.equal(store.isLogEntry([1, "gen", 0, 0]), false);
+  assert.deepEqual(plain(store.mergeLog([[2, "a", 1, 0]], [[1, "a", 1, 0], [2, "a", 1, 0]])), [[1, "a", 1, 0], [2, "a", 1, 0]]);
 });
 
 test("renewDeviceId writes a new 36-character id and getDeviceId returns it", () => {

@@ -406,6 +406,25 @@ export interface BibleIdb {
   done: (tx: IDBTransaction) => Promise<void>;
 }
 
+// ── Read log in the user-data DB (js/sync/reading-log.js, 5단계 계획 작업 2) ──────
+// DB "bible-user-data" v1: "reading-log" (key = the entry's JSON text), "meta" (key "db" = the DB id), "uploaded".
+
+export interface ReadingLogApi {
+  USER_DATA_DB: IdbSpec;
+  /** Puts the well-formed entries in one transaction, each once under its JSON text; rejects when the DB cannot be opened or the commit fails. */
+  putMany: (entries: unknown[]) => Promise<void>;
+  /** Puts the entry, then takes it out of the old field (syncStoreV2.dropLogEntry). true when both went through; never rejects (LOG_DB_FAIL at "move", once until it succeeds). */
+  moveEntry: (entry: ReadingLogEntry) => Promise<boolean>;
+  /** One read-write transaction: the DB id (made when missing), the old field's entries the DB lacks put, every entry in merge order. Rejects on failure. */
+  snapshot: (legacy: unknown) => Promise<{ id: string; entries: ReadingLogEntry[] }>;
+  /** snapshot on the DB `spec` names; only the dev 「드라이브 확인」 passes a scratch DB of USER_DATA_DB's schema. */
+  _snapshotIn: (spec: IdbSpec, legacy: unknown) => Promise<{ id: string; entries: ReadingLogEntry[] }>;
+  /** Every entry, read-only, in merge order. */
+  all: () => Promise<ReadingLogEntry[]>;
+  /** The page has indexedDB; false: the cycle and countVisit keep the log in the old field (해석 7). */
+  hasIndexedDB: () => boolean;
+}
+
 // ── Refresh Token Store (Phase 2h 단계 1) ────────────────────────────────────
 // AES-GCM encrypted IndexedDB persistence for OAuth refresh tokens.
 
@@ -518,6 +537,14 @@ export interface SyncStoreV2 {
   sameReading: (a: { reading?: unknown }, b: { reading?: unknown }) => boolean;
   loadReading: () => ReadingRecord;
   saveReading: (reading: ReadingRecord) => SaveOutcome;
+  /** Whether a value is a well-formed read log entry. */
+  isLogEntry: (x: unknown) => x is ReadingLogEntry;
+  /** Every entry of both sides, an identical entry once, in a settled order. */
+  mergeLog: (a: unknown, b: unknown) => ReadingLogEntry[];
+  /** A copy of the doc without reading.log, and that field's well-formed entries; the doc given is not changed. */
+  splitLog: (doc: SyncDoc) => { doc: SyncDoc; log: ReadingLogEntry[] };
+  /** Takes the entry (same JSON) out of the old field and saves; null, writing nothing, when it is not there. */
+  dropLogEntry: (entry: ReadingLogEntry) => SaveOutcome | null;
   /** The fields of a progress file's data this build does not know (not counts, partial, cheered, log); [] for data that is no object. */
   unknownReadingFields: (data: unknown) => string[];
   migrateLegacyIfNeeded: () => void;
@@ -577,7 +604,8 @@ export interface SyncDriveFilesApi {
   /** The data of a parsed body; null when the body is not this file's (schemaVersion, deviceId, the feature's shape). Settings and the reading position come back as a new object with a _u that is no finite number read as 0 and a setting that is no object left out. */
   unwrap: (parsed: ParsedName, body: unknown) => unknown | null;
   /** This device's files but the device info file; the read log has one a year (UTC). */
-  ownFiles: (doc: SyncDoc, deviceId: string) => { name: string; kind: FileKind; data: unknown }[];
+  /** The read log files from `log` (never doc.reading.log); null: no read log file (5단계 계획 해석 4, 7). */
+  ownFiles: (doc: SyncDoc, deviceId: string, log: unknown[] | null) => { name: string; kind: FileKind; data: unknown }[];
   /** A sync doc holding one feature's data, to merge. */
   docFrom: (kind: FileKind, data: unknown) => SyncDoc;
   deviceInfo: (o: { ua: string; standalone: boolean; appVersion: string; firstConnected: string; deleteRequested?: boolean }) => DeviceInfoData;
@@ -605,13 +633,16 @@ export interface OtherFileEntry { name: string; md5: string; skipped?: boolean; 
 
 /** localStorage "bible-drive-files" (해석 3), plus `loadedGen`, which is not stored. */
 export interface FilesBook {
-  v: 1;
+  /** 2 from the 5단계 on; a stored v 1 record reads as 2 with logDbId null (5단계 계획 해석 8). */
+  v: 2;
   gen: string;
   /** The account hash (syncAccounts.accountHash). */
   account: string;
   deviceId: string;
   /** "YYYY-MM-DD"; null until set. */
   firstConnected: string | null;
+  /** The user-data DB id (reading-log meta "db") the read-log notes were taken against; null: none (해석 6). */
+  logDbId: string | null;
   /** By this device's file name. */
   own: { [name: string]: OwnFileEntry };
   /** By Drive file id. */
@@ -712,10 +743,13 @@ export interface ChangesHolder {
 /**
  * - done: `hasOthers` — the listing held another device's file of this host (any kind, any suffix; sync.json is not
  *   one); `ownIds` — this device's files after the cycle, any suffix; `legacyIds` — every sync.json of this host listed;
- *   `legacyUnmerged` — a sync.json of this host whose download failed, or whose merge was not saved, this cycle;
+ *   `legacyUnmerged` — a sync.json of this host whose download failed, or whose merge was not saved, this cycle, or any
+ *   sync.json listed when the read log could not be put in the user-data DB (5단계 계획 해석 7);
  *   `pending` — this device's files not written over because
- *   they were not confirmed (a failed download, a skipped file) and, when the merge was not saved, every file that
- *   needed an upload; `rerun` — a new device id was made: the next cycle is needed now.
+ *   they were not confirmed (a failed download, a skipped file; every read-log file of this device, the names noted,
+ *   listed and this year's, when the cycle could not read the user-data DB or put the entries received in it) and, when
+ *   the merge was not saved, every file that needed an upload; `rerun` — a new device id was made: the next cycle is
+ *   needed now.
  * - fail: a failed listing, a 401 anywhere, a failed upload (the first ends the cycle), or `sending` not saved
  *   (`book_full` when the browser refused it for its storage quota, `book_save` for any other refusal).
  * - ended: stopped (sign-out, the account moved); the state machine dispatches nothing.
@@ -2083,6 +2117,7 @@ declare global {
     syncAccounts: SyncAccountsApi;
     syncDriveFiles: SyncDriveFilesApi;
     syncDriveBook: SyncDriveBookApi;
+    readingLog: ReadingLogApi;
     syncCleanup: SyncCleanupApi;
     syncCycle: SyncCycleApi;
     syncDebugLog: SyncDebugLog;

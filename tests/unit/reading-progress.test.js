@@ -213,6 +213,14 @@ test("장을 셀 때 센 시각과 걸린 시간을 한 건 남기고, 오디오
   assert.equal(Object.hasOwn(r, "log"), true);
 });
 
+test("addReadLog returns the entry it added, and null when it adds none", () => {
+  const r = {};
+  assert.deepEqual(plain(addReadLog(r, "gen", 3, 1796461200, 312, false)), [1796461200, "gen", 3, 312], "화면으로 센 건을 돌려준다");
+  assert.deepEqual(plain(addReadLog(r, "gen", 4, 1796461500, 95, true)), [1796461500, "gen", 4, 95, 1], "오디오로 센 건은 끝에 1이 있다");
+  assert.equal(addReadLog(r, "gen", 1, NaN, 10, false), null, "어긋난 시각이면 null이다");
+  assert.equal(r.log.length, 2);
+});
+
 test("읽은 때의 기록: 어긋난 걸린 시간은 0으로 적고, 어긋난 시각이면 건을 남기지 않으며, 배열이 아닌 log는 새로 만든다", () => {
   const r = { log: "x" };
   addReadLog(r, "gen", 1, 100, NaN, false);

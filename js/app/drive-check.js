@@ -11,7 +11,10 @@
 // 되어 「보내기」로 받는다(settings-ui.js, diagnostics.js). 동기화 파일(dev-sync.json)은 목록에서 읽기만 한다.
 // 결과에는 계정의 값(이메일, `sub`), 토큰, 파일 식별자, 변경 목록의 페이지 토큰(`pageToken`)을 적지 않는다(ADR-077 §5). `sub`은 있는지와
 // 형식만 적는다.
-// Leaf module: no imports, nothing runs at load; the token, fetch and the clock come in as arguments.
+// 드라이브를 쓰지 않는 확인도 하나 한다: 사이클이 목록을 받을 때마다 사용자 자료 DB의 모든 건을 읽는 시간(5단계 계획 「먼저 확인할 것」 1).
+// 시험 DB(`bible-check-idb`)에 옛 형식의 건을 넣고 `readingLog.snapshot`과 같은 코드(`_snapshotIn`)의 시간을 잰 뒤 시험 DB를 지운다.
+// 사용자 자료 DB(`bible-user-data`)는 열지 않는다.
+// Leaf module: no imports, nothing runs at load; the token, fetch, the clock and the DB modules come in as arguments.
 
 /** 시험 파일의 이름 앞부분. 동기화 파일과 겹치지 않고, 앞선 확인이 남긴 파일을 이 이름으로 찾아 지운다. */
 export const CHECK_PREFIX = "dev-check-";
@@ -31,6 +34,22 @@ export const SAME_WAIT_MS = 2_000;
 
 /** 이보다 오래전에 고친 시험 파일만 남은 것으로 보고 지운다(ms). 한 번의 확인이 걸리는 시간보다 넉넉히 길다. */
 export const LEFTOVER_MS = 30 * 60_000;
+
+/** 사용자 자료 DB를 읽는 시간을 재는 시험 DB의 이름. 이 이름의 DB만 지운다. */
+export const CHECK_DB = "bible-check-idb";
+
+/** 시험 DB에 넣는 건 수. 10,000건은 날마다 읽는 사람의 다섯 해다(5단계 계획 「먼저 확인할 것」 1). */
+export const DB_SIZES = [2_000, 10_000, 20_000];
+
+/** 건 수마다 snapshot을 몇 번 재는지. */
+export const DB_ROUNDS = 3;
+
+/** 판단하는 건 수와 기준(ms): 이 건 수의 가장 긴 시간이 기준 안이면 지금처럼 모든 건을 읽고, 넘으면 올릴 해의 건만 키 범위로 읽는다. */
+export const DB_JUDGE_AT = 10_000;
+export const DB_LIMIT_MS = 200;
+
+/** 첫 번째 snapshot에 넘기는 옛 필드의 건 수. 시험 DB에 없는 건이라 넣는 길도 잰다. */
+const DB_LEGACY = 5;
 
 const DRIVE = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
@@ -53,6 +72,23 @@ const MAX_CHANGE_PAGES = 20;
  * @property {string} [net]  브라우저가 알려 주는 망의 종류와 속도 등급(`navigator.connection`의 `type`, `effectiveType`).
  *   iOS는 알려 주지 않는다
  * @property {(step: string) => void} [progress]  지금 하는 일을 화면에 보인다
+ * @property {DbCheckEnv} [db]  DB 읽기 시간을 잴 때 쓰는 것. 없으면(IndexedDB가 없는 페이지) 재지 않았다고 적는다
+ */
+
+/**
+ * @typedef {object} DbCheckEnv
+ * @property {Pick<import("../types.js").ReadingLogApi, "USER_DATA_DB" | "_snapshotIn">} readingLog
+ * @property {Pick<import("../types.js").BibleIdb, "withStore">} idb
+ * @property {{ deleteDatabase: (name: string) => IDBOpenDBRequest }} indexedDB
+ * @property {() => number} now  시간을 재는 시계(ms, `performance.now`)
+ * @property {number[]} [sizes]  넣는 건 수(기본 DB_SIZES)
+ * @property {number} [judgeAt]  판단하는 건 수(기본 DB_JUDGE_AT)
+ * @property {(step: string) => void} [progress]
+ */
+
+/**
+ * @typedef {{ n: number, ms: number[], id: string, kept: boolean, count: number }} DbResult
+ *   `kept`: 재고 난 뒤의 snapshot이 첫 번째와 같은 식별자와 넣은 건 모두(`count`, N + 옛 필드의 건)를 돌려주었다
  */
 
 /**
@@ -292,8 +328,11 @@ export async function runDriveCheck(env) {
   const t0 = env.now();
   out.push(`시작 ${clock(t0)}${env.net ? `, 망 ${env.net}` : ""}`);
   const step = (/** @type {string} */ s) => env.progress?.(s);
-  // Every way out, an early stop included, ends with the same closing line.
-  const finish = () => {
+  // Every way out, an early stop included, ends with the DB timing and the same closing line. The DB part needs no token
+  // and no Drive request: an expired token, a failed listing or a test file Drive would not make does not stop it.
+  const finish = async () => {
+    if (env.db) out.push(...(await runDbCheck({ ...env.db, progress: env.progress })).lines);
+    else out.push("DB 읽기는 재지 않음(IndexedDB 없음)");
     out.push(`끝 ${clock(env.now())}(걸린 시간 ${sec(env.now() - t0)})`);
     return out.join("\n");
   };
@@ -565,4 +604,88 @@ export async function runDriveCheck(env) {
     }
   }
   return finish();
+}
+
+/**
+ * Deletes the scratch DB. Safe: CHECK_DB is this check's own DB, never `bible-user-data`; nothing else in the app deletes
+ * a DB. `blocked` (another tab holds a connection) is reported, not waited out: the delete goes on once that closes.
+ * @param {DbCheckEnv["indexedDB"]} factory
+ * @returns {Promise<"deleted" | "blocked">}
+ */
+function deleteCheckDb(factory) {
+  return new Promise((resolve, reject) => {
+    const req = factory.deleteDatabase(CHECK_DB);
+    req.onsuccess = () => resolve("deleted");
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => resolve("blocked");
+  });
+}
+
+/**
+ * 사용자 자료 DB를 읽는 시간(5단계 계획 「먼저 확인할 것」 1). 건 수마다 시험 DB를 새로 만들어 옛 형식의 건을 한 트랜잭션으로 넣고,
+ * `readingLog.snapshot`과 같은 코드를 DB_ROUNDS번 잰다. 회마다 옛 필드로 시험 DB와 같은 N건을 넘긴다. 업데이트한 기기는 5단계 전의
+ * 건이 옛 필드에 그대로 있어 사이클마다 그 전부를 넘기기 때문이다. 첫 번째는 DB 식별자를 만들고 옛 필드에만 있는 건 DB_LEGACY개를
+ * 더 넣는다. 잰 뒤의 snapshot으로 식별자와 넣은 건이 저장되었는지 본다. 끝나면(멈춰도) 시험 DB를 지운다.
+ * @param {DbCheckEnv} env
+ * @returns {Promise<{ results: DbResult[], deleted: boolean, lines: string[] }>}
+ */
+export async function runDbCheck(env) {
+  const sizes = env.sizes ?? DB_SIZES;
+  const judgeAt = env.judgeAt ?? DB_JUDGE_AT;
+  const spec = { ...env.readingLog.USER_DATA_DB, name: CHECK_DB };
+  /** @type {DbResult[]} */
+  const results = [];
+  /** @type {string[]} */
+  const lines = [];
+  try {
+    for (const n of sizes) {
+      env.progress?.(`DB 읽기 ${n}건`);
+      // A fresh DB for each size, a previous check's leftover included.
+      await deleteCheckDb(env.indexedDB);
+      // Old-format entries [t, book, chapter, d] with distinct times (seconds, ten digits as in 2001-2286).
+      const base = 1_700_000_000;
+      const stored = Array.from({ length: n }, (_, i) => [base + i * 60, "gen", (i % 50) + 1, 0]);
+      await env.idb.withStore(spec, "reading-log", "readwrite", async (store) => {
+        for (const entry of stored) store.put(entry, JSON.stringify(entry));
+      });
+      // The old field of a device updated to stage 5 still holds every entry it had (the field is never emptied), and the
+      // cycle hands all of it to snapshot each time: time that work too. Round 0 also carries DB_LEGACY entries the DB lacks.
+      const fresh = Array.from({ length: DB_LEGACY }, (_, i) => [base + (n + i) * 60, "exo", i + 1, 0]);
+      /** @type {number[]} */
+      const ms = [];
+      /** @type {string[]} */
+      const ids = [];
+      for (let r = 0; r < DB_ROUNDS; r++) {
+        const t = env.now();
+        const snap = await env.readingLog._snapshotIn(spec, r === 0 ? [...stored, ...fresh] : stored);
+        ms.push(Math.round(env.now() - t));
+        ids.push(snap.id);
+      }
+      const after = await env.readingLog._snapshotIn(spec, []);
+      const count = after.entries.length;
+      const kept = ids.every((id) => id === after.id) && count === n + DB_LEGACY;
+      results.push({ n, ms, id: after.id, kept, count });
+      lines.push(`DB 읽기 ${n}건: ${ms.map((x) => `${x}ms`).join(", ")} 저장 확인:${kept ? "예" : `아니오(건 ${count}개)`}`);
+    }
+  } catch (e) {
+    lines.push(`DB 읽기 멈춤: ${e instanceof Error || e instanceof DOMException ? e.name : "오류"}`);
+  }
+  const judged = results.find((x) => x.n === judgeAt);
+  if (judged) {
+    const max = Math.max(...judged.ms);
+    lines.push(`DB 읽기 판단: ${judgeAt}건 가장 긴 시간 ${max}ms, ${max <= DB_LIMIT_MS
+      ? `${DB_LIMIT_MS}ms 안이라 그대로 둠`
+      : `${DB_LIMIT_MS}ms 넘음, 키 범위로 읽기 필요`}`);
+  } else {
+    lines.push(`DB 읽기 판단: ${judgeAt}건을 재지 못함`);
+  }
+  let deleted = false;
+  try {
+    const how = await deleteCheckDb(env.indexedDB);
+    deleted = how === "deleted";
+    lines.push(deleted ? "시험 DB 지움" : "시험 DB 지우기 대기(다른 탭이 열고 있음)");
+  } catch (e) {
+    lines.push(`시험 DB를 지우지 못함: ${e instanceof Error || e instanceof DOMException ? e.name : "오류"}`);
+  }
+  return { results, deleted, lines };
 }

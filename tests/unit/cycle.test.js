@@ -28,14 +28,18 @@ function stable(v) {
   return JSON.stringify(v) ?? "null";
 }
 
-/** The synced part of a doc (a folder's expand state is this device's alone). */
+/**
+ * The synced part of a doc (a folder's expand state is this device's alone). The read log is not: from stage 5 it syncs
+ * through the user-data DB, and the old field keeps what each device counted before (5단계 계획 해석 1).
+ */
 function synced(doc) {
   const items = {};
   for (const [id, item] of Object.entries(doc.bookmarks.items)) {
     const { expanded: _expanded, ...rest } = item;
     items[id] = rest;
   }
-  return stable({ items, tombstones: doc.bookmarks.tombstones, settings: doc.settings, lastRead: doc.lastRead, reading: doc.reading ?? null });
+  const { log: _log, ...reading } = doc.reading ?? {};
+  return stable({ items, tombstones: doc.bookmarks.tombstones, settings: doc.settings, lastRead: doc.lastRead, reading });
 }
 
 const bm = (id, u, extra = {}) => ({ id, type: "bookmark", bookId: "gen", chapter: 1, parentId: null, _order: 0, _u: u, ...extra });
@@ -168,7 +172,10 @@ test("4. three devices converge whatever order they sync in", async () => {
   const doc = A.doc();
   assert.equal(doc.bookmarks.items.y, undefined, "삭제 기록이 남는다");
   assert.equal(doc.settings.theme.v, "dark");
-  assert.equal(doc.reading.log.length, 2);
+  const logs = await Promise.all([A, B, C].map((d) => d.dbLog()));
+  assert.equal(logs[0].length, 2, "읽은 때의 기록은 DB에서 모인다");
+  assert.deepEqual(logs[1], logs[0]);
+  assert.deepEqual(logs[2], logs[0]);
 
   for (const dev of [C, A, B]) {
     assert.equal((await dev.run()).type, "done");
@@ -436,7 +443,7 @@ test("14. a reset record downloads this device's own files before it uploads", a
 
   const out = await again.run();
   assert.equal(out.type, "done");
-  assert.deepEqual(again.doc().reading.log, reads, "빠진 건이 자기 파일에서 돌아온다");
+  assert.deepEqual(await again.dbLog(), reads, "빠진 건이 자기 파일에서 돌아온다");
   const logFile = idOf(world, again.name("reading-log", 2026));
   const got = again.last.findIndex((r) => r.kind === "download" && r.id === logFile);
   const sent = again.last.findIndex((r) => isUpload(r));
@@ -2858,4 +2865,513 @@ test("95. an own settings file a 2.3.20 build sent with _u null, its answer lost
   assert.deepEqual(world.body(name).data.theme, { v: "light", _u: 0 });
   await again.run();
   assert.equal(uploads(again).length, 0);
+});
+
+// ── 96-111: the read log in the user-data DB (5단계 계획 작업 5, 해석 4-7, 11-13) ─────────────────────────────────────────
+// After the listing the cycle reads the DB (readingLog.snapshot: the old field's entries the DB lacks go in, with the DB
+// id), drops what it noted about the read-log files when the record names another DB id, puts the entries it received in
+// the DB and merges only the rest of each doc. This device's read-log files are built from the DB's entries and those
+// received, in memory. A cycle that cannot read the DB or put the entries notes no read-log file or sync.json, uploads
+// no read-log file and cleans nothing; the other features sync as before. A page with no indexedDB works as stage 4.
+
+/** A read at `day` of December 2026 (UTC seconds), as device.count writes it. @param {number} day @param {string} [book] */
+const readOn = (day, book = "gen") => [Date.UTC(2026, 11, day) / 1000, book, day, 60];
+/** The old field of a device's doc. */
+const oldField = (dev) => dev.doc().reading?.log ?? [];
+const yearFile = (dev, year = 2026) => dev.name("reading-log", year);
+/** Counts `entry` on `dev` (count's arguments from the entry). */
+const countRead = (dev, entry) => dev.count(entry[1], entry[2], entry[0], entry[3]);
+/** Entries in the merge's order. */
+const sorted = (entries) => [...entries].sort((a, b) => a[0] - b[0] || (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+const downloadedNames = (world, dev, ids) => downloads(dev).map((r) => ids.get(r.id) ?? world.files.get(r.id)?.name);
+
+/** A run of `dev` whose put of the received entries is refused: the next commit fails once the download of `id` is held. */
+async function runWithPutRefused(world, dev, id) {
+  const hold = world.holdDownload(id);
+  const running = dev.run();
+  await arrives(hold, running);
+  dev.db.failNextCommit();
+  hold.release();
+  return running;
+}
+
+test("96. a read moved to the DB goes up in its year file and the doc's old field gains nothing", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  await A.run();
+  const e = readOn(14);
+  assert.equal(await countRead(A, e), true);
+  assert.deepEqual(oldField(A), [], "DB로 옮긴 건은 옛 필드에서 뺐다");
+
+  await A.run();
+  assert.deepEqual(uploadedNames(A), [yearFile(A)]);
+  assert.deepEqual(world.body(yearFile(A)).data, [e]);
+  assert.deepEqual(oldField(A), [], "사이클이 옛 필드에 건을 더하지 않는다");
+  await A.run();
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"]);
+});
+
+test("97. another device's reading-log entries go into the DB, not the doc, and nothing goes up for them alone", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  const mine = readOn(1);
+  await countRead(A, mine);
+  await A.run();
+  await B.run();
+  await A.run();
+  const theirs = readOn(2, "exo");
+  await countRead(B, theirs);
+  await B.run();
+
+  await A.run();
+  assert.deepEqual(downloads(A).map((r) => world.files.get(r.id)?.name), [yearFile(B)]);
+  assert.deepEqual(await A.dbLog(), [mine, theirs]);
+  assert.deepEqual(oldField(A), [], "받은 건은 옛 필드에 들어가지 않는다");
+  assert.equal(uploads(A).length, 0, "다른 기기의 건을 합친 것만으로는 올리지 않는다");
+  await A.run();
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"]);
+});
+
+test("98. a sync.json's reading.log goes into the DB, this device's year files go up, and the old field stays as it was", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  const before5 = readOn(3);   // counted before the update: in the old field
+  A.edit((d) => { d.reading = { log: [before5] }; });
+  const late2025 = [Date.UTC(2025, 5, 1) / 1000, "exo", 1, 30];
+  const fromOld = readOn(4, "lev");
+  world.put("dev-sync.json", legacyDoc({ reading: { log: [late2025, fromOld] } }));
+
+  await A.run();
+  assert.deepEqual(await A.dbLog(), [late2025, before5, fromOld]);
+  assert.deepEqual(oldField(A), [before5], "옛 필드는 그대로다");
+  assert.deepEqual(world.body(yearFile(A, 2025)).data, [late2025]);
+  assert.deepEqual(world.body(yearFile(A)).data, [before5, fromOld]);
+  await A.run();
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"], "같은 sync.json은 다시 받지 않는다");
+  assert.deepEqual(oldField(A), [before5]);
+});
+
+test("99. a put the DB refuses leaves the reading-log files and sync.json unnoted and the own reading-log files unsent, while bookmarks merge and go up; the next cycle reads those files again", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  const mine = readOn(1);
+  await countRead(A, mine);
+  await A.run();
+  await B.run();
+  await A.run();
+  const legacyRead = readOn(2, "lev");
+  const legacyId = world.put("dev-sync.json", legacyDoc({ items: { old: bm("old", 5) }, reading: { log: [legacyRead] } }));
+  const theirs = readOn(3, "exo");
+  await countRead(B, theirs);
+  addBookmark(B, "fromB", T0 + 1);
+  await B.run();
+  const bLog = idOf(world, yearFile(B));
+  addBookmark(A, "mine", T0 + 2);
+  const later = readOn(4, "num");
+  await countRead(A, later);
+  const ownBefore = world.body(yearFile(A)).data;
+
+  const out = await runWithPutRefused(world, A, bLog);
+  assert.equal(out.type, "done");
+  assert.deepEqual(out.pending, [yearFile(A)], "자기 기록 파일은 확인하지 못한 파일이다");
+  assert.equal(out.legacyUnmerged, true);
+  assert.deepEqual(uploadedNames(A), [A.name("bookmarks")], "북마크만 올린다");
+  assert.deepEqual(Object.keys(world.body(A.name("bookmarks")).data.items).sort(), ["fromB", "mine", "old"]);
+  assert.deepEqual(world.body(yearFile(A)).data, ownBefore, "자기 기록 파일은 그대로다");
+  assert.deepEqual(await A.dbLog(), [mine, later], "넣지 못한 건은 DB에 없다");
+  assert.deepEqual(oldField(A), [], "받은 건을 옛 필드에 넣지 않는다");
+  const book = A.book();
+  assert.notEqual(book.others[bLog]?.md5, world.files.get(bLog).md5, "다른 기기의 기록 파일은 체크섬을 적지 않는다");
+  assert.equal(book.others[legacyId], undefined, "sync.json은 체크섬을 적지 않는다");
+  assert.ok(book.others[idOf(world, B.name("bookmarks"))], "북마크 파일은 적는다");
+  assert.deepEqual(plain(logged(A, "LOG_DB_FAIL")), [{ kind: "ERROR", event: "LOG_DB_FAIL", at: "put", reason: "QuotaExceededError" }]);
+
+  await A.run();
+  assert.deepEqual(downloads(A).map((r) => r.id).sort(), [bLog, legacyId].sort(), "그 파일들을 다시 받는다");
+  assert.deepEqual(await A.dbLog(), [mine, legacyRead, theirs, later]);
+  assert.deepEqual(uploadedNames(A), [yearFile(A)]);
+  assert.deepEqual(world.body(yearFile(A)).data, [mine, legacyRead, theirs, later]);
+  assert.equal(logged(A, "LOG_DB_FAIL").length, 1);
+  await A.run();
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"]);
+
+  // Logged again once a cycle has put what it received.
+  await countRead(B, readOn(5, "deu"));
+  await B.run();
+  await runWithPutRefused(world, A, bLog);
+  assert.equal(logged(A, "LOG_DB_FAIL").length, 2);
+});
+
+test("100. with the DB emptied, the own and other reading-log files and sync.json are read again before any upload, and the own file keeps every entry", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  const mine = readOn(1), theirs = readOn(2, "exo"), legacyRead = readOn(3, "lev");
+  const legacyId = world.put("dev-sync.json", legacyDoc({ items: { old: bm("old", 5) }, reading: { log: [legacyRead] } }));
+  await countRead(A, mine);
+  await countRead(B, theirs);
+  await A.run();
+  await B.run();
+  await A.run();
+  const dbIdBefore = A.book().logDbId;
+  assert.equal(typeof dbIdBefore, "string");
+
+  A.db.reset();   // IndexedDB cleared alone
+  const after = readOn(5, "num");
+  await countRead(A, after);   // counted before the next cycle: the emptied DB is not empty any more
+  const out = await A.run();
+  assert.equal(out.type, "done");
+  const ownLog = idOf(world, yearFile(A));
+  assert.deepEqual(downloads(A).map((r) => r.id).sort(), [ownLog, idOf(world, yearFile(B)), legacyId].sort(),
+    "기록 파일(자기 것 포함)과 sync.json만 다시 받는다");
+  const firstUpload = A.last.findIndex(isUpload);
+  assert.ok(firstUpload > Math.max(...downloads(A).map((r) => A.last.indexOf(r))), "모두 받은 뒤에 올린다");
+  assert.deepEqual(world.body(yearFile(A)).data, [mine, theirs, legacyRead, after], "자기 기록 파일에 모든 건이 있다");
+  assert.deepEqual(await A.dbLog(), [mine, theirs, legacyRead, after]);
+  assert.deepEqual(plain(logged(A, "LOG_DB_RESET")).map((e) => e.event), ["LOG_DB_RESET"]);
+  assert.notEqual(A.book().logDbId, dbIdBefore);
+  assertLogClean(A, [A.id(), B.id(), dbIdBefore, A.book().logDbId]);
+  await A.run();
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"]);
+
+  // Emptied again, and the put of what the cycle read refused: the own file read is not taken as noted, so the next
+  // cycle reads it again rather than write the emptied DB over it.
+  A.db.reset();
+  const refused = await runWithPutRefused(world, A, ownLog);
+  assert.deepEqual(refused.pending.sort(), [yearFile(A)]);
+  assert.equal(A.book().own[yearFile(A)], undefined, "받았지만 넣지 못한 자기 파일은 적지 않는다");
+  assert.equal(uploads(A).length, 0);
+  await A.run();
+  assert.ok(downloads(A).some((r) => r.id === ownLog), "자기 기록 파일을 다시 받는다");
+  assert.deepEqual(world.body(yearFile(A)).data, [mine, theirs, legacyRead, after], "자기 기록 파일의 건을 잃지 않는다");
+});
+
+test("101. a record with no logDbId (an earlier build's v 1) reads the reading-log files and sync.json again once, and no other feature's file", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  const legacyId = world.put("dev-sync.json", legacyDoc({ items: { old: bm("old", 5) }, reading: { log: [readOn(3)] } }));
+  await countRead(A, readOn(1));
+  await countRead(B, readOn(2));
+  addBookmark(B, "fromB", T0);
+  await A.run();
+  await B.run();
+  await A.run();
+  const book = A.book();
+  book.v = 1;
+  delete book.logDbId;
+  A.localStorage._raw["bible-drive-files"] = JSON.stringify(book);
+
+  const again = loadDevice({ world, shareWith: A });   // the update: a new page
+  await again.run();
+  assert.deepEqual(downloads(again).map((r) => r.id).sort(), [idOf(world, yearFile(A)), idOf(world, yearFile(B)), legacyId].sort());
+  assert.deepEqual(uploadedNames(again), [yearFile(A)], "자기 기록 파일을 한 번 다시 올린다");
+  assert.equal(again.book().v, 2);
+  assert.equal(typeof again.book().logDbId, "string");
+  await again.run();
+  assert.deepEqual(again.last.map((r) => r.kind), ["list"], "한 번만 다시 받는다");
+});
+
+test("102. an own reading-log file another tab or a restored device wrote is read and merged before the upload, never written over", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  const e1 = readOn(2);
+  await countRead(A, e1);
+  await A.run();
+  const name = yearFile(A);
+  const id = idOf(world, name);
+
+  // An earlier build's tab on this device wrote the year file from its old field (e0 only) and its v 1 record.
+  const e0 = readOn(1, "exo");
+  world.set(id, wrapFor(A.id(), [e0]));
+  const f = world.files.get(id);
+  const book = A.book();
+  book.v = 1;
+  delete book.logDbId;
+  book.own[name] = { id, version: String(f.version), md5: f.md5, sent: A.store.dataHash([e0]) };
+  book.base[name] = A.store.dataHash([e0]);
+  A.localStorage._raw["bible-drive-files"] = JSON.stringify(book);
+  const again = loadDevice({ world, shareWith: A });
+  await again.run();
+  const got = again.last.findIndex((r) => r.kind === "download" && r.id === id);
+  const sent = again.last.findIndex((r) => isUpload(r) && r.name === name);
+  assert.ok(got >= 0 && got < sent, "올리기 전에 받는다");
+  assert.deepEqual(world.body(name).data, [e0, e1], "받은 파일의 건과 DB의 건을 합쳐 올린다");
+  assert.deepEqual(await again.dbLog(), [e0, e1]);
+
+  // A device restored from a backup taken now (its own DB, empty), while the original goes on and writes the file.
+  const copy = loadDevice({ world, name: "copy", storage: { ...A.localStorage._raw } });
+  const e2 = readOn(3, "lev");
+  await countRead(again, e2);
+  await again.run();
+  const e3 = readOn(4, "num");
+  await countRead(copy, e3);
+  for (let i = 0; i < 3; i++) await copy.run();
+  for (let i = 0; i < 2; i++) await again.run();
+  const d = onDrive(world);
+  for (const e of [e0, e1, e2, e3]) assert.ok(d.reads.has(JSON.stringify(e)), `드라이브에 ${JSON.stringify(e)}가 있다`);
+  assert.deepEqual(sorted(await copy.dbLog()), [e0, e1, e2, e3]);
+});
+
+test("103. a cycle whose DB cannot be opened syncs bookmarks, merges sync.json's bookmarks without noting it, downloads and uploads no reading-log file, cleans nothing, and leaves pending", async () => {
+  const { world, A, bIds } = await agedPair();
+  const legacyId = world.put("dev-sync.json", legacyDoc({ items: { legacyMark: bm("legacyMark", T0 + 5) }, reading: { log: [readOn(9)] } }));
+  const otherLog = world.put(`dev-reading-log-${OTHER}-2026.json`, wrapFor(OTHER, [readOn(8, "exo")]));
+  addBookmark(A, "mine", T0 + 6);
+  // This device's write of its year file whose answer was lost (another tab's): with no DB it is not read either.
+  const ownLog = idOf(world, yearFile(A));
+  const lost = [READ, readOn(7, "num")];
+  world.set(ownLog, wrapFor(A.id(), lost));
+  const book = A.book();
+  book.own[yearFile(A)].sending = A.store.dataHash(lost);
+  A.localStorage._raw["bible-drive-files"] = JSON.stringify(book);
+  const ownLogBefore = world.body(yearFile(A)).data;
+
+  A.db.failOpens();
+  const out = await A.run();
+  assert.equal(out.type, "done");
+  // The name noted (2026) and this year's on A's clock, 91 days on (2027).
+  assert.deepEqual(out.pending.sort(), [yearFile(A), yearFile(A, 2027)].sort());
+  assert.equal(out.legacyUnmerged, true);
+  assert.deepEqual(downloads(A).map((r) => r.id), [legacyId], "sync.json만 받는다");
+  assert.ok(A.doc().bookmarks.items.legacyMark, "sync.json의 북마크를 합친다");
+  assert.deepEqual(oldField(A), [], "sync.json의 건을 옛 필드에 넣지 않는다");
+  assert.equal(A.book().others[legacyId], undefined, "sync.json의 체크섬을 적지 않는다");
+  assert.equal(A.book().others[otherLog], undefined);
+  assert.deepEqual(uploadedNames(A), [A.name("bookmarks")]);
+  assert.deepEqual(Object.keys(world.body(A.name("bookmarks")).data.items).sort(), ["fromA", "fromB", "legacyMark", "mine"]);
+  assert.deepEqual(world.body(yearFile(A)).data, ownLogBefore);
+  assert.deepEqual(deletes(A), [], "정리하지 않는다");
+  assert.deepEqual(left(world, bIds), bIds);
+  assert.deepEqual(plain(logged(A, "LOG_DB_FAIL")), [{ kind: "ERROR", event: "LOG_DB_FAIL", at: "snapshot", reason: "UnknownError" }]);
+
+  await A.run();
+  assert.equal(logged(A, "LOG_DB_FAIL").length, 1, "성공할 때까지 한 번 남긴다");
+  assert.deepEqual(deletes(A), []);
+
+  A.db.failOpens(false);
+  const next = await A.run();
+  assert.deepEqual(next.pending, []);
+  assert.deepEqual(downloads(A).map((r) => r.id).slice(0, 3).sort(), [ownLog, legacyId, otherLog].sort(), "DB를 읽은 사이클이 다시 받는다");
+  assert.deepEqual(plain(logged(A, "OWN_WRITE_FOUND")).map((e) => e.file), ["reading-log"]);
+  assert.deepEqual(world.body(yearFile(A)).data, sorted([READ, readOn(7, "num"), readOn(8, "exo"), readOn(9)]));
+  assert.deepEqual(left(world, bIds), [], "DB를 읽은 사이클이 정리한다");
+});
+
+test("104. a reading-log file gone while the DB could not be opened makes this device's year files go up in the next cycle that reads the DB", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  await countRead(A, readOn(1));
+  await countRead(B, readOn(2));
+  await A.run();
+  await B.run();
+  await A.run();
+
+  A.db.failOpens();
+  world.remove(idOf(world, yearFile(B)));
+  await A.run();
+  assert.equal(logged(A, "FILE_GONE").length, 1);
+  assert.equal(uploads(A).length, 0, "DB를 읽지 못한 사이클은 기록 파일을 올리지 않는다");
+  await A.run();
+  assert.equal(uploads(A).length, 0);
+
+  A.db.failOpens(false);
+  await A.run();
+  assert.deepEqual(uploadedNames(A), [yearFile(A)], "DB를 읽은 사이클이 올린다");
+  await A.run();
+  assert.equal(uploads(A).length, 0);
+});
+
+test("105. a read counted while the cycle awaits a download is not taken as merged and goes up in the next cycle", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  const e1 = readOn(1), e2 = readOn(2, "exo"), e3 = readOn(3, "lev");
+  await countRead(A, e1);
+  await A.run();
+  await B.run();
+  await A.run();
+  await countRead(B, e2);
+  await B.run();
+
+  const hold = world.holdDownload(idOf(world, yearFile(B)));
+  const running = A.run();
+  await arrives(hold, running);
+  assert.equal(await countRead(A, e3), true);
+  hold.release();
+  assert.equal((await running).type, "done");
+  assert.equal(uploads(A).length, 0, "다른 기기의 건만 합쳤다");
+  assert.deepEqual(await A.dbLog(), [e1, e2, e3]);
+
+  await A.run();
+  assert.deepEqual(uploadedNames(A), [yearFile(A)], "사이클 도중에 센 건은 다음 사이클에 올라간다");
+  assert.deepEqual(world.body(yearFile(A)).data, [e1, e2, e3]);
+});
+
+test("106. two tabs: a read one tab moves during the other's cycle reaches Drive next cycle, and an entry both put is kept once", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const tab = loadDevice({ world, shareWith: A });
+  const B = loadDevice({ world, name: "B" });
+  const e1 = readOn(1), e2 = readOn(2, "exo"), e3 = readOn(3, "lev");
+  await countRead(A, e1);
+  await A.run();
+  await B.run();
+  await A.run();
+  await countRead(B, e2);
+  await B.run();
+
+  const hold = world.holdDownload(idOf(world, yearFile(B)));
+  const running = A.run();
+  await arrives(hold, running);
+  assert.equal(await countRead(tab, e3), true);
+  assert.equal(await countRead(tab, e2), true, "다른 탭이 같은 건을 넣는다");
+  hold.release();
+  assert.equal((await running).type, "done");
+  assert.deepEqual(await A.dbLog(), [e1, e2, e3], "두 탭이 넣은 같은 건은 하나다");
+
+  await tab.run();
+  assert.deepEqual(uploadedNames(tab), [yearFile(A)]);
+  assert.deepEqual(world.body(yearFile(A)).data, [e1, e2, e3]);
+  await A.run();
+  assert.deepEqual(A.last.map((r) => r.kind), ["list"]);
+});
+
+test("107. an aged device's reading-log entries go into the DB and this device's year files go up from it before its files are deleted; with the DB unreadable or the put refused nothing is deleted", async () => {
+  {
+    const { world, A, bIds } = await agedPair();
+    const out = await A.run();
+    assert.equal(out.type, "done");
+    assert.deepEqual(left(world, bIds), []);
+    assert.ok((await A.dbLog()).some((e) => JSON.stringify(e) === JSON.stringify(READ)), "그 기기의 건이 DB에 있다");
+    assert.deepEqual(oldField(A), []);
+    assert.deepEqual(world.body(yearFile(A)).data, [READ], "DB로 만든 자기 기록 파일을 지우기 전에 올렸다");
+    const sent = A.last.findIndex((r) => isUpload(r) && r.name === yearFile(A));
+    const deleted = A.last.findIndex((r) => r.kind === "delete");
+    assert.ok(sent >= 0 && sent < deleted);
+  }
+  {
+    const { world, A, bIds } = await agedPair();
+    A.db.failOpens();
+    const out = await A.run();
+    assert.equal(out.type, "done");
+    assert.deepEqual(deletes(A), [], "DB를 읽지 못한 사이클은 지우지 않는다");
+    assert.deepEqual(left(world, bIds), bIds);
+  }
+  {
+    const { world, A, bIds } = await agedPair();
+    const otherLog = world.put(`dev-reading-log-${OTHER}-2026.json`, wrapFor(OTHER, [readOn(8, "exo")]));
+    const out = await runWithPutRefused(world, A, otherLog);
+    assert.equal(out.type, "done");
+    assert.deepEqual(deletes(A), [], "받은 건을 넣지 못한 사이클은 지우지 않는다");
+    assert.deepEqual(left(world, bIds), bIds);
+  }
+});
+
+test("108. 「파일도 삭제」 after a cycle whose DB cannot be opened is unconfirmed", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  await countRead(A, readOn(1));
+  await A.run();
+  const before = world.names();
+
+  A.db.failOpens();
+  const done = await A.run();
+  assert.deepEqual(done.pending, [yearFile(A)]);
+  assert.deepEqual(await A.finishDelete(done), { ok: false, reason: "pending" });
+  assert.deepEqual(A.last, []);
+  assert.deepEqual(world.names(), before);
+
+  A.db.failOpens(false);
+  const again = await A.run();
+  assert.deepEqual(await A.finishDelete(again), { ok: true });
+  assert.deepEqual(world.names(), []);
+
+  // A page whose reading-log.js did not load reads no DB either.
+  const world2 = makeDriveWorld();
+  const C = loadDevice({ world: world2, name: "C" });
+  await countRead(C, readOn(1));
+  await C.run();
+  C.ctx.readingLog = undefined;
+  const missing = await C.run();
+  assert.deepEqual(missing.pending, [yearFile(C)]);
+  assert.deepEqual(await C.finishDelete(missing), { ok: false, reason: "pending" });
+  assert.deepEqual(plain(logged(C, "LOG_DB_FAIL")), [{ kind: "ERROR", event: "LOG_DB_FAIL", at: "snapshot", reason: "NoModule" }]);
+});
+
+test("109. with another account the DB's entries go up into that account's files", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world });
+  const e1 = readOn(1), e2 = readOn(2, "exo");
+  await countRead(A, e1);
+  await A.run();
+  const B = loadDevice({ world, name: "B" });
+  await countRead(B, e2);
+  await B.run();
+  await A.run();
+
+  const world2 = makeDriveWorld();   // another account's appDataFolder
+  const other = loadDevice({ world: world2, shareWith: A });
+  const out = await other.run({ account: "b".repeat(32) });
+  assert.equal(out.type, "done");
+  assert.deepEqual(world2.body(other.name("reading-log", 2026)).data, [e1, e2], "앞 계정에서 받은 건도 함께 올라간다");
+  assert.deepEqual(logged(other, "LOG_DB_RESET"), [], "적어 둔 것이 없는 새 기록은 버릴 것이 없다");
+});
+
+test("110. a receive-only cycle puts the entries it reads into the DB and keeps the page token only when the DB was read", async () => {
+  const { world, A, B } = await pairWithToken();
+  const e1 = readOn(1, "exo");
+  await countRead(B, e1);
+  await B.run();
+  const taken = world.pageToken(world.changes.length);
+  const out = await A.run({ pull: true });
+  assert.deepEqual(out.pending, []);
+  assert.deepEqual(await A.dbLog(), [e1]);
+  assert.deepEqual(oldField(A), []);
+  assert.deepEqual(tokenOf(A), { token: taken, relist: true });
+
+  const e2 = readOn(2, "lev");
+  await countRead(B, e2);
+  await B.run();
+  A.db.failOpens();
+  const failed = await A.run({ pull: true });
+  assert.equal(failed.type, "done");
+  assert.deepEqual(failed.pending, [yearFile(A)]);
+  assert.equal(A.changes.token, null, "DB를 읽지 못한 받기는 페이지 토큰을 남기지 않는다");
+  assert.equal(downloads(A).length, 0);
+
+  A.db.failOpens(false);
+  await A.run({ pull: true });
+  assert.ok(kinds(A).includes("list"), "다음 받기는 목록을 받는다");
+  assert.deepEqual(downloads(A).map((r) => r.id), [idOf(world, yearFile(B))]);
+  assert.deepEqual(await A.dbLog(), [e1, e2]);
+  assert.notEqual(A.changes.token, null);
+});
+
+test("111. a page with no indexedDB keeps the log in the old field and builds the reading-log files from it, as stage 4 does", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A", db: null });
+  const B = loadDevice({ world, name: "B" });
+  const e1 = readOn(1);
+  assert.equal(await countRead(A, e1), false, "DB가 없으면 옮기지 않는다");
+  assert.deepEqual(oldField(A), [e1]);
+  await A.run();
+  assert.deepEqual(world.body(yearFile(A)).data, [e1]);
+  await B.run();
+  const e2 = readOn(2, "exo");
+  await countRead(B, e2);
+  await B.run();
+
+  await A.run();
+  assert.deepEqual(oldField(A), [e1, e2], "받은 건을 옛 필드에 합친다");
+  assert.equal(uploads(A).length, 0);
+  assert.deepEqual(logged(A, "LOG_DB_FAIL"), []);
+  assert.deepEqual(logged(A, "LOG_DB_RESET"), []);
+  const e3 = readOn(3, "lev");
+  await countRead(A, e3);
+  await A.run();
+  assert.deepEqual(world.body(yearFile(A)).data, [e1, e2, e3]);
 });

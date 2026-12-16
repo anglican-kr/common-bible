@@ -20,13 +20,17 @@
 //   - 같은 내용을 다시 올리면: 드라이브가 version을 올리고 modifiedTime을 옮기는 경우와 셋 다 그대로 두는 경우를 적는다.
 //     두 번 올린 본문은 바이트가 같고, 그 사이에 SAME_WAIT_MS를 쉰다
 //   - payload: 정확히 그 바이트 수의 JSON
+//   - runDbCheck: 시험 DB(bible-check-idb)에 건 N개를 넣고 snapshot과 같은 코드(_snapshotIn)의 시간을 세 번씩 잰다. 첫 번째는 식별자를
+//     만들고 옛 필드의 건을 넣으며, 그 뒤의 snapshot이 같은 식별자와 모든 건을 돌려주는지 본다. 사용자 자료 DB는 건드리지 않고, 시험 DB는
+//     지운다. 10,000건(여기서는 judgeAt)의 가장 긴 시간이 DB_LIMIT_MS 안인지 판단한다. runDriveCheck는 끝 줄 앞에 그 결과를 적는다
 
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-const { runDriveCheck, payload, CHECK_PREFIX, UPLOAD_SIZES, UPLOAD_ROUNDS, WAIT_MS, LEFTOVER_MS, SAME_WAIT_MS } = await import("../../js/app/drive-check.js");
+const { runDriveCheck, runDbCheck, payload, CHECK_PREFIX, UPLOAD_SIZES, UPLOAD_ROUNDS, WAIT_MS, LEFTOVER_MS, SAME_WAIT_MS, CHECK_DB, DB_SIZES, DB_ROUNDS, DB_JUDGE_AT, DB_LIMIT_MS } = await import("../../js/app/drive-check.js");
+const { loadReadingLog } = await import("./harness.js");
 
 const TOKEN = "ya29.fake-token-value";
 const SUB = "112233445566778899001";
@@ -484,4 +488,124 @@ test("payload: 정확히 그 바이트 수의 JSON이고, n마다 내용이 다�
     assert.deepEqual(Object.keys(JSON.parse(body)), ["check", "n", "pad"]);
   }
   assert.notEqual(payload(1024, 1), payload(1024, 2));
+});
+
+/**
+ * The DB part of the check on a fake IndexedDB, with the real idb.js, store-v2.js and reading-log.js. Each `now()` call moves
+ * the clock by `step` ms, so every timed snapshot takes `step` ms.
+ * @param {{ step?: number }} [opts]
+ */
+function dbWorld({ step = 40 } = {}) {
+  const page = loadReadingLog();
+  let t = 0;
+  const env = (/** @type {Record<string, unknown>} */ extra = {}) => ({
+    readingLog: page.readingLog, idb: page.idb, indexedDB: page.fakeDb.indexedDB, now: () => (t += step), ...extra,
+  });
+  return { ...page, env };
+}
+
+test("runDbCheck: 시험 DB에서 세 번씩 재고, 식별자와 넣은 건이 남는지 보고, 시험 DB를 지운다", async () => {
+  assert.equal(CHECK_DB, "bible-check-idb");
+  assert.deepEqual(DB_SIZES, [2_000, 10_000, 20_000]);
+  assert.equal(DB_ROUNDS, 3);
+  assert.equal(DB_JUDGE_AT, 10_000);
+  assert.equal(DB_LIMIT_MS, 200);
+  const w = dbWorld();
+  await w.readingLog.putMany([[10, "gen", 1, 0]]);
+  const steps = [];
+  const r = await runDbCheck(w.env({ sizes: [3, 7], judgeAt: 7, progress: (/** @type {string} */ s) => steps.push(s) }));
+  assert.deepEqual(r.results.map((x) => ({ n: x.n, ms: [...x.ms], kept: x.kept, count: x.count })), [
+    { n: 3, ms: [40, 40, 40], kept: true, count: 3 + 5 },
+    { n: 7, ms: [40, 40, 40], kept: true, count: 7 + 5 },
+  ]);
+  assert.equal(r.deleted, true);
+  assert.deepEqual(w.fakeDb._names(), ["bible-user-data"], "시험 DB가 남지 않는다");
+  // bible-user-data is as it was: one entry, no DB id.
+  assert.deepEqual([...w.fakeDb._peek("bible-user-data", "reading-log").keys()], ['[10,"gen",1,0]']);
+  assert.equal(w.fakeDb._peek("bible-user-data", "meta").size, 0);
+  assert.deepEqual(r.lines, [
+    "DB 읽기 3건: 40ms, 40ms, 40ms 저장 확인:예",
+    "DB 읽기 7건: 40ms, 40ms, 40ms 저장 확인:예",
+    "DB 읽기 판단: 7건 가장 긴 시간 40ms, 200ms 안이라 그대로 둠",
+    "시험 DB 지움",
+  ]);
+  assert.ok(steps.includes("DB 읽기 7건"), steps.join());
+});
+
+test("runDbCheck: 회마다 옛 필드로 시험 DB와 같은 N건을 넘기고, 첫 회에만 DB에 없는 건 다섯을 더한다", async () => {
+  // A device updated to stage 5 hands its whole old field to snapshot every cycle (the field is never emptied).
+  const w = dbWorld();
+  /** @type {number[]} */
+  const handed = [];
+  const readingLog = { ...w.readingLog, _snapshotIn: (/** @type {any} */ spec, /** @type {unknown[]} */ legacy) => {
+    if (spec.name === CHECK_DB) handed.push(legacy.length);
+    return w.readingLog._snapshotIn(spec, legacy);
+  } };
+  const r = await runDbCheck(w.env({ sizes: [4], judgeAt: 4, readingLog }));
+  // three timed rounds, then the check snapshot with no old field
+  assert.deepEqual(handed, [4 + 5, 4, 4, 0]);
+  assert.equal(r.results[0].kept, true);
+  assert.equal(r.results[0].count, 4 + 5);
+});
+
+test("runDbCheck: 판단 크기의 가장 긴 시간이 DB_LIMIT_MS를 넘으면 키 범위로 읽기가 필요하다고 적는다", async () => {
+  const w = dbWorld({ step: DB_LIMIT_MS + 1 });
+  const r = await runDbCheck(w.env({ sizes: [4], judgeAt: 4 }));
+  assert.ok(r.lines.includes(`DB 읽기 판단: 4건 가장 긴 시간 ${DB_LIMIT_MS + 1}ms, 200ms 넘음, 키 범위로 읽기 필요`), r.lines.join("\n"));
+  assert.deepEqual(w.fakeDb._names(), []);
+});
+
+test("runDbCheck: 앞선 확인이 남긴 시험 DB는 지우고 새로 잰다", async () => {
+  const w = dbWorld();
+  const spec = { ...w.readingLog.USER_DATA_DB, name: CHECK_DB };
+  const left = await w.readingLog._snapshotIn(spec, [[1, "gen", 1, 0], [2, "gen", 2, 0]]);
+  const r = await runDbCheck(w.env({ sizes: [3], judgeAt: 3 }));
+  assert.equal(r.results[0].count, 3 + 5, "남은 건은 세지 않는다");
+  assert.notEqual(r.results[0].id, left.id);
+  assert.deepEqual(w.fakeDb._names(), []);
+});
+
+test("runDbCheck: 시험 DB를 열지 못하면 멈춘 까닭을 적고, 판단 크기를 재지 못했다고 적는다", async () => {
+  const w = dbWorld();
+  w.fakeDb._failOpens(CHECK_DB);
+  const r = await runDbCheck(w.env({ sizes: [3], judgeAt: 3 }));
+  assert.deepEqual(r.results, []);
+  assert.deepEqual(r.lines, ["DB 읽기 멈춤: UnknownError", "DB 읽기 판단: 3건을 재지 못함", "시험 DB 지움"]);
+});
+
+test("runDriveCheck: 드라이브 확인 뒤, 끝 줄 앞에 DB 읽기 시간을 적고, DB가 없으면 재지 않았다고 적는다", async () => {
+  const w = dbWorld();
+  const drive = fakeDrive({ files: [SYNC_FILE] });
+  let report = await runDriveCheck(drive.env({ db: w.env({ sizes: [3], judgeAt: 3 }) }));
+  let lines = report.split("\n");
+  const at = lines.indexOf("DB 읽기 3건: 40ms, 40ms, 40ms 저장 확인:예");
+  assert.ok(at > 0, report);
+  assert.equal(lines[at + 1], "DB 읽기 판단: 3건 가장 긴 시간 40ms, 200ms 안이라 그대로 둠");
+  assert.equal(lines[at + 2], "시험 DB 지움");
+  assert.match(lines[at + 3], /^끝 /);
+  assert.deepEqual(w.fakeDb._names(), []);
+
+  // A 401 stops the Drive part, not the DB part.
+  const expired = fakeDrive({ fail: () => 401 });
+  report = await runDriveCheck(expired.env({ db: w.env({ sizes: [3], judgeAt: 3 }) }));
+  assert.match(report, /^멈춤: http:401/m);
+  assert.ok(report.includes("DB 읽기 3건: "), report);
+
+  // Nor does a Drive part that returns early: a listing Drive did not answer, a test file it would not make.
+  for (const [failing, stop] of /** @type {const} */ ([
+    [({ method, url }) => method === "GET" && url.pathname === "/drive/v3/files" ? 500 : undefined, "멈춤: 목록을 읽지 못함"],
+    [({ method }) => method === "POST" ? 500 : undefined, "멈춤: 시험 파일을 만들지 못함"],
+  ])) {
+    report = await runDriveCheck(fakeDrive({ fail: failing }).env({ db: w.env({ sizes: [3], judgeAt: 3 }) }));
+    lines = report.split("\n");
+    const stopped = lines.indexOf(stop);
+    assert.ok(stopped > 0, report);
+    assert.match(lines[stopped + 1], /^DB 읽기 3건: /, report);
+    assert.match(lines[lines.length - 1], /^끝 /);
+  }
+  assert.deepEqual(w.fakeDb._names(), []);
+
+  report = await runDriveCheck(drive.env());
+  lines = report.split("\n");
+  assert.equal(lines[lines.length - 2], "DB 읽기는 재지 않음(IndexedDB 없음)");
 });

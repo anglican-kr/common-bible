@@ -2,13 +2,18 @@
 // ── What this device noted about the account's Drive files (2단계 계획 작업 4) ─────────────────────────────────────────
 // One record, "bible-drive-files" (해석 3), read and written by the sync cycle inside the sync lock:
 //
-//   {v: 1, gen, account, deviceId, firstConnected,
+//   {v: 2, gen, account, deviceId, firstConnected,
+//    logDbId: string | null   the user-data DB the read-log notes below were taken against (5단계 계획 해석 6)
 //    own:    {[name]: {id, version, md5, sent?, sending?, deleteRequested?, writtenAt?}}  this device's files
 //    others: {[file id]: {name, md5, skipped?, deleteRequested?}}                        other files read (해석 9, 4단계 해석 4)
 //    base:   {[name]: dataHash of what was last merged or sent}                          (해석 1)
 //    forced: [name]   this device's files to upload whatever the hashes say                (해석 1)
 //    listed: [file id]}
 //
+// - v 2 from the 5단계 on (해석 8). An earlier build reads only v 1, so it takes this record for an empty book and reads
+//   every file again, its own too: its files are built from the legacy field and must not trust notes on files built
+//   from the DB. A v 1 record (an earlier build's) still reads, with logDbId null; the cycle then drops its read-log
+//   notes (해석 6). A logDbId that is neither a string nor null makes the record damaged.
 // - A record of another account or device id reads as an empty book: switching accounts or renewing the device id
 //   needs no clearing. An empty book forces nothing; a file with no own[name] uploads anyway (해석 1, the cycle's rule).
 // - gen is drawn when a book is made. save writes only over the record the book was loaded with (the same gen, or none
@@ -16,7 +21,7 @@
 // - Disconnecting keeps the record (ADR-081 §5).
 //
 // At load, once, before any app code saves: the record is dropped when the doc is not the one saveLocal last wrote
-// (store-v2.js docHashMatches, 해석 2), and the stage-1 keys the per-device files replace are removed (전체 제약).
+// (store-v2.js docHashMatches, 해석 2; it takes the "s2:" of 2.3.20 on and this build's "s5:", 5단계 계획 해석 9), and the stage-1 keys the per-device files replace are removed (전체 제약).
 //
 // The body is a function scope: the unit harness loads this file next to store-v2.js in one vm context as a classic
 // script, where top-level names of the files would collide. accounts.js loads after this file: syncAccounts is read
@@ -60,9 +65,11 @@
     return isRecord(v) && typeof v.gen === "string" && v.gen !== "" ? v.gen : null;
   }
 
+  // v 1 (an earlier build's; its logDbId is not read) or v 2 with a logDbId string or null (해석 8).
   /** @param {unknown} v @returns {boolean} */
   function wellFormed(v) {
-    return isRecord(v) && v.v === 1 && genOf(v) !== null &&
+    return isRecord(v) && (v.v === 1 || (v.v === 2 && (v.logDbId === null || typeof v.logDbId === "string"))) &&
+      genOf(v) !== null &&
       typeof v.account === "string" && typeof v.deviceId === "string" &&
       (v.firstConnected === null || v.firstConnected === undefined || typeof v.firstConnected === "string") &&
       isMapOf(v.own, isRecord) && isMapOf(v.others, isRecord) &&
@@ -81,14 +88,15 @@
     if (wellFormed(stored) && isRecord(stored) && stored.account === account && stored.deviceId === deviceId) {
       const r = /** @type {any} */ (stored);
       return {
-        v: 1, gen: r.gen, account, deviceId,
+        v: 2, gen: r.gen, account, deviceId,
         firstConnected: typeof r.firstConnected === "string" ? r.firstConnected : null,
+        logDbId: r.v === 2 ? r.logDbId : null,
         own: r.own, others: r.others, base: r.base, forced: r.forced, listed: r.listed,
         loadedGen,
       };
     }
     return {
-      v: 1, gen: newGen(), account, deviceId, firstConnected: null,
+      v: 2, gen: newGen(), account, deviceId, firstConnected: null, logDbId: null,
       own: {}, others: {}, base: {}, forced: [], listed: [],
       loadedGen,
     };
@@ -104,9 +112,9 @@
     const accounts = window.syncAccounts;
     if (accounts && !accounts.writable()) return "failed";
     if (genOf(parse(readRaw())) !== book.loadedGen) return "failed";
-    const { v, gen, account, deviceId, firstConnected, own, others, base, forced, listed } = book;
+    const { v, gen, account, deviceId, firstConnected, logDbId, own, others, base, forced, listed } = book;
     try {
-      localStorage.setItem(KEY, JSON.stringify({ v, gen, account, deviceId, firstConnected, own, others, base, forced, listed }));
+      localStorage.setItem(KEY, JSON.stringify({ v, gen, account, deviceId, firstConnected, logDbId, own, others, base, forced, listed }));
     } catch (err) {
       return /** @type {{ name?: unknown } | null} */ (err)?.name === "QuotaExceededError" ? "full" : "failed";
     }

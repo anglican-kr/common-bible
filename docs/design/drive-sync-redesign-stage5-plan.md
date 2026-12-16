@@ -1,6 +1,6 @@
 # 드라이브 동기화 재설계 5단계 구현 계획: 읽은 때의 기록을 사용자 자료 DB로 옮기기
 
-> **에이전트 작업자에게:** 필수 하위 스킬은 superpowers:subagent-driven-development(권장) 또는 superpowers:executing-plans다. 작업마다 단계를 체크 상자(`- [ ]`)로 따라간다. 사용자가 정할 것 하나(「사용자가 정할 것」의 1)는 아직 정하지 않았다. 계획은 권고(①)대로 쓰고, 다른 것을 고르면 작업 5의 `LOG_DB_FAIL` 처리에 상태 기계의 안내 한 곳이 더해진다. 「먼저 확인할 것」은 작업 1-5를 막지 않는다.
+> **에이전트 작업자에게:** 필수 하위 스킬은 superpowers:subagent-driven-development(권장) 또는 superpowers:executing-plans다. 작업마다 단계를 체크 상자(`- [ ]`)로 따라간다. 사용자가 정할 것 하나(「사용자가 정할 것」의 1)는 ①로 정했다(사용자 결정 2026-12-16). 「먼저 확인할 것」은 작업 1-5를 막지 않는다.
 
 **목표:** 읽은 때의 기록을 동기화 문서(`localStorage`의 `bible-bookmarks-v2`)의 `reading.log`에서 IndexedDB의 사용자 자료 DB(`bible-user-data`, 저장소 `reading-log`)로 옮긴다(ADR-078 §4, §6의 1단계). 지금은 장을 셀 때마다 동기화 문서에 한 건이 늘고, 스크롤이 멈출 때마다 그 문서 전체를 다시 쓴다(`store-v2.js saveLastRead`, ADR-078 「배경」). 드라이브의 `reading-log` 파일은 이름과 형식이 그대로이고, 이 DB에서 만든다. 옮기는 동안에도, 앞 버전으로 되돌렸다 다시 올라와도 기록은 하나도 잃지 않는다.
 
@@ -44,7 +44,7 @@
 
 | 상황 | 생기는 원인 | 근거 | 확인 |
 | --- | --- | --- | --- |
-| IndexedDB만 비워진다 | 브라우저가 저장 공간이 모자라 지울 때와 Safari가 7일 동안 누르지 않은 사이트를 지울 때는 출처의 데이터를 통째로 지운다. 그래서 이 둘로는 IndexedDB만 비워지지 않는다. 남는 원인은 개발자 도구에서 저장소 종류를 골라 지우기(Chrome의 Application 패널 「Clear site data」), 브라우저 안의 DB 손상 복구, 백업 복원이다. 앱 코드에는 DB를 지우는 곳(`indexedDB.deleteDatabase`)이 없다 | MDN 「Storage quotas and eviction criteria」의 「How is data evicted?」(출처의 데이터를 일부가 아니라 모두 한꺼번에 지운다), ADR-015 「결과」 6(WebKit 블로그 2020), `grep -rn deleteDatabase js/` | 저장 공간과 Safari의 삭제: 문서로 확인. 개발자 도구, 손상 복구, 백업 복원: 이번에 확인하지 못했다 |
+| IndexedDB만 비워진다 | 브라우저가 저장 공간이 모자라 지울 때와 Safari가 7일 동안 누르지 않은 사이트를 지울 때는 출처의 데이터를 통째로 지운다. 그래서 이 둘로는 IndexedDB만 비워지지 않는다. 남는 원인은 개발자 도구에서 저장소 종류를 골라 지우기(Chrome의 Application 패널 「Clear site data」), 브라우저 안의 DB 손상 복구, 백업 복원이다. 앱 코드에서 DB를 지우는 곳(`indexedDB.deleteDatabase`)은 dev 주소의 「드라이브 확인」이 자기 시험 DB(`bible-check-idb`)를 지우는 한 곳뿐이고, `bible-user-data`를 지우는 코드는 없다(작업 6b) | MDN 「Storage quotas and eviction criteria」의 「How is data evicted?」(출처의 데이터를 일부가 아니라 모두 한꺼번에 지운다), ADR-015 「결과」 6(WebKit 블로그 2020), `grep -rn deleteDatabase js/` | 저장 공간과 Safari의 삭제: 문서로 확인. 개발자 도구, 손상 복구, 백업 복원: 이번에 확인하지 못했다 |
 | `localStorage`만 비워진다 | 개발자 도구에서 골라 지우기와 백업 복원이다. iOS는 2017년부터 `localStorage`를 iCloud 백업에 넣지 않는다 | 설계 「확인 중인 사실」(WebKit 버그 168388) | IndexedDB가 iCloud 백업에 들어가는지는 확인하지 못했다. 두 방향 모두 아래 규칙이 다룬다 |
 | DB를 열지 못한다 | 닫히지 않는 옛 연결이 버전 올리기를 막으면 `js/idb.js`가 10초 뒤 실패로 끝낸다. 나중 빌드가 DB 버전을 올린 뒤 5단계로 되돌리면 낮은 버전으로 열 수 없어 `VersionError`다. IndexedDB를 쓸 수 없는 브라우저나 사생활 보호 창이 있을 수 있다 | `topics/cache-release.md` 「IndexedDB는 공용 모듈 하나로 연다」, MDN 「Using IndexedDB」의 오류 처리(디스크의 DB 버전이 여는 버전보다 크면 `VersionError`) | 시간 제한과 버전: 코드와 문서로 확인. IndexedDB를 쓸 수 없는 브라우저와 창이 어느 것인지는 확인하지 못했다 |
 | DB 쓰기가 거절된다 | 할당량을 넘으면 `QuotaExceededError`다. 출처 하나의 할당량이 Safari(iOS 17부터)와 Chrome은 디스크의 60%쯤, Firefox는 10%쯤이라 기기 디스크가 거의 찼을 때만 생긴다 | MDN 같은 문서 | 문서로 확인 |
@@ -98,7 +98,7 @@
 
 ## 사용자가 정할 것
 
-`docs/pending-decisions.md` 3-31에도 적었다.
+정했다. 1은 ①이다(사용자 결정 2026-12-16, `docs/pending-decisions.md` 3-31에서 옮겼다).
 
 1. **DB가 저장 공간이 모자라 받은 건을 넣지 못할 때 알릴지**
    - 지금: 동기화 문서가 저장 공간이 모자라 병합 결과를 받지 못하면 「저장 공간이 부족합니다. 불필요한 북마크를 지워야 동기화할 수 있습니다.」를 한 번 띄운다(`state-machine.js`, ADR-015 D7). 장을 센 기록의 저장이 거절되면 알리지 않는다(known-issues §35).
@@ -110,15 +110,15 @@
 ## 먼저 확인할 것
 
 1. **아이폰에서 DB의 모든 건을 읽는 시간.** 사이클은 목록을 받을 때마다 DB의 모든 건을 읽는다(해석 4). 건 수에 비례하는 이 시간을 실제 아이폰에서 재지 않았다. WSL의 Playwright WebKit은 죽어서 아이폰 엔진으로 잴 수 없다.
-   - 재는 법: dev 주소의 「드라이브 확인」(`js/app/drive-check.js`)에 시험 DB(`bible-check-idb`)를 만들어 옛 형식의 건 2,000, 10,000, 20,000개를 한 트랜잭션으로 넣고, 작업 2의 `snapshot`과 같은 읽기-쓰기 트랜잭션(식별자 읽기와 모든 건 읽기)의 시간을 세 번씩 잰 뒤 DB를 지운다. 홈 화면 앱과 Safari 탭에서 한 번씩 한다.
-   - 판단: 10,000건(날마다 읽는 사람의 다섯 해)이 200ms 안이면 그대로 둔다. 넘으면 사이클이 올릴 해의 건만 키 범위로 읽는다. 키가 `[`와 시각으로 시작하고 2001-2286년의 시각은 열 자리라 사전순이 시각순이다. 이 판단은 작업 1-5의 인터페이스를 바꾸지 않는다.
-   - 구현과 함께 해도 된다. 구현 PR을 dev에 배포하기 전에 확인한다.
+   - 재는 법: dev 주소의 「드라이브 확인」(`js/app/drive-check.js runDbCheck`, 작업 6b)이 시험 DB(`bible-check-idb`)를 만들어 옛 형식의 건 2,000, 10,000, 20,000개를 한 트랜잭션으로 넣고, 작업 2의 `snapshot` 코드 그대로(`readingLog._snapshotIn`) 시간을 세 번씩 잰 뒤 DB를 지운다. 첫 번째는 DB 식별자를 만들고 옛 필드의 건 다섯을 넣는 일까지 잰다. 잰 뒤 식별자와 넣은 건이 남았는지도 본다. 홈 화면 앱과 Safari 탭에서 한 번씩 한다. 「드라이브 확인」은 드라이브에 연결한 기기에서만 시작한다.
+   - 판단: 10,000건(날마다 읽는 사람의 다섯 해)의 세 번 가운데 가장 긴 시간이 200ms 이하면 그대로 둔다. 넘으면 사이클이 올릴 해의 건만 키 범위로 읽는다. 키가 `[`와 시각으로 시작하고 2001-2286년의 시각은 열 자리라 사전순이 시각순이다. 이 판단은 작업 1-5의 인터페이스를 바꾸지 않는다.
+   - 재는 기능이 dev에 있어야 하므로, 구현 PR을 dev에 배포한 뒤 운영에 배포하기 전에 잰다(작업 6b를 더할 때 정함, 2026-12-16). 처음에는 dev에 배포하기 전에 재기로 했다.
 
 ## 전체 제약
 
 - **드라이브:** 파일 이름, 본문, `schemaVersion`, 병합 규칙, 요청 종류를 바꾸지 않는다. `reading-log` 파일은 지금처럼 이 기기가 아는 모든 건을 센 시각의 UTC 해마다 담는다(`drive-files.js ownFiles`). 자기 기록 파일은 늘 받아 합친 뒤에만 덮어쓴다.
 - **기기 저장소:** `localStorage`에 새 키를 더하지 않는다. 옛 필드는 지우지 않는다(설계 「앞 버전으로 되돌린 뒤」). 바뀌는 것은 문서 해시의 표기(`s5:`, 해석 9), 파일 기록의 `v`(2)와 새 필드 `logDbId`(해석 6, 8)다.
-- **DB:** `bible-user-data` 버전 1이다. 저장소는 `reading-log`(키는 건의 JSON 문자열, 값은 건), `meta`(키 `"db"`에 DB 식별자), `uploaded`(3단계가 쓴다, 해석 10) 셋이다. 자동 키, 인덱스, 커서를 쓰지 않는다. DB를 지우는 코드는 없다. DB는 계정마다 나누지 않는다(ADR-082 §1).
+- **DB:** `bible-user-data` 버전 1이다. 저장소는 `reading-log`(키는 건의 JSON 문자열, 값은 건), `meta`(키 `"db"`에 DB 식별자), `uploaded`(3단계가 쓴다, 해석 10) 셋이다. 자동 키, 인덱스, 커서를 쓰지 않는다. 이 DB를 지우는 코드는 없다. dev 주소의 「드라이브 확인」은 같은 저장 구조의 시험 DB(`bible-check-idb`)를 만들어 재고 그 DB만 지운다(「먼저 확인할 것」 1). DB는 계정마다 나누지 않는다(ADR-082 §1).
 - **동기화 기록:** 새 기록은 `LOG_DB_FAIL`(어디서(`at`: `snapshot`, `put`, `move`), 오류 이름(`reason`). 성공할 때까지 한 번)과 `LOG_DB_RESET`(DB 식별자가 달라 기록 파일을 다시 받는다)이다. 건의 내용, 기기 식별자, DB 식별자는 적지 않는다(ADR-077 §5).
 - **화면 글:** 바꾸지 않는다.
 - **문서, 커밋, 검증, 새 스크립트의 등록:** 2단계 계획(`docs/archive/design/drive-sync-redesign-stage2-plan.md`)의 「전체 제약」과 같다. `reading-log.js`는 `index.html`에서 `drive-book.js` 뒤, `cleanup.js` 앞에 두고(`js/idb.js`는 `defer`라 그보다 먼저 실행된다), `sw.js`의 `SHELL_FILES`와 `docs/architecture.md` §4의 모듈 표에 넣는다.
@@ -167,7 +167,7 @@
 12. **정리(4단계)는 DB를 읽고 받은 건을 넣은 사이클에서만 한다.** 해석 5와 7의 사이클은 정리하지 않는다. 정리할 기기의 기록 파일은 해석 6이 보장하는 DB에 그 건이 있을 때만 「합쳐 저장했다」로 적혀 있다. 옮겨 담을 자기 기록 파일(모든 해 파일)은 DB로 만든다. 다른 기기가 이 기기를 정리하는 것은 바뀌지 않는다. 「파일도 삭제」는 지금처럼 보통 사이클을 먼저 실행하고, DB는 지우지 않는다(ADR-082 §1: 연결을 해제해도 기기의 데이터를 지우지 않는다).
 13. **DB는 계정마다 나누지 않는다**(ADR-082 §1). 파일 기록은 계정마다라, 다른 계정으로 로그인하면 기록이 비어 `logDbId`도 없고 모든 파일을 받는다. DB의 건은 그 계정의 자기 파일로 올라간다. 설계 「기기 안의 저장」의 `reading-log` 행은 나누는 단위를 「계정」으로 적었는데 ADR-082 §1과 맞지 않는다. 작업 7이 「기기」로 고친다.
 14. **알리지 않는다.** DB 실패는 동기화 기록에만 남긴다(「사용자가 정할 것」의 1, 권고 ①). 동기화 실패로 알리지도 않는다. 다른 기능의 동기화는 끝났고 건은 기기에 있다.
-15. **앞 버전 시험의 대상은 5단계를 배포할 때의 운영 버전이다.** 시험은 마지막 정식 태그로 한다(`tests/README.md` 「앞 버전과 함께 쓰는 시험」). `_old_stage()`는 `js/sync/reading-log.js`가 있으면 5를 돌려주고, 이 단계의 시험은 앞 버전이 2단계 이상이면 실행한다. 지금의 `_needs_old_stage`는 단계가 같을 때만 실행하므로 「이상」을 보는 조건을 따로 두고, `reading-log.js`를 `cleanup.js`보다 먼저 본다.
+15. **앞 버전 시험의 대상은 5단계를 배포할 때의 운영 버전이다.** 시험은 마지막 정식 태그로 한다(`tests/README.md` 「앞 버전과 함께 쓰는 시험」). `_old_stage()`는 `js/sync/reading-log.js`가 있으면 5를 돌려주고(`cleanup.js`보다 먼저 본다), 이 단계의 시험 셋은 앞 버전이 2-4단계일 때만 실행한다(`_needs_old_stage_before_db`). 처음에는 「2단계 이상」으로 정했지만, 5단계 빌드가 앞 버전이 되면 시험의 전제(옛 필드의 건과 `v: 1` 기록)가 없어 건너뛰지 않고 실패하므로 위 끝을 두었다(작업 6 리뷰, 2026-12-16).
 
 ## 넘겨받은 것의 판정
 
@@ -235,6 +235,7 @@
 - `moveEntry(entry: ReadingLogEntry): Promise<boolean>`: 건을 넣고 트랜잭션이 끝나면 `syncStoreV2.dropLogEntry(entry)`를 호출한다. 둘 다 되면 `true`다. 실패하면 `LOG_DB_FAIL`(`at: "move"`)을 성공할 때까지 한 번 남긴다. 거절하지 않는다(해석 2).
 - `snapshot(legacy: unknown): Promise<{ id: string, entries: ReadingLogEntry[] }>`: `reading-log`와 `meta`의 읽기-쓰기 트랜잭션 하나에서 DB 식별자를 읽고(없으면 만든다), `legacy`의 형식이 맞는 건 가운데 DB에 없는 것을 넣고, 모든 건을 읽는다. 건은 병합의 차례(`syncStoreV2.mergeLog`)이고 건이 아닌 값은 뺀다. 실패하면 거절한다(해석 3, 6).
 - `all(): Promise<ReadingLogEntry[]>`: 읽기 전용으로 모든 건을 병합의 차례로 읽는다. 시험과 ADR-078 2단계가 쓴다.
+- `hasIndexedDB(): boolean`: 그 페이지에 `indexedDB`가 정의되어 있는지다. 거짓이면 사이클과 `countVisit`이 DB를 쓰지 않고 4단계처럼 옛 필드로 동작한다(해석 7).
 
 **하네스:**
 - 가짜 IndexedDB(`makeFakeIndexedDB`)에 `getAll`, 저장된 버전보다 낮은 버전으로 열면 `VersionError`, DB 이름마다 열기를 실패하게 하는 `_failOpens(name)`과 `_allowOpens(name)`을 더한다. #919의 `getAll`을 가져온다.
@@ -251,6 +252,7 @@
   - `snapshot of a DB emptied since gives a new id`
   - `snapshot rejects when the DB cannot be opened, and with VersionError for a DB a later build raised`
   - `all gives the entries in merge order and leaves out values that are no entry`
+  - `hasIndexedDB is false on a page with no indexedDB, and moveEntry there neither logs nor touches the old field`
 - [ ] **2단계: 실행해 실패를 확인한다.** `node --test tests/unit/reading-log.test.js`
 - [ ] **3단계: 구현한다.** 두 저장소의 트랜잭션은 `bibleIdb.withDB`와 `done`으로 연다(`withStore`는 저장소 하나다).
 - [ ] **4단계: 실행해 통과를 확인한다.** `npm run typecheck && node --test tests/unit/*.test.js`(`sw.test.js`가 `index.html`과 `SHELL_FILES`를 비교한다)
@@ -264,7 +266,7 @@
 
 **인터페이스:**
 - `addReadLog(reading, bookId, chapter, t, d, audio): ReadingLogEntry | null`: 더한 건을 돌려준다. 더하지 않았으면 `null`이다.
-- `countVisit`은 `saveReading` 뒤에 건이 있고 `window.readingLog`가 있으면 `void window.readingLog.moveEntry(entry)`를 호출한다. 기다리지 않는다. 장 횟수와 축하, 동기화 요청의 차례는 그대로다. 머리 주석의 「`log`에 한 건씩 남긴다」를 고친다.
+- `countVisit`은 `saveReading` 뒤에 건이 있고 `window.readingLog`가 있고 그 페이지에 IndexedDB가 있으면(`readingLog.hasIndexedDB()`, 해석 7) `void window.readingLog.moveEntry(entry)`를 호출한다. 기다리지 않는다. 장 횟수와 축하, 동기화 요청의 차례는 그대로다. 머리 주석의 「`log`에 한 건씩 남긴다」를 고친다.
 
 - [ ] **1단계: 실패하는 시험을 쓴다.** `addReadLog returns the entry it added, and null when it adds none`
 - [ ] **2단계: 실행해 실패를 확인한다.** `node --test tests/unit/reading-progress.test.js`
@@ -327,8 +329,9 @@
 - [ ] **3단계: 구현한다.**
   - 목록을 받은 뒤 `snapshot(V2.loadReading().log)`를 기다린다. 기다린 뒤 `isLive`를 본다. 거절되거나 `window.readingLog`가 없으면(그 스크립트를 불러오지 못한 페이지) DB를 읽지 못한 사이클이다(해석 7).
   - 읽었으면 `logDbId`와 DB 식별자를 비교하고, 다르면 읽은 때의 기록에 대해 적어 둔 것을 버린 뒤 `LOG_DB_RESET`을 남긴다(해석 6).
-  - 받을 파일을 정할 때, DB를 읽지 못한 사이클은 `reading-log` 종류와 `sync.json`을 목록의 파일로만 기억한다.
-  - 받기가 끝나면 `reading-log` 종류의 받은 데이터와 모든 출처의 `splitLog`에서 건을 모아 `putMany`를 기다린다. 거절되면 병합 결과를 저장하지 못한 때처럼 끝낸다(해석 5). 그다음은 지금처럼 기다림 없이 문서를 읽고 병합해 저장한다.
+  - 받을 파일을 정할 때, DB를 읽지 못한 사이클은 `reading-log` 종류를 목록의 파일로만 기억하고 받지 않는다. `sync.json`은 받아 `splitLog`의 나머지만 합치고 체크섬은 적지 않는다(해석 7).
+  - 그 페이지에 IndexedDB가 없으면(`readingLog.hasIndexedDB()`가 거짓) DB를 쓰지 않고 4단계처럼 받은 건을 옛 필드에 합치고 `ownFiles(doc, deviceId, doc.reading.log)`로 만든다(해석 7).
+  - 받기가 끝나면 `reading-log` 종류의 받은 데이터와 모든 출처의 `splitLog`에서 건을 모아 `putMany`를 기다린다. 거절되면 그 사이클은 기록을 DB에 넣지 못한 사이클이다. 받은 기록 파일과 `sync.json`의 체크섬은 적지 않고 자기 기록 파일은 올리지 않으며, 나머지는 병합해 저장하고 올린다(해석 5, 7). 그다음은 지금처럼 기다림 없이 문서를 읽고 병합해 저장한다.
   - 병합 전의 해시는 `ownFiles(local, deviceId, 읽은 건)`, 병합 뒤의 기준 해시와 올릴 파일은 `ownFiles(doc, deviceId, mergeLog(읽은 건, 받은 건))`로 만든다(해석 4).
   - 적을 때 `book.logDbId`를 DB 식별자로 둔다. DB를 읽지 못한 사이클은 해석 7의 `unconfirmed`, `forced`, `legacyUnmerged`를 정하고 정리하지 않는다.
   - 머리 주석의 차례(1-7)에 DB 읽기와 넣기를 적는다.
@@ -361,4 +364,4 @@
 
 - [ ] **1단계: 문서를 고친다.** 해석 1-15의 규칙을 설계의 해당 절과 ADR-078 §4, ADR-081 §8에 옮긴다. 설계 「기기 안의 저장」 표에서 `bible-sync-doc-hash`(`s5:`), `bible-drive-files`(`v: 2`, `logDbId`), `bible-bookmarks-v2`(옛 필드의 뜻), IndexedDB의 `reading-log`(나누는 단위 「기기」, 「새로(5단계)」), `meta`(새 행), `uploaded`(저장소는 5단계가 만든다) 행을 고친다. ADR-078의 상태는 「1단계 구현 완료」를, ADR-081 §9의 5단계 행은 「구현했다」를 날짜와 함께 적는다. `docs/topics/sync.md` 「남은 일」의 재설계 항목에서 5단계를 마친 것으로 고친다. `privacy.html`은 「브라우저 저장소」라고만 적어 고치지 않는다(`docs/writing.md` 「개인정보 처리방침」).
 - [ ] **2단계: 원장을 쓰고 검증한다.** `npm run typecheck && node --test tests/unit/*.test.js`, 고친 문서마다 `python3 tools/prose/prose.py lint --detail <파일>`, 작업 6의 e2e를 실행한다.
-- [ ] **3단계: PR을 열고 `/code-review xhigh --fix`를 실행한다.** 기기의 기록을 옮기고 자기 파일을 덮어쓰는 조건을 바꾸는 변경이라 높은 단계로 본다. 「먼저 확인할 것」의 1을 dev 배포 전에 마친다. dev에 배포한 뒤 사용자에게 아이폰과 PC에서 확인을 부탁한다. 확인할 것은 두 기기에서 앱을 열어 장 하나씩을 끝까지 읽은 뒤, 설정 「디버그 모드」의 「보내기」로 받은 동기화 기록에 `LOG_DB_FAIL`이 없고 `LOG_DB_RESET`이 업데이트한 뒤 한 번만 있는 것이다(Claude가 기록을 읽는다).
+- [ ] **3단계: PR을 열고 `/code-review xhigh --fix`를 실행한다.** 기기의 기록을 옮기고 자기 파일을 덮어쓰는 조건을 바꾸는 변경이라 높은 단계로 본다. 「먼저 확인할 것」의 1은 dev에 배포한 뒤, 운영에 배포하기 전에 잰다. dev에 배포한 뒤 사용자에게 아이폰과 PC에서 확인을 부탁한다. 확인할 것은 두 기기에서 앱을 열어 장 하나씩을 끝까지 읽은 뒤, 설정 「디버그 모드」의 「보내기」로 받은 동기화 기록에 `LOG_DB_FAIL`이 없고 `LOG_DB_RESET`이 업데이트한 뒤 한 번만 있는 것이다(Claude가 기록을 읽는다).

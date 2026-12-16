@@ -2,7 +2,7 @@
 // ── IndexedDB plumbing shared by every module that keeps data in IndexedDB ────
 // ADR-015 D3, known-issues §114. Classic script: sw.js loads it with importScripts
 // before audio-cache.js, and the page loads it with <script defer> before the
-// modules that use it (refresh-store, audio-cache, manifest-sync). They read
+// modules that use it (refresh-store, audio-cache, manifest-sync, reading-log). They read
 // globalThis.bibleIdb when they run an operation, not when they load.
 //
 // Rules every DB follows:

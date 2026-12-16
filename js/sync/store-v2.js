@@ -7,7 +7,7 @@
 //
 // v2 layout in localStorage:
 //   "bible-sync-meta"       { schemaVersion: 2, deviceId }
-//   "bible-sync-doc-hash"   "s2:" + cyrb53 of the doc text saveLocal last wrote
+//   "bible-sync-doc-hash"   "s5:" + cyrb53 of the doc text saveLocal last wrote
 //   "bible-bookmarks-v2"    { bookmarks: {items, tombstones}, settings, lastRead, reading }
 
 /** @typedef {import("../types.js").SyncDoc}            SyncDoc */
@@ -364,7 +364,10 @@ function saveLocal(doc) {
 // one saves without it, or one rolled back to (2단계 계획 해석 2). A refused write removes the key: the next start then
 // reads the doc as changed, the safe side.
 const _DOC_HASH_KEY = "bible-sync-doc-hash";
-const _DOC_HASH_PREFIX = "s2:";
+// "s5:" is written from the 5단계 on, so an earlier build, which compares against "s2:", reads the doc as changed on
+// start and drops its file book (5단계 계획 해석 9). "s2:" is still taken: those builds wrote files that match the doc.
+const _DOC_HASH_PREFIX = "s5:";
+const _DOC_HASH_PREFIXES = ["s2:", "s5:"];
 
 /** @param {string} text */
 function _writeDocHash(text) {
@@ -383,7 +386,8 @@ function docHashMatches() {
     const text = localStorage.getItem(_STORE_KEY);
     const hash = localStorage.getItem(_DOC_HASH_KEY);
     if (text === null || hash === null) return text === hash;
-    return hash === _DOC_HASH_PREFIX + _cyrb53(text);
+    const sum = _cyrb53(text);
+    return _DOC_HASH_PREFIXES.some((prefix) => hash === prefix + sum);
   } catch { return false; }
 }
 
@@ -708,7 +712,7 @@ function _mergePartial(a, b, counts) {
 const _LOG_ENTRY_MAX = 8;
 
 /** @param {unknown} x @returns {x is ReadingLogEntry} */
-function _isLogEntry(x) {
+function isLogEntry(x) {
   if (!Array.isArray(x) || x.length < 4 || x.length > _LOG_ENTRY_MAX) return false;
   if (!_isCount(x[0]) || typeof x[1] !== "string" || x[1] === "" || !_isCount(x[2]) || x[2] < 1 || !_isCount(x[3])) return false;
   for (let i = 4; i < x.length; i++) {
@@ -721,13 +725,13 @@ function _isLogEntry(x) {
 // whose clock is wrong loses nothing (ADR-069 §6, known-issues §39). The order is by time, then by the entry's JSON
 // text, only so that both devices write the same array and settle instead of uploading back and forth.
 /** @param {unknown} a @param {unknown} b @returns {ReadingLogEntry[]} */
-function _mergeLog(a, b) {
+function mergeLog(a, b) {
   /** @type {Map<string, ReadingLogEntry>} */
   const seen = new Map();
   for (const side of [a, b]) {
     if (!Array.isArray(side)) continue;
     for (const entry of side) {
-      if (!_isLogEntry(entry)) continue;
+      if (!isLogEntry(entry)) continue;
       const key = JSON.stringify(entry);
       if (!seen.has(key)) seen.set(key, /** @type {ReadingLogEntry} */ ([...entry]));
     }
@@ -784,7 +788,7 @@ function mergeReading(local, remote) {
   if (Object.keys(partial).length) out.partial = partial;
   const cheers = [_own(L, "cheered"), _own(R, "cheered")].filter(_isCount);
   if (cheers.length) out.cheered = Math.max(...cheers);
-  const log = _mergeLog(_own(L, "log"), _own(R, "log"));
+  const log = mergeLog(_own(L, "log"), _own(R, "log"));
   if (log.length) out.log = log;
   _copyUnknown(out, L, R, _READING_KNOWN);
   return out;
@@ -803,6 +807,32 @@ function sameReading(a, b) {
 function loadReading() {
   const r = _load(false).reading;
   return _isRecord(r) ? r : {};
+}
+
+// The doc without the old field's read log, and that field's well-formed entries (5단계 계획 해석 4). The doc given is
+// not changed. A log that is no array gives none.
+/** @param {SyncDoc} doc @returns {{ doc: SyncDoc, log: ReadingLogEntry[] }} */
+function splitLog(doc) {
+  const reading = _isRecord(doc?.reading) ? doc.reading : undefined;
+  if (!reading || !Object.hasOwn(reading, "log")) return { doc: { ...doc }, log: [] };
+  const { log, ...rest } = reading;
+  return { doc: { ...doc, reading: rest }, log: Array.isArray(log) ? log.filter(isLogEntry).map((e) => /** @type {ReadingLogEntry} */ ([...e])) : [] };
+}
+
+// Takes one entry out of the old field (the one whose JSON is the same) and saves; null when it is not there, so
+// nothing is written (5단계 계획 해석 2). The new entry went in with the chapter count in one save, and the database
+// has it by now.
+/** @param {ReadingLogEntry} entry @returns {SaveOutcome | null} */
+function dropLogEntry(entry) {
+  const doc = _load(false);
+  const reading = doc.reading;
+  if (!_isRecord(reading) || !Array.isArray(reading.log)) return null;
+  const key = JSON.stringify(entry);
+  const rest = reading.log.filter((e) => JSON.stringify(e) !== key);
+  if (rest.length === reading.log.length) return null;
+  if (rest.length) reading.log = rest;
+  else delete reading.log;
+  return saveLocal(doc);
 }
 
 /** @param {ReadingRecord} reading @returns {SaveOutcome} */
@@ -1168,6 +1198,7 @@ window.syncStoreV2 = {
   loadBookmarks, saveBookmarks, projectedBookmarksEntry,
   saveSetting, saveLastRead,
   mergeReading, sameReading, loadReading, saveReading, unknownReadingFields,
+  isLogEntry, mergeLog, splitLog, dropLogEntry,
   migrateLegacyIfNeeded,
   mergeDocs, mergeAll, remoteChanges, dataHash, docHashMatches, renewDeviceId,
   validateRemote,

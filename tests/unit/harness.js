@@ -226,8 +226,9 @@ function fireAllPending(pending) {
 }
 
 // ── Minimal in-memory IndexedDB ──────────────────────────────────────────────
-// Just enough surface for refresh-store.js: open() + transaction(name).objectStore(name)
-// + get/put/delete returning IDBRequest-shaped objects. CryptoKey values are
+// Just enough surface for refresh-store.js and reading-log.js: open() + transaction(name).objectStore(name)
+// + get/put/delete/getAll returning IDBRequest-shaped objects. An open with a version lower than the stored one fails
+// with VersionError, as in a browser after a later build raised the version. CryptoKey values are
 // stored by reference (no structured-clone) which is fine for unit tests.
 
 function makeFakeIndexedDB() {
@@ -235,6 +236,8 @@ function makeFakeIndexedDB() {
   const databases = new Map();
   // Read-write transactions left to fail while committing (QuotaExceededError, changes rolled back).
   let failCommits = 0;
+  /** @type {Set<string>} DB names whose opens fail (_failOpens), as in a private window or a broken DB */
+  const failedOpens = new Set();
 
   /** @param {Promise<void>} [ready] the transaction has started (an earlier read-write one has finished) */
   function _fireAsync(req, fn, onSettled, ready = Promise.resolve()) {
@@ -273,6 +276,11 @@ function makeFakeIndexedDB() {
       delete(key) {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
         fire(req, () => { map.delete(key); return undefined; });
+        return req;
+      },
+      getAll() {
+        const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+        fire(req, () => [...map.values()]);
         return req;
       },
     };
@@ -348,6 +356,15 @@ function makeFakeIndexedDB() {
   }
 
   const indexedDB = {
+    // Deletes at once (no connection is held across awaits here, so the real one's `blocked` does not arise).
+    deleteDatabase(name) {
+      const req = { result: undefined, error: null, onsuccess: null, onerror: null, onblocked: null };
+      Promise.resolve().then(() => {
+        databases.delete(name);
+        if (req.onsuccess) req.onsuccess({ target: req });
+      });
+      return req;
+    },
     open(name, version) {
       const req = {
         result: null, error: null,
@@ -355,6 +372,16 @@ function makeFakeIndexedDB() {
       };
       Promise.resolve().then(() => {
         let record = databases.get(name);
+        const refused = failedOpens.has(name)
+          ? new DOMException(`${name} cannot be opened`, "UnknownError")
+          : record && record.version > version
+            ? new DOMException(`${name}: version ${version} is less than ${record.version}`, "VersionError")
+            : null;
+        if (refused) {
+          req.error = refused;
+          if (req.onerror) req.onerror({ target: req });
+          return;
+        }
         const isUpgrade = !record || record.version < version;
         if (!record) {
           record = { version: 0, stores: new Map() };
@@ -381,8 +408,14 @@ function makeFakeIndexedDB() {
       return rec ? rec.stores.get(storeName) : undefined;
     },
     _reset: () => databases.clear(),
+    /** The names of the DBs that exist. */
+    _names: () => [...databases.keys()].sort(),
     /** The next read-write transaction aborts while committing, as on a full disk. */
     _failNextCommit: () => { failCommits++; },
+    /** Every open of this DB fails (UnknownError) until _allowOpens. @param {string} name */
+    _failOpens: (name) => { failedOpens.add(name); },
+    /** @param {string} name */
+    _allowOpens: (name) => { failedOpens.delete(name); },
   };
 }
 
@@ -456,6 +489,45 @@ export function loadStoreV2({ initialStorage = {}, clock } = {}) {
   ctx.window = ctx;
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   return { store: ctx.syncStoreV2, localStorage };
+}
+
+// ── reading-log loader (js/sync/reading-log.js, 5단계 계획 작업 2) ─────────────
+// One page: js/idb.js, the real store-v2.js and reading-log.js in one vm context. `fakeDb` is the fake IndexedDB of an
+// earlier load (another tab of the same origin, or the same page reloaded); `fakeDb: null` is a page with no indexedDB.
+// localStorage is the page's own (initialStorage): the tests that share a DB do not share the old field.
+
+const READING_LOG_PATH = path.resolve(__dirname, "../../js/sync/reading-log.js");
+
+/**
+ * @param {{ initialStorage?: Record<string, string>, fakeDb?: ReturnType<typeof makeFakeIndexedDB> | null }} [opts]
+ */
+export function loadReadingLog({ initialStorage = {}, fakeDb } = {}) {
+  const fake = fakeDb === undefined ? makeFakeIndexedDB() : fakeDb;
+  const localStorage = makeLocalStorage(initialStorage);
+  const debugLog = makeDebugLogStub();
+  /** @type {Record<string, unknown>} */
+  const ctx = {
+    localStorage,
+    JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date, Promise,
+    console, Error, DOMException, isNaN, parseInt,
+    crypto: globalThis.crypto, Uint8Array,
+    setTimeout, clearTimeout,
+    syncDebugLog: debugLog,
+  };
+  if (fake) ctx.indexedDB = fake.indexedDB;
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
+  vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(READING_LOG_PATH, "utf8")), ctx, { filename: "reading-log.js" });
+  return {
+    readingLog: ctx.readingLog,
+    store: ctx.syncStoreV2,
+    idb: ctx.bibleIdb,
+    fakeDb: fake,
+    localStorage,
+    logEntries: debugLog.entries,
+  };
 }
 
 // ── accounts loader (js/sync/accounts.js, ADR-082) ───────────────────────────
@@ -585,8 +657,9 @@ export function loadDriveBook({ initialStorage = {}, accounts = false, beforeBoo
 }
 
 // ── account pages (state-machine tests across pages, ADR-082) ────────────────
-// One page = the real store-v2.js, drive-files.js, drive-book.js, accounts.js, transport.js, cycle.js and state-machine.js
-// in one vm context, as index.html loads them, with a fake Google whose tokens carry the account's sub and one fake Drive
+// One page = js/idb.js and the real store-v2.js, drive-files.js, drive-book.js, reading-log.js, accounts.js, transport.js,
+// cycle.js and state-machine.js in one vm context, as index.html loads them, on a fake IndexedDB (shared with `shareWith`,
+// as the pages of one origin share it), with a fake Google whose tokens carry the account's sub and one fake Drive
 // (makeDriveWorld) per account behind `fetch`. `shareWith` loads another page (a reload or a second tab) on the same
 // localStorage, sessionStorage, Web Locks, refresh token and Drives. `locks: false` leaves navigator.locks out (iOS before
 // 15.4); `driveTimeoutMs` shortens transport.js's 30-second limit for the page. The world:
@@ -657,6 +730,7 @@ const ACCOUNT_PAGE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) 
  */
 export function loadAccountPage({ world, initialStorage = {}, shareWith = null, locks = true, driveTimeoutMs }) {
   const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(initialStorage);
+  const fakeDb = shareWith ? shareWith.fakeDb : makeFakeIndexedDB();
   const fakeLocks = shareWith ? shareWith.locks : (locks ? makeFakeLocks() : null);
   /** @type {(fn: () => void, ms?: number) => any} */
   const pageSetTimeout = driveTimeoutMs ? (fn, ms) => setTimeout(fn, ms === 30_000 ? driveTimeoutMs : ms) : setTimeout;
@@ -676,12 +750,15 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null, 
     fetch: (url, init) => world.fetch(url, init),
     _syncClientId: "test-client-id",
     _showSyncSnackbar: (msg) => { snackbar.push(msg); },
+    indexedDB: fakeDb.indexedDB,
   };
   vm.createContext(ctx);
   ctx.window = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   vm.runInContext(DRIVE_FILES_SOURCE(), ctx, { filename: "drive-files.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(READING_LOG_PATH, "utf8")), ctx, { filename: "reading-log.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(CLEANUP_PATH, "utf8")), ctx, { filename: "cleanup.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
   // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
@@ -724,7 +801,7 @@ export function loadAccountPage({ world, initialStorage = {}, shareWith = null, 
     }
   };
   return { ctx, machine, accounts: ctx.syncAccounts, store: ctx.syncStoreV2, localStorage, locks: fakeLocks, reloads, snackbar,
-    logEntries: ctx.syncDebugLog.entries, settle };
+    logEntries: ctx.syncDebugLog.entries, settle, fakeDb };
 }
 
 /**
@@ -967,21 +1044,31 @@ export const DEVICE_ACCOUNT = "a".repeat(32);
 // device again (a reload) on the same localStorage and clock. `clock.now` is the device's clock (Date.now). app.js's
 // start runs: migrateLegacyIfNeeded.
 //   run(opts) runs syncCycle.run with deps whose apply does saveLocal and applyToLegacyKeys; opts overrides pull,
-//   isLive, accountMoved, apply, appVersion. A receive-only run gets the device's change-list holder (`changes`, one per
+//   isLive, accountMoved, apply, appVersion, account. A receive-only run gets the device's change-list holder (`changes`, one per
 //   device as the state machine keeps one per page) unless opts.changes gives another (null: none). `last` holds this
 //   device's requests of the last run.
 //   refuse(key, name) makes the browser refuse writes of that key until allow(key), with an error of that name
 //   (QuotaExceededError when none: a full storage).
+// The user-data DB (js/idb.js and reading-log.js, 5단계 계획 작업 5): each device has its own fake IndexedDB; `shareWith`
+// shares it (a reload or a second tab), a device restored from `storage` shares one only when `db` names it (another
+// device's `db`), and `db: null` is a page with no indexedDB.
+//   count(bookId, chapter, t, d) counts a read as reading-progress.js countVisit does: the entry into the old field
+//   (addReadLog, saveReading), then readingLog.moveEntry; it resolves with moveEntry's result. The chapter count is left
+//   out: the progress file stays as it was.
+//   db.reset() empties the DB (IndexedDB cleared alone), db.failOpens(on) makes every open fail until called with false,
+//   db.failNextCommit() aborts the next read-write transaction as a full disk does. dbLog() is readingLog.all().
 /**
  * @param {{ world: ReturnType<typeof makeDriveWorld>, storage?: Record<string, string>, shareWith?: any, name?: string,
- *   clock?: { now: number }, ua?: string, standalone?: boolean }} opts
+ *   clock?: { now: number }, ua?: string, standalone?: boolean, db?: any }} opts
  */
 /**
  * @typedef {{ pull?: boolean, isLive?: (at: string) => boolean, accountMoved?: (at: string) => boolean,
- *   apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string,
+ *   apply?: (merged: any, had: boolean, before: any) => string, appVersion?: string, account?: string,
  *   changes?: { token: string | null, relist: boolean, gen: string | null, listedAt: number | null } | null }} DeviceRunOpts
  */
-export function loadDevice({ world, storage = {}, shareWith = null, name = "A", clock, ua, standalone = false }) {
+export function loadDevice({ world, storage = {}, shareWith = null, name = "A", clock, ua, standalone = false, db }) {
+  /** @type {any} */
+  const dbCtl = db !== undefined ? db : shareWith ? shareWith.db : makeDbControl(makeFakeIndexedDB());
   const localStorage = shareWith ? shareWith.localStorage : makeLocalStorage(storage);
   /** @type {Map<string, string>} key → the name of the error a write of it throws */
   const refused = shareWith ? shareWith.refused : new Map();
@@ -1013,12 +1100,16 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
     crypto: globalThis.crypto, setTimeout, clearTimeout,
     fetch: (url, init) => world.fetch(token, url, init),
     syncDebugLog: L,
+    DOMException,
   };
+  if (dbCtl) ctx.indexedDB = dbCtl.fake.indexedDB;
   vm.createContext(ctx);
   ctx.window = ctx;
+  vm.runInContext(IDB_SOURCE, ctx, { filename: "idb.js" });
   vm.runInContext(STORE_V2_SOURCE, ctx, { filename: "store-v2.js" });
   vm.runInContext(DRIVE_FILES_SOURCE(), ctx, { filename: "drive-files.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(DRIVE_BOOK_PATH, "utf8")), ctx, { filename: "drive-book.js" });
+  vm.runInContext(stripEsmMarker(fs.readFileSync(READING_LOG_PATH, "utf8")), ctx, { filename: "reading-log.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(CLEANUP_PATH, "utf8")), ctx, { filename: "cleanup.js" });
   vm.runInContext(stripEsmMarker(fs.readFileSync(ACCOUNTS_PATH, "utf8")), ctx, { filename: "accounts.js" });
   // transport.js declares its names at the top level, as store-v2.js does: a function scope keeps them apart.
@@ -1029,7 +1120,7 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
   const plainOf = (x) => JSON.parse(JSON.stringify(x));
 
   const device = {
-    ctx, store, files: ctx.syncDriveFiles, localStorage, refused, clock: devClock, token, log: entries,
+    ctx, store, files: ctx.syncDriveFiles, localStorage, refused, clock: devClock, token, log: entries, db: dbCtl,
     /** @type {{ who: string, kind: string, id?: string, name?: string }[]} */
     last: [],
     /** The change-list holder a receive-only run gets (state-machine.js `_session.changes`): page memory, so a reload
@@ -1047,6 +1138,19 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
       if (outcome !== "saved") throw new Error(`edit not saved: ${outcome}`);
     },
     book: () => JSON.parse(localStorage.getItem("bible-drive-files") ?? "null"),
+    /** Every entry in the DB, as plain arrays. */
+    dbLog: async () => plainOf(await ctx.readingLog.all()),
+    /**
+     * Counts a read as countVisit does; resolves with moveEntry's result (false with no indexedDB).
+     * @param {string} bookId @param {number} chapter @param {number} t @param {number} [d]
+     */
+    async count(bookId, chapter, t, d = 60) {
+      const reading = store.loadReading();
+      const entry = [t, bookId, chapter, d];
+      reading.log = [...(Array.isArray(reading.log) ? reading.log : []), entry];
+      store.saveReading(reading);
+      return ctx.readingLog.moveEntry(entry);
+    },
     refuse: (key, name = "QuotaExceededError") => { refused.set(key, name); },
     allow: (key) => { refused.delete(key); },
     /** @param {DeviceRunOpts} [opts] */
@@ -1076,7 +1180,7 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
       token,
       pull,
       ...(pull && changes ? { changes } : {}),
-      account: DEVICE_ACCOUNT,
+      account: opts.account ?? DEVICE_ACCOUNT,
       appVersion: opts.appVersion ?? "2.4.0",
       isLive: opts.isLive ?? (() => true),
       accountMoved: opts.accountMoved ?? (() => false),
@@ -1088,6 +1192,18 @@ export function loadDevice({ world, storage = {}, shareWith = null, name = "A", 
     };
   }
   return device;
+}
+
+/** A device's handle on its fake IndexedDB (loadDevice `db`). @param {ReturnType<typeof makeFakeIndexedDB>} fake */
+function makeDbControl(fake) {
+  const name = "bible-user-data";
+  return {
+    fake,
+    reset: () => fake._reset(),
+    /** @param {boolean} [on] */
+    failOpens: (on = true) => { if (on) fake._failOpens(name); else fake._allowOpens(name); },
+    failNextCommit: () => fake._failNextCommit(),
+  };
 }
 
 // ── transport loader (for PKCE function tests) ───────────────────────────────

@@ -26,7 +26,7 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 
 function record(over = {}) {
   return {
-    v: 1, gen: "g1", account: ACC, deviceId: DEV, firstConnected: "2026-12-01",
+    v: 2, gen: "g1", account: ACC, deviceId: DEV, firstConnected: "2026-12-01", logDbId: "db1",
     own: { [`dev-bookmarks-${DEV}.json`]: { id: "f1", version: "3", md5: "m1", sent: "h1" } },
     others: { f9: { name: `dev-bookmarks-${OTHER}.json`, md5: "m9", skipped: true } },
     base: { [`dev-bookmarks-${DEV}.json`]: "h1" },
@@ -40,7 +40,8 @@ function record(over = {}) {
 const withRecord = (rec, extra = {}) => ({ [KEY]: JSON.stringify(rec), ...extra });
 
 function assertEmpty(book, account = ACC, deviceId = DEV) {
-  assert.equal(book.v, 1);
+  assert.equal(book.v, 2);
+  assert.equal(book.logDbId, null);
   assert.equal(typeof book.gen, "string");
   assert.ok(book.gen.length > 0);
   assert.equal(book.account, account);
@@ -84,7 +85,7 @@ test("damaged JSON reads as empty", () => {
 test("a record of the wrong shape or version reads as empty", () => {
   const bad = [
     null, [], "x", 3,
-    record({ v: 2 }), record({ v: undefined }), record({ gen: 5 }), record({ gen: "" }),
+    record({ v: 3 }), record({ v: "2" }), record({ v: undefined }), record({ gen: 5 }), record({ gen: "" }),
     record({ own: [] }), record({ own: { n: "x" } }), record({ others: null }), record({ others: { f: 1 } }),
     record({ base: { n: 1 } }), record({ forced: "n" }), record({ forced: [1] }), record({ listed: {} }),
     record({ firstConnected: 7 }),
@@ -93,6 +94,34 @@ test("a record of the wrong shape or version reads as empty", () => {
     const { book } = loadDriveBook({ initialStorage: { [KEY]: JSON.stringify(rec) } });
     assertEmpty(book.load(ACC, DEV));
   }
+});
+
+// 5단계 계획 해석 6, 8: logDbId names the user-data DB the read-log notes were taken against. The record is written as
+// v 2 so an earlier build, which reads only v 1, starts from an empty book; this build still reads a v 1 record, whose
+// read-log notes the cycle then drops (logDbId null).
+test("a v 1 record of an earlier build reads with its notes and logDbId null", () => {
+  const { logDbId: _drop, ...rest } = record();
+  const v1 = { ...rest, v: 1 };
+  for (const rec of [v1, { ...v1, logDbId: "db1" }]) {
+    const { book } = loadDriveBook({ initialStorage: withRecord(rec) });
+    const b = book.load(ACC, DEV);
+    assert.equal(b.v, 2);
+    assert.equal(b.logDbId, null, "v 1 기록에는 DB 식별자가 없다");
+    assert.equal(b.gen, "g1");
+    for (const k of ["firstConnected", "own", "others", "base", "forced", "listed"]) assert.deepEqual(plain(b[k]), rec[k], k);
+  }
+});
+
+test("a record whose logDbId is neither a string nor null reads as an empty book", () => {
+  const { logDbId: _drop, ...missing } = record();
+  for (const rec of [missing, record({ logDbId: 5 }), record({ logDbId: {} }), record({ logDbId: ["db1"] })]) {
+    const { book } = loadDriveBook({ initialStorage: withRecord(rec) });
+    assertEmpty(book.load(ACC, DEV));
+  }
+  const { book } = loadDriveBook({ initialStorage: withRecord(record({ logDbId: null })) });
+  const b = book.load(ACC, DEV);
+  assert.equal(b.gen, "g1");
+  assert.equal(b.logDbId, null);
 });
 
 test("empty books get a new gen each time", () => {
@@ -110,13 +139,36 @@ test("save writes the record without the load state, and the saved book saves ag
   assert.equal(book.save(b), true);
   const stored = JSON.parse(localStorage.getItem(KEY));
   assert.deepEqual(Object.keys(stored).sort(),
-    ["account", "base", "deviceId", "firstConnected", "forced", "gen", "listed", "others", "own", "v"]);
+    ["account", "base", "deviceId", "firstConnected", "forced", "gen", "listed", "logDbId", "others", "own", "v"]);
   assert.equal(stored.gen, b.gen);
   assert.equal(stored.firstConnected, "2026-12-15");
   b.forced.push("n");
   assert.equal(book.save(b), true, "the book's own write is not someone else's");
   assert.deepEqual(JSON.parse(localStorage.getItem(KEY)).forced, ["n"]);
   assert.deepEqual(plain(book.load(ACC, DEV).forced), ["n"]);
+});
+
+test("a record is saved as v 2 with logDbId", () => {
+  {
+    const { book, localStorage } = loadDriveBook();
+    const b = book.load(ACC, DEV);
+    b.logDbId = "db-x";
+    assert.equal(book.save(b), true);
+    const stored = JSON.parse(localStorage.getItem(KEY));
+    assert.equal(stored.v, 2);
+    assert.equal(stored.logDbId, "db-x");
+    assert.equal(book.load(ACC, DEV).logDbId, "db-x");
+  }
+  // A v 1 record saved again becomes v 2, its logDbId null until the cycle sets it.
+  {
+    const { logDbId: _drop, ...rest } = record();
+    const { book, localStorage } = loadDriveBook({ initialStorage: withRecord({ ...rest, v: 1 }) });
+    assert.equal(book.saveOutcome(book.load(ACC, DEV)), "saved");
+    const stored = JSON.parse(localStorage.getItem(KEY));
+    assert.equal(stored.v, 2);
+    assert.equal(stored.logDbId, null);
+    assert.equal(stored.gen, "g1");
+  }
 });
 
 test("save is refused on a page that may not write", () => {
@@ -261,6 +313,26 @@ test("loading drops the record when the doc hash does not match, and keeps it wh
   for (const s of drops) {
     const page = loadDriveBook({ initialStorage: withRecord(record(), s) });
     assert.equal(page.localStorage.getItem(KEY), null);
+    assertEmpty(page.book.load(ACC, DEV));
+  }
+});
+
+// 5단계 계획 해석 9: saveLocal writes "s5:", and a doc an earlier build (2.3.20 on) saved with "s2:" still keeps the
+// record; the cycle then reads the read-log files again by logDbId. No hash or another notation drops it, as before.
+test("at load a doc hashed s2: keeps the record, one with no hash or another notation drops it", () => {
+  const first = loadDriveBook();
+  first.store.saveLocal(first.store.loadLocal());
+  const doc = first.localStorage.getItem(DOC_KEY);
+  const hash = first.localStorage.getItem(HASH_KEY);
+  assert.ok(hash.startsWith("s5:"), hash);
+  const sum = hash.slice(3);
+  for (const h of ["s2:" + sum, "s5:" + sum]) {
+    const page = loadDriveBook({ initialStorage: withRecord(record(), { [DOC_KEY]: doc, [HASH_KEY]: h }) });
+    assert.equal(page.book.load(ACC, DEV).gen, "g1", h);
+  }
+  for (const extra of [{ [DOC_KEY]: doc }, { [DOC_KEY]: doc, [HASH_KEY]: "s1:" + sum }, { [DOC_KEY]: doc, [HASH_KEY]: sum }]) {
+    const page = loadDriveBook({ initialStorage: withRecord(record(), extra) });
+    assert.equal(page.localStorage.getItem(KEY), null, JSON.stringify(extra[HASH_KEY] ?? null));
     assertEmpty(page.book.load(ACC, DEV));
   }
 });
