@@ -1,4 +1,5 @@
 ---
+pr: 975
 date: 2026-12-16
 branch: feat/eucharist-rite
 title: "feat: 감사성찬례 예식문"
