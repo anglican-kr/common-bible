@@ -17,7 +17,7 @@
 - 데이터 저장소 작업 폴더 `~/projects/worktrees/data-eucharist-rite`(브랜치 `feat/eucharist-rite`), 앱 작업 폴더 `~/projects/worktrees/eucharist-rite`. 앱 작업 폴더의 `data/`는 비어 있으니 Task B2 전에 데이터를 연결한다.
 - pytest는 `pyenv exec python -m pytest`. 앱 유닛은 `node --test tests/unit/<파일>.test.js`, 마지막에 `node --test tests/unit/*.test.js`와 `npm run typecheck`. e2e는 고친 화면의 파일만, 작업 폴더에서는 `docs/workflow.md` 「작업 중 함정」대로 다른 포트(예: 8091)에 띄운다.
 - `lectionary/eucharist-rite.json`은 새 파일이라 데이터 형식 번호(`data-version.json`)를 올리지 않는다.
-- 주소: 감사성찬례 탭의 예식문은 `rite=1`. 고른 값의 이름은 `form`, `kyrie`, `creed`, `intercession`, `ep`, `acclamation`, `sanctus`, `decalogue`, 연중 특정문 번호는 `exhort`, `alleluia`, `peace`, `offertory`, `preface`, `postcomm`, `blessing`. 값은 1부터이고 처음 값이면 적지 않는다.
+- 주소: 감사성찬례 탭의 예식문은 `rite=1`. 고른 값의 이름은 `form`, `kyrie`, `creed`, `intercession`, `ep`, `acclamation`, `sanctus`, `decalogue`, `veneration`, `litany`, `vigil`, 연중 특정문 번호는 `exhort`, `alleluia`, `peace`, `offertory`, `preface`, `postcomm`, `blessing`. 값은 1부터이고 처음 값이면 적지 않는다.
 - 설정 키 `bible-eucharist-body`(`readings` | `rite`, 기본 `readings`), 동기화 키 `eucharistBody`.
 - 안내(붉은 글자)는 인쇄된 문장에서 끝만 경어체로 바꾼다(ADR-059 §5). ⓘ 안내 문구는 2-3안을 사용자에게 보이고 고르게 한다.
 - 화면: 호버 스타일은 `@media (hover: hover)` 안에, 누르는 자리 44px, 320px 폭에서 확인, WCAG 2.1 AA.
@@ -29,7 +29,7 @@
 2. **예식문을 보면서 전례일, 독서 카드, 본기도 번호를 바꾸는 것.** 지금 링크(`hrefFor`, `withPick`)는 `rite`와 고른 값을 모른다. 12.25에 성탄 밤에서 낮으로 바꿔도 예식문과 형식 칩이 남아야 한다. 테스트: B6 `hrefFor keeps rite and rite picks`, B9 e2e `test_switch_candidate_keeps_rite`.
 3. **받은 링크와 날짜 이동.** `?rite=1&form=2&ep=3`으로 연 뒤 ›를 누르면 다음 날은 설정의 형식과 처음 값이다(고른 값을 끌고 가지 않는다). 테스트: B6 `stepHref drops eucharist picks`, B9 e2e `test_switch_is_per_day`의 › 단계.
 4. **사순절의 축일.** 2027-03-19(성 요셉, 사순절)는 성인축일 벌, 복음환호송 응답 「그리스도여, 찬미와 영광 받으소서」, 기원송가 처음 값 기리에, 십계명 칩이 있다. 테스트: B3 `properSetOf` 표의 2027-03-19 줄, B4 `lent acclamation response`, `decalogue choice only in lent`.
-5. **예식문이 없는 날.** 2027-03-26(성 금요일), 2027-03-27(성 토요일 낮과 부활밤)은 `?rite=1`로 열어도 독서만이고 스위치가 없다. 테스트: B3 `riteAvailable false on good friday`, B9 e2e `test_no_switch_on_good_friday`.
+5. **특별절기 예식이 있는 날과 없는 날.** 2027-03-26(성 금요일)은 수난 예식만, 2027-03-27의 부활밤은 부활밤 예식에 성찬의 전례가 이어지고, 같은 날의 성 토요일(낮)은 `?rite=1`로 열어도 독서만이고 스위치가 없다. 테스트: B3 `riteAvailable false only on holy saturday`, B4b `good friday is the passion rite only`, B9 e2e `test_no_switch_on_holy_saturday`.
 
 ---
 
@@ -112,8 +112,9 @@ Item = 줄 항목(daily-office.json과 같은 text|rubric, role은 celebrant|lea
      | { type: "group", group: "kyrie"|"creed"|"intercession"|"prayer",
          options: [{ title, page, items: [Item] }] }       // ### 묶음
      | { type: "slot", name: SlotName }                     // [넣을 곳]
+     | { type: "heading", page, title }                     // 묶음 선택지 안의 인쇄된 제목(성찬기도 N양식 안의 「거룩하시다 Sanctus」)
 줄 항목의 덧붙는 칸: replace: "exhortation"|"psalm"|"peace"|"offertory"|"postcommunion"|"blessing"([바꿈]),
-                    acclamation: 1|2([기념환호송]), when: "easter"|"not-easter"(파송)
+                    acclamation: 1|2([기념환호송]), when: "easter"|"not-easter"(파송. 번호 선택지 `option`에도 붙는다)
 SlotName = "collect"|"first"|"second"|"gospel"|"readings"|"gospel_acclamation"|"preface"|"acclamation"|"kyrie"|"creed"|"sanctus"
 ```
 
@@ -172,6 +173,57 @@ PartId = "exhortation"|"gospel_acclamation"|"peace"|"offertory"|"preface"|"postc
 - [ ] **Step 4: 다시 만들고 통과 확인** — `pyenv exec python liturgical/parse_eucharist_rite.py && pyenv exec python -m pytest tests/test_eucharist_rite.py -q` / Expected: PASS
 - [ ] **Step 5: 커밋** — `feat: 감사성찬례 특정문과 십계명을 eucharist-rite.json에`
 
+### Task A6: 특별절기 예식(110-146쪽)
+
+**Files:**
+- Create: `liturgical/prayer-book/special-rites/p110-111.md` … `p144-145.md`, `p146.md`(두 조가 옮긴 글을 controller가 합쳐 `data` 커밋으로 넣는다. 이 Task의 구현자는 원문을 고치지 않는다)
+- Modify: `liturgical/parse_eucharist_rite.py`, `tests/test_eucharist_rite.py`, `liturgical/prayer-book/README.md`(표에 `special-rites/` 줄과 형식 절)
+
+**Interfaces:**
+- Consumes: A3-A4의 파서와 Item 모양.
+- Produces: `out["special"] = [SpecialRite]`(앱 B4b가 읽는다)
+
+```
+SpecialRite = { id: "candlemas"|"ash-wednesday"|"palm-sunday"|"maundy-thursday"|"good-friday"|"easter-vigil",
+                title, pages: [a, b], days: [전례일 id],
+                parts: [{ title: string | null, page, sections: [{ title, page, items: [Item] }] }] }   // [부]가 없으면 title null인 part 하나
+Item에 더하는 것: { type: "verse", n, page, lines }                       // [N] 절(시편, 송가, 책망가)
+               { type: "refs", page, label?: "가해"|"나해"|"다해", cells: [string] }   // ` | `로 나눈 독서 표 줄
+               { type: "lesson", n, page, title, source, items: [Item] } // 부활밤 구약 독서(### N) 제목 | 출처)와 뒤따르는 본기도
+               줄 항목의 qa: "문"|"답"                                   // 세례언약 문답
+```
+
+- 예식 제목과 id, 날: 주의 봉헌일 양초축복 예식 `candlemas` [`d0202-주의-봉헌`], 사순절 첫날 재의 예식 `ash-wednesday` [`t-재의-수요일`], 고난주일 성지축복 및 순행 예식 `palm-sunday` [`t-성지주일`], 성 목요일(성찬제정) 예식 `maundy-thursday` [`t-성-목요일`], 성 금요일(주의 수난) 예식 `good-friday` [`t-성-금요일`], 부활밤 예식 `easter-vigil` [`t-부활밤`].
+- A4 검토의 남은 일: 특정문 벌이 원문에서 빠지면 오류로 알린다(파싱한 벌 id와 표의 id를 견준다).
+
+- [ ] **Step 1: 테스트 작성**
+  - `test_special_pages` — `special-rites/` 쪽이 110-146으로 이어진다
+  - `test_special_rites` — id 여섯과 날이 위와 같다
+  - `test_ash_wednesday_sections` — 소제목에 「재 축복」, 「참회연도」가 있고 재 축복 안의 시편 69 절 번호가 1, 2, 3, 5
+  - `test_good_friday` — 「장엄기도」, 「십자가 경배」가 있고 십자가 경배 안의 선택지 둘(책망가, 십자가 찬가)
+  - `test_easter_vigil` — part 제목 넷(빛의 예식, 말씀의 전례, 세례언약 갱신, 성찬의 전례), `lesson` 일곱의 출처(창세기 1:1-2:4상 … 스바냐야 3:14-20, 인쇄대로), 성찬의 전례 part의 소제목 다섯(평화의 인사 서문, 예물기도, 감사서문 특송, 영성체후기도, 축복문)
+  - `test_special_refs_match_lectionary` — 재의 수요일, 성 목요일, 성 금요일의 `refs` 줄과 부활밤 서신과 복음이 `lectionary/eucharist-readings.json`의 그날 독서 표기와 같다(다르면 실패하고 다른 곳을 보인다)
+  - `test_missing_proper_set_is_error` — 합성 입력에서 벌 하나를 빼면 오류
+- [ ] **Step 2: 실패 확인** — `pyenv exec python -m pytest tests/test_eucharist_rite.py -v` / Expected: 새 테스트 FAIL
+- [ ] **Step 3: 파서를 넓힌다**
+- [ ] **Step 4: 다시 만들고 통과 확인** — `pyenv exec python liturgical/parse_eucharist_rite.py && pyenv exec python -m pytest tests/test_eucharist_rite.py tests/test_daily_office.py -q` / Expected: 오류 0, PASS
+- [ ] **Step 5: 커밋** — `feat: 특별절기 예식을 eucharist-rite.json에`
+
+### Task A7: 여러 가지 연도(219-228쪽)와 138쪽 오자
+
+**Files:**
+- Create: `liturgical/prayer-book/litanies/p219.md`, `p220-221.md` … `p226-227.md`, `p228.md`(두 조가 옮긴 글을 controller가 합쳐 `data` 커밋으로 넣는다)
+- Modify: `liturgical/prayer-book/special-rites/p138-139.md`(138쪽 「낭독 후에서는」 줄 뒤에 `[오자] 「낭독 후에서는」 => 「낭독 후에는」 (사용자 결정 2026-12-16)`, 그 줄의 `[메모]`는 지운다), `liturgical/parse_eucharist_rite.py`, `tests/test_eucharist_rite.py`, `liturgical/prayer-book/README.md`
+
+**Interfaces:**
+- Produces: `out["litanies"] = [{ id: "great"|"penitential"|"pastoral", title, pages: [a, b], rubrics: [Item], items: [Item], end?: number }]`. 제목과 id: 「1. 대연도(Great Litany)」 `great`, 「2. 참회연도」 `penitential`, 「3. 사목을 위한 연도」 `pastoral`(데이터에만 둔다. 앱은 쓰지 않는다). 대연도의 `end`는 `items` 가운데 감사성찬례에서 싣는 마지막 항목의 차례다(222쪽 기도 뒤 「⦿ 아멘」. 그 뒤 안내 「연도만 드릴 때에는 하느님의 어린 양으로 계속한다」부터는 연도만 드릴 때의 글).
+
+- [ ] **Step 1: 테스트 작성** — `test_litanies`(id 셋, 쪽), `test_great_litany_end`(`end`가 가리키는 항목이 「아멘」이고 그 다음 항목이 안내 「성찬례라면 …」), `test_penitential_matches_ash_wednesday`(참회연도의 † 청원과 ⦿ 응답의 글이 `special`의 재의 예식 참회연도와 같다. 다르면 다른 줄을 보인다), `test_vigil_typo_applied`(부활밤 안내에 「낭독 후에는」)
+- [ ] **Step 2: 실패 확인** — `pyenv exec python -m pytest tests/test_eucharist_rite.py -v` / Expected: 새 테스트 FAIL
+- [ ] **Step 3: `[오자]` 줄을 넣고 연도 읽기를 더한다**
+- [ ] **Step 4: 다시 만들고 통과 확인** — `pyenv exec python liturgical/parse_eucharist_rite.py && pyenv exec python -m pytest tests/test_eucharist_rite.py tests/test_daily_office.py -q` / Expected: PASS
+- [ ] **Step 5: 커밋** — 원문의 `[오자]`는 `data: 부활밤 안내의 오자 「낭독 후에서는」 표시`, 파서는 `feat: 여러 가지 연도를 eucharist-rite.json에`
+
 ### Task A5: 파이프라인에 넣고 데이터 PR
 
 **Files:**
@@ -216,7 +268,7 @@ PartId = "exhortation"|"gospel_acclamation"|"peace"|"offertory"|"preface"|"postc
 type EucharistDay = { date: string; season: LiturgicalSeason; sunday: boolean; observanceId: string;
                       kind: "sanctoral" | "temporal" | string; rank: string; sanctoralClass: string | null }
 eucharistDayOf(m: LectionaryModel): EucharistDay                     // lectionary.js의 LECTIONARY_MODEL 구간
-riteAvailable(day: EucharistDay): boolean                            // t-성-금요일, t-성-토요일, t-부활밤이면 false
+riteAvailable(day: EucharistDay): boolean                            // t-성-토요일이면 false(성 토요일 낮. 부활밤은 따로 된 후보 t-부활밤)
 properSetOf(day: EucharistDay): ProperSetId                          // A4의 벌 id 하나(ProperSetId는 그 24개 id의 합집합)
 eucharistDefaults(day: EucharistDay): { kyrie: 1|2|3|4; creed: 1|2; easterDismissal: boolean; lent: boolean }
 EUCHARIST_PRINCIPAL: Set<string>   // 대축일 일곱: d1225-성탄-밤, d1225-성탄-새벽, d1225-성탄-낮, d0106-공현대축일, t-부활대축일, t-승천대축일, t-성령강림대축일, t-성삼위일체대축일, d1101-모든-성인의-날
@@ -228,7 +280,7 @@ EUCHARIST_PRINCIPAL: Set<string>   // 대축일 일곱: d1225-성탄-밤, d1225-
 - [ ] **Step 1: 테스트 작성**(합성 입력, `extractBlock`으로 구간을 잘라 `vm`에서) — 표 하나로 날짜와 기대 값:
   - `properSetOf`: 2026-11-29 advent, 2026-12-25 christmas, 2027-01-06 epiphany, 2027-01-10 epiphany(주의 세례), 2027-01-11 ordinary, 2027-02-10 lent-early, 2027-03-07 lent-late(사순 4주일), 2027-03-25 maundy-thursday, 2027-03-28 easter, 2027-05-06 ascension, 2027-05-10 pentecost, 2027-05-16 pentecost, 2027-05-23 trinity, 2027-11-01 all-saints, 2027-05-14 apostles(사도 성 마티아), 2027-03-19 saints(성 요셉, 사순절), 2027-03-25가 아니라 `d0325-성모수태고지`를 고른 후보 christmas, 2027-08-15 mary, `my-dedication` dedication, 2027-08-06 주의 변모(lord) ordinary
   - `eucharistDefaults`: 2026-11-29 kyrie 3, creed 1 / 2027-03-19 kyrie 1, lent true / 2027-04-04 kyrie 4, easterDismissal true / 2027-07-13(연중 평일) kyrie 2, creed 2 / 2027-01-06 kyrie 4, creed 1
-  - `riteAvailable false on good friday`: `t-성-금요일`, `t-성-토요일`, `t-부활밤` false, `t-성-목요일` true
+  - `riteAvailable false only on holy saturday`: `t-성-토요일` false, `t-성-금요일`, `t-부활밤`, `t-성-목요일` true
 - [ ] **Step 2: 실패 확인** — `node --test tests/unit/eucharist-rite.test.js` / Expected: FAIL(구간 없음)
 - [ ] **Step 3: 구간을 쓴다**, `eucharistDayOf`는 `lectionary.js`의 `LECTIONARY_MODEL` 구간 안에(모델을 읽으므로)
 - [ ] **Step 4: 실데이터 테스트** — `eucharist-rite.data.test.js`의 `every proper set id exists in data`: `properSetOf`가 낼 수 있는 id가 모두 `data/lectionary/eucharist-rite.json`의 `propers.sets`에 있다. `mary ids exist`: 성모 id 넷과 `d0325-성모수태고지`가 `sanctoral.json`에 있다
@@ -278,12 +330,36 @@ RiteBlock에 더하는 것:
   - `maundy thursday drops peace and blessing` — 평화의 인사, 축복기도 소제목이 없다
   - `easter dismissal only in easter season` — 2027-04-04 파송에 알렐루야 줄만
   - `decalogue choice only in lent` — 사순절에만 `choice decalogue`
-  - `no rite on good friday` — `[]`
+  - `no rite on holy saturday` — `t-성-토요일`이면 `[]`
   - 실데이터 `every shown rubric is in EUCHARIST_RUBRIC_TEXT`(2026-2028년 모든 날, 두 형식, 모든 choice의 첫째) — `daily-office` 실데이터 테스트와 같은 방식
 - [ ] **Step 2: 실패 확인** — `node --test tests/unit/eucharist-rite.test.js tests/unit/eucharist-rite.data.test.js` / Expected: FAIL
 - [ ] **Step 3: 구간 `EUCHARIST_RITE`와 `EUCHARIST_PRELOAD`를 쓴다**, 안내 표의 화면 글은 ADR-059 §5대로 끝만 경어체
 - [ ] **Step 4: 통과 확인** — 같은 명령과 `npm run typecheck` / Expected: PASS
 - [ ] **Step 5: 커밋** — `feat: 감사성찬례 예식문 조립`
+
+### Task B4b: 특별절기 예식 조립
+
+**Files:**
+- Modify: `js/app/eucharist-rite.js`(구간 `EUCHARIST_RITE`), `tests/unit/eucharist-rite.test.js`, `tests/unit/eucharist-rite.data.test.js`
+
+**Interfaces:**
+- Consumes: A6의 `special`, B4의 `buildEucharistRite`.
+- Produces: `buildEucharistRite`가 그날의 전례일이 특별절기 예식의 `days`에 있으면 설계 §6-2의 표대로 조립한다. 규칙은 표 하나(`SPECIAL_JOINS`)에 둔다: 예식 id마다 `before`(개회예식 앞에 싣는다), `startAt`(일반 예식문을 이어 갈 소제목), `omit`(뺄 소제목), `insertAfter`(소제목 뒤에 넣을 예식 소제목들), `endAfter`(그 소제목 뒤에서 끝), `only`(예식만). 부활밤의 성찬의 전례 part는 특정문 벌처럼 쓴다. 특별절기 예식 안의 본기도와 성서독서 소제목은 그날의 본기도와 독서 블록으로 채운다. 성지주일의 해 라벨(`refs.label`, 성지축복 복음 본문 앞의 「가해」 등)은 그해의 것만 싣는다. 성 금요일 십자가 경배는 `choice`(param `veneration`). 사순절의 죄의 고백 choice는 「죄의 고백」, 「십계명」, 「참회연도」(참회연도는 `litanies`의 `penitential`). 사순절의 1형식 개회예식 첫머리에 choice(param `litany`, 「통상」, 「대연도」)를 두고, 대연도면 정심기도와 죄의 고백 소제목 대신 `great`의 `items` 앞쪽 `end`개(`items.slice(0, end)`, 마지막이 「⦿ 아멘」)를 싣고 교회와 세상을 위한 기도를 뺀다(설계 §6-2). 부활밤 구약 독서는 `lesson` 일곱 가운데 하나를 고르는 번호 choice(param `vigil`, `titles` 「1」-「7」, 접근 가능한 이름은 「1) 천지창조」처럼 제목)이고, 고른 `lesson`의 제목과 출처를 소제목 줄로, 그 뒤에 본문과 본기도를 싣는다.
+
+- [ ] **Step 1: 테스트 작성**(실데이터)
+  - `candlemas precedes opening` — 2027-02-02 블록에서 양초축복 예식이 개회예식 part보다 앞이고 입당이 있다
+  - `ash wednesday omits confession and creed` — 2027-02-10 죄의 고백, 신앙고백, 교회와 세상을 위한 기도 소제목이 없고, 설교 뒤에 재 축복, 참회연도, 그 뒤 평화의 인사
+  - `palm sunday starts with palm blessing` — 2027-03-21(가해) 첫 내용이 성지축복이고 개회예식 part가 없으며 성지축복 복음은 가해의 것 하나
+  - `maundy thursday ends after stripping of the altar` — 2027-03-25 신앙고백, 평화의 인사, 축복기도, 파송예식이 없고 마지막 소제목이 성체보존
+  - `good friday is the passion rite only` — 2027-03-26 형식 choice가 없고 장엄기도가 있다
+  - `easter vigil continues at the peace` — 2027-03-27 부활밤 후보에서 세례언약 갱신 뒤 평화의 인사, 감사서문 특송 자리에 부활밤의 글
+  - `lent confession choice has three` — 사순절 평일 1형식의 죄의 고백 choice `titles`가 셋
+  - `great litany replaces opening in lent` — 사순절 평일에 litany=2이면 정심기도와 죄의 고백이 없고 대연도의 마지막 줄이 「아멘」, 교회와 세상을 위한 기도가 없다. 연중 평일에는 litany choice가 없다
+  - `vigil lessons are chips` — 부활밤에 vigil choice의 `titles`가 일곱이고 vigil=4이면 소제목 줄이 「4) 홍해를 건넘」
+- [ ] **Step 2: 실패 확인** — `node --test tests/unit/eucharist-rite.data.test.js` / Expected: FAIL
+- [ ] **Step 3: 구현**
+- [ ] **Step 4: 통과 확인** — `node --test tests/unit/eucharist-rite.test.js tests/unit/eucharist-rite.data.test.js && npm run typecheck` / Expected: PASS
+- [ ] **Step 5: 커밋** — `feat: 특별절기 예식을 감사성찬례 예식문에 붙이기`
 
 ### Task B5: 설정 「감사성찬례」
 
@@ -325,7 +401,7 @@ RiteBlock에 더하는 것:
 **Interfaces:**
 - Consumes: B4의 `buildEucharistRite`, `preloadEucharistRite`, B3의 `eucharistDayOf`, `riteAvailable`, B6의 `eucharistPicks`.
 - Produces: `commit`이 `rite`이고 `riteAvailable`이면 제목 영역, 전례독서 목록, 독서 카드는 그대로 그리고, 본기도와 독서 자리에 `buildRiteBody` 결과를 넣는다. 데이터를 받지 못하면 `emptyState`와 `buildReloadButton`.
-- 그리기 규칙: `part`는 `<section class="rite-part">`의 머리 줄(붉은 큰 제목, 오른쪽 끝 단추 `aria-expanded`, `aria-controls`, 이름 「{제목} 접기」/「{제목} 펼치기」). 접은 상태는 모듈 변수에 날짜와 함께 두고, 같은 날짜로 다시 그리면 유지, 날짜나 형식이 바뀌면 비운다. `celebrant`는 †를 글자로(`.rite-mark--dagger`), 스크린 리더에는 「집전자」. 본문 안 ✠는 `aria-hidden` 글자와 `.sr-only` 「십자 성호」. `eureading`은 `buildReadingSection(slot, chapters, { bare: true })`와 알리는 말 줄(○), 복음의 알리는 말은 † 줄에 `evangelist`를 넣은 글. `eupsalm`은 그날 시편을 `bare`로, 영광송은 끝에 한 번.
+- 그리기 규칙: 데이터의 `heading` 항목(성찬기도 양식 안의 「거룩하시다 Sanctus」)은 `section` 블록처럼 소제목으로 그린다. `part`는 `<section class="rite-part">`의 머리 줄(붉은 큰 제목, 오른쪽 끝 단추 `aria-expanded`, `aria-controls`, 이름 「{제목} 접기」/「{제목} 펼치기」). 접은 상태는 모듈 변수에 날짜와 함께 두고, 같은 날짜로 다시 그리면 유지, 날짜나 형식이 바뀌면 비운다. `celebrant`는 †를 글자로(`.rite-mark--dagger`), 스크린 리더에는 「집전자」. 본문 안 ✠는 `aria-hidden` 글자와 `.sr-only` 「십자 성호」. `eureading`은 `buildReadingSection(slot, chapters, { bare: true })`와 알리는 말 줄(○), 복음의 알리는 말은 † 줄에 `evangelist`를 넣은 글. `eupsalm`은 그날 시편을 `bare`로, 영광송은 끝에 한 번.
 - 복사: `bindCopyAttribution`의 `bailoutSelector`에 `.rite-part-head`를 더한다.
 - 오프라인 저장은 데이터의 `bible-sizes.json`이 `lectionary/eucharist-rite.json`을 담으면 저절로 대상이 된다(`offline-save.js`의 `groupOf`). 앱은 바꾸지 않는다.
 
@@ -362,7 +438,8 @@ RiteBlock에 더하는 것:
   - `test_switch_candidate_keeps_rite` — 2026-12-25 예식문에서 전례독서 목록의 다른 감사성찬례를 눌러도 예식문과 `form=2`가 남는다
   - `test_form_chip_and_ep_chip` — 2형식 칩, 성찬기도 3양식 칩을 누르면 보던 자리에서 바뀌고 주소에 `form=2`, `ep=3`
   - `test_collapse_part` — 「말씀의 전례 접기」를 누르면 그 부의 글이 숨고 `aria-expanded="false"`, 본기도 번호를 바꿔도 유지, ›로 옮기면 펼쳐짐
-  - `test_no_switch_on_good_friday` — 2027-03-26 `?rite=1`이 독서만이고 스위치가 없다
+  - `test_no_switch_on_holy_saturday` — 2027-03-27 성 토요일(낮) `?rite=1`이 독서만이고 스위치가 없다
+  - `test_special_rites` — 2027-03-21(성지주일) 예식문이 「성지聖枝축복」으로 시작하고 개회예식이 없다, 2027-03-26(성 금요일)에 「장엄기도」가 있고 형식 칩이 없다
   - `test_info_legend` — ⓘ를 누르면 예식문일 때 기호 설명 넷
   - `test_mobile_320` — 320px에서 제목 줄의 스위치와 긴 전례일 이름이 겹치지 않는다
 - [ ] **Step 2: 실행** — 작업 폴더용 사본에서 `pyenv exec python -m pytest <사본>/test_eucharist_rite.py <사본>/test_office_rite.py <사본>/test_settings.py -v` / Expected: PASS(시작 전에 걸리는 시간을 알린다)
