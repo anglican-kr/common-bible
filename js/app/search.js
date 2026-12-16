@@ -892,7 +892,8 @@ function lectYearOf(item, day) {
 /**
  * 전례독서의 날짜 주소를 감사성찬례 설정의 형식으로 고친 주소(ADR-086 §1). 예식문 전체(`rite`)이면 `rite=1`을 붙인다. 이 줄들의 쿼리는 `obs`뿐이라
  * 뒤에 붙여도 lectionary.js `withPick`의 키 차례와 같다. 보조 주소(`/lectionary/d/…`)는 그 화면이 찾은 날의 주소에 설정의 형식을 붙이므로 그대로 둔다
- * (lectionary.js `openNextReading`).
+ * (lectionary.js `openNextReading`). 그 화면의 같은 이름의 도우미(lectionary.js `withEucharistForm`)와 같은 결과를 낸다. 이 모듈은 처음 불러오는
+ * 모듈이라 그 화면 모듈을 불러오지 않는다(두 도우미를 둔다, 2026-12-16). 두 결과가 같은지는 tests/unit/lectionary.test.js가 본다.
  * @param {string} href @param {import("../types.js").EucharistBody} form @returns {string}
  */
 function withEucharistForm(href, form) {

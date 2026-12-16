@@ -1118,6 +1118,19 @@ function eucharistTabQuery(form) {
 }
 
 /**
+ * 앱 안에서 감사성찬례 탭으로 가는 날짜 주소(`/lectionary`, `/lectionary/<날짜>`)에 감사성찬례 설정의 형식을 싣는다(ADR-086 §1). 예식문 전체(`rite`)이면
+ * `withPick`의 키 차례로 `rite=1`을 적는다. 보조 주소(`/lectionary/d/…`)와 다른 화면의 주소는 그대로다. 검색 결과가 쓰는 같은 이름의 도우미
+ * (search.js `withEucharistForm`)와 같은 결과를 낸다. search.js는 처음 불러오는 모듈이라 이 화면 모듈을 불러오지 않는다(두 도우미를 둔다, 2026-12-16).
+ * 두 결과가 같은지는 tests/unit/lectionary.test.js가 본다.
+ * @param {string} href @param {EucharistBody} form @returns {string}
+ */
+function withEucharistForm(href, form) {
+  if (form !== "rite" || !/^\/lectionary(\/\d{4}-\d{2}-\d{2})?(\?|$)/.test(href)) return href;
+  const at = href.indexOf("?");
+  return at < 0 ? `${href}${withPick("", "rite", "1")}` : `${href.slice(0, at)}${withPick(href.slice(at), "rite", "1")}`;
+}
+
+/**
  * 그릴 형식과, 이 기록이 설정을 따라 연 기록인지(ADR-059 §1, ADR-086 §1). `prev`는 이 기록의 `history.state`이고 `key`는 그 안의 이름이다
  * (`officeBody`, `eucharistBody`). 값이 그때의 설정이면 설정을 따라 연 기록이고, null이면 받은 링크나 그날의 스위치로 정한 기록이다.
  * - 처음 그리는 기록(`key`가 없다)은 주소의 형식이 지금 설정과 같을 때만 설정을 따라 연 기록이다. 앱 안의 링크는 설정의 형식을 싣는다.
@@ -2418,7 +2431,7 @@ function buildHeader(m, eu = null) {
   const title = el("h2", { className: "lect-day" }, lines.title);
   const info = eu ? buildTabInfo(EUCHARIST_INFO, eu.marks, eu.infoOpen) : null;
   if (eu && info) {
-    const row = el("div", { className: "lect-head-row" });
+    const row = el("div", { className: "lect-head-row lect-head-row--rite" });
     row.appendChild(title);
     row.appendChild(buildRiteSwitch(eu.on, info.button));
     head.appendChild(row);
@@ -4177,10 +4190,7 @@ async function openNextReading(slug, isStale, from = null) {
   if (isStale()) return PAGE_TITLE;
   if (!found) return pickAnotherDate("이 독서를 읽는 날을 찾지 못했습니다");
   // 감사성찬례 탭이라 감사성찬례 설정의 형식으로 연다(ADR-086 §1). 검색 결과의 줄은 앱 안의 링크다
-  const href = nextReadingHref(found);
-  const at = href.indexOf("?");
-  const own = at < 0 ? "" : href.slice(at);
-  history.replaceState(history.state, "", loadEucharistBody() === "rite" ? `${at < 0 ? href : href.slice(0, at)}${withPick(own, "rite", "1")}` : href);
+  history.replaceState(history.state, "", withEucharistForm(nextReadingHref(found), loadEucharistBody()));
   return renderLectionaryView(/** @type {LectionaryRoute} */ (window.parsePath()));
 }
 

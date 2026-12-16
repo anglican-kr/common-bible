@@ -2164,3 +2164,26 @@ test("eucharistDayOf: 감사성찬례 예식문이 읽는 그날 — 고른 전�
     kind: "sanctoral", rank: "major_feast", sanctoralClass: "apostle",
   });
 });
+
+test("withEucharistForm: 이 화면과 검색 결과(search.js)의 두 도우미가 같은 주소를 낸다(ADR-086 §1)", () => {
+  // search.js는 처음 불러오는 모듈이라 이 화면 모듈을 불러오지 않아 같은 일을 하는 도우미가 둘이다. 그 함수만 잘라 따로 실행한다
+  const SEARCH_SOURCE = fs.readFileSync(path.join(__dirname, "../../js/app/search.js"), "utf8");
+  const start = SEARCH_SOURCE.indexOf("function withEucharistForm(");
+  assert.ok(start >= 0, "search.js withEucharistForm");
+  const fn = SEARCH_SOURCE.slice(start, SEARCH_SOURCE.indexOf("\n}\n", start) + 2);
+  const sctx = {};
+  vm.createContext(sctx);
+  vm.runInContext(fn, sctx, { filename: "search.js#withEucharistForm" });
+  const hrefs = [
+    "/lectionary", "/lectionary/2027-03-21", "/lectionary/2026-01-31?obs=my-dedication", // 앱의 주소는 URLSearchParams로 만들어 한글이 퍼센트 인코딩되어 있다(`hrefFor`). 두 도우미는 그 주소를 받는다
+    `/lectionary/2026-12-24?obs=${encodeURIComponent("t-성탄-밤")}`,
+    "/lectionary/2026-07-12?track=2", "/lectionary/2026-07-12?obs=x&track=2", "/lectionary/2026-12-25?set=2",
+    `/lectionary/2026-12-25?obs=${encodeURIComponent("t-성탄-낮")}&set=2&collect=2`, "/lectionary/2026-11-01?collect=3", "/lectionary/2026-07-12?obs=x&track=2&set=3&collect=2",
+    "/lectionary/d/advent-1-sun-A-t1-s1", "/lectionary/d/x?from=2027-03-21", "/calendar/list",
+  ];
+  for (const form of ["readings", "rite"]) {
+    for (const href of hrefs) assert.strictEqual(ctx.withEucharistForm(href, form), sctx.withEucharistForm(href, form), `${form} ${href}`);
+  }
+  assert.strictEqual(ctx.withEucharistForm("/lectionary/2026-12-25?obs=x&set=2", "rite"), "/lectionary/2026-12-25?obs=x&set=2&rite=1");
+  assert.strictEqual(ctx.withEucharistForm("/lectionary", "rite"), "/lectionary?rite=1");
+});
