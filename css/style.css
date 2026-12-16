@@ -9686,7 +9686,9 @@ body.bm-select-active .bm-reading-folder a {
   #cite-sheet:not([hidden]):not(.cite-sheet-closing),
   #cite-sheet.cite-sheet-closing,
   #audio-sheet:not([hidden]):not(.audio-sheet-closing),
-  #audio-sheet.audio-sheet-closing {
+  #audio-sheet.audio-sheet-closing,
+  #propers-sheet:not([hidden]):not(.propers-sheet-closing),
+  #propers-sheet.propers-sheet-closing {
     animation: none;
   }
   .bm-row-content {
