@@ -201,7 +201,7 @@
 
 ## 다음 단계
 
-단계마다 이 문서의 형식으로 계획을 먼저 쓰고(설계 폴더에 `drive-sync-redesign-stage1-plan.md`처럼 단계 번호를 붙인 이름), 단계마다 PR 하나를 연다. 닫은 PR #919의 브랜치 `feat/reading-log-idb`는 지우지 않고 가져다 쓸 자료로 둔다.
+단계마다 이 문서의 형식으로 계획을 먼저 쓰고(설계 폴더에 `drive-sync-redesign-stage1-plan.md`처럼 단계 번호를 붙인 이름), 단계마다 PR 하나를 연다. 닫은 PR #919의 브랜치 `feat/reading-log-idb`는 2단계와 5단계에서 가져다 쓸 것을 옮긴 뒤 2026-12-16에 지웠다. 커밋 `60afe5b`는 PR #919(`refs/pull/919/head`)에 남아 있다.
 
 - **1단계, 계정마다 나누기**(계정 ADR)
   - 계획: `docs/archive/design/drive-sync-redesign-stage1-plan.md`. 구현하며 로그인한 계정에 합치기(ADR-082)로 바꿔 마쳤다(2026-12-14, 원장 `docs/changes/2026-12-14-account-scoped-data.md`).
