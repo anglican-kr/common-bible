@@ -629,11 +629,26 @@ function eucharistAcclamationBlocks(c) {
   const numbers = [...new Set(printed.map((it) => /** @type {number} */ (/** @type {EucharistItem} */ (it).acclamation)))].sort((a, b) => a - b);
   if (!numbers.length) return [];
   const selected = eucharistPickIndex(c.picks.acclamation, numbers.length) ?? 0;
-  const items = /** @type {EucharistItem[]} */ (printed).filter((it) => it.acclamation === numbers[selected]);
+  const items = eucharistAcclamationGaps(/** @type {EucharistItem[]} */ (printed).filter((it) => it.acclamation === numbers[selected]));
   return [
     eucharistChoice("acclamation", "기념환호송", numbers.map((n) => `${n}양식`), selected, 0),
-    ...items.flatMap((it, k) => riteLineBlocks(k === 0 ? { ...it, blank_before: false } : it, false, EUCHARIST_RUBRIC_TEXT)),
+    ...items.flatMap((it) => riteLineBlocks(it, false, EUCHARIST_RUBRIC_TEXT)),
   ];
+}
+
+/**
+ * 기념환호송을 계응처럼 띄운다(사용자 결정 2026-12-16). 환호송 번호(`acclamation`)가 같은 단락이 이어지는 동안 첫 단락은 앞에 단락이 있을 때만
+ * 띄우고, 뒤의 단락(1양식의 † 「우리는 신앙의 신비를 선포합니다.」 뒤의 ⦿ 응답)은 붙인다. 인쇄된 빈 줄(259쪽은 ⦿ 앞에 빈 줄)과 일부러 다르다.
+ * 데이터의 `blank_before`는 인쇄된 대로 두고 화면에서만 바꾼다. 성찬기도 1, 2양식에 인쇄된 자리와 3, 4양식의 칩 아래에 넣은 자리에 모두 쓴다.
+ * @template {EucharistEntry} T @param {T[]} items @returns {T[]}
+ */
+function eucharistAcclamationGaps(items) {
+  return items.map((it, k) => {
+    if (it.type !== "text" || typeof it.acclamation !== "number") return it;
+    const prev = items[k - 1];
+    const gap = !!prev && prev.type === "text" && prev.acclamation !== it.acclamation;
+    return gap === !!it.blank_before ? it : { ...it, blank_before: gap };
+  });
 }
 
 /**
@@ -650,9 +665,10 @@ function eucharistEvangelist(c) {
  * - 독서를 알리는 틀 바로 뒤가 독서 자리면 틀은 `eureading`의 `announce`로 옮긴다. 2형식의 `readings`는 1독서, 시편, 2독서를 차례로 내고
  *   독서마다 자리 뒤의 인쇄된 글(안내, 응답 두 줄)을 되풀이한다.
  * - 본기도 자리 바로 앞의 안내는 `collect`의 `rubric`으로 옮긴다(그날의 본기도를 찾지 못한 화면만 보인다, ADR-059 §3).
- * @param {EucharistContext} c @param {EucharistEntry[]} items @returns {RiteBlock[]}
+ * @param {EucharistContext} c @param {EucharistEntry[]} printedItems @returns {RiteBlock[]}
  */
-function eucharistItemsBlocks(c, items) {
+function eucharistItemsBlocks(c, printedItems) {
+  const items = eucharistAcclamationGaps(printedItems);
   /** @type {RiteBlock[]} */
   const out = [];
   const easter = c.defaults.easterDismissal;

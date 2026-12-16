@@ -423,6 +423,16 @@ def test_dagger_mark_centers_like_circles(browser):
             ctx.close()
 
 
+def test_memorial_acclamation_reads_as_versicle_and_response(mobile_context):
+    """성찬기도 1양식의 기념환호송은 계응처럼 보인다. 「† 우리는 신앙의 신비를 선포합니다.」 앞은 띄우고 「⦿ 그리스도는 죽으셨고,」 앞은 붙인다.
+    응답 뒤는 그대로 띄운다. 인쇄된 빈 줄과 일부러 다르다(사용자 결정 2026-12-16, ADR-086 §8)."""
+    page = mobile_context.new_page()
+    _open_rite(page, "lectionary/2026-09-01?rite=1")
+    gaps = page.eval_on_selector_all(".rite-part .rite-line", """els => els.map(e => [e.textContent.trim(), e.classList.contains('rite-line--gap')])
+      .filter(([t]) => /신앙의 신비를 선포합니다|그리스도는 죽으셨고|그러므로 우리는 예수 그리스도의 수난과/.test(t))""")
+    assert [g[1] for g in gaps] == [True, False, True], gaps
+
+
 # ── ⑥ ⓘ와 좁은 화면 ──
 
 def test_info_legend(mobile_context):

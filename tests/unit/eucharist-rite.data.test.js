@@ -732,3 +732,22 @@ test("passion gospel omits the ordinary greeting and responses", { skip: SKIP },
     assert.ok(!texts(lessons).some((x) => x.startsWith("주님의 복음입니다") || x.startsWith("주님께서 여러분과 함께") || x.includes("전한 거룩한 복음")));
   }
 });
+
+test("memorial acclamation gaps on the real rite", { skip: SKIP }, () => {
+  // 앞 단락과 띄우고 † 줄과 ⦿ 응답은 붙인다(사용자 결정 2026-12-16). 데이터는 259쪽의 빈 줄대로 ⦿ 앞에 blank_before가 있다
+  const line = (blocks, start) => blocks.find((b) => b.kind === "line" && b.lines[0].startsWith(start));
+  for (const picks of [{}, { form: 2, ep: 1 }]) {
+    const blocks = build(dayOf("2026-09-01"), picks, WEEKDAY);
+    assert.strictEqual(line(blocks, "우리는 신앙의 신비를 선포합니다").gap, true, JSON.stringify(picks));
+    assert.strictEqual(line(blocks, "그리스도는 죽으셨고").gap, false, JSON.stringify(picks));
+    assert.strictEqual(line(blocks, "그러므로 우리는 예수 그리스도의 수난과 죽으심").gap, true, "응답 뒤는 그대로 띄운다");
+  }
+  for (const acclamation of [1, 2]) {
+    const blocks = build(dayOf("2026-09-01"), { ep: 3, acclamation }, WEEKDAY);
+    const at = blocks.findIndex((b) => b.kind === "choice" && b.param === "acclamation");
+    const lines = blocks.slice(at + 1).filter((b, k, all) => b.kind === "line" && all.slice(0, k).every((x) => x.kind === "line"));
+    assert.ok(lines.length >= 1);
+    assert.strictEqual(lines[0].gap, false, `acclamation ${acclamation}`);
+    if (acclamation === 1) assert.strictEqual(lines[1].gap, false);
+  }
+});

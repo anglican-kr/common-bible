@@ -647,3 +647,30 @@ test("titles compare without hanja, brackets and spaces", () => {
   // 한자가 아닌 괄호는 그대로다
   assert.strictEqual(ctx.eucharistChipTitle("참회연도(1)"), "참회연도(1)");
 });
+
+test("memorial acclamation reads as versicle and response", () => {
+  // 기념환호송은 계응처럼 보인다. 앞 단락과는 띄우고 † 줄과 ⦿ 응답 사이는 띄우지 않는다. 인쇄된 빈 줄(259쪽 ⦿ 앞)과 일부러 다르다
+  // (사용자 결정 2026-12-16). 데이터의 `blank_before`는 인쇄된 대로 두고 화면의 규칙으로 바꾼다
+  const gaps = (blocks, from) => {
+    const at = blocks.findIndex((b) => b.kind === "line" && b.lines[0] === from);
+    return blocks.slice(at, at + 3).map((b) => (b.kind === "line" ? [b.lines[0], b.gap] : [b.kind]));
+  };
+  // 1양식: † 앞을 띄우고 ⦿ 앞은 붙인다
+  const ep1 = build(ORDINARY_SUNDAY);
+  assert.deepStrictEqual(gaps(ep1, "우리는 신앙의 신비를 선포합니다.").slice(0, 2),
+    [["우리는 신앙의 신비를 선포합니다.", true], ["그리스도는 죽으셨고,", false]]);
+  // 2양식: ⦿ 하나이고 앞을 띄운다
+  assert.deepStrictEqual(gaps(build(ORDINARY_SUNDAY, { ep: 2 }), "그리스도의 죽음으로 죽음은 사라졌고,").slice(0, 1),
+    [["그리스도의 죽음으로 죽음은 사라졌고,", true]]);
+  // 3양식의 칩 아래에 넣은 환호송: 칩 바로 뒤라 띄우지 않고, † 뒤의 ⦿도 붙인다
+  const ep3 = build(ORDINARY_SUNDAY, { ep: 3 });
+  const at = ep3.findIndex((b) => b.kind === "choice" && b.param === "acclamation");
+  assert.deepStrictEqual(ep3.slice(at + 1, at + 3).map((b) => [b.lines[0], b.gap]),
+    [["우리는 신앙의 신비를 선포합니다.", false], ["그리스도는 죽으셨고,", false]]);
+  const ep3b = build(ORDINARY_SUNDAY, { ep: 3, acclamation: 2 });
+  const at2 = ep3b.findIndex((b) => b.kind === "choice" && b.param === "acclamation");
+  assert.deepStrictEqual([ep3b[at2 + 1].lines[0], ep3b[at2 + 1].gap], ["그리스도의 죽음으로 죽음은 사라졌고,", false]);
+  // 2형식에서 고른 1양식도 같다
+  assert.deepStrictEqual(gaps(build(ORDINARY_SUNDAY, { form: 2, ep: 1 }), "우리는 신앙의 신비를 선포합니다.").slice(0, 2),
+    [["우리는 신앙의 신비를 선포합니다.", true], ["그리스도는 죽으셨고,", false]]);
+});
