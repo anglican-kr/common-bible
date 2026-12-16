@@ -1,5 +1,6 @@
 ---
 date: 2026-12-16
+pr: 980
 branch: claude/dreamy-euler-xmea8l
 title: "docs: known-issues §126에 흐릴 때의 값"
 ---
