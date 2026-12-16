@@ -776,6 +776,8 @@ export interface SyncCycleApi {
   finishDelete: (deps: CycleDeps, done: CycleOutcome) => Promise<{ ok: boolean; reason?: string }>;
   /** A receive-only cycle lists when its last listing is this old (10 minutes), the change list empty or not. */
   PULL_RELIST_MS: number;
+  /** The confirming listing after a pull's listing comes from the first pull this long (30 s) after it (ADR-081 §2). */
+  RELIST_AFTER_MS: number;
   /** A cleanup target that changed or whose delete failed is not picked again for this long (an hour), in the page. */
   CLEANUP_RETRY_MS: number;
 }
@@ -845,7 +847,7 @@ export interface DriveSyncFacade {
   scheduleUpload: (reason?: string) => void;
   requestSync: () => void;
   // Returning to the app (app.js visibilitychange): a sync unless one that could upload finished within the last
-  // POLL_THROTTLE_MS, then receive-only pulls 4 s and 10 s later (ADR-079 §1).
+  // POLL_THROTTLE_MS (15 s), then a receive-only pull now and 4 s and 10 s later (ADR-079 §1).
   pollSync: () => void;
   // The reading position was saved with a new value (storage.js saveReadingPosition): syncs 10 s after the last save,
   // at most once a minute (ADR-079 §1).

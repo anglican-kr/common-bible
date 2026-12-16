@@ -1263,14 +1263,16 @@ test("36. a delete request whose answer was lost, or whose record was not saved,
 // ── 37-47: a receive-only cycle asks the change list first (ADR-081 §2, ADR-079 §1) ──────────────────────────────────
 // A pull holding a page token asks Drive's change list whether anything changed since; with nothing changed it ends
 // there. Otherwise it takes a fresh start page token, lists and syncs as before, and keeps that token for the next pull
-// only when it merged and saved everything it read. The pull after a listing lists once more, the change list empty or
-// not (`relist`): a write made just before the start page token may not be in that listing yet. The device's holder
+// only when it merged and saved everything it read. The first pull 30 s after a listing lists once more, the change list
+// empty or not (`relist`): a write made just before the start page token may not be in that listing yet. The device's holder
 // (`changes`) is page memory, as in the state machine. It also notes the file record's generation (`gen`) and when the
 // pull listed (`listedAt`): a record dropped or replaced since, or ten minutes without a listing, makes the pull list.
 
 const kinds = (dev) => dev.last.map((r) => r.kind);
 /** The page token and the relist flag a device holds (its holder also notes the record's generation and when it listed). */
 const tokenOf = (dev) => ({ token: dev.changes.token, relist: dev.changes.relist });
+// The confirming listing comes from the first pull this long after the listing it confirms (cycle.js RELIST_AFTER_MS).
+const RELIST_AFTER = 30_000;
 
 /** Two devices that synced each other's files, A holding a page token from a clean pull and its confirming listing. */
 async function pairWithToken() {
@@ -1283,8 +1285,9 @@ async function pairWithToken() {
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["start_token", "list"], "페이지 토큰이 없는 첫 받기는 시작 페이지 토큰을 받은 뒤 목록을 받는다");
   assert.deepEqual(tokenOf(A), { token: world.pageToken(world.changes.length), relist: true });
+  A.clock.now += RELIST_AFTER;
   await A.run({ pull: true });
-  assert.deepEqual(kinds(A), ["changes", "list"], "목록을 받은 다음 받기는 바뀐 것이 없어도 목록을 한 번 더 받는다");
+  assert.deepEqual(kinds(A), ["changes", "list"], "목록을 받고 30초가 지난 다음 받기는 바뀐 것이 없어도 목록을 한 번 더 받는다");
   assert.deepEqual(tokenOf(A), { token: world.pageToken(world.changes.length), relist: false });
   return { world, A, B };
 }
@@ -1316,6 +1319,7 @@ test("38. a pull after another device's upload lists, merges and keeps the start
   assert.deepEqual(tokenOf(A), { token: taken, relist: true });
   assert.deepEqual(plain(A.log.filter((e) => e.event === "CHANGES").at(-1)), { kind: "NETWORK", event: "CHANGES", status: 200, changed: true, pages: 1 });
 
+  A.clock.now += RELIST_AFTER;
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes", "list"], "다음 받기는 목록을 한 번 더 받는다");
   assert.deepEqual(tokenOf(A), { token: taken, relist: false });
@@ -1334,6 +1338,7 @@ test("39. a change made between the start page token and the listing is merged n
     assert.ok(A.doc().bookmarks.items.x, "목록에 보인 변경은 지금 합친다");
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["changes", "start_token", "list"], "토큰 뒤의 변경이라 다음 받기가 목록을 다시 받는다");
+    A.clock.now += RELIST_AFTER;
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["changes", "list"]);
     await A.run({ pull: true });
@@ -1376,6 +1381,7 @@ test("40. a failed download of another device's file drops the token: the next p
   assert.deepEqual(kinds(A), ["start_token", "list", "download"], "토큰이 없으니 묻지 않고 목록을 받는다");
   assert.ok(A.doc().bookmarks.items.b1);
   assert.ok(A.changes.token);
+  A.clock.now += RELIST_AFTER;
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes", "list"]);
   await A.run({ pull: true });
@@ -1462,6 +1468,7 @@ test("42. a change list answering 400, 403 (not a rate limit), 404, 410 or a mal
     A.changes.token = "ptok-999";
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["changes", "start_token", "list"]);
+    A.clock.now += RELIST_AFTER;
     await A.run({ pull: true });
     assert.deepEqual(kinds(A), ["changes", "list"]);
     await A.run({ pull: true });
@@ -1543,6 +1550,7 @@ test("46. a write the listing does not show yet when the pull lists is merged by
   assert.equal(A.changes.relist, true);
 
   world.freezeInList(id, false);
+  A.clock.now += RELIST_AFTER;
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes", "list", "download"], "변경 목록이 비어도 목록을 한 번 더 받는다");
   assert.ok(A.doc().bookmarks.items.late, "그 목록이 B의 변경을 받아 합친다");
@@ -1569,9 +1577,44 @@ test("47. the confirming pull still asks the change list: a write just before it
   assert.equal(A.changes.relist, true, "변경이 있어 받은 목록이라 다음 받기가 다시 확인한다");
 
   world.hideFromList(late, false);
+  A.clock.now += RELIST_AFTER;
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes", "list", "download"]);
   assert.ok(A.doc().bookmarks.items.z, "놓치지 않는다");
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes"]);
+});
+
+test("54. a pull within 30 s of a listing only asks the change list and keeps relist; the first pull 30 s after it lists", async () => {
+  // Pulls may now come 3 s apart (ADR-079 §1). A confirming listing so soon after the one it confirms could lag as that
+  // one did, so it waits for the first pull RELIST_AFTER_MS after the listing; pulls before it are plain checks.
+  const { world, A, B } = await pairWithToken();
+  assert.equal(A.ctx.syncCycle.RELIST_AFTER_MS, RELIST_AFTER);
+  const id = idOf(world, B.name("bookmarks"));
+  world.freezeInList(id);   // the listing shows the version before B's write
+  addBookmark(B, "late", T0);
+  await B.run();
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes", "start_token", "list"]);
+  const listedAt = A.changes.listedAt;
+  assert.equal(A.changes.relist, true);
+  world.freezeInList(id, false);
+
+  for (const step of [4_000, 6_000, 19_999]) {
+    A.clock.now += step;
+    await A.run({ pull: true });
+    assert.deepEqual(kinds(A), ["changes"], `목록을 받고 ${A.clock.now - listedAt}ms 뒤의 받기는 묻기만 한다`);
+    assert.deepEqual(tokenOf(A), { token: world.pageToken(world.changes.length), relist: true }, "relist는 남고 토큰은 답의 것이다");
+    assert.equal(A.changes.listedAt, listedAt, "목록을 받은 때는 그대로다");
+  }
+  assert.equal(A.doc().bookmarks.items.late, undefined);
+
+  A.clock.now += 1;   // 30 s after the listing
+  A.clock.now += RELIST_AFTER;
+  await A.run({ pull: true });
+  assert.deepEqual(kinds(A), ["changes", "list", "download"], "30초가 지난 첫 받기가 목록을 받는다");
+  assert.ok(A.doc().bookmarks.items.late, "늦게 보인 변경을 합친다");
+  assert.equal(A.changes.relist, false);
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes"]);
 });
@@ -1709,6 +1752,7 @@ test("53. ten minutes after a pull last listed, the next pull lists although not
   await B.run();
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes", "start_token", "list"]);
+  A.clock.now += RELIST_AFTER;
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes", "list"], "다시 받은 목록도 늦다");
   assert.equal(A.changes.relist, false);
@@ -1724,6 +1768,7 @@ test("53. ten minutes after a pull last listed, the next pull lists although not
   assert.equal(A.doc().bookmarks.items.late, undefined);
 
   A.clock.now += 1_000;
+  A.clock.now += RELIST_AFTER;
   await A.run({ pull: true });
   assert.deepEqual(kinds(A), ["changes", "list", "download"], "10분이 지나면 바뀐 것이 없어도 목록을 받는다");
   assert.ok(A.doc().bookmarks.items.late, "늦게 보인 변경을 합친다");
