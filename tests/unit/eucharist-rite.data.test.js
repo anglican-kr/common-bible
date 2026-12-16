@@ -766,3 +766,80 @@ test("memorial acclamation gaps on the real rite", { skip: SKIP }, () => {
     if (acclamation === 1) assert.strictEqual(lines[1].gap, false);
   }
 });
+
+// ── 「절기에 맞는 다른 …」 시트(ADR-086 §9) — 실제 데이터 ─────────────
+
+const SHEET_PARTS = ["exhortation", "peace", "offertory", "preface", "postcommunion", "blessing"];
+
+test("propers sheet: every set builds a sheet for each of the six parts", { skip: SKIP }, () => {
+  const sets = doc().propers.sets;
+  const season = sets.filter((s) => s.group === "season").map((s) => s.id);
+  assert.strictEqual(sets.length, 24);
+  assert.deepStrictEqual(season, ["advent", "christmas", "epiphany", "lent-early", "lent-late", "maundy-thursday", "easter", "ascension",
+    "pentecost", "trinity", "corpus-christi", "all-saints", "ordinary"]);
+  const table = vm.runInContext("EUCHARIST_RUBRIC_TEXT", ctx);
+  const shown = new Set([...table.values()].filter((v) => v !== null));
+  const hasText = (s, part) => !!s.parts[part] && !!((s.parts[part].items || []).length || (s.parts[part].options || []).length);
+  for (const part of SHEET_PARTS) {
+    const want = sets.filter((s) => hasText(s, part)).map((s) => s.id);
+    for (const top of season) {
+      const sheet = plain(ctx.eucharistPropersSheet(doc(), part, top));
+      const all = [...(sheet.top ? [sheet.top] : []), ...sheet.groups.flatMap((g) => g.entries)];
+      assert.strictEqual(sheet.top ? sheet.top.id : null, want.includes(top) ? top : null, `${part} ${top}`);
+      // 맨 위와 두 묶음에 그 부분의 글이 있는 특정문이 하나씩, 묶음 안은 기도서의 차례다
+      assert.deepStrictEqual(all.map((e) => e.id).sort(), [...want].sort(), `${part} ${top}`);
+      for (const g of sheet.groups) {
+        const order = g.entries.map((e) => sets.findIndex((s) => s.id === e.id));
+        assert.deepStrictEqual(order, [...order].sort((a, b) => a - b), `${part} ${top} ${g.name}`);
+      }
+      for (const e of all) {
+        assert.ok(e.title && e.blocks.some((b) => b.kind === "line"), `${part} ${e.id}`);
+        // 시트에 싣는 안내는 모두 경어체 표에 있다
+        for (const b of e.blocks) if (b.kind === "rubric") assert.ok(shown.has(b.text), `${part} ${e.id}: ${b.text}`);
+      }
+    }
+  }
+  // 성찬제정일의 평화의 인사 서문과 축복문은 안내뿐이라 빠진다
+  for (const part of ["peace", "blessing"]) {
+    const sheet = plain(ctx.eucharistPropersSheet(doc(), part, "advent"));
+    assert.ok(!sheet.groups[0].entries.some((e) => e.id === "maundy-thursday"), part);
+  }
+  // 선택지가 여럿인 부분의 개수(연중 권고문 3, 평화의 인사 서문 7, 예물기도 5, 감사서문 특송 3, 영성체후기도 10, 축복문 6, 성체일 영성체후기도 2)
+  const count = (part, id) => {
+    const sheet = plain(ctx.eucharistPropersSheet(doc(), part, "advent"));
+    return sheet.groups.flatMap((g) => g.entries).find((e) => e.id === id).count;
+  };
+  const ordinary = { exhortation: 3, peace: 7, offertory: 5, preface: 3, postcommunion: 10, blessing: 6 };
+  for (const [part, n] of Object.entries(ordinary)) assert.strictEqual(count(part, "ordinary"), n, part);
+  assert.strictEqual(count("postcommunion", "corpus-christi"), 2);
+  assert.strictEqual(count("postcommunion", "christmas"), null);
+  // 연중 영성체후기도는 번호와 이름, 권고문은 번호만
+  const post = plain(ctx.eucharistPropersSheet(doc(), "postcommunion", "ordinary")).top;
+  assert.strictEqual(post.blocks.filter((b) => b.kind === "title")[0].text, "1) 영적 전투");
+  const exhort = plain(ctx.eucharistPropersSheet(doc(), "exhortation", "ordinary")).top;
+  assert.deepStrictEqual(exhort.blocks.filter((b) => b.kind === "title").map((b) => b.text), ["1)", "2)", "3)"]);
+});
+
+test("propers links: the six rubrics on the real rite carry the phrase", { skip: SKIP }, () => {
+  /** 예식문에 보이는 안내에서 찾은 부분과 말 */
+  const found = new Map();
+  for (const picks of [{}, { ep: 2 }, { ep: 3 }, { ep: 4 }]) {
+    for (const b of build(dayOf("2027-07-11", "grid:2027-07-11", { sunday: true }), picks)) {
+      if (b.kind !== "rubric") continue;
+      const link = ctx.eucharistPropersLink(b.text);
+      if (link) found.set(link.phrase, link.part);
+    }
+  }
+  assert.deepStrictEqual(Object.fromEntries(found), {
+    "다른 절기에 맞는 권고문": "exhortation",
+    "절기에 맞는 다른 서문": "peace",
+    "절기에 맞는 다른 예물준비기도": "offertory",
+    "절기에 따른 특송": "preface",
+    "절기에 따른 다른 특송": "preface",
+    "절기에 맞는 다른 영성체후기도": "postcommunion",
+    "절기에 맞는 다른 축복문": "blessing",
+  });
+  // 시트를 여는 안내는 1형식의 그 여섯 자리뿐이다(2형식 5양식에는 없다)
+  const form2 = build(dayOf("2027-07-11", "grid:2027-07-11", { sunday: true }), { form: 2 }).filter((b) => b.kind === "rubric");
+  assert.deepStrictEqual(form2.filter((b) => ctx.eucharistPropersLink(b.text)).map((b) => b.text), []);
+});

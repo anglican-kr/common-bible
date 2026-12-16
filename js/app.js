@@ -80,11 +80,15 @@ document.addEventListener("keydown", (e) => {
     if (window.closeCalendarPicker?.()) return;
     if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
     if (document.querySelector(".chapter-popover:not([hidden])")) { window.closeChapterPopover?.(); return; }
+    // The propers sheet (ADR-086 §9) closes on this Escape through its overlay controller's own listener. Nothing below
+    // runs, so the same key does not also close the ⓘ note under it.
+    if (document.querySelector("#propers-sheet:not([hidden]):not(.propers-sheet-closing)")) return;
     // Fallback: reset any stray aria-expanded trigger (e.g. bookmark overflow).
-    // Fold buttons that keep their own state (the rite parts and the reading list, ADR-086 §6) are not popups:
-    // Escape must not flip them, or every rite part shows a folded chevron and focus jumps to the last one.
+    // Fold buttons that keep their own state (the rite parts and the reading list, ADR-086 §6, and the titles in the
+    // propers sheet, §9) are not popups: Escape must not flip them, or every rite part shows a folded chevron and focus
+    // jumps to the last one. The propers sheet closes on the same Escape through its overlay controller.
     /** @type {NodeListOf<HTMLElement>} */ (
-      document.querySelectorAll("[aria-expanded='true']:not(.rite-part-fold):not(.lect-cards-fold)")
+      document.querySelectorAll("[aria-expanded='true']:not(.rite-part-fold):not(.lect-cards-fold):not(.propers-toggle)")
     ).forEach((b) => { b.setAttribute("aria-expanded", "false"); b.focus(); });
   }
   // Space to toggle audio playback (when not in an input/button). Audio

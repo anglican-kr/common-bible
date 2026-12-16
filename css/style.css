@@ -5789,9 +5789,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 /* ── Cite sheet and player sheet (bottom sheet) ─────────────────────────────── */
 /* The cite sheet's chrome is sans-serif; its body (article.cite-sheet-article) keeps the reading view's serif font
-   (ADR-022 §6). The player sheet (ADR-073 §5) shares its frame, its slide and its large-layout panel. */
+   (ADR-022 §6). The player sheet (ADR-073 §5) and the eucharist rite's propers sheet (ADR-086 §9) share its frame, its
+   slide and its large-layout panel. */
 #cite-sheet,
-#audio-sheet {
+#audio-sheet,
+#propers-sheet {
   position: fixed;
   /* Flush to the bottom edge so rounded display corners mask the sheet's bottom corners (iOS sheet pattern);
      padding-bottom keeps content above the home indicator. */
@@ -5809,7 +5811,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-#cite-sheet {
+#cite-sheet,
+#propers-sheet {
   height: 65vh;
   max-height: 85vh;
 }
@@ -5821,19 +5824,22 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 #cite-sheet[hidden],
-#audio-sheet[hidden] {
+#audio-sheet[hidden],
+#propers-sheet[hidden] {
   display: none;
 }
 
 /* Slide in and out (ADR-032) with the bookmark drawer's keyframes (bm-drawer-*). The overlay controller's
    closeTransition adds `.cite-sheet-closing` (`.audio-sheet-closing`) until the exit animation ends. */
 #cite-sheet:not([hidden]):not(.cite-sheet-closing),
-#audio-sheet:not([hidden]):not(.audio-sheet-closing) {
+#audio-sheet:not([hidden]):not(.audio-sheet-closing),
+#propers-sheet:not([hidden]):not(.propers-sheet-closing) {
   animation: bm-drawer-in-up var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
 }
 
 #cite-sheet.cite-sheet-closing,
-#audio-sheet.audio-sheet-closing {
+#audio-sheet.audio-sheet-closing,
+#propers-sheet.propers-sheet-closing {
   animation: bm-drawer-out-down var(--duration-base) ease-in both;
   pointer-events: none;
 }
@@ -5841,7 +5847,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
 /* Desktop: right-side panel like the bookmark drawer. */
 @media (min-width: 700px) and (min-height: 600px) {
   #cite-sheet,
-  #audio-sheet {
+  #audio-sheet,
+  #propers-sheet {
     top: 2.5vh;
     right: 0;
     bottom: auto;
@@ -5857,16 +5864,19 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
 
   #cite-sheet:not([hidden]):not(.cite-sheet-closing),
-  #audio-sheet:not([hidden]):not(.audio-sheet-closing) { animation-name: bm-drawer-in-right; }
+  #audio-sheet:not([hidden]):not(.audio-sheet-closing),
+  #propers-sheet:not([hidden]):not(.propers-sheet-closing) { animation-name: bm-drawer-in-right; }
   #cite-sheet.cite-sheet-closing,
-  #audio-sheet.audio-sheet-closing { animation-name: bm-drawer-out-right; }
+  #audio-sheet.audio-sheet-closing,
+  #propers-sheet.propers-sheet-closing { animation-name: bm-drawer-out-right; }
 }
 
 /* Padding makes a touch target around the 4px bar; touch-action: none keeps a drag-resize from scrolling the
    page. Little space under the bar, as in the book filter sheet (.book-filter-handle): the header right below
    brings its own (사용자 요청 2026-12-11). */
 #cite-sheet-handle,
-#audio-sheet-handle {
+#audio-sheet-handle,
+#propers-sheet-handle {
   display: flex;
   justify-content: center;
   align-items: center;
@@ -5878,28 +5888,32 @@ body.cites-shown .note-anchor--variant:focus-visible {
 /* Desktop resizes the width instead (#cite-sheet-resize). */
 @media (min-width: 700px) and (min-height: 600px) {
   #cite-sheet-handle,
-  #audio-sheet-handle {
+  #audio-sheet-handle,
+  #propers-sheet-handle {
     display: none;
   }
 }
 
 /* Left-edge resize handle (desktop only). Its look is shared with #bookmark-drawer-resize further down. */
 #cite-sheet-resize,
-#audio-sheet-resize {
+#audio-sheet-resize,
+#propers-sheet-resize {
   display: none;
 }
 
 @media (min-width: 700px) and (min-height: 600px) {
   @media (pointer: fine) {
     #cite-sheet-resize:hover::after,
-    #audio-sheet-resize:hover::after {
+    #audio-sheet-resize:hover::after,
+    #propers-sheet-resize:hover::after {
       background: var(--accent);
     }
   }
 }
 
 #cite-sheet-handle span,
-#audio-sheet-handle span {
+#audio-sheet-handle span,
+#propers-sheet-handle span {
   width: 36px;
   height: 4px;
   border-radius: 2px;
@@ -5908,7 +5922,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 #cite-sheet-header,
-#audio-sheet-header {
+#audio-sheet-header,
+#propers-sheet-header {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -5920,13 +5935,15 @@ body.cites-shown .note-anchor--variant:focus-visible {
 /* The side panel has no handle above the header. */
 @media (min-width: 700px) and (min-height: 600px) {
   #cite-sheet-header,
-  #audio-sheet-header {
+  #audio-sheet-header,
+  #propers-sheet-header {
     padding-top: var(--space-3);
   }
 }
 
 #cite-sheet-title,
-#audio-sheet-title {
+#audio-sheet-title,
+#propers-sheet-title {
   margin: 0;
   font-size: var(--font-base);
   font-weight: 600;
@@ -5940,7 +5957,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 /* As tall as #cite-sheet-back, so the header height stays put while the back button toggles. */
 #cite-sheet-close,
-#audio-sheet-close { min-height: var(--icon-btn-touch); }
+#audio-sheet-close,
+#propers-sheet-close { min-height: var(--icon-btn-touch); }
 
 /* Sheet back button mirrors `.title-back-btn` in the main app header. */
 #cite-sheet-back {
@@ -6049,6 +6067,95 @@ body.cites-shown .note-anchor--variant:focus-visible {
 /* A failure, not a destructive action: red text only (DESIGN.md §6). */
 .cite-sheet-error {
   color: var(--danger-text);
+}
+
+/* ── 「절기에 맞는 다른 …」 시트의 본문(ADR-086 §9) ──
+   제목 줄 단추를 누르면 그 특정문의 글이 펼쳐진다. 꺾쇠는 부마다 접기 단추(`.rite-part-fold`)와 같은 모양이다. 글은 예식문과 같은 규칙이다
+   (`.rite-line`, `.rite-rubric`). */
+#propers-sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--space-4) var(--space-6);
+  color: var(--text);
+}
+.propers-group-h {
+  margin: var(--space-6) 0 var(--space-1);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.propers-entry { border-bottom: 1px solid var(--border); }
+.propers-entry-h { margin: 0; font-size: inherit; font-weight: inherit; }
+.propers-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: var(--space-2) 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: var(--font-base);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.propers-toggle-title { flex: 1; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.propers-today {
+  flex: none;
+  padding: 0.1em 0.5em;
+  border-radius: var(--radius-xs);
+  background: var(--bg-card);
+  color: var(--accent);
+  font-size: var(--font-xs);
+  font-weight: 600;
+}
+.propers-toggle::after {
+  content: "";
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  margin-inline: 0.4em 0.2em;
+  border-block-start: 2px solid var(--text-tertiary);
+  border-inline-end: 2px solid var(--text-tertiary);
+  transform: translateY(20%) rotate(-45deg);
+}
+.propers-toggle[aria-expanded="false"]::after { transform: translateY(-20%) rotate(135deg); }
+.propers-toggle:active { opacity: 0.7; }
+.propers-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) {
+  .propers-toggle:hover::after { border-color: var(--text); }
+}
+.propers-entry-body { padding: 0 0 var(--space-4); }
+.propers-entry-body[hidden] { display: none; }
+.propers-entry-body > :first-child { margin-top: 0; }
+.propers-option {
+  margin: var(--space-4) 0 var(--space-1);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+/* 안내 안의 「절기에 맞는 다른 …」(ADR-086 §9): 붉은 안내의 글 그대로 밑줄을 그어 누를 수 있음을 보인다. 글 안의 단추라 누르는 자리는 글줄의
+   높이다(WCAG 2.5.8의 글 안 예외) */
+.rite-propers-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.rite-propers-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+@media (hover: hover) {
+  .rite-propers-link:hover { text-decoration-thickness: 2px; }
 }
 
 /* ── First-use coachmark for cite chips ─────────────────────────────────── */
@@ -8223,6 +8330,7 @@ body.verse-select-active .cite-chip {
     .book-filter-resize,
     #cite-sheet-resize,
     #audio-sheet-resize,
+    #propers-sheet-resize,
     #bookmark-drawer-resize {
       display: flex;
       position: absolute;
@@ -8240,6 +8348,7 @@ body.verse-select-active .cite-chip {
     .book-filter-resize::after,
     #cite-sheet-resize::after,
     #audio-sheet-resize::after,
+    #propers-sheet-resize::after,
     #bookmark-drawer-resize::after {
       content: '';
       width: 0.22rem;

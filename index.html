@@ -501,6 +501,17 @@
     </header>
     <div id="cite-sheet-body"></div>
   </aside>
+  <!-- ADR-086 §9: the eucharist rite's 「절기에 맞는 다른 …」 sheet (bottom sheet on mobile, right side panel on desktop, like the
+       cite sheet). lectionary.js builds its body each time it opens. -->
+  <aside id="propers-sheet" role="dialog" aria-modal="true" aria-labelledby="propers-sheet-title" hidden>
+    <div id="propers-sheet-resize" aria-hidden="true"></div>
+    <div id="propers-sheet-handle" aria-hidden="true"><span></span></div>
+    <header id="propers-sheet-header">
+      <h2 id="propers-sheet-title"></h2>
+      <button id="propers-sheet-close" class="sheet-close" type="button">닫기</button>
+    </header>
+    <div id="propers-sheet-body"></div>
+  </aside>
   <!-- ADR-073 §5: player sheet (bottom sheet on mobile, right side panel on desktop). It does not block the page behind
        it (no aria-modal), and audio-sheet.js builds its body. -->
   <aside id="audio-sheet" role="dialog" aria-labelledby="audio-sheet-title" hidden>

@@ -46,12 +46,17 @@ const EUCHARIST_PRINCIPAL = new Set([
   "t-부활대축일", "t-승천대축일", "t-성령강림대축일", "t-성삼위일체대축일", "d1101-모든-성인의-날",
 ]);
 
-/** 전례일 id로 정해지는 특정문. 날짜 구간과 축일보다 먼저 본다. @type {Record<string, ProperSetId>} */
-const PROPER_SET_BY_ID = {
+/** 전례일 id로 정해지는 절기 특정문(데이터 `group`이 `season`). 날짜 구간보다 먼저 본다. @type {Readonly<Record<string, ProperSetId>>} */
+const SEASON_SET_BY_ID = {
   "t-성-목요일": "maundy-thursday",
   "t-성삼위일체대축일": "trinity",
   "t-그리스도의-성체일": "corpus-christi",
   "d1101-모든-성인의-날": "all-saints",
+};
+
+/** 전례일 id로 정해지는 특정문. 날짜 구간과 축일보다 먼저 본다. @type {Record<string, ProperSetId>} */
+const PROPER_SET_BY_ID = {
+  ...SEASON_SET_BY_ID,
   "d0325-성모수태고지": "christmas",
   "my-dedication": "dedication",
   "d0531-성모-방문": "mary",
@@ -92,7 +97,15 @@ function properSetOf(day) {
     if (day.sanctoralClass == null ? SAINTS_WITHOUT_CLASS.has(day.observanceId)
       : day.sanctoralClass !== "lord" && day.sanctoralClass !== "national") return "saints";
   }
-  const d = day.date;
+  return seasonSetByDate(day.date);
+}
+
+/**
+ * 날짜 구간으로 정하는 절기 특정문. 그 날짜의 해의 앵커로 센다. 성 목요일부터 부활일 전까지(성 금요일, 성 토요일)는 어느 구간에도 해당하지 않아
+ * 연중이다. 그날의 특정문(`properSetOf`)에서 그 날들은 특별절기 예식이 맡는다.
+ * @param {string} d @returns {ProperSetId}
+ */
+function seasonSetByDate(d) {
   const p = parseDate(d);
   if (!p) return "ordinary";
   const a = yearAnchors(p.y);
@@ -110,6 +123,26 @@ function properSetOf(day) {
   if (d >= ascension && d <= afterAscension) return "ascension";
   if (d > afterAscension && d <= a.pentecost) return "pentecost";
   return "ordinary";
+}
+
+/**
+ * 화면에 열린 날짜의 절기 특정문(ADR-086 §9, 사용자 결정 2026-12-16). 「절기에 맞는 다른 …」 시트의 맨 위다. 축일이라 그날의 특정문이 축일의
+ * 것이어도(성 요셉의 성인축일, 성모수태고지의 성탄 특정문) 그 절기의 것이다. 전례일 id로 정하는 절기 특정문(성찬제정일, 성 삼위일체주일,
+ * 그리스도의 성체일, 모든 성인의 날)은 그날이고, 부활밤은 「부활일부터 승천일 전까지」, 성 목요일부터 부활일 전까지의 다른 날(성 금요일,
+ * 성 토요일 낮)은 「사순4주부터 성주간까지」다. 그 밖은 날짜 구간(`seasonSetByDate`)이다. 시계를 읽지 않고 그날의 날짜만 쓴다.
+ * @param {EucharistDay} day
+ * @returns {ProperSetId}
+ */
+function eucharistSeasonSetOf(day) {
+  const byId = SEASON_SET_BY_ID[day.observanceId];
+  if (byId) return byId;
+  if (day.observanceId === "t-부활밤") return "easter";
+  const p = parseDate(day.date);
+  if (p) {
+    const a = yearAnchors(p.y);
+    if (day.date >= /** @type {string} */ (addDays(a.easter, -3)) && day.date < a.easter) return "lent-late";
+  }
+  return seasonSetByDate(day.date);
 }
 
 /**
@@ -206,6 +239,8 @@ const EUCHARIST_RUBRIC_TEXT = new Map([
   ["집전자는 다음이나 다른 알맞은 기도를 할 수 있다.", "집전자는 다음이나 다른 알맞은 기도를 할 수 있습니다."],
   // 성찬례 특정문(282-325쪽): 별세성찬례 특정문의 축복문(319쪽)
   ["장례성찬례에서는 위의 축복 대신 다음의 별세자를 위한 축복을 한다.", "장례성찬례에서는 위의 축복 대신 다음의 별세자를 위한 축복을 합니다."],
+  // 별세성찬례 특정문의 평화의 인사 서문(318쪽). 예식문에는 싣지 않고 「절기에 맞는 다른 서문」 시트에 싣는다(ADR-086 §9)
+  ["장례성찬례에서는 평화의 인사를 생략한다.", "장례성찬례에서는 평화의 인사를 생략합니다."],
   // 십계명(326-328쪽)
   ["십계명은 사순절이나 참회의 절기에 죄의 고백을 대신하여 할 수 있다.", "십계명은 사순절이나 참회의 절기에 죄의 고백을 대신하여 할 수 있습니다."],
   ["여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드린다.", "여기에서 잠시 십계명을 묵상한 후에 다음의 기도를 드립니다."],
@@ -1164,6 +1199,89 @@ function buildEucharistRite(doc, day, readings, picks = {}) {
   // 성 목요일부터 부활밤 전까지 시편 끝의 송영을 생략한다(120쪽, `noPsalmGloria`)
   return join && join.noPsalmGloria ? out.map((b) => (b.kind === "eupsalm" ? { ...b, gloria: false } : b)) : out;
 }
+/**
+ * 「절기에 맞는 다른 …」 시트(ADR-086 §9, 사용자 결정 2026-12-16). 1형식의 안내에서 누르는 말과 그 말이 여는 특정문의 부분, 시트 머리의 이름이다.
+ * 누르는 말은 화면에 보이는 경어체 안내(`EUCHARIST_RUBRIC_TEXT`의 값)에 있는 글 그대로다. 감사서문 특송은 성찬기도 1-3양식의 「여기에서 절기에 따른
+ * 특송을 드립니다.」와 4양식의 「아래의 감사서문 특송을 대신하여 절기에 따른 다른 특송을 사용할 수 있습니다.」 두 곳이다.
+ * @type {ReadonlyArray<{ part: EucharistProperPartId, name: string, phrases: string[] }>}
+ */
+const EUCHARIST_PROPERS_LINKS = [
+  { part: "exhortation", name: "죄의 고백 권고문", phrases: ["다른 절기에 맞는 권고문"] },   // 244쪽
+  { part: "peace", name: "평화의 인사 서문", phrases: ["절기에 맞는 다른 서문"] },   // 256쪽
+  { part: "offertory", name: "예물기도", phrases: ["절기에 맞는 다른 예물준비기도"] },   // 256쪽
+  { part: "preface", name: "감사서문 특송", phrases: ["절기에 따른 다른 특송", "절기에 따른 특송"] },   // 257, 260, 263, 266쪽
+  { part: "postcommunion", name: "영성체후기도", phrases: ["절기에 맞는 다른 영성체후기도"] },   // 270쪽
+  { part: "blessing", name: "축복문", phrases: ["절기에 맞는 다른 축복문"] },   // 270쪽
+];
+/** 시트의 두 묶음(데이터의 `group`)과 그 이름. 기도서의 차례다. */
+const EUCHARIST_PROPERS_GROUPS = /** @type {const} */ ([
+  { group: "season", name: "절기 특정문" },
+  { group: "feast", name: "축일 및 특별기원 특정문" },
+]);
+
+/**
+ * 화면에 보이는 안내 하나에서 시트를 여는 말(ADR-086 §9). 그 말이 없으면 null이다. `at`은 그 말이 시작하는 자리(글자 수)다.
+ * @param {string} text  화면에 보이는 안내(경어체)
+ * @returns {{ part: EucharistProperPartId, phrase: string, at: number } | null}
+ */
+function eucharistPropersLink(text) {
+  for (const link of EUCHARIST_PROPERS_LINKS) {
+    for (const phrase of link.phrases) {
+      const at = text.indexOf(phrase);
+      if (at >= 0) return { part: link.part, phrase, at };
+    }
+  }
+  return null;
+}
+
+/**
+ * 시트의 특정문 하나. 그 부분의 글이 없으면(성찬제정일의 평화의 인사 서문과 축복문처럼 안내뿐이면) null이다. 그릴 블록은 앞의 안내, 선택지 앞에
+ * 함께 싣는 글, 선택지마다 번호와 이름의 줄(`title`, 「1) 영적 전투」, 이름이 없으면 「1)」)과 그 글의 차례다. `count`는 선택지가 둘 이상일 때의
+ * 수다. 글은 예식문과 같은 함수(`riteLineBlocks`)로 블록을 만들어 줄 앞 기호, ✠, 행 나눔, 안내의 경어체가 같다.
+ * @param {EucharistProperSet} set @param {EucharistProperPartId} id
+ * @returns {{ id: ProperSetId, title: string, count: number | null, blocks: RiteBlock[] } | null}
+ */
+function eucharistPropersEntry(set, id) {
+  const part = set.parts[id];
+  if (!part) return null;
+  const options = part.options || [];
+  const items = part.items || [];
+  if (!items.length && !options.length) return null;
+  /** @type {RiteBlock[]} */
+  const blocks = [];
+  for (const it of [...(part.rubrics || []), ...items]) blocks.push(...riteLineBlocks(it, false, EUCHARIST_RUBRIC_TEXT));
+  for (const o of options) {
+    blocks.push({ kind: "title", text: o.label ? `${o.n}) ${o.label}` : `${o.n})`, source: null });
+    for (const it of o.items) blocks.push(...riteLineBlocks(it, false, EUCHARIST_RUBRIC_TEXT));
+  }
+  return { id: set.id, title: set.title, count: options.length > 1 ? options.length : null, blocks };
+}
+
+/**
+ * 「절기에 맞는 다른 …」 시트에 그릴 것(ADR-086 §9). 특정문 24가지에서 부분 `id` 하나만 모은다. 맨 위(`top`)는 화면에 열린 날짜의 절기
+ * 특정문(`eucharistSeasonSetOf`)이고, 그 아래 두 묶음(절기 특정문, 축일 및 특별기원 특정문)에 나머지를 데이터(기도서)의 차례로 둔다. 맨 위의 것은
+ * 묶음에 다시 두지 않는다. 그 부분의 글이 없는 특정문은 빠진다. 맨 위의 특정문에 그 부분이 없으면 `top`은 null이다.
+ * @param {EucharistRiteDoc} doc @param {EucharistProperPartId} id @param {ProperSetId} seasonId  화면에 열린 날짜의 절기 특정문
+ * @returns {{ title: string, top: NonNullable<ReturnType<typeof eucharistPropersEntry>> | null,
+ *   groups: Array<{ name: string, entries: Array<NonNullable<ReturnType<typeof eucharistPropersEntry>>> }> }}
+ */
+function eucharistPropersSheet(doc, id, seasonId) {
+  const link = EUCHARIST_PROPERS_LINKS.find((l) => l.part === id);
+  const sets = doc.propers.sets;
+  const topSet = sets.find((s) => s.id === seasonId && s.group === "season");
+  const top = topSet ? eucharistPropersEntry(topSet, id) : null;
+  const groups = EUCHARIST_PROPERS_GROUPS.map(({ group, name }) => {
+    /** @type {Array<NonNullable<ReturnType<typeof eucharistPropersEntry>>>} */
+    const entries = [];
+    for (const s of sets) {
+      if (s.group !== group || (top && s.id === top.id)) continue;
+      const entry = eucharistPropersEntry(s, id);
+      if (entry) entries.push(entry);
+    }
+    return { name, entries };
+  });
+  return { title: link ? link.name : "", top, groups };
+}
 // ── END EUCHARIST_RITE ──
 
 // ── BEGIN EUCHARIST_PRELOAD ──
@@ -1192,4 +1310,7 @@ function preloadEucharistRite() {
 }
 // ── END EUCHARIST_PRELOAD ──
 
-export { EUCHARIST_PRINCIPAL, EUCHARIST_RUBRIC_TEXT, riteAvailable, properSetOf, eucharistDefaults, buildEucharistRite, preloadEucharistRite };
+export {
+  EUCHARIST_PRINCIPAL, EUCHARIST_RUBRIC_TEXT, riteAvailable, properSetOf, eucharistSeasonSetOf, eucharistDefaults, buildEucharistRite,
+  eucharistPropersLink, eucharistPropersSheet, preloadEucharistRite,
+};
