@@ -232,8 +232,8 @@ export interface SyncMachineOptions {
 export interface SyncMachine {
   enable: () => void;
   disable: () => void;
-  // Revokes the token, clears the saved refresh token and the email, and stops sync (「파일 유지」). The data, the
-  // remembered account and Drive's files stay (ADR-082 §1).
+  // Drops the token, clears the saved refresh token and the email, and stops sync (「파일 유지」). Nothing is revoked at
+  // Google (ADR-081 §6). The data, the remembered account and Drive's files stay (ADR-082 §1).
   signOut: () => void;
   // opts.throttleMs: skip if a cycle finished within this many ms. Used by
   // poll-style callers (visibilitychange) to avoid back-to-back round-trips.
@@ -253,8 +253,8 @@ export interface SyncMachine {
   // "파일도 삭제" disconnect (2단계 계획 해석 11) — true when the delete request was written to this device's info file
   // or this device's files were deleted, false when that could not be confirmed, null when there was nothing to do
   // (not connected). Stops sync first, takes the token out of the machine (settings shows "연결" at once), runs one
-  // cycle under the sync lock, then revokes the token. `refreshToken` (already gone from IDB) buys one quiet refresh
-  // if the access token has expired.
+  // cycle under the sync lock; nothing is revoked at Google (ADR-081 §6). `refreshToken` (already gone from IDB) buys one
+  // quiet refresh if the access token has expired.
   deleteRemoteFile: (opts?: { refreshToken?: string | null }) => Promise<boolean | null>;
 }
 
@@ -364,7 +364,6 @@ export interface SyncTransport {
     refreshToken: string,
     clientId: string,
   ) => Promise<RefreshTokenResponse>;
-  revokeToken: (token: string | null) => void;
   /** The token's account; never throws, status 0 for a network error, an unreadable body or 15 s without an answer. */
   fetchUserInfo: (token: string) => Promise<UserInfoResult>;
   /** Every Drive request ends as status 0 after this many milliseconds (30 s). */
@@ -522,6 +521,8 @@ export interface SyncStoreV2 {
   sameReading: (a: { reading?: unknown }, b: { reading?: unknown }) => boolean;
   loadReading: () => ReadingRecord;
   saveReading: (reading: ReadingRecord) => SaveOutcome;
+  /** The fields of a progress file's data this build does not know (not counts, partial, cheered, log); [] for data that is no object. */
+  unknownReadingFields: (data: unknown) => string[];
   migrateLegacyIfNeeded: () => void;
   /** Merges two docs; equal times go by the tie rule, which looks at the two copies only. The third argument is unused. */
   mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId?: string) => SyncDoc;
@@ -576,7 +577,7 @@ export interface SyncDriveFilesApi {
   ownName: (kind: FileKind, deviceId: string, year?: number) => string;
   /** The file body: JSON of { schemaVersion: 1, deviceId, data }. */
   wrap: (deviceId: string, data: unknown) => string;
-  /** The data of a parsed body; null when the body is not this file's (schemaVersion, deviceId, the feature's shape). */
+  /** The data of a parsed body; null when the body is not this file's (schemaVersion, deviceId, the feature's shape). Settings and the reading position come back as a new object with a _u that is no finite number read as 0 and a setting that is no object left out. */
   unwrap: (parsed: ParsedName, body: unknown) => unknown | null;
   /** This device's files but the device info file; the read log has one a year (UTC). */
   ownFiles: (doc: SyncDoc, deviceId: string) => { name: string; kind: FileKind; data: unknown }[];
@@ -601,8 +602,9 @@ export interface OwnFileEntry {
   writtenAt?: number;
 }
 
-/** A file of another device (or sync.json) read last; `skipped` when its body was not a file of that name (해석 9). */
-export interface OtherFileEntry { name: string; md5: string; skipped?: boolean; }
+/** A file of another device (or sync.json) read last; `skipped` when its body was not a file of that name (해석 9).
+ *  `deleteRequested`: another device's info file read at `md5` asked for its device's files to be deleted (4단계 해석 4). */
+export interface OtherFileEntry { name: string; md5: string; skipped?: boolean; deleteRequested?: true; }
 
 /** localStorage "bible-drive-files" (해석 3), plus `loadedGen`, which is not stored. */
 export interface FilesBook {
@@ -625,6 +627,40 @@ export interface FilesBook {
   listed: string[];
   /** The stored record's gen when the book was loaded (null: none); save writes only over that record. Not stored. */
   loadedGen: string | null;
+}
+
+// ── Cleanup (js/sync/cleanup.js, 4단계 계획 작업 2) ──────────────────────────────
+
+/** Another device's files, or one sync.json (`deviceId` null), to delete once its content went up in this device's files.
+ *  `files` in the order to delete (the device info file last); `kinds`: this device's features to upload first. */
+export interface CleanupTarget {
+  deviceId: string | null;
+  why: "requested" | "aged";
+  files: DriveListedFile[];
+  kinds: FileKind[];
+}
+
+/** `now`: Drive's time read from the listing (null with no file of this host); requested devices first, then the longest
+ *  unwritten, MAX_DEVICES at most; every aged sync.json. */
+export interface CleanupPicked {
+  now: number | null;
+  devices: CleanupTarget[];
+  legacy: CleanupTarget[];
+}
+
+export interface SyncCleanupApi {
+  /** 90 days in ms. */
+  STALE_MS: number;
+  MAX_DEVICES: number;
+  /** The latest modifiedTime (ms) of this host's files this build reads: device files of a known kind (suffixed ones
+   *  too) and sync.json. Another host's files, unknown names and a kind this build does not know are left out; null with
+   *  none that has a readable time. */
+  serverNow: (files: DriveListedFile[]) => number | null;
+  pick: (o: { files: DriveListedFile[]; others: FilesBook["others"]; deviceId: string }) => CleanupPicked;
+  /** Whether a target picked from `first` still stands in the listing taken again just before deleting. */
+  stillHolds: (first: DriveListedFile[], second: DriveListedFile[], target: CleanupTarget) => boolean;
+  /** The files of a listing that stillHolds compares for `target`: a sync.json by its id, a device's by its owner. */
+  ofTarget: (files: DriveListedFile[], target: CleanupTarget) => DriveListedFile[];
 }
 
 export interface SyncDriveBookApi {
@@ -703,6 +739,8 @@ export interface SyncCycleApi {
   finishDelete: (deps: CycleDeps, done: CycleOutcome) => Promise<{ ok: boolean; reason?: string }>;
   /** A receive-only cycle lists when its last listing is this old (10 minutes), the change list empty or not. */
   PULL_RELIST_MS: number;
+  /** A cleanup target that changed or whose delete failed is not picked again for this long (an hour), in the page. */
+  CLEANUP_RETRY_MS: number;
 }
 
 // ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────
@@ -1517,6 +1555,9 @@ export interface AppHelpers {
   hangingQuoteClass: (ch: string | undefined) => string;
   quoteRuns: (text: string) => Array<[number, number]>;
   wrapQuoteRuns: (root: ParentNode) => void;
+  missingQuotes: (text: string) => { open: string; close: string };
+  fillMissingQuotes: (groups: ReadonlyArray<ReadonlyArray<Element>>) => void;
+  verseRuns: (picks: ReadonlyArray<{ chapter: number; verses: ReadonlyArray<BibleVerse>; verse: BibleVerse }>) => number[][];
   holdStart: (text: string) => number;
   holdResponsoryMarks: (root: ParentNode) => void;
   setInert: (on: boolean, selectors: string) => void;
@@ -2082,6 +2123,7 @@ declare global {
     syncAccounts: SyncAccountsApi;
     syncDriveFiles: SyncDriveFilesApi;
     syncDriveBook: SyncDriveBookApi;
+    syncCleanup: SyncCleanupApi;
     syncCycle: SyncCycleApi;
     syncDebugLog: SyncDebugLog;
     refreshStore: RefreshTokenStore;

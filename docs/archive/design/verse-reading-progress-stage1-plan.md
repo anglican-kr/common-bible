@@ -2,6 +2,8 @@
 
 > 2026-12-13: 이 계획으로 만든 PR #919는 드라이브 동기화 재설계(`docs/design/drive-sync-redesign.md`)를 기다리려고 머지하지 않고 닫았다(사용자 결정). 1단계의 계획은 재설계가 끝난 뒤 다시 쓴다. 아래는 그 전의 계획이다.
 
+> 2026-12-16: 기록을 옮기는 1단계는 드라이브 동기화 재설계 5단계 계획(`docs/design/drive-sync-redesign-stage5-plan.md`)이 대체했다. 이 계획에서 가져다 쓰는 것과 버리는 것은 그 계획의 「넘겨받은 것의 판정」에 있다.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 읽은 때의 기록(`reading.log`)을 IndexedDB의 사용자 자료 DB와 드라이브의 따로 둔 파일 `reading-log.json`으로 옮긴다. 화면에 보이는 것은 바뀌지 않는다.

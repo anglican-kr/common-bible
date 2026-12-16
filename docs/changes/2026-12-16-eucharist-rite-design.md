@@ -1,4 +1,5 @@
 ---
+pr: 972
 date: 2026-12-16
 branch: docs/eucharist-rite-design
 title: "docs: 감사성찬례 예식문 설계와 ADR-086"

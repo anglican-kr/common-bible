@@ -621,7 +621,7 @@ ADR-013 (클라이언트 JS 유닛 테스트 전략) 참고. 위 6차 리뷰 정
 - **XSS 1차 방어**: 이미 적용된 strict CSP (index.html line 5). 같은 출처의 JS는 어차피 우리 decrypt API를 호출 가능 → IDB 암호화는 XSS 자체를 막지 못함.
 - **IDB 암호화의 역할**: 악성 브라우저 확장이나 기기 덤프 같은 **storage-level 도용** 방어. CSP가 1차, 암호화는 깊이 방어.
 - **scope 제한**: `drive.appdata`만 사용하므로 도난당해도 사용자의 일반 Drive 파일에는 접근할 수 없다.
-- **revoke 경로**: `signOut`/`disable` 시 IDB clear + Google `/revoke` 엔드포인트 호출.
+- **revoke 경로**(ADR-081 §6이 대체했다, 2026-12-16. 연결 해제는 구글의 허가를 취소하지 않고 이 기기의 토큰만 지운다): `signOut`/`disable` 시 IDB clear + Google `/revoke` 엔드포인트 호출.
 
 ### 단계별 진행
 

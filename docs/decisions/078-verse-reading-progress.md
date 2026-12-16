@@ -2,7 +2,7 @@
 
 - 상태: 승인됨 — 구현 대기. 1단계를 구현한 PR #919는 드라이브 동기화 재설계를 기다리려고 머지하지 않고 닫았다(사용자 결정 2026-12-13). §4의 저장과 동기화는 ADR-081이 정한다
 - 관련: ADR-069(장마다 읽은 횟수와 통독. 이 ADR이 §1의 「화면으로 읽기」, §2의 「읽은 때와 걸린 시간」, §6의 동기화를 대체한다. ADR-069 「검토한 대안」이 절마다 세기를 「장의 일부만 읽는 기능이 통계에 들어갈 때」 다시 보기로 했다), ADR-015 D3(계속 느는 사용자 자료는 IndexedDB의 사용자 자료 DB), ADR-011(동기화), ADR-081(드라이브 동기화 파일을 기기마다 기능별로 둔다. §4의 저장과 동기화를 정한다, 설계 `docs/design/drive-sync-redesign.md`), ADR-039(전례시편과 송가), ADR-013(유닛 시험, 의존성 0)
-- 구현 설계: `docs/design/verse-reading-progress.md`(1단계 구현 계획 `docs/design/verse-reading-progress-stage1-plan.md`는 재설계 뒤 다시 쓴다)
+- 구현 설계: `docs/design/verse-reading-progress.md`. 1단계(기록을 옮긴다)의 구현 계획은 드라이브 동기화 재설계 5단계 계획 `docs/design/drive-sync-redesign-stage5-plan.md`다. 닫은 PR #919의 옛 계획은 `docs/archive/design/verse-reading-progress-stage1-plan.md`에 있다
 
 ## 요약
 

@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { stripEsmMarker, makeLocalStorage, loadStoreV2, loadAccounts } from "./harness.js";
+import { stripEsmMarker, makeLocalStorage, loadStoreV2, loadAccounts, loadDriveFiles } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = stripEsmMarker(
@@ -1201,6 +1201,24 @@ test("읽기 기록: 양쪽에 없으면 병합 결과에도 reading 칸이 없�
   const { store } = load();
   assert.equal(Object.hasOwn(store.mergeDocs(doc(), doc()), "reading"), false);
   assert.equal(store.mergeReading(undefined, undefined), undefined);
+});
+
+// A field the merge keeps by the tie rule alone (_copyUnknown): a device whose progress file holds one is not cleaned up
+// (4단계 계획 해석 6).
+test("unknownReadingFields lists the fields this build does not know, and none for the data ownFiles writes", () => {
+  const { store } = load();
+  assert.deepEqual(plain(store.unknownReadingFields({ counts: {}, partial: {}, cheered: 1, log: [], verses: { a: 1 }, later: 0 })), ["verses", "later"]);
+  assert.deepEqual(plain(store.unknownReadingFields({})), []);
+  // __proto__ the merge never copies, so no build keeps it.
+  assert.deepEqual(plain(store.unknownReadingFields(JSON.parse('{"__proto__": 1, "x": 2}'))), ["x"]);
+  for (const data of [null, undefined, 3, "x", [1]]) assert.deepEqual(plain(store.unknownReadingFields(data)), [], String(data));
+
+  const { files } = loadDriveFiles();
+  const reading = { counts: { A: { gen: [1] } }, partial: { gen: { "3": { r: 0, n: 4, v: 5, d: 60 } } }, cheered: 1, log: [[1780000000, "gen", 1, 300]] };
+  const progress = (r) => files.ownFiles(doc({ reading: r }), "A").find((f) => f.kind === "progress").data;
+  assert.deepEqual(plain(store.unknownReadingFields(progress(reading))), []);
+  assert.deepEqual(plain(store.unknownReadingFields(progress({ ...reading, verses: {} }))), ["verses"]);
+  assert.deepEqual(plain(store.unknownReadingFields(progress(undefined))), []);
 });
 
 test("읽기 기록: sameReading은 키 순서와 상관없이 reading만 견준다", () => {

@@ -252,9 +252,10 @@ function signIn() {
   void T.beginRedirectAuth(_CLIENT_ID, /** @type {string} */ (window._syncScope), { prompt: "consent" });
 }
 
-// Called by disconnect modal "파일 유지" path. The machine revokes the token, clears the refresh token from IDB (so the
+// Called by disconnect modal "파일 유지" path. The machine drops the token, clears the refresh token from IDB (so the
 // next cold start lands in NEEDS_CONSENT rather than silently re-authenticating as the user that just signed out) and
-// stops sync. The data and the remembered account stay (ADR-082 §1).
+// stops sync. Nothing is revoked at Google, which would end the other devices' sign-ins too (ADR-081 §6). The data and
+// the remembered account stay (ADR-082 §1).
 function signOut() {
   _clearUploadTimer();
   _machine.signOut();

@@ -1117,12 +1117,13 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   function isEnabled()       { return _state !== S.DISABLED && _state !== S.ERROR; }
   function isAuthenticated() { return !!_token; }
 
-  // Sign-out that keeps the file (the disconnect modal's 「파일 유지」, through drive-sync.js): the token is revoked, the
-  // saved refresh token goes so the next start lands in NEEDS_CONSENT rather than signing in again as that account, and
-  // sync stops. The data, the remembered account and Drive's files stay (ADR-082 §1).
+  // Sign-out that keeps the file (the disconnect modal's 「파일 유지」, through drive-sync.js): this device's credentials
+  // go — the access token leaves memory (disable() → _stopSync) and the saved refresh token leaves IDB, so the next
+  // start lands in NEEDS_CONSENT rather than signing in again as that account — and sync stops. The data, the
+  // remembered account and Drive's files stay (ADR-082 §1). Nothing is revoked at Google: its /revoke ends the account's
+  // whole grant to the app, so every other device's sign-in would end too (ADR-081 §6).
   function signOut() {
     L.log({ kind: "ACTION", event: "SIGN_OUT" });
-    if (_token) T.revokeToken(_token);
     void window.refreshStore?.clearRefreshToken().catch(() => {});
     localStorage.removeItem(SYNC_EMAIL_KEY);
     localStorage.setItem(SYNC_ENABLED_KEY, "0");
@@ -1142,14 +1143,15 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   //   4-5. syncCycle.finishDelete: unconfirmed unless that cycle is done with nothing pending; then the delete request in
   //      this device's info file when another device's file is listed, or else every sync.json of this host and every
   //      file of this device deleted (cycle.js, ADR-081 §6).
-  //   6. The token is revoked.
+  //   6. Nothing is revoked at Google: its /revoke ends the account's whole grant to the app, so every other device's
+  //      sign-in would end too (ADR-081 §6). The token is dropped with this page (step 1 took it out of `_token`).
   // Resolves true when the request was written or the files deleted, false when that could not be confirmed, null when
   // there was nothing to do (not connected). Why it was not confirmed is logged as DELETE_UNCONFIRMED.
   //
   // ADR-082 §3: Drive is touched only with a token whose account is settled as the remembered one. Before that (the
   // user signed in with another account and userinfo has not answered, or failed) settings still shows the remembered
   // account's email, and the files would be the signed-in account's: no Drive request, false (unconfirmed). The
-  // token is still revoked, as everywhere else on this path.
+  // token is dropped all the same, and not revoked, as everywhere else on this path.
   /**
    * @param {{ refreshToken?: string | null }} [opts]
    * @returns {Promise<boolean | null>}
@@ -1163,23 +1165,22 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     _stopSync({ type: "DELETE_REMOTE_FILE" });   // a stopped cycle uploads nothing more
     if (!settledHash) {
       L.log({ kind: "ERROR", event: "DELETE_UNCONFIRMED", reason: "account_unsettled" });
-      // The disconnect still ends this page's sign-in, as 「파일 유지」 does: signOut() that follows finds no token
-      // (_stopSync dropped it), so this is the only place left to revoke it.
-      T.revokeToken(token);
+      // The disconnect still ends this page's sign-in, as 「파일 유지」 does: _stopSync dropped the token, and it is not
+      // revoked at Google (that would end every other device's sign-in too, ADR-081 §6).
       return false;
     }
 
     let refreshed = false;
-    // One quiet refresh on the first 401 — no state change; the new token is the one revoked at the end. The stored
-    // refresh token may be another tab's sign-in of another account (ADR-082 §3): the new token is used only when its
-    // userinfo is the settled account's. Otherwise it is left alone (that tab's sign-in is live) and the 401 stands.
+    // One quiet refresh on the first 401 — no state change; the new token lives only in this function and is dropped
+    // when it returns, unrevoked like the old one (ADR-081 §6). The stored refresh token may be another tab's sign-in of
+    // another account (ADR-082 §3): the new token is used only when its userinfo is the settled account's. Otherwise it
+    // is left alone (that tab's sign-in is live) and the 401 stands.
     const refresh = async () => {
       if (!refreshToken || refreshed) return false;
       refreshed = true;
       const resp = await T.refreshAccessToken(refreshToken, /** @type {string} */ (window._syncClientId));
       L.log({ kind: "ACTION", event: "DELETE_TOKEN_REFRESH", ok: resp.ok, ...(resp.ok ? {} : { status: resp.status }) });
       if (!resp.ok || !(await _isSettledAccount(resp.access_token, settledHash))) return false;
-      T.revokeToken(token);   // the expired one — harmless, keeps nothing behind
       token = resp.access_token;
       return true;
     };
@@ -1224,7 +1225,6 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       unconfirmed = `exception: ${err instanceof Error ? err.message : String(err)}`;
     }
     if (unconfirmed) L.log({ kind: "ERROR", event: "DELETE_UNCONFIRMED", reason: unconfirmed });
-    T.revokeToken(token);
     return unconfirmed === null;
   }
 

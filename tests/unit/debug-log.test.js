@@ -101,3 +101,15 @@ test("7. 받기만 하는 동기화의 변경 목록 줄은 상태와 바뀐 것
   assert.match(dump, /CHANGES reason:rateLimitExceeded http:403 pages:1\n/, "403의 까닭");
   assert.match(dump, /START_TOKEN http:200\n/);
 });
+
+test("8. 정리의 줄은 무엇을 지웠는지(what)도 찍는다(4단계 계획 해석 15)", () => {
+  const L = loadDebugLog();
+  L.log({ kind: "ACTION", event: "CLEANUP", what: "device", reason: "aged", files: 3 });
+  L.log({ kind: "ACTION", event: "CLEANUP", what: "sync.json", reason: "aged", files: 1 });
+  L.log({ kind: "ACTION", event: "CLEANUP_HELD", what: "device", reason: "unknown_field", fileId: L.mask("fileId", "1AbCdEfGhIjKlMnOp") });
+  const dump = L.dump();
+  assert.match(dump, /CLEANUP what:device reason:aged files:3\n/);
+  assert.match(dump, /CLEANUP what:sync\.json reason:aged files:1\n/);
+  assert.match(dump, /CLEANUP_HELD what:device reason:unknown_field\n/);
+  assert.ok(!dump.includes("KlMnOp"), "파일 식별자는 찍지 않는다");
+});

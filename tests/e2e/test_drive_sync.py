@@ -440,6 +440,12 @@ class FakeOAuth:
       • userinfo_no_sub: answer 200 without `sub`
       • hold_userinfo: keep userinfo requests pending (in `held_userinfo`) until `release_userinfo()` — a slow userinfo
     `calls_userinfo` counts userinfo requests and `userinfo_subs` logs each one's token account.
+
+    Revocation (`oauth2.googleapis.com/revoke`): Google's /revoke ends the whole grant the account gave the app, not one
+    token, so every device of that account loses its sign-in. `handle_revoke` logs the token in `revoke_calls` and marks
+    its account revoked: from then on a refresh of that account answers 400 `invalid_grant`, and `is_revoked(sub)` tells
+    the Drive and userinfo routes to answer 401 to its access tokens. A new consent (an auth code of that account) grants
+    again. The app never calls it (ADR-081 §6); the model is there so a call would fail the other device's test.
     """
 
     def __init__(self):
@@ -462,6 +468,8 @@ class FakeOAuth:
         self.held_userinfo: list[Route] = []
         self.calls_userinfo = 0
         self.userinfo_subs: list[str | None] = []
+        self.revoke_calls: list[str] = []
+        self.revoked_subs: set[str] = set()
 
     def add_account(self, sub: str, email: str) -> str:
         self.accounts[sub] = email
@@ -500,8 +508,12 @@ class FakeOAuth:
         form = urllib.parse.parse_qs(route.request.post_data or "")
         if form.get("grant_type", [""])[0] == "refresh_token":
             sub = self.refresh_as or _sub_of_token(form.get("refresh_token", [""])[0]) or DEFAULT_SUB
+            if sub in self.revoked_subs:
+                route.fulfill(status=400, content_type="application/json", body=json.dumps({"error": "invalid_grant"}))
+                return
         else:
             sub = _sub_of_token(form.get("code", [""])[0]) or DEFAULT_SUB
+            self.revoked_subs.discard(sub)   # a new consent grants again
         body = self.token_response or {
             "access_token": access_token_for(sub),
             "refresh_token": refresh_token_for(sub),
@@ -531,7 +543,7 @@ class FakeOAuth:
 
     def _serve_userinfo(self, route: Route):
         sub = _sub_of_request(route.request)
-        if sub is None:
+        if sub is None or self.is_revoked(sub):
             route.fulfill(status=401)
             return
         if self.userinfo_status != 200:
@@ -542,6 +554,20 @@ class FakeOAuth:
         if not self.userinfo_no_sub:
             body = {"sub": sub, **body}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    def handle_revoke(self, route: Route):
+        token = urllib.parse.parse_qs(urllib.parse.urlparse(route.request.url).query).get("token", [""])[0]
+        if not token:
+            token = urllib.parse.parse_qs(route.request.post_data or "").get("token", [""])[0]
+        self.revoke_calls.append(token)
+        sub = _sub_of_token(token)
+        if sub is not None:
+            self.revoked_subs.add(sub)
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    def is_revoked(self, sub: str | None) -> bool:
+        """Whether the account's grant was revoked (and no consent since): its access tokens are no longer accepted."""
+        return sub is not None and sub in self.revoked_subs
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -560,10 +586,28 @@ def fake_oauth():
     oauth.reset()
 
 
+_OAUTH_REVOKE_URL = re.compile(r"^https://oauth2\.googleapis\.com/revoke(\?|$)")
+
+
+def _drive_route(fake_drive, fake_oauth):
+    """The fake Drive, except that an access token of a revoked account answers 401 (`FakeOAuth` 「Revocation」)."""
+    def handle(route: Route):
+        sub = _sub_of_request(route.request)
+        if fake_oauth.is_revoked(sub):
+            fake_drive.requests.append((route.request.method, route.request.url))
+            fake_drive.account_requests.append((sub, route.request.method, route.request.url))
+            route.fulfill(status=401)
+            return
+        fake_drive.handle(route)
+    return handle
+
+
 def _wire(page: Page, fake_drive, fake_oauth) -> Page:
     """Route a page's Drive · OAuth requests to the fakes."""
-    page.route("**/*googleapis.com/drive/**", fake_drive.handle)
-    page.route("**/*googleapis.com/upload/**", fake_drive.handle)
+    drive = _drive_route(fake_drive, fake_oauth)
+    page.route("**/*googleapis.com/drive/**", drive)
+    page.route("**/*googleapis.com/upload/**", drive)
+    page.route(_OAUTH_REVOKE_URL, fake_oauth.handle_revoke)
     page.route("**/*googleapis.com/oauth2/v3/userinfo", fake_oauth.handle_userinfo)
     # SPA POSTs to same-origin /oauth/token (BFF, ADR-017). In production nginx
     # forwards to oauth2.googleapis.com/token with server-side client_secret;
@@ -2221,6 +2265,53 @@ def test_two_devices_see_each_others_bookmark(browser, fake_drive, fake_oauth):
         page_b.context.close()
 
 
+@pytest.mark.parametrize("button", ["#drive-disconnect-keep", "#drive-disconnect-delete"], ids=["keep", "delete"])
+def test_disconnecting_one_device_keeps_the_other_signed_in(browser, fake_drive, fake_oauth, button):
+    """같은 계정으로 연결한 두 기기에서 한 기기의 연결을 해제해도(「파일 유지」, 「파일도 삭제」) 다른 기기는 연결된 채로 동기화한다.
+    구글의 /revoke는 토큰 하나가 아니라 그 계정이 앱에 준 허가 전체를 취소해 다른 기기의 로그인까지 끝낸다. 그래서 연결 해제는
+    /revoke를 보내지 않고 이 기기의 토큰만 버린다(ADR-081 §6, 2026-12-16 실기기 보고). 가짜 OAuth가 그 취소를 흉내 낸다
+    (`FakeOAuth` 「Revocation」)."""
+    fake_drive.reset()
+    page_a = _make_page(browser, fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page_a)
+        _enable_sync(page_a)
+        _wait_idle(page_a)
+        _add_bookmark(page_a, "From-A")
+        _sync_now(page_a)
+        _load(page_b)
+        _enable_sync(page_b)
+        _wait_idle(page_b)
+        page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'From-A')",
+                                 timeout=10_000)
+
+        page_a.evaluate("openDriveDisconnectModal()")
+        page_a.wait_for_selector("#drive-disconnect-modal:not([hidden])")
+        page_a.click(button)
+        page_a.wait_for_function("() => window.driveSync.isDeletePending() === false", timeout=15_000)
+        page_a.wait_for_function("() => window.driveSync.getStatus() === 'DISABLED'", timeout=5_000)
+        page_a.wait_for_timeout(500)   # a /revoke A sent would have reached the fake by now
+        assert page_a.evaluate("window.driveSync.isAuthenticated()") is False, "A의 토큰은 버렸다"
+
+        _add_bookmark(page_b, "From-B-after-A-left")
+        page_b.evaluate("window.driveSync.scheduleUpload()")
+        for _ in range(100):
+            if "From-B-after-A-left" in _own_bookmark_names(fake_drive, page_b):
+                break
+            if page_b.evaluate("window.driveSync.getStatus()") in ("NEEDS_CONSENT", "ERROR", "DISABLED"):
+                break
+            page_b.wait_for_timeout(100)
+        status_b = page_b.evaluate("window.driveSync.getStatus()")
+        assert status_b in ("IDLE", "SYNCING") and page_b.evaluate("window.driveSync.isAuthenticated()"), \
+            f"B는 연결된 채로 남는다(지금 {status_b}, /revoke 요청 {len(fake_oauth.revoke_calls)}건)"
+        assert "From-B-after-A-left" in _own_bookmark_names(fake_drive, page_b), "B의 변경이 드라이브에 올라간다"
+        assert fake_oauth.revoke_calls == [], f"구글의 /revoke로 보낸 요청: {fake_oauth.revoke_calls}"
+    finally:
+        page_a.context.close()
+        page_b.context.close()
+
+
 def test_old_sync_json_edit_reaches_new_device_and_stays_unwritten(browser, fake_drive, fake_oauth):
     """앞 버전의 기기가 쓴 sync.json의 북마크는 새 기기에 보이고 새 기기의 북마크 파일로 올라간다. 앞 버전이 sync.json을 다시
     고치면 그 변경도 받는다. 새 기기는 동기화하며 sync.json에 쓰지도 지우지도 않는다(2단계 계획 전체 제약, 해석 8). 지우는
@@ -2321,5 +2412,253 @@ def test_delete_files_alone_removes_this_devices_files(browser, fake_drive, fake
         _delete_files(page)
         assert fake_drive.names() == kept, "this host's sync.json and every file of this device go, the others stay"
         assert [f for f in fake_drive.snapshot() if f[1] in kept] == kept_before
+    finally:
+        page.context.close()
+
+
+# ── 오래된 기기와 삭제를 요청한 기기, sync.json의 정리(4단계, ADR-081 §6, §7) ─────────────────────────
+
+_NINETY_ONE_DAYS = 91 * 24 * 3600
+
+# Every snackbar the page shows from now on, in order, in window.__snackbars. The cleanup tells nothing (4단계 해석 15).
+RECORD_SNACKBARS = """() => {
+  window.__snackbars = [];
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) {
+      if (n.nodeType === 1 && n.classList.contains('snackbar')) window.__snackbars.push(n.textContent);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+}"""
+
+
+def _snackbars(page: Page) -> list[str]:
+    return page.evaluate("() => window.__snackbars")
+
+
+def _cleanup_logged(page: Page, what: str, reason: str, files: int) -> bool:
+    """The sync log has a CLEANUP of `files` files of `what` (device, sync.json) for `reason` (aged, requested): the one
+    place a cleanup shows."""
+    dump = page.evaluate("() => window.syncDebugLog.dump()")
+    return re.search(rf"\] CLEANUP what:{re.escape(what)} reason:{reason} files:{files}\b", dump) is not None
+
+
+def _drawer_bookmark_names(page: Page) -> list[str]:
+    """Sorted names of the bookmarks the bookmark drawer shows, opened over Genesis 1."""
+    page.evaluate("() => window.navigate('/gen/1')")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.locator(".title-bookmark-btn").click()
+    page.wait_for_selector("#bookmark-drawer:not([hidden])")
+    return sorted(t.strip() for t in page.locator("#bookmark-drawer li.bm-bookmark .bm-bookmark-label").all_text_contents())
+
+
+def _add_shown_bookmark(page: Page, name: str) -> str:
+    """`_add_bookmark` with a label as well: the drawer shows a bookmark by its label."""
+    id_ = _add_bookmark(page, name)
+    page.evaluate("""([id, name]) => {
+        const s = window.syncStoreV2;
+        s.saveBookmarks(s.loadBookmarks().map((b) => (b.id === id ? { ...b, label: name } : b)));
+    }""", [id_, name])
+    return id_
+
+
+def _remove_bookmark(page: Page, name: str):
+    """Delete a bookmark through the store, as the drawer does: the saved tree leaves it out and a tombstone stays."""
+    page.evaluate("""(name) => {
+        const s = window.syncStoreV2;
+        s.saveBookmarks(s.loadBookmarks().filter((b) => b.name !== name));
+    }""", name)
+
+
+def _files_of(fake_drive, device_id: str) -> list[str]:
+    return [n for n in fake_drive.names() if device_id in n]
+
+
+def _aged_device_cleaned(browser, fake_drive, fake_oauth) -> tuple[BrowserContext, Page, str, list[str]]:
+    """A and B connect; A's last bookmark reaches B's document but not B's bookmark file (merging alone uploads nothing).
+    A's page closes (its context keeps its storage) and Drive's clock moves 91 days on. B changes a setting and syncs:
+    that cycle's listing is still all old, so nothing is aged yet (4단계 해석 2). B's next cycle uploads its own files
+    again, A's bookmark in its bookmark file, and deletes every file of A, telling nothing (해석 7, 15).
+    Returns A's context, B's page, A's device id and the names A's files had. When a step fails it closes both contexts
+    itself: the caller never receives them, so its `finally` could not."""
+    ctx_a = browser.new_context()
+    page_b = None
+    try:
+        page_a = _wire(ctx_a.new_page(), fake_drive, fake_oauth)
+        page_b = _make_page(browser, fake_drive, fake_oauth)
+        _load(page_a)
+        _enable_sync(page_a)
+        _wait_idle(page_a)
+        _add_shown_bookmark(page_a, "From-A")
+        _sync_now(page_a)
+        _load(page_b)
+        _enable_sync(page_b)
+        _wait_idle(page_b)
+        page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'From-A')",
+                                 timeout=10_000)
+        _add_shown_bookmark(page_b, "From-B")
+        _sync_now(page_b)
+        _add_shown_bookmark(page_a, "A-Late")
+        _sync_now(page_a)
+        _sync_now(page_b)
+        assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-A", "From-B"]
+        assert _own_bookmark_names(fake_drive, page_b) == ["From-A", "From-B"], "A-Late is in A's file only"
+
+        a = _device_id(page_a)
+        a_files = _files_of(fake_drive, a)
+        assert f"{PREFIX}bookmarks-{a}.json" in a_files and f"{PREFIX}device-{a}.json" in a_files
+        page_a.close()
+        fake_drive.advance(_NINETY_ONE_DAYS)
+
+        page_b.evaluate(RECORD_SNACKBARS)
+        page_b.evaluate("window.appStorage.saveLectionaryAltShow(true)")
+        _sync_now(page_b)
+        assert _files_of(fake_drive, a) == a_files, "the first listing after the 91 days holds no newer time yet"
+
+        _sync_now(page_b)
+        assert _files_of(fake_drive, a) == [], "every file of A is gone"
+        assert _own_bookmark_names(fake_drive, page_b) == ["A-Late", "From-A", "From-B"], "B's file holds what A's held"
+        assert fake_drive.bookmarks_seen() == ["A-Late", "From-A", "From-B"]
+        assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-A", "From-B"]
+        assert _cleanup_logged(page_b, "device", "aged", len(a_files))
+        page_b.wait_for_timeout(500)
+        assert _snackbars(page_b) == [], "the cleanup tells nothing"
+        assert page_b.evaluate("window.driveSync.getStatus()") == "IDLE"
+        return ctx_a, page_b, a, a_files
+    except BaseException:
+        ctx_a.close()
+        if page_b is not None:
+            page_b.context.close()
+        raise
+
+
+def test_old_device_files_are_cleaned_after_90_days_and_bookmarks_stay(browser, fake_drive, fake_oauth):
+    """91일 동안 동기화하지 않은 기기의 파일은 다른 기기의 다음 동기화에서 지워진다. 지우기 전에 그 기기의 북마크를 남은 기기의
+    파일에 올리므로 북마크는 남은 기기의 화면과 파일에 그대로 있다. 정리했다고 알리지 않는다(4단계 계획 해석 2, 3, 7, 15).
+    90일은 드라이브가 매긴 수정 시각끼리 비교하므로, 91일 뒤 첫 사이클의 목록은 아직 옛 시각뿐이라 정리하지 않는다."""
+    fake_drive.reset()
+    ctx_a, page_b = None, None
+    try:
+        ctx_a, page_b, _, _ = _aged_device_cleaned(browser, fake_drive, fake_oauth)
+        assert _drawer_bookmark_names(page_b) == ["A-Late", "From-A", "From-B"]
+        assert _snackbars(page_b) == []
+    finally:
+        for c in (ctx_a, page_b.context if page_b else None):
+            if c:
+                c.close()
+
+
+def test_cleaned_device_returns_and_writes_its_files_again(browser, fake_drive, fake_oauth):
+    """정리된 기기를 다시 열면 목록에 없는 자기 파일을 모두 다시 만든다. 그동안 다른 기기에서 지운 북마크는 되살아나지 않는다.
+    정리한 기기가 그 기기의 북마크와 함께 자기가 지운 기록을 올렸기 때문이다(4단계 계획 해석 8, 14)."""
+    fake_drive.reset()
+    ctx_a, page_b = None, None
+    try:
+        ctx_a, page_b, a, a_files = _aged_device_cleaned(browser, fake_drive, fake_oauth)
+        _remove_bookmark(page_b, "From-A")
+        _sync_now(page_b)
+        assert _own_bookmark_names(fake_drive, page_b) == ["A-Late", "From-B"]
+
+        page_a = _wire(ctx_a.new_page(), fake_drive, fake_oauth)
+        _load(page_a)
+        assert _device_id(page_a) == a, "the same device comes back"
+        _wait_own(page_a, fake_drive, "bookmarks", lambda d: True)
+        for kind in ("bookmarks", "settings", "position", "progress", "device"):
+            assert f"{PREFIX}{kind}-{a}.json" in _files_of(fake_drive, a), kind
+        assert sorted(_bookmark_names(page_a)) == ["A-Late", "From-B"], "From-A stays deleted"
+        assert _own_bookmark_names(fake_drive, page_a) == ["A-Late", "From-B"]
+        assert fake_drive.bookmarks_seen() == ["A-Late", "From-B"]
+
+        _sync_now(page_b)
+        assert sorted(_bookmark_names(page_b)) == ["A-Late", "From-B"]
+        a_after = _files_of(fake_drive, a)
+        for kind in ("bookmarks", "settings", "position", "progress", "device"):
+            assert f"{PREFIX}{kind}-{a}.json" in a_after, f"{kind} is still there after B's sync"
+        assert sorted(a_after) == sorted(set(a_after)), "one file of each name"
+    finally:
+        for c in (ctx_a, page_b.context if page_b else None):
+            if c:
+                c.close()
+
+
+def test_delete_requested_device_is_cleaned_by_the_next_device(browser, fake_drive, fake_oauth):
+    """「파일도 삭제」로 연결을 해제한 기기는 다른 기기의 파일이 있어 삭제 요청 표시만 남긴다. 다음에 동기화하는 기기가 그 기기의
+    북마크를 자기 파일에 올린 뒤 그 기기의 파일을 모두 지운다. 90일을 기다리지 않고, 알리지 않는다(4단계 계획 해석 4, 13, 15)."""
+    fake_drive.reset()
+    page_a = _make_page(browser, fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page_a)
+        _enable_sync(page_a)
+        _wait_idle(page_a)
+        _add_shown_bookmark(page_a, "From-A")
+        _sync_now(page_a)
+        _load(page_b)
+        _enable_sync(page_b)
+        _wait_idle(page_b)
+        page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'From-A')",
+                                 timeout=10_000)
+        _add_shown_bookmark(page_b, "From-B")
+        _sync_now(page_b)
+        _add_shown_bookmark(page_a, "A-Late")
+        _sync_now(page_a)
+        a = _device_id(page_a)
+
+        _delete_files(page_a)
+        assert _own_data(fake_drive, page_a, "device").get("deleteRequested") is True
+        a_files = _files_of(fake_drive, a)
+        assert f"{PREFIX}bookmarks-{a}.json" in a_files, "B's files are there, so A's stay for now"
+        assert _own_bookmark_names(fake_drive, page_b) == ["From-A", "From-B"]
+
+        page_b.evaluate(RECORD_SNACKBARS)
+        _sync_now(page_b)
+        assert _files_of(fake_drive, a) == [], "every file of A is gone"
+        assert _own_bookmark_names(fake_drive, page_b) == ["A-Late", "From-A", "From-B"], "B's file holds what A's held"
+        assert fake_drive.bookmarks_seen() == ["A-Late", "From-A", "From-B"]
+        assert _cleanup_logged(page_b, "device", "requested", len(a_files))
+        page_b.wait_for_timeout(500)
+        assert _snackbars(page_b) == [], "the cleanup tells nothing"
+        assert _drawer_bookmark_names(page_b) == ["A-Late", "From-A", "From-B"]
+    finally:
+        page_a.context.close()
+        page_b.context.close()
+
+
+def test_old_sync_json_is_deleted_after_90_days(browser, fake_drive, fake_oauth):
+    """90일 넘게 아무도 쓰지 않은 sync.json은 그 내용을 이 기기의 파일에 올린 뒤 지운다. 그 북마크는 화면과 파일에 남고, 알리지
+    않는다(4단계 계획 해석 11, 15). 기기의 파일이 아니므로 sync.json 하나를 지우고 기기는 정리하지 않는다."""
+    fake_drive.reset()
+    old_1 = {"id": "bm-old-1", "type": "bookmark", "name": "Old-1", "label": "Old-1",
+             "bookId": "gen", "chapter": 1, "vref": "gen 1:1", "verseSpec": "1"}
+    fake_drive.put(SYNC_JSON, _legacy_doc([old_1], _now_ms() - 60_000))
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        page.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'Old-1')",
+                               timeout=10_000)
+        _wait_own(page, fake_drive, "bookmarks", lambda d: "bm-old-1" in d["items"])
+        _add_shown_bookmark(page, "Mine")
+        _sync_now(page)
+        own = sorted(_files_of(fake_drive, _device_id(page)))
+        fake_drive.advance(_NINETY_ONE_DAYS)
+
+        page.evaluate(RECORD_SNACKBARS)
+        page.evaluate("window.appStorage.saveLectionaryAltShow(true)")
+        _sync_now(page)
+        assert SYNC_JSON in fake_drive.names(), "the first listing after the 91 days holds no newer time yet"
+
+        _sync_now(page)
+        assert SYNC_JSON not in fake_drive.names()
+        assert sorted(_files_of(fake_drive, _device_id(page))) == own, "this device's files stay"
+        assert _own_bookmark_names(fake_drive, page) == ["Mine", "Old-1"]
+        assert fake_drive.bookmarks_seen() == ["Mine", "Old-1"]
+        assert sorted(_bookmark_names(page)) == ["Mine", "Old-1"]
+        dump = page.evaluate("() => window.syncDebugLog.dump()")
+        assert re.search(r"\] DELETE_LEGACY http:204 ok:true", dump), dump
+        assert _cleanup_logged(page, "sync.json", "aged", 1)
+        page.wait_for_timeout(500)
+        assert _snackbars(page) == [], "the cleanup tells nothing"
+        assert _drawer_bookmark_names(page) == ["Mine", "Old-1"]
     finally:
         page.context.close()

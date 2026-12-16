@@ -850,10 +850,11 @@ def test_half_verses_follow_the_boundary_table(desktop_context):
     # 구간 사이의 상 — 「사도 2:14상, 22-32」: 출처는 「2:14상, 22-32」
     _open(page, "lectionary/2026-04-12")
     assert page.evaluate(_LECT_COPY_SLOT, "first").endswith("\n\n— 사도행전 2:14상, 22-32 (공동번역성서)")
-    # 줄 안에서 자른 상 뒤에 다음 절이 같은 문단으로 이어지면 한 칸을 둔다 — 「사무하 7:18-20상, 24-29」(리뷰 2026-10-22)
+    # 줄 안에서 자른 상 뒤에 다음 절이 같은 문단으로 이어지면 한 칸을 둔다 — 「사무하 7:18-20상, 24-29」(리뷰 2026-10-22).
+    # 20상은 다윗의 말 가운데서 끝나고 24절은 그 말 가운데서 시작해, 덧붙인 따옴표가 그 사이에 있다(ADR-038 §3 「독서 렌더」)
     _open(page, "lectionary/2026-01-29")
     text = page.locator(".lect-reading[data-slot='first'] article.chapter-text").inner_text().replace("\u2060", "")
-    assert "헤아릴 수 없습니다. 하느님께서는" in text and "종 다윗의 심정을" not in text, text[:200]
+    assert "헤아릴 수 없습니다.” “하느님께서는" in text and "종 다윗의 심정을" not in text, text[:200]
 
 
 # 창세 28:10-19상(연중 16주일 가해, 2026-07-19)의 19절은 「그 곳을 베델이라 불렀다.」까지다(경계 문구 「베델이라 불렀다.」). 그 절의
@@ -1016,12 +1017,14 @@ async ([key, slot]) => {
     }
   }
   const norm = (s) => s.replace(/[\\s\\u2060¶◯]/g, '');
+  // 덧붙인 따옴표(ADR-038 §3 「독서 렌더」)는 본문의 글자가 아니다 — test_added_quotes.py가 따로 본다
+  const own = (line) => { const c = line.cloneNode(true); c.querySelectorAll('.quote-added').forEach((n) => n.remove()); return c.textContent; };
   for (const a of document.querySelectorAll(`.lect-reading[data-slot='${slot}'] article.chapter-text[data-chapter='${ch}']`)) {
     const spans = [...a.querySelectorAll(`.verse[data-vkey^="${v}/"]`)];
     if (!spans.length) continue;
     const num = spans[0].querySelector('.verse-num')?.getAttribute('data-v') || '';
     const label = e.whole ? '' : (half === 'a' ? '상' : '하');
-    return { ok: norm(spans.map((s) => s.textContent).join('')) === norm(want) && num === `${v}${label}`, num };
+    return { ok: norm(spans.map(own).join('')) === norm(want) && num === `${v}${label}`, num };
   }
   return { ok: false, num: 'verse not drawn' };
 }
@@ -1804,7 +1807,8 @@ def test_psalm_copy_carries_gloria_when_selected(desktop_context):
       last.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: dt }));
       return dt.getData('text/plain');
     }""")
-    assert text == ("세상 임금 중에 가장 높은 임금으로 세우리라.\n\n영광이 성부와 성자와 성령께 ◯\n처음과 같이 지금도 그리고 영원히, 아멘."
+    # 시편 89:19-27은 하느님의 말씀 가운데서 끝나, 덧붙인 「”」가 화면과 복사에 함께 있다(ADR-038 §3 「독서 렌더」)
+    assert text == ("세상 임금 중에 가장 높은 임금으로 세우리라.”\n\n영광이 성부와 성자와 성령께 ◯\n처음과 같이 지금도 그리고 영원히, 아멘."
                     "\n\n— 전례시편 89:27 (대한성공회 기도서)"), text
 
 

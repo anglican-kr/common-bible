@@ -40,7 +40,7 @@ from .conftest import (
 # CSP가 허용한 바깥 주소 가운데 애널리틱스가 아닌 것. 드라이브 동기화와 로그인(OAuth), 글꼴, 그리고 업데이트 알림의 릴리스 노트
 # (`js/app/release-notes.js`가 GitHub에서 받는다, PR #906)가 쓴다.
 NOT_ANALYTICS = {
-    "oauth2.googleapis.com", "www.googleapis.com", "content.googleapis.com",
+    "www.googleapis.com", "content.googleapis.com",
     "fonts.googleapis.com", "fonts.gstatic.com",
     "api.github.com",
 }
