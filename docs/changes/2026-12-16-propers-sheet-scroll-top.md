@@ -1,4 +1,5 @@
 ---
+pr: 983
 date: 2026-12-16
 branch: fix/propers-sheet-scroll-top
 title: "fix: 특정문 시트를 늘 맨 위부터 열기"
