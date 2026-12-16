@@ -1056,7 +1056,7 @@ export const DEVICE_ACCOUNT = "a".repeat(32);
 //   (addReadLog, saveReading), then readingLog.moveEntry; it resolves with moveEntry's result. The chapter count is left
 //   out: the progress file stays as it was.
 //   db.reset() empties the DB (IndexedDB cleared alone), db.failOpens(on) makes every open fail until called with false,
-//   db.failNextCommit() aborts the next read-write transaction as a full disk does. log() is readingLog.all().
+//   db.failNextCommit() aborts the next read-write transaction as a full disk does. dbLog() is readingLog.all().
 /**
  * @param {{ world: ReturnType<typeof makeDriveWorld>, storage?: Record<string, string>, shareWith?: any, name?: string,
  *   clock?: { now: number }, ua?: string, standalone?: boolean, db?: any }} opts

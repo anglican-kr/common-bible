@@ -422,7 +422,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-sync-meta` | `{schemaVersion, deviceId}` | (메타) |
 | `localStorage` | `bible-sync-account` | `{hash}`. 이 기기가 마지막으로 동기화한 계정의 해시(`sub`의 SHA-256 앞 32자). 새 토큰의 계정이 같은지 판단하고 다른 탭이 계정이 바뀐 것을 아는 데 쓰며, 기기 밖으로 보내지 않는다([ADR-082](decisions/082-merge-into-signed-in-account.md) §2) | 로컬 전용 |
 | `localStorage` | `bible-drive-files` | 이 계정의 드라이브 파일에 대해 적어 둔 것 `{v, gen, account, deviceId, firstConnected, logDbId, own, others, base, forced, listed}`(`v`는 2, 5단계 전의 빌드는 1). `logDbId`는 읽은 때의 기록 파일과 `sync.json`에 대해 적어 둔 것을 어느 사용자 자료 DB를 두고 적었는지다. 자기 파일마다 식별자, `version`, 체크섬, 보낸 데이터의 해시, 기준 해시, 다른 파일마다 마지막으로 합치거나 건너뛴 체크섬과 다른 기기의 삭제 요청 표시, 지난 목록. 계정 해시나 기기 식별자가 다르면 읽지 않고, 연결을 해제해도 지우지 않는다([ADR-081](decisions/081-per-device-sync-files.md) §2, §5, `js/sync/drive-book.js`) | (메타) |
-| `localStorage` | `bible-sync-doc-hash` | 이 빌드가 마지막으로 저장한 동기화 문서의 해시(`s5:`와 cyrb53. 5단계 전의 빌드는 `s2:`로 적었고 둘 다 받아들인다). 앱을 열 때 저장된 문서와 다르거나 없으면 `bible-drive-files`를 지운다. 앞 버전으로 되돌렸다 올라온 기기를 확인하는 데 쓴다([ADR-081](decisions/081-per-device-sync-files.md) §8) | (메타) |
+| `localStorage` | `bible-sync-doc-hash` | 이 빌드가 마지막으로 저장한 동기화 문서의 해시(`s5:`와 cyrb53. 5단계 전의 빌드는 `s2:`로 적었고 둘 다 받아들인다). 앱을 열 때 저장된 문서와 다르거나 없으면 `bible-drive-files`를 지운다. 해시를 적지 않는 2.3.19까지의 버전으로 되돌렸다 올라온 기기를 확인하는 데 쓴다([ADR-081](decisions/081-per-device-sync-files.md) §8) | (메타) |
 | `localStorage` | `bible-drive-sync` | 켬 표지("0", "1"). 다른 탭은 이 키의 `storage` 이벤트로 로그아웃을 안다 | (메타) |
 | `localStorage` | `bible-drive-sync-email` | 마지막 인증 이메일 (OAuth `login_hint`) | (메타) |
 | `localStorage` | `bible-drive-redirect-attempts` | 끝없는 리디렉션을 막는 카운터(상한 3) | (메타) |

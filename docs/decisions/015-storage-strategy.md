@@ -175,7 +175,7 @@ sessionStorage를 쓰는 이유: 탭이 살아 있는 동안만 있으면 충분
 | `bible-audio-cache` | 1 | `entries` | 오디오 캐시의 정리 기록 `{url, byteSize, addedAt, lastPlayedAt}`. 서비스 워커와 페이지가 함께 쓴다(ADR-016) | `js/audio-cache.js` |
 | `bible-manifest-sync` | 1 | `snapshots` | 직전 매니페스트 스냅샷. 다음 매니페스트와 비교해 바뀐 항목만 캐시에서 지운다(ADR-021) | `js/manifest-sync.js` |
 | `bible-user-data` | 1 | `reading-log` | 읽은 때의 기록. 한 건이 레코드 하나이고 키는 그 건의 JSON 문자열이다(ADR-078 §4) | `js/sync/reading-log.js` |
-| | | `meta` | 키 `"db"`에 이 DB의 식별자. DB를 처음 만들 때 정하고 바꾸지 않는다(ADR-081 §8) | |
+| | | `meta` | 키 `"db"`에 이 DB의 식별자. 동기화가 DB를 처음 읽을 때 만들고 바꾸지 않는다(ADR-081 §8) | |
 | | | `uploaded` | 비어 있다. 드라이브 동기화 재설계의 3단계가 쓴다. 나중 빌드가 버전을 올리면 그 빌드에서 되돌린 버전이 DB를 열지 못하므로 버전 1에서 미리 만든다 | |
 
 **원칙**:
