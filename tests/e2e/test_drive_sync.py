@@ -1375,7 +1375,8 @@ def _connected_on_chapter(browser, fake_drive, fake_oauth) -> Page:
 
 
 def test_scroll_stops_do_not_sync(browser, fake_drive, fake_oauth):
-    """읽는 동안 스크롤이 멈출 때는 읽던 위치를 저장만 하고 동기화하지 않는다."""
+    """읽는 동안 스크롤이 멈출 때는 읽던 위치를 저장만 하고 바로 동기화하지 않는다. 읽기를 멈춘 뒤의 동기화는
+    `test_reading_position_goes_up_after_reading_stops`가 본다."""
     page = _connected_on_chapter(browser, fake_drive, fake_oauth)
     try:
         before = len(fake_drive.requests)
@@ -1535,9 +1536,9 @@ def test_raising_the_cheer_count_syncs_right_away(browser, fake_drive, fake_oaut
         page.context.close()
 
 
-def test_visible_app_receives_other_devices_edits_every_30s_without_uploading(browser, fake_drive, fake_oauth):
-    """앱이 보이는 동안 30초쯤마다 다른 기기의 변경을 받아 온다. 받기만 하므로, 이 기기가 저장만 해 둔 읽던 위치는 그때 올라가지
-    않고 정한 때의 동기화가 올린다(ADR-079 §1). B의 시계를 40초 앞당겨 기다리지 않는다."""
+def test_visible_app_receives_other_devices_edits_without_uploading(browser, fake_drive, fake_oauth):
+    """앱이 보이는 동안 PC는 10초쯤마다, 그 밖의 기기는 30초쯤마다 다른 기기의 변경을 받아 온다. 받기만 하므로, 이 기기가 저장만
+    해 둔 읽던 위치는 그때 올라가지 않고 정한 때의 동기화가 올린다(ADR-079 §1). B의 시계를 40초 앞당겨 기다리지 않는다."""
     fake_drive.reset()
     page_a = _make_page(browser, fake_drive, fake_oauth)
     page_b = _make_page(browser, fake_drive, fake_oauth)
@@ -1619,6 +1620,63 @@ def test_quiet_pull_asks_the_change_list_and_lists_only_after_a_change(browser, 
     finally:
         page_a.context.close()
         page_b.context.close()
+
+
+def test_turning_to_the_device_after_20s_receives_at_once(browser, fake_drive, fake_oauth):
+    """20초 넘게 입력이 없던 기기에 입력이 오면 다른 기기의 변경을 바로 받는다(ADR-079 §1). B는 터치 기기라 기본 받기는 30초가
+    지나야 하므로, B의 시계를 21초 앞당긴 뒤 키 하나를 누르면 받는 것은 입력 때문이다."""
+    fake_drive.reset()
+    page_a = _make_page(browser, fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth, has_touch=True, is_mobile=True)
+    page_b.clock.install()
+    try:
+        for page in (page_a, page_b):
+            _load(page)
+            _enable_sync(page)
+            _wait_idle(page)
+        assert not page_b.evaluate("() => document.documentElement.classList.contains('os-desktop')"), "B는 PC가 아니다"
+        _add_bookmark(page_a, "Exodus 3")
+        _sync_now(page_a)
+
+        page_b.clock.fast_forward(21_000)
+        page_b.wait_for_timeout(1_000)
+        assert "Exodus 3" not in _bookmark_names(page_b), "기본 받기는 아직이다"
+        pulls = page_b.evaluate("() => (window.syncDebugLog.dump().match(/\\] PULL$/gm) || []).length")
+        page_b.keyboard.press("Shift")
+        page_b.wait_for_function("() => window.syncStoreV2.loadBookmarks().some((b) => b.name === 'Exodus 3')",
+                                 timeout=5_000)
+        assert page_b.evaluate("() => (window.syncDebugLog.dump().match(/\\] PULL$/gm) || []).length") > pulls
+    finally:
+        page_a.context.close()
+        page_b.context.close()
+
+
+def test_reading_position_goes_up_after_reading_stops(browser, fake_drive, fake_oauth):
+    """읽기를 멈추면 읽던 위치를 올린다. 마지막 저장 10초 뒤이고, 보통 동기화를 마친 지 1분이 안 되었으면 1분이 될 때다
+    (ADR-079 §1). 시계를 앞당겨 기다리지 않는다."""
+    fake_drive.reset()
+    page = _make_page(browser, fake_drive, fake_oauth)
+    page.clock.install()
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        _open_chapter(page, _LONG_CHAPTER)
+        page.wait_for_timeout(500)
+        _wait_idle(page)
+        _scroll_to(page, 0.5)
+        verse = _last_read_verse(page)
+        writes = _drive_writes(fake_drive)
+
+        page.clock.fast_forward(15_000)
+        page.wait_for_timeout(1_500)
+        assert _drive_writes(fake_drive) == writes, "앱을 연 때의 동기화를 마친 지 1분이 되기 전에는 올리지 않는다"
+        page.clock.fast_forward(50_000)
+        _wait_writes(page, fake_drive, writes + 1)
+        assert _own_data(fake_drive, page, "position")["v"] == {"bookId": "gen", "chapter": 24, "verse": verse}
+        assert "position-idle" in page.evaluate("() => window.syncDebugLog.dump()")
+    finally:
+        page.context.close()
 
 
 def test_next_chapter_does_not_sync(browser, fake_drive, fake_oauth):
