@@ -168,10 +168,46 @@ test("parsePath: 아침기도와 저녁기도 탭의 rite=1은 예식문 전체�
   assert.equal(parse("/lectionary/2026-11-26", "?office=evening&rite=1").rite, true);
   assert.equal(parse("/lectionary", "?office=morning&rite=1").rite, true, "오늘의 주소에도 붙는다");
   assert.equal(parse("/lectionary/2026-11-26", "?office=evening&rite=1&collect=2").collect, 2, "본기도 대체안과 함께 쓴다");
-  for (const q of ["?office=evening", "?office=evening&rite=0", "?office=evening&rite=true", "?office=evening&rite=", "?rite=1", "?office=noon&rite=1"]) {
+  for (const q of ["?office=evening", "?office=evening&rite=0", "?office=evening&rite=true", "?office=evening&rite="]) {
     assert.equal("rite" in parse("/lectionary/2026-11-26", q), false, q);
   }
+  // 감사성찬례 탭(`office`가 없거나 다른 값)의 rite=1은 감사성찬례 예식문이다(ADR-086 §1)
+  for (const q of ["?rite=1", "?office=noon&rite=1"]) assert.equal(parse("/lectionary/2026-11-26", q).rite, true, q);
   assert.equal("rite" in parse("/lectionary/d/advent-1-mon-B-t1-s1", "?office=morning&rite=1"), false, "보조 주소는 탭을 읽지 않는다");
+});
+
+test("eucharist tab reads rite and picks", () => {
+  const r = parse("/lectionary/2026-12-20", "?rite=1&form=2&ep=3");
+  assert.equal(r.rite, true);
+  assert.equal(r.office, null);
+  // 값은 vm 컨텍스트의 객체라 펼쳐서 비교한다
+  assert.deepStrictEqual({ ...r.eucharistPicks }, { form: 2, ep: 3 });
+  // 이름 전부를 읽는다. 전례일, 트랙, 세트, 본기도 번호와 함께 쓴다
+  const names = ["form", "kyrie", "creed", "intercession", "ep", "acclamation", "sanctus", "decalogue", "veneration", "litany", "vigil",
+    "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"];
+  const all = parse("/lectionary", `?obs=x&track=2&set=2&collect=3&rite=1&${names.map((k, i) => `${k}=${i + 1}`).join("&")}`);
+  assert.deepStrictEqual({ ...all.eucharistPicks }, Object.fromEntries(names.map((k, i) => [k, i + 1])));
+  assert.equal(all.collect, 3);
+  assert.equal(all.obs, "x");
+  // 양의 정수가 아닌 값은 없다. 성무일과 탭의 값(canticles, invitatory, 「또는」의 칸)은 읽지 않는다
+  const bad = parse("/lectionary/2026-12-20", "?rite=1&form=0&ep=2x&kyrie=-1&canticles=1&invitatory=2&gospel=2");
+  for (const k of ["eucharistPicks", "canticles", "invitatory", "picks"]) assert.equal(k in bad, false, k);
+  assert.equal(bad.rite, true);
+});
+
+test("eucharist picks ignored without rite", () => {
+  for (const q of ["?form=2&ep=3", "?rite=0&form=2", "?rite=true&ep=3"]) {
+    const r = parse("/lectionary/2026-12-20", q);
+    assert.equal("rite" in r, false, q);
+    assert.equal("eucharistPicks" in r, false, q);
+  }
+  // 성무일과 탭, 시각으로 고르는 탭, 보조 주소에서는 감사성찬례의 값을 읽지 않는다
+  for (const [p, q] of [["/lectionary/2026-12-20", "?office=morning&rite=1&form=2"], ["/lectionary/2026-12-20", "?office=compline&rite=1&ep=3"],
+    ["/lectionary", "?office=auto&rite=1&form=2"], ["/lectionary/d/x", "?rite=1&form=2"]]) {
+    assert.equal("eucharistPicks" in parse(p, q), false, q);
+  }
+  assert.equal("rite" in parse("/lectionary", "?office=auto&rite=1"), false, "시각으로 고르는 탭은 설정의 형식이다");
+  assert.equal("rite" in parse("/lectionary/d/x", "?rite=1"), false, "보조 주소는 탭을 읽지 않는다");
 });
 
 test("parsePath: canticles=1은 예식문 주소에서만 요일별 송가이고, 다른 값이나 예식문이 아니면 없다(ADR-059 §1)", () => {

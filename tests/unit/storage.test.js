@@ -468,6 +468,7 @@ test("saveEucharistBody: 저장하면 동기화 eucharistBody에 알린다", () 
   assert.equal(h.appStorage.loadEucharistBody(), "rite");
   assert.equal(h.localStorage.getItem("bible-eucharist-body"), "rite");
   assert.deepEqual(h.syncStoreV2._calls.saveSetting, [{ key: "eucharistBody", val: "rite" }]);
+  assert.equal(h.driveSync._calls.scheduleUpload, 1);
 });
 
 test("loadOfficeBody/saveOfficeBody: 처음에는 독서만, 모르는 값도 독서만이고, 저장하면 동기화에 알린다(ADR-059 §1)", () => {

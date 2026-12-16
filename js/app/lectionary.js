@@ -65,7 +65,7 @@ const {
 } = window.appHelpers;
 const {
   loadLectionaryTrack, saveLectionaryTrack, loadLectionaryCardsFolded, saveLectionaryCardsFolded, loadLectionaryAltShow, loadParish, loadBaptismalSaint,
-  loadOfficeBody, loadOfficeCanticles, loadSunsetPlace,
+  loadOfficeBody, loadOfficeCanticles, loadSunsetPlace, loadEucharistBody,
 } = window.appStorage;
 
 const $app = _$("app");
@@ -127,7 +127,11 @@ const OFFICE_LOAD_FAILURE = "성무일과 독서를 불러오지 못했습니다
 
 /** @typedef {import("../types.js").ViewTitle} ViewTitle */
 /** parsePath가 /lectionary에서 내는 서술자(routing.js PARSE_PATH — 정의는 types.d.ts `Route`). @typedef {import("../types.js").LectionaryRoute} LectionaryRoute */
-/** URL 쿼리에서 온 상태 — 넷 다 없을 수 있다. @typedef {{ obs: string | null, track: 1 | 2 | null, set: number | null, collect: number | null }} LectionaryQuery */
+/**
+ * URL 쿼리에서 온 상태 — 넷 다 없을 수 있다. 감사성찬례 예식문 주소면 `rite`와 고른 값(`eucharistPicks`)도 있다(ADR-086 §1). 이 화면의 링크가 그 둘을 지킨다.
+ * @typedef {{ obs: string | null, track: 1 | 2 | null, set: number | null, collect: number | null, rite?: true,
+ *   eucharistPicks?: import("../types.js").EucharistPicks }} LectionaryQuery
+ */
 /** 전례독서 화면의 탭(ADR-060 §1, ADR-068 §1, ADR-071 §1). @typedef {"eucharist" | "morning" | "midday" | "evening" | "compline"} LectionaryTabKey */
 /** 날마다 같은 예식문의 탭. 늘 예식문이고, 설정이 「예식문 전체」이거나 그 탭을 볼 때만 탭 줄에 있다(ADR-071 §1, ADR-068 §1). @typedef {"midday" | "compline"} FixedRiteTab */
 /** 아침기도와 저녁기도 탭의 형식(ADR-059 §1). @typedef {import("../types.js").OfficeForm} OfficeForm */
@@ -1037,12 +1041,32 @@ function endingCodeOf(/** @type {CollectOption | null | undefined} */ last) {
  * 같은 단추도 「오늘」도 없었다.
  * 아침기도와 저녁기도 탭에서는 옮겨도 같은 탭이다(ADR-060 §1).
  * 예식문으로 보고 있었으면 예식문으로, 요일별 송가로 보고 있었으면 요일별 송가로 간다(ADR-059 §1). 낮기도와 밤기도는 그 탭으로 간다(ADR-071 §1, ADR-068 §1).
+ * 감사성찬례 탭(`office`가 null)은 `form`이 감사성찬례 설정의 형식이다. 예식문(`rite`)이면 `?rite=1`이고, 보던 형식과 고른 값은 넘기지 않는다(ADR-086 §2).
  * @param {string} date @param {number} n @param {"morning" | "midday" | "evening" | "compline" | null} [office] @param {OfficeForm} [form]
  * @returns {string | null}
  */
 function stepHref(date, n, office = null, form = "readings") {
   const d = addDays(date, n);
-  return d && isComputableDate(d) ? `/lectionary/${d}${officeQuery(office, form)}` : null;
+  return d && isComputableDate(d) ? `/lectionary/${d}${office ? officeQuery(office, form) : eucharistTabQuery(form)}` : null;
+}
+
+/**
+ * 감사성찬례 탭을 새로 여는 링크의 쿼리(ADR-086 §1, §2). 감사성찬례 설정이 예식문 전체(`rite`)이면 `?rite=1`이고, 아니면 빈 문자열이다. 고른 값은 적지
+ * 않아 처음 값으로 연다.
+ * @param {OfficeForm} form @returns {string}
+ */
+function eucharistTabQuery(form) {
+  return form === "rite" ? "?rite=1" : "";
+}
+
+/**
+ * 감사성찬례 탭의 날짜 이동 링크를 감사성찬례 설정의 형식으로 고쳐 쓴 화면 모델(ADR-086 §2). 화면 모델(`buildLectionaryModel`)은 설정을 읽지 않아
+ * 독서만의 링크이고, 그리기 전에 이것을 거친다. 독서만이면 받은 모델 그대로다.
+ * @param {LectionaryModel} m @param {OfficeForm} form  감사성찬례 설정의 형식(`loadEucharistBody`) @returns {LectionaryModel}
+ */
+function withEucharistSteps(m, form) {
+  if (form !== "rite") return m;
+  return { ...m, hrefs: { ...m.hrefs, prev: stepHref(m.date, -1, null, form), next: stepHref(m.date, 1, null, form) } };
 }
 
 /**
@@ -1063,16 +1087,18 @@ function officeQuery(office, form = "readings") {
  * 탭에서는 보던 형식이다. `fixed`에 든 낮기도와 밤기도를 기도하는 때의 차례로 둔다. 낮기도는 아침기도와 저녁기도 사이, 밤기도는 끝이다(ADR-071 §1,
  * ADR-068 §1).
  * @param {string} path @param {"morning" | "midday" | "evening" | "compline" | null} active @param {string | null} [here]  없으면 고른 탭의 기본 주소다
+ * 감사성찬례 탭은 고른 탭이 아니면 `eucharistForm`(감사성찬례 설정의 형식)으로 열고, 고른 형식과 값은 넘기지 않는다(ADR-086 §1).
  * @param {OfficeForm} [form] @param {ReadonlyArray<FixedRiteTab>} [fixed]  보이는 낮기도와 밤기도 탭(`showsFixed`)
+ * @param {OfficeForm} [eucharistForm]  감사성찬례 설정의 형식(`loadEucharistBody`)
  * @returns {LectionaryTab[]}
  */
-function lectionaryTabs(path, active, here = null, form = "readings", fixed = []) {
+function lectionaryTabs(path, active, here = null, form = "readings", fixed = [], eucharistForm = "readings") {
   const chosen = here ?? `${path}${officeQuery(active, form)}`;
   /** @type {Array<"morning" | "midday" | "evening" | "compline">} */
   const offices = /** @type {const} */ (["morning", "midday", "evening", "compline"])
     .filter((key) => (key !== "midday" && key !== "compline") || fixed.includes(key));
   return [
-    { key: "eucharist", name: EUCHARIST_NAME, href: active === null ? chosen : path, active: active === null },
+    { key: "eucharist", name: EUCHARIST_NAME, href: active === null ? chosen : `${path}${eucharistTabQuery(eucharistForm)}`, active: active === null },
     ...offices.map((key) => ({
       key, name: OFFICE_NAME[key], href: active === key ? chosen : `${path}${officeQuery(key, form)}`, active: active === key,
     })),
@@ -1140,6 +1166,8 @@ function officePsalmHeads(reading, slot) {
  * 날이면 언제나 적는다**(`defaults.track` 은 null): 기본 트랙이 보는 사람의 기억(마지막 선택)에 달려 있어, 빼면 같은 주소가
  * 사람마다 · 기억이 바뀐 뒤마다 다른 화면이 된다(공유 링크 · 뒤로 가기 — 자체 리뷰 2026-10-13). 기억에서 온 트랙은
  * 렌더할 때 지금 주소에 적어 둔다(`renderLectionaryView` — `withTrack`).
+ * 감사성찬례 예식문(`state.rite`)이면 그 뒤에 `rite=1`과 고른 값(`eucharistQuery`)을 적는다. 같은 날 안에서 전례일, 독서 카드, 본기도 번호를 바꿔도
+ * 예식문과 고른 형식이 남는다(ADR-086 §2).
  * @param {string} date @param {LectionaryQuery} state @param {{ obs: string | null, track: 1 | 2 | null }} defaults
  */
 function hrefFor(date, state, defaults) {
@@ -1148,19 +1176,38 @@ function hrefFor(date, state, defaults) {
   if (state.track && state.track !== defaults.track) q.set("track", String(state.track));
   if (state.set && state.set !== 1) q.set("set", String(state.set));
   if (state.collect && state.collect !== 1) q.set("collect", String(state.collect));
-  const s = q.toString();
-  return `/lectionary/${date}${s ? "?" + s : ""}`;
+  const s = q.toString() + (state.rite ? `&rite=1${eucharistQuery(state.eucharistPicks ?? {})}` : "");
+  return `/lectionary/${date}${s ? "?" + s.replace(/^&/, "") : ""}`;
 }
 
 /**
- * 쿼리에 고르는 값 하나(`obs`, `track` 등)를 적은 문자열. `hrefFor`와 같은 키 순서(`obs`, `track`, `set`, `collect`)를 지켜 같은 상태가 같은 주소가
- * 되게 하고, 이 화면이 쓰지 않는 쿼리(캠페인 표지 등)는 차례 그대로 뒤에 남긴다.
- * @param {string} search `location.search` @param {"obs" | "track"} key @param {string} value @returns {string}
+ * 감사성찬례 예식문에서 고르는 값의 이름(ADR-086 §1). 주소에는 이 차례로 적는다. routing.js `parsePath`가 읽는 이름과 같다.
+ * @type {ReadonlyArray<import("../types.js").EucharistPickParam>}
+ */
+const EUCHARIST_PICK_PARAMS = Object.freeze(/** @type {const} */ (["form", "kyrie", "creed", "intercession", "ep", "acclamation", "sanctus", "decalogue",
+  "veneration", "litany", "vigil", "exhort", "alleluia", "peace", "offertory", "preface", "postcomm", "blessing"]));
+
+/**
+ * 감사성찬례 예식문에서 고른 값의 쿼리 꼬리(`&form=2&ep=3`). 이름은 `EUCHARIST_PICK_PARAMS`의 차례이고, 값이 없거나 0이면 적지 않는다. 처음 값은
+ * 날마다 달라(기원송가, 2형식의 성찬기도) 부르는 쪽이 빼고 넘긴다. 1형식은 늘 처음 값이라 여기서도 뺀다.
+ * @param {import("../types.js").EucharistPicks} picks @returns {string}
+ */
+function eucharistQuery(picks) {
+  return EUCHARIST_PICK_PARAMS.map((k) => {
+    const v = picks[k];
+    return v && !(k === "form" && v === 1) ? `&${k}=${v}` : "";
+  }).join("");
+}
+
+/**
+ * 쿼리에 고르는 값 하나(`obs`, `track` 등)를 적은 문자열. `hrefFor`와 같은 키 순서(`obs`, `track`, `set`, `collect`, 감사성찬례 예식문의 `rite`와
+ * 고른 값)를 지켜 같은 상태가 같은 주소가 되게 하고, 이 화면이 쓰지 않는 쿼리(캠페인 표지 등)는 차례 그대로 뒤에 남긴다.
+ * @param {string} search `location.search` @param {"obs" | "track" | "rite"} key @param {string} value @returns {string}
  */
 function withPick(search, key, value) {
   const cur = new URLSearchParams(search);
   const q = new URLSearchParams();
-  for (const k of ["obs", "track", "set", "collect"]) {
+  for (const k of ["obs", "track", "set", "collect", "rite", ...EUCHARIST_PICK_PARAMS]) {
     const v = k === key ? value : cur.get(k);
     if (v) q.set(k, v);
   }
@@ -1495,7 +1542,9 @@ function buildLectionaryModel(resolved, query, groupsOf, collectEntries, storedT
   // 기리는 성인의 본기도는 그날의 기본 독서를 볼 때만 잇는다. 소속교회의 축성일 화면에는 잇지 않는다(사용자 결정 2026-11-09, ADR-041 §6)
   const memorialCollects = [...(selected === publicInitial ? memorial.collects : []), ...foundingCollects];
 
-  const base = { obs: obsOf(selected), track, set: setIndex + 1, collect: !linked && chosenCollect ? collectIndex + 1 : null };
+  // 감사성찬례 예식문과 고른 값은 같은 날 안의 링크가 지킨다(ADR-086 §2). 범위는 예식문을 그릴 때 본다
+  const rite = query.rite ? { rite: /** @type {const} */ (true), eucharistPicks: query.eucharistPicks ?? {} } : {};
+  const base = { obs: obsOf(selected), track, set: setIndex + 1, collect: !linked && chosenCollect ? collectIndex + 1 : null, ...rite };
   // 후보마다 그 화면의 트랙 — 고른 후보는 지금 트랙, 다른 후보는 기억(없으면 첫 트랙). 트랙은 주소에 언제나 적으므로(hrefFor),
   // 전례독서 목록의 링크도 이것을 적는다(머지 전 검토 2026-10-14).
   const trackOf = (/** @type {Candidate} */ c) => (c === selected ? track : pickTrack(groupsOf(c), null, storedTrack));
@@ -1535,7 +1584,7 @@ function buildLectionaryModel(resolved, query, groupsOf, collectEntries, storedT
         name: saintLine ? name : shortName(name),
         suffix,
         title: name + suffix,
-        href: hrefFor(date, { obs: obsOf(c), track: trackOf(c), set: pair ? i + 1 : null, collect: null }, defaults),
+        href: hrefFor(date, { obs: obsOf(c), track: trackOf(c), set: pair ? i + 1 : null, collect: null, ...rite }, defaults),
         active: own && (!pair || i === setIndex),
       };
     });
@@ -3410,7 +3459,7 @@ async function renderFixedRite(id, resolved, date, base, parsed, riteReady, isSt
   // Only when something changed (WebKit throws past its replaceState budget, see the office branch). The entry's state stays as it is
   if (address !== location.pathname + location.search) history.replaceState(history.state, "", address);
   // 아침기도와 저녁기도 탭은 설정의 형식으로 연다. 낮기도와 밤기도에는 이어 갈 형식이 없다(ADR-068 §1)
-  commitOffice(tab, lectionaryTabs(base, id, address, settingForm(), showsFixed(id)), chapters, { blocks, collects, pickHref });
+  commitOffice(tab, lectionaryTabs(base, id, address, settingForm(), showsFixed(id), loadEucharistBody()), chapters, { blocks, collects, pickHref });
   noteSlotReading(date, resolved, id, null);
   return `${shortName(tab.dayName)} ${OFFICE_NAME[id]}`;
 }
@@ -3595,12 +3644,19 @@ async function renderLectionaryView(parsed) {
       history.replaceState(body.state, "", address);
     }
     // 고른 탭은 이 화면의 주소(본기도 대체안까지)다. 다시 눌러도 고른 대체안이 그대로이고 방문 기록이 늘지 않는다
-    commitOffice(tab, lectionaryTabs(base, office, address, body.form, showsFixed(office)), officeChapters, { blocks, collects, pickHref, picks });
+    commitOffice(tab, lectionaryTabs(base, office, address, body.form, showsFixed(office), loadEucharistBody()), officeChapters,
+      { blocks, collects, pickHref, picks });
     noteSlotReading(date, resolved, office, null);
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
   }
-  const model = lectionaryModelOf(resolved, timedObs ? { ...parsed, obs: timedObs } : parsed);
-  if (!model) return pickAnotherDate("이 날짜는 교회력에 없습니다");
+  // 시각으로 고른 감사성찬례 탭(「오늘」, 시작 화면)은 감사성찬례 설정의 형식이고 고른 값은 없다(ADR-086 §1, §2). 예식문이면 주소에 `rite=1`을 적는다
+  const eucharistForm = loadEucharistBody();
+  const byTimeRite = !!parsed.byTime && eucharistForm === "rite";
+  const query = { ...parsed, ...(timedObs ? { obs: timedObs } : {}), ...(byTimeRite ? { rite: /** @type {const} */ (true) } : {}) };
+  const found = lectionaryModelOf(resolved, query);
+  if (!found) return pickAnotherDate("이 날짜는 교회력에 없습니다");
+  // 날짜 이동(‹ ›)은 감사성찬례 설정의 형식으로 연다. 보던 형식과 고른 값은 넘기지 않는다(ADR-086 §2)
+  const model = withEucharistSteps(found, eucharistForm);
 
   const chapters = await loadSlotChapters(model.slots);
   if (isStale()) return PAGE_TITLE;
@@ -3610,11 +3666,12 @@ async function renderLectionaryView(parsed) {
   // 시각으로 고른 감사성찬례 탭은 주소에서 `office=auto`를 뺀다(ADR-066 §3). 다시 열어도 감사성찬례다
   // 시각으로 고른 전례는 주소에 적는다. 새로 고침, 뒤로 가기, 공유한 링크가 같은 화면을 연다(ADR-074 §5, ADR-083 §2)
   const byTimeSearch = parsed.byTime ? withoutQuery(location.search, ["office"]) : location.search;
-  const own = timedObs ? withObs(byTimeSearch, timedObs) : byTimeSearch;
+  const timedSearch = timedObs ? withObs(byTimeSearch, timedObs) : byTimeSearch;
+  const own = byTimeRite ? withPick(timedSearch, "rite", "1") : timedSearch;
   const search = model.tracks.length > 1 && model.track ? withTrack(own, model.track) : own;
   // 고른 감사성찬례 탭은 이 화면의 주소다. 다시 눌러도 고른 전례일과 독서 세트, 트랙이 그대로이고 방문 기록이 늘지 않는다(코드 리뷰 2026-11-30)
   const path = timedObs ? base : location.pathname;
-  commit(model, lectionaryTabs(base, null, path + search, settingForm(), showsFixed(null)), chapters);
+  commit(model, lectionaryTabs(base, null, path + search, settingForm(), showsFixed(null), eucharistForm), chapters);
   if (path + search !== location.pathname + location.search) history.replaceState(history.state, "", path + search);
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다). 주소를 고쳐 쓴 뒤에 적는다. WebKit은 기록 예산을 넘기면
   // `replaceState`에서 던져 실패 화면이 되는데, 그 앞에서 적으면 실패 화면에서도 이 날로 간다

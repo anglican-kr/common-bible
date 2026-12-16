@@ -806,6 +806,9 @@ test("lectionaryPathOf: 전례독서 화면의 날짜 고르기 — 오늘은 �
   assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", "evening", "rite"), "/lectionary/2027-05-10?office=evening&rite=1");
   assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", "morning", "weekly"), "/lectionary/2027-05-10?office=morning&rite=1&canticles=1");
   assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", null, "weekly"), "/lectionary/2027-05-10");
+  // 감사성찬례 탭은 감사성찬례 설정의 형식으로 연다. 보던 형식과 고른 값은 넘기지 않는다(ADR-086 §2)
+  assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", null, "rite"), "/lectionary/2027-05-10?rite=1");
+  assert.strictEqual(ctx.lectionaryPathOf("2026-11-18", "2026-11-18", null, "rite"), "/lectionary?rite=1");
   // 밤기도 탭에서 연 달력은 그날의 밤기도로 간다. 밤기도는 늘 예식문이라 형식을 적지 않는다(ADR-068 §1)
   assert.strictEqual(ctx.lectionaryPathOf("2027-05-10", "2026-11-18", "compline"), "/lectionary/2027-05-10?office=compline");
   assert.strictEqual(ctx.lectionaryPathOf("2026-11-18", "2026-11-18", "compline", "rite"), "/lectionary?office=compline");
