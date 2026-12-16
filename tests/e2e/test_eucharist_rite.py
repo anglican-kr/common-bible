@@ -616,6 +616,32 @@ def test_propers_sheet_opens_on_the_days_season(mobile_context):
     assert _toggles(page)[0][1] is True
 
 
+def test_propers_sheet_always_opens_at_the_top(mobile_context):
+    """시트는 읽던 자리를 기억하지 않는다. 영성체후기도 시트를 아래로 내려 읽고 닫은 뒤 축복문 시트를 열어도(같은 시트를 다시 열어도) 맨 위의
+    「이 날의 절기」 특정문부터 보인다(사용자 요청 2026-12-16)."""
+    page = mobile_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    body = "#propers-sheet-body"
+    for first, second in (("절기에 맞는 다른 영성체후기도", "절기에 맞는 다른 축복문"),
+                          ("절기에 맞는 다른 영성체후기도", "절기에 맞는 다른 영성체후기도")):
+        _open_sheet(page, first)
+        # 연중주일(선택지 10)을 펼쳐 길게 만들고 아래로 내린다
+        button, _ = _body_of(page, "연중주일")
+        button.click()
+        page.eval_on_selector(body, "b => { b.scrollTop = b.scrollHeight; }")
+        page.wait_for_timeout(100)
+        assert page.eval_on_selector(body, "b => b.scrollTop") > 200
+        page.locator("#propers-sheet-close").click()
+        page.wait_for_selector(f"{SHEET}[hidden]", state="attached")
+        _open_sheet(page, second)
+        assert page.eval_on_selector(body, "b => b.scrollTop") == 0, (first, second)
+        top = page.locator(f"{SHEET} .propers-entry--today .propers-toggle")
+        assert top.get_attribute("aria-expanded") == "true"
+        assert top.bounding_box()["y"] < page.locator("#propers-sheet-header").bounding_box()["y"] + 120
+        page.locator("#propers-sheet-close").click()
+        page.wait_for_selector(f"{SHEET}[hidden]", state="attached")
+
+
 def test_propers_sheet_escape_keeps_its_titles_and_closes(mobile_context):
     """시트 안에서 Esc를 누르면 시트가 닫히고 포커스는 누른 말로 돌아간다. 앱의 Esc 처리(app.js)가 시트의 펼친 제목이나 예식문의 부마다 접기 단추를
     건드리지 않고, 같은 Esc로 열어 둔 ⓘ 안내까지 닫지 않는다(한 번의 Esc는 한 층만). 다시 열면 처음 상태(맨 위만 펼침)다."""

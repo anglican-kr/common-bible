@@ -3585,12 +3585,15 @@ function openPropersSheet(doc, seasonId, part, opener) {
     article.appendChild(group);
   }
   body.appendChild(article);
-  body.scrollTop = 0;
   sheet.style.height = "";
   sheet.style.width = "";
   // 시트는 한 번에 하나: 인용 시트를 그 닫는 길로 먼저 닫는다(포커스 되돌림과 상태 정리가 돈다)
   window.appCitations?.closeCiteSheet();
   overlay.open(opener);
+  // 시트는 읽던 자리를 기억하지 않고 늘 맨 위(이 날의 절기)부터 보인다(사용자 요청 2026-12-16). 숨긴 동안(display: none)에는 scrollTop을
+  // 바꿀 수 없고 다시 보이면 앞의 자리가 남아 있으므로, 연 뒤에 맞추고 다음 프레임에 한 번 더 맞춘다
+  body.scrollTop = 0;
+  requestAnimationFrame(() => { body.scrollTop = 0; });
 }
 
 /**
