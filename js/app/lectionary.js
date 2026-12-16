@@ -272,8 +272,8 @@ const OFFICE_PSALM_OPTIONAL_NOUN = "생략할 수 있는 절";
 // 예식문(ADR-059). 아침기도와 저녁기도 탭의 주소에 `rite=1`이 있으면 예식문 전체이고, 없으면 독서만이다(§1)
 const RITE_LOAD_FAILURE = "예식문을 불러오지 못했습니다";
 // 인쇄된 기호(○, ⦿, ●)는 스크린 리더에 숨기고 누구의 말인지를 읽힌다(§5)
-/** @type {Record<"leader" | "people", string>} */
-const RITE_ROLE = { leader: "인도자", people: "회중" };
+/** @type {Record<"celebrant" | "leader" | "people", string>} */
+const RITE_ROLE = { celebrant: "집전자", leader: "인도자", people: "회중" };
 // 인쇄된 기호마다 CSS가 그리는 원의 모양. 글꼴마다 크기가 달라 글자로 그리지 않는다(css/style.css `.rite-mark--ring`)
 /** @type {Record<string, string>} */
 const RITE_MARK_SHAPE = { "○": "rite-mark--ring", "⦿": "rite-mark--dot", "●": "rite-mark--fill" };
@@ -3116,7 +3116,8 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS) {
       }
       add(box);
     } else if (b.kind === "choice") {
-      add(buildChoiceNav(b.name, b.titles, b.selected, (k) => pickHref(b.param, k), b.param, "rite-choice"));
+      // 성무일과의 칩만 온다. 감사성찬례의 칩(`EucharistPickParam`)은 그 탭의 그리기가 주소를 만든다
+      add(buildChoiceNav(b.name, b.titles, b.selected, (k) => pickHref(/** @type {RitePickParam} */ (b.param), k), b.param, "rite-choice"));
     } else if (b.kind === "numbers") {
       // 번호 단추는 화면의 폭과 상관없이 늘 안내 아래 줄의 왼쪽이다(ADR-068 §3 「번호 단추의 자리」, 사용자 결정 2026-12-06)
       const row = el("div", { className: "rite-pick" });
@@ -3383,7 +3384,9 @@ async function renderFixedRite(id, resolved, date, base, parsed, riteReady, isSt
   const picked = {};
   if (blocks) {
     for (const b of blocks) {
-      if ((b.kind === "choice" || b.kind === "numbers") && b.param !== "invitatory" && b.selected > 0) picked[b.param] = b.selected + 1;
+      if ((b.kind === "choice" || b.kind === "numbers") && b.param !== "invitatory" && b.selected > 0) {
+        picked[/** @type {keyof RitePicks} */ (b.param)] = b.selected + 1;
+      }
     }
   } else Object.assign(picked, parsedPicks);
   /** @param {RitePicks} of  1부터의 차례 */
