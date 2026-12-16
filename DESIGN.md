@@ -331,7 +331,7 @@ HIG의 절제된 깊이 표현이다. 라이트 기준 값이며, **다크에서
 | 구분 탭 | `#division-tabs-slot`, `.top-tabs`, `.top-tab`, `.book-filter-tabs`, `.book-filter-tab` | 성서 목록의 구분 탭과 검색의 책 선택 시트의 탭은 아래 「전례독서 탭 줄」과 같은 모양이다(사용자 결정 2026-12-02). 성서 목록의 탭은 상단 바의 맨 아래 줄(`#division-tabs-slot`)이고 주소를 바꾸는 링크다. 큰 화면의 이어 읽기 배너는 헤더와 탭 줄 사이에 있다. 시트의 탭은 시트 머리 아래의 줄이고, 시트 안에서 책을 바꿔 보이는 단추다(`role="tab"`). 고른 책이 있는 시트의 탭은 이름 뒤에 권수를 `--accent`로 보인다 | ADR-024, ADR-033, ADR-060 |
 | 장 고르기 패널 | `.chapter-popover`, `.popover-grid`, `.popover-item` | 작은 화면은 상단 바 아래로 내려오는 화면 폭의 패널(`.drop-panel`)이고 아래 끝에 양 끝까지 이어지는 선이 있고, 패널이 열린 동안 바탕(`.drop-backing`)이 아래로 `--shadow-3`를 드리운다. 큰 화면은 `--radius-lg` 팝오버. 격자 카드 | ADR-024, ADR-062 §6 |
 | 내려오는 패널 | `.drop-panel`, `.drop-backing`, `.drop-closing`, `html.drop-push` | 작은 화면의 달력과 장 고르기 패널이 함께 쓴다. 상단 바 아래에서 펼쳐지고 화면을 밀어 낸다(`drop-panel.js`). 아래 끝의 선은 양 끝이 투명해지고 그림자는 없다(장 고르기 패널만 다르다) | ADR-058 §3, ADR-062 §6 |
-| 바텀 시트 / 사이드 패널 | `#cite-sheet`, `#bookmark-drawer`, `.book-filter-sheet`, `#audio-sheet`, `.sheet-close` | 작은 화면: 하단 시트(상단 `--radius-xl`, `--shadow-sheet`, 핸들, 높이 드래그 리사이즈, 안전 영역). 놓은 높이가 화면의 30%보다 낮으면 30%로 돌아오고 20%보다 낮으면 닫힌다. 책 선택 시트만 칩 두 줄과 「적용」 단추가 보이는 높이로 돌아오고(ADR-033), 플레이어 시트는 내용 높이로 돌아온다(ADR-073 §5). 큰 화면: 우측 패널(`--shadow-drawer`, 마우스를 쓰면 좌측 가장자리 폭 리사이즈). 머리의 오른쪽 끝에 「닫기」 글자 단추(`.sheet-close`)를 둔다(「시트 vs 모달」) | ADR-022·032 |
+| 바텀 시트 / 사이드 패널 | `#cite-sheet`, `#bookmark-drawer`, `.book-filter-sheet`, `#audio-sheet`, `#propers-sheet`, `.sheet-close` | 작은 화면: 하단 시트(상단 `--radius-xl`, `--shadow-sheet`, 핸들, 높이 드래그 리사이즈, 안전 영역). 놓은 높이가 화면의 30%보다 낮으면 30%로 돌아오고 20%보다 낮으면 닫힌다. 책 선택 시트만 칩 두 줄과 「적용」 단추가 보이는 높이로 돌아오고(ADR-033), 플레이어 시트는 내용 높이로 돌아온다(ADR-073 §5). 큰 화면: 우측 패널(`--shadow-drawer`, 마우스를 쓰면 좌측 가장자리 폭 리사이즈). 머리의 오른쪽 끝에 「닫기」 글자 단추(`.sheet-close`)를 둔다(「시트 vs 모달」) | ADR-022·032 |
 | 모달 | install/update/disconnect/bookmark 다이얼로그 | 중앙 정렬, `--radius-modal`, `--shadow-4`, scrim `rgba(0,0,0,.45)`. 연결 해제, 업데이트, 북마크 대화상자(이동 제외)의 높이는 보이는 화면에서 위아래 16px(안전 영역이 더 크면 안전 영역)을 뺀 데까지이고, 넘치는 내용은 안에서 스크롤한다(known-issues §94). 업데이트 모달은 그보다 낮게 화면 높이의 70%까지다(낮은 화면에서는 22rem까지는 쓴다, 사용자 요청 2026-12-11) | ADR-008 |
 | 툴팁(주석) | `.note-tooltip`, `.note-anchor`(※) | 클릭 트리거, footnote 패턴 | ADR-022·027 |
 | 인용 칩 | `.cite-chip`, `.cite-chip-label` | 옅은 회색 칩, 클릭하면 인용 시트. 앞 절을 고르거나 강조하면 같은 배경색을 받는다 | ADR-022 |
@@ -353,6 +353,7 @@ HIG의 절제된 깊이 표현이다. 라이트 기준 값이며, **다크에서
 | 북마크 선택 바 | `#bm-select-bar` | 절 선택 바와 글래스와 치수를 공유한다. 행 앞의 선택 원(`.bm-select-circle`)과 하단의 **공유, 이동, 삭제 알약 버튼(내용 폭에 맞춤)과 취소 원형**으로 이루어진다(삭제만 danger). 모바일 전용이다 | ADR-029 |
 | 북마크 이동 모달 | `#bm-move-modal` | 폴더 목록 선택기(새 폴더, 최상위, 폴더들). 탭하면 즉시 이동한다. chapter-delete 모달과 같은 카드 계열이다 | ADR-029 |
 | 오디오 바 | `#audio-bar`, `.audio-play-btn`, `.audio-open-btn`, `.audio-title`, `.audio-time`, `.audio-line`, `.audio-timer-badge` | 재생 단추(44px, `--theme` 채움)와 플레이어 열기 단추 둘이다. 열기 단추는 장 이름(`--font-sm`, 굵기 600), 시간(`--font-2xs`, `--text-secondary`), 그 아래 진행선(3px, 채움 `--accent`, 보이기만 한다), 오른쪽 끝의 위로 펼침 표시(`--text-tertiary`)다. 타이머가 켜져 있으면 펼침 표시 앞에 달과 남은 분(「28분」, `--accent`, 굵기 600). 좁으면 시간부터 숨겨 장 이름을 6rem 이상 남긴다(규칙은 `docs/topics/audio.md` 「오디오 바에 보이는 것」) | ADR-030 §5(자리), ADR-073 §5 |
+| 특정문 시트 | `#propers-sheet`, `.rite-propers-link`, `.propers-group-h`, `.propers-toggle`, `.propers-today`, `.propers-option` | 감사성찬례 예식문의 붉은 안내 안 「절기에 맞는 다른 …」은 안내의 글 그대로 밑줄을 그은 단추이고(`aria-haspopup="dialog"`, 글 안의 단추라 누르는 자리는 글줄 높이), 누르면 인용 시트와 같은 틀의 시트가 열린다. 본문은 특정문의 제목 줄 목록이다. 제목 줄은 폭 전체의 단추(높이 44px 이상, 산세리프 `--font-base` 굵기 600)이고 오른쪽 끝의 꺾쇠는 부마다 접기 단추(`.rite-part-fold`)와 같다. 맨 위 줄에는 작은 표시 「이 날의 절기」(`--accent` 글자, `--bg-card` 바탕, `--radius-xs`)가 있다. 묶음 이름은 `--font-xs`, `--text-secondary`다. 펼친 글은 예식문과 같은 `.rite-line`, `.rite-rubric`이고 선택지의 번호와 이름 줄은 `--font-sm` `--text-secondary`다. 줄 사이는 `--border` 선이다. 마우스를 올렸을 때의 꺾쇠 색과 밑줄 굵기는 `@media (hover: hover)` 안에 둔다 | ADR-086 §9 |
 | 플레이어 시트 | `#audio-sheet`, `.audio-sheet-progress`, `.audio-sheet-transport`, `.audio-sheet-play`, `.audio-sheet-speed`, `.audio-sheet-timer`, `.audio-timer-picker` | 바텀 시트 / 사이드 패널(뒤를 가리지 않는다). 내용만큼 높다. 위에서부터 장 이름과 「닫기」, 재생 위치 막대와 양 끝의 지난 시간과 전체 길이, 앞 장(44px), 큰 재생 단추(68px, `--theme` 채움), 다음 장(44px), 맨 아래 큰 칸 둘(재생 속도, 타이머. 테두리 `--border`, `--radius-lg`). 켜진 타이머 칸은 `--accent` 테두리와 옅은 칠이다. 타이머 칸을 누르면 그 줄 자리에 고르기(끄기, 30분, 1시간, 1.5시간, 2시간. 한 줄에 같은 너비, 글이 들어가지 않으면 다음 줄로. 고른 것은 `--accent` 채움)가 나온다. 아이콘은 `headerIcon`의 `chapterPrev`, `chapterNext`, `moon`, `chevronUp` | ADR-073 §5 |
 | 상태 메시지 | `.loading`, `.cite-sheet-loading`, `.cite-sheet-error` | 중앙 정렬, `--text-secondary`(로딩)/`--danger-text`(에러), 산세리프 | — |
 | 빈 상태 | `.search-empty`, `.search-empty-state`, `.bm-empty` | 아이콘, 제목(`--font-xl`), 부제를 중앙 정렬 | ADR-030 |
@@ -427,8 +428,8 @@ HIG의 절제된 깊이 표현이다. 라이트 기준 값이며, **다크에서
 
 ### 시트 vs 모달 (HIG)
 
-- **바텀 시트**: 콘텐츠의 연장이다. 세 표면이 같은 패턴을 공유한다. 인용(`#cite-sheet`), 북마크
-  드로어(`#bookmark-drawer`), 검색 책 범위 선택기(`.book-filter-sheet`)다. 작은 화면에서는
+- **바텀 시트**: 콘텐츠의 연장이다. 네 표면이 같은 패턴을 공유한다. 인용(`#cite-sheet`), 북마크
+  드로어(`#bookmark-drawer`), 검색 책 범위 선택기(`.book-filter-sheet`), 감사성찬례 예식문의 특정문 시트(`#propers-sheet`)다. 작은 화면에서는
   화면 하단에 붙는 시트이며, 상단 **핸들**과 높이 드래그 리사이즈, 안전 영역 하단 패딩이 있고
   아래에서 위로 슬라이드 인한다(`bm-drawer-in-up`). **큰 화면(앱 화면이 폭 700px 이상이고 높이 600px 이상,
   ADR-050 §2)에서는 우측 사이드 패널로 바뀐다**(`top:2.5vh`, `height:95vh`, `--shadow-drawer`,
