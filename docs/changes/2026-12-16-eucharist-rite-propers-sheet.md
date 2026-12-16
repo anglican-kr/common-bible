@@ -1,4 +1,5 @@
 ---
+pr: 981
 date: 2026-12-16
 branch: feat/eucharist-rite-propers-sheet
 title: "feat: 감사성찬례 예식문의 절기에 맞는 다른 글 시트"
