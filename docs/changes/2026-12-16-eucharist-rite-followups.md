@@ -1,7 +1,8 @@
 ---
+pr: 979
 date: 2026-12-16
 branch: feat/eucharist-rite-followups
-title: "feat: 감사성찬례 예식문 후속(설정 하나, 칩 정리, 성 토요일 안내)"
+title: "feat: 감사성찬례 예식문 후속"
 ---
 
 ## 요약
