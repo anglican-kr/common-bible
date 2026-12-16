@@ -681,7 +681,8 @@ def test_narrow_row_follows_the_pressed_tab(browser):
         page.wait_for_timeout(100)
         before = page.eval_on_selector(ROW, "n => n.scrollLeft")
         assert before == push, f"탭 줄이 옆으로 밀리지 않는다: {before}"
-        for key, url in (("evening", f"{BASE}/{DAY}?office=evening&rite=1"), ("eucharist", f"{BASE}/{DAY}")):
+        # 감사성찬례 탭도 설정 「전례/예식문 보기」를 따른다(ADR-086 §1, 2026-12-16)
+        for key, url in (("evening", f"{BASE}/{DAY}?office=evening&rite=1"), ("eucharist", f"{BASE}/{DAY}?rite=1")):
             page.evaluate(TRACE_ROW)
             _press_visible_part(page, key)
             page.wait_for_url(url)
