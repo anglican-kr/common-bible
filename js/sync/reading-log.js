@@ -113,8 +113,19 @@
    * @returns {Promise<{ id: string, entries: ReadingLogEntry[] }>}
    */
   function snapshot(legacy) {
+    return snapshotIn(USER_DATA_DB, legacy);
+  }
+
+  /**
+   * snapshot's body on the DB `spec` names. Only the dev 「드라이브 확인」 (js/app/drive-check.js) passes another spec: a
+   * scratch DB of USER_DATA_DB's schema, to time this very code on a device (5단계 계획 「먼저 확인할 것」 1).
+   * @param {IdbSpec} spec
+   * @param {unknown} legacy
+   * @returns {Promise<{ id: string, entries: ReadingLogEntry[] }>}
+   */
+  function snapshotIn(spec, legacy) {
     const I = globalThis.bibleIdb, S = window.syncStoreV2;
-    return I.withDB(USER_DATA_DB, async (db) => {
+    return I.withDB(spec, async (db) => {
       const tx = db.transaction([LOG_STORE, META_STORE], "readwrite");
       const committed = I.done(tx);
       // A request's own error is the one to report; a commit failure after them is still thrown below.
@@ -156,7 +167,7 @@
     return window.syncStoreV2.mergeLog(values, []);
   }
 
-  window.readingLog = { USER_DATA_DB, putMany, moveEntry, snapshot, all, hasIndexedDB };
+  window.readingLog = { USER_DATA_DB, putMany, moveEntry, snapshot, all, hasIndexedDB, _snapshotIn: snapshotIn };
 })();
 
 // Marker so TypeScript treats this file as an ES module, as the other sync files (store-v2.js).

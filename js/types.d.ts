@@ -417,6 +417,8 @@ export interface ReadingLogApi {
   moveEntry: (entry: ReadingLogEntry) => Promise<boolean>;
   /** One read-write transaction: the DB id (made when missing), the old field's entries the DB lacks put, every entry in merge order. Rejects on failure. */
   snapshot: (legacy: unknown) => Promise<{ id: string; entries: ReadingLogEntry[] }>;
+  /** snapshot on the DB `spec` names; only the dev 「드라이브 확인」 passes a scratch DB of USER_DATA_DB's schema. */
+  _snapshotIn: (spec: IdbSpec, legacy: unknown) => Promise<{ id: string; entries: ReadingLogEntry[] }>;
   /** Every entry, read-only, in merge order. */
   all: () => Promise<ReadingLogEntry[]>;
   /** The page has indexedDB; false: the cycle and countVisit keep the log in the old field (해석 7). */

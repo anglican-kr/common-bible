@@ -164,3 +164,16 @@ test("hasIndexedDB is false on a page with no indexedDB, and moveEntry there nei
   assert.equal(localStorage.getItem(DOC_KEY), before);
   assert.deepEqual(logEntries, []);
 });
+
+test("_snapshotIn runs snapshot on another DB of the same schema and leaves bible-user-data untouched", async () => {
+  const { readingLog, fakeDb } = loadReadingLog();
+  await readingLog.putMany([[10, "gen", 1, 0]]);
+  const spec = { ...readingLog.USER_DATA_DB, name: "bible-check-idb" };
+  const snap = await readingLog._snapshotIn(spec, [[5, "exo", 2, 0]]);
+  assert.deepEqual(plain(snap.entries), [[5, "exo", 2, 0]]);
+  assert.deepEqual([...fakeDb._peek("bible-check-idb", META).keys()], ["db"]);
+  assert.equal((await readingLog._snapshotIn(spec, [])).id, snap.id, "식별자가 저장된다");
+  assert.deepEqual(keysOf(fakeDb), ['[10,"gen",1,0]'], "사용자 자료 DB의 건은 그대로다");
+  assert.equal(fakeDb._peek(DB, META).size, 0, "사용자 자료 DB에 식별자를 만들지 않는다");
+  for (const store of [LOG, META, "uploaded"]) assert.ok(fakeDb._peek("bible-check-idb", store), `${store} 저장소가 없다`);
+});

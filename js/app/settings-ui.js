@@ -1211,6 +1211,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         id: Math.random().toString(36).slice(2, 10),
         net: [connection?.type, connection?.effectiveType].filter(Boolean).join(" ") || undefined,
+        // The read-log DB timing runs on a scratch DB through reading-log.js's own snapshot code (drive-check.js runDbCheck).
+        db: window.readingLog?.hasIndexedDB()
+          ? { readingLog: window.readingLog, idb: globalThis.bibleIdb, indexedDB, now: () => performance.now() }
+          : undefined,
         progress: (step) => {
           driveCheck.step = step;
           renderDriveCheck();

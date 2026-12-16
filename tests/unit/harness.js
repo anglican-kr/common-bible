@@ -356,6 +356,15 @@ function makeFakeIndexedDB() {
   }
 
   const indexedDB = {
+    // Deletes at once (no connection is held across awaits here, so the real one's `blocked` does not arise).
+    deleteDatabase(name) {
+      const req = { result: undefined, error: null, onsuccess: null, onerror: null, onblocked: null };
+      Promise.resolve().then(() => {
+        databases.delete(name);
+        if (req.onsuccess) req.onsuccess({ target: req });
+      });
+      return req;
+    },
     open(name, version) {
       const req = {
         result: null, error: null,
@@ -399,6 +408,8 @@ function makeFakeIndexedDB() {
       return rec ? rec.stores.get(storeName) : undefined;
     },
     _reset: () => databases.clear(),
+    /** The names of the DBs that exist. */
+    _names: () => [...databases.keys()].sort(),
     /** The next read-write transaction aborts while committing, as on a full disk. */
     _failNextCommit: () => { failCommits++; },
     /** Every open of this DB fails (UnknownError) until _allowOpens. @param {string} name */
