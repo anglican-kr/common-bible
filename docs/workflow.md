@@ -55,7 +55,7 @@
 - 배포 순서는 CLAUDE.md 「데이터 수정과 릴리스」에 있다. 배포 시점은 사용자가 정한다.
 - **운영 배포**(ADR-072 §1, §3, §4): dev에서 main으로 PR을 열어 검사만 통과시키고, main을 dev의 끝 커밋으로 앞당긴다(ADR-051 §3). 이 PR은 머지 단추로 머지하지 않는다. squash 머지는 main에 새 커밋을 만들어 dev와 갈라지게 한다. 끝 커밋이 문서나 데이터 포인터 커밋이어도 빌드 커밋이 같으므로 dev에서 확인한 빌드가 운영에 나간다.
   - main을 앞당기면 CI `deploy-prod.yml`이 빌드한 뒤 환경 `prod`의 승인을 기다린다. 운영 배포는 GitHub에서 승인해야 끝난다. 승인 요청은 GitHub 알림으로 온다. 승인은 저장소의 Actions 탭에서 그 실행을 열면 실행 화면에 뜨는 승인 요청에서 하고, 알림 메일의 링크나 GitHub 모바일 앱의 알림으로 그 화면에 갈 수 있다. 승인자는 실행 요약의 빌드 식별자를 dev.anglican.kr의 설정 화면에서 확인한 것과 비교한다. 같으면 앱 파일이 같고, 다르면 dev.anglican.kr에서 다시 확인한다. 진행은 `gh run list --workflow deploy-prod.yml`로 본다.
-  - 배포와 검증이 끝나면 워크플로가 main의 커밋에 정식 태그와 Release를 만든다.
+  - 배포와 검증이 끝나면 워크플로가 main의 커밋에 정식 태그와 Release를 만들고, 그 버전 이하의 pre-release를 지운다. 태그는 남긴다(ADR-072 §3, 2026-12-17). 지우는 단계(「pre-release 정리」)는 실패해도 잡을 멈추지 않고, 남은 것은 다음 릴리스 때 함께 지운다.
   - 정식 태그가 이미 있을 때: main을 태그 뒤의 문서나 데이터 포인터 커밋으로만 앞당겼으면 그 빌드는 이미 Release했으므로 배포하지 않는다. 승인 요청이 없고 운영은 그대로이며, 실행은 알림과 함께 통과로 끝난다. 운영을 되돌린 뒤 이 빌드로 돌아가려면 `rollback.yml`을 `app-prod`로 실행한다. 이미 Release한 버전의 빌드가 바뀌었으면 빌드 잡이 승인 전에 멈춘다. 버전을 올린다(ADR-072 §3의 표).
   - 노트가 없으면(그 버전의 원장이나 「릴리스 노트 초안」 절이 없으면) 빌드 잡이 승인 전에 멈춘다. 머지한 원장은 고칠 수 없으므로, 머리말에 `branch: release/X.Y.Z`와 `tag_title`을 적고 그 절을 담은 새 원장을 dev에 머지한 뒤 main을 다시 앞당긴다. 새 push가 새 실행을 시작한다. 그 실행을 다시 실행해도 같은 커밋을 빌드해 새 원장을 보지 못한다.
     - 같은 버전의 원장이 여럿이면 머리말의 `date`가 가장 늦은 것을 쓰고, 날짜가 같으면 파일 이름이 사전순으로 뒤인 것을 쓴다. 옛 원장과 같은 날 쓰면 파일 이름이 뒤에 오게 짓는다. `2026-12-06-release-2.3.13.md` 뒤에는 `2026-12-06-release-notes-2.3.13.md`가 오고, `2026-12-06-release-2.3.13-notes.md`는 앞에 온다.
@@ -91,8 +91,9 @@
   - `changelog.py`: 릴리스 노트용 변경 목록이다. 앱 git log와 data 서브모듈의 비교를 함께 보며, `--generate-notes`를 대신한다.
   - `release_notes.py`: 릴리스 PR 원장(머리말 `branch: release/X.Y.Z`)에서 「릴리스 노트 초안」 절을 찍는다. `--tag-title`이면 머리말의 `tag_title`만 찍는다. 원장이나 절이 없으면 종료 코드 3이다. 배포 워크플로가 태그와 Release의 노트를 만들 때 쓴다(ADR-072 §3).
   - `publish_release.sh`: 태그와 Release를 만든다(`<태그> <커밋> <pre|final> <노트 파일> [제목]`). `gh api`만 쓰고, 태그가 이미 있으면 옮기지 않는다. 같은 커밋의 태그면 빠진 Release만 만든다. pre는 노트의 비교 링크 끝(`...X.Y.Z`)을 빌드 태그(`X.Y.Z.N`)로 바꾼다. 정식 태그는 운영 배포가 끝나야 생겨 그 전에는 링크가 열리지 않았다(PR #952 리뷰). 배포 워크플로의 쓰기 잡이 이 파일 하나만 받아 실행한다.
+  - `prune_prereleases.sh`: 정식 Release를 만든 뒤 그 버전 이하의 pre-release를 지운다(`<버전 X.Y.Z>`). 이름이 빌드 태그(`X.Y.Z.N`, 옛 `X.Y.Z-<앱 커밋>`)인 것만 지우고 태그는 남긴다. 그 버전의 정식 Release가 없으면 아무것도 지우지 않고 멈춘다. 운영 배포 워크플로의 `release` 잡이 `publish_release.sh` 다음에 받아 실행한다.
   - `deploy_plan.sh`: dev에 들어온 push가 새 빌드 커밋을 담는지 보고 `deploy=true`나 `deploy=false`를 찍는다(`<before> <빌드 커밋>`). 판정할 수 없으면 `true`다.
-  - 세 스크립트의 시험은 `tests/unit/publish_release.test.js`, `tests/unit/deploy_plan.test.js`, `scripts/test_release_notes.py`다. 파이썬 시험은 `python3 -m unittest discover -s scripts -p 'test_*.py'`로 실행한다.
+  - 네 스크립트의 시험은 `tests/unit/publish_release.test.js`, `tests/unit/prune_prereleases.test.js`, `tests/unit/deploy_plan.test.js`, `scripts/test_release_notes.py`다. 파이썬 시험은 `python3 -m unittest discover -s scripts -p 'test_*.py'`로 실행한다.
   - `serve.py`: History API 경로를 아는 로컬 서버다. e2e는 이 서버를 8080에 띄워 돌린다.
   - `generate_splash.py`: iOS 스플래시 이미지를 만든다(ADR-007).
   - `lock_merged_ledgers.sh`: 머지된 원장을 로컬에서 읽기 전용으로 잠근다. `npm test` 앞과 PR 생성 뒤에 자동으로 돌고, 클론마다 다시 설정해야 한다.

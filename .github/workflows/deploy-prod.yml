@@ -71,8 +71,9 @@ name: Deploy prod
 #     태그가 없는 채 main을 같은 버전의 빌드 도구만 바꾼 커밋으로 앞당기면, build 잡은 정식 태그가 없어 막지 못하고
 #     promote-ci도 앱 커밋이 같아 막지 못한다. 그러면 빌드 도구만 바꾼 빌드가 기존 버전으로 운영에 나간다(ADR-052 §2가
 #     막으려는 일).
-#   Re-run은 그 커밋의 워크플로와 스크립트를 실행하므로, 이 파일이나 `publish_release.sh`를 고친 내용은 그 실행에
-#   적용되지 않는다.
+#     그 잡의 「pre-release 정리」 단계는 실패해도 잡을 멈추지 않는다. 지우지 못한 pre-release는 다음 릴리스 때 함께 지운다.
+#   Re-run은 그 커밋의 워크플로와 스크립트를 실행하므로, 이 파일이나 `publish_release.sh`, `prune_prereleases.sh`를
+#   고친 내용은 그 실행에 적용되지 않는다.
 #
 # **실행이 겹칠 때.** 배포 잡(deploy, retry)은 동시 실행 묶음 `deploy-prod`에서 차례로 돈다. GitHub는 이 묶음에서
 # 기다리는 잡을 하나만 남기고, 나중에 들어온 잡이 먼저 기다리던 잡을 취소한다. 그래서 실제로 배포할 잡만 묶음에
@@ -496,3 +497,18 @@ jobs:
           else
             bash "$script" "$VERSION" "$GITHUB_SHA" final "$dir/notes.md"
           fi
+
+      # 정식 Release를 만든 뒤 그 버전 이하의 pre-release를 지운다. 태그는 남긴다(ADR-072 §3, 사용자 결정 2026-12-17).
+      # 정리일 뿐이라 실패해도 이 잡은 성공으로 끝나고 단계에 경고가 남는다. 지우지 못한 것은 다음 릴리스 때 함께 지운다.
+      # 앞 단계처럼 저장소를 체크아웃하지 않고 이 실행의 커밋에서 스크립트 파일 하나만 받는다.
+      - name: pre-release 정리
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.deploy.outputs.version || needs.retry.outputs.version }}
+        run: |
+          if ! [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::버전이 X.Y.Z가 아닙니다: $VERSION"; exit 1; fi
+          script="$RUNNER_TEMP/prune_prereleases.sh"
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/scripts/prune_prereleases.sh?ref=$GITHUB_SHA" > "$script"
+          bash "$script" "$VERSION"
