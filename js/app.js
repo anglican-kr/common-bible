@@ -11,7 +11,7 @@
 // DOMContentLoaded bootstrap that kicks off route() and the deferred
 // init chain. Everything else lives in js/app/*.js or js/sync/*.js.
 
-const { _$, el, releaseUrl, versionLabel, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
+const { _$, el, releaseUrl, shownVersion, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
 const { watchBar } = window.appBars;
 const {
   loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes, loadAutoUpdate,
@@ -349,14 +349,15 @@ function showUpdateNotesStatus(text, busy) {
 
 /**
  * Open the dialog for the waiting worker: the title and the link at once, the notes when they arrive (ADR-075 §1, §3).
- * The title and link follow the old toast's rules: the build id "X.Y.Z.N" when its number is known, and the build's
- * pre-release on a dev host, the version's Release elsewhere (ADR-063 §1, ADR-070 §4).
+ * The title and link follow the old toast's rules on a dev host: the build id "X.Y.Z.N" when its number is known, and
+ * the build's pre-release. Elsewhere the title is the version alone and the link the version's Release (ADR-063 §1,
+ * ADR-070 §4: production always ships build 1, 사용자 결정 2026-12-17).
  * @param {ServiceWorker} waitingSW
  * @param {string} version
  * @param {number} build
  */
 function openUpdateDialog(waitingSW, version, build) {
-  const label = versionLabel(version, build);
+  const label = shownVersion(version, build, location.hostname);
   $updateTitle.textContent = label ? `새 버전 ${label}` : "새 버전";
   $updateLink.href = releaseUrl(version, build, location.hostname);
   showUpdateNotesStatus(UPDATE_NOTES_LOADING, true);

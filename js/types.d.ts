@@ -1573,6 +1573,8 @@ export interface AppHelpers {
   releaseUrl: (version: string | null | undefined, build: unknown, hostname: string) => string;
   /** 빌드 식별자 — `build`가 양의 정수면 「2.3.12.3」, 아니면 버전만(ADR-070 §1). */
   versionLabel: (version: string, build: unknown) => string;
+  /** 화면에 보이는 앱 버전 — dev 호스트는 빌드 식별자, 운영은 버전만(ADR-070 §4). */
+  shownVersion: (version: string, build: unknown, hostname: string) => string;
   _$: (id: string) => HTMLElement;
   chUnit: (bookId: string) => string;
   /** 단위를 이름으로 쓰는 자리의 낱말 — 「장」, 「편」, 송가는 「송가」(ADR-047 §3). */
