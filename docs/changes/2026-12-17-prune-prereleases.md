@@ -1,5 +1,6 @@
 ---
 date: 2026-12-17
+pr: 996
 branch: feat/prune-prereleases
 title: "feat: 정식 Release 뒤에 pre-release 지우기"
 ---
