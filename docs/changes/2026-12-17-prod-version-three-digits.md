@@ -1,5 +1,6 @@
 ---
 date: 2026-12-17
+pr: 995
 branch: feat/prod-version-three-digits
 title: "feat: 운영 화면의 앱 버전에서 빌드 번호 빼기"
 ---
