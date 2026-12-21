@@ -1,4 +1,5 @@
 ---
+pr: 1002
 date: 2026-12-21
 branch: feat/note-tooltip-body-only
 title: "feat: 주석 툴팁에서 누른 어절 표시 빼기"
