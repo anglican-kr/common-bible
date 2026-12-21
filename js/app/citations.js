@@ -423,7 +423,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   let _tooltipSizeObserver = null;
   /** Stops following the top bar's size (bars.js `onBarResize`). @type {(() => void) | null} */
   let _stopFollowingBar = null;
-  // Truncate anchor label in tooltip if it exceeds this many characters.
+  // Truncate the tooltip's label if it exceeds this many characters.
   const TOOLTIP_ANCHOR_MAX = 18;
 
   function _ensureNoteTooltip() {
@@ -498,29 +498,33 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
    * ESC or outside-click (wired by initCiteSheet) or a route change
    * (routing.js route() → hideNoteTooltip).
    *
-   * Long anchor labels are truncated with an ellipsis so the tooltip header
-   * stays readable.
+   * A non-empty `label` goes before the body in bold, then " — ". Only the
+   * parallel ※ passes one (its range, parallels.js): it says what the tapped
+   * mark does not. A note passes "" and shows its body alone — the word it is
+   * on is right there in the text (사용자 결정 2026-12-21, #1001). A long label
+   * is truncated with an ellipsis so the tooltip stays readable.
    *
    * `body` may be a plain string OR an array of strings/DOM nodes so callers
    * (e.g. parallels.js) can inject inline link elements into the tooltip.
-   * Plain string bodies prepend " — "; array bodies start with " — " then
-   * append each item verbatim (no further punctuation).
+   * Array items are appended verbatim (no further punctuation).
    *
    * @param {HTMLElement} anchorEl
-   * @param {string} anchor
+   * @param {string} label
    * @param {string | ReadonlyArray<string | HTMLElement>} body
    */
-  function openNoteTooltip(anchorEl, anchor, body) {
+  function openNoteTooltip(anchorEl, label, body) {
     const tt = _ensureNoteTooltip();
     clearNode(tt);
-    const labelText = anchor.length > TOOLTIP_ANCHOR_MAX
-      ? anchor.slice(0, TOOLTIP_ANCHOR_MAX - 1) + "…"
-      : anchor;
-    tt.appendChild(el("strong", { className: "note-tooltip-anchor" }, labelText));
-    if (typeof body === "string") {
-      tt.appendChild(document.createTextNode(" — " + body));
-    } else {
+    if (label) {
+      const labelText = label.length > TOOLTIP_ANCHOR_MAX
+        ? label.slice(0, TOOLTIP_ANCHOR_MAX - 1) + "…"
+        : label;
+      tt.appendChild(el("strong", { className: "note-tooltip-anchor" }, labelText));
       tt.appendChild(document.createTextNode(" — "));
+    }
+    if (typeof body === "string") {
+      tt.appendChild(document.createTextNode(body));
+    } else {
       for (const part of body) {
         if (typeof part === "string") tt.appendChild(document.createTextNode(part));
         else if (part) tt.appendChild(part);
@@ -1335,9 +1339,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
           openCiteSheet(src, parallels, tradition, target);
         } else if (target.classList.contains("note-anchor") && _citesShown()) {
           e.preventDefault();
-          const anchor = target.getAttribute("data-note-anchor") || target.textContent || "";
-          const body   = target.getAttribute("data-note-body")   || "";
-          openNoteTooltip(target, anchor, body);
+          openNoteTooltip(target, "", target.getAttribute("data-note-body") || "");
         }
       }
     });
@@ -1365,9 +1367,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       // on it is a click on the text and falls through to the outside-click close below.
       const noteBtn = target.closest(".note-anchor");
       if (noteBtn instanceof HTMLElement && _citesShown()) {
-        const anchor = noteBtn.getAttribute("data-note-anchor") || noteBtn.textContent || "";
-        const body   = noteBtn.getAttribute("data-note-body")   || "";
-        openNoteTooltip(noteBtn, anchor, body);
+        openNoteTooltip(noteBtn, "", noteBtn.getAttribute("data-note-body") || "");
         return;
       }
 

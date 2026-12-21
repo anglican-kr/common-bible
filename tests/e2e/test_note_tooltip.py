@@ -10,6 +10,8 @@
 화면이 바뀌면 툴팁이 닫히고, 표지를 따라가던 스크롤과 창 크기 감시, 크기 감시도 함께 풀린다(`routing.js`의 `route()`가
 `citations.js`의 `hideNoteTooltip`을 부른다, known-issues §50). 새 화면을 받는 동안 옛 화면에서 연 툴팁도 새 화면이 그려지면
 닫힌다(`route()`가 끝날 때 표지가 사라진 툴팁만 닫는다).
+
+주석 툴팁은 주석 본문만 보인다. 병행 ※의 툴팁만 이 장에서 병행하는 범위를 본문 앞에 둔다(사용자 결정 2026-12-21, #1001).
 """
 import pytest
 
@@ -652,5 +654,62 @@ def test_tab_skips_a_next_stop_that_cannot_take_focus(browser):
         page.keyboard.press("Tab")
         assert page.evaluate(_FOCUS_IN, [".parallel-anchor[data-parallel-range='5:14-16']", PARALLEL_REF]) == \
             ".parallel-anchor[data-parallel-range='5:14-16']"
+    finally:
+        ctx.close()
+
+
+# 툴팁의 글과 굵은 제목(없으면 None)
+_TOOLTIP_TEXT = """() => {
+  const tt = document.getElementById('note-tooltip');
+  const label = tt.querySelector('.note-tooltip-anchor');
+  return { text: tt.textContent, label: label ? label.textContent : null };
+}"""
+
+
+@pytest.mark.parametrize("path, mark, keyboard", [
+    ("1kgs/5", ANCHOR, False),                        # 어절 주석 「사천」을 누른다
+    ("1chr/15", ".note-anchor--variant", True),       # 22절 끝의 ※에서 Enter를 누른다
+], ids=["word-click", "variant-enter"])
+def test_note_tooltip_shows_the_body_alone(browser, path, mark, keyboard):
+    """주석 툴팁은 주석 본문만 보인다. 누른 어절이나 ※를 본문 앞에 굵게 되풀이하지 않는다(사용자 결정 2026-12-21, #1001).
+    그전에는 「사천 — “사만”이라고 옮길 수도 있다.」처럼 보였다. 누르기와 Enter는 처리기가 따로라 둘 다 본다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/{path}")
+        # ※ 상자는 높이가 0이라 Playwright의 「보임」 판정을 통과하지 못한다. 붙었는지만 기다리고 Enter로 연다.
+        page.wait_for_selector(mark, state="attached", timeout=10_000)
+        target = page.locator(mark).first
+        body = target.get_attribute("data-note-body")
+        assert body
+        if keyboard:
+            target.focus()
+            page.keyboard.press("Enter")
+        else:
+            target.click()
+        page.wait_for_function(NOTE_TOOLTIP_OPEN)
+        assert page.evaluate(_TOOLTIP_TEXT) == {"text": body, "label": None}
+    finally:
+        ctx.close()
+
+
+def test_parallel_tooltip_keeps_its_range(browser):
+    """병행 ※의 툴팁은 이 장에서 병행하는 범위를 본문 앞에 남긴다(「5:1-10 — 1역대 11:1-9」). 누른 ※를 되풀이하는 것이
+    아니라 ※만으로는 알 수 없는 범위를 알려 주기 때문이다(#1001)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/2sam/5")
+        page.wait_for_selector(PARALLEL, state="attached", timeout=10_000)
+        page.locator(PARALLEL).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function(NOTE_TOOLTIP_OPEN)
+        got = page.evaluate(_TOOLTIP_TEXT)
+        assert got["label"] == "5:1-10", got
+        assert got["text"].startswith("5:1-10 — 1역대 11:1-9"), got
     finally:
         ctx.close()
