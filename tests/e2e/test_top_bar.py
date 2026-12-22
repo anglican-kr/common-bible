@@ -406,9 +406,11 @@ def test_long_title_without_a_short_form_is_cut_instead_of_covering_the_bar(brow
         assert page.evaluate("() => { const t = document.getElementById('page-title'); return t.scrollWidth > t.clientWidth; }")
         assert page.evaluate("() => getComputedStyle(document.getElementById('page-title')).textOverflow") == "ellipsis"
         assert c["scrollWidth"] == 1000, c
-        # 좁아진 검색창 안에서도 책 선택 단추(깔때기)는 잘리지 않는다
-        funnel, zone = _box(page, "#search-bar .token-funnel"), _box(page, "#search-bar .token-zone")
-        assert zone["left"] <= funnel["left"] and funnel["right"] <= zone["right"] + 0.5, (funnel, zone)
+        # 좁아진 검색창 안에서도 돋보기와 검색어 지우기 단추는 잘리지 않는다(ADR-091 §1)
+        bar = _box(page, "#search-bar")
+        for sel in ("#search-bar > .search-field-icon", "#search-clear"):
+            b = _box(page, sel)
+            assert bar["left"] <= b["left"] and b["right"] <= bar["right"] + 0.5, (sel, b, bar)
     finally:
         ctx.close()
 
