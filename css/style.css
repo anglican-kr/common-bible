@@ -1670,6 +1670,8 @@ html.page-zoomed .cal-picker-body { touch-action: auto; }
 #app:has(.calendar) { padding-top: var(--space-4); }
 /* 목록은 좌우 여백 없이 화면 끝까지 줄을 그린다. 날짜 칸이 화면 왼쪽 끝에 붙는다(사용자 결정 2026-11-27). */
 #app:has(.cal-list) { padding-left: 0; padding-right: 0; }
+/* 큰 화면의 월간 표는 읽기 칸보다 넓게 쓴다. PC(1280px)에서 칸 하나가 약 160px이다(ADR-093 §2, 설계 문서의 그림) */
+#app:has(> .cal-weeks) { max-width: 62rem; }
 .cal-grid {
   width: 100%;
   table-layout: fixed;
@@ -1763,10 +1765,86 @@ a.cal-cell:focus-visible { background: var(--bg-card); }
   text-overflow: ellipsis;
 }
 
+/* 큰 화면의 월간 표(ADR-093 §1, §2). 주마다 한 줄(.cal-week-row)이고, 줄의 높이는 그 주에서 가장 긴 칸이다. 요일 머리는 목록의 주간 라벨(.cal-week)처럼
+   상단 바 아래에 고정되고(calendar.js `weekHeadHeight`가 그 아래에서 맨 위 주를 찾는다), 스크롤이 멈추면 주의 경계에 맞춘다(목록과 같은 장치). */
+.cal-week.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: center;
+  padding: 0;
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-align: center;
+}
+.cal-week-rows { margin: 0; padding: 0; list-style: none; }
+.cal-week-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+}
+.cal-week-row > .cal-cell {
+  align-items: stretch;
+  gap: var(--space-1);
+  min-height: 5.5rem;
+  padding: var(--space-2) var(--space-2) var(--space-3);
+  border-radius: 0;
+  border-inline-end: 1px solid var(--border);
+  text-align: start;
+}
+.cal-week-row > .cal-cell:last-child { border-inline-end: 0; }
+/* 날짜와 그 오른쪽의 전례색 점(ADR-093 §2) */
+.cal-cell-head { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.cal-week-row .cal-date { justify-content: flex-start; padding: 0 0.3rem; white-space: nowrap; }
+.cal-week-row .cal-cell--today .cal-date { justify-content: center; }
+.cal-week-row .cal-mark { align-self: flex-start; }
+.cal-week-row .cal-name {
+  display: block;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  text-align: start;
+}
+/* 다른 성인은 한 줄이고 넘치면 줄임표다. 다 적은 글은 링크 이름에 있다 */
+.cal-others {
+  overflow: hidden;
+  font-size: var(--font-2xs);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cal-readings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--font-2xs);
+  line-height: var(--leading-snug);
+  color: var(--text);
+  word-break: keep-all;
+}
+.cal-reading-note { display: block; color: var(--text-tertiary); }
+/* 제목의 달이 아닌 날은 옅게 그린다. 내용은 모두 적는다 */
+.cal-week-row > .cal-cell--out .cal-readings,
+.cal-week-row > .cal-cell--out .cal-others { color: var(--text-tertiary); }
+.cal-week-row > .cal-cell--out .cal-dots { opacity: 0.5; }
+/* 미리 보기(ADR-093 §3): 칸 옆에 목록의 그 줄을 작은 창으로 보인다. 줄의 모양은 목록과 같다(:is(.cal-list, .cal-peek)) */
+.cal-peek {
+  position: fixed;
+  z-index: 5;
+  width: min(24rem, calc(100vw - 16px));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-3);
+  cursor: pointer;
+}
+.cal-peek[hidden] { display: none; }
+
 /* 목록 보기(ADR-038 §2). 위쪽 줄을 더해도 보던 줄은 브라우저의 스크롤 고정이 지킨다(Safari 27 전에는 코드가 고친다). 상단 바에 가려진 줄이
    기준이 되면 늦게 온 글꼴로 그 줄의 높이가 바뀔 때 보던 줄이 밀리므로, 상단 바의 잰 높이(--top-bar-h, bars.js watchBar)를 알린다.
    8px은 맨 위 줄로 치지 않는 앞줄의 자투리다(calendar.js ROW_PEEK_PX). */
-html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week-h) + 8px); }
+html:has(:is(.cal-list, .cal-weeks)) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week-h) + 8px); }
 /* 상단 바는 늘 화면 맨 위에 있어 보이게 스크롤할 일이 없다. 그런데 위 여백이 상단 바를 덮어, 키보드로 상단 바의 단추에 포커스가 가면 브라우저가
    단추를 가려진 것으로 보고 페이지를 수백 px 스크롤했다. 그러면 앞 달 묶음이 상단 바 아래로 와서 상단 바의 달과 「월간으로 보기」가 앞 달로
    바뀌었다(known-issues §56, §86). 상단 바 안의 요소는 보이게 할 자리(스크롤 여백, `scroll-margin`)를 위 여백만큼 아래로 옮겨 이미 보이는 것으로
@@ -1776,11 +1854,11 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
    글을 쓰는 칸(검색)에 포커스가 갈 때와 그 칸에 글을 쓸 때는 Chromium이 이 자리를 쓰지 않고 글자 커서를 보이게 스크롤해, 그 칸에 포커스가
    있는 동안만 위 여백을 없앤다. 그동안은 스크롤 고정이 상단 바에 가려진 줄을 기준으로 삼을 수 있다(구현하며 정함 2026-12-05,
    topics/liturgical.md 「캘린더 목록 보기」) */
-html:has(.cal-list) #sticky-group :not(#search-panel, #search-panel *) {
+html:has(:is(.cal-list, .cal-weeks)) #sticky-group :not(#search-panel, #search-panel *) {
   scroll-margin-top: calc(-1 * (var(--top-bar-h) + var(--cal-week-h) + 8px));
   scroll-margin-bottom: calc(var(--top-bar-h) + var(--cal-week-h) + 8px);
 }
-html:has(.cal-list):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
+html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
 .cal-list-month {
   margin: 0;
   padding: var(--space-6) var(--space-4) var(--space-2);
@@ -1865,8 +1943,8 @@ html:has(.cal-list):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
   color: var(--text-secondary);
 }
 /* 목록의 대재일, 기도 주간 같은 항목은 가운뎃점으로 잇는다(사용자 결정 2026-11-27). 가운뎃점은 앞 항목에 붙여 줄 머리에 오지 않게 한다. */
-.cal-list .cal-row-meta { column-gap: var(--space-1); }
-.cal-list .cal-row-meta > span:not(:last-child)::after { content: "·"; margin-left: var(--space-1); }
+:is(.cal-list, .cal-peek) .cal-row-meta { column-gap: var(--space-1); }
+:is(.cal-list, .cal-peek) .cal-row-meta > span:not(:last-child)::after { content: "·"; margin-left: var(--space-1); }
 .cal-row-color {
   display: inline-flex;
   align-items: center;
@@ -1929,13 +2007,13 @@ html:has(.cal-list):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
 @media (prefers-reduced-motion: reduce) {
   .cal-week { transition: none; }
 }
-.cal-list .cal-row {
+:is(.cal-list, .cal-peek) .cal-row {
   align-items: stretch;
   gap: 0;
   padding: 0;
   border-radius: 0;
 }
-.cal-list .cal-row-date {
+:is(.cal-list, .cal-peek) .cal-row-date {
   width: 3.25rem;
   justify-content: flex-start;
   gap: 0;
@@ -1944,7 +2022,7 @@ html:has(.cal-list):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
   box-sizing: border-box;
   background: var(--cal-date-bg);
 }
-.cal-list .cal-row-day {
+:is(.cal-list, .cal-peek) .cal-row-day {
   min-width: 0;
   height: auto;
   /* 제목과 같은 줄 높이로 날짜와 오른쪽 첫 줄의 글자 위치를 맞춘다(사용자 결정 2026-11-27) */
@@ -1952,9 +2030,9 @@ html:has(.cal-list):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
   border-radius: 0;
   font-size: var(--font-md);
 }
-.cal-list .cal-row--today .cal-row-date { background: var(--cal-today-bg); }
-.cal-list .cal-row--today .cal-row-day,
-.cal-list .cal-row--today .cal-row-weekday {
+:is(.cal-list, .cal-peek) .cal-row--today .cal-row-date { background: var(--cal-today-bg); }
+:is(.cal-list, .cal-peek) .cal-row--today .cal-row-day,
+:is(.cal-list, .cal-peek) .cal-row--today .cal-row-weekday {
   background: none;
   color: var(--cal-today-text);
   font-weight: 700;
@@ -1981,21 +2059,21 @@ html:has(.cal-list):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
 .cal-row-bar.lit-swatch--white { box-shadow: var(--cal-white-bar-edge), var(--cal-bar-shadow); }
 [data-theme="dark"] .cal-row-bar.lit-swatch--white { box-shadow: var(--cal-white-bar-edge); }
 /* 오늘 칸은 진한 바탕이라 라이트 모드에서도 날짜 글자색의 가는 테두리를 두른다. */
-.cal-list .cal-row--today .cal-row-bar { box-shadow: 0 0 0 1px var(--cal-today-text); }
+:is(.cal-list, .cal-peek) .cal-row--today .cal-row-bar { box-shadow: 0 0 0 1px var(--cal-today-text); }
 /* 색이 둘 이상인 날의 원 */
 .cal-row-colors:has(> :nth-child(2)) > .cal-row-bar {
   width: 0.375rem;
   height: 0.375rem;
   border-radius: 50%;
 }
-.cal-list .cal-row-body > :first-child { margin-top: 0; }
+:is(.cal-list, .cal-peek) .cal-row-body > :first-child { margin-top: 0; }
 /* 제목이 없는 날은 첫 줄의 글자가 작아, 그 가운데를 날짜 글자의 가운데에 맞춘다(사용자 결정 2026-11-27). 위 여백으로 내리면 목록으로 돌아올 때
    앞 주일 줄이 맨 위에 오므로(e2e test_tab_in_list_keeps_the_list_and_goes_to_today), 줄 높이를 바꾸지 않는 position: relative로 오른쪽 칸의 줄을
    모두 내린다. */
-.cal-list .cal-row-body:not(:has(> .cal-row-title)) > * { position: relative; top: calc((var(--font-md) - var(--font-xs)) * var(--leading-snug) / 2); }
-.cal-list .cal-row-body {
+:is(.cal-list, .cal-peek) .cal-row-body:not(:has(> .cal-row-title)) > * { position: relative; top: calc((var(--font-md) - var(--font-xs)) * var(--leading-snug) / 2); }
+:is(.cal-list, .cal-peek) .cal-row-body {
   padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
-  container-type: inline-size;
+  container: cal-row / inline-size;
 }
 /* 장절: 이름 열과 장절 열. 글자를 키워 칸이 좁아지면 이름을 장절 위 한 줄에 둔다(ADR-060 §2). */
 .cal-row-readings {
@@ -2024,10 +2102,18 @@ html:has(.cal-list):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
 /* 장절 하나는 한 덩어리로 줄을 옮긴다. 한 줄보다 긴 장절(마카상 1:10-15, 41-43, 54-57, 62-64)만 화면을 넘지 않게 그 안의 빈칸에서 바꾼다. */
 .cal-row-ref { display: inline-block; max-width: 100%; }
 .cal-row-sep { color: var(--text-tertiary); }
+/* 이름과 장절의 묶음은 좁은 줄에서 묶음이 없는 것처럼 두 열에 놓인다. 큰 화면의 넓은 줄에서는 묶음마다 한 칸이다(아래 @container cal-row). */
+.cal-row-reading { display: contents; }
 @container (max-width: 15rem) {
   .cal-row-readings { grid-template-columns: minmax(0, 1fr); }
-  .cal-row-readings > .cal-row-refs { margin-bottom: var(--space-1); }
+  .cal-row-readings .cal-row-refs { margin-bottom: var(--space-1); }
   .cal-row-track { display: inline; margin: 0 0 0 var(--space-1); }
+}
+/* 큰 화면에서 줄의 글 칸이 넓으면 감사성찬례, 아침기도, 저녁기도를 세 칸으로 나란히 적는다. 칸마다 이름을 위에, 장절을 아래에 적고, 넷째 칸부터(12.25)
+   다음 줄로 넘어간다(ADR-093 §4). 글자를 키워 칸이 좁아지면 위아래로 적는다 */
+@container cal-row (min-width: 34rem) {
+  .cal-row-readings { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) var(--space-4); }
+  .cal-row-reading { display: flex; flex-direction: column; gap: var(--space-0_5); min-width: 0; }
 }
 
 /* ── 날짜 고르기(ADR-038 §2 「날짜 고르기」, ADR-058 §3, DESIGN.md §6) ── */
@@ -2230,11 +2316,31 @@ html:has(.cal-list):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-button.cal-picker-title { cursor: pointer; }
-button.cal-picker-title:focus-visible { background: var(--bg-card); }
-@media (hover: hover) {
-  button.cal-picker-title:hover { background: var(--bg-card); }
+/* 머리의 해와 달 두 단추(ADR-093 §5). 누른 단추는 고른 날처럼 채운다. 바탕은 달력이 열린 동안에만 보인다(머리가 그때만 있다). */
+.cal-picker-ym { gap: 6px; padding: 0; }
+.cal-picker-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0 0.625rem;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--selected-tint);
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
 }
+.cal-picker-chip[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.cal-picker-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) {
+  .cal-picker-chip[aria-pressed="false"]:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+}
+/* 해의 두 자리 표기는 작은 화면의 상단 바가 좁을 때만(views.js `fitDateCell`) */
+.cal-picker-chip-short,
+.cal-picker-ym.is-short .cal-picker-chip-full { display: none; }
+.cal-picker-ym.is-short .cal-picker-chip-short { display: inline; }
 .cal-picker-title .title-back-icon {
   width: 0.8em;
   height: 0.8em;
@@ -7798,13 +7904,14 @@ body.cites-shown .note-anchor--variant:focus-visible {
     padding: 0;
     font-size: inherit;
     font-weight: inherit;
-    /* 해 패널의 「2016-2027년」이 줄을 바꾸지 않는다. 넓으면 views.js `fitDateCell`이 글씨를 줄인다 */
+    /* 두 단추가 줄을 바꾸지 않는다. 넓으면 views.js `fitDateCell`이 해를 두 자리로 줄이고, 그래도 넓으면 글씨를 줄인다 */
     white-space: nowrap;
     border-radius: var(--radius-sm);
     margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2);
-    /* 펼침 표시를 패널 안보다 작게, 글자에 가깝게 둔다. 폭 320px에서 닫힌 상단 바의 「27년 1월」이 열린 뒤에도 「27년 1월 ⌄」로 들어간다 */
-    gap: 2px;
+    gap: 4px;
   }
+  /* 상단 바의 두 단추는 제목 글자 크기를 따르고, 높이는 상단 바의 줄에 맞춘다 */
+  .lect-bar-title > .cal-picker-ym .cal-picker-chip { min-height: 2rem; padding: 0 0.5rem; }
   .lect-bar-title > .cal-picker-title[hidden] { display: none; }
   .lect-bar-title > .cal-picker-title .title-back-icon { width: 0.7em; height: 0.7em; }
   .lect-bar-title > .cal-picker-step { margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2); }
