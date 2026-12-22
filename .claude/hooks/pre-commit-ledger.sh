@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PreToolUse(Bash) hook — 머지된 변경 원장(docs/changes/) 불변 게이트.
-# `git commit` 을 가로채, base(origin/dev, 없으면 origin/main, 그다음 main — ADR-051)에 이미 있는 원장 파일(README.md 제외)에
+# `git commit` 을 가로채, base(origin/dev 와 다음 버전의 브랜치 origin/release/X.Y, 없으면 origin/main, 그다음 main — ADR-051, ADR-089)에 이미 있는 원장 파일(README.md 제외)에
 # 손댄 채 커밋되려 하면 permissionDecision=deny 로 막는다. 그 외 명령은 no-op.
 # 규약(docs/changes/README.md「규칙」): 머지 후에는 고치지 않는다 — 사실이 바뀌면 새 변경의 원장에 적는다.
 # 짝: .github/workflows/ledger.yml 의 같은 검사(PR diff 기준 — 터미널에서 만든 커밋·PR 까지 잡는다).
@@ -35,12 +35,22 @@ deny() {
   exit 0
 }
 
-# base: origin/dev(ADR-051), 없으면 origin/main, 그다음 main. 모두 없으면 판정할 기준이 없다 — 통과.
-base=
-if git rev-parse -q --verify origin/dev >/dev/null 2>&1; then base=origin/dev
-elif git rev-parse -q --verify origin/main >/dev/null 2>&1; then base=origin/main
-elif git rev-parse -q --verify main >/dev/null 2>&1; then base=main
-else exit 0; fi
+# base: 작업 PR 이 머지되는 브랜치 모두다. origin/dev(ADR-051)와 다음 버전의 브랜치 origin/release/X.Y(ADR-089)이고,
+# 둘 다 없으면 origin/main, 그다음 main. 모두 없으면 판정할 기준이 없다 — 통과.
+bases=$(git for-each-ref --format='%(refname:short)' refs/remotes/origin/dev refs/remotes/origin/release/ 2>/dev/null \
+  | grep -E '^origin/(dev|release/[0-9]+\.[0-9]+)$')
+if [ -z "$bases" ]; then
+  if git rev-parse -q --verify origin/main >/dev/null 2>&1; then bases=origin/main
+  elif git rev-parse -q --verify main >/dev/null 2>&1; then bases=main
+  else exit 0; fi
+fi
+
+# 원장이 base 가운데 하나에라도 있으면 머지된 원장이다.
+merged() {
+  local b
+  for b in $bases; do git cat-file -e "$b:$1" 2>/dev/null && return 0; done
+  return 1
+}
 
 # 스테이지된 변경. -a/--all/-am 류가 있으면 unstaged 변경도 함께 커밋되므로 합친다.
 # 옵션을 찾기 전에 따옴표로 감싼 인자(커밋 메시지)를 지운다 — `-m "fix -a flag"` 나
@@ -56,7 +66,7 @@ while IFS=$'\t' read -r st old _new; do
   [ -n "$st" ] || continue
   case "$st" in A*|C*) continue ;; esac      # 추가·복사는 base 쪽 파일을 그대로 둔다
   case "$old" in */README.md) continue ;; esac
-  git cat-file -e "$base:$old" 2>/dev/null || continue   # base 에 없으면 이 PR 이 추가한 원장 — 고쳐도 된다
+  merged "$old" || continue   # base 에 없으면 이 PR 이 추가한 원장 — 고쳐도 된다
   deny "머지된 원장은 고치지 않습니다: $old — 사실이 바뀌면 새 변경의 원장에 적고 정리 층 문서를 갱신하세요(docs/changes/README.md 규칙). 커밋에서 빼려면: git restore --staged -- $old && git checkout -- $old"
 done <<CHANGES
 $changes

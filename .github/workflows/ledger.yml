@@ -7,13 +7,14 @@ name: Change ledger
 # sync-data.yml 의 자동 PR(sync/ 브랜치)은 면제 — 잡은 돌되 바로 통과시킨다
 # (skip 하면 필수 검사가 "대기" 로 남아 auto-merge 가 막힌다).
 # 머지된 원장 불변 — base 에 이미 있는 docs/changes/*.md(README.md 제외)에 PR 이 손대면 실패한다.
-# 작업 PR 의 base 는 dev 다(ADR-051). 이 저장소의 dev → main PR(운영 반영)은 원장을 새로 요구하지 않는다 —
+# 작업 PR 의 base 는 dev(ADR-051)나 다음 버전의 브랜치 release/X.Y(ADR-089)다. 이 저장소의 dev → main PR(운영 반영)은 원장을 새로 요구하지 않는다 —
 # 원장은 각 작업 PR 이 dev 에 이미 넣었고, 데이터 자동 PR 만 모아 운영에 낼 때는 새 원장이 하나도 없다.
 # 머지된 원장의 불변 검사는 그 PR 에도 한다. 이 잡이 그 커밋에 남긴 통과 결과가 main 을 앞당기는 push 를 허락한다.
 # 짝은 .claude/hooks/pre-commit-ledger.sh(커밋 단계에서 같은 검사).
 on:
   pull_request:
-    branches: [dev, main]
+    # release/X.Y는 다음 버전의 작업을 모으는 브랜치다(ADR-089). 릴리스 PR의 브랜치 release/X.Y.Z는 이 무늬에 맞지 않는다.
+    branches: [dev, main, "release/[0-9]+.[0-9]+"]
 
 # 저장소를 받아 git 기록만 비교한다. PR의 브랜치와 저장소 이름은 이벤트에서 읽고 API는 부르지 않는다.
 permissions:
@@ -48,6 +49,19 @@ jobs:
           touched=$(git diff --name-status "$base...HEAD" -- 'docs/changes/*.md' | awk -F'\t' 'NF && $1 !~ /^[AC]/ {print $2}' | grep -v '/README\.md$' || true)
           if [ -n "$touched" ]; then
             echo "::error::머지된 원장은 고치지 않습니다: $(echo $touched) — 사실이 바뀌면 새 변경의 원장에 적고 정리 층 문서를 갱신하세요(docs/changes/README.md 규칙). 머지된 PR 을 되돌릴 때도 원장은 남기고 되돌림을 새 원장에 적습니다"
+            exit 1
+          fi
+          # 다른 모으는 브랜치(dev, release/X.Y — ADR-089)에 머지된 원장을 이 PR 이 새로 가져오면 내용이 그대로여야 한다. dev 를
+          # release/X.Y 에 합치는 PR 에서는 dev 의 원장이 「추가」로 잡혀, 합치면서 고친 것을 위 검사가 보지 못한다.
+          changed=""
+          for other in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin/dev refs/remotes/origin/release/ | grep -E '^origin/(dev|release/[0-9]+\.[0-9]+)$'); do
+            for f in $(git diff --name-only --diff-filter=A "$base...HEAD" -- 'docs/changes/*.md' | grep -v '/README\.md$' || true); do
+              git cat-file -e "$other:$f" 2>/dev/null || continue
+              git diff --quiet "$other:$f" "HEAD:$f" || changed="$changed $f($other)"
+            done
+          done
+          if [ -n "$changed" ]; then
+            echo "::error::다른 브랜치에 머지된 원장과 내용이 다릅니다:$changed — 합칠 때도 원장은 고치지 않습니다(docs/changes/README.md 규칙)"
             exit 1
           fi
           echo "머지된 원장 수정 없음"

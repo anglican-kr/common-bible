@@ -634,6 +634,158 @@ test("dev 배포의 노트 단계는 release_notes.py가 실패해도 배포를 
   }
 });
 
+// ── deploy-dev.yml을 실행 단추로 시작해 브랜치를 골라 배포하기(ADR-089 §5) ──
+
+test("dev 배포의 실행 단추는 서버 스크립트가 받는 브랜치만 고르게 한다", () => {
+  const lines = read("deploy-dev.yml");
+  const i = lines.findIndex((l) => /^ {8}options:/.test(l));
+  assert.ok(i > 0, "options가 없다");
+  const options = lines.slice(i + 1, blockEnd(lines, i)).map((l) => l.trim().replace(/^- ["']?|["']$/g, ""));
+  assert.ok(options.includes("dev"), "dev로 돌아올 수 없다");
+  // The server's deploy.sh accepts dev and release/X.Y only (DEV_BRANCH).
+  for (const o of options) assert.match(o, /^(dev|release\/\d+\.\d+)$/);
+  const def = lines.find((l) => /^ {8}default:/.test(l)).replace(/^\s*default:\s*["']?|["']$/g, "");
+  assert.ok(options.includes(def), `처음 값 ${def}이 목록에 없다`);
+});
+
+test("dev 배포는 모든 잡이 같은 브랜치를 보고, 태그는 배포한 커밋에 만든다", () => {
+  const lines = read("deploy-dev.yml");
+  const checkouts = lines.filter((l) => /^\s*- uses: actions\/checkout@/.test(l)).length;
+  // The input never names the ref itself: a value outside the list would run that commit's code in the build job. Each place
+  // maps the listed release branch to a literal, and anything else to dev.
+  const next = lines.map((l) => l.match(/^ {10}- "(release\/[\d.]+)"$/)?.[1]).filter(Boolean);
+  assert.equal(next.length, 1, "release 브랜치가 하나가 아니면 아래 식을 함께 고친다");
+  const pick = (other) => `\${{ inputs.branch == '${next[0]}' && '${next[0]}' || '${other}' }}`;
+  assert.equal(lines.filter((l) => l.trim() === `ref: ${pick("")}`).length, checkouts, "ref가 없는 checkout은 dev의 커밋을 받는다");
+  assert.ok(lines.includes(`  BRANCH: ${pick("dev")}`));
+  assert.equal(lines.filter((l) => l.trim() === `DEV_BRANCH: ${pick("dev")}`).length, 1);
+  const pre = jobs(lines).find((j) => j.name === "prerelease");
+  const publish = runs(pre.lines).find((r) => r.includes("publish_release.sh"));
+  // GITHUB_SHA is dev's tip even when the button deployed another branch.
+  assert.match(publish, /bash "\$script" "\$BUILD_ID" "\$COMMIT" pre /);
+  assert.ok(pre.lines.some((l) => /^\s*COMMIT: \$\{\{ needs\.deploy\.outputs\.commit \|\| needs\.retry\.outputs\.commit \}\}$/.test(l)));
+});
+
+test("dev 배포를 dev가 아닌 브랜치에서 시작하면 빌드하기 전에 멈춘다", () => {
+  const plan = jobs(read("deploy-dev.yml")).find((j) => j.name === "plan");
+  const step = runs(plan.lines)[0];
+  const run = (ref, event = "push", input = "", branch = "dev") => spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", step],
+    { env: { ...process.env, GITHUB_REF: ref, GITHUB_EVENT_NAME: event, INPUT_BRANCH: input, BRANCH: branch }, encoding: "utf8" }).status;
+  assert.equal(run("refs/heads/dev"), 0);
+  assert.equal(run("refs/heads/release/3.0"), 1);
+  assert.equal(run("refs/heads/main"), 1);
+  assert.equal(run("refs/heads/dev", "workflow_dispatch", "dev"), 0);
+  assert.equal(run("refs/heads/dev", "workflow_dispatch", "release/3.0", "release/3.0"), 0);
+  // BRANCH falls back to dev for a value outside the list: stop instead of deploying dev in its place.
+  for (const x of ["feat/x", "refs/pull/1/head", "", "release/3.0 "]) assert.equal(run("refs/heads/dev", "workflow_dispatch", x), 1, x);
+});
+
+test("dev 배포는 고른 브랜치의 끝을 배포하고, 그사이 새 빌드가 머지되면 배포하지 않는다", async (t) => {
+  // Runs the build and deploy jobs' tip checks in a scratch checkout. The stub deploy.sh names the build after APP_ROOT's HEAD.
+  const all = jobs(read("deploy-dev.yml"));
+  const tipCheck = (name) => runs(all.find((j) => j.name === name).lines).find((r) => r.includes("branch-tip"));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "tip-check-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env0 = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (cwd, ...a) => {
+    const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8", env: env0 });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const origin = path.join(dir, "origin");
+  fs.mkdirSync(origin);
+  git(origin, "init", "-q", "-b", "dev");
+  git(origin, "commit", "-q", "--allow-empty", "-m", "dev");
+  git(origin, "checkout", "-q", "-b", "release/3.0");
+  git(origin, "commit", "-q", "--allow-empty", "-m", "next");
+  const tip = { dev: git(origin, "rev-parse", "dev").slice(0, 7), "release/3.0": git(origin, "rev-parse", "release/3.0").slice(0, 7) };
+  git(dir, "clone", "-q", origin, "common-bible");
+  fs.mkdirSync(path.join(dir, "common-bible-server/scripts"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "common-bible-server/scripts/deploy.sh"), 'printf "build_commit=%s\\n" "$(git -C "$APP_ROOT" rev-parse HEAD | cut -c1-7)"\n');
+  const run = (job, event, branch, planned) => {
+    const out = path.join(dir, "output");
+    fs.writeFileSync(out, "");
+    const env = { ...env0, RUNNER_TEMP: dir, GITHUB_OUTPUT: out, GITHUB_EVENT_NAME: event, BRANCH: branch, PLAN_BUILD_COMMIT: planned };
+    const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", tipCheck(job)], { cwd: dir, env, encoding: "utf8" });
+    return `${r.status} ${fs.readFileSync(out, "utf8").trim()}`.trim();
+  };
+  for (const branch of ["dev", "release/3.0"]) {
+    await t.test(`${branch}의 끝이면 배포한다`, () => {
+      assert.equal(run("build", "workflow_dispatch", branch, tip[branch]), "0 fresh=true");
+      assert.equal(run("deploy", "workflow_dispatch", branch, tip[branch]), "0");
+    });
+  }
+  await t.test("push로 시작했으면 늦은 실행에 맡기고 넘어간다", () => {
+    assert.equal(run("build", "push", "dev", "0000000"), "0 fresh=false");
+    assert.equal(run("deploy", "push", "dev", "0000000"), "0 skip=true");
+  });
+  await t.test("실행 단추로 시작했으면 멈춘다", () => {
+    assert.equal(run("build", "workflow_dispatch", "release/3.0", tip.dev), "1");
+    assert.equal(run("deploy", "workflow_dispatch", "release/3.0", tip.dev), "1");
+  });
+});
+
+// ── ledger.yml: 다음 버전의 브랜치로 가는 PR(ADR-089) ──
+
+test("원장 검사는 release/X.Y로 가는 PR에서도 dev와 같이 판정한다", async (t) => {
+  // Runs the ledger job's step in a scratch checkout: dev has a.md, release/3.0 has a.md and b.md, then dev gains d.md.
+  const step = runs(jobs(read("ledger.yml")).find((j) => j.name === "ledger").lines).find((r) => r.includes("docs/changes"));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "ledger-step-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (...args) => {
+    const r = spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", env });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  };
+  const ledger = (name, text = "") => {
+    fs.mkdirSync(path.join(dir, "docs/changes"), { recursive: true });
+    fs.writeFileSync(path.join(dir, `docs/changes/${name}.md`), `---\ntitle: "${name}"\n---\n\n## 요약\n\n${name}${text}\n`);
+  };
+  const commit = (m) => { git("add", "-A"); git("commit", "-q", "-m", m); };
+  git("init", "-q", "-b", "dev");
+  ledger("a"); commit("a");
+  git("checkout", "-q", "-b", "release/3.0"); ledger("b"); commit("b");
+  git("checkout", "-q", "dev"); ledger("d"); commit("d");
+  for (const b of ["dev", "release/3.0"]) git("update-ref", `refs/remotes/origin/${b}`, b);
+
+  const check = (base, head) => {
+    const e = { ...env, HEAD_REF: head, BASE_REF: base, HEAD_REPO: "o/r", REPO: "o/r" };
+    return spawnSync("bash", ["-e", "-c", step], { cwd: dir, env: e, encoding: "utf8" }).status;
+  };
+  const topic = (name, from, make) => { git("checkout", "-q", "-B", name, from); make(); commit(name); };
+
+  await t.test("새 원장이 있으면 통과", () => {
+    topic("t1", "release/3.0", () => ledger("c"));
+    assert.equal(check("release/3.0", "t1"), 0);
+  });
+  await t.test("원장이 없으면 막는다", () => {
+    topic("t2", "release/3.0", () => fs.writeFileSync(path.join(dir, "x.txt"), "x"));
+    assert.equal(check("release/3.0", "t2"), 1);
+  });
+  await t.test("release/3.0에 머지된 원장을 고치면 막는다", () => {
+    topic("t3", "release/3.0", () => { ledger("b", " 고침"); ledger("c"); });
+    assert.equal(check("release/3.0", "t3"), 1);
+  });
+  const mergeDev = (name, edit) => {
+    git("checkout", "-q", "-B", name, "release/3.0");
+    git("merge", "-q", "--no-ff", "--no-commit", "dev");
+    edit(); commit(name);
+  };
+  await t.test("dev를 합치는 PR은 통과", () => {
+    mergeDev("m1", () => ledger("m1"));
+    assert.equal(check("release/3.0", "m1"), 0);
+  });
+  await t.test("dev를 합치면서 dev의 원장을 고치면 막는다", () => {
+    mergeDev("m2", () => { ledger("m2"); ledger("d", " 고침"); });
+    assert.equal(check("release/3.0", "m2"), 1);
+  });
+  await t.test("release/3.0을 dev로 앞당기는 PR은 통과", () => {
+    mergeDev("m3", () => ledger("m3"));
+    git("update-ref", "refs/remotes/origin/release/3.0", "m3");
+    assert.equal(check("dev", "release/3.0"), 0);
+  });
+});
+
 test("배포 키를 쓰는 잡은 배포할 때만 같은 동시 실행 묶음에 들어간다", async (t) => {
   // GitHub keeps one pending job per group and cancels the older one, so a job that will not deploy must never hold the
   // shared name: the group is `${{ <condition> && '<name>' || <a name unique to the run> }}` (SHARED_GROUP). The condition
