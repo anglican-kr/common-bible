@@ -920,17 +920,14 @@ async function route(opts) {
         trackPageView(pageView);
         return;
       }
-      // Desktop fallback: settings is a popover anchored to the header gear, not
-      // a routable page. Show the book list and click the desktop trigger to
-      // open the popover so a deep-link / resize-down still lands somewhere.
+      // Desktop fallback: settings is a popover below the top bar's profile button, not a routable page (ADR-092 §3).
+      // Show the book list and open the popover so a deep-link / resize-down still lands somewhere.
       const books = await loadBooks();
       if (isStale()) return;
       renderBookList(books, divisionOrder()[0]);
       dismissLaunchScreen();
       updatePageMeta({ title: "설정", description: "공동번역성서 설정" });
-      /** @type {HTMLElement | null} */
-      const gear = document.querySelector("#settings-anchor .settings-btn");
-      if (gear) gear.click();
+      window.openSettings?.();
       trackPageView(pageView);
       return;
     }

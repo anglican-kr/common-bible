@@ -218,9 +218,11 @@ def test_popover_shows_a_thin_scrollbar_on_a_short_window(browser):
         }""")
         assert facts["over"] > 0, facts
         assert facts["bar"] == "thin", facts
-        about = pop.locator(".settings-about")
-        about.scroll_into_view_if_needed()
-        assert about.is_visible()
+        # 맨 아래는 「시스템」 카드다. 저작권과 버전 줄은 프로필 메뉴로 옮겼다(ADR-092 §4)
+        last = pop.locator(".settings-card").last
+        last.scroll_into_view_if_needed()
+        assert last.is_visible()
+        assert pop.locator(".settings-about").count() == 0
     finally:
         ctx.close()
 
@@ -232,14 +234,19 @@ def test_keyboard_opens_on_first_control_and_focus_stays_trapped(browser):
     page = ctx.new_page()
     try:
         _open(page)
-        page.locator("#settings-anchor .settings-btn").focus()
+        # 프로필 단추에서 Enter로 메뉴를 열고, 「설정」에서 Enter로 팝오버를 연다(ADR-092 §3)
+        page.locator("#settings-anchor .profile-btn").focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#profile-menu:not([hidden])")
+        page.locator("#profile-menu .profile-menu-item").focus()
         page.keyboard.press("Enter")
         page.wait_for_selector(".settings-popover:not([hidden])")
+        assert page.locator("#profile-menu").is_hidden()
         assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경"
         page.keyboard.press("Shift+Tab")   # 첫 컨트롤에서 뒤로 — 팝오버의 마지막 컨트롤로 돈다
         assert page.evaluate("() => !!document.activeElement.closest('.settings-popover')")
-        # 마지막 컨트롤은 저작권 줄 아래의 버전 링크다(전의 dev 단추는 「디버그 모드」로 옮겼다, ADR-077 §2)
-        assert page.evaluate("() => document.activeElement.matches('.settings-about a[href*=\"github.com\"]')")
+        assert page.evaluate("""() => { const all = [...document.querySelectorAll('.settings-popover :is(button, a[href], input, select)')]
+          .filter((e) => e.getClientRects().length && !e.disabled); return document.activeElement === all[all.length - 1]; }""")
         page.keyboard.press("Tab")         # 마지막에서 앞으로 — 첫 컨트롤로 돌아온다
         assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경"
     finally:
@@ -1276,16 +1283,29 @@ def test_drive_info_says_sync_is_not_real_time(browser):
 
 # ── 버전 줄 (ADR-063 §1) ─────────────────────────────────────────────────────
 
+ABOUT = "#profile-menu .profile-menu-about"
+
+
+def _open_about(page):
+    """홈의 프로필 메뉴를 열고 맨 아래의 저작권과 버전 줄을 돌려준다(ADR-092 §4)."""
+    page.goto(f"{BASE}/")
+    page.locator(".home .profile-btn").click()
+    about = page.locator(ABOUT)
+    about.wait_for(state="visible")
+    return about
+
+
 def _version_link(page):
-    link = page.locator(".settings-view .settings-about a").last
+    link = page.locator(f"{ABOUT} p a")
     link.wait_for(state="visible")
     return link
 
 
 def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320px(browser):
     """배포한 빌드의 version.json 사본에는 앱의 빌드 번호가, 데이터 빌드의 data-version.json에는 데이터 버전과 데이터 빌드 번호가 있다.
-    설정 맨 아래 버전 줄이 둘을 한 줄씩 「X.Y.Z.N」과 「YYYY.MM.DD.N」으로 보이고(ADR-070 §4), dev 호스트(로컬 포함)에서는 그
-    빌드의 pre-release 노트로 링크한다(ADR-063 §1, ADR-070 §2). 링크 하나가 두 줄을 담고, 320px 화면에서 가로로 넘치지 않는다."""
+    프로필 메뉴 맨 아래(ADR-092 §4)가 둘을 「X.Y.Z.N」과 「YYYY.MM.DD.N」으로 보이고(ADR-070 §4), dev 호스트(로컬 포함)에서는 앱 버전이
+    그 빌드의 pre-release 노트로 링크한다(ADR-063 §1, ADR-070 §2). 줄은 서비스의 저작권과 앱 버전, 성서의 저작권, 데이터, 개인정보처리방침의
+    차례이고, 데이터 줄은 링크가 아니다. 320px 화면에서 가로로 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.route("**/version.json", _fulfill_json('{"version": "2.2.11", "data_formats": [1], "app_commit": "f3da15e", "build": 3}'))
@@ -1293,20 +1313,35 @@ def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320p
               _fulfill_json('{"format": 1, "commit": "c03e052", "version": "2026.11.29", "build": 1}'))
     page = ctx.new_page()
     try:
-        page.goto(f"{BASE}/settings")
+        about = _open_about(page)
+        page.wait_for_function(f"() => /2026\\.11\\.29\\.1/.test(document.querySelector({ABOUT!r}).textContent)")
         link = _version_link(page)
-        page.wait_for_function("() => /2026\\.11\\.29\\.1/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "Via Media 2.2.11.3\n데이터 2026.11.29.1"
+        assert link.inner_text().strip() == "Via Media 2.2.11.3"
         assert link.get_attribute("href") == "https://github.com/anglican-kr/common-bible/releases/tag/2.2.11.3"
-        # 줄마다 한 줄에 들어가고(링크의 줄 상자가 둘), 다시 그려도 아이콘과 줄이 겹쳐 쌓이지 않는다
-        shape = page.evaluate("""() => { const a = document.querySelector('.settings-view .settings-about a:last-of-type');
-          return { rows: new Set([...a.getClientRects()].map((r) => Math.round(r.top))).size,
-                   icons: a.querySelectorAll('svg').length, breaks: a.querySelectorAll('br').length }; }""")
-        assert shape == {"rows": 2, "icons": 1, "breaks": 1}, shape
-        about = page.evaluate("""() => { const a = document.querySelector('.settings-view .settings-about');
-          return { scroll: a.scrollWidth, client: a.clientWidth, page: document.documentElement.scrollWidth }; }""")
-        assert about["scroll"] <= about["client"]
-        assert about["page"] <= 320
+        assert [t.strip() for t in about.locator(":scope > *").all_inner_texts()] == [
+            "© 대한성공회, Via Media 2.2.11.3", "© 대한성서공회, 공동번역성서 개정판", "데이터 2026.11.29.1", "개인정보처리방침"]
+        assert about.locator("a").count() == 2   # 앱 버전과 개인정보처리방침
+        assert about.locator("a.profile-menu-privacy").get_attribute("href") == "/privacy.html"
+        facts = page.evaluate(f"""() => {{ const a = document.querySelector({ABOUT!r}); const m = document.getElementById('profile-menu');
+          return {{ rows: [...a.querySelectorAll(':scope > p')].map((p) => new Set([...p.getClientRects()].map((r) => Math.round(r.top))).size),
+                   over: m.scrollWidth - m.clientWidth, right: m.getBoundingClientRect().right,
+                   page: document.documentElement.scrollWidth }}; }}""")
+        assert facts["rows"] == [1, 1, 1], facts
+        assert facts["over"] <= 0 and facts["right"] <= 320 and facts["page"] <= 320, facts
+    finally:
+        ctx.close()
+
+
+def test_settings_have_no_version_line_now(browser):
+    """설정 화면 맨 아래의 저작권과 버전 줄은 없앴다(ADR-092 §4). 버전은 프로필 메뉴에서 본다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .settings-card")
+        assert page.locator(".settings-view").get_by_text("대한성서공회").count() == 0
+        assert page.locator(".settings-view a[href*='github.com']").count() == 0
     finally:
         ctx.close()
 
@@ -1320,10 +1355,10 @@ def test_version_line_reads_the_data_commit_from_the_data_build(browser):
     ctx.route("**/data/data-version.json", _fulfill_json('{"format": 1, "commit": "82c056b"}'))
     page = ctx.new_page()
     try:
-        page.goto(f"{BASE}/settings")
-        link = _version_link(page)
-        page.wait_for_function("() => /82c056b/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "Via Media 2.3.0.4\n데이터 82c056b"
+        about = _open_about(page)
+        page.wait_for_function(f"() => /82c056b/.test(document.querySelector({ABOUT!r}).textContent)")
+        assert _version_link(page).inner_text().strip() == "Via Media 2.3.0.4"
+        assert "데이터 82c056b" in about.inner_text()
     finally:
         ctx.close()
 
@@ -1337,10 +1372,10 @@ def test_version_line_shows_the_date_and_hash_for_a_data_build_without_a_build_n
     ctx.route("**/data/data-version.json", _fulfill_json('{"format": 1, "commit": "c03e052", "version": "2026.11.29"}'))
     page = ctx.new_page()
     try:
-        page.goto(f"{BASE}/settings")
-        link = _version_link(page)
-        page.wait_for_function("() => /c03e052/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "Via Media 2.2.11.3\n데이터 2026.11.29-c03e052"
+        about = _open_about(page)
+        page.wait_for_function(f"() => /c03e052/.test(document.querySelector({ABOUT!r}).textContent)")
+        assert _version_link(page).inner_text().strip() == "Via Media 2.2.11.3"
+        assert "데이터 2026.11.29-c03e052" in about.inner_text()
     finally:
         ctx.close()
 
@@ -1367,15 +1402,15 @@ def test_data_of_a_format_this_app_cannot_read_shows_the_update_notice(browser):
 
 
 def test_data_this_app_reads_shows_no_update_notice(browser):
-    """형식 번호를 읽는 데이터면 안내가 없다(ADR-063 §5). 버전 줄이 데이터 버전을 받은 뒤에 본다."""
+    """형식 번호를 읽는 데이터면 안내가 없다(ADR-063 §5). 프로필 메뉴의 버전 줄이 데이터 버전을 받은 뒤에 본다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, service_workers="block")
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.route("**/version.json", _fulfill_json('{"version": "2.2.11", "data_formats": [1], "app_commit": "f3da15e"}'))
     ctx.route("**/data/data-version.json", _fulfill_json('{"format": 1, "commit": "c03e052", "version": "2026.11.29"}'))
     page = ctx.new_page()
     try:
-        page.goto(f"{BASE}/settings")
-        page.wait_for_function("() => /2026\\.11\\.29-c03e052/.test(document.querySelector('.settings-view .settings-about').textContent)")
+        _open_about(page)
+        page.wait_for_function(f"() => /2026\\.11\\.29-c03e052/.test(document.querySelector({ABOUT!r}).textContent)")
         assert page.locator("#app-update-required").count() == 0
     finally:
         ctx.close()
@@ -1387,10 +1422,10 @@ def test_version_line_without_build_ids_shows_the_version_and_its_release(browse
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        page.goto(f"{BASE}/settings")
+        _open_about(page)
         version = page.evaluate("() => fetch('/version.json').then((r) => r.json()).then((d) => d.version)")
         link = _version_link(page)
-        page.wait_for_function(f"() => document.querySelector('.settings-view .settings-about').textContent.includes({version!r})")
+        page.wait_for_function(f"() => document.querySelector({ABOUT!r}).textContent.includes({version!r})")
         assert link.inner_text().strip() == f"Via Media {version}"
         assert link.get_attribute("href") == f"https://github.com/anglican-kr/common-bible/releases/tag/{version}"
     finally:
@@ -1434,13 +1469,23 @@ def _appearance_labels(page, root):
     return section.locator(".settings-label").all_inner_texts()
 
 
+def _switch(page, root):
+    return page.locator(root).get_by_role("switch", name="화면 꺼짐 방지", exact=True)
+
+
 def _slider(page, root):
-    return page.locator(root).get_by_role("slider", name="화면 꺼짐 방지")
+    return page.locator(root).get_by_role("slider", name="화면을 켜 두는 시간")
 
 
 def _shown_value(page, root):
+    """(스위치가 켜졌는가, 슬라이더의 값, 라벨 아래의 글). 끈 동안 슬라이더와 글은 숨고 None이다(ADR-065 §1)."""
+    on = _switch(page, root).is_checked()
     slider = _slider(page, root)
-    return slider.get_attribute("aria-valuetext"), page.locator(root).locator(".keep-awake-value").inner_text()
+    caption = page.locator(root).locator(".keep-awake-caption")
+    if not on:
+        assert slider.is_hidden() and caption.is_hidden()
+        return (False, None, None)
+    return (True, slider.get_attribute("aria-valuetext"), caption.inner_text())
 
 
 def _wake_log(page):
@@ -1452,7 +1497,7 @@ def _vibrations(page):
 
 
 def test_keep_awake_row_is_last_in_appearance_and_off_by_default(browser):
-    """「화면 꺼짐 방지」는 「모양」의 「절기 바탕색」 다음, 마지막 행이고 처음에는 끔이다. 끔이면 요청하지 않는다(ADR-065 §1)."""
+    """「화면 꺼짐 방지」는 「모양」의 「절기 바탕색」 다음, 마지막 행이고 처음에는 꺼져 있다. 꺼져 있으면 슬라이더가 없고 요청하지 않는다(ADR-065 §1)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.add_init_script(FAKE_WAKE_LOCK)
@@ -1462,8 +1507,8 @@ def test_keep_awake_row_is_last_in_appearance_and_off_by_default(browser):
         open_settings(page)
         root = ".settings-popover"
         assert _appearance_labels(page, root) == APPEARANCE_LABELS + ["화면 꺼짐 방지"]
-        assert _shown_value(page, root) == ("끔", "끔")
-        assert _slider(page, root).get_attribute("min") == "0" and _slider(page, root).get_attribute("max") == "6"
+        assert _shown_value(page, root) == (False, None, None)
+        assert _slider(page, root).get_attribute("min") == "0" and _slider(page, root).get_attribute("max") == "5"
         assert _ls(page, "bible-keep-awake-minutes") is None
         assert _wake_log(page) == []
     finally:
@@ -1494,9 +1539,10 @@ def test_keep_awake_info_button_opens_the_description(browser):
         ctx.close()
 
 
-def test_keep_awake_slider_stops_save_request_release_and_vibrate(browser):
-    """슬라이더는 눈금 일곱(끔, 5분, 10분, 15분, 30분, 1시간, 2시간)에만 멈춘다. 눈금을 옮길 때마다 진동하고, 기기에 저장하며,
-    끔이 아니면 요청하고 끔이면 푼다. 글자 크기를 바꿔 설정을 다시 그려도 값이 남고 다시 요청하지 않는다(ADR-065 §1, §5, §6)."""
+def test_keep_awake_switch_and_slider_save_request_release_and_vibrate(browser):
+    """스위치를 켜면 30분으로 켜지고 요청한다. 슬라이더는 눈금 여섯(5분, 10분, 15분, 30분, 1시간, 2시간)에만 멈추고, 눈금을 옮길 때마다
+    진동하고 저장한다. 글자 크기를 바꿔 설정을 다시 그려도 값이 남고 다시 요청하지 않는다. 끄면 풀고, 다시 켜면 고른 시간이다
+    (ADR-065 §1, §5, §6, §7)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.add_init_script(FAKE_WAKE_LOCK)
@@ -1505,28 +1551,38 @@ def test_keep_awake_slider_stops_save_request_release_and_vibrate(browser):
         _open(page)
         pop = open_settings(page)
         root = ".settings-popover"
+        _switch(page, root).click()
+        page.wait_for_function("() => window.__wakeLog.length === 1")
+        assert _shown_value(page, root) == (True, "30분", "마지막으로 사용한 뒤 30분")
+        assert _ls(page, "bible-keep-awake-minutes") == "30"
         slider = _slider(page, root)
         slider.focus()
+        page.keyboard.press("Home")
         shown = []
-        for _ in range(7):
+        for _ in range(6):
             shown.append(_shown_value(page, root)[1])
             page.keyboard.press("ArrowRight")
-        assert shown == ["끔", "5분", "10분", "15분", "30분", "1시간", "2시간"]
-        assert _vibrations(page) == 6          # 끝에서 한 번 더 눌러도 눈금이 바뀌지 않아 진동하지 않는다
+        assert shown == ["5분", "10분", "15분", "30분", "1시간", "2시간"]
+        assert _vibrations(page) == 6          # Home 한 번과 다섯 칸. 끝에서 한 번 더 눌러도 눈금이 바뀌지 않아 진동하지 않는다
         assert _ls(page, "bible-keep-awake-minutes") == "120"
+        assert _ls(page, "bible-keep-awake-chosen") == "120"
         assert _wake_log(page) == ["request:screen"]
-        # 고른 구간의 트랙을 강조색으로 채우는 끝(0은 끔, 1은 2시간)
+        # 고른 구간의 트랙을 강조색으로 채우는 끝(0은 5분, 1은 2시간)
         assert slider.evaluate("(i) => i.style.getPropertyValue('--keep-awake-at')") == "1"
         pop.get_by_role("button", name="글자 크게").click()
-        assert _shown_value(page, root) == ("2시간", "2시간")
+        assert _shown_value(page, root) == (True, "2시간", "마지막으로 사용한 뒤 2시간")
         assert _wake_log(page) == ["request:screen"]
-        _slider(page, root).focus()
-        page.keyboard.press("Home")
+        _switch(page, root).click()
         page.wait_for_function("() => window.__wakeLog.length === 2")
         assert _wake_log(page) == ["request:screen", "release"]
-        assert _shown_value(page, root) == ("끔", "끔")
+        assert _shown_value(page, root) == (False, None, None)
         assert _ls(page, "bible-keep-awake-minutes") is None
-        assert _vibrations(page) == 7
+        assert _ls(page, "bible-keep-awake-chosen") == "120"   # 고른 시간은 남는다
+        _switch(page, root).click()
+        page.wait_for_function("() => window.__wakeLog.length === 3")
+        assert _shown_value(page, root) == (True, "2시간", "마지막으로 사용한 뒤 2시간")
+        assert _ls(page, "bible-keep-awake-minutes") == "120"
+        assert _vibrations(page) == 6          # 스위치는 진동하지 않는다(눈금만, §6)
     finally:
         ctx.close()
 
@@ -1558,8 +1614,10 @@ def test_keep_awake_releases_after_the_chosen_minutes_since_last_use(browser):
 
 
 def test_keep_awake_requests_on_launch_only_when_set(browser):
-    """앱을 열 때 시간이 정해져 있으면 요청하고, 끔이면 요청하지 않는다(ADR-065 §5)."""
-    for saved, expected, shown in (("30", ["request:screen"], "30분"), (None, [], "끔")):
+    """앱을 열 때 시간이 정해져 있으면 요청하고, 끔이면 요청하지 않는다(ADR-065 §5). 옛 버전(끔이 첫 눈금인 슬라이더)이 저장한 1시간도
+    켜진 1시간으로 읽는다(§7)."""
+    for saved, expected, shown in (("60", ["request:screen"], (True, "1시간", "마지막으로 사용한 뒤 1시간")),
+                                   (None, [], (False, None, None))):
         ctx = browser.new_context()
         ctx.add_init_script(CLEAR_APP_STORAGE)
         ctx.add_init_script(FAKE_WAKE_LOCK)
@@ -1572,14 +1630,14 @@ def test_keep_awake_requests_on_launch_only_when_set(browser):
                 page.wait_for_function("() => window.__wakeLog.length === 1")
             assert _wake_log(page) == expected
             open_settings(page)
-            assert _shown_value(page, ".settings-popover") == (shown, shown)
+            assert _shown_value(page, ".settings-popover") == shown
         finally:
             ctx.close()
 
 
 def test_keep_awake_follows_the_slider_in_another_tab(browser):
-    """다른 탭에서 끔을 고르면 이 탭도 화면 켜 두기를 풀고 열어 둔 슬라이더도 끔이 된다. 다시 시간을 고르면 다시 요청한다.
-    그러지 않으면 이 탭이 다시 보일 때 저장값을 거슬러 화면을 켜 둔다(ADR-065 §5)."""
+    """다른 탭에서 끄면 이 탭도 화면 켜 두기를 풀고 열어 둔 줄도 꺼진다. 다시 켜면 다시 요청한다. 시간을 바꾸면 열어 둔 슬라이더도
+    따라온다. 그러지 않으면 이 탭이 다시 보일 때 저장값을 거슬러 화면을 켜 둔다(ADR-065 §5)."""
     ctx = browser.new_context()
     ctx.add_init_script(FAKE_WAKE_LOCK)
     a = ctx.new_page()
@@ -1587,6 +1645,7 @@ def test_keep_awake_follows_the_slider_in_another_tab(browser):
     try:
         _open(a)
         open_settings(a)
+        _switch(a, ".settings-popover").click()
         _slider(a, ".settings-popover").focus()
         a.keyboard.press("End")
         a.wait_for_function("() => window.__wakeLog.length === 1")
@@ -1595,15 +1654,18 @@ def test_keep_awake_follows_the_slider_in_another_tab(browser):
         b.wait_for_selector("#search-input")
         b.wait_for_function("() => window.__wakeLog.length === 1")
         open_settings(b)
-        assert _shown_value(b, ".settings-popover") == ("2시간", "2시간")
-        _slider(a, ".settings-popover").focus()
-        a.keyboard.press("Home")
+        assert _shown_value(b, ".settings-popover") == (True, "2시간", "마지막으로 사용한 뒤 2시간")
+        _switch(a, ".settings-popover").click()
         b.wait_for_function("() => window.__wakeLog.length === 2")
         assert _wake_log(b) == ["request:screen", "release"]
-        assert _shown_value(b, ".settings-popover") == ("끔", "끔")
-        a.keyboard.press("ArrowRight")
+        assert _shown_value(b, ".settings-popover") == (False, None, None)
+        _switch(a, ".settings-popover").click()
         b.wait_for_function("() => window.__wakeLog.length === 3")
-        assert _shown_value(b, ".settings-popover") == ("5분", "5분")
+        assert _shown_value(b, ".settings-popover") == (True, "2시간", "마지막으로 사용한 뒤 2시간")
+        _slider(a, ".settings-popover").focus()
+        a.keyboard.press("Home")
+        b.wait_for_function("() => document.querySelector('.settings-popover .keep-awake-caption').textContent.endsWith('5분')")
+        assert _shown_value(b, ".settings-popover") == (True, "5분", "마지막으로 사용한 뒤 5분")
     finally:
         ctx.close()
 
@@ -1619,8 +1681,9 @@ def test_keep_awake_time_from_another_tab_counts_from_this_tabs_last_use(browser
         a.clock.install()
         _open(a)
         open_settings(a)
+        _switch(a, ".settings-popover").click()            # 30분
         _slider(a, ".settings-popover").focus()
-        a.keyboard.press("ArrowRight")                     # 5분
+        a.keyboard.press("Home")                           # 5분
         b = ctx.new_page()
         b.goto(BASE)
         b.wait_for_selector("#search-input")
@@ -1669,14 +1732,15 @@ KEEP_AWAKE_LAYOUT = """() => {
   const box = (el) => el.getBoundingClientRect();
   const mid = (el) => { const b = box(el); return (b.top + b.bottom) / 2; };
   const label = row.querySelector('label');
+  const caption = row.querySelector('.keep-awake-caption');
   const thumb = parseFloat(getComputedStyle(input).getPropertyValue('--keep-awake-thumb'));
   const i = box(input);
   const ticks = [...row.querySelectorAll('.keep-awake-tick')].map((t) => { const b = box(t); return (b.left + b.right) / 2; });
   const ends = [...row.querySelectorAll('.keep-awake-end')].map((e) => { const b = box(e); return { l: b.left, r: b.right }; });
   return {
-    label: mid(label), info: mid(row.querySelector('.settings-drive-info-btn')), value: mid(row.querySelector('.keep-awake-value')),
-    labelBottom: box(label).bottom, sliderTop: i.top,
-    ticks, expected: [0, 1, 2, 3, 4, 5, 6].map((k) => i.left + thumb / 2 + k * (i.width - thumb) / 6),
+    label: mid(label), info: mid(row.querySelector('.settings-drive-info-btn')), toggle: mid(row.querySelector('.switch')),
+    labelBottom: box(label).bottom, captionTop: box(caption).top, captionBottom: box(caption).bottom, sliderTop: i.top,
+    ticks, expected: [0, 1, 2, 3, 4, 5].map((k) => i.left + thumb / 2 + k * (i.width - thumb) / 5),
     ends, rowLeft: box(row).left, rowRight: box(row).right,
     over: row.scrollWidth - row.clientWidth,
     page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -1685,21 +1749,23 @@ KEEP_AWAKE_LAYOUT = """() => {
 
 
 def test_keep_awake_row_fits_at_320px(browser):
-    """폭 320px의 모바일 설정 화면에서 글자 크기 16px과 24px 모두, 라벨과 ⓘ 단추와 고른 값이 한 줄이고 슬라이더는 그 아래다.
-    눈금 일곱은 손잡이가 멈추는 자리에 있고, 양 끝의 「끔」과 「2시간」은 행 안에 있으며, 가로로 넘치지 않는다."""
+    """폭 320px의 모바일 설정 화면에서 글자 크기 16px과 24px 모두, 라벨과 ⓘ 단추와 스위치가 한 줄이고, 켰을 때 고른 시간의 글과
+    슬라이더가 차례로 그 아래다. 눈금 여섯은 손잡이가 멈추는 자리에 있고, 양 끝의 「5분」과 「2시간」은 행 안에 있으며, 가로로 넘치지
+    않는다(ADR-065 §1)."""
     for font in (16, 24):
         ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA)
-        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');")
+        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');"
+                            + "localStorage.setItem('bible-keep-awake-minutes', '30');")
         ctx.add_init_script(FAKE_WAKE_LOCK)
         page = ctx.new_page()
         try:
             page.goto(f"{BASE}/settings")
             page.wait_for_selector(".settings-view .btn-group")
             f = page.evaluate(KEEP_AWAKE_LAYOUT)
-            assert abs(f["label"] - f["info"]) <= 4 and abs(f["label"] - f["value"]) <= 4, (font, f)
-            assert f["sliderTop"] >= f["labelBottom"] - 1, (font, f)
-            assert len(f["ticks"]) == 7 and all(abs(a - b) <= 1 for a, b in zip(f["ticks"], f["expected"])), (font, f)
-            assert [ (e["l"] >= f["rowLeft"] - 0.5 and e["r"] <= f["rowRight"] + 0.5) for e in f["ends"]] == [True, True], (font, f)
+            assert abs(f["label"] - f["info"]) <= 4 and abs(f["label"] - f["toggle"]) <= 8, (font, f)
+            assert f["captionTop"] >= f["labelBottom"] - 1 and f["sliderTop"] >= f["captionBottom"] - 1, (font, f)
+            assert len(f["ticks"]) == 6 and all(abs(a - b) <= 1 for a, b in zip(f["ticks"], f["expected"])), (font, f)
+            assert [(e["l"] >= f["rowLeft"] - 0.5 and e["r"] <= f["rowRight"] + 0.5) for e in f["ends"]] == [True, True], (font, f)
             assert f["over"] <= 0 and f["page"] <= 0, (font, f)
         finally:
             ctx.close()

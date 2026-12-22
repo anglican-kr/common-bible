@@ -1,0 +1,251 @@
+// @ts-check
+"use strict";
+
+// 프로필 단추와 메뉴(ADR-092 §1, §2, §4). 휴대폰은 홈의 인사말 줄 끝(home.js), 큰 화면은 상단 바의 `#settings-anchor`(settings-ui.js
+// `initSettings`)에 같은 단추를 둔다. 메뉴는 하나이고 누른 단추 바로 아래에 연다. 휴대폰에서는 뒤를 옅게 덮고, 큰 화면에서는 덮지 않는다.
+// 메뉴의 「설정」은 휴대폰에서 설정 화면(`/settings`)으로 가는 링크이고, 큰 화면에서는 설정 팝오버를 연다(`window.openSettings`,
+// settings-ui.js). 이름과 사진, 「편집」, 배지, 알림, 독서 통계는 그 기능을 만들 때 넣는다(#939의 2부, #1015, #938).
+// Cross-module dependencies: window.appHelpers (el, clearNode, versionFooter, isSmallLayout, isModifiedClick),
+// window.appBars (barShift), window.appOverlay (createOverlay), window.driveSync (sign-in state), window.openSettings.
+
+const { el, clearNode, versionFooter, isSmallLayout, isModifiedClick } = window.appHelpers;
+
+// ── BEGIN PROFILE_MODEL ──
+// Pure: tests/unit/profile-menu.test.js slices this block.
+
+/**
+ * 프로필 단추의 원에 적는 글자: 이메일의 첫 글자를 대문자로(ADR-092 §1). 이메일이 없으면 빈 글자이고, 단추는 사람 아이콘이다.
+ * @param {string | null | undefined} email
+ * @returns {string}
+ */
+function profileInitial(email) {
+  const first = typeof email === "string" ? [...email.trim()][0] : undefined;
+  return first ? first.toLocaleUpperCase("en-US") : "";
+}
+
+/**
+ * 메뉴 맨 아래의 줄(ADR-092 §4). 앱 줄(`versionFooter`의 첫 줄)만 링크이고, 그 앞에 서비스의 저작권, 다음 줄에 성서의 저작권, 그다음에
+ * 데이터 줄이 온다.
+ * @param {{ lines: string[], href: string }} footer  helpers.js `versionFooter`
+ * @returns {{ app: { lead: string, text: string, href: string }, bible: string, data: string[] }}
+ */
+function aboutLines(footer) {
+  return {
+    app: { lead: "© 대한성공회, ", text: footer.lines[0], href: footer.href },
+    bible: "© 대한성서공회, 공동번역성서 개정판",
+    data: footer.lines.slice(1),
+  };
+}
+// ── END PROFILE_MODEL ──
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** @param {string[]} paths @param {string} cls @returns {SVGSVGElement} */
+function strokeIcon(paths, cls) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", cls);
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.6");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  for (const d of paths) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+  }
+  return svg;
+}
+
+/** 사람: 연결하지 않은 사람의 프로필 단추. */
+const PERSON_PATHS = ["M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5"];
+/** 톱니: 메뉴의 「설정」. 없앤 설정 탭과 같은 그림이다. */
+const GEAR_PATHS = [
+  "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
+];
+
+/** The signed-in account's email, or null when not connected (or no sync layer). */
+function connectedEmail() {
+  const sync = window.driveSync;
+  if (!sync?.isAuthenticated()) return null;
+  return sync.getUserEmail() ?? "";
+}
+
+/**
+ * Fill a profile circle: the email's first letter when connected, the person icon otherwise (ADR-092 §1).
+ * @param {HTMLElement} circle
+ */
+function fillAvatar(circle) {
+  clearNode(circle);
+  const letter = profileInitial(connectedEmail());
+  circle.classList.toggle("has-initial", !!letter);
+  if (letter) circle.textContent = letter;
+  else circle.appendChild(strokeIcon(PERSON_PATHS, "profile-person"));
+}
+
+/**
+ * A profile button. Each one opens the same menu below itself. The home screen draws a new one with each render, so the
+ * buttons are found by class, not kept in a list.
+ * @returns {HTMLButtonElement}
+ */
+function makeProfileButton() {
+  const btn = /** @type {HTMLButtonElement} */ (el("button", {
+    className: "profile-btn", type: "button", "aria-label": "프로필 메뉴", "aria-haspopup": "dialog", "aria-expanded": String(isOpen()),
+  }));
+  const circle = el("span", { className: "profile-avatar", "aria-hidden": "true" });
+  fillAvatar(circle);
+  btn.appendChild(circle);
+  btn.addEventListener("click", (e) => {
+    if (isOpen() && _trigger === btn) { closeProfileMenu(); return; }
+    openProfileMenu(btn, /** @type {MouseEvent} */ (e).detail === 0);
+  });
+  return btn;
+}
+
+/** Redraw every profile button and the open menu: the sign-in state changed (sync layer, through settings-ui.js). */
+function refreshProfile() {
+  for (const circle of document.querySelectorAll(".profile-btn .profile-avatar")) fillAvatar(/** @type {HTMLElement} */ (circle));
+  if (_panel && isOpen()) fillMenu(_panel);
+}
+
+// ── The menu ──
+
+/** @type {HTMLElement | null} */
+let _panel = null;
+/** @type {HTMLElement | null} */
+let _scrim = null;
+/** @type {{ open: (returnFocusEl?: HTMLElement | null) => void, close: () => void, readonly isOpen: boolean } | null} */
+let _overlay = null;
+/** The button the open menu belongs to. @type {HTMLButtonElement | null} */
+let _trigger = null;
+
+function isOpen() {
+  return !!_overlay?.isOpen;
+}
+
+/**
+ * The menu's rows (ADR-092 §2): the head (the account, or 「Google 계정 연결」), 「설정」, and the about lines (§4).
+ * @param {HTMLElement} panel
+ */
+function fillMenu(panel) {
+  clearNode(panel);
+  const email = connectedEmail();
+  if (email !== null) {
+    const circle = el("span", { className: "profile-avatar profile-avatar--large", "aria-hidden": "true" });
+    fillAvatar(circle);
+    panel.appendChild(el("div", { className: "profile-menu-head" }, circle,
+      el("span", { className: "profile-menu-email" }, email || "Google 계정에 연결됨")));
+  } else if (window.driveSync) {
+    const connect = el("button", { className: "profile-connect-btn", type: "button" }, "Google 계정 연결");
+    // 설정 「백업 & 동기화」의 「연결」과 같다(ADR-092 §2). 로그인 화면으로 가므로 메뉴를 먼저 닫는다.
+    connect.addEventListener("click", () => { closeProfileMenu(); window.driveSync?.signIn(); });
+    panel.appendChild(el("div", { className: "profile-menu-connect" }, connect,
+      el("p", { className: "profile-connect-note" }, "북마크와 읽기 기록을 여러 기기에서 이어 봅니다")));
+  }
+
+  const settings = el("a", { className: "profile-menu-item", href: "/settings" },
+    strokeIcon(GEAR_PATHS, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, "설정"));
+  settings.addEventListener("click", (e) => {
+    if (e.defaultPrevented || isModifiedClick(e)) return;
+    // 큰 화면의 설정은 프로필 단추 아래의 팝오버다(ADR-092 §3). 휴대폰은 링크대로 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다.
+    if (isSmallLayout()) return;
+    e.preventDefault();
+    closeProfileMenu();
+    window.openSettings?.(/** @type {MouseEvent} */ (e).detail === 0);
+  });
+  panel.appendChild(el("div", { className: "profile-menu-items" }, settings));
+
+  panel.appendChild(buildAbout());
+}
+
+/** The about lines at the bottom (ADR-092 §4). Drawn again once the version arrives (`loadVersion`). */
+function buildAbout() {
+  const about = el("div", { className: "profile-menu-about" });
+  const draw = () => {
+    const lines = aboutLines(versionFooter(window.appVersion, window.appBuild, location.hostname));
+    const appLink = el("a", { href: lines.app.href, target: "_blank", rel: "noopener noreferrer", "aria-label": `${lines.app.text}, GitHub에서 릴리스 보기` }, lines.app.text);
+    about.replaceChildren(
+      el("p", {}, lines.app.lead, appLink),
+      el("p", {}, lines.bible),
+      ...lines.data.map((line) => el("p", {}, line)),
+      el("a", { className: "profile-menu-privacy", href: "/privacy.html", target: "_blank", rel: "noopener noreferrer" }, "개인정보처리방침"));
+  };
+  draw();
+  // The app was opened or reloaded with the menu's first open before loadVersion() finished.
+  if (window.appVersion == null) loadVersion().then(() => { if (about.isConnected) draw(); });
+  return about;
+}
+
+/** Put the menu just below its button, its right edge on the button's (inside the window). */
+function positionMenu() {
+  if (!_panel || !_trigger) return;
+  const rect = _trigger.getBoundingClientRect();
+  // A button in the top bar is moved down while iOS has slid the visible page (known-issues §88); CSS moves the menu by
+  // the same `--vv-shift`, as the settings popover. The home's button is in the page, which is not moved.
+  const fromBar = !!_trigger.closest("#sticky-group");
+  _panel.classList.toggle("from-bar", fromBar);
+  const shift = fromBar ? window.appBars.barShift() : 0;
+  _panel.style.top = `${Math.round(rect.bottom - shift + 6)}px`;
+  _panel.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`;
+}
+
+/**
+ * @param {HTMLButtonElement} trigger
+ * @param {boolean} byKeyboard  focus the first control (keyboard), or the menu itself (pointer: no stray focus ring)
+ */
+function openProfileMenu(trigger, byKeyboard) {
+  if (!_panel || !_overlay) return;
+  _trigger = trigger;
+  fillMenu(_panel);
+  positionMenu();
+  _overlay.open(trigger);
+  if (byKeyboard) {
+    /** @type {HTMLElement | null} */ (_panel.querySelector("button, a[href]"))?.focus();
+  } else {
+    _panel.focus({ preventScroll: true });
+  }
+}
+
+function closeProfileMenu() {
+  _overlay?.close();
+}
+
+/** Build the one menu panel and its scrim (settings-ui.js `initSettings` calls this once). */
+function initProfileMenu() {
+  if (_panel) return;
+  _scrim = el("div", { className: "profile-menu-scrim", "aria-hidden": "true" });
+  _scrim.hidden = true;
+  _panel = el("div", { id: "profile-menu", className: "profile-menu", role: "dialog", "aria-label": "프로필 메뉴", tabindex: "-1" });
+  _panel.hidden = true;
+  document.body.append(_scrim, _panel);
+  _overlay = window.appOverlay.createOverlay({
+    panel: _panel,
+    scrim: _scrim,
+    closeOnOutside: true,
+    outsideIgnore: ".profile-btn",
+    ariaExpanded: ".profile-btn",
+    // A new home render replaces the home's button; focus then goes back to the new one.
+    returnFocus: true,
+    onClose: () => {
+      window.removeEventListener("resize", positionMenu);
+      window.removeEventListener("scroll", onScroll);
+    },
+    onOpen: () => {
+      window.addEventListener("resize", positionMenu);
+      window.addEventListener("scroll", onScroll, { passive: true });
+    },
+  });
+}
+
+// The menu is fixed under its button; the page scrolling (the home's button moves with it) closes it, as the browser's
+// own pop-up menus do.
+function onScroll() {
+  if (_trigger && !_trigger.closest("#sticky-group")) closeProfileMenu();
+}
+
+window.closeProfileMenu = () => { if (!isOpen()) return false; closeProfileMenu(); return true; };
+
+export { makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, profileInitial, aboutLines };

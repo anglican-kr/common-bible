@@ -3,6 +3,7 @@
 
 import { eveningStartOf, eveningCaption } from "./sunset.js";
 import { toKey, seasonOf, seasonStarts } from "./season.js";
+import { makeProfileButton, initProfileMenu, refreshProfile } from "./profile-menu.js";
 
 // Settings popover + theme/season/font apply + launch screen. Phase 3 of the app.js modularization (ADR-018).
 //
@@ -27,7 +28,7 @@ import { toKey, seasonOf, seasonStarts } from "./season.js";
 window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").LaunchPalette} LaunchPalette */
 
-  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
+  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
   const { barShift } = window.appBars;
   const { createOverlay } = window.appOverlay;
   const {
@@ -44,7 +45,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadCiteShow, saveCiteShow,
     loadAudioShow, saveAudioShow,
     loadAudioContinuous, saveAudioContinuous,
-    loadKeepAwakeMinutes, saveKeepAwakeMinutes,
+    loadKeepAwakeMinutes, saveKeepAwakeMinutes, loadKeepAwakeChosen, saveKeepAwakeChosen,
     loadAutoUpdate, saveAutoUpdate,
     loadDebug, saveDebug, watchDebug,
   } = window.appStorage;
@@ -189,14 +190,18 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     keepAwake.apply(minutes);
   }
 
-  // Another tab of the app chose another time (ADR-065 §5): follow it, both the lock and any slider drawn here, or this
-  // tab would keep the screen on (or let it go off) against the saved value the next time it is shown.
+  // The 「화면 꺼짐 방지」 rows drawn now (makeKeepAwakeRows), each with the function that shows the stored state.
+  /** @type {Set<{ row: HTMLElement, show: () => void }>} */
+  const _keepAwakeRows = new Set();
+
+  // Another tab of the app turned it on or off or chose another time (ADR-065 §5): follow it, both the lock and any row
+  // drawn here, or this tab would keep the screen on (or let it go off) against the saved value the next time it is shown.
   window.addEventListener("storage", (e) => {
-    if (e.key !== null && e.key !== "bible-keep-awake-minutes") return;
-    const minutes = loadKeepAwakeMinutes();
-    keepAwake.apply(minutes, { countAsUse: false });
-    for (const input of document.querySelectorAll('[data-setting="keep-awake"]')) {
-      showKeepAwake(/** @type {HTMLInputElement} */ (input), KEEP_AWAKE_STOPS.indexOf(minutes));
+    if (e.key !== null && e.key !== "bible-keep-awake-minutes" && e.key !== "bible-keep-awake-chosen") return;
+    if (e.key !== "bible-keep-awake-chosen") keepAwake.apply(loadKeepAwakeMinutes(), { countAsUse: false });
+    for (const r of _keepAwakeRows) {
+      if (r.row.isConnected) r.show();
+      else _keepAwakeRows.delete(r);
     }
   });
 
@@ -600,25 +605,21 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   // ── 화면 꺼짐 방지 (ADR-065 §1, §6) ──
-  /** @param {number} minutes @returns {string} 끔, 5분, …, 1시간, 2시간 */
+  /** @param {number} minutes @returns {string} 5분, …, 1시간, 2시간 */
   function keepAwakeText(minutes) {
-    if (!minutes) return "끔";
     return minutes < 60 ? `${minutes}분` : `${minutes / 60}시간`;
   }
 
   /**
-   * Show the stop at `index` on a 「화면 꺼짐 방지」 slider and the time beside its label. The stop is also kept on the
-   * input, so a stop set from another tab is not taken for the user's next move.
+   * Put a 「화면 꺼짐 방지」 slider on the stop at `index`. The stop is also kept on the input, so a stop set from
+   * another tab is not taken for the user's next move.
    * @param {HTMLInputElement} input @param {number} index
    */
   function showKeepAwake(input, index) {
-    const text = keepAwakeText(KEEP_AWAKE_STOPS[index]);
     input.value = String(index);
     input.dataset.stop = String(index);
-    input.setAttribute("aria-valuetext", text);
+    input.setAttribute("aria-valuetext", keepAwakeText(KEEP_AWAKE_STOPS[index]));
     input.style.setProperty("--keep-awake-at", String(index / (KEEP_AWAKE_STOPS.length - 1)));
-    const value = input.closest(".keep-awake-row")?.querySelector(".keep-awake-value");
-    if (value) value.textContent = text;
   }
 
   /** A short vibration as the slider settles on another stop (ADR-065 §6). */
@@ -627,8 +628,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * The 「화면 꺼짐 방지」 row: the label, the ⓘ button and the chosen time on top; below, a slider whose value is the
-   * index of a stop in KEEP_AWAKE_STOPS, a tick under each stop, and 끔 and 2시간 at the two ends.
+   * The 「화면 꺼짐 방지」 row (ADR-065 §1): the label, the ⓘ button and a switch on top; while on, the chosen time
+   * below the label (「마지막으로 사용한 뒤 30분」) and a slider whose value is the index of a stop in KEEP_AWAKE_STOPS,
+   * a tick under each stop, and 5분 and 2시간 at the two ends. Off hides both. The switch keeps the time: turning it
+   * back on uses the last stop chosen (loadKeepAwakeChosen). Same parts as 「해 질 때 저녁기도」 (makeSunsetRows).
    * @returns {HTMLElement[]} the row and its description
    */
   function makeKeepAwakeRows() {
@@ -638,26 +641,67 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     labelWrap.appendChild(el("label", { for: id }, "화면 꺼짐 방지"));
     const infoBtn = makeInfoButton("화면 꺼짐 방지 안내");
     labelWrap.appendChild(infoBtn);
-    const value = el("span", { className: "keep-awake-value", "aria-hidden": "true" });
+
+    const sw = el("span", { className: "switch" });
+    const toggle = /** @type {HTMLInputElement} */ (el("input", {
+      type: "checkbox", role: "switch", className: "switch-input", id, "aria-describedby": `${id}-cap`, "data-setting": "keep-awake-switch",
+    }));
+    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
+    track.appendChild(el("span", { className: "switch-thumb" }));
+    sw.append(toggle, track);
+
+    const caption = el("span", { className: "settings-toggle-caption keep-awake-caption", id: `${id}-cap` });
     const last = KEEP_AWAKE_STOPS.length - 1;
-    const input = el("input", {
-      type: "range", id, className: "keep-awake-range", min: "0", max: String(last), step: "1", "data-setting": "keep-awake",
-    });
+    const input = /** @type {HTMLInputElement} */ (el("input", {
+      type: "range", className: "keep-awake-range", min: "0", max: String(last), step: "1", "data-setting": "keep-awake",
+      "aria-label": "화면을 켜 두는 시간",
+    }));
     const ticks = el("div", { className: "keep-awake-ticks", "aria-hidden": "true" });
     for (let i = 0; i <= last; i++) ticks.appendChild(el("span", { className: "keep-awake-tick" }));
     const ends = el("div", { className: "keep-awake-ends", "aria-hidden": "true" },
       el("span", { className: "keep-awake-end" }, keepAwakeText(KEEP_AWAKE_STOPS[0])),
       el("span", { className: "keep-awake-end" }, keepAwakeText(KEEP_AWAKE_STOPS[last])));
-    row.append(labelWrap, value, el("div", { className: "keep-awake-slider" }, input, ticks, ends));
-    showKeepAwake(input, Math.max(0, KEEP_AWAKE_STOPS.indexOf(loadKeepAwakeMinutes())));
+    const slider = el("div", { className: "keep-awake-slider" }, input, ticks, ends);
+    row.append(labelWrap, sw, caption, slider);
+
+    // The switch, the caption and the slider always come from what is stored, so they never disagree with it.
+    const show = () => {
+      const on = loadKeepAwakeMinutes() > 0;
+      const chosen = loadKeepAwakeChosen();
+      toggle.checked = on;
+      caption.hidden = !on;
+      slider.hidden = !on;
+      caption.textContent = `마지막으로 사용한 뒤 ${keepAwakeText(chosen)}`;
+      showKeepAwake(input, Math.max(0, KEEP_AWAKE_STOPS.indexOf(chosen)));
+    };
+    show();
+    _keepAwakeRows.add({ row, show });
+
+    toggle.addEventListener("change", () => {
+      const minutes = toggle.checked ? loadKeepAwakeChosen() : 0;
+      saveKeepAwakeMinutes(minutes);
+      applyKeepAwake(minutes);
+      show();
+      announce(minutes ? `화면 꺼짐 방지 켜기, ${keepAwakeText(minutes)}` : "화면 꺼짐 방지 끄기");
+    });
+    // role="switch" toggles on Enter as well as Space (same as makeToggleRow).
+    toggle.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        toggle.checked = !toggle.checked;
+        toggle.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
 
     input.addEventListener("input", () => {
       const index = Number(input.value);
       if (index === Number(input.dataset.stop)) return;
-      showKeepAwake(input, index);
+      const minutes = KEEP_AWAKE_STOPS[index];
       stopHaptic();
-      saveKeepAwakeMinutes(KEEP_AWAKE_STOPS[index]);
-      applyKeepAwake(KEEP_AWAKE_STOPS[index]);
+      saveKeepAwakeChosen(minutes);
+      saveKeepAwakeMinutes(minutes);
+      applyKeepAwake(minutes);
+      show();
     });
     input.addEventListener("change", () => announce(`화면 꺼짐 방지 ${input.getAttribute("aria-valuetext")}`));
 
@@ -1456,9 +1500,21 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     return section;
   }
 
+  /**
+   * Put a built section on the surface: its rows go into one card under the section's title (ADR-092 §5). The rows are
+   * moved, not copied, so the handles kept on them (a row hidden by another switch) stay live.
+   * @param {HTMLElement} target @param {HTMLElement} section
+   */
+  function appendSection(target, section) {
+    const card = el("div", { className: "settings-card" });
+    card.append(...[...section.children].slice(1));
+    section.appendChild(card);
+    target.appendChild(section);
+  }
+
   // ── Settings section builder (shared) ──
-  // Builds the settings sections (시작, 성서, 전례독서, 모양, 시스템) and the about
-  // lines into a target container. Reused by BOTH the desktop
+  // Builds the settings sections (성서, 전례독서, 모양, 시스템), each a card under its title (ADR-092 §5), into a target
+  // container. Reused by BOTH the desktop
   // popover (initSettings → rebuild) and the mobile full-screen view
   // (renderSettingsView), so section construction stays identical (ADR-029 / P2).
   //
@@ -1537,7 +1593,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     bibleSection.appendChild(citeRow);
     bibleSection.appendChild(audioRow);
     bibleSection.appendChild(continuousRow);
-    target.appendChild(bibleSection);
+    appendSection(target, bibleSection);
 
     // ── Section: 전례독서 ──
     const lectionarySection = makeSection("전례독서");
@@ -1601,7 +1657,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     showRiteRows(loadOfficeBody() === "rite");
     appendParishRows(lectionarySection);
     appendSaintRows(lectionarySection);
-    target.appendChild(lectionarySection);
+    appendSection(target, lectionarySection);
 
     // ── Section: 모양 ──
     const appearanceSection = makeSection("모양");
@@ -1672,7 +1728,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }));
     // 화면 꺼짐 방지(ADR-065 §1): 「절기 바탕색」 다음, 섹션의 마지막 행. 화면 켜 두기 기능이 없는 브라우저에서는 두지 않는다(§4).
     if (keepAwake.supported) for (const node of makeKeepAwakeRows()) appearanceSection.appendChild(node);
-    target.appendChild(appearanceSection);
+    appendSection(target, appearanceSection);
 
     // ── Section: 시스템 (install, offline save, drive sync, update, cache) ──
     const showInstall = !!window.install && window.install.detectPlatform() !== "installed";
@@ -1785,48 +1841,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       // 「캐시」 아래, 섹션의 맨 끝(ADR-077 §1).
       for (const node of makeDebugRows(dismiss)) systemSection.appendChild(node);
 
-      target.appendChild(systemSection);
+      appendSection(target, systemSection);
     }
 
-    // About
-    const aboutRow = el("div", { className: "settings-about" });
-    aboutRow.appendChild(document.createTextNode("공동번역성서 개정판 © 대한성서공회"));
-    aboutRow.appendChild(el("br"));
-    aboutRow.appendChild(document.createTextNode("서비스 © 대한성공회"));
-    aboutRow.appendChild(el("br"));
-    const privacyLink = el("a", {
-      href: "/privacy.html",
-      target: "_blank",
-      rel: "noopener noreferrer",
-      className: "settings-privacy-link",
-    }, "개인정보처리방침");
-    aboutRow.appendChild(privacyLink);
-    aboutRow.appendChild(el("br"));
-    // Every host shows the app and data builds; dev links the build's pre-release, production the version's release (ADR-063 §1).
-    const githubLink = el("a", { target: "_blank", rel: "noopener noreferrer" });
-    const ns = "http://www.w3.org/2000/svg";
-    const githubIcon = document.createElementNS(ns, "svg");
-    githubIcon.setAttribute("viewBox", "0 0 16 16");
-    githubIcon.setAttribute("width", "12");
-    githubIcon.setAttribute("height", "12");
-    githubIcon.setAttribute("aria-hidden", "true");
-    githubIcon.setAttribute("class", "github-icon");
-    const githubPath = document.createElementNS(ns, "path");
-    githubPath.setAttribute("d", "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z");
-    githubIcon.appendChild(githubPath);
-    // The app build on the icon's line and the data build on the next (사용자 결정 2026-12-05); one link holds both.
-    const drawVersion = () => {
-      const footer = versionFooter(window.appVersion, window.appBuild, location.hostname);
-      githubLink.setAttribute("href", footer.href);
-      githubLink.replaceChildren(githubIcon, " " + footer.lines[0]);
-      for (const line of footer.lines.slice(1)) githubLink.append(el("br"), line);
-    };
-    drawVersion();
-    // Drawn before loadVersion() finished (the app was opened or reloaded on /settings): fill the lines in when the
-    // version arrives instead of leaving them without one.
-    if (window.appVersion == null) loadVersion().then(drawVersion);
-    aboutRow.appendChild(githubLink);
-    target.appendChild(aboutRow);
+    // 저작권과 버전 줄은 프로필 메뉴의 맨 아래로 옮겼다(ADR-092 §4).
   }
 
   // ── Mobile full-screen settings view (ADR-029 / P2) ──
@@ -1843,6 +1861,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     document.documentElement.classList.add(`os-${os}`);
 
     window.setTitle("설정");
+    // 홈으로 돌아가는 ‹ 단추(ADR-092 §3). 설정은 홈의 프로필 메뉴에서만 들어오고, 주소로 바로 열어도 돌아갈 곳이 있도록 브라우저의 뒤로
+    // 가기가 아니라 늘 홈으로 간다. 링크라 라우터가 받는다
+    const back = el("a", { className: "title-back-btn settings-back-btn", href: "/", "aria-label": "홈" }, headerIcon(HEADER_ICON_PATHS.back));
+    $title.appendChild(back);
     window.hideAudioBar();
     clearNode($app);
 
@@ -1873,32 +1895,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     document.documentElement.classList.remove("os-ios", "os-android", "os-desktop");
     document.documentElement.classList.add(`os-${os}`);
 
-    // Build the gear-icon button that opens the popover (the desktop top row's
-    // #settings-anchor; on mobile the tab bar's settings tab takes its place).
-    function makeGearBtn() {
-      const b = el("button", { className: "settings-btn", type: "button", "aria-label": "설정", "aria-expanded": "false" });
-      const settingsSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      // Size comes from CSS (.settings-btn svg) in rem — see style.css header-icon rule.
-      settingsSvg.setAttribute("viewBox", "0 0 24 24");
-      settingsSvg.setAttribute("fill", "none");
-      settingsSvg.setAttribute("stroke", "currentColor");
-      settingsSvg.setAttribute("stroke-width", "2");
-      settingsSvg.setAttribute("stroke-linecap", "round");
-      settingsSvg.setAttribute("stroke-linejoin", "round");
-      const gearCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      gearCircle.setAttribute("cx", "12");
-      gearCircle.setAttribute("cy", "12");
-      gearCircle.setAttribute("r", "3");
-      const gearPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      gearPath.setAttribute("d", "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z");
-      settingsSvg.appendChild(gearCircle);
-      settingsSvg.appendChild(gearPath);
-      b.appendChild(settingsSvg);
-      return b;
-    }
-
-    const wrapper = el("div", { className: "settings-wrapper" });
-    const btn = makeGearBtn();
+    // The top bar's right end holds the profile button (ADR-092 §1); its menu's 「설정」 opens this popover below it (§3).
+    // On the small layout the bar's anchor is hidden and the home's own profile button opens the same menu.
+    initProfileMenu();
+    const btn = makeProfileButton();
     const popover = el("div", { className: "settings-popover", tabindex: "-1" });
     popover.hidden = true;
     popover.addEventListener("click", (e) => e.stopPropagation());
@@ -1919,24 +1919,21 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
     function positionPopover() {
       const rect = btn.getBoundingClientRect();
-      // The gear sits in the top bar, which is moved down while iOS has slid the visible page (known-issues §88). Leave that
+      // The button sits in the top bar, which is moved down while iOS has slid the visible page (known-issues §88). Leave that
       // out here: CSS moves the popover by the same `--vv-shift`, so it keeps following the bar as the shift changes.
       popover.style.top = `${rect.bottom - barShift() + 4}px`;
       popover.style.right = `${window.innerWidth - rect.right}px`;
     }
 
-    // Overlay lifecycle (hidden toggle, focus-trap, aria-expanded on every gear,
-    // outside-click, focus restore) is owned by the shared controller (ADR-032).
-    // closeOnEsc stays off: app.js's central Escape coordinator routes Escape
-    // here via window.closeSettings, keeping popover↔tab-search precedence in one
-    // place.
+    // Overlay lifecycle (hidden toggle, focus-trap, outside-click, focus restore) is owned by the shared controller
+    // (ADR-032). closeOnEsc stays off: app.js's central Escape coordinator routes Escape here via window.closeSettings,
+    // keeping popover↔tab-search precedence in one place. A press on the profile button is outside too: it closes the
+    // popover and opens the menu. Focus goes back to the profile button, as the menu it was opened from is gone.
     const settingsOverlay = createOverlay({
       panel: popover,
       closeOnOutside: true,
-      outsideIgnore: ".settings-btn",
-      ariaExpanded: ".settings-btn",
-      returnFocus: true,
-      // 팝오버에서 바꾼 소속교회가 뒤에 열린 화면(전례독서, 캘린더 목록)의 내용을 바꾸면 닫은 뒤 다시 그린다. 포커스가 설정 단추로
+      returnFocus: btn,
+      // 팝오버에서 바꾼 소속교회가 뒤에 열린 화면(전례독서, 캘린더 목록)의 내용을 바꾸면 닫은 뒤 다시 그린다. 포커스가 프로필 단추로
       // 돌아온 다음에 그리도록 한 차례 미루고, 닫으면서 다른 창(앱 설치 안내, 동기화 해제 확인)을 열었으면 그 창이 닫힌 뒤에 그린다.
       // 다시 그리는 route()가 열린 창을 모두 닫기 때문이다(ADR-041 §6, PR #542 리뷰)
       onClose: () => {
@@ -1948,37 +1945,29 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // Exposed so route() + app.js's Escape coordinator can dismiss it (ADR-029/032).
     window.closeSettings = closeSettings;
 
-    // Wire the gear button to the popover.
-    /** @param {HTMLElement} triggerBtn */
-    function wireTrigger(triggerBtn) {
-      triggerBtn.addEventListener("click", (e) => {
-        if (settingsOverlay.isOpen) { closeSettings(); return; }
-        rebuild();
-        positionPopover();
-        settingsOverlay.open();
-        // event.detail === 0 means activation via keyboard (Enter/Space).
-        // Focus the first control so keyboard users land on a target. For
-        // pointer activation, focus the popover container itself to avoid a
-        // stray :focus-visible ring on the first button (iOS Safari).
-        if (/** @type {MouseEvent} */ (e).detail === 0) {
-          const first = /** @type {HTMLElement | null} */ (popover.querySelector('button, a[href], input, select'));
-          if (first) first.focus();
-        } else {
-          popover.focus();
-        }
-      });
+    // Open the popover below the profile button: the menu's 「설정」, `/settings` on the large layout, and the lectionary's
+    // ⓘ link call this (ADR-092 §3). Keyboard users land on the first control; otherwise the popover itself takes focus,
+    // so no stray :focus-visible ring shows on the first button (iOS Safari).
+    /** @param {boolean} [focusFirst] */
+    function openSettings(focusFirst = false) {
+      if (settingsOverlay.isOpen) return;
+      rebuild();
+      positionPopover();
+      settingsOverlay.open(btn);
+      const first = focusFirst ? /** @type {HTMLElement | null} */ (popover.querySelector("button, a[href], input, select")) : null;
+      (first ?? popover).focus();
     }
-    wireTrigger(btn);
+    window.openSettings = openSettings;
 
     // Allow the sync layer to trigger a UI refresh when auth state changes or a merge brings other settings.
     window.rebuildDriveSyncSection = () => {
       if (!popover.hidden) rebuild();
       _viewRerender?.();
+      refreshProfile();
     };
 
-    wrapper.appendChild(btn);
     document.body.appendChild(popover);
-    $settingsAnchor.appendChild(wrapper);
+    $settingsAnchor.appendChild(btn);
   }
 
   // Per-name global for the mobile tab bar full-screen view (ADR-029 / P2),

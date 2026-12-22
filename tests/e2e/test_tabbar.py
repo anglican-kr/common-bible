@@ -22,7 +22,7 @@ import json
 
 import pytest
 
-from .conftest import ADD_STYLE_RULE, BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, wait_app_ready
+from .conftest import ADD_STYLE_RULE, BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, open_profile_menu, wait_app_ready
 
 
 def test_tab_bar_present_and_search_separated(mobile_context):
@@ -83,12 +83,12 @@ def test_bookmarks_tab_navigates_and_renders_view(mobile_context):
 
 
 def test_home_settings_link_opens_settings_in_the_home_tab(mobile_context):
-    """설정 탭이 없다. 홈의 설정 단추 → /settings 로 이동, 전체 뷰 렌더, 설정은 홈 탭에 속해 홈 탭이 active(ADR-090 §1, §2)."""
+    """설정 탭이 없다. 홈의 프로필 메뉴의 「설정」 → /settings 로 이동, 전체 뷰 렌더, 설정은 홈 탭에 속해 홈 탭이 active(ADR-090 §2, ADR-092 §3)."""
     page = mobile_context.new_page()
     page.goto(BASE_URL)
     wait_app_ready(page)
 
-    page.locator(".home a.home-settings").click()
+    open_profile_menu(page).locator("a.profile-menu-item").click()
     page.wait_for_url("**/settings", timeout=5_000)
     assert page.evaluate("() => location.pathname") == "/settings"
 

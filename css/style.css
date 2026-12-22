@@ -370,6 +370,7 @@ html.vv-shifted #bm-select-bar { translate: 0 var(--vv-bottom-shift); }
 html.vv-shifted .drop-panel,
 html.vv-shifted .drop-backing,
 html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
+html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   html.vv-shifted #audio-bar { translate: 0 var(--vv-bottom-shift); }
 }
@@ -411,27 +412,197 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
   flex-shrink: 0;
 }
 
-/* ── Settings ── */
-.settings-wrapper {
-  position: relative;
-}
-
-.settings-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent);
+/* ── Profile button and menu (ADR-092 §1, §2, §4) ──
+   One button style for the home's greeting row and the large layout's top bar: a 44px target around a circle with the
+   person glyph, or the account's first letter once connected. */
+.profile-btn {
+  --profile-size: 2.1rem;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: max(var(--touch-target), var(--profile-size));
+  height: max(var(--touch-target), var(--profile-size));
+  padding: 0;
+  color: var(--text);
   background: none;
   border: none;
+  border-radius: var(--radius-pill);
   cursor: pointer;
-  padding: 0.2em;
+}
+.home-greeting { --profile-size: 2.1rem; }
+.profile-avatar {
+  display: grid;
+  place-items: center;
+  width: var(--profile-size, 2.1rem);
+  height: var(--profile-size, 2.1rem);
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: calc(var(--profile-size, 2.1rem) * 0.46);
+  font-weight: 700;
   line-height: 1;
 }
-
+.profile-avatar.has-initial {
+  border-color: transparent;
+  background: var(--solid);
+  color: var(--on-solid);
+}
+.profile-person {
+  width: 62%;
+  height: 62%;
+}
+.profile-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 @media (hover: hover) {
-  .settings-btn:hover {
-    opacity: 0.7;
-  }
+  .profile-btn:hover { background: var(--selected-tint); }
+}
+
+/* The phone's menu dims the home behind it; the large layout's does not (ADR-092 §2). Above the tab bar (--nav-z), under
+   the modal dialogs. */
+.profile-menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.32);
+}
+.profile-menu-scrim[hidden] { display: none; }
+@media (min-width: 700px) and (min-height: 600px) {
+  .profile-menu-scrim { display: none; }
+}
+
+.profile-menu {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  position: fixed;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  width: 18.5rem;
+  max-width: calc(100vw - 2 * var(--space-2));
+  max-height: calc(100dvh - 5rem);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4) var(--space-4) 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-4);
+  transform-origin: top right;
+  animation: title-action-menu-in var(--duration-fast) var(--ease-standard);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.profile-menu[hidden] { display: none; }
+.profile-menu:focus { outline: none; }
+
+.profile-menu-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.profile-avatar--large {
+  --profile-size: 3rem;
+  flex: 0 0 auto;
+}
+.profile-menu-email {
+  min-width: 0;
+  font-size: var(--font-base);
+  font-weight: 700;
+  line-height: var(--leading-snug);
+  color: var(--text);
+}
+
+.profile-menu-connect {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.profile-connect-btn {
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-4);
+  font-family: inherit;
+  font-size: var(--font-base);
+  font-weight: 700;
+  color: var(--on-solid);
+  background: var(--solid);
+  border: none;
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .profile-connect-btn:hover { opacity: 0.88; }
+}
+.profile-connect-note {
+  margin: 0;
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+}
+
+.profile-menu-items {
+  display: flex;
+  flex-direction: column;
+}
+.profile-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-target);
+  padding: var(--space-1) var(--space-1);
+  margin: 0 calc(-1 * var(--space-1));
+  font-size: var(--font-md);
+  line-height: var(--leading-snug);
+  color: var(--text);
+  text-decoration: none;
+  border-radius: var(--radius);
+}
+.profile-menu-icon {
+  flex: 0 0 auto;
+  width: 1.3rem;
+  height: 1.3rem;
+}
+.profile-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .profile-menu-item:hover { background: var(--selected-tint); }
+}
+.profile-menu-item:active { background: var(--selected-tint); }
+
+.profile-menu-about {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding: var(--space-3) 0 var(--space-4);
+  border-top: 1px solid var(--border);
+  font-size: var(--font-xs);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+  text-align: center;
+}
+.profile-menu-about p { margin: 0; }
+.profile-menu-about a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.profile-menu-about .profile-menu-privacy {
+  margin-top: var(--space-1);
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .profile-menu-about .profile-menu-privacy:hover { text-decoration: underline; }
 }
 
 /* Desktop top bar's destination tabs (ADR-043 §1, §3, §4). aria-current="page" comes from tabbar.js syncTabBarActive;
@@ -490,8 +661,9 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
   border-radius: var(--radius);
   box-shadow: var(--shadow-2);
   padding: var(--space-2);
-  /* 19rem: the longest label (~5.1rem) + 0.75rem gap + 11rem btn-group fit on one row inside the padding. */
-  width: 19rem;
+  /* 19rem: the longest label (~5.1rem) + 0.75rem gap + 11rem btn-group fit on one row inside the padding; the cards
+     (ADR-092 §5) take their own padding on top. */
+  width: calc(19rem + 2 * var(--space-3));
   max-width: calc(100vw - 1rem);
   /* Unlike the rest of the app the scrollbar stays visible (thin): without it the rows below the fold of a laptop
      window look missing (ADR-041 §1). */
@@ -538,6 +710,12 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
 
 /* The bookmark rows carry their own --space-4 inset, and swiped rows reach the screen edge. */
 .bookmarks-view {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+/* The cards (ADR-092 §5) carry their own inset, so #app's margin alone keeps them 16px off the screen edge, as drawn. */
+.settings-view {
   padding-left: 0;
   padding-right: 0;
 }
@@ -2502,18 +2680,28 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   min-width: 5em;
 }
 
+/* 묶음마다 카드 하나(ADR-092 §5): 묶음의 이름은 카드 위, 카드 안의 줄 사이에는 가는 선이다. 줄의 위아래 여백은 그대로라
+   ⓘ 단추의 누르는 영역(ADR-041 §7)도 그대로다. 숨긴 줄은 선을 세지 않는다. */
 .settings-section + .settings-section {
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
+  margin-top: var(--space-4);
 }
 
 .settings-section-title {
   margin: 0 0 var(--space-1);
+  padding: 0 var(--space-3);
   font-size: var(--font-xs);
   font-weight: 600;
   line-height: var(--leading-tight);
   color: var(--text-secondary);
+}
+
+.settings-card {
+  padding: var(--space-1) var(--space-3);
+  background: var(--bg-card);
+  border-radius: var(--radius-xl);
+}
+.settings-card > .settings-row:not([hidden]) ~ .settings-row:not([hidden]) {
+  border-top: 1px solid var(--border);
 }
 
 /* The start page hides 「읽던 페이지에서 시작」; display:flex above would keep it. */
@@ -2704,19 +2892,16 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   color: var(--text-secondary);
 }
 
-/* 「화면 꺼짐 방지」 (ADR-065 §1). The slider is drawn here, not by the browser, so the ticks sit exactly under the
-   stops: the thumb's centre and the ticks both run from half a thumb in at each end. The 8px row gap keeps the ⓘ
-   button's hit area (ADR-041 §7) off the slider. */
-.keep-awake-row { row-gap: var(--space-2); }
-.keep-awake-value {
-  margin-left: auto;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
+/* 「화면 꺼짐 방지」 (ADR-065 §1): the label and the switch on top, as 「해 질 때 저녁기도」; while on, the chosen time and
+   the slider go across the rows below. The slider is drawn here, not by the browser, so the ticks sit exactly under the
+   stops: the thumb's centre and the ticks both run from half a thumb in at each end. */
+.keep-awake-row .switch { justify-self: end; }
+.keep-awake-row > :last-child { margin-left: 0; }
+.keep-awake-caption { grid-column: 1 / -1; }
 .keep-awake-slider {
   --keep-awake-thumb: 28px;
   position: relative;
-  flex-basis: 100%;
+  grid-column: 1 / -1;
 }
 .keep-awake-range {
   /* Where the filled part of the track ends: the thumb's centre at this stop. --keep-awake-at (0..1) is set by script. */
@@ -2802,6 +2987,7 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 .offline-row,
 .auto-update-row,
 .sunset-row,
+.keep-awake-row,
 .debug-row,
 .drive-check-row {
   display: grid;
@@ -3052,7 +3238,6 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
    take this size too (사용자 결정 2026-11-29). */
 .title-back-icon,
 .title-bookmark-btn svg,
-.settings-btn svg,
 .title-view-btn svg {
   width: var(--bar-icon);
   height: var(--bar-icon);
@@ -3060,7 +3245,6 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 /* Stroked header icons match the tab bar's line weight (--bar-stroke), overriding the JS's presentation attribute
    stroke-width="2". The date picker's smaller head keeps 2. */
 .title-back-icon path,
-.settings-btn svg,
 .lect-today-icon > g {
   stroke-width: var(--bar-stroke);
 }
@@ -5084,7 +5268,7 @@ html.home-view #app-header { background: var(--home-top); }
   gap: var(--space-6);
 }
 
-/* 인사말 줄: 비둘기, 인사말, 오른쪽 끝의 설정 단추(프로필 단추의 자리, ADR-090 §1) */
+/* 인사말 줄: 비둘기, 인사말, 오른쪽 끝의 프로필 단추(ADR-092 §1) */
 .home-greeting {
   display: flex;
   align-items: center;
@@ -5112,19 +5296,9 @@ html.home-view #app-header { background: var(--home-top); }
   font-weight: 700;
   line-height: 1.3;
 }
-.home-settings {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: var(--touch-target);
-  height: var(--touch-target);
-  margin-inline-end: calc(-1 * var(--space-2));
-  border-radius: var(--radius-pill);
-  color: var(--text);
-}
-.home-settings svg { width: 1.5rem; height: 1.5rem; }
-@media (hover: hover) {
-  .home-settings:hover { background: var(--selected-tint); }
+/* The circle sits on the row's right edge; the 44px button around it reaches past by the difference. */
+.home-greeting .profile-btn {
+  margin-inline-end: calc((var(--profile-size) - var(--touch-target)) / 2);
 }
 
 /* 히어로 */
@@ -5307,7 +5481,7 @@ html.home-view #app-header { background: var(--home-top); }
   .home-bookmark:hover .home-bookmark-ref { text-decoration: underline; }
 }
 
-/* 큰 화면: 인사말이 히어로 안, 날짜 위에 있고(redesign-screens.md 「홈」) 아래는 두 열이다. 설정은 상단 바의 설정 단추로 연다. */
+/* 큰 화면: 인사말이 히어로 안, 날짜 위에 있고(redesign-screens.md 「홈」) 아래는 두 열이다. 프로필 단추는 상단 바에 있다(ADR-092 §1). */
 @media (min-width: 700px) and (min-height: 600px) {
   #app:has(> .home) { max-width: 58rem; }
   .home-top {
@@ -5316,7 +5490,7 @@ html.home-view #app-header { background: var(--home-top); }
     color: var(--hero-text);
     background: linear-gradient(160deg, var(--hero-1) 0%, var(--hero-2) 52%, var(--hero-3) 100%);
   }
-  .home-settings { display: none; }
+  .home-greeting .profile-btn { display: none; }
   .home-hero {
     margin-top: var(--space-6);
     padding: 0;
@@ -6508,35 +6682,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
     color: #fff;
     border-color: var(--danger);
   }
-}
-
-.settings-about {
-  border-top: 1px solid var(--border);
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
-  font-size: var(--font-2xs);
-  color: var(--text-secondary);
-  white-space: normal;
-  line-height: var(--leading-snug);
-  text-align: center;
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-}
-
-.settings-about a {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-@media (hover: hover) {
-  .settings-about a:hover {
-    text-decoration: underline;
-  }
-}
-
-.github-icon {
-  vertical-align: middle;
-  fill: currentColor;
-  margin-bottom: 1px;
 }
 
 /* ── Tab bar (ADR-029, ADR-030) — 모바일 하단 내비, iOS Liquid Glass ────────
@@ -7791,9 +7936,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   .title-bookmark-btn.is-list { display: none; }
 }
 
-/* ── Settings button placement (responsive) ──
-   Desktop: the gear lives in the top bar (#settings-anchor) next to the search
-   bar (ADR-043). Mobile: the tab bar's settings tab (ADR-029). */
+/* ── Profile button placement (responsive, ADR-092 §1) ──
+   Large layout: the top bar's right end (#settings-anchor). Small layout: the home's greeting row. */
 @media not all and (min-width: 700px) and (min-height: 600px) {
   #settings-anchor {
     display: none;

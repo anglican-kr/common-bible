@@ -1904,6 +1904,9 @@ export interface AppStorage {
   /** 설정 「화면 꺼짐 방지」의 분(ADR-065). 0은 끔이고, 기기마다 따로라 동기화하지 않는다. */
   loadKeepAwakeMinutes: () => number;
   saveKeepAwakeMinutes: (minutes: number) => void;
+  /** 「화면 꺼짐 방지」를 켤 때의 분(ADR-065 §1, §7). 켜져 있으면 켜 둔 시간, 아니면 마지막으로 고른 시간이나 30분이다. */
+  loadKeepAwakeChosen: () => number;
+  saveKeepAwakeChosen: (minutes: number) => void;
   /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
   loadAutoUpdate: () => boolean;
   saveAutoUpdate: (on: boolean) => void;
@@ -2304,6 +2307,10 @@ declare global {
     rebuildDriveSyncSection?: () => void;
     _showSyncSnackbar?: (msg: string) => void;
     closeSettings?: () => void;
+    /** 큰 화면의 설정 팝오버를 프로필 단추 아래에 연다(settings-ui.js, ADR-092 §3). 프로필 메뉴의 「설정」과 `/settings` 주소, 전례독서 ⓘ 설명의 링크가 부른다. */
+    openSettings?: (focusFirst?: boolean) => void;
+    /** 프로필 메뉴를 닫는다(profile-menu.js, ADR-092 §2). 열려 있지 않으면 false. app.js의 Esc가 부른다. */
+    closeProfileMenu?: () => boolean;
     closeChapterPopover?: () => void;
     /** 캘린더의 날짜 고르기 판을 닫는다(calendar.js, ADR-038 §2). 캘린더 모듈을 받기 전에는 없다. */
     closeCalendarPicker?: () => boolean;

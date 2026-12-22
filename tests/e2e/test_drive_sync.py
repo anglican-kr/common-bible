@@ -28,7 +28,7 @@ import urllib.parse
 import pytest
 from playwright.sync_api import Page, BrowserContext, Route
 
-from .conftest import FULL_STORAGE, RECORD_ANNOUNCEMENTS, fill_storage
+from .conftest import FULL_STORAGE, RECORD_ANNOUNCEMENTS, fill_storage, open_settings
 
 
 BASE_URL = "http://localhost:8080"
@@ -1232,12 +1232,12 @@ def test_drive_disconnect_delete_failure_says_so(browser, fake_drive, fake_oauth
 
         # The snackbar is gone in seconds — settings keeps saying so, also after a reload (WCAG 2.2.1).
         note = ".settings-popover .settings-drive-note"
-        page.locator("#settings-anchor .settings-btn").click()
+        open_settings(page)
         page.wait_for_selector(note, state="visible", timeout=5_000)
         assert "남아 있을 수 있습니다" in page.inner_text(note)
         page.reload()
         page.wait_for_function("() => window.driveSync", timeout=10_000)
-        page.locator("#settings-anchor .settings-btn").click()
+        open_settings(page)
         page.wait_for_selector(note, state="visible", timeout=5_000)
     finally:
         page.context.close()
@@ -1322,8 +1322,7 @@ def test_drive_settings_reopened_during_delete_updates_after_sign_out(browser, f
         page.click("#drive-disconnect-delete")
         _wait_held(page, fake_drive)
 
-        page.locator("#settings-anchor .settings-btn").click()
-        page.wait_for_selector(".settings-popover", state="visible")
+        open_settings(page)
         page.wait_for_selector('.settings-popover [aria-label="Google Drive 연결"]', timeout=5_000)
         assert page.locator('.settings-popover [aria-label="Google Drive 연결 해제"]').count() == 0, \
             "'해제' while the delete is still running"
@@ -1776,8 +1775,7 @@ def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
         _enable_sync(page)
         page.wait_for_function("() => window.syncDebugLog.dump().includes('EMAIL_FETCHED')", timeout=5_000)
 
-        page.locator("#settings-anchor .settings-btn").click()
-        page.wait_for_selector(".settings-popover", state="visible")
+        open_settings(page)
         info_btn = page.get_by_role("button", name="백업 및 동기화 안내", exact=True)   # 소속교회에도 ⓘ 단추가 있고, 닫기 단추는 「…안내 닫기」다(ADR-041 §7)
         info_btn.click()
         info_row = page.locator(f"#{info_btn.get_attribute('aria-controls')}")
@@ -1861,8 +1859,7 @@ def test_drive_check_result_goes_with_the_diagnostics(browser, fake_drive, fake_
         assert synced, "the first sync wrote this device's files"
         sync_sent = len(fake_drive.requests)
 
-        page.locator("#settings-anchor .settings-btn").click()
-        page.wait_for_selector(".settings-popover", state="visible")
+        open_settings(page)
         start = page.get_by_role("button", name="드라이브 확인 시작", exact=True)
         start.click()
         page.wait_for_selector(".drive-check-caption:text-is('마쳤어요. ‘보내기’를 누르면 결과가 함께 가요.')", timeout=15_000)

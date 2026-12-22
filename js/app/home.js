@@ -21,6 +21,7 @@ import { chapterCount, bookRounds, readingPlace, bookListHref } from "./reading-
 import { _bookmarkHref, _walkBookmarks, defaultBookmarkLabel } from "./bookmark-core.js";
 import { loadChapter } from "./data-fetch.js";
 import { hideAudioBar } from "./audio-player.js";
+import { makeProfileButton } from "./profile-menu.js";
 
 const { _$, el, clearNode, chUnit, isLargeLayout, APP_NAME } = window.appHelpers;
 const { loadBaptismalSaint, loadReadingPosition, loadOfficeBody, loadOfficeCanticles, loadSunsetPlace, loadBookmarks } = window.appStorage;
@@ -219,31 +220,6 @@ function buildDove() {
   return svg;
 }
 
-/** 홈 화면 줄의 설정 단추(ADR-090 §1). 프로필 메뉴(#939)가 생기기 전까지 그 자리에 둔다. 큰 화면은 상단 바의 설정 단추가 있어 CSS가 숨긴다. */
-function buildSettingsLink() {
-  const ns = "http://www.w3.org/2000/svg";
-  const a = el("a", { className: "home-settings", href: "/settings", "aria-label": "설정" });
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.6");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  // Same gear as the old settings tab.
-  for (const d of [
-    "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
-    "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
-  ]) {
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", d);
-    svg.appendChild(path);
-  }
-  a.appendChild(svg);
-  return a;
-}
-
 /**
  * 인사말 줄. 세례명이 있으면 목록을 받은 뒤 이름을 적고, 그동안 글은 비어 있다(줄의 높이는 그대로다). 받지 못하면 앱의 이름이다.
  * @returns {HTMLElement}
@@ -251,7 +227,8 @@ function buildSettingsLink() {
 function buildGreeting() {
   const text = el("p", { className: "home-greeting-text" });
   const row = el("div", { className: "home-greeting" });
-  row.append(buildDove(), text, buildSettingsLink());
+  // 인사말 줄 끝의 프로필 단추(ADR-092 §1). 큰 화면은 상단 바에 같은 단추가 있어 CSS가 숨긴다
+  row.append(buildDove(), text, makeProfileButton());
   const saint = loadBaptismalSaint();
   if (!saint) {
     text.textContent = greetingOf("", APP_NAME);

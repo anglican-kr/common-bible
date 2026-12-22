@@ -467,15 +467,16 @@ def _click_center(page, locator):
 
 
 def test_note_tooltip_closes_on_the_settings_icon_and_the_popover_keeps_focus(browser):
-    """known-issues §73: 데스크톱에서 툴팁을 연 채 설정 단추의 아이콘(SVG)을 누르면 툴팁이 닫히고 설정 팝오버가 열린다. 그전에는
-    누른 곳이 그림이라 바깥 누름 처리가 받지 않아, 팝오버와 툴팁이 함께 열려 있었다. 팝오버가 받은 포커스는 표지로 끌려오지 않는다."""
+    """known-issues §73: 데스크톱에서 툴팁을 연 채 프로필 단추의 아이콘(SVG)을 누르면 툴팁이 닫히고 프로필 메뉴가 열린다. 그전에는
+    누른 곳이 그림이라 바깥 누름 처리가 받지 않아, 팝오버와 툴팁이 함께 열려 있었다. 메뉴가 받은 포커스는 표지로 끌려오지 않는다.
+    3.0 전에는 같은 자리의 설정 단추가 설정 팝오버를 열었다(ADR-092 §1)."""
     ctx, page = _open_chapter(browser, {"width": 1280, "height": 800})
     try:
         _tap_anchor(page)
-        assert _click_center(page, page.locator("#settings-anchor .settings-btn"))
-        page.locator(".settings-popover").wait_for(state="visible")
+        assert _click_center(page, page.locator("#settings-anchor .profile-btn"))
+        page.locator("#profile-menu").wait_for(state="visible")
         page.wait_for_function(f"() => !({NOTE_TOOLTIP_OPEN})()")
-        assert page.evaluate(_FOCUS_IN, [".settings-popover"]) == ".settings-popover"
+        assert page.evaluate(_FOCUS_IN, ["#profile-menu"]) == "#profile-menu"
     finally:
         ctx.close()
 
@@ -495,7 +496,7 @@ def test_note_tooltip_closes_on_the_title_bookmark_icon(browser):
 
 
 def test_note_tooltip_closed_by_a_keyboard_opened_popover_leaves_focus_in_it(browser):
-    """키보드로 툴팁을 연 뒤 설정 단추로 옮겨 Enter를 누르면 툴팁이 닫히고, 포커스는 팝오버의 첫 단추에 남는다. 그전에는 바깥 누름 처리가
+    """키보드로 툴팁을 연 뒤 프로필 단추로 옮겨 Enter를 누르면 툴팁이 닫히고, 포커스는 메뉴의 첫 단추에 남는다(3.0 전에는 설정 단추와 팝오버). 그전에는 바깥 누름 처리가
     팝오버가 연 뒤에 돌아 포커스를 표지로 되돌려, 팝오버는 열려 있는데 포커스는 본문에 있었다. 본문의 빈 곳을 누르면 지금처럼 표지로 돌아간다."""
     ctx, page = _open_chapter(browser, {"width": 1280, "height": 800})
     try:
@@ -503,13 +504,13 @@ def test_note_tooltip_closed_by_a_keyboard_opened_popover_leaves_focus_in_it(bro
         anchor.focus()
         page.keyboard.press("Enter")
         page.wait_for_function(NOTE_TOOLTIP_OPEN)
-        page.locator("#settings-anchor .settings-btn").focus()
+        page.locator("#settings-anchor .profile-btn").focus()
         page.keyboard.press("Enter")
-        page.locator(".settings-popover").wait_for(state="visible")
+        page.locator("#profile-menu").wait_for(state="visible")
         assert page.evaluate(NOTE_TOOLTIP_OPEN) is False
-        assert page.evaluate("() => document.querySelector('.settings-popover').contains(document.activeElement)")
+        assert page.evaluate("() => document.querySelector('#profile-menu').contains(document.activeElement)")
         page.keyboard.press("Escape")
-        page.locator(".settings-popover").wait_for(state="hidden")
+        page.locator("#profile-menu").wait_for(state="hidden")
 
         _tap_anchor(page)
         text = page.locator(".verse").nth(1).bounding_box()
