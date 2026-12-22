@@ -18,9 +18,11 @@ SIGN_IN = """(email) => {
   window.rebuildDriveSyncSection();
 }"""
 
-# 눌러서 포커스를 받는 메뉴의 줄과 단추의 높이. 44px 이상이어야 한다(DESIGN.md §8).
-TARGETS = f"""() => [...document.querySelectorAll('{MENU} :is(button, .profile-menu-item)')]
-  .map((e) => [e.textContent.trim(), Math.round(e.getBoundingClientRect().height)])"""
+# 눌러서 포커스를 받는 메뉴의 줄과 단추의 높이. 44px 이상이어야 한다(DESIGN.md §8). 메뉴가 커지며 나타나는 동안은 작게 재므로
+# 그 움직임이 끝난 뒤에 잰다.
+TARGETS = f"""async () => {{ await Promise.all(document.querySelector('{MENU}').getAnimations().map((a) => a.finished));
+  return [...document.querySelectorAll('{MENU} :is(button, .profile-menu-item)')]
+    .map((e) => [e.textContent.trim(), Math.round(e.getBoundingClientRect().height)]); }}"""
 
 
 def _phone(browser, *, size=None, script=""):
@@ -69,6 +71,7 @@ def test_menu_for_someone_not_connected(browser):
         assert page.locator(".profile-menu-scrim").is_visible()
         for name, height in page.evaluate(TARGETS):
             assert height >= 44, (name, height)
+        page.evaluate(f"() => Promise.all(document.querySelector('{MENU}').getAnimations().map((a) => a.finished))")
         b, m = _box(page, HOME_BTN), _box(page, MENU)
         assert b["y"] + b["height"] <= m["y"] <= b["y"] + b["height"] + 12, (b, m)
         assert abs((b["x"] + b["width"]) - (m["x"] + m["width"])) <= 1, (b, m)
@@ -196,6 +199,7 @@ def test_menu_fits_a_320px_screen_with_large_text(browser):
                 page.evaluate(SIGN_IN, "a.very.long.address.for.a.parish@example.com")
             page.locator(HOME_BTN).click()
             page.locator(MENU).wait_for(state="visible")
+            page.evaluate(f"() => Promise.all(document.querySelector('{MENU}').getAnimations().map((a) => a.finished))")
             facts = page.evaluate(f"""() => {{ const m = document.querySelector('{MENU}'); const r = m.getBoundingClientRect();
               return {{ left: r.left, right: r.right, over: m.scrollWidth - m.clientWidth, page: document.documentElement.scrollWidth }}; }}""")
             assert facts["left"] >= 0 and facts["right"] <= 320 and facts["over"] <= 0 and facts["page"] <= 320, (signed_in, facts)

@@ -189,7 +189,10 @@ function positionMenu() {
   _panel.classList.toggle("from-bar", fromBar);
   const shift = fromBar ? window.appBars.barShift() : 0;
   _panel.style.top = `${Math.round(rect.bottom - shift + 6)}px`;
-  _panel.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`;
+  const right = Math.max(8, Math.round(window.innerWidth - rect.right));
+  _panel.style.right = `${right}px`;
+  // The menu ends at the button's right edge, so it may be only that wide less a margin on the left (320px, large text).
+  _panel.style.maxWidth = `${window.innerWidth - right - 8}px`;
 }
 
 /**
