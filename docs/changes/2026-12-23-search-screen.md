@@ -51,3 +51,7 @@ title: "feat: 검색 화면의 책 선택, 바로 가기, 쪽 번호"
 - `docs/topics/routing.md` ⊗와 Esc 뒤의 포커스
 - `docs/topics/design-system.md` 없앤 ▾ 단추
 - `docs/design/redesign-screens.md` 「검색」의 정하지 않은 것
+
+## 리뷰 반영
+
+1회차(`/code-review high`): 휴대폰의 검색 화면에서 마지막 최근 검색을 지우면 패널이 입력창에 포커스를 주어 화면 키보드가 올라오던 것을 고쳤다. 이제 그 자리는 「책 선택」 줄이고, 입력창으로 돌려주는 것은 큰 화면의 팝오버뿐이다. 「바로 가기」 요청이 전례독서 색인을 끝까지(최대 30초) 기다려 책 줄까지 늦던 것을 1초까지만 기다리게 고쳤다(워커의 `SUGGEST_LECTIONARY_WAIT_MS`). 유닛 3,269개와 관련 e2e 8개가 통과한다.

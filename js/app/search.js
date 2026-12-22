@@ -2862,8 +2862,12 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     if (key) {
       const same = Array.from(host.querySelectorAll("[data-panel-key]"))
         .find((n) => n instanceof HTMLElement && n.dataset.panelKey === key);
+      const lost = !document.activeElement || document.activeElement === document.body;
       if (same instanceof HTMLElement) same.focus({ preventScroll: true });
-      else if (input && (document.activeElement === document.body || !document.activeElement)) input.focus({ preventScroll: true });
+      // The pressed line went (the last recent removed): the popover gives focus back to its field. The panel on the
+      // phone's search view gives it to its 「책 선택」 row instead, so no keyboard comes up.
+      else if (lost && popover && input) input.focus({ preventScroll: true });
+      else if (lost) /** @type {HTMLElement | null} */ (host.querySelector(".search-book-row"))?.focus({ preventScroll: true });
     }
   }
 

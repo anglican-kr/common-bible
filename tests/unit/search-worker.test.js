@@ -1150,6 +1150,23 @@ test("메시지: suggest는 구절, 책, 전례일 이름을 돌려주고 진행
   assert.equal(w.results().length, 1);
 });
 
+test("메시지: suggest는 전례독서 색인을 1초까지만 기다리고 책 줄을 먼저 보낸다(ADR-091 §5)", async () => {
+  const slow = deferred();
+  const w = startWorker({ ...WORKER_FILES, lect: slow.promise });
+  await w.send(INIT);
+  await flush();
+  // Not awaited: the handler waits on the worker's timer, which only advance() runs
+  const handled = w.send({ type: "suggest", q: "이사야", suggestId: 9 });
+  await flush();
+  assert.equal(w.posted.filter((m) => m.type === "suggestions").length, 0, "색인을 기다리는 중");
+  w.advance(1000);
+  await handled;
+  const [sug] = w.posted.filter((m) => m.type === "suggestions");
+  assert.deepEqual([sug.suggestId, sug.books, sug.lectionary], [9, ["isa"], null]);
+  slow.resolve("fail");
+  await flush();
+});
+
 test("메시지: suggest는 메타 파일을 받지 못하면 빈 줄로 끝난다", async () => {
   const w = startWorker({ ...WORKER_FILES, meta: "fail" });
   await w.send(INIT);

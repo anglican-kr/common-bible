@@ -325,6 +325,8 @@ const LECTIONARY_RETRY_MS = 60000;
 
 /** 전례독서 색인을 기다리는 가장 긴 시간. 요청이 끝나지 않고 멈추면 이 시간 뒤에 받지 못한 것으로 본다. */
 const LECTIONARY_TIMEOUT_MS = 30000;
+// 「바로 가기」(suggest)가 전례독서 색인을 기다리는 시간(ADR-091 §5)
+const SUGGEST_LECTIONARY_WAIT_MS = 1000;
 
 /**
  * @param {string} type
@@ -1569,7 +1571,8 @@ onmessage = /** @param {MessageEvent<IncomingMessage>} ev */ async (ev) => {
         return;
       }
       const books = suggestBooks(trimmed);
-      const index = await loadLectionary();
+      // 색인을 처음 받는 중이면 오래 기다리지 않는다: 책과 날짜의 줄이 색인을 기다려 비어 있지 않게 한다(받기는 이어 간다)
+      const index = await Promise.race([loadLectionary(), new Promise((resolve) => setTimeout(() => resolve(null), SUGGEST_LECTIONARY_WAIT_MS))]);
       /** @type {LectResult | null} */
       let lect = null;
       if (index) {
