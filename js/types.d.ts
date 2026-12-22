@@ -138,9 +138,14 @@ export interface SyncDoc {
   settings: SyncSettings;
   lastRead: MTimed<LastReadValue>;
   reading?: ReadingRecord;
+  profile?: SyncProfile;
   schemaVersion?: 2;
   deviceId?: string;
 }
+
+// 앱 안의 이름과 사진(ADR-094 §3). 값이 null이면 Google 계정의 것을 따른다. 사진은 256×256 JPEG의 data URL이다. 이 버전이
+// 모르는 항목도 병합이 남긴다.
+export type SyncProfile = { name?: MTimed<string>; photo?: MTimed<string>; [key: string]: MTimed<unknown> | undefined };
 
 // A stopped read of one chapter: round r (0 = the first), n verses seen, verse v where it stopped, d seconds spent on
 // the chapter so far (absent in records written before the read log, ADR-069 §2).
@@ -536,6 +541,9 @@ export interface SyncStoreV2 {
   projectedBookmarksEntry: (tree: BookmarkTreeNode[]) => { key: string; chars: number; givesUp: string[] };
   saveSetting: (key: SettingKey, value: unknown) => void;
   saveLastRead: (value: LastReadValue) => void;
+  /** 앱 안의 이름과 사진(ADR-094 §3). */
+  loadProfile: () => SyncProfile;
+  saveProfileEntry: (key: "name" | "photo", value: string | null) => SaveOutcome;
   /** Merges two reading records without lowering any count; undefined when neither side has one. */
   mergeReading: (local: ReadingRecord | undefined, remote: ReadingRecord | undefined) => ReadingRecord | undefined;
   /** Whether two docs hold the same reading record, whatever the key order (the book list compares bare records too). */
@@ -574,7 +582,7 @@ export interface SyncStoreV2 {
 // ── Drive files (js/sync/drive-files.js, 2단계 계획 작업 2) ────────────────────
 
 /** A feature with its own Drive file on each device (2단계 계획 해석 7, 10). */
-export type FileKind = "bookmarks" | "settings" | "position" | "progress" | "reading-log" | "device";
+export type FileKind = "bookmarks" | "settings" | "position" | "progress" | "reading-log" | "profile" | "device";
 
 /** A file name read by parseName: `suffix` is "" or what follows the device id ("-2026", "-delta"). */
 export interface ParsedName { kind: FileKind; deviceId: string; suffix: string; }
@@ -594,6 +602,9 @@ export interface DeviceInfoData {
 
 export interface SyncDriveFilesApi {
   KINDS: readonly FileKind[];
+  /** The longest photo (a data URL) and other profile text a profile file may hold (ADR-094 §6). */
+  PROFILE_PHOTO_MAX: number;
+  PROFILE_TEXT_MAX: number;
   /** "" when `window._syncFilePrefix` is "", "dev-" otherwise (unset included). */
   prefix: () => "" | "dev-";
   /** prefix() + "sync.json" */

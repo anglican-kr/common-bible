@@ -1777,3 +1777,54 @@ test("remoteChanges: 이 기기에 없던 항목이 들어오면 수정 시각�
   const merged = doc({ items: { old: { id: "old", type: "bookmark", parentId: null, _order: 0, _u: 0 } } });
   assert.equal(store.remoteChanges(doc(), merged), true);
 });
+
+// ── The profile (ADR-094 §3, §6) ─────────────────────────────────────────────
+// 앱 안의 이름과 사진은 동기화 문서의 `profile` 필드다. 항목마다 나중에 바꾼 쪽이 남고, 시각이 같으면 설정과 같은 규칙이다.
+
+const PHOTO_A = "data:image/jpeg;base64,QUFB";
+const PHOTO_B = "data:image/jpeg;base64,QkJC";
+
+test("merge profile: the later entry stays, entry by entry, whatever the order", () => {
+  const { store } = load();
+  const m = bothOrders(store,
+    { ...doc(), profile: { name: { v: "요셉", _u: 10 }, photo: { v: PHOTO_A, _u: 30 } } },
+    { ...doc(), profile: { name: { v: "마리아", _u: 20 }, photo: { v: PHOTO_B, _u: 5 } } },
+  );
+  assert.deepEqual(m.profile, { name: { v: "마리아", _u: 20 }, photo: { v: PHOTO_A, _u: 30 } });
+});
+
+test("merge profile: a cleared value at a later time wins; the same time goes by the tie rule (a value first)", () => {
+  const { store } = load();
+  let m = bothOrders(store, { ...doc(), profile: { photo: { v: null, _u: 40 } } }, { ...doc(), profile: { photo: { v: PHOTO_A, _u: 30 } } });
+  assert.deepEqual(m.profile.photo, { v: null, _u: 40 });
+  m = bothOrders(store, { ...doc(), profile: { name: { v: null, _u: 7 } } }, { ...doc(), profile: { name: { v: "요셉", _u: 7 } } });
+  assert.equal(m.profile.name.v, "요셉");
+  m = bothOrders(store, { ...doc(), profile: { name: { v: "가", _u: 7 } } }, { ...doc(), profile: { name: { v: "나", _u: 7 } } });
+  assert.equal(m.profile.name.v, "나", "문자열이 뒤에 오는 쪽");
+});
+
+test("merge profile: one side only, unknown entries kept, none on either side gives no field", () => {
+  const { store } = load();
+  let m = bothOrders(store, { ...doc(), profile: { name: { v: "요셉", _u: 1 }, later: { v: "x", _u: 2 } } }, doc());
+  assert.deepEqual(m.profile, { name: { v: "요셉", _u: 1 }, later: { v: "x", _u: 2 } });
+  m = bothOrders(store, doc(), doc());
+  assert.equal(Object.hasOwn(m, "profile"), false, "프로필이 없는 문서끼리 합치면 필드가 생기지 않는다");
+  m = bothOrders(store, { ...doc(), profile: { name: { v: "a", _u: 1 } } }, { ...doc(), profile: "broken" });
+  assert.deepEqual(m.profile, { name: { v: "a", _u: 1 } }, "객체가 아닌 쪽은 없는 것으로 읽는다");
+});
+
+test("saveProfileEntry writes a later time than the one stored; loadProfile reads it back", () => {
+  const { store } = load({}, { now: 1000 });
+  assert.deepEqual(plain(store.loadProfile()), {});
+  assert.equal(store.saveProfileEntry("name", "요셉"), "saved");
+  assert.deepEqual(plain(store.loadProfile().name), { v: "요셉", _u: 1000 });
+  // A received entry stamped ahead of this device's clock: the next edit still goes after it.
+  const d = store.loadLocal();
+  d.profile.name = { v: "마리아", _u: 5000 };
+  store.saveLocal(d);
+  store.saveProfileEntry("name", null);
+  assert.deepEqual(plain(store.loadProfile().name), { v: null, _u: 5001 });
+  assert.equal(store.saveProfileEntry("photo", PHOTO_A), "saved");
+  assert.equal(store.loadProfile().photo.v, PHOTO_A);
+  assert.equal(store.loadLocal().settings.fontSize.v, null, "다른 필드는 그대로");
+});

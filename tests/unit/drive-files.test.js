@@ -30,8 +30,8 @@ test("legacyName: sync.json on production, dev-sync.json elsewhere", () => {
   assert.equal(dev().files.legacyName(), "dev-sync.json");
 });
 
-test("KINDS: the six features in the plan's order", () => {
-  assert.deepEqual(plain(prod().files.KINDS), ["bookmarks", "settings", "position", "progress", "reading-log", "device"]);
+test("KINDS: the seven features in the plan's order, the profile (ADR-094 §6) before the device info", () => {
+  assert.deepEqual(plain(prod().files.KINDS), ["bookmarks", "settings", "position", "progress", "reading-log", "profile", "device"]);
 });
 
 // ── parseName ───────────────────────────────────────────────────────────────
@@ -512,4 +512,64 @@ test("deviceInfo: deleteRequested only when true", () => {
   assert.equal(info(UA.mac, { deleteRequested: true }).deleteRequested, true);
   assert.equal(Object.hasOwn(info(UA.mac, { deleteRequested: false }), "deleteRequested"), false);
   assert.equal(Object.hasOwn(info(UA.mac), "deleteRequested"), false);
+});
+
+// ── The profile (ADR-094 §6) ─────────────────────────────────────────────────
+
+const PHOTO = "data:image/jpeg;base64," + "A".repeat(400);
+const wrapped = (data, deviceId = DEV) => ({ schemaVersion: 1, deviceId, data });
+
+test("parseName reads the profile file; ownName writes it", () => {
+  const { files } = prod();
+  assert.deepEqual(plain(files.parseName(`profile-${DEV}.json`)), { kind: "profile", deviceId: DEV, suffix: "" });
+  assert.equal(dev().files.parseName(`dev-profile-${DEV}.json`)?.kind, "profile");
+  assert.equal(files.ownName("profile", DEV), `profile-${DEV}.json`);
+});
+
+test("unwrap profile: timed entries of a string or null, unknown entries kept, a missing time read as 0", () => {
+  const { files } = prod();
+  const parsed = files.parseName(`profile-${DEV}.json`);
+  const data = { name: { v: "요셉", _u: 5 }, photo: { v: PHOTO, _u: 6 }, later: { v: "x", _u: 7, extra: 1 }, cleared: { v: null } };
+  assert.deepEqual(plain(files.unwrap(parsed, wrapped(data))), {
+    name: { v: "요셉", _u: 5 }, photo: { v: PHOTO, _u: 6 }, later: { v: "x", _u: 7, extra: 1 }, cleared: { v: null, _u: 0 },
+  });
+});
+
+test("unwrap profile: null for data that is no object, an entry that is no object, a value that is no string or null, a photo past the limit", () => {
+  const { files } = prod();
+  const parsed = files.parseName(`profile-${DEV}.json`);
+  for (const data of [
+    [], "x", null,
+    { name: "요셉" },
+    { name: { v: 3, _u: 1 } },
+    { name: { v: { a: 1 }, _u: 1 } },
+    { photo: { v: "data:image/jpeg;base64," + "A".repeat(files.PROFILE_PHOTO_MAX), _u: 1 } },
+    { name: { v: "가".repeat(files.PROFILE_TEXT_MAX + 1), _u: 1 } },
+  ]) {
+    assert.equal(files.unwrap(parsed, wrapped(data)), null, JSON.stringify(data).slice(0, 60));
+  }
+  assert.equal(files.unwrap(parsed, wrapped({ name: { v: "a", _u: 1 } }, OTHER)), null, "이름과 다른 기기");
+});
+
+test("ownFiles: no profile file while the profile was never set; one after it, last", () => {
+  const { files } = prod();
+  const doc = fullDoc();
+  assert.equal(ownOf(files, doc).some((f) => f.kind === "profile"), false, "프로필이 없으면 파일도 없다");
+  doc.profile = { name: { v: null, _u: 0 }, photo: { v: null, _u: 0 } };
+  assert.equal(ownOf(files, doc).some((f) => f.kind === "profile"), false, "정한 적 없는 빈 항목뿐이면 파일이 없다");
+  doc.profile = { name: { v: "요셉", _u: 9 }, photo: { v: null, _u: 0 }, odd: "not an entry" };
+  const own = ownOf(files, doc);
+  const last = own[own.length - 1];
+  assert.equal(last.name, `profile-${DEV}.json`);
+  assert.deepEqual(plain(last.data), { name: { v: "요셉", _u: 9 }, photo: { v: null, _u: 0 } }, "객체가 아닌 항목은 적지 않는다");
+  doc.profile = { name: { v: null, _u: 12 } };
+  assert.deepEqual(plain(ownOf(files, doc).find((f) => f.kind === "profile").data), { name: { v: null, _u: 12 } },
+    "값을 지운 것도 그 시각으로 남는다");
+});
+
+test("docFrom profile: a doc that holds the profile only", () => {
+  const { files } = prod();
+  const doc = files.docFrom("profile", { name: { v: "요셉", _u: 3 } });
+  assert.deepEqual(plain(doc.profile), { name: { v: "요셉", _u: 3 } });
+  assert.deepEqual(plain(doc.bookmarks), { items: {}, tombstones: {} });
 });
