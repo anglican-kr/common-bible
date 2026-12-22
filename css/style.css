@@ -289,10 +289,13 @@
 [data-theme="dark"][data-season="ordinary"] { --bg: #242a2b; --home-top: #273930; }
 
 /* 시트, 팝오버, 대화상자의 바탕은 절기와 상관없다(ADR-088 §1). 안의 칸과 줄이 --bg를 그대로 쓰도록 여기서 종이 색으로 되돌린다.
-   제목 표시줄에서 내려오는 패널(.drop-panel)은 제목 표시줄과 이어지는 면이라 절기의 바탕을 쓴다. */
+   작은 화면에서 제목 표시줄 아래로 내려오는 패널(.drop-panel)은 제목 표시줄과 이어지는 면이라 절기의 바탕을 쓰고, 큰 화면에서는 떠 있는 팝오버라 종이 색이다. */
 [role="dialog"]:not(.drop-panel),
 [role="alertdialog"],
 .settings-popover { --bg: var(--paper); }
+@media (min-width: 700px) and (min-height: 600px) {
+  .drop-panel { --bg: var(--paper); }
+}
 
 html {
   font-size: 18px;
