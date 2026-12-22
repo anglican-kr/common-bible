@@ -1,4 +1,5 @@
 ---
+pr: 1020
 date: 2026-12-22
 branch: feat/seasonal-visual
 title: "feat: 절기 바탕색, 차콜 다크 테마, 루브릭 색(ADR-088)"
