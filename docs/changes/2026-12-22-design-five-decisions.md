@@ -1,4 +1,5 @@
 ---
+pr: 1007
 date: 2026-12-22
 branch: docs/design-five-decisions
 title: "docs: 새 디자인에서 구현 전에 정할 다섯 가지를 확정"
