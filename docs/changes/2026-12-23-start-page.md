@@ -1,4 +1,5 @@
 ---
+pr: 1021
 date: 2026-12-23
 branch: feat/start-page
 title: "feat: 시작 페이지(홈)와 홈, 성서 탭(ADR-090)"
