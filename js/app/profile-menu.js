@@ -10,7 +10,7 @@
 // window.appBars (barShift), window.appOverlay (createOverlay), window.driveSync (sign-in state), window.openSettings,
 // window.openProfileEdit.
 
-import { currentView, onProfileChange } from "./profile.js";
+import { currentView, isConnected, onProfileChange } from "./profile.js";
 // The editor the menu's 「편집」 opens (window.openProfileEdit, window.renderProfileView).
 import "./profile-edit.js";
 
@@ -76,11 +76,11 @@ const GEAR_PATHS = [
 /** 연필: 연결하지 않은 사람의 「프로필 편집」. */
 const PENCIL_PATHS = ["M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z", "M13.5 6.5l4 4"];
 
-/** The signed-in account's email, or null when not connected (or no sync layer). */
+/** The connected account's email, or null when not connected (or no sync layer). Connected as the profile reads it
+ *  (profile.js `isConnected`, ADR-094 §3): offline with sync on still counts. */
 function connectedEmail() {
-  const sync = window.driveSync;
-  if (!sync?.isAuthenticated()) return null;
-  return sync.getUserEmail() ?? "";
+  if (!isConnected()) return null;
+  return window.driveSync?.getUserEmail() ?? "";
 }
 
 /**

@@ -10201,6 +10201,9 @@ body.bm-select-active .bm-reading-folder a {
   cursor: pointer;
   color: inherit;
 }
+/* The press lands on the button itself: the circle's content is redrawn when the name changes (profile-edit.js). */
+.profile-edit-photo-btn > *,
+.profile-edit-camera > * { pointer-events: none; }
 .profile-edit-photo-btn:focus-visible,
 .profile-edit-camera:focus-visible {
   outline: 2px solid var(--accent);

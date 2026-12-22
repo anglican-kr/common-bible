@@ -3087,7 +3087,7 @@ def test_profile_set_on_one_device_shows_on_another(browser, fake_drive, fake_oa
         assert _own_data(fake_drive, page_a, "profile") is None, "정한 적 없으면 프로필 파일이 없다"
         page_a.goto(f"{BASE_URL}/profile")
         page_a.wait_for_function("() => window.driveSync?.isAuthenticated() === true", timeout=15_000)
-        name = page_a.locator("#profile-name-input")
+        name = page_a.locator("#profile-view-name-input")
         name.fill("요셉")
         name.press("Enter")
         page_a.wait_for_timeout(400)

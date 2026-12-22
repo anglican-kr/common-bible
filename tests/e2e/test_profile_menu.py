@@ -280,7 +280,7 @@ def test_name_can_be_set_without_connecting_and_greets_on_the_home(browser):
         assert view.locator("svg.profile-person").count() == 1
         assert view.get_by_text("Google 계정 연결", exact=True).is_visible()
         assert view.get_by_text("로그아웃", exact=True).count() == 0
-        name = view.locator("#profile-name-input")
+        name = view.locator("#profile-view-name-input")
         name.fill("  요셉 ")
         name.press("Enter")
         assert page.evaluate("() => window.syncStoreV2.loadProfile().name.v") == "요셉"
@@ -322,7 +322,7 @@ def test_connected_menu_shows_the_account_name_photo_and_edit(browser):
         edit.click()
         page.wait_for_url(f"{BASE_URL}/profile")
         view = page.locator(EDIT_VIEW)
-        assert view.locator("#profile-name-input").input_value() == "김요셉"
+        assert view.locator("#profile-view-name-input").input_value() == "김요셉"
         assert view.get_by_text("joseph.kim@example.com", exact=True).is_visible()
         assert view.get_by_role("button", name="가져오기").is_visible()
         logout = view.get_by_role("button", name="로그아웃")
@@ -465,5 +465,54 @@ def test_profile_editor_fits_a_320px_screen(browser):
             assert page.locator(sel).bounding_box()["height"] >= 44, sel
         right = page.evaluate("() => Math.max(...[...document.querySelectorAll('.profile-edit-view *')].map((e) => e.getBoundingClientRect().right))")
         assert right <= 320, right
+    finally:
+        ctx.close()
+
+
+def test_a_button_pressed_right_after_typing_a_name_still_works(browser):
+    """이름을 고친 직후 편집 화면의 단추를 누르면 그 누름이 그대로 간다. 칸을 떠나며 저장한 이름은 편집 화면을 다시 만들지 않고 그
+    자리에서 고친다(ADR-094 §4)."""
+    ctx, page = _desktop(browser)
+    try:
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
+        page.locator(BAR_BTN).click()
+        page.locator(MENU).locator(".profile-menu-edit").click()
+        pop = page.locator(EDIT_POPOVER)
+        pop.wait_for(state="visible")
+        pop.locator(".profile-name-input").fill("요셉")
+        pop.get_by_role("button", name="로그아웃").click()
+        page.locator("#drive-disconnect-modal").wait_for(state="visible")
+        assert page.evaluate("() => window.syncStoreV2.loadProfile().name.v") == "요셉"
+        assert page.locator(f"{BAR_BTN} .profile-avatar").inner_text() == "요"
+    finally:
+        ctx.close()
+
+
+def test_offline_start_still_shows_the_account(browser):
+    """동기화를 켜 둔 기기는 토큰을 받기 전(오프라인으로 연 앱)에도 계정의 이름과 사진을 보인다(ADR-094 §2, §3)."""
+    calls = []
+    ctx, page = _phone(browser)
+    _serve_picture(ctx, calls)
+    try:
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", "김요셉", PICTURE])
+        page.wait_for_selector(f"{HOME_BTN} img.profile-photo")
+        # 토큰이 없는 상태: 동기화는 켜져 있고 계정의 이메일을 기억한다.
+        page.evaluate("""() => {
+          localStorage.setItem('bible-drive-sync', '1');
+          window.driveSync.isAuthenticated = () => false;
+          window.rebuildDriveSyncSection();
+        }""")
+        assert page.locator(f"{HOME_BTN} img.profile-photo").count() == 1
+        page.locator(HOME_BTN).click()
+        assert page.locator(MENU).locator(".profile-menu-email").inner_text() == "김요셉"
+        assert page.locator(MENU).get_by_role("button", name="Google 계정 연결").count() == 0
+        page.keyboard.press("Escape")
+        # 로그아웃하면(동기화를 끄고 이메일을 잊는다) 사람 아이콘이다.
+        page.evaluate("""() => {
+          localStorage.setItem('bible-drive-sync', '0');
+          window.driveSync.getUserEmail = () => null;
+          window.rebuildDriveSyncSection();
+        }""")
+        assert page.locator(f"{HOME_BTN} svg.profile-person").count() == 1
     finally:
         ctx.close()

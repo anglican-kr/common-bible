@@ -107,6 +107,8 @@ const CHANGE_EVENT = "app-profile-change";
 
 /** @type {AccountRecord | null} */
 let _account = null;
+// Raised by forgetAccount: an update that started before a sign-out must not write the forgotten record back.
+let _generation = 0;
 // The photo fetch running for an address, so two account notices (sign-in, then a refresh) fetch it once.
 /** @type {string | null} */
 let _fetching = null;
@@ -170,9 +172,18 @@ function appEntries() {
   return { name: p.name?.v ?? null, photo: p.photo?.v ?? null };
 }
 
-/** Whether this device is signed in to Google (the profile button's rule, ADR-092 §1). */
+/**
+ * Whether the profile shows as connected (ADR-094 §3): signed in now, or sync turned on with an account remembered — a
+ * start offline, or the moments before the saved sign-in is renewed, still show the account's photo and name kept on
+ * this device (§2). Signing out turns sync off and forgets the email, so it reads as not connected at once.
+ */
 function isConnected() {
-  return !!window.driveSync?.isAuthenticated();
+  const sync = window.driveSync;
+  if (!sync) return false;
+  if (sync.isAuthenticated()) return true;
+  let on = false;
+  try { on = localStorage.getItem("bible-drive-sync") === "1"; } catch { /* none */ }
+  return on && !!sync.getUserEmail();
 }
 
 /** What the profile shows now (ADR-094 §3). */
@@ -223,7 +234,12 @@ async function fetchPhoto(picture) {
  * @param {AccountProfileInfo} info @param {boolean} force
  */
 async function updateAccount(info, force) {
-  if (!_account) _account = await readRecord();
+  const gen = _generation;
+  if (!_account) {
+    const stored = await readRecord();
+    if (gen !== _generation) return;
+    if (!_account) _account = stored;
+  }
   const prev = _account && _account.hash === info.hash ? _account : null;
   const hasProfile = !!(info.name || info.picture);
   /** @type {AccountRecord} */
@@ -233,13 +249,14 @@ async function updateAccount(info, force) {
     : { hash: info.hash, name: prev?.name ?? null, picture: prev?.picture ?? null, photo: prev?.photo ?? null, hasProfile: prev?.hasProfile ?? false };
   _account = next;
   await writeRecord(next);
+  if (gen !== _generation) { await writeRecord(null); return; }
   changed();
   if (hasProfile && info.picture && (force || !next.photo) && _fetching !== info.picture) {
     _fetching = info.picture;
     const photo = await fetchPhoto(info.picture);
     _fetching = null;
-    // Another account may have come meanwhile.
-    if (_account !== next) return;
+    // Another account may have come meanwhile, or the user signed out.
+    if (_account !== next || gen !== _generation) return;
     if (photo || force) {
       _account = { ...next, photo: photo ?? next.photo };
       await writeRecord(_account);
@@ -339,6 +356,7 @@ function savePhoto(dataUrl) {
 
 /** Sign-out: the account's name and photo leave this device (ADR-094 §2, §5). The app's own stay (ADR-082 §1). */
 async function forgetAccount() {
+  _generation++;
   _account = null;
   try { sessionStorage.removeItem(IMPORT_PENDING_KEY); } catch { /* none */ }
   await writeRecord(null);

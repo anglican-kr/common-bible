@@ -419,7 +419,7 @@ def open_settings(page):
     """Large layout: the top bar's profile button, then the menu's 「설정」 (ADR-092 §3). Returns the popover locator (visible)."""
     page.locator("#settings-anchor .profile-btn").click()
     page.locator("#profile-menu .profile-menu-item[href='/settings']").click()
-    popover = page.locator(".settings-popover")
+    popover = page.locator(".settings-popover:not(.profile-edit-popover)")
     popover.wait_for(state="visible")
     return popover
 

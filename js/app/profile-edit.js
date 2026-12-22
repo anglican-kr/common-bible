@@ -116,7 +116,8 @@ let _photoMenuTrigger = null;
  * @param {HTMLElement} trigger @param {boolean} byKeyboard
  */
 function openPhotoMenu(trigger, byKeyboard) {
-  if (!canTakePhoto()) { fileInputs().pick.click(); return; }
+  const inputs = fileInputs();
+  if (!canTakePhoto()) { inputs.pick.click(); return; }
   if (!_photoMenu) {
     _photoMenu = el("div", { className: "profile-photo-menu", role: "menu", "aria-label": "사진 바꾸기", tabindex: "-1" });
     _photoMenu.hidden = true;
@@ -133,6 +134,9 @@ function openPhotoMenu(trigger, byKeyboard) {
       // Modal as the settings popover is: the overlay controller closes on a press outside only then, and the focus stays
       // in the menu until it closes.
       panel: _photoMenu, closeOnOutside: true, outsideIgnore: ".profile-edit-camera, .profile-edit-photo-btn", returnFocus: true,
+      // Placed fixed under the badge: a scroll that moves the badge closes it, as the profile menu does.
+      onOpen: () => document.addEventListener("scroll", onPhotoMenuScroll, { capture: true, passive: true }),
+      onClose: () => document.removeEventListener("scroll", onPhotoMenuScroll, { capture: true }),
     });
   }
   _photoMenuTrigger = trigger;
@@ -142,6 +146,10 @@ function openPhotoMenu(trigger, byKeyboard) {
   _photoMenuOverlay?.open(trigger);
   const first = /** @type {HTMLElement | null} */ (_photoMenu.querySelector("button"));
   (byKeyboard && first ? first : _photoMenu).focus({ preventScroll: true });
+}
+
+function onPhotoMenuScroll() {
+  closePhotoMenu();
 }
 
 function closePhotoMenu() {
@@ -295,32 +303,48 @@ function cropToDataUrl(bitmap, img, crop) {
 // ── The editor ──
 
 /**
- * Builds the editor into `target` (cleared first): the phone's view and the large layout's popover share it.
- * @param {HTMLElement} target
+ * The editor's photo circle: the photo, else the first letter (connected), else the person icon.
+ * @param {HTMLElement} avatar
  */
-function buildEditor(target) {
-  clearNode(target);
-  const connected = isConnected();
+function fillEditorAvatar(avatar) {
+  clearNode(avatar);
   const view = currentView();
-
-  // 사진과 카메라 표시
-  const avatar = el("span", { className: "profile-avatar profile-avatar--xl", "aria-hidden": "true" });
+  avatar.classList.remove("has-photo", "has-initial");
   if (view.photo) {
     avatar.classList.add("has-photo");
     avatar.appendChild(el("img", { className: "profile-photo", src: view.photo, alt: "" }));
-  } else if (connected && view.initialFrom) {
+  } else if (isConnected() && view.initialFrom) {
     avatar.classList.add("has-initial");
     avatar.textContent = [...view.initialFrom.trim()][0]?.toLocaleUpperCase("en-US") ?? "";
   } else {
     avatar.appendChild(strokeIcon(PERSON_PATHS, "profile-person"));
   }
+}
+
+/** The name the field shows: the app's own, else the account's. */
+const shownName = () => validName(appEntries().name) || validName(currentAccount()?.name);
+
+/**
+ * Builds the editor into `target` (cleared first): the phone's view and the large layout's popover share it. `idPrefix`
+ * keeps the name field's id apart between the two (the popover stays in the page once built).
+ * @param {HTMLElement} target @param {string} idPrefix
+ */
+function buildEditor(target, idPrefix) {
+  clearNode(target);
+  const connected = isConnected();
+
+  // 사진과 카메라 표시
+  const avatar = el("span", { className: "profile-avatar profile-avatar--xl profile-edit-avatar", "aria-hidden": "true" });
+  fillEditorAvatar(avatar);
   const photoBox = el("div", { className: "profile-edit-photo" });
   if (connected) {
     const photoBtn = el("button", { type: "button", className: "profile-edit-photo-btn", "aria-label": "사진 바꾸기", "aria-haspopup": canTakePhoto() ? "menu" : "false" }, avatar);
     const camera = el("button", { type: "button", className: "profile-edit-camera", "aria-label": "사진 바꾸기", "aria-haspopup": canTakePhoto() ? "menu" : "false" },
       strokeIcon(CAMERA_PATHS, "profile-edit-camera-icon"));
-    photoBtn.addEventListener("click", (e) => openPhotoMenu(camera, /** @type {MouseEvent} */ (e).detail === 0));
-    camera.addEventListener("click", (e) => openPhotoMenu(camera, /** @type {MouseEvent} */ (e).detail === 0));
+    // A second press on the badge closes its menu.
+    const toggle = (/** @type {Event} */ e) => { if (!closePhotoMenu()) openPhotoMenu(camera, /** @type {MouseEvent} */ (e).detail === 0); };
+    photoBtn.addEventListener("click", toggle);
+    camera.addEventListener("click", toggle);
     photoBox.append(photoBtn, camera);
   } else {
     photoBox.appendChild(avatar);
@@ -333,17 +357,19 @@ function buildEditor(target) {
 
   // 이름과 계정
   const card = el("div", { className: "settings-card profile-edit-card" });
-  const accountName = validName(currentAccount()?.name);
+  const inputId = `${idPrefix}-name-input`;
   const input = /** @type {HTMLInputElement} */ (el("input", {
-    type: "text", id: "profile-name-input", className: "profile-name-input", maxlength: String(PROFILE_NAME_MAX),
-    autocomplete: "nickname", enterkeyhint: "done", placeholder: accountName || "이름",
+    type: "text", id: inputId, className: "profile-name-input", maxlength: String(PROFILE_NAME_MAX),
+    autocomplete: "nickname", enterkeyhint: "done", placeholder: validName(currentAccount()?.name) || "이름",
   }));
-  input.value = validName(appEntries().name) || accountName;
-  const commit = () => { if (saveName(input.value)) input.value = validName(appEntries().name) || validName(currentAccount()?.name); };
+  input.value = shownName();
+  // Saved as the field is left. The change this sends redraws nothing here but the circle and this value (refreshEditor):
+  // the field is left by pressing a button of the editor, whose click a redraw would lose.
+  const commit = () => { if (saveName(input.value)) input.value = shownName(); };
   input.addEventListener("change", commit);
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); input.blur(); } });
   card.appendChild(el("div", { className: "settings-row profile-edit-row" },
-    el("label", { className: "profile-edit-label", for: "profile-name-input" },
+    el("label", { className: "profile-edit-label", for: inputId },
       el("span", { className: "settings-label" }, "이름"), el("span", { className: "profile-edit-sub" }, "앱 안에서만 쓰는 이름")),
     input));
   if (connected) {
@@ -376,11 +402,41 @@ function buildEditor(target) {
   }
 }
 
-/** What the open editor shows, to redraw it only when that changes (a redraw drops the focus and an unsaved name). */
+/**
+ * What the open editor is built from, to rebuild it only when that changes: the connection, the account and the photo. A
+ * name changes in place (refreshEditor). A rebuild drops the focus, an unsaved name and a press under way.
+ */
 function editorKey() {
   const v = currentView();
-  return JSON.stringify([isConnected(), window.driveSync?.getUserEmail() ?? null, v.title, v.photo.length, v.photo.slice(-32),
-    v.initialFrom, appEntries().name, validName(currentAccount()?.name)]);
+  return JSON.stringify([isConnected(), window.driveSync?.getUserEmail() ?? null, v.photo.length, v.photo.slice(-32)]);
+}
+
+/**
+ * Brings a built editor up to date without rebuilding it: the circle (its first letter follows the name), the name
+ * field's value (unless it is being edited) and its placeholder.
+ * @param {HTMLElement} target
+ */
+function refreshEditor(target) {
+  const avatar = /** @type {HTMLElement | null} */ (target.querySelector(".profile-edit-avatar"));
+  if (avatar) fillEditorAvatar(avatar);
+  const input = /** @type {HTMLInputElement | null} */ (target.querySelector(".profile-name-input"));
+  if (input) {
+    input.placeholder = validName(currentAccount()?.name) || "이름";
+    if (document.activeElement !== input) input.value = shownName();
+  }
+}
+
+/**
+ * Rebuilds `target` when what it is built from changed (editorKey), else refreshes it in place.
+ * @param {HTMLElement} target @param {string} idPrefix @param {string} key the key it was built with @returns {string} the key now
+ */
+function updateEditor(target, idPrefix, key) {
+  const next = editorKey();
+  if (next === key) { refreshEditor(target); return key; }
+  const hadFocus = target.contains(document.activeElement);
+  buildEditor(target, idPrefix);
+  if (hadFocus) target.focus({ focusVisible: false });
+  return next;
 }
 
 // ── The phone's `/profile` view ──
@@ -398,16 +454,11 @@ function renderProfileView() {
   clearNode($app);
   const panel = el("div", { className: "settings-view profile-edit-view", role: "region", "aria-label": "프로필 편집", tabindex: "-1" });
   $app.appendChild(panel);
-  buildEditor(panel);
+  buildEditor(panel, "profile-view");
   let key = editorKey();
   _viewRerender = () => {
     if (!panel.isConnected) { _viewRerender = null; return; }
-    const next = editorKey();
-    if (next === key) return;
-    key = next;
-    const hadFocus = panel.contains(document.activeElement);
-    buildEditor(panel);
-    if (hadFocus) panel.focus({ focusVisible: false });
+    key = updateEditor(panel, "profile-view", key);
   };
 }
 
@@ -442,7 +493,7 @@ function openProfileEdit(focusFirst = false) {
   }
   if (_popoverOverlay?.isOpen) return;
   window.closeSettings?.();
-  buildEditor(_popover);
+  buildEditor(_popover, "profile-popover");
   _popoverKey = editorKey();
   const rect = btn.getBoundingClientRect();
   _popover.style.top = `${rect.bottom - window.appBars.barShift() + 4}px`;
@@ -465,12 +516,7 @@ function closeProfileEdit() {
 
 onProfileChange(() => {
   _viewRerender?.();
-  if (_popover && _popoverOverlay?.isOpen && editorKey() !== _popoverKey) {
-    _popoverKey = editorKey();
-    const hadFocus = _popover.contains(document.activeElement);
-    buildEditor(_popover);
-    if (hadFocus) _popover.focus();
-  }
+  if (_popover && _popoverOverlay?.isOpen) _popoverKey = updateEditor(_popover, "profile-popover", _popoverKey);
 });
 
 window.openProfileEdit = openProfileEdit;
