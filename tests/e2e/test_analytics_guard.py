@@ -43,6 +43,7 @@ NOT_ANALYTICS = {
     "www.googleapis.com", "content.googleapis.com",
     "fonts.googleapis.com", "fonts.gstatic.com",
     "api.github.com",
+    "lh3.googleusercontent.com",   # 계정의 사진(ADR-094 §2). 앱이 한 번 받아 둔다
 }
 
 # 구글 태그가 요청을 보내는 것이 확인된 주소(원장 `docs/changes/2026-11-24-csp-google-signals.md`)와 태그 스크립트의 주소.
