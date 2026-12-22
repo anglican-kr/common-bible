@@ -36,9 +36,14 @@ branch=$(git branch --show-current)
 # dev → main PR(운영 반영)은 원장을 쓰지 않으므로 이 명령이 아니라 REST 로 연다(CLAUDE.md 「데이터 수정과 릴리스」의 「앱」).
 case "$branch" in ""|main|dev) deny "main 이나 dev 에서는 PR 을 만들 수 없습니다. 토픽 브랜치로 옮기세요." ;; esac
 
-# base: 작업 PR 의 대상인 origin/dev(ADR-051). 없는 클론에서는 origin/main, 그다음 main.
+# base: 명령이 `--base`(-B)로 가리킨 브랜치(다음 버전의 작업은 release/X.Y, ADR-089). 적지 않았으면 origin/dev(ADR-051),
+# 없는 클론에서는 origin/main, 그다음 main.
+# `gh pr create` 뒤만 보고(앞의 `git checkout -B` 를 읽지 않게), 제목과 본문의 따옴표 안에 있는 `--base` 는 지운 뒤 찾는다.
+target=$(printf '%s' "${cmd#*gh pr create}" | tr '\n' ' ' \
+  | sed -E "s/(--title|--body|-t|-b)(=| +)(\"[^\"]*\"|'[^']*')/ /g" \
+  | grep -oE -- "(^| )(--base|-B)(=| +)[\"']?[^ \"']+" | head -1 | sed -E "s/^ ?(--base|-B)(=| +)[\"']?//")
 base=main
-for b in origin/dev origin/main; do
+for b in ${target:+"origin/$target"} origin/dev origin/main; do
   git rev-parse -q --verify "$b" >/dev/null 2>&1 && { base=$b; break; }
 done
 

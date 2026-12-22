@@ -21,7 +21,7 @@
 - 원장 커밋의 제목에도 무엇의 원장인지 쓴다. 「docs: 저장 실패 안내 원장」은 제목만으로 내용을 알 수 없다. 해소한 이슈 번호를 넣어 「docs: known-issues §15.4 해소 기록과 원장」처럼 쓰고, 원장에 적은 것을 본문에 목록으로 붙인다(사용자 교정, 2026-10-26). 머지된 원장의 사실과 다른 문장을 바로잡는 원장이면 제목에 「바로잡음」을 붙인다(「docs: 주석 툴팁 상태 표시줄 높이 고침의 원장과 known-issues §50 바로잡음」, 사용자 교정 2026-11-07).
 - **커밋 메시지를 쓰기 전에 GitHub에서 관련 이슈를 찾고, 커밋 제목 끝에 `(anglican-kr/common-bible#NNN)`을 붙인다**(사용자 지시 2026-12-16). 앱과 데이터 두 저장소의 커밋 모두 같다. 이슈는 앱 저장소에 있고, 데이터 저장소에서 `#NNN`만 쓰면 그 저장소의 같은 번호로 이어지므로 저장소 이름까지 적는다. squash 머지 커밋의 제목은 PR 번호 `(#PR)`를 붙이고(CLAUDE.md의 머지 명령), 본문이 브랜치 커밋 목록이라 그 안의 제목으로 이슈 번호를 찾을 수 있다. 관련 이슈가 없으면 붙이지 않는다. 이슈를 닫는 `Closes anglican-kr/common-bible#NNN`은 본문에 따로 적는다.
 - GitHub 작업은 REST(`gh api repos/...`)로 한다. GraphQL을 쓰는 `gh pr edit`가 projectCards 오류를 냈다(2026-07-06 PR #301, 사용자 지시). PR 생성 명령은 원장 훅이 검사하는 표준 절차라 그대로 쓰고, 오류가 나면 REST로 바꾼다.
-- 필수 검사가 「Expected」로 멈춰 머지가 막히면, CI를 다시 돌리기 전에 PR이 기준 브랜치(dev)와 충돌하는지 본다. 충돌이면 GitHub가 머지 ref(`refs/pull/<N>/merge`)를 만들지 못해 워크플로가 아예 돌지 않는다. `gh api repos/anglican-kr/common-bible/pulls/<N> --jq .mergeable_state`가 `dirty`이거나 head에 `github-actions` check-suite가 없으면 이 경우다. 해법은 충돌을 해결하는 것이다. 예전에는 `git rebase origin/main` 뒤 force push로 해결했는데, force push는 CLAUDE.md가 금지하므로 실행 전에 사용자에게 묻는다. squash 머지라면 `git merge origin/dev`로 해결해도 결과는 같다.
+- 필수 검사가 「Expected」로 멈춰 머지가 막히면, CI를 다시 돌리기 전에 PR이 기준 브랜치(dev나 `release/3.0`)와 충돌하는지 본다. 충돌이면 GitHub가 머지 ref(`refs/pull/<N>/merge`)를 만들지 못해 워크플로가 아예 돌지 않는다. `gh api repos/anglican-kr/common-bible/pulls/<N> --jq .mergeable_state`가 `dirty`이거나 head에 `github-actions` check-suite가 없으면 이 경우다. 해법은 충돌을 해결하는 것이다. 예전에는 `git rebase origin/main` 뒤 force push로 해결했는데, force push는 CLAUDE.md가 금지하므로 실행 전에 사용자에게 묻는다. squash 머지라면 `git merge origin/dev`로 해결해도 결과는 같다.
 - **초안(draft) PR은 머지되지 않는다.** 머지 API가 「Pull Request is still a draft」(405)로 거절하면 그 PR은 초안이다. `gh pr ready <N>`으로 검토할 수 있는 상태로 바꾼 뒤 다시 머지한다. 문장 교정 PR이 초안으로 열린 적이 여러 번 있다(#448, #450, #453, #455). 그래서 스킬(`.claude/skills/prose-batch/SKILL.md`)에 초안이 아닌 PR로 열라고 적었다(사용자 결정 2026-10-31, #455).
 
 ## 리뷰
@@ -40,7 +40,7 @@
 
 - 태그는 annotated로 만들고 이름에 `v`를 붙이지 않는다(1.0.5부터). 태그 1.6.4와 1.5.12는 lightweight로 만들어져 이 규칙과 어긋난다. 정식 태그 `X.Y.Z`와 pre-release 태그 `X.Y.Z.N`은 배포한 뒤 워크플로가 만든다(ADR-072 §3). 사람은 태그를 만들지 않는다. 워크플로가 만든 태그에는 서명이 없다.
 - **Release의 소스 코드 압축 파일**(GitHub가 태그의 커밋으로 만드는 zip과 tar.gz)에는 `.claude` 디렉터리를 넣지 않는다. 루트의 `.gitattributes`가 `export-ignore`를 주고, 이 파일이 들어간 뒤 만든 태그부터 적용된다. `.github`와 `CLAUDE.md`는 빌드와 배포의 기록, 저장소 규칙이라 남긴다(사용자 결정 2026-12-16).
-- **dev 배포**(ADR-072 §1, §2): 빌드를 바꾸는 PR을 dev에 머지하면 CI `deploy-dev.yml`이 그 커밋을 dev.anglican.kr에 배포한다. 진행은 `gh run list --workflow deploy-dev.yml`로 본다.
+- **dev 배포**(ADR-072 §1, §2): 빌드를 바꾸는 PR을 dev에 머지하면 CI `deploy-dev.yml`이 그 커밋을 dev.anglican.kr에 배포한다. 다음 버전의 브랜치는 실행 단추로 배포한다(아래 「다음 버전의 브랜치」). 진행은 `gh run list --workflow deploy-dev.yml`로 본다.
   - 빌드를 바꾸는 PR은 배포 목록의 앱 파일, `scripts/strip_deploy.mjs`, `scripts/shell_revisions.mjs`, `.github/server-commit`을 바꾸거나, `package.json`이나 `package-lock.json`에 적힌 terser나 acorn의 버전을 바꾼 PR이다. 문서만 바꾼 PR, 데이터 포인터 자동 PR, 다른 패키지만 바꾼 PR은 배포하지 않는다. 그 실행은 `plan` 잡만 돌고 끝난다.
   - 빌드 폴더의 이름은 `bible-X.Y.Z-<빌드 커밋 7자>`다. 빌드 커밋은 거슬러 올라가 빌드를 마지막으로 바꾼 커밋이다.
   - 머지가 겹치면 dev의 끝 빌드만 배포한다. 앞선 실행은 배포 잡을 건너뛰고, 실패로 보이지 않는다. 건너뛴 커밋에는 빌드 폴더와 pre-release가 없다. 가장 새 실행의 배포 잡이 취소로 보이면 그 잡을 다시 실행(Re-run)한다.
@@ -105,9 +105,9 @@
   - `prose/`: 문장 교정 도구다. `prose.py lint`는 문서와 코드 주석에서 기계로 찾을 수 있는 글쓰기 규칙 위반을 세고, `prose.py same-code`는 주석과 문서 말고 바뀐 코드가 없는지 본다(README). 교정할 파일의 순서와 상태는 `progress.md`에 있다.
 - CI(`.github/workflows/`)
   - `test.yml`: 필수 검사 「Unit tests」. Node 24로 `npm ci` 뒤에 `node --test tests/unit/*.test.js`와 `npm run typecheck`를 돌린다(ADR-012, 013). 유닛 테스트 가운데 `strip_deploy.test.js`가 설치한 도구를 쓴다(2026-12-02). 로컬에서도 `npm test` 전에 `npm ci`가 있어야 한다. `node_modules`를 원래 폴더로 이어 둔 작업 폴더는 #771이 머지된 뒤 원래 폴더에서 `npm ci`를 한 번 실행한다. 도구가 없으면 그 시험이 실행할 명령(`cd <앱 checkout> && npm ci`)을 적고 실패한다. 같은 잡이 `scripts/test_*.py`(릴리스 스크립트의 파이썬 유닛 테스트)도 실행한다. `pull_request` 이벤트로 실행되고, dev에 머지된 커밋에서 한 번 더 실행된다.
-  - `e2e.yml`: 검사 「e2e (달력)」, 「e2e (제목 표시줄과 탭 바)」. dev로 가는 PR에서 앱 파일, 데이터 포인터, e2e가 바뀌면 e2e 파일 넷을 잡 둘로 실행한다(ADR-076). 필수 검사가 아니다. 이 저장소의 브랜치에서 연 PR만 실행하고, 데이터 서브모듈을 받은 단계에서 데이터 키를 지운다. 시험의 「오늘」이 한국 날짜가 되도록 시간대를 `Asia/Seoul`로 둔다. 실패하면 로그의 실패한 시험을 보고, 코드가 그대로인데 결과가 오락가락하면 그 시험을 고치거나 목록에서 뺀다.
+  - `e2e.yml`: 검사 「e2e (달력)」, 「e2e (제목 표시줄과 탭 바)」. dev와 `release/3.0`으로 가는 PR에서 앱 파일, 데이터 포인터, e2e가 바뀌면 e2e 파일 넷을 잡 둘로 실행한다(ADR-076). 필수 검사가 아니다. 이 저장소의 브랜치에서 연 PR만 실행하고, 데이터 서브모듈을 받은 단계에서 데이터 키를 지운다. 시험의 「오늘」이 한국 날짜가 되도록 시간대를 `Asia/Seoul`로 둔다. 실패하면 로그의 실패한 시험을 보고, 코드가 그대로인데 결과가 오락가락하면 그 시험을 고치거나 목록에서 뺀다.
   - `prose.yml`: 문장 검사. PR이 고친 줄만 보고 경고만 낸다. 필수 검사가 아니다(`tools/prose/README.md`).
-  - `deploy-dev.yml`: dev에 빌드를 바꾸는 push가 들어오면 dev.anglican.kr에 배포하고, 정식 태그가 없는 버전이면 태그와 pre-release를 만든다(ADR-072 §1, §3). 잡은 `plan`, `build`(환경 `build`), `deploy`, `retry`(환경 `dev`), `prerelease`다. 빌드 잡만 `npm ci --ignore-scripts`로 주석 제거 도구를 받고, 배포 잡은 서버 저장소의 `deploy.sh dev-ci`만 실행한다. 키와 서버 주소는 GitHub 환경의 시크릿에 있고, dev 키는 dev 말고는 바꾸지 못한다. 무엇을 하고 실패하면 무엇을 하는지는 워크플로의 머리 주석에 있다.
+  - `deploy-dev.yml`: dev에 빌드를 바꾸는 push가 들어오거나 실행 단추로 브랜치(`dev`, `release/3.0`)를 고르면 dev.anglican.kr에 배포하고, 정식 태그가 없는 버전이면 태그와 pre-release를 만든다(ADR-072 §1, §3). 잡은 `plan`, `build`(환경 `build`), `deploy`, `retry`(환경 `dev`), `prerelease`다. 빌드 잡만 `npm ci --ignore-scripts`로 주석 제거 도구를 받고, 배포 잡은 서버 저장소의 `deploy.sh dev-ci`만 실행한다. 키와 서버 주소는 GitHub 환경의 시크릿에 있고, dev 키는 dev 말고는 바꾸지 못한다. 무엇을 하고 실패하면 무엇을 하는지는 워크플로의 머리 주석에 있다.
     - 이 저장소는 공개라 워크플로의 실행 로그를 누구나 본다. 로그에 남기지 않을 값은 키가 아니어도 변수(`vars`)가 아니라 시크릿에 둔다. 변수는 로그에 값이 그대로 찍히고, 시크릿은 `***`로 가려진다(2026-11-29).
     - SSH로 GitHub에 접속하는 워크플로(`deploy-dev.yml`, `deploy-prod.yml`, `deploy-data-prod.yml`, `rollback.yml`, `sync-data.yml`, `engine-data.yml`)는 GitHub의 호스트 키를 `api.github.com/meta`에서 받는다. 이 요청에는 그 실행의 토큰(`github.token`)을 붙인다. 토큰 없이는 실행기 IP마다 시간당 60번이라 다른 저장소의 작업과 함께 한도가 차서 403으로 멈춘 적이 있다(2026-11-30, `2.2.11-241a395`의 dev 배포). 새 비밀값은 필요 없고, `/meta`는 권한도 필요 없다.
   - `deploy-prod.yml`: main에 push가 들어오면 환경 `prod`의 승인을 받은 뒤 운영에 배포하고, 정식 태그와 Release를 만든다(ADR-072 §1, §3, §4). 잡은 `build`(환경 `build`), `deploy`, `retry`(환경 `prod`), `release`다. 운영 키는 운영 링크만 옮기고, 서버가 GitHub에서 main을 직접 읽어 main이거나 main의 조상인 커밋의 빌드만 받는다(ADR-072 §5).
@@ -117,7 +117,7 @@
   - 서버 저장소는 `.github/server-commit`에 적은 커밋만 받는다(ADR-072 §9). 서버 저장소의 변경을 배포에 쓰려면 이 파일을 바꾸는 PR을 dev에 머지한다. 이 PR은 빌드를 바꾸는 PR이라 dev에 배포된다.
   - `sync-data.yml`의 토큰 `SYNC_DATA_PR_PAT`은 환경 `sync`(dev에서만 꺼낸다)에 둔다(ADR-072 §8).
   - 액션은 버전 태그 대신 40자 커밋 해시로 고정하고 줄 끝에 버전을 주석으로 적는다. 모든 워크플로는 맨 위에 `permissions`를 둔다. `tests/unit/workflows.test.js`가 고정과, 배포 키나 쓰기 토큰이 있는 잡의 규칙(npm과 node를 실행하지 않는다, 정해 둔 액션만 쓴다, dev나 main의 push와 실행 단추로만 시작한다 등, `tests/README.md`)을 본다.
-  - `ledger.yml`: 필수 검사 「Change ledger」. dev나 main으로 가는 PR에 새 원장이 있는지 보고, 머지된 원장의 변경을 막는다. `sync/` 자동 PR은 면제한다. dev에서 main으로 가는 PR(운영 반영)은 새 원장을 요구하지 않고 머지된 원장을 고쳤는지만 본다. 원장은 작업 PR이 dev에 이미 넣었고, 데이터 자동 PR만 모아 운영에 낼 때는 새 원장이 없다.
+  - `ledger.yml`: 필수 검사 「Change ledger」. dev, `release/X.Y`(ADR-089), main으로 가는 PR에 새 원장이 있는지 보고, 머지된 원장의 변경을 막는다. `sync/` 자동 PR은 면제한다. dev에서 main으로 가는 PR(운영 반영)은 새 원장을 요구하지 않고 머지된 원장을 고쳤는지만 본다. 원장은 작업 PR이 dev에 이미 넣었고, 데이터 자동 PR만 모아 운영에 낼 때는 새 원장이 없다.
 - Claude Code 훅(`.claude/hooks/`)
   - `typecheck-js.sh`: JS를 고친 뒤 tsc를 돌린다. 여러 파일을 고치는 도중의 오류 보고는 정상이니, 끝에서 `npm run typecheck`를 다시 본다.
   - `verify-on-stop.sh`: 턴을 끝낼 때 유닛 테스트를 돌린다. JS가 바뀌지 않았으면 돌지 않는다.
@@ -126,9 +126,37 @@
     - 원장을 처음 쓸 때는 `pr:` 줄을 두지 않는다. 훅이 `^pr: `를 찾지 못하면 `date:` 앞에 넣는다. 값 없이 `pr:`만 두면 이 글자와 맞지 않아 줄이 둘이 된다(2026-10-31).
   - `pre-commit-ledger.sh`: 머지된 원장을 고치는 커밋을 막는다.
   - 원장 훅 셋은 훅 입력의 `cwd`(세션의 셸 위치)로 저장소를 찾는다. 작업 폴더가 세션 폴더 밖(`~/projects/worktrees/`)에 있으면 셸 위치가 명령마다 원래 폴더로 돌아가므로, 훅은 작업 폴더가 아니라 원래 폴더를 검사한다. 그래서 작업 폴더에서 PR 생성 명령을 실행하면 훅이 「main 이나 dev 에서는 PR 을 만들 수 없습니다」로 막고, 커밋 검사는 원래 폴더의 스테이지를 본다. 머지된 원장을 고친 커밋은 CI `Change ledger`가 다시 잡는다(2026-11-02, PR #462). 작업 폴더를 세션 폴더 안(`.claude/worktrees/`)에 두던 2026-10-31 전에는 셸 위치가 작업 폴더에 남아 그 폴더를 검사했다. 훅 파일 자체는 세션을 시작한 폴더의 것이 실행되므로, 훅을 고치면 그 폴더가 새 dev를 받은 뒤에 적용된다(2026-10-26. 2026-11-22까지는 main).
-  - 원장 훅과 `lock_merged_ledgers.sh`는 `origin/dev`를 기준 브랜치로 본다. `origin/dev`가 없는 클론에서는 `origin/main`, 그다음 로컬 `main`을 본다(ADR-051).
+  - `pre-commit-ledger.sh`와 `lock_merged_ledgers.sh`는 `origin/dev`와 다음 버전의 브랜치 `origin/release/X.Y`를 모두 기준 브랜치로 본다(ADR-089). `pre-pr-ledger.sh`는 명령의 `--base`가 가리킨 브랜치를, 적지 않았으면 `origin/dev`를 본다. 둘 다 없는 클론에서는 `origin/main`, 그다음 로컬 `main`을 본다(ADR-051).
 - Claude Code 스킬(`.claude/skills/`)
   - `prose-batch/`: 문장 교정 반복 실행의 한 번. 열린 교정 PR의 검토 의견을 반영하거나, 진행 목록의 다음 묶음을 교정해 PR을 연다.
+
+## 다음 버전의 브랜치
+
+다음 버전(3.0)의 작업은 `release/3.0`에, 운영 중인 버전의 유지보수는 dev에 모은다(ADR-089, 사용자 결정 2026-12-22). 작업 폴더를 만들고 PR을 여는 순서는 CLAUDE.md 「작업 표준 흐름」과 같고, 기준 브랜치만 다르다.
+
+- **dev의 수정을 `release/3.0`에 합치기**: dev에서 버전을 배포할 때마다, 그리고 3.0의 작업에 dev의 수정이나 새 데이터가 필요할 때 한다. 이 PR은 GitHub의 머지 단추로 머지하지 않는다. squash하면 git이 dev의 커밋을 합친 것으로 알지 못해, 다음에 합칠 때 같은 충돌이 되풀이된다.
+
+```bash
+git fetch origin
+git worktree add ~/projects/worktrees/merge-dev -b chore/merge-dev-<버전> origin/release/3.0
+cd ~/projects/worktrees/merge-dev
+git merge --no-ff origin/dev   # 충돌은 여기서 푼다. version.json과 sw-version.js는 release/3.0의 것(3.0.0)을 쓴다
+# 원장(어디서 충돌했고 어떻게 풀었는지)을 쓰고 커밋한 뒤, PR을 release/3.0으로 연다
+# 검사가 통과하고 사용자가 확인하면 그 PR의 끝 커밋으로 앞당긴다. GitHub가 PR을 머지된 것으로 닫는다
+git push origin <PR의 끝 커밋>:release/3.0
+```
+
+- **앞당기기가 거절되면** 그사이 `release/3.0`에 다른 PR이 머지된 것이다. 이 브랜치에 `origin/release/3.0`을 합치고 검사를 다시 통과시킨 뒤 앞당긴다. force push는 쓰지 않는다.
+- **`release/3.0`의 버전은 처음부터 3.0.0이다.** 3.0을 운영에 배포할 때의 순서는 ADR-089 §4에 있다.
+- **3.0을 dev.anglican.kr에 배포하기**(ADR-089 §5): 사용자에게 묻고 아래 명령을 실행한다. 워크플로는 dev에서 시작하고(`ref=dev`), 배포할 브랜치는 입력으로 고른다. GitHub의 Actions 화면에서는 「Deploy dev」의 「Run workflow」를 누르고 브랜치를 고른다.
+
+```bash
+gh api -X POST repos/anglican-kr/common-bible/actions/workflows/deploy-dev.yml/dispatches -f ref=dev -f 'inputs[branch]=release/3.0'
+```
+
+- **유지보수 버전으로 돌아오기**: 같은 명령을 `inputs[branch]=dev`로 실행한다. 빌드를 바꾸는 PR이 dev에 머지되어도 돌아온다. 유지보수 버전을 운영에 배포하기 전에는 이렇게 돌아와 그 빌드를 다시 확인한다.
+- **지금 올라가 있는 버전**은 설정 맨 아래의 버전 줄이나 `https://dev.anglican.kr/version.json`의 `version`으로 안다. 3.0은 `3.0.0.N`이다.
+- 실행하는 동안 그 브랜치에 새 빌드가 머지되면 배포하지 않고 멈춘다. 다시 실행한다.
 
 ## 작업 중 함정
 
@@ -145,8 +173,8 @@
   - **`git submodule update data`**: `data/`를 앱 커밋에 기록된 데이터 커밋으로 맞추는 명령이다. 최신 데이터를 받는 명령이 아니다. 사용자는 원래 폴더에서 `git pull` 뒤 `git status`에 `data`가 변경으로 보일 때 실행한다(`git pull --recurse-submodules`면 따로 실행하지 않아도 된다). 작업 폴더에서는 실행하지 않는다. 새 데이터로 시험하려고 `data/`를 옮겨 둔 동안 실행하면 옛 커밋으로 되돌아가 실데이터 시험이 실패한다(2026-11-07).
   - **e2e 서버**: 8080에서는 원래 폴더의 서버가 실행 중일 수 있다(`readlink /proc/<pid>/cwd`로 어느 폴더의 서버인지 본다). 작업 폴더의 서버는 다른 포트에 pyenv의 Python 3.14로 띄운다(`~/.pyenv/versions/3.14.6/bin/python scripts/serve.py 8091`). 시스템 `python3`(3.13)은 255자가 넘는 경로에서 `Path.exists()`가 예외를 내서, 긴 주소를 여는 e2e가 실패한다.
   - **e2e 사본**: e2e 테스트는 파일마다 주소 `localhost:8080`을 적어 두었다. 그래서 `tests/e2e`를 임시 폴더에 복사하고 포트만 바꿔 돌린다(`sed -i 's/localhost:8080/localhost:8091/' <임시>/x/e2e/*.py`). 반절 표(`half-verses.json`)를 읽는 `test_lectionary_view.py`는 테스트 파일에서 두 단계 위 폴더의 `data/`를 읽는다. 그래서 그 자리에 작업 폴더의 `data`로 가는 링크를 둔다(`<임시>/x/e2e/`에 복사했으면 `<임시>/data`). `test_reading_progress.py`는 `data/books.json`을 pytest를 실행한 폴더에서 읽으므로, 실행한 폴더에도 그 링크가 있어야 한다(`<임시>`에서 `pytest x/e2e/…`로 실행하면 한 링크로 둘 다 된다, 2026-12-16). e2e는 구글 애널리틱스로 요청을 보내지 않는다. `conftest.py`가 막는다(2026-11-24, known-issues §61). `tests/e2e/test_analytics_guard.py`가 없는 브랜치는 그 변경이 들어오기 전에 딴 것이다. `dev`를 합친 뒤에 돌린다. 그대로 돌리면 `localhost`의 방문이 실제 통계에 섞인다.
-  - **PR 열기**: 작업 폴더에서는 원장 훅이 PR 생성 명령을 막는다(위 「Claude Code 훅」). 훅이 보는 조건을 작업 폴더에서 직접 확인한다. 원장을 커밋했는지, dev에 없는 새 파일인지, `title:`과 「요약」이 있는지, 코드가 바뀐 PR이면 「갱신한 문서」에 항목이 있는지다. 그다음 REST로 연다(`gh api -X POST repos/anglican-kr/common-bible/pulls -f title=… -f head=<브랜치> -f base=dev -F body=@<본문 파일>`). 본문 파일은 `bash scripts/pr_body.sh <원장>`의 출력에 Claude Code 표시 줄을 붙여 만든다. 훅이 하던 대로 원장의 `date:` 줄 위에 `pr: N`을 직접 적고 커밋해 push한다(2026-11-02, PR #462).
-- **앱 PR이 데이터 포인터를 되돌리지 않게 한다**(2026-11-29, #687). 작업 폴더의 `data/`가 기록된 커밋보다 옛것인 채 `git add -A`나 `git commit -a`를 하면 그 옛 커밋이 포인터로 기록되고, squash가 그사이 자동 PR이 올린 포인터를 되돌린다. #687이 #688의 `e123d73`을 `82c056b`로 되돌렸다. PR을 열기 전에 `git diff origin/dev --stat -- data`가 비었는지 본다. 포인터를 일부러 올리는 PR만 여기에 무언가 나온다.
+  - **PR 열기**: 작업 폴더에서는 원장 훅이 PR 생성 명령을 막는다(위 「Claude Code 훅」). 훅이 보는 조건을 작업 폴더에서 직접 확인한다. 원장을 커밋했는지, 기준 브랜치에 없는 새 파일인지, `title:`과 「요약」이 있는지, 코드가 바뀐 PR이면 「갱신한 문서」에 항목이 있는지다. 그다음 REST로 연다(`gh api -X POST repos/anglican-kr/common-bible/pulls -f title=… -f head=<브랜치> -f base=<release/3.0이나 dev> -F body=@<본문 파일>`). 본문 파일은 `bash scripts/pr_body.sh <원장>`의 출력에 Claude Code 표시 줄을 붙여 만든다. 훅이 하던 대로 원장의 `date:` 줄 위에 `pr: N`을 직접 적고 커밋해 push한다(2026-11-02, PR #462).
+- **앱 PR이 데이터 포인터를 되돌리지 않게 한다**(2026-11-29, #687). 작업 폴더의 `data/`가 기록된 커밋보다 옛것인 채 `git add -A`나 `git commit -a`를 하면 그 옛 커밋이 포인터로 기록되고, squash가 그사이 자동 PR이 올린 포인터를 되돌린다. #687이 #688의 `e123d73`을 `82c056b`로 되돌렸다. PR을 열기 전에 `git diff origin/<기준 브랜치>...HEAD --stat -- data`가 비었는지 본다. 포인터를 일부러 올리는 PR만 여기에 무언가 나온다.
 - **쌓은 브랜치의 squash 메시지**: 아직 머지하지 않은 PR의 브랜치 위에서 새 브랜치를 시작했는데 앞 PR이 squash로 머지되면, 앞 PR의 원래 커밋은 dev의 조상이 아니다. 그래서 CLAUDE.md 「작업 표준 흐름」의 `git log --no-merges origin/dev..<브랜치>`가 앞 PR의 커밋까지 모은다. 이때는 앞 PR 브랜치의 마지막 커밋부터 이 브랜치의 줄기만 모은다(`git log --reverse --first-parent --no-merges --format='* %s%n%n%b' <앞 PR의 마지막 커밋>..<브랜치> | cat -s`). `--first-parent`를 빼면 dev를 합친 커밋을 거쳐 들어온 다른 PR의 커밋까지 모인다(2026-11-08, PR #524. 그때는 main).
 - **data 저장소** 작업은 별도 클론(`~/projects/common-bible-data`)에서 한다. 앱의 `data/` 서브모듈 안에서 커밋하지 않는다. 그 저장소에는 원장이 없고 main이 보호되지 않는다. 서브모듈 운영은 README 「git 서브모듈 운영」.
 - **data 저장소의 파이프라인 코드(`src/**`)를 바꾼 PR은 다시 만든 산출물과 `bible-manifest.json`도 올린다**(2026-11-07, data#61). 그 저장소의 `pipeline.yml`이 PR에서 파이프라인을 돌려 커밋된 산출물(`bible/`, `search-*.json` 등)과 비교하고, 이어서 `gen_manifests.py --check`로 매니페스트의 해시를 비교한다. 산출물만 올리면 매니페스트가 이어서 걸린다. 바꾼 단계를 돌리고(`python src/search_indexer.py`) `python scripts/gen_manifests.py`를 돌려 둘 다 커밋한다. 입력(`source/*.md`)만 고친 PR은 머지 뒤 CI가 채우므로 drift가 빨개도 정상이다(data 저장소 README 「자동 빌드」).
