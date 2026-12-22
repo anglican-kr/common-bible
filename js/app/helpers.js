@@ -1064,6 +1064,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   const COMMIT_RE = /^[0-9a-f]{7,40}$/;
   const DATA_VERSION_RE = /^\d{4}\.\d{2}\.\d{2}$/;
   const REPO_URL = "https://github.com/anglican-kr/common-bible";
+  // 앱 안의 이름(ADR-090 §9). 브라우저 탭의 제목, 버전 줄, 잠금 화면의 오디오 정보가 쓴다. 성서 인용의 출처 「공동번역성서」는 번역의 이름이라 따로다
+  const APP_NAME = "Via Media";
 
   /**
    * Whether `n` is a build number (ADR-070 §1, §3): a positive integer. Anything else counts as no number.
@@ -1121,8 +1123,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
-   * 버전 줄의 글과 링크(ADR-070 §4). 설정 화면은 `lines`를 한 줄씩 보인다(사용자 결정 2026-12-05): 「공동번역성서 2.3.12.3」(dev
-   * 호스트의 빌드 식별자, 운영과 앱 빌드 번호가 없는 빌드는 「공동번역성서 2.3.12」, `shownVersion`) 아래에 「데이터 2026.12.05.1」
+   * 버전 줄의 글과 링크(ADR-070 §4). 설정 화면은 `lines`를 한 줄씩 보인다(사용자 결정 2026-12-05): 「Via Media 2.3.12.3」(dev
+   * 호스트의 빌드 식별자, 운영과 앱 빌드 번호가 없는 빌드는 「Via Media 2.3.12」, `shownVersion`) 아래에 「데이터 2026.12.05.1」
    * (데이터 버전과 데이터 빌드 번호). 데이터 빌드 번호나 데이터 버전이 없는 데이터 빌드는 해시를 보인다(「데이터 2026.12.04-77a3d84」,
    * 데이터 버전도 없으면 「데이터 77a3d84」). 데이터 해시도 없으면 한 줄이다. `label`은 화면 진단 정보의 첫 줄이다. 그 줄들을
    * 「 · 」로 잇되, 앱은 운영에서도 빌드 식별자다(문제를 알려 올 때 어느 빌드인지 가리킨다).
@@ -1134,7 +1136,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
    * @returns {{ label: string, lines: string[], href: string }}
    */
   function versionFooter(version, build, hostname) {
-    if (!version) return { label: "공동번역성서", lines: ["공동번역성서"], href: `${REPO_URL}/releases` };
+    if (!version) return { label: APP_NAME, lines: [APP_NAME], href: `${REPO_URL}/releases` };
     const data = build && COMMIT_RE.test(build.data) ? build.data : "";
     const dataVersion = build && DATA_VERSION_RE.test(build.dataVersion ?? "") ? build.dataVersion : "";
     const dataBuild = build?.dataBuild;
@@ -1143,8 +1145,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     if (dataVersion && isBuildNumber(dataBuild)) dataLines.push(`데이터 ${dataVersion}.${dataBuild}`);
     else if (data) dataLines.push(`데이터 ${dataVersion ? `${dataVersion}-` : ""}${data}`);
     return {
-      label: [`공동번역성서 ${versionLabel(version, build?.build)}`, ...dataLines].join(" · "),
-      lines: [`공동번역성서 ${shownVersion(version, build?.build, hostname)}`, ...dataLines],
+      label: [`${APP_NAME} ${versionLabel(version, build?.build)}`, ...dataLines].join(" · "),
+      lines: [`${APP_NAME} ${shownVersion(version, build?.build, hostname)}`, ...dataLines],
       href: releaseUrl(version, build?.build, hostname),
     };
   }
@@ -1153,7 +1155,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
     isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
-    SHEET_INERT_SELECTORS,
+    SHEET_INERT_SELECTORS, APP_NAME,
     DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, versionLabel, shownVersion, isDevHost, releaseUrl,
   };
 })();

@@ -422,25 +422,13 @@ test("loadCalendarLastView/saveCalendarLastView: 마지막 캘린더 보기의 �
   assert.doesNotThrow(() => failing.appStorage.saveCalendarLastView("/calendar/2026-12"));
 });
 
-test("loadStartPage/saveStartPage: 처음에는 성서, 모르는 값도 성서이고, 저장하면 동기화에 알린다(ADR-041 §2)", () => {
-  const h = loadStorage();
-  assert.equal(h.appStorage.loadStartPage(), "bible");
-  h.appStorage.saveStartPage("lectionary");
-  assert.equal(h.appStorage.loadStartPage(), "lectionary");
+test("없앤 두 설정(ADR-090 §4, §8): 읽고 쓰는 함수가 없고, 기기에 남은 값은 지우지 않는다", () => {
+  const h = loadStorage({ localStorageInit: { "bible-start-page": "lectionary", "bible-startup": "resume" } });
+  for (const name of ["START_PAGES", "loadStartPage", "saveStartPage", "loadStartupBehavior", "saveStartupBehavior"]) {
+    assert.equal(name in h.appStorage, false, name);
+  }
   assert.equal(h.localStorage.getItem("bible-start-page"), "lectionary");
-  assert.deepEqual(h.syncStoreV2._calls.saveSetting, [{ key: "startPage", val: "lectionary" }]);
-  assert.equal(h.driveSync._calls.scheduleUpload, 1);
-  assert.equal(loadStorage({ localStorageInit: { "bible-start-page": "prayer-book" } }).appStorage.loadStartPage(), "bible");
-  // 표의 값만 읽는다 — 동기화로 온 값이 일반 객체의 속성 이름이어도 성서다
-  assert.equal(loadStorage({ localStorageInit: { "bible-start-page": "constructor" } }).appStorage.loadStartPage(), "bible");
-});
-
-test("START_PAGES: 시작 화면의 값마다 이름과 주소가 있고, 성서만 「/」에 머문다(ADR-041 §2, §3)", () => {
-  const { START_PAGES } = loadStorage().appStorage;
-  assert.deepEqual(Object.keys(START_PAGES), ["bible", "lectionary"]);
-  assert.deepEqual({ ...START_PAGES.bible }, { label: "성서", path: "/" });
-  // 전례독서는 기기의 시각으로 탭을 고른다(ADR-066 §2)
-  assert.deepEqual({ ...START_PAGES.lectionary }, { label: "전례독서", path: "/lectionary?office=auto" });
+  assert.equal(h.localStorage.getItem("bible-startup"), "resume");
 });
 
 test("loadOfficeCanticles/saveOfficeCanticles: 처음에는 인쇄된 송가, 모르는 값도 인쇄된 송가이고, 저장하면 동기화에 알린다(ADR-059 §1)", () => {
@@ -903,27 +891,6 @@ test("clearAudioTime: removes the key", () => {
   const h = loadStorage({ localStorageInit: { "bible-audio-pos": "{}" } });
   h.appStorage.clearAudioTime();
   assert.equal(h.localStorage._raw["bible-audio-pos"], undefined);
-});
-
-// ── startup behavior ─────────────────────────────────────────────────────────
-
-test("loadStartupBehavior: defaults to 'resume' when unset", () => {
-  const h = loadStorage();
-  assert.equal(h.appStorage.loadStartupBehavior(), "resume");
-});
-
-test("loadStartupBehavior: returns saved value", () => {
-  const h = loadStorage({ localStorageInit: { "bible-startup": "home" } });
-  assert.equal(h.appStorage.loadStartupBehavior(), "home");
-});
-
-test("saveStartupBehavior: writes value and notifies sync + drive", () => {
-  const h = loadStorage();
-  h.appStorage.saveStartupBehavior("home");
-  assert.equal(h.localStorage._raw["bible-startup"], "home");
-  assert.deepEqual(h.syncStoreV2._calls.saveSetting,
-    [{ key: "startupBehavior", val: "home" }]);
-  assert.equal(h.driveSync._calls.scheduleUpload, 1);
 });
 
 // ── cite/note visibility (ADR-022) ───────────────────────────────────────────

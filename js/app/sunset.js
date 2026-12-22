@@ -1,7 +1,8 @@
 // @ts-check
 "use strict";
 
-// 해 지는 시각과 저녁기도를 여는 시각(ADR-074 §2, §3). Pure functions: the device's location comes in as an argument and
+// 해 지는 시각과 저녁기도를 여는 시각(ADR-074 §2, §3), 그리고 그 시각으로 고르는 기도(전례독서 화면의 탭, ADR-074 §1, 홈의 기도 단추,
+// ADR-090 §6). 둘 다 이 모듈에 두는 것은 홈이 교회력 모듈을 받기 전에 단추를 그리기 때문이다. Pure functions: the device's location comes in as an argument and
 // nothing here reads storage, the network or the clock on its own, so the location never leaves this module's callers
 // (ADR-074 §4). Leaf module: no imports.
 
@@ -79,6 +80,34 @@ function eveningCaption(start) {
   if (start.why === "range") return `${today}. 오늘은 해 지는 시각을 쓸 수 없습니다`;
   return today;
 }
+/**
+ * 시각으로 고르는 탭(ADR-074 §1. ADR-066 §1, ADR-068 §2, ADR-071 §2의 시각표를 대체했다). 0시부터 아침기도, 10시부터 감사성찬례(null), 해 질 때부터
+ * 저녁기도다. 설정이 예식문 전체이면 자정부터 5시 전까지 밤기도이고, 11시부터 13시 59분까지 낮기도, 21시부터 밤기도다. 「독서만」에는 밤기도 탭이
+ * 없어 5시 전에도 아침기도다.
+ * @param {number} minutes  기기 시각(자정부터의 분) @param {boolean} [rite]  설정 「성무일과」가 예식문 전체인가
+ * @param {number} [eveningStart]  저녁기도를 여는 시각(자정부터의 분, `eveningStartOf`). 늘 14시부터 21시 전이고, 주지 않으면 17시다
+ * @returns {"morning" | "midday" | "evening" | "compline" | null}
+ */
+function officeTabAt(minutes, rite = false, eveningStart = 17 * 60) {
+  if (minutes < 5 * 60) return rite ? "compline" : "morning";
+  if (minutes < 10 * 60) return "morning";
+  if (minutes < eveningStart) return rite && minutes >= 11 * 60 && minutes < 14 * 60 ? "midday" : null;
+  return rite && minutes >= 21 * 60 ? "compline" : "evening";
+}
+
+/**
+ * 홈의 기도 단추(ADR-090 §6). 시각표는 `officeTabAt`과 같다. 5시부터 10시 전에는 감사성찬례와 아침기도를, 낮기도 시간에는 감사성찬례와 낮기도를
+ * 나란히 두고, 그 밖에는 그 시각의 탭 하나다. `"eucharist"`는 감사성찬례 탭이다.
+ * @param {number} minutes  기기 시각(자정부터의 분) @param {boolean} [rite]  설정 「전례/예식문 보기」가 예식문 전체인가
+ * @param {number} [eveningStart]  저녁기도를 여는 시각(`officeTabAt`과 같다)
+ * @returns {Array<"eucharist" | "morning" | "midday" | "evening" | "compline">}
+ */
+function homePrayersAt(minutes, rite = false, eveningStart = 17 * 60) {
+  const tab = officeTabAt(minutes, rite, eveningStart);
+  if (tab === "morning" && minutes >= 5 * 60) return ["eucharist", "morning"];
+  if (tab === "midday") return ["eucharist", "midday"];
+  return [tab ?? "eucharist"];
+}
 // ── END SUNSET ──
 
-export { EVENING_FALLBACK, sunsetMinutes, eveningStartOf, eveningCaption };
+export { EVENING_FALLBACK, sunsetMinutes, eveningStartOf, eveningCaption, officeTabAt, homePrayersAt };

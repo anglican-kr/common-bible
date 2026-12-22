@@ -9,13 +9,15 @@ const $dock = document.getElementById("tab-dock");
 const $searchBtn = document.getElementById("tab-search");
 /** @type {HTMLElement | null} */
 const $home = document.querySelector('#tab-bar [data-tab="home"]');
+/** @type {HTMLElement | null} */
+const $bible = document.querySelector('#tab-bar [data-tab="bible"]');
 
 /** @type {Window & typeof globalThis & Record<string, any>} */
 const W = /** @type {any} */ (window);
 const { isModifiedClick } = window.appHelpers;
 const { bottomBarsTop, barShift, bottomBarShift, fixedBox } = window.appBars;
 
-let collapsed = false; // ADR-030 P3: 스크롤 축소(탭 바 홈 원형) 상태
+let collapsed = false; // ADR-030 P3: 스크롤 축소(탭 바가 성서 탭 원형 하나로 접힘) 상태(ADR-090 §1)
 
 // ── BEGIN SCROLL ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
 // 스크롤 축소: 아래로 스크롤하면 탭 바를 홈 원형으로 접고, 맨 위로 올라오면 복구한다.
@@ -57,48 +59,55 @@ $searchBtn?.addEventListener("click", (e) => {
   W.navigate(W.tabHistory?.lastPath("search") || "/search");
 });
 
-// ADR-030 P4: 스크롤 축소 상태에서 홈 탭 = 홈 이동이 아니라 "펼치기" — 탭바 복원 +
-// 오디오 미니를 원래 floating 위치로 되돌린다(읽던 위치 유지). preventDefault 로
-// 전역 <a> 인터셉터(defaultPrevented 면 네비 안 함)를 막는다. 펼친 뒤 다시 아래로
-// 스크롤하면 정상적으로 재축소. 축소 상태가 아니면 평소대로 홈으로 이동.
-$home?.addEventListener("click", (e) => {
-  // 수정 키 클릭(새 탭 · 새 창)은 이 화면에서 펼치지도 옮기지도 않는다 — 전역 <a> 인터셉터와 같은 조건(helpers.js).
+// 홈 탭(ADR-090 §3)은 어디서 누르든 홈(「/」)이다. 홈 탭 안의 설정 화면은 기억하지 않는다. 이미 홈이면 맨 위로 올린다.
+// 수정 키 클릭(새 탭 · 새 창)은 이 화면에서 옮기지 않는다 — 전역 <a> 인터셉터와 같은 조건(helpers.js).
+/** @param {MouseEvent} e */
+function enterHomeTab(e) {
+  if (isModifiedClick(e)) return;
+  if (location.pathname !== "/") return;   // 전역 <a> 인터셉터가 href="/"로 간다
+  e.preventDefault();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+$home?.addEventListener("click", enterHomeTab);
+document.getElementById("header-home")?.addEventListener("click", enterHomeTab);
+
+// ADR-030 P4: 스크롤 축소 상태에서 남은 성서 탭 원형 = 이동이 아니라 "펼치기" — 탭바 복원 + 오디오 미니를 원래 floating 위치로
+// 되돌린다(읽던 위치 유지). 탭 바가 접히는 화면은 장과 머리말뿐이고 둘 다 성서 탭이라 남는 원형은 늘 지금 탭이다(ADR-090 §1).
+// preventDefault 로 전역 <a> 인터셉터(defaultPrevented 면 네비 안 함)를 막는다. 펼친 뒤 다시 아래로 스크롤하면 정상적으로 재축소.
+$bible?.addEventListener("click", (e) => {
   if (isModifiedClick(e)) return;
   if (collapsed) {
     e.preventDefault();
     applyCollapsed(false);
     return;
   }
-  enterHomeTab(e);
+  enterBibleTab(e);
 });
-// 데스크톱 상단 바의 「성서」 탭(#header-home, ADR-043 §3)도 같은 곳으로 간다. 탭 바가 없어 펼칠 것은 없다.
-document.getElementById("header-home")?.addEventListener("click", (e) => {
+// 큰 화면 상단 바의 「성서」 탭(#header-bible, ADR-043 §3)도 같은 곳으로 간다. 탭 바가 없어 펼칠 것은 없다.
+document.getElementById("header-bible")?.addEventListener("click", (e) => {
   if (isModifiedClick(e)) return;
-  enterHomeTab(e);
+  enterBibleTab(e);
 });
 
 /**
- * 홈 탭과 데스크톱 「성서」 탭이 가는 곳. 가로챌 일이 없으면 그대로 두어 전역 <a> 인터셉터가 href="/"로 간다.
+ * 성서 탭이 가는 곳(ADR-090 §3, ADR-031 §2를 대체했다). 가로챌 일이 없으면 그대로 두어 전역 <a> 인터셉터가 그 탭의 href(성서 목록의 첫 구분)로 간다.
  * @param {Event} e
  */
-function enterHomeTab(e) {
-  // ADR-031: 다른 탭(북마크·설정·검색)에서 홈으로 올 땐 마지막 읽던 위치로 복원.
-  // 복원 대상이 루트뿐이면(아직 읽은 적 없음) 가로채지 않고 기본 href 진행.
+function enterBibleTab(e) {
+  // 다른 탭에서 오면 마지막으로 본 성서 화면과 그 스크롤로. 본 성서 화면이 없으면 기본 href 진행(성서 목록의 첫 구분).
   const th = W.tabHistory;
-  if (th && th.tabOf(th.fullPath()) !== "home") {
-    const dest = th.lastPath("home");
-    if (dest && dest !== "/") {
+  if (th && th.tabOf(th.fullPath()) !== "bible") {
+    const dest = th.lastPath("bible");
+    if (dest) {
       e.preventDefault();
       th.requestRestore(); // 탭 전환(POP 의미론) → 읽던 스크롤 복원
       W.navigate(dest);
     }
     return;
   }
-  // ADR-031 개정: 이미 홈 스택이면 성서 목록으로 — iOS pop-to-root. 읽던 화면(장·
-  // 머리말·장 목록)에서 눌렀다면 그 책의 구분 탭으로 가서 읽던 책 카드에 포커스를
-  // 맞춘다(키보드/스크린 리더 사용자가 맥락에
-  // 착지). 구분 탭이 없는 책(전례시편 · 송가)은 성서 목록 첫 화면으로(views.js bookListPath).
-  // 목록·구분 화면(bookId 없음)에선 기본 href="/" 로 진행해 최상단.
+  // 이미 성서 탭이면 성서 목록으로 — iOS pop-to-root. 읽던 화면(장 · 머리말 · 장 목록)에서 눌렀다면 그 책의 구분 탭으로 가서 읽던 책
+  // 카드에 포커스를 맞춘다(키보드/스크린 리더 사용자가 맥락에 착지). 구분 탭이 없는 책(전례시편 · 송가)은 성서 목록의 첫 구분으로
+  // (views.js bookListPath). 목록 화면(bookId 없음)에선 기본 href 로 진행한다.
   const p = W.parsePath?.();
   const bookId = p && "bookId" in p ? p.bookId : null;
   const book = bookId && W.getBooksCache?.()?.find((b) => b.id === bookId);
@@ -106,6 +115,10 @@ function enterHomeTab(e) {
     e.preventDefault();
     W.setPendingBookFocus?.(book.id);
     W.navigate(W.bookListPath(book));
+  } else if (p?.view === "division") {
+    // 성서 목록에서 누르면 그 구분의 맨 위로 — 다른 구분으로 옮기지 않는다
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 }
 
@@ -137,11 +150,11 @@ function enterCalendarTab(e) {
 document.querySelector('#tab-bar [data-tab="calendar"]')?.addEventListener("click", enterCalendarTab);
 document.getElementById("header-calendar")?.addEventListener("click", enterCalendarTab);
 
-// ADR-031: 북마크·설정 탭은 정적 href 로 충분하지만(단일 라우트), 다른 탭에서 전환해
+// ADR-031: 북마크 탭은 정적 href 로 충분하지만(단일 라우트), 다른 탭에서 전환해
 // 들어올 땐 스크롤 복원을 요청한다. 같은 탭 재탭(=pop-to-root)이면 요청하지 않아 최상단.
 // preventDefault 안 함 — 전역 <a> 인터셉터가 href 로 navigate, requestRestore 는 플래그만.
 // 수정 키 클릭은 인터셉터가 가로채지 않아(새 탭) 이 화면은 그대로다 — 요청하지 않는다.
-/** @param {Event} e @param {"bookmarks"|"settings"} targetTab */
+/** @param {Event} e @param {"bookmarks"} targetTab */
 function restoreOnTabSwitch(e, targetTab) {
   if (isModifiedClick(e)) return;
   const th = W.tabHistory;
@@ -150,9 +163,6 @@ function restoreOnTabSwitch(e, targetTab) {
 document
   .querySelector('#tab-bar [data-tab="bookmarks"]')
   ?.addEventListener("click", (e) => restoreOnTabSwitch(e, "bookmarks"));
-document
-  .querySelector('#tab-bar [data-tab="settings"]')
-  ?.addEventListener("click", (e) => restoreOnTabSwitch(e, "settings"));
 
 // ── 스크롤 축소 적용 ──
 /** @param {boolean} v */
@@ -215,12 +225,12 @@ const $tabBar = document.getElementById("tab-bar");
 // ADR-038 §1 · §3: /calendar·/lectionary 는 캘린더 탭 소속 — 홈 다음 두 번째 탭(A2).
 // ── BEGIN HEADER_NAV ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
 /**
- * 데스크톱 상단 바의 목적지 탭에 지금 있는 곳을 표시한다(ADR-043 §3). 캘린더와 전례독서는 「캘린더」, 그 밖의 화면은 「성서」다.
- * 검색 결과, 그리고 데스크톱에서 성서 목록 위에 패널이나 팝오버로 여는 /bookmarks 와 /settings 도 「성서」다.
+ * 큰 화면 상단 바의 목적지 탭에 지금 있는 곳을 표시한다(ADR-043 §3, ADR-090 §1). 홈과 설정은 「홈」, 캘린더와 전례독서는 「캘린더」, 성서 화면은
+ * 「성서」다. 검색 결과와, 큰 화면에서 성서 목록 위에 패널로 여는 /bookmarks 는 「성서」다. 「북마크」는 패널을 여닫는 단추라 표시하지 않는다.
  * @param {string} active  syncTabBarActive 가 정한 탭 바의 탭
  */
 function syncHeaderNav(active) {
-  const current = active === "calendar" ? "calendar" : "home";
+  const current = active === "home" || active === "calendar" ? active : "bible";
   for (const a of document.querySelectorAll("#header-nav [data-nav]")) {
     if (a.getAttribute("data-nav") === current) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -230,12 +240,8 @@ function syncHeaderNav(active) {
 
 function syncTabBarActive() {
   if (!$tabBar) return;
-  const seg = location.pathname.replace(/^\//, "").split("/")[0];
-  const active = seg === "search" ? "search"
-    : seg === "bookmarks" ? "bookmarks"
-    : seg === "settings" ? "settings"
-    : seg === "calendar" || seg === "lectionary" ? "calendar"
-    : "home";
+  // 탭은 주소로 정한다(ADR-090 §2, tab-history.js `tabOf`). 검색은 탭이 아니라 따로 떨어진 원형이다(ADR-030)
+  const active = W.tabHistory?.tabOf(location.pathname) ?? "home";
   for (const a of $tabBar.querySelectorAll(".tab-item")) {
     const on = a.getAttribute("data-tab") === active;
     a.classList.toggle("active", on);

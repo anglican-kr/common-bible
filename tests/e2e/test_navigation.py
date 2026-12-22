@@ -400,8 +400,9 @@ def test_lectionary_opened_by_the_hour_slides_from_the_hour_before(mobile_contex
     pytest.param("office=auto", True, id="by-the-hour"),
     pytest.param("office=evening", False, id="tab-in-the-address"),
 ])
-def test_lectionary_start_page_slides_after_the_launch_screen(mobile_context, query, slides):
-    """시작 화면 「전례독서」로 앱을 열면(`office=auto`) 시작 화면이 사라진 뒤에 밑줄이 앞 시간대의 탭에서 온다. 시작 화면이 덮고 있는 동안
+def test_lectionary_opened_by_the_hour_at_launch_slides_after_the_launch_screen(mobile_context, query, slides):
+    """시각으로 탭을 고르는 주소(`office=auto`, 캘린더 목록의 줄과 「오늘」의 주소)로 앱을 열면 시작 화면이 사라진 뒤에 밑줄이 앞 시간대의
+    탭에서 온다. 전에는 설정 「시작 화면」의 「전례독서」가 이 주소로 열었다(ADR-090 §4가 없앴다). 시작 화면이 덮고 있는 동안
     움직이면 보이지 않는다. 주소에 탭이 적혀 있으면(새로 고침, 받은 링크) 움직이지 않는다(ADR-066 §4)."""
     page = mobile_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 18))
@@ -441,7 +442,7 @@ def test_lectionary_start_page_slides_after_the_launch_screen(mobile_context, qu
     pytest.param("mark", "/mark/1", id="other-book"),
 ])
 def test_book_list_sends_the_last_read_book_without_a_record_to_its_last_read_place(browser, book_id, href):
-    """읽기 기록이 없는 책이 마지막에 읽은 책이면 이어 읽기 배너와 같은 주소로 읽던 장과 절에 가고, 이어 읽기의 자리도 그대로다.
+    """읽기 기록이 없는 책이 마지막에 읽은 책이면 `?resume=1` 주소로 읽던 장과 절에 가고(이어 읽기 배너는 ADR-090 §7로 없앴다), 이어 읽기의 자리도 그대로다.
     이 기능 전부터 쓰던 사용자가 업데이트한 뒤 읽던 책을 누르면 1장으로 가서 이어 읽기의 자리까지 1장으로 바뀌었다(ADR-069 §4,
     사용자 결정 2026-12-04). 다른 책은 읽던 위치이고 기록이 없으니 1장이다. 기록이 있는 책은 test_reading_progress.py가 본다."""
     ctx = browser.new_context()
@@ -477,7 +478,8 @@ def test_chapter_list_click_loads_chapter(browser):
 
 
 def test_home_btn_focuses_book_just_read(browser):
-    """장(gen/1)에서 상단 바의 「성서」 탭 클릭 → 책 목록의 창세기 항목에 포커스(ADR-043 §3 — 그전엔 제목 줄의 집 단추)."""
+    """장(gen/1)에서 상단 바의 「성서」 탭 클릭 → 책 목록의 창세기 항목에 포커스(ADR-043 §3, ADR-090 §3 — 그전엔 제목 줄의 집 단추,
+    그다음엔 「홈」 자리의 탭)."""
     ctx = browser.new_context()
     page = ctx.new_page()
     try:
@@ -485,7 +487,7 @@ def test_home_btn_focuses_book_just_read(browser):
         page.wait_for_selector("article.chapter-text .verse")
 
         # 「성서」 tab → back up to the book list (구약 division tab)
-        page.locator("#header-home").click()
+        page.locator("#header-bible").click()
         page.wait_for_selector(".book-list", timeout=5_000)
 
         # The Genesis list item should now hold focus, in context.
@@ -499,7 +501,8 @@ def test_home_btn_focuses_book_just_read(browser):
 
 @pytest.mark.parametrize("path", ["lps/23", "cant"])
 def test_home_btn_on_book_in_no_tab_lands_on_book_list(browser, path):
-    """구분 탭이 없는 책(전례시편 장 · 송가 장 목록)에서 상단 바의 「성서」 탭 → 성서 목록 첫 화면(/).
+    """구분 탭이 없는 책(전례시편 장 · 송가 장 목록)에서 상단 바의 「성서」 탭 → 성서 목록의 첫 구분(/old_testament).
+    「/」는 홈이다(ADR-090 §2).
 
     그전엔 `/liturgical` 로 가서 「해당 성서를 찾을 수 없습니다.」가 떴다(PR #353 리뷰, 2026-10-17 —
     views.js bookListPath)."""
@@ -508,9 +511,9 @@ def test_home_btn_on_book_in_no_tab_lands_on_book_list(browser, path):
     try:
         page.goto(f"{BASE}/{path}")
         page.wait_for_selector("#page-title .title-picker-btn, #page-title")
-        page.locator("#header-home").click()
+        page.locator("#header-bible").click()
         page.wait_for_selector(".book-list", timeout=5_000)
-        assert page.evaluate("() => location.pathname") == "/"
+        assert page.evaluate("() => location.pathname") == "/old_testament"
         assert page.locator("#app .empty-state").count() == 0
     finally:
         ctx.close()
@@ -570,7 +573,7 @@ def test_missing_chapter_shows_the_book_head(browser):
         assert page.locator("#page-title .title-picker-btn").count() == 0
         assert page.locator("#page-title .title-home-btn").count() == 0   # 성서 목록으로 가는 길은 상단 바의 「성서」 탭이다(ADR-043 §3)
         assert page.evaluate(AUDIO_BAR_HIDDEN) is True
-        assert page.evaluate("() => document.title") == "요한의 복음서 — 공동번역성서"
+        assert page.evaluate("() => document.title") == "요한의 복음서 — Via Media"
         page.wait_for_function(ANNOUNCED, arg="요한의 복음서 — 요한의 복음서에는 99장이 없습니다")
         assert page.locator("#app .error").count() == 0
         assert page.evaluate(LAST_READ) == {"bookId": "john", "chapter": 3, "verse": None}
@@ -601,7 +604,8 @@ def test_missing_psalm_says_pyeon(browser):
 
 
 def test_unknown_path_shows_the_book_list_head(browser):
-    """없는 경로(/xyz)는 성서 목록의 머리(「공동번역성서」)에 「없는 주소입니다」다. 「성서 목록」을 누르면 성서 목록이다."""
+    """없는 경로(/xyz)는 성서 목록의 머리(「공동번역성서」)에 「없는 주소입니다」다. 문서 제목은 앱 이름(ADR-090 §9)이다.
+    「성서 목록」을 누르면 성서 목록이다."""
     ctx = _failure_context(browser)
     page = ctx.new_page()
     try:
@@ -611,17 +615,17 @@ def test_unknown_path_shows_the_book_list_head(browser):
             "title": "없는 주소입니다",
             "subtitle": "‘성서 목록’을 눌러 책을 골라 주세요.",
             "action": "성서 목록",
-            "href": "/",
+            "href": "/old_testament",   # 「/」는 홈이라 성서 목록의 첫 구분이다(ADR-090 §2)
         }
         assert page.evaluate("() => document.getElementById('page-title').textContent") == "공동번역성서"
         assert page.locator("#page-title .title-home-btn").count() == 0
         assert page.evaluate(AUDIO_BAR_HIDDEN) is True
-        assert page.evaluate("() => document.title") == "공동번역성서"
+        assert page.evaluate("() => document.title") == "Via Media"
         page.wait_for_function(ANNOUNCED, arg="공동번역성서 — 없는 주소입니다")
         assert page.evaluate(LAST_READ)["chapter"] == 3
         page.locator("#app .state-action a").click()
         page.wait_for_selector(".book-list", timeout=5_000)
-        assert page.evaluate("() => location.pathname") == "/"
+        assert page.evaluate("() => location.pathname") == "/old_testament"
     finally:
         ctx.close()
 
@@ -1042,15 +1046,15 @@ def _sent(page, n):
 
 def test_each_screen_sends_one_page_view_with_its_title_and_address(browser):
     """첫 화면, 링크로 옮긴 화면, 뒤로 가기와 앞으로 가기는 방문을 1건씩 보낸다. 제목과 주소는 다 그린 화면의 것이다. 태그가 첫 화면을
-    스스로 보내면 첫 화면이 2건이 된다(known-issues §46)."""
+    스스로 보내면 첫 화면이 2건이 된다(known-issues §46). 성서 목록은 구분 주소다(「/」는 홈, ADR-090 §2)."""
     ctx = _page_view_context(browser)
     page = ctx.new_page()
     try:
-        page.goto(BASE)
+        page.goto(f"{BASE}/old_testament")
         page.wait_for_selector(".book-list")
-        books = {"title": "공동번역성서", "location": f"{BASE}/"}
-        gen1 = {"title": "창세기 1장 — 공동번역성서", "location": f"{BASE}/gen/1"}
-        gen2 = {"title": "창세기 2장 — 공동번역성서", "location": f"{BASE}/gen/2"}
+        books = {"title": "구약 — Via Media", "location": f"{BASE}/old_testament"}
+        gen1 = {"title": "창세기 1장 — Via Media", "location": f"{BASE}/gen/1"}
+        gen2 = {"title": "창세기 2장 — Via Media", "location": f"{BASE}/gen/2"}
         assert _sent(page, 1) == [books]
         page.locator(".book-list a[data-book-id='gen']").click()
         page.wait_for_selector("article.chapter-text .verse")
@@ -1072,22 +1076,24 @@ def test_each_screen_sends_one_page_view_with_its_title_and_address(browser):
 
 
 # `route()`의 갈래마다 처음 연 화면: 주소, 다 그린 화면의 제목, 휴대폰 폭인가. 태그가 스스로 보내는 기록을 껐으므로 갈래 하나가
-# `trackPageView`를 빠뜨리면 그 화면의 방문은 0건이다. 성서 목록과 장은 위 시험이 본다.
+# `trackPageView`를 빠뜨리면 그 화면의 방문은 0건이다. 성서 목록과 장은 위 시험이 본다. 문서 제목의 앱 이름은 Via Media다(ADR-090 §9).
 @pytest.mark.parametrize(("path", "title", "mobile"), [
-    pytest.param("old_testament", "구약 — 공동번역성서", False, id="division"),
-    pytest.param("gen", "창세기 — 공동번역성서", False, id="chapters"),   # 장 목록은 성서 목록에서 가지 않는다(ADR-024 §1)
-    pytest.param("sir/prologue", "집회서 머리말 — 공동번역성서", False, id="prologue"),
-    pytest.param("john/99", "요한의 복음서 — 공동번역성서", False, id="no-chapter"),
-    pytest.param("xyz", "공동번역성서", False, id="no-page"),
-    pytest.param("search", "공동번역성서", False, id="search-desktop"),   # 데스크톱의 빈 검색은 성서 목록이다
-    pytest.param("search", "검색 — 공동번역성서", True, id="search-recent"),
-    pytest.param("search?q=%EC%82%AC%EB%9E%91", '"사랑" 검색 — 공동번역성서', False, id="search-results"),
-    pytest.param("bookmarks", "북마크 — 공동번역성서", False, id="bookmarks-desktop"),
-    pytest.param("bookmarks", "북마크 — 공동번역성서", True, id="bookmarks"),
-    pytest.param("settings", "설정 — 공동번역성서", False, id="settings-desktop"),
-    pytest.param("settings", "설정 — 공동번역성서", True, id="settings"),
-    pytest.param("read", "북마크 읽기 — 공동번역성서", False, id="bookmark-read"),
-    pytest.param("calendar/list/2026-12-15", "2026년 12월 캘린더 목록 — 공동번역성서", False, id="calendar-list"),
+    pytest.param("", "Via Media", False, id="home-desktop"),   # 「/」는 홈이다(ADR-090 §2). 옛 「/」(성서 목록)처럼 앱 이름만이다(routing.js `updatePageMeta()`)
+    pytest.param("", "Via Media", True, id="home"),
+    pytest.param("old_testament", "구약 — Via Media", False, id="division"),
+    pytest.param("gen", "창세기 — Via Media", False, id="chapters"),   # 장 목록은 성서 목록에서 가지 않는다(ADR-024 §1)
+    pytest.param("sir/prologue", "집회서 머리말 — Via Media", False, id="prologue"),
+    pytest.param("john/99", "요한의 복음서 — Via Media", False, id="no-chapter"),
+    pytest.param("xyz", "Via Media", False, id="no-page"),
+    pytest.param("search", "Via Media", False, id="search-desktop"),   # 데스크톱의 빈 검색은 성서 목록이다
+    pytest.param("search", "검색 — Via Media", True, id="search-recent"),
+    pytest.param("search?q=%EC%82%AC%EB%9E%91", '"사랑" 검색 — Via Media', False, id="search-results"),
+    pytest.param("bookmarks", "북마크 — Via Media", False, id="bookmarks-desktop"),
+    pytest.param("bookmarks", "북마크 — Via Media", True, id="bookmarks"),
+    pytest.param("settings", "설정 — Via Media", False, id="settings-desktop"),
+    pytest.param("settings", "설정 — Via Media", True, id="settings"),
+    pytest.param("read", "북마크 읽기 — Via Media", False, id="bookmark-read"),
+    pytest.param("calendar/list/2026-12-15", "2026년 12월 캘린더 목록 — Via Media", False, id="calendar-list"),
 ])
 def test_first_screen_sends_one_page_view(browser, path, title, mobile):
     """처음 연 화면은 `route()`의 어느 갈래든 방문이 1건이고, 다 그린 화면의 제목과 주소다. 실패 화면과 처음 갈 때 모듈을 받는 화면(캘린더)도
@@ -1139,7 +1145,7 @@ def test_screen_reopened_by_an_update_sends_no_second_page_view(browser):
         page.wait_for_timeout(1_500)
         assert page.evaluate("() => window.__pageViews") == []
         page.evaluate("() => window.navigate('/john/4')")
-        assert _sent(page, 1) == [{"title": "요한의 복음서 4장 — 공동번역성서", "location": f"{BASE}/john/4"}]
+        assert _sent(page, 1) == [{"title": "요한의 복음서 4장 — Via Media", "location": f"{BASE}/john/4"}]
     finally:
         ctx.close()
 
@@ -1337,7 +1343,7 @@ def test_page_view_keeps_its_own_screen_when_the_next_screen_comes_before_it_is_
     try:
         # `load`까지 기다리면 그사이 앞 화면의 방문이 나갈 수 있다. 제목이 바뀌는 대로 본다
         page.goto(f"{BASE}/exod", wait_until="commit")
-        page.wait_for_function("() => document.title === '출애굽기 — 공동번역성서'")
+        page.wait_for_function("() => document.title === '출애굽기 — Via Media'")
         # 앞 화면의 방문이 아직 나가지 않았을 때(1초 안) 다음 화면으로 옮긴다
         sent_before = page.evaluate("""() => new Promise((done) => setTimeout(() => {
           const sent = window.__pageViews.length;
@@ -1345,10 +1351,10 @@ def test_page_view_keeps_its_own_screen_when_the_next_screen_comes_before_it_is_
           done(sent);
         }, 100))""")
         assert sent_before == 0
-        page.wait_for_function("() => document.title === '레위기 — 공동번역성서'")
+        page.wait_for_function("() => document.title === '레위기 — Via Media'")
         assert _sent(page, 2) == [
-            {"title": "출애굽기 — 공동번역성서", "location": f"{BASE}/exod"},
-            {"title": "레위기 — 공동번역성서", "location": f"{BASE}/lev"},
+            {"title": "출애굽기 — Via Media", "location": f"{BASE}/exod"},
+            {"title": "레위기 — Via Media", "location": f"{BASE}/lev"},
         ]
         assert [p["page_path"] for p in page.evaluate(PAGE_VIEW_PARAMS)] == ["/exod", "/lev"]
     finally:

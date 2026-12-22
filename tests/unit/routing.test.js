@@ -77,12 +77,12 @@ const { parse } = loadParsePath();
 
 // ── root + tab destinations ──
 
-test("parsePath: 루트('/')는 books 뷰", () => {
-  assert.deepEqual(parse("/"), { view: "books" });
+test("parsePath: 루트('/')는 홈(ADR-090 §2)", () => {
+  assert.deepEqual(parse("/"), { view: "home" });
 });
 
-test("parsePath: 빈 pathname(슬래시 없음)도 books", () => {
-  assert.deepEqual(parse(""), { view: "books" });
+test("parsePath: 빈 pathname(슬래시 없음)도 홈", () => {
+  assert.deepEqual(parse(""), { view: "home" });
 });
 
 test("parsePath: /bookmarks → bookmarks 뷰", () => {
@@ -395,7 +395,7 @@ test("parsePath: division이 아닌 단일 세그먼트는 책 chapters 뷰", ()
 
 test("parsePath: 객체가 물려받은 이름(constructor · toString · __proto__ · hasOwnProperty)은 division 이 아니다 — 책 id 로 읽혀 route() 가 「없는 주소입니다」 실패 화면을 그린다(PR #353 리뷰)", () => {
   // 구분 표를 그냥 색인하면 이 이름들도 참이라 구분 뷰로 갈렸고, 탭 제목이
-  // 「function Object() { [native code] } — 공동번역성서」가 됐다(main 부터 — 2026-10-17 재현).
+  // 「function Object() { [native code] } — Via Media」가 됐다(main 부터 — 2026-10-17 재현).
   for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
     assert.deepEqual(parse(`/${name}`), { view: "chapters", bookId: name }, name);
   }
@@ -608,6 +608,7 @@ function loadPageView(href, title) {
     location: new URL(href),
     document: { title },
     requestIdleCallback: (/** @type {() => void} */ cb) => { waiting.push(cb); },
+    APP_NAME: "Via Media",
   });
   ctx.window = ctx;
   vm.runInContext(GTAG_INIT_SOURCE + extractBlock("PAGE_VIEW", ROUTING_SOURCE, "routing.js"), ctx, { filename: "routing.js#page-view" });
@@ -619,9 +620,9 @@ function loadPageView(href, title) {
 const SITE = "https://bible.anglican.kr";
 
 test("trackPageView: 세례명 줄은 주소에서 고른 값을 빼고 준 제목을 보내며, 태그에도 같은 주소와 제목을 정한다(ADR-041 §8)", () => {
-  const { ctx, sent, idle } = loadPageView(`${SITE}/lectionary/2026-11-06?obs=my-saint&set=2`, "전례독서 — 공동번역성서");
+  const { ctx, sent, idle } = loadPageView(`${SITE}/lectionary/2026-11-06?obs=my-saint&set=2`, "전례독서 — Via Media");
   ctx.trackPageView(true, "연중 31주 금요일 전례독서");
-  const view = { page_title: "연중 31주 금요일 전례독서 — 공동번역성서", page_location: `${SITE}/lectionary/2026-11-06`, page_path: "/lectionary/2026-11-06" };
+  const view = { page_title: "연중 31주 금요일 전례독서 — Via Media", page_location: `${SITE}/lectionary/2026-11-06`, page_path: "/lectionary/2026-11-06" };
   // 태그가 스스로 보내는 기록(스크롤, 머문 시간)도 이 주소와 제목을 싣도록 화면을 그리자마자 정한다. 방문 기록은 한가할 때 보낸다
   const set = ["set", { page_title: view.page_title, page_location: view.page_location }];
   assert.deepStrictEqual(sent(), [set]);
@@ -630,16 +631,16 @@ test("trackPageView: 세례명 줄은 주소에서 고른 값을 빼고 준 제�
 });
 
 test("trackPageView: 제목을 주지 않으면 문서 제목이고, 전례독서가 아닌 주소는 그대로 보낸다", () => {
-  const { ctx, sent, idle } = loadPageView(`${SITE}/search?q=%EC%82%AC%EB%9E%91`, "\"사랑\" 검색 — 공동번역성서");
+  const { ctx, sent, idle } = loadPageView(`${SITE}/search?q=%EC%82%AC%EB%9E%91`, "\"사랑\" 검색 — Via Media");
   ctx.trackPageView();
   idle();
   assert.deepStrictEqual(sent().at(-1), ["event", "page_view", {
-    page_title: "\"사랑\" 검색 — 공동번역성서", page_location: `${SITE}/search?q=%EC%82%AC%EB%9E%91`, page_path: "/search?q=%EC%82%AC%EB%9E%91",
+    page_title: "\"사랑\" 검색 — Via Media", page_location: `${SITE}/search?q=%EC%82%AC%EB%9E%91`, page_path: "/search?q=%EC%82%AC%EB%9E%91",
   }]);
 });
 
 test("flushPageViews: 기다리던 방문을 바로 보낸다", () => {
-  const { ctx, sent } = loadPageView(`${SITE}/lectionary/2025-05-11?obs=my-dedication`, "전례독서 — 공동번역성서");
+  const { ctx, sent } = loadPageView(`${SITE}/lectionary/2025-05-11?obs=my-dedication`, "전례독서 — Via Media");
   ctx.trackPageView(true, "부활 4주일 전례독서");
   ctx.flushPageViews();
   assert.deepStrictEqual(sent().map((a) => [a[0], a[1].page_location ?? a[2].page_location]), [
@@ -649,36 +650,36 @@ test("flushPageViews: 기다리던 방문을 바로 보낸다", () => {
 });
 
 test("trackPageView: 업데이트로 다시 연 화면은 방문을 보내지 않고 태그에 주소와 제목만 정한다(ADR-067 §4, ADR-041 §8)", () => {
-  const { ctx, sent, idle } = loadPageView(`${SITE}/lectionary/2026-11-06?obs=my-saint`, "전례독서 — 공동번역성서");
+  const { ctx, sent, idle } = loadPageView(`${SITE}/lectionary/2026-11-06?obs=my-saint`, "전례독서 — Via Media");
   ctx.tabHistory = { takeUpdateReopen: () => true };
   ctx.trackPageView(true, "연중 31주 금요일 전례독서");
   idle();
   assert.deepStrictEqual(sent(), [
-    ["set", { page_title: "연중 31주 금요일 전례독서 — 공동번역성서", page_location: `${SITE}/lectionary/2026-11-06` }],
+    ["set", { page_title: "연중 31주 금요일 전례독서 — Via Media", page_location: `${SITE}/lectionary/2026-11-06` }],
   ]);
 });
 
 test("trackPageView: 방문으로 세지 않는 화면도 태그에 그 화면의 주소와 제목을 정하고, 업데이트 표지는 남긴다(ADR-073 §3)", () => {
   // 오디오가 다음 장으로 넘긴 화면(`replaceRoute`). 정하지 않으면 그 뒤의 스크롤과 머문 시간이 앞 장에 실린다
-  const { ctx, sent, idle } = loadPageView(`${SITE}/gen/3`, "창세기 3장 — 공동번역성서");
+  const { ctx, sent, idle } = loadPageView(`${SITE}/gen/3`, "창세기 3장 — Via Media");
   let asked = 0;
   ctx.tabHistory = { takeUpdateReopen: () => { asked++; return true; } };
   ctx.trackPageView(false);
   idle();
-  assert.deepStrictEqual(sent(), [["set", { page_title: "창세기 3장 — 공동번역성서", page_location: `${SITE}/gen/3` }]]);
+  assert.deepStrictEqual(sent(), [["set", { page_title: "창세기 3장 — Via Media", page_location: `${SITE}/gen/3` }]]);
   assert.equal(asked, 0, "업데이트로 다시 연 화면인지는 방문을 보낼 화면이 묻는다");
 });
 
 test("trackPageView: 기다리던 방문을 보낼 때 그 뒤에 그린 화면의 주소와 제목을 덮어쓰지 않는다", () => {
-  const { ctx, sent, idle } = loadPageView(`${SITE}/gen/1`, "창세기 1장 — 공동번역성서");
+  const { ctx, sent, idle } = loadPageView(`${SITE}/gen/1`, "창세기 1장 — Via Media");
   ctx.trackPageView();
   ctx.location = new URL(`${SITE}/gen/2`);
-  ctx.document.title = "창세기 2장 — 공동번역성서";
+  ctx.document.title = "창세기 2장 — Via Media";
   ctx.trackPageView(false);
   idle();
   const log = sent();
-  assert.deepStrictEqual(log.at(-1), ["event", "page_view", { page_title: "창세기 1장 — 공동번역성서", page_location: `${SITE}/gen/1`, page_path: "/gen/1" }]);
-  assert.deepStrictEqual(log.filter((a) => a[0] === "set").at(-1), ["set", { page_title: "창세기 2장 — 공동번역성서", page_location: `${SITE}/gen/2` }]);
+  assert.deepStrictEqual(log.at(-1), ["event", "page_view", { page_title: "창세기 1장 — Via Media", page_location: `${SITE}/gen/1`, page_path: "/gen/1" }]);
+  assert.deepStrictEqual(log.filter((a) => a[0] === "set").at(-1), ["set", { page_title: "창세기 2장 — Via Media", page_location: `${SITE}/gen/2` }]);
 });
 
 // ── SYNC_MOMENTS ─────────────────────────────────────────────────────────────

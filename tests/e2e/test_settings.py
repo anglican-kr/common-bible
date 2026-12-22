@@ -1,4 +1,4 @@
-"""E2E: 설정 팝오버 — 섹션, 시작 화면, 읽던 페이지에서 시작, 소속교회, 책 순서, 글자 크기, 테마, 캐시, 영속성, 디버그 모드와 진단 정보 보내기."""
+"""E2E: 설정 팝오버 — 섹션, 소속교회, 책 순서, 글자 크기, 테마, 캐시, 영속성, 디버그 모드와 진단 정보 보내기."""
 import datetime
 import json
 import re
@@ -26,7 +26,8 @@ def _html_attr(page, attr):
 
 # ── 섹션 (ADR-041 §1) ────────────────────────────────────────────────────────
 
-SECTIONS = ["시작", "성서", "전례독서", "모양", "시스템"]
+# 「시작」 섹션(시작 화면, 읽던 페이지에서 시작)은 없앴다(ADR-090 §4). 없앤 줄이 없는지는 test_home.py가 본다
+SECTIONS = ["성서", "전례독서", "모양", "시스템"]
 SECTION_FACTS = """(root) => [...document.querySelector(root).querySelectorAll('.settings-section')].map((s) => ({
   tag: s.firstElementChild.tagName,
   title: s.firstElementChild.textContent,
@@ -52,7 +53,7 @@ def test_popover_has_labeled_sections_in_order(browser):
         _assert_sections(page.evaluate(SECTION_FACTS, ".settings-popover"))
         # 항목이 제 섹션에 있다
         bible = pop.locator(".settings-section", has=page.locator("h2", has_text="성서"))
-        assert bible.get_by_role("switch").count() == 5
+        assert bible.get_by_role("switch").count() == 4   # 외경, 인용·주석 표시, 오디오북, 연속 재생
         lectionary = pop.locator(".settings-section", has=page.locator("h2", has_text="전례독서"))
         assert lectionary.get_by_role("switch", name="대체 독서 표시").is_checked() is False
         assert lectionary.get_by_label("소속교회", exact=True).count() == 1
@@ -167,57 +168,6 @@ def test_mobile_settings_view_has_the_same_sections(browser):
         ctx.close()
 
 
-# ── 시작 화면 (ADR-041 §2, §3, §9) ────────────────────────────────────────────
-
-def _start_button(pop, name):
-    return pop.get_by_role("group", name="시작 화면").get_by_role("button", name=name, exact=True)
-
-
-def test_start_page_buttons_save_and_hide_resume_row_keeping_its_value(browser):
-    """전례독서를 누르면 값이 저장되고 「읽던 페이지에서 시작」이 숨는다. 포커스는 누른 단추에 남고, 성서로 되돌리면 전의 값으로 돌아온다."""
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    page = ctx.new_page()
-    try:
-        _open(page)
-        pop = open_settings(page)
-        bible, lectionary = _start_button(pop, "성서"), _start_button(pop, "전례독서")
-        assert bible.get_attribute("aria-pressed") == "true"
-        assert lectionary.get_attribute("aria-pressed") == "false"
-        resume = pop.get_by_role("switch", name="읽던 페이지에서 시작")
-        resume.click()   # home — 숨기는 동안 값을 지키는지 본다
-        lectionary.click()
-        assert _ls(page, "bible-start-page") == "lectionary"
-        assert bible.get_attribute("aria-pressed") == "false"
-        assert lectionary.get_attribute("aria-pressed") == "true"
-        assert resume.is_visible() is False
-        assert page.evaluate("() => document.activeElement.textContent") == "전례독서"
-        bible.click()
-        assert _ls(page, "bible-start-page") == "bible"
-        assert resume.is_visible() is True
-        assert resume.is_checked() is False
-        assert _ls(page, "bible-startup") == "home"
-    finally:
-        ctx.close()
-
-
-def test_pressing_the_chosen_start_page_changes_nothing(browser):
-    """이미 고른 단추를 다시 눌러도 다시 저장하거나 알리지 않는다."""
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    page = ctx.new_page()
-    try:
-        _open(page)
-        pop = open_settings(page)
-        page.evaluate(RECORD_ANNOUNCEMENTS)
-        _start_button(pop, "성서").click()
-        assert _ls(page, "bible-start-page") is None
-        assert page.evaluate("() => window.__said.length") == 0
-        assert _start_button(pop, "성서").get_attribute("aria-pressed") == "true"
-    finally:
-        ctx.close()
-
-
 SEGMENT_WIDTHS = """(root) => [...document.querySelector(root).querySelectorAll('.settings-row > .btn-group')].map((g) => {
   const box = g.getBoundingClientRect();
   return { right: box.right, width: box.width, buttons: [...g.children].map((b) => b.getBoundingClientRect().width) };
@@ -225,8 +175,9 @@ SEGMENT_WIDTHS = """(root) => [...document.querySelector(root).querySelectorAll(
 
 
 def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
-    """시작 화면, 글자 크기, 테마의 묶음은 폭과 오른쪽 끝이 같고, 단추는 묶음 안에서 폭이 같다. 글자를 키워도 같다.
-    320px에서 글자를 키우면 세 묶음이 모두 다음 줄로 내려가는데, 그래도 오른쪽 끝에 붙는다(감사성찬례와 성무일과의 묶음은 2026-12-16에 스위치가 되었다)."""
+    """글자 크기와 테마의 묶음은 폭과 오른쪽 끝이 같고, 단추는 묶음 안에서 폭이 같다. 글자를 키워도 같다.
+    320px에서 글자를 키우면 두 묶음이 모두 다음 줄로 내려가는데, 그래도 오른쪽 끝에 붙는다(감사성찬례와 성무일과의 묶음은 2026-12-16에
+    스위치가 되었고, 시작 화면의 묶음은 ADR-090 §4로 없앴다)."""
     for root, options, font in (
         (".settings-popover", {}, 18),
         (".settings-view", {"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}, 18),
@@ -243,115 +194,12 @@ def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
                 page.goto(f"{BASE}/settings")
                 page.wait_for_selector(".settings-view .btn-group")
             groups = page.evaluate(SEGMENT_WIDTHS, root)
-            assert [len(g["buttons"]) for g in groups] == [2, 3, 3], root
+            assert [len(g["buttons"]) for g in groups] == [3, 3], root
             assert len({g["width"] for g in groups}) == 1, groups
             assert len({g["right"] for g in groups}) == 1, groups
             for g in groups:
                 assert max(g["buttons"]) - min(g["buttons"]) < 0.1, g   # 소수점 아래 반올림만 남는다
                 assert abs(sum(g["buttons"]) - g["width"]) < 0.1, g
-        finally:
-            ctx.close()
-
-
-def test_resume_row_stays_hidden_when_reopened_with_lectionary_start(browser):
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-start-page', 'lectionary')")
-    page = ctx.new_page()
-    try:
-        page.goto(f"{BASE}/john/3")
-        page.wait_for_selector("#settings-anchor .settings-btn")
-        pop = open_settings(page)
-        assert _start_button(pop, "전례독서").get_attribute("aria-pressed") == "true"
-        assert pop.get_by_role("switch", name="읽던 페이지에서 시작").is_visible() is False
-    finally:
-        ctx.close()
-
-
-def test_lectionary_start_page_opens_lectionary_only_on_launch(browser):
-    """「/」로 열면 읽던 위치가 있어도 오늘의 전례독서다. 뒤로 가기로 온 「/」는 성서 목록이고, 다른 주소로 열면 그 주소다."""
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE + """
-      localStorage.setItem('bible-start-page', 'lectionary');
-      localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: null }));
-    """)
-    page = ctx.new_page()
-    # 탭은 기기의 시각으로 고른다. 저녁이면 저녁기도다(ADR-066 §2)
-    page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 18))
-    try:
-        page.goto(BASE)
-        page.wait_for_selector(".lectionary", timeout=20_000)
-        page.wait_for_url(f"{BASE}/lectionary?office=evening")
-        page.go_back()
-        page.wait_for_selector(".book-list")
-        assert page.evaluate("() => location.pathname") == "/"
-        page.goto(f"{BASE}/john/3")
-        page.wait_for_selector(".chapter-text")
-        assert page.evaluate("() => location.pathname") == "/john/3"
-    finally:
-        ctx.close()
-
-
-def test_reload_stays_on_book_list_with_lectionary_start(browser):
-    """새로고침은 앱을 새로 여는 것이 아니다 — 성서 목록에 머문다(ADR-041 §2)."""
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-start-page', 'lectionary')")
-    page = ctx.new_page()
-    try:
-        page.goto(BASE)
-        page.wait_for_selector(".lectionary", timeout=20_000)
-        page.go_back()
-        page.wait_for_selector(".book-list")
-        page.reload()
-        page.wait_for_selector(".book-list")
-        page.wait_for_timeout(300)
-        assert page.evaluate("() => location.pathname") == "/"
-        assert page.locator(".lectionary").count() == 0
-    finally:
-        ctx.close()
-
-
-def test_reload_stays_on_book_list_with_resume(browser):
-    """「읽던 페이지에서 시작」의 이동도 같다. 장을 새로고침할 때의 절 복원은 이동이 아니라 그대로다."""
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 20 }))")
-    page = ctx.new_page()
-    try:
-        page.goto(BASE)
-        page.wait_for_selector(".chapter-text")
-        assert page.evaluate("() => location.pathname") == "/john/3"
-        page.go_back()
-        page.wait_for_selector(".book-list")
-        page.reload()
-        page.wait_for_selector(".book-list")
-        page.wait_for_timeout(300)
-        assert page.evaluate("() => location.pathname") == "/"
-        page.goto(f"{BASE}/john/3")
-        page.wait_for_selector(".chapter-text")
-        page.wait_for_function("() => window.scrollY > 0")
-        page.reload()
-        page.wait_for_selector(".chapter-text")
-        page.wait_for_function("() => window.scrollY > 0")
-        assert page.evaluate("() => location.pathname") == "/john/3"
-    finally:
-        ctx.close()
-
-
-def test_start_page_shows_failure_screen_when_lectionary_cannot_load(browser):
-    """자료나 화면 모듈을 받지 못하면 전례독서 주소를 직접 열었을 때와 같은 실패 화면이다. 성서 목록으로 옮기지 않고, 홈 탭으로 갈 수 있다(ADR-041 §2)."""
-    for blocked in ("**/data/lectionary/**", "**/js/app/lectionary.js*"):
-        ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
-        ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-start-page', 'lectionary')")
-        ctx.route(blocked, lambda route: route.abort())
-        page = ctx.new_page()
-        try:
-            page.goto(BASE)
-            page.wait_for_selector(".state-action button", timeout=20_000)
-            assert page.inner_text(".state-action button") == "다시 불러오기", blocked
-            assert page.evaluate("() => location.pathname") == "/lectionary", blocked
-            assert page.locator(".book-list").count() == 0, blocked
-            page.locator("#tab-bar [data-tab='home']").click()
-            page.wait_for_selector(".book-list")
-            assert page.evaluate("() => location.pathname") == "/", blocked
         finally:
             ctx.close()
 
@@ -377,35 +225,8 @@ def test_popover_shows_a_thin_scrollbar_on_a_short_window(browser):
         ctx.close()
 
 
-def test_home_tab_shows_book_list_after_lectionary_start(browser):
-    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
-    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-start-page', 'lectionary')")
-    page = ctx.new_page()
-    try:
-        page.goto(BASE)
-        page.wait_for_selector(".lectionary", timeout=20_000)
-        page.locator("#tab-bar [data-tab='home']").click()
-        page.wait_for_selector(".book-list")
-        assert page.evaluate("() => location.pathname") == "/"
-    finally:
-        ctx.close()
-
-
-def test_default_start_page_keeps_book_list(browser):
-    """기본값은 전과 같다 — 읽던 위치가 없으면 「/」는 성서 목록이다."""
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    page = ctx.new_page()
-    try:
-        page.goto(BASE)
-        page.wait_for_selector(".book-list")
-        assert page.evaluate("() => location.pathname") == "/"
-    finally:
-        ctx.close()
-
-
 def test_keyboard_opens_on_first_control_and_focus_stays_trapped(browser):
-    """키보드로 열면 첫 컨트롤인 시작 화면의 첫 단추에 포커스가 가고, 포커스가 팝오버 안에서 돈다."""
+    """키보드로 열면 첫 컨트롤인 「외경」 스위치에 포커스가 가고, 포커스가 팝오버 안에서 돈다(「시작」 섹션은 ADR-090 §4로 없앴다)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -414,13 +235,13 @@ def test_keyboard_opens_on_first_control_and_focus_stays_trapped(browser):
         page.locator("#settings-anchor .settings-btn").focus()
         page.keyboard.press("Enter")
         page.wait_for_selector(".settings-popover:not([hidden])")
-        assert page.evaluate("() => document.activeElement.textContent") == "성서"
+        assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경"
         page.keyboard.press("Shift+Tab")   # 첫 컨트롤에서 뒤로 — 팝오버의 마지막 컨트롤로 돈다
         assert page.evaluate("() => !!document.activeElement.closest('.settings-popover')")
         # 마지막 컨트롤은 저작권 줄 아래의 버전 링크다(전의 dev 단추는 「디버그 모드」로 옮겼다, ADR-077 §2)
         assert page.evaluate("() => document.activeElement.matches('.settings-about a[href*=\"github.com\"]')")
-        page.keyboard.press("Tab")         # 마지막에서 앞으로 — 첫 단추로 돌아온다
-        assert page.evaluate("() => document.activeElement.textContent") == "성서"
+        page.keyboard.press("Tab")         # 마지막에서 앞으로 — 첫 컨트롤로 돌아온다
+        assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경"
     finally:
         ctx.close()
 
@@ -897,7 +718,7 @@ def test_saint_list_from_an_outdated_table_and_a_saved_id_missing_from_the_list(
 def test_toggle_result_is_announced_after_the_view_redraws(browser):
     """토글이 화면을 다시 그리면 화면 제목을 알린 뒤에 결과를 알린다. 스크린 리더가 듣는 마지막 말이 토글 결과다."""
     for path, ready, switch, said in (
-        ("", ".book-list", "외경", "구약에 외경 포함"),
+        ("/old_testament", ".book-list", "외경", "구약에 외경 포함"),
         ("/deuterocanon", ".book-list", "외경", "구약에 외경 포함"),   # 외경 탭이 없어져 구약으로 옮긴 뒤에 알린다
         ("/lectionary/2026-06-29", ".lectionary", "대체 독서 표시", "대체 독서 표시"),
     ):
@@ -965,45 +786,6 @@ def test_toggle_result_keeps_the_title_of_a_view_opened_meanwhile(browser):
             route.continue_()
         page.wait_for_timeout(500)       # 옛 다시 그리기가 끝난 뒤에도 새 화면의 제목이 남아 있다
         assert page.evaluate("() => window.__said.at(-1)") == title
-    finally:
-        ctx.close()
-
-
-# ── 읽던 페이지에서 시작 ──────────────────────────────────────────────────────
-
-def test_startup_home(browser):
-    """토글 OFF → bible-startup = 'home', 스위치 미체크."""
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    page = ctx.new_page()
-    try:
-        _open(page)
-        pop = open_settings(page)
-        sw = pop.get_by_role("switch", name="읽던 페이지에서 시작")
-        # 기본값은 resume(ON); 끄면 home.
-        assert sw.is_checked() is True
-        sw.click()
-        page.wait_for_timeout(100)
-        assert _ls(page, "bible-startup") == "home"
-        assert sw.is_checked() is False
-    finally:
-        ctx.close()
-
-
-def test_startup_resume(browser):
-    """토글 OFF 후 다시 ON → bible-startup = 'resume'."""
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    page = ctx.new_page()
-    try:
-        _open(page)
-        pop = open_settings(page)
-        sw = pop.get_by_role("switch", name="읽던 페이지에서 시작")
-        sw.click()  # → home
-        sw.click()  # → resume
-        page.wait_for_timeout(100)
-        assert _ls(page, "bible-startup") == "resume"
-        assert sw.is_checked() is True
     finally:
         ctx.close()
 
@@ -1514,7 +1296,7 @@ def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320p
         page.goto(f"{BASE}/settings")
         link = _version_link(page)
         page.wait_for_function("() => /2026\\.11\\.29\\.1/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "공동번역성서 2.2.11.3\n데이터 2026.11.29.1"
+        assert link.inner_text().strip() == "Via Media 2.2.11.3\n데이터 2026.11.29.1"
         assert link.get_attribute("href") == "https://github.com/anglican-kr/common-bible/releases/tag/2.2.11.3"
         # 줄마다 한 줄에 들어가고(링크의 줄 상자가 둘), 다시 그려도 아이콘과 줄이 겹쳐 쌓이지 않는다
         shape = page.evaluate("""() => { const a = document.querySelector('.settings-view .settings-about a:last-of-type');
@@ -1541,7 +1323,7 @@ def test_version_line_reads_the_data_commit_from_the_data_build(browser):
         page.goto(f"{BASE}/settings")
         link = _version_link(page)
         page.wait_for_function("() => /82c056b/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "공동번역성서 2.3.0.4\n데이터 82c056b"
+        assert link.inner_text().strip() == "Via Media 2.3.0.4\n데이터 82c056b"
     finally:
         ctx.close()
 
@@ -1558,7 +1340,7 @@ def test_version_line_shows_the_date_and_hash_for_a_data_build_without_a_build_n
         page.goto(f"{BASE}/settings")
         link = _version_link(page)
         page.wait_for_function("() => /c03e052/.test(document.querySelector('.settings-view .settings-about').textContent)")
-        assert link.inner_text().strip() == "공동번역성서 2.2.11.3\n데이터 2026.11.29-c03e052"
+        assert link.inner_text().strip() == "Via Media 2.2.11.3\n데이터 2026.11.29-c03e052"
     finally:
         ctx.close()
 
@@ -1609,7 +1391,7 @@ def test_version_line_without_build_ids_shows_the_version_and_its_release(browse
         version = page.evaluate("() => fetch('/version.json').then((r) => r.json()).then((d) => d.version)")
         link = _version_link(page)
         page.wait_for_function(f"() => document.querySelector('.settings-view .settings-about').textContent.includes({version!r})")
-        assert link.inner_text().strip() == f"공동번역성서 {version}"
+        assert link.inner_text().strip() == f"Via Media {version}"
         assert link.get_attribute("href") == f"https://github.com/anglican-kr/common-bible/releases/tag/{version}"
     finally:
         ctx.close()
@@ -1972,7 +1754,7 @@ def test_screen_diagnostic_reads_the_screen(browser):
     ctx, page = _debug_page(browser)
     try:
         text = page.evaluate("() => window.viewportDiag.report()")
-        assert text.startswith("화면 진단 공동번역성서"), text[:80]
+        assert text.startswith("화면 진단 Via Media"), text[:80]
         assert f'"inner": "{MOBILE_VIEWPORT["width"]}x{MOBILE_VIEWPORT["height"]}"' in text
         for key in ('"visualViewport"', '"units"', '"safeArea"', '"fixed"', '"tabDock"', '"vvShifted": false'):
             assert key in text, key
@@ -2137,10 +1919,10 @@ def test_debug_send_asks_consent_then_shares_one_file_and_turns_debug_off(browse
         assert box.get_attribute("readonly") is not None
         lines = text.splitlines()
         assert lines[0] == "공동번역성서 진단 정보"
-        assert lines[1].startswith("빌드 공동번역성서 ") and lines[2].startswith("만든 때 ") and lines[3].startswith("기기 Mozilla/5.0 (iPhone")
+        assert lines[1].startswith("빌드 Via Media ") and lines[2].startswith("만든 때 ") and lines[3].startswith("기기 Mozilla/5.0 (iPhone")
         assert lines.index("== 재생 기록 ==") < lines.index("== 동기화 기록 ==") < lines.index("== 화면 진단 정보 ==")
         assert "00:00:00.000 앞 페이지의 줄" in lines and "=== Sync Debug Log ===" in lines
-        assert any(line.startswith("화면 진단 공동번역성서") for line in lines)
+        assert any(line.startswith("화면 진단 Via Media") for line in lines)
 
         dialog.get_by_role("button", name="동의하고 보내기", exact=True).click()
         page.wait_for_selector("#diag-modal", state="hidden")

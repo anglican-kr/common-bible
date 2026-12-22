@@ -71,7 +71,6 @@ export interface SyncFlatItem {
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
-export type StartPage = "bible" | "lectionary";
 /** 감사성찬례 탭과 아침기도, 저녁기도 탭을 여는 형식(설정 「전례/예식문 보기」, ADR-086 §1, ADR-059 §1). 그날의 독서만이거나 예식문 전체다. */
 export type OfficeBody = "readings" | "rite";
 /** 감사성찬례 탭의 형식. 성무일과 탭과 같은 설정이다(`OfficeBody`). */
@@ -1093,7 +1092,7 @@ export interface LectionaryRoute {
 }
 
 export type Route =
-  | { view: "books" }
+  | { view: "home" }
   | { view: "search"; query: string; page: number; filterBooks: string[]; group: "psalter" | "lectionary" | null; book: string | null }
   | { view: "bookmark-read"; folderId: string | null }
   | { view: "bookmarks" }
@@ -1651,6 +1650,8 @@ export interface AppHelpers {
   isTouchInput: () => boolean;
   /** 바텀 시트가 열린 동안 막아 두는(inert) 뒤 화면. 책 고르기 시트와 캘린더 날짜 고르기 판이 같이 쓴다. */
   SHEET_INERT_SELECTORS: string;
+  /** 앱 안의 이름(ADR-090 §9) */
+  APP_NAME: string;
   /** 날짜 고르기 판의 제목 단추와 판의 링크가 함께 다는 포커스 열쇠. 고른 뒤 새 화면의 제목 단추로 포커스가 돌아온다. */
   DATE_PICKER_FOCUS_KEY: string;
   /** 날짜 고르기 판을 여는 상단 바의 제목 단추(캘린더의 달, 전례독서의 날짜). */
@@ -1872,12 +1873,7 @@ export interface AppStorage {
   clearSearchHistory: () => SearchHistoryList;
 
   // Settings
-  loadStartupBehavior: () => string;
-  saveStartupBehavior: (val: string) => void;
-  START_PAGES: Record<StartPage, { label: string; path: string }>;
   OFFICE_BODIES: Record<OfficeBody, { label: string }>;
-  loadStartPage: () => StartPage;
-  saveStartPage: (page: StartPage) => void;
   loadFontSize: () => number;
   saveFontSize: (size: number) => void;
   loadSeasonBg: () => boolean;
@@ -2043,6 +2039,8 @@ export interface AppSettings {
   /** 설정 「화면 꺼짐 방지」의 분을 적용한다(ADR-065 §5). 0은 끔이다. 브라우저에 그 기능이 없으면 아무것도 하지 않는다. */
   applyKeepAwake: (minutes: number) => void;
   dismissLaunchScreen: () => void;
+  /** `theme-color`를 지금 화면의 바탕색으로 맞춘다. 홈(`<html class="home-view">`)에서는 홈의 맨 위 색이다(ADR-088 §8, ADR-090 §5). */
+  updateThemeMetaColor: () => void;
   /** 설정의 교회 목록(교구별 묶음, ADR-041 §6). 검색 결과의 안내 카드도 쓴다(ADR-044 §3). 받지 못하면 오류로 끝나고 다음 호출에 다시 받는다. */
   loadParishOptions: () => Promise<SelectOption[]>;
   fillSelect: (select: HTMLSelectElement, options: SelectOption[], value: string) => void;
@@ -2193,7 +2191,7 @@ declare global {
     // 로 홈·검색·캘린더 탭(데스크톱은 헤더의 캘린더 단추) 재진입 시 마지막 경로를 복원한다.
     // "calendar" 는 /calendar · /lectionary 의 탭(ADR-038 §1 · §3).
     tabHistory?: {
-      tabOf: (path: string) => "home" | "search" | "bookmarks" | "settings" | "calendar";
+      tabOf: (path: string) => "home" | "bible" | "search" | "bookmarks" | "calendar";
       fullPath: () => string;
       shownPath: () => string;
       onRouteStart: () => void;
@@ -2207,7 +2205,7 @@ declare global {
       // 라우트가 끝날 때 이 주소의 기억된 스크롤을 되살릴 것인가(뒤로 가기, 탭 전환, 업데이트). 장 화면이 `?at=`의 절로 옮기지 않는다.
       restoresScroll: () => boolean;
       requestRestore: () => void;
-      lastPath: (tab: "home" | "search" | "bookmarks" | "settings" | "calendar") => string;
+      lastPath: (tab: "home" | "bible" | "search" | "bookmarks" | "calendar") => string;
       recordPath: (path: string) => void;
       rememberCalendarView: () => void;
       rememberReadingDate: (date: string) => void;
@@ -2217,7 +2215,7 @@ declare global {
       isCalendarListPath: (path: string) => boolean;
       calendarTabDest: () => string;
       _scrollMemory: Map<string, number>;
-      _lastPathForTab: Record<"home" | "search" | "bookmarks" | "settings" | "calendar", string>;
+      _lastPathForTab: Record<"home" | "bible" | "search" | "bookmarks" | "calendar", string>;
     };
 
     // Cross-module globals set by drive-sync.js / state-machine.js.
@@ -2415,8 +2413,10 @@ declare global {
   function divisionLabels(): Readonly<Partial<Record<string, string>>>;
   function divisionOrder(): string[];
   function effectiveDivision(book: BookEntry): string;
-  // 「성서 목록으로」 destination — the book's division tab, or "/" for a book in no tab (전례시편 · 송가).
+  // 「성서 목록으로」 destination — the book's division tab, or the list's first tab for a book in no tab (전례시편 · 송가).
   function bookListPath(book: BookEntry): string;
+  // The book list's first tab, where the 성서 tab goes with no Bible screen remembered (ADR-090 §3).
+  function bibleListPath(): string;
   function initScrollElevation(): void;
   // (Phase 7a's temporary DIVISION_LABELS / OT_SUBCATEGORY{,_ORDER,_LABELS}
   // global declares were removed in Phase 7b — all callers now live inside

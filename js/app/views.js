@@ -30,12 +30,12 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
-  emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline,
+  emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, APP_NAME,
 } = window.appHelpers;
 const { scrollUnderBar } = window.appBars;
 const { createOverlay } = window.appOverlay;
 const {
-  loadBookOrder, loadStartupBehavior,
+  loadBookOrder,
   loadReadingPosition, saveReadingPosition, clearReadingPosition,
 } = window.appStorage;
 const { dismissLaunchScreen } = window.appSettings;
@@ -45,7 +45,6 @@ const { readingContext } = window;
 const $app = _$("app");
 const $title = _$("page-title");
 const $audioBar = _$("audio-bar");
-const $resumeBannerSlot = _$("resume-banner-slot");
 const $divisionTabsSlot = _$("division-tabs-slot");
 const $lectTabsSlot = _$("lect-tabs-slot");
 const $searchInput = /** @type {HTMLInputElement} */ (_$("search-input"));
@@ -65,7 +64,7 @@ const $searchBar = _$("search-bar");
  */
 function setTitle(text, mobileText) {
   clearNode($title);
-  document.title = text === "공동번역성서" ? text : `${text} — 공동번역성서`;
+  document.title = text === APP_NAME ? text : `${text} — ${APP_NAME}`;
   announce(text);
   if (mobileText && mobileText !== text) {
     // Canonical name stays the accessible name; both visible spans are
@@ -254,7 +253,7 @@ function setTitleWithChapterPicker(book, currentCh) {
   const fullText = titleOf(book.name_ko);
   const mobileBookName = NT_MOBILE_NAME[book.id];
   const mobileText = mobileBookName ? titleOf(mobileBookName) : null;
-  document.title = `${fullText} — 공동번역성서`;
+  document.title = `${fullText} — ${APP_NAME}`;
   announce(fullText);
 
   // 단추의 이름은 보이는 제목으로 시작한다(「집회서 머리말, 장 선택」). 음성 제어가 보이는 글로 누를 수 있다(WCAG 2.5.3,
@@ -329,14 +328,19 @@ function effectiveDivision(book) {
   return book.division;
 }
 
-// Where 「성서 목록으로」 (the reading views' home button · the tab bar's home tab) lands: the book's own
-// division tab. A book in no tab — 전례시편 · 송가 (`division: "liturgical"`, ADR-037 §3; reached from the
-// lectionary, a bookmark or a shared link, never from the list) — lands on the list's first screen: `/liturgical`
-// is no route — parsePath reads it as a book id and route() draws the 「없는 주소입니다」 failure screen.
+// Where 「성서 목록으로」 (the tab bar's 성서 tab, ADR-090 §3) lands: the book's own division tab. A book in no tab —
+// 전례시편 · 송가 (`division: "liturgical"`, ADR-037 §3; reached from the lectionary, a bookmark or a shared link, never
+// from the list) — lands on the list's first tab: `/liturgical` is no route — parsePath reads it as a book id and route()
+// draws the 「없는 주소입니다」 failure screen. `/` is the home screen, not the list (ADR-090 §2).
 /** @param {BookEntry} book @returns {string} */
 function bookListPath(book) {
   const division = effectiveDivision(book);
-  return divisionOrder().includes(division) ? `/${division}` : "/";
+  return divisionOrder().includes(division) ? `/${division}` : bibleListPath();
+}
+
+/** The book list's first tab, where the 성서 tab goes with no Bible screen seen yet (ADR-090 §3). @returns {string} */
+function bibleListPath() {
+  return `/${divisionOrder()[0]}`;
 }
 // ── END DIVISION ──
 
@@ -898,10 +902,7 @@ function renderBookList(books, activeDivision) {
   commitBookListTitle();
   clearNode($app);
 
-  renderResumeBanner(books);
-
-  // Tabs live in the sticky group (after the resume banner) so they stay pinned
-  // below the header — and below the banner whenever one is shown. route()
+  // Tabs live in the sticky group so they stay pinned below the header. route()
   // clears this slot on every navigation, noting first where the underline was (`holdDivisionUnderline`); a redraw
   // without a route (a setting changed) still finds the old row here.
   const underlineFrom = tabUnderlineSpot($divisionTabsSlot) ?? _divisionUnderlineFrom;
@@ -960,124 +961,6 @@ function focusPendingBook() {
 
 // `clearReadingPosition` was extracted to js/app/storage.js (ADR-018 Phase 2).
 
-/** @param {BooksData} books */
-function renderResumeBanner(books) {
-  const pos = loadReadingPosition();
-  if (!pos) return;
-  const lastBook = books.find((b) => b.id === pos.bookId);
-  if (!lastBook) return;
-  const isPrologue = pos.chapter === "prologue";
-  const href = `/${pos.bookId}/${pos.chapter}?resume=1`;
-  // 송가는 송가 이름이다(「이어읽기: 이사야 셋째 송가」, ADR-047 §2)
-  /** @param {string} bookName */
-  const where = (bookName) => (isPrologue ? `${bookName} 머리말` : chapterLabel(lastBook, pos.chapter, bookName));
-  const fullLabel = `이어읽기: ${where(lastBook.name_ko)}`;
-  const mobileBookName = NT_MOBILE_NAME[lastBook.id];
-  const mobileLabel = mobileBookName ? `이어읽기: ${where(mobileBookName)}` : null;
-  // 짧은 이름으로도 들어가지 않으면 머리 「이어읽기:」를 빼고 이름만 보인다(사용자 결정 2026-11-28, ADR-030 「적용 확장」). 폭 320px에 글자 20-24px의
-  // 작은 화면 알약이다. 그래도 넘치면 말줄임표다. 스크린 리더는 늘 전체 이름을 읽는다
-  const bareLabel = where(mobileBookName ?? lastBook.name_ko);
-
-  const wrapper = el("div", { className: "resume-banner" });
-  const link = el("a", { className: "resume-banner-link", href, "aria-label": fullLabel });
-  link.appendChild(el("span", { className: "resume-text-full", "aria-hidden": "true" }, fullLabel));
-  if (mobileLabel) link.appendChild(el("span", { className: "resume-text-mobile", "aria-hidden": "true" }, mobileLabel));
-  link.appendChild(el("span", { className: "resume-text-bare", "aria-hidden": "true" }, bareLabel));
-  wrapper.appendChild(link);
-
-  const closeBtn = el("button", {
-    className: "resume-banner-close",
-    type: "button",
-    "aria-label": "이어읽기 기록 삭제",
-  }, "\u00d7");
-  closeBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    clearReadingPosition();
-    wrapper.remove();
-  });
-  wrapper.appendChild(closeBtn);
-
-  clearNode($resumeBannerSlot);
-  $resumeBannerSlot.appendChild(wrapper);
-  applyResumeBannerCompactness(wrapper);
-  _observeResumeBanner(wrapper);
-}
-
-// Resume banner compactness — same measurement idea as book-list / title.
-// Banner is a flex row: .resume-banner-link (flex:1) + .resume-banner-close
-// (2.2rem). When the full text natural width exceeds the link's available
-// inner width, swap to the mobile-shortened label.
-/** @type {ResizeObserver | null} */
-let _resumeBannerObs = null;
-/** @type {HTMLElement | null} */
-let _observedResumeBanner = null;
-
-/**
- * The resume label in three lengths: 「이어읽기: 데살로니카인들에게 보낸 둘째 편지 3장」, the short book name 「이어읽기: 2데살로니카 3장」 (New
- * Testament books only), and the name alone 「2데살로니카 3장」 when even the short one does not fit (사용자 결정 2026-11-28). `.compact` picks
- * the short one (a phone in the small layout always shows it, CSS), `.bare` the name alone. Each is measured on one line against the link's
- * inner width.
- * @param {HTMLElement} wrapper
- */
-function applyResumeBannerCompactness(wrapper) {
-  const link = /** @type {HTMLElement | null} */ (wrapper.querySelector(".resume-banner-link"));
-  const full = /** @type {HTMLElement | null} */ (wrapper.querySelector(".resume-text-full"));
-  const mobile = /** @type {HTMLElement | null} */ (wrapper.querySelector(".resume-text-mobile"));
-  wrapper.classList.remove("compact", "bare");
-  if (!link || !full) return;
-
-  /** @param {HTMLElement} span */
-  const naturalWidth = (span) => {
-    const prev = span.style.cssText;
-    span.style.whiteSpace = "nowrap";
-    span.style.display = "inline-block";
-    const width = span.offsetWidth;
-    span.style.cssText = prev;
-    return width;
-  };
-  const cs = getComputedStyle(link);
-  const availableWidth = link.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-
-  if (mobile && naturalWidth(full) > availableWidth + 0.5) wrapper.classList.add("compact");
-  // The label on show now: the short one when compact or when the phone media query forces it, else the full one
-  const shown = mobile && getComputedStyle(mobile).display !== "none" ? mobile : full;
-  if (naturalWidth(shown) > availableWidth + 0.5) wrapper.classList.add("bare");
-}
-
-/** @param {HTMLElement} wrapper */
-function _observeResumeBanner(wrapper) {
-  if (typeof ResizeObserver === "undefined") return;
-  if (!_resumeBannerObs) {
-    /** @type {Map<Element, ReturnType<typeof setTimeout>>} */
-    const debounce = new Map();
-    _resumeBannerObs = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        // The title row stands in for the font size: the pill of the small layout keeps its size when the text size changes (fixed
-        // height, ends fixed to the dock), so it is not seen to resize — the title row's height follows the root font size.
-        const target = entry.target.classList.contains("resume-banner") ? entry.target : $resumeBannerSlot.querySelector(".resume-banner");
-        if (!target) continue;
-        const prev = debounce.get(target);
-        if (prev) clearTimeout(prev);
-        debounce.set(target, setTimeout(() => {
-          debounce.delete(target);
-          if (target.isConnected) applyResumeBannerCompactness(/** @type {HTMLElement} */ (target));
-          else if (target === _observedResumeBanner) {
-            // route() dropped it (other views have no banner): stop watching it now, not at the next render
-            _resumeBannerObs?.unobserve(target);
-            _observedResumeBanner = null;
-          }
-        }, 50));
-      }
-    });
-  }
-  // Each render builds a new banner and route() drops the old one; stop watching it so the observer does not keep
-  // every detached banner alive.
-  if (_observedResumeBanner && _observedResumeBanner !== wrapper) _resumeBannerObs.unobserve(_observedResumeBanner);
-  _observedResumeBanner = wrapper;
-  _resumeBannerObs.observe(wrapper);
-  if ($title) _resumeBannerObs.observe($title);
-}
-
 /**
  * 장 목록의 머리를 그린다. 책 이름, 성서 목록 집 단추, 북마크 단추, 설정 단추를 두고 오디오 바는 내린다. 장 목록과 그 책의 실패
  * 화면이 같이 쓴다(ADR-024 §6).
@@ -1093,8 +976,6 @@ function commitBookTitle(book) {
 function renderChapterList(book, books) {
   commitBookTitle(book);
   clearNode($app);
-
-  renderResumeBanner(books);
 
   const grid = el("div", { className: "chapter-grid" });
 
@@ -2204,7 +2085,8 @@ function bibleFailureText(kind, book, chapter) {
     return {
       message: "없는 주소입니다",
       subtitle: `‘${BOOK_LIST_LABEL}’을 눌러 책을 골라 주세요.`,
-      link: { label: BOOK_LIST_LABEL, href: "/" },
+      // 「/」는 홈이라 성서 목록의 첫 구분으로 간다(ADR-090 §2)
+      link: { label: BOOK_LIST_LABEL, href: bibleListPath() },
     };
   }
   // 송가는 「송가 목록」, 「다른 송가를」이다(ADR-047 §3)
@@ -2380,7 +2262,8 @@ window.buildDivisionTabs = buildDivisionTabs;
 window.divisionLabels = divisionLabels;
 window.divisionOrder = divisionOrder;
 window.effectiveDivision = effectiveDivision;
-window.bookListPath = bookListPath;   // tabbar.js — the home tab and the desktop 성서 tab land on the book's division
+window.bookListPath = bookListPath;   // tabbar.js — the 성서 tab lands on the book's division
+window.bibleListPath = bibleListPath;   // tabbar.js — the 성서 tab with no Bible screen remembered
 window.initScrollElevation = initScrollElevation;
 window.setPendingBookFocus = setPendingBookFocus;
 // The search view's failure screen (ADR-048 §6) draws with commitFailure here; search.js calls it as a bare global.
@@ -2392,7 +2275,7 @@ window.renderSearchFailure = renderSearchFailure;
 export {
   setTitle, setTitleWithChapterPicker,
   buildDivisionTabs, bindCopyAttribution, absentVerseNumbers, divisionLabels, divisionOrder, effectiveDivision,
-  bookListPath,
+  bookListPath, bibleListPath,
   initScrollElevation,
   _verseSelectionUnit, _verseRangeKeys,
   DIVISION_LABELS,
