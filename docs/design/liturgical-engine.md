@@ -11,7 +11,7 @@
   - B1 옮김 계산, 선택 봉헌: PR 3 둘째(#343)
 - 남은 일: §9의 열린 물음이 남았다. 엔진을 쓰는 화면(ADR-038)은 독서 화면과 캘린더 월간 화면이 나왔고, 캘린더의 주간과 목록 화면, 검색 이원화가 남았다.
 - 구현 파일
-  - 엔진: `js/app/liturgical-engine.js`. 다른 모듈에 의존하지 않는다(§3.1).
+  - 엔진: `js/app/liturgical-engine.js`. 날짜 계산과 절기의 경계를 담은 `js/app/season.js`에만 의존한다(§3.1).
   - 공유 타입: `js/types.d.ts`
   - 합성 표로 검사하는 유닛 테스트: `tests/unit/liturgical-engine.test.js`
   - 실데이터로 검사하는 유닛 테스트: `tests/unit/liturgical-engine.data.test.js`(§7)

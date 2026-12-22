@@ -67,25 +67,36 @@
    ───────────────────────────────────────────────────────────────────────── */
 :root {
   /* ── Color ── */
-  --bg: #faf8f5;
+  /* 종이 색: 절기의 색을 섞기 전의 바탕(ADR-088 §1). 설정 「절기 바탕색」을 끄면 화면의 바탕이고, 시트와 팝오버의 바탕은 늘 이 색이다. */
+  --paper: #faf8f5;
+  /* 화면, 제목 표시줄, 상태 표시줄의 바탕. 절기의 옅은 색이다(아래 [data-season]). */
+  --bg: var(--paper);
+  /* 홈의 맨 위 색. 시작 화면과 그동안의 theme-color가 쓰고(ADR-088 §8), 홈의 바탕은 이슈 #942가 쓴다. */
+  --home-top: var(--paper);
   --bg-card: #ffffff;
   --text: #2a2520;
   --text-secondary: #5a554d;
-  /* 3차 텍스트와 약화 글리프(DESIGN.md §2). --bg와 --bg-card 위에서 4.5:1 이상이다(사용자 결정 2026-11-17). */
-  --text-tertiary: #777166;
-  /* chrome 강조색: 색 구성을 따르지 않는 중립 차콜(ADR-028) */
+  /* 3차 텍스트와 약화 글리프(DESIGN.md §2). 다섯 절기의 --bg와 --bg-card 위에서 4.5:1 이상이다(사용자 결정 2026-11-17, 2026-12-22). */
+  --text-tertiary: #716b61;
+  /* chrome 강조색: 중립 차콜(ADR-028) */
   --accent: #3a3a42;
   --accent-light: #56565f;
-  --border: #e0dcd6;
-  /* 테마색: 색 구성을 따르는 유일한 강조색(ADR-028) */
-  --theme: #22244a;
+  --border: #e6e1d9;
+  /* 채움 단추(오디오 재생 단추, 이어 읽기 배너): 본문 색의 바탕에 종이 색 글자(ADR-088 §6) */
+  --solid: #2a2520;
+  --on-solid: #faf8f5;
+  /* 고른 탭 뒤의 원과 알약(ADR-088 §6) */
+  --selected-tint: color-mix(in srgb, var(--text) 8%, transparent);
+  /* 떠 있는 층(탭 바, 검색 원형, 오디오 바, 선택 바)의 반투명 유리(ADR-088 §6) */
+  --glass-bg: color-mix(in srgb, #ffffff 80%, transparent);
   /* 파괴적 액션의 색(ADR-028). 채움(--danger, hover는 --danger-strong)은 흰 글자 대비 때문에 다크에서도 짙은
      빨강이고, 표면 위의 글자와 테두리(--danger-text, --danger-border)는 다크에서 밝은 빨강으로 바뀐다. */
   --danger: #c0392b;
   --danger-strong: #a93226;
   --danger-text: #c0392b;
   --danger-border: #e6a9a4;
-  /* 예식문의 안내(기도서의 붉은 글자, ADR-059 §5). 배경과의 대비는 5.9:1이다 */
+  /* 루브릭 색: 읽는 글의 표지(절 번호, 단락 기호, 응송과 계응의 표시, 꺾쇠, 예식문의 기호)와 지시문에만 쓴다(ADR-088 §5).
+     기도서가 지시문을 붉은 글자로 인쇄한다(ADR-059 §5). 단추, 탭, 알림에는 쓰지 않는다. */
   --rubric: #a3402c;
   /* 전례색(ADR-036 §8, DESIGN.md §2 「전례색」): 그날의 색 자체라 테마와 다크 모드에 상관없는 고정값이다.
      색 점으로만 쓰고 글자 색으로는 쓰지 않는다. */
@@ -97,7 +108,7 @@
   --lit-blue: #3b6fb6;
   --lit-swatch-border: rgba(0, 0, 0, 0.25);
   /* 캘린더 목록의 날짜 칸(ADR-060 §2). 오늘은 월간 달력에서 고른 날과 같은 색으로 채운다(사용자 결정 2026-11-28). */
-  --cal-date-bg: #f1eee9;
+  --cal-date-bg: color-mix(in srgb, var(--text) 5%, var(--bg));
   --cal-today-bg: var(--accent);
   --cal-today-text: #ffffff;
   --cal-white-bar-edge: 0 0 0 1px #d9d3c8;
@@ -220,22 +231,24 @@
 }
 
 [data-theme="dark"] {
-  --bg: #1f1f36;
-  --bg-card: #252540;
-  --text: #e0dcd6;
-  --text-secondary: #a0a0a0;
-  --text-tertiary: #8e8e8e;
+  /* 차콜(ADR-088 §4) */
+  --paper: #232229;
+  --bg-card: #2e2d35;
+  --text: #ece7df;
+  --text-secondary: #b5ada1;
+  --text-tertiary: #9d958b;
   --accent: #b8b8c2;
   --accent-light: #cecdd7;
-  --border: #3a3a55;
-  --theme: #8ab4d8;
+  --border: #403f48;
+  --solid: #f4f0e9;
+  --on-solid: #232229;
+  --glass-bg: color-mix(in srgb, #393840 88%, transparent);
   --danger-text: #ee8888;
   --danger-border: #884444;
-  --rubric: #d4806b;   /* 배경과의 대비 5.4:1, 카드 위 5.0:1 */
+  --rubric: #dc8c77;
   --lit-swatch-border: rgba(255, 255, 255, 0.35);
-  --cal-date-bg: #2a2a48;
   --cal-today-bg: var(--accent);
-  --cal-today-text: #1f1f36;
+  --cal-today-text: #232229;
   --cal-white-bar-edge: inset 0 0 0 1px #ffffff;
   --cal-bar-shadow: 0 0 0 1px var(--text);
 
@@ -253,36 +266,33 @@
                  inset 0 -1px 1px color-mix(in srgb, #000 22%, transparent);
 
   /* Lighter than --bg-card so the OFF track never disappears into the panel. */
-  --switch-off-track: #50506a;
+  --switch-off-track: #57555f;
   --switch-m3-outline: #938f99;
   --switch-m3-off-thumb: #cfcad6;
-  --switch-desktop-off-track: #45455a;
-  --switch-desktop-outline: #5e5e72;
+  --switch-desktop-off-track: #4b4953;
+  --switch-desktop-outline: #65626d;
 }
 
-/* ── Color schemes ── */
+/* ── 절기의 바탕 (ADR-088 §1, §2, 값은 DESIGN.md §2) ──
+   settings-ui.js applySeasonBg가 <html>에 data-season을 붙인다. 설정 「절기 바탕색」을 끄면 붙이지 않아 종이 색이 남는다.
+   --bg는 홈 히어로의 가운데 색을 종이 색에 라이트 22%, 다크 30%로 섞은 값이고, --home-top은 그 색 75%를 --bg에 섞은 값이다.
+   선택자를 html로 한정하지 않는다. settings-ui.js launchPalette가 다른 절기와 테마의 값을 숨은 요소에서 읽는다. */
+[data-season="advent"] { --bg: #f1eff4; --home-top: #d8d6f2; }
+[data-season="christmas"] { --bg: #f9f3e5; --home-top: #f5e5bb; }
+[data-season="lent"] { --bg: #f4efef; --home-top: #e3d8df; }
+[data-season="easter"] { --bg: #f9f6ed; --home-top: #f7f0d7; }
+[data-season="ordinary"] { --bg: #f2f3eb; --home-top: #dde5d2; }
+[data-theme="dark"][data-season="advent"] { --bg: #28273b; --home-top: #32305a; }
+[data-theme="dark"][data-season="christmas"] { --bg: #282836; --home-top: #32324c; }
+[data-theme="dark"][data-season="lent"] { --bg: #2b2730; --home-top: #39303e; }
+[data-theme="dark"][data-season="easter"] { --bg: #2b2b2d; --home-top: #383b34; }
+[data-theme="dark"][data-season="ordinary"] { --bg: #242a2b; --home-top: #273930; }
 
-/* 색 구성은 --theme만 바꾼다. --accent는 모든 색 구성에서 같다(ADR-028). */
-[data-color-scheme="red"] {
-  --theme: #a01828;
-}
-[data-color-scheme="red"][data-theme="dark"] {
-  --theme: #e08090;
-}
-
-[data-color-scheme="green"] {
-  --theme: #1a6b50;
-}
-[data-color-scheme="green"][data-theme="dark"] {
-  --theme: #5ab896;
-}
-
-[data-color-scheme="purple"] {
-  --theme: #5a2d82;
-}
-[data-color-scheme="purple"][data-theme="dark"] {
-  --theme: #c09ad8;
-}
+/* 시트, 팝오버, 대화상자의 바탕은 절기와 상관없다(ADR-088 §1). 안의 칸과 줄이 --bg를 그대로 쓰도록 여기서 종이 색으로 되돌린다.
+   제목 표시줄에서 내려오는 패널(.drop-panel)은 제목 표시줄과 이어지는 면이라 절기의 바탕을 쓴다. */
+[role="dialog"]:not(.drop-panel),
+[role="alertdialog"],
+.settings-popover { --bg: var(--paper); }
 
 html {
   font-size: 18px;
@@ -426,7 +436,7 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
   gap: var(--space-2);
   min-height: var(--touch-target);
   padding: 0 var(--space-3);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   font-size: var(--font-base);
   font-weight: 500;
   line-height: 1;
@@ -444,13 +454,14 @@ html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
   height: 1.35rem;
   flex: none;
 }
+/* 고른 탭은 본문 색 8%의 알약이다(ADR-088 §6) */
 .header-nav-link[aria-current="page"],
 .header-nav-link[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--selected-tint);
 }
 @media (hover: hover) {
   .header-nav-link:hover {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    background: var(--selected-tint);
   }
 }
 .header-nav-link[aria-current="page"],
@@ -1086,7 +1097,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 .rite-line + .rite-rubric { margin-top: var(--space-4); }
 .rite-mark {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  color: var(--theme);
+  color: var(--rubric);
   user-select: none;
 }
 /* 인쇄된 기호 ○(인도자), ⦿(회중), ●(회중의 응답)도 ◯와 같은 지름의 원으로 그린다(뒤의 `.responsory-mark`에 적은 까닭). 첫 행의 가운데에 선다 */
@@ -1099,15 +1110,15 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   width: var(--mark-size);
   height: var(--mark-size);
   margin-top: calc((var(--leading-loose) * 1em - var(--mark-size)) / 2);
-  border: var(--mark-stroke) solid var(--theme);
+  border: var(--mark-stroke) solid var(--rubric);
   border-radius: 50%;
   overflow: hidden;
   color: transparent;
   font-size: inherit;
   line-height: var(--mark-size);
 }
-.rite-mark--dot { background: radial-gradient(circle, var(--theme) 0 26%, transparent 29%); }
-.rite-mark--fill { background: var(--theme); }
+.rite-mark--dot { background: radial-gradient(circle, var(--rubric) 0 26%, transparent 29%); }
+.rite-mark--fill { background: var(--rubric); }
 /* Printing leaves backgrounds out by default (Chrome and Safari), which would print ⦿ and ● as rings like ○ */
 .rite-mark--dot,
 .rite-mark--fill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -1152,8 +1163,8 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-size: inherit;
   line-height: var(--dagger-h);
   background:
-    linear-gradient(var(--theme), var(--theme)) 50% 0 / var(--dagger-bar) 100% no-repeat,
-    linear-gradient(var(--theme), var(--theme)) 50% 30% / 80% var(--dagger-bar) no-repeat;
+    linear-gradient(var(--rubric), var(--rubric)) 50% 0 / var(--dagger-bar) 100% no-repeat,
+    linear-gradient(var(--rubric), var(--rubric)) 50% 30% / 80% var(--dagger-bar) no-repeat;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
@@ -1161,7 +1172,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 .rite-cross {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   font-size: 0.9em;
-  color: var(--theme);
+  color: var(--rubric);
 }
 /* 세례언약 갱신의 「문)」, 「답)」 */
 .rite-qa { font-weight: 600; }
@@ -1394,7 +1405,7 @@ body.cites-shown .rite-section .cite-chip--poetry { padding-left: calc(var(--rit
    optional run is bracketed 〔 〕 and the head notes where the short text ends. */
 .lect-bracket {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  color: var(--theme);
+  color: var(--rubric);
   margin: 0 0.1em;
   user-select: none;
 }
@@ -1417,7 +1428,7 @@ body.cites-shown .rite-section .cite-chip--poetry { padding-left: calc(var(--rit
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   font-size: calc(1em / 0.78);
   line-height: 0;
-  color: var(--theme);
+  color: var(--rubric);
   margin: 0 0.1em;
   user-select: none;
 }
@@ -4741,7 +4752,8 @@ a.scope-pill-main:active,
 /* ── Search Highlight ── */
 mark.search-highlight {
   background: rgba(255, 200, 50, 0.35);
-  color: inherit;
+  /* 검색 결과의 글은 보조 글자 색이라 물려받으면 다크에서 4.5:1에 못 미친다 */
+  color: var(--text);
   border-radius: 2px;
   padding: 0 1px;
 }
@@ -5019,8 +5031,8 @@ mark.search-highlight--cut-start {
   align-items: center;
   /* Gaps to the header line above and the division tab row below. */
   margin: var(--space-3) 0;
-  /* 테마색 채움: 바로 아래의 중립 카드나 탭과 대비되는 강조 배너다. */
-  background: var(--theme);
+  /* 채움: 바로 아래의 중립 카드나 탭과 대비되는 강조 배너다. */
+  background: var(--solid);
   border-radius: var(--radius);
   overflow: hidden;
   transition: opacity var(--duration-fast);
@@ -5030,7 +5042,7 @@ mark.search-highlight--cut-start {
 .resume-banner-link {
   flex: 1;
   padding: var(--space-3) var(--space-4);
-  color: var(--bg);
+  color: var(--on-solid);
   text-decoration: none;
   font-size: var(--font-base);
   text-align: center;
@@ -5067,10 +5079,10 @@ mark.search-highlight--cut-start {
   justify-content: center;
   width: 2.2rem;
   border: none;
-  /* 테마색 채움 위라 구분선과 아이콘은 --bg다. */
-  border-left: 1px solid color-mix(in srgb, var(--bg) 25%, transparent);
+  /* 채움 위라 구분선과 아이콘은 --on-solid이다. */
+  border-left: 1px solid color-mix(in srgb, var(--on-solid) 25%, transparent);
   background: transparent;
-  color: var(--bg);
+  color: var(--on-solid);
   font-size: var(--font-lg);
   cursor: pointer;
   padding: var(--space-3) 0;
@@ -5079,7 +5091,7 @@ mark.search-highlight--cut-start {
 
 @media (hover: hover) {
   .resume-banner-close:hover {
-    background: color-mix(in srgb, var(--bg) 15%, transparent);
+    background: color-mix(in srgb, var(--on-solid) 15%, transparent);
   }
 }
 
@@ -5368,7 +5380,7 @@ mark.search-highlight--cut-start {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   font-size: var(--font-2xs);
   font-weight: 400;
-  color: var(--theme);
+  color: var(--rubric);
   vertical-align: super;
   margin-right: 0.15em;
   user-select: none;
@@ -5394,7 +5406,7 @@ mark.search-highlight--cut-start {
 
 .pilcrow {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  color: var(--theme);
+  color: var(--rubric);
   margin-right: 0.2em;
   user-select: none;
 }
@@ -5416,7 +5428,7 @@ mark.search-highlight--cut-start {
   width: var(--mark-size);
   height: var(--mark-size);
   margin-left: 0.3em;   /* 그린 원에는 글자의 옆 여백이 없어 조금 더 띄운다 */
-  border: var(--mark-stroke) solid var(--theme);
+  border: var(--mark-stroke) solid var(--rubric);
   border-radius: 50%;
   overflow: hidden;
   color: transparent;
@@ -5429,13 +5441,13 @@ mark.search-highlight--cut-start {
 }
 /* Forced colors (Windows high contrast) would turn the transparent glyph visible over the ring, drop the gradient that
    tells ⦿ from ○ and paint ● with the page colour, so these drawn marks opt out and draw in the text's system colour
-   (--theme stays the app theme's colour, which can be dark on a dark high-contrast page). */
+   (--rubric keeps its own colour, which can be dark on a dark high-contrast page). */
 @media (forced-colors: active) {
   .responsory-mark,
   .rite-mark--ring,
   .rite-mark--dot,
   .rite-mark--fill,
-  .rite-mark--dagger { forced-color-adjust: none; --theme: CanvasText; }
+  .rite-mark--dagger { forced-color-adjust: none; --rubric: CanvasText; }
 }
 
 /* ◯ and the last letter before it stay on one line (helpers.js holdResponsoryMarks, ADR-053 §2). */
@@ -5447,7 +5459,7 @@ mark.search-highlight--cut-start {
 .versicle-mark {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   font-size: var(--font-2xs);
-  color: var(--theme);
+  color: var(--rubric);
   vertical-align: super;
   margin-right: 0.15em;
   user-select: none;
@@ -6273,40 +6285,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 /* ── Settings about row ── */
-.color-swatches {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.color-swatch {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--swatch-color);
-  border: 2px solid transparent;
-  outline: 2px solid transparent;
-  outline-offset: 1px;
-  cursor: pointer;
-  transition: transform var(--duration-instant), outline-color var(--duration-fast);
-  padding: 0;
-}
-
-@media (hover: hover) {
-  .color-swatch:hover {
-    transform: scale(1.15);
-  }
-}
-
-.color-swatch[aria-pressed="true"] {
-  outline-color: var(--text);
-}
-
-/* Dark mode: a faint ring keeps dark swatches (navy) visible on the popover. */
-[data-theme="dark"] .color-swatch {
-  border-color: rgba(255, 255, 255, 0.14);
-}
-
 .cache-clear-btn {
   font-family: inherit;
   font-size: var(--font-xs);
@@ -6408,7 +6386,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* 스크롤로 접혀 홈만 남으면(#tab-dock.collapsed) 정원이 되어 검색 원형과 모양이 같다. */
   border-radius: var(--radius-pill);
   /* 유리 효과, 테두리, 그림자는 오디오 바와 같다(ADR-030). */
-  background: var(--glass-sheen), color-mix(in srgb, var(--bg) 50%, transparent);
+  background: var(--glass-sheen), var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
@@ -6453,16 +6431,16 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 .tab-icon { width: var(--dock-icon); height: var(--dock-icon); }
 
-/* 활성 탭의 아이콘은 테마색이다(ADR-028 테마 범위, ADR-030). */
+/* 고른 탭의 아이콘은 본문 색이다(ADR-088 §6). 채운 아이콘은 이슈 #999에서 바꾼다. */
 .tab-item.active,
 .tab-item[aria-current="page"] {
-  color: var(--theme);
+  color: var(--text);
 }
 .tab-item:active .tab-icon-wrap { transform: scale(0.92); }
 
 /* ── 공유 슬라이딩 인디케이터 (ADR-030) ─────────────────────────────────
-   JS(syncTabBarActive → positionTabIndicator)가 활성 탭 위치로 옮긴다. 틴트는 색 구성과 무관한 --accent이고
-   활성 아이콘만 테마색이다. 유리가 겹치지 않고 느려지지 않게 backdrop-filter는 쓰지 않는다. */
+   JS(syncTabBarActive → positionTabIndicator)가 활성 탭 위치로 옮긴다. 틴트는 본문 색 8%다(ADR-088 §6).
+   유리가 겹치지 않고 느려지지 않게 backdrop-filter는 쓰지 않는다. */
 .tab-indicator {
   position: absolute;
   top: 50%;
@@ -6473,7 +6451,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   width: calc(var(--dock-control) - var(--space-1));
   aspect-ratio: 1 / 1;
   border-radius: var(--radius-pill);
-  background: var(--glass-sheen), color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--glass-sheen), var(--selected-tint);
   box-shadow: var(--glass-inset);
   opacity: 0;
   transform: translate(0, -50%);
@@ -6508,7 +6486,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   padding: 0;
   border-radius: var(--radius-pill);
   /* 탭 바와 같은 글래스를 요소에 직접 입힌다(ADR-030 §2). */
-  background: var(--glass-sheen), color-mix(in srgb, var(--bg) 50%, transparent);
+  background: var(--glass-sheen), var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   color: var(--accent);
@@ -6521,13 +6499,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 .tab-search-icon { width: var(--dock-icon); height: var(--dock-icon); }
 #tab-search:active { transform: scale(0.92); }
-/* 현재 화면이 /search일 때: 원형 버튼이 인디케이터 역할이라 글래스 위에 테마색 틴트를 덧입힌다. */
+/* 현재 화면이 /search일 때: 원형 버튼이 인디케이터 역할이라 유리 위에 고른 탭과 같은 틴트를 덧입힌다. */
 #tab-search.active {
-  color: var(--theme);
-  background: var(--glass-sheen), color-mix(in srgb, var(--theme) 14%, color-mix(in srgb, var(--bg) 50%, transparent));
-}
-[data-theme="dark"] #tab-search.active {
-  background: var(--glass-sheen), color-mix(in srgb, var(--theme) 18%, color-mix(in srgb, var(--bg) 50%, transparent));
+  color: var(--text);
+  background: var(--glass-sheen), linear-gradient(var(--selected-tint), var(--selected-tint)), var(--glass-bg);
 }
 /* ── 스크롤 축소 (ADR-030 §5) ─────────────────────────────────────────────
    아래로 스크롤하면 tabbar.js가 `#tab-dock.collapsed`를 켜서 홈이 아닌 탭을 접고
@@ -6555,9 +6530,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
   overflow: hidden;
   pointer-events: none;
 }
-/* 원 안에 홈 아이콘을 가운데 두려고 활성 pill 폭을 풀고, 축소 중에도 홈 아이콘을 테마색으로 강조한다.
+/* 원 안에 홈 아이콘을 가운데 두려고 활성 pill 폭을 풀고, 축소 중에도 홈 아이콘을 본문 색으로 강조한다.
    탭 바가 원형 캡슐이 되므로 안쪽 인디케이터 배경은 없앤다(이중 원 회피). */
-#tab-dock.collapsed .tab-item[data-tab="home"] { min-width: 0; color: var(--theme); }
+#tab-dock.collapsed .tab-item[data-tab="home"] { min-width: 0; color: var(--text); }
 #tab-dock.collapsed .tab-item[data-tab="home"] .tab-icon-wrap { width: auto; background: none; }
 
 /* 투명도 감소 / backdrop-filter 미지원 → 불투명 표면 폴백. */
@@ -6570,15 +6545,13 @@ body.cites-shown .note-anchor--variant:focus-visible {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  #tab-search.active { background: color-mix(in srgb, var(--theme) 14%, var(--bg-card)); }
-  [data-theme="dark"] #tab-search.active { background: color-mix(in srgb, var(--theme) 18%, var(--bg-card)); }
+  #tab-search.active { background: color-mix(in srgb, var(--text) 8%, var(--bg-card)); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root { --glass-sheen: none; }
   #tab-bar,
   #tab-search { background: var(--bg-card); }
-  #tab-search.active { background: color-mix(in srgb, var(--theme) 14%, var(--bg-card)); }
-  [data-theme="dark"] #tab-search.active { background: color-mix(in srgb, var(--theme) 18%, var(--bg-card)); }
+  #tab-search.active { background: color-mix(in srgb, var(--text) 8%, var(--bg-card)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .tab-icon-wrap { transition: none; }
@@ -6607,6 +6580,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* 오디오 바는 탭 바 위에 쌓인다. body 접두와 `:not([hidden])`은 base `#audio-bar`와
      browser-mode 규칙보다 특이도를 높인다(소스 순서와 무관하게 이긴다). */
   body #audio-bar:not([hidden]) {
+    background: var(--glass-sheen), var(--glass-bg);
     /* 미니(`.tabbar-collapsed`)와 같은 fixed라야 전환할 때 위치와 padding이 보간된다(ADR-030 §5). */
     position: fixed;
     left: var(--dock-left);
@@ -6688,7 +6662,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
     }
     #tab-dock.collapsed .tab-item[data-tab="home"] { color: var(--text-secondary); }
     #tab-dock.collapsed .tab-item[data-tab="home"].active,
-    #tab-dock.collapsed .tab-item[data-tab="home"][aria-current="page"] { color: var(--theme); }
+    #tab-dock.collapsed .tab-item[data-tab="home"][aria-current="page"] { color: var(--text); }
     #tab-dock.collapsed .tab-item[data-tab="home"] .tab-icon-wrap {
       width: calc(var(--dock-control) - var(--space-1));
     }
@@ -6752,6 +6726,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   position: sticky;
   bottom: 0;
   z-index: 10;
+  /* 큰 화면의 바는 본문 칸의 아래 끝에 붙은 띠라 바탕색의 유리를 쓴다. 휴대폰의 떠 있는 바는 탭 바와 같은 유리다(위의
+     `body #audio-bar`, ADR-088 §6). 큰 화면의 플레이어는 이슈 #1012에서 바꾼다. */
   background: var(--glass-sheen), color-mix(in srgb, var(--bg) 50%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -6798,9 +6774,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   height: var(--touch-target);
   border-radius: 50%;
   border: none;
-  /* 테마색 채움: 글래스 바 위의 컬러 강조점. 아이콘은 --bg라 라이트와 다크 모두 대비가
-     확보된다. */
-  background: var(--theme);
+  /* 채움: 본문 색의 바탕에 종이 색 아이콘(ADR-088 §6). */
+  background: var(--solid);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -6828,7 +6803,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   height: 0;
   border-style: solid;
   border-width: 0.4rem 0 0.4rem 0.7rem;
-  border-color: transparent transparent transparent var(--bg);
+  border-color: transparent transparent transparent var(--on-solid);
   margin-left: var(--space-0_5);
 }
 
@@ -6844,7 +6819,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   display: block;
   width: 0.22rem;
   height: 0.7rem;
-  background: var(--bg);
+  background: var(--on-solid);
   border-radius: 1px;
 }
 
@@ -6852,8 +6827,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   display: block;
   width: 0.85rem;
   height: 0.85rem;
-  border: 0.13rem solid rgba(255, 255, 255, 0.3);
-  border-top-color: var(--bg);
+  border: 0.13rem solid color-mix(in srgb, var(--on-solid) 30%, transparent);
+  border-top-color: var(--on-solid);
   border-radius: 50%;
   animation: audio-spin 0.7s linear infinite;
 }
@@ -7023,7 +6998,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   letter-spacing: 0.02em;
 }
 
-/* The middle row: previous chapter, the big play button (about 68px, --theme fill), next chapter. */
+/* The middle row: previous chapter, the big play button (about 68px, --solid), next chapter. */
 .audio-sheet-transport {
   display: flex;
   align-items: center;
@@ -7069,7 +7044,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--theme);
+  background: var(--solid);
   box-shadow: var(--shadow-1);
   cursor: pointer;
   transition: transform var(--duration-instant) ease;
@@ -7469,7 +7444,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: #1a1a2e;
+  /* pre-fetch.js가 지난번 절기의 홈 맨 위 색을 넣는다. 저장한 색이 없으면 종이 색이다(ADR-088 §8). index.html의 인라인 CSS와 같다. */
+  background: var(--launch-bg, var(--paper));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -7485,6 +7461,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   transform: translateY(calc(-1 * var(--launch-shift, 0px)));
   will-change: transform, opacity;
 }
+/* 십자가: 라이트는 본문 색, 다크는 미색(ADR-088 §8). 그림의 `fill` 속성은 iOS 시작 이미지의 색이라 바꾸지 않는다
+   (scripts/generate_splash.py가 읽는다). */
+#launch-screen path { fill: var(--text); }
+[data-theme="dark"] #launch-screen path { fill: #faf8f5; }
 
 #launch-screen.fade-out {
   animation: launch-screen-out 2s var(--ease-standard) forwards;
@@ -8099,7 +8079,7 @@ body.verse-select-active .cite-chip {
   white-space: nowrap;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
-  background: var(--glass-sheen), color-mix(in srgb, var(--bg) 70%, transparent);
+  background: var(--glass-sheen), var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
@@ -8123,7 +8103,7 @@ body.verse-select-active .cite-chip {
   height: var(--dock-control);
   margin-right: var(--space-2);
   border-radius: var(--radius-pill);
-  background: var(--glass-sheen), color-mix(in srgb, var(--bg) 50%, transparent);
+  background: var(--glass-sheen), var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
@@ -8165,7 +8145,7 @@ body.verse-select-active .cite-chip {
   height: var(--dock-control);
   padding: 0;
   border-radius: var(--radius-pill);
-  background: var(--glass-sheen), color-mix(in srgb, var(--bg) 50%, transparent);
+  background: var(--glass-sheen), var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);

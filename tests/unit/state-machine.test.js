@@ -1002,7 +1002,7 @@ function localDoc(tag) {
     tag,
     bookmarks: { items: {}, tombstones: {} },
     settings: {
-      fontSize: { v: null, _u: 0 }, colorScheme: { v: null, _u: 0 },
+      fontSize: { v: null, _u: 0 }, seasonBg: { v: null, _u: 0 },
       theme: { v: null, _u: 0 }, bookOrder: { v: null, _u: 0 },
       startupBehavior: { v: null, _u: 0 },
     },

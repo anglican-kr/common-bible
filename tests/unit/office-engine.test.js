@@ -10,6 +10,7 @@ import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SEASON_BLOCK } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "../..");
@@ -30,6 +31,7 @@ vm.createContext(ctx);
 vm.runInContext("const anchorCache = new Map(); const spansCache = new Map(); const transferCache = new Map(); const activatedOptionals = new Set();",
   ctx, { filename: "prelude" });
 // 날짜 계산(parseDate, addDays, dayOfWeek, liturgicalYearOf, yearAnchors)은 엔진의 진짜 함수다
+vm.runInContext(SEASON_BLOCK, ctx, { filename: "season.js" });
 vm.runInContext(extractBlock("LITURGICAL_CORE", ENGINE), ctx, { filename: "liturgical-engine.js" });
 vm.runInContext(extractBlock("OFFICE_LOOKUP", SOURCE), ctx, { filename: "office-engine.js" });
 vm.runInContext(extractBlock("OFFICE_RITE", SOURCE), ctx, { filename: "office-engine.js#rite" });

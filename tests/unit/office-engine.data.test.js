@@ -13,6 +13,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { SEASON_BLOCK } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "../..");
@@ -32,6 +33,7 @@ const ctx = { Object, Array, Set, Map, String, Number, Boolean, Math, JSON, cons
 vm.createContext(ctx);
 vm.runInContext("const anchorCache = new Map(); const spansCache = new Map(); const transferCache = new Map(); const activatedOptionals = new Set();",
   ctx, { filename: "prelude" });
+vm.runInContext(SEASON_BLOCK, ctx, { filename: "season.js" });
 vm.runInContext(extractBlock("LITURGICAL_CORE", ENGINE), ctx, { filename: "liturgical-engine.js" });
 vm.runInContext(extractBlock("LITURGICAL_LOOKUP", ENGINE), ctx, { filename: "liturgical-engine.js#lookup" });
 vm.runInContext(extractBlock("OFFICE_LOOKUP", SOURCE), ctx, { filename: "office-engine.js" });

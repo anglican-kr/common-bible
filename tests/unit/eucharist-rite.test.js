@@ -11,6 +11,7 @@ import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SEASON_BLOCK } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "../..");
@@ -31,6 +32,7 @@ const ctx = { Object, Array, Set, Map, String, Number, Boolean, Math, JSON, cons
 vm.createContext(ctx);
 vm.runInContext("const anchorCache = new Map(); const spansCache = new Map(); const transferCache = new Map(); const activatedOptionals = new Set();",
   ctx, { filename: "prelude" });
+vm.runInContext(SEASON_BLOCK, ctx, { filename: "season.js" });
 vm.runInContext(extractBlock("LITURGICAL_CORE", ENGINE), ctx, { filename: "liturgical-engine.js" });
 vm.runInContext(extractBlock("EUCHARIST_DAY", SOURCE), ctx, { filename: "eucharist-rite.js" });
 // 예식문 조립은 성무일과의 단락 함수(`riteLineBlocks`)를 함께 쓴다

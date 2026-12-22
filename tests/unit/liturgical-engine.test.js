@@ -15,6 +15,7 @@ import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SEASON_BLOCK } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/liturgical-engine.js"), "utf8");
@@ -37,6 +38,7 @@ vm.createContext(ctx);
 const STATE_PRELUDE = "const anchorCache = new Map(); const spansCache = new Map(); const transferCache = new Map();"
   + " const activatedOptionals = new Set();";
 vm.runInContext(STATE_PRELUDE, ctx, { filename: "prelude" });
+vm.runInContext(SEASON_BLOCK, ctx, { filename: "season.js" });
 vm.runInContext(extractBlock("LITURGICAL_CORE", SOURCE), ctx, { filename: "liturgical-engine.js" });
 // 조회 블록은 계산 블록 위에서 돈다 — 같은 컨텍스트에 차례로 실행한다(설계서 §3.3, bookmark-read.test.js 선례).
 vm.runInContext(extractBlock("LITURGICAL_LOOKUP", SOURCE), ctx, { filename: "liturgical-engine.js#lookup" });
@@ -1638,6 +1640,7 @@ function passEngine(tables) {
   const e = { Object, Array, Set, Map, String, Number, Boolean, Math, JSON, console, Error, parseInt, isNaN, Date, NaN };
   vm.createContext(e);
   vm.runInContext(STATE_PRELUDE, e, { filename: "prelude" });
+  vm.runInContext(SEASON_BLOCK, e, { filename: "season.js" });
   for (const b of ["LITURGICAL_CORE", "LITURGICAL_LOOKUP"]) vm.runInContext(extractBlock(b, SOURCE), e, { filename: `liturgical-engine.js#${b}` });
   const index = e.buildCalendarIndex(tables);
   const pass = (y) => e.transfersOf(index, y);
@@ -1992,6 +1995,7 @@ function loadEngine(fetchImpl) {
   vm.runInContext(STATE_PRELUDE + ' const DATA_DIR = "/data"; let calendarIndex = null; let calendarPromise = null;'
     + " let lectionaryIndex = null; let lectionaryPromise = null; const optionalMissing = new Set(); const optionalRetries = new Map();",
     c, { filename: "prelude" });
+  vm.runInContext(SEASON_BLOCK, c, { filename: "season.js" });
   for (const b of ["LITURGICAL_CORE", "LITURGICAL_LOOKUP", "LITURGICAL_PRELOAD"]) {
     vm.runInContext(extractBlock(b, SOURCE), c, { filename: `liturgical-engine.js#${b}` });
   }

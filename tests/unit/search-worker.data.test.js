@@ -12,6 +12,7 @@ import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SEASON_BLOCK } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "../..");
@@ -330,6 +331,7 @@ function realEngine() {
   const e = { Object, Array, Set, Map, String, Number, Boolean, Math, JSON, console, Error, parseInt, isNaN, Date, NaN };
   vm.createContext(e);
   vm.runInContext("const anchorCache = new Map(); const spansCache = new Map(); const transferCache = new Map(); const activatedOptionals = new Set();", e);
+  vm.runInContext(SEASON_BLOCK, e);
   vm.runInContext(extractBlock("LITURGICAL_CORE", engine), e);
   vm.runInContext(extractBlock("LITURGICAL_LOOKUP", engine), e);
   const read = (file) => readJson(path.join(LECTIONARY, file));

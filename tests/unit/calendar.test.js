@@ -21,7 +21,7 @@ import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadAppHelpers } from "./harness.js";
+import { loadAppHelpers, SEASON_BLOCK } from "./harness.js";
 // 화면 모델이 쓰는 공용 도우미. 손으로 옮긴 사본 대신 진짜 helpers.js의 것을 한 번만 받는다.
 const { isFormerNorthChurch } = loadAppHelpers();
 
@@ -59,6 +59,7 @@ function load() {
   // 엔진 모듈 상태는 블록 밖에 있어 prelude 로 재선언한다(설계서 §3.3).
   vm.runInContext("const anchorCache = new Map(); const spansCache = new Map(); const transferCache = new Map(); const activatedOptionals = new Set();",
     ctx, { filename: "prelude" });
+  vm.runInContext(SEASON_BLOCK, ctx, { filename: "season.js" });
   for (const [name, source] of BLOCKS) vm.runInContext(extractBlock(name, source), ctx, { filename: name });
   return ctx;
 }
@@ -98,6 +99,7 @@ test("CALENDAR_MODEL 의 최상위 이름이 엔진 · 전례독서 · verse-spe
     const clash = [...names(extractBlock(name, source))].filter((n) => mine.has(n));
     same(clash, [], `${name} 와 겹치는 이름`);
   }
+  same([...names(SEASON_BLOCK)].filter((n) => mine.has(n)), [], "season.js 와 겹치는 이름");
 });
 
 // ── 달 주소 ───────────────────────────────────────────────────────────────────

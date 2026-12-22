@@ -47,6 +47,48 @@ try {
   if (shift) document.documentElement.style.setProperty("--launch-shift", `${shift}px`);
 } catch { /* the launch screen stays centered */ }
 
+// ── Launch screen: the theme and the season's color before the first paint (ADR-088 §8) ──
+// The launch screen takes the top-of-home color of today's season in the user's theme, so the app follows it without a
+// jump in color. Neither the stylesheet nor the season calculation has loaded here: settings-ui.js saved the colors and
+// the days the seasons begin at the last launch (`bible-launch-palette`, LaunchPalette). Nothing saved (first launch, the
+// setting 「절기 바탕색」 off, a list that has run out) leaves paper, index.html's default. The browser UI's color
+// (theme-color) follows; index.html's two tags only know the OS theme, so an explicit theme overwrites both.
+/**
+ * Today's launch color, or null for paper — also when the stored value is broken, so the caller still sets theme-color.
+ * @param {string | null} saved  the stored palette, JSON
+ * @param {string} today  "YYYY-MM-DD"
+ * @param {boolean} dark
+ * @returns {string | null}
+ */
+function launchColor(saved, today, dark) {
+  if (!saved) return null;
+  try {
+    /** @type {import("./types.js").LaunchPalette} */
+    const { starts, top } = JSON.parse(saved);
+    let season = null;
+    for (const [start, name] of starts) if (start <= today) season = name;
+    const color = season && top[season]?.[dark ? 1 : 0];
+    return color && /^#[0-9a-f]{6}$/i.test(color) ? color : null;
+  } catch {
+    return null;
+  }
+}
+
+try {
+  const theme = localStorage.getItem("bible-theme");
+  const dark = theme === "dark" || (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const root = document.documentElement;
+  root.setAttribute("data-theme", dark ? "dark" : "light");
+  const now = new Date();
+  const today = [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+  const color = launchColor(localStorage.getItem("bible-launch-palette"), today, dark);
+  if (color) root.style.setProperty("--launch-bg", color);
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  // The tags stand in the order light, dark, above this script in index.html.
+  const shown = color ?? metas[dark ? 1 : 0]?.getAttribute("content");
+  if (shown) for (const meta of metas) meta.setAttribute("content", shown);
+} catch { /* storage blocked: paper in the OS theme */ }
+
 // ── A service worker switch before app.js runs (ADR-067 §4) ──
 // app.js listens for `controllerchange` once its module runs, after the modules before it are fetched. Another tab can
 // switch to a new version meanwhile (the update dialog's button, data the app cannot read), and this page would run on
