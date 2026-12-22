@@ -73,6 +73,8 @@
   --bg: var(--paper);
   /* 홈의 맨 위 색. 시작 화면과 그동안의 theme-color가 쓰고(ADR-088 §8), 홈의 바탕은 이슈 #942가 쓴다. */
   --home-top: var(--paper);
+  /* 시작 화면의 십자가(ADR-088 §8). 라이트는 앱의 네이비, 다크는 미색이다(사용자 결정 2026-12-22) */
+  --launch-cross: #22244a;
   --bg-card: #ffffff;
   --text: #2a2520;
   --text-secondary: #5a554d;
@@ -233,6 +235,7 @@
 [data-theme="dark"] {
   /* 차콜(ADR-088 §4) */
   --paper: #232229;
+  --launch-cross: #faf8f5;
   --bg-card: #2e2d35;
   --text: #ece7df;
   --text-secondary: #b5ada1;
@@ -242,7 +245,8 @@
   --border: #403f48;
   --solid: #f4f0e9;
   --on-solid: #232229;
-  --glass-bg: color-mix(in srgb, #393840 88%, transparent);
+  /* 떠 있는 층은 그 절기의 바탕보다 조금 밝은 색이다. 종이 색에서는 차콜 #39383e다(사용자 결정 2026-12-22) */
+  --glass-bg: color-mix(in srgb, color-mix(in srgb, #ffffff 10%, var(--bg)) 88%, transparent);
   --danger-text: #ee8888;
   --danger-border: #884444;
   --rubric: #dc8c77;
@@ -6492,7 +6496,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   background: var(--glass-sheen), var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-  color: var(--accent);
+  color: var(--text-secondary);   /* 고르지 않은 탭과 같다(ADR-088 §6) */
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
   box-shadow: var(--shadow-2), var(--glass-inset);
   cursor: pointer;
@@ -7464,10 +7468,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
   transform: translateY(calc(-1 * var(--launch-shift, 0px)));
   will-change: transform, opacity;
 }
-/* 십자가: 라이트는 본문 색, 다크는 미색(ADR-088 §8). 그림의 `fill` 속성은 iOS 시작 이미지의 색이라 바꾸지 않는다
+/* 그림의 `fill` 속성은 iOS 시작 이미지의 색이라 바꾸지 않는다
    (scripts/generate_splash.py가 읽는다). */
-#launch-screen path { fill: var(--text); }
-[data-theme="dark"] #launch-screen path { fill: #faf8f5; }
+#launch-screen path { fill: var(--launch-cross); }
 
 #launch-screen.fade-out {
   animation: launch-screen-out 2s var(--ease-standard) forwards;

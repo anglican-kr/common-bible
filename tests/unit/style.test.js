@@ -12,6 +12,20 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const CSS = read("css/style.css").replace(/\/\*[\s\S]*?\*\//g, "");
 const SEASONS = ["advent", "christmas", "lent", "easter", "ordinary"];
 
+/** The source without its at-rule blocks: a fallback inside @media or @supports is not the token's usual value. */
+function topLevel(source) {
+  let out = "", i = 0;
+  while (i < source.length) {
+    if (source[i] !== "@") { out += source[i++]; continue; }
+    let depth = 0;
+    for (; i < source.length; i++) {
+      if (source[i] === "{") depth++;
+      else if (source[i] === "}" && --depth === 0) { i++; break; }
+      else if (source[i] === ";" && depth === 0) { i++; break; }
+    }
+  }
+  return out;
+}
 /** The custom properties a rule with exactly this selector sets, all such rules together. */
 function tokens(source, selector) {
   /** @type {Record<string, string>} */
@@ -22,12 +36,13 @@ function tokens(source, selector) {
   }
   return out;
 }
-const LIGHT = tokens(CSS, ":root");
-const DARK = { ...LIGHT, ...tokens(CSS, '[data-theme="dark"]') };
+const TOP = topLevel(CSS);
+const LIGHT = tokens(TOP, ":root");
+const DARK = { ...LIGHT, ...tokens(TOP, '[data-theme="dark"]') };
 /** The tokens of a theme in a season; no season is 「절기 바탕색」 off. */
 function palette(dark, season) {
   const t = { ...(dark ? DARK : LIGHT) };
-  if (season) Object.assign(t, tokens(CSS, `${dark ? '[data-theme="dark"]' : ""}[data-season="${season}"]`));
+  if (season) Object.assign(t, tokens(TOP, `${dark ? '[data-theme="dark"]' : ""}[data-season="${season}"]`));
   return t;
 }
 /** A token's color, following var(). */
@@ -73,10 +88,28 @@ test("캘린더의 날짜 칸, 시작 화면의 십자가도 읽힌다", async (
       const cell = mix(hex(p, "--text"), hex(p, "--bg"), share);
       assert.ok(contrast(hex(p, "--text-secondary"), cell) >= 4.5, "날짜 칸의 보조 글자");
       assert.notEqual(cell, hex(p, "--bg"));
-      const cross = dark ? "#faf8f5" : hex(p, "--text");
-      assert.ok(contrast(cross, hex(p, "--home-top")) >= 7, "시작 화면의 십자가");
+      assert.ok(contrast(hex(p, "--launch-cross"), hex(p, "--home-top")) >= 7, "시작 화면의 십자가");
     });
   }
+});
+
+test("다크의 떠 있는 층은 절기의 바탕보다 조금 밝고, 그 위의 글자와 아이콘이 4.5:1 이상이다", () => {
+  const [, white, alpha] = DARK["--glass-bg"].match(/^color-mix\(in srgb, color-mix\(in srgb, #ffffff (\d+)%, var\(--bg\)\) (\d+)%, transparent\)$/).map(Number);
+  for (const season of [null, ...SEASONS]) {
+    const p = palette(true, season);
+    const layer = mix("#ffffff", hex(p, "--bg"), white / 100);
+    // Over the page: the layer lets a little of --bg through
+    const shown = mix(layer, hex(p, "--bg"), alpha / 100);
+    assert.ok(luminance(shown) > luminance(hex(p, "--bg")), `${season}: ${shown}`);
+    for (const text of ["--text", "--text-secondary"]) {
+      const c = contrast(hex(p, text), shown);
+      assert.ok(c >= 4.5, `${text}, ${season ?? "종이"}: ${c.toFixed(2)}`);
+    }
+  }
+  // 고르지 않은 탭과 검색 원형의 아이콘은 같은 색이다(ADR-088 §6)
+  const color = (selector) => CSS.match(new RegExp(`(?<=^|[{}])\\s*${selector} \\{[^{}]*?[;{\\s]color:\\s*([^;]+);`))?.[1];
+  assert.equal(color("\\.tab-item"), "var(--text-secondary)");
+  assert.equal(color("#tab-search"), "var(--text-secondary)");
 });
 
 test("검색어 강조 위의 글자도 4.5:1 이상이다", () => {
