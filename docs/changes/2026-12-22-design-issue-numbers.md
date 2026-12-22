@@ -1,4 +1,5 @@
 ---
+pr: 1016
 date: 2026-12-22
 branch: docs/design-issue-numbers
 title: "docs: 새 디자인의 화면마다 맡은 이슈 번호"
