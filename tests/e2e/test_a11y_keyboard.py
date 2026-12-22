@@ -186,16 +186,18 @@ def test_division_tab_redraw_keeps_keyboard_focus_on_the_pressed_tab(browser):
 
 def test_search_page_links_keep_keyboard_focus_on_the_pressed_link(browser):
     """검색 결과의 「다음 →」을 Enter 로 누르면 새 페이지에서도 그 링크에 포커스가 남는다(사용자 결정 2026-10-17 — 결과 목록
-    맨 위로 보내는 안 대신; 전례독서의 「다음날」과 같은 규칙). 마지막 쪽에는 「다음 →」이 없어 「← 이전」이 넘겨받는다."""
+    맨 위로 보내는 안 대신; 전례독서의 「다음날」과 같은 규칙). 마지막 쪽에는 「다음 →」이 없어 「← 이전」이 넘겨받는다.
+    쪽 번호를 누르면 새 쪽에서 지금 쪽 칸이 포커스를 받는다(ADR-091 §4)."""
     ctx, page = _open(browser, "search?q=사랑")
     try:
         page.wait_for_selector(".search-pagination", timeout=20_000)
-        total = int(page.inner_text(".search-page-info").split("/")[1])
+        # 쪽 번호의 맨 끝이 마지막 쪽이다(ADR-091 §4)
+        total = int(page.locator(".search-pages li").last.inner_text())
         assert total >= 3, total
         page.locator(".search-pagination a[data-focus-key='page:next']").focus()
         page.keyboard.press("Enter")
         page.wait_for_url("**page=2")
-        page.wait_for_function("() => document.querySelector('.search-page-info')?.textContent.startsWith('2 /')")
+        page.wait_for_function("() => document.querySelector('.search-page-current')?.textContent === '2'")
         assert _focus_key(page) == {"key": "page:next", "visible": True}
         # 포커스가 「다음 →」에 남으므로 몇 쪽인지는 라이브 영역이 말로 알린다(「2/5」는 분수로 읽힐 수 있다) — 한 번, polite.
         # 쪽은 보이는 묶음(성서 본문)에 붙고, 뒤에 성시의 결과 수가 온다(ADR-046 §3)
@@ -204,12 +206,17 @@ def test_search_page_links_keep_keyboard_focus_on_the_pressed_link(browser):
         assert page.evaluate("() => document.querySelector('.search-count').tagName") == "H2"
         # 마지막 쪽으로 — 누른 「다음 →」이 새 페이지에 없다
         page.goto(f"{BASE}/search?q=사랑&page={total - 1}")
-        page.wait_for_function(f"() => document.querySelector('.search-page-info')?.textContent.startsWith('{total - 1} /')")
+        page.wait_for_function(f"() => document.querySelector('.search-page-current')?.textContent === '{total - 1}'")
         page.locator(".search-pagination a[data-focus-key='page:next']").focus()
         page.keyboard.press("Enter")
-        page.wait_for_function(f"() => document.querySelector('.search-page-info')?.textContent.startsWith('{total} /')")
+        page.wait_for_function(f"() => document.querySelector('.search-page-current')?.textContent === '{total}'")
         assert page.locator(".search-pagination a[data-focus-key='page:next']").count() == 0
         assert _focus_key(page) == {"key": "page:prev", "visible": True}
+        # 쪽 번호: 누른 번호가 지금 쪽이 되고 포커스를 받는다
+        page.locator(".search-pagination a[data-focus-key='page:1']").focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.querySelector('.search-page-current')?.textContent === '1'")
+        assert _focus_key(page)["key"] == "page:1"
     finally:
         ctx.close()
 

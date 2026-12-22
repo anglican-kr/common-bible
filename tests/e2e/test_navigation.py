@@ -282,7 +282,7 @@ CENTRE = "a => { const r = a.getBoundingClientRect(); return r.left + r.width / 
 
 def _open_book_sheet(page):
     page.goto(f"{BASE}/search?q=%EC%82%AC%EB%9E%91&in=mark&in=lps")   # 「사랑」, 고른 책은 신약과 성시
-    page.locator(".token-funnel:visible").first.click(timeout=20_000)
+    page.locator(".search-pick-btn:visible").first.click(timeout=20_000)
     page.wait_for_selector("#book-filter-sheet:not([hidden]) [role=tab].is-active", timeout=20_000)
 
 

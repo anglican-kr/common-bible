@@ -13,12 +13,10 @@
 //   - PURE HELPERS block (appendTextWithHighlight/highlightTextNodes/buildSnippet/
 //     buildSearchPagination) — minimal Element + el shim
 //   - IS_MOBILE block — isSmallLayout stub
-//   - FOCUS_FALLBACK block (focusFunnelOrHome) — HTMLElement stub and tabbar.js's `tabBarHome`
+//   - FOCUS_FALLBACK block (focusPickOrHome) — HTMLElement stub and tabbar.js's `tabBarHome`
+//   - SEARCH_GO block (goDates, pageWindow) — pure, inside PURE HELPERS
 //   - PAGE_SIZE block (searchPageSize) — window and barBottom stubs
 //   - AUTO_NAVIGATE block (consumeSearchAutoNavigate) — pure state
-//   - HISTORY_CONTROLLER block (createSearchHistoryController) — extended
-//     StubElement with querySelectorAll/contains/closest/focus/dispatch and
-//     stubs for loadSearchHistory/removeSearchHistory/clearSearchHistory.
 
 import test from "node:test";
 import assert from "node:assert";
@@ -269,6 +267,8 @@ function loadPureHelpers() {
     highlightTextNodes: ctx.highlightTextNodes,
     buildSnippet: ctx.buildSnippet,
     buildSearchPagination: ctx.buildSearchPagination,
+    pageWindow: ctx.pageWindow,
+    goDates: ctx.goDates,
     buildSearchUrl: ctx.buildSearchUrl,
     formatSearchDate: ctx.formatSearchDate,
     hasBatchim: ctx.hasBatchim,
@@ -361,6 +361,7 @@ function loadWorkerBlock() {
     doSearch: ctx.doSearch,
     nextLectionary: ctx.nextLectionary,
     postLectNames: ctx.postLectNames,
+    suggestFor: ctx.suggestFor,
   };
 }
 
@@ -652,84 +653,163 @@ test("formatSearchDate: NaN/invalid timestamp → empty string", () => {
   assert.strictEqual(h.formatSearchDate(NaN), "");
 });
 
-// ── buildSearchPagination ────────────────────────────────────────────────────
+// ── buildSearchPagination (ADR-091 §4) ───────────────────────────────────────
 
-test("buildSearchPagination: middle page → prev link, page-info, next link", () => {
+/** The pagination's parts: 「이전」, the page items, 「다음」. @param {any} nav */
+function pagerParts(nav) {
+  const steps = nav.children.filter((n) => n.tagName === "A");
+  const list = nav.children.find((n) => n.tagName === "OL");
+  const items = list.children.map((li) => li.children[0]);
+  return {
+    prev: steps.find((a) => a.getAttribute("data-focus-key") === "page:prev") || null,
+    next: steps.find((a) => a.getAttribute("data-focus-key") === "page:next") || null,
+    items,
+    labels: items.map((n) => recursiveText(n)),
+  };
+}
+
+test("buildSearchPagination: 「이전」, 쪽 번호, 「다음」. 지금 쪽은 링크가 아니고 aria-current다", () => {
   const h = loadPureHelpers();
   const nav = h.buildSearchPagination({ q: "사랑" }, 2, 5);
   assert.strictEqual(nav.tagName, "NAV");
   assert.strictEqual(nav.className, "search-pagination");
-  assert.strictEqual(nav.children.length, 3);
-  // prev <a> — page 1 is omitted from the URL
-  assert.strictEqual(nav.children[0].tagName, "A");
-  assert.strictEqual(nav.children[0].getAttribute("href"), "/search?q=%EC%82%AC%EB%9E%91");
-  assert.strictEqual(recursiveText(nav.children[0]), "← 이전");
-  // page-info <span>
-  assert.strictEqual(nav.children[1].tagName, "SPAN");
-  assert.strictEqual(nav.children[1].className, "search-page-info");
-  assert.strictEqual(recursiveText(nav.children[1]), "2 / 5");
-  // next <a>
-  assert.strictEqual(nav.children[2].tagName, "A");
-  assert.strictEqual(nav.children[2].getAttribute("href"), "/search?q=%EC%82%AC%EB%9E%91&page=3");
-  assert.strictEqual(recursiveText(nav.children[2]), "다음 →");
+  assert.strictEqual(nav.getAttribute("aria-label"), "검색 결과 페이지");
+  const { prev, next, items, labels } = pagerParts(nav);
+  // page 1 is omitted from the URL
+  assert.strictEqual(prev.getAttribute("href"), "/search?q=%EC%82%AC%EB%9E%91");
+  assert.strictEqual(prev.getAttribute("aria-label"), "이전 쪽");
+  assert.strictEqual(recursiveText(prev), "←이전");
+  assert.strictEqual(next.getAttribute("href"), "/search?q=%EC%82%AC%EB%9E%91&page=3");
+  assert.strictEqual(next.getAttribute("aria-label"), "다음 쪽");
+  assert.deepStrictEqual(labels, ["1", "2", "3", "4", "5"]);
+  const current = items[1];
+  assert.strictEqual(current.tagName, "SPAN");
+  assert.strictEqual(current.getAttribute("aria-current"), "page");
+  assert.strictEqual(current.getAttribute("aria-label"), "2쪽");
+  assert.strictEqual(items[3].tagName, "A");
+  assert.strictEqual(items[3].getAttribute("href"), "/search?q=%EC%82%AC%EB%9E%91&page=4");
+  assert.strictEqual(items[3].getAttribute("aria-label"), "4쪽");
 });
 
-test("buildSearchPagination: page links carry focus keys — the router puts focus back on the pressed one, the other takes over on the first / last page", () => {
+test("buildSearchPagination: 누른 링크에 포커스가 돌아온다 — 쪽 번호는 새 화면의 지금 쪽이 포커스를 받는다", () => {
   // 사용자 결정 2026-10-17: 새 페이지에서도 누른 링크 그대로(결과 목록 맨 위로 보내는 안 대신) — routing.js restoreFocusSpot
   const h = loadPureHelpers();
-  const nav = h.buildSearchPagination({ q: "사랑" }, 2, 5);
-  const [prev, , next] = nav.children;
+  const { prev, next, items } = pagerParts(h.buildSearchPagination({ q: "사랑" }, 2, 5));
   assert.deepStrictEqual([prev.getAttribute("data-focus-key"), prev.getAttribute("data-focus-fallback")], ["page:prev", "page:next"]);
   assert.deepStrictEqual([next.getAttribute("data-focus-key"), next.getAttribute("data-focus-fallback")], ["page:next", "page:prev"]);
-  assert.strictEqual(nav.children[1].getAttribute("data-focus-key"), null, "쪽 번호는 컨트롤이 아니다");
+  assert.deepStrictEqual(items.map((n) => n.getAttribute("data-focus-key")), ["page:1", "page:2", "page:3", "page:4", "page:5"]);
+  assert.strictEqual(items[1].getAttribute("tabindex"), "-1", "지금 쪽은 링크가 아니라 포커스를 스크립트로만 받는다");
 });
 
-test("buildSearchPagination: carries book filter into page links", () => {
+test("buildSearchPagination: carries book filter and the group shown into page links (ADR-046 §3)", () => {
   const h = loadPureHelpers();
-  const nav = h.buildSearchPagination({ q: "사랑", filterBooks: ["john"] }, 2, 5);
-  assert.strictEqual(
-    nav.children[2].getAttribute("href"),
-    "/search?q=%EC%82%AC%EB%9E%91&page=3&in=john",
-  );
+  assert.strictEqual(pagerParts(h.buildSearchPagination({ q: "사랑", filterBooks: ["john"] }, 2, 5)).next.getAttribute("href"),
+    "/search?q=%EC%82%AC%EB%9E%91&page=3&in=john");
+  const psalter = pagerParts(h.buildSearchPagination({ q: "x", group: "psalter" }, 2, 5));
+  assert.strictEqual(psalter.prev.getAttribute("href"), "/search?q=x&group=psalter");
+  assert.strictEqual(psalter.items[4].getAttribute("href"), "/search?q=x&page=5&group=psalter");
 });
 
-test("buildSearchPagination: 성시의 쪽 링크는 성시에 머문다(ADR-046 §3)", () => {
+test("buildSearchPagination: 첫 쪽에는 「이전」, 마지막 쪽에는 「다음」이 없다", () => {
   const h = loadPureHelpers();
-  const nav = h.buildSearchPagination({ q: "x", group: "psalter" }, 2, 5);
-  assert.strictEqual(nav.children[0].getAttribute("href"), "/search?q=x&group=psalter");
-  assert.strictEqual(nav.children[2].getAttribute("href"), "/search?q=x&page=3&group=psalter");
+  const first = pagerParts(h.buildSearchPagination({ q: "q" }, 1, 3));
+  assert.strictEqual(first.prev, null);
+  assert.ok(first.next);
+  const last = pagerParts(h.buildSearchPagination({ q: "q" }, 5, 5));
+  assert.ok(last.prev);
+  assert.strictEqual(last.next, null);
 });
 
-test("buildSearchPagination: first page → placeholder span instead of prev link", () => {
+test("buildSearchPagination: 먼 쪽은 「…」로 줄이고, 앞뒤로 보이는 쪽 수(span)를 받는다", () => {
   const h = loadPureHelpers();
-  const nav = h.buildSearchPagination({ q: "q" }, 1, 3);
-  assert.strictEqual(nav.children.length, 3);
-  assert.strictEqual(nav.children[0].tagName, "SPAN");
-  assert.strictEqual(nav.children[0].className, "placeholder");
-  assert.strictEqual(nav.children[2].tagName, "A");
-});
-
-test("buildSearchPagination: last page → placeholder span instead of next link", () => {
-  const h = loadPureHelpers();
-  const nav = h.buildSearchPagination({ q: "q" }, 5, 5);
-  assert.strictEqual(nav.children.length, 3);
-  assert.strictEqual(nav.children[0].tagName, "A");
-  assert.strictEqual(nav.children[2].tagName, "SPAN");
-  assert.strictEqual(nav.children[2].className, "placeholder");
+  assert.deepStrictEqual(pagerParts(h.buildSearchPagination({ q: "q" }, 6, 142, 1)).labels, ["1", "…", "5", "6", "7", "…", "142"]);
+  assert.deepStrictEqual(pagerParts(h.buildSearchPagination({ q: "q" }, 1, 24, 2)).labels, ["1", "2", "3", "4", "5", "…", "24"]);
+  const gap = pagerParts(h.buildSearchPagination({ q: "q" }, 6, 142, 1)).items[1];
+  assert.strictEqual(gap.getAttribute("aria-hidden"), "true");
 });
 
 test("buildSearchPagination: encodeURIComponent applied to query", () => {
   const h = loadPureHelpers();
-  const nav = h.buildSearchPagination({ q: "a b/c" }, 2, 3);
+  const { prev, next } = pagerParts(h.buildSearchPagination({ q: "a b/c" }, 2, 3));
   // " " → "%20", "/" → "%2F"; prev is page 1 (omitted)
-  assert.strictEqual(nav.children[0].getAttribute("href"), "/search?q=a%20b%2Fc");
-  assert.strictEqual(nav.children[2].getAttribute("href"), "/search?q=a%20b%2Fc&page=3");
+  assert.strictEqual(prev.getAttribute("href"), "/search?q=a%20b%2Fc");
+  assert.strictEqual(next.getAttribute("href"), "/search?q=a%20b%2Fc&page=3");
 });
 
-test("buildSearchPagination: nav has aria-label", () => {
+// ── pageWindow (ADR-091 §4) ──────────────────────────────────────────────────
+
+test("pageWindow: 첫 쪽, 마지막 쪽, 지금 쪽의 앞뒤. 끝에 닿으면 반대쪽으로 늘려 같은 수를 보인다", () => {
   const h = loadPureHelpers();
-  const nav = h.buildSearchPagination({ q: "q" }, 1, 1);
-  assert.strictEqual(nav.getAttribute("aria-label"), "검색 결과 페이지");
+  const w = (...a) => Array.from(h.pageWindow(...a));
+  assert.deepStrictEqual(w(1, 142, 1), [1, 2, 3, null, 142]);
+  assert.deepStrictEqual(w(6, 142, 1), [1, null, 5, 6, 7, null, 142]);
+  assert.deepStrictEqual(w(142, 142, 1), [1, null, 140, 141, 142]);
+  assert.deepStrictEqual(w(1, 24, 2), [1, 2, 3, 4, 5, null, 24]);
+  assert.deepStrictEqual(w(12, 24, 2), [1, null, 10, 11, 12, 13, 14, null, 24]);
+});
+
+test("pageWindow: 빠진 쪽이 하나뿐이면 「…」 대신 그 쪽을 둔다. 쪽이 적으면 모두 보인다", () => {
+  const h = loadPureHelpers();
+  const w = (...a) => Array.from(h.pageWindow(...a));
+  assert.deepStrictEqual(w(4, 10, 1), [1, 2, 3, 4, 5, null, 10]);
+  assert.deepStrictEqual(w(3, 4, 1), [1, 2, 3, 4]);
+  assert.deepStrictEqual(w(1, 1, 2), [1]);
+  assert.deepStrictEqual(w(2, 3, 2), [1, 2, 3]);
+  assert.deepStrictEqual(w(1, 0, 1), []);
+});
+
+// ── goDates: 「바로 가기」의 날짜 읽기(ADR-091 §6) ───────────────────────────
+
+test("goDates: 「12월 25일」과 해를 붙인 표기, 빈칸 없는 표기를 읽는다", () => {
+  const h = loadPureHelpers();
+  const d = (q, today = "2026-12-01") => Array.from(h.goDates(q, today));
+  assert.deepStrictEqual(d("12월 25일"), ["2026-12-25"]);
+  assert.deepStrictEqual(d("12월25일"), ["2026-12-25"]);
+  assert.deepStrictEqual(d(" 12 월 25 일 "), ["2026-12-25"]);
+  assert.deepStrictEqual(d("2027년 3월 7일"), ["2027-03-07"]);
+  assert.deepStrictEqual(d("2027년3월7일"), ["2027-03-07"]);
+});
+
+test("goDates: 숫자는 늘 해가 먼저이고, 하이픈, 마침표, 빗금 가운데 한 가지로 잇는다. 두 자리 해는 2000년대다", () => {
+  const h = loadPureHelpers();
+  const d = (q) => Array.from(h.goDates(q, "2026-12-01"));
+  for (const q of ["2026-12-25", "26-12-25", "2026.12.25", "26.12.25", "2026/12/25", "26/12/25"]) {
+    assert.deepStrictEqual(d(q), ["2026-12-25"], q);
+  }
+  assert.deepStrictEqual(d("2027.3.7"), ["2027-03-07"]);
+  // 한국어 날짜 표기: 마침표 뒤에 띄어 쓰고 끝에 마침표
+  assert.deepStrictEqual(d("2026. 12. 25."), ["2026-12-25"]);
+  assert.deepStrictEqual(d("99.1.2"), ["2099-01-02"]);
+  // 섞은 구분자, 해가 없는 숫자, 해가 뒤에 오는 표기, 말은 읽지 않는다
+  for (const q of ["2026-12.25", "12.25", "12/25", "25.12.2026", "오늘", "다음 주일", "12월", "2026", "사랑", "요한 3:16", "2026.12.25.."]) {
+    assert.deepStrictEqual(d(q), [], q);
+  }
+});
+
+test("goDates: 해를 적지 않았으면 오늘이나 그 뒤의 올해 그날 하나, 지났으면 내년과 올해 둘", () => {
+  const h = loadPureHelpers();
+  const d = (q, today) => Array.from(h.goDates(q, today));
+  assert.deepStrictEqual(d("12월 25일", "2026-12-23"), ["2026-12-25"]);
+  assert.deepStrictEqual(d("12월 23일", "2026-12-23"), ["2026-12-23"], "오늘은 한 줄");
+  assert.deepStrictEqual(d("1월 6일", "2026-12-23"), ["2027-01-06", "2026-01-06"]);
+});
+
+test("goDates: 없는 날짜와 캘린더가 계산하지 못하는 해는 줄을 두지 않는다", () => {
+  const h = loadPureHelpers();
+  const d = (q, today = "2026-12-01") => Array.from(h.goDates(q, today));
+  assert.deepStrictEqual(d("2월 30일"), []);
+  assert.deepStrictEqual(d("13월 1일"), []);
+  assert.deepStrictEqual(d("12월 0일"), []);
+  assert.deepStrictEqual(d("2026-02-29"), []);
+  assert.deepStrictEqual(d("2028-02-29"), ["2028-02-29"]);
+  // 해를 적지 않은 2월 29일: 평년의 그날만 빠진다
+  assert.deepStrictEqual(d("2월 29일"), [], "2026년과 2027년 모두 평년");
+  assert.deepStrictEqual(d("2월 29일", "2027-03-01"), ["2028-02-29"]);
+  assert.deepStrictEqual(d("2월 29일", "2027-01-01"), ["2028-02-29"]);
+  assert.deepStrictEqual(d("2월 29일", "2028-03-01"), ["2028-02-29"], "지났고 내년(2029)이 평년");
+  assert.deepStrictEqual(d("2월 29일", "2028-01-01"), ["2028-02-29"]);
+  assert.deepStrictEqual(d("1582-12-25"), []);
+  assert.deepStrictEqual(d("1583-01-01"), ["1583-01-01"]);
 });
 
 // ── isMobile ─────────────────────────────────────────────────────────────────
@@ -754,7 +834,7 @@ test("isMobile: reads the one shared layout condition, not a copy of it (#612 re
   assert.match(helpers, /const LARGE_LAYOUT_QUERY = "\(min-width: 700px\) and \(min-height: 600px\)";/);
 });
 
-// ── focusFunnelOrHome ────────────────────────────────────────────────────────
+// ── focusPickOrHome (ADR-091 §9) ─────────────────────────────────────────────
 
 // A focusable stub: `focus()` moves the document's focus to it unless `refuses` (hidden, removed).
 function loadFocusFallback(home) {
@@ -773,35 +853,35 @@ function loadFocusFallback(home) {
   return ctx;
 }
 
-test("focusFunnelOrHome: the funnel takes focus → the funnel, the home tab untouched", () => {
+test("focusPickOrHome: 「책 선택」이 포커스를 받으면 그것, 홈 탭은 건드리지 않는다", () => {
   let home;
   const ctx = loadFocusFallback((E) => (home ??= new E()));
-  const funnel = new ctx.HTMLElement();
-  assert.strictEqual(ctx.focusFunnelOrHome(funnel, { preventScroll: true }), funnel);
-  assert.strictEqual(ctx.document.activeElement, funnel);
+  const pick = new ctx.HTMLElement();
+  assert.strictEqual(ctx.focusPickOrHome(pick, { preventScroll: true }), pick);
+  assert.strictEqual(ctx.document.activeElement, pick);
   assert.strictEqual(home, undefined);
 });
 
-test("focusFunnelOrHome: no funnel, or one that can't take focus → the tab bar's home tab, with the same options", () => {
+test("focusPickOrHome: 「책 선택」이 없거나 포커스를 받지 못하면 탭 바의 홈 탭, 같은 옵션으로", () => {
   let home;
   const ctx = loadFocusFallback((E) => (home ??= new E()));
   const options = { preventScroll: true, focusVisible: false };
-  assert.strictEqual(ctx.focusFunnelOrHome(null, options), home);
+  assert.strictEqual(ctx.focusPickOrHome(null, options), home);
   assert.strictEqual(ctx.document.activeElement, home);
   assert.deepStrictEqual(home.calls, [options]);
   ctx.document.activeElement = null;
-  assert.strictEqual(ctx.focusFunnelOrHome(new ctx.HTMLElement(true), options), home);
+  assert.strictEqual(ctx.focusPickOrHome(new ctx.HTMLElement(true), options), home);
 });
 
-test("focusFunnelOrHome: neither takes focus, or tabbar.js gave no home tab → null, focus stays", () => {
+test("focusPickOrHome: 둘 다 받지 못하거나 tabbar.js가 홈 탭을 주지 않으면 null, 포커스는 그대로", () => {
   const refusing = loadFocusFallback((E) => new E(true));
-  assert.strictEqual(refusing.focusFunnelOrHome(null, {}), null);
+  assert.strictEqual(refusing.focusPickOrHome(null, {}), null);
   assert.strictEqual(refusing.document.activeElement, null);
-  assert.strictEqual(loadFocusFallback(() => null).focusFunnelOrHome(null, {}), null);
-  assert.strictEqual(loadFocusFallback(undefined).focusFunnelOrHome(null, {}), null);   // tabbar.js not loaded
+  assert.strictEqual(loadFocusFallback(() => null).focusPickOrHome(null, {}), null);
+  assert.strictEqual(loadFocusFallback(undefined).focusPickOrHome(null, {}), null);   // tabbar.js not loaded
 });
 
-test("focusFunnelOrHome: asks tabbar.js for the home tab instead of a copy of its selector (routing.md 「남은 일」, 2026-11-20)", () => {
+test("focusPickOrHome: asks tabbar.js for the home tab instead of a copy of its selector (routing.md 「남은 일」, 2026-11-20)", () => {
   // The tab bar's markup is tabbar.js's: a second selector here would silently find nothing once that markup changed.
   assert.ok(!SEARCH_SOURCE.includes('data-tab="home"'), "search.js has no home-tab selector of its own");
   assert.match(extractBlock("FOCUS_FALLBACK"), /window\.tabBarHome\?\.\(\)/);
@@ -1095,6 +1175,29 @@ test("ensureSearchWorker: 워커가 `error` 이벤트를 내면 늦은 전례일
   assert.strictEqual(await late, null);
 });
 
+test("suggestFor: 「바로 가기」 요청은 제 번호로 받고, 진행 중인 검색의 번호를 바꾸지 않는다(ADR-091 §5)", async () => {
+  const m = loadWorkerBlock();
+  const search = m.doSearch("사랑", 1, 10, null);
+  const a = m.suggestFor("요한");
+  const b = m.suggestFor("창세 12");
+  const w = m.workerInstances[0];
+  const sent = w.posts.filter((x) => x.type === "suggest");
+  assert.deepStrictEqual(sent.map((x) => [x.q, x.suggestId]), [["요한", 1], ["창세 12", 2]]);
+  w._emit({ type: "suggestions", suggestId: 2, refMatch: { bookId: "gen" }, books: [], lectionary: null });
+  w._emit({ type: "suggestions", suggestId: 1, refMatch: null, books: ["john"], lectionary: null });
+  assert.deepStrictEqual((await a).books, ["john"]);
+  assert.strictEqual((await b).refMatch.bookId, "gen");
+  w._emit({ type: "results", searchId: 1, total: 3, results: [] });
+  assert.strictEqual((await search).total, 3, "검색은 제 결과를 받는다");
+});
+
+test("suggestFor: 워커가 `error` 이벤트를 내면 기다리던 요청은 null로 끝난다", async () => {
+  const m = loadWorkerBlock();
+  const a = m.suggestFor("요한");
+  m.workerInstances[0]._fail();
+  assert.strictEqual(await a, null);
+});
+
 test("postLectNames: 성탄 평일 이름은 실패한 워커 대신 만든 새 워커에도 init 바로 뒤에 다시 보낸다(ADR-044 §3)", async () => {
   const m = loadWorkerBlock();
   m.postLectNames([["advent-1-mon-t1-s1", "성탄 1주 화요일"]]);
@@ -1107,444 +1210,6 @@ test("postLectNames: 성탄 평일 이름은 실패한 워커 대신 만든 새 
   const second = m.workerInstances[1];
   assert.deepStrictEqual(second.posts.map((x) => x.type), ["init", "lect-names", "search"]);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(second.posts[1].names)), [["advent-1-mon-t1-s1", "성탄 1주 화요일"]]);
-});
-
-// ── HISTORY_CONTROLLER loader ────────────────────────────────────────────────
-// Loads the createSearchHistoryController IIFE block in a vm context. The
-// loader owns the history backing store (so removeSearchHistory /
-// clearSearchHistory mutate test-visible state) and provides DOM stubs
-// for the elements the controller wires events to.
-
-function loadHistoryController(initialHistory = []) {
-  const dom = makeDom();
-  let history = [...initialHistory];
-  /** @type {Map<string, Set<Function>>} */
-  const docListeners = new Map();
-
-  const documentStub = {
-    ...dom.document,
-    addEventListener: (type, fn) => {
-      if (!docListeners.has(type)) docListeners.set(type, new Set());
-      docListeners.get(type).add(fn);
-    },
-    removeEventListener: (type, fn) => docListeners.get(type)?.delete(fn),
-  };
-
-  const ctx = {
-    Object, Array, Set, Map, Math, String, Number, Boolean, JSON, console, Error,
-    document: documentStub,
-    SEARCH_HISTORY_MAX: 30,
-    SEARCH_HISTORY_VISIBLE: 10,
-    loadSearchHistory: () => [...history],
-    removeSearchHistory: (q) => { history = history.filter((x) => x !== q); return [...history]; },
-    clearSearchHistory: () => { history = []; return []; },
-    el: undefined,  // populated via EL_SHIM below
-    clearNode: undefined,  // populated via EL_SHIM below
-  };
-  vm.createContext(ctx);
-  const CLEAR_NODE_SHIM = `
-    function clearNode(node) { node.children = []; }
-  `;
-  vm.runInContext(EL_SHIM + CLEAR_NODE_SHIM + extractBlock("HISTORY_CONTROLLER"), ctx, {
-    filename: "search-history-controller.js",
-  });
-
-  // Build the standard input/toggle/panel/wrap/clearBtn quartet.
-  // Panel mirrors index.html's <div id="search-history" hidden> initial
-  // state — the controller assumes panel.hidden === true before open() runs.
-  function makeFixture() {
-    const wrap = new dom.StubElement("div");
-    const input = new dom.StubElement("input");
-    const toggle = new dom.StubElement("button");
-    const panel = new dom.StubElement("div");
-    panel.id = "search-history";
-    panel.hidden = true;
-    const clearBtn = new dom.StubElement("button");
-    clearBtn.hidden = true;
-    return { wrap, input, toggle, panel, clearBtn };
-  }
-
-  function create(overrides = {}) {
-    const fx = { ...makeFixture(), ...overrides };
-    const onSelectCalls = [];
-    const syncClearCalls = [];
-    const controller = ctx.createSearchHistoryController({
-      wrap: fx.wrap,
-      input: fx.input,
-      toggle: fx.toggle,
-      panel: fx.panel,
-      clearBtn: fx.clearBtn,
-      onSelect: (q) => onSelectCalls.push(q),
-      syncClearHidden: (hidden) => syncClearCalls.push(hidden),
-    });
-    return { ...fx, controller, onSelectCalls, syncClearCalls };
-  }
-
-  return {
-    create,
-    setHistory: (h) => { history = [...h]; },
-    getHistory: () => [...history],
-    fireDocumentPointerdown: (evt) => {
-      const set = docListeners.get("pointerdown");
-      if (set) for (const fn of [...set]) fn(evt);
-    },
-  };
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// HISTORY_CONTROLLER tests
-// ─────────────────────────────────────────────────────────────────────────────
-
-// ── Lifecycle ───────────────────────────────────────────────────────────────
-
-test("history controller: empty history → open() is a no-op", () => {
-  const h = loadHistoryController([]);
-  const c = h.create();
-  c.controller.open();
-  // Panel stays hidden (open returned early) and aria-expanded never set.
-  assert.equal(c.panel.hidden, true);
-  assert.equal(c.toggle.getAttribute("aria-expanded"), null);
-});
-
-test("history controller: open() with history sets hidden=false + aria-expanded=true", () => {
-  const h = loadHistoryController(["사랑", "은혜"]);
-  const c = h.create();
-  c.controller.open();
-  assert.equal(c.panel.hidden, false);
-  assert.equal(c.toggle.getAttribute("aria-expanded"), "true");
-  assert.equal(c.input.getAttribute("aria-expanded"), "true");
-});
-
-test("history controller: open() renders one row per history entry", () => {
-  const h = loadHistoryController(["a", "b", "c"]);
-  const c = h.create();
-  c.controller.open();
-  // Each row has a select + remove button
-  assert.equal(c.panel.children.length, 4);  // 3 rows + 1 "모두 지우기" (>=3 items)
-  const selectBtns = c.panel.querySelectorAll(".search-history-item-select");
-  assert.equal(selectBtns.length, 3);
-});
-
-test("history controller: close() hides panel + resets aria + activedescendant", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  c.controller.open();
-  c.input.setAttribute("aria-activedescendant", "some-id");
-  c.controller.close();
-  assert.equal(c.panel.hidden, true);
-  assert.equal(c.toggle.getAttribute("aria-expanded"), "false");
-  assert.equal(c.input.getAttribute("aria-expanded"), "false");
-  assert.equal(c.input.getAttribute("aria-activedescendant"), null);
-});
-
-test("history controller: close({restoreFocus:true}) calls input.focus", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  c.controller.open();
-  c.input._focusCalls = 0;
-  c.controller.close({ restoreFocus: true });
-  assert.equal(c.input._focusCalls, 1);
-});
-
-test("history controller: syncToggleVisibility — empty history hides toggle", () => {
-  const h = loadHistoryController([]);
-  const c = h.create();
-  c.controller.syncToggleVisibility();
-  assert.equal(c.toggle.hidden, true);
-  assert.equal(c.wrap.dataset.historyHidden, "true");
-});
-
-test("history controller: syncToggleVisibility — non-empty shows toggle", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  c.controller.syncToggleVisibility();
-  assert.equal(c.toggle.hidden, false);
-  assert.equal(c.wrap.dataset.historyHidden, "false");
-});
-
-// ── Rendering ───────────────────────────────────────────────────────────────
-
-test("history controller: caps visible items at SEARCH_HISTORY_VISIBLE (10)", () => {
-  const big = Array.from({ length: 25 }, (_, i) => `q${i}`);
-  const h = loadHistoryController(big);
-  const c = h.create();
-  c.controller.open();
-  const selectBtns = c.panel.querySelectorAll(".search-history-item-select");
-  assert.equal(selectBtns.length, 10);
-});
-
-test("history controller: '더 보기' button appears when hidden > 0", () => {
-  const big = Array.from({ length: 15 }, (_, i) => `q${i}`);
-  const h = loadHistoryController(big);
-  const c = h.create();
-  c.controller.open();
-  const more = c.panel.querySelectorAll(".search-history-more");
-  assert.equal(more.length, 1);
-  assert.match(more[0].textContent, /5개/);
-});
-
-test("history controller: '더 보기' missing when all items already visible", () => {
-  const h = loadHistoryController(["a", "b"]);
-  const c = h.create();
-  c.controller.open();
-  assert.equal(c.panel.querySelectorAll(".search-history-more").length, 0);
-});
-
-test("history controller: '모두 지우기' appears when history.length >= 3", () => {
-  const h = loadHistoryController(["a", "b", "c"]);
-  const c = h.create();
-  c.controller.open();
-  assert.equal(c.panel.querySelectorAll(".search-history-clear").length, 1);
-});
-
-test("history controller: '모두 지우기' missing with only 2 items", () => {
-  const h = loadHistoryController(["a", "b"]);
-  const c = h.create();
-  c.controller.open();
-  assert.equal(c.panel.querySelectorAll(".search-history-clear").length, 0);
-});
-
-// ── Toggle button ───────────────────────────────────────────────────────────
-
-test("history controller: toggle click opens panel when closed", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  c.toggle._dispatch("click", {});
-  assert.equal(c.panel.hidden, false);
-});
-
-test("history controller: toggle click closes + focuses input when open", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  c.controller.open();
-  c.input._focusCalls = 0;
-  c.toggle._dispatch("click", {});
-  assert.equal(c.panel.hidden, true);
-  assert.equal(c.input._focusCalls, 1);
-});
-
-// ── Keyboard navigation (input keydown) ──────────────────────────────────────
-
-function keyEvent(key) {
-  return {
-    key,
-    _prevented: false,
-    _stopped: false,
-    preventDefault() { this._prevented = true; },
-    stopPropagation() { this._stopped = true; },
-  };
-}
-
-test("history controller: ArrowDown with empty history does not open", () => {
-  const h = loadHistoryController([]);
-  const c = h.create();
-  const e = keyEvent("ArrowDown");
-  c.input._dispatch("keydown", e);
-  assert.equal(c.panel.hidden, true);
-  assert.equal(e._prevented, false);
-});
-
-test("history controller: ArrowDown when closed (with history) opens + activates first", () => {
-  const h = loadHistoryController(["a", "b"]);
-  const c = h.create();
-  const e = keyEvent("ArrowDown");
-  c.input._dispatch("keydown", e);
-  assert.equal(c.panel.hidden, false);
-  assert.equal(e._prevented, true);
-  // First option is aria-selected=true
-  const opts = c.panel.querySelectorAll(".search-history-item-select");
-  assert.equal(opts[0].getAttribute("aria-selected"), "true");
-});
-
-test("history controller: ArrowDown when open moves activeIndex forward", () => {
-  const h = loadHistoryController(["a", "b", "c"]);
-  const c = h.create();
-  c.controller.open();
-  c.input._dispatch("keydown", keyEvent("ArrowDown"));
-  c.input._dispatch("keydown", keyEvent("ArrowDown"));
-  const opts = c.panel.querySelectorAll(".search-history-item-select");
-  assert.equal(opts[1].getAttribute("aria-selected"), "true");
-});
-
-test("history controller: ArrowUp when closed → no-op", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  const e = keyEvent("ArrowUp");
-  c.input._dispatch("keydown", e);
-  assert.equal(e._prevented, false);
-});
-
-test("history controller: ArrowUp from first wraps to last", () => {
-  const h = loadHistoryController(["a", "b", "c"]);
-  const c = h.create();
-  c.controller.open();
-  c.input._dispatch("keydown", keyEvent("ArrowDown"));  // active = 0
-  c.input._dispatch("keydown", keyEvent("ArrowUp"));    // wraps to last (2)
-  const opts = c.panel.querySelectorAll(".search-history-item-select");
-  assert.equal(opts[2].getAttribute("aria-selected"), "true");
-});
-
-test("history controller: Escape when open closes panel", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  c.controller.open();
-  const e = keyEvent("Escape");
-  c.input._dispatch("keydown", e);
-  assert.equal(c.panel.hidden, true);
-  assert.equal(e._prevented, true);
-  assert.equal(e._stopped, true);
-});
-
-test("history controller: ArrowDown past visible auto-expands", () => {
-  const big = Array.from({ length: 12 }, (_, i) => `q${i}`);
-  const h = loadHistoryController(big);
-  const c = h.create();
-  c.controller.open();
-  // Move active forward 10 times to reach the visible boundary, then 1 more.
-  for (let i = 0; i < 11; i++) c.input._dispatch("keydown", keyEvent("ArrowDown"));
-  // Panel should now show more than 10 (expanded — up to MAX 30 or list length)
-  const opts = c.panel.querySelectorAll(".search-history-item-select");
-  assert.equal(opts.length, 12);
-});
-
-// ── Panel clicks ────────────────────────────────────────────────────────────
-
-test("history controller: click select button → input.value, onSelect, close", () => {
-  const h = loadHistoryController(["사랑"]);
-  const c = h.create();
-  c.controller.open();
-  const select = c.panel.querySelectorAll(".search-history-item-select")[0];
-  c.panel._dispatch("click", {
-    target: select,
-    preventDefault() {}, stopPropagation() {},
-  });
-  assert.equal(c.input.value, "사랑");
-  assert.deepEqual(c.onSelectCalls, ["사랑"]);
-  assert.equal(c.panel.hidden, true);
-  assert.equal(c.clearBtn.hidden, false);
-  assert.deepEqual(c.syncClearCalls, [false]);
-});
-
-test("history controller: click remove → removeSearchHistory + refresh", () => {
-  const h = loadHistoryController(["a", "b"]);
-  const c = h.create();
-  c.controller.open();
-  const remove = c.panel.querySelectorAll(".search-history-item-remove")[0];
-  c.panel._dispatch("click", {
-    target: remove,
-    preventDefault() {}, stopPropagation() {},
-  });
-  assert.deepEqual(h.getHistory(), ["b"]);
-  // After refresh, only one row remains
-  const selects = c.panel.querySelectorAll(".search-history-item-select");
-  assert.equal(selects.length, 1);
-});
-
-test("history controller: removing last item closes panel (refresh detects empty)", () => {
-  const h = loadHistoryController(["only"]);
-  const c = h.create();
-  c.controller.open();
-  const remove = c.panel.querySelectorAll(".search-history-item-remove")[0];
-  c.panel._dispatch("click", {
-    target: remove,
-    preventDefault() {}, stopPropagation() {},
-  });
-  assert.equal(c.panel.hidden, true);
-});
-
-test("history controller: click '더 보기' expands visible count", () => {
-  const big = Array.from({ length: 15 }, (_, i) => `q${i}`);
-  const h = loadHistoryController(big);
-  const c = h.create();
-  c.controller.open();
-  const more = c.panel.querySelectorAll(".search-history-more")[0];
-  c.panel._dispatch("click", {
-    target: more,
-    preventDefault() {}, stopPropagation() {},
-  });
-  const opts = c.panel.querySelectorAll(".search-history-item-select");
-  assert.equal(opts.length, 15);
-});
-
-test("history controller: click '모두 지우기' clears history + refreshes", () => {
-  const h = loadHistoryController(["a", "b", "c"]);
-  const c = h.create();
-  c.controller.open();
-  const clearAll = c.panel.querySelectorAll(".search-history-clear")[0];
-  c.panel._dispatch("click", {
-    target: clearAll,
-    preventDefault() {}, stopPropagation() {},
-  });
-  assert.deepEqual(h.getHistory(), []);
-});
-
-// ── Outside-click & refresh ─────────────────────────────────────────────────
-
-test("history controller: document pointerdown outside closes panel", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  c.controller.open();
-  const outside = new (Object.getPrototypeOf(c.input).constructor)("div");
-  h.fireDocumentPointerdown({ target: outside });
-  assert.equal(c.panel.hidden, true);
-});
-
-test("history controller: document pointerdown inside panel keeps it open", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  c.controller.open();
-  // A child node inside the panel
-  const select = c.panel.querySelectorAll(".search-history-item-select")[0];
-  h.fireDocumentPointerdown({ target: select });
-  assert.equal(c.panel.hidden, false);
-});
-
-test("history controller: document pointerdown inside toggle keeps panel open", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  c.controller.open();
-  h.fireDocumentPointerdown({ target: c.toggle });
-  assert.equal(c.panel.hidden, false);
-});
-
-test("history controller: refresh after external history change re-renders", () => {
-  const h = loadHistoryController(["a", "b"]);
-  const c = h.create();
-  c.controller.open();
-  assert.equal(c.panel.querySelectorAll(".search-history-item-select").length, 2);
-  // External mutation (e.g., another input cleared one)
-  h.setHistory(["a"]);
-  c.controller.refresh();
-  assert.equal(c.panel.querySelectorAll(".search-history-item-select").length, 1);
-});
-
-// ── consumeEnter ────────────────────────────────────────────────────────────
-
-test("history controller: consumeEnter returns false when closed", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  const e = keyEvent("Enter");
-  assert.equal(c.controller.consumeEnter(e), false);
-});
-
-test("history controller: consumeEnter returns false when open but no active", () => {
-  const h = loadHistoryController(["a"]);
-  const c = h.create();
-  c.controller.open();
-  const e = keyEvent("Enter");
-  assert.equal(c.controller.consumeEnter(e), false);
-});
-
-test("history controller: consumeEnter with active picks query + returns true", () => {
-  const h = loadHistoryController(["사랑", "은혜"]);
-  const c = h.create();
-  c.controller.open();
-  c.input._dispatch("keydown", keyEvent("ArrowDown"));  // active = 0
-  const e = keyEvent("Enter");
-  const result = c.controller.consumeEnter(e);
-  assert.equal(result, true);
-  assert.equal(c.input.value, "사랑");
-  assert.deepEqual(c.onSelectCalls, ["사랑"]);
 });
 
 // ── SCOPE_HELPERS block — extractInScope / bookName ──────────────────────────
@@ -2741,44 +2406,40 @@ test("SEARCHED_GROUPS: 결과 없음과 책 이름만 친 안내는 알약의 �
   assert.strictEqual(h.SEARCHED_GROUPS, "성서 본문, 성시, 전례일");
 });
 
-// ── 고른 책의 알약 줄(ADR-049) ──
+// ── 고른 책의 밑줄 탭(ADR-091 §3, ADR-049) ──
 const SCOPE_BOOKS = [{ id: "luke", name: "루가" }, { id: "john", name: "요한" }, { id: "lps", name: "전례시편" }];
 /** @param {any} h @param {any} opts */
-function scopePills(h, opts) {
+function scopeTabs(h, opts) {
   const removed = [];
-  const cleared = [];
-  const row = h.buildScopePills(opts.books || SCOPE_BOOKS, {
+  const nav = h.buildScopePills(opts.books || SCOPE_BOOKS, {
     counts: opts.counts ?? null, shown: opts.shown ?? null,
     hrefOf: (id) => h.buildSearchUrl({ q: "사랑", filterBooks: ["luke", "john", "lps"], book: id }),
     onRemove: (id) => removed.push(id),
-    onClear: (e) => cleared.push(e),
   });
-  const all = row.children[0].children;
-  // 스텁의 classList는 className을 읽지 않아 class 속성으로 가린다
-  const isClear = (li) => li.getAttribute("class") === "scope-clear";
-  const items = all.filter((li) => !isClear(li));
-  const clear = all.find(isClear) || null;
-  return { row, items, removed, clear, cleared, all };
+  // 스텁의 classList는 className을 읽지 않는다. 처음 이름은 class 속성, 더한 것은 classList로 본다
+  const has = (n, c) => n.getAttribute("class").split(" ").includes(c) || n.classList.contains(c);
+  return { nav, items: nav.children, removed, has };
 }
 
 test("buildScopePills: 수를 모르면 이름과 ×만 두고, 이름은 링크가 아니다(ADR-049 §5)", () => {
   const h = loadPureHelpers();
-  const { row, items, removed } = scopePills(h, {});
-  assert.strictEqual(row.getAttribute("role"), "group");
-  assert.strictEqual(row.getAttribute("aria-label"), "검색할 책");
-  assert.deepStrictEqual(items.map((li) => li.children[0].tagName), ["SPAN", "SPAN", "SPAN"]);
-  assert.deepStrictEqual(items.map((li) => recursiveText(li.children[0])), ["루가", "요한", "전례시편"]);
-  const xs = items.map((li) => li.children[1]);
+  const { nav, items, removed, has } = scopeTabs(h, {});
+  assert.strictEqual(nav.tagName, "NAV");
+  assert.strictEqual(nav.getAttribute("aria-label"), "검색할 책");
+  assert.ok(items.every((t) => has(t, "top-tab")), "밑줄 탭의 모양");
+  assert.deepStrictEqual(items.map((t) => t.children[0].tagName), ["SPAN", "SPAN", "SPAN"]);
+  assert.deepStrictEqual(items.map((t) => recursiveText(t.children[0])), ["루가", "요한", "전례시편"]);
+  const xs = items.map((t) => t.children[1]);
   assert.deepStrictEqual(xs.map((x) => x.getAttribute("aria-label")), ["검색할 책에서 루가 빼기", "검색할 책에서 요한 빼기", "검색할 책에서 전례시편 빼기"]);
   xs[1].eventListeners.click[0]({ detail: 1 });
   assert.deepStrictEqual(removed, ["john"]);
 });
 
-test("buildScopePills: 두 권 이상이면 맨 앞에 「전체」, 알약마다 수와 그 책의 주소, 결과가 없는 책은 흐린 글(ADR-049 §2, §4)", () => {
+test("buildScopePills: 두 권 이상이면 맨 앞에 「전체」, 탭마다 수와 그 책의 주소, 결과가 없는 책은 흐린 글(ADR-049 §2, §4)", () => {
   const h = loadPureHelpers();
-  const { items } = scopePills(h, { counts: [["luke", 23], ["john", 48], ["lps", 0]], shown: "john" });
+  const { items, has } = scopeTabs(h, { counts: [["luke", 23], ["john", 48], ["lps", 0]], shown: "john" });
   assert.strictEqual(items.length, 4);
-  const mains = items.map((li) => li.children[0]);
+  const mains = items.map((t) => t.children[0]);
   assert.deepStrictEqual(mains.map((n) => recursiveText(n)), ["전체 71건", "루가 23건", "요한 48건", "전례시편 0건"]);
   assert.deepStrictEqual(mains.map((n) => n.tagName), ["A", "A", "A", "SPAN"]);
   assert.deepStrictEqual(mains.slice(0, 3).map((a) => a.getAttribute("href")), [
@@ -2788,57 +2449,37 @@ test("buildScopePills: 두 권 이상이면 맨 앞에 「전체」, 알약마�
   ]);
   assert.deepStrictEqual(mains.slice(0, 3).map((a) => a.getAttribute("data-focus-key")), ["book:all", "book:luke", "book:john"]);
   assert.deepStrictEqual(mains.map((n) => n.getAttribute("aria-current")), [null, null, "true", null]);
-  assert.deepStrictEqual(items.map((li) => li.classList.contains("scope-pill-current")), [false, false, true, false]);
-  assert.ok(items[3].classList.contains("scope-pill-empty"));
+  assert.deepStrictEqual(items.map((t) => has(t, "is-active")), [false, false, true, false]);
+  assert.ok(has(items[3], "search-tab-empty"));
   // 「전체」에는 ×가 없고, 결과가 없는 책도 뺄 수 있다
   assert.strictEqual(items[0].children.length, 1);
   assert.strictEqual(items[3].children[1].getAttribute("data-remove-book"), "lps");
 });
 
-test("buildScopePills: 「전체」를 고르면 「전체」가 고른 알약이다", () => {
+test("buildScopePills: 「전체」를 고르면 「전체」가 고른 탭이다", () => {
   const h = loadPureHelpers();
-  const { items } = scopePills(h, { counts: [["luke", 23], ["john", 48], ["lps", 0]], shown: null });
-  assert.deepStrictEqual(items.map((li) => li.children[0].getAttribute("aria-current")), ["true", null, null, null]);
+  const { items } = scopeTabs(h, { counts: [["luke", 23], ["john", 48], ["lps", 0]], shown: null });
+  assert.deepStrictEqual(items.map((t) => t.children[0].getAttribute("aria-current")), ["true", null, null, null]);
 });
 
-test("buildScopePills: 두 권 이상이면 마지막 알약 뒤에 「모두 지우기」가 있다(ADR-049 §3)", () => {
+test("buildScopePills: 한 권이면 「전체」 없이 그 책이 늘 고른 탭이고 주소에 책을 적지 않는다(ADR-049 §2)", () => {
   const h = loadPureHelpers();
-  for (const counts of [null, [["luke", 23], ["john", 48], ["lps", 0]]]) {
-    const { all, clear, cleared } = scopePills(h, { counts });
-    assert.strictEqual(all[all.length - 1], clear, "줄의 맨 끝");
-    const btn = clear.children[0];
-    assert.strictEqual(btn.tagName, "BUTTON");
-    assert.strictEqual(btn.getAttribute("type"), "button");
-    assert.strictEqual(recursiveText(btn), "모두 지우기");
-    // 스크린 리더의 이름은 보이는 글자를 담는다(WCAG 2.5.3)
-    assert.strictEqual(btn.getAttribute("aria-label"), "고른 책 모두 지우기");
-    assert.strictEqual(btn.getAttribute("data-focus-key"), "book:clear");
-    btn.eventListeners.click[0]({ detail: 1 });
-    assert.strictEqual(cleared.length, 1);
-  }
-  const two = scopePills(h, { books: SCOPE_BOOKS.slice(0, 2) });
-  assert.ok(two.clear);
-});
-
-test("buildScopePills: 한 권이면 「전체」 없이 그 책이 늘 고른 알약이고 주소에 책을 적지 않는다(ADR-049 §2)", () => {
-  const h = loadPureHelpers();
-  const { items, clear } = scopePills(h, { books: [{ id: "mark", name: "마르" }], counts: [["mark", 6]] });
+  const { items } = scopeTabs(h, { books: [{ id: "mark", name: "마르" }], counts: [["mark", 6]] });
   assert.strictEqual(items.length, 1);
-  // 한 권이면 그 알약의 ×가 같은 일을 하므로 「모두 지우기」가 없다(§3)
-  assert.strictEqual(clear, null);
-  assert.strictEqual(scopePills(h, { books: [{ id: "mark", name: "마르" }] }).clear, null);
   const a = items[0].children[0];
   assert.deepStrictEqual([recursiveText(a), a.getAttribute("aria-current"), a.getAttribute("href")],
     ["마르 6건", "true", "/search?q=%EC%82%AC%EB%9E%91&in=luke&in=john&in=lps"]);
 });
 
-test("buildSearchPills: 고른 알약에 aria-current, 알약마다 주소와 포커스 키, 스크린 리더에는 「건」", () => {
+test("buildSearchPills: 고른 탭에 aria-current, 탭마다 주소와 포커스 키, 스크린 리더에는 「건」(ADR-091 §3)", () => {
   const h = loadPureHelpers();
   const nav = h.buildSearchPills("lectionary", { bible: 198, lectionary: 3 }, (g) => h.buildSearchUrl({ q: "x", group: g }));
   assert.strictEqual(nav.getAttribute("aria-label"), "검색 결과 묶음");
-  const links = nav.children[0].children.map((li) => li.children[0]);
+  const links = nav.children;
+  assert.deepStrictEqual(links.map((a) => a.tagName), ["A", "A"]);
   assert.deepStrictEqual(links.map((a) => a.getAttribute("href")), ["/search?q=x", "/search?q=x&group=lectionary"]);
   assert.deepStrictEqual(links.map((a) => a.getAttribute("aria-current")), [null, "true"]);
+  assert.deepStrictEqual(links.map((a) => a.classList.contains("is-active")), [false, true]);
   assert.deepStrictEqual(links.map((a) => a.getAttribute("data-focus-key")), ["group:bible", "group:lectionary"]);
   assert.deepStrictEqual(links.map((a) => recursiveText(a)), ["성서 본문 198건", "전례일 3건"]);
 });
@@ -2846,11 +2487,11 @@ test("buildSearchPills: 고른 알약에 aria-current, 알약마다 주소와 �
 test("buildSearchPills: 결과가 있는 묶음만 「성서 본문, 성시, 전례일」의 차례로 둔다(ADR-046 §3)", () => {
   const h = loadPureHelpers();
   const href = (g) => h.buildSearchUrl({ q: "x", group: g });
-  const all = h.buildSearchPills("psalter", { lectionary: 3, psalter: 12, bible: 198 }, href);
-  const links = all.children[0].children.map((li) => li.children[0]);
+  const links = h.buildSearchPills("psalter", { lectionary: 3, psalter: 12, bible: 198 }, href).children;
   assert.deepStrictEqual(links.map((a) => recursiveText(a)), ["성서 본문 198건", "성시 12건", "전례일 3건"]);
   assert.deepStrictEqual(links.map((a) => a.getAttribute("aria-current")), [null, "true", null]);
   assert.deepStrictEqual(links.map((a) => a.getAttribute("href")), ["/search?q=x", "/search?q=x&group=psalter", "/search?q=x&group=lectionary"]);
   const two = h.buildSearchPills("psalter", { psalter: 12, lectionary: 3 }, href);
-  assert.deepStrictEqual(two.children[0].children.map((li) => recursiveText(li.children[0])), ["성시 12건", "전례일 3건"]);
+  assert.deepStrictEqual(two.children.map((a) => recursiveText(a)), ["성시 12건", "전례일 3건"]);
 });
+

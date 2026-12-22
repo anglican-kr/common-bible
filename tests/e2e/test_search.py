@@ -41,18 +41,18 @@ def test_keyword_search_shows_results(page, base_url):
 @pytest.mark.parametrize("ctx_name", ["mobile_context", "desktop_context"])
 def test_book_filter_sheet_closes_with_its_close_button(ctx_name, request):
     """책 선택 시트(휴대폰은 바텀 시트, 데스크톱은 오른쪽 패널)의 머리에는 다른 시트와 같은 「닫기」 글자 단추가 있다. 누르면 닫히고 포커스는
-    시트를 연 깔때기 단추로 돌아간다."""
+    시트를 연 「책 선택」 단추로 돌아간다(ADR-091 §2)."""
     page = request.getfixturevalue(ctx_name).new_page()
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
-    funnel = page.locator(".token-funnel:visible").first
-    funnel.wait_for(timeout=20_000)
-    funnel.click()
+    pick = page.locator(".search-pick-btn:visible").first
+    pick.wait_for(timeout=20_000)
+    pick.click()
     page.wait_for_selector("#book-filter-sheet:not([hidden])")
     page.wait_for_timeout(300)
     assert_sheet_close_button(page, ".book-filter-close")
     page.locator(".book-filter-close").click()
     page.wait_for_selector("#book-filter-sheet", state="hidden")
-    assert page.evaluate("document.activeElement.classList.contains('token-funnel')")
+    assert page.evaluate("document.activeElement.classList.contains('search-pick-btn')")
 
 
 def _sheet_tabs(page):
@@ -74,9 +74,9 @@ def test_book_filter_sheet_tabs(ctx_name, request):
     # 외경 탭은 설정 「외경」이 별도 섹션일 때다. 처음 값은 구약에 포함이다(ADR-092 §6)
     page.add_init_script("localStorage.setItem('bible-book-order', 'canonical')")
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}&in=mark&in=lps")
-    funnel = page.locator(".token-funnel:visible").first
-    funnel.wait_for(timeout=20_000)
-    funnel.click()
+    pick = page.locator(".search-pick-btn:visible").first
+    pick.wait_for(timeout=20_000)
+    pick.click()
     page.wait_for_selector("#book-filter-sheet:not([hidden]) [role=tab]", timeout=20_000)
     tabs = _sheet_tabs(page)
     assert [t["name"] for t in tabs] == ["구약", "외경", "신약 1권 선택", "성시 1권 선택"], tabs
@@ -121,9 +121,9 @@ def test_book_filter_sheet_tabs(ctx_name, request):
     page.locator(".book-filter-close").click()
     page.wait_for_selector("#book-filter-sheet", state="hidden")
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
-    funnel = page.locator(".token-funnel:visible").first
-    funnel.wait_for(timeout=20_000)
-    funnel.click()
+    pick = page.locator(".search-pick-btn:visible").first
+    pick.wait_for(timeout=20_000)
+    pick.click()
     page.wait_for_selector("#book-filter-sheet:not([hidden]) [role=tab]", timeout=20_000)
     assert [t["selected"] for t in _sheet_tabs(page)] == [True, False, False, False]
 
@@ -138,7 +138,7 @@ def test_book_filter_sheet_rests_where_two_rows_show(size, browser):
     page = ctx.new_page()
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
     page.wait_for_selector(".search-count", timeout=20_000)
-    page.locator(".token-funnel:visible").first.click()
+    page.locator(".search-pick-btn:visible").first.click()
     page.wait_for_selector("#book-filter-sheet:not([hidden]) [role=tab]", timeout=20_000)
     page.wait_for_timeout(400)
 
@@ -184,19 +184,19 @@ def _show_book_tab(page, book_id):
 
 
 def _apply_books_to_typed_query(page, ctx_name, typed, book_id):
-    """검색 입력 칸에 `typed`를 치고 Enter는 누르지 않은 채, 깔때기로 책 선택 시트를 열어 `book_id`를 고르고 「적용」을 누른다.
-    휴대폰은 검색 화면 위쪽의 검색 입력(`#search-inpage-bar`, ADR-048), 데스크톱은 상단 바의 검색 입력(`#search-bar`)이다. 그 입력 칸의
-    선택자를 돌려준다."""
+    """검색 입력 칸에 `typed`를 치고 Enter는 누르지 않은 채, 검색 창 아래 패널의 「책 선택」 줄로 책 선택 시트를 열어 `book_id`를
+    고르고 「적용」을 누른다(ADR-091 §2). 휴대폰은 검색 화면 위쪽의 검색 입력(`#search-inpage-bar`, ADR-048)과 그 아래 패널, 데스크톱은
+    상단 바의 검색 입력(`#search-bar`)과 그 아래 팝오버다. 그 입력 칸의 선택자를 돌려준다."""
     page.goto(BASE_URL)
     wait_app_ready(page)
     if ctx_name == "mobile_context":
         page.locator("#tab-search").click()
         page.wait_for_selector("#search-inpage-input")
-        bar, field = "#search-inpage-bar", "#search-inpage-input"
+        panel, field = "#search-inpage-panel", "#search-inpage-input"
     else:
-        bar, field = "#search-bar", "#search-input"
+        panel, field = "#search-panel", "#search-input"
     page.locator(field).fill(typed)
-    page.locator(f"{bar} .token-funnel").click()
+    page.locator(f"{panel} .search-book-row").click()
     _show_book_tab(page, book_id).click()
     page.locator("#book-filter-sheet .book-filter-apply").click()
     return field
@@ -211,7 +211,7 @@ def test_book_filter_sheet_takes_five_books(desktop_context):
     page = desktop_context.new_page()
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
     page.wait_for_selector(".search-count", timeout=20_000)
-    page.locator("#search-bar .token-funnel").click()
+    page.locator(".search-pick-btn").click()
     opt = lambda book: page.locator(f'#book-filter-sheet .book-filter-option[data-book-id="{book}"]')
     opt("gen").wait_for(timeout=20_000)
     for book in FIVE_BOOKS:
@@ -243,13 +243,13 @@ def test_typed_in_cannot_add_a_sixth_book(page, base_url):
     결과 없음 화면에 「책은 5권까지 고를 수 있습니다.」를 보인다. 이런 검색은 최근 검색에 남지 않는다(ADR-033 「책은 5권까지」, ADR-014 D1,
     사용자 결정 2026-11-18). 처음에는 여섯째 칩을 만들고 결과 화면에서만 알렸다."""
     page.goto(f"{base_url}/search?" + "&".join(f"in={b}" for b in FIVE_BOOKS))
-    page.wait_for_selector(".scope-pill", timeout=20_000)
+    page.wait_for_selector(".search-book-row", timeout=20_000)
     page.fill("#search-input", "사랑 in:요한")
     page.press("#search-input", "Enter")
     page.wait_for_selector(".empty-state", timeout=20_000)
     state = page.evaluate("""() => ({
         text: document.querySelector('.empty-state').innerText,
-        chips: document.querySelectorAll('.scope-pill').length,
+        chips: document.querySelectorAll('span.search-tab').length,
         q: new URLSearchParams(location.search).get('q'),
         books: new URLSearchParams(location.search).getAll('in'),
         field: document.querySelector('#search-input').value,
@@ -267,7 +267,7 @@ def test_book_filter_apply_is_blocked_past_five(desktop_context):
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}&" + "&".join(f"in={b}" for b in FIVE_BOOKS + ["matt"]))
     page.wait_for_selector(".empty-state", timeout=20_000)
     assert "책은 5권까지 고를 수 있습니다." in page.locator(".empty-state").inner_text()
-    page.locator("#search-bar .token-funnel").click()
+    page.locator(".search-pick-btn").click()
     apply = page.locator("#book-filter-sheet .book-filter-apply")
     apply.wait_for(timeout=20_000)
     assert apply.get_attribute("aria-disabled") == "true"
@@ -288,7 +288,7 @@ def test_scope_without_a_word_asks_for_one(typed, page, base_url):
     """책 칩만 두고 빈 입력 칸에서 Enter를 누르거나 `in:마르`처럼 범위만 쳐서 찾으면, 검색 화면에 「검색어를 입력해주세요.」를 보인다
     (ADR-033 「책은 5권까지」, 사용자 결정 2026-11-18). 그전에는 아무 안내 없이 최근 검색 화면이 나왔다."""
     page.goto(f"{base_url}/search?in=matt")
-    page.wait_for_selector(".scope-pill", timeout=20_000)
+    page.wait_for_selector(".search-book-row", timeout=20_000)
     page.fill("#search-input", typed)
     page.press("#search-input", "Enter")
     page.wait_for_selector(".search-keyword-note", timeout=20_000)
@@ -306,7 +306,8 @@ def test_scope_without_a_word_asks_for_one(typed, page, base_url):
 @pytest.mark.parametrize("ctx_name", ["mobile_context", "desktop_context"])
 def test_book_filter_apply_searches_the_typed_query(ctx_name, request):
     """책 선택 시트의 「적용」은 입력 칸에 보이는 검색어를 고른 책 안에서 찾는다(ADR-033 D3). Enter를 누르지 않고 친 검색어도
-    찾고, Enter처럼 고른 책과 함께 최근 검색에 넣는다(ADR-014 D1). 포커스는 깔때기로 돌아가 휴대폰에서 키보드가 결과를 가리지 않는다.
+    찾고, Enter처럼 고른 책과 함께 최근 검색에 넣는다(ADR-014 D1). 포커스는 결과의 「책 선택」 단추로 가 휴대폰에서 키보드가 결과를
+    가리지 않는다(ADR-091 §9).
     범위만 주소에 넣던 때는 친 검색어가 지워지고 최근 검색 화면이 나왔다(사용자 보고 2026-11-18)."""
     page = request.getfixturevalue(ctx_name).new_page()
     field = _apply_books_to_typed_query(page, ctx_name, "사랑", "mark")
@@ -317,7 +318,7 @@ def test_book_filter_apply_searches_the_typed_query(ctx_name, request):
         refs: [...document.querySelectorAll('.search-result-ref')].map((n) => n.textContent),
         field: document.querySelector('{field}').value,
         recent: (JSON.parse(localStorage.getItem('bible-search-history') || '[]')[0] || {{}}).q,
-        funnelFocused: document.activeElement.classList.contains('token-funnel'),
+        funnelFocused: document.activeElement.classList.contains('search-pick-btn'),
     }})""")
     assert state["q"] == ["사랑"] and state["books"] == ["mark"], state
     assert state["refs"] and all(r.startswith("마르코의 복음서 ") for r in state["refs"]), state
@@ -369,10 +370,10 @@ def test_recent_search_keeps_and_replays_its_book_scope(mobile_context):
 @pytest.mark.parametrize("ctx_name", ["mobile_context", "desktop_context"])
 def test_book_filter_apply_with_only_a_typed_scope_focuses_the_field(ctx_name, request):
     """입력 칸에 `in:<별칭>`만 치고 「적용」을 누르면 별칭은 칩이 되고 찾을 낱말이 없어 최근 검색 화면에 간다. 검색어가 없을 때와
-    같이 포커스를 입력 칸에 두어 바로 칠 수 있게 한다(ADR-033 D3). 칸에 글이 있었다고 검색한 것으로 보면 포커스가 깔때기에 남는다."""
+    같이 포커스를 입력 칸에 두어 바로 칠 수 있게 한다(ADR-033 D3). 칸에 글이 있었다고 검색한 것으로 보면 포커스가 「책 선택」에 간다."""
     page = request.getfixturevalue(ctx_name).new_page()
     field = _apply_books_to_typed_query(page, ctx_name, "in:마르", "matt")
-    page.wait_for_selector(".search-empty-dynamic", timeout=20_000)
+    page.wait_for_selector(".search-keyword-note", timeout=20_000)
     state = page.evaluate(f"""() => ({{
         q: new URLSearchParams(location.search).get('q'),
         books: new URLSearchParams(location.search).getAll('in').sort(),
@@ -384,17 +385,17 @@ def test_book_filter_apply_with_only_a_typed_scope_focuses_the_field(ctx_name, r
 
 
 @pytest.mark.parametrize("typed", ["아들", None])
-def test_book_filter_apply_from_the_in_page_bar_focuses_its_new_funnel(typed, mobile_context):
-    """휴대폰의 페이지 안 검색창(탭 바 검색을 열지 않고 들어온 검색 화면)에서 연 시트로 찾으면, 결과 화면이 그 검색창을 새로 그린다.
-    포커스는 새 검색창의 깔때기로 간다(ADR-033 D3, WCAG 2.4.3). 옛 깔때기와 함께 사라져 문서 본문에 남던 때가 있었다(코드 리뷰
-    2026-11-18). 새로 친 검색어(「아들」)와, 검색어는 그대로 두고 책만 고른 경우(None)를 본다."""
+def test_book_filter_apply_from_the_in_page_bar_focuses_the_new_pick_button(typed, mobile_context):
+    """휴대폰의 결과 화면에서 연 시트로 찾으면, 결과 화면을 새로 그린다. 포커스는 새 결과의 「책 선택」 단추로 간다(ADR-091 §9, WCAG
+    2.4.3). 옛 단추와 함께 사라져 문서 본문에 남던 때가 있었다(코드 리뷰 2026-11-18). 새로 친 검색어(「아들」)와, 검색어는 그대로 두고
+    책만 고른 경우(None)를 본다."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
     page.wait_for_selector(".search-count", timeout=20_000)
     bar = "#search-inpage-bar"
     if typed is not None:
         page.locator(f"{bar} #search-inpage-input").fill(typed)
-    page.locator(f"{bar} .token-funnel").click()
+    page.locator(".search-pick-btn").click()
     _show_book_tab(page, "mark").click()
     page.locator("#book-filter-sheet .book-filter-apply").click()
     # 새 결과(모두 마르코의 복음서)가 그려질 때까지 기다린다. 옛 결과의 머리(.search-count)가 남아 있을 수 있다
@@ -404,23 +405,22 @@ def test_book_filter_apply_from_the_in_page_bar_focuses_its_new_funnel(typed, mo
     }""", timeout=20_000)
     state = page.evaluate("""() => ({
         q: new URLSearchParams(location.search).get('q'),
-        funnelFocused: document.activeElement === document.querySelector('#search-inpage-bar .token-funnel'),
+        funnelFocused: document.activeElement === document.querySelector('#app .search-pick-btn'),
         active: document.activeElement.id || document.activeElement.className || document.activeElement.tagName,
     })""")
     assert state["q"] == (typed or "사랑"), state
     assert state["funnelFocused"], state
 
 
-def test_book_filter_apply_from_the_in_page_bar_focuses_the_home_tab_when_the_new_funnel_cannot(mobile_context):
-    """휴대폰의 위쪽 입력창에서 연 시트로 찾았는데 다시 그린 입력창의 깔때기가 포커스를 받지 못하면, 포커스를 홈 탭으로 옮긴다. 페이지
-    맨 앞으로 떨어뜨리지 않는다(ADR-048 §4, ADR-033 D3, #616 리뷰)."""
+def test_book_filter_apply_from_the_in_page_bar_focuses_the_home_tab_when_the_new_pick_cannot(mobile_context):
+    """휴대폰의 결과 화면에서 연 시트로 찾았는데 다시 그린 결과의 「책 선택」 단추가 포커스를 받지 못하면, 포커스를 홈 탭으로 옮긴다. 페이지
+    맨 앞으로 떨어뜨리지 않는다(ADR-091 §9, ADR-048 §4, #616 리뷰)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
     page.wait_for_selector(".search-count", timeout=20_000)
-    bar = "#search-inpage-bar"
-    page.evaluate("() => document.querySelector('#search-inpage-bar .token-funnel').setAttribute('data-old', '')")
-    page.evaluate(ADD_STYLE_RULE, "#search-inpage-bar .token-funnel:not([data-old]) { display: none !important; }")
-    page.locator(f"{bar} .token-funnel").click()
+    page.evaluate("() => document.querySelector('#app .search-pick-btn').setAttribute('data-old', '')")
+    page.evaluate(ADD_STYLE_RULE, ".search-pick-btn:not([data-old]) { display: none !important; }")
+    page.locator(".search-pick-btn").click()
     _show_book_tab(page, "mark").click()
     page.locator("#book-filter-sheet .book-filter-apply").click()
     page.wait_for_function("""() => {
@@ -431,20 +431,20 @@ def test_book_filter_apply_from_the_in_page_bar_focuses_the_home_tab_when_the_ne
 
 
 @pytest.mark.parametrize("start, end, opener, shown", [
-    ({"width": 390, "height": 844}, {"width": 1280, "height": 800}, "#search-inpage-input", "#search-bar .token-funnel"),
-    ({"width": 1280, "height": 800}, {"width": 390, "height": 844}, "#search-input", "#search-inpage-bar .token-funnel"),
+    ({"width": 390, "height": 844}, {"width": 1280, "height": 800}, "#search-inpage-input", "#app .search-pick-btn"),
+    ({"width": 1280, "height": 800}, {"width": 390, "height": 844}, "#search-input", "#app .search-pick-btn"),
 ])
 def test_book_filter_apply_after_the_layout_changed_uses_the_shown_field(start, end, opener, shown, desktop_context):
     """책 선택 시트를 연 채 창 폭이 휴대폰과 데스크톱 배치를 넘나든 뒤 「적용」을 누르면, 지금 배치가 보이는 검색창의 글자로 찾고 그
-    검색창의 깔때기에 포커스를 준다. 시트를 연 위쪽 입력창이 빠져 포커스가 페이지 맨 앞으로 떨어지고, 상단 바 검색창은 숨어 친 글자를 읽지
+    결과의 「책 선택」 단추에 포커스를 준다(ADR-091 §9). 시트를 연 위쪽 입력창이 빠져 포커스가 페이지 맨 앞으로 떨어지고, 상단 바 검색창은 숨어 친 글자를 읽지
     못하던 때가 있었다(#618 리뷰)."""
     page = desktop_context.new_page()
     page.set_viewport_size(start)
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
     page.wait_for_selector(".search-count", timeout=20_000)
     page.fill(opener, "아들")
-    bar = "#search-inpage-bar" if opener == "#search-inpage-input" else "#search-bar"
-    page.locator(f"{bar} .token-funnel").click()
+    # 큰 화면에서는 치는 동안 검색 창 아래 팝오버가 결과의 단추를 덮으므로 팝오버의 「책 선택」 줄로 연다(ADR-091 §2)
+    page.locator("#search-panel .search-book-row" if opener == "#search-input" else ".search-pick-btn").click()
     _show_book_tab(page, "mark").click()
     page.set_viewport_size(end)
     # 배치가 바뀌어 위쪽 입력창이 빠지거나 들어올 때까지 기다린다
@@ -885,17 +885,17 @@ def test_search_failure_survives_a_layout_change(browser):
 
 def test_search_failure_on_a_later_page_and_back_and_forward(browser):
     """결과를 보다가 다음 쪽에서 검색 워커가 오류를 내면 그 쪽은 실패 화면이다. 뒤로 가기는 1쪽의 결과를, 앞으로 가기는 다시 실패
-    화면을 보인다. 실패한 쪽에서 알약 줄(`.search-pills`)과 쪽 넘기기도 남지 않는다."""
+    화면을 보인다. 실패한 쪽에서 알약 줄(`.search-tabs`)과 쪽 넘기기도 남지 않는다."""
     ctx = _search_failure_context(browser, viewport={"width": 1280, "height": 800})
     _worker_throws_on_page(ctx, 2)
     page = ctx.new_page()
     try:
         page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
         page.wait_for_selector(".search-pagination", timeout=20_000)
-        page.locator(".search-pagination a", has_text="다음").click()
+        page.locator(".search-pagination a.search-page-next").click()
         page.wait_for_function("() => new URLSearchParams(location.search).get('page') === '2'", timeout=5_000)
         _assert_search_failure(page)
-        assert page.locator(".search-pagination, .search-pills, .search-result-item").count() == 0
+        assert page.locator(".search-pagination, .search-tabs, .search-result-item").count() == 0
 
         page.go_back()
         page.wait_for_function(
@@ -919,15 +919,15 @@ def test_search_failure_keeps_the_chosen_books(browser):
         page.goto(f"{BASE_URL}/search?q={quote('사랑')}&in=john&in=mark")
         _assert_search_failure(page)
         state = page.evaluate("""() => ({
-            pills: [...document.querySelectorAll('#app .scope-row .scope-pill')].map((n) => n.textContent),
-            counts: document.querySelectorAll('#app .scope-row .search-pill-count').length,
-            removes: document.querySelectorAll('#app .scope-row [data-remove-book]').length,
-            rowAboveFailure: !!document.querySelector('#app .search-view > .scope-row + .search-view-results .empty-state'),
+            pills: [...document.querySelectorAll('#app .search-tabrow span.search-tab')].map((n) => n.textContent),
+            counts: document.querySelectorAll('#app .search-tabrow .search-pill-count').length,
+            removes: document.querySelectorAll('#app .search-tabrow [data-remove-book]').length,
+            rowAboveFailure: !!document.querySelector('#app .search-view > .search-tabrow + .search-view-results .empty-state'),
         })""")
         assert state["counts"] == 0 and state["removes"] == 2 and state["rowAboveFailure"], state
         assert [p.replace("×", "").strip() for p in state["pills"]] == ["마르", "요한"], state
 
-        page.locator("#app .scope-row [data-remove-book='mark']").click()
+        page.locator("#app .search-tabrow [data-remove-book='mark']").click()
         page.wait_for_function("() => new URLSearchParams(location.search).getAll('in').join() === 'john'", timeout=5_000)
         _assert_search_failure(page)
     finally:
@@ -1172,12 +1172,12 @@ def test_in_operator_alias_becomes_a_book_pill(alias, page, base_url):
 
     page.fill("#search-input", f"사랑 in:{alias}")
     page.press("#search-input", "Enter")
-    page.wait_for_selector(".scope-pill", timeout=20_000)
+    page.wait_for_selector("span.search-tab", timeout=20_000)
     state = page.evaluate("""() => ({
         q: new URLSearchParams(location.search).get('q'),
         books: new URLSearchParams(location.search).getAll('in'),
         field: document.querySelector('#search-input').value,
-        chips: [...document.querySelectorAll('.scope-pill')].map((n) => n.textContent),
+        chips: [...document.querySelectorAll('span.search-tab')].map((n) => n.textContent),
     })""")
     assert state["q"] == "사랑" and state["books"] == ["mark"] and state["field"] == "사랑", state
     assert len(state["chips"]) == 1 and "마르" in state["chips"][0], state
@@ -1225,7 +1225,7 @@ def test_results_without_chosen_books_are_in_bible_order(page):
 @pytest.mark.parametrize("name, particle", [("없는책", "이라는"), ("없는송가", "라는")])
 def test_in_operator_unmatched_alias_blocks_search(name, particle, page, base_url):
     """`사랑 in:없는책`은 찾지 않고, 다른 결과 없음 화면과 같은 모양으로 그 책을 찾지 못했다고 알리며 고치는 방법을 적는다. 검색 예시에는
-    책 범위 예시(`사랑 in:요한`)도 있다. 최근 검색에는 넣지 않는다(ADR-005 「검색 연산자 `in:`」, ADR-014 D1). 결과 위에 「in:없는책 —
+    `in:` 예시를 두지 않는다(책은 「책 선택」으로 고른다, ADR-091 §7). 최근 검색에는 넣지 않는다(ADR-005 「검색 연산자 `in:`」, ADR-014 D1). 결과 위에 「in:없는책 —
     알 수 없는 책 별칭입니다」 한 줄만 보이던 때가 있었다(사용자 결정 2026-11-18). 받침이 없는 이름은 「라는」이다. 송가는 성시 색인에
     들어가 이제 책 알약이 된다(ADR-046 §2, `test_psalter_book_filter_group_and_pills`)."""
     page.goto(base_url)
@@ -1241,9 +1241,9 @@ def test_in_operator_unmatched_alias_blocks_search(name, particle, page, base_ur
     empty_text = page.locator(".empty-state").inner_text()
     assert "검색 결과가 없습니다" in empty_text, empty_text
     assert f"‘{name}’{particle} 책을 찾지 못했어요. in: 뒤에는 마르, 마르코처럼 책 이름을 적어 주세요." in empty_text, empty_text
-    assert page.locator(".scope-pill").count() == 0
+    assert page.locator("span.search-tab").count() == 0
     examples = page.locator(".search-example-q").all_inner_texts()
-    assert "사랑 in:요한" in examples, examples
+    assert examples and not any("in:" in e for e in examples), examples
     recent = page.evaluate("JSON.parse(localStorage.getItem('bible-search-history') || '[]').map((e) => e.q)")
     assert recent == ["사랑"], recent
 
@@ -1408,7 +1408,7 @@ def test_canticle_row_shows_its_name_from_the_reading_data(page):
 def test_pills_choose_bible_or_lectionary_and_keep_focus(page):
     """두 자료에 모두 결과가 있으면 알약으로 고르고, 고른 알약은 주소에 적고 포커스가 남는다(ADR-044 §1)."""
     _goto_search(page, "베드로")
-    pills = page.locator(".search-pill")
+    pills = page.locator("a.search-tab")
     assert pills.count() == 2
     assert pills.nth(0).get_attribute("aria-current") == "true"
     assert page.inner_text("h2.search-count").startswith("성서 본문 198건 (1/")
@@ -1425,21 +1425,21 @@ def test_pills_choose_bible_or_lectionary_and_keep_focus(page):
     page.fill("#search-input", "바울로")
     page.press("#search-input", "Enter")
     page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '바울로'")
-    page.wait_for_selector(".search-pill[aria-current='true']")
+    page.wait_for_selector("a.search-tab[aria-current='true']")
     assert "group=" not in page.url
-    assert page.inner_text(".search-pill[aria-current='true']").startswith("성서 본문")
+    assert page.inner_text("a.search-tab[aria-current='true']").startswith("성서 본문")
 
 
 def test_lectionary_only_results_have_no_pills(page):
     _goto_search(page, "성령강림")
-    assert page.locator(".search-pill").count() == 0
+    assert page.locator("a.search-tab").count() == 0
     assert page.inner_text("h2.search-count") == "전례일 1건"
 
 
 def test_word_without_lectionary_days_names_the_bible_group(page):
     """성서 본문에만 결과가 있으면 알약 없이 「성서 본문 N건」이다(ADR-044 §1). 세리는 성시에도 전례일에도 없다."""
     _goto_search(page, "세리")
-    assert page.locator(".search-pill").count() == 0
+    assert page.locator("a.search-tab").count() == 0
     assert page.inner_text("h2.search-count").startswith("성서 본문 ")
 
 
@@ -1451,7 +1451,7 @@ def test_synonym_is_told_in_one_line(page):
 def test_book_scope_hides_lectionary_days(page):
     """책 고르기로 책을 골라 두었으면 전례일 결과를 보이지 않는다(ADR-044 §1)."""
     _goto_search(page, "베드로", "&in=matt")
-    assert page.locator(".search-pill").count() == 0
+    assert page.locator("a.search-tab").count() == 0
     assert page.locator(".lect-rows").count() == 0
 
 
@@ -1559,7 +1559,7 @@ def test_bible_results_do_not_wait_for_the_engine(browser):
     page.wait_for_function(
         "() => document.querySelector('h2.search-count')?.textContent.startsWith('성서 본문 198건')", timeout=10_000)
     assert time.monotonic() - start < 2.8, "날짜를 기다리느라 늦게 그렸다"
-    assert page.locator(".search-pill").count() == 2
+    assert page.locator("a.search-tab").count() == 2
     for route in held:
         route.continue_()
     ctx.close()
@@ -2149,7 +2149,7 @@ def test_book_name_alone_shows_the_first_chapter_card(page, base_url):
     # 「요한」은 본문과 전례일에 결과가 있어 Enter를 쳐도 결과 화면이다
     page.fill("#search-input", "요한")
     page.press("#search-input", "Enter")
-    page.wait_for_selector(".search-pill", timeout=10_000)
+    page.wait_for_selector("a.search-tab", timeout=10_000)
     assert page.evaluate("location.pathname") == "/search"
     assert page.inner_text(".search-result-ref-title") == "요한의 복음서 1장"
 
@@ -2319,14 +2319,14 @@ def test_late_days_keep_focus_and_let_the_route_finish(browser):
     page.wait_for_function(
         "() => document.querySelector('h2.search-count')?.textContent.startsWith('성서 본문')", timeout=20_000)
     page.wait_for_function("() => document.title.startsWith('\"베드로\" 검색')", timeout=5_000)
-    assert page.locator(".search-pill").count() == 0
+    assert page.locator("a.search-tab").count() == 0
     link = page.locator(".search-results .search-result-item a").nth(2)
     link.focus()
     href = link.get_attribute("href")
     held[0].continue_()
-    page.wait_for_selector(".search-pill", timeout=10_000)
+    page.wait_for_selector("a.search-tab", timeout=10_000)
     assert page.evaluate("document.activeElement.getAttribute('href')") == href
-    assert page.locator(".search-pill[aria-current='true']").inner_text().startswith("성서 본문")
+    assert page.locator("a.search-tab[aria-current='true']").inner_text().startswith("성서 본문")
     ctx.close()
 
 
@@ -2355,7 +2355,7 @@ def test_lectionary_days_wait_while_bible_chunks_load_with_nothing_found(browser
         "() => document.querySelector('h2.search-count')?.textContent.includes('검색 중')", timeout=15_000)
     page.wait_for_timeout(500)
     assert page.locator(".lect-rows").count() == 0
-    assert page.locator(".search-pill").count() == 0
+    assert page.locator("a.search-tab").count() == 0
     held["dc"].continue_()
     held["ot"].continue_()
     page.wait_for_selector(".lect-rows a", timeout=15_000)
@@ -2390,7 +2390,7 @@ def test_psalter_results_are_a_pill_apart_from_the_bible(page):
     「성시」를 고르면 주소에 `group=psalter`를 적고 포커스가 그 알약에 남는다. 결과를 누르면 전례시편의 장을 열고 찾은 말을 강조한다(ADR-046 §3).
     「나의 목자」는 공동번역에 3절(창세 48:15, 시편 23:1, 즈가 13:7), 전례시편에 23편 1절이 있다."""
     _goto_search(page, "나의 목자")
-    pills = page.locator(".search-pill")
+    pills = page.locator("a.search-tab")
     assert pills.all_text_contents() == ["성서 본문 3건", "성시 1건"]
     assert pills.nth(0).get_attribute("aria-current") == "true"
     refs = page.locator(".search-result-ref").all_inner_texts()
@@ -2415,17 +2415,17 @@ def test_psalter_pages_stay_in_the_psalter(page):
     heading = page.inner_text("h2.search-count")
     # 391건에서 394건으로: 데이터 82c056b가 기도서 인쇄본대로 전례시편 91:2와 134:2, 모세송가 14절을 고쳤다(known-issues §96)
     assert heading.startswith("성시 394건 (1/"), heading
-    page.locator(".search-pagination a", has_text="다음").click()
+    page.locator(".search-pagination a.search-page-next").click()
     page.wait_for_url("**page=2&group=psalter")
     page.wait_for_function("() => document.querySelector('h2.search-count')?.textContent.startsWith('성시 394건 (2/')")
-    assert page.locator(".search-pill[aria-current='true']").text_content().startswith("성시")
+    assert page.locator("a.search-tab[aria-current='true']").text_content().startswith("성시")
     assert ", 2쪽" in page.title()
 
 
 def test_canticle_results_show_the_canticle_name(page):
     """송가의 결과는 송가 이름과 절로 적는다(「즈가리야 송가 1」, ADR-046 §4). 책을 골랐으면 결과 묶음의 알약 대신 책 알약이다(ADR-049 §2)."""
     _goto_search(page, "이스라엘의 주 하느님", "&in=lps&in=cant")
-    assert page.locator(".search-pill").count() == 0
+    assert page.locator("a.search-tab").count() == 0
     assert page.inner_text("h2.search-count") == "전체 2건 (1/1쪽)"
     assert page.locator(".search-result-ref").all_inner_texts() == ["전례시편 106:48", "즈가리야 송가 1"]
     assert page.locator(".search-result-item a").nth(1).get_attribute("href").startswith("/cant/11/1?hl=")
@@ -2476,8 +2476,8 @@ def test_psalter_book_filter_group_and_pills(ctx_name, request):
         books: new URLSearchParams(location.search).getAll('in'),
         heading: document.querySelector('h2.search-count').textContent,
         refs: [...document.querySelectorAll('.search-result-ref')].map((n) => n.textContent),
-        pills: document.querySelectorAll('.search-pill').length,
-        chips: [...document.querySelectorAll('.scope-pill')].filter((n) => n.offsetParent).map((n) => n.textContent),
+        pills: document.querySelectorAll('a.search-tab').length,
+        chips: [...document.querySelectorAll('span.search-tab')].filter((n) => n.offsetParent).map((n) => n.textContent),
         recent: (JSON.parse(localStorage.getItem('bible-search-history') || '[]')[0] || {}).q,
     })""")
     assert state["books"] == ["lps"], state
@@ -2494,31 +2494,31 @@ def test_typed_in_canticles_becomes_a_book_pill(page, base_url):
     wait_app_ready(page)
     page.fill("#search-input", "구원 in:송가")
     page.press("#search-input", "Enter")
-    page.wait_for_selector(".scope-pill", timeout=20_000)
+    page.wait_for_selector("span.search-tab", timeout=20_000)
     page.wait_for_selector("h2.search-count", timeout=20_000)
     _wait_search_done(page)
     assert page.evaluate("new URLSearchParams(location.search).getAll('in')") == ["cant"]
     assert page.inner_text("h2.search-count").startswith("성무일과 송가 12건 (1/")
-    assert page.locator(".scope-pill").inner_text().startswith("송가")
+    assert page.locator("span.search-tab").inner_text().startswith("송가")
     refs = page.locator(".search-result-ref").all_inner_texts()
     assert refs and all(not r.startswith("전례시편") and ":" not in r for r in refs), refs
 
 
 # ── 고른 책의 알약(ADR-049) ───────────────────────────────────────────────────
 
-_SCOPE_PILLS = """() => [...document.querySelectorAll('.scope-pill')].map((li) => ({
-    text: li.querySelector('.scope-pill-main').textContent,
-    link: li.querySelector('a.scope-pill-main') !== null,
-    current: li.classList.contains('scope-pill-current'),
-    empty: li.classList.contains('scope-pill-empty'),
-    x: li.querySelector('.scope-pill-remove') !== null,
+_SCOPE_PILLS = """() => [...document.querySelectorAll('span.search-tab')].map((li) => ({
+    text: li.querySelector('.search-tab-main').textContent,
+    link: li.querySelector('a.search-tab-main') !== null,
+    current: li.classList.contains('is-active'),
+    empty: li.classList.contains('search-tab-empty'),
+    x: li.querySelector('.search-tab-remove') !== null,
 }))"""
 
 
 @pytest.mark.parametrize("ctx_name", ["mobile_context", "desktop_context"])
 def test_book_pills_count_each_book_and_show_one(ctx_name, request):
-    """고른 책은 검색창 아래의 알약이고 검색창 안에는 깔때기만 있다(ADR-049 §1). 결과 화면의 알약은 「전체」와 책마다의 결과 수이고,
-    책 알약을 누르면 그 책의 결과만 보이며 주소에 `book=`을 적는다. 쪽을 넘겨도 그 책에 머문다(§2). 결과 묶음의 알약은 없다.
+    """고른 책은 결과 위 탭 줄의 밑줄 탭이고 검색창 안에는 없다(ADR-091 §3, ADR-049 §1). 탭은 「전체」와 책마다의 결과 수이고,
+    책 탭을 누르면 그 책의 결과만 보이며 주소에 `book=`을 적는다. 쪽을 넘겨도 그 책에 머문다(§2). 결과 묶음의 탭은 없다.
     전에는 고른 책이 검색창 안의 칩이라 셋째부터 가려지고, 결과는 「성서 본문 71」처럼 합친 수만 보였다(사용자 제안 2026-11-20)."""
     page = request.getfixturevalue(ctx_name).new_page()
     _goto_search(page, "사랑", "&in=john&in=lps&in=luke")
@@ -2529,28 +2529,28 @@ def test_book_pills_count_each_book_and_show_one(ctx_name, request):
     assert counts[0] == sum(counts[1:]) and all(counts[1:]), pills
     assert [p["current"] for p in pills] == [True, False, False, False], pills
     assert [p["x"] for p in pills] == [False, True, True, True], pills
-    assert page.locator(".search-pill").count() == 0
+    assert page.locator("a.search-tab").count() == 0
     assert page.inner_text("h2.search-count").startswith(f"전체 {counts[0]}건 (1/")
     assert page.locator(".search-result-ref").first.inner_text().startswith("루가의 복음서 ")
     # 검색창 안에는 칩이 없다
-    assert page.locator("#search-bar .scope-pill, #search-inpage-bar .scope-pill").count() == 0
+    assert page.locator("#search-bar span.search-tab, #search-inpage-bar span.search-tab").count() == 0
 
-    page.locator(".scope-pill a[data-focus-key='book:john']").click()
+    page.locator("span.search-tab a[data-focus-key='book:john']").click()
     page.wait_for_url("**book=john")
     page.wait_for_function("() => document.querySelector('h2.search-count')?.textContent.startsWith('요한의 복음서 ')")
     page.wait_for_function("() => document.activeElement?.dataset.focusKey === 'book:john'")
     assert [p["current"] for p in page.evaluate(_SCOPE_PILLS)] == [False, False, True, False]
     refs = page.locator(".search-result-ref").all_inner_texts()
     assert refs and all(r.startswith("요한의 복음서 ") for r in refs), refs
-    page.locator(".search-pagination a", has_text="다음").click()
+    page.locator(".search-pagination a.search-page-next").click()
     page.wait_for_url("**page=2**book=john")
     page.wait_for_function("() => document.querySelector('h2.search-count')?.textContent.startsWith('요한의 복음서 ') && document.querySelector('h2.search-count').textContent.includes('(2/')")
 
 
 def test_book_pill_remove_searches_again_and_moves_focus(mobile_context):
-    """알약의 ×는 그 책을 빼고 같은 검색어로 다시 찾는다. 보던 알약은 「전체」로 돌아가고, 포커스는 다음 알약의 ×, 앞 알약의 ×, 깔때기의
-    차례로 옮긴다. 마지막 책을 빼면 결과 묶음의 알약이 돌아온다(ADR-049 §3). 결과가 없는 책은 흐린 글이고 ×는 남는다(§4).
-    빈 검색창에서 Backspace는 책을 빼지 않는다."""
+    """책 탭의 ×는 그 책을 빼고 같은 검색어로 다시 찾는다. 보던 탭은 「전체」로 돌아가고, 포커스는 다음 탭의 ×, 앞 탭의 ×, 「책 선택」
+    단추의 차례로 옮긴다. 마지막 책을 빼면 결과 묶음의 탭이 돌아온다(ADR-049 §3, ADR-091 §9). 결과가 없는 책은 흐린 글이고 ×는
+    남는다(§4). 빈 검색창에서 Backspace는 책을 빼지 않는다."""
     page = mobile_context.new_page()
     _goto_search(page, "사랑", "&in=luke&in=obad&in=john&book=john")
     pills = page.evaluate(_SCOPE_PILLS)
@@ -2558,7 +2558,7 @@ def test_book_pill_remove_searches_again_and_moves_focus(mobile_context):
     assert pills[1]["empty"] and not pills[1]["link"] and pills[1]["x"], pills
     assert pills[3]["current"], pills
 
-    page.locator(".scope-pill-remove[data-remove-book='luke']").click()
+    page.locator(".search-tab-remove[data-remove-book='luke']").click()
     page.wait_for_function("() => !location.search.includes('in=luke')")
     page.wait_for_function("() => document.activeElement?.dataset.removeBook === 'john'")
     assert "book=" not in page.url
@@ -2570,10 +2570,10 @@ def test_book_pill_remove_searches_again_and_moves_focus(mobile_context):
     page.wait_for_function("() => document.activeElement?.dataset.removeBook === 'obad'")
     page.keyboard.press("Enter")
     page.wait_for_function("() => !location.search.includes('in=obad')")
-    page.wait_for_function("() => document.activeElement?.classList.contains('token-funnel')")
-    page.wait_for_selector(".search-pill", timeout=20_000)
-    assert page.locator(".scope-pill").count() == 0
-    assert page.locator(".search-pill").count() >= 2
+    page.wait_for_function("() => document.activeElement?.classList.contains('search-pick-btn')")
+    page.wait_for_selector("a.search-tab", timeout=20_000)
+    assert page.locator("span.search-tab").count() == 0
+    assert page.locator("a.search-tab").count() >= 2
 
     page.goto(f"{BASE_URL}/search?in=mark")
     field = page.locator("#search-inpage-input")
@@ -2582,20 +2582,21 @@ def test_book_pill_remove_searches_again_and_moves_focus(mobile_context):
     page.keyboard.press("Backspace")
     page.wait_for_timeout(300)
     assert page.evaluate("new URLSearchParams(location.search).getAll('in')") == ["mark"]
-    assert page.evaluate(_SCOPE_PILLS) == [{"text": "마르", "link": False, "current": False, "empty": False, "x": True}]
+    # 검색하기 전에는 고른 책이 「책 선택」 줄에 적힌다(ADR-091 §2)
+    assert page.locator("#search-inpage-panel .search-book-row-books").inner_text() == "마르"
 
 
 def test_book_pills_clear_all_searches_every_book(mobile_context):
-    """두 권 이상이면 마지막 알약 뒤의 「모두 지우기」가 고른 책을 모두 빼고 같은 검색어로 모든 책에서 다시 찾는다. 입력 칸에 친
-    `in:`도 검색어에서 뺀다. 포커스는 깔때기로 옮기고 결과 묶음의 알약이 돌아온다. 한 권이면 「모두 지우기」가 없다(ADR-049 §3,
-    사용자 결정 2026-11-21)."""
+    """두 권 이상이면 결과 수의 줄 오른쪽 끝의 「모두 지우기」가 고른 책을 모두 빼고 같은 검색어로 모든 책에서 다시 찾는다. 입력 칸에
+    친 `in:`도 검색어에서 뺀다. 포커스는 「책 선택」 단추로 옮기고 결과 묶음의 탭이 돌아온다. 한 권이면 「모두 지우기」가 없다
+    (ADR-049 §3, ADR-091 §3, 사용자 결정 2026-11-21)."""
     page = mobile_context.new_page()
     _goto_search(page, "사랑 in:요한", "&in=luke&in=lps")
     clear = page.locator(".scope-clear-btn")
     assert clear.inner_text() == "모두 지우기"
     assert clear.get_attribute("aria-label") == "고른 책 모두 지우기"
-    # 줄의 맨 끝, 마지막 책 알약 뒤
-    assert page.evaluate("() => document.querySelector('.scope-pill-list').lastElementChild.classList.contains('scope-clear')")
+    # 결과 수의 줄의 오른쪽 끝
+    assert page.evaluate("() => document.querySelector('.search-count-row').lastElementChild.classList.contains('scope-clear-btn')")
     box = clear.bounding_box()
     assert box and box["height"] >= 44, box
 
@@ -2603,9 +2604,9 @@ def test_book_pills_clear_all_searches_every_book(mobile_context):
     page.keyboard.press("Enter")
     page.wait_for_function("() => !new URLSearchParams(location.search).has('in')")
     assert page.evaluate("new URLSearchParams(location.search).get('q')") == "사랑"
-    page.wait_for_function("() => document.activeElement?.classList.contains('token-funnel')")
-    page.wait_for_selector(".search-pill", timeout=20_000)
-    assert page.locator(".scope-pill").count() == 0
+    page.wait_for_function("() => document.activeElement?.classList.contains('search-pick-btn')")
+    page.wait_for_selector("a.search-tab", timeout=20_000)
+    assert page.locator("span.search-tab").count() == 0
     assert page.locator(".scope-clear-btn").count() == 0
     assert page.input_value("#search-inpage-input") == "사랑"
 
@@ -2614,15 +2615,13 @@ def test_book_pills_clear_all_searches_every_book(mobile_context):
     page.wait_for_selector(".scope-clear-btn", timeout=20_000)
 
     _goto_search(page, "사랑", "&in=luke")
-    assert page.locator(".scope-pill").count() == 1
+    assert page.locator("span.search-tab").count() == 1
     assert page.locator(".scope-clear-btn").count() == 0
-    # 검색어 없이 책만 고른 화면에도 있다
-    page.goto(f"{BASE_URL}/search?in=mark&in=luke")
-    page.wait_for_selector(".scope-clear-btn", timeout=20_000)
-    page.locator(".scope-clear-btn").click()
-    page.wait_for_function("() => !new URLSearchParams(location.search).has('in')")
-    page.wait_for_function("() => document.activeElement?.classList.contains('token-funnel')")
-    assert page.locator(".scope-pill").count() == 0
+    # 검색어 없이 책만 고른 화면에는 탭 줄이 없고, 고른 책은 「책 선택」 줄에 성경의 차례로 적힌다(ADR-091 §2). 빼는 일은 시트가 맡는다
+    page.goto(f"{BASE_URL}/search?in=luke&in=mark")
+    page.wait_for_selector("#search-inpage-panel .search-book-row", timeout=20_000)
+    assert page.locator(".scope-clear-btn").count() == 0
+    assert page.locator("#search-inpage-panel .search-book-row-books").inner_text() == "마르, 루가"
 
 
 @pytest.mark.parametrize("touch", [True, False])
@@ -2658,7 +2657,7 @@ def test_book_pill_and_page_link_leave_no_hover_after_a_tap(browser, touch):
             assert style_in_state(cdp, "document.activeElement", "opacity", "active") == "0.7", key
 
         press_and_hover("book:lps", "**book=lps")
-        assert page.locator(".scope-pill-current a[data-focus-key='book:lps']").count() == 1
+        assert page.locator(".is-active a[data-focus-key='book:lps']").count() == 1
         press_and_hover("page:next", "**page=2**")
     finally:
         ctx.close()
@@ -2667,10 +2666,10 @@ def test_book_pill_and_page_link_leave_no_hover_after_a_tap(browser, touch):
 def test_three_pills_in_order(page):
     """성서 본문, 성시, 전례일에 모두 결과가 있으면 알약 셋을 그 차례로 둔다(ADR-046 §3). 「성령」은 성시에 3절, 전례일에 성령강림대축일이 있다."""
     _goto_search(page, "성령")
-    names = [t.split(" ")[0] for t in page.locator(".search-pill").all_text_contents()]
+    names = [t.split(" ")[0] for t in page.locator("a.search-tab").all_text_contents()]
     assert names == ["성서", "성시", "전례일"], names
-    assert page.locator(".search-pill").nth(1).text_content() == "성시 3건"
-    page.locator(".search-pill").nth(2).click()
+    assert page.locator("a.search-tab").nth(1).text_content() == "성시 3건"
+    page.locator("a.search-tab").nth(2).click()
     page.wait_for_url("**group=lectionary")
     page.wait_for_selector(".lect-rows a")
     assert page.inner_text("h2.search-count") == "전례일 1건"
@@ -2681,13 +2680,177 @@ def test_late_lectionary_pill_joins_the_psalter_pills_and_keeps_focus(browser):
     ctx, held = _held_lectionary_index(browser)
     page = ctx.new_page()
     page.goto(f"{BASE_URL}/search?q={quote('성령')}")
-    page.wait_for_function("() => document.querySelectorAll('.search-pill').length === 2", timeout=20_000)
+    page.wait_for_function("() => document.querySelectorAll('a.search-tab').length === 2", timeout=20_000)
     _wait_search_done(page)
-    pill = page.locator(".search-pill").nth(1)
+    pill = page.locator("a.search-tab").nth(1)
     pill.focus()
     held[0].continue_()
-    page.wait_for_function("() => document.querySelectorAll('.search-pill').length === 3", timeout=10_000)
+    page.wait_for_function("() => document.querySelectorAll('a.search-tab').length === 3", timeout=10_000)
     assert page.evaluate("document.activeElement.dataset.focusKey") == "group:psalter"
-    assert [t.split(" ")[0] for t in page.locator(".search-pill").all_text_contents()] == ["성서", "성시", "전례일"]
-    assert page.locator(".search-pill[aria-current='true']").text_content().startswith("성서 본문")
+    assert [t.split(" ")[0] for t in page.locator("a.search-tab").all_text_contents()] == ["성서", "성시", "전례일"]
+    assert page.locator("a.search-tab[aria-current='true']").text_content().startswith("성서 본문")
     ctx.close()
+
+
+# ── 검색 창 아래 패널과 「바로 가기」(ADR-091) ────────────────────────────────
+
+def _go_lines(page, scope):
+    """`scope` 안의 「바로 가기」 줄의 이름과 줄 끝의 글."""
+    return page.evaluate("""(scope) => [...document.querySelectorAll(`${scope} a.search-go-row`)].map((a) => ({
+        label: a.querySelector('.search-go-label').textContent,
+        end: a.querySelector('.search-go-end')?.textContent ?? '',
+        href: a.getAttribute('href'),
+    }))""", scope)
+
+
+def _type_in_page(page, text):
+    page.goto(f"{BASE_URL}/search")
+    field = page.locator("#search-inpage-input")
+    field.wait_for(timeout=20_000)
+    field.click()
+    page.keyboard.type(text)
+
+
+def test_go_lines_for_a_book_name_are_the_books_it_names(mobile_context):
+    """「요한」을 치는 동안 요한이 들어간 책 다섯 권이 「바로 가기」 줄로 보인다. 별칭이 가리키는 책이 먼저이고 나머지는 성경의 차례다.
+    읽은 기록이 없는 책은 줄 끝에 「1장」이고 누르면 1장으로 간다. 다섯 줄을 넘지 않는다(ADR-091 §5). 패널 맨 위의 「책 선택」 줄은 남는다."""
+    page = mobile_context.new_page()
+    _type_in_page(page, "요한")
+    page.wait_for_function("() => document.querySelectorAll('#search-inpage-panel a.search-go-row').length === 5", timeout=20_000)
+    lines = _go_lines(page, "#search-inpage-panel")
+    assert [l["label"] for l in lines] == ["요한의 복음서", "요한의 첫째 편지", "요한의 둘째 편지", "요한의 셋째 편지", "요한의 묵시록"], lines
+    assert all(l["end"] == "1장" for l in lines), lines
+    assert lines[0]["href"] == "/john/1"
+    assert page.locator("#search-inpage-panel .search-book-row").count() == 1
+    assert page.locator("#search-inpage-panel .search-recents").count() == 0
+    # Enter는 지금처럼 검색한다
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '요한'", timeout=10_000)
+
+
+def test_go_line_for_a_chapter_opens_it_without_the_results(mobile_context):
+    """「창세 12」는 「창세기 12장」 줄이고, 누르면 결과 화면을 거치지 않고 그 장을 연다(ADR-091 §5)."""
+    page = mobile_context.new_page()
+    _type_in_page(page, "창세 12")
+    line = page.locator("#search-inpage-panel a.search-go-row", has_text="창세기 12장")
+    line.wait_for(timeout=20_000)
+    assert _go_lines(page, "#search-inpage-panel")[0] == {"label": "창세기 12장", "end": "성서", "href": "/gen/12"}
+    line.click()
+    page.wait_for_url("**/gen/12", timeout=10_000)
+    page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
+
+
+def test_go_line_for_a_date_opens_its_lectionary(desktop_context):
+    """큰 화면에서 「2026년 12월 25일」을 치면 상단 바 검색 창 아래 팝오버에 그날의 줄이 보인다. 줄은 날짜를 풀어 적고 끝에 그날의
+    전례일을 적는다. 아래 화살표로 「검색」 줄을 지나 그 줄로 가고 Enter를 치면 그날의 전례독서가 열린다(ADR-091 §5, §6)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    page.locator("#search-input").click()
+    page.wait_for_selector("#search-panel:not([hidden]) .search-book-row", timeout=10_000)
+    page.keyboard.type("2026년 12월 25일")
+    page.wait_for_selector("#search-panel a.search-go-row", timeout=20_000)
+    page.wait_for_function("() => !!document.querySelector('#search-panel .search-go-end')?.textContent", timeout=20_000)
+    lines = _go_lines(page, "#search-panel")
+    assert lines[0]["label"] == "2026년 12월 25일 (금)" and lines[0]["href"].startswith("/lectionary/2026-12-25"), lines
+    assert "성탄" in lines[0]["end"], lines
+    assert page.locator("#search-panel .search-go-search").inner_text().startswith('"2026년 12월 25일" 검색')
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.classList.contains('search-go-search')")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/lectionary/2026-12-25**", timeout=10_000)
+
+
+def test_go_lines_leave_out_a_date_that_does_not_exist(mobile_context):
+    """없는 날짜(「2월 30일」)는 줄을 두지 않는다(ADR-091 §6)."""
+    page = mobile_context.new_page()
+    _type_in_page(page, "2월 30일")
+    page.wait_for_timeout(1500)
+    assert [l for l in _go_lines(page, "#search-inpage-panel") if l["href"].startswith("/lectionary/")] == []
+
+
+def test_search_guide_opens_in_the_panel_and_goes_back(mobile_context):
+    """최근 검색 아래의 「검색 방법」은 같은 패널 안에서 최근 검색 자리에 예시 다섯을 보이고, 뒤로 단추로 최근 검색에 돌아간다. 예시에는
+    `in:`이 없다(ADR-091 §7)."""
+    page = mobile_context.new_page()
+    page.goto(BASE_URL)
+    wait_app_ready(page)
+    page.evaluate("localStorage.setItem('bible-search-history', JSON.stringify([{ q: '사랑', ts: Date.now() }]))")
+    page.goto(f"{BASE_URL}/search")
+    page.locator("#search-inpage-panel .search-guide-link").click()
+    page.wait_for_selector("#search-inpage-panel .search-guide-head", timeout=5_000)
+    assert page.locator("#search-inpage-panel .search-recents").count() == 0
+    assert page.locator("#search-inpage-panel .search-example-q").all_inner_texts() == ["사랑", "창세 12", "창세 1:3", "성령강림", "12월 25일"]
+    assert page.evaluate("document.activeElement.classList.contains('search-guide-back')")
+    page.locator("#search-inpage-panel .search-guide-back").click()
+    page.wait_for_selector("#search-inpage-panel .search-recents", timeout=5_000)
+    assert page.evaluate("document.activeElement.classList.contains('search-guide-link')")
+    # 「창세 12」 예시는 그 장으로 바로 간다
+    page.locator("#search-inpage-panel .search-guide-link").click()
+    page.locator("#search-inpage-panel .search-example-btn", has_text="창세 12").click()
+    page.wait_for_url("**/gen/12", timeout=10_000)
+
+
+def test_slash_and_question_keys_open_the_search_field(desktop_context):
+    """큰 화면에서 「/」는 상단 바의 검색 창으로 포커스를 옮기고 패널을 연다. 「?」는 검색 방법을 연다. 글을 쓰는 칸에 포커스가 있으면
+    글자로 들어간다(ADR-091 §8)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
+    page.locator("body").press("/")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    assert page.input_value("#search-input") == ""
+    page.wait_for_selector("#search-panel:not([hidden]) .search-book-row", timeout=5_000)
+    # 검색 창 안에서는 「/」가 글자다
+    page.keyboard.type("/?")
+    assert page.input_value("#search-input") == "/?"
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#search-panel", state="hidden", timeout=5_000)
+    page.fill("#search-input", "")
+    page.evaluate("document.activeElement.blur()")
+    page.locator("body").press("?")
+    page.wait_for_selector("#search-panel:not([hidden]) .search-guide-head", timeout=5_000)
+    assert page.evaluate("document.activeElement.id") == "search-input"
+
+
+def test_pagination_shows_page_numbers_and_jumps(desktop_context):
+    """쪽 넘기기는 「이전」, 쪽 번호, 「다음」이다. 첫 쪽, 마지막 쪽, 지금 쪽의 앞뒤 두 쪽(큰 화면)을 보이고 사이는 「…」로 줄인다. 번호를
+    누르면 그 쪽으로 건너뛴다. 큰 화면에서는 화면 아래쪽에 붙는다(ADR-091 §4)."""
+    page = desktop_context.new_page()
+    _goto_search(page, "사랑")
+    pages = lambda: page.locator(".search-pages li").all_inner_texts()
+    shown = pages()
+    total = int(shown[-1])
+    assert shown == ["1", "2", "3", "4", "5", "…", str(total)], shown
+    assert page.locator(".search-page-prev").count() == 0
+    assert page.evaluate("getComputedStyle(document.querySelector('.search-pagination')).position") == "sticky"
+    page.locator(f".search-page[aria-label='{total}쪽']").click()
+    page.wait_for_url(f"**page={total}", timeout=10_000)
+    page.wait_for_function(f"() => document.querySelector('.search-page-current')?.textContent === '{total}'", timeout=10_000)
+    assert page.locator(".search-page-next").count() == 0
+    assert pages() == ["1", "…", str(total - 4), str(total - 3), str(total - 2), str(total - 1), str(total)]
+
+
+def test_book_sheet_has_five_books_a_row_at_320px(browser):
+    """휴대폰의 책 선택 시트는 책 이름의 칸이 한 줄에 다섯 칸이다. 폭 320px에서도 칸이 넘치지 않는다(ADR-091 §2)."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 568}, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/search")
+        page.locator("#search-inpage-panel .search-book-row").click(timeout=20_000)
+        page.wait_for_selector("#book-filter-sheet:not([hidden]) .book-filter-option", timeout=20_000)
+        page.wait_for_timeout(400)
+        rows = page.evaluate("""() => {
+            const opts = [...document.querySelectorAll('#book-filter-sheet .book-filter-panel:not([hidden]) .book-filter-option')];
+            const tops = new Map();
+            for (const o of opts) { const r = o.getBoundingClientRect(); const t = Math.round(r.top); tops.set(t, (tops.get(t) || 0) + 1); }
+            const sheet = document.getElementById('book-filter-sheet').getBoundingClientRect();
+            return { perRow: [...tops.values()], fits: opts.every((o) => { const r = o.getBoundingClientRect(); return r.left >= sheet.left && r.right <= sheet.right + 0.5; }),
+                     overflow: opts.some((o) => o.scrollWidth > o.clientWidth + 1) };
+        }""")
+        assert rows["perRow"][0] == 5 and all(n == 5 for n in rows["perRow"][:-1]), rows
+        assert rows["fits"], rows
+    finally:
+        ctx.close()

@@ -1771,12 +1771,12 @@ html:has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week
    단추를 가려진 것으로 보고 페이지를 수백 px 스크롤했다. 그러면 앞 달 묶음이 상단 바 아래로 와서 상단 바의 달과 「월간으로 보기」가 앞 달로
    바뀌었다(known-issues §56, §86). 상단 바 안의 요소는 보이게 할 자리(스크롤 여백, `scroll-margin`)를 위 여백만큼 아래로 옮겨 이미 보이는 것으로
    치게 한다. 위 여백을 0으로 두지 않는 것은 스크롤 고정이 상단 바에 가려진 줄을 기준으로 삼지 않게 하는 여백이라서다. 상단 바 안의 스크롤
-   상자(최근 검색어 #search-history)와 그 안은 뺀다. 그 상자 안에서 보이게 할 자리가 옮겨지면 화살표로 고른 항목이 상자 밖으로 가려진다(코드
+   상자(검색 창 아래 패널 #search-panel)와 그 안은 뺀다. 그 상자 안에서 보이게 할 자리가 옮겨지면 화살표로 고른 항목이 상자 밖으로 가려진다(코드
    리뷰 2026-12-05). 상단 바에 스크롤 상자를 더하면 여기서도 뺀다(e2e가 상단 바의 스크롤 상자를 모두 찾아 본다).
    글을 쓰는 칸(검색)에 포커스가 갈 때와 그 칸에 글을 쓸 때는 Chromium이 이 자리를 쓰지 않고 글자 커서를 보이게 스크롤해, 그 칸에 포커스가
    있는 동안만 위 여백을 없앤다. 그동안은 스크롤 고정이 상단 바에 가려진 줄을 기준으로 삼을 수 있다(구현하며 정함 2026-12-05,
    topics/liturgical.md 「캘린더 목록 보기」) */
-html:has(.cal-list) #sticky-group :not(#search-history, #search-history *) {
+html:has(.cal-list) #sticky-group :not(#search-panel, #search-panel *) {
   scroll-margin-top: calc(-1 * (var(--top-bar-h) + var(--cal-week-h) + 8px));
   scroll-margin-bottom: calc(var(--top-bar-h) + var(--cal-week-h) + 8px);
 }
@@ -2428,17 +2428,27 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   .drop-backing { transition: none; }
 }
 
-/* In-page search input (mirrors the header #search-bar, used in #app). */
+/* In-page search input (mirrors the header #search-bar, used in #app). 모서리 12px, 비어 있으면 오른쪽 끝에 「/」 키 표시(ADR-091 §1) */
 #search-inpage-bar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  padding: 0 var(--space-3);
+  border-radius: var(--radius-lg);
+  padding: 0 var(--space-1) 0 var(--space-3);
   height: var(--touch-target, 44px);
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-2);
+}
+#search-inpage-bar:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+#search-inpage-bar .search-field-icon {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--text-secondary);
 }
 
 #search-inpage-input {
@@ -2468,8 +2478,8 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   font-size: var(--font-lg);
   line-height: 1;
   cursor: pointer;
-  width: var(--icon-btn-touch, 32px);
-  height: var(--icon-btn-touch, 32px);
+  width: var(--touch-target, 44px);
+  height: var(--touch-target, 44px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2477,6 +2487,7 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 /* ID 선택자 display 가 UA [hidden] 을 이기므로 명시적 hidden 규칙 필요
    (JS 가 빈 쿼리일 때 hidden 토글). */
 #search-inpage-clear[hidden] { display: none; }
+#search-inpage-bar .search-key-hint { margin-right: var(--space-2); }
 
 /* ── Drive sync settings UI ── */
 
@@ -3418,10 +3429,13 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
 
 /* ── Search Bar (Desktop inline) ── */
 /* The width follows the window so the top bar's three cells fit on a narrow desktop (ADR-043 §8). On focus the
-   field widens leftward over the title with an equal negative margin, so the side cells and centred title stay put. */
+   field widens leftward over the title with an equal negative margin, so the side cells and centred title stay put.
+   안에는 돋보기, 입력 칸, 「/」 키 표시나 지우기만 둔다(ADR-091 §1). */
 #search-bar {
   --search-w: min(24vw, 18rem);
   position: relative;
+  display: flex;
+  align-items: center;
   width: var(--search-w);
   transition: width var(--duration-base) ease, margin-inline-start var(--duration-base) ease;
 }
@@ -3435,30 +3449,32 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   #search-bar { transition: none; }
 }
 
+#search-bar > .search-field-icon {
+  position: absolute;
+  left: var(--space-3);
+  top: 50%;
+  width: 1.05rem;
+  height: 1.05rem;
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
 #search-input {
-  width: 100%;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 4rem;
   font-family: inherit;
   font-size: var(--font-sm);
-  /* 6rem holds the history and clear buttons with a 4px gap between them. */
-  padding: var(--space-3) 6rem var(--space-3) var(--space-3);
+  padding: var(--space-3) 3.25rem var(--space-3) 2.4rem;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   background: var(--bg-card);
   color: var(--text);
   outline: none;
   line-height: var(--leading-tight);
   min-height: 44px;
   box-sizing: border-box;
-}
-
-/* Trim padding when action buttons are hidden. JS keeps the data-*-hidden flags in step with the buttons. */
-#search-bar[data-clear-hidden="true"] #search-input,
-#search-bar[data-history-hidden="true"]:not([data-clear-hidden="true"]) #search-input {
-  padding-right: 3.25rem;
-}
-
-#search-bar[data-clear-hidden="true"][data-history-hidden="true"] #search-input {
-  padding-right: var(--space-3);
 }
 
 #search-input::-webkit-search-cancel-button {
@@ -3476,10 +3492,10 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
-#search-clear,
-#search-history-toggle {
+#search-clear {
   position: absolute;
   top: 50%;
+  right: 0.25rem;
   transform: translateY(-50%);
   width: 44px;
   height: 44px;
@@ -3496,159 +3512,338 @@ button.cal-picker-title:focus-visible { background: var(--bg-card); }
   padding: 0;
 }
 
-/* The ID rules above set display: flex, which beats the user agent's [hidden] rule. */
-#search-clear[hidden],
-#search-history-toggle[hidden] {
+/* The ID rule above sets display: flex, which beats the user agent's [hidden] rule. */
+#search-clear[hidden] {
   display: none;
 }
 
-#search-clear { right: 0.25rem; }
-#search-history-toggle { right: 3.25rem; }
-#search-bar[data-clear-hidden="true"] #search-history-toggle { right: 0.25rem; }
-
 @media (hover: hover) {
-  #search-clear:hover,
-  #search-history-toggle:hover {
+  #search-clear:hover {
     color: var(--accent);
     background: color-mix(in srgb, var(--accent) 8%, transparent);
   }
 }
 
-#search-clear:focus-visible,
-#search-history-toggle:focus-visible {
+#search-clear:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
-#search-history-toggle[aria-expanded="true"] {
-  color: var(--accent);
+/* 「/」 키 표시: 검색 창이 비었을 때만(ADR-091 §1) */
+#search-bar > .search-key-hint {
+  position: absolute;
+  right: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
+#search-bar:not([data-clear-hidden="true"]) > .search-key-hint,
+.search-key-hint[hidden] { display: none; }
 
-/* ── Search field funnel (ADR-033, ADR-049 §1) ─────────────────────────────
-   The book-picker funnel leads each search field; the chosen books are pills under it (.scope-row). */
-.token-zone {
-  display: flex;
-  align-items: center;
-  align-self: stretch;
-  flex: 0 0 auto;
-}
-.token-zone[hidden] { display: none; }
-
-/* Flex row so the funnel sits inline with the input; the absolute clear and history buttons are unaffected. */
-#search-bar { display: flex; align-items: center; }
-#search-bar #search-input { flex: 1 1 auto; width: auto; min-width: 4rem; }
-
-/* Funnel (book picker) — leading icon button inside the field. */
-.token-funnel {
-  position: relative;
-  flex: 0 0 auto;
+/* 키 표시(「/」, 「?」, 「Enter」, 「Esc」). 키보드가 있는 기기에서만 본다. 「/」는 검색 창의 자리라 늘 보인다(ADR-091 §1, §8) */
+.search-kbd,
+.search-key-hint {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.9rem;
-  height: 1.9rem;
-  margin-right: 0.15rem;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  border-radius: var(--radius-pill);
-}
-
-/* A transparent overlay widens the tap area to --touch-target (ADR-028). */
-.token-funnel::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: var(--touch-target);
-  height: var(--touch-target);
-  transform: translate(-50%, -50%);
-}
-.token-funnel.active { color: var(--accent); }
-@media (hover: hover) {
-  .token-funnel:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-}
-.token-funnel:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent);
-}
-.token-funnel-icon { width: 1.05rem; height: 1.05rem; }
-
-/* ── Book pills under the search field (ADR-049) ──
-   알약 안의 이름 부분(.scope-pill-main)과 ×(.scope-pill-remove)는 따로 누르는 자리다. 결과가 없는 책은 흐리게 둔다(§4). */
-.scope-row[hidden] { display: none; }
-.scope-pill-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-4);
-  padding: 0;
-  list-style: none;
-}
-.scope-pill {
-  display: inline-flex;
-  align-items: stretch;
-  min-height: var(--touch-target);
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.3rem;
+  box-sizing: border-box;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-xs);
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--font-xs);
+  line-height: 1;
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  .search-kbd,
+  .search-keys { display: none; }
+}
+
+/* ── The panel under a search field (ADR-091 §1) ──
+   상단 바의 검색 창 아래에서는 떠 있는 팝오버(.search-panel-popover), 휴대폰의 위쪽 입력창 아래에서는 화면 안의 줄(.search-panel-inline)이다. */
+.search-panel[hidden] { display: none; }
+.search-panel-popover {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 50;
+  width: max(100%, min(26rem, calc(100vw - 2rem)));
+  max-height: min(70vh, 34rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  box-sizing: border-box;
+  padding: var(--space-2);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 18%, transparent);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  text-align: left;
+}
+.search-panel-popover .search-examples { max-width: none; margin-top: var(--space-2); }
+.search-panel-popover .search-examples-heading { text-align: left; padding: 0 var(--space-1); }
+
+/* 「책 선택」 줄(ADR-091 §2): 오른쪽에 고른 책의 짧은 이름이나 「모든 책」 */
+.search-book-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-2);
+  margin-bottom: var(--space-2);
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: none;
   color: var(--text);
+  font-family: inherit;
   font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.search-book-row-label { font-weight: 600; flex: none; }
+.search-book-row-books {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.scope-pill-main {
+.search-book-row-chev { flex: none; color: var(--text-secondary); font-size: var(--font-lg); line-height: 1; }
+.search-pick-icon { flex: none; width: 1rem; height: 1rem; color: var(--text-secondary); }
+.search-book-row:focus-visible {
+  outline: none;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.search-book-row:active { opacity: 0.7; }
+@media (hover: hover) {
+  .search-book-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+}
+
+/* 「검색 방법」 줄과 그 화면(ADR-091 §7) */
+.search-guide-link {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-1) 0 var(--space-4);
-  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
-  color: inherit;
-  text-decoration: none;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+  margin: var(--space-2) auto 0;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
 }
-/* 「전체」에는 ×가 없어 오른쪽도 둥글고 여백이 같다 */
-.scope-pill-all .scope-pill-main { padding-right: var(--space-4); border-radius: var(--radius-pill); }
-a.scope-pill-main:focus-visible { background: var(--bg-card); }
-.scope-pill-remove {
+.search-panel-inline .search-guide-link { display: flex; }
+.search-guide-link:focus-visible { outline: none; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text); }
+@media (hover: hover) {
+  .search-guide-link:hover { color: var(--text); }
+}
+.search-guide-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--touch-target);
+}
+.search-guide-title { flex: 1 1 auto; margin: 0; font-size: var(--font-sm); font-weight: 600; color: var(--text); }
+.search-guide-back {
+  flex: none;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  margin-left: calc(-1 * var(--space-2));
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--touch-target);
-  padding: 0 var(--space-1) 0 0;
   border: none;
-  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  border-radius: 50%;
   background: none;
-  color: var(--text-secondary);
-  font-size: var(--font-lg);
+  color: var(--text);
+  font-size: var(--font-xl);
   line-height: 1;
   cursor: pointer;
 }
-.scope-pill-remove:focus-visible { background: var(--bg-card); color: var(--text); }
-.scope-pill-current {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--bg);
-  font-weight: 500;
-}
-.scope-pill-current .search-pill-count,
-.scope-pill-current .scope-pill-remove { color: var(--bg); }
-.scope-pill-current a.scope-pill-main:focus-visible,
-.scope-pill-current .scope-pill-remove:focus-visible { background: color-mix(in srgb, var(--bg) 18%, transparent); color: var(--bg); }
-/* 누르는 동안 흐리게 해 눌린 것을 알린다(DESIGN.md 「활성 피드백」) */
-a.scope-pill-main:active,
-.scope-pill-remove:active { opacity: 0.7; }
-/* 호버의 바탕은 호버할 수 있는 기기에서만 그린다(DESIGN.md 「포인터 분기」). iOS는 누른 자리에 :hover를 남긴다. */
+.search-guide-back:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
 @media (hover: hover) {
-  a.scope-pill-main:hover { background: var(--bg-card); }
-  .scope-pill-remove:hover { background: var(--bg-card); color: var(--text); }
-  .scope-pill-current a.scope-pill-main:hover,
-  .scope-pill-current .scope-pill-remove:hover { background: color-mix(in srgb, var(--bg) 18%, transparent); color: var(--bg); }
+  .search-guide-back:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 }
-.scope-pill-empty .scope-pill-main,
-.scope-pill-empty .search-pill-count { color: var(--text-tertiary); }
-/* 「모두 지우기」(§3): 결과를 거르는 알약으로 읽히지 않게 테두리 없이 밑줄 글자로 둔다. */
-.scope-clear { display: inline-flex; }
+.search-panel .search-guide-head + .search-examples { margin-top: var(--space-1); max-width: none; }
+.search-guide-note {
+  margin: var(--space-3) var(--space-1) 0;
+  font-size: var(--font-xs);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+}
+
+/* 「바로 가기」 줄(ADR-091 §5) */
+.search-go-heading {
+  margin: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.search-go-list { list-style: none; margin: 0; padding: 0; }
+.search-go-list > li + li { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.search-go-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--touch-target);
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--font-base);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.search-go-search { font-weight: 600; }
+.search-go-icon { flex: none; width: 1.05rem; height: 1.05rem; color: var(--text-secondary); }
+/* 이름은 좁은 화면에서 두 줄로 넘어간다(「2027년 1월 6일 (수)」를 자르지 않는다). 줄 끝의 글은 한 줄이다 */
+.search-go-label { flex: 1 1 auto; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; line-height: var(--leading-snug); }
+.search-go-end { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-xs); color: var(--text-secondary); }
+.search-go-row:focus,
+.search-go-row:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+/* Enter 표시는 켜진 줄에만 있다. 검색 창에 포커스가 있는 동안은 「검색」 줄이 켜진 줄이다(ADR-091 §5) */
+.search-go-row > .search-kbd { visibility: hidden; }
+.search-go-row:focus > .search-kbd,
+#search-bar:has(#search-input:focus) .search-go-search > .search-kbd { visibility: visible; }
+#search-bar:has(#search-input:focus) .search-go-search { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.search-go-row:active { opacity: 0.7; }
+@media (hover: hover) {
+  .search-go-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+}
+.search-keys {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-2) var(--space-2) var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+}
+.search-panel-inline .search-go { margin-bottom: var(--space-3); }
+
+/* ── The results' tab row (ADR-091 §2, §3) ──
+   묶음이나 고른 책의 밑줄 탭과 오른쪽 끝의 「책 선택」 단추. 탭이 넘치면 탭만 옆으로 밀어 보고 단추는 그 자리에 남는다. */
+.search-tabrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.search-tabs-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.search-tabs-scroll::-webkit-scrollbar { display: none; }
+.search-tabs.top-tabs { margin: 0; padding: 0; max-width: none; }
+.search-tabs .top-tab {
+  flex: 0 0 auto;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+  gap: var(--space-1);
+}
+.search-tabs .top-tab.is-active::after { left: var(--space-2); right: var(--space-2); }
+.search-tabs .search-pill-count { font-weight: 400; font-size: var(--font-xs); }
+/* 책 탭: 이름 부분과 ×는 따로 누르는 자리다(ADR-049 §3) */
+.search-book-tab { padding-right: 0; }
+.search-tab-main {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: stretch;
+  color: inherit;
+  text-decoration: none;
+}
+.search-tab-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  width: 2rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-tertiary);
+  font-size: var(--font-base);
+  line-height: 1;
+  cursor: pointer;
+}
+.search-tab-remove:focus-visible,
+a.search-tab-main:focus-visible,
+a.search-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+a.search-tab-main:active,
+.search-tab-remove:active { opacity: 0.7; }
+/* 마우스를 올린 동안 바탕을 옅게 칠한다. 호버할 수 있는 기기에서만 그린다(DESIGN.md 「포인터 분기」. iOS는 누른 자리에 :hover를 남긴다) */
+@media (hover: hover) {
+  .search-tab-remove:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  a.search-tab:hover,
+  a.search-tab-main:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+}
+a.search-tab:active { opacity: 0.7; }
+.search-tab-empty .search-tab-main,
+.search-tab-empty .search-pill-count { color: var(--text-tertiary); }
+.search-pick-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 36px;
+  margin: var(--space-1) 0;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* 누를 자리는 44px로 넓힌다(ADR-014 D3) */
+.search-pick-btn { position: relative; }
+.search-pick-btn::after { content: ""; position: absolute; inset: -4px 0; }
+.search-pick-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.search-pick-btn:active { opacity: 0.7; }
+@media (hover: hover) {
+  .search-pick-btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+}
+/* 결과 수의 줄과 그 오른쪽 끝의 「모두 지우기」(ADR-091 §3) */
+.search-count-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.search-count-row .search-count { margin-bottom: 0; }
 .scope-clear-btn {
+  flex: none;
   min-height: var(--touch-target);
   padding: 0 var(--space-2);
   border: none;
@@ -3668,140 +3863,7 @@ a.scope-pill-main:active,
   .scope-clear-btn:hover { background: var(--bg-card); color: var(--text); }
 }
 
-/* ── Search history panel ── */
-#search-history {
-  list-style: none;
-  margin: 0;
-  padding: var(--space-1) 0;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 18%, transparent);
-  max-height: 60vh;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  position: absolute;
-  top: calc(100% + 0.4rem);
-  left: 0;
-  right: 0;
-  z-index: 50;
-}
-
-.search-history-item {
-  display: flex;
-  align-items: stretch;
-  min-height: 44px;
-}
-
-.search-history-item-select {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  padding: 0 var(--space-4);
-  font: inherit;
-  font-size: var(--font-base);
-  color: var(--text);
-  background: none;
-  border: none;
-  border-radius: 0;
-  text-align: left;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-height: 44px;
-}
-
-.search-history-item-select[aria-selected="true"] {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-@media (hover: hover) {
-  .search-history-item-select:hover {
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
-}
-
-.search-history-item-select:focus-visible {
-  outline: none;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 50%, transparent);
-}
-
-.search-history-item-remove {
-  flex-shrink: 0;
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--font-lg);
-  line-height: 1;
-  color: var(--text-secondary);
-  background: none;
-  border: none;
-  border-radius: 50%;
-  cursor: pointer;
-  padding: 0;
-  margin-right: var(--space-1);
-}
-
-@media (hover: hover) {
-  .search-history-item-remove:hover {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-  }
-}
-
-.search-history-item-remove:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent);
-}
-
-.search-history-more,
-.search-history-clear {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  font: inherit;
-  font-size: var(--font-sm);
-  background: none;
-  border: none;
-  text-align: center;
-  cursor: pointer;
-}
-
-.search-history-more {
-  color: var(--accent);
-  border-top: 1px dashed var(--border);
-}
-
-.search-history-clear {
-  color: var(--text-secondary);
-  border-top: 1px solid var(--border);
-}
-
-@media (hover: hover) {
-  .search-history-more:hover,
-  .search-history-clear:hover {
-    background: color-mix(in srgb, var(--accent) 6%, transparent);
-  }
-
-  .search-history-clear:hover { color: var(--accent); }
-}
-
-.search-history-more:focus-visible,
-.search-history-clear:focus-visible {
-  outline: none;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-/* ── Recent searches (empty-query view) ── */
-.search-empty-dynamic {
-  display: block;
-}
+/* ── Recent searches (the panel under the search field, ADR-091 §1) ── */
 
 .search-recents {
   margin-top: var(--space-2);
@@ -4110,12 +4172,12 @@ a.scope-pill-main:active,
   white-space: pre;
 }
 
-/* Chip grid so a whole division fits in a few rows. */
+/* 책 이름의 칸은 한 줄에 다섯 칸이다(ADR-091 §2). 짧은 이름이 같은 폭에 놓여 훑어보기 쉽다 */
 .book-filter-list {
   list-style: none;
   margin: 0;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--space-2);
   padding: 0 var(--space-4);
 }
@@ -4125,14 +4187,15 @@ a.scope-pill-main:active,
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
   min-height: var(--touch-target);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-1);
   font-family: inherit;
   font-size: var(--font-sm);
   color: var(--text);
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -4164,6 +4227,10 @@ a.scope-pill-main:active,
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
 }
+
+/* 구약 탭 안의 외경: 이름의 색을 달리한다(ADR-091 §2, 값은 docs/design/seasonal-visual-system.md 「기능 색」의 제안) */
+.book-filter-option.is-deutero:not([aria-selected="true"]) { color: #8a5a1c; }
+[data-theme="dark"] .book-filter-option.is-deutero:not([aria-selected="true"]) { color: #d9a86a; }
 
 /* 다섯 권을 고른 뒤의 나머지 책(ADR-033 「책은 5권까지」) */
 .book-filter-option[aria-disabled="true"] {
@@ -4896,9 +4963,10 @@ a.scope-pill-main:active,
 }
 .search-example-q {
   flex: none;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: inherit;
   font-size: var(--font-sm);
-  color: var(--accent);
+  font-weight: 600;
+  color: var(--text);
 }
 .search-example-desc {
   font-size: var(--font-sm);
@@ -5022,34 +5090,78 @@ mark.search-highlight--cut-start {
   background: rgba(196, 154, 108, 0.12);
 }
 
-/* ── Search Pagination ── */
+/* ── Search Pagination (ADR-091 §4) ──
+   「이전」, 쪽 번호, 「다음」. 지금 쪽은 채운 칸이다. 큰 화면에서는 화면 아래쪽에 붙는다(sticky). */
 .search-pagination {
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
+  gap: var(--space-1);
   margin-top: var(--space-6);
-  padding-top: var(--space-4);
+  padding: var(--space-3) 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 }
-
-.search-pagination a {
-  color: var(--accent);
-  text-decoration: none;
-  font-size: var(--font-sm);
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--border);
+.search-pages {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.search-page,
+.search-page-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  min-width: 2.25rem;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-2);
   border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
   transition: background var(--duration-fast);
 }
-
+.search-page-step { border: 1px solid var(--border); padding: 0 var(--space-3); }
+.search-page-current {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+  outline: none;
+}
+.search-page-gap { display: inline-block; min-width: 1rem; text-align: center; color: var(--text-secondary); }
+a.search-page:focus-visible,
+.search-page-step:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.search-page-current:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 /* 호버의 채움은 호버할 수 있는 기기에서만 그린다(DESIGN.md 「포인터 분기」). iOS는 누른 자리에 :hover를 남긴다. */
 @media (hover: hover) {
-  .search-pagination a:hover {
-    background: var(--accent);
-    color: var(--bg);
-    border-color: var(--accent);
+  a.search-page:hover,
+  .search-page-step:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+}
+a.search-page:active,
+.search-page-step:active { opacity: 0.7; }
+/* 휴대폰: 「이전」, 「다음」은 화살표만 보이고(이름은 「이전 쪽」, 「다음 쪽」) 칸을 줄여 폭 320px에도 한 줄에 들어간다 */
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  .search-pagination:has(.search-page-prev):has(.search-page-next) .search-page-step-label { display: none; }
+  .search-page,
+  .search-page-step { min-width: 2rem; padding: 0 var(--space-1); }
+  .search-page-step { padding: 0 var(--space-2); }
+}
+/* 큰 화면: 화면 아래쪽에 붙는다(ADR-091 §4) */
+@media (min-width: 700px) and (min-height: 600px) {
+  .search-pagination {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin-top: var(--space-4);
+    background: var(--bg);
+    border-top: 1px solid var(--border);
   }
 }
-.search-pagination a:active { opacity: 0.7; }
 
 /* ── Lectionary results (ADR-044 §1, docs/design/lectionary-search.md §9) ── */
 /* 답 카드와 그 아래 결과 사이 */
@@ -5057,41 +5169,8 @@ mark.search-highlight--cut-start {
 /* 없는 장의 알림은 구절 바로가기 카드(.ref-match-item)와 같은 간격을 둔다 */
 .search-alert-item { margin-bottom: var(--space-4); }
 
-/* 「성서 본문」과 「전례일」 알약(DESIGN.md §2) */
-.search-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-3);
-  padding: 0;
-  list-style: none;
-}
-.search-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--touch-target);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  color: var(--text);
-  font-size: var(--font-sm);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.search-pill:focus-visible { background: var(--bg-card); }
-@media (hover: hover) {
-  .search-pill:hover { background: var(--bg-card); }
-}
-.search-pill:active { opacity: 0.7; }
+/* 결과 수(탭의 「709」) */
 .search-pill-count { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.search-pill[aria-current="true"] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--bg);
-  font-weight: 500;
-}
-.search-pill[aria-current="true"] .search-pill-count { color: var(--bg); }
 
 /* 검색어를 어떻게 읽었는지(비슷한 말), 책 이름만 친 검색어의 Enter 안내 */
 .search-note {
@@ -5194,10 +5273,6 @@ mark.search-highlight--cut-start {
 }
 .search-local-pick-btn:disabled { opacity: 0.35; cursor: default; }
 
-.search-page-info {
-  font-size: var(--font-xs);
-  color: var(--text-secondary);
-}
 
 /* ── Main ── */
 #app {
@@ -10030,7 +10105,5 @@ body.bm-select-active .bm-reading-folder a {
 .audio-sheet-prev:active,
 .audio-sheet-next:active,
 #search-clear:active,
-#search-history-toggle:active,
-.token-funnel:active,
 .title-bookmark-btn:active,
 .cache-clear-btn:active:not(:disabled) { opacity: 0.7; }

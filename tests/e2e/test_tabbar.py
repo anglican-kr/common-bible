@@ -236,16 +236,16 @@ def test_paging_after_a_resize_keeps_the_page_size(desktop_context):
         seen |= set(now)
 
 
-def test_inpage_clear_lowers_the_keyboard_and_focuses_the_funnel(mobile_context):
+def test_inpage_clear_lowers_the_keyboard_and_focuses_the_book_row(mobile_context):
     """위쪽 입력창의 검색어 지우기(⊗)는 키보드를 내린다. 결과를 보던 중에 지워도, 입력 중에 지워도, 키보드로 단추를 눌러도 최근 검색
-    화면으로 돌아가고, 포커스는 다시 그린 입력창의 깔때기로 간다. 손가락이나 마우스로 눌렀으면 깔때기에 포커스 테두리를 그리지 않고,
-    키보드로 눌렀으면 그린다(ADR-048 §4)."""
+    화면으로 돌아가고, 포커스는 다시 그린 화면의 「책 선택」 줄로 간다(ADR-091 §9). 손가락이나 마우스로 눌렀으면 그 줄에 포커스
+    테두리를 그리지 않고, 키보드로 눌렀으면 그린다(ADR-048 §4)."""
     page = mobile_context.new_page()
     page.goto(BASE_URL)
     wait_app_ready(page)
     page.locator("#tab-search").click()
     page.wait_for_selector("#search-inpage-input", timeout=5_000)
-    funnel_focused = "() => !!document.activeElement?.matches('#search-inpage-bar .token-funnel')"
+    funnel_focused = "() => !!document.activeElement?.matches('#search-inpage-panel .search-book-row')"
     ring = "() => !!document.activeElement?.matches(':focus-visible')"
     where = "() => document.activeElement?.outerHTML.slice(0, 120)"
 
@@ -259,9 +259,9 @@ def test_inpage_clear_lowers_the_keyboard_and_focuses_the_funnel(mobile_context)
     page.wait_for_selector("#app .search-recents", timeout=5_000)
     page.wait_for_function(funnel_focused, timeout=5_000)
     assert page.input_value("#search-inpage-input") == ""
-    assert not page.evaluate(ring), "마우스로 눌렀으면 깔때기에 포커스 테두리가 없다"
+    assert not page.evaluate(ring), "마우스로 눌렀으면 「책 선택」에 포커스 테두리가 없다"
 
-    # 입력 중. 누르는 사이에 입력의 포커스가 먼저 빠지지 않고(pointerdown의 기본 동작을 막는다), 다시 그린 뒤 깔때기에 있다
+    # 입력 중. 누르는 사이에 입력의 포커스가 먼저 빠지지 않고(pointerdown의 기본 동작을 막는다), 다시 그린 뒤 「책 선택」 줄에 있다
     page.fill("#search-inpage-input", "사랑")
     page.evaluate("""() => {
         document.addEventListener('click', () => { window.__focusAtClick = document.activeElement?.id; }, { capture: true, once: true });
@@ -270,7 +270,7 @@ def test_inpage_clear_lowers_the_keyboard_and_focuses_the_funnel(mobile_context)
     assert page.evaluate("() => window.__focusAtClick") == "search-inpage-input", "누르는 사이에 입력의 포커스가 빠지지 않는다"
     page.wait_for_function(funnel_focused, timeout=5_000)
     assert page.input_value("#search-inpage-input") == ""
-    assert not page.evaluate(ring), "마우스로 눌렀으면 깔때기에 포커스 테두리가 없다"
+    assert not page.evaluate(ring), "마우스로 눌렀으면 「책 선택」에 포커스 테두리가 없다"
 
     # 키보드로 단추를 눌러도 같다(지우기 단추는 숨겨져 포커스가 그 자리에 남을 수 없다). 테두리가 옮겨 간 자리를 보인다
     page.fill("#search-inpage-input", "목자")
@@ -278,31 +278,34 @@ def test_inpage_clear_lowers_the_keyboard_and_focuses_the_funnel(mobile_context)
     page.keyboard.press("Enter")
     page.wait_for_function(funnel_focused, timeout=5_000)
     assert page.input_value("#search-inpage-input") == ""
-    assert page.evaluate(ring), "키보드로 눌렀으면 깔때기에 포커스 테두리가 있다"
+    assert page.evaluate(ring), "키보드로 눌렀으면 「책 선택」에 포커스 테두리가 있다"
 
 
-# 깔때기는 ADD_STYLE_RULE로 숨긴다. 숨길 깔때기는 선택자로 고른다(옛 깔때기에는 data-old를 붙인다)
+# 「책 선택」은 ADD_STYLE_RULE로 숨긴다. 결과 화면의 것은 탭 줄의 단추(.search-pick-btn, 옛 것), ⊗ 뒤에 다시 그린 최근 검색
+# 화면의 것은 패널의 줄(.search-book-row, 새 것)이다(ADR-091 §9)
 HOME_FOCUSED = "() => !!document.activeElement?.matches('#tab-bar [data-tab=\"home\"]')"
-NEW_FUNNEL_FOCUSED = "() => !!document.activeElement?.matches('#search-inpage-bar .token-funnel:not([data-old])')"
+NEW_FUNNEL_FOCUSED = "() => !!document.activeElement?.matches('#search-inpage-panel .search-book-row')"
+OLD_PICK = "#app .search-pick-btn"
+NEW_PICK = "#search-inpage-panel .search-book-row"
 
 
 def _search_then_mark_old_funnel(page):
-    """찾아서 위쪽 입력창을 그린 뒤, 지금 깔때기에 data-old를 붙인다. 이어서 ⊗를 누르면 최근 검색 화면이 입력창을 다시 그린다."""
+    """찾아서 결과 화면(탭 줄의 「책 선택」 단추)을 그린다. 이어서 ⊗를 누르면 최근 검색 화면이 「책 선택」 줄을 그린다."""
     page.goto(f"{BASE_URL}/search")
     wait_app_ready(page)
     page.fill("#search-inpage-input", "사랑")
     page.press("#search-inpage-input", "Enter")
     page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '사랑'", timeout=10_000)
     page.wait_for_selector("#search-inpage-clear:not([hidden])", timeout=10_000)
-    page.evaluate("() => document.querySelector('#search-inpage-bar .token-funnel').setAttribute('data-old', '')")
+    page.wait_for_selector(OLD_PICK, timeout=10_000)
 
 
 def test_inpage_clear_focuses_the_home_tab_when_the_funnel_cannot_take_focus(mobile_context):
-    """옛 깔때기도 다시 그린 깔때기도 포커스를 받지 못하면 ⊗는 포커스를 홈 탭으로 옮긴다. 페이지 맨 앞으로 떨어뜨리지 않는다
+    """옛 「책 선택」도 다시 그린 「책 선택」도 포커스를 받지 못하면 ⊗는 포커스를 홈 탭으로 옮긴다. 페이지 맨 앞으로 떨어뜨리지 않는다
     (ADR-048 §4)."""
     page = mobile_context.new_page()
     _search_then_mark_old_funnel(page)
-    page.evaluate(ADD_STYLE_RULE, "#search-inpage-bar .token-funnel { display: none !important; }")
+    page.evaluate(ADD_STYLE_RULE, f"{OLD_PICK}, {NEW_PICK} {{ display: none !important; }}")
     page.locator("#search-inpage-clear").click()
     page.wait_for_function("() => !new URLSearchParams(location.search).get('q')", timeout=5_000)
     page.wait_for_function(HOME_FOCUSED, timeout=5_000)
@@ -310,15 +313,15 @@ def test_inpage_clear_focuses_the_home_tab_when_the_funnel_cannot_take_focus(mob
 
 
 def test_inpage_clear_gives_focus_back_to_the_new_funnel(mobile_context):
-    """⊗를 누른 순간 옛 깔때기만 포커스를 받지 못하면 홈 탭이 잠시 받고, 최근 검색 화면이 입력창을 다시 그리면 새 깔때기가 포커스를
+    """⊗를 누른 순간 옛 「책 선택」만 포커스를 받지 못하면 홈 탭이 잠시 받고, 최근 검색 화면이 입력창을 다시 그리면 새 「책 선택」가 포커스를
     가져간다(ADR-048 §4, #616 리뷰). 홈 탭에 남던 때가 있었다."""
     page = mobile_context.new_page()
     _search_then_mark_old_funnel(page)
-    page.evaluate(ADD_STYLE_RULE, "#search-inpage-bar .token-funnel[data-old] { display: none !important; }")
+    page.evaluate(ADD_STYLE_RULE, f"{OLD_PICK} {{ display: none !important; }}")
     page.evaluate("""() => {
         window.__focusLog = [];
         document.addEventListener('focusin', (e) => __focusLog.push(
-            e.target.matches('#tab-bar [data-tab="home"]') ? 'home' : e.target.matches('.token-funnel') ? 'funnel' : e.target.id));
+            e.target.matches('#tab-bar [data-tab="home"]') ? 'home' : e.target.matches('.search-book-row') ? 'funnel' : e.target.id));
     }""")
     page.locator("#search-inpage-clear").click()
     page.wait_for_function(NEW_FUNNEL_FOCUSED, timeout=5_000)
@@ -327,10 +330,10 @@ def test_inpage_clear_gives_focus_back_to_the_new_funnel(mobile_context):
 
 
 def test_inpage_clear_focuses_the_home_tab_when_the_new_funnel_cannot_take_focus(mobile_context):
-    """옛 깔때기는 포커스를 받고 다시 그린 깔때기가 받지 못하면, 다시 그린 뒤에 포커스를 홈 탭으로 옮긴다(ADR-048 §4)."""
+    """옛 「책 선택」는 포커스를 받고 다시 그린 「책 선택」가 받지 못하면, 다시 그린 뒤에 포커스를 홈 탭으로 옮긴다(ADR-048 §4)."""
     page = mobile_context.new_page()
     _search_then_mark_old_funnel(page)
-    page.evaluate(ADD_STYLE_RULE, "#search-inpage-bar .token-funnel:not([data-old]) { display: none !important; }")
+    page.evaluate(ADD_STYLE_RULE, f"{NEW_PICK} {{ display: none !important; }}")
     page.locator("#search-inpage-clear").click()
     page.wait_for_function("() => !new URLSearchParams(location.search).get('q')", timeout=5_000)
     page.wait_for_function(HOME_FOCUSED, timeout=5_000)
@@ -338,12 +341,12 @@ def test_inpage_clear_focuses_the_home_tab_when_the_new_funnel_cannot_take_focus
 
 
 def test_inpage_escape_lowers_the_keyboard_when_nothing_can_take_focus(mobile_context):
-    """깔때기도 홈 탭도 포커스를 받지 못해도 Esc는 입력창의 포커스를 빼 키보드를 내린다. 친 글자는 그대로다(ADR-048 §5)."""
+    """「책 선택」도 홈 탭도 포커스를 받지 못해도 Esc는 입력창의 포커스를 빼 키보드를 내린다. 친 글자는 그대로다(ADR-048 §5)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/search")
     wait_app_ready(page)
     page.wait_for_selector("#search-inpage-input", timeout=5_000)
-    page.evaluate(ADD_STYLE_RULE, "#search-inpage-bar .token-funnel, #tab-dock { display: none !important; }")
+    page.evaluate(ADD_STYLE_RULE, f"{OLD_PICK}, {NEW_PICK}, #tab-dock {{ display: none !important; }}")
     page.fill("#search-inpage-input", "목자")
     page.keyboard.press("Escape")
     assert page.evaluate("() => document.activeElement?.id") != "search-inpage-input"
@@ -351,14 +354,14 @@ def test_inpage_escape_lowers_the_keyboard_when_nothing_can_take_focus(mobile_co
 
 
 def test_inpage_escape_lowers_the_keyboard_and_keeps_the_search(mobile_context):
-    """위쪽 입력창의 Esc는 키보드만 내린다. 검색어와 결과, 주소는 그대로이고 포커스는 깔때기로 간다. Chrome이 검색 입력창에서
+    """위쪽 입력창의 Esc는 키보드만 내린다. 검색어와 결과, 주소는 그대로이고 포커스는 결과의 「책 선택」 단추로 간다(ADR-091 §9). Chrome이 검색 입력창에서
     Esc로 검색어를 지우는 기본 동작은 막는다. 한글을 조합하는 중의 Esc는 건드리지 않는다(ADR-048 §5)."""
     page = mobile_context.new_page()
     page.goto(BASE_URL)
     wait_app_ready(page)
     page.locator("#tab-search").click()
     page.wait_for_selector("#search-inpage-input", timeout=5_000)
-    funnel_focused = "() => !!document.activeElement?.matches('#search-inpage-bar .token-funnel')"
+    funnel_focused = "() => !!document.activeElement?.matches('#app .search-pick-btn')"
     ring = "() => !!document.activeElement?.matches(':focus-visible')"
     query = "() => new URLSearchParams(location.search).get('q')"
 
@@ -369,7 +372,7 @@ def test_inpage_escape_lowers_the_keyboard_and_keeps_the_search(mobile_context):
     page.focus("#search-inpage-input")
     page.keyboard.press("Escape")
     assert page.evaluate(funnel_focused)
-    assert page.evaluate(ring), "키보드로 옮겼으므로 깔때기에 포커스 테두리가 있다"
+    assert page.evaluate(ring), "키보드로 옮겼으므로 「책 선택」에 포커스 테두리가 있다"
     assert page.input_value("#search-inpage-input") == "사랑", "검색어를 지우지 않는다"
     assert page.evaluate(query) == "사랑"
     assert page.locator(".search-result-item").count() > 0, "결과는 그대로다"

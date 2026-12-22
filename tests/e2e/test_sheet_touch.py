@@ -69,8 +69,8 @@ def _open_cite(page):
 
 
 def _open_book_filter(page):
-    _ready(page, f"search?q={quote('사랑')}", ".token-funnel:visible")
-    page.locator(".token-funnel:visible").first.click()
+    _ready(page, f"search?q={quote('사랑')}", ".search-pick-btn:visible")
+    page.locator(".search-pick-btn:visible").first.click()
     page.wait_for_selector("#book-filter-sheet:not([hidden])")
 
 
