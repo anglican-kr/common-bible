@@ -1,5 +1,5 @@
 ---
-pr: null
+pr: 1025
 date: 2026-12-23
 branch: feat/profile-sync-939
 title: "feat: 프로필의 이름과 사진, 프로필 편집, 동기화(ADR-094)"
