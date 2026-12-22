@@ -3419,3 +3419,85 @@ test("111. a page with no indexedDB keeps the log in the old field and builds th
   await A.run();
   assert.deepEqual(world.body(yearFile(A)).data, [e1, e2, e3]);
 });
+
+// ── The profile (ADR-094 §6) ─────────────────────────────────────────────────
+// 앱 안의 이름과 사진은 기기마다의 프로필 파일로 오간다. 정한 적 없는 기기는 그 파일을 쓰지 않는다.
+
+const PHOTO = "data:image/jpeg;base64,QUFBQQ==";
+const setProfile = (dev, key, v, u) => dev.edit((d) => { d.profile = { ...(d.profile ?? {}), [key]: { v, _u: u } }; });
+
+test("P1. a profile set on one device goes up in its profile file; another device takes it into its own file once", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  await A.run();
+  await B.run();
+  assert.equal(world.byName(A.name("profile")).length, 0, "정한 적 없으면 프로필 파일이 없다");
+
+  setProfile(A, "name", "요셉", T0 + 1000);
+  await A.run();
+  assert.deepEqual(uploadedNames(A), [A.name("profile")]);
+  assert.deepEqual(world.body(A.name("profile")).data, { name: { v: "요셉", _u: T0 + 1000 } });
+
+  await B.run();
+  assert.deepEqual(B.doc().profile, { name: { v: "요셉", _u: T0 + 1000 } });
+  // A feature with no own file goes up once (ADR-081 §3): each device's file holds the whole profile it knows.
+  assert.deepEqual(uploadedNames(B), [B.name("profile")]);
+  assert.deepEqual(world.body(B.name("profile")).data, { name: { v: "요셉", _u: T0 + 1000 } });
+
+  setProfile(A, "name", "마리아", T0 + 2000);
+  await A.run();
+  await B.run();
+  assert.equal(B.doc().profile.name.v, "마리아");
+  assert.equal(uploads(B).length, 0, "그 뒤로는 받은 프로필만으로는 올리지 않는다");
+});
+
+test("P2. two devices change the profile before they sync: each entry's later change stays on both, in any order", async () => {
+  for (const order of [["A", "B"], ["B", "A"]]) {
+    const world = makeDriveWorld();
+    const devs = { A: loadDevice({ world, name: "A" }), B: loadDevice({ world, name: "B" }) };
+    const { A, B } = devs;
+    await A.run();
+    await B.run();
+    setProfile(A, "name", "요셉", T0 + 100);
+    setProfile(A, "photo", PHOTO, T0 + 300);
+    setProfile(B, "name", "마리아", T0 + 200);
+    setProfile(B, "photo", null, T0 + 250);
+    for (const n of [...order, ...order]) assert.equal((await devs[n].run()).type, "done");
+    const want = { name: { v: "마리아", _u: T0 + 200 }, photo: { v: PHOTO, _u: T0 + 300 } };
+    assert.deepEqual(A.doc().profile, want, order.join());
+    assert.deepEqual(B.doc().profile, want, order.join());
+    for (const dev of [A, B]) {
+      await dev.run();
+      assert.equal(uploads(dev).length, 0, "맞춘 뒤에는 올리기가 없다");
+    }
+  }
+});
+
+test("P3. an aged device's profile is taken into this device's profile file before its files are deleted", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  setProfile(B, "name", "요셉", T0);
+  await A.run();
+  await B.run();
+  await A.run();
+  const bIds = filesOf(world, B.id());
+  world.advance(91 * DAY);
+  A.clock.now += 91 * DAY;
+  await A.run();
+  await A.run();
+  assert.deepEqual(left(world, bIds), [], "B의 파일을 모두 지웠다");
+  assert.deepEqual(world.body(A.name("profile")).data, { name: { v: "요셉", _u: T0 } }, "B의 프로필이 A의 파일에 있다");
+});
+
+test("P4. a profile file of a wrong shape is skipped; the device's other files still merge", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  putDevice(world, OTHER, { items: { fromOther: bm("fromOther", 5) } });
+  world.put(`dev-profile-${OTHER}.json`, wrapFor(OTHER, { name: { v: 42, _u: 1 } }));
+  assert.equal((await A.run()).type, "done");
+  assert.ok(A.doc().bookmarks.items.fromOther);
+  assert.equal(Object.hasOwn(A.doc(), "profile"), false);
+  assert.equal(logged(A, "FILE_SKIPPED").length, 1);
+});

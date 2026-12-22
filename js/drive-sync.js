@@ -358,13 +358,15 @@ function signIn() {
   void T.beginRedirectAuth(_CLIENT_ID, /** @type {string} */ (window._syncScope), { prompt: "consent" });
 }
 
-// Called by disconnect modal "파일 유지" path. The machine drops the token, clears the refresh token from IDB (so the
+// Called by the sign-out modal's "파일 유지" path (「로그아웃」, ADR-094 §5). The machine drops the token, clears the refresh token from IDB (so the
 // next cold start lands in NEEDS_CONSENT rather than silently re-authenticating as the user that just signed out) and
 // stops sync. Nothing is revoked at Google, which would end the other devices' sign-ins too (ADR-081 §6). The data and
 // the remembered account stay (ADR-082 §1).
 function signOut() {
   _clearUploadTimer();
   _machine.signOut();
+  // The account's name and photo leave with its email (ADR-094 §2, §5).
+  void window.appProfile?.forgetAccount();
 }
 
 // A 「파일도 삭제」 of this device's files that has not been confirmed — set before it starts, cleared when the delete
@@ -391,6 +393,7 @@ async function deleteRemoteFile() {
   try { refreshToken = (await window.refreshStore?.loadRefreshToken()) ?? null; } catch { /* none to use */ }
   await window.refreshStore?.clearRefreshToken().catch(() => {});
   localStorage.removeItem("bible-drive-sync-email");
+  void window.appProfile?.forgetAccount();
   localStorage.setItem("bible-drive-sync", "0");
   const deleted = await _machine.deleteRemoteFile({ refreshToken });
   if (deleted) clearDeletePending();

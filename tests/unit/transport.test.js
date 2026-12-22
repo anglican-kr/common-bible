@@ -461,19 +461,29 @@ const driveResponse = (status, json) => async () => ({
 
 test("28. fetchUserInfo는 sub과 email을 돌려주고 실패해도 예외를 내지 않는다", async () => {
   const ok = loadTransport({ fetch: driveResponse(200, async () => ({ sub: "1234", email: "a@example.com" })) });
-  assert.deepEqual(norm(await ok.transport.fetchUserInfo("t")), { ok: true, status: 200, email: "a@example.com", sub: "1234" });
+  assert.deepEqual(norm(await ok.transport.fetchUserInfo("t")), { ok: true, status: 200, email: "a@example.com", sub: "1234", name: null, picture: null });
   assert.equal(ok.fetchCalls[0].init.headers.Authorization, "Bearer t");
   const noSub = loadTransport({ fetch: driveResponse(200, async () => ({ email: "a@example.com" })) });
-  assert.deepEqual(norm(await noSub.transport.fetchUserInfo("t")), { ok: true, status: 200, email: "a@example.com", sub: null },
+  assert.deepEqual(norm(await noSub.transport.fetchUserInfo("t")), { ok: true, status: 200, email: "a@example.com", sub: null, name: null, picture: null },
     "sub이 없는 답도 성공이다 — 상태 기계가 그 세션의 동기화를 멈춘다");
+  // The `profile` scope adds the name and the picture's address (ADR-094 §1, §2); a value that is no string reads as null.
+  const withProfile = loadTransport({ fetch: driveResponse(200, async () => ({
+    sub: "1234", email: "a@example.com", name: "홍길동", picture: "https://lh3.googleusercontent.com/a/x=s96-c",
+  })) });
+  assert.deepEqual(norm(await withProfile.transport.fetchUserInfo("t")), {
+    ok: true, status: 200, email: "a@example.com", sub: "1234", name: "홍길동", picture: "https://lh3.googleusercontent.com/a/x=s96-c",
+  });
+  const odd = loadTransport({ fetch: driveResponse(200, async () => ({ sub: "1234", email: "a@example.com", name: 3, picture: "" })) });
+  assert.deepEqual(norm(await odd.transport.fetchUserInfo("t")),
+    { ok: true, status: 200, email: "a@example.com", sub: "1234", name: null, picture: null });
   for (const status of [401, 503]) {
     const failed = loadTransport({ fetch: driveResponse(status, async () => ({ error: "x" })) });
-    assert.deepEqual(norm(await failed.transport.fetchUserInfo("t")), { ok: false, status, email: null, sub: null });
+    assert.deepEqual(norm(await failed.transport.fetchUserInfo("t")), { ok: false, status, email: null, sub: null, name: null, picture: null });
   }
   const network = loadTransport({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
-  assert.deepEqual(norm(await network.transport.fetchUserInfo("t")), { ok: false, status: 0, email: null, sub: null });
+  assert.deepEqual(norm(await network.transport.fetchUserInfo("t")), { ok: false, status: 0, email: null, sub: null, name: null, picture: null });
   const unreadable = loadTransport({ fetch: driveResponse(200, async () => { throw new SyntaxError("cut"); }) });
-  assert.deepEqual(norm(await unreadable.transport.fetchUserInfo("t")), { ok: false, status: 0, email: null, sub: null });
+  assert.deepEqual(norm(await unreadable.transport.fetchUserInfo("t")), { ok: false, status: 0, email: null, sub: null, name: null, picture: null });
 });
 
 test("29. fetchUserInfo는 15초 안에 답이 없으면 status 0으로 끝내고 요청을 취소한다", async (t) => {
@@ -491,7 +501,7 @@ test("29. fetchUserInfo는 15초 안에 답이 없으면 status 0으로 끝내�
   assert.equal(result, null, "15초 전에는 기다린다");
   t.mock.timers.tick(1);
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(norm(result), { ok: false, status: 0, email: null, sub: null });
+  assert.deepEqual(norm(result), { ok: false, status: 0, email: null, sub: null, name: null, picture: null });
   assert.equal(signal?.aborted, true, "보낸 요청은 취소한다");
 });
 

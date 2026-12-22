@@ -19,13 +19,17 @@
 
 (function () {
   /** @type {readonly FileKind[]} */
-  const KINDS = Object.freeze(["bookmarks", "settings", "position", "progress", "reading-log", "device"]);
-  const NAME_RE = /^(dev-)?(bookmarks|settings|position|progress|reading-log|device)-([0-9a-f-]{36})((-[a-z0-9]+)*)\.json$/;
+  const KINDS = Object.freeze(["bookmarks", "settings", "position", "progress", "reading-log", "profile", "device"]);
+  const NAME_RE = /^(dev-)?(bookmarks|settings|position|progress|reading-log|profile|device)-([0-9a-f-]{36})((-[a-z0-9]+)*)\.json$/;
   // A device's file of any kind, a later build's too: `<kind>-<device id>[-suffix].json`.
   const OWNER_RE = /^(dev-)?([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})((-[a-z0-9]+)*)\.json$/;
   // The first second (UTC) of year 10000: a read log file name holds a four-digit year (1970-9999).
   const LOG_TIME_END = Date.UTC(10000, 0, 1) / 1000;
   const SCHEMA_VERSION = 1;
+  // The profile file's limits (ADR-094 §6): a photo is a 256×256 JPEG data URL, about 30-40 KB; a longer value, or a
+  // text entry past PROFILE_TEXT_MAX, skips the file, so a damaged file cannot fill this device's storage.
+  const PROFILE_PHOTO_MAX = 200_000;
+  const PROFILE_TEXT_MAX = 200;
 
   /** @param {unknown} x @returns {x is Record<string, unknown>} */
   const isRecord = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
@@ -102,9 +106,31 @@
       case "settings": return isRecord(data) ? timedSettings(data) : null;
       case "position": return isRecord(data) ? { ...timed(data) } : null;
       case "reading-log": return Array.isArray(data) ? data : null;
+      case "profile": return profileData(data);
       default: return isRecord(data) ? data : null;
     }
   }
+
+  // The profile file's data as read (ADR-094 §6), or null to skip the file: every entry an object whose value is a string
+  // (the photo within PROFILE_PHOTO_MAX, any other entry within PROFILE_TEXT_MAX) or null, read timed as the settings. A
+  // new object; the body stays as it was.
+  /** @param {unknown} data @returns {Record<string, unknown> | null} */
+  function profileData(data) {
+    if (!isRecord(data)) return null;
+    for (const [key, entry] of Object.entries(data)) {
+      if (!isRecord(entry)) return null;
+      const v = entry.v;
+      if (v === null || v === undefined) continue;
+      if (typeof v !== "string" || v.length > (key === "photo" ? PROFILE_PHOTO_MAX : PROFILE_TEXT_MAX)) return null;
+    }
+    return timedSettings(data);
+  }
+
+  // Whether the profile holds anything set (ADR-094 §6): an entry with a value or a time. A device that never set one
+  // writes no profile file.
+  /** @param {Record<string, unknown>} profile */
+  const profileSet = (profile) => Object.values(profile)
+    .some((e) => isRecord(e) && ((e.v !== null && e.v !== undefined) || (isTime(e._u) && e._u !== 0)));
 
   // ── The sync doc split by feature (해석 7) ────────────────────────────────
 
@@ -164,6 +190,10 @@
     for (const year of [...years.keys()].sort((a, b) => a - b)) {
       out.push({ name: ownName("reading-log", deviceId, year), kind: "reading-log", data: years.get(year) });
     }
+    // The profile last, and only once it was set (ADR-094 §6): timed and with an entry that is no object left out, as
+    // the settings.
+    const profile = isRecord(doc.profile) ? timedSettings(doc.profile) : {};
+    if (profileSet(profile)) out.push({ name: ownName("profile", deviceId), kind: "profile", data: profile });
     return out;
   }
 
@@ -186,6 +216,7 @@
         if (isRecord(data) && Object.keys(data).length) doc.reading = /** @type {ReadingRecord} */ (data);
         break;
       case "reading-log": doc.reading = { log: /** @type {ReadingRecord["log"]} */ (data) }; break;
+      case "profile": doc.profile = /** @type {SyncDoc["profile"]} */ (data); break;
     }
     return doc;
   }
@@ -231,7 +262,7 @@
   }
 
   window.syncDriveFiles = {
-    KINDS,
+    KINDS, PROFILE_PHOTO_MAX, PROFILE_TEXT_MAX,
     prefix, legacyName, parseName, ownerOf, ownName,
     wrap, unwrap,
     ownFiles, docFrom,

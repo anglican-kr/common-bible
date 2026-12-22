@@ -53,6 +53,12 @@ test("homeDateLabel: 「12월 23일 수요일」", () => {
   assert.equal(F.homeDateLabel(new Date(2027, 0, 3, 23)), "1월 3일 일요일");
 });
 
+test("greetingOf: 세례명, 없으면 앱 안의 이름, 둘 다 없으면 앱의 이름(ADR-094 §7)", () => {
+  assert.equal(F.greetingOf("요한", "Via Media", "홍길동"), "요한님에게 평화를", "세례명이 앞선다");
+  assert.equal(F.greetingOf("", "Via Media", "홍길동"), "홍길동님에게 평화를");
+  assert.equal(F.greetingOf("", "Via Media", ""), "Via Media");
+});
+
 test("greetingOf: 이름이 있으면 「○○님에게 평화를」이고 문장 부호가 없다. 없으면 앱의 이름(ADR-090 §5)", () => {
   assert.equal(F.greetingOf("요한", "Via Media"), "요한님에게 평화를");
   assert.equal(F.greetingOf("", "Via Media"), "Via Media");

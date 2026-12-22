@@ -138,9 +138,14 @@ export interface SyncDoc {
   settings: SyncSettings;
   lastRead: MTimed<LastReadValue>;
   reading?: ReadingRecord;
+  profile?: SyncProfile;
   schemaVersion?: 2;
   deviceId?: string;
 }
+
+// 앱 안의 이름과 사진(ADR-094 §3). 값이 null이면 Google 계정의 것을 따른다. 사진은 256×256 JPEG의 data URL이다. 이 버전이
+// 모르는 항목도 병합이 남긴다.
+export type SyncProfile = { name?: MTimed<string>; photo?: MTimed<string>; [key: string]: MTimed<unknown> | undefined };
 
 // A stopped read of one chapter: round r (0 = the first), n verses seen, verse v where it stopped, d seconds spent on
 // the chapter so far (absent in records written before the read log, ADR-069 §2).
@@ -536,6 +541,9 @@ export interface SyncStoreV2 {
   projectedBookmarksEntry: (tree: BookmarkTreeNode[]) => { key: string; chars: number; givesUp: string[] };
   saveSetting: (key: SettingKey, value: unknown) => void;
   saveLastRead: (value: LastReadValue) => void;
+  /** 앱 안의 이름과 사진(ADR-094 §3). */
+  loadProfile: () => SyncProfile;
+  saveProfileEntry: (key: "name" | "photo", value: string | null) => SaveOutcome;
   /** Merges two reading records without lowering any count; undefined when neither side has one. */
   mergeReading: (local: ReadingRecord | undefined, remote: ReadingRecord | undefined) => ReadingRecord | undefined;
   /** Whether two docs hold the same reading record, whatever the key order (the book list compares bare records too). */
@@ -574,7 +582,7 @@ export interface SyncStoreV2 {
 // ── Drive files (js/sync/drive-files.js, 2단계 계획 작업 2) ────────────────────
 
 /** A feature with its own Drive file on each device (2단계 계획 해석 7, 10). */
-export type FileKind = "bookmarks" | "settings" | "position" | "progress" | "reading-log" | "device";
+export type FileKind = "bookmarks" | "settings" | "position" | "progress" | "reading-log" | "profile" | "device";
 
 /** A file name read by parseName: `suffix` is "" or what follows the device id ("-2026", "-delta"). */
 export interface ParsedName { kind: FileKind; deviceId: string; suffix: string; }
@@ -594,6 +602,9 @@ export interface DeviceInfoData {
 
 export interface SyncDriveFilesApi {
   KINDS: readonly FileKind[];
+  /** The longest photo (a data URL) and other profile text a profile file may hold (ADR-094 §6). */
+  PROFILE_PHOTO_MAX: number;
+  PROFILE_TEXT_MAX: number;
   /** "" when `window._syncFilePrefix` is "", "dev-" otherwise (unset included). */
   prefix: () => "" | "dev-";
   /** prefix() + "sync.json" */
@@ -784,11 +795,30 @@ export interface SyncCycleApi {
 // ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────
 
 // transport.js fetchUserInfo: `sub` and `email` are null when the answer lacks them (or on failure).
+/** What state-machine.js hands the profile once an account is settled (ADR-094 §2). */
+export interface AccountProfileInfo {
+  hash: string;
+  email: string | null;
+  name: string | null;
+  picture: string | null;
+}
+
+export interface AppProfileApi {
+  onAccountInfo: (info: AccountProfileInfo) => void;
+  /** The stored profile changed (a merge): redraw what shows it. */
+  refresh: () => void;
+  /** Sign-out: forget the account's name and photo on this device (ADR-094 §2). */
+  forgetAccount: () => Promise<void>;
+}
+
 export interface UserInfoResult {
   ok: boolean;
   status: number;
   email: string | null;
   sub: string | null;
+  /** The account's name and photo address: only with the `profile` scope (ADR-094 §1). Missing in older stubs. */
+  name?: string | null;
+  picture?: string | null;
 }
 
 export interface SyncAccountsApi {
@@ -1097,6 +1127,7 @@ export type Route =
   | { view: "bookmark-read"; folderId: string | null }
   | { view: "bookmarks" }
   | { view: "settings" }
+  | { view: "profile" }
   | CalendarRoute
   | LectionaryRoute
   | { view: "division"; division: string }
@@ -2313,6 +2344,15 @@ declare global {
     openSettings?: (focusFirst?: boolean, returnTo?: HTMLElement | null) => void;
     /** 프로필 메뉴를 닫는다(profile-menu.js, ADR-092 §2). 열려 있지 않으면 false. app.js의 Esc가 부른다. */
     closeProfileMenu?: () => boolean;
+    // profile.js (ADR-094): the account's name and photo, the app's own name and photo. state-machine.js hands it what
+    // userinfo gave (onAccountInfo, or `_pendingAccountInfo` before profile.js ran) and asks it to redraw after a merge.
+    appProfile?: AppProfileApi;
+    _pendingAccountInfo?: AccountProfileInfo;
+    // profile-edit.js: the profile editor as a popover below the top bar's profile button (large layout, ADR-094 §4),
+    // and the phone's `/profile` view.
+    openProfileEdit?: (focusFirst?: boolean) => void;
+    closeProfileEdit?: () => boolean;
+    renderProfileView?: () => void;
     closeChapterPopover?: () => void;
     /** 캘린더의 날짜 고르기 판을 닫는다(calendar.js, ADR-038 §2). 캘린더 모듈을 받기 전에는 없다. */
     closeCalendarPicker?: () => boolean;

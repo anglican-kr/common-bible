@@ -78,6 +78,9 @@ document.addEventListener("keydown", (e) => {
     // 달력이 열린 채면 아래의 「aria-expanded」 정리도 건너뛴다. 달력 아이콘이 열린 상태를 그대로 알려야 한다
     if (document.querySelector("#note-tooltip:not([hidden])") && document.querySelector(".drop-panel:not([hidden]):not(.drop-closing)")) return;
     if (window.closeCalendarPicker?.()) return;
+    // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's popover. Its
+    // popover is a .settings-popover too, so it goes before the settings check below.
+    if (window.closeProfileEdit?.()) return;
     if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
     if (window.closeProfileMenu?.()) return;
     if (document.querySelector(".chapter-popover:not([hidden])")) { window.closeChapterPopover?.(); return; }

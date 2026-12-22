@@ -8,7 +8,7 @@
 // v2 layout in localStorage:
 //   "bible-sync-meta"       { schemaVersion: 2, deviceId }
 //   "bible-sync-doc-hash"   "s5:" + cyrb53 of the doc text saveLocal last wrote
-//   "bible-bookmarks-v2"    { bookmarks: {items, tombstones}, settings, lastRead, reading }
+//   "bible-bookmarks-v2"    { bookmarks: {items, tombstones}, settings, lastRead, reading, profile }
 
 /** @typedef {import("../types.js").SyncDoc}            SyncDoc */
 /** @typedef {import("../types.js").SyncFlatItem}       SyncFlatItem */
@@ -19,6 +19,8 @@
 /** @typedef {import("../types.js").ReadingRecord}      ReadingRecord */
 /** @typedef {import("../types.js").ReadingPartial}     ReadingPartial */
 /** @typedef {import("../types.js").ReadingLogEntry}    ReadingLogEntry */
+/** @typedef {import("../types.js").SyncProfile}        SyncProfile */
+/** @template T @typedef {import("../types.js").MTimed<T>} MTimed */
 
 const _META_KEY  = "bible-sync-meta";
 const _STORE_KEY = "bible-bookmarks-v2";
@@ -588,6 +590,31 @@ function saveLastRead(value) {
   saveLocal(doc);
 }
 
+// ── Profile (ADR-094 §3) ──────────────────────────────────────────────────────
+// 앱 안의 이름(`name`)과 사진(`photo`, JPEG data URL). 값이 null이면 Google 계정의 것을 따른다. 시각은 설정처럼 기기 시각과 앞의
+// 시각보다 1밀리초 늦은 시각 가운데 늦은 쪽이다(_after).
+
+/** @returns {SyncProfile} the stored profile entries, {} when none */
+function loadProfile() {
+  const p = _load(false).profile;
+  return _isRecord(p) ? /** @type {SyncProfile} */ (p) : /** @type {SyncProfile} */ ({});
+}
+
+/**
+ * Saves one profile entry and says what the write came to: a photo may not fit (ADR-094 §4).
+ * @param {"name" | "photo"} key @param {string | null} value
+ * @returns {SaveOutcome}
+ */
+function saveProfileEntry(key, value) {
+  const doc = _load(false);
+  /** @type {Record<string, unknown>} */
+  const profile = _isRecord(doc.profile) ? { ...doc.profile } : {};
+  const prev = _own(profile, key);
+  profile[key] = { v: value, _u: _after(Date.now(), _isRecord(prev) ? prev._u : undefined) };
+  doc.profile = /** @type {SyncProfile} */ (profile);
+  return saveLocal(doc);
+}
+
 // ── Reading record ────────────────────────────────────────────────────────────
 // reading = { counts[device][bookId][i] (times chapter i+1 was read), partial[bookId][chapter] = { r, n, v, d? }
 // (a stopped read: round r, n verses seen, verse v, d seconds spent so far), cheered (times the whole-Bible read was
@@ -741,7 +768,7 @@ function mergeLog(a, b) {
     .map(([, entry]) => entry);
 }
 
-const _DOC_KNOWN = ["bookmarks", "settings", "lastRead", "reading", "schemaVersion", "deviceId"];
+const _DOC_KNOWN = ["bookmarks", "settings", "lastRead", "reading", "profile", "schemaVersion", "deviceId"];
 const _READING_KNOWN = ["counts", "partial", "cheered", "log"];
 
 // Fields this build does not know are kept, as a newer client's field survives a merge with an older one (the way the
@@ -1080,10 +1107,35 @@ function mergeDocs(local, remote, _deviceId) {
   const reading = mergeReading(local.reading, remote.reading);
   if (reading) merged.reading = reading;
 
+  // Profile (ADR-094 §6): per-entry LWW over the union of both sides' entries, as the settings. A doc with no profile on
+  // either side gets none, so a merge of docs that never had one does not change their data hash.
+  const profile = _mergeProfile(local.profile, remote.profile);
+  if (profile) merged.profile = profile;
+
   // Top-level fields this build does not know are kept, not dropped with the rebuilt doc.
   _copyUnknown(/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (merged)), local, remote, _DOC_KNOWN);
 
   return merged;
+}
+
+// The profile's entries (ADR-094 §6): each kept by the later time, then the tie rule (_laterRecord), as the settings. An
+// entry this build does not know is kept. A side that is no object counts as none; an entry that is no object counts as
+// the empty default. Undefined when neither side holds a profile.
+/** @param {unknown} local @param {unknown} remote @returns {SyncProfile | undefined} */
+function _mergeProfile(local, remote) {
+  const L = _isRecord(local) ? local : undefined;
+  const R = _isRecord(remote) ? remote : undefined;
+  if (!L && !R) return undefined;
+  /** @type {Record<string, MTimed<string | null>>} */
+  const out = {};
+  for (const key of new Set([...Object.keys(L ?? {}), ...Object.keys(R ?? {})])) {
+    if (key === "__proto__") continue;
+    const l = _own(L, key), r = _own(R, key);
+    const lv = _isRecord(l) ? l : { v: null, _u: 0 };
+    const rv = _isRecord(r) ? r : { v: null, _u: 0 };
+    out[key] = /** @type {MTimed<string | null>} */ (_laterRecord(lv, rv));
+  }
+  return /** @type {SyncProfile} */ (out);
 }
 
 // This device's doc merged with every source (other devices' files, sync.json), one after another. The result does not
@@ -1197,6 +1249,7 @@ window.syncStoreV2 = {
   fitsStorage,
   loadBookmarks, saveBookmarks, projectedBookmarksEntry,
   saveSetting, saveLastRead,
+  loadProfile, saveProfileEntry,
   mergeReading, sameReading, loadReading, saveReading, unknownReadingFields,
   isLogEntry, mergeLog, splitLog, dropLogEntry,
   migrateLegacyIfNeeded,

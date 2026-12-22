@@ -291,6 +291,7 @@ function parsePath() {
   }
   if (pathname === "bookmarks") return { view: "bookmarks" };
   if (pathname === "settings") return { view: "settings" };
+  if (pathname === "profile") return { view: "profile" };
 
   // Calendar tab (ADR-038 §1 · §2 A2): /calendar (this month) · /calendar/YYYY-MM · /calendar/list[/YYYY-MM-DD].
   // Resolved ahead of the generic single-segment split so "calendar" is never
@@ -909,6 +910,25 @@ async function route(opts) {
       const { title, pageViewTitle } = typeof shown === "string" ? { title: shown, pageViewTitle: undefined } : shown;
       updatePageMeta({ title, description: LAZY_VIEW_DESCRIPTIONS[view] });
       trackPageView(pageView, pageViewTitle);
+      return;
+    }
+
+    // 프로필 편집(ADR-094 §4): 휴대폰은 화면, 큰 화면은 설정처럼 성서 목록 위에 프로필 단추 아래의 팝오버를 연다.
+    if (view === "profile") {
+      if (isMobile()) {
+        window.renderProfileView?.();
+        dismissLaunchScreen();
+        updatePageMeta({ title: "프로필 편집", description: "공동번역성서 프로필 편집" });
+        trackPageView(pageView);
+        return;
+      }
+      const books = await loadBooks();
+      if (isStale()) return;
+      renderBookList(books, divisionOrder()[0]);
+      dismissLaunchScreen();
+      updatePageMeta({ title: "프로필 편집", description: "공동번역성서 프로필 편집" });
+      window.openProfileEdit?.();
+      trackPageView(pageView);
       return;
     }
 

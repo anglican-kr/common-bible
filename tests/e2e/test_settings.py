@@ -245,7 +245,7 @@ def test_keyboard_opens_on_first_control_and_focus_stays_trapped(browser):
         page.locator("#settings-anchor .profile-btn").focus()
         page.keyboard.press("Enter")
         page.wait_for_selector("#profile-menu:not([hidden])")
-        page.locator("#profile-menu .profile-menu-item").focus()
+        page.locator("#profile-menu .profile-menu-item[href='/settings']").focus()
         page.keyboard.press("Enter")
         page.wait_for_selector(".settings-popover:not([hidden])")
         assert page.locator("#profile-menu").is_hidden()

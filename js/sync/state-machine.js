@@ -68,7 +68,9 @@ const PULL_RECOVER_MS = 30_000;
 const REDIRECT_ATTEMPTS_KEY = "bible-drive-redirect-attempts";
 // The Web Lock one sync cycle holds from the account check to its last Drive request (2단계 계획 해석 4).
 const SYNC_LOCK_NAME = "bible-drive-sync";
-const SCOPE = "https://www.googleapis.com/auth/drive.appdata email";
+// `profile` gives userinfo the account's name and photo address (ADR-094 §1). A refresh token granted before it was added
+// still works: the token response's scope is kept but never checked.
+const SCOPE = "https://www.googleapis.com/auth/drive.appdata email profile";
 
 // ── Factory ───────────────────────────────────────────────────────────────────
 
@@ -625,7 +627,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       if (!info.sub) { _hold("stopped", "no_sub"); return null; }
       const hash = await A.accountHash(info.sub);
       if (_leftSyncing("account_hash")) return null;
-      if (!_rememberAccount(hash, info.email)) return null;
+      if (!_rememberAccount(hash, info)) return null;
       _session.settledToken = gate.token;
       _session.settledHash = hash;
     }
@@ -635,8 +637,9 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // Remembers the account under the sync lock, so two tabs do not settle at once (2단계 계획 해석 4). True when the cycle
   // goes on with this account: the same one, or another (or the first) one. Nothing about the previous account needs
   // clearing: the record of the Drive files names its account and is not read for another (drive-book.js, 해석 3).
-  /** @param {string} hash @param {string | null} email the token's, from the same userinfo @returns {boolean} */
-  function _rememberAccount(hash, email) {
+  /** @param {string} hash @param {import("../types.js").UserInfoResult} info the token's userinfo @returns {boolean} */
+  function _rememberAccount(hash, info) {
+    const email = info.email;
     // Another tab remembered another account while this page waited (userinfo, the hash): this page's memory and token
     // are the previous account's. Settling now would put that account back and let this page upload the merged data to
     // it (PR #936 review). Under the lock no other tab settles meanwhile; without Web Locks (iOS before 15.4) this check
@@ -657,7 +660,20 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       else                localStorage.removeItem(SYNC_EMAIL_KEY);
     } catch {}
     _refreshUI();   // the email may have changed
+    _noteAccountProfile(hash, info);
     return true;
+  }
+
+  // The account's name and photo address go to the profile (js/app/profile.js, ADR-094 §2), which keeps them on this
+  // device and fetches the photo when its address changed. Handed over, never logged (ADR-077 §5). A page whose profile
+  // module has not run yet finds them in `window._pendingAccountInfo`.
+  /** @param {string} hash @param {import("../types.js").UserInfoResult} info */
+  function _noteAccountProfile(hash, info) {
+    const account = { hash, email: info.email ?? null, name: info.name ?? null, picture: info.picture ?? null };
+    try {
+      if (window.appProfile) window.appProfile.onAccountInfo(account);
+      else window._pendingAccountInfo = account;
+    } catch { /* the profile is shown from what was kept before */ }
   }
 
   // ── v2 data operations ────────────────────────────────────────────────────
@@ -717,6 +733,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     // the same time the merge may keep the other one (store-v2.js _tieKeeps). The function compares them and redraws
     // only then (ADR-041 §8).
     window.redrawIfSyncedSettingsChanged?.();
+    // The profile another device set (ADR-094 §6) shows in the menu, the home's greeting and the profile screen.
+    window.appProfile?.refresh();
     // The merged reading record is saved: a chapter another device finished may complete the 73 books here (ADR-069 §4).
     window.readingProgress?.cheerIfDue?.();
     if (hadRemoteChanges) {
