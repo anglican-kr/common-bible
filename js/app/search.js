@@ -3205,7 +3205,9 @@ function drawScopeRow(row, query, filterBooks, result, screen, shownGroup) {
   if (current instanceof HTMLElement && typeof current.scrollIntoView === "function") {
     const scroller = row.querySelector(".search-tabs-scroll");
     if (scroller instanceof HTMLElement && scroller.scrollWidth > scroller.clientWidth) {
-      scroller.scrollLeft = Math.max(0, current.offsetLeft - scroller.clientWidth / 2 + current.offsetWidth / 2);
+      // Measured against the scroller's own box: offsetLeft would count from the nearest positioned ancestor
+      const at = current.getBoundingClientRect().left - scroller.getBoundingClientRect().left + scroller.scrollLeft;
+      scroller.scrollLeft = Math.max(0, at - scroller.clientWidth / 2 + current.offsetWidth / 2);
     }
   }
 }
