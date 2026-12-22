@@ -1043,7 +1043,11 @@ function buildPickerDay(c, m, today, view, tab) {
   const label = [c.isToday ? "오늘" : null, `${month}월 ${c.day}일 ${CAL_WEEKDAY_FULL[c.weekday]}`, c.colors.length ? colorNames(c.colors) : null]
     .filter(Boolean).join(", ");
   const a = el("a", {
-    className: cls.join(" "), href: view === "lectionary" && tab ? lectionaryPathOf(c.date, today, tab.office, tab.form) : listPathOf(c.date, today),
+    // 감사성찬례 탭은 그날의 설정 형식이다. 주일과 성탄대축일은 설정과 상관없이 예식문이다(ADR-093 §6)
+    className: cls.join(" "),
+    href: view === "lectionary" && tab
+      ? lectionaryPathOf(c.date, today, tab.office, tab.office === null ? window.appStorage.loadEucharistBodyOn(c.date) : tab.form)
+      : listPathOf(c.date, today),
     "aria-label": label,
     "data-date": c.date, "data-focus-key": DATE_PICKER_FOCUS_KEY,
   });
@@ -1058,8 +1062,8 @@ function buildPickerDay(c, m, today, view, tab) {
 
 /**
  * 전례독서에서 연 달력의 날이 가는 탭과 형식. 달력 한 장에 한 번 읽는다(`buildPickerDays`). 성무일과 탭에서 연 달력은 그날의 같은 탭으로, 보던
- * 형식으로 간다(ADR-060 §1, ADR-059 §1, ADR-068 §1, ADR-071 §1). 감사성찬례 탭에서 연 달력은 감사성찬례 설정의 형식으로 간다. 그날 스위치로 바꾼
- * 형식은 넘기지 않는다(ADR-086 §2). 목록에서 연 달력은 null이다.
+ * 형식으로 간다(ADR-060 §1, ADR-059 §1, ADR-068 §1, ADR-071 §1). 감사성찬례 탭에서 연 달력은 그날의 설정 형식으로 간다(날마다 묻는다,
+ * `buildPickerDay`, ADR-093 §6). 그날 스위치로 바꾼 형식은 넘기지 않는다(ADR-086 §2). 목록에서 연 달력은 null이다.
  * @typedef {{ office: "morning" | "midday" | "evening" | "compline" | null, form: import("../types.js").OfficeForm }} PickerTab
  * @param {PickerView} view @returns {PickerTab | null}
  */

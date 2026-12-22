@@ -24,7 +24,7 @@ import { hideAudioBar } from "./audio-player.js";
 import { makeProfileButton } from "./profile-menu.js";
 
 const { _$, el, clearNode, chUnit, isLargeLayout, APP_NAME } = window.appHelpers;
-const { loadBaptismalSaint, loadReadingPosition, loadOfficeBody, loadOfficeCanticles, loadSunsetPlace, loadBookmarks } = window.appStorage;
+const { loadBaptismalSaint, loadReadingPosition, loadOfficeBody, loadOfficeCanticles, loadSunsetPlace, loadBookmarks, loadEucharistBodyOn } = window.appStorage;
 
 const $app = _$("app");
 
@@ -246,7 +246,11 @@ function buildGreeting() {
 function fillPrayers(box, now) {
   const rite = loadOfficeBody() === "rite";
   const form = settingForm();
-  const want = prayersNow(now).map((tab) => ({ tab, label: prayerLabel(tab, rite), href: prayerPath(tab, form) }));
+  // 감사성찬례는 그날의 설정 형식이다. 주일과 성탄대축일은 설정과 상관없이 예식문이라 「감사성찬례」다(ADR-093 §6)
+  const euRite = loadEucharistBodyOn(toKey(now.getFullYear(), now.getMonth() + 1, now.getDate())) === "rite";
+  const want = prayersNow(now).map((tab) => (tab === "eucharist"
+    ? { tab, label: prayerLabel(tab, euRite), href: prayerPath(tab, euRite ? "rite" : "readings") }
+    : { tab, label: prayerLabel(tab, rite), href: prayerPath(tab, form) }));
   const key = JSON.stringify(want);
   if (box.dataset.prayers === key) return;
   box.dataset.prayers = key;
