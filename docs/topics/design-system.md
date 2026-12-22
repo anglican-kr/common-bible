@@ -128,6 +128,7 @@
 - ADR-065 「설정의 「화면 꺼짐 방지」는 마지막 사용 뒤 정한 시간 동안 화면을 켜 둔다」
 - ADR-067 「새 버전은 앱 화면이 가려질 때 알리지 않고 적용한다」(§3 설정의 스위치)
 - ADR-077 「설정의 「디버그 모드」를 켜면 진단 정보를 모아 공유 창으로 보내고, 사람을 알아볼 수 있는 값은 담지 않는다」
+- ADR-088 「화면의 바탕은 그 절기의 옅은 색이고, 루브릭 색은 읽는 글의 표지와 지시문에만 쓴다」(구현 대기)
 
 ## 확정 사실
 
@@ -211,6 +212,8 @@ HTML 요소에 `hidden` 속성을 붙이면(`<button hidden>`) 화면에서 숨�
 - Playwright에는 훑기가 없고, CDP의 `Input.synthesizeScrollGesture`는 헤드리스에서 페이지조차 스크롤하지 않았다. `Input.dispatchTouchEvent`로 손가락을 한 프레임씩 옮긴다(`test_sheet_touch.py`).
 
 ## 남은 일
+
+- **새 디자인의 구현**(2026-12-22 문서까지). 시각 체계는 ADR-088, 값은 `docs/design/seasonal-visual-system.md`, 화면 구성과 고칠 ADR은 `docs/design/redesign-screens.md`에 있다. 구현하기 전까지 `DESIGN.md`와 `css/style.css`가 기준이다. 구현하는 PR에서 `DESIGN.md`를 고치고 디자인 시스템 아티팩트(known-issues §22)도 맞춘다.
 
 - **iOS에서 화면 기준이 어긋난 동안 붙잡지 않는 것: 아래에서 올라오는 시트, 그 뒤의 어두운 막, 가운데 대화상자**(2026-12-11, 사용자 결정). 어긋난다는 제보가 오면 고친다. 그전에는 고치지 않는다.
   - 경위: 상단 바와 하단 막대를 붙잡는 보정은 2026-12-11에 `tabbar.js`에서 `bars.js`로 옮겼다(사용자 결정 2026-12-11, `pending-decisions.md`의 옛 1-1, 원장 `docs/changes/2026-12-11-viewport-shift-to-bars.md`). 같은 길이로 다른 고정 요소도 보정하는 일은 하지 않기로 했다. 이 버그로 보고된 것은 상단 바, 탭 바, 큰 화면의 오디오 바뿐이고(known-issues §88과 known-issues §93), 다른 요소가 어긋났다는 보고는 없다.
