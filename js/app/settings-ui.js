@@ -232,6 +232,16 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     });
   }
 
+  /** @param {string} resolved  "light" or "dark" */
+  function setResolvedTheme(resolved) {
+    const root = document.documentElement;
+    // The launch color was picked for the theme the page started in (js/pre-fetch.js). In the other theme the cross
+    // would not show on it, so the launch screen falls back to that theme's paper.
+    if (root.getAttribute("data-theme") !== resolved) root.style.removeProperty("--launch-bg");
+    root.setAttribute("data-theme", resolved);
+    updateThemeMetaColor();
+  }
+
   /** @param {string} theme */
   function applyTheme(theme) {
     if (_systemThemeListener) {
@@ -239,13 +249,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       _systemThemeListener = null;
     }
     const resolved = theme === "system" ? (_darkMQ.matches ? "dark" : "light") : theme;
-    document.documentElement.setAttribute("data-theme", resolved);
-    updateThemeMetaColor();
+    setResolvedTheme(resolved);
     if (theme === "system") {
-      _systemThemeListener = (e) => {
-        document.documentElement.setAttribute("data-theme", e.matches ? "dark" : "light");
-        updateThemeMetaColor();
-      };
+      _systemThemeListener = (e) => setResolvedTheme(e.matches ? "dark" : "light");
       _darkMQ.addEventListener("change", _systemThemeListener);
     }
   }
@@ -264,11 +270,23 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     if (season) document.documentElement.setAttribute("data-season", season);
     else document.documentElement.removeAttribute("data-season");
     updateThemeMetaColor();
+    // A settings screen drawn before a value synced from another device
+    for (const input of document.querySelectorAll('[data-setting="season-bg"]')) showSeasonBg(/** @type {HTMLInputElement} */ (input), on);
     // Turned off: clear at once, so an app closed before the idle callback does not start in the season's color.
     if (!season) { saveLaunchPalette(null); return; }
     const day = _seasonDay;
     const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
     idle(() => { if (loadSeasonBg()) saveLaunchPalette(launchPalette(day)); });
+  }
+
+  /** @param {boolean} on */
+  const seasonBgCaption = (on) => (on ? "절기에 맞춘 바탕색" : "늘 같은 바탕색");
+
+  /** @param {HTMLInputElement} input @param {boolean} on */
+  function showSeasonBg(input, on) {
+    input.checked = !!on;
+    const caption = input.closest(".settings-row")?.querySelector(".settings-toggle-caption");
+    if (caption) caption.textContent = seasonBgCaption(on);
   }
 
   /**
@@ -1684,16 +1702,18 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     appearanceSection.appendChild(themeRow);
 
     // 절기 바탕색(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
-    appearanceSection.appendChild(makeToggleRow({
+    const seasonRow = makeToggleRow({
       labelText: "절기 바탕색",
       checked: loadSeasonBg(),
-      getCaption: (on) => (on ? "절기에 맞춘 바탕색" : "늘 같은 바탕색"),
+      getCaption: seasonBgCaption,
       onToggle: (on) => {
         saveSeasonBg(on);
         applySeasonBg(on);
         announce(on ? "절기 바탕색 켜기" : "절기 바탕색 끄기");
       },
-    }));
+    });
+    seasonRow.querySelector("input")?.setAttribute("data-setting", "season-bg");
+    appearanceSection.appendChild(seasonRow);
     // 화면 꺼짐 방지(ADR-065 §1): 「절기 바탕색」 다음, 섹션의 마지막 행. 화면 켜 두기 기능이 없는 브라우저에서는 두지 않는다(§4).
     if (keepAwake.supported) for (const node of makeKeepAwakeRows()) appearanceSection.appendChild(node);
     target.appendChild(appearanceSection);

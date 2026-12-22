@@ -156,7 +156,7 @@ T≈2500 launch-screen DOM 제거 (animationend)
 
 ## 트레이드오프와 주의 사항
 
-1. **방어 계층이 겹친다**: HTML 배경, `body::before`, `#launch-screen`의 세 겹과 iOS 시작 이미지가 같은 다크 배경을 그린다. 페이지의 세 겹은 2026-12-22부터 같은 변수(`--launch-bg`)를 쓴다. 남색 상수 `#1a1a2e`는 시작 이미지(`scripts/generate_splash.py`의 `DARK_BG`)와 매니페스트의 `background_color`에만 남았고 둘을 함께 맞춘다. `#launch-screen`의 SVG나 크기(`30vmin`)를 바꾸면 생성기를 다시 실행하고 `SPLASH_VERSION`을 올린다(§8). 생성기는 둘을 `index.html`과 `css/style.css`에서 읽는다. 디자인 토큰으로 만들지는 따로 검토한다.
+1. **방어 계층이 겹친다**: HTML 배경, `body::before`, `#launch-screen`의 세 겹이 같은 배경을 그린다. 세 겹은 같은 변수(`--launch-bg`)를 쓰고, 색은 iOS 시작 이미지와 다르다(ADR-088 §8, 2026-12-22). 남색 상수 `#1a1a2e`는 시작 이미지(`scripts/generate_splash.py`의 `DARK_BG`)와 매니페스트의 `background_color`에만 남았고 둘을 함께 맞춘다. `#launch-screen`의 SVG나 크기(`30vmin`)를 바꾸면 생성기를 다시 실행하고 `SPLASH_VERSION`을 올린다(§8). 생성기는 둘을 `index.html`과 `css/style.css`에서 읽는다. 디자인 토큰으로 만들지는 따로 검토한다.
 2. **인라인 CSS를 고치면 CSP 해시를 꼭 갱신한다**: `index.html`의 `<style>` 블록을 고치면 `style-src` sha256 해시를 다시 계산해야 한다(`4a57a15`). 외부 `css/style.css`를 고칠 때는 해시를 갱신하지 않아도 된다.
 3. **`requestAnimationFrame + setTimeout(50ms)` 조합**: 애니메이션 반영과 배경 전환의 시점이 어긋나면 다시 깜박일 수 있다. 50ms는 실측으로 찾은 안정점이다.
 4. **pre-fetch.js는 동기 스크립트다**: `<head>` 안의 동기 스크립트지만, `fetch` 호출 하나와 십자가를 올릴 거리의 계산뿐이라 파싱을 막는 영향은 무시할 만하다. 십자가의 높이는 첫 페인트 전에 정해야 하므로 `defer`로 옮기지 않는다. 2026-12-22에 시작 화면의 테마와 색을 정하는 일을 더했다(ADR-088 §8. 첫 화면을 그리기 전에 정해야 하고, 저장된 글을 읽을 뿐 받는 것은 없다). 다른 일은 더 넣지 않는다.

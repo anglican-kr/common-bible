@@ -6542,24 +6542,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
 #tab-dock.collapsed .tab-item[data-tab="home"] { min-width: 0; color: var(--text); }
 #tab-dock.collapsed .tab-item[data-tab="home"] .tab-icon-wrap { width: auto; background: none; }
 
-/* 투명도 감소 / backdrop-filter 미지원 → 불투명 표면 폴백. */
-@media (prefers-reduced-transparency: reduce) {
-  /* 광택도 없앤다. --glass-inset은 유지한다. */
-  :root { --glass-sheen: none; }
-  #tab-bar,
-  #tab-search {
-    background: var(--bg-card);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  #tab-search.active { background: color-mix(in srgb, var(--text) 8%, var(--bg-card)); }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root { --glass-sheen: none; }
-  #tab-bar,
-  #tab-search { background: var(--bg-card); }
-  #tab-search.active { background: color-mix(in srgb, var(--text) 8%, var(--bg-card)); }
-}
 @media (prefers-reduced-motion: reduce) {
   .tab-icon-wrap { transition: none; }
   .tab-item:active .tab-icon-wrap { transform: none; }
@@ -8167,6 +8149,31 @@ body.verse-select-active .cite-chip {
 
 #verse-select-bar,
 #bm-select-bar { justify-content: space-between; }
+
+/* 투명도 감소 / backdrop-filter 미지원 → 떠 있는 층(--glass-bg를 쓰는 곳 모두)을 불투명하게 그린다. 광택도 없앤다. --glass-inset은 유지한다.
+   특이도가 같은 규칙을 이기도록 그 규칙들(탭 바, 오디오 바, 선택 바)의 뒤에 둔다. 다크는 투명할 때와 같이 그 절기의 바탕보다 조금 밝은 색이다(ADR-088 §4). */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass-sheen: none; --glass-bg: var(--bg-card); }
+  [data-theme="dark"] { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 10%, var(--bg)); }
+  #tab-bar,
+  #tab-search,
+  #audio-bar,
+  #verse-select-count,
+  #bm-select-count,
+  .verse-action-pill,
+  #verse-select-cancel-btn,
+  #bm-select-cancel-btn {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  /* 큰 화면의 오디오 바는 바탕색의 유리다 */
+  #audio-bar { background: var(--bg); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass-sheen: none; --glass-bg: var(--bg-card); }
+  [data-theme="dark"] { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 10%, var(--bg)); }
+  #audio-bar { background: var(--bg); }
+}
 .verse-action-btn--danger { color: var(--danger-text); }
 
 /* ── 노트 기능 보류 ──

@@ -160,6 +160,62 @@ def test_sheets_and_popovers_stay_on_paper(browser):
         ctx.close()
 
 
+def test_open_settings_follow_a_value_from_another_device(browser):
+    """설정 화면을 연 동안 동기화로 받은 값(`window.applySeasonBg`)은 바탕과 함께 그려 둔 스위치와 설명도 바꾼다."""
+    ctx = _context(browser, viewport=MOBILE_VIEWPORT)
+    page = ctx.new_page()
+    try:
+        _open(page, "2026-12-22", "/settings")
+        switch = page.get_by_role("switch", name="절기 바탕색")
+        row = page.locator(".settings-row", has=page.locator('[data-setting="season-bg"]'))
+        assert switch.is_checked() and "절기에 맞춘 바탕색" in row.inner_text()
+        page.evaluate("() => { localStorage.setItem('bible-season-bg', 'false'); window.applySeasonBg(false); }")
+        assert not switch.is_checked() and "늘 같은 바탕색" in row.inner_text()
+        _expect(page.evaluate(_LOOK), None, PAPER["light"])
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("scheme,expected", [("light", "rgb(255, 255, 255)"), ("dark", "color(srgb 0.227")])
+def test_reduced_transparency_makes_every_floating_layer_opaque(browser, scheme, expected):
+    """투명도 줄이기를 켜면 떠 있는 층이 모두 불투명하고 흐림이 없다. 다크는 그 절기의 바탕보다 조금 밝은 색이다(ADR-088 §4)."""
+    ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT)
+    page = ctx.new_page()
+    try:
+        ctx.new_cdp_session(page).send("Emulation.setEmulatedMedia", {"features": [
+            {"name": "prefers-reduced-transparency", "value": "reduce"}, {"name": "prefers-color-scheme", "value": scheme}]})
+        _open(page, "2027-07-05")
+        looks = page.evaluate("""() => {
+          document.getElementById("audio-bar").hidden = false;
+          return ["#tab-bar", "#tab-search", "#audio-bar", ".verse-action-pill", "#verse-select-cancel-btn", "#verse-select-count"].map((sel) => {
+            const s = getComputedStyle(document.querySelector(sel));
+            return [sel, s.backgroundColor, s.backdropFilter];
+          });
+        }""")
+        for sel, color, blur in looks:
+            assert color.startswith(expected) and "/" not in color and blur == "none", (sel, color, blur)
+    finally:
+        ctx.close()
+
+
+def test_theme_change_during_launch_drops_the_old_launch_color(browser):
+    """시작 화면의 색은 시작할 때의 테마에서 고른 것이라, 테마가 바뀌면 새 테마의 종이 색으로 돌아간다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    try:
+        _open(page, "2026-12-22")
+        page.wait_for_function("() => localStorage.getItem('bible-launch-palette') !== null")
+        _open(page, "2026-12-22")
+        launch_bg = "() => document.documentElement.style.getPropertyValue('--launch-bg')"
+        assert page.evaluate(launch_bg) == TOP["advent"]["light"]
+        page.evaluate("() => window.applyTheme('light')")
+        assert page.evaluate(launch_bg) == TOP["advent"]["light"]
+        page.evaluate("() => window.applyTheme('dark')")
+        assert page.evaluate(launch_bg) == ""
+    finally:
+        ctx.close()
+
+
 def test_retired_color_scheme_is_neither_read_nor_cleared(browser):
     """2.4까지의 설정 「색상」을 고른 사람도 모두 같은 색을 보고, 저장된 값은 남는다(ADR-088 §5)."""
     ctx = _context(browser)
