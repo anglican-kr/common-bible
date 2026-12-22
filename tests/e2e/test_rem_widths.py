@@ -82,9 +82,9 @@ def _open_cite_sheet(page):
 
 def _open_book_filter(page):
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
-    funnel = page.locator(".token-funnel:visible").first
-    funnel.wait_for(timeout=20_000)
-    funnel.click()
+    pick = page.locator(".search-pick-btn:visible").first
+    pick.wait_for(timeout=20_000)
+    pick.click()
     page.wait_for_selector("#book-filter-sheet:not([hidden])")
     return "#book-filter-sheet"
 

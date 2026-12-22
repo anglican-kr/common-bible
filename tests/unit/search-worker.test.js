@@ -1096,6 +1096,71 @@ test("메시지: 색인을 받아 두었으면 구절과 이름으로 찾은 전
   assert.deepEqual(w.lects(), [], "따로 보낼 것이 없다");
 });
 
+// ── 「바로 가기」의 재료(ADR-091 §5) ──
+
+test("suggestBooks: 별칭이 가리키는 책이 먼저, 그다음 이름이 검색어로 시작하는 책을 성경의 차례로", () => {
+  const w = loadSearchPure();
+  w._setMeta({
+    aliases: { "요한": "john", "요한1서": "1john" },
+    books: {
+      rev: { ko: "요한의 묵시록", bo: 72 },
+      "1john": { ko: "요한의 첫째 편지", bo: 68 },
+      john: { ko: "요한의 복음서", bo: 49 },
+      gen: { ko: "창세기", bo: 0 },
+    },
+  });
+  assert.deepEqual(Array.from(w.suggestBooks("요한")), ["john", "1john", "rev"]);
+  assert.deepEqual(Array.from(w.suggestBooks("요한의 첫")), ["1john"]);
+  assert.deepEqual(Array.from(w.suggestBooks("요한의첫")), ["1john"], "공백은 비교하지 않는다");
+  assert.deepEqual(Array.from(w.suggestBooks("요한1서")), ["1john"]);
+  assert.deepEqual(Array.from(w.suggestBooks("창세")), ["gen"]);
+  assert.deepEqual(Array.from(w.suggestBooks("요")), [], "한 글자는 책으로 읽지 않는다");
+  assert.deepEqual(Array.from(w.suggestBooks("사랑")), []);
+});
+
+test("메시지: suggest는 구절, 책, 전례일 이름을 돌려주고 진행 중인 검색을 건드리지 않는다", async () => {
+  const w = startWorker(WORKER_FILES);
+  await w.send(INIT);
+  await flush();
+  const sugs = () => w.posted.filter((m) => m.type === "suggestions");
+
+  await w.send({ type: "suggest", q: "이사 2:4", suggestId: 1 });
+  await flush();
+  assert.equal(sugs()[0].suggestId, 1);
+  assert.equal(sugs()[0].refMatch.bookId, "isa");
+  assert.deepEqual(sugs()[0].books, []);
+  assert.equal(sugs()[0].lectionary, null, "구절이면 전례일 줄을 두지 않는다");
+
+  await w.send({ type: "suggest", q: "이사야", suggestId: 2 });
+  await flush();
+  assert.equal(sugs()[1].refMatch, null);
+  assert.deepEqual(sugs()[1].books, ["isa"]);
+
+  await w.send({ type: "suggest", q: "고난주일", suggestId: 3 });
+  await flush();
+  assert.deepEqual(sugs()[2].lectionary.items.map((it) => it.obs.name), ["성지주일"]);
+
+  await w.send({ type: "suggest", q: "  ", suggestId: 4 });
+  await flush();
+  assert.deepEqual(sugs()[3], { type: "suggestions", suggestId: 4, refMatch: null, books: [], lectionary: null });
+
+  // 검색 번호를 바꾸지 않는다: 뒤이은 검색의 결과가 그대로 온다
+  await w.send(search("이사 2:4"));
+  await flush();
+  assert.equal(w.results().length, 1);
+});
+
+test("메시지: suggest는 메타 파일을 받지 못하면 빈 줄로 끝난다", async () => {
+  const w = startWorker({ ...WORKER_FILES, meta: "fail" });
+  await w.send(INIT);
+  await flush();
+  await w.send({ type: "suggest", q: "이사야", suggestId: 7 });
+  await flush();
+  const [sug] = w.posted.filter((m) => m.type === "suggestions");
+  assert.deepEqual(sug, { type: "suggestions", suggestId: 7, refMatch: null, books: [], lectionary: null });
+  assert.equal(w.posted.filter((m) => m.type === "error").length, 0, "검색의 오류로 알리지 않는다");
+});
+
 // 성시 색인(ADR-046)은 받지 못해도 성서 검색을 막지 않고, 다음 검색이 다시 받는다.
 test("메시지: 성시 색인을 받지 못해도 성서 본문을 찾고, 다음 검색에서 다시 받아 성시를 따로 넘긴다", async () => {
   let litTries = 0;

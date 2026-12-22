@@ -173,7 +173,7 @@ HTML 요소에 `hidden` 속성을 붙이면(`<button hidden>`) 화면에서 숨�
 
 **사례 (Phase 2h 단계 6):**
 
-- 검색창의 지우기 단추(X, `#search-clear`)와 검색 기록 단추(▾, `#search-history-toggle`)에 `display: flex`가 지정돼 있었다. 그래서 JS의 `$searchClear.hidden = true`가 단추를 숨기지 못해, 검색어가 비어 있어도 X 단추가 계속 보였다. 게다가 `dataset.clearHidden="true"`일 때 기록 단추를 지우기 단추 자리로 옮기는 규칙이 있어서, 두 단추가 정확히 같은 자리에 겹쳤다. 문서 순서상 지우기 단추가 뒤에 있어 위에 그려지므로, 사용자에게는 X만 보이고 ▾는 그 뒤에 가려져 "버튼 모양이 이상"하게 보였다.
+- 검색창의 지우기 단추(X, `#search-clear`)와 검색 기록 단추(▾, `#search-history-toggle`, ADR-091이 없앴다)에 `display: flex`가 지정돼 있었다. 그래서 JS의 `$searchClear.hidden = true`가 단추를 숨기지 못해, 검색어가 비어 있어도 X 단추가 계속 보였다. 게다가 `dataset.clearHidden="true"`일 때 기록 단추를 지우기 단추 자리로 옮기는 규칙이 있어서, 두 단추가 정확히 같은 자리에 겹쳤다. 문서 순서상 지우기 단추가 뒤에 있어 위에 그려지므로, 사용자에게는 X만 보이고 ▾는 그 뒤에 가려져 "버튼 모양이 이상"하게 보였다.
 - 수정: `#search-clear[hidden], #search-history-toggle[hidden] { display: none; }` 규칙을 따로 더했다. 같은 셀렉터에 `[hidden]`을 붙여 구체성을 같거나 높게 만들었더니, 숨기려는 뜻이 다시 적용됐다.
 
 **규칙:**

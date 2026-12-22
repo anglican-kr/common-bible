@@ -13,6 +13,7 @@
 
 /** @typedef {import("../types.js").SearchHistoryList} SearchHistoryList */
 /** @typedef {import("../types.js").BooksData} BooksData */
+/** @typedef {import("../types.js").BookEntry} BookEntry */
 /** @typedef {import("./liturgical-engine.js").KeptDay} KeptDay */
 /** @typedef {typeof import("./liturgical-engine.js")} Engine */
 
@@ -30,11 +31,6 @@ const {
 } = window.appStorage;
 const { dismissLaunchScreen, loadParishOptions, fillSelect } = window.appSettings;
 
-// Visible-by-default count for the history panel; the rest are revealed
-// behind a "더 보기" button. Local to this module — only the panel
-// controller consumes it.
-const SEARCH_HISTORY_VISIBLE = 10;
-
 // Mirrors app.js's DATA_DIR — keep in sync if the bible data path changes.
 const DATA_DIR = "/data";
 
@@ -44,8 +40,8 @@ const $app = _$("app");
 const $searchBar = _$("search-bar");
 const $searchInput = /** @type {HTMLInputElement} */ (_$("search-input"));
 const $searchClear = _$("search-clear");
-const $searchHistoryToggle = _$("search-history-toggle");
-const $searchHistoryPanel = _$("search-history");
+// The panel under the top bar's field (ADR-091 §1): the 「책 선택」 row, the recents, the 「바로 가기」 lines.
+const $searchPanel = _$("search-panel");
 
 // ── Search core ──
 
@@ -68,6 +64,11 @@ let partialResultsCb = null;
 let lateLectionary = null;
 /** @type {Array<(msg: any) => void>} */
 let lectionaryWaiters = [];
+
+// The 「바로 가기」 requests waiting for their `suggestions` message (`suggestFor`, ADR-091 §5), by suggestId.
+let suggestSeq = 0;
+/** @type {Map<number, (msg: any) => void>} */
+const suggestWaiters = new Map();
 
 // The last `lect-names` message (`postLectNames`), sent again to a worker made after the old one failed.
 /** @type {{ type: "lect-names", names: Array<[string, string]> } | null} */
@@ -100,9 +101,18 @@ function ensureSearchWorker() {
     worker.terminate();
     searchWorker = null;
     failPendingSearch();
+    for (const wake of suggestWaiters.values()) wake(null);
+    suggestWaiters.clear();
   });
   worker.addEventListener("message", (ev) => {
     const msg = ev.data;
+    if (msg.type === "suggestions") {
+      const wake = suggestWaiters.get(msg.suggestId);
+      if (wake) {
+        suggestWaiters.delete(msg.suggestId);
+        wake(msg);
+      }
+    }
     if (msg.type === "partial-results" && msg.searchId === activeSearchId) {
       if (partialResultsCb) partialResultsCb(msg);
     }
@@ -152,6 +162,22 @@ function postLectNames(names) {
   const worker = ensureSearchWorker();
   lectNamesMsg = { type: "lect-names", names };
   worker.postMessage(lectNamesMsg);
+}
+
+/**
+ * What `query` names while it is typed (ADR-091 §5): the worker's `suggestions` message, or null when the worker failed.
+ * Never touches the search in progress.
+ * @param {string} query
+ * @returns {Promise<any>}
+ */
+function suggestFor(query) {
+  const worker = ensureSearchWorker();
+  const suggestId = ++suggestSeq;
+  return new Promise((resolve) => {
+    suggestWaiters.set(suggestId, resolve);
+    const titles = canticleTitles();
+    worker.postMessage({ type: "suggest", q: query, suggestId, ...(titles ? { titles } : {}) });
+  });
 }
 
 /**
@@ -1118,8 +1144,8 @@ const SEARCH_GROUPS = /** @type {const} */ ([["bible", "성서 본문"], ["psalt
 const SEARCHED_GROUPS = SEARCH_GROUPS.map(([, name]) => name).join(", ");
 
 /**
- * A pill's name and its result count (「루가 23」), the count read as 「23건」. Shared by the result-group pills and the
- * book pills (ADR-049 §2).
+ * A tab's name and its result count (「루가 23」), the count read as 「23건」. Shared by the result-group tabs and the
+ * book tabs (ADR-091 §3).
  * @param {HTMLElement} node @param {string} label @param {number} count
  * @returns {HTMLElement} node
  */
@@ -1131,45 +1157,40 @@ function appendPillLabel(node, label, count) {
 }
 
 /**
- * 결과 묶음의 알약(「성서 본문」, 「성시」, 「전례일」, ADR-044 §1, ADR-046 §3). 결과가 있는 묶음만 `counts`에 둔다. 고른
- * 알약에 `aria-current`를 달고, 누른 뒤 다시 그려도 포커스가 그 알약에 남는다(`data-focus-key`, routing.js).
+ * 결과 묶음의 밑줄 탭(「성서 본문」, 「성시」, 「전례일」, ADR-091 §3. 고르는 규칙은 ADR-044 §1, ADR-046 §3). 결과가 있는 묶음만
+ * `counts`에 둔다. 고른 탭에 `aria-current`를 달고, 누른 뒤 다시 그려도 포커스가 그 탭에 남는다(`data-focus-key`, routing.js).
  * @param {SearchGroup} group
  * @param {Partial<Record<SearchGroup, number>>} counts
  * @param {(g: SearchGroup) => string} hrefOf
  */
 function buildSearchPills(group, counts, hrefOf) {
-  const nav = el("nav", { "aria-label": "검색 결과 묶음" });
-  const list = el("ul", { className: "search-pills", role: "list" });
+  const nav = el("nav", { className: "top-tabs search-tabs", "aria-label": "검색 결과 묶음" });
   for (const [g, name] of SEARCH_GROUPS) {
     const count = counts[g];
     if (count === undefined) continue;
-    const a = el("a", { className: "search-pill", href: hrefOf(g), "data-focus-key": `group:${g}` });
-    if (g === group) a.setAttribute("aria-current", "true");
-    appendPillLabel(a, name, count);
-    const li = el("li", {});
-    li.appendChild(a);
-    list.appendChild(li);
+    const a = el("a", { className: "top-tab search-tab", href: hrefOf(g), "data-focus-key": `group:${g}` });
+    if (g === group) {
+      a.setAttribute("aria-current", "true");
+      a.classList.add("is-active");
+    }
+    nav.appendChild(appendPillLabel(a, name, count));
   }
-  nav.appendChild(list);
   return nav;
 }
 
 /**
- * 고른 책의 알약 줄(ADR-049). 검색창 바로 아래에 둔다. 결과 수(`counts`, 워커의 `books`)를 알면 알약마다 수를 적고 그 책의
- * 결과로 가는 링크로 둔다. 두 권 이상이면 맨 앞에 「전체」를 둔다(§2). 결과가 없는 책은 흐린 글이다(§4). 수를 모르면 이름만
- * 적는다(§5). 알약마다 ×(그 책 빼기, §3)가 있고, 누르면 `onRemove`가 그 책 id를 받는다. 두 권 이상이면 마지막 알약 뒤에
- * 「모두 지우기」(`onClear`, §3)를 둔다. 한 권이면 그 알약의 ×가 같은 일을 한다. 링크는 누른 뒤 다시 그려도 포커스가 그 알약에
- * 남는다(`data-focus-key`, routing.js). 「모두 지우기」의 `data-focus-key`는 검색이 끝나 줄을 다시 그릴 때만 포커스를 지킨다
- * (`drawScopeRow`). 누르면 줄이 사라지고 포커스는 깔때기로 간다.
- * @param {Array<{ id: string, name: string }>} books  in pill order
+ * 고른 책의 밑줄 탭(ADR-091 §3, 고르는 규칙은 ADR-049 §2-§5). 결과 수(`counts`, 워커의 `books`)를 알면 탭마다 수를 적고 그 책의
+ * 결과로 가는 링크로 둔다. 두 권 이상이면 맨 앞에 「전체」를 둔다. 결과가 없는 책은 흐린 글이고 누를 수 없다. 수를 모르면 이름만
+ * 적는다. 책 탭마다 ×(그 책 빼기, ADR-049 §3)가 있고, 누르면 `onRemove`가 그 책 id를 받는다. 링크는 누른 뒤 다시 그려도 포커스가
+ * 그 탭에 남는다(`data-focus-key`, routing.js).
+ * @param {Array<{ id: string, name: string }>} books  in tab order
  * @param {{ counts: Array<[string, number]> | null, shown: string | null, hrefOf: (id: string | null) => string,
- *   onRemove: (id: string, e: MouseEvent) => void, onClear: (e: MouseEvent) => void }} opts
- *   shown: the book pill shown, null for 「전체」
+ *   onRemove: (id: string, e: MouseEvent) => void }} opts
+ *   shown: the book tab shown, null for 「전체」
  * @returns {HTMLElement}
  */
 function buildScopePills(books, opts) {
-  const wrap = el("div", { className: "scope-pills", role: "group", "aria-label": "검색할 책" });
-  const list = el("ul", { className: "scope-pill-list", role: "list" });
+  const nav = el("nav", { className: "top-tabs search-tabs", "aria-label": "검색할 책" });
   const counts = opts.counts;
   const countById = new Map(counts || []);
   /** @param {string} id */
@@ -1179,52 +1200,41 @@ function buildScopePills(books, opts) {
    * @returns {HTMLElement}
    */
   const link = (label, count, href, key, current) => {
-    const a = el("a", { className: "scope-pill-main", href, "data-focus-key": key });
+    const a = el("a", { className: "search-tab-main", href, "data-focus-key": key });
     if (current) a.setAttribute("aria-current", "true");
     return appendPillLabel(a, label, count);
   };
   if (counts && books.length > 1) {
-    const all = el("li", { className: "scope-pill scope-pill-all" });
+    const all = el("span", { className: "top-tab search-tab search-tab-all" });
     const total = books.reduce((sum, b) => sum + countOf(b.id), 0);
-    if (opts.shown === null) all.classList.add("scope-pill-current");
+    if (opts.shown === null) all.classList.add("is-active");
     all.appendChild(link("전체", total, opts.hrefOf(null), "book:all", opts.shown === null));
-    list.appendChild(all);
+    nav.appendChild(all);
   }
   for (const b of books) {
-    const li = el("li", { className: "scope-pill" });
+    const tab = el("span", { className: "top-tab search-tab search-book-tab" });
     if (!counts) {
-      li.appendChild(el("span", { className: "scope-pill-main" }, b.name));
+      tab.appendChild(el("span", { className: "search-tab-main" }, b.name));
     } else if (countOf(b.id) === 0) {
-      // 결과가 없는 책: 흐리게 두고 누를 수 없다(§4)
-      li.classList.add("scope-pill-empty");
-      li.appendChild(appendPillLabel(el("span", { className: "scope-pill-main" }), b.name, 0));
+      // 결과가 없는 책: 흐리게 두고 누를 수 없다(ADR-049 §4)
+      tab.classList.add("search-tab-empty");
+      tab.appendChild(appendPillLabel(el("span", { className: "search-tab-main" }), b.name, 0));
     } else {
-      // 한 권이면 「전체」와 같은 목록이라 그 주소로 가고 늘 고른 알약이다(§2)
+      // 한 권이면 「전체」와 같은 목록이라 그 주소로 가고 늘 고른 탭이다(ADR-049 §2)
       const one = books.length === 1;
       const current = one || opts.shown === b.id;
-      if (current) li.classList.add("scope-pill-current");
-      li.appendChild(link(b.name, countOf(b.id), opts.hrefOf(one ? null : b.id), `book:${b.id}`, current));
+      if (current) tab.classList.add("is-active");
+      tab.appendChild(link(b.name, countOf(b.id), opts.hrefOf(one ? null : b.id), `book:${b.id}`, current));
     }
     const x = el("button", {
-      type: "button", className: "scope-pill-remove", "aria-label": `검색할 책에서 ${b.name} 빼기`, "data-remove-book": b.id,
+      type: "button", className: "search-tab-remove", "aria-label": `검색할 책에서 ${b.name} 빼기`, "data-remove-book": b.id,
     });
     x.appendChild(el("span", { "aria-hidden": "true" }, "×"));
     x.addEventListener("click", (e) => opts.onRemove(b.id, /** @type {MouseEvent} */ (e)));
-    li.appendChild(x);
-    list.appendChild(li);
+    tab.appendChild(x);
+    nav.appendChild(tab);
   }
-  if (books.length > 1) {
-    // 알약이 아니라 글자 단추다. 알약 모양이면 결과를 거르는 단추로 읽힌다(§3). 스크린 리더의 이름은 보이는 글자를 담는다(WCAG 2.5.3).
-    const clear = el("button", {
-      type: "button", className: "scope-clear-btn", "aria-label": "고른 책 모두 지우기", "data-focus-key": "book:clear",
-    }, "모두 지우기");
-    clear.addEventListener("click", (e) => opts.onClear(/** @type {MouseEvent} */ (e)));
-    const li = el("li", { className: "scope-clear" });
-    li.appendChild(clear);
-    list.appendChild(li);
-  }
-  wrap.appendChild(list);
-  return wrap;
+  return nav;
 }
 
 // Absolute date label for a recent-search entry (ADR-014 개정 / ADR-033). One
@@ -1239,19 +1249,111 @@ function formatSearchDate(ts) {
   return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
 }
 
+// ── BEGIN SEARCH_GO ──
+// Exercised by tests/unit/search.test.js (pure: no DOM).
+
+/** 「바로 가기」 줄의 수(ADR-091 §5). 휴대폰에서 화면 키보드 위에 들어가는 수다. */
+const GO_LIMIT = 5;
+/** 날짜로 읽는 해. 캘린더가 계산하는 해와 같다(교회력 엔진 `MIN_YEAR`, `MAX_YEAR`, ADR-091 §6). */
+const GO_YEAR_MIN = 1583;
+const GO_YEAR_MAX = 9999;
+// 「12월 25일」, 「12월25일」, 「2026년 12월 25일」(ADR-091 §6)
+const GO_DATE_KO_RE = /^(?:(\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일$/;
+// 해, 달, 날을 하이픈, 마침표, 빗금 가운데 한 가지로 이은 숫자. 해가 먼저이고 두 자리나 네 자리다. 한국어 날짜 표기처럼 마침표 뒤에 띄어
+// 쓰고 끝에 마침표를 찍어도 받는다(「2026. 12. 25.」)
+const GO_DATE_NUM_RE = /^(\d{2}|\d{4})\s*([-./])\s*(\d{1,2})\s*\2\s*(\d{1,2})\s*\.?$/;
+
+/**
+ * 「YYYY-MM-DD」, 그런 날이 없거나 캘린더가 계산하지 못하는 해면 null.
+ * @param {number} y @param {number} m @param {number} d
+ * @returns {string | null}
+ */
+function goDateKey(y, m, d) {
+  if (y < GO_YEAR_MIN || y > GO_YEAR_MAX || m < 1 || m > 12 || d < 1) return null;
+  if (d > new Date(Date.UTC(y, m, 0)).getUTCDate()) return null;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/**
+ * 검색어가 날짜로 읽히면 그날들(「YYYY-MM-DD」), 아니면 빈 배열(ADR-091 §6). 숫자로만 적으면 늘 해가 먼저이고, 두 자리 해는 2000년대다.
+ * 해를 적지 않았으면 올해의 그날이 오늘이거나 아직 오지 않았을 때 그날 하나, 지났으면 내년의 그날과 올해의 그날 둘이다. 없는 날은 뺀다.
+ * @param {string} query
+ * @param {string} today  "YYYY-MM-DD"
+ * @returns {string[]}
+ */
+function goDates(query, today) {
+  const q = query.trim();
+  /** @type {number | null} */
+  let y;
+  let m;
+  let d;
+  let match = GO_DATE_KO_RE.exec(q);
+  if (match) {
+    y = match[1] ? Number(match[1]) : null;
+    m = Number(match[2]);
+    d = Number(match[3]);
+  } else if ((match = GO_DATE_NUM_RE.exec(q))) {
+    y = match[1].length === 2 ? 2000 + Number(match[1]) : Number(match[1]);
+    m = Number(match[3]);
+    d = Number(match[4]);
+  } else {
+    return [];
+  }
+  if (y !== null) {
+    const key = goDateKey(y, m, d);
+    return key ? [key] : [];
+  }
+  const thisYear = Number(today.slice(0, 4));
+  const here = goDateKey(thisYear, m, d);
+  if (here && here >= today) return [here];
+  const next = goDateKey(thisYear + 1, m, d);
+  return /** @type {string[]} */ ([next, here].filter(Boolean));
+}
+
+/**
+ * 쪽 넘기기에 보이는 쪽(ADR-091 §4): 첫 쪽, 마지막 쪽, 지금 쪽의 앞뒤 `span`쪽. 끝에 닿으면 반대쪽으로 늘려 늘 같은 수를 보인다.
+ * 사이에 빠진 쪽이 하나뿐이면 그 쪽을, 둘 이상이면 null(「…」)을 둔다.
+ * @param {number} current @param {number} total @param {number} span
+ * @returns {Array<number | null>}
+ */
+function pageWindow(current, total, span) {
+  if (total < 1) return [];
+  let lo = current - span;
+  let hi = current + span;
+  if (lo < 1) { hi += 1 - lo; lo = 1; }
+  if (hi > total) { lo -= hi - total; hi = total; }
+  lo = Math.max(1, lo);
+  const pages = new Set([1, total]);
+  for (let p = lo; p <= hi; p++) pages.add(p);
+  /** @type {Array<number | null>} */
+  const out = [];
+  let last = 0;
+  for (const p of [...pages].sort((a, b) => a - b)) {
+    if (last && p - last === 2) out.push(last + 1);
+    else if (last && p - last > 2) out.push(null);
+    out.push(p);
+    last = p;
+  }
+  return out;
+}
+// ── END SEARCH_GO ──
+
 /**
  * The page links redraw this view, so each carries `data-focus-key`: the router
  * puts focus back on the pressed link of the new page (routing.js — WCAG 2.4.3;
- * user decision 2026-10-17: the pressed link, not the top of the results). On
- * the first / last page that link is gone and the other one takes over
- * (`data-focus-fallback`).
- * The links stay in the group shown (`group`, ADR-046 §3) and the book pill shown (`book`, ADR-049 §2): its pages,
+ * user decision 2026-10-17: the pressed link, not the top of the results). The
+ * pressed number becomes the current page, which is no link: it takes the focus
+ * (`tabindex="-1"`). On the first / last page 「이전」 / 「다음」 is gone and the other
+ * one takes over (`data-focus-fallback`).
+ * 쪽 번호를 눌러 건너뛴다(ADR-091 §4). 지금 쪽의 앞뒤로 `span`쪽씩(휴대폰 1, 큰 화면 2) 보인다(`pageWindow`).
+ * The links stay in the group shown (`group`, ADR-046 §3) and the book shown (`book`, ADR-049 §2): its pages,
  * not the other's.
  * @param {{ q?: string, filterBooks?: string[], group?: string | null, book?: string | null }} state
  * @param {number} currentPage
  * @param {number} totalPages
+ * @param {number} [span]
  */
-function buildSearchPagination(state, currentPage, totalPages) {
+function buildSearchPagination(state, currentPage, totalPages, span = 1) {
   const nav = el("nav", { className: "search-pagination", "aria-label": "검색 결과 페이지" });
   /** @param {number} p */
   const pageUrl = (p) => buildSearchUrl({
@@ -1259,21 +1361,42 @@ function buildSearchPagination(state, currentPage, totalPages) {
   });
 
   if (currentPage > 1) {
-    nav.appendChild(el("a", {
-      href: pageUrl(currentPage - 1), "data-focus-key": "page:prev", "data-focus-fallback": "page:next",
-    }, "← 이전"));
-  } else {
-    nav.appendChild(el("span", { className: "placeholder" }));
+    const prev = el("a", {
+      className: "search-page-step search-page-prev", href: pageUrl(currentPage - 1), "aria-label": "이전 쪽",
+      "data-focus-key": "page:prev", "data-focus-fallback": "page:next",
+    });
+    prev.appendChild(el("span", { "aria-hidden": "true" }, "←"));
+    prev.appendChild(el("span", { className: "search-page-step-label" }, "이전"));
+    nav.appendChild(prev);
   }
 
-  nav.appendChild(el("span", { className: "search-page-info" }, `${currentPage} / ${totalPages}`));
+  const list = el("ol", { className: "search-pages", role: "list" });
+  for (const p of pageWindow(currentPage, totalPages, span)) {
+    const li = el("li", {});
+    if (p === null) {
+      li.appendChild(el("span", { className: "search-page-gap", "aria-hidden": "true" }, "…"));
+    } else if (p === currentPage) {
+      li.appendChild(el("span", {
+        className: "search-page search-page-current", "aria-current": "page", "aria-label": `${p}쪽`,
+        tabindex: "-1", "data-focus-key": `page:${p}`,
+      }, String(p)));
+    } else {
+      li.appendChild(el("a", {
+        className: "search-page", href: pageUrl(p), "aria-label": `${p}쪽`, "data-focus-key": `page:${p}`,
+      }, String(p)));
+    }
+    list.appendChild(li);
+  }
+  nav.appendChild(list);
 
   if (currentPage < totalPages) {
-    nav.appendChild(el("a", {
-      href: pageUrl(currentPage + 1), "data-focus-key": "page:next", "data-focus-fallback": "page:prev",
-    }, "다음 →"));
-  } else {
-    nav.appendChild(el("span", { className: "placeholder" }));
+    const next = el("a", {
+      className: "search-page-step search-page-next", href: pageUrl(currentPage + 1), "aria-label": "다음 쪽",
+      "data-focus-key": "page:next", "data-focus-fallback": "page:prev",
+    });
+    next.appendChild(el("span", { className: "search-page-step-label" }, "다음"));
+    next.appendChild(el("span", { "aria-hidden": "true" }, "→"));
+    nav.appendChild(next);
   }
 
   return nav;
@@ -1555,9 +1678,7 @@ function renderSearchResultList(container, result, query, page, pageSize, pagina
   const totalPages = verses ? Math.ceil(verses.total / pageSize) : 0;
   const paged = !!verses && !isPending && totalPages > 1 && !!paginationBuilder;
   const pageWords = paged ? `, 전체 ${totalPages}쪽 중 ${page}쪽` : "";
-  if (groups.length > 1) {
-    container.appendChild(buildSearchPills(group, counts, screen.groupHref));
-  }
+  // 묶음의 탭은 결과 위의 탭 줄이 그린다(`drawScopeRow`, ADR-091 §3)
   // 책을 골랐으면 보이는 알약의 이름(「전체」, 책의 온전한 이름)과 수, 그 뒤에 책마다의 수다(ADR-049 §2)
   const scopeLabel = books ? (result.shownBook ? bookTitle(result.shownBook) : books.length === 1 ? bookTitle(books[0][0]) : "전체") : null;
   if (scopeLabel && books) {
@@ -1579,7 +1700,21 @@ function renderSearchResultList(container, result, query, page, pageSize, pagina
       : `${scopeLabel || (group === "psalter" ? "성시" : "성서 본문")} ${verses.total}건 (${page}/${totalPages}쪽)`;
     // A heading, so a screen-reader user whose focus stayed on the pressed page link (routing.js) reaches the new
     // page's results in one move — VoiceOver rotor / TalkBack headings. Looks the same as the old <p> (style.css).
-    container.appendChild(el("h2", { className: "search-count" }, countLabel));
+    const heading = el("h2", { className: "search-count" }, countLabel);
+    if (books && books.length > 1) {
+      // 두 권 이상이면 결과 수의 줄 오른쪽 끝에 「모두 지우기」(ADR-091 §3, ADR-049 §3). 알약 모양이면 결과를 거르는 단추로 읽혀
+      // 밑줄 글자로 둔다. 스크린 리더의 이름은 보이는 글자를 담는다(WCAG 2.5.3)
+      const countRow = el("div", { className: "search-count-row" });
+      const clear = el("button", {
+        type: "button", className: "scope-clear-btn", "aria-label": "고른 책 모두 지우기", "data-focus-key": "book:clear",
+      }, "모두 지우기");
+      clear.addEventListener("click", (e) => { void clearScopeBooks(/** @type {MouseEvent} */ (e)); });
+      countRow.appendChild(heading);
+      countRow.appendChild(clear);
+      container.appendChild(countRow);
+    } else {
+      container.appendChild(heading);
+    }
 
     const list = el("ul", { className: "search-results", role: "list" });
     for (const r of verses.results) {
@@ -1602,13 +1737,14 @@ function renderSearchResultList(container, result, query, page, pageSize, pagina
 // the bottom sheet. This builds a minimal search input bar (mirroring the
 // header #search-bar markup) wired to commit via the URL (/search?q=...), so it
 // reuses the same routing + history path as the desktop top bar. Returns the
-// wrapper element. It never takes focus by itself (ADR-048 §2).
+// wrapper element; `mountInPageSearch` puts it in the view with its panel. It never takes focus by itself (ADR-048 §2).
 /**
  * @param {string} query
  * @returns {HTMLElement}
  */
 function buildInPageSearchInput(query) {
   const wrap = el("div", { id: "search-inpage-bar", role: "search" });
+  wrap.appendChild(svgIcon("search-field-icon", ["m20 20-3.7-3.7"], [[11, 11, 6.4]]));
   const input = /** @type {HTMLInputElement} */ (el("input", {
     id: "search-inpage-input",
     type: "search",
@@ -1617,64 +1753,69 @@ function buildInPageSearchInput(query) {
     autocorrect: "off",
     autocapitalize: "off",
     spellcheck: "false",
-    placeholder: "예: 사랑, 사랑 in:요한, 창세 1:3",
+    placeholder: SEARCH_PLACEHOLDER,
     "aria-label": "검색",
     autocomplete: "off",
   }));
   input.value = query || "";
   const clear = el("button", { id: "search-inpage-clear", type: "button", "aria-label": "검색어 지우기" }, "×");
   clear.hidden = !query.trim();
+  // 비어 있으면 오른쪽 끝에 「/」 키 표시(ADR-091 §1)
+  const hint = el("kbd", { className: "search-key-hint", "aria-hidden": "true" }, "/");
+  hint.hidden = !clear.hidden;
 
-  input.addEventListener("input", () => { clear.hidden = !input.value.trim(); });
+  input.addEventListener("input", () => {
+    clear.hidden = !input.value.trim();
+    hint.hidden = !clear.hidden;
+  });
   input.addEventListener("keydown", (e) => {
     // Esc lowers the keyboard and leaves the query, the results and the chosen books as they are (ADR-048 §5): focus
-    // moves to this bar's funnel. Its default would empty a search input (Chrome) while the results stay, and the
-    // document's Escape handler (app.js) must not reset some other control. Mid-composition the key is the IME's
-    // (Safari can report it with isComposing false but keyCode 229).
+    // moves to the view's 「책 선택」 (ADR-091 §9). Its default would empty a search input (Chrome) while the results stay,
+    // and the document's Escape handler (app.js) must not reset some other control. Mid-composition the key is the
+    // IME's (Safari can report it with isComposing false but keyCode 229).
     if (e.key === "Escape") {
       if (e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       e.stopPropagation();
-      focusFunnelOrHome(wrap.querySelector(".token-funnel"), { preventScroll: true });
+      focusPickOrHome(shownPickControl(), { preventScroll: true });
       // Neither took focus (both hidden): still lower the keyboard, as ⊗ does.
       if (document.activeElement === input) input.blur();
       return;
     }
-    if (e.key !== "Enter") return;
+    if (e.key !== "Enter" || e.isComposing) return;
     e.preventDefault();
     commitTopSearch(input.value);
   });
   // ⊗ clears the query and lowers the keyboard, even mid-typing: clearing means leaving the search (ADR-048 §4). The
-  // button hides, so focus moves to this bar's funnel (where the book sheet's 「적용」 returns it, ADR-033 D3) and, after
-  // the recents view redraws the bar, to the new bar's funnel; to the home tab when a funnel can't take it. A tap or
-  // click draws no focus ring there: the input always matches :focus-visible, so the browser would otherwise ring the
-  // control focus moved to (`focusVisible: false`, as in helpers.js). With a keyboard press the ring shows where focus
-  // went. pointerdown's default is prevented so the input keeps focus until click moves it in one step (as on the
-  // funnel).
+  // button hides, so focus moves to the view's 「책 선택」 and, after the recents view redraws, to its 「책 선택」 row
+  // (ADR-091 §9); to the home tab when none can take it. A tap or click draws no focus ring there: the input always
+  // matches :focus-visible, so the browser would otherwise ring the control focus moved to (`focusVisible: false`, as
+  // in helpers.js). With a keyboard press the ring shows where focus went. pointerdown's default is prevented so the
+  // input keeps focus until click moves it in one step.
   clear.addEventListener("pointerdown", (e) => e.preventDefault());
   clear.addEventListener("click", (e) => {
     input.value = "";
     clear.hidden = true;
+    hint.hidden = false;
     /** @type {FocusOptions & { focusVisible?: boolean }} */
     const options = e.detail > 0 ? { preventScroll: true, focusVisible: false } : { preventScroll: true };
-    const funnel = wrap.querySelector(".token-funnel");
-    const focused = focusFunnelOrHome(funnel, options);
+    const pick = shownPickControl();
+    const focused = focusPickOrHome(pick, options);
     if (document.activeElement === input) input.blur();
+    _searchFields.find((f) => f.input === input)?.panel.cleared();
     // Drop the query (back to the recents/empty view) but keep the book-picker
     // scope so a cleared field doesn't silently reset the filter (ADR-033).
     if (window.parsePath().view === "search") {
       navigateSearch({ q: "" });
-      // The home tab only stands in until the redraw: the new bar's funnel takes focus back from it.
-      const standIn = focused && focused !== funnel ? focused : null;
-      _inpageFocusAfterRender = { seq: window.routeSeq?.() ?? 0, target: "funnel", options, standIn };
+      // The home tab only stands in until the redraw: the new 「책 선택」 row takes focus back from it.
+      const standIn = focused && focused !== pick ? focused : null;
+      _inpageFocusAfterRender = { seq: window.routeSeq?.() ?? 0, target: "pick", options, standIn };
     }
   });
 
   wrap.appendChild(input);
+  wrap.appendChild(hint);
   wrap.appendChild(clear);
-  // Mount in-field tokens (book scope) so the in-page bar is the
-  // single search surface on mobile — no separate filter bar (ADR-033 개정 B).
-  mountSearchField(wrap, input);
   return wrap;
 }
 
@@ -2307,94 +2448,609 @@ function svgIcon(className, paths, circles) {
   return svg;
 }
 
-// ── Search field: the book-picker funnel (ADR-033, ADR-049 §1) ──────────────
-// The funnel sits inside each search field (header #search-bar, mobile in-page #search-inpage-bar) and opens the book
-// picker. The chosen books are no longer chips in the field: they show as pills right under it (ADR-049, the scope
-// row below). The funnel turns the accent color while books are chosen; syncSearchFields() refreshes it from the URL
-// on every route.
+// ── Search fields and the panel under them (ADR-091 §1) ─────────────────────
+// Two search fields: the top bar's (#search-bar, the large layout) and the mobile in-page bar (#search-inpage-bar,
+// drawn again with each search view). Each has a panel under it: a popover under the top bar's field, opened while
+// focus is in the field; an inline block under the in-page bar. The panel holds the 「책 선택」 row, the recents (or the
+// examples, or the 검색 방법 guide) and, while a new query is typed, the 「바로 가기」 lines (ADR-091 §5). The search
+// field holds no funnel any more: the 「책 선택」 row and, on the results, the 「책 선택」 button pick the books (§2).
+// Focus moves for real between the field and the panel's lines (the arrow keys), so the lines are plain buttons and
+// links: no combobox or listbox roles to keep in step.
 
-/** @typedef {{ container: HTMLElement, input: HTMLInputElement, zone: HTMLElement, funnel: HTMLElement, focused?: boolean }} SearchField */
+/**
+ * @typedef {object} SearchPanel
+ * @property {() => void} render  draw again from the field and the URL
+ * @property {() => void} open  the popover: show it (the inline panel is always open)
+ * @property {() => void} close  the popover: hide it, back to the recents
+ * @property {() => boolean} isOpen
+ * @property {() => void} showGuide  the 검색 방법 examples in the recents' place (§7)
+ * @property {() => void} cleared  the field was emptied by a script (⊗): drop the lines typed for
+ */
+/**
+ * A search field and its panel. `input` is null for the large layout's empty search view, whose panel has no field of
+ * its own (the top bar's field is the one typed in).
+ * @typedef {{ container: HTMLElement, input: HTMLInputElement | null, panel: SearchPanel }} SearchField
+ */
 /** @type {SearchField[]} */
 const _searchFields = [];
 
-// Insert the token zone (the funnel button) just before `input` inside `container` and register the field for
-// syncSearchFields(). The header field mounts once at load; the in-page bar mounts each time it's rebuilt (stale ones
-// are pruned).
-/**
- * @param {HTMLElement} container
- * @param {HTMLInputElement} input
- */
-function mountSearchField(container, input) {
-  const zone = el("div", { className: "token-zone" });
-
-  // Funnel → book-picker sheet (replaces the old "책 선택" bar button).
-  const funnel = el("button", {
-    type: "button",
-    className: "token-funnel",
-    "aria-haspopup": "dialog",
-    "aria-label": "책 선택",
-  });
-  funnel.appendChild(svgIcon("token-funnel-icon", ["M3 5h18l-7 8v6l-4 2v-8z"]));
-  funnel.addEventListener("pointerdown", (e) => e.preventDefault());
-  funnel.addEventListener("click", (e) => { e.preventDefault(); openBookFilterSheet(funnel); });
-
-  zone.appendChild(funnel);
-  container.insertBefore(zone, input);
-
-  /** @type {SearchField} */
-  const field = { container, input, zone, funnel, focused: false };
-  // Reveal the funnel on any screen while focus is anywhere in the search chrome.
-  // Track focus at the *container* level (it holds both input and funnel), not on
-  // the input alone: keying off input blur would hide the whole token-zone the
-  // moment focus moves input → funnel (Tab) — making the funnel vanish before it
-  // can be used (Bugbot). focusout only clears when focus truly leaves the chrome.
-  container.addEventListener("focusin", () => { field.focused = true; syncOneField(field); });
-  container.addEventListener("focusout", (e) => {
-    const rt = /** @type {Node|null} */ (e.relatedTarget);
-    if (container.contains(rt)) return;
-    // The funnel opens the book-filter picker (a body-level sibling, not inside
-    // the container). Keep the zone up while focus is in that picker — otherwise
-    // it hides the zone, and on close the overlay tries to restore focus to a
-    // funnel that's now display:none (unfocusable), so it never reappears.
-    if (rt instanceof Element && rt.closest("#book-filter-sheet")) return;
-    field.focused = false;
-    syncOneField(field);
-  });
-  _searchFields.push(field);
-  syncOneField(field);
-}
-
-// Refresh one field's funnel (shown, accent while books are chosen) from the live URL.
-/** @param {SearchField} field */
-function syncOneField(field) {
-  const { zone, funnel } = field;
-  const p = window.parsePath?.() || {};
-  // Desktop bare /search (no query/scope) renders the book list, not the search
-  // view — don't surface the header token zone there (mirrors routing.js's
-  // render condition; the old filter bar lived in the view so it never showed on
-  // the book-list fallback). Mobile always renders the search view for /search.
-  const searchView = p.view === "search" && (isMobile()
-    || !!p.query || (p.filterBooks && p.filterBooks.length));
-  // Reveal the funnel on the search view, OR whenever the field itself is focused — so the book-filter funnel is
-  // reachable from the search box on any screen, not only the search results view (user request).
-  const active = searchView || field.focused === true;
-  zone.hidden = !active;
-  if (active) funnel.classList.toggle("active", currentSearchState().filterBooks.length > 0);
-}
-
-// Refresh every mounted field (called from route() and the search view renders). Prune
-// detached in-page containers first so the list doesn't grow per render.
+// Refresh every mounted field (called from route() and the search view renders). Prune detached in-page fields first
+// so the list doesn't grow per render. The top bar's popover closes on every route: a search, a 「바로 가기」 line or a
+// link left the screen it was opened on.
 function syncSearchFields() {
   for (let i = _searchFields.length - 1; i >= 0; i--) {
     if (!_searchFields[i].container.isConnected) _searchFields.splice(i, 1);
   }
-  for (const f of _searchFields) syncOneField(f);
+  for (const f of _searchFields) {
+    if (f.container === $searchBar) f.panel.close();
+    else f.panel.render();
+  }
+}
+
+/**
+ * The chosen books' short names for the 「책 선택」 row (「루가, 요한」), or 「모든 책」 (ADR-091 §2).
+ * @returns {string}
+ */
+function chosenBooksText() {
+  const ids = canonOrder(currentSearchState().filterBooks, _bookOrder);
+  return ids.length ? ids.map(bookName).join(", ") : "모든 책";
+}
+
+/** The funnel glyph the 「책 선택」 row and button lead with. */
+function funnelIcon() {
+  return svgIcon("search-pick-icon", ["M3 5h18l-7 8v6l-4 2v-8z"]);
+}
+
+/** A small key cap for the keyboard hints (shown on keyboard devices only, CSS `.search-kbd`). @param {string} key */
+function kbd(key) {
+  return el("kbd", { className: "search-kbd", "aria-hidden": "true" }, key);
+}
+
+/**
+ * The 「책 선택」 row at the top of the panel (ADR-091 §2): opens the book sheet for `field`'s search.
+ * @param {() => SearchField | null} fieldOf
+ * @returns {HTMLElement}
+ */
+function buildBookRow(fieldOf) {
+  const row = el("button", {
+    type: "button", className: "search-book-row", "aria-haspopup": "dialog", "data-panel-key": "pick",
+  });
+  row.appendChild(funnelIcon());
+  row.appendChild(el("span", { className: "search-book-row-label" }, "책 선택"));
+  row.appendChild(el("span", { className: "search-book-row-books" }, chosenBooksText()));
+  row.appendChild(el("span", { className: "search-book-row-chev", "aria-hidden": "true" }, "›"));
+  row.addEventListener("click", () => { void openBookFilterSheet(row, fieldOf()); });
+  return row;
+}
+
+/**
+ * The 「책 선택」 button at the end of the results' tab row (ADR-091 §2).
+ * @returns {HTMLElement}
+ */
+function buildPickButton() {
+  const btn = el("button", {
+    type: "button", className: "search-pick-btn", "aria-haspopup": "dialog", "data-focus-key": "search:pick",
+  });
+  btn.appendChild(funnelIcon());
+  btn.appendChild(el("span", {}, "책 선택"));
+  btn.addEventListener("click", () => { void openBookFilterSheet(btn, shownSearchField()); });
+  return btn;
+}
+
+/**
+ * The 「책 선택」 control of the view on screen: the panel's row before a search, the results' button after (ADR-091 §9).
+ * @returns {HTMLElement | null}
+ */
+function shownPickControl() {
+  const n = Array.from($app.querySelectorAll(".search-book-row, .search-pick-btn")).find((x) => x.getClientRects().length > 0);
+  return n instanceof HTMLElement ? n : null;
+}
+
+/**
+ * A line of 「바로 가기」 (ADR-091 §5). `end` is what the line's right end says (the day's name, 「성서」, 「읽던 곳 3장」, a
+ * date). `date` and `item` let the lines fill their ends once the liturgical engine loads (`fillGoLines`).
+ * @typedef {{ kind: "date" | "ref" | "book" | "lect", label: string, href: string, end: string, date?: string, item?: any }} GoLine
+ */
+
+/** This device's today, 「YYYY-MM-DD」. @returns {string} */
+function localTodayKey() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * A date at a line's end: 「오늘」, 「12월 25일 (금)」 this year, 「2027년 1월 3일 (일)」 another year.
+ * @param {string} date @param {string} today
+ */
+function goDayText(date, today) {
+  if (date === today) return "오늘";
+  const [y, m, d] = date.split("-").map(Number);
+  const wd = LECT_WEEKDAY[lectWeekdayOf(date)];
+  return `${y === Number(today.slice(0, 4)) ? "" : `${y}년 `}${m}월 ${d}일 (${wd})`;
+}
+
+/**
+ * Where a book's 「바로 가기」 line goes: where its card in the book list goes (`bookListHref`, ADR-069 §4), and what the
+ * line's end says — 「1장」 for a book with no record, else 「읽던 곳 3장」.
+ * @param {(reading: any, book: BookEntry, lastRead: any) => string} bookListHref  reading-progress.js
+ * @param {BookEntry} book @param {any} reading @param {any} lastRead
+ * @returns {{ href: string, end: string }}
+ */
+function bookGoOf(bookListHref, book, reading, lastRead) {
+  const href = bookListHref(reading, book, lastRead);
+  const unit = chUnit(book.id);
+  if (href === `/${book.id}/1`) return { href, end: `1${unit}` };
+  const chapter = /^\/[^/]+\/([^/?]+)/.exec(href)?.[1] || "1";
+  return { href, end: chapter === "prologue" ? "읽던 곳 머리말" : `읽던 곳 ${chapter}${unit}` };
+}
+
+/**
+ * The 「바로 가기」 lines of `query` (ADR-091 §5): dates, then chapters and verses, then books, then lectionary days, five
+ * at most. The dates are read here (§6); the rest comes from the worker (`suggestFor`). Ends that need the liturgical
+ * engine are filled later (`fillGoLines`).
+ * @param {string} query
+ * @returns {Promise<GoLine[]>}
+ */
+async function goLinesFor(query) {
+  const form = loadOfficeBody();
+  /** @type {GoLine[]} */
+  const dates = goDates(query, localTodayKey()).map((date) => ({
+    kind: "date", label: lectDateText(date), href: withEucharistForm(`/lectionary/${date}`, form), end: "", date,
+  }));
+  const sug = await suggestFor(query);
+  /** @type {GoLine[]} */
+  const refs = [];
+  /** @type {GoLine[]} */
+  const books = [];
+  /** @type {GoLine[]} */
+  const lect = [];
+  if (sug && sug.refMatch) {
+    await ensureBookMap();
+    const ref = sug.refMatch;
+    const unit = chUnit(ref.bookId);
+    const count = _chapterCounts.get(ref.bookId) ?? null;
+    for (const [i, { chapter, path, verses }] of verseRefTargets(ref).entries()) {
+      // 책에 없는 장은 줄을 두지 않는다(결과 화면이 알린다)
+      if (count !== null && chapter > count) continue;
+      const title = ref.parts[i].title;
+      let label = title || `${ref.bookNameKo} ${chapter}${unit}`;
+      if (verses) label += ` ${verses}`;
+      refs.push({ kind: "ref", label, href: path, end: ref.bookId === "lps" || ref.bookId === "cant" ? "성시" : "성서" });
+    }
+  }
+  if (sug && Array.isArray(sug.books) && sug.books.length) {
+    /** @type {BooksData} */
+    const all = await window.loadBooks().catch(() => /** @type {BooksData} */ ([]));
+    const byId = new Map(all.map((b) => [b.id, b]));
+    const reading = window.syncStoreV2?.loadReading() ?? {};
+    const lastRead = window.appStorage.loadReadingPosition();
+    // From the window facade, not an import: reading-progress.js imports bookmark-modals.js, which reads
+    // `window.readingContext` when it loads, and search.js loads before reading-context.js (index.html). views.js has
+    // loaded it by the time anything is typed. Without it a line goes to the first chapter.
+    const bookListHref = window.readingProgress?.bookListHref ?? ((_r, b) => `/${b.id}/1`);
+    for (const id of sug.books) {
+      const book = byId.get(id);
+      if (!book) continue;
+      books.push({ kind: "book", label: book.name_ko, ...bookGoOf(bookListHref, book, reading, lastRead) });
+    }
+  }
+  const items = sug && sug.lectionary && Array.isArray(sug.lectionary.items) ? sug.lectionary.items : [];
+  for (const item of items.slice(0, GO_LIMIT)) {
+    lect.push({
+      kind: "lect", label: item.obs.name, href: withEucharistForm(lectSlugHref(item), form),
+      end: fixedDateText(item.obs.date) || "", item,
+    });
+  }
+  return [...dates, ...refs, ...books, ...lect].slice(0, GO_LIMIT);
+}
+
+/**
+ * Fill the ends that need the liturgical engine (ADR-091 §5): a date's liturgical day, the day a lectionary line opens
+ * (the day the results' row opens, `lectDaysOf`). Loads the engine when a line needs it. Resolves true when it changed
+ * a line and the lines are still wanted.
+ * @param {GoLine[]} lines @param {() => boolean} isStale
+ * @returns {Promise<boolean>}
+ */
+async function fillGoLines(lines, isStale) {
+  if (!lines.some((l) => l.kind === "date" || l.kind === "lect")) return false;
+  const mod = await ensureEngine();
+  if (!mod || isStale()) return false;
+  const today = todayOf(mod);
+  const form = loadOfficeBody();
+  for (const line of lines) {
+    if (line.kind === "date" && line.date) {
+      const resolved = mod.resolveDate(line.date);
+      const pick = resolved && (resolved.official || resolved.candidates[0]);
+      line.end = pick ? pick.observance.name : "";
+    } else if (line.kind === "lect" && line.item) {
+      const days = await lectDaysOf(mod, line.item, today, isStale);
+      if (isStale()) return false;
+      const row = lectRowOf(line.item, () => null, days, today, form);
+      line.label = row.title;
+      line.href = row.href;
+      if (days && days.open) line.end = goDayText(days.open.date, today);
+    }
+  }
+  return !isStale();
+}
+
+/** The glyph a 「바로 가기」 line leads with: a calendar for days, a book for the rest. @param {GoLine} line */
+function goIcon(line) {
+  return line.kind === "date" || line.kind === "lect"
+    ? svgIcon("search-go-icon", ["M4 9h16", "M8 3v4", "M16 3v4", "M5 5h14v15H5z"])
+    : svgIcon("search-go-icon", ["M6 4h11v16H6z", "M9 4v16"]);
+}
+
+/**
+ * The panel under a search field (ADR-091 §1).
+ * @param {{ input: HTMLInputElement | null, host: HTMLElement, container: HTMLElement, popover: boolean,
+ *   results?: boolean, fieldOf: () => SearchField | null }} opts
+ *   popover: under the top bar's field, shown while focus is in the field.
+ *   results: inline on the results view — only the 「바로 가기」 lines, while a new query is typed.
+ * @returns {SearchPanel}
+ */
+function createSearchPanel({ input, host, container, popover, results = false, fieldOf }) {
+  let opened = !popover;
+  let guide = false;
+  let focusedIn = false;
+  /** @type {{ q: string, lines: GoLine[] } | null} */
+  let go = null;
+  let goSeq = 0;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let goTimer = null;
+
+  const typed = () => (input ? input.value.trim() : "");
+  // A query other than the one searched: the 「바로 가기」 lines in place of the recents (§1)
+  const going = () => {
+    const t = typed();
+    return !!t && t !== currentSearchState().q;
+  };
+
+  /** @param {Node | null} n */
+  const within = (n) => !!n && (container.contains(n) || host.contains(n));
+
+  /** The lines the arrow keys move between, in order. @returns {HTMLElement[]} */
+  const options = () => /** @type {HTMLElement[]} */ (Array.from(host.querySelectorAll("[data-option]")))
+    .filter((n) => n.getClientRects().length > 0);
+
+  /** @param {HTMLElement} parent */
+  function appendRecents(parent) {
+    const entries = loadSearchHistoryEntries();
+    if (!entries.length) {
+      // 최근 검색이 없으면 예시를 바로 보인다(§7). 휴대폰은 지금처럼 안내와 함께다
+      if (!popover) parent.appendChild(buildSearchEmptyState("검색해 보세요", SEARCH_INTRO_HELP));
+      parent.appendChild(buildSearchExamples(false, currentSearchState().filterBooks.length > 0));
+      parent.appendChild(el("p", { className: "search-guide-note" }, SEARCH_GUIDE_NOTE));
+      return;
+    }
+    const wrap = el("section", { className: "search-recents", "aria-label": "최근 검색" });
+    const head = el("div", { className: "search-recents-head" });
+    head.appendChild(el("h2", { className: "search-recents-title" }, "최근 검색"));
+    const clearAll = el("button", { type: "button", className: "search-recents-clear", "data-panel-key": "clear" }, "지우기");
+    clearAll.addEventListener("click", () => {
+      clearSearchHistory();
+      refreshRecents();
+      if (input && popover) input.focus({ preventScroll: true });
+    });
+    head.appendChild(clearAll);
+    wrap.appendChild(head);
+    const ul = el("ul", { className: "search-recents-list", role: "list" });
+    for (const [i, { q, ts }] of entries.entries()) {
+      const li = el("li", { className: "search-recent-item" });
+      const select = el("button", { type: "button", className: "search-recent-select", "data-option": "", "data-panel-key": `recent:${i}` });
+      select.appendChild(svgIcon("search-recent-icon", ["M12 7v5l3 2"], [[12, 12, 8]]));
+      select.appendChild(el("span", { className: "search-recent-text" }, q));
+      const dateLabel = formatSearchDate(ts);
+      if (dateLabel) select.appendChild(el("span", { className: "search-recent-date" }, dateLabel));
+      select.addEventListener("click", () => commitTopSearch(q, { fromHistory: true }));
+      const remove = el("button", {
+        type: "button", className: "search-recent-remove", "aria-label": `최근 검색어 "${q}" 삭제`, "data-panel-key": `x:${i}`,
+      });
+      remove.appendChild(el("span", { "aria-hidden": "true" }, "×"));
+      remove.addEventListener("click", () => {
+        removeSearchHistory(q);
+        refreshRecents();
+      });
+      li.appendChild(select);
+      li.appendChild(remove);
+      ul.appendChild(li);
+    }
+    wrap.appendChild(ul);
+    parent.appendChild(wrap);
+    const guideBtn = el("button", { type: "button", className: "search-guide-link", "data-panel-key": "guide" }, "검색 방법");
+    guideBtn.appendChild(kbd("?"));
+    guideBtn.addEventListener("click", () => {
+      guide = true;
+      render();
+      /** @type {HTMLElement | null} */ (host.querySelector(".search-guide-back"))?.focus({ preventScroll: true });
+    });
+    parent.appendChild(guideBtn);
+  }
+
+  /** @param {HTMLElement} parent */
+  function appendGuide(parent) {
+    const head = el("div", { className: "search-guide-head" });
+    const back = el("button", {
+      type: "button", className: "search-guide-back", "aria-label": "최근 검색으로 돌아가기", "data-panel-key": "back",
+    });
+    back.appendChild(el("span", { "aria-hidden": "true" }, "‹"));
+    back.addEventListener("click", () => {
+      guide = false;
+      render();
+      /** @type {HTMLElement | null} */ (host.querySelector(".search-guide-link"))?.focus({ preventScroll: true });
+    });
+    head.appendChild(back);
+    head.appendChild(el("h2", { className: "search-guide-title" }, "검색 방법"));
+    head.appendChild(kbd("?"));
+    parent.appendChild(head);
+    parent.appendChild(buildSearchExamples(false, currentSearchState().filterBooks.length > 0, false));
+    parent.appendChild(el("p", { className: "search-guide-note" }, SEARCH_GUIDE_NOTE));
+  }
+
+  /** @param {HTMLElement} parent @param {string} q */
+  function appendGo(parent, q) {
+    const wrap = el("div", { className: "search-go" });
+    if (popover) {
+      // 「"요한" 검색」: Enter와 같다. 검색 창에 포커스가 있는 동안 Enter 표시가 이 줄에 있다(§5)
+      const search = el("button", { type: "button", className: "search-go-row search-go-search", "data-option": "", "data-panel-key": "go:search" });
+      search.appendChild(svgIcon("search-go-icon", ["m20 20-3.7-3.7"], [[11, 11, 6.4]]));
+      search.appendChild(el("span", { className: "search-go-label" }, `"${q}" 검색`));
+      search.appendChild(kbd("Enter"));
+      search.addEventListener("click", () => { commitTopSearch(input ? input.value : q); });
+      wrap.appendChild(search);
+    }
+    const lines = go && go.q === q ? go.lines : [];
+    if (lines.length) {
+      const headId = `${host.id || "search-panel"}-go-head`;
+      wrap.appendChild(el("p", { className: "search-go-heading", id: headId }, "바로 가기"));
+      const ul = el("ul", { className: "search-go-list", role: "list", "aria-labelledby": headId });
+      for (const [i, line] of lines.entries()) {
+        const li = el("li", {});
+        const a = el("a", { className: "search-go-row", href: line.href, "data-option": "", "data-panel-key": `go:${i}` });
+        a.appendChild(goIcon(line));
+        a.appendChild(el("span", { className: "search-go-label" }, line.label));
+        if (line.end) a.appendChild(el("span", { className: "search-go-end" }, line.end));
+        a.appendChild(kbd("Enter"));
+        li.appendChild(a);
+        ul.appendChild(li);
+      }
+      wrap.appendChild(ul);
+    }
+    if (popover) {
+      const keys = el("p", { className: "search-keys", "aria-hidden": "true" });
+      keys.appendChild(kbd("↑↓"));
+      keys.appendChild(document.createTextNode(" 고르기 "));
+      keys.appendChild(kbd("Enter"));
+      keys.appendChild(document.createTextNode(" 열기 "));
+      keys.appendChild(kbd("Esc"));
+      keys.appendChild(document.createTextNode(" 닫기"));
+      wrap.appendChild(keys);
+    }
+    parent.appendChild(wrap);
+  }
+
+  // Taking a focused line out fires focusout, whose handler draws the panel again: not while it is being drawn.
+  let drawing = false;
+  function render() {
+    if (drawing) return;
+    drawing = true;
+    try {
+      draw();
+    } finally {
+      drawing = false;
+    }
+  }
+  function draw() {
+    // Keep focus on the same line when the panel is drawn again (a line's end filled, a recent removed)
+    const at = document.activeElement;
+    const key = at instanceof HTMLElement && host.contains(at) ? at.dataset.panelKey || null : null;
+    clearNode(host);
+    if (!opened) {
+      host.hidden = true;
+      return;
+    }
+    const isGoing = going();
+    if (results && !(isGoing && focusedIn)) {
+      host.hidden = true;
+      return;
+    }
+    if (!results) host.appendChild(buildBookRow(fieldOf));
+    if (isGoing) appendGo(host, typed());
+    else if (guide) appendGuide(host);
+    else appendRecents(host);
+    host.hidden = !opened;
+    if (key) {
+      const same = Array.from(host.querySelectorAll("[data-panel-key]"))
+        .find((n) => n instanceof HTMLElement && n.dataset.panelKey === key);
+      if (same instanceof HTMLElement) same.focus({ preventScroll: true });
+      else if (input && (document.activeElement === document.body || !document.activeElement)) input.focus({ preventScroll: true });
+    }
+  }
+
+  // The lines of the query typed, a moment after the typing stops: dates at once, the rest from the worker, the ends
+  // that need the engine after it loads.
+  function scheduleGo() {
+    if (goTimer) clearTimeout(goTimer);
+    const seq = ++goSeq;
+    const q = typed();
+    if (!q || q === currentSearchState().q) {
+      go = null;
+      return;
+    }
+    if (go && go.q !== q) go = null;
+    goTimer = setTimeout(async () => {
+      goTimer = null;
+      const stale = () => seq !== goSeq;
+      const lines = await goLinesFor(q);
+      if (stale()) return;
+      go = { q, lines };
+      render();
+      if (await fillGoLines(lines, stale)) render();
+    }, 150);
+  }
+
+  if (input) {
+    input.addEventListener("input", () => {
+      guide = false;
+      if (popover && focusedIn) opened = true;
+      scheduleGo();
+      render();
+    });
+  }
+  /** @param {FocusEvent} e */
+  const onFocusIn = (e) => {
+    const first = !focusedIn;
+    focusedIn = true;
+    // Focus coming (back) to the top bar's field opens the popover (§1): from outside, or from the book sheet. On the
+    // results the lines of a query typed come back with focus. Nothing else draws the panel again here: a press on a
+    // line focuses it before its click, and a line drawn anew would miss the click.
+    if (popover && e.target === input && !opened) {
+      opened = true;
+      render();
+    } else if (first && results) {
+      render();
+    }
+  };
+  container.addEventListener("focusin", onFocusIn);
+  if (!container.contains(host)) host.addEventListener("focusin", onFocusIn);
+  /** @param {FocusEvent} e */
+  const onFocusOut = (e) => {
+    if (drawing) return;
+    const rt = /** @type {Node | null} */ (e.relatedTarget);
+    if (within(rt)) return;
+    // The 「책 선택」 row opened the book sheet (a body-level dialog): keep the panel and its row, where the sheet gives focus
+    // back when it closes.
+    if (rt instanceof Element && rt.closest("#book-filter-sheet")) return;
+    focusedIn = false;
+    if (popover) {
+      opened = false;
+      guide = false;
+    }
+    if (popover || results) render();
+  };
+  container.addEventListener("focusout", onFocusOut);
+  if (!container.contains(host)) host.addEventListener("focusout", onFocusOut);
+  // A press on a line keeps the field focused (and the phone's keyboard up) until the click acts.
+  host.addEventListener("pointerdown", (e) => {
+    if (input && document.activeElement === input) e.preventDefault();
+  });
+  // The popover sits in the top bar. Letting focus() scroll would scroll the page too: on the calendar list the root's
+  // scroll padding covers the top bar, so the browser takes every control there for hidden (known-issues §56). Scroll
+  // the popover alone to keep the control in view.
+  /** @param {HTMLElement} target */
+  const focusInPopover = (target) => {
+    target.focus({ preventScroll: true });
+    if (!host.contains(target)) return;
+    const r = target.getBoundingClientRect();
+    const box = host.getBoundingClientRect();
+    if (r.top < box.top) host.scrollTop -= box.top - r.top;
+    else if (r.bottom > box.bottom) host.scrollTop += r.bottom - box.bottom;
+  };
+  // The arrow keys move focus between the field and the lines (§1); Esc closes the popover.
+  /** @param {KeyboardEvent} e */
+  const onKey = (e) => {
+    if (e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (popover && !opened) {
+        if (e.key === "ArrowUp") return;
+        opened = true;
+        render();
+      }
+      const list = options();
+      if (!list.length) return;
+      const i = list.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+      e.preventDefault();
+      if (e.key === "ArrowUp" && i <= 0) {
+        input?.focus({ preventScroll: true });
+        return;
+      }
+      const next = list[e.key === "ArrowDown" ? (i < 0 ? 0 : Math.min(i + 1, list.length - 1)) : i - 1];
+      if (!popover) {
+        next.focus();
+        return;
+      }
+      focusInPopover(next);
+      return;
+    }
+    // Tab between the field and the popover's controls: moved by hand for the same reason as the arrows. Leaving the
+    // field's box (the first and the last control) is the browser's.
+    if (e.key === "Tab" && popover && opened) {
+      const items = /** @type {HTMLElement[]} */ (Array.from(container.querySelectorAll("input, button, a[href]")))
+        .filter((n) => n.getClientRects().length > 0 && n.tabIndex >= 0);
+      const i = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+      const j = i + (e.shiftKey ? -1 : 1);
+      if (i >= 0 && j >= 0 && j < items.length) {
+        e.preventDefault();
+        focusInPopover(items[j]);
+      }
+      return;
+    }
+    if (e.key === "Escape" && popover && opened) {
+      e.preventDefault();
+      e.stopPropagation();
+      // Back to the field first, so the line taken out with the popover does not hold focus
+      input?.focus({ preventScroll: true });
+      opened = false;
+      guide = false;
+      render();
+    }
+  };
+  container.addEventListener("keydown", onKey);
+  if (!container.contains(host)) host.addEventListener("keydown", onKey);
+
+  render();
+  return {
+    render,
+    open() {
+      opened = true;
+      render();
+    },
+    close() {
+      if (!popover) return;
+      opened = false;
+      guide = false;
+      render();
+    },
+    isOpen: () => opened && !host.hidden,
+    showGuide() {
+      guide = true;
+      opened = true;
+      render();
+    },
+    cleared() {
+      if (goTimer) clearTimeout(goTimer);
+      goSeq++;
+      go = null;
+      guide = false;
+      render();
+    },
+  };
+}
+
+/**
+ * Mount the mobile in-page search bar and its panel at the top of `view` (ADR-048 §1, ADR-091 §1). `results`: the
+ * results view, where the panel shows only the 「바로 가기」 lines of a new query.
+ * @param {HTMLElement} view @param {string} query @param {boolean} results
+ * @param {Node | null} [before]  insert before this node (a layout change puts the bar back over drawn results)
+ * @returns {HTMLElement} the bar
+ */
+function mountInPageSearch(view, query, results, before = null) {
+  const bar = buildInPageSearchInput(query);
+  const input = /** @type {HTMLInputElement} */ (bar.querySelector("#search-inpage-input"));
+  const host = el("div", { className: "search-panel search-panel-inline", id: "search-inpage-panel" });
+  view.insertBefore(bar, before);
+  view.insertBefore(host, before);
+  /** @type {SearchField} */
+  const field = /** @type {any} */ ({ container: bar, input });
+  field.panel = createSearchPanel({ input, host, container: bar, popover: false, results, fieldOf: () => field });
+  _searchFields.push(field);
+  return bar;
 }
 
 // ── Book-filter sheet (book picker) ──
 // Bottom sheet (mobile) / right side panel (desktop, CSS) with one tab per
 // division (respecting the 외경 book-order setting) plus 성시 last, each tab
-// holding that division's books as chips (ADR-033 「책 선택 시트의 구분 탭」).
+// holding that division's books in a grid of five a row (ADR-091 §2, ADR-033 「책 선택 시트의 구분 탭」).
 // Multi-select toggles a working Set across all tabs; "적용" commits it to the
 // URL scope in one navigation, "초기화" clears it. Built lazily as a body-level
 // singleton (sibling of #app), driven by the shared overlay controller (ADR-032).
@@ -2418,31 +3074,30 @@ function syncSearchFields() {
 
 /** @type {BookSheet | null} */
 let _bookSheet = null;
-// The field whose funnel opened the sheet — "적용" focuses its query input so the
-// user can type the term right away (keyboard up) instead of focus returning to
-// the funnel (user request). Set in openBookFilterSheet.
+// The field the sheet was opened for — "적용" reads the query typed there and hands focus back to it. Set in
+// openBookFilterSheet.
 /** @type {SearchField | null} */
 let _bookSheetReturnField = null;
 // Fallback timer for the animated close (cleared on animationend / reopen).
 /** @type {ReturnType<typeof setTimeout> | null} */
 let _bookSheetCloseTimer = null;
-// What the next render of the search view must focus in the rebuilt mobile in-page bar. The redraw drops the old bar,
-// so focus handed to its funnel or input fell to <body> (WCAG 2.4.3). Set by the book sheet's 「적용」 (ADR-033 D3: its
-// funnel after a search, its input when the query was empty) and the bar's ⊗ (its funnel, ADR-048 §4). Matched against
-// the route sequence, so a route that never drew the view (the user moved on) leaves nothing behind for a later screen.
+// What the next render of the search view must focus. The redraw drops the old view, so focus handed to its 「책 선택」 or
+// input fell to <body> (WCAG 2.4.3). Set by the book sheet's 「적용」 (ADR-091 §9: the results' 「책 선택」 button after a
+// search, the input when the query was empty) and the bar's ⊗ (the 「책 선택」 row, ADR-091 §9). Matched against the
+// route sequence, so a route that never drew the view (the user moved on) leaves nothing behind for a later screen.
 // Read as `window.routeSeq?.() ?? 0` here and in the renders alike, or a booking made before routing.js loads never matches.
-// `standIn` is where ⊗ put focus because the old funnel couldn't take it (the home tab): the new funnel takes it back.
+// `standIn` is where ⊗ put focus because no 「책 선택」 could take it (the home tab): the new one takes it back.
 /**
  * @type {{
- *   seq: number, target: "funnel" | "input", options: FocusOptions & { focusVisible?: boolean },
- *   standIn?: Element | null,
+ *   seq: number, target: "pick" | "input" | "header", options: FocusOptions & { focusVisible?: boolean },
+ *   standIn?: Element | null, guide?: boolean,
  * } | null}
  */
 let _inpageFocusAfterRender = null;
 
 /**
- * Focus the rebuilt in-page bar's funnel or input when this render is the one `_inpageFocusAfterRender` waits for and
- * the focus fell to <body> with the old bar, or still sits where ⊗ put it in the old funnel's stead (a focus the user put
+ * Focus the rebuilt view's 「책 선택」 or input when this render is the one `_inpageFocusAfterRender` waits for and the
+ * focus fell to <body> with the old view, or still sits where ⊗ put it in the old row's stead (a focus the user put
  * elsewhere meanwhile is left alone).
  * @param {HTMLElement} view @param {number} seq
  */
@@ -2452,23 +3107,29 @@ function focusRebuiltInpageBar(view, seq) {
   _inpageFocusAfterRender = null;
   const at = document.activeElement;
   if (at && at !== document.body && at.isConnected && at !== want.standIn) return;
-  if (want.target === "funnel") { focusFunnelOrHome(view.querySelector("#search-inpage-bar .token-funnel"), want.options); return; }
-  const input = view.querySelector("#search-inpage-input");
+  if (want.target === "pick") {
+    focusPickOrHome(view.querySelector(".search-book-row, .search-pick-btn"), want.options);
+    return;
+  }
+  const input = want.target === "header" ? $searchInput : view.querySelector("#search-inpage-input");
   if (input instanceof HTMLElement) input.focus(want.options);
+  // 「?」 키로 왔으면 검색 방법을 연다(ADR-091 §8)
+  if (want.guide) _searchFields.find((f) => f.input === input)?.panel.showGuide();
 }
 
 // ── BEGIN FOCUS_FALLBACK ──
 /**
- * Focus the mobile in-page bar's funnel, or the tab bar's home tab when the funnel can't take focus (missing, hidden),
- * so focus doesn't fall to <body> (ADR-048 §4, WCAG 2.4.3). Best effort: if the home tab can't take it either, focus
- * stays where it was. The home tab comes from tabbar.js (`tabBarHome`), which owns the tab bar's markup.
- * @param {Element | null} funnel @param {FocusOptions & { focusVisible?: boolean }} options
- * @returns {HTMLElement | null} the funnel or the home tab, whichever took focus
+ * Focus the view's 「책 선택」 (the panel's row, the results' button), or the tab bar's home tab when it can't take focus
+ * (missing, hidden), so focus doesn't fall to <body> (ADR-091 §9, ADR-048 §4, WCAG 2.4.3). Best effort: if the home tab
+ * can't take it either, focus stays where it was. The home tab comes from tabbar.js (`tabBarHome`), which owns the tab
+ * bar's markup.
+ * @param {Element | null} pick @param {FocusOptions & { focusVisible?: boolean }} options
+ * @returns {HTMLElement | null} the 「책 선택」 or the home tab, whichever took focus
  */
-function focusFunnelOrHome(funnel, options) {
-  if (funnel instanceof HTMLElement) {
-    funnel.focus(options);
-    if (document.activeElement === funnel) return funnel;
+function focusPickOrHome(pick, options) {
+  if (pick instanceof HTMLElement) {
+    pick.focus(options);
+    if (document.activeElement === pick) return pick;
   }
   const home = window.tabBarHome?.() ?? null;
   if (!home) return null;
@@ -2477,33 +3138,36 @@ function focusFunnelOrHome(funnel, options) {
 }
 // ── END FOCUS_FALLBACK ──
 
-// ── Book pills under the search field (ADR-049) ──
-// The chosen books show as a row of pills right under the search field: under the mobile in-page bar, at the top of
-// the search view on desktop (the header field is the input there). The row is drawn with the view, names only, and
-// drawn again with each book's count once the search ends (`drawScopeRow`). The × on a pill takes that book out and
-// searches again; focus then goes to the next pill's ×, the one before, or the funnel (§3). With two books or more,
-// 「모두 지우기」 after the last pill takes them all out; focus then goes to the funnel.
+// ── The results' tab row (ADR-091 §2, §3) ──
+// Over the results: the result groups or the chosen books as underlined tabs, and the 「책 선택」 button at the end. The
+// row is drawn with the view, the books' names only, and drawn again with each book's count once the search ends. The
+// × on a book tab takes that book out and searches again; focus then goes to the next tab's ×, the one before, or the
+// 「책 선택」 button (ADR-049 §3).
 
-// What the next render of the search view must focus after a pill's × took its book out: the × of the first of `ids`
-// still there (the next book, then the one before), else the funnel. Matched against the route sequence like
+// What the next render of the search view must focus after a tab's × took its book out: the × of the first of `ids`
+// still there (the next book, then the one before), else the 「책 선택」 button. Matched against the route sequence like
 // `_inpageFocusAfterRender`.
 /** @type {{ seq: number, ids: string[], options: FocusOptions & { focusVisible?: boolean } } | null} */
 let _scopeFocusAfterRender = null;
 
 /**
- * Draw the book pill row for `query` within `filterBooks` into `row`. `result` is the search's final result: with its
- * `books` the pills carry each book's count (ADR-049 §2), without (no search yet, a verse reference, still loading)
- * they show the names only (§5). Hidden when no book is chosen. Focus inside the row stays on the same control.
+ * Draw the tab row for `query` within `filterBooks` into `row` (ADR-091 §3). `result` is the search's result: with its
+ * `books` the book tabs carry each book's count (ADR-049 §2), without (no search yet, a verse reference, still
+ * loading) they show the names only (ADR-049 §5). With no book chosen, the result groups that found something are the
+ * tabs when there are two or more (`shownGroup` names the one drawn when it differs from the address's: a late
+ * lectionary result). The 「책 선택」 button is always there. Focus inside the row stays on the same control.
  * @param {HTMLElement} row
  * @param {string} query
  * @param {string[]} filterBooks
  * @param {any} [result]
+ * @param {SearchScreen} [screen]
+ * @param {SearchGroup} [shownGroup]
  */
-function drawScopeRow(row, query, filterBooks, result) {
+function drawScopeRow(row, query, filterBooks, result, screen, shownGroup) {
   /** @type {Array<[string, number]> | null} */
   const counts = result && Array.isArray(result.books) ? result.books : null;
-  // Without counts, the books typed as `in:` in the query too (the worker counts them), so the row keeps its pills and
-  // a removed pill's neighbour (`focusRebuiltScopeRow`) when the counts arrive. Not past the limit: those `in:` stay
+  // Without counts, the books typed as `in:` in the query too (the worker counts them), so the row keeps its tabs and
+  // a removed tab's neighbour (`focusRebuiltScopeRow`) when the counts arrive. Not past the limit: those `in:` stay
   // text in the query and search nothing (ADR-033 「책은 5권까지」).
   const typed = !counts && _aliasMap && query ? extractInScope(query, _aliasMap).ids : [];
   const named = canonOrder(filterBooks.concat(typed), _bookOrder);
@@ -2513,27 +3177,40 @@ function drawScopeRow(row, query, filterBooks, result) {
     ? at.dataset.removeBook ? `x:${at.dataset.removeBook}` : at.dataset.focusKey || null
     : null;
   clearNode(row);
-  row.hidden = ids.length === 0;
-  if (!ids.length) return;
-  row.appendChild(buildScopePills(ids.map((id) => ({ id, name: bookName(id) })), {
-    counts,
-    shown: counts ? result.shownBook || null : null,
-    hrefOf: (id) => buildSearchUrl({ q: query, filterBooks, book: id }),
-    onRemove: (id, e) => removeScopeBook(ids, id, e),
-    onClear: (e) => clearScopeBooks(e),
-  }));
+  const tabs = el("div", { className: "search-tabs-scroll" });
+  if (ids.length) {
+    tabs.appendChild(buildScopePills(ids.map((id) => ({ id, name: bookName(id) })), {
+      counts,
+      shown: counts ? result.shownBook || null : null,
+      hrefOf: (id) => buildSearchUrl({ q: query, filterBooks, book: id }),
+      onRemove: (id, e) => removeScopeBook(ids, id, e),
+    }));
+  } else if (result && screen && !result.unmatchedScopes?.length && !result.tooManyBooks) {
+    const { groups, counts: groupCounts, group } = resultGroups(result, screen);
+    if (groups.length > 1) tabs.appendChild(buildSearchPills(shownGroup || group, groupCounts, screen.groupHref));
+  }
+  row.appendChild(tabs);
+  row.appendChild(buildPickButton());
   if (focusKey) {
     const same = Array.from(row.querySelectorAll("[data-remove-book], [data-focus-key]")).find((n) => n instanceof HTMLElement
       && (n.dataset.removeBook ? `x:${n.dataset.removeBook}` : n.dataset.focusKey) === focusKey);
     if (same instanceof HTMLElement) same.focus({ preventScroll: true });
   }
+  // The tab shown in view when the row scrolls sideways
+  const current = row.querySelector(".search-tabs .is-active");
+  if (current instanceof HTMLElement && typeof current.scrollIntoView === "function") {
+    const scroller = row.querySelector(".search-tabs-scroll");
+    if (scroller instanceof HTMLElement && scroller.scrollWidth > scroller.clientWidth) {
+      scroller.scrollLeft = Math.max(0, current.offsetLeft - scroller.clientWidth / 2 + current.offsetWidth / 2);
+    }
+  }
 }
 
 /**
- * The × on book pill `id`: search again without that book (ADR-049 §3), from page 1 and 「전체」. Focus goes to the
- * next pill's × once the view redraws, else the one before, else the funnel. Waits for the alias map when it has not
- * loaded, and does nothing if the view moved on meanwhile.
- * @param {string[]} ids  the pills' books, in order
+ * The × on book tab `id`: search again without that book (ADR-049 §3), from page 1 and 「전체」. Focus goes to the
+ * next tab's × once the view redraws, else the one before, else the 「책 선택」 button. Waits for the alias map when it
+ * has not loaded, and does nothing if the view moved on meanwhile.
+ * @param {string[]} ids  the tabs' books, in order
  * @param {string} id
  * @param {MouseEvent} e
  */
@@ -2541,7 +3218,7 @@ async function removeScopeBook(ids, id, e) {
   const i = ids.indexOf(id);
   /** @type {FocusOptions & { focusVisible?: boolean }} */
   const options = e.detail > 0 ? { preventScroll: true, focusVisible: false } : { preventScroll: true };
-  // A pill can stand for an `in:` book the worker counted before the alias map loaded: wait for the map so that `in:`
+  // A tab can stand for an `in:` book the worker counted before the alias map loaded: wait for the map so that `in:`
   // leaves the query too, as in `clearScopeBooks`.
   const before = location.pathname + location.search;
   const aliasMap = _aliasMap || await ensureAliasMap();
@@ -2552,15 +3229,15 @@ async function removeScopeBook(ids, id, e) {
 }
 
 /**
- * 「모두 지우기」 on the book pills: search again in every book (ADR-049 §3), from page 1. Focus goes to the funnel once
- * the view redraws, as after the last pill's ×.
+ * 「모두 지우기」 at the end of the results' count line: search again in every book (ADR-049 §3, ADR-091 §3), from page 1.
+ * Focus goes to the 「책 선택」 button once the view redraws, as after the last tab's ×.
  * @param {MouseEvent} e
  */
 async function clearScopeBooks(e) {
   /** @type {FocusOptions & { focusVisible?: boolean }} */
   const options = e.detail > 0 ? { preventScroll: true, focusVisible: false } : { preventScroll: true };
-  // The pills can show `in:` books the worker counted before the alias map loaded; without the map they would stay in
-  // the query and come back as pills. Wait for it, and give up if the view moved on meanwhile.
+  // The tabs can show `in:` books the worker counted before the alias map loaded; without the map they would stay in
+  // the query and come back as tabs. Wait for it, and give up if the view moved on meanwhile.
   const before = location.pathname + location.search;
   const aliasMap = _aliasMap || await ensureAliasMap();
   if (location.pathname + location.search !== before) return;
@@ -2571,7 +3248,7 @@ async function clearScopeBooks(e) {
 
 /**
  * Focus the × named by `_scopeFocusAfterRender` when this render is the one it waits for and focus fell to <body> with
- * the pressed ×. No such pill left: the funnel of the field above the row.
+ * the pressed ×. No such tab left: the 「책 선택」 of the view.
  * @param {HTMLElement} view @param {number} seq
  */
 function focusRebuiltScopeRow(view, seq) {
@@ -2580,11 +3257,9 @@ function focusRebuiltScopeRow(view, seq) {
   _scopeFocusAfterRender = null;
   const at = document.activeElement;
   if (at && at !== document.body && at.isConnected) return;
-  const xs = Array.from(view.querySelectorAll(".scope-pill-remove"));
+  const xs = Array.from(view.querySelectorAll(".search-tab-remove"));
   const next = want.ids.map((id) => xs.find((x) => x instanceof HTMLElement && x.dataset.removeBook === id)).find(Boolean);
-  const funnel = Array.from(document.querySelectorAll("#search-inpage-bar .token-funnel, #search-bar .token-funnel"))
-    .find((n) => n.getClientRects().length > 0);
-  const target = next || funnel;
+  const target = next || shownPickControl();
   if (target instanceof HTMLElement) target.focus(want.options);
 }
 
@@ -2770,7 +3445,7 @@ function ensureBookSheet() {
     // the field the layout shows now. Read from that one and hand focus back to it.
     const opened = _bookSheetReturnField;
     const field = opened && !isShownSearchField(opened) ? shownSearchField() : opened;
-    const typed = field && field.input.isConnected ? field.input.value.trim() : null;
+    const typed = field && field.input && field.input.isConnected ? field.input.value.trim() : null;
     // `searched`: a keyword reached the URL. A typed `in:<alias>` alone is absorbed into
     // chips and lands on the empty-query view, so it counts as no query for focus.
     // A typed query is committed even when it is the URL's: the search with the
@@ -2782,20 +3457,22 @@ function ensureBookSheet() {
       navigateSearch(typed === "" ? { q: "", filterBooks } : { filterBooks });
     }
     overlay.close();
-    // With no query, focus the originating field's input so the user can type
-    // the term immediately. The header field survives the re-render, so focus it
-    // synchronously within this click. With a query, the input is left unfocused
-    // so the keyboard doesn't cover the results — like Enter, which blurs it. The
-    // overlay hands focus back to the funnel; the header keeps it, but the mobile
-    // in-page bar is rebuilt by the render and its old funnel and input go with it,
-    // so that render focuses the new bar's funnel or input (`_inpageFocusAfterRender`).
-    // The overlay handed focus back to the funnel that opened the sheet. After a layout change that funnel is gone or
-    // hidden and focus stayed in the closing sheet: give it to the shown field's funnel (the render then moves it on).
-    if (field && field !== opened) field.funnel.focus();
-    if (field && field.container.id === "search-inpage-bar") {
-      _inpageFocusAfterRender = { seq: window.routeSeq?.() ?? 0, target: searched ? "funnel" : "input", options: {} };
-    } else if (!searched && field && field.input.isConnected) {
+    // The overlay handed focus back to the 「책 선택」 that opened the sheet, but the route above drew the panel holding it
+    // again (`syncSearchFields`), so focus stayed on 「적용」 in the closing sheet. Let it go, so the render below finds no
+    // focus to keep and moves it on.
+    if (panel.contains(document.activeElement) && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    // After a search, focus goes to the results' 「책 선택」 button, so the keyboard doesn't cover the results — like Enter,
+    // which leaves the field. With no query, the field's input, so the user can type the term right away (ADR-091 §9,
+    // ADR-033 D3). The mobile view is drawn again with its bar, so that render focuses the new button or input
+    // (`_inpageFocusAfterRender`). The top bar's field survives the redraw: with no query it takes focus within this
+    // click; after a search the render focuses the results' button.
+    const header = !!field && field.container === $searchBar;
+    if (searched || (field && field.container.id === "search-inpage-bar")) {
+      _inpageFocusAfterRender = { seq: window.routeSeq?.() ?? 0, target: searched ? "pick" : "input", options: {} };
+    } else if (header && field && field.input) {
       field.input.focus();
+    } else {
+      _inpageFocusAfterRender = { seq: window.routeSeq?.() ?? 0, target: "header", options: {} };
     }
   });
   body.addEventListener("click", (e) => {
@@ -2875,9 +3552,14 @@ function renderBookFilterList(sheet, books) {
       });
       opt.dataset.bookId = b.id;
       // Chip grid (multi-select): the short name keeps chips compact so a whole
-      // division fits in a few wrapped rows instead of a long one-per-row scroll.
-      // Selection shows as a filled chip (aria-selected) — no inline check icon.
+      // division fits in rows of five (ADR-091 §2). Selection shows as a filled chip (aria-selected) — no inline check
+      // icon.
       opt.appendChild(el("span", { className: "book-filter-name" }, b.short_name_ko || b.name_ko));
+      // 외경을 구약에 포함하면 구약 탭의 외경은 이름의 색을 달리하고, 스크린 리더는 이름 뒤에 「외경」을 읽는다(ADR-091 §2, WCAG 1.4.1)
+      if (b.division === "deuterocanon" && div !== "deuterocanon") {
+        opt.classList.add("is-deutero");
+        opt.appendChild(el("span", { className: "sr-only" }, " 외경"));
+      }
       li.appendChild(opt);
       ul.appendChild(li);
     }
@@ -2896,7 +3578,7 @@ function renderBookFilterList(sheet, books) {
  * @param {SearchField} field
  */
 function isShownSearchField(field) {
-  return field.container.isConnected && (field.container.id === "search-inpage-bar") === isMobile();
+  return !!field.input && field.container.isConnected && (field.container.id === "search-inpage-bar") === isMobile();
 }
 
 /** The search field the current layout shows, if it is drawn. @returns {SearchField | null} */
@@ -2904,11 +3586,13 @@ function shownSearchField() {
   return _searchFields.find(isShownSearchField) || null;
 }
 
-/** @param {HTMLElement} [returnFocusEl] */
-async function openBookFilterSheet(returnFocusEl) {
+/**
+ * @param {HTMLElement} [returnFocusEl]  the 「책 선택」 row or button that opened it, where focus goes back on close
+ * @param {SearchField | null} [field]  the field whose query 「적용」 searches
+ */
+async function openBookFilterSheet(returnFocusEl, field = null) {
   const sheet = ensureBookSheet();
-  // Remember which field's funnel opened this so "적용" can focus its query input.
-  _bookSheetReturnField = _searchFields.find((f) => f.funnel === returnFocusEl) || null;
+  _bookSheetReturnField = field && field.input ? field : shownSearchField();
   // Capture the route sequence; if navigation happens during the awaits below,
   // bail before opening so the sheet (scrim + inert) never appears over a newer
   // view — route() can't close a sheet that wasn't open yet (ADR-033, Bugbot).
@@ -2930,78 +3614,16 @@ async function openBookFilterSheet(returnFocusEl) {
   sheet.overlay.open(returnFocusEl || undefined);
 }
 
-// ── Recent searches (empty-query /search view) ──
-// Apple Safari/App-Store "recents" pattern: a "최근 검색" section with a "지우기"
-// (clear-all) action and one row per query (tap to run, trailing × to delete a
-// single keyword). Reads the same store as the header dropdown controller; both
-// stay in sync via refreshRecents + topSearchHistory.refresh (ADR-014/033).
-
-/** @type {HTMLElement | null} */
-let _emptyDynHost = null;
+// ── Recent searches and the 검색 방법 examples (ADR-091 §1, §7) ──
+// The panels under the search fields draw the recents (`createSearchPanel`). Every panel is drawn again when the
+// recents change, so the top bar's popover and the in-page panel stay the same (ADR-014).
 
 function refreshRecents() {
-  if (_emptyDynHost && _emptyDynHost.isConnected) renderEmptyDynamic(_emptyDynHost);
+  for (const f of _searchFields) if (f.container.isConnected) f.panel.render();
 }
 
-/** @returns {HTMLElement | null} */
-function buildRecentSearches() {
-  const entries = loadSearchHistoryEntries();
-  if (!entries.length) return null;
-  const wrap = el("section", { className: "search-recents", "aria-label": "최근 검색" });
-
-  const head = el("div", { className: "search-recents-head" });
-  head.appendChild(el("h2", { className: "search-recents-title" }, "최근 검색"));
-  const clearAll = el("button", { type: "button", className: "search-recents-clear" }, "지우기");
-  clearAll.addEventListener("click", () => {
-    clearSearchHistory();
-    if (topSearchHistory) topSearchHistory.refresh();
-    refreshRecents();
-  });
-  head.appendChild(clearAll);
-  wrap.appendChild(head);
-
-  const ul = el("ul", { className: "search-recents-list", role: "list" });
-  for (const { q, ts } of entries) {
-    const li = el("li", { className: "search-recent-item" });
-    const select = el("button", { type: "button", className: "search-recent-select" });
-    select.appendChild(svgIcon("search-recent-icon", ["M12 7v5l3 2"], [[12, 12, 8]]));
-    select.appendChild(el("span", { className: "search-recent-text" }, q));
-    const dateLabel = formatSearchDate(ts);
-    if (dateLabel) select.appendChild(el("span", { className: "search-recent-date" }, dateLabel));
-    select.addEventListener("click", () => commitTopSearch(q, { fromHistory: true }));
-    const remove = el("button", {
-      type: "button",
-      className: "search-recent-remove",
-      "aria-label": `최근 검색어 "${q}" 삭제`,
-    });
-    remove.appendChild(el("span", { "aria-hidden": "true" }, "×"));
-    remove.addEventListener("click", () => {
-      removeSearchHistory(q);
-      if (topSearchHistory) topSearchHistory.refresh();
-      refreshRecents();
-    });
-    li.appendChild(select);
-    li.appendChild(remove);
-    ul.appendChild(li);
-  }
-  wrap.appendChild(ul);
-  return wrap;
-}
-
-// Empty-query body: recent searches if any, else the centered prompt + 검색 방법
-// examples. Lives in its own host so recents edits re-render in place without
-// rebuilding the input/filter bar (and losing focus).
-/** @param {HTMLElement} host */
-function renderEmptyDynamic(host) {
-  clearNode(host);
-  const recents = buildRecentSearches();
-  if (recents) {
-    host.appendChild(recents);
-  } else {
-    host.appendChild(buildSearchEmptyState("검색해 보세요", SEARCH_INTRO_HELP));
-    host.appendChild(buildSearchExamples(false, currentSearchState().filterBooks.length > 0));
-  }
-}
+// 검색 창이 비었을 때의 예시(ADR-091 §7). `in:`은 넣지 않는다: 책은 「책 선택」으로 고른다
+const SEARCH_PLACEHOLDER = "예: 사랑, 창세 12, 12월 25일";
 
 // Friendly guidance for the empty-query /search view — mirrors the bookmark
 // list's explanatory empty state (BOOKMARK_ADD_HELP), but instead of cramming
@@ -3009,32 +3631,51 @@ function renderEmptyDynamic(host) {
 // "검색 방법" guide (example query + what it does) that's easier to scan.
 const SEARCH_INTRO_HELP = "낱말, 책 이름, 장·절, 전례일 이름으로 찾을 수 있습니다.";
 
-// Each row of the 검색 방법 guide: the example query the user can type + a short
-// plain-language description of what that form does. Mirrors the in-field
-// placeholder examples (예: 사랑, 사랑 in:요한, 창세 1:3). `창세 1:3` is read on three
-// lectionary days, so Enter shows them instead of opening the chapter (ADR-044 §1). The
-// zero-result screen leaves out the book scope example (`sansScope`). With a book scope set
-// there are no lectionary days, so the lectionary example goes too (`scoped`, ADR-044 §1).
+// 검색 방법의 예시 아래에 적는 문장(ADR-091 §7)
+const SEARCH_GUIDE_NOTE = "책 안에서만 찾으려면 위의 ‘책 선택’에서 책을 고릅니다. 검색어를 치는 동안 책, 장, 전례일, 날짜로 읽히면 ‘바로 가기’ 줄이 보입니다.";
+
+// Each row of the 검색 방법 guide: the example query the user can type + a short plain-language description of what that
+// form does (ADR-091 §7). `창세 1:3` is read on three lectionary days, so it searches instead of opening the chapter
+// (ADR-044 §1). `창세 12` and `12월 25일` go where their 「바로 가기」 line goes (`go`). With a book scope set there are no
+// lectionary days, so the lectionary example goes (`lect`, ADR-044 §1).
 const SEARCH_EXAMPLES = [
   { q: "사랑", desc: "성경 전체에서 낱말 찾기" },
-  { q: "사랑 in:요한", desc: "특정 책 안에서만 찾기", scope: true },
+  { q: "창세 12", desc: "그 장으로 바로 가기", go: "/gen/12" },
   { q: "창세 1:3", desc: "장·절로 구절과 그 구절을 읽는 날 찾기" },
   { q: "성령강림", desc: "전례일 이름으로 찾기", lect: true },
+  { q: "12월 25일", desc: "그날의 전례독서로 바로 가기", go: "date" },
 ];
 
-// Build the 검색 방법 guide as a definition-style list (example → description).
-// Tapping a row fills + commits that example so users can try it without typing.
-function buildSearchExamples(sansScope = false, scoped = false) {
+/**
+ * Build the 검색 방법 guide as a definition-style list (example → description). Tapping a row runs that example so users
+ * can try it without typing; a 「바로 가기」 example goes where its line goes.
+ * @param {boolean} [_unused]  kept for the callers' order (the scope example is gone, ADR-091 §7)
+ * @param {boolean} [scoped]  a book scope is set: no lectionary example
+ * @param {boolean} [heading]  the 「이렇게 검색해 보세요」 line above
+ */
+function buildSearchExamples(_unused = false, scoped = false, heading = true) {
   const wrap = el("div", { className: "search-examples" });
-  wrap.appendChild(el("p", { className: "search-examples-heading" }, "이렇게 검색해 보세요"));
+  if (heading) wrap.appendChild(el("p", { className: "search-examples-heading" }, "이렇게 검색해 보세요"));
   const list = el("ul", { className: "search-examples-list", role: "list" });
-  for (const { q, desc, scope, lect } of SEARCH_EXAMPLES) {
-    if ((sansScope && scope) || (scoped && lect)) continue;
+  for (const { q, desc, lect, go } of SEARCH_EXAMPLES) {
+    if (scoped && lect) continue;
     const item = el("li", { className: "search-example" });
-    const btn = el("button", { type: "button", className: "search-example-btn" });
+    const btn = el("button", { type: "button", className: "search-example-btn", "data-option": "", "data-panel-key": `ex:${q}` });
     btn.appendChild(el("code", { className: "search-example-q" }, q));
     btn.appendChild(el("span", { className: "search-example-desc" }, desc));
-    btn.addEventListener("click", () => commitTopSearch(q));
+    btn.addEventListener("click", () => {
+      if (go === "date") {
+        const [date] = goDates(q, localTodayKey());
+        if (date) {
+          window.navigate(withEucharistForm(`/lectionary/${date}`, loadOfficeBody()));
+          return;
+        }
+      } else if (go) {
+        window.navigate(go);
+        return;
+      }
+      commitTopSearch(q);
+    });
     item.appendChild(btn);
     list.appendChild(item);
   }
@@ -3072,19 +3713,17 @@ function buildSearchEmptyState(title, subtitle) {
   return emptyState({ icon, title, subtitle });
 }
 
-// Empty-query mobile /search: in-page input + search-options bar (book picker)
-// + recent searches (or the Apple-Music-style prompt when there's no history).
-// Shares the main-header chrome with renderSearchResults. `state.filterBooks`
-// keeps a pre-set book scope visible while the query field is empty (ADR-033).
+// Empty-query /search: the mobile in-page bar and the panel under it (the 「책 선택」 row and the recents, or the
+// examples when there are none, ADR-091 §1). The large layout draws this view only with a book scope in the address
+// (routing.js): the panel then has no field of its own, the top bar's field is the one typed in.
 /** @param {{ filterBooks?: string[] }} [state] */
 async function renderSearchView(state) {
-  const filterBooks = (state && state.filterBooks) || [];
   // Searched with books but no word (ADR-033 「책은 5권까지」): say what is missing above the recents. Taken
   // before the await and only for the address it was asked for, so a view that bails or a later visit never shows it.
   const askKeyword = _askKeywordPath === location.pathname + location.search;
   _askKeywordPath = null;
-  // Resolve book names before building the filter bar so pre-set/deep-linked
-  // book pills render with names rather than raw ids (ADR-049). Capture the
+  // Resolve book names before drawing the 「책 선택」 row so pre-set/deep-linked
+  // books render with names rather than raw ids. Capture the
   // route sequence first and bail if navigation happened during the await, so a
   // late completion never mutates #app over a newer view (ADR-033, Bugbot).
   const seq = window.routeSeq?.() ?? 0;
@@ -3094,30 +3733,32 @@ async function renderSearchView(state) {
   window.hideAudioBar();
   clearNode($app);
   const view = el("div", { className: "search-view" });
+  $app.appendChild(view);
   // In-page input on mobile only — desktop uses the header search bar (mirrors
   // renderSearchResults). It never takes focus by itself: the keyboard shows only
   // when the user moves focus there (the bar, or the tab bar's search circle on
   // this screen, ADR-048 §2).
-  if (isMobile()) view.appendChild(buildInPageSearchInput(""));
-  // The chosen books, names only: nothing searched yet (ADR-049 §5)
-  const scopeRow = el("div", { className: "scope-row" });
-  view.appendChild(scopeRow);
-  drawScopeRow(scopeRow, "", filterBooks);
-  if (askKeyword) view.appendChild(el("p", { className: "search-note search-keyword-note" }, KEYWORD_NOTE));
-  const dyn = el("div", { className: "search-empty-dynamic" });
-  view.appendChild(dyn);
-  $app.appendChild(view);
-  if (askKeyword) window.announce(KEYWORD_NOTE);
-  // Filters surface as in-field tokens now (ADR-033 개정 B) — the book scope is
-  // visible/removable in the mobile in-page bar or the desktop header field.
-  // Sync after the view is connected so a deep-linked scope resolves names.
+  if (isMobile()) {
+    mountInPageSearch(view, "", false);
+  } else {
+    const host = el("div", { className: "search-panel search-panel-inline search-panel-static" });
+    view.appendChild(host);
+    /** @type {SearchField} */
+    const field = /** @type {any} */ ({ container: host, input: null });
+    field.panel = createSearchPanel({ input: null, host, container: host, popover: false, fieldOf: () => shownSearchField() });
+    _searchFields.push(field);
+  }
+  if (askKeyword) {
+    const note = el("p", { className: "search-note search-keyword-note" }, KEYWORD_NOTE);
+    const panel = view.querySelector(".search-panel");
+    view.insertBefore(note, panel);
+    window.announce(KEYWORD_NOTE);
+  }
   syncSearchFields();
-  // The bar's ⊗ or the book sheet's 「적용」 drew this view: focus the new bar's funnel or input (after the sync above shows
-  // the token zone). A pill's × drew it: focus the next pill's × (ADR-049 §3).
+  // The bar's ⊗ or the book sheet's 「적용」 drew this view: focus its 「책 선택」 row or input. A tab's × drew it: focus
+  // the next tab's × (ADR-049 §3).
   focusRebuiltInpageBar(view, seq);
   focusRebuiltScopeRow(view, seq);
-  _emptyDynHost = dyn;
-  renderEmptyDynamic(dyn);
 }
 
 // How long the results wait for the lectionary days while the worker still loads the lectionary index (ADR-044 §1).
@@ -3172,23 +3813,21 @@ async function renderSearchResults(query, page, autoNavigate = false, opts = {})
   window.hideAudioBar();
   clearNode($app);
 
-  // Both layouts share the .search-view wrapper. Filters (book scope) live as
-  // in-field tokens in the search field itself (ADR-033 개정 B):
-  // the mobile in-page bar / desktop header field. Results
-  // render into their own box so re-rendering them never touches the field.
+  // Both layouts share the .search-view wrapper: the mobile in-page bar and the panel of its 「바로 가기」 lines (ADR-091
+  // §1), the tab row with the 「책 선택」 button (§2, §3), the results. Results render into their own box so re-rendering
+  // them never touches the field.
   const view = el("div", { className: "search-view" });
-  if (isMobile()) view.appendChild(buildInPageSearchInput(query));
-  // The chosen books under the field (ADR-049 §1): names now, each book's count once the search ends
-  const scopeRow = el("div", { className: "scope-row" });
+  $app.appendChild(view);
+  if (isMobile()) mountInPageSearch(view, query, true);
+  // The tab row: the chosen books' names now, each book's count once the search ends (ADR-049 §2, §5)
+  const scopeRow = el("div", { className: "search-tabrow" });
   view.appendChild(scopeRow);
   drawScopeRow(scopeRow, query, filterBooks);
   const resultsTarget = el("div", { className: "search-view-results" });
   view.appendChild(resultsTarget);
-  $app.appendChild(view);
-  // Sync the header/in-page fields' funnel for this scope (after view is connected).
   syncSearchFields();
-  // The book sheet's 「적용」 searched from this bar: focus its new funnel (after the sync above shows the token zone).
-  // A pill's × searched again: focus the next pill's × (ADR-049 §3).
+  // The book sheet's 「적용」 searched: focus the new 「책 선택」 button (ADR-091 §9). A tab's × searched again: focus the
+  // next tab's × (ADR-049 §3).
   focusRebuiltInpageBar(view, seq);
   focusRebuiltScopeRow(view, seq);
 
@@ -3201,7 +3840,8 @@ async function renderSearchResults(query, page, autoNavigate = false, opts = {})
   // Pagination links must carry the active book filters (ADR-033) and stay in the group shown (ADR-046 §3); the
   // closure binds the current state so renderSearchResultList stays filter-agnostic.
   const paginationBuilder = (/** @type {string} */ _q, /** @type {number} */ p, /** @type {number} */ t,
-    /** @type {SearchGroup} */ group, /** @type {string | null} */ book) => buildSearchPagination({ ...state, group, book }, p, t);
+    /** @type {SearchGroup} */ group, /** @type {string | null} */ book) =>
+    buildSearchPagination({ ...state, group, book }, p, t, isMobile() ? 1 : 2);
 
   /** @type {SearchScreen} */
   const screen = {
@@ -3237,6 +3877,7 @@ async function renderSearchResults(query, page, autoNavigate = false, opts = {})
     // detached and announcing a stale query would mislead AT (ADR-033, Bugbot).
     if (isStale() || !resultsTarget.isConnected) return;
     draw(partial);
+    drawScopeRow(scopeRow, query, filterBooks, partial.books ? null : partial, screen);
     scrollToTopOnce();
     // 성서 묶음을 받는 동안에도 안내 카드의 단추가 동작하게 한다
     wireLocalNotice(resultsTarget, query);
@@ -3280,7 +3921,7 @@ async function renderSearchResults(query, page, autoNavigate = false, opts = {})
   const searchedNothing = !!result && ((result.unmatchedScopes && result.unmatchedScopes.length > 0) || !!result.tooManyBooks);
   if (committed && searchedNothing) {
     removeSearchHistory(committed);
-    if (topSearchHistory) topSearchHistory.refresh();
+    refreshRecents();
   }
 
   // Bail if the user navigated away while the search was running — the captured
@@ -3327,8 +3968,8 @@ async function renderSearchResults(query, page, autoNavigate = false, opts = {})
   const lateDays = await withLectDays(result, screen, resultGroups(result, screen).group === "lectionary" ? deadline : Date.now(), isStale);
   if (isStale()) return;
 
-  // Each chosen book's count on its pill (ADR-049 §2)
-  drawScopeRow(scopeRow, query, filterBooks, result);
+  // Each chosen book's count on its tab (ADR-049 §2), or the groups that found something (ADR-091 §3)
+  drawScopeRow(scopeRow, query, filterBooks, result, screen);
   window.announce(draw(result));
   wireLocalNotice(resultsTarget, query);
   // 카드에서 등록한 뒤면 누른 단추가 사라졌으므로, 새로 생긴 소속교회의 축성일 줄로 포커스를 옮긴다
@@ -3354,7 +3995,10 @@ async function renderSearchResults(query, page, autoNavigate = false, opts = {})
       if (lect && !isStale() && resultsTarget.isConnected) patchLectDays(resultsTarget, lect, screen, labelOf);
     }).catch((err) => console.warn("전례일 줄에 날짜를 넣지 못했습니다", err));
   }
-  if (waitedOut) addLateLectionary(result, query, screen, resultsTarget, isStale, draw);
+  if (waitedOut) {
+    addLateLectionary(result, query, screen, resultsTarget, isStale, draw,
+      (shown) => drawScopeRow(scopeRow, query, filterBooks, result, screen, shown));
+  }
 }
 
 /**
@@ -3367,8 +4011,9 @@ async function renderSearchResults(query, page, autoNavigate = false, opts = {})
  * @param {HTMLElement} target
  * @param {() => boolean} isStale
  * @param {(res: any) => string} draw
+ * @param {(shown?: SearchGroup) => void} redrawTabs  draw the tab row again; `shown` is the group whose list is drawn
  */
-async function addLateLectionary(result, query, screen, target, isStale, draw) {
+async function addLateLectionary(result, query, screen, target, isStale, draw, redrawTabs) {
   if (!(await takeLateLectionary(result, Infinity)) || isStale() || !target.isConnected) return;
   await withYearRows(result, screen, () => isStale() || !target.isConnected);
   if (isStale() || !target.isConnected) return;
@@ -3379,6 +4024,7 @@ async function addLateLectionary(result, query, screen, target, isStale, draw) {
     // 성서 본문이나 성시의 목록이 있으면 다시 그리지 않는다. 다시 그리면 목록에 있던 포커스를 잃는다(WCAG 2.4.3)
     if ((lectNotes(result).length || late) && !result.total && !shownPsalter(result) && !target.querySelector(".search-answer")) {
       window.announce(draw(result));
+      redrawTabs();
     } else if (late) {
       target.prepend(buildLocalNotice(late));
       window.announce(`"${query}" ${late.text}`);
@@ -3405,21 +4051,18 @@ async function addLateLectionary(result, query, screen, target, isStale, draw) {
   }).catch((err) => console.warn("전례일 줄에 날짜를 넣지 못했습니다", err));
   const heading = target.querySelector("h2.search-count");
   if (heading) {
-    const { groups, counts, group } = resultGroups(result, screen);
-    // 그려 둔 목록의 묶음. 주소가 전례일을 골랐으면 전례일이 오기 전에는 결과가 있는 첫 묶음을 그렸다
-    const shown = group === "lectionary" ? groups[0] : group;
-    const pills = buildSearchPills(shown, counts, screen.groupHref);
-    // 성서 본문과 성시의 알약이 이미 있으면 그 끝에 전례일 알약만 더한다. 알약에 있던 포커스가 남는다
-    const drawn = target.querySelector(".search-pills");
-    const lectPill = pills.querySelector(".search-pills")?.lastElementChild;
-    if (drawn && lectPill) drawn.appendChild(lectPill);
-    else heading.before(pills);
+    const { groups, group } = resultGroups(result, screen);
+    // 그려 둔 목록의 묶음. 주소가 전례일을 골랐으면 전례일이 오기 전에는 결과가 있는 첫 묶음을 그렸다. 탭 줄을 다시 그려도 탭에
+    // 있던 포커스는 같은 탭에 남는다(`drawScopeRow`)
+    redrawTabs(group === "lectionary" ? groups[0] : group);
   } else if (target.querySelector(".search-answer")) {
     // 책 이름만 친 검색어의 「…성서 본문, 성시, 전례일은 없습니다」는 이제 사실이 아니다
     for (const note of target.querySelectorAll(".search-note")) note.remove();
     appendLectGroup(target, lect, screen);
+    redrawTabs();
   } else {
     draw(result);
+    redrawTabs();
     // 다시 그리면 위에서 동작을 단 카드가 새 카드로 바뀐다
     wireLocalNotice(target, query);
   }
@@ -3560,7 +4203,7 @@ function commitTopSearch(rawQuery, opts = {}) {
       pushSearchHistory(label);
       _committedSearch = { q: keyword, books: filterBooks.join(" "), label };
     }
-    if (topSearchHistory) topSearchHistory.refresh();
+    refreshRecents();
   }
   // Arm verse-ref auto-navigate only when there's a keyword to search; a
   // scope-only commit (in: absorbed → empty keyword) lands on the empty-query
@@ -3587,10 +4230,10 @@ function goSearch(q, filterBooks, askKeyword) {
   }
 }
 
+// Enter searches, as before the 「바로 가기」 lines (ADR-091 §5): a line is opened by moving to it (the arrow keys) or
+// pressing it. Mid-composition the key is the IME's.
 $searchInput.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter") return;
-  // Defer to active history option if the panel is open with one selected.
-  if (topSearchHistory && topSearchHistory.consumeEnter(e)) return;
+  if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
   e.preventDefault();
   commitTopSearch($searchInput.value);
 });
@@ -3605,6 +4248,7 @@ $searchClear.addEventListener("click", () => {
   $searchInput.value = "";
   $searchClear.hidden = true;
   $searchBar.dataset.clearHidden = "true";
+  _headerField.panel.cleared();
   $searchInput.focus();
   // Mirror the in-page clear: on /search, drop the query (back to the empty/
   // recents view) but keep the book-picker scope so clearing the field doesn't
@@ -3621,293 +4265,55 @@ function isMobile() {
 }
 // ── END IS_MOBILE ──
 
-// ── Search history panel controller ──
-// One instance per anchor (top header + sheet). Exposes `refresh()` for
-// callers that mutate history, `consumeEnter(e)` so the input's existing
-// Enter handler can defer to an active history option when the panel is
-// open with one selected, and `syncToggleVisibility()` so callers can
-// re-evaluate the ▾ button's hidden state after external changes.
-// ── BEGIN HISTORY_CONTROLLER ──
-// Exercised by tests/unit/search.test.js. Self-contained controller factory
-// that wires DOM elements (toggle/panel/input/wrap/clearBtn) to the history
-// state stored via window.appStorage's loadSearchHistory / removeSearchHistory
-// / clearSearchHistory. Returns an object with open/close/refresh/isOpen/
-// syncToggleVisibility/consumeEnter. Test loader provides a richer DOM
-// stub (querySelectorAll/contains/closest/focus) than the rest of search.js.
-/**
- * @typedef {object} SearchHistoryControllerOptions
- * @property {HTMLElement} wrap  the field's wrapper — carries `data-history-hidden`
- * @property {HTMLInputElement} input
- * @property {HTMLElement} toggle  the ▾ button
- * @property {HTMLElement} panel  the listbox the history renders into
- * @property {HTMLElement | null} [clearBtn]
- * @property {(q: string) => void} onSelect
- * @property {(hidden: boolean) => void} syncClearHidden
- * @property {() => void} [onChange]  after a delete / clear-all, so the on-page recents list follows
- */
-/** @param {SearchHistoryControllerOptions} options */
-function createSearchHistoryController({ wrap, input, toggle, panel, clearBtn, onSelect, syncClearHidden, onChange }) {
-  let activeIndex = -1;
-  let _expanded = false;  // "더 보기" pressed in this session — reset on close
-
-  function visibleCount() {
-    return _expanded ? SEARCH_HISTORY_MAX : SEARCH_HISTORY_VISIBLE;
-  }
-
-  function syncToggleVisibility() {
-    const has = loadSearchHistory().length > 0;
-    toggle.hidden = !has;
-    wrap.dataset.historyHidden = String(!has);
-  }
-
-  function isOpen() { return !panel.hidden; }
-
-  function updateActive() {
-    const opts = panel.querySelectorAll(".search-history-item-select");
-    opts.forEach((o, i) => o.setAttribute("aria-selected", i === activeIndex ? "true" : "false"));
-    if (activeIndex < 0 || activeIndex >= opts.length) {
-      input.removeAttribute("aria-activedescendant");
-    } else {
-      input.setAttribute("aria-activedescendant", opts[activeIndex].id);
-      opts[activeIndex].scrollIntoView({ block: "nearest" });
-    }
-  }
-
-  function render() {
-    const list = loadSearchHistory();
-    const limit = visibleCount();
-    const visible = list.slice(0, limit);
-    const hidden = list.length - visible.length;
-    clearNode(panel);
-    visible.forEach((q, i) => {
-      const optId = `${panel.id}-opt-${i}`;
-      const row = el("div", { className: "search-history-item" });
-      const select = el("button", {
-        type: "button",
-        id: optId,
-        role: "option",
-        className: "search-history-item-select",
-        "aria-selected": "false",
-        tabindex: "-1",
-      }, q);
-      select.dataset.query = q;
-      const remove = el("button", {
-        type: "button",
-        className: "search-history-item-remove",
-        "aria-label": `최근 검색어 "${q}" 삭제`,
-        tabindex: "-1",
-      });
-      remove.dataset.removeQuery = q;
-      remove.appendChild(el("span", { "aria-hidden": "true" }, "×"));
-      row.appendChild(select);
-      row.appendChild(remove);
-      panel.appendChild(row);
-    });
-    if (hidden > 0) {
-      const more = el("button", {
-        type: "button",
-        className: "search-history-more",
-        tabindex: "-1",
-      }, `더 보기 (${hidden}개)`);
-      more.dataset.showMore = "true";
-      panel.appendChild(more);
-    }
-    if (list.length >= 3) {
-      const clearAll = el("button", {
-        type: "button",
-        className: "search-history-clear",
-        tabindex: "-1",
-      }, "모두 지우기");
-      clearAll.dataset.clearAll = "true";
-      panel.appendChild(clearAll);
-    }
-    if (activeIndex >= visible.length) activeIndex = visible.length - 1;
-    updateActive();
-  }
-
-  function open() {
-    if (!loadSearchHistory().length) return;
-    activeIndex = -1;
-    render();
-    panel.hidden = false;
-    toggle.setAttribute("aria-expanded", "true");
-    input.setAttribute("aria-expanded", "true");
-  }
-
-  /** @param {{ restoreFocus?: boolean }} [opts] */
-  function close(opts = {}) {
-    const { restoreFocus } = opts;
-    panel.hidden = true;
-    toggle.setAttribute("aria-expanded", "false");
-    input.setAttribute("aria-expanded", "false");
-    activeIndex = -1;
-    _expanded = false;
-    input.removeAttribute("aria-activedescendant");
-    if (restoreFocus) input.focus({ preventScroll: true });
-  }
-
-  function refresh() {
-    syncToggleVisibility();
-    if (isOpen()) {
-      if (!loadSearchHistory().length) close();
-      else render();
-    }
-  }
-
-  function expandMore() {
-    _expanded = true;
-    render();
-  }
-
-  /** @param {number} delta */
-  function moveActive(delta) {
-    const list = loadSearchHistory();
-    if (!list.length) return;
-    const limit = visibleCount();
-    const visible = Math.min(list.length, limit);
-    if (activeIndex < 0) {
-      activeIndex = delta > 0 ? 0 : visible - 1;
-      updateActive();
-      return;
-    }
-    const next = activeIndex + delta;
-    // Auto-expand when ↓ would walk past the last visible item.
-    if (next >= visible && list.length > visible && !_expanded) {
-      expandMore();
-      activeIndex = next;
-      updateActive();
-      return;
-    }
-    activeIndex = (next + visible) % visible;
-    updateActive();
-  }
-
-  /** @param {string} q */
-  function pickQuery(q) {
-    input.value = q;
-    if (clearBtn) clearBtn.hidden = false;
-    syncClearHidden(false);
-    close();
-    onSelect(q);
-  }
-
-  toggle.addEventListener("pointerdown", (e) => {
-    // Keep input focused so the on-screen keyboard doesn't flicker.
-    e.preventDefault();
-  });
-  toggle.addEventListener("click", () => {
-    if (isOpen()) close({ restoreFocus: true });
-    else { open(); input.focus({ preventScroll: true }); }
-  });
-
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown") {
-      if (!isOpen()) {
-        if (!loadSearchHistory().length) return;
-        open();
-      }
-      e.preventDefault();
-      moveActive(1);
-    } else if (e.key === "ArrowUp") {
-      if (!isOpen()) return;
-      e.preventDefault();
-      moveActive(-1);
-    } else if (e.key === "Escape" && isOpen()) {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-    }
-  });
-
-  panel.addEventListener("pointerdown", (e) => {
-    // Don't let the input lose focus when tapping inside the panel.
-    e.preventDefault();
-  });
-  panel.addEventListener("click", (e) => {
-    // A click inside the panel always targets an element. Cast, not `instanceof`: the unit harness
-    // (search.test.js) dispatches stub elements that are no `Element`.
-    const t = /** @type {Element} */ (e.target);
-    const remove = /** @type {HTMLElement | null} */ (t.closest(".search-history-item-remove"));
-    if (remove) {
-      e.preventDefault();
-      e.stopPropagation();
-      removeSearchHistory(remove.dataset.removeQuery ?? "");
-      refresh();
-      // Keep the on-page /search recents list (if shown) in sync with a delete
-      // made from this dropdown (ADR-033, Bugbot).
-      if (onChange) onChange();
-      return;
-    }
-    const more = t.closest(".search-history-more");
-    if (more) {
-      e.preventDefault();
-      e.stopPropagation();
-      expandMore();
-      return;
-    }
-    const clearAllBtn = t.closest(".search-history-clear");
-    if (clearAllBtn) {
-      e.preventDefault();
-      e.stopPropagation();
-      clearSearchHistory();
-      refresh();
-      if (onChange) onChange();
-      input.focus({ preventScroll: true });
-      return;
-    }
-    const select = /** @type {HTMLElement | null} */ (t.closest(".search-history-item-select"));
-    if (select) {
-      e.preventDefault();
-      e.stopPropagation();
-      pickQuery(select.dataset.query ?? "");
-    }
-  });
-
-  document.addEventListener("pointerdown", (e) => {
-    if (!isOpen()) return;
-    const t = /** @type {Node | null} */ (e.target);  // same harness reason as the panel click above
-    if (panel.contains(t) || toggle.contains(t) || input.contains(t)) return;
-    close();
-  });
-
-  return {
-    open,
-    close,
-    isOpen,
-    refresh,
-    syncToggleVisibility,
-    /** @param {KeyboardEvent} e */
-    consumeEnter(e) {
-      if (!isOpen() || activeIndex < 0) return false;
-      const opts = /** @type {NodeListOf<HTMLElement>} */ (panel.querySelectorAll(".search-history-item-select"));
-      const target = opts[activeIndex];
-      if (!target) return false;
-      e.preventDefault();
-      e.stopPropagation();
-      pickQuery(target.dataset.query ?? "");
-      return true;
-    },
-  };
-}
-// ── END HISTORY_CONTROLLER ──
-
-const topSearchHistory = createSearchHistoryController({
-  wrap: $searchBar,
-  input: $searchInput,
-  toggle: $searchHistoryToggle,
-  panel: $searchHistoryPanel,
-  clearBtn: $searchClear,
-  syncClearHidden: (hidden) => { $searchBar.dataset.clearHidden = String(hidden); },
-  onSelect: (q) => commitTopSearch(q, { fromHistory: true }),
-  // Header-dropdown deletes/clear should also refresh the on-page /search
-  // recents list when it's mounted (ADR-033, Bugbot).
-  onChange: () => refreshRecents(),
+// ── The top bar's field and its popover (ADR-091 §1) ──
+/** @type {SearchField} */
+const _headerField = /** @type {any} */ ({ container: $searchBar, input: $searchInput });
+_headerField.panel = createSearchPanel({
+  input: $searchInput, host: $searchPanel, container: $searchBar, popover: true, fieldOf: () => _headerField,
 });
-topSearchHistory.syncToggleVisibility();
+_searchFields.push(_headerField);
 
-// Mount in-field tokens on the persistent search fields (ADR-033 개정 B). The
-// mobile in-page bar mounts on build (buildInPageSearchInput).
-mountSearchField($searchBar, $searchInput);
+// ── Single-key shortcuts (ADR-091 §8) ──
+// 「/」 moves focus to the search field and opens its panel, 「?」 opens the 검색 방법 there. Not while typing in a field,
+// composing Hangul, with Ctrl, Alt or Meta, or while a dialog or sheet is open: the key is a letter then. The setting
+// that turns these keys off (WCAG 2.1.4) comes with the settings screen (#939).
+
+/** @param {EventTarget | null} t */
+function isTypingTarget(t) {
+  return t instanceof Element && !!t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+}
+
+/**
+ * Open the search field from a key (ADR-091 §8): the top bar's field on the large layout, the in-page bar on mobile —
+ * on another screen, the search view is opened first.
+ * @param {boolean} guide  「?」: the 검색 방법
+ */
+function openSearchFromKey(guide) {
+  if (!isMobile()) {
+    $searchInput.focus({ preventScroll: true });
+    if (guide) _headerField.panel.showGuide();
+    else _headerField.panel.open();
+    return;
+  }
+  const field = shownSearchField();
+  if (field && field.input && window.parsePath().view === "search") {
+    field.input.focus({ preventScroll: true });
+    if (guide) field.panel.showGuide();
+    return;
+  }
+  window.navigate(buildSearchUrl({}));
+  _inpageFocusAfterRender = { seq: window.routeSeq?.() ?? 0, target: "input", options: { preventScroll: true }, guide };
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" && e.key !== "?") return;
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (isTypingTarget(e.target) || isTypingTarget(document.activeElement)) return;
+  if (window.appOverlay?.anyOverlayShown?.()) return;
+  e.preventDefault();
+  openSearchFromKey(e.key === "?");
+});
+
 // Preload the in:<alias> map (from prefetched books) so commitTopSearch can
 // absorb operators synchronously — keeps commit free of an async race surface.
 ensureAliasMap();
@@ -3955,11 +4361,16 @@ async function onLayoutTierChange() {
   const typed = mobile ? $searchInput.value : (barInput instanceof HTMLInputElement ? barInput.value : "");
   const at = document.activeElement;
   const hadFocus = !!oldField && (oldField.contains(at) || ((!at || at === document.body) && hiddenWithFocus === oldField));
-  if (mobile && topSearchHistory.isOpen()) topSearchHistory.close();
+  if (mobile) _headerField.panel.close();
   const view = $app.querySelector(":scope > .search-view");
-  if (view && (p.query || p.filterBooks.length)) {
-    if (mobile && !bar) view.insertBefore(buildInPageSearchInput(typed), view.firstChild);
-    if (!mobile) bar?.remove();
+  // The results view: put the bar in or take it out. The empty view differs by layout (the large one's panel has no
+  // field of its own): draw it again.
+  if (view instanceof HTMLElement && p.query) {
+    if (mobile && !bar) mountInPageSearch(view, typed, true, view.firstChild);
+    if (!mobile) {
+      bar?.remove();
+      document.getElementById("search-inpage-panel")?.remove();
+    }
     setHeaderField(mobile ? "" : typed);
     syncSearchFields();
   } else {
@@ -3968,8 +4379,10 @@ async function onLayoutTierChange() {
     if (mobile) {
       const input = document.getElementById("search-inpage-input");
       const clear = document.getElementById("search-inpage-clear");
+      const hint = document.querySelector("#search-inpage-bar .search-key-hint");
       if (input instanceof HTMLInputElement) input.value = typed;
       if (clear) clear.hidden = !typed.trim();
+      if (hint instanceof HTMLElement) hint.hidden = !!typed.trim();
     } else {
       setHeaderField(typed);
     }

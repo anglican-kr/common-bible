@@ -28,8 +28,17 @@
  *         which change every year and so are not in the index. The name search finds
  *         them like aliases from the next search on (ADR-044 §3).
  *
+ *     { type: "suggest", q: "요한", suggestId: N, titles: { ... } }
+ *       — what the query names while it is typed, for the 「바로 가기」 lines (ADR-091 §5). Searches no verse text, so
+ *         it never waits for the Bible chunks and never touches the search in progress (`currentSearchId`).
+ *
  *   Worker → Main:
  *     { type: "ready" }
+ *     { type: "suggestions", suggestId, refMatch, books: [bookId, ...], lectionary }
+ *       — refMatch: the verse reference, as in "results". books: the books the query names — the book an alias or
+ *         name stands for, then every book whose name starts with the query (two letters or more), in canon order.
+ *         None when it is a verse reference. lectionary: the name search (LectResult) or null — a verse reference,
+ *         no index, or a failure. Waits for the lectionary index.
  *     { type: "partial-results", searchId, q, results, total, psalter, page, pageSize,
  *       loadedChunks: [...names], pendingChunks: [...names],
  *       bookOnly, lectionary }
@@ -61,6 +70,7 @@
 /**
  * @typedef BookMeta
  * @property {string} ko
+ * @property {number} [bo]  the book's place in canon order
  *
  * @typedef SearchMeta
  * @property {{ [alias: string]: string }} aliases
@@ -133,7 +143,13 @@
  * @property {"lect-names"} type
  * @property {Array<[string, string]>} names  [독서 세트 id, 이름(「성탄 1주 수요일」)]
  *
- * @typedef {InitMessage | SearchMessage | LectNamesMessage} IncomingMessage
+ * @typedef SuggestMessage  「바로 가기」 줄의 재료(ADR-091 §5). 성서 본문은 찾지 않는다.
+ * @property {"suggest"} type
+ * @property {string} q
+ * @property {number} suggestId
+ * @property {{ [bookId: string]: { [chapter: string]: string } }} [titles]  송가 이름(ADR-047 §5)
+ *
+ * @typedef {InitMessage | SearchMessage | LectNamesMessage | SuggestMessage} IncomingMessage
  */
 
 /**
@@ -775,6 +791,25 @@ function tryBookOnly(query) {
   if (!bookId) return null;
   const title = chapterTitle(bookId, 1);
   return title ? { bookId, bookNameKo: m.books[bookId].ko, title } : { bookId, bookNameKo: m.books[bookId].ko };
+}
+
+/**
+ * 검색어가 가리키는 책(「바로 가기」의 책 줄, ADR-091 §5): 별칭이나 이름이 가리키는 책이 먼저이고, 그다음 이름이 검색어로 시작하는
+ * 책을 성경의 차례로 둔다. 공백은 비교하지 않는다(`요한의복` = 「요한의 복음서」). 한 글자는 책으로 읽지 않는다(`tryBookOnly`와 같다).
+ * @param {string} query
+ * @returns {string[]}
+ */
+function suggestBooks(query) {
+  const key = query.trim().replace(/\s+/g, " ");
+  if (Array.from(key).length < 2) return [];
+  const m = /** @type {SearchMeta} */ (meta);
+  const first = lookupBook(key);
+  const flat = key.replace(/\s/g, "");
+  const rest = Object.entries(m.books)
+    .filter(([id, info]) => id !== first && info.ko.replace(/\s/g, "").startsWith(flat))
+    .sort(([, a], [, b]) => (a.bo ?? 0) - (b.bo ?? 0))
+    .map(([id]) => id);
+  return first ? [first, ...rest] : rest;
 }
 
 /**
@@ -1515,6 +1550,41 @@ onmessage = /** @param {MessageEvent<IncomingMessage>} ev */ async (ev) => {
 
   if (msg.type === "lect-names") {
     lectExtraNames = msg.names || [];
+    return;
+  }
+
+  if (msg.type === "suggest") {
+    const { suggestId } = msg;
+    if (msg.titles && typeof msg.titles === "object") chapterTitles = msg.titles;
+    try {
+      const trimmed = (msg.q || "").trim();
+      if (!trimmed) {
+        post("suggestions", { suggestId, refMatch: null, books: [], lectionary: null });
+        return;
+      }
+      await loadMeta();
+      const refMatch = tryVerseRef(trimmed);
+      if (refMatch) {
+        post("suggestions", { suggestId, refMatch, books: [], lectionary: null });
+        return;
+      }
+      const books = suggestBooks(trimmed);
+      const index = await loadLectionary();
+      /** @type {LectResult | null} */
+      let lect = null;
+      if (index) {
+        try {
+          lect = searchLectionaryNames(index, trimmed, lectExtraNames);
+        } catch (err) {
+          console.warn("전례일 이름을 찾지 못했습니다", err);
+        }
+      }
+      post("suggestions", { suggestId, refMatch: null, books, lectionary: lect });
+    } catch (err) {
+      // 메타 파일을 받지 못했다: 바로 가기 줄 없이 끝낸다. 검색(Enter)은 그 실패를 제 화면에 알린다
+      console.warn("바로 가기를 찾지 못했습니다", err);
+      post("suggestions", { suggestId, refMatch: null, books: [], lectionary: null });
+    }
     return;
   }
 

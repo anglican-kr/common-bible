@@ -732,7 +732,7 @@ function chapterHeard(bookId, chapter, heardSec = 0) {
 
 // ── Window facade ──
 window.readingProgress = {
-  chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace, readingHref, addChapterRead,
+  chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace, readingHref, bookListHref, addChapterRead,
   setPartial, partialSeconds, addReadLog, placeRecord, isSeen, tickTime, wholeSeconds, addSeenTime, readPrefix, seenNeeds,
   visitPrefix, initialTimes, startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard,
   heardEnough, heardSeconds,

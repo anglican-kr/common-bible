@@ -2122,6 +2122,8 @@ export type ReadingProgressFacade = {
   readThroughs: (reading: ReadingRecord, books: ReadonlyArray<BookEntry>) => number;
   readingPlace: (reading: ReadingRecord, book: BookEntry) => { chapter: number; verse: number | null; rounds: number; started: boolean };
   readingHref: (reading: ReadingRecord, book: BookEntry) => string;
+  // 성서 목록에서 책을 누를 때 가는 곳. 검색의 「바로 가기」 책 줄도 쓴다(ADR-091 §5)
+  bookListHref: (reading: ReadingRecord, book: BookEntry, lastRead: ReadingPosition | null) => string;
   addChapterRead: (reading: ReadingRecord, deviceId: string, bookId: string, chapter: number) => void;
   setPartial: (reading: ReadingRecord, bookId: string, chapter: number, n: number, v: number, d?: number) => void;
   // 읽은 때와 걸린 시간(ADR-069 §2)
