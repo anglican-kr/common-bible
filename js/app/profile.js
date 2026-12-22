@@ -175,12 +175,16 @@ function appEntries() {
 /**
  * Whether the profile shows as connected (ADR-094 §3): signed in now, or sync turned on with an account remembered — a
  * start offline, or the moments before the saved sign-in is renewed, still show the account's photo and name kept on
- * this device (§2). Signing out turns sync off and forgets the email, so it reads as not connected at once.
+ * this device (§2). Signing out turns sync off and forgets the email, so it reads as not connected at once. A saved
+ * sign-in that Google no longer takes (NEEDS_CONSENT) or that failed (ERROR) reads as not connected, so the menu offers
+ * 「Google 계정 연결」 again.
  */
 function isConnected() {
   const sync = window.driveSync;
   if (!sync) return false;
   if (sync.isAuthenticated()) return true;
+  const state = sync.getStatus();
+  if (state === "NEEDS_CONSENT" || state === "ERROR") return false;
   let on = false;
   try { on = localStorage.getItem("bible-drive-sync") === "1"; } catch { /* none */ }
   return on && !!sync.getUserEmail();

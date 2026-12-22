@@ -463,6 +463,11 @@ def test_profile_editor_fits_a_320px_screen(browser):
         assert page.evaluate("() => document.documentElement.scrollWidth") <= 320
         for sel in (".profile-edit-camera", ".profile-edit-logout"):
             assert page.locator(sel).bounding_box()["height"] >= 44, sel
+        # 글자를 가장 크게 해도 사진 메뉴가 화면 안에 있다.
+        page.evaluate("() => { document.documentElement.style.fontSize = '24px'; }")
+        page.locator(".profile-edit-camera").click()
+        box = page.locator(".profile-photo-menu").bounding_box()
+        assert box["x"] >= 8 and box["x"] + box["width"] <= 320 - 8 + 0.5, box
         right = page.evaluate("() => Math.max(...[...document.querySelectorAll('.profile-edit-view *')].map((e) => e.getBoundingClientRect().right))")
         assert right <= 320, right
     finally:
@@ -507,6 +512,17 @@ def test_offline_start_still_shows_the_account(browser):
         assert page.locator(MENU).locator(".profile-menu-email").inner_text() == "김요셉"
         assert page.locator(MENU).get_by_role("button", name="Google 계정 연결").count() == 0
         page.keyboard.press("Escape")
+        # 저장한 로그인을 Google이 더 받지 않으면(다시 동의해야 하면) 연결하지 않은 사람으로 보이고 메뉴가 연결을 권한다.
+        page.evaluate("""() => {
+          window.driveSync.getStatus = () => 'NEEDS_CONSENT';
+          window.rebuildDriveSyncSection();
+        }""")
+        assert page.locator(f"{HOME_BTN} svg.profile-person").count() == 1
+        page.locator(HOME_BTN).click()
+        assert page.locator(MENU).get_by_role("button", name="Google 계정 연결").is_visible()
+        page.keyboard.press("Escape")
+        page.evaluate("() => { window.driveSync.getStatus = () => 'OFFLINE'; window.rebuildDriveSyncSection(); }")
+        assert page.locator(f"{HOME_BTN} img.profile-photo").count() == 1
         # 로그아웃하면(동기화를 끄고 이메일을 잊는다) 사람 아이콘이다.
         page.evaluate("""() => {
           localStorage.setItem('bible-drive-sync', '0');

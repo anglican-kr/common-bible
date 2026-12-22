@@ -140,10 +140,12 @@ function openPhotoMenu(trigger, byKeyboard) {
     });
   }
   _photoMenuTrigger = trigger;
-  const rect = trigger.getBoundingClientRect();
-  _photoMenu.style.top = `${Math.round(rect.bottom + 6)}px`;
-  _photoMenu.style.left = `${Math.round(Math.max(8, Math.min(rect.left, window.innerWidth - 200)))}px`;
   _photoMenuOverlay?.open(trigger);
+  // Placed once shown, from its own width: it grows with the text size, so a fixed guess ran off a 320px screen.
+  const rect = trigger.getBoundingClientRect();
+  const width = _photoMenu.offsetWidth;
+  _photoMenu.style.top = `${Math.round(rect.bottom + 6)}px`;
+  _photoMenu.style.left = `${Math.round(Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)))}px`;
   const first = /** @type {HTMLElement | null} */ (_photoMenu.querySelector("button"));
   (byKeyboard && first ? first : _photoMenu).focus({ preventScroll: true });
 }
@@ -172,7 +174,9 @@ async function openCropper(file) {
   /** @type {ImageBitmap} */
   let bitmap;
   try {
-    bitmap = await createImageBitmap(file);
+    // Turned as the photo's EXIF says (a phone camera's portrait photo is stored sideways). An engine that does not know
+    // the option throws; it is opened without it then.
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => createImageBitmap(file));
   } catch {
     window._showSyncSnackbar?.("이 사진을 열 수 없습니다.");
     return;
