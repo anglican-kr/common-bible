@@ -57,3 +57,5 @@ title: "feat: 검색 화면의 책 선택, 바로 가기, 쪽 번호"
 1회차(`/code-review high`): 휴대폰의 검색 화면에서 마지막 최근 검색을 지우면 패널이 입력창에 포커스를 주어 화면 키보드가 올라오던 것을 고쳤다. 이제 그 자리는 「책 선택」 줄이고, 입력창으로 돌려주는 것은 큰 화면의 팝오버뿐이다. 「바로 가기」 요청이 전례독서 색인을 끝까지(최대 30초) 기다려 책 줄까지 늦던 것을 1초까지만 기다리게 고쳤다(워커의 `SUGGEST_LECTIONARY_WAIT_MS`). 유닛 3,269개와 관련 e2e 8개가 통과한다.
 
 2회차: 탭 줄이 화면 폭을 넘을 때 고른 탭을 가운데로 끌어오는 계산이 위치가 정해진 조상의 기준(`offsetLeft`)으로 재어 본문 여백만큼 어긋나던 것을 스크롤 상자 기준으로 고쳤다(폭 320px, 책 다섯 권에서 고른 탭이 상자 안에 보이는 것을 확인).
+
+`release/3.0`의 시작 페이지(#1021)를 머지 커밋으로 합쳤다. 충돌은 `docs/architecture.md` 부록 A의 ADR 색인 한 곳이라 090과 091 두 줄을 모두 살렸다. 코드는 고치지 않았다. 합친 상태에서 유닛 3,279개와 타입 검사, e2e `test_search.py` 143, `test_tabbar.py` 31, `test_home.py` 36, `test_sheet_touch.py` 11, `test_rem_widths.py` 28, `test_top_bar.py` 50, `test_navigation.py` 88, `test_a11y_keyboard.py` 12, `test_calendar_view.py` 175가 통과한다.
