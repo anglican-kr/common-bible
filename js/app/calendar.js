@@ -1803,11 +1803,16 @@ function ensurePicker() {
   });
   // 큰 화면의 검색창은 창 폭을 따라 넓이가 바뀌고 그 변화가 전환 효과로 이어진다(CSS `#search-bar`). 그동안 상단 바의 가운데 칸이 옮겨 가므로, 창
   // 크기가 바뀐 순간에 잡은 자리는 전환이 끝나면 제목 단추에서 벗어나 있다(폭 1280px에서 1100px으로 줄이면 6px). 검색창의 크기가 바뀔 때마다 다시 잡는다
+  // 왼쪽의 탭도 같다. 탭이 넷이 된 뒤로(ADR-090 §1) 창을 줄이면 상단 바를 맞추는 일(views.js `fitTopBar`)이 탭을 아이콘만으로 바꾸고, 그 다음
+  // 프레임에 가운데 칸이 옮겨 간다(폭 1280px에서 1100px으로 줄이면 15-22px)
   const searchBar = document.getElementById("search-bar");
-  if (searchBar && typeof ResizeObserver === "function") {
-    new ResizeObserver(() => {
+  const headerNav = document.getElementById("header-nav");
+  if (typeof ResizeObserver === "function") {
+    const follow = new ResizeObserver(() => {
       if (overlay.isOpen && large.matches) placePicker();
-    }).observe(searchBar);
+    });
+    if (searchBar) follow.observe(searchBar);
+    if (headerNav) follow.observe(headerNav);
   }
   picker = { panel, head, steps, title, heading, prev, next, body, track, overlay };
   return picker;
