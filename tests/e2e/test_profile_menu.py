@@ -1,4 +1,4 @@
-"""E2E: 프로필 단추와 메뉴, 설정으로 가는 길(ADR-092 §1-§3).
+"""E2E: 프로필 단추와 메뉴, 설정으로 가는 길(ADR-092 §1-§3), 프로필 편집(ADR-094 §3, §4).
 
 휴대폰은 홈의 인사말 줄 끝, 큰 화면은 상단 바의 오른쪽 끝에 프로필 단추가 있다. 메뉴는 그 아래에 열리고, 휴대폰에서는 뒤를 덮는다.
 연결한 상태는 동기화 모듈의 두 함수(`isAuthenticated`, `getUserEmail`)를 바꾸고 로그인 상태가 바뀔 때 부르는 함수
@@ -64,7 +64,8 @@ def test_menu_for_someone_not_connected(browser):
         assert menu.get_attribute("role") == "dialog"
         assert menu.get_by_role("button", name="Google 계정 연결").is_visible()
         assert menu.locator(".profile-connect-note").inner_text() == "북마크와 읽기 기록을 여러 기기에서 이어 봅니다"
-        assert menu.locator(".profile-menu-item").all_inner_texts() == ["설정"]
+        # 연결하지 않아도 이름은 정한다: 「설정」 위의 「프로필 편집」(ADR-094 §3).
+        assert menu.locator(".profile-menu-item").all_inner_texts() == ["프로필 편집", "설정"]
         for gone in ("독서 통계", "알림", "편집"):
             assert menu.get_by_text(gone, exact=True).count() == 0, gone
         assert menu.locator(".profile-menu-about").inner_text().startswith("© 대한성공회, Via Media")
@@ -162,7 +163,7 @@ def test_large_screen_menu_opens_the_settings_popover_below_the_profile_button(b
         page.locator(BAR_BTN).click()
         page.locator(MENU).wait_for(state="visible")
         assert page.locator(".profile-menu-scrim").is_hidden()
-        page.locator(f"{MENU} .profile-menu-item").click()
+        page.locator(f"{MENU} .profile-menu-item[href='/settings']").click()
         pop = page.locator(".settings-popover")
         pop.wait_for(state="visible")
         assert page.locator(MENU).is_hidden()
@@ -220,5 +221,249 @@ def test_menu_closes_when_its_button_hides_in_the_large_layout(browser):
         page.set_viewport_size({"width": 1100, "height": 900})
         page.locator(MENU).wait_for(state="hidden")
         assert page.locator(".profile-menu-scrim").is_hidden()
+    finally:
+        ctx.close()
+
+
+# ── 프로필 편집(ADR-094) ─────────────────────────────────────────────────────
+
+import base64
+import io
+import pathlib
+import struct
+import zlib
+
+EDIT_VIEW = ".profile-edit-view"
+EDIT_POPOVER = ".profile-edit-popover"
+PICTURE = "https://lh3.googleusercontent.com/a/e2e-photo=s96-c"
+
+
+def _png(w, h, rgb=(40, 120, 80)):
+    """A plain PNG of w×h, made without a library."""
+    raw = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def _serve_picture(ctx, calls):
+    """Google의 사진 호스트를 흉내 낸다. 받은 주소를 `calls`에 적는다."""
+    def handle(route):
+        calls.append(route.request.url)
+        route.fulfill(status=200, content_type="image/png", body=_png(96, 96), headers={"access-control-allow-origin": "*"})
+    ctx.route("https://lh3.googleusercontent.com/**", handle)
+
+
+# 연결하고 계정의 이름과 사진 주소를 넘긴다(state-machine.js가 하는 일).
+ACCOUNT = """([email, name, picture]) => {
+  window.driveSync.isAuthenticated = () => true;
+  window.driveSync.getUserEmail = () => email;
+  window.appProfile.onAccountInfo({ hash: window.syncAccounts.rememberedHash() ?? 'e2e-hash', email, name, picture });
+  window.rebuildDriveSyncSection();
+}"""
+
+
+def test_name_can_be_set_without_connecting_and_greets_on_the_home(browser):
+    """연결하지 않아도 「프로필 편집」에서 이름을 정한다. 사진과 카메라 표시는 없고, 「Google 계정 연결」 줄이 있다. 정한 이름은 홈의
+    인사말이 쓰고, 비우면 앱의 이름으로 돌아간다(ADR-094 §3, §7)."""
+    ctx, page = _phone(browser)
+    try:
+        assert page.locator(".home-greeting-text").inner_text() == "Via Media"
+        page.locator(HOME_BTN).click()
+        page.locator(MENU).get_by_text("프로필 편집", exact=True).click()
+        page.wait_for_url(f"{BASE_URL}/profile")
+        view = page.locator(EDIT_VIEW)
+        view.wait_for()
+        assert page.locator("#page-title").inner_text().strip() == "프로필 편집"
+        assert view.locator(".profile-edit-camera").count() == 0
+        assert view.locator("svg.profile-person").count() == 1
+        assert view.get_by_text("Google 계정 연결", exact=True).is_visible()
+        assert view.get_by_text("로그아웃", exact=True).count() == 0
+        name = view.locator("#profile-name-input")
+        name.fill("  요셉 ")
+        name.press("Enter")
+        assert page.evaluate("() => window.syncStoreV2.loadProfile().name.v") == "요셉"
+        assert name.input_value() == "요셉"
+        page.locator(".settings-back-btn").click()
+        page.wait_for_url(f"{BASE_URL}/")
+        assert page.locator(".home-greeting-text").inner_text() == "요셉님에게 평화를"
+        # 사람 아이콘은 그대로다: 단추로 연결하지 않은 것을 안다(ADR-092 §1).
+        assert page.locator(f"{HOME_BTN} svg.profile-person").count() == 1
+        page.evaluate("() => window.syncStoreV2.saveProfileEntry('name', null)")
+        page.evaluate("() => window.appProfile.refresh()")
+        assert page.locator(".home-greeting-text").inner_text() == "Via Media"
+    finally:
+        ctx.close()
+
+
+def test_connected_menu_shows_the_account_name_photo_and_edit(browser):
+    """연결하고 계정의 이름과 사진을 받으면 단추와 메뉴 머리가 사진이고, 머리 줄은 이름과 이메일 두 줄, 오른쪽에 「편집」이다. 사진은 한
+    번만 256 크기로 받는다(ADR-094 §2, §3)."""
+    calls = []
+    ctx, page = _phone(browser)
+    _serve_picture(ctx, calls)
+    try:
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", "김요셉", PICTURE])
+        page.wait_for_selector(f"{HOME_BTN} img.profile-photo")
+        assert calls == ["https://lh3.googleusercontent.com/a/e2e-photo=s256-c"]
+        assert page.locator(f"{HOME_BTN} img.profile-photo").get_attribute("src").startswith("data:image/png;base64,")
+        page.locator(HOME_BTN).click()
+        menu = page.locator(MENU)
+        assert menu.locator(".profile-menu-email").inner_text() == "김요셉"
+        assert menu.locator(".profile-menu-sub").inner_text() == "joseph.kim@example.com"
+        edit = menu.locator(".profile-menu-edit")
+        assert edit.inner_text() == "편집"
+        assert edit.bounding_box()["height"] >= 32
+        # 같은 계정의 다음 알림에 사진 주소가 같으면 다시 받지 않는다.
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", "김요셉", PICTURE])
+        page.wait_for_timeout(300)
+        assert len(calls) == 1
+        edit.click()
+        page.wait_for_url(f"{BASE_URL}/profile")
+        view = page.locator(EDIT_VIEW)
+        assert view.locator("#profile-name-input").input_value() == "김요셉"
+        assert view.get_by_text("joseph.kim@example.com", exact=True).is_visible()
+        assert view.get_by_role("button", name="가져오기").is_visible()
+        logout = view.get_by_role("button", name="로그아웃")
+        assert logout.is_visible()
+        assert page.evaluate("() => getComputedStyle(document.querySelector('.profile-edit-logout')).borderTopColor") != \
+            page.evaluate("() => getComputedStyle(document.querySelector('.settings-card')).borderTopColor")
+    finally:
+        ctx.close()
+
+
+def test_before_consenting_to_profile_the_button_is_the_email_initial(browser):
+    """`profile` 범위 없이 연결한 사람(이름과 사진이 오지 않는다)은 이메일의 첫 글자를 보이고, 재촉하는 표시는 없다(ADR-094 §1)."""
+    ctx, page = _phone(browser)
+    try:
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
+        assert page.locator(f"{HOME_BTN} .profile-avatar").inner_text() == "J"
+        page.locator(HOME_BTN).click()
+        menu = page.locator(MENU)
+        assert menu.locator(".profile-menu-email").inner_text() == "joseph.kim@example.com"
+        assert menu.locator(".profile-menu-sub").count() == 0
+        assert page.locator(".home-greeting-text").inner_text() == "Via Media", "이메일은 인사말에 쓰지 않는다"
+    finally:
+        ctx.close()
+
+
+def test_logout_opens_the_logout_dialog(browser):
+    """프로필 편집의 「로그아웃」과 설정 「백업 & 동기화」의 「로그아웃」이 같은 확인 창을 연다(ADR-094 §5)."""
+    ctx, page = _phone(browser)
+    try:
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
+        page.goto(f"{BASE_URL}/profile")
+        wait_app_ready(page)
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
+        page.locator(EDIT_VIEW).get_by_role("button", name="로그아웃").click()
+        modal = page.locator("#drive-disconnect-modal")
+        modal.wait_for(state="visible")
+        assert modal.locator("h2").inner_text() == "로그아웃"
+        assert modal.locator("#drive-disconnect-body").inner_text() == \
+            "이 기기에서 Google 계정 연결을 끊고 동기화를 멈춥니다. 이 기기의 북마크와 기록은 남습니다."
+        assert modal.locator("#drive-disconnect-file-question").inner_text() == \
+            "이 기기의 동기화 파일도 Drive에서 삭제할까요? 다른 기기의 파일은 남습니다."
+        assert [b.strip() for b in modal.locator("button").all_inner_texts()] == ["파일도 삭제", "파일 유지", "취소"]
+        page.locator("#drive-disconnect-cancel").click()
+        page.goto(f"{BASE_URL}/settings")
+        wait_app_ready(page)
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
+        page.locator(".settings-view").get_by_role("button", name="로그아웃").click()
+        modal.wait_for(state="visible")
+    finally:
+        ctx.close()
+
+
+def test_a_picked_photo_is_cropped_to_a_256_jpeg(browser, tmp_path):
+    """카메라 표시는 터치 화면에서 「사진 고르기」와 「사진 찍기」를 연다. 고른 사진은 「이동 및 크기 조절」에서 원에 맞춰 256×256 JPEG으로
+    저장되고 단추에 보인다. Esc는 위의 창부터 닫는다(ADR-094 §3, §4)."""
+    picked = tmp_path / "wide.png"
+    picked.write_bytes(_png(400, 200, (200, 60, 50)))
+    ctx, page = _phone(browser)
+    try:
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
+        page.goto(f"{BASE_URL}/profile")
+        wait_app_ready(page)
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
+        view = page.locator(EDIT_VIEW)
+        view.locator(".profile-edit-camera").click()
+        menu = page.locator(".profile-photo-menu")
+        menu.wait_for(state="visible")
+        assert menu.locator("button").all_inner_texts() == ["사진 고르기", "사진 찍기"]
+        for h in menu.locator("button").evaluate_all("(bs) => bs.map((b) => b.getBoundingClientRect().height)"):
+            assert h >= 44
+        assert page.locator("input.profile-photo-input[capture='user']").count() == 1
+        page.keyboard.press("Escape")
+        menu.wait_for(state="hidden")
+        assert page.locator(EDIT_VIEW).is_visible(), "Esc는 사진 메뉴만 닫는다"
+        view.locator(".profile-edit-camera").click()
+        with page.expect_file_chooser() as fc:
+            menu.get_by_text("사진 고르기").click()
+        fc.value.set_files(str(picked))
+        crop = page.locator(".profile-crop")
+        crop.wait_for(state="visible")
+        assert crop.locator("h2").inner_text() == "이동 및 크기 조절"
+        stage = crop.locator(".profile-crop-stage").bounding_box()
+        page.mouse.move(stage["x"] + stage["width"] / 2, stage["y"] + stage["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(stage["x"] + stage["width"] / 2 + 40, stage["y"] + stage["height"] / 2)
+        page.mouse.up()
+        crop.get_by_role("button", name="선택").click()
+        crop.wait_for(state="detached")
+        size = page.evaluate("""() => new Promise((res) => {
+          const v = window.syncStoreV2.loadProfile().photo.v;
+          const img = new Image();
+          img.onload = () => res([v.slice(0, 23), img.naturalWidth, img.naturalHeight, v.length]);
+          img.src = v;
+        })""")
+        assert size[:3] == ["data:image/jpeg;base64,", 256, 256]
+        assert size[3] < 120_000
+        assert view.locator("img.profile-photo").count() == 1
+    finally:
+        ctx.close()
+
+
+def test_large_screen_opens_the_profile_editor_below_the_profile_button(browser):
+    """큰 화면에서 메뉴의 「편집」은 프로필 단추 아래에 팝오버를 연다. 마우스 화면에서는 카메라 표시가 바로 사진 고르기 창을 연다. Esc로
+    닫으면 포커스는 프로필 단추로 돌아간다. `/profile` 주소로 열어도 같다(ADR-094 §4)."""
+    ctx, page = _desktop(browser)
+    try:
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
+        page.locator(BAR_BTN).click()
+        page.locator(MENU).locator(".profile-menu-edit").click()
+        pop = page.locator(EDIT_POPOVER)
+        pop.wait_for(state="visible")
+        b, p = _box(page, BAR_BTN), _box(page, EDIT_POPOVER)
+        assert b["y"] + b["height"] <= p["y"] <= b["y"] + b["height"] + 12, (b, p)
+        assert abs((b["x"] + b["width"]) - (p["x"] + p["width"])) <= 1, (b, p)
+        with page.expect_file_chooser():
+            pop.locator(".profile-edit-camera").click()
+        assert page.locator(".profile-photo-menu:not([hidden])").count() == 0
+        assert pop.is_visible(), "사진 고르기 창을 열어도 팝오버는 남는다"
+        page.keyboard.press("Escape")
+        pop.wait_for(state="hidden")
+        assert page.evaluate("() => document.activeElement?.closest('.profile-btn') !== null")
+        page.goto(f"{BASE_URL}/profile")
+        wait_app_ready(page)
+        pop.wait_for(state="visible")
+    finally:
+        ctx.close()
+
+
+def test_profile_editor_fits_a_320px_screen(browser):
+    """폭 320px에서 프로필 편집이 옆으로 넘치지 않고, 누르는 줄과 단추가 44px 이상이다."""
+    ctx, page = _phone(browser, size={"width": 320, "height": 640})
+    try:
+        page.evaluate(ACCOUNT, ["a.very.long.email.address.for.testing@example-university.ac.kr", None, None])
+        page.goto(f"{BASE_URL}/profile")
+        wait_app_ready(page)
+        page.evaluate(ACCOUNT, ["a.very.long.email.address.for.testing@example-university.ac.kr", None, None])
+        page.locator(EDIT_VIEW).wait_for()
+        assert page.evaluate("() => document.documentElement.scrollWidth") <= 320
+        for sel in (".profile-edit-camera", ".profile-edit-logout"):
+            assert page.locator(sel).bounding_box()["height"] >= 44, sel
+        right = page.evaluate("() => Math.max(...[...document.querySelectorAll('.profile-edit-view *')].map((e) => e.getBoundingClientRect().right))")
+        assert right <= 320, right
     finally:
         ctx.close()
