@@ -835,6 +835,31 @@ def test_synced_setting_redraws_only_the_view_it_changes(browser, fake_drive, fa
         page_b.context.close()
 
 
+def test_synced_settings_show_in_the_open_settings_screen(browser, fake_drive, fake_oauth):
+    """설정 화면을 연 동안 다른 기기에서 바꾼 테마와 절기 바탕색을 받으면, 화면과 함께 고른 표시와 스위치도 바뀐다."""
+    fake_drive.reset()
+    page_a = _make_page(browser, fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth, viewport={"width": 390, "height": 844})
+    try:
+        for page in (page_a, page_b):
+            _load(page)
+            _enable_sync(page)
+            _wait_idle(page)
+        page_b.evaluate("() => window.navigate('/settings')")
+        switch = page_b.locator(".settings-view").get_by_role("switch", name="절기 바탕색")
+        dark = page_b.locator(".settings-view").get_by_role("button", name="다크")
+        assert switch.is_checked() and dark.get_attribute("aria-pressed") == "false"
+        page_a.evaluate("() => { window.appStorage.saveSeasonBg(false); window.appStorage.saveTheme('dark'); }")
+        _sync_now(page_a)
+        _sync_now(page_b)
+        page_b.wait_for_function("() => !document.documentElement.hasAttribute('data-season')")
+        assert page_b.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark"
+        assert not switch.is_checked() and dark.get_attribute("aria-pressed") == "true"
+    finally:
+        page_a.context.close()
+        page_b.context.close()
+
+
 def test_drive_copy_with_equal_time_redraws_open_view(browser, fake_drive, fake_oauth):
     """수정 시각이 같은 사본은 「다른 기기의 변경」으로 세지 않지만, 병합이 다른 기기의 값을 남기면 열린 화면도 저장된 그 값을 따른다
     (ADR-041 §8). 시각이 같으면 문자열이 사전순으로 뒤에 오는 쪽이 남으므로(2단계 계획 해석 15) 켬(true)이 끔(false)보다 남는다."""

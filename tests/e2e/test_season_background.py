@@ -88,7 +88,10 @@ def test_next_launch_starts_in_the_season_color(browser, scheme):
     # 서비스 워커가 있으면 두 번째부터 app.js를 캐시에서 받아 붙잡을 수 없다
     ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, service_workers="block")
     page = ctx.new_page()
-    held = []
+    # app.js를 붙잡았다가 놓는다. 놓은 뒤 page.unroute로 가로채기를 끄면 그때 오가던 다른 모듈의 요청이 끝나지 않아 앱이 시작하지 못한다
+    # (Chromium, 2026-12-22). 그래서 가로채기는 그대로 두고 붙잡을지만 바꾼다
+    held, hold = [], {"on": True}
+    page.route("**/js/app.js", lambda route: held.append(route) if hold["on"] else route.continue_())
     launch = """() => {
       const hex = (rgb) => "#" + rgb.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("");
       const el = document.getElementById("launch-screen");
@@ -98,14 +101,14 @@ def test_next_launch_starts_in_the_season_color(browser, scheme):
     def start(day):
         # app.js가 실행되기 전의 화면을 본다. 색은 <head>의 pre-fetch.js가 이미 넣었다
         page.clock.set_fixed_time(f"{day}T09:00:00+09:00")
-        page.route("**/js/app.js", lambda route: held.append(route))
+        hold["on"] = True
         page.goto(BASE + "/john/3", wait_until="commit")
         page.wait_for_function("() => document.styleSheets.length > 1 && !!document.getElementById('launch-screen')")
         colors = page.evaluate(launch)
         assert held, "app.js를 붙잡지 못했다"
+        hold["on"] = False
         while held:
             held.pop().continue_()
-        page.unroute("**/js/app.js")
         page.wait_for_function("() => document.documentElement.classList.contains('launch-done')")
         return colors
 
@@ -156,22 +159,6 @@ def test_sheets_and_popovers_stay_on_paper(browser):
             page.locator("#page-title .title-picker-btn").click()
             page.locator(".chapter-popover").wait_for(state="visible")
             assert page.evaluate(color, ".chapter-popover") == expected, size
-    finally:
-        ctx.close()
-
-
-def test_open_settings_follow_a_value_from_another_device(browser):
-    """설정 화면을 연 동안 동기화로 받은 값(`window.applySeasonBg`)은 바탕과 함께 그려 둔 스위치와 설명도 바꾼다."""
-    ctx = _context(browser, viewport=MOBILE_VIEWPORT)
-    page = ctx.new_page()
-    try:
-        _open(page, "2026-12-22", "/settings")
-        switch = page.get_by_role("switch", name="절기 바탕색")
-        row = page.locator(".settings-row", has=page.locator('[data-setting="season-bg"]'))
-        assert switch.is_checked() and "절기에 맞춘 바탕색" in row.inner_text()
-        page.evaluate("() => { localStorage.setItem('bible-season-bg', 'false'); window.applySeasonBg(false); }")
-        assert not switch.is_checked() and "늘 같은 바탕색" in row.inner_text()
-        _expect(page.evaluate(_LOOK), None, PAPER["light"])
     finally:
         ctx.close()
 

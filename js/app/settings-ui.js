@@ -270,23 +270,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     if (season) document.documentElement.setAttribute("data-season", season);
     else document.documentElement.removeAttribute("data-season");
     updateThemeMetaColor();
-    // A settings screen drawn before a value synced from another device
-    for (const input of document.querySelectorAll('[data-setting="season-bg"]')) showSeasonBg(/** @type {HTMLInputElement} */ (input), on);
     // Turned off: clear at once, so an app closed before the idle callback does not start in the season's color.
     if (!season) { saveLaunchPalette(null); return; }
     const day = _seasonDay;
     const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
     idle(() => { if (loadSeasonBg()) saveLaunchPalette(launchPalette(day)); });
-  }
-
-  /** @param {boolean} on */
-  const seasonBgCaption = (on) => (on ? "절기에 맞춘 바탕색" : "늘 같은 바탕색");
-
-  /** @param {HTMLInputElement} input @param {boolean} on */
-  function showSeasonBg(input, on) {
-    input.checked = !!on;
-    const caption = input.closest(".settings-row")?.querySelector(".settings-toggle-caption");
-    if (caption) caption.textContent = seasonBgCaption(on);
   }
 
   /**
@@ -1702,18 +1690,16 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     appearanceSection.appendChild(themeRow);
 
     // 절기 바탕색(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
-    const seasonRow = makeToggleRow({
+    appearanceSection.appendChild(makeToggleRow({
       labelText: "절기 바탕색",
       checked: loadSeasonBg(),
-      getCaption: seasonBgCaption,
+      getCaption: (on) => (on ? "절기에 맞춘 바탕색" : "늘 같은 바탕색"),
       onToggle: (on) => {
         saveSeasonBg(on);
         applySeasonBg(on);
         announce(on ? "절기 바탕색 켜기" : "절기 바탕색 끄기");
       },
-    });
-    seasonRow.querySelector("input")?.setAttribute("data-setting", "season-bg");
-    appearanceSection.appendChild(seasonRow);
+    }));
     // 화면 꺼짐 방지(ADR-065 §1): 「절기 바탕색」 다음, 섹션의 마지막 행. 화면 켜 두기 기능이 없는 브라우저에서는 두지 않는다(§4).
     if (keepAwake.supported) for (const node of makeKeepAwakeRows()) appearanceSection.appendChild(node);
     target.appendChild(appearanceSection);
@@ -1904,7 +1890,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   // The mobile settings view's re-render while it is on screen (renderSettingsView sets it) — auth changes
-  // (sign-out · 「파일도 삭제」) redraw it like the popover; it used to keep showing 「해제」.
+  // (sign-out · 「파일도 삭제」) and settings merged from another device redraw it like the popover; it used to keep showing 「해제」.
   /** @type {(() => void) | null} */
   let _viewRerender = null;
 
@@ -2014,7 +2000,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }
     wireTrigger(btn);
 
-    // Allow drive-sync.js to trigger a UI refresh when auth state changes.
+    // Allow the sync layer to trigger a UI refresh when auth state changes or a merge brings other settings.
     window.rebuildDriveSyncSection = () => {
       if (!popover.hidden) rebuild();
       _viewRerender?.();

@@ -734,6 +734,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       if (changed("seasonBg")    && typeof window.applySeasonBg    === "function") window.applySeasonBg(/** @type {boolean} */ (s.seasonBg.v));
       if (changed("citeShow")    && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
       if (changed("audioShow")   && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
+      // A settings screen on screen still shows the values it was drawn with: draw it again, as an auth change does.
+      if (/** @type {Array<keyof import("../types.js").SyncSettings>} */ (Object.keys(s)).some(changed)) _refreshUI();
       // 다른 기기의 변경을 불러와도 알리지 않는다. 오류만 알린다(ADR-079 §2)
     }
     return outcome;
