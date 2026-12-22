@@ -64,3 +64,7 @@ title: "feat: 시작 페이지(홈)와 홈, 성서 탭(ADR-090)"
 - `docs/pending-decisions.md`: 없앤 설정에 관한 3-8을 지웠다
 - `privacy.html`: 설정 목록에서 「시작 화면」을 뺐다
 - `tests/README.md`: `home.test.js`, `test_home.py`
+
+## 리뷰 반영
+
+- 1회차(PR을 연 뒤의 코드 리뷰, `/code-review high --fix --include-pre-existing`): 머지를 막을 버그는 나오지 않았다.
