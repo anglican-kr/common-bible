@@ -1,4 +1,5 @@
 ---
+pr: 1017
 date: 2026-12-22
 branch: docs/next-version-branch
 title: "chore: 다음 버전의 브랜치 release/3.0과 dev.anglican.kr의 배포 선택(ADR-089)"
