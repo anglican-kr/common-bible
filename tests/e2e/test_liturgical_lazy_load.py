@@ -15,7 +15,8 @@
      openLazyView의 받은 뒤 · catch, 공용 catch까지)
 
 서비스 워커는 막는다 — 설치가 SHELL_FILES(넷 포함)를 미리 받아 요청 기록을 흐리고, page.route는 서비스 워커가
-처리한 요청을 가로채지 못한다(conftest의 공용 컨텍스트는 막지 않아 따로 둔다). 실데이터(data/ 서브모듈)가 필요하다 —
+처리한 요청을 가로채지 못한다(conftest의 공용 컨텍스트는 막지 않아 따로 둔다). 홈(`/`)은 그린 뒤에 히어로의 전례일을 그리려고
+캘린더를 받으므로(ADR-090 §5), 성서 화면에서 시작하는 시험은 성서 목록(`/old_testament`)을 연다. 실데이터(data/ 서브모듈)가 필요하다 —
 로컬 전용(CLAUDE.md 「테스트」).
 """
 import urllib.parse
@@ -85,7 +86,7 @@ def test_bible_screens_do_not_request_liturgical_modules(browser):
     page = ctx.new_page()
     try:
         seen = _record_lazy_requests(page)
-        page.goto(BASE)
+        page.goto(f"{BASE}/old_testament")
         page.wait_for_selector(".book-list", timeout=20_000)
         page.goto(f"{BASE}/john/3")
         page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
@@ -106,7 +107,7 @@ def test_calendar_tab_loads_the_four_modules_once(browser):
     page = ctx.new_page()
     try:
         seen = _record_lazy_requests(page)
-        page.goto(BASE)
+        page.goto(f"{BASE}/old_testament")
         page.wait_for_selector(".book-list", timeout=20_000)
         assert seen == []
         _calendar_tab(page).click()
@@ -269,7 +270,7 @@ def test_late_module_failure_does_not_paint_over_newer_screen(browser):
     page = ctx.new_page()
     held = []
     try:
-        page.goto(BASE)
+        page.goto(f"{BASE}/old_testament")
         page.wait_for_selector(".book-list", timeout=20_000)
         page.route(f"**{CALENDAR}", lambda route: held.append(route))
         _calendar_tab(page).click()

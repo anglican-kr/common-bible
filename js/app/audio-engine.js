@@ -666,7 +666,7 @@ function _showOnLockScreen() {
   if (!session || !_spot) return;
   const title = chapterName(_spot);
   if (title) {
-    session.metadata = new MediaMetadata({ title, artist: "공동번역성서" });
+    session.metadata = new MediaMetadata({ title, artist: window.appHelpers.APP_NAME });
     _log("잠금 화면 이름", title);
   } else {
     // A book the list does not know: no name for it, and the chapter let go of must not stay named.

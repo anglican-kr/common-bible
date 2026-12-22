@@ -211,12 +211,17 @@
      내용(#app)도 아래에 --tabbar-reserve만큼 여백을 둔다. 아래 안전 영역(홈 표시줄)은 0.75만 비킨다. 독의 단추가 px라 둘 다 px로
      적어 글자 크기를 따르지 않는다. 2026-12-07까지 --tabbar-reserve는 4.5rem이라 기본 글자 크기(18px)에서 오디오 바가 탭 바와
      17px, 24px에서 44px 떨어졌다(사용자 결정으로 8px). */
-  --dock-bottom: calc(var(--space-1) + env(safe-area-inset-bottom) * 0.75);
+  /* 휴대폰 탭 바의 여백(ADR-088 §7, 사용자 결정 2026-12-23). 탭 바(반지름 --dock-control의 절반, 30px)와 화면 모서리 사이를 --dock-edge로
+     두면, 한 변이 반지름 + 여백인 정사각형을 화면 모서리에 놓았을 때 그 안쪽 꼭짓점이 탭 바 끝 반원의 중심이다. 화면 모서리의 반지름은 웹에서
+     읽을 수 없어 18px 하나로 정했다(그림의 48 - 30). 아래 안전 영역이 있는 기기(모서리가 둥근 아이폰)에서만 쓰고, 없으면 0이라 전처럼
+     아래 4px, 옆은 본문 글자의 선이다. 가로에서는 옆의 선이 18px보다 넓어 그대로다. */
+  --dock-edge: min(18px, env(safe-area-inset-bottom) * 1000);
+  --dock-bottom: calc(var(--space-1) + max(0px, var(--dock-edge) - var(--space-1)));
   --tabbar-reserve: calc(var(--dock-bottom) + var(--dock-control) + var(--space-2));
-  /* How far the bottom dock row (tab dock, audio bar, landscape resume pill) keeps from the screen's sides: where
+  /* How far the bottom dock row (tab dock, audio bar) keeps from the screen's sides: where
      the reading column's text starts and ends, i.e. the centered column's side margin plus its --space-4 padding
      (ADR-030 §1). 100vw matches the width --max-width is taken from because the app hides scrollbars. */
-  --dock-left: calc((100vw - var(--max-width)) / 2 + var(--space-4));
+  --dock-left: max(calc((100vw - var(--max-width)) / 2 + var(--space-4)), var(--dock-edge));
   --dock-right: var(--dock-left);
 
   /* ── Layout ── */
@@ -279,18 +284,18 @@
 
 /* ── 절기의 바탕 (ADR-088 §1, §2, 값은 DESIGN.md §2) ──
    settings-ui.js applySeasonBg가 <html>에 data-season을 붙인다. 설정 「절기 바탕색」을 끄면 붙이지 않아 종이 색이 남는다.
-   --bg는 홈 히어로의 가운데 색을 종이 색에 라이트 22%, 다크 30%로 섞은 값이고, --home-top은 그 색 75%를 --bg에 섞은 값이다.
+   --bg는 홈 히어로의 가운데 색(--season-mid)을 종이 색에 라이트 22%, 다크 30%로 섞은 값이고, --home-top은 그 색 75%를 --bg에 섞은 값이다.
    선택자를 html로 한정하지 않는다. settings-ui.js launchPalette가 다른 절기와 테마의 값을 숨은 요소에서 읽는다. */
-[data-season="advent"] { --bg: #f1eff4; --home-top: #d8d6f2; }
-[data-season="christmas"] { --bg: #f9f3e5; --home-top: #f5e5bb; }
-[data-season="lent"] { --bg: #f4efef; --home-top: #e3d8df; }
-[data-season="easter"] { --bg: #f9f6ed; --home-top: #f7f0d7; }
-[data-season="ordinary"] { --bg: #f2f3eb; --home-top: #dde5d2; }
-[data-theme="dark"][data-season="advent"] { --bg: #28273b; --home-top: #32305a; }
-[data-theme="dark"][data-season="christmas"] { --bg: #282836; --home-top: #32324c; }
-[data-theme="dark"][data-season="lent"] { --bg: #2b2730; --home-top: #39303e; }
-[data-theme="dark"][data-season="easter"] { --bg: #2b2b2d; --home-top: #383b34; }
-[data-theme="dark"][data-season="ordinary"] { --bg: #242a2b; --home-top: #273930; }
+[data-season="advent"] { --bg: #f1eff4; --home-top: #d8d6f2; --season-mid: #cfcef2; }
+[data-season="christmas"] { --bg: #f9f3e5; --home-top: #f5e5bb; --season-mid: #f4e0ad; }
+[data-season="lent"] { --bg: #f4efef; --home-top: #e3d8df; --season-mid: #ddd0da; }
+[data-season="easter"] { --bg: #f9f6ed; --home-top: #f7f0d7; --season-mid: #f6eecf; }
+[data-season="ordinary"] { --bg: #f2f3eb; --home-top: #dde5d2; --season-mid: #d6e1c9; }
+[data-theme="dark"][data-season="advent"] { --bg: #28273b; --home-top: #32305a; --season-mid: #353364; }
+[data-theme="dark"][data-season="christmas"] { --bg: #282836; --home-top: #32324c; --season-mid: #353553; }
+[data-theme="dark"][data-season="lent"] { --bg: #2b2730; --home-top: #39303e; --season-mid: #3e3342; }
+[data-theme="dark"][data-season="easter"] { --bg: #2b2b2d; --home-top: #383b34; --season-mid: #3d4036; }
+[data-theme="dark"][data-season="ordinary"] { --bg: #242a2b; --home-top: #273930; --season-mid: #283e31; }
 
 /* 시트, 팝오버, 대화상자의 바탕은 절기와 상관없다(ADR-088 §1). 안의 칸과 줄이 --bg를 그대로 쓰도록 여기서 종이 색으로 되돌린다.
    작은 화면에서 제목 표시줄 아래로 내려오는 패널(.drop-panel)은 제목 표시줄과 이어지는 면이라 절기의 바탕을 쓰고, 큰 화면에서는 떠 있는 팝오버라 종이 색이다. */
@@ -366,7 +371,6 @@ html.vv-shifted .drop-panel,
 html.vv-shifted .drop-backing,
 html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
 @media not all and (min-width: 700px) and (min-height: 600px) {
-  html.vv-shifted .resume-banner,
   html.vv-shifted #audio-bar { translate: 0 var(--vv-bottom-shift); }
 }
 /* The large-screen audio bar is sticky. A sticky `bottom` is measured from the bottom of the same layout viewport the
@@ -5098,138 +5102,316 @@ a.search-page:active,
   padding-top: 0;
 }
 
-/* ── Resume Banner ── */
-#resume-banner-slot {
-  position: relative;
-  z-index: 10;
-  max-width: var(--max-width);
-  margin: 0 auto;
-  padding: 0 var(--space-4);
+/* ── 홈 (ADR-090 §5, ADR-088 §2) ──────────────────────────────────────────────
+   인사말, 히어로, 읽던 위치, 최근 북마크. 값은 docs/design/seasonal-visual-system.md다(히어로의 색, 모서리, 카드의 그림자는 제안한 값).
+   라우터가 홈을 그리는 동안 <html>에 .home-view를 붙인다(routing.js). */
+
+/* 히어로의 색은 오늘의 절기이고 설정 「절기 바탕색」과 상관없다(ADR-088 §3). data-season은 바탕을 바꾸므로 따로 data-hero를 쓴다. */
+[data-hero="advent"] { --hero-1: #e6e7f8; --hero-2: #cfcef2; --hero-3: #b9b5ea; }
+[data-hero="christmas"] { --hero-1: #fcf3dc; --hero-2: #f4e0ad; --hero-3: #eacc87; }
+[data-hero="lent"] { --hero-1: #f0eaee; --hero-2: #ddd0da; --hero-3: #ccb8c7; }
+[data-hero="easter"] { --hero-1: #fdfaef; --hero-2: #f6eecf; --hero-3: #dfecd0; }
+[data-hero="ordinary"] { --hero-1: #eaf0e3; --hero-2: #d6e1c9; --hero-3: #c0d2ae; }
+[data-theme="dark"] [data-hero="advent"] { --hero-1: #282a48; --hero-2: #353364; --hero-3: #423d80; }
+[data-theme="dark"] [data-hero="christmas"] { --hero-1: #222640; --hero-2: #353553; --hero-3: #5d4c35; }
+[data-theme="dark"] [data-hero="lent"] { --hero-1: #2e2732; --hero-2: #3e3342; --hero-3: #503c4f; }
+[data-theme="dark"] [data-hero="easter"] { --hero-1: #272d3c; --hero-2: #3d4036; --hero-3: #4f593a; }
+[data-theme="dark"] [data-hero="ordinary"] { --hero-1: #212e24; --hero-2: #283e31; --hero-3: #334e3c; }
+:root {
+  --hero-text: #231f1a;
+  --hero-text-secondary: #433c33;
+  --home-card-shadow: 0 4px 16px rgba(40, 30, 10, 0.08);
+}
+[data-theme="dark"] {
+  --hero-text: #f4f0e9;
+  --hero-text-secondary: #d8d0c3;
+  --home-card-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
-.resume-banner {
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  display: flex;
-  align-items: center;
-  /* Gaps to the header line above and the division tab row below. */
-  margin: var(--space-3) 0;
-  /* 채움: 바로 아래의 중립 카드나 탭과 대비되는 강조 배너다. */
-  background: var(--solid);
-  border-radius: var(--radius);
-  overflow: hidden;
-  transition: opacity var(--duration-fast);
-  box-shadow: var(--shadow-2);
+/* 홈의 바탕: 맨 위의 홈 맨 위 색에서 화면 높이의 30%에 히어로의 가운데 색 35%를 섞은 색, 62%부터 절기의 바탕(ADR-088 §2). 절기 바탕색을
+   끄면 data-season이 없어 종이 색 한 가지다. 상태 표시줄과 상단 바는 홈의 맨 위 색이다. */
+html.home-view[data-season] body {
+  background: linear-gradient(to bottom, var(--home-top) 0, color-mix(in srgb, var(--season-mid) 35%, var(--bg)) 30lvh, var(--bg) 62lvh) no-repeat, var(--bg);
 }
-
-.resume-banner-link {
-  flex: 1;
-  padding: var(--space-3) var(--space-4);
-  color: var(--on-solid);
-  text-decoration: none;
-  font-size: var(--font-base);
-  text-align: center;
-}
-
-@media (hover: hover) {
-  .resume-banner-link:hover {
-    opacity: 0.85;
-  }
-}
-
-/* Resume-banner name swap — same swap pattern as book-list / page-title. The name alone (.bare, without 「이어읽기:」) comes last,
-   when even the short name does not fit (사용자 결정 2026-11-28); it outranks the phone's forced short name. */
-.resume-text-mobile,
-.resume-text-bare { display: none; }
-.resume-banner.compact .resume-text-full { display: none; }
-.resume-banner.compact .resume-text-mobile { display: inline; }
+html.home-view #sticky-group,
+html.home-view #app-header { background: var(--home-top); }
+/* 휴대폰의 홈에는 제목 표시줄이 없다(ADR-090 §5). 제목(h1)은 스크린 리더에 남긴다. 상태 표시줄 자리(#sticky-group의 위 여백)는 그대로다. */
 @media not all and (min-width: 700px) and (min-height: 600px) {
-  @media (hover: none) and (pointer: coarse) {
-    .resume-banner:has(.resume-text-mobile) .resume-text-full { display: none; }
-    .resume-banner .resume-text-mobile { display: inline; }
-  }
-}
-/* The name alone is for the one-line pill only; the large layout's strip wraps instead (ADR-030 「적용 확장」). */
-@media not all and (min-width: 700px) and (min-height: 600px) {
-  .resume-banner.bare .resume-text-full,
-  .resume-banner.bare .resume-text-mobile { display: none; }
-  .resume-banner.bare .resume-text-bare { display: inline; }
-}
-
-.resume-banner-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.2rem;
-  border: none;
-  /* 채움 위라 구분선과 아이콘은 --on-solid이다. */
-  border-left: 1px solid color-mix(in srgb, var(--on-solid) 25%, transparent);
-  background: transparent;
-  color: var(--on-solid);
-  font-size: var(--font-lg);
-  cursor: pointer;
-  padding: var(--space-3) 0;
-  flex-shrink: 0;
-}
-
-@media (hover: hover) {
-  .resume-banner-close:hover {
-    background: color-mix(in srgb, var(--on-solid) 15%, transparent);
-  }
-}
-
-/* ── ADR-030 「적용 확장」: 작은 화면의 이어 읽기 배너 → 하단 알약 ──────────────────
-   가로는 탭 바와 검색 원형 사이의 독 줄(미니 오디오와 같은 자리), 세로는 독 줄 바로 위의 따로 된 줄이다
-   (사용자 결정 2026-11-28). 세로의 탭 넷과 검색 원형 사이는 320px에서 8px뿐이라 글을 넣을 수 없다. */
-@media not all and (min-width: 700px) and (min-height: 600px) {
-  .resume-banner {
-    position: fixed;
-    height: var(--dock-control);
-    margin: 0;
-    /* 독의 캡슐과 같은 알약 모양 */
-    border-radius: var(--radius-pill);
-    z-index: var(--nav-z);
-  }
-  /* 단추 폭이 --dock-control이라 ×의 가운데가 오른쪽 반원의 가운데와 맞는다. */
-  .resume-banner-close {
-    align-self: stretch;
-    border-left: none;
-    width: var(--dock-control);
-    font-size: var(--font-2xl);
-  }
-  /* One line, cut with an ellipsis: the pill is one --dock-control tall, so a wrapped label would be clipped.
-     min-width: 0 lets the link shrink below its text, which keeps the × in view and the compact measurement
-     (link width) meaningful. Screen readers still get the whole label. */
-  .resume-banner-link {
-    min-width: 0;
-    white-space: nowrap;
+  html.home-view #app-header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     overflow: hidden;
-    text-overflow: ellipsis;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
-  @media (orientation: portrait) {
-    /* --space-2 above the dock row: the row the floating audio bar uses (--tabbar-reserve). #tab-dock does not reach up
-       here, so the landscape pointer-events rule is not needed. */
-    .resume-banner {
-      bottom: var(--tabbar-reserve);
-      left: var(--dock-left);
-      right: var(--dock-right);
-    }
-    /* The pill adds a row above the dock, so the list keeps that much more room at its bottom. Beats
-       `body:not(.verse-select-active) #app` by specificity (2 ids). */
-    body:has(#resume-banner-slot .resume-banner) #app {
-      padding-bottom: calc(var(--tabbar-reserve) + var(--dock-control) + var(--space-2));
-    }
+  html.home-view #sticky-group.scrolled { box-shadow: none; }
+  html.home-view #app { padding-top: var(--space-3); }
+}
+
+.home {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  /* 한글 낱말 가운데서 줄을 바꾸지 않는다(「감사성찬/례」, 폭 320px에 글자 24px). 한 낱말이 칸보다 길 때만 그 안에서 바꾼다 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+/* 인사말 줄: 비둘기, 인사말, 오른쪽 끝의 설정 단추(프로필 단추의 자리, ADR-090 §1) */
+.home-greeting {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+}
+.home-dove {
+  flex: 0 0 auto;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.home-dove g {
+  fill: none;
+  stroke: currentColor;
+  /* 선은 약 1.2px이다(ADR-088 §9). 그림 270칸을 24px에 그리므로 270 × 1.2 / 24 */
+  stroke-width: 13.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.home-greeting-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-lg);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.home-settings {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  margin-inline-end: calc(-1 * var(--space-2));
+  border-radius: var(--radius-pill);
+  color: var(--text);
+}
+.home-settings svg { width: 1.5rem; height: 1.5rem; }
+@media (hover: hover) {
+  .home-settings:hover { background: var(--selected-tint); }
+}
+
+/* 히어로 */
+.home-hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border-radius: 24px;
+  color: var(--hero-text);
+  background: linear-gradient(160deg, var(--hero-1) 0%, var(--hero-2) 52%, var(--hero-3) 100%);
+}
+.home-date {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--touch-target);
+  margin: calc(-1 * var(--space-2)) 0;
+  color: var(--hero-text-secondary);
+  font-size: var(--font-sm);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .home-date:hover { text-decoration: underline; }
+}
+.home-day {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  /* 이름을 받기 전에도 줄의 높이가 같다 */
+  min-height: 1.5em;
+  margin: 0;
+  font-size: var(--font-xl);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.home-day-dot {
+  flex: 0 0 auto;
+  width: 0.6em;
+  height: 0.6em;
+}
+.home-prayers {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--space-2);
+}
+.home-prayer {
+  display: grid;
+  place-items: center;
+  min-height: 3rem;
+  padding: var(--space-2);
+  border-radius: 14px;
+  background: var(--solid);
+  color: var(--on-solid);
+  font-size: var(--font-base);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .home-prayer:hover { opacity: 0.88; }
+}
+
+/* 읽던 위치와 최근 북마크 */
+.home-below {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.home-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.home-section-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-md);
+  font-weight: 700;
+}
+.home-all {
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+}
+.home-empty {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+}
+/* 휴대폰은 옆으로 넘기는 한 줄이다. 카드는 화면 끝까지 넘어가 다음 카드가 조금 보인다 */
+.home-place-list {
+  display: flex;
+  gap: var(--space-3);
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-1) var(--space-4) var(--space-3);
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--space-4);
+}
+.home-place-list > li {
+  flex: 0 0 auto;
+  width: 8.5rem;
+  scroll-snap-align: start;
+}
+.home-place {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 100%;
+  padding: var(--space-3);
+  border-radius: var(--radius-xl);
+  background: var(--bg-card);
+  box-shadow: var(--home-card-shadow);
+  color: var(--text);
+  text-decoration: none;
+}
+.home-place-book {
+  font-size: var(--font-base);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.home-place-chapter {
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+}
+/* 진행 막대의 바탕은 제안한 값이다(seasonal-visual-system.md 「바탕과 글자」) */
+.home-place-bar {
+  height: 4px;
+  margin-top: var(--space-3);
+  border-radius: var(--radius-pill);
+  background: #e8e3da;
+  overflow: hidden;
+}
+[data-theme="dark"] .home-place-bar { background: #3f3e47; }
+.home-place-fill {
+  display: block;
+  height: 100%;
+  width: calc(var(--read, 0) * 100%);
+  /* 읽은 장이 있으면 적어도 보이게 */
+  min-width: 4px;
+  border-radius: inherit;
+  background: var(--text);
+}
+.home-bookmark-list {
+  margin: 0;
+  padding: 0 var(--space-4);
+  list-style: none;
+  border-radius: var(--radius-xl);
+  background: var(--bg-card);
+  box-shadow: var(--home-card-shadow);
+}
+.home-bookmark-list > li + li { border-top: 1px solid var(--border); }
+.home-bookmark {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.home-bookmark-ref {
+  font-size: var(--font-base);
+  font-weight: 700;
+}
+.home-bookmark-text {
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* 본문을 받기 전에도 줄의 높이가 같다 */
+  min-height: 1.4em;
+}
+@media (hover: hover) {
+  .home-place:hover,
+  .home-bookmark:hover .home-bookmark-ref { text-decoration: underline; }
+}
+
+/* 큰 화면: 인사말이 히어로 안, 날짜 위에 있고(redesign-screens.md 「홈」) 아래는 두 열이다. 설정은 상단 바의 설정 단추로 연다. */
+@media (min-width: 700px) and (min-height: 600px) {
+  #app:has(> .home) { max-width: 58rem; }
+  .home-top {
+    padding: var(--space-6) var(--space-8) var(--space-8);
+    border-radius: 28px;
+    color: var(--hero-text);
+    background: linear-gradient(160deg, var(--hero-1) 0%, var(--hero-2) 52%, var(--hero-3) 100%);
   }
-  @media (orientation: landscape) {
-    .resume-banner {
-      bottom: var(--dock-bottom);
-      left: calc(var(--dock-left) + var(--tab-bar-w, calc(var(--dock-control) * 4)) + var(--space-2));
-      right: calc(var(--dock-right) + var(--dock-control) + var(--space-2));
-    }
-    /* 투명한 `#tab-dock`이 가운데 빈 영역의 누름을 가로채 알약이 눌리지 않는다(`#resume-banner-slot`의 `z-index: 10`이
-       쌓임 맥락을 만든다). 배너가 있을 때만 `#tab-dock`은 누름을 받지 않고 실제 컨트롤만 받는다(ADR-030 「적용 확장」). */
-    body:has(#resume-banner-slot .resume-banner) #tab-dock { pointer-events: none; }
-    body:has(#resume-banner-slot .resume-banner) #tab-bar,
-    body:has(#resume-banner-slot .resume-banner) #tab-search-dock { pointer-events: auto; }
+  .home-settings { display: none; }
+  .home-hero {
+    margin-top: var(--space-6);
+    padding: 0;
+    background: none;
+    border-radius: 0;
+  }
+  .home-prayers { grid-auto-columns: minmax(10rem, 14rem); justify-content: start; }
+  .home-below {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+  /* 큰 화면은 두 줄이고 넘치면 옆으로 넘긴다(redesign-screens.md 「홈」). 책이 많아도 최근 북마크 열보다 길어지지 않는다 */
+  .home-place-list {
+    display: grid;
+    grid-template-rows: repeat(2, auto);
+    grid-auto-flow: column;
+    grid-auto-columns: 8.5rem;
+    margin: 0;
+    padding: var(--space-1) 0 var(--space-3);
   }
 }
 
@@ -6465,7 +6647,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   padding: 0;
   /* 검색 원형과의 간격. 오디오 바와 탭 바 사이의 간격과 같다. */
   margin-right: var(--space-2);
-  /* 스크롤로 접혀 홈만 남으면(#tab-dock.collapsed) 정원이 되어 검색 원형과 모양이 같다. */
+  /* 스크롤로 접혀 성서 탭만 남으면(#tab-dock.collapsed, ADR-090 §1) 정원이 되어 검색 원형과 모양이 같다. */
   border-radius: var(--radius-pill);
   /* 유리 효과, 테두리, 그림자는 오디오 바와 같다(ADR-030). */
   background: var(--glass-sheen), var(--glass-bg);
@@ -6587,7 +6769,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   background: var(--glass-sheen), linear-gradient(var(--selected-tint), var(--selected-tint)), var(--glass-bg);
 }
 /* ── 스크롤 축소 (ADR-030 §5) ─────────────────────────────────────────────
-   아래로 스크롤하면 tabbar.js가 `#tab-dock.collapsed`를 켜서 홈이 아닌 탭을 접고
+   아래로 스크롤하면 tabbar.js가 `#tab-dock.collapsed`를 켜서 성서가 아닌 탭을 접고(ADR-090 §1)
    `#tab-bar`를 60px 원형으로 줄인다. */
 .tab-item {
   max-width: 6rem; /* 접힘 애니메이션을 위해 명시적 시작값(콘텐츠 ~3rem) */
@@ -6605,17 +6787,17 @@ body.cites-shown .note-anchor--variant:focus-visible {
   border-radius: var(--radius-pill);
   justify-content: center;
 }
-#tab-dock.collapsed .tab-item:not([data-tab="home"]) {
+#tab-dock.collapsed .tab-item:not([data-tab="bible"]) {
   max-width: 0;
   min-width: 0;
   opacity: 0;
   overflow: hidden;
   pointer-events: none;
 }
-/* 원 안에 홈 아이콘을 가운데 두려고 활성 pill 폭을 풀고, 축소 중에도 홈 아이콘을 본문 색으로 강조한다.
+/* 원 안에 성서 아이콘을 가운데 두려고 활성 pill 폭을 풀고, 축소 중에도 성서 아이콘을 본문 색으로 강조한다.
    탭 바가 원형 캡슐이 되므로 안쪽 인디케이터 배경은 없앤다(이중 원 회피). */
-#tab-dock.collapsed .tab-item[data-tab="home"] { min-width: 0; color: var(--text); }
-#tab-dock.collapsed .tab-item[data-tab="home"] .tab-icon-wrap { width: auto; background: none; }
+#tab-dock.collapsed .tab-item[data-tab="bible"] { min-width: 0; color: var(--text); }
+#tab-dock.collapsed .tab-item[data-tab="bible"] .tab-icon-wrap { width: auto; background: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .tab-icon-wrap { transition: none; }
@@ -6721,13 +6903,13 @@ body.cites-shown .note-anchor--variant:focus-visible {
     /* (1) 가로에서는 `.collapsed`에도 탭 바를 펴 둔다. dock에 gap이 없어 오디오와의 간격은
        margin-right로 준다. */
     #tab-dock.collapsed #tab-bar { width: auto; margin-right: var(--space-2); }
-    #tab-dock.collapsed .tab-item:not([data-tab="home"]) {
+    #tab-dock.collapsed .tab-item:not([data-tab="bible"]) {
       max-width: 6rem; min-width: 0; opacity: 1; overflow: visible; pointer-events: auto;
     }
-    #tab-dock.collapsed .tab-item[data-tab="home"] { color: var(--text-secondary); }
-    #tab-dock.collapsed .tab-item[data-tab="home"].active,
-    #tab-dock.collapsed .tab-item[data-tab="home"][aria-current="page"] { color: var(--text); }
-    #tab-dock.collapsed .tab-item[data-tab="home"] .tab-icon-wrap {
+    #tab-dock.collapsed .tab-item[data-tab="bible"] { color: var(--text-secondary); }
+    #tab-dock.collapsed .tab-item[data-tab="bible"].active,
+    #tab-dock.collapsed .tab-item[data-tab="bible"][aria-current="page"] { color: var(--text); }
+    #tab-dock.collapsed .tab-item[data-tab="bible"] .tab-icon-wrap {
       width: calc(var(--dock-control) - var(--space-1));
     }
     #tab-dock.collapsed .tab-indicator.is-shown { opacity: 1; }

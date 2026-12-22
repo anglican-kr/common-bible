@@ -324,10 +324,6 @@ test("bottomBarsTop: 목록의 막대를 호출할 때마다 잰다 — 절 선�
   rect(h.helpers.el("div", { id: "verse-select-bar" }), 736, 796);
   rect(h.helpers.el("div", { id: "verse-select-count" }), 700, 728);
   assert.equal(h.bars.bottomBarsTop(), 700);
-  // 이어 읽기 알약(클래스로 찾는다)
-  const h2 = loadHelpers();
-  rect(h2.helpers.el("div", { className: "resume-banner" }), 668, 728);
-  assert.equal(h2.bars.bottomBarsTop(), 668);
   // 막대가 없으면 화면 높이
   assert.equal(loadHelpers().bars.bottomBarsTop(), 800);
 });
@@ -463,7 +459,7 @@ test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리�
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), bar);
   }
   // 화면 아래의 막대는 아래 값으로 옮긴다. 상단 바의 값으로 옮기면 기준 영역이 긴 동안 그 차이만큼 화면 밖에 놓인다(known-issues §93).
-  for (const bar of ["#tab-dock", "#audio-bar", "#verse-select-bar", "#bm-select-bar", ".resume-banner"]) {
+  for (const bar of ["#tab-dock", "#audio-bar", "#verse-select-bar", "#bm-select-bar"]) {
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-bottom-shift\)/.test(d)), bar);
     assert.ok(!decl(bar).some((d) => /var\(--vv-shift\)/.test(d)), `${bar} must not read --vv-shift`);
   }

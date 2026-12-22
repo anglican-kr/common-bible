@@ -57,13 +57,28 @@ def _open(browser, path=""):
 
 # ── 화면별 스캔 ───────────────────────────────────────────────────────────────
 
-def test_a11y_home_books_list(browser):
-    """홈 화면(책 목록) — critical/serious 위반 0건."""
-    ctx, page = _open(browser)
+@pytest.mark.parametrize("viewport", [{"width": 1280, "height": 800}, {"width": 390, "height": 844}], ids=["desktop", "mobile"])
+def test_a11y_home(browser, viewport):
+    """홈 화면(「/」, ADR-090 §5) — 인사말, 히어로, 읽던 위치, 최근 북마크. critical/serious 위반 0건. 휴대폰은 제목 표시줄을 숨긴다."""
+    ctx = browser.new_context(viewport=viewport)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(BASE)
+        page.wait_for_selector("#app > .home .home-prayer")
+        v = _violations(page)
+        assert not v, f"Home: {len(v)} violation(s):\n{_fmt(v)}"
+    finally:
+        ctx.close()
+
+
+def test_a11y_books_list(browser):
+    """성서 목록(「/old_testament」, ADR-090 §2) — critical/serious 위반 0건."""
+    ctx, page = _open(browser, "old_testament")
     try:
         page.wait_for_selector(".book-list")
         v = _violations(page)
-        assert not v, f"Home: {len(v)} violation(s):\n{_fmt(v)}"
+        assert not v, f"Book list: {len(v)} violation(s):\n{_fmt(v)}"
     finally:
         ctx.close()
 

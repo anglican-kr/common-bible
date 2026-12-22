@@ -10,8 +10,8 @@
 // BEGIN/END approach) and run it in a vm.
 //
 // Coverage:
-//   - tabOf: 첫 세그먼트 분류 — search/bookmarks/settings 각 탭, lectionary/calendar 는
-//     calendar(ADR-038 §3), 그 외(읽기 스택)는 home
+//   - tabOf: 첫 세그먼트 분류 — 「/」와 /settings 는 홈, search/bookmarks 각 탭, lectionary/calendar 는
+//     calendar(ADR-038 §3), 그 외(읽기 스택)는 성서 탭(ADR-090 §2)
 //   - 쿼리스트링·해시·선행 슬래시 변형에도 첫 세그먼트만 본다
 //   - pickCalendarTabDest: 캘린더 탭을 누르면 갈 곳(ADR-038 §1) — 다른 탭, 전례독서(화면 크기와 마지막 보기), 목록, 월간
 //   - packUpdateRestore / parseUpdateRestore: 업데이트로 다시 불러온 화면이 되살릴 기억(ADR-067 §4, UPDATE_RESTORE 블록) —
@@ -62,21 +62,22 @@ test("tabOf: 빈 문자열도 home(첫 세그먼트 없음)", () => {
   assert.equal(tabOf(""), "home");
 });
 
-test("tabOf: 구분 목록(/old_testament)은 home", () => {
-  assert.equal(tabOf("/old_testament"), "home");
-  assert.equal(tabOf("/new_testament"), "home");
-  assert.equal(tabOf("/deuterocanon"), "home");
+test("tabOf: 구분 목록(/old_testament)은 성서 탭(ADR-090 §2)", () => {
+  assert.equal(tabOf("/old_testament"), "bible");
+  assert.equal(tabOf("/new_testament"), "bible");
+  assert.equal(tabOf("/deuterocanon"), "bible");
 });
 
-test("tabOf: 장 목록(/john)·본문(/john/3)·절 딥링크(/john/3/16)는 home", () => {
-  assert.equal(tabOf("/john"), "home");
-  assert.equal(tabOf("/john/3"), "home");
-  assert.equal(tabOf("/john/3/16"), "home");
-  assert.equal(tabOf("/john/3/16-20"), "home");
+test("tabOf: 장 목록(/john)·본문(/john/3)·절 딥링크(/john/3/16)·모아 읽기(/read)는 성서 탭", () => {
+  assert.equal(tabOf("/john"), "bible");
+  assert.equal(tabOf("/john/3"), "bible");
+  assert.equal(tabOf("/john/3/16"), "bible");
+  assert.equal(tabOf("/john/3/16-20"), "bible");
+  assert.equal(tabOf("/read/f1"), "bible");
 });
 
-test("tabOf: 본문 + resume 쿼리도 home(첫 세그먼트 기준)", () => {
-  assert.equal(tabOf("/john/3?resume=1"), "home");
+test("tabOf: 본문 + resume 쿼리도 성서 탭(첫 세그먼트 기준)", () => {
+  assert.equal(tabOf("/john/3?resume=1"), "bible");
 });
 
 test("tabOf: /search 는 search", () => {
@@ -91,17 +92,18 @@ test("tabOf: /bookmarks 는 bookmarks", () => {
   assert.equal(tabOf("/bookmarks"), "bookmarks");
 });
 
-test("tabOf: /settings 는 settings", () => {
-  assert.equal(tabOf("/settings"), "settings");
+test("tabOf: /settings 는 홈 탭(ADR-090 §2 — 설정 탭을 없앴다)", () => {
+  assert.equal(tabOf("/settings"), "home");
 });
 
 test("tabOf: 해시 변형도 첫 세그먼트만(/search#x → search)", () => {
   assert.equal(tabOf("/search#x"), "search");
 });
 
-test("tabOf: 비슷하지만 다른 경로는 home(예: /searchers)", () => {
-  // 정확 일치만 해당 탭 — 첫 세그먼트가 'searchers' 면 home 으로 떨어진다.
-  assert.equal(tabOf("/searchers"), "home");
+test("tabOf: 비슷하지만 다른 경로는 성서 탭(예: /searchers, /settingsx)", () => {
+  // 정확 일치만 해당 탭 — 첫 세그먼트가 'searchers' 면 책 이름으로 읽어 성서 탭으로 떨어진다.
+  assert.equal(tabOf("/searchers"), "bible");
+  assert.equal(tabOf("/settingsx"), "bible");
 });
 
 test("tabOf: /lectionary 와 /calendar 는 calendar(ADR-038 §1 · §3 — 캘린더 탭)", () => {
@@ -109,7 +111,7 @@ test("tabOf: /lectionary 와 /calendar 는 calendar(ADR-038 §1 · §3 — 캘�
   assert.equal(tabOf("/lectionary/2026-04-05?obs=t-x&track=2"), "calendar");
   assert.equal(tabOf("/calendar"), "calendar");
   assert.equal(tabOf("/calendar/2026-04"), "calendar");
-  assert.equal(tabOf("/lectionaryx"), "home");
+  assert.equal(tabOf("/lectionaryx"), "bible");
 });
 
 // ADR-038 §1(사용자 결정 2026-11-30). 인자는 지금 경로, 이 탭의 마지막 화면, 마지막 캘린더 보기, 큰 화면인가, 전례독서가 그린 날, 오늘이다
@@ -170,7 +172,7 @@ test("isCalendarListPath: 목록 주소만 맞다", () => {
 
 
 // ── 업데이트 뒤 되살리기 (ADR-067 §4, ADR-031 §6) ──
-const TABS = { home: "/john/3", search: "/search?q=사랑", bookmarks: "/bookmarks", settings: "/settings", calendar: "/lectionary/2026-12-25?office=morning" };
+const TABS = { home: "/settings", bible: "/john/3", search: "/search?q=사랑", bookmarks: "/bookmarks", calendar: "/lectionary/2026-12-25?office=morning" };
 
 test("packUpdateRestore → parseUpdateRestore: 주소가 같으면 되살릴지, 탭마다의 마지막 화면, 스크롤 기억을 그대로 돌려준다", () => {
   const scroll = [["/john/3", 1500], ["/calendar/2026-12", 0], ["/settings", 320.5]];
@@ -202,7 +204,8 @@ test("parseUpdateRestore: 그 탭의 앱 안 주소가 아닌 탭 항목은 뺀�
     home: "/search?q=x",         // 다른 탭의 주소
     search: "search?q=x",        // 슬래시로 시작하지 않는다
     bookmarks: "//evil.example/bookmarks",
-    settings: 42,
+    bible: 42,
+    settings: "/settings",       // 옛 버전의 설정 탭은 읽지 않는다(ADR-090 §3)
     calendar: "/calendar/list/2026-12-20",
     extra: "/john/1",
   } });
@@ -254,7 +257,7 @@ test("packUpdateRestore: 다시 열 주소, 보이는 화면, 탭마다의 마�
   // 홈 탭의 /ps/119를 1500까지 읽고 캘린더 탭에서 전례독서 55곳을 본 뒤 설정에서 업데이트했다(코드 리뷰 2026-12-03)
   const days = Array.from({ length: 55 }, (_, i) => [`/lectionary/2027-01-${String(i % 28 + 1).padStart(2, "0")}?n=${i}`, i]);
   const scroll = [["/ps/119", 1500], ["/search?q=사랑", 700], ...days, ["/settings", 40]];
-  const tabs = { home: "/ps/119", search: "/search?q=사랑", bookmarks: "/bookmarks", settings: "/settings", calendar: days.at(-1)[0] };
+  const tabs = { home: "/settings", bible: "/ps/119", search: "/search?q=사랑", bookmarks: "/bookmarks", calendar: days.at(-1)[0] };
   // 보이는 화면(다시 열 주소와 다르다: 라우트가 그리는 중)도 남긴다
   const packed = JSON.parse(packUpdateRestore("/settings", "/john/1", false, tabs, [["/john/1", 900], ...scroll])).scroll;
   assert.equal(packed.length, 50);

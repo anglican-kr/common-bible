@@ -1,7 +1,8 @@
 """E2E: 가로로 든 iPhone의 좌우 안전 영역에 화면 아래의 막대, 알림, 북마크 시트가 놓이지 않는다(known-issues §60).
 
-하단 탭 바, 오디오 바, 이어 읽기 알약은 양 끝을 본문 글자가 시작하고 끝나는 선에 맞춘다(`--dock-left`, `--dock-right`,
-ADR-030 §1). 본문 칸이 안전 영역 밖에 있으므로 막대도 그 밖에 있다. 알림 묶음과 북마크 시트는 가운데에 있어, 넓은 쪽 안전
+하단 탭 바와 오디오 바는 양 끝을 본문 글자가 시작하고 끝나는 선에 맞춘다(`--dock-left`, `--dock-right`,
+ADR-030 §1). 아래 안전 영역이 있는 휴대폰에서는 화면 끝에서 적어도 18px이다(`--dock-edge`, ADR-088 §7). 본문 칸이 안전 영역 밖에
+있으므로 막대도 그 밖에 있다. 알림 묶음과 북마크 시트는 가운데에 있어, 넓은 쪽 안전
 영역의 두 배를 뺀 폭 안에 있다. 가로의 오디오 바가 좁아 컨트롤이 다 들어가지 않으면 시간 표시를 숨긴다(ADR-030 §5 「가로
 모드」). 안전 영역은 Chromium의 개발자 프로토콜로 흉내 낸다(`conftest.emulate_side_safe_areas`). 실제 iPhone이 아니다.
 """
@@ -64,13 +65,10 @@ def _column_text_left(width, font, inset) -> float:
     return (width - min(40 * font, width - 2 * inset)) / 2 + EDGE
 
 
-RESUME = "localStorage.setItem('bible-last-read', JSON.stringify({bookId: 'gen', chapter: 1})); localStorage.setItem('bible-startup', 'home');"
-
 # (id, 주소, 미리 넣을 저장값, 오디오를 띄우는가, 탭 바와 검색 원형 사이의 막대, 기다릴 요소)
 DOCK_VIEWS = [
     ("chapter", "/ps/23", "", False, None, "article.chapter-text .verse"),
     ("audio", "/gen/1", "", True, "#audio-bar", "#audio-bar:not([hidden]) .audio-line"),
-    ("resume-pill", "/", RESUME, False, ".resume-banner", ".resume-banner"),
 ]
 
 
@@ -80,7 +78,7 @@ DOCK_VIEWS = [
 @pytest.mark.parametrize("path, storage, audio, middle, ready", [v[1:] for v in DOCK_VIEWS], ids=[v[0] for v in DOCK_VIEWS])
 def test_dock_row_lines_up_with_the_body_text(browser, path, storage, audio, middle, ready, left, right, font):
     """첫 탭은 본문 글자가 시작하는 선에서 시작하고, 검색 원형은 본문 글자가 끝나는 선에서 끝난다(ADR-030 §1). 그 사이의 오디오
-    바와 이어 읽기 알약도 둘 사이에 있다. 본문 칸이 좌우 안전 영역 밖에 있으므로 막대도 그 밖에 있고, 본문 칸처럼 한쪽에만 안전
+    바도 둘 사이에 있다. 본문 칸이 좌우 안전 영역 밖에 있으므로 막대도 그 밖에 있고, 본문 칸처럼 한쪽에만 안전
     영역이 있어도 양쪽이 같다. 가로로 든 iPhone 17에서 16px은 133px, 18px은 93px, 24px은 78px이다. 그전에는 글자 크기와 상관없이
     그쪽 안전 영역 안쪽 16px(78px)이라 16px에서 본문보다 55px, 18px에서 15px 바깥에 있었다. 그보다 전에는 첫 탭이 17px이었다."""
     ctx = _ctx(browser, LANDSCAPE_IPHONE, font=font, storage=storage)
@@ -106,18 +104,26 @@ def test_dock_row_lines_up_with_the_body_text(browser, path, storage, audio, mid
         ctx.close()
 
 
+DOCK_EDGE = 18  # --dock-edge: 화면 모서리의 반지름(48)에서 탭 바의 반지름(30)을 뺀 값(ADR-088 §7)
+
+
 @pytest.mark.only_browser("chromium")
-def test_portrait_dock_row_stays_16px_from_the_screen_edges(browser):
-    """세로로 든 휴대폰은 본문 칸이 화면 폭이라, 첫 탭과 검색 원형이 전처럼 화면 끝에서 16px이고 본문 글자의 양 끝과 같다."""
+@pytest.mark.parametrize("bottom, side, below", [(34, DOCK_EDGE, DOCK_EDGE), (0, EDGE, 4)], ids=["home-bar", "no-home-bar"])
+def test_portrait_dock_row_keeps_the_corner_margin(browser, bottom, side, below):
+    """세로로 든 휴대폰은 본문 칸이 화면 폭이라 본문 글자는 화면 끝에서 16px이다. 아래 안전 영역이 있는 휴대폰(모서리가 둥근 아이폰)에서는
+    첫 탭과 검색 원형이 화면의 옆과 아래에서 18px이라, 탭 바 끝 반원의 중심이 화면 모서리 원의 중심과 같다(ADR-088 §7, 사용자 결정
+    2026-12-23). 아래 안전 영역이 없으면 전처럼 옆은 본문 글자의 선(16px), 아래는 4px이다."""
     ctx = _ctx(browser, {"width": 390, "height": 844})
     try:
         page = ctx.new_page()
-        emulate_side_safe_areas(page, 0, 0, bottom=34)
+        emulate_side_safe_areas(page, 0, 0, bottom=bottom)
         page.goto(f"{BASE_URL}/ps/23")
         page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
         assert abs(_text_edges(page)[0] - EDGE) < 1
-        assert abs(_box(page, "#tab-bar")["left"] - EDGE) < 1
-        assert abs(_box(page, "#tab-search")["right"] - (390 - EDGE)) < 1
+        assert abs(_box(page, "#tab-bar")["left"] - side) < 1
+        assert abs(_box(page, "#tab-search")["right"] - (390 - side)) < 1
+        dock_bottom = page.evaluate("() => document.getElementById('tab-bar').getBoundingClientRect().bottom")
+        assert abs(844 - dock_bottom - below) < 1, dock_bottom
     finally:
         ctx.close()
 

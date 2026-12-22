@@ -750,7 +750,7 @@ def test_search_failure_is_the_full_screen_failure(browser, mobile):
             history: JSON.parse(localStorage.getItem('bible-search-history') || '[]').map((e) => e.q),
         })""")
         assert state["title"] == '"사랑" 검색', state
-        assert state["doc"] == '"사랑" 검색 — 공동번역성서', state
+        assert state["doc"] == '"사랑" 검색 — Via Media', state
         assert state["audioHidden"] is True and state["chapter"] == 0 and state["results"] == 0, state
         assert state["active"] != "BUTTON", "포커스를 실패 화면의 단추로 옮기지 않는다"
         assert state["history"] == ["사랑"], state
@@ -942,7 +942,7 @@ def test_search_failure_comes_back_with_the_search_tab(browser):
         page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
         _assert_search_failure(page)
         page.locator('#tab-bar [data-tab="home"]').click()
-        page.wait_for_selector(".book-list", timeout=8_000)
+        page.wait_for_selector(".home", timeout=8_000)   # 홈 탭은 늘 홈이다(ADR-090 §3)
         page.locator("#tab-search").click()
         page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '사랑'", timeout=5_000)
         _assert_search_failure(page)

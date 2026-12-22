@@ -1,14 +1,15 @@
 """E2E: 모바일 모핑 탭 바 (ADR-029 + ADR-030).
 
 Covers:
-  - 탭 바 존재 + 탭 5개(홈·캘린더·북마크·노트(숨김)·설정, 아이콘 전용) + 분리된 검색 원형
+  - 탭 바 존재 + 탭 5개(홈·성서·캘린더·북마크·노트(숨김), 아이콘 전용, 설정 탭 없음 — ADR-090 §1) + 분리된 검색 원형
   - 탭 네비게이션 + active 상태(aria-current="page" / .active)
-  - /bookmarks · /settings 전체 화면 뷰 렌더
+  - /bookmarks · /settings 전체 화면 뷰 렌더(설정은 홈의 설정 단추로 연다)
   - 검색 원형: 검색 화면이 아니면 검색 화면으로 가고, 검색 화면이면 위쪽 입력창에 포커스(ADR-048). 위쪽 입력창의 검색어 지우기와
     그 대비책(홈 탭), Esc
-  - 스크롤 축소(#tab-dock.collapsed) + 축소 시 홈 탭 = 펼치기(홈 이동 아님)
-  - 읽기 라우트에서 홈 탭 active 유지
-  - 구분 탭이 없는 책(전례시편)에서 홈 탭 → 성서 목록 첫 화면(PR #353 리뷰)
+  - 스크롤 축소(#tab-dock.collapsed) + 축소 시 남은 성서 탭 = 펼치기(이동 아님, ADR-090 §1)
+  - 홈 탭은 늘 홈(「/」), 성서 탭은 마지막으로 본 성서 화면(ADR-090 §3)
+  - 읽기 라우트에서 성서 탭 active 유지
+  - 구분 탭이 없는 책(전례시편)에서 성서 탭 → 성서 목록 첫 구분(PR #353 리뷰)
   - 슬라이딩 인디케이터 크기 — 축소에서 펼칠 때 그대로 · 320px 에서 줄어든 슬롯에 맞춤(PR #348 리뷰)
   - 수정 키(⌘ · Ctrl) 탭 클릭은 새 탭 몫 — 이 화면에 스크롤 복원 요청을 남기지 않는다(PR #348 리뷰)
   - 장, 머리말, 뒤로 가기로 되살린 위치는 움직이지 않고 바로 그 자리에서 열린다(known-issues §128)
@@ -25,16 +26,21 @@ from .conftest import ADD_STYLE_RULE, BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, wa
 
 
 def test_tab_bar_present_and_search_separated(mobile_context):
-    """모바일: #tab-bar 5탭(보이는 것 넷 — 아이콘 전용) + 분리된 #tab-search 원형, FAB 0개."""
+    """모바일: #tab-bar 5탭(보이는 것 넷 — 아이콘 전용, 홈·성서·캘린더·북마크의 차례) + 분리된 #tab-search 원형, FAB 0개."""
     page = mobile_context.new_page()
     page.goto(BASE_URL)
     wait_app_ready(page)
 
     page.wait_for_selector("#tab-bar", timeout=5_000)
     assert page.locator("#tab-bar").is_visible(), "tab bar must be visible on mobile"
-    # ADR-030 · ADR-038 A2: 홈·캘린더·북마크·노트(숨김)·설정 = 5개 .tab-item. 검색은 탭에서 분리됨.
+    # ADR-030 · ADR-090 §1: 홈·성서·캘린더·북마크·노트(숨김) = 5개 .tab-item. 검색은 탭에서 분리됨. 설정 탭은 없앴다.
     assert page.locator("#tab-bar .tab-item").count() == 5, "expected 5 tab items"
     assert page.locator("#tab-bar .tab-item:not([hidden])").count() == 4, "expected 4 visible tab items"
+    shown = page.eval_on_selector_all("#tab-bar .tab-item:not([hidden])", "els => els.map((e) => e.dataset.tab)")
+    assert shown == ["home", "bible", "calendar", "bookmarks"], shown
+    assert page.locator("#tab-bar [data-tab='home']").get_attribute("href") == "/"
+    assert page.locator("#tab-bar [data-tab='bible']").get_attribute("href") == "/old_testament"
+    assert page.locator("#tab-bar [data-tab='settings']").count() == 0, "settings tab removed (ADR-090 §1)"
     assert page.locator("#tab-bar .tab-item[data-tab='search']").count() == 0, \
         "search must NOT be a tab item (separated to #tab-search)"
     assert page.locator("#tab-search").is_visible(), "separated search circle present"
@@ -45,10 +51,11 @@ def test_tab_bar_present_and_search_separated(mobile_context):
 
 
 def test_home_tab_active_on_root(mobile_context):
-    """`/` 에서 home 탭이 aria-current='page'."""
+    """`/` 는 홈 화면이고 home 탭이 aria-current='page'(ADR-090 §2)."""
     page = mobile_context.new_page()
     page.goto(BASE_URL)
     wait_app_ready(page)
+    page.wait_for_selector("#app > .home", timeout=5_000)
 
     home = page.locator("#tab-bar .tab-item[data-tab='home']")
     page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=5_000)
@@ -75,13 +82,13 @@ def test_bookmarks_tab_navigates_and_renders_view(mobile_context):
     assert "active" in (bookmarks.get_attribute("class") or "")
 
 
-def test_settings_tab_navigates_and_renders_view(mobile_context):
-    """설정 탭 클릭 → /settings 로 이동, 탭 active, 전체 뷰 렌더."""
+def test_home_settings_link_opens_settings_in_the_home_tab(mobile_context):
+    """설정 탭이 없다. 홈의 설정 단추 → /settings 로 이동, 전체 뷰 렌더, 설정은 홈 탭에 속해 홈 탭이 active(ADR-090 §1, §2)."""
     page = mobile_context.new_page()
     page.goto(BASE_URL)
     wait_app_ready(page)
 
-    page.locator("#tab-bar .tab-item[data-tab='settings']").click()
+    page.locator(".home a.home-settings").click()
     page.wait_for_url("**/settings", timeout=5_000)
     assert page.evaluate("() => location.pathname") == "/settings"
 
@@ -89,10 +96,10 @@ def test_settings_tab_navigates_and_renders_view(mobile_context):
         "#settings-view, .settings-view, #settings-view-content", timeout=5_000
     )
     page.wait_for_selector(
-        "#tab-bar .tab-item[data-tab='settings'][aria-current='page']", timeout=5_000
+        "#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=5_000
     )
-    settings = page.locator("#tab-bar .tab-item[data-tab='settings']")
-    assert "active" in (settings.get_attribute("class") or "")
+    home = page.locator("#tab-bar .tab-item[data-tab='home']")
+    assert "active" in (home.get_attribute("class") or "")
 
 
 def test_search_button_goes_to_search_then_focuses_the_input(mobile_context):
@@ -395,27 +402,33 @@ def test_inpage_escape_lowers_the_keyboard_and_keeps_the_search(mobile_context):
         assert page.evaluate(query) == "사랑", init
 
 
-def test_scroll_collapse_and_home_expands_without_nav(mobile_context):
-    """아래로 스크롤 → #tab-dock.collapsed. 축소 상태 홈 탭 = 펼치기(홈 이동 아님)."""
+def test_scroll_collapse_and_bible_tab_expands_without_nav(mobile_context):
+    """아래로 스크롤 → #tab-dock.collapsed. 남는 원은 성서 탭이고(ADR-090 §1), 누르면 펼치기(이동 아님, ADR-030 P4)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/gen/1")
     page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
 
     # 아래로 스크롤 → 축소. html 의 scroll-behavior:smooth 라 scrollTo(0, 600) 은 애니메이트된다 — 64px 를 넘는 순간
-    # 접히고, 스크롤이 끝나기 전에 홈을 누르면 남은 아래쪽 스크롤이 펼친 바를 다시 접는다(누르는 시점에 따라 갈리던
+    # 접히고, 스크롤이 끝나기 전에 원을 누르면 남은 아래쪽 스크롤이 펼친 바를 다시 접는다(누르는 시점에 따라 갈리던
     # 실패 — 2026-10-15 확인). 즉시 스크롤로 그 경합을 없앤다.
     page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
     page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
 
-    # 축소 상태에서 홈 탭 클릭 → 홈으로 이동하지 않고 펼쳐짐, 읽던 라우트 유지.
-    page.locator("#tab-bar .tab-item[data-tab='home']").click()
+    # 남은 원은 성서 탭 하나다(접히는 전환이 끝나기를 기다린다)
+    shown = "() => [...document.querySelectorAll('#tab-bar .tab-item:not([hidden])')].filter((e) => e.getBoundingClientRect().width > 1).map((e) => e.dataset.tab).join()"
+    try:
+        page.wait_for_function(f"() => ({shown})() === 'bible'", timeout=3_000)
+    except Exception:
+        pytest.fail(f"접힌 탭 바에 남은 탭: {page.evaluate(shown)}")
+    # 축소 상태에서 성서 탭 클릭 → 성서 목록으로 이동하지 않고 펼쳐짐, 읽던 라우트 유지.
+    page.locator("#tab-dock.collapsed .tab-item[data-tab='bible']").click()
     page.wait_for_selector("#tab-dock:not(.collapsed)", timeout=5_000)
     assert page.evaluate("() => location.pathname") == "/gen/1", \
-        "collapsed home tap must expand in place, not navigate home"
+        "collapsed bible tap must expand in place, not navigate"
 
 
 def test_home_tab_returns_to_root(mobile_context):
-    """다른 탭에서 home 탭 클릭 → `/` 복귀 + home 탭 active."""
+    """다른 탭에서 home 탭 클릭 → `/`(홈) 복귀 + home 탭 active."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/bookmarks")
     wait_app_ready(page)
@@ -423,21 +436,55 @@ def test_home_tab_returns_to_root(mobile_context):
     page.locator("#tab-bar .tab-item[data-tab='home']").click()
     page.wait_for_url(f"{BASE_URL}/", timeout=5_000)
     assert page.evaluate("() => location.pathname") == "/"
+    page.wait_for_selector("#app > .home", timeout=5_000)
 
     page.wait_for_selector(
         "#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=5_000
     )
 
 
-def test_home_tab_from_reading_focuses_book_card(mobile_context):
-    """ADR-031 개정: 신약(matt/1) 읽는 중 하단 home 탭 = pop-to-root 시 그 책의 구분
-    탭(신약)으로 가서 마태오 카드에 포커스. 기본 href='/'(구약만 렌더)였다면 신약 책이
+def test_home_tab_always_goes_home_and_bible_tab_remembers(mobile_context):
+    """ADR-090 §3: 홈 탭은 어디서 누르든 홈(「/」)이고 홈 탭 안의 설정 화면은 기억하지 않는다. 성서 탭은 본 성서 화면이 없으면
+    성서 목록의 첫 구분, 있으면 다른 탭에서 눌렀을 때 마지막으로 본 성서 화면으로 돌아간다."""
+    page = mobile_context.new_page()
+    page.goto(BASE_URL)
+    wait_app_ready(page)
+    path = "() => location.pathname"
+
+    # 본 성서 화면이 없으면 성서 목록의 첫 구분
+    page.locator("#tab-bar [data-tab='bible']").click()
+    page.wait_for_url("**/old_testament", timeout=5_000)
+    page.wait_for_selector(".book-list", timeout=8_000)
+
+    # 장을 본 뒤 설정(홈 탭)으로 가면, 성서 탭은 그 장으로 돌아간다
+    page.evaluate("navigate('/gen/2')")
+    page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
+    page.evaluate("navigate('/settings')")
+    page.wait_for_url("**/settings", timeout=5_000)
+    page.locator("#tab-bar [data-tab='bible']").click()
+    page.wait_for_url("**/gen/2", timeout=5_000)
+    page.wait_for_selector("#tab-bar [data-tab='bible'][aria-current='page']", timeout=5_000)
+
+    # 홈 탭은 설정을 기억하지 않고 늘 홈이다
+    page.locator("#tab-bar [data-tab='home']").click()
+    page.wait_for_url(f"{BASE_URL}/", timeout=5_000)
+    page.wait_for_selector("#app > .home", timeout=5_000)
+    page.locator("#tab-bar [data-tab='calendar']").click()
+    page.wait_for_function("() => location.pathname.startsWith('/calendar')", timeout=5_000)
+    page.locator("#tab-bar [data-tab='home']").click()
+    page.wait_for_url(f"{BASE_URL}/", timeout=5_000)
+    assert page.evaluate(path) == "/"
+
+
+def test_bible_tab_from_reading_focuses_book_card(mobile_context):
+    """ADR-031 개정, ADR-090 §3: 신약(matt/1) 읽는 중 하단 성서 탭 = pop-to-root 시 그 책의 구분
+    탭(신약)으로 가서 마태오 카드에 포커스. 기본 href='/old_testament'(구약만 렌더)였다면 신약 책이
     목록에 없어 포커스가 안 잡혔을 케이스를 책 자신의 구분으로 라우팅해 해소."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/matt/1")
     page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
 
-    page.locator("#tab-bar .tab-item[data-tab='home']").click()
+    page.locator("#tab-bar .tab-item[data-tab='bible']").click()
     page.wait_for_selector(".book-list a[data-book-id='matt']", timeout=5_000)
 
     focused = page.evaluate(
@@ -452,26 +499,27 @@ def test_home_tab_from_reading_focuses_book_card(mobile_context):
         "read book card must carry the .is-last-read highlight marker"
 
 
-def test_home_tab_from_book_in_no_tab_lands_on_book_list(mobile_context):
-    """전례시편(lps/23)은 구분 탭이 없다 — 이미 홈 스택에서 홈 탭을 누르면 성서 목록 첫 화면(/)으로.
+def test_bible_tab_from_book_in_no_tab_lands_on_book_list(mobile_context):
+    """전례시편(lps/23)은 구분 탭이 없다 — 이미 성서 탭에서 성서 탭을 누르면 성서 목록의 첫 구분(/old_testament)으로(ADR-090 §3).
 
-    그전엔 `/liturgical` 로 가서 「해당 성서를 찾을 수 없습니다.」가 떴다(PR #353 리뷰, 2026-10-17 — 헤더 홈 버튼과
+    그전엔 `/liturgical` 로 가서 「해당 성서를 찾을 수 없습니다.」가 떴다(PR #353 리뷰, 2026-10-17 — 헤더 성서 탭과
     같은 views.js bookListPath)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/lps/23")
     page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
 
-    page.locator("#tab-bar .tab-item[data-tab='home']").click()
+    page.locator("#tab-bar .tab-item[data-tab='bible']").click()
     page.wait_for_selector(".book-list", timeout=5_000)
-    assert page.evaluate("() => location.pathname") == "/"
+    assert page.evaluate("() => location.pathname") == "/old_testament"
     assert page.locator("#app .empty-state").count() == 0
 
 
 def test_book_list_does_not_collapse_on_scroll(mobile_context):
     """책 목록(books)에선 아래로 스크롤해도 탭바 유지(읽기 화면 전용 게이트)."""
     page = mobile_context.new_page()
-    page.goto(BASE_URL)
+    page.goto(f"{BASE_URL}/old_testament")
     wait_app_ready(page)
+    page.wait_for_selector(".book-list", timeout=8_000)
     page.evaluate("window.scrollTo(0, 800)")
     page.wait_for_timeout(400)
     assert "collapsed" not in (
@@ -492,17 +540,18 @@ def test_no_collapse_when_audio_book_off(mobile_context):
     ), "audio-book OFF must disable scroll collapse"
 
 
-def test_reading_route_keeps_home_tab_active(mobile_context):
-    """읽기 라우트(/gen/1)에서도 home 탭이 active 상태."""
+def test_reading_route_keeps_bible_tab_active(mobile_context):
+    """읽기 라우트(/gen/1)에서는 성서 탭이 active 상태다. 홈 탭은 아니다(ADR-090 §2)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/gen/1")
     page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
 
     page.wait_for_selector(
-        "#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=5_000
+        "#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=5_000
     )
-    home = page.locator("#tab-bar .tab-item[data-tab='home']")
-    assert "active" in (home.get_attribute("class") or "")
+    bible = page.locator("#tab-bar .tab-item[data-tab='bible']")
+    assert "active" in (bible.get_attribute("class") or "")
+    assert page.locator("#tab-bar .tab-item[data-tab='home']").get_attribute("aria-current") is None
 
 
 # ── 슬라이딩 인디케이터 크기 (PR #348 리뷰) ──
@@ -548,7 +597,8 @@ def test_indicator_fits_the_shrunk_slot_at_320px(browser):
         page.goto(f"{BASE_URL}/gen/1")
         page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
         page.wait_for_selector("#tab-bar .tab-indicator.is-shown", timeout=5_000)
-        sizes = "() => [document.querySelector('#tab-bar .tab-indicator').offsetWidth, document.querySelector(\"#tab-bar [data-tab='home'] .tab-icon-wrap\").offsetWidth, document.querySelector(\"#tab-bar [data-tab='home']\").offsetWidth]"
+        # 장에서 활성 탭은 성서 탭이다(ADR-090 §2)
+        sizes = "() => [document.querySelector('#tab-bar .tab-indicator').offsetWidth, document.querySelector(\"#tab-bar [data-tab='bible'] .tab-icon-wrap\").offsetWidth, document.querySelector(\"#tab-bar [data-tab='bible']\").offsetWidth]"
         ind, wrap, slot = page.evaluate(sizes)
         assert slot < 60 and ind == wrap <= slot, (ind, wrap, slot)
         page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")

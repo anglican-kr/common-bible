@@ -546,7 +546,7 @@ def _lock_title(page):
 def test_잠금_화면에_장_이름을_보인다(browser):
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO + _FAKE_MEDIA_SESSION)
     assert _lock_title(page) == "창세기 1장"
-    assert page.evaluate("() => window.__fakeMediaSession.metadata.artist") == "공동번역성서"
+    assert page.evaluate("() => window.__fakeMediaSession.metadata.artist") == "Via Media"
     ctx.close()
 
 

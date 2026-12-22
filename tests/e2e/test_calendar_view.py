@@ -93,12 +93,13 @@ def _wait_month(page, name):
 # ── ① 탭 ──
 
 def test_calendar_tab_is_second_and_opens_todays_row(mobile_context):
-    """탭 순서 홈 · 캘린더 · 북마크 · (노트 숨김) · 설정. 작은 화면에서 캘린더를 누르면 오늘 줄의 목록이다(ADR-058 §1). 탭 활성 · 인디케이터."""
+    """탭 순서 홈 · 성서 · 캘린더 · 북마크 · (노트 숨김). 설정 탭은 없다(ADR-090 §1). 작은 화면에서 캘린더를 누르면 오늘 줄의 목록이다
+    (ADR-058 §1). 탭 활성 · 인디케이터."""
     page = mobile_context.new_page()
     page.goto(BASE)
-    page.wait_for_selector(".book-list", timeout=20_000)
+    page.wait_for_selector(".home", timeout=20_000)
     tabs = page.eval_on_selector_all("#tab-bar .tab-item", "els => els.map(e => e.dataset.tab + (e.hidden ? ':hidden' : ''))")
-    assert tabs == ["home", "calendar", "bookmarks", "notes:hidden", "settings"], tabs
+    assert tabs == ["home", "bible", "calendar", "bookmarks", "notes:hidden"], tabs
     assert page.get_attribute("#tab-bar [data-tab='calendar']", "aria-label") == "캘린더"
     page.locator("#tab-bar [data-tab='calendar']").click()
     page.wait_for_url(f"{BASE}/calendar/list")
@@ -111,7 +112,7 @@ def test_calendar_tab_is_second_and_opens_todays_row(mobile_context):
     assert current.count() == 1
     assert current.get_attribute("href") == f"/lectionary/{today.isoformat()}?office=auto"   # 탭은 시각으로 고른다(ADR-066 §2)
     assert current.get_attribute("aria-label").startswith("오늘, ")
-    assert page.title() == f"{title} 캘린더 목록 — 공동번역성서"
+    assert page.title() == f"{title} 캘린더 목록 — Via Media"
 
 
 def test_desktop_calendar_opens_this_month_with_today_marked(desktop_context):
@@ -123,7 +124,7 @@ def test_desktop_calendar_opens_this_month_with_today_marked(desktop_context):
     assert current.count() == 1
     assert current.get_attribute("href") == "/calendar/list"
     assert current.get_attribute("aria-label").startswith("오늘, ")
-    assert page.title() == f"{_this_month()[1]} 캘린더 — 공동번역성서"
+    assert page.title() == f"{_this_month()[1]} 캘린더 — Via Media"
 
 
 # ── ② 달 이동 ──
@@ -317,23 +318,22 @@ def test_calendar_tab_steps_from_another_tab_to_the_reading_its_day_and_today(mo
     later = "2026-12-27"   # 오늘에서 40일 뒤
     _scroll_down_until(page, later)
     page.wait_for_url(f"{BASE}/calendar/list/{later}")
-    page.locator("#tab-bar [data-tab='settings']").click()
-    page.wait_for_url("**/settings")
+    page.locator("#tab-bar [data-tab='home']").click()
+    page.wait_for_url(f"{BASE}/")
     tab()
     page.wait_for_url(f"{BASE}/calendar/list/{later}")
     at_top(later)
 
 
-def test_calendar_tab_from_the_start_reading_goes_to_todays_row(mobile_context):
-    """시작 화면으로 연 오늘의 전례독서에서 탭을 누르면 오늘 줄이다. 저장해 둔 며칠 전의 자리(2027-03-15)가 아니다(사용자 결정 2026-11-30).
-    다른 탭에서는 앱을 다시 열어도 저장한 보기로 간다. 잘못된 날짜의 전례독서에서는 오늘 줄이다. 오늘을 2026-11-17로 고정한다."""
-    mobile_context.add_init_script("""
-      localStorage.setItem('bible-start-page', 'lectionary');
-      localStorage.setItem('bible-calendar-last-view', '/calendar/list/2027-03-15');
-    """)
+def test_calendar_tab_from_todays_reading_goes_to_todays_row(mobile_context):
+    """홈의 기도 단추로 연 오늘의 전례독서(날짜 없는 주소, ADR-090 §6)에서 탭을 누르면 오늘 줄이다. 저장해 둔 며칠 전의 자리(2027-03-15)가
+    아니다(사용자 결정 2026-11-30). 다른 탭에서는 앱을 다시 열어도 저장한 보기로 간다. 잘못된 날짜의 전례독서에서는 오늘 줄이다. 오늘을
+    2026-11-17로 고정한다. 전에는 설정 「시작 화면」의 전례독서로 열었다(ADR-090 §4에서 없앰)."""
+    mobile_context.add_init_script("localStorage.setItem('bible-calendar-last-view', '/calendar/list/2027-03-15');")
     page = mobile_context.new_page()
     today = "2026-11-17"
     page.goto(f"{BASE}/")
+    page.locator(".home-prayer").first.click()
     page.wait_for_selector(".lect-day", timeout=20_000)
     page.locator("#tab-bar [data-tab='calendar']").click()
     page.wait_for_url(f"{BASE}/calendar/list")   # 오늘 줄의 주소에는 날짜가 없다
@@ -360,7 +360,7 @@ def test_desktop_calendar_tab_keeps_the_month_view(desktop_context):
     page = desktop_context.new_page()
     _open(page, "calendar/2027-03")
     page.evaluate("navigate('/')")
-    page.wait_for_selector(".book-list")
+    page.wait_for_selector(".home")
     page.locator("#header-calendar").click()
     page.wait_for_url(f"{BASE}/calendar/2027-03")
     page.wait_for_selector(".cal-month:has-text('2027년 3월')")
@@ -394,7 +394,7 @@ def test_last_calendar_view_survives_reopening_the_app(desktop_context):
     _open(page, "calendar/2026-13")   # 실패 화면 — 기억하지 않는다
     assert page.locator(".calendar .empty-state-title").count() == 1
     page.goto(BASE)
-    page.wait_for_selector(".book-list")
+    page.wait_for_selector(".home")
     assert page.evaluate("() => localStorage.getItem('bible-calendar-last-view')") == "/calendar/2027-03"
     page.locator("#header-calendar").click()
     page.wait_for_url(f"{BASE}/calendar/2027-03")
@@ -492,10 +492,10 @@ def test_preload_failure_shows_calendar_error(browser):
 
 
 def test_desktop_top_bar_has_calendar_and_bible_tabs(desktop_context):
-    """데스크톱 — 탭 바가 없어 상단 바의 「캘린더」 탭이 입구, 「성서」 탭은 성서 목록으로(ADR-043 §3)."""
+    """데스크톱 — 탭 바가 없어 상단 바의 「캘린더」 탭이 입구, 「성서」 탭은 성서 목록으로(ADR-043 §3, ADR-090 §1)."""
     page = desktop_context.new_page()
     page.goto(BASE)
-    page.wait_for_selector(".book-list", timeout=20_000)
+    page.wait_for_selector(".home", timeout=20_000)
     assert not page.locator("#tab-dock").is_visible()
     btn = page.locator("#header-calendar")
     assert btn.is_visible()
@@ -504,10 +504,10 @@ def test_desktop_top_bar_has_calendar_and_bible_tabs(desktop_context):
     page.wait_for_url(f"{BASE}/calendar")
     page.wait_for_selector(".cal-grid")
     assert btn.get_attribute("aria-current") == "page"
-    home = page.locator("#header-home")
-    assert home.is_visible() and home.inner_text().strip() == "성서"
-    home.click()
-    page.wait_for_url(f"{BASE}/")
+    bible = page.locator("#header-bible")
+    assert bible.is_visible() and bible.inner_text().strip() == "성서"
+    bible.click()
+    page.wait_for_url(f"{BASE}/old_testament")
     page.wait_for_selector(".book-list")
 
 
@@ -520,7 +520,7 @@ def test_desktop_header_calendar_entry_goes_where_the_tab_goes(desktop_context):
     page.evaluate("navigate('/lectionary/2026-12-25')")
     page.wait_for_selector(".lect-day", timeout=20_000)
     page.evaluate("navigate('/')")   # 다른 화면으로(링크 이동과 같은 PUSH)
-    page.wait_for_selector(".book-list")
+    page.wait_for_selector(".home")
     page.locator("#header-calendar").click()
     page.wait_for_url("**/lectionary/2026-12-25")
     page.wait_for_selector(".lect-day:has-text('성탄 낮')", timeout=20_000)
@@ -528,8 +528,8 @@ def test_desktop_header_calendar_entry_goes_where_the_tab_goes(desktop_context):
     page.wait_for_url(f"{BASE}/calendar/2026-12")
     page.wait_for_selector(".cal-month:has-text('2026년 12월')")
     # 「성서」 탭으로 성서 목록에 가고, 「캘린더」 탭을 누르면 그 달로 돌아온다
-    page.locator("#header-home").click()
-    page.wait_for_url(f"{BASE}/")
+    page.locator("#header-bible").click()
+    page.wait_for_url(f"{BASE}/old_testament")
     page.wait_for_selector(".book-list")
     page.locator("#header-calendar").click()
     page.wait_for_url("**/calendar/2026-12")
@@ -540,7 +540,7 @@ def test_header_calendar_entry_hidden_on_mobile(mobile_context):
     """모바일 — 상단 바의 탭이 숨어 캘린더 입구는 탭 바뿐이다."""
     page = mobile_context.new_page()
     page.goto(BASE)
-    page.wait_for_selector(".book-list", timeout=20_000)
+    page.wait_for_selector(".home", timeout=20_000)
     assert not page.locator("#header-calendar").is_visible()
     assert page.locator("#tab-bar [data-tab='calendar']").is_visible()
 
@@ -769,7 +769,7 @@ def test_desktop_head_has_no_book_list_button_on_both_views(desktop_context):
         page.wait_for_selector("#page-title .lect-date", timeout=20_000)
         state = _bar(page)
         assert state["home"] is None and state["next"]["right"] <= state["today"]["left"] + 8, (path, state)
-    page.locator("#header-home").click()
+    page.locator("#header-bible").click()
     page.wait_for_selector(".book-list", timeout=20_000)
 
 
@@ -1566,7 +1566,7 @@ def test_list_address_follows_the_top_row_when_scrolling_stops(mobile_context, a
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-15")
     assert page.evaluate("() => localStorage.getItem('bible-calendar-last-view')") == "/calendar/list/2027-01-15"
     assert page.evaluate("() => history.length") == length
-    assert page.title() == "2027년 1월 캘린더 목록 — 공동번역성서"
+    assert page.title() == "2027년 1월 캘린더 목록 — Via Media"
 
 
 def test_list_waits_for_scrollend_before_treating_the_scroll_as_stopped(mobile_context):
@@ -2149,13 +2149,14 @@ def test_redraw_before_scrolling_stops_keeps_the_top_row(mobile_context):
     assert abs(_row_top_under_head(page, "2026-12-30")) <= 2
 
 
-def test_setting_toggle_in_the_settings_tab_keeps_the_top_row(mobile_context):
-    """설정 탭에서 대체 독서 토글을 바꾸고 돌아와도 보던 줄이 그대로다(ADR-041 §4)."""
+def test_setting_toggle_in_the_settings_keeps_the_top_row(mobile_context):
+    """홈의 설정 단추로 연 설정에서 대체 독서 토글을 바꾸고 돌아와도 보던 줄이 그대로다(ADR-041 §4, ADR-090 §1)."""
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2026-12-15")
     _scroll_down_until(page, "2027-01-15")
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-15")
-    page.locator("#tab-bar [data-tab='settings']").click()
+    page.locator("#tab-bar [data-tab='home']").click()
+    page.locator(".home-settings").click()
     page.wait_for_url(f"{BASE}/settings")
     page.get_by_role("switch", name="대체 독서 표시").click()
     assert page.evaluate("() => localStorage.getItem('bible-lectionary-alt-show')") == "1"

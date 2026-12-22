@@ -14,21 +14,22 @@
   <script src="/js/pre-fetch.js"></script>
   <!-- Open Graph -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="공동번역성서">
+  <meta property="og:title" content="Via Media">
   <meta property="og:description" content="대한성공회 공동번역성서. 구약·신약 73권 전문을 오프라인에서도 읽을 수 있는 웹 앱.">
   <meta property="og:url" content="https://bible.anglican.kr/">
   <meta property="og:locale" content="ko_KR">
   <meta property="og:image" content="https://bible.anglican.kr/assets/icons/icon-512.png">
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="공동번역성서">
+  <meta name="twitter:title" content="Via Media">
   <meta name="twitter:description" content="대한성공회 공동번역성서. 구약·신약 73권 전문을 오프라인에서도 읽을 수 있는 웹 앱.">
   <!-- Structured Data -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "WebApplication",
-    "name": "공동번역성서",
+    "name": "Via Media",
+    "alternateName": "공동번역성서",
     "description": "대한성공회 공동번역성서. 구약·신약 73권 전문을 오프라인에서도 읽을 수 있는 웹 앱.",
     "url": "https://bible.anglican.kr",
     "applicationCategory": "ReligiousApp",
@@ -43,6 +44,8 @@
   <link rel="apple-touch-icon" href="/assets/icons/icon-512-maskable.png">
   <!-- iOS shows the startup images below only with this tag, manifest or not (firt.dev iOS PWA notes, 2026-10) -->
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <!-- 홈 화면 아이콘 아래의 이름(ADR-090 §9). 앱 안의 이름은 Via Media다 -->
+  <meta name="apple-mobile-web-app-title" content="비아 메디아">
   <!-- iOS splash screens (apple-touch-startup-image) -->
   <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/assets/splash/dark-iphone-8.png?v=2">
   <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/assets/splash/dark-iphone-8plus.png?v=2">
@@ -66,7 +69,7 @@
   <link rel="apple-touch-startup-image" media="(device-width: 834px) and (device-height: 1210px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/assets/splash/dark-ipad-pro-11-m4.png?v=2">
   <link rel="apple-touch-startup-image" media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/assets/splash/dark-ipad-pro-129.png?v=2">
   <link rel="apple-touch-startup-image" media="(device-width: 1032px) and (device-height: 1376px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/assets/splash/dark-ipad-pro-13.png?v=2">
-  <title>공동번역성서</title>
+  <title>Via Media</title>
   <style>
     /* Critical pre-paint styles */
     :root {
@@ -132,8 +135,13 @@
            클릭 처리기를 단다 — 성서는 enterHomeTab, 캘린더는 enterCalendarTab). 아이콘은 탭 바의 글리프를 가리킨다(<use> — 그림은
            #tab-bar 에 한 벌만 있다). 글자가 숨는 좁은 폭에서는 views.js fitTopBar 가 탭에 title 을 단다. -->
       <nav id="header-nav" aria-label="주 내비게이션">
+        <!-- ADR-090 §1: 홈, 성서, 캘린더, 북마크. 배치는 #1009에서 바꾼다 -->
         <a id="header-home" class="header-nav-link" href="/" data-nav="home">
-          <svg viewBox="2.73 2.98 18.55 18.55" fill="none" stroke="currentColor" stroke-width="1.39" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#tab-glyph-home"/></svg>
+          <svg viewBox="3.55 3.80 16.91 16.91" fill="none" stroke="currentColor" stroke-width="1.27" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#tab-glyph-home"/></svg>
+          <span class="header-nav-label">홈</span>
+        </a>
+        <a id="header-bible" class="header-nav-link" href="/old_testament" data-nav="bible">
+          <svg viewBox="2.73 2.98 18.55 18.55" fill="none" stroke="currentColor" stroke-width="1.39" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#tab-glyph-bible"/></svg>
           <span class="header-nav-label">성서</span>
         </a>
         <a id="header-calendar" class="header-nav-link" href="/calendar" data-nav="calendar">
@@ -146,7 +154,7 @@
           <span class="header-nav-label">북마크</span>
         </button>
       </nav>
-      <h1 id="page-title">공동번역성서</h1>
+      <h1 id="page-title">Via Media</h1>
       <div id="header-actions">
           <!-- ADR-091 §1: 검색 창 안에는 돋보기, 입력 칸, 지우기만 둔다. 아래의 패널(#search-panel)은 포커스가 있는 동안 열린다(search.js) -->
           <div id="search-bar" role="search" data-clear-hidden="true">
@@ -162,7 +170,6 @@
     <!-- ADR-060 §1: 전례독서 화면의 감사성찬례, 아침기도, 저녁기도 탭. 상단 바의 둘째 줄이라 스크롤해도 보인다. lectionary.js가 그리고,
          다른 화면으로 가면 라우터가 비운다. -->
     <div id="lect-tabs-slot"></div>
-    <div id="resume-banner-slot"></div>
     <div id="division-tabs-slot"></div>
   </div>
   <main id="app"></main>
@@ -172,19 +179,21 @@
   <!-- ADR-030: 탭 pill + 검색 원형을 한 플로팅 dock 으로 묶어 좌측 정렬·근접 배치
        (P2 검색 모핑 시 이 flex 컨테이너 안에서 width 보간). -->
   <div id="tab-dock">
-  <!-- 탭 아이콘 광학 크기 정규화: 기준은 설정(톱니) 아이콘으로, glyph 가 24 viewBox 의
-       ~22 를 채운다. 다른 아이콘은 glyph 가 작아 작게 보였으므로, 각 아이콘의 viewBox 를
-       glyph 바운딩박스 중심으로 동일 비율(22/24)로 좁히고 stroke-width 를 보정해(렌더 폭
-       1.8/24 와 동일) 크기·획 굵기를 설정 아이콘과 일치시킨다. 설정 아이콘만 0 0 24 24 유지. -->
+  <!-- 탭 아이콘 광학 크기 정규화: 기준은 옛 설정(톱니) 아이콘으로, glyph 가 24 viewBox 의
+       ~22 를 채운다. 각 아이콘의 viewBox 를 glyph 바운딩박스 중심으로 동일 비율(22/24)로 좁히고
+       stroke-width 를 보정해(렌더 폭 1.8/24 와 동일) 크기·획 굵기를 맞춘다. 설정 탭은 3.0에서 없앴다(ADR-090 §1). -->
   <nav id="tab-bar" aria-label="주 내비게이션">
     <!-- ADR-030 후속⁵: 공유 슬라이딩 인디케이터(JS positionTabIndicator 가 활성 탭으로 이동). -->
     <span class="tab-indicator" aria-hidden="true"></span>
-    <!-- 홈 탭은 성서를 읽는 탭이라 펼친 책으로 그린다(사용자 결정 2026-11-14). 광학 크기 정규화:
-         글리프 바운딩박스(3.5-20.5 × 4.5-20) 중심에 22/24 비율 viewBox, 획 1.8 × 18.55/24. -->
+    <!-- ADR-090 §1: 홈 탭(집)은 시작 페이지, 성서 탭(펼친 책)은 성서를 읽는 탭이다. 광학 크기 정규화: 글리프 바운딩박스 중심에 22/24
+         비율 viewBox. 집은 4.5-19.5 × 4.5-20(북마크와 같은 상자), 책은 3.5-20.5 × 4.5-20, 획 1.8 × 상자/24. 아이콘은 #999에서 Phosphor로 바꾼다. -->
     <a class="tab-item" href="/" data-tab="home" aria-label="홈">
-      <span class="tab-icon-wrap"><svg class="tab-icon" viewBox="2.73 2.98 18.55 18.55" fill="none" stroke="currentColor" stroke-width="1.39" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g id="tab-glyph-home"><path d="M12 6.5C10.5 5.2 8.3 4.5 4.5 4.5a1 1 0 0 0-1 1V17a1 1 0 0 0 1 1c3.8 0 6 .7 7.5 2"/><path d="M12 6.5c1.5-1.3 3.7-2 7.5-2a1 1 0 0 1 1 1V17a1 1 0 0 1-1 1c-3.8 0-6 .7-7.5 2"/><path d="M12 6.5V20"/></g></svg></span>
+      <span class="tab-icon-wrap"><svg class="tab-icon" viewBox="3.55 3.80 16.91 16.91" fill="none" stroke="currentColor" stroke-width="1.27" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g id="tab-glyph-home"><path d="M4.5 10.2 12 4.5l7.5 5.7V19a1 1 0 0 1-1 1h-4v-5.5h-5V20h-4a1 1 0 0 1-1-1z"/></g></svg></span>
     </a>
-    <!-- ADR-038 §1 (A2): 캘린더 탭 — 홈 다음 두 번째. 광학 크기 정규화(ADR-030 개정 2026-06-05):
+    <a class="tab-item" href="/old_testament" data-tab="bible" aria-label="성서">
+      <span class="tab-icon-wrap"><svg class="tab-icon" viewBox="2.73 2.98 18.55 18.55" fill="none" stroke="currentColor" stroke-width="1.39" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g id="tab-glyph-bible"><path d="M12 6.5C10.5 5.2 8.3 4.5 4.5 4.5a1 1 0 0 0-1 1V17a1 1 0 0 0 1 1c3.8 0 6 .7 7.5 2"/><path d="M12 6.5c1.5-1.3 3.7-2 7.5-2a1 1 0 0 1 1 1V17a1 1 0 0 1-1 1c-3.8 0-6 .7-7.5 2"/><path d="M12 6.5V20"/></g></svg></span>
+    </a>
+    <!-- ADR-038 §1 (A2): 캘린더 탭 — 성서 다음 세 번째(ADR-090 §1). 광학 크기 정규화(ADR-030 개정 2026-06-05):
          글리프 바운딩박스(4.5~19.5 × 3.5~20) 중심에 22/24 비율 viewBox, 획 1.8 × 18/24. -->
     <a class="tab-item" href="/calendar" data-tab="calendar" aria-label="캘린더">
       <span class="tab-icon-wrap"><svg class="tab-icon" viewBox="3.00 2.75 18.00 18.00" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g id="tab-glyph-calendar"><path d="M5.5 5.5h13a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1z"/><path d="M4.5 9.5h15"/><path d="M8.5 3.5v4"/><path d="M15.5 3.5v4"/></g></svg></span>
@@ -196,9 +205,6 @@
     <button type="button" class="tab-item" data-tab="notes" aria-label="노트 (준비 중)" aria-disabled="true" hidden>
       <span class="tab-icon-wrap"><svg class="tab-icon" viewBox="3.82 3.82 16.36 16.36" fill="none" stroke="currentColor" stroke-width="1.23" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z"/><path d="M9 9h6"/><path d="M9 12.5h6"/><path d="M9 16h4"/></svg></span>
     </button>
-    <a class="tab-item" href="/settings" data-tab="settings" aria-label="설정">
-      <span class="tab-icon-wrap"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
-    </a>
   </nav>
   <!-- ADR-030: 분리된 검색 원형 버튼(Apple Music 벤치마크). 탭 바와 별도 플로팅 요소(우측 하단).
        ADR-048: 입력창으로 바뀌지 않는다. 검색 화면이 아니면 검색 화면으로 가고, 검색 화면이면 위쪽 입력창에 포커스. -->

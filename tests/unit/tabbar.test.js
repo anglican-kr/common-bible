@@ -81,7 +81,7 @@ function headerNavCtx() {
       removeAttribute: (k) => attrs.delete(k),
     };
   };
-  const links = [link("home"), link("calendar")];
+  const links = [link("home"), link("bible"), link("calendar"), link("bookmarks")];
   const ctx = { document: { querySelectorAll: (sel) => (sel === "#header-nav [data-nav]" ? links : []) } };
   vm.createContext(ctx);
   vm.runInContext(extractBlock("HEADER_NAV"), ctx, { filename: "tabbar-header-nav.js" });
@@ -95,19 +95,25 @@ test("syncHeaderNav: 캘린더와 전례독서(탭 바의 calendar)는 「캘린
   assert.deepEqual(current(), ["calendar"]);
 });
 
-test("syncHeaderNav: 그 밖의 화면은 「성서」 탭 — 검색 결과, 데스크톱에서 성서 목록 위에 여는 북마크와 설정도", () => {
-  for (const active of ["home", "search", "bookmarks", "settings"]) {
+test("syncHeaderNav: 홈과 설정(탭 바의 home)은 「홈」 탭(ADR-090 §1)", () => {
+  const { syncHeaderNav, current } = headerNavCtx();
+  syncHeaderNav("home");
+  assert.deepEqual(current(), ["home"]);
+});
+
+test("syncHeaderNav: 그 밖의 화면은 「성서」 탭 — 검색 결과, 큰 화면에서 성서 목록 위에 여는 북마크도. 「북마크」 단추는 표시하지 않는다", () => {
+  for (const active of ["bible", "search", "bookmarks"]) {
     const { syncHeaderNav, current } = headerNavCtx();
     syncHeaderNav(active);
-    assert.deepEqual(current(), ["home"], active);
+    assert.deepEqual(current(), ["bible"], active);
   }
 });
 
 test("syncHeaderNav: 화면을 옮기면 앞의 표시를 지운다 — 표시는 늘 하나", () => {
   const { syncHeaderNav, current } = headerNavCtx();
   syncHeaderNav("calendar");
-  syncHeaderNav("home");
-  assert.deepEqual(current(), ["home"]);
+  syncHeaderNav("bible");
+  assert.deepEqual(current(), ["bible"]);
   syncHeaderNav("calendar");
   assert.deepEqual(current(), ["calendar"]);
 });

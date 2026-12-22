@@ -28,7 +28,6 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   /** @typedef {import("../types.js").SyncFlatItem} SyncFlatItem */
   /** @typedef {import("../types.js").SaveOutcome} SaveOutcome */
   /** @typedef {import("../types.js").InstallNudgeState} InstallNudgeState */
-  /** @typedef {import("../types.js").StartPage} StartPage */
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
   /** @typedef {import("../types.js").OfficeCanticles} OfficeCanticles */
   /** @typedef {import("../types.js").SunsetPlace} SunsetPlace */
@@ -42,8 +41,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const SEASON_BG_KEY = "bible-season-bg";
   // 다음에 열 때 시작 화면을 칠할 색(ADR-088 §8). settings-ui.js가 적고 js/pre-fetch.js가 첫 화면을 그리기 전에 읽는다. 로컬 전용
   const LAUNCH_PALETTE_KEY = "bible-launch-palette";
-  const STARTUP_BEHAVIOR_KEY = "bible-startup"; // "resume" | "home"
-  const START_PAGE_KEY = "bible-start-page"; // "bible" | "lectionary"; unset = "bible"
+  // 「읽던 페이지에서 시작」(`bible-startup`)과 「시작 화면」(`bible-start-page`)은 3.0에서 없앴다(ADR-090 §4). 그 값은 읽지도 지우지도
+  // 않는다. 옛 버전의 기기와 동기화로 오가고, 앱을 되돌리면 다시 쓴다(ADR-090 §8)
   const CITE_SHOW_KEY = "bible-cite-show"; // "1"/"0" (saveCiteShow) or "true"/"false" (sync applyToLegacyKeys); default ON when unset
   const AUDIO_SHOW_KEY = "bible-audio-show"; // "1"/"0" or "true"/"false" via sync; default ON when unset
   // 장이 끝나면 다음 장을 이어서 재생할지. 기본은 켬이다(ADR-073 §1). "1"/"0" 또는 sync가 쓰는 "true"/"false"
@@ -271,56 +270,6 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     return [];
   }
   // ── END SEARCH HISTORY HELPERS ──
-
-  // ── Startup behavior ──
-
-  /** @returns {string} */
-  function loadStartupBehavior() {
-    return localStorage.getItem(STARTUP_BEHAVIOR_KEY) || "resume";
-  }
-
-  /** @param {string} val */
-  function saveStartupBehavior(val) {
-    localStorage.setItem(STARTUP_BEHAVIOR_KEY, val);
-    window.syncStoreV2?.saveSetting("startupBehavior", val);
-    if (window.driveSync) window.driveSync.scheduleUpload();
-  }
-
-  // ── Start page ──
-
-  /**
-   * 시작 화면의 값마다 단추에 보일 이름과 앱을 「/」로 새로 열 때 갈 주소(ADR-041 §2). 값이 늘면 여기에 한 줄을 더한다.
-   * 「/」는 옮기지 않고 성서 목록에 머무는 값이고, 「읽던 페이지에서 시작」은 이 값에서만 쓰인다(§3).
-   * @type {Record<StartPage, { label: string, path: string }>}
-   */
-  const START_PAGES = {
-    bible: { label: "성서", path: "/" },
-    // 탭은 전례독서 화면이 기기의 시각으로 고른다(ADR-066 §2)
-    lectionary: { label: "전례독서", path: "/lectionary?office=auto" },
-  };
-
-  /**
-   * 앱을 「/」로 열 때 처음 보일 화면(사용자 결정 2026-11-05). 모르는 값은 성서다 — 기도서처럼 값이 늘어난 버전이 동기화로 보낸 값을
-   * 옛 버전이 받아도 앱이 열린다.
-   * @returns {StartPage}
-   */
-  function loadStartPage() {
-    try {
-      const page = localStorage.getItem(START_PAGE_KEY);
-      return page !== null && Object.hasOwn(START_PAGES, page) ? /** @type {StartPage} */ (page) : "bible";
-    } catch {
-      return "bible";
-    }
-  }
-
-  /** @param {StartPage} page */
-  function saveStartPage(page) {
-    try {
-      localStorage.setItem(START_PAGE_KEY, page);
-      window.syncStoreV2?.saveSetting("startPage", page);
-      if (window.driveSync) window.driveSync.scheduleUpload();
-    } catch (_) {}
-  }
 
   /**
    * 설정 「전례/예식문 보기」의 두 값(ADR-086 §1, ADR-059 §1). 끄면 독서만(`readings`), 켜면 예식문 전체(`rite`)다. 이름은 2026-12-16까지의
@@ -921,13 +870,11 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   try { localStorage.removeItem("bible-reading-folder-expanded"); } catch { /* storage blocked: nothing to clear */ }
 
   return {
-    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, SEARCH_HISTORY_MAX, START_PAGES, OFFICE_BODIES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, SEARCH_HISTORY_MAX, OFFICE_BODIES,
     saveReadingPosition, loadReadingPosition, clearReadingPosition,
     saveAudioTime, loadAudioTime, clearAudioTime, loadAudioHeard, saveAudioHeard,
     normalizeSearchQuery, loadSearchHistory, loadSearchHistoryEntries, saveSearchHistory,
     pushSearchHistory, removeSearchHistory, clearSearchHistory,
-    loadStartupBehavior, saveStartupBehavior,
-    loadStartPage, saveStartPage,
     loadCiteShow, saveCiteShow,
     loadAudioShow, saveAudioShow,
     loadAudioContinuous, saveAudioContinuous,
