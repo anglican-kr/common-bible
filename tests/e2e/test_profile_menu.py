@@ -209,3 +209,16 @@ def test_menu_fits_a_320px_screen_with_large_text(browser):
             page.locator(MENU).wait_for(state="hidden")
     finally:
         ctx.close()
+
+
+def test_menu_closes_when_its_button_hides_in_the_large_layout(browser):
+    """홈의 단추로 연 메뉴는 창이 큰 화면이 되어 그 단추가 숨으면 닫힌다. 화면 밖에 열린 채 포커스를 가두지 않는다(ADR-092 §2)."""
+    ctx, page = _phone(browser, size={"width": 600, "height": 900})
+    try:
+        page.locator(HOME_BTN).click()
+        page.locator(MENU).wait_for(state="visible")
+        page.set_viewport_size({"width": 1100, "height": 900})
+        page.locator(MENU).wait_for(state="hidden")
+        assert page.locator(".profile-menu-scrim").is_hidden()
+    finally:
+        ctx.close()

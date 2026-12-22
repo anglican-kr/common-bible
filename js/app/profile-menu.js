@@ -187,6 +187,9 @@ function buildAbout() {
 /** Put the menu just below its button, its right edge on the button's (inside the window). */
 function positionMenu() {
   if (!_panel || !_trigger) return;
+  // The window crossed into the other layout (a tablet turned): the home's button is hidden on the large one, so the
+  // menu has nothing to hang from. Close it rather than leave it off screen with the focus trapped inside.
+  if (isOpen() && _trigger.getClientRects().length === 0) { closeProfileMenu(); return; }
   const rect = _trigger.getBoundingClientRect();
   // A button in the top bar is moved down while iOS has slid the visible page (known-issues §88); CSS moves the menu by
   // the same `--vv-shift`, as the settings popover. The home's button is in the page, which is not moved.
