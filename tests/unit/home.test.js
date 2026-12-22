@@ -1,0 +1,148 @@
+// ── js/app/home.js: 홈의 순수 함수(ADR-090 §5, §6) ──
+// Run with: node --test tests/unit/home.test.js
+//
+// Runs the HOME_MODEL block in node:vm next to reading-progress.js's READING_CALC block, so the reading places use the
+// real reading rules (ADR-069 §4). Same BEGIN/END marker slice approach as reading-progress.test.js.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const HOME = fs.readFileSync(path.resolve(__dirname, "../../js/app/home.js"), "utf8");
+const PROGRESS = fs.readFileSync(path.resolve(__dirname, "../../js/app/reading-progress.js"), "utf8");
+const BOOKMARK_CORE = fs.readFileSync(path.resolve(__dirname, "../../js/app/bookmark-core.js"), "utf8");
+
+function extractBlock(name, source) {
+  const begin = `// ── BEGIN ${name} ──`;
+  const end = `// ── END ${name} ──`;
+  const startIdx = source.indexOf(begin);
+  const endIdx = source.indexOf(end);
+  if (startIdx < 0 || endIdx < 0) throw new Error(`marker block ${name} not found`);
+  return source.slice(startIdx, endIdx + end.length);
+}
+
+/** `_walkBookmarks`, cut out of bookmark-core.js by its function text (the module has no block around it). */
+function walkSource() {
+  const start = BOOKMARK_CORE.indexOf("function _walkBookmarks(");
+  const end = BOOKMARK_CORE.indexOf("\n}\n", start);
+  return BOOKMARK_CORE.slice(start, end + 3);
+}
+
+const ctx = { Object, Array, Number, String, Math, Infinity, JSON, Map, Date, console };
+vm.createContext(ctx);
+vm.runInContext(`${extractBlock("READING_CALC", PROGRESS)}\n${walkSource()}\n${extractBlock("HOME_MODEL", HOME)}
+  this.fns = { homeDateLabel, greetingOf, saintNameOf, prayerLabel, prayerPath, lastReadTimes, placeCards, recentBookmarks,
+    bookmarkSnippet, _walkBookmarks };`, ctx, { filename: "home.js" });
+const F = ctx.fns;
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+const BOOKS = [
+  { id: "gen", name_ko: "창세기", division: "old_testament", chapter_count: 50 },
+  { id: "ps", name_ko: "시편", division: "old_testament", chapter_count: 150 },
+  { id: "sir", name_ko: "집회서", division: "deuterocanon", chapter_count: 51, has_prologue: true },
+  { id: "matt", name_ko: "마태오의 복음서", division: "new_testament", chapter_count: 28 },
+  { id: "lps", name_ko: "전례시편", division: "liturgical", chapter_count: 150 },
+];
+
+test("homeDateLabel: 「12월 23일 수요일」", () => {
+  assert.equal(F.homeDateLabel(new Date(2026, 11, 23, 9)), "12월 23일 수요일");
+  assert.equal(F.homeDateLabel(new Date(2027, 0, 3, 23)), "1월 3일 일요일");
+});
+
+test("greetingOf: 이름이 있으면 「○○님에게 평화를」이고 문장 부호가 없다. 없으면 앱의 이름(ADR-090 §5)", () => {
+  assert.equal(F.greetingOf("요한", "Via Media"), "요한님에게 평화를");
+  assert.equal(F.greetingOf("", "Via Media"), "Via Media");
+});
+
+test("saintNameOf: 세례명으로 고른 성인의 이름, 이름이 비면 호칭의 괄호 앞, 없거나 표가 깨졌으면 빈 문자열", () => {
+  const table = { saints: [
+    { id: "a1", name: "그레고리", title: "대 그레고리(로마의 주교, 604년)" },
+    { id: "b2", name: "", title: "니니안(갈로웨이의 주교, 432년경)" },
+    null,
+  ] };
+  assert.equal(F.saintNameOf(table, "a1"), "그레고리");
+  assert.equal(F.saintNameOf(table, "b2"), "니니안");
+  assert.equal(F.saintNameOf(table, "zz"), "");
+  assert.equal(F.saintNameOf(table, ""), "");
+  assert.equal(F.saintNameOf({ saints: "x" }, "a1"), "");
+  assert.equal(F.saintNameOf(null, "a1"), "");
+});
+
+test("prayerLabel: 감사성찬례는 독서만이면 「감사성찬례 독서」, 예식문 전체면 「감사성찬례」(ADR-090 §6)", () => {
+  assert.equal(F.prayerLabel("eucharist", false), "감사성찬례 독서");
+  assert.equal(F.prayerLabel("eucharist", true), "감사성찬례");
+  assert.deepEqual(["morning", "midday", "evening", "compline"].map((t) => F.prayerLabel(t, false)), ["아침기도", "낮기도", "저녁기도", "밤기도"]);
+});
+
+test("prayerPath: 오늘의 그 탭 주소이고 형식은 설정을 따른다 — calendar.js lectionaryPathOf와 같은 쿼리", () => {
+  assert.equal(F.prayerPath("eucharist", "readings"), "/lectionary");
+  assert.equal(F.prayerPath("eucharist", "rite"), "/lectionary?rite=1");
+  assert.equal(F.prayerPath("eucharist", "weekly"), "/lectionary?rite=1");
+  assert.equal(F.prayerPath("morning", "readings"), "/lectionary?office=morning");
+  assert.equal(F.prayerPath("morning", "rite"), "/lectionary?office=morning&rite=1");
+  assert.equal(F.prayerPath("evening", "weekly"), "/lectionary?office=evening&rite=1&canticles=1");
+  assert.equal(F.prayerPath("midday", "readings"), "/lectionary?office=midday");
+  assert.equal(F.prayerPath("compline", "weekly"), "/lectionary?office=compline");
+});
+
+test("placeCards: 마지막에 읽은 책이 먼저, 그다음 읽은 때가 늦은 책, 때가 없는 책은 성서의 차례(ADR-090 §5)", () => {
+  const reading = {
+    counts: { d1: { gen: [1, 1, 1], ps: [1], matt: [1, 1] } },
+    partial: { sir: { 2: { r: 0, n: 3, v: 7 } } },
+    log: [[100, "gen", 1, 60], [300, "matt", 1, 60], [200, "ps", 1, 60], [50, "matt", 2, 60]],
+  };
+  const cards = F.placeCards(BOOKS, reading, { bookId: "ps", chapter: 1, verse: 3 });
+  assert.deepEqual(plain(cards.map((c) => c.book.id)), ["ps", "matt", "gen", "sir"]);
+  assert.deepEqual(plain(cards.map((c) => [c.chapter, c.href])), [
+    [2, "/ps/2"], [3, "/matt/3"], [4, "/gen/4"], [1, "/sir/1"],
+  ]);
+  // 이번 회차에 읽은 장의 비율
+  assert.equal(cards[2].read, 3 / 50);
+  assert.equal(cards[1].read, 2 / 28);
+  assert.equal(cards[3].read, 0);
+});
+
+test("placeCards: 기록이 없어도 마지막에 읽은 책은 이어읽기의 장으로 간다. 전례시편은 넣지 않는다", () => {
+  const cards = F.placeCards(BOOKS, {}, { bookId: "matt", chapter: 5, verse: 2 });
+  assert.deepEqual(plain(cards.map((c) => [c.book.id, c.chapter, c.href])), [["matt", 5, "/matt/5?resume=1"]]);
+  const prologue = F.placeCards(BOOKS, {}, { bookId: "sir", chapter: "prologue", verse: null });
+  assert.deepEqual(plain(prologue.map((c) => [c.book.id, c.chapter, c.href])), [["sir", "prologue", "/sir/prologue?resume=1"]]);
+  assert.deepEqual(plain(F.placeCards(BOOKS, { counts: { d1: { lps: [1] } } }, { bookId: "lps", chapter: 23, verse: null })), []);
+  assert.deepEqual(plain(F.placeCards(BOOKS, {}, null)), []);
+});
+
+test("lastReadTimes: 책마다 가장 늦은 때이고 깨진 줄은 건너뛴다", () => {
+  const times = F.lastReadTimes({ log: [[5, "gen", 1, 1], [9, "gen", 2, 1], ["x", "ps", 1, 1], [3, 7, 1, 1], null, [Infinity, "ps", 1, 1]] });
+  assert.deepEqual([...times], [["gen", 9]]);
+  assert.equal(F.lastReadTimes({ log: "x" }).size, 0);
+});
+
+test("recentBookmarks: 폴더 안까지 저장한 때가 늦은 셋, 때가 같으면 목록의 차례", () => {
+  const tree = [
+    { id: "a", type: "bookmark", bookId: "gen", chapter: 1, verseSpec: "1", createdAt: 10 },
+    { id: "f", type: "folder", name: "폴더", children: [
+      { id: "b", type: "bookmark", bookId: "ps", chapter: 23, verseSpec: "1-4", createdAt: 30 },
+      { id: "c", type: "bookmark", bookId: "isa", chapter: 40, verseSpec: "31", createdAt: 20 },
+    ] },
+    { id: "d", type: "bookmark", bookId: "john", chapter: 3, verseSpec: "16", createdAt: 20 },
+    { id: "e", type: "bookmark", createdAt: 99 },   // 책과 장이 없는 항목은 넣지 않는다
+  ];
+  assert.deepEqual(plain(F.recentBookmarks(tree, F._walkBookmarks, 3).map((b) => b.id)), ["b", "c", "d"]);
+  assert.deepEqual(plain(F.recentBookmarks([], F._walkBookmarks, 3)), []);
+});
+
+test("bookmarkSnippet: 첫 절의 글이고 단락 기호는 뺀다. 장 전체는 1절, 없는 절은 빈 문자열", () => {
+  const data = { verses: [
+    { number: 1, segments: [{ type: "prose", text: "¶ 한처음에 하느님께서" }, { type: "prose", text: "하늘과 땅을 지어내셨다." }] },
+    { number: 2, segments: [{ type: "prose", text: "땅은 아직" }] },
+  ] };
+  assert.equal(F.bookmarkSnippet(data, "1-2"), "한처음에 하느님께서 하늘과 땅을 지어내셨다.");
+  assert.equal(F.bookmarkSnippet(data, "2,4"), "땅은 아직");
+  assert.equal(F.bookmarkSnippet(data, "all"), "한처음에 하느님께서 하늘과 땅을 지어내셨다.");
+  assert.equal(F.bookmarkSnippet(data, "9"), "");
+  assert.equal(F.bookmarkSnippet({}, "1"), "");
+});

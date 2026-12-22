@@ -1,0 +1,445 @@
+// @ts-check
+"use strict";
+
+// 홈(ADR-090 §5, §6, ADR-088 §2). 앱을 새로 열면 보이는 첫 화면이고, 홈 탭의 맨 아래 화면이다. 인사말, 히어로(날짜, 전례일, 지금 드릴 기도의
+// 단추), 읽던 위치, 최근 북마크의 차례다. 전례일의 이름은 교회력 모듈이 정하므로 화면을 그린 뒤에 받는다(`renderHome`의 `loadCalendar`).
+// 라우터(routing.js)만 이 모듈을 부르고, 이 모듈은 route, navigate, parsePath를 부르지 않는다(ADR-034 원칙 1). 링크는 보통의 링크다.
+
+/** @typedef {import("../types.js").BooksData} BooksData */
+/** @typedef {import("../types.js").BookEntry} BookEntry */
+/** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
+/** @typedef {import("../types.js").ReadingPosition} ReadingPosition */
+/** @typedef {import("../types.js").BookmarkTreeNode} BookmarkTreeNode */
+/** @typedef {import("../types.js").BookmarkTreeBookmark} BookmarkTreeBookmark */
+/** @typedef {"eucharist" | "morning" | "midday" | "evening" | "compline"} PrayerTab */
+/** @typedef {{ book: BookEntry, chapter: number | "prologue", href: string, read: number }} PlaceCard */
+/** @typedef {{ name: string, colors: Array<{ code: string, name: string }> } | null} HeroDay */
+
+import { eveningStartOf, homePrayersAt } from "./sunset.js";
+import { seasonOf, toKey } from "./season.js";
+import { chapterCount, bookRounds, readingPlace, bookListHref } from "./reading-progress.js";
+import { _bookmarkHref, _walkBookmarks, defaultBookmarkLabel } from "./bookmark-core.js";
+import { loadChapter } from "./data-fetch.js";
+import { hideAudioBar } from "./audio-player.js";
+
+const { _$, el, clearNode, chUnit, isLargeLayout, APP_NAME } = window.appHelpers;
+const { loadBaptismalSaint, loadReadingPosition, loadOfficeBody, loadOfficeCanticles, loadSunsetPlace, loadBookmarks } = window.appStorage;
+
+const $app = _$("app");
+
+// ── BEGIN HOME_MODEL ──
+// Pure: tests/unit/home.test.js slices this block.
+
+/** 요일(일요일이 0). */
+const HOME_WEEKDAY = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
+
+/** 기도 단추의 글(ADR-090 §6). 감사성찬례는 설정이 예식문 전체일 때의 이름이고, 독서만이면 `prayerLabel`이 「독서」를 붙인다. */
+const PRAYER_NAME = { eucharist: "감사성찬례", morning: "아침기도", midday: "낮기도", evening: "저녁기도", compline: "밤기도" };
+
+/** 최근 북마크의 수(ADR-090 §5). */
+const RECENT_BOOKMARKS = 3;
+
+/**
+ * 히어로의 날짜 줄. 「12월 23일 수요일」.
+ * @param {Date} now @returns {string}
+ */
+function homeDateLabel(now) {
+  return `${now.getMonth() + 1}월 ${now.getDate()}일 ${HOME_WEEKDAY[now.getDay()]}`;
+}
+
+/**
+ * 인사말(ADR-090 §5). 이름이 있으면 「요한님에게 평화를」이고 문장 부호는 붙이지 않는다(사용자 결정 2026-12-23). 이름이 없으면 앱의 이름이다.
+ * @param {string} name  세례명으로 고른 성인의 이름. 없으면 빈 문자열
+ * @param {string} appName
+ * @returns {string}
+ */
+function greetingOf(name, appName) {
+  return name ? `${name}님에게 평화를` : appName;
+}
+
+/**
+ * 세례명으로 고른 성인의 이름. 월별 축일 표(`sanctoral.json`)의 `saints`에서 식별자로 찾고, 이름(`name`)이 비었으면 호칭(`title`)의 괄호 앞이다.
+ * 없으면 빈 문자열이다.
+ * @param {unknown} table @param {string} id @returns {string}
+ */
+function saintNameOf(table, id) {
+  if (!id || !table || typeof table !== "object") return "";
+  const saints = /** @type {{ saints?: unknown }} */ (table).saints;
+  if (!Array.isArray(saints)) return "";
+  const saint = saints.find((s) => s && typeof s === "object" && s.id === id);
+  if (!saint) return "";
+  if (typeof saint.name === "string" && saint.name.trim()) return saint.name.trim();
+  return typeof saint.title === "string" ? saint.title.replace(/\(.*$/, "").trim() : "";
+}
+
+/**
+ * 기도 단추의 글. 감사성찬례는 설정 「전례/예식문 보기」가 독서만이면 「감사성찬례 독서」다(ADR-090 §6).
+ * @param {PrayerTab} tab @param {boolean} rite @returns {string}
+ */
+function prayerLabel(tab, rite) {
+  return tab === "eucharist" && !rite ? "감사성찬례 독서" : PRAYER_NAME[tab];
+}
+
+/**
+ * 기도 단추가 여는 오늘의 전례독서 주소. 쿼리는 calendar.js `lectionaryPathOf`와 같다(오늘이라 날짜를 적지 않는다). 낮기도와 밤기도는 늘
+ * 예식문이라 형식을 적지 않는다. 감사성찬례와 아침기도, 저녁기도는 설정 「전례/예식문 보기」의 형식이고, 예식문이면 요일별 송가도 설정을 따른다.
+ * @param {PrayerTab} tab @param {"readings" | "rite" | "weekly"} form
+ * @returns {string}
+ */
+function prayerPath(tab, form) {
+  if (tab === "eucharist") return form === "readings" ? "/lectionary" : "/lectionary?rite=1";
+  if (tab === "midday" || tab === "compline") return `/lectionary?office=${tab}`;
+  return `/lectionary?office=${tab}${form === "readings" ? "" : "&rite=1"}${form === "weekly" ? "&canticles=1" : ""}`;
+}
+
+/**
+ * 책마다 마지막으로 읽은 때(UTC 초). 읽은 기록(`reading.log`)의 가장 늦은 때이고, 기록이 없으면 그 책이 없다.
+ * @param {ReadingRecord} reading @returns {Map<string, number>}
+ */
+function lastReadTimes(reading) {
+  /** @type {Map<string, number>} */
+  const times = new Map();
+  const log = reading && Array.isArray(reading.log) ? reading.log : [];
+  for (const entry of log) {
+    if (!Array.isArray(entry)) continue;
+    const [t, bookId] = entry;
+    if (typeof t !== "number" || !Number.isFinite(t) || typeof bookId !== "string") continue;
+    if (t > (times.get(bookId) ?? -Infinity)) times.set(bookId, t);
+  }
+  return times;
+}
+
+/**
+ * 홈의 읽던 위치(ADR-090 §5): 읽기 기록이 있는 책마다 카드 하나. 가는 곳은 성서 목록의 책과 같다(`bookListHref`, ADR-069 §4). 마지막에 읽은 책
+ * (`lastRead`)이 먼저이고, 그다음은 마지막으로 읽은 때가 늦은 책부터, 때의 기록이 없는 책은 `books`의 차례(성서의 차례)로 뒤에 둔다. 읽기 기록이 없어도
+ * 마지막에 읽은 책이면 카드가 있다(이 기능 전부터 쓰던 사람, ADR-069 §4). `read`는 이번 회차에 읽은 장의 비율(0부터 1)이다. 전례시편과 송가는 통독의
+ * 책이 아니라 넣지 않는다.
+ * @param {ReadonlyArray<BookEntry>} books @param {ReadingRecord} reading @param {ReadingPosition | null} lastRead
+ * @returns {PlaceCard[]}
+ */
+function placeCards(books, reading, lastRead) {
+  const times = lastReadTimes(reading);
+  /** @type {Array<{ card: PlaceCard, first: boolean, time: number, order: number }>} */
+  const rows = [];
+  books.forEach((book, order) => {
+    if (book.division === "liturgical") return;
+    const place = readingPlace(reading, book);
+    const first = lastRead?.bookId === book.id;
+    if (!place.started && !first) return;
+    const n = Number.isSafeInteger(book.chapter_count) && book.chapter_count > 0 ? book.chapter_count : 0;
+    let done = 0;
+    if (place.started) {
+      const rounds = bookRounds(reading, book);
+      for (let c = 1; c <= n; c++) if (chapterCount(reading, book.id, c) > rounds) done++;
+    }
+    const href = bookListHref(reading, book, lastRead);
+    // 기록이 없는 마지막 책은 이어읽기의 장(머리말도)을 보인다. 링크가 그리 간다(`bookListHref`)
+    const chapter = !place.started && lastRead && lastRead.bookId === book.id ? lastRead.chapter : place.chapter;
+    rows.push({ card: { book, chapter, href, read: n ? done / n : 0 }, first, time: times.get(book.id) ?? -Infinity, order });
+  });
+  rows.sort((a, b) => Number(b.first) - Number(a.first) || b.time - a.time || a.order - b.order);
+  return rows.map((r) => r.card);
+}
+
+/**
+ * 최근 북마크(ADR-090 §5): 저장한 때(`createdAt`)가 늦은 것부터 `n`개. 폴더 안의 북마크도 센다. 때가 같으면 목록의 차례다.
+ * @param {BookmarkTreeNode[]} tree @param {(tree: BookmarkTreeNode[], fn: (item: BookmarkTreeNode) => void) => void} walk
+ * @param {number} n
+ * @returns {BookmarkTreeBookmark[]}
+ */
+function recentBookmarks(tree, walk, n) {
+  /** @type {Array<{ bm: BookmarkTreeBookmark, i: number }>} */
+  const found = [];
+  walk(tree, (item) => {
+    if (item.type === "bookmark" && typeof item.bookId === "string" && Number.isSafeInteger(item.chapter)) found.push({ bm: item, i: found.length });
+  });
+  found.sort((a, b) => (b.bm.createdAt || 0) - (a.bm.createdAt || 0) || a.i - b.i);
+  return found.slice(0, n).map((f) => f.bm);
+}
+
+/**
+ * 북마크 줄에 보이는 본문 한 줄: 그 북마크의 첫 절의 글. 단락 기호(¶)는 뺀다. 그 절이 없으면 빈 문자열이다.
+ * @param {{ verses?: unknown }} data  장 자료 @param {string | undefined} verseSpec
+ * @returns {string}
+ */
+function bookmarkSnippet(data, verseSpec) {
+  const first = verseSpec === "all" || !verseSpec ? 1 : parseInt(verseSpec, 10);
+  if (!Number.isSafeInteger(first) || !Array.isArray(data?.verses)) return "";
+  const verse = data.verses.find((v) => v && v.number === first);
+  if (!verse || !Array.isArray(verse.segments)) return "";
+  return verse.segments.map((/** @type {any} */ s) => (s && typeof s.text === "string" ? s.text : "")).join(" ")
+    .replace(/¶/g, "").replace(/\s+/g, " ").trim();
+}
+// ── END HOME_MODEL ──
+
+/** 지금 홈을 보이는 동안 기도 단추를 고치는 타이머. 홈이 아닌 화면을 그리면 다음 틱에서 멈춘다. @type {ReturnType<typeof setInterval> | null} */
+let _prayerTimer = null;
+/** 세례명 목록(`sanctoral.json`)을 받는 중이거나 받은 것. 실패하면 비워 다음에 다시 받는다. @type {Promise<unknown> | null} */
+let _saints = null;
+
+function loadSaints() {
+  return (_saints ??= fetch("/data/lectionary/sanctoral.json")
+    .then((res) => {
+      if (!res.ok) throw new Error(`sanctoral.json: ${res.status}`);
+      return res.json();
+    })
+    .catch((e) => { _saints = null; throw e; }));
+}
+
+/** 설정 「전례/예식문 보기」의 형식. lectionary.js `settingForm`과 같다. @returns {"readings" | "rite" | "weekly"} */
+function settingForm() {
+  return loadOfficeBody() !== "rite" ? "readings" : loadOfficeCanticles() === "weekly" ? "weekly" : "rite";
+}
+
+/** 지금 시각에 보일 기도 단추(ADR-090 §6). @param {Date} now @returns {PrayerTab[]} */
+function prayersNow(now) {
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const evening = eveningStartOf(loadSunsetPlace(), now, Intl.DateTimeFormat().resolvedOptions().timeZone).minutes;
+  return homePrayersAt(minutes, loadOfficeBody() === "rite", evening);
+}
+
+/** 인사말 앞의 비둘기(ADR-088 §9). 사용자가 준 선 그림의 세 획이다. @returns {SVGSVGElement} */
+function buildDove() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = /** @type {SVGSVGElement} */ (document.createElementNS(ns, "svg"));
+  svg.setAttribute("class", "home-dove");
+  svg.setAttribute("viewBox", "114 119 270 270");
+  svg.setAttribute("aria-hidden", "true");
+  const g = document.createElementNS(ns, "g");
+  for (const d of [
+    "M238 188C236 160 244 138 258 125C262 145 268 165 278 180C288 195 292 215 290 235",
+    "M290 235C305 215 322 205 338 210C348 213 352 222 355 228L366 232L354 237C345 248 338 265 334 285C326 318 295 342 255 345C225 346 190 356 160 370C150 374 141 369 147 361C166 345 188 324 205 302C220 290 232 276 238 266",
+    "M238 266C205 270 168 260 152 236C140 218 134 184 132 145C155 162 188 180 225 190C248 196 268 212 280 232",
+  ]) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    g.appendChild(path);
+  }
+  svg.appendChild(g);
+  return svg;
+}
+
+/** 홈 화면 줄의 설정 단추(ADR-090 §1). 프로필 메뉴(#939)가 생기기 전까지 그 자리에 둔다. 큰 화면은 상단 바의 설정 단추가 있어 CSS가 숨긴다. */
+function buildSettingsLink() {
+  const ns = "http://www.w3.org/2000/svg";
+  const a = el("a", { className: "home-settings", href: "/settings", "aria-label": "설정" });
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.6");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  // Same gear as the old settings tab.
+  for (const d of [
+    "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
+  ]) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+  }
+  a.appendChild(svg);
+  return a;
+}
+
+/**
+ * 인사말 줄. 세례명이 있으면 목록을 받은 뒤 이름을 적고, 그동안 글은 비어 있다(줄의 높이는 그대로다). 받지 못하면 앱의 이름이다.
+ * @returns {HTMLElement}
+ */
+function buildGreeting() {
+  const text = el("p", { className: "home-greeting-text" });
+  const row = el("div", { className: "home-greeting" });
+  row.append(buildDove(), text, buildSettingsLink());
+  const saint = loadBaptismalSaint();
+  if (!saint) {
+    text.textContent = greetingOf("", APP_NAME);
+  } else {
+    loadSaints().then((table) => saintNameOf(table, saint), () => "")
+      .then((name) => { text.textContent = greetingOf(name, APP_NAME); });
+  }
+  return row;
+}
+
+/**
+ * 기도 단추를 다시 채운다. 단추가 둘이면 크기가 같다(CSS). 글과 주소가 그대로면 건드리지 않아 포커스가 남는다.
+ * @param {HTMLElement} box @param {Date} now
+ */
+function fillPrayers(box, now) {
+  const rite = loadOfficeBody() === "rite";
+  const form = settingForm();
+  const want = prayersNow(now).map((tab) => ({ tab, label: prayerLabel(tab, rite), href: prayerPath(tab, form) }));
+  const key = JSON.stringify(want);
+  if (box.dataset.prayers === key) return;
+  box.dataset.prayers = key;
+  clearNode(box);
+  for (const p of want) box.appendChild(el("a", { className: "home-prayer", href: p.href, "data-prayer": p.tab }, p.label));
+}
+
+/**
+ * 히어로(ADR-090 §5, ADR-088 §2). 색은 감싸는 `.home-top`의 `data-hero`가 정한다. 큰 화면에서는 인사말까지 그 그라디언트 안에 있다.
+ * @param {Date} now @param {() => Promise<HeroDay>} heroDay
+ * @returns {HTMLElement}
+ */
+function buildHero(now, heroDay) {
+  const hero = el("section", { className: "home-hero", "aria-label": "오늘" });
+  const date = el("a", { className: "home-date", href: "/calendar" }, homeDateLabel(now));
+  date.appendChild(el("span", { className: "home-date-chevron", "aria-hidden": "true" }, "»"));
+  const dot = el("span", { className: "home-day-dot lit-swatch", hidden: "" });
+  const name = el("span", { className: "home-day-name" });
+  const day = el("p", { className: "home-day" });
+  day.append(dot, name);
+  const prayers = el("div", { className: "home-prayers" });
+  fillPrayers(prayers, now);
+  hero.append(date, day, prayers);
+  heroDay().then((d) => {
+    if (!d || !hero.isConnected) return;
+    name.textContent = d.name;
+    const color = d.colors[0];
+    if (color) {
+      dot.className = `home-day-dot lit-swatch lit-swatch--${color.code}`;
+      dot.hidden = false;
+      // 색은 점으로만 보이므로 이름을 읽어 준다(DESIGN.md §2 「전례색」)
+      name.setAttribute("aria-label", `${d.name}, ${d.colors.map((c) => c.name).join(" · ")}`);
+    }
+  }, (e) => console.error(e));
+  return hero;
+}
+
+/**
+ * 읽던 위치(ADR-090 §5). 휴대폰은 옆으로 넘기는 한 줄이다(CSS).
+ * @param {BooksData} books @returns {HTMLElement}
+ */
+function buildPlaces(books) {
+  const section = el("section", { className: "home-section home-places", "aria-labelledby": "home-places-title" });
+  section.appendChild(el("h2", { className: "home-section-title", id: "home-places-title" }, "읽던 위치"));
+  const cards = placeCards(books, window.syncStoreV2?.loadReading() ?? {}, loadReadingPosition());
+  if (!cards.length) {
+    section.appendChild(el("p", { className: "home-empty" }, "성서를 읽으면 책마다 읽던 곳이 여기에 보입니다"));
+    return section;
+  }
+  const list = el("ul", { className: "home-place-list", role: "list" });
+  for (const c of cards) {
+    const place = c.chapter === "prologue" ? "머리말" : `${c.chapter}${chUnit(c.book.id)}`;
+    const percent = Math.round(c.read * 100);
+    const a = el("a", { className: "home-place", href: c.href, "aria-label": `${c.book.name_ko} ${place}, 이번 회차 ${percent}% 읽음` });
+    a.append(
+      el("span", { className: "home-place-book", "aria-hidden": "true" }, c.book.name_ko),
+      el("span", { className: "home-place-chapter", "aria-hidden": "true" }, place),
+    );
+    const bar = el("span", { className: "home-place-bar", "aria-hidden": "true" });
+    // 읽은 장이 없으면 채운 막대를 두지 않는다. 있으면 아주 적어도 보이게 CSS가 최소 폭을 준다
+    if (c.read > 0) {
+      const fill = el("span", { className: "home-place-fill" });
+      fill.style.setProperty("--read", String(c.read));
+      bar.appendChild(fill);
+    }
+    a.appendChild(bar);
+    const li = el("li");
+    li.appendChild(a);
+    list.appendChild(li);
+  }
+  section.appendChild(list);
+  return section;
+}
+
+/**
+ * 최근 북마크(ADR-090 §5). 본문 한 줄은 장 자료를 받은 뒤 채운다. 「모두 보기」는 휴대폰에서 북마크 화면으로 가고, 큰 화면에서는 북마크 패널을 연다.
+ * @param {BooksData} books @returns {HTMLElement}
+ */
+function buildBookmarks(books) {
+  const section = el("section", { className: "home-section home-bookmarks", "aria-labelledby": "home-bookmarks-title" });
+  const head = el("div", { className: "home-section-head" });
+  head.appendChild(el("h2", { className: "home-section-title", id: "home-bookmarks-title" }, "최근 북마크"));
+  const recent = recentBookmarks(loadBookmarks(), _walkBookmarks, RECENT_BOOKMARKS);
+  if (recent.length) {
+    const all = el("a", { className: "home-all", href: "/bookmarks" }, "모두 보기");
+    all.addEventListener("click", (e) => {
+      const tab = document.getElementById("header-bookmarks");
+      if (!isLargeLayout() || !tab) return;
+      e.preventDefault();
+      tab.click();
+    });
+    head.appendChild(all);
+  }
+  section.appendChild(head);
+  if (!recent.length) {
+    section.appendChild(el("p", { className: "home-empty" }, "저장한 북마크가 여기에 보입니다"));
+    return section;
+  }
+  const list = el("ul", { className: "home-bookmark-list", role: "list" });
+  for (const bm of recent) {
+    const label = bm.label || defaultBookmarkLabel(bm, books);
+    const a = el("a", { className: "home-bookmark", href: _bookmarkHref(bm) });
+    const text = el("span", { className: "home-bookmark-text" });
+    a.append(el("span", { className: "home-bookmark-ref" }, label), text);
+    loadChapter(/** @type {string} */ (bm.bookId), /** @type {number} */ (bm.chapter))
+      .then((data) => { text.textContent = bookmarkSnippet(data, bm.verseSpec); }, () => {});
+    const li = el("li");
+    li.appendChild(a);
+    list.appendChild(li);
+  }
+  section.appendChild(list);
+  return section;
+}
+
+/**
+ * 홈을 그린다(ADR-090 §5). 휴대폰에서는 제목 표시줄을 숨긴다(CSS `html.home-view`).
+ * @param {BooksData} books
+ * @param {{ loadCalendar: () => Promise<{ heroDayOf: (date: string) => Promise<HeroDay> }>, keepScroll?: boolean }} deps  교회력 모듈을 받는
+ *   함수(routing.js)와, 같은 주소를 다시 그리는가
+ */
+function renderHome(books, deps) {
+  // 제목 표시줄의 제목은 「홈」이다. 휴대폰에서는 숨고(스크린 리더에는 남는다) 큰 화면에서는 상단 바 가운데에 보인다. 인사말에 앱의 이름이 있다
+  window.setTitle("홈");
+  hideAudioBar();
+  clearNode($app);
+  const now = new Date();
+  const today = toKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  // 히어로의 색은 오늘의 절기이고 설정 「절기 바탕색」과 상관없다(ADR-088 §3). 큰 화면에서는 인사말도 그 색 안에 있어 감싸는 칸에 둔다
+  const top = el("div", { className: "home-top", "data-hero": seasonOf(today) });
+  top.append(buildGreeting(), buildHero(now, () => deps.loadCalendar().then((mod) => mod.heroDayOf(today))));
+  const below = el("div", { className: "home-below" });
+  below.append(buildPlaces(books), buildBookmarks(books));
+  const home = el("div", { className: "home" });
+  home.append(top, below);
+  $app.appendChild(home);
+  // 홈은 맨 위에서 시작한다. 뒤로 가기로 돌아왔으면 그 뒤에 탭 기억이 떠날 때의 스크롤을 되살린다(tab-history.js `onRouteEnd`). 같은 주소를
+  // 다시 그릴 때(동기화로 받은 값)는 보던 자리에 둔다
+  if (!deps.keepScroll) window.scrollTo({ top: 0, behavior: "instant" });
+  watchPrayers(today);
+}
+
+/**
+ * 홈을 보는 동안 1분마다, 그리고 앱을 다시 볼 때 기도 단추를 지금 시각으로 고친다(ADR-090 §6). 날이 바뀌었으면 홈을 다시 그린다. 홈이 화면에서
+ * 내려가면 멈춘다.
+ * @param {string} day  그린 날 "YYYY-MM-DD"
+ */
+function watchPrayers(day) {
+  if (_prayerTimer !== null) clearInterval(_prayerTimer);
+  const tick = () => {
+    const box = /** @type {HTMLElement | null} */ ($app.querySelector(".home-prayers"));
+    if (!box) {
+      if (_prayerTimer !== null) clearInterval(_prayerTimer);
+      _prayerTimer = null;
+      document.removeEventListener("visibilitychange", onShown);
+      return;
+    }
+    const now = new Date();
+    if (toKey(now.getFullYear(), now.getMonth() + 1, now.getDate()) !== day) {
+      window.route?.({ pageView: false, keepNonBlocking: true });
+      return;
+    }
+    fillPrayers(box, now);
+  };
+  const onShown = () => { if (document.visibilityState === "visible") tick(); };
+  document.removeEventListener("visibilitychange", _onShown);
+  _onShown = onShown;
+  document.addEventListener("visibilitychange", onShown);
+  _prayerTimer = setInterval(tick, 60 * 1000);
+}
+/** The visibility listener of the home screen shown last, removed before the next is added. @type {() => void} */
+let _onShown = () => {};
+
+export { renderHome, greetingOf, prayerPath, placeCards, recentBookmarks, bookmarkSnippet };

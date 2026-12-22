@@ -254,7 +254,7 @@ function loadTitle() {
   const announceCalls = [];
   const ctx = {
     Object, Array, String, Number, Boolean, JSON, console, Error,
-    document, $title,
+    document, $title, APP_NAME: "Via Media",
     announce: (msg) => { announceCalls.push(msg); },
     // setTitle fits the desktop top bar around every title (views.js fitTopBar); it measures rendered geometry,
     // which this DOM stub does not have.
@@ -360,7 +360,7 @@ function loadPieceSpace() {
 // the vm's realm, so tests compare a JSON copy.
 
 function loadFailureText() {
-  const ctx = { String, ...realNaming() };
+  const ctx = { String, ...realNaming(), bibleListPath: () => "/old_testament" };
   vm.createContext(ctx);
   vm.runInContext(extractBlock("FAILURE_TEXT"), ctx, { filename: "views-failure-text.js" });
   return {
@@ -681,11 +681,12 @@ test("bookListPath: vulgate — deuterocanon folds into the old_testament tab", 
   assert.equal(h.bookListPath({ id: "tob", division: "deuterocanon" }), "/old_testament");
 });
 
-test("bookListPath: a book in no tab (전례시편 · 송가) → the list's first screen, not /liturgical", () => {
+test("bookListPath: a book in no tab (전례시편 · 송가) → the list's first tab, not /liturgical or the home screen", () => {
   for (const order of ["canonical", "vulgate"]) {
     const h = loadDivision(order);
-    assert.equal(h.bookListPath({ id: "lps", division: "liturgical" }), "/", order);
-    assert.equal(h.bookListPath({ id: "cant", division: "liturgical" }), "/", order);
+    // 「/」는 홈이라 성서 목록의 첫 구분이다(ADR-090 §2)
+    assert.equal(h.bookListPath({ id: "lps", division: "liturgical" }), "/old_testament", order);
+    assert.equal(h.bookListPath({ id: "cant", division: "liturgical" }), "/old_testament", order);
   }
 });
 
@@ -707,16 +708,18 @@ test("setTitle: simple text — clears $title, appends text node, calls announce
   assert.deepEqual(h.announceCalls, ["창세기 1장"]);
 });
 
-test("setTitle: '공동번역성서' alone leaves document.title without suffix", () => {
+test("setTitle: the app name alone leaves document.title without suffix (ADR-090 §9)", () => {
   const h = loadTitle();
-  h.setTitle("공동번역성서");
-  assert.equal(h.document.title, "공동번역성서");
+  h.setTitle("Via Media");
+  assert.equal(h.document.title, "Via Media");
 });
 
-test("setTitle: any other text gets ' — 공동번역성서' suffix", () => {
+test("setTitle: any other text gets ' — Via Media' suffix — 성서 목록의 「공동번역성서」도", () => {
   const h = loadTitle();
   h.setTitle("창세기");
-  assert.equal(h.document.title, "창세기 — 공동번역성서");
+  assert.equal(h.document.title, "창세기 — Via Media");
+  h.setTitle("공동번역성서");
+  assert.equal(h.document.title, "공동번역성서 — Via Media");
 });
 
 test("setTitle: clears prior $title content before appending", () => {
@@ -966,7 +969,7 @@ function loadPopover({ large = true, mobileNames = {} } = {}) {
   const ctx = {
     Object, Array, String, Number, Boolean, JSON, console, Error,
     Node: NodeMarker, Element: ElementMarker, HTMLElement: ElementMarker,
-    document: dom.document, $title,
+    document: dom.document, $title, APP_NAME: "Via Media",
     announce: (msg) => { announceCalls.push(msg); },
     ...realNaming(),
     divisionLabels: () => ({
@@ -1065,7 +1068,7 @@ test("setTitleWithChapterPicker: psalms uses '편' unit", () => {
   h.setTitleWithChapterPicker(book, 23);
   const btn = h.$title.children[0];
   assert.equal(btn.textContent, "시편 23편");
-  assert.equal(h.dom.document.title, "시편 23편 — 공동번역성서");
+  assert.equal(h.dom.document.title, "시편 23편 — Via Media");
 });
 
 test("setTitleWithChapterPicker: non-psalms uses '장' unit", () => {
@@ -1095,7 +1098,7 @@ test("setTitleWithChapterPicker: 송가는 송가 이름이고, 고르기 목록
   const btn = h.$title.children[0];
   assert.equal(btn.textContent, "하느님 찬미송가");
   assert.equal(btn.getAttribute("aria-label"), "하느님 찬미송가, 송가 선택");
-  assert.equal(h.dom.document.title, "하느님 찬미송가 — 공동번역성서");
+  assert.equal(h.dom.document.title, "하느님 찬미송가 — Via Media");
   const popover = h.open();
   assert.equal(popover.getAttribute("aria-label"), "송가 선택");
   const grid = popover.children[0];
@@ -1182,7 +1185,7 @@ test("setTitleWithChapterPicker: 머리말 화면의 제목도 장 고르기를 
   const btn = h.$title.children[0];
   assert.equal(btn.textContent, "집회서 머리말");
   assert.equal(btn.getAttribute("aria-label"), "집회서 머리말, 장 선택");
-  assert.equal(h.dom.document.title, "집회서 머리말 — 공동번역성서");
+  assert.equal(h.dom.document.title, "집회서 머리말 — Via Media");
   const grid = h.open().children[0];
   assert.equal(grid.children[0].className, "popover-item popover-prologue current");
   assert.equal(grid.children[0].getAttribute("aria-current"), "true");
@@ -1625,7 +1628,7 @@ test("bibleFailureText: 책을 모르는 없는 주소(/xyz)는 「성서 목록
   assert.deepEqual(bibleFailureText("no-page", null), {
     message: "없는 주소입니다",
     subtitle: "‘성서 목록’을 눌러 책을 골라 주세요.",
-    link: { label: "성서 목록", href: "/" },
+    link: { label: "성서 목록", href: "/old_testament" },   // 「/」는 홈이다(ADR-090 §2)
   });
 });
 

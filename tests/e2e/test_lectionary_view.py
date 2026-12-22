@@ -78,7 +78,7 @@ def test_easter_day_renders_collect_then_four_readings_in_order(desktop_context)
     assert "영광이 성부와 성자와 성령께" in page.inner_text(".lect-gloria")
     # 시편은 계응 조판 — 발췌 렌더에서도 ◯ 가 살아 있다.
     assert page.locator(".lect-reading[data-slot='psalm'] .responsory-mark").count() > 0
-    assert page.title() == "부활대축일 전례독서 — 공동번역성서"
+    assert page.title() == "부활대축일 전례독서 — Via Media"
 
 
 def test_collect_alternative_number_switches_text_and_url(desktop_context):
@@ -514,7 +514,7 @@ def test_stale_lectionary_preload_failure_does_not_overwrite_new_route(browser):
     ctx = browser.new_context(service_workers="block")
     page = ctx.new_page()
     try:
-        page.goto(f"{BASE}/")
+        page.goto(f"{BASE}/old_testament")
         page.wait_for_selector(".book-list")
         held = []
         page.route("**/data/lectionary/**", lambda route: held.append(route))   # 응답을 붙잡아 둔다
@@ -524,7 +524,7 @@ def test_stale_lectionary_preload_failure_does_not_overwrite_new_route(browser):
                 break
             page.wait_for_timeout(100)
         assert held, "전례독서 데이터 요청이 잡히지 않았다"
-        page.evaluate("() => window.navigate('/')")   # 프리로드가 끝나기 전에 떠난다
+        page.evaluate("() => window.navigate('/old_testament')")   # 프리로드가 끝나기 전에 떠난다
         page.wait_for_selector(".book-list")
         failed = []
         page.on("requestfailed", lambda req: failed.append(req))
@@ -538,7 +538,7 @@ def test_stale_lectionary_preload_failure_does_not_overwrite_new_route(browser):
         page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")   # 거부 사슬이 다 돌 때까지
         assert page.locator(".book-list").count() == 1
         assert page.locator("#app .empty-state, #app .error").count() == 0
-        assert page.evaluate("() => document.title") == "공동번역성서"
+        assert page.evaluate("() => document.title") == "구약 — Via Media"   # 성서 목록의 구분 화면의 제목
     finally:
         ctx.close()
 
@@ -1784,8 +1784,9 @@ def test_mobile_tab_bar_marks_calendar_tab_on_lectionary(mobile_context):
     assert page.locator("#tab-bar .tab-indicator.is-shown").count() == 1
     # 부활대축일은 전례독서 목록이 없다 — 부활 1주일 격자는 본문이 없고(2026-11-04) 마틴 루터 킹 기념일은 이름 줄이다(2026-11-03).
     assert page.locator(".lect-choices").count() == 0
-    # 홈 탭을 누르면 홈 스택으로 돌아간다(읽은 장이 없으니 가로채지 않고 기본 href).
-    page.locator('#tab-bar [data-tab="home"]').click()
+    # 성서 탭을 누르면 성서 스택으로 돌아간다(본 성서 화면이 없으니 성서 목록의 첫 구분, ADR-090 §3).
+    page.locator('#tab-bar [data-tab="bible"]').click()
+    page.wait_for_url(f"{BASE}/old_testament")
     page.wait_for_selector(".book-list")
 
 
@@ -2278,17 +2279,17 @@ def test_my_dedication_opens_first_on_a_weekday_and_keeps_the_church_out_of_page
     page = desktop_context.new_page()
     _open(page, "lectionary/2025-01-31")
     assert page.inner_text(".lect-day") == "용인성당 축성일"
-    assert page.title() == "전례독서 — 공동번역성서"
+    assert page.title() == "전례독서 — Via Media"
     assert _choices(page) == ["연중 3주 금요일"]
     assert "용인성당" not in page.inner_text(".lect-head").replace("용인성당 축성일", "", 1)   # 축성일 줄에서는 빠진다
     page.wait_for_function(f"() => ({PAGE_VIEWS})().length > 0")
-    public = {"page_title": "연중 3주 금요일 전례독서 — 공동번역성서", "page_location": f"{BASE}/lectionary/2025-01-31", "page_path": "/lectionary/2025-01-31"}
+    public = {"page_title": "연중 3주 금요일 전례독서 — Via Media", "page_location": f"{BASE}/lectionary/2025-01-31", "page_path": "/lectionary/2025-01-31"}
     assert page.evaluate(PAGE_VIEWS) == [public]
 
     page.locator(".lect-choice", has_text="연중 3주 금요일").click()
     _wait_day(page, "연중 3주 금요일")
     assert "obs=grid%3Aordinary-3-weekday-fri" in page.url
-    assert page.title() == "연중 3주 금요일 전례독서 — 공동번역성서"
+    assert page.title() == "연중 3주 금요일 전례독서 — Via Media"
     # 다른 사람의 같은 날 주소에는 없는 평일 줄(`?obs=grid:…`)도 방문 기록에서는 빠진다
     page.wait_for_function(f"() => ({PAGE_VIEWS})().length === 2")
     assert page.evaluate(PAGE_VIEWS) == [public, public]
@@ -2307,9 +2308,9 @@ def test_my_dedication_on_a_sunday_is_the_first_row_with_a_fixed_address(desktop
     page.locator(".lect-choice", has_text="강동성당 축성일").click()
     _wait_day(page, "강동성당 축성일")
     assert page.url == f"{BASE}/lectionary/2025-05-11?obs=my-dedication"
-    assert page.title() == "전례독서 — 공동번역성서"
+    assert page.title() == "전례독서 — Via Media"
     page.wait_for_function(f"() => ({PAGE_VIEWS})().length === 2")
-    sunday = {"page_title": "부활 4주일 전례독서 — 공동번역성서", "page_location": f"{BASE}/lectionary/2025-05-11", "page_path": "/lectionary/2025-05-11"}
+    sunday = {"page_title": "부활 4주일 전례독서 — Via Media", "page_location": f"{BASE}/lectionary/2025-05-11", "page_path": "/lectionary/2025-05-11"}
     assert page.evaluate(PAGE_VIEWS) == [sunday, sunday]
     # 태그에 정해 두는 주소와 제목(스크롤, 머문 시간의 기록이 싣는다)에도 없다
     sent = page.evaluate(DATA_LAYER_TEXT)
@@ -2351,7 +2352,7 @@ def test_choosing_a_parish_in_settings_redraws_the_lectionary_when_the_popover_c
     page.keyboard.press("Escape")
     pop.wait_for(state="hidden")
     _wait_day(page, "용인성당 축성일")
-    assert page.title() == "전례독서 — 공동번역성서"
+    assert page.title() == "전례독서 — Via Media"
 
 
 def test_parish_redraw_waits_for_a_window_opened_from_the_settings_popover(browser):
@@ -2444,9 +2445,9 @@ def test_my_saint_row_has_a_fixed_address_and_keeps_the_name_out_of_page_views(d
     page.locator(".lect-choice", has_text="레오나드").click()
     _wait_day(page, "레오나드(은수자, 6세기)")
     assert page.url == f"{BASE}/lectionary/2026-11-06?obs=my-saint"
-    assert page.title() == "전례독서 — 공동번역성서"
+    assert page.title() == "전례독서 — Via Media"
     page.wait_for_function(f"() => ({PAGE_VIEWS})().length === 2")
-    weekday = {"page_title": "연중 31주 금요일 전례독서 — 공동번역성서", "page_location": f"{BASE}/lectionary/2026-11-06", "page_path": "/lectionary/2026-11-06"}
+    weekday = {"page_title": "연중 31주 금요일 전례독서 — Via Media", "page_location": f"{BASE}/lectionary/2026-11-06", "page_path": "/lectionary/2026-11-06"}
     assert page.evaluate(PAGE_VIEWS) == [weekday, weekday]
     sent = page.evaluate(DATA_LAYER_TEXT)
     assert "my-saint" not in sent and "레오나드" not in sent

@@ -427,8 +427,8 @@ def test_다_들었다는_알림은_지금_장의_이번_방문에만_센다(des
     heard = "([b, c]) => window.readingProgress.chapterHeard(b, c)"
     page = desktop_context.new_page()
     _open(page, "/ps/117")
-    page.evaluate("(p) => navigate(p)", "/")
-    page.wait_for_function("() => location.pathname === '/' && !!document.querySelector('#app .book-list')")
+    page.evaluate("(p) => navigate(p)", "/old_testament")
+    page.wait_for_function("() => location.pathname === '/old_testament' && !!document.querySelector('#app .book-list')")
     assert page.evaluate(heard, ["ps", 117]) is False   # 성서 목록으로 떠났다
     assert _count(page, "ps", 117) == 0
 
@@ -567,10 +567,10 @@ def test_없는_절의_at은_장의_처음을_보인다(desktop_context):
         "bookId": "gen", "chapter": 3, "verse": None}
 
 
-# 업데이트로 다시 불러온 화면(ADR-067 §4). 기록을 지우는 `CLEAR_APP_STORAGE` 없이 연다. 설치 안내를 막고 시작 화면을 「홈」으로
-# 두어, 이어읽기가 기억한 절이 `?at=` 말고는 장을 여는 자리를 정하지 않게 한다(test_auto_update.py와 같은 방법).
+# 업데이트로 다시 불러온 화면(ADR-067 §4). 기록을 지우는 `CLEAR_APP_STORAGE` 없이 연다. 설치 안내를 막는다. 장 주소로 열면 장의 맨
+# 위라(ADR-090 §4) 이어읽기가 기억한 절은 `?at=` 말고는 장을 여는 자리를 정하지 않는다.
 _KEEP_STORAGE = ("try { localStorage.setItem('bible-install-nudge', JSON.stringify({ visits: 0, nextShow: 9999, neverShow: true }));"
-                 " localStorage.setItem('bible-startup', 'home'); } catch (_) {}")
+                 " } catch (_) {}")
 # 가려진 채 다시 불러온 화면: 그리기가 멈춰 `requestAnimationFrame`이 실행되지 않고 스크롤 사건도 오지 않는다
 _HIDDEN_AFTER_RELOAD = """
 try {

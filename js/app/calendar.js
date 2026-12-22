@@ -2353,7 +2353,7 @@ function followTopMonth(list) {
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(`${ym}-01`));
   const model = listMonthOf(p.y, p.m, list.today);
   updateMonthBar(model);
-  document.title = `${listTitleOf(model)} — 공동번역성서`;
+  document.title = `${listTitleOf(model)} — ${window.appHelpers.APP_NAME}`;
 }
 
 /**
@@ -2972,4 +2972,21 @@ if (typeof window.matchMedia === "function") {
 }
 
 // 전례독서 화면은 이 모듈을 부팅 때 받지 않고 날짜를 누를 때 불러와 패널을 연다(lectionary.js `openDatePicker`, 보기 "lectionary")
-export { renderCalendarView, buildMonthGrid, calendarDay, openCalendarPicker };
+/**
+ * 홈 히어로의 전례일(ADR-090 §5): 이름은 월간 칸과 같은 후보(`cellCandidateOf`)의 짧은 이름이고, 칸이 비는 평일은 그날의 평일 이름이다(「연중 28주
+ * 금요일」). 칸의 줄임(「연중32주」)은 쓰지 않는다. 색은 월간 칸의 점과 같은 그날의 색이다(`calendarColorsOf`). 교회력 묶음을 받지 못하면 오류로
+ * 끝나고, 계산 범위 밖의 날은 null이다.
+ * @param {string} date  "YYYY-MM-DD"
+ * @returns {Promise<{ name: string, colors: Array<{ code: string, name: string }> } | null>}
+ */
+async function heroDayOf(date) {
+  await preloadCalendar();
+  const resolved = resolveDate(date);
+  if (!resolved) return null;
+  const cell = cellCandidateOf(resolved);
+  const day = calendarDay(date, resolved);
+  const name = cell ? (EUCHARIST_ORDER.includes(cell.observance.id) ? EUCHARIST_FEAST_NAME : shortName(cell.observance.name)) : day.plainName?.name ?? "";
+  return { name, colors: day.colors.map((c) => ({ code: c.code, name: COLOR_LABEL[c.code] || c.code })) };
+}
+
+export { renderCalendarView, buildMonthGrid, calendarDay, openCalendarPicker, heroDayOf };

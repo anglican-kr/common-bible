@@ -1,11 +1,11 @@
-"""E2E: 데스크톱의 한 줄 상단 바 (ADR-043 1단계 — §1, §2, §3, §8, §4의 「북마크」 탭).
+"""E2E: 데스크톱의 한 줄 상단 바 (ADR-043 1단계 — §1, §2, §3, §8, §4의 「북마크」 탭. 탭은 홈, 성서, 캘린더, 북마크 — ADR-090 §1).
 
 유닛이 못 보는 배치와 배선을 본다.
 
   ① 한 줄 — 탭은 왼쪽 끝, 검색창과 설정은 오른쪽 끝, 제목은 창의 가운데
   ② 스크롤해도 탭, 검색창, 설정이 그대로 보이고 상단 바의 높이가 같다
-  ③ 지금 있는 목적지의 탭에 aria-current
-  ④ 「성서」 탭 — 캘린더에서 누르면 읽던 화면, 성서 화면에서 누르면 성서 목록(제목 줄의 집 단추는 없다)
+  ③ 지금 있는 목적지의 탭에 aria-current — 홈과 설정은 「홈」, 캘린더와 전례독서는 「캘린더」, 그 밖은 「성서」(ADR-090 §2)
+  ④ 「성서」 탭 — 캘린더에서 누르면 읽던 화면, 성서 화면에서 누르면 성서 목록(제목 줄의 집 단추는 없다, ADR-090 §3)
   ⑤ 「오늘」은 두 레이아웃 모두 › 오른쪽이다. 데스크톱은 ‹ 글자 › 오늘, 모바일은 오른쪽 칸의 ‹ › 오늘 다음이 월간 달력 단추다(ADR-062 §2) — 화면의
      차례와 포커스의 차례가 같다
   ⑥ 좁은 데스크톱 폭 — 긴 제목은 짧은 제목으로, 탭은 아이콘만(이름은 남는다), 가로 넘침 없음
@@ -55,7 +55,7 @@ def test_top_bar_is_one_row_across_the_window(desktop_context):
     assert nav["right"] <= title["left"] and title["right"] <= actions["left"]
     # 같은 줄 — 세 칸의 세로 범위가 겹친다
     assert max(nav["top"], title["top"], actions["top"]) < min(nav["bottom"], title["bottom"], actions["bottom"])
-    assert [t.strip() for t in page.locator("#header-nav .header-nav-link").all_inner_texts()] == ["성서", "캘린더", "북마크"]
+    assert [t.strip() for t in page.locator("#header-nav .header-nav-link").all_inner_texts()] == ["홈", "성서", "캘린더", "북마크"]
 
 
 def test_top_bar_stays_while_the_page_scrolls(desktop_context):
@@ -66,22 +66,24 @@ def test_top_bar_stays_while_the_page_scrolls(desktop_context):
     page.mouse.wheel(0, 900)
     page.wait_for_function("() => window.scrollY > 600")
     page.wait_for_timeout(400)   # 예전의 접힘 전환(0.25초)이 끝났을 시간
-    for selector in ("#header-home", "#header-calendar", "#header-bookmarks", "#search-input", "#settings-anchor button"):
+    for selector in ("#header-home", "#header-bible", "#header-calendar", "#header-bookmarks", "#search-input", "#settings-anchor button"):
         box = _box(page, selector)
         assert box["width"] > 0 and 0 <= box["top"] < height, selector
     assert _box(page, "#app-header")["bottom"] == height
 
 
 @pytest.mark.parametrize("path, ready, current", [
-    ("", ".book-list", ["home"]),
-    ("gen", ".chapter-list, .chapter-grid, #app a[href='/gen/1']", ["home"]),
-    ("gen/1", ".chapter-text .verse", ["home"]),
-    ("search?q=%EC%82%AC%EB%9E%91", ".search-results, .search-result, #app", ["home"]),
+    ("", "#app > .home", ["home"]),
+    ("settings", ".settings-popover", ["home"]),
+    ("old_testament", ".book-list", ["bible"]),
+    ("gen", ".chapter-list, .chapter-grid, #app a[href='/gen/1']", ["bible"]),
+    ("gen/1", ".chapter-text .verse", ["bible"]),
+    ("search?q=%EC%82%AC%EB%9E%91", ".search-results, .search-result, #app", ["bible"]),
     ("calendar", ".cal-grid", ["calendar"]),
     ("lectionary", ".lect-day", ["calendar"]),
 ])
 def test_current_destination_is_marked(desktop_context, path, ready, current):
-    """③ 캘린더와 전례독서는 「캘린더」, 그 밖의 화면은 「성서」 — 표시는 늘 하나다."""
+    """③ 홈과 설정은 「홈」, 캘린더와 전례독서는 「캘린더」, 그 밖의 화면은 「성서」 — 표시는 늘 하나다(ADR-090 §2)."""
     page = desktop_context.new_page()
     page.goto(f"{BASE}/{path}")
     page.wait_for_selector(ready, timeout=20_000)
@@ -97,14 +99,15 @@ def test_bible_tab_returns_to_reading_then_to_the_book_list(desktop_context):
     page.locator("#header-calendar").click()   # 처음 여는 캘린더는 이번 달이다(ADR-038 §1)
     page.wait_for_selector(".cal-grid", timeout=20_000)
     assert page.locator("#page-title .title-home-btn").count() == 0
-    page.locator("#header-home").click()
+    page.locator("#header-bible").click()
     page.wait_for_url("**/john/3")
     page.wait_for_selector(".chapter-text .verse")
-    page.locator("#header-home").click()
+    page.locator("#header-bible").click()
     page.wait_for_selector(".book-list", timeout=20_000)
     # 읽던 책이 있는 구분 탭(신약)의 목록이고, 포커스가 그 책에 간다. 책 링크의 주소는 읽기 기록이 정한다(ADR-069 §4, 포커스는 #729)
     page.wait_for_function("() => document.activeElement?.dataset.bookId === 'john'")
-    assert _current(page) == ["home"]
+    assert page.evaluate("() => location.pathname") == "/new_testament"
+    assert _current(page) == ["bible"]
 
 
 @pytest.mark.parametrize("path, ready", [("calendar/2026-12", ".cal-grid"), ("lectionary/2026-12-24", ".lect-day")])
@@ -159,9 +162,10 @@ def test_narrow_desktop_keeps_one_row(browser):
         nav, title, actions = _box(page, "#header-nav"), _box(page, "#page-title"), _box(page, "#header-actions")
         assert nav["right"] <= title["left"] and title["right"] <= actions["left"]
         assert abs((title["left"] + title["right"]) / 2 - 400) <= 1
-        assert _box(page, "#header-home .header-nav-label")["width"] <= 1
+        assert _box(page, "#header-bible .header-nav-label")["width"] <= 1
         assert page.get_by_role("link", name="성서", exact=True).count() == 1
-        assert page.locator("#header-home").get_attribute("title") == "성서"
+        assert page.locator("#header-bible").get_attribute("title") == "성서"
+        assert page.locator("#header-home").get_attribute("title") == "홈"
     finally:
         ctx.close()
 
@@ -172,9 +176,9 @@ def test_wide_desktop_keeps_the_full_title_and_labels(desktop_context):
     _open_chapter(page, "1thess/5")
     page.wait_for_timeout(300)
     assert not page.evaluate("() => document.getElementById('page-title').classList.contains('compact')")
-    assert _box(page, "#header-home .header-nav-label")["width"] > 10
+    assert _box(page, "#header-bible .header-nav-label")["width"] > 10
     # 글자가 보이는 탭에는 같은 이름의 도움말을 한 번 더 달지 않는다
-    assert page.evaluate("() => [...document.querySelectorAll('.header-nav-link')].map((a) => a.getAttribute('title'))") == [None, None, None]
+    assert page.evaluate("() => [...document.querySelectorAll('.header-nav-link')].map((a) => a.getAttribute('title'))") == [None] * 4
 
 
 def test_top_bar_controls_are_hidden_on_mobile(mobile_context):
@@ -183,7 +187,7 @@ def test_top_bar_controls_are_hidden_on_mobile(mobile_context):
     _open_chapter(page)
     assert not page.locator("#header-nav").is_visible()
     assert not page.locator("#header-actions").is_visible()
-    assert page.locator("#tab-bar [data-tab='home']").is_visible()
+    assert page.locator("#tab-bar [data-tab='bible']").is_visible()
     assert page.locator("#page-title").is_visible()
 
 
@@ -197,7 +201,7 @@ def _panel_buttons(page):
 
 
 @pytest.mark.parametrize("path, ready", [
-    ("", ".book-list"), ("calendar/2026-12", ".cal-grid"), ("lectionary/2026-12-24", ".lect-day"),
+    ("", "#app > .home"), ("old_testament", ".book-list"), ("calendar/2026-12", ".cal-grid"), ("lectionary/2026-12-24", ".lect-day"),
     ("search?q=%EC%82%AC%EB%9E%91", "#app"),
 ])
 def test_bookmark_tab_opens_the_panel_on_any_screen(desktop_context, path, ready):

@@ -1,0 +1,503 @@
+"""E2E: 홈(ADR-090 §5, §6). 앱을 「/」로 열면 보이는 첫 화면이다.
+
+Covers:
+  - 인사말: 세례명이 없으면 「Via Media」, 있으면 「그레고리님에게 평화를」(문장 부호 없음, 사용자 결정 2026-12-23)
+  - 기도의 단추: 시각표(ADR-090 §6, ADR-066 §2, ADR-074 §1)를 설정 「전례/예식문 보기」의 두 값으로, 단추의 글과 주소까지.
+    홈을 보는 동안 시각이 바뀌면 단추가 바뀐다. 320×568(아이폰 SE)에서 스크롤하지 않고 단추 전체가 보인다
+  - 히어로의 날짜(누르면 캘린더), 전례일의 이름과 전례색의 점(교회력 모듈을 받은 뒤 채운다), 오늘의 절기 색(`data-hero`)
+  - 읽던 위치: 읽던 책의 카드가 성서 목록의 그 책과 같은 곳으로 간다. 앱에서 장을 읽으면 그 책이 먼저다. 없으면 한 줄 안내
+  - 최근 북마크: 저장한 때가 늦은 셋과 첫 절의 본문 한 줄, 「모두 보기」. 없으면 한 줄 안내
+  - 설정 단추(작은 화면): `/settings`를 열고 홈 탭이 켜져 있다. 없앤 설정 「시작 화면」, 「읽던 페이지에서 시작」은 설정에 없다(ADR-090 §4)
+  - 홈 탭: 홈에서 누르면 맨 위로. 성서 탭은 다른 탭에서 돌아오면 본 장과 그 스크롤이다(탭 기억의 나머지는 test_tabbar.py)
+  - `theme-color`: 홈에서는 `--home-top`, 다른 화면에서는 `--bg`(ADR-088 §8). 작은 화면의 홈에는 제목 표시줄이 보이지 않는다
+  - 큰 화면(1280×800): 설정 단추를 숨기고 상단 바의 「홈」에 aria-current
+  - 성서 목록에는 이어 읽기 배너가 없다(ADR-090 §7)
+"""
+
+import datetime
+import json
+
+import pytest
+
+from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
+
+KST = datetime.timezone(datetime.timedelta(hours=9))
+# 대림 4주일(일요일). 그날의 절기는 대림절이다
+DAY = datetime.date(2026, 12, 20)
+
+PRAYERS = "() => [...document.querySelectorAll('.home-prayers .home-prayer')].map((a) => [a.dataset.prayer, a.textContent, a.getAttribute('href')])"
+
+# 설정 「전례/예식문 보기」가 예식문 전체(rite)일 때와 독서만(readings)일 때의 단추(ADR-090 §6)
+RITE = {
+    "eucharist": ["eucharist", "감사성찬례", "/lectionary?rite=1"],
+    "morning": ["morning", "아침기도", "/lectionary?office=morning&rite=1"],
+    "midday": ["midday", "낮기도", "/lectionary?office=midday"],
+    "evening": ["evening", "저녁기도", "/lectionary?office=evening&rite=1"],
+    "compline": ["compline", "밤기도", "/lectionary?office=compline"],
+}
+READINGS = {
+    "eucharist": ["eucharist", "감사성찬례 독서", "/lectionary"],
+    "morning": ["morning", "아침기도", "/lectionary?office=morning"],
+    "evening": ["evening", "저녁기도", "/lectionary?office=evening"],
+}
+
+
+def _at(hour, minute=0, second=0, day=DAY):
+    return datetime.datetime.combine(day, datetime.time(hour, minute, second), tzinfo=KST)
+
+
+def _context(browser, *, size=None, touch=True, script=""):
+    """KST의 휴대폰(기본) 컨텍스트. `script`는 저장소를 비운 뒤 이어서 실행한다(conftest `CLEAR_APP_STORAGE`의 주석)."""
+    if size is None:
+        ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, has_touch=touch, is_mobile=touch,
+                                  timezone_id="Asia/Seoul")
+    else:
+        ctx = browser.new_context(viewport=size, timezone_id="Asia/Seoul", has_touch=touch, is_mobile=touch,
+                                  **({"user_agent": IPHONE_UA} if touch else {}))
+    ctx.add_init_script(CLEAR_APP_STORAGE + script)
+    return ctx
+
+
+def _open_home(page, when=None):
+    page.clock.set_fixed_time(when or _at(12))
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    page.wait_for_selector("#app > .home .home-prayer")
+
+
+def _office_body(value):
+    return f"localStorage.setItem('bible-office-body', {json.dumps(value)});"
+
+
+# ── 인사말 ──
+
+
+def test_greeting_is_the_app_name_without_a_baptismal_name(browser):
+    ctx = _context(browser)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        assert page.locator(".home-greeting-text").inner_text() == "Via Media"
+        assert page.evaluate("() => document.documentElement.classList.contains('home-view')")
+        assert page.locator("#page-title").inner_text() == "홈"
+    finally:
+        ctx.close()
+
+
+def test_greeting_names_the_baptismal_saint(browser):
+    """설정 「세례명」에서 고른 성인의 이름(sanctoral.json `name`)으로 부르고 문장 부호를 붙이지 않는다(ADR-090 §5)."""
+    ctx = _context(browser, script="localStorage.setItem('bible-baptismal-saint', '24qpmc');")
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.wait_for_function("() => document.querySelector('.home-greeting-text').textContent !== ''")
+        assert page.locator(".home-greeting-text").inner_text() == "그레고리님에게 평화를"
+    finally:
+        ctx.close()
+
+
+# ── 기도의 단추 ──
+
+
+@pytest.mark.parametrize("hour,minute,want", [
+    (0, 0, ["compline"]),
+    (4, 59, ["compline"]),
+    (5, 0, ["eucharist", "morning"]),
+    (9, 59, ["eucharist", "morning"]),
+    (10, 0, ["eucharist"]),
+    (11, 0, ["eucharist", "midday"]),
+    (13, 59, ["eucharist", "midday"]),
+    (14, 0, ["eucharist"]),
+    (16, 59, ["eucharist"]),
+    (17, 0, ["evening"]),
+    (20, 59, ["evening"]),
+    (21, 0, ["compline"]),
+], ids=lambda v: v if isinstance(v, int) else None)
+def test_prayer_buttons_follow_the_hour_with_the_rite(browser, hour, minute, want):
+    """예식문 전체: 0시부터 5시 전 밤기도, 5시부터 10시 전 감사성찬례와 아침기도, 10시부터 해 질 때(설정을 끄면 17시)까지 감사성찬례(11시부터
+    14시 전은 낮기도도), 21시 전까지 저녁기도, 그 뒤 밤기도(ADR-090 §6)."""
+    ctx = _context(browser, script=_office_body("rite"))
+    try:
+        page = ctx.new_page()
+        _open_home(page, _at(hour, minute))
+        assert page.evaluate(PRAYERS) == [RITE[t] for t in want]
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("hour,want", [
+    (3, ["morning"]),
+    (7, ["eucharist", "morning"]),
+    (12, ["eucharist"]),
+    (18, ["evening"]),
+    (22, ["evening"]),
+])
+def test_prayer_buttons_follow_the_hour_with_readings_only(browser, hour, want):
+    """독서만: 밤기도와 낮기도가 없어 새벽은 아침기도, 밤은 저녁기도다. 감사성찬례는 「감사성찬례 독서」이고 주소에 형식을 적지 않는다."""
+    ctx = _context(browser, script=_office_body("readings"))
+    try:
+        page = ctx.new_page()
+        _open_home(page, _at(hour))
+        assert page.evaluate(PRAYERS) == [READINGS[t] for t in want]
+    finally:
+        ctx.close()
+
+
+@pytest.mark.real_office_body
+def test_prayer_buttons_use_the_rite_by_default(browser):
+    """설정 「전례/예식문 보기」의 처음 값은 예식문 전체다(ADR-086 §1)."""
+    ctx = _context(browser)
+    try:
+        page = ctx.new_page()
+        _open_home(page, _at(7))
+        assert page.evaluate(PRAYERS) == [RITE["eucharist"], RITE["morning"]]
+    finally:
+        ctx.close()
+
+
+def test_prayer_buttons_change_while_home_is_shown(browser):
+    """홈을 보는 동안 시각이 바뀌면 1분 안에 단추가 바뀐다(ADR-090 §6)."""
+    ctx = _context(browser, script=_office_body("rite"))
+    try:
+        page = ctx.new_page()
+        page.clock.install(time=_at(16, 59, 30))
+        page.goto(f"{BASE_URL}/")
+        wait_app_ready(page)
+        page.wait_for_selector("#app > .home .home-prayer")
+        assert page.evaluate(PRAYERS) == [RITE["eucharist"]]
+        page.clock.run_for(61_000)
+        assert page.evaluate(PRAYERS) == [RITE["evening"]]
+    finally:
+        ctx.close()
+
+
+def test_prayer_button_opens_todays_lectionary(browser):
+    ctx = _context(browser, script=_office_body("rite"))
+    try:
+        page = ctx.new_page()
+        _open_home(page, _at(18))
+        page.locator(".home-prayer[data-prayer='evening']").click()
+        page.wait_for_url(f"{BASE_URL}/lectionary?office=evening&rite=1")
+        page.wait_for_selector("#tab-bar [data-tab='calendar'][aria-current='page']")
+    finally:
+        ctx.close()
+
+
+def test_prayer_buttons_fit_the_first_screen_at_320(browser):
+    """폭 320px, 높이 568px(아이폰 SE)에서 단추 둘이 스크롤하지 않고 모두 보이고, 탭 바에 가리지 않는다."""
+    ctx = _context(browser, size={"width": 320, "height": 568}, script=_office_body("rite"))
+    try:
+        page = ctx.new_page()
+        _open_home(page, _at(7))
+        page.wait_for_function("() => document.documentElement.classList.contains('launch-done')")
+        boxes = page.evaluate("""() => {
+            const dock = document.getElementById('tab-dock').getBoundingClientRect().top;
+            return { scrollY: window.scrollY, dock, inner: innerWidth, buttons: [...document.querySelectorAll('.home-prayer')].map((a) => {
+                const r = a.getBoundingClientRect();
+                return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width };
+            }) };
+        }""")
+        assert boxes["scrollY"] == 0
+        assert len(boxes["buttons"]) == 2, boxes
+        for b in boxes["buttons"]:
+            assert b["top"] >= 0 and b["bottom"] <= boxes["dock"], boxes
+            assert b["left"] >= 0 and b["right"] <= boxes["inner"], boxes
+        # 단추가 둘이면 크기가 같다(ADR-090 §6)
+        assert abs(boxes["buttons"][0]["width"] - boxes["buttons"][1]["width"]) < 1, boxes
+    finally:
+        ctx.close()
+
+
+# ── 히어로 ──
+
+
+def test_hero_date_day_name_and_colour(browser):
+    """날짜와 요일(누르면 캘린더), 교회력 모듈을 받은 뒤 채우는 전례일의 이름과 전례색의 점, 오늘의 절기 색(ADR-090 §5)."""
+    ctx = _context(browser)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        assert page.locator(".home-top").get_attribute("data-hero") == "advent"
+        date = page.locator("a.home-date")
+        assert date.get_attribute("href") == "/calendar"
+        assert date.inner_text().startswith("12월 20일 일요일")
+        page.wait_for_function("() => document.querySelector('.home-day-name').textContent !== ''")
+        assert page.locator(".home-day-name").inner_text() == "대림 4주일"
+        dot = page.locator(".home-day-dot")
+        assert dot.is_visible()
+        assert "lit-swatch--" in dot.get_attribute("class")
+        # 색은 점으로만 보이므로 이름을 읽어 준다
+        assert page.locator(".home-day-name").get_attribute("aria-label").startswith("대림 4주일, ")
+        date.click()
+        page.wait_for_function("() => location.pathname.startsWith('/calendar')")
+    finally:
+        ctx.close()
+
+
+# ── 읽던 위치 ──
+
+
+def test_reading_place_card_goes_where_the_book_list_goes(browser):
+    """읽던 책의 카드는 성서 목록의 그 책과 같은 주소로 간다(ADR-090 §5, ADR-069 §4)."""
+    seed = "localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));"
+    ctx = _context(browser, script=seed)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        cards = page.locator(".home-places a.home-place")
+        assert cards.count() == 1
+        card = cards.first
+        assert card.locator(".home-place-book").inner_text() == "요한의 복음서"
+        assert card.locator(".home-place-chapter").inner_text() == "3장"
+        href = card.get_attribute("href")
+        assert page.locator(".home-places .home-empty").count() == 0
+
+        page.evaluate("navigate('/new_testament')")
+        page.wait_for_selector(".book-list")
+        assert page.locator(".book-list a[href^='/john/']").first.get_attribute("href") == href
+
+        page.evaluate("navigate('/')")
+        page.wait_for_selector("#app > .home a.home-place")
+        page.locator("a.home-place").first.click()
+        page.wait_for_function(f"() => location.pathname + location.search === {json.dumps(href)}")
+        page.wait_for_selector("article.chapter-text .verse")
+    finally:
+        ctx.close()
+
+
+def test_book_read_last_comes_first(browser):
+    """앱에서 장을 읽으면 홈에 그 책의 카드가 맨 앞에 생긴다(마지막에 읽은 책이 먼저, ADR-090 §5)."""
+    seed = "localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));"
+    ctx = _context(browser, script=seed)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.evaluate("navigate('/gen/2')")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.wait_for_function("() => (JSON.parse(localStorage.getItem('bible-last-read') || 'null') || {}).bookId === 'gen'")
+        page.locator("#tab-bar [data-tab='home']").click()
+        page.wait_for_selector("#app > .home a.home-place")
+        first = page.locator("a.home-place").first
+        assert first.locator(".home-place-book").inner_text() == "창세기"
+        assert first.locator(".home-place-chapter").inner_text() == "2장"
+    finally:
+        ctx.close()
+
+
+def test_empty_home_shows_one_line_for_each_section(browser):
+    ctx = _context(browser)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        assert page.locator(".home-places .home-empty").inner_text() == "성서를 읽으면 책마다 읽던 곳이 여기에 보입니다"
+        assert page.locator(".home-bookmarks .home-empty").inner_text() == "저장한 북마크가 여기에 보입니다"
+        assert page.locator(".home-place, .home-bookmark, .home-all").count() == 0
+    finally:
+        ctx.close()
+
+
+# ── 최근 북마크 ──
+
+
+def _bm(i, book, chapter, verse, created):
+    return {"type": "bookmark", "id": f"bm-{i}", "bookId": book, "chapter": chapter, "verseSpec": verse, "createdAt": created}
+
+
+BOOKMARKS = [
+    _bm(1, "gen", 1, "all", 1_000),
+    {"type": "folder", "id": "f-1", "name": "폴더", "expanded": False, "children": [_bm(2, "john", 3, "16", 4_000)]},
+    _bm(3, "ps", 23, "1", 2_000),
+    _bm(4, "rom", 8, "28", 3_000),
+]
+
+
+def _save_bookmarks_and_redraw(page, tree):
+    """북마크를 저장하고 홈을 다시 그린다. 다시 불러오면 컨텍스트의 초기화 스크립트(`CLEAR_APP_STORAGE`)가 저장소를 비우므로 라우터로 다녀온다."""
+    page.evaluate(f"() => window.syncStoreV2.saveBookmarks({json.dumps(tree)})")
+    page.evaluate("navigate('/old_testament')")
+    page.wait_for_selector(".book-list")
+    page.evaluate("navigate('/')")
+    page.wait_for_selector("#app > .home a.home-bookmark")
+
+
+def test_recent_bookmarks_show_the_three_newest_with_text(browser):
+    """저장한 때가 늦은 셋(폴더 안의 것도 센다)과 첫 절의 본문 한 줄. 누르면 그 절이다(ADR-090 §5)."""
+    ctx = _context(browser)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        _save_bookmarks_and_redraw(page, BOOKMARKS)
+        page.wait_for_function("() => [...document.querySelectorAll('.home-bookmark-text')].every((t) => t.textContent !== '')")
+        rows = page.evaluate("""() => [...document.querySelectorAll('a.home-bookmark')].map((a) => [
+            a.getAttribute('href'), a.querySelector('.home-bookmark-ref').textContent, a.querySelector('.home-bookmark-text').textContent])""")
+        assert [r[0] for r in rows] == ["/john/3/16", "/rom/8/28", "/ps/23/1"], rows
+        assert rows[0][2].startswith("하느님은 이 세상을 극진히 사랑하셔서"), rows
+        assert rows[1][2].startswith("하느님을 사랑하는 사람들"), rows
+        assert rows[2][2].startswith("야훼는 나의 목자"), rows
+        assert all(r[1] for r in rows), rows
+        assert page.locator(".home-all").get_attribute("href") == "/bookmarks"
+        page.locator(".home-all").click()
+        page.wait_for_url(f"{BASE_URL}/bookmarks")
+
+        page.go_back()
+        page.wait_for_selector("#app > .home a.home-bookmark")
+        page.locator("a.home-bookmark").first.click()
+        page.wait_for_url(f"{BASE_URL}/john/3/16")
+    finally:
+        ctx.close()
+
+
+def test_snippet_drops_the_paragraph_mark(browser):
+    """본문 한 줄에는 단락 기호(¶)가 없다. 창세기 1:1은 「¶ 한처음에」로 시작한다."""
+    ctx = _context(browser)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        _save_bookmarks_and_redraw(page, [BOOKMARKS[0]])
+        page.wait_for_function("() => document.querySelector('.home-bookmark-text')?.textContent !== ''")
+        assert page.locator(".home-bookmark-text").inner_text() == "한처음에 하느님께서 하늘과 땅을 지어내셨다."
+    finally:
+        ctx.close()
+
+
+# ── 설정 단추, 탭, 화면의 틀 ──
+
+
+def test_settings_link_opens_settings_in_the_home_tab_without_the_removed_rows(browser):
+    """설정 단추(프로필 메뉴가 생기기 전 자리, ADR-090 §1)는 `/settings`를 열고 홈 탭이 켜져 있다. 없앤 설정은 없다(ADR-090 §4)."""
+    ctx = _context(browser)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        link = page.locator("a.home-settings")
+        assert link.get_attribute("href") == "/settings" and link.get_attribute("aria-label") == "설정"
+        link.click()
+        page.wait_for_url(f"{BASE_URL}/settings")
+        page.wait_for_selector("#tab-bar [data-tab='home'][aria-current='page']")
+        page.get_by_role("switch", name="절기 바탕색").wait_for()
+        assert page.get_by_text("시작 화면", exact=True).count() == 0
+        assert page.get_by_text("읽던 페이지에서 시작", exact=True).count() == 0
+        assert page.get_by_role("switch", name="읽던 페이지에서 시작").count() == 0
+        assert page.evaluate("() => [...document.querySelectorAll('#app h2, #app h3')].map((h) => h.textContent.trim())").count("시작") == 0
+    finally:
+        ctx.close()
+
+
+def test_home_tab_on_home_scrolls_to_the_top(browser):
+    """이미 홈이면 홈 탭은 맨 위로 올린다(ADR-090 §3)."""
+    ctx = _context(browser, size={"width": 390, "height": 500})
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        _save_bookmarks_and_redraw(page, BOOKMARKS)
+        page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+        page.wait_for_function("() => window.scrollY > 50")
+        page.locator("#tab-bar [data-tab='home']").click()
+        page.wait_for_function("() => window.scrollY === 0", timeout=3_000)
+        assert page.evaluate("() => location.pathname") == "/"
+    finally:
+        ctx.close()
+
+
+def test_bible_tab_brings_back_the_chapter_and_its_scroll(browser):
+    """성서 탭은 다른 탭(홈)에서 누르면 마지막으로 본 장과 그 스크롤로 돌아간다(ADR-090 §3)."""
+    ctx = _context(browser)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.locator("#tab-bar [data-tab='bible']").click()
+        page.wait_for_url(f"{BASE_URL}/old_testament")
+        page.evaluate("navigate('/gen/1')")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.evaluate("() => window.scrollTo({ top: 1200, behavior: 'instant' })")   # html의 scroll-behavior: smooth를 피한다(test_tabbar.py)
+        page.wait_for_timeout(400)
+        y = page.evaluate("() => window.scrollY")
+        assert y > 1000
+        # 아래로 스크롤하면 탭 바가 성서 탭 원 하나로 접힌다. 그 원을 누르면 옮기지 않고 펼친다(ADR-090 §1, ADR-030 P4)
+        page.wait_for_selector("#tab-dock.collapsed")
+        page.locator("#tab-bar [data-tab='bible']").click()
+        page.wait_for_selector("#tab-dock:not(.collapsed)")
+        page.wait_for_timeout(400)
+        assert page.evaluate("() => location.pathname") == "/gen/1"
+        page.locator("#tab-bar [data-tab='home']").click()
+        page.wait_for_selector("#app > .home")
+        page.locator("#tab-bar [data-tab='bible']").click()
+        page.wait_for_url(f"{BASE_URL}/gen/1")
+        page.wait_for_function(f"() => Math.abs(window.scrollY - {y}) <= 2", timeout=5_000)
+    finally:
+        ctx.close()
+
+
+_THEME = """(name) => ({
+    meta: document.querySelector('meta[name="theme-color"]').content,
+    want: getComputedStyle(document.documentElement).getPropertyValue(name).trim(),
+})"""
+
+
+def test_theme_color_is_the_home_top_on_home(browser):
+    """`theme-color`는 홈에서 홈의 맨 위 색(`--home-top`)이고 다른 화면에서는 바탕(`--bg`)이다(ADR-088 §8, ADR-090 §5)."""
+    ctx = _context(browser)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.wait_for_function("() => document.documentElement.classList.contains('launch-done')")
+        home = page.evaluate(_THEME, "--home-top")
+        assert home["meta"] == home["want"] and home["want"], home
+        bg = page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()")
+        assert bg != home["want"]
+        page.evaluate("navigate('/old_testament')")
+        page.wait_for_selector(".book-list")
+        other = page.evaluate(_THEME, "--bg")
+        assert other["meta"] == other["want"], other
+        assert not page.evaluate("() => document.documentElement.classList.contains('home-view')")
+        page.locator("#tab-bar [data-tab='home']").click()
+        page.wait_for_selector("#app > .home")
+        assert page.evaluate(_THEME, "--home-top")["meta"] == home["want"]
+    finally:
+        ctx.close()
+
+
+def test_small_home_hides_the_title_bar(browser):
+    """휴대폰의 홈에는 제목 표시줄이 보이지 않는다. 제목은 스크린 리더에 남는다(ADR-090 §5)."""
+    ctx = _context(browser)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        clip = "() => getComputedStyle(document.getElementById('app-header')).clipPath"
+        assert page.evaluate(clip) == "inset(50%)"
+        assert page.get_by_role("heading", name="홈", level=1).count() == 1
+        page.evaluate("navigate('/old_testament')")
+        page.wait_for_selector(".book-list")
+        assert page.evaluate(clip) == "none"
+        assert page.locator("#app-header").bounding_box()["height"] > 30
+    finally:
+        ctx.close()
+
+
+def test_large_screen_hides_the_settings_link_and_marks_the_home_tab(browser):
+    """큰 화면은 상단 바의 설정 단추를 쓰므로 홈의 설정 단추를 숨기고, 상단 바의 「홈」이 지금 화면이다(ADR-090 §1)."""
+    ctx = _context(browser, size={"width": 1280, "height": 800}, touch=False)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        assert not page.locator(".home-settings").is_visible()
+        assert page.locator("#header-home").get_attribute("aria-current") == "page"
+        assert page.locator("#header-bible").get_attribute("aria-current") is None
+        assert page.locator("#app-header").is_visible()
+        assert page.locator(".home-greeting-text").inner_text() == "Via Media"
+    finally:
+        ctx.close()
+
+
+def test_book_list_has_no_resume_banner(browser):
+    """성서 목록에는 이어 읽기 알약과 배너가 없다. 홈의 읽던 위치가 대신한다(ADR-090 §7)."""
+    seed = "localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));"
+    ctx = _context(browser, script=seed)
+    try:
+        page = ctx.new_page()
+        page.goto(f"{BASE_URL}/old_testament")
+        wait_app_ready(page)
+        page.wait_for_selector(".book-list")
+        assert page.locator(".resume-banner, #resume-banner-slot").count() == 0
+    finally:
+        ctx.close()

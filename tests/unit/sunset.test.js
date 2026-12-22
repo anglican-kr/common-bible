@@ -122,3 +122,57 @@ test("eveningCaption: 네 경우의 글", () => {
   assert.equal(ctx.eveningCaption({ minutes: 1020, why: "zone" }), "오늘 오후 5시부터. 시간대가 바뀌었습니다");
   assert.equal(ctx.eveningCaption({ minutes: 1020, why: "range" }), "오늘 오후 5시부터. 오늘은 해 지는 시각을 쓸 수 없습니다");
 });
+
+// ── officeTabAt, homePrayersAt(ADR-074 §1, ADR-090 §6) ──
+// 시각은 자정부터의 분이다. 저녁기도를 여는 시각을 주지 않으면 17시다
+const H = (h) => h * 60;
+const same = (a, b) => assert.deepEqual(plain(a), b);
+
+
+test("officeTabAt: 독서만이면 0시부터 아침기도, 10시부터 감사성찬례, 17시부터 저녁기도다(ADR-066 §1, ADR-074 §1)", () => {
+  same([0, 9, 10, 16, 17, 23].map((h) => seoul.ctx.officeTabAt(H(h))), ["morning", "morning", null, null, "evening", "evening"]);
+});
+
+test("officeTabAt: 예식문 전체이면 21시부터 밤기도이고, 독서만이면 그대로 저녁기도다(ADR-068 §2)", () => {
+  same([[20, true], [21, true], [23, true], [21, false], [23, false], [5, true], [9, true], [10, true], [16, true], [17, true]]
+    .map(([h, rite]) => seoul.ctx.officeTabAt(H(h), rite)),
+  ["evening", "compline", "compline", "evening", "evening", "morning", "morning", null, null, "evening"]);
+});
+
+test("officeTabAt: 예식문 전체이면 11시부터 13시 59분까지 낮기도이고, 독서만이면 감사성찬례다(ADR-071 §2)", () => {
+  const hours = [9, 10, 11, 12, 13, 14, 16, 17];
+  same(hours.map((h) => seoul.ctx.officeTabAt(H(h), true)), ["morning", null, "midday", "midday", "midday", null, null, "evening"]);
+  same(hours.map((h) => seoul.ctx.officeTabAt(H(h), false)), ["morning", null, null, null, null, null, null, "evening"]);
+  same([H(14) - 1, H(14)].map((m) => seoul.ctx.officeTabAt(m, true)), ["midday", null]);
+});
+
+test("officeTabAt: 자정부터 5시 전까지 예식문 전체이면 밤기도, 독서만이면 아침기도(ADR-074 §1)", () => {
+  same([0, 299, 300].map((m) => seoul.ctx.officeTabAt(m, true)), ["compline", "compline", "morning"]);
+  same([0, 299, 300].map((m) => seoul.ctx.officeTabAt(m, false)), ["morning", "morning", "morning"]);
+});
+
+test("officeTabAt: 해 질 때부터 저녁기도(ADR-074 §1)", () => {
+  same([1195, 1196, 1259, 1260].map((m) => seoul.ctx.officeTabAt(m, true, 1196)), [null, "evening", "evening", "compline"]);
+  same([1019, 1020].map((m) => seoul.ctx.officeTabAt(m, false)), [null, "evening"]);
+  same([839, 840].map((m) => seoul.ctx.officeTabAt(m, true, 900)), ["midday", null]);
+  same([1033, 1034].map((m) => seoul.ctx.officeTabAt(m, false, 1034)), [null, "evening"]);
+});
+
+test("homePrayersAt: 예식문 전체이면 0시부터 밤기도, 5시부터 감사성찬례와 아침기도, 11시부터 감사성찬례와 낮기도, 해 질 때부터 저녁기도, 21시부터 밤기도(ADR-090 §6)", () => {
+  const at = (m) => seoul.ctx.homePrayersAt(m, true);
+  same([0, H(5) - 1, H(5), H(10) - 1, H(10), H(11), H(14) - 1, H(14), H(17) - 1, H(17), H(21) - 1, H(21), H(24) - 1].map(at), [
+    ["compline"], ["compline"], ["eucharist", "morning"], ["eucharist", "morning"], ["eucharist"], ["eucharist", "midday"], ["eucharist", "midday"],
+    ["eucharist"], ["eucharist"], ["evening"], ["evening"], ["compline"], ["compline"],
+  ]);
+});
+
+test("homePrayersAt: 독서만이면 0시부터 아침기도 하나, 5시부터 둘, 낮기도와 밤기도가 없다(ADR-090 §6)", () => {
+  const at = (m) => seoul.ctx.homePrayersAt(m, false);
+  same([0, H(5) - 1, H(5), H(10), H(12), H(17), H(21), H(23)].map(at), [
+    ["morning"], ["morning"], ["eucharist", "morning"], ["eucharist"], ["eucharist"], ["evening"], ["evening"], ["evening"],
+  ]);
+});
+
+test("homePrayersAt: 해 질 때부터 저녁기도다(ADR-074 §2)", () => {
+  same([1195, 1196].map((m) => seoul.ctx.homePrayersAt(m, true, 1196)), [["eucharist"], ["evening"]]);
+});

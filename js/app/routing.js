@@ -28,6 +28,7 @@ import {
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
   renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, renderLiturgicalLoadFailure,
 } from "./views.js";
+import { renderHome } from "./home.js";
 // The calendar tab and the lectionary view (ADR-038 §1-§3) are not imported
 // here: route() loads them with import() the first time one of their routes
 // opens (openLazyView), so a session that only reads the Bible never loads the
@@ -45,18 +46,17 @@ import {
 // header control, failure screen) lives in views.js. sw.js still precaches all
 // three for offline, and tests/unit/sw.test.js follows these import() calls.
 
-const { _$, clearNode, chapterLabel, isModifiedClick, focusSpotOf, restoreFocusSpot } = window.appHelpers;
+const { _$, clearNode, chapterLabel, isModifiedClick, focusSpotOf, restoreFocusSpot, APP_NAME } = window.appHelpers;
 const { barBottom } = window.appBars;
 const {
-  START_PAGES, loadStartupBehavior, loadStartPage, loadReadingPosition, saveReadingPosition, loadBookOrder,
+  loadReadingPosition, saveReadingPosition, loadBookOrder,
   loadLectionaryAltShow, loadParish, loadBaptismalSaint, loadOfficeBody, loadOfficeCanticles,
 } = window.appStorage;
-const { dismissLaunchScreen } = window.appSettings;
+const { dismissLaunchScreen, updateThemeMetaColor } = window.appSettings;
 const { readingContext } = window;
 
 // DOM anchors. Redeclared locally so routing.js is self-contained.
 const $app = _$("app");
-const $resumeBannerSlot = _$("resume-banner-slot");
 const $divisionTabsSlot = _$("division-tabs-slot");
 const $lectTabsSlot = _$("lect-tabs-slot");
 const $searchInput = /** @type {HTMLInputElement} */ (_$("search-input"));
@@ -68,7 +68,19 @@ const $searchBar = _$("search-bar");
 let _scrollTrackCleanup = null;
 /** Runs a scroll-stop still waiting on its timer now, and keeps tracking. @type {(() => void) | null} */
 let _scrollTrackFlush = null;
-let _isInitialLoad = true;
+/** Whether `<html>` carries `home-view` (setHomeView). */
+let _homeShown = false;
+
+/**
+ * 홈의 모습(`<html class="home-view">`, ADR-090 §5)을 켜고 끈다. 바뀔 때만 `theme-color`를 다시 맞춘다.
+ * @param {boolean} on
+ */
+function setHomeView(on) {
+  if (on === _homeShown) return;
+  _homeShown = on;
+  document.documentElement.classList.toggle("home-view", on);
+  updateThemeMetaColor();
+}
 // ADR-031: route() 호출마다 증가. 리다이렉트(books→resume 등)로 route 가 재진입하면
 // 바깥 호출의 finally(onRouteEnd 스크롤 복원)가 이미 낡았음을 알도록 시퀀스로 검사한다.
 let _routeSeq = 0;
@@ -236,7 +248,8 @@ function startScrollTracking(bookId, chapter) {
 /** @returns {Route} */
 function parsePath() {
   const pathname = location.pathname.replace(/^\//, "");
-  if (!pathname) return { view: "books" };
+  // 「/」는 홈이다(ADR-090 §2). 성서 목록은 구분 주소(`/old_testament` 등)로 연다
+  if (!pathname) return { view: "home" };
 
   const query = new URLSearchParams(location.search || "");
 
@@ -492,7 +505,7 @@ function updatePageMeta(opts = {}) {
 // ── BEGIN PAGE_VIEW ──
 /** 문서 제목: 화면의 제목 뒤에 앱 이름을 붙인다. 제목이 없으면 앱 이름이다. @param {string} [title] @returns {string} */
 function fullTitleOf(title) {
-  return title ? `${title} — 공동번역성서` : "공동번역성서";
+  return title ? `${title} — ${APP_NAME}` : APP_NAME;
 }
 
 // Visits drawn but not yet handed to the tag: `trackPageView` waits for an idle callback, `flushPageViews` sends them at
@@ -559,6 +572,8 @@ function sendPageView(params) {
  * @param {number} [chapter]  `"no-chapter"`의 장 번호
  */
 function showBibleFailure(kind, book, pageView, chapter) {
+  // 홈을 그리지 못했을 때(성서 목록을 받지 못함)의 실패 화면에는 제목 표시줄이 있어야 한다
+  setHomeView(false);
   updatePageMeta({ title: renderBibleFailure(kind, book, chapter) });
   dismissLaunchScreen();
   trackPageView(pageView);
@@ -591,9 +606,10 @@ async function loadViewModule(load) {
 // calendar.js's own imports resolve (5 requests instead of 3 — PR #355 2nd review, known-issues §13), so there the
 // group saves nothing. tests/unit/sw.test.js reads these lists — each must be exactly the first module's static
 // imports minus the boot graph, and every specifier a string literal (it follows them to check the offline precache).
-const loadCalendarView = () => Promise.all([
+const loadCalendarModule = () => Promise.all([
   import("./calendar.js"), import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"), import("./eucharist-rite.js"),
-]).then(([mod]) => mod.renderCalendarView);
+]).then(([mod]) => mod);
+const loadCalendarView = () => loadCalendarModule().then((mod) => mod.renderCalendarView);
 const loadLectionaryView = () => Promise.all([
   import("./lectionary.js"), import("./liturgical-engine.js"), import("./office-engine.js"), import("./eucharist-rite.js"),
 ]).then(([mod]) => mod.renderLectionaryView);
@@ -642,16 +658,6 @@ async function openLazyView(view, load, parsed, isStale) {
   }
 }
 
-/**
- * 앱을 새로 여는 탐색인가 — 새로고침과 뒤로 가기로 다시 불러온 페이지는 아니다. 그때는 보던 화면에 머문다(사용자 결정 2026-11-06, ADR-041 §2).
- * 자동 새로고침(서비스 워커 교체)과 당겨서 새로고침도 `reload`로 온다.
- * @returns {boolean}
- */
-function isFreshLaunch() {
-  const nav = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType("navigation")[0]);
-  return nav?.type !== "reload" && nav?.type !== "back_forward";
-}
-
 // 지금 화면을 그릴 때 읽은 설정. 동기화로 받은 값이 화면을 바꾸는지 redrawIfSyncedSettingsChanged가 이 값과 견준다.
 // The reading record is kept as the object (loadReading parses a fresh copy) and compared with sameReading, which
 // ignores key order: a merge rebuilds the record's keys in its own order. Only the part the book list's links depend
@@ -680,6 +686,10 @@ function redrawIfSyncedSettingsChanged() {
         || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)))
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
     // 전례일 줄의 날짜 링크는 설정 「전례/예식문 보기」의 형식을 싣는다(ADR-086 §1)
+    // 홈은 세례명(인사말), 설정 「전례/예식문 보기」(기도 단추), 읽기 기록(읽던 위치)을 쓴다(ADR-090 §5, §6)
+    : here.view === "home" ? loadBaptismalSaint() !== _drawnWith.saint || loadOfficeBody() !== _drawnWith.officeBody
+      || loadOfficeCanticles() !== _drawnWith.officeCanticles
+      || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)
     : (here.view === "search" && here.query !== "" && (parishChanged || loadOfficeBody() !== _drawnWith.officeBody))
       || ($app.querySelector(".book-list") !== null && (loadBookOrder() !== _drawnWith.bookOrder
         // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
@@ -709,8 +719,6 @@ async function route(opts) {
   }
   const leaving = leavesReading(_shownView, target.view);
   _shownView = target.view;
-  const isInitialLoad = _isInitialLoad;
-  _isInitialLoad = false;
   // 이 route 를 시작한 누름의 자리(위 `_pendingFocusSpot`) — await 앞에서 꺼내 비운다.
   const focusSpot = _pendingFocusSpot;
   _pendingFocusSpot = null;
@@ -738,9 +746,10 @@ async function route(opts) {
   _drawnWith = drawnSettings();
   _placeHold?.abort();
   _placeHold = null;
-  clearNode($resumeBannerSlot);
   // 성서 목록 안에서 옮기면(구분 탭, 뒤로 가기) 새 탭 줄의 밑줄이 앞 탭의 자리에서 미끄러진다(ADR-024 §1). 비우기 전에 그 자리를 적는다
-  holdDivisionUnderline(target.view === "books" || target.view === "division");
+  holdDivisionUnderline(target.view === "division");
+  // 홈은 제목 표시줄과 바탕, `theme-color`가 다르다(ADR-090 §5, ADR-088 §2, §8). 그리기를 기다리지 않고 바로 바꾼다
+  setHomeView(target.view === "home");
   clearNode($divisionTabsSlot);
   // 전례독서의 탭 줄은 그 화면 안에서 옮기는 동안(날짜, 탭) 그대로 둔다. 여기서 비우면 새 화면을 그릴 때까지 상단 바가 탭 줄만큼 낮아졌다가
   // 다시 높아진다. 새 화면이 탭을 다시 그리고, 실패 화면은 비운다(views.js `commitLiturgicalTitle`)
@@ -926,28 +935,13 @@ async function route(opts) {
       return;
     }
 
-    // 시작 화면 — 앱을 「/」로 새로 열 때만 적용한다. 그 뒤에 탭이나 뒤로 가기로 오는 「/」는 성서 목록이다(사용자 결정 2026-11-05).
-    if (view === "books" && isInitialLoad && isFreshLaunch()) {
-      const { path } = START_PAGES[loadStartPage()];
-      if (path !== "/") {
-        navigate(path);
-        return;
-      }
-    }
-
     const books = await loadBooks();
     if (isStale()) return;
 
-    if (view === "books") {
-      if (isInitialLoad && isFreshLaunch() && loadStartupBehavior() === "resume") {
-        const savedPos = loadReadingPosition();
-        if (savedPos && savedPos.bookId) {
-          navigate(`/${savedPos.bookId}/${savedPos.chapter}?resume=1`);
-          return;
-        }
-      }
-      dismissLaunchScreen(); // Start fade-out immediately
-      renderBookList(books, divisionOrder()[0]);
+    // 홈(ADR-090 §5). 앱을 새로 열면 늘 이 화면이다. 전례일의 이름은 교회력 모듈을 받은 뒤 채운다
+    if (view === "home") {
+      dismissLaunchScreen();
+      renderHome(books, { loadCalendar: loadCalendarModule, keepScroll: opts?.keepNonBlocking === true });
       updatePageMeta();
       trackPageView(pageView);
       return;
@@ -1032,7 +1026,6 @@ async function route(opts) {
       const savedPos = loadReadingPosition();
       // The verse 이어읽기 saved, if it was saved in this chapter
       const savedVerse = savedPos && savedPos.bookId === bookId && savedPos.chapter === chapter ? savedPos.verse : null;
-      const autoRestore = isInitialLoad && loadStartupBehavior() === "resume";
       // A chapter an app update reopened keeps the verse 이어읽기 remembers: the scroll about to be restored is that
       // verse's place, and a page reloaded while hidden gets no scroll event to save it again (ADR-067 §4). It wins over
       // `?at=` below.
@@ -1042,8 +1035,8 @@ async function route(opts) {
       // and scrolling to that verse would undo the restore — scrollUnderBar places the verse again a frame after it.
       const restoring = window.tabHistory?.restoresScroll() ?? false;
       // `?at=` is the verse the book list points to (ADR-069 §4); it wins over the verse 이어읽기 saved here, which
-      // `?resume=1` and the startup resume scroll to.
-      const resumeVerse = restoring ? null : parsed.at ?? ((parsed.resume || autoRestore) && savedVerse ? savedVerse : null);
+      // `?resume=1` scrolls to. A chapter address alone opens the chapter top, at launch too (ADR-090 §4).
+      const resumeVerse = restoring ? null : parsed.at ?? (parsed.resume && savedVerse ? savedVerse : null);
       renderChapter(data, book, {
         highlightQuery: parsed.highlightQuery,
         highlightVerse: parsed.highlightVerse,

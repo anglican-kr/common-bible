@@ -94,7 +94,7 @@ def _open(page, path, ready):
 
 
 @pytest.mark.parametrize("path, ready, button", [
-    ("/", ".book-list", None),
+    ("/old_testament", ".book-list", None),
     ("/gen/1", ".chapter-text .verse", ".title-bookmark-btn"),
     ("/search?q=%EC%82%AC%EB%9E%91", "#search-inpage-bar", None),
     ("/bookmarks", "#app .title-actions, .title-actions", ".title-actions"),

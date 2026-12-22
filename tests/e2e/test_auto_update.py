@@ -88,6 +88,14 @@ def _tab(page, name):
     page.evaluate(f"() => document.querySelector(\"#tab-bar .tab-item[data-tab='{name}']\").click()")
 
 
+def _open_settings_from_home(page):
+    """설정 탭이 없으므로 홈 탭으로 가서 인사말 줄의 설정 단추로 설정을 연다(ADR-090 §1). 설정 화면은 홈 탭에 속한다."""
+    _tab(page, "home")
+    page.wait_for_selector(".home .home-settings")
+    page.locator(".home .home-settings").click()
+    page.wait_for_function("() => window.tabHistory.shownPath() === '/settings'")
+
+
 def _path(page):
     return page.evaluate("() => location.pathname + location.search")
 
@@ -105,8 +113,8 @@ def _restore_key(page):
 
 
 def test_restore_after_update_reload(browser):
-    """긴 장을 1500px까지 읽고 캘린더 탭과 설정 탭에 갔다가 업데이트로 다시 불러오면, 설정 화면이 그대로이고 홈 탭으로 가면
-    읽던 장의 그 자리다. 캘린더 탭의 마지막 화면도 잇는다. 기억은 한 번 읽고 지운다(ADR-067 §4)."""
+    """긴 장을 1500px까지 읽고 캘린더 탭과 설정(홈 탭)에 갔다가 업데이트로 다시 불러오면, 설정 화면이 그대로이고 성서 탭으로 가면
+    읽던 장의 그 자리다(ADR-090 §3). 캘린더 탭의 마지막 화면도 잇는다. 기억은 한 번 읽고 지운다(ADR-067 §4)."""
     ctx = _mobile(browser)
     page = ctx.new_page()
     try:
@@ -115,8 +123,7 @@ def test_restore_after_update_reload(browser):
         _tab(page, "calendar")
         page.wait_for_function("() => window.tabHistory.shownPath().startsWith('/calendar')")
         calendar_path = _path(page)
-        _tab(page, "settings")
-        page.wait_for_function("() => window.tabHistory.shownPath() === '/settings'")
+        _open_settings_from_home(page)
         page.wait_for_selector(".settings-view")
         with page.expect_navigation():
             page.evaluate("() => { window.tabHistory.saveForUpdate(); location.reload(); }")
@@ -124,7 +131,7 @@ def test_restore_after_update_reload(browser):
         assert _path(page) == "/settings"
         assert _restore_key(page) is None
         assert page.evaluate("() => window.tabHistory.lastPath('calendar')") == calendar_path
-        _tab(page, "home")
+        _tab(page, "bible")
         page.wait_for_function(f"() => location.pathname === '{LONG_CHAPTER}'")
         page.wait_for_selector("article.chapter-text .verse")
         _wait_scroll_near(page, 1500)
@@ -274,11 +281,10 @@ def test_plain_reload_keeps_the_launch_screens_fade(browser):
 
 
 def test_update_reload_keeps_the_verse_being_read(browser):
-    """「읽던 페이지에서 시작」을 끈 기기에서 장을 읽다 업데이트로 다시 불러와도, 이어읽기가 기억한 절이 남는다. 가려진 채
+    """장을 읽다 업데이트로 다시 불러와도 이어읽기가 기억한 절이 남는다(장 주소로 열면 그 장의 맨 위다, ADR-090 §4). 가려진 채
     다시 불러온 화면에는 스크롤 사건이 오지 않아, 장을 열 때 절을 지우면 돌아오기 전에 앱이 종료됐을 때 이어읽기가 장의 맨 위로 간다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
-    ctx.add_init_script(_NO_NUDGE + "try { localStorage.setItem('bible-startup', 'home'); } catch (_) {}"
-                        + _HIDDEN_AFTER_RELOAD_STUB)
+    ctx.add_init_script(_NO_NUDGE + _HIDDEN_AFTER_RELOAD_STUB)
     page = ctx.new_page()
     read = "() => JSON.parse(localStorage.getItem('bible-last-read') || 'null')"
     try:
@@ -298,9 +304,9 @@ def test_update_reload_keeps_the_verse_being_read(browser):
 
 
 def test_plain_reload_forgets_the_verse_being_read(browser):
-    """손으로 한 새로 고침은 장의 맨 위로 열리므로, 「읽던 페이지에서 시작」을 끈 기기에서는 전과 같이 절을 지운다."""
+    """손으로 한 새로 고침은 장의 맨 위로 열리므로(ADR-090 §4) 절을 지운다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
-    ctx.add_init_script(_NO_NUDGE + "try { localStorage.setItem('bible-startup', 'home'); } catch (_) {}")
+    ctx.add_init_script(_NO_NUDGE)
     page = ctx.new_page()
     try:
         _open_chapter(page)
@@ -531,7 +537,7 @@ def _navigate(page, path):
 
 
 def test_restore_keeps_each_tabs_screen_after_many_other_screens(browser):
-    """홈 탭의 긴 장을 1500px까지 읽고 캘린더 탭에서 전례독서 55곳을 본 뒤 업데이트해도, 홈 탭으로 가면 그 자리다. 기억은 50개까지만
+    """성서 탭의 긴 장을 1500px까지 읽고 캘린더 탭에서 전례독서 55곳을 본 뒤 업데이트해도, 성서 탭으로 가면 그 자리다. 기억은 50개까지만
     적지만 탭마다의 마지막 화면은 늘 남긴다(ADR-031 §6, 코드 리뷰 2026-12-03)."""
     ctx = _mobile(browser)
     page = ctx.new_page()
@@ -544,12 +550,11 @@ def test_restore_keeps_each_tabs_screen_after_many_other_screens(browser):
             day = f"2027-{1 + i // 28:02d}-{1 + i % 28:02d}"
             page.evaluate("(p) => window.navigate(p)", f"/lectionary/{day}")
             page.wait_for_function("(d) => window.tabHistory.shownPath().startsWith('/lectionary/' + d)", arg=day)
-        _tab(page, "settings")
-        page.wait_for_function("() => window.tabHistory.shownPath() === '/settings'")
+        _open_settings_from_home(page)
         with page.expect_navigation():
             page.evaluate("() => { window.tabHistory.saveForUpdate(); location.reload(); }")
         page.wait_for_selector(".settings-view")
-        _tab(page, "home")
+        _tab(page, "bible")
         page.wait_for_function(f"() => location.pathname === '{LONG_CHAPTER}'")
         page.wait_for_selector("article.chapter-text .verse")
         _wait_scroll_near(page, 1500)
@@ -569,7 +574,7 @@ def test_restore_keeps_the_most_recently_used_screens(browser):
         _navigate(page, "/john/1")
         _scroll_to(page, 600)
         _navigate(page, "/gen/50")
-        _navigate(page, "/exo/1")      # 홈 탭의 마지막 화면. /john/1은 탭의 마지막 화면이 아니다
+        _navigate(page, "/exo/1")      # 성서 탭의 마지막 화면. /john/1은 탭의 마지막 화면이 아니다
         page.evaluate("() => window.tabHistory.saveForUpdate()")
         snap = page.evaluate("() => JSON.parse(sessionStorage.getItem('bible-update-restore'))")
         keys = [k for k, _ in snap["scroll"]]
@@ -637,7 +642,7 @@ def test_restore_keeps_the_reopened_screens_memory_when_another_tab_is_opened_fi
         page.evaluate("() => window.navigate('/bookmarks')")
         page.wait_for_function("() => window.tabHistory.shownPath() === '/bookmarks'")
         assert page.evaluate("() => window.tabHistory._scrollMemory.get('/john/3')") == pytest.approx(2500, abs=2)
-        assert page.evaluate("() => window.tabHistory.lastPath('home')") == "/john/3"
+        assert page.evaluate("() => window.tabHistory.lastPath('bible')") == "/john/3"
     finally:
         ctx.close()
 

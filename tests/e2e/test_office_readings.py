@@ -51,7 +51,7 @@ def _meta(page):
 
 def test_tabs_sit_under_the_date_bar_and_open_eucharist_first(mobile_context):
     """탭을 적지 않은 주소는 감사성찬례 탭으로 열린다. 탭 줄은 상단 바 안의 둘째 줄이고 세 탭이 모두 링크다(ADR-060 §1).
-    저녁 시각에 열어도 같다. 시각으로 고르는 것은 `office=auto`를 붙인 캘린더와 시작 화면의 링크뿐이다(ADR-066 §2)."""
+    저녁 시각에 열어도 같다. 시각으로 고르는 것은 `office=auto`를 붙인 캘린더와 「오늘」의 링크뿐이다(ADR-066 §2)."""
     page = mobile_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 18))
     _open(page, "lectionary/2026-11-26")
@@ -184,7 +184,7 @@ def test_tab_row_is_gone_on_other_screens_and_failure_screens(mobile_context):
     assert page.inner_html("#lect-tabs-slot") == ""
     page.goto(f"{BASE}/lectionary/2026-11-26?office=morning")
     page.wait_for_selector(".lectionary .lect-reading")
-    press_center(page, "#tab-bar a[data-tab='home']")
+    press_center(page, "#tab-bar a[data-tab='bible']")   # 본 성서 화면이 없으면 성서 목록이다(ADR-090 §3)
     page.wait_for_selector(".book-list")
     assert page.inner_html("#lect-tabs-slot") == ""
     # 잘못된 날짜의 실패 화면. 앱 안에서 옮겨 가면 라우터는 전례독서 화면 사이라 탭 줄을 비우지 않고, 실패 화면의 머리가 비운다

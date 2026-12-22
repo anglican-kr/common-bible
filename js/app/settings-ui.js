@@ -26,16 +26,13 @@ import { toKey, seasonOf, seasonStarts } from "./season.js";
 // later in whichever module destructures it (helpers.js does the same for `AppHelpers`).
 window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").LaunchPalette} LaunchPalette */
-  /** @typedef {import("../types.js").StartPage} StartPage */
 
   const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
   const { barShift } = window.appBars;
   const { createOverlay } = window.appOverlay;
   const {
-    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, START_PAGES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS,
     loadFontSize, saveFontSize,
-    loadStartupBehavior, saveStartupBehavior,
-    loadStartPage, saveStartPage,
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody,
     loadOfficeCanticles, saveOfficeCanticles,
@@ -225,7 +222,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const root = document.documentElement;
     const css = getComputedStyle(root);
     const launching = !root.classList.contains("launch-done");
-    const color = (launching ? css.getPropertyValue("--launch-bg").trim() || css.getPropertyValue("--paper") : css.getPropertyValue("--bg")).trim();
+    // 홈에서는 홈의 맨 위 색이다(ADR-088 §8, ADR-090 §5). 라우터가 홈을 그릴 때 `home-view`를 붙이고 이 함수를 부른다
+    const shown = root.classList.contains("home-view") ? "--home-top" : "--bg";
+    const color = (launching ? css.getPropertyValue("--launch-bg").trim() || css.getPropertyValue("--paper") : css.getPropertyValue(shown)).trim();
     if (!color) return;   // the stylesheet failed to load: index.html's defaults stay
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
       meta.setAttribute("content", color);
@@ -1476,34 +1475,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   function buildSettingsSections(target, { rerender, dismiss }) {
     clearNode(target);
 
-    // Startup behavior: ON = resume last reading position, OFF = home. Built ahead
-    // of the 시작 section: the start page below hides this row, which applies only
-    // when the app opens on the book list. The saved value stays while hidden.
-    const startupRow = makeToggleRow({
-      labelText: "읽던 페이지에서 시작",
-      checked: loadStartupBehavior() === "resume",
-      onToggle: (on) => {
-        saveStartupBehavior(on ? "resume" : "home");
-        announce(on ? "마지막 읽던 페이지로 시작" : "첫 페이지로 시작");
-      },
-    });
-    startupRow.hidden = START_PAGES[loadStartPage()].path !== "/";
-
-    // ── Section: 시작 ──
-    const startSection = makeSection("시작");
-    startSection.appendChild(makeSegmentRow({
-      labelText: "시작 화면",
-      value: loadStartPage(),
-      options: Object.entries(START_PAGES).map(([value, { label }]) => [value, label]),
-      onChange: (value) => {
-        const page = /** @type {StartPage} */ (value);
-        saveStartPage(page);
-        startupRow.hidden = START_PAGES[page].path !== "/";
-        announce(`${START_PAGES[page].label}로 시작`);
-      },
-    }));
-    target.appendChild(startSection);
-
     // ── Section: 성서 ──
     // Boolean settings rendered as OS-native toggle switches (see makeToggleRow).
     // Toggling updates state in place — no rebuild — so focus stays on the switch.
@@ -1562,7 +1533,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     });
     continuousRow.hidden = !loadAudioShow();
 
-    bibleSection.appendChild(startupRow);
     bibleSection.appendChild(orderRow);
     bibleSection.appendChild(citeRow);
     bibleSection.appendChild(audioRow);
@@ -2025,6 +1995,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     applyCiteShow,
     applyKeepAwake,
     dismissLaunchScreen,
+    updateThemeMetaColor,
     loadParishOptions,
     fillSelect,
   };

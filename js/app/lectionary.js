@@ -68,7 +68,7 @@ import { preloadOffice, findOffice, preloadRite, findRite, findFixedRite, riteAn
 import {
   riteAvailable, buildEucharistRite, preloadEucharistRite, eucharistDayPropers, eucharistPropersLink, eucharistPropersSheet,
 } from "./eucharist-rite.js";
-import { eveningStartOf } from "./sunset.js";
+import { eveningStartOf, officeTabAt } from "./sunset.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
@@ -259,21 +259,6 @@ const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
  * `/lectionary`라 다음 날 다시 열면 그날이다.
  */
 const LECTIONARY_TODAY_BY_TIME = "/lectionary?office=auto";
-
-/**
- * 시각으로 고르는 탭(ADR-074 §1. ADR-066 §1, ADR-068 §2, ADR-071 §2의 시각표를 대체했다). 0시부터 아침기도, 10시부터 감사성찬례(null), 해 질 때부터
- * 저녁기도다. 설정이 예식문 전체이면 자정부터 5시 전까지 밤기도이고, 11시부터 13시 59분까지 낮기도, 21시부터 밤기도다. 「독서만」에는 밤기도 탭이
- * 없어 5시 전에도 아침기도다.
- * @param {number} minutes  기기 시각(자정부터의 분) @param {boolean} [rite]  설정 「성무일과」가 예식문 전체인가
- * @param {number} [eveningStart]  저녁기도를 여는 시각(자정부터의 분, sunset.js `eveningStartOf`). 늘 14시부터 21시 전이고, 주지 않으면 17시다
- * @returns {"morning" | "midday" | "evening" | "compline" | null}
- */
-function officeTabAt(minutes, rite = false, eveningStart = 17 * 60) {
-  if (minutes < 5 * 60) return rite ? "compline" : "morning";
-  if (minutes < 10 * 60) return "morning";
-  if (minutes < eveningStart) return rite && minutes >= 11 * 60 && minutes < 14 * 60 ? "midday" : null;
-  return rite && minutes >= 21 * 60 ? "compline" : "evening";
-}
 
 /**
  * 앞 시간대의 탭(ADR-066 §4). 시각으로 고른 화면을 열 때 밑줄이 여기서 온다. 밤기도는 저녁기도에서, 낮기도는 감사성찬례에서 온다. 아침기도의 앞은

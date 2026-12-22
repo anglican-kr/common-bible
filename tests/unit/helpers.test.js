@@ -1228,9 +1228,9 @@ const INVALID_BUILDS = ["3", 0, -1, 3.5, NaN, null, "3<b>"];
 
 test("versionFooter: dev shows the app and data build numbers and links the build's pre-release notes", () => {
   assert.deepEqual(plainOf(versionFooter("2.3.12", BUILD, "dev.anglican.kr")), {
-    label: "공동번역성서 2.3.12.3 · 데이터 2026.12.05.1",
+    label: "Via Media 2.3.12.3 · 데이터 2026.12.05.1",
     // The settings screen shows one line each: the app build, then the data build (사용자 결정 2026-12-05).
-    lines: ["공동번역성서 2.3.12.3", "데이터 2026.12.05.1"],
+    lines: ["Via Media 2.3.12.3", "데이터 2026.12.05.1"],
     href: `${REPO}/releases/tag/2.3.12.3`,
   });
 });
@@ -1238,9 +1238,9 @@ test("versionFooter: dev shows the app and data build numbers and links the buil
 test("versionFooter: production shows the version without the app build number and links the version's release", () => {
   assert.deepEqual(plainOf(versionFooter("2.3.12", BUILD, "bible.anglican.kr")), {
     // The diagnostic line keeps the build id: a report names the exact build (ADR-070 §4).
-    label: "공동번역성서 2.3.12.3 · 데이터 2026.12.05.1",
+    label: "Via Media 2.3.12.3 · 데이터 2026.12.05.1",
     // Production always ships build 1, so the settings line drops it; the data build number stays (사용자 결정 2026-12-17).
-    lines: ["공동번역성서 2.3.12", "데이터 2026.12.05.1"],
+    lines: ["Via Media 2.3.12", "데이터 2026.12.05.1"],
     href: `${REPO}/releases/tag/2.3.12`,
   });
 });
@@ -1250,8 +1250,8 @@ test("versionFooter: without an app build number the app line is the version and
   for (const build of [{ ...BUILD, build: 0 }, noBuild]) {
     for (const host of ["dev.anglican.kr", "localhost", "bible.anglican.kr"]) {
       assert.deepEqual(plainOf(versionFooter("2.3.12", build, host)), {
-        label: "공동번역성서 2.3.12 · 데이터 2026.12.05.1",
-        lines: ["공동번역성서 2.3.12", "데이터 2026.12.05.1"],
+        label: "Via Media 2.3.12 · 데이터 2026.12.05.1",
+        lines: ["Via Media 2.3.12", "데이터 2026.12.05.1"],
         href: `${REPO}/releases/tag/2.3.12`,
       }, `${JSON.stringify(build)} ${host}`);
     }
@@ -1262,17 +1262,17 @@ test("versionFooter: a data build made before ADR-070 (no data build number) sho
   const { dataBuild: _dataBuild, ...noDataBuild } = BUILD;
   for (const build of [{ ...BUILD, dataBuild: 0 }, noDataBuild]) {
     for (const host of ["dev.anglican.kr", "bible.anglican.kr"]) {
-      const app = host === "dev.anglican.kr" ? "공동번역성서 2.3.12.3" : "공동번역성서 2.3.12";
+      const app = host === "dev.anglican.kr" ? "Via Media 2.3.12.3" : "Via Media 2.3.12";
       assert.deepEqual(plainOf(versionFooter("2.3.12", build, host).lines),
         [app, "데이터 2026.12.05-bd18d5e"], `${JSON.stringify(build)} ${host}`);
       // Without a data version too (made before ADR-063): the data hash alone.
       for (const dataVersion of [undefined, ""]) {
         assert.equal(versionFooter("2.3.12", { ...build, dataVersion }, host).label,
-          "공동번역성서 2.3.12.3 · 데이터 bd18d5e", `${JSON.stringify(build)} ${host}`);
+          "Via Media 2.3.12.3 · 데이터 bd18d5e", `${JSON.stringify(build)} ${host}`);
       }
       // No data hash: the app line alone.
       const appOnly = versionFooter("2.3.12", { ...build, data: "", dataVersion: "" }, host);
-      assert.equal(appOnly.label, "공동번역성서 2.3.12.3");
+      assert.equal(appOnly.label, "Via Media 2.3.12.3");
       assert.deepEqual(plainOf(appOnly.lines), [app]);
     }
   }
@@ -1280,18 +1280,18 @@ test("versionFooter: a data build made before ADR-070 (no data build number) sho
 
 test("versionFooter: a data build number and date without the data hash still show the data line", () => {
   assert.deepEqual(plainOf(versionFooter("2.3.12", { ...BUILD, data: "" }, "dev.anglican.kr").lines),
-    ["공동번역성서 2.3.12.3", "데이터 2026.12.05.1"]);
+    ["Via Media 2.3.12.3", "데이터 2026.12.05.1"]);
   assert.deepEqual(plainOf(versionFooter("2.3.12", { ...BUILD, data: "" }, "bible.anglican.kr").lines),
-    ["공동번역성서 2.3.12", "데이터 2026.12.05.1"]);
+    ["Via Media 2.3.12", "데이터 2026.12.05.1"]);
 });
 
 test("versionFooter: a build number that is not a positive integer counts as missing", () => {
   for (const n of INVALID_BUILDS) {
     const app = versionFooter("2.3.12", { ...BUILD, build: /** @type {any} */ (n) }, "dev.anglican.kr");
-    assert.deepEqual(plainOf(app.lines), ["공동번역성서 2.3.12", "데이터 2026.12.05.1"], String(n));
+    assert.deepEqual(plainOf(app.lines), ["Via Media 2.3.12", "데이터 2026.12.05.1"], String(n));
     assert.equal(app.href, `${REPO}/releases/tag/2.3.12`, String(n));
     const data = versionFooter("2.3.12", { ...BUILD, dataBuild: /** @type {any} */ (n) }, "dev.anglican.kr");
-    assert.deepEqual(plainOf(data.lines), ["공동번역성서 2.3.12.3", "데이터 2026.12.05-bd18d5e"], String(n));
+    assert.deepEqual(plainOf(data.lines), ["Via Media 2.3.12.3", "데이터 2026.12.05-bd18d5e"], String(n));
   }
 });
 
@@ -1331,25 +1331,25 @@ test("shownVersion: a dev host shows the build id; production shows the version 
 test("versionFooter: no ids (the repo's version.json, an old build, a failed fetch) keeps the version line", () => {
   for (const build of [null, undefined, { app: "", data: "", dataVersion: "", build: 0, dataBuild: 0 }]) {
     assert.deepEqual(plainOf(versionFooter("2.3.12", build, "localhost")), {
-      label: "공동번역성서 2.3.12",
-      lines: ["공동번역성서 2.3.12"],
+      label: "Via Media 2.3.12",
+      lines: ["Via Media 2.3.12"],
       href: `${REPO}/releases/tag/2.3.12`,
     }, JSON.stringify(build));
   }
-  assert.deepEqual(plainOf(versionFooter("", BUILD, "dev.anglican.kr")), { label: "공동번역성서", lines: ["공동번역성서"], href: `${REPO}/releases` });
-  assert.deepEqual(plainOf(versionFooter(null, null, "bible.anglican.kr")), { label: "공동번역성서", lines: ["공동번역성서"], href: `${REPO}/releases` });
+  assert.deepEqual(plainOf(versionFooter("", BUILD, "dev.anglican.kr")), { label: "Via Media", lines: ["Via Media"], href: `${REPO}/releases` });
+  assert.deepEqual(plainOf(versionFooter(null, null, "bible.anglican.kr")), { label: "Via Media", lines: ["Via Media"], href: `${REPO}/releases` });
 });
 
 test("versionFooter: a data hash or a data version in another shape counts as missing", () => {
   const OLD = { ...BUILD, dataBuild: 0 };
   for (const data of ["bd18d5", "BD18D5E", "bd18d5e "]) {
-    assert.equal(versionFooter("2.3.12", { ...OLD, data }, "bible.anglican.kr").label, "공동번역성서 2.3.12.3", data);
+    assert.equal(versionFooter("2.3.12", { ...OLD, data }, "bible.anglican.kr").label, "Via Media 2.3.12.3", data);
   }
   for (const dataVersion of ["2026-12-05", "2026.12.5", "26.12.05", "2026.12.05<b>", 20261205]) {
     // A data build number needs the date; without one the line falls back to the data hash.
     for (const build of [BUILD, OLD]) {
       assert.equal(versionFooter("2.3.12", { ...build, dataVersion: /** @type {any} */ (dataVersion) }, "bible.anglican.kr").label,
-        "공동번역성서 2.3.12.3 · 데이터 bd18d5e", `${String(dataVersion)} ${build.dataBuild}`);
+        "Via Media 2.3.12.3 · 데이터 bd18d5e", `${String(dataVersion)} ${build.dataBuild}`);
     }
   }
 });

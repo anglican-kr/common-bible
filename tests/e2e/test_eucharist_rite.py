@@ -91,7 +91,7 @@ def _wait_readings(page):
 
 @pytest.mark.real_office_body
 def test_setting_defaults_to_the_rite(mobile_context):
-    """저장된 값이 없으면 설정 「전례/예식문 보기」는 켬이다. 캘린더와 시작 화면처럼 시각으로 연 감사성찬례 탭(`office=auto`)이 예식문으로 열리고
+    """저장된 값이 없으면 설정 「전례/예식문 보기」는 켬이다. 캘린더처럼 시각으로 연 감사성찬례 탭(`office=auto`)이 예식문으로 열리고
     성무일과 탭의 링크도 예식문이다(ADR-086 §1, 사용자 결정 2026-12-16). 날짜 주소를 그대로 열면 주소가 형식을 정한다."""
     page = mobile_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 12, 20, 10, 30))
