@@ -795,11 +795,30 @@ export interface SyncCycleApi {
 // ── Accounts (js/sync/accounts.js, ADR-082) ─────────────────────────────────
 
 // transport.js fetchUserInfo: `sub` and `email` are null when the answer lacks them (or on failure).
+/** What state-machine.js hands the profile once an account is settled (ADR-094 §2). */
+export interface AccountProfileInfo {
+  hash: string;
+  email: string | null;
+  name: string | null;
+  picture: string | null;
+}
+
+export interface AppProfileApi {
+  onAccountInfo: (info: AccountProfileInfo) => void;
+  /** The stored profile changed (a merge): redraw what shows it. */
+  refresh: () => void;
+  /** Sign-out: forget the account's name and photo on this device (ADR-094 §2). */
+  forgetAccount: () => Promise<void>;
+}
+
 export interface UserInfoResult {
   ok: boolean;
   status: number;
   email: string | null;
   sub: string | null;
+  /** The account's name and photo address: only with the `profile` scope (ADR-094 §1). Missing in older stubs. */
+  name?: string | null;
+  picture?: string | null;
 }
 
 export interface SyncAccountsApi {
@@ -1108,6 +1127,7 @@ export type Route =
   | { view: "bookmark-read"; folderId: string | null }
   | { view: "bookmarks" }
   | { view: "settings" }
+  | { view: "profile" }
   | CalendarRoute
   | LectionaryRoute
   | { view: "division"; division: string }
@@ -2324,6 +2344,15 @@ declare global {
     openSettings?: (focusFirst?: boolean, returnTo?: HTMLElement | null) => void;
     /** 프로필 메뉴를 닫는다(profile-menu.js, ADR-092 §2). 열려 있지 않으면 false. app.js의 Esc가 부른다. */
     closeProfileMenu?: () => boolean;
+    // profile.js (ADR-094): the account's name and photo, the app's own name and photo. state-machine.js hands it what
+    // userinfo gave (onAccountInfo, or `_pendingAccountInfo` before profile.js ran) and asks it to redraw after a merge.
+    appProfile?: AppProfileApi;
+    _pendingAccountInfo?: AccountProfileInfo;
+    // profile-edit.js: the profile editor as a popover below the top bar's profile button (large layout, ADR-094 §4),
+    // and the phone's `/profile` view.
+    openProfileEdit?: (focusFirst?: boolean) => void;
+    closeProfileEdit?: () => boolean;
+    renderProfileView?: () => void;
     closeChapterPopover?: () => void;
     /** 캘린더의 날짜 고르기 판을 닫는다(calendar.js, ADR-038 §2). 캘린더 모듈을 받기 전에는 없다. */
     closeCalendarPicker?: () => boolean;

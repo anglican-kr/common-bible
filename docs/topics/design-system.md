@@ -1,6 +1,6 @@
 # 설정, 디자인 시스템, CSS
 
-소유 코드: `js/app/settings-ui.js`, `js/app/profile-menu.js`, `js/app/bars.js`, `js/app/diagnostics.js`
+소유 코드: `js/app/settings-ui.js`, `js/app/profile-menu.js`, `js/app/profile.js`, `js/app/profile-edit.js`, `js/app/bars.js`, `js/app/diagnostics.js`
 
 설정 화면과, 화면 전체에 쓰는 디자인 규칙(토큰, 글꼴, 색, 간격)을 다룬다. 디자인의 권위는 루트의 `DESIGN.md`와 `css/style.css`다.
 

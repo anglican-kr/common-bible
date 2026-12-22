@@ -1,12 +1,18 @@
 // @ts-check
 "use strict";
 
-// 프로필 단추와 메뉴(ADR-092 §1, §2, §4). 휴대폰은 홈의 인사말 줄 끝(home.js), 큰 화면은 상단 바의 `#settings-anchor`(settings-ui.js
-// `initSettings`)에 같은 단추를 둔다. 메뉴는 하나이고 누른 단추 바로 아래에 연다. 휴대폰에서는 뒤를 옅게 덮고, 큰 화면에서는 덮지 않는다.
-// 메뉴의 「설정」은 휴대폰에서 설정 화면(`/settings`)으로 가는 링크이고, 큰 화면에서는 설정 팝오버를 연다(`window.openSettings`,
-// settings-ui.js). 이름과 사진, 「편집」, 배지, 알림, 독서 통계는 그 기능을 만들 때 넣는다(#939의 2부, #1015, #938).
+// 프로필 단추와 메뉴(ADR-092 §1, §2, §4, ADR-094 §3). 휴대폰은 홈의 인사말 줄 끝(home.js), 큰 화면은 상단 바의 `#settings-anchor`
+// (settings-ui.js `initSettings`)에 같은 단추를 둔다. 메뉴는 하나이고 누른 단추 바로 아래에 연다. 휴대폰에서는 뒤를 옅게 덮고, 큰
+// 화면에서는 덮지 않는다. 메뉴의 「설정」과 「편집」(연결하지 않았으면 「프로필 편집」)은 휴대폰에서 그 화면(`/settings`, `/profile`)으로
+// 가는 링크이고, 큰 화면에서는 프로필 단추 아래에 팝오버를 연다(`window.openSettings`, `window.openProfileEdit`). 원의 사진과 머리
+// 줄의 이름은 profile.js `currentView`가 정한다. 배지, 알림, 독서 통계는 그 기능을 만들 때 넣는다(#1015, #938).
 // Cross-module dependencies: window.appHelpers (el, clearNode, versionFooter, isSmallLayout, isModifiedClick),
-// window.appBars (barShift), window.appOverlay (createOverlay), window.driveSync (sign-in state), window.openSettings.
+// window.appBars (barShift), window.appOverlay (createOverlay), window.driveSync (sign-in state), window.openSettings,
+// window.openProfileEdit.
+
+import { currentView, onProfileChange } from "./profile.js";
+// The editor the menu's 「편집」 opens (window.openProfileEdit, window.renderProfileView).
+import "./profile-edit.js";
 
 const { el, clearNode, versionFooter, isSmallLayout, isModifiedClick } = window.appHelpers;
 
@@ -67,6 +73,9 @@ const GEAR_PATHS = [
   "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
 ];
 
+/** 연필: 연결하지 않은 사람의 「프로필 편집」. */
+const PENCIL_PATHS = ["M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z", "M13.5 6.5l4 4"];
+
 /** The signed-in account's email, or null when not connected (or no sync layer). */
 function connectedEmail() {
   const sync = window.driveSync;
@@ -75,14 +84,18 @@ function connectedEmail() {
 }
 
 /**
- * Fill a profile circle: the email's first letter when connected, the person icon otherwise (ADR-092 §1).
+ * Fill a profile circle (ADR-094 §3): the photo when connected and there is one, else the first letter of the name (or
+ * of the email), else the person icon.
  * @param {HTMLElement} circle
+ * @param {ReturnType<typeof currentView>} [view]
  */
-function fillAvatar(circle) {
+function fillAvatar(circle, view = currentView()) {
   clearNode(circle);
-  const letter = profileInitial(connectedEmail());
+  const letter = view.photo ? "" : profileInitial(view.initialFrom);
   circle.classList.toggle("has-initial", !!letter);
-  if (letter) circle.textContent = letter;
+  circle.classList.toggle("has-photo", !!view.photo);
+  if (view.photo) circle.appendChild(el("img", { className: "profile-photo", src: view.photo, alt: "" }));
+  else if (letter) circle.textContent = letter;
   else circle.appendChild(strokeIcon(PERSON_PATHS, "profile-person"));
 }
 
@@ -105,12 +118,35 @@ function makeProfileButton() {
   return btn;
 }
 
-/** Redraw every profile button and the open menu: the sign-in state changed (sync layer, through settings-ui.js). */
+/** What the open menu shows of the profile, to tell whether a refresh changes it. */
+function shownKey() {
+  const v = currentView();
+  return JSON.stringify([connectedEmail(), v.title, v.subtitle, v.photo.length, v.photo.slice(-32), v.initialFrom]);
+}
+
+/** Redraw every profile button and the open menu: the sign-in state or the profile changed. */
 // The sync layer calls this on every UI refresh (a merge of synced settings, going offline), not only on sign-in changes,
-// so the open menu is redrawn only when the account it shows changed: a redraw drops the keyboard focus inside it.
+// so the open menu is redrawn only when what it shows changed: a redraw drops the keyboard focus inside it.
 function refreshProfile() {
-  for (const circle of document.querySelectorAll(".profile-btn .profile-avatar")) fillAvatar(/** @type {HTMLElement} */ (circle));
-  if (_panel && isOpen() && _shownAccount !== connectedEmail()) fillMenu(_panel);
+  const view = currentView();
+  for (const circle of document.querySelectorAll(".profile-btn .profile-avatar")) fillAvatar(/** @type {HTMLElement} */ (circle), view);
+  if (_panel && isOpen() && _shownAccount !== shownKey()) fillMenu(_panel);
+}
+onProfileChange(refreshProfile);
+
+/**
+ * The profile editor's entry (ADR-094 §4): a link to `/profile` on the phone, the popover below the top bar's profile
+ * button on the large layout.
+ * @param {HTMLElement} link
+ */
+function wireProfileEdit(link) {
+  link.addEventListener("click", (e) => {
+    if (e.defaultPrevented || isModifiedClick(e)) return;
+    if (isSmallLayout()) return;
+    e.preventDefault();
+    closeProfileMenu();
+    window.openProfileEdit?.(/** @type {MouseEvent} */ (e).detail === 0);
+  });
 }
 
 // ── The menu ──
@@ -123,7 +159,7 @@ let _scrim = null;
 let _overlay = null;
 /** The button the open menu belongs to. @type {HTMLButtonElement | null} */
 let _trigger = null;
-/** The account the menu was last drawn for (`connectedEmail()`): null when not connected. @type {string | null} */
+/** What the menu was last drawn for (`shownKey()`). @type {string | null} */
 let _shownAccount = null;
 
 function isOpen() {
@@ -137,18 +173,32 @@ function isOpen() {
 function fillMenu(panel) {
   clearNode(panel);
   const email = connectedEmail();
-  _shownAccount = email;
+  _shownAccount = shownKey();
+  /** @type {HTMLElement | null} the 「프로필 편집」 row of a menu with no account head */
+  let editRow = null;
   if (email !== null) {
+    // 머리 줄(ADR-094 §3): 사진, 이름과 이메일 두 줄(이름이 없으면 이메일 한 줄), 오른쪽의 「편집」.
+    const view = currentView();
     const circle = el("span", { className: "profile-avatar profile-avatar--large", "aria-hidden": "true" });
-    fillAvatar(circle);
-    panel.appendChild(el("div", { className: "profile-menu-head" }, circle,
-      el("span", { className: "profile-menu-email" }, email || "Google 계정에 연결됨")));
+    fillAvatar(circle, view);
+    const names = el("span", { className: "profile-menu-names" },
+      el("span", { className: "profile-menu-email" }, view.title || "Google 계정에 연결됨"));
+    if (view.subtitle) names.appendChild(el("span", { className: "profile-menu-sub" }, view.subtitle));
+    const edit = el("a", { className: "profile-menu-edit", href: "/profile", "aria-label": "프로필 편집" }, "편집");
+    wireProfileEdit(edit);
+    panel.appendChild(el("div", { className: "profile-menu-head" }, circle, names, edit));
   } else if (window.driveSync) {
     const connect = el("button", { className: "profile-connect-btn", type: "button" }, "Google 계정 연결");
     // 설정 「백업 & 동기화」의 「연결」과 같다(ADR-092 §2). 로그인 화면으로 가므로 메뉴를 먼저 닫는다.
     connect.addEventListener("click", () => { closeProfileMenu(); window.driveSync?.signIn(); });
     panel.appendChild(el("div", { className: "profile-menu-connect" }, connect,
       el("p", { className: "profile-connect-note" }, "북마크와 읽기 기록을 여러 기기에서 이어 봅니다")));
+  }
+  if (email === null) {
+    // 연결하지 않아도 이름은 정한다(ADR-094 §3). 머리 줄의 「편집」이 없으므로 「설정」 위에 둔다.
+    editRow = el("a", { className: "profile-menu-item", href: "/profile" },
+      strokeIcon(PENCIL_PATHS, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, "프로필 편집"));
+    wireProfileEdit(editRow);
   }
 
   const settings = el("a", { className: "profile-menu-item", href: "/settings" },
@@ -161,7 +211,7 @@ function fillMenu(panel) {
     closeProfileMenu();
     window.openSettings?.(/** @type {MouseEvent} */ (e).detail === 0);
   });
-  panel.appendChild(el("div", { className: "profile-menu-items" }, settings));
+  panel.appendChild(el("div", { className: "profile-menu-items" }, ...(editRow ? [editRow] : []), settings));
 
   panel.appendChild(buildAbout());
 }
@@ -211,6 +261,7 @@ function openProfileMenu(trigger, byKeyboard) {
   if (!_panel || !_overlay) return;
   // The settings popover closes on a press outside it, which would run after this and take the focus back to the button.
   window.closeSettings?.();
+  window.closeProfileEdit?.();
   _trigger = trigger;
   fillMenu(_panel);
   positionMenu();

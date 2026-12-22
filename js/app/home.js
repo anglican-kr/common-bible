@@ -22,6 +22,7 @@ import { _bookmarkHref, _walkBookmarks, defaultBookmarkLabel } from "./bookmark-
 import { loadChapter } from "./data-fetch.js";
 import { hideAudioBar } from "./audio-player.js";
 import { makeProfileButton } from "./profile-menu.js";
+import { currentGreetingName, onProfileChange } from "./profile.js";
 
 const { _$, el, clearNode, chUnit, isLargeLayout, APP_NAME } = window.appHelpers;
 const { loadBaptismalSaint, loadReadingPosition, loadOfficeBody, loadOfficeCanticles, loadSunsetPlace, loadBookmarks } = window.appStorage;
@@ -49,13 +50,16 @@ function homeDateLabel(now) {
 }
 
 /**
- * 인사말(ADR-090 §5). 이름이 있으면 「요한님에게 평화를」이고 문장 부호는 붙이지 않는다(사용자 결정 2026-12-23). 이름이 없으면 앱의 이름이다.
+ * 인사말(ADR-090 §5, ADR-094 §7). 세례명이 있으면 세례명, 없으면 앱 안의 이름(정하지 않았으면 계정의 이름)으로 「요한님에게 평화를」이고
+ * 문장 부호는 붙이지 않는다(사용자 결정 2026-12-23). 둘 다 없으면 앱의 이름이다.
  * @param {string} name  세례명으로 고른 성인의 이름. 없으면 빈 문자열
  * @param {string} appName
+ * @param {string} [profileName]  앱 안의 이름(없으면 계정의 이름). 없으면 빈 문자열
  * @returns {string}
  */
-function greetingOf(name, appName) {
-  return name ? `${name}님에게 평화를` : appName;
+function greetingOf(name, appName, profileName = "") {
+  const who = name || profileName;
+  return who ? `${who}님에게 평화를` : appName;
 }
 
 /**
@@ -231,13 +235,26 @@ function buildGreeting() {
   row.append(buildDove(), text, makeProfileButton());
   const saint = loadBaptismalSaint();
   if (!saint) {
-    text.textContent = greetingOf("", APP_NAME);
+    text.dataset.saint = "";
+    text.textContent = greetingOf("", APP_NAME, currentGreetingName());
   } else {
     loadSaints().then((table) => saintNameOf(table, saint), () => "")
-      .then((name) => { text.textContent = greetingOf(name, APP_NAME); });
+      .then((name) => {
+        text.dataset.saint = name;
+        text.textContent = greetingOf(name, APP_NAME, currentGreetingName());
+      });
   }
   return row;
 }
+
+// 앱 안의 이름이나 계정의 이름이 바뀌면(편집, 다른 기기에서 받은 것, 로그아웃) 보이는 인사말을 고친다. 세례명은 그린 때의 것이다.
+onProfileChange(() => {
+  for (const text of document.querySelectorAll(".home-greeting-text")) {
+    const saint = /** @type {HTMLElement} */ (text).dataset.saint;
+    if (saint === undefined) continue;   // 세례명 목록을 받는 중
+    text.textContent = greetingOf(saint, APP_NAME, currentGreetingName());
+  }
+});
 
 /**
  * 기도 단추를 다시 채운다. 단추가 둘이면 크기가 같다(CSS). 글과 주소가 그대로면 건드리지 않아 포커스가 남는다.

@@ -452,6 +452,18 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   width: 62%;
   height: 62%;
 }
+/* 사진(ADR-094 §3): 원을 채우고 테두리는 없다. */
+.profile-avatar.has-photo {
+  border-color: transparent;
+  overflow: hidden;
+}
+.profile-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
 .profile-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -509,6 +521,12 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   --profile-size: 3rem;
   flex: 0 0 auto;
 }
+.profile-menu-names {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .profile-menu-email {
   min-width: 0;
   font-size: var(--font-base);
@@ -516,6 +534,41 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   line-height: var(--leading-snug);
   color: var(--text);
 }
+.profile-menu-sub {
+  font-size: var(--font-sm);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+}
+/* 머리 줄 오른쪽의 「편집」(ADR-094 §3). 테두리만 있는 2rem 높이의 알약이고, 누르는 영역은 위아래로 넓혀 44px이다. */
+.profile-menu-edit {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  font-size: var(--font-sm);
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1.5px var(--text);
+  border-radius: var(--radius-pill);
+}
+.profile-menu-edit::after {
+  content: "";
+  position: absolute;
+  inset: calc((2rem - var(--touch-target)) / 2) 0;
+}
+.profile-menu-edit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .profile-menu-edit:hover { background: var(--selected-tint); }
+}
+
 
 .profile-menu-connect {
   display: flex;
@@ -10107,3 +10160,287 @@ body.bm-select-active .bm-reading-folder a {
 #search-clear:active,
 .title-bookmark-btn:active,
 .cache-clear-btn:active:not(:disabled) { opacity: 0.7; }
+
+
+/* ── 프로필 편집(ADR-094 §4) ── 휴대폰은 `/profile` 화면(.settings-view), 큰 화면은 프로필 단추 아래의 팝오버(.settings-popover)다. */
+.profile-edit-popover {
+  width: calc(19rem + 2 * var(--space-3));
+}
+.profile-edit-view,
+.profile-edit-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.profile-edit-popover[hidden] { display: none; }
+/* 줄의 이름(「이름」, 「Google 계정」)은 한 줄이고, 긴 이메일은 오른쪽 값이 접힌다. */
+.profile-edit-row > .settings-label,
+.profile-edit-label > .settings-label {
+  white-space: nowrap;
+  min-width: 0;
+}
+.profile-edit-photo {
+  position: relative;
+  align-self: center;
+  margin-top: var(--space-2);
+}
+.profile-avatar--xl {
+  --profile-size: 6rem;
+  color: var(--text);
+  background: var(--bg-card);
+}
+.profile-avatar--xl.has-initial { background: var(--solid); color: var(--on-solid); }
+.profile-edit-photo-btn {
+  display: block;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  color: inherit;
+}
+.profile-edit-photo-btn:focus-visible,
+.profile-edit-camera:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* 사진 오른쪽 아래의 카메라 표시. 그려진 원은 2.25rem이고 누르는 영역은 44px이다. */
+.profile-edit-camera {
+  position: absolute;
+  right: -0.4rem;
+  bottom: -0.4rem;
+  display: grid;
+  place-items: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 50%;
+  color: var(--text);
+  cursor: pointer;
+}
+.profile-edit-camera::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--touch-target) - 2.25rem) / 2);
+  background: var(--bg-card);
+  border: 1.5px solid var(--text);
+  border-radius: 50%;
+}
+.profile-edit-camera-icon {
+  position: relative;
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.profile-edit-note {
+  margin: 0;
+  text-align: center;
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+}
+.profile-edit-row {
+  min-height: var(--touch-target);
+  flex-wrap: nowrap;
+}
+.profile-edit-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.profile-edit-sub {
+  font-size: var(--font-xs);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+}
+.profile-edit-value {
+  min-width: 0;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.profile-name-input {
+  flex: 0 1 11rem;
+  min-width: 0;
+  width: 11rem;
+  height: 2.25rem;
+  box-sizing: border-box;
+  padding: 0 var(--space-3);
+  font-family: inherit;
+  /* 16px 아래면 iOS Safari가 칸을 누를 때 화면을 키운다. */
+  font-size: max(16px, var(--font-sm));
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.profile-name-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.profile-edit-action { flex: 0 0 auto; min-width: 0; }
+/* 맨 아래의 「로그아웃」: 이 줄만 빨간 테두리다(디자인 「프로필 편집 화면」). */
+.profile-edit-logout {
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-3);
+  font-family: inherit;
+  font-size: var(--font-base);
+  text-align: left;
+  color: var(--text);
+  background: var(--bg-card);
+  border: 1.5px solid var(--danger);
+  border-radius: var(--radius-xl);
+  cursor: pointer;
+}
+.profile-edit-logout:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .profile-edit-logout:hover { background: var(--selected-tint); }
+}
+@media (max-width: 360px) {
+  .profile-name-input { width: 8.5rem; flex-basis: 8.5rem; }
+}
+
+/* 카메라 표시 아래의 「사진 고르기」, 「사진 찍기」. 뒤를 덮지 않고 바깥을 누르면 닫힌다. */
+.profile-photo-menu {
+  --bg: var(--paper);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 11rem;
+  padding: var(--space-1);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-4);
+}
+.profile-photo-menu[hidden] { display: none; }
+.profile-photo-menu:focus { outline: none; }
+.profile-photo-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+  font-family: inherit;
+  font-size: var(--font-base);
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.profile-photo-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) {
+  .profile-photo-menu-item:hover { background: var(--selected-tint); }
+}
+
+/* 「이동 및 크기 조절」: 가운데에 뜨는 창이다. 원 밖은 어둡게 덮는다. */
+.profile-crop-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 78;
+  background: rgba(0, 0, 0, 0.5);
+}
+.profile-crop-scrim[hidden],
+.profile-crop[hidden] { display: none; }
+.profile-crop {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 79;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  width: min(92vw, 22rem);
+  max-height: calc(100dvh - 2 * var(--space-4) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: var(--space-5) var(--space-5) var(--space-4);
+  background: var(--bg-card);
+  color: var(--text);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-4);
+}
+.profile-crop-title {
+  margin: 0;
+  font-size: var(--font-md);
+  text-align: center;
+}
+.profile-crop-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  background: #000;
+  border-radius: var(--radius-lg);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.profile-crop-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* The circle that is kept: everything outside it dimmed. */
+.profile-crop-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.5);
+  outline: 2px solid rgba(255, 255, 255, 0.9);
+  outline-offset: -1px;
+  pointer-events: none;
+}
+.profile-crop-hint {
+  margin: 0;
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+  text-align: center;
+}
+.profile-crop-zoom {
+  width: 100%;
+  min-height: var(--touch-target);
+  accent-color: var(--text);
+}
+.profile-crop-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+.profile-crop-btn {
+  flex: 1 1 0;
+  min-height: var(--touch-target);
+  font-family: inherit;
+  font-size: var(--font-base);
+  font-weight: 700;
+  color: var(--text);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+.profile-crop-btn--primary {
+  color: var(--on-solid);
+  background: var(--solid);
+  border-color: var(--solid);
+}
+.profile-crop-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) {
+  .profile-crop-btn:hover { opacity: 0.88; }
+}
