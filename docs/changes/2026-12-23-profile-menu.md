@@ -76,3 +76,4 @@ title: "feat: 프로필 단추와 메뉴, 설정의 카드 목록(ADR-092)"
 - 1회차(PR을 연 뒤의 코드 리뷰, `/code-review high --fix --include-pre-existing --include-nits`): 메이저 1건, 사소한 것 1건.
   - 홈의 단추로 연 메뉴가 창이 큰 화면으로 바뀌어 그 단추가 숨으면 화면 밖에 열린 채 포커스를 가뒀다(태블릿을 돌릴 때). 단추가 보이지 않으면 메뉴를 닫는다(e2e 하나).
   - 「설정 맨 아래의 버전 줄」을 가리키던 `docs/workflow.md`, `docs/topics/cache-release.md`, `README.md`의 문구를 프로필 메뉴로 고쳤다.
+- 2회차(같은 리뷰): 지적이 없었다. 반복을 마쳤다.
