@@ -106,9 +106,11 @@ function makeProfileButton() {
 }
 
 /** Redraw every profile button and the open menu: the sign-in state changed (sync layer, through settings-ui.js). */
+// The sync layer calls this on every UI refresh (a merge of synced settings, going offline), not only on sign-in changes,
+// so the open menu is redrawn only when the account it shows changed: a redraw drops the keyboard focus inside it.
 function refreshProfile() {
   for (const circle of document.querySelectorAll(".profile-btn .profile-avatar")) fillAvatar(/** @type {HTMLElement} */ (circle));
-  if (_panel && isOpen()) fillMenu(_panel);
+  if (_panel && isOpen() && _shownAccount !== connectedEmail()) fillMenu(_panel);
 }
 
 // ── The menu ──
@@ -121,6 +123,8 @@ let _scrim = null;
 let _overlay = null;
 /** The button the open menu belongs to. @type {HTMLButtonElement | null} */
 let _trigger = null;
+/** The account the menu was last drawn for (`connectedEmail()`): null when not connected. @type {string | null} */
+let _shownAccount = null;
 
 function isOpen() {
   return !!_overlay?.isOpen;
@@ -133,6 +137,7 @@ function isOpen() {
 function fillMenu(panel) {
   clearNode(panel);
   const email = connectedEmail();
+  _shownAccount = email;
   if (email !== null) {
     const circle = el("span", { className: "profile-avatar profile-avatar--large", "aria-hidden": "true" });
     fillAvatar(circle);
@@ -201,6 +206,8 @@ function positionMenu() {
  */
 function openProfileMenu(trigger, byKeyboard) {
   if (!_panel || !_overlay) return;
+  // The settings popover closes on a press outside it, which would run after this and take the focus back to the button.
+  window.closeSettings?.();
   _trigger = trigger;
   fillMenu(_panel);
   positionMenu();
@@ -230,7 +237,7 @@ function initProfileMenu() {
     closeOnOutside: true,
     outsideIgnore: ".profile-btn",
     ariaExpanded: ".profile-btn",
-    // A new home render replaces the home's button; focus then goes back to the new one.
+    // open(trigger) names the button focus goes back to.
     returnFocus: true,
     onClose: () => {
       window.removeEventListener("resize", positionMenu);

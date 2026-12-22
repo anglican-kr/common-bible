@@ -32,14 +32,21 @@ SECTION_FACTS = """(root) => [...document.querySelector(root).querySelectorAll('
   tag: s.firstElementChild.tagName,
   title: s.firstElementChild.textContent,
   rule: getComputedStyle(s).borderTopWidth,
+  shape: [...s.children].map((c) => c.className),
+  rows: s.querySelectorAll(':scope > .settings-card > .settings-row').length,
+  cardBg: getComputedStyle(s.querySelector('.settings-card')).backgroundColor,
+  pageBg: getComputedStyle(document.querySelector(root)).backgroundColor,
 }))"""
 
 
 def _assert_sections(facts):
+    """섹션마다 이름(<h2>) 아래에 카드 하나가 있고 줄은 모두 카드 안이다. 섹션 사이의 가로선은 없앴다(ADR-092 §5)."""
     assert [f["title"] for f in facts] == SECTIONS
     assert all(f["tag"] == "H2" for f in facts)
-    assert facts[0]["rule"] == "0px"          # 첫 섹션 위에는 선이 없고, 그 뒤 섹션마다 가로선이 있다
-    assert all(f["rule"] == "1px" for f in facts[1:])
+    assert all(f["shape"] == ["settings-section-title", "settings-card"] for f in facts), facts
+    assert all(f["rows"] > 0 for f in facts), facts
+    assert all(f["rule"] == "0px" for f in facts)
+    assert all(f["cardBg"] != f["pageBg"] for f in facts), facts   # 카드는 바탕과 다른 색이다
 
 
 @pytest.mark.real_office_body
@@ -427,7 +434,7 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
         (".settings-view", {"viewport": {"width": 360, "height": 640}, "user_agent": IPHONE_UA}, 18, None, True),   # 라벨과 선택 상자 사이가 가장 좁다
         (".settings-view", {"viewport": {"width": 360, "height": 640}, "user_agent": IPHONE_UA}, 20, False, True),
         (".settings-view", {"viewport": {"width": 360, "height": 640}, "user_agent": IPHONE_UA}, 22, False, None),
-        (".settings-view", {"viewport": {"width": 320, "height": 640}, "user_agent": IPHONE_UA}, 16, False, True),
+        (".settings-view", {"viewport": {"width": 320, "height": 640}, "user_agent": IPHONE_UA}, 16, None, True),   # 카드(ADR-092 §5)로 여유가 2px
         (".settings-view", {"viewport": {"width": 320, "height": 640}, "user_agent": IPHONE_UA}, 24, False, False),
         (".settings-view", {"viewport": {"width": 699, "height": 1024}, "user_agent": IPHONE_UA}, 16, True, True),  # 작은 화면의 가장 넓은 폭. 설명이 한 줄이다
     ):
@@ -723,14 +730,15 @@ def test_saint_list_from_an_outdated_table_and_a_saved_id_missing_from_the_list(
 # ── 토글 결과 알림 ─────────────────────────────────────────────────────────────
 
 def test_toggle_result_is_announced_after_the_view_redraws(browser):
-    """토글이 화면을 다시 그리면 화면 제목을 알린 뒤에 결과를 알린다. 스크린 리더가 듣는 마지막 말이 토글 결과다."""
+    """토글이 화면을 다시 그리면 화면 제목을 알린 뒤에 결과를 알린다. 스크린 리더가 듣는 마지막 말이 토글 결과다. 외경은 별도 섹션을
+    고른 사람이 켜는 경우다(처음 값은 구약에 포함, ADR-092 §6)."""
     for path, ready, switch, said in (
         ("/old_testament", ".book-list", "외경", "구약에 외경 포함"),
         ("/deuterocanon", ".book-list", "외경", "구약에 외경 포함"),   # 외경 탭이 없어져 구약으로 옮긴 뒤에 알린다
         ("/lectionary/2026-06-29", ".lectionary", "대체 독서 표시", "대체 독서 표시"),
     ):
         ctx = browser.new_context()
-        ctx.add_init_script(CLEAR_APP_STORAGE)
+        ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-book-order', 'canonical');")
         page = ctx.new_page()
         try:
             page.goto(f"{BASE}{path}")
@@ -800,7 +808,7 @@ def test_toggle_result_keeps_the_title_of_a_view_opened_meanwhile(browser):
 # ── 책 순서 ──────────────────────────────────────────────────────────────────
 
 def test_book_order_vulgate(browser):
-    """외경 토글 ON → bible-book-order = 'vulgate', 캡션 '구약에 포함'."""
+    """외경의 처음 값은 켬(「구약에 포함」)이고 저장한 값이 없다(ADR-092 §6). 끄면 canonical, 다시 켜면 vulgate를 저장한다."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -808,15 +816,15 @@ def test_book_order_vulgate(browser):
         _open(page)
         pop = open_settings(page)
         sw = pop.get_by_role("switch", name="외경")
-        # 기본값은 canonical(OFF); 켜면 vulgate.
-        assert sw.is_checked() is False
+        assert sw.is_checked() is True
+        assert pop.locator(".settings-toggle-caption").first.inner_text() == "구약에 포함"
+        assert _ls(page, "bible-book-order") is None   # 처음 값은 저장하지 않아 동기화로 다른 기기의 값을 덮지 않는다
+        # 책 순서 변경은 목록 뷰를 다시 그린다(route()) → 설정 팝오버가 닫힌다. 영속값을 확인한 뒤 설정을 다시 연다.
         sw.click()
-        # 책 순서 변경은 목록 뷰를 다시 그린다(route()) → 설정 팝오버가 닫힌다.
-        # 따라서 토글 직후 같은 스위치를 다시 보지 말고, 영속값을 확인한 뒤
-        # 설정을 다시 열어 반영 상태(체크 + 캡션)를 검증한다.
-        page.wait_for_function(
-            "() => localStorage.getItem('bible-book-order') === 'vulgate'"
-        )
+        page.wait_for_function("() => localStorage.getItem('bible-book-order') === 'canonical'")
+        pop = open_settings(page)
+        pop.get_by_role("switch", name="외경").click()
+        page.wait_for_function("() => localStorage.getItem('bible-book-order') === 'vulgate'")
         pop = open_settings(page)
         sw = pop.get_by_role("switch", name="외경")
         assert sw.is_checked() is True
@@ -826,22 +834,14 @@ def test_book_order_vulgate(browser):
 
 
 def test_book_order_canonical(browser):
-    """외경 토글 ON 후 OFF → bible-book-order = 'canonical', 캡션 '별도 섹션에 표시'."""
+    """「별도 섹션에 표시」를 저장한 사람은 처음 값이 바뀌어도 그대로다(ADR-092 §6). 스위치는 꺼져 있고 외경 탭이 있다."""
     ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-book-order', 'canonical');")
     page = ctx.new_page()
     try:
-        _open(page)
-        pop = open_settings(page)
-        pop.get_by_role("switch", name="외경").click()  # → vulgate (route() 로 팝오버 닫힘)
-        page.wait_for_function(
-            "() => localStorage.getItem('bible-book-order') === 'vulgate'"
-        )
-        pop = open_settings(page)
-        pop.get_by_role("switch", name="외경").click()  # → canonical (다시 팝오버 닫힘)
-        page.wait_for_function(
-            "() => localStorage.getItem('bible-book-order') === 'canonical'"
-        )
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector(".book-list")
+        assert page.locator("a[href='/deuterocanon']").count() == 1
         pop = open_settings(page)
         sw = pop.get_by_role("switch", name="외경")
         assert sw.is_checked() is False
@@ -858,7 +858,8 @@ def test_book_order_caption_sits_right_of_its_label(browser):
         (".settings-view", {"viewport": {"width": 320, "height": 640}, "user_agent": IPHONE_UA}, 24),
     ):
         ctx = browser.new_context(**options)
-        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');")
+        # 두 문구 가운데 긴 「별도 섹션에 표시」로 본다(처음 값은 짧은 「구약에 포함」, ADR-092 §6)
+        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}'); localStorage.setItem('bible-book-order', 'canonical');")
         page = ctx.new_page()
         try:
             if root == ".settings-popover":
@@ -880,7 +881,8 @@ def test_book_order_caption_sits_right_of_its_label(browser):
                 captionTop: box(caption).top,
                 switchLeft: box(row.querySelector('.switch')).left,
                 height: box(row).height,
-                plainHeight: box(row.nextElementSibling).height,
+                // 카드 안의 줄 사이 선(1px, ADR-092 §5)은 아래 줄이 진다. 선을 뺀 높이로 본다
+                plainHeight: box(row.nextElementSibling).height - parseFloat(getComputedStyle(row.nextElementSibling).borderTopWidth),
               };
             }""", root)
             assert facts["text"] == "별도 섹션에 표시", root      # 두 문구 가운데 긴 쪽이다
@@ -1508,7 +1510,8 @@ def test_keep_awake_row_is_last_in_appearance_and_off_by_default(browser):
         root = ".settings-popover"
         assert _appearance_labels(page, root) == APPEARANCE_LABELS + ["화면 꺼짐 방지"]
         assert _shown_value(page, root) == (False, None, None)
-        assert _slider(page, root).get_attribute("min") == "0" and _slider(page, root).get_attribute("max") == "5"
+        hidden_slider = page.locator(root).locator('[data-setting="keep-awake"]')   # 숨긴 슬라이더는 역할로 찾을 수 없다
+        assert hidden_slider.get_attribute("min") == "0" and hidden_slider.get_attribute("max") == "5"
         assert _ls(page, "bible-keep-awake-minutes") is None
         assert _wake_log(page) == []
     finally:
@@ -1583,6 +1586,27 @@ def test_keep_awake_switch_and_slider_save_request_release_and_vibrate(browser):
         assert _shown_value(page, root) == (True, "2시간", "마지막으로 사용한 뒤 2시간")
         assert _ls(page, "bible-keep-awake-minutes") == "120"
         assert _vibrations(page) == 6          # 스위치는 진동하지 않는다(눈금만, §6)
+    finally:
+        ctx.close()
+
+
+def test_keep_awake_off_keeps_a_time_the_old_slider_set(browser):
+    """옛 버전(끔이 첫 눈금인 슬라이더)이 바꾼 1시간으로 켜진 채 이 버전에서 끄고 다시 켜면 1시간이다. 따로 둔 고른 시간(5분)보다 켜 둔
+    시간이 나중이다(ADR-065 §1, §7)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-keep-awake-chosen', '5'); localStorage.setItem('bible-keep-awake-minutes', '60');")
+    ctx.add_init_script(FAKE_WAKE_LOCK)
+    page = ctx.new_page()
+    try:
+        _open(page)
+        open_settings(page)
+        root = ".settings-popover"
+        assert _shown_value(page, root) == (True, "1시간", "마지막으로 사용한 뒤 1시간")
+        _switch(page, root).click()
+        assert _shown_value(page, root) == (False, None, None)
+        assert _ls(page, "bible-keep-awake-chosen") == "60"
+        _switch(page, root).click()
+        assert _shown_value(page, root) == (True, "1시간", "마지막으로 사용한 뒤 1시간")
     finally:
         ctx.close()
 
@@ -1879,8 +1903,8 @@ def test_debug_switch_shows_its_rows_and_off_clears_the_logs(browser):
     try:
         view = page.locator(".settings-view")
         rows = page.evaluate("""() => [...document.querySelectorAll('.settings-view .settings-section')].at(-1)
-          .querySelectorAll(':scope > .settings-row').length""")
-        last_row = view.locator(".settings-section").last.locator(":scope > .settings-row").nth(rows - 4)
+          .querySelectorAll(':scope > .settings-card > .settings-row').length""")
+        last_row = view.locator(".settings-section").last.locator(":scope > .settings-card > .settings-row").nth(rows - 4)
         assert "디버그 모드" in last_row.text_content()
         switch = _debug_switch(page)
         assert switch.is_checked()

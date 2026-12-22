@@ -198,6 +198,22 @@ def test_settings_link_opens_the_popover_in_place_on_a_large_screen(desktop_cont
     assert _here(page) == f"/{EVENING_RITE}"
 
 
+def test_settings_link_gives_focus_back_to_itself_on_a_large_screen(desktop_context):
+    """큰 화면에서 키보드로 「설정 열기」를 눌러 연 팝오버는 첫 컨트롤에 포커스를 두고, Esc로 닫으면 포커스가 그 링크로 돌아간다. 상단 바의
+    프로필 단추로 가지 않는다(ADR-092 §3, WCAG 2.4.3)."""
+    page = desktop_context.new_page()
+    _open(page, f"{DAY}?office=evening")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    page.click(".lect-info-btn")
+    page.locator(".lect-info-link").focus()
+    page.keyboard.press("Enter")
+    page.locator(".settings-popover").wait_for(state="visible")
+    assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경"
+    page.keyboard.press("Escape")
+    page.locator(".settings-popover").wait_for(state="hidden")
+    assert page.evaluate("() => document.activeElement.matches('.lect-info-link')")
+
+
 # ── ④ 예식문의 차례 ──
 
 def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):

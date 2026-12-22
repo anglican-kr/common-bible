@@ -2415,7 +2415,7 @@ function buildTabInfo(info, rite = false, open = false) {
     // 큰 화면의 설정은 상단 바의 프로필 단추 아래에 여는 팝오버다(ADR-092 §3). 주소로 가면 성서 목록을 그리고 팝오버를 열어 보던 탭을 떠난다
     if (!window.openSettings) return;
     e.preventDefault();
-    window.openSettings(/** @type {MouseEvent} */ (e).detail === 0);
+    window.openSettings(/** @type {MouseEvent} */ (e).detail === 0, link);
   });
   desc.appendChild(link);
   const body = el("div", { className: "lect-info-body" });

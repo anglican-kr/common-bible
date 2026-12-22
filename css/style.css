@@ -582,7 +582,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   flex-direction: column;
   align-items: center;
   gap: 0.1rem;
-  padding: var(--space-3) 0 var(--space-4);
+  padding: var(--space-3) 0 var(--space-1);
   border-top: 1px solid var(--border);
   font-size: var(--font-xs);
   line-height: var(--leading-normal);
@@ -595,8 +595,11 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* A 44px target (DESIGN.md §8); the line itself is short. */
 .profile-menu-about .profile-menu-privacy {
-  margin-top: var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
   font-weight: 700;
   color: var(--text);
   text-decoration: none;

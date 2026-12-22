@@ -71,6 +71,8 @@ def test_book_filter_sheet_tabs(ctx_name, request):
     보인다(스크린 리더는 「신약 1권 선택」). 화살표, Home, End로 탭을 옮기고, 「초기화」는 모든 탭의 책을 비운다(ADR-033 「책 선택 시트의
     구분 탭」, 사용자 결정 2026-11-19). 전에는 모든 구분을 한 목록에 이어 그려 신약과 성시를 고르려면 한참 스크롤해야 했다."""
     page = request.getfixturevalue(ctx_name).new_page()
+    # 외경 탭은 설정 「외경」이 별도 섹션일 때다. 처음 값은 구약에 포함이다(ADR-092 §6)
+    page.add_init_script("localStorage.setItem('bible-book-order', 'canonical')")
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}&in=mark&in=lps")
     funnel = page.locator(".token-funnel:visible").first
     funnel.wait_for(timeout=20_000)

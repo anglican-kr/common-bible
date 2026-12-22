@@ -678,6 +678,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     _keepAwakeRows.add({ row, show });
 
     toggle.addEventListener("change", () => {
+      // Turning off keeps the time it was on for, which may have been set by the old slider (ADR-065 §7).
+      if (!toggle.checked) {
+        const on = loadKeepAwakeMinutes();
+        if (on) saveKeepAwakeChosen(on);
+      }
       const minutes = toggle.checked ? loadKeepAwakeChosen() : 0;
       saveKeepAwakeMinutes(minutes);
       applyKeepAwake(minutes);
@@ -1932,6 +1937,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const settingsOverlay = createOverlay({
       panel: popover,
       closeOnOutside: true,
+      // open() names where focus goes back (openSettings `returnTo`); this is the fallback.
       returnFocus: btn,
       // 팝오버에서 바꾼 소속교회가 뒤에 열린 화면(전례독서, 캘린더 목록)의 내용을 바꾸면 닫은 뒤 다시 그린다. 포커스가 프로필 단추로
       // 돌아온 다음에 그리도록 한 차례 미루고, 닫으면서 다른 창(앱 설치 안내, 동기화 해제 확인)을 열었으면 그 창이 닫힌 뒤에 그린다.
@@ -1948,12 +1954,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // Open the popover below the profile button: the menu's 「설정」, `/settings` on the large layout, and the lectionary's
     // ⓘ link call this (ADR-092 §3). Keyboard users land on the first control; otherwise the popover itself takes focus,
     // so no stray :focus-visible ring shows on the first button (iOS Safari).
-    /** @param {boolean} [focusFirst] */
-    function openSettings(focusFirst = false) {
+    // `returnTo`: where focus goes back on closing — the profile button for the menu's 「설정」, the link itself for the
+    // lectionary's link (ADR-092 §3).
+    /** @param {boolean} [focusFirst] @param {HTMLElement | null} [returnTo] */
+    function openSettings(focusFirst = false, returnTo = null) {
       if (settingsOverlay.isOpen) return;
       rebuild();
       positionPopover();
-      settingsOverlay.open(btn);
+      settingsOverlay.open(returnTo ?? btn);
       const first = focusFirst ? /** @type {HTMLElement | null} */ (popover.querySelector("button, a[href], input, select")) : null;
       (first ?? popover).focus();
     }

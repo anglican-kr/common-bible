@@ -812,6 +812,8 @@ def test_synced_setting_redraws_only_the_view_it_changes(browser, fake_drive, fa
 
         # 데스크톱의 설정 주소는 성서 목록 위에 설정을 연다. 목록이 보이니 같게 다시 그린다
         tab = "a[href='/deuterocanon']"
+        # 이 기기는 별도 섹션을 고른 기기다(처음 값은 구약에 포함, ADR-092 §6). 다른 기기의 저장이 더 나중이라 동기화로 덮인다
+        page_b.evaluate("() => localStorage.setItem('bible-book-order', 'canonical')")
         go("/settings", ".book-list")
         assert page_b.locator(tab).count() == 1
         from_a("window.appStorage.saveBookOrder('vulgate')")

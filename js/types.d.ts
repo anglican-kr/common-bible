@@ -2308,7 +2308,7 @@ declare global {
     _showSyncSnackbar?: (msg: string) => void;
     closeSettings?: () => void;
     /** 큰 화면의 설정 팝오버를 프로필 단추 아래에 연다(settings-ui.js, ADR-092 §3). 프로필 메뉴의 「설정」과 `/settings` 주소, 전례독서 ⓘ 설명의 링크가 부른다. */
-    openSettings?: (focusFirst?: boolean) => void;
+    openSettings?: (focusFirst?: boolean, returnTo?: HTMLElement | null) => void;
     /** 프로필 메뉴를 닫는다(profile-menu.js, ADR-092 §2). 열려 있지 않으면 false. app.js의 Esc가 부른다. */
     closeProfileMenu?: () => boolean;
     closeChapterPopover?: () => void;

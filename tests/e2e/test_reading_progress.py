@@ -814,8 +814,9 @@ def test_읽던_위치_폴더는_성서_차례로_책을_보이고_완독_배지
     """읽기 시작한 책마다 북마크 하나를 성서 차례로 보이고, 책 차례 설정(외경을 구약에 섞기)을 따른다. 행은 책 이름과 읽던 위치를
     보이고 완독한 책에는 배지(✓, 두 번부터 ✓N)를 단다. 배지는 스크린 리더가 읽지 않고, 링크 이름의 완독 횟수가 뜻을 전한다
     (ADR-069 §5). 누르면 성서 목록과 같은 곳으로 가고, 그 화면에서 다시 열어도 폴더는 접혀 있으며 펼치면 그 행이 지금 화면으로
-    표시된다."""
+    표시된다. 처음에는 별도 섹션을 고른 사람이다(처음 값은 구약에 포함, ADR-092 §6)."""
     ctx = _seed_reading(browser, _READING)
+    ctx.add_init_script("if (!sessionStorage.getItem('book-order-set')) { sessionStorage.setItem('book-order-set', '1'); localStorage.setItem('bible-book-order', 'canonical'); }")
     page = ctx.new_page()
     try:
         _open_drawer_on_book_list(page)
