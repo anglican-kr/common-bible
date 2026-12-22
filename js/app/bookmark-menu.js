@@ -326,9 +326,9 @@ function buildBmViewActions() {
   // Sits to the LEFT of ⋯ (⋯ stays trailing-most as the overflow affordance).
   // Reuses .title-action-btn so it shares the neutral charcoal (--accent) chrome
   // — deliberately NOT a tinted / iOS-blue info glyph: ADR-028 froze chrome to
-  // neutral and reserves --theme for the nav signature only. Tap toggles a small
-  // text popover that reuses the empty-state guidance, so users who already have
-  // bookmarks still have a reminder of how adding works (reading-context only).
+  // neutral. Tap toggles a small text popover that reuses the empty-state guidance,
+  // so users who already have bookmarks still have a reminder of how adding works
+  // (reading-context only).
   const infoSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   infoSvg.setAttribute("viewBox", "0 -960 960 960");
   infoSvg.setAttribute("fill", "currentColor");

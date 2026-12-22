@@ -2,9 +2,9 @@
 "use strict";
 
 import { eveningStartOf, eveningCaption } from "./sunset.js";
+import { toKey, seasonOf, seasonStarts } from "./season.js";
 
-// Settings popover + icon recoloring + theme/color/font apply + launch
-// screen. Phase 3 of the app.js modularization (ADR-018).
+// Settings popover + theme/season/font apply + launch screen. Phase 3 of the app.js modularization (ADR-018).
 //
 // Module pattern: IIFE + window.appSettings, mirrors helpers/storage.
 // Cross-module dependencies:
@@ -14,7 +14,7 @@ import { eveningStartOf, eveningCaption } from "./sunset.js";
 //     and clears (ADR-077); window.syncDebugLog (sync layer) the sync log
 //   - diagnostics.js (import() at the first 「보내기」): the report and the share sheet (ADR-077 §4)
 //   - drive-check.js (import() at the first 「드라이브 확인」 on a dev host): the Drive check the report carries
-//   - window.appStorage: load/save × Settings + COLOR_SCHEMES/FONT_SIZES
+//   - window.appStorage: load/save × Settings + FONT_SIZES
 //   - app.js (still global, will modularize): announce, openInstallModal,
 //     openDriveDisconnectModal, clearAllCaches, parsePath, route, install
 //   - sync layer: window.driveSync, window.syncDebugLog
@@ -25,14 +25,14 @@ import { eveningStartOf, eveningCaption } from "./sunset.js";
 // The return type is declared so a member missing from `AppSettings` (types.d.ts) fails typecheck here, not
 // later in whichever module destructures it (helpers.js does the same for `AppHelpers`).
 window.appSettings = (/** @returns {AppSettings} */ () => {
-  /** @typedef {import("../types.js").ColorSchemeEntry} ColorSchemeEntry */
+  /** @typedef {import("../types.js").LaunchPalette} LaunchPalette */
   /** @typedef {import("../types.js").StartPage} StartPage */
 
   const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
   const { barShift } = window.appBars;
   const { createOverlay } = window.appOverlay;
   const {
-    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, START_PAGES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, START_PAGES,
     loadFontSize, saveFontSize,
     loadStartupBehavior, saveStartupBehavior,
     loadStartPage, saveStartPage,
@@ -41,7 +41,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadOfficeCanticles, saveOfficeCanticles,
     loadSunsetPlace, saveSunsetPlace,
     loadParish, saveParish, loadBaptismalSaint, saveBaptismalSaint,
-    loadColorScheme, saveColorScheme,
+    loadSeasonBg, saveSeasonBg, saveLaunchPalette,
     loadTheme, saveTheme,
     loadBookOrder, saveBookOrder,
     loadCiteShow, saveCiteShow,
@@ -212,127 +212,34 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     window.dispatchEvent(new Event("font-size:change"));
   }
 
-  // ── Icon recoloring ──
-  /** @param {string} hex @returns {[number, number, number]} */
-  function hexToRgb(hex) {
-    return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
-  }
-
-  // Luminance of the original icon background (#1a1a2e)
-  const ICON_BG_LUM = (26 * 0.299 + 26 * 0.587 + 46 * 0.114) / 255; // ≈ 0.111
-
-  // Monotonically-increasing counter used to cancel stale updateAppIcons calls.
-  // Incremented each time applyColorScheme is called so any in-flight async
-  // chain started by a previous call becomes a no-op when it resolves.
-  let _iconGeneration = 0;
-
-  // Loads the source icon's pixel data. Not cached: a decoded 512×512 ImageData is
-  // ~1 MB and color-scheme changes are rare; releasing it after use keeps idle
-  // memory low. The asset is served from the SW cache, so re-reads are cheap.
-  /** @returns {Promise<ImageData>} */
-  function loadOrigIcon() {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) { reject(new Error("Canvas 2D context unavailable")); return; }
-        ctx.drawImage(img, 0, 0);
-        resolve(ctx.getImageData(0, 0, canvas.width, canvas.height));
-      };
-      img.onerror = reject;
-      img.src = "/assets/icons/icon-512-maskable.png";
-    });
-  }
-
-  /** @param {ColorSchemeEntry} scheme */
-  function updateAppIcons(scheme) {
-    // Capture the generation at dispatch time; discard the result if a newer
-    // applyColorScheme call has already superseded this one.
-    const gen = _iconGeneration;
-    // Defer to idle: favicon/apple-touch-icon updates have no visible effect
-    // during reading, and the canvas pass blocks the main thread for a frame.
-    const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
-    idle(() => {
-      if (_iconGeneration !== gen) return;
-      loadOrigIcon().then((origData) => {
-        if (_iconGeneration !== gen) return;
-        const [nr, ng, nb] = hexToRgb(scheme.iconBg);
-        const canvas = document.createElement("canvas");
-        canvas.width = origData.width;
-        canvas.height = origData.height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return;
-        const d = origData.data;
-        for (let i = 0; i < d.length; i += 4) {
-          // Normalize luminance: 0 = original bg, 1 = white cross
-          const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
-          const t = Math.max(0, Math.min(1, (lum - ICON_BG_LUM) / (1 - ICON_BG_LUM)));
-          d[i]     = Math.round(nr + (255 - nr) * t);
-          d[i + 1] = Math.round(ng + (255 - ng) * t);
-          d[i + 2] = Math.round(nb + (255 - nb) * t);
-        }
-        ctx.putImageData(origData, 0, 0);
-        const dataUrl = canvas.toDataURL("image/png");
-        const faviconLink = /** @type {HTMLLinkElement | null} */ (document.querySelector("link[rel='icon']"));
-        if (faviconLink) faviconLink.href = dataUrl;
-        const appleLink = /** @type {HTMLLinkElement | null} */ (document.querySelector("link[rel='apple-touch-icon']"));
-        if (appleLink) appleLink.href = dataUrl;
-      }).catch(() => { /* non-critical */ });
-    });
-  }
-
-  // ── Color scheme apply ──
-  // Default favicon/apple-touch-icon URLs as shipped in index.html. Captured
-  // once so we can restore them when reverting to the navy scheme without
-  // re-running the canvas recolor pipeline.
-  const DEFAULT_FAVICON_HREF = "/favicon.ico";
-  const DEFAULT_APPLE_ICON_HREF = "/assets/icons/icon-512-maskable.png";
-
-  /** @param {string} schemeName */
-  function applyColorScheme(schemeName) {
-    // Defensive migration: Drive sync restore (state-machine.js) calls this
-    // directly with whatever value the remote device sent, bypassing
-    // loadColorScheme's migration. Mirror the rename here so any caller is
-    // covered.
-    if (schemeName === "terracotta") schemeName = "red";
-    // Invalidate any in-flight updateAppIcons call from a previous scheme.
-    _iconGeneration++;
-    const scheme = COLOR_SCHEMES.find((s) => s.id === schemeName) || COLOR_SCHEMES[0];
-    if (schemeName === "navy") {
-      document.documentElement.removeAttribute("data-color-scheme");
-      updateThemeMetaColor();
-      // Default scheme: shipped favicon/apple-touch-icon already match. Skipping
-      // the canvas recolor saves ~1 MB ImageData on every launch. If a previous
-      // session left a recolored data: URL on these <link>s, restore the originals.
-      const faviconLink = /** @type {HTMLLinkElement | null} */ (document.querySelector("link[rel='icon']"));
-      if (faviconLink && faviconLink.href !== new URL(DEFAULT_FAVICON_HREF, location.href).href) {
-        faviconLink.href = DEFAULT_FAVICON_HREF;
-      }
-      const appleLink = /** @type {HTMLLinkElement | null} */ (document.querySelector("link[rel='apple-touch-icon']"));
-      if (appleLink && appleLink.href !== new URL(DEFAULT_APPLE_ICON_HREF, location.href).href) {
-        appleLink.href = DEFAULT_APPLE_ICON_HREF;
-      }
-      return;
-    }
-    document.documentElement.setAttribute("data-color-scheme", schemeName);
-    updateThemeMetaColor();
-    updateAppIcons(scheme);
-  }
-
   // ── Theme apply ──
   /** @type {((e: MediaQueryListEvent) => void) | null} */
   let _systemThemeListener = null;
   const _darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
 
+  /**
+   * The color of the browser's own UI and the status bar: the launch screen's while it covers the app, then the page's
+   * background, which follows the season (ADR-088 §8, ADR-025). Read from the stylesheet, so the values live there only.
+   */
   function updateThemeMetaColor() {
-    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-    const color = isDark ? "#1f1f36" : "#faf8f5";
+    const root = document.documentElement;
+    const css = getComputedStyle(root);
+    const launching = !root.classList.contains("launch-done");
+    const color = (launching ? css.getPropertyValue("--launch-bg").trim() || css.getPropertyValue("--paper") : css.getPropertyValue("--bg")).trim();
+    if (!color) return;   // the stylesheet failed to load: index.html's defaults stay
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
       meta.setAttribute("content", color);
     });
+  }
+
+  /** @param {string} resolved  "light" or "dark" */
+  function setResolvedTheme(resolved) {
+    const root = document.documentElement;
+    // The launch color was picked for the theme the page started in (js/pre-fetch.js). In the other theme the cross
+    // would not show on it, so the launch screen falls back to that theme's paper.
+    if (root.getAttribute("data-theme") !== resolved) root.style.removeProperty("--launch-bg");
+    root.setAttribute("data-theme", resolved);
+    updateThemeMetaColor();
   }
 
   /** @param {string} theme */
@@ -342,16 +249,67 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       _systemThemeListener = null;
     }
     const resolved = theme === "system" ? (_darkMQ.matches ? "dark" : "light") : theme;
-    document.documentElement.setAttribute("data-theme", resolved);
-    updateThemeMetaColor();
+    setResolvedTheme(resolved);
     if (theme === "system") {
-      _systemThemeListener = (e) => {
-        document.documentElement.setAttribute("data-theme", e.matches ? "dark" : "light");
-        updateThemeMetaColor();
-      };
+      _systemThemeListener = (e) => setResolvedTheme(e.matches ? "dark" : "light");
       _darkMQ.addEventListener("change", _systemThemeListener);
     }
   }
+
+  // ── Season background (ADR-088 §1, §3) ──
+  // `data-season` on <html> picks the background (css/style.css). Set at boot, by the switch below, by a value synced from
+  // another device (sync/state-machine.js) and when the app is shown again on another day.
+  /** The day the background was last set for. @type {string} */
+  let _seasonDay = "";
+
+  /** @param {boolean} on */
+  function applySeasonBg(on) {
+    const now = new Date();
+    _seasonDay = toKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
+    const season = on ? seasonOf(_seasonDay) : null;
+    if (season) document.documentElement.setAttribute("data-season", season);
+    else document.documentElement.removeAttribute("data-season");
+    updateThemeMetaColor();
+    // Turned off: clear at once, so an app closed before the idle callback does not start in the season's color.
+    if (!season) { saveLaunchPalette(null); return; }
+    const day = _seasonDay;
+    const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));
+    idle(() => { if (loadSeasonBg()) saveLaunchPalette(launchPalette(day)); });
+  }
+
+  /**
+   * What js/pre-fetch.js colors the next launch screen with, before the stylesheet and the modules (ADR-088 §8): when each
+   * season begins from today on, and its top-of-home color in both themes. The next launch may be in another season or
+   * theme, so the values come from a hidden element that takes each pair in turn.
+   * @param {string} today
+   * @returns {LaunchPalette}
+   */
+  function launchPalette(today) {
+    const starts = seasonStarts(today);
+    /** @type {LaunchPalette["top"]} */
+    const top = {};
+    const probe = el("div", { hidden: "" });
+    document.body.appendChild(probe);
+    for (const [, season] of starts) {
+      if (!season || top[season]) continue;
+      probe.setAttribute("data-season", season);
+      const [light, dark] = ["light", "dark"].map((theme) => {
+        probe.setAttribute("data-theme", theme);
+        return getComputedStyle(probe).getPropertyValue("--home-top").trim();
+      });
+      top[season] = [light, dark];
+    }
+    probe.remove();
+    return { starts, top };
+  }
+
+  // The app was left open over midnight: like the 「오늘」 button's number (ADR-062 §5), the background follows when the app
+  // is seen again, not while someone reads.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    const now = new Date();
+    if (toKey(now.getFullYear(), now.getMonth() + 1, now.getDate()) !== _seasonDay) applySeasonBg(loadSeasonBg());
+  });
 
   // ── Cite/note visibility (ADR-022) ──
   // The one place the setting takes effect: boot (app.js, before the first view draws), the switch below, and a value
@@ -378,6 +336,12 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   let _launchScreenDismissed = false;
 
+  /** The page behind the launch screen takes over: its background, and the browser UI's color with it. */
+  function launchDone() {
+    document.documentElement.classList.add("launch-done");
+    updateThemeMetaColor();
+  }
+
   function dismissLaunchScreen() {
     if (_launchScreenDismissed) return;
     _launchScreenDismissed = true;
@@ -385,7 +349,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     _fontReadyPromise.then(() => {
       const elNode = document.getElementById("launch-screen");
       if (!elNode) {
-        document.documentElement.classList.add("launch-done");
+        launchDone();
         return;
       }
 
@@ -394,7 +358,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       // callbacks do not run — the fade below would start only when the user is back, and run for its 2 s then.
       if (window.tabHistory?.reopenedForUpdate()) {
         elNode.remove();
-        document.documentElement.classList.add("launch-done");
+        launchDone();
         return;
       }
 
@@ -402,9 +366,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       requestAnimationFrame(() => {
         elNode.classList.add("fade-out");
         // Change background early to avoid flash but after animation has committed
-        setTimeout(() => {
-          document.documentElement.classList.add("launch-done");
-        }, 50);
+        setTimeout(launchDone, 50);
       });
 
       /** @param {AnimationEvent} e */
@@ -1727,29 +1689,18 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     themeRow.appendChild(themeGroup);
     appearanceSection.appendChild(themeRow);
 
-    // Color scheme
-    const colorRow = el("div", { className: "settings-row" });
-    colorRow.appendChild(el("span", { className: "settings-label" }, "색상"));
-    const currentScheme = loadColorScheme();
-    const swatches = el("div", { className: "color-swatches", role: "group", "aria-label": "색상 테마 선택" });
-    for (const scheme of COLOR_SCHEMES) {
-      const swatchBtn = el("button", {
-        className: "color-swatch",
-        "aria-label": scheme.name,
-        "aria-pressed": String(currentScheme === scheme.id),
-      });
-      swatchBtn.style.setProperty("--swatch-color", scheme.swatch);
-      swatchBtn.addEventListener("click", () => {
-        saveColorScheme(scheme.id);
-        applyColorScheme(scheme.id);
-        rerender();
-        announce(scheme.name + " 색상");
-      });
-      swatches.appendChild(swatchBtn);
-    }
-    colorRow.appendChild(swatches);
-    appearanceSection.appendChild(colorRow);
-    // 화면 꺼짐 방지(ADR-065 §1): 「색상」 다음, 섹션의 마지막 행. 화면 켜 두기 기능이 없는 브라우저에서는 두지 않는다(§4).
+    // 절기 바탕색(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
+    appearanceSection.appendChild(makeToggleRow({
+      labelText: "절기 바탕색",
+      checked: loadSeasonBg(),
+      getCaption: (on) => (on ? "절기에 맞춘 바탕색" : "늘 같은 바탕색"),
+      onToggle: (on) => {
+        saveSeasonBg(on);
+        applySeasonBg(on);
+        announce(on ? "절기 바탕색 켜기" : "절기 바탕색 끄기");
+      },
+    }));
+    // 화면 꺼짐 방지(ADR-065 §1): 「절기 바탕색」 다음, 섹션의 마지막 행. 화면 켜 두기 기능이 없는 브라우저에서는 두지 않는다(§4).
     if (keepAwake.supported) for (const node of makeKeepAwakeRows()) appearanceSection.appendChild(node);
     target.appendChild(appearanceSection);
 
@@ -1939,7 +1890,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   // The mobile settings view's re-render while it is on screen (renderSettingsView sets it) — auth changes
-  // (sign-out · 「파일도 삭제」) redraw it like the popover; it used to keep showing 「해제」.
+  // (sign-out · 「파일도 삭제」) and settings merged from another device redraw it like the popover; it used to keep showing 「해제」.
   /** @type {(() => void) | null} */
   let _viewRerender = null;
 
@@ -2049,7 +2000,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }
     wireTrigger(btn);
 
-    // Allow drive-sync.js to trigger a UI refresh when auth state changes.
+    // Allow the sync layer to trigger a UI refresh when auth state changes or a merge brings other settings.
     window.rebuildDriveSyncSection = () => {
       if (!popover.hidden) rebuild();
       _viewRerender?.();
@@ -2070,7 +2021,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     renderSettingsView,
     applyFontSize,
     applyTheme,
-    applyColorScheme,
+    applySeasonBg,
     applyCiteShow,
     applyKeepAwake,
     dismissLaunchScreen,

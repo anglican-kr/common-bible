@@ -1002,7 +1002,7 @@ function localDoc(tag) {
     tag,
     bookmarks: { items: {}, tombstones: {} },
     settings: {
-      fontSize: { v: null, _u: 0 }, colorScheme: { v: null, _u: 0 },
+      fontSize: { v: null, _u: 0 }, seasonBg: { v: null, _u: 0 },
       theme: { v: null, _u: 0 }, bookOrder: { v: null, _u: 0 },
       startupBehavior: { v: null, _u: 0 },
     },
@@ -1255,6 +1255,28 @@ test("88. 다른 기기의 변경을 병합해 저장해도 알리지 않는다 
     assert.deepEqual(fonts, name === "fontSize" ? [22] : [], name);
     assert.equal(redraws, 1, name);
   }
+});
+
+test("88b. 병합이 설정을 바꾸면 열린 설정 화면을 한 번 다시 그린다. 설정이 그대로면 그리지 않는다", async () => {
+  // 설정 화면은 그린 때의 값을 보이므로, 다시 그리지 않으면 테마는 다크인데 「라이트」가 고른 채로 보인다
+  const count = async (change) => {
+    const h = mergeSaveMachine({ had: true, merged: () => { const d = localDoc("merged"); change(d); return d; } });
+    /** @type {string[]} */
+    const calls = [];
+    h.ctx.applyTheme = (v) => { calls.push(`theme ${v}`); };
+    h.ctx.applySeasonBg = (v) => { calls.push(`season ${v}`); };
+    h.ctx.rebuildDriveSyncSection = () => { calls.push("redraw"); };
+    h.machine.enable();
+    await h.drain(8);
+    // enable() and the end of the cycle redraw it too (auth state): count the redraws right after the applied values
+    return calls;
+  };
+  const base = (await count((d) => { d.lastRead = { v: { bookId: "exo", chapter: 3, verse: 4 }, _u: 9 }; })).length;
+  const both = await count((d) => { d.settings.theme = { v: "dark", _u: 9 }; d.settings.seasonBg = { v: false, _u: 9 }; });
+  assert.equal(both.length, base + 3);
+  assert.deepEqual(both.slice(both.indexOf("theme dark"), both.indexOf("theme dark") + 3), ["theme dark", "season false", "redraw"]);
+  const plainKey = await count((d) => { d.settings.startPage = { v: "lectionary", _u: 9 }; });
+  assert.equal(plainKey.length, base + 1, "적용할 함수가 없는 설정도 화면에는 보인다");
 });
 
 test("89. 병합 결과를 저장하면 readingProgress.cheerIfDue를 한 번 호출하고, 저장이 거절되면 호출하지 않는다", async () => {

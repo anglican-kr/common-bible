@@ -1,4 +1,4 @@
-"""E2E: 설정 팝오버 — 섹션, 시작 화면, 읽던 페이지에서 시작, 소속교회, 책 순서, 글자 크기, 테마, 색상, 캐시, 영속성, 디버그 모드와 진단 정보 보내기."""
+"""E2E: 설정 팝오버 — 섹션, 시작 화면, 읽던 페이지에서 시작, 소속교회, 책 순서, 글자 크기, 테마, 캐시, 영속성, 디버그 모드와 진단 정보 보내기."""
 import datetime
 import json
 import re
@@ -1184,40 +1184,6 @@ def test_theme_light(browser):
         ctx.close()
 
 
-# ── 색상 스킴 ─────────────────────────────────────────────────────────────────
-
-def test_color_scheme_green(browser):
-    """'초록' swatch 클릭 → bible-color-scheme='green', html[data-color-scheme='green']."""
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    page = ctx.new_page()
-    try:
-        _open(page)
-        open_settings(page).get_by_role("button", name="초록").click()
-        page.wait_for_timeout(100)
-        assert _ls(page, "bible-color-scheme") == "green"
-        assert _html_attr(page, "data-color-scheme") == "green"
-    finally:
-        ctx.close()
-
-
-def test_color_scheme_navy_removes_attribute(browser):
-    """'네이비' 선택 시 data-color-scheme 속성 자체가 제거된다 (기본값)."""
-    ctx = browser.new_context()
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    page = ctx.new_page()
-    try:
-        _open(page)
-        pop = open_settings(page)
-        pop.get_by_role("button", name="초록").click()
-        pop.get_by_role("button", name="네이비").click()
-        page.wait_for_timeout(100)
-        assert _ls(page, "bible-color-scheme") == "navy"
-        assert _html_attr(page, "data-color-scheme") is None
-    finally:
-        ctx.close()
-
-
 # ── 캐시 초기화 ───────────────────────────────────────────────────────────────
 
 def test_cache_clear_removes_caches(browser):
@@ -1678,7 +1644,7 @@ FAKE_WAKE_LOCK = """
 """
 NO_WAKE_LOCK = "delete Navigator.prototype.wakeLock;"
 KEEP_AWAKE_INFO = "마지막으로 사용한 뒤 정한 시간 동안 화면이 꺼지지 않게 합니다. 배터리를 더 빨리 소모합니다."
-APPEARANCE_LABELS = ["글자 크기", "테마", "색상"]
+APPEARANCE_LABELS = ["글자 크기", "테마", "절기 바탕색"]
 
 
 def _appearance_labels(page, root):
@@ -1704,7 +1670,7 @@ def _vibrations(page):
 
 
 def test_keep_awake_row_is_last_in_appearance_and_off_by_default(browser):
-    """「화면 꺼짐 방지」는 「모양」의 「색상」 다음, 마지막 행이고 처음에는 끔이다. 끔이면 요청하지 않는다(ADR-065 §1)."""
+    """「화면 꺼짐 방지」는 「모양」의 「절기 바탕색」 다음, 마지막 행이고 처음에는 끔이다. 끔이면 요청하지 않는다(ADR-065 §1)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.add_init_script(FAKE_WAKE_LOCK)

@@ -20,6 +20,7 @@ on:
     branches: [dev, "release/[0-9]+.[0-9]+"]
     paths:
       - 'js/app/liturgical-engine.js'
+      - 'js/app/season.js'
       - 'js/app/office-engine.js'
       - 'js/app/eucharist-rite.js'
       - 'js/app/lectionary.js'

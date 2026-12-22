@@ -1,7 +1,7 @@
 # ADR-007: 런치 스크린 최적화 전략
 
 - 일시: 2026-04-18
-- 상태: 승인됨. §1과 §2의 색은 ADR-088 §8이 대체했다(2026-12-22, 구현 대기)
+- 상태: 승인됨. §1과 §2의 색은 ADR-088 §8이 대체했다(2026-12-22, 구현 완료)
 
 ## 맥락
 
@@ -55,7 +55,7 @@ iOS 홈 화면에서 실행된 PWA에는 브라우저 UI가 없어서, 이 구�
 
 ### 1. HTML 배경 다크 기본값
 
-이 절과 §2의 색, §8의 「모든 구간이 다크 색조로 이어진다」는 ADR-088 §8이 대체했다(2026-12-22, 구현 대기). 첫 배경은 홈의 맨 위 색이고, OS가 보이는 시작 이미지만 남색 그대로다. 구현하기 전까지 앱은 아래대로 동작한다.
+이 절과 §2의 색, §8의 「모든 구간이 다크 색조로 이어진다」는 ADR-088 §8이 대체했다(2026-12-22). 세 겹의 배경은 그날 절기의 홈 맨 위 색(`--launch-bg`, 저장한 색이 없으면 종이 색 `--paper`)이고, OS가 보이는 시작 이미지만 남색 그대로다. 겹의 구성은 그대로다. 아래의 `#1a1a2e`는 처음 정한 때의 값이다.
 
 ```css
 html { background: #1a1a2e; }
@@ -156,10 +156,10 @@ T≈2500 launch-screen DOM 제거 (animationend)
 
 ## 트레이드오프와 주의 사항
 
-1. **방어 계층이 겹친다**: HTML 배경, `body::before`, `#launch-screen`의 세 겹과 iOS 시작 이미지가 같은 다크 배경을 그린다. 한 레이어를 고칠 때 나머지와 색이 어긋나지 않게 `#1a1a2e` 상수를 함께 맞춰야 한다(시작 이미지는 `scripts/generate_splash.py`의 `DARK_BG`). `#launch-screen`의 SVG나 크기(`30vmin`)를 바꾸면 생성기를 다시 실행하고 `SPLASH_VERSION`을 올린다(§8). 생성기는 둘을 `index.html`과 `css/style.css`에서 읽는다. 디자인 토큰으로 만들지는 따로 검토한다.
+1. **방어 계층이 겹친다**: HTML 배경, `body::before`, `#launch-screen`의 세 겹이 같은 배경을 그린다. 세 겹은 같은 변수(`--launch-bg`)를 쓰고, 색은 iOS 시작 이미지와 다르다(ADR-088 §8, 2026-12-22). 남색 상수 `#1a1a2e`는 시작 이미지(`scripts/generate_splash.py`의 `DARK_BG`)와 매니페스트의 `background_color`에만 남았고 둘을 함께 맞춘다. `#launch-screen`의 SVG나 크기(`30vmin`)를 바꾸면 생성기를 다시 실행하고 `SPLASH_VERSION`을 올린다(§8). 생성기는 둘을 `index.html`과 `css/style.css`에서 읽는다. 디자인 토큰으로 만들지는 따로 검토한다.
 2. **인라인 CSS를 고치면 CSP 해시를 꼭 갱신한다**: `index.html`의 `<style>` 블록을 고치면 `style-src` sha256 해시를 다시 계산해야 한다(`4a57a15`). 외부 `css/style.css`를 고칠 때는 해시를 갱신하지 않아도 된다.
 3. **`requestAnimationFrame + setTimeout(50ms)` 조합**: 애니메이션 반영과 배경 전환의 시점이 어긋나면 다시 깜박일 수 있다. 50ms는 실측으로 찾은 안정점이다.
-4. **pre-fetch.js는 동기 스크립트다**: `<head>` 안의 동기 스크립트지만, `fetch` 호출 하나와 십자가를 올릴 거리의 계산뿐이라 파싱을 막는 영향은 무시할 만하다. 십자가의 높이는 첫 페인트 전에 정해야 하므로 `defer`로 옮기지 않는다. 다른 일은 더 넣지 않는다.
+4. **pre-fetch.js는 동기 스크립트다**: `<head>` 안의 동기 스크립트지만, `fetch` 호출 하나와 십자가를 올릴 거리의 계산뿐이라 파싱을 막는 영향은 무시할 만하다. 십자가의 높이는 첫 페인트 전에 정해야 하므로 `defer`로 옮기지 않는다. 2026-12-22에 시작 화면의 테마와 색을 정하는 일을 더했다(ADR-088 §8. 첫 화면을 그리기 전에 정해야 하고, 저장된 글을 읽을 뿐 받는 것은 없다). 다른 일은 더 넣지 않는다.
 5. **`launch-done` 클래스가 붙지 않을 위험**: 라우트 렌더가 실패하면 런치 스크린이 계속 남을 수 있다. 그래서 `route()`의 `catch`와 안전 폴백에서 `dismissLaunchScreen()`을 거듭 호출한다(멱등).
 
 ## 관련 커밋
@@ -187,6 +187,6 @@ T≈2500 launch-screen DOM 제거 (animationend)
 - `index.html`: 인라인 critical CSS, 런치 스크린 마크업, pre-fetch.js
 - `js/app/settings-ui.js`의 `dismissLaunchScreen` 함수: 런치 스크린을 닫는 코드
 - `css/style.css`의 `#launch-screen`: 페이드아웃 애니메이션과 십자가의 높이(`--launch-shift`)
-- `js/pre-fetch.js`: books.json 조기 받기와 십자가를 올릴 거리(`launchShift`)
+- `js/pre-fetch.js`: books.json 조기 받기, 십자가를 올릴 거리(`launchShift`), 시작 화면의 테마와 색(`launchColor`, ADR-088 §8)
 - `scripts/generate_splash.py`: iOS 시작 이미지와 `<link>` 태그 만들기
 - `sw.js`의 `SHELL_FILES`: critical 리소스 프리캐시 목록

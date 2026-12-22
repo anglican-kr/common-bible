@@ -1071,41 +1071,38 @@ test("FONT_SIZES is exposed and DEFAULT_FONT_SIZE is in it", () => {
   assert.ok(sizes.includes(h.appStorage.DEFAULT_FONT_SIZE));
 });
 
-// ── color scheme ─────────────────────────────────────────────────────────────
+// ── season background (ADR-088 §3) ───────────────────────────────────────────
 
-test("loadColorScheme: defaults to 'navy' when unset", () => {
+test("loadSeasonBg: 처음에는 켬이고, 저장한 값과 동기화가 쓴 값을 읽는다", () => {
+  assert.equal(loadStorage().appStorage.loadSeasonBg(), true);
+  for (const [saved, on] of [["1", true], ["0", false], ["true", true], ["false", false]]) {
+    const h = loadStorage({ localStorageInit: { "bible-season-bg": saved } });
+    assert.equal(h.appStorage.loadSeasonBg(), on, saved);
+  }
+});
+
+test("saveSeasonBg: 저장하고 동기화에 알린다", () => {
   const h = loadStorage();
-  assert.equal(h.appStorage.loadColorScheme(), "navy");
-});
-
-test("loadColorScheme: returns saved scheme when valid", () => {
-  const h = loadStorage({ localStorageInit: { "bible-color-scheme": "red" } });
-  assert.equal(h.appStorage.loadColorScheme(), "red");
-});
-
-test("loadColorScheme: falls back to 'navy' for unknown id", () => {
-  const h = loadStorage({ localStorageInit: { "bible-color-scheme": "midnight-emerald" } });
-  assert.equal(h.appStorage.loadColorScheme(), "navy");
-});
-
-test("loadColorScheme: migrates legacy 'terracotta' to 'red'", () => {
-  const h = loadStorage({ localStorageInit: { "bible-color-scheme": "terracotta" } });
-  assert.equal(h.appStorage.loadColorScheme(), "red");
-});
-
-test("saveColorScheme: writes value and notifies sync + drive", () => {
-  const h = loadStorage();
-  h.appStorage.saveColorScheme("green");
-  assert.equal(h.localStorage._raw["bible-color-scheme"], "green");
-  assert.deepEqual(h.syncStoreV2._calls.saveSetting,
-    [{ key: "colorScheme", val: "green" }]);
+  h.appStorage.saveSeasonBg(false);
+  assert.equal(h.localStorage._raw["bible-season-bg"], "0");
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, [{ key: "seasonBg", val: false }]);
   assert.equal(h.driveSync._calls.scheduleUpload, 1);
 });
 
-test("COLOR_SCHEMES exposes the 4 known schemes", () => {
+test("없앤 설정 「색상」의 저장된 값은 그대로 남는다(앞 버전으로 되돌릴 때 쓴다, ADR-088 §5)", () => {
+  const h = loadStorage({ localStorageInit: { "bible-color-scheme": "green" } });
+  h.appStorage.saveSeasonBg(true);
+  assert.equal(h.localStorage._raw["bible-color-scheme"], "green");
+});
+
+test("saveLaunchPalette: 시작 화면의 색을 저장하고, null이면 지운다. 동기화하지 않는다", () => {
   const h = loadStorage();
-  const ids = rehydrate(h.appStorage.COLOR_SCHEMES).map((/** @type {{id: string}} */ s) => s.id);
-  assert.deepEqual(ids.sort(), ["green", "navy", "purple", "red"]);
+  const palette = { starts: [["2026-11-29", "advent"]], top: { advent: ["#d8d6f2", "#32305a"] } };
+  h.appStorage.saveLaunchPalette(palette);
+  assert.deepEqual(JSON.parse(h.localStorage._raw["bible-launch-palette"]), palette);
+  h.appStorage.saveLaunchPalette(null);
+  assert.ok(!("bible-launch-palette" in h.localStorage._raw));
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
 });
 
 // ── theme ────────────────────────────────────────────────────────────────────

@@ -96,8 +96,8 @@ export type OfficeForm = "readings" | "rite" | "weekly";
 
 export type SettingKey =
   | "fontSize"
-  | "colorScheme"
   | "theme"
+  | "seasonBg"
   | "bookOrder"
   | "startupBehavior"
   | "startPage"
@@ -907,11 +907,6 @@ export interface DragState {
   origTop: number;
 }
 
-// `COLOR_SCHEME_KEY`. Drives both data-color-scheme attribute and recolored
-// favicon/apple-touch-icon. The COLOR_SCHEMES array's `id` field is the
-// authoritative source — keep these in sync if a scheme is added/removed.
-export type ColorSchemeId = "navy" | "red" | "green" | "purple";
-
 // `THEME_KEY`. "system" defers to prefers-color-scheme; light/dark are
 // explicit overrides.
 export type ThemeMode = "dark" | "light" | "system";
@@ -921,13 +916,12 @@ export type ThemeMode = "dark" | "light" | "system";
 // (vulgate/Catholic ordering).
 export type BookOrderKind = "canonical" | "vulgate";
 
-// One entry of the COLOR_SCHEMES module-level array (app.js). `iconBg` drives
-// the runtime canvas recolor of the favicon/apple-touch-icon.
-export interface ColorSchemeEntry {
-  id: ColorSchemeId;
-  name: string;
-  swatch: string;
-  iconBg: string;
+// `bible-launch-palette`: what js/pre-fetch.js colors the launch screen with before the stylesheet loads (ADR-088 §8).
+// `starts` is season.js seasonStarts (a null season ends the list); `top` is css/style.css --home-top per season, light
+// then dark.
+export interface LaunchPalette {
+  starts: Array<[string, LiturgicalSeason | null]>;
+  top: Partial<Record<LiturgicalSeason, [string, string]>>;
 }
 
 // `data/books.json` parse shape. 75 entries; `division` partitions OT/NT/DC, plus
@@ -1842,7 +1836,6 @@ export interface AppStorage {
   readonly DEFAULT_FONT_SIZE: number;
   /** 「화면 꺼짐 방지」 슬라이더의 눈금(분). 0은 끔이다(ADR-065 §1). */
   readonly KEEP_AWAKE_STOPS: ReadonlyArray<number>;
-  readonly COLOR_SCHEMES: ReadonlyArray<ColorSchemeEntry>;
   readonly SEARCH_HISTORY_MAX: number;
 
   // Reading position
@@ -1887,8 +1880,9 @@ export interface AppStorage {
   saveStartPage: (page: StartPage) => void;
   loadFontSize: () => number;
   saveFontSize: (size: number) => void;
-  loadColorScheme: () => ColorSchemeId;
-  saveColorScheme: (scheme: ColorSchemeId) => void;
+  loadSeasonBg: () => boolean;
+  saveSeasonBg: (on: boolean) => void;
+  saveLaunchPalette: (palette: LaunchPalette | null) => void;
   loadTheme: () => ThemeMode;
   saveTheme: (theme: string) => void;
   loadBookOrder: () => BookOrderKind;
@@ -2044,7 +2038,7 @@ export interface AppSettings {
   renderSettingsView: () => void;
   applyFontSize: (size: number | string) => void;
   applyTheme: (theme: string) => void;
-  applyColorScheme: (schemeName: string) => void;
+  applySeasonBg: (on: boolean) => void;
   applyCiteShow: (on: boolean) => void;
   /** 설정 「화면 꺼짐 방지」의 분을 적용한다(ADR-065 §5). 0은 끔이다. 브라우저에 그 기능이 없으면 아무것도 하지 않는다. */
   applyKeepAwake: (minutes: number) => void;
@@ -2348,7 +2342,7 @@ declare global {
     renderSettingsView: () => void;
     renderSearchView: (state?: { filterBooks?: string[] }) => Promise<void>;
     applyFontSize?: (size: number | string) => void;
-    applyColorScheme?: (scheme: string) => void;
+    applySeasonBg?: (on: boolean) => void;
     applyTheme?: (theme: string) => void;
     applyCiteShow?: (on: boolean) => void;
     applyAudioShow?: (on: boolean) => void;

@@ -39,6 +39,8 @@ ADR-029로 모바일 하단 탭 바(홈, 검색, 북마크, 설정의 4탭, 탭�
 
 #### 활성 표시 — 미끄러지는 56px 원형 인디케이터 (2026-06-05)
 
+색은 ADR-088 §6이 대체했다(2026-12-22). 고른 탭과 검색, 접힌 홈의 아이콘은 본문 색(`--text`)이고 원의 틴트는 본문 색 8%(`--selected-tint`)다. 아래의 `--theme`와 14%, 18%는 처음 정한 때의 값이다. 원의 크기와 움직임은 그대로다.
+
 - **활성 탭과 검색은 56px 원형 인디케이터와 테마색 아이콘으로 보인다.** `.tab-icon-wrap` 지름은 **56px**(`calc(--touch-target + --space-2*2 − --space-1)` = 바 높이 60 − 위아래 2px 여백)이고, 좁은 화면에서 슬롯을 넘지 않게 `max-width:100%`를 둔다. 활성 탭과 검색에 `background: color-mix(--theme 14%, …)` 틴트를 준다(다크 검색은 18%). 아이콘 색은 `--theme`다. 양 끝 인디케이터는 60px 캡 안쪽에 2px 여백으로 자리 잡는다.
 - **인디케이터 하나가 탭 사이를 미끄러진다.** HTML `#tab-bar`의 첫 자식이 `<span class="tab-indicator" aria-hidden>`이다. 공유 `.tab-indicator`(56px 원형, `--theme 14%` 틴트와 sheen/inset)가 탭마다의 배경을 대신한다. **구분 탭(division-tab)의 미끄러지는 방식을 따른다**(`positionTabIndicator()` ← `syncTabBarActive()`, 처음 `views-routing.js`에 두었고 지금 `js/app/tabbar.js`에 있다). 활성 탭을 실제로 재서(`offsetLeft/Width`. space-between의 60px 슬롯이라 일정하지 않다) `translateX`로 옮기고, **탭을 옮길 때만 미끄러진다**(`_prevTabIndic`). 처음 보일 때, 크기가 바뀔 때, `prefers-reduced-motion`일 때는 바로 맞춘다. `position:relative` 기준은 `#tab-bar`이고, 아이콘은 `.tab-item{z-index:1}`로 인디케이터(z:0) 위에 둔다.
 - **모핑과 축소 중**: `.searching`/`.collapsed`로 탭 바가 홈 원형 캡슐이 되면, `#tab-dock.searching/.collapsed .tab-indicator{opacity:0}`(ID를 포함한 특이도가 인라인과 상관없이 `.is-shown`보다 앞선다)로 인디케이터를 숨긴다. 60px 캡슐 자체가 인디케이터라 원이 두 겹이 되는 것을 피한다. 홈 아이콘은 `--theme`(스킴을 따르는 테마색)로 틴트한다. 검색 라우트(`/search`)와 크기 변경은 JS가 숨기거나 다시 놓는다(`window.syncTabIndicator`).
@@ -49,9 +51,9 @@ ADR-029로 모바일 하단 탭 바(홈, 검색, 북마크, 설정의 4탭, 탭�
 평평하던 하단 chrome에 **약한 글래스 깊이**를 입힌다. 톤은 **절제**(앞에 나서지 않는다)다. 가까이서 보거나 움직일 때만 은은히 드러난다.
 
 - **공유 질감 토큰**: `:root`에 `--glass-sheen`(위에서 투명으로 가는 흰색 그러데이션, 라이트 16%/다크 7%)과 `--glass-inset`(위 하이라이트와 아래 음영 box-shadow)을 더했다. 다크에서는 알파가 저절로 바뀐다. **떠 있는 chrome에 모두 같이** 쓴다. `#tab-bar`·`#tab-search`(와 `.active`), 모핑 입력창(`#tab-dock.searching #tab-search-dock`), 키보드 닫기 버튼, `#audio-bar`, `.tab-indicator`다. 기존 `background`(글래스 틴트) 위에 `--glass-sheen`을 background-image로 겹치고, `box-shadow`에 `--glass-inset`을 덧붙인다(기존 값을 지우지 않는다).
-- **글래스 값은 오디오 바와 같다.** 틴트는 `--bg 50%`(라이트와 다크가 같다), `backdrop-filter: blur(12px)`(saturate 없음)다. `#tab-bar`·`#tab-search`(와 `.active` 바탕)·`#tab-dock.searching #tab-search-dock`·`#tab-search-close`에 적용한다. `--glass-sheen`/`--glass-inset`, 테두리, 그림자와 `.active`의 `--theme` 틴트는 그대로다(바탕 틴트만 같게 했다). 다크 덮어쓰기도 `--bg 50%`로 모아 라이트와 같은 식이다.
+- **글래스 값은 오디오 바와 같다.** 틴트는 `--bg 50%`(라이트와 다크가 같다. 2026-12-22부터 `--glass-bg`로, 라이트는 흰색 80%, 다크는 절기의 바탕에 흰색을 10% 섞은 색 88%다. ADR-088 §4, §6), `backdrop-filter: blur(12px)`(saturate 없음)다. `#tab-bar`·`#tab-search`(와 `.active` 바탕)·`#tab-dock.searching #tab-search-dock`·`#tab-search-close`에 적용한다. `--glass-sheen`/`--glass-inset`, 테두리, 그림자와 `.active`의 `--theme` 틴트는 그대로다(바탕 틴트만 같게 했다). 다크 덮어쓰기도 `--bg 50%`로 모아 라이트와 같은 식이다.
 - **움직이는 요소에는 `backdrop-filter`를 쓰지 않는다.** 글래스가 겹치면 Safari 합성이 불안정하고, 움직일 때 GPU 비용이 든다. 질감은 sheen/inset(정적)과 탭 바 자체의 backdrop blur로 내고, 인디케이터는 `transform`만 움직인다. 그래서 60fps를 지킨다.
-- **대체**: `prefers-reduced-transparency` / `@supports not (backdrop-filter)`에서는 `:root{--glass-sheen:none}`(광택을 없앤다)과 기존 솔리드 `--bg-card`를 쓴다. `prefers-reduced-motion`에서는 `.tab-indicator{transition:none}`(미끄러지지 않고 바로 맞춘다). 헤더는 여전히 솔리드다(ADR-025, 상관없다). fixed 요소(`#tab-dock`)는 투명해서 홈 인디케이터 색과도 상관없다.
+- **대체**: `prefers-reduced-transparency` / `@supports not (backdrop-filter)`에서는 `:root{--glass-sheen:none}`(광택을 없앤다)을 두고 `--glass-bg`를 불투명한 색으로 바꾼다(라이트는 `--bg-card`, 다크는 그 절기의 바탕에 흰색을 10% 섞은 색). 탭 바와 검색 원형만이 아니라 오디오 바와 선택 바도 이 값을 쓴다(2026-12-22, ADR-088 §4). `prefers-reduced-motion`에서는 `.tab-indicator{transition:none}`(미끄러지지 않고 바로 맞춘다). 헤더는 여전히 솔리드다(ADR-025, 상관없다). fixed 요소(`#tab-dock`)는 투명해서 홈 인디케이터 색과도 상관없다.
 - **절제와의 관계**: 인디케이터를 잠시 없애 「앵커이지 시그니처가 아니다」로 가던 방향(아래 「검토한 대안」)과는 다르지만, **약하고 움직이지 않는 sheen과 빠짐없는 reduced-* 대체**로 절제의 범위 안에 둔다. 멀리서는 거의 평평하고, 가까이 보거나 움직일 때만 깊이가 드러난다.
 
 #### 북마크 ⋯ 메뉴의 가로 모드 스크롤 (2026-06-10, 후속⁷)

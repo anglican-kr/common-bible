@@ -258,6 +258,31 @@ test("applyToLegacyKeys는 소속교회 식별자를 그대로 쓰고, 해제(�
   assert.equal(localStorage.getItem("bible-parish"), "2345e6");
 });
 
+test("절기 바탕색은 동기화하는 설정이다 — 끈 것과 다시 켠 것이 다른 기기로 간다(ADR-088 §3)", () => {
+  const { store, localStorage } = load({ "bible-season-bg": "0" });
+  const here = doc({ settings: { seasonBg: { v: true, _u: 1 } } });
+  const off = store.mergeDocs(here, doc({ settings: { seasonBg: { v: false, _u: 2 } } }));
+  assert.deepEqual(plain(off.settings.seasonBg), { v: false, _u: 2 });
+  store.applyToLegacyKeys(off);
+  assert.equal(localStorage.getItem("bible-season-bg"), "false");
+  store.applyToLegacyKeys(store.mergeDocs(off, doc({ settings: { seasonBg: { v: true, _u: 3 } } })));
+  assert.equal(localStorage.getItem("bible-season-bg"), "true");
+});
+
+test("없앤 설정 colorScheme은 문서에 그대로 남고, 기기의 옛 값도 바꾸지 않는다(ADR-088 §5)", () => {
+  // 2.4까지의 앱이 드라이브에 쓴 값이다. 옛 버전의 기기와 함께 쓰거나 앞 버전으로 되돌리면 그 앱이 다시 읽는다.
+  const { store, localStorage } = load({ "bible-color-scheme": "red" });
+  store.migrateLegacyIfNeeded();
+  assert.equal("colorScheme" in storedDoc(localStorage).settings, false);
+  const merged = store.mergeDocs(store.loadLocal(), doc({ settings: { colorScheme: { v: "green", _u: 5 } } }));
+  assert.deepEqual(plain(merged.settings.colorScheme), { v: "green", _u: 5 });
+  store.saveLocal(merged);
+  store.applyToLegacyKeys(merged);
+  store.sweepRetiredSettings();
+  assert.equal(store.loadLocal().settings.colorScheme.v, "green");
+  assert.equal(localStorage.getItem("bible-color-scheme"), "red");
+});
+
 test("세례명은 동기화하는 설정이다 — 옛 키를 옮기고, 받은 식별자와 해제(빈 문자열)를 기기에 쓴다(ADR-041 §5, §8)", () => {
   const { store, localStorage } = load({ "bible-baptismal-saint": "2345e6" });
   store.migrateLegacyIfNeeded();

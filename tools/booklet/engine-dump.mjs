@@ -13,10 +13,11 @@ function extractBlock(name, source) {
   if (s < 0 || e < 0) throw new Error(`marker block ${name} not found`);
   return source.slice(s, e + end.length);
 }
-const ENGINE = src("js/app/liturgical-engine.js"), VS = src("js/app/verse-spec.js");
+const SEASON = src("js/app/season.js"), ENGINE = src("js/app/liturgical-engine.js"), VS = src("js/app/verse-spec.js");
 const ctx = { Object, Array, Set, Map, String, Number, Boolean, Math, JSON, console, Error, parseInt, isNaN, Date, NaN, URLSearchParams };
 vm.createContext(ctx);
 vm.runInContext("const anchorCache = new Map(); const spansCache = new Map(); const transferCache = new Map(); const activatedOptionals = new Set();", ctx);
+vm.runInContext(extractBlock("SEASON_CORE", SEASON), ctx, { filename: "season-core" });
 vm.runInContext(extractBlock("LITURGICAL_CORE", ENGINE), ctx, { filename: "engine-core" });
 // 인자를 엔진의 parseDate(YYYY-MM-DD 엄격 · 없는 날짜 거부)로 검사한다 — 아래 루프는 날짜를 문자열로 비교하므로 「2027-1-31」 은
 // 9월 30일까지 돌고 뒤바뀐 범위는 0일을 낸다(둘 다 오류 없이).

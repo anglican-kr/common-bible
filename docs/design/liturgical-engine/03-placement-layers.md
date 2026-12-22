@@ -2,15 +2,15 @@
 
 ### 3.1 모듈 위치
 
-엔진은 `js/app/liturgical-engine.js` 한 파일이고, **다른 모듈에 의존하지 않는다**(ADR-034의 leaf. 그 정의는 「밖으로 나가는 의존 0」이다). `data-fetch.js`, `verse-spec.js`도 그렇다. ADR-034는 앱의 모듈을 셋으로 나눈다. 혼자 도는 모듈은 다른 모듈에 의존하지 않고, 화면 모듈은 한 화면을 그리며, 조정 모듈은 화면 사이를 오가며 여러 모듈을 호출한다.
+엔진은 `js/app/liturgical-engine.js`이고, 날짜 계산과 절기의 경계(§4.1, §4.2, §4.4의 대림 1주일, §4.5의 `seasonOf`, §4.9의 연도 앵커)만 `js/app/season.js`에 있다. 화면의 바탕이 절기를 따르게 되면서(ADR-088 §1) 엔진을 불러오지 않은 화면에서도 절기를 알아야 해 2026-12-22에 나눴다. `season.js`는 **다른 모듈에 의존하지 않고**(ADR-034의 leaf. 그 정의는 「밖으로 나가는 의존 0」이다), 엔진은 `season.js`에만 의존하며 그 함수들을 다시 내보낸다. `data-fetch.js`, `verse-spec.js`도 leaf다. ADR-034는 앱의 모듈을 셋으로 나눈다. 혼자 도는 모듈은 다른 모듈에 의존하지 않고, 화면 모듈은 한 화면을 그리며, 조정 모듈은 화면 사이를 오가며 여러 모듈을 호출한다.
 
 ```
-혼자 도는 모듈 : verse-spec.js · data-fetch.js · overlay.js · [liturgical-engine.js]
+혼자 도는 모듈 : verse-spec.js · data-fetch.js · overlay.js · [season.js] · [liturgical-engine.js]
 화면 모듈      : views.js · bookmark-read.js · [lectionary.js] · [calendar.js]
 조정 모듈      : routing.js · bookmark.js
 ```
 
-- **허용하는 의존**: 없다. 계산과 조회 모두 엔진 안에서 끝난다. 독서 본문을 그리는 것은 화면의 일이므로, 장을 받는 `loadChapter`와 절 범위를 다루는 `verse-spec.js`의 함수도 엔진이 아니라 `lectionary.js`가 호출한다.
+- **허용하는 의존**: `season.js` 하나다. 나머지 계산과 조회는 엔진 안에서 끝난다. 독서 본문을 그리는 것은 화면의 일이므로, 장을 받는 `loadChapter`와 절 범위를 다루는 `verse-spec.js`의 함수도 엔진이 아니라 `lectionary.js`가 호출한다.
 - **금지**: `views.js`, `routing.js`, `lectionary.js`, `calendar.js`를 가져오면(import) 순환 의존이 생긴다. 화면이 필요로 하는 훅은 거꾸로 가져오지 않고 주입한다(ADR-034의 `initBookmarkGestures` 선례).
 - **`window`에 아무것도 붙이지 않는다.** 새 모듈은 순수 ESM이라 `export`로만 내보낸다(`bookmark-core.js` 선례. 이 모듈도 `window`에 붙이는 것이 없다). 엔진 파일에는 `window`가 한 번도 나오지 않는다.
 
@@ -60,7 +60,8 @@ export { … };
 
 마커 블록은 `// ── BEGIN 이름 ──`과 `// ── END 이름 ──` 사이의 코드다. 유닛 테스트가 이 구간만 잘라 vm에서 실행한다(ADR-013). ADR-037 §6은 `LITURGICAL_CORE` 블록 하나를 정했는데, 이 설계는 셋으로 나눈다.
 
-- **`LITURGICAL_CORE`**(A1-a 계산): 날짜 산술, 부활절 계산, 규칙 평가와 오프셋 전개, 절기 구간, 연중 주차, 주기 산정, 음력 조회, 기간 축(§4.10). 밖에서 받는 표가 `ordinal-weeks`, `kasi-lunar` 둘뿐이라 테스트의 prelude 스텁이 가볍다.
+- **`SEASON_CORE`**(`season.js`): 날짜 산술, 부활절 계산, 대림 1주일과 주의 세례 주일, 연도 앵커, 절기의 경계. 테스트 하네스는 이 블록(`SEASON_BLOCK`)을 엔진의 블록보다 먼저 실행한다.
+- **`LITURGICAL_CORE`**(A1-a 계산): 규칙 평가와 오프셋 전개, 절기 구간의 전개, 연중 주차, 주기 산정, 음력 조회, 기간 축(§4.10). 밖에서 받는 표가 `ordinal-weeks`, `kasi-lunar` 둘뿐이라 테스트의 prelude 스텁이 가볍다.
 - **`LITURGICAL_LOOKUP`**(A1-b 조회와 B1 판정): 표 인덱스 만들기, 격자의 절기 위치 계산, 후보 집합 조립과 정렬, 절기 위치 폴백 매칭, 독서와 본기도 찾기, 우선순위와 옮김과 색 판정, 재일, 연도 단위 옮김 계산(§6.5). 함수마다 읽을 인덱스를 인자로 받는다. 이 블록이 건드리는 모듈 상태는 옮김 계산 캐시(`transferCache`)와 선택 봉헌 활성화 집합(`activatedOptionals`) 둘뿐이다.
 - **`LITURGICAL_PRELOAD`**: fetch, 두 묶음 프리로드(§3.4, §3.5), 공개 래퍼(`resolveDate`, `findReadings`, `findCollects`, `findHalfVerse`, `findDedications`, `findFoundings`). 모듈 상태(프리로드 promise, 인덱스)를 읽는 코드라 위 두 블록에 섞지 않는다. 그래도 블록으로 감싸는 이유는 C-3.4-1, C-3.4-2(프리로드 전 예외, 실패한 promise 비우기, 동시 진입에도 fetch 1회)를 vm 하네스로 검증하려면 잘라 낼 구간이 있어야 하기 때문이다. `data-fetch.js`의 `DATA_FETCHING` 블록(fetch 래퍼, 블록 밖 상태, 테스트 prelude)이 선례다.
 

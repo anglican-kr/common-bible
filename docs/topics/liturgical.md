@@ -1,6 +1,6 @@
 # 교회력, 전례독서, 캘린더
 
-소유 코드: `js/app/calendar.js`, `js/app/eucharist-rite.js`, `js/app/lectionary.js`, `js/app/liturgical-engine.js`, `js/app/office-engine.js`, `js/app/sunset.js`
+소유 코드: `js/app/calendar.js`, `js/app/eucharist-rite.js`, `js/app/lectionary.js`, `js/app/liturgical-engine.js`, `js/app/office-engine.js`, `js/app/season.js`, `js/app/sunset.js`
 
 교회력 엔진, 전례독서 화면(`/lectionary`), 캘린더 탭(`/calendar`)을 다룬다. 알고리즘과 도메인 규칙의 기준은 설계서다. 설계서는 장마다 파일을 두었고(`docs/design/liturgical-engine/`), 목차는 `docs/design/liturgical-engine.md`다. §1.4 기준 지도가 있는 `01-overview.md`부터 읽는다. 기도서 원문은 `docs/reference/liturgical-calendar-rules.md`, 실제 연도의 기대값은 `tests/fixtures/liturgical/`에 있다. 이 문서는 지금 동작, 사용자 결정의 기록, 남은 일을 모은다.
 
@@ -17,7 +17,7 @@
 ### 교회력 엔진: 계산과 조회
 
 - **규칙의 기준은 설계서다**(설계서 §1.4 기준 지도, 「한 사실은 한 곳에」). 규칙은 설계서 §4와 §6의 R- 규칙 마커에, 실제 연도의 기대값은 `tests/fixtures/liturgical/`에, 물음의 상태는 설계서 §9 미결 원장(ADR 「미결 사항」도 이어받는다, 미결34-42)에, 결정의 이유와 버린 선택지는 ADR 「검토한 대안」에 있다. `tests/unit/docs-crossref.test.js`가 참조, 번호, 표기를 검사한다.
-- **계산 계층**은 `js/app/liturgical-engine.js`의 `LITURGICAL_CORE` 블록이다(ADR-037 §6, 설계서 §4). 부활절 계산(computus, 1900-2100 권위 표와 대조), 규칙 7종 평가, 절기 구간, 연중 주차(2052 윤년 회귀), 주일과 평일의 주기, 음력 조회, 기간 축 `spansOf`를 맡는다.
+- **계산 계층**은 `js/app/liturgical-engine.js`의 `LITURGICAL_CORE` 블록과 `js/app/season.js`의 `SEASON_CORE` 블록이다(ADR-037 §6, 설계서 §3.1, §4). `season.js`는 날짜 계산, 부활절 계산(computus, 1900-2100 권위 표와 대조), 절기의 경계(`seasonOf`)를 맡고, 화면의 바탕도 이것을 쓴다(`topics/design-system.md`). 엔진은 규칙 7종 평가, 절기 구간의 전개, 연중 주차(2052 윤년 회귀), 주일과 평일의 주기, 음력 조회, 기간 축 `spansOf`를 맡는다.
   - 계산 범위는 1583-9999년이고 엔진의 `isComputableDate`가 정한다. 범위 밖에서 옮김 계산을 하면 0100년대에서 엔진의 날짜 이동이 같은 날을 돌려줘 탭이 멈추므로, `resolveDate`는 범위 밖에 null을 내 옮김 계산을 거치지 않는다.
   - 실데이터 테스트(`liturgical-engine.data.test.js`)는 공개 CI에 서브모듈이 없어 건너뛰고, 머지 직후 `engine-data.yml`과 `sync-data.yml`에서 실행한다.
 - **조회 계층**은 `LITURGICAL_LOOKUP`과 `LITURGICAL_PRELOAD` 블록이다(ADR-037 §6, 설계서 §5).

@@ -21,8 +21,6 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   /** @typedef {import("../types.js").AudioPosition} AudioPosition */
   /** @typedef {import("../types.js").SearchHistoryList} SearchHistoryList */
   /** @typedef {import("../types.js").SearchHistoryEntry} SearchHistoryEntry */
-  /** @typedef {import("../types.js").ColorSchemeId} ColorSchemeId */
-  /** @typedef {import("../types.js").ColorSchemeEntry} ColorSchemeEntry */
   /** @typedef {import("../types.js").ThemeMode} ThemeMode */
   /** @typedef {import("../types.js").BookOrderKind} BookOrderKind */
   /** @typedef {import("../types.js").BookmarkTreeNode} BookmarkTreeNode */
@@ -34,12 +32,16 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   /** @typedef {import("../types.js").OfficeBody} OfficeBody */
   /** @typedef {import("../types.js").OfficeCanticles} OfficeCanticles */
   /** @typedef {import("../types.js").SunsetPlace} SunsetPlace */
+  /** @typedef {import("../types.js").LaunchPalette} LaunchPalette */
   // ── Storage keys (private to this module) ──
   const STORAGE_KEY = "bible-last-read";
   const FONT_SIZE_KEY = "bible-font-size";
   const THEME_KEY = "bible-theme";
   const BOOK_ORDER_KEY = "bible-book-order";
-  const COLOR_SCHEME_KEY = "bible-color-scheme";
+  // 설정 「절기 바탕색」(ADR-088 §3). "1"/"0" 또는 sync가 쓰는 "true"/"false". 키가 없으면 켬이다
+  const SEASON_BG_KEY = "bible-season-bg";
+  // 다음에 열 때 시작 화면을 칠할 색(ADR-088 §8). settings-ui.js가 적고 js/pre-fetch.js가 첫 화면을 그리기 전에 읽는다. 로컬 전용
+  const LAUNCH_PALETTE_KEY = "bible-launch-palette";
   const STARTUP_BEHAVIOR_KEY = "bible-startup"; // "resume" | "home"
   const START_PAGE_KEY = "bible-start-page"; // "bible" | "lectionary"; unset = "bible"
   const CITE_SHOW_KEY = "bible-cite-show"; // "1"/"0" (saveCiteShow) or "true"/"false" (sync applyToLegacyKeys); default ON when unset
@@ -86,13 +88,6 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 「화면 꺼짐 방지」 슬라이더의 눈금(분). 0은 끔이다(ADR-065 §1).
   const KEEP_AWAKE_STOPS = [0, 5, 10, 15, 30, 60, 120];
   const DEFAULT_FONT_SIZE = 18;
-  /** @type {ReadonlyArray<ColorSchemeEntry>} */
-  const COLOR_SCHEMES = [
-    { id: "navy",   name: "네이비", swatch: "#22244a", iconBg: "#1a1a2e" },
-    { id: "red",    name: "빨강",   swatch: "#a01828", iconBg: "#a01828" },
-    { id: "green",  name: "초록",   swatch: "#1a6b50", iconBg: "#1a6b50" },
-    { id: "purple", name: "보라",   swatch: "#5a2d82", iconBg: "#5a2d82" },
-  ];
 
   // ── Reading position ──
 
@@ -418,28 +413,36 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     } catch (_) {}
   }
 
-  // ── Color scheme ──
+  // ── Season background (ADR-088 §3) ──
+  // 테마색 네 가지를 고르던 「색상」(`bible-color-scheme`)은 2026-12-22에 없앴다(ADR-088 §5). 저장된 값은 읽지도 지우지도 않는다. 앱을 앞
+  // 버전으로 되돌리면 그 값이 다시 쓰인다.
 
-  /** @returns {ColorSchemeId} */
-  function loadColorScheme() {
+  /** @returns {boolean} */
+  function loadSeasonBg() {
     try {
-      let v = localStorage.getItem(COLOR_SCHEME_KEY);
-      // Renamed/replaced 2026-05-29: burgundy scheme was retired in favour of
-      // a true liturgical red. Pre-migration users (localStorage or Drive
-      // restore) read as red so their warm-dark preference isn't reset to navy.
-      if (v === "terracotta") v = "red";
-      const found = COLOR_SCHEMES.find((s) => s.id === v);
-      if (found) return found.id;
-    } catch (_) {}
-    return "navy";
+      const v = localStorage.getItem(SEASON_BG_KEY);
+      return v !== "0" && v !== "false";  // default ON; sync writes "true"/"false"
+    } catch (_) {
+      return true;
+    }
   }
 
-  /** @param {ColorSchemeId} scheme */
-  function saveColorScheme(scheme) {
+  /** @param {boolean} on */
+  function saveSeasonBg(on) {
     try {
-      localStorage.setItem(COLOR_SCHEME_KEY, scheme);
-      window.syncStoreV2?.saveSetting("colorScheme", scheme);
+      localStorage.setItem(SEASON_BG_KEY, on ? "1" : "0");
+      window.syncStoreV2?.saveSetting("seasonBg", on);
       if (window.driveSync) window.driveSync.scheduleUpload();
+    } catch (_) {}
+  }
+
+  /** @param {LaunchPalette | null} palette null: the next launch starts on paper */
+  function saveLaunchPalette(palette) {
+    try {
+      const text = palette && JSON.stringify(palette);
+      if (text === localStorage.getItem(LAUNCH_PALETTE_KEY)) return;
+      if (text) localStorage.setItem(LAUNCH_PALETTE_KEY, text);
+      else localStorage.removeItem(LAUNCH_PALETTE_KEY);
     } catch (_) {}
   }
 
@@ -918,7 +921,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   try { localStorage.removeItem("bible-reading-folder-expanded"); } catch { /* storage blocked: nothing to clear */ }
 
   return {
-    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, COLOR_SCHEMES, SEARCH_HISTORY_MAX, START_PAGES, OFFICE_BODIES,
+    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS, SEARCH_HISTORY_MAX, START_PAGES, OFFICE_BODIES,
     saveReadingPosition, loadReadingPosition, clearReadingPosition,
     saveAudioTime, loadAudioTime, clearAudioTime, loadAudioHeard, saveAudioHeard,
     normalizeSearchQuery, loadSearchHistory, loadSearchHistoryEntries, saveSearchHistory,
@@ -929,7 +932,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadAudioShow, saveAudioShow,
     loadAudioContinuous, saveAudioContinuous,
     loadFontSize, saveFontSize,
-    loadColorScheme, saveColorScheme,
+    loadSeasonBg, saveSeasonBg, saveLaunchPalette,
     loadTheme, saveTheme,
     loadBookOrder, saveBookOrder,
     generateId, loadBookmarks, saveBookmarks, rewriteBookmarks, projectedStorageChars,

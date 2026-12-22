@@ -43,6 +43,16 @@ export function loadAppHelpers() {
   return ctx.appHelpers;
 }
 
+// js/app/season.js's SEASON_CORE block: the dates and season boundaries the liturgical engine imports. Run it in a vm
+// context before the engine's LITURGICAL_CORE (its cache `anchorCache` is declared by the test's prelude).
+export const SEASON_BLOCK = (() => {
+  const src = fs.readFileSync(path.resolve(__dirname, "../../js/app/season.js"), "utf8");
+  const begin = "// ── BEGIN SEASON_CORE ──", end = "// ── END SEASON_CORE ──";
+  const from = src.indexOf(begin), to = src.indexOf(end);
+  if (from < 0 || to < 0) throw new Error("season.js: marker block SEASON_CORE not found");
+  return src.slice(from, to + end.length);
+})();
+
 const STATE_MACHINE_PATH = path.resolve(__dirname, "../../js/sync/state-machine.js");
 const SOURCE = stripEsmMarker(fs.readFileSync(STATE_MACHINE_PATH, "utf8"));
 // js/idb.js — the IndexedDB plumbing every IndexedDB module calls through globalThis.bibleIdb (ADR-015 D3).

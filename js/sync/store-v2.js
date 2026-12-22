@@ -27,8 +27,8 @@ const _LEGACY_BM_KEY = "bible-bookmarks";
 /** @type {Record<SettingKey, string>} */
 const _SETTING_LS_KEYS = {
   fontSize:        "bible-font-size",
-  colorScheme:     "bible-color-scheme",
   theme:           "bible-theme",
+  seasonBg:        "bible-season-bg",
   bookOrder:       "bible-book-order",
   startupBehavior: "bible-startup",
   startPage:       "bible-start-page",
@@ -296,8 +296,8 @@ function _emptyDoc() {
     bookmarks: { items: {}, tombstones: {} },
     settings: {
       fontSize:        { v: null, _u: 0 },
-      colorScheme:     { v: null, _u: 0 },
       theme:           { v: null, _u: 0 },
+      seasonBg:        { v: null, _u: 0 },
       bookOrder:       { v: null, _u: 0 },
       startupBehavior: { v: null, _u: 0 },
       startPage:       { v: null, _u: 0 },

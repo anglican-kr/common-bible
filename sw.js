@@ -50,6 +50,8 @@ const SHELL_FILES = [
   "/js/app/overlay.js",
   "/js/app/drop-panel.js",
   "/js/app/storage.js",
+  // settings-ui.js와 교회력 엔진이 import로 끌어온다(태그 없음, ADR-088 §1).
+  "/js/app/season.js",
   "/js/app/settings-ui.js",
   "/js/app/install.js",
   "/js/app/search.js",

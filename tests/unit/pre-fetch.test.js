@@ -13,7 +13,7 @@ const SOURCE = fs.readFileSync(path.join(__dirname, "..", "..", "js", "pre-fetch
 
 /**
  * Run pre-fetch.js against a stubbed page and return what it left behind.
- * @param {{ standalone?: boolean, innerWidth?: number, innerHeight?: number, screenWidth?: number, screenHeight?: number, serviceWorker?: () => unknown }} page
+ * @param {{ storage?: Record<string, string>, osDark?: boolean, today?: string, standalone?: boolean, innerWidth?: number, innerHeight?: number, screenWidth?: number, screenHeight?: number, serviceWorker?: () => unknown }} page
  *   `serviceWorker` is the getter of `navigator.serviceWorker`; left out, the page has none.
  */
 function run(page) {
@@ -23,9 +23,19 @@ function run(page) {
   const fetched = [];
   /** @type {(RequestInit | undefined)[]} */
   const inits = [];
+  /** @type {Record<string, string>} */
+  const attrs = {};
+  // index.html's two tags, light then dark
+  const metas = ["#faf8f5", "#232229"].map((content) => ({ content, getAttribute: () => content, setAttribute(/** @type {string} */ _k, /** @type {string} */ v) { this.content = v; } }));
+  const RealDate = Date;
+  class FixedDate extends RealDate { constructor() { super(`${page.today ?? "2026-12-22"}T09:00:00`); } }
   const ctx = {
+    Date: FixedDate,
     navigator: page.standalone === undefined ? {} : { standalone: page.standalone },
-    document: { documentElement: { style: { setProperty: (k, v) => { props[k] = v; } } } },
+    document: {
+      documentElement: { style: { setProperty: (k, v) => { props[k] = v; } }, setAttribute: (k, v) => { attrs[k] = v; } },
+      querySelectorAll: (/** @type {string} */ sel) => (sel === 'meta[name="theme-color"]' ? metas : []),
+    },
     fetch: (/** @type {string} */ url, /** @type {RequestInit | undefined} */ init) => {
       fetched.push(url);
       inits.push(init);
@@ -34,10 +44,15 @@ function run(page) {
   };
   if (page.serviceWorker) Object.defineProperty(ctx.navigator, "serviceWorker", { get: page.serviceWorker, enumerable: true });
   ctx.window = { innerWidth: page.innerWidth ?? 402, innerHeight: page.innerHeight ?? 812, screen: { width: page.screenWidth ?? 402, height: page.screenHeight ?? 874 } };
+  if (page.storage) {
+    const stored = page.storage;
+    ctx.localStorage = { getItem: (/** @type {string} */ k) => stored[k] ?? null };
+  }
+  Object.assign(ctx.window, { matchMedia: () => ({ matches: page.osDark === true }) });
   Object.assign(ctx.window, { navigator: ctx.navigator, document: ctx.document, fetch: ctx.fetch });
   vm.createContext(ctx);
   vm.runInContext(SOURCE, ctx, { filename: "pre-fetch.js" });
-  return { props, fetched, inits, launchShift: ctx.launchShift, booksPromise: ctx.window.booksPromise, window: ctx.window };
+  return { props, attrs, theme: metas.map((m) => m.content), fetched, inits, launchShift: ctx.launchShift, booksPromise: ctx.window.booksPromise, window: ctx.window };
 }
 
 test("pre-fetch: books.json을 곧바로 받기 시작한다", () => {
@@ -99,5 +114,49 @@ test("pre-fetch: app.js가 실행되기 전에 서비스 워커가 바뀌면 적
 test("pre-fetch: 서비스 워커를 읽으면 예외가 나는 문서에서도 나머지를 마친다", () => {
   const { window, props } = run({ standalone: true, serviceWorker: () => { throw new Error("SecurityError"); } });
   assert.strictEqual(window.swSwitchedBeforeApp, undefined);
+  assert.deepStrictEqual({ ...props }, { "--launch-shift": "31px" });
+});
+
+// ── 시작 화면의 색(ADR-088 §8) ──
+
+const PALETTE = JSON.stringify({
+  starts: [["2026-11-29", "advent"], ["2026-12-25", "christmas"], ["2027-01-10", "ordinary"], ["2028-01-01", null]],
+  top: { advent: ["#d8d6f2", "#32305a"], christmas: ["#f5e5bb", "#32324c"], ordinary: ["#dde5d2", "#273930"] },
+});
+/** @param {Parameters<typeof run>[0]} page */
+const launch = (page) => { const { props, attrs, theme } = run(page); return [attrs["data-theme"], props["--launch-bg"] ?? null, ...theme]; };
+
+test("시작 화면: 저장한 목록에서 오늘의 절기 색을 테마에 맞게 넣고, 두 theme-color도 그 색이다", () => {
+  const storage = { "bible-launch-palette": PALETTE };
+  assert.deepStrictEqual(launch({ storage }), ["light", "#d8d6f2", "#d8d6f2", "#d8d6f2"]);
+  assert.deepStrictEqual(launch({ storage, osDark: true }), ["dark", "#32305a", "#32305a", "#32305a"]);
+  // 고른 테마가 OS와 다르면 고른 테마다
+  assert.deepStrictEqual(launch({ storage: { ...storage, "bible-theme": "light" }, osDark: true }), ["light", "#d8d6f2", "#d8d6f2", "#d8d6f2"]);
+  assert.deepStrictEqual(launch({ storage: { ...storage, "bible-theme": "dark" } }), ["dark", "#32305a", "#32305a", "#32305a"]);
+});
+
+test("시작 화면: 지난번에 연 뒤 절기가 바뀌었으면 새 절기의 색이다", () => {
+  const storage = { "bible-launch-palette": PALETTE };
+  assert.strictEqual(launch({ storage, today: "2026-12-24" })[1], "#d8d6f2");
+  assert.strictEqual(launch({ storage, today: "2026-12-25" })[1], "#f5e5bb");
+  assert.strictEqual(launch({ storage, today: "2027-01-10" })[1], "#dde5d2");
+});
+
+test("시작 화면: 저장한 색이 없거나, 목록이 끝났거나, 값이 깨졌으면 종이 색이다", () => {
+  const paper = ["light", null, "#faf8f5", "#faf8f5"];
+  assert.deepStrictEqual(launch({ storage: {} }), paper);
+  assert.deepStrictEqual(launch({ storage: {}, osDark: true }), ["dark", null, "#232229", "#232229"]);
+  assert.deepStrictEqual(launch({ storage: { "bible-launch-palette": PALETTE }, today: "2028-01-01" }), paper);
+  assert.deepStrictEqual(launch({ storage: { "bible-launch-palette": PALETTE }, today: "2026-01-01" }), paper);
+  assert.strictEqual(launch({ storage: { "bible-launch-palette": '{"starts":[["2026-11-29","advent"]],"top":{"advent":["red","x"]}}' } })[1], null);
+  // 값이 깨졌어도 theme-color는 고른 테마의 종이 색이다. 시작 화면과 상태 표시줄의 색이 갈리지 않는다
+  for (const broken of ["{", "null", "[]", '{"starts":1}']) {
+    assert.deepStrictEqual(launch({ storage: { "bible-launch-palette": broken, "bible-theme": "dark" } }), ["dark", null, "#232229", "#232229"], broken);
+  }
+});
+
+test("시작 화면: 저장소를 읽을 수 없어도 나머지를 마친다", () => {
+  const { props, fetched } = run({ standalone: true });
+  assert.deepStrictEqual(fetched, ["/data/books.json"]);
   assert.deepStrictEqual({ ...props }, { "--launch-shift": "31px" });
 });

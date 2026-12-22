@@ -730,10 +730,12 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       /** @param {keyof import("../types.js").SyncSettings} k */
       const changed = (k) => s[k]?.v != null && s[k].v !== before?.[k]?.v;
       if (changed("fontSize")    && typeof window.applyFontSize    === "function") window.applyFontSize(/** @type {number | string} */ (s.fontSize.v));
-      if (changed("colorScheme") && typeof window.applyColorScheme === "function") window.applyColorScheme(/** @type {string} */ (s.colorScheme.v));
       if (changed("theme")       && typeof window.applyTheme       === "function") window.applyTheme(/** @type {string} */ (s.theme.v));
+      if (changed("seasonBg")    && typeof window.applySeasonBg    === "function") window.applySeasonBg(/** @type {boolean} */ (s.seasonBg.v));
       if (changed("citeShow")    && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
       if (changed("audioShow")   && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
+      // A settings screen on screen still shows the values it was drawn with: draw it again, as an auth change does.
+      if (/** @type {Array<keyof import("../types.js").SyncSettings>} */ (Object.keys(s)).some(changed)) _refreshUI();
       // 다른 기기의 변경을 불러와도 알리지 않는다. 오류만 알린다(ADR-079 §2)
     }
     return outcome;

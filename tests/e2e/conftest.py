@@ -30,7 +30,7 @@ CLEAR_APP_STORAGE = """
 (() => {
   const keys = [
     'bible-bookmarks', 'bible-last-read', 'bible-audio-pos',
-    'bible-font-size', 'bible-theme', 'bible-color-scheme',
+    'bible-font-size', 'bible-theme', 'bible-color-scheme', 'bible-season-bg', 'bible-launch-palette',
     'bible-book-order', 'bible-startup',
     'bible-install-nudge', 'bible-install-nudge-state',
     'bible-drive-sync', 'bible-drive-sync-email', 'bible-drive-sync-updated',

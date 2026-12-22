@@ -2,12 +2,12 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'sha256-AXQk23tAw/IwlUoS4qtTpm/1JAvKL0tA2vc5gVj/aNI=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' https://www.googletagmanager.com; worker-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://analytics.google.com https://stats.g.doubleclick.net https://*.googletagmanager.com https://www.google.com https://www.googleapis.com https://content.googleapis.com https://api.github.com; media-src 'self'; img-src 'self' data: https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net https://*.google.com https://www.google.co.kr; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'sha256-bxM+VHMoaWJOGOs2E4bPEumEyx3Dp3+KgGZXq2++Gg0=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' https://www.googletagmanager.com; worker-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://analytics.google.com https://stats.g.doubleclick.net https://*.googletagmanager.com https://www.google.com https://www.googleapis.com https://content.googleapis.com https://api.github.com; media-src 'self'; img-src 'self' data: https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net https://*.google.com https://www.google.co.kr; object-src 'none'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="공동번역성서 — 대한성공회">
   <meta name="naver-site-verification" content="515b6ea4e37d17bb779ea6f6b525bafdc23b4151">
   <meta name="theme-color" content="#faf8f5" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1f1f36" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#232229" media="(prefers-color-scheme: dark)">
   <link rel="canonical" href="https://bible.anglican.kr/">
   <!-- no crossorigin: matches pre-fetch.js (ADR-007 §5) -->
   <link rel="preload" href="/data/books.json" as="fetch">
@@ -70,28 +70,28 @@
   <style>
     /* Critical pre-paint styles */
     :root {
-      --bg: #faf8f5;
+      --paper: #faf8f5;
+      --bg: var(--paper);
       --bg-card: #ffffff;
-      --text: #1a1a2e;
-      --text-secondary: #555;
-      --accent: #22244a;
-      --border: #e0dcd6;
+      --text: #2a2520;
+      --text-secondary: #5a554d;
+      --accent: #3a3a42;
+      --border: #e6e1d9;
       --radius: 8px;
       --max-width: min(40rem, 100vw - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))); /* same as css/style.css (ADR-055) */
     }
     [data-theme="dark"] {
-      --bg: #1f1f36;
-      --bg-card: #252540;
-      --text: #e0dcd6;
-      --text-secondary: #a0a0a0;
-      --accent: #8ab4d8;
-      --border: #3a3a55;
+      --paper: #232229;
+      --bg-card: #2e2d35;
+      --text: #ece7df;
+      --text-secondary: #b5ada1;
+      --accent: #b8b8c2;
+      --border: #403f48;
     }
-    /* Splash bg stays at the icon colour (#1a1a2e) so launch matches the
-       icon / manifest splash / iOS apple-touch-startup-image. Dark --bg is
-       intentionally lifted to #1f1f36 for reading comfort, producing a tiny
-       (~2 L*) step at launch→app handoff that is acceptable. */
-    html { background: #1a1a2e; }
+    /* The launch screen's three layers (html, body::before, #launch-screen) take the season's top-of-home color that
+       pre-fetch.js puts in --launch-bg from what the last launch saved, or paper when nothing is saved (ADR-088 §8).
+       The iOS startup image and the manifest's splash are static files and stay navy (#1a1a2e). */
+    html { background: var(--launch-bg, var(--paper)); }
     html.launch-done { background: var(--bg); }
     body { margin: 0; background: inherit; color: var(--text); line-height: 1.8; font-family: "Noto Serif KR", "Batang", serif; }
     
@@ -104,12 +104,12 @@
     /* Safety overlay before launch-screen markup is parsed */
     html:not(.launch-done) body::before {
       content: ""; position: fixed; inset: 0; z-index: 9998;
-      background: #1a1a2e; pointer-events: none;
+      background: var(--launch-bg, var(--paper)); pointer-events: none;
     }
     #launch-screen {
       position: fixed; inset: 0; z-index: 9999;
       display: flex; align-items: center; justify-content: center;
-      background: #1a1a2e;
+      background: var(--launch-bg, var(--paper));
     }
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com">

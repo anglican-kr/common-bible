@@ -14,10 +14,10 @@
 const { _$, el, releaseUrl, shownVersion, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
 const { watchBar } = window.appBars;
 const {
-  loadFontSize, loadTheme, loadColorScheme, loadCiteShow, loadKeepAwakeMinutes, loadAutoUpdate,
+  loadFontSize, loadTheme, loadSeasonBg, loadCiteShow, loadKeepAwakeMinutes, loadAutoUpdate,
 } = window.appStorage;
 const {
-  initSettings, applyFontSize, applyTheme, applyColorScheme, applyCiteShow, applyKeepAwake,
+  initSettings, applyFontSize, applyTheme, applySeasonBg, applyCiteShow, applyKeepAwake,
 } = window.appSettings;
 
 // Re-expose on window so the sync layer (state-machine.js) can apply Drive
@@ -25,7 +25,7 @@ const {
 // `const` destructure does not auto-register on window — must be explicit.
 window.applyFontSize = applyFontSize;
 window.applyTheme = applyTheme;
-window.applyColorScheme = applyColorScheme;
+window.applySeasonBg = applySeasonBg;
 window.applyCiteShow = applyCiteShow;
 
 // Cross-module bare-global facade for what app.js itself owns. Other
@@ -173,7 +173,7 @@ window.syncStoreV2?.migrateLegacyIfNeeded();
 window.syncStoreV2?.sweepRetiredSettings();
 applyFontSize(loadFontSize());
 applyTheme(loadTheme());
-applyColorScheme(loadColorScheme());
+applySeasonBg(loadSeasonBg());
 applyCiteShow(loadCiteShow());
 applyKeepAwake(loadKeepAwakeMinutes());
 initSettings();
