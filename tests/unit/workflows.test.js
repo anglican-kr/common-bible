@@ -651,9 +651,14 @@ test("dev 배포의 실행 단추는 서버 스크립트가 받는 브랜치만 
 test("dev 배포는 모든 잡이 같은 브랜치를 보고, 태그는 배포한 커밋에 만든다", () => {
   const lines = read("deploy-dev.yml");
   const checkouts = lines.filter((l) => /^\s*- uses: actions\/checkout@/.test(l)).length;
-  assert.equal(lines.filter((l) => /^\s*ref: \$\{\{ inputs\.branch \}\}$/.test(l)).length, checkouts, "ref가 없는 checkout은 dev의 커밋을 받는다");
-  assert.ok(lines.includes("  BRANCH: ${{ inputs.branch || 'dev' }}"));
-  assert.equal(lines.filter((l) => /^\s*DEV_BRANCH: \$\{\{ inputs\.branch \|\| 'dev' \}\}$/.test(l)).length, 1);
+  // The input never names the ref itself: a value outside the list would run that commit's code in the build job. Each place
+  // maps the listed release branch to a literal, and anything else to dev.
+  const next = lines.map((l) => l.match(/^ {10}- "(release\/[\d.]+)"$/)?.[1]).filter(Boolean);
+  assert.equal(next.length, 1, "release 브랜치가 하나가 아니면 아래 식을 함께 고친다");
+  const pick = (other) => `\${{ inputs.branch == '${next[0]}' && '${next[0]}' || '${other}' }}`;
+  assert.equal(lines.filter((l) => l.trim() === `ref: ${pick("")}`).length, checkouts, "ref가 없는 checkout은 dev의 커밋을 받는다");
+  assert.ok(lines.includes(`  BRANCH: ${pick("dev")}`));
+  assert.equal(lines.filter((l) => l.trim() === `DEV_BRANCH: ${pick("dev")}`).length, 1);
   const pre = jobs(lines).find((j) => j.name === "prerelease");
   const publish = runs(pre.lines).find((r) => r.includes("publish_release.sh"));
   // GITHUB_SHA is dev's tip even when the button deployed another branch.
@@ -664,10 +669,15 @@ test("dev 배포는 모든 잡이 같은 브랜치를 보고, 태그는 배포�
 test("dev 배포를 dev가 아닌 브랜치에서 시작하면 빌드하기 전에 멈춘다", () => {
   const plan = jobs(read("deploy-dev.yml")).find((j) => j.name === "plan");
   const step = runs(plan.lines)[0];
-  const run = (ref) => spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", step], { env: { ...process.env, GITHUB_REF: ref }, encoding: "utf8" }).status;
+  const run = (ref, event = "push", input = "", branch = "dev") => spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", step],
+    { env: { ...process.env, GITHUB_REF: ref, GITHUB_EVENT_NAME: event, INPUT_BRANCH: input, BRANCH: branch }, encoding: "utf8" }).status;
   assert.equal(run("refs/heads/dev"), 0);
   assert.equal(run("refs/heads/release/3.0"), 1);
   assert.equal(run("refs/heads/main"), 1);
+  assert.equal(run("refs/heads/dev", "workflow_dispatch", "dev"), 0);
+  assert.equal(run("refs/heads/dev", "workflow_dispatch", "release/3.0", "release/3.0"), 0);
+  // BRANCH falls back to dev for a value outside the list: stop instead of deploying dev in its place.
+  for (const x of ["feat/x", "refs/pull/1/head", "", "release/3.0 "]) assert.equal(run("refs/heads/dev", "workflow_dispatch", x), 1, x);
 });
 
 test("dev 배포는 고른 브랜치의 끝을 배포하고, 그사이 새 빌드가 머지되면 배포하지 않는다", async (t) => {
