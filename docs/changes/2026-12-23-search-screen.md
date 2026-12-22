@@ -1,6 +1,7 @@
 ---
 date: 2026-12-23
 branch: feat/search-screen-1010
+pr: 1022
 title: "feat: 검색 화면의 책 선택, 바로 가기, 쪽 번호"
 ---
 
