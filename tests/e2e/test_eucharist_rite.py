@@ -829,7 +829,7 @@ def test_one_escape_closes_the_settings_above_the_propers_sheet_first(desktop_co
     page = desktop_context.new_page()
     _open_rite(page, f"{DAY}?rite=1")
     _open_sheet(page, "절기에 맞는 다른 축복문")
-    page.evaluate("() => document.querySelector('#settings-anchor .settings-btn').click()")
+    page.evaluate("() => window.openSettings()")
     page.locator(".settings-popover").wait_for(state="visible")
     page.keyboard.press("Escape")
     page.locator(".settings-popover").wait_for(state="hidden")

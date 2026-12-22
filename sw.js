@@ -53,6 +53,8 @@ const SHELL_FILES = [
   // settings-ui.js와 교회력 엔진이 import로 끌어온다(태그 없음, ADR-088 §1).
   "/js/app/season.js",
   "/js/app/settings-ui.js",
+  // settings-ui.js와 home.js가 import로 끌어온다(태그 없음, ADR-092 §1).
+  "/js/app/profile-menu.js",
   "/js/app/install.js",
   "/js/app/search.js",
   "/js/app/reading-context.js",

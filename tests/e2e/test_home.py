@@ -360,17 +360,20 @@ def test_snippet_drops_the_paragraph_mark(browser):
         ctx.close()
 
 
-# ── 설정 단추, 탭, 화면의 틀 ──
+# ── 프로필 단추, 탭, 화면의 틀 ──
 
 
-def test_settings_link_opens_settings_in_the_home_tab_without_the_removed_rows(browser):
-    """설정 단추(프로필 메뉴가 생기기 전 자리, ADR-090 §1)는 `/settings`를 열고 홈 탭이 켜져 있다. 없앤 설정은 없다(ADR-090 §4)."""
+def test_profile_menu_opens_settings_in_the_home_tab_without_the_removed_rows(browser):
+    """인사말 줄 끝의 프로필 단추(ADR-092 §1)가 연 메뉴의 「설정」은 `/settings`를 열고 홈 탭이 켜져 있다. 없앤 설정은 없다(ADR-090 §4)."""
     ctx = _context(browser)
     try:
         page = ctx.new_page()
         _open_home(page)
-        link = page.locator("a.home-settings")
-        assert link.get_attribute("href") == "/settings" and link.get_attribute("aria-label") == "설정"
+        btn = page.locator(".home-greeting .profile-btn")
+        assert btn.get_attribute("aria-label") == "프로필 메뉴"
+        btn.click()
+        link = page.locator("#profile-menu a.profile-menu-item")
+        assert link.get_attribute("href") == "/settings" and link.inner_text().strip() == "설정"
         link.click()
         page.wait_for_url(f"{BASE_URL}/settings")
         page.wait_for_selector("#tab-bar [data-tab='home'][aria-current='page']")
@@ -474,13 +477,14 @@ def test_small_home_hides_the_title_bar(browser):
         ctx.close()
 
 
-def test_large_screen_hides_the_settings_link_and_marks_the_home_tab(browser):
-    """큰 화면은 상단 바의 설정 단추를 쓰므로 홈의 설정 단추를 숨기고, 상단 바의 「홈」이 지금 화면이다(ADR-090 §1)."""
+def test_large_screen_hides_the_home_profile_button_and_marks_the_home_tab(browser):
+    """큰 화면은 상단 바의 프로필 단추를 쓰므로 홈의 프로필 단추를 숨기고, 상단 바의 「홈」이 지금 화면이다(ADR-092 §1, ADR-090 §1)."""
     ctx = _context(browser, size={"width": 1280, "height": 800}, touch=False)
     try:
         page = ctx.new_page()
         _open_home(page)
-        assert not page.locator(".home-settings").is_visible()
+        assert not page.locator(".home-greeting .profile-btn").is_visible()
+        assert page.locator("#settings-anchor .profile-btn").is_visible()
         assert page.locator("#header-home").get_attribute("aria-current") == "page"
         assert page.locator("#header-bible").get_attribute("aria-current") is None
         assert page.locator("#app-header").is_visible()

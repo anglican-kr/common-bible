@@ -10,6 +10,8 @@ showUpdateDialog()가 #update-modal을 연다. 모달은 GitHub API에서 그 �
 
 import json
 
+from .conftest import open_settings
+
 BASE = "http://localhost:8080"
 DIALOG = "#update-modal:not([hidden])"
 NOTES = "#update-modal-notes"
@@ -137,8 +139,7 @@ def test_update_dialog_waits_until_other_windows_close(browser):
                       viewport={"width": 1280, "height": 800})
     try:
         page.wait_for_function("() => typeof window.__openGate === 'function'")
-        page.locator(".settings-btn:visible").first.click()
-        page.wait_for_selector(".settings-popover:not([hidden])")
+        open_settings(page)
         page.evaluate("() => window.__openGate()")
         page.wait_for_function("() => (window.__swMessages || []).some(m => m.type === 'GET_VERSION')", timeout=5_000)
         page.wait_for_timeout(1_000)

@@ -155,7 +155,7 @@ gh api -X POST repos/anglican-kr/common-bible/actions/workflows/deploy-dev.yml/d
 ```
 
 - **유지보수 버전으로 돌아오기**: 같은 명령을 `inputs[branch]=dev`로 실행한다. 빌드를 바꾸는 PR이 dev에 머지되어도 돌아온다. 유지보수 버전을 운영에 배포하기 전에는 이렇게 돌아와 그 빌드를 다시 확인한다.
-- **지금 올라가 있는 버전**은 설정 맨 아래의 버전 줄이나 `https://dev.anglican.kr/version.json`의 `version`으로 안다. 3.0은 `3.0.0.N`이다.
+- **지금 올라가 있는 버전**은 프로필 메뉴 맨 아래의 버전 줄(3.0부터, ADR-092 §4)이나 `https://dev.anglican.kr/version.json`의 `version`으로 안다. 3.0은 `3.0.0.N`이다.
 - 실행하는 동안 그 브랜치에 새 빌드가 머지되면 배포하지 않고 멈춘다. 다시 실행한다.
 
 ## 작업 중 함정

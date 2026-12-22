@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_settings
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_settings, open_settings_view
 
 BASE = "http://localhost:8080"
 LONG_CHAPTER = "/ps/119"
@@ -89,10 +89,10 @@ def _tab(page, name):
 
 
 def _open_settings_from_home(page):
-    """설정 탭이 없으므로 홈 탭으로 가서 인사말 줄의 설정 단추로 설정을 연다(ADR-090 §1). 설정 화면은 홈 탭에 속한다."""
+    """설정 탭이 없으므로 홈 탭으로 가서 인사말 줄의 프로필 메뉴로 설정을 연다(ADR-092 §3). 설정 화면은 홈 탭에 속한다."""
     _tab(page, "home")
-    page.wait_for_selector(".home .home-settings")
-    page.locator(".home .home-settings").click()
+    page.wait_for_selector(".home .profile-btn")
+    open_settings_view(page)
     page.wait_for_function("() => window.tabHistory.shownPath() === '/settings'")
 
 

@@ -28,6 +28,7 @@ import re
 import pytest
 
 from .conftest import (
+    open_settings, open_settings_view,
     CLEAR_APP_STORAGE,
     IPHONE_UA,
     MOBILE_VIEWPORT,
@@ -2156,7 +2157,7 @@ def test_setting_toggle_in_the_settings_keeps_the_top_row(mobile_context):
     _scroll_down_until(page, "2027-01-15")
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-15")
     page.locator("#tab-bar [data-tab='home']").click()
-    page.locator(".home-settings").click()
+    open_settings_view(page)
     page.wait_for_url(f"{BASE}/settings")
     page.get_by_role("switch", name="대체 독서 표시").click()
     assert page.evaluate("() => localStorage.getItem('bible-lectionary-alt-show')") == "1"
@@ -2280,7 +2281,7 @@ def test_layout_redraw_waits_for_an_open_overlay(desktop_context):
     """월간 위에 설정이 열린 채 경계를 넘으면 설정을 닫지 않고, 닫은 뒤에 목록으로 다시 그린다."""
     page = desktop_context.new_page()
     _open(page, "calendar/2027-03")
-    page.locator(".settings-btn:visible").first.click()
+    open_settings(page)
     page.wait_for_timeout(300)
     assert page.evaluate("window.appOverlay.anyOverlayOpen()")
     page.set_viewport_size({"width": 500, "height": 800})

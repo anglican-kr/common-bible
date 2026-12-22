@@ -235,9 +235,9 @@ test("「읽던 위치」 폴더의 펼침을 기억하던 옛 키는 불러올 
   assert.equal("loadReadingFolderExpanded" in h.appStorage, false);
 });
 
-test("loadKeepAwakeMinutes/saveKeepAwakeMinutes: 처음에는 끔(0)이고, 눈금의 분을 저장하며, 끔이면 키를 지운다(ADR-065 §1)", () => {
+test("loadKeepAwakeMinutes/saveKeepAwakeMinutes: 처음에는 끔(0)이고, 켜 둔 분을 저장하며, 끔이면 키를 지운다(ADR-065 §1, §7)", () => {
   const h = loadStorage();
-  assert.deepEqual([...h.appStorage.KEEP_AWAKE_STOPS], [0, 5, 10, 15, 30, 60, 120]);
+  assert.deepEqual([...h.appStorage.KEEP_AWAKE_STOPS], [5, 10, 15, 30, 60, 120]);
   assert.equal(h.appStorage.loadKeepAwakeMinutes(), 0);
   h.appStorage.saveKeepAwakeMinutes(30);
   assert.equal(h.localStorage.getItem("bible-keep-awake-minutes"), "30");
@@ -250,15 +250,38 @@ test("loadKeepAwakeMinutes/saveKeepAwakeMinutes: 처음에는 끔(0)이고, 눈�
 });
 
 test("loadKeepAwakeMinutes: 눈금이 아닌 저장값은 끔(0)으로 읽는다", () => {
-  for (const raw of ["7", "1", "-5", "240", "abc", ""]) {
+  for (const raw of ["7", "1", "-5", "240", "abc", "", "0"]) {
     const h = loadStorage({ localStorageInit: { "bible-keep-awake-minutes": raw } });
     assert.equal(h.appStorage.loadKeepAwakeMinutes(), 0, raw);
+  }
+});
+
+test("loadKeepAwakeChosen/saveKeepAwakeChosen: 고른 시간은 끈 동안에도 남고, 처음에는 30분이다(ADR-065 §1, §7)", () => {
+  const h = loadStorage();
+  assert.equal(h.appStorage.loadKeepAwakeChosen(), 30);
+  h.appStorage.saveKeepAwakeChosen(10);
+  assert.equal(h.localStorage.getItem("bible-keep-awake-chosen"), "10");
+  assert.equal(h.appStorage.loadKeepAwakeChosen(), 10);
+  h.appStorage.saveKeepAwakeMinutes(0);   // 꺼도 고른 시간은 그대로다
+  assert.equal(h.appStorage.loadKeepAwakeChosen(), 10);
+});
+
+test("loadKeepAwakeChosen: 옛 버전이 켜 둔 시간이 있으면 그 시간을 고른 시간으로 읽는다(ADR-065 §7)", () => {
+  const old = loadStorage({ localStorageInit: { "bible-keep-awake-minutes": "60" } });
+  assert.equal(old.appStorage.loadKeepAwakeChosen(), 60);
+  // 켜 둔 시간이 고른 시간보다 앞선다: 옛 버전이 시간을 바꾸고 돌아왔으면 그 시간이 지금 시간이다
+  const both = loadStorage({ localStorageInit: { "bible-keep-awake-minutes": "120", "bible-keep-awake-chosen": "5" } });
+  assert.equal(both.appStorage.loadKeepAwakeChosen(), 120);
+  for (const raw of ["0", "7", "abc", ""]) {
+    const h = loadStorage({ localStorageInit: { "bible-keep-awake-chosen": raw } });
+    assert.equal(h.appStorage.loadKeepAwakeChosen(), 30, raw);
   }
 });
 
 test("saveKeepAwakeMinutes: 기기마다 따로라 동기화를 부르지 않는다(ADR-065 §3)", () => {
   const h = loadStorage();
   h.appStorage.saveKeepAwakeMinutes(30);
+  h.appStorage.saveKeepAwakeChosen(30);
   h.appStorage.saveKeepAwakeMinutes(0);
   assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
   assert.equal(h.driveSync._calls.scheduleUpload, 0);
@@ -1105,19 +1128,19 @@ test("saveTheme: writes value and notifies sync + drive", () => {
 
 // ── book order ───────────────────────────────────────────────────────────────
 
-test("loadBookOrder: defaults to 'canonical' when unset", () => {
+test("loadBookOrder: defaults to 'vulgate' (외경을 구약에 포함) when unset (ADR-092 §6)", () => {
   const h = loadStorage();
-  assert.equal(h.appStorage.loadBookOrder(), "canonical");
-});
-
-test("loadBookOrder: returns saved 'vulgate'", () => {
-  const h = loadStorage({ localStorageInit: { "bible-book-order": "vulgate" } });
   assert.equal(h.appStorage.loadBookOrder(), "vulgate");
 });
 
-test("loadBookOrder: falls back to 'canonical' for unknown values", () => {
-  const h = loadStorage({ localStorageInit: { "bible-book-order": "septuagint" } });
+test("loadBookOrder: returns saved 'canonical' (별도 섹션을 고른 사람은 그대로다)", () => {
+  const h = loadStorage({ localStorageInit: { "bible-book-order": "canonical" } });
   assert.equal(h.appStorage.loadBookOrder(), "canonical");
+});
+
+test("loadBookOrder: falls back to 'vulgate' for unknown values", () => {
+  const h = loadStorage({ localStorageInit: { "bible-book-order": "septuagint" } });
+  assert.equal(h.appStorage.loadBookOrder(), "vulgate");
 });
 
 test("saveBookOrder: writes value and notifies sync + drive", () => {

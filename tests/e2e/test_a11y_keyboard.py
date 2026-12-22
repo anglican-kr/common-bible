@@ -2,7 +2,7 @@
 
 Tab 포커스 순서, Enter/Escape 동작, 포커스 트랩, 포커스 복귀를 검증한다.
 """
-from .conftest import CLEAR_APP_STORAGE
+from .conftest import CLEAR_APP_STORAGE, open_settings
 
 BASE = "http://localhost:8080"
 
@@ -73,8 +73,7 @@ def test_escape_closes_settings_popover(browser):
     """설정 팝오버에서 Escape → 팝오버가 닫힌다."""
     ctx, page = _open(browser)
     try:
-        page.locator("#settings-anchor .settings-btn").click()
-        page.wait_for_selector(".settings-popover", state="visible")
+        open_settings(page)
 
         page.keyboard.press("Escape")
         page.wait_for_selector(".settings-popover", state="hidden", timeout=2_000)

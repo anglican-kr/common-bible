@@ -79,6 +79,7 @@ document.addEventListener("keydown", (e) => {
     if (document.querySelector("#note-tooltip:not([hidden])") && document.querySelector(".drop-panel:not([hidden]):not(.drop-closing)")) return;
     if (window.closeCalendarPicker?.()) return;
     if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
+    if (window.closeProfileMenu?.()) return;
     if (document.querySelector(".chapter-popover:not([hidden])")) { window.closeChapterPopover?.(); return; }
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning

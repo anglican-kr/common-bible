@@ -65,8 +65,11 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 설정 「해 질 때 저녁기도」의 위치 `{lat, lon, zone}`. 없으면 꺼짐이다. 로컬 전용, 동기화하지 않는다(ADR-074 §4)
   const SUNSET_PLACE_KEY = "bible-sunset-place";
   // 설정 「화면 꺼짐 방지」(ADR-065). 값은 마지막 사용 뒤 화면을 켜 둘 분이고, 끔(0)이면 키를 지운다. 기기마다 따로라
-  // 동기화하지 않는다(§3).
+  // 동기화하지 않는다(§3). 2.4까지의 슬라이더(끔이 첫 눈금)도 이 키를 같은 뜻으로 읽고 쓴다(§7).
   const KEEP_AWAKE_KEY = "bible-keep-awake-minutes";
+  // 「화면 꺼짐 방지」 슬라이더에서 고른 분(ADR-065 §1, §7). 끈 동안에도 남아 다시 켤 때의 시간이 된다. 옛 버전은 읽지 않는다.
+  const KEEP_AWAKE_CHOSEN_KEY = "bible-keep-awake-chosen";
+  const KEEP_AWAKE_FIRST = 30;
   // 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이라 키가 없고, 끄면 "0"을 둔다. 기기마다 따로라 동기화하지 않는다.
   const AUTO_UPDATE_KEY = "bible-auto-update";
   // 설정 「디버그 모드」(ADR-077 §1). "1"은 켬, "0"은 끔이다. 키가 없으면 dev 호스트는 켬, 운영은 끔이다. 기기마다 따로라
@@ -84,8 +87,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
 
   // ── UI-shared constants (consumed by settings-ui in Phase 3) ──
   const FONT_SIZES = [16, 18, 20, 22, 24];
-  // 「화면 꺼짐 방지」 슬라이더의 눈금(분). 0은 끔이다(ADR-065 §1).
-  const KEEP_AWAKE_STOPS = [0, 5, 10, 15, 30, 60, 120];
+  // 「화면 꺼짐 방지」 슬라이더의 눈금(분, ADR-065 §1). 끔은 스위치가 맡는다.
+  const KEEP_AWAKE_STOPS = [5, 10, 15, 30, 60, 120];
   const DEFAULT_FONT_SIZE = 18;
 
   // ── Reading position ──
@@ -423,7 +426,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
       const v = localStorage.getItem(BOOK_ORDER_KEY);
       if (v === "canonical" || v === "vulgate") return v;
     } catch (_) {}
-    return "canonical";
+    // 처음 값은 「구약에 포함」이다(ADR-092 §6). 2.4까지는 「별도 섹션에 표시」였다. 저장한 값은 위에서 그대로 따른다
+    return "vulgate";
   }
 
   /** @param {string} order */
@@ -632,6 +636,29 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     try {
       if (minutes > 0) localStorage.setItem(KEEP_AWAKE_KEY, String(minutes));
       else localStorage.removeItem(KEEP_AWAKE_KEY);
+    } catch { /* quota / private mode */ }
+  }
+
+  /**
+   * 「화면 꺼짐 방지」를 켤 때의 분(ADR-065 §1, §7). 켜져 있으면 켜 둔 시간이다. 옛 버전이 시간을 바꾸고 돌아왔으면 그 시간이 지금
+   * 시간이기 때문이다. 꺼져 있으면 마지막으로 고른 시간, 고른 적이 없으면 30분이다.
+   * @returns {number}
+   */
+  function loadKeepAwakeChosen() {
+    const on = loadKeepAwakeMinutes();
+    if (on) return on;
+    try {
+      const v = Number(localStorage.getItem(KEEP_AWAKE_CHOSEN_KEY));
+      return KEEP_AWAKE_STOPS.includes(v) ? v : KEEP_AWAKE_FIRST;
+    } catch {
+      return KEEP_AWAKE_FIRST;
+    }
+  }
+
+  /** @param {number} minutes  one of KEEP_AWAKE_STOPS */
+  function saveKeepAwakeChosen(minutes) {
+    try {
+      localStorage.setItem(KEEP_AWAKE_CHOSEN_KEY, String(minutes));
     } catch { /* quota / private mode */ }
   }
 
@@ -885,7 +912,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     generateId, loadBookmarks, saveBookmarks, rewriteBookmarks, projectedStorageChars,
     loadLectionaryTrack, saveLectionaryTrack,
     loadLectionaryCardsFolded, saveLectionaryCardsFolded,
-    loadKeepAwakeMinutes, saveKeepAwakeMinutes,
+    loadKeepAwakeMinutes, saveKeepAwakeMinutes, loadKeepAwakeChosen, saveKeepAwakeChosen,
     loadAutoUpdate, saveAutoUpdate,
     loadDebug, saveDebug, watchDebug,
     loadLectionaryAltShow, saveLectionaryAltShow,

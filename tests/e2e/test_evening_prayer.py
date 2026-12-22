@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, RECORD_ANNOUNCEMENTS
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, RECORD_ANNOUNCEMENTS, open_settings_view
 
 BASE = "http://localhost:8080"
 SEOUL_TZ = ZoneInfo("Asia/Seoul")
@@ -450,7 +450,7 @@ def test_위치를_받는_동안_설정_화면을_다시_열어도_맞게_보인
         _toggle(page)
         page.locator("#tab-bar [data-tab='home']").click()
         page.wait_for_function("() => location.pathname === '/'")
-        page.locator(".home-settings").click()   # 설정은 홈의 설정 단추로 연다(ADR-090 §1)
+        open_settings_view(page)   # 설정은 홈의 프로필 메뉴로 연다(ADR-092 §3)
         page.wait_for_selector(SWITCH, state="attached")
         page.wait_for_function(f"() => localStorage.getItem('{PLACE_KEY}') !== null", timeout=5_000)
         page.wait_for_timeout(200)

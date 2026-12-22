@@ -2412,12 +2412,10 @@ function buildTabInfo(info, rite = false, open = false) {
   const link = el("a", { className: "lect-info-link", href: "/settings", "data-focus-key": `${info.focusKey}-settings` }, OFFICE_INFO_LINK);
   link.addEventListener("click", (e) => {
     if (e.defaultPrevented || isModifiedClick(e) || !isLargeLayout()) return;
-    // 큰 화면의 설정은 상단 바의 톱니 단추가 여는 팝오버다(ADR-041 §1). 주소로 가면 성서 목록을 그리고 팝오버를 열어 보던 탭을 떠난다
-    /** @type {HTMLElement | null} */
-    const gear = document.querySelector("#settings-anchor .settings-btn");
-    if (!gear) return;
+    // 큰 화면의 설정은 상단 바의 프로필 단추 아래에 여는 팝오버다(ADR-092 §3). 주소로 가면 성서 목록을 그리고 팝오버를 열어 보던 탭을 떠난다
+    if (!window.openSettings) return;
     e.preventDefault();
-    gear.click();
+    window.openSettings(/** @type {MouseEvent} */ (e).detail === 0, link);
   });
   desc.appendChild(link);
   const body = el("div", { className: "lect-info-body" });

@@ -37,7 +37,7 @@ CLEAR_APP_STORAGE = """
     'bible-bookmarks-v2', 'bible-sync-meta',
     'bible-lectionary-track', 'bible-lectionary-cards-folded',
     'bible-start-page', 'bible-lectionary-alt-show', 'bible-baptismal-saint', 'bible-parish',
-    'bible-offline-save', 'bible-keep-awake-minutes', 'bible-auto-update',
+    'bible-offline-save', 'bible-keep-awake-minutes', 'bible-keep-awake-chosen', 'bible-auto-update',
     'bible-audio-heard',
     'bible-sync-account',
     'bible-drive-files', 'bible-sync-doc-hash',
@@ -406,12 +406,29 @@ def wait_app_ready(page) -> None:
     )
 
 
+def open_profile_menu(page):
+    """Open the profile menu from the visible profile button (the home's on a phone, the top bar's on a large screen) and
+    return its locator (ADR-092 §1, §2)."""
+    page.locator(".profile-btn:visible").first.click()
+    menu = page.locator("#profile-menu")
+    menu.wait_for(state="visible")
+    return menu
+
+
 def open_settings(page):
-    """Click the settings trigger and return the popover locator (visible)."""
-    page.locator("#settings-anchor .settings-btn").click()
+    """Large layout: the top bar's profile button, then the menu's 「설정」 (ADR-092 §3). Returns the popover locator (visible)."""
+    page.locator("#settings-anchor .profile-btn").click()
+    page.locator("#profile-menu .profile-menu-item").click()
     popover = page.locator(".settings-popover")
     popover.wait_for(state="visible")
     return popover
+
+
+def open_settings_view(page):
+    """Small layout: the home's profile button, then the menu's 「설정」, which goes to /settings (ADR-092 §3)."""
+    page.locator(".home .profile-btn").click()
+    page.locator("#profile-menu .profile-menu-item").click()
+    page.wait_for_selector(".settings-view")
 
 
 # 밀려난 화면(#app)의 위 끝에서 작은 화면 달력의 맨 아래 구분선(.drop-panel::after)의 위 끝까지의 거리. 화면의 위 끝은 구분선 밑에 들어가
