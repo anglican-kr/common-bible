@@ -1,4 +1,5 @@
 ---
+pr: 1023
 date: 2026-12-23
 branch: feat/profile-menu-939
 title: "feat: 프로필 단추와 메뉴, 설정의 카드 목록(ADR-092)"
