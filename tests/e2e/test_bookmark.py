@@ -447,8 +447,9 @@ def _enter_select_with_chip(browser, path: str):
 
 # 칩과 그 앞 절 조각의 배경, 위아래, 안쪽 모서리를 잰다. `chip` 은 `.cite-chip` 을 찾는 선택자다.
 _CHIP_AND_SPAN = """async (chip) => {
-  // 선택 모드의 절 배경에는 전환 효과가 있다. 끝난 뒤의 값을 잰다.
-  await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished));
+  // 선택 모드의 절 배경에는 전환 효과가 있다. 끝난 뒤의 값을 잰다. 절 선택 바의 자리(top)를 옮기는 전환은 중간에 끊기면
+  // finished가 거부되므로 거부도 끝으로 본다(ADR-096 §7).
+  await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => {})));
   const c = document.querySelector(chip);
   const s = c.previousElementSibling;
   const box = (e) => [...e.getClientRects()].at(-1);
@@ -558,7 +559,7 @@ def test_selected_poetry_in_highlighted_range_rounds_where_selection_ends(browse
     page.click("#v3")
 
     corners = page.evaluate("""async () => {
-      await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished));
+      await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => {})));
       const spans = [...document.querySelectorAll('.verse-selected')];
       return [getComputedStyle(spans[0]).borderTopLeftRadius, getComputedStyle(spans.at(-1)).borderBottomRightRadius];
     }""")
