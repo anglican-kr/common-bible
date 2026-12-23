@@ -500,11 +500,11 @@ def test_home_btn_focuses_book_just_read(browser):
 
 
 @pytest.mark.parametrize("path", ["lps/23", "cant"])
-def test_home_btn_on_book_in_no_tab_lands_on_book_list(browser, path):
-    """구분 탭이 없는 책(전례시편 장 · 송가 장 목록)에서 상단 바의 「성서」 탭 → 성서 목록의 첫 구분(/old_testament).
+def test_home_btn_on_liturgical_book_lands_on_its_tab(browser, path):
+    """전례시편 장과 송가 장 목록에서 상단 바의 「성서」 탭 → 성서 목록의 「성시」 탭(/liturgical, ADR-099 §5).
     「/」는 홈이다(ADR-090 §2).
 
-    그전엔 `/liturgical` 로 가서 「해당 성서를 찾을 수 없습니다.」가 떴다(PR #353 리뷰, 2026-10-17 —
+    `/liturgical`이 탭이 되기 전에는 그 주소가 「해당 성서를 찾을 수 없습니다.」였다(PR #353 리뷰, 2026-10-17 —
     views.js bookListPath)."""
     ctx = browser.new_context()
     page = ctx.new_page()
@@ -513,7 +513,7 @@ def test_home_btn_on_book_in_no_tab_lands_on_book_list(browser, path):
         page.wait_for_selector("#page-title .title-picker-btn, #page-title")
         page.locator("#header-bible").click()
         page.wait_for_selector(".book-list", timeout=5_000)
-        assert page.evaluate("() => location.pathname") == "/old_testament"
+        assert page.evaluate("() => location.pathname") == "/liturgical"
         assert page.locator("#app .empty-state").count() == 0
     finally:
         ctx.close()
@@ -700,8 +700,8 @@ def test_book_list_not_received_shows_the_book_list_head(browser):
 
 
 def test_chapter_nav_next_btn_navigates(browser):
-    """현재 장(gen/1)에서 다음 장 버튼 클릭 → gen/2 로드."""
-    ctx = browser.new_context()
+    """현재 장(gen/1)에서 장 끝의 다음 장 링크 클릭 → gen/2 로드. 장 끝의 링크는 휴대폰에만 있다(ADR-099 §1)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, is_mobile=True, has_touch=True)
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/gen/1")
@@ -767,8 +767,8 @@ def test_chapter_picker_drops_below_bar_on_phone(browser):
         page.mouse.click(box["vw"] / 2, box["bottom"] + 40)
         assert page.locator(".chapter-popover").is_visible()
 
-        # 제목을 다시 누르면 접혀 올라가고 본문이 제자리로 온다
-        page.locator(".title-picker-btn").click()
+        # 열린 동안 제목은 책과 장의 두 단추다. 채워진 장 단추를 누르면 접혀 올라가고 본문이 제자리로 온다(ADR-099 §3)
+        page.locator('.title-pick-chip[data-pick="chapter"]').click()
         page.wait_for_selector(".chapter-popover", state="hidden", timeout=2_000)
         page.wait_for_function("() => getComputedStyle(document.getElementById('app')).transform === 'none'", timeout=2_000)
 
@@ -914,7 +914,7 @@ def test_chapter_picker_on_phone_has_a_shadow_below_and_a_line_to_both_ends(brow
         assert 0 < reach <= 32, reach
 
         # 접는 동안에도 같은 속도이고 그림자는 바탕에 남아 있다. 다 접히면 그림자도 없다
-        page.locator(".title-picker-btn").click()
+        page.locator('.title-pick-chip[data-pick="chapter"]').click()
         closing = page.evaluate(f"""async () => {{ const shadow = getComputedStyle(document.querySelector('.drop-backing')).boxShadow;
             return {{ shadow, gaps: await ({_PANEL_VS_TEXT})() }}; }}""")
         assert closing["shadow"] == edge["want"]["shadow"], closing
@@ -946,8 +946,9 @@ def test_chapter_picker_line_and_shadow_reach_both_screen_ends_on_a_phone_held_s
         ctx.close()
 
 
-def test_chapter_popover_on_a_large_screen_keeps_its_own_shadow(browser):
-    """큰 화면의 장 고르기 팝오버는 그대로다. 네 변에 테두리와 팝오버의 그림자가 있고, 자르지 않는다."""
+def test_chapter_picker_on_a_large_screen_drops_like_the_phone(browser):
+    """큰 화면의 장 고르기도 제목 줄 아래로 창 폭의 패널이 내려와 본문을 밀어 낸다(ADR-099 §3). 전에는 테두리와 그림자가 있는 팝오버였다.
+    판 자신은 자르지 않고 그림자도 없으며, 아래 선은 양 끝까지 이어지고 바탕이 그림자를 드리운다(휴대폰과 같다)."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     page = ctx.new_page()
     try:
@@ -955,9 +956,17 @@ def test_chapter_popover_on_a_large_screen_keeps_its_own_shadow(browser):
         page.wait_for_selector("article.chapter-text .verse")
         page.locator(".title-picker-btn").click()
         page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
+        page.wait_for_function("() => !document.querySelector('.chapter-popover').getAnimations().length", timeout=2_000)
+        page.wait_for_timeout(300)
         edge = page.evaluate(_PANEL_EDGE)
-        assert edge["clip"] == "none" and edge["shadow"] not in ("none", edge["want"]["shadow"]), edge
-        assert page.evaluate("() => getComputedStyle(document.querySelector('.chapter-popover'), '::after').content") == "none"
+        assert edge["shadow"] == "none" and edge["clip"] == "none", edge
+        assert edge["backingShadow"] == edge["want"]["shadow"] != "none", edge
+        assert edge["lineImage"] == "none" and edge["lineWidth"] == edge["width"], edge
+        box = page.evaluate("""() => { const p = document.querySelector('.chapter-popover').getBoundingClientRect();
+            return { left: p.left, width: p.width, vw: document.documentElement.clientWidth,
+                     row: document.getElementById('app-header').getBoundingClientRect().bottom, top: p.top,
+                     pushed: document.documentElement.classList.contains('drop-push') }; }""")
+        assert box["left"] == 0 and box["width"] == box["vw"] and abs(box["top"] - box["row"]) <= 1 and box["pushed"], box
     finally:
         ctx.close()
 
@@ -1000,7 +1009,7 @@ def test_chapter_picker_follows_the_top_bar_when_only_the_bar_changes(browser, v
         assert abs(inset["gap"]) < 0.01, inset
 
         # 판을 닫은 뒤 상단 바가 바뀌어도 화면을 밀지 않는다. 지켜보기를 멈추는 것(`disconnect`)은 e2e로 구별되지 않아 유닛이 본다
-        page.locator(".title-picker-btn").click()
+        page.locator('.title-pick-chip[data-pick="chapter"]').click()
         page.wait_for_selector(".chapter-popover", state="hidden", timeout=2_000)
         page.evaluate("() => document.getElementById('sticky-group').style.removeProperty('padding-top')")
         page.wait_for_timeout(200)
@@ -1061,7 +1070,7 @@ def test_each_screen_sends_one_page_view_with_its_title_and_address(browser):
         page.locator(".book-list a[data-book-id='gen']").click()
         page.wait_for_selector("article.chapter-text .verse")
         assert _sent(page, 2) == [books, gen1]
-        page.locator(".chapter-nav a[href='/gen/2']").click()
+        page.locator("#page-title a.title-step[href='/gen/2']").click()
         page.wait_for_function("() => location.pathname === '/gen/2'")
         page.wait_for_selector("article.chapter-text .verse")
         assert _sent(page, 3) == [books, gen1, gen2]

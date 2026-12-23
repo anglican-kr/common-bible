@@ -287,6 +287,9 @@ function loadDivisionTabs(order = ["old_testament", "deuterocanon", "new_testame
     document,
     divisionLabels: () => labels,
     divisionOrder: () => order,
+    // The DIVISION block's: the Bible's divisions, then 「성시」(ADR-099 §5)
+    LIST_LITURGICAL: "liturgical",
+    listTabOrder: () => [...order, "liturgical"],
   };
   vm.createContext(ctx);
   vm.runInContext(EL_SHIM + extractBlock("DIVISION_TABS"), ctx, {
@@ -333,6 +336,7 @@ function makeArticleStub(verses) {
 // formatVerseNumber imports halfVerseMark from verse-spec.js — run that module's block first so the test uses the
 // real mapping.
 const VERSE_SPEC_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/verse-spec.js"), "utf8");
+const AUDIO_ENGINE_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/audio-engine.js"), "utf8");
 
 function loadVerseNumber() {
   const ctx = { Object, Array, Set, Map, String, Number, Boolean, Math, JSON, console, Error, parseInt, isNaN };
@@ -684,13 +688,23 @@ test("bookListPath: vulgate — deuterocanon folds into the old_testament tab", 
   assert.equal(h.bookListPath({ id: "tob", division: "deuterocanon" }), "/old_testament");
 });
 
-test("bookListPath: a book in no tab (전례시편 · 송가) → the list's first tab, not /liturgical or the home screen", () => {
+test("bookListPath: 전례시편과 송가는 「성시」 탭이다(ADR-099 §5)", () => {
   for (const order of ["canonical", "vulgate"]) {
     const h = loadDivision(order);
-    // 「/」는 홈이라 성서 목록의 첫 구분이다(ADR-090 §2)
-    assert.equal(h.bookListPath({ id: "lps", division: "liturgical" }), "/old_testament", order);
-    assert.equal(h.bookListPath({ id: "cant", division: "liturgical" }), "/old_testament", order);
+    assert.equal(h.bookListPath({ id: "lps", division: "liturgical" }), "/liturgical", order);
+    assert.equal(h.bookListPath({ id: "cant", division: "liturgical" }), "/liturgical", order);
   }
+});
+
+test("listTabOrder, listTabLabel: 성서의 구분 뒤 맨 끝에 「성시」다(ADR-099 §5)", () => {
+  assert.deepEqual([...loadDivision("canonical").ctx.listTabOrder()], ["old_testament", "deuterocanon", "new_testament", "liturgical"]);
+  const h = loadDivision("vulgate");
+  assert.deepEqual([...h.ctx.listTabOrder()], ["old_testament", "new_testament", "liturgical"]);
+  assert.equal(h.ctx.listTabLabel("liturgical"), "성시");
+  assert.equal(h.ctx.listTabLabel("deuterocanon"), "외경");
+  // 물려받은 이름(`constructor`)과 모르는 이름은 탭이 아니다
+  assert.equal(h.ctx.listTabLabel("constructor"), null);
+  assert.equal(h.ctx.listTabLabel("gen"), null);
 });
 
 // (DIVISION_LABELS / DIVISION_ORDER constants are not exposed on globalThis
@@ -743,7 +757,7 @@ test("setTitle: clears prior $title content before appending", () => {
 
 // ── DIVISION_TABS ────────────────────────────────────────────────────────────
 
-test("buildDivisionTabs: canonical → 3 tab anchors in order with labels", () => {
+test("buildDivisionTabs: canonical → 4 tab anchors in order with labels, 「성시」 last (ADR-099 §5)", () => {
   const h = loadDivisionTabs();
   const nav = h.buildDivisionTabs("old_testament");
   assert.equal(nav.tagName, "NAV");
@@ -751,27 +765,28 @@ test("buildDivisionTabs: canonical → 3 tab anchors in order with labels", () =
   assert.equal(nav.className, "top-tabs");
   assert.equal(nav.getAttribute("aria-label"), "구분");
   const tabs = nav.children;
-  assert.equal(tabs.length, 3);
-  assert.deepEqual(tabs.map((a) => a.textContent), ["구약", "외경", "신약"]);
+  assert.equal(tabs.length, 4);
+  assert.deepEqual(tabs.map((a) => a.textContent), ["구약", "외경", "신약", "성시"]);
   assert.deepEqual(
     tabs.map((a) => a.getAttribute("href")),
-    ["/old_testament", "/deuterocanon", "/new_testament"]
+    ["/old_testament", "/deuterocanon", "/new_testament", "/liturgical"]
   );
   for (const a of tabs) assert.equal(a.tagName, "A");
 });
 
-test("buildDivisionTabs: vulgate → 2 tabs, 외경 dropped", () => {
+test("buildDivisionTabs: vulgate → 외경 dropped", () => {
   const h = loadDivisionTabs(["old_testament", "new_testament"]);
   const nav = h.buildDivisionTabs("old_testament");
   const tabs = nav.children;
-  assert.equal(tabs.length, 2);
-  assert.deepEqual(tabs.map((a) => a.textContent), ["구약", "신약"]);
+  assert.equal(tabs.length, 3);
+  assert.deepEqual(tabs.map((a) => a.textContent), ["구약", "신약", "성시"]);
 });
 
 test("buildDivisionTabs: marks the active tab with class + aria-current", () => {
   const h = loadDivisionTabs();
   const nav = h.buildDivisionTabs("new_testament");
-  const [ot, dc, nt] = nav.children;
+  const [ot, dc, nt, lit] = nav.children;
+  assert.equal(lit.className, "top-tab");
   assert.equal(ot.className, "top-tab");
   assert.equal(dc.className, "top-tab");
   assert.equal(nt.className, "top-tab is-active");
@@ -782,7 +797,7 @@ test("buildDivisionTabs: marks the active tab with class + aria-current", () => 
 test("buildDivisionTabs: each tab carries a focus key — route() clears the slot, the router puts focus back on the pressed tab", () => {
   const h = loadDivisionTabs();
   const tabs = h.buildDivisionTabs("old_testament").children;
-  assert.deepEqual(tabs.map((a) => a.getAttribute("data-focus-key")), ["div:old_testament", "div:deuterocanon", "div:new_testament"]);
+  assert.deepEqual(tabs.map((a) => a.getAttribute("data-focus-key")), ["div:old_testament", "div:deuterocanon", "div:new_testament", "div:liturgical"]);
 });
 
 // ── Richer DOM stub for POPOVER + COMPACT_HEADER ─────────────────────────────
@@ -809,10 +824,47 @@ function makeRichDom() {
       this.parentNode = null;
     }
     appendChild(c) {
+      if (c?.parentNode) c.parentNode.removeChild(c);
       this.children.push(c);
       if (c) c.parentNode = this;
       return c;
     }
+    append(...cs) { for (const c of cs) this.appendChild(c); }
+    remove() { this.parentNode?.removeChild(this); }
+    get nextElementSibling() {
+      const sibs = this.parentNode?.children ?? [];
+      return sibs.slice(sibs.indexOf(this) + 1).find((c) => c?.tagName) ?? null;
+    }
+    get previousElementSibling() {
+      const sibs = this.parentNode?.children ?? [];
+      return sibs.slice(0, sibs.indexOf(this)).reverse().find((c) => c?.tagName) ?? null;
+    }
+    before(c) {
+      const p = this.parentNode;
+      if (!p) return;
+      if (c.parentNode) c.parentNode.removeChild(c);
+      p.children.splice(p.children.indexOf(this), 0, c);
+      c.parentNode = p;
+    }
+    after(c) {
+      const p = this.parentNode;
+      if (!p) return;
+      if (c.parentNode) c.parentNode.removeChild(c);
+      p.children.splice(p.children.indexOf(this) + 1, 0, c);
+      c.parentNode = p;
+    }
+    /** `data-*` attributes as `dataset` (camelCase keys), as the DOM does. */
+    get dataset() {
+      const self = this;
+      const attr = (k) => `data-${String(k).replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+      return new Proxy({}, {
+        get: (_t, k) => self.getAttribute(attr(k)) ?? undefined,
+        set: (_t, k, v) => { self.setAttribute(attr(k), v); return true; },
+      });
+    }
+    getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }; }
+    get offsetHeight() { return 0; }
+    get clientHeight() { return 0; }
     insertBefore(c, ref) {
       const idx = ref ? this.children.indexOf(ref) : -1;
       if (idx >= 0) this.children.splice(idx, 0, c);
@@ -881,36 +933,43 @@ function makeRichDom() {
       }
       return false;
     }
+    // A small selector engine: comma lists of compounds (tag, .class, [attr], [attr="v"]), each optionally after
+    // `:scope > ` (direct children only).
+    _matches(compound) {
+      const m = compound.match(/^([a-z]*)((?:\.[\w-]+)*)((?:\[[^\]]+\])*)$/i);
+      if (!m) return false;
+      if (m[1] && this.tagName !== m[1].toUpperCase()) return false;
+      for (const c of m[2].split(".").filter(Boolean)) if (!this._classNames?.has(c)) return false;
+      for (const a of m[3].match(/\[[^\]]+\]/g) ?? []) {
+        const [, k, v] = a.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/) ?? [];
+        if (!k || !Object.prototype.hasOwnProperty.call(this.attributes, k)) return false;
+        if (v !== undefined && this.attributes[k] !== v) return false;
+      }
+      return true;
+    }
     closest(selector) {
-      const classes = String(selector).trim().replace(/^\./, "").split(".");
+      const parts = String(selector).split(",").map((x) => x.trim());
       let n = this;
       while (n) {
-        if (n._classNames && classes.every((c) => n._classNames.has(c))) return n;
+        if (n._matches && parts.some((p) => n._matches(p))) return n;
         n = n.parentNode;
       }
       return null;
     }
     querySelectorAll(selector) {
-      const sel = String(selector).trim();
-      const matches = (el) => {
-        if (sel === "a[href]") return el.tagName === "A" && Object.prototype.hasOwnProperty.call(el.attributes, "href");
-        // Class selector(s), e.g. ".popover-item.current" — element must carry all.
-        if (sel.startsWith(".")) {
-          return sel.slice(1).split(".").every((c) => el._classNames?.has(c));
-        }
-        return false;
-      };
+      const parts = String(selector).split(",").map((x) => x.trim());
       const out = [];
-      const walk = (node) => {
+      const walk = (node, depth) => {
         if (!node || !node.children) return;
         for (const c of node.children) {
           if (c?.tagName) {
-            if (matches(c)) out.push(c);
-            walk(c);
+            const hit = parts.some((p) => (p.startsWith(":scope > ") ? depth === 0 && c._matches(p.slice(9)) : c._matches(p)));
+            if (hit) out.push(c);
+            walk(c, depth + 1);
           }
         }
       };
-      walk(this);
+      walk(this, 0);
       return out;
     }
     querySelector(selector) {
@@ -949,7 +1008,7 @@ function makeRichDom() {
 // announce, divisionLabels/divisionOrder, buildHomeBtn /
 // buildBookmarkHeaderBtn. Loads only the POPOVER block.
 
-function loadPopover({ large = true, mobileNames = {} } = {}) {
+function loadPopover({ large = true, mobileNames = {}, books = null, bookOrder = "vulgate" } = {}) {
   const dom = makeRichDom();
   const $title = new dom.RichElement("h1");
   $title.setAttribute("id", "page-title");
@@ -989,6 +1048,12 @@ function loadPopover({ large = true, mobileNames = {} } = {}) {
       new_testament: "신약",
     }),
     divisionOrder: () => ["old_testament", "deuterocanon", "new_testament"],
+    effectiveDivision: (b) => b.division,
+    // The ‹ › (ADR-099 §2): the real step function of audio-engine.js over the books the test gives
+    getBooksCache: () => books,
+    loadBookOrder: () => bookOrder,
+    headerIcon: (d) => { const svg = new dom.RichElement("svg"); svg.setAttribute("d", d); return svg; },
+    HEADER_ICON_PATHS: { stepPrev: "prev", stepNext: "next" },
     trapFocus: (container) => {
       trapFocusCalls.push(container);
       const cleanup = () => { trapFocusCleanups.push(container); };
@@ -1045,6 +1110,7 @@ function loadPopover({ large = true, mobileNames = {} } = {}) {
   ctx.appHelpers = { setInert: () => {}, trapFocus: ctx.trapFocus };
   vm.runInContext(OVERLAY_SOURCE, ctx, { filename: "overlay.js" });
   ctx.createOverlay = ctx.appOverlay.createOverlay;
+  vm.runInContext(extractBlock("CHAPTER_STEP", AUDIO_ENGINE_SOURCE), ctx, { filename: "audio-engine.js" });
   vm.runInContext(EL_SHIM + extractBlock("POPOVER"), ctx, {
     filename: "views-popover.js",
   });
@@ -1055,7 +1121,12 @@ function loadPopover({ large = true, mobileNames = {} } = {}) {
     /** The one chapter picker panel (mounted once, after the top bar). */
     panel: () => mounted[0],
     /** Opens the picker from the title button and returns the panel. */
-    open: () => { $title.children[0]._dispatch("click", {}); return mounted[0]; },
+    open: () => { $title.querySelector(".title-picker-btn")._dispatch("click", {}); return mounted[0]; },
+    /** The title button, the ‹ › and the bookmark list button. */
+    btn: () => $title.querySelector(".title-picker-btn"),
+    step: (dir) => $title.querySelector(`.title-step[data-dir="${dir}"]`),
+    chips: () => $title.querySelector(".title-pick-chips"),
+    listBtn: () => $title.children[$title.children.length - 1],
   };
 }
 
@@ -1063,11 +1134,11 @@ test("setTitleWithChapterPicker: appends picker btn + 글자 btn + bookmark btn 
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 50, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 3);
-  // children: btn, 글자 btn, bookmarkBtn — the way up to the book list is the 성서 tab, not a title button
-  assert.equal(h.$title.children.length, 3);
-  assert.equal(h.$title.children[0].tagName, "BUTTON"); // picker btn
-  assert.equal(h.$title.children[1].className, "title-type-btn");
-  assert.equal(h.$title.children[2].tagName, "BUTTON"); // bookmark list btn
+  // The large layout: ‹, the title button, the two buttons of the open picker, ›, the 글자 button, the bookmark list button — the way up to
+  // the book list is the 성서 tab, not a title button (ADR-099 §1)
+  assert.deepEqual(h.$title.children.map((c) => c.className), ["title-step", "title-picker-btn", "title-pick-chips", "title-step", "title-type-btn", ""]);
+  assert.equal(h.btn().tagName, "BUTTON"); // picker btn
+  assert.equal(h.listBtn().tagName, "BUTTON"); // bookmark list btn
   // The list button knows the chapter (its menu's 「절 선택」), and the ribbon stands for it (ADR-096 §1, §5)
   assert.deepEqual(h.listBtnCalls, [["gen", 3]]);
   assert.deepEqual(JSON.parse(JSON.stringify(h.ribbonCalls)), [{ bookId: "gen", chapter: 3 }]);
@@ -1090,7 +1161,7 @@ test("setTitleWithChapterPicker: psalms uses '편' unit", () => {
   const h = loadPopover();
   const book = { id: "ps", name_ko: "시편", chapter_count: 150, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 23);
-  const btn = h.$title.children[0];
+  const btn = h.btn();
   assert.equal(btn.textContent, "시편 23편");
   assert.equal(h.dom.document.title, "시편 23편 — Via Media");
 });
@@ -1099,7 +1170,7 @@ test("setTitleWithChapterPicker: non-psalms uses '장' unit", () => {
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 50, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 1);
-  const btn = h.$title.children[0];
+  const btn = h.btn();
   assert.equal(btn.textContent, "창세기 1장");
 });
 
@@ -1107,11 +1178,11 @@ test("setTitleWithChapterPicker: 단추의 이름은 보이는 제목으로 시�
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 50, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 1);
-  assert.equal(h.$title.children[0].getAttribute("aria-label"), "창세기 1장, 장 선택");
+  assert.equal(h.btn().getAttribute("aria-label"), "창세기 1장, 장 선택");
   // 신약의 줄인 이름(「마태오 3장」)은 휴대폰에서만 보인다. 이름은 성서 목록의 책 링크처럼 정식 이름이다
   const nt = loadPopover({ mobileNames: { matt: "마태오" } });
   nt.setTitleWithChapterPicker({ id: "matt", name_ko: "마태오의 복음서", chapter_count: 28, has_prologue: false, division: "new_testament" }, 3);
-  assert.equal(nt.$title.children[0].getAttribute("aria-label"), "마태오의 복음서 3장, 장 선택");
+  assert.equal(nt.btn().getAttribute("aria-label"), "마태오의 복음서 3장, 장 선택");
 });
 
 test("setTitleWithChapterPicker: 송가는 송가 이름이고, 고르기 목록은 숫자 대신 이름이다(ADR-047 §2, §3)", () => {
@@ -1119,7 +1190,7 @@ test("setTitleWithChapterPicker: 송가는 송가 이름이고, 고르기 목록
   const titles = { 1: "모세송가", 2: "하느님 찬미송가", 3: "창조송가" };
   const book = { id: "cant", name_ko: "성무일과 송가", chapter_count: 3, has_prologue: false, division: "liturgical", titles };
   h.setTitleWithChapterPicker(book, 2);
-  const btn = h.$title.children[0];
+  const btn = h.btn();
   assert.equal(btn.textContent, "하느님 찬미송가");
   assert.equal(btn.getAttribute("aria-label"), "하느님 찬미송가, 송가 선택");
   assert.equal(h.dom.document.title, "하느님 찬미송가 — Via Media");
@@ -1148,7 +1219,7 @@ test("setTitleWithChapterPicker: 송가 이름이 없으면 번호만 보이고 
   const h = loadPopover();
   const book = { id: "cant", name_ko: "성무일과 송가", chapter_count: 3, has_prologue: false, division: "liturgical" };
   h.setTitleWithChapterPicker(book, 2);
-  assert.equal(h.$title.children[0].textContent, "성무일과 송가 2");
+  assert.equal(h.btn().textContent, "성무일과 송가 2");
   const grid = h.open().children[0];
   assert.equal(grid.className, "popover-grid");
   assert.equal(grid.children[1].textContent, "2");
@@ -1158,7 +1229,7 @@ test("setTitleWithChapterPicker: 제목 글자는 단추 안에 감싸 둔다 �
   const h = loadPopover();
   const book = { id: "2macc", name_ko: "마카베오하", chapter_count: 15, has_prologue: false, division: "deuterocanon" };
   h.setTitleWithChapterPicker(book, 15);
-  const btn = h.$title.children[0];
+  const btn = h.btn();
   assert.equal(btn.children.length, 1);
   assert.equal(btn.children[0].className, "title-picker-label");
   assert.equal(btn.children[0].textContent, "마카베오하 15장");
@@ -1205,10 +1276,10 @@ test("setTitleWithChapterPicker: 머리말 화면의 제목도 장 고르기를 
   const book = { id: "sir", name_ko: "집회서", chapter_count: 51, has_prologue: true, division: "deuterocanon" };
   h.setTitleWithChapterPicker(book, 0);
   // 글자 단추와 북마크 목록 단추는 있지만 리본은 없다. 북마크는 장과 절을 담아 머리말을 저장할 수 없다(ADR-096 §1, §5)
-  assert.equal(h.$title.children.length, 3);
+  assert.equal(h.$title.children.length, 6);
   assert.deepEqual(h.listBtnCalls, [[null, null]]);
   assert.deepEqual(h.ribbonCalls, [null]);
-  const btn = h.$title.children[0];
+  const btn = h.btn();
   assert.equal(btn.textContent, "집회서 머리말");
   assert.equal(btn.getAttribute("aria-label"), "집회서 머리말, 장 선택");
   assert.equal(h.dom.document.title, "집회서 머리말 — Via Media");
@@ -1219,23 +1290,25 @@ test("setTitleWithChapterPicker: 머리말 화면의 제목도 장 고르기를 
   assert.equal(grid.children[1].getAttribute("aria-current"), null);
 });
 
-test("setTitleWithChapterPicker: btn click opens popover + traps focus", () => {
+test("setTitleWithChapterPicker: btn click opens the panel, which traps no focus on any layout (ADR-099 §3)", () => {
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 5, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 1);
-  const btn = h.$title.children[0];
+  const btn = h.btn();
   btn._dispatch("click", {});
   const popover = h.panel();
   assert.equal(popover.hidden, false);
   assert.equal(btn.getAttribute("aria-expanded"), "true");
-  assert.equal(h.trapFocusCalls.length, 1);
+  assert.equal(h.trapFocusCalls.length, 0);
+  assert.equal(popover.getAttribute("role"), "region");
+  assert.deepEqual(h.dropCalls.find(([c]) => c === "push"), ["push", popover]);
 });
 
 test("setTitleWithChapterPicker: opening focuses + marks the current chapter", () => {
   const h = loadPopover();
   const book = { id: "ps", name_ko: "시편", chapter_count: 150, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 100);
-  const btn = h.$title.children[0];
+  const btn = h.btn();
   btn._dispatch("click", {});
   const active = h.dom.getActive();
   assert.equal(active.className, "popover-item current");
@@ -1247,37 +1320,19 @@ test("setTitleWithChapterPicker: clicking a grid <a> closes popover", () => {
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 3, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 1);
-  const btn = h.$title.children[0];
+  const btn = h.btn();
   btn._dispatch("click", {});
   const popover = h.panel();
   const link = popover.children[0].children[1]; // chapter 2
   popover._dispatch("click", { target: link });
   assert.equal(popover.hidden, true);
-  assert.equal(h.trapFocusCleanups.length, 1);
 });
 
-test("setTitleWithChapterPicker: clicking the title row's bookmark button closes the chapter popover", () => {
-  const h = loadPopover();
+for (const large of [false, true]) test(`setTitleWithChapterPicker: 판은 본문을 밀어 내고 Tab을 가두지 않는다, ${large ? "큰 화면" : "휴대폰"}(ADR-099 §3)`, () => {
+  const h = loadPopover({ large });
   const book = { id: "gen", name_ko: "창세기", chapter_count: 5, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 1);
-  const btn = h.$title.children[0];
-  btn._dispatch("click", {});
-  const popover = h.panel();  // open chapter popover
-  assert.equal(popover.hidden, false);
-  // The bookmark button lives *inside* $title next to the picker; a tap on it
-  // must still close the chapter popover so the two never overlap.
-  const bookmark = h.$title.children[2];
-  assert.ok(bookmark, "setTitleWithChapterPicker appends the bookmark button");
-  h.dom.document._dispatch("click", { target: bookmark, composedPath: () => [bookmark, h.$title] });   // a browser click carries its dispatch path
-  assert.equal(popover.hidden, true);
-  assert.equal(btn.getAttribute("aria-expanded"), "false");
-});
-
-test("setTitleWithChapterPicker: 작은 화면의 판은 본문을 밀어 내고 Tab을 가두지 않는다(ADR-062 §6)", () => {
-  const h = loadPopover({ large: false });
-  const book = { id: "gen", name_ko: "창세기", chapter_count: 5, has_prologue: false, division: "old_testament" };
-  h.setTitleWithChapterPicker(book, 1);
-  const btn = h.$title.children[0];
+  const btn = h.btn();
   const panel = h.open();
   assert.equal(panel.hidden, false);
   assert.equal(btn.getAttribute("aria-expanded"), "true");
@@ -1320,9 +1375,154 @@ test("setTitleWithChapterPicker: 열린 채 같은 장을 다시 그리면 새 �
   h.setTitleWithChapterPicker(book, 1);
   h.open();
   h.setTitleWithChapterPicker(book, 1);
-  assert.equal(h.$title.children[0].getAttribute("aria-expanded"), "true");
+  assert.equal(h.btn().getAttribute("aria-expanded"), "true");
 });
 
+// ── 장 고르기의 책과 장, 이전 장과 다음 장(ADR-099) ─────────────────────────────
+
+const STEP_BOOKS = [
+  { id: "gen", name_ko: "창세기", short_name_ko: "창세", chapter_count: 50, has_prologue: false, division: "old_testament" },
+  { id: "tob", name_ko: "토비트", short_name_ko: "토비", chapter_count: 14, has_prologue: false, division: "deuterocanon" },
+  { id: "wis", name_ko: "지혜서", short_name_ko: "지혜", chapter_count: 19, has_prologue: false, division: "deuterocanon" },
+  { id: "sir", name_ko: "집회서", short_name_ko: "집회", chapter_count: 51, has_prologue: true, division: "deuterocanon" },
+  { id: "mal", name_ko: "말라기", short_name_ko: "말라", chapter_count: 3, has_prologue: false, division: "old_testament" },
+  { id: "matt", name_ko: "마태오의 복음서", short_name_ko: "마태", chapter_count: 28, has_prologue: false, division: "new_testament" },
+  { id: "rev", name_ko: "요한의 묵시록", short_name_ko: "묵시", chapter_count: 22, has_prologue: false, division: "new_testament" },
+  { id: "lps", name_ko: "전례시편", short_name_ko: "전례시편", chapter_count: 150, has_prologue: false, division: "liturgical" },
+  { id: "cant", name_ko: "성무일과 송가", short_name_ko: "송가", chapter_count: 2, has_prologue: false, division: "liturgical",
+    titles: { 1: "모세송가", 2: "하느님 찬미송가" } },
+];
+const stepBook = (id) => STEP_BOOKS.find((b) => b.id === id);
+
+test("‹ ›: 휴대폰은 장 이름 뒤, 큰 화면은 장 이름 앞뒤다(ADR-099 §1)", () => {
+  const phone = loadPopover({ large: false, books: STEP_BOOKS });
+  phone.setTitleWithChapterPicker(stepBook("gen"), 2);
+  assert.deepEqual(phone.$title.children.map((c) => c.className), ["title-picker-btn", "title-pick-chips", "title-step", "title-step", "title-type-btn", ""]);
+  assert.equal(phone.step("prev").getAttribute("href"), "/gen/1");
+  assert.equal(phone.step("next").getAttribute("href"), "/gen/3");
+  assert.equal(phone.step("next").getAttribute("aria-label"), "다음 장, 창세기 3장");
+  const large = loadPopover({ large: true, books: STEP_BOOKS });
+  large.setTitleWithChapterPicker(stepBook("gen"), 2);
+  assert.equal(large.$title.children[0].getAttribute("data-dir"), "prev");
+  assert.equal(large.$title.children[3].getAttribute("data-dir"), "next");
+});
+
+test("‹ ›: 책의 끝에서는 앞뒤 책으로 넘어가고, 차례는 설정 「외경」을 따른다(ADR-099 §2)", () => {
+  const vulgate = loadPopover({ books: STEP_BOOKS, bookOrder: "vulgate" });
+  vulgate.setTitleWithChapterPicker(stepBook("gen"), 50);
+  assert.equal(vulgate.step("next").getAttribute("href"), "/tob/1");
+  assert.equal(vulgate.step("next").getAttribute("aria-label"), "다음 장, 토비트 1장");
+  const canonical = loadPopover({ books: STEP_BOOKS, bookOrder: "canonical" });
+  canonical.setTitleWithChapterPicker(stepBook("gen"), 50);
+  assert.equal(canonical.step("next").getAttribute("href"), "/mal/1");
+  canonical.setTitleWithChapterPicker(stepBook("matt"), 1);
+  // 따로 보이기: 구약, 외경, 신약이라 마태오 1장의 이전은 외경의 끝이다
+  assert.equal(canonical.step("prev").getAttribute("href"), "/sir/51");
+});
+
+test("‹ ›: 집회서 머리말은 지혜서와 1장 사이다(ADR-099 §2)", () => {
+  const h = loadPopover({ books: STEP_BOOKS });
+  h.setTitleWithChapterPicker(stepBook("wis"), 19);
+  assert.equal(h.step("next").getAttribute("href"), "/sir/prologue");
+  assert.equal(h.step("next").getAttribute("aria-label"), "다음 장, 집회서 머리말");
+  h.setTitleWithChapterPicker(stepBook("sir"), 0);
+  assert.equal(h.step("prev").getAttribute("href"), "/wis/19");
+  assert.equal(h.step("next").getAttribute("href"), "/sir/1");
+});
+
+test("‹ ›: 성서의 처음과 끝, 전례시편과 송가의 끝에는 단추 없이 자리만 둔다(ADR-099 §1, §2)", () => {
+  const h = loadPopover({ books: STEP_BOOKS });
+  h.setTitleWithChapterPicker(stepBook("gen"), 1);
+  assert.equal(h.step("prev").tagName, "SPAN");
+  assert.equal(h.step("prev").getAttribute("aria-hidden"), "true");
+  h.setTitleWithChapterPicker(stepBook("rev"), 22);
+  assert.equal(h.step("next").tagName, "SPAN");
+  h.setTitleWithChapterPicker(stepBook("lps"), 150);
+  assert.equal(h.step("next").tagName, "SPAN");
+  assert.equal(h.step("prev").getAttribute("href"), "/lps/149");
+  assert.equal(h.step("prev").getAttribute("aria-label"), "이전 편, 전례시편 149편");
+  h.setTitleWithChapterPicker(stepBook("cant"), 1);
+  assert.equal(h.step("prev").tagName, "SPAN");
+  assert.equal(h.step("next").getAttribute("aria-label"), "다음 송가, 하느님 찬미송가");
+});
+
+test("‹ ›: 책의 목록을 아직 받지 못했으면 자리만 둔다", () => {
+  const h = loadPopover({ books: null });
+  h.setTitleWithChapterPicker(stepBook("gen"), 2);
+  assert.equal(h.step("prev").tagName, "SPAN");
+  assert.equal(h.step("next").tagName, "SPAN");
+});
+
+test("장 고르기: 열린 동안 제목은 책과 장의 두 단추이고, 장 단추가 채워진다(ADR-099 §3)", () => {
+  const h = loadPopover({ books: STEP_BOOKS });
+  h.setTitleWithChapterPicker(stepBook("gen"), 12);
+  h.open();
+  const [bookChip, chapterChip, close] = h.chips().children;
+  assert.equal(bookChip.textContent, "창세기");
+  assert.equal(bookChip.getAttribute("aria-pressed"), "false");
+  assert.equal(chapterChip.textContent, "12장");
+  assert.equal(chapterChip.getAttribute("aria-pressed"), "true");
+  assert.equal(close.getAttribute("aria-label"), "고르기 닫기");
+  // 채워진 장 단추를 다시 누르면 닫힌다
+  chapterChip._dispatch("click", {});
+  assert.equal(h.panel().hidden, true);
+});
+
+test("장 고르기: 책 단추는 책의 격자를 보이고, 큰 화면은 탭 없이 묶음이다(ADR-099 §3, §5)", () => {
+  const h = loadPopover({ large: true, books: STEP_BOOKS });
+  h.setTitleWithChapterPicker(stepBook("gen"), 12);
+  const panel = h.open();
+  const [bookChip] = h.chips().children;
+  bookChip._dispatch("click", {});
+  assert.equal(bookChip.getAttribute("aria-pressed"), "true");
+  assert.equal(panel.getAttribute("aria-label"), "책 선택");
+  const groups = panel.querySelectorAll(".picker-group");
+  assert.deepEqual(groups.map((g) => g.querySelector(".picker-group-name").textContent), ["구약", "외경", "신약", "성시"]);
+  const gen = panel.querySelector(".picker-book.current");
+  assert.equal(gen.getAttribute("data-book-id"), "gen");
+  assert.equal(gen.textContent, "창세");
+  // 「전례시편」처럼 넉 자 이상인 이름은 두 칸이다
+  assert.ok(panel.querySelectorAll(".picker-book").find((c) => c.getAttribute("data-book-id") === "lps").className.includes("is-wide"));
+  // 채워진 책 단추를 다시 누르면 장의 격자로 돌아온다
+  bookChip._dispatch("click", {});
+  assert.equal(panel.children[0].className, "popover-grid");
+});
+
+test("장 고르기: 휴대폰의 책의 격자는 구분 탭이고, 구약에 든 외경은 「외경」을 읽는다(ADR-099 §3, §5)", () => {
+  const h = loadPopover({ large: false, books: STEP_BOOKS });
+  // 구약에 포함: 구약 탭 안의 외경
+  h.ctx.divisionOrder = () => ["old_testament", "new_testament"];
+  h.ctx.effectiveDivision = (b) => (b.division === "deuterocanon" ? "old_testament" : b.division);
+  h.setTitleWithChapterPicker(stepBook("tob"), 3);
+  const panel = h.open();
+  h.chips().children[0]._dispatch("click", {});
+  const tabs = panel.querySelector(".picker-tabs");
+  assert.deepEqual(tabs.children.map((t) => t.textContent), ["구약", "신약", "성시"]);
+  assert.equal(tabs.children[0].getAttribute("aria-selected"), "true");
+  const tob = panel.querySelector(".picker-book.current");
+  assert.ok(tob.className.includes("is-deutero"));
+  assert.equal(tob.textContent, "토비 외경");
+  // 탭을 누르면 그 구분의 칸이다
+  tabs.children[2]._dispatch("click", {});
+  assert.deepEqual(panel.querySelectorAll(".picker-book").map((c) => c.getAttribute("data-book-id")), ["lps", "cant"]);
+});
+
+test("장 고르기: 책을 고르면 그 책의 장 격자이고, 장 단추는 「편 고르기」다(ADR-099 §3)", () => {
+  const h = loadPopover({ books: STEP_BOOKS });
+  h.setTitleWithChapterPicker(stepBook("gen"), 12);
+  const panel = h.open();
+  const [bookChip, chapterChip] = h.chips().children;
+  bookChip._dispatch("click", {});
+  const lps = panel.querySelectorAll(".picker-book").find((c) => c.getAttribute("data-book-id") === "lps");
+  panel._dispatch("click", { target: lps });
+  assert.equal(panel.hidden, false);
+  const grid = panel.children[0];
+  assert.equal(grid.children.length, 150);
+  assert.equal(grid.querySelector(".popover-item.current"), null);
+  assert.equal(bookChip.textContent, "전례시편");
+  assert.equal(chapterChip.textContent, "편 고르기");
+  assert.equal(chapterChip.getAttribute("aria-pressed"), "true");
+});
 // ── VERSE_SELECTION ──────────────────────────────────────────────────────────
 
 test("_verseSelectionUnit: single-span verse → [key] only", () => {
@@ -1686,4 +1886,40 @@ test("SEARCH_FAILURE_TEXT: 검색이 결과를 받지 못하면 「검색 자료
     subtitle: "네트워크 연결을 확인한 뒤 ‘다시 불러오기’를 눌러 주세요.",
   });
   assert.equal(SEARCH_FAILURE_TEXT.subtitle, RELOAD_SUBTITLE);
+});
+
+// ── LAST_READ(ADR-099 §4) ────────────────────────────────────────────────────
+
+function loadLastRead() {
+  // The expected times are built in the machine's own time zone, as lastReadText reads them (the device's zone)
+  const ctx = { Object, Array, Number, String, Date, Math, console };
+  vm.createContext(ctx);
+  vm.runInContext(extractBlock("LAST_READ"), ctx, { filename: "views-last-read.js" });
+  return ctx;
+}
+
+test("lastReadAt: 그 장의 읽은 때 가운데 가장 늦은 건이고, 기록이 없으면 null이다(ADR-099 §4)", () => {
+  const { lastReadAt } = loadLastRead();
+  const log = [[100, "gen", 1, 60], [300, "gen", 1, 60, 1], [200, "gen", 1, 60], [400, "gen", 2, 60], ["x", "gen", 1, 0], null];
+  assert.equal(lastReadAt(log, "gen", 1), 300);
+  assert.equal(lastReadAt(log, "gen", 3), null);
+  assert.equal(lastReadAt([], "gen", 1), null);
+});
+
+test("lastReadAt: 장을 연 뒤에 센 건은 보지 않는다 — 연 때의 기록만(ADR-099 §4)", () => {
+  const { lastReadAt } = loadLastRead();
+  const log = [[100, "gen", 1, 60], [300, "gen", 1, 60]];
+  assert.equal(lastReadAt(log, "gen", 1, 250), 100);
+  assert.equal(lastReadAt(log, "gen", 1, 50), null);
+});
+
+test("lastReadText: 올해면 연도 없이, 정각이면 분 없이 적는다(ADR-099 §4)", () => {
+  const { lastReadText } = loadLastRead();
+  const sec = (y, mo, d, h, mi) => new Date(y, mo - 1, d, h, mi).getTime() / 1000;
+  const now = new Date(2026, 11, 23, 10, 0);
+  assert.equal(lastReadText(sec(2026, 12, 22, 21, 14), now), "12월 22일 오후 9시 14분");
+  assert.equal(lastReadText(sec(2026, 12, 22, 9, 0), now), "12월 22일 오전 9시");
+  assert.equal(lastReadText(sec(2026, 1, 2, 0, 5), now), "1월 2일 오전 12시 5분");
+  assert.equal(lastReadText(sec(2026, 1, 2, 12, 30), now), "1월 2일 오후 12시 30분");
+  assert.equal(lastReadText(sec(2025, 12, 31, 23, 59), now), "2025년 12월 31일 오후 11시 59분");
 });

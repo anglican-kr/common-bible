@@ -1872,7 +1872,7 @@ export interface AppBars {
 export interface AppDropPanel {
   POPOVER_GAP: number;
   mount: (panel: HTMLElement) => void;
-  place: (panel: HTMLElement, trigger: HTMLElement | null, maxHeight?: number) => void;
+  place: (panel: HTMLElement, trigger: HTMLElement | null, maxHeight?: number, opts?: { full?: boolean }) => void;
   clearPlace: (panel: HTMLElement) => void;
   dropLength: (panel: HTMLElement) => number;
   pushedBy: () => number;
@@ -2449,6 +2449,8 @@ declare global {
     closeProfileEdit?: () => boolean;
     renderProfileView?: () => void;
     closeChapterPopover?: () => void;
+    // views.js — rebuilds the chapter title's ‹ › after a synced 외경 setting (ADR-099 §2)
+    refreshChapterSteps?: () => void;
     /** 캘린더의 날짜 고르기 판을 닫는다(calendar.js, ADR-038 §2). 캘린더 모듈을 받기 전에는 없다. */
     closeCalendarPicker?: () => boolean;
     /** 감사성찬례 예식문의 「절기에 맞는 다른 …」 시트를 닫는다(lectionary.js, ADR-086 §9). 열려 있지 않으면 false. app.js의 Esc와 인용 시트가 부른다. */

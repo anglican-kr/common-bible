@@ -154,10 +154,11 @@ def test_today_follows_the_next_step_on_mobile(mobile_context):
     assert order == ["prev", "next", "today", "date-picker-title"]
 
 
-@pytest.mark.parametrize("width, compact", [(700, True), (800, False)])
+@pytest.mark.parametrize("width, compact", [(700, True), (900, False)])
 def test_narrow_large_window_keeps_icons_and_the_full_title(browser, width, compact):
-    """⑥ 폭 700px과 800px, 글자 24px — 탭은 아이콘만 남되 이름은 그대로이고, 가로로 넘치지 않는다. 가운데의 장 제목은 양옆에 오른쪽 끝의
-    두 단추(글자, 북마크 목록, ADR-101 §6)의 폭을 비워 두므로, 긴 장 제목이 700px에서는 짧은 형식이고 800px에서는 짧은 형식 없이 들어간다."""
+    """⑥ 폭 700px과 900px, 글자 24px — 탭은 아이콘만 남되 이름은 그대로이고, 가로로 넘치지 않는다. 긴 장 제목은 ‹ ›와 함께 제목 줄에
+    들어간다. 가운데의 장 제목은 양옆에 앞뒤 단추(ADR-099 §1)와 오른쪽 끝의 두 단추(글자, 북마크 목록, ADR-101 §6)의 폭을 비워 두므로,
+    긴 장 제목이 800px까지는 짧은 형식이고 900px에서는 짧은 형식 없이 들어간다(2026-12-24에 잼)."""
     ctx = _sized(browser, width, 24)
     try:
         page = ctx.new_page()
@@ -168,7 +169,8 @@ def test_narrow_large_window_keeps_icons_and_the_full_title(browser, width, comp
         assert nav["right"] <= search["left"] and search["right"] <= end["left"]
         assert page.evaluate("() => document.getElementById('page-title').classList.contains('compact')") == compact
         picker, type_btn = _box(page, "#page-title .title-picker-btn"), _box(page, "#page-title .title-type-btn")
-        assert picker["right"] <= type_btn["left"] and abs((picker["left"] + picker["right"]) / 2 - width / 2) <= 1
+        nxt = _box(page, '#page-title .title-step[data-dir="next"]')
+        assert picker["right"] <= nxt["right"] <= type_btn["left"] and abs((picker["left"] + picker["right"]) / 2 - width / 2) <= 1
         assert _box(page, "#header-bible .header-nav-label")["width"] <= 1
         assert page.get_by_role("link", name="성서", exact=True).count() == 1
         assert page.locator("#header-bible").get_attribute("title") == "성서"
@@ -457,24 +459,27 @@ def _phone(browser, width, font):
 
 
 def _title_fit(page):
-    """장 제목 단추(꺾쇠 포함)의 자리, 북마크 단추의 자리, 제목의 클래스."""
+    """장 제목 단추(꺾쇠 포함)의 자리, 그 오른쪽 첫 단추(글자 단추)의 자리, 제목의 클래스."""
     return page.evaluate("""() => {
         const t = document.getElementById('page-title');
         const btn = t.querySelector('.title-picker-btn').getBoundingClientRect();
-        const bm = t.querySelector('.title-bookmark-btn').getBoundingClientRect();
+        // 장 이름과 ‹ › 오른쪽의 첫 단추: 글자 단추(ADR-101 §6), 없으면 북마크 목록 단추
+        const bm = (t.querySelector('.title-type-btn') ?? t.querySelector('.title-bookmark-btn')).getBoundingClientRect();
+        const next = t.querySelector('.title-step[data-dir="next"]').getBoundingClientRect();
         const s = getComputedStyle(t.querySelector('.title-picker-btn'));
-        return { btnLeft: btn.left, btnRight: btn.right, btnHeight: btn.height, bmLeft: bm.left,
+        return { btnLeft: btn.left, btnRight: btn.right, btnHeight: btn.height, bmLeft: bm.left, stepsRight: next.right,
                  lineHeight: parseFloat(s.lineHeight), classes: [...t.classList] };
     }""")
 
 
-# 제목이 왼쪽에서 시작하고 들어갈 자리를 왼쪽 단추와 오른쪽 단추 사이로 잰다(ADR-062 §1). 오른쪽에 글자 단추와 북마크 단추가 있다(ADR-101 §6).
-# 줄이는 폭은 2026-12-23에 이 시험의 기기 글꼴로 잰 것이다. 글자 크기 24에서 「마카베오하 15장」은 348-332px에서 한 단계, 324-316px에서
-# 두 단계, 308px부터 말줄임표다. CI의 Noto Sans CJK KR은 조금 좁아 320px이 한 단계였다(2026-12-23). 두 글꼴이 같은 폭을 고른다.
-# 글자 단추가 없던 2026-11-28에는 284-260px에서 한 단계였다
+# 제목이 왼쪽에서 시작하고 들어갈 자리를 왼쪽 단추와 오른쪽 단추 사이로 잰다(ADR-062 §1). 장 이름 바로 오른쪽의 ‹ ›(ADR-099 §1)가 그 자리를
+# 함께 쓰고, 오른쪽에는 글자 단추와 북마크 단추가 있다(ADR-101 §6). 줄이는 폭은 2026-12-24에 이 시험의 기기 글꼴로 4px 간격으로 잰 것이다.
+# 「마카베오하 15장」은 글자 크기 24에서 404px부터 한 단계, 400-388px에서 두 단계, 384px부터 말줄임표다(꺾쇠와 ‹ ›는 남는다). 22에서는
+# 404-380px, 376-368px, 364px부터이고, 20에서는 376-356px, 352-344px, 340px부터다. 고른 폭은 CI의 조금 좁은 글꼴(Noto Sans CJK KR)이
+# 경계를 10px 안쪽으로 낮춰도 같은 단계에 있다. 글자 단추가 없던 #1057에서는 글자 크기 24의 말줄임표가 320px부터였다
 @pytest.mark.parametrize("font, width, path, step", [
-    (24, 340, "2macc/15", "title-shrink-1"), (22, 316, "2macc/15", "title-shrink-1"), (24, 316, "2macc/15", "title-shrink-2"),
-    (24, 312, "cant/4", "title-shrink-2"), (24, 316, "1thess/5", "title-shrink-2"),
+    (24, 412, "2macc/15", "title-shrink-1"), (22, 384, "2macc/15", "title-shrink-1"), (24, 390, "2macc/15", "title-shrink-2"),
+    (24, 360, "2macc/15", "title-clip"), (24, 340, "cant/4", "title-shrink-2"), (24, 340, "1thess/5", "title-shrink-2"),
 ])
 def test_long_chapter_title_shrinks_to_fit_a_narrow_phone(browser, font, width, path, step):
     """⑪ 좁은 화면에서 짧은 명칭으로도 들어가지 않거나 짧은 명칭이 없는 장 제목은 글씨만 줄여, 꺾쇠까지 한 줄로 북마크
@@ -487,7 +492,7 @@ def test_long_chapter_title_shrinks_to_fit_a_narrow_phone(browser, font, width, 
         page.wait_for_timeout(600)
         f = _title_fit(page)
         assert step in f["classes"], f
-        assert f["btnRight"] <= f["bmLeft"] + 0.5, f
+        assert f["btnRight"] <= f["stepsRight"] <= f["bmLeft"] + 0.5, f
         assert f["btnHeight"] <= f["lineHeight"] * 1.5, f   # 한 줄
     finally:
         ctx.close()

@@ -26,7 +26,7 @@ import { pageViewAddress } from "./masked-address.js";
 import { startReadingTracker, stopReadingTracker, placeRecord } from "./reading-progress.js";
 import {
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
-  renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, renderLiturgicalLoadFailure,
+  renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, listTabLabel, renderLiturgicalLoadFailure,
 } from "./views.js";
 import { renderHome } from "./home.js";
 import { prefetchBodySlices } from "./fonts.js";
@@ -409,7 +409,8 @@ function parsePath() {
   if (parts.length === 1) {
     // Own keys only: a plain object also answers its inherited names (`/constructor` · `/toString` · `/__proto__`),
     // which rendered the first tab under a page title like 「function Object() { [native code] }」(PR #353 리뷰).
-    if (Object.hasOwn(DIVISION_LABELS, parts[0])) return { view: "division", division: parts[0] };
+    // 「성시」(`/liturgical`)도 성서 목록의 탭이다(ADR-099 §5)
+    if (Object.hasOwn(DIVISION_LABELS, parts[0]) || parts[0] === "liturgical") return { view: "division", division: parts[0] };
     return { view: "chapters", bookId: parts[0] };
   }
   if (parts[1] === "prologue") return { view: "prologue", bookId: parts[0] };
@@ -684,6 +685,11 @@ let _drawnWith = drawnSettings();
  */
 function redrawIfSyncedSettingsChanged() {
   const here = parsePath();
+  // 장 화면의 ‹ ›는 외경의 차례를 따른다(ADR-099 §2). 본문은 그대로이니 다시 그리지 않고 제목의 두 단추만 고친다
+  if ((here.view === "chapter" || here.view === "prologue") && loadBookOrder() !== _drawnWith.bookOrder) {
+    _drawnWith = { ..._drawnWith, bookOrder: loadBookOrder() };
+    window.refreshChapterSteps?.();
+  }
   const parishChanged = loadParish() !== _drawnWith.parish;
   const changed = here.view === "lectionary" || (here.view === "calendar" && here.mode === "list")   // 목록 줄도 전례독서 목록의 글을 싣는다
     ? loadLectionaryAltShow() !== _drawnWith.altShow || parishChanged || loadBaptismalSaint() !== _drawnWith.saint
@@ -970,7 +976,7 @@ async function route(opts) {
       const { division } = parsed;
       dismissLaunchScreen(); // Start fade-out immediately
       renderBookList(books, division);
-      const divLabel = DIVISION_LABELS[division] ?? division;
+      const divLabel = listTabLabel(division) ?? division;
       updatePageMeta({
         title: divLabel,
         description: `공동번역성서 ${divLabel} 목록`,
@@ -1063,6 +1069,8 @@ async function route(opts) {
         highlightVerseSpec: parsed.highlightVerseSpec,
         resumeVerse,
         keepScroll: restoring,
+        // 받은 설정으로 같은 주소를 다시 그린다(ADR-041 §8). 마지막으로 읽은 때는 처음 연 때의 기록을 지킨다(ADR-099 §4)
+        redraw: opts?.keepNonBlocking === true,
       });
       // Any other chapter opened without a verse to keep or resume starts at its top, so the verse is cleared. A restored
       // scroll (back, tab switch) saves its verse with the scroll event that follows. A verse the chapter lacks
