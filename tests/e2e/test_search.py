@@ -2880,10 +2880,15 @@ def test_key_shortcuts_off_hides_the_inpage_slash_hint(mobile_context):
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/settings")
     page.wait_for_selector(".settings-view .settings-section", timeout=20_000)
+    hint = "() => getComputedStyle(document.querySelector('#search-inpage-bar .search-key-hint')).display"
+    page.evaluate("window.navigate('/search')")
+    page.wait_for_selector("#search-inpage-bar .search-key-hint", state="attached", timeout=10_000)
+    assert page.evaluate(hint) != "none"
+    page.evaluate("window.navigate('/settings')")
     page.locator(".settings-view").get_by_role("switch", name="키보드 단축키").click()
     page.evaluate("window.navigate('/search')")
     page.wait_for_selector("#search-inpage-bar .search-key-hint", state="attached", timeout=10_000)
-    assert page.evaluate("getComputedStyle(document.querySelector('#search-inpage-bar .search-key-hint')).display") == "none"
+    assert page.evaluate(hint) == "none"
 
 def test_pagination_shows_page_numbers_and_jumps(desktop_context):
     """쪽 넘기기는 「이전」, 쪽 번호, 「다음」이다. 첫 쪽, 마지막 쪽, 지금 쪽의 앞뒤 두 쪽(큰 화면)을 보이고 사이는 「…」로 줄인다. 번호를

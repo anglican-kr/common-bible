@@ -329,6 +329,17 @@ test("loadKeyShortcuts: \"0\"이 아닌 저장값은 켬으로 읽는다", () =>
   }
 });
 
+test("keyShortcutAllowed: 설정이 켬이고 수식 키 없이 누른 키만 단축키로 받는다(ADR-091 §8)", () => {
+  const h = loadStorage();
+  const key = (over = {}) => ({ defaultPrevented: false, isComposing: false, keyCode: 32, ctrlKey: false, metaKey: false, altKey: false, ...over });
+  assert.equal(h.appStorage.keyShortcutAllowed(key()), true);
+  for (const over of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+    assert.equal(h.appStorage.keyShortcutAllowed(key(over)), false, JSON.stringify(over));
+  }
+  h.appStorage.saveKeyShortcuts(false);
+  assert.equal(h.appStorage.keyShortcutAllowed(key()), false);
+});
+
 test("saveKeyShortcuts: 기기마다 따로라 동기화를 부르지 않는다(사용자 결정 2026-12-23)", () => {
   const h = loadStorage();
   h.appStorage.saveKeyShortcuts(false);

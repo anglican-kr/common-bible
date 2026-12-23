@@ -2119,7 +2119,7 @@ def test_key_shortcuts_switch_is_in_system_between_cache_and_debug(browser, widt
         assert switch.is_checked() is True
         row = switch.locator("xpath=ancestor::div[contains(@class, 'settings-toggle-row')]")
         caption = row.locator(".settings-toggle-caption")
-        assert caption.inner_text() == "‘/’ 키로 검색, ‘?’ 키로 검색 방법"
+        assert caption.inner_text() == "‘/’와 ‘?’로 검색, 스페이스로 재생"
         facts = row.evaluate("""(r) => { const c = r.querySelector('.settings-toggle-caption');
             const lh = parseFloat(getComputedStyle(c).lineHeight);
             return { lines: Math.round(c.getBoundingClientRect().height / lh), over: r.scrollWidth - r.clientWidth }; }""")
@@ -2130,5 +2130,25 @@ def test_key_shortcuts_switch_is_in_system_between_cache_and_debug(browser, widt
         assert _ls(page, "bible-key-shortcuts") == "0"
         assert page.evaluate("document.documentElement.classList.contains('key-shortcuts-off')")
         page.wait_for_function("() => window.__said.includes('키보드 단축키 끄기')")
+    finally:
+        ctx.close()
+
+
+def test_key_shortcuts_switch_follows_another_tab(browser):
+    """다른 탭에서 「키보드 단축키」를 끄면 이 탭의 키 표시와 열린 설정의 스위치도 따라간다(ADR-091 §8)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        a = ctx.new_page()
+        _open(a)
+        pop = open_settings(a)
+        switch = pop.get_by_role("switch", name="키보드 단축키")
+        assert switch.is_checked() is True
+        b = ctx.new_page()
+        _open(b)
+        open_settings(b).get_by_role("switch", name="키보드 단축키").click()
+        a.wait_for_function("() => document.documentElement.classList.contains('key-shortcuts-off')", timeout=5_000)
+        assert switch.is_checked() is False
+        assert a.evaluate("getComputedStyle(document.querySelector('#search-bar > .search-key-hint')).display") == "none"
     finally:
         ctx.close()

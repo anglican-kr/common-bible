@@ -781,3 +781,14 @@ def test_스페이스_키의_재생은_키보드_단축키_설정을_따른다(b
     page.wait_for_timeout(300)
     assert page.evaluate("() => window.__audio.paused") is (not shortcuts)
     ctx.close()
+
+
+def test_스페이스_키의_재생은_ctrl과_함께_누르면_동작하지_않는다(browser):
+    """Ctrl+Space는 입력기를 바꾸는 키다. 글자 키 단축키는 수식 키 없이 눌렀을 때만 동작한다(ADR-091 §8)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("() => document.activeElement?.blur()")
+    page.keyboard.press("Control+Space")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.paused") is True
+    ctx.close()

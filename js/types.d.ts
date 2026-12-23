@@ -1968,6 +1968,8 @@ export interface AppStorage {
   /** 설정 「키보드 단축키」(ADR-091 §8). 끄면 글자 키 하나로 된 단축키가 동작하지 않는다. 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
   loadKeyShortcuts: () => boolean;
   saveKeyShortcuts: (on: boolean) => void;
+  /** 글자 키 하나로 된 단축키를 실행해도 되는 keydown인가(ADR-091 §8): 설정이 켬이고, Ctrl, Alt, Meta 없이, 한글 조합 중이 아니며, 다른 처리기가 받지 않았다. */
+  keyShortcutAllowed: (e: KeyboardEvent) => boolean;
   /** 설정 「디버그 모드」(ADR-077 §1). 저장값이 없으면 dev 호스트는 켬, 운영은 끔이고, 기기마다 따로라 동기화하지 않는다. */
   loadDebug: () => boolean;
   saveDebug: (on: boolean) => void;

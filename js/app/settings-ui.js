@@ -334,11 +334,17 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     document.documentElement.classList.toggle("key-shortcuts-off", !on);
   }
   window.addEventListener("storage", (e) => {
-    if (e.key === null || e.key === "bible-key-shortcuts") applyKeyShortcuts(loadKeyShortcuts());
+    if (e.key !== null && e.key !== "bible-key-shortcuts") return;
+    const on = loadKeyShortcuts();
+    applyKeyShortcuts(on);
+    // A settings surface open in this tab shows the other tab's choice too, as 「자동 업데이트」 does.
+    for (const sw of document.querySelectorAll('input[role="switch"][aria-label="키보드 단축키"]')) {
+      if (sw instanceof HTMLInputElement) sw.checked = on;
+    }
   });
 
   // 「키보드 단축키」 줄의 설명. 켜고 끈 상태와 상관없이 같은 한 줄이다.
-  const KEY_SHORTCUTS_CAPTION = "‘/’ 키로 검색, ‘?’ 키로 검색 방법";
+  const KEY_SHORTCUTS_CAPTION = "‘/’와 ‘?’로 검색, 스페이스로 재생";
 
   // ── Launch screen ──
   // Gate fade-out on font readiness so a cold-cache visit does not show

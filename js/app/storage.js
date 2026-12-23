@@ -697,6 +697,18 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     }
   }
 
+  /**
+   * Whether a keydown may run a single-key shortcut (ADR-091 §8): the 「키보드 단축키」 setting is on, and the key is
+   * pressed alone — not with Ctrl, Alt or Meta, not while composing Hangul, and not already taken by another handler.
+   * Every single-key shortcut asks this; each caller still decides which focus targets type the key instead.
+   * @param {KeyboardEvent} e
+   * @returns {boolean}
+   */
+  function keyShortcutAllowed(e) {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return false;
+    return loadKeyShortcuts();
+  }
+
   /** @param {boolean} on  켬이면 키를 지운다 */
   function saveKeyShortcuts(on) {
     try {
@@ -958,7 +970,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadLectionaryCardsFolded, saveLectionaryCardsFolded,
     loadKeepAwakeMinutes, saveKeepAwakeMinutes, loadKeepAwakeChosen, saveKeepAwakeChosen,
     loadAutoUpdate, saveAutoUpdate,
-    loadKeyShortcuts, saveKeyShortcuts,
+    loadKeyShortcuts, saveKeyShortcuts, keyShortcutAllowed,
     loadDebug, saveDebug, watchDebug,
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody, loadEucharistBodyOn, isRiteAlwaysDay,
