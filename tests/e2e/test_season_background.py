@@ -739,3 +739,22 @@ def test_fixed_gradient_stays_put_while_scrolling(browser, scheme):
         assert first[0] != first[2]
     finally:
         ctx.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_fixed_gradient_follows_the_visible_screen_when_ios_shifts_it(browser, scheme):
+    """iOS가 보이는 영역만 스크롤하는 동안(known-issues §88) bars.js가 붙이는 `vv-shifted`와 `--vv-shift`로 상단 바 묶음이 내려가면 층도 같이
+    내려, 묶음의 맨 아래와 그 바로 아래의 층이 같은 색이다(이슈 #1049)."""
+    ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    try:
+        _open(page, "2026-12-22", "/old_testament")
+        page.wait_for_selector(".book-list")
+        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+        page.evaluate("() => { const r = document.documentElement; r.style.setProperty('--vv-shift', '200px'); r.classList.add('vv-shifted'); }")
+        page.wait_for_timeout(100)
+        bottom = page.evaluate("() => document.getElementById('sticky-group').getBoundingClientRect().bottom")
+        (above, _), (_, below) = _against_layer(page, [(2, bottom - 3), (2, bottom + 3)])
+        assert _seamless(above, below, slack=3), (above, below)
+    finally:
+        ctx.close()

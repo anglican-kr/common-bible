@@ -5436,7 +5436,8 @@ html.home-view #app-header { background: var(--home-top); }
    되돌리기: 이 규칙 묶음(여기부터 「고정 그라디언트 끝」까지)을 지운다. 라우터가 붙이는 html.season-wash(routing.js `SEASON_WASH_VIEWS`)와
    drop-panel.js의 --drop-top은 이 묶음 밖에서는 아무 일도 하지 않는다. 함께 지울 시험: style.test.js의 「고정 그라디언트를 깐 화면」 시험과
    test_season_background.py의 `test_reading_screens_lay_the_fixed_gradient`, `test_fixed_gradient_is_off_with_the_season_background_off`,
-   `test_tab_rows_and_drop_panels_have_no_band`, `test_fixed_gradient_stays_put_while_scrolling`.
+   `test_tab_rows_and_drop_panels_have_no_band`, `test_fixed_gradient_stays_put_while_scrolling`,
+   `test_fixed_gradient_follows_the_visible_screen_when_ios_shifts_it`.
    - 층: iOS Safari는 background-attachment: fixed를 무시하므로 position: fixed인 층(body::after)이다. body::before는 시작 화면의 겹이라 쓰지 않는다.
      높이는 100lvh라 주소 표시줄이 접히고 펴져도 층의 크기와 색의 자리가 그대로다. html과 body는 iOS 26이 상태 표시줄 자리의 색을 고르는 곳이라
      html은 홈의 맨 위 색이고, body는 투명해 층이 보인다(known-issues §126).
@@ -5473,6 +5474,9 @@ html.season-wash[data-season] body::after {
   background: var(--season-wash) no-repeat, var(--bg);
   pointer-events: none;
 }
+/* iOS가 보이는 영역만 스크롤하는 동안(known-issues §88) 상단 바 묶음과 패널은 --vv-shift만큼 내려 보이는 화면에 둔다(위의 html.vv-shifted).
+   층도 같이 내려야 묶음의 그라디언트와 그 아래의 층이 이어진다 */
+html.vv-shifted.season-wash[data-season] body::after { translate: 0 var(--vv-shift); }
 html.season-wash[data-season] #sticky-group { background: var(--home-top); }
 html.season-wash[data-season] #sticky-group::before {
   content: "";
