@@ -231,9 +231,11 @@ def test_settings_opened_by_its_address_goes_back_to_the_home_with_the_menu_open
         page.reload()
         page.wait_for_selector(".settings-view .btn-group")
         length = page.evaluate("() => history.length")
+        page.evaluate("() => { window.__pops = 0; addEventListener('popstate', () => window.__pops++); }")
         _back_to_menu(page)
         facts = page.evaluate(MENU_FACTS, "/settings")
         assert facts["open"] and facts["focus"] and facts["length"] == length and facts["path"] == "/", facts
+        assert page.evaluate("() => window.__pops") == 1   # 홈으로 바꾼 것이 아니라 방문 기록을 하나 되돌아갔다
     finally:
         ctx.close()
 
@@ -258,7 +260,9 @@ def test_settings_opened_from_the_lectionary_goes_back_to_it(browser):
         length = page.evaluate("() => history.length")
         link.click()
         page.wait_for_selector(".settings-view .btn-group")
-        page.locator("#page-title .settings-back-btn").click()
+        back = page.locator("#page-title .settings-back-btn")
+        assert back.get_attribute("aria-label") == "뒤로"   # 홈이 아니라 앞 화면으로 간다
+        back.click()
         page.wait_for_selector(".lect-info-btn")
         page.wait_for_timeout(400)
         assert page.evaluate("() => location.pathname + location.search") == path

@@ -135,18 +135,29 @@ function refreshProfile() {
 onProfileChange(refreshProfile);
 
 /**
- * The profile editor's entry (ADR-094 §4): a link to `/profile` on the phone, the popover below the top bar's profile
- * button on the large layout.
- * @param {HTMLElement} link
+ * A menu item that opens a screen (ADR-092 §3, #1053): on the phone the screen at `path`, entered with the mark its ‹
+ * button goes back by (`enterScreen`); on the large layout the right panel `openPanel` opens. A new menu item is wired
+ * with this, and its screen's title bar gets `makeBackButton(path)`.
+ * @param {HTMLElement} link  the item, an `<a href={path}>`
+ * @param {string} path
+ * @param {(byKeyboard: boolean) => void} openPanel
  */
-function wireProfileEdit(link) {
+function wireMenuScreen(link, path, openPanel) {
   link.addEventListener("click", (e) => {
     if (e.defaultPrevented || isModifiedClick(e)) return;
     e.preventDefault();
-    if (isSmallLayout()) { enterScreen("/profile", true); return; }
+    if (isSmallLayout()) { enterScreen(path, true); return; }
     closeProfileMenu();
-    window.openProfileEdit?.(/** @type {MouseEvent} */ (e).detail === 0);
+    openPanel(/** @type {MouseEvent} */ (e).detail === 0);
   });
+}
+
+/**
+ * The profile editor's entry (ADR-094 §4): the `/profile` screen on the phone, the right panel on the large layout.
+ * @param {HTMLElement} link
+ */
+function wireProfileEdit(link) {
+  wireMenuScreen(link, "/profile", (byKeyboard) => window.openProfileEdit?.(byKeyboard));
 }
 
 // ── The menu ──
@@ -205,15 +216,9 @@ function fillMenu(panel) {
 
   const settings = el("a", { className: "profile-menu-item", href: "/settings" },
     strokeIcon(GEAR_PATHS, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, "설정"));
-  settings.addEventListener("click", (e) => {
-    if (e.defaultPrevented || isModifiedClick(e)) return;
-    // 큰 화면의 설정은 프로필 단추 아래의 팝오버다(ADR-092 §3). 휴대폰은 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다.
-    // 메뉴에서 들어왔다는 표시를 방문 기록에 남겨 그 화면의 ‹ 단추가 메뉴가 열린 홈으로 돌아온다(`enterScreen`, #1053)
-    e.preventDefault();
-    if (isSmallLayout()) { enterScreen("/settings", true); return; }
-    closeProfileMenu();
-    window.openSettings?.(/** @type {MouseEvent} */ (e).detail === 0);
-  });
+  // 큰 화면의 설정은 떠 있는 오른쪽 패널이다(ADR-092 §3, ADR-097 §3). 휴대폰은 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다.
+  // 메뉴에서 들어왔다는 표시를 방문 기록에 남겨 그 화면의 ‹ 단추가 메뉴가 열린 홈으로 돌아온다(`enterScreen`, #1053)
+  wireMenuScreen(settings, "/settings", (byKeyboard) => window.openSettings?.(byKeyboard));
   panel.appendChild(el("div", { className: "profile-menu-items" }, ...(editRow ? [editRow] : []), settings));
 
   panel.appendChild(buildAbout());
@@ -286,8 +291,8 @@ function closeProfileMenu() {
 // A screen with the title bar's ‹ button goes back to the screen it was opened from, as that screen was left: its scroll
 // and what was open on it. The profile menu's screens (settings, the profile editor, and any item the menu gains) go
 // back to the home with the menu open. To give a new screen this behaviour:
-//   1. open it with `enterScreen(path, viaMenu)` — from a profile-menu item with `viaMenu` true, from a link on another
-//      screen with false — instead of a plain link or `navigate`;
+//   1. open it with `enterScreen(path, viaMenu)` instead of a plain link or `navigate` — a profile-menu item does this
+//      through `wireMenuScreen(link, path, openPanel)`, a link on another screen calls `enterScreen(path, false)`;
 //   2. put `makeBackButton(itemHref)` in its title bar, `itemHref` being the address of the menu item that opens it.
 // `enterScreen` marks the new history entry with where it came from. The ‹ button then goes back one entry
 // (`history.back()`): the router redraws that screen and the tab history restores its scroll (ADR-031), as the system
@@ -351,9 +356,14 @@ async function goBack(itemHref) {
   _goingBack = true;
   try {
     const mark = backMark();
+    const here = location.pathname + location.search;
     let menu = true;
     if (mark && await goBackOne()) {
       menu = mark.viaMenu;
+    } else if (location.pathname + location.search !== here) {
+      // The popstate came after the wait: the page has already gone back, and the router draws that screen. Putting the
+      // home in place of it would overwrite the screen gone back to.
+      return;
     } else {
       history.replaceState(null, "", "/");
       await window.route();
@@ -384,12 +394,15 @@ function openMenuOnHome(itemHref) {
 
 /**
  * The title bar's ‹ button of a screen opened from the profile menu (see above). A link to the home, so a press that
- * opens a new tab still opens it there; any other press goes back (`goBack`).
+ * opens a new tab still opens it there; any other press goes back (`goBack`). Its name says where it goes: 「홈」 when
+ * it goes to the home (from the menu, or no screen before), 「뒤로」 when it goes back to another screen.
  * @param {string} itemHref  the menu item that opens this screen
  * @returns {HTMLAnchorElement}
  */
 function makeBackButton(itemHref) {
-  const back = /** @type {HTMLAnchorElement} */ (el("a", { className: "title-back-btn settings-back-btn", href: "/", "aria-label": "홈" },
+  const mark = backMark();
+  const name = mark && !mark.viaMenu ? "뒤로" : "홈";
+  const back = /** @type {HTMLAnchorElement} */ (el("a", { className: "title-back-btn settings-back-btn", href: "/", "aria-label": name },
     headerIcon(HEADER_ICON_PATHS.back)));
   back.addEventListener("click", (e) => {
     if (e.defaultPrevented || isModifiedClick(e)) return;
