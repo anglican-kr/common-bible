@@ -11,6 +11,10 @@ import pytest
 
 from .conftest import CLEAR_APP_STORAGE, FONT_CDN_URL, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
 
+
+# 고정한 날짜를 「오늘이 아닌 날」로 여는 시험이 있어 브라우저의 오늘을 고정한다(conftest.py `frozen_today`, 이슈 #1063)
+pytestmark = pytest.mark.usefixtures("frozen_today")
+
 BASE = "http://localhost:8080"
 
 # 글꼴 요청에 줄 이 기계의 글꼴 파일. 없으면 그 시험을 건너뛴다(글꼴을 받는 동작을 볼 수 없다).
