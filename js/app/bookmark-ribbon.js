@@ -4,7 +4,7 @@
 // The chapter screen's ribbon (ADR-096 §1-§3). It hangs from the title bar's lower edge (#chapter-ribbon in index.html,
 // placed by style.css) and shows whether the chapter has a whole-chapter bookmark. An empty ribbon saves the chapter
 // at once — no dialog, the top level's end, with the verse being read (`at`, §2). A filled one clears every
-// whole-chapter bookmark of the chapter at once and says so in a text notice (§3); there is no 되돌리기.
+// whole-chapter bookmark of the chapter at once and says so to the screen reader only (§3); there is no 되돌리기.
 // Bookmarks of chosen verses are neither shown nor cleared by it.
 //
 // Deps: bookmark-core (the ribbon block, the default name, the one save), appStorage, window.{flushReadingScroll,
@@ -99,9 +99,9 @@ function _clearChapter() {
   if (!commitBookmarks(store)) return;   // refused: the notice says why, the ribbon stays filled
   // The per-device 「최근에 본」 times go, as a delete in the list does.
   for (const id of ids) _forgetViewed(id);
-  // A text notice like the others (3.5 s); it also goes to the live region (drive-sync.js _showSyncSnackbar).
-  if (window._showSyncSnackbar) window._showSyncSnackbar(RIBBON_CLEARED_TEXT);
-  else window.announce?.(RIBBON_CLEARED_TEXT);
+  // Only the screen reader hears it: the emptied ribbon shows it, and a text notice stayed too long (user decision
+  // 2026-12-23, issue #1052).
+  window.announce?.(RIBBON_CLEARED_TEXT);
 }
 
 function _afterChange() {

@@ -310,7 +310,7 @@ def test_large_screen_menu_opens_the_settings_popover_below_the_profile_button(b
         page.locator(f"{MENU} .profile-menu-item[href='/settings']").click()
         pop = page.locator(".settings-popover")
         pop.wait_for(state="visible")
-        assert page.locator(MENU).is_hidden()
+        page.locator(MENU).wait_for(state="hidden")   # it fades out on the large layout (ADR-097 §11)
         assert page.evaluate("() => location.pathname") == "/"
         b, p = _box(page, BAR_BTN), _box(page, ".settings-popover")
         assert p["y"] >= b["y"] + b["height"] - 1, (b, p)

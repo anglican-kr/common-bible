@@ -3421,7 +3421,7 @@ function ensureBookSheet() {
     },
     // Animated slide-out (down on mobile, right on the desktop side panel),
     // matching the cite-sheet / drawer pattern. Cleanup is immediate; the panel
-    // hides after `.book-filter-closing` plays (350ms fallback), then any
+    // hides after `.book-filter-closing` plays (500ms fallback, past the large layout's 0.4s slide), then any
     // drag-resized inline size resets so the next open starts from the default.
     closeTransition: (p, finalizeHide) => {
       p.classList.add("book-filter-closing");
@@ -3433,7 +3433,7 @@ function ensureBookSheet() {
         p.style.width = "";
       };
       p.addEventListener("animationend", done, { once: true });
-      _bookSheetCloseTimer = setTimeout(done, 350);
+      _bookSheetCloseTimer = setTimeout(done, 500);
     },
   });
   // 끌어내려도 칩 두 줄이 보이는 높이에서 멈춘다(사용자 결정 2026-11-19, ADR-033 「책 선택 시트의 구분 탭」). 구분 탭 줄이 생겨
