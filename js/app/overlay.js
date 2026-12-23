@@ -206,6 +206,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
      *   target (else the element focused just before open, when returnFocus).
      */
     function open(explicitReturn) {
+      // A dialog that builds its buttons on every open (the bookmark save dialog) gets them in the layout's order here,
+      // also when it rebuilds while already open; the ones in index.html were ordered at startup (ADR-095 §4).
+      if (confirmRow) orderConfirmButtons(confirmRow.matches, panel);
       if (_open) return;
       _open = true;
       _seq++; // cancel any pending deferred hide from a prior animated close
@@ -231,9 +234,6 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       if (scrim) scrim.hidden = false;
       panel.hidden = false;
-      // A dialog that builds its buttons on every open (the bookmark save dialog) gets them in the layout's order here;
-      // the ones in index.html were ordered at startup (ADR-095 §4).
-      if (confirmRow) orderConfirmButtons(confirmRow.matches, panel);
       if (rootClass) document.documentElement.classList.add(rootClass);
       if (inertSelectors && _modal) setInert(true, inertSelectors);
       setAriaExpanded("true");
