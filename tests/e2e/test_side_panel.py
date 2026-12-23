@@ -414,13 +414,13 @@ def test_search_screen_marks_no_tab(browser):
 
 
 def test_lectionary_title_row_ends_with_today_list_and_month(browser):
-    """⑨ 전례독서의 제목 줄 오른쪽 끝은 「오늘」, 목록, 월간이다. 월간 표는 「오늘」과 목록이다(ADR-093 §7)."""
+    """⑨ 전례독서의 제목 줄 오른쪽 끝은 「오늘」, 목록, 월간이고 그 앞에 글자 단추가 있다(ADR-093 §7, ADR-101 §6). 월간 표는 「오늘」과 목록이다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     page.goto(f"{BASE}/lectionary/2026-12-27")
     page.wait_for_selector(".lect-day", timeout=20_000)
     labels = page.evaluate("() => [...document.querySelectorAll('#page-title .lect-bar-end > *')].map((n) => n.getAttribute('aria-label') || '')")
-    assert len(labels) == 3 and labels[0].startswith("오늘") and labels[1:] == ["목록으로 보기", "월간으로 보기"]
+    assert len(labels) == 4 and labels[0] == "글자" and labels[1].startswith("오늘") and labels[2:] == ["목록으로 보기", "월간으로 보기"], labels
     end, title = _box(page, "#page-title .lect-bar-end"), _box(page, "#page-title")
     assert abs((title["right"] - end["right"]) - 24) <= 1
     page.click("#page-title a.title-view-btn[aria-label='월간으로 보기']")

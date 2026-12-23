@@ -2141,7 +2141,7 @@ document.addEventListener("visibilitychange", () => {
  *   typeButton?: boolean }} o
  *   `view`가 여럿이면 그 차례로 둔다(전례독서의 목록과 월간). 같은 `data-focus-key`(view)라, 다른 보기로 가면 그 화면에 남은 보기 단추가 포커스를 받는다
  *   `shownDate`는 전례독서가 그린 날이다. 오늘이면 「오늘」 자리를 비운다(ADR-084 §1, `buildTodaySlot`)
- *   `typeButton`이면 오른쪽 칸의 끝에 글자 단추를 둔다(전례독서, ADR-101 §6)
+ *   `typeButton`이면 오른쪽 칸의 맨 앞에 글자 단추를 둔다(전례독서, ADR-101 §6). 「오늘」과 보기 단추는 캘린더와 같은 자리에 남는다(ADR-085 §1)
  */
 function commitDateBar(o) {
   const small = !isLargeLayout();
@@ -2161,8 +2161,8 @@ function commitDateBar(o) {
     }
   }
   clearNode($title);
-  end.append(today, ...views);
   if (o.typeButton) end.appendChild(buildTypeButton());
+  end.append(today, ...views);
   if (small) $title.append(el("span", { className: "lect-bar-title" }, date, prev, next), end);
   else $title.append(el("span", { className: "lect-bar-mid" }, prev, date, next), end);
   applyTitleCompactness();   // 글자 칸에 들어가는 표기를 고르고(ADR-062 §4), 데스크톱에서는 상단 바에 이 줄이 들어가는지 다시 잰다(views.js fitTopBar)
@@ -2229,7 +2229,7 @@ function commitTitleDateNav(m) {
   const trigger = datePickerTrigger(label, `${full}, 날짜 고르기`);
   trigger.dataset.date = m.date;
   trigger.addEventListener("click", (e) => openDatePicker(trigger, e.detail > 0));
-  // 제목 줄의 오른쪽 끝에 「오늘」, 목록, 월간의 세 단추를 둔다(ADR-093 §7). 목록과 월간은 그날이 있는 곳으로 간다
+  // 제목 줄의 오른쪽 끝에 「오늘」, 목록, 월간의 세 단추를 두고 그 앞에 글자 단추를 둔다(ADR-093 §7, ADR-101 §6). 목록과 월간은 그날이 있는 곳으로 간다
   commitDateBar({
     title: trigger,
     todayHref: m.hrefs.today,

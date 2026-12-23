@@ -578,10 +578,13 @@ function applyTitleCompactness() {
 // when even the smallest does not fit: the label cut with an ellipsis, the chevron kept (css: #page-title.title-clip).
 const TITLE_SHRINK_STEPS = ["title-shrink-1", "title-shrink-2"];
 const TITLE_CLIP = "title-clip";
+// The phone lectionary's date row hides 「오늘」 when even its shortest date at the smallest font does not fit (css: #page-title.title-no-today,
+// `fitDateCell`).
+const TITLE_NO_TODAY = "title-no-today";
 
-/** Undo the phone chapter title's fit (smaller fonts, the ellipsis and the width it was cut to). */
+/** Undo the phone chapter title's fit (smaller fonts, the ellipsis and the width it was cut to) and the date row's hidden 「오늘」. */
 function clearPhoneTitleFit() {
-  $title.classList.remove(...TITLE_SHRINK_STEPS, TITLE_CLIP);
+  $title.classList.remove(...TITLE_SHRINK_STEPS, TITLE_CLIP, TITLE_NO_TODAY);
   const picker = /** @type {HTMLElement | null} */ ($title.querySelector(".title-picker-btn"));
   if (picker) picker.style.maxWidth = "";
 }
@@ -772,6 +775,18 @@ function fitDateCell(cell) {
     $title.classList.remove(...TITLE_SHRINK_STEPS);
     $title.classList.add(step);
     if (fitAll()) return;
+  }
+  // The phone lectionary's row also has the 글자 button (ADR-101 §6). When even the smallest font does not fit (「1월 2일」 at 24px on a 320px
+  // screen) the date is not cut: 「오늘」 is hidden and the lengths are chosen again from the full size (사용자 결정 2026-12-23). The month
+  // button stays — on a phone it is the only date picker of the screen — and today is a day in its calendar. Viewing today, 「오늘」 is an
+  // empty slot anyway (ADR-084 §1).
+  const today = $title.querySelector(":scope > .lect-bar-end:has(> .title-type-btn) > .lect-today");
+  if (today instanceof HTMLElement && !$title.classList.contains(TITLE_NO_TODAY)) {
+    const focused = today.contains(document.activeElement);
+    $title.classList.remove(...TITLE_SHRINK_STEPS);
+    $title.classList.add(TITLE_NO_TODAY);
+    if (focused) /** @type {HTMLElement | null} */ ($title.querySelector(".cal-picker-trigger"))?.focus({ preventScroll: true });
+    fitDateCell(cell);
   }
 }
 

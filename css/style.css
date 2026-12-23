@@ -8368,8 +8368,18 @@ body.cites-shown .note-anchor--variant:focus-visible {
   line-height: 1;
   transition: opacity var(--duration-fast);
 }
-/* 전례독서의 오른쪽 칸 안에서는 다른 단추처럼 줄 안에 선다 */
-.lect-bar-end > .title-type-btn { position: static; transform: none; align-self: center; }
+/* 전례독서의 오른쪽 칸 안에서는 다른 단추처럼 줄 안에 서고, 크기도 옆의 「오늘」과 달력 단추처럼 44px이다 */
+.lect-bar-end > .title-type-btn {
+  position: static;
+  transform: none;
+  align-self: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  /* 44px 탭 영역을 줄 높이 안에 둔다(.title-view-btn과 같다) */
+  margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2);
+}
+/* 휴대폰의 전례독서에서 가장 짧은 날짜를 가장 작은 글씨로도 들이지 못하면 「오늘」을 숨긴다(views.js `fitDateCell`, ADR-101 §6) */
+#page-title.title-no-today > .lect-bar-end > .lect-today { display: none; }
 /* 두 글자를 한 기준선에 세우고, 그 묶음을 단추의 가운데에 둔다 */
 .title-type-glyph { display: inline-flex; align-items: baseline; gap: 0.05rem; }
 .title-type-small { font-size: 0.72rem; }

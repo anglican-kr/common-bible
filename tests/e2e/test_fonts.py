@@ -164,7 +164,9 @@ def test_큰_화면의_글자_패널은_떠_있는_오른쪽_패널이고_Esc로
 
 
 @pytest.mark.parametrize("width", [320, 390])
-def test_전례독서의_글자_단추는_오른쪽_칸의_끝이고_날짜와_겹치지_않는다(browser, width):
+def test_전례독서의_글자_단추는_오른쪽_칸의_맨_앞이고_날짜와_겹치지_않는다(browser, width):
+    """전례독서의 글자 단추는 오른쪽 칸의 맨 앞(「오늘」 왼쪽)이다. 「오늘」과 월간 달력 단추는 캘린더와 같은 자리에 남는다(ADR-085 §1, ADR-101 §6).
+    누르는 자리는 44px이고 줄 높이를 늘리지 않는다."""
     ctx = browser.new_context(viewport={"width": width, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -173,11 +175,13 @@ def test_전례독서의_글자_단추는_오른쪽_칸의_끝이고_날짜와_�
     boxes = page.evaluate("""() => {
       const r = (s) => document.querySelector(s).getBoundingClientRect();
       const end = document.querySelector('#page-title .lect-bar-end');
-      return { last: end.lastElementChild.className, title: r('#page-title .lect-bar-title').right, end: r('#page-title .lect-bar-end').left,
-               btn: r('#page-title .lect-bar-end > .title-type-btn').right, row: r('#page-title').right, vw: innerWidth };
+      const b = r('#page-title .lect-bar-end > .title-type-btn');
+      return { first: end.firstElementChild.className, title: r('#page-title .lect-bar-title').right, end: r('#page-title .lect-bar-end').left,
+               btn: b.right, w: b.width, h: b.height, row: r('#page-title').height, vw: innerWidth };
     }""")
-    assert boxes["last"] == "title-type-btn", boxes
+    assert boxes["first"] == "title-type-btn", boxes
     assert boxes["title"] <= boxes["end"] + 0.5 and boxes["btn"] <= boxes["vw"], boxes
+    assert boxes["w"] >= 44 and boxes["h"] >= 44 and boxes["row"] < 40, boxes
     ctx.close()
 
 
