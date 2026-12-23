@@ -3,11 +3,12 @@
 
 색 값은 css/style.css와 DESIGN.md §2의 표다. 대비와 두 곳의 값이 같은지는 tests/unit/style.test.js가 본다.
 """
+import base64
 import json
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT
+from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, emulate_status_bar
 
 BASE = "http://localhost:8080"
 
@@ -327,6 +328,8 @@ _STATUS = """() => {
     metas: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content),
     groupHeight: group.getBoundingClientRect().height,
     groupAtTop: !!atTop?.closest("#sticky-group"),
+    greetingAtTop: !!atTop?.closest(".home-greeting"),
+    greeting: (() => { const g = document.querySelector("#app .home-greeting"); return g ? hex(getComputedStyle(g).backgroundColor) : null; })(),
     appTop: document.getElementById("app").getBoundingClientRect().top + window.scrollY,
   };
 }"""
@@ -345,16 +348,17 @@ def _open_home(page, day):
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("day,season,light,dark", SEASONS)
 def test_home_status_bar_candidates_are_the_home_top(browser, day, season, light, dark, scheme):
-    """휴대폰의 홈에서 html과 body의 바탕색, 상단 바 묶음, theme-color가 모두 홈의 맨 위 색이다. 상단 바 묶음은 위쪽 안전 영역이 0이어도
-    8px 높이로 iOS가 색을 찾는 자리(맨 위에서 4px)를 덮고, 내용의 자리는 그대로다. 다른 화면에서는 모두 절기의 바탕이다."""
+    """휴대폰의 홈에서 html과 body의 바탕색, 상단 바 묶음, theme-color가 모두 홈의 맨 위 색이다. 위쪽 안전 영역이 0이면 상단 바 묶음의 높이가
+    0이고, iOS가 색을 찾는 자리(맨 위에서 4px)는 고정된 인사말 줄이 덮는다. 그 바탕색도 홈의 맨 위 색이다(이슈 #1067). 다른 화면에서는 모두
+    절기의 바탕이다."""
     ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
     page = ctx.new_page()
     top, bg = HOME_TOP[season][scheme], light if scheme == "light" else dark
     try:
         _open_home(page, day)
         look = page.evaluate(_STATUS)
-        assert _status_colors(look) == [top] * 5, look
-        assert look["groupHeight"] == 8 and look["groupAtTop"] and look["appTop"] == 0, look
+        assert _status_colors(look) == [top] * 5 and look["greeting"] == top, look
+        assert look["groupHeight"] == 0 and look["greetingAtTop"] and look["appTop"] == 0, look
         page.evaluate("navigate('/old_testament')")
         page.wait_for_selector(".book-list")
         look = page.evaluate(_STATUS)
@@ -375,8 +379,8 @@ def test_home_status_bar_candidates_with_the_season_background_off(browser):
     try:
         _open_home(page, "2026-12-22")
         look = page.evaluate(_STATUS)
-        assert look["home"] and _status_colors(look) == [PAPER["light"]] * 5, look
-        assert look["groupHeight"] == 8 and look["groupAtTop"] and look["appTop"] == 0, look
+        assert look["home"] and _status_colors(look) == [PAPER["light"]] * 5 and look["greeting"] == PAPER["light"], look
+        assert look["groupHeight"] == 0 and look["greetingAtTop"] and look["appTop"] == 0, look
     finally:
         ctx.close()
 
@@ -395,72 +399,143 @@ def test_large_screen_home_status_bar_candidates(browser):
         ctx.close()
 
 
-# 이번 변경 전의 홈: 바탕색은 절기의 바탕, 상단 바 묶음은 위 여백만큼의 높이. index.html의 CSP가 페이지에 넣은 <style>을 막으므로 이 시험의
-# 컨텍스트는 CSP를 건너뛴다(`bypass_csp`). 넣은 뒤 적용됐는지 확인한다
-_BEFORE = """() => {
+# 인사말 줄을 고정하기 전(#1067 전)의 휴대폰 홈: 인사말 줄이 히어로와 함께 카드(.home-top) 안에서 스크롤되고, 바탕을 칠하지 않는다. index.html의
+# CSP가 페이지에 넣은 <style>을 막으므로 이 시험의 컨텍스트는 CSP를 건너뛴다(`bypass_csp`). 넣은 뒤 적용됐는지 확인한다
+_UNPINNED = """() => {
   const s = document.createElement("style");
-  s.textContent = `html.home-view.launch-done { background: var(--bg) !important; }
-    html.home-view[data-season] body { background-color: var(--bg) !important; }
-    html.home-view #sticky-group { min-height: 0 !important; margin-bottom: 0 !important; }`;
+  s.textContent = `html.home-view #app { padding-top: var(--space-3) !important; }
+    .home-top { display: block !important; }
+    .home-greeting { position: static !important; padding-top: 0 !important; background-color: transparent !important; }
+    .home-greeting::before { display: none !important; }
+    .home-hero { margin-top: var(--space-3) !important; }`;
   document.head.append(s);
-  const root = getComputedStyle(document.documentElement);
-  return root.backgroundColor === getComputedStyle(document.body).backgroundColor
-    && getComputedStyle(document.getElementById("sticky-group")).minHeight === "0px";
+  return getComputedStyle(document.querySelector(".home-greeting")).position === "static";
 }"""
 
 
-@pytest.mark.parametrize("scheme,season_bg,size,touch,scrolls", [
-    ("light", True, {"width": 360, "height": 480}, True, True),
-    ("dark", True, {"width": 360, "height": 480}, True, True),
-    ("light", False, {"width": 360, "height": 480}, True, True),
-    ("light", True, {"width": 844, "height": 390}, True, True),    # 가로 아이폰: 띠가 없다
-    ("light", True, {"width": 390, "height": 1400}, True, False),  # 내용이 화면보다 짧다
-    ("light", True, {"width": 1280, "height": 800}, False, False),
+# 두 PNG(base64)를 캔버스로 읽어 같은 화소의 채널 차이 가운데 가장 큰 값을 낸다
+_WORST_CHANNEL_DIFF = """async ([a, b]) => {
+  const read = async (png) => {
+    const img = new Image();
+    img.src = "data:image/png;base64," + png;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    return g.getImageData(0, 0, img.width, img.height).data;
+  };
+  const [x, y] = [await read(a), await read(b)];
+  if (x.length !== y.length) return 255;
+  let worst = 0;
+  for (let i = 0; i < x.length; i++) if (i % 4 !== 3) worst = Math.max(worst, Math.abs(x[i] - y[i]));
+  return worst;
+}"""
+
+
+@pytest.mark.parametrize("scheme,season_bg,size,fonts", [
+    ("light", True, {"width": 360, "height": 480}, ""),
+    ("dark", True, {"width": 360, "height": 480}, ""),
+    ("light", False, {"width": 360, "height": 480}, ""),
+    ("light", True, {"width": 844, "height": 390}, ""),    # 가로 아이폰
+    # 고른 화면 글꼴(시험에서는 받지 않아 대체 글꼴로 그린다, ADR-101)과 가장 큰 글자: 줄의 높이가 달라도 바탕은 화면 맨 위에서 잰다
+    ("light", True, {"width": 390, "height": 600}, "localStorage.setItem('bible-ui-font', 'pretendard'); localStorage.setItem('bible-font-size', '24');"),
 ])
-def test_home_looks_the_same_as_before(browser, scheme, season_bg, size, touch, scrolls):
-    """바꾼 바탕색은 보이지 않는다. 맨 위와 맨 아래로 스크롤한 홈의 화면(탭 바 둘레와 화면 아래 끝 포함)이 이번 변경 전의 CSS와 같다.
-    세로 터치 기기에서 늘린 상단 바 묶음의 8px는 홈의 맨 위 색이라 맨 위의 8px 줄만 견주지 않는다."""
-    ctx = _context(browser, scheme, viewport=size, has_touch=touch, is_mobile=touch, bypass_csp=True)
-    # 읽던 위치의 카드가 있어야 휴대폰의 홈이 스크롤된다
-    ctx.add_init_script("localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));")
+def test_pinned_greeting_row_looks_the_same_at_the_top(browser, scheme, season_bg, size, fonts):
+    """맨 위에서는 고정한 인사말 줄이 고정하기 전과 똑같아 보인다. 줄의 바탕이 그 아래의 홈 바탕과 이어져 띠가 없고, 히어로와 카드의 자리도
+    그대로다(이슈 #1067)."""
+    ctx = _context(browser, scheme, viewport=size, has_touch=True, is_mobile=True, bypass_csp=True)
+    ctx.add_init_script("localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));" + fonts)
     if not season_bg:
         ctx.add_init_script("localStorage.setItem('bible-season-bg', 'false');")
     page = ctx.new_page()
-    band = 8 if touch and size["height"] > size["width"] else 0
-    clip = {"x": 0, "y": band, "width": size["width"], "height": size["height"] - band}
     frames = "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"
     try:
         _open_home(page, "2026-12-22")
         page.wait_for_function("() => document.fonts.status === 'loaded'", timeout=15_000)
         page.wait_for_timeout(500)
-        if size["width"] < 700:
-            assert page.evaluate("() => document.getElementById('sticky-group').getBoundingClientRect().height") == band
-        assert page.evaluate("() => document.documentElement.scrollHeight > innerHeight + 40") == scrolls
-        shots = []
-        for before in (False, True):
-            if before:
-                assert page.evaluate(_BEFORE), "변경 전의 CSS가 적용되지 않았다"
-            for y in ("0", "document.documentElement.scrollHeight"):
-                page.evaluate(f"() => window.scrollTo({{ top: {y}, behavior: 'instant' }})")
-                page.evaluate(frames)
-                shots.append(page.screenshot(clip=clip, animations="disabled"))
-        assert shots[0] == shots[2], "맨 위"
-        assert shots[1] == shots[3], "맨 아래"
+        pinned = base64.b64encode(page.screenshot(animations="disabled")).decode()
+        assert page.evaluate(_UNPINNED), "고정하기 전의 CSS가 적용되지 않았다"
+        page.evaluate(frames)
+        before = base64.b64encode(page.screenshot(animations="disabled")).decode()
+        # 그라디언트를 그리는 상자가 달라 디더링으로 채널마다 1-2씩 다를 수 있다. 띠나 자리의 차이는 그보다 훨씬 크다
+        worst = page.evaluate(_WORST_CHANNEL_DIFF, [pinned, before])
+        assert worst <= 3, worst
     finally:
         ctx.close()
 
 
-@pytest.mark.parametrize("size,touch", [({"width": 844, "height": 390}, True), (MOBILE_VIEWPORT, False)])
-def test_home_band_only_on_portrait_touch_screens(browser, size, touch):
-    """8px 띠는 상태 표시줄이 있는 세로의 터치 기기에만 둔다. 가로 아이폰(상태 표시줄을 숨긴다)과 마우스로 쓰는 좁은 창에서는 상단 바 묶음의
-    높이가 위 여백 그대로(0)다. 네 후보의 색은 같다."""
-    ctx = _context(browser, viewport=size, has_touch=touch, is_mobile=touch)
+# 읽던 위치와 북마크가 찬 홈처럼 홈이 스크롤되게, 홈 끝에 빈 칸을 더한다(CSP는 CSSOM으로 넣은 style을 막지 않는다)
+_TALL_HOME = """() => { const d = document.createElement("div"); d.style.height = "1500px"; document.querySelector("#app .home").append(d); }"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("size,inset", [(MOBILE_VIEWPORT, 0), (MOBILE_VIEWPORT, 59), ({"width": 320, "height": 568}, 0), ({"width": 844, "height": 390}, 0)])
+@pytest.mark.only_browser("chromium")
+def test_greeting_row_stays_under_the_status_bar(browser, scheme, size, inset):
+    """휴대폰의 홈을 내려도 인사말 줄은 상단 바 묶음(상태 표시줄 자리) 바로 아래에 그대로 있고, 프로필 단추를 누를 수 있다. 내리면 줄 아래에
+    다른 화면의 상단 바와 같은 그림자가 생기고 선은 없다. 내용은 줄 아래로 지나간다(이슈 #1067)."""
+    ctx = _context(browser, scheme, viewport=size, has_touch=True, is_mobile=True)
+    ctx.add_init_script("localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));")
+    page = ctx.new_page()
+    emulate_status_bar(page, inset)
+    look = """() => { const g = document.querySelector('#app .home-greeting'), r = g.getBoundingClientRect(), b = g.querySelector('.profile-btn').getBoundingClientRect();
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return { top: r.top, bar: document.getElementById('sticky-group').getBoundingClientRect().bottom, height: r.height,
+               button: !!hit?.closest('.profile-btn'), shadow: getComputedStyle(g, '::before').boxShadow !== 'none',
+               line: getComputedStyle(g).borderBottomWidth,
+               sides: [4, innerWidth - 4].map((x) => !!document.elementFromPoint(x, r.top + r.height / 2)?.closest('.home-greeting')), full: (() => { const s = getComputedStyle(g, '::before'); return parseFloat(s.left) <= -16 && parseFloat(s.right) <= -16; })() }; }"""
+    try:
+        _open_home(page, "2026-12-22")
+        page.evaluate(_TALL_HOME)
+        rest = page.evaluate(look)
+        assert abs(rest["top"] - rest["bar"]) < 0.5 and abs(rest["bar"] - inset) < 0.5 and rest["button"] and not rest["shadow"], rest
+        assert rest["line"] == "0px" and rest["full"], rest
+        if size["height"] < size["width"]:
+            assert rest["height"] <= 60, rest   # 가로 아이폰에서도 줄은 화면의 16% 안팎이다
+        page.evaluate("() => window.scrollTo({ top: 300, behavior: 'instant' })")
+        page.wait_for_timeout(400)
+        assert page.evaluate("() => window.scrollY") > 0
+        scrolled = page.evaluate(look)
+        assert abs(scrolled["top"] - scrolled["bar"]) < 0.5 and scrolled["button"] and scrolled["shadow"], scrolled
+        assert scrolled["sides"] == [True, True], scrolled   # 줄 양옆을 눌러도 그 아래로 지나가는 카드에 가지 않는다
+    finally:
+        ctx.close()
+
+
+def test_large_screen_greeting_row_scrolls_with_the_home(browser):
+    """큰 화면의 홈은 바꾸지 않는다. 인사말 줄은 히어로의 카드 안에서 홈과 함께 스크롤하고 바탕을 칠하지 않는다(이슈 #1067)."""
+    ctx = _context(browser, viewport={"width": 1280, "height": 800})
     page = ctx.new_page()
     try:
         _open_home(page, "2026-12-22")
-        look = page.evaluate(_STATUS)
-        assert look["groupHeight"] == 0 and look["appTop"] == 0, look
-        assert _status_colors(look) == [HOME_TOP["advent"]["light"]] * 5, look
+        look = page.evaluate("""() => { const g = document.querySelector('#app .home-greeting');
+          return { position: getComputedStyle(g).position, before: getComputedStyle(g, '::before').content, inCard: !!g.closest('.home-top'),
+                   card: getComputedStyle(document.querySelector('.home-top')).display }; }""")
+        assert look == {"position": "static", "before": "none", "inCard": True, "card": "block"}, look
+    finally:
+        ctx.close()
+
+
+def test_profile_menu_stays_open_while_the_home_scrolls(browser):
+    """휴대폰 홈의 프로필 단추는 고정되어 있어, 메뉴를 연 채 홈을 내려도 메뉴는 단추 아래에 열려 있다(이슈 #1067). 전에는 단추가 홈과 함께
+    올라가 메뉴를 닫았다."""
+    ctx = _context(browser, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
+    ctx.add_init_script("localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));")
+    page = ctx.new_page()
+    try:
+        _open_home(page, "2026-12-22")
+        page.evaluate(_TALL_HOME)
+        page.locator("#app .home-greeting .profile-btn").click()
+        page.wait_for_selector("#profile-menu:not([hidden])")
+        under = "() => document.getElementById('profile-menu').getBoundingClientRect().top - document.querySelector('#app .profile-btn').getBoundingClientRect().bottom"
+        gap = page.evaluate(under)
+        page.mouse.wheel(0, 300)
+        page.wait_for_timeout(400)
+        assert page.evaluate("() => window.scrollY") > 0
+        assert page.locator("#profile-menu").is_visible()
+        assert abs(page.evaluate(under) - gap) < 1
     finally:
         ctx.close()
 
@@ -479,8 +554,9 @@ def test_screen_diagnostic_keeps_the_home_colors(browser):
         assert now["homeView"] is False
         home = now["lastHome"]
         assert home["htmlBackground"] == home["bodyBackground"] == home["stickyGroupBackground"] == "rgb(216, 214, 242)", home
-        assert home["themeColor"] == ["#d8d6f2", "#d8d6f2"] and home["stickyGroupHeight"] == 8, home
-        assert home["top"].startswith("div#sticky-group"), home
+        # 위쪽 안전 영역이 0이라 상단 바 묶음의 높이가 0이고, 맨 위 가운데는 고정된 인사말 줄이다(이슈 #1067)
+        assert home["themeColor"] == ["#d8d6f2", "#d8d6f2"] and home["stickyGroupHeight"] == 0, home
+        assert home["top"].startswith("div.home-greeting"), home
         assert now["statusColors"]["htmlBackground"] == "rgb(241, 239, 244)"
     finally:
         ctx.close()
