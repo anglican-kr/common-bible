@@ -470,10 +470,11 @@ def _title_fit(page):
 
 # 제목이 왼쪽에서 시작하고 들어갈 자리를 왼쪽 단추와 오른쪽 단추 사이로 잰다(ADR-062 §1). 오른쪽에 글자 단추와 북마크 단추가 있다(ADR-101 §6).
 # 줄이는 폭은 2026-12-23에 이 시험의 기기 글꼴로 잰 것이다. 글자 크기 24에서 「마카베오하 15장」은 348-332px에서 한 단계, 324-316px에서
-# 두 단계, 308px부터 말줄임표다. 글자 단추가 없던 2026-11-28에는 284-260px에서 한 단계였다
+# 두 단계, 308px부터 말줄임표다. CI의 Noto Sans CJK KR은 조금 좁아 320px이 한 단계였다(2026-12-23). 두 글꼴이 같은 폭을 고른다.
+# 글자 단추가 없던 2026-11-28에는 284-260px에서 한 단계였다
 @pytest.mark.parametrize("font, width, path, step", [
-    (24, 340, "2macc/15", "title-shrink-1"), (22, 316, "2macc/15", "title-shrink-1"), (24, 320, "2macc/15", "title-shrink-2"),
-    (24, 312, "cant/4", "title-shrink-2"), (24, 320, "1thess/5", "title-shrink-2"),
+    (24, 340, "2macc/15", "title-shrink-1"), (22, 316, "2macc/15", "title-shrink-1"), (24, 316, "2macc/15", "title-shrink-2"),
+    (24, 312, "cant/4", "title-shrink-2"), (24, 316, "1thess/5", "title-shrink-2"),
 ])
 def test_long_chapter_title_shrinks_to_fit_a_narrow_phone(browser, font, width, path, step):
     """⑪ 좁은 화면에서 짧은 명칭으로도 들어가지 않거나 짧은 명칭이 없는 장 제목은 글씨만 줄여, 꺾쇠까지 한 줄로 북마크

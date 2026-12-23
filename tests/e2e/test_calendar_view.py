@@ -2738,8 +2738,9 @@ def _date_cell_gaps(page, date):
 
 
 # 여백(ADR-060 §2)은 Google Fonts의 본고딕(웹 글꼴)으로 맞췄다. 화면 글꼴이 기기의 글꼴이 된 뒤(ADR-101 §3) 시험은 기계의 본고딕으로 그려
-# (tests/e2e/fonts.conf) 숫자의 잉크가 2px쯤 다르게 놓인다. 아이폰은 그전에도 기기의 글꼴(Apple SD Gothic Neo)이었다
-GAP_TOLERANCE = 2.5
+# (tests/e2e/fonts.conf) 숫자의 잉크가 다르게 놓인다(로컬의 Noto Sans KR 2.1px, CI의 Noto Sans CJK KR 2.9px). Android의 시스템 글꼴이
+# CJK판이라 그 기기에서도 이만큼 다르다. 아이폰은 그전에도 기기의 글꼴(Apple SD Gothic Neo)이었다
+GAP_TOLERANCE = 3.0
 
 
 def test_list_date_cell_keeps_date_bar_and_weekday_together_with_even_spacing(browser):
