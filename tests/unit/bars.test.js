@@ -532,3 +532,109 @@ test("statusBarAction: 흐리지 않거나 이미 한 번 다시 불러왔으면
   assert.equal(statusBarAction(true, true, false), "none");
   assert.equal(statusBarAction(true, true, true), "none");
 });
+
+// ── statusBarWatcher: 언제 재는가(이슈 #1031) ──────
+// 가짜 시계로 이벤트와 값을 차례대로 흉내 낸다. 값은 2026-12-23 아이폰 진단이다: 가로(402 높이, 안전 영역 0), 세로로 돌아온 직후 약 0.3초의
+// 흐린 방식과 같은 값(62, 874 of 874), 그 뒤 평소 값(0, 812).
+const LANDSCAPE = { standalone: true, portrait: false, safeTop: 0, innerH: 402, screenH: 874 };
+const TURNING = { standalone: true, portrait: true, safeTop: 62, innerH: 874, screenH: 874 };
+const USUAL = { standalone: true, portrait: true, safeTop: 0, innerH: 812, screenH: 874 };
+const BLURRED = TURNING;
+
+function watcherClock({ busy = () => false, tried = () => false } = {}) {
+  const { statusBarWatcher } = statusBarCtx();
+  let now = 0;
+  let nextId = 1;
+  /** @type {Map<number, { at: number, fn: () => void }>} */
+  const timers = new Map();
+  let state = USUAL;
+  const reloads = [];
+  const { later } = statusBarWatcher({
+    measure: () => ({ ...state }),
+    visible: () => true,
+    tried,
+    busy,
+    reload: (sample) => reloads.push({ at: now, sample }),
+    setTimeout: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn }); return id; },
+    clearTimeout: (id) => { timers.delete(id); },
+  });
+  /** Runs the timers due up to `t`, in order. */
+  const to = (t) => {
+    for (;;) {
+      const due = [...timers.entries()].filter(([, v]) => v.at <= t).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      timers.delete(due[0]);
+      now = due[1].at;
+      due[1].fn();
+    }
+    now = t;
+  };
+  return { later, to, reloads, set: (s) => { state = s; } };
+}
+
+test("statusBarWatcher: 가로로 돌린 1.5초 뒤가 세로로 돌아오는 0.3초 안이어도 다시 불러오지 않는다 — 2026-12-23 아이폰 진단, #1031", () => {
+  const w = watcherClock();
+  w.later();                     // 앱을 연 때. 1.5초에 평소 값을 잰다
+  w.to(3000);
+  w.set(LANDSCAPE); w.later();   // 가로로 돌린 resize
+  w.to(4400);
+  w.set(TURNING); w.later();     // 세로로 돌아온 resize: 0.3초 동안 흐린 방식과 같은 값
+  w.to(4500);                    // 예전 코드는 가로 resize(3000)의 1.5초 뒤인 여기서 재어 다시 불러왔다
+  w.to(4700);
+  w.set(USUAL); w.later();       // 평소 값으로 돌아온 resize
+  w.to(10_000);
+  assert.deepEqual(w.reloads, []);
+});
+
+test("statusBarWatcher: 평소 값으로 돌아올 때 resize가 오지 않아도 1초 뒤 다시 재어 거른다", () => {
+  const w = watcherClock();
+  w.set(TURNING); w.later();
+  w.to(1500);                    // 재는 때에 흐린 방식과 같은 값
+  w.set(USUAL);                  // 이벤트 없이 평소 값으로
+  w.to(10_000);
+  assert.deepEqual(w.reloads, []);
+});
+
+test("statusBarWatcher: 흐린 방식이 가라앉은 값이면 마지막 이벤트의 1.5초 뒤에 재고 1초 뒤 다시 재어 한 번 다시 불러온다", () => {
+  const w = watcherClock();
+  w.set(BLURRED); w.later();
+  w.to(1000); w.later();         // 사이의 resize가 재는 때를 뒤로 민다
+  w.to(3499);
+  assert.deepEqual(w.reloads, []);
+  w.to(3500);
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.reloads[0].at, 3500);
+  assert.equal(w.reloads[0].sample.safeTop, 62);
+});
+
+test("statusBarWatcher: 쓰던 것이 있으면 5초 뒤 다시 재고 1초 뒤 확인하며 기다리고, 끝나면 다시 불러온다. 이미 한 번 했으면 하지 않는다", () => {
+  let busy = true;
+  const w = watcherClock({ busy: () => busy });
+  w.set(BLURRED); w.later();
+  w.to(2500);                    // 1.5초에 재고 2.5초에 확인: 기다린다
+  w.to(7500 + 1000 - 1);
+  assert.deepEqual(w.reloads, []);
+  busy = false;
+  w.to(20_000);
+  assert.equal(w.reloads.length, 1);
+  const done = watcherClock({ tried: () => true });
+  done.set(BLURRED); done.later();
+  done.to(20_000);
+  assert.deepEqual(done.reloads, []);
+});
+
+test("statusBarWatcher: 1초 뒤의 확인을 기다리는 동안 이벤트가 오면 처음부터 다시 잰다 — 돌리는 도중의 값 한 번으로 다시 불러오지 않는다", () => {
+  const w = watcherClock();
+  w.set(BLURRED); w.later();
+  w.to(1500);                    // 흐린 값을 재고 1초 뒤의 확인을 기다린다
+  w.to(2000);
+  w.set(LANDSCAPE); w.later();   // 확인 전에 돌리기 시작
+  w.to(3400);
+  w.set(TURNING);                // 세로로 돌아오는 0.3초. 이 resize는 늦게 온다고 본다
+  w.to(3500);                    // 2000의 1.5초 뒤: 첫 측정이어야 한다
+  assert.deepEqual(w.reloads, []);
+  w.to(3700);
+  w.set(USUAL); w.later();
+  w.to(20_000);
+  assert.deepEqual(w.reloads, []);
+});
