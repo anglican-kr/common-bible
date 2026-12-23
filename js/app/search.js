@@ -2715,8 +2715,9 @@ function createSearchPanel({ input, host, container, popover, results = false, f
   const within = (n) => !!n && (container.contains(n) || host.contains(n));
 
   /** The lines the arrow keys move between, in order. @returns {HTMLElement[]} */
-  const options = () => /** @type {HTMLElement[]} */ (Array.from(host.querySelectorAll("[data-option]")))
-    .filter((n) => n.getClientRects().length > 0);
+  // A hidden panel fading out on the large layout is still drawn for a moment (ADR-097 §11): its lines are not offered.
+  const options = () => (host.hidden ? [] : /** @type {HTMLElement[]} */ (Array.from(host.querySelectorAll("[data-option]")))
+    .filter((n) => n.getClientRects().length > 0));
 
   /** @param {HTMLElement} parent */
   function appendRecents(parent) {
@@ -2986,7 +2987,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     // field's box (the first and the last control) is the browser's.
     if (e.key === "Tab" && popover && opened) {
       const items = /** @type {HTMLElement[]} */ (Array.from(container.querySelectorAll("input, button, a[href]")))
-        .filter((n) => n.getClientRects().length > 0 && n.tabIndex >= 0);
+        .filter((n) => n.getClientRects().length > 0 && n.tabIndex >= 0 && !(host.hidden && host.contains(n)));
       const i = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
       const j = i + (e.shiftKey ? -1 : 1);
       if (i >= 0 && j >= 0 && j < items.length) {

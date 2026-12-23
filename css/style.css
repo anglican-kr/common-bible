@@ -10624,16 +10624,18 @@ html.side-docked #chapter-ribbon {
 }
 
 /* ── 큰 화면의 팝오버, 메뉴, 확인 창과 뒤를 덮는 막이 나타나고 사라지는 움직임(ADR-097 §11, 이슈 #1045) ──
-   단추에서 여는 작은 창(프로필 메뉴, 북마크의 더 보기 메뉴와 추가 방법 안내, 검색 도우미, 날짜 고르기)과 확인 창(ADR-095 §1)은 작게 시작해
-   투명하지 않게 커지며 나타나고, 조금 작아지며 투명하게 사라진다. 뒤를 덮는 막은 그 창과 같은 시간에 밝아지고 어두워진다. 덮는 오른쪽 패널의 막은
-   패널의 시간이다. 사라지는 동안에도 `hidden`은 바로 서고(창을 연 코드와 Esc는 닫힌 것으로 본다), 보이는 것만 `display`의 전환
+   검색 도우미, 날짜 고르기, 확인 창(ADR-095 §1)은 팝오버의 시간(0.25초)에, 단추에서 여는 메뉴(프로필 메뉴, 북마크의 더 보기 메뉴와 추가 방법
+   안내)는 메뉴의 시간(0.15초)에 작게 시작해 커지며 나타나고, 조금 작아지며 투명하게 사라진다. 뒤를 덮는 막은 그 창과 같은 시간에 어두워지고
+   밝아진다. 덮는 오른쪽 패널의 막은 패널의 시간이다. 사라지는 동안에도 `hidden`은 바로 서고(창을 연 코드와 Esc는 닫힌 것으로 본다), 보이는 것만 `display`의 전환
    (`transition-behavior: allow-discrete`)으로 그 시간만큼 남는다. 그동안은 누를 수 없다. 이 전환을 모르는 브라우저에서는 바로 사라진다.
    휴대폰과 「동작 줄이기」에서는 바꾸지 않는다. */
 :root {
-  --popover-in-duration: var(--duration-fast);
+  --popover-in-duration: var(--duration-base);
   --popover-in-ease: var(--ease-out);
-  --popover-out-duration: var(--duration-fast);
+  --popover-out-duration: var(--duration-base);
   --popover-out-ease: var(--ease-standard);
+  --menu-in-duration: var(--duration-fast);
+  --menu-out-duration: var(--duration-fast);
 }
 @keyframes popover-in {
   from { opacity: 0; scale: 0.94; }
@@ -10663,6 +10665,11 @@ html.side-docked #chapter-ribbon {
       scale: 0.97;
       pointer-events: none;
       animation: none;   /* the menus' own entry (title-action-menu-in) would start again while they fade out */
+    }
+    /* Menus opened from a button are quicker than the popovers and dialogs. */
+    :is(#profile-menu, .title-action-menu, .title-action-popover) { transition-duration: var(--menu-out-duration); }
+    :is(#profile-menu, .title-action-menu, .title-action-popover):not([hidden]) {
+      animation: popover-in var(--menu-in-duration) var(--popover-in-ease) backwards;
     }
     /* The search helper grows from the field above it. The date popover is centred on its button with a transform of
        -50% (drop-panel.js `place`), applied before `scale`: its own top left corner is the visible top centre. */

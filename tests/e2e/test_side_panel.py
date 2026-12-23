@@ -697,7 +697,8 @@ def test_turning_the_tablet_switches_between_two_columns_without_motion(browser)
 # ── ⑪ 큰 화면의 팝오버, 메뉴, 확인 창 ──
 
 def test_popovers_grow_in_and_fade_out_with_hidden_set_at_once(browser):
-    """⑪ 프로필 메뉴와 날짜 고르기는 0.15초 동안 커지며 나타나고, 닫으면 `hidden`이 바로 서고 0.15초 동안 누를 수 없게 사라진다."""
+    """⑪ 프로필 메뉴는 0.15초(메뉴), 날짜 고르기는 0.25초(팝오버) 동안 커지며 나타나고, 닫으면 `hidden`이 바로 서고 그 시간 동안 누를 수 없게
+    사라진다. 날짜 고르기는 선 자리에서 사라진다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     _open_chapter(page)
@@ -742,4 +743,30 @@ def test_a_confirm_dialog_and_its_scrim_fade_out(browser):
     assert state == [[True, True, "none"], [True, True, "none"]], state
     page.wait_for_timeout(300)
     assert page.locator("#bm-confirm-modal").is_hidden() and page.locator("#bm-confirm-scrim").is_hidden()
+    ctx.close()
+
+
+def test_search_helper_comes_in_once_while_typing_and_fades_out_on_escape(browser):
+    """⑪ 상단 바의 검색 창 아래 패널(검색 도우미)은 0.25초 동안 커지며 나타난다. 글자를 쳐 내용과 높이가 바뀌어도 다시 재생되지 않는다.
+    Esc를 누르면 `hidden`이 바로 서고 포커스는 검색 창에 남으며, 0.25초 동안 누를 수 없게 사라진다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    page.click("#search-input")
+    page.wait_for_selector("#search-panel:not([hidden])")
+    assert [(a["name"], a["duration"], a["easing"]) for a in _anims(page, "#search-panel")] == [("popover-in", 250, EASE_OUT)]
+    page.wait_for_timeout(350)
+    page.keyboard.type("창세", delay=30)
+    page.wait_for_timeout(100)
+    assert _anims(page, "#search-panel") == [], "typing redraws the lines without playing the entry again"
+    assert page.locator("#search-panel:not([hidden])").count() == 1
+    page.keyboard.press("Escape")
+    state = page.evaluate("""() => { const p = document.getElementById('search-panel'); return { hidden: p.hidden,
+        shown: p.getClientRects().length > 0, pointer: getComputedStyle(p).pointerEvents,
+        focus: document.activeElement?.id }; }""")
+    assert state == {"hidden": True, "shown": True, "pointer": "none", "focus": "search-input"}, state
+    out = [(a["name"], a["duration"]) for a in _anims(page, "#search-panel")]
+    assert ("opacity", 250) in out, out
+    page.wait_for_timeout(400)
+    assert page.evaluate("() => document.getElementById('search-panel').getClientRects().length") == 0
     ctx.close()
