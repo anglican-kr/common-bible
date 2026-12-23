@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/text-panel-rows-1080
+pr: 1081
 title: "feat: 글자 패널을 설정 「모양」의 네 줄로, 글자 크기는 가-, pt 값, 가+"
 ---
 
