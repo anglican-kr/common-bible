@@ -13,8 +13,9 @@ const SOURCE = fs.readFileSync(path.join(__dirname, "..", "..", "js", "pre-fetch
 
 /**
  * Run pre-fetch.js against a stubbed page and return what it left behind.
- * @param {{ storage?: Record<string, string>, osDark?: boolean, today?: string, standalone?: boolean, innerWidth?: number, innerHeight?: number, screenWidth?: number, screenHeight?: number, serviceWorker?: () => unknown, onLine?: boolean }} page
- *   `serviceWorker` is the getter of `navigator.serviceWorker`; left out, the page has none.
+ * @param {{ storage?: Record<string, string>, osDark?: boolean, today?: string, standalone?: boolean, innerWidth?: number, innerHeight?: number, screenWidth?: number, screenHeight?: number, serviceWorker?: () => unknown, onLine?: boolean, measure?: (font: string, text: string) => number }} page
+ *   `serviceWorker` is the getter of `navigator.serviceWorker`; left out, the page has none. `measure` is a canvas's
+ *   `measureText` width; left out, the page has no canvas.
  */
 function run(page) {
   /** @type {Record<string, string>} */
@@ -25,6 +26,8 @@ function run(page) {
   const inits = [];
   /** @type {Record<string, string>} */
   const attrs = {};
+  /** The canvas fonts measured with. @type {string[]} */
+  const fonts = [];
   // index.html's two tags, light then dark
   /** The links put in <head>, as plain records. @type {Record<string, string>[]} */
   const head = [];
@@ -46,7 +49,11 @@ function run(page) {
         const m = sel.match(/^link\[([a-z-]+)(?:="([^"]*)")?\]$/);
         return (m && head.find((l) => m[1] in l && (m[2] === undefined || l[m[1]] === m[2]))) || null;
       },
-      createElement: () => {
+      createElement: (/** @type {string} */ tag) => {
+        if (tag === "canvas") {
+          const measure = page.measure;
+          return { getContext: () => (measure ? { font: "", measureText(/** @type {string} */ t) { fonts.push(this.font); return { width: measure(this.font, t) }; } } : null) };
+        }
         /** @type {Record<string, string>} */
         const link = {};
         return Object.assign(link, { setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => { link[k] = v; }, addEventListener: () => {} });
@@ -70,7 +77,7 @@ function run(page) {
   vm.createContext(ctx);
   vm.runInContext(SOURCE, ctx, { filename: "pre-fetch.js" });
   const links = head.map(({ setAttribute: _s, addEventListener: _a, ...l }) => l);
-  return { props, attrs, links, theme: metas.map((m) => m.content), fetched, inits, launchShift: ctx.launchShift, booksPromise: ctx.window.booksPromise, window: ctx.window };
+  return { props, attrs, links, fonts, theme: metas.map((m) => m.content), fetched, inits, launchShift: ctx.launchShift, booksPromise: ctx.window.booksPromise, window: ctx.window };
 }
 
 test("pre-fetch: books.json을 곧바로 받기 시작한다", () => {
@@ -261,6 +268,26 @@ test("글꼴 목록과 css/style.css가 맞다: 글꼴마다 규칙이 있고, �
       assert.ok(!faces.has(f.family), `${f.id}: Google Fonts declares it`);
     }
   }
+});
+
+test("따옴표의 폭: 시스템 글꼴과 명조의 대체 목록을 css/style.css와 같은 목록으로 재어 --hang-system-*, --hang-serif-*에 둔다", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "css", "style.css"), "utf8");
+  const stack = (/** @type {string} */ name) => /** @type {RegExpMatchArray} */ (css.match(new RegExp(`--${name}:\\s*([^;]+);`)))[1].trim();
+  const widths = { '"': 40, "“": 51.4, "'": 18 };
+  const { props, fonts } = run({ measure: (_font, t) => widths[/** @type {keyof typeof widths} */ (t)] });
+  assert.deepEqual([...new Set(fonts)], [`400 100px ${stack("font-system")}`, `400 100px ${stack("font-serif-rest")}`]);
+  for (const s of ["system", "serif"]) {
+    assert.equal(props[`--hang-${s}-straight`], "0.400em");
+    assert.equal(props[`--hang-${s}-curly`], "0.514em");
+    assert.equal(props[`--hang-${s}-single`], "0.180em");
+  }
+  // CSS가 그 변수를 쓰고, 재지 못했을 때의 옛 값을 둔다
+  for (const s of ["system", "serif"]) assert.match(css, new RegExp(`--hang-curly: var\\(--hang-${s}-curly, 0\\.444em\\)`));
+});
+
+test("따옴표의 폭: 캔버스가 없거나 잰 값이 이상하면 적지 않는다(CSS의 옛 값)", () => {
+  assert.deepEqual(Object.keys(run({}).props).filter((k) => k.startsWith("--hang")), []);
+  assert.deepEqual(Object.keys(run({ measure: () => 0 }).props).filter((k) => k.startsWith("--hang")), []);
 });
 
 test("개인정보 처리방침의 글꼴 목록이 받는 글꼴과 같다 — KoPub을 빼면(`KOPUB_ON`) 처리방침도 고친다", () => {

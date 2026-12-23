@@ -193,10 +193,11 @@ def test_본문_글꼴을_바꿔도_읽던_절이_같은_자리에_있다(browse
     page.evaluate("() => document.querySelector('[data-vref=\"20\"]').scrollIntoView({ block: 'start', behavior: 'instant' })")
     page.evaluate("() => window.scrollBy({ top: -120, behavior: 'instant' })")
     page.wait_for_timeout(300)
-    probe = """() => { const line = document.getElementById('app-header').getBoundingClientRect().bottom + 20;
+    # 상단 바 밑에서 시작한 절은 가린 몫(높이에 대한 비율)을 지킨다(routing.js `holdReadingPlace`). 줄 수가 바뀌면 그 절의 위치(px)는 달라진다
+    probe = """() => { const bar = document.getElementById('app-header').getBoundingClientRect().bottom; const line = bar + 20;
       const vs = [...document.querySelectorAll('#app .verse[data-vref]')];
-      const v = vs.filter((n) => n.getBoundingClientRect().top <= line).pop();
-      return { ref: v.dataset.vref, top: Math.round(v.getBoundingClientRect().top) }; }"""
+      const v = vs.filter((n) => n.getBoundingClientRect().top <= line).pop(); const r = v.getBoundingClientRect();
+      return { ref: v.dataset.vref, top: Math.round(r.top - bar), hidden: r.top < bar ? (bar - r.top) / r.height : 0 }; }"""
     before = page.evaluate(probe)
     page.locator("#page-title > .title-type-btn").click()
     page.locator("#type-sheet").wait_for(state="visible")
@@ -204,7 +205,11 @@ def test_본문_글꼴을_바꿔도_읽던_절이_같은_자리에_있다(browse
     page.wait_for_function("() => document.documentElement.dataset.bodyFont === 'system'")
     page.wait_for_timeout(300)
     after = page.evaluate(probe)
-    assert after["ref"] == before["ref"] and abs(after["top"] - before["top"]) <= 2, (before, after)
+    assert after["ref"] == before["ref"], (before, after)
+    if before["hidden"]:
+        assert abs(after["hidden"] - before["hidden"]) <= 0.02, (before, after)
+    else:
+        assert abs(after["top"] - before["top"]) <= 2, (before, after)
     ctx.close()
 
 

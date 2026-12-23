@@ -204,6 +204,33 @@ try {
   }
 } catch { /* the stylesheet's first values */ }
 
+// ── The device fonts' quote widths (ADR-101 §5) ──
+// A poetry line's leading quote hangs into the gutter by its own advance width. A web font's widths are fixed in
+// css/style.css; the device's fonts differ from one device to the next, so the two stacks the body falls back to (the
+// system font, and the serif drawn while a 명조 is off or late) are measured here, before the first paint, into
+// `--hang-<stack>-<mark>`. The stacks are the same as css/style.css's `--font-system` and `--font-serif-rest`.
+const HANG_STACKS = {
+  system: '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif',
+  serif: '"Batang", serif',
+};
+/** The marks each `--hang-*` width is for: the Bible's straight quotes and the psalter's curly double (helpers.js `hangingQuoteClass`). */
+const HANG_MARKS = { straight: '"', curly: "“", single: "'" };
+
+try {
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (ctx) {
+    const root = document.documentElement.style;
+    for (const [stack, family] of Object.entries(HANG_STACKS)) {
+      ctx.font = `400 100px ${family}`;
+      for (const [mark, ch] of Object.entries(HANG_MARKS)) {
+        const em = ctx.measureText(ch).width / 100;
+        // A width outside a quote's sensible range means the measure failed: the stylesheet's value stays
+        if (em > 0.05 && em < 1) root.setProperty(`--hang-${stack}-${mark}`, `${em.toFixed(3)}em`);
+      }
+    }
+  }
+} catch { /* the stylesheet's values */ }
+
 // ── A service worker switch before app.js runs (ADR-067 §4) ──
 // app.js listens for `controllerchange` once its module runs, after the modules before it are fetched. Another tab can
 // switch to a new version meanwhile (the update dialog's button, data the app cannot read), and this page would run on

@@ -207,6 +207,10 @@ ANALYTICS_PROBE_URL = "https://www.google-analytics.com/e2e-guard-check"
 # 이 기계의 대체 글꼴로 그린다. 글꼴을 받는 동작을 보는 시험(`test_fonts.py`)은 나중에 등록한 `route`로 로컬 파일을 준다(먼저 적용된다).
 FONT_CDN_URL = re.compile(r"^https://(fonts\.googleapis\.com|fonts\.gstatic\.com|hangeul\.pstatic\.net|cdn\.jsdelivr\.net)/")
 
+# 그래서 기기의 글꼴(「시스템 글꼴」과 대체 목록)로 그리는 화면 글꼴의 폭을 기계마다 같게, 브라우저의 sans-serif를 본고딕으로 둔다(fonts.conf).
+# 브라우저는 이 프로세스의 환경을 물려받는다. 따로 정해 두었으면 그것을 쓴다.
+os.environ.setdefault("FONTCONFIG_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts.conf"))
+
 
 def is_analytics_url(url) -> bool:
     """구글 태그나 그 요청이 가는 주소인가."""

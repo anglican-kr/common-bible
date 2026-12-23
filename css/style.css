@@ -319,8 +319,9 @@
    있다. 글꼴을 쓰지 못하는 동안(오프라인의 조각 글꼴, 굵기를 다 받아 두지 않은 파일 글꼴)은 data-*-font-off가 붙어 그 역할의 대체
    목록으로 그린다. 「시스템 글꼴」은 기기의 글꼴만 쓴다(사용자 결정 2026-12-23): iOS와 macOS는 Apple SD Gothic Neo, Windows는 맑은 고딕,
    Android는 sans-serif(Noto Sans CJK)다.
-   --hang-*는 운문의 줄 앞에 내어 쓰는 따옴표의 폭(em, 굵기 400에서 그 글꼴이 정한 폭)이다(.hanging-quote). 시스템 글꼴은 기기마다
-   달라 본명조에 맞춰 두었던 옛 값을 쓴다. */
+   --hang-*는 운문의 줄 앞에 내어 쓰는 따옴표의 폭(em, 굵기 400에서 그 글꼴이 정한 폭)이다(.hanging-quote). 기기의 글꼴은 기기마다
+   달라 js/pre-fetch.js가 첫 화면 전에 두 목록(시스템 글꼴, 명조의 대체)의 폭을 재어 --hang-system-*, --hang-serif-*에 둔다. 재지
+   못하면 옛 값(0.4em, 0.444em, 0.2em)이다. */
 :root {
   --font-system: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-serif-rest: "Batang", serif;
@@ -339,7 +340,7 @@
 :root[data-ui-font="suit"] { --font-ui: "SUIT", var(--font-system); }
 :root[data-ui-font-off] { --font-ui: var(--font-system); }
 
-:root[data-body-font="system"] { --font-body: var(--font-system); }
+:root[data-body-font="system"] { --font-body: var(--font-system); --hang-straight: var(--hang-system-straight, 0.4em); --hang-curly: var(--hang-system-curly, 0.444em); --hang-single: var(--hang-system-single, 0.2em); }
 :root[data-body-font="noto-serif"] { --hang-straight: 0.376em; --hang-curly: 0.426em; --hang-single: 0.232em; }
 :root[data-body-font="gowun-batang"] { --font-body: "Gowun Batang", var(--font-serif-rest); --hang-straight: 0.34em; --hang-curly: 0.4em; --hang-single: 0.25em; }
 :root[data-body-font="kopub-batang"] { --font-body: "KoPub Batang", var(--font-serif-rest); --hang-straight: 0.312em; --hang-curly: 0.404em; --hang-single: 0.312em; }
@@ -351,18 +352,18 @@
 :root[data-body-font="nanum-square-neo"] { --font-body: "NanumSquareNeo", var(--font-system); --hang-straight: 0.439em; --hang-curly: 0.375em; --hang-single: 0.215em; }
 :root[data-body-font="kopub-dotum"] { --font-body: "KoPub Dotum", var(--font-system); --hang-straight: 0.32em; --hang-curly: 0.41em; --hang-single: 0.29em; }
 :root[data-body-font="suit"] { --font-body: "SUIT", var(--font-system); --hang-straight: 0.356em; --hang-curly: 0.409em; --hang-single: 0.254em; }
-/* 쓰지 못하는 본문 글꼴은 그 묶음의 대체 목록이다. 명조는 지금까지의 대체(바탕, serif), 고딕은 기기의 글꼴. 따옴표의 폭도 옛 값으로 돌린다 */
-:root[data-body-font-off] { --font-body: var(--font-serif-rest); --hang-straight: 0.4em; --hang-curly: 0.444em; --hang-single: 0.2em; }
+/* 쓰지 못하는 본문 글꼴은 그 묶음의 대체 목록이다. 명조는 지금까지의 대체(바탕, serif), 고딕은 기기의 글꼴. 따옴표의 폭도 그 목록의 폭이다 */
+:root[data-body-font-off] { --font-body: var(--font-serif-rest); --hang-straight: var(--hang-serif-straight, 0.4em); --hang-curly: var(--hang-serif-curly, 0.444em); --hang-single: var(--hang-serif-single, 0.2em); }
 :root[data-body-font-off]:is([data-body-font="noto-sans"], [data-body-font="pretendard"], [data-body-font="nanum-barun-gothic"],
-  [data-body-font="nanum-square-neo"], [data-body-font="kopub-dotum"], [data-body-font="suit"]) { --font-body: var(--font-system); }
+  [data-body-font="nanum-square-neo"], [data-body-font="kopub-dotum"], [data-body-font="suit"]) { --font-body: var(--font-system); --hang-straight: var(--hang-system-straight, 0.4em); --hang-curly: var(--hang-system-curly, 0.444em); --hang-single: var(--hang-system-single, 0.2em); }
 
 /* 본문을 붙인 뒤 그 글꼴을 기다리는 동안(최대 0.8초) 본문을 투명하게 둔다. 자리와 포커스는 그대로다. 기다림을 넘겨 늦게 오면 그 본문은
    끝까지 그 역할의 대체 목록으로 그린다(js/app/fonts.js `settleBodyFont`, ADR-101 §7). */
 #app[data-font-wait] { opacity: 0; }
 /* body가 정한 글꼴을 물려받으므로 변수만 바꾸면 안 되고 #app에서 글꼴을 다시 정한다 */
-#app[data-body-font-fallback] { font-family: var(--font-body); --font-body: var(--font-serif-rest); --hang-straight: 0.4em; --hang-curly: 0.444em; --hang-single: 0.2em; }
+#app[data-body-font-fallback] { font-family: var(--font-body); --font-body: var(--font-serif-rest); --hang-straight: var(--hang-serif-straight, 0.4em); --hang-curly: var(--hang-serif-curly, 0.444em); --hang-single: var(--hang-serif-single, 0.2em); }
 :root:is([data-body-font="noto-sans"], [data-body-font="pretendard"], [data-body-font="nanum-barun-gothic"],
-  [data-body-font="nanum-square-neo"], [data-body-font="kopub-dotum"], [data-body-font="suit"]) #app[data-body-font-fallback] { --font-body: var(--font-system); }
+  [data-body-font="nanum-square-neo"], [data-body-font="kopub-dotum"], [data-body-font="suit"]) #app[data-body-font-fallback] { --font-body: var(--font-system); --hang-straight: var(--hang-system-straight, 0.4em); --hang-curly: var(--hang-system-curly, 0.444em); --hang-single: var(--hang-system-single, 0.2em); }
 
 /* 파일째 받는 글꼴(js/pre-fetch.js의 kind "file"). 바깥 CDN에서 받고 주소의 버전을 고정한다(ADR-101 §2). 쓰지 않는 규칙은 받지 않는다.
    굵기는 앱이 쓰는 400, 500, 600, 700이다. 없는 굵기는 브라우저가 가까운 굵기의 파일로 그린다(500은 400, 600은 700). */
@@ -6296,15 +6297,15 @@ body.cites-shown .verse.verse-poetry .parallel-anchor--hang {
 /* A leading quote keeps its place in the indent (.hanging-quote); the ※ moves left of it by the quote's width. The
    quote widths are in the line's em, so they are divided by the ※'s font size (0.65em, body.cites-shown .parallel-anchor). */
 body.cites-shown .verse.verse-poetry .parallel-anchor--hang:has(+ .hanging-quote) {
-  translate: calc(-0.4em / 0.65) 0;
+  translate: calc(-1 * var(--hang-straight) / 0.65) 0;
 }
 
 body.cites-shown .verse.verse-poetry .parallel-anchor--hang:has(+ .hanging-quote--curly) {
-  translate: calc(-0.444em / 0.65) 0;
+  translate: calc(-1 * var(--hang-curly) / 0.65) 0;
 }
 
 body.cites-shown .verse.verse-poetry .parallel-anchor--hang:has(+ .hanging-quote--single) {
-  translate: calc(-0.2em / 0.65) 0;
+  translate: calc(-1 * var(--hang-single) / 0.65) 0;
 }
 
 /* After a hanging 〔 (전례독서), only the 〔 sits in the indent: the ※ and a leading quote stay in the text, as a quote
