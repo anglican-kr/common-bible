@@ -3626,23 +3626,18 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 }
 
 /* ── Search Bar (Desktop inline) ── */
-/* The width follows the window so the top bar's three cells fit on a narrow desktop (ADR-043 §8). On focus the
-   field widens leftward over the title with an equal negative margin, so the side cells and centred title stay put.
-   안에는 돋보기, 입력 칸, 「/」 키 표시나 지우기만 둔다(ADR-091 §1). */
+/* The width follows the window so the top bar's three cells fit on a narrow window. It no longer widens on focus: the
+   title it widened over is in the title row now (ADR-097 §1). 안에는 돋보기, 입력 칸, 「/」 키 표시나 지우기만 둔다(ADR-091 §1). */
 #search-bar {
-  --search-w: min(24vw, 18rem);
+  /* The middle of the top bar (ADR-097 §1): 400px on a PC window, about 280px on a tablet held upright. */
+  --search-w: clamp(12rem, 34vw, 22.25rem);
   position: relative;
   display: flex;
   align-items: center;
   width: var(--search-w);
-  transition: width var(--duration-base) ease, margin-inline-start var(--duration-base) ease;
+  transition: width var(--duration-base) ease;
 }
-#search-bar:focus-within {
-  --search-focus-w: max(var(--search-w), min(22rem, 50vw));
-  width: var(--search-focus-w);
-  margin-inline-start: calc(var(--search-w) - var(--search-focus-w));
-  z-index: 2;
-}
+#search-bar:focus-within { z-index: 2; }
 @media (prefers-reduced-motion: reduce) {
   #search-bar { transition: none; }
 }
@@ -7736,69 +7731,93 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 /* ── Responsive ── */
 
-/* Desktop top bar (ADR-043 §1, §2, §8): tabs at the left, the title in the middle, search and settings at the
-   right. The side cells share the leftover width equally, so the title sits at the window's centre. The middle
-   cell can shrink below the title's width; views.js measureTitleCompactness then swaps in the short title. */
+/* Large layout: the top bar and the title row (ADR-097 §1, §2). The top bar's first row holds the destination tabs at the
+   left, the search field in the middle and the profile button at the right end (the book list's bookmark list button
+   before it); the side cells share the leftover width equally, so the field sits at the window's centre. The title row
+   under it (#page-title) holds the screen's title and buttons over the window's whole width: its left end (`.title-back-btn`,
+   `.title-start`) and right end (the bookmark list button, `.lect-bar-end`, `.title-end`) stand at its edges, the rest in
+   the middle, kept clear of the ends by `--title-side` (views.js fitTitleRow). The home and the book list have no title
+   row: its heading stays for screen readers. */
 @media (min-width: 700px) and (min-height: 600px) {
   #app-header {
     display: grid;
-    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    grid-template-areas: "nav search end" "title title title";
     align-items: center;
     column-gap: var(--space-4);
     max-width: none;
-    padding: var(--space-2) var(--space-6);
+    padding: 0;
     border-bottom: 1px solid var(--border);
   }
-  /* The hairline is the header's own border here: a generated box would be a fourth grid cell (ADR-043 §1). */
+  /* The hairline is the header's own border here: a generated box would be a grid cell (ADR-043 §1). */
   #app-header::after { display: none; }
-  #header-nav { justify-self: start; }
-  #header-actions { justify-self: end; }
-  /* The title cell: one line, centred, as wide as its content. The title row's buttons stand in the line beside
-     the text; placed absolutely at the row's ends, as on mobile, they would cover it. */
+  #header-nav { grid-area: nav; justify-self: start; padding: var(--space-2) 0 var(--space-2) var(--space-6); }
+  #header-actions { display: contents; }
+  #search-bar { grid-area: search; }
+  #header-end {
+    grid-area: end;
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding-inline-end: var(--space-6);
+  }
+  #header-list-slot { display: contents; }
+  #header-list-slot > .title-bookmark-btn { position: static; transform: none; }
   #page-title {
-    display: block;
+    grid-area: title;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
     min-width: 0;
+    min-height: calc(var(--touch-target) + 2 * var(--space-1));
     margin: 0;
+    padding-block: var(--space-1);
+    padding-inline: calc(var(--space-6) + var(--title-side, 0px));
+    border-top: 1px solid var(--border);
     text-align: center;
     white-space: nowrap;
   }
-  #page-title > .title-back-btn,
-  #page-title > .title-bookmark-btn,
-  #page-title > .title-actions,
-  #page-title > .bm-select-allbtn {
-    position: static;
-    transform: none;
-    vertical-align: middle;
+  #page-title > :is(.title-back-btn, .title-start),
+  #page-title > :is(.title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end) {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
   }
-  #page-title > .title-back-btn,
-  #page-title > .title-bookmark-btn,
-  #page-title > .title-actions { display: inline-flex; }
-  #page-title > .title-back-btn { margin-inline-end: var(--space-1); }
-  #page-title > .title-bookmark-btn,
-  #page-title > .title-actions,
-  #page-title > .bm-select-allbtn { margin-inline-start: var(--space-1); }
-  /* A title that still does not fit after views.js fitTopBar (a long search query, a bookmark folder's name) is
-     cut with an ellipsis. Not where the chapter picker hangs from the title (it would be clipped) and not the
-     date row (fitTopBar makes room for it). The padding keeps the buttons' focus rings inside the clip. */
+  #page-title > :is(.title-back-btn, .title-start) { left: var(--space-6); }
+  #page-title > :is(.title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end) { right: var(--space-6); }
+  /* No title row on the home and the book list (ADR-097 §2). The heading is kept for screen readers; the book list's
+     bookmark list button stands in the top bar instead (#header-list-slot), so its twin here is taken out. */
+  html:is(.home-view, .book-list-view) #page-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    border: 0;
+  }
+  html.book-list-view #page-title > .title-bookmark-btn { display: none; }
+  /* A title that still does not fit after views.js fitTitleRow (a long search query, a bookmark folder's name) is cut
+     with an ellipsis. Not where the chapter picker hangs from the title (it would be clipped) and not the date row
+     (fitTitleRow makes room for it). The padding keeps the buttons' focus rings inside the clip. */
   #page-title:not(:has(> .title-picker-btn:not(.cal-title-btn), > .lect-bar-mid)) {
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
-    padding: 3px var(--space-1);
-    margin-block: -3px;
-  }
-  /* 캘린더와 전례독서: ‹ 글자 › 오늘 [보기 전환] 이 한 덩어리로 가운데에 온다(「오늘」은 › 오른쪽, 사용자 결정 2026-11-14). 들어가지 않으면
-     views.js fitTopBar 가 달과 날짜를 짧은 표기로 바꾼다(ADR-062 §4). */
-  #page-title:has(> .lect-bar-mid) {
-    display: flex;
-    justify-content: center;
+    line-height: calc(var(--touch-target));
   }
   .lect-bar-end {
     align-items: center;
     gap: var(--space-1);
-    margin-inline-start: var(--space-2);
   }
-  /* `.tight` is set by views.js fitTopBar when the title cell does not fit: the tabs keep only their icons (the
-     label stays for screen readers) and the search field narrows. */
+  /* `.tight` is set by views.js fitTitleRow when the tabs do not fit beside the centred search field: they keep only
+     their icons (the label stays for screen readers) and the field narrows. */
   #app-header.tight .header-nav-link { padding: 0 var(--space-2); }
   #app-header.tight .header-nav-label {
     position: absolute;
@@ -7808,11 +7827,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  #app-header.tight #search-bar { --search-w: min(24vw, 9rem); }
+  #app-header.tight #search-bar { --search-w: min(30vw, 14rem); }
 }
 
-/* Narrow desktop (ADR-043 §8): the tabs keep only their icons; the label stays for screen readers and
-   views.js fitTopBar gives the tab a title for the hover name. */
+/* Narrow large layout (ADR-043 §8): the tabs keep only their icons; the label stays for screen readers and
+   views.js fitTitleRow gives the tab a title for the hover name. */
 @media (min-width: 700px) and (min-height: 600px) {
   @media (max-width: 899px) {
     .header-nav-link { padding: 0 var(--space-2); }

@@ -212,11 +212,12 @@ const $tabBar = document.getElementById("tab-bar");
 // ── BEGIN HEADER_NAV ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
 /**
  * 큰 화면 상단 바의 목적지 탭에 지금 있는 곳을 표시한다(ADR-043 §3, ADR-090 §1). 홈과 설정은 「홈」, 캘린더와 전례독서는 「캘린더」, 성서 화면은
- * 「성서」다. 검색 결과도 「성서」다. 북마크는 탭이 아니라 성서 탭의 목록이다(ADR-096 §6).
+ * 「성서」다. 검색 화면에서는 어느 탭도 표시하지 않는다: 검색은 성서 본문, 성시, 전례일을 함께 찾고, 상단 바 가운데의 검색 창이 그 화면이다
+ * (ADR-097 §1). 북마크는 탭이 아니라 성서 탭의 목록이다(ADR-096 §6).
  * @param {string} active  syncTabBarActive 가 정한 탭 바의 탭
  */
 function syncHeaderNav(active) {
-  const current = active === "home" || active === "calendar" ? active : "bible";
+  const current = active === "home" || active === "calendar" ? active : active === "search" ? null : "bible";
   for (const a of document.querySelectorAll("#header-nav [data-nav]")) {
     if (a.getAttribute("data-nav") === current) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");

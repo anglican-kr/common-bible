@@ -101,12 +101,17 @@ test("syncHeaderNav: 홈과 설정(탭 바의 home)은 「홈」 탭(ADR-090 §1
   assert.deepEqual(current(), ["home"]);
 });
 
-test("syncHeaderNav: 그 밖의 화면은 「성서」 탭 — 검색 결과도(ADR-096 §6: 북마크 탭은 없다)", () => {
-  for (const active of ["bible", "search"]) {
-    const { syncHeaderNav, current } = headerNavCtx();
-    syncHeaderNav(active);
-    assert.deepEqual(current(), ["bible"], active);
-  }
+test("syncHeaderNav: 성서 화면은 「성서」 탭(ADR-096 §6: 북마크 탭은 없다)", () => {
+  const { syncHeaderNav, current } = headerNavCtx();
+  syncHeaderNav("bible");
+  assert.deepEqual(current(), ["bible"]);
+});
+
+test("syncHeaderNav: 검색 화면에서는 어느 탭도 표시하지 않는다(ADR-097 §1) — 앞의 표시도 지운다", () => {
+  const { syncHeaderNav, current } = headerNavCtx();
+  syncHeaderNav("bible");
+  syncHeaderNav("search");
+  assert.deepEqual(current(), []);
 });
 
 test("syncHeaderNav: 화면을 옮기면 앞의 표시를 지운다 — 표시는 늘 하나", () => {
