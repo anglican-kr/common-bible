@@ -38,6 +38,7 @@ title: "feat: 태블릿의 북마크 팝오버와 핀"
 
 ## 검증
 
+- #1059를 합친 뒤 북마크, 오른쪽 패널, 큰 화면의 플레이어 e2e를 다시 돌려 270 모두 통과했다.
 - #1059(PR #1059, 두 열의 배치와 44rem, 0.4초)를 합친 뒤 핀의 기준을 두 열의 폭으로 바꾸고, 1180, 1330, 1920px(남은 칸, 묶음, 그 자리)에서 핀을 눌러 패널이 되는 자리와 움직임을 화면으로 보았다.
 
 - 유닛: `node --test tests/unit/*.test.js` 3366 통과. 새 시험은 `overlay.test.js`의 「sidePanel popover」 여섯(자리, 밖의 누름, 포커스, 핀의 방식 바꾸기와 창의 크기, 한 번에 하나)과 `storage.test.js`의 `loadBookmarkPinned` 둘이다. `npm run typecheck` 통과.
