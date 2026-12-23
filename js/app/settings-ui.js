@@ -1919,7 +1919,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         const cacheRow = el("div", { className: "settings-row" });
         cacheRow.appendChild(el("span", { className: "settings-label" }, "캐시"));
         // 되돌리기 어려운 동작의 단추(#1072, ADR-095 §3): 붉은 테두리와 글자, 경고 아이콘은 없다.
-        const clearBtn = el("button", { className: "settings-action-btn settings-action-btn--danger", "aria-label": "캐시 비우기" }, "초기화");
+        const clearBtn = el("button", { className: "settings-action-btn settings-action-btn--danger", "aria-label": "캐시 초기화" }, "초기화");
         clearBtn.addEventListener("click", () => clearAllCaches());
         cacheRow.appendChild(clearBtn);
         systemSection.appendChild(cacheRow);

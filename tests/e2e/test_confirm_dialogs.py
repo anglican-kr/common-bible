@@ -377,7 +377,7 @@ def test_irreversible_buttons_share_one_look(browser, theme):
         reference = page.locator("#drive-disconnect-delete").evaluate(DANGER_LOOK)
         _assert_danger(reference, "파일도 삭제", reference["width"])
         assert page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--danger-text').trim()") in ("#c0392b", "#f19595")
-        for name in ("캐시 비우기", "로그아웃"):
+        for name in ("캐시 초기화", "로그아웃"):
             btn = view.get_by_role("button", name=name, exact=True)
             assert "settings-action-btn--danger" in (btn.get_attribute("class") or ""), name
             _assert_danger(btn.evaluate(DANGER_LOOK), name, reference["width"])
@@ -427,7 +427,7 @@ def test_irreversible_buttons_under_the_pointer_tint_not_fill(browser, theme):
             assert look["bg"] == look["want"], (where, look)
             assert look["fg"] == look["danger"] and look["border"] == look["danger"], (where, look)
 
-        check(pop.get_by_role("button", name="캐시 비우기"), "설정의 초기화")
+        check(pop.get_by_role("button", name="캐시 초기화"), "설정의 초기화")
         check(pop.get_by_role("button", name="로그아웃", exact=True), "설정의 로그아웃")
         page.keyboard.press("Escape")
         page.evaluate("""() => window.appBookmark.openConfirmModal({ title: '북마크 삭제', message: '삭제할까요?', onConfirm() {} })""")
