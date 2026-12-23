@@ -2371,6 +2371,12 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   white-space: nowrap;
   cursor: pointer;
 }
+/* 달 단추는 「12월」의 폭으로 고정하고 글을 가운데에 둔다. 「1월」로 넘겨도 ‹ ›가 제자리에 있다(사용자 결정 2026-12-23). 보이지 않는 「12월」을 글과 한 칸에
+   겹쳐 두므로 글자 크기 설정과 글꼴 확대를 그대로 따른다. 해 단추는 숫자가 늘 네 자리(짧으면 두 자리)이고 `tabular-nums`라 폭이 그대로다. */
+.cal-picker-chip[data-step="month"] { display: inline-grid; justify-items: center; }
+.cal-picker-chip[data-step="month"] > *,
+.cal-picker-chip[data-step="month"]::after { grid-area: 1 / 1; }
+.cal-picker-chip[data-step="month"]::after { content: "12월"; visibility: hidden; }
 .cal-picker-chip[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
 .cal-picker-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (hover: hover) {

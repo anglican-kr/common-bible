@@ -318,10 +318,11 @@ def test_open_calendar_puts_its_head_in_the_bar(browser, path, ready, title):
     ctx.close()
 
 
-@pytest.mark.parametrize("width, shown", [(390, "2027년"), (320, "27년")], ids=["390px", "320px"])
+@pytest.mark.parametrize("width, shown", [(414, "2027년"), (320, "27년")], ids=["414px", "320px"])
 def test_year_picker_head_in_the_bar_stays_left_of_the_steps(browser, width, shown):
     """④ 글자 24px에서 해 판의 머리(해와 달의 두 단추, ADR-093 §5)도 한 줄로 ‹ › 앞에 들어간다. 폭이 모자라면 해를 두 자리(「27년」)로 줄이고, 그래도
-    넓으면 글씨를 줄인다(ADR-062 §4). 단추의 이름은 늘 전체 해다."""
+    넓으면 글씨를 줄인다(ADR-062 §4). 단추의 이름은 늘 전체 해다. 달 단추가 늘 「12월」의 폭이라 390px에서도 1월에 「27년」이다
+    (사용자 결정 2026-12-23)."""
     ctx = _context(browser, width=width, height=568, font=24)
     page = ctx.new_page()
     _open(page, "/lectionary/2027-01-02", ".lect-day")
@@ -550,4 +551,44 @@ def test_calendar_keeps_its_head_when_the_bar_stops_being_a_date_bar(browser, wi
     steps.nth(1).click()
     page.wait_for_timeout(200)
     assert page.locator(".cal-picker .cal-picker-head .cal-picker-chip[data-step=month]").get_attribute("aria-label") == "2월, 달 고르기"
+    ctx.close()
+
+
+# 보이는 ‹ ›의 왼쪽 끝과 달 단추의 상자. 작은 화면에서는 상단 바에 있고(ADR-062 §3), 큰 화면에서는 팝오버의 머리에 있다
+PICKER_HEAD_STATE = """() => {
+  const steps = [...document.querySelectorAll('.cal-picker-step')].filter((e) => e.getClientRects().length);
+  const chips = [...document.querySelectorAll('.cal-picker-ym')].find((e) => e.getClientRects().length);
+  const month = chips.querySelector('.cal-picker-chip[data-step=month]');
+  const year = chips.querySelector('.cal-picker-chip[data-step=year]');
+  const r = month.getBoundingClientRect();
+  return { steps: steps.map((e) => e.getBoundingClientRect().left), width: r.width,
+           text: [...chips.querySelectorAll('.cal-picker-chip > span')].filter((e) => e.getClientRects().length).map((e) => e.textContent).join(' '),
+           clipped: month.scrollWidth > month.clientWidth + 0.5 || year.scrollWidth > year.clientWidth + 0.5,
+           tops: [...steps, month, year].map((e) => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; }) };
+}"""
+
+
+@pytest.mark.parametrize("width, font", [(390, None), (320, 24), (1280, None)], ids=["390px", "320px-24px", "large"])
+def test_month_button_has_a_fixed_width_so_the_steps_stay_put(browser, width, font):
+    """④ 달 단추는 「12월」의 폭이다. 12월에서 1월로, 9월에서 10월로 넘겨도 ‹ ›가 제자리에 있다(사용자 결정 2026-12-23). 해 단추도 해가 바뀌어
+    폭이 그대로다. 320px에 글자 24px에서도 머리는 한 줄이고 단추의 글이 잘리지 않는다. 큰 화면의 팝오버도 같다."""
+    ctx = _context(browser, width=width, height=720 if width > 1000 else 568, font=font)
+    page = ctx.new_page()
+    _open(page, "/lectionary/2026-12-15", ".lect-day")
+    press_center(page, "#page-title .cal-picker-trigger")
+    page.wait_for_selector(".cal-picker:not([hidden]) .cal-picker-day")
+    page.wait_for_timeout(400)
+    seen = [page.evaluate(PICKER_HEAD_STATE)]
+    for _ in range(10):   # 2027년 1월부터 10월까지
+        page.locator(".cal-picker-step:visible").nth(1).click()
+        page.wait_for_timeout(350)
+        seen.append(page.evaluate(PICKER_HEAD_STATE))
+    texts = [s["text"] for s in seen]
+    assert texts[0].endswith("12월") and texts[1].endswith("1월") and texts[9].endswith("9월") and texts[10].endswith("10월"), texts
+    for s in seen:
+        assert s["steps"] == pytest.approx(seen[0]["steps"], abs=0.5), (texts, [x["steps"] for x in seen])
+        assert s["width"] == pytest.approx(seen[0]["width"], abs=0.5), s
+        assert not s["clipped"], s
+        # 한 줄: ‹ ›와 두 단추의 세로 가운데가 같은 높이다
+        assert max(s["tops"]) - min(s["tops"]) <= 2, s
     ctx.close()
