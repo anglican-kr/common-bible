@@ -2239,3 +2239,38 @@ test("removeBookmarksWithPlaces: the places are copies — changing the store la
   again[0].label = "바뀜";
   assert.equal(p2[0].node.label, "창세 1장");
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VERSE_BAR_PLACE 블록: 절 선택 바의 자리(ADR-096 §7)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const VERSE_SELECT_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/bookmark-verse-select.js"), "utf8");
+function loadVerseBarTop() {
+  const ctx = { Math };
+  vm.createContext(ctx);
+  vm.runInContext(extractBlock("VERSE_BAR_PLACE", VERSE_SELECT_SOURCE), ctx, { filename: "bookmark-verse-select.js" });
+  return ctx.verseBarTop;
+}
+const ROOM = { barHeight: 44, roomTop: 100, roomBottom: 700, gap: 8 };
+
+test("verseBarTop: just below the verse, or just above when asked — the handle's tap flips it", () => {
+  const top = loadVerseBarTop();
+  const anchor = { top: 300, bottom: 340 };
+  assert.equal(top({ ...ROOM, anchor, side: "below" }), 348);
+  assert.equal(top({ ...ROOM, anchor, side: "above" }), 248);
+});
+
+test("verseBarTop: no room below goes above, no room above goes below", () => {
+  const top = loadVerseBarTop();
+  assert.equal(top({ ...ROOM, anchor: { top: 620, bottom: 680 }, side: "below" }), 568);
+  assert.equal(top({ ...ROOM, anchor: { top: 110, bottom: 150 }, side: "above" }), 158);
+});
+
+test("verseBarTop: a verse off screen leaves the bar at the nearest end of the room; no verse, the room's bottom", () => {
+  const top = loadVerseBarTop();
+  assert.equal(top({ ...ROOM, anchor: { top: -400, bottom: -360 }, side: "below" }), 100);
+  assert.equal(top({ ...ROOM, anchor: { top: 1200, bottom: 1240 }, side: "below" }), 656);
+  assert.equal(top({ ...ROOM, anchor: null, side: "below" }), 656);
+  // A room lower than the bar: its top
+  assert.equal(top({ ...ROOM, roomBottom: 120, anchor: null, side: "below" }), 100);
+});

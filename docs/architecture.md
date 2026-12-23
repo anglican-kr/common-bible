@@ -229,12 +229,13 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/app/bookmark-core.js`          | DOM이 없는 북마크 로직(트리 조회, 삽입, 삭제, href와 공유, 정렬과 최근 본 순서, 활성 경로 판정 함수, 옛 버전 절 범위 옮기기 `migrateLegacyBookmark`). `window` 파사드 없이 다른 모듈이 `import`로 쓴다(자기 `<script>` 태그는 있다. ADR-034) | ~455    |
 | `js/app/bookmark-modals.js`        | 북마크 모달 7종(확인, 새 폴더와 폴더 수정, 폴더 콤보박스, 저장과 편집, 병합, 가져오기, 이동 선택기)과 렌더 콜백 의존성 주입, 하나로 모은 Esc 스택(`closeTopmostModal`)(ADR-034). 가져오기는 파일을 읽고 성서 목록을 받아 대화상자를 열고 저장하는 일만 하고, 검사와 계산은 `bookmark-import.js`에 맡긴다. 확인 모달에서 취소 단추를 숨긴 알림 `openNoticeModal`(통독 축하, ADR-069 §3) | ~1,035  |
 | `js/app/bookmark-import.js`        | 북마크 가져오기의 계산(`IMPORT_CALC` 마커 블록, 화면을 만지지 않는다). 파일의 겉모양(`_readImportFile`), 항목을 하나씩 검사해 어긋난 것만 빼고 64자가 넘는 메모와 폴더 이름은 줄이고 옛 버전의 절 범위를 옮기기(`_prepareImport`, [ADR-040](decisions/040-bookmark-import-items.md)), 병합과 크기 검사와 누를 때의 안내(`_pressImport`). 메모와 폴더 이름의 상한 `BOOKMARK_NOTE_MAX`, `FOLDER_NAME_MAX`도 여기 있다. 태그 없이 `import`로 불러온다 | ~505    |
-| `js/app/bookmark.js`               | 북마크 **드로어와 헤더의 조정 모듈**. 드로어 생명주기, 헤더 버튼, 초기화 연결, 파사드, `keydown` 처리와 Drive 연결 해제 모달(「파일 유지」, 「파일도 삭제」)을 맡는다. 트리 그리기, 제스처, 선택, ⋯ 메뉴, 절 선택은 아래 5개 모듈로 나눴다(ADR-034 후속, 2026-06-11) | ~570    |
-| `js/app/bookmark-tree.js`          | 트리 그리기. 행별 빌더(스와이프 액션, 드래그 핸들, 선택 원, 폴더 읽기 버튼), `renderBookmarkTree`(드로어 본문과 전체 화면), `_rerenderActiveBookmarkTree` 허브, `renderBookmarksView`, 드로어 키보드 내비게이션. 목록 끝의 고칠 수 없는 「읽던 위치」 폴더(`_buildReadingFolder`, `_buildReadingBookmark`, [ADR-069](decisions/069-reading-progress.md) §5) | ~745    |
+| `js/app/bookmark.js`               | 북마크 **목록(시트)과 제목 줄의 조정 모듈**. 목록 생명주기와 머리(새 폴더, 더 보기), 북마크 목록 단추([ADR-096](decisions/096-bookmark-ribbon-and-list.md) §5), 초기화 연결, 파사드, `keydown` 처리와 Drive 연결 해제 모달(「파일 유지」, 「파일도 삭제」)을 맡는다. 트리 그리기, 제스처, 선택, ⋯ 메뉴, 절 선택은 아래 5개 모듈로 나눴다(ADR-034 후속, 2026-06-11) | ~570    |
+| `js/app/bookmark-tree.js`          | 트리 그리기. 행별 빌더(스와이프 액션, 드래그 핸들, 선택 원, 폴더 읽기 버튼), `renderBookmarkTree`(목록 본문), `_rerenderActiveBookmarkTree` 허브(리본도 다시 칠한다), 큰 화면의 터치 기기에서 줄마다의 「더 보기」(`_buildRowMore`), 드로어 키보드 내비게이션. 목록 끝의 고칠 수 없는 「읽던 위치」 폴더(`_buildReadingFolder`, `_buildReadingBookmark`, [ADR-069](decisions/069-reading-progress.md) §5) | ~745    |
 | `js/app/bookmark-gestures.js`      | 제스처 엔진. 드래그로 순서 바꾸기(≡ 핸들에서만 시작한다. ADR-010 개정), 스와이프 액션 노출, 스와이프를 놓을 때의 계산(`SWIPE_GESTURE` 마커 블록, 유닛 테스트), 통합 포인터 핸들러      | ~505    |
 | `js/app/bookmark-select.js`        | 선택 삭제 모드. 선택 상태, 폴더를 고르면 안의 항목도 고르는 계산(`BOOKMARK_SELECT` 마커 블록), `#bm-select-bar` 독(공유, 이동, 삭제), 전체 선택 ([ADR-029](decisions/029-mobile-tab-bar.md) 개정) | ~365    |
-| `js/app/bookmark-menu.js`          | 전체 화면 제목 줄의 액션. ⋯ 오버플로 메뉴(새 폴더, 내보내기, 가져오기, 선택), 정렬 기준과 순서 라디오, 🛈 안내 팝오버, `exportBookmarks`                                       | ~440    |
-| `js/app/bookmark-verse-select.js`  | 절 선택 모드. 본문에서 절을 누르면 `#verse-select-bar` 독(진행 중인 절 스펙, 북마크와 복사)이 나온다. 조정 모듈을 다시 호출하지 않는다                                                                          | ~150    |
+| `js/app/bookmark-menu.js`          | 목록 머리의 「더 보기」. ⋯ 메뉴(선택, 절 선택, 내보내기, 가져오기), 정렬 기준과 순서 라디오, 전체 선택 단추, `exportBookmarks`                                       | ~440    |
+| `js/app/bookmark-verse-select.js`  | 절 선택 모드. 본문에서 절을 누르면 고른 절 가까이에 `#verse-select-bar`(손잡이, 진행 중인 절 스펙, 북마크와 복사)가 뜬다. 자리의 계산(`VERSE_BAR_PLACE` 마커 블록)과 손잡이([ADR-096](decisions/096-bookmark-ribbon-and-list.md) §7). 조정 모듈을 다시 호출하지 않는다                                                                          | ~150    |
+| `js/app/bookmark-ribbon.js`        | 장 화면의 리본(`#chapter-ribbon`). 빈 리본은 그 장을 저장 창 없이 저장하고(보던 절 `at`), 채운 리본은 장 전체 북마크를 지우고 「되돌리기」 알림을 8초 보인다([ADR-096](decisions/096-bookmark-ribbon-and-list.md) §1-§3) | ~180    |
 | `js/app/bookmark-read.js`          | 북마크 모아 읽기. 폴더 단위 연속 읽기 화면이다(`appendVerses`로 절 부분집합을 그리고, 인접한 연속 본문은 합치고, 중첩 폴더는 소제목으로 나눈다) ([ADR-035](decisions/035-bookmark-reading-view.md)) | ~475    |
 | `js/app/reading-progress.js`       | 읽기 기록([ADR-069](decisions/069-reading-progress.md)). 장의 횟수, 완독과 통독, 책의 읽던 위치와 그 주소를 계산하고(`READING_CALC` 마커 블록), 절 요소마다 보인 시간을 재어 장을 읽었는지 판단하며(`READING_TIMING` 블록과 장 화면의 재기), 오디오의 들은 구간을 합친다(`AUDIO_HEARD` 블록). 통독 횟수가 오르면 축하 대화상자를 한 번 띄운다(`cheerIfDue`). 태그 없이 `import`로 불러온다 | ~525    |
 | `js/app/citations.js`              | 인용 칩의 중복 제거와 그리기, 인용 본문 바텀 시트(확장 화면, 드래그로 크기 조절), 주석이 붙는 낱말의 위 첨자, 클릭 툴팁([ADR-022](decisions/022-citations-and-annotations.md)). 시트 머리의 뒤로 꺾쇠는 `headerIcon`으로 그린다 | ~1,135  |
@@ -282,7 +283,8 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `/{book_id}`와 `/{book_id}/prologue` | 장 목록과 머리말(집회서) |
 | `/{book_id}/{chapter}`와 `/{book_id}/{chapter}/{절 스펙}`(`?hl=`은 검색어 강조, `?resume`은 이어읽기) | 본문(절 스펙 예: `16`, `1-5,10-15`) |
 | `/search?q=&page=&in=` | 검색 결과(모바일은 전체 화면. [ADR-030](decisions/030-morphing-tab-bar.md)과 [ADR-033](decisions/033-search-options.md)) |
-| `/bookmarks`와 `/settings` | 북마크와 설정(모바일 탭 화면) |
+| `/bookmarks` | 성서 목록의 첫 구분 위에 북마크 목록을 연다. 주소는 그 구분의 주소로 바뀐다([ADR-096](decisions/096-bookmark-ribbon-and-list.md) §6) |
+| `/settings` | 설정(휴대폰 화면, 큰 화면은 성서 목록 위의 팝오버) |
 | `/read`와 `/read/{folderId}` | 북마크 모아 읽기 ([ADR-035](decisions/035-bookmark-reading-view.md)) |
 | `/calendar`와 `/calendar/{YYYY-MM}` | 캘린더 월간 표 ([ADR-038](decisions/038-calendar-lectionary-ui.md) §2) |
 | `/lectionary`와 `/lectionary/{YYYY-MM-DD}`(`?obs&track&set&collect`) | 전례독서(교회력. [ADR-038](decisions/038-calendar-lectionary-ui.md) §3) |
@@ -692,6 +694,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [092](decisions/092-profile-menu-and-settings-list.md) | 프로필 단추는 휴대폰에서 홈의 인사말 줄 끝, 큰 화면에서 상단 바의 오른쪽 끝에 있고 연결하지 않아도 보인다. 메뉴는 「Google 계정 연결」이나 계정 줄, 「설정」, 저작권과 버전 줄이다. 휴대폰의 「설정」은 설정 화면을 열고 그 화면의 ‹ 단추가 홈으로 돌아가며, 큰 화면은 설정 팝오버를 연다. 설정 화면은 묶음마다 카드이고 맨 아래의 버전 줄을 없앤다. 외경의 처음 값은 「구약에 포함」이다. ADR-041 §1의 가로선과 저작권 줄을 대체하고 ADR-063 §1, ADR-070 §4의 자리를 고친다(구현 완료 2026-12-23, #939의 1부) |
 | [093](decisions/093-continuous-month-table-and-sunday-rite.md) | 큰 화면의 월간 표는 한 주가 한 줄인 표를 위아래로 이어 스크롤하고 주의 경계에 맞춘다. 제목의 달은 화면에 가장 많이 보이는 달이다. 칸에는 날짜와 전례색, 이름, 다른 성인 한 줄, 감사성찬례의 장절을 적고, 누르면 그날의 전례독서로 간다. 마우스와 키보드 초점에서는 목록의 그 줄을 미리 보인다. 큰 화면의 목록은 세 독서를 나란히 적고, 날짜 고르기의 머리는 해와 달의 두 단추다. 주일과 성탄대축일의 감사성찬례는 설정과 상관없이 예식문으로 연다. ADR-038 §2, ADR-058 §1, ADR-060 §2의 월간 칸을 대체하고 ADR-062 §3, ADR-085 §3, ADR-086 §1, §2를 고친다. 제목 줄의 세 단추(§7)는 #1009와 함께(구현 중 2026-12-23, #1013) |
 | [094](decisions/094-profile-name-photo-and-sync.md) | OAuth 범위에 `profile`을 더한다(재촉하지 않고, 「이름과 사진 가져오기」가 동의 화면을 연다). 계정의 사진은 한 번 받아 사용자 자료 DB에 두고 로그아웃하면 지운다. 앱 안의 이름과 사진은 동기화 문서의 `profile`이고 기기마다의 `profile-<기기>.json`으로 동기화하며, 항목마다 나중에 바꾼 쪽이 남는다. 프로필 편집은 휴대폰의 `/profile`과 큰 화면의 팝오버다. 「연결 해제」를 「로그아웃」이라 부른다. 인사말은 세례명, 앱 안의 이름, 「Via Media」의 차례다. ADR-081 §1, §6, ADR-090 §5, ADR-092 §1, §2를 고친다(구현 완료 2026-12-23, #939의 2부) |
+| [096](decisions/096-bookmark-ribbon-and-list.md) | 장 화면의 리본이 그 장을 저장 창 없이 저장하고(보던 절을 함께), 해제하면 8초 동안 되돌릴 수 있다. 북마크 목록은 성서 탭의 목록 단추가 여는 시트이고 북마크 탭은 없다. 절 선택 바는 고른 절 가까이에 뜬다. 태블릿의 팝오버와 핀, PC의 떠 있는 패널은 #1009로 미뤘다 |
 
 026의 처음 버전(1.6.0 노트와 캘린더 설계)은 개발을 멈춘 `release/1.6.0` 브랜치에 있고, 위 표의 026은 2026-12-07에 다시 쓴 버전이다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL, 073 웹 성경에서 주석과 병행 들여오기)은 그 저장소의 `docs/decisions/`에 있다.
 
@@ -711,8 +714,9 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 - 오디오 재생 모듈 (플레이어 하나, 들은 구간, 멈춘 자리, 연속 재생, 화면 따라가기, 미리 받기, 잠금 화면): `js/app/audio-engine.js`
 - 읽기 기록 (장을 읽었는지 재기, 장의 횟수, 완독과 통독, 읽던 위치와 그 주소, 들은 구간 합치기, 통독 축하): `js/app/reading-progress.js`
 - 검색 UI, 결과 화면, 이력 패널: `js/app/search.js`
-- 북마크 드로어와 헤더의 조정 모듈: `js/app/bookmark.js`
-- 북마크 트리 그리기 (행 빌더, 다시 그리기 허브, 전체 화면): `js/app/bookmark-tree.js`
+- 북마크 목록(시트)과 목록 단추의 조정 모듈: `js/app/bookmark.js`
+- 장 화면의 리본과 되돌리기 알림: `js/app/bookmark-ribbon.js`
+- 북마크 트리 그리기 (행 빌더, 다시 그리기 허브): `js/app/bookmark-tree.js`
 - 북마크 제스처 (드래그로 순서 바꾸기, 스와이프 액션): `js/app/bookmark-gestures.js`
 - 북마크 선택 삭제 모드와 절 선택 모드: `js/app/bookmark-select.js`, `js/app/bookmark-verse-select.js`
 - 북마크 모달 7종, 순수 로직, 절 스펙: `js/app/bookmark-modals.js`, `js/app/bookmark-core.js`, `js/app/verse-spec.js`

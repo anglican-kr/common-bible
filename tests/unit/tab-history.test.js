@@ -10,7 +10,7 @@
 // BEGIN/END approach) and run it in a vm.
 //
 // Coverage:
-//   - tabOf: 첫 세그먼트 분류 — 「/」와 /settings 는 홈, search 는 검색 탭, /bookmarks 는 성서 탭(ADR-096 §6), lectionary/calendar 는
+//   - tabOf: 첫 세그먼트 분류 — 「/」와 /settings는 홈, search는 검색 탭, /bookmarks는 성서 탭(ADR-096 §6), lectionary/calendar는
 //     calendar(ADR-038 §3), 그 외(읽기 스택)는 성서 탭(ADR-090 §2)
 //   - 쿼리스트링·해시·선행 슬래시 변형에도 첫 세그먼트만 본다
 //   - pickCalendarTabDest: 캘린더 탭을 누르면 갈 곳(ADR-038 §1) — 다른 탭, 전례독서(화면 크기와 마지막 보기), 목록, 월간
