@@ -586,8 +586,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     chapterNext: "M18 5.5v13M6 5.5v13L15.5 12z",
     // Crescent moon — the timer (the bar's badge and the sheet's timer tile).
     moon: "M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z",
-    // Up chevron — the audio bar's sign that it opens the player sheet.
-    chevronUp: "m6 15 6-6 6 6",
+    // Headphones — the large layout's title row button that shows and hides the player (ADR-100 §2).
+    headphones: "M4 15.5V12a8 8 0 0 1 16 0v3.5M4 15.5a1.5 1.5 0 0 1 1.5-1.5H7a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5.5A1.5 1.5 0 0 1 4 18.5zM20 15.5a1.5 1.5 0 0 0-1.5-1.5H17a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h1.5a1.5 1.5 0 0 0 1.5-1.5z",
   });
 
   /**

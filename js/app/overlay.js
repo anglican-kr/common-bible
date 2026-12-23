@@ -298,12 +298,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       _sideMode = sidePanel ? sidePanelMode(sidePanel) : null;
       _modal = _sideMode ? _sideMode === "cover" : typeof modal === "function" ? modal() : modal;
       // One right panel at a time (ADR-097 §3): opening one closes another that is open, a docked one too. The large
-      // layout's player sheet stands on the same right edge (#1012 gives it its own place): a panel closes it, and it closes
-      // a panel, so one never hides under the other.
-      const rightSide = (/** @type {{ relayout: unknown, followsAudio: boolean }} */ e) => !!e.relayout || e.followsAudio;
-      if (_sideMode || (followsAudio && isLargeLayout())) {
+      // layout's player is not one of them: it floats over the screen, or on the PC stands above the panel on the same
+      // right edge (ADR-100 §6), so neither closes the other.
+      if (_sideMode) {
         for (const entry of _overlayRegistry) {
-          if (entry.controller !== controller && entry.controller.isOpen && rightSide(entry)) entry.controller.close();
+          if (entry.controller !== controller && entry.controller.isOpen && entry.relayout) entry.controller.close();
         }
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
@@ -314,7 +313,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // folder, the chapter picker) open over it and leave it open (ADR-097 §9).
       if (_modal) {
         for (const entry of _overlayRegistry) {
-          if (entry.controller !== controller && entry.controller.isOpen && !entry.blocking() && !entry.controller.sideMode) {
+          // The large layout's player stays as well (ADR-100 §7): it is kept over every screen it plays on (staysOnNavigate).
+          if (entry.controller !== controller && entry.controller.isOpen && !entry.blocking() && !entry.controller.sideMode
+            && !(entry.staysOnNavigate?.())) {
             entry.controller.close();
           }
         }
@@ -486,10 +487,22 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   // ── The right panel's second column (ADR-097 §4) ──
   // `side-docked` on the root while an open right panel stands beside the screen; CSS lays the screen out in what is left.
+  // The PC's player docked on the right edge (ADR-100 §6) takes the same second column while the window is that wide.
+  let _playerDocked = false;
   function syncDockedRoot() {
     const docked = _overlayRegistry.some(({ panel, controller, relayout }) =>
       relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock");
-    document.documentElement.classList.toggle("side-docked", docked);
+    document.documentElement.classList.toggle("side-docked", docked || (_playerDocked && isTwoColumn()));
+  }
+
+  /**
+   * The player is docked on the PC's right edge, or no longer (audio-sheet.js, ADR-100 §6): the screen moves into the
+   * left column as for a docked panel when the window is two columns wide.
+   * @param {boolean} on
+   */
+  function setPlayerDocked(on) {
+    _playerDocked = on;
+    syncDockedRoot();
   }
 
   // Crossing either width sets the open right panel's mode again (ADR-097 §6): rotating an iPad (820 ↔ 1180px) or resizing
@@ -704,7 +717,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     confirmRow.addEventListener?.("change", (e) => orderConfirmButtons(e.matches));
   }
 
-  return { createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize };
+  return { createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize, setPlayerDocked };
 })();
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that

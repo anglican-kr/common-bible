@@ -20,7 +20,7 @@
 
 import { getBooksCache } from "./data-fetch.js";
 import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked, sleepTimerLeftSec, pausedByTimer } from "./audio-engine.js";
-import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, formatTime, openLabel } from "./audio-sheet.js";
+import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, openLabel, toggleLargePlayer, syncLargePlayer } from "./audio-sheet.js";
 import { timerMinutes } from "./audio-timer.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
@@ -35,7 +35,7 @@ const $audioBar = _$("audio-bar");
 /** @type {AbortController | null} The drawn bar's listeners on the player; a new bar replaces them. */
 let _barController = null;
 
-/** @type {(() => void) | null} Draws the timer on the bar drawn now (its badge and its open button's name). */
+/** @type {(() => void) | null} Draws the timer on the bar drawn now (its open button's name). */
 let _paintBarTimer = null;
 
 /** @type {ReturnType<typeof setInterval> | null} Redraws the timer every second while one is on. */
@@ -247,6 +247,35 @@ window.addEventListener("audio-timer", (e) => {
   if (reason === "stopped") announce(title ? `${title}. ${stopped}` : stopped);
 });
 
+// ── The title row's headphone button and position line (ADR-100 §2, §3) ──
+
+const $pageTitle = _$("page-title");
+
+/**
+ * Put the headphone button at the title row's left end (ADR-097 §2, ADR-100 §2), once per drawn title: the large layout's
+ * way to show and hide the player. CSS hides it on the small layout, where the bar does that.
+ */
+function _ensureHeadphone() {
+  if ($pageTitle.querySelector(":scope > .title-audio-btn")) return;
+  const icon = headerIcon(HEADER_ICON_PATHS.headphones);
+  const btn = el("button", {
+    className: "title-start title-audio-btn", type: "button", "aria-label": "플레이어",
+    "aria-controls": "audio-sheet", "aria-expanded": "false",
+  }, icon);
+  btn.addEventListener("click", toggleLargePlayer);
+  $pageTitle.prepend(btn);
+  // The title row keeps its middle clear of its ends (views.js fitTopBar): measure it with the button.
+  window.applyTitleCompactness?.();
+}
+
+/** Take the headphone button and the position line off the title row: no chapter plays here. */
+function _dropHeadphone() {
+  const btn = $pageTitle.querySelector(":scope > .title-audio-btn");
+  if (btn) { btn.remove(); window.applyTitleCompactness?.(); }
+  $pageTitle.classList.remove("audio-started");
+  $pageTitle.style.removeProperty("--audio-fill");
+}
+
 /** @param {string} [why]  for the play log (audio-engine.js `detach`); leaving the chapter screen unless told otherwise */
 function hideAudioBar(why) {
   // The sheet shows the player this empties.
@@ -255,6 +284,7 @@ function hideAudioBar(why) {
   detach(why);
   $audioBar.hidden = true;
   clearNode($audioBar);
+  _dropHeadphone();
 }
 
 /** @param {string} bookId @param {number} chapter */
@@ -285,22 +315,11 @@ function showAudioPlayer(bookId, chapter) {
   const playIcon = el("span", { className: playing ? "audio-icon-pause" : "audio-icon-play", "aria-hidden": "true" });
   playBtn.appendChild(playIcon);
 
-  // The rest of the bar is one button that opens the player sheet (설계 continuous-audio §4): the chapter's name, the time,
-  // the timer badge (hidden while no timer is set), the up chevron, and under the name and time the progress line, which
-  // only shows the position: moving it is the sheet's.
-  const title = el("span", { className: "audio-title" });
-  const timeDisplay = el("span", { className: "audio-time" }, "0:00 / 0:00");
+  // The rest of the bar is one button that opens the player sheet (ADR-100 §1): the progress line, which only shows the
+  // position (moving it is the sheet's). The chapter's name, the time and the timer are not drawn; the button's name reads
+  // them (openLabel).
   const line = el("span", { className: "audio-line", "aria-hidden": "true" });
-  const openIcon = headerIcon(HEADER_ICON_PATHS.chevronUp);
-  openIcon.setAttribute("class", "audio-open-icon");
-  const badgeIcon = headerIcon(HEADER_ICON_PATHS.moon);
-  badgeIcon.setAttribute("class", "audio-timer-badge-icon");
-  const badgeText = el("span", { className: "audio-timer-badge-text" });
-  const badge = el("span", { className: "audio-timer-badge", hidden: "" }, badgeIcon, badgeText);
-  const openBtn = el("button", { className: "audio-open-btn", type: "button" },
-    el("span", { className: "audio-open-main" }, el("span", { className: "audio-open-row" }, title, timeDisplay), line),
-    badge,
-    openIcon);
+  const openBtn = el("button", { className: "audio-open-btn", type: "button" }, line);
   openBtn.addEventListener("click", () => openPlayerSheet(openBtn));
 
   container.appendChild(playBtn);
@@ -344,25 +363,23 @@ function showAudioPlayer(bookId, chapter) {
   function paintName() {
     const at = spot();
     name = at ? chapterName(at) : null;
-    title.textContent = name ?? "";
   }
   function paintLabel() {
     openBtn.setAttribute("aria-label", openLabel(name, audio.currentTime, timerLeft()));
   }
-  // The moon and the minutes left before the chevron while a timer is on. The name follows unless the button has focus
-  // (paintTime below).
+  // The timer's minutes left are in the button's name. It follows unless the button has focus (paintTime below).
   _paintBarTimer = () => {
-    const left = timerLeft();
-    badge.hidden = left === null;
-    badgeText.textContent = left ?? "";
     if (document.activeElement !== openBtn) paintLabel();
   };
   // audio-engine.js moves a resumed chapter to its saved place on loadedmetadata before these run.
   /** @param {Event} [e] */
   function paintTime(e) {
     const { currentTime, duration } = audio;
-    line.style.setProperty("--fill", `${isFinite(duration) && duration > 0 ? (currentTime / duration) * 100 : 0}%`);
-    timeDisplay.textContent = `${formatTime(currentTime)} / ${formatTime(duration)}`;
+    const fill = `${isFinite(duration) && duration > 0 ? (currentTime / duration) * 100 : 0}%`;
+    line.style.setProperty("--fill", fill);
+    // The large layout's title row shows the position under it once the chapter has played (ADR-100 §3).
+    $pageTitle.style.setProperty("--audio-fill", fill);
+    $pageTitle.classList.toggle("audio-started", currentTime > 0);
     // A focused button whose name changes is read again by some screen readers: while it has focus, the name keeps the
     // time it had when focus came (set on focus below) and follows the player again once focus leaves.
     if (e?.type !== "timeupdate" || document.activeElement !== openBtn) paintLabel();
@@ -409,9 +426,11 @@ function showAudioPlayer(bookId, chapter) {
 
   $audioBar.appendChild(container);
   $audioBar.hidden = false;
+  _ensureHeadphone();
   // preventScroll: the chapter decides its own scroll (its top, or the verse to resume).
   if (focused) /** @type {HTMLElement | null} */ (container.querySelector(`.${focused}`))?.focus({ preventScroll: true });
-  // An open player sheet shows the chapter now in the player.
+  // The large layout's player shows unless the user hid it (ADR-100 §2); an open one shows the chapter now in the player.
+  syncLargePlayer();
   drawPlayerSheet();
   // The player outlives the bar: an error that came before this bar was drawn (a check the redraw cut short) is
   // already on it and will not fire again.
@@ -425,8 +444,10 @@ function showAudioPlayer(bookId, chapter) {
  */
 function showAudioUnavailable(notice, stoppedPlay = false, name = null) {
   const text = noticeText(notice, name);
-  // Nothing is left to play: the sheet closes before the bar becomes the notice.
+  // Nothing is left to play: the sheet (the large layout's player) and the headphone button go before the bar becomes the
+  // notice, which the large layout shows in the player's first place (ADR-100 §2).
   closePlayerSheet();
+  _dropHeadphone();
   clearNode($audioBar);
   const msg = el("p", { className: "audio-unavailable" });
   // 두 안내 모두 같은 아이콘을 쓴다.

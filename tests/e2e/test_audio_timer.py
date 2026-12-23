@@ -8,7 +8,7 @@ The clock is Playwright's fake clock (installed before the page loads). The play
 (no mp3 fetched); a test makes it playing by overriding `paused` and sending `play`, as stage 1's tests do, or with
 test_audio_continuous.py's natural player and playhead, which play the repeat (`loop`) to its wrap.
 
-  - choosing 30분 shows 「30:00」 in the cell and 「30분」 on the bar, and both count down; the picker says how it stops
+  - choosing 30분 shows 「30:00」 in the cell and 「30분」 in the bar's button name, and both count down; the picker says how it stops
   - playing when the time comes: no stop; the cell and the bar show the time left to the chapter's end, following the
     playhead and the speed; the play log notes it
   - with a next chapter to follow (the repeat on), the wrap puts the next chapter in paused, counts the chapter heard,
@@ -28,6 +28,8 @@ test_audio_continuous.py's natural player and playhead, which play the repeat (`
   - Escape folds the open picker back to the cell; a second Escape closes the sheet
   - the open picker follows the timer's end (끄기 pressed) and comes fully into view on a short screen with large text
 """
+
+import re
 
 import pytest
 from playwright.sync_api import expect
@@ -58,7 +60,13 @@ _PLAYABLE = """() => {
 MIN = 60_000
 CELL = "#audio-sheet .audio-sheet-timer"
 VALUE = "#audio-sheet .audio-sheet-timer-value"
-BADGE = "#audio-bar .audio-timer-badge"
+# The bar shows no timer since ADR-100 §1: its open button's name says the minutes left (openLabel).
+OPEN = "#audio-bar .audio-open-btn"
+NO_TIMER = re.compile(r"^(?!.*타이머)")
+
+
+def _bar_minutes(n: int):
+    return re.compile(rf", 타이머 {n}분 남음$")
 STOPPED = "타이머가 끝나 재생을 멈췄습니다."
 
 
@@ -108,7 +116,7 @@ def test_타이머를_고르면_바와_시트에_남은_시간을_보인다(brow
     ctx, page = _open(browser, playing=False)
     expect(page.locator(VALUE)).to_have_text("끄기")
     expect(page.locator(CELL)).to_have_attribute("aria-label", "타이머, 꺼짐")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     page.locator(CELL).click()
     expect(page.locator(".audio-timer-picker-desc")).to_have_text("시간이 되면 듣던 장을 끝까지 듣고 멈춥니다.")
     page.locator("#audio-sheet .audio-timer-choice[data-minutes='30']").click()
@@ -117,20 +125,19 @@ def test_타이머를_고르면_바와_시트에_남은_시간을_보인다(brow
     expect(page.locator(VALUE)).to_have_text("30:00")
     expect(page.locator(CELL)).to_have_attribute("aria-label", "타이머, 30분 남음")
     expect(page.locator(CELL)).to_have_class("audio-sheet-timer is-on")
-    expect(page.locator(BADGE)).to_be_visible()
-    expect(page.locator(BADGE)).to_have_text("30분")
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", _bar_minutes(30))
     expect(page.locator("#a11y-announce")).to_have_text("타이머를 30분으로 맞췄습니다.")
     expect(page.locator("#audio-bar .audio-open-btn")).to_have_attribute(
         "aria-label", "플레이어 열기, 창세기 1장, 40초 지남, 타이머 30분 남음")
     page.clock.run_for(61_000)
     expect(page.locator(VALUE)).to_have_text("28:59")
-    expect(page.locator(BADGE)).to_have_text("28분")
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", _bar_minutes(28))
     # The choice now pressed is the one chosen.
     page.locator(CELL).click()
     expect(page.locator(".audio-timer-choice[aria-pressed='true']")).to_have_attribute("data-minutes", "30")
     page.locator(".audio-timer-choice[data-minutes='0']").click()
     expect(page.locator(VALUE)).to_have_text("끄기")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     expect(page.locator("#a11y-announce")).to_have_text("타이머를 껐습니다.")
     ctx.close()
 
@@ -149,17 +156,17 @@ def test_재생_중에_시간이_되면_멈추지_않고_장_끝까지_남은_�
     expect(page.locator(VALUE)).to_have_text("3:53")
     expect(page.locator(CELL)).to_have_attribute("aria-label", "타이머, 3분 남음")
     expect(page.locator(CELL)).to_have_class("audio-sheet-timer is-on")
-    expect(page.locator(BADGE)).to_have_text("3분")
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", _bar_minutes(3))
     assert "타이머 시간 지남 장 끝에서 멈춤" in _log(page)
     # The playhead moves on, then the speed goes up to 1.25: (300 - 167) / 1.25 = 106.4 s.
     page.evaluate("() => { window.__audio.currentTime = 167; }")
     page.clock.run_for(1000)
     expect(page.locator(VALUE)).to_have_text("2:13")
-    expect(page.locator(BADGE)).to_have_text("2분")
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", _bar_minutes(2))
     page.locator("#audio-sheet .audio-sheet-speed").click()
     page.clock.run_for(1000)
     expect(page.locator(VALUE)).to_have_text("1:47")
-    expect(page.locator(BADGE)).to_have_text("1분")
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", _bar_minutes(1))
     ctx.close()
 
 
@@ -183,14 +190,15 @@ def test_다음_장이_있으면_처음으로_돌아오는_순간_다음_장을_
     assert _count(page, "gen", 1) == 1, "the chapter heard to the end is counted"
     assert page.evaluate("() => localStorage.getItem('bible-audio-pos')") is None, "the next chapter starts from its start"
     expect(page.locator(VALUE)).to_have_text("끄기")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     expect(page.locator("#audio-bar .audio-play-btn")).to_have_attribute("aria-label", "재생")
     expect(page.locator("#a11y-announce")).to_have_text(f"창세기 2장. {STOPPED}")
     said = page.evaluate("() => window.__said")
     assert said[-1] == f"창세기 2장. {STOPPED}" and "일시정지" not in said, said
     assert "타이머로 멈춤 다음 장을 넣고 멈춤" in _log(page)
-    # The next play is the next chapter's, from its start; the bar announces it as usual.
-    page.locator("#audio-bar .audio-play-btn").click()
+    # The next play is the next chapter's, from its start; the bar announces it as usual. The open sheet covers the
+    # phone's bar, so the press is sent to the bar's button.
+    page.locator("#audio-bar .audio-play-btn").dispatch_event("click")
     assert page.evaluate("() => window.__st.paused") is False
     page.wait_for_function("() => window.__said.includes('재생')")
     ctx.close()
@@ -211,7 +219,7 @@ def test_타이머로_멈춘_다음_장은_화면_옮기기를_미뤄도_바가_
     page.evaluate("() => window.__audio.dispatchEvent(new Event('loadstart'))")
     expect(page.locator("#audio-bar .audio-play-btn")).to_have_attribute("aria-label", "재생")
     expect(page.locator("#audio-bar .audio-play-btn span")).to_have_class("audio-icon-play")
-    expect(page.locator("#audio-bar .audio-title")).to_have_text("창세기 2장")
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", re.compile("^플레이어 열기, 창세기 2장, "))
     page.wait_for_function("() => window.audioLog.report().includes('화면 옮기기 미룸')", timeout=3000)
     expect(page.locator("#a11y-announce")).to_have_text(STOPPED)
     page.wait_for_timeout(1000)
@@ -231,7 +239,7 @@ def test_연속_재생이_꺼져_있거나_마지막_장이면_장_끝에서_타
     page.evaluate(RECORD_ANNOUNCEMENTS)
     page.evaluate(_NATURAL_END)
     expect(page.locator(VALUE)).to_have_text("끄기")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     page.clock.run_for(500)
     said = page.evaluate("() => window.__said")
     assert STOPPED in said and "일시정지" not in said, said
@@ -278,7 +286,7 @@ def test_시간이_지난_뒤_장이_끝날_때_사용자가_다른_화면으로
     page.evaluate("() => { const f = window.routeSeq; window.routeSeq = () => f() + 1; }")
     page.evaluate(_NATURAL_END)
     expect(page.locator(VALUE)).to_have_text("끄기")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     page.clock.run_for(500)
     said = page.evaluate("() => window.__said")
     assert STOPPED in said and "일시정지" not in said, said
@@ -296,7 +304,7 @@ def test_시간이_지난_뒤_일시정지하면_타이머를_끄고_알리지_�
     page.evaluate(RECORD_ANNOUNCEMENTS)
     page.evaluate("() => window.toggleAudio()")
     expect(page.locator(VALUE)).to_have_text("끄기")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     page.clock.run_for(500)
     assert page.evaluate("() => window.__said") == ["일시정지"]
     assert "타이머 끔 시간이 지난 뒤 일시정지" in _log(page)
@@ -313,13 +321,12 @@ def test_시간이_지난_뒤_다음_장으로_옮겨도_타이머는_그대로�
     page.clock.run_for(1000)
     assert not page.evaluate("() => window.__audio.paused"), "the next chapter plays"
     expect(page.locator(VALUE)).not_to_have_text("끄기")
-    expect(page.locator(BADGE)).to_be_visible()
     # The end of the chapter moved to is the timer's stop: the chapter after it is put in paused.
     page.evaluate(RECORD_ANNOUNCEMENTS)
     page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
     _wait_path(page, "/gen/3")
     assert page.evaluate("() => window.__audio.paused"), "the player stops at the end of the chapter moved to"
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     expect(page.locator("#a11y-announce")).to_have_text(f"창세기 3장. {STOPPED}")
     said = page.evaluate("() => window.__said")
     assert "일시정지" not in said, said
@@ -341,7 +348,7 @@ def test_시간이_지난_뒤_다른_장을_열면_타이머를_끈다(browser):
     page.wait_for_function("() => window.audioLog.report().includes('타이머 끔')", timeout=3000)
     assert "타이머 끔 시간이 지난 뒤 다른 장을 엶" in _log(page)
     assert page.evaluate("() => window.__audio.paused"), "the chapter heard stops"
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     page.clock.run_for(500)
     assert STOPPED not in page.evaluate("() => window.__said")
     ctx.close()
@@ -374,7 +381,7 @@ def test_데이터를_기다리는_중에_시간이_되면_그_자리에서_타�
     _time_up(page)
     assert page.evaluate("() => window.__audio.paused"), "the player stops where it waits"
     expect(page.locator(VALUE)).to_have_text("끄기")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     expect(page.locator("#a11y-announce")).to_have_text(STOPPED)
     said = page.evaluate("() => window.__said")
     assert "일시정지" not in said, said
@@ -429,7 +436,7 @@ def test_연속_재생을_끄고_장이_끝난_뒤_시간이_되면_타이머만
     page.clock.fast_forward(30 * MIN)
     page.clock.run_for(1000)
     expect(page.locator(VALUE)).to_have_text("끄기")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     assert "타이머 끔 일시정지 중에 시간이 됨" in _log(page)
     page.evaluate(RECORD_ANNOUNCEMENTS)
     page.evaluate("() => window.toggleAudio()")
@@ -451,7 +458,7 @@ def test_시간이_되기_전에_다음_장으로_넘어가면_타이머가_이�
     _wait_path(page, "/gen/2")
     assert page.evaluate("() => window.__st.paused") is False, "the next chapter plays"
     expect(page.locator(VALUE)).to_have_text("29:55")
-    expect(page.locator(BADGE)).to_have_text("29분")
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", _bar_minutes(29))
     page.clock.run_for(60_000)
     expect(page.locator(VALUE)).to_have_text("28:55")
     ctx.close()
@@ -465,7 +472,7 @@ def test_장_화면을_떠나면_타이머가_꺼진다(browser):
     page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === true")
     page.evaluate("() => navigate('/gen/1')")
     page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     open_player_sheet(page)
     expect(page.locator(VALUE)).to_have_text("끄기")
     ctx.close()
@@ -498,7 +505,7 @@ def test_마지막_장이_끝나면_타이머가_꺼진다(browser):
     expect(page.locator(VALUE)).to_have_text("30:00")
     page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
     expect(page.locator(VALUE)).to_have_text("끄기")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     expect(page.locator("#a11y-announce")).to_have_text("일시정지")
     ctx.close()
 
@@ -551,7 +558,7 @@ def test_일시정지한_채_시간이_지난_뒤_화면이_보이면_타이머�
     page.evaluate(RECORD_ANNOUNCEMENTS)
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     expect(page.locator(VALUE)).to_have_text("끄기")
-    expect(page.locator(BADGE)).to_be_hidden()
+    expect(page.locator(OPEN)).to_have_attribute("aria-label", NO_TIMER)
     assert page.evaluate("() => window.__pauses") == 0, "a paused player is not paused again"
     page.clock.run_for(100)
     assert page.evaluate("() => window.__said") == [], "nothing is announced"
