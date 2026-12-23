@@ -73,9 +73,10 @@ function _readingVerse(bookId, chapter) {
 
 function _saveChapter() {
   if (!_chapter) return;
-  // A clear still waiting for 되돌리기 is given up: undone now, it would put the old bookmark next to this new one.
-  _dismissUndo?.();
   const { bookId, chapter } = _chapter;
+  // A clear of this chapter still waiting for 되돌리기 is given up: undone now, it would put the old bookmark next to this
+  // new one. A clear of another chapter keeps its 되돌리기.
+  if (_undoChapter && _undoChapter.bookId === bookId && _undoChapter.chapter === chapter) _dismissUndo?.();
   const store = loadBookmarks();
   const at = _readingVerse(bookId, chapter);
   /** @type {BookmarkTreeBookmark} */
@@ -102,6 +103,7 @@ function _clearChapter() {
   if (!ids.length) return;
   const places = removeBookmarksWithPlaces(store, ids);
   if (!commitBookmarks(store)) return;
+  const cleared = { ..._chapter };
   showUndoNotice(RIBBON_CLEARED_TEXT, () => {
     const now = loadBookmarks();
     if (!restoreBookmarkPlaces(now, places)) return;
@@ -112,6 +114,7 @@ function _clearChapter() {
     // Not undone: the per-device 「최근에 본」 times of the cleared bookmarks go, as a delete in the list does.
     for (const { node } of places) _forgetViewed(node.id);
   });
+  _undoChapter = cleared;
 }
 
 function _afterChange() {
@@ -132,6 +135,9 @@ $ribbon.addEventListener("click", () => {
 // latest clear can be undone.
 /** @type {(() => void) | null} */
 let _dismissUndo = null;
+/** The chapter the waiting 되돌리기 would put back, or null. */
+/** @type {{ bookId: string, chapter: number } | null} */
+let _undoChapter = null;
 
 /**
  * @param {string} message
@@ -164,7 +170,7 @@ function showUndoNotice(message, onUndo, onExpire) {
       if (target && target !== $ribbon && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
       target?.focus();
     }
-    if (_dismissUndo === dismiss) _dismissUndo = null;
+    if (_dismissUndo === dismiss) { _dismissUndo = null; _undoChapter = null; }
     if (!undone) onExpire?.();
   };
   const dismiss = () => finish(false);
