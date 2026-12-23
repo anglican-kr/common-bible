@@ -283,8 +283,9 @@ async function renderBookmarkReadView(folderId = null) {
   // ── From here on everything is synchronous — safe to commit to the DOM. ──
   setTitle(title);
   const $title = _$("page-title");
-  // Back to the bookmark list (reuses the shared header back/home affordance).
-  $title.insertBefore(window.buildHomeBtn("/bookmarks", "북마크로 돌아가기"), $title.firstChild);
+  // The bookmark list is the 성서 tab's sheet, so this screen carries its list button like the others; the list opens
+  // over this screen (ADR-096 §5). It was a button back to the full-screen bookmark view.
+  $title.appendChild(window.buildBookmarkHeaderBtn());
   window.hideAudioBar?.();
   clearNode($app);
 

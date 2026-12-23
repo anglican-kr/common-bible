@@ -10,7 +10,7 @@
 // BEGIN/END approach) and run it in a vm.
 //
 // Coverage:
-//   - tabOf: 첫 세그먼트 분류 — 「/」와 /settings 는 홈, search/bookmarks 각 탭, lectionary/calendar 는
+//   - tabOf: 첫 세그먼트 분류 — 「/」와 /settings 는 홈, search 는 검색 탭, /bookmarks 는 성서 탭(ADR-096 §6), lectionary/calendar 는
 //     calendar(ADR-038 §3), 그 외(읽기 스택)는 성서 탭(ADR-090 §2)
 //   - 쿼리스트링·해시·선행 슬래시 변형에도 첫 세그먼트만 본다
 //   - pickCalendarTabDest: 캘린더 탭을 누르면 갈 곳(ADR-038 §1) — 다른 탭, 전례독서(화면 크기와 마지막 보기), 목록, 월간
@@ -88,8 +88,8 @@ test("tabOf: 검색어·페이지 쿼리가 붙어도 search", () => {
   assert.equal(tabOf("/search?q=사랑&page=2"), "search");
 });
 
-test("tabOf: /bookmarks 는 bookmarks", () => {
-  assert.equal(tabOf("/bookmarks"), "bookmarks");
+test("tabOf: /bookmarks 는 성서 탭 — 북마크 탭은 없고, 그 주소는 성서 목록 위에 목록을 연다(ADR-096 §6)", () => {
+  assert.equal(tabOf("/bookmarks"), "bible");
 });
 
 test("tabOf: /settings 는 홈 탭(ADR-090 §2 — 설정 탭을 없앴다)", () => {
@@ -172,7 +172,7 @@ test("isCalendarListPath: 목록 주소만 맞다", () => {
 
 
 // ── 업데이트 뒤 되살리기 (ADR-067 §4, ADR-031 §6) ──
-const TABS = { home: "/settings", bible: "/john/3", search: "/search?q=사랑", bookmarks: "/bookmarks", calendar: "/lectionary/2026-12-25?office=morning" };
+const TABS = { home: "/settings", bible: "/john/3", search: "/search?q=사랑", calendar: "/lectionary/2026-12-25?office=morning" };
 
 test("packUpdateRestore → parseUpdateRestore: 주소가 같으면 되살릴지, 탭마다의 마지막 화면, 스크롤 기억을 그대로 돌려준다", () => {
   const scroll = [["/john/3", 1500], ["/calendar/2026-12", 0], ["/settings", 320.5]];
@@ -203,9 +203,9 @@ test("parseUpdateRestore: 그 탭의 앱 안 주소가 아닌 탭 항목은 뺀�
   const raw = JSON.stringify({ v: 1, path: "/", tabs: {
     home: "/search?q=x",         // 다른 탭의 주소
     search: "search?q=x",        // 슬래시로 시작하지 않는다
-    bookmarks: "//evil.example/bookmarks",
     bible: 42,
     settings: "/settings",       // 옛 버전의 설정 탭은 읽지 않는다(ADR-090 §3)
+    bookmarks: "/bookmarks",     // 옛 버전의 북마크 탭도 읽지 않는다(ADR-096 §6)
     calendar: "/calendar/list/2026-12-20",
     extra: "/john/1",
   } });
@@ -257,7 +257,7 @@ test("packUpdateRestore: 다시 열 주소, 보이는 화면, 탭마다의 마�
   // 홈 탭의 /ps/119를 1500까지 읽고 캘린더 탭에서 전례독서 55곳을 본 뒤 설정에서 업데이트했다(코드 리뷰 2026-12-03)
   const days = Array.from({ length: 55 }, (_, i) => [`/lectionary/2027-01-${String(i % 28 + 1).padStart(2, "0")}?n=${i}`, i]);
   const scroll = [["/ps/119", 1500], ["/search?q=사랑", 700], ...days, ["/settings", 40]];
-  const tabs = { home: "/settings", bible: "/ps/119", search: "/search?q=사랑", bookmarks: "/bookmarks", calendar: days.at(-1)[0] };
+  const tabs = { home: "/settings", bible: "/ps/119", search: "/search?q=사랑", calendar: days.at(-1)[0] };
   // 보이는 화면(다시 열 주소와 다르다: 라우트가 그리는 중)도 남긴다
   const packed = JSON.parse(packUpdateRestore("/settings", "/john/1", false, tabs, [["/john/1", 900], ...scroll])).scroll;
   assert.equal(packed.length, 50);

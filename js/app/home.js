@@ -24,7 +24,7 @@ import { hideAudioBar } from "./audio-player.js";
 import { makeProfileButton } from "./profile-menu.js";
 import { currentGreetingName, onProfileChange } from "./profile.js";
 
-const { _$, el, clearNode, chUnit, isLargeLayout, APP_NAME } = window.appHelpers;
+const { _$, el, clearNode, chUnit, isModifiedClick, APP_NAME } = window.appHelpers;
 const { loadBaptismalSaint, loadReadingPosition, loadOfficeBody, loadOfficeCanticles, loadSunsetPlace, loadBookmarks, loadEucharistBodyOn } = window.appStorage;
 
 const $app = _$("app");
@@ -343,7 +343,8 @@ function buildPlaces(books) {
 }
 
 /**
- * 최근 북마크(ADR-090 §5). 본문 한 줄은 장 자료를 받은 뒤 채운다. 「모두 보기」는 휴대폰에서 북마크 화면으로 가고, 큰 화면에서는 북마크 패널을 연다.
+ * 최근 북마크(ADR-090 §5). 본문 한 줄은 장 자료를 받은 뒤 채운다. 「모두 보기」는 다른 화면으로 가지 않고 홈 위에 북마크 목록을 연다
+ * (ADR-096 §5). 주소(`/bookmarks`)는 새 탭으로 열 때 쓰인다.
  * @param {BooksData} books @returns {HTMLElement}
  */
 function buildBookmarks(books) {
@@ -354,10 +355,9 @@ function buildBookmarks(books) {
   if (recent.length) {
     const all = el("a", { className: "home-all", href: "/bookmarks" }, "모두 보기");
     all.addEventListener("click", (e) => {
-      const tab = document.getElementById("header-bookmarks");
-      if (!isLargeLayout() || !tab) return;
+      if (isModifiedClick(e)) return;
       e.preventDefault();
-      tab.click();
+      window.openBookmarkDrawer?.(null, null, all);
     });
     head.appendChild(all);
   }

@@ -3,9 +3,8 @@
 // Bookmark tree rendering — extracted from bookmark.js (ADR-034 후속, 마지막 라운드 2/2).
 // The bookmark UI's core: per-row builders (bookmark/folder items, swipe actions,
 // drag handle, select circle, folder read button, empty state), renderBookmarkTree
-// (drawer body OR #bookmarks-view-tree full view), _rerenderActiveBookmarkTree
-// (the re-render hub injected into gestures/select/menu/modals), renderBookmarksView
-// (full-screen tab view), and the drawer-body keyboard navigation (roving tabindex +
+// (the list in the sheet, ADR-096 §5), _rerenderActiveBookmarkTree (the re-render hub injected into
+// gestures/select/menu/modals), and the drawer-body keyboard navigation (roving tabindex +
 // arrow/Home/End/Enter) + swipe-outside pointerdown.
 //
 // The renderers reach back into the drawer/header orchestrator for three things,
@@ -14,9 +13,9 @@
 // folder-read tap dismisses the drawer), refreshBookmarkHeaderBtn (reflect store
 // changes in the reading header), _setBookmarkBtnIcon (the empty-state glyph, shared
 // with the header button). Everything else is a downward import. Deps: appHelpers,
-// appStorage, bookmark-core, bookmark-gestures, bookmark-select, bookmark-menu,
-// reading-progress (the 읽던 위치 folder), window.{navigate, setTitle, hideAudioBar,
-// getBooksCache, syncStoreV2, divisionOrder, effectiveDivision}.
+// appStorage, bookmark-core, bookmark-gestures, bookmark-select,
+// reading-progress (the 읽던 위치 folder), window.{navigate, getBooksCache, syncStoreV2, divisionOrder,
+// effectiveDivision}.
 
 /** @typedef {import("../types.js").BookmarkTreeNode} BookmarkTreeNode */
 /** @typedef {import("../types.js").BookmarkTreeBookmark} BookmarkTreeBookmark */
@@ -36,7 +35,6 @@ import {
   _setupDragHandle, closeSwipedRow, resetSwipedRow, closeSwipedRowIfOutside,
 } from "./bookmark-gestures.js";
 import { _bmSelectMode, _toggleBmSelect, _syncBmSelectChrome, _markReadingFolderDisabled } from "./bookmark-select.js";
-import { buildBmViewActions } from "./bookmark-menu.js";
 // Row actions: swipe-edit (수정) opens the save/edit modal, swipe-delete (삭제) the
 // destructive confirm. tree → modals is one-way (modals gets its render callbacks
 // injected from bookmark.js, not from here), so no cycle.
@@ -424,7 +422,7 @@ function _buildFolderItem(folder, depth) {
 // BOOKMARK_ADD_HELP (empty-state + 🛈 popover guidance) moved to bookmark-core.js
 // (ADR-034 후속) — shared by the empty state here and the menu's info popover.
 
-// Empty-state placeholder for the bookmark list (drawer + full view). Beyond the
+// Empty-state placeholder for the bookmark list. Beyond the
 // "none yet" line it explains how bookmarks are created, so the screen is
 // actionable rather than a dead end. The icon matches the header add affordance.
 function _buildEmptyState() {
@@ -454,10 +452,10 @@ const READING_FOLDER_NAME = "읽던 위치";
 
 // 「읽던 위치」 폴더는 북마크 목록을 열 때마다 접혀 있다. 펼침은 목록을 보는 동안에만 둔다(ADR-069 §5, 사용자 결정 2026-12-15).
 // Held here, not in storage, so a re-render while the list stays open (a sync merge, a rename) keeps it open;
-// collapseReadingFolder clears it when the drawer or the full view opens.
+// collapseReadingFolder clears it when the list opens.
 let _readingFolderOpen = false;
 
-/** Fold the 읽던 위치 folder for a list about to open: the drawer (openBookmarkDrawer) and the full view. */
+/** Fold the 읽던 위치 folder for the list about to open (openBookmarkDrawer). */
 function collapseReadingFolder() {
   _readingFolderOpen = false;
 }
@@ -548,12 +546,9 @@ function _buildReadingFolder(books, reading) {
 }
 
 /**
- * Render the bookmark tree into a target `<ul role="tree">`. Defaults to the
- * drawer body so the existing drawer keeps calling this with no arguments. The
- * mobile full-screen view (renderBookmarksView) passes its own in-page `<ul>`.
- * Roving-tabindex + keyboard arrow navigation are wired only on the drawer body
- * (the listeners below are bound to `$bookmarkDrawerBody`); the full view relies
- * on each bookmark's own `<a>` for keyboard reachability.
+ * Render the bookmark tree into a target `<ul role="tree">`, by default the
+ * sheet's list. Roving-tabindex + keyboard arrow navigation are wired on the drawer body
+ * (the listeners below are bound to `$bookmarkDrawerBody`).
  * (This block sat above _buildEmptyState, which has no `target` — TS8024.)
  * @param {HTMLElement} [target]
  */
@@ -567,12 +562,6 @@ function renderBookmarkTree(target = $bookmarkDrawerBody) {
   // drag actually reorders; auto-sorts would re-sort the drop away, so no handle.
   target.classList.toggle("bm-sortable", getBookmarkSort() === "manual");
   const store = loadBookmarks();
-  // Full view: the 🛈 add-help button is for users who ALREADY have bookmarks (the
-  // empty state already shows the same guidance), so hide it when the list is empty.
-  if (target !== $bookmarkDrawerBody) {
-    const bmInfoBtn = document.querySelector('.title-action-btn[aria-haspopup="dialog"]');
-    if (bmInfoBtn instanceof HTMLElement) bmInfoBtn.hidden = !store.length;
-  }
   if (!store.length) {
     target.appendChild(_buildEmptyState());
   } else {
@@ -587,8 +576,7 @@ function renderBookmarkTree(target = $bookmarkDrawerBody) {
   const books = window.getBooksCache();
   const readingFolder = books ? _buildReadingFolder(books, window.syncStoreV2?.loadReading() ?? {}) : null;
   if (readingFolder) target.appendChild(readingFolder);
-  // Roving tabindex only applies to the drawer body, where the arrow-key
-  // handlers below live. In the full view, leave the default treeitem tabindex.
+  // Roving tabindex only applies to the drawer body, where the arrow-key handlers below live.
   if (target === $bookmarkDrawerBody) {
     const items = _getVisibleTreeItems();
     items.forEach((item, i) => item.setAttribute("tabIndex", i === 0 ? "0" : "-1"));
@@ -603,47 +591,12 @@ function renderBookmarkTree(target = $bookmarkDrawerBody) {
 }
 
 /**
- * Re-render whichever bookmark tree is currently on screen. When the mobile
- * full-screen view is mounted (#bookmarks-view-tree exists in #app), re-render
- * that; otherwise fall back to the drawer body. Item-level mutation handlers
- * (delete / rename) call this so the visible surface updates regardless of
- * which one the user is looking at.
+ * Re-render the list after a change (a save, a delete, a sync merge), and the chapter's ribbon with it (ADR-096 §1):
+ * the list is the sheet's (ADR-096 §5); drawn while hidden, it is ready when it opens.
  */
 function _rerenderActiveBookmarkTree() {
-  const fullViewTree = document.getElementById("bookmarks-view-tree");
-  renderBookmarkTree(
-    fullViewTree && document.getElementById("app")?.contains(fullViewTree)
-      ? /** @type {HTMLElement} */ (fullViewTree)
-      : undefined,
-  );
-}
-
-/**
- * Full-screen bookmark list view for the mobile tab bar (ADR-029 / P2).
- * Renders into `#app`: a page title + the bookmark tree (same item builders as
- * the drawer), WITHOUT the drawer's reading-context toolbar (save current
- * chapter / select verses) — that affordance stays in the drawer, reached from
- * the reading header. Bookmark links navigate normally (closeBookmarkDrawer is
- * a no-op while the drawer is hidden).
- */
-function renderBookmarksView() {
-  const $app = _$("app");
-  const $title = _$("page-title");
-  window.setTitle("북마크");
-  // Navigation is the tab bar's job now (ADR-029), so this full-screen view no
-  // longer mints a home/settings header button. Instead the title row carries
-  // two global management actions on the right: "+" (new folder) and "⋯" (more).
-  // Reading-context actions (이 장 저장 / 절 선택) belong only to the drawer.
-  $title.appendChild(buildBmViewActions());
-  window.hideAudioBar();
-  clearNode($app);
-
-  const panel = el("div", { className: "bookmarks-view", role: "region", "aria-label": "북마크 목록" });
-  const tree = el("ul", { id: "bookmarks-view-tree", role: "tree", className: "bm-tree", "aria-label": "북마크 목록" });
-  panel.appendChild(tree);
-  $app.appendChild(panel);
-  collapseReadingFolder();
-  renderBookmarkTree(tree);
+  renderBookmarkTree();
+  refreshBookmarkHeaderBtn();
 }
 
 // Returns all currently visible treeitems in DOM order (skips children of collapsed folders)
@@ -758,5 +711,5 @@ $bookmarkDrawerBody.addEventListener("keydown", (e) => {
 
 export {
   initBookmarkTree,
-  renderBookmarkTree, _rerenderActiveBookmarkTree, renderBookmarksView, collapseReadingFolder,
+  renderBookmarkTree, _rerenderActiveBookmarkTree, collapseReadingFolder,
 };

@@ -81,7 +81,7 @@ function headerNavCtx() {
       removeAttribute: (k) => attrs.delete(k),
     };
   };
-  const links = [link("home"), link("bible"), link("calendar"), link("bookmarks")];
+  const links = [link("home"), link("bible"), link("calendar")];
   const ctx = { document: { querySelectorAll: (sel) => (sel === "#header-nav [data-nav]" ? links : []) } };
   vm.createContext(ctx);
   vm.runInContext(extractBlock("HEADER_NAV"), ctx, { filename: "tabbar-header-nav.js" });
@@ -101,8 +101,8 @@ test("syncHeaderNav: 홈과 설정(탭 바의 home)은 「홈」 탭(ADR-090 §1
   assert.deepEqual(current(), ["home"]);
 });
 
-test("syncHeaderNav: 그 밖의 화면은 「성서」 탭 — 검색 결과, 큰 화면에서 성서 목록 위에 여는 북마크도. 「북마크」 단추는 표시하지 않는다", () => {
-  for (const active of ["bible", "search", "bookmarks"]) {
+test("syncHeaderNav: 그 밖의 화면은 「성서」 탭 — 검색 결과도(ADR-096 §6: 북마크 탭은 없다)", () => {
+  for (const active of ["bible", "search"]) {
     const { syncHeaderNav, current } = headerNavCtx();
     syncHeaderNav(active);
     assert.deepEqual(current(), ["bible"], active);

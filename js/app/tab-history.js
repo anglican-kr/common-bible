@@ -32,16 +32,16 @@ window.tabHistory = (() => {
   // ── BEGIN TABOF ── (tests/unit/tab-history.test.js 가 슬라이스해 검증)
   /**
    * 전체 경로(pathname[+search])가 어느 탭에 속하는지 분류한다(ADR-090 §2). 첫 세그먼트만 본다 — 「/」(홈)와 /settings 는 홈 탭,
-   * /search·/bookmarks 는 각 탭, /calendar·/lectionary 는 캘린더 탭(ADR-038 §1 · §3 — 전례독서 뷰는 날짜 탐색의 하위 화면이라
-   * 캘린더 소속), 그 외(/<division>, /<book>/<chapter>, /read …)는 모두 성서 탭(읽기 스택).
+   * /search 는 검색 탭, /calendar·/lectionary 는 캘린더 탭(ADR-038 §1 · §3 — 전례독서 뷰는 날짜 탐색의 하위 화면이라
+   * 캘린더 소속), 그 외(/<division>, /<book>/<chapter>, /read …)는 모두 성서 탭(읽기 스택). 북마크 탭은 없다(ADR-096 §6):
+   * /bookmarks 는 성서 목록 위에 목록을 여는 주소라 성서 탭이다.
    * @param {string} path
-   * @returns {"home"|"bible"|"search"|"bookmarks"|"calendar"}
+   * @returns {"home"|"bible"|"search"|"calendar"}
    */
   function tabOf(path) {
     const seg = path.replace(/^\//, "").split(/[/?#]/)[0];
     if (seg === "" || seg === "settings" || seg === "profile") return "home";
     if (seg === "search") return "search";
-    if (seg === "bookmarks") return "bookmarks";
     if (seg === "calendar" || seg === "lectionary") return "calendar";
     return "bible";
   }
@@ -92,8 +92,8 @@ window.tabHistory = (() => {
   // ── BEGIN UPDATE_RESTORE ── (tests/unit/tab-history.test.js 가 슬라이스해 검증)
   // ADR-067 §4 — 업데이트로 화면을 다시 불러오기 직전에 보던 주소, 탭마다 마지막 화면, 화면마다 기억한 스크롤을 sessionStorage에
   // 한 번 적고, 다시 불러온 화면이 읽고 지운다. 주소가 다르거나(다른 화면에서 읽음) 형식이 맞지 않으면 아무것도 되살리지 않는다.
-  // 옛 버전이 적은 설정 탭(`settings`)의 기억은 읽지 않는다(ADR-090 §3)
-  const UPDATE_RESTORE_TABS = /** @type {const} */ (["home", "bible", "search", "bookmarks", "calendar"]);
+  // 옛 버전이 적은 설정 탭(`settings`)과 북마크 탭(`bookmarks`)의 기억은 읽지 않는다(ADR-090 §3, ADR-096 §6)
+  const UPDATE_RESTORE_TABS = /** @type {const} */ (["home", "bible", "search", "calendar"]);
   // Scroll entries kept in the snapshot. The addresses the reload opens or a tab returns to are always kept; the rest
   // of the room goes to the most recently used others (scrollMemory is in order of use: onRouteStart re-inserts).
   const UPDATE_RESTORE_SCROLL_MAX = 50;
@@ -107,7 +107,7 @@ window.tabHistory = (() => {
    * @param {boolean} restore  whether the reload should bring back `path`'s scroll. False while a route is drawing: the
    *   user reached that address by a link, which never restores (ADR-031 §1). False too before the page drew its first
    *   screen, unless an update reopened it to restore that address: the user has just opened it.
-   * @param {Record<"home"|"bible"|"search"|"bookmarks"|"calendar", string>} lastPaths
+   * @param {Record<"home"|"bible"|"search"|"calendar", string>} lastPaths
    * @param {[string, number][]} scrollEntries  oldest use first
    * @param {boolean} [seen]  whether `path`'s screen was drawn, and its visit sent, before the reload. The reload then
    *   sends no second visit for it (ADR-067 §4). False while a route is drawing: that screen's visit is still owed,
@@ -130,7 +130,7 @@ window.tabHistory = (() => {
   /**
    * @param {string | null} raw
    * @param {string} currentPath  this page's address
-   * @returns {{ restore: boolean, seen: boolean, first: boolean, tabs: Partial<Record<"home"|"bible"|"search"|"bookmarks"|"calendar", string>>, scroll: [string, number][] } | null}
+   * @returns {{ restore: boolean, seen: boolean, first: boolean, tabs: Partial<Record<"home"|"bible"|"search"|"calendar", string>>, scroll: [string, number][] } | null}
    */
   function parseUpdateRestore(raw, currentPath) {
     if (raw == null) return null;
@@ -138,7 +138,7 @@ window.tabHistory = (() => {
     let data;
     try { data = JSON.parse(raw); } catch { return null; }
     if (!data || typeof data !== "object" || data.v !== 1 || data.path !== currentPath) return null;
-    /** @type {Partial<Record<"home"|"bible"|"search"|"bookmarks"|"calendar", string>>} */
+    /** @type {Partial<Record<"home"|"bible"|"search"|"calendar", string>>} */
     const tabs = {};
     const given = data.tabs && typeof data.tabs === "object" ? data.tabs : {};
     for (const tab of UPDATE_RESTORE_TABS) {
@@ -167,14 +167,13 @@ window.tabHistory = (() => {
   // 시작한다. 저장한 값이 없으면 이번 달이고, 작은 화면에서는 같은 주소가 오늘 줄의 목록으로 열린다(ADR-058 §1). 모듈 스크립트는 문서
   // 순서로 실행되므로 storage.js가 먼저다.
   let lastCalendarView = window.appStorage?.loadCalendarLastView() ?? "/calendar";
-  /** @type {Record<"home"|"bible"|"search"|"bookmarks"|"calendar", string>} */
+  /** @type {Record<"home"|"bible"|"search"|"calendar", string>} */
   const lastPathForTab = {
     // 홈 탭은 늘 홈으로 가므로(ADR-090 §3) 이 값을 쓰지 않는다. 업데이트로 다시 불러올 때 함께 적을 뿐이다
     home: "/",
     // 본 성서 화면이 없으면 비어 있고, 성서 탭은 성서 목록의 첫 구분으로 간다(tabbar.js)
     bible: "",
     search: "/search",
-    bookmarks: "/bookmarks",
     // 다른 탭에서 캘린더 탭을 누르면 이 화면으로 돌아온다(ADR-038 §1). 전례독서(/lectionary/…)를 보다 다른 탭에 다녀오면 그 독서
     // 화면이다 — 홈 탭이 읽던 장으로 돌아오는 것과 같다. 전례독서는 앱을 쓰는 동안만 기억하고, 앱을 다시 열면 마지막 캘린더 보기다.
     calendar: lastCalendarView,
@@ -396,7 +395,7 @@ window.tabHistory = (() => {
   /**
    * 해당 탭이 마지막으로 본 경로. tabbar.js 의 홈/검색 진입이 정적 href 대신 이 값으로
    * 라우팅해 위치를 복원한다.
-   * @param {"home"|"bible"|"search"|"bookmarks"|"calendar"} tab
+   * @param {"home"|"bible"|"search"|"calendar"} tab
    * @returns {string}
    */
   function lastPath(tab) {
