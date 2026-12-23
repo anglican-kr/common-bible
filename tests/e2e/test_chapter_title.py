@@ -264,3 +264,58 @@ def test_다른_화면에_다녀와_다시_연_장은_지난번에_읽은_기록
     page.wait_for_selector("#app .book-list")
     page.evaluate("() => window.navigate('/gen/6')")
     page.wait_for_selector(".chapter-last-read:not([hidden])")
+
+
+# ── ⑥ 단축키 — 장 고르기 패널은 뒤를 막지 않아 「/」, 「?」, 스페이스 키가 동작한다(ADR-091 §8, #1065) ──
+
+def _open_picker_with_audio(open_page, viewport, touch):
+    from .test_audio import _STUB_AUDIO
+    page = open_page("/gen/12", viewport, touch=touch, init=_STUB_AUDIO)
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
+    return page
+
+
+def _picker_open(page):
+    return page.evaluate("() => !document.querySelector('.chapter-popover').hidden")
+
+
+def _space_plays(page):
+    from .test_audio_continuous import _NATURAL_PLAYER
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("() => document.activeElement?.blur()")
+    page.locator("body").press(" ")
+    page.wait_for_timeout(300)
+    return page.evaluate("() => window.__audio.paused") is False
+
+
+def test_큰_화면에서_장_고르기_패널이_열린_채_단축키가_동작하고_패널은_열린_채로_있다(open_page):
+    """⑥ 큰 화면: 장 고르기 패널이 열린 채 「/」는 위 막대의 검색 창으로, 「?」는 검색 방법으로 간다. 패널 안의 장 링크에 포커스가
+    있어도 「/」가 동작한다. 스페이스 키는 재생을 바꾼다. 그동안 패널은 열린 채로 있고 장도 그대로다."""
+    page = _open_picker_with_audio(open_page, PC, False)
+    for key, row in (("/", ".search-book-row"), ("?", ".search-guide-head")):
+        page.evaluate("() => document.activeElement?.blur()")
+        page.locator("body").press(key)
+        assert page.evaluate("document.activeElement.id") == "search-input"
+        page.wait_for_selector(f"#search-panel:not([hidden]) {row}", timeout=5_000)
+        assert _picker_open(page)
+    page.evaluate("() => document.activeElement?.blur()")
+    page.locator(".chapter-popover .popover-item.current").focus()
+    page.keyboard.press("/")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    assert _picker_open(page)
+    assert _space_plays(page)
+    assert _picker_open(page)
+    assert page.evaluate("() => location.pathname") == "/gen/12"
+
+
+@pytest.mark.parametrize("key", ["/", "?"])
+def test_휴대폰에서_장_고르기_패널이_열린_채_단축키가_동작한다(open_page, key):
+    """⑥ 휴대폰(키보드를 붙인 경우): 패널이 열린 채 스페이스 키는 재생을 바꾸고 패널은 열린 채로 있다. 「/」와 「?」는 휴대폰 배치의
+    길대로 검색 화면의 입력 칸으로 간다. 패널 안의 장 링크에 포커스가 있어도 같다."""
+    page = _open_picker_with_audio(open_page, PHONE, True)
+    assert _space_plays(page)
+    assert _picker_open(page)
+    page.locator(".chapter-popover .popover-item.current").focus()
+    page.keyboard.press(key)
+    page.wait_for_function("() => document.activeElement?.id === 'search-inpage-input'", timeout=5_000)
