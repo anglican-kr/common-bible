@@ -8212,8 +8212,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 #chapter-ribbon .ribbon-shape { fill: currentColor; }
 @media (min-width: 700px) and (min-height: 600px) {
-  /* A window as narrow as the column puts its edge there: the ribbon then stays 2px inside it. */
-  #chapter-ribbon { --ribbon-right: max(2px, max(0px, 100% - var(--max-width)) / 2 + var(--ribbon-inset)); }
+  /* A window as narrow as the column puts its edge there: the ribbon then stays as far in as its 44px target needs, or the
+     target would stick out of the window and widen the page. */
+  #chapter-ribbon { --ribbon-right: max((var(--touch-target) - var(--ribbon-w)) / 2, max(0px, 100% - var(--max-width)) / 2 + var(--ribbon-inset)); }
 }
 #chapter-ribbon[aria-pressed="true"] { color: var(--text); }
 #chapter-ribbon:focus-visible {

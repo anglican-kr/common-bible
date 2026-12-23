@@ -57,6 +57,7 @@ title: "feat: 큰 화면의 패널과 팝오버가 나타나고 사라지는 움
 
 - 유닛: `node --test tests/unit/*.test.js` 통과, `npm run typecheck` 통과. `overlay.test.js`에 `sidePanel exit` 4개(나가는 동안 `inert`와 숨기기, 도중에 다시 열기, 한도 시간과 움직임이 없을 때, 시트의 `closeTransition`).
 - 데이터는 이 브랜치가 고정한 데이터 서브모듈 803a6b8(2026-12-21)로 돌렸다.
+- 패널과 팝오버를 쓰는 e2e 15개 파일(`test_side_panel`, `test_profile_menu`, `test_confirm_dialogs`, `test_settings`, 북마크 시험 7개, `test_cite_sheet`, `test_top_bar`, `test_update_dialog`, `test_search`)과 `test_calendar_view.py`의 날짜 고르기 9개. 실패한 것은 고친 뒤 다시 돌렸다. 확인 창의 크기를 재는 시험은 커지는 움직임이 끝난 뒤에 재게 했다(`_settled`). 좁은 큰 창(700px)에서 리본의 누르는 자리가 창 밖으로 13px 나가 페이지가 넓어진 것을 `test_top_bar`가 잡아, 누르는 자리가 창 안에 남게 했다. `test_settings.py`의 `test_escape_on_the_mobile_settings_view_closes_the_open_description`은 `origin/release/3.0`(a5eb087)에서도 실패한다(「백업 및 동기화 안내」가 Esc로 닫히지 않는다). 이 PR과 상관없다.
 - e2e(`pyenv exec python -m pytest`, 포트 8191의 사본): `test_side_panel.py`의 새 시험 11개(두 열의 읽기 칸 자리, 리본과 패널의 틈, 성서 목록의 가운데 1180px과 1330px, ⑩ 두 열의 움직임과 읽던 자리, 월간 표의 맨 위 주, 닫히는 패널의 `inert`와 포커스, 도중에 다시 열기와 바꾸기, 「동작 줄이기」, 태블릿 돌리기, ⑪ 팝오버, 확인 창, 검색 도우미).
 - 측정 스크립트로 고친 뒤를 다시 쟀다(위 표). 두 열에서 화면과 패널이 같은 프레임 수(15-16)로 움직였다.
 
