@@ -494,8 +494,8 @@ test("one rite switch replaces the eucharist and office rows (ADR-086 §1)", () 
   assert.ok(at > 0);
   const row = SOURCE.slice(SOURCE.lastIndexOf("makeToggleRow({", at), SOURCE.indexOf("}));", at));
   assert.match(row, /checked: loadOfficeBody\(\) === "rite"/);
-  assert.match(row, /"감사성찬례와 성무일과를 예식문 전체로"/);
-  assert.match(row, /"본기도와 독서만"/);
+  // 줄 아래 안내 글은 없다(사용자 결정 2026-12-23, ADR-093 §6)
+  assert.doesNotMatch(row, /getCaption/);
   assert.match(row, /saveOfficeBody\(on \? "rite" : "readings"\)/);
   assert.ok(!/EucharistBody|EUCHARIST_BODIES/.test(SOURCE));
 });
