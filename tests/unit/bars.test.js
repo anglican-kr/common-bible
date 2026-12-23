@@ -572,7 +572,7 @@ function watcherClock({ busy = () => false, tried = () => false } = {}) {
   return { later, to, reloads, set: (s) => { state = s; } };
 }
 
-test("statusBarWatcher: 가로로 돌린 1.5초 뒤가 세로로 돌아오는 0.3초에 걸려도 다시 불러오지 않는다 — 2026-12-23 아이폰 진단, #1031", () => {
+test("statusBarWatcher: 가로로 돌린 1.5초 뒤가 세로로 돌아오는 0.3초 안이어도 다시 불러오지 않는다 — 2026-12-23 아이폰 진단, #1031", () => {
   const w = watcherClock();
   w.later();                     // 앱을 연 때. 1.5초에 평소 값을 잰다
   w.to(3000);
