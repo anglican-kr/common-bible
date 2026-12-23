@@ -807,16 +807,22 @@ def test_propers_sheet_320(browser):
 
 
 def test_propers_sheet_is_a_side_panel_on_desktop(desktop_context):
-    """큰 화면에서는 떠 있는 오른쪽 패널로 열린다(인용 패널과 같다). 창의 오른쪽과 아래 가장자리에서 12px, 제목 줄 아래 12px에서 시작한다
-    (ADR-097 §3)."""
+    """큰 화면에서는 떠 있는 오른쪽 패널로 열린다(인용 패널과 같다). 창의 아래 가장자리에서 12px, 제목 줄 아래 12px에서 시작한다(ADR-097 §3).
+    오른쪽 가장자리와의 거리는 두 열의 배치를 따른다(ADR-097 §4, #1059). 기본 창 폭 1280px은 화면과 패널의 묶음이 창의 가운데에 서는
+    구간(1257px부터)이라, 패널은 화면의 왼쪽 여백만큼 떨어진다(1280px에서 약 23.5px). 12px은 묶음이 들어가지 않거나 화면이 그 자리에 있을
+    때다."""
     page = desktop_context.new_page()
     _open_rite(page, f"{DAY}?rite=1")
     _open_sheet(page, "절기에 맞는 다른 축복문")
     page.wait_for_function("s => document.querySelector(s).getAnimations().every((a) => a.playState === 'finished')", arg=SHEET)
     place = page.evaluate("""s => { const p = document.querySelector(s).getBoundingClientRect();
         const bar = document.getElementById('sticky-group').getBoundingClientRect();
-        return { right: innerWidth - p.right, top: p.top - bar.bottom, bottom: innerHeight - p.bottom, width: p.width, window: innerWidth }; }""", SHEET)
-    assert abs(place["right"] - 12) <= 1 and abs(place["top"] - 12) <= 2 and abs(place["bottom"] - 12) <= 1, place
+        const root = document.documentElement;
+        return { right: innerWidth - p.right, top: p.top - bar.bottom, bottom: innerHeight - p.bottom, width: p.width, window: innerWidth,
+                 mode: root.dataset.twoCol, edge: parseFloat(getComputedStyle(root).getPropertyValue('--two-col-panel-right')),
+                 appLeft: document.getElementById('app').getBoundingClientRect().left }; }""", SHEET)
+    assert place["mode"] == "bundle" and abs(place["right"] - place["edge"]) <= 1 and abs(place["edge"] - place["appLeft"]) <= 1, place
+    assert place["edge"] >= 12 and abs(place["top"] - 12) <= 2 and abs(place["bottom"] - 12) <= 1, place
     assert place["width"] < place["window"] / 2, place
     assert page.locator("#propers-sheet-handle").is_hidden()
     assert page.inner_text("#propers-sheet-title") == "축복문"
