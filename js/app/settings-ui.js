@@ -1490,7 +1490,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @param {string} msg @param {boolean} [keepPlace] */
   async function redrawThenAnnounce(msg, keepPlace = false) {
     if (keepPlace) window.dispatchEvent(new Event("settings:before-redraw"));
-    const drawing = route();
+    // The same address is drawn again: the large layout's settings panel, which does not block the screen it changes,
+    // stays open over it (ADR-097 §5). A blocking window is closed as before.
+    const drawing = route({ keepNonBlocking: true });
     const seq = window.routeSeq?.();
     await drawing;
     if (window.routeSeq?.() === seq) announce(msg);

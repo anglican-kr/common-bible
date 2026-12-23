@@ -334,12 +334,14 @@ const drawerOverlay = createOverlay({
     // 목록이 열린 동안 리본을 숨긴다(ADR-096 §1). 두 열의 패널은 본문 옆에 있으므로 그대로 둔다(ADR-097 §7). 두 열이 아닌 큰 화면의
     // 패널은 읽기 칸의 오른쪽 위를 덮어 리본이 패널의 모서리 위에 걸린다
     document.body.classList.toggle("bm-list-open", drawerOverlay.sideMode !== "dock");
+    // The list is open, in any of its forms (bookmark-select.js gives focus back into it when the select mode ends).
+    document.body.classList.add("bm-list-shown");
     if (_bookmarkDrawerCloseTimer) { clearTimeout(_bookmarkDrawerCloseTimer); _bookmarkDrawerCloseTimer = null; }
     $bookmarkDrawer.classList.remove("drawer-closing"); // cancel any in-flight close anim
     if (!drawerOverlay.sideMode) lockPage();
   },
   onClose: () => {
-    document.body.classList.remove("bm-list-open");
+    document.body.classList.remove("bm-list-open", "bm-list-shown");
     closeSwipedRow(null);
     // The select mode lives in the list: closing the list ends it (ADR-096 §5).
     exitBookmarkSelectMode();

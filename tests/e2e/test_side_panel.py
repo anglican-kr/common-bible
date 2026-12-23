@@ -538,3 +538,22 @@ def test_one_escape_closes_the_profile_menu_above_the_settings_panel_only(browse
     page.wait_for_timeout(300)
     assert page.locator(SETTINGS).is_hidden()
     ctx.close()
+
+
+def test_ending_the_select_mode_in_the_two_column_panel_keeps_focus_in_it(browser):
+    """§9: 두 열의 북마크 패널에서 선택 모드를 끝내면 포커스가 패널의 「더 보기」로 돌아간다(문서의 맨 앞으로 빠지지 않는다)."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    page.click("#chapter-ribbon")   # 목록에 줄이 하나는 있어야 선택 모드가 뜻이 있다
+    page.wait_for_timeout(300)
+    _open_list(page)
+    page.click(f"{DRAWER} [aria-label='더 보기']")
+    page.get_by_role("menuitem", name="선택", exact=True).click()
+    page.wait_for_function("() => document.body.classList.contains('bm-select-active')")
+    page.keyboard.press("Escape")
+    page.wait_for_function("() => !document.body.classList.contains('bm-select-active')")
+    page.wait_for_timeout(200)
+    assert page.locator(DRAWER).is_visible()
+    assert page.evaluate("(s) => document.querySelector(s).contains(document.activeElement)", DRAWER)
+    ctx.close()

@@ -180,9 +180,10 @@ function enterBookmarkSelectMode() {
 function exitBookmarkSelectMode() {
   if (!_bmSelectMode) return;
   // The focused control (전체 선택, a button of the bar) hides with the mode. While the list stays open, focus goes to
-  // 「더 보기」 that shows again. A closing list gives focus back itself (body.bm-list-open is gone by then).
+  // 「더 보기」 that shows again. A closing list gives focus back itself (body.bm-list-shown is gone by then). Not
+  // bm-list-open: that one only hides the ribbon, and the two-column panel leaves the ribbon shown (ADR-097 §7).
   const drawer = document.getElementById("bookmark-drawer");
-  const refocus = document.body.classList.contains("bm-list-open")
+  const refocus = document.body.classList.contains("bm-list-shown")
     && (!drawer?.contains(document.activeElement) || !!document.activeElement?.closest("#bm-select-bar, .bm-select-allbtn"));
   _bmSelectMode = false;
   _bmSelected.clear();

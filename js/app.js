@@ -96,9 +96,17 @@ document.addEventListener("keydown", (e) => {
     // Fold buttons that keep their own state (the rite parts and the reading list, ADR-086 §6, and the titles in the
     // propers sheet, §9) are not popups: Escape must not flip them, or every rite part shows a folded chevron and focus
     // jumps to the last one.
+    // A trigger whose panel is still open (a right panel beside the screen, ADR-097 §9, which this key left open because
+    // focus was elsewhere) keeps its state and does not take focus.
     /** @type {NodeListOf<HTMLElement>} */ (
       document.querySelectorAll("[aria-expanded='true']:not(.rite-part-fold):not(.lect-cards-fold):not(.propers-toggle)")
-    ).forEach((b) => { b.setAttribute("aria-expanded", "false"); b.focus(); });
+    ).forEach((b) => {
+      const controls = b.getAttribute("aria-controls");
+      const panel = controls ? document.getElementById(controls) : null;
+      if (panel && !panel.hidden) return;
+      b.setAttribute("aria-expanded", "false");
+      b.focus();
+    });
   }
   // Space to toggle audio playback (when not in an input/button). Audio
   // Player state lives in views.js (Phase 7b) — read via window
