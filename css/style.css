@@ -191,6 +191,9 @@
   --bm-row-icon: 1.6rem;
   /* 목록 행 높이. min-height로 쓰고 세로 패딩을 작게(--space-1) 두어 이 값이 곧 행 높이다(두 줄 약 52px과 여백) */
   --list-row-h: 3.5rem;
+  /* 설정 카드의 줄 높이(#1070). iOS 설정의 한 줄(52pt)과 같다. 줄의 위아래 여백(--space-2)과 함께 쓰고, 이름이 두 줄이거나 아래 줄이
+     있으면 줄이 늘어난다 */
+  --settings-row-h: 52px;
 
   /* ── Motion ── */
   --duration-instant: 0.1s;
@@ -233,8 +236,7 @@
   --switch-off-track: #d6d2cc;
   --switch-m3-outline: #79747e;
   --switch-m3-off-thumb: #79747e;
-  --switch-desktop-off-track: #cdcdd5;
-  --switch-desktop-outline: #b5b5be;
+  --switch-android-off-track: #cdcdd5;
 }
 /* The large layout's reading column is 44rem: 792px at the default 18px, 760px of text, about 42 letters a line (user
    decision 2026-12-23, issue #1052, ADR-055 §2). The phone, upright or turned, keeps 40rem. */
@@ -283,8 +285,7 @@
   --switch-off-track: #57555f;
   --switch-m3-outline: #938f99;
   --switch-m3-off-thumb: #cfcad6;
-  --switch-desktop-off-track: #4b4953;
-  --switch-desktop-outline: #65626d;
+  --switch-android-off-track: #4b4953;
 }
 
 /* ── 절기의 바탕 (ADR-088 §1, §2, 값은 DESIGN.md §2) ──
@@ -2769,14 +2770,16 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   left: -0.3em;
   right: calc(-1 * var(--space-3));
   top: 50%;
-  height: min(var(--touch-target), calc(var(--leading-relaxed) * 1em + 2 * var(--space-1)));
+  height: min(var(--touch-target), calc(var(--leading-relaxed) * 1em + 2 * var(--space-2)));
   transform: translateY(-50%);
 }
 
 .drive-info-icon { width: 1.1em; height: 1.1em; }
 
+/* The row above already ends in its own --space-2, so the description sits 8px under it and 12px over the next line
+   (#1070). */
 .settings-drive-info-row {
-  padding: var(--space-2) 0 var(--space-1) var(--space-1);
+  padding: 0 0 var(--space-3) var(--space-1);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -2812,7 +2815,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 /* Unfinished 「파일도 삭제」: a lasting line under the drive row, since the snackbar is gone in seconds. */
 .settings-drive-note {
   margin: 0;
-  padding: 0 0 var(--space-1);
+  padding: 0 0 var(--space-3);   /* 12px over the next line, as the ⓘ description (#1070) */
   font-size: var(--font-xs);
   line-height: var(--leading-normal);
   color: var(--text-secondary);
@@ -2947,7 +2950,8 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-1) 0;
+  min-height: var(--settings-row-h);
+  padding: var(--space-2) 0;
   /* Wraps at large font sizes; the control group's margin-left: auto keeps it right-aligned on its own line. */
   flex-wrap: wrap;
 }
@@ -2960,17 +2964,21 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   font-size: var(--font-base);
   color: var(--text);
   min-width: 5em;
+  /* A name wraps between words, never inside one: the grid rows' names (「드라이브 확인」 at 320px and 24px text) as the
+     toggle names (#1048). */
+  word-break: keep-all;
 }
 
-/* 묶음마다 카드 하나(ADR-092 §5): 묶음의 이름은 카드 위, 카드 안의 줄 사이에는 가는 선이다. 줄의 위아래 여백은 그대로라
-   ⓘ 단추의 누르는 영역(ADR-041 §7)도 그대로다. 숨긴 줄은 선을 세지 않는다. */
+/* 묶음마다 카드 하나(ADR-092 §5): 묶음의 이름은 카드 위, 카드 안의 줄 사이에는 가는 선이다. 숨긴 줄은 선을 세지 않는다.
+   간격은 iOS 설정을 따른다(#1070): 줄 52px, 카드의 좌우 안쪽 16px, 묶음 사이 32px. 묶음의 이름은 카드 안의 글과 같은 자리에서
+   시작한다. */
 .settings-section + .settings-section {
-  margin-top: var(--space-4);
+  margin-top: var(--space-8);
 }
 
 .settings-section-title {
-  margin: 0 0 var(--space-1);
-  padding: 0 var(--space-3);
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-4);
   font-size: var(--font-xs);
   font-weight: 600;
   line-height: var(--leading-tight);
@@ -2978,9 +2986,16 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 }
 
 .settings-card {
-  padding: var(--space-1) var(--space-3);
+  padding: 0 var(--space-4);
   background: var(--bg-card);
   border-radius: var(--radius-xl);
+}
+/* Under 360px the 16px inset would drop 「세례명」, 「글자 크기」 and 「테마」's controls below the name at 16px text (320px:
+   256px for a 5em name, the gap and an 11rem control), and at 24px text the 11rem (264px) controls would overflow the
+   row. The 12px of before #1070 keeps them on one line and inside the card. */
+@media (max-width: 359px) {
+  .settings-card { padding-inline: var(--space-3); }
+  .settings-section-title { padding-inline: var(--space-3); }
 }
 .settings-card > .settings-row:not([hidden]) ~ .settings-row:not([hidden]) {
   border-top: 1px solid var(--border);
@@ -3305,11 +3320,11 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 }
 /* 「해 질 때 저녁기도」 and 「오프라인 저장」 (#1048): the text sits in the name's cell, so a long one (a failure, 320px)
    makes the cell taller. The switch stays on the name's first line, as when the text went across the row below: the
-   line is the label's font size × --leading-relaxed, and the switch (31-32px, the os-* rules) is centred on it. */
+   line is the label's font size × --leading-relaxed, and the switch (--switch-h, 28px or Android's 32px) is centred on it. */
 .sunset-row .switch,
 .offline-row .switch {
   align-self: start;
-  margin-top: max(0px, calc((var(--font-base) * var(--leading-relaxed) - 31px) / 2));
+  margin-top: max(0px, calc((var(--font-base) * var(--leading-relaxed) - var(--switch-h)) / 2));
 }
 .offline-caption { line-height: var(--leading-normal); }
 .offline-caption--warn { color: var(--danger-text); }
@@ -3336,12 +3351,16 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 .offline-progress--paused::-webkit-progress-value { background: var(--text-tertiary); }
 .offline-progress--paused::-moz-progress-bar { background: var(--text-tertiary); }
 
-/* Switch shell, sized per OS below. The input is an invisible overlay that keeps native focus and checked
-   semantics; the track and thumb draw the switch. */
+/* Switch shell. The input is an invisible overlay that keeps native focus and checked semantics; the track and thumb
+   draw the switch. iOS and PC share one look, iOS 26's (#1070); Android keeps Material 3 (below). */
 .switch {
+  --switch-w: 63px;
+  --switch-h: 28px;
   position: relative;
   display: inline-block;
   flex-shrink: 0;
+  width: var(--switch-w);
+  height: var(--switch-h);
   /* Nudge down so a single-line label optically centres against the switch. */
   margin-top: 0.05rem;
 }
@@ -3354,7 +3373,8 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   margin: 0;
   opacity: 0;
   cursor: pointer;
-  z-index: 1;
+  /* Over the thumb, which sits over the track's marks. */
+  z-index: 2;
 }
 
 .switch-track {
@@ -3368,8 +3388,9 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 
 .switch-thumb {
   position: absolute;
+  z-index: 1;
   background: #fff;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   transition: transform var(--duration-base) ease, width var(--duration-base) ease, height var(--duration-base) ease, background var(--duration-base) ease;
 }
 
@@ -3382,26 +3403,61 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   outline-offset: 2px;
 }
 
-/* iOS: UISwitch look. */
-.os-ios .switch { width: 51px; height: 31px; }
-.os-ios .switch-track { border-radius: var(--radius-pill); }
-.os-ios .switch-thumb {
+/* iOS and PC (#1070, iOS 26): a 63×28 pill with a 38×24 pill thumb 2px in; the thumb travels 21px. 「I」 on the left
+   of the on track and 「O」 on the right of the off track, as iOS's 「On/Off Labels」 draws them, always shown (사용자 결정
+   2026-12-24): the thumb covers the other one. Lines and a ring, not letters, so a chosen font (#1058) can't reshape
+   them. They are part of the aria-hidden track; the state is the input's aria-checked. */
+:is(.os-ios, .os-desktop) .switch-thumb {
   top: 2px;
   left: 2px;
-  width: 27px;
-  height: 27px;
+  width: 38px;
+  height: 24px;
   box-shadow: var(--shadow-1);
 }
-.os-ios .switch-input:checked + .switch-track .switch-thumb {
-  transform: translateX(20px);
+:is(.os-ios, .os-desktop) .switch-input:checked + .switch-track .switch-thumb {
+  transform: translateX(21px);
+}
+:is(.os-ios, .os-desktop) .switch-track::before,
+:is(.os-ios, .os-desktop) .switch-track::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+/* 「I」: 1.5×10px, centred 14px from the left. --on-solid on --accent: 10.6:1 light, 8.0:1 dark. */
+:is(.os-ios, .os-desktop) .switch-track::before {
+  left: 13.25px;
+  width: 1.5px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--on-solid);
+}
+/* 「O」: a 9px ring of 1.5px, centred 14px from the right. --text-secondary on --switch-off-track: 4.9:1 light, 3.3:1 dark. */
+:is(.os-ios, .os-desktop) .switch-track::after {
+  right: 9.5px;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: 50%;
+}
+/* Pressed: the thumb stretches toward the middle, as iOS's does; checked keeps its right edge. */
+:is(.os-ios, .os-desktop) .switch-input:active + .switch-track .switch-thumb { width: 44px; }
+:is(.os-ios, .os-desktop) .switch-input:checked:active + .switch-track .switch-thumb { transform: translateX(15px); }
+/* PC: the pointer over a switch darkens (dark: lightens) its track a little; the thumb stays white. */
+@media (hover: hover) {
+  .os-desktop .switch:hover .switch-track {
+    box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text) 8%, transparent);
+  }
 }
 
 /* Android: Material 3 Expressive. The cubic-bezier gives the slide a small spring overshoot; the track stays a
-   pill (M3E shape morphing does not apply to Switch). */
-.os-android .switch { width: 52px; height: 32px; }
+   pill (M3E shape morphing does not apply to Switch). No marks: Material's off state already differs in shape (an
+   outlined track and a grey thumb), not only in colour (#1070). */
+.os-android .switch { --switch-w: 52px; --switch-h: 32px; }
 .os-android .switch-track {
   border-radius: var(--radius-xl);
-  background: var(--switch-desktop-off-track);
+  background: var(--switch-android-off-track);
   border: 1.5px solid var(--switch-m3-outline);
 }
 .os-android .switch-thumb {
@@ -3425,38 +3481,27 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   background: #fff;
 }
 
-/* Desktop: OFF keeps the M3 grey thumb so the toggle reads as a switch, not an indicator dot. */
-.os-desktop .switch { width: 52px; height: 32px; }
-.os-desktop .switch-track {
-  border-radius: var(--radius-xl);
-  background: var(--switch-desktop-off-track);
-  border: 1px solid var(--switch-desktop-outline);
-}
-.os-desktop .switch-thumb {
-  top: 50%;
-  left: 0;
-  width: 20px;
-  height: 20px;
-  transform: translate(5px, -50%);
-  background: var(--switch-m3-off-thumb);
-  box-shadow: var(--shadow-1);
-}
-.os-desktop .switch-input:checked + .switch-track {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.os-desktop .switch-input:checked + .switch-track .switch-thumb {
-  transform: translate(26px, -50%);
-  background: #fff;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .switch-track,
   .switch-thumb,
-  .os-android .switch-thumb,
-  .os-desktop .switch-thumb {
+  .os-android .switch-thumb {
     transition: none;
   }
+}
+
+/* Forced colours (Windows high contrast) would paint the track and the thumb with the page colour and lose the switch:
+   draw it in system colours, the on track in Highlight. :root lifts each rule over the per-OS ones above (Android's
+   are as specific), so every look takes the system colours. */
+@media (forced-colors: active) {
+  .switch-track,
+  .switch-thumb { forced-color-adjust: none; }
+  :root .switch-track { background: Canvas; border: 1px solid ButtonText; }
+  :root .switch-thumb { background: ButtonText; box-shadow: none; }
+  :root .switch-input:checked + .switch-track { background: Highlight; border-color: Highlight; }
+  :root .switch-input:checked + .switch-track .switch-thumb { background: HighlightText; }
+  :root :is(.os-ios, .os-desktop) .switch-track::before { background: HighlightText; }
+  :root :is(.os-ios, .os-desktop) .switch-track::after { border-color: ButtonText; }
+  :root .switch-input:focus-visible + .switch-track { outline-color: Highlight; }
 }
 
 #page-title {
@@ -6814,7 +6859,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
   font-size: var(--font-xs);
   color: var(--text-secondary);
 }
-.settings-font-note { padding: 0 var(--space-4) var(--space-2); }
+/* In the settings card the note starts where the names do and, as the ⓘ description, sits 8px under its row (the row's
+   own padding) and 12px over the next line (#1070). */
+.settings-font-note { margin: 0; padding: 0 0 var(--space-3); }
 .type-font-note[hidden],
 .settings-font-note[hidden] { display: none; }
 .propers-group-h {
@@ -10317,6 +10364,8 @@ body.bm-select-active .bm-reading-folder a {
   overflow-wrap: anywhere;
 }
 .profile-edit-popover > .side-panel-body { padding: var(--space-4) var(--space-3); }
+/* Cards sit 32px apart, as the settings' groups (#1070); the photo and the note above keep the 16px gap. */
+:is(.profile-edit-card, .profile-edit-logout) + :is(.profile-edit-card, .profile-edit-logout) { margin-top: var(--space-4); }
 /* 줄의 이름(「이름」, 「Google 계정」)은 한 줄이고, 긴 이메일은 오른쪽 값이 접힌다. */
 .profile-edit-row > .settings-label,
 .profile-edit-label > .settings-label {
@@ -10391,7 +10440,6 @@ body.bm-select-active .bm-reading-folder a {
   color: var(--text-secondary);
 }
 .profile-edit-row {
-  min-height: var(--touch-target);
   flex-wrap: nowrap;
 }
 .profile-edit-label {
@@ -10434,8 +10482,8 @@ body.bm-select-active .bm-reading-folder a {
 .profile-edit-action { flex: 0 0 auto; min-width: 0; }
 /* 맨 아래의 「로그아웃」: 이 줄만 빨간 테두리다(디자인 「프로필 편집 화면」). */
 .profile-edit-logout {
-  min-height: var(--touch-target);
-  padding: var(--space-2) var(--space-3);
+  min-height: var(--settings-row-h);
+  padding: var(--space-2) var(--space-4);
   font-family: inherit;
   font-size: var(--font-base);
   text-align: left;
@@ -10451,6 +10499,10 @@ body.bm-select-active .bm-reading-folder a {
 }
 @media (hover: hover) {
   .profile-edit-logout:hover { background: var(--selected-tint); }
+}
+/* As the settings cards under 360px (#1070). */
+@media (max-width: 359px) {
+  .profile-edit-logout { padding-inline: var(--space-3); }
 }
 @media (max-width: 360px) {
   .profile-name-input { width: 8.5rem; flex-basis: 8.5rem; }
