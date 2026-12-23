@@ -56,10 +56,6 @@ function isOpenSelect(target) {
   return SUPPORTS_OPEN_SELECTOR && target instanceof HTMLSelectElement && target.matches(":open");
 }
 
-// The ⓘ buttons of the settings rows (settings-ui.js `makeInfoButton`) and of the lectionary tabs (lectionary.js
-// `buildTabInfo`). Escape closes their description even though it is the open panel the button controls.
-const INFO_BUTTON_SELECTOR = ".settings-drive-info-btn, .lect-info-btn";
-
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     // The list of an open <select> takes this key for itself: settings stay up for the next one (ADR-041 §9).
@@ -89,7 +85,7 @@ document.addEventListener("keydown", (e) => {
     // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's panel. Its
     // panel is a .settings-popover too, so it goes before the settings check below.
     if (window.closeProfileEdit?.()) return;
-    if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
+    if (document.querySelector(".settings-popover:not([hidden]):not(.side-panel-closing)")) { window.closeSettings?.(); return; }
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.
@@ -101,14 +97,14 @@ document.addEventListener("keydown", (e) => {
     // propers sheet, §9) are not popups: Escape must not flip them, or every rite part shows a folded chevron and focus
     // jumps to the last one.
     // A trigger whose panel is still open (a right panel beside the screen, ADR-097 §9, which this key left open because
-    // focus was elsewhere) keeps its state and does not take focus. An ⓘ description is the exception: its panel is the
-    // open description itself, which only this key or the ⓘ button closes (ADR-041 §7, #1048).
+    // focus was elsewhere) keeps its state and does not take focus.
     /** @type {NodeListOf<HTMLElement>} */ (
       document.querySelectorAll("[aria-expanded='true']:not(.rite-part-fold):not(.lect-cards-fold):not(.propers-toggle)")
     ).forEach((b) => {
       const controls = b.getAttribute("aria-controls");
       const panel = controls ? document.getElementById(controls) : null;
-      if (panel && !panel.hidden && !b.matches(INFO_BUTTON_SELECTOR)) return;
+      // Only a right panel: an open ⓘ description in the settings is visible too, and must fold (ADR-041 §7).
+      if (panel && !panel.hidden && panel.classList.contains("side-panel")) return;
       b.setAttribute("aria-expanded", "false");
       b.focus();
     });

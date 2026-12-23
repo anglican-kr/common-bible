@@ -202,27 +202,35 @@ def test_ribbon_tap_target_and_right_edge(browser, width):
 # Colors come back in any CSS syntax (rgb, oklch, color-mix); a 1×1 canvas turns each into sRGB bytes.
 _RIBBON_CONTRAST = """() => {
   const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  const rgb = (css) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1);
+  // `under`: a colour to paint first, so a translucent one is seen as it shows over it.
+  const rgb = (css, under) => { ctx.clearRect(0, 0, 1, 1);
+    if (under) { ctx.fillStyle = under; ctx.fillRect(0, 0, 1, 1); }
+    ctx.fillStyle = '#000'; ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1);
     return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
+  const alpha = (css) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1);
+    return ctx.getImageData(0, 0, 1, 1).data[3] / 255; };
   const lum = ([r, g, b]) => [r, g, b].map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; })
     .reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
   const probe = document.createElement('div');
   document.body.appendChild(probe);
   probe.style.backgroundColor = 'var(--bg)';
-  const bg = rgb(getComputedStyle(probe).backgroundColor);
+  const bgCss = getComputedStyle(probe).backgroundColor;
+  const bg = rgb(bgCss);
   probe.remove();
   const ribbon = document.getElementById('chapter-ribbon');
-  const fill = rgb(getComputedStyle(ribbon.querySelector('.ribbon-shape')).fill);
+  const css = getComputedStyle(ribbon.querySelector('.ribbon-shape')).fill;
+  const fill = rgb(css, bgCss);
   const [a, b] = [lum(fill), lum(bg)].sort((x, y) => y - x);
-  return { ratio: (a + 0.05) / (b + 0.05), fill, bg };
+  return { ratio: (a + 0.05) / (b + 0.05), fill, bg, alpha: alpha(css) };
 }"""
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("season", ["advent", "christmas", "lent", "easter", "ordinary", None])
 def test_empty_ribbon_fill_contrast(browser, theme, season):
-    """빈 리본은 옅은 회색으로 채우고, 바탕과의 대비는 절기마다와 종이 색에서 2:1 둘레(1.9-2.1)다(사용자 결정 2026-12-23, ADR-088 §6.
-    3:1 기준(WCAG 1.4.11)에는 못 미친다). 채운 리본은 빈 리본보다 4.5배 넘게 진해 밝기로도 뚜렷이 다르다."""
+    """빈 리본은 반투명한 회색이라 아래를 지나는 글자가 비친다(사용자 요청 2026-12-23). 맨 바탕 위에서 바탕과의 대비는 절기마다와 종이
+    색에서 2:1 둘레(1.9-2.1)다(사용자 결정 2026-12-23, ADR-088 §6. 3:1 기준(WCAG 1.4.11)에는 못 미친다). 채운 리본은 불투명하고, 빈 리본보다
+    4.5배 넘게 진해 밝기로도 뚜렷이 다르다."""
     ctx, page = _phone(browser)
     try:
         _open_chapter(page, "gen/1")
@@ -230,8 +238,10 @@ def test_empty_ribbon_fill_contrast(browser, theme, season):
             if (season) h.setAttribute('data-season', season); else h.removeAttribute('data-season'); }""", [theme, season])
         m = page.evaluate(_RIBBON_CONTRAST)
         assert 1.9 <= m["ratio"] <= 2.1, m
+        assert m["alpha"] < 0.5, m
         page.evaluate("() => document.getElementById('chapter-ribbon').setAttribute('aria-pressed', 'true')")
         full = page.evaluate(_RIBBON_CONTRAST)
+        assert full["alpha"] == 1, full
         lum = lambda c: sum(w * ((v / 255) / 12.92 if v / 255 <= 0.03928 else (((v / 255) + 0.055) / 1.055) ** 2.4)
                             for v, w in zip(c, (0.2126, 0.7152, 0.0722)))   # noqa: E731
         hi, lo = sorted([lum(full["fill"]), lum(m["fill"])], reverse=True)

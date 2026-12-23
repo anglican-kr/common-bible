@@ -252,7 +252,7 @@ def test_keyboard_opens_on_first_control_and_focus_is_not_trapped(browser):
         page.locator("#profile-menu .profile-menu-item[href='/settings']").focus()
         page.keyboard.press("Enter")
         page.wait_for_selector(".settings-popover:not([hidden])")
-        assert page.locator("#profile-menu").is_hidden()
+        page.locator("#profile-menu").wait_for(state="hidden")   # it fades out on the large layout (ADR-097 §11)
         assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경을 구약에 포함"
         assert page.get_attribute(".settings-popover", "role") == "region"
         assert page.get_attribute(".settings-popover", "aria-modal") is None
