@@ -44,7 +44,7 @@ function typeSheetOverlay() {
         panel.style.height = "";
       };
       panel.addEventListener("animationend", done, { once: true });
-      typeCloseTimer = setTimeout(done, 350);
+      typeCloseTimer = setTimeout(done, 500);   // fallback, past the large layout's 0.4s slide
     },
   });
   typeOverlay = overlay;

@@ -3546,7 +3546,7 @@ function propersSheetOverlay() {
         panel.style.width = "";
       };
       panel.addEventListener("animationend", done, { once: true });
-      propersCloseTimer = setTimeout(done, 350);
+      propersCloseTimer = setTimeout(done, 500);   // fallback, past the large layout's 0.4s slide
     },
   });
   propersOverlay = overlay;

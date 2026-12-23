@@ -236,6 +236,11 @@
   --switch-desktop-off-track: #cdcdd5;
   --switch-desktop-outline: #b5b5be;
 }
+/* The large layout's reading column is 44rem: 792px at the default 18px, 760px of text, about 42 letters a line (user
+   decision 2026-12-23, issue #1052, ADR-055 §2). The phone, upright or turned, keeps 40rem. */
+@media (min-width: 700px) and (min-height: 600px) {
+  :root { --max-width: min(44rem, 100vw - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))); }
+}
 
 [data-theme="dark"] {
   /* 차콜(ADR-088 §4) */
@@ -10536,14 +10541,16 @@ body.bm-select-active .bm-reading-folder a {
    방식이 없으면 그 패널의 시트 규칙 그대로다. 창의 가장자리에서 12px 띄우고 네 모서리를 둥글게 한다. 덮지 않는 패널은 상단 바와 제목 줄
    (`--top-bar-h`) 아래에서 시작하고, 덮는 패널은 상단 바까지 덮는다. 아이디 선택자로 쓴 각 패널의 시트 규칙보다 앞서도록 `:is()`에 아이디를 둔다. */
 :root {
-  --side-panel-w: 22.25rem;   /* 400px at the default 18px root; the left column at 1180px is then 752px (ADR-097 §4) */
+  --side-panel-w: 22.25rem;   /* 400px at the default 18px root (ADR-097 §3) */
   --side-panel-gap: var(--space-3);   /* from the window's edges */
-  --side-dock-space: calc(var(--side-panel-w) + var(--side-panel-gap) + var(--space-4));   /* the panel, its gap and the gap to the screen */
+  /* The panel, its gap and 16px to the screen: what the panel takes off the window when the screen is too wide to stand
+     beside it otherwise (overlay.js `placeTwoColumns`, "beside"). */
+  --side-dock-space: calc(var(--side-panel-w) + var(--side-panel-gap) + var(--space-4));
   /* How a right panel comes in and goes out, and the screen moves to and from the second column with it (ADR-097 §11).
      overlay.js `sideMotion` reads these for the screen's move, so the two are one motion. */
   --side-panel-in-duration: var(--duration-base);
   --side-panel-in-ease: var(--ease-out);
-  --side-panel-out-duration: var(--duration-base);
+  --side-panel-out-duration: var(--duration-slow);   /* 0.4s: going out is slower than coming in (user decision 2026-12-23) */
   --side-panel-out-ease: var(--ease-standard);
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
@@ -10583,6 +10590,12 @@ body.bm-select-active .bm-reading-folder a {
     --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
   }
 }
+/* Docked, the panel stands where overlay.js `placeTwoColumns` put it: at the window's edge, or with the screen in the middle.
+   It slides in and out over that distance too, so it starts and ends out of the window. */
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="dock"] {
+  right: calc(var(--two-col-panel-right, var(--side-panel-gap)) + env(safe-area-inset-right));
+  --side-panel-off: var(--two-col-panel-right, var(--side-panel-gap));
+}
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="cover"] {
   top: calc(var(--side-panel-gap) + env(safe-area-inset-top));
   z-index: 72;   /* over its scrim (71) and the top bar */
@@ -10597,12 +10610,12 @@ body.bm-select-active .bm-reading-folder a {
   pointer-events: none;
 }
 @keyframes side-panel-in {
-  from { transform: translateX(calc(100% + var(--side-panel-gap))); }
+  from { transform: translateX(calc(100% + var(--side-panel-off, var(--side-panel-gap)))); }
   to   { transform: translateX(0); }
 }
 @keyframes side-panel-out {
   from { transform: translateX(0); }
-  to   { transform: translateX(calc(100% + var(--side-panel-gap))); }
+  to   { transform: translateX(calc(100% + var(--side-panel-off, var(--side-panel-gap)))); }
 }
 /* Reduced motion: no slide either way. The exit still ends at once: the sheets' closing waits for `animationend` (an
    `animation: none` would leave the panel standing still until their fallback timer), so it runs for a millisecond. */
@@ -10650,45 +10663,42 @@ html:has(#book-filter-sheet:not([hidden])) #search-panel .search-book-row { disp
 .side-panel-scrim:not([hidden]) { animation: bm-scrim-in var(--duration-base) ease both; }
 .side-panel-scrim[hidden] { display: none; }
 
-/* The second column: the screen is laid out in what is left beside the panel; the top bar and the title row keep the
-   window's whole width (ADR-097 §4). Nothing is dimmed. */
-html.side-docked body { padding-inline-end: var(--side-dock-space); }
-html.side-docked #sticky-group { margin-inline-end: calc(-1 * var(--side-dock-space)); }
-/* The rows under the title row belong to the screen (the lectionary's tabs, the book list's divisions): they stay over it. */
-html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) { margin-inline-end: var(--side-dock-space); }
-/* The screens read beside the panel (a chapter, a bookmark folder read through, the lectionary with its rites) keep the
-   reading column's width and stand it nearer the panel: what is left beside it goes three parts to its left and one to its
-   right (user decision 2026-12-23: the space before the panel halved). Between the text and the panel stay at least the
-   column's own padding and the gap to the panel (32px). The lists (the books, the calendar, the search, the home) stay in
-   the middle. The lectionary's tabs follow its column. The route sets `reading-view` before it draws (routing.js), so the
-   loading placeholder between two chapters stands where the chapters do. */
-html.side-docked.reading-view main#app,
-html.side-docked.reading-view #lect-tabs-slot .top-tabs {
-  margin-inline-start: max(0px, (100% - var(--max-width)) * 0.75);
-  margin-inline-end: auto;
+/* The second column (ADR-097 §4): overlay.js `placeTwoColumns` sets where the screen and the docked panel stand, from the
+   screen's own width and the window's: `--two-col-left` and `--two-col-right` are the screen's margins, `--two-col-panel-right`
+   the panel's distance from the window's right edge, `--two-col-panel-edge` that of its left edge. A wide window leaves the
+   screen where it was; a narrower one stands the screen, a 40px gap and the panel in the middle as one; a screen too wide
+   for that fills what is left beside the panel. The top bar and the title row keep the window's whole width; the rows under
+   the title row keep it too and their tabs follow the screen. Nothing is dimmed. */
+html.side-docked main#app,
+html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) .top-tabs {
+  margin-inline-start: var(--two-col-left);
+  margin-inline-end: var(--two-col-right);
 }
-/* The verse selection's bar stands over the reading column's centre (fixed: its containing block is the window). */
+/* The verse selection's bar stands over the screen's centre (fixed: its containing block is the window). */
 html.side-docked #verse-select-bar {
-  left: calc(max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.75 + min(var(--max-width), 100% - var(--side-dock-space)) / 2);
+  left: calc(var(--two-col-left) + (100% - var(--two-col-left) - var(--two-col-right)) / 2);
 }
-/* The ribbon hangs at the right end of the reading column, which moved left with the column (ADR-096 §1). Its containing
-   block is the whole window (the top bar group): the left column is that less the panel's space. At the least margin
-   (1180px) it keeps 18px from the panel. With a large font the column fills the left column: its 44px target then stops at
-   the panel's edge instead of reaching over it. */
+/* The ribbon hangs at the right end of the reading column, which moved with the column (ADR-096 §1). Its containing block
+   is the whole window (the top bar group). Its 44px target stops at the panel's left edge rather than reach over it (a large
+   font fills the room beside the panel with the column). */
 html.side-docked #chapter-ribbon {
-  --ribbon-right: max(var(--side-dock-space), var(--side-dock-space) + max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.25 + var(--ribbon-inset));
+  --ribbon-right: max(var(--two-col-panel-edge) + (var(--touch-target) - var(--ribbon-w)) / 2, var(--two-col-right) + var(--ribbon-inset));
 }
 
 /* ── 큰 화면의 팝오버, 메뉴, 확인 창과 뒤를 덮는 막이 나타나고 사라지는 움직임(ADR-097 §11, 이슈 #1045) ──
-   검색 도우미, 날짜 고르기, 확인 창(ADR-095 §1)은 팝오버의 시간(0.25초)에, 단추에서 여는 메뉴(프로필 메뉴, 북마크의 더 보기 메뉴와 추가 방법
-   안내)는 메뉴의 시간(0.15초)에 작게 시작해 커지며 나타나고, 조금 작아지며 투명하게 사라진다. 뒤를 덮는 막은 그 창과 같은 시간에 어두워지고
+   검색 도우미와 날짜 고르기는 0.25초에 나타나고 0.4초에 사라지며(오른쪽 패널과 같다), 확인 창(ADR-095 §1)과 앱 설치 안내, 사진 자르기 창은
+   0.25초, 단추에서 여는 메뉴(프로필 메뉴, 북마크의 더 보기 메뉴와 추가 방법 안내, 사진 메뉴)는 0.15초다. 작게 시작해 커지며 나타나고, 조금
+   작아지며 투명하게 사라진다. 뒤를 덮는 막은 그 창과 같은 시간에 어두워지고
    밝아진다. 덮는 오른쪽 패널의 막은 패널의 시간이다. 사라지는 동안에도 `hidden`은 바로 서고(창을 연 코드와 Esc는 닫힌 것으로 본다), 보이는 것만 `display`의 전환
    (`transition-behavior: allow-discrete`)으로 그 시간만큼 남는다. 그동안은 누를 수 없다. 이 전환을 모르는 브라우저에서는 바로 사라진다.
    휴대폰과 「동작 줄이기」에서는 바꾸지 않는다. */
 :root {
   --popover-in-duration: var(--duration-base);
   --popover-in-ease: var(--ease-out);
-  --popover-out-duration: var(--duration-base);
+  --popover-out-duration: var(--duration-slow);   /* 0.4s, as the right panels (user decision 2026-12-23) */
+  /* The dialogs hold the next step back while they go: they keep 0.25s. */
+  --dialog-in-duration: var(--duration-base);
+  --dialog-out-duration: var(--duration-base);
   --popover-out-ease: var(--ease-standard);
   --menu-in-duration: var(--duration-fast);
   --menu-out-duration: var(--duration-fast);
@@ -10723,6 +10733,13 @@ html.side-docked #chapter-ribbon {
       interactivity: inert;   /* no Tab stop either while it fades, where supported (the [hidden] filters in js cover the rest) */
       animation: none;   /* the menus' own entry (title-action-menu-in) would start again while they fade out */
     }
+    /* The dialogs and their scrims keep 0.25s both ways: they hold the next step back while they go. */
+    :is(#drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) { transition-duration: var(--dialog-out-duration); }
+    :is(#drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop):not([hidden]) {
+      animation: popover-in var(--dialog-in-duration) var(--popover-in-ease) backwards;
+    }
     /* Menus opened from a button are quicker than the popovers and dialogs. */
     :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu) { transition-duration: var(--menu-out-duration); }
     :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu):not([hidden]) {
@@ -10741,13 +10758,13 @@ html.side-docked #chapter-ribbon {
     :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
       #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim) {
       transition-property: opacity, display;
-      transition-duration: var(--popover-out-duration);
+      transition-duration: var(--dialog-out-duration);
       transition-timing-function: var(--popover-out-ease);
       transition-behavior: allow-discrete;
     }
     :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
       #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim):not([hidden]) {
-      animation: scrim-in var(--popover-in-duration) var(--popover-in-ease) backwards;
+      animation: scrim-in var(--dialog-in-duration) var(--popover-in-ease) backwards;
     }
     :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
       #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim)[hidden] {
@@ -10838,7 +10855,8 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
     -webkit-backdrop-filter: none;
   }
   #audio-bar:has(.audio-unavailable)::before { display: none; }
-  html.side-docked #audio-bar:has(.audio-unavailable) { left: calc((100% - var(--side-dock-space)) / 2); }
+  /* Beside a docked panel, under the screen's centre (ADR-097 §4), as the verse selection's bar. */
+  html.side-docked #audio-bar:has(.audio-unavailable) { left: calc(var(--two-col-left) + (100% - var(--two-col-left) - var(--two-col-right)) / 2); }
   #app:has(~ #audio-bar:not([hidden])) { padding-bottom: calc(var(--space-6) * 3); }
 
   /* The end of the chapter scrolls clear of the floating bar in its first place. */
@@ -10916,15 +10934,13 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
      over the screen (a window under two columns) takes the same room: the bar moves into what is left and narrows to it,
      down to the width its controls need. Where even that is wider than what is left (a tablet held upright), the panel
      stands over the bar's right end (z-index below), so the panel stays usable and the bar can be moved. */
-  html.side-docked #audio-sheet[data-place="float"]:not([data-at="free"]),
   html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"]:not([data-at="free"]) {
     left: calc((100% - var(--side-dock-space)) / 2);
   }
-  /* Beside a docked panel the reading column stands nearer the panel (ADR-097 §11): the bar stays under its centre, as
-     the verse selection's bar does (#verse-select-bar above). */
-  html.side-docked.reading-view #audio-sheet[data-place="float"]:not([data-at="free"]),
-  html.side-docked.reading-view #audio-bar:has(.audio-unavailable) {
-    left: calc(max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.75 + min(var(--max-width), 100% - var(--side-dock-space)) / 2);
+  /* Beside a docked panel the bar stays under the screen's centre, wherever the two columns put it (ADR-097 §4), as the
+     verse selection's bar does (#verse-select-bar above). */
+  html.side-docked #audio-sheet[data-place="float"]:not([data-at="free"]) {
+    left: calc(var(--two-col-left) + (100% - var(--two-col-left) - var(--two-col-right)) / 2);
   }
   html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"] {
     width: min(40rem, max(27rem, calc(100vw - var(--side-dock-space) - 2 * var(--side-panel-gap))));
@@ -11013,10 +11029,13 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
 
   /* ── The PC's docked player (ADR-100 §6): the player sheet's shape, where the bookmark panel stands, as tall as its
      content. The panels that do not cover the screen stand under it (`--player-dock-stack` above). ── */
+  /* It stands where the right panels do: with the screen in the middle when the two columns put them there (ADR-097 §4,
+     `--two-col-panel-right`), and slides in and out over that distance. */
   #audio-sheet[data-place="dock"] {
     position: fixed;
     top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap));
-    right: calc(var(--side-panel-gap) + env(safe-area-inset-right));
+    right: calc(var(--two-col-panel-right, var(--side-panel-gap)) + env(safe-area-inset-right));
+    --side-panel-off: var(--two-col-panel-right, var(--side-panel-gap));
     bottom: auto;
     left: auto;
     width: var(--side-panel-w);
