@@ -2099,3 +2099,56 @@ def test_debug_send_leaves_the_text_to_select_when_copying_is_refused(browser):
         assert _debug_input(page).is_checked(), "보내지 못했으므로 끄지 않는다"
     finally:
         ctx.close()
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_key_shortcuts_switch_is_in_system_between_cache_and_debug(browser, width):
+    """「키보드 단축키」 스위치는 「시스템」의 「캐시」와 「디버그 모드」 사이에 있고 처음에는 켜져 있다. 설명은 한 줄이다. 키보드를 붙였는지
+    가려낼 수 없어 모든 기기에 둔다(ADR-091 §8, ADR-092 §5). 폭 320px에서도 줄이 넘치지 않는다."""
+    ctx = browser.new_context(viewport={"width": width, "height": 700}, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .settings-section")
+        system = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="시스템"))
+        labels = system.locator(".settings-label:visible").all_inner_texts()
+        at = labels.index("키보드 단축키")
+        assert labels[at - 1] == "캐시" and labels[at + 1] == "디버그 모드", labels
+        switch = system.get_by_role("switch", name="키보드 단축키")
+        assert switch.is_checked() is True
+        row = switch.locator("xpath=ancestor::div[contains(@class, 'settings-toggle-row')]")
+        caption = row.locator(".settings-toggle-caption")
+        assert caption.inner_text() == "‘/’와 ‘?’로 검색, 스페이스로 재생"
+        facts = row.evaluate("""(r) => { const c = r.querySelector('.settings-toggle-caption');
+            const lh = parseFloat(getComputedStyle(c).lineHeight);
+            return { lines: Math.round(c.getBoundingClientRect().height / lh), over: r.scrollWidth - r.clientWidth }; }""")
+        assert facts["lines"] == 1 and facts["over"] <= 0, facts
+        page.evaluate(RECORD_ANNOUNCEMENTS)
+        switch.click()
+        assert switch.is_checked() is False
+        assert _ls(page, "bible-key-shortcuts") == "0"
+        assert page.evaluate("document.documentElement.classList.contains('key-shortcuts-off')")
+        page.wait_for_function("() => window.__said.includes('키보드 단축키 끄기')")
+    finally:
+        ctx.close()
+
+
+def test_key_shortcuts_switch_follows_another_tab(browser):
+    """다른 탭에서 「키보드 단축키」를 끄면 이 탭의 키 표시와 열린 설정의 스위치도 따라간다(ADR-091 §8)."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        a = ctx.new_page()
+        _open(a)
+        pop = open_settings(a)
+        switch = pop.get_by_role("switch", name="키보드 단축키")
+        assert switch.is_checked() is True
+        b = ctx.new_page()
+        _open(b)
+        open_settings(b).get_by_role("switch", name="키보드 단축키").click()
+        a.wait_for_function("() => document.documentElement.classList.contains('key-shortcuts-off')", timeout=5_000)
+        assert switch.is_checked() is False
+        assert a.evaluate("getComputedStyle(document.querySelector('#search-bar > .search-key-hint')).display") == "none"
+    finally:
+        ctx.close()
