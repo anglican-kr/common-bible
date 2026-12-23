@@ -4335,7 +4335,10 @@ _searchFields.push(_headerField);
 
 // ── Single-key shortcuts (ADR-091 §8) ──
 // 「/」 moves focus to the search field and opens its panel, 「?」 opens the 검색 방법 there. Not while typing in a field,
-// composing Hangul, with Ctrl, Alt or Meta, or while a dialog or sheet is open: the key is a letter then. The setting
+// composing Hangul, with Ctrl, Alt or Meta, or while a window that blocks the screen behind it is open (a dialog, a covering
+// right panel, a phone's sheet: `appOverlay.anyOverlayOpen`): the key is a letter then. A window that leaves the screen
+// usable (a right panel beside or over it, the large layout's player, the small layout's calendar) does not stop the keys,
+// and stays open when the search field takes focus (#1065, ADR-091 §8). The setting
 // 「‘/’와 ‘?’로 검색, 스페이스 재생」 turns these keys off (WCAG 2.1.4; `appStorage.keyShortcutAllowed` checks it with the modifiers), and CSS hides their key hints
 // (`.key-shortcut-hint` under `html.key-shortcuts-off`, settings-ui.js applyKeyShortcuts).
 
@@ -4370,7 +4373,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "/" && e.key !== "?") return;
   if (!window.appStorage.keyShortcutAllowed(e)) return;
   if (isTypingTarget(e.target) || isTypingTarget(document.activeElement)) return;
-  if (window.appOverlay?.anyOverlayShown?.()) return;
+  if (window.appOverlay?.anyOverlayOpen?.()) return;
   e.preventDefault();
   openSearchFromKey(e.key === "?");
 });
