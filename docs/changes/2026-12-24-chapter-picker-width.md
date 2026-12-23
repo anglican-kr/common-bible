@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/chapter-picker-width-1078
+pr: 1079
 title: "fix: 오른쪽 패널이 열린 동안 장 고르기 패널이 패널을 가리지 않게"
 ---
 
