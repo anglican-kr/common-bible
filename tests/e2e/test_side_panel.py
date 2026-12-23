@@ -557,3 +557,301 @@ def test_ending_the_select_mode_in_the_two_column_panel_keeps_focus_in_it(browse
     assert page.locator(DRAWER).is_visible()
     assert page.evaluate("(s) => document.querySelector(s).contains(document.activeElement)", DRAWER)
     ctx.close()
+
+
+# ── ⑩ 나타나고 사라지는 움직임(ADR-097 §11, 이슈 #1045) ──
+
+_ANIMS = """(sel) => document.querySelector(sel).getAnimations().filter((a) => a.playState === 'running').map((a) => {
+    const t = a.effect.getComputedTiming();
+    return { name: a.animationName || a.transitionProperty || 'move', duration: Math.round(t.duration), easing: a.animationName
+      ? getComputedStyle(a.effect.target).animationTimingFunction : a.effect.getTiming().easing };
+  })"""
+EASE_OUT = "cubic-bezier(0, 0, 0.58, 1)"        # --ease-out
+EASE_STANDARD = "cubic-bezier(0.4, 0, 0.2, 1)"  # --ease-standard
+
+
+def _anims(page, selector):
+    return page.evaluate(_ANIMS, selector)
+
+
+def _docked(page):
+    return page.evaluate("() => document.documentElement.classList.contains('side-docked')")
+
+
+def test_two_columns_move_the_screen_with_the_panel_as_one_motion_both_ways(browser):
+    """⑩ 두 열: 패널이 들어오는 동안 화면이 같은 시간(0.25초)과 같은 감속 곡선으로 왼쪽 칸으로 옮겨 가고, 닫으면 패널이 나가는 동안 같은 시간과
+    곡선으로 돌아온다. 읽기 칸의 폭은 그대로라 줄바꿈이 바뀌지 않고, 맨 위에 읽던 절은 그 자리에 있다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page, "gen/1")
+    page.evaluate("() => document.querySelector('.chapter-text .verse:nth-of-type(12)').scrollIntoView({ behavior: 'instant' })")
+    page.wait_for_timeout(300)
+    top = page.evaluate("() => document.querySelector('.chapter-text .verse:nth-of-type(12)').getBoundingClientRect().top")
+    before = _box(page, ".chapter-text")
+    page.click("#page-title .title-bookmark-btn")
+    page.wait_for_selector(f"{DRAWER}:not([hidden])")
+    panel = [a for a in _anims(page, DRAWER) if a["name"] == "side-panel-in"]
+    screen = _anims(page, "main#app")
+    assert panel and panel[0]["duration"] == 250 and panel[0]["easing"] == EASE_OUT, panel
+    assert screen and screen[0]["duration"] == 250 and screen[0]["easing"] == EASE_OUT, screen
+    assert _box(page, ".chapter-text")["left"] > before["left"] - 200, "the screen starts where it was, not at the new place"
+    page.wait_for_timeout(400)
+    docked = _box(page, ".chapter-text")
+    assert docked["width"] == before["width"], "the reading column keeps its width: its lines do not wrap anew"
+    assert docked["left"] < before["left"] - 100
+    assert abs(page.evaluate("() => document.querySelector('.chapter-text .verse:nth-of-type(12)').getBoundingClientRect().top") - top) <= 1
+    assert _anims(page, "main#app") == []
+
+    page.click("#bookmark-drawer-close")
+    out = [a for a in _anims(page, DRAWER) if a["name"] == "side-panel-out"]
+    back = _anims(page, "main#app")
+    assert out and out[0]["duration"] == 250 and out[0]["easing"] == EASE_STANDARD, out
+    assert back and back[0]["duration"] == 250 and back[0]["easing"] == EASE_STANDARD, back
+    page.wait_for_timeout(400)
+    assert page.locator(DRAWER).is_hidden()
+    assert abs(_box(page, ".chapter-text")["left"] - before["left"]) <= 1
+    assert abs(page.evaluate("() => document.querySelector('.chapter-text .verse:nth-of-type(12)').getBoundingClientRect().top") - top) <= 1
+    ctx.close()
+
+
+def test_a_closing_panel_takes_no_press_and_gives_focus_back_at_once(browser):
+    """⑩ 닫히는 동안 패널은 누를 수 없고(inert) 포커스는 바로 연 단추로 돌아간다. 다 나가면 숨는다. 덮지 않는 설정 패널(폭 1024px)도 같다."""
+    ctx = _ctx(browser, 1024, 768)
+    page = ctx.new_page()
+    _open_chapter(page)
+    _open_settings(page)
+    page.keyboard.press("Escape")
+    state = page.evaluate("""(s) => { const p = document.querySelector(s); return { shown: p.getClientRects().length > 0, inert: p.inert,
+        pointer: getComputedStyle(p).pointerEvents, focus: document.activeElement.matches('#settings-anchor .profile-btn') }; }""", SETTINGS)
+    assert state == {"shown": True, "inert": True, "pointer": "none", "focus": True}, state
+    page.wait_for_timeout(400)
+    assert page.locator(SETTINGS).is_hidden()
+    assert not page.evaluate("(s) => document.querySelector(s).inert", SETTINGS)
+    ctx.close()
+
+
+def test_reopening_or_swapping_a_panel_while_it_slides_out_never_leaves_it_stuck(browser):
+    """⑩ 나가는 도중에 다시 열면 패널은 열린 채 누를 수 있고, 두 열도 그대로다. 나가는 도중에 다른 패널로 바꾸면 화면은 두 열에 남는다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    _open_list(page)
+    docked_left = _box(page, ".chapter-text")["left"]
+    page.evaluate("""() => { document.getElementById('bookmark-drawer-close').click();
+        document.querySelector('#page-title .title-bookmark-btn').click(); }""")
+    page.wait_for_timeout(500)
+    state = page.evaluate("""(s) => { const p = document.querySelector(s); return { hidden: p.hidden, inert: p.inert,
+        closing: p.classList.contains('drawer-closing') }; }""", DRAWER)
+    assert state == {"hidden": False, "inert": False, "closing": False}, state
+    assert _docked(page)
+    assert abs(_box(page, ".chapter-text")["left"] - docked_left) <= 1
+    # The settings take the list's place (one right panel at a time): the screen stays in the left column.
+    page.click("#settings-anchor .profile-btn")
+    page.click("#profile-menu .profile-menu-item:has-text('설정')")
+    assert _anims(page, "main#app") == []
+    page.wait_for_timeout(500)
+    assert page.locator(DRAWER).is_hidden() and page.locator(SETTINGS).is_visible()
+    assert _docked(page) and abs(_box(page, ".chapter-text")["left"] - docked_left) <= 1
+    ctx.close()
+
+
+def test_reduced_motion_switches_the_columns_and_panels_at_once(browser):
+    """⑩ 「동작 줄이기」에서는 화면이 옮겨 가지 않고 바로 두 열이 되며, 닫으면 패널이 바로 숨는다."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    _open_chapter(page)
+    page.click("#page-title .title-bookmark-btn")
+    page.wait_for_selector(f"{DRAWER}:not([hidden])")
+    assert _anims(page, "main#app") == [] and _anims(page, DRAWER) == []
+    assert _docked(page)
+    page.click("#bookmark-drawer-close")
+    page.wait_for_timeout(60)
+    assert page.locator(DRAWER).is_hidden()
+    # The profile menu, a popover, also goes at once.
+    page.click("#settings-anchor .profile-btn")
+    page.wait_for_selector("#profile-menu:not([hidden])")
+    page.keyboard.press("Escape")
+    assert page.evaluate("() => document.getElementById('profile-menu').getClientRects().length") == 0
+    ctx.close()
+
+
+def test_turning_the_tablet_switches_between_two_columns_without_motion(browser):
+    """⑩ 패널이 열린 채 창의 폭이 1180px을 넘나들면(태블릿을 돌리면) 화면은 움직임 없이 바로 바뀌고, 맨 위에 읽던 절은 그 자리에 있다."""
+    ctx = _ctx(browser, 1180, 820, touch=True)
+    page = ctx.new_page()
+    _open_chapter(page)
+    _open_list(page)
+    assert _docked(page)
+    page.set_viewport_size({"width": 820, "height": 1180})
+    page.wait_for_timeout(50)
+    assert not _docked(page)
+    assert _anims(page, "main#app") == []
+    page.set_viewport_size({"width": 1180, "height": 820})
+    page.wait_for_timeout(50)
+    assert _docked(page)
+    assert _anims(page, "main#app") == []
+    ctx.close()
+
+
+# ── ⑪ 큰 화면의 팝오버, 메뉴, 확인 창 ──
+
+def test_popovers_grow_in_and_fade_out_with_hidden_set_at_once(browser):
+    """⑪ 프로필 메뉴는 0.15초(메뉴), 날짜 고르기는 0.25초(팝오버) 동안 커지며 나타나고, 닫으면 `hidden`이 바로 서고 그 시간 동안 누를 수 없게
+    사라진다. 날짜 고르기는 선 자리에서 사라진다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    page.click("#settings-anchor .profile-btn")
+    page.wait_for_selector("#profile-menu:not([hidden])")
+    assert [(a["name"], a["duration"], a["easing"]) for a in _anims(page, "#profile-menu")] == [("popover-in", 150, EASE_OUT)]
+    page.wait_for_timeout(250)
+    page.keyboard.press("Escape")
+    state = page.evaluate("""() => { const m = document.getElementById('profile-menu'); return { hidden: m.hidden,
+        shown: m.getClientRects().length > 0, pointer: getComputedStyle(m).pointerEvents }; }""")
+    assert state == {"hidden": True, "shown": True, "pointer": "none"}, state
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => document.getElementById('profile-menu').getClientRects().length") == 0
+
+    page.goto(f"{BASE}/calendar")
+    page.wait_for_selector(".cal-title-btn", timeout=20_000)
+    page.click(".cal-title-btn")
+    page.wait_for_selector(".cal-picker:not([hidden])")
+    place = _box(page, ".cal-picker")
+    page.wait_for_timeout(250)
+    page.keyboard.press("Escape")
+    leaving = _box(page, ".cal-picker")
+    assert abs(leaving["top"] - place["top"]) <= 2, "it fades where it stood"
+    page.wait_for_timeout(500)
+    assert page.locator(".cal-picker").is_hidden()
+    ctx.close()
+
+
+def test_a_confirm_dialog_and_its_scrim_fade_out(browser):
+    """⑪ 확인 창(북마크 삭제)과 그 막은 나타나고 사라질 때 같은 시간으로 움직인다. 사라지는 동안 누를 수 없다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    page.evaluate("""async () => { const m = await import('/js/app/bookmark-modals.js');
+      m.openConfirmModal({ title: '북마크 삭제', message: '삭제할까요?', onConfirm() {} }); }""")
+    page.wait_for_selector("#bm-confirm-modal:not([hidden])")
+    assert [a["name"] for a in _anims(page, "#bm-confirm-modal")] == ["popover-in"]
+    page.wait_for_timeout(250)
+    page.keyboard.press("Escape")
+    state = page.evaluate("""() => ['bm-confirm-modal', 'bm-confirm-scrim'].map((id) => { const e = document.getElementById(id);
+        return [e.hidden, e.getClientRects().length > 0, getComputedStyle(e).pointerEvents]; })""")
+    assert state == [[True, True, "none"], [True, True, "none"]], state
+    page.wait_for_timeout(300)
+    assert page.locator("#bm-confirm-modal").is_hidden() and page.locator("#bm-confirm-scrim").is_hidden()
+    ctx.close()
+
+
+def test_search_helper_comes_in_once_while_typing_and_fades_out_on_escape(browser):
+    """⑪ 상단 바의 검색 창 아래 패널(검색 도우미)은 0.25초 동안 커지며 나타난다. 글자를 쳐 내용과 높이가 바뀌어도 다시 재생되지 않는다.
+    Esc를 누르면 `hidden`이 바로 서고 포커스는 검색 창에 남으며, 0.25초 동안 누를 수 없게 사라진다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    page.click("#search-input")
+    page.wait_for_selector("#search-panel:not([hidden])")
+    assert [(a["name"], a["duration"], a["easing"]) for a in _anims(page, "#search-panel")] == [("popover-in", 250, EASE_OUT)]
+    page.wait_for_timeout(350)
+    page.keyboard.type("창세", delay=30)
+    page.wait_for_timeout(100)
+    assert _anims(page, "#search-panel") == [], "typing redraws the lines without playing the entry again"
+    assert page.locator("#search-panel:not([hidden])").count() == 1
+    page.keyboard.press("Escape")
+    state = page.evaluate("""() => { const p = document.getElementById('search-panel'); return { hidden: p.hidden,
+        shown: p.getClientRects().length > 0, pointer: getComputedStyle(p).pointerEvents,
+        focus: document.activeElement?.id }; }""")
+    assert state == {"hidden": True, "shown": True, "pointer": "none", "focus": "search-input"}, state
+    out = [(a["name"], a["duration"]) for a in _anims(page, "#search-panel")]
+    assert ("opacity", 250) in out, out
+    page.wait_for_timeout(400)
+    assert page.evaluate("() => document.getElementById('search-panel').getClientRects().length") == 0
+    ctx.close()
+
+
+_TOP_ROW = """() => { const line = document.getElementById('sticky-group').getBoundingClientRect().bottom + 1;
+    const row = [...document.querySelectorAll('main#app li[data-date]')].find((li) => li.getBoundingClientRect().bottom > line + 40);
+    return row ? row.dataset.date : null; }"""
+
+
+def test_a_screen_that_rewraps_in_two_columns_keeps_the_row_read_at_the_top(browser):
+    """⑩ 창의 폭을 채우는 월간 표는 두 열이 되면 칸의 폭이 바뀌어 글을 다시 감는다. 상단 바 아래에 보이던 주는 패널을 연 뒤에도, 닫은 뒤에도 맨 위의
+    주다(마지막 자리는 월간 표가 스크롤이 멈출 때 주를 맞추는 규칙이 정한다)."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/calendar/2026-11")
+    page.wait_for_selector("main#app .cal-weeks", timeout=20_000)
+    page.wait_for_timeout(300)
+    page.evaluate("() => window.scrollBy({ top: 700, behavior: 'instant' })")
+    page.wait_for_timeout(800)
+    top = page.evaluate(_TOP_ROW)
+    assert top
+    width = _box(page, "main#app")["width"]
+    page.click("#settings-anchor .profile-btn")
+    page.click("#profile-menu .profile-menu-item:has-text('설정')")
+    page.wait_for_selector(f"{SETTINGS}:not([hidden])")
+    assert _box(page, "main#app")["width"] < width - 100, "the table takes the left column's width"
+    page.wait_for_timeout(800)
+    assert page.evaluate(_TOP_ROW) == top
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(800)
+    assert page.evaluate(_TOP_ROW) == top
+    ctx.close()
+
+
+_COLUMN = """() => { const t = document.querySelector('.chapter-text').getBoundingClientRect();
+    const p = document.getElementById('bookmark-drawer').getBoundingClientRect();
+    const r = document.querySelector('#chapter-ribbon svg').getBoundingClientRect();
+    return { left: t.left, right: t.right, width: t.width, panel: p.left, ribbonLeft: r.left, ribbonRight: r.right }; }"""
+
+
+@pytest.mark.parametrize("width", [1180, 1330])
+def test_two_columns_stand_the_reading_column_nearer_the_panel(browser, width):
+    """§4: 두 열에서 장 화면의 읽기 칸은 폭이 그대로이고, 남는 폭을 왼쪽과 오른쪽에 3:1로 나눠 패널 쪽에 선다(사용자 결정 2026-12-23: 본문
+    오른쪽 여백을 절반으로). 글과 패널 사이에는 읽기 칸의 안쪽 여백(16px)과 패널과의 틈(16px)이 늘 남는다. 리본은 패널에 닿지
+    않는다. 성서 목록(PC에서 패널이 열린 채 옮겨 간다)은 왼쪽 칸의 가운데다."""
+    ctx = _ctx(browser, width, 820)
+    page = ctx.new_page()
+    _open_chapter(page, "mark/3")
+    before = page.evaluate("() => document.querySelector('.chapter-text').getBoundingClientRect().width")
+    _open_list(page)
+    c = page.evaluate(_COLUMN)
+    assert c["width"] == before, "the column keeps its width: its lines do not wrap anew"
+    left_space = c["left"] - 16                 # the column's padding
+    right_space = c["panel"] - c["right"] - 32  # the column's padding and the gap to the panel
+    assert right_space >= -0.5, c
+    assert abs(left_space - 3 * right_space) <= 2, c
+    assert c["ribbonRight"] <= c["panel"] - 16, "and keeps off the panel"
+    # The book list is a list: in the middle of the left column (the PC keeps the panel open in the Bible tab, §7).
+    page.evaluate("() => window.navigate('/old_testament')")   # in the app: a reload would close the panel
+    page.wait_for_function("() => location.pathname === '/old_testament'")
+    page.wait_for_function("() => !document.querySelector('main#app .chapter-text')")
+    page.wait_for_timeout(400)
+    assert page.locator(DRAWER).is_visible()
+    gaps = page.evaluate("""() => { const a = document.getElementById('app').getBoundingClientRect();
+        const p = document.getElementById('bookmark-drawer').getBoundingClientRect(); return [a.left, p.left - 16 - a.right]; }""")
+    assert abs(gaps[0] - gaps[1]) <= 1, gaps
+    ctx.close()
+
+
+def test_the_docked_reading_column_stays_by_the_panel_while_the_next_chapter_loads(browser):
+    """§4: PC에서 패널을 연 채 장을 넘기면, 새 장을 받는 동안의 「불러오는 중」 화면도 읽기 칸의 자리(패널 쪽)에 있다. 자리는 화면의 내용이 아니라
+    주소로 정한다(`reading-view`). 내용으로 정하면 그 화면이 가운데로 갔다가 돌아온다."""
+    ctx = _ctx(browser, 1330, 820)
+    held = []
+    ctx.route("**/data/bible/gen-2.json", lambda route: held.append(route))
+    page = ctx.new_page()
+    _open_chapter(page, "gen/1")
+    _open_list(page)
+    docked = _box(page, "main#app")["left"]
+    page.evaluate("() => window.navigate('/gen/2')")
+    page.wait_for_selector("main#app .loading")
+    assert abs(_box(page, "main#app")["left"] - docked) <= 1, "the loading screen stands where the chapters do"
+    for r in held:   # let it go without unroute: unroute after a held request leaves module requests hanging
+        r.continue_()
+    page.wait_for_selector(".chapter-text .verse", timeout=20_000)
+    assert abs(_box(page, "main#app")["left"] - docked) <= 1
+    ctx.close()

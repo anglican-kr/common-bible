@@ -395,7 +395,7 @@ function renderHome(books, deps) {
   clearNode($app);
   const now = new Date();
   const today = toKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
-  // 히어로의 색은 오늘의 절기이고 설정 「절기 바탕색」과 상관없다(ADR-088 §3). 큰 화면에서는 인사말도 그 색 안에 있어 감싸는 칸에 둔다
+  // 히어로의 색은 오늘의 절기이고 설정 「절기에 맞춰 바탕색 적용」과 상관없다(ADR-088 §3). 큰 화면에서는 인사말도 그 색 안에 있어 감싸는 칸에 둔다
   const top = el("div", { className: "home-top", "data-hero": seasonOf(today) });
   top.append(buildGreeting(), buildHero(now, () => deps.loadCalendar().then((mod) => mod.heroDayOf(today))));
   const below = el("div", { className: "home-below" });

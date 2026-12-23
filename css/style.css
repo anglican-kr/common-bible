@@ -67,7 +67,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 :root {
   /* ── Color ── */
-  /* 종이 색: 절기의 색을 섞기 전의 바탕(ADR-088 §1). 설정 「절기 바탕색」을 끄면 화면의 바탕이고, 팝오버, 메뉴, 대화상자의 바탕은 늘 이 색이다(시트는 --sheet-bg). */
+  /* 종이 색: 절기의 색을 섞기 전의 바탕(ADR-088 §1). 설정 「절기에 맞춰 바탕색 적용」을 끄면 화면의 바탕이고, 팝오버, 메뉴, 대화상자의 바탕은 늘 이 색이다(시트는 --sheet-bg). */
   --paper: #faf8f5;
   /* 화면, 제목 표시줄, 상태 표시줄의 바탕. 절기의 옅은 색이다(아래 [data-season]). */
   --bg: var(--paper);
@@ -283,7 +283,7 @@
 }
 
 /* ── 절기의 바탕 (ADR-088 §1, §2, 값은 DESIGN.md §2) ──
-   settings-ui.js applySeasonBg가 <html>에 data-season을 붙인다. 설정 「절기 바탕색」을 끄면 붙이지 않아 종이 색이 남는다.
+   settings-ui.js applySeasonBg가 <html>에 data-season을 붙인다. 설정 「절기에 맞춰 바탕색 적용」을 끄면 붙이지 않아 종이 색이 남는다.
    --bg는 홈 히어로의 가운데 색(--season-mid)을 종이 색에 라이트 22%, 다크 30%로 섞은 값이고, --home-top은 그 색 75%를 --bg에 섞은 값이다.
    선택자를 html로 한정하지 않는다. settings-ui.js launchPalette가 다른 절기와 테마의 값을 숨은 요소에서 읽는다. */
 [data-season="advent"] { --bg: #f1eff4; --home-top: #d8d6f2; --season-mid: #cfcef2; }
@@ -306,7 +306,7 @@
   .drop-panel { --bg: var(--paper); }
 }
 /* 시트와 큰 화면의 떠 있는 오른쪽 패널의 바탕은 절기의 바탕색이다(이슈 #1037, ADR-088 §1, ADR-097 §3). 문서 뿌리에서 정해, 위에서 종이 색으로 되돌린 --bg와
-   상관없이 절기의 바탕을 물려받는다. 설정 「절기 바탕색」을 끄면 뿌리의 --bg가 종이 색이라 이것도 종이 색이다. */
+   상관없이 절기의 바탕을 물려받는다. 설정 「절기에 맞춰 바탕색 적용」을 끄면 뿌리의 --bg가 종이 색이라 이것도 종이 색이다. */
 :root { --sheet-bg: var(--bg); }
 /* 화면 아래에서 올라오는 시트: 북마크, 인용된 구절, 「절기에 맞는 다른 글」, 플레이어, 책 선택, 글자 패널(ADR-101 §6). 안의 고른 줄, 입력 칸, 유리 층이 --bg로 섞이므로
    바탕과 함께 --bg를 시트의 바탕으로 바꾼다. 큰 화면의 떠 있는 패널(.side-panel[data-side-mode])도 같은 값이다(다크는 아래에서 흰색 10%).
@@ -1347,32 +1347,8 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 .lect-info-cross { flex-direction: row; align-items: center; gap: 0; margin-top: var(--space-1); }
 /* 그린 †(`.rite-mark--dagger`)도 원처럼 목록 줄의 가운데에 선다 */
 .lect-info-marks .rite-mark--dagger { margin-top: 0; }
-.lect-info-close {
-  position: relative;
-  flex-shrink: 0;
-  margin-left: auto;
-  padding: 0 0.1em;
-  border: 0;
-  background: none;
-  color: var(--text);
-  opacity: 0.55;
-  font-size: var(--font-md);
-  line-height: 1;
-  cursor: pointer;
-}
-/* 닫기 단추의 누르는 자리를 44px로 넓힌다 */
-.lect-info-close::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: var(--touch-target);
-  height: var(--touch-target);
-  transform: translate(-50%, -50%);
-}
 @media (hover: hover) {
   .lect-info-btn:hover { color: var(--text); }
-  .lect-info-close:hover { opacity: 0.85; }
 }
 
 .rite-section { margin: var(--space-8) 0; }
@@ -2750,10 +2726,9 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   border-radius: 50%;
 }
 
-/* Hit area of the ⓘ button and of the description's ✕. It aims at --touch-target (DESIGN.md §8) and stops short of
-   the label, other controls and the next row's hit area (measurements in ADR-041 §7). */
-.settings-drive-info-btn::after,
-.settings-drive-info-close::after {
+/* Hit area of the ⓘ button. It aims at --touch-target (DESIGN.md §8) and stops short of the label, other controls and
+   the next row's hit area (measurements in ADR-041 §7). */
+.settings-drive-info-btn::after {
   content: "";
   position: absolute;
 }
@@ -2765,14 +2740,6 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   top: 50%;
   height: min(var(--touch-target), calc(var(--leading-relaxed) * 1em + 2 * var(--space-1)));
   transform: translateY(-50%);
-}
-/* Up and down: the paddings up to the neighbouring rows. Right: the popover's padding; any further and the
-   popover would scroll sideways. The rest of the width goes left, over the text. */
-.settings-drive-info-close::after {
-  top: calc(-1 * (var(--space-2) + var(--space-1)));
-  bottom: calc(-2 * var(--space-1));
-  right: calc(-1 * var(--space-2));
-  width: var(--touch-target);
 }
 
 .drive-info-icon { width: 1.1em; height: 1.1em; }
@@ -2786,29 +2753,12 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 }
 .settings-drive-info-row[hidden] { display: none; }
 
-/* The close button (✕) sits beside the first line of the text, also when it wraps (ADR-041 §7). */
+/* The first line: the account of 「백업 & 동기화」, or the text. The ⓘ button closes the description (ADR-041 §7). */
 .settings-drive-info-top {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-}
-
-.settings-drive-info-close {
-  margin-left: auto;
-  background: none;
-  border: none;
-  padding: 0 0.1em;
-  /* Containing block of the ::after hit area (above). */
-  position: relative;
-  cursor: pointer;
-  color: var(--text);
-  opacity: 0.45;
-  font-size: var(--font-md);
-  line-height: 1;
-  flex-shrink: 0;
-}
-@media (hover: hover) {
-  .settings-drive-info-close:hover { opacity: 0.8; }
+  min-width: 0;
 }
 
 .settings-drive-info-email {
@@ -3162,11 +3112,12 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 
 /* ── Settings toggle switch ── */
 
-/* The <label> wraps the text and the switch, so the whole row is the tap target. flex-start keeps the switch at
-   the top when the label wraps. */
+/* The <label> wraps the text and the switch, so the whole row is the tap target. When the name wraps to two lines at
+   320px (「외경을 구약에 포함」, 「‘/’와 ‘?’로 검색, 스페이스 재생」), the switch stays at the right, in the middle of the
+   lines, as in the grid rows below (#1048). */
 .settings-toggle-label {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   width: 100%;
@@ -3181,14 +3132,18 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   min-width: 0;
 }
 
-/* .settings-label's min-width would open a gap between 「외경」 and its caption. */
+/* .settings-label's min-width would open a gap between the name and its caption. */
 .settings-toggle-text .settings-label {
   min-width: 0;
+  /* A long name wraps between words, never inside one (「스페이스 재생」 at 320px, #1048). */
+  word-break: keep-all;
 }
 
-/* Dynamic caption (외경): always present, only the phrase changes on toggle. */
+/* The text beside the name (「해 질 때 저녁기도」's time, 「오프라인 저장」's size). It goes below the name when the line
+   has no room for it. */
 .settings-toggle-caption {
   font-size: var(--font-xs);
+  word-break: keep-all;
   line-height: var(--leading-tight);
   color: var(--text-secondary);
 }
@@ -3283,7 +3238,8 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   color: var(--text-secondary);
 }
 
-/* 「오프라인 저장」 (ADR-045 §2): the caption and the progress bar go across the row below. 「자동 업데이트」 (ADR-067 §3)
+/* 「오프라인 저장」 (ADR-045 §2): the caption sits beside the name (or below it, when long) and the progress bar goes
+   across the row below. 「자동 업데이트」 (ADR-067 §3)
    has no caption; the grid keeps its switch on the label line too, where the wrapping flex row would drop it below. */
 .offline-row,
 .auto-update-row,
@@ -3316,13 +3272,15 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   grid-column: 1 / -1;
   line-height: var(--leading-normal);
 }
-/* 「해 질 때 저녁기도」 (ADR-074 §3): when today's evening prayer opens, across the row below the label and switch. */
-.sunset-row > :last-child { margin-left: 0; }
-.sunset-caption { grid-column: 1 / -1; }
-.offline-caption {
-  grid-column: 1 / -1;
-  line-height: var(--leading-normal);
+/* 「해 질 때 저녁기도」 and 「오프라인 저장」 (#1048): the text sits in the name's cell, so a long one (a failure, 320px)
+   makes the cell taller. The switch stays on the name's first line, as when the text went across the row below: the
+   line is the label's font size × --leading-relaxed, and the switch (31-32px, the os-* rules) is centred on it. */
+.sunset-row .switch,
+.offline-row .switch {
+  align-self: start;
+  margin-top: max(0px, calc((var(--font-base) * var(--leading-relaxed) - 31px) / 2));
 }
+.offline-caption { line-height: var(--leading-normal); }
 .offline-caption--warn { color: var(--danger-text); }
 
 .offline-progress {
@@ -3844,7 +3802,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   .search-kbd,
   .search-keys { display: none; }
 }
-/* 설정 「키보드 단축키」를 끄면 글자 키 하나로 된 단축키의 표시(「/」, 「?」)를 숨긴다(ADR-091 §8). 「Enter」, 「Esc」, 「↑↓」는 그대로다 */
+/* 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」을 끄면 글자 키 하나로 된 단축키의 표시(「/」, 「?」)를 숨긴다(ADR-091 §8). 「Enter」, 「Esc」, 「↑↓」는 그대로다 */
 .key-shortcuts-off .key-shortcut-hint { display: none; }
 
 /* ── The panel under a search field (ADR-091 §1) ──
@@ -5480,7 +5438,7 @@ a.search-page:active,
    인사말, 히어로, 읽던 위치, 최근 북마크. 값은 docs/design/seasonal-visual-system.md다(히어로의 색, 모서리, 카드의 그림자는 제안한 값).
    라우터가 홈을 그리는 동안 <html>에 .home-view를 붙인다(routing.js). */
 
-/* 히어로의 색은 오늘의 절기이고 설정 「절기 바탕색」과 상관없다(ADR-088 §3). data-season은 바탕을 바꾸므로 따로 data-hero를 쓴다. */
+/* 히어로의 색은 오늘의 절기이고 설정 「절기에 맞춰 바탕색 적용」과 상관없다(ADR-088 §3). data-season은 바탕을 바꾸므로 따로 data-hero를 쓴다. */
 [data-hero="advent"] { --hero-1: #e6e7f8; --hero-2: #cfcef2; --hero-3: #b9b5ea; }
 [data-hero="christmas"] { --hero-1: #fcf3dc; --hero-2: #f4e0ad; --hero-3: #eacc87; }
 [data-hero="lent"] { --hero-1: #f0eaee; --hero-2: #ddd0da; --hero-3: #ccb8c7; }
@@ -8399,6 +8357,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
 #chapter-ribbon {
   --ribbon-w: 14px;
   --ribbon-right: calc((100% - var(--max-width)) / 2 + var(--space-4));
+  /* Large layout: the ribbon stands a little into the column's right margin (user decision 2026-12-23), --space-2 right of
+     where the lines end. This is the distance from the column's outer right edge to the ribbon's right edge. */
+  --ribbon-inset: calc(var(--space-4) - var(--space-2) - var(--ribbon-w));
   position: absolute;
   top: 100%;
   right: calc(var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
@@ -8412,11 +8373,13 @@ body.cites-shown .note-anchor--variant:focus-visible {
   background: none;
   border: none;
   cursor: pointer;
-  --ribbon-empty: color-mix(in srgb, var(--text) 34%, var(--bg));
+  /* Translucent: over the plain background it is the grey it was (the text colour 34% over the background), and the text
+     scrolling under it shows through (user request 2026-12-23). */
+  --ribbon-empty: color-mix(in srgb, var(--text) 34%, transparent);
   color: var(--ribbon-empty);
   -webkit-tap-highlight-color: transparent;
 }
-[data-theme="dark"] #chapter-ribbon { --ribbon-empty: color-mix(in srgb, var(--text) 24%, var(--bg)); }
+[data-theme="dark"] #chapter-ribbon { --ribbon-empty: color-mix(in srgb, var(--text) 24%, transparent); }
 #chapter-ribbon[hidden] { display: none; }
 #chapter-ribbon svg {
   display: block;
@@ -8424,6 +8387,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
   height: 20px;
 }
 #chapter-ribbon .ribbon-shape { fill: currentColor; }
+@media (min-width: 700px) and (min-height: 600px) {
+  /* A window as narrow as the column puts its edge there: the ribbon then stays as far in as its 44px target needs, or the
+     target would stick out of the window and widen the page. */
+  #chapter-ribbon { --ribbon-right: max((var(--touch-target) - var(--ribbon-w)) / 2, max(0px, 100% - var(--max-width)) / 2 + var(--ribbon-inset)); }
+}
 #chapter-ribbon[aria-pressed="true"] { color: var(--text); }
 #chapter-ribbon:focus-visible {
   outline: 2px solid var(--accent);
@@ -8432,7 +8400,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 @media (hover: hover) {
   /* 빈 리본은 한 단계 짙게(본문 색을 더 섞어), 채운 리본은 조금 옅게 해 누를 수 있음을 보인다 */
-  #chapter-ribbon:hover { color: color-mix(in srgb, var(--text) 50%, var(--bg)); }
+  #chapter-ribbon:hover { color: color-mix(in srgb, var(--text) 50%, transparent); }
   #chapter-ribbon[aria-pressed="true"]:hover { color: var(--text); opacity: 0.8; }
 }
 /* 북마크 목록과 장 고르기 패널이 열린 동안 숨긴다(ADR-096 §1). 패널이 열리면 제목 단추가 aria-expanded="true"다 */
@@ -10722,6 +10690,12 @@ body.bm-select-active .bm-reading-folder a {
   --side-panel-w: 22.25rem;   /* 400px at the default 18px root; the left column at 1180px is then 752px (ADR-097 §4) */
   --side-panel-gap: var(--space-3);   /* from the window's edges */
   --side-dock-space: calc(var(--side-panel-w) + var(--side-panel-gap) + var(--space-4));   /* the panel, its gap and the gap to the screen */
+  /* How a right panel comes in and goes out, and the screen moves to and from the second column with it (ADR-097 §11).
+     overlay.js `sideMotion` reads these for the screen's move, so the two are one motion. */
+  --side-panel-in-duration: var(--duration-base);
+  --side-panel-in-ease: var(--ease-out);
+  --side-panel-out-duration: var(--duration-base);
+  --side-panel-out-ease: var(--ease-standard);
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
   position: fixed;
@@ -10764,10 +10738,12 @@ body.bm-select-active .bm-reading-folder a {
   z-index: 72;   /* over its scrim (71) and the top bar */
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:not([hidden]) {
-  animation: side-panel-in var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+  animation: side-panel-in var(--side-panel-in-duration) var(--side-panel-in-ease) both;
 }
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
-  animation: side-panel-out var(--duration-base) ease-in both;
+/* Sliding out it takes no press (overlay.js makes it inert too). The settings and the profile editor slide out with
+   overlay.js's `side-panel-closing`, the other five with their sheets' closing classes. */
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
+  animation: side-panel-out var(--side-panel-out-duration) var(--side-panel-out-ease) both;
   pointer-events: none;
 }
 @keyframes side-panel-in {
@@ -10778,8 +10754,13 @@ body.bm-select-active .bm-reading-folder a {
   from { transform: translateX(0); }
   to   { transform: translateX(calc(100% + var(--side-panel-gap))); }
 }
+/* Reduced motion: no slide either way. The exit still ends at once: the sheets' closing waits for `animationend` (an
+   `animation: none` would leave the panel standing still until their fallback timer), so it runs for a millisecond. */
 @media (prefers-reduced-motion: reduce) {
   :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:not([hidden]) { animation: none; }
+  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
+    animation: side-panel-out 1ms linear both;
+  }
 }
 /* The head of a panel built in script (helpers.js `buildSidePanel`: the settings, the profile editor), as the sheets' heads
    (#cite-sheet-header). */
@@ -10815,8 +10796,8 @@ html:has(#book-filter-sheet:not([hidden])) #search-panel .search-book-row { disp
   inset: 0;
   z-index: 71;
   background: rgba(0, 0, 0, 0.4);
-  animation: bm-scrim-in var(--duration-base) ease both;
 }
+.side-panel-scrim:not([hidden]) { animation: bm-scrim-in var(--duration-base) ease both; }
 .side-panel-scrim[hidden] { display: none; }
 
 /* The second column: the screen is laid out in what is left beside the panel; the top bar and the title row keep the
@@ -10825,7 +10806,118 @@ html.side-docked body { padding-inline-end: var(--side-dock-space); }
 html.side-docked #sticky-group { margin-inline-end: calc(-1 * var(--side-dock-space)); }
 /* The rows under the title row belong to the screen (the lectionary's tabs, the book list's divisions): they stay over it. */
 html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) { margin-inline-end: var(--side-dock-space); }
-/* The ribbon hangs at the right end of the reading column, which moved left with the column (ADR-096 §1). */
+/* The screens read beside the panel (a chapter, a bookmark folder read through, the lectionary with its rites) keep the
+   reading column's width and stand it nearer the panel: what is left beside it goes three parts to its left and one to its
+   right (user decision 2026-12-23: the space before the panel halved). Between the text and the panel stay at least the
+   column's own padding and the gap to the panel (32px). The lists (the books, the calendar, the search, the home) stay in
+   the middle. The lectionary's tabs follow its column. The route sets `reading-view` before it draws (routing.js), so the
+   loading placeholder between two chapters stands where the chapters do. */
+html.side-docked.reading-view main#app,
+html.side-docked.reading-view #lect-tabs-slot .top-tabs {
+  margin-inline-start: max(0px, (100% - var(--max-width)) * 0.75);
+  margin-inline-end: auto;
+}
+/* The verse selection's bar stands over the reading column's centre (fixed: its containing block is the window). */
+html.side-docked #verse-select-bar {
+  left: calc(max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.75 + min(var(--max-width), 100% - var(--side-dock-space)) / 2);
+}
+/* The ribbon hangs at the right end of the reading column, which moved left with the column (ADR-096 §1). Its containing
+   block is the whole window (the top bar group): the left column is that less the panel's space. At the least margin
+   (1180px) it keeps 18px from the panel. With a large font the column fills the left column: its 44px target then stops at
+   the panel's edge instead of reaching over it. */
 html.side-docked #chapter-ribbon {
-  --ribbon-right: calc(var(--side-dock-space) + (100% - var(--side-dock-space) - min(var(--max-width), 100% - var(--side-dock-space))) / 2 + var(--space-4));
+  --ribbon-right: max(var(--side-dock-space), var(--side-dock-space) + max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.25 + var(--ribbon-inset));
+}
+
+/* ── 큰 화면의 팝오버, 메뉴, 확인 창과 뒤를 덮는 막이 나타나고 사라지는 움직임(ADR-097 §11, 이슈 #1045) ──
+   검색 도우미, 날짜 고르기, 확인 창(ADR-095 §1)은 팝오버의 시간(0.25초)에, 단추에서 여는 메뉴(프로필 메뉴, 북마크의 더 보기 메뉴와 추가 방법
+   안내)는 메뉴의 시간(0.15초)에 작게 시작해 커지며 나타나고, 조금 작아지며 투명하게 사라진다. 뒤를 덮는 막은 그 창과 같은 시간에 어두워지고
+   밝아진다. 덮는 오른쪽 패널의 막은 패널의 시간이다. 사라지는 동안에도 `hidden`은 바로 서고(창을 연 코드와 Esc는 닫힌 것으로 본다), 보이는 것만 `display`의 전환
+   (`transition-behavior: allow-discrete`)으로 그 시간만큼 남는다. 그동안은 누를 수 없다. 이 전환을 모르는 브라우저에서는 바로 사라진다.
+   휴대폰과 「동작 줄이기」에서는 바꾸지 않는다. */
+:root {
+  --popover-in-duration: var(--duration-base);
+  --popover-in-ease: var(--ease-out);
+  --popover-out-duration: var(--duration-base);
+  --popover-out-ease: var(--ease-standard);
+  --menu-in-duration: var(--duration-fast);
+  --menu-out-duration: var(--duration-fast);
+}
+@keyframes popover-in {
+  from { opacity: 0; scale: 0.94; }
+}
+@keyframes scrim-in {
+  from { opacity: 0; }
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  @media (prefers-reduced-motion: no-preference) {
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+      #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) {
+      transition-property: opacity, scale, display;
+      transition-duration: var(--popover-out-duration);
+      transition-timing-function: var(--popover-out-ease);
+      transition-behavior: allow-discrete;
+    }
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+      #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop):not([hidden]) {
+      animation: popover-in var(--popover-in-duration) var(--popover-in-ease) backwards;
+    }
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+      #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop)[hidden] {
+      opacity: 0;
+      scale: 0.97;
+      pointer-events: none;
+      interactivity: inert;   /* no Tab stop either while it fades, where supported (the [hidden] filters in js cover the rest) */
+      animation: none;   /* the menus' own entry (title-action-menu-in) would start again while they fade out */
+    }
+    /* Menus opened from a button are quicker than the popovers and dialogs. */
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu) { transition-duration: var(--menu-out-duration); }
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu):not([hidden]) {
+      animation: popover-in var(--menu-in-duration) var(--popover-in-ease) backwards;
+    }
+    /* The search helper grows from the field above it. The date popover is centred on its button with a transform of
+       -50% (drop-panel.js `place`), applied before `scale`: its own top left corner is the visible top centre. */
+    #search-panel { transform-origin: top center; }
+    .cal-picker { transform-origin: top left; }
+    /* The dialogs are centred with translate(-50%, -50%) the same way: their own top left corner is the visible centre. */
+    :is(#drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) { transform-origin: 0 0; }
+    /* The ids in these :is() lists weigh on every member, so these rules outweigh the classes' own (.title-action-menu,
+       .cal-picker): meant for their animation, and to keep in mind for a transition, opacity or scale given to them later. */
+
+    :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim) {
+      transition-property: opacity, display;
+      transition-duration: var(--popover-out-duration);
+      transition-timing-function: var(--popover-out-ease);
+      transition-behavior: allow-discrete;
+    }
+    :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim):not([hidden]) {
+      animation: scrim-in var(--popover-in-duration) var(--popover-in-ease) backwards;
+    }
+    :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim)[hidden] {
+      opacity: 0;
+      pointer-events: none;
+    }
+    /* A covering right panel's scrim, in the panel's time (kept apart from the dialogs' list: an id there would outweigh it). */
+    .side-panel-scrim, .book-filter-scrim {
+      transition-property: opacity, display;
+      transition-duration: var(--side-panel-out-duration);
+      transition-timing-function: var(--side-panel-out-ease);
+      transition-behavior: allow-discrete;
+    }
+    .side-panel-scrim:not([hidden]), .book-filter-scrim:not([hidden]) {
+      animation: scrim-in var(--side-panel-in-duration) var(--side-panel-in-ease) backwards;
+    }
+    .side-panel-scrim[hidden], .book-filter-scrim[hidden] {
+      opacity: 0;
+      pointer-events: none;
+      animation: none;
+    }
+  }
 }

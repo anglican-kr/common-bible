@@ -134,8 +134,9 @@ def test_connected_account_shows_its_first_letter_and_email(browser):
         ctx.close()
 
 
-def test_settings_back_button_goes_home(browser):
-    """휴대폰의 설정 화면은 제목 표시줄 왼쪽의 ‹ 단추로 홈에 돌아간다. 주소로 바로 열어도 같다(ADR-092 §3)."""
+def test_settings_back_button_goes_home_with_the_profile_menu_open(browser):
+    """휴대폰의 설정 화면은 제목 표시줄 왼쪽의 ‹ 단추로 홈에 돌아가고, 홈에는 프로필 메뉴가 열려 있으며 포커스는 메뉴의 「설정」이다
+    (사용자 결정 2026-12-23, #1048, ADR-092 §3). 주소로 바로 열어도 같다. 메뉴를 닫으면 홈의 프로필 단추로 포커스가 간다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -150,6 +151,42 @@ def test_settings_back_button_goes_home(browser):
         page.wait_for_selector("#app > .home")
         assert page.evaluate("() => location.pathname") == "/"
         assert page.locator("#page-title .settings-back-btn").count() == 0
+        menu = page.locator(MENU)
+        menu.wait_for(state="visible")
+        page.wait_for_timeout(300)   # 홈을 그린 뒤의 스크롤이 메뉴를 닫지 않는다
+        assert menu.is_visible()
+        assert page.locator(HOME_BTN).get_attribute("aria-expanded") == "true"
+        assert page.evaluate("() => document.activeElement.matches('#profile-menu a.profile-menu-item[href=\"/settings\"]')")
+        page.keyboard.press("Escape")
+        assert menu.is_hidden()
+        assert page.evaluate("(sel) => document.activeElement.matches(sel)", HOME_BTN)
+        # 설정 화면을 아래로 내린 뒤에도 같다. 홈을 그리며 맨 위로 옮긴 스크롤이 늦게 알려져도 메뉴를 닫지 않는다(#1048 리뷰)
+        page.locator(HOME_BTN).click()
+        menu.locator("a.profile-menu-item[href='/settings']").click()
+        page.wait_for_selector(".settings-view .btn-group")
+        page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+        page.wait_for_function("() => window.scrollY > 300")
+        page.locator("#page-title .settings-back-btn").click()
+        page.wait_for_selector("#app > .home")
+        menu.wait_for(state="visible")
+        page.wait_for_timeout(300)
+        assert menu.is_visible()
+        assert page.evaluate("() => document.activeElement.matches('#profile-menu a.profile-menu-item[href=\"/settings\"]')")
+    finally:
+        ctx.close()
+
+
+def test_browser_back_from_settings_returns_to_the_previous_screen(browser):
+    """시스템의 뒤로 가기(브라우저 기록)는 그대로 앞 화면으로 가고 프로필 메뉴를 열지 않는다. 화면의 ‹ 단추만 메뉴를 연다(#1048)."""
+    ctx, page = _phone(browser)
+    try:
+        page.locator(HOME_BTN).click()
+        page.locator(MENU).get_by_text("설정", exact=True).click()
+        page.wait_for_selector(".settings-view")
+        page.go_back()
+        page.wait_for_selector("#app > .home")
+        page.wait_for_timeout(300)
+        assert page.locator(MENU).is_hidden()
     finally:
         ctx.close()
 

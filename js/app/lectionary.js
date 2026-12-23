@@ -2458,17 +2458,12 @@ function buildTabInfo(info, rite = false, open = false, always = false) {
     body.appendChild(legend);
   }
   panel.appendChild(body);
-  const close = el("button", { className: "lect-info-close", type: "button", "aria-label": `${info.label} 닫기` }, "✕");
-  panel.appendChild(close);
-  // The button's `aria-expanded` is the one source of truth, as in the settings ⓘ (settings-ui.js `makeInfoRow`): the
-  // app-wide Escape fallback (app.js) only resets that attribute, and the observer hides the panel with it.
+  // No close button: the ⓘ button closes what it opened, and so does Escape (사용자 결정 2026-12-23, #1048), as in the
+  // settings ⓘ (settings-ui.js `makeInfoRow`). The button's `aria-expanded` is the one source of truth: the app-wide
+  // Escape fallback (app.js) only resets that attribute, and the observer hides the panel with it.
   /** @param {boolean} open */
   const setOpen = (open) => button.setAttribute("aria-expanded", String(open));
   button.addEventListener("click", () => setOpen(button.getAttribute("aria-expanded") !== "true"));
-  close.addEventListener("click", () => {
-    setOpen(false);
-    button.focus();
-  });
   new MutationObserver(() => { panel.hidden = button.getAttribute("aria-expanded") !== "true"; })
     .observe(button, { attributes: true, attributeFilter: ["aria-expanded"] });
   return { button, panel };
@@ -3351,7 +3346,7 @@ function announceDay(m) {
  * 같은 날이면 위의 규칙으로는 스크롤이 남는다. 다만 같은 시간대의 읽던 화면으로 가는 「오늘」은 그 자리다(`scrollAfterDraw`, ADR-084 §3).
  * 탭도 스크롤해도 보이는 머리에 있어 읽던 자리에서 누른다. 탭을 바꾸면 본문이 통째로 바뀌므로 새 탭도 맨 위부터다(ADR-060 §1).
  * 아침기도와 저녁기도 탭의 형식(독서만, 예식문 전체)이 바뀌어도 본문이 통째로 바뀌므로 맨 위부터다(ADR-059 §1). 예식문 안에서 요일별 송가만
- * 켜고 끄면 독서 후 송가의 자리만 바뀌므로 보던 자리에서 다시 그린다. 초대 시편 칩과 같다(ADR-059 §1 「요일별 송가」, 2026-11-30).
+ * 켜고 끄면 독서 후 송가의 자리만 바뀌므로 보던 자리에서 다시 그린다. 초대 시편 칩과 같다(ADR-059 §1 「요일과 절기에 맞춘 송가」, 2026-11-30).
  * @param {string} date @param {LectionaryTabKey} tab @param {boolean} [rite]  예식문 전체로 그리는가
  */
 function startsFromTop(date, tab, rite = false) {
@@ -4027,7 +4022,7 @@ function lectionaryModelOf(resolved, query, personal = true) {
 }
 
 /**
- * 설정이 정하는 형식(ADR-059 §1). 「성무일과」가 예식문 전체이면 「요일별 송가」에 따라 예식문이나 요일별 송가의 예식문이다.
+ * 설정이 정하는 형식(ADR-059 §1). 「성무일과」가 예식문 전체이면 설정 「요일과 절기에 맞춘 송가」에 따라 예식문이나 요일별 송가의 예식문이다.
  * @returns {OfficeForm}
  */
 function settingForm() {
@@ -4049,7 +4044,7 @@ function showsFixed(active) {
  * 아침기도나 저녁기도 탭을 어느 형식으로 그릴지(ADR-059 §1). 주소가 정한다(`rite=1`이면 예식문, `canticles=1`도 있으면 요일별 송가의 예식문). 다만
  * 설정을 따라 연 기록(그 기록의 `officeBody`가 그때 설정의 형식)이면, 설정이 바뀐 뒤 다시 보일 때 새 설정을 따른다. 설정 화면에서 바꾸고 뒤로
  * 왔을 때, 큰 화면에서 팝오버로 바꿨을 때가 그렇다. 설정과 다른 형식으로 연 주소(받은 링크)는 설정을 바꿔도 그대로다. `state`는 이 기록에 남길
- * 값이다. 「성무일과」와 「요일별 송가」를 한 값(`settingForm`)으로 비교하므로, 요일별 송가만 바꿔도 설정을 따라 연 예식문이 따라간다.
+ * 값이다. 「성무일과」와 「요일과 절기에 맞춘 송가」를 한 값(`settingForm`)으로 비교하므로, 요일별 송가만 바꿔도 설정을 따라 연 예식문이 따라간다.
  * 설정을 따라 연 기록인지는 그 기록을 처음 그릴 때 정한다. 받은 링크의 기록(`officeBody: null`)은 나중에 설정이 그 형식과 같아진 채 다시 그려도
  * 설정을 따라 연 기록이 되지 않는다. 그러면 설정을 다시 바꿀 때 받은 링크의 형식이 바뀐다.
  * @param {OfficeForm} urlForm  주소의 형식
