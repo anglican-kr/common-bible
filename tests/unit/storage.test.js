@@ -1071,6 +1071,22 @@ test("saveAudioPlayerPrefs: swallows localStorage errors", () => {
   assert.doesNotThrow(() => h.appStorage.saveAudioPlayerPrefs({ hidden: true, docked: false, at: null }));
 });
 
+test("loadBookmarkPinned: unpinned when unset or not \"1\"; reads what it saved and forgets it on unpin (ADR-097 §7)", () => {
+  assert.equal(loadStorage().appStorage.loadBookmarkPinned(), false);
+  assert.equal(loadStorage({ localStorageInit: { "bible-bookmark-pinned": "true" } }).appStorage.loadBookmarkPinned(), false);
+  const h = loadStorage();
+  h.appStorage.saveBookmarkPinned(true);
+  assert.equal(h.appStorage.loadBookmarkPinned(), true);
+  h.appStorage.saveBookmarkPinned(false);
+  assert.equal(h.appStorage.loadBookmarkPinned(), false);
+});
+
+test("saveBookmarkPinned and loadBookmarkPinned: swallow localStorage errors", () => {
+  const h = loadStorage({ localStorageThrowOn: "all" });
+  assert.doesNotThrow(() => h.appStorage.saveBookmarkPinned(true));
+  assert.equal(h.appStorage.loadBookmarkPinned(), false);
+});
+
 test("loadAudioContinuous: defaults to true when unset (ADR-073 §1)", () => {
   const h = loadStorage();
   assert.equal(h.appStorage.loadAudioContinuous(), true);

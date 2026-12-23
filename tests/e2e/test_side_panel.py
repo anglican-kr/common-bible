@@ -259,7 +259,7 @@ def test_pc_bookmark_panel_stays_while_turning_chapters_and_closes_at_home(brows
 
 
 def test_tablet_bookmark_panel_closes_on_a_new_screen(browser):
-    """⑤ 터치로 쓰는 태블릿은 핀이 오기 전까지 화면을 옮기면 패널을 닫는다(ADR-097 §7)."""
+    """⑤ 터치로 쓰는 태블릿은 고정하지 않은 목록(팝오버)을 화면을 옮기면 닫는다(ADR-097 §7, test_bookmark_popover.py)."""
     ctx = browser.new_context(viewport={"width": 1180, "height": 820}, has_touch=True, is_mobile=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()

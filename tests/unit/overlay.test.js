@@ -1273,3 +1273,170 @@ test("sidePanel exit: a panel with its own closeTransition keeps it, and is iner
   ov2.close();
   assert.notEqual(sheet.inert, true);
 });
+
+// ── The tablet's bookmark popover: a right panel shown under its button (ADR-097 §7) ──
+
+/** A panel whose classList and style record what overlay.js sets on it. */
+function popoverPanel(env) {
+  const panel = new env.StubEl();
+  const cls = new Set();
+  panel.classList = { add: (...c) => c.forEach((x) => cls.add(x)), remove: (...c) => c.forEach((x) => cls.delete(x)), contains: (c) => cls.has(c) };
+  const props = {};
+  panel.style = { setProperty: (k, v) => { props[k] = v; }, removeProperty: (k) => { delete props[k]; } };
+  return { panel, cls, props };
+}
+
+/** A button on screen at that box. */
+function anchorAt(env, box) {
+  const a = new env.StubEl("button");
+  a.getClientRects = () => [box];
+  a.getBoundingClientRect = () => box;
+  return a;
+}
+
+test("sidePanel popover: covers nothing, moves nothing, is a region and hangs under its anchor", () => {
+  const env = makeEnv();
+  env.setViewport(1180, 820);
+  env.document.documentElement.clientWidth = 1180;
+  const { panel, props } = popoverPanel(env);
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  const scrim = new env.StubEl();
+  scrim.hidden = true;
+  const btn = anchorAt(env, { top: 60, bottom: 104, left: 1112, right: 1156 });
+  const ov = env.createOverlay({ panel, scrim, inertSelectors: "main", sidePanel: { cover: false, popover: () => true, anchor: () => btn } });
+  ov.open();
+  assert.equal(ov.sideMode, "popover");
+  assert.equal(panel.dataset.sideMode, "popover");
+  assert.equal(panel.getAttribute("role"), "region");
+  assert.equal(panel.getAttribute("aria-modal"), null);
+  assert.equal(scrim.hidden, true);
+  assert.deepEqual(env.inertCalls, []);
+  assert.deepEqual(env.trapCalls, []);
+  assert.ok(!env.classes.has("side-docked"), "two columns wide, yet the screen stays");
+  assert.equal(props["--popover-top"], "112px");     // 8px under the button
+  assert.equal(props["--popover-right"], "24px");    // its right edge on the button's
+});
+
+test("sidePanel popover: without its anchor on screen the CSS places it; near the edge it keeps 12px", () => {
+  const env = makeEnv();
+  env.setViewport(1024, 768);
+  env.document.documentElement.clientWidth = 1024;
+  const { panel, props } = popoverPanel(env);
+  let anchor = null;
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => true, anchor: () => anchor } });
+  ov.open();
+  assert.equal(props["--popover-top"], undefined);
+  assert.equal(props["--popover-right"], undefined);
+  ov.close();
+  anchor = anchorAt(env, { top: 0, bottom: 40, left: 990, right: 1020 });
+  ov.open();
+  assert.equal(props["--popover-right"], "12px");
+});
+
+test("sidePanel popover: a press outside closes it; one that began inside it or under a dialog over it does not", () => {
+  const env = makeEnv();
+  env.setViewport(1180, 820);
+  const { panel } = popoverPanel(env);
+  const row = new env.StubEl();
+  panel.appendChild(row);
+  const outside = new env.StubEl();
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => true } });
+  ov.open();
+  env.flushRaf();
+  assert.equal(env.document._listenerCount("click"), 1);
+  assert.equal(env.document._listenerCount("pointerdown"), 1);
+
+  // A drag that began on a row and ended outside.
+  env.document._dispatch("pointerdown", clickOn(row, [row, panel]));
+  env.document._dispatch("click", clickOn(outside, [outside]));
+  assert.equal(ov.isOpen, true);
+
+  // A dialog opened from it (a new folder): its press and its scrim's are not outside.
+  const dialogPanel = new env.StubEl();
+  const field = new env.StubEl();
+  dialogPanel.appendChild(field);
+  const dialog = env.createOverlay({ panel: dialogPanel });
+  dialog.open();
+  assert.equal(ov.isOpen, true, "a blocking dialog leaves the popover open (ADR-097 §9)");
+  env.document._dispatch("pointerdown", clickOn(outside, [outside]));
+  dialog.close();   // its scrim's own handler closed it before the click reached the document
+  env.document._dispatch("click", clickOn(outside, [outside]));
+  assert.equal(ov.isOpen, true);
+
+  env.document._dispatch("pointerdown", clickOn(outside, [outside]));
+  env.document._dispatch("click", clickOn(outside, [outside]));
+  assert.equal(ov.isOpen, false);
+  assert.equal(env.document._listenerCount("click"), 0);
+  assert.equal(env.document._listenerCount("pointerdown"), 0);
+});
+
+test("sidePanel popover: closed by a press that took focus elsewhere, it leaves focus there", () => {
+  const env = makeEnv();
+  env.setViewport(1180, 820);
+  const { panel } = popoverPanel(env);
+  const opener = new env.StubEl("button");
+  const field = new env.StubEl("input");
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => true } });
+  env.setActive(opener);
+  ov.open();
+  env.flushRaf();
+  env.document._dispatch("pointerdown", clickOn(field, [field]));
+  env.setActive(field);
+  env.document._dispatch("click", clickOn(field, [field]));
+  assert.equal(ov.isOpen, false);
+  assert.equal(env.getActive(), field);
+
+  // On nothing focusable (the page), focus goes back to the button it was opened from.
+  env.setActive(opener);
+  ov.open();
+  env.flushRaf();
+  env.setActive(env.document.body);
+  const page = new env.StubEl();
+  env.document._dispatch("pointerdown", clickOn(page, [page]));
+  env.document._dispatch("click", clickOn(page, [page]));
+  assert.equal(env.getActive(), opener);
+});
+
+test("sidePanel popover: relayout makes the pinned list the panel and back; a resize switches without an entry", () => {
+  const env = makeEnv();
+  env.setViewport(1180, 820);
+  const { panel, cls } = popoverPanel(env);
+  let pinned = false;
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => !pinned } });
+  ov.open();
+  env.flushRaf();
+  assert.equal(ov.sideMode, "popover");
+
+  pinned = true;
+  ov.relayout({ animate: true });   // the pin
+  assert.equal(ov.sideMode, "dock");
+  assert.ok(env.classes.has("side-docked"));
+  assert.ok(!cls.has("side-panel-instant"), "the panel comes in as on an open");
+  assert.equal(env.document._listenerCount("click"), 0, "the panel stays on a press beside it");
+  assert.equal(env.document._listenerCount("pointerdown"), 0);
+
+  pinned = false;
+  env.fireMedia();   // a resize that turns it back (the window under 1092px, here asked again)
+  assert.equal(ov.sideMode, "popover");
+  assert.ok(!env.classes.has("side-docked"));
+  assert.ok(cls.has("side-panel-instant"), "no entry plays on a resize");
+  env.flushRaf();
+  assert.equal(env.document._listenerCount("click"), 1);
+
+  ov.close();
+  assert.ok(!cls.has("side-panel-instant"), "the close plays the popover's exit");
+});
+
+test("sidePanel popover: one right panel at a time holds for the popover too", () => {
+  const env = makeEnv();
+  env.setViewport(1180, 820);
+  const pop = env.createOverlay({ panel: popoverPanel(env).panel, sidePanel: { cover: false, popover: () => true } });
+  const settings = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
+  pop.open();
+  settings.open();
+  assert.equal(pop.isOpen, false);
+  pop.open();
+  assert.equal(settings.isOpen, false);
+  assert.equal(pop.sideMode, "popover");
+});
