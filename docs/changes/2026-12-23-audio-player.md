@@ -48,4 +48,9 @@ title: "feat: 오디오 바와 큰 화면의 플레이어(ADR-100)"
 - `docs/topics/design-system.md`: 오른쪽 패널의 플레이어 문장
 - `DESIGN.md`: 오디오 바, 큰 화면의 플레이어, 플레이어 시트의 표, 가로 모드, 그림자, 제목 줄의 왼쪽 끝
 - `docs/architecture.md`: 모듈 표(`audio-player.js`, `audio-sheet.js`), 영속 데이터(`bible-audio-player`), ADR 목록, 빠른 참조
+- `docs/known-issues.md`: §117 해소(코드 리뷰 1회차)
 - `docs/design/redesign-screens.md`: 상태, 「여러 화면」과 「오디오」의 정하지 않은 것, 고칠 ADR의 표
+
+## 리뷰 반영
+
+- `/code-review high` 1회차(PR 뒤): 두 건을 고쳤다. 헤드폰 단추에 포커스를 준 뒤 본문을 누르면 그 뒤에 그린 장이 헤드폰 단추에 포커스를 돌려주던 것(본문을 누르면 `focusin` 없이 포커스가 `<body>`로 가서 기억이 남았다. `pointerdown`으로 지운다). 큰 화면의 플레이어에 포커스가 있을 때 mp3를 받지 못하면 포커스가 페이지 처음으로 가던 것(known-issues §117을 큰 화면에서 다시 만든 것이라 휴대폰과 함께 고치고 §117을 해소로 적었다). 두 시험은 고친 줄을 되돌리면 실패하는 것을 확인했다.

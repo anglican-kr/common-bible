@@ -258,6 +258,10 @@ let _headphoneHadFocus = false;
 document.addEventListener("focusin", (e) => {
   _headphoneHadFocus = e.target instanceof Element && e.target.classList.contains("title-audio-btn");
 });
+// A press elsewhere moves the user on, also on text that takes no focus (focus goes to <body> with no focusin).
+document.addEventListener("pointerdown", (e) => {
+  if (!(e.target instanceof Element && e.target.closest(".title-audio-btn"))) _headphoneHadFocus = false;
+}, true);
 
 /**
  * Put the headphone button at the title row's left end (ADR-097 §2, ADR-100 §2), once per drawn title: the large layout's
@@ -454,6 +458,11 @@ function showAudioPlayer(bookId, chapter) {
  */
 function showAudioUnavailable(notice, stoppedPlay = false, name = null) {
   const text = noticeText(notice, name);
+  // Keyboard focus on the controls this replaces goes to the notice, not to the start of the page (WCAG 2.4.3,
+  // known-issues §117).
+  const active = document.activeElement;
+  const hadFocus = !!active && active !== document.body
+    && (!!active.closest("#audio-bar, #audio-sheet") || active.classList.contains("title-audio-btn"));
   // Nothing is left to play: the sheet (the large layout's player) and the headphone button go before the bar becomes the
   // notice, which the large layout shows in the player's first place (ADR-100 §2).
   closePlayerSheet();
@@ -465,10 +474,14 @@ function showAudioUnavailable(notice, stoppedPlay = false, name = null) {
   msg.appendChild(document.createTextNode(` ${text}`));
   $audioBar.appendChild(msg);
   $audioBar.hidden = false;
+  if (hadFocus) {
+    msg.tabIndex = -1;
+    msg.focus({ preventScroll: true });
+  }
   // 듣던 소리나 기다리던 소리(누른 재생, 다음 장으로 넘어간 재생)가 이 오류로 멈췄으면 스크린 리더에도 알린다(WCAG 4.1.3). 연속
   // 재생으로 넘어간 장이면 아무것도 누르지 않았는데 소리가 멈춘다. 장을 열며 미리 받다가 실패한 것은 알리지 않는다. 알리는 칸이
-  // 하나라 라우터가 알린 장 제목이나 업데이트 안내를 덮어쓰고, 안내는 바 자리에서 읽을 수 있다(2026-12-09). 안내로 포커스를 옮기는
-  // 일은 known-issues §117.
+  // 하나라 라우터가 알린 장 제목이나 업데이트 안내를 덮어쓰고, 안내는 바 자리에서 읽을 수 있다(2026-12-09). 컨트롤에 있던 포커스는
+  // 위에서 안내로 옮겼다(known-issues §117).
   if (stoppedPlay) announce(text);
 }
 

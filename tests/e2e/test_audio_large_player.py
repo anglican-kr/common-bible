@@ -479,3 +479,31 @@ def test_PC에서_붙였다_떼도_읽던_자리는_그대로다(browser):
     page.wait_for_timeout(400)
     assert page.evaluate(seen) == before
     ctx.close()
+
+
+_FAIL_MP3 = """() => { const a = window.__audio;
+  Object.defineProperty(a, 'error', { get: () => ({ code: 2 }), configurable: true });
+  a.dispatchEvent(new Event('error')); }"""
+
+
+def test_플레이어에_포커스가_있을_때_mp3를_받지_못하면_포커스는_안내로_간다(browser):
+    """플레이어와 헤드폰 단추가 사라져도 포커스가 페이지 처음으로 가지 않는다(WCAG 2.4.3, known-issues §117)."""
+    ctx, page = _open(browser)
+    page.locator("#audio-sheet .audio-sheet-play").focus()
+    page.evaluate(_FAIL_MP3)
+    page.wait_for_selector("#audio-bar .audio-unavailable")
+    page.wait_for_timeout(400)
+    assert page.evaluate("() => document.activeElement.matches('#audio-bar .audio-unavailable')")
+    ctx.close()
+
+
+def test_헤드폰_단추를_누른_뒤_본문을_누르면_다음_장이_포커스를_가져가지_않는다(browser):
+    ctx, page = _open(browser)
+    page.locator(HEADPHONE).focus()
+    page.locator("article.chapter-text .verse").first.click()
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    page.wait_for_function("() => location.pathname === '/gen/2'")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_timeout(300)
+    assert not page.evaluate("() => document.activeElement.matches('.title-audio-btn')")
+    ctx.close()
