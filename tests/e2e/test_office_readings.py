@@ -19,6 +19,10 @@ import pytest
 
 from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, SCREEN_UNDER_DIVIDER, press_center, pseudo_session, style_in_state
 
+
+# 고정한 날짜를 「오늘이 아닌 날」로 여는 시험이 있어 브라우저의 오늘을 고정한다(conftest.py `frozen_today`, 이슈 #1063)
+pytestmark = pytest.mark.usefixtures("frozen_today")
+
 BASE = "http://localhost:8080"
 OFFICE_TABLE = "**/data/lectionary/office-readings.json"
 

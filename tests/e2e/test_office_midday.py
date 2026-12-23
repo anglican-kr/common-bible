@@ -19,6 +19,10 @@ from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, press_center
 from .test_navigation import CENTRE, TRACE_UNDERLINE, _assert_slides
 from .test_office_compline import NUMBERS_SPOT
 
+
+# 고정한 날짜를 「오늘이 아닌 날」로 여는 시험이 있어 브라우저의 오늘을 고정한다(conftest.py `frozen_today`, 이슈 #1063)
+pytestmark = pytest.mark.usefixtures("frozen_today")
+
 BASE = "http://localhost:8080"
 DAY = "lectionary/2026-12-03"
 MIDDAY = f"/{DAY}?office=midday"

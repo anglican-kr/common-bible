@@ -19,6 +19,10 @@ import pytest
 
 from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, press_center
 
+
+# 고정한 날짜를 「오늘이 아닌 날」로 여는 시험이 있어 브라우저의 오늘을 고정한다(conftest.py `frozen_today`, 이슈 #1063)
+pytestmark = pytest.mark.usefixtures("frozen_today")
+
 BASE = "http://localhost:8080"
 
 # 상단 바 안의 보이는 글의 왼쪽 끝 — 위치가 정해진 단추(position: absolute)와 숨긴 글(sr-only, 접근성 이름만)은 뺀다.

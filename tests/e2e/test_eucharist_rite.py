@@ -23,6 +23,10 @@ import pytest
 
 from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, assert_sheet_close_button, freeze_today, press_center
 
+
+# 고정한 날짜를 「오늘이 아닌 날」로 여는 시험이 있어 브라우저의 오늘을 고정한다(conftest.py `frozen_today`, 이슈 #1063)
+pytestmark = pytest.mark.usefixtures("frozen_today")
+
 BASE = "http://localhost:8080"
 RITE_FILE = "**/data/lectionary/eucharist-rite.json"
 BODY_KEY = "bible-office-body"   # 설정 「전례/예식문 보기」. 감사성찬례와 성무일과가 함께 쓴다(ADR-086 §1)
