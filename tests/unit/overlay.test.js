@@ -203,6 +203,7 @@ function makeEnv() {
     anyOverlayOpen: ctx.appOverlay.anyOverlayOpen,
     attachSheetDrag: ctx.appOverlay.attachSheetDrag,
     attachSheetResize: ctx.appOverlay.attachSheetResize,
+    setPlayerDocked: ctx.appOverlay.setPlayerDocked,
     document,
     StubEl,
     setActive: (el) => { activeElement = el; },
@@ -1132,16 +1133,47 @@ test("returnFocusFallback: a button redrawn while the panel stayed open gets foc
   assert.equal(env.getActive(), newBtn);
 });
 
-test("sidePanel: the large layout's player sheet and a right panel close each other (one surface on the right edge)", () => {
+test("the large layout's player and a right panel stay open together (ADR-100 §6)", () => {
   const env = makeEnv();
   env.setViewport(1280, 800);
-  const player = env.createOverlay({ panel: new env.StubEl(), modal: false, followsAudio: true });
+  const player = env.createOverlay({ panel: new env.StubEl(), modal: false, followsAudio: true, staysOnNavigate: () => true });
   const panel = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
   player.open();
   panel.open();
-  assert.equal(player.isOpen, false);
+  assert.equal(player.isOpen, true, "a panel does not close the player");
+  panel.close();
+  panel.open();
+  player.close();
   player.open();
-  assert.equal(panel.isOpen, false);
+  assert.equal(panel.isOpen, true, "the player does not close a panel");
+});
+
+test("the large layout's player stays under a dialog; the phone's player sheet still closes (ADR-100 §7)", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  let large = true;
+  const player = env.createOverlay({ panel: new env.StubEl(), modal: false, followsAudio: true, staysOnNavigate: () => large });
+  player.open();
+  env.createOverlay({ panel: new env.StubEl() }).open();
+  assert.equal(player.isOpen, true);
+  large = false;
+  env.createOverlay({ panel: new env.StubEl() }).open();
+  assert.equal(player.isOpen, false);
+});
+
+test("setPlayerDocked: the PC's docked player takes the second column only while the window is two columns wide", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  env.setPlayerDocked(true);
+  assert.ok(env.classes.has("side-docked"));
+  env.setViewport(1000, 800);
+  env.fireMedia();
+  assert.ok(!env.classes.has("side-docked"));
+  env.setViewport(1280, 800);
+  env.fireMedia();
+  assert.ok(env.classes.has("side-docked"));
+  env.setPlayerDocked(false);
+  assert.ok(!env.classes.has("side-docked"));
 });
 
 // ── The right panel's exit (ADR-097 §11, issue #1045) ──

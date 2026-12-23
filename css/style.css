@@ -381,11 +381,15 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   html.vv-shifted #audio-bar { translate: 0 var(--vv-bottom-shift); }
 }
-/* The large-screen audio bar is sticky. A sticky `bottom` is measured from the bottom of the same layout viewport the
-   header's `top` is, so it moves the bar down to the visible bottom only while it is stuck; once the end of the page
-   brings it to its own place it stays there, where a translate would still move it down. */
+/* The large layout's player (ADR-100): in its first place it stands from the bottom, like the bars; at the top, moved
+   anywhere (`top` from the layout viewport) or docked under the top bar it moves with the top bar. The notice of an mp3
+   that cannot load stands in the first place. */
 @media (min-width: 700px) and (min-height: 600px) {
-  html.vv-shifted #audio-bar { bottom: calc(-1 * var(--vv-bottom-shift)); }
+  html.vv-shifted #audio-bar { translate: -50% var(--vv-bottom-shift); }
+  html.vv-shifted #audio-sheet[data-place="float"]:not([data-at]) { translate: -50% var(--vv-bottom-shift); }
+  html.vv-shifted #audio-sheet[data-place="float"][data-at="top"] { translate: -50% var(--vv-shift); }
+  html.vv-shifted #audio-sheet[data-place="float"][data-at="free"],
+  html.vv-shifted #audio-sheet[data-place="dock"] { translate: 0 var(--vv-shift); }
 }
 
 #app-header {
@@ -6425,29 +6429,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   pointer-events: none;
 }
 
-/* Desktop: the player sheet is a right-side panel. The cite and propers sheets are floating right panels there
-   (`.side-panel`, ADR-097 §3). */
-@media (min-width: 700px) and (min-height: 600px) {
-  #audio-sheet {
-    /* Under the top bar and the title row, whose right end holds the screen's buttons (ADR-097 §2); the player's own
-       place on large screens is #1012. */
-    top: calc(var(--top-bar-h, 0px) + var(--space-3));
-    right: 0;
-    bottom: var(--space-3);
-    left: auto;
-    margin-inline: 0;
-    width: min(24.4rem, 90vw);
-    max-width: none;
-    height: auto;
-    max-height: none;
-    border-radius: var(--radius-xl) 0 0 var(--radius-xl);
-    box-shadow: var(--shadow-drawer);
-    padding-bottom: 0;
-  }
-
-  #audio-sheet:not([hidden]):not(.audio-sheet-closing) { animation-name: bm-drawer-in-right; }
-  #audio-sheet.audio-sheet-closing { animation-name: bm-drawer-out-right; }
-}
+/* The large layout's player (ADR-100): its rules are under 「큰 화면의 플레이어」 below. The cite and propers sheets are
+   floating right panels there (`.side-panel`, ADR-097 §3). */
 
 /* Padding makes a touch target around the 4px bar; touch-action: none keeps a drag-resize from scrolling the
    page. Little space under the bar, as in the book filter sheet (.book-filter-handle): the header right below
@@ -6474,17 +6457,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 /* Left-edge resize handle (desktop only). Its look is shared with #bookmark-drawer-resize further down. */
 #cite-sheet-resize,
-#audio-sheet-resize,
 #propers-sheet-resize {
   display: none;
-}
-
-@media (min-width: 700px) and (min-height: 600px) {
-  @media (pointer: fine) {
-    #audio-sheet-resize:hover::after {
-      background: var(--accent);
-    }
-  }
 }
 
 #cite-sheet-handle span,
@@ -7141,25 +7115,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
     align-items: center;
     z-index: var(--nav-z);
   }
-  /* 세로 모드 미니는 재생 단추, 장 이름, 진행선과 켜져 있을 때 타이머만 둔다(설계 continuous-audio §4). 가로는 폭에 따라 아래
-     규칙에서 숨긴다. */
-  @media (orientation: portrait) {
-    body.tabbar-collapsed #audio-bar:not([hidden]) .audio-time,
-    body.tabbar-collapsed #audio-bar:not([hidden]) .audio-open-icon { display: none; }
-    /* When the chapter's name beside the time would be narrower than 6rem, drop the time readout (ADR-030 §5, 설계
-       continuous-audio §4): 72px (play 44, the 12px gap, the 8px gaps before the time and the chevron) + 6rem name +
-       4.6rem for the longest time (「23:45 / 25:10」 measures 4.2-4.5rem) + 1.1rem chevron. A timer badge shown adds 3rem
-       and its 8px gap (the moon and the widest 「120분」 measure 2.8-2.9rem at 16-24px text). The timer badge itself stays,
-       in the floating bar as in the mini, where the name gives way to it. rem in a container query is the root's font
-       size. */
-    body #audio-bar:not([hidden]) { container: audio-bar / inline-size; }
-    @container audio-bar (max-width: calc(72px + 11.7rem)) {
-      #audio-bar .audio-time { display: none; }
-    }
-    @container audio-bar (max-width: calc(80px + 14.7rem)) {
-      #audio-bar:has(.audio-timer-badge:not([hidden])) .audio-time { display: none; }
-    }
-  }
   body.tabbar-collapsed #audio-bar:not([hidden]) .audio-player { width: 100%; gap: var(--space-2); }
   /* 축소 시 오디오는 dock 행에 들어오므로 #app 추가 하단 여유 불필요(탭 바 footprint 만). */
   body.tabbar-collapsed #app:has(~ #audio-bar:not([hidden])) {
@@ -7189,21 +7144,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
        left만 탭 바 폭(--tab-bar-w)에 맞춘다. */
     body.tabbar-collapsed #audio-bar:not([hidden]) {
       left: calc(var(--dock-left) + var(--tab-bar-w, calc(var(--dock-control) * 4)) + var(--space-2));
-    }
-    /* The landscape bar shows everything. When it is narrower than that needs, it drops the time readout and then the
-       timer badge, keeping the chapter's name at least 6rem (설계 continuous-audio §4): 72px (play 44, a gap of at most
-       12, the 8px gaps inside the button) + 6rem name + 4.6rem time + 1.1rem chevron; a timer badge shown adds 3rem and
-       its 8px gap (the moon and the widest 「120분」 measure 2.8-2.9rem at 16-24px text). rem in a container query is the
-       root's font size. */
-    body #audio-bar:not([hidden]) { container: audio-dock / inline-size; }
-    @container audio-dock (max-width: calc(72px + 11.7rem)) {
-      #audio-bar .audio-time { display: none; }
-    }
-    @container audio-dock (max-width: calc(80px + 14.7rem)) {
-      #audio-bar:has(.audio-timer-badge:not([hidden])) .audio-time { display: none; }
-    }
-    @container audio-dock (max-width: calc(72px + 10.1rem)) {
-      #audio-bar .audio-timer-badge { display: none; }
     }
   }
 
@@ -7240,8 +7180,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   position: sticky;
   bottom: 0;
   z-index: 10;
-  /* 큰 화면의 바는 본문 칸의 아래 끝에 붙은 띠라 바탕색의 유리를 쓴다. 휴대폰의 떠 있는 바는 탭 바와 같은 유리다(위의
-     `body #audio-bar`, ADR-088 §6). 큰 화면의 플레이어는 이슈 #1012에서 바꾼다. */
+  /* 휴대폰의 떠 있는 바는 탭 바와 같은 유리다(위의 `body #audio-bar`, ADR-088 §6). 큰 화면에는 바가 없고 플레이어(#audio-sheet)가
+     그 일을 한다(ADR-100 §2). 큰 화면에서 이 띠가 보이는 것은 mp3를 불러오지 못한 안내뿐이다(아래 「큰 화면의 안내」). */
   background: var(--glass-sheen), color-mix(in srgb, var(--bg) 50%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -7280,29 +7220,29 @@ body.cites-shown .note-anchor--variant:focus-visible {
   gap: var(--space-3);
 }
 
-/* Play/pause button — CSS icons, no unicode glyphs */
+/* Play/pause button — CSS icons, no unicode glyphs. A 40px circle in a 44px target (ADR-100 §1): the 2px padding around
+   it is pressable but not painted (`background-clip`). The floating player's play button is the same (.audio-sheet-play
+   there). Neither grows with the text size. */
 .audio-play-btn {
   flex-shrink: 0;
-  /* 최소 탭 영역 44px. 글자 크기를 따라 커지지 않는다. */
   width: var(--touch-target);
   height: var(--touch-target);
   border-radius: 50%;
   border: none;
   /* 채움: 본문 색의 바탕에 종이 색 아이콘(ADR-088 §6). */
   background: var(--solid);
+  background-clip: content-box;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  transition: transform var(--duration-instant) ease, box-shadow var(--duration-fast) ease;
-  box-shadow: var(--shadow-1);
+  padding: calc((var(--touch-target) - 40px) / 2);
+  transition: transform var(--duration-instant) ease;
 }
 
 @media (hover: hover) {
   .audio-play-btn:hover {
-    transform: scale(1.08);
-    box-shadow: var(--shadow-2);
+    transform: scale(1.06);
   }
 }
 
@@ -7351,95 +7291,29 @@ body.cites-shown .note-anchor--variant:focus-visible {
   to { transform: rotate(360deg); }
 }
 
-/* The rest of the bar opens the player sheet (설계 continuous-audio §4): the chapter's name and the time, the progress
-   line under them, then the timer badge and the up chevron. */
+/* The rest of the bar opens the player sheet (ADR-100 §1): the progress line alone, across the middle of the bar. */
 .audio-open-btn {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
   min-height: var(--touch-target);
-  padding: 0;
+  padding: 0 var(--space-1);
   border: none;
   background: none;
   color: var(--text);
   font: inherit;
-  text-align: left;
   cursor: pointer;
-}
-
-.audio-open-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.audio-open-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.audio-title {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--font-sm);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.audio-time {
-  flex-shrink: 0;
-  font-size: var(--font-2xs);
-  color: var(--text-secondary);
-  min-width: 5.5em;
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
 }
 
 /* Shows only the position; moving it is the sheet's. */
 .audio-line {
   --fill: 0%;
+  flex: 1;
   display: block;
   height: 3px;
   border-radius: 1.5px;
   background: linear-gradient(to right, var(--accent) var(--fill), var(--border) var(--fill));
-}
-
-/* While a timer is on: the moon and the minutes left (「28분」) before the chevron (설계 continuous-audio §4). */
-.audio-timer-badge {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-0_5);
-  color: var(--accent);
-  font-size: var(--font-2xs);
-  font-weight: 600;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.audio-timer-badge-icon {
-  width: 0.85rem;
-  height: 0.85rem;
-}
-
-.audio-timer-badge[hidden] {
-  display: none;
-}
-
-.audio-open-icon {
-  flex-shrink: 0;
-  width: 1.1rem;
-  height: 1.1rem;
-  color: var(--text-tertiary);
 }
 
 /* ── Player sheet body (ADR-073 §5) ── */
@@ -8854,7 +8728,7 @@ body.verse-select-active .cite-chip {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  /* 큰 화면의 오디오 바는 바탕색의 유리다 */
+  /* 큰 화면에서 오디오 바 자리에 뜨는 안내는 바탕색이다 */
   #audio-bar { background: var(--bg); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -8986,34 +8860,6 @@ body.verse-select-active .cite-chip {
 
 #bookmark-drawer-resize {
   display: none;
-}
-
-@media (min-width: 700px) and (min-height: 600px) {
-  @media (pointer: fine) {
-    #audio-sheet-resize {
-      display: flex;
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: calc(0.22rem + 0.5rem * 2);
-      cursor: ew-resize;
-      align-items: center;
-      justify-content: center;
-      touch-action: none;
-      z-index: 1;
-    }
-
-    #audio-sheet-resize::after {
-      content: '';
-      width: 0.22rem;
-      height: 2.2rem;
-      background: var(--border);
-      border-radius: 2px;
-      transition: background var(--duration-fast);
-    }
-
-  }
 }
 
 /* 목록의 머리(ADR-096 §5): 제목, 「새 폴더」와 「더 보기」, 「닫기」. 선택 모드에서는 두 단추 자리에 「전체 선택」이 선다. 머리의 아래에
@@ -10522,7 +10368,8 @@ body.bm-select-active .bm-reading-folder a {
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
   position: fixed;
-  top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap));
+  /* Under the PC's docked player when it is there (ADR-100 §6, `--player-dock-stack`). A covering panel covers it. */
+  top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-dock-stack, 0px));
   right: calc(var(--side-panel-gap) + env(safe-area-inset-right));
   bottom: calc(var(--side-panel-gap) + env(safe-area-inset-bottom));
   left: auto;
@@ -10548,8 +10395,8 @@ body.bm-select-active .bm-reading-folder a {
   background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
   --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
 }
-/* The player sheet stands at the large screen's right edge beside a usable screen too (its own place is #1012): the same
-   floating layer's colour in dark (issue #1037). */
+/* The large layout's player floats over a usable screen or stands at its right edge (ADR-100 §4, §6): the same floating
+   layer's colour in dark (issue #1037). */
 @media (min-width: 700px) and (min-height: 600px) {
   [data-theme="dark"] #audio-sheet {
     background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
@@ -10982,4 +10829,295 @@ a.title-step:focus-visible { background: var(--bg-card); }
     .book-group[data-div="liturgical"] .book-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .book-group .book-list-named { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
+}
+
+/* ── 큰 화면의 플레이어(ADR-100) ──
+   큰 화면에는 오디오 바가 없다. 제목 줄 왼쪽 끝의 헤드폰 단추(audio-player.js)가 플레이어(#audio-sheet)를 보이고 숨긴다. audio-sheet.js가
+   자리를 `data-place`에 적는다: 떠 있는 한 줄짜리 바(float, 태블릿과 PC), PC의 오른쪽 끝에 붙인 패널(dock). 바탕은 시트의 규칙대로 절기의
+   바탕색이고(`--sheet-bg`), 다크에서는 오른쪽 패널처럼 흰색 10%를 섞는다(이슈 #1037, ADR-097 §3). 오른쪽 패널(z 19)과 상단 바 아래(z 18)에 서서 그 위의 창과 시트가 덮는다. */
+:root { --player-float-w: min(40rem, calc(100vw - 2 * var(--side-panel-gap))); }
+html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(--side-panel-gap)); }
+
+.title-audio-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.title-audio-btn .title-back-icon { width: 1.35rem; height: 1.35rem; }
+/* Shown: lightly filled, as the top bar's tab that is on. */
+.title-audio-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 10%, transparent); }
+@media (hover: hover) {
+  .title-audio-btn:not([aria-expanded="true"]):hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+}
+.title-audio-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The phone's bar shows and opens the player (ADR-100 §1). */
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  .title-audio-btn { display: none; }
+}
+
+@media (min-width: 700px) and (min-height: 600px) {
+  /* Where the chapter has played, the line under the title row shows the position, the player shown or hidden (ADR-100 §3). */
+  #page-title.audio-started::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: -1px;
+    width: var(--audio-fill, 0%);
+    height: 2px;
+    background: var(--text);
+    pointer-events: none;
+  }
+
+  /* No bar on the large layout: the player does its work. Only the notice of an mp3 that cannot load shows, floating in
+     the player's first place (ADR-100 §2). */
+  #audio-bar:not(:has(.audio-unavailable)) { display: none; }
+  #audio-bar:has(.audio-unavailable) {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--side-panel-gap) + env(safe-area-inset-bottom));
+    translate: -50% 0;
+    width: max-content;
+    max-width: var(--player-float-w);
+    margin: 0;
+    padding: var(--space-1) var(--space-4);
+    z-index: 18;
+    background: var(--sheet-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    box-shadow: var(--shadow-2);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  #audio-bar:has(.audio-unavailable)::before { display: none; }
+  html.side-docked #audio-bar:has(.audio-unavailable) { left: calc((100% - var(--side-dock-space)) / 2); }
+  #app:has(~ #audio-bar:not([hidden])) { padding-bottom: calc(var(--space-6) * 3); }
+
+  /* The end of the chapter scrolls clear of the floating bar in its first place. */
+  html:has(#audio-sheet[data-place="float"]:not([hidden]):not([data-at])) #app {
+    padding-bottom: calc(var(--touch-target) + 2 * var(--space-1) + 2 * var(--side-panel-gap));
+  }
+
+  /* Both places. The background is the sheet's (`--sheet-bg`, the dark floating layer's colour on the large layout: above
+     the panels' rules). */
+  #audio-sheet[data-place] {
+    margin: 0;
+    max-width: none;
+    z-index: 18;   /* under the right panels (19), which may stand over the floating bar's right end */
+    padding-bottom: 0;
+    border: 1px solid var(--border);
+  }
+  #audio-sheet[data-place] #audio-sheet-handle { display: none; }
+  #audio-sheet[data-place] .audio-sheet-close-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #audio-sheet-move,
+  #audio-sheet[data-place] #audio-sheet-close {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    min-height: 0;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  #audio-sheet-move { cursor: grab; touch-action: none; }
+  .audio-sheet-dragging #audio-sheet-move { cursor: grabbing; }
+  #audio-sheet-move svg,
+  .audio-sheet-close-icon { width: 1.25rem; height: 1.25rem; }
+  @media (hover: hover) {
+    #audio-sheet-move:hover,
+    #audio-sheet[data-place] #audio-sheet-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+  }
+  #audio-sheet-move:focus-visible,
+  #audio-sheet[data-place] #audio-sheet-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  /* ── The floating one-line bar (ADR-100 §4): the move handle, previous, play, next, the elapsed time, the position, the
+     length, the speed, the timer, the hide button. The header, the body and their rows give their items to the bar's one
+     row (`display: contents`); `order` sets them out. ── */
+  #audio-sheet[data-place="float"] {
+    position: fixed;
+    left: 50%;
+    right: auto;
+    top: auto;
+    bottom: calc(var(--side-panel-gap) + env(safe-area-inset-bottom));
+    translate: -50% 0;
+    width: var(--player-float-w);
+    height: auto;
+    max-height: none;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-pill);
+    box-shadow: var(--shadow-2);
+    font-size: var(--font-2xs);
+  }
+  /* The reading column's centre while a panel or the docked player stands beside it (ADR-097 §4). A right panel that floats
+     over the screen (a window under two columns) takes the same room: the bar moves into what is left and narrows to it,
+     down to the width its controls need. Where even that is wider than what is left (a tablet held upright), the panel
+     stands over the bar's right end (z-index below), so the panel stays usable and the bar can be moved. */
+  html.side-docked #audio-sheet[data-place="float"]:not([data-at="free"]),
+  html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"]:not([data-at="free"]) {
+    left: calc((100% - var(--side-dock-space)) / 2);
+  }
+  /* Beside a docked panel the reading column stands nearer the panel (ADR-097 §11): the bar stays under its centre, as
+     the verse selection's bar does (#verse-select-bar above). */
+  html.side-docked.reading-view #audio-sheet[data-place="float"]:not([data-at="free"]),
+  html.side-docked.reading-view #audio-bar:has(.audio-unavailable) {
+    left: calc(max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.75 + min(var(--max-width), 100% - var(--side-dock-space)) / 2);
+  }
+  html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"] {
+    width: min(40rem, max(27rem, calc(100vw - var(--side-dock-space) - 2 * var(--side-panel-gap))));
+  }
+  #audio-sheet[data-place="float"][data-at="top"] { top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap)); bottom: auto; }
+  #audio-sheet[data-place="float"][data-at="free"] { translate: none; bottom: auto; }
+  #audio-sheet[data-place="float"].audio-sheet-dock-hint { outline: 2px dashed var(--accent); outline-offset: 4px; }
+  #audio-sheet[data-place="float"] :is(#audio-sheet-header, #audio-sheet-body, .audio-sheet-times, .audio-sheet-transport, .audio-sheet-controls) {
+    display: contents;
+  }
+  #audio-sheet[data-place="float"] #audio-sheet-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #audio-sheet[data-place="float"] #audio-sheet-move { order: 0; }
+  #audio-sheet[data-place="float"] .audio-sheet-prev { order: 1; }
+  #audio-sheet[data-place="float"] .audio-sheet-play { order: 2; }
+  #audio-sheet[data-place="float"] .audio-sheet-next { order: 3; }
+  #audio-sheet[data-place="float"] .audio-sheet-elapsed { order: 4; margin-left: var(--space-1); }
+  #audio-sheet[data-place="float"] .audio-sheet-progress { order: 5; flex: 1; min-width: 4rem; width: auto; margin: 0 var(--space-2); }
+  #audio-sheet[data-place="float"] .audio-sheet-duration { order: 6; }
+  #audio-sheet[data-place="float"] .audio-sheet-speed { order: 7; margin-left: var(--space-1); }
+  #audio-sheet[data-place="float"] .audio-sheet-timer { order: 8; }
+  #audio-sheet[data-place="float"] #audio-sheet-close { order: 9; }
+  #audio-sheet[data-place="float"] :is(.audio-sheet-elapsed, .audio-sheet-duration) {
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  /* The bar's play button: a 40px circle in a 44px target (ADR-100 §4), as the phone's bar. */
+  #audio-sheet[data-place="float"] .audio-sheet-play {
+    flex-shrink: 0;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    padding: calc((var(--touch-target) - 40px) / 2);
+    background-clip: content-box;
+    box-shadow: none;
+  }
+  #audio-sheet[data-place="float"] .audio-sheet-play .audio-icon-play { border-width: 0.4rem 0 0.4rem 0.7rem; margin-left: var(--space-0_5); }
+  #audio-sheet[data-place="float"] .audio-sheet-play .audio-icon-pause { gap: 0.18rem; }
+  #audio-sheet[data-place="float"] .audio-sheet-play .audio-icon-pause::before,
+  #audio-sheet[data-place="float"] .audio-sheet-play .audio-icon-pause::after { width: 0.22rem; height: 0.7rem; }
+  #audio-sheet[data-place="float"] .audio-sheet-play .audio-icon-loading { width: 0.85rem; height: 0.85rem; }
+  #audio-sheet[data-place="float"] :is(.audio-sheet-prev, .audio-sheet-next) { flex-shrink: 0; }
+  #audio-sheet[data-place="float"] .audio-sheet-step-icon { width: 1.25rem; height: 1.25rem; }
+  /* The speed and the timer: small pills with the value only (the names stay for screen readers in the button's name). */
+  #audio-sheet[data-place="float"] :is(.audio-sheet-speed, .audio-sheet-timer) {
+    flex: 0 0 auto;
+    flex-direction: row;
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+    padding: 0 var(--space-2);
+    border-color: transparent;
+    border-radius: var(--radius-pill);
+  }
+  /* The speed's pill is drawn on its value, inside the 44px target. */
+  #audio-sheet[data-place="float"] .audio-sheet-speed { padding: 0; }
+  #audio-sheet[data-place="float"] .audio-sheet-speed-value {
+    padding: var(--space-0_5) var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+  }
+  #audio-sheet[data-place="float"] :is(.audio-sheet-speed-name, .audio-sheet-timer-name) { display: none; }
+  #audio-sheet[data-place="float"] :is(.audio-sheet-speed-value, .audio-sheet-timer-value) { font-size: var(--font-sm); }
+  #audio-sheet[data-place="float"] .audio-sheet-timer:not(.is-on) .audio-sheet-timer-value { display: none; }
+  #audio-sheet[data-place="float"] .audio-sheet-timer-icon { width: 1.25rem; height: 1.25rem; }
+  /* The timer's choices: a popover over the bar, under it while the bar is in the window's upper half. */
+  #audio-sheet[data-place="float"] .audio-timer-picker {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + var(--space-2));
+    width: min(26rem, calc(100vw - 2 * var(--side-panel-gap)));
+    margin: 0;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    background: var(--bg);   /* the player's background (`--bg` is the sheet's there, the dark floating layer's in dark) */
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-2);
+    font-size: var(--font-base);
+  }
+  #audio-sheet[data-place="float"][data-picker-below="true"] .audio-timer-picker { bottom: auto; top: calc(100% + var(--space-2)); }
+
+  /* ── The PC's docked player (ADR-100 §6): the player sheet's shape, where the bookmark panel stands, as tall as its
+     content. The panels that do not cover the screen stand under it (`--player-dock-stack` above). ── */
+  #audio-sheet[data-place="dock"] {
+    position: fixed;
+    top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap));
+    right: calc(var(--side-panel-gap) + env(safe-area-inset-right));
+    bottom: auto;
+    left: auto;
+    width: var(--side-panel-w);
+    height: auto;
+    max-height: calc(100vh - var(--top-bar-h, 0px) - 2 * var(--side-panel-gap));
+    border-radius: var(--radius-modal);
+    box-shadow: var(--shadow-drawer);
+    overflow: hidden;
+  }
+  #audio-sheet[data-place="dock"] #audio-sheet-header { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-1); }
+
+  /* Coming and going (ADR-100 §9): transform and opacity only, so a frame repaints the player alone. The floating bar
+     comes in with the decelerating curve over --duration-base and goes in --duration-slow (0.4s, user decision 2026-12-23): it rises a little from below, or comes
+     down from above at the top of the screen. The docked player stands at the right edge with the right panels and moves
+     as they do (DESIGN.md §9, ADR-097 §11): it slides in and out with their keyframes and tokens. The position is the
+     `translate` property, which adds to `transform` (the vv-shifted rules above), so the motion does not undo it. A place
+     the user moved the player to by dragging shows it without the motion (`.audio-sheet-still`, audio-sheet.js); docking
+     and undocking show the new place's. */
+  #audio-sheet[data-place] { --player-enter: translateY(var(--space-3)); }
+  #audio-sheet[data-place="float"][data-at="top"] { --player-enter: translateY(calc(-1 * var(--space-3))); }
+  #audio-sheet[data-place="float"]:not([hidden]):not(.audio-sheet-closing) { animation: player-float-in var(--duration-base) var(--ease-out) both; }
+  #audio-sheet[data-place="float"].audio-sheet-closing { animation: player-out var(--duration-slow) ease-in both; }
+  #audio-sheet[data-place="dock"]:not([hidden]):not(.audio-sheet-closing) { animation: side-panel-in var(--side-panel-in-duration) var(--side-panel-in-ease) both; }
+  #audio-sheet[data-place="dock"].audio-sheet-closing { animation: side-panel-out var(--side-panel-out-duration) var(--side-panel-out-ease) both; }
+  #audio-sheet[data-place].audio-sheet-still:not([hidden]):not(.audio-sheet-closing) { animation: none; }
+  #audio-sheet.audio-sheet-dragging { transition: none; }
+}
+@keyframes player-float-in {
+  from { opacity: 0; transform: var(--player-enter); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes player-out {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: var(--player-enter); }
+}
+/* The move handle and the cross are the large layout's. */
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  #audio-sheet-move,
+  .audio-sheet-close-icon { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* As specific as the motion's rules above, and after them. */
+  #audio-sheet[data-place]:not([hidden]):not(.audio-sheet-closing),
+  #audio-sheet[data-place].audio-sheet-closing { animation: none; }
 }

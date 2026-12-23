@@ -2718,6 +2718,7 @@ const appViewsRouting = {
 window.appViewsRouting = appViewsRouting;
 
 window.setTitle = setTitle;
+window.applyTitleCompactness = applyTitleCompactness;   // audio-player.js — the headphone button joins the title row's left end
 window.setTitleWithChapterPicker = setTitleWithChapterPicker;
 window.refreshChapterSteps = refreshChapterSteps;   // routing.js — a synced 외경 setting changes the ‹ › targets (ADR-099 §2)
 window.buildDivisionTabs = buildDivisionTabs;
