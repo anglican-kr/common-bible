@@ -2167,7 +2167,7 @@ test("sortBookmarkNodes: 'title' with desc direction → Z→A, folders still fi
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BOOKMARK_RIBBON 블록: 리본이 채워지는 조건과 해제, 되돌리기(ADR-096 §1, §3)
+// BOOKMARK_RIBBON 블록: 리본이 채워지는 조건과 지우는 대상(ADR-096 §1)
 // ─────────────────────────────────────────────────────────────────────────────
 
 function loadBookmarkRibbon() {
@@ -2195,49 +2195,6 @@ test("chapterWholeBookmarks: the chapter's whole-chapter bookmarks in list order
   const r = loadBookmarkRibbon();
   assert.deepEqual(r.chapterWholeBookmarks(ribbonStore(), "gen", 1).map((b) => b.id), ["top1", "in2"]);
   assert.deepEqual(r.chapterWholeBookmarks(ribbonStore(), "gen", 2).map((b) => b.id), []);
-});
-
-test("removeBookmarksWithPlaces + restoreBookmarkPlaces: all of them come back in the same folder, index, name and note", () => {
-  const r = loadBookmarkRibbon();
-  const store = ribbonStore();
-  const places = r.removeBookmarksWithPlaces(store, ["top1", "in2"]);
-  assert.deepEqual(JSON.parse(JSON.stringify(places)).map((p) => [p.node.id, p.parentId, p.index]), [["top1", null, 0], ["in2", "f1", 1]]);
-  assert.deepEqual(ribbonIds(store), [["f1", ["in1", "in3"]], "top2"]);
-  assert.equal(r.restoreBookmarkPlaces(store, places), 2);
-  assert.deepEqual(JSON.parse(JSON.stringify(store)), ribbonStore());
-});
-
-test("restoreBookmarkPlaces: a folder gone since gives the top level's end; an id already back is not added twice", () => {
-  const r = loadBookmarkRibbon();
-  const store = ribbonStore();
-  const places = r.removeBookmarksWithPlaces(store, ["top1", "in2"]);
-  store.splice(0, 1);                                   // 폴더 f1을 지웠다
-  store.unshift({ type: "bookmark", id: "top1", bookId: "gen", chapter: 1, verseSpec: "all", label: "동기화로 돌아옴", note: "" });
-  assert.equal(r.restoreBookmarkPlaces(store, places), 1);
-  assert.deepEqual(ribbonIds(store), ["top1", "top2", "in2"]);
-  assert.equal(store[0].label, "동기화로 돌아옴", "이미 있는 사본은 그대로다");
-  assert.equal(store[2].at, 9);
-});
-
-test("restoreBookmarkPlaces: an index past the folder's end (items removed meanwhile) goes to its end", () => {
-  const r = loadBookmarkRibbon();
-  const store = ribbonStore();
-  const places = r.removeBookmarksWithPlaces(store, ["top2"]);
-  store.splice(0, 2);
-  r.restoreBookmarkPlaces(store, places);
-  assert.deepEqual(ribbonIds(store), ["top2"]);
-});
-
-test("removeBookmarksWithPlaces: the places are copies — changing the store later does not change what comes back", () => {
-  const r = loadBookmarkRibbon();
-  const store = ribbonStore();
-  const places = r.removeBookmarksWithPlaces(store, ["top1"]);
-  places[0].node.label = "그대로";
-  const again = ribbonStore();
-  const p2 = r.removeBookmarksWithPlaces(again, ["top1"]);
-  r.restoreBookmarkPlaces(again, p2);
-  again[0].label = "바뀜";
-  assert.equal(p2[0].node.label, "창세 1장");
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

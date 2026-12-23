@@ -1829,7 +1829,7 @@ test("saveProfileEntry writes a later time than the one stored; loadProfile read
   assert.equal(store.loadLocal().settings.fontSize.v, null, "다른 필드는 그대로");
 });
 
-// ── 리본의 해제와 되돌리기, 보던 절(ADR-096 §4의 표) ──
+// ── 리본의 보던 절과 두 기기의 저장(ADR-096 §4의 표) ──
 // 기기마다 저장소를 따로 두고, 동기화는 두 기기의 문서를 병합해 각자 저장하는 것으로 흉내 낸다(ADR-081 §3: 병합은 차례와
 // 상관없이 같은 결과다). 시계는 기기를 다시 불러 앞으로 옮긴다.
 function ribbonDevice(now) {
@@ -1847,66 +1847,6 @@ function syncDevices(a, b) {
 }
 const ribbonBm = (extra = {}) => ({ type: "bookmark", id: "r1", bookId: "gen", chapter: 1, verseSpec: "all", label: "창세 1장", note: "", at: 12, createdAt: 50, ...extra });
 const idsOf = (s) => plain(s.loadBookmarks()).map((n) => n.id);
-
-test("리본 되돌리기: 삭제가 다른 기기에 간 뒤 되살려도 두 기기 모두 되살아난다(ADR-096 §4 첫째 줄)", () => {
-  const a = ribbonDevice(100), b = ribbonDevice(100);
-  a.s.saveBookmarks([ribbonBm()]);
-  syncDevices(a, b);
-  a.at(200).s.saveBookmarks([]);                         // 해제
-  syncDevices(a, b);
-  assert.deepEqual(idsOf(b.s), [], "B도 지워졌다");
-  a.at(300).s.saveBookmarks([ribbonBm()]);               // 되돌리기: 같은 식별자
-  assert.ok(a.s.loadLocal().bookmarks.items.r1._u > a.s.loadLocal().bookmarks.tombstones.r1, "지운 때보다 늦은 시각");
-  syncDevices(a, b);
-  assert.deepEqual(idsOf(a.s), ["r1"]);
-  assert.deepEqual(idsOf(b.s), ["r1"]);
-  assert.equal(plain(b.s.loadBookmarks())[0].at, 12, "보던 절도 함께 되살아난다");
-});
-
-test("리본 되돌리기: 동기화 전에 되살리면 B는 지운 기록과 항목을 함께 받고 항목이 남는다(둘째 줄)", () => {
-  const a = ribbonDevice(100), b = ribbonDevice(100);
-  a.s.saveBookmarks([ribbonBm()]);
-  syncDevices(a, b);
-  a.at(200).s.saveBookmarks([]);
-  a.at(210).s.saveBookmarks([ribbonBm()]);
-  syncDevices(a, b);
-  assert.deepEqual(idsOf(b.s), ["r1"]);
-});
-
-test("리본 되돌리기: 그사이 B가 이름을 고쳤으면 늦게 고친 쪽이 남는다(셋째 줄)", () => {
-  const a = ribbonDevice(100), b = ribbonDevice(100);
-  a.s.saveBookmarks([ribbonBm()]);
-  syncDevices(a, b);
-  a.at(200).s.saveBookmarks([]);
-  b.at(250).s.saveBookmarks([ribbonBm({ label: "B의 이름" })]);
-  a.at(300).s.saveBookmarks([ribbonBm()]);               // A는 B의 수정을 받지 못한 채 되살린다
-  syncDevices(a, b);
-  assert.equal(plain(b.s.loadBookmarks())[0].label, "창세 1장", "A가 더 늦게 되살렸다");
-});
-
-test("리본 되돌리기: 되살린 뒤 B가 지우면 지워진다(다섯째 줄)", () => {
-  const a = ribbonDevice(100), b = ribbonDevice(100);
-  a.s.saveBookmarks([ribbonBm()]);
-  syncDevices(a, b);
-  a.at(200).s.saveBookmarks([]);
-  a.at(300).s.saveBookmarks([ribbonBm()]);
-  syncDevices(a, b);
-  b.at(400).s.saveBookmarks([]);
-  syncDevices(a, b);
-  assert.deepEqual(idsOf(a.s), []);
-});
-
-test("리본 되돌리기: 두 기기가 따로 지우면, 다른 기기의 지운 때가 더 늦을 때 되돌리기가 지지 않는다(마지막 줄)", () => {
-  const a = ribbonDevice(100), b = ribbonDevice(100);
-  a.s.saveBookmarks([ribbonBm()]);
-  syncDevices(a, b);
-  a.at(200).s.saveBookmarks([]);
-  a.at(300).s.saveBookmarks([ribbonBm()]);
-  b.at(500).s.saveBookmarks([]);                         // B가 더 늦게(또는 시계가 앞선 채) 지웠다
-  syncDevices(a, b);
-  assert.deepEqual(idsOf(a.s), []);
-  assert.deepEqual(idsOf(b.s), []);
-});
 
 test("보던 절(at)만 다른 사본은 다른 내용이다 — 칸을 바꿔 저장하면 수정 시각이 오른다(_contentKey)", () => {
   const a = ribbonDevice(100);

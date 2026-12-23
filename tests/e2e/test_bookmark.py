@@ -46,7 +46,7 @@ def test_save_verse_bookmark_with_label_appears(browser):
     page.click("#verse-select-bookmark-btn")
     page.wait_for_selector("#bm-save-modal:not([hidden])")
     page.locator("#bm-label-input").fill("E2E 창세기 1:1")
-    page.locator("#bm-save-modal .bm-btn-primary").click()
+    page.locator("#bm-save-confirm").click()
     page.locator("#bm-save-modal").wait_for(state="hidden")
 
     page.locator(".title-bookmark-btn").click()
@@ -283,7 +283,7 @@ def test_merged_verse_drawn_in_lines_saves_its_range(browser):
     page.click("#verse-select-bookmark-btn")
     page.wait_for_selector("#bm-save-modal:not([hidden])")
     assert page.locator("#bm-label-input").input_value() == "나훔 1:7-8"
-    page.locator("#bm-save-modal .bm-btn-primary").click()
+    page.locator("#bm-save-confirm").click()
     page.wait_for_selector("#bm-save-modal", state="hidden")
     store = page.evaluate("() => window.syncStoreV2.loadBookmarks()")
     assert [(b["verseSpec"], b["label"]) for b in store] == [("7-8", "나훔 1:7-8")]
@@ -316,7 +316,7 @@ def test_verse_select_bookmark_leaves_out_moved_in_verses(browser):
     ids = _open_save_for_range(page, "isa/40", "v19", "v20")
     assert ids == ["v19", "v6_c41", "v7_c41", "v20"], ids   # 옮겨 실린 절도 함께 고르고, 저장에서만 뺀다
     assert page.locator("#bm-label-input").input_value() == "이사 40:19-20"
-    page.locator("#bm-save-modal .bm-btn-primary").click()
+    page.locator("#bm-save-confirm").click()
     page.wait_for_selector("#bm-save-modal", state="hidden")
     store = page.evaluate("() => window.syncStoreV2.loadBookmarks()")
     assert [(b["verseSpec"], b["label"]) for b in store] == [("19-20", "이사 40:19-20")]
@@ -341,7 +341,7 @@ def test_verse_select_bookmark_leaves_out_greek_additions(browser):
     ids = _open_save_for_range(page, "dan/3", "v23", "v24_91")
     assert ids[0] == "v23" and ids[-1] == "v24_91" and "v90_lxx" in ids, ids
     assert page.locator("#bm-label-input").input_value() == "다니 3:23-24"
-    page.locator("#bm-save-modal .bm-btn-primary").click()
+    page.locator("#bm-save-confirm").click()
     page.wait_for_selector("#bm-save-modal", state="hidden")
     store = page.evaluate("() => window.syncStoreV2.loadBookmarks()")
     assert [(b["verseSpec"], b["label"]) for b in store] == [("23-24", "다니 3:23-24")]
@@ -379,7 +379,7 @@ def _save_isa7_14(page, title=None) -> None:
     assert page.locator("#bm-label-input").input_value() == "이사 7:14"
     if title is not None:
         page.locator("#bm-label-input").fill(title)
-    page.locator("#bm-save-modal .bm-btn-primary").click()
+    page.locator("#bm-save-confirm").click()
     page.wait_for_selector("#bm-save-modal", state="hidden")
 
 

@@ -570,9 +570,11 @@ function _showSaveModal(mode, bookId, chapter, verseSpec, existing) {
   const folderCombo = _buildFolderCombobox(folderOptions, currentParentFolderId);
   folderField.appendChild(folderCombo.el);
 
-  const actions = el("div", { className: "bm-form-actions" });
-  const saveBtn = el("button", { className: "bm-btn-primary", type: "button" }, existing ? "수정" : "저장");
-  const cancelBtn = el("button", { className: "bm-btn-secondary", type: "button" }, "취소");
+  // 단추는 확인 창의 것이다(ADR-095 §3): 「저장」(「수정」)이 위, 「취소」가 아래. overlay.js puts them in the order the
+  // layout shows when the dialog opens (the row on a large screen: 「취소」 left, 「저장」 right).
+  const actions = el("div", { id: "bm-save-actions", className: "confirm-actions" });
+  const saveBtn = el("button", { id: "bm-save-confirm", "data-confirm-rank": "1", className: "confirm-btn confirm-btn--fill", type: "button" }, existing ? "수정" : "저장");
+  const cancelBtn = el("button", { id: "bm-save-cancel", "data-confirm-rank": "3", className: "confirm-btn confirm-btn--text", type: "button" }, "취소");
   saveBtn.addEventListener("click", () => {
     const label = labelInput.value.trim();
     if (!label) {
@@ -588,8 +590,8 @@ function _showSaveModal(mode, bookId, chapter, verseSpec, existing) {
     if (mode === "verses") _deps.exitVerseSelectMode();
   });
   cancelBtn.addEventListener("click", closeSaveModal);
-  actions.appendChild(cancelBtn);
   actions.appendChild(saveBtn);
+  actions.appendChild(cancelBtn);
 
   $bmSaveBody.appendChild(labelField);
   $bmSaveBody.appendChild(noteField);

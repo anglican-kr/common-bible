@@ -111,9 +111,9 @@ _SEED = [
 ]
 
 
-def test_filled_ribbon_clears_whole_chapter_bookmarks_and_undo_restores_them(browser):
-    """채운 리본은 그 장의 장 전체 북마크를 모두(폴더 안 것까지) 지우고 절 북마크는 남긴다. 「되돌리기」는 같은 식별자로
-    같은 폴더의 같은 자리에 이름과 메모, 보던 절까지 되살린다."""
+def test_filled_ribbon_clears_whole_chapter_bookmarks_with_a_text_notice(browser):
+    """채운 리본은 그 장의 장 전체 북마크를 모두(폴더 안 것까지) 지우고 절 북마크는 남긴다. 알림은 글만 있는 「북마크를
+    삭제했습니다」이고 되돌리기 단추는 없다(사용자 결정 2026-12-23, ADR-096 §3)."""
     ctx, page = _phone(browser)
     try:
         page.goto(f"{BASE}/gen/1")
@@ -122,28 +122,16 @@ def test_filled_ribbon_clears_whole_chapter_bookmarks_and_undo_restores_them(bro
         # 다시 읽으면 CLEAR_APP_STORAGE가 저장소를 비운다. 그 자리에서 리본이 저장소를 다시 읽게 한다
         page.evaluate("() => window.setRibbonChapter({ bookId: 'gen', chapter: 1 })")
         page.wait_for_selector(f"{RIBBON}[aria-pressed='true']")
-        before = _store(page)
 
         page.click(RIBBON)
         page.wait_for_selector(f"{RIBBON}[aria-pressed='false']")
         after = _store(page)
         assert _ids(after) == ["bm-other", ("f-1", ["bm-x"]), "bm-verse"], _ids(after)
 
-        notice = page.locator("#notice-stack .snackbar.snackbar-action")
+        notice = page.locator("#notice-stack .snackbar", has_text="북마크를 삭제했습니다")
         notice.wait_for(state="visible")
-        assert "북마크를 해제했습니다" in notice.inner_text()
-        undo = notice.locator(".snackbar-action-btn")
-        assert undo.inner_text() == "되돌리기"
-
-        undo.click()
-        page.wait_for_selector(f"{RIBBON}[aria-pressed='true']")
-        assert notice.count() == 0
-        restored = _store(page)
-        assert _ids(restored) == _ids(before), _ids(restored)
-        keep = ("id", "label", "note", "verseSpec", "createdAt", "at")
-        flat = lambda nodes: [n for t in nodes for n in ([t] + flat(t.get("children", [])))]   # noqa: E731
-        pick = lambda nodes: {n["id"]: {k: n.get(k) for k in keep} for n in flat(nodes) if n["type"] == "bookmark"}   # noqa: E731
-        assert pick(restored) == pick(before)
+        assert notice.locator("button").count() == 0, "되돌리기 단추가 없다"
+        assert page.locator("#a11y-announce").inner_text().strip().startswith("북마크를 삭제했습니다")
     finally:
         ctx.close()
 
@@ -188,22 +176,23 @@ _RIBBON_BOXES = """() => {
   const btn = document.getElementById('chapter-ribbon').getBoundingClientRect();
   const svg = document.querySelector('#chapter-ribbon svg').getBoundingClientRect();
   // The list glyph (Material "bookmarks", filled) ends at x=800 of its 960 viewBox, so its svg box runs past the drawn
-  // shape; the path's box is the shape. The ribbon's stroke reaches its svg's edge, so its svg box is the shape.
+  // shape; the path's box is the shape. The ribbon's fill reaches its svg's edges, so its svg box is the shape.
   const list = [...document.querySelectorAll('.title-bookmark-btn svg path')].find((p) => p.getBoundingClientRect().width > 0)
     .getBoundingClientRect();
-  return { w: btn.width, h: btn.height, ribbonRight: svg.right, listRight: list.right };
+  return { w: btn.width, h: btn.height, ribbonRight: svg.right, listRight: list.right, ribbonW: svg.width, ribbonH: svg.height };
 }"""
 
 
 @pytest.mark.parametrize("width", [320, 375])
 def test_ribbon_tap_target_and_right_edge(browser, width):
-    """리본의 누르는 자리는 44×44 이상이다. 휴대폰에서 리본 그림의 오른쪽 끝은 목록 단추 그림(단추의 svg 상자가 아니라 그린 모양)의
-    오른쪽 끝과 같다(§1)."""
+    """리본의 누르는 자리는 44×44 이상이고 리본은 14×20px이다(사용자 결정 2026-12-23). 휴대폰에서 리본 그림의 오른쪽 끝은 목록
+    단추 그림(단추의 svg 상자가 아니라 그린 모양)의 오른쪽 끝과 같다(§1)."""
     ctx, page = _phone(browser, width=width, height=700)
     try:
         _open_chapter(page, "gen/1")
         m = page.evaluate(_RIBBON_BOXES)
         assert m["w"] >= 44 and m["h"] >= 44, m
+        assert abs(m["ribbonW"] - 14) < 0.5 and abs(m["ribbonH"] - 20) < 0.5, m
         if width == 375:
             assert abs(m["ribbonRight"] - m["listRight"]) <= 1, m
     finally:
@@ -219,27 +208,34 @@ _RIBBON_CONTRAST = """() => {
     .reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
   const probe = document.createElement('div');
   document.body.appendChild(probe);
-  probe.style.color = 'var(--text-tertiary)';
   probe.style.backgroundColor = 'var(--bg)';
-  const fg = rgb(getComputedStyle(probe).color);
   const bg = rgb(getComputedStyle(probe).backgroundColor);
   probe.remove();
-  const stroke = rgb(getComputedStyle(document.getElementById('chapter-ribbon')).color);
-  const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
-  return { ratio: (a + 0.05) / (b + 0.05), fg, stroke };
+  const ribbon = document.getElementById('chapter-ribbon');
+  const fill = rgb(getComputedStyle(ribbon.querySelector('.ribbon-shape')).fill);
+  const [a, b] = [lum(fill), lum(bg)].sort((x, y) => y - x);
+  return { ratio: (a + 0.05) / (b + 0.05), fill, bg };
 }"""
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_empty_ribbon_stroke_contrast(browser, theme):
-    """빈 리본의 윤곽선(`--text-tertiary`)은 바탕(`--bg`)과 3:1 이상이다(WCAG 1.4.11, 그림 요소)."""
+@pytest.mark.parametrize("season", ["advent", "christmas", "lent", "easter", "ordinary", None])
+def test_empty_ribbon_fill_contrast(browser, theme, season):
+    """빈 리본은 옅은 회색으로 채우고, 바탕과의 대비는 절기마다와 종이 색에서 2:1 둘레(1.9-2.1)다(사용자 결정 2026-12-23, ADR-088 §6.
+    3:1 기준(WCAG 1.4.11)에는 못 미친다). 채운 리본은 빈 리본보다 4.5배 넘게 진해 밝기로도 뚜렷이 다르다."""
     ctx, page = _phone(browser)
     try:
         _open_chapter(page, "gen/1")
-        page.evaluate(f"() => document.documentElement.setAttribute('data-theme', '{theme}')")
+        page.evaluate("""([theme, season]) => { const h = document.documentElement; h.setAttribute('data-theme', theme);
+            if (season) h.setAttribute('data-season', season); else h.removeAttribute('data-season'); }""", [theme, season])
         m = page.evaluate(_RIBBON_CONTRAST)
-        assert m["stroke"] == m["fg"], m   # 빈 리본은 약한 표시 색으로 그린다
-        assert m["ratio"] >= 3, m
+        assert 1.9 <= m["ratio"] <= 2.1, m
+        page.evaluate("() => document.getElementById('chapter-ribbon').setAttribute('aria-pressed', 'true')")
+        full = page.evaluate(_RIBBON_CONTRAST)
+        lum = lambda c: sum(w * ((v / 255) / 12.92 if v / 255 <= 0.03928 else (((v / 255) + 0.055) / 1.055) ** 2.4)
+                            for v, w in zip(c, (0.2126, 0.7152, 0.0722)))   # noqa: E731
+        hi, lo = sorted([lum(full["fill"]), lum(m["fill"])], reverse=True)
+        assert (hi + 0.05) / (lo + 0.05) > 4.5, (m, full)
     finally:
         ctx.close()
 
@@ -431,5 +427,45 @@ def test_sort_choice_keeps_focus_in_the_list(browser):
         page.keyboard.press("Enter")
         page.wait_for_selector(".title-action-menu", state="hidden")
         assert page.evaluate(f"() => document.activeElement.matches(\"{more}\")")
+    finally:
+        ctx.close()
+
+
+def test_notice_fades_out_after_its_time(browser):
+    """글만 있는 알림은 3.5초 보인 뒤 투명해지며 사라지고(전환), 사라지는 동안 누름을 받지 않으며, 끝나면 지워진다(ADR-096 §3)."""
+    ctx, page = _phone(browser)
+    try:
+        _open_chapter(page, "gen/1")
+        page.evaluate("() => window._showSyncSnackbar('알림 시험')")
+        notice = page.locator("#notice-stack .snackbar", has_text="알림 시험")
+        notice.wait_for(state="visible")
+        page.wait_for_timeout(3000)
+        assert "leaving" not in (notice.get_attribute("class") or ""), "3.5초가 되기 전에는 그대로다"
+        page.wait_for_selector("#notice-stack .snackbar.leaving", timeout=1500)
+        style = page.evaluate("""() => { const s = getComputedStyle(document.querySelector('#notice-stack .snackbar.leaving'));
+            return { prop: s.transitionProperty, dur: s.transitionDuration, pe: s.pointerEvents }; }""")
+        assert "opacity" in style["prop"] and style["dur"] != "0s", style
+        assert style["pe"] == "none", style
+        notice.wait_for(state="detached", timeout=2000)
+    finally:
+        ctx.close()
+
+
+def test_notice_goes_without_a_fade_with_reduced_motion(browser):
+    """움직임 줄이기 설정이면 알림은 전환 없이 바로 사라진다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, is_mobile=True, has_touch=True,
+                              reduced_motion="reduce")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "gen/1")
+        page.evaluate("""() => { window.__sawLeaving = false; new MutationObserver(() => {
+            if (document.querySelector('#notice-stack .snackbar.leaving')) window.__sawLeaving = true; })
+            .observe(document.getElementById('notice-stack'), { subtree: true, attributes: true, childList: true });
+            window._showSyncSnackbar('알림 시험'); }""")
+        notice = page.locator("#notice-stack .snackbar", has_text="알림 시험")
+        notice.wait_for(state="visible")
+        notice.wait_for(state="detached", timeout=4500)
+        assert page.evaluate("() => window.__sawLeaving") is False
     finally:
         ctx.close()

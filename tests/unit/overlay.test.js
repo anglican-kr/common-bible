@@ -116,6 +116,15 @@ function makeEnv() {
       }
       return null;
     }
+    // open() orders the confirm buttons inside the panel (ADR-095 §4); the stub panels hold none.
+    querySelectorAll(sel) {
+      const out = [];
+      for (const c of this._children) {
+        if (c.matchesSel && c.matchesSel(sel)) out.push(c);
+        if (c.querySelectorAll) out.push(...c.querySelectorAll(sel));
+      }
+      return out;
+    }
   }
 
   const documentElement = new StubEl("html");

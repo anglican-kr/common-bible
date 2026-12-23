@@ -75,7 +75,7 @@ def test_save_dialog_fits_the_screen_and_scrolls_inside(browser, viewport, font)
         box = _rect(page, "#bm-save-modal")
         assert box["top"] >= 16 - 0.5 and box["bottom"] <= vh - 16 + 0.5, box
         assert _inside(_rect(page, "#bm-save-title"), {"top": 0, "bottom": vh, "left": 0, "right": vw})
-        _assert_reachable(page, "#bm-save-modal", "#bm-save-body .bm-btn-primary", vh, vw)
+        _assert_reachable(page, "#bm-save-modal", "#bm-save-confirm", vh, vw)
         _assert_reachable(page, "#bm-save-modal", "#bm-save-title", vh, vw)
     finally:
         ctx.close()

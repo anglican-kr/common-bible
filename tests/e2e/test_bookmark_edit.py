@@ -39,7 +39,7 @@ def test_edit_bookmark_label(browser):
         _open_edit_modal(page)
 
         page.fill("#bm-label-input", "수정된 제목")
-        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.locator("#bm-save-confirm").click()
         page.wait_for_selector("#bm-save-modal", state="hidden")
         page.wait_for_timeout(200)
 
@@ -61,7 +61,7 @@ def test_edit_bookmark_empty_label_rejected(browser):
         _open_edit_modal(page)
 
         page.fill("#bm-label-input", "")
-        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.locator("#bm-save-confirm").click()
         page.wait_for_timeout(200)
 
         # Modal stays open
@@ -88,7 +88,7 @@ def test_edit_bookmark_add_note(browser):
         _open_edit_modal(page)
 
         page.fill("#bm-note-input", "이것은 테스트 메모입니다.")
-        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.locator("#bm-save-confirm").click()
         page.wait_for_selector("#bm-save-modal", state="hidden")
         page.wait_for_timeout(200)
 
@@ -111,7 +111,7 @@ def test_edit_bookmark_cancel_discards_changes(browser):
         _open_edit_modal(page)
 
         page.fill("#bm-label-input", "취소될 제목")
-        page.locator("#bm-save-modal .bm-btn-cancel, #bm-save-modal button:not(.bm-btn-primary)").first.click()
+        page.locator("#bm-save-cancel").click()
         page.wait_for_timeout(200)
 
         store = _get_store(page)
@@ -166,7 +166,7 @@ def test_note_typing_stops_at_64_and_the_counter_follows(browser):
         assert page.input_value("#bm-note-input") == "가" * 10 + "나" * 52 + "다" * 2
         assert _note_count(page)["shown"] == "64/64"
 
-        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.locator("#bm-save-confirm").click()
         page.wait_for_selector("#bm-save-modal", state="hidden")
         bm = next(b for b in _get_store(page) if b["id"] == "bm-a")
         assert bm["note"] == "가" * 10 + "나" * 52 + "다" * 2
@@ -196,7 +196,7 @@ def test_note_longer_than_64_already_saved_opens_whole_and_saves_unchanged(brows
 
         # 제목만 고쳐 저장해도 메모는 100자 그대로다.
         page.fill("#bm-label-input", "제목만 고침")
-        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.locator("#bm-save-confirm").click()
         page.wait_for_selector("#bm-save-modal", state="hidden")
         bm = next(b for b in _get_store(page) if b["id"] == "bm-a")
         assert bm["label"] == "제목만 고침"
@@ -237,7 +237,7 @@ def test_note_longer_than_64_can_have_a_character_replaced(browser):
         page.keyboard.type("더")                                      # 100자에서 더 늘지 않는다
         assert page.input_value("#bm-note-input") == expected
 
-        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.locator("#bm-save-confirm").click()
         page.wait_for_selector("#bm-save-modal", state="hidden")
         bm = next(b for b in _get_store(page) if b["id"] == "bm-a")
         assert bm["note"] == expected and len(bm["note"]) == 100
