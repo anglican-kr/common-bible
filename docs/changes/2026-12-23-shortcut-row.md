@@ -2,6 +2,7 @@
 date: 2026-12-23
 branch: fix/shortcut-row-1041
 title: "fix: 「키보드 단축키」 줄을 「앱 설치」 아래로"
+pr: 1046
 ---
 
 ## 요약
