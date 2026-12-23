@@ -555,12 +555,17 @@ def test_info_buttons_have_a_hit_area_wider_than_the_glyph_that_covers_nothing_e
                     assert f["info"], where
                     if f["info"]:
                         assert abs(f["width"] - info_w) < 0.2 and abs(f["height"] - info_h) < 0.2, (where, f["width"], f["height"])
-                        assert f["iconOnLabelLine"], where
+                        # 폭 320px 글자 24px에서는 스위치가 63px로 넓어져(#1070) 「해 질 때 저녁기도」의 칸에 이름과 ⓘ가 다 들어가지 않는다(3px).
+                        # 이름은 첫 줄에 남고 ⓘ가 둘째 줄로 내려간다. 브라우저는 단추 앞에서 줄을 바꾸므로 마지막 낱말과 함께 내려가게 할 수 없다
+                        narrowest_sunset = f["name"] == "해 질 때 저녁기도 안내" and (options.get("viewport") or {}).get("width") == 320 and font == 24
+                        assert f["iconOnLabelLine"] or narrowest_sunset, where
                         assert f["overText"] < 0.05, (where, f["overText"])
                         # 오프라인 저장, 자동 업데이트, 해 질 때 저녁기도, 디버그 모드의 스위치는 줄의 격자에서 늘 라벨과 같은 줄이다(ADR-045 §2,
                         # ADR-067 §3, ADR-074 §3, ADR-077 §1). 화면 꺼짐 방지는 라벨 줄에 컨트롤이 없고 슬라이더가 아랫줄이다(ADR-065 §1)
+                        # 위의 경우에 스위치는 이름의 첫 줄에 있고 ⓘ의 줄에는 없다
+                        sunset_on_label_line = None if narrowest_sunset else True
                         on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True,
-                                         "자동 업데이트 안내": True, "해 질 때 저녁기도 안내": True, "디버그 모드 안내": True,
+                                         "자동 업데이트 안내": True, "해 질 때 저녁기도 안내": sunset_on_label_line, "디버그 모드 안내": True,
                                          "화면 꺼짐 방지 안내": None}.get(
                             f["name"], select_on_label_line)
                         assert on_label_line is None or f["controlOnLabelLine"] is on_label_line, where

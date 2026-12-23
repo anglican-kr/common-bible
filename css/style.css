@@ -6859,7 +6859,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
   font-size: var(--font-xs);
   color: var(--text-secondary);
 }
-.settings-font-note { padding: 0 var(--space-4) var(--space-2); }
+/* In the settings card the note starts where the names do and, as the ⓘ description, sits 8px under its row (the row's
+   own padding) and 12px over the next line (#1070). */
+.settings-font-note { margin: 0; padding: 0 0 var(--space-3); }
 .type-font-note[hidden],
 .settings-font-note[hidden] { display: none; }
 .propers-group-h {
