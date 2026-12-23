@@ -33,15 +33,47 @@ function literalText(src) {
   return out;
 }
 
+/**
+ * The text of an HTML document outside comments, tags and the content of <script> and <style>, each tag read as a space.
+ * One pass from left to right: what is skipped is never put back together into a comment or a tag, as a replace that
+ * runs once could (「<scr<script>…</script>ipt>」 left a script behind, CodeQL js/incomplete-multi-character-sanitization).
+ * An unclosed comment, tag or block runs to the end.
+ * @param {string} html @returns {string}
+ */
+export function htmlText(html) {
+  let out = "";
+  let i = 0;
+  const lower = html.toLowerCase();
+  while (i < html.length) {
+    if (html[i] !== "<") {
+      out += html[i++];
+      continue;
+    }
+    if (html.startsWith("<!--", i)) {
+      const end = html.indexOf("-->", i + 4);
+      i = end < 0 ? html.length : end + 3;
+      continue;
+    }
+    const block = /^<(script|style)(?=[\s>/])/.exec(lower.slice(i, i + 8));
+    const close = html.indexOf(">", i + 1);
+    i = close < 0 ? html.length : close + 1;
+    if (block) {
+      const end = lower.indexOf(`</${block[1]}`, i);
+      const after = end < 0 ? -1 : html.indexOf(">", end);
+      i = after < 0 ? html.length : after + 1;
+    }
+    out += " ";
+  }
+  return out;
+}
+
 /** @returns {string} the sorted Hangul syllables of the app's screen text */
 export function uiChars() {
   let text = "";
   for (const f of jsFiles(path.join(ROOT, "js"))) {
     text += literalText(fs.readFileSync(f, "utf8"));
   }
-  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8")
-    .replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ");
-  text += html;
+  text += htmlText(fs.readFileSync(path.join(ROOT, "index.html"), "utf8"));
   return [...new Set(text.match(HANGUL) ?? [])].sort().join("");
 }
 
