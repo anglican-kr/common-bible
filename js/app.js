@@ -56,6 +56,10 @@ function isOpenSelect(target) {
   return SUPPORTS_OPEN_SELECTOR && target instanceof HTMLSelectElement && target.matches(":open");
 }
 
+// The ⓘ buttons of the settings rows (settings-ui.js `makeInfoButton`) and of the lectionary tabs (lectionary.js
+// `buildTabInfo`). Escape closes their description even though it is the open panel the button controls.
+const INFO_BUTTON_SELECTOR = ".settings-drive-info-btn, .lect-info-btn";
+
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     // The list of an open <select> takes this key for itself: settings stay up for the next one (ADR-041 §9).
@@ -97,13 +101,14 @@ document.addEventListener("keydown", (e) => {
     // propers sheet, §9) are not popups: Escape must not flip them, or every rite part shows a folded chevron and focus
     // jumps to the last one.
     // A trigger whose panel is still open (a right panel beside the screen, ADR-097 §9, which this key left open because
-    // focus was elsewhere) keeps its state and does not take focus.
+    // focus was elsewhere) keeps its state and does not take focus. An ⓘ description is the exception: its panel is the
+    // open description itself, which only this key or the ⓘ button closes (ADR-041 §7, #1048).
     /** @type {NodeListOf<HTMLElement>} */ (
       document.querySelectorAll("[aria-expanded='true']:not(.rite-part-fold):not(.lect-cards-fold):not(.propers-toggle)")
     ).forEach((b) => {
       const controls = b.getAttribute("aria-controls");
       const panel = controls ? document.getElementById(controls) : null;
-      if (panel && !panel.hidden) return;
+      if (panel && !panel.hidden && !b.matches(INFO_BUTTON_SELECTOR)) return;
       b.setAttribute("aria-expanded", "false");
       b.focus();
     });

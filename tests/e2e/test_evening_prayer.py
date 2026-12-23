@@ -347,35 +347,35 @@ def _said(page, text):
     page.wait_for_function("(t) => (window.__said || []).includes(t)", arg=text, timeout=20_000)
 
 
-def test_설정_줄은_요일별_송가_아래에_끈_채로_있다(browser):
-    """전례독서 섹션의 「요일별 송가」 아래, 「소속교회」 위의 스위치 줄이다. 처음에는 꺼져 있고 줄 아래 글은 「오후 5시부터」다(ADR-074 §3).
-    가장 좁은 폭(320px)에서 가장 긴 줄 아래 글로도 줄이 넘치지 않는다."""
+def test_설정_줄은_요일과_절기에_맞춘_송가_아래에_끈_채로_있다(browser):
+    """전례독서 섹션의 「요일과 절기에 맞춘 송가」 아래, 「소속교회」 위의 스위치 줄이다. 처음에는 꺼져 있고 이름 옆의 글은 「오후 5시부터」다
+    (ADR-074 §3, #1048). 가장 좁은 폭(320px)에서 가장 긴 글로도 줄이 넘치지 않는다."""
     ctx = _place_context(browser, viewport={"width": 320, "height": 700})
     try:
         page = ctx.new_page()
         _open_settings(page)
         lectionary = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="전례독서"))
         labels = lectionary.locator(".settings-label").all_inner_texts()
-        i = labels.index("요일별 송가")
+        i = labels.index("요일과 절기에 맞춘 송가")
         assert labels[i + 1].startswith("해 질 때 저녁기도"), labels
         assert labels[i + 2].startswith("소속교회"), labels
         assert page.locator(SWITCH).is_checked() is False
         assert _caption(page) == "오후 5시부터"
         assert page.get_by_role("switch", name="해 질 때 저녁기도").count() == 1
-        page.evaluate("() => { document.querySelector('.sunset-caption').textContent = '오늘 오후 5시부터. 오늘은 해 지는 시각을 쓸 수 없습니다'; }")
+        page.evaluate("() => { document.querySelector('.sunset-caption').textContent = '오후 5시부터. 해 지는 시각을 쓸 수 없는 날입니다'; }")
         assert page.locator(".settings-view .sunset-row").evaluate("(r) => r.scrollWidth <= r.clientWidth")
         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
     finally:
         ctx.close()
 
 
-def test_켜면_오늘_해_지는_시각을_보인다(browser):
+def test_켜면_그날_해_지는_시각을_보인다(browser):
     ctx = _place_context(browser)
     try:
         page = ctx.new_page()
         _open_settings(page)
         _toggle(page)
-        page.wait_for_function(f"() => document.querySelector(\"{CAPTION}\").textContent === '오늘 오후 5시 14분부터'", timeout=20_000)
+        page.wait_for_function(f"() => document.querySelector(\"{CAPTION}\").textContent === '오후 5시 14분부터'", timeout=20_000)
         assert page.locator(SWITCH).is_checked() is True
         assert json.loads(_stored(page)) == {"lat": 37.6, "lon": 127, "zone": "Asia/Seoul"}
         _said(page, "해 질 때 저녁기도 켜기")
@@ -455,7 +455,7 @@ def test_위치를_받는_동안_설정_화면을_다시_열어도_맞게_보인
         page.wait_for_function(f"() => localStorage.getItem('{PLACE_KEY}') !== null", timeout=5_000)
         page.wait_for_timeout(200)
         assert page.locator(SWITCH).is_checked() is True
-        assert _caption(page) == "오늘 오후 5시 14분부터"
+        assert _caption(page) == "오후 5시 14분부터"
     finally:
         ctx.close()
 
@@ -467,7 +467,7 @@ def test_시간대가_다르면_까닭을_보인다(browser):
         _set_place(page, {**SEOUL_PLACE, "zone": "Asia/Tokyo"})
         _open_settings(page)
         assert page.locator(SWITCH).is_checked() is True
-        assert _caption(page) == "오늘 오후 5시부터. 시간대가 바뀌었습니다"
+        assert _caption(page) == "오후 5시부터. 시간대가 바뀌었습니다"
     finally:
         ctx.close()
 

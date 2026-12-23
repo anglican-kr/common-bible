@@ -9,7 +9,7 @@
   ④ 예식문의 차례와 그날의 시편, 독서, 송가, 본기도. 초대 시편 칩, 부활절기, 전야, 셋째 독서
   ⑤ ⓘ 단추와 그 안내
   ⑥ 예식문만 받지 못했을 때
-  ⑦ 요일별 송가: 주소의 canticles=1, 설정을 따라 연 탭, 이어 가는 링크, 전야와 183-191쪽 송가
+  ⑦ 요일별 송가(설정 「요일과 절기에 맞춘 송가」): 주소의 canticles=1, 설정을 따라 연 탭, 이어 가는 링크, 전야와 183-191쪽 송가
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -208,7 +208,7 @@ def test_settings_link_gives_focus_back_to_itself_on_a_large_screen(desktop_cont
     page.locator(".lect-info-link").focus()
     page.keyboard.press("Enter")
     page.locator(".settings-popover").wait_for(state="visible")
-    assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경"
+    assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경을 구약에 포함"
     page.keyboard.press("Escape")
     page.locator(".settings-popover").wait_for(state="hidden")
     assert page.evaluate("() => document.activeElement.matches('.lect-info-link')")
@@ -619,7 +619,7 @@ def test_copy_across_psalms_keeps_each_gloria_after_its_psalm(desktop_context):
 # ── ⑤ ⓘ 단추 ──
 
 def test_info_button_opens_and_closes_the_note(mobile_context):
-    """두 탭의 머리 오른쪽 끝의 ⓘ는 형식을 설정에서 바꿀 수 있다는 안내를 연다. ✕로 닫으면 단추로 돌아온다(ADR-059 §2). 감사성찬례 탭의 ⓘ는
+    """두 탭의 머리 오른쪽 끝의 ⓘ는 형식을 설정에서 바꿀 수 있다는 안내를 연다. ⓘ를 다시 누르면 닫히고 포커스는 단추에 남는다. 안내에 ✕는 없다(ADR-059 §2, #1048). 감사성찬례 탭의 ⓘ는
     제목 줄의 예식문 스위치 옆에 있고 그 안내는 test_eucharist_rite.py가 본다(ADR-086 §2)."""
     page = mobile_context.new_page()
     _open(page, DAY)
@@ -638,7 +638,8 @@ def test_info_button_opens_and_closes_the_note(mobile_context):
         assert page.inner_text(".lect-info-desc") == (
             "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. "
             "늘 예식문 전체로 보려면 설정의 ‘전례/예식문 보기’를 켭니다. 설정 열기")
-        press_center(page, ".lect-info-close")
+        assert page.locator(".lect-info button").count() == 0   # 닫기 단추가 없다(사용자 결정 2026-12-23)
+        press_center(page, ".lect-info-btn")
         assert page.locator(".lect-info").is_hidden()
         assert page.evaluate("() => document.activeElement.classList.contains('lect-info-btn')")
         # Esc도 닫는다. 앱 전체의 Esc는 펼친 단추의 aria-expanded만 거두고, 안내는 그 값을 따른다(설정 화면의 ⓘ와 같다, ADR-041 §7)
@@ -743,7 +744,7 @@ def test_weekly_canticles_follow_the_schedule(mobile_context):
 
 def test_received_canticle_link_keeps_its_canticles(mobile_context):
     """받은 링크의 canticles=1은 받는 사람의 설정이 꺼져 있어도 요일별 송가이고, 설정을 켰다 꺼도 그대로다. rite=1 없이 canticles=1만
-    있으면 없는 것으로 보고 주소에서 뺀다(ADR-059 §1). 「요일별 송가」 줄은 예식문 전체일 때만 보여 그때 바꾸고 독서만으로 돌아온다."""
+    있으면 없는 것으로 보고 주소에서 뺀다(ADR-059 §1). 「요일과 절기에 맞춘 송가」 줄은 예식문 전체일 때만 보여 그때 바꾸고 독서만으로 돌아온다."""
     page = mobile_context.new_page()
     here = "/lectionary/2026-11-30?office=morning&rite=1&canticles=1"
     _open_rite(page, here[1:])
@@ -751,7 +752,7 @@ def test_received_canticle_link_keeps_its_canticles(mobile_context):
     page.wait_for_selector(".settings-view")
     view = page.locator(".settings-view")
     _switch(view, True)
-    switch = page.get_by_role("switch", name="요일별 송가")
+    switch = page.get_by_role("switch", name="요일과 절기에 맞춘 송가")
     switch.click()
     switch.click()
     _switch(view, False)
@@ -766,7 +767,7 @@ def test_received_canticle_link_keeps_its_canticles(mobile_context):
 
 
 def test_tab_opened_by_the_setting_follows_the_canticle_setting(mobile_context):
-    """설정이 「예식문 전체」일 때 감사성찬례 탭에서 연 아침기도 탭은, 설정에서 요일별 송가를 켜고 뒤로 오면 요일별 송가가 되고 주소에
+    """설정이 「예식문 전체」일 때 감사성찬례 탭에서 연 아침기도 탭은, 설정에서 「요일과 절기에 맞춘 송가」를 켜고 뒤로 오면 요일별 송가가 되고 주소에
     canticles=1이 붙는다. 탭의 링크도 그 형식이다(ADR-059 §1)."""
     page = mobile_context.new_page()
     _open(page, DAY)
@@ -778,7 +779,7 @@ def test_tab_opened_by_the_setting_follows_the_canticle_setting(mobile_context):
     assert _canticles(page) == ["즈가리야송가"]
     page.goto(f"{BASE}/settings")
     page.wait_for_selector(".settings-view")
-    page.get_by_role("switch", name="요일별 송가").click()
+    page.get_by_role("switch", name="요일과 절기에 맞춘 송가").click()
     assert page.evaluate(f"() => localStorage.getItem('{CANTICLES_KEY}')") == "weekly"
     page.go_back()
     page.wait_for_function("() => location.search.includes('canticles=1')")
@@ -806,7 +807,7 @@ def test_date_steps_and_choices_keep_the_canticles(mobile_context):
 
 
 def test_popover_canticles_toggle_redraws_the_rite_in_place(desktop_context):
-    """큰 화면에서 설정을 따라 연 아침기도 예식문을 보다가 팝오버에서 「요일별 송가」를 켜면, 주소에 canticles=1이 붙고 보던 자리에서 다시
+    """큰 화면에서 설정을 따라 연 아침기도 예식문을 보다가 팝오버에서 「요일과 절기에 맞춘 송가」를 켜면, 주소에 canticles=1이 붙고 보던 자리에서 다시
     그린다(ADR-059 §1). 「성무일과」를 독서만으로 바꾸면 본문이 통째로 바뀌어 맨 위부터다."""
     page = desktop_context.new_page()
     _open(page, DAY)
@@ -818,9 +819,9 @@ def test_popover_canticles_toggle_redraws_the_rite_in_place(desktop_context):
     page.evaluate(RECORD_ANNOUNCEMENTS)
     page.evaluate("() => scrollTo({ top: 400, behavior: 'instant' })")
     page.wait_for_function("() => Math.abs(scrollY - 400) < 1")
-    open_settings(page).get_by_role("switch", name="요일별 송가").click()
+    open_settings(page).get_by_role("switch", name="요일과 절기에 맞춘 송가").click()
     # 다시 그린 뒤에 알린다(settings-ui.js `redrawThenAnnounce`). 스크롤은 그 전에 제자리로 돌아와 있다
-    page.wait_for_function("() => window.__said.includes('요일별 송가 켜기')")
+    page.wait_for_function("() => window.__said.includes('요일과 절기에 맞춘 송가 켜기')")
     assert _here(page) == f"/{DAY}?office=morning&rite=1&canticles=1"
     assert abs(page.evaluate("() => scrollY") - 400) <= 2
     _switch(open_settings(page), False)

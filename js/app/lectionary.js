@@ -2451,17 +2451,12 @@ function buildTabInfo(info, rite = false, open = false, always = false) {
     body.appendChild(legend);
   }
   panel.appendChild(body);
-  const close = el("button", { className: "lect-info-close", type: "button", "aria-label": `${info.label} 닫기` }, "✕");
-  panel.appendChild(close);
-  // The button's `aria-expanded` is the one source of truth, as in the settings ⓘ (settings-ui.js `makeInfoRow`): the
-  // app-wide Escape fallback (app.js) only resets that attribute, and the observer hides the panel with it.
+  // No close button: the ⓘ button closes what it opened, and so does Escape (사용자 결정 2026-12-23, #1048), as in the
+  // settings ⓘ (settings-ui.js `makeInfoRow`). The button's `aria-expanded` is the one source of truth: the app-wide
+  // Escape fallback (app.js) only resets that attribute, and the observer hides the panel with it.
   /** @param {boolean} open */
   const setOpen = (open) => button.setAttribute("aria-expanded", String(open));
   button.addEventListener("click", () => setOpen(button.getAttribute("aria-expanded") !== "true"));
-  close.addEventListener("click", () => {
-    setOpen(false);
-    button.focus();
-  });
   new MutationObserver(() => { panel.hidden = button.getAttribute("aria-expanded") !== "true"; })
     .observe(button, { attributes: true, attributeFilter: ["aria-expanded"] });
   return { button, panel };
