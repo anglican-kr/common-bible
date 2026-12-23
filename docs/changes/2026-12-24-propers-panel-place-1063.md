@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: test/propers-panel-place-1063
+pr: 1076
 title: "chore: 특정문 패널의 자리 시험을 두 열의 배치 규칙에 맞추기"
 ---
 
