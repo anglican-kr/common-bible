@@ -154,8 +154,8 @@ def test_sheets_and_popovers_stay_on_paper(browser):
         assert page.evaluate(color, "#bookmark-drawer") == PAPER["light"]
         page.keyboard.press("Escape")
         page.locator("#bookmark-drawer").wait_for(state="hidden")
-        # 장 고르기 패널은 큰 화면에서 팝오버, 작은 화면에서 제목 표시줄과 이어지는 면이다
-        for size, expected in (({"width": 1280, "height": 800}, PAPER["light"]), (MOBILE_VIEWPORT, "#f1eff4")):
+        # 장 고르기 패널은 모든 화면에서 제목 표시줄(큰 화면은 제목 줄)과 이어지는 면이라 절기의 바탕이다(ADR-099 §3)
+        for size, expected in (({"width": 1280, "height": 800}, "#f1eff4"), (MOBILE_VIEWPORT, "#f1eff4")):
             page.set_viewport_size(size)
             _open(page, "2026-12-22")
             page.locator("#page-title .title-picker-btn").click()

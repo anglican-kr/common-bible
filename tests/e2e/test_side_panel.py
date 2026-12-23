@@ -385,7 +385,7 @@ def test_book_list_has_no_title_row_and_its_list_button_is_in_the_top_bar(browse
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     page.goto(f"{BASE}/old_testament")
-    page.wait_for_selector(".book-list, .division-tabs, .top-tabs", timeout=20_000)
+    page.wait_for_selector(".book-list", timeout=20_000)   # 큰 화면에는 구분 탭이 없다(ADR-099 §5)
     page.wait_for_timeout(200)
     assert _box(page, "#page-title")["width"] <= 1
     assert page.locator("#page-title").inner_text().strip().startswith("공동번역성서")

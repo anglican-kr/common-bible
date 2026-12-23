@@ -91,6 +91,26 @@ function stepChapter(books, bookOrder, spot, step, listed) {
   }
   return null;
 }
+
+/**
+ * The chapter the chapter screen's ‹ › and arrow keys go to (ADR-099 §2): continuous playback's order, with nothing
+ * skipped — a chapter with no recording is still a chapter to read. The liturgical psalter and the canticles are not in
+ * that order (they are the prayer book's, ADR-037 §3) and step only within their own book.
+ * @param {readonly BookEntry[]} books
+ * @param {"canonical" | "vulgate"} bookOrder
+ * @param {AudioSpot} spot
+ * @param {1 | -1} step
+ * @returns {AudioSpot | null}
+ */
+function readingStep(books, bookOrder, spot, step) {
+  const book = books.find((b) => b.id === spot.bookId);
+  if (!book) return null;
+  if (book.division === "liturgical") {
+    const chapter = spot.chapter + step;
+    return chapter >= 1 && chapter <= book.chapter_count ? { bookId: book.id, chapter } : null;
+  }
+  return stepChapter(books, bookOrder, spot, step, null);
+}
 // ── END CHAPTER_STEP ──
 
 // ── BEGIN LOOP_WRAP ──
@@ -1100,5 +1120,6 @@ function setRate(rate) {
   audio.playbackRate = rate;
 }
 
+export { readingStep, spotPath };
 export { mp3Path, attach, detach, element, spot, chapterName, toggle, seek, setRate, savePosition, go, audioKeys, advancing, playAsked };
 export { setSleepTimer, sleepTimerLeftSec, pausedByTimer };

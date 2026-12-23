@@ -1,0 +1,252 @@
+"""E2E: 장 화면의 이전 장과 다음 장, 장 고르기의 책, 마지막으로 읽은 때, 성서 목록의 「성시」 (ADR-099, 이슈 #1011).
+
+  ① ‹ ›의 자리: 휴대폰은 장 이름 바로 오른쪽, 큰 화면은 장 이름 앞뒤. 책의 끝에서는 앞뒤 책으로 넘어간다(§1, §2)
+  ② 화살표 키가 ‹ ›와 같고, 글을 쓰는 칸에서는 듣지 않는다. 큰 화면에는 장 끝의 링크가 없다(§1)
+  ③ 장 고르기 패널은 모든 화면에서 창 폭으로 내려오고 격자는 6, 12, 20칸이다. 책 단추로 다른 책을 골라 그 장으로 간다(§3)
+  ④ 마지막으로 읽은 때는 읽은 때의 기록이 있는 장에만 적는다(§4)
+  ⑤ 성서 목록: 휴대폰의 「성시」 탭, 큰 화면은 탭 없이 모든 묶음, 구약의 외경 표시(§5)
+
+실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
+"""
+import pytest
+
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA
+
+BASE = "http://localhost:8080"
+
+PHONE = {"width": 390, "height": 844}
+TABLET = {"width": 820, "height": 1180}
+PC = {"width": 1280, "height": 800}
+
+
+@pytest.fixture
+def open_page(browser):
+    """`open_page(path, viewport, touch=False, init=None)` — 앱 저장소를 비운 새 창에서 주소를 연다."""
+    contexts = []
+
+    def _open(path, viewport, touch=False, init=None):
+        opts = {"viewport": viewport}
+        if touch:
+            opts.update(has_touch=True, is_mobile=True, user_agent=IPHONE_UA)
+        ctx = browser.new_context(**opts)
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        if init:
+            ctx.add_init_script(init)
+        contexts.append(ctx)
+        page = ctx.new_page()
+        page.goto(f"{BASE}{path}")
+        page.wait_for_selector("#page-title .title-picker-btn, #app .book-list")
+        return page
+
+    yield _open
+    for ctx in contexts:
+        ctx.close()
+
+
+def rect(page, sel):
+    return page.evaluate("(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right]; }", sel)
+
+
+# ── ① ‹ ›의 자리와 책의 경계 ────────────────────────────────────────────────
+
+def test_휴대폰의_이전_다음_장은_장_이름_바로_오른쪽이고_책의_끝에서_다음_책으로_간다(open_page):
+    page = open_page("/gen/50", PHONE, touch=True)
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"]')
+    name = rect(page, "#page-title .title-picker-btn")
+    prev = rect(page, '#page-title .title-step[data-dir="prev"]')
+    nxt = rect(page, '#page-title .title-step[data-dir="next"]')
+    assert name[1] - 8 <= prev[0] < nxt[0]
+    assert page.get_attribute('#page-title .title-step[data-dir="next"]', "aria-label") == "다음 장, 출애굽기 1장"
+    # 휴대폰의 장 끝 링크도 같은 곳으로 간다
+    assert page.locator("#app > .chapter-nav a").last.get_attribute("href") == "/exod/1"
+    page.click('#page-title .title-step[data-dir="next"]')
+    page.wait_for_url(f"{BASE}/exod/1")
+    page.wait_for_function("() => document.querySelector('#page-title .title-picker-btn')?.textContent.includes('출애굽기 1장')")
+
+
+def test_창세기_1장에는_이전_장_단추가_없고_자리만_있다(open_page):
+    page = open_page("/gen/1", PHONE, touch=True)
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"]')
+    prev = page.locator('#page-title .title-step[data-dir="prev"]')
+    assert prev.evaluate("(e) => e.tagName") == "SPAN"
+    assert prev.get_attribute("aria-hidden") == "true"
+
+
+def test_큰_화면의_이전_다음_장은_장_이름의_앞뒤이고_장_끝의_링크가_없다(open_page):
+    page = open_page("/gen/12", PC)
+    page.wait_for_selector('#page-title a.title-step[data-dir="prev"]')
+    name = rect(page, "#page-title .title-picker-btn")
+    prev = rect(page, '#page-title .title-step[data-dir="prev"]')
+    nxt = rect(page, '#page-title .title-step[data-dir="next"]')
+    assert prev[1] <= name[0] + 1 and nxt[0] >= name[1] - 1
+    # 스크린 리더와 Tab의 차례도 ‹, 장 이름, ›다
+    order = page.evaluate("() => [...document.querySelectorAll('#page-title > :is(.title-step, .title-picker-btn)')].map((e) => e.dataset.dir ?? 'name')")
+    assert order == ["prev", "name", "next"]
+    assert not page.locator("#app > .chapter-nav").is_visible()
+
+
+def test_집회서_머리말은_지혜서와_1장_사이다(open_page):
+    page = open_page("/wis/19", PC)
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"]')
+    assert page.get_attribute('#page-title .title-step[data-dir="next"]', "href") == "/sir/prologue"
+    page.click('#page-title .title-step[data-dir="next"]')
+    page.wait_for_url(f"{BASE}/sir/prologue")
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"][href="/sir/1"]')
+
+
+def test_전례시편의_끝에서는_다른_책으로_넘어가지_않는다(open_page):
+    page = open_page("/lps/150", PC)
+    page.wait_for_selector('#page-title a.title-step[data-dir="prev"]')
+    assert page.get_attribute('#page-title .title-step[data-dir="prev"]', "href") == "/lps/149"
+    assert page.locator('#page-title .title-step[data-dir="next"]').evaluate("(e) => e.tagName") == "SPAN"
+
+
+# ── ② 화살표 키 ─────────────────────────────────────────────────────────────
+
+def test_화살표_키가_이전_다음_장이고_검색_창에서는_듣지_않는다(open_page):
+    page = open_page("/gen/12", PC)
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"]')
+    page.keyboard.press("ArrowRight")
+    page.wait_for_url(f"{BASE}/gen/13")
+    page.wait_for_selector('#page-title a.title-step[data-dir="prev"][href="/gen/12"]')
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_url(f"{BASE}/gen/12")
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"][href="/gen/13"]')
+    page.click("#search-input")
+    page.keyboard.type("사랑")
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => location.pathname") == "/gen/12"
+
+
+def test_장_고르기_패널이_열린_동안에는_화살표_키가_장을_넘기지_않는다(open_page):
+    page = open_page("/gen/12", PC)
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"]')
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => location.pathname") == "/gen/12"
+
+
+# ── ③ 장 고르기 패널 ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("viewport, touch, cols", [(PHONE, True, 6), (TABLET, True, 12), (PC, False, 20)], ids=["phone", "tablet", "pc"])
+def test_장_고르기_패널은_창_폭으로_내려오고_격자의_칸_수가_화면마다_다르다(open_page, viewport, touch, cols):
+    page = open_page("/gen/12", viewport, touch=touch)
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
+    page.wait_for_timeout(400)
+    box = page.locator(".chapter-popover").bounding_box()
+    assert box["x"] <= 0.5 and abs(box["x"] + box["width"] - viewport["width"]) <= 1
+    shown = page.evaluate("() => getComputedStyle(document.querySelector('.chapter-popover .popover-grid')).gridTemplateColumns.split(' ').length")
+    assert shown == cols
+    # 패널은 뒤를 막지 않는 영역이고, 열린 동안 제목은 책과 장의 두 단추다
+    assert page.get_attribute(".chapter-popover", "role") == "region"
+    assert page.locator(".title-pick-chip").all_inner_texts() == ["창세기", "12장"]
+    assert not page.locator('#page-title .title-step[data-dir="next"]').is_visible()
+
+
+def test_책_단추로_다른_책을_골라_그_장으로_간다(open_page):
+    page = open_page("/gen/12", PHONE, touch=True)
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
+    page.click('.title-pick-chip[data-pick="book"]')
+    page.wait_for_selector(".chapter-popover .picker-tabs")
+    assert page.locator(".chapter-popover .picker-tabs .top-tab").all_inner_texts() == ["구약", "신약", "성시"]
+    page.click('.chapter-popover .picker-book[data-book-id="ps"]')
+    page.wait_for_selector(".chapter-popover .popover-grid")
+    assert page.locator(".title-pick-chip").all_inner_texts() == ["시편", "편 고르기"]
+    assert page.evaluate("() => location.pathname") == "/gen/12"
+    page.click('.chapter-popover .popover-item[href="/ps/23"]')
+    page.wait_for_url(f"{BASE}/ps/23")
+    page.wait_for_selector(".chapter-popover[hidden]", state="attached")
+
+
+def test_큰_화면의_책의_격자는_탭_없이_묶음이고_외경은_외경이라고_읽는다(open_page):
+    page = open_page("/gen/12", PC)
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
+    page.click('.title-pick-chip[data-pick="book"]')
+    page.wait_for_selector(".chapter-popover .picker-group")
+    assert page.locator(".chapter-popover .picker-tabs").count() == 0
+    assert page.locator(".picker-group-name").all_inner_texts() == ["구약", "신약", "성시"]
+    tob = page.locator('.picker-book[data-book-id="tob"]')
+    assert "is-deutero" in tob.get_attribute("class")
+    assert tob.text_content() == "토비 외경"
+    assert "current" in page.get_attribute('.picker-book[data-book-id="gen"]', "class")
+
+
+# ── ④ 마지막으로 읽은 때 ──────────────────────────────────────────────────
+
+def test_마지막으로_읽은_때는_기록이_있는_장에만_적는다(open_page):
+    page = open_page("/gen/4", PHONE, touch=True)
+    page.wait_for_selector("#app article.chapter-text")
+    page.wait_for_timeout(300)
+    assert not page.locator(".chapter-last-read").is_visible()
+    # 2026-12-22 21:14(기기의 시간대)에 창세기 3장을 읽은 기록
+    page.evaluate("""() => {
+      const t = new Date(2026, 11, 22, 21, 14).getTime() / 1000;
+      window.syncStoreV2.saveReading({ log: [[t - 86400, 'gen', 3, 60], [t, 'gen', 3, 60]] });
+    }""")
+    page.evaluate("() => window.navigate('/gen/3')")
+    page.wait_for_selector(".chapter-last-read:not([hidden])")
+    text = page.inner_text(".chapter-last-read")
+    assert text.startswith("마지막으로 읽은 때") and text.endswith("12월 22일 오후 9시 14분")
+    assert page.evaluate("() => getComputedStyle(document.querySelector('.chapter-last-read')).textAlign") in ("end", "right")
+
+
+# ── ⑤ 성서 목록 ─────────────────────────────────────────────────────────────
+
+def test_휴대폰의_성시_탭에는_전례시편과_송가_열셋이_있다(open_page):
+    page = open_page("/liturgical", PHONE, touch=True)
+    page.wait_for_selector('.book-group.is-active[data-div="liturgical"] .book-list')
+    assert page.locator("#division-tabs-slot .top-tab").all_inner_texts()[-1] == "성시"
+    group = page.locator('.book-group[data-div="liturgical"]')
+    assert group.locator(".book-list a").first.inner_text() == "전례시편"
+    assert group.locator(".book-sub-head").inner_text() == "성무일과 송가"
+    assert group.locator(".book-list-named a").count() == 13
+    assert not page.locator('.book-group[data-div="old_testament"]').is_visible()
+
+
+def test_큰_화면의_성서_목록은_탭_없이_모든_묶음이고_책을_누르면_바로_장으로_간다(open_page):
+    page = open_page("/old_testament", PC)
+    page.wait_for_selector(".book-group .book-list")
+    assert not page.locator("#division-tabs-slot").is_visible()
+    heads = page.locator(".book-group-head .book-group-name").all_inner_texts()
+    assert heads == ["구약", "신약", "성시"]
+    for div in ("old_testament", "new_testament", "liturgical"):
+        assert page.locator(f'.book-group[data-div="{div}"]').is_visible()
+    # 두 열: 신약은 오른쪽, 성시는 구약 아래
+    ot = page.locator('.book-group[data-div="old_testament"]').bounding_box()
+    nt = page.locator('.book-group[data-div="new_testament"]').bounding_box()
+    lit = page.locator('.book-group[data-div="liturgical"]').bounding_box()
+    assert nt["x"] > ot["x"] + ot["width"] - 1 and abs(lit["x"] - ot["x"]) < 1 and lit["y"] > ot["y"]
+    # 구약의 외경은 색을 달리하고 「외경」을 읽는다
+    tob = page.locator('.book-list a[data-book-id="tob"]')
+    assert "is-deutero" in tob.get_attribute("class")
+    assert tob.text_content() == "토비트 외경"
+    page.click('.book-list a[data-book-id="gen"]')
+    page.wait_for_url(f"{BASE}/gen/1")
+    page.wait_for_selector("#app article.chapter-text")
+
+
+def test_외경을_따로_보이면_외경_탭에_표시하지_않는다(open_page):
+    page = open_page("/deuterocanon", PHONE, touch=True, init="localStorage.setItem('bible-book-order', 'canonical')")
+    page.wait_for_selector('.book-group.is-active[data-div="deuterocanon"] .book-list')
+    assert page.locator("#division-tabs-slot .top-tab").all_inner_texts() == ["구약", "외경", "신약", "성시"]
+    assert page.locator(".book-list a.is-deutero").count() == 0
+
+
+def test_마지막으로_읽은_때는_기기의_사용자_데이터_DB로_옮긴_기록도_본다(open_page):
+    """센 건은 동기화 문서에 먼저 저장되고 곧 사용자 데이터 DB로 옮겨진다(js/sync/reading-log.js). 옮긴 기록도 보인다(ADR-099 §4)."""
+    page = open_page("/gen/4", PHONE, touch=True)
+    page.wait_for_selector("#app article.chapter-text")
+    page.evaluate("""async () => {
+      const t = new Date(2026, 11, 22, 21, 14).getTime() / 1000;
+      await window.readingLog.putMany([[t, 'gen', 5, 60]]);
+    }""")
+    assert page.evaluate("() => window.syncStoreV2.loadReading().log ?? []") == []
+    page.evaluate("() => window.navigate('/gen/5')")
+    page.wait_for_selector(".chapter-last-read:not([hidden])")
+    assert page.inner_text(".chapter-last-read").endswith("12월 22일 오후 9시 14분")

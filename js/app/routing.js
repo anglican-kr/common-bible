@@ -26,7 +26,7 @@ import { pageViewAddress } from "./masked-address.js";
 import { startReadingTracker, stopReadingTracker, placeRecord } from "./reading-progress.js";
 import {
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
-  renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, renderLiturgicalLoadFailure,
+  renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, listTabLabel, renderLiturgicalLoadFailure,
 } from "./views.js";
 import { renderHome } from "./home.js";
 // The calendar tab and the lectionary view (ADR-038 §1-§3) are not imported
@@ -403,7 +403,8 @@ function parsePath() {
   if (parts.length === 1) {
     // Own keys only: a plain object also answers its inherited names (`/constructor` · `/toString` · `/__proto__`),
     // which rendered the first tab under a page title like 「function Object() { [native code] }」(PR #353 리뷰).
-    if (Object.hasOwn(DIVISION_LABELS, parts[0])) return { view: "division", division: parts[0] };
+    // 「성시」(`/liturgical`)도 성서 목록의 탭이다(ADR-099 §5)
+    if (Object.hasOwn(DIVISION_LABELS, parts[0]) || parts[0] === "liturgical") return { view: "division", division: parts[0] };
     return { view: "chapters", bookId: parts[0] };
   }
   if (parts[1] === "prologue") return { view: "prologue", bookId: parts[0] };
@@ -964,7 +965,7 @@ async function route(opts) {
       const { division } = parsed;
       dismissLaunchScreen(); // Start fade-out immediately
       renderBookList(books, division);
-      const divLabel = DIVISION_LABELS[division] ?? division;
+      const divLabel = listTabLabel(division) ?? division;
       updatePageMeta({
         title: divLabel,
         description: `공동번역성서 ${divLabel} 목록`,

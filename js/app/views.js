@@ -22,6 +22,9 @@
 // instead of through the window facade. applyAudioShow stays facade-only
 // (settings-ui / state-machine read it) so it is not imported here.
 import { showAudioPlayer, hideAudioBar } from "./audio-player.js";
+// The chapter screen's ‹ › step through the chapters in continuous playback's order (ADR-099 §2).
+import { readingStep, spotPath } from "./audio-engine.js";
+import { getBooksCache } from "./data-fetch.js";
 // The book list links each book to its reading place (ADR-069 §4).
 import { bookListHref } from "./reading-progress.js";
 // The copy citation — its verse part and translation label — shared with the lectionary view and the verse-select bar,
@@ -31,6 +34,7 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
   emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, APP_NAME,
+  headerIcon, HEADER_ICON_PATHS,
 } = window.appHelpers;
 const { scrollUnderBar } = window.appBars;
 const { createOverlay } = window.appOverlay;
@@ -86,31 +90,40 @@ function setTitle(text, mobileText) {
 // ── END TITLE ──
 
 // ── BEGIN POPOVER ──
-// Exercised by tests/unit/views.test.js. setTitleWithChapterPicker renders the title button; the chapter picker it
-// toggles is one panel kept right after the top bar (ensureChapterPicker) and refilled from the current book on open.
-// 장 고르기 패널(ADR-062 §6): 작은 화면에서는 상단 바 아래로 화면 폭의 패널이 내려오고 본문을 패널의 아래 끝까지 밀어 낸다. 내려오는 달력과 같이 뒤를
-// 막지 않고, 제목을 다시 누르거나 Esc를 누르면 접혀 올라간다(drop-panel.js). 큰 화면에서는 제목 아래의 팝오버다. 패널은 제목 칸 밖에 둔다. 제목 칸은
-// 고정 위치(position: fixed)의 기준이 되고(drop-panel.js 머리 주석), 장을 옮겨 제목을 다시 그려도 패널이 새 화면 위에서 접혀 올라가야 한다.
+// Exercised by tests/unit/views.test.js. setTitleWithChapterPicker renders the chapter screen's title: the title button,
+// the previous and next chapter (‹ ›), and the two buttons the title becomes while the picker is open. The picker it
+// toggles is one panel kept right after the top bar (ensureChapterPicker) and refilled on open.
+// 장 고르기 패널(ADR-099 §3, ADR-062 §6을 대체한다): 모든 화면에서 제목 표시줄(큰 화면은 제목 줄) 아래로 창 전체 폭의 패널이 내려오고 본문을
+// 패널의 아래 끝까지 밀어 낸다. 내려오는 달력과 같이 뒤를 막지 않고, 제목을 다시 누르거나 Esc를 누르면 접혀 올라간다(drop-panel.js). 열린 동안
+// 제목은 책과 장의 두 단추가 되어, 책의 격자에서 다른 책도 고른다. 패널은 제목 칸 밖에 둔다. 제목 칸은 고정 위치(position: fixed)의 기준이 되고
+// (drop-panel.js 머리 주석), 장을 옮겨 제목을 다시 그려도 패널이 새 화면 위에서 접혀 올라가야 한다.
 
-/** 작은 화면의 패널이 화면에서 차지하는 높이의 상한(창 높이에 대한 비율). 시편 150편의 패널이 본문을 모두 밀어 내지 않게 한다. */
+/** 패널이 화면에서 차지하는 높이의 상한(창 높이에 대한 비율). 시편 150편의 패널이 본문을 모두 밀어 내지 않게 한다. */
 const CHAPTER_DROP_MAX = 0.6;
 
 /** The chapter number the picker gives a book's prologue (집회서 머리말), as the audio player does (`sir-0`). */
 const PROLOGUE_CH = 0;
 
+/** 패널을 닫는 단추의 그림: 위로 향한 꺾쇠. 열린 제목 단추의 꺾쇠와 같은 방향이다. */
+const PICK_CLOSE_ICON = "m6 15 6-6 6 6";
+
+/** 성서 목록과 장 고르기의 「성시」 구분(전례시편과 송가, ADR-099 §5). books.json의 `division`과 같은 이름이다. */
+const LITURGICAL_DIVISION = "liturgical";
+
 /**
  * @typedef {{ book: BookEntry, ch: number, btn: HTMLButtonElement }} ChapterPickerTarget
  * @typedef {{ panel: HTMLElement, overlay: { open: () => void, close: () => void, readonly isOpen: boolean },
- *   target: ChapterPickerTarget | null }} ChapterPicker
+ *   target: ChapterPickerTarget | null, mode: "chapter" | "book", shown: BookEntry | null, tab: string | null,
+ *   show: (mode: "chapter" | "book", book?: BookEntry) => void }} ChapterPicker
  */
 /** @type {ChapterPicker | null} */
 let chapterPicker = null;
 
 /**
- * 패널의 칸을 그 책의 장으로 채운다. 지금 장에는 표시를 단다.
+ * 패널의 칸을 그 책의 장으로 채운다. 지금 장에는 표시를 단다. 다른 책의 장 격자(책을 고른 뒤)에는 지금 장이 없다.
  * @param {HTMLElement} panel
  * @param {BookEntry} book
- * @param {number} currentCh  PROLOGUE_CH on the prologue screen
+ * @param {number | null} currentCh  PROLOGUE_CH on the prologue screen, null for a book other than the one on the screen
  */
 function fillChapterPicker(panel, book, currentCh) {
   clearNode(panel);
@@ -140,14 +153,185 @@ function fillChapterPicker(panel, book, currentCh) {
   panel.appendChild(grid);
 }
 
+/**
+ * 책의 격자가 보이는 묶음(ADR-099 §3): 성서 목록의 구분 탭과 같은 차례(설정 「외경」을 따른다)에 맨 끝의 성시다.
+ * @param {readonly BookEntry[]} books
+ * @returns {Array<{ div: string, label: string, books: BookEntry[] }>}
+ */
+function pickerGroups(books) {
+  /** @type {Record<string, string | undefined>} */
+  const labels = { ...divisionLabels(), [LITURGICAL_DIVISION]: "성시" };
+  return [...divisionOrder(), LITURGICAL_DIVISION]
+    .map((div) => ({ div, label: labels[div] ?? div, books: books.filter((b) => effectiveDivision(b) === div) }))
+    .filter((g) => g.books.length > 0);
+}
+
+/**
+ * 책의 격자의 칸 하나. 짧은 이름이고 전체 이름은 마우스를 올리면 보인다. 지금 읽는 책은 채운다. 구약에 들어간 외경은 이름의 색을 달리하고 스크린
+ * 리더는 이름 뒤에 「외경」을 읽는다(ADR-099 §5, WCAG 1.4.1. 검색의 책 선택과 같다, ADR-091 §2).
+ * @param {BookEntry} b @param {string} div  the group it is drawn in @param {string} currentId
+ */
+function buildPickerBook(b, div, currentId) {
+  const name = b.short_name_ko || b.name_ko;
+  // 「전례시편」처럼 넉 자 이상인 이름은 칸 둘을 쓴다(CSS `.is-wide`)
+  const cell = el("button", { type: "button", className: name.length > 3 ? "picker-book is-wide" : "picker-book", title: b.name_ko });
+  cell.dataset.bookId = b.id;
+  cell.appendChild(document.createTextNode(name));
+  if (b.id === currentId) {
+    cell.classList.add("current");
+    cell.setAttribute("aria-current", "true");
+  }
+  if (b.division === "deuterocanon" && div !== "deuterocanon") {
+    cell.classList.add("is-deutero");
+    cell.appendChild(el("span", { className: "sr-only" }, " 외경"));
+  }
+  return cell;
+}
+
+/**
+ * 패널을 책의 격자로 채운다. 휴대폰은 구분 탭과 고른 구분의 칸이고, 큰 화면은 탭 없이 모든 묶음이다(ADR-099 §3). 탭을 누르면 `onTab`이 그 구분으로 다시 채운다.
+ * @param {HTMLElement} panel @param {readonly BookEntry[]} books @param {string} currentId  the book on the screen
+ * @param {boolean} large @param {string | null} tab  the phone's chosen tab; null for the tab of `currentId`
+ * @param {(div: string) => void} onTab
+ */
+function fillBookPicker(panel, books, currentId, large, tab, onTab) {
+  clearNode(panel);
+  const groups = pickerGroups(books);
+  const body = el("div", { className: "picker-books" });
+  if (large) {
+    for (const g of groups) {
+      const count = g.div === LITURGICAL_DIVISION ? "전례시편과 성무일과 송가" : `${g.books.length}권`;
+      const head = el("p", { className: "picker-group-head" }, el("span", { className: "picker-group-name" }, g.label), el("span", { className: "picker-group-count" }, count));
+      const cells = el("div", { className: "picker-cells", role: "group", "aria-label": g.label });
+      for (const b of g.books) cells.appendChild(buildPickerBook(b, g.div, currentId));
+      body.appendChild(el("div", { className: "picker-group" }, head, cells));
+    }
+    panel.appendChild(body);
+    return;
+  }
+  const shown = groups.find((g) => g.div === tab) ?? groups.find((g) => g.books.some((b) => b.id === currentId)) ?? groups[0];
+  if (!shown) return;
+  // 성서 목록의 구분 탭과 같은 모양(.top-tabs)이되 주소를 바꾸지 않고 패널 안에서 바꾸는 단추다(검색의 책 선택 시트와 같다)
+  const tabs = el("div", { className: "top-tabs picker-tabs", role: "tablist", "aria-label": "구분" });
+  for (const g of groups) {
+    const active = g === shown;
+    const t = el("button", {
+      type: "button", className: active ? "top-tab is-active" : "top-tab", role: "tab",
+      "aria-selected": String(active), tabindex: active ? "0" : "-1",
+    }, g.label);
+    t.dataset.div = g.div;
+    t.addEventListener("click", () => onTab(g.div));
+    tabs.appendChild(t);
+  }
+  // 왼쪽과 오른쪽 화살표 키로 탭을 옮긴다(WAI-ARIA 탭 패턴)
+  tabs.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const i = groups.indexOf(shown) + (e.key === "ArrowRight" ? 1 : -1);
+    const next = groups[(i + groups.length) % groups.length];
+    onTab(next.div);
+  });
+  const cells = el("div", { className: "picker-cells", role: "tabpanel", "aria-label": shown.label });
+  for (const b of shown.books) cells.appendChild(buildPickerBook(b, shown.div, currentId));
+  body.appendChild(cells);
+  panel.append(tabs, body);
+}
+
+/**
+ * 장 화면의 이전 장과 다음 장(ADR-099 §1, §2). 연속 재생과 같은 차례(audio-engine.js `readingStep`)다. 책의 목록을 아직 받지 못했거나 갈 곳이
+ * 없으면 null이다.
+ * @param {BookEntry} book @param {number} ch  PROLOGUE_CH on the prologue screen @param {1 | -1} step
+ * @returns {{ href: string, book: BookEntry, chapter: number } | null}
+ */
+function chapterStepTarget(book, ch, step) {
+  const books = getBooksCache();
+  if (!books) return null;
+  const spot = readingStep(books, loadBookOrder(), { bookId: book.id, chapter: ch }, step);
+  const to = spot ? books.find((b) => b.id === spot.bookId) : null;
+  return spot && to ? { href: spotPath(spot), book: to, chapter: spot.chapter } : null;
+}
+
+/** 장 하나의 이름(「출애굽기 1장」, 「집회서 머리말」, 송가는 송가 이름). @param {BookEntry} book @param {number} ch @param {string} [name] */
+function spotLabel(book, ch, name = book.name_ko) {
+  return ch === PROLOGUE_CH ? `${name} 머리말` : chapterLabel(book, ch, name);
+}
+
+/**
+ * 제목의 ‹ › 하나. 갈 곳이 없으면 자리만 지켜 다른 단추가 움직이지 않는다(전례독서의 ‹ ›와 같다, lectionary.js `buildDateStep`). 이름은 갈 곳을
+ * 담는다(「다음 장, 출애굽기 1장」). 다시 그린 뒤 라우터가 같은 단추로 포커스를 돌려준다(`data-focus-key`). 끝에 다다라 새 화면에 그 단추가 없으면
+ * 제목 단추가 받는다(`data-focus-fallback`).
+ * @param {"prev" | "next"} dir @param {BookEntry} book @param {number} ch
+ */
+function buildChapterStep(dir, book, ch) {
+  const to = chapterStepTarget(book, ch, dir === "prev" ? -1 : 1);
+  if (!to) return el("span", { className: "title-step", "data-dir": dir, "aria-hidden": "true" });
+  const label = `${dir === "prev" ? "이전" : "다음"} ${chUnitNoun(to.book.id)}, ${spotLabel(to.book, to.chapter)}`;
+  return el("a", {
+    className: "title-step", href: to.href, "data-dir": dir, "aria-label": label, title: label,
+    "data-focus-key": `step-${dir}`, "data-focus-fallback": "picker",
+  }, headerIcon(dir === "prev" ? HEADER_ICON_PATHS.stepPrev : HEADER_ICON_PATHS.stepNext));
+}
+
+/**
+ * 휴대폰은 장 이름, ‹, ›의 차례이고 큰 화면은 ‹, 장 이름, ›다(ADR-099 §1). 스크린 리더와 Tab의 차례도 보이는 차례를 따르도록 ‹의 자리를 옮긴다.
+ * 레이아웃이 바뀌면 다시 부른다. 옮기는 단추에 포커스가 있으면 옮긴 뒤 돌려준다.
+ */
+function placeChapterSteps() {
+  const picker = $title.querySelector(":scope > .title-picker-btn");
+  const prev = $title.querySelector(':scope > .title-step[data-dir="prev"]');
+  const chips = $title.querySelector(":scope > .title-pick-chips");
+  if (!picker || !prev || !chips) return;
+  const large = window.matchMedia(LARGE_LAYOUT_QUERY).matches;
+  const focused = document.activeElement === prev;
+  if (large && prev.nextElementSibling !== picker) picker.before(prev);
+  else if (!large && prev.previousElementSibling !== chips) chips.after(prev);
+  if (focused && prev instanceof HTMLElement) prev.focus({ preventScroll: true });
+}
+
+/**
+ * 열린 동안의 제목의 두 단추를 패널에 맞춘다. 보이는 격자의 단추가 채워진다(날짜 고르기의 해와 달 단추와 같다, ADR-093 §5). 장의 단추는 화면의
+ * 책이면 지금 장(「12장」), 고른 다른 책이면 「장 고르기」(시편 「편 고르기」)다.
+ * @param {ChapterPicker} picker
+ */
+function syncPickerChips(picker) {
+  const t = picker.target;
+  const shown = picker.shown;
+  const chips = $title.querySelector(":scope > .title-pick-chips");
+  if (!t || !shown || !chips) return;
+  const bookChip = chips.querySelector('[data-pick="book"]');
+  const chapterChip = chips.querySelector('[data-pick="chapter"]');
+  if (!bookChip || !chapterChip) return;
+  // 휴대폰은 제목처럼 짧은 이름이다(신약은 「1고린토」, 송가는 「송가」). 큰 화면은 정식 이름이다. 그래도 넘치면 말줄임표로 자른다(CSS)
+  const shortName = NT_MOBILE_NAME[shown.id] ?? (shown.division === LITURGICAL_DIVISION ? shown.short_name_ko : null);
+  clearNode(bookChip);
+  if (shortName && shortName !== shown.name_ko) {
+    bookChip.append(
+      el("span", { className: "title-text-full", "aria-hidden": "true" }, shown.name_ko),
+      el("span", { className: "title-text-mobile", "aria-hidden": "true" }, shortName));
+  } else {
+    bookChip.append(el("span", { "aria-hidden": "true" }, shown.name_ko));
+  }
+  bookChip.setAttribute("aria-label", `${shown.name_ko}, 책 선택`);
+  bookChip.setAttribute("aria-pressed", String(picker.mode === "book"));
+  const unit = chUnitNoun(shown.id);
+  const here = shown.id === t.book.id;
+  const chText = here
+    ? (t.ch === PROLOGUE_CH ? "머리말" : chapterTitle(shown, t.ch) ?? `${t.ch}${chUnit(shown.id)}`)
+    : `${unit} 고르기`;
+  chapterChip.textContent = chText;
+  chapterChip.setAttribute("aria-label", here ? `${chText}, ${unit} 선택` : chText);
+  chapterChip.setAttribute("aria-pressed", String(picker.mode === "chapter"));
+}
+
 /** 장 고르기 패널을 한 번 만들어 상단 바 바로 뒤에 둔다. @returns {ChapterPicker} */
 function ensureChapterPicker() {
   if (chapterPicker) return chapterPicker;
   const drop = window.appDropPanel;
-  const panel = el("div", { className: "chapter-popover drop-panel", role: "listbox" });
+  // 뒤를 막지 않으므로 대화상자가 아니라 이름 있는 영역이다(ADR-099 §3, ADR-097 §9)
+  const panel = el("div", { className: "chapter-popover drop-panel", role: "region" });
   panel.hidden = true;
   drop.mount(panel);
-  // 큰 화면 레이아웃이면 팝오버다. 내려오는 달력과 같은 조건이다(helpers.js, ADR-050 §2)
+  // 휴대폰과 큰 화면은 책의 격자가 다르다(탭과 묶음). 경계를 넘으면 패널을 닫는다(아래)
   const large = window.matchMedia(LARGE_LAYOUT_QUERY);
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let layoutSwitching = false;
@@ -155,55 +339,86 @@ function ensureChapterPicker() {
   let cancelFold = null;
   const place = () => {
     const t = picker.target;
-    drop.place(panel, t?.btn.isConnected ? t.btn : null, window.innerHeight * CHAPTER_DROP_MAX);
+    drop.place(panel, t?.btn.isConnected ? t.btn : null, window.innerHeight * CHAPTER_DROP_MAX, { full: true });
   };
-  // Overlay lifecycle (hidden toggle, focus-trap, outside-click, focus restore) is owned by the shared controller
-  // (ADR-032). closeOnEsc stays off: app.js's central Escape coordinator routes Escape via window.closeChapterPopover.
-  // aria-expanded is set on the current title button in onOpen/onClose. outsideIgnore is the toggle button itself.
+  /** 패널 안의 처음 포커스: 지금 장이나 지금 책의 칸, 없으면 첫 칸. 그 칸을 스크롤 상자의 가운데에 둔다. */
+  const focusCurrent = () => {
+    // preventScroll keeps the browser from scrolling the page; we then center it within the grid's own scroll box —
+    // the grid is the scroller (not the panel, whose bottom divider would scroll away with the content) and is
+    // position:relative, so its items' offsetTop is relative to it and the page never moves.
+    const current = /** @type {HTMLElement | null} */ (panel.querySelector(".popover-item.current, .picker-book.current"));
+    const target = current || /** @type {HTMLElement | null} */ (panel.querySelector(".popover-item, .picker-book"));
+    if (target) target.focus({ preventScroll: true });
+    const scroller = current?.closest(".popover-grid, .picker-books");
+    if (current && scroller instanceof HTMLElement) {
+      const top = current.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      scroller.scrollTop = top - (scroller.clientHeight - current.offsetHeight) / 2;
+    }
+  };
+  /**
+   * 패널을 장의 격자나 책의 격자로 채운다. `book`을 주면 그 책의 장 격자다(책의 격자에서 고른 책).
+   * @param {"chapter" | "book"} mode @param {BookEntry} [book]
+   */
+  const show = (mode, book) => {
+    const t = picker.target;
+    if (!t) return;
+    picker.mode = mode;
+    if (book) picker.shown = book;
+    const shown = picker.shown ?? t.book;
+    if (mode === "chapter") {
+      fillChapterPicker(panel, shown, shown.id === t.book.id ? t.ch : null);
+      panel.setAttribute("aria-label", `${chUnitNoun(shown.id)} 선택`);
+    } else {
+      const fillBooks = () => fillBookPicker(panel, getBooksCache() ?? [t.book], t.book.id, large.matches, picker.tab, (div) => {
+        picker.tab = div;
+        fillBooks();
+        /** @type {HTMLElement | null} */ (panel.querySelector('.picker-tabs [aria-selected="true"]'))?.focus({ preventScroll: true });
+      });
+      fillBooks();
+      panel.setAttribute("aria-label", "책 선택");
+    }
+    syncPickerChips(picker);
+  };
+  // Overlay lifecycle (hidden toggle, outside-click, focus restore) is owned by the shared controller (ADR-032).
+  // closeOnEsc stays off: app.js's central Escape coordinator routes Escape via window.closeChapterPopover.
+  // aria-expanded is set on the current title button in onOpen/onClose. outsideIgnore is the title's buttons.
   const overlay = createOverlay({
     panel,
-    // 큰 화면의 팝오버만 Tab을 가두고 바깥을 누르면 닫힌다. 작은 화면의 패널은 밀려난 본문을 그대로 쓰게 두어 막지 않는다(ADR-062 §6)
-    modal: () => large.matches,
+    // 모든 화면에서 Tab을 가두지 않고 밀려난 본문을 그대로 쓰게 둔다(ADR-099 §3)
+    modal: false,
     closeOnOutside: true,
-    outsideIgnore: ".title-picker-btn",
-    // 포커스는 onClose가 돌려준다. 작은 화면에서 패널이 열린 동안 본문으로 옮긴 포커스는 그 자리에 둔다
+    outsideIgnore: ".title-picker-btn, .title-pick-chips",
+    // 포커스는 onClose가 돌려준다. 패널이 열린 동안 본문으로 옮긴 포커스는 그 자리에 둔다
     returnFocus: false,
     onOpen: () => {
       cancelFold?.();
       cancelFold = null;
       const t = picker.target;
+      picker.tab = null;
+      picker.shown = t?.book ?? null;
       if (t) {
-        fillChapterPicker(panel, t.book, t.ch);
-        panel.setAttribute("aria-label", `${chUnitNoun(t.book.id)} 선택`);
+        show("chapter");
         t.btn.setAttribute("aria-expanded", "true");
       }
       place();
-      // 큰 화면의 팝오버는 Tab을 가두므로 그 뒤의 주석 툴팁을 닫는다. 남겨 두면 Esc가 팝오버보다 가려진 툴팁을 먼저 닫는다(app.js). 작은 화면은 밀면서 닫는다
-      if (!large.matches) drop.push(panel);
-      else window.appCitations?.hideNoteTooltip();
-      // Land on the currently-open chapter (the prologue cell on the prologue screen; falling back to the first link).
-      // preventScroll keeps the browser from scrolling the page; we then center it within the grid's own scroll box —
-      // the grid is the scroller (not the panel, whose bottom divider would scroll away with the content) and is
-      // position:relative, so its items' offsetTop is relative to it and the page never moves.
-      const current = /** @type {HTMLElement | null} */ (panel.querySelector(".popover-item.current"));
-      const target = current || /** @type {HTMLElement | null} */ (panel.querySelector("a[href]"));
-      if (target) target.focus({ preventScroll: true });
-      const scroller = current?.parentElement;
-      if (current && scroller) {
-        scroller.scrollTop = current.offsetTop - (scroller.clientHeight - current.offsetHeight) / 2;
-      }
+      // 열면 본문을 밀어 낸다. 밀면서 주석 툴팁을 닫는다(drop-panel.js `push`)
+      drop.push(panel);
+      focusCurrent();
     },
     onClose: () => {
       const btn = picker.target?.btn;
       btn?.setAttribute("aria-expanded", "false");
+      // 열린 동안에는 ‹ ›가 숨어 제목의 폭을 재지 않았다(measureTitleCompactness). 다시 보이므로 잰다
+      applyTitleCompactness();
       const active = document.activeElement;
-      if (btn?.isConnected && (!active || active === document.body || panel.contains(active))) btn.focus();
+      const chips = $title.querySelector(":scope > .title-pick-chips");
+      if (btn?.isConnected && (!active || active === document.body || panel.contains(active) || chips?.contains(active))) btn.focus();
     },
     // 장을 고르면 패널이 새 장의 화면 위에서 접혀 올라가고, 새 화면은 밀려나지 않은 제자리에 바로 그린다(내려오는 달력과 같다, ADR-058 §3)
     onNavigateAway: drop.settle,
-    // 작은 화면의 패널은 위로 접히며 닫힌다. 팝오버, 움직임을 줄인 설정, 작은 화면과 큰 화면의 경계를 넘을 때는 바로 닫는다
+    // 패널은 위로 접히며 닫힌다. 움직임을 줄인 설정, 작은 화면과 큰 화면의 경계를 넘을 때는 바로 닫는다
     closeTransition: (p, finalizeHide) => {
-      if (layoutSwitching || large.matches || reduceMotion.matches) {
+      if (layoutSwitching || reduceMotion.matches) {
         finalizeHide();
         drop.clearPlace(p);
         return;
@@ -218,24 +433,62 @@ function ensureChapterPicker() {
   drop.track(panel, () => overlay.isOpen, place);
   panel.addEventListener("click", (e) => {
     const t = e.target;
-    if (t instanceof Element && t.tagName === "A") overlay.close();
+    if (!(t instanceof Element)) return;
+    if (t.tagName === "A") {
+      overlay.close();
+      return;
+    }
+    // 책의 칸을 누르면 그 책의 장 격자를 보인다. 장을 눌러야 간다(ADR-099 §3)
+    const cell = t.closest(".picker-book");
+    const book = cell instanceof HTMLElement ? (getBooksCache() ?? []).find((b) => b.id === cell.dataset.bookId) : null;
+    if (book) {
+      show("chapter", book);
+      focusCurrent();
+    }
   });
-  // 창 크기가 바뀌면 자리를 다시 잡는다. 레이아웃의 경계를 넘으면 패널을 움직임 없이 닫는다. 패널의 모양과 막는 범위가 레이아웃마다 다르다
+  // 창 크기가 바뀌면 자리를 다시 잡는다. 레이아웃의 경계를 넘으면 패널을 움직임 없이 닫는다. 책의 격자의 모양이 레이아웃마다 다르다
   window.addEventListener("resize", () => {
     if (overlay.isOpen) place();
   });
   large.addEventListener("change", () => {
+    placeChapterSteps();
     if (!overlay.isOpen) return;
     layoutSwitching = true;
     overlay.close();
     layoutSwitching = false;
   });
   /** @type {ChapterPicker} */
-  const picker = { panel, overlay, target: null };
+  const picker = { panel, overlay, target: null, mode: "chapter", shown: null, tab: null, show };
   chapterPicker = picker;
   // Exposed for app.js's Escape coordinator + route() nav dismissal (ADR-032).
   window.closeChapterPopover = () => overlay.close();
   return picker;
+}
+
+/**
+ * 열린 동안의 제목: 책과 장의 두 단추와 닫기 단추(ADR-099 §3). 닫혀 있는 동안 CSS가 숨긴다(`#page-title:has(... [aria-expanded="true"])`).
+ * @param {ChapterPicker} picker
+ */
+function buildPickerChips(picker) {
+  const bookChip = el("button", { type: "button", className: "title-pick-chip", "aria-pressed": "false" });
+  bookChip.dataset.pick = "book";
+  const chapterChip = el("button", { type: "button", className: "title-pick-chip", "aria-pressed": "false" });
+  chapterChip.dataset.pick = "chapter";
+  const close = el("button", { type: "button", className: "title-pick-close", "aria-label": "고르기 닫기", title: "닫기" }, headerIcon(PICK_CLOSE_ICON));
+  // 채워진 책 단추를 다시 누르면 장의 격자로 돌아오고, 채워진 장 단추를 다시 누르면 닫는다
+  bookChip.addEventListener("click", () => {
+    picker.show(picker.mode === "book" ? "chapter" : "book");
+    bookChip.focus({ preventScroll: true });
+  });
+  chapterChip.addEventListener("click", () => {
+    if (picker.mode === "chapter") picker.overlay.close();
+    else {
+      picker.show("chapter");
+      chapterChip.focus({ preventScroll: true });
+    }
+  });
+  close.addEventListener("click", () => picker.overlay.close());
+  return el("span", { className: "title-pick-chips" }, bookChip, chapterChip, close);
 }
 
 /**
@@ -252,7 +505,7 @@ function setTitleWithChapterPicker(book, currentCh) {
   // 리본은 장 화면에만 둔다. 북마크는 장과 절을 담는 형식이라 머리말을 저장할 수 없다(ADR-096 §1, §5)
   const isPrologue = currentCh === PROLOGUE_CH;
   /** @param {string} name */
-  const titleOf = (name) => (isPrologue ? `${name} 머리말` : chapterLabel(book, currentCh, name));
+  const titleOf = (name) => spotLabel(book, currentCh, name);
   const fullText = titleOf(book.name_ko);
   const mobileBookName = NT_MOBILE_NAME[book.id];
   const mobileText = mobileBookName ? titleOf(mobileBookName) : null;
@@ -263,7 +516,7 @@ function setTitleWithChapterPicker(book, currentCh) {
   // 달력 제목 단추와 같다). 신약의 줄인 이름은 휴대폰에서만 보여 이름에는 성서 목록의 책 링크처럼 정식 이름을 쓴다
   const btn = el(
     "button",
-    { className: "title-picker-btn", "aria-label": `${fullText}, ${unit} 선택`, "aria-expanded": "false" }
+    { className: "title-picker-btn", "aria-label": `${fullText}, ${unit} 선택`, "aria-expanded": "false", "data-focus-key": "picker" }
   );
   // 글자를 감싸 둔다. 휴대폰에서 두 단계를 줄여도 들어가지 않는 제목은 이 글자만 말줄임표로 자르고 꺾쇠(::after)는 남긴다
   // (measureTitleCompactness, architecture.md §4.5).
@@ -285,14 +538,38 @@ function setTitleWithChapterPicker(book, currentCh) {
     if (picker.overlay.isOpen) picker.overlay.close(); else picker.overlay.open();
   });
 
-  $title.appendChild(btn);
+  // 휴대폰은 장 이름, 열린 동안의 두 단추, ‹, ›이고, 큰 화면은 ‹가 장 이름 앞이다(placeChapterSteps). 제목 줄 왼쪽 끝은 오디오 단추(#1012)의 자리다
+  $title.append(btn, buildPickerChips(picker), buildChapterStep("prev", book, currentCh), buildChapterStep("next", book, currentCh));
+  placeChapterSteps();
+  if (picker.overlay.isOpen) syncPickerChips(picker);
   $title.appendChild(buildBookmarkHeaderBtn(isPrologue ? null : book.id, isPrologue ? null : currentCh));
   window.setRibbonChapter?.(isPrologue ? null : { bookId: book.id, chapter: currentCh });
   if (mobileText) $title.setAttribute("aria-label", fullText);
   // Measured with or without a short name: a phone title that still does not fit takes a smaller font.
   applyTitleCompactness();
 }
+
+// 왼쪽과 오른쪽 화살표 키는 제목의 ‹ ›와 같다(ADR-099 §1). 글을 쓰는 칸, 화살표 키를 쓰는 위젯, 패널과 대화상자, 절 선택 모드, 다른 키와 함께
+// 누른 때는 듣지 않는다. 본문과 상단 바에서 누른 키만 듣는다. 시트나 떠 있는 패널 안의 키는 그 화면의 것이다.
+/** @param {KeyboardEvent} e */
+function onChapterArrowKey(e) {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const t = e.target;
+  const inPage = t === document.body || t === document.documentElement
+    || (t instanceof Element && !!t.closest("#app, #app-header") && !t.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"]), audio, video, #search-bar, '
+      + '[role="tablist"], [role="listbox"], [role="slider"], [role="radiogroup"], [role="menu"], [role="menubar"], [role="grid"], [role="tree"]'));
+  if (!inPage) return;
+  if (chapterPicker?.overlay.isOpen || readingContext.verseSelectMode || window.appOverlay?.anyOverlayOpen?.()) return;
+  const link = $title.querySelector(`:scope > a.title-step[data-dir="${e.key === "ArrowLeft" ? "prev" : "next"}"]`);
+  const href = link?.getAttribute("href");
+  if (!href) return;
+  e.preventDefault();
+  window.navigate(href);
+}
 // ── END POPOVER ──
+document.addEventListener("keydown", onChapterArrowKey);
 
 // ── BEGIN DIVISION ──
 // Exercised by tests/unit/views.test.js. Pure: loadBookOrder() is
@@ -332,14 +609,24 @@ function effectiveDivision(book) {
   return book.division;
 }
 
-// Where 「성서 목록으로」 (the tab bar's 성서 tab, ADR-090 §3) lands: the book's own division tab. A book in no tab —
-// 전례시편 · 송가 (`division: "liturgical"`, ADR-037 §3; reached from the lectionary, a bookmark or a shared link, never
-// from the list) — lands on the list's first tab: `/liturgical` is no route — parsePath reads it as a book id and route()
-// draws the 「없는 주소입니다」 failure screen. `/` is the home screen, not the list (ADR-090 §2).
+// 성서 목록의 탭(ADR-099 §5): 성서의 구분(설정 「외경」을 따른다) 뒤 맨 끝에 「성시」(전례시편과 송가, `/liturgical`)다. 성서의 구분만 쓰는 곳
+// (읽던 위치 폴더, 검색의 책 선택, 연속 재생의 차례)은 divisionOrder를 그대로 쓴다.
+const LIST_LITURGICAL = "liturgical";
+/** @returns {string[]} */
+function listTabOrder() {
+  return [...divisionOrder(), LIST_LITURGICAL];
+}
+/** 탭과 묶음의 이름. 모르는 이름이면 null이다. @param {string} division @returns {string | null} */
+function listTabLabel(division) {
+  return division === LIST_LITURGICAL ? "성시" : (Object.hasOwn(DIVISION_LABELS, division) ? DIVISION_LABELS[division] ?? null : null);
+}
+
+// Where 「성서 목록으로」 (the tab bar's 성서 tab, ADR-090 §3) lands: the book's own tab — 전례시편 · 송가
+// (`division: "liturgical"`) land on 「성시」(ADR-099 §5). `/` is the home screen, not the list (ADR-090 §2).
 /** @param {BookEntry} book @returns {string} */
 function bookListPath(book) {
   const division = effectiveDivision(book);
-  return divisionOrder().includes(division) ? `/${division}` : bibleListPath();
+  return listTabOrder().includes(division) ? `/${division}` : bibleListPath();
 }
 
 /** The book list's first tab, where the 성서 tab goes with no Bible screen seen yet (ADR-090 §3). @returns {string} */
@@ -374,9 +661,10 @@ function holdDivisionUnderline(withinBookList) {
 
 /** @param {string} activeDivision @returns {HTMLElement} */
 function buildDivisionTabs(activeDivision) {
-  const labels = divisionLabels();
+  /** @type {Readonly<Partial<Record<string, string>>>} */
+  const labels = { ...divisionLabels(), [LIST_LITURGICAL]: "성시" };
   const nav = el("nav", { className: "top-tabs", "aria-label": "구분" });
-  for (const div of divisionOrder()) {
+  for (const div of listTabOrder()) {
     const active = div === activeDivision;
     // `data-focus-key`: route() clears this slot and redraws the list, so the router puts focus back on the
     // pressed tab once the list is drawn (routing.js — WCAG 2.4.3; the slot lives outside #app, sticky, so no
@@ -435,12 +723,18 @@ const NT_MOBILE_NAME = {
 // 책을 누르면 장 목록을 거치지 않고 1장으로 간다. 머리말이 있는 집회서도 1장이다(ADR-024 §1, 사용자 결정 2026-11-30).
 // 책마다 이번 회독의 첫 안 읽은 장으로, 읽다 만 장이면 멈춘 절(`?at=`)로 간다. 읽은 기록이 없으면 1장이다(ADR-069 §4).
 // 읽은 기록이 없는 책이 마지막에 읽은 책이면 이어 읽기 배너와 같은 주소로 읽던 장과 절에 간다(`bookListHref`).
+// 구약에 들어간 외경(설정 「외경」이 「구약에 포함」)은 이름의 색을 달리하고 스크린 리더는 이름 뒤에 「외경」을 읽는다(ADR-099 §5, WCAG 1.4.1).
 /** @param {BookEntry} b @param {ReadingRecord} reading @param {ReadingPosition | null} lastRead @returns {HTMLLIElement} */
 function buildBookListItem(b, reading, lastRead) {
   const mobile = NT_MOBILE_NAME[b.id];
   const href = bookListHref(reading, b, lastRead);
   if (!mobile) {
-    return el("li", null, el("a", { href, "data-book-id": b.id }, b.name_ko));
+    const a = el("a", { href, "data-book-id": b.id }, b.name_ko);
+    if (b.division === "deuterocanon" && effectiveDivision(b) !== "deuterocanon") {
+      a.classList.add("is-deutero");
+      a.appendChild(el("span", { className: "sr-only" }, " 외경"));
+    }
+    return el("li", null, a);
   }
   const a = el("a", { href, "data-book-id": b.id, "aria-label": b.name_ko });
   a.appendChild(el("span", { className: "book-name-full" }, b.name_ko));
@@ -645,7 +939,9 @@ function measureTitleCompactness() {
     full.style.display = prevDisplay;
     // Picker button has a ~0.4em chevron after the label — allow for it. Plus some breathing room before the buttons on the right.
     const chevronAllowance = full.closest(".title-picker-btn") ? 0.8 * rem : 0;
-    if (naturalWidth + chevronAllowance > room - 0.8 * rem + 0.5) $title.classList.add("compact");
+    // The chapter screen's ‹ › stand right after the name (ADR-099 §1), in the same room.
+    const steps = Array.from($title.querySelectorAll(":scope > .title-step")).reduce((w, n) => w + n.getBoundingClientRect().width, 0);
+    if (naturalWidth + chevronAllowance + steps > room - 0.8 * rem + 0.5) $title.classList.add("compact");
   }
 
   // 짧은 명칭으로 바꿔도, 또는 짧은 명칭이 없어 장 제목과 꺾쇠가 양옆 단추와 겹치면 들어갈 때까지 제목 글씨를 한 단계씩
@@ -655,7 +951,15 @@ function measureTitleCompactness() {
   // with ‹ › and 「오늘」, which this does not measure — only the chapter picker is fitted here.
   const picker = /** @type {HTMLElement | null} */ ($title.querySelector(".title-picker-btn"));
   if (!picker || picker.classList.contains("cal-title-btn")) return;
-  const fits = () => pickerNaturalWidth(picker) <= room + 0.5;
+  // While the picker is open the title and its ‹ › are hidden (the two buttons stand there): measured again on close.
+  if (picker.getAttribute("aria-expanded") === "true") return;
+  // The ‹ › right after the chapter name (ADR-099 §1) share its room, at their drawn width and the overlap they are pulled in by.
+  const stepsWidth = Array.from($title.querySelectorAll(":scope > .title-step")).reduce((w, n) => {
+    const r = n.getBoundingClientRect();
+    return w + r.width + (parseFloat(getComputedStyle(n).marginInlineStart) || 0);
+  }, 0);
+  const pickerRoom = room - stepsWidth;
+  const fits = () => pickerNaturalWidth(picker) <= pickerRoom + 0.5;
   if (fits()) return;
   for (const step of TITLE_SHRINK_STEPS) {
     $title.classList.remove(...TITLE_SHRINK_STEPS);
@@ -665,7 +969,7 @@ function measureTitleCompactness() {
   // 두 단계를 줄여도 들어가지 않으면 제목 끝을 말줄임표로 자르고 꺾쇠는 남긴다(사용자 결정 2026-11-19). 320px보다 좁은
   // 화면이나 앞으로 더 긴 이름에서다. 전체 제목은 단추를 누르기 전에도 문서 제목과 화면 전환 안내로 전한다.
   $title.classList.add(TITLE_CLIP);
-  picker.style.maxWidth = `${Math.max(0, room)}px`;
+  picker.style.maxWidth = `${Math.max(0, pickerRoom)}px`;
 }
 
 // ── 상단 바의 날짜와 달(ADR-062 §4) ──
@@ -788,6 +1092,8 @@ function pickerNaturalWidth(picker) {
   picker.style.whiteSpace = "nowrap";
   picker.style.display = "inline-block";
   picker.style.width = "max-content";
+  // The phone's chapter title is a flex item that shrinks to make room for the ‹ › beside it (ADR-099 §1): measure it unshrunk.
+  picker.style.flexShrink = "0";
   const width = picker.offsetWidth;
   picker.style.cssText = prev;
   return width;
@@ -921,11 +1227,19 @@ function commitBookListTitle() {
   hideAudioBar();
 }
 
-/** @param {BooksData} books @param {string} activeDivision */
+/** 그린 성서 목록의 구분. 레이아웃이 바뀌면 그 구분으로 다시 그린다(아래). @type {string | null} */
+let _bookListActive = null;
+
+/**
+ * 성서 목록(ADR-024, ADR-099 §5). 휴대폰은 탭으로 고른 구분의 묶음만 그리고, 큰 화면은 탭 없이 모든 구분의 묶음을 그린다. 작은 화면과 큰 화면의
+ * 경계를 넘으면 다시 그린다. 「성시」 묶음은 전례시편 한 줄과 송가 열셋의 이름이다.
+ * @param {BooksData} books @param {string} activeDivision
+ */
 function renderBookList(books, activeDivision) {
-  const labels = divisionLabels();
-  const order = divisionOrder();
+  const order = listTabOrder();
   const active = order.includes(activeDivision) ? activeDivision : order[0];
+  _bookListActive = active;
+  const large = window.matchMedia(LARGE_LAYOUT_QUERY).matches;
 
   commitBookListTitle();
   clearNode($app);
@@ -940,21 +1254,58 @@ function renderBookList(books, activeDivision) {
   $divisionTabsSlot.appendChild(tabRow);
   slideTabUnderline(tabRow.querySelector(".top-tab.is-active"), underlineFrom);
 
-  const panel = el("div", { className: "division-panel", role: "region", "aria-label": labels[active] });
-  const list = books.filter((b) => effectiveDivision(b) === active);
-
-  // Flat list for every division — OT is no longer split into 오경/역사서/etc.
-  // subcategories, so all three tabs share one consistent layout.
-  const ul = el("ul", { className: "book-list", role: "list" });
+  const panel = el("div", { className: "division-panel" });
   const reading = window.syncStoreV2?.loadReading() ?? {};
   const lastRead = loadReadingPosition();
-  for (const b of list) {
-    ul.appendChild(buildBookListItem(b, reading, lastRead));
+  for (const div of order) {
+    if (!large && div !== active) continue;
+    const list = books.filter((b) => effectiveDivision(b) === div);
+    if (!list.length) continue;
+    const label = listTabLabel(div) ?? div;
+    const headId = `book-group-${div}`;
+    const group = el("section", {
+      className: div === active ? "book-group is-active" : "book-group", "data-div": div, "aria-labelledby": headId,
+    });
+    const count = div === LIST_LITURGICAL ? "전례시편과 성무일과 송가" : `${list.length}권`;
+    group.appendChild(el("h2", { className: "book-group-head", id: headId },
+      el("span", { className: "book-group-name" }, label), " ", el("span", { className: "book-group-count" }, count)));
+    // Flat list for every division — OT is no longer split into 오경/역사서/etc.
+    /** @type {HTMLElement | null} */
+    let ul = null;
+    for (const b of list) {
+      // 이름이 있는 장(송가, ADR-047 §2)의 책은 책 이름을 머리로 두고 그 아래에 장마다 한 줄이다. 그 뒤의 책은 새 목록에 둔다
+      const titles = b.titles ?? {};
+      if (Object.keys(titles).length === 0) {
+        if (!ul || ul.classList.contains("book-list-named")) {
+          ul = el("ul", { className: "book-list", role: "list" });
+          group.appendChild(ul);
+        }
+        ul.appendChild(buildBookListItem(b, reading, lastRead));
+        continue;
+      }
+      group.appendChild(el("h3", { className: "book-sub-head" }, b.name_ko));
+      ul = el("ul", { className: "book-list book-list-named", role: "list" });
+      group.appendChild(ul);
+      for (let ch = 1; ch <= b.chapter_count; ch++) {
+        ul.appendChild(el("li", null, el("a", { href: `/${b.id}/${ch}`, "data-book-id": b.id }, chapterLabel(b, ch))));
+      }
+    }
+    panel.appendChild(group);
   }
-  panel.appendChild(ul);
   $app.appendChild(panel);
   observeBookListsIn($app);
   focusPendingBook();
+}
+
+// 성서 목록이 열린 채 작은 화면과 큰 화면의 경계를 넘으면 그 구분으로 다시 그린다. 스크롤은 맨 위다.
+if (typeof window.matchMedia === "function") {
+  window.matchMedia(LARGE_LAYOUT_QUERY).addEventListener("change", () => {
+    const books = getBooksCache();
+    // 성서 목록의 주소일 때만이다. 큰 화면의 설정과 프로필 편집도 성서 목록을 그리지만 그 화면은 라우터가 레이아웃에 맞춰 다시 그린다
+    if (books && _bookListActive && window.parsePath?.().view === "division" && $app.querySelector(":scope > .division-panel")) {
+      renderBookList(books, _bookListActive);
+    }
+  });
 }
 
 // Consume a pending "focus the book I was just reading" request left by the
@@ -1995,6 +2346,7 @@ function renderChapter(data, book, opts) {
     { alsoFrom: [dualNote, superscription].filter((n) => n !== null) });
 
   $app.appendChild(article);
+  $app.appendChild(buildLastRead(book.id, ch));
   $app.appendChild(buildChapterNav(book, ch));
   showAudioPlayer(book.id, ch);
   // ADR-022: one-time hint pointing out the cite chips (no-op after first show
@@ -2035,36 +2387,96 @@ function renderPrologue(data, book) {
 
   $app.appendChild(article);
 
-  const nav = el("nav", { className: "chapter-nav", "aria-label": "장 이동" });
-  nav.appendChild(el("span", { className: "placeholder" }));
-  nav.appendChild(el("a", { href: `/${book.id}/1` }, `1${chUnit(book.id)} →`));
-  $app.appendChild(nav);
+  $app.appendChild(buildChapterNav(book, PROLOGUE_CH));
   showAudioPlayer(book.id, 0);
   window.scrollTo({ top: 0, behavior: "instant" });   // as renderChapter (known-issues §128)
 }
 
-/** @param {BookEntry} book @param {number} currentCh @returns {HTMLElement} */
+// ── BEGIN LAST_READ ──
+// Exercised by tests/unit/views.test.js. 마지막으로 읽은 때(ADR-099 §4): 장 본문 아래 오른쪽의 옅은 글. 값은 읽은 때의 기록(ADR-069 §2)에서
+// 그 장의 가장 늦은 건이고, 장을 그릴 때 한 번 읽는다. 이번에 읽어 새로 센 건은 다음에 열 때 보인다.
+
+/**
+ * 그 장을 마지막으로 읽은 때(UTC 초). `before`보다 늦은 건(장을 연 뒤에 센 것)은 보지 않는다. 기록이 없으면 null이다(읽은 때를 남기기 전에 센 장,
+ * 머리말, 전례시편과 송가).
+ * @param {readonly unknown[]} log  read-log entries: the sync doc's old field and the user-data DB's (ADR-078 §6)
+ * @param {string} bookId @param {number} chapter @param {number} [before]  UTC seconds
+ * @returns {number | null}
+ */
+function lastReadAt(log, bookId, chapter, before = Infinity) {
+  let at = null;
+  for (const e of log) {
+    if (!Array.isArray(e) || e[1] !== bookId || e[2] !== chapter || typeof e[0] !== "number" || !Number.isFinite(e[0])) continue;
+    if (e[0] > before) continue;
+    if (at === null || e[0] > at) at = e[0];
+  }
+  return at;
+}
+
+/**
+ * 「12월 22일 오후 9시 14분」. 올해가 아니면 연도를 붙인다. 기기의 시간대로 보인다. 정각은 분을 적지 않는다(저녁기도의 시각과 같다, sunset.js).
+ * @param {number} sec  UTC seconds @param {Date} now
+ */
+function lastReadText(sec, now) {
+  const d = new Date(sec * 1000);
+  const h = d.getHours();
+  const m = d.getMinutes();
+  const hour = `${h < 12 ? "오전" : "오후"} ${h % 12 === 0 ? 12 : h % 12}시${m ? ` ${m}분` : ""}`;
+  const year = d.getFullYear() === now.getFullYear() ? "" : `${d.getFullYear()}년 `;
+  return `${year}${d.getMonth() + 1}월 ${d.getDate()}일 ${hour}`;
+}
+// ── END LAST_READ ──
+
+/** 마지막으로 연 장과 연 때(UTC 초). 같은 장을 다시 그려도(받은 설정, 같은 주소) 연 때를 지켜 이번에 센 건이 보이지 않게 한다. */
+/** @type {{ bookId: string, chapter: number, at: number } | null} */
+let _lastReadOpened = null;
+
+/**
+ * 본문 아래의 「마지막으로 읽은 때」 줄(ADR-099 §4). 읽은 때의 기록은 동기화 문서의 옛 필드와 사용자 데이터 DB에 나뉘어 있다(센 건은 먼저 옛
+ * 필드에 저장되고 곧 DB로 옮겨진다, js/sync/reading-log.js). 옛 필드로 바로 그리고, DB를 읽으면 고쳐 그린다. 기록이 없으면 줄이 숨은 채다.
+ * @param {string} bookId @param {number} chapter @returns {HTMLElement}
+ */
+function buildLastRead(bookId, chapter) {
+  const same = _lastReadOpened && _lastReadOpened.bookId === bookId && _lastReadOpened.chapter === chapter;
+  const opened = same && _lastReadOpened ? _lastReadOpened.at : Date.now() / 1000;
+  _lastReadOpened = { bookId, chapter, at: opened };
+  const line = el("p", { className: "chapter-last-read" });
+  line.hidden = true;
+  const legacy = window.syncStoreV2?.loadReading().log ?? [];
+  /** @param {readonly unknown[]} log */
+  const draw = (log) => {
+    const at = lastReadAt(log, bookId, chapter, opened);
+    if (at === null) return;
+    clearNode(line);
+    line.append("마지막으로 읽은 때 ", el("time", { datetime: new Date(at * 1000).toISOString() }, lastReadText(at, new Date())));
+    line.hidden = false;
+  };
+  draw(legacy);
+  const log = window.readingLog;
+  if (log?.hasIndexedDB()) {
+    log.all().then((entries) => { if (line.isConnected) draw([...legacy, ...entries]); }, () => {});
+  }
+  return line;
+}
+
+/**
+ * 장 끝의 링크(← 앞 장, 뒤 장 →). 휴대폰에만 보인다(ADR-099 §1, 큰 화면은 CSS가 숨긴다). 제목의 ‹ ›와 같은 곳으로 가서 책의 끝에서는 앞뒤 책으로
+ * 넘어간다(§2). 같은 책이면 장만(「← 2장」, 송가는 송가 이름), 다른 책이면 책 이름과 장이다(「출애굽기 1장 →」, 신약은 휴대폰의 짧은 이름).
+ * @param {BookEntry} book @param {number} currentCh  PROLOGUE_CH on the prologue screen @returns {HTMLElement}
+ */
 function buildChapterNav(book, currentCh) {
-  const unit = chUnit(book.id);
   const nav = el("nav", { className: "chapter-nav", "aria-label": `${chUnitNoun(book.id)} 이동` });
-  // 송가는 가는 송가의 이름이다(「← 이사야 둘째 송가」, ADR-047 §2)
-  /** @param {number} ch */
-  const target = (ch) => chapterTitle(book, ch) ?? `${ch}${unit}`;
-
-  if (currentCh > 1) {
-    nav.appendChild(el("a", { href: `/${book.id}/${currentCh - 1}` }, `← ${target(currentCh - 1)}`));
-  } else if (book.has_prologue) {
-    nav.appendChild(el("a", { href: `/${book.id}/prologue` }, "← 머리말"));
-  } else {
-    nav.appendChild(el("span", { className: "placeholder" }));
-  }
-
-  if (currentCh < book.chapter_count) {
-    nav.appendChild(el("a", { href: `/${book.id}/${currentCh + 1}` }, `${target(currentCh + 1)} →`));
-  } else {
-    nav.appendChild(el("span", { className: "placeholder" }));
-  }
-
+  /** @param {{ book: BookEntry, chapter: number }} to */
+  const text = (to) => {
+    if (to.book.id !== book.id) return spotLabel(to.book, to.chapter, NT_MOBILE_NAME[to.book.id] ?? to.book.name_ko);
+    if (to.chapter === PROLOGUE_CH) return "머리말";
+    // 송가는 가는 송가의 이름이다(「← 이사야 둘째 송가」, ADR-047 §2)
+    return chapterTitle(book, to.chapter) ?? `${to.chapter}${chUnit(book.id)}`;
+  };
+  const prev = chapterStepTarget(book, currentCh, -1);
+  const next = chapterStepTarget(book, currentCh, 1);
+  nav.appendChild(prev ? el("a", { href: prev.href }, `← ${text(prev)}`) : el("span", { className: "placeholder" }));
+  nav.appendChild(next ? el("a", { href: next.href }, `${text(next)} →`) : el("span", { className: "placeholder" }));
   return nav;
 }
 
@@ -2303,7 +2715,7 @@ window.renderSearchFailure = renderSearchFailure;
 export {
   setTitle, setTitleWithChapterPicker,
   buildDivisionTabs, bindCopyAttribution, absentVerseNumbers, divisionLabels, divisionOrder, effectiveDivision,
-  bookListPath, bibleListPath,
+  bookListPath, bibleListPath, listTabOrder, listTabLabel,
   initScrollElevation,
   _verseSelectionUnit, _verseRangeKeys,
   DIVISION_LABELS,

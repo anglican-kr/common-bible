@@ -1831,7 +1831,7 @@ export interface AppBars {
 export interface AppDropPanel {
   POPOVER_GAP: number;
   mount: (panel: HTMLElement) => void;
-  place: (panel: HTMLElement, trigger: HTMLElement | null, maxHeight?: number) => void;
+  place: (panel: HTMLElement, trigger: HTMLElement | null, maxHeight?: number, opts?: { full?: boolean }) => void;
   clearPlace: (panel: HTMLElement) => void;
   dropLength: (panel: HTMLElement) => number;
   pushedBy: () => number;
