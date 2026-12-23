@@ -10,6 +10,8 @@ showUpdateDialog()가 #update-modal을 연다. 모달은 GitHub API에서 그 �
 
 import json
 
+import pytest
+
 from .conftest import open_settings
 
 BASE = "http://localhost:8080"
@@ -97,6 +99,13 @@ def _page(browser, *scripts, answers=None, calls=None, viewport=None):
     return ctx, page
 
 
+def _open_profile_editor(page):
+    """프로필 메뉴의 「편집」으로 프로필 편집 패널을 연다(ADR-097 §3)."""
+    page.click("#settings-anchor .profile-btn")
+    page.click("#profile-menu .profile-menu-item[href='/profile']")
+    page.wait_for_selector(".profile-edit-popover:not([hidden])")
+
+
 def _responding(version, build=None, app="9874180"):
     stub = f"window.__stubVersion = {json.dumps(version)}; window.__stubApp = {json.dumps(app)};"
     if build is not None:
@@ -133,20 +142,43 @@ def test_update_dialog_single_when_checked_while_version_pending(browser):
 
 
 def test_update_dialog_waits_until_other_windows_close(browser):
-    """저절로 뜰 때 다른 창(여기서는 큰 화면의 설정 팝오버)이 열려 있으면 그 창이 닫힌 뒤에 뜬다(ADR-075 §2)."""
+    """저절로 뜰 때 뒤를 막는 창(여기서는 두 열이 아닌 큰 화면의 프로필 편집, ADR-097 §5)이 열려 있으면 그 창이 닫힌 뒤에 뜬다(ADR-075 §2)."""
     ctx, page = _page(browser, "window.__registerGate = new Promise((r) => { window.__openGate = r; });",
                       _responding("2.3.13", 2), answers={"2.3.13.2": NOTES_2_3_13},
-                      viewport={"width": 1280, "height": 800})
+                      viewport={"width": 1000, "height": 800})
     try:
         page.wait_for_function("() => typeof window.__openGate === 'function'")
-        open_settings(page)
+        _open_profile_editor(page)
         page.evaluate("() => window.__openGate()")
         page.wait_for_function("() => (window.__swMessages || []).some(m => m.type === 'GET_VERSION')", timeout=5_000)
         page.wait_for_timeout(1_000)
         assert page.locator(DIALOG).count() == 0
         page.keyboard.press("Escape")
-        page.wait_for_selector(".settings-popover", state="hidden")
+        page.wait_for_selector(".profile-edit-popover", state="hidden")
         page.wait_for_selector(DIALOG, timeout=5_000)
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("panel", ["bookmark", "settings"])
+def test_update_dialog_does_not_wait_for_a_panel_that_does_not_cover(browser, panel):
+    """뒤를 막지 않는 오른쪽 패널(북마크, 설정, ADR-097 §5)은 기다리지 않는다. PC의 북마크 패널은 읽는 동안 열려 있어 기다리면 업데이트가
+    끝없이 밀린다(ADR-075 §2). 창은 바로 뜨고 패널은 열린 채다."""
+    ctx, page = _page(browser, "window.__registerGate = new Promise((r) => { window.__openGate = r; });",
+                      _responding("2.3.13", 2), answers={"2.3.13.2": NOTES_2_3_13},
+                      viewport={"width": 1280, "height": 800})
+    try:
+        page.wait_for_function("() => typeof window.__openGate === 'function'")
+        if panel == "bookmark":
+            page.evaluate("() => window.openBookmarkDrawer(null, null)")
+            selector = "#bookmark-drawer"
+        else:
+            open_settings(page)
+            selector = ".settings-popover"
+        page.wait_for_selector(f"{selector}:not([hidden])")
+        page.evaluate("() => window.__openGate()")
+        page.wait_for_selector(DIALOG, timeout=5_000)
+        assert page.locator(selector).is_visible()
     finally:
         ctx.close()
 
@@ -367,20 +399,19 @@ def test_update_dialog_follows_a_newer_version_that_comes_while_it_is_open(brows
 
 
 def test_manual_check_dialog_waits_for_a_window_opened_while_installing(browser):
-    """「지금 확인」을 눌렀을 때 새 버전이 아직 설치 중이면, 설치가 끝나기 전에 연 창(북마크 목록) 밑에 모달을 열지 않는다. 그 창이
-    닫힌 뒤에 연다(코드 리뷰 2026-12-11)."""
-    ctx, page = _page(browser, _SW_INSTALL_STUB, viewport={"width": 1280, "height": 800})
+    """「지금 확인」을 눌렀을 때 새 버전이 아직 설치 중이면, 설치가 끝나기 전에 연, 뒤를 막는 창(두 열이 아닌 큰 화면의 프로필 편집,
+    ADR-097 §5) 밑에 모달을 열지 않는다. 그 창이 닫힌 뒤에 연다(코드 리뷰 2026-12-11)."""
+    ctx, page = _page(browser, _SW_INSTALL_STUB, viewport={"width": 1000, "height": 800})
     try:
         page.wait_for_function("() => typeof window.__startInstall === 'function' && typeof window.checkForUpdates === 'function'")
         page.evaluate("() => window.__startInstall('2.3.19', 1)")
         assert page.evaluate("() => window.checkForUpdates()") == {"ok": True, "status": "installing"}
-        page.evaluate("() => window.openBookmarkDrawer(null, null)")
-        page.wait_for_selector("#bookmark-drawer:not([hidden])")
+        _open_profile_editor(page)
         page.evaluate("() => window.__finishInstall()")
         page.wait_for_function("() => window.__sw.some((m) => m.type === 'GET_VERSION')", timeout=5_000)
         page.wait_for_timeout(500)
         assert page.locator(DIALOG).count() == 0
-        page.click("#bookmark-drawer-close")
+        page.keyboard.press("Escape")
         page.wait_for_selector(DIALOG, timeout=5_000)
     finally:
         ctx.close()

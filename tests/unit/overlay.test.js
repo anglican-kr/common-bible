@@ -1120,3 +1120,15 @@ test("returnFocusFallback: a button redrawn while the panel stayed open gets foc
   ov.close();
   assert.equal(env.getActive(), newBtn);
 });
+
+test("sidePanel: the large layout's player sheet and a right panel close each other (one surface on the right edge)", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const player = env.createOverlay({ panel: new env.StubEl(), modal: false, followsAudio: true });
+  const panel = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
+  player.open();
+  panel.open();
+  assert.equal(player.isOpen, false);
+  player.open();
+  assert.equal(panel.isOpen, false);
+});

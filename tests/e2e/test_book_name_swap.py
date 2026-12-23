@@ -189,9 +189,9 @@ def test_chapter_header_desktop_keeps_full_title(browser):
 
 
 def test_chapter_header_desktop_huge_text_triggers_compact(browser):
-    """Even on desktop, enlarging text past the available header room
-    must swap to the mobile-shortened title."""
-    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    """큰 화면에서도 글자를 키워 제목이 제목 줄에 들어가지 않으면 짧은 책 이름으로 바꾼다(ADR-097 §2). 제목 줄은 창 전체의 폭이라
+    긴 이름이 넘치는 700px 창에서 본다."""
+    ctx = browser.new_context(viewport={"width": 700, "height": 800})
     page = ctx.new_page()
     page.goto(f"{BASE}/1cor/5")
     page.wait_for_selector("article.chapter-text .verse")

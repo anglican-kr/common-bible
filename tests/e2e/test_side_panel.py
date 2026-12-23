@@ -17,9 +17,12 @@
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
+from urllib.parse import quote
+
 import pytest
 
 from .conftest import CLEAR_APP_STORAGE
+from .test_search import _show_book_tab
 
 BASE = "http://localhost:8080"
 DRAWER = "#bookmark-drawer"
@@ -294,6 +297,26 @@ def test_book_filter_beside_the_results_applies_each_pick_at_once(browser):
     page.focus("#search-input")
     page.wait_for_timeout(200)
     assert page.locator("#search-panel .search-book-row").count() == 0 or page.locator("#search-panel .search-book-row").is_hidden()
+    ctx.close()
+
+def test_books_picked_in_the_sheet_apply_at_once_on_widening_to_two_columns(browser):
+    """⑥ 휴대폰 폭의 책 선택 시트에서 고른 채 1280px로 넓히면, 「적용」이 없는 두 열이 되므로 고른 책이 바로 주소(`in=`)와 결과에 반영되고
+    패널은 열린 채다(§6, §8)."""
+    ctx = _ctx(browser, 390, 844)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/search?q={quote('사랑')}")
+    page.wait_for_selector(".search-count", timeout=20_000)
+    page.click(".search-pick-btn")
+    _show_book_tab(page, "mark").click()
+    assert page.evaluate("() => new URLSearchParams(location.search).getAll('in')") == []
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_function("() => new URLSearchParams(location.search).getAll('in').join() === 'mark'", timeout=5_000)
+    page.wait_for_function("""() => {
+        const refs = [...document.querySelectorAll('.search-result-ref')].map((n) => n.textContent);
+        return refs.length > 0 && refs.every((r) => r.startsWith('마르코의 복음서 '));
+    }""", timeout=20_000)
+    assert page.locator(FILTER).is_visible() and _mode(page, FILTER) == "dock"
+    assert page.locator(f"{FILTER} .book-filter-apply").is_hidden()
     ctx.close()
 
 

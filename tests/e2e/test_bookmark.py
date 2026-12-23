@@ -201,10 +201,10 @@ def test_mobile_list_button_opens_list_not_save_modal(browser):
         ctx.close()
 
 
-def test_drawer_bookmark_link_navigates_and_closes_drawer(browser):
-    """드로어에서 북마크 행을 누르면 그 장으로 이동하고 드로어가 닫힌다.
+def test_drawer_bookmark_link_navigates_and_keeps_the_panel_on_pc(browser):
+    """드로어에서 북마크 행을 누르면 그 장으로 이동한다. PC의 패널은 성서 탭 안에서는 열린 채다(ADR-097 §7).
 
-    회귀 검사: tree.js의 링크 클릭 핸들러가 주입된 closeBookmarkDrawer() + navigate()
+    회귀 검사: tree.js의 링크 클릭 핸들러가 주입된 closeBookmarkDrawer()(PC에서는 패널을 남긴다) + navigate()
     + markBookmarkViewed/_bookmarkHref(core) 를 호출하는 모듈 간 경로. 다른 e2e 는 링크의
     *존재*만 확인하고 클릭→내비를 구동하지 않는다.
     """
@@ -223,10 +223,11 @@ def test_drawer_bookmark_link_navigates_and_closes_drawer(browser):
 
     page.locator(".bm-bookmark-link", has_text="창세기 1장").click()
 
-    # Navigated to gen/1 and the drawer dismissed (the injected closeBookmarkDrawer).
+    # Navigated to gen/1; the PC panel stays open inside the Bible tab.
     page.wait_for_url("**/gen/1")
     assert page.url.rstrip("/").endswith("/gen/1")
-    page.wait_for_selector("#bookmark-drawer[hidden]")
+    page.wait_for_selector("article.chapter-text .verse")
+    assert page.locator("#bookmark-drawer:not([hidden])").count() == 1
     ctx.close()
 
 

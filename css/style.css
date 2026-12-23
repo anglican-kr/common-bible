@@ -6418,14 +6418,16 @@ body.cites-shown .note-anchor--variant:focus-visible {
    (`.side-panel`, ADR-097 §3). */
 @media (min-width: 700px) and (min-height: 600px) {
   #audio-sheet {
-    top: 2.5vh;
+    /* Under the top bar and the title row, whose right end holds the screen's buttons (ADR-097 §2); the player's own
+       place on large screens is #1012. */
+    top: calc(var(--top-bar-h, 0px) + var(--space-3));
     right: 0;
-    bottom: auto;
+    bottom: var(--space-3);
     left: auto;
     margin-inline: 0;
     width: min(24.4rem, 90vw);
     max-width: none;
-    height: 95vh;
+    height: auto;
     max-height: none;
     border-radius: var(--radius-xl) 0 0 var(--radius-xl);
     box-shadow: var(--shadow-drawer);
@@ -7782,6 +7784,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
     border-top: 1px solid var(--border);
     text-align: center;
     white-space: nowrap;
+    /* The row spans the bar's three columns: without this a long title's one-line width widens the side columns and the
+       row runs out of the window, so it never takes its short form or its ellipsis. Size containment only — no layout or
+       paint containment, which would make the row the containing block of fixed panels. */
+    contain: inline-size;
   }
   #page-title > :is(.title-back-btn, .title-start),
   #page-title > :is(.title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end) {

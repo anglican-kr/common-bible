@@ -3401,7 +3401,8 @@ function ensureBookSheet() {
     inertSelectors: SHEET_INERT_SELECTORS,
     // The large layout's floating right panel. Beside the results (two columns) a pick searches at once and there is no
     // 「적용」; without two columns it covers the screen and 「적용」 searches, as the phone's sheet (ADR-097 §8, ADR-091 §2).
-    sidePanel: { cover: true, onLayoutChange: () => syncAtOnce() },
+    // Crossing into two columns beside the results, the books picked so far search at once: there is no 「적용」 left to press.
+    sidePanel: { cover: true, onLayoutChange: () => { syncAtOnce(); if (atOnce() && !sameScope()) applyAtOnce(); } },
     // Beside the results it stays open while each pick searches again (the results screen is drawn anew).
     staysOnNavigate: () => atOnce(),
     // A pick beside the results draws the results again, and the 「책 선택」 it was opened from with them.
@@ -3512,7 +3513,18 @@ function ensureBookSheet() {
    * from the top bar on another screen there are no results beside it, so 「적용」 searches as without two columns.
    */
   function atOnce() {
-    return overlay.sideMode === "dock" && window.parsePath?.().view === "search" && !!currentSearchState().q;
+    const q = currentSearchState().q;
+    if (overlay.sideMode !== "dock" || window.parsePath?.().view !== "search" || !q) return false;
+    // Opened from a field holding other text than the results' query (typed but not searched): 「적용」 searches that text.
+    // Read from the field it was opened from even when the layout has hidden it since: picks applied at once would search
+    // the results' query and the typed text would be gone.
+    const typed = _bookSheetReturnField?.input?.isConnected ? _bookSheetReturnField.input.value.trim() : "";
+    return !typed || typed === q;
+  }
+  /** Whether the picked books are the address's. */
+  function sameScope() {
+    const now = currentSearchState().filterBooks;
+    return now.length === working.size && now.every((id) => working.has(id));
   }
   /** CSS takes 「적용」 away while picks search at once. */
   function syncAtOnce() {

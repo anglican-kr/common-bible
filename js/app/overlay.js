@@ -294,10 +294,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       _seq++; // cancel any pending deferred hide from a prior animated close
       _sideMode = sidePanel ? sidePanelMode(sidePanel) : null;
       _modal = _sideMode ? _sideMode === "cover" : typeof modal === "function" ? modal() : modal;
-      // One right panel at a time (ADR-097 §3): opening one closes another that is open, a docked one too.
-      if (_sideMode) {
+      // One right panel at a time (ADR-097 §3): opening one closes another that is open, a docked one too. The large
+      // layout's player sheet stands on the same right edge (#1012 gives it its own place): a panel closes it, and it closes
+      // a panel, so one never hides under the other.
+      const rightSide = (/** @type {{ relayout: unknown, followsAudio: boolean }} */ e) => !!e.relayout || e.followsAudio;
+      if (_sideMode || (followsAudio && isLargeLayout())) {
         for (const entry of _overlayRegistry) {
-          if (entry.controller !== controller && entry.controller.isOpen && entry.relayout) entry.controller.close();
+          if (entry.controller !== controller && entry.controller.isOpen && rightSide(entry)) entry.controller.close();
         }
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down

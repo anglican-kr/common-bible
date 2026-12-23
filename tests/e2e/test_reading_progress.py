@@ -812,7 +812,7 @@ def test_읽던_위치_폴더는_정렬과_상관없이_맨_끝에_있다(browse
 def test_읽던_위치_폴더는_성서_차례로_책을_보이고_완독_배지를_단다(browser):
     """읽기 시작한 책마다 북마크 하나를 성서 차례로 보이고, 책 차례 설정(외경을 구약에 섞기)을 따른다. 행은 책 이름과 읽던 위치를
     보이고 완독한 책에는 배지(✓, 두 번부터 ✓N)를 단다. 배지는 스크린 리더가 읽지 않고, 링크 이름의 완독 횟수가 뜻을 전한다
-    (ADR-069 §5). 누르면 성서 목록과 같은 곳으로 가고, 그 화면에서 다시 열어도 폴더는 접혀 있으며 펼치면 그 행이 지금 화면으로
+    (ADR-069 §5). 누르면 성서 목록과 같은 곳으로 가고(PC의 패널은 열린 채다, ADR-097 §7), 그 화면에서 닫았다가 다시 열어도 폴더는 접혀 있으며 펼치면 그 행이 지금 화면으로
     표시된다. 처음에는 별도 섹션을 고른 사람이다(처음 값은 구약에 포함, ADR-092 §6)."""
     ctx = _seed_reading(browser, _READING)
     ctx.add_init_script("if (!sessionStorage.getItem('book-order-set')) { sessionStorage.setItem('book-order-set', '1'); localStorage.setItem('bible-book-order', 'canonical'); }")
@@ -840,11 +840,13 @@ def test_읽던_위치_폴더는_성서_차례로_책을_보이고_완독_배지
         assert hrefs == ["/gen/3?at=7", "/tob/2", "/ps/1", "/obad/1"]
 
         page.locator(f"{folder} .bm-bookmark-link", has_text="창세기").click()
-        page.wait_for_selector("#bookmark-drawer", state="hidden")
         page.wait_for_selector("article.chapter-text .verse")
+        assert page.locator("#bookmark-drawer:not([hidden])").count() == 1
         assert page.evaluate("() => location.pathname + location.search") == "/gen/3?at=7"
 
         # 그 장에서 다시 열면 앞서 펼쳤어도, 지금 화면이 안의 북마크여도 접혀 있다. 펼치면 그 책의 행이 지금 화면으로 표시된다
+        page.locator("#bookmark-drawer-close").click()
+        page.wait_for_selector("#bookmark-drawer", state="hidden")
         page.locator(".title-bookmark-btn").click()
         page.wait_for_selector("#bookmark-drawer:not([hidden])")
         assert page.get_attribute(folder, "aria-expanded") == "false"
