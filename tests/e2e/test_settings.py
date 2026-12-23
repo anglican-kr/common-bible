@@ -1002,7 +1002,7 @@ def test_long_switch_names_wrap_between_words_beside_a_centred_switch(browser):
 # ── 글자 크기 ─────────────────────────────────────────────────────────────────
 
 def test_font_size_increase(browser):
-    """A+ 클릭 → fontSize 20px (기본 18px → +1단계)."""
+    """「가+」 클릭 → fontSize 20px (기본 18px → +1단계)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -1018,7 +1018,7 @@ def test_font_size_increase(browser):
 
 
 def test_font_size_decrease(browser):
-    """A- 클릭 → fontSize 16px (기본 18px → -1단계)."""
+    """「가-」 클릭 → fontSize 16px (기본 18px → -1단계)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -1031,19 +1031,26 @@ def test_font_size_decrease(browser):
         ctx.close()
 
 
-def test_font_size_reset(browser):
-    """A+ 후 A 클릭 → 기본값(18px) 복원, 초기화 버튼 비활성화."""
+def test_font_size_has_no_reset_and_shows_the_size_between_the_buttons(browser):
+    """글자 크기는 「가-」, 지금 값(「18」), 「가+」다. 기본 크기로 되돌리는 단추는 없다. 단계가 다섯이라 가장 먼 곳에서도 세 번이면
+    돌아온다(사용자 결정 2026-12-24, ADR-101 §6, #1080). 가장 작은 크기와 가장 큰 크기에서 그쪽 단추를 쓸 수 없다."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
         _open(page)
         pop = open_settings(page)
-        pop.get_by_role("button", name="글자 크게").click()
-        pop.get_by_role("button", name="글자 크기 초기화").click()
-        page.wait_for_timeout(100)
-        assert _ls(page, "bible-font-size") == "18"
-        assert pop.get_by_role("button", name="글자 크기 초기화").is_disabled()
+        group = pop.get_by_role("group", name="글자 크기 18")
+        assert group.get_by_role("button").all_inner_texts() == ["가-", "가+"]
+        assert pop.get_by_role("button", name="글자 크기 초기화").count() == 0
+        assert group.locator(".settings-size-value").inner_text() == "18"
+        pop.get_by_role("button", name="글자 작게").click()
+        assert pop.get_by_role("button", name="글자 작게").is_disabled()
+        for _ in range(4):
+            pop.get_by_role("button", name="글자 크게").click()
+        assert _ls(page, "bible-font-size") == "24"
+        assert pop.get_by_role("button", name="글자 크게").is_disabled()
+        assert pop.locator(".settings-size-value").inner_text() == "24"
     finally:
         ctx.close()
 

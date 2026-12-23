@@ -31,7 +31,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS, buildSidePanel } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
-    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS,
+    FONT_SIZES, KEEP_AWAKE_STOPS,
     loadFontSize, saveFontSize,
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody,
@@ -259,6 +259,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       _systemThemeListener = (e) => setResolvedTheme(e.matches ? "dark" : "light");
       _darkMQ.addEventListener("change", _systemThemeListener);
     }
+    // The open 글자 패널 shows a theme from another device (sync calls this) on its row (type-panel.js)
+    window.dispatchEvent(new Event("theme:change"));
   }
 
   // ── Season background (ADR-088 §1, §3) ──
@@ -1558,66 +1560,99 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   // ── 모양의 줄: 글자 크기, 글꼴, 테마 ──
-  // 설정의 「모양」과 장 화면의 글자 패널(type-panel.js, ADR-101 §6)이 같은 줄을 쓴다. `rerender`는 누른 뒤 그 표면을 다시 그린다
-  // (단추의 눌림과 쓸 수 없는 단추를 맞춘다).
+  // 설정의 「모양」과 장 화면의 글자 패널(type-panel.js)이 같은 줄을 같은 함수(`makeAppearanceRows`)로 만든다(ADR-101 §6, 사용자 결정
+  // 2026-12-24, #1080). 누르면 줄을 다시 그리지 않고 그 자리에서 고친다(`updateFontSizeRow`, `updateThemeRow`). 포커스가 누른 단추에 남는다.
 
-  /** @param {() => void} rerender @returns {HTMLElement} */
-  function makeFontSizeRow(rerender) {
+  /**
+   * The 글자 크기 row: 「가-」, the size, 「가+」 (ADR-101 §6, 사용자 결정 2026-12-24, #1080). There is no reset: with five
+   * steps the default is at most three presses away. The middle cell is not a button; it shows the root's px, which the
+   * body text (`.chapter-text`, 1rem) is drawn at, as a bare number (no unit). A screen reader reads the size
+   * once, in the group's name (「글자 크기 18」, `aria-labelledby` the name and the cell); the cell itself is hidden from
+   * it, and a press announces the new size. A press changes the row in place (`updateFontSizeRow`), not by drawing the
+   * surface again: focus stays on the button, so the group's name is not read again on top of the announcement.
+   * @returns {HTMLElement}
+   */
+  function makeFontSizeRow() {
     const sizeRow = el("div", { className: "settings-row" });
     const labelId = `settings-size-${++_toggleIdSeq}`;
+    const valueId = `settings-size-value-${_toggleIdSeq}`;
     sizeRow.appendChild(el("span", { className: "settings-label", id: labelId }, "글자 크기"));
-    const size = loadFontSize();
-    const idx = FONT_SIZES.indexOf(size);
+    const btnMinus = /** @type {HTMLButtonElement} */ (el("button", { className: "toolbar-btn", "aria-label": "글자 작게" }, "가-"));
+    const value = el("span", { className: "settings-size-value", id: valueId, "aria-hidden": "true" });
+    const btnPlus = /** @type {HTMLButtonElement} */ (el("button", { className: "toolbar-btn", "aria-label": "글자 크게" }, "가+"));
 
-    const btnMinus = el("button", { className: "toolbar-btn", "aria-label": "글자 작게" }, "A-");
-    const btnReset = el("button", { className: "toolbar-btn", "aria-label": "글자 크기 초기화" }, "A");
-    const btnPlus = el("button", { className: "toolbar-btn", "aria-label": "글자 크게" }, "A+");
-    if (idx <= 0) btnMinus.disabled = true;
-    if (idx >= FONT_SIZES.length - 1) btnPlus.disabled = true;
-    if (size === DEFAULT_FONT_SIZE) btnReset.disabled = true;
+    /** @param {HTMLButtonElement} btn @param {number} step */
+    const press = (btn, step) => {
+      const ns = FONT_SIZES[FONT_SIZES.indexOf(loadFontSize()) + step];
+      if (ns === undefined) return;
+      const hadFocus = btn === document.activeElement;
+      saveFontSize(ns);
+      applyFontSize(ns);
+      updateFontSizeRow(sizeRow);
+      // At the end of the range the pressed button is disabled, which drops focus to the page: the other one takes it
+      if (btn.disabled && hadFocus) (btn === btnMinus ? btnPlus : btnMinus).focus();
+      announce(`글자 크기 ${ns}`);
+    };
+    btnMinus.addEventListener("click", () => press(btnMinus, -1));
+    btnPlus.addEventListener("click", () => press(btnPlus, 1));
 
-    btnMinus.addEventListener("click", () => {
-      const cur = FONT_SIZES.indexOf(loadFontSize());
-      if (cur > 0) { const ns = FONT_SIZES[cur - 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}px`); }
-    });
-    btnReset.addEventListener("click", () => {
-      saveFontSize(DEFAULT_FONT_SIZE);
-      applyFontSize(DEFAULT_FONT_SIZE);
-      rerender();
-      announce("글자 크기 초기화");
-    });
-    btnPlus.addEventListener("click", () => {
-      const cur = FONT_SIZES.indexOf(loadFontSize());
-      if (cur < FONT_SIZES.length - 1) { const ns = FONT_SIZES[cur + 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}px`); }
-    });
-
-    const sizeGroup = el("div", { className: "btn-group", role: "group", "aria-labelledby": labelId });
-    sizeGroup.appendChild(btnMinus);
-    sizeGroup.appendChild(btnReset);
-    sizeGroup.appendChild(btnPlus);
+    const sizeGroup = el("div", { className: "btn-group settings-size-group", role: "group", "aria-labelledby": `${labelId} ${valueId}` });
+    sizeGroup.append(btnMinus, value, btnPlus);
     sizeRow.appendChild(sizeGroup);
+    updateFontSizeRow(sizeRow);
     return sizeRow;
   }
 
-  /** @param {() => void} rerender @returns {HTMLElement} */
-  function makeThemeRow(rerender) {
+  /**
+   * Show the stored size in a 글자 크기 row (its number cell and which end is disabled). The row's own presses call it, and the
+   * 글자 패널 when a size comes from another device while it is open (type-panel.js).
+   * @param {Element} row
+   */
+  function updateFontSizeRow(row) {
+    const size = loadFontSize();
+    const idx = FONT_SIZES.indexOf(size);
+    const value = row.querySelector(".settings-size-value");
+    if (value) value.textContent = String(size);
+    const [minus, plus] = /** @type {HTMLButtonElement[]} */ ([...row.querySelectorAll(".settings-size-group > button")]);
+    if (minus) minus.disabled = idx <= 0;
+    if (plus) plus.disabled = idx >= FONT_SIZES.length - 1;
+  }
+
+  /**
+   * The 테마 row. A press marks the pressed button in place (`updateThemeRow`): drawing the surface again dropped a
+   * keyboard user's focus to the page (the settings screen) or to the panel (the large layout's settings panel).
+   * @returns {HTMLElement}
+   */
+  function makeThemeRow() {
     const themeRow = el("div", { className: "settings-row" });
     const labelId = `settings-theme-${++_toggleIdSeq}`;
     themeRow.appendChild(el("span", { className: "settings-label", id: labelId }, "테마"));
-    const current = loadTheme();
-    const themeGroup = el("div", { className: "btn-group", role: "group", "aria-labelledby": labelId });
+    const themeGroup = el("div", { className: "btn-group settings-theme-group", role: "group", "aria-labelledby": labelId });
     for (const [value, label] of [["light", "라이트"], ["system", "시스템"], ["dark", "다크"]]) {
-      const tbtn = el("button", { className: "toolbar-btn", "aria-pressed": String(current === value) }, label);
+      const tbtn = el("button", { className: "toolbar-btn", "data-theme-value": value }, label);
       tbtn.addEventListener("click", () => {
         saveTheme(value);
         applyTheme(value);
-        rerender();
+        updateThemeRow(themeRow);
         announce(label + " 테마");
       });
       themeGroup.appendChild(tbtn);
     }
     themeRow.appendChild(themeGroup);
+    updateThemeRow(themeRow);
     return themeRow;
+  }
+
+  /**
+   * Mark the stored theme's button in a 테마 row. Its own presses call it, and the 글자 패널 when a theme comes from another
+   * device while it is open (type-panel.js).
+   * @param {Element} row
+   */
+  function updateThemeRow(row) {
+    const current = loadTheme();
+    for (const b of row.querySelectorAll(".settings-theme-group > button")) {
+      if (b instanceof HTMLElement) b.setAttribute("aria-pressed", String(b.dataset.themeValue === current));
+    }
   }
 
   /**
@@ -1655,10 +1690,21 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         },
       });
       select.setAttribute("aria-describedby", note.id);
+      select.dataset.fontRole = role;   // the 글자 패널 sets it again when a font changes while open (type-panel.js)
       showNote();
       nodes.push(row, note);
     }
     return nodes;
+  }
+
+  /**
+   * The first four rows of 「모양」, in order: 글자 크기, 화면 글꼴, 본문 글꼴 (each font row with its offline note), 테마. The
+   * settings card and the chapter screen's 글자 패널 both draw these, so neither can drift from the other (ADR-101 §6).
+   * Every control changes in place, so a press never draws the surface again.
+   * @returns {HTMLElement[]}
+   */
+  function makeAppearanceRows() {
+    return [makeFontSizeRow(), ...makeFontRows(), makeThemeRow()];
   }
 
   // ── Settings section builder (shared) ──
@@ -1808,10 +1854,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // ── Section: 모양 ──
     const appearanceSection = makeSection("모양");
 
-    appearanceSection.appendChild(makeFontSizeRow(rerender));
-    // 화면 글꼴과 본문 글꼴(ADR-101). 글자 패널(type-panel.js)은 본문 글꼴만 고른다
-    for (const node of makeFontRows()) appearanceSection.appendChild(node);
-    appearanceSection.appendChild(makeThemeRow(rerender));
+    // 글자 크기, 화면 글꼴, 본문 글꼴, 테마. 글자 패널(type-panel.js)도 이 네 줄을 그대로 쓴다(ADR-101 §6)
+    for (const node of makeAppearanceRows()) appearanceSection.appendChild(node);
 
     // 「절기에 맞춰 바탕색 적용」(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
     appearanceSection.appendChild(makeToggleRow({
@@ -2083,8 +2127,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     updateThemeMetaColor,
     loadParishOptions,
     fillSelect,
-    makeFontSizeRow,
-    makeThemeRow,
+    makeAppearanceRows,
+    updateFontSizeRow,
+    updateThemeRow,
   };
 })();
 
