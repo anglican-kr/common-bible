@@ -161,7 +161,15 @@ function addFontSheet(sheet) {
   link.setAttribute("blocking", "render");
   // Whether it came, for js/app/fonts.js: a failed sheet has no `sheet` either, and its events are past by then
   link.addEventListener("load", () => link.setAttribute("data-state", "loaded"), { once: true });
-  link.addEventListener("error", () => link.setAttribute("data-state", "failed"), { once: true });
+  // A sheet that did not come leaves its roles in the fallback, which then also takes the fallback's quote widths (ADR-101 §5)
+  link.addEventListener("error", () => {
+    link.setAttribute("data-state", "failed");
+    const root = document.documentElement;
+    for (const role of /** @type {const} */ (["ui", "body"])) {
+      const font = FONT_CATALOG.find((f) => f.id === root.getAttribute(`data-${role}-font`));
+      if (font && font.sheet === sheet) markFont(role, font, true);
+    }
+  }, { once: true });
   document.head.appendChild(link);
   return link;
 }

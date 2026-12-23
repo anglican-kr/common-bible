@@ -66,13 +66,14 @@ def test_처음_값은_시스템_글꼴과_본명조이고_고르지_않은_글�
     page.goto(f"{BASE}/gen/1")
     wait_app_ready(page)
     page.wait_for_timeout(500)
-    assert _attrs(page) == {"ui": "system", "body": "noto-serif", "uiOff": False, "bodyOff": False}
+    # 시험은 스타일시트를 막으므로 본명조는 받지 못한 것으로 「꺼짐」이다(대체 글꼴과 그 따옴표 폭으로 그린다)
+    assert _attrs(page) == {"ui": "system", "body": "noto-serif", "uiOff": False, "bodyOff": True}
     # 본명조의 스타일시트 하나만(시스템 글꼴은 Noto Sans KR을 받지 않는다, 사용자 결정 2026-12-23). jsDelivr와 네이버로는 가지 않는다
     assert [u for u in seen if "googleapis" in u] == ["https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400..700&display=swap"], seen
     assert not [u for u in seen if "jsdelivr" in u or "pstatic" in u], seen
     fonts = page.evaluate("""() => [getComputedStyle(document.querySelector('.verse')).fontFamily,
                                     getComputedStyle(document.querySelector('.verse-num')).fontFamily]""")
-    assert fonts[0].startswith('"Noto Serif KR"'), fonts
+    assert fonts[0] == "Batang, serif", fonts
     assert "Noto Sans KR" not in fonts[1] and "Apple SD Gothic Neo" in fonts[1] and "Malgun Gothic" in fonts[1], fonts
     ctx.close()
 
