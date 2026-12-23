@@ -10531,6 +10531,14 @@ body.bm-select-active .bm-reading-folder a {
   background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
   --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
 }
+/* The player sheet stands at the large screen's right edge beside a usable screen too (its own place is #1012): the same
+   floating layer's colour in dark (issue #1037). */
+@media (min-width: 700px) and (min-height: 600px) {
+  [data-theme="dark"] #audio-sheet {
+    background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
+    --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
+  }
+}
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="cover"] {
   top: calc(var(--side-panel-gap) + env(safe-area-inset-top));
   z-index: 72;   /* over its scrim (71) and the top bar */
