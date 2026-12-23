@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/book-list-bookmark-button-1063
+pr: 1074
 title: "test: 성서 목록의 북마크 목록 단추 시험이 탭 없는 큰 화면의 성서 목록을 기다리게"
 ---
 
