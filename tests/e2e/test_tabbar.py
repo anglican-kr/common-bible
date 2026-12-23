@@ -481,10 +481,10 @@ def test_bible_tab_from_reading_focuses_book_card(mobile_context):
         "read book card must carry the .is-last-read highlight marker"
 
 
-def test_bible_tab_from_book_in_no_tab_lands_on_book_list(mobile_context):
-    """전례시편(lps/23)은 구분 탭이 없다 — 이미 성서 탭에서 성서 탭을 누르면 성서 목록의 첫 구분(/old_testament)으로(ADR-090 §3).
+def test_bible_tab_from_liturgical_book_lands_on_its_tab(mobile_context):
+    """전례시편(lps/23)에서 성서 탭을 누르면 성서 목록의 「성시」 탭(/liturgical)으로 간다(ADR-099 §5, ADR-090 §3).
 
-    그전엔 `/liturgical` 로 가서 「해당 성서를 찾을 수 없습니다.」가 떴다(PR #353 리뷰, 2026-10-17 — 헤더 성서 탭과
+    `/liturgical`이 탭이 되기 전에는 그 주소가 「해당 성서를 찾을 수 없습니다.」였다(PR #353 리뷰, 2026-10-17 — 헤더 성서 탭과
     같은 views.js bookListPath)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/lps/23")
@@ -492,7 +492,7 @@ def test_bible_tab_from_book_in_no_tab_lands_on_book_list(mobile_context):
 
     page.locator("#tab-bar .tab-item[data-tab='bible']").click()
     page.wait_for_selector(".book-list", timeout=5_000)
-    assert page.evaluate("() => location.pathname") == "/old_testament"
+    assert page.evaluate("() => location.pathname") == "/liturgical"
     assert page.locator("#app .empty-state").count() == 0
 
 

@@ -536,7 +536,7 @@ def test_stale_lectionary_preload_failure_does_not_overwrite_new_route(browser):
             page.wait_for_timeout(20)
         assert len(failed) >= len(held)
         page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")   # 거부 사슬이 다 돌 때까지
-        assert page.locator(".book-list").count() == 1
+        assert page.locator("#app .division-panel").count() == 1   # 큰 화면의 성서 목록은 구분마다 목록이다(ADR-099 §5)
         assert page.locator("#app .empty-state, #app .error").count() == 0
         assert page.evaluate("() => document.title") == "구약 — Via Media"   # 성서 목록의 구분 화면의 제목
     finally:
