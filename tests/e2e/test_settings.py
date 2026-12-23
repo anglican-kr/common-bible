@@ -90,6 +90,94 @@ def test_popover_has_labeled_sections_in_order(browser):
         ctx.close()
 
 
+SPACING_FACTS = """(root) => {
+  const r = document.querySelector(root);
+  const visible = (e) => e.getClientRects().length > 0;
+  const rows = [...r.querySelectorAll('.settings-card > .settings-row')].filter(visible);
+  const name = (e) => e.querySelector('.settings-label')?.textContent;
+  const secs = [...r.querySelectorAll('.settings-section')];
+  const card = secs[0].querySelector('.settings-card'), title = secs[0].querySelector('.settings-section-title');
+  const titleText = document.createRange(); titleText.selectNodeContents(title);
+  const firstLabel = document.createRange(); firstLabel.selectNodeContents(card.querySelector('.settings-label'));
+  const info = [...r.querySelectorAll('.settings-drive-info-btn')].filter(visible).map((b) => {
+    const row = b.closest('.settings-row').getBoundingClientRect(), box = b.getBoundingClientRect();
+    const h = parseFloat(getComputedStyle(b, '::after').height), mid = box.top + box.height / 2;
+    return { name: b.getAttribute('aria-label'), h, inside: mid - h / 2 >= row.top - 0.5 && mid + h / 2 <= row.bottom + 0.5 };
+  });
+  return {
+    rows: rows.map((e) => [name(e), e.getBoundingClientRect().height]),
+    overflow: rows.filter((e) => e.scrollWidth > e.clientWidth + 1).map(name),
+    pad: getComputedStyle(card).paddingLeft,
+    gap: secs[1].getBoundingClientRect().top - secs[0].getBoundingClientRect().bottom,
+    titleToCard: card.getBoundingClientRect().top - title.getBoundingClientRect().bottom,
+    titleIndent: titleText.getBoundingClientRect().left - firstLabel.getBoundingClientRect().left,
+    info,
+  };
+}"""
+
+ONE_LINE_ROWS = ["외경을 구약에 포함", "인용·주석 표시", "대체 독서 표시", "세례명", "글자 크기", "테마", "업데이트", "캐시"]
+
+
+@pytest.mark.parametrize("width, font, pad", [(402, 16, "16px"), (402, 18, "16px"), (320, 16, "12px")])
+def test_rows_are_as_roomy_as_ios_settings(browser, width, font, pad):
+    """설정의 줄은 iOS 설정만큼 넉넉하다(사용자 결정 2026-12-23, #1070, ADR-092 §5). 한 줄인 줄은 52px이고, 카드의 좌우 여백은 16px(폭 360px
+    미만은 12px), 묶음 사이는 32px, 묶음의 이름과 카드 사이는 8px이다. 묶음의 이름은 카드 안의 글과 같은 자리에서 시작한다. 폭 320px 글자
+    16px에서도 「세례명」, 「글자 크기」, 「테마」의 컨트롤이 이름과 한 줄이다. ⓘ 단추의 누르는 영역은 제 줄 안이고 기본 글자 크기부터 44px이다
+    (ADR-041 §7)."""
+    ctx = browser.new_context(viewport={"width": width, "height": 800}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        f = page.evaluate(SPACING_FACTS, ".settings-view")
+        heights = dict(f["rows"])
+        assert all(heights[n] == 52 for n in ONE_LINE_ROWS), f["rows"]
+        assert all(h >= 52 for _, h in f["rows"]), f["rows"]
+        assert f["overflow"] == [], f
+        assert f["pad"] == pad
+        assert f["gap"] == 32 and f["titleToCard"] == 8, f
+        assert abs(f["titleIndent"]) <= 1, f
+        assert f["info"] and all(i["inside"] for i in f["info"]), f["info"]
+        if font >= 18:
+            assert all(i["h"] == 44 for i in f["info"]), f["info"]
+    finally:
+        ctx.close()
+
+
+def test_rows_fit_at_the_narrowest_width_and_largest_text(browser):
+    """폭 320px, 글자 24px에서 11rem 컨트롤(선택 상자, 단추 묶음, 264px)이 카드 안에 들어가 줄이 넘치지 않는다. 카드의 좌우 여백이 16px이면
+    카드 안이 256px이라 넘친다. 그래서 폭 360px 미만은 12px다(#1070, ADR-092 §5)."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 800}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-font-size', '24');")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        f = page.evaluate(SPACING_FACTS, ".settings-view")
+        assert f["overflow"] == [], f
+        assert page.evaluate("() => document.documentElement.scrollWidth") == 320
+    finally:
+        ctx.close()
+
+
+def test_popover_rows_share_the_phone_spacing(browser):
+    """큰 화면의 설정 패널도 휴대폰 설정 화면과 같은 줄과 여백이다(#1070, ADR-092 §5)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open(page)
+        open_settings(page)
+        page.wait_for_selector(".settings-popover .btn-group")
+        f = page.evaluate(SPACING_FACTS, ".settings-popover")
+        assert all(dict(f["rows"])[n] == 52 for n in ONE_LINE_ROWS), f["rows"]
+        assert f["pad"] == "16px" and f["gap"] == 32 and f["titleToCard"] == 8, f
+        assert f["overflow"] == [], f
+    finally:
+        ctx.close()
+
+
 def test_weekly_canticles_row_follows_the_office_row(browser):
     """「요일과 절기에 맞춘 송가」(2026-12-23 전에는 「요일별 송가」)는 「전례/예식문 보기」 다음의 켜고 끄는 줄이고 고른 값을 저장한다
     (ADR-059 §1). 이름이 켰을 때의 뜻이라 설명 글은 없다(사용자 결정 2026-12-23, #1048). 가장 좁은 폭(320px)에서도 줄이 넘치지 않는다."""
@@ -428,7 +516,8 @@ def test_info_buttons_have_a_hit_area_wider_than_the_glyph_that_covers_nothing_e
     그림은 글자 크기를 따라 커져도 라벨과 같은 줄에 있다. 팝오버와 폭 360px 이상의 기본 글자 크기에서는 선택 상자도 같은 줄이고,
     폭 320px에서는 선택 상자가 아랫줄에 있어도 영역이 선택 상자를 덮지 않는다. 영역의 크기는 ADR-041 §7의 수치다."""
     # 글자 크기마다 ⓘ 영역의 폭과 높이. 설명에는 닫기 단추가 없다(사용자 결정 2026-12-23, #1048)
-    sizes = {16: (32.6, 34.5), 18: (35.2, 37.8), 20: (37.8, 41.1), 22: (40.3, 44), 24: (42.9, 44)}
+    # 높이는 줄의 위아래 여백이 8px이 되어(#1070) 기본 글자 크기부터 44px이다
+    sizes = {16: (32.6, 42.5), 18: (35.2, 44), 20: (37.8, 44), 22: (40.3, 44), 24: (42.9, 44)}
     # 끝의 둘은 선택 상자(소속교회, 세례명)와 백업 & 동기화의 단추가 라벨과 같은 줄에 있는지다. 한글 글자의 폭이 정하므로,
     # 여유가 7px이 안 되어 글꼴에 따라 달라질 수 있는 곳은 None으로 두고 보지 않는다
     for root, options, font, select_on_label_line, action_on_label_line in (

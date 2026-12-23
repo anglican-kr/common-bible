@@ -191,6 +191,9 @@
   --bm-row-icon: 1.6rem;
   /* 목록 행 높이. min-height로 쓰고 세로 패딩을 작게(--space-1) 두어 이 값이 곧 행 높이다(두 줄 약 52px과 여백) */
   --list-row-h: 3.5rem;
+  /* 설정 카드의 줄 높이(#1070). iOS 설정의 한 줄(52pt)과 같다. 줄의 위아래 여백(--space-2)과 함께 쓰고, 이름이 두 줄이거나 아래 줄이
+     있으면 줄이 늘어난다 */
+  --settings-row-h: 52px;
 
   /* ── Motion ── */
   --duration-instant: 0.1s;
@@ -2671,14 +2674,16 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   left: -0.3em;
   right: calc(-1 * var(--space-3));
   top: 50%;
-  height: min(var(--touch-target), calc(var(--leading-relaxed) * 1em + 2 * var(--space-1)));
+  height: min(var(--touch-target), calc(var(--leading-relaxed) * 1em + 2 * var(--space-2)));
   transform: translateY(-50%);
 }
 
 .drive-info-icon { width: 1.1em; height: 1.1em; }
 
+/* The row above already ends in its own --space-2, so the description sits 8px under it and 12px over the next line
+   (#1070). */
 .settings-drive-info-row {
-  padding: var(--space-2) 0 var(--space-1) var(--space-1);
+  padding: 0 0 var(--space-3) var(--space-1);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -2714,7 +2719,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 /* Unfinished 「파일도 삭제」: a lasting line under the drive row, since the snackbar is gone in seconds. */
 .settings-drive-note {
   margin: 0;
-  padding: 0 0 var(--space-1);
+  padding: 0 0 var(--space-3);   /* 12px over the next line, as the ⓘ description (#1070) */
   font-size: var(--font-xs);
   line-height: var(--leading-normal);
   color: var(--text-secondary);
@@ -2849,7 +2854,8 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-1) 0;
+  min-height: var(--settings-row-h);
+  padding: var(--space-2) 0;
   /* Wraps at large font sizes; the control group's margin-left: auto keeps it right-aligned on its own line. */
   flex-wrap: wrap;
 }
@@ -2864,15 +2870,16 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   min-width: 5em;
 }
 
-/* 묶음마다 카드 하나(ADR-092 §5): 묶음의 이름은 카드 위, 카드 안의 줄 사이에는 가는 선이다. 줄의 위아래 여백은 그대로라
-   ⓘ 단추의 누르는 영역(ADR-041 §7)도 그대로다. 숨긴 줄은 선을 세지 않는다. */
+/* 묶음마다 카드 하나(ADR-092 §5): 묶음의 이름은 카드 위, 카드 안의 줄 사이에는 가는 선이다. 숨긴 줄은 선을 세지 않는다.
+   간격은 iOS 설정을 따른다(#1070): 줄 52px, 카드의 좌우 안쪽 16px, 묶음 사이 32px. 묶음의 이름은 카드 안의 글과 같은 자리에서
+   시작한다. */
 .settings-section + .settings-section {
-  margin-top: var(--space-4);
+  margin-top: var(--space-8);
 }
 
 .settings-section-title {
-  margin: 0 0 var(--space-1);
-  padding: 0 var(--space-3);
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-4);
   font-size: var(--font-xs);
   font-weight: 600;
   line-height: var(--leading-tight);
@@ -2880,9 +2887,16 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 }
 
 .settings-card {
-  padding: var(--space-1) var(--space-3);
+  padding: 0 var(--space-4);
   background: var(--bg-card);
   border-radius: var(--radius-xl);
+}
+/* Under 360px the 16px inset would drop 「세례명」, 「글자 크기」 and 「테마」's controls below the name at 16px text (320px:
+   256px for a 5em name, the gap and an 11rem control), and at 24px text the 11rem (264px) controls would overflow the
+   row. The 12px of before #1070 keeps them on one line and inside the card. */
+@media (max-width: 359px) {
+  .settings-card { padding-inline: var(--space-3); }
+  .settings-section-title { padding-inline: var(--space-3); }
 }
 .settings-card > .settings-row:not([hidden]) ~ .settings-row:not([hidden]) {
   border-top: 1px solid var(--border);
@@ -10058,6 +10072,8 @@ body.bm-select-active .bm-reading-folder a {
   overflow-wrap: anywhere;
 }
 .profile-edit-popover > .side-panel-body { padding: var(--space-4) var(--space-3); }
+/* Cards sit 32px apart, as the settings' groups (#1070); the photo and the note above keep the 16px gap. */
+:is(.profile-edit-card, .profile-edit-logout) + :is(.profile-edit-card, .profile-edit-logout) { margin-top: var(--space-4); }
 /* 줄의 이름(「이름」, 「Google 계정」)은 한 줄이고, 긴 이메일은 오른쪽 값이 접힌다. */
 .profile-edit-row > .settings-label,
 .profile-edit-label > .settings-label {
@@ -10132,7 +10148,6 @@ body.bm-select-active .bm-reading-folder a {
   color: var(--text-secondary);
 }
 .profile-edit-row {
-  min-height: var(--touch-target);
   flex-wrap: nowrap;
 }
 .profile-edit-label {
@@ -10175,8 +10190,8 @@ body.bm-select-active .bm-reading-folder a {
 .profile-edit-action { flex: 0 0 auto; min-width: 0; }
 /* 맨 아래의 「로그아웃」: 이 줄만 빨간 테두리다(디자인 「프로필 편집 화면」). */
 .profile-edit-logout {
-  min-height: var(--touch-target);
-  padding: var(--space-2) var(--space-3);
+  min-height: var(--settings-row-h);
+  padding: var(--space-2) var(--space-4);
   font-family: inherit;
   font-size: var(--font-base);
   text-align: left;
@@ -10192,6 +10207,10 @@ body.bm-select-active .bm-reading-folder a {
 }
 @media (hover: hover) {
   .profile-edit-logout:hover { background: var(--selected-tint); }
+}
+/* As the settings cards under 360px (#1070). */
+@media (max-width: 359px) {
+  .profile-edit-logout { padding-inline: var(--space-3); }
 }
 @media (max-width: 360px) {
   .profile-name-input { width: 8.5rem; flex-basis: 8.5rem; }
