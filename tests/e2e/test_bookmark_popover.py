@@ -267,9 +267,11 @@ def test_the_homes_see_all_and_the_book_lists_top_bar_button_open_the_same_popov
     _wait_closed(page)
 
     page.goto(f"{BASE}/old_testament")
-    page.wait_for_selector(".book-list, .division-tabs, .top-tabs", timeout=20_000)
+    # 큰 화면의 성서 목록은 탭 없이 모든 묶음을 그린다(ADR-099 §5). 탭 막대는 숨은 채 DOM에 남아 있어 기다리지 않는다
+    page.wait_for_selector(".book-list", timeout=20_000)
     page.wait_for_timeout(300)
     top_btn = "#header-list-slot .title-bookmark-btn"
+    assert page.locator(top_btn).is_visible()
     btn = _box(page, top_btn)
     _open(page, top_btn)
     s = _state(page)
@@ -364,4 +366,38 @@ def test_a_long_list_scrolls_under_the_popovers_head(browser):
     page.wait_for_timeout(100)
     assert page.evaluate("() => document.querySelector('#bookmark-drawer-body').scrollTop") > 0
     assert _box(page, "#bookmark-drawer-header") == head
+    ctx.close()
+
+
+# ── ⑧ 단축키 — 팝오버와 고정한 패널은 뒤를 막지 않아 「/」, 「?」, 스페이스 키가 동작한다(ADR-091 §8, #1065) ──
+
+@pytest.mark.parametrize("width, height, pinned, mode", [(820, 1180, False, "popover"), (1180, 820, True, "dock")])
+def test_keys_work_with_the_popover_or_the_pinned_panel_open(browser, width, height, pinned, mode):
+    """⑧ 키보드를 붙인 태블릿: 목록이 팝오버나 고정한 패널로 열린 채 「/」는 검색 창으로, 「?」는 검색 방법으로 가고, 목록은 열린 채로
+    있다. 스페이스 키는 재생을 바꾼다. 목록 안의 단추에 포커스가 있어도 「/」가 동작한다."""
+    from .test_audio import _STUB_AUDIO
+    from .test_audio_continuous import _NATURAL_PLAYER
+    ctx = _ctx(browser, width, height, pinned=pinned)
+    ctx.add_init_script(_STUB_AUDIO)
+    ctx.route("**/data/audio/**", lambda route: route.fulfill(status=404))
+    page = _page(ctx)
+    _open(page)
+    assert _state(page)["mode"] == mode
+    for key, row in (("/", ".search-book-row"), ("?", ".search-guide-head")):
+        page.evaluate("() => document.activeElement?.blur()")
+        page.locator("body").press(key)
+        assert page.evaluate("document.activeElement.id") == "search-input"
+        page.wait_for_selector(f"#search-panel:not([hidden]) {row}", timeout=5_000)
+        assert _state(page)["open"]
+    page.evaluate("() => document.activeElement?.blur()")
+    page.locator(f"{DRAWER} button:visible").first.focus()
+    page.keyboard.press("/")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    assert _state(page)["open"]
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("() => document.activeElement?.blur()")
+    page.locator("body").press(" ")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.paused") is False
+    assert _state(page)["open"]
     ctx.close()

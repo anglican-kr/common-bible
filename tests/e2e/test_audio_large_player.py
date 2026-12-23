@@ -339,7 +339,8 @@ def test_mp3를_불러오지_못하면_헤드폰_단추를_빼고_안내를_처�
     ctx, page = _open(browser, stub=False)
     page.wait_for_selector(f"#audio-bar .audio-unavailable:has-text('{UNAVAILABLE_NOTICE}')")
     expect(page.locator(HEADPHONE)).to_have_count(0)
-    assert page.locator(SHEET).is_hidden()
+    # 처음에 연 플레이어는 mp3를 받지 못하면 밀려 나가며 닫힌다(0.4초쯤). 안내가 그보다 먼저 뜰 수 있어 닫히기를 기다린다
+    expect(page.locator(SHEET)).to_be_hidden()
     bar = _box(page, "#audio-bar")
     assert bar["width"] > 0 and abs(bar["bottom"] - (PC["height"] - 12)) < 1, bar
     assert abs((bar["left"] + bar["right"]) / 2 - PC["width"] / 2) < 1, bar

@@ -184,19 +184,20 @@ HIG 3대 테마를 본 앱 맥락으로 옮기면 다음과 같다.
 
 ## 3. 타이포그래피
 
-핵심 결정: **본문(성경 텍스트)은 세리프를 유지하고, UI만 시스템 산세리프를 쓴다.**
+핵심 결정: **본문 글꼴과 화면 글꼴을 따로 고르고, 처음 값은 본문 세리프(본명조)와 UI의 시스템 산세리프다**(ADR-101).
 
 | 영역 | 폰트 스택 | line-height |
 |---|---|---|
-| 본문(성경) | `"Noto Serif KR", "Batang", serif` | `--leading-relaxed` (1.8) |
-| 운문 | 동일 세리프 | `--leading-loose` (2) |
-| UI(헤더, 버튼, 시트, 설정) | `-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif` | `--leading-snug`에서 `--leading-normal`까지 |
-| 장 화면에서 절이 아닌 글(절 번호, 시편의 부 소제목, 괄호 번호 안내, 시편 표제) | UI와 같은 산세리프. 시편 표제도 절이 아니므로 여기에 해당한다(사용자 결정 2026-12-07) | 요소마다 다르다 |
+| 본문(성경, 전례독서, 예식문의 기도문과 응답) | `var(--font-body)`. 처음 값은 `"Noto Serif KR", "Batang", serif` | `--leading-relaxed` (1.8) |
+| 운문 | 같은 본문 글꼴 | `--leading-loose` (2) |
+| UI(헤더, 버튼, 시트, 설정) | `var(--font-ui)`. 처음 값(시스템 글꼴)은 `-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif` | `--leading-snug`에서 `--leading-normal`까지 |
+| 장 화면에서 절이 아닌 글(절 번호, 시편의 부 소제목, 괄호 번호 안내, 시편 표제) | UI와 같은 화면 글꼴. 시편 표제도 절이 아니므로 여기에 해당한다(사용자 결정 2026-12-07) | 요소마다 다르다 |
 
-iOS와 macOS에서는 `-apple-system`이 SF Pro로 해석되어 HIG의 네이티브 느낌을 준다. 본문 세리프는
-가독성과 전례 전통을 위한 **의도적 HIG 이탈**이다 (§11 표 참조).
+`css/style.css` 맨 앞의 「글꼴」 절이 `<html>`의 `data-ui-font`, `data-body-font`(목록은 `js/pre-fetch.js`)로 두 변수를 정한다. 새 규칙에
+글꼴을 적을 때는 이름을 쓰지 않고 두 변수 가운데 하나를 쓴다. iOS와 macOS에서는 `-apple-system`이 SF Pro로 해석되어 HIG의 네이티브 느낌을 준다.
+본문 세리프는 가독성과 전례 전통을 위한 **의도적 HIG 이탈**이다 (§11 표 참조).
 
-웹 글꼴 Noto Sans KR은 굵기 400, 500, 700을 받는다(`index.html`). 시스템 글꼴을 쓰는 iOS와 macOS는 지정한 굵기 그대로이고, 웹 글꼴을 쓰는 기기에서 600은 700으로 보인다.
+화면 글꼴은 굵기 400, 500, 600, 700을 모두 받는다(Google Fonts의 본고딕은 `wght@400..700`). 정적 글꼴에 없는 굵기는 가까운 굵기로 보인다(마루 부리와 나눔바른고딕의 500은 400). 본문 글꼴로 그리는 글은 굵기 400이다.
 
 ### 타입 스케일 (rem — 폰트 크기 설정과 함께 스케일)
 
@@ -681,7 +682,7 @@ HIG의 적응형 내비 패턴을 따른다. 레이아웃은 둘이고 앱 화�
 | 반투명 유리 — 하단/오버레이 | ✅ 적용 | 오디오 바, 절 선택 바, 검색 스크림에 `backdrop-filter: blur` |
 | PWA 상태바 색상 동기화 | ✅ 적용 | `theme-color`가 `--bg`를 따름(시작 화면 동안은 그 바탕). §2, §12 |
 | 적응형 실행 모드(standalone/browser) | ✅ 적용 | `install.js` JS 다중 감지. §12 |
-| **본문 세리프(Noto Serif KR)** | ⛔ 이탈 | 성경 가독성과 전례 전통. HIG의 본문 산세리프 대신 세리프를 쓴다 |
+| **본문 세리프(처음 값 본명조)** | ⛔ 이탈 | 성경 가독성과 전례 전통. HIG의 본문 산세리프 대신 세리프를 쓴다. 본문 글꼴은 고딕과 시스템 글꼴로도 고를 수 있다(ADR-101) |
 | **반투명 유리 — 헤더** | ⛔ 이탈 | 헤더만 솔리드 유지. iOS toolbar tinting / PWA status bar 비동기 문제 (ADR-025) |
 | **px 간격(폰트와 비연동)** | ◑ 부분 | HIG 8pt 그리드와 맞다. 단 타이포그래피는 Dynamic Type을 위해 rem을 유지한다 |
 

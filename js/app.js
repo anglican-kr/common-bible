@@ -86,6 +86,8 @@ document.addEventListener("keydown", (e) => {
     // panel is a .settings-popover too, so it goes before the settings check below.
     if (window.closeProfileEdit?.()) return;
     if (document.querySelector(".settings-popover:not([hidden]):not(.side-panel-closing)")) { window.closeSettings?.(); return; }
+    // The 글자 panel (ADR-101 §6) opens from the title row, under the layers above.
+    if (window.closeTypePanel?.()) return;
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.
@@ -117,8 +119,11 @@ document.addEventListener("keydown", (e) => {
   const target = e.target;
   // A focused control that takes Space itself (a span role=button such as a cite chip, a tree item, a summary) is not
   // the page: its own handler may run after this one (citations.js, parallels.js register later), so skip it here.
+  // As with 「/」 (search.js), a window that blocks the screen behind it (a dialog, a covering panel, a phone's sheet:
+  // `appOverlay.anyOverlayOpen`) stops the key; one that leaves the screen usable does not (#1065, ADR-091 §8).
   if (e.key === " " && audio && keyShortcutAllowed(e) && target instanceof Element && !["INPUT", "BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName)
-    && !target.closest('#update-modal, #diag-modal, [role="button"], [role="switch"], [role="treeitem"], [role="tab"], [role="option"], [role="menuitem"], summary')) {
+    && !window.appOverlay?.anyOverlayOpen?.()
+    && !target.closest('[role="button"], [role="switch"], [role="treeitem"], [role="tab"], [role="option"], [role="menuitem"], summary')) {
     e.preventDefault();
     // The bar's play button: the press is announced and stops an advance still waiting (audio-engine.js `toggle`).
     window.toggleAudio?.();

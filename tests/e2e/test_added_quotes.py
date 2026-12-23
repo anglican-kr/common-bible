@@ -57,6 +57,14 @@ def test_lectionary_fills_quotes_at_each_run(page):
 def test_lectionary_poetry_opener_hangs_like_a_printed_quote(page):
     """운문 줄 맨 앞에 넣은 여는 따옴표는 왼쪽 여백으로 내어 써서, 첫 글자가 다른 줄의 첫 글자와 같은 자리에 있다."""
     _open(page, "lectionary/2026-12-16")
+    # 내어 쓰는 폭은 본문 글꼴마다의 값이다(--hang-curly, ADR-101 §5). 시험은 글꼴을 받지 않아 이 기계의 대체 글꼴로 그리므로, 그 글꼴의 따옴표
+    # 폭을 재어 변수에 넣고 본다. 글꼴마다의 값은 pre-fetch.test.js가 CSS와 견준다
+    page.evaluate("""() => {
+      const q = document.querySelector(".lect-reading[data-slot='first'] .quote-added");
+      const t = q.firstChild; const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 1);
+      const em = parseFloat(getComputedStyle(q).fontSize);
+      document.documentElement.style.setProperty('--hang-curly', `${r.getBoundingClientRect().width / em}em`);
+    }""")
     got = page.evaluate("""() => {
       const s = document.querySelector(".lect-reading[data-slot='first']");
       const q = s.querySelector('.quote-added');

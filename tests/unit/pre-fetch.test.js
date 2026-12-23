@@ -13,8 +13,9 @@ const SOURCE = fs.readFileSync(path.join(__dirname, "..", "..", "js", "pre-fetch
 
 /**
  * Run pre-fetch.js against a stubbed page and return what it left behind.
- * @param {{ storage?: Record<string, string>, osDark?: boolean, today?: string, standalone?: boolean, innerWidth?: number, innerHeight?: number, screenWidth?: number, screenHeight?: number, serviceWorker?: () => unknown }} page
- *   `serviceWorker` is the getter of `navigator.serviceWorker`; left out, the page has none.
+ * @param {{ storage?: Record<string, string>, osDark?: boolean, today?: string, standalone?: boolean, innerWidth?: number, innerHeight?: number, screenWidth?: number, screenHeight?: number, serviceWorker?: () => unknown, onLine?: boolean, measure?: (font: string, text: string) => number }} page
+ *   `serviceWorker` is the getter of `navigator.serviceWorker`; left out, the page has none. `measure` is a canvas's
+ *   `measureText` width; left out, the page has no canvas.
  */
 function run(page) {
   /** @type {Record<string, string>} */
@@ -25,16 +26,39 @@ function run(page) {
   const inits = [];
   /** @type {Record<string, string>} */
   const attrs = {};
+  /** The canvas fonts measured with. @type {string[]} */
+  const fonts = [];
   // index.html's two tags, light then dark
+  /** The links put in <head>, as plain records. @type {Record<string, string>[]} */
+  const head = [];
   const metas = ["#faf8f5", "#232229"].map((content) => ({ content, getAttribute: () => content, setAttribute(/** @type {string} */ _k, /** @type {string} */ v) { this.content = v; } }));
   const RealDate = Date;
   class FixedDate extends RealDate { constructor() { super(`${page.today ?? "2026-12-22"}T09:00:00`); } }
   const ctx = {
     Date: FixedDate,
-    navigator: page.standalone === undefined ? {} : { standalone: page.standalone },
+    navigator: { ...(page.standalone === undefined ? {} : { standalone: page.standalone }), ...(page.onLine === undefined ? {} : { onLine: page.onLine }) },
     document: {
-      documentElement: { style: { setProperty: (k, v) => { props[k] = v; } }, setAttribute: (k, v) => { attrs[k] = v; } },
+      documentElement: {
+        style: { setProperty: (k, v) => { props[k] = v; } },
+        setAttribute: (k, v) => { attrs[k] = v; },
+        removeAttribute: (k) => { delete attrs[k]; },
+      },
       querySelectorAll: (/** @type {string} */ sel) => (sel === 'meta[name="theme-color"]' ? metas : []),
+      // `link[data-font-sheet="…"]` and `link[data-font-preconnect]` over the links put in <head>
+      querySelector: (/** @type {string} */ sel) => {
+        const m = sel.match(/^link\[([a-z-]+)(?:="([^"]*)")?\]$/);
+        return (m && head.find((l) => m[1] in l && (m[2] === undefined || l[m[1]] === m[2]))) || null;
+      },
+      createElement: (/** @type {string} */ tag) => {
+        if (tag === "canvas") {
+          const measure = page.measure;
+          return { getContext: () => (measure ? { font: "", measureText(/** @type {string} */ t) { fonts.push(this.font); return { width: measure(this.font, t) }; } } : null) };
+        }
+        /** @type {Record<string, string>} */
+        const link = {};
+        return Object.assign(link, { setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => { link[k] = v; }, addEventListener: () => {} });
+      },
+      head: { appendChild: (/** @type {Record<string, string>} */ l) => { head.push(l); } },
     },
     fetch: (/** @type {string} */ url, /** @type {RequestInit | undefined} */ init) => {
       fetched.push(url);
@@ -52,7 +76,8 @@ function run(page) {
   Object.assign(ctx.window, { navigator: ctx.navigator, document: ctx.document, fetch: ctx.fetch });
   vm.createContext(ctx);
   vm.runInContext(SOURCE, ctx, { filename: "pre-fetch.js" });
-  return { props, attrs, theme: metas.map((m) => m.content), fetched, inits, launchShift: ctx.launchShift, booksPromise: ctx.window.booksPromise, window: ctx.window };
+  const links = head.map(({ setAttribute: _s, addEventListener: _a, ...l }) => l);
+  return { props, attrs, links, fonts, theme: metas.map((m) => m.content), fetched, inits, launchShift: ctx.launchShift, booksPromise: ctx.window.booksPromise, window: ctx.window };
 }
 
 test("pre-fetch: books.json을 곧바로 받기 시작한다", () => {
@@ -159,4 +184,117 @@ test("시작 화면: 저장소를 읽을 수 없어도 나머지를 마친다", 
   const { props, fetched } = run({ standalone: true });
   assert.deepStrictEqual(fetched, ["/data/books.json"]);
   assert.deepStrictEqual({ ...props }, { "--launch-shift": "31px" });
+});
+
+// ── 글꼴(ADR-101) ──
+// 첫 그리기 전에 고른 글꼴을 <html>에 적고, Google Fonts의 글꼴이면 그 스타일시트만 넣는다. 고르지 않은 글꼴은 받지 않는다.
+
+const sheetsOf = (/** @type {Record<string, string>[]} */ links) => links.filter((l) => l.rel === "stylesheet").map((l) => l.href);
+
+test("글꼴: 처음 값은 화면 글꼴이 시스템 글꼴, 본문 글꼴이 본명조이고 본명조의 스타일시트만 받는다", () => {
+  const { attrs, links } = run({ storage: {} });
+  assert.strictEqual(attrs["data-ui-font"], "system");
+  assert.strictEqual(attrs["data-body-font"], "noto-serif");
+  assert.deepStrictEqual(sheetsOf(links), ["https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400..700&display=swap"]);
+  // 「시스템 글꼴」은 기기의 글꼴만 쓴다(사용자 결정 2026-12-23): Noto Sans KR을 받지 않는다
+  assert.ok(!sheetsOf(links).some((h) => h.includes("Noto+Sans")));
+  assert.deepStrictEqual(links.filter((l) => l.rel === "preconnect").map((l) => l.href), ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]);
+});
+
+test("글꼴: 파일째 받는 글꼴만 골랐으면 Google에 연결하지 않는다", () => {
+  const { attrs, links } = run({ storage: { "bible-ui-font": "pretendard", "bible-body-font": "maruburi" } });
+  assert.strictEqual(attrs["data-ui-font"], "pretendard");
+  assert.strictEqual(attrs["data-body-font"], "maruburi");
+  assert.deepStrictEqual(links, []);
+});
+
+test("글꼴: 두 역할이 Google의 다른 글꼴이면 스타일시트 둘과 연결 한 벌이다", () => {
+  const { links } = run({ storage: { "bible-ui-font": "noto-sans", "bible-body-font": "gowun-batang" } });
+  assert.deepStrictEqual(sheetsOf(links), [
+    "https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400..700&display=swap",
+    "https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap",
+  ]);
+  assert.strictEqual(links.filter((l) => l.rel === "preconnect").length, 2);
+});
+
+test("글꼴: 목록에 없는 값과 그 역할에 없는 글꼴은 처음 값이다", () => {
+  // 명조는 화면 글꼴이 아니다
+  const { attrs } = run({ storage: { "bible-ui-font": "maruburi", "bible-body-font": "comic-sans" } });
+  assert.strictEqual(attrs["data-ui-font"], "system");
+  assert.strictEqual(attrs["data-body-font"], "noto-serif");
+});
+
+test("글꼴: 오프라인으로 시작하면 받는 글꼴은 대체 목록으로 그린다(파일 글꼴은 앱이 받아 둔 파일을 확인한 뒤 바꾼다)", () => {
+  const offline = run({ onLine: false, storage: {} });
+  // 꺼진 글꼴은 이름이 규칙에 없어 스타일시트를 넣지 않는다(서비스 워커가 실패시키고, 런치 스크린이 그것을 기다렸다)
+  assert.deepStrictEqual(offline.links, []);
+  const sliced = offline.attrs;
+  assert.ok("data-body-font-off" in sliced, "a sliced font mixes the kept slices with the system font offline (ADR-001)");
+  assert.ok(!("data-ui-font-off" in sliced), "the system font is the device's");
+  const file = run({ onLine: false, storage: { "bible-body-font": "suit", "bible-ui-font": "suit" } }).attrs;
+  assert.ok("data-body-font-off" in file && "data-ui-font-off" in file);
+  const online = run({ storage: { "bible-body-font": "suit" } }).attrs;
+  assert.ok(!("data-body-font-off" in online));
+});
+
+test("글꼴 목록: 본문 12가지와 화면 7가지가 사용자가 정한 차례다(2026-12-23)", () => {
+  const { window: w } = run({});
+  const list = JSON.parse(JSON.stringify(w.fontCatalog.list));
+  assert.deepStrictEqual(list.map((f) => f.name), [
+    "시스템 글꼴", "본명조", "고운바탕", "KoPub 바탕 2.0", "마루 부리", "나눔명조",
+    "본고딕", "Pretendard", "나눔바른고딕", "나눔스퀘어 네오", "KoPub 돋움 2.0", "스위트",
+  ]);
+  assert.deepStrictEqual(list.filter((f) => f.ui).map((f) => f.name), [
+    "시스템 글꼴", "본고딕", "Pretendard", "나눔바른고딕", "나눔스퀘어 네오", "KoPub 돋움 2.0", "스위트",
+  ]);
+  // 조각으로 받는 것은 Google Fonts의 넷이다. 고른 글꼴은 고르는 곳에서 오프라인 안내를 보인다
+  assert.deepStrictEqual(list.filter((f) => f.kind === "sliced").map((f) => f.id), ["noto-serif", "gowun-batang", "nanum-myeongjo", "noto-sans"]);
+});
+
+test("글꼴 목록과 css/style.css가 맞다: 글꼴마다 규칙이 있고, 파일 글꼴은 @font-face, 조각 글꼴은 없다", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "css", "style.css"), "utf8");
+  const { window: w } = run({});
+  const faces = new Set([...css.matchAll(/@font-face\s*\{[^}]*font-family:\s*"([^"]+)"/g)].map((m) => m[1]));
+  for (const f of w.fontCatalog.list) {
+    if (f.id !== "noto-serif" && f.id !== "system") assert.match(css, new RegExp(`\\[data-body-font="${f.id}"\\]`), f.id);
+    if (f.ui && f.id !== "system") assert.match(css, new RegExp(`\\[data-ui-font="${f.id}"\\]`), f.id);
+    if (f.kind === "file") {
+      assert.ok(faces.has(/** @type {string} */ (f.family)), `${f.id}: no @font-face`);
+      // 파일의 주소는 그 글꼴의 `cached`로 시작한다(앱이 고르지 않은 글꼴의 파일을 글꼴 캐시에서 지운다)
+      const urls = [...css.matchAll(new RegExp(`@font-face\\s*\\{[^}]*font-family:\\s*"${f.family}"[^}]*\\}`, "g"))]
+        .flatMap((m) => [...m[0].matchAll(/url\("([^"]+)"\)/g)].map((u) => u[1]));
+      assert.ok(urls.length > 0 && urls.every((u) => u.startsWith(/** @type {string} */ (f.cached))), `${f.id}: ${urls}`);
+    } else if (f.family) {
+      assert.ok(!faces.has(f.family), `${f.id}: Google Fonts declares it`);
+    }
+  }
+});
+
+test("따옴표의 폭: 시스템 글꼴과 명조의 대체 목록을 css/style.css와 같은 목록으로 재어 --hang-system-*, --hang-serif-*에 둔다", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "css", "style.css"), "utf8");
+  const stack = (/** @type {string} */ name) => /** @type {RegExpMatchArray} */ (css.match(new RegExp(`--${name}:\\s*([^;]+);`)))[1].trim();
+  const widths = { '"': 40, "“": 51.4, "'": 18 };
+  const { props, fonts } = run({ measure: (_font, t) => widths[/** @type {keyof typeof widths} */ (t)] });
+  assert.deepEqual([...new Set(fonts)], [`400 100px ${stack("font-system")}`, `400 100px ${stack("font-serif-rest")}`]);
+  for (const s of ["system", "serif"]) {
+    assert.equal(props[`--hang-${s}-straight`], "0.400em");
+    assert.equal(props[`--hang-${s}-curly`], "0.514em");
+    assert.equal(props[`--hang-${s}-single`], "0.180em");
+  }
+  // CSS가 그 변수를 쓰고, 재지 못했을 때의 옛 값을 둔다
+  for (const s of ["system", "serif"]) assert.match(css, new RegExp(`--hang-curly: var\\(--hang-${s}-curly, 0\\.444em\\)`));
+});
+
+test("따옴표의 폭: 캔버스가 없거나 잰 값이 이상하면 적지 않는다(CSS의 옛 값)", () => {
+  assert.deepEqual(Object.keys(run({}).props).filter((k) => k.startsWith("--hang")), []);
+  assert.deepEqual(Object.keys(run({ measure: () => 0 }).props).filter((k) => k.startsWith("--hang")), []);
+});
+
+test("개인정보 처리방침의 글꼴 목록이 받는 글꼴과 같다 — KoPub을 빼면(`KOPUB_ON`) 처리방침도 고친다", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "privacy.html"), "utf8");
+  const section = html.slice(html.indexOf("1-6. 글꼴"), html.indexOf("<h2>2. 수집 목적</h2>"));
+  const listed = [...section.matchAll(/<li>([^<]+)<\/li>/g)].flatMap((m) => m[1].split(": ")[1].split(", ").map((n) => n.replace(/\(.*\)$/, "")));
+  const { window: w } = run({});
+  const fetched = JSON.parse(JSON.stringify(w.fontCatalog.list)).filter((f) => f.kind !== "system").map((f) => f.name);
+  assert.deepStrictEqual([...listed].sort(), [...fetched].sort());
 });

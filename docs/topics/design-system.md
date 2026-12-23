@@ -1,6 +1,6 @@
 # 설정, 디자인 시스템, CSS
 
-소유 코드: `js/app/settings-ui.js`, `js/app/profile-menu.js`, `js/app/profile.js`, `js/app/profile-edit.js`, `js/app/bars.js`, `js/app/diagnostics.js`
+소유 코드: `js/app/settings-ui.js`, `js/app/profile-menu.js`, `js/app/profile.js`, `js/app/profile-edit.js`, `js/app/bars.js`, `js/app/diagnostics.js`, `js/app/fonts.js`, `js/app/type-panel.js`
 
 설정 화면과, 화면 전체에 쓰는 디자인 규칙(토큰, 글꼴, 색, 간격)을 다룬다. 디자인의 권위는 루트의 `DESIGN.md`와 `css/style.css`다.
 
@@ -87,6 +87,15 @@
   - 움직임(ADR-097 §11, 이슈 #1045): 패널의 들어오고 나가는 시간과 곡선은 `:root`의 `--side-panel-in-*`, `--side-panel-out-*`이다. 두 열이 될 때와 풀릴 때 `syncDockedRoot(true)`가 새 배치를 먼저 적용하고, 화면(`main#app`), 탭 줄의 탭(`.top-tabs`), 리본을 앞의 자리에서 `Element.animate`의 `transform`으로 옮긴다(FLIP). 시간과 곡선은 같은 CSS 속성에서 읽는다(`sideMotion`). 스크롤은 고치지 않는다. 읽기 칸은 두 열에서 폭이 같고, 월간 표는 폭이 바뀌면 맨 위의 주를 스스로 지킨다(`calendar.js`의 `ResizeObserver`). 여기서 따로 고쳤더니 그 처리와 겹쳐 한 주가 밀렸다(2026-12-23). 창의 크기가 바뀔 때(`relayoutAll`)는 옮기지 않는다. 닫을 때 방식이 있었으면 포커스를 돌려준 뒤 패널을 `inert`로 하고, 자기 `closeTransition`이 없는 패널(설정, 프로필 편집)은 `side-panel-closing`을 붙여 `awaitExit`으로 움직임의 끝(`animationend`, `animationcancel`, 한도 시간)을 기다린다. 다시 열면 그 기다림을 멈춘다. `app.js`의 Esc 차례는 `side-panel-closing`인 설정 패널을 열린 것으로 치지 않는다.
   - 팝오버, 메뉴, 확인 창과 그 막의 큰 화면 움직임은 CSS만으로 한다(`popover-in`, `scrim-in`, `[hidden]`의 `display` 전환). 검색 도우미(`search.js`의 `draw`)는 닫을 때 안을 지우지 않고, 숨긴 동안은 그 줄을 화살표와 Tab의 대상에서 뺀다(`options`). 검색 도우미와 날짜 고르기는 팝오버의 토큰(`--popover-*`, 나타날 때 0.25초, 사라질 때 0.4초), 확인 창, 앱 설치 안내, 사진 자르기 창과 그 막은 `--dialog-*`(0.25초), 메뉴는 `--menu-*`(0.15초)다. 날짜 고르기(`calendar.js`)는 큰 화면에서 숨긴 뒤 자리(`clearPlace`)를 사라지는 움직임이 끝난 뒤에 지운다.
   - 테스트: 유닛 `overlay.test.js`의 `sidePanel` 6과 `staysOnNavigate`, `sidePanel exit` 4, e2e `test_side_panel.py`(⑩ 움직임, ⑪ 팝오버).
+- **화면 글꼴과 본문 글꼴, 글자 패널** (2026-12-23, ADR-101, 이슈 #1014. 버전 3.0부터).
+  - 목록은 `js/pre-fetch.js`의 `FONT_CATALOG` 한 곳이다(`window.fontCatalog`). 그 파일이 첫 그리기 전에 저장된 값(`bible-ui-font`, `bible-body-font`)을 읽어 `<html>`의 `data-ui-font`, `data-body-font`에 적고, Google Fonts의 글꼴이면 그 스타일시트와 연결만 넣는다. 목록에 없거나 그 역할에 없는 값은 처음 값(`system`, `noto-serif`)이다. KoPub 둘은 `KOPUB_ON` 하나로 뺀다.
+  - `css/style.css` 맨 앞의 「글꼴」 절이 두 속성으로 `--font-ui`, `--font-body`, 내어 쓰는 따옴표의 폭(`--hang-*`)을 정하고, 파일 글꼴의 `@font-face`를 둔다. 그 역할의 글꼴을 쓰지 못하는 동안은 `data-ui-font-off`, `data-body-font-off`가 붙어 대체 목록이다(명조는 `"Batang", serif`, 고딕은 `--font-system`). 유닛 `pre-fetch.test.js`가 목록과 CSS 규칙, `@font-face`의 주소, 개인정보 처리방침의 목록을 비교한다.
+  - `js/app/fonts.js`: 고르면(`chooseFont`) 저장하고 동기화한 뒤 `applyFont`가 바로 `<html>`의 값을 바꾸고 그 글꼴을 뒤에서 받는다. 바꾸기 전과 받은 뒤(4초까지, `LOAD_WAIT_MS`)에 `font-size:before-change`, `font-size:change`를 보내 읽던 자리를 지킨다. 파일 글꼴은 그 역할의 굵기(`ROLE_WEIGHTS`, 화면 400-700, 본문 400)를 `document.fonts.load`로 모두 받는다. 오프라인으로 시작하면 `pre-fetch.js`가 받는 글꼴을 모두 꺼 두고, `initFonts`가 파일 글꼴의 굵기를 모두 서비스 워커의 글꼴 캐시에서 받으면 켠다. 하나라도 실패하면 꺼 둔다. 온라인으로 시작하면 고른 파일 글꼴의 굵기를 모두 받아 두고(실패했거나 지워진 파일을 다시 받는다), 쉬는 때에 고르지 않은 목록 글꼴의 파일을 글꼴 캐시에서 지운다(`dropUnchosenFontFiles`, 주소가 `cached`로 시작하는 것).
+  - 본문의 글꼴 기다림(ADR-101 §11): `renderChapter`, `renderPrologue`, 전례독서의 `commit`과 `commitOffice`가 본문을 `#app`에 붙인 바로 뒤에 `settleBodyFont()`를 호출한다. 그 글의 글자(`#app`의 `textContent`)에 드는 본문 글꼴의 면이 없으면 `#app[data-font-wait]`(투명)으로 두고 받는다. 0.8초(`BODY_FONT_WAIT_MS`)를 넘기면 `#app[data-body-font-fallback]`이 그 본문을 대체 목록으로 고정한다(`#app`에서 `font-family`를 다시 정한다. `body`가 정한 글꼴을 물려받기 때문이다). 다음 본문이나 글꼴을 고르면 푼다. 실패한 스타일시트는 기다리지 않는다(`pre-fetch.js`가 `data-state`에 적고, 그 글꼴을 고른 역할을 꺼짐으로 둔다). 오프라인으로 시작하면 스타일시트를 넣지 않고, 온라인이 되면(`online`) 꺼 둔 역할을 다시 `applyFont`한다. 받는 중에 또 고르면 처음 고르기 전에 잰 자리를 지킨다(`holdPlace`, `releasePlace`). 글꼴을 바꾸면 제목 줄을 다시 재고(`views.js`가 `font-size:change`를 듣는다), 열린 글자 패널은 고른 값을 맞춘다.
+  - 미리 받기: 조각 본문 글꼴이면 장을 그린 뒤 다음 장(같은 책)의 자료를 받아 그 글자의 조각을 쉬는 때에 받는다(`prefetchBodySlices`, `routing.js`). 데이터 절약과 2G 이하에서는 하지 않는다. 조각 화면 글꼴이면 앱을 연 뒤 쉬는 때에 `UI_CHARS`(앱의 화면 글의 한글)와 책 목록의 글자를 받는다. `UI_CHARS`는 유닛 `fonts.test.js`가 코드의 문자열(acorn으로 읽는다)과 `index.html`의 한글을 모두 담는지 본다. 빠졌으면 `node tests/unit/ui-chars.js`의 출력으로 바꾼다.
+  - 설정 「모양」의 「글자 크기」 다음에 「화면 글꼴」, 「본문 글꼴」의 선택 상자 둘(`makeFontRows`)과 그 아래의 안내(`.settings-font-note`, 선택 상자의 `aria-describedby`)가 있다. 글자 크기와 테마의 줄은 `makeFontSizeRow`, `makeThemeRow`로 나눠 글자 패널도 쓴다.
+  - 글자 단추(`.title-type-btn`, `aria-label` 「글자」)는 장 화면과 머리말 화면의 제목 줄에서 북마크 목록 단추 왼쪽에, 전례독서는 `.lect-bar-end`의 맨 앞(「오늘」 왼쪽)에 있다. 글자 패널(`#type-sheet`)은 휴대폰에서 내용만큼의 시트(높이 70%까지, 손잡이로 끌어 닫는다), 큰 화면에서 덮지 않는 떠 있는 오른쪽 패널이다(`sidePanel: { cover: false }`, `modal: false`). 본문 글꼴은 이름이 같은 라디오 단추 열두 개다(화살표 키로 옮긴다). Esc는 `app.js`의 차례에서 설정 패널 다음에 닫는다.
+  - e2e는 글꼴 CDN의 요청을 모두 막는다(`conftest.py`의 `FONT_CDN_URL`). `test_fonts.py`는 받는 동작을 이 기계의 DejaVu 파일로 답하고(늦춘 응답 포함) 본다.
 - **확인 창** (2026-12-23, ADR-095, 이슈 #1027과 #1039. 버전 3.0부터).
   - 로그아웃, 북마크의 삭제 확인과 알림(오프라인 저장 끄기, 캐시 초기화도 같은 창), 이미 저장된 북마크, 북마크 가져오기, 업데이트, 진단 정보 보내기, 입력 칸이 있는 북마크 저장(수정)과 새 폴더(폴더 수정)의 단추는 `.confirm-actions` 안의 `.confirm-btn`이다. 모양은 `--fill`(채움), `--outline`(테두리), `--danger`(삭제 색 테두리와 글자), `--text`(글자만)이다.
   - 휴대폰은 세로로 쌓고 폭을 채운다. 큰 화면(폭 700px 이상, 높이 600px 이상)과 가로로 든 휴대폰(가로 방향, 높이 500px 이하)은 가로 한 줄에 글자에 맞는 폭으로 오른쪽에 모으고, 창은 26rem이다.
@@ -184,6 +193,7 @@
 - ADR-095 「확인 창은 가운데의 한 모양이고, 단추를 세로로 쌓아 주된 동작을 맨 위에 둔다」(큰 화면과 가로로 든 휴대폰은 가로 한 줄에 주된 동작이 오른쪽 끝)
 - ADR-094 「프로필의 이름과 사진은 앱 안에서만 바꾸고, 기기마다의 프로필 파일로 동기화한다」(메뉴의 머리 줄, 프로필 편집, 로그아웃)
 - ADR-097 「큰 화면은 상단 바 아래에 제목 줄을 두고, 패널은 떠 있는 오른쪽 패널 하나로 연다」(떠 있는 오른쪽 패널과 두 열. 상단 바와 제목 줄은 `topics/routing.md`)
+- ADR-101 「화면 글꼴과 본문 글꼴을 따로 고르고, 고른 글꼴만 바깥 CDN에서 받는다」(설정의 두 줄, 글자 단추와 글자 패널, 오프라인의 글꼴)
 
 ## 확정 사실
 
@@ -193,7 +203,7 @@
   - 컴포넌트 규약: 그 컴포넌트의 `README.md`와 `preview.html`. 미리보기는 앱 화면을 복사해 만든 사본이라, 앱 코드를 고친 뒤 화면을 다시 복사해 바꾼다.
   - 브랜드 설명: `project/README.md`
   - 마지막에 `project/design-system.json`의 변경 기록(`lastChange`)을 고친다.
-- **웹 글꼴 Noto Sans KR은 굵기 400, 500, 700을 받는다**(2026-11-05, `index.html`). 목록에 없는 굵기는 가까운 굵기로 보인다. 600은 700으로 보이고, 500은 목록에 없으면 400으로 보여 차이가 사라진다. iOS와 macOS는 시스템 글꼴이라 지정한 굵기 그대로다.
+- **화면 글꼴은 굵기 400부터 700까지 모두 받는다**(2026-11-05에 Noto Sans KR의 400, 500, 700으로 정하고, 2026-12-23에 ADR-101 §2로 넓힘). 목록에 없는 굵기는 가까운 굵기로 보인다. 600은 700으로 보이고, 500은 목록에 없으면 400으로 보여 차이가 사라진다. 그래서 Google Fonts의 본고딕은 `wght@400..700`으로 청하고, 파일 글꼴은 그 글꼴에 있는 굵기를 모두 선언한다.
 - **`DESIGN.md`와 코드가 다르면 나중에 바뀐 쪽을 기준으로 보고, 다른 쪽을 그에 맞춘다**(사용자 결정 2026-10-23). 어느 쪽이 나중인지는 그 문단과 그 CSS 규칙을 고친 커밋 날짜로 판단한다(`git log -L`, `git log -S`).
 
 ## 함정
@@ -210,6 +220,7 @@
 **규칙:**
 - 글꼴 규칙은 **화면이 처음 그려지기 전(first paint)에 문서에 있어야** FOUT이 없다.
 - 글꼴의 미리 받기와 스타일시트 링크는 `crossorigin`이 같아야 한다. 다르면 브라우저가 스타일시트를 두 번 받는다.
+- 고른 글꼴의 스타일시트는 `js/pre-fetch.js`가 `<head>`에 넣는다(ADR-101 §2). 스크립트가 넣은 스타일시트는 첫 그리기를 막지 않으므로 `blocking="render"`를 붙이고(아는 브라우저만 막는다), 런치 스크린은 그 스타일시트를 받은 뒤 `document.fonts.ready`를 기다린다(`settings-ui.js`의 `_fontReadyPromise`). 그러지 않으면 `fonts.ready`가 글꼴 규칙을 알기 전에 끝난다.
 - 글꼴 전략은 **네트워크가 빠를 때와 느릴 때, 캐시에 글꼴이 있을 때와 없을 때**를 곱한 네 가지 조합으로 확인한다. 오프라인으로 다시 열어 한 줄 안에서 글꼴이 섞이지 않는지도 본다. DevTools의 네트워크 속도 제한(throttling)과 「캐시 비우고 강력 새로고침」으로 재현한다.
 - 관련 ADR은 `007-launch-screen-optimization.md`다(결정 5와 「검토한 대안」의 `display=optional`).
 
@@ -268,7 +279,7 @@ HTML 요소에 `hidden` 속성을 붙이면(`<button hidden>`) 화면에서 숨�
 
 ## 남은 일
 
-- **새 디자인의 구현**(2026-12-22 시작, 버전 3.0). 결정은 ADR-088, 값은 `docs/design/seasonal-visual-system.md`, 화면 구성과 고칠 ADR은 `docs/design/redesign-screens.md`에 있다. 시각 체계(#1008)에서 바탕, 다크 테마, 루브릭 색, 시작 화면을, 시작 페이지(#942)에서 홈의 바탕과 히어로, 탭 바의 여백(ADR-088 §7)을, 프로필의 1부(#939)에서 프로필 단추와 메뉴, 설정의 카드 목록(ADR-092)을, 2부에서 이름과 사진, 프로필 편집, 로그아웃, 드라이브 동기화, 개인정보 처리방침(ADR-094)을 구현했다. 「키보드 단축키」는 #1041에서 구현했다. 설정 줄의 아이콘(#999)과 글꼴 두 줄(#1014)은 남았다. 화면마다의 이슈는 화면 구성 문서의 제목에 적었다. 디자인 시스템 아티팩트(known-issues §22)는 버전 3.0의 디자인을 마칠 때 사용자의 승인을 받고 맞춘다.
+- **새 디자인의 구현**(2026-12-22 시작, 버전 3.0). 결정은 ADR-088, 값은 `docs/design/seasonal-visual-system.md`, 화면 구성과 고칠 ADR은 `docs/design/redesign-screens.md`에 있다. 시각 체계(#1008)에서 바탕, 다크 테마, 루브릭 색, 시작 화면을, 시작 페이지(#942)에서 홈의 바탕과 히어로, 탭 바의 여백(ADR-088 §7)을, 프로필의 1부(#939)에서 프로필 단추와 메뉴, 설정의 카드 목록(ADR-092)을, 2부에서 이름과 사진, 프로필 편집, 로그아웃, 드라이브 동기화, 개인정보 처리방침(ADR-094)을 구현했다. 「키보드 단축키」는 #1041에서 구현했다. 글꼴 두 줄과 글자 패널(#1014, ADR-101)도 구현했다. 설정 줄의 아이콘(#999)은 남았다. 화면마다의 이슈는 화면 구성 문서의 제목에 적었다. 디자인 시스템 아티팩트(known-issues §22)는 버전 3.0의 디자인을 마칠 때 사용자의 승인을 받고 맞춘다.
 
 - **iOS에서 화면 기준이 어긋난 동안 붙잡지 않는 것: 아래에서 올라오는 시트, 그 뒤의 어두운 막, 가운데 대화상자**(2026-12-11, 사용자 결정). 어긋난다는 제보가 오면 고친다. 그전에는 고치지 않는다.
   - 경위: 상단 바와 하단 막대를 붙잡는 보정은 2026-12-11에 `tabbar.js`에서 `bars.js`로 옮겼다(사용자 결정 2026-12-11, `pending-decisions.md`의 옛 1-1, 원장 `docs/changes/2026-12-11-viewport-shift-to-bars.md`). 같은 길이로 다른 고정 요소도 보정하는 일은 하지 않기로 했다. 이 버그로 보고된 것은 상단 바, 탭 바, 큰 화면의 오디오 바뿐이고(known-issues §88과 known-issues §93), 다른 요소가 어긋났다는 보고는 없다.

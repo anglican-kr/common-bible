@@ -1573,7 +1573,7 @@ FAKE_WAKE_LOCK = """
 """
 NO_WAKE_LOCK = "delete Navigator.prototype.wakeLock;"
 KEEP_AWAKE_INFO = "마지막으로 사용한 뒤 정한 시간 동안 화면이 꺼지지 않게 합니다. 배터리를 더 빨리 소모합니다."
-APPEARANCE_LABELS = ["글자 크기", "테마", "절기에 맞춰 바탕색 적용"]
+APPEARANCE_LABELS = ["글자 크기", "화면 글꼴", "본문 글꼴", "테마", "절기에 맞춰 바탕색 적용"]   # 글꼴 두 행은 글자 크기 다음(ADR-101 §6)
 
 
 def _appearance_labels(page, root):
