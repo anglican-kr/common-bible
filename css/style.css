@@ -236,8 +236,7 @@
   --switch-off-track: #d6d2cc;
   --switch-m3-outline: #79747e;
   --switch-m3-off-thumb: #79747e;
-  --switch-desktop-off-track: #cdcdd5;
-  --switch-desktop-outline: #b5b5be;
+  --switch-android-off-track: #cdcdd5;
 }
 /* The large layout's reading column is 44rem: 792px at the default 18px, 760px of text, about 42 letters a line (user
    decision 2026-12-23, issue #1052, ADR-055 §2). The phone, upright or turned, keeps 40rem. */
@@ -286,8 +285,7 @@
   --switch-off-track: #57555f;
   --switch-m3-outline: #938f99;
   --switch-m3-off-thumb: #cfcad6;
-  --switch-desktop-off-track: #4b4953;
-  --switch-desktop-outline: #65626d;
+  --switch-android-off-track: #4b4953;
 }
 
 /* ── 절기의 바탕 (ADR-088 §1, §2, 값은 DESIGN.md §2) ──
@@ -3224,11 +3222,11 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 }
 /* 「해 질 때 저녁기도」 and 「오프라인 저장」 (#1048): the text sits in the name's cell, so a long one (a failure, 320px)
    makes the cell taller. The switch stays on the name's first line, as when the text went across the row below: the
-   line is the label's font size × --leading-relaxed, and the switch (31-32px, the os-* rules) is centred on it. */
+   line is the label's font size × --leading-relaxed, and the switch (--switch-h, 28px or Android's 32px) is centred on it. */
 .sunset-row .switch,
 .offline-row .switch {
   align-self: start;
-  margin-top: max(0px, calc((var(--font-base) * var(--leading-relaxed) - 31px) / 2));
+  margin-top: max(0px, calc((var(--font-base) * var(--leading-relaxed) - var(--switch-h)) / 2));
 }
 .offline-caption { line-height: var(--leading-normal); }
 .offline-caption--warn { color: var(--danger-text); }
@@ -3255,12 +3253,16 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 .offline-progress--paused::-webkit-progress-value { background: var(--text-tertiary); }
 .offline-progress--paused::-moz-progress-bar { background: var(--text-tertiary); }
 
-/* Switch shell, sized per OS below. The input is an invisible overlay that keeps native focus and checked
-   semantics; the track and thumb draw the switch. */
+/* Switch shell. The input is an invisible overlay that keeps native focus and checked semantics; the track and thumb
+   draw the switch. iOS and PC share one look, iOS 26's (#1070); Android keeps Material 3 (below). */
 .switch {
+  --switch-w: 63px;
+  --switch-h: 28px;
   position: relative;
   display: inline-block;
   flex-shrink: 0;
+  width: var(--switch-w);
+  height: var(--switch-h);
   /* Nudge down so a single-line label optically centres against the switch. */
   margin-top: 0.05rem;
 }
@@ -3273,7 +3275,8 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   margin: 0;
   opacity: 0;
   cursor: pointer;
-  z-index: 1;
+  /* Over the thumb, which sits over the track's marks. */
+  z-index: 2;
 }
 
 .switch-track {
@@ -3287,8 +3290,9 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 
 .switch-thumb {
   position: absolute;
+  z-index: 1;
   background: #fff;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   transition: transform var(--duration-base) ease, width var(--duration-base) ease, height var(--duration-base) ease, background var(--duration-base) ease;
 }
 
@@ -3301,26 +3305,61 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   outline-offset: 2px;
 }
 
-/* iOS: UISwitch look. */
-.os-ios .switch { width: 51px; height: 31px; }
-.os-ios .switch-track { border-radius: var(--radius-pill); }
-.os-ios .switch-thumb {
+/* iOS and PC (#1070, iOS 26): a 63×28 pill with a 38×24 pill thumb 2px in; the thumb travels 21px. 「I」 on the left
+   of the on track and 「O」 on the right of the off track, as iOS's 「On/Off Labels」 draws them, always shown (사용자 결정
+   2026-12-24): the thumb covers the other one. Lines and a ring, not letters, so a chosen font (#1058) can't reshape
+   them. They are part of the aria-hidden track; the state is the input's aria-checked. */
+:is(.os-ios, .os-desktop) .switch-thumb {
   top: 2px;
   left: 2px;
-  width: 27px;
-  height: 27px;
+  width: 38px;
+  height: 24px;
   box-shadow: var(--shadow-1);
 }
-.os-ios .switch-input:checked + .switch-track .switch-thumb {
-  transform: translateX(20px);
+:is(.os-ios, .os-desktop) .switch-input:checked + .switch-track .switch-thumb {
+  transform: translateX(21px);
+}
+:is(.os-ios, .os-desktop) .switch-track::before,
+:is(.os-ios, .os-desktop) .switch-track::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+/* 「I」: 1.5×10px, centred 14px from the left. --on-solid on --accent: 10.6:1 light, 8.0:1 dark. */
+:is(.os-ios, .os-desktop) .switch-track::before {
+  left: 13.25px;
+  width: 1.5px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--on-solid);
+}
+/* 「O」: a 9px ring of 1.5px, centred 14px from the right. --text-secondary on --switch-off-track: 4.9:1 light, 3.3:1 dark. */
+:is(.os-ios, .os-desktop) .switch-track::after {
+  right: 9.5px;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: 50%;
+}
+/* Pressed: the thumb stretches toward the middle, as iOS's does; checked keeps its right edge. */
+:is(.os-ios, .os-desktop) .switch-input:active + .switch-track .switch-thumb { width: 44px; }
+:is(.os-ios, .os-desktop) .switch-input:checked:active + .switch-track .switch-thumb { transform: translateX(15px); }
+/* PC: the pointer over a switch darkens (dark: lightens) its track a little; the thumb stays white. */
+@media (hover: hover) {
+  .os-desktop .switch:hover .switch-track {
+    box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text) 8%, transparent);
+  }
 }
 
 /* Android: Material 3 Expressive. The cubic-bezier gives the slide a small spring overshoot; the track stays a
-   pill (M3E shape morphing does not apply to Switch). */
-.os-android .switch { width: 52px; height: 32px; }
+   pill (M3E shape morphing does not apply to Switch). No marks: Material's off state already differs in shape (an
+   outlined track and a grey thumb), not only in colour (#1070). */
+.os-android .switch { --switch-w: 52px; --switch-h: 32px; }
 .os-android .switch-track {
   border-radius: var(--radius-xl);
-  background: var(--switch-desktop-off-track);
+  background: var(--switch-android-off-track);
   border: 1.5px solid var(--switch-m3-outline);
 }
 .os-android .switch-thumb {
@@ -3344,38 +3383,26 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   background: #fff;
 }
 
-/* Desktop: OFF keeps the M3 grey thumb so the toggle reads as a switch, not an indicator dot. */
-.os-desktop .switch { width: 52px; height: 32px; }
-.os-desktop .switch-track {
-  border-radius: var(--radius-xl);
-  background: var(--switch-desktop-off-track);
-  border: 1px solid var(--switch-desktop-outline);
-}
-.os-desktop .switch-thumb {
-  top: 50%;
-  left: 0;
-  width: 20px;
-  height: 20px;
-  transform: translate(5px, -50%);
-  background: var(--switch-m3-off-thumb);
-  box-shadow: var(--shadow-1);
-}
-.os-desktop .switch-input:checked + .switch-track {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.os-desktop .switch-input:checked + .switch-track .switch-thumb {
-  transform: translate(26px, -50%);
-  background: #fff;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .switch-track,
   .switch-thumb,
-  .os-android .switch-thumb,
-  .os-desktop .switch-thumb {
+  .os-android .switch-thumb {
     transition: none;
   }
+}
+
+/* Forced colours (Windows high contrast) would paint the track and the thumb with the page colour and lose the switch:
+   draw it in system colours, the on track in Highlight. */
+@media (forced-colors: active) {
+  .switch-track,
+  .switch-thumb { forced-color-adjust: none; }
+  .switch-track { background: Canvas; border: 1px solid ButtonText; }
+  .switch-thumb { background: ButtonText; box-shadow: none; }
+  .switch-input:checked + .switch-track { background: Highlight; border-color: Highlight; }
+  .switch-input:checked + .switch-track .switch-thumb { background: HighlightText; }
+  :is(.os-ios, .os-desktop) .switch-track::before { background: HighlightText; }
+  :is(.os-ios, .os-desktop) .switch-track::after { border-color: ButtonText; }
+  .switch-input:focus-visible + .switch-track { outline-color: Highlight; }
 }
 
 #page-title {
