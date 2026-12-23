@@ -218,7 +218,10 @@ test("글꼴: 목록에 없는 값과 그 역할에 없는 글꼴은 처음 값�
 });
 
 test("글꼴: 오프라인으로 시작하면 받는 글꼴은 대체 목록으로 그린다(파일 글꼴은 앱이 받아 둔 파일을 확인한 뒤 바꾼다)", () => {
-  const sliced = run({ onLine: false, storage: {} }).attrs;
+  const offline = run({ onLine: false, storage: {} });
+  // 꺼진 글꼴은 이름이 규칙에 없어 스타일시트를 넣지 않는다(서비스 워커가 실패시키고, 런치 스크린이 그것을 기다렸다)
+  assert.deepStrictEqual(offline.links, []);
+  const sliced = offline.attrs;
   assert.ok("data-body-font-off" in sliced, "a sliced font mixes the kept slices with the system font offline (ADR-001)");
   assert.ok(!("data-ui-font-off" in sliced), "the system font is the device's");
   const file = run({ onLine: false, storage: { "bible-body-font": "suit", "bible-ui-font": "suit" } }).attrs;

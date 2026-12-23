@@ -117,6 +117,8 @@ export interface FontChoice {
 /** js/pre-fetch.js가 `window.fontCatalog`에 둔 목록과 도구. */
 export interface FontCatalog {
   list: ReadonlyArray<FontChoice>;
+  /** 목록에서 뺀 글꼴(`KOPUB_ON`)까지 모든 글꼴의 파일 주소가 시작하는 곳. 글꼴 캐시에서 고르지 않은 글꼴의 파일을 지울 때 쓴다. */
+  cachedPrefixes: string[];
   fontFor: (role: FontRole, stored: string | null) => FontChoice;
   addFontSheet: (sheet: string) => HTMLLinkElement | null;
   markFont: (role: FontRole, font: FontChoice, off: boolean) => void;

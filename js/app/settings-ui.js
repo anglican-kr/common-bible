@@ -336,7 +336,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // The Google Fonts stylesheet of the chosen font is put in by js/pre-fetch.js (ADR-101 §2), so it does not hold the
     // first paint: wait for it before asking for the fonts, or `fonts.ready` settles before its faces are known.
     const sheets = [...document.querySelectorAll("link[data-font-sheet]")].map((link) => (
-      /** @type {HTMLLinkElement} */ (link).sheet ? Promise.resolve() : new Promise((resolve) => {
+      /** @type {HTMLLinkElement} */ (link).sheet || link.hasAttribute("data-state") ? Promise.resolve() : new Promise((resolve) => {
         link.addEventListener("load", resolve, { once: true });
         link.addEventListener("error", resolve, { once: true });
       })));

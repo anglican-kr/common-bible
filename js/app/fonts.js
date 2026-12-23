@@ -46,9 +46,14 @@ function offlineNoteFor(role, font) {
   return font.kind === "file" && isOff(role) ? OFFLINE_NOTE : null;
 }
 
-/** The characters on the page now, once each: the slices a sliced font needs to draw them. @returns {string} */
-function pageChars() {
-  return [...new Set(document.body?.textContent ?? "")].join("") || "가";
+/**
+ * The characters a role draws now, once each: the slices a sliced font needs. The body font draws the text of #app; the
+ * screen font the whole page.
+ * @param {FontRole} role @returns {string}
+ */
+function pageChars(role) {
+  const root = role === "body" ? document.getElementById("app") : document.body;
+  return [...new Set(root?.textContent ?? "")].join("") || "가";
 }
 
 /** @param {HTMLLinkElement} link @returns {Promise<void>} once it came or failed (js/pre-fetch.js writes `data-state`) */
@@ -81,14 +86,32 @@ async function loadFont(role, font) {
     window.fontCatalog.addFontSheet(font.sheet);
     const link = document.querySelector(`link[data-font-sheet="${font.sheet}"]`);
     if (link instanceof HTMLLinkElement) await sheetLoaded(link);
-    await document.fonts.load(`400 1em "${font.family}"`, pageChars());
+    await document.fonts.load(`400 1em "${font.family}"`, pageChars(role));
     return;
   }
-  await Promise.all(ROLE_WEIGHTS[role].map((w) => document.fonts.load(`${w} 1em "${font.family}"`, "가")));
+  // A face that failed rejects the promise in Chromium; to stay right where an engine resolves instead, every face must be loaded
+  const faces = await Promise.all(ROLE_WEIGHTS[role].map((w) => document.fonts.load(`${w} 1em "${font.family}"`, "가")));
+  if (faces.some((list) => !list.length || list.some((f) => f.status !== "loaded"))) throw new Error(`${font.family}: not every weight loaded`);
 }
 
 /** The last apply for each role: an older one still loading gives way to it. @type {Record<FontRole, number>} */
 const _applySeq = { ui: 0, body: 0 };
+/**
+ * A place held from a `font-size:before-change` whose `font-size:change` has not been sent (a font still loading). A
+ * second choice made meanwhile keeps that hold, measured before the first switch, and sends the change when it is done.
+ */
+let _holding = 0;
+
+/** Hold the reading place before a switch (once, while an earlier one still waits). */
+function holdPlace() {
+  if (_holding++ === 0) window.dispatchEvent(new Event("font-size:before-change"));
+}
+/** Put the place back after the last pending switch, and tell the title row and the panel that the font changed. */
+function releasePlace() {
+  if (_holding > 0 && --_holding > 0) return;
+  _holding = 0;
+  window.dispatchEvent(new Event("font-size:change"));
+}
 
 /**
  * Draw a role in a font. Online it switches at once and downloads in the background (사용자 결정 2026-12-23: the picker
@@ -110,23 +133,23 @@ async function applyFont(role, font) {
     }
     if (seq !== _applySeq[role]) return;
     if (same && ok) return;
-    window.dispatchEvent(new Event("font-size:before-change"));
+    holdPlace();
     window.fontCatalog.markFont(role, font, !ok);
     if (role === "body") releaseBodyFallback();
-    window.dispatchEvent(new Event("font-size:change"));
+    releasePlace();
     return;
   }
   if (same) {
     loadFont(role, font).catch(() => { /* the fallback until the file arrives */ });
     return;
   }
-  window.dispatchEvent(new Event("font-size:before-change"));
+  holdPlace();
   window.fontCatalog.markFont(role, font, false);
   // The body shown now follows the font just chosen, as it arrives (사용자 결정 2026-12-23), not the fallback it was held in
   if (role === "body") releaseBodyFallback();
   // A host that does not answer leaves the browser's own fallback; the place is put back all the same.
   await within(loadFont(role, font).catch(() => {}), LOAD_WAIT_MS);
-  if (seq === _applySeq[role]) window.dispatchEvent(new Event("font-size:change"));
+  releasePlace();
   dropUnchosenFontFiles();
 }
 
@@ -148,10 +171,10 @@ function chooseFont(role, id) {
  */
 async function dropUnchosenFontFiles() {
   if (navigator.onLine === false || typeof caches === "undefined") return;
-  const { list } = window.fontCatalog;
   const chosen = [window.appStorage.loadFontChoice("ui"), window.appStorage.loadFontChoice("body")];
   const keep = chosen.map((f) => f.cached).filter((p) => !!p);
-  const known = list.map((f) => f.cached).filter((p) => !!p);
+  // Fonts taken off the list (KoPub without approval) too, so their kept files go as well
+  const known = window.fontCatalog.cachedPrefixes;
   try {
     const cache = await caches.open(FONT_CACHE);
     for (const req of await cache.keys()) {
@@ -178,6 +201,13 @@ function initFonts() {
   whenIdle(() => {
     dropUnchosenFontFiles();
     prefetchScreenSlices();
+  });
+  // Back online after an offline start: a role left in the fallback (a sliced font, a file font short of a weight) gets
+  // its font now rather than at the next launch.
+  window.addEventListener("online", () => {
+    for (const role of /** @type {FontRole[]} */ (["ui", "body"])) {
+      if (isOff(role)) applyFont(role, window.appStorage.loadFontChoice(role));
+    }
   });
 }
 

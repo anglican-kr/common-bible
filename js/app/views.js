@@ -556,6 +556,8 @@ function applyTitleCompactness() {
     // On a phone the title row keeps its size when a web font arrives late, so the observer above does not see it — and
     // the first measure, made with the fallback font, can leave a chapter title too wide for its row. Measure again.
     document.fonts?.addEventListener?.("loadingdone", () => applyTitleCompactness());
+    // A font chosen in settings or the 글자 panel (fonts.js) may already be loaded, or be the device's: no `loadingdone`.
+    window.addEventListener("font-size:change", () => applyTitleCompactness());
   }
 
   // The date bar's month or date (ADR-062 §4) is fitted right away as well: drawn at its longest, it would overflow its cell for a frame.

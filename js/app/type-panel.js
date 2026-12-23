@@ -29,6 +29,8 @@ function typeSheetOverlay() {
     sidePanel: { cover: false },
     ariaExpanded: ".title-type-btn",
     initialFocus: () => document.getElementById("type-sheet-close"),
+    // The title row was drawn again while the panel stayed open (the lectionary's row on a layout change): the new button
+    returnFocusFallback: () => /** @type {HTMLElement | null} */ (Array.from(document.querySelectorAll(".title-type-btn")).find((b) => b.getClientRects().length > 0) ?? null),
     onOpen: () => {
       if (typeCloseTimer) { clearTimeout(typeCloseTimer); typeCloseTimer = null; }
       sheet.classList.remove("type-sheet-closing");
@@ -135,6 +137,21 @@ function closeTypePanel() {
   return true;
 }
 window.closeTypePanel = closeTypePanel;
+
+// A font that changed while the panel is open (another device's, through sync) shows as the checked one, and its note.
+window.addEventListener("font-size:change", () => {
+  if (!typeOverlay?.isOpen) return;
+  const id = window.appStorage.loadFontChoice("body").id;
+  for (const input of document.querySelectorAll("#type-sheet input[name=type-body-font]")) {
+    if (input instanceof HTMLInputElement) input.checked = input.value === id;
+  }
+  const note = document.getElementById("type-font-note");
+  if (note) {
+    const text = offlineNoteFor("body", window.appStorage.loadFontChoice("body"));
+    note.textContent = text ?? "";
+    note.hidden = !text;
+  }
+});
 
 /**
  * The 글자 button at the title row's end, before the bookmark list button (ADR-101 §6): a small and a large 「가」.

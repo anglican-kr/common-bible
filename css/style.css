@@ -6809,7 +6809,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.type-font-name { min-width: 0; overflow-wrap: anywhere; }
+.type-font-name { min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .type-font-note,
 .settings-font-note {
   margin: var(--space-2) 0 0;

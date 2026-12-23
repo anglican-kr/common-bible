@@ -102,7 +102,7 @@ try {
  * false로 바꾼다: 목록과 설정에서 사라지고, 이미 고른 기기는 처음 값으로 그린다.
  */
 const KOPUB_ON = true;
-const FONT_CATALOG = /** @type {import("./types.js").FontChoice[]} */ ([
+const FONT_ALL = /** @type {import("./types.js").FontChoice[]} */ ([
   { id: "system", family: null, name: "시스템 글꼴", group: "system", ui: true, kind: "system" },
   { id: "noto-serif", family: "Noto Serif KR", name: "본명조", group: "serif", ui: false, kind: "sliced", sheet: "Noto+Serif+KR:wght@400..700", cached: "https://fonts.gstatic.com/s/notoserifkr/" },
   { id: "gowun-batang", family: "Gowun Batang", name: "고운바탕", group: "serif", ui: false, kind: "sliced", sheet: "Gowun+Batang:wght@400;700", cached: "https://fonts.gstatic.com/s/gowunbatang/" },
@@ -115,7 +115,8 @@ const FONT_CATALOG = /** @type {import("./types.js").FontChoice[]} */ ([
   { id: "nanum-square-neo", family: "NanumSquareNeo", name: "나눔스퀘어 네오", group: "sans", ui: true, kind: "file", cached: "https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/" },
   { id: "kopub-dotum", family: "KoPub Dotum", name: "KoPub 돋움 2.0", group: "sans", ui: true, kind: "file", cached: "https://cdn.jsdelivr.net/gh/projectnoonnu/2507-1@1.0/KoPubDotum" },
   { id: "suit", family: "SUIT", name: "스위트", group: "sans", ui: true, kind: "file", cached: "https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@v2.0.5/" },
-]).filter((f) => KOPUB_ON || !f.id.startsWith("kopub-"));
+]);
+const FONT_CATALOG = FONT_ALL.filter((f) => KOPUB_ON || !f.id.startsWith("kopub-"));
 /** The first values: the device's font on screen, 본명조 for the text (사용자 결정 2026-12-23). */
 const DEFAULT_UI_FONT = "system";
 const DEFAULT_BODY_FONT = "noto-serif";
@@ -143,11 +144,11 @@ function addFontSheet(sheet) {
   const href = `https://fonts.googleapis.com/css2?family=${sheet}&display=swap`;
   if (document.querySelector(`link[data-font-sheet="${sheet}"]`)) return null;
   if (!document.querySelector("link[data-font-preconnect]")) {
-    for (const [origin, cors] of /** @type {const} */ ([["https://fonts.googleapis.com", false], ["https://fonts.gstatic.com", true]])) {
+    for (const origin of ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]) {
       const pre = document.createElement("link");
       pre.rel = "preconnect";
       pre.href = origin;
-      if (cors) pre.crossOrigin = "";
+      pre.crossOrigin = "";
       pre.setAttribute("data-font-preconnect", "");
       document.head.appendChild(pre);
     }
@@ -156,6 +157,8 @@ function addFontSheet(sheet) {
   link.rel = "stylesheet";
   link.href = href;
   link.setAttribute("data-font-sheet", sheet);
+  // Without credentials, as the font files themselves: Google Fonts answers CORS, and no cookie goes with the request
+  link.crossOrigin = "";
   // A script-inserted stylesheet does not hold the first paint as index.html's link did (pitfalls §8): where the browser
   // knows `blocking`, it does again; elsewhere the launch screen waits for it (settings-ui.js `_fontReadyPromise`).
   link.setAttribute("blocking", "render");
@@ -187,7 +190,7 @@ function markFont(role, font, off) {
   else root.removeAttribute(`data-${role}-font-off`);
 }
 
-window.fontCatalog = { list: FONT_CATALOG, fontFor, addFontSheet, markFont, keys: FONT_KEYS, defaults: { ui: DEFAULT_UI_FONT, body: DEFAULT_BODY_FONT } };
+window.fontCatalog = { list: FONT_CATALOG, cachedPrefixes: FONT_ALL.map((f) => f.cached).filter((p) => !!p).map(String), fontFor, addFontSheet, markFont, keys: FONT_KEYS, defaults: { ui: DEFAULT_UI_FONT, body: DEFAULT_BODY_FONT } };
 
 try {
   const offline = navigator.onLine === false;
@@ -196,7 +199,8 @@ try {
     try { stored = localStorage.getItem(FONT_KEYS[role]); } catch { /* storage blocked: the first values */ }
     const font = fontFor(role, stored);
     markFont(role, font, offline);
-    if (font.sheet) addFontSheet(font.sheet);
+    // Offline the off rules do not name the font, so its stylesheet (which the service worker fails) is not put in
+    if (font.sheet && !offline) addFontSheet(font.sheet);
   }
 } catch { /* the stylesheet's first values */ }
 
