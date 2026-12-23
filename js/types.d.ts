@@ -31,6 +31,8 @@ export interface BookmarkTreeBookmark {
   label?: string;
   note?: string;
   name?: string;
+  /** The verse being read when the ribbon saved this whole chapter; the list opens there (`?at=`, ADR-096 §2). */
+  at?: number;
   createdAt?: number;
   updatedAt?: number;
   children?: BookmarkTreeNode[];
@@ -61,6 +63,7 @@ export interface SyncFlatItem {
   color?: string;
   label?: string;
   note?: string;
+  at?: number;
   createdAt?: number;
   updatedAt?: number;
   expanded?: boolean;

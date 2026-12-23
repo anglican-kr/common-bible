@@ -1261,10 +1261,10 @@ test('_resolveSwipeRelease: reversing from the opposite panel cannot commit at t
 // ── BOOKMARK_HREF loader ─────────────────────────────────────────────────────
 
 function loadBookmarkHref() {
-  const ctx = { Object, Array, String, console, Error };
+  const ctx = { Object, Array, String, Number, console, Error };
   vm.createContext(ctx);
   vm.runInContext(extractBlock("BOOKMARK_HREF", BOOKMARK_CORE_SOURCE), ctx, { filename: "bookmark-core.js" });
-  return { _bookmarkHref: ctx._bookmarkHref, _buildSharePayload: ctx._buildSharePayload };
+  return { _bookmarkHref: ctx._bookmarkHref, _bookmarkPath: ctx._bookmarkPath, _buildSharePayload: ctx._buildSharePayload };
 }
 
 const LEGACY_BOOKS = [
@@ -1344,7 +1344,7 @@ function loadBookmarkLegacy({ stored = [], books = LEGACY_BOOKS, booksCached = t
 // block first to satisfy that dependency in the same vm context.
 
 function loadBookmarkActive() {
-  const ctx = { Object, Array, String, console, Error };
+  const ctx = { Object, Array, String, Number, console, Error };
   vm.createContext(ctx);
   vm.runInContext(
     extractBlock("BOOKMARK_HREF", BOOKMARK_CORE_SOURCE) + "\n" + extractBlock("BOOKMARK_ACTIVE", BOOKMARK_CORE_SOURCE),
@@ -1376,6 +1376,32 @@ test("_bookmarkHref: explicit verseSpec appends /:verseSpec", () => {
 test("_bookmarkHref: comma-list verseSpec preserved verbatim", () => {
   const h = loadBookmarkHref();
   assert.equal(h._bookmarkHref({ bookId: "rom", chapter: 8, verseSpec: "1,3-5,9" }), "/rom/8/1,3-5,9");
+});
+
+// ADR-096 §2: 리본으로 저장한 장 전체 북마크는 보던 절로 연다. 공유 주소와 「지금 보는 북마크」의 비교는 경로만 본다.
+test("_bookmarkHref: a whole chapter with `at` opens at that verse (?at=); a verse bookmark or a bad value does not", () => {
+  const h = loadBookmarkHref();
+  assert.equal(h._bookmarkHref({ bookId: "gen", chapter: 1, verseSpec: "all", at: 12 }), "/gen/1?at=12");
+  assert.equal(h._bookmarkHref({ bookId: "gen", chapter: 1, verseSpec: "3", at: 12 }), "/gen/1/3");
+  for (const at of [0, -1, 1.5, "12", null, Number.NaN, 2 ** 60]) {
+    assert.equal(h._bookmarkHref({ bookId: "gen", chapter: 1, verseSpec: "all", at }), "/gen/1", String(at));
+  }
+  assert.equal(h._bookmarkPath({ bookId: "gen", chapter: 1, verseSpec: "all", at: 12 }), "/gen/1");
+});
+
+test("_buildSharePayload: the verse it was being read at stays out of a shared link", () => {
+  const h = loadBookmarkHref();
+  assert.equal(h._buildSharePayload([{ label: "창세 1장", bookId: "gen", chapter: 1, verseSpec: "all", at: 12 }]).url,
+    "https://bible.anglican.kr/gen/1");
+  assert.ok(!h._buildSharePayload([
+    { label: "가", bookId: "gen", chapter: 1, verseSpec: "all", at: 12 },
+    { label: "나", bookId: "gen", chapter: 2, verseSpec: "all", at: 3 },
+  ]).text.includes("?at="));
+});
+
+test("_isActiveBookmark: a bookmark with `at` is the screen's on its chapter path", () => {
+  const a = loadBookmarkActive();
+  assert.equal(a._isActiveBookmark({ bookId: "gen", chapter: 1, verseSpec: "all", at: 12 }, "/gen/1"), true);
 });
 
 test("_bookmarkHref: chapter zero (theoretical) → /:bookId/0", () => {
@@ -2138,4 +2164,78 @@ test("sortBookmarkNodes: 'title' with desc direction → Z→A, folders still fi
   ];
   // folders desc (나, 가) before bookmarks desc (다, 가)
   assert.deepEqual(idsOf(h.sortBookmarkNodes(nodes)), ["f-b", "f-a", "b-c", "b-a"]);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BOOKMARK_RIBBON 블록: 리본이 채워지는 조건과 해제, 되돌리기(ADR-096 §1, §3)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function loadBookmarkRibbon() {
+  const ctx = { Object, Array, Set, String, Number, JSON, Math, console, Error };
+  vm.createContext(ctx);
+  vm.runInContext(
+    "function loadBookmarks() { return []; }\n" + extractBlock("BOOKMARK_QUERY", BOOKMARK_CORE_SOURCE) + "\n" +
+      extractBlock("BOOKMARK_RIBBON", BOOKMARK_CORE_SOURCE),
+    ctx, { filename: "bookmark-core.js" },
+  );
+  return ctx;
+}
+const ribbonStore = () => [
+  { type: "bookmark", id: "top1", bookId: "gen", chapter: 1, verseSpec: "all", label: "창세 1장", note: "", createdAt: 1 },
+  { type: "folder", id: "f1", name: "대림", children: [
+    { type: "bookmark", id: "in1", bookId: "exod", chapter: 2, verseSpec: "all", label: "출애 2장", note: "", createdAt: 2 },
+    { type: "bookmark", id: "in2", bookId: "gen", chapter: 1, verseSpec: "all", label: "다시 저장", note: "메모", at: 9, createdAt: 3 },
+    { type: "bookmark", id: "in3", bookId: "gen", chapter: 1, verseSpec: "3-5", label: "창세 1:3-5", note: "", createdAt: 4 },
+  ], expanded: false },
+  { type: "bookmark", id: "top2", bookId: "lev", chapter: 1, verseSpec: "all", label: "레위 1장", note: "", createdAt: 5 },
+];
+const ribbonIds = (store) => JSON.parse(JSON.stringify(store)).map((n) => (n.type === "folder" ? [n.id, n.children.map((c) => c.id)] : n.id));
+
+test("chapterWholeBookmarks: the chapter's whole-chapter bookmarks in list order — verse bookmarks are not", () => {
+  const r = loadBookmarkRibbon();
+  assert.deepEqual(r.chapterWholeBookmarks(ribbonStore(), "gen", 1).map((b) => b.id), ["top1", "in2"]);
+  assert.deepEqual(r.chapterWholeBookmarks(ribbonStore(), "gen", 2).map((b) => b.id), []);
+});
+
+test("removeBookmarksWithPlaces + restoreBookmarkPlaces: all of them come back in the same folder, index, name and note", () => {
+  const r = loadBookmarkRibbon();
+  const store = ribbonStore();
+  const places = r.removeBookmarksWithPlaces(store, ["top1", "in2"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(places)).map((p) => [p.node.id, p.parentId, p.index]), [["top1", null, 0], ["in2", "f1", 1]]);
+  assert.deepEqual(ribbonIds(store), [["f1", ["in1", "in3"]], "top2"]);
+  assert.equal(r.restoreBookmarkPlaces(store, places), 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(store)), ribbonStore());
+});
+
+test("restoreBookmarkPlaces: a folder gone since gives the top level's end; an id already back is not added twice", () => {
+  const r = loadBookmarkRibbon();
+  const store = ribbonStore();
+  const places = r.removeBookmarksWithPlaces(store, ["top1", "in2"]);
+  store.splice(0, 1);                                   // 폴더 f1을 지웠다
+  store.unshift({ type: "bookmark", id: "top1", bookId: "gen", chapter: 1, verseSpec: "all", label: "동기화로 돌아옴", note: "" });
+  assert.equal(r.restoreBookmarkPlaces(store, places), 1);
+  assert.deepEqual(ribbonIds(store), ["top1", "top2", "in2"]);
+  assert.equal(store[0].label, "동기화로 돌아옴", "이미 있는 사본은 그대로다");
+  assert.equal(store[2].at, 9);
+});
+
+test("restoreBookmarkPlaces: an index past the folder's end (items removed meanwhile) goes to its end", () => {
+  const r = loadBookmarkRibbon();
+  const store = ribbonStore();
+  const places = r.removeBookmarksWithPlaces(store, ["top2"]);
+  store.splice(0, 2);
+  r.restoreBookmarkPlaces(store, places);
+  assert.deepEqual(ribbonIds(store), ["top2"]);
+});
+
+test("removeBookmarksWithPlaces: the places are copies — changing the store later does not change what comes back", () => {
+  const r = loadBookmarkRibbon();
+  const store = ribbonStore();
+  const places = r.removeBookmarksWithPlaces(store, ["top1"]);
+  places[0].node.label = "그대로";
+  const again = ribbonStore();
+  const p2 = r.removeBookmarksWithPlaces(again, ["top1"]);
+  r.restoreBookmarkPlaces(again, p2);
+  again[0].label = "바뀜";
+  assert.equal(p2[0].node.label, "창세 1장");
 });

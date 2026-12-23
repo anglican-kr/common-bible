@@ -431,8 +431,10 @@ function _contentKey(node) {
   // createdAt/updatedAt are content: include them so an edit that bumps only
   // updatedAt (e.g. a no-op re-save) still bumps _u and therefore syncs. Without
   // this, "수정한 날짜" could change locally yet never propagate after merge.
-  const { id, type, name, bookId, chapter, vref, verseSpec, color, label, note, createdAt, updatedAt } = node;
-  return JSON.stringify({ id, type, name, bookId, chapter, vref, verseSpec, color, label, note, createdAt, updatedAt });
+  // `at` (the verse the ribbon saved a chapter at, ADR-096 §2) is content too: two copies that differ only there are two
+  // versions. Older builds leave it out of this key but keep the field (_flattenTree, bookmarkTreeFromFlat).
+  const { id, type, name, bookId, chapter, vref, verseSpec, color, label, note, at, createdAt, updatedAt } = node;
+  return JSON.stringify({ id, type, name, bookId, chapter, vref, verseSpec, color, label, note, at, createdAt, updatedAt });
 }
 
 // The _order values for one list of siblings, in display order. `stored[i]` is that sibling's stored _order if it sat
