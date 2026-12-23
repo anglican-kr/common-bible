@@ -172,7 +172,8 @@ def test_Esc는_열린_타이머_고르기를_먼저_접는다(browser):
 
 def test_다른_장으로_가도_떠_있고_장_화면을_떠나면_사라진다(browser):
     ctx, page = _open(browser)
-    page.locator(".chapter-nav a").last.click()
+    # 큰 화면에는 장 끝의 링크가 없고 제목 줄의 ›로 간다(ADR-099 §1)
+    page.locator('#page-title .title-step[data-dir="next"]').click()
     page.wait_for_function("() => location.pathname === '/gen/2'")
     page.wait_for_selector("article.chapter-text .verse")
     page.wait_for_timeout(300)
@@ -532,4 +533,21 @@ def test_붙인_플레이어를_숨기면_화면은_플레이어와_함께_돌�
     page.wait_for_timeout(400)
     page.locator(HEADPHONE).click()
     assert page.evaluate(state) == [True, False]
+    ctx.close()
+
+
+def test_PC에_붙인_플레이어가_있으면_장_고르기_패널은_그_왼쪽_끝_12px_앞에서_끝난다(browser):
+    """붙인 플레이어도 오른쪽 열이다(ADR-099 §3, 이슈 #1078). 장 고르기 패널이 플레이어를 가리지 않고, 떼면 창 폭으로 돌아간다."""
+    ctx, page = _open(browser)
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
+    page.wait_for_timeout(450)
+    picker, player = _box(page, ".chapter-popover"), _box(page, SHEET)
+    assert picker["left"] <= 0.5 and abs(picker["right"] - (player["left"] - 12)) <= 1, (picker, player)
+    hit = """(s) => { const b = document.querySelector(s), r = b.getBoundingClientRect();
+      const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }"""
+    assert page.evaluate(hit, MOVE)
     ctx.close()

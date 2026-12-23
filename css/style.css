@@ -3679,15 +3679,27 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   gap: var(--space-2);
 }
 .picker-cells { --pick-cols: 5; }
+/* 큰 화면의 책 격자는 패널의 칸 수를 받는다. 오른쪽 열이 열린 동안에는 views.js `fitPickerColumns`가 패널에 좁아진 폭의 칸 수를 적는다 */
 @media (min-width: 700px) and (min-height: 600px) {
   .chapter-popover { --pick-cols: 12; --pick-cell: 2.875rem; }
-  .chapter-popover .picker-cells { --pick-cols: 12; }
+  .chapter-popover .picker-cells { --pick-cols: inherit; }
 }
 @media (min-width: 700px) and (min-height: 600px) {
   @media (min-width: 1180px) {
     .chapter-popover { --pick-cols: 20; }
-    .chapter-popover .picker-cells { --pick-cols: 20; }
   }
+}
+/* 오른쪽 열(오른쪽 패널이나 PC에 붙인 플레이어)이 열린 동안 장 고르기 패널과 가림막은 그 열의 왼쪽 끝 12px 앞에서 끝난다(ADR-099 §3, 이슈 #1078).
+   overlay.js가 뿌리에 `side-aside`를 붙인다. 두 열이면 패널의 왼쪽 끝은 `--two-col-panel-edge`(ADR-097 §4)이고, 두 열이 아니면 떠 있는 패널과
+   덮는 패널의 자리(창의 가장자리에서 12px, 폭 --side-panel-w)다. 열고 닫을 때 오른쪽 끝이 옮겨 가는 움직임은 overlay.js `syncDockedRoot`가 맡는다 */
+@media (min-width: 700px) and (min-height: 600px) {
+  html.side-aside {
+    --side-aside-right: calc(min(var(--side-panel-w), 100vw - 2 * var(--side-panel-gap)) + 2 * var(--side-panel-gap) + env(safe-area-inset-right));
+  }
+  html.side-aside.side-docked {
+    --side-aside-right: calc(var(--two-col-panel-edge, calc(var(--side-panel-w) + var(--side-panel-gap))) + var(--side-panel-gap) + env(safe-area-inset-right));
+  }
+  html.side-aside :is(.chapter-popover.drop-panel, .drop-backing) { right: var(--side-aside-right); }
 }
 
 .popover-item {

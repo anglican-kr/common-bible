@@ -319,3 +319,116 @@ def test_휴대폰에서_장_고르기_패널이_열린_채_단축키가_동작�
     page.locator(".chapter-popover .popover-item.current").focus()
     page.keyboard.press(key)
     page.wait_for_function("() => document.activeElement?.id === 'search-inpage-input'", timeout=5_000)
+
+
+# ── ⑦ 오른쪽 열이 열린 동안의 폭(ADR-099 §3, 이슈 #1078) ─────────────────────
+
+RIGHT_PANELS = {
+    "bookmark": ("#page-title .title-bookmark-btn", "#bookmark-drawer", "#bookmark-drawer-close"),
+    "type": ("#page-title > .title-type-btn", "#type-sheet", "#type-sheet-close"),
+}
+
+_PICKER_BESIDE = """(panelSel) => {
+  const box = (s) => document.querySelector(s).getBoundingClientRect();
+  const picker = box('.chapter-popover'), backing = box('.drop-backing'), panel = box(panelSel);
+  const grid = document.querySelector('.chapter-popover .popover-grid');
+  const cells = [...grid.querySelectorAll('.popover-item')].map((c) => c.getBoundingClientRect());
+  return { pickerLeft: picker.left, pickerRight: picker.right, backingRight: backing.right, panelLeft: panel.left,
+    cols: getComputedStyle(grid).gridTemplateColumns.split(' ').length, cellW: cells[0].width,
+    cellsRight: Math.max(...cells.map((c) => c.right)), mode: document.querySelector(panelSel).dataset.sideMode };
+}"""
+
+_UNCOVERED = """(sel) => { const b = document.querySelector(sel), r = b.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && b.contains(hit); }"""
+
+
+def _open_beside(open_page, width, key, height=820):
+    btn, panel, _ = RIGHT_PANELS[key]
+    page = open_page("/gen/1", {"width": width, "height": height})
+    page.click(btn)
+    page.wait_for_selector(f"{panel}:not([hidden])")
+    page.wait_for_timeout(450)
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
+    page.wait_for_timeout(450)
+    return page
+
+
+@pytest.mark.parametrize("key", ["bookmark", "type"])
+@pytest.mark.parametrize("width, two_col, cols", [(1200, "beside", 12), (1400, "bundle", 14), (1800, "still", 20), (1000, None, 9)],
+                         ids=["beside", "bundle", "still", "float"])
+def test_오른쪽_패널이_열린_동안_장_고르기_패널은_그_왼쪽_끝_12px_앞에서_끝나고_닫기_단추가_보인다(open_page, key, width, two_col, cols):
+    """두 열의 세 경우(ADR-097 §4)와 두 열이 아닌 떠 있는 패널에서 장 고르기 패널과 가림막의 오른쪽 끝은 오른쪽 패널의 왼쪽 끝 12px 앞이다.
+    격자는 좁아진 폭에 들어가는 칸 수이고 넘치지 않는다. 오른쪽 패널의 닫기 단추는 가려지지 않고, 누르면 패널이 닫힌다."""
+    _, panel, close = RIGHT_PANELS[key]
+    page = _open_beside(open_page, width, key)
+    assert page.evaluate("() => document.documentElement.classList.contains('side-aside')")
+    if two_col:
+        assert page.evaluate("() => document.documentElement.dataset.twoCol") == two_col
+    m = page.evaluate(_PICKER_BESIDE, panel)
+    assert m["mode"] == ("dock" if two_col else "float")
+    assert m["pickerLeft"] <= 0.5
+    assert abs(m["pickerRight"] - (m["panelLeft"] - 12)) <= 1, m
+    assert abs(m["backingRight"] - m["pickerRight"]) <= 1, m
+    assert m["cols"] == cols and m["cellsRight"] <= m["pickerRight"] - 12 + 0.5, m
+    assert m["cellW"] >= 44, m
+    assert page.evaluate(_UNCOVERED, close)
+    page.click(close)
+    page.locator(panel).wait_for(state="hidden")
+
+
+def test_장_고르기_패널이_열린_채_오른쪽_패널이_닫히면_패널과_같은_움직임으로_창_폭이_된다(open_page):
+    """오른쪽 패널이 나가는 시간과 곡선(0.4초, ADR-097 §11)으로 장 고르기 패널과 가림막의 오른쪽 끝이 창의 끝으로 옮겨 가고, 칸 수는 움직임이
+    끝난 뒤에 한 번 그 창의 20칸으로 돌아간다. 처음에 바꾸면 아직 좁은 패널에서 칸이 줄어든다. (Esc와 바깥 누르기는 장 고르기 패널을 먼저
+    닫으므로 글자 패널을 코드로 닫는다.)"""
+    page = _open_beside(open_page, 1400, "type")
+    assert page.evaluate(_PICKER_BESIDE, "#type-sheet")["cols"] == 14
+    page.evaluate("() => window.closeTypePanel()")
+    motion = page.evaluate("""() => document.querySelector('.chapter-popover').getAnimations()
+      .filter((a) => a.effect.getKeyframes().some((k) => 'right' in k))
+      .map((a) => ({ duration: a.effect.getTiming().duration, easing: a.effect.getTiming().easing }))""")
+    assert len(motion) == 1 and motion[0]["duration"] == 400, motion
+    cols = "() => getComputedStyle(document.querySelector('.chapter-popover .popover-grid')).gridTemplateColumns.split(' ').length"
+    assert page.evaluate(cols) == 14
+    page.wait_for_timeout(500)
+    assert page.evaluate(cols) == 20
+    assert not page.evaluate("() => document.documentElement.classList.contains('side-aside')")
+    left, right = rect(page, ".chapter-popover")
+    assert left <= 0.5 and abs(right - 1400) <= 1
+    assert abs(rect(page, ".drop-backing")[1] - 1400) <= 1
+    assert page.locator(".chapter-popover").is_visible()
+
+
+def test_움직임을_줄인_설정이면_장_고르기_패널의_폭이_바로_바뀐다(open_page):
+    page = open_page("/gen/1", {"width": 1400, "height": 820})
+    page.emulate_media(reduced_motion="reduce")
+    page.click(RIGHT_PANELS["type"][0])
+    page.wait_for_selector("#type-sheet:not([hidden])")
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
+    page.evaluate("() => window.closeTypePanel()")
+    assert page.evaluate("() => document.querySelector('.chapter-popover').getAnimations().length") == 0
+    assert abs(rect(page, ".chapter-popover")[1] - 1400) <= 1
+
+
+def test_태블릿의_북마크_팝오버는_장_고르기_패널을_좁히지_않는다(open_page):
+    """팝오버(ADR-097 §7)는 오른쪽 열이 아니다. 장 고르기 패널을 열면 팝오버는 바깥 누르기로 닫히고 장 고르기 패널은 창 폭이다."""
+    page = open_page("/gen/1", {"width": 1280, "height": 800}, touch=True)
+    page.click(RIGHT_PANELS["bookmark"][0])
+    page.wait_for_selector("#bookmark-drawer[data-side-mode='popover']:not([hidden])")
+    assert not page.evaluate("() => document.documentElement.classList.contains('side-aside')")
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
+    page.wait_for_timeout(450)
+    left, right = rect(page, ".chapter-popover")
+    assert left <= 0.5 and abs(right - 1280) <= 1
+
+
+def test_오른쪽_끝이_옮겨_가는_중에_창의_크기가_바뀌면_움직임을_멈추고_새_폭이_된다(open_page):
+    page = _open_beside(open_page, 1400, "type")
+    page.evaluate("() => window.closeTypePanel()")
+    page.set_viewport_size({"width": 1300, "height": 820})
+    page.wait_for_timeout(50)
+    assert page.evaluate("() => document.querySelector('.chapter-popover').getAnimations().filter((a) => a.effect.getKeyframes().some((k) => 'right' in k)).length") == 0
+    assert abs(rect(page, ".chapter-popover")[1] - 1300) <= 1
+    assert page.evaluate("() => getComputedStyle(document.querySelector('.chapter-popover .popover-grid')).gridTemplateColumns.split(' ').length") == 20

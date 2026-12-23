@@ -102,6 +102,8 @@ function setTitle(text, mobileText) {
 
 /** 패널이 화면에서 차지하는 높이의 상한(창 높이에 대한 비율). 시편 150편의 패널이 본문을 모두 밀어 내지 않게 한다. */
 const CHAPTER_DROP_MAX = 0.6;
+/** 오른쪽 열 옆에서 좁아진 장 고르기 격자의 가장 적은 칸 수. 휴대폰의 칸 수와 같다(ADR-099 §3) */
+const PICKER_MIN_COLS = 6;
 
 /** The chapter number the picker gives a book's prologue (집회서 머리말), as the audio player does (`sir-0`). */
 const PROLOGUE_CH = 0;
@@ -325,6 +327,29 @@ function syncPickerChips(picker) {
   chapterChip.setAttribute("aria-pressed", String(picker.mode === "chapter"));
 }
 
+/**
+ * 오른쪽 열이 열린 동안(뿌리의 `side-aside`, overlay.js) 큰 화면의 격자 칸 수를 좁아진 폭에 들어가는 만큼으로 적는다(ADR-099 §3, 이슈 #1078).
+ * 칸(`--pick-cell`)과 틈으로 몇 칸이 들어가는지 세어 6칸부터 그 창의 칸 수(CSS의 12칸이나 20칸)까지로 둔다. 패널의 폭은 이미 새 폭이어야 한다
+ * (overlay.js가 오른쪽 끝을 옮기기 전에 알린다). 칸이 바뀌는 것은 그 한 번이고, 오른쪽 끝이 옮겨 가는 동안에는 바뀌지 않는다.
+ * 오른쪽 열이 닫혀 있거나 휴대폰이면 적은 값을 지워 CSS의 칸 수로 돌아간다.
+ * @param {HTMLElement} panel  보이는 장 고르기 패널 @param {boolean} large  큰 화면인가
+ */
+function fitPickerColumns(panel, large) {
+  panel.style?.removeProperty?.("--pick-cols");
+  if (!large || !document.documentElement?.classList?.contains("side-aside")) return;
+  const style = getComputedStyle(panel);
+  const most = parseInt(style.getPropertyValue("--pick-cols"), 10);
+  const cellRaw = style.getPropertyValue("--pick-cell").trim();
+  const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const cell = cellRaw.endsWith("rem") ? parseFloat(cellRaw) * rootPx : parseFloat(cellRaw);
+  const grid = panel.querySelector(".popover-grid, .picker-cells");
+  const gap = grid ? parseFloat(getComputedStyle(grid).columnGap) || 0 : 0;
+  const room = panel.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+  if (!Number.isFinite(most) || !(cell > 0) || !(room > 0)) return;
+  const fits = Math.floor((room + gap) / (cell + gap));
+  panel.style.setProperty("--pick-cols", String(Math.max(PICKER_MIN_COLS, Math.min(most, fits))));
+}
+
 /** 장 고르기 패널을 한 번 만들어 상단 바 바로 뒤에 둔다. @returns {ChapterPicker} */
 function ensureChapterPicker() {
   if (chapterPicker) return chapterPicker;
@@ -341,6 +366,7 @@ function ensureChapterPicker() {
   let cancelFold = null;
   const place = () => {
     const t = picker.target;
+    fitPickerColumns(panel, large.matches);
     drop.place(panel, t?.btn.isConnected ? t.btn : null, window.innerHeight * CHAPTER_DROP_MAX, { full: true });
   };
   /** 패널 안의 처음 포커스: 지금 장이나 지금 책의 칸, 없으면 첫 칸. 그 칸을 스크롤 상자의 가운데에 둔다. */
@@ -451,6 +477,11 @@ function ensureChapterPicker() {
   // 창 크기가 바뀌면 자리를 다시 잡는다. 레이아웃의 경계를 넘으면 패널을 움직임 없이 닫는다. 책의 격자의 모양이 레이아웃마다 다르다
   window.addEventListener("resize", () => {
     if (overlay.isOpen) place();
+  });
+  // 오른쪽 열이 열리거나 닫히면 패널의 폭이 바뀐다(overlay.js). 좁아질 때는 움직임의 처음에, 넓어질 때는 움직임이 끝난 뒤에 새 폭의 칸 수로
+  // 바꾼다(ADR-099 §3). 넓어지는 처음에 넓은 칸 수로 바꾸면 아직 좁은 패널에서 칸이 줄어든다(`later`가 그 처음의 알림이다)
+  window.addEventListener("side-aside:change", (e) => {
+    if (overlay.isOpen && !(e instanceof CustomEvent && e.detail?.later)) place();
   });
   large.addEventListener("change", () => {
     placeChapterSteps();
