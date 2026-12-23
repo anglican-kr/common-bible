@@ -38,7 +38,7 @@ title: "feat: 태블릿의 북마크 팝오버와 핀"
 ## 검증
 
 - 유닛: `node --test tests/unit/*.test.js` 3366 통과. 새 시험은 `overlay.test.js`의 「sidePanel popover」 여섯(자리, 밖의 누름, 포커스, 핀의 방식 바꾸기와 창의 크기, 한 번에 하나)과 `storage.test.js`의 `loadBookmarkPinned` 둘이다. `npm run typecheck` 통과.
-- e2e: `tests/e2e/test_bookmark_popover.py` 11 통과(Chromium, `has_touch`와 `is_mobile`).
+- e2e: `tests/e2e/test_bookmark_popover.py` 14 통과(Chromium, `has_touch`와 `is_mobile`). 북마크(`test_bookmark*.py`), 오른쪽 패널(`test_side_panel.py`), 큰 화면의 플레이어(`test_audio_large_player.py`)를 한 번에 돌려 262 통과, 2 실패였다. `test_turning_the_tablet_switches_between_two_columns_without_motion`은 터치 기기의 목록이 이제 팝오버라 고정한 목록으로 바꿨다. `test_two_columns_move_the_screen_with_the_panel_as_one_motion_both_ways`는 PC의 패널이라 이 변경과 상관없고, 따로 다시 돌리니 둘 다 통과했다(긴 실행에서 패널의 들어오는 움직임이 시험이 재기 전에 끝난 것으로 보인다).
 - 화면: 1180×820, 820×1180, 1133×744의 터치와 1280×800의 마우스, 다크 테마에서 팝오버와 고정한 패널을 찍어 보았다.
 - 실제 아이패드와 Mac Safari에서는 확인하지 않았다. 트랙패드를 붙인 아이패드의 판정도 보지 못했다.
 
@@ -51,3 +51,15 @@ title: "feat: 태블릿의 북마크 팝오버와 핀"
 - `docs/topics/routing.md`: ADR-097 상태, 큰 화면 상단 바의 남은 것
 - `DESIGN.md`: 큰 화면 절의 상태와 북마크 팝오버, §9 움직임 표의 팝오버 줄
 - `docs/design/redesign-screens.md`: 상태, 북마크의 「정하지 않은 것」 셋
+
+## 리뷰 반영
+
+PR 전 리뷰(superpowers `requesting-code-review`, ADR-096 §9와 ADR-097 §7에 대조, 한 번):
+
+- 짧은 목록의 팝오버에서 「더 보기」 메뉴의 정렬 줄이 잘렸다(패널의 `overflow: hidden`). 팝오버를 `overflow: visible`로 하고 목록의 아래 모서리를 둥글린다. e2e로 마지막 줄을 누른다.
+- 낮은 「모두 보기」 아래에 팝오버가 40px만 남거나, 스크롤로 지나간 단추면 화면 위로 나갔다. 320px을 남기도록 올리고, 화면 밖의 단추면 떠 있는 패널의 자리에 둔다.
+- 밖을 눌러 닫고 포커스를 「모두 보기」로 돌려줄 때 페이지가 그 단추로 스크롤됐다. `preventScroll`로 돌려준다.
+- 뒤를 막지 않는 다른 창(플레이어)을 눌러도 팝오버가 닫히지 않았다. ADR-097 §7이 적은 예외(팝오버에서 연 창, 안에서 시작한 누름)만 남기고 닫는다.
+- 키보드로 고른 내보내기의 `click()`이 밖의 클릭으로 읽힐 수 있었고, iOS Safari는 본문의 빈 곳에 클릭을 보내지 않는다. 밖의 누름을 `pointerdown`과 `pointerup`으로 본다.
+- ADR-097 §7의 리본 문장이 코드(두 열이 아닌 떠 있는 패널에서도 숨긴다)와 달랐다. 문장을 고쳤다.
+- 사라지는 동안의 Esc를 목록이 받아 그 아래의 층(절 선택)을 닫지 못했다. `bookmark.js`의 Esc 처리가 `hidden`을 보았기 때문이다. 이 PR 전부터 시트와 패널에 같았지만(리뷰는 범위 밖으로 두었다), ADR-097 §11의 「닫는 순간부터 닫힌 것으로 본다」에 맞춰 `isOpen`을 보게 고쳤다.

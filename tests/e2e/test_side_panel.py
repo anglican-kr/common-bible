@@ -677,8 +677,10 @@ def test_reduced_motion_switches_the_columns_and_panels_at_once(browser):
 
 
 def test_turning_the_tablet_switches_between_two_columns_without_motion(browser):
-    """⑩ 패널이 열린 채 창의 폭이 1180px을 넘나들면(태블릿을 돌리면) 화면은 움직임 없이 바로 바뀌고, 맨 위에 읽던 절은 그 자리에 있다."""
+    """⑩ 패널이 열린 채 창의 폭이 1180px을 넘나들면(태블릿을 돌리면) 화면은 움직임 없이 바로 바뀌고, 맨 위에 읽던 절은 그 자리에 있다.
+    태블릿은 핀으로 고정한 목록이라야 패널이다(고정하지 않으면 팝오버, ADR-097 §7, test_bookmark_popover.py)."""
     ctx = _ctx(browser, 1180, 820, touch=True)
+    ctx.add_init_script("try { localStorage.setItem('bible-bookmark-pinned', '1'); } catch(_) {}")
     page = ctx.new_page()
     _open_chapter(page)
     _open_list(page)
