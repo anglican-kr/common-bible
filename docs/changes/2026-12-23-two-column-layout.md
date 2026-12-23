@@ -47,11 +47,15 @@ title: "feat: 두 열에서 화면과 패널의 자리, 0.4초의 사라짐, 리
 
 - 데이터 서브모듈 803a6b8(2026-12-21)로 돌렸다.
 - 유닛: `node --test tests/unit/*.test.js` 통과, `npm run typecheck` 통과.
-- e2e(포트 8191의 사본): `test_side_panel.py` 전체. 3:1과 패널의 12px을 가정한 시험을 새 규칙의 시험(1180, 1330, 1500, 1700px의 자리와 성서 목록의 같은 자리)으로 바꾸고, 닫은 뒤 0.3-0.4초 기다리던 확인을 숨기를 기다리게 했다. `test_bookmark_ribbon.py`의 해제 시험은 화면의 알림이 없고 라이브 영역에만 알리는지를 본다.
+- e2e(포트 8191의 사본): 16개 파일(`test_side_panel`, `test_bookmark_ribbon`, `test_profile_menu`, `test_confirm_dialogs`, `test_settings`, `test_top_bar`, `test_cite_sheet`, 북마크 시험 넷, `test_search`, `test_rem_widths`, `test_layout_tiers`, `test_home`, `test_poetry_wrap`)과 `test_calendar_view.py`의 날짜 고르기와 월간 표, `test_eucharist_rite.py`. 실패한 것은 고친 뒤 다시 돌렸다.
+  - 3:1과 패널의 12px을 가정한 시험을 새 규칙의 시험으로 바꿨다(1180, 1330, 1500, 1720px의 자리, 읽는 줄의 절, 리본, 같은 폭의 성서 목록). 탭 줄과 가로선이 창 전체 폭인지(1330, 1720px), 홈이 패널 옆의 남은 폭을 채우는지 보는 시험을 더했다.
+  - 닫은 뒤 0.3-0.4초 기다리던 확인은 숨기를 기다리게 했다(`test_side_panel`, `test_profile_menu`). 「동작 줄이기」의 시험은 60ms 뒤에 바로 숨었는지를 그대로 본다.
+  - `test_rem_widths.py`는 큰 화면에서 44rem을 본다. `test_bookmark_ribbon.py`의 해제 시험은 화면의 알림이 없고 라이브 영역에만 알리는지를 본다.
 
 ## 갱신한 문서
 
-- `docs/decisions/097-large-top-bar-title-row-side-panel.md`: §4 두 열의 자리(표), §11 사라지는 시간, 한도 시간, 「검토한 대안」(3:1, 필요한 만큼만 밀기, 읽는 화면만 옮기기, 0.25초의 사라짐, 32px의 최솟값)
+- `docs/decisions/097-large-top-bar-title-row-side-panel.md`: §4 두 열의 자리(표), §11 사라지는 시간, 한도 시간, 「검토한 대안」(3:1, 필요한 만큼만 밀기, 읽는 화면만 옮기기, 0.25초의 사라짐, 32px의 최솟값, 문턱 올리기)
+- `docs/decisions/055-rem-widths.md`: §2 큰 화면의 본문 칸 44rem
 - `docs/decisions/096-bookmark-ribbon-and-list.md`: §3 해제 알림, 「검토한 대안」
 - `DESIGN.md`: §7의 두 열, §9의 움직임 표
 - `docs/topics/design-system.md`: 두 열의 자리를 정하는 코드, 팝오버와 확인 창의 토큰
