@@ -1,6 +1,7 @@
 ---
 date: 2026-12-23
 branch: docs/sunday-info-text-1013
+pr: 1034
 title: "docs: 주일의 ⓘ 안내 문구 확정"
 ---
 
