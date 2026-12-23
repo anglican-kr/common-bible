@@ -576,3 +576,37 @@ def test_a_record_from_3_0_0_6_with_only_a_photo_still_asks_for_consent(browser)
             assert page.evaluate("() => window.__signIns") == (1 if wants_sign_in else 0), has_name
         finally:
             ctx.close()
+
+
+def test_a_grant_survives_a_token_answer_without_scope(browser):
+    """`profile`을 받은 계정은 범위가 없는 토큰 응답(갱신)을 받아도 받은 것으로 남는다. 이름이 없는 계정도 「가져오기」가 동의 화면으로
+    가지 않는다(ADR-094 §1)."""
+    ctx, page = _phone(browser)
+    try:
+        page.route("https://lh3.googleusercontent.com/**", lambda route: route.abort())
+        info = """([scope]) => {
+          window.__signIns = 0;
+          window.driveSync.signIn = () => { window.__signIns++; };
+          window.driveSync.isAuthenticated = () => true;
+          window.driveSync.getUserEmail = () => 'joseph.kim@example.com';
+          window.appProfile.onAccountInfo({ hash: window.syncAccounts.rememberedHash() ?? 'e2e-hash', email: 'joseph.kim@example.com',
+            name: null, picture: null, scope });
+          window.rebuildDriveSyncSection();
+        }"""
+        page.evaluate(info, ["https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile"])
+        page.wait_for_timeout(200)
+        page.evaluate(info, [None])
+        page.wait_for_timeout(200)
+        page.goto(f"{BASE_URL}/profile")
+        wait_app_ready(page)
+        page.evaluate("""() => {
+          window.__signIns = 0;
+          window.driveSync.signIn = () => { window.__signIns++; };
+          window.driveSync.isAuthenticated = () => true;
+          window.driveSync.getUserEmail = () => 'joseph.kim@example.com';
+          window.rebuildDriveSyncSection();
+        }""")
+        page.locator(EDIT_VIEW).get_by_role("button", name="가져오기").click()
+        assert page.evaluate("() => window.__signIns") == 0
+    finally:
+        ctx.close()

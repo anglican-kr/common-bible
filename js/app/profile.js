@@ -276,7 +276,9 @@ async function updateAccount(info, force) {
   const next = {
     v: RECORD_V, hash: info.hash, name, picture,
     photo: prev && prev.picture === picture ? prev.photo : null,
-    hasProfile: granted || (!info.scope && profileGranted({ scope: null, name })),
+    // With no scope in the response (a refresh answer without one), a grant this account's record already holds stands:
+    // a nameless account would otherwise lose it and be sent to the consent screen at every 「가져오기」.
+    hasProfile: granted || (!info.scope && (prev?.hasProfile === true || profileGranted({ scope: null, name }))),
   };
   _account = next;
   await writeRecord(next);

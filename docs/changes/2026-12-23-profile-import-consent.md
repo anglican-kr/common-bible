@@ -50,3 +50,5 @@ title: "fix: 사진만 받은 계정의 「이름과 사진 가져오기」가 �
 - `docs/decisions/094-profile-name-photo-and-sync.md`: §1(판정, 까닭), §4(「가져오기」의 동의 화면과 돌아온 뒤)
 - `docs/topics/sync.md`: 「프로필」
 - `tests/README.md`: 늘린 시험
+- 1회차(PR을 연 뒤의 코드 리뷰, `/code-review high --fix --include-pre-existing`): 메이저 하나.
+  - 범위가 없는 토큰 응답(범위를 적지 않은 갱신 응답)을 받으면 이름만으로 다시 정해, 이름이 없는 계정은 동의한 뒤에도 받지 않은 것으로 바뀌었다. 범위가 없는 응답에서는 그 계정의 기록이 이미 받은 것으로 적었으면 그대로 둔다(e2e에 더함. 고치기 전의 코드로는 실패하는 것을 확인했다).
