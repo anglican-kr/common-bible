@@ -332,3 +332,61 @@ def test_large_touch_layout_row_more_reveals_edit_and_delete(browser):
         assert actions.is_hidden()
     finally:
         ctx.close()
+
+
+def _open_list_with_one_bookmark(page):
+    """A chapter with one saved bookmark and the list open over it (the phone's sheet)."""
+    _open_chapter(page, "gen/1")
+    page.click(RIBBON)
+    page.wait_for_selector(f"{RIBBON}[aria-pressed='true']")
+    page.locator(LIST_BTN).first.click()
+    page.wait_for_selector(f"{DRAWER}:not([hidden])")
+
+
+def test_tab_dock_takes_no_tap_or_focus_behind_the_list(browser):
+    """휴대폰에서 북마크 목록(시트)이 열린 동안 뒤의 탭 바는 눌리지도 포커스를 받지도 않는다(사용자 지시 2026-12-23, ADR-096 §5)."""
+    ctx, page = _phone(browser)
+    try:
+        _open_list_with_one_bookmark(page)
+        assert page.evaluate("() => document.getElementById('tab-dock').inert") is True
+        assert page.evaluate("() => document.getElementById('tab-dock').hasAttribute('inert')") is True
+        # 탭은 포커스를 받지 않는다(inert). 누름은 덮개가 받는다
+        assert page.evaluate("""() => { const t = document.querySelector('#tab-bar [data-tab="calendar"]'); t.focus();
+            return document.activeElement !== t; }""")
+        assert page.evaluate("""() => { const t = document.querySelector('#tab-bar [data-tab="calendar"]').getBoundingClientRect();
+            const hit = document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2);
+            return !hit.closest('#tab-dock'); }""")
+        # Tab으로 돌아다녀도 포커스는 시트 밖으로 나가지 않는다
+        for _ in range(12):
+            page.keyboard.press("Tab")
+            assert page.evaluate("() => document.getElementById('bookmark-drawer').contains(document.activeElement)"), \
+                page.evaluate("() => document.activeElement && document.activeElement.outerHTML.slice(0, 120)")
+        page.click("#bookmark-drawer-close")
+        page.wait_for_selector(DRAWER, state="hidden")
+        assert page.evaluate("() => document.getElementById('tab-dock').inert") is False
+    finally:
+        ctx.close()
+
+
+def test_escape_ends_the_select_mode_before_it_closes_the_list(browser):
+    """목록 안의 선택 모드에서 Esc는 선택 모드만 끝내고(포커스는 「더 보기」로), 한 번 더 누르면 목록을 닫는다
+    (사용자 지시 2026-12-23, ADR-096 §5)."""
+    ctx, page = _phone(browser)
+    try:
+        _open_list_with_one_bookmark(page)
+        page.click("#bookmark-drawer-actions .title-action-btn[aria-haspopup='menu']")
+        page.get_by_role("menuitem", name="선택", exact=True).click()
+        page.wait_for_selector("body.bm-select-active")
+        # 「더 보기」가 숨으므로 포커스는 그 자리의 「전체 선택」에 있다
+        assert page.evaluate("() => document.activeElement.classList.contains('bm-select-allbtn')")
+
+        page.keyboard.press("Escape")
+        page.wait_for_function("() => !document.body.classList.contains('bm-select-active')")
+        assert page.locator(DRAWER).is_visible()
+        assert page.evaluate(
+            "() => document.activeElement.matches(\"#bookmark-drawer-actions .title-action-btn[aria-haspopup='menu']\")")
+
+        page.keyboard.press("Escape")
+        page.wait_for_selector(DRAWER, state="hidden")
+    finally:
+        ctx.close()

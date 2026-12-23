@@ -158,6 +158,10 @@ function exitVerseSelectMode() {
   $verseSelectBar.hidden = true;
   window.removeEventListener("scroll", _schedulePlace);
   window.removeEventListener("resize", _schedulePlace);
+  // A drag the exit cut short (Escape, a route) leaves nothing behind for the next entry.
+  _drag = null;
+  $verseSelectBar.classList.remove("dragging");
+  if (_barFrame) { cancelAnimationFrame(_barFrame); _barFrame = 0; }
   document.querySelectorAll(".verse-selected, .verse-selected-join-prev, .verse-selected-join-next")
     .forEach(v => v.classList.remove("verse-selected", "verse-selected-join-prev", "verse-selected-join-next"));
 }

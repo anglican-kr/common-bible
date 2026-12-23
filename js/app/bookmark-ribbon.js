@@ -29,9 +29,9 @@ const RIBBON_SAVED_TEXT = "북마크에 저장했습니다";
 const RIBBON_CLEARED_TEXT = "북마크를 해제했습니다";
 const RIBBON_RESTORED_TEXT = "북마크를 되살렸습니다";
 
-/** @type {{ rerenderTree: () => void, refreshTitle: () => void }} */
-let _deps = { rerenderTree: () => {}, refreshTitle: () => {} };
-/** @param {{ rerenderTree: () => void, refreshTitle: () => void }} deps */
+/** @type {{ rerenderTree: () => void }} */
+let _deps = { rerenderTree: () => {} };
+/** @param {{ rerenderTree: () => void }} deps */
 function initBookmarkRibbon(deps) { _deps = deps; }
 
 /** The chapter the ribbon stands for, or null when it is hidden (not a chapter screen). */
@@ -73,6 +73,8 @@ function _readingVerse(bookId, chapter) {
 
 function _saveChapter() {
   if (!_chapter) return;
+  // A clear still waiting for 되돌리기 is given up: undone now, it would put the old bookmark next to this new one.
+  _dismissUndo?.();
   const { bookId, chapter } = _chapter;
   const store = loadBookmarks();
   const at = _readingVerse(bookId, chapter);
@@ -114,7 +116,6 @@ function _clearChapter() {
 
 function _afterChange() {
   refreshRibbon();
-  _deps.refreshTitle();
   _deps.rerenderTree();
 }
 
@@ -157,7 +158,12 @@ function showUndoNotice(message, onUndo, onExpire) {
     // The button goes with the notice: focus on it would fall to the page's start, so it moves to the ribbon.
     const hadFocus = note.contains(document.activeElement);
     note.remove();
-    if (hadFocus && !$ribbon.hidden) $ribbon.focus();
+    if (hadFocus) {
+      // On another screen the ribbon is hidden: the page's content takes focus, as after a route (routing.js).
+      const target = !$ribbon.hidden ? $ribbon : document.getElementById("app");
+      if (target && target !== $ribbon && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+      target?.focus();
+    }
     if (_dismissUndo === dismiss) _dismissUndo = null;
     if (!undone) onExpire?.();
   };

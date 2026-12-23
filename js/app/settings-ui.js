@@ -1980,8 +1980,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     $settingsAnchor.appendChild(btn);
   }
 
-  // Per-name global for the mobile tab bar full-screen view (ADR-029 / P2),
-  // mirroring renderBookmarksView so views.js can call it as a bare
+  // Per-name global for the mobile full-screen settings view (ADR-029 / P2), so views.js can call it as a bare
   // global from route().
   window.renderSettingsView = renderSettingsView;
 

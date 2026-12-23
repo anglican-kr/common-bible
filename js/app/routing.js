@@ -855,8 +855,11 @@ async function route(opts) {
       history.replaceState(history.state, "", `/${division}`);
       renderBookList(books, division);
       dismissLaunchScreen();
-      updatePageMeta();
-      openBookmarkDrawer(null, null);
+      // The address is the division's now, so the title and the visit are the division's too (as when it is opened).
+      const divLabel = DIVISION_LABELS[division] ?? division;
+      updatePageMeta({ title: divLabel, description: `공동번역성서 ${divLabel} 목록` });
+      // Closing the list gives focus to the book list's list button (commitBookListTitle has just drawn it).
+      openBookmarkDrawer(null, null, /** @type {HTMLElement | null} */ (document.querySelector("#page-title .title-bookmark-btn")));
       trackPageView(pageView);
       return;
     }

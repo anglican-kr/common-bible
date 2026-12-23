@@ -172,11 +172,18 @@ function enterBookmarkSelectMode() {
   _markReadingFolderDisabled(document, true);
   $bmSelectBar.hidden = false;
   _syncBmSelectChrome();
+  // 「더 보기」 hides in this mode: focus goes to 전체 선택, which takes its place in the list's header (ADR-096 §5).
+  /** @type {HTMLElement | null} */ (document.querySelector("#bookmark-drawer .bm-select-allbtn"))?.focus();
   announce("선택 모드. 항목을 누르세요.");
 }
 
 function exitBookmarkSelectMode() {
   if (!_bmSelectMode) return;
+  // The focused control (전체 선택, a button of the bar) hides with the mode. While the list stays open, focus goes to
+  // 「더 보기」 that shows again. A closing list gives focus back itself (body.bm-list-open is gone by then).
+  const drawer = document.getElementById("bookmark-drawer");
+  const refocus = document.body.classList.contains("bm-list-open")
+    && (!drawer?.contains(document.activeElement) || !!document.activeElement?.closest("#bm-select-bar, .bm-select-allbtn"));
   _bmSelectMode = false;
   _bmSelected.clear();
   document.body.classList.remove("bm-select-active");
@@ -186,6 +193,7 @@ function exitBookmarkSelectMode() {
   document.querySelectorAll(".bm-select-circle.is-selected, .bm-select-circle.is-covered")
     .forEach((c) => c.classList.remove("is-selected", "is-covered"));
   _syncSelectAllBtn("none");
+  if (refocus) /** @type {HTMLElement | null} */ (document.querySelector("#bookmark-drawer-actions .title-actions .title-action-btn"))?.focus();
 }
 
 // Toggle one node's explicit selection. Ticking a folder subsumes any already-
@@ -248,8 +256,7 @@ function _syncBmSelectChrome() {
   _syncSelectAllBtn(_selectAllState(marked, parentMap.size));
 }
 
-// Update the title-row 전체 선택 toggle label/pressed state. It's rebuilt on each
-// renderBookmarksView, so query it fresh rather than hold a stale reference.
+// Update the list header's 전체 선택 toggle label/pressed state, queried fresh rather than held.
 /** @param {"none" | "some" | "all"} state */
 function _syncSelectAllBtn(state) {
   const btn = document.querySelector(".bm-select-allbtn");

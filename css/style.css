@@ -6936,7 +6936,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   box-shadow: none;
 }
 #tab-bar {
-  /* 아이콘 슬롯 폭만큼만 차지하고 늘지 않는다. 340px보다 좁으면 탭 넷과 검색 원형이 들어가도록 줄어든다
+  /* 아이콘 슬롯 폭만큼만 차지하고 늘지 않는다. 화면이 좁으면 탭(지금은 셋, ADR-096 §6)과 검색 원형이 들어가도록 줄어든다
      (슬롯은 .tab-item, 원은 tabbar.js sizeTabIndicator). */
   display: flex;
   flex: 0 1 auto;
@@ -7906,7 +7906,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   #page-title:has(> .title-back-btn) { padding-inline-start: calc(var(--icon-btn-touch) + var(--space-2)); }
   /* 오른쪽 단추는 --bar-icon-shift-sm만큼 바깥으로 밀려 있어 여백도 그만큼 줄인다. views.js measureTitleCompactness가
      재는 폭과 글이 실제로 꺾이는 폭이 같아야 긴 장 제목이 줄지 않은 채 두 줄로 꺾이지 않는다. */
-  #page-title:has(> .title-bookmark-btn:not(.has-bookmark, .is-list)) { padding-inline-end: calc(var(--icon-btn-touch) - var(--bar-icon-shift-sm)); }
+  #page-title:has(> .title-bookmark-btn) { padding-inline-end: calc(var(--icon-btn-touch) - var(--bar-icon-shift-sm)); }
   #page-title:has(> .title-actions) { padding-inline-end: calc(var(--icon-btn-touch) * 2 + var(--space-1) - var(--bar-icon-shift-sm)); }
 
   /* 캘린더와 전례독서(ADR-085 §1): 글자 칸이 남는 폭을 다 쓰고 그 안에 달이나 날짜와 ‹ ›가 왼쪽부터 선다. 그 뒤는 비고, 단추 칸(「오늘」, 월간
@@ -8781,47 +8781,6 @@ body.verse-select-active .cite-chip {
 
 #bm-select-bar { justify-content: space-between; }
 
-/* 투명도 감소 / backdrop-filter 미지원 → 떠 있는 층(--glass-bg를 쓰는 곳 모두)을 불투명하게 그린다. 광택도 없앤다. --glass-inset은 유지한다.
-   특이도가 같은 규칙을 이기도록 그 규칙들(탭 바, 오디오 바, 선택 바)의 뒤에 둔다. 다크는 투명할 때와 같이 그 절기의 바탕보다 조금 밝은 색이다(ADR-088 §4). */
-@media (prefers-reduced-transparency: reduce) {
-  :root { --glass-sheen: none; --glass-bg: var(--bg-card); }
-  [data-theme="dark"] { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 10%, var(--bg)); }
-  #tab-bar,
-  #tab-search,
-  #audio-bar,
-  #verse-select-bar,
-  #bm-select-count,
-  .verse-action-pill,
-  #bm-select-cancel-btn {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  /* 큰 화면의 오디오 바는 바탕색의 유리다 */
-  #audio-bar { background: var(--bg); }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root { --glass-sheen: none; --glass-bg: var(--bg-card); }
-  [data-theme="dark"] { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 10%, var(--bg)); }
-  #audio-bar { background: var(--bg); }
-}
-.verse-action-btn--danger { color: var(--danger-text); }
-
-/* ── 노트 기능 보류 ──
-   display:flex가 UA [hidden]을 이기므로 명시 규칙으로 숨기고, 명시 폭인 절 선택 pill은 2슬롯으로 줄인다.
-   노트를 되살릴 때 index.html의 hidden과 아래 두 규칙을 지운다. */
-.tab-item[hidden],
-.verse-action-btn[hidden] { display: none; }
-
-.va-icon {
-  width: var(--dock-icon);
-  height: var(--dock-icon);
-  transition: transform var(--duration-fast) ease;
-}
-
-/* 취소 X 는 약간 작게 — full-bleed 24 viewBox 라 광학적으로 커 보임. */
-#verse-select-cancel-btn .va-icon,
-#bm-select-cancel-btn .va-icon { width: 1.5rem; height: 1.5rem; }
-
 /* ── 절 선택 바(ADR-096 §7) ──
    마지막으로 고른 절 가까이에 뜨는 유리 알약 하나: 손잡이, 고른 절, 북마크, 복사, 모두 풀기. 자리(top)는
    bookmark-verse-select.js가 잡고(고른 절의 아래, 자리가 없으면 위, 화면 밖이면 가까운 끝), 손잡이로 옮긴다. 가로는 읽기 칸의
@@ -8891,6 +8850,48 @@ body.verse-select-active .cite-chip {
   color: var(--text-secondary);
 }
 #verse-select-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* 투명도 감소 / backdrop-filter 미지원 → 떠 있는 층(--glass-bg를 쓰는 곳 모두)을 불투명하게 그린다. 광택도 없앤다. --glass-inset은 유지한다.
+   특이도가 같은 규칙을 이기도록 그 규칙들(탭 바, 오디오 바, 선택 바)의 뒤에 둔다. 다크는 투명할 때와 같이 그 절기의 바탕보다 조금 밝은 색이다(ADR-088 §4). */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass-sheen: none; --glass-bg: var(--bg-card); }
+  [data-theme="dark"] { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 10%, var(--bg)); }
+  #tab-bar,
+  #tab-search,
+  #audio-bar,
+  #verse-select-bar,
+  #bm-select-count,
+  .verse-action-pill,
+  #bm-select-cancel-btn {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  /* 큰 화면의 오디오 바는 바탕색의 유리다 */
+  #audio-bar { background: var(--bg); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass-sheen: none; --glass-bg: var(--bg-card); }
+  [data-theme="dark"] { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 10%, var(--bg)); }
+  #audio-bar { background: var(--bg); }
+}
+.verse-action-btn--danger { color: var(--danger-text); }
+
+/* ── 노트 기능 보류 ──
+   display:flex가 UA [hidden]을 이기므로 명시 규칙으로 숨기고, 명시 폭인 절 선택 pill은 2슬롯으로 줄인다.
+   노트를 되살릴 때 index.html의 hidden과 아래 두 규칙을 지운다. */
+.tab-item[hidden],
+.verse-action-btn[hidden] { display: none; }
+
+.va-icon {
+  width: var(--dock-icon);
+  height: var(--dock-icon);
+  transition: transform var(--duration-fast) ease;
+}
+
+/* 취소 X 는 약간 작게 — full-bleed 24 viewBox 라 광학적으로 커 보임. */
+#verse-select-cancel-btn .va-icon,
+#bm-select-cancel-btn .va-icon { width: 1.5rem; height: 1.5rem; }
+
 
 /* ── Bookmark drawer (right-side panel) ── */
 

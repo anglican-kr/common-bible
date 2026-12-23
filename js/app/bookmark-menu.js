@@ -265,6 +265,9 @@ function buildBmViewActions(opts) {
     item.appendChild(el("span", { className: "title-action-menu-label" }, label));
     item.addEventListener("click", () => {
       closeMenu();
+      // The item goes with the menu: focus goes back to 「더 보기」, so it stays in the list (a modal dialog). An action
+      // that shows something else (the select mode's 전체 선택, a dialog) moves it on from there.
+      moreBtn.focus();
       onActivate();
     });
     actionGroup.appendChild(item);
@@ -340,9 +343,8 @@ function buildBmViewActions(opts) {
   return frag;
 }
 
-// Export the whole bookmark store as a timestamped JSON download. Used by the ⋯
-// menu's 내보내기 item and the drawer's #bm-export-btn (bookmark.js imports it for
-// that listener). Plain download — no dialog, so it stays a leaf here.
+// Export the whole bookmark store as a timestamped JSON download — the ⋯ menu's 내보내기 item.
+// Plain download — no dialog, so it stays a leaf here.
 function exportBookmarks() {
   const store = loadBookmarks();
   const payload = {

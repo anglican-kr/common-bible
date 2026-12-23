@@ -17,7 +17,7 @@
 /** @typedef {import("../types.js").BooksData} BooksData */
 /** @typedef {import("../types.js").AppBookmark} AppBookmark */
 
-const { _$, el } = window.appHelpers;
+const { _$, el, SHEET_INERT_SELECTORS } = window.appHelpers;
 const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 const { readingContext } = window;
 
@@ -80,7 +80,7 @@ import { initBookmarkMenu, buildBmViewActions } from "./bookmark-menu.js";
 import { initBookmarkRibbon, setRibbonChapter, refreshRibbon } from "./bookmark-ribbon.js";
 
 // Tree rendering (per-row builders + renderBookmarkTree + the _rerenderActiveBookmarkTree
-// hub + renderBookmarksView + drawer-body keyboard nav) split out to bookmark-tree.js
+// hub + drawer-body keyboard nav) split out to bookmark-tree.js
 // (ADR-034 후속, 마지막 라운드). This module imports the renderers (openBookmarkDrawer +
 // the facade use them; the hub feeds the gesture/select/menu rerender hooks) and injects
 // the three drawer/header callbacks the tree reaches back for via initBookmarkTree.
@@ -110,7 +110,8 @@ import {
 let _bookmarkDrawerCloseTimer = null;
 // Drag/swipe state (_dragState, _swipedRow) + the pointer handler that owns it
 // moved to bookmark-gestures.js (ADR-034 후속). The select bar (#bm-select-bar) is inside the sheet (ADR-096 §5).
-const BOOKMARK_INERT_SELECTORS = "#sticky-group, main#app, #audio-bar, #launch-screen, #install-scrim, #install-modal, #verse-select-bar";
+// The phone's tab dock is in SHEET_INERT_SELECTORS: behind the list it must take neither a tap nor focus (ADR-096 §5).
+const BOOKMARK_INERT_SELECTORS = `${SHEET_INERT_SELECTORS}, #install-scrim, #install-modal`;
 
 // Wire the split bookmark modules back to the orchestrator (ADR-034 후속).
 // gesture/select/menu reach back for the post-mutation re-render (select also for
@@ -137,7 +138,6 @@ initBookmarkTree({
 });
 initBookmarkRibbon({
   rerenderTree: () => _rerenderActiveBookmarkTree(),
-  refreshTitle: () => {},
 });
 
 // ── Bookmark UI ──
@@ -344,8 +344,8 @@ if (_selectAllBtn) $bookmarkDrawerActions.insertBefore(_selectAllBtn, $bmAddFold
 // openConfirmModal moved to bookmark-modals.js (PR5a).
 
 // ── Export / Import bookmarks (Phase 2a) ──
-// exportBookmarks (plain JSON download) moved to bookmark-menu.js (ADR-034 후속) —
-// imported above for the #bm-export-btn listener below. The import's screen lives in bookmark-modals.js (PR5d), its
+// exportBookmarks (plain JSON download) moved to bookmark-menu.js (ADR-034 후속); the list's 「더 보기」 menu calls it.
+// The import's screen lives in bookmark-modals.js (PR5d), its
 // checks and sums in bookmark-import.js (2026-12-05); 가져오기 calls openImportFilePicker.
 
 // ── Drawer toolbar event handlers ──
@@ -373,9 +373,10 @@ $bmAddFolderBtn.addEventListener("click", () => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (closeTopmostModal(e)) return;  // all bookmark modals incl. move (bookmark-modals.js)
+    // The select mode is a layer inside the list: one Escape ends it, the next closes the list (ADR-096 §5).
+    if (_bmSelectMode) { exitBookmarkSelectMode(); return; }
     if (!$bookmarkDrawer.hidden) { closeBookmarkDrawer(); return; }
     if (readingContext.verseSelectMode) { exitVerseSelectMode(); return; }
-    if (_bmSelectMode) { exitBookmarkSelectMode(); return; }
   }
 });
 
