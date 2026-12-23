@@ -112,7 +112,7 @@ document.addEventListener("keydown", (e) => {
   // Space to toggle audio playback (when not in an input/button). Audio
   // Player state lives in views.js (Phase 7b) — read via window
   // getter; null while no chapter audio is loaded. A single-key shortcut, so it runs only alone and while the
-  // 「키보드 단축키」 setting is on (ADR-091 §8, WCAG 2.1.4); otherwise the key scrolls the page as it does without audio.
+  // 「‘/’와 ‘?’로 검색, 스페이스 재생」 setting (「키보드 단축키」 before 2026-12-23) is on (ADR-091 §8, WCAG 2.1.4); otherwise the key scrolls the page as it does without audio.
   const audio = window.getCurrentAudio?.();
   const target = e.target;
   // A focused control that takes Space itself (a span role=button such as a cite chip, a tree item, a summary) is not

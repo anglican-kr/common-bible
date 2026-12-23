@@ -161,6 +161,8 @@ let _overlay = null;
 let _trigger = null;
 /** What the menu was last drawn for (`shownKey()`). @type {string | null} */
 let _shownAccount = null;
+/** The page's scroll position when the menu opened (`onScroll`). */
+let _openScrollY = 0;
 
 function isOpen() {
   return !!_overlay?.isOpen;
@@ -263,6 +265,7 @@ function openProfileMenu(trigger, byKeyboard) {
   // do not close on a press outside, and a covering editor leaves no button to press. The menu's 「설정」 and 「프로필
   // 편집」 swap the panel (one right panel at a time).
   _trigger = trigger;
+  _openScrollY = window.scrollY;
   fillMenu(_panel);
   positionMenu();
   _overlay.open(trigger);
@@ -275,6 +278,23 @@ function openProfileMenu(trigger, byKeyboard) {
 
 function closeProfileMenu() {
   _overlay?.close();
+}
+
+/**
+ * The settings screen's back button (settings-ui.js `renderSettingsView`) goes back to where settings came from: the home
+ * with the profile menu open (사용자 결정 2026-12-23, #1048, ADR-092 §3). It draws the home as a new history entry, as
+ * the link did, then opens the menu on the home's profile button with focus on 「설정」, the item that opened the
+ * screen. A screen reader hears the menu's name, then 「설정」. If another route took over while the home was being
+ * drawn, nothing opens.
+ */
+async function openHomeProfileMenu() {
+  history.pushState(null, "", "/");
+  await window.route();
+  if (window.parsePath().view !== "home") return;
+  const btn = /** @type {HTMLButtonElement | null} */ (document.querySelector("#app .profile-btn"));
+  if (!btn || btn.getClientRects().length === 0 || !_panel) return;
+  openProfileMenu(btn, false);
+  /** @type {HTMLElement | null} */ (_panel.querySelector('.profile-menu-item[href="/settings"]'))?.focus();
 }
 
 /** Build the one menu panel and its scrim (settings-ui.js `initSettings` calls this once). */
@@ -306,10 +326,13 @@ function initProfileMenu() {
 
 // The menu is fixed under its button; the page scrolling (the home's button moves with it) closes it, as the browser's
 // own pop-up menus do.
+// A scroll event that reports no move is a late one from before the menu opened: the home drawn by the settings screen's
+// back button scrolls to the top, and that event can arrive after the menu is open (`openHomeProfileMenu`).
 function onScroll() {
+  if (Math.abs(window.scrollY - _openScrollY) < 1) return;
   if (_trigger && !_trigger.closest("#sticky-group")) closeProfileMenu();
 }
 
 window.closeProfileMenu = () => { if (!isOpen()) return false; closeProfileMenu(); return true; };
 
-export { makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, profileInitial, aboutLines };
+export { makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, openHomeProfileMenu, profileInitial, aboutLines };
