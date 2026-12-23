@@ -73,7 +73,7 @@ let _homeShown = false;
 /** Whether `<html>` carries `season-wash` (setHomeView). */
 let _washShown = false;
 /**
- * 화면에 고정한 절기 그라디언트을 까는 화면: 성서 목록, 책의 장 목록, 장, 머리말, 전례독서(예식문 포함). 시험이다(이슈 #1049, ADR-088 §1).
+ * 화면에 고정한 절기 그라디언트를 까는 화면: 성서 목록, 책의 장 목록, 장, 머리말, 전례독서(예식문 포함). 시험이다(이슈 #1049, ADR-088 §1).
  * 모습은 모두 `css/style.css`의 `html.season-wash` 규칙 묶음에 있어, 그 묶음을 지우면 이 클래스는 아무 일도 하지 않는다.
  */
 const SEASON_WASH_VIEWS = new Set(["division", "chapters", "chapter", "prologue", "lectionary"]);
@@ -82,7 +82,7 @@ const SEASON_WASH_VIEWS = new Set(["division", "chapters", "chapter", "prologue"
  * 홈의 모습(`<html class="home-view">`, ADR-090 §5)과 고정 그라디언트(`season-wash`, 이슈 #1049)을 켜고 끈다. 바뀔 때만 `theme-color`를
  * 다시 맞춘다. 두 클래스를 같은 때에 바꿔, 상태 표시줄 자리의 색이 한 박자 늦게 바뀌지 않는다.
  * @param {boolean} on  홈인가
- * @param {string | null} [view]  그리는 화면(`Route`의 `view`). 없으면 고정 그라디언트을 거둔다
+ * @param {string | null} [view]  그리는 화면(`Route`의 `view`). 없으면 고정 그라디언트를 거둔다
  */
 function setHomeView(on, view = null) {
   const wash = !on && view !== null && SEASON_WASH_VIEWS.has(view);

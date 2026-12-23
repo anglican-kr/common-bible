@@ -56,7 +56,7 @@ FLAT = "/calendar"
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("day,season,light,dark", SEASONS)
 def test_background_follows_the_season(browser, day, season, light, dark, scheme):
-    """화면, 제목 표시줄, theme-color가 그 절기의 옅은 색 한 가지다(ADR-088 §1). 고정 그라디언트을 깐 화면은 아래에서 따로 본다."""
+    """화면, 제목 표시줄, theme-color가 그 절기의 옅은 색 한 가지다(ADR-088 §1). 고정 그라디언트를 깐 화면은 아래에서 따로 본다."""
     ctx = _context(browser, scheme)
     page = ctx.new_page()
     try:
@@ -295,7 +295,7 @@ def test_theme_change_during_launch_drops_the_old_launch_color(browser):
 def test_retired_color_scheme_is_neither_read_nor_cleared(browser):
     """2.4까지의 설정 「색상」을 고른 사람도 모두 같은 색을 보고, 저장된 값은 남는다(ADR-088 §5)."""
     ctx = _context(browser)
-    # 절기 바탕색을 끈다. 고정 그라디언트을 깐 장 화면은 루브릭 색을 조금 짙게 한다(이슈 #1049)
+    # 절기 바탕색을 끈다. 고정 그라디언트를 깐 장 화면은 루브릭 색을 조금 짙게 한다(이슈 #1049)
     ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-color-scheme', 'green'); localStorage.setItem('bible-season-bg', 'false');")
     page = ctx.new_page()
     try:
@@ -519,7 +519,7 @@ def test_home_launch_goes_straight_to_the_home_top(browser, scheme):
         _open(page, "2026-12-22", FLAT)
         log = page.evaluate("() => window.__themeLog")
         assert set(log) == {top, bg} and log[-1] == bg, log   # 시작 화면 동안은 저장한 홈의 맨 위 색이다
-        # 고정 그라디언트을 깐 화면(이슈 #1049)은 상태 표시줄 자리가 홈의 맨 위 색이라 바뀌지 않는다
+        # 고정 그라디언트를 깐 화면(이슈 #1049)은 상태 표시줄 자리가 홈의 맨 위 색이라 바뀌지 않는다
         _open(page, "2026-12-22", "/john/3")
         log = page.evaluate("() => window.__themeLog")
         assert set(log) == {top}, log
@@ -555,7 +555,7 @@ def test_status_bar_candidates_change_together_in_one_frame(browser):
 
 
 # ── 화면에 고정한 절기 그라디언트(시험, 이슈 #1049, ADR-088 §1) ──
-# 성서 목록, 책의 장 목록, 장, 머리말, 전례독서(예식문 포함)의 바탕에 홈과 같은 그라디언트을 화면에 고정해 깐다. 상태 표시줄 자리가 될 수 있는
+# 성서 목록, 책의 장 목록, 장, 머리말, 전례독서(예식문 포함)의 바탕에 홈과 같은 그라디언트를 화면에 고정해 깐다. 상태 표시줄 자리가 될 수 있는
 # 색(html의 바탕색, 상단 바 묶음, theme-color)은 홈처럼 홈의 맨 위 색이고, body는 투명해 층이 보인다.
 
 WASH_SCREENS = [
@@ -578,6 +578,7 @@ _WASH = """() => {
     html: hex(getComputedStyle(root).backgroundColor),
     body: hex(getComputedStyle(document.body).backgroundColor),
     group: hex(getComputedStyle(document.getElementById("sticky-group")).backgroundColor),
+    header: hex(getComputedStyle(document.getElementById("app-header")).backgroundColor),
     metas: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content),
     layer: layer.content !== "none" && layer.position === "fixed" && layer.backgroundImage.startsWith("linear-gradient")
       && Math.round(parseFloat(layer.height)) === innerHeight && layer.top === "0px" && layer.zIndex === "-1",
@@ -605,11 +606,11 @@ def test_reading_screens_lay_the_fixed_gradient(browser, day, season, light, dar
         for path, ready in WASH_SCREENS:
             _wait_drawn(page, path, ready)
             look = page.evaluate(_WASH)
-            assert look == {"wash": True, "html": top, "body": "transparent", "group": top, "metas": [top, top], "layer": True, "groupAtTop": True}, (path, look)
+            assert look == {"wash": True, "html": top, "body": "transparent", "group": top, "header": top, "metas": [top, top], "layer": True, "groupAtTop": True}, (path, look)
         for path, ready in FLAT_SCREENS:
             _wait_drawn(page, path, ready)
             look = page.evaluate(_WASH)
-            assert look == {"wash": False, "html": bg, "body": bg, "group": bg, "metas": [bg, bg], "layer": False, "groupAtTop": True}, (path, look)
+            assert look == {"wash": False, "html": bg, "body": bg, "group": bg, "header": bg, "metas": [bg, bg], "layer": False, "groupAtTop": True}, (path, look)
         # 홈, 대상, 대상이 아닌 화면을 오가는 순간의 theme-color
         for path, color in (("/mark/3", top), ("/calendar", bg), ("/old_testament", top), ("/", top), ("/calendar", bg), ("/", top)):
             assert page.evaluate(now, path) == [color, color], path
@@ -629,7 +630,7 @@ def test_fixed_gradient_is_off_with_the_season_background_off(browser, scheme):
         for path, ready in WASH_SCREENS:
             _wait_drawn(page, path, ready)
             look = page.evaluate(_WASH)
-            assert look == {"wash": True, "html": paper, "body": paper, "group": paper, "metas": [paper, paper], "layer": False, "groupAtTop": True}, (path, look)
+            assert look == {"wash": True, "html": paper, "body": paper, "group": paper, "header": paper, "metas": [paper, paper], "layer": False, "groupAtTop": True}, (path, look)
     finally:
         ctx.close()
 
@@ -699,7 +700,7 @@ def test_tab_rows_and_drop_panels_have_no_band(browser, scheme, size):
                     assert _seamless(shown, bare), (path, scroll, where, shown, bare)
         if not small:
             return
-        # 장 고르기 패널: 제목 표시줄 아래로 내려와 그 높이의 그라디언트과 같다
+        # 장 고르기 패널: 제목 표시줄 아래로 내려와 그 높이의 그라디언트와 같다
         _wait_drawn(page, "/mark/3", ".verse-num")
         page.locator("#page-title .title-picker-btn").click()
         page.locator(".chapter-popover").wait_for(state="visible")
@@ -737,7 +738,7 @@ def test_fixed_gradient_stays_put_while_scrolling(browser, scheme):
         page.evaluate("() => window.scrollTo({ top: 1200, behavior: 'instant' })")
         page.wait_for_timeout(100)
         assert _pixels(page, points) == first
-        # 그라디언트이 실제로 보인다: 위쪽과 아래쪽의 색이 다르다
+        # 그라디언트가 실제로 보인다: 위쪽과 아래쪽의 색이 다르다
         assert first[0] != first[2]
     finally:
         ctx.close()

@@ -264,8 +264,8 @@ def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
     collect = page.locator(".rite-section .lect-collects")
     assert collect.locator(".lect-collect-text").inner_text().startswith("주 하느님, 비오니, 우리의 마음을 일깨우시어")
     assert collect.locator(".lect-ending").inner_text().startswith("성부와 성령과 함께 한 분 하느님이신")
-    # 안내는 붉은 글자이고, 기호는 스크린 리더에 숨기고 누구의 말인지를 읽힌다(§5)
-    assert page.eval_on_selector(".rite-rubric", "e => getComputedStyle(e).color") == "rgb(163, 64, 44)"
+    # 안내는 붉은 글자이고, 기호는 스크린 리더에 숨기고 누구의 말인지를 읽힌다(§5). 고정 그라디언트를 깐 화면은 루브릭을 조금 짙게 한다(이슈 #1049)
+    assert page.eval_on_selector(".rite-rubric", "e => getComputedStyle(e).color") in ("rgb(163, 64, 44)", "rgb(161, 63, 44)")
     # 안내는 경어체이고, 송영이 시편마다 붙어 가리키는 「아래」가 없는 안내와 독서 뒤에 하는 말 앞의 안내는 싣지 않는다(§3, §5)
     rubrics = page.eval_on_selector_all(".rite-rubric", "els => els.map(e => e.textContent)")
     assert rubrics and all(t.endswith("니다.") for t in rubrics), rubrics
