@@ -39,13 +39,14 @@ ADR-062 §6을 대체하고 ADR-037 §3을 고쳤다. 글자 단추(#1014), 오�
 
 ## 검증
 
-- 유닛: `node --test tests/unit/*.test.js`. 이 PR이 고친 `views.test.js`와 `audio-engine.test.js`를 포함해 모두 통과했다. 실패한 시험은 `eucharist-rite.data.test.js`와 특정문 시트의 실데이터 시험뿐이다. 공유 데이터 폴더(`worktrees/data-main`, `bd18d5e`)가 `release/3.0`의 데이터 포인터(`803a6b8`)보다 오래되어 `data/lectionary/eucharist-rite.json`이 없다. 데이터가 없는 CI에서는 건너뛴다.
-- 타입 검사: `npm run typecheck` 통과.
-- 320px 측정(제목 표시줄에 장 이름, ‹ ›, 글자 단추, 북마크 목록 단추). 글자 단추(#1014)는 아직 없어 북마크 목록 단추와 같은 크기의 단추를 하나 더 넣어 쟀다. 기본 글자 크기(18)에서는 「마카베오하 15장」, 「1데살 5장」, 「전례시편 119편」, 「집회서 머리말」이 두 단계 줄인 글씨로 들어간다. 글자 크기 20과 24에서는 두 단계를 줄여도 들어가지 않아 장 이름의 끝을 말줄임표로 자른다(꺾쇠와 ‹ ›, 단추는 남는다). 글자 단추가 없는 지금, 글자 크기 24의 「마카베오하 15장」은 너비 340px까지 두 단계 줄인 글씨로 들어가고 320px부터 말줄임표다(`test_top_bar.py` ⑪).
-- 전체 e2e(포트 8151의 사본, 1,931건): 77건이 실패했다. 같은 77건을 `origin/release/3.0`(같은 데이터 폴더, 포트 8152)에서 돌려 66건이 그곳에서도 실패함을 확인했다. 대부분 데이터 폴더에 없는 파일(감사성찬례 예식문, 시편 표제, 반절 표)과 그날의 시각에 걸린 시험이다. 나머지 11건 가운데 이 변경 탓인 것(큰 화면의 구분 탭, 성서 목록의 목록 수, 동기화의 외경 탭, 휴대폰 검색 창)은 시험을 ADR-099에 맞게 고쳤고, 설정과 예식문의 Esc 두 건은 `release/3.0`을 다시 합친 뒤 통과했다. `test_copy.py`의 반절 선택과 `test_reading_progress.py`의 「쓸어내렸다가」(휴대폰), 「축하가 한 번」은 `release/3.0`에서도 같은 순서로 실패한다. 「절 선택 바에 가린 글」은 알려진 실패다(범위 밖, 절 선택 바는 #997).
-- 고친 뒤의 관련 e2e: `test_chapter_title.py`(새 파일, 17건), `test_navigation.py`, `test_top_bar.py`, `test_side_panel.py`, `test_season_background.py`, `test_tabbar.py`, `test_audio.py`, `test_book_name_swap.py`, `test_a11y_keyboard.py`, `test_profile_menu.py`, `test_lectionary_view.py`, `test_drive_sync.py`의 해당 시험이 통과했다.
+데이터는 `release/3.0`이 고정한 서브모듈 커밋 `803a6b8`(2026.12.21)이다. 처음에는 작업 폴더의 `data`를 오래된 공유 폴더(`worktrees/data-main`, `bd18d5e`, 2026-12-05)에 이어 돌렸고, 그때 본 실패의 대부분은 그 데이터에 없는 파일 때문이었다. 서브모듈을 받아 다시 돌린 결과를 적는다.
 
-- `release/3.0`을 세 번 합쳤다(#1043 시트의 바탕, #1044와 #1051 설정, #1047 패널의 움직임, #1050 오디오 바와 큰 화면의 플레이어). 마지막으로 합친 뒤 `test_chapter_title.py`, `test_top_bar.py`, `test_audio.py`, `test_navigation.py`, `test_side_panel.py`, `test_small_top_bar.py`, `test_season_background.py`를 돌려 306건이 통과했다. 실패한 6건 가운데 `test_sheets_take_the_season_background` 넷은 `release/3.0`에서도 실패하고, 둘(전례독서 탭 밑줄의 시간, 장 고르기 패널이 상단 바를 따라가는 0.04px)은 따로 두 번 돌려 통과했다(여러 시험이 함께 도는 부하에서의 시간 차이).
+- 유닛: `node --test tests/unit/*.test.js` 3,373건 모두 통과. 타입 검사 `npm run typecheck` 통과.
+- 320px 측정(제목 표시줄에 장 이름, ‹ ›, 글자 단추, 북마크 목록 단추). 글자 단추(#1014)는 아직 없어 북마크 목록 단추와 같은 크기의 단추를 하나 더 넣어 쟀다. 기본 글자 크기(18)에서는 「마카베오하 15장」, 「1데살 5장」, 「전례시편 119편」, 「집회서 머리말」이 두 단계 줄인 글씨로 들어간다. 글자 크기 20과 24에서는 두 단계를 줄여도 들어가지 않아 장 이름의 끝을 말줄임표로 자른다(꺾쇠와 ‹ ›, 단추는 남는다). 글자 단추가 없는 지금, 글자 크기 24의 「마카베오하 15장」은 너비 340px까지 두 단계 줄인 글씨로 들어가고 320px부터 말줄임표다(`test_top_bar.py` ⑪).
+- 전체 e2e(포트 8151의 사본, 1,931건)는 오래된 데이터로 한 번 돌렸다. 그때 실패한 77건을 새 데이터로 다시 돌려 75건이 통과했다. 남은 둘은 `test_reading_progress.py`의 「절 선택 바에 가린 글」(알려진 실패, 절 선택 바는 #997)과 「쓸어내렸다가」(휴대폰, 파일을 따로 돌리면 통과하는 부하에서의 시간 차이)다. 실패의 원인 가운데 이 변경 탓인 것(큰 화면의 구분 탭, 성서 목록의 목록 수, 동기화의 외경 탭, 휴대폰 검색 창)은 시험을 ADR-099에 맞게 고쳤다.
+- 새 데이터로 데이터에 기대는 파일을 다시 돌렸다: `test_chapter_title.py`, `test_navigation.py`, `test_reading_progress.py`, `test_liturgical_render.py`, `test_copy.py`, `test_book_name_swap.py`, `test_tabbar.py`, `test_lectionary_view.py`, `test_top_bar.py`, `test_small_top_bar.py`, `test_side_panel.py`, `test_season_background.py`, `test_audio.py`에서 555건 통과, 3건 실패. 셋 모두 `test_reading_progress.py`이고, 같은 데이터로 `origin/release/3.0`(`d9e54aa7`, 포트 8152)에서 그 파일을 돌리면 「절 선택 바에 가린 글」과 「마지막 장을 읽으면 축하가 한 번 뜬다」가 똑같이 실패한다. 「쓸어내렸다가」는 파일만 돌리면 두 쪽 모두 통과한다.
+- 큰 화면의 움직임: 폭 1280px에서 나타날 때 `chapter-picker-in` 250ms, 사라질 때 `chapter-picker-out` 200ms, 본문의 전환도 0.25초와 0.2초, 닫히는 동안 누름 없음, 포커스는 바로 제목 단추로, 접는 도중에 다시 열면 열린 채이고 Esc로 닫힌다. 움직임을 줄인 설정에서는 움직임이 없다. 폭 390px은 내려오는 달력의 움직임 그대로다(임시 Playwright 스크립트, 애널리틱스 차단).
+- `release/3.0`을 네 번 합쳤다(#1043, #1044, #1046, #1047, #1050, #1051, #1055). 합칠 때마다 유닛과 타입 검사를 다시 돌렸고, #1050(오디오 바) 뒤에는 장 화면과 상단 바의 e2e도 다시 돌렸다.
 
 ## 갱신한 문서
 
