@@ -1,4 +1,5 @@
 ---
+pr: 1035
 date: 2026-12-23
 branch: feat/bookmark-ribbon-997
 title: "feat: 북마크 리본과 시트, 북마크 탭 없애기(ADR-096)"
