@@ -58,6 +58,9 @@ const SHELL_FILES = [
   // profile-menu.js와 home.js가 import로 끌어온다(태그 없음, ADR-094).
   "/js/app/profile.js",
   "/js/app/profile-edit.js",
+  // settings-ui.js, views.js, lectionary.js가 import로 끌어온다(태그 없음, ADR-101).
+  "/js/app/fonts.js",
+  "/js/app/type-panel.js",
   "/js/app/install.js",
   "/js/app/search.js",
   "/js/app/reading-context.js",
@@ -510,8 +513,18 @@ self.addEventListener("activate", (event) => {
   })());
 });
 
-// Cache-first for Google Font files: immutable, content-addressed URLs.
-// Stored in FONT_CACHE which persists across cache bumps.
+// Cache-first for font files: Google's slices (immutable, content-addressed URLs) and the whole-file fonts from jsDelivr and
+// Naver (ADR-101 §2). jsDelivr's addresses carry a pinned version; Naver's carry none and are cached for good here, so a
+// file Naver changes is picked up only after the app (js/app/fonts.js) drops it with the font. Stored in FONT_CACHE,
+// which persists across cache bumps.
+const FONT_FILE_HOSTS = ["fonts.gstatic.com", "hangeul.pstatic.net", "cdn.jsdelivr.net"];
+/** @param {string} hostname @param {string} pathname @returns {boolean} */
+function isFontFile(hostname, pathname) {
+  if (hostname === "fonts.gstatic.com") return true;
+  return FONT_FILE_HOSTS.includes(hostname) && /\.woff2?$/.test(pathname);
+}
+
+/** @param {FetchEvent} event */
 function handleFontFile(event) {
   event.respondWith(
     caches.open(FONT_CACHE).then((cache) =>
@@ -630,7 +643,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   const { hostname, pathname } = url;
 
-  if (hostname === "fonts.gstatic.com") {
+  if (isFontFile(hostname, pathname)) {
     handleFontFile(event);
     return;
   }

@@ -1066,6 +1066,12 @@ function loadPopover({ large = true, mobileNames = {}, books = null, bookOrder =
       listBtnCalls.push([bookId, chapter]);
       return new dom.RichElement("button");
     },
+    // The 글자 button (type-panel.js, ADR-101 §6) stands before the list button.
+    buildTypeButton: () => {
+      const b = new dom.RichElement("button");
+      b.className = "title-type-btn";
+      return b;
+    },
     // The chapter screen's ribbon (ADR-096 §1): the calls are recorded.
     setRibbonChapter: (c) => { ribbonCalls.push(c); },
     // setTitleWithChapterPicker reads from this map to emit the mobile-shortened
@@ -1124,13 +1130,13 @@ function loadPopover({ large = true, mobileNames = {}, books = null, bookOrder =
   };
 }
 
-test("setTitleWithChapterPicker: appends picker btn + bookmark btn — no home button (ADR-043 §3)", () => {
+test("setTitleWithChapterPicker: appends picker btn + 글자 btn + bookmark btn — no home button (ADR-043 §3, ADR-101 §6)", () => {
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 50, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 3);
-  // The large layout: ‹, the title button, the two buttons of the open picker, ›, the bookmark list button — the way up to
+  // The large layout: ‹, the title button, the two buttons of the open picker, ›, the 글자 button, the bookmark list button — the way up to
   // the book list is the 성서 tab, not a title button (ADR-099 §1)
-  assert.deepEqual(h.$title.children.map((c) => c.className), ["title-step", "title-picker-btn", "title-pick-chips", "title-step", ""]);
+  assert.deepEqual(h.$title.children.map((c) => c.className), ["title-step", "title-picker-btn", "title-pick-chips", "title-step", "title-type-btn", ""]);
   assert.equal(h.btn().tagName, "BUTTON"); // picker btn
   assert.equal(h.listBtn().tagName, "BUTTON"); // bookmark list btn
   // The list button knows the chapter (its menu's 「절 선택」), and the ribbon stands for it (ADR-096 §1, §5)
@@ -1269,8 +1275,8 @@ test("setTitleWithChapterPicker: 머리말 화면의 제목도 장 고르기를 
   const h = loadPopover();
   const book = { id: "sir", name_ko: "집회서", chapter_count: 51, has_prologue: true, division: "deuterocanon" };
   h.setTitleWithChapterPicker(book, 0);
-  // 북마크 목록 단추는 있지만 리본은 없다. 북마크는 장과 절을 담아 머리말을 저장할 수 없다(ADR-096 §1, §5)
-  assert.equal(h.$title.children.length, 5);
+  // 글자 단추와 북마크 목록 단추는 있지만 리본은 없다. 북마크는 장과 절을 담아 머리말을 저장할 수 없다(ADR-096 §1, §5)
+  assert.equal(h.$title.children.length, 6);
   assert.deepEqual(h.listBtnCalls, [[null, null]]);
   assert.deepEqual(h.ribbonCalls, [null]);
   const btn = h.btn();
@@ -1391,7 +1397,7 @@ const stepBook = (id) => STEP_BOOKS.find((b) => b.id === id);
 test("‹ ›: 휴대폰은 장 이름 뒤, 큰 화면은 장 이름 앞뒤다(ADR-099 §1)", () => {
   const phone = loadPopover({ large: false, books: STEP_BOOKS });
   phone.setTitleWithChapterPicker(stepBook("gen"), 2);
-  assert.deepEqual(phone.$title.children.map((c) => c.className), ["title-picker-btn", "title-pick-chips", "title-step", "title-step", ""]);
+  assert.deepEqual(phone.$title.children.map((c) => c.className), ["title-picker-btn", "title-pick-chips", "title-step", "title-step", "title-type-btn", ""]);
   assert.equal(phone.step("prev").getAttribute("href"), "/gen/1");
   assert.equal(phone.step("next").getAttribute("href"), "/gen/3");
   assert.equal(phone.step("next").getAttribute("aria-label"), "다음 장, 창세기 3장");

@@ -777,7 +777,7 @@ def test_psalm_superscription_above_first_verse(page):
       probe.remove();
       return [s.fontFamily, s.wordBreak, s.color, rubric, getComputedStyle(document.body).color];
     }""")
-    assert "Noto Sans KR" in font and "Serif" not in font and word_break == "keep-all", (font, word_break)
+    assert "Apple SD Gothic Neo" in font and "Serif" not in font and word_break == "keep-all", (font, word_break)
     assert color == rubric != body_color, (color, rubric, body_color)
 
     v1, v2 = "article.chapter-text .verse[data-vref='1a']", "article.chapter-text .verse[data-vref='2a']"

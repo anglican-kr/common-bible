@@ -42,6 +42,7 @@ from .conftest import (
 NOT_ANALYTICS = {
     "www.googleapis.com", "content.googleapis.com",
     "fonts.googleapis.com", "fonts.gstatic.com",
+    "hangeul.pstatic.net", "cdn.jsdelivr.net",   # 고른 글꼴의 파일(ADR-101 §2)
     "api.github.com",
     "lh3.googleusercontent.com",   # 계정의 사진(ADR-094 §2). 앱이 한 번 받아 둔다
 }

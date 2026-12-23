@@ -117,6 +117,11 @@ jobs:
       - name: Chromium 설치
         run: python -m playwright install --with-deps chromium
 
+      # 앱의 「시스템 글꼴」은 기기의 글꼴만 쓴다(ADR-101 §3). 화면 글꼴의 폭을 재는 시험이 로컬과 같은 본고딕으로 그리게
+      # tests/e2e/fonts.conf가 sans-serif를 Noto Sans CJK KR로 둔다.
+      - name: 시험 글꼴 설치
+        run: sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+
       - name: 앱 서버 시작
         run: |
           nohup python scripts/serve.py 8080 > "$RUNNER_TEMP/serve.log" 2>&1 &

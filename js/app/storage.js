@@ -22,6 +22,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   /** @typedef {import("../types.js").SearchHistoryList} SearchHistoryList */
   /** @typedef {import("../types.js").SearchHistoryEntry} SearchHistoryEntry */
   /** @typedef {import("../types.js").ThemeMode} ThemeMode */
+  /** @typedef {import("../types.js").FontRole} FontRole */
+  /** @typedef {import("../types.js").FontChoice} FontChoice */
   /** @typedef {import("../types.js").BookOrderKind} BookOrderKind */
   /** @typedef {import("../types.js").BookmarkTreeNode} BookmarkTreeNode */
   /** @typedef {import("../types.js").BookmarkTreeBookmark} BookmarkTreeBookmark */
@@ -435,6 +437,26 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     try {
       localStorage.setItem(SEASON_BG_KEY, on ? "1" : "0");
       window.syncStoreV2?.saveSetting("seasonBg", on);
+      if (window.driveSync) window.driveSync.scheduleUpload();
+    } catch (_) {}
+  }
+
+  // ── Fonts (ADR-101) ──
+  // 화면 글꼴과 본문 글꼴의 아이디. 목록과 처음 값은 js/pre-fetch.js(`window.fontCatalog`)에 있고, 목록에 없는 값은 처음 값으로 읽는다.
+
+  /** @param {FontRole} role @returns {FontChoice} */
+  function loadFontChoice(role) {
+    /** @type {string | null} */
+    let stored = null;
+    try { stored = localStorage.getItem(window.fontCatalog.keys[role]); } catch (_) {}
+    return window.fontCatalog.fontFor(role, stored);
+  }
+
+  /** @param {FontRole} role @param {string} id */
+  function saveFontChoice(role, id) {
+    try {
+      localStorage.setItem(window.fontCatalog.keys[role], id);
+      window.syncStoreV2?.saveSetting(role === "ui" ? "uiFont" : "bodyFont", id);
       if (window.driveSync) window.driveSync.scheduleUpload();
     } catch (_) {}
   }
@@ -1014,6 +1036,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadBookmarkPinned, saveBookmarkPinned,
     loadFontSize, saveFontSize,
     loadSeasonBg, saveSeasonBg, saveLaunchPalette,
+    loadFontChoice, saveFontChoice,
     loadTheme, saveTheme,
     loadBookOrder, saveBookOrder,
     generateId, loadBookmarks, saveBookmarks, rewriteBookmarks, projectedStorageChars,
