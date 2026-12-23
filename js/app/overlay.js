@@ -661,6 +661,23 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     }) || (_playerDocked && isTwoColumn());
   }
 
+  /**
+   * Tell the chapter picker to count its columns for its width (views.js). `later`: the picker is about to widen, and counts
+   * once it has (another of these comes then): at the start it is still narrow, and the wide count would squeeze the cells.
+   * @param {boolean} [later]
+   */
+  function announceAside(later = false) {
+    window.dispatchEvent?.(new CustomEvent("side-aside:change", { detail: { later } }));
+  }
+
+  /** Stop the picker's move to a new right end: a resize, or the move to come, sets its own. The count follows its width. */
+  function cancelAsideMove() {
+    if (!_asideAnims.length) return;
+    for (const a of _asideAnims) a.cancel();
+    _asideAnims = [];
+    announceAside();
+  }
+
   /** @param {boolean} [animate] */
   function syncDockedRoot(animate = false) {
     const root = document.documentElement;
@@ -671,23 +688,29 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       : [];
     // Where each right end is seen now, partway through the last move when the panel was reopened or swapped during it.
     const rightFrom = narrowing.map((el) => getComputedStyle(el).right);
-    if (asideChanged) {
+    if (asideChanged || !animate) {
       for (const a of _asideAnims) a.cancel();
       _asideAnims = [];
     }
     syncDockedColumns(animate);
     // After the two columns' places: the picker's right end reads the docked panel's left edge from them.
     root.classList.toggle("side-aside", aside);
-    window.dispatchEvent?.(new Event("side-aside:change"));
-    if (!narrowing.length) return;
     const { duration, easing } = sideMotion(aside ? "in" : "out");
-    narrowing.forEach((el, i) => {
+    const moves = narrowing.map((el, i) => {
       const to = getComputedStyle(el).right;
-      if (Math.abs(parseFloat(rightFrom[i]) - parseFloat(to)) < 1) return;
-      const anim = el.animate([{ right: rightFrom[i] }, { right: to }], { duration, easing });
+      return Math.abs(parseFloat(rightFrom[i]) - parseFloat(to)) < 1 ? null : { el, from: rightFrom[i], to };
+    }).filter((m) => m !== null);
+    const widening = !aside && moves.length > 0;
+    // Narrowing, the new count fits at once; nothing to say when the picker stays as wide as it was.
+    if (asideChanged || aside) announceAside(widening);
+    for (const { el, from, to } of moves) {
+      const anim = el.animate([{ right: from }, { right: to }], { duration, easing });
       _asideAnims.push(anim);
-      anim.addEventListener("finish", () => { _asideAnims = _asideAnims.filter((a) => a !== anim); });
-    });
+      anim.addEventListener("finish", () => {
+        _asideAnims = _asideAnims.filter((a) => a !== anim);
+        if (widening && !_asideAnims.length) announceAside();
+      });
+    }
   }
 
   /** @param {boolean} [animate] */
@@ -880,7 +903,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const replace = () => {
       const classes = document.documentElement.classList;
       if (classes?.contains("side-docked")) placeTwoColumns();
-      if (classes?.contains("side-aside")) window.dispatchEvent?.(new Event("side-aside:change"));
+      cancelAsideMove();
+      if (classes?.contains("side-aside")) announceAside();
     };
     window.addEventListener?.("resize", replace);
     window.addEventListener?.("font-size:change", replace);

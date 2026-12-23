@@ -378,8 +378,9 @@ def test_오른쪽_패널이_열린_동안_장_고르기_패널은_그_왼쪽_�
 
 
 def test_장_고르기_패널이_열린_채_오른쪽_패널이_닫히면_패널과_같은_움직임으로_창_폭이_된다(open_page):
-    """오른쪽 패널이 나가는 시간과 곡선(0.4초, ADR-097 §11)으로 장 고르기 패널과 가림막의 오른쪽 끝이 창의 끝으로 옮겨 가고, 칸 수는 처음에 한 번
-    그 창의 20칸으로 돌아간다. (Esc와 바깥 누르기는 장 고르기 패널을 먼저 닫으므로 글자 패널을 코드로 닫는다.)"""
+    """오른쪽 패널이 나가는 시간과 곡선(0.4초, ADR-097 §11)으로 장 고르기 패널과 가림막의 오른쪽 끝이 창의 끝으로 옮겨 가고, 칸 수는 움직임이
+    끝난 뒤에 한 번 그 창의 20칸으로 돌아간다. 처음에 바꾸면 아직 좁은 패널에서 칸이 줄어든다. (Esc와 바깥 누르기는 장 고르기 패널을 먼저
+    닫으므로 글자 패널을 코드로 닫는다.)"""
     page = _open_beside(open_page, 1400, "type")
     assert page.evaluate(_PICKER_BESIDE, "#type-sheet")["cols"] == 14
     page.evaluate("() => window.closeTypePanel()")
@@ -387,8 +388,10 @@ def test_장_고르기_패널이_열린_채_오른쪽_패널이_닫히면_패널
       .filter((a) => a.effect.getKeyframes().some((k) => 'right' in k))
       .map((a) => ({ duration: a.effect.getTiming().duration, easing: a.effect.getTiming().easing }))""")
     assert len(motion) == 1 and motion[0]["duration"] == 400, motion
-    assert page.evaluate("() => getComputedStyle(document.querySelector('.chapter-popover .popover-grid')).gridTemplateColumns.split(' ').length") == 20
+    cols = "() => getComputedStyle(document.querySelector('.chapter-popover .popover-grid')).gridTemplateColumns.split(' ').length"
+    assert page.evaluate(cols) == 14
     page.wait_for_timeout(500)
+    assert page.evaluate(cols) == 20
     assert not page.evaluate("() => document.documentElement.classList.contains('side-aside')")
     left, right = rect(page, ".chapter-popover")
     assert left <= 0.5 and abs(right - 1400) <= 1
@@ -419,3 +422,13 @@ def test_태블릿의_북마크_팝오버는_장_고르기_패널을_좁히지_�
     page.wait_for_timeout(450)
     left, right = rect(page, ".chapter-popover")
     assert left <= 0.5 and abs(right - 1280) <= 1
+
+
+def test_오른쪽_끝이_옮겨_가는_중에_창의_크기가_바뀌면_움직임을_멈추고_새_폭이_된다(open_page):
+    page = _open_beside(open_page, 1400, "type")
+    page.evaluate("() => window.closeTypePanel()")
+    page.set_viewport_size({"width": 1300, "height": 820})
+    page.wait_for_timeout(50)
+    assert page.evaluate("() => document.querySelector('.chapter-popover').getAnimations().filter((a) => a.effect.getKeyframes().some((k) => 'right' in k)).length") == 0
+    assert abs(rect(page, ".chapter-popover")[1] - 1300) <= 1
+    assert page.evaluate("() => getComputedStyle(document.querySelector('.chapter-popover .popover-grid')).gridTemplateColumns.split(' ').length") == 20

@@ -172,7 +172,8 @@ def test_Esc는_열린_타이머_고르기를_먼저_접는다(browser):
 
 def test_다른_장으로_가도_떠_있고_장_화면을_떠나면_사라진다(browser):
     ctx, page = _open(browser)
-    page.locator(".chapter-nav a").last.click()
+    # 큰 화면에는 장 끝의 링크가 없고 제목 줄의 ›로 간다(ADR-099 §1)
+    page.locator('#page-title .title-step[data-dir="next"]').click()
     page.wait_for_function("() => location.pathname === '/gen/2'")
     page.wait_for_selector("article.chapter-text .verse")
     page.wait_for_timeout(300)

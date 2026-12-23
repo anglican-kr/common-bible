@@ -327,7 +327,6 @@ function syncPickerChips(picker) {
   chapterChip.setAttribute("aria-pressed", String(picker.mode === "chapter"));
 }
 
-/** 장 고르기 패널을 한 번 만들어 상단 바 바로 뒤에 둔다. @returns {ChapterPicker} */
 /**
  * 오른쪽 열이 열린 동안(뿌리의 `side-aside`, overlay.js) 큰 화면의 격자 칸 수를 좁아진 폭에 들어가는 만큼으로 적는다(ADR-099 §3, 이슈 #1078).
  * 칸(`--pick-cell`)과 틈으로 몇 칸이 들어가는지 세어 6칸부터 그 창의 칸 수(CSS의 12칸이나 20칸)까지로 둔다. 패널의 폭은 이미 새 폭이어야 한다
@@ -351,6 +350,7 @@ function fitPickerColumns(panel, large) {
   panel.style.setProperty("--pick-cols", String(Math.max(PICKER_MIN_COLS, Math.min(most, fits))));
 }
 
+/** 장 고르기 패널을 한 번 만들어 상단 바 바로 뒤에 둔다. @returns {ChapterPicker} */
 function ensureChapterPicker() {
   if (chapterPicker) return chapterPicker;
   const drop = window.appDropPanel;
@@ -478,9 +478,10 @@ function ensureChapterPicker() {
   window.addEventListener("resize", () => {
     if (overlay.isOpen) place();
   });
-  // 오른쪽 열이 열리거나 닫히면 패널의 폭이 바뀐다(overlay.js). 움직임의 처음에 새 폭의 칸 수로 바꾼다(ADR-099 §3)
-  window.addEventListener("side-aside:change", () => {
-    if (overlay.isOpen) place();
+  // 오른쪽 열이 열리거나 닫히면 패널의 폭이 바뀐다(overlay.js). 좁아질 때는 움직임의 처음에, 넓어질 때는 움직임이 끝난 뒤에 새 폭의 칸 수로
+  // 바꾼다(ADR-099 §3). 넓어지는 처음에 넓은 칸 수로 바꾸면 아직 좁은 패널에서 칸이 줄어든다(`later`가 그 처음의 알림이다)
+  window.addEventListener("side-aside:change", (e) => {
+    if (overlay.isOpen && !(e instanceof CustomEvent && e.detail?.later)) place();
   });
   large.addEventListener("change", () => {
     placeChapterSteps();
