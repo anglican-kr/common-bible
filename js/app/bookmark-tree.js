@@ -692,8 +692,9 @@ $bookmarkDrawerBody.addEventListener("pointerdown", (e) => {
 $bookmarkDrawerBody.addEventListener("keydown", (e) => {
   const t = e.target;
   if (!(t instanceof Element)) return;
-  // Ignore keypresses originating from interactive controls inside the row (buttons, inputs)
-  if (t.closest(".bm-item-actions, .bm-bookmark-link")) return;
+  // Ignore keypresses originating from interactive controls inside the row (buttons, inputs): their own Enter and
+  // Space press them. The folder's 읽기 and a row's 「더 보기」 (ADR-096 §8) are such buttons too.
+  if (t.closest(".bm-item-actions, .bm-bookmark-link, .bm-folder-read-btn, .bm-row-more")) return;
   const item = /** @type {HTMLElement | null} */ (t.closest("[role=treeitem]"));
   if (!item || !$bookmarkDrawerBody.contains(item)) return;
 

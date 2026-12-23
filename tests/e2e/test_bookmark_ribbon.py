@@ -390,3 +390,29 @@ def test_escape_ends_the_select_mode_before_it_closes_the_list(browser):
         page.wait_for_selector(DRAWER, state="hidden")
     finally:
         ctx.close()
+
+
+def test_enter_on_row_more_reveals_the_row_actions_instead_of_opening_it(browser):
+    """큰 화면의 터치 기기에서 줄의 「더 보기」에 포커스를 두고 Enter를 누르면 수정과 삭제가 나온다. 목록의 방향 키 처리기가
+    Enter를 가로채 북마크로 가지 않는다(ADR-096 §8). 폴더의 읽기 단추도 같은 처리기가 건너뛴다."""
+    ctx = browser.new_context(viewport={"width": 1024, "height": 768}, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page, "gen/1")
+        page.click(RIBBON)
+        page.wait_for_selector(f"{RIBBON}[aria-pressed='true']")
+        # 다시 읽으면 CLEAR_APP_STORAGE가 저장소를 비우므로 앱 안에서 옮긴다
+        page.evaluate("() => window.navigate('/exod/1')")
+        page.wait_for_function("() => location.pathname === '/exod/1'")
+        page.wait_for_selector("article.chapter-text .verse")
+        page.locator(LIST_BTN).first.click()
+        page.wait_for_selector(f"{DRAWER}:not([hidden])")
+        more = page.locator("#bookmark-drawer-body .bm-row-more").first
+        more.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#bookmark-drawer-body .bm-more-open")
+        assert page.evaluate("() => location.pathname") == "/exod/1"
+        assert more.get_attribute("aria-expanded") == "true"
+    finally:
+        ctx.close()
