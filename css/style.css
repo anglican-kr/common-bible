@@ -2859,12 +2859,16 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   color: var(--text);
   border: 1.5px solid transparent;
 }
-/* A phone held sideways: stacked, the buttons ran below the screen and the dialog had to be scrolled to reach them
-   (the import dialog with its refusal line, 844×390). They sit in one row there, in the same order: the main action
-   first, 「취소」 last (ADR-095 §3). */
-@media (orientation: landscape) and (max-height: 500px) {
-  .confirm-actions { flex-direction: row; }
-  .confirm-btn { flex: 1 1 0; min-width: 0; width: auto; }
+/* 큰 화면과 가로로 든 휴대폰(ADR-095 §3): 단추를 가로 한 줄에 글자에 맞는 폭으로 오른쪽에 모은다. 「취소」가 왼쪽, 주된 동작이 오른쪽 끝이고,
+   그 차례는 overlay.js가 문서의 차례로 놓는다(CONFIRM_ROW_QUERY는 이 조건과 같다). 326px에는 단추 셋이 한 줄에 들어가지 않아 창을
+   26rem으로 넓힌다. 가로로 든 휴대폰은 세로로 쌓으면 단추가 화면 밖으로 밀렸다(844×390의 가져오기 창). */
+@media (min-width: 700px) and (min-height: 600px), (orientation: landscape) and (max-height: 500px) {
+  #drive-disconnect-modal,
+  #bm-merge-modal,
+  #bm-confirm-modal,
+  #bm-import-modal { width: min(26rem, calc(100vw - 2 * var(--space-6))); }
+  .confirm-actions { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; }
+  .confirm-btn { flex: 0 0 auto; width: auto; min-width: 5.5rem; padding-inline: var(--space-5); white-space: nowrap; }
 }
 /* A hidden button stays hidden (the one-button notice hides 「취소」): display: flex above would show it. */
 .confirm-btn[hidden] { display: none; }

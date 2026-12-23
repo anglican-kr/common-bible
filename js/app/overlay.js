@@ -495,6 +495,35 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     });
   }
 
+  // ── 확인 창의 단추 차례(ADR-095 §3, §4) ──
+  // 휴대폰은 세로로 쌓아 주된 동작이 위(data-confirm-rank 1), 「취소」가 아래(3)다. 큰 화면과 가로로 든 휴대폰은 가로 한 줄에 「취소」가
+  // 왼쪽, 주된 동작이 오른쪽 끝이다. Tab과 스크린 리더가 보이는 차례를 따르도록 CSS로 뒤집지 않고 문서의 차례를 바꾼다(WCAG 2.4.3,
+  // 1.3.2). The query is the one css/style.css writes for the row layout.
+  const CONFIRM_ROW_QUERY = "(min-width: 700px) and (min-height: 600px), (orientation: landscape) and (max-height: 500px)";
+
+  /** Put every confirm dialog's buttons in the order its layout shows them. @param {boolean} row */
+  function orderConfirmButtons(row) {
+    /** @param {Element} b */
+    const rank = (b) => Number(/** @type {HTMLElement} */ (b).dataset.confirmRank) || 2;
+    for (const box of document.querySelectorAll(".confirm-actions")) {
+      const buttons = [...box.querySelectorAll(":scope > [data-confirm-rank]")];
+      const sorted = [...buttons].sort((a, b) => (row ? rank(b) - rank(a) : rank(a) - rank(b)));
+      if (sorted.every((b, i) => b === buttons[i])) continue;
+      // Moving a node drops its focus: a button focused while the window turned keeps it.
+      const focused = document.activeElement;
+      box.append(...sorted);
+      if (focused instanceof HTMLElement && box.contains(focused) && document.activeElement !== focused) {
+        focused.focus({ preventScroll: true });
+      }
+    }
+  }
+  // A page without the DOM query (a unit test's stub document) has no dialogs to order.
+  const confirmRow = typeof document.querySelectorAll === "function" ? window.matchMedia?.(CONFIRM_ROW_QUERY) : undefined;
+  if (confirmRow) {
+    orderConfirmButtons(confirmRow.matches);
+    confirmRow.addEventListener?.("change", (e) => orderConfirmButtons(e.matches));
+  }
+
   return { createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize };
 })();
 

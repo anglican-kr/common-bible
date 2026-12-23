@@ -236,8 +236,8 @@
     <div id="update-modal-notes" role="region" aria-label="릴리스 노트" tabindex="0"></div>
     <a id="update-modal-link" href="https://github.com/anglican-kr/common-bible/releases" target="_blank" rel="noopener noreferrer">GitHub에서 보기</a>
     <div id="update-modal-actions" class="confirm-actions">
-      <button id="update-modal-update" class="confirm-btn confirm-btn--fill" type="button">업데이트</button>
-      <button id="update-modal-later" class="confirm-btn confirm-btn--text" type="button">나중에</button>
+      <button id="update-modal-update" data-confirm-rank="1" class="confirm-btn confirm-btn--fill" type="button">업데이트</button>
+      <button id="update-modal-later" data-confirm-rank="3" class="confirm-btn confirm-btn--text" type="button">나중에</button>
     </div>
   </div>
   <!-- 진단 정보 보내기 확인(ADR-077 §4): 설정 「디버그 모드」의 「보내기」가 연다(settings-ui.js). 받는 곳을 바꾸면 diagnostics.js,
@@ -263,8 +263,8 @@
     <textarea id="diag-modal-preview" readonly aria-label="보낼 내용" hidden></textarea>
     <p id="diag-modal-status" role="status"></p>
     <div id="diag-modal-actions" class="confirm-actions">
-      <button id="diag-modal-send" class="confirm-btn confirm-btn--fill" type="button">동의하고 보내기</button>
-      <button id="diag-modal-cancel" class="confirm-btn confirm-btn--text" type="button">취소</button>
+      <button id="diag-modal-send" data-confirm-rank="1" class="confirm-btn confirm-btn--fill" type="button">동의하고 보내기</button>
+      <button id="diag-modal-cancel" data-confirm-rank="3" class="confirm-btn confirm-btn--text" type="button">취소</button>
     </div>
   </div>
   <!-- ── Bookmark Drawer ── -->
@@ -336,9 +336,9 @@
     <h2 id="bm-import-title">북마크 가져오기</h2>
     <div id="bm-import-body"></div>
     <div id="bm-import-actions" class="confirm-actions">
-      <button id="bm-import-merge" class="confirm-btn confirm-btn--fill" type="button">더하기</button>
-      <button id="bm-import-overwrite" class="confirm-btn confirm-btn--danger" type="button">모두 바꾸기</button>
-      <button id="bm-import-cancel" class="confirm-btn confirm-btn--text" type="button">취소</button>
+      <button id="bm-import-merge" data-confirm-rank="1" class="confirm-btn confirm-btn--fill" type="button">더하기</button>
+      <button id="bm-import-overwrite" data-confirm-rank="2" class="confirm-btn confirm-btn--danger" type="button">모두 바꾸기</button>
+      <button id="bm-import-cancel" data-confirm-rank="3" class="confirm-btn confirm-btn--text" type="button">취소</button>
     </div>
   </div>
 
@@ -348,9 +348,9 @@
     <h2 id="bm-merge-title">이미 저장된 북마크</h2>
     <div id="bm-merge-body"></div>
     <div id="bm-merge-actions" class="confirm-actions">
-      <button id="bm-merge-yes" class="confirm-btn confirm-btn--fill" type="button">합치기</button>
-      <button id="bm-merge-no" class="confirm-btn confirm-btn--outline" type="button">따로 저장</button>
-      <button id="bm-merge-cancel" class="confirm-btn confirm-btn--text" type="button">취소</button>
+      <button id="bm-merge-yes" data-confirm-rank="1" class="confirm-btn confirm-btn--fill" type="button">합치기</button>
+      <button id="bm-merge-no" data-confirm-rank="2" class="confirm-btn confirm-btn--outline" type="button">따로 저장</button>
+      <button id="bm-merge-cancel" data-confirm-rank="3" class="confirm-btn confirm-btn--text" type="button">취소</button>
     </div>
   </div>
 
@@ -360,8 +360,8 @@
     <h2 id="bm-confirm-title">삭제 확인</h2>
     <p id="bm-confirm-body"></p>
     <div id="bm-confirm-actions" class="confirm-actions">
-      <button id="bm-confirm-ok" class="confirm-btn confirm-btn--danger" type="button">삭제</button>
-      <button id="bm-confirm-cancel" class="confirm-btn confirm-btn--text" type="button">취소</button>
+      <button id="bm-confirm-ok" data-confirm-rank="1" class="confirm-btn confirm-btn--danger" type="button">삭제</button>
+      <button id="bm-confirm-cancel" data-confirm-rank="3" class="confirm-btn confirm-btn--text" type="button">취소</button>
     </div>
   </div>
 
@@ -373,9 +373,9 @@
     <p id="drive-disconnect-body">이 기기에서 Google 계정 연결을 끊고 동기화를 멈춥니다. 이 기기의 북마크와 기록은 남습니다.</p>
     <p id="drive-disconnect-file-question">이 기기의 동기화 파일도 Drive에서 삭제할까요? 다른 기기의 파일은 남습니다.</p>
     <div id="drive-disconnect-actions" class="confirm-actions">
-      <button id="drive-disconnect-keep" class="confirm-btn confirm-btn--fill" type="button">파일 유지</button>
-      <button id="drive-disconnect-delete" class="confirm-btn confirm-btn--danger" type="button">파일도 삭제</button>
-      <button id="drive-disconnect-cancel" class="confirm-btn confirm-btn--text" type="button">취소</button>
+      <button id="drive-disconnect-keep" data-confirm-rank="1" class="confirm-btn confirm-btn--fill" type="button">파일 유지</button>
+      <button id="drive-disconnect-delete" data-confirm-rank="2" class="confirm-btn confirm-btn--danger" type="button">파일도 삭제</button>
+      <button id="drive-disconnect-cancel" data-confirm-rank="3" class="confirm-btn confirm-btn--text" type="button">취소</button>
     </div>
   </div>
 
@@ -442,7 +442,7 @@
       <span class="bm-move-label">새 폴더</span>
     </button>
     <div id="bm-move-actions" class="confirm-actions">
-      <button id="bm-move-cancel" class="confirm-btn confirm-btn--text" type="button">취소</button>
+      <button id="bm-move-cancel" data-confirm-rank="3" class="confirm-btn confirm-btn--text" type="button">취소</button>
     </div>
   </div>
 
