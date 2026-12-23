@@ -1,6 +1,7 @@
 ---
 date: 2026-12-23
 branch: feat/calendar-1013
+pr: 1030
 title: "feat: 이어지는 월간 표, 날짜 고르기의 해와 달 단추, 주일의 예식문"
 ---
 
