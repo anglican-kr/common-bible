@@ -1048,6 +1048,29 @@ test("saveAudioShow: swallows localStorage errors", () => {
   assert.doesNotThrow(() => h.appStorage.saveAudioShow(false));
 });
 
+test("loadAudioPlayerPrefs: shown, floating, in its first place when unset or unreadable (ADR-100 §2)", () => {
+  const start = { hidden: false, docked: false, at: null };
+  assert.deepEqual({ ...loadStorage().appStorage.loadAudioPlayerPrefs() }, start);
+  const read = (v) => ({ ...loadStorage({ localStorageInit: { "bible-audio-player": v } }).appStorage.loadAudioPlayerPrefs() });
+  assert.deepEqual(read("not json"), start);
+  assert.deepEqual(read("[1]"), start);
+  assert.deepEqual(read(JSON.stringify({ hidden: "yes", docked: 1, at: "left" })), start);
+});
+
+test("loadAudioPlayerPrefs: reads what it saved, and keeps a moved centre inside the window (ADR-100 §5)", () => {
+  const h = loadStorage();
+  h.appStorage.saveAudioPlayerPrefs({ hidden: true, docked: true, at: "top" });
+  assert.deepEqual({ ...h.appStorage.loadAudioPlayerPrefs() }, { hidden: true, docked: true, at: "top" });
+  h.appStorage.saveAudioPlayerPrefs({ hidden: false, docked: false, at: { x: 1.4, y: -0.2 } });
+  const at = h.appStorage.loadAudioPlayerPrefs().at;
+  assert.deepEqual({ x: at.x, y: at.y }, { x: 1, y: 0 });
+});
+
+test("saveAudioPlayerPrefs: swallows localStorage errors", () => {
+  const h = loadStorage({ localStorageThrowOn: "all" });
+  assert.doesNotThrow(() => h.appStorage.saveAudioPlayerPrefs({ hidden: true, docked: false, at: null }));
+});
+
 test("loadAudioContinuous: defaults to true when unset (ADR-073 §1)", () => {
   const h = loadStorage();
   assert.equal(h.appStorage.loadAudioContinuous(), true);

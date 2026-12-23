@@ -644,6 +644,9 @@ function _release() {
 
 let _sessionReady = false;
 
+/** The translation the recordings read (ADR-100 §8): the lock screen's line under the chapter's name. */
+const TRANSLATION_NAME = "공동번역성서";
+
 /** @returns {MediaSession | null} null where the browser has no Media Session API */
 function _mediaSession() {
   return "mediaSession" in navigator && typeof MediaMetadata === "function" ? navigator.mediaSession : null;
@@ -666,7 +669,8 @@ function _showOnLockScreen() {
   if (!session || !_spot) return;
   const title = chapterName(_spot);
   if (title) {
-    session.metadata = new MediaMetadata({ title, artist: window.appHelpers.APP_NAME });
+    // 장 이름 아래 줄은 번역의 이름, 앨범 줄은 앱의 이름이다(ADR-100 §8)
+    session.metadata = new MediaMetadata({ title, artist: TRANSLATION_NAME, album: window.appHelpers.APP_NAME });
     _log("잠금 화면 이름", title);
   } else {
     // A book the list does not know: no name for it, and the chapter let go of must not stay named.
