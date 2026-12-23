@@ -326,7 +326,7 @@ _STATUS = """() => {
     groupHeight: group.getBoundingClientRect().height,
     groupAtTop: !!atTop?.closest("#sticky-group"),
     greetingAtTop: !!atTop?.closest(".home-greeting"),
-    greeting: (() => { const g = document.querySelector("#app .home-greeting"); return g ? hex(getComputedStyle(g, "::before").backgroundColor) : null; })(),
+    greeting: (() => { const g = document.querySelector("#app .home-greeting"); return g ? hex(getComputedStyle(g).backgroundColor) : null; })(),
     appTop: document.getElementById("app").getBoundingClientRect().top + window.scrollY,
   };
 }"""
@@ -402,7 +402,7 @@ _UNPINNED = """() => {
   const s = document.createElement("style");
   s.textContent = `html.home-view #app { padding-top: var(--space-3) !important; }
     .home-top { display: block !important; }
-    .home-greeting { position: static !important; padding-top: 0 !important; }
+    .home-greeting { position: static !important; padding-top: 0 !important; background-color: transparent !important; }
     .home-greeting::before { display: none !important; }
     .home-hero { margin-top: var(--space-3) !important; }`;
   document.head.append(s);
@@ -479,7 +479,8 @@ def test_greeting_row_stays_under_the_status_bar(browser, scheme, size, inset):
       const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
       return { top: r.top, bar: document.getElementById('sticky-group').getBoundingClientRect().bottom, height: r.height,
                button: !!hit?.closest('.profile-btn'), shadow: getComputedStyle(g, '::before').boxShadow !== 'none',
-               line: getComputedStyle(g).borderBottomWidth, full: (() => { const s = getComputedStyle(g, '::before'); return parseFloat(s.left) <= -16 && parseFloat(s.right) <= -16; })() }; }"""
+               line: getComputedStyle(g).borderBottomWidth,
+               sides: [4, innerWidth - 4].map((x) => !!document.elementFromPoint(x, r.top + r.height / 2)?.closest('.home-greeting')), full: (() => { const s = getComputedStyle(g, '::before'); return parseFloat(s.left) <= -16 && parseFloat(s.right) <= -16; })() }; }"""
     try:
         _open_home(page, "2026-12-22")
         page.evaluate(_TALL_HOME)
@@ -493,6 +494,21 @@ def test_greeting_row_stays_under_the_status_bar(browser, scheme, size, inset):
         assert page.evaluate("() => window.scrollY") > 0
         scrolled = page.evaluate(look)
         assert abs(scrolled["top"] - scrolled["bar"]) < 0.5 and scrolled["button"] and scrolled["shadow"], scrolled
+        assert scrolled["sides"] == [True, True], scrolled   # 줄 양옆을 눌러도 그 아래로 지나가는 카드에 가지 않는다
+    finally:
+        ctx.close()
+
+
+def test_large_screen_greeting_row_scrolls_with_the_home(browser):
+    """큰 화면의 홈은 바꾸지 않는다. 인사말 줄은 히어로의 카드 안에서 홈과 함께 스크롤하고 바탕을 칠하지 않는다(이슈 #1067)."""
+    ctx = _context(browser, viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    try:
+        _open_home(page, "2026-12-22")
+        look = page.evaluate("""() => { const g = document.querySelector('#app .home-greeting');
+          return { position: getComputedStyle(g).position, before: getComputedStyle(g, '::before').content, inCard: !!g.closest('.home-top'),
+                   card: getComputedStyle(document.querySelector('.home-top')).display }; }""")
+        assert look == {"position": "static", "before": "none", "inCard": True, "card": "block"}, look
     finally:
         ctx.close()
 

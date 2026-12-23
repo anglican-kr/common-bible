@@ -5434,6 +5434,8 @@ html.home-view #app-header { background: var(--home-top); }
     /* 내용(카드의 그림자 포함) 위, 상단 바 묶음(20) 아래 */
     z-index: 19;
     padding-top: var(--space-3);
+    /* iOS는 맨 위 가운데의 고정 요소 자체의 바탕색을 읽는다. 그라디언트는 이 색 위의 ::before가 그린다(쌓임 맥락 안이라 이 바탕 위에 그려진다) */
+    background-color: var(--home-top);
   }
   .home-greeting::before {
     content: "";
@@ -5445,7 +5447,7 @@ html.home-view #app-header { background: var(--home-top); }
     right: calc(50% - 50vw);
     z-index: -1;
     background: var(--home-top);
-    pointer-events: none;
+    /* 누름을 받는다. 줄 양옆(#app의 안쪽 여백)을 누르거나 쓸어도 그 아래로 지나가는 내용(화면 끝까지 뻗는 읽던 위치의 줄)에 가지 않고 줄에 간다 */
   }
   html.home-view[data-season] .home-greeting::before {
     background: linear-gradient(to bottom, var(--home-top) 0, color-mix(in srgb, var(--season-mid) 35%, var(--bg)) 30lvh, var(--bg) 62lvh) 0 calc(-1 * var(--top-bar-h, 0px)) / 100% 100lvh no-repeat, var(--home-top);

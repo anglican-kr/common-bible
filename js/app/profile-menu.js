@@ -463,7 +463,9 @@ function initProfileMenu() {
 // scrolling closes it, as the browser's own pop-up menus do; a pinned button (`isPinned`) stays under its menu, and the
 // menu stays open.
 // A scroll event that reports no move is a late one from before the menu opened: the home drawn by a ‹ button scrolls to
-// its place, and that event can arrive after the menu is open (`goBack`).
+// its place, and that event can arrive after the menu is open (`goBack`). Every button there is now is pinned (the top
+// bar, and since #1067 the phone home's greeting row), so neither check closes the menu today; they are kept for a
+// button that scrolls with the page.
 function onScroll() {
   if (Math.abs(window.scrollY - _openScrollY) < 1) return;
   if (_trigger && !isPinned(_trigger)) closeProfileMenu();
