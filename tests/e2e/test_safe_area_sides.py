@@ -188,8 +188,7 @@ def test_phone_bookmark_sheet_is_the_reading_column_width(browser, viewport, ins
         emulate_side_safe_areas(page, inset, inset)
         page.goto(f"{BASE_URL}/gen/1")
         page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
-        # A small screen opens the sheet only where there is no chapter to save (the header button saves the chapter).
-        page.evaluate("() => window.openBookmarkDrawer(null, null)")
+        page.locator(".title-bookmark-btn").click()
         page.wait_for_selector("#bookmark-drawer:not([hidden])")
         page.wait_for_timeout(400)
         sheet, title = _box(page, "#bookmark-drawer"), _box(page, "#bookmark-drawer-title")

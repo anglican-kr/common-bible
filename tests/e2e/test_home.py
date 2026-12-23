@@ -6,7 +6,7 @@ Covers:
     홈을 보는 동안 시각이 바뀌면 단추가 바뀐다. 320×568(아이폰 SE)에서 스크롤하지 않고 단추 전체가 보인다
   - 히어로의 날짜(누르면 캘린더), 전례일의 이름과 전례색의 점(교회력 모듈을 받은 뒤 채운다), 오늘의 절기 색(`data-hero`)
   - 읽던 위치: 읽던 책의 카드가 성서 목록의 그 책과 같은 곳으로 간다. 앱에서 장을 읽으면 그 책이 먼저다. 없으면 한 줄 안내
-  - 최근 북마크: 저장한 때가 늦은 셋과 첫 절의 본문 한 줄, 「모두 보기」. 없으면 한 줄 안내
+  - 최근 북마크: 저장한 때가 늦은 셋과 첫 절의 본문 한 줄, 「모두 보기」(홈에서 목록을 연다). 없으면 한 줄 안내
   - 설정 단추(작은 화면): `/settings`를 열고 홈 탭이 켜져 있다. 없앤 설정 「시작 화면」, 「읽던 페이지에서 시작」은 설정에 없다(ADR-090 §4)
   - 홈 탭: 홈에서 누르면 맨 위로. 성서 탭은 다른 탭에서 돌아오면 본 장과 그 스크롤이다(탭 기억의 나머지는 test_tabbar.py)
   - `theme-color`: 홈에서는 `--home-top`, 다른 화면에서는 `--bg`(ADR-088 §8). 작은 화면의 홈에는 제목 표시줄이 보이지 않는다
@@ -351,12 +351,14 @@ def test_recent_bookmarks_show_the_three_newest_with_text(browser):
         assert rows[1][2].startswith("하느님을 사랑하는 사람들"), rows
         assert rows[2][2].startswith("야훼는 나의 목자"), rows
         assert all(r[1] for r in rows), rows
+        # 「모두 보기」는 홈을 떠나지 않고 북마크 목록을 연다(ADR-096 §6)
         assert page.locator(".home-all").get_attribute("href") == "/bookmarks"
         page.locator(".home-all").click()
-        page.wait_for_url(f"{BASE_URL}/bookmarks")
+        page.wait_for_selector("#bookmark-drawer", state="visible")
+        assert page.evaluate("() => location.pathname") == "/"
+        page.locator("#bookmark-drawer-close").click()
+        page.wait_for_selector("#bookmark-drawer", state="hidden")
 
-        page.go_back()
-        page.wait_for_selector("#app > .home a.home-bookmark")
         page.locator("a.home-bookmark").first.click()
         page.wait_for_url(f"{BASE_URL}/john/3/16")
     finally:

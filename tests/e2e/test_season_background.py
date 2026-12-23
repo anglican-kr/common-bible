@@ -149,7 +149,7 @@ def test_sheets_and_popovers_stay_on_paper(browser):
         page.locator("#settings-anchor button").first.click()
         assert page.evaluate(color, ".settings-popover") == PAPER["light"]
         page.keyboard.press("Escape")
-        page.locator("#header-bookmarks").click()
+        page.evaluate("() => window.openBookmarkDrawer(null, null)")
         page.locator("#bookmark-drawer").wait_for(state="visible")
         assert page.evaluate(color, "#bookmark-drawer") == PAPER["light"]
         page.keyboard.press("Escape")
@@ -176,7 +176,7 @@ def test_reduced_transparency_makes_every_floating_layer_opaque(browser, scheme,
         _open(page, "2027-07-05")
         looks = page.evaluate("""() => {
           document.getElementById("audio-bar").hidden = false;
-          return ["#tab-bar", "#tab-search", "#audio-bar", ".verse-action-pill", "#verse-select-cancel-btn", "#verse-select-count"].map((sel) => {
+          return ["#tab-bar", "#tab-search", "#audio-bar", "#verse-select-bar"].map((sel) => {
             const s = getComputedStyle(document.querySelector(sel));
             return [sel, s.backgroundColor, s.backdropFilter];
           });

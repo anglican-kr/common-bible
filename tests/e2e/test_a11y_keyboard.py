@@ -26,6 +26,15 @@ def _focused(page) -> str:
     }""")
 
 
+def _open_save_modal(page):
+    """The save dialog opens only from the verse select bar; the ribbon saves without it."""
+    page.evaluate("() => enterVerseSelectMode('gen', 1)")
+    page.wait_for_selector("#verse-select-bar:not([hidden])")
+    page.click("#v1")
+    page.click("#verse-select-bookmark-btn")
+    page.wait_for_selector("#bm-save-modal:not([hidden])")
+
+
 # ── Enter / Escape ────────────────────────────────────────────────────────────
 
 def test_search_enter_shows_results(browser):
@@ -58,10 +67,7 @@ def test_escape_closes_bm_save_modal(browser):
     ctx, page = _open(browser, "gen/1")
     try:
         page.wait_for_selector("article.chapter-text .verse")
-        page.locator(".title-bookmark-btn").click()
-        page.wait_for_selector("#bookmark-drawer:not([hidden])")
-        page.locator("#bm-save-chapter-btn").click()
-        page.wait_for_selector("#bm-save-modal:not([hidden])")
+        _open_save_modal(page)
 
         page.keyboard.press("Escape")
         page.wait_for_selector("#bm-save-modal", state="hidden", timeout=2_000)
@@ -88,10 +94,7 @@ def test_focus_trap_in_bm_save_modal(browser):
     ctx, page = _open(browser, "gen/1")
     try:
         page.wait_for_selector("article.chapter-text .verse")
-        page.locator(".title-bookmark-btn").click()
-        page.wait_for_selector("#bookmark-drawer:not([hidden])")
-        page.locator("#bm-save-chapter-btn").click()
-        page.wait_for_selector("#bm-save-modal:not([hidden])")
+        _open_save_modal(page)
 
         # Tab through all focusable elements inside modal
         for _ in range(10):

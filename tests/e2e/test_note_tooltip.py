@@ -482,15 +482,15 @@ def test_note_tooltip_closes_on_the_settings_icon_and_the_popover_keeps_focus(br
 
 
 def test_note_tooltip_closes_on_the_title_bookmark_icon(browser):
-    """known-issues §73: 휴대폰 폭에서 툴팁을 연 채 제목 표시줄의 북마크 아이콘을 누르면 툴팁이 닫히고 북마크 저장 창이 열린다.
-    화면을 옮기지 않는 아이콘이라 라우터가 닫아 주지 않는다. 저장 창의 제목 칸이 포커스를 지닌다."""
+    """known-issues §73: 휴대폰 폭에서 툴팁을 연 채 제목 표시줄의 북마크 목록 아이콘을 누르면 툴팁이 닫히고 북마크 목록 시트가
+    열린다. 화면을 옮기지 않는 아이콘이라 라우터가 닫아 주지 않는다. 포커스는 시트 안에 있다."""
     ctx, page = _open_chapter(browser, MOBILE_VIEWPORT)
     try:
         _tap_anchor(page)
         assert _click_center(page, page.locator(".title-bookmark-btn"))
-        page.locator("#bm-label-input").wait_for(state="visible")
+        page.locator("#bookmark-drawer").wait_for(state="visible")
         page.wait_for_function(f"() => !({NOTE_TOOLTIP_OPEN})()")
-        page.wait_for_function("() => document.activeElement && document.activeElement.id === 'bm-label-input'")
+        page.wait_for_function("() => document.getElementById('bookmark-drawer').contains(document.activeElement)")
     finally:
         ctx.close()
 

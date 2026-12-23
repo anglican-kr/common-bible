@@ -1,4 +1,4 @@
-"""E2E: bookmark drawer — open from chapter header, save whole chapter, list updates."""
+"""E2E: bookmark list sheet — open from the title row, save bookmarks, list updates."""
 
 import json
 
@@ -31,8 +31,8 @@ def test_bookmark_drawer_opens_shows_empty_state(browser):
     ctx.close()
 
 
-def test_save_chapter_bookmark_appears(browser):
-    """Save current chapter; bookmark row appears in the drawer."""
+def test_save_verse_bookmark_with_label_appears(browser):
+    """Save a verse with a typed label through the verse select bar; the row appears in the list."""
     ctx = browser.new_context()
     page = ctx.new_page()
     page.add_init_script(
@@ -40,24 +40,27 @@ def test_save_chapter_bookmark_appears(browser):
     )
     _open_chapter_and_wait(page, "gen/1")
 
-    page.locator(".title-bookmark-btn").click()
-    page.wait_for_selector("#bookmark-drawer:not([hidden])")
-    page.locator("#bm-save-chapter-btn").click()
+    page.evaluate("() => enterVerseSelectMode('gen', 1)")
+    page.wait_for_selector("#verse-select-bar:not([hidden])")
+    page.click("#v1")
+    page.click("#verse-select-bookmark-btn")
     page.wait_for_selector("#bm-save-modal:not([hidden])")
-    page.locator("#bm-label-input").fill("E2E 창세기 1장")
+    page.locator("#bm-label-input").fill("E2E 창세기 1:1")
     page.locator("#bm-save-modal .bm-btn-primary").click()
     page.locator("#bm-save-modal").wait_for(state="hidden")
 
-    row = page.locator(".bm-bookmark-link", has_text="E2E 창세기 1장")
+    page.locator(".title-bookmark-btn").click()
+    page.wait_for_selector("#bookmark-drawer:not([hidden])")
+    row = page.locator("#bookmark-drawer-body .bm-bookmark-link", has_text="E2E 창세기 1:1")
     assert row.count() == 1
 
-    # Verify via syncStoreV2 (v2 store)
     store = page.evaluate("() => window.syncStoreV2.loadBookmarks()")
     assert any(
         it.get("type") == "bookmark"
         and it.get("bookId") == "gen"
         and it.get("chapter") == 1
-        and it.get("label") == "E2E 창세기 1장"
+        and it.get("verseSpec") == "1"
+        and it.get("label") == "E2E 창세기 1:1"
         for it in store
     )
 
@@ -79,16 +82,20 @@ def test_bm_empty_msg_disappears_after_save(browser):
     page.locator(".title-bookmark-btn").click()
     page.wait_for_selector("#bookmark-drawer:not([hidden])")
 
-    # Empty state visible
-    assert "저장된 북마크가 없습니다" in page.inner_text("#bookmark-drawer-body")
+    # Empty state visible, and it points at the ribbon (the only way to add a whole chapter).
+    body = page.inner_text("#bookmark-drawer-body")
+    assert "저장된 북마크가 없습니다" in body
+    assert "성서를 읽다가 본문 오른쪽 위의 리본을 누르면" in body
     assert page.locator("li.empty-state").count() == 1
     assert page.locator("li.bm-bookmark").count() == 0
 
-    # Save a bookmark
-    page.locator("#bm-save-chapter-btn").click()
-    page.wait_for_selector("#bm-save-modal:not([hidden])")
-    page.locator("#bm-save-modal .bm-btn-primary").click()
-    page.wait_for_selector("#bm-save-modal", state="hidden")
+    # Save a bookmark with the ribbon, then reopen the list.
+    page.locator("#bookmark-drawer-close").click()
+    page.wait_for_selector("#bookmark-drawer", state="hidden")
+    page.locator("#chapter-ribbon").click()
+    page.wait_for_selector("#chapter-ribbon[aria-pressed='true']")
+    page.locator(".title-bookmark-btn").click()
+    page.wait_for_selector("#bookmark-drawer:not([hidden])")
     page.wait_for_selector("li.bm-bookmark")
 
     # Empty state gone, bookmark item visible
@@ -146,10 +153,10 @@ def test_save_after_drawer_close_uses_current_chapter_not_stale(browser):
     ctx.close()
 
 
-def test_select_verses_button_preserves_chapter_after_drawer_close(browser):
-    """Regression: drawer's '절 선택' button closes the drawer and enters
-    verse-select mode. The drawer-close path now nulls _bookmarkDrawer{Book,Chapter},
-    so the click handler must capture coords *before* closing."""
+def test_select_verses_menu_item_preserves_chapter_after_drawer_close(browser):
+    """Regression: the list's 「더 보기」 → 「절 선택」 closes the list and enters
+    verse-select mode. The drawer-close path nulls _bookmarkDrawer{Book,Chapter},
+    so the handler must capture coords *before* closing."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -158,7 +165,9 @@ def test_select_verses_button_preserves_chapter_after_drawer_close(browser):
     page.locator(".title-bookmark-btn").click()
     page.wait_for_selector("#bookmark-drawer:not([hidden])")
 
-    page.locator("#bm-select-verses-btn").click()
+    page.locator("#bookmark-drawer-actions .title-action-btn[aria-haspopup=menu]").click()
+    page.wait_for_selector("#bookmark-drawer .title-action-menu:not([hidden])")
+    page.locator("#bookmark-drawer .title-action-menu [role=menuitem]", has_text="절 선택").click()
 
     # Drawer closes, verse-select bar appears, and the bar must reflect gen/1
     # — i.e. readingContext.{bookId,chapter} are not clobbered to null.
@@ -177,16 +186,17 @@ def test_select_verses_button_preserves_chapter_after_drawer_close(browser):
     ctx.close()
 
 
-def test_mobile_header_bookmark_when_absent_opens_save_modal(browser):
-    """모바일: 북마크가 없는 장에서는 헤더 아이콘이 저장 모달을 연다(토글 add)."""
+def test_mobile_list_button_opens_list_not_save_modal(browser):
+    """휴대폰에서도 제목 줄의 목록 단추는 북마크 목록을 연다. 장 저장은 리본이 맡는다(ADR-096)."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
         _open_chapter_and_wait(page, "gen/1")
         page.locator(".title-bookmark-btn").click()
-        page.wait_for_selector("#bm-save-modal:not([hidden])", timeout=2_000)
-        assert page.locator("#bm-confirm-modal").is_hidden()
+        page.wait_for_selector("#bookmark-drawer:not([hidden])", timeout=2_000)
+        assert page.locator("#bm-save-modal").is_hidden()
+        assert page.evaluate("() => window.syncStoreV2.loadBookmarks()") == []
     finally:
         ctx.close()
 

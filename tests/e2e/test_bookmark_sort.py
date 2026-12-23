@@ -1,6 +1,6 @@
-"""E2E: 북마크 전체뷰 ⋯ 메뉴의 정렬 — 기준(제목/날짜) + 순서(오름/내림).
+"""E2E: 북마크 목록의 ⋯ 메뉴의 정렬 — 기준(제목/날짜) + 순서(오름/내림).
 
-전체뷰(buildBmViewActions)는 모바일 전용이므로 mobile_context 픽스처를 쓴다.
+목록(#bookmark-drawer)은 /bookmarks 주소로 연다(ADR-096: 책 목록 위에 목록을 띄운다).
 정렬 기준/순서를 고르면 bookmark-menu.js 가 bookmark-core 의 setBookmarkSort /
 setBookmarkSortDir 를 호출하고 주입된 재렌더 훅으로 트리를 다시 그린다 — 이 UI→코어→
 재렌더 배선을 검증한다(유닛은 정렬 *로직*만 다루고 메뉴 배선은 안 다룬다).
@@ -9,7 +9,7 @@ import json
 
 BASE = "http://localhost:8080"
 
-_MORE_BTN = ".title-action-btn[aria-label='더 보기']"
+_MORE_BTN = "#bookmark-drawer-actions .title-action-btn[aria-haspopup='menu']"
 
 
 # Two root bookmarks whose insertion ("manual") order is the REVERSE of their
@@ -26,14 +26,14 @@ _STORE = [
 def _seed(mobile_context):
     page = mobile_context.new_page()
     page.goto(f"{BASE}/bookmarks")
-    page.wait_for_selector("#bookmarks-view-tree", timeout=5_000)
+    page.wait_for_selector("#bookmark-drawer:not([hidden])", timeout=5_000)
     page.evaluate(f"() => window.syncStoreV2.saveBookmarks({json.dumps(_STORE)})")
     page.evaluate("() => window.rerenderActiveBookmarkTree()")
     return page
 
 
 def _first_label(page):
-    return page.locator("#bookmarks-view-tree .bm-bookmark-link").first.inner_text()
+    return page.locator("#bookmark-drawer-body .bm-bookmark-link").first.inner_text()
 
 
 def _open_menu(page):

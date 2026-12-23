@@ -100,10 +100,9 @@ def _open(page, path, ready):
 
 
 @pytest.mark.parametrize("path, ready, button", [
-    ("/old_testament", ".book-list", None),
+    ("/old_testament", ".book-list", ".title-bookmark-btn"),
     ("/gen/1", ".chapter-text .verse", ".title-bookmark-btn"),
     ("/search?q=%EC%82%AC%EB%9E%91", "#search-inpage-bar", None),
-    ("/bookmarks", "#app .title-actions, .title-actions", ".title-actions"),
 ])
 def test_title_starts_at_the_left_and_buttons_stand_at_the_right(browser, path, ready, button):
     """① 제목의 첫 글자가 상단 바의 왼쪽 끝에 있고, 단추는 오른쪽 끝에 있다(ADR-062 §1)."""
@@ -118,12 +117,12 @@ def test_title_starts_at_the_left_and_buttons_stand_at_the_right(browser, path, 
     ctx.close()
 
 
-def test_bookmark_list_title_does_not_run_under_its_buttons(browser):
-    """① 오른쪽 단추가 있는 줄은 그만큼 안쪽 여백을 두어 긴 제목이 단추 밑으로 들어가지 않는다."""
+def test_long_title_does_not_run_under_the_list_button(browser):
+    """① 오른쪽 단추가 있는 줄은 그만큼 안쪽 여백을 두어 긴 제목이 북마크 목록 단추 밑으로 들어가지 않는다."""
     ctx = _context(browser, width=320, height=568)
     page = ctx.new_page()
-    _open(page, "/bookmarks", ".title-actions")
-    actions = _box(page, "#page-title > .title-actions")
+    _open(page, "/1thess/5", ".chapter-text .verse")
+    actions = _box(page, "#page-title > .title-bookmark-btn")
     content_right = page.evaluate(
         """() => { const t = document.getElementById('page-title'); const r = t.getBoundingClientRect();
             return r.right - parseFloat(getComputedStyle(t).paddingRight); }"""

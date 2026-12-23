@@ -56,9 +56,10 @@ def _open_drawer(page, path="gen/1"):
     page.wait_for_selector("#bookmark-drawer:not([hidden])")
 
 
-def _open_bookmarks_view(page):
+def _open_bookmark_list(page):
+    # /bookmarks draws the book list and opens the list sheet over it (ADR-096).
     page.goto(f"{BASE}/bookmarks")
-    page.wait_for_selector("#bookmarks-view-tree", timeout=5_000)
+    page.wait_for_selector("#bookmark-drawer:not([hidden])", timeout=5_000)
 
 
 def _set_store(page, store):
@@ -105,15 +106,25 @@ def _set_viewed(page, viewed):
     page.evaluate(f"localStorage.setItem('bible-bookmark-viewed', {json.dumps(json.dumps(viewed))})")
 
 
-def _open_save_modal(page, label, note):
-    page.locator("#bm-save-chapter-btn").click()
+def _open_save_modal(page, label, note, book="gen", chapter=1):
+    # The save dialog opens only from the verse select bar's 북마크 button (ADR-096), so the list closes first.
+    if page.locator("#bookmark-drawer").is_visible():
+        page.locator("#bookmark-drawer-close").click()
+        page.wait_for_selector("#bookmark-drawer", state="hidden")
+    page.evaluate(f"() => enterVerseSelectMode({book!r}, {chapter})")
+    page.wait_for_selector("#verse-select-bar:not([hidden])")
+    page.click("#v1")
+    page.click("#verse-select-bookmark-btn")
     page.wait_for_selector("#bm-save-modal:not([hidden])")
     page.locator("#bm-label-input").fill(label)
     page.locator("#bm-note-input").fill(note)
 
 
+_MORE_BTN = "#bookmark-drawer-actions .title-action-btn[aria-haspopup='menu']"
+
+
 def _enter_select_mode(page, bookmark_id):
-    page.locator(".title-action-btn[aria-label='더 보기']").click()
+    page.locator(_MORE_BTN).click()
     page.wait_for_selector(".title-action-menu:not([hidden])")
     page.get_by_role("menuitem", name="선택", exact=True).click()
     page.wait_for_selector("#bm-select-bar:not([hidden])")
@@ -178,6 +189,8 @@ def test_refused_legacy_key_write_alone_still_saves(browser):
         page.locator("#bm-save-modal .bm-btn-primary").click()
         page.locator("#bm-save-modal").wait_for(state="hidden")
 
+        page.locator(".title-bookmark-btn").click()
+        page.wait_for_selector("#bookmark-drawer:not([hidden])")
         assert page.locator(".bm-bookmark-link", has_text="옛 키만 거절").count() == 1
         assert _snackbar(page).count() == 0
         expect(page.locator("#a11y-announce")).to_have_text("북마크를 저장했습니다.")
@@ -185,18 +198,17 @@ def test_refused_legacy_key_write_alone_still_saves(browser):
         ctx.close()
 
 
-# ── 새 폴더 (대화상자와 드로어의 입력 칸) ─────────────────────────────────────
+# ── 새 폴더 ───────────────────────────────────────────────────────────────────
 
 def test_refused_new_folder_keeps_the_dialog_with_the_name(browser):
     """새 폴더 대화상자는 저장이 거절되면 적은 이름과 함께 남는다."""
     ctx = _mobile(browser)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_BM_B])
         fill_storage(page, [LEGACY_KEY, SYNC_KEY], grow_only=True)
-        page.locator(".title-action-btn[aria-label='더 보기']").click()
-        page.get_by_role("menuitem", name="새 폴더", exact=True).click()
+        page.locator("#bm-add-folder-btn").click()
         page.wait_for_selector("#bm-new-folder-modal:not([hidden])")
         page.locator("#bm-new-folder-input").fill("대림시기")
         page.locator("#bm-new-folder-confirm").click()
@@ -205,25 +217,6 @@ def test_refused_new_folder_keeps_the_dialog_with_the_name(browser):
         assert page.locator("#bm-new-folder-modal").is_visible()
         assert page.locator("#bm-new-folder-input").input_value() == "대림시기"
         assert _stored_ids(page) == ["bm-b"]
-    finally:
-        ctx.close()
-
-
-def test_refused_inline_new_folder_keeps_the_form_with_the_name(browser):
-    """드로어의 새 폴더 입력 칸도 저장이 거절되면 적은 이름과 함께 남는다."""
-    ctx = _context(browser)
-    page = ctx.new_page()
-    try:
-        _open_drawer(page)
-        fill_storage(page, [LEGACY_KEY, SYNC_KEY], grow_only=True)
-        page.locator("#bm-add-folder-btn").click()
-        page.locator(".bm-new-folder-form input").fill("대림시기")
-        page.locator(".bm-new-folder-form input").press("Enter")
-
-        _snackbar(page).wait_for(state="visible")
-        assert page.locator(".bm-new-folder-form").is_visible(), "the form is still there"
-        assert page.locator(".bm-new-folder-form input").input_value() == "대림시기"
-        assert _stored_ids(page) == []
     finally:
         ctx.close()
 
@@ -286,7 +279,7 @@ def test_delete_still_saves_when_storage_is_full(browser):
     ctx = _mobile(browser)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_BM_A, _BM_B])
         fill_storage(page, [LEGACY_KEY, SYNC_KEY], grow_only=True)
         _enter_select_mode(page, "bm-a")
@@ -305,7 +298,7 @@ def test_refused_delete_says_so_and_keeps_the_selection(browser):
     ctx = _mobile(browser)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_BM_A, _BM_B])
         _set_viewed(page, {"bm-a": 123})
         fill_storage(page, [LEGACY_KEY, SYNC_KEY])
@@ -326,7 +319,7 @@ def test_refused_move_to_folder_says_so_and_keeps_the_selection(browser):
     ctx = _mobile(browser)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_EMPTY_FOLDER, _BM_B])
         fill_storage(page, [LEGACY_KEY, SYNC_KEY])
         _enter_select_mode(page, "bm-b")
@@ -519,11 +512,11 @@ def test_refused_first_move_of_an_old_list_keeps_it_showing_and_moves_it_once_th
         }""", old)
         # 옛 목록이 없는 문서는 들어가고, 목록을 옮긴 문서(옛 목록보다 길다)는 들어가지 않는다.
         fill_storage(page, [SYNC_KEY], longer_than=len(old))
-        links = page.locator("#bookmarks-view-tree .bm-bookmark-link")
+        links = page.locator("#bookmark-drawer-body .bm-bookmark-link")
         stored = f"JSON.parse(localStorage.getItem('{SYNC_KEY}'))"
 
         # 고치기 전에는 여기서부터 빈 목록이 보였다.
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         expect(links).to_have_count(30)
         assert page.evaluate(f"localStorage.getItem('{SYNC_KEY}')") is None
 
@@ -532,13 +525,12 @@ def test_refused_first_move_of_an_old_list_keeps_it_showing_and_moves_it_once_th
         page.wait_for_selector("article.chapter-text .verse")
         page.wait_for_function(f"() => {stored}?.lastRead?.v?.bookId === 'john'")
         assert page.evaluate(f"{stored}.bookmarks.items") == {}
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         expect(links).to_have_count(30)
         assert page.evaluate(f"localStorage.getItem('{LEGACY_KEY}')") == old
 
         fill_storage(page, [])
-        page.reload()
-        page.wait_for_selector("#bookmarks-view-tree", timeout=5_000)
+        _open_bookmark_list(page)
         expect(links).to_have_count(30)
         assert len(page.evaluate(f"{stored}.bookmarks.items")) == 30
         assert page.evaluate(f"{stored}.lastRead.v.bookId") == "john"

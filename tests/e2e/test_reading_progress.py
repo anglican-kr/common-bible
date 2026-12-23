@@ -666,7 +666,6 @@ _SAVED = [
 _SORTS = ["제목", "직접 정렬", "추가된 날짜", "최근에 본 날짜", "수정한 날짜"]
 _MOBILE = {"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}
 DRAWER = "#bookmark-drawer-body"
-FULL_VIEW = "#bookmarks-view-tree"
 
 # 목록(`sel`)의 맨 위 단계 항목: 저장된 항목은 id, 「읽던 위치」 폴더는 그 이름, 빈 목록 안내는 '빈 목록'
 TOP_LEVEL = """(sel) => [...document.querySelector(sel).children].map((li) =>
@@ -758,10 +757,11 @@ def _get_bookmarks(page):
     return page.evaluate("() => window.syncStoreV2.loadBookmarks()")
 
 
-def _open_bookmarks_view(page):
-    """작은 화면의 북마크 탭(전체 화면 목록)."""
+def _open_bookmarks_sheet(page):
+    """작은 화면의 북마크 시트를 `/bookmarks` 주소로 연다. 성서 목록 위에 열린다(ADR-096 §6)."""
     page.goto(f"{BASE}/bookmarks")
-    page.wait_for_selector(FULL_VIEW)
+    page.wait_for_selector("#bookmark-drawer:not([hidden])")
+    page.wait_for_selector(DRAWER)
 
 
 def _open_drawer_on_book_list(page):
@@ -772,40 +772,39 @@ def _open_drawer_on_book_list(page):
     page.wait_for_selector("#bookmark-drawer:not([hidden])")
 
 
+MORE = "#bookmark-drawer-actions .title-action-btn[aria-label='더 보기']"
+
+
 def _pick_sort(page, name):
-    """전체 화면 목록의 ⋯ 메뉴에서 정렬을 고른다(test_bookmark_sort.py와 같은 방법)."""
-    page.locator(".title-action-btn[aria-label='더 보기']").click()
+    """목록 머리의 「더 보기」 메뉴에서 정렬을 고른다(test_bookmark_sort.py와 같은 방법)."""
+    page.locator(MORE).click()
     page.wait_for_selector(".title-action-menu:not([hidden])")
     page.get_by_role("menuitemradio", name=name, exact=True).click()
     page.wait_for_selector(".title-action-menu", state="hidden")
 
 
 def _enter_select_mode(page):
-    page.locator(".title-action-btn[aria-label='더 보기']").click()
+    page.locator(MORE).click()
     page.wait_for_selector(".title-action-menu:not([hidden])")
     page.get_by_role("menuitem", name="선택", exact=True).click()
     page.wait_for_selector("#bm-select-bar:not([hidden])")
 
 
 def test_읽던_위치_폴더는_정렬과_상관없이_맨_끝에_있다(browser):
-    """정렬 다섯 가지 모두에서 드로어와 전체 화면 목록의 마지막 맨 위 단계 항목이다. 폴더는 정렬을 거치지 않는다(ADR-069 §5,
+    """정렬 다섯 가지 모두에서 목록의 마지막 맨 위 단계 항목이다. 폴더는 정렬을 거치지 않는다(ADR-069 §5,
     설계 §6). 저장된 북마크가 없으면 빈 목록 안내 아래에 있다."""
     ctx = _seed_reading(browser, _READING, **_MOBILE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmarks_sheet(page)
         _save_bookmarks(page, _SAVED)
         for name in _SORTS:
             _pick_sort(page, name)
-            page.evaluate("() => renderBookmarkTree()")   # 드로어의 목록도 같은 정렬로 그린다
             saved = ["bm-a", "f-1"] if name == "직접 정렬" else ["f-1", "bm-a"]
-            for tree in (FULL_VIEW, DRAWER):
-                assert page.evaluate(TOP_LEVEL, tree) == [*saved, "읽던 위치"], (name, tree)
+            assert page.evaluate(TOP_LEVEL, DRAWER) == [*saved, "읽던 위치"], name
 
         _save_bookmarks(page, [])
-        page.evaluate("() => renderBookmarkTree()")
-        for tree in (FULL_VIEW, DRAWER):
-            assert page.evaluate(TOP_LEVEL, tree) == ["빈 목록", "읽던 위치"], tree
+        assert page.evaluate(TOP_LEVEL, DRAWER) == ["빈 목록", "읽던 위치"]
     finally:
         ctx.close()
 
@@ -880,7 +879,13 @@ def test_읽던_위치_폴더는_고치거나_지우거나_옮길_수_없다(bro
         page.evaluate(DRAG_DROP, f"{folder} .bm-reading-bookmark .bm-bookmark-row")
         assert _get_bookmarks(page) == before
 
-        page.click("#bm-save-chapter-btn")
+        # 저장 창은 절 선택 바의 북마크 단추에서 연다
+        page.evaluate("() => closeBookmarkDrawer()")
+        page.wait_for_selector("#bookmark-drawer", state="hidden")
+        page.evaluate("() => enterVerseSelectMode('gen', 1)")
+        page.wait_for_selector("#verse-select-bar:not([hidden])")
+        page.click("#v1")
+        page.click("#verse-select-bookmark-btn")
         page.wait_for_selector("#bm-save-modal:not([hidden])")
         page.click("#bm-folder-combobox-btn")
         options = page.locator("#bm-save-modal .bm-folder-combobox-option").all_text_contents()
@@ -892,26 +897,29 @@ def test_읽던_위치_폴더는_고치거나_지우거나_옮길_수_없다(bro
         page.wait_for_selector("#bm-save-modal", state="hidden")
 
         page.evaluate(CAPTURE_EXPORT)
-        page.click("#bm-overflow-btn")
-        page.click("#bm-export-btn")
+        page.locator(".title-bookmark-btn").click()
+        page.wait_for_selector("#bookmark-drawer:not([hidden])")
+        page.locator(MORE).click()
+        page.wait_for_selector(".title-action-menu:not([hidden])")
+        page.get_by_role("menuitem", name="내보내기", exact=True).click()
         exported = page.evaluate("() => window.__exported")
         assert "읽던 위치" not in exported
         assert [item["id"] for item in json.loads(exported)["bookmarks"]] == ["bm-a", "f-1"]
     finally:
         ctx.close()
 
-    # 작은 화면: 전체 화면 목록(밀어서 버튼 보기와 선택 모드의 옮기기)
+    # 작은 화면: 북마크 시트(밀어서 버튼 보기와 선택 모드의 옮기기)
     ctx = _seed_reading(browser, _READING, **_MOBILE)
     try:
         page = ctx.new_page()
-        _open_bookmarks_view(page)
+        _open_bookmarks_sheet(page)
         _save_bookmarks(page, _SAVED)
-        folder = f"{FULL_VIEW} > .bm-reading-folder"
+        folder = f"{DRAWER} > .bm-reading-folder"
         page.click(f"{folder} > .bm-folder-row")
-        assert page.evaluate(LOCKED, FULL_VIEW) == {"rows": 4, "ids": 0, "controls": 0}
+        assert page.evaluate(LOCKED, DRAWER) == {"rows": 4, "ids": 0, "controls": 0}
 
-        page.evaluate(SWIPE, [f"{FULL_VIEW} li[data-id='bm-a'] > .bm-bookmark-row", -160])
-        page.wait_for_selector(f"{FULL_VIEW} li[data-id='bm-a'] > .bm-bookmark-row.bm-swiped")   # 저장된 행은 밀린다
+        page.evaluate(SWIPE, [f"{DRAWER} li[data-id='bm-a'] > .bm-bookmark-row", -160])
+        page.wait_for_selector(f"{DRAWER} li[data-id='bm-a'] > .bm-bookmark-row.bm-swiped")   # 저장된 행은 밀린다
         for row in (f"{folder} > .bm-folder-row", f"{folder} .bm-reading-bookmark .bm-bookmark-row"):
             for dx in (-160, 160):
                 page.evaluate(SWIPE, [row, dx])
@@ -922,7 +930,7 @@ def test_읽던_위치_폴더는_고치거나_지우거나_옮길_수_없다(bro
             folder)
 
         _enter_select_mode(page)
-        page.click(f"{FULL_VIEW} li[data-id='bm-a'] > .bm-bookmark-row")
+        page.click(f"{DRAWER} li[data-id='bm-a'] > .bm-bookmark-row")
         page.click("#bm-select-move-btn")
         page.wait_for_selector("#bm-move-modal:not([hidden])")
         targets = page.locator("#bm-move-list .bm-move-item").all_text_contents()
@@ -932,7 +940,7 @@ def test_읽던_위치_폴더는_고치거나_지우거나_옮길_수_없다(bro
         ctx.close()
 
 
-# 「읽던 위치」 폴더와 안의 링크마다 aria-disabled 값(없으면 None). 드로어와 전체 화면 목록을 함께 본다
+# 「읽던 위치」 폴더와 안의 링크마다 aria-disabled 값(없으면 None)
 READING_DISABLED = """() => [...document.querySelectorAll('.bm-reading-folder, .bm-reading-folder .bm-bookmark-link')]
   .map((e) => e.getAttribute('aria-disabled'))"""
 
@@ -944,9 +952,10 @@ def test_선택_모드에서_읽던_위치_행은_아무것도_하지_않는다(
     ctx = _seed_reading(browser, _READING, **_MOBILE)
     try:
         page = ctx.new_page()
-        _open_bookmarks_view(page)
+        _open_bookmarks_sheet(page)
         _save_bookmarks(page, _SAVED)
-        folder = f"{FULL_VIEW} > .bm-reading-folder"
+        here = page.evaluate("() => location.pathname + location.search")
+        folder = f"{DRAWER} > .bm-reading-folder"
         page.click(f"{folder} > .bm-folder-row")   # 펼쳐 둔다
         assert set(page.evaluate(READING_DISABLED)) == {None}
         _enter_select_mode(page)
@@ -958,7 +967,8 @@ def test_선택_모드에서_읽던_위치_행은_아무것도_하지_않는다(
         page.locator(f"{folder} .bm-bookmark-link").first.click(force=True)
         page.click(f"{folder} > .bm-folder-row", force=True)
         page.wait_for_timeout(300)
-        assert page.evaluate("() => location.pathname + location.search") == "/bookmarks"
+        assert page.evaluate("() => location.pathname + location.search") == here
+        assert page.locator("#bookmark-drawer").is_visible()
         assert page.get_attribute(folder, "aria-expanded") == "true"
         assert page.locator("#bm-select-count").inner_text() == "항목을 선택하세요"
 
@@ -977,7 +987,7 @@ def test_선택_모드에서_읽던_위치_행은_아무것도_하지_않는다(
 
 def test_읽던_위치_폴더는_목록을_열_때마다_접혀_있다(browser):
     """펼치고 접은 상태는 목록을 보는 동안에는 다시 그려도(동기화 병합) 그대로다. 패널의 방향 키로 펼치고 접어도 같다. 기기에는
-    남기지 않아, 패널을 닫고 다시 열거나 작은 화면의 북마크 탭으로 다시 오면 접혀 있다. 펼침을 기억하던 옛 키가 남은 기기에서도
+    남기지 않아, 패널을 닫고 다시 열거나 작은 화면에서 다른 화면에 다녀와 시트를 다시 열면 접혀 있다. 펼침을 기억하던 옛 키가 남은 기기에서도
     접혀 있고, 그 키는 지운다. 동기화 문서의 북마크에는 이 폴더가 없다(ADR-069 §5, 사용자 결정 2026-12-15)."""
     old_key = "() => localStorage.getItem('bible-reading-folder-expanded')"
     ctx = _seed_reading(browser, _READING)
@@ -1020,18 +1030,21 @@ def test_읽던_위치_폴더는_목록을_열_때마다_접혀_있다(browser):
     finally:
         ctx.close()
 
-    # 작은 화면: 북마크 탭을 떠났다가 앱 안에서 다시 오면 접혀 있다
+    # 작은 화면: 시트를 닫고 다른 화면에 다녀와 앱 안에서 다시 열면 접혀 있다
     ctx = _seed_reading(browser, _READING, **_MOBILE)
     try:
         page = ctx.new_page()
-        _open_bookmarks_view(page)
-        folder = f"{FULL_VIEW} > .bm-reading-folder"
+        _open_bookmarks_sheet(page)
+        folder = f"{DRAWER} > .bm-reading-folder"
         page.click(f"{folder} > .bm-folder-row")
         page.evaluate("() => window.rerenderActiveBookmarkTree()")
         assert page.get_attribute(folder, "aria-expanded") == "true"
+        page.click("#bookmark-drawer-close")
+        page.wait_for_selector("#bookmark-drawer", state="hidden")
         page.evaluate("() => navigate('/settings')")
-        page.wait_for_selector(FULL_VIEW, state="detached")
+        page.wait_for_selector(".book-list", state="detached")
         page.evaluate("() => navigate('/bookmarks')")
+        page.wait_for_selector("#bookmark-drawer:not([hidden])")
         page.wait_for_selector(folder)
         assert page.get_attribute(folder, "aria-expanded") == "false"
     finally:

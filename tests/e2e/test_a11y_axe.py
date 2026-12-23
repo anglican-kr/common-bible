@@ -329,9 +329,11 @@ def test_a11y_bm_save_modal(browser):
     ctx, page = _open(browser, "gen/1")
     try:
         page.wait_for_selector("article.chapter-text .verse")
-        page.locator(".title-bookmark-btn").click()
-        page.wait_for_selector("#bookmark-drawer:not([hidden])")
-        page.locator("#bm-save-chapter-btn").click()
+        # 저장 창은 절 선택 바의 북마크 단추에서만 열린다(리본은 창 없이 저장한다).
+        page.evaluate("() => enterVerseSelectMode('gen', 1)")
+        page.wait_for_selector("#verse-select-bar:not([hidden])")
+        page.click("#v1")
+        page.click("#verse-select-bookmark-btn")
         page.wait_for_selector("#bm-save-modal:not([hidden])")
         v = _violations(page, context="#bm-save-modal")
         assert not v, f"Save modal: {len(v)} violation(s):\n{_fmt(v)}"
