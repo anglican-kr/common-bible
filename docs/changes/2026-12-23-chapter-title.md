@@ -1,4 +1,5 @@
 ---
+pr: 1057
 date: 2026-12-23
 branch: feat/chapter-title-1011
 title: "feat: 장 화면의 이전 장과 다음 장, 책도 고르는 장 고르기, 성서 목록의 성시(ADR-099)"
