@@ -1095,8 +1095,8 @@ function fitDateCell(cell) {
     steps += b.getBoundingClientRect().width + (parseFloat(cs.marginInlineStart) || 0) + (parseFloat(cs.marginInlineEnd) || 0);
   }
   // The cell's exact width: `clientWidth` rounds it down, and at 320px with 24px letters 「12월 28일」 needs that fraction (ADR-062 §4).
-  // On today's lectionary the cell is wider by the hidden 「오늘」: fit as if it were there, so the date keeps its length (ADR-084 §1).
-  const room = cell.getBoundingClientRect().width - steps - hiddenTodayWidth();
+  // On today's lectionary CSS keeps the hidden 「오늘」's room beside the cell (ADR-084 §1), so the cell is as wide as on other days.
+  const room = cell.getBoundingClientRect().width - steps;
   const fitAll = () => {
     let fits = true;
     // A width held by the last fit (or the last font step) would count as the chevron's room below (`extra`): measure from the natural widths.
@@ -1145,9 +1145,10 @@ function fitDateCell(cell) {
 }
 
 /**
- * The width a hidden 「오늘」 of today's lectionary (ADR-084 §1, CSS `span.lect-today`) would take in the date bar's right-hand cell, its gap
- * included. The bar's date is fitted as if it were there, so the date and ‹ › keep their length and place when the day changes and
- * 「오늘」 shows or hides. 0 where 「오늘」 would not show either (`title-no-today`, the narrowest phone row).
+ * The width a hidden 「오늘」 of today's lectionary (ADR-084 §1, CSS `span.lect-today`) would take in the large layout's right-hand cell, its
+ * gap included. `fitTopBar` counts it, so the middle keeps its room and the date its length when the day changes and 「오늘」 shows or
+ * hides. (The phone row keeps that room in CSS, `.lect-bar-title`'s end margin.) 「오늘」 is `--touch-target` wide with no inline margin
+ * (style.css `.lect-today`); change both together. 0 where 「오늘」 would not show either (`title-no-today`, the narrowest phone row).
  */
 function hiddenTodayWidth() {
   const slot = $title.querySelector(":scope > .lect-bar-end > span.lect-today");

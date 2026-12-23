@@ -2079,7 +2079,7 @@ function buildTodayIcon(href) {
 
 /**
  * 날짜 이동 줄의 「오늘」 자리(ADR-084 §1). 전례독서가 그린 날(`shownDate`)이 기기의 오늘이면 그리지 않는 빈 요소라(CSS `span.lect-today`) 그
- * 왼쪽의 글자 단추가 오른쪽으로 붙는다. 날짜의 표기는 이 자리에 「오늘」이 있다고 치고 고른다(views.js `hiddenTodayWidth`). 캘린더는 그린 날을
+ * 왼쪽의 글자 단추가 오른쪽으로 붙는다. 날짜의 표기는 이 자리에 「오늘」이 있다고 치고 고른다(휴대폰은 CSS의 글자 칸 여백, 큰 화면은 views.js `hiddenTodayWidth`). 캘린더는 그린 날을
  * 주지 않아 늘 단추다. 빈 요소는 스크린 리더에 숨기고 포커스 열쇠가 없어, 다른 날이나 캘린더에서 누른 「오늘」의 포커스는 날짜 고르기 단추가
  * 넘겨받는다(`data-focus-fallback`, 라우터의 `restoreFocusSpot`). 그린 날과 가는 곳을 적어 두어 날이 바뀌면 바꿔 그린다(아래 `visibilitychange`).
  * @param {string} href @param {string | null} shownDate  "YYYY-MM-DD"
@@ -2131,7 +2131,8 @@ function dateBarEndSpot() {
 }
 
 /**
- * The right-hand cell's buttons other than 「오늘」, keyed by class and order (the two view buttons share a class).
+ * The right-hand cell's buttons other than 「오늘」, keyed by their first class and order (the two view buttons share it). Only the first
+ * class: a state class added later would otherwise break the match and the button would jump instead of moving.
  * @param {HTMLElement} end
  * @returns {Array<[string, HTMLElement]>}
  */
@@ -2142,9 +2143,10 @@ function endButtons(end) {
   const out = [];
   for (const node of end.children) {
     if (!(node instanceof HTMLElement) || node.matches(".lect-today, .lect-today-ghost") || !node.getClientRects().length) continue;
-    const n = seen.get(node.className) ?? 0;
-    seen.set(node.className, n + 1);
-    out.push([`${node.className}#${n}`, node]);
+    const kind = node.classList[0] ?? node.tagName;
+    const n = seen.get(kind) ?? 0;
+    seen.set(kind, n + 1);
+    out.push([`${kind}#${n}`, node]);
   }
   return out;
 }

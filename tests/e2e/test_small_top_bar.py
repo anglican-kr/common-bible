@@ -566,10 +566,10 @@ def test_today_buttons_end_in_place_after_quick_steps(browser):
     ctx.close()
 
 
-@pytest.mark.parametrize("width, font", [(320, None), (320, "24"), (402, None), (430, "22")])
+@pytest.mark.parametrize("width, font", [(320, None), (320, "24"), (402, None), (430, "22"), (720, "24")])
 def test_date_keeps_its_length_when_today_shows_and_hides(browser, width, font):
     """⑤ 날짜의 표기(ADR-062 §4)는 「오늘」이 있다고 치고 고르므로, 오늘과 다른 날의 표기, 날짜 칸, ‹ ›의 자리가 같다. 가장 큰 글자의 320px처럼
-    「오늘」을 숨기는 줄(ADR-101 §6)은 어느 날이든 숨긴다(ADR-084 §1)."""
+    「오늘」을 숨기는 줄(ADR-101 §6)은 어느 날이든 숨긴다. 큰 화면(720px)도 가운데 덩어리의 자리를 「오늘」이 있을 때의 폭으로 잰다(ADR-084 §1)."""
     ctx = _context(browser, width=width, font=font)
     page = ctx.new_page()
     page.clock.set_fixed_time(datetime.datetime(2027, 12, 22, 12))

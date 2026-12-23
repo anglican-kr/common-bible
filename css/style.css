@@ -1014,7 +1014,7 @@ a.lect-datenav-btn:focus-visible { background: var(--bg-card); }
   font-variant-numeric: tabular-nums;
 }
 /* 오늘의 전례독서에서 숨긴 「오늘」(ADR-084 §1)은 자리를 차지하지 않아 그 왼쪽의 글자 단추가 오른쪽으로 붙는다. 날짜의 표기는 「오늘」이 있다고 치고
-   고른다(views.js `hiddenTodayWidth`). */
+   고른다(휴대폰은 아래 작은 화면 블록의 `.lect-bar-title` 여백, 큰 화면은 views.js `hiddenTodayWidth`). 폭을 바꾸면 그 둘도 고친다. */
 span.lect-today { display: none; }
 /* 사라지는 「오늘」의 그림(lectionary.js `moveDateBarEnd`). 옆 단추가 옮겨 오는 동안 그 자리에서 서서히 지워지고, 누를 수 없고 읽히지 않는다 */
 .lect-today-ghost {
@@ -8056,6 +8056,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
   /* 캘린더와 전례독서(ADR-085 §1): 글자 칸이 남는 폭을 다 쓰고 그 안에 달이나 날짜와 ‹ ›가 왼쪽부터 선다. 그 뒤는 비고, 단추 칸(「오늘」, 월간
      달력 단추)은 늘 오른쪽 끝이다. */
+  /* 오늘의 전례독서에서 숨긴 「오늘」의 폭(`.lect-today`의 폭, 이 칸에는 단추 사이 간격이 없다)만큼 글자 칸 뒤를 비워, 글자 칸의 폭이 다른 날과
+     같다. 글자 단추는 오른쪽으로 붙고, 날짜의 표기와 ‹ ›의 자리는 날마다 같다(ADR-084 §1). 「오늘」을 숨기는 가장 좁은 줄(ADR-101 §6)은 어느
+     날이든 「오늘」이 없어 비우지 않는다. */
+  #page-title:not(.title-no-today):has(> .lect-bar-end > span.lect-today) > .lect-bar-title { margin-inline-end: var(--touch-target); }
   #page-title:has(> .lect-bar-title) {
     display: flex;
     align-items: center;
