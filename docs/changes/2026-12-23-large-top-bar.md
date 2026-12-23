@@ -54,3 +54,7 @@ title: "feat: 큰 화면의 상단 바, 제목 줄, 떠 있는 오른쪽 패널"
 - `DESIGN.md` 「큰 화면의 상단 바, 제목 줄, 오른쪽 패널」, `--shadow-drawer`, 시트 vs 모달, 컴포넌트 표
 - `docs/topics/routing.md`, `docs/topics/design-system.md`(「떠 있는 오른쪽 패널」), `docs/topics/search.md`, `docs/topics/bookmark.md`, `docs/topics/liturgical.md`
 - `docs/architecture.md`(모듈 표, ADR 목록), `docs/design/redesign-screens.md`(상태, 「고칠 ADR」)
+
+## 리뷰 반영
+
+- 1회차(`/code-review high --fix --include-pre-existing`): 지적 2개를 고쳤다. 두 열의 북마크 패널 위에 연 장 고르기나 프로필 메뉴를 Esc로 닫으면 패널까지 닫혔다(덮지 않는 패널은 포커스가 그 안에 있을 때만 Esc로 닫는다). 설정 패널 위의 프로필 메뉴보다 설정이 먼저 닫혔다(`app.js`의 Esc 차례에서 프로필 메뉴와 장 고르기를 앞으로). 고치며 프로필 메뉴를 열 때 설정과 프로필 편집 패널을 닫던 것도 없앴다(팝오버의 바깥 누름과 겹치지 않으려던 것으로, 패널에는 그 까닭이 없다). e2e 2개를 더했다.

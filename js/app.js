@@ -78,12 +78,14 @@ document.addEventListener("keydown", (e) => {
     // 달력이 열린 채면 아래의 「aria-expanded」 정리도 건너뛴다. 달력 아이콘이 열린 상태를 그대로 알려야 한다
     if (document.querySelector("#note-tooltip:not([hidden])") && document.querySelector(".drop-panel:not([hidden]):not(.drop-closing)")) return;
     if (window.closeCalendarPicker?.()) return;
-    // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's popover. Its
-    // popover is a .settings-popover too, so it goes before the settings check below.
-    if (window.closeProfileEdit?.()) return;
-    if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
+    // The profile menu and the chapter picker open over the settings and profile-editor panels, which no longer block
+    // the screen (ADR-097 §9), so they close first. Neither can open over the editor's crop dialog or photo menu.
     if (window.closeProfileMenu?.()) return;
     if (document.querySelector(".chapter-popover:not([hidden])")) { window.closeChapterPopover?.(); return; }
+    // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's panel. Its
+    // panel is a .settings-popover too, so it goes before the settings check below.
+    if (window.closeProfileEdit?.()) return;
+    if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.

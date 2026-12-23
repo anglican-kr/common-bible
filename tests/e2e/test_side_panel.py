@@ -501,3 +501,40 @@ def test_closing_a_panel_kept_over_a_new_screen_gives_focus_to_its_new_button(br
     assert page.evaluate("() => document.activeElement.matches('#page-title .title-bookmark-btn')")
     assert page.get_attribute("#page-title .title-bookmark-btn", "aria-expanded") == "false"
     ctx.close()
+
+
+def test_one_escape_closes_the_chapter_picker_above_the_panel_only(browser):
+    """§9: 두 열의 북마크 패널 위에 장 고르기를 열고 Esc를 누르면 장 고르기만 닫힌다. 다음 Esc(패널 안의 포커스)가 패널을 닫는다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    _open_list(page)
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden])")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(400)
+    assert page.locator(".chapter-popover").is_hidden()
+    assert page.locator(DRAWER).is_visible()
+    page.focus("#bookmark-drawer-close")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(400)
+    assert page.locator(DRAWER).is_hidden()
+    ctx.close()
+
+
+def test_one_escape_closes_the_profile_menu_above_the_settings_panel_only(browser):
+    """§9: 설정 패널 위에 프로필 메뉴를 열고 Esc를 누르면 메뉴만 닫히고 설정 패널은 남는다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    _open_settings(page)
+    page.click("#settings-anchor .profile-btn")
+    page.wait_for_selector("#profile-menu:not([hidden])")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    assert page.locator("#profile-menu").is_hidden()
+    assert page.locator(SETTINGS).is_visible()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    assert page.locator(SETTINGS).is_hidden()
+    ctx.close()

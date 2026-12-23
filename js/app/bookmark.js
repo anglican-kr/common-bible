@@ -428,6 +428,11 @@ $bmAddFolderBtn.addEventListener("click", () => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (closeTopmostModal(e)) return;  // all bookmark modals incl. move (bookmark-modals.js)
+    // A panel beside or over a usable screen (ADR-097 §9) is not the top layer when focus is elsewhere: a chapter picker,
+    // the profile menu or a field above it takes this key (app.js), and one Escape must not close both.
+    const aside = !$bookmarkDrawer.hidden && !!drawerOverlay.sideMode && drawerOverlay.sideMode !== "cover";
+    const active = document.activeElement;
+    if (aside && active && active !== document.body && !$bookmarkDrawer.contains(active)) return;
     // The select mode is a layer inside the list: one Escape ends it, the next closes the list (ADR-096 §5).
     if (_bmSelectMode) { exitBookmarkSelectMode(); return; }
     if (!$bookmarkDrawer.hidden) { closeBookmarkDrawer(); return; }

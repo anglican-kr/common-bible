@@ -259,9 +259,9 @@ function positionMenu() {
  */
 function openProfileMenu(trigger, byKeyboard) {
   if (!_panel || !_overlay) return;
-  // The settings popover closes on a press outside it, which would run after this and take the focus back to the button.
-  window.closeSettings?.();
-  window.closeProfileEdit?.();
+  // The settings and profile-editor panels stay open under the menu (ADR-097 §9): beside or over a usable screen they
+  // do not close on a press outside, and a covering editor leaves no button to press. The menu's 「설정」 and 「프로필
+  // 편집」 swap the panel (one right panel at a time).
   _trigger = trigger;
   fillMenu(_panel);
   positionMenu();
