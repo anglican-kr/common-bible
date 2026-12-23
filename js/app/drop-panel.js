@@ -24,7 +24,8 @@
   /** 큰 화면의 팝오버와 제목 사이, 팝오버와 화면 가장자리 사이(px). 작은 화면에서는 패널의 아래 끝과 화면 아래 끝 사이다. */
   const POPOVER_GAP = 8;
   /** 패널이 접히는 움직임의 시간보다 조금 길게. 움직임이 끝났다는 알림이 오지 않아도(탭이 뒤로 간 때) 이때 숨긴다. */
-  const CLOSE_FALLBACK_MS = 350;
+  // 큰 화면의 장 고르기 패널은 팝오버처럼 0.4초에 사라진다(--popover-out-duration, ADR-099 §3). 그보다 길어야 움직임을 자르지 않는다
+  const CLOSE_FALLBACK_MS = 450;
 
   /** @type {HTMLElement | null} */
   let backing = null;
