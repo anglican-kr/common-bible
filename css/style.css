@@ -9162,8 +9162,11 @@ body.verse-select-active .cite-chip {
   height: 1px;
   background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
 }
-#bookmark-drawer-title { flex: 1; min-width: 0; }
+/* The pin (ADR-097 §7) stands right after the title; the other buttons keep the head's right end. */
+#bookmark-drawer-title { flex: 0 1 auto; min-width: 0; }
+#bm-pin-btn[aria-pressed="true"] .bm-pin-head { fill: currentColor; }
 #bookmark-drawer-actions {
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -10725,6 +10728,43 @@ body.bm-select-active .bm-reading-folder a {
   :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
     animation: side-panel-out 1ms linear both;
   }
+}
+/* The tablet's bookmark popover (ADR-097 §7): the list under the element that opened it (overlay.js `placePopover` sets
+   `--popover-top` and `--popover-right`; without them it stands where a floating panel's top does), as wide as the panel and
+   as tall as the list, down to the panel's gap above the window's bottom edge. It covers nothing. It grows in from the
+   corner by its button as the popovers do, and fades out in the right panel's exit time (the same token, ADR-097 §11). */
+#bookmark-drawer.side-panel[data-side-mode="popover"] {
+  --popover-at: var(--popover-top, calc(var(--top-bar-h, 0px) + var(--side-panel-gap)));
+  top: var(--popover-at);
+  right: var(--popover-right, calc(var(--side-panel-gap) + env(safe-area-inset-right)));
+  bottom: auto;
+  height: auto;
+  max-height: calc(100dvh - var(--popover-at) - var(--side-panel-gap) - env(safe-area-inset-bottom));
+  transform-origin: top right;
+  /* A short list leaves the popover shorter than the 「더 보기」 menu hanging from its head: the menu reaches past its
+     bottom edge instead of being cut there. The list scrolls inside its own rounded box. */
+  overflow: visible;
+}
+#bookmark-drawer.side-panel[data-side-mode="popover"] > #bookmark-drawer-body {
+  border-radius: 0 0 var(--radius-modal) var(--radius-modal);
+}
+#bookmark-drawer.side-panel[data-side-mode="popover"]:not([hidden]) {
+  animation: popover-in var(--popover-in-duration) var(--popover-in-ease) both;
+}
+#bookmark-drawer.side-panel[data-side-mode="popover"].drawer-closing {
+  animation: bm-popover-out var(--side-panel-out-duration) var(--popover-out-ease) both;
+  pointer-events: none;
+}
+@keyframes bm-popover-out {
+  to { opacity: 0; scale: 0.97; }
+}
+/* A resize switched the panel to or from the popover: neither one's entry plays (overlay.js `side-panel-instant`). */
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel.side-panel-instant[data-side-mode]:not([hidden]) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #bookmark-drawer.side-panel[data-side-mode="popover"]:not([hidden]) { animation: none; }
+  #bookmark-drawer.side-panel[data-side-mode="popover"].drawer-closing { animation: bm-popover-out 1ms linear both; }
 }
 /* The head of a panel built in script (helpers.js `buildSidePanel`: the settings, the profile editor), as the sheets' heads
    (#cite-sheet-header). */

@@ -1804,18 +1804,21 @@ export interface OverlayOptions {
   followsAudio?: boolean;
   // 큰 화면에서 떠 있는 오른쪽 패널로 연다(ADR-097). 창이 1180px 이상이면 두 열("dock"), 아니면 `cover`대로 덮거나("cover") 덮지 않는다("float").
   // 열린 채 창이 그 폭이나 큰 화면의 경계를 넘으면 방식을 다시 정하고 `onLayoutChange`를 부른다. 작은 화면이 되면 방식을 정하지 않고 그것만 부른다.
-  sidePanel?: { cover?: boolean | (() => boolean); asSheet?: (() => boolean) | null; onLayoutChange?: (() => void) | null } | null;
+  // `popover`가 참이면 큰 화면에서 패널 대신 `anchor` 아래의 팝오버("popover")로 연다. 덮지 않고 화면을 옮기지 않으며, 밖을 누르면 닫는다(태블릿의 북마크 목록, ADR-097 §7).
+  sidePanel?: { cover?: boolean | (() => boolean); asSheet?: (() => boolean) | null; popover?: (() => boolean) | null; anchor?: (() => HTMLElement | null) | null; onLayoutChange?: (() => void) | null } | null;
   // 주소가 바뀔 때(closeAllOverlays) 새 주소로 묻는다. 참이면 열린 패널을 새 화면 위에 그대로 둔다(PC의 북마크 패널, ADR-097 §7).
   staysOnNavigate?: (() => boolean) | null;
   // 닫을 때 돌아갈 요소가 문서에서 빠졌거나 숨었으면(남은 패널 밑에서 화면을 다시 그렸을 때) 대신 포커스를 줄 곳.
   returnFocusFallback?: (() => HTMLElement | null) | null;
 }
 
-export type SidePanelMode = "dock" | "float" | "cover";
+export type SidePanelMode = "dock" | "float" | "cover" | "popover";
 
 export interface OverlayController {
   open: (returnFocusEl?: HTMLElement | null) => void;
   close: () => void;
+  // 열린 오른쪽 패널의 방식을 지금의 조건으로 다시 정한다. `animate`는 사용자가 바꾼 때(북마크 목록의 핀, ADR-097 §7)라 화면과 패널이 움직인다.
+  relayout: (opts?: { animate?: boolean }) => void;
   readonly isOpen: boolean;
   // 떠 있는 오른쪽 패널의 지금 방식. 작은 화면이거나 패널이 아니면 null이다(ADR-097 §4, §5).
   readonly sideMode: SidePanelMode | null;
@@ -1959,6 +1962,9 @@ export interface AppStorage {
   saveAudioContinuous: (v: boolean) => void;
   loadAudioPlayerPrefs: () => AudioPlayerPrefs;
   saveAudioPlayerPrefs: (prefs: AudioPlayerPrefs) => void;
+  // 태블릿의 북마크 목록을 핀으로 고정했는지(`bible-bookmark-pinned`, ADR-097 §7). 기기마다, 동기화하지 않는다.
+  loadBookmarkPinned: () => boolean;
+  saveBookmarkPinned: (on: boolean) => void;
 
   // Search history
   normalizeSearchQuery: (q: unknown) => string;

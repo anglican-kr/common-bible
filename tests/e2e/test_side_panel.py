@@ -260,7 +260,7 @@ def test_pc_bookmark_panel_stays_while_turning_chapters_and_closes_at_home(brows
 
 
 def test_tablet_bookmark_panel_closes_on_a_new_screen(browser):
-    """⑤ 터치로 쓰는 태블릿은 핀이 오기 전까지 화면을 옮기면 패널을 닫는다(ADR-097 §7)."""
+    """⑤ 터치로 쓰는 태블릿은 고정하지 않은 목록(팝오버)을 화면을 옮기면 닫는다(ADR-097 §7, test_bookmark_popover.py)."""
     ctx = browser.new_context(viewport={"width": 1180, "height": 820}, has_touch=True, is_mobile=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -681,8 +681,10 @@ def test_reduced_motion_switches_the_columns_and_panels_at_once(browser):
 
 
 def test_turning_the_tablet_switches_between_two_columns_without_motion(browser):
-    """⑩ 패널이 열린 채 창의 폭이 1180px을 넘나들면(태블릿을 돌리면) 화면은 움직임 없이 바로 바뀌고, 맨 위에 읽던 절은 그 자리에 있다."""
+    """⑩ 패널이 열린 채 창의 폭이 1180px을 넘나들면(태블릿을 돌리면) 화면은 움직임 없이 바로 바뀌고, 맨 위에 읽던 절은 그 자리에 있다.
+    태블릿은 핀으로 고정한 목록이라야 패널이다(고정하지 않으면 팝오버, ADR-097 §7, test_bookmark_popover.py)."""
     ctx = _ctx(browser, 1180, 820, touch=True)
+    ctx.add_init_script("try { localStorage.setItem('bible-bookmark-pinned', '1'); } catch(_) {}")
     page = ctx.new_page()
     _open_chapter(page)
     _open_list(page)

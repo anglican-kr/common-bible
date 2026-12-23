@@ -76,12 +76,17 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * @property {boolean | (() => boolean)} [cover]  Whether the panel dims and blocks the screen when there are no two columns.
    * @property {(() => boolean) | null} [asSheet]  True where the large layout opens it as its bottom sheet after all (the
    *   citations on a tablet held upright, ADR-097 §5). Asked again when the window turns.
+   * @property {(() => boolean) | null} [popover]  True where the large layout opens it as a popover under the element that
+   *   opened it instead (the tablet's bookmark list until it is pinned, ADR-097 §7): it covers nothing, moves nothing, is a
+   *   named region, and a press outside it closes it. Asked at each open and when the mode is set again.
+   * @property {(() => (HTMLElement | null)) | null} [anchor]  The popover hangs under this element (its right edge on the
+   *   element's); without one, or when it is not on screen, where a floating panel's top stands.
    * @property {(() => void) | null} [onLayoutChange]  Runs after the mode was set again on a crossing of either width, with
    *   the panel still open. When the window became the small layout the panel is its sheet again by then (no mode); the
    *   hook decides whether it goes on as the sheet, is closed, or becomes a screen.
    */
 
-  /** @typedef {"dock" | "float" | "cover"} SidePanelMode */
+  /** @typedef {"dock" | "float" | "cover" | "popover"} SidePanelMode */
 
   /**
    * The right panel's mode now (ADR-097 §4, §5). Null on the small layout.
@@ -89,6 +94,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    */
   function sidePanelMode(side) {
     if (!isLargeLayout() || side.asSheet?.()) return null;
+    if (side.popover?.()) return "popover";
     if (isTwoColumn()) return "dock";
     const cover = typeof side.cover === "function" ? side.cover() : !!side.cover;
     return cover ? "cover" : "float";
@@ -102,7 +108,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * `followsAudio` marks a sheet that stays open while the audio engine moves the screen along (ADR-073 §3).
    * `relayout` is set for a side panel (ADR-097): it sets the mode again when the window crosses a width.
    * `staysOnNavigate` keeps an open panel over the new screen when it says so (closeAllOverlays).
-   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: (() => void) | null, staysOnNavigate: (() => boolean) | null }[]}
+   * `place` puts an open popover under its anchor again (a resize).
+   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: (() => void) | null, staysOnNavigate: (() => boolean) | null, place: (() => void) | null }[]}
    */
   const _overlayRegistry = [];
 
@@ -228,8 +235,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     let _returnTarget = null;
     /** @type {((e: KeyboardEvent) => void) | null} */
     let _escHandler = null;
-    /** @type {((e: MouseEvent) => void) | null} */
+    /** @type {((e: Event) => void) | null} */
     let _outsideHandler = null;
+    /** A popover's: where the press it lets go of began (ADR-097 §7). @type {((e: Event) => void) | null} */
+    let _downHandler = null;
+    /** Whether that press began inside the popover, or while a blocking layer was over it (a dialog opened from it). */
+    let _downIgnored = false;
     /** Stops the exit of a right panel that slides out on its own (`side-panel-closing`). @type {(() => void) | null} */
     let _cancelLeave = null;
 
@@ -247,6 +258,40 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         return /** @type {HTMLElement | null} */ (panel.querySelector(initialFocus));
       }
       return initialFocus;
+    }
+
+    /** Whether a press outside closes it now: a blocking popover asked for it, or a right panel shown as a popover. */
+    const wantsOutside = () => (closeOnOutside && _modal) || _sideMode === "popover";
+
+    /**
+     * Hang the popover under its anchor (ADR-097 §7): 8px below it, its right edge on the anchor's, at least the panel's
+     * gap from the window's right edge. Without an anchor on screen the CSS places it where a floating panel's top stands.
+     */
+    function placePopover() {
+      if (typeof panel.style?.setProperty !== "function") return;
+      const clear = () => {
+        panel.style.removeProperty("--popover-top");
+        panel.style.removeProperty("--popover-right");
+      };
+      if (_sideMode !== "popover") { clear(); return; }
+      const anchor = sidePanel?.anchor?.() ?? null;
+      if (!anchor || !anchor.isConnected || !anchor.getClientRects().length) { clear(); return; }
+      const r = anchor.getBoundingClientRect();
+      const vh = window.innerHeight;
+      const rootStyle = getComputedStyle(document.documentElement);
+      const barH = typeof rootStyle.getPropertyValue === "function" ? parseFloat(rootStyle.getPropertyValue("--top-bar-h")) || 0 : 0;
+      // An anchor scrolled out of sight (the home's 「모두 보기」 after a scroll): where a floating panel's top stands.
+      // (A button in the top bar group — the title row's, the book list's — is never under it.)
+      const inBar = typeof anchor.closest === "function" && !!anchor.closest("#sticky-group");
+      if (r.bottom <= 0 || r.top >= vh || (!inBar && r.bottom < barH)) { clear(); return; }
+      // Too little room under a low anchor: lift it so at least POPOVER_MIN_H shows, at most to the panel's gap under the
+      // top bar. A button in the bar itself (the title row's) hangs it right under the bar.
+      let top = r.bottom + POPOVER_OFFSET;
+      if (vh - top - POPOVER_EDGE < POPOVER_MIN_H) top = Math.max(barH + POPOVER_EDGE, vh - POPOVER_EDGE - POPOVER_MIN_H);
+      top = Math.max(barH, top);
+      const vw = document.documentElement.clientWidth || window.innerWidth;
+      panel.style.setProperty("--popover-top", `${Math.round(top)}px`);
+      panel.style.setProperty("--popover-right", `${Math.max(POPOVER_EDGE, Math.round(vw - r.right))}px`);
     }
 
     /** The background a blocking open makes inert: the caller's, or for a covering right panel the sheets' list. */
@@ -302,7 +347,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // A right panel reopened while it slides out takes presses again, and its own exit (below in close) stops.
       if (_cancelLeave) { _cancelLeave(); _cancelLeave = null; }
       if (sidePanel) {
-        panel.classList?.remove(SIDE_CLOSING);
+        panel.classList?.remove(SIDE_CLOSING, SIDE_INSTANT);
         panel.inert = false;
       }
       _sideMode = sidePanel ? sidePanelMode(sidePanel) : null;
@@ -341,6 +386,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
               : null;
 
       markSideMode(true);
+      placePopover();
       panel.hidden = false;
       if (rootClass) document.documentElement.classList.add(rootClass);
       // A scrim shows only while the overlay blocks the app: a right panel beside or over a usable screen dims nothing.
@@ -358,7 +404,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         document.addEventListener("keydown", _escHandler);
       }
 
-      if (closeOnOutside && _modal) attachOutside();
+      if (wantsOutside()) attachOutside();
 
       if (onOpen) onOpen();
 
@@ -376,15 +422,39 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     // that opened the overlay doesn't bubble straight into this handler and close it immediately. The seq check drops the
     // frame of an open that was closed and reopened before it: that reopen queues its own, and two would leave one
     // listener unremovable.
+    // A right panel shown as a popover (ADR-097 §7) covers nothing, so the dialogs it opens (a new folder, a confirmation)
+    // and their scrims lie outside it. Its outside press is a pointer pressed and let go outside it, read in the capture
+    // phase: iOS Safari sends no click for a tap on the page's plain text, and a script's own `click()` (the export's
+    // download link) is no press. A press that began inside it (a drag let go outside) or while a blocking layer was open
+    // over it is not one. Closed that way, it hands focus back only when the press did not take it somewhere else.
     function attachOutside() {
       const attachSeq = _seq;
       requestAnimationFrame(() => {
-        if (!_open || attachSeq !== _seq || _outsideHandler || !_modal) return;
+        if (!_open || attachSeq !== _seq || _outsideHandler || !wantsOutside()) return;
+        /** @param {Event} e */
+        const inside = (e) => e.composedPath().includes(panel) || (e.target instanceof Node && panel.contains(e.target));
+        if (_sideMode === "popover") {
+          _downHandler = (e) => {
+            _downIgnored = inside(e) || _overlayRegistry.some(({ panel: other, controller: c, blocking }) =>
+              other !== panel && other.isConnected && c.isOpen && blocking());
+          };
+          _outsideHandler = (e) => {
+            const began = _downIgnored;
+            _downIgnored = false;
+            if (began || inside(e)) return;
+            const t = e.target;
+            if (outsideIgnore && t instanceof Element && t.closest(outsideIgnore)) return;
+            close({ fromOutside: true });
+          };
+          document.addEventListener("pointerdown", _downHandler, true);
+          document.addEventListener("pointerup", _outsideHandler, true);
+          return;
+        }
         _outsideHandler = (e) => {
           const t = e.target;
           // The path is fixed when the event is dispatched, so a click whose handler re-rendered the panel (the
           // pressed node is gone from it by now) still counts as inside — panel.contains(t) would say outside.
-          if (e.composedPath().includes(panel) || (t instanceof Node && panel.contains(t))) return;
+          if (inside(e)) return;
           if (outsideIgnore && t instanceof Element && t.closest(outsideIgnore)) return;
           close();
         };
@@ -392,27 +462,58 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       });
     }
 
+    function detachOutside() {
+      if (_outsideHandler) {
+        document.removeEventListener("click", _outsideHandler);
+        document.removeEventListener("pointerup", _outsideHandler, true);
+        _outsideHandler = null;
+      }
+      if (_downHandler) { document.removeEventListener("pointerdown", _downHandler, true); _downHandler = null; }
+      _downIgnored = false;
+    }
+
     /**
      * The window crossed 700 × 600 or 1180px with the right panel open (ADR-097 §6): set its mode again and block or free the
      * screen to match, keeping the panel open with what is in it. Focus already in the panel stays; a panel that starts to
      * block takes focus when it is elsewhere, since the rest is inert now. On the small layout the caller's hook decides.
      */
-    function relayout() {
+    /**
+     * @param {{ animate?: boolean }} [opts]  `animate`: the reader asked for the change (the bookmark list's pin, ADR-097 §7),
+     *   so the screen moves to or from the second column and the panel comes in as on an open. A resize sets it at once.
+     */
+    function relayout({ animate = false } = {}) {
       if (!_open || !sidePanel) return;
       const next = sidePanelMode(sidePanel);
       // Several queries change at one resize (and a turn changes the orientation alone): only a new mode does anything.
       // Becoming the small layout the panel is its sheet again first (no mode, the markup's role, `modal`); the caller's
       // hook then decides whether it stays as the sheet, closes or becomes a screen.
-      if (next === _sideMode) return;
+      if (next === _sideMode) { placePopover(); return; }
       const wasModal = _modal;
+      // A popover comes in its own way (it grows where it hangs): the new mode's entry would play on a change of
+      // `animation-name`, which a resize must not show (ADR-097 §11). Cleared by the next open or close.
+      if (!animate && (_sideMode === "popover" || next === "popover")) panel.classList?.add(SIDE_INSTANT);
+      else if (animate) panel.classList?.remove(SIDE_INSTANT);
+      // Pinned, the popover becomes the panel where it stands (ADR-097 §11): it moves from its place to the panel's instead
+      // of the panel sliding in from the window's edge as another window would.
+      const pinnedFrom = animate && _sideMode === "popover" && (next === "dock" || next === "float") && !reducedMotion()
+        && typeof panel.animate === "function" ? panel.getBoundingClientRect() : null;
       // Free what the old mode blocked before the mode (and with it the inert list) changes.
       if (wasModal) setBlocking(false);
       _sideMode = next;
       _modal = next ? next === "cover" : typeof modal === "function" ? modal() : modal;
-      markSideMode();
+      markSideMode(animate);
+      placePopover();
+      if (pinnedFrom) {
+        panel.classList?.add(SIDE_INSTANT);
+        const to = panel.getBoundingClientRect();
+        const { duration, easing } = sideMotion("in");
+        panel.animate([{ transform: `translate(${pinnedFrom.left - to.left}px, ${pinnedFrom.top - to.top}px)` }, { transform: "none" }],
+          { duration, easing });
+      }
       if (_modal) setBlocking(true);
-      if (_outsideHandler && !_modal) { document.removeEventListener("click", _outsideHandler); _outsideHandler = null; }
-      if (closeOnOutside && _modal && !_outsideHandler) attachOutside();
+      // The handler a popover attaches differs from a blocking one's: drop it on any change and attach the new mode's.
+      detachOutside();
+      if (wantsOutside()) attachOutside();
       if (_modal && !wasModal && !panel.contains(document.activeElement)) {
         const target = resolveInitialFocus() ?? panel;
         if (typeof target.focus === "function") target.focus();
@@ -420,7 +521,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       sidePanel.onLayoutChange?.();
     }
 
-    function close() {
+    /**
+     * @param {{ fromOutside?: boolean }} [opts]  `fromOutside`: a popover closed by a press outside it hands focus back only
+     *   when that press left focus in the popover or on nothing (ADR-097 §9).
+     */
+    function close({ fromOutside = false } = {}) {
       if (!_open) return;
       _open = false;
       const mySeq = ++_seq;
@@ -436,7 +541,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       setAriaExpanded("false");
 
       if (_escHandler) { document.removeEventListener("keydown", _escHandler); _escHandler = null; }
-      if (_outsideHandler) { document.removeEventListener("click", _outsideHandler); _outsideHandler = null; }
+      detachOutside();
+      // A close plays the mode's own exit: a resize's instant switch is over.
+      if (sidePanel) panel.classList?.remove(SIDE_INSTANT);
       // The panel leaves the second column now, so the screen moves back to the whole width while the panel slides out.
       if (sidePanel) syncDockedRoot(true);
 
@@ -446,9 +553,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // caller names where focus goes then (the new screen's button), so it does not fall to <body> (ADR-097 §9).
       let target = _returnTarget;
       if (target && (!target.isConnected || !target.getClientRects?.().length) && returnFocusFallback) target = returnFocusFallback();
+      const active = document.activeElement;
+      if (fromOutside && active && active !== document.body && !panel.contains(active)) target = null;
       if (target && typeof target.focus === "function") {
-        // Guard: a re-render in onClose may have detached the element.
-        try { target.focus(); } catch { /* element gone — ignore */ }
+        // Guard: a re-render in onClose may have detached the element. A popover's button may be scrolled away (the
+        // home's 「모두 보기」): focus goes back without moving the page the reader scrolled.
+        try { target.focus(_sideMode === "popover" ? { preventScroll: true } : undefined); } catch { /* element gone — ignore */ }
       }
       _returnTarget = null;
       // After focus went back: a focused element in an inert panel would lose focus to <body>.
@@ -481,14 +591,16 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
     const controller = {
       open,
-      close,
+      close: () => close(),
+      relayout,
       get isOpen() { return _open; },
       get sideMode() { return _open ? _sideMode : null; },
     };
     // Per-open-rebuilt overlays push a fresh instance each time; closeAllOverlays
     // prunes detached panels (ADR-034 PR5b).
     _overlayRegistry.push({
-      panel, controller, onNavigateAway, blocking: () => _modal, followsAudio, relayout: sidePanel ? relayout : null, staysOnNavigate,
+      panel, controller, onNavigateAway, blocking: () => _modal, followsAudio, relayout: sidePanel ? () => relayout() : null, staysOnNavigate,
+      place: sidePanel ? placePopover : null,
     });
     return controller;
   }
@@ -655,6 +767,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** The class a right panel without an exit of its own slides out with, and the animation it starts (css/style.css). */
   const SIDE_CLOSING = "side-panel-closing";
   const SIDE_EXIT = "side-panel-out";
+  /** Set while a resize switched a right panel to or from its popover: neither mode's entry plays (ADR-097 §11). */
+  const SIDE_INSTANT = "side-panel-instant";
+  /** The popover hangs this far under its anchor, and stays this far from the window's right edge (ADR-097 §7). */
+  const POPOVER_OFFSET = 8;
+  const POPOVER_EDGE = 12;
+  /** The least height a popover is given under a low anchor before it is lifted (ADR-097 §7). */
+  const POPOVER_MIN_H = 320;
 
   /**
    * Call `done` when the panel's own exit animation `name` (just started by a class) ends: at once when none runs, else at
@@ -716,6 +835,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     if (app && typeof MutationObserver === "function") new MutationObserver(replace).observe(app, { childList: true });
     // Turning a tablet that stays below 1180px both ways (an iPad mini: 744 ↔ 1133px) crosses neither width.
     for (const q of [LARGE_LAYOUT_QUERY, TWO_COLUMN_QUERY, "(orientation: portrait)"]) window.matchMedia(q).addEventListener?.("change", relayoutAll);
+    // An open popover hangs under its anchor again when the window changes (its anchor may have moved).
+    window.addEventListener?.("resize", () => {
+      for (const entry of _overlayRegistry) if (entry.place && entry.controller.isOpen && entry.panel.isConnected) entry.place();
+    });
   }
 
   // ── A swipe on a sheet or a scrim does not scroll the page behind ───────────
