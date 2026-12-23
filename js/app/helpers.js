@@ -494,7 +494,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       // first/last stop lets Tab leave the dialog or makes the wrap-around focus() a no-op.
       const focusable = Array.from(/** @type {NodeListOf<HTMLElement>} */ (
         container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
-      )).filter((node) => node.getClientRects().length > 0 && !node.closest("[inert]"));
+      // A `hidden` overlay fading out on the large layout is still drawn for a moment (ADR-097 §11): not a stop either.
+      )).filter((node) => node.getClientRects().length > 0 && !node.closest("[inert], [hidden]"));
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
@@ -797,7 +798,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     // on a `"` or `\` in a key; colons and Hangul are fine either way).
     // Only rendered elements: a hidden overlay can carry the same key (the date picker's links share the title
     // button's key), and focus() on an element with no boxes does nothing — focus would stay on body.
-    const tagged = Array.from(document.querySelectorAll("[data-focus-key]")).filter((n) => n.getClientRects().length > 0);
+    // A `hidden` one fading out on the large layout still has boxes for a moment (ADR-097 §11).
+    const tagged = Array.from(document.querySelectorAll("[data-focus-key]")).filter((n) => n.getClientRects().length > 0 && !n.closest("[hidden]"));
     const find = (/** @type {string} */ key) =>
       tagged.find((n) => n instanceof HTMLElement && n.dataset.focusKey === key) || null;
     const target = find(spot.key) || (spot.fallback ? find(spot.fallback) : null);

@@ -411,7 +411,7 @@ _MOTION = """() => { const s = document.getElementById('audio-sheet'); const cs 
   const props = s.getAnimations().flatMap(a => a.effect.getKeyframes().flatMap(k => Object.keys(k)))
     .filter(k => !['offset', 'computedOffset', 'easing', 'composite'].includes(k));
   return { name: cs.animationName, duration: cs.animationDuration, easing: cs.animationTimingFunction,
-    pointer: cs.pointerEvents, closing: s.classList.contains('audio-sheet-closing'), hidden: s.hidden, props: [...new Set(props)] }; }"""
+    pointer: cs.pointerEvents, closing: s.classList.contains('audio-sheet-closing'), hidden: s.hidden, inert: s.inert, props: [...new Set(props)] }; }"""
 
 
 def test_나타나고_사라지는_움직임은_transform과_opacity만_쓴다(browser):
@@ -427,7 +427,7 @@ def test_나타나고_사라지는_움직임은_transform과_opacity만_쓴다(b
     page.locator(HEADPHONE).click()
     going = page.evaluate(_MOTION)
     assert going["closing"] and going["name"] == "player-out" and going["duration"] == "0.2s", going
-    assert going["pointer"] == "none" and sorted(going["props"]) == ["opacity", "transform"], going
+    assert going["pointer"] == "none" and going["inert"] and sorted(going["props"]) == ["opacity", "transform"], going
     page.wait_for_timeout(350)
     assert page.evaluate(_MOTION)["hidden"]
     # Opened again halfway through the closing: it comes back and stays.
@@ -438,7 +438,7 @@ def test_나타나고_사라지는_움직임은_transform과_opacity만_쓴다(b
     page.locator(HEADPHONE).click()
     page.wait_for_timeout(500)
     back = page.evaluate(_MOTION)
-    assert not back["hidden"] and not back["closing"] and back["pointer"] != "none", back
+    assert not back["hidden"] and not back["closing"] and back["pointer"] != "none" and not back["inert"], back
     expect(page.locator(HEADPHONE)).to_have_attribute("aria-expanded", "true")
     ctx.close()
 
@@ -459,7 +459,13 @@ def test_끌어_옮긴_자리에서는_움직임을_다시_보이지_않고_붙�
     assert page.evaluate(_MOTION)["name"] == "none", "no fade-in again after the release"
     page.locator(MOVE).click()
     expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
-    assert page.evaluate(_MOTION)["name"] == "player-dock-in"
+    # Docked, it moves as the right panels do (DESIGN.md §9): their keyframes and tokens.
+    docked = page.evaluate(_MOTION)
+    assert docked["name"] == "side-panel-in" and docked["duration"] == "0.25s" and docked["easing"] == "cubic-bezier(0, 0, 0.58, 1)", docked
+    page.wait_for_timeout(400)
+    page.locator(HEADPHONE).click()
+    out = page.evaluate(_MOTION)
+    assert out["name"] == "side-panel-out" and out["easing"] == "cubic-bezier(0.4, 0, 0.2, 1)" and out["inert"], out
     ctx.close()
 
 

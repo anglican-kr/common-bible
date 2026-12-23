@@ -671,6 +671,7 @@ function _ensureOverlay() {
       // Opened again during the close animation: the next animation's end (the opening one) must not run the cleanup.
       if (_closeDone) { sheet.removeEventListener("animationend", _closeDone); _closeDone = null; }
       sheet.classList.remove("audio-sheet-closing", "audio-sheet-still");
+      sheet.inert = false;
     },
     onClose: () => {
       _unlisten();
@@ -698,11 +699,14 @@ function _ensureOverlay() {
     },
     closeTransition: (panel, finalizeHide) => {
       panel.classList.add("audio-sheet-closing");
+      // Going out it takes no press and no focus, as a right panel going out (DESIGN.md §9).
+      panel.inert = true;
       const done = () => {
         if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
         if (_closeDone) { panel.removeEventListener("animationend", _closeDone); _closeDone = null; }
         finalizeHide();   // a no-op when the sheet was opened again meanwhile
         panel.classList.remove("audio-sheet-closing");
+        panel.inert = false;
         panel.style.height = "";
         panel.style.width = "";
         // The panels under a docked player move up once it is gone, not under its slide.

@@ -2719,8 +2719,9 @@ function createSearchPanel({ input, host, container, popover, results = false, f
   const within = (n) => !!n && (container.contains(n) || host.contains(n));
 
   /** The lines the arrow keys move between, in order. @returns {HTMLElement[]} */
-  const options = () => /** @type {HTMLElement[]} */ (Array.from(host.querySelectorAll("[data-option]")))
-    .filter((n) => n.getClientRects().length > 0);
+  // A hidden panel fading out on the large layout is still drawn for a moment (ADR-097 §11): its lines are not offered.
+  const options = () => (host.hidden ? [] : /** @type {HTMLElement[]} */ (Array.from(host.querySelectorAll("[data-option]")))
+    .filter((n) => n.getClientRects().length > 0));
 
   /** @param {HTMLElement} parent */
   function appendRecents(parent) {
@@ -2853,7 +2854,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     // Keep focus on the same line when the panel is drawn again (a line's end filled, a recent removed)
     const at = document.activeElement;
     const key = at instanceof HTMLElement && host.contains(at) ? at.dataset.panelKey || null : null;
-    clearNode(host);
+    // A panel closing keeps its lines: on the large layout it fades out with them (ADR-097 §11). The next open draws anew.
     if (!opened) {
       host.hidden = true;
       return;
@@ -2863,6 +2864,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
       host.hidden = true;
       return;
     }
+    clearNode(host);
     if (!results) host.appendChild(buildBookRow(fieldOf));
     if (isGoing) appendGo(host, typed());
     else if (guide) appendGuide(host);
@@ -2989,7 +2991,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     // field's box (the first and the last control) is the browser's.
     if (e.key === "Tab" && popover && opened) {
       const items = /** @type {HTMLElement[]} */ (Array.from(container.querySelectorAll("input, button, a[href]")))
-        .filter((n) => n.getClientRects().length > 0 && n.tabIndex >= 0);
+        .filter((n) => n.getClientRects().length > 0 && n.tabIndex >= 0 && !(host.hidden && host.contains(n)));
       const i = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
       const j = i + (e.shiftKey ? -1 : 1);
       if (i >= 0 && j >= 0 && j < items.length) {

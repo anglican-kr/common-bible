@@ -174,6 +174,8 @@ function makeEnv() {
     rootFontSize: "18px",
     getComputedStyle: (el) => ({ fontSize: el === document.documentElement ? ctx.rootFontSize : "16px" }),
     requestAnimationFrame: (cb) => { rafCbs.push(cb); return rafCbs.length; },
+    // A right panel's exit waits for its animation with a fallback timer (ADR-097 §11).
+    setTimeout, clearTimeout,
     appHelpers: {
       setInert: (on, sel) => { inertCalls.push([on, sel]); },
       trapFocus: (container) => { trapCalls.push(container); return () => { trapCleanupCount++; }; },
@@ -1172,4 +1174,102 @@ test("setPlayerDocked: the PC's docked player takes the second column only while
   assert.ok(env.classes.has("side-docked"));
   env.setPlayerDocked(false);
   assert.ok(!env.classes.has("side-docked"));
+});
+
+// ── The right panel's exit (ADR-097 §11, issue #1045) ──
+
+/** A stub panel that runs an exit animation once a class is on it, as CSS does. */
+function animatedPanel(env) {
+  const panel = new env.StubEl();
+  const cls = new Set();
+  panel.classList = { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) };
+  panel.getAnimations = () => (cls.has("side-panel-closing") ? [{ playState: "running" }] : []);
+  return { panel, cls };
+}
+
+test("sidePanel exit: a panel without its own closeTransition slides out inert, focus back at once, hidden at animationend", () => {
+  const env = makeEnv();
+  env.setViewport(1024, 768);
+  const { panel, cls } = animatedPanel(env);
+  panel.hidden = true;
+  const opener = new env.StubEl();
+  env.setActive(opener);
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false } });
+  ov.open();
+  env.flushRaf();
+  assert.equal(panel.inert, false);
+  ov.close();
+  assert.equal(ov.isOpen, false);
+  assert.equal(env.getActive(), opener);        // focus goes back now, not after the slide
+  assert.equal(panel.hidden, false);            // still sliding out
+  assert.equal(panel.inert, true);              // takes no press or focus meanwhile
+  assert.ok(cls.has("side-panel-closing"));
+  panel._dispatch("animationend", { target: new env.StubEl(), animationName: "side-panel-out" });   // an animation inside it
+  assert.equal(panel.hidden, false);
+  // Closed while it slid in: the cut entry sends its cancel, which is not the end of the exit.
+  panel._dispatch("animationcancel", { target: panel, animationName: "side-panel-in" });
+  assert.equal(panel.hidden, false);
+  panel._dispatch("animationend", { target: panel, animationName: "side-panel-out" });
+  assert.equal(panel.hidden, true);
+  assert.equal(panel.inert, false);
+  assert.ok(!cls.has("side-panel-closing"));
+});
+
+test("sidePanel exit: reopening while it slides out keeps it shown and pressable; the old exit no longer hides it", () => {
+  const env = makeEnv();
+  env.setViewport(1024, 768);
+  const { panel, cls } = animatedPanel(env);
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false } });
+  ov.open();
+  ov.close();
+  ov.open();
+  assert.equal(panel.inert, false);
+  assert.ok(!cls.has("side-panel-closing"));
+  panel._dispatch("animationend", { target: panel, animationName: "side-panel-out" });
+  assert.equal(panel.hidden, false);
+  assert.equal(ov.isOpen, true);
+});
+
+test("sidePanel exit: without an animationend the fallback hides it; with no animation running it hides at once", async () => {
+  const env = makeEnv();
+  env.setViewport(1024, 768);
+  const { panel } = animatedPanel(env);
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false } });
+  ov.open();
+  ov.close();
+  assert.equal(panel.hidden, false);
+  await new Promise((r) => setTimeout(r, 400));   // 250ms fallback (no CSS value in the stub) + 100ms
+  assert.equal(panel.hidden, true);
+
+  // Reduced motion: the class starts no animation, so nothing is waited for.
+  const still = new env.StubEl();
+  still.classList = { add() {}, remove() {}, contains: () => false };
+  still.getAnimations = () => [];
+  const ov2 = env.createOverlay({ panel: still, sidePanel: { cover: false } });
+  ov2.open();
+  ov2.close();
+  assert.equal(still.hidden, true);
+});
+
+test("sidePanel exit: a panel with its own closeTransition keeps it, and is inert until it hides; the small layout's sheet is not", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const panel = new env.StubEl();
+  /** @type {(() => void) | null} */
+  let finish = null;
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false }, closeTransition: (_p, done) => { finish = done; } });
+  ov.open();
+  ov.close();
+  assert.equal(panel.inert, true);
+  assert.equal(panel.hidden, false);
+  finish();
+  assert.equal(panel.hidden, true);
+  assert.equal(panel.inert, false);
+
+  env.setViewport(400, 800);
+  const sheet = new env.StubEl();
+  const ov2 = env.createOverlay({ panel: sheet, sidePanel: { cover: false }, closeTransition: () => {} });
+  ov2.open();
+  ov2.close();
+  assert.notEqual(sheet.inert, true);
 });

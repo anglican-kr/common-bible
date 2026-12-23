@@ -8057,6 +8057,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
 #chapter-ribbon {
   --ribbon-w: 14px;
   --ribbon-right: calc((100% - var(--max-width)) / 2 + var(--space-4));
+  /* Large layout: the ribbon stands a little into the column's right margin (user decision 2026-12-23), --space-2 right of
+     where the lines end. This is the distance from the column's outer right edge to the ribbon's right edge. */
+  --ribbon-inset: calc(var(--space-4) - var(--space-2) - var(--ribbon-w));
   position: absolute;
   top: 100%;
   right: calc(var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
@@ -8070,11 +8073,13 @@ body.cites-shown .note-anchor--variant:focus-visible {
   background: none;
   border: none;
   cursor: pointer;
-  --ribbon-empty: color-mix(in srgb, var(--text) 34%, var(--bg));
+  /* Translucent: over the plain background it is the grey it was (the text colour 34% over the background), and the text
+     scrolling under it shows through (user request 2026-12-23). */
+  --ribbon-empty: color-mix(in srgb, var(--text) 34%, transparent);
   color: var(--ribbon-empty);
   -webkit-tap-highlight-color: transparent;
 }
-[data-theme="dark"] #chapter-ribbon { --ribbon-empty: color-mix(in srgb, var(--text) 24%, var(--bg)); }
+[data-theme="dark"] #chapter-ribbon { --ribbon-empty: color-mix(in srgb, var(--text) 24%, transparent); }
 #chapter-ribbon[hidden] { display: none; }
 #chapter-ribbon svg {
   display: block;
@@ -8082,6 +8087,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
   height: 20px;
 }
 #chapter-ribbon .ribbon-shape { fill: currentColor; }
+@media (min-width: 700px) and (min-height: 600px) {
+  /* A window as narrow as the column puts its edge there: the ribbon then stays as far in as its 44px target needs, or the
+     target would stick out of the window and widen the page. */
+  #chapter-ribbon { --ribbon-right: max((var(--touch-target) - var(--ribbon-w)) / 2, max(0px, 100% - var(--max-width)) / 2 + var(--ribbon-inset)); }
+}
 #chapter-ribbon[aria-pressed="true"] { color: var(--text); }
 #chapter-ribbon:focus-visible {
   outline: 2px solid var(--accent);
@@ -8090,7 +8100,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 @media (hover: hover) {
   /* 빈 리본은 한 단계 짙게(본문 색을 더 섞어), 채운 리본은 조금 옅게 해 누를 수 있음을 보인다 */
-  #chapter-ribbon:hover { color: color-mix(in srgb, var(--text) 50%, var(--bg)); }
+  #chapter-ribbon:hover { color: color-mix(in srgb, var(--text) 50%, transparent); }
   #chapter-ribbon[aria-pressed="true"]:hover { color: var(--text); opacity: 0.8; }
 }
 /* 북마크 목록과 장 고르기 패널이 열린 동안 숨긴다(ADR-096 §1). 패널이 열리면 제목 단추가 aria-expanded="true"다 */
@@ -10350,6 +10360,12 @@ body.bm-select-active .bm-reading-folder a {
   --side-panel-w: 22.25rem;   /* 400px at the default 18px root; the left column at 1180px is then 752px (ADR-097 §4) */
   --side-panel-gap: var(--space-3);   /* from the window's edges */
   --side-dock-space: calc(var(--side-panel-w) + var(--side-panel-gap) + var(--space-4));   /* the panel, its gap and the gap to the screen */
+  /* How a right panel comes in and goes out, and the screen moves to and from the second column with it (ADR-097 §11).
+     overlay.js `sideMotion` reads these for the screen's move, so the two are one motion. */
+  --side-panel-in-duration: var(--duration-base);
+  --side-panel-in-ease: var(--ease-out);
+  --side-panel-out-duration: var(--duration-base);
+  --side-panel-out-ease: var(--ease-standard);
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
   position: fixed;
@@ -10393,10 +10409,12 @@ body.bm-select-active .bm-reading-folder a {
   z-index: 72;   /* over its scrim (71) and the top bar */
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:not([hidden]) {
-  animation: side-panel-in var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+  animation: side-panel-in var(--side-panel-in-duration) var(--side-panel-in-ease) both;
 }
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .book-filter-closing) {
-  animation: side-panel-out var(--duration-base) ease-in both;
+/* Sliding out it takes no press (overlay.js makes it inert too). The settings and the profile editor slide out with
+   overlay.js's `side-panel-closing`, the other four with their sheets' closing classes. */
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .book-filter-closing) {
+  animation: side-panel-out var(--side-panel-out-duration) var(--side-panel-out-ease) both;
   pointer-events: none;
 }
 @keyframes side-panel-in {
@@ -10407,8 +10425,13 @@ body.bm-select-active .bm-reading-folder a {
   from { transform: translateX(0); }
   to   { transform: translateX(calc(100% + var(--side-panel-gap))); }
 }
+/* Reduced motion: no slide either way. The exit still ends at once: the sheets' closing waits for `animationend` (an
+   `animation: none` would leave the panel standing still until their fallback timer), so it runs for a millisecond. */
 @media (prefers-reduced-motion: reduce) {
   :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:not([hidden]) { animation: none; }
+  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .book-filter-closing) {
+    animation: side-panel-out 1ms linear both;
+  }
 }
 /* The head of a panel built in script (helpers.js `buildSidePanel`: the settings, the profile editor), as the sheets' heads
    (#cite-sheet-header). */
@@ -10444,8 +10467,8 @@ html:has(#book-filter-sheet:not([hidden])) #search-panel .search-book-row { disp
   inset: 0;
   z-index: 71;
   background: rgba(0, 0, 0, 0.4);
-  animation: bm-scrim-in var(--duration-base) ease both;
 }
+.side-panel-scrim:not([hidden]) { animation: bm-scrim-in var(--duration-base) ease both; }
 .side-panel-scrim[hidden] { display: none; }
 
 /* The second column: the screen is laid out in what is left beside the panel; the top bar and the title row keep the
@@ -10454,9 +10477,120 @@ html.side-docked body { padding-inline-end: var(--side-dock-space); }
 html.side-docked #sticky-group { margin-inline-end: calc(-1 * var(--side-dock-space)); }
 /* The rows under the title row belong to the screen (the lectionary's tabs, the book list's divisions): they stay over it. */
 html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) { margin-inline-end: var(--side-dock-space); }
-/* The ribbon hangs at the right end of the reading column, which moved left with the column (ADR-096 §1). */
+/* The screens read beside the panel (a chapter, a bookmark folder read through, the lectionary with its rites) keep the
+   reading column's width and stand it nearer the panel: what is left beside it goes three parts to its left and one to its
+   right (user decision 2026-12-23: the space before the panel halved). Between the text and the panel stay at least the
+   column's own padding and the gap to the panel (32px). The lists (the books, the calendar, the search, the home) stay in
+   the middle. The lectionary's tabs follow its column. The route sets `reading-view` before it draws (routing.js), so the
+   loading placeholder between two chapters stands where the chapters do. */
+html.side-docked.reading-view main#app,
+html.side-docked.reading-view #lect-tabs-slot .top-tabs {
+  margin-inline-start: max(0px, (100% - var(--max-width)) * 0.75);
+  margin-inline-end: auto;
+}
+/* The verse selection's bar stands over the reading column's centre (fixed: its containing block is the window). */
+html.side-docked #verse-select-bar {
+  left: calc(max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.75 + min(var(--max-width), 100% - var(--side-dock-space)) / 2);
+}
+/* The ribbon hangs at the right end of the reading column, which moved left with the column (ADR-096 §1). Its containing
+   block is the whole window (the top bar group): the left column is that less the panel's space. At the least margin
+   (1180px) it keeps 18px from the panel. With a large font the column fills the left column: its 44px target then stops at
+   the panel's edge instead of reaching over it. */
 html.side-docked #chapter-ribbon {
-  --ribbon-right: calc(var(--side-dock-space) + (100% - var(--side-dock-space) - min(var(--max-width), 100% - var(--side-dock-space))) / 2 + var(--space-4));
+  --ribbon-right: max(var(--side-dock-space), var(--side-dock-space) + max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.25 + var(--ribbon-inset));
+}
+
+/* ── 큰 화면의 팝오버, 메뉴, 확인 창과 뒤를 덮는 막이 나타나고 사라지는 움직임(ADR-097 §11, 이슈 #1045) ──
+   검색 도우미, 날짜 고르기, 확인 창(ADR-095 §1)은 팝오버의 시간(0.25초)에, 단추에서 여는 메뉴(프로필 메뉴, 북마크의 더 보기 메뉴와 추가 방법
+   안내)는 메뉴의 시간(0.15초)에 작게 시작해 커지며 나타나고, 조금 작아지며 투명하게 사라진다. 뒤를 덮는 막은 그 창과 같은 시간에 어두워지고
+   밝아진다. 덮는 오른쪽 패널의 막은 패널의 시간이다. 사라지는 동안에도 `hidden`은 바로 서고(창을 연 코드와 Esc는 닫힌 것으로 본다), 보이는 것만 `display`의 전환
+   (`transition-behavior: allow-discrete`)으로 그 시간만큼 남는다. 그동안은 누를 수 없다. 이 전환을 모르는 브라우저에서는 바로 사라진다.
+   휴대폰과 「동작 줄이기」에서는 바꾸지 않는다. */
+:root {
+  --popover-in-duration: var(--duration-base);
+  --popover-in-ease: var(--ease-out);
+  --popover-out-duration: var(--duration-base);
+  --popover-out-ease: var(--ease-standard);
+  --menu-in-duration: var(--duration-fast);
+  --menu-out-duration: var(--duration-fast);
+}
+@keyframes popover-in {
+  from { opacity: 0; scale: 0.94; }
+}
+@keyframes scrim-in {
+  from { opacity: 0; }
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  @media (prefers-reduced-motion: no-preference) {
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+      #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) {
+      transition-property: opacity, scale, display;
+      transition-duration: var(--popover-out-duration);
+      transition-timing-function: var(--popover-out-ease);
+      transition-behavior: allow-discrete;
+    }
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+      #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop):not([hidden]) {
+      animation: popover-in var(--popover-in-duration) var(--popover-in-ease) backwards;
+    }
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+      #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop)[hidden] {
+      opacity: 0;
+      scale: 0.97;
+      pointer-events: none;
+      interactivity: inert;   /* no Tab stop either while it fades, where supported (the [hidden] filters in js cover the rest) */
+      animation: none;   /* the menus' own entry (title-action-menu-in) would start again while they fade out */
+    }
+    /* Menus opened from a button are quicker than the popovers and dialogs. */
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu) { transition-duration: var(--menu-out-duration); }
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu):not([hidden]) {
+      animation: popover-in var(--menu-in-duration) var(--popover-in-ease) backwards;
+    }
+    /* The search helper grows from the field above it. The date popover is centred on its button with a transform of
+       -50% (drop-panel.js `place`), applied before `scale`: its own top left corner is the visible top centre. */
+    #search-panel { transform-origin: top center; }
+    .cal-picker { transform-origin: top left; }
+    /* The dialogs are centred with translate(-50%, -50%) the same way: their own top left corner is the visible centre. */
+    :is(#drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) { transform-origin: 0 0; }
+    /* The ids in these :is() lists weigh on every member, so these rules outweigh the classes' own (.title-action-menu,
+       .cal-picker): meant for their animation, and to keep in mind for a transition, opacity or scale given to them later. */
+
+    :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim) {
+      transition-property: opacity, display;
+      transition-duration: var(--popover-out-duration);
+      transition-timing-function: var(--popover-out-ease);
+      transition-behavior: allow-discrete;
+    }
+    :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim):not([hidden]) {
+      animation: scrim-in var(--popover-in-duration) var(--popover-in-ease) backwards;
+    }
+    :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim)[hidden] {
+      opacity: 0;
+      pointer-events: none;
+    }
+    /* A covering right panel's scrim, in the panel's time (kept apart from the dialogs' list: an id there would outweigh it). */
+    .side-panel-scrim, .book-filter-scrim {
+      transition-property: opacity, display;
+      transition-duration: var(--side-panel-out-duration);
+      transition-timing-function: var(--side-panel-out-ease);
+      transition-behavior: allow-discrete;
+    }
+    .side-panel-scrim:not([hidden]), .book-filter-scrim:not([hidden]) {
+      animation: scrim-in var(--side-panel-in-duration) var(--side-panel-in-ease) backwards;
+    }
+    .side-panel-scrim[hidden], .book-filter-scrim[hidden] {
+      opacity: 0;
+      pointer-events: none;
+      animation: none;
+    }
+  }
 }
 
 /* ── 큰 화면의 플레이어(ADR-100) ──
@@ -10607,6 +10741,12 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"]:not([data-at="free"]) {
     left: calc((100% - var(--side-dock-space)) / 2);
   }
+  /* Beside a docked panel the reading column stands nearer the panel (ADR-097 §11): the bar stays under its centre, as
+     the verse selection's bar does (#verse-select-bar above). */
+  html.side-docked.reading-view #audio-sheet[data-place="float"]:not([data-at="free"]),
+  html.side-docked.reading-view #audio-bar:has(.audio-unavailable) {
+    left: calc(max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.75 + min(var(--max-width), 100% - var(--side-dock-space)) / 2);
+  }
   html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"] {
     width: min(40rem, max(27rem, calc(100vw - var(--side-dock-space) - 2 * var(--side-panel-gap))));
   }
@@ -10709,27 +10849,23 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   }
   #audio-sheet[data-place="dock"] #audio-sheet-header { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-1); }
 
-  /* Coming and going (ADR-100 §9): transform and opacity only, so a frame repaints the player alone. It comes in with the
-     decelerating curve over --duration-base and goes in 0.2s. The bar rises a little from below, or comes down from above
-     at the top of the screen; the docked player comes in a little from the right edge. The position is the `translate`
-     property, which adds to `transform` (the vv-shifted rules above), so the motion does not undo it. A place the user
-     moved the player to by dragging shows it without the motion (`.audio-sheet-still`, audio-sheet.js); docking and
-     undocking show the new place's. */
+  /* Coming and going (ADR-100 §9): transform and opacity only, so a frame repaints the player alone. The floating bar
+     comes in with the decelerating curve over --duration-base and goes in 0.2s: it rises a little from below, or comes
+     down from above at the top of the screen. The docked player stands at the right edge with the right panels and moves
+     as they do (DESIGN.md §9, ADR-097 §11): it slides in and out with their keyframes and tokens. The position is the
+     `translate` property, which adds to `transform` (the vv-shifted rules above), so the motion does not undo it. A place
+     the user moved the player to by dragging shows it without the motion (`.audio-sheet-still`, audio-sheet.js); docking
+     and undocking show the new place's. */
   #audio-sheet[data-place] { --player-enter: translateY(var(--space-3)); }
   #audio-sheet[data-place="float"][data-at="top"] { --player-enter: translateY(calc(-1 * var(--space-3))); }
-  #audio-sheet[data-place="dock"] { --player-enter: translateX(var(--space-5)); }
   #audio-sheet[data-place="float"]:not([hidden]):not(.audio-sheet-closing) { animation: player-float-in var(--duration-base) var(--ease-out) both; }
-  #audio-sheet[data-place="dock"]:not([hidden]):not(.audio-sheet-closing) { animation: player-dock-in var(--duration-base) var(--ease-out) both; }
-  #audio-sheet[data-place].audio-sheet-closing { animation: player-out calc(var(--duration-base) * 0.8) ease-in both; }
+  #audio-sheet[data-place="float"].audio-sheet-closing { animation: player-out calc(var(--duration-base) * 0.8) ease-in both; }
+  #audio-sheet[data-place="dock"]:not([hidden]):not(.audio-sheet-closing) { animation: side-panel-in var(--side-panel-in-duration) var(--side-panel-in-ease) both; }
+  #audio-sheet[data-place="dock"].audio-sheet-closing { animation: side-panel-out var(--side-panel-out-duration) var(--side-panel-out-ease) both; }
   #audio-sheet[data-place].audio-sheet-still:not([hidden]):not(.audio-sheet-closing) { animation: none; }
   #audio-sheet.audio-sheet-dragging { transition: none; }
 }
-/* Two names for one motion: changing the place changes the animation's name, so the new place plays its coming in. */
 @keyframes player-float-in {
-  from { opacity: 0; transform: var(--player-enter); }
-  to   { opacity: 1; transform: none; }
-}
-@keyframes player-dock-in {
   from { opacity: 0; transform: var(--player-enter); }
   to   { opacity: 1; transform: none; }
 }

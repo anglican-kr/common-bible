@@ -230,6 +230,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     let _escHandler = null;
     /** @type {((e: MouseEvent) => void) | null} */
     let _outsideHandler = null;
+    /** Stops the exit of a right panel that slides out on its own (`side-panel-closing`). @type {(() => void) | null} */
+    let _cancelLeave = null;
 
     /** @param {"true" | "false"} val */
     function setAriaExpanded(val) {
@@ -266,7 +268,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
      * the screen; beside or over a usable screen it is a named region (complementary content, not a dialog). The root
      * gets `side-docked` while a panel stands as the second column.
      */
-    function markSideMode() {
+    /** @param {boolean} [animate]  the screen moves to or from the second column (an open or close, not a resize) */
+    function markSideMode(animate = false) {
       if (!sidePanel) return;
       if (_sideMode) {
         panel.dataset.sideMode = _sideMode;
@@ -282,7 +285,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         if (_sheetRole) panel.setAttribute("role", _sheetRole); else panel.removeAttribute("role");
         if (_sheetAriaModal) panel.setAttribute("aria-modal", _sheetAriaModal); else panel.removeAttribute("aria-modal");
       }
-      syncDockedRoot();
+      syncDockedRoot(animate);
     }
 
     /**
@@ -296,6 +299,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (_open) return;
       _open = true;
       _seq++; // cancel any pending deferred hide from a prior animated close
+      // A right panel reopened while it slides out takes presses again, and its own exit (below in close) stops.
+      if (_cancelLeave) { _cancelLeave(); _cancelLeave = null; }
+      if (sidePanel) {
+        panel.classList?.remove(SIDE_CLOSING);
+        panel.inert = false;
+      }
       _sideMode = sidePanel ? sidePanelMode(sidePanel) : null;
       _modal = _sideMode ? _sideMode === "cover" : typeof modal === "function" ? modal() : modal;
       // One right panel at a time (ADR-097 §3): opening one closes another that is open, a docked one too. The large
@@ -331,7 +340,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
               ? returnFocus
               : null;
 
-      markSideMode();
+      markSideMode(true);
       panel.hidden = false;
       if (rootClass) document.documentElement.classList.add(rootClass);
       // A scrim shows only while the overlay blocks the app: a right panel beside or over a usable screen dims nothing.
@@ -415,6 +424,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (!_open) return;
       _open = false;
       const mySeq = ++_seq;
+      // The large layout's right panel slides out (ADR-097 §11): it takes no press or focus while it does.
+      const leavingSide = !!sidePanel && !!_sideMode;
 
       // Logical close runs immediately regardless of animation: the scrim,
       // background inert, focus trap, listeners and focus are all released now
@@ -426,8 +437,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       if (_escHandler) { document.removeEventListener("keydown", _escHandler); _escHandler = null; }
       if (_outsideHandler) { document.removeEventListener("click", _outsideHandler); _outsideHandler = null; }
-      // The panel leaves the second column now, so the screen takes the whole width back while the panel slides out.
-      if (sidePanel) syncDockedRoot();
+      // The panel leaves the second column now, so the screen moves back to the whole width while the panel slides out.
+      if (sidePanel) syncDockedRoot(true);
 
       if (onClose) onClose();
 
@@ -440,12 +451,27 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         try { target.focus(); } catch { /* element gone — ignore */ }
       }
       _returnTarget = null;
+      // After focus went back: a focused element in an inert panel would lose focus to <body>.
+      if (leavingSide) panel.inert = true;
 
       // Hide the panel: synchronously by default, or deferred to the exit
       // animation when closeTransition is set. The seq guard drops the hide if
-      // the overlay was reopened in the meantime.
+      // the overlay was reopened in the meantime. A right panel without one of its own (the settings, the profile editor)
+      // slides out with `side-panel-closing`, as the others do with theirs.
+      const finalizeHide = () => {
+        if (mySeq !== _seq) return;
+        panel.hidden = true;
+        if (sidePanel) panel.inert = false;
+      };
       if (closeTransition) {
-        closeTransition(panel, () => { if (mySeq === _seq) panel.hidden = true; });
+        closeTransition(panel, finalizeHide);
+      } else if (leavingSide) {
+        panel.classList?.add(SIDE_CLOSING);
+        _cancelLeave = awaitExit(panel, SIDE_EXIT, () => {
+          _cancelLeave = null;
+          panel.classList?.remove(SIDE_CLOSING);
+          finalizeHide();
+        });
       } else {
         panel.hidden = true;
       }
@@ -486,32 +512,124 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     return _sideScrim;
   }
 
-  // ── The right panel's second column (ADR-097 §4) ──
+  // ── The right panel's second column (ADR-097 §4, §11) ──
   // `side-docked` on the root while an open right panel stands beside the screen; CSS lays the screen out in what is left.
   // The PC's player docked on the right edge (ADR-100 §6) takes the same second column while the window is that wide.
   let _playerDocked = false;
-  function syncDockedRoot() {
+  // An open or a close moves the screen there and back in the time and curve the panel slides in and out with: the new
+  // layout is set at once (the lines wrap once, not on every frame) and the screen is moved from where it was with a
+  // transform (FLIP). A resize or a turn of the tablet sets it at once. The line read at the top stays where it was without
+  // a scroll of ours: the reading column keeps its 720px in the left column (1180px and wider), and the month table, which
+  // takes the window's width, keeps its top row itself on a change of width (calendar.js). A scroll here on top of that one
+  // moved the month table by a week.
+  /** What moves with the screen: the screen, the tabs of the rows under the title row (their rows keep the window's left
+   * edge), the ribbon at the reading column's right end. */
+  // While it moves (0.25s) the screen has a transform and so is the containing block of fixed elements inside it: none
+  // is shown then but the month table's preview of a day (calendar.js `.cal-peek`), which a hover shows.
+  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon";
+  /** @type {Animation[]} */
+  let _shiftAnims = [];
+
+  /** @param {boolean} [animate] */
+  function syncDockedRoot(animate = false) {
     const docked = _overlayRegistry.some(({ panel, controller, relayout }) =>
-      relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock");
-    document.documentElement.classList.toggle("side-docked", docked || (_playerDocked && isTwoColumn()));
+      relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock") || (_playerDocked && isTwoColumn());
+    const root = document.documentElement;
+    if (root.classList.contains("side-docked") === docked) return;
+    const moving = animate && !reducedMotion() && typeof Element.prototype.animate === "function"
+      ? /** @type {HTMLElement[]} */ ([...document.querySelectorAll(SHIFTED)]).filter((el) => el.getClientRects().length > 0)
+      : [];
+    // Where each is seen now, partway through the last move when the panel was reopened or swapped during it.
+    const from = moving.map((el) => el.getBoundingClientRect().left);
+    for (const a of _shiftAnims) a.cancel();
+    _shiftAnims = [];
+    root.classList.toggle("side-docked", docked);
+    if (!moving.length) return;
+    const { duration, easing } = sideMotion(docked ? "in" : "out");
+    moving.forEach((el, i) => {
+      const dx = from[i] - el.getBoundingClientRect().left;
+      if (Math.abs(dx) < 1) return;
+      // None of them has a transform of its own on the large layout (the small layout's drop-down pushes the screen down
+      // with one), so the move replaces nothing; a replacing transform also runs on the compositor.
+      const anim = el.animate([{ transform: `translateX(${dx}px)` }, { transform: "translateX(0)" }], { duration, easing });
+      _shiftAnims.push(anim);
+      anim.addEventListener("finish", () => { _shiftAnims = _shiftAnims.filter((a) => a !== anim); });
+    });
+  }
+
+  function reducedMotion() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  /**
+   * The time and curve a right panel comes in or goes out with: the CSS properties the panel's own animation uses, so
+   * the screen and the panel move as one.
+   * @param {"in" | "out"} dir @returns {{ duration: number, easing: string }}
+   */
+  function sideMotion(dir) {
+    const style = getComputedStyle(document.documentElement);
+    /** @param {string} name */
+    const read = (name) => (typeof style.getPropertyValue === "function" ? style.getPropertyValue(name).trim() : "");
+    const raw = read(`--side-panel-${dir}-duration`);
+    const n = parseFloat(raw);
+    const duration = Number.isFinite(n) ? (raw.endsWith("ms") ? n : n * 1000) : 250;
+    return { duration, easing: read(`--side-panel-${dir}-ease`) || "ease" };
+  }
+
+  // ── The exit of an overlay that plays an animation before it hides (ADR-097 §11) ──
+  /** The class a right panel without an exit of its own slides out with, and the animation it starts (css/style.css). */
+  const SIDE_CLOSING = "side-panel-closing";
+  const SIDE_EXIT = "side-panel-out";
+
+  /**
+   * Call `done` when the panel's own exit animation `name` (just started by a class) ends: at once when none runs, else at
+   * its `animationend` or `animationcancel` (hidden by a route change), at the latest after the fallback, since an
+   * animation that never runs to its end sends no event. The entry it replaced, cut short by a close during it, sends an
+   * `animationcancel` of its own name, which is not the end of the exit. Returns what stops the wait.
+   * @param {HTMLElement} panel @param {string} name @param {() => void} done @returns {() => void}
+   */
+  function awaitExit(panel, name, done) {
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const stop = () => {
+      clearTimeout(timer);
+      panel.removeEventListener("animationend", finish);
+      panel.removeEventListener("animationcancel", finish);
+    };
+    /** @param {AnimationEvent} [e] */
+    function finish(e) {
+      // An animation inside the panel bubbles up too. The fallback timer passes no event.
+      if (e && (e.target !== panel || e.animationName !== name)) return;
+      stop();
+      done();
+    }
+    // A browser without the call shows no exit to wait for either.
+    const running = typeof panel.getAnimations === "function" && panel.getAnimations().some((a) => a.playState === "running");
+    if (!running) { done(); return () => {}; }
+    panel.addEventListener("animationend", finish);
+    panel.addEventListener("animationcancel", finish);
+    timer = setTimeout(finish, sideMotion("out").duration + 100);
+    return stop;
   }
 
   /**
    * The player is docked on the PC's right edge, or no longer (audio-sheet.js, ADR-100 §6): the screen moves into the
-   * left column as for a docked panel when the window is two columns wide.
+   * left column as for a docked panel when the window is two columns wide, with the same motion (FLIP above).
    * @param {boolean} on
    */
   function setPlayerDocked(on) {
+    if (_playerDocked === on) return;
     _playerDocked = on;
-    syncDockedRoot();
+    syncDockedRoot(true);
   }
 
   // Crossing either width sets the open right panel's mode again (ADR-097 §6): rotating an iPad (820 ↔ 1180px) or resizing
   // a window keeps the panel open with what is in it.
   if (typeof window.matchMedia === "function") {
+    // At once: the screen changed its width already (ADR-097 §11).
     const relayoutAll = () => {
       for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen) entry.relayout();
-      syncDockedRoot();
+      syncDockedRoot(false);
     };
     // Turning a tablet that stays below 1180px both ways (an iPad mini: 744 ↔ 1133px) crosses neither width.
     for (const q of [LARGE_LAYOUT_QUERY, TWO_COLUMN_QUERY, "(orientation: portrait)"]) window.matchMedia(q).addEventListener?.("change", relayoutAll);
