@@ -916,3 +916,92 @@ def test_the_docked_reading_column_stays_by_the_panel_while_the_next_chapter_loa
     page.wait_for_selector(".chapter-text .verse", timeout=20_000)
     assert abs(_box(page, "main#app")["left"] - docked) <= 1
     ctx.close()
+
+
+# ── ⑩ 단축키 — 뒤를 막지 않는 창이 열려 있어도 「/」, 「?」, 스페이스 키가 동작한다(ADR-091 §8, #1065) ──
+
+def _press_on_page(page, key):
+    page.evaluate("() => document.activeElement?.blur()")
+    page.locator("body").press(key)
+
+
+def _slash_and_question_open_the_field(page):
+    """「/」는 상단 바의 검색 창으로 포커스를 옮기고 패널을 연다. 「?」는 검색 방법을 연다."""
+    _press_on_page(page, "/")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    page.wait_for_selector("#search-panel:not([hidden]) .search-book-row", timeout=5_000)
+    _press_on_page(page, "?")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    page.wait_for_selector("#search-panel:not([hidden]) .search-guide-head", timeout=5_000)
+    page.evaluate("() => document.activeElement?.blur()")
+
+
+@pytest.mark.parametrize("width, mode", [(1280, "dock"), (1024, "float")])
+def test_slash_and_question_keys_work_with_the_bookmark_panel_open(browser, width, mode):
+    """⑩ 두 열이나 떠 있는 북마크 패널은 뒤를 막지 않는다. 열린 채 「/」와 「?」가 검색 창을 열고, 패널은 열린 채로 있다. 패널 안의 단추에
+    포커스가 있어도 같다."""
+    ctx = _ctx(browser, width, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    _open_list(page)
+    assert _mode(page, DRAWER) == mode
+    _slash_and_question_open_the_field(page)
+    assert page.locator(DRAWER).is_visible()
+    page.locator(f"{DRAWER} button:visible").first.focus()
+    page.keyboard.press("/")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    assert page.locator(DRAWER).is_visible()
+    ctx.close()
+
+
+def test_slash_and_question_keys_work_with_the_settings_panel_floating(browser):
+    """⑩ 두 열이 아닌 큰 화면의 설정 패널은 뒤를 덮지 않는다. 열린 채 「/」와 「?」가 검색 창을 연다."""
+    ctx = _ctx(browser, 1024, 768)
+    page = ctx.new_page()
+    _open_chapter(page)
+    _open_settings(page)
+    assert _mode(page, SETTINGS) == "float"
+    _slash_and_question_open_the_field(page)
+    assert page.locator(SETTINGS).is_visible()
+    ctx.close()
+
+
+@pytest.mark.parametrize("docked", [False, True])
+def test_keys_work_while_the_large_player_is_shown(browser, docked):
+    """⑩ 큰 화면의 플레이어는 장 화면에 늘 보이고 뒤를 막지 않는다(ADR-100). 떠 있는 바나 붙인 플레이어가 보이는 채 「/」와 「?」가
+    검색 창을 열고, 스페이스 키가 재생을 바꾼다."""
+    from .test_audio_continuous import _NATURAL_PLAYER
+    from .test_audio_large_player import MOVE, SHEET, _open
+    ctx, page = _open(browser)
+    if docked:
+        page.locator(MOVE).click()
+        page.wait_for_selector(f"{SHEET}[data-place='dock']")
+    _slash_and_question_open_the_field(page)
+    page.evaluate(_NATURAL_PLAYER)
+    _press_on_page(page, " ")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.paused") is False
+    ctx.close()
+
+
+def test_keys_do_nothing_while_a_covering_panel_is_open(browser):
+    """⑩ 두 열이 아닌 큰 화면의 프로필 편집은 뒤를 덮는다. 열린 동안 「/」는 검색 창으로 가지 않고, 스페이스 키는 재생을 바꾸지 않는다.
+    포커스가 글을 쓰는 칸이 아니라 패널에 있어도 같다."""
+    from .test_audio_continuous import _NATURAL_PLAYER
+    from .test_audio_large_player import _open
+    ctx, page = _open(browser, viewport={"width": 1024, "height": 768})
+    page.evaluate(COACHMARK_SEEN)
+    page.click("#settings-anchor .profile-btn")
+    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
+    page.wait_for_selector(f"{PROFILE}:not([hidden])")
+    page.wait_for_timeout(400)
+    assert _mode(page, PROFILE) == "cover"
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("(s) => { const p = document.querySelector(s); p.tabIndex = -1; p.focus(); }", PROFILE)
+    page.keyboard.press("/")
+    page.keyboard.press(" ")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.activeElement.id") != "search-input"
+    assert page.locator("#search-panel").is_hidden()
+    assert page.evaluate("() => window.__audio.paused") is True
+    ctx.close()
