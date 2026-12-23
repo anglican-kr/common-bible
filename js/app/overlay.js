@@ -493,12 +493,23 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // `animation-name`, which a resize must not show (ADR-097 §11). Cleared by the next open or close.
       if (!animate && (_sideMode === "popover" || next === "popover")) panel.classList?.add(SIDE_INSTANT);
       else if (animate) panel.classList?.remove(SIDE_INSTANT);
+      // Pinned, the popover becomes the panel where it stands (ADR-097 §11): it moves from its place to the panel's instead
+      // of the panel sliding in from the window's edge as another window would.
+      const pinnedFrom = animate && _sideMode === "popover" && (next === "dock" || next === "float") && !reducedMotion()
+        && typeof panel.animate === "function" ? panel.getBoundingClientRect() : null;
       // Free what the old mode blocked before the mode (and with it the inert list) changes.
       if (wasModal) setBlocking(false);
       _sideMode = next;
       _modal = next ? next === "cover" : typeof modal === "function" ? modal() : modal;
       markSideMode(animate);
       placePopover();
+      if (pinnedFrom) {
+        panel.classList?.add(SIDE_INSTANT);
+        const to = panel.getBoundingClientRect();
+        const { duration, easing } = sideMotion("in");
+        panel.animate([{ transform: `translate(${pinnedFrom.left - to.left}px, ${pinnedFrom.top - to.top}px)` }, { transform: "none" }],
+          { duration, easing });
+      }
       if (_modal) setBlocking(true);
       // The handler a popover attaches differs from a blocking one's: drop it on any change and attach the new mode's.
       detachOutside();

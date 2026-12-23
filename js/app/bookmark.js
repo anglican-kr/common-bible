@@ -17,7 +17,7 @@
 /** @typedef {import("../types.js").BooksData} BooksData */
 /** @typedef {import("../types.js").AppBookmark} AppBookmark */
 
-const { _$, el, SHEET_INERT_SELECTORS, isTouchInput, isLargeLayout, TOUCH_INPUT_QUERY } = window.appHelpers;
+const { _$, el, SHEET_INERT_SELECTORS, isTouchInput, isTwoColumn, TWO_COLUMN_QUERY, TOUCH_INPUT_QUERY } = window.appHelpers;
 const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 const { readingContext } = window;
 
@@ -314,16 +314,16 @@ function drawerStaysFor(path) {
 
 // ── The tablet's popover and pin (ADR-097 §7) ──
 // A touch device opens the list as a popover under the element that opened it; the pin in its head makes it the right
-// panel the PC has. The pin shows on the large layout of a touch device whose window is 1092px or wider. Being pinned is
-// kept on the device (`bible-bookmark-pinned`, not synced): below that width the pinned list opens as the popover again.
-const PIN_QUERY = "(min-width: 1092px)";
+// panel the PC has. The pin shows on a touch device whose window is two columns wide (1180px, ADR-097 §4), so a pinned
+// list always stands beside the screen and never covers it. Being pinned is kept on the device (`bible-bookmark-pinned`,
+// not synced): below that width the pinned list opens as the popover again.
 let _pinned = window.appStorage.loadBookmarkPinned();
 /** The element the open list was opened from: the popover hangs under it. @type {HTMLElement | null} */
 let _anchor = null;
 
-/** Whether the pin shows: the large layout of a touch device, 1092px wide or wider. */
+/** Whether the pin shows: a touch device whose window is two columns wide (the large layout, 1180px or wider). */
 function pinShown() {
-  return isLargeLayout() && isTouchInput() && window.matchMedia(PIN_QUERY).matches;
+  return isTwoColumn() && isTouchInput();
 }
 /** Whether the large layout opens the list as the popover now (asked by the overlay at each open and relayout). */
 function showsPopover() {
@@ -417,9 +417,9 @@ $bmPinBtn.addEventListener("click", () => {
 
 syncPinBtn();
 
-// Turning a tablet across 1092px, or a pointer that becomes or stops being touch (a Windows laptop folded into a tablet),
+// Turning a tablet across 1180px, or a pointer that becomes or stops being touch (a Windows laptop folded into a tablet),
 // sets the open list's form again at once, and the pin shows or hides.
-for (const q of [PIN_QUERY, TOUCH_INPUT_QUERY]) {
+for (const q of [TWO_COLUMN_QUERY, TOUCH_INPUT_QUERY]) {
   window.matchMedia(q).addEventListener?.("change", () => {
     syncPinBtn();
     if (!drawerOverlay.isOpen) return;

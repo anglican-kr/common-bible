@@ -6,9 +6,9 @@
   ① 팝오버 — 목록 단추 아래 8px에 오른쪽 끝을 맞춰 뜨고, 뒤를 덮지 않고 화면을 옮기지 않는다. 이름 있는 영역이다
   ② 닫기 — 밖을 누르면 닫히고 포커스는 누른 곳에 둔다. 단추를 다시 누르면 닫힌다. 북마크를 고르면 닫힌다. Esc
   ③ 팝오버에서 연 창 — 새 폴더 창과 그 막, 「더 보기」 메뉴, 선택 모드는 팝오버를 닫지 않는다. 안에서 시작해 밖에서 끝난 누름도 그렇다
-  ④ 핀 — 1092px 이상에서만 보이고, 누르면 그 자리에서 패널(1180px 이상은 두 열, 그 아래는 떠 있는 패널)이 된다. 고정한 패널은 장을 넘겨도
+  ④ 핀 — 두 열의 폭(1180px 이상)에서만 보이고, 누르면 그 자리에서 두 열의 패널이 된다. 고정한 패널은 장을 넘겨도
      남고, 다시 누르면 팝오버로 돌아간다. 포커스는 핀에 남는다
-  ⑤ 고정한 상태 — 기기에 저장해 앱을 다시 열어도 목록은 패널로 열린다. 창이 1092px 아래로 좁아지면 열린 패널은 팝오버가 된다
+  ⑤ 고정한 상태 — 기기에 저장해 앱을 다시 열어도 목록은 패널로 열린다. 창이 1180px 아래로 좁아지면 열린 패널은 팝오버가 된다
   ⑥ 다른 곳에서 열기 — 홈의 「모두 보기」와 성서 목록의 상단 바 단추 아래에도 같은 팝오버가 뜬다
   ⑦ PC — 핀이 없고 늘 패널이다
 
@@ -171,7 +171,11 @@ def test_the_pin_makes_the_popover_the_panel_where_it_stands_and_back(browser):
     page = _page(ctx)
     _open(page)
     assert _state(page)["pin"]
+    popover_left = _state(page)["left"]
     page.click(PIN)
+    # It becomes the panel where it stands: it moves from the popover's place, not in from beyond the window's edge.
+    page.wait_for_timeout(60)
+    assert _state(page)["left"] < popover_left + 40
     page.wait_for_timeout(500)
     s = _state(page)
     assert (s["mode"], s["pressed"], s["docked"]) == ("dock", "true", True)
@@ -202,23 +206,24 @@ def test_the_pin_makes_the_popover_the_panel_where_it_stands_and_back(browser):
 
 
 @pytest.mark.parametrize("width,height,pin,pinned_mode", [
-    (1133, 744, True, "float"),   # 가로로 든 아이패드 mini: 핀이 있고, 고정하면 덮지 않는 떠 있는 패널
-    (820, 1180, False, "popover"),   # 세로로 든 태블릿: 핀이 없고, 고정했어도 팝오버
+    (1180, 820, True, "dock"),   # 가로로 든 11인치 아이패드: 핀이 있고, 고정하면 두 열
+    (1133, 744, False, "popover"),   # 가로로 든 아이패드 mini: 두 열이 되지 않아 핀이 없고, 고정했어도 팝오버
+    (820, 1180, False, "popover"),   # 세로로 든 태블릿
 ])
-def test_the_pin_shows_from_1092px_and_the_pinned_mode_follows_the_width(browser, width, height, pin, pinned_mode):
-    """④ ⑤ 핀은 1092px 이상에서만 보이고, 고정한 목록은 창의 폭에 맞는 방식으로 열린다."""
+def test_the_pin_shows_from_two_columns_and_the_pinned_mode_follows_the_width(browser, width, height, pin, pinned_mode):
+    """④ ⑤ 핀은 두 열의 폭(1180px 이상)에서만 보이고, 고정한 목록은 창의 폭에 맞는 방식으로 열린다(고정한 패널은 늘 두 열)."""
     ctx = _ctx(browser, width, height, pinned=True)
     page = _page(ctx)
     _open(page)
     s = _state(page)
     assert s["pin"] is pin
     assert s["mode"] == pinned_mode
-    assert not s["docked"]
+    assert s["docked"] is (pinned_mode == "dock")
     ctx.close()
 
 
 def test_pinned_state_survives_a_reload_and_a_narrower_window_turns_the_panel_into_the_popover(browser):
-    """⑤ 고정은 기기에 남아 앱을 다시 열어도 목록이 패널로 열린다. 열린 패널은 창이 1092px 아래가 되면 팝오버, 돌아오면 패널이다."""
+    """⑤ 고정은 기기에 남아 앱을 다시 열어도 목록이 패널로 열린다. 열린 패널은 창이 1180px 아래가 되면 팝오버, 돌아오면 패널이다."""
     ctx = _ctx(browser, 1180, 820)
     page = _page(ctx)
     _open(page)
