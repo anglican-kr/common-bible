@@ -465,7 +465,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         closeTransition(panel, finalizeHide);
       } else if (leavingSide) {
         panel.classList?.add(SIDE_CLOSING);
-        _cancelLeave = awaitExit(panel, () => {
+        _cancelLeave = awaitExit(panel, SIDE_EXIT, () => {
           _cancelLeave = null;
           panel.classList?.remove(SIDE_CLOSING);
           finalizeHide();
@@ -514,9 +514,14 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // `side-docked` on the root while an open right panel stands beside the screen; CSS lays the screen out in what is left.
   // An open or a close moves the screen there and back in the time and curve the panel slides in and out with: the new
   // layout is set at once (the lines wrap once, not on every frame) and the screen is moved from where it was with a
-  // transform (FLIP). A resize or a turn of the tablet sets it at once. Either way the line read at the top stays there.
+  // transform (FLIP). A resize or a turn of the tablet sets it at once. The line read at the top stays where it was without
+  // a scroll of ours: the reading column keeps its 720px in the left column (1180px and wider), and the month table, which
+  // takes the window's width, keeps its top row itself on a change of width (calendar.js). A scroll here on top of that one
+  // moved the month table by a week.
   /** What moves with the screen: the screen, the tabs of the rows under the title row (their rows keep the window's left
    * edge), the ribbon at the reading column's right end. */
+  // While it moves (0.25s) the screen has a transform and so is the containing block of fixed elements inside it: none
+  // is shown then but the month table's preview of a day (calendar.js `.cal-peek`), which a hover shows.
   const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon";
   /** @type {Animation[]} */
   let _shiftAnims = [];
@@ -532,11 +537,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       : [];
     // Where each is seen now, partway through the last move when the panel was reopened or swapped during it.
     const from = moving.map((el) => el.getBoundingClientRect().left);
-    const anchor = readingAnchor();
     for (const a of _shiftAnims) a.cancel();
     _shiftAnims = [];
     root.classList.toggle("side-docked", docked);
-    keepReadingAnchor(anchor);
     if (!moving.length) return;
     const { duration, easing } = sideMotion(docked ? "in" : "out");
     moving.forEach((el, i) => {
@@ -569,43 +572,19 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     return { duration, easing: read(`--side-panel-${dir}-ease`) || "ease" };
   }
 
-  /**
-   * The line read at the top of the screen, just under the top bar: the first element of the screen there, and how far
-   * from the window's top it is. @returns {{ el: Element, top: number } | null}
-   */
-  function readingAnchor() {
-    if (typeof document.getElementById !== "function" || typeof document.elementsFromPoint !== "function") return null;
-    const app = document.getElementById("app");
-    if (!app) return null;
-    const r = app.getBoundingClientRect();
-    const barBottom = document.getElementById("sticky-group")?.getBoundingClientRect().bottom ?? 0;
-    const y = Math.max(barBottom, r.top) + 1;
-    if (r.width <= 0 || y >= Math.min(r.bottom, window.innerHeight)) return null;
-    for (const f of [0.5, 0.25, 0.75]) {
-      const el = document.elementsFromPoint(r.left + r.width * f, y).find((n) => n !== app && app.contains(n));
-      if (el) return { el, top: el.getBoundingClientRect().top };
-    }
-    return null;
-  }
-
-  /** Scroll so the anchor is as far from the top as it was (a screen whose width changes wraps its lines anew). */
-  function keepReadingAnchor(/** @type {{ el: Element, top: number } | null} */ anchor) {
-    if (!anchor || !anchor.el.isConnected) return;
-    const d = anchor.el.getBoundingClientRect().top - anchor.top;
-    if (Math.abs(d) >= 1) window.scrollBy(0, d);
-  }
-
   // ── The exit of an overlay that plays an animation before it hides (ADR-097 §11) ──
-  /** The class a right panel without an exit of its own slides out with. */
+  /** The class a right panel without an exit of its own slides out with, and the animation it starts (css/style.css). */
   const SIDE_CLOSING = "side-panel-closing";
+  const SIDE_EXIT = "side-panel-out";
 
   /**
-   * Call `done` when the panel's own exit animation (just started by a class) ends: at once when none runs (the reduced
-   * motion setting), else at its `animationend` or `animationcancel` (hidden by a route change), at the latest after the
-   * fallback, since an animation that never runs to its end sends no event. Returns what stops the wait.
-   * @param {HTMLElement} panel @param {() => void} done @returns {() => void}
+   * Call `done` when the panel's own exit animation `name` (just started by a class) ends: at once when none runs, else at
+   * its `animationend` or `animationcancel` (hidden by a route change), at the latest after the fallback, since an
+   * animation that never runs to its end sends no event. The entry it replaced, cut short by a close during it, sends an
+   * `animationcancel` of its own name, which is not the end of the exit. Returns what stops the wait.
+   * @param {HTMLElement} panel @param {string} name @param {() => void} done @returns {() => void}
    */
-  function awaitExit(panel, done) {
+  function awaitExit(panel, name, done) {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
     const stop = () => {
@@ -613,10 +592,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       panel.removeEventListener("animationend", finish);
       panel.removeEventListener("animationcancel", finish);
     };
-    /** @param {Event} [e] */
+    /** @param {AnimationEvent} [e] */
     function finish(e) {
       // An animation inside the panel bubbles up too. The fallback timer passes no event.
-      if (e && e.target !== panel) return;
+      if (e && (e.target !== panel || e.animationName !== name)) return;
       stop();
       done();
     }

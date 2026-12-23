@@ -770,3 +770,33 @@ def test_search_helper_comes_in_once_while_typing_and_fades_out_on_escape(browse
     page.wait_for_timeout(400)
     assert page.evaluate("() => document.getElementById('search-panel').getClientRects().length") == 0
     ctx.close()
+
+
+_TOP_ROW = """() => { const line = document.getElementById('sticky-group').getBoundingClientRect().bottom + 1;
+    const row = [...document.querySelectorAll('main#app li[data-date]')].find((li) => li.getBoundingClientRect().bottom > line + 40);
+    return row ? row.dataset.date : null; }"""
+
+
+def test_a_screen_that_rewraps_in_two_columns_keeps_the_row_read_at_the_top(browser):
+    """⑩ 창의 폭을 채우는 월간 표는 두 열이 되면 칸의 폭이 바뀌어 글을 다시 감는다. 상단 바 아래에 보이던 주는 패널을 연 뒤에도, 닫은 뒤에도 맨 위의
+    주다(마지막 자리는 월간 표가 스크롤이 멈출 때 주를 맞추는 규칙이 정한다)."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/calendar/2026-11")
+    page.wait_for_selector("main#app .cal-weeks", timeout=20_000)
+    page.wait_for_timeout(300)
+    page.evaluate("() => window.scrollBy({ top: 700, behavior: 'instant' })")
+    page.wait_for_timeout(800)
+    top = page.evaluate(_TOP_ROW)
+    assert top
+    width = _box(page, "main#app")["width"]
+    page.click("#settings-anchor .profile-btn")
+    page.click("#profile-menu .profile-menu-item:has-text('설정')")
+    page.wait_for_selector(f"{SETTINGS}:not([hidden])")
+    assert _box(page, "main#app")["width"] < width - 100, "the table takes the left column's width"
+    page.wait_for_timeout(800)
+    assert page.evaluate(_TOP_ROW) == top
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(800)
+    assert page.evaluate(_TOP_ROW) == top
+    ctx.close()

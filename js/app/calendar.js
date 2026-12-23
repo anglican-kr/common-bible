@@ -1757,6 +1757,8 @@ function ensurePicker() {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   /** 접히는 중이면 멈추는 함수(drop-panel.js `foldUp`). 움직임 중에 다시 열면 부른다. @type {(() => void) | null} */
   let cancelClosing = null;
+  /** 큰 화면에서 사라진 팝오버의 자리를 지우는 타이머 @type {ReturnType<typeof setTimeout> | undefined} */
+  let clearPlaceTimer;
   const overlay = window.appOverlay.createOverlay({
     panel,
     // 큰 화면의 팝오버만 뒤를 막는다. 작은 화면의 달력은 밀려난 화면을 그대로 쓰게 두어, 막지 않고 Tab을 가두지 않으며 바깥을 눌러도 닫지 않는다
@@ -1804,7 +1806,9 @@ function ensurePicker() {
       // 큰 화면의 팝오버는 숨긴 뒤에도 CSS의 전환으로 잠시 그 자리에서 사라진다(ADR-097 §11). 자리는 그 뒤에 지운다. 그사이 다시 열었으면 지우지 않는다
       if (large.matches && !layoutSwitching && !reduceMotion.matches) {
         finalizeHide();
-        setTimeout(() => { if (p.hidden) window.appDropPanel.clearPlace(p); }, 400);
+        // A close, a reopen and a close again before the first fade ended: only the last one clears, after its fade
+        clearTimeout(clearPlaceTimer);
+        clearPlaceTimer = setTimeout(() => { if (p.hidden) window.appDropPanel.clearPlace(p); }, 400);   // > --popover-out-duration
         return;
       }
       if (layoutSwitching || large.matches || reduceMotion.matches) {

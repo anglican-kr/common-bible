@@ -10645,50 +10645,56 @@ html.side-docked #chapter-ribbon {
 }
 @media (min-width: 700px) and (min-height: 600px) {
   @media (prefers-reduced-motion: no-preference) {
-    :is(#profile-menu, .title-action-menu, .title-action-popover, #search-panel, .cal-picker,
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
-      #bm-save-modal, #bm-new-folder-modal) {
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) {
       transition-property: opacity, scale, display;
       transition-duration: var(--popover-out-duration);
       transition-timing-function: var(--popover-out-ease);
       transition-behavior: allow-discrete;
     }
-    :is(#profile-menu, .title-action-menu, .title-action-popover, #search-panel, .cal-picker,
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
-      #bm-save-modal, #bm-new-folder-modal):not([hidden]) {
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop):not([hidden]) {
       animation: popover-in var(--popover-in-duration) var(--popover-in-ease) backwards;
     }
-    :is(#profile-menu, .title-action-menu, .title-action-popover, #search-panel, .cal-picker,
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
-      #bm-save-modal, #bm-new-folder-modal)[hidden] {
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop)[hidden] {
       opacity: 0;
       scale: 0.97;
       pointer-events: none;
+      interactivity: inert;   /* no Tab stop either while it fades, where supported (the [hidden] filters in js cover the rest) */
       animation: none;   /* the menus' own entry (title-action-menu-in) would start again while they fade out */
     }
     /* Menus opened from a button are quicker than the popovers and dialogs. */
-    :is(#profile-menu, .title-action-menu, .title-action-popover) { transition-duration: var(--menu-out-duration); }
-    :is(#profile-menu, .title-action-menu, .title-action-popover):not([hidden]) {
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu) { transition-duration: var(--menu-out-duration); }
+    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu):not([hidden]) {
       animation: popover-in var(--menu-in-duration) var(--popover-in-ease) backwards;
     }
     /* The search helper grows from the field above it. The date popover is centred on its button with a transform of
        -50% (drop-panel.js `place`), applied before `scale`: its own top left corner is the visible top centre. */
     #search-panel { transform-origin: top center; }
     .cal-picker { transform-origin: top left; }
+    /* The dialogs are centred with translate(-50%, -50%) the same way: their own top left corner is the visible centre. */
+    :is(#drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) { transform-origin: 0 0; }
+    /* The ids in these :is() lists weigh on every member, so these rules outweigh the classes' own (.title-action-menu,
+       .cal-picker): meant for their animation, and to keep in mind for a transition, opacity or scale given to them later. */
 
     :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
-      #bm-save-scrim, #bm-new-folder-scrim) {
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim) {
       transition-property: opacity, display;
       transition-duration: var(--popover-out-duration);
       transition-timing-function: var(--popover-out-ease);
       transition-behavior: allow-discrete;
     }
     :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
-      #bm-save-scrim, #bm-new-folder-scrim):not([hidden]) {
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim):not([hidden]) {
       animation: scrim-in var(--popover-in-duration) var(--popover-in-ease) backwards;
     }
     :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
-      #bm-save-scrim, #bm-new-folder-scrim)[hidden] {
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim)[hidden] {
       opacity: 0;
       pointer-events: none;
     }

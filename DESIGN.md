@@ -635,14 +635,14 @@ HIG의 적응형 내비 패턴을 따른다. 레이아웃은 둘이고 앱 화�
 |---|---|---|---|
 | 오른쪽 가장자리의 패널(`.side-panel`) | 오른쪽에서 미끄러져 들어온다(`transform`). `--duration-base`, `--ease-out` | 오른쪽으로 미끄러져 나간다. `--duration-base`, `--ease-standard` | `--side-panel-in-duration`, `--side-panel-in-ease`, `--side-panel-out-duration`, `--side-panel-out-ease` |
 | 두 열의 화면 | 패널과 같은 시간과 곡선으로 왼쪽 칸으로 옮겨 간다 | 패널과 같다 | 위와 같다(`overlay.js`의 `sideMotion`이 읽는다) |
-| 팝오버(검색 도우미, 날짜 고르기)와 확인 창 | 94%에서 커지며(`scale`) 불투명해진다(`opacity`). `--duration-base`, `--ease-out` | 97%로 작아지며 투명해진다. `--duration-base`, `--ease-standard` | `--popover-in-duration`, `--popover-in-ease`, `--popover-out-duration`, `--popover-out-ease` |
-| 단추에서 여는 메뉴(프로필 메뉴, 더 보기 메뉴, 북마크 추가 방법 안내) | 위와 같은 모양으로 `--duration-fast`, `--ease-out` | 위와 같은 모양으로 `--duration-fast`, `--ease-standard` | `--menu-in-duration`, `--menu-out-duration`(곡선은 팝오버의 것) |
+| 팝오버(검색 도우미, 날짜 고르기), 확인 창, 앱 설치 안내, 사진 자르기 창 | 94%에서 커지며(`scale`) 불투명해진다(`opacity`). `--duration-base`, `--ease-out` | 97%로 작아지며 투명해진다. `--duration-base`, `--ease-standard` | `--popover-in-duration`, `--popover-in-ease`, `--popover-out-duration`, `--popover-out-ease` |
+| 단추에서 여는 메뉴(프로필 메뉴, 더 보기 메뉴, 북마크 추가 방법 안내, 사진 메뉴) | 위와 같은 모양으로 `--duration-fast`, `--ease-out` | 위와 같은 모양으로 `--duration-fast`, `--ease-standard` | `--menu-in-duration`, `--menu-out-duration`(곡선은 팝오버의 것) |
 | 뒤를 덮는 막 | 그 위의 창과 같은 시간과 곡선으로 어두워진다(`opacity`) | 그 창과 같다 | 덮는 패널은 패널의 토큰, 확인 창은 팝오버의 토큰 |
 
 - 움직이는 것은 `transform`(`scale`)과 `opacity`뿐이다. 폭, 여백, 위치는 움직이지 않는다. 두 열은 새 배치를 먼저 적용하고 화면을 앞의 자리에서 옮긴다(FLIP). 그래서 줄바꿈은 처음에 한 번만 바뀐다.
 - 위치를 `transform`으로 정한 창(가운데에 맞춘 확인 창, 날짜 고르기)은 `scale` 속성으로 커지고 작아진다. `transform`의 값을 덮어쓰지 않는다.
 - 닫히는 동안에는 누를 수 없고(`pointer-events: none`, 오른쪽 패널은 `inert`) 포커스는 바로 연 단추로 돌아간다. 오른쪽 패널은 나가는 움직임이 끝난 뒤 숨고, 끝을 알리는 이벤트(`animationend`)가 오지 않아도 한도 시간 뒤에 숨는다(`overlay.js`의 `awaitExit`). 팝오버와 확인 창은 `hidden`을 바로 세우고, 보이는 것만 CSS의 전환(`display`의 `transition-behavior: allow-discrete`)으로 그 시간 동안 남는다. 사라지는 창의 안을 지우지 않고, 그 줄을 키보드로 고르지 않는다(검색 도우미). 나타나는 움직임은 숨어 있던 창이 보일 때만 재생되므로, 열린 창의 내용을 다시 그려도(검색어를 칠 때) 다시 재생되지 않는다.
-- 도중에 다시 열거나 다른 패널로 바꾸면 그 순간의 자리에서 이어 간다. 창의 크기가 바뀌거나 태블릿을 돌리면 움직임 없이 바로 바꾼다. 상단 바 아래에 보이던 줄은 두 열이 되기 전과 뒤에 같은 높이에 있다.
+- 도중에 다시 열거나 다른 패널로 바꾸면 그 순간의 자리에서 이어 간다. 창의 크기가 바뀌거나 태블릿을 돌리면 움직임 없이 바로 바꾼다. 두 열이 되어도 읽기 칸의 폭(720px)은 그대로라 읽던 줄은 제자리에 있다. 폭이 바뀌는 화면(월간 표)은 그 화면이 맨 위의 줄을 지킨다. 두 열로 옮기는 코드는 스크롤을 고치지 않는다.
 - `prefers-reduced-motion: reduce`이면 모두 바로 바뀐다. 오른쪽 패널의 닫기는 시트의 닫기가 `animationend`를 기다리므로 1ms 움직임으로 바로 끝낸다(`animation: none`이면 한도 시간 동안 멈춰 서 있다).
 - 새로 만드는 것도 이 표를 따른다. 오른쪽 가장자리에 서는 것(큰 화면의 플레이어)은 오른쪽 패널의 토큰과 닫히는 동안의 처리를, 단추에서 여는 패널(장 고르기, 글자 패널)은 팝오버의 토큰을 쓴다. 0.3초를 넘기지 않는다.
 

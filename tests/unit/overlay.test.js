@@ -1172,9 +1172,12 @@ test("sidePanel exit: a panel without its own closeTransition slides out inert, 
   assert.equal(panel.hidden, false);            // still sliding out
   assert.equal(panel.inert, true);              // takes no press or focus meanwhile
   assert.ok(cls.has("side-panel-closing"));
-  panel._dispatch("animationend", { target: new env.StubEl() });   // an animation inside it
+  panel._dispatch("animationend", { target: new env.StubEl(), animationName: "side-panel-out" });   // an animation inside it
   assert.equal(panel.hidden, false);
-  panel._dispatch("animationend", { target: panel });
+  // Closed while it slid in: the cut entry sends its cancel, which is not the end of the exit.
+  panel._dispatch("animationcancel", { target: panel, animationName: "side-panel-in" });
+  assert.equal(panel.hidden, false);
+  panel._dispatch("animationend", { target: panel, animationName: "side-panel-out" });
   assert.equal(panel.hidden, true);
   assert.equal(panel.inert, false);
   assert.ok(!cls.has("side-panel-closing"));
@@ -1190,7 +1193,7 @@ test("sidePanel exit: reopening while it slides out keeps it shown and pressable
   ov.open();
   assert.equal(panel.inert, false);
   assert.ok(!cls.has("side-panel-closing"));
-  panel._dispatch("animationend", { target: panel });
+  panel._dispatch("animationend", { target: panel, animationName: "side-panel-out" });
   assert.equal(panel.hidden, false);
   assert.equal(ov.isOpen, true);
 });
