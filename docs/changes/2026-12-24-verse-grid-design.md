@@ -1,4 +1,5 @@
 ---
+pr: 1085
 date: 2026-12-24
 branch: docs/verse-grid-design-938
 title: "docs: 독서 통계의 절 격자와 회차마다의 그림 설계"
