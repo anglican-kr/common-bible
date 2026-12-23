@@ -8181,6 +8181,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
 #chapter-ribbon {
   --ribbon-w: 14px;
   --ribbon-right: calc((100% - var(--max-width)) / 2 + var(--space-4));
+  /* Large layout: the ribbon stands in the column's right padding, out of the text. At the text's right end it covered the
+     last letters of the line under the title row (user report 2026-12-23, Mark 3). */
+  --ribbon-inset: calc((var(--space-4) - var(--ribbon-w)) / 2);
   position: absolute;
   top: 100%;
   right: calc(var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
@@ -8206,6 +8209,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
   height: 20px;
 }
 #chapter-ribbon .ribbon-shape { fill: currentColor; }
+@media (min-width: 700px) and (min-height: 600px) {
+  #chapter-ribbon { --ribbon-right: calc(max(0px, 100% - var(--max-width)) / 2 + var(--ribbon-inset)); }
+}
 #chapter-ribbon[aria-pressed="true"] { color: var(--text); }
 #chapter-ribbon:focus-visible {
   outline: 2px solid var(--accent);
@@ -10618,9 +10624,22 @@ html.side-docked body { padding-inline-end: var(--side-dock-space); }
 html.side-docked #sticky-group { margin-inline-end: calc(-1 * var(--side-dock-space)); }
 /* The rows under the title row belong to the screen (the lectionary's tabs, the book list's divisions): they stay over it. */
 html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) { margin-inline-end: var(--side-dock-space); }
-/* The ribbon hangs at the right end of the reading column, which moved left with the column (ADR-096 §1). */
+/* The reading column keeps its width and stands nearer the panel: what is left beside it goes three parts to its left and
+   one to its right (user request 2026-12-23: the space before the panel halved). Between the text and the panel stay at
+   least the column's own padding and the gap to the panel (32px). The tabs under the title row follow it. */
+html.side-docked main#app,
+html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) .top-tabs {
+  margin-inline-start: max(0px, (100% - var(--max-width)) * 0.75);
+  margin-inline-end: auto;
+}
+/* The ribbon hangs at the right end of the reading column, which moved left with the column (ADR-096 §1). Its containing
+   block is the whole window (the top bar group): the left column is that less the panel's space. */
+/* The verse selection's bar stands over the reading column's centre (fixed: its containing block is the window). */
+html.side-docked #verse-select-bar {
+  left: calc(max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.75 + min(var(--max-width), 100% - var(--side-dock-space)) / 2);
+}
 html.side-docked #chapter-ribbon {
-  --ribbon-right: calc(var(--side-dock-space) + (100% - var(--side-dock-space) - min(var(--max-width), 100% - var(--side-dock-space))) / 2 + var(--space-4));
+  --ribbon-right: calc(var(--side-dock-space) + max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.25 + var(--ribbon-inset));
 }
 
 /* ── 큰 화면의 팝오버, 메뉴, 확인 창과 뒤를 덮는 막이 나타나고 사라지는 움직임(ADR-097 §11, 이슈 #1045) ──

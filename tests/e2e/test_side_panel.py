@@ -800,3 +800,28 @@ def test_a_screen_that_rewraps_in_two_columns_keeps_the_row_read_at_the_top(brow
     page.wait_for_timeout(800)
     assert page.evaluate(_TOP_ROW) == top
     ctx.close()
+
+
+_COLUMN = """() => { const t = document.querySelector('.chapter-text').getBoundingClientRect();
+    const p = document.getElementById('bookmark-drawer').getBoundingClientRect();
+    const r = document.querySelector('#chapter-ribbon svg').getBoundingClientRect();
+    return { left: t.left, right: t.right, width: t.width, panel: p.left, ribbonLeft: r.left }; }"""
+
+
+@pytest.mark.parametrize("width", [1180, 1330])
+def test_two_columns_stand_the_reading_column_nearer_the_panel(browser, width):
+    """§4: 두 열에서 읽기 칸은 폭이 그대로이고, 남는 폭을 왼쪽과 오른쪽에 3:1로 나눠 패널 쪽에 선다(사용자 요청 2026-12-23: 본문 오른쪽
+    여백을 절반으로). 글과 패널 사이에는 읽기 칸의 안쪽 여백(16px)과 패널과의 틈(16px)이 늘 남는다. 리본은 글의 오른쪽 끝 밖에 선다."""
+    ctx = _ctx(browser, width, 820)
+    page = ctx.new_page()
+    _open_chapter(page, "mark/3")
+    before = page.evaluate("() => document.querySelector('.chapter-text').getBoundingClientRect().width")
+    _open_list(page)
+    c = page.evaluate(_COLUMN)
+    assert c["width"] == before, "the column keeps its width: its lines do not wrap anew"
+    left_space = c["left"] - 16                 # the column's padding
+    right_space = c["panel"] - c["right"] - 32  # the column's padding and the gap to the panel
+    assert right_space >= -0.5, c
+    assert abs(left_space - 3 * right_space) <= 2, c
+    assert c["ribbonLeft"] >= c["right"] - 0.5, "the ribbon stands out of the text"
+    ctx.close()
