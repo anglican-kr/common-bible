@@ -8181,9 +8181,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
 #chapter-ribbon {
   --ribbon-w: 14px;
   --ribbon-right: calc((100% - var(--max-width)) / 2 + var(--space-4));
-  /* Large layout: the ribbon stands in the column's right padding, out of the text. At the text's right end it covered the
-     last letters of the line under the title row (user report 2026-12-23, Mark 3). */
-  --ribbon-inset: calc((var(--space-4) - var(--ribbon-w)) / 2);
+  /* Large layout: the ribbon stands just out of the text, a small gap (--space-2) right of where the lines end, over the
+     column's right edge. At the text's right end it covered the last letters of the line under the title row (user report
+     and decision 2026-12-23, Mark 3). This is the distance from the column's outer right edge to the ribbon's right edge. */
+  --ribbon-inset: calc(var(--space-4) - var(--space-2) - var(--ribbon-w));
   position: absolute;
   top: 100%;
   right: calc(var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
@@ -8210,7 +8211,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 #chapter-ribbon .ribbon-shape { fill: currentColor; }
 @media (min-width: 700px) and (min-height: 600px) {
-  #chapter-ribbon { --ribbon-right: calc(max(0px, 100% - var(--max-width)) / 2 + var(--ribbon-inset)); }
+  /* A window as narrow as the column puts its edge there: the ribbon then stays 2px inside it, at the text's end. */
+  #chapter-ribbon { --ribbon-right: max(2px, max(0px, 100% - var(--max-width)) / 2 + var(--ribbon-inset)); }
 }
 #chapter-ribbon[aria-pressed="true"] { color: var(--text); }
 #chapter-ribbon:focus-visible {
@@ -10624,11 +10626,13 @@ html.side-docked body { padding-inline-end: var(--side-dock-space); }
 html.side-docked #sticky-group { margin-inline-end: calc(-1 * var(--side-dock-space)); }
 /* The rows under the title row belong to the screen (the lectionary's tabs, the book list's divisions): they stay over it. */
 html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) { margin-inline-end: var(--side-dock-space); }
-/* The reading column keeps its width and stands nearer the panel: what is left beside it goes three parts to its left and
-   one to its right (user request 2026-12-23: the space before the panel halved). Between the text and the panel stay at
-   least the column's own padding and the gap to the panel (32px). The tabs under the title row follow it. */
-html.side-docked main#app,
-html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) .top-tabs {
+/* The screens read beside the panel (a chapter, a bookmark folder read through, the lectionary with its rites) keep the
+   reading column's width and stand it nearer the panel: what is left beside it goes three parts to its left and one to its
+   right (user decision 2026-12-23: the space before the panel halved). Between the text and the panel stay at least the
+   column's own padding and the gap to the panel (32px). The lists (the books, the calendar, the search, the home) stay in
+   the middle. The lectionary's tabs follow its column. */
+html.side-docked main#app:has(.chapter-text, .lectionary),
+html.side-docked #lect-tabs-slot .top-tabs {
   margin-inline-start: max(0px, (100% - var(--max-width)) * 0.75);
   margin-inline-end: auto;
 }
@@ -10640,6 +10644,7 @@ html.side-docked #verse-select-bar {
 }
 html.side-docked #chapter-ribbon {
   --ribbon-right: calc(var(--side-dock-space) + max(0px, 100% - var(--side-dock-space) - var(--max-width)) * 0.25 + var(--ribbon-inset));
+  /* At the least margin (1180px) the ribbon still keeps 18px from the panel. */
 }
 
 /* ── 큰 화면의 팝오버, 메뉴, 확인 창과 뒤를 덮는 막이 나타나고 사라지는 움직임(ADR-097 §11, 이슈 #1045) ──
