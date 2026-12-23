@@ -607,7 +607,7 @@ test("statusBarWatcher: 흐린 방식이 가라앉은 값이면 마지막 이벤
   assert.equal(w.reloads[0].sample.safeTop, 62);
 });
 
-test("statusBarWatcher: 쓰던 것이 있으면 5초마다 다시 보고, 끝나면 다시 불러온다. 이미 한 번 했으면 하지 않는다", () => {
+test("statusBarWatcher: 쓰던 것이 있으면 5초 뒤 다시 재고 1초 뒤 확인하며 기다리고, 끝나면 다시 불러온다. 이미 한 번 했으면 하지 않는다", () => {
   let busy = true;
   const w = watcherClock({ busy: () => busy });
   w.set(BLURRED); w.later();
@@ -621,4 +621,20 @@ test("statusBarWatcher: 쓰던 것이 있으면 5초마다 다시 보고, 끝나
   done.set(BLURRED); done.later();
   done.to(20_000);
   assert.deepEqual(done.reloads, []);
+});
+
+test("statusBarWatcher: 1초 뒤의 확인을 기다리는 동안 이벤트가 오면 처음부터 다시 잰다 — 돌리는 도중의 값 한 번으로 다시 불러오지 않는다", () => {
+  const w = watcherClock();
+  w.set(BLURRED); w.later();
+  w.to(1500);                    // 흐린 값을 재고 1초 뒤의 확인을 기다린다
+  w.to(2000);
+  w.set(LANDSCAPE); w.later();   // 확인 전에 돌리기 시작
+  w.to(3400);
+  w.set(TURNING);                // 세로로 돌아오는 0.3초. 이 resize는 늦게 온다고 본다
+  w.to(3500);                    // 2000의 1.5초 뒤: 첫 측정이어야 한다
+  assert.deepEqual(w.reloads, []);
+  w.to(3700);
+  w.set(USUAL); w.later();
+  w.to(20_000);
+  assert.deepEqual(w.reloads, []);
 });

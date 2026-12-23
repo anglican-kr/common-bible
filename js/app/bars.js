@@ -328,7 +328,7 @@ window.appBars = (/** @returns {AppBars} */ () => {
    * after the first. Turning the phone from landscape back to portrait gives the blurred values (62, 874 of 874) for about 0.3s
    * before the usual ones (0, 812) on an iPhone (2026-12-23 diagnostics, issue #1031); a look timed from the first event of the turn
    * could land in them. A state that looks blurred is measured once more 1s later and reloads only if it still is, in case the
-   * settling values come without an event. While `busy`, it looks again every 5s.
+   * settling values come without an event. While `busy`, it measures again 5s later and confirms 1s after that, as at first.
    * @template T
    * @param {{
    *   measure: () => T & { standalone: boolean, portrait: boolean, safeTop: number, innerH: number, screenH: number },
@@ -369,8 +369,8 @@ window.appBars = (/** @returns {AppBars} */ () => {
   /**
    * Reloads the page once when the app is in the blurred state. `reload` keeps the screen (app.js); `busy` tells whether a reload
    * would lose something. Checked 1.5s after the start and after the last of a run of resizes, returns from the background and page
-   * shows, while the page is visible, and confirmed 1s later (`statusBarWatcher`); a reload waits for `busy` to clear, looking again
-   * every 5s. At most one reload per launch: the note
+   * shows, while the page is visible, and confirmed 1s later (`statusBarWatcher`); a reload waits for `busy` to clear, measuring
+   * again 5s later. At most one reload per launch: the note
    * stays in `sessionStorage` until the app is closed, and tells the reloaded page's report what the page was before.
    * @param {() => void} reload
    * @param {() => boolean} busy

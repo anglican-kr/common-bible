@@ -118,10 +118,10 @@
 - **dev에서 상태 표시줄 자리가 흐린 방식으로 열린 홈 화면 앱은 한 번 다시 불러온다** (2026-12-16, known-issues §126, ADR-087. 시험 중).
   - `bars.js`의 `watchStatusBarMode`를 `app.js`가 dev 호스트(`isDevHost`)에서만 시작한다. 앱을 연 1.5초 뒤, 그리고 창 크기가 바뀌거나 가려졌다 돌아오거나 `pageshow`가 오면 그 이벤트들 가운데 마지막 것의 1.5초 뒤에 화면이 보이는 채로 확인한다. 흐린 방식이면 1초 뒤 한 번 더 재어 그때도 흐린 방식일 때만 다시 불러온다(`statusBarWatcher`, 2026-12-23, 이슈 #1031). 화면을 가로에서 세로로 돌리는 도중 약 0.3초 동안 흐리지 않은 앱에서도 흐린 방식과 같은 값(안전 영역 62, 창 874의 화면 874)이 나오기 때문이다. 전에는 첫 이벤트의 1.5초 뒤에 재어, 가로로 돌린 1.5초 뒤가 그 0.3초 안이면 다시 불러왔다.
   - 흐린 방식은 `navigator.standalone`이 참이고, 세로 화면이고, 위쪽 안전 영역이 0보다 크고, 창의 높이가 화면 높이 이상인 때다(`pageUnderStatusBar`, `STATUS_BAR_BLUR` 마커 블록). 흐릴 때 받은 값(62, 874에 874)과 흐리지 않을 때 받은 값(0, 812)을 가른다.
-  - 흐린 방식이면 업데이트가 화면을 다시 불러오지 않는 때와 같은 조건(`updateBlocked`: 재생 중인 소리, 열린 창, 고른 절, 검색하지 않은 검색어)에서는 5초마다 다시 보며 기다린다. 아니면 업데이트의 다시 불러오기와 같이(`route:before-redraw`, `tabHistory.saveForUpdate(false)`) 보던 화면과 스크롤을 적고 `location.reload()`를 한다. 재생 기록에 한 줄을 남긴다.
+  - 흐린 방식이면 업데이트가 화면을 다시 불러오지 않는 때와 같은 조건(`updateBlocked`: 재생 중인 소리, 열린 창, 고른 절, 검색하지 않은 검색어)에서는 5초 뒤 다시 재고 1초 뒤 한 번 더 재며 기다린다. 아니면 업데이트의 다시 불러오기와 같이(`route:before-redraw`, `tabHistory.saveForUpdate(false)`) 보던 화면과 스크롤을 적고 `location.reload()`를 한다. 재생 기록에 한 줄을 남긴다.
   - 앱을 열 때마다 한 번뿐이다. 다시 불러오기 직전에 `sessionStorage`의 `bible-statusbar-reload`에 때, 그때의 안전 영역과 창과 화면의 높이를 적고, 그 키가 있으면 더 하지 않는다. 앱을 끄면 사라진다. 저장소가 막혀 적지 못하면 다시 불러오지 않는다.
   - 화면 진단(설정 「디버그 모드」의 「보내기」)의 값에 `statusBarReload`가 그 기록을 싣는다. 값이 있으면 이 열기는 다시 불러온 것이다. 지금의 `safeArea.top`이 0이면 방식이 바뀐 것이고 62이면 그대로다.
-  - 테스트: 유닛 `bars.test.js` +4(`pageUnderStatusBar`, `statusBarAction`), +4(`statusBarWatcher`의 재는 때를 가짜 시계로, 2026-12-23), e2e `test_status_bar_reload.py` 3(다시 불러오기 한 번과 기록, 브라우저 탭과 안전 영역 0에서는 하지 않는다. 안전 영역은 CDP로, `navigator.standalone`은 초기화 스크립트로 흉내 낸다).
+  - 테스트: 유닛 `bars.test.js` +4(`pageUnderStatusBar`, `statusBarAction`), +5(`statusBarWatcher`의 재는 때를 가짜 시계로, 2026-12-23), e2e `test_status_bar_reload.py` 3(다시 불러오기 한 번과 기록, 브라우저 탭과 안전 영역 0에서는 하지 않는다. 안전 영역은 CDP로, `navigator.standalone`은 초기화 스크립트로 흉내 낸다).
 - **탭별 위치 복원(탭 히스토리)** (2026-06-05, 2026-06-10 개정, ADR-031. §2는 2026-12-23에 ADR-090 §3이 대체했다).
   - 탭(홈, 성서, 검색, 북마크, 캘린더)을 오가다 돌아오면 마지막 화면(라우트)과 스크롤 위치를 되살린다(`js/app/tab-history.js`, `scrollRestoration="manual"`).
   - 캘린더 탭은 다른 탭에서 누르면 마지막으로 본 캘린더 화면(전례독서 포함)으로, 전례독서에서 누르면 보던 독서의 날로, 목록에서는 오늘 줄로 간다(사용자 결정 2026-11-30, ADR-038 §1). 마지막으로 본 캘린더 보기는 따로 기억해 기기에 저장한다. 동작은 교회력 주제 문서(`topics/liturgical.md`)에 있다.
