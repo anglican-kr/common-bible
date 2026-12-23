@@ -2184,10 +2184,13 @@ function saveTopMonth(list) {
   const week = rowUnderBar(list.root)?.dataset.date ?? null;
   const state = history.state && typeof history.state === "object" ? history.state : {};
   if (list.month === list.top && week === state.calWeek) return;
+  // 주만 바뀌었으면 주소는 그대로 둔다. 연 주소(이번 달의 `/calendar/YYYY-MM`)를 독자가 스크롤하기 전에 고쳐 쓰지 않는다
+  const moved = list.month !== list.top;
   list.top = list.month;
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(`${list.month}-01`));
-  const path = monthPathOf(p.y, p.m, todayKey(new Date()));
+  const path = moved ? monthPathOf(p.y, p.m, todayKey(new Date())) : location.pathname + location.search;
   history.replaceState({ ...state, calWeek: week }, "", path);
+  if (!moved) return;
   window.tabHistory?.recordPath(path);
   window.tabHistory?.rememberCalendarView();
 }
