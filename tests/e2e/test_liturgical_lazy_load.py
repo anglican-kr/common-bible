@@ -146,7 +146,8 @@ def test_redraw_does_not_paint_loading_frame(browser):
         assert page.evaluate("() => window.__loadingFrames") == 0
 
         # 전례독서 — 다음날(새 장을 받는다 — main도 「불러오는 중…」이 보인다)에 갔다가 장을 이미 받은 그날로 돌아온다
-        page.goto(f"{BASE}/lectionary/2026-10-18")
+        # 2026-10-18은 주일이라 앱 안의 날짜 이동(‹)이 예식문으로 연다(ADR-093 §6). 예식문 자료까지 받아 두려고 처음부터 예식문으로 연다
+        page.goto(f"{BASE}/lectionary/2026-10-18?rite=1")
         page.wait_for_selector(".lect-reading", timeout=20_000)
         page.locator(".lect-datenav-btn[data-focus-key='next']").click()
         page.wait_for_function(

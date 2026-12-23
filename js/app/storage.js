@@ -784,6 +784,27 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     }
   }
 
+  /**
+   * 그날 감사성찬례 탭을 여는 형식(ADR-093 §6). 주일과 성탄대축일(12월 25일)은 설정과 상관없이 예식문 전체이고, 그 밖의 날은 설정
+   * 「전례/예식문 보기」(`loadOfficeBody`)다. 대축일도 평일처럼 설정을 따른다. 주일은 요일로 가린다. 날짜가 형식에 맞지 않으면 설정이다.
+   * @param {string} date  "YYYY-MM-DD"
+   * @returns {OfficeBody}
+   */
+  function loadEucharistBodyOn(date) {
+    return isRiteAlwaysDay(date) ? "rite" : loadOfficeBody();
+  }
+
+  /**
+   * 설정과 상관없이 감사성찬례를 예식문으로 여는 날인가 — 주일이거나 12월 25일이다(ADR-093 §6).
+   * @param {string} date  "YYYY-MM-DD"
+   */
+  function isRiteAlwaysDay(date) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    if (!m) return false;
+    if (m[2] === "12" && m[3] === "25") return true;
+    return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay() === 0;
+  }
+
   /** @param {OfficeBody} body */
   function saveOfficeBody(body) {
     try {
@@ -916,7 +937,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadAutoUpdate, saveAutoUpdate,
     loadDebug, saveDebug, watchDebug,
     loadLectionaryAltShow, saveLectionaryAltShow,
-    loadOfficeBody, saveOfficeBody,
+    loadOfficeBody, saveOfficeBody, loadEucharistBodyOn, isRiteAlwaysDay,
     loadOfficeCanticles, saveOfficeCanticles,
     loadSunsetPlace, saveSunsetPlace,
     loadBaptismalSaint, saveBaptismalSaint,

@@ -276,7 +276,8 @@ def test_a11y_calendar_date_picker(browser):
         dropped = {"include": [[".cal-picker"], ["#page-title"]]}
         v = _violations(page, context=dropped)
         assert not v, f"Date picker (days): {len(v)} violation(s):\n{_fmt(v)}"
-        page.evaluate("() => { const t = document.querySelector('#page-title button.cal-picker-title'); t.click(); t.click(); }")
+        # 머리의 해 단추가 해 판을 연다(ADR-093 §5)
+        page.evaluate("() => document.querySelector('#page-title .cal-picker-chip[data-step=year]').click()")
         page.wait_for_selector(".cal-picker button[data-year]")
         page.wait_for_function(beside)
         v = _violations(page, context=dropped)

@@ -68,11 +68,15 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
  *   colors: CalendarColor[], cycle: string | null, yearStart: string | null,
  * }} CalendarDay
  */
-/** 월간 표의 칸 하나. @typedef {CalendarDay & { inMonth: boolean, isToday: boolean, label: string }} CalendarCell */
 /**
- * 월간 화면이 그리는 것 전부 — 순수 함수 `buildMonthGrid` 의 반환. DOM 은 이것만 읽는다.
+ * 월간 표의 칸 하나(ADR-093 §2) — 순수 함수 `weekCellOf`의 반환. `dateText`는 칸의 날짜(달의 1일은 「1월 1일」), `month`는 "YYYY-MM", `saints`는 다른 성인 한 줄의 이름들,
+ * `readings`는 감사성찬례의 장절이다.
+ * @typedef {CalendarDay & { isToday: boolean, label: string, dateText: string, month: string, saints: string[], readings: ListReading[] }} WeekCell
+ */
+/**
+ * 월간 화면의 상단 바 — 순수 함수 `monthBarOf`의 반환.
  * @typedef {{
- *   year: number, month: number, title: string, lengths: [string, string, string], weeks: CalendarCell[][],
+ *   year: number, month: number, title: string, lengths: [string, string, string],
  *   hrefs: { prev: string | null, next: string | null, today: string, view: string },
  * }} CalendarMonth
  */
@@ -92,11 +96,13 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
  * }} ListMonth
  */
 /**
- * 그려 둔 목록. `first`와 `last`는 그려 둔 첫날과 끝날이고, `above`와 `below`는 줄 앞뒤의 경계 요소다. 경계가 화면에 가까워지면 줄을 더한다.
- * `top`은 주소에 남긴 맨 위 줄의 날짜이고, `isStale`은 이 목록을 그린 라우트가 낡았는지 본다.
+ * 그려 둔 목록이나 월간 표. `kind`는 목록(`list`, 날마다 한 줄)과 큰 화면의 월간 표(`weeks`, 주마다 한 줄, ADR-093 §1)다. 둘은 같은 스크롤 장치를 쓴다.
+ * `first`와 `last`는 그려 둔 첫날과 끝날이고, `above`와 `below`는 줄 앞뒤의 경계 요소다. 경계가 화면에 가까워지면 줄을 더한다.
+ * `top`은 주소에 남긴 맨 위 줄의 날짜(월간 표는 주소에 남긴 달)이고, `month`는 상단 바의 달("YYYY-MM")이며, `isStale`은 이 목록을 그린 라우트가 낡았는지 본다.
+ * `weekOf`는 월간 표에서 그 주의 칸 일곱이다.
  * @typedef {{
- *   root: HTMLElement, above: HTMLElement, below: HTMLElement, first: string, last: string, month: string, today: string, top: string,
- *   rowOf: (date: string) => ListRow | null, isStale: () => boolean,
+ *   kind: "list" | "weeks", root: HTMLElement, above: HTMLElement, below: HTMLElement, first: string, last: string, month: string, today: string, top: string,
+ *   rowOf: (date: string) => ListRow | null, isStale: () => boolean, weekOf?: (sunday: string) => WeekCell[],
  * }} ListView
  */
 /** 전례독서 모델. @typedef {import("./lectionary.js").LectionaryModel} LectionaryModel */
@@ -119,8 +125,6 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
 // addDays / liturgicalYearOf / shortName / statusSuffix are the real functions.
 // Names here must not collide with those blocks — they share one vm context.
 
-/** 월간 표 — 6주 × 7일. 달마다 줄 수가 바뀌지 않아 이전/다음 달로 넘겨도 표가 뛰지 않는다(설계서 §4.9 의 42칸). */
-const CAL_WEEKS = 6;
 const CAL_WEEKDAY_FULL = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
 
 /**
@@ -327,40 +331,111 @@ function gridDate(from, n) {
 }
 
 /**
- * 월간 표(ADR-038 §2): 그달 1일이 있는 주의 일요일부터 6주 42칸. 앞뒤 달의 칸도 같은 링크다(흐리게 · 이름 없이 —
- * DOM 이 가린다). 계산 범위(1583-9999) 밖의 칸은 날짜만 있고 링크가 없다 — 그 날짜는 `resolve` 를 호출하지 않는다.
- * `resolve` 는 엔진 `resolveDate`(프리로드 뒤 동기)다 — 연도 캐시가 있어 42번 호출해도 부활절 계산은 해마다 한 번이다
- * (설계서 §4.9 「computus 최대 세 번」).
- * @param {number} y @param {number} m  1~12
- * @param {string} today  "YYYY-MM-DD" — 오늘 칸 표시
+ * 월간 표 칸의 「다른 성인」 한 줄(ADR-093 §2). 목록 줄의 그날 기리는 다른 성인의 축일(`feasts`)과 그 밖의 줄(`lines`, 기념일 등)이고, 괄호 설명과
+ * 「 · 대체 독서」 같은 뒤의 설명은 뗀다. 칸의 이름과 같은 것은 적지 않는다(12.3 프란시스 사베리오). 독서 묶음을 받지 못해 줄이 없으면 캘린더 묶음의
+ * 다른 후보 이름이다(그날 지키지 않는 후보는 뺀다).
+ * @param {CalendarDay} d @param {ListRow | null} row
+ * @returns {string[]}
+ */
+function cellOthersOf(d, row) {
+  const bare = (/** @type {string} */ text) => text.split(" · ")[0].replace(/\([^()]*\)/g, "").trim();
+  // 「1월 31일로 옮겨 지킬 수 있음」 같은 안내는 사람의 이름이 아니라 적지 않는다(목록 줄과 전례독서 화면에 있다)
+  const status = / 옮겨 (?:지킬 수 있음|옴)$/;
+  // 「연중 4주 · 주의 봉헌 축일 대체 독서」처럼 절기와 주의 이름으로 시작하는 줄은 기리는 이가 아니라 독서의 안내이고, 「1992년 9월 29일 관구설립일」처럼
+  // 날짜로 시작하는 줄은 설립일의 안내다
+  const week = /^(?:\S+ \d+주(?:일)?|\d{4}년 .*)$/;
+  const names = (row ? [...row.feasts, ...row.lines].filter((line) => !status.test(line)).map(bare)
+    : d.others.filter((o) => !o.away).map((o) => bare(o.name))).filter((name) => !week.test(name));
+  const own = new Set([d.cellName, d.cellTitle, bare(d.cellTitle)].filter(Boolean));
+  return [...new Set(names)].filter((name) => name && !own.has(name));
+}
+
+/**
+ * 월간 표의 칸 하나(ADR-093 §2, §3). 날짜(달의 1일은 「1월 1일」), 전례색, 이름은 지금의 칸과 같고(`calendarDay`), 다른 성인 한 줄과 감사성찬례의
+ * 장절을 더한다. 장절은 목록 줄의 감사성찬례와 같다(그날 처음 보이는 독서, 따로 드리는 감사성찬례는 저마다 이름과 함께). 칸을 누르면 그날의
+ * 전례독서로 가고 탭은 시각으로 고른다(목록 줄과 같다). 링크 이름에는 보이는 글을 모두 싣는다(WCAG 2.5.3). 계산 범위 밖의 날은 날짜만 있고 링크가 없다.
+ * @param {string} date  "YYYY-MM-DD"
+ * @param {string} today  "YYYY-MM-DD"
+ * @param {ResolvedDate | null} resolved  계산 범위 밖이면 null
+ * @param {ListRow | null} row  그날의 목록 줄. 독서 묶음을 받지 못했으면 null
+ * @returns {WeekCell}
+ */
+function weekCellOf(date, today, resolved, row) {
+  const d = calendarDay(date, resolved);
+  const p = parseDate(date);
+  const isToday = date === today;
+  const saints = resolved ? cellOthersOf(d, row) : [];
+  const readings = row ? row.readings.filter((r) => r.name === "감사성찬례") : [];
+  const label = [
+    dayAriaLabel(d, isToday), ...saints,
+    ...readings.map((r) => [r.name, r.note, r.refs.join(", ")].filter(Boolean).join(" ")),
+  ].filter(Boolean).join(", ");
+  return {
+    ...d,
+    href: d.href && `/lectionary/${date}?office=auto`,
+    isToday, label, saints, readings,
+    dateText: p && p.d === 1 ? `${p.m}월 1일` : String(d.day),
+    month: date.slice(0, 7),
+  };
+}
+
+/**
+ * 한 주의 칸 일곱(일요일부터). 엔진의 날짜 덧셈은 계산 범위 끝 주의 앞뒤 날까지 낸다(1582-12-26, 10000-01-01). 범위 밖의 날은 엔진에 묻지 않는다.
+ * @param {string} sunday  "YYYY-MM-DD" — 그 주의 일요일
+ * @param {string} today  "YYYY-MM-DD"
  * @param {(date: string) => ResolvedDate | null} resolve
+ * @param {(date: string) => ListRow | null} rowOf  그날의 목록 줄. 독서 묶음이 없으면 늘 null
+ * @returns {WeekCell[]}
+ */
+function buildWeek(sunday, today, resolve, rowOf) {
+  /** @type {WeekCell[]} */
+  const cells = [];
+  for (let i = 0; i < 7; i++) {
+    const date = gridDate(sunday, i);
+    const ok = isComputableDate(date);
+    cells.push(weekCellOf(date, today, ok ? resolve(date) : null, ok ? rowOf(date) : null));
+  }
+  return cells;
+}
+
+/**
+ * 화면에 가장 많이 보이는 달(ADR-093 §1). 주마다 보이는 비율(`seen`, 0-1)만큼 그 주의 날을 달마다 세고, 가장 많은 달을 낸다. 같으면 앞의 달이다.
+ * 보이는 주가 없으면 null이다.
+ * @param {{ months: string[], seen: number }[]} rows  `months`는 그 주의 날마다 "YYYY-MM"
+ * @returns {string | null}
+ */
+function mostVisibleMonth(rows) {
+  /** @type {Map<string, number>} */
+  const count = new Map();
+  for (const { months, seen } of rows) {
+    if (!(seen > 0)) continue;
+    for (const ym of months) count.set(ym, (count.get(ym) ?? 0) + seen);
+  }
+  let best = null;
+  let most = 0;
+  for (const [ym, n] of [...count].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    if (n > most + 1e-9) {
+      best = ym;
+      most = n;
+    }
+  }
+  return best;
+}
+
+/**
+ * 월간 화면의 상단 바(ADR-038 §2, ADR-093 §1). ‹ ›는 앞뒤 달의 월간, 「오늘」은 오늘의 전례독서, 오른쪽 단추는 목록이다(이번 달이면 오늘 줄, 다른 달은
+ * 그 달 1일의 줄).
+ * @param {number} y @param {number} m  1-12
+ * @param {string} today  "YYYY-MM-DD"
  * @returns {CalendarMonth}
  */
-function buildMonthGrid(y, m, today, resolve) {
-  const first = toKey(y, m, 1);
-  const start = gridDate(first, -dayOfWeek(first));
-  /** @type {CalendarCell[][]} */
-  const weeks = [];
-  for (let w = 0; w < CAL_WEEKS; w++) {
-    /** @type {CalendarCell[]} */
-    const row = [];
-    for (let i = 0; i < 7; i++) {
-      const date = gridDate(start, w * 7 + i);
-      const p = parseDate(date);
-      const d = calendarDay(date, isComputableDate(date) ? resolve(date) : null);
-      const isToday = date === today;
-      // 칸은 목록의 그날 줄로 간다(ADR-058 §1). 오늘 줄의 주소에는 날짜를 적지 않는다(listPathOf)
-      row.push({ ...d, href: d.href && listPathOf(date, today), inMonth: !!p && p.y === y && p.m === m, isToday, label: dayAriaLabel(d, isToday) });
-    }
-    weeks.push(row);
-  }
+function monthBarOf(y, m, today) {
   const key = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}`;
   return {
-    year: y, month: m, title: `${y}년 ${m}월`, lengths: titleDateLengths(y, m), weeks,
+    year: y, month: m, title: `${y}년 ${m}월`, lengths: titleDateLengths(y, m),
     hrefs: {
-      // 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 탭은 시각으로 고른다(ADR-066 §2). 오늘 줄은 탭 바의 캘린더를 다시 누르면 간다
+      // 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 탭은 시각으로 고른다(ADR-066 §2)
       prev: monthStepPath(y, m, -1, today), next: monthStepPath(y, m, 1, today), today: LECTIONARY_TODAY_BY_TIME,
-      // 보던 달을 유지한다. 이번 달은 오늘 줄이고 다른 달은 그 달 1일의 줄이다(ADR-038 §2).
       view: today.slice(0, 7) === key ? "/calendar/list" : `/calendar/list/${key}-01`,
     },
   };
@@ -644,6 +719,14 @@ const LIST_DAYS_BEFORE = 14;
 const LIST_DAYS_AFTER = 28;
 /** 화면에 두는 줄 수(약 200일, ADR-038 §2). */
 const LIST_MAX_ROWS = 196;
+/** 월간 표에서 처음에 그리는 주 — 주소의 주 앞 네 주와 뒤 여덟 주(ADR-093 §1). */
+const WEEK_DAYS_BEFORE = 28;
+const WEEK_DAYS_AFTER = 55;
+/** 월간 표에서 한 번에 더하는 날(두 주). */
+const WEEK_STEP_DAYS = 14;
+/** 월간 표에 두는 주(약 반년)와 한 번에 내리는 주(ADR-093 §1). */
+const WEEK_MAX_ROWS = 26;
+const WEEK_TRIM_STEP = 4;
 
 /**
  * 그 날짜 바로 앞의 n일을 날짜 차례로. 계산 범위(1583-9999) 밖은 뺀다 — 범위 끝이면 빈 배열이다.
@@ -690,22 +773,23 @@ function listMonthOf(y, m, today) {
 }
 
 /**
- * 줄이 너무 많으면 보던 줄에서 먼 쪽부터 한 주씩 내린다(ADR-038 §2). 내릴 줄 수를 낸다.
+ * 줄이 너무 많으면 보던 줄에서 먼 쪽부터 한 주씩 내린다(ADR-038 §2). 내릴 줄 수를 낸다. 월간 표는 26주까지 두고 네 주씩 내린다(ADR-093 §1).
  * @param {number} total  그려 둔 줄 수
  * @param {number} topIndex  상단 바 바로 아래 줄의 차례
+ * @param {number} [max]  둘 줄 수 @param {number} [step]  한 번에 내리는 줄 수
  * @returns {{ above: number, below: number }}
  */
-function listTrimOf(total, topIndex) {
+function listTrimOf(total, topIndex, max = LIST_MAX_ROWS, step = LIST_STEP_DAYS) {
   let above = topIndex;
   let below = total - topIndex - 1;
   const cut = { above: 0, below: 0 };
-  while (above + below + 1 > LIST_MAX_ROWS) {
+  while (above + below + 1 > max) {
     if (above >= below) {
-      const n = Math.min(LIST_STEP_DAYS, above);
+      const n = Math.min(step, above);
       above -= n;
       cut.above += n;
     } else {
-      const n = Math.min(LIST_STEP_DAYS, below);
+      const n = Math.min(step, below);
       below -= n;
       cut.below += n;
     }
@@ -893,7 +977,6 @@ function pickerSpotStep(s, dir) {
 // 라우터가 누른 자리를 재 두었다가 새 화면의 같은 컨트롤로 포커스를 돌려준다(routing.js — 전례독서 · 구분 탭 · 검색과 같다).
 
 /** 지금 그려 둔 달 — 달이 바뀌었는지 `commitMonth`가 본다. @type {string | null} */
-let committedMonth = null;
 
 /** 같은 화면 안에서 달이 바뀌면 고정 문구(setTitle) 대신 그 달을 읽힌다 — 전례독서의 announceDay 와 같은 몫. */
 function announceMonth(/** @type {CalendarMonth} */ model) {
@@ -943,8 +1026,8 @@ function commitMonthBar(model, view) {
 // 가므로 상단 바, 달력, 화면의 차례여야 한다. 제목 칸(#page-title)에는 두지 않는다. 그 칸에 `container-type`이 있으면
 // 고정 위치(position: fixed)가 화면이 아니라 그 칸을 기준으로 잡힌다(2026-11-28까지 그랬다).
 
-/** 패널 머리의 그림: 펼침 표시와 ‹ ›. ‹ ›는 작은 화면의 상단 바와 같다(ADR-062 §3). */
-const PICKER_ICON = { down: "m6 9 6 6 6-6", prev: HEADER_ICON_PATHS.stepPrev, next: HEADER_ICON_PATHS.stepNext };
+/** 패널 머리의 ‹ ›. 작은 화면의 상단 바와 같다(ADR-062 §3). */
+const PICKER_ICON = { prev: HEADER_ICON_PATHS.stepPrev, next: HEADER_ICON_PATHS.stepNext };
 
 /**
  * 패널의 상태. `view`는 패널을 연 화면(월간, 목록, 전례독서), `mode`는 지금 단계다. `y`와 `m`은 날 패널과 달 패널이 보이는 해와 달이고, `yearStart`는 해 패널의 첫 해다.
@@ -961,7 +1044,7 @@ let pickerState = null;
 /**
  * 한 번 만들어 두는 패널의 요소와 오버레이 제어기(ADR-032).
  * @type {{
- *   panel: HTMLElement, head: HTMLElement, steps: HTMLElement, title: HTMLButtonElement, heading: HTMLElement,
+ *   panel: HTMLElement, head: HTMLElement, steps: HTMLElement, title: HTMLElement, year: HTMLButtonElement, month: HTMLButtonElement,
  *   prev: HTMLButtonElement, next: HTMLButtonElement, body: HTMLElement, track: HTMLElement,
  *   overlay: { open: (returnFocusEl?: HTMLElement | null) => void, close: () => void, readonly isOpen: boolean },
  * } | null}
@@ -1024,7 +1107,7 @@ function focusInPicker(target) {
 /** 패널의 머리 글을 알린다 — 단계를 바꾸거나 ‹ ›로 옮겼을 때. */
 function announcePicker() {
   if (!picker) return;
-  announce(picker.title.hidden ? picker.heading.dataset.text || "" : picker.title.dataset.text || "");
+  announce(picker.title.dataset.text || "");
 }
 
 /**
@@ -1043,7 +1126,11 @@ function buildPickerDay(c, m, today, view, tab) {
   const label = [c.isToday ? "오늘" : null, `${month}월 ${c.day}일 ${CAL_WEEKDAY_FULL[c.weekday]}`, c.colors.length ? colorNames(c.colors) : null]
     .filter(Boolean).join(", ");
   const a = el("a", {
-    className: cls.join(" "), href: view === "lectionary" && tab ? lectionaryPathOf(c.date, today, tab.office, tab.form) : listPathOf(c.date, today),
+    // 감사성찬례 탭은 그날의 설정 형식이다. 주일과 성탄대축일은 설정과 상관없이 예식문이다(ADR-093 §6)
+    className: cls.join(" "),
+    href: view === "lectionary" && tab
+      ? lectionaryPathOf(c.date, today, tab.office, tab.office === null ? window.appStorage.loadEucharistBodyOn(c.date) : tab.form)
+      : listPathOf(c.date, today),
     "aria-label": label,
     "data-date": c.date, "data-focus-key": DATE_PICKER_FOCUS_KEY,
   });
@@ -1058,8 +1145,8 @@ function buildPickerDay(c, m, today, view, tab) {
 
 /**
  * 전례독서에서 연 달력의 날이 가는 탭과 형식. 달력 한 장에 한 번 읽는다(`buildPickerDays`). 성무일과 탭에서 연 달력은 그날의 같은 탭으로, 보던
- * 형식으로 간다(ADR-060 §1, ADR-059 §1, ADR-068 §1, ADR-071 §1). 감사성찬례 탭에서 연 달력은 감사성찬례 설정의 형식으로 간다. 그날 스위치로 바꾼
- * 형식은 넘기지 않는다(ADR-086 §2). 목록에서 연 달력은 null이다.
+ * 형식으로 간다(ADR-060 §1, ADR-059 §1, ADR-068 §1, ADR-071 §1). 감사성찬례 탭에서 연 달력은 그날의 설정 형식으로 간다(날마다 묻는다,
+ * `buildPickerDay`, ADR-093 §6). 그날 스위치로 바꾼 형식은 넘기지 않는다(ADR-086 §2). 목록에서 연 달력은 null이다.
  * @typedef {{ office: "morning" | "midday" | "evening" | "compline" | null, form: import("../types.js").OfficeForm }} PickerTab
  * @param {PickerView} view @returns {PickerTab | null}
  */
@@ -1169,35 +1256,40 @@ function buildPickerPage(s, spot) {
 }
 
 /**
- * 머리(달이나 해, ‹ ›의 이름과 누를 수 있는지)를 그 쪽에 맞춘다. 머리의 단추 요소는 그대로 두어, 그 단추를 누른 포커스가 사라지지 않는다.
+ * 머리의 해나 달 단추 하나를 고친다. 글이 그대로면 요소를 건드리지 않아 포커스와 누르던 상태가 남는다. 해 단추는 표기가 둘이다(「2027년」, 「27년」).
+ * 짧은 표기는 작은 화면의 상단 바가 좁을 때만 보인다(CSS `.cal-picker-ym.is-short`).
+ * @param {HTMLButtonElement} chip @param {string[]} texts  표기. 첫째가 기본 @param {string} label @param {boolean} pressed
+ */
+function setPickerChip(chip, texts, label, pressed) {
+  if (chip.dataset.texts !== texts.join("|")) {
+    chip.dataset.texts = texts.join("|");
+    clearNode(chip);
+    // 표기가 하나뿐인 단추(달)는 줄이지 않는다
+    texts.forEach((text, i) => chip.appendChild(el("span", {
+      className: texts.length < 2 ? "cal-picker-chip-text" : i ? "cal-picker-chip-short" : "cal-picker-chip-full", "aria-hidden": "true",
+    }, text)));
+  }
+  chip.setAttribute("aria-label", label);
+  chip.setAttribute("aria-pressed", String(pressed));
+}
+
+/**
+ * 머리(해와 달의 두 단추, ‹ ›의 이름과 누를 수 있는지)를 그 쪽에 맞춘다. 머리의 단추 요소는 그대로 두어, 그 단추를 누른 포커스가 사라지지 않는다.
  * @param {PickerState} s @param {PickerPage} shown
  */
 function applyPickerHead(s, shown) {
   const p = picker;
   if (!p) return;
   const { page, labels, spot } = shown;
-  if (s.mode === "day") p.title.setAttribute("aria-label", `${page.title}, 달 고르기`);
-  else if (s.mode === "month") p.title.setAttribute("aria-label", `${page.title}, 해 고르기`);
-  // 해 패널의 머리는 더 올라갈 단계가 없어 글자만 둔다
-  p.title.hidden = s.mode === "year";
-  p.heading.hidden = s.mode !== "year";
-  if (s.mode === "year") {
-    // 해 패널의 머리도 상단 바의 날짜처럼 폭이 모자라면 두 자리 연도로 줄인다(「2016-2027년」, 「16-27년」, ADR-062 §4). 작은 화면에서는 이 글이
-    // 상단 바에 있다(`mountPickerHead`). 패널 안(큰 화면의 팝오버)에서는 줄이지 않는다
-    const range = /^(\d+)-(\d+)년$/.exec(page.title);
-    const yy = (/** @type {string} */ y) => String(Number(y) % 100).padStart(2, "0");
-    const lengths = range ? [page.title, `${yy(range[1])}-${yy(range[2])}년`] : [page.title];
-    clearNode(p.heading);
-    p.heading.dataset.text = page.title;
-    // 보이는 표기는 모두 스크린 리더에서 숨기므로(`buildFitText`) 전체 글을 숨긴 글로 둔다. 이 머리는 이름 있는 단추가 아니다
-    p.heading.appendChild(buildFitText(lengths, lengths, page.title));
-  }
-  else {
-    clearNode(p.title);
-    // 날 패널의 달은 상단 바의 달처럼 폭이 모자라면 「27년 1월」, 「1월」로 줄인다(ADR-062 §4). 작은 화면에서는 이 단추가 상단 바에 있다(`mountPickerHead`)
-    p.title.dataset.text = page.title;
-    p.title.append(s.mode === "day" ? buildFitText(titleDateLengths(spot.y, spot.m), titleDateProbes(spot.y, false)) : page.title, headerIcon(PICKER_ICON.down));
-  }
+  // 머리는 해와 달의 두 단추다(ADR-093 §5). 날 패널과 달 패널은 보이는 쪽의 해와 달이고, 해 패널은 열두 해를 넘겨도 고르던 해와 달이다
+  const y = s.mode === "year" ? s.y : spot.y;
+  const m = s.mode === "day" ? spot.m : s.m;
+  const year = String(y);
+  setPickerChip(p.year, [`${year}년`, `${year.slice(-2)}년`], `${year}년, 해 고르기`, s.mode === "year");
+  setPickerChip(p.month, [`${m}월`], `${m}월, 달 고르기`, s.mode === "month");
+  // 바꾼 단계나 쪽을 알리는 글(`announcePicker`). 해 패널은 열두 해의 범위다
+  p.title.dataset.text = page.title;
+  // 작은 화면에서는 머리가 상단 바에 있다(`mountPickerHead`). 폭이 모자라면 해를 두 자리로 줄인다(views.js `fitDateCell`, ADR-062 §4)
   if (p.title.closest("#page-title")) applyTitleCompactness();
   p.prev.disabled = page.prev === null;
   p.next.disabled = page.next === null;
@@ -1645,13 +1737,14 @@ function ensurePicker() {
   if (picker) return picker;
   const panel = el("div", { className: "cal-picker drop-panel", role: "dialog", "aria-label": "날짜 고르기" });
   panel.hidden = true;
-  const title = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "cal-picker-title" }));
-  const heading = el("span", { className: "cal-picker-title" });
-  heading.hidden = true;
+  // 머리는 해와 달의 두 단추다(ADR-093 §5). 누른 단추가 채워지고 그 단계의 패널을 보인다. 채워진 단추를 다시 누르면 날 패널로 돌아간다
+  const year = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "cal-picker-chip", "data-step": "year", "aria-pressed": "false" }));
+  const month = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "cal-picker-chip", "data-step": "month", "aria-pressed": "false" }));
+  const title = el("span", { className: "cal-picker-title cal-picker-ym" }, year, month);
   const prev = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "cal-picker-step" }, headerIcon(PICKER_ICON.prev)));
   const next = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "cal-picker-step" }, headerIcon(PICKER_ICON.next)));
   const steps = el("span", { className: "cal-picker-steps" }, prev, next);
-  const head = el("div", { className: "cal-picker-head" }, title, heading, steps);
+  const head = el("div", { className: "cal-picker-head" }, title, steps);
   // 패널의 칸은 띠(track) 안에 있다. 넘길 때는 앞뒤 쪽을 띠의 옆에 두고 띠를 미끄러뜨린다(`turnPickerPage`)
   const track = el("div", { className: "cal-picker-track" });
   const body = el("div", { className: "cal-picker-body" }, track);
@@ -1695,7 +1788,7 @@ function ensurePicker() {
       // 미끄러지던 패널은 끝으로 보낸다. 상태와 머리는 이미 넘긴 쪽이다
       settlePickerSlide();
       const active = document.activeElement;
-      const onHead = active === title || active === prev || active === next;
+      const onHead = title.contains(active) || active === prev || active === next;
       mountPickerHead();
       const trigger = pickerState?.trigger;
       if ((onHead || !document.activeElement || document.activeElement === document.body || panel.contains(active)) && trigger?.isConnected) {
@@ -1738,24 +1831,26 @@ function ensurePicker() {
   // 마지막 입력을 적어 둔다. 닫은 뒤 제목 단추의 포커스 테두리는 연 입력이 아니라 이것으로 정한다(`focusInPicker`)
   document.addEventListener("pointerdown", () => { if (overlay.isOpen && pickerState) pickerState.pointer = true; }, true);
   document.addEventListener("keydown", () => { if (overlay.isOpen && pickerState) pickerState.pointer = false; }, true);
-  title.addEventListener("click", () => {
+  // 해 단추는 해 패널, 달 단추는 달 패널을 연다. 채워진 단추를 다시 누르면 날 패널로 돌아간다. 월간에서 연 패널은 날 패널이 없어 달 패널이다(ADR-093 §5)
+  /** @param {"year" | "month"} step */
+  const pickStep = (step) => {
     const s = pickerState;
     if (!s) return;
-    if (s.mode === "day") s.mode = "month";
-    else if (s.mode === "month") {
-      s.mode = "year";
-      s.yearStart = pickerYearStart(s.y);
-    }
+    const floor = s.view === "month" ? "month" : "day";
+    s.mode = s.mode === step ? floor : step;
+    if (s.mode === "year") s.yearStart = pickerYearStart(s.y);
     renderPicker();
     focusInPicker(pickerFocusTarget());
     announcePicker();
-  });
+  };
+  year.addEventListener("click", () => pickStep("year"));
+  month.addEventListener("click", () => pickStep("month"));
   prev.addEventListener("click", () => stepPicker(-1));
   next.addEventListener("click", () => stepPicker(1));
   // 패널을 좌우로 끌면 패널이 따라 움직이고, 손을 떼면 ‹ ›처럼 넘어간다(사용자 결정 2026-12-02, ADR-058 §3)
   dragPickerPages(panel);
   // 머리의 포커스를 기억한다. 문서에서 빠지며 잃은 포커스(blur가 오더라도 그 뒤 연결이 끊겨 있다)는 지우지 않는다
-  for (const b of [title, prev, next]) {
+  for (const b of [year, month, prev, next]) {
     b.addEventListener("focus", () => { pickerHeadFocus = b; });
     b.addEventListener("blur", () => {
       // 문서에서 빠지며 온 blur 뒤 같은 작업 안에서 새 줄에 다시 넣고 포커스를 돌려줬으면(`mountPickerHead`) 지우지 않는다
@@ -1814,7 +1909,7 @@ function ensurePicker() {
     if (searchBar) follow.observe(searchBar);
     if (headerNav) follow.observe(headerNav);
   }
-  picker = { panel, head, steps, title, heading, prev, next, body, track, overlay };
+  picker = { panel, head, steps, title, year, month, prev, next, body, track, overlay };
   return picker;
 }
 
@@ -1837,7 +1932,7 @@ function mountPickerHead() {
   };
   if (p.overlay.isOpen && !window.matchMedia(LARGE_LAYOUT_QUERY).matches && cell) {
     const moved = p.title.parentElement !== cell || p.prev.parentElement !== cell;
-    if (moved) cell.append(p.title, p.heading, p.prev, p.next);
+    if (moved) cell.append(p.title, p.prev, p.next);
     // Already in place (the bar's observer firing after `adoptPickerTrigger` did the move): nothing to fit again.
     if (moved) applyTitleCompactness();
     giveBack();
@@ -1845,13 +1940,10 @@ function mountPickerHead() {
   }
   const wasInBar = p.title.parentElement !== p.head;
   if (wasInBar) {
-    p.head.prepend(p.title, p.heading);
-    // 상단 바에서 줄인 표기(「1월」)와 고정한 폭(views.js `fitDateCell`, ADR-085 §2)을 패널 안에서는 쓰지 않는다. 패널 안의 머리는 줄이지 않는다
-    // (큰 화면의 팝오버와 같다)
+    p.head.prepend(p.title);
+    // 상단 바에서 줄인 해(「27년」, views.js `fitDateCell`)를 패널 안에서는 쓰지 않는다. 패널 안의 머리는 줄이지 않는다(큰 화면의 팝오버와 같다)
     p.title.style.minWidth = "";
-    for (const holder of [...p.title.querySelectorAll(".fit-text"), ...p.heading.querySelectorAll(".fit-text")]) {
-      if (holder instanceof HTMLElement) { holder.dataset.len = "0"; holder.style.minWidth = ""; }
-    }
+    p.title.classList.remove("is-short");
   }
   if (p.prev.parentElement !== p.steps) p.steps.append(p.prev, p.next);
   // 열린 채 상단 바가 날짜 줄이 아닌 화면(실패 화면)으로 바뀌었으면 머리는 패널 안에 보인다(CSS). 거기서 포커스를 돌려준다
@@ -1952,72 +2044,287 @@ function buildDots(colors) {
   return dots;
 }
 
-/** @param {CalendarCell} cell */
-function buildCell(cell) {
-  const td = el("td", {});
+/**
+ * 월간 표의 칸(ADR-093 §2). 칸 전체가 그날 전례독서로 가는 링크다(§3). 위에서부터 날짜와 그 오른쪽의 색 점, 이름, 다른 성인 한 줄, 감사성찬례의
+ * 장절이다. 제목의 달이 아닌 날은 흐리게 그린다(`cal-cell--out`, 스크롤하면 `dimOutsideMonth`가 고친다).
+ * @param {WeekCell} cell @param {string} month  제목의 달 "YYYY-MM"
+ */
+function buildWeekCell(cell, month) {
   const cls = ["cal-cell"];
-  if (!cell.inMonth) cls.push("cal-cell--out");
+  if (cell.month !== month) cls.push("cal-cell--out");
   if (cell.isToday) cls.push("cal-cell--today");
   const inner = cell.href
-    ? el("a", { className: cls.join(" "), href: cell.href, "aria-label": cell.label })
-    : el("span", { className: cls.join(" ") });
+    ? el("a", { className: cls.join(" "), href: cell.href, "aria-label": cell.label, "data-date": cell.date, "data-month": cell.month })
+    : el("span", { className: cls.join(" "), "data-month": cell.month });
   if (cell.href && cell.isToday) inner.setAttribute("aria-current", "date");
-  inner.appendChild(el("span", { className: "cal-date" }, String(cell.day)));
-  if (cell.colors.length) inner.appendChild(buildDots(cell.colors));
-  // 앞뒤 달의 칸은 이름을 싣지 않는다 — 그 달 화면에서 본다(링크 이름에는 남는다).
+  const head = el("span", { className: "cal-cell-head" });
+  head.appendChild(el("span", { className: "cal-date" }, cell.dateText));
+  if (cell.colors.length) head.appendChild(buildDots(cell.colors));
+  inner.appendChild(head);
   // 전례년 첫날 표지는 칸 폭에 맞게 주기만(「나해」) — 「나해 시작」 전체는 title · 링크 이름 · 목록 줄에.
-  if (cell.inMonth && cell.yearStart) inner.appendChild(el("span", { className: "cal-mark", title: cell.yearStart }, cell.cycle || cell.yearStart));
-  if (cell.inMonth && cell.cellName) {
+  if (cell.yearStart) inner.appendChild(el("span", { className: "cal-mark", title: cell.yearStart }, cell.cycle || cell.yearStart));
+  if (cell.cellName) {
     const name = el("span", { className: "cal-name" }, cell.cellName);
     if (cell.cellTitle && cell.cellTitle !== cell.cellName) name.setAttribute("title", cell.cellTitle);
     inner.appendChild(name);
   }
-  td.appendChild(inner);
-  return td;
-}
-
-/** @param {CalendarMonth} model */
-function buildMonthTable(model) {
-  const table = el("table", { className: "cal-grid" });
-  table.appendChild(el("caption", { className: "sr-only" }, `${model.title} ${PAGE_TITLE}`));
-  const thead = el("thead", {});
-  const hr = el("tr", {});
-  WEEKDAY_KO.forEach((w, i) => hr.appendChild(el("th", { scope: "col", abbr: CAL_WEEKDAY_FULL[i] }, w)));
-  thead.appendChild(hr);
-  table.appendChild(thead);
-  const tbody = el("tbody", {});
-  for (const week of model.weeks) {
-    const tr = el("tr", {});
-    for (const cell of week) tr.appendChild(buildCell(cell));
-    tbody.appendChild(tr);
+  // 다른 성인은 한 줄이고 넘치면 줄임표다. 다 적은 글은 링크 이름에 있다
+  if (cell.saints.length) inner.appendChild(el("span", { className: "cal-others" }, cell.saints.join(" · ")));
+  if (cell.readings.length) {
+    const box = el("span", { className: "cal-readings" });
+    for (const r of cell.readings) {
+      const one = el("span", { className: "cal-reading" });
+      if (r.note) one.appendChild(el("span", { className: "cal-reading-note" }, r.note));
+      // 장절 하나는 중간에서 줄을 바꾸지 않는다(목록 줄과 같다). 가운뎃점은 앞 장절에 붙인다
+      r.refs.forEach((ref, i) => {
+        const item = el("span", { className: "cal-row-ref" }, ref);
+        if (i < r.refs.length - 1) {
+          item.appendChild(el("span", { className: "cal-row-sep", "aria-hidden": "true" }, "\u00A0·"));
+          one.append(item, " ");
+        } else one.appendChild(item);
+      });
+      box.appendChild(one);
+    }
+    inner.appendChild(box);
   }
-  table.appendChild(tbody);
-  return table;
+  return inner;
 }
 
 /**
- * Commit the month view — synchronous, called only after the preload resolved and the route is still current.
- * @param {CalendarMonth} model
+ * 월간 표의 한 주(ADR-093 §1). `data-date`는 그 주의 일요일이고 `data-last`는 그 주에서 그린 마지막 날(계산 범위 끝 주는 범위 안의 끝날)이다. 높이는
+ * 그 주에서 가장 긴 칸이다(CSS 격자의 한 줄).
+ * @param {WeekCell[]} cells @param {string} month  제목의 달
  */
-function commitMonth(model) {
-  stopList?.();
-  commitLiturgicalTitle("calendar");   // 문서 제목(views.js)
-  commitMonthBar(model, "month");
-  clearNode($app);
-  const root = el("div", { className: "calendar" });
-  root.appendChild(buildMonthTable(model));
-  // 표를 좌우로 쓸어넘기면 상단 바의 ‹ ›와 같은 주소로 간다(2026-12-02, ADR-038 §2). 계산 범위의 끝에서는 ‹ ›처럼 옮기지 않는다
-  onSwipeStep(root, (dir) => {
-    const href = dir < 0 ? model.hrefs.prev : model.hrefs.next;
+function buildWeekRow(cells, month) {
+  const li = el("li", { className: "cal-week-row", "data-date": cells[0].date });
+  const inRange = cells.filter((c) => c.href);
+  li.dataset.last = (inRange[inRange.length - 1] ?? cells[6]).date;
+  for (const cell of cells) li.appendChild(buildWeekCell(cell, month));
+  return li;
+}
+
+/**
+ * 월간 표에 주를 맨 앞이나 맨 뒤에 더한다(ADR-093 §1). 받은 날짜의 일요일마다 한 주이고, 이미 그린 주는 건너뛴다.
+ * @param {ListView} list
+ * @param {string[]} dates  날짜 차례
+ * @param {boolean} atStart
+ */
+function addWeekRows(list, dates, atStart) {
+  const rows = /** @type {HTMLElement} */ (list.root.querySelector(".cal-week-rows"));
+  /** @type {string[]} */
+  const sundays = [];
+  for (const date of dates) {
+    const sunday = gridDate(date, -dayOfWeek(date));
+    if (sundays[sundays.length - 1] !== sunday) sundays.push(sunday);
+  }
+  for (const sunday of atStart ? [...sundays].reverse() : sundays) {
+    if (rows.querySelector(`:scope > li[data-date="${sunday}"]`)) continue;
+    const li = buildWeekRow(/** @type {(s: string) => WeekCell[]} */ (list.weekOf)(sunday), list.month);
+    if (atStart) rows.prepend(li);
+    else rows.append(li);
+  }
+  if (!dates.length) return;
+  if (atStart) list.first = dates[0];
+  else list.last = dates[dates.length - 1];
+}
+
+/**
+ * 제목의 달이 아닌 날을 흐리게 그린다(ADR-093 §1). 제목의 달이 바뀔 때마다 칸의 표시를 고친다.
+ * @param {HTMLElement} root @param {string} month  "YYYY-MM"
+ */
+function dimOutsideMonth(root, month) {
+  for (const cell of root.querySelectorAll(".cal-week-row > .cal-cell")) {
+    if (!(cell instanceof HTMLElement)) continue;
+    const out = cell.dataset.month !== month;
+    if (cell.classList.contains("cal-cell--out") !== out) cell.classList.toggle("cal-cell--out", out);
+  }
+}
+
+/**
+ * 화면에 가장 많이 보이는 달(ADR-093 §1). 요일 머리 아래에서 화면 아래 끝까지 보이는 주마다, 그 주가 보이는 비율만큼 그 주의 날을 달마다 센다(`mostVisibleMonth`).
+ * @param {HTMLElement} root
+ */
+function visibleMonthOf(root) {
+  const top = barBottom() + weekHeadHeight(root);
+  const bottom = window.innerHeight;
+  /** @type {{ months: string[], seen: number }[]} */
+  const rows = [];
+  for (const li of root.querySelectorAll("li.cal-week-row")) {
+    const box = li.getBoundingClientRect();
+    if (box.bottom <= top) continue;
+    if (box.top >= bottom) break;
+    const seen = box.height > 0 ? (Math.min(box.bottom, bottom) - Math.max(box.top, top)) / box.height : 0;
+    rows.push({ months: [...li.children].map((c) => (c instanceof HTMLElement ? c.dataset.month ?? "" : "")).filter(Boolean), seen });
+  }
+  return mostVisibleMonth(rows);
+}
+
+/**
+ * 월간 표의 제목 달을 화면에 가장 많이 보이는 달로 맞춘다(ADR-093 §1). 상단 바의 달과 문서 제목을 바꾸고, 그 달이 아닌 날을 흐리게 그린다. 주소는
+ * 스크롤이 멈춘 뒤에 바꾼다(`saveTopMonth`).
+ * @param {ListView} list
+ */
+function followVisibleMonth(list) {
+  const ym = visibleMonthOf(list.root);
+  if (!ym || ym === list.month) return;
+  list.month = ym;
+  const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(`${ym}-01`));
+  const model = monthBarOf(p.y, p.m, list.today);
+  updateMonthBar(model, "month");
+  document.title = `${model.title} ${PAGE_TITLE} — ${window.appHelpers.APP_NAME}`;
+  dimOutsideMonth(list.root, ym);
+}
+
+/**
+ * 제목의 달이 바뀌었으면 주소에 남긴다(ADR-093 §1, `/calendar/YYYY-MM`, 이번 달은 `/calendar`). 방문 기록을 늘리지 않는다(`replaceListAddress`).
+ * @param {ListView} list
+ */
+function saveTopMonth(list) {
+  // 맨 위 주의 일요일도 이 기록에 남겨, 뒤로 가기와 새로 고침이 그 주로 돌아온다(`commitWeeks`). 주소의 형식은 그대로다(ADR-093 §1)
+  const week = rowUnderBar(list.root)?.dataset.date ?? null;
+  const state = history.state && typeof history.state === "object" ? history.state : {};
+  if (list.month === list.top && week === state.calWeek) return;
+  // 주만 바뀌었으면 주소는 그대로 둔다. 연 주소(이번 달의 `/calendar/YYYY-MM`)를 독자가 스크롤하기 전에 고쳐 쓰지 않는다
+  const moved = list.month !== list.top;
+  list.top = list.month;
+  const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(`${list.month}-01`));
+  const path = moved ? monthPathOf(p.y, p.m, todayKey(new Date())) : location.pathname + location.search;
+  history.replaceState({ ...state, calWeek: week }, "", path);
+  if (!moved) return;
+  window.tabHistory?.recordPath(path);
+  window.tabHistory?.rememberCalendarView();
+}
+
+// ── 월간 표의 미리 보기(ADR-093 §3) ──
+// 마우스를 칸에 올리고 잠깐 두거나 키보드로 칸에 초점을 두면, 칸 옆에 그날의 목록 줄을 작은 창으로 보인다. 창은 하나를 만들어 두고 다시 쓴다.
+// 마우스를 칸에서 창으로 옮겨도 닫히지 않고, 칸과 창을 모두 벗어나거나 초점이 떠나거나 Esc를 누르면 닫힌다(WCAG 1.4.13). 손가락으로는 열지 않는다.
+
+/** 마우스를 올린 뒤 창을 열기까지(ms). 칸 위를 지나가기만 하면 열지 않는다. */
+const PEEK_OPEN_MS = 300;
+/** 마우스가 칸이나 창을 벗어난 뒤 닫기까지(ms). 칸에서 창으로 옮겨 가는 동안 닫히지 않게 한다. */
+const PEEK_CLOSE_MS = 150;
+/** 창과 화면 가장자리, 요일 머리 사이(px). 창은 칸에 붙여 두어 마우스가 칸에서 바로 창으로 들어간다(WCAG 1.4.13). */
+const PEEK_GAP_PX = 8;
+
+/**
+ * 월간 표에 미리 보기를 단다. 창은 표의 루트 안에 하나를 두고 화면에 고정한 자리에 그린다(스크롤하면 칸을 따라 옮긴다).
+ * @param {ListView} list
+ * @param {AbortSignal} signal  표를 다시 그리거나 다른 화면으로 가면 풀린다
+ */
+function attachPeek(list, signal) {
+  const { root } = list;
+  const peek = el("div", { className: "cal-peek", id: "cal-peek", role: "tooltip" });
+  peek.hidden = true;
+  root.appendChild(peek);
+  const hoverable = window.matchMedia("(hover: hover)");
+  /** @type {HTMLElement | null} */
+  let shownFor = null;
+  let openTimer = 0;
+  let closeTimer = 0;
+  /** Esc로 닫은 칸. 마우스와 초점이 그 칸을 떠나기 전에는 다시 열지 않는다. @type {HTMLElement | null} */
+  let dismissed = null;
+
+  const place = () => {
+    if (!shownFor || peek.hidden) return;
+    const cell = shownFor.getBoundingClientRect();
+    const box = peek.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    const top = barBottom() + weekHeadHeight(root);
+    // 칸에 붙인다. 띄우면 그 틈이 이웃 칸 위라 마우스가 창으로 가는 길에 이웃 칸의 창으로 바뀐다
+    let left = cell.right - 1;
+    if (left + box.width > vw - PEEK_GAP_PX) left = cell.left + 1 - box.width;
+    left = Math.max(PEEK_GAP_PX, left);
+    let y = Math.max(cell.top, top + PEEK_GAP_PX);
+    if (y + box.height > window.innerHeight - PEEK_GAP_PX) y = Math.max(top + PEEK_GAP_PX, window.innerHeight - PEEK_GAP_PX - box.height);
+    peek.style.left = `${Math.round(left)}px`;
+    peek.style.top = `${Math.round(y)}px`;
+  };
+  const hide = () => {
+    clearTimeout(openTimer);
+    clearTimeout(closeTimer);
+    if (shownFor) shownFor.removeAttribute("aria-describedby");
+    shownFor = null;
+    peek.hidden = true;
+    clearNode(peek);
+  };
+  /** @param {HTMLElement} cell */
+  const show = (cell) => {
+    clearTimeout(openTimer);
+    clearTimeout(closeTimer);
+    if (shownFor === cell || cell === dismissed || !cell.isConnected) return;
+    const row = cell.dataset.date ? list.rowOf(cell.dataset.date) : null;
+    if (!row) {
+      hide();
+      return;
+    }
+    if (shownFor) shownFor.removeAttribute("aria-describedby");
+    clearNode(peek);
+    const body = el("div", { className: rowClassOf(row).join(" ") });
+    fillRow(body, row);
+    peek.appendChild(body);
+    peek.hidden = false;
+    shownFor = cell;
+    cell.setAttribute("aria-describedby", peek.id);
+    place();
+  };
+  const cellOf = (/** @type {EventTarget | null} */ t) => (t instanceof Element ? t.closest(".cal-week-row > a.cal-cell") : null);
+  root.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse" || !hoverable.matches) return;
+    const cell = cellOf(e.target);
+    if (!(cell instanceof HTMLElement)) return;
+    clearTimeout(closeTimer);
+    if (cell === shownFor) return;
+    clearTimeout(openTimer);
+    // 창이 열린 동안 다른 칸으로 옮기면 잠깐 기다린다. 그사이 마우스가 창에 들어가면 바꾸지 않는다
+    openTimer = window.setTimeout(() => show(cell), shownFor ? PEEK_CLOSE_MS : PEEK_OPEN_MS);
+  }, { signal });
+  root.addEventListener("pointerout", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+    const from = cellOf(e.target);
+    if (from && from === dismissed && !(to && from.contains(to))) dismissed = null;
+    // 칸에서 창으로, 창에서 칸으로 옮기는 동안은 닫지 않는다
+    if (to && (peek.contains(to) || (shownFor && shownFor.contains(to)))) return;
+    clearTimeout(openTimer);
+    if (!shownFor || shownFor.contains(document.activeElement)) return;
+    clearTimeout(closeTimer);
+    closeTimer = window.setTimeout(hide, PEEK_CLOSE_MS);
+  }, { signal });
+  peek.addEventListener("pointerover", () => {
+    clearTimeout(closeTimer);
+    clearTimeout(openTimer);
+  }, { signal });
+  // 창을 누르면 칸과 같이 그날의 전례독서로 간다
+  peek.addEventListener("click", () => {
+    const href = shownFor?.getAttribute("href");
+    hide();
     if (href) window.navigate(href);
-  });
-  $app.appendChild(root);
-  // 달이 바뀌면 새 달은 맨 위부터 — 달 이동은 스크롤해도 보이는 머리에 있어 읽던 자리에서 누른다(전례독서의 날짜 이동과 같다).
-  // 뒤로 가기와 탭 전환은 이 뒤에 떠날 때의 스크롤을 되살린다(tab-history.js onRouteEnd).
-  const monthKey = `${model.year}-${model.month}`;
-  if (monthKey !== committedMonth && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
-  committedMonth = monthKey;
-  announceMonth(model);
+  }, { signal });
+  root.addEventListener("focusin", (e) => {
+    const cell = cellOf(e.target);
+    if (!(cell instanceof HTMLElement)) return;
+    // 키보드로 옮긴 초점에만 연다. 누른 칸은 곧 다른 화면으로 간다
+    if (!cell.matches(":focus-visible")) return;
+    show(cell);
+  }, { signal });
+  root.addEventListener("focusout", (e) => {
+    const cell = cellOf(e.target);
+    if (cell === dismissed) dismissed = null;
+    if (cell && cell === shownFor && !(e.relatedTarget instanceof Element && peek.contains(e.relatedTarget))) hide();
+  }, { signal });
+  // Esc는 창만 닫고 초점과 마우스는 그 자리에 둔다(WCAG 1.4.13). 앱 전체의 Esc 처리(app.js)보다 먼저 받는다
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !shownFor) return;
+    // 다른 곳(검색 창, 날짜 고르기)에 초점이 있으면 그곳의 Esc다
+    const active = document.activeElement;
+    if (active && active !== document.body && !root.contains(active)) return;
+    dismissed = shownFor;
+    hide();
+    e.stopPropagation();
+  }, { capture: true, signal });
+  window.addEventListener("scroll", () => { if (shownFor) requestAnimationFrame(place); }, { passive: true, signal });
+  window.addEventListener("resize", hide, { passive: true, signal });
+  signal.addEventListener("abort", hide);
 }
 
 /** 대재일, 소재일, 기도 주간. 없으면 null. @param {ListRow} row */
@@ -2048,25 +2355,32 @@ function buildRowReadings(readings) {
         refs.append(item, " ");
       } else refs.appendChild(item);
     });
-    box.append(name, refs);
+    // 이름과 장절의 묶음. 좁은 줄에서는 묶음이 없는 것처럼 두 열의 격자에 놓이고(CSS `display: contents`), 큰 화면의 넓은 줄에서는 묶음마다 한 칸이다(ADR-093 §4)
+    box.appendChild(el("span", { className: "cal-row-reading" }, name, refs));
   }
   return box;
 }
 
-/** 줄 전체가 그날 전례독서로 가는 링크다(ADR-060 §2). @param {ListRow} row */
-function buildRow(row) {
+/** 줄의 클래스 — 등급과 오늘. @param {ListRow} row @returns {string[]} */
+function rowClassOf(row) {
   const cls = ["cal-row"];
   if (row.level) cls.push(`cal-row--${row.level}`);
   if (row.isToday) cls.push("cal-row--today");
-  const a = el("a", { className: cls.join(" "), href: row.href, "aria-label": row.label });
-  if (row.isToday) a.setAttribute("aria-current", "date");
+  return cls;
+}
+
+/**
+ * 줄의 내용(날짜 칸과 글 칸)을 채운다. 목록의 줄(`buildRow`)과 월간 표의 미리 보기(`attachPeek`)가 같이 쓴다.
+ * @param {HTMLElement} box @param {ListRow} row
+ */
+function fillRow(box, row) {
   const date = el("span", { className: "cal-row-date" });
   date.appendChild(el("span", { className: "cal-row-day" }, String(row.day)));
   const colors = el("span", { className: "cal-row-colors", "aria-hidden": "true" });
   for (const color of row.colors) colors.appendChild(el("span", { className: `cal-row-bar lit-swatch lit-swatch--${color.code}` }));
   date.appendChild(colors);
   date.appendChild(el("span", { className: "cal-row-weekday" }, row.weekday));
-  a.appendChild(date);
+  box.appendChild(date);
   const body = el("span", { className: "cal-row-body" });
   if (row.title) body.appendChild(el("span", { className: "cal-row-title" }, row.title));
   // 성인의 설명은 제목 바로 아래, 소재일과 축성일 줄보다 먼저다(사용자 결정 2026-11-27). 그다음이 사계재다(사용자 결정 2026-12-02)
@@ -2077,7 +2391,14 @@ function buildRow(row) {
   if (meta) body.appendChild(meta);
   for (const line of row.lines) body.appendChild(el("span", { className: "cal-row-line" }, line));
   if (row.readings.length) body.appendChild(buildRowReadings(row.readings));
-  a.appendChild(body);
+  box.appendChild(body);
+}
+
+/** 줄 전체가 그날 전례독서로 가는 링크다(ADR-060 §2). @param {ListRow} row */
+function buildRow(row) {
+  const a = el("a", { className: rowClassOf(row).join(" "), href: row.href, "aria-label": row.label });
+  if (row.isToday) a.setAttribute("aria-current", "date");
+  fillRow(a, row);
   const li = el("li", { "data-date": row.date, "data-week": row.week });
   if (row.isSunday) li.dataset.sunday = "";
   li.appendChild(a);
@@ -2257,7 +2578,7 @@ function trimList(list) {
   const rows = /** @type {HTMLElement[]} */ (Array.from(list.root.querySelectorAll("li[data-date]")));
   const top = rows.indexOf(/** @type {HTMLElement} */ (rowUnderBar(list.root)));
   if (top < 0) return false;
-  const cut = listTrimOf(rows.length, top);
+  const cut = list.kind === "weeks" ? listTrimOf(rows.length, top, WEEK_MAX_ROWS, WEEK_TRIM_STEP) : listTrimOf(rows.length, top);
   if (!cut.above && !cut.below) return false;
   const focused = rows.findIndex((li) => li.contains(document.activeElement));
   const above = focused >= 0 && focused < top ? Math.min(cut.above, focused) : cut.above;
@@ -2270,7 +2591,9 @@ function trimList(list) {
     for (const section of list.root.querySelectorAll("section")) if (!section.querySelector("li[data-date]")) section.remove();
   });
   list.first = rows[above].dataset.date ?? list.first;
-  list.last = rows[rows.length - 1 - below].dataset.date ?? list.last;
+  // 월간 표의 주는 그 주에서 그린 마지막 날(`data-last`)이 끝날이다
+  const lastRow = rows[rows.length - 1 - below];
+  list.last = lastRow.dataset.last ?? lastRow.dataset.date ?? list.last;
   return above + below > 0;
 }
 
@@ -2280,16 +2603,16 @@ let activeList = null;
 /**
  * 스크롤을 따라 상단 바를 고친다. 다시 그리지 않고 글자와 주소만 바꿔, 누르던 단추와 포커스를 잃지 않는다. 계산 범위 끝에서는 단추가 자리만 남으므로
  * 통째로 다시 그린다. 라우터를 거치지 않으므로 포커스는 여기서 돌려준다. 사라진 단추에 있었으면 「오늘」로 간다(WCAG 2.4.3).
- * @param {ListMonth} model
+ * @param {ListMonth | CalendarMonth} model @param {"month" | "list"} [view]
  */
-function updateMonthBar(model) {
+function updateMonthBar(model, view = "list") {
   const bar = _$("page-title");
   const prev = bar.querySelector('a[data-focus-key="prev"]');
   const next = bar.querySelector('a[data-focus-key="next"]');
   if (!prev !== !model.hrefs.prev || !next !== !model.hrefs.next) {
     const active = document.activeElement;
     const spot = active && focusSpotOf(active, new Event("scroll"), null);
-    commitMonthBar(model, "list");
+    commitMonthBar(model, view);
     restoreFocusSpot(spot, null);
     return;
   }
@@ -2306,7 +2629,7 @@ function updateMonthBar(model) {
     applyTitleCompactness();
   }
   const trigger = bar.querySelector(".cal-picker-trigger");
-  if (trigger instanceof HTMLElement) setPickerTrigger(trigger, model, "list");
+  if (trigger instanceof HTMLElement) setPickerTrigger(trigger, model, view);
   if (model.hrefs.prev) prev?.setAttribute("href", model.hrefs.prev);
   if (model.hrefs.next) next?.setAttribute("href", model.hrefs.next);
   bar.querySelector("a.title-view-btn")?.setAttribute("href", model.hrefs.view);
@@ -2452,6 +2775,7 @@ let stopList = null;
  * 어느 브라우저에서나 멈춘 뒤에 한다. 멈춘 뒤에는 맨 위 줄을 주소에 남긴다. 데스크톱에서 상단 바가 접히는 동안에는 맨 위 줄이 달라 보이지만, 스크롤 고정이
  * 프레임마다 스크롤 값을 고쳐 스크롤 이벤트가 이어지므로 멈춤 판단은 접힌 뒤 줄을 다시 맞춘 다음에 실행된다(`scrollToRow`).
  * @param {ListView} list
+ * @returns {AbortSignal}  목록을 멈추면 풀린다
  */
 function startListScroll(list) {
   const { root, above, below } = list;
@@ -2487,6 +2811,8 @@ function startListScroll(list) {
   let cutY = null;
   /** 마우스나 펜의 단추를 누르고 있는가. 스크롤 막대를 잡고 있는 동안에는 맞추지 않는다. */
   let pressing = false;
+  /** 그린 뒤 독자가 스크롤한 적이 있는가. 월간 표의 제목 달은 그 뒤에만 보이는 달을 따른다(ADR-093 §1). */
+  let readerMoved = false;
   /** 마지막 입력 뒤에 포커스를 받은 목록 안의 요소. 그 입력(Tab)이 옮긴 포커스다(`snapTop`). @type {Element | null} */
   let focusMoved = null;
 
@@ -2495,22 +2821,26 @@ function startListScroll(list) {
     observer.unobserve(edge);
     observer.observe(edge);
   };
+  // 월간 표는 주마다 한 줄이라 두 주씩 더한다(ADR-093 §1)
+  const weeks = list.kind === "weeks";
+  const step = weeks ? WEEK_STEP_DAYS : LIST_STEP_DAYS;
+  const addRows = weeks ? addWeekRows : addListRows;
   const growBelow = () => {
-    const dates = listDatesAfter(list.last, LIST_STEP_DAYS);
+    const dates = listDatesAfter(list.last, step);
     if (!dates.length) {
       observer.unobserve(below);
       return;
     }
-    addListRows(list, dates, false);
+    addRows(list, dates, false);
     observeAgain(below);
   };
   const growAbove = () => {
-    const dates = listDatesBefore(list.first, LIST_STEP_DAYS);
+    const dates = listDatesBefore(list.first, step);
     if (!dates.length) {
       observer.unobserve(above);
       return;
     }
-    shiftRest(() => keepRowInPlace(root, () => addListRows(list, dates, true)));
+    shiftRest(() => keepRowInPlace(root, () => addRows(list, dates, true)));
     observeAgain(above);
   };
   /**
@@ -2544,7 +2874,7 @@ function startListScroll(list) {
       stop();
       return;
     }
-    if (!list.isStale()) saveTopRow(list);
+    if (!list.isStale()) (weeks ? saveTopMonth : saveTopRow)(list);
   };
   /**
    * 독자가 스크롤을 멈추면 맨 위 줄을 고정된 주간 라벨 바로 아래에 맞춘다(ADR-060 §2 「스크롤이 멈추면」). 줄이 라벨에 반쯤 가린 채 남으면 보이는
@@ -2672,6 +3002,7 @@ function startListScroll(list) {
     if (input && (touching || (input === "drag" && pressing) || lastScrollAt - inputAt < LIST_INPUT_MS)) {
       if (!readerScroll && snapTo !== null) cutY = lastY;   // 맞추는 스크롤을 끊었다
       readerScroll = input;
+      readerMoved = true;
     } else if (!readerScroll && snapTo === null) restY = window.scrollY;   // 앱이 옮긴 스크롤
     lastY = window.scrollY;
     armSettle();
@@ -2679,7 +3010,10 @@ function startListScroll(list) {
       frame = 0;
       if (root.isConnected) {
         holdForWidth();   // 상단 바의 달을 고르기 전에. 폭이 바뀐 뒤 resize보다 먼저 온 프레임이면 여기서 되살린다
-        followTopMonth(list);
+        // 월간 표의 제목 달은 독자가 스크롤한 뒤에만 따라간다. 처음 그린 자리(주소의 달 1일이 있는 주)에서는 다음 달이 더 많이 보여도 주소의 달이다.
+        // 그러지 않으면 높은 화면에서 ‹로 앞 달을 열어도 곧 다음 달로 돌아가 앞으로 갈 수 없다(요구사항 리뷰 2026-12-23)
+        if (!weeks) followTopMonth(list);
+        else if (readerMoved) followVisibleMonth(list);
         markStuckWeek(root);
       }
     });
@@ -2785,6 +3119,7 @@ function startListScroll(list) {
   observer.observe(above);
   observer.observe(below);
   stopList = stop;
+  return signal;
 }
 
 /**
@@ -2824,13 +3159,85 @@ function drawList(anchor, today, rowOf, isStale) {
   $app.appendChild(root);
   const dates = [...listDatesBefore(anchor, LIST_DAYS_BEFORE), anchor, ...listDatesAfter(anchor, LIST_DAYS_AFTER)];
   /** @type {ListView} */
-  const list = { root, above, below, first: dates[0], last: anchor, month: anchor.slice(0, 7), today, top: anchor, rowOf, isStale };
+  const list = { kind: /** @type {const} */ ("list"), root, above, below, first: dates[0], last: anchor, month: anchor.slice(0, 7), today, top: anchor, rowOf, isStale };
   addListRows(list, dates, false);
   activeList = list;
-  committedMonth = null;   // 월간으로 돌아가면 맨 위부터다
   scrollToRow(anchor);
   startListScroll(list);
   return list;
+}
+
+/**
+ * 그날의 목록 줄을 만드는 함수(ADR-060 §2). 목록과 월간 표(칸의 독서와 미리 보기, ADR-093 §2, §3)가 같이 쓴다. 캘린더 묶음과 독서 묶음을 받은 뒤에 부른다.
+ * @param {string} today  "YYYY-MM-DD"
+ * @returns {(date: string) => ListRow | null}
+ */
+function listRowOn(today) {
+  return (date) => {
+    const resolved = resolveDate(date);
+    const m = resolved && lectionaryModelOf(resolved, { obs: null, track: null, set: null, collect: null });
+    if (!m) return null;
+    const sundayDate = addDays(date, -dayOfWeek(date));
+    const resolveIn = (/** @type {string | null} */ d) => (d === date ? resolved : (d !== null && isComputableDate(d) ? resolveDate(d) : null));
+    const sundayOf = () => resolveIn(sundayDate);
+    const mondayOf = () => resolveIn(sundayDate !== null ? addDays(sundayDate, 1) : null);
+    // 그날 따로 드리는 다른 감사성찬례는 그 전례일을 처음 연 화면의 독서다(ADR-060 §2). 12.25와 성 토요일에만 있다
+    const more = otherEucharistIdsOf(m).flatMap((obs) => lectionaryModelOf(resolved, { obs, track: null, set: null, collect: null }) || []);
+    // 줄을 더할 때마다 다시 본다. 처음에 받지 못한 표를 뒤에서 받았으면 그 뒤에 더하는 줄부터 싣는다
+    return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf), isOfficeLoaded() ? findOffice(date) : null, more);
+  };
+}
+
+/**
+ * 큰 화면의 월간 표를 그 달 1일이 있는 주가 요일 머리 바로 아래에 오게 새로 그리고 이어 붙이기를 시작한다(ADR-093 §1). 목록과 같은 스크롤 장치다
+ * (`startListScroll`). 상단 바의 달은 화면에 가장 많이 보이는 달을 따르고, 스크롤이 멈추면 그 달을 주소에 남긴다.
+ * @param {CalendarMonth} model  주소의 달
+ * @param {string} today  "YYYY-MM-DD"
+ * @param {(date: string) => ListRow | null} rowOf  독서 묶음을 받지 못했으면 늘 null이다
+ * @param {() => boolean} isStale
+ */
+function commitWeeks(model, today, rowOf, isStale) {
+  stopList?.();
+  commitLiturgicalTitle("calendar");   // 문서 제목(views.js)
+  commitMonthBar(model, "month");
+  clearNode($app);
+  const key = `${String(model.year).padStart(4, "0")}-${String(model.month).padStart(2, "0")}`;
+  const root = el("div", { className: "calendar cal-weeks" });
+  const above = el("div", { "aria-hidden": "true" });
+  const below = el("div", { "aria-hidden": "true" });
+  // 요일 머리는 상단 바 아래에 고정된다(목록의 주간 라벨과 같은 `.cal-week`). 칸의 링크 이름에 요일이 있어 스크린 리더에는 숨긴다
+  const head = el("div", { className: "cal-week cal-weekdays", "aria-hidden": "true" });
+  for (const w of WEEKDAY_KO) head.appendChild(el("span", {}, w));
+  const section = el("section", { className: "cal-grid", "aria-label": `${PAGE_TITLE} 월간 표` },
+    head, el("ul", { className: "cal-week-rows", role: "list" }));
+  root.append(above, section, below);
+  $app.appendChild(root);
+  const first = toKey(model.year, model.month, 1);
+  // 뒤로 가기와 새로 고침은 떠날 때의 맨 위 주로 돌아온다(`saveTopMonth`가 이 기록에 남긴다). 주소의 달에서 여섯 주 안일 때만 믿는다
+  const kept = history.state && typeof history.state === "object" ? /** @type {Record<string, unknown>} */ (history.state).calWeek : null;
+  const firstSunday = gridDate(first, -dayOfWeek(first));
+  const near = typeof kept === "string" && isComputableDate(kept) && dayOfWeek(kept) === 0
+    && [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6].some((w) => addDays(firstSunday, w * 7) === kept);
+  const anchor = near ? /** @type {string} */ (kept) : firstSunday;
+  // 높은 화면에서도 그 주를 요일 머리 바로 아래에 둘 수 있게 화면 높이만큼(주 하나를 짧게 약 90px로 잡는다) 더 그린다
+  const after = Math.max(WEEK_DAYS_AFTER, (Math.ceil(window.innerHeight / 90) + 2) * 7 - 1);
+  const dates = [...listDatesBefore(anchor, WEEK_DAYS_BEFORE), ...(isComputableDate(anchor) ? [anchor] : []), ...listDatesAfter(anchor, after)];
+  /** @type {ListView} */
+  const list = {
+    kind: "weeks", root, above, below, first: dates[0], last: dates[dates.length - 1], month: key, today, top: key, rowOf, isStale,
+    weekOf: (sunday) => buildWeek(sunday, today, resolveDate, rowOf),
+  };
+  addWeekRows(list, dates, false);
+  activeList = list;
+  scrollToRow(anchor);
+  attachPeek(list, startListScroll(list));
+  // 표를 좌우로 쓸어넘기면 상단 바의 ‹ ›와 같은 주소로 간다(ADR-038 §2 「구현」). 제목의 달에서 옮긴다. 계산 범위의 끝에서는 ‹ ›처럼 옮기지 않는다
+  onSwipeStep(root, (dir) => {
+    const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(`${list.month}-01`));
+    const href = monthStepPath(p.y, p.m, dir < 0 ? -1 : 1, todayKey(new Date()));
+    if (href) window.navigate(href);
+  });
+  announceMonth(model);
 }
 
 /**
@@ -2861,19 +3268,7 @@ async function renderListView(param, today, isStale) {
   }
   if (isStale()) return PAGE_TITLE;
   const month = listMonthOf(target.y, target.m, today);
-  commitList(month, anchor, today, (date) => {
-    const resolved = resolveDate(date);
-    const m = resolved && lectionaryModelOf(resolved, { obs: null, track: null, set: null, collect: null });
-    if (!m) return null;
-    const sundayDate = addDays(date, -dayOfWeek(date));
-    const resolveIn = (/** @type {string | null} */ d) => (d === date ? resolved : (d !== null && isComputableDate(d) ? resolveDate(d) : null));
-    const sundayOf = () => resolveIn(sundayDate);
-    const mondayOf = () => resolveIn(sundayDate !== null ? addDays(sundayDate, 1) : null);
-    // 그날 따로 드리는 다른 감사성찬례는 그 전례일을 처음 연 화면의 독서다(ADR-060 §2). 12.25와 성 토요일에만 있다
-    const more = otherEucharistIdsOf(m).flatMap((obs) => lectionaryModelOf(resolved, { obs, track: null, set: null, collect: null }) || []);
-    // 줄을 더할 때마다 다시 본다. 처음에 받지 못한 표를 뒤에서 받았으면 그 뒤에 더하는 줄부터 싣는다
-    return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf), isOfficeLoaded() ? findOffice(date) : null, more);
-  }, isStale);
+  commitList(month, anchor, today, listRowOn(today), isStale);
   window.tabHistory?.rememberCalendarView();
   return listTitleOf(month);
 }
@@ -2902,6 +3297,9 @@ async function renderCalendarView(parsed) {
       action: "this-month",
     });
   }
+  // 칸의 독서와 미리 보기에 감사성찬례 독서 묶음과 성무일과 독서 표를 함께 받는다(ADR-093 §1). 둘은 받지 못해도 그것 없이 그린다
+  const readings = preloadLectionary().then(() => true, (err) => { console.error(err); return false; });
+  const office = preloadOffice().catch((err) => { console.error(err); return null; });
   try {
     await preloadCalendar();
   } catch (err) {
@@ -2911,11 +3309,12 @@ async function renderCalendarView(parsed) {
     console.error(err);
     return renderLiturgicalLoadFailure("calendar");
   }
+  const [hasReadings] = await Promise.all([readings, office]);
   if (isStale()) return PAGE_TITLE;
   // 자료를 받는 사이 창이 작은 화면이 되었을 수 있다
   if (isSmallLayout()) return renderListView(parsed.month === null ? null : toKey(target.y, target.m, 1), today, isStale);
-  const model = buildMonthGrid(target.y, target.m, today, resolveDate);
-  commitMonth(model);
+  const model = monthBarOf(target.y, target.m, today);
+  commitWeeks(model, today, hasReadings ? listRowOn(today) : () => null, isStale);
   window.tabHistory?.rememberCalendarView();   // 제대로 그린 보기만 기억한다 — 위의 실패 화면은 남지 않는다(ADR-038 §1)
   return `${model.title} ${PAGE_TITLE}`;
 }
@@ -2994,4 +3393,4 @@ async function heroDayOf(date) {
   return { name, colors: day.colors.map((c) => ({ code: c.code, name: COLOR_LABEL[c.code] || c.code })) };
 }
 
-export { renderCalendarView, buildMonthGrid, calendarDay, openCalendarPicker, heroDayOf };
+export { renderCalendarView, calendarDay, openCalendarPicker, heroDayOf };

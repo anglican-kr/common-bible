@@ -4,7 +4,7 @@
 // **공개 저장소의 필수 `Unit tests` 잡에서는 돌지 않는다**(설계서 §7 — 서브모듈이 없다).
 // lectionary.data.test.js 와 같은 자리 — engine-data.yml · sync-data.yml 양쪽에 등록돼 돈다.
 // 합성 재료로 잡을 수 있는 것은 calendar.test.js 에 둔다. 여기서는 실제 정의 표 위에서 엔진이 낸
-// `ResolvedDate` 를 월간 표 모델(`buildMonthGrid` · `calendarDay`)에 넣어 A2 계획의 날짜 예(사용자 결정
+// `ResolvedDate` 를 월간 표 모델(`buildWeek` · `calendarDay`)에 넣어 A2 계획의 날짜 예(사용자 결정
 // 2026-10-15 — coding-pitfalls §24)가 실제 날짜에서 그렇게 보이는지, 그리고 42칸 월간 표가 엔진의 연도
 // 캐시를 지키는지(설계서 §4.9 「computus 최대 세 번」 — 검토 문서 C-4.9-1) 본다. 캘린더 묶음(정의 표 5종)만
 // 쓴다 — 달력은 독서 묶음을 받지 않는다(설계서 §3.5).
@@ -206,14 +206,22 @@ test("기념일 — 2026-04-05 는 부활대축일이 칸, 마틴 루터 킹은 
 
 // ── 전수: 2025 ~ 2027 의 모든 달 ─────────────────────────────────────────────
 
+/** 그 달 1일이 있는 주부터 여섯 주의 칸 — 월간 표가 그 달을 열 때 처음 보이는 주들(ADR-093 §1). 독서 묶음 없이(줄이 null) 그린다. */
+const monthCells = (y, m, today, res, rowOf = () => null) => {
+  const first = ctx.toKey(y, m, 1);
+  const sunday = ctx.gridDate(first, -ctx.dayOfWeek(first));
+  return Array.from({ length: 6 }, (_, w) => ctx.buildWeek(ctx.gridDate(sunday, w * 7), today, res, rowOf)).flat();
+};
+
 test("2025 ~ 2027 의 모든 월간 표 — 그달 칸은 링크 · 색이 있고, 주일 칸에는 이름이 있다, 칸 이름은 두 줄 폭을 크게 넘지 않는다", { skip: SKIP }, () => {
   let longest = "";
   for (let y = 2025; y <= 2027; y++) {
     for (let m = 1; m <= 12; m++) {
-      const cells = ctx.buildMonthGrid(y, m, "2026-10-15", resolve).weeks.flat();
+      const key = `${y}-${String(m).padStart(2, "0")}`;
+      const cells = monthCells(y, m, "2026-10-15", resolve);
       assert.strictEqual(cells.length, 42);
-      for (const c of cells.filter((x) => x.inMonth)) {
-        assert.strictEqual(c.href, c.isToday ? "/calendar/list" : `/calendar/list/${c.date}`, c.date);
+      for (const c of cells.filter((x) => x.month === key)) {
+        assert.strictEqual(c.href, `/lectionary/${c.date}?office=auto`, c.date);   // 칸은 그날의 전례독서로 간다(ADR-093 §3)
         assert.ok(c.colors.length >= 1 && c.colors.every((k) => ["white", "red", "green", "violet"].includes(k.code)), `${c.date} ${codes(c.colors)}`);
         if (c.weekday === 0) assert.ok(c.cellName, `${c.date} 주일 칸 이름이 비었다`);
         assert.ok(c.primary, `${c.date} 대표 없음`);
@@ -230,8 +238,9 @@ test("2025 ~ 2027 — 칸에 보이는 이름은 늘 그 칸의 링크 이름 �
   let named = 0;
   for (let y = 2025; y <= 2027; y++) {
     for (let m = 1; m <= 12; m++) {
-      for (const c of ctx.buildMonthGrid(y, m, "2026-10-15", resolve).weeks.flat()) {
-        if (!c.inMonth || !c.cellName) continue;
+      const key = `${y}-${String(m).padStart(2, "0")}`;
+      for (const c of monthCells(y, m, "2026-10-15", resolve)) {
+        if (c.month !== key || !c.cellName) continue;
         named++;
         assert.ok(c.label.includes(c.cellName), `${c.date}: 「${c.cellName}」 ⊄ 「${c.label}」`);
       }
@@ -247,11 +256,11 @@ test("42칸 월간 표가 엔진 연도 캐시를 지킨다 — 해를 걸친 20
   const fresh = ctx.buildCalendarIndex(TABLES());
   const resolveFresh = (d) => ctx.resolveDateIn(fresh, d, ctx.transfersOf(fresh, Number(d.slice(0, 4))));
   vm.runInContext("anchorCache.clear(); spansCache.clear(); transferCache.clear();", ctx);
-  ctx.buildMonthGrid(2026, 12, "2026-10-15", resolveFresh);
+  monthCells(2026, 12, "2026-10-15", resolveFresh);
   same([...vm.runInContext("anchorCache", ctx).keys()].sort(), [2025, 2026, 2027]);
   const june = ctx.buildCalendarIndex(TABLES());
   vm.runInContext("anchorCache.clear(); spansCache.clear(); transferCache.clear();", ctx);
-  ctx.buildMonthGrid(2026, 6, "2026-10-15", (d) => ctx.resolveDateIn(june, d, ctx.transfersOf(june, Number(d.slice(0, 4)))));
+  monthCells(2026, 6, "2026-10-15", (d) => ctx.resolveDateIn(june, d, ctx.transfersOf(june, Number(d.slice(0, 4)))));
   same([...vm.runInContext("anchorCache", ctx).keys()].sort(), [2025, 2026]);
   // 연도 키 캐시는 인덱스 하나용이다 — 뒤의 조회가 남의 인덱스로 만든 옮김 계산을 읽지 않게
   vm.runInContext("transferCache.clear();", ctx);
@@ -290,6 +299,20 @@ const rowOf = (d, parish = "", saint = "") => {
   const m = headModel(d, parish, saint);
   return ctx.listRowOf(m, "2026-11-07", weekOf(d), null, moreOf(d, m, parish, saint));
 };
+/** 그날의 월간 표 칸 — 목록 줄과 함께(ADR-093 §2). */
+const cellOf = (d) => ctx.weekCellOf(d, "2026-11-07", resolve(d), rowOf(d));
+
+test("월간 표의 칸: 다른 성인 한 줄과 감사성찬례의 장절은 목록 줄에서 온다. 대재일과 소재일, 축성은 적지 않는다(ADR-093 §2)", { skip: SKIP }, () => {
+  same(cellOf("2026-02-14").saints, ["발렌틴", "키릴과 메토디우스"]);
+  same(cellOf("2026-12-03").saints, []);   // 칸 이름(프란시스 사베리오)과 같은 줄은 다시 적지 않는다
+  same(cellOf("2026-12-07").saints, ["암브로스"]);
+  same(cellOf("2026-09-16").saints, ["니니안"]);   // 사계재와 소재일, 축성은 칸에 없다
+  same(cellOf("2026-04-05").saints, ["마틴 루터 킹"]);
+  same(cellOf("2026-12-07").readings.map((r) => r.refs.join(" · ")), ["이사 58:8-12 · 시편 27 · 2고린 4:5-6 · 요한 12:35-47"]);
+  // 따로 드리는 감사성찬례가 둘 이상인 날은 저마다 이름과 함께다
+  same(cellOf("2026-12-25").readings.map((r) => r.note), ["성탄 밤", "성탄 새벽", "성탄 낮"]);
+});
+
 /** 본당 표에서 교회 이름으로 찾은 교회 식별자. */
 const churchIdOf = (name) => read("local-observances.json").parishes.find((p) => p.name === name).church_id;
 

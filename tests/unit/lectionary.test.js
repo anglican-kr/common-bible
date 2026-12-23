@@ -1001,10 +1001,15 @@ test("stepHref drops eucharist picks", () => {
     groupsOfFrom({ [grid.observance.id]: [group("g", FOUR)] }), [{ candidate: grid, collects: [collect(grid.observance.id, "…")] }], null);
   assert.strictEqual(m.hrefs.prev, "/lectionary/2026-07-25");
   assert.strictEqual(m.hrefs.next, "/lectionary/2026-07-27");
-  // 같은 차례의 링크를 설정의 형식으로 고쳐 쓴다(`withEucharistSteps`)
-  same(ctx.withEucharistSteps(m, "rite").hrefs.prev, "/lectionary/2026-07-25?rite=1");
-  same(ctx.withEucharistSteps(m, "rite").hrefs.next, "/lectionary/2026-07-27?rite=1");
-  assert.strictEqual(ctx.withEucharistSteps(m, "readings"), m);
+  // 같은 차례의 링크를 그날의 설정 형식으로 고쳐 쓴다(`withEucharistSteps`). 옮겨 갈 날마다 형식을 묻는다(ADR-093 §6)
+  same(ctx.withEucharistSteps(m, () => "rite").hrefs.prev, "/lectionary/2026-07-25?rite=1");
+  same(ctx.withEucharistSteps(m, () => "rite").hrefs.next, "/lectionary/2026-07-27?rite=1");
+  same(ctx.withEucharistSteps(m, () => "readings").hrefs, m.hrefs);
+  // 다음 날만 예식문으로 여는 날이면(토요일에서 주일로) 그 링크만 예식문이다
+  const sat = ctx.buildLectionaryModel(resolvedOf("2026-07-25", [grid], grid), NONE,
+    groupsOfFrom({ [grid.observance.id]: [group("g", FOUR)] }), [{ candidate: grid, collects: [collect(grid.observance.id, "…")] }], null);
+  const stepped = ctx.withEucharistSteps(sat, (d) => (d === "2026-07-26" ? "rite" : "readings"));
+  same([stepped.hrefs.prev, stepped.hrefs.next], ["/lectionary/2026-07-24", "/lectionary/2026-07-26?rite=1"]);
 });
 
 test("followSetting: 설정을 따라 연 기록만 새 설정을 따르고, 받은 링크와 스위치로 정한 기록은 주소 그대로다(ADR-059 §1, ADR-086 §1)", () => {
@@ -2197,4 +2202,11 @@ test("withEucharistForm: 이 화면과 검색 결과(search.js)의 두 도우미
   }
   assert.strictEqual(ctx.withEucharistForm("/lectionary/2026-12-25?obs=x&set=2", "rite"), "/lectionary/2026-12-25?obs=x&set=2&rite=1");
   assert.strictEqual(ctx.withEucharistForm("/lectionary", "rite"), "/lectionary?rite=1");
+  // 주일과 성탄대축일은 설정이 독서만이어도 예식문이다(ADR-093 §6). 대축일(1.6 주의 공현, 수요일)은 설정을 따른다
+  for (const href of ["/lectionary/2027-03-21", "/lectionary/2026-12-25?set=2", "/lectionary/2027-12-25"]) {
+    assert.match(ctx.withEucharistForm(href, "readings"), /[?&]rite=1$/, href);
+    assert.strictEqual(ctx.withEucharistForm(href, "readings"), sctx.withEucharistForm(href, "readings"), href);
+  }
+  assert.strictEqual(ctx.withEucharistForm("/lectionary/2027-01-06", "readings"), "/lectionary/2027-01-06");
+  assert.strictEqual(ctx.withEucharistForm("/lectionary/d/x?from=2027-03-21", "readings"), "/lectionary/d/x?from=2027-03-21");
 });
