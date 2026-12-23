@@ -5,6 +5,7 @@ e2e는 바깥 CDN에 기대지 않는다. conftest가 모든 컨텍스트에서 
 글자의 모양은 보지 않는다. 파일을 받았는지, 어느 글꼴 이름을 쓰는지, 자리와 상태만 본다."""
 import os
 import re
+import time
 
 import pytest
 
@@ -24,7 +25,7 @@ needs_font_file = pytest.mark.skipif(FONT_FILE is None, reason="no local font fi
 OFFLINE_NOTE = "오프라인에서는 시스템 글꼴이 사용됩니다."
 
 
-def _serve_fonts(ctx, seen=None):
+def _serve_fonts(ctx, seen=None, delay=0.0):
     """글꼴 CDN의 파일 요청에 로컬 글꼴로 답한다(나중에 등록해 conftest의 막기보다 먼저 적용된다). 스타일시트(Google Fonts)는 막아 둔다.
     `route`는 `set_offline` 중에도 답하므로, 돌려준 표의 `offline`을 켜면 실패시킨다(`unroute`는 오가던 요청을 멈춘다, pitfalls)."""
     body = open(FONT_FILE, "rb").read()
@@ -37,6 +38,8 @@ def _serve_fonts(ctx, seen=None):
         if state["offline"]:
             route.abort("internetdisconnected")
         elif re.search(r"\.woff2?$", url):
+            if delay:
+                time.sleep(delay)   # the browser runs on; only this answer is late
             route.fulfill(status=200, body=body, headers={"content-type": "font/ttf", "access-control-allow-origin": "*"})
         else:
             route.abort()
@@ -257,4 +260,60 @@ def test_오프라인에서는_굵기를_모두_받아_둔_파일_글꼴만_쓴�
     assert _attrs(page)["uiOff"] is True
     assert "Pretendard" not in page.evaluate("() => getComputedStyle(document.querySelector('.verse-num')).fontFamily")
     ctx.set_offline(False)
+    ctx.close()
+
+
+# 본문은 그 글꼴이 오기까지 보이지 않고(최대 0.8초), 넘기면 그 본문은 끝까지 대체 글꼴이다(사용자 결정 2026-12-23, ADR-101 §7).
+# 지켜볼 주소(`__watchPath`)의 본문이 보이는데(투명하지 않음) 고른 글꼴(`__watchFamily`)이 아직 없고 대체 글꼴로 고정한 상태도 아니면, 그 프레임은
+# 받는 중의 대체 글꼴을 보인 것이다
+WATCH_MIXED = """(() => { window.__mixedFrames = 0; const tick = () => {
+  const app = document.getElementById('app');
+  if (window.__watchFamily && location.pathname === window.__watchPath && app && app.querySelector('.verse')
+      && getComputedStyle(app).opacity === '1' && !app.hasAttribute('data-body-font-fallback')
+      && !document.fonts.check('400 1em "' + window.__watchFamily + '"', '가')) window.__mixedFrames++;
+  requestAnimationFrame(tick); }; requestAnimationFrame(tick); })();"""
+BODY_FONT = "() => getComputedStyle(document.querySelector('#app .verse')).fontFamily"
+# 다른 기기에서 받은 값처럼 저장값과 <html>의 글꼴만 바꾼다(받지 않는다). 지금 화면은 바로 그 글꼴을 받기 시작하고, 곧 다음 장으로 간다
+SWITCH_QUIETLY = """(id) => { localStorage.setItem('bible-body-font', id);
+  window.fontCatalog.markFont('body', window.fontCatalog.fontFor('body', id), false); }"""
+
+
+@needs_font_file
+def test_본문은_한도_안에_온_글꼴로_처음부터_보인다(browser):
+    ctx = _mobile(browser, "localStorage.setItem('bible-body-font', 'system');")
+    ctx.add_init_script(WATCH_MIXED)
+    _serve_fonts(ctx, delay=0.5)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/gen/1")
+    wait_app_ready(page)
+    page.evaluate("() => { window.__watchFamily = 'SUIT'; window.__watchPath = '/gen/2'; }")
+    page.evaluate(SWITCH_QUIETLY, "suit")
+    page.locator("#app .chapter-nav a").last.click()
+    page.wait_for_function("() => location.pathname === '/gen/2' && !!document.querySelector('#app .verse')")
+    page.wait_for_function("() => !document.getElementById('app').hasAttribute('data-font-wait')")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__mixedFrames") == 0
+    assert not page.evaluate("() => document.getElementById('app').hasAttribute('data-body-font-fallback')")
+    assert page.evaluate(BODY_FONT).startswith("SUIT")
+    ctx.close()
+
+
+@needs_font_file
+def test_한도를_넘겨_온_글꼴은_그_본문에_쓰지_않고_다음_본문부터_쓴다(browser):
+    ctx = _mobile(browser, "localStorage.setItem('bible-body-font', 'maruburi');")
+    _serve_fonts(ctx, delay=2.0)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/gen/1")
+    wait_app_ready(page)
+    page.wait_for_function("() => document.getElementById('app').hasAttribute('data-body-font-fallback')", timeout=10_000)
+    # 글꼴이 온 뒤에도 이 장은 대체 글꼴이다
+    page.wait_for_function("() => [...document.fonts].some((f) => f.family === 'MaruBuri' && f.status === 'loaded')", timeout=10_000)
+    assert not page.evaluate(BODY_FONT).startswith("MaruBuri")
+    assert page.evaluate("() => getComputedStyle(document.getElementById('app')).opacity") == "1"
+    # 다음 장은 받아 둔 글꼴로 처음부터 그린다
+    page.locator("#app .chapter-nav a").last.click()
+    page.wait_for_function("() => location.pathname === '/gen/2' && !!document.querySelector('#app .verse')")
+    page.wait_for_function("() => !document.getElementById('app').hasAttribute('data-font-wait')")
+    assert not page.evaluate("() => document.getElementById('app').hasAttribute('data-body-font-fallback')")
+    assert page.evaluate(BODY_FONT).startswith("MaruBuri")
     ctx.close()

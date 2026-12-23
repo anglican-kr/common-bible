@@ -159,6 +159,9 @@ function addFontSheet(sheet) {
   // A script-inserted stylesheet does not hold the first paint as index.html's link did (pitfalls §8): where the browser
   // knows `blocking`, it does again; elsewhere the launch screen waits for it (settings-ui.js `_fontReadyPromise`).
   link.setAttribute("blocking", "render");
+  // Whether it came, for js/app/fonts.js: a failed sheet has no `sheet` either, and its events are past by then
+  link.addEventListener("load", () => link.setAttribute("data-state", "loaded"), { once: true });
+  link.addEventListener("error", () => link.setAttribute("data-state", "failed"), { once: true });
   document.head.appendChild(link);
   return link;
 }

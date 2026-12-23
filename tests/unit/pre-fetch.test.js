@@ -49,7 +49,7 @@ function run(page) {
       createElement: () => {
         /** @type {Record<string, string>} */
         const link = {};
-        return Object.assign(link, { setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => { link[k] = v; } });
+        return Object.assign(link, { setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => { link[k] = v; }, addEventListener: () => {} });
       },
       head: { appendChild: (/** @type {Record<string, string>} */ l) => { head.push(l); } },
     },
@@ -69,7 +69,7 @@ function run(page) {
   Object.assign(ctx.window, { navigator: ctx.navigator, document: ctx.document, fetch: ctx.fetch });
   vm.createContext(ctx);
   vm.runInContext(SOURCE, ctx, { filename: "pre-fetch.js" });
-  const links = head.map(({ setAttribute: _s, ...l }) => l);
+  const links = head.map(({ setAttribute: _s, addEventListener: _a, ...l }) => l);
   return { props, attrs, links, theme: metas.map((m) => m.content), fetched, inits, launchShift: ctx.launchShift, booksPromise: ctx.window.booksPromise, window: ctx.window };
 }
 

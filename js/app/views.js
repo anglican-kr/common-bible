@@ -25,6 +25,7 @@ import { showAudioPlayer, hideAudioBar } from "./audio-player.js";
 // The book list links each book to its reading place (ADR-069 §4).
 import { bookListHref } from "./reading-progress.js";
 import { buildTypeButton } from "./type-panel.js";
+import { settleBodyFont } from "./fonts.js";
 // The copy citation — its verse part and translation label — shared with the lectionary view and the verse-select bar,
 // and the verse instance keys a tapped verse is looked up by (verse-spec.js).
 import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, verseInstanceKeys } from "./verse-spec.js";
@@ -2011,6 +2012,8 @@ function renderChapter(data, book, opts) {
 
   $app.appendChild(article);
   $app.appendChild(buildChapterNav(book, ch));
+  // 본문의 글꼴이 오기까지 보이지 않게 둔다(최대 0.8초, ADR-101 §7)
+  settleBodyFont();
   showAudioPlayer(book.id, ch);
   // ADR-022: one-time hint pointing out the cite chips (no-op after first show
   // or chip click, and when toggle is OFF or chapter has no chips).
@@ -2054,6 +2057,7 @@ function renderPrologue(data, book) {
   nav.appendChild(el("span", { className: "placeholder" }));
   nav.appendChild(el("a", { href: `/${book.id}/1` }, `1${chUnit(book.id)} →`));
   $app.appendChild(nav);
+  settleBodyFont();   // as renderChapter (ADR-101 §7)
   showAudioPlayer(book.id, 0);
   window.scrollTo({ top: 0, behavior: "instant" });   // as renderChapter (known-issues §128)
 }

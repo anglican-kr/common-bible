@@ -70,6 +70,7 @@ import {
 } from "./eucharist-rite.js";
 import { eveningStartOf, officeTabAt } from "./sunset.js";
 import { buildTypeButton } from "./type-panel.js";
+import { settleBodyFont } from "./fonts.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
@@ -3871,6 +3872,7 @@ function commitOffice(o, tabs, chapters, rite) {
     });
   }
   $app.appendChild(root);
+  settleBodyFont();   // 본문의 글꼴이 오기까지 보이지 않게 둔다(최대 0.8초, ADR-101 §7)
   if (scrollTop !== null && window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: "instant" });
   // 받지 못했으면 안 된 것도 함께 읽힌다. 제목만 들리면 성공한 화면과 귀로 구별되지 않는다(views.js `commitFailure`와 같다)
   announce(`${dateLabel(o.date)} — ${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}${failure ? ` — ${failure}` : ""}`);
@@ -3916,6 +3918,7 @@ function commit(m, tabs, chapters, rite = null, switchable = false, note = null)
   // 붙이기 · 알리기 — 빈 전례일 화면도 같은 끝이다. 누른 컨트롤로 포커스를 돌려주는 것은 그 뒤 라우터의 몫이다(routing.js).
   const finish = () => {
     $app.appendChild(root);
+    settleBodyFont();   // 본문의 글꼴이 오기까지 보이지 않게 둔다(최대 0.8초, ADR-101 §7)
     if (scrollTop !== null && window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: "instant" });
     announceDay(m);
   };

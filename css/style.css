@@ -352,6 +352,14 @@
 :root[data-body-font-off]:is([data-body-font="noto-sans"], [data-body-font="pretendard"], [data-body-font="nanum-barun-gothic"],
   [data-body-font="nanum-square-neo"], [data-body-font="kopub-dotum"], [data-body-font="suit"]) { --font-body: var(--font-system); }
 
+/* 본문을 붙인 뒤 그 글꼴을 기다리는 동안(최대 0.8초) 본문을 투명하게 둔다. 자리와 포커스는 그대로다. 기다림을 넘겨 늦게 오면 그 본문은
+   끝까지 그 역할의 대체 목록으로 그린다(js/app/fonts.js `settleBodyFont`, ADR-101 §7). */
+#app[data-font-wait] { opacity: 0; }
+/* body가 정한 글꼴을 물려받으므로 변수만 바꾸면 안 되고 #app에서 글꼴을 다시 정한다 */
+#app[data-body-font-fallback] { font-family: var(--font-body); --font-body: var(--font-serif-rest); --hang-straight: 0.4em; --hang-curly: 0.444em; --hang-single: 0.2em; }
+:root:is([data-body-font="noto-sans"], [data-body-font="pretendard"], [data-body-font="nanum-barun-gothic"],
+  [data-body-font="nanum-square-neo"], [data-body-font="kopub-dotum"], [data-body-font="suit"]) #app[data-body-font-fallback] { --font-body: var(--font-system); }
+
 /* 파일째 받는 글꼴(js/pre-fetch.js의 kind "file"). 바깥 CDN에서 받고 주소의 버전을 고정한다(ADR-101 §2). 쓰지 않는 규칙은 받지 않는다.
    굵기는 앱이 쓰는 400, 500, 600, 700이다. 없는 굵기는 브라우저가 가까운 굵기의 파일로 그린다(500은 400, 600은 700). */
 @font-face { font-family: "Pretendard"; font-weight: 400; font-display: swap; src: url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/packages/pretendard/dist/web/static/woff2-subset/Pretendard-Regular.subset.woff2") format("woff2"); }
