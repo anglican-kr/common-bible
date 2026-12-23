@@ -787,3 +787,32 @@ def test_camera_badge_is_the_solid_button_colour_in_both_themes(browser):
             assert facts["ratio"] >= 3 and facts["size"] >= 44, (theme, facts)
         finally:
             ctx.close()
+
+
+def test_eucharist_tab_reopens_its_note_once_after_the_back_button(browser):
+    """감사성찬례 탭의 ⓘ 안내에서 설정으로 갔다가 ‹으로 돌아오면 안내가 연 채다. 설정에서 「전례/예식문 보기」를 바꿔 돌아온 그리기가 이 기록을
+    고쳐 써도 다시 열 표시는 한 번만 쓰여, 안내를 닫은 뒤 같은 기록을 다시 그리면 닫힌 채다(#1053 코드 리뷰)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 700}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/lectionary/2026-12-21")
+        wait_app_ready(page)
+        btn = page.locator(".lect-rite-ctl .lect-info-btn")
+        btn.wait_for()
+        btn.click()
+        page.locator(".lect-info-link").click()
+        page.wait_for_selector(".settings-view .btn-group")
+        page.locator(".settings-view").get_by_role("switch", name="전례/예식문 보기").click()
+        page.locator("#page-title .settings-back-btn").click()
+        btn.wait_for()
+        page.wait_for_timeout(400)
+        assert btn.get_attribute("aria-expanded") == "true"
+        assert page.evaluate("() => !('reopenInfo' in (history.state || {}))"), page.evaluate("() => history.state")
+        btn.click()
+        assert btn.get_attribute("aria-expanded") == "false"
+        page.evaluate("() => window.route()")
+        page.wait_for_timeout(400)
+        assert page.locator(".lect-rite-ctl .lect-info-btn").get_attribute("aria-expanded") == "false"
+    finally:
+        ctx.close()

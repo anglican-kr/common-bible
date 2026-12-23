@@ -4422,7 +4422,10 @@ async function renderLectionaryView(parsed) {
   const current = history.state && typeof history.state === "object" ? history.state : null;
   if (path + search !== location.pathname + location.search || !current || !Object.hasOwn(current, "eucharistBody")
     || current.eucharistBody !== euBody.state.eucharistBody) {
-    history.replaceState(euBody.state, "", path + search);
+    // `euBody.state` was taken before the draw, so it may still carry the ⓘ reopen mark the draw has just used
+    // (`buildTabInfo`): leave it out, or the next redraw of this entry opens the note again.
+    const { [REOPEN_INFO]: _used, ...state } = euBody.state;
+    history.replaceState(state, "", path + search);
   }
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다). 주소를 고쳐 쓴 뒤에 적는다. WebKit은 기록 예산을 넘기면
   // `replaceState`에서 던져 실패 화면이 되는데, 그 앞에서 적으면 실패 화면에서도 이 날로 간다
