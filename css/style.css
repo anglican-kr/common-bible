@@ -5371,8 +5371,13 @@ a.search-page:active,
 /* 홈의 바탕: 맨 위의 홈 맨 위 색에서 화면 높이의 30%에 히어로의 가운데 색 35%를 섞은 색, 62%부터 절기의 바탕(ADR-088 §2). 절기 바탕색을
    끄면 data-season이 없어 종이 색 한 가지다. 상태 표시줄과 상단 바는 홈의 맨 위 색이다. */
 html.home-view[data-season] body {
-  background: linear-gradient(to bottom, var(--home-top) 0, color-mix(in srgb, var(--season-mid) 35%, var(--bg)) 30lvh, var(--bg) 62lvh) no-repeat, var(--bg);
+  background: linear-gradient(to bottom, var(--home-top) 0, color-mix(in srgb, var(--season-mid) 35%, var(--bg)) 30lvh, var(--bg) 62lvh) no-repeat, var(--home-top);
 }
+/* iOS 26부터 상태 표시줄 자리의 색은 theme-color가 아니라 페이지에서 고른다(known-issues §126, topics/design-system.md 「화면의 바탕」).
+   맨 위 가운데의 고정 요소(#sticky-group)가 없으면 문서의 바탕색(html, 없으면 body의 background-color)을 쓴다. 홈에서는 셋 모두 홈의 맨 위 색이다.
+   body의 색 층은 위의 그라디언트가 body 전체를 덮어 보이지 않고, html의 바탕은 body 밖(화면 아래로 더 끌어내린 자리)에만 보인다. 시작 화면이 덮은 동안은
+   index.html의 규칙(--launch-bg)을 그대로 둔다. */
+html.home-view.launch-done { background: var(--home-top); }
 html.home-view #sticky-group,
 html.home-view #app-header { background: var(--home-top); }
 /* 휴대폰의 홈에는 제목 표시줄이 없다(ADR-090 §5). 제목(h1)은 스크린 리더에 남긴다. 상태 표시줄 자리(#sticky-group의 위 여백)는 그대로다. */
@@ -5387,6 +5392,19 @@ html.home-view #app-header { background: var(--home-top); }
   }
   html.home-view #sticky-group.scrolled { box-shadow: none; }
   html.home-view #app { padding-top: var(--space-3); }
+}
+/* 상태 표시줄 아래에서 시작하는 열기(위쪽 안전 영역 0, known-issues §126)에는 휴대폰 홈의 #sticky-group에 위 여백이 없어 높이가 0이 된다. 그러면
+   iOS가 맨 위에서 4px 아래에서 찾는 고정 요소가 없어, 앞 화면에서 고른 색이나 문서의 바탕색이 남는다. 그래서 높이를 8px보다 낮추지 않는다. 늘린 만큼은
+   아래 바깥 여백을 음수로 두어 #app의 위 여백(12px) 위에 겹치므로 내용의 자리는 그대로다. 위 여백이 8px 이상이면 늘리지도 겹치지도 않는다.
+   스크롤하면 이 8px 띠가 내용 위에 남는다. 상태 표시줄 자리와 같은 색이라 상태 표시줄이 이어진 것처럼 보이도록, 상태 표시줄이 있는 세로의 터치 기기로
+   한정한다(가로 아이폰은 상태 표시줄을 숨긴다). 홈의 #sticky-group에 보이는 줄을 더하면 그 줄과 #app 사이가 8px 좁아진다(이슈 #1024). */
+@media (hover: none) and (pointer: coarse) and (orientation: portrait) {
+  @media not all and (min-width: 700px) and (min-height: 600px) {
+    html.home-view #sticky-group {
+      min-height: 8px;
+      margin-bottom: calc(min(env(safe-area-inset-top), 8px) - 8px);
+    }
+  }
 }
 
 .home {

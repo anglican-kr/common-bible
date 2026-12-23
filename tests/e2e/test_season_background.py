@@ -1,8 +1,10 @@
 """E2E: 절기 바탕색(ADR-088) — 절기마다의 바탕과 theme-color, 설정 「절기 바탕색」, 다시 열 때의 시작 화면 색, 앱을 켜 둔 채 절기가 바뀐 날,
-시트와 팝오버의 바탕, 없앤 설정 「색상」의 저장된 값.
+시트와 팝오버의 바탕, 없앤 설정 「색상」의 저장된 값, 홈의 상태 표시줄 자리가 될 수 있는 색(이슈 #1024)과 시작할 때 theme-color의 차례.
 
 색 값은 css/style.css와 DESIGN.md §2의 표다. 대비와 두 곳의 값이 같은지는 tests/unit/style.test.js가 본다.
 """
+import json
+
 import pytest
 
 from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT
@@ -213,5 +215,248 @@ def test_retired_color_scheme_is_neither_read_nor_cleared(browser):
         assert page.evaluate("document.documentElement.hasAttribute('data-color-scheme')") is False
         assert page.eval_on_selector(".verse-num", "e => getComputedStyle(e).color") == "rgb(163, 64, 44)"
         assert page.evaluate("localStorage.getItem('bible-color-scheme')") == "green"
+    finally:
+        ctx.close()
+
+
+# ── 홈의 상태 표시줄 자리(이슈 #1024, ADR-088 §8, ADR-090 §5, known-issues §126) ──
+# iOS 26부터 상태 표시줄 자리의 색은 theme-color가 아니라 페이지에서 고른다. 맨 위 가운데(위에서 4px)의 고정 요소, 없으면 문서의 바탕색이다.
+# 홈에서는 그 후보(html과 body의 바탕색, #sticky-group, theme-color)가 모두 홈의 맨 위 색이어야 한다. 칠해지는 색은 아이폰에서만 보인다.
+
+# 절기마다 홈의 맨 위 색(css/style.css [data-season])
+HOME_TOP = {
+    "advent": {"light": "#d8d6f2", "dark": "#32305a"},
+    "christmas": {"light": "#f5e5bb", "dark": "#32324c"},
+    "lent": {"light": "#e3d8df", "dark": "#39303e"},
+    "easter": {"light": "#f7f0d7", "dark": "#383b34"},
+    "ordinary": {"light": "#dde5d2", "dark": "#273930"},
+}
+
+_STATUS = """() => {
+  const hex = (rgb) => "#" + rgb.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("");
+  const root = document.documentElement;
+  const group = document.getElementById("sticky-group");
+  const atTop = document.elementFromPoint(root.clientWidth / 2, 4);
+  return {
+    home: root.classList.contains("home-view"),
+    html: hex(getComputedStyle(root).backgroundColor),
+    body: hex(getComputedStyle(document.body).backgroundColor),
+    group: hex(getComputedStyle(group).backgroundColor),
+    metas: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content),
+    groupHeight: group.getBoundingClientRect().height,
+    groupAtTop: !!atTop?.closest("#sticky-group"),
+    appTop: document.getElementById("app").getBoundingClientRect().top + window.scrollY,
+  };
+}"""
+
+
+def _status_colors(look):
+    return [look["html"], look["body"], look["group"], *look["metas"]]
+
+
+def _open_home(page, day):
+    _open(page, day, "/")
+    page.wait_for_selector("#app > .home")
+    page.wait_for_function("() => !document.getElementById('launch-screen')")
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("day,season,light,dark", SEASONS)
+def test_home_status_bar_candidates_are_the_home_top(browser, day, season, light, dark, scheme):
+    """휴대폰의 홈에서 html과 body의 바탕색, 상단 바 묶음, theme-color가 모두 홈의 맨 위 색이다. 상단 바 묶음은 위쪽 안전 영역이 0이어도
+    8px 높이로 iOS가 색을 찾는 자리(맨 위에서 4px)를 덮고, 내용의 자리는 그대로다. 다른 화면에서는 모두 절기의 바탕이다."""
+    ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    top, bg = HOME_TOP[season][scheme], light if scheme == "light" else dark
+    try:
+        _open_home(page, day)
+        look = page.evaluate(_STATUS)
+        assert _status_colors(look) == [top] * 5, look
+        assert look["groupHeight"] == 8 and look["groupAtTop"] and look["appTop"] == 0, look
+        page.evaluate("navigate('/old_testament')")
+        page.wait_for_selector(".book-list")
+        look = page.evaluate(_STATUS)
+        assert not look["home"] and _status_colors(look) == [bg] * 5, look
+        assert look["groupAtTop"] and look["groupHeight"] > 30, look
+        page.locator("#tab-bar [data-tab='home']").click()
+        page.wait_for_selector("#app > .home")
+        assert _status_colors(page.evaluate(_STATUS)) == [top] * 5
+    finally:
+        ctx.close()
+
+
+def test_home_status_bar_candidates_with_the_season_background_off(browser):
+    """설정 「절기 바탕색」을 끄면 홈에서도 모두 종이 색이다(ADR-088 §3)."""
+    ctx = _context(browser, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
+    ctx.add_init_script("localStorage.setItem('bible-season-bg', 'false');")
+    page = ctx.new_page()
+    try:
+        _open_home(page, "2026-12-22")
+        look = page.evaluate(_STATUS)
+        assert look["home"] and _status_colors(look) == [PAPER["light"]] * 5, look
+        assert look["groupHeight"] == 8 and look["groupAtTop"] and look["appTop"] == 0, look
+    finally:
+        ctx.close()
+
+
+def test_large_screen_home_status_bar_candidates(browser):
+    """큰 화면의 홈은 상단 바가 보이고 그 높이 그대로다. 네 후보 모두 홈의 맨 위 색이다."""
+    ctx = _context(browser, viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    try:
+        _open_home(page, "2026-12-22")
+        look = page.evaluate(_STATUS)
+        assert _status_colors(look) == [HOME_TOP["advent"]["light"]] * 5, look
+        assert look["groupHeight"] > 30 and look["groupAtTop"], look
+        assert page.evaluate("() => getComputedStyle(document.getElementById('sticky-group')).marginBottom") == "0px"
+    finally:
+        ctx.close()
+
+
+# 이번 변경 전의 홈: 바탕색은 절기의 바탕, 상단 바 묶음은 위 여백만큼의 높이. index.html의 CSP가 페이지에 넣은 <style>을 막으므로 이 시험의
+# 컨텍스트는 CSP를 건너뛴다(`bypass_csp`). 넣은 뒤 적용됐는지 확인한다
+_BEFORE = """() => {
+  const s = document.createElement("style");
+  s.textContent = `html.home-view.launch-done { background: var(--bg) !important; }
+    html.home-view[data-season] body { background-color: var(--bg) !important; }
+    html.home-view #sticky-group { min-height: 0 !important; margin-bottom: 0 !important; }`;
+  document.head.append(s);
+  const root = getComputedStyle(document.documentElement);
+  return root.backgroundColor === getComputedStyle(document.body).backgroundColor
+    && getComputedStyle(document.getElementById("sticky-group")).minHeight === "0px";
+}"""
+
+
+@pytest.mark.parametrize("scheme,season_bg,size,touch,scrolls", [
+    ("light", True, {"width": 360, "height": 480}, True, True),
+    ("dark", True, {"width": 360, "height": 480}, True, True),
+    ("light", False, {"width": 360, "height": 480}, True, True),
+    ("light", True, {"width": 844, "height": 390}, True, True),    # 가로 아이폰: 띠가 없다
+    ("light", True, {"width": 390, "height": 1400}, True, False),  # 내용이 화면보다 짧다
+    ("light", True, {"width": 1280, "height": 800}, False, False),
+])
+def test_home_looks_the_same_as_before(browser, scheme, season_bg, size, touch, scrolls):
+    """바꾼 바탕색은 보이지 않는다. 맨 위와 맨 아래로 스크롤한 홈의 화면(탭 바 둘레와 화면 아래 끝 포함)이 이번 변경 전의 CSS와 같다.
+    세로 터치 기기에서 늘린 상단 바 묶음의 8px는 홈의 맨 위 색이라 맨 위의 8px 줄만 견주지 않는다."""
+    ctx = _context(browser, scheme, viewport=size, has_touch=touch, is_mobile=touch, bypass_csp=True)
+    # 읽던 위치의 카드가 있어야 휴대폰의 홈이 스크롤된다
+    ctx.add_init_script("localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));")
+    if not season_bg:
+        ctx.add_init_script("localStorage.setItem('bible-season-bg', 'false');")
+    page = ctx.new_page()
+    band = 8 if touch and size["height"] > size["width"] else 0
+    clip = {"x": 0, "y": band, "width": size["width"], "height": size["height"] - band}
+    frames = "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    try:
+        _open_home(page, "2026-12-22")
+        page.wait_for_function("() => document.fonts.status === 'loaded'", timeout=15_000)
+        page.wait_for_timeout(500)
+        if size["width"] < 700:
+            assert page.evaluate("() => document.getElementById('sticky-group').getBoundingClientRect().height") == band
+        assert page.evaluate("() => document.documentElement.scrollHeight > innerHeight + 40") == scrolls
+        shots = []
+        for before in (False, True):
+            if before:
+                assert page.evaluate(_BEFORE), "변경 전의 CSS가 적용되지 않았다"
+            for y in ("0", "document.documentElement.scrollHeight"):
+                page.evaluate(f"() => window.scrollTo({{ top: {y}, behavior: 'instant' }})")
+                page.evaluate(frames)
+                shots.append(page.screenshot(clip=clip, animations="disabled"))
+        assert shots[0] == shots[2], "맨 위"
+        assert shots[1] == shots[3], "맨 아래"
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("size,touch", [({"width": 844, "height": 390}, True), (MOBILE_VIEWPORT, False)])
+def test_home_band_only_on_portrait_touch_screens(browser, size, touch):
+    """8px 띠는 상태 표시줄이 있는 세로의 터치 기기에만 둔다. 가로 아이폰(상태 표시줄을 숨긴다)과 마우스로 쓰는 좁은 창에서는 상단 바 묶음의
+    높이가 위 여백 그대로(0)다. 네 후보의 색은 같다."""
+    ctx = _context(browser, viewport=size, has_touch=touch, is_mobile=touch)
+    page = ctx.new_page()
+    try:
+        _open_home(page, "2026-12-22")
+        look = page.evaluate(_STATUS)
+        assert look["groupHeight"] == 0 and look["appTop"] == 0, look
+        assert _status_colors(look) == [HOME_TOP["advent"]["light"]] * 5, look
+    finally:
+        ctx.close()
+
+
+def test_screen_diagnostic_keeps_the_home_colors(browser):
+    """화면 진단 보고서는 설정 화면에서 만들므로 홈을 마지막으로 그린 때의 값(`lastHome`)을 따로 담는다(이슈 #1024, 로컬은 디버그 모드가 켜져 있다)."""
+    ctx = _context(browser, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    try:
+        _open_home(page, "2026-12-22")
+        page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        page.evaluate("navigate('/settings')")
+        page.wait_for_selector(".settings-view")
+        report = page.evaluate("() => window.viewportDiag.report()")
+        now = json.loads(report.split("\n", 1)[1].split("\n변화 기록", 1)[0])
+        assert now["homeView"] is False
+        home = now["lastHome"]
+        assert home["htmlBackground"] == home["bodyBackground"] == home["stickyGroupBackground"] == "rgb(216, 214, 242)", home
+        assert home["themeColor"] == ["#d8d6f2", "#d8d6f2"] and home["stickyGroupHeight"] == 8, home
+        assert home["top"].startswith("div#sticky-group"), home
+        assert now["statusColors"]["htmlBackground"] == "rgb(241, 239, 244)"
+    finally:
+        ctx.close()
+
+
+_THEME_LOG = """
+window.__themeLog = [];
+new MutationObserver((ms) => {
+  for (const m of ms) if (m.target.nodeName === "META" && m.target.name === "theme-color") window.__themeLog.push(m.target.content);
+}).observe(document, { subtree: true, attributes: true, attributeFilter: ["content"] });
+"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_home_launch_goes_straight_to_the_home_top(browser, scheme):
+    """홈으로 시작하면 theme-color가 시작 화면의 색에서 홈의 맨 위 색으로 바로 간다. 절기의 바탕을 거치지 않는다. 처음 열 때(종이 색)와
+    시작 화면의 색을 저장한 뒤 모두 같다. 다른 화면으로 시작하면 시작 화면이 사라질 때 절기의 바탕으로 바뀐다."""
+    ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, service_workers="block")
+    ctx.add_init_script(_THEME_LOG)
+    page = ctx.new_page()
+    top, bg = HOME_TOP["advent"][scheme], SEASONS[0][2 if scheme == "light" else 3]
+    try:
+        _open_home(page, "2026-12-22")
+        log = page.evaluate("() => window.__themeLog")
+        assert bg not in log and log[-1] == top, log
+        page.wait_for_function("() => localStorage.getItem('bible-launch-palette') !== null")
+        _open_home(page, "2026-12-22")
+        log = page.evaluate("() => window.__themeLog")
+        assert set(log) == {top}, log
+        _open(page, "2026-12-22", "/john/3")
+        log = page.evaluate("() => window.__themeLog")
+        assert set(log) == {top, bg} and log[-1] == bg, log   # 시작 화면 동안은 저장한 홈의 맨 위 색이다
+    finally:
+        ctx.close()
+
+
+def test_status_bar_candidates_change_together_in_one_frame(browser):
+    """홈과 다른 화면을 오갈 때 프레임마다 네 후보가 함께 바뀐다. 한 프레임이라도 홈인데 절기의 바탕이거나, 다른 화면인데 홈의 맨 위 색인
+    후보가 없다(그리기 전에 바꾼다, routing.js `setHomeView`)."""
+    ctx = _context(browser, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    try:
+        _open_home(page, "2026-12-22")
+        page.evaluate("""() => {
+          window.__frames = [];
+          const look = LOOK;
+          const tick = () => { window.__frames.push(look()); window.__framesId = requestAnimationFrame(tick); };
+          tick();
+        }""".replace("LOOK", _STATUS))
+        page.evaluate("navigate('/old_testament')")
+        page.wait_for_selector(".book-list")
+        page.locator("#tab-bar [data-tab='home']").click()
+        page.wait_for_selector("#app > .home")
+        page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        frames = page.evaluate("() => { cancelAnimationFrame(window.__framesId); return window.__frames; }")
+        assert any(not f["home"] for f in frames) and frames[-1]["home"]
+        for f in frames:
+            want = HOME_TOP["advent"]["light"] if f["home"] else "#f1eff4"
+            assert _status_colors(f) == [want] * 5, f
     finally:
         ctx.close()
