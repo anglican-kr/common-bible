@@ -1,6 +1,7 @@
 ---
 date: 2026-12-23
 branch: feat/two-column-layout-1052
+pr: 1059
 title: "feat: 두 열에서 화면과 패널의 자리, 0.4초의 사라짐, 리본 해제 알림 없애기"
 ---
 
