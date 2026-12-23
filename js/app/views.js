@@ -27,6 +27,8 @@ import { readingStep, spotPath } from "./audio-engine.js";
 import { getBooksCache } from "./data-fetch.js";
 // The book list links each book to its reading place (ADR-069 §4).
 import { bookListHref } from "./reading-progress.js";
+import { buildTypeButton } from "./type-panel.js";
+import { settleBodyFont } from "./fonts.js";
 // The copy citation — its verse part and translation label — shared with the lectionary view and the verse-select bar,
 // and the verse instance keys a tapped verse is looked up by (verse-spec.js).
 import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, verseInstanceKeys } from "./verse-spec.js";
@@ -542,6 +544,8 @@ function setTitleWithChapterPicker(book, currentCh) {
   $title.append(btn, buildPickerChips(picker), buildChapterStep("prev", book, currentCh), buildChapterStep("next", book, currentCh));
   placeChapterSteps();
   if (picker.overlay.isOpen) syncPickerChips(picker);
+  // 제목 줄의 오른쪽 끝은 글자 단추, 북마크 목록 단추의 차례다(ADR-101 §6, redesign-screens.md 「장 화면」)
+  $title.appendChild(buildTypeButton());
   $title.appendChild(buildBookmarkHeaderBtn(isPrologue ? null : book.id, isPrologue ? null : currentCh));
   window.setRibbonChapter?.(isPrologue ? null : { bookId: book.id, chapter: currentCh });
   if (mobileText) $title.setAttribute("aria-label", fullText);
@@ -864,6 +868,8 @@ function applyTitleCompactness() {
     // On a phone the title row keeps its size when a web font arrives late, so the observer above does not see it — and
     // the first measure, made with the fallback font, can leave a chapter title too wide for its row. Measure again.
     document.fonts?.addEventListener?.("loadingdone", () => applyTitleCompactness());
+    // A font chosen in settings or the 글자 panel (fonts.js) may already be loaded, or be the device's: no `loadingdone`.
+    window.addEventListener("font-size:change", () => applyTitleCompactness());
   }
 
   // The date bar's month or date (ADR-062 §4) is fitted right away as well: drawn at its longest, it would overflow its cell for a frame.
@@ -884,10 +890,13 @@ function applyTitleCompactness() {
 // when even the smallest does not fit: the label cut with an ellipsis, the chevron kept (css: #page-title.title-clip).
 const TITLE_SHRINK_STEPS = ["title-shrink-1", "title-shrink-2"];
 const TITLE_CLIP = "title-clip";
+// The phone lectionary's date row hides 「오늘」 when even its shortest date at the smallest font does not fit (css: #page-title.title-no-today,
+// `fitDateCell`).
+const TITLE_NO_TODAY = "title-no-today";
 
-/** Undo the phone chapter title's fit (smaller fonts, the ellipsis and the width it was cut to). */
+/** Undo the phone chapter title's fit (smaller fonts, the ellipsis and the width it was cut to) and the date row's hidden 「오늘」. */
 function clearPhoneTitleFit() {
-  $title.classList.remove(...TITLE_SHRINK_STEPS, TITLE_CLIP);
+  $title.classList.remove(...TITLE_SHRINK_STEPS, TITLE_CLIP, TITLE_NO_TODAY);
   const picker = /** @type {HTMLElement | null} */ ($title.querySelector(".title-picker-btn"));
   if (picker) picker.style.maxWidth = "";
 }
@@ -930,7 +939,7 @@ function measureTitleCompactness() {
   const titleRect = $title.getBoundingClientRect();
   let leftReserve = 0;
   let rightReserve = 0;
-  for (const b of $title.querySelectorAll(".title-back-btn, .title-bookmark-btn")) {
+  for (const b of $title.querySelectorAll(".title-back-btn, .title-type-btn, .title-bookmark-btn")) {
     const r = b.getBoundingClientRect();
     if (r.width === 0) continue; // hidden at this breakpoint (e.g. the mobile bookmark on a bookmarked chapter)
     if (r.left - titleRect.left <= titleRect.right - r.right) {
@@ -1089,6 +1098,18 @@ function fitDateCell(cell) {
     $title.classList.add(step);
     if (fitAll()) return;
   }
+  // The phone lectionary's row also has the 글자 button (ADR-101 §6). When even the smallest font does not fit (「1월 2일」 at 24px on a 320px
+  // screen) the date is not cut: 「오늘」 is hidden and the lengths are chosen again from the full size (사용자 결정 2026-12-23). The month
+  // button stays — on a phone it is the only date picker of the screen — and today is a day in its calendar. Viewing today, 「오늘」 is an
+  // empty slot anyway (ADR-084 §1).
+  const today = $title.querySelector(":scope > .lect-bar-end:has(> .title-type-btn) > .lect-today");
+  if (today instanceof HTMLElement && !$title.classList.contains(TITLE_NO_TODAY)) {
+    const focused = today.contains(document.activeElement);
+    $title.classList.remove(...TITLE_SHRINK_STEPS);
+    $title.classList.add(TITLE_NO_TODAY);
+    if (focused) /** @type {HTMLElement | null} */ ($title.querySelector(".cal-picker-trigger"))?.focus({ preventScroll: true });
+    fitDateCell(cell);
+  }
 }
 
 /**
@@ -1119,7 +1140,7 @@ function pickerNaturalWidth(picker) {
 
 /** The title row's ends (ADR-097 §2): what stands at its left and right edges, out of the middle's flow. */
 const TITLE_START = ":scope > :is(.title-back-btn, .title-start)";
-const TITLE_END = ":scope > :is(.title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end)";
+const TITLE_END = ":scope > :is(.title-type-btn, .title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end)";
 
 /**
  * Fit the large layout's top bar and title row (ADR-097 §1, §2, ADR-043 §8).
@@ -1145,9 +1166,21 @@ function fitTopBar(bar, barStyle) {
   const rootClasses = document.documentElement.classList;
   if (rootClasses.contains("home-view") || rootClasses.contains("book-list-view")) return;
   // The title row's ends, at their drawn widths.
-  const endWidth = (/** @type {string} */ sel) =>
-    Array.from($title.querySelectorAll(sel)).reduce((w, n) => Math.max(w, n.getBoundingClientRect().width), 0);
-  const titleSide = Math.max(endWidth(TITLE_START), endWidth(TITLE_END));
+  // An end may hold more than one control (the 글자 and the bookmark list buttons, ADR-101 §6): what they take is from
+  // the farthest one's inner edge to the nearest one's outer edge.
+  const rowBox = $title.getBoundingClientRect();
+  const endWidth = (/** @type {string} */ sel, /** @type {boolean} */ atEnd) => {
+    let far = 0;
+    let near = Infinity;
+    for (const n of $title.querySelectorAll(sel)) {
+      const r = n.getBoundingClientRect();
+      if (!r.width) continue;
+      far = Math.max(far, atEnd ? rowBox.right - r.left : r.right - rowBox.left);
+      near = Math.min(near, atEnd ? rowBox.right - r.right : r.left - rowBox.left);
+    }
+    return far ? far - near : 0;
+  };
+  const titleSide = Math.max(endWidth(TITLE_START, false), endWidth(TITLE_END, true));
   const sideGap = titleSide ? parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.5 : 0;
   $title.style.setProperty("--title-side", `${Math.ceil(titleSide + sideGap)}px`);
   const titleStyle = getComputedStyle($title);
@@ -2366,6 +2399,8 @@ function renderChapter(data, book, opts) {
   $app.appendChild(article);
   $app.appendChild(buildLastRead(book.id, ch, opts?.redraw === true));
   $app.appendChild(buildChapterNav(book, ch));
+  // 본문의 글꼴이 오기까지 보이지 않게 둔다(최대 0.8초, ADR-101 §7)
+  settleBodyFont();
   showAudioPlayer(book.id, ch);
   // ADR-022: one-time hint pointing out the cite chips (no-op after first show
   // or chip click, and when toggle is OFF or chapter has no chips).
@@ -2406,6 +2441,7 @@ function renderPrologue(data, book) {
   $app.appendChild(article);
 
   $app.appendChild(buildChapterNav(book, PROLOGUE_CH));
+  settleBodyFont();   // as renderChapter (ADR-101 §7)
   showAudioPlayer(book.id, 0);
   window.scrollTo({ top: 0, behavior: "instant" });   // as renderChapter (known-issues §128)
 }

@@ -102,10 +102,42 @@ export interface EveningStart { minutes: number; why: "sunset" | "off" | "zone" 
  */
 export type OfficeForm = "readings" | "rite" | "weekly";
 
+/** 글꼴의 두 역할(ADR-101): 화면 글꼴(제목, 단추, 절 번호, 지시문)과 본문 글꼴. */
+export type FontRole = "ui" | "body";
+/**
+ * 고를 수 있는 글꼴 하나(js/pre-fetch.js `FONT_CATALOG`). `kind`는 받는 방식이다: 기기의 글꼴(system), Google Fonts의 조각(sliced,
+ * 오프라인에서는 시스템 글꼴), 굵기마다 파일 하나(file, 받아 둔 기기에서는 오프라인에서도 그 글꼴). `family`는 css/style.css의 글꼴 이름,
+ * `sheet`는 Google Fonts css2의 `family` 값, `cached`는 그 글꼴의 파일 주소가 시작하는 곳(글꼴 캐시에서 고르지 않은 글꼴을 지울 때 쓴다).
+ */
+export interface FontChoice {
+  id: string;
+  family: string | null;
+  name: string;
+  group: "system" | "serif" | "sans";
+  /** 화면 글꼴로도 고를 수 있다 */
+  ui: boolean;
+  kind: "system" | "sliced" | "file";
+  sheet?: string;
+  cached?: string;
+}
+/** js/pre-fetch.js가 `window.fontCatalog`에 둔 목록과 도구. */
+export interface FontCatalog {
+  list: ReadonlyArray<FontChoice>;
+  /** 목록에서 뺀 글꼴(`KOPUB_ON`)까지 모든 글꼴의 파일 주소가 시작하는 곳. 글꼴 캐시에서 고르지 않은 글꼴의 파일을 지울 때 쓴다. */
+  cachedPrefixes: string[];
+  fontFor: (role: FontRole, stored: string | null) => FontChoice;
+  addFontSheet: (sheet: string) => HTMLLinkElement | null;
+  markFont: (role: FontRole, font: FontChoice, off: boolean) => void;
+  keys: Record<FontRole, string>;
+  defaults: Record<FontRole, string>;
+}
+
 export type SettingKey =
   | "fontSize"
   | "theme"
   | "seasonBg"
+  | "uiFont"
+  | "bodyFont"
   | "bookOrder"
   | "startupBehavior"
   | "startPage"
@@ -1950,6 +1982,9 @@ export interface AppStorage {
   loadSeasonBg: () => boolean;
   saveSeasonBg: (on: boolean) => void;
   saveLaunchPalette: (palette: LaunchPalette | null) => void;
+  /** 화면 글꼴이나 본문 글꼴(ADR-101). 저장된 값이 목록에 없으면 처음 값이다. */
+  loadFontChoice: (role: FontRole) => FontChoice;
+  saveFontChoice: (role: FontRole, id: string) => void;
   loadTheme: () => ThemeMode;
   saveTheme: (theme: string) => void;
   loadBookOrder: () => BookOrderKind;
@@ -2127,6 +2162,10 @@ export interface AppSettings {
   /** 설정의 교회 목록(교구별 묶음, ADR-041 §6). 검색 결과의 안내 카드도 쓴다(ADR-044 §3). 받지 못하면 오류로 끝나고 다음 호출에 다시 받는다. */
   loadParishOptions: () => Promise<SelectOption[]>;
   fillSelect: (select: HTMLSelectElement, options: SelectOption[], value: string) => void;
+  /** 「모양」의 글자 크기 줄. 장 화면의 글자 패널도 쓴다(ADR-101 §6). `rerender`는 누른 뒤 그 표면을 다시 그린다. */
+  makeFontSizeRow: (rerender: () => void) => HTMLElement;
+  /** 「모양」의 테마 줄. 글자 패널도 쓴다. */
+  makeThemeRow: (rerender: () => void) => HTMLElement;
 }
 
 /** A settings <select> entry: [value, visible text], or a labelled group of them (settings-ui.js). */
@@ -2416,6 +2455,8 @@ declare global {
     closeCalendarPicker?: () => boolean;
     /** 감사성찬례 예식문의 「절기에 맞는 다른 …」 시트를 닫는다(lectionary.js, ADR-086 §9). 열려 있지 않으면 false. app.js의 Esc와 인용 시트가 부른다. */
     closePropersSheet?: () => boolean;
+    /** 글자 패널을 닫는다(type-panel.js, ADR-101 §6). 열려 있지 않으면 false다. app.js의 Esc 차례가 부른다. */
+    closeTypePanel?: () => boolean;
     /** 판이 열린 채 다시 그린 상단 바의 새 단추를 판의 단추로 삼는다(calendar.js `adoptPickerTrigger`). 캘린더 모듈을 받기 전에는 없다. */
     adoptCalendarPickerTrigger?: (trigger: HTMLElement, view: "month" | "list" | "lectionary") => boolean;
     closeBookmarkDrawer?: () => void;
@@ -2451,6 +2492,10 @@ declare global {
     renderSearchView: (state?: { filterBooks?: string[] }) => Promise<void>;
     applyFontSize?: (size: number | string) => void;
     applySeasonBg?: (on: boolean) => void;
+    /** 다른 기기에서 받은 화면 글꼴이나 본문 글꼴을 적용한다(js/app/fonts.js, ADR-101). */
+    applyFontChoice?: (role: FontRole, id: string) => void;
+    /** js/pre-fetch.js가 둔 글꼴 목록(ADR-101). */
+    fontCatalog: FontCatalog;
     applyTheme?: (theme: string) => void;
     applyCiteShow?: (on: boolean) => void;
     applyAudioShow?: (on: boolean) => void;

@@ -29,6 +29,10 @@ from .conftest import (
     MARK_READING_PLACE, READING_PROBE_GAP, emulate_status_bar, held_gap, open_settings, press_center, pseudo_session, style_in_state,
 )
 
+
+# 고정한 날짜를 「오늘이 아닌 날」로 여는 시험이 있어 브라우저의 오늘을 고정한다(conftest.py `frozen_today`, 이슈 #1063)
+pytestmark = pytest.mark.usefixtures("frozen_today")
+
 BASE = "http://localhost:8080"
 
 SLOT_ORDER = ["first", "psalm", "second", "gospel"]
@@ -353,7 +357,8 @@ def test_reading_cards_sit_above_first_reading_and_list_every_item(desktop_conte
 
 def test_reading_card_marks_differing_refs_and_selected_border(desktop_context):
     """다른 성구는 굵기 500이고 같은 성구는 400이다. 고른 카드의 테두리는 고르지 않은 카드와 같은 1px이고 --accent의 60%이며, 이름 아래에 가로선이 있다.
-    웹 글꼴을 쓰는 기기에서도 500으로 보이도록 글꼴 목록에 500이 있다(사용자 결정 2026-11-05)."""
+    웹 글꼴을 쓰는 기기에서도 500으로 보이도록 화면 글꼴은 400부터 700까지 받는다(사용자 결정 2026-11-05, ADR-101: 본고딕은 `wght@400..700`,
+    pre-fetch.test.js가 본다)."""
     page = desktop_context.new_page()
     _open(page, "lectionary/2026-06-14")
     s = page.evaluate("""() => {
@@ -366,7 +371,6 @@ def test_reading_card_marks_differing_refs_and_selected_border(desktop_context):
             activeColor: active.borderTopColor,
             shadow: active.boxShadow,
             line: cs('.lect-card-name').borderBottomWidth,
-            fonts: document.querySelector('link[rel=stylesheet][href*="fonts.googleapis"]').href,
         };
     }""")
     assert (s["differs"], s["same"]) == ("500", "400"), s
@@ -374,7 +378,6 @@ def test_reading_card_marks_differing_refs_and_selected_border(desktop_context):
     assert s["activeColor"].endswith("/ 0.6)"), s
     assert "inset" not in s["shadow"], s
     assert s["line"] == "1px", s
-    assert "Noto+Sans+KR:wght@400;500;700" in s["fonts"], s
 
 
 def test_reading_cards_fold_into_pills_and_stay_folded_on_every_day(mobile_context):
@@ -1724,7 +1727,7 @@ def test_invalid_date_shows_notice_not_crash(desktop_context):
     assert page.inner_text(".empty-state-title") == "잘못된 날짜입니다"
     assert page.locator(".lect-reading").count() == 0
     fonts = page.eval_on_selector_all(".empty-state-title, .empty-state-subtitle", "els => els.map(e => getComputedStyle(e).fontFamily)")
-    assert fonts and all("Noto Sans KR" in f and "Serif" not in f for f in fonts), fonts
+    assert fonts and all("Apple SD Gothic Neo" in f and "Serif" not in f for f in fonts), fonts
     assert page.inner_text(".empty-state-subtitle") == "‘이번 달 캘린더’를 눌러 다른 날짜를 골라 주세요."
     link = page.locator(".state-action a")
     assert link.inner_text() == "이번 달 캘린더"
@@ -1837,10 +1840,10 @@ def _title_date(page):
       const r = (s) => document.querySelector(s).getBoundingClientRect();
       const title = document.getElementById('page-title');
       const shown = [...title.querySelectorAll('.lect-date-label .fit-len')].find((e) => e.getClientRects().length);
-      const d = shown.getBoundingClientRect(), t = r('#page-title .lect-today');
+      const d = shown.getBoundingClientRect(), t = r('#page-title .lect-today'), g = r('#page-title .title-type-btn');
       return { text: shown.textContent, left: d.left, right: d.right, top: d.top, bottom: d.bottom, lines: shown.getClientRects().length,
                start: title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft),
-               todayLeft: t.left, todayRight: t.right, todayMid: (t.top + t.bottom) / 2,
+               todayLeft: t.left, todayRight: t.right, todayMid: (t.top + t.bottom) / 2, todayShown: t.width > 0, typeLeft: g.left, typeRight: g.right,
                prev: r("#page-title a.lect-datenav-btn[aria-label='전날']").left, cell: r('#page-title > .lect-bar-title > .lect-date').right,
                next: r("#page-title a.lect-datenav-btn[aria-label='다음날']").right,
                view: r('#page-title .title-view-btn').left,
@@ -1849,8 +1852,9 @@ def _title_date(page):
 
 
 def test_title_row_is_the_date_nav_with_the_date_at_the_left(mobile_context):
-    """머리의 제목 자리가 날짜 이동 줄이고 본문 맨 위의 날짜 줄은 없다. 작은 화면은 왼쪽에 날짜와 ‹ ›, 오른쪽에 「오늘」 달력 단추다(ADR-085 §1).
-    보이는 날짜는 「2026년 12월 30일」이고 요일이 없으며, 스크린 리더는 전체 날짜를 읽는다(ADR-062 §4)."""
+    """머리의 제목 자리가 날짜 이동 줄이고 본문 맨 위의 날짜 줄은 없다. 작은 화면은 왼쪽에 날짜와 ‹ ›, 오른쪽에 글자 단추와 「오늘」 달력 단추다
+    (ADR-085 §1, ADR-101 §6). 보이는 날짜는 폭 402px에서 「2026년 12월 30일」, 390px에서 「26년 12월 30일」이고 요일이 없으며, 스크린 리더는
+    전체 날짜를 읽는다(ADR-062 §4)."""
     page = mobile_context.new_page()
     _open(page, "lectionary/2026-12-30")
     title = page.locator("#page-title")
@@ -1876,14 +1880,17 @@ def test_title_row_is_the_date_nav_with_the_date_at_the_left(mobile_context):
     assert box and box["width"] >= 44 and box["height"] >= 44, box
     assert title.bounding_box()["height"] < 40
 
+    assert _title_date(page)["text"] == "26년 12월 30일"
+    page.set_viewport_size({"width": 402, "height": 844})
+    page.wait_for_timeout(100)
     assert _title_date(page)["text"] == "2026년 12월 30일"
     for width in (320, 375, 390, 430):
         page.set_viewport_size({"width": width, "height": 844})
         page.wait_for_timeout(100)
         state = _title_date(page)
         assert abs(state["left"] - state["start"]) <= 1, (width, state)   # 날짜는 왼쪽에서 시작한다
-        assert state["right"] <= state["cell"] + 0.5 and state["next"] <= state["todayLeft"] + 0.5, (width, state)
-        assert state["todayRight"] <= state["view"] + 0.5, (width, state)
+        assert state["right"] <= state["cell"] + 0.5 and state["next"] <= state["typeLeft"] + 0.5, (width, state)
+        assert state["typeRight"] <= state["todayLeft"] + 0.5 and state["todayRight"] <= state["view"] + 0.5, (width, state)
     _open(page, "lectionary/2027-01-02")   # 달과 날 앞에 0을 붙이지 않는다
     assert _title_date(page)["text"] == "2027년 1월 2일"
 
@@ -1946,8 +1953,8 @@ def test_single_candidate_day_has_no_choice_rows(mobile_context):
 
 
 def test_title_date_stays_on_one_line_with_the_largest_font_on_320px(mobile_context):
-    """글자 크기 24px(설정의 가장 큰 값)로 320px에서도 날짜와 단추가 한 줄에 다 보인다. 날짜는 연도 없는 「12월 30일」이고(ADR-062 §4)
-    앞뒤 단추와 겹치거나 가로로 넘치지 않는다."""
+    """글자 크기 24px(설정의 가장 큰 값)로 320px에서도 날짜와 단추가 한 줄에 보인다. 날짜는 연도 없는 「12월 30일」이고(ADR-062 §4)
+    앞뒤 단추와 겹치거나 가로로 넘치지 않는다. 글자 단추가 있어 날짜가 들어가지 않으므로 「오늘」을 숨긴다(ADR-101 §6, 사용자 결정 2026-12-23)."""
     page = mobile_context.new_page()
     page.set_viewport_size({"width": 320, "height": 700})
     _open(page, "lectionary/2026-12-30")
@@ -1956,8 +1963,8 @@ def test_title_date_stays_on_one_line_with_the_largest_font_on_320px(mobile_cont
     state = _title_date(page)
     assert state["text"] == "12월 30일" and state["lines"] == 1, state
     assert state["right"] <= state["cell"] + 0.5, state   # 날짜가 칸 안에 있어 ‹ 그림과 겹치지 않는다
-    assert state["next"] <= state["todayLeft"] + 0.5 and state["todayRight"] <= state["view"] + 0.5, state   # 단추끼리 겹치지 않는다
-    assert state["top"] <= state["todayMid"] <= state["bottom"], state   # 「오늘」은 날짜와 같은 줄
+    assert not state["todayShown"], state
+    assert state["next"] <= state["typeLeft"] + 0.5 and state["typeRight"] <= state["view"] + 0.5, state   # 단추끼리 겹치지 않는다
     assert state["scrollWidth"] == 320, state
     assert state["height"] < 44, state   # 「오늘」이 두 줄로 꺾이면 머리가 높아진다
 
@@ -2680,6 +2687,7 @@ def test_title_icon_drops_the_month_calendar_and_a_day_opens_its_lectionary(mobi
     /lectionary다. 달력이 열린 동안 아이콘을 다시 누르면 닫힌다."""
     page = mobile_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
+    page.set_viewport_size({"width": 402, "height": 844})   # 상단 바의 달력 머리가 「2027년」을 줄이지 않는 폭(글자 단추가 있다, ADR-101 §6)
     _open(page, "lectionary/2027-05-02")
     btn = "#page-title button.title-view-btn"
     assert page.get_attribute(btn, "aria-label") == "2027년 5월 2일 (일), 날짜 고르기"

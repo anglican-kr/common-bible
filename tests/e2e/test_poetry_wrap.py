@@ -27,10 +27,17 @@ LINES = r"""(sel) => [...document.querySelectorAll(sel)].map(span => {
       if (rect) chars.push({ c: n.data[i], x: rect.left, y: rect.top + rect.height / 2, mark });
     }
   }
+  // The text makes the lines. A mark (¶, ℟) is raised and drawn in the screen font, whose box may sit off the text's middle
+  // by more than the tolerance on a device font (ADR-101 §3), so it joins the nearest line and never starts one.
   const lines = [];
   for (const ch of chars) {
-    let line = lines.find(l => Math.abs(l.y - ch.y) < 6);
-    if (!line) { line = { y: ch.y, text: '', x: null }; lines.push(line); }
+    if (!ch.mark && !lines.find(l => Math.abs(l.y - ch.y) < 6)) lines.push({ y: ch.y, text: '', x: null });
+  }
+  for (const ch of chars) {
+    const line = ch.mark
+      ? lines.reduce((a, l) => (!a || Math.abs(l.y - ch.y) < Math.abs(a.y - ch.y) ? l : a), null)
+      : lines.find(l => Math.abs(l.y - ch.y) < 6);
+    if (!line) continue;
     line.text += ch.c;
     if (!ch.mark && ch.c.trim() && line.x === null) line.x = ch.x;
   }

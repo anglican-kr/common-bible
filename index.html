@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'sha256-WTd+3xsjHAOT85YPmDViSF9HRYaw/acm92R3MjBDJO4=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' https://www.googletagmanager.com; worker-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://analytics.google.com https://stats.g.doubleclick.net https://*.googletagmanager.com https://www.google.com https://www.googleapis.com https://content.googleapis.com https://lh3.googleusercontent.com https://api.github.com; media-src 'self'; img-src 'self' data: https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net https://*.google.com https://www.google.co.kr; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'sha256-WTd+3xsjHAOT85YPmDViSF9HRYaw/acm92R3MjBDJO4=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com https://hangeul.pstatic.net https://cdn.jsdelivr.net; script-src 'self' https://www.googletagmanager.com; worker-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://analytics.google.com https://stats.g.doubleclick.net https://*.googletagmanager.com https://www.google.com https://www.googleapis.com https://content.googleapis.com https://lh3.googleusercontent.com https://api.github.com; media-src 'self'; img-src 'self' data: https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net https://*.google.com https://www.google.co.kr; object-src 'none'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="공동번역성서 — 대한성공회">
   <meta name="naver-site-verification" content="515b6ea4e37d17bb779ea6f6b525bafdc23b4151">
@@ -115,10 +115,7 @@
       background: var(--launch-bg, var(--paper));
     }
   </style>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preload" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@400;700&display=swap" as="style">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@400;700&display=swap">
+  <!-- ADR-101: 글꼴의 스타일시트와 그 연결(preconnect)은 js/pre-fetch.js가 고른 글꼴의 것만 넣는다. 처음 값은 본명조(Google Fonts)다. -->
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
@@ -504,6 +501,16 @@
       <button id="propers-sheet-close" class="sheet-close" type="button">닫기</button>
     </header>
     <div id="propers-sheet-body"></div>
+  </aside>
+  <!-- ADR-101 §6: the 글자 panel of the chapter screen and the lectionary (글자 크기, 본문 글꼴, 테마). A bottom sheet on mobile, the floating
+       right panel on large screens (ADR-097 §3), neither dimming the text behind it. type-panel.js builds its body each time it opens. -->
+  <aside id="type-sheet" class="side-panel" role="dialog" aria-labelledby="type-sheet-title" hidden>
+    <div id="type-sheet-handle" aria-hidden="true"><span></span></div>
+    <header id="type-sheet-header">
+      <h2 id="type-sheet-title">글자</h2>
+      <button id="type-sheet-close" class="sheet-close" type="button">닫기</button>
+    </header>
+    <div id="type-sheet-body"></div>
   </aside>
   <!-- ADR-073 §5, ADR-100: the player sheet on the small layout (a bottom sheet the audio bar opens), and on the large
        layout the player itself: a one-line bar floating over the screen, or on the PC a panel docked on the right edge. It

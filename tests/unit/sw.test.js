@@ -494,7 +494,7 @@ function swAnswer(listener, url) {
   return answer;
 }
 
-const FONT_CSS_URL = "https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@400;700&display=swap";
+const FONT_CSS_URL = "https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400..700&display=swap";
 
 test("글꼴 스타일시트: 온라인이면 서비스 워커가 답하지 않고 네트워크(브라우저의 HTTP 캐시)로 보낸다", () => {
   for (const host of ["bible.anglican.kr", "dev.anglican.kr", "localhost"]) {
@@ -522,11 +522,18 @@ test("글꼴 스타일시트: 오프라인이면 실패시켜 화면 전체가 �
   }
 });
 
-test("글꼴 스타일시트: preload와 stylesheet의 crossorigin이 같다", () => {
-  const links = [...INDEX_HTML.matchAll(/<link\b[^>]*href="https:\/\/fonts\.googleapis\.com\/css2[^"]*"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(links.length, 2, "expected the preload and the stylesheet link");
-  const cors = links.map((l) => (l.match(/\scrossorigin(?:="([^"]*)")?/) || [null, "(none)"])[1] ?? "");
-  assert.equal(cors[0], cors[1], "a preload whose crossorigin differs from the stylesheet's is fetched twice (pitfalls §8)");
+test("글꼴 스타일시트: index.html에는 두지 않는다 — pre-fetch.js가 고른 글꼴의 것만 넣는다(ADR-101 §2)", () => {
+  const links = [...INDEX_HTML.matchAll(/<link\b[^>]*href="https:\/\/fonts\.(googleapis|gstatic)\.com[^"]*"[^>]*>/g)].map((m) => m[0]);
+  assert.deepEqual(links, [], "a static link fetches 본명조's stylesheet (and connects to Google) even when another font is chosen");
+});
+
+test("글꼴 파일: jsDelivr와 네이버의 woff2, woff는 FONT_CACHE에서 먼저 찾는다(ADR-101 §2)", () => {
+  const listener = loadSwFetch("bible.anglican.kr");
+  for (const url of [
+    "https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@v2.0.5/fonts/variable/woff2/SUIT-Variable.woff2",
+    "https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-Regular.woff2",
+    "https://hangeul.pstatic.net/hangeul_static/webfont/NanumBarunGothic/NanumBarunGothicWeb.woff",
+  ]) assert.notEqual(swAnswer(listener, url), null, url);
 });
 
 // ── 바뀐 셸 파일만 받기 (ADR-021 §5) ─────────────────────────────────────────

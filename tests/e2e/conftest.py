@@ -31,6 +31,7 @@ CLEAR_APP_STORAGE = """
   const keys = [
     'bible-bookmarks', 'bible-last-read', 'bible-audio-pos',
     'bible-font-size', 'bible-theme', 'bible-color-scheme', 'bible-season-bg', 'bible-launch-palette',
+    'bible-ui-font', 'bible-body-font',
     'bible-book-order', 'bible-startup',
     'bible-install-nudge', 'bible-install-nudge-state',
     'bible-drive-sync', 'bible-drive-sync-email', 'bible-drive-sync-updated',
@@ -202,6 +203,15 @@ ANALYTICS_GUARD_HEADER = "x-e2e-analytics-guard"   # `guard_analytics`가 대신
 ANALYTICS_PROBE_URL = "https://www.google-analytics.com/e2e-guard-check"
 
 
+# 글꼴 파일과 Google Fonts의 스타일시트(ADR-101). e2e는 바깥 CDN에 기대지 않는다: 모든 컨텍스트가 이 요청을 막아(`browser` 감싸기) 글꼴은
+# 이 기계의 대체 글꼴로 그린다. 글꼴을 받는 동작을 보는 시험(`test_fonts.py`)은 나중에 등록한 `route`로 로컬 파일을 준다(먼저 적용된다).
+FONT_CDN_URL = re.compile(r"^https://(fonts\.googleapis\.com|fonts\.gstatic\.com|hangeul\.pstatic\.net|cdn\.jsdelivr\.net)/")
+
+# 그래서 기기의 글꼴(「시스템 글꼴」과 대체 목록)로 그리는 화면 글꼴의 폭을 기계마다 같게, 브라우저의 sans-serif를 본고딕으로 둔다(fonts.conf).
+# 브라우저는 이 프로세스의 환경을 물려받는다. 따로 정해 두었으면 그것을 쓴다.
+os.environ.setdefault("FONTCONFIG_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts.conf"))
+
+
 def is_analytics_url(url) -> bool:
     """구글 태그나 그 요청이 가는 주소인가."""
     return bool(ANALYTICS_URL.match(url))
@@ -358,6 +368,7 @@ def browser(browser, browser_name):
     def guarded_new_context(*args, **kwargs):
         kwargs.setdefault("service_workers", "block")
         ctx = new_context(*args, **kwargs)
+        ctx.route(FONT_CDN_URL, lambda route: route.abort())
         if guard:
             guard_analytics(ctx)
         if _PIN["readings"]:
@@ -470,6 +481,22 @@ TODAY = datetime.date(2026, 11, 17)
 def freeze_today(target, hour=12) -> None:
     """브라우저의 시계를 `TODAY`의 `hour`시로 고정한다. `target`은 페이지나 컨텍스트다. 타이머는 그대로 흐르고 `Date`만 멈춘다."""
     target.clock.set_fixed_time(datetime.datetime.combine(TODAY, datetime.time(hour)))
+
+
+@pytest.fixture
+def frozen_today(browser, monkeypatch):
+    """시험이 만드는 모든 컨텍스트(`desktop_context`, `mobile_context`, `browser.new_context`)의 오늘을 `TODAY` 낮 12시로 고정한다. 그 메서드로
+    만들어지므로 그 자리에서 고정한다. 고정한 날짜를 「오늘이 아닌 날」로 여는 시험(「오늘」 단추가 있어야 하는 날짜 줄 등)이 시험을 돌리는 날에
+    따라 실패하지 않게 한다(이슈 #1063: 2026-12-24에 `lectionary/2026-12-24`가 오늘이 되어 「오늘」 단추가 빠졌다). 파일 머리의
+    `pytestmark = pytest.mark.usefixtures("frozen_today")`로 쓴다. 다른 날이나 시각이 필요한 시험은 페이지에서 시계를 다시 고정한다."""
+    new_context = browser.new_context
+
+    def frozen_new_context(*args, **kwargs):
+        ctx = new_context(*args, **kwargs)
+        freeze_today(ctx)
+        return ctx
+
+    monkeypatch.setattr(browser, "new_context", frozen_new_context)
 
 
 def press_center(page, selector) -> None:

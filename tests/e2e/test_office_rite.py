@@ -13,10 +13,15 @@
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
+import pytest
 import datetime
 import json
 
 from .conftest import RECORD_ANNOUNCEMENTS, open_settings, press_center
+
+
+# 고정한 날짜를 「오늘이 아닌 날」로 여는 시험이 있어 브라우저의 오늘을 고정한다(conftest.py `frozen_today`, 이슈 #1063)
+pytestmark = pytest.mark.usefixtures("frozen_today")
 
 BASE = "http://localhost:8080"
 RITE_FILE = "**/data/lectionary/daily-office.json"

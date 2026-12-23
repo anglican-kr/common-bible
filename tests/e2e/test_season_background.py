@@ -254,6 +254,9 @@ def test_reduced_transparency_makes_every_floating_layer_opaque(browser, scheme,
         ctx.new_cdp_session(page).send("Emulation.setEmulatedMedia", {"features": [
             {"name": "prefers-reduced-transparency", "value": "reduce"}, {"name": "prefers-color-scheme", "value": scheme}]})
         _open(page, "2027-07-05")
+        # 바탕이 정해지며 시작한 색 전환(transition)이 끝난 뒤에 읽는다. 도중에는 두 색 사이의 oklab 값이다. 첫 화면이 일찍 걷히면(ADR-101,
+        # 글꼴 스타일시트를 기다리지 않는다) 그 도중에 읽게 된다
+        page.evaluate("() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => null)))")
         looks = page.evaluate("""() => {
           document.getElementById("audio-bar").hidden = false;
           return ["#tab-bar", "#tab-search", "#audio-bar", "#verse-select-bar"].map((sel) => {
