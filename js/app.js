@@ -151,11 +151,23 @@ document.addEventListener("visibilitychange", () => {
 /** @returns {Promise<void>} */
 async function clearAllCaches() {
   if (!("caches" in window)) return;
+  // 앱의 확인 창으로 묻고 알린다(ADR-095 §1). 브라우저의 confirm()과 alert()는 모양을 정할 수 없다.
+  const modals = window.appBookmark;
   if (!navigator.onLine) {
-    alert("오프라인 상태에서는 캐시를 비울 수 없습니다.\n인터넷에 연결된 후 다시 시도해 주세요.");
+    const msg = "오프라인 상태에서는 캐시를 비울 수 없습니다.\n인터넷에 연결된 뒤 다시 시도해 주세요.";
+    if (modals?.openNoticeModal) modals.openNoticeModal({ title: "캐시 초기화", message: msg }); else alert(msg);
     return;
   }
-  if (!confirm("캐시를 비우면 오프라인 데이터가 삭제됩니다.\n저장된 북마크는 사라지지 않습니다.\n비울까요?")) return;
+  const question = "캐시를 비우면 오프라인 데이터가 삭제됩니다. 저장된 북마크는 사라지지 않습니다. 비울까요?";
+  if (modals?.openConfirmModal) {
+    modals.openConfirmModal({ title: "캐시 초기화", message: question, confirmLabel: "비우기", onConfirm: () => { void wipeCaches(); } });
+  } else if (confirm(question)) {
+    await wipeCaches();
+  }
+}
+
+/** Empties every cache, drops the service worker and reloads (clearAllCaches, once confirmed). @returns {Promise<void>} */
+async function wipeCaches() {
   // 초기화는 오프라인 저장 스위치도 끈다. 켜 둔 채면 다시 열자마자 모두 다시 받는다(ADR-045 §6).
   window.offlineSave?.forget();
   try {
@@ -168,7 +180,8 @@ async function clearAllCaches() {
     window.location.reload();
   } catch (err) {
     console.error("Cache clear failed:", err);
-    alert("캐시를 비우지 못했습니다. 다시 시도해 주세요.");
+    const msg = "캐시를 비우지 못했습니다. 다시 시도해 주세요.";
+    if (window.appBookmark?.openNoticeModal) window.appBookmark.openNoticeModal({ title: "캐시 초기화", message: msg }); else alert(msg);
   }
 }
 

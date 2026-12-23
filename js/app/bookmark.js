@@ -41,6 +41,7 @@ import { findExistingChapterBookmarks, migrateStoredBookmarks, migrateLegacyBook
 import {
   initBookmarkModals, closeTopmostModal,
   openConfirmModal,
+  openNoticeModal,
   openNewFolderModal, openSaveModal,
   openImportFilePicker, openMoveModal,
 } from "./bookmark-modals.js";
@@ -530,8 +531,9 @@ const appBookmark = {
   updateVerseSelectionBoundaries, updateVerseSelectBar,
   enterBookmarkSelectMode, exitBookmarkSelectMode,
   openDriveDisconnectModal,
-  // The destructive-action confirm dialog, also used by settings' 「오프라인 저장 끄기」(ADR-045 §6).
-  openConfirmModal,
+  // The destructive-action confirm dialog, also used by settings' 「오프라인 저장 끄기」(ADR-045 §6) and 「캐시 초기화」, and the
+  // one-button notice (ADR-095 §1).
+  openConfirmModal, openNoticeModal,
   // Phase 8 drawer geometry init
   initBookmarkSheetDrag, initBookmarkDrawerResize,
 };

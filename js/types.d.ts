@@ -2128,6 +2128,7 @@ export interface AppBookmark {
   exitBookmarkSelectMode: () => void;
   openDriveDisconnectModal: () => void;
   openConfirmModal: (opts: { title: string; message: string; confirmLabel?: string; onConfirm: () => void }) => void;
+  openNoticeModal: (opts: { title: string; message: string; label?: string }) => void;
   initBookmarkSheetDrag: () => void;
   initBookmarkDrawerResize: () => void;
 }
