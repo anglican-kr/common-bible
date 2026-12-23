@@ -44,6 +44,8 @@ ADR-062 §6을 대체하고 ADR-037 §3을 고쳤다. 글자 단추(#1014), 오�
 - 전체 e2e(포트 8151의 사본, 1,931건): 77건이 실패했다. 같은 77건을 `origin/release/3.0`(같은 데이터 폴더, 포트 8152)에서 돌려 66건이 그곳에서도 실패함을 확인했다. 대부분 데이터 폴더에 없는 파일(감사성찬례 예식문, 시편 표제, 반절 표)과 그날의 시각에 걸린 시험이다. 나머지 11건 가운데 이 변경 탓인 것(큰 화면의 구분 탭, 성서 목록의 목록 수, 동기화의 외경 탭, 휴대폰 검색 창)은 시험을 ADR-099에 맞게 고쳤고, 설정과 예식문의 Esc 두 건은 `release/3.0`을 다시 합친 뒤 통과했다. `test_copy.py`의 반절 선택과 `test_reading_progress.py`의 「쓸어내렸다가」(휴대폰), 「축하가 한 번」은 `release/3.0`에서도 같은 순서로 실패한다. 「절 선택 바에 가린 글」은 알려진 실패다(범위 밖, 절 선택 바는 #997).
 - 고친 뒤의 관련 e2e: `test_chapter_title.py`(새 파일, 17건), `test_navigation.py`, `test_top_bar.py`, `test_side_panel.py`, `test_season_background.py`, `test_tabbar.py`, `test_audio.py`, `test_book_name_swap.py`, `test_a11y_keyboard.py`, `test_profile_menu.py`, `test_lectionary_view.py`, `test_drive_sync.py`의 해당 시험이 통과했다.
 
+- `release/3.0`을 세 번 합쳤다(#1043 시트의 바탕, #1044와 #1051 설정, #1047 패널의 움직임, #1050 오디오 바와 큰 화면의 플레이어). 마지막으로 합친 뒤 `test_chapter_title.py`, `test_top_bar.py`, `test_audio.py`, `test_navigation.py`, `test_side_panel.py`, `test_small_top_bar.py`, `test_season_background.py`를 돌려 306건이 통과했다. 실패한 6건 가운데 `test_sheets_take_the_season_background` 넷은 `release/3.0`에서도 실패하고, 둘(전례독서 탭 밑줄의 시간, 장 고르기 패널이 상단 바를 따라가는 0.04px)은 따로 두 번 돌려 통과했다(여러 시험이 함께 도는 부하에서의 시간 차이).
+
 ## 갱신한 문서
 
 - `docs/decisions/099-chapter-steps-picker-book-list.md`: 새 ADR
