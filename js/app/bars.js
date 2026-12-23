@@ -320,10 +320,46 @@ window.appBars = (/** @returns {AppBars} */ () => {
     if (!under || tried) return "none";
     return busy ? "wait" : "reload";
   }
+  const STATUS_BAR_SETTLE_MS = 1500;
+  const STATUS_BAR_CONFIRM_MS = 1000;
+  const STATUS_BAR_RETRY_MS = 5000;
+  /**
+   * When to look at the state: 1.5s after the last of a run of events (a resize, the return from the background, a page show), not
+   * after the first. Turning the phone from landscape back to portrait gives the blurred values (62, 874 of 874) for about 0.3s
+   * before the usual ones (0, 812) on an iPhone (2026-12-23 diagnostics, issue #1031); a look timed from the first event of the turn
+   * could land in them. A state that looks blurred is measured once more 1s later and reloads only if it still is, in case the
+   * settling values come without an event. While `busy`, it looks again every 5s.
+   * @template T
+   * @param {{
+   *   measure: () => T & { standalone: boolean, portrait: boolean, safeTop: number, innerH: number, screenH: number },
+   *   visible: () => boolean, tried: () => boolean, busy: () => boolean, reload: (sample: T) => void,
+   *   setTimeout: (fn: () => void, ms: number) => number, clearTimeout: (id: number) => void,
+   * }} o
+   * @returns {{ later: () => void }}
+   */
+  function statusBarWatcher(o) {
+    let timer = 0;
+    let confirming = false;
+    /** @param {() => void} fn @param {number} ms */
+    const arm = (fn, ms) => {
+      if (timer) o.clearTimeout(timer);
+      timer = o.setTimeout(() => { timer = 0; fn(); }, ms);
+    };
+    const check = () => {
+      const second = confirming;
+      confirming = false;
+      if (!o.visible()) return;
+      const sample = o.measure();
+      const action = statusBarAction(pageUnderStatusBar(sample), o.tried(), o.busy());
+      if (action === "none") return;
+      if (!second) { confirming = true; arm(check, STATUS_BAR_CONFIRM_MS); return; }
+      if (action === "wait") { arm(check, STATUS_BAR_RETRY_MS); return; }
+      o.reload(sample);
+    };
+    return { later: () => { confirming = false; arm(check, STATUS_BAR_SETTLE_MS); } };
+  }
   // ── END STATUS_BAR_BLUR ──
   const STATUS_BAR_KEY = "bible-statusbar-reload";
-  const STATUS_BAR_SETTLE_MS = 1500;
-  const STATUS_BAR_RETRY_MS = 5000;
 
   /** The note of the reload for the diagnostics (screen report), or null when this launch made none. @returns {string | null} */
   function statusBarReloadNote() {
@@ -332,31 +368,31 @@ window.appBars = (/** @returns {AppBars} */ () => {
 
   /**
    * Reloads the page once when the app is in the blurred state. `reload` keeps the screen (app.js); `busy` tells whether a reload
-   * would lose something. Checked 1.5s after the start and after each resize, return from the background and page show, while
-   * the page is visible; a reload waits for `busy` to clear, looking again every 5s. At most one reload per launch: the note
+   * would lose something. Checked 1.5s after the start and after the last of a run of resizes, returns from the background and page
+   * shows, while the page is visible, and confirmed 1s later (`statusBarWatcher`); a reload waits for `busy` to clear, looking again
+   * every 5s. At most one reload per launch: the note
    * stays in `sessionStorage` until the app is closed, and tells the reloaded page's report what the page was before.
    * @param {() => void} reload
    * @param {() => boolean} busy
    */
   function watchStatusBarMode(reload, busy) {
-    let timer = 0;
-    const check = () => {
-      timer = 0;
-      if (document.visibilityState !== "visible") return;
-      const safeTop = measureSafeTop();
-      const under = pageUnderStatusBar({
+    const { later } = statusBarWatcher({
+      measure: () => ({
         standalone: /** @type {Navigator & { standalone?: boolean }} */ (navigator).standalone === true,
-        portrait: window.innerHeight > window.innerWidth, safeTop, innerH: window.innerHeight, screenH: window.screen.height,
-      });
-      const action = statusBarAction(under, statusBarReloadNote() !== null, busy());
-      if (action === "wait") { timer = window.setTimeout(check, STATUS_BAR_RETRY_MS); return; }
-      if (action !== "reload") return;
-      try {
-        sessionStorage.setItem(STATUS_BAR_KEY, JSON.stringify({ at: new Date().toISOString(), safeTop, inner: window.innerHeight, screen: window.screen.height }));
-      } catch { return; } // a note that cannot be kept could not stop a second reload
-      reload();
-    };
-    const later = () => { if (!timer) timer = window.setTimeout(check, STATUS_BAR_SETTLE_MS); };
+        portrait: window.innerHeight > window.innerWidth, safeTop: measureSafeTop(), innerH: window.innerHeight, screenH: window.screen.height,
+      }),
+      visible: () => document.visibilityState === "visible",
+      tried: () => statusBarReloadNote() !== null,
+      busy,
+      reload: ({ safeTop, innerH, screenH }) => {
+        try {
+          sessionStorage.setItem(STATUS_BAR_KEY, JSON.stringify({ at: new Date().toISOString(), safeTop, inner: innerH, screen: screenH }));
+        } catch { return; } // a note that cannot be kept could not stop a second reload
+        reload();
+      },
+      setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimeout: (id) => window.clearTimeout(id),
+    });
     later();
     window.addEventListener("resize", later, { passive: true });
     window.addEventListener("pageshow", later);
