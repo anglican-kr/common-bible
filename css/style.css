@@ -2986,10 +2986,21 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   word-break: keep-all;
 }
 
-/* 「글자 크기」 옆의 지금 값(「18pt」, ADR-101 §6). 이름과 떨어져 다음 줄로 가지 않는다 */
+/* 글자 크기의 가운데 칸: 지금 값(「18pt」, ADR-101 §6, #1080). 단추가 아니라 값이다. 꺼진 단추처럼 흐리지 않고 본문 색으로 또렷이
+   보인다. 칸의 폭은 묶음(grid)이 셋으로 똑같이 나눠 16pt부터 24pt까지 같다. 왼쪽과 오른쪽 선은 옆 단추의 선이다 */
 .settings-size-value {
-  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 28px;
+  border-block: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: var(--font-xs);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+  line-height: 1;
   white-space: nowrap;
 }
 

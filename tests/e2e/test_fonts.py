@@ -121,7 +121,8 @@ ROWS_FACTS = """(root) => {
   const rows = [...card.querySelectorAll(':scope > .settings-row')].filter((r) => r.getClientRects().length > 0);
   return rows.map((r) => {
     const s = r.querySelector('select');
-    const control = s ? [s.value, ...[...s.options].map((o) => o.textContent)] : [...r.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-label')]);
+    const control = s ? [s.value, ...[...s.options].map((o) => o.textContent)]
+      : [...r.querySelectorAll('.btn-group > *')].map((b) => [b.tagName, b.textContent, b.getAttribute('aria-label')]);
     return [r.querySelector('.settings-label').textContent, control, Math.round(r.getBoundingClientRect().height)];
   });
 }"""
@@ -158,8 +159,9 @@ def test_장_화면의_글자_단추는_북마크_목록_단추_왼쪽이고_패
     assert btn.get_attribute("aria-expanded") == "true"
     in_panel = page.evaluate(ROWS_FACTS, "#type-sheet")
     assert in_panel == in_settings, (in_panel, in_settings)
-    assert [r[0] for r in in_panel] == ["글자 크기 18pt", "화면 글꼴", "본문 글꼴", "테마"]
-    assert in_panel[0][1] == [["가-", "글자 작게"], ["가", "글자 크기 초기화"], ["가+", "글자 크게"]]
+    assert [r[0] for r in in_panel] == ["글자 크기", "화면 글꼴", "본문 글꼴", "테마"]
+    # 가운데는 단추가 아니라 지금 값이다(사용자 결정 2026-12-24)
+    assert in_panel[0][1] == [["BUTTON", "가-", "글자 작게"], ["SPAN", "18pt", None], ["BUTTON", "가+", "글자 크게"]]
     assert [r[2] for r in in_panel] == [52, 52, 52, 52], in_panel
     assert sheet.get_by_role("switch").count() == 0
     # 글꼴은 설정과 같은 선택 상자이고, 조각 글꼴의 안내도 같다. 열두 칸의 격자는 없다
@@ -192,7 +194,7 @@ def test_장_화면의_글자_단추는_북마크_목록_단추_왼쪽이고_패
     page.goto(f"{BASE}/settings")
     page.wait_for_selector(".settings-view .btn-group")
     rows = _appearance_rows(page)
-    assert rows[0][0] == "글자 크기 20pt" and rows[1][1][0] == "pretendard" and rows[2][1][0] == "maruburi", rows
+    assert rows[0][1][1][1] == "20pt" and rows[1][1][0] == "pretendard" and rows[2][1][0] == "maruburi", rows
     ctx.close()
 
 
@@ -211,16 +213,24 @@ def test_설정에서_바꾼_값이_다시_연_글자_패널에_보인다(browse
     sheet = page.locator("#type-sheet")
     sheet.wait_for(state="visible")
     rows = page.evaluate(ROWS_FACTS, "#type-sheet")
-    assert rows[0][0] == "글자 크기 16pt" and rows[2][1][0] == "gowun-batang", rows
+    assert rows[0][1][1][1] == "16pt" and rows[2][1][0] == "gowun-batang", rows
     assert sheet.get_by_role("button", name="글자 작게").is_disabled()
     assert sheet.get_by_role("button", name="다크").get_attribute("aria-pressed") == "true"
     ctx.close()
 
 
+# 글자 크기의 가운데 칸: 보이는 글, 폭, 글자 색과 투명도, 본문의 글자 색
+SIZE_CELL = """(sel) => { const v = document.querySelector(sel).querySelector('.settings-size-value'), cs = getComputedStyle(v);
+  return { text: v.textContent, w: Math.round(v.getBoundingClientRect().width * 10) / 10, color: cs.color, opacity: cs.opacity,
+           text_color: getComputedStyle(document.body).color, hidden: v.getAttribute('aria-hidden'), focusable: v.tabIndex >= 0 }; }"""
+
+
 @pytest.mark.parametrize("root", ["settings", "panel"])
-def test_글자_크기의_pt_값은_본문에_걸리는_크기이고_누르면_바뀌어_한_번_알린다(browser, root):
-    """「글자 크기」 옆의 값은 본문(`.chapter-text`)의 글자 크기다. CSS px과 iOS의 pt는 같은 크기라 그 수를 pt로 적는다(ADR-101 §6). 값은
-    단추 묶음의 이름에 들어 화면 읽기 프로그램은 이름과 함께 읽고, 값 자체는 알림 영역이 아니다. 누르면 바뀐 값을 한 번 알린다."""
+def test_글자_크기의_가운데_칸은_본문에_걸리는_pt_값이고_누르면_바뀌어_한_번_알린다(browser, root):
+    """글자 크기는 「가-」, 지금 값, 「가+」다(사용자 결정 2026-12-24, ADR-101 §6, #1080). 값은 본문(`.chapter-text`)의 글자 크기이고 CSS px과
+    iOS의 pt는 같은 크기라 그 수를 pt로 적는다. 가운데 칸은 누를 수 없고 초점도 받지 않으며, 꺼진 단추처럼 흐리지 않고 본문 색이다.
+    16pt부터 24pt까지 칸의 폭이 같다. 화면 읽기 프로그램은 값을 단추 묶음의 이름(「글자 크기 18pt」)으로 한 번 읽고 칸은 따로 읽지 않는다.
+    누르면 바뀐 값을 한 번 알린다."""
     ctx = _mobile(browser)
     page = ctx.new_page()
     page.goto(f"{BASE}/ps/23")
@@ -229,31 +239,45 @@ def test_글자_크기의_pt_값은_본문에_걸리는_크기이고_누르면_�
         page.locator("#page-title > .title-type-btn").click()
         scope = page.locator("#type-sheet")
         scope.wait_for(state="visible")
+        sel = "#type-sheet"
     else:
         page.goto(f"{BASE}/settings")
         page.wait_for_selector(".settings-view .btn-group")
         scope = page.locator(".settings-view")
-    value = scope.locator(".settings-size-value")
-    group = scope.get_by_role("group", name=re.compile(r"^글자 크기 \d+pt$"))
-    assert group.count() == 1
-    assert value.evaluate("v => !v.closest('[aria-live]')")
-    seen = []
-    for name, expected in [("글자 작게", 16), ("글자 크게", 18), ("글자 크게", 20), ("글자 크게", 22), ("글자 크게", 24), ("글자 크기 초기화", 18)]:
+        sel = ".settings-view"
+    first = page.evaluate(SIZE_CELL, sel)
+    assert first["text"] == "18pt" and first["hidden"] == "true" and not first["focusable"], first
+    assert first["opacity"] == "1" and first["color"] == first["text_color"], first
+    assert scope.get_by_role("group", name="글자 크기 18pt", exact=True).get_by_role("button").count() == 2
+    assert scope.get_by_role("button", name="글자 크기 초기화").count() == 0
+    widths, seen = {first["w"]}, []
+    # 누르면 줄을 다시 그리지 않고 제자리에서 고친다. 포커스가 누른 단추에 남아 묶음의 이름이 알림과 겹쳐 다시 읽히지 않는다
+    page.evaluate("(sel) => { document.querySelector(sel).querySelector('.settings-size-group').dataset.kept = '1'; }", sel)
+    for name, expected in [("글자 작게", 16), ("글자 크게", 18), ("글자 크게", 20), ("글자 크게", 22), ("글자 크게", 24)]:
         scope.get_by_role("button", name=name).click()
-        expect(value).to_have_text(f"{expected}pt")
-        expect(scope.get_by_role("group", name=f"글자 크기 {expected}pt")).to_have_count(1)
-        page.wait_for_function("(t) => document.getElementById('a11y-announce').textContent.includes(t)", arg=f"{expected}pt")
+        expect(scope.locator(".settings-size-value")).to_have_text(f"{expected}pt")
+        expect(scope.get_by_role("group", name=f"글자 크기 {expected}pt", exact=True)).to_have_count(1)
+        page.wait_for_function("(t) => document.getElementById('a11y-announce').textContent === t", arg=f"글자 크기 {expected}pt")
         seen.append(page.inner_text("#a11y-announce"))
-        if root == "settings":
-            continue
-        assert page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('.chapter-text')).fontSize)") == expected
-    assert seen == ["글자 크기 16pt", "글자 크기 18pt", "글자 크기 20pt", "글자 크기 22pt", "글자 크기 24pt", "글자 크기 초기화 18pt"], seen
+        cell = page.evaluate(SIZE_CELL, sel)
+        widths.add(round(cell["w"] / page.evaluate("() => parseFloat(getComputedStyle(document.documentElement).fontSize)"), 2))
+        assert scope.locator(".settings-size-group[data-kept]").count() == 1
+        # 양 끝에서 누른 단추를 쓸 수 없게 되면 포커스는 다른 단추로 간다
+        pressed = scope.get_by_role("button", name=name)
+        holder = pressed if expected not in (16, 24) else scope.get_by_role("button", name="글자 크게" if name == "글자 작게" else "글자 작게")
+        assert pressed.is_disabled() == (expected in (16, 24)) and holder.evaluate("b => b === document.activeElement"), name
+        if root == "panel":
+            assert page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('.chapter-text')).fontSize)") == expected
+    assert seen == ["글자 크기 16pt", "글자 크기 18pt", "글자 크기 20pt", "글자 크기 22pt", "글자 크기 24pt"], seen
+    # 묶음의 폭이 11rem이라 칸의 폭은 rem으로 늘 같은 몫이다(값의 글자 수와 상관없다)
+    widths.discard(first["w"])
+    assert len(widths) == 1, widths
     ctx.close()
 
 
 @pytest.mark.parametrize("root", ["settings", "panel"])
 def test_폭_320px_가장_큰_글자에서_글자_크기의_줄이_넘치지_않는다(browser, root):
-    """폭 320px, 글자 24pt에서 이름과 값은 한 줄이고, 단추 셋은 그 아랫줄의 카드 안에 선다(설정의 다른 줄처럼 큰 글자에서는 아랫줄로 간다).
+    """폭 320px, 글자 24pt에서 단추와 값의 묶음은 이름 아랫줄의 카드 안에 한 줄로 선다(설정의 다른 줄처럼 큰 글자에서는 아랫줄로 간다).
     가로로 넘치지 않는다(#1080)."""
     ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-font-size', '24');")
@@ -270,15 +294,14 @@ def test_폭_320px_가장_큰_글자에서_글자_크기의_줄이_넘치지_않
         sel = ".settings-view"
     f = page.evaluate("""(sel) => {
       const root = document.querySelector(sel), v = root.querySelector('.settings-size-value'), row = v.closest('.settings-row');
-      const card = row.closest('.settings-card').getBoundingClientRect(), name = row.querySelector('.settings-label');
-      const range = document.createRange(); range.selectNodeContents(name);
-      const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
-      const btns = [...row.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
-      return { lines, rowOver: row.scrollWidth - row.clientWidth, page: document.documentElement.scrollWidth - innerWidth,
-               inCard: btns.every((b) => b.left >= card.left - 0.5 && b.right <= card.right + 0.5),
-               oneRow: new Set(btns.map((b) => Math.round(b.top))).size, panelOver: root.scrollWidth - root.clientWidth };
+      const card = row.closest('.settings-card').getBoundingClientRect();
+      const cells = [...row.querySelectorAll('.btn-group > *')].map((b) => b.getBoundingClientRect());
+      return { rowOver: row.scrollWidth - row.clientWidth, page: document.documentElement.scrollWidth - innerWidth,
+               inCard: cells.every((b) => b.left >= card.left - 0.5 && b.right <= card.right + 0.5),
+               oneRow: new Set(cells.map((b) => Math.round(b.top))).size, text: v.textContent, fits: v.scrollWidth <= v.clientWidth,
+               panelOver: root.scrollWidth - root.clientWidth };
     }""", sel)
-    assert f["lines"] == 1 and f["oneRow"] == 1 and f["inCard"], f
+    assert f["oneRow"] == 1 and f["inCard"] and f["text"] == "24pt" and f["fits"], f
     assert f["rowOver"] <= 0 and f["page"] <= 0 and f["panelOver"] <= 0, f
     ctx.close()
 

@@ -94,8 +94,7 @@ SPACING_FACTS = """(root) => {
   const r = document.querySelector(root);
   const visible = (e) => e.getClientRects().length > 0;
   const rows = [...r.querySelectorAll('.settings-card > .settings-row')].filter(visible);
-  // 「글자 크기」의 이름 뒤에는 지금 값(「18pt」)이 있다(ADR-101 §6)
-  const name = (e) => e.querySelector('.settings-label')?.textContent.replace(/ \\d+pt$/, '');
+  const name = (e) => e.querySelector('.settings-label')?.textContent;
   const secs = [...r.querySelectorAll('.settings-section')];
   const card = secs[0].querySelector('.settings-card'), title = secs[0].querySelector('.settings-section-title');
   const titleText = document.createRange(); titleText.selectNodeContents(title);
@@ -117,15 +116,13 @@ SPACING_FACTS = """(root) => {
 }"""
 
 ONE_LINE_ROWS = ["외경을 구약에 포함", "인용·주석 표시", "대체 독서 표시", "세례명", "글자 크기", "테마", "업데이트", "캐시"]
-# 「글자 크기」는 이름 옆의 값(「16pt」)만큼 길어 폭 360px 미만에서는 단추 묶음이 아랫줄로 간다(ADR-101 §6, #1080)
-ONE_LINE_ROWS_320 = [n for n in ONE_LINE_ROWS if n != "글자 크기"]
 
 
 @pytest.mark.parametrize("width, font, pad", [(402, 16, "16px"), (402, 18, "16px"), (320, 16, "12px")])
 def test_rows_are_as_roomy_as_ios_settings(browser, width, font, pad):
     """설정의 줄은 iOS 설정만큼 넉넉하다(사용자 결정 2026-12-23, #1070, ADR-092 §5). 한 줄인 줄은 52px이고, 카드의 좌우 여백은 16px(폭 360px
     미만은 12px), 묶음 사이는 32px, 묶음의 이름과 카드 사이는 8px이다. 묶음의 이름은 카드 안의 글과 같은 자리에서 시작한다. 폭 320px 글자
-    16px에서도 「세례명」, 「테마」의 컨트롤이 이름과 한 줄이다(「글자 크기」는 이름 옆의 pt 값만큼 길어 아랫줄로 간다, #1080). ⓘ 단추의 누르는 영역은 제 줄 안이고 기본 글자 크기부터 44px이다
+    16px에서도 「세례명」, 「글자 크기」, 「테마」의 컨트롤이 이름과 한 줄이다. ⓘ 단추의 누르는 영역은 제 줄 안이고 기본 글자 크기부터 44px이다
     (ADR-041 §7)."""
     ctx = browser.new_context(viewport={"width": width, "height": 800}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');")
@@ -135,7 +132,7 @@ def test_rows_are_as_roomy_as_ios_settings(browser, width, font, pad):
         page.wait_for_selector(".settings-view .btn-group")
         f = page.evaluate(SPACING_FACTS, ".settings-view")
         heights = dict(f["rows"])
-        assert all(heights[n] == 52 for n in (ONE_LINE_ROWS if width >= 360 else ONE_LINE_ROWS_320)), f["rows"]
+        assert all(heights[n] == 52 for n in ONE_LINE_ROWS), f["rows"]
         assert all(h >= 52 for _, h in f["rows"]), f["rows"]
         assert f["overflow"] == [], f
         assert f["pad"] == pad
@@ -1034,19 +1031,26 @@ def test_font_size_decrease(browser):
         ctx.close()
 
 
-def test_font_size_reset(browser):
-    """「가+」 후 「가」 클릭 → 기본값(18px) 복원, 초기화 버튼 비활성화."""
+def test_font_size_has_no_reset_and_shows_the_size_between_the_buttons(browser):
+    """글자 크기는 「가-」, 지금 값(「18pt」), 「가+」다. 기본 크기로 되돌리는 단추는 없다. 단계가 다섯이라 가장 먼 곳에서도 세 번이면
+    돌아온다(사용자 결정 2026-12-24, ADR-101 §6, #1080). 가장 작은 크기와 가장 큰 크기에서 그쪽 단추를 쓸 수 없다."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
         _open(page)
         pop = open_settings(page)
-        pop.get_by_role("button", name="글자 크게").click()
-        pop.get_by_role("button", name="글자 크기 초기화").click()
-        page.wait_for_timeout(100)
-        assert _ls(page, "bible-font-size") == "18"
-        assert pop.get_by_role("button", name="글자 크기 초기화").is_disabled()
+        group = pop.get_by_role("group", name="글자 크기 18pt")
+        assert group.get_by_role("button").all_inner_texts() == ["가-", "가+"]
+        assert pop.get_by_role("button", name="글자 크기 초기화").count() == 0
+        assert group.locator(".settings-size-value").inner_text() == "18pt"
+        pop.get_by_role("button", name="글자 작게").click()
+        assert pop.get_by_role("button", name="글자 작게").is_disabled()
+        for _ in range(4):
+            pop.get_by_role("button", name="글자 크게").click()
+        assert _ls(page, "bible-font-size") == "24"
+        assert pop.get_by_role("button", name="글자 크게").is_disabled()
+        assert pop.locator(".settings-size-value").inner_text() == "24pt"
     finally:
         ctx.close()
 
@@ -1581,7 +1585,7 @@ FAKE_WAKE_LOCK = """
 """
 NO_WAKE_LOCK = "delete Navigator.prototype.wakeLock;"
 KEEP_AWAKE_INFO = "마지막으로 사용한 뒤 정한 시간 동안 화면이 꺼지지 않게 합니다. 배터리를 더 빨리 소모합니다."
-APPEARANCE_LABELS = ["글자 크기 18pt", "화면 글꼴", "본문 글꼴", "테마", "절기에 맞춰 바탕색 적용"]   # 글꼴 두 행은 글자 크기 다음, 글자 크기는 지금 값과 함께(ADR-101 §6)
+APPEARANCE_LABELS = ["글자 크기", "화면 글꼴", "본문 글꼴", "테마", "절기에 맞춰 바탕색 적용"]   # 글꼴 두 행은 글자 크기 다음(ADR-101 §6)
 
 
 def _appearance_labels(page, root):

@@ -61,10 +61,7 @@ function fillTypeBody() {
   body.appendChild(el("div", { className: "settings-card type-card" }, ...window.appSettings.makeAppearanceRows(redrawTypeBody)));
 }
 
-/**
- * Draw the rows again (a press on the size or theme row, a size from another device). Focus goes back to the control at
- * the same place: the same button, or its neighbour when it became disabled (「가+」 at the largest size).
- */
+/** Draw the rows again (a press on the theme row). Focus goes back to the control at the same place. */
 function redrawTypeBody() {
   const body = document.getElementById("type-sheet-body");
   if (!body) return;
@@ -73,9 +70,8 @@ function redrawTypeBody() {
   const at = active instanceof HTMLElement ? controls().indexOf(active) : -1;
   fillTypeBody();
   if (at < 0) return;
-  const again = /** @type {HTMLButtonElement | HTMLSelectElement | undefined} */ (controls()[at]);
-  const target = again && !again.disabled ? again : again?.parentElement?.querySelector("button:not(:disabled)");
-  if (target instanceof HTMLElement) target.focus();
+  const again = controls()[at];
+  if (again instanceof HTMLElement) again.focus();
 }
 
 /** @param {HTMLButtonElement} opener */
@@ -100,14 +96,14 @@ function closeTypePanel() {
 window.closeTypePanel = closeTypePanel;
 
 // A size or a font that changed while the panel is open (another device's, through sync, or a font that finished loading)
-// shows in its rows. A font only sets the select and its note, so a select the user is in keeps focus; a size draws the
-// rows again (its buttons' disabled states follow it).
+// shows in its rows, in place: the size row's cell and buttons, a font's select and its note. Nothing is drawn again, so
+// focus and an open list stay where they are.
 window.addEventListener("font-size:change", () => {
   if (!typeOverlay?.isOpen) return;
   const sheet = document.getElementById("type-sheet");
   if (!sheet) return;
-  const size = sheet.querySelector(".settings-size-value");
-  if (size && size.textContent !== `${window.appStorage.loadFontSize()}pt`) { redrawTypeBody(); return; }
+  const size = sheet.querySelector(".settings-size-group")?.closest(".settings-row");
+  if (size) window.appSettings.updateFontSizeRow(size);
   for (const select of sheet.querySelectorAll("select[data-font-role]")) {
     if (!(select instanceof HTMLSelectElement)) continue;
     const role = /** @type {import("../types.js").FontRole} */ (select.dataset.fontRole);

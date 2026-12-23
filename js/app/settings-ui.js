@@ -31,7 +31,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS, buildSidePanel } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
-    FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS,
+    FONT_SIZES, KEEP_AWAKE_STOPS,
     loadFontSize, saveFontSize,
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody,
@@ -1559,51 +1559,61 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   // ── 모양의 줄: 글자 크기, 글꼴, 테마 ──
   // 설정의 「모양」과 장 화면의 글자 패널(type-panel.js)이 같은 줄을 같은 함수(`makeAppearanceRows`)로 만든다(ADR-101 §6, 사용자 결정
-  // 2026-12-24, #1080). `rerender`는 누른 뒤 그 표면을 다시 그린다(단추의 눌림과 쓸 수 없는 단추를 맞춘다).
+  // 2026-12-24, #1080). 테마의 `rerender`는 누른 뒤 그 표면을 다시 그린다(단추의 눌림을 맞춘다). 글자 크기의 줄은 제자리에서 고친다.
 
   /**
-   * The 글자 크기 row: 「가-」, 「가」, 「가+」 and the size in pt beside the name (ADR-101 §6). The size is the root's px, which
-   * the body text (`.chapter-text`, 1rem) is drawn at; an iOS pt is a CSS px, so the number is written as pt. The value is
-   * part of the name the button group is labelled by, so a screen reader reads it once with the name; a press announces
-   * the new size once (the value itself is not a live region).
-   * @param {() => void} rerender @returns {HTMLElement}
+   * The 글자 크기 row: 「가-」, the size in pt, 「가+」 (ADR-101 §6, 사용자 결정 2026-12-24, #1080). There is no reset: with five
+   * steps the default is at most three presses away. The middle cell is not a button; it shows the root's px, which the
+   * body text (`.chapter-text`, 1rem) is drawn at, written as pt (an iOS pt is a CSS px). A screen reader reads the size
+   * once, in the group's name (「글자 크기 18pt」, `aria-labelledby` the name and the cell); the cell itself is hidden from
+   * it, and a press announces the new size. A press changes the row in place (`updateFontSizeRow`), not by drawing the
+   * surface again: focus stays on the button, so the group's name is not read again on top of the announcement.
+   * @returns {HTMLElement}
    */
-  function makeFontSizeRow(rerender) {
+  function makeFontSizeRow() {
     const sizeRow = el("div", { className: "settings-row" });
     const labelId = `settings-size-${++_toggleIdSeq}`;
-    const size = loadFontSize();
-    sizeRow.appendChild(el("span", { className: "settings-label", id: labelId },
-      "글자 크기 ", el("span", { className: "settings-size-value" }, `${size}pt`)));
-    const idx = FONT_SIZES.indexOf(size);
+    const valueId = `settings-size-value-${_toggleIdSeq}`;
+    sizeRow.appendChild(el("span", { className: "settings-label", id: labelId }, "글자 크기"));
+    const btnMinus = /** @type {HTMLButtonElement} */ (el("button", { className: "toolbar-btn", "aria-label": "글자 작게" }, "가-"));
+    const value = el("span", { className: "settings-size-value", id: valueId, "aria-hidden": "true" });
+    const btnPlus = /** @type {HTMLButtonElement} */ (el("button", { className: "toolbar-btn", "aria-label": "글자 크게" }, "가+"));
 
-    const btnMinus = el("button", { className: "toolbar-btn", "aria-label": "글자 작게" }, "가-");
-    const btnReset = el("button", { className: "toolbar-btn", "aria-label": "글자 크기 초기화" }, "가");
-    const btnPlus = el("button", { className: "toolbar-btn", "aria-label": "글자 크게" }, "가+");
-    if (idx <= 0) btnMinus.disabled = true;
-    if (idx >= FONT_SIZES.length - 1) btnPlus.disabled = true;
-    if (size === DEFAULT_FONT_SIZE) btnReset.disabled = true;
+    /** @param {HTMLButtonElement} btn @param {number} step */
+    const press = (btn, step) => {
+      const ns = FONT_SIZES[FONT_SIZES.indexOf(loadFontSize()) + step];
+      if (ns === undefined) return;
+      const hadFocus = btn === document.activeElement;
+      saveFontSize(ns);
+      applyFontSize(ns);
+      updateFontSizeRow(sizeRow);
+      // At the end of the range the pressed button is disabled, which drops focus to the page: the other one takes it
+      if (btn.disabled && hadFocus) (btn === btnMinus ? btnPlus : btnMinus).focus();
+      announce(`글자 크기 ${ns}pt`);
+    };
+    btnMinus.addEventListener("click", () => press(btnMinus, -1));
+    btnPlus.addEventListener("click", () => press(btnPlus, 1));
 
-    btnMinus.addEventListener("click", () => {
-      const cur = FONT_SIZES.indexOf(loadFontSize());
-      if (cur > 0) { const ns = FONT_SIZES[cur - 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}pt`); }
-    });
-    btnReset.addEventListener("click", () => {
-      saveFontSize(DEFAULT_FONT_SIZE);
-      applyFontSize(DEFAULT_FONT_SIZE);
-      rerender();
-      announce(`글자 크기 초기화 ${DEFAULT_FONT_SIZE}pt`);
-    });
-    btnPlus.addEventListener("click", () => {
-      const cur = FONT_SIZES.indexOf(loadFontSize());
-      if (cur < FONT_SIZES.length - 1) { const ns = FONT_SIZES[cur + 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}pt`); }
-    });
-
-    const sizeGroup = el("div", { className: "btn-group", role: "group", "aria-labelledby": labelId });
-    sizeGroup.appendChild(btnMinus);
-    sizeGroup.appendChild(btnReset);
-    sizeGroup.appendChild(btnPlus);
+    const sizeGroup = el("div", { className: "btn-group settings-size-group", role: "group", "aria-labelledby": `${labelId} ${valueId}` });
+    sizeGroup.append(btnMinus, value, btnPlus);
     sizeRow.appendChild(sizeGroup);
+    updateFontSizeRow(sizeRow);
     return sizeRow;
+  }
+
+  /**
+   * Show the stored size in a 글자 크기 row (its pt cell and which end is disabled). The row's own presses call it, and the
+   * 글자 패널 when a size comes from another device while it is open (type-panel.js).
+   * @param {Element} row
+   */
+  function updateFontSizeRow(row) {
+    const size = loadFontSize();
+    const idx = FONT_SIZES.indexOf(size);
+    const value = row.querySelector(".settings-size-value");
+    if (value) value.textContent = `${size}pt`;
+    const [minus, plus] = /** @type {HTMLButtonElement[]} */ ([...row.querySelectorAll(".settings-size-group > button")]);
+    if (minus) minus.disabled = idx <= 0;
+    if (plus) plus.disabled = idx >= FONT_SIZES.length - 1;
   }
 
   /** @param {() => void} rerender @returns {HTMLElement} */
@@ -1675,7 +1685,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
    * @param {() => void} rerender @returns {HTMLElement[]}
    */
   function makeAppearanceRows(rerender) {
-    return [makeFontSizeRow(rerender), ...makeFontRows(), makeThemeRow(rerender)];
+    return [makeFontSizeRow(), ...makeFontRows(), makeThemeRow(rerender)];
   }
 
   // ── Settings section builder (shared) ──
@@ -2099,6 +2109,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadParishOptions,
     fillSelect,
     makeAppearanceRows,
+    updateFontSizeRow,
   };
 })();
 
