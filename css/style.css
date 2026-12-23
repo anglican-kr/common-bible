@@ -67,7 +67,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 :root {
   /* ── Color ── */
-  /* 종이 색: 절기의 색을 섞기 전의 바탕(ADR-088 §1). 설정 「절기 바탕색」을 끄면 화면의 바탕이고, 시트와 팝오버의 바탕은 늘 이 색이다. */
+  /* 종이 색: 절기의 색을 섞기 전의 바탕(ADR-088 §1). 설정 「절기 바탕색」을 끄면 화면의 바탕이고, 팝오버, 메뉴, 대화상자의 바탕은 늘 이 색이다(시트는 --sheet-bg). */
   --paper: #faf8f5;
   /* 화면, 제목 표시줄, 상태 표시줄의 바탕. 절기의 옅은 색이다(아래 [data-season]). */
   --bg: var(--paper);
@@ -297,7 +297,7 @@
 [data-theme="dark"][data-season="easter"] { --bg: #2b2b2d; --home-top: #383b34; --season-mid: #3d4036; }
 [data-theme="dark"][data-season="ordinary"] { --bg: #242a2b; --home-top: #273930; --season-mid: #283e31; }
 
-/* 시트, 팝오버, 대화상자의 바탕은 절기와 상관없다(ADR-088 §1). 안의 칸과 줄이 --bg를 그대로 쓰도록 여기서 종이 색으로 되돌린다.
+/* 팝오버, 메뉴, 대화상자의 바탕은 절기와 상관없다(ADR-088 §1). 안의 칸과 줄이 --bg를 그대로 쓰도록 여기서 종이 색으로 되돌린다.
    작은 화면에서 제목 표시줄 아래로 내려오는 패널(.drop-panel)은 제목 표시줄과 이어지는 면이라 절기의 바탕을 쓰고, 큰 화면에서는 떠 있는 팝오버라 종이 색이다. */
 [role="dialog"]:not(.drop-panel),
 [role="alertdialog"],
@@ -305,9 +305,13 @@
 @media (min-width: 700px) and (min-height: 600px) {
   .drop-panel { --bg: var(--paper); }
 }
-/* 시트와 큰 화면의 떠 있는 오른쪽 패널의 바탕은 절기의 바탕색이다(이슈 #1037, ADR-097 §3). 문서 뿌리에서 정해, 위에서 종이 색으로 되돌린 --bg와
-   상관없이 절기의 바탕을 물려받는다. */
+/* 시트와 큰 화면의 떠 있는 오른쪽 패널의 바탕은 절기의 바탕색이다(이슈 #1037, ADR-088 §1, ADR-097 §3). 문서 뿌리에서 정해, 위에서 종이 색으로 되돌린 --bg와
+   상관없이 절기의 바탕을 물려받는다. 설정 「절기 바탕색」을 끄면 뿌리의 --bg가 종이 색이라 이것도 종이 색이다. */
 :root { --sheet-bg: var(--bg); }
+/* 화면 아래에서 올라오는 시트: 북마크, 인용된 구절, 「절기에 맞는 다른 글」, 플레이어, 책 선택. 안의 고른 줄, 입력 칸, 유리 층이 --bg로 섞이므로
+   바탕과 함께 --bg를 시트의 바탕으로 바꾼다. 큰 화면의 떠 있는 패널(.side-panel[data-side-mode])도 같은 값이다(다크는 아래에서 흰색 10%).
+   아이디 선택자라 위의 [role="dialog"] 되돌림보다 앞선다. */
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #audio-sheet, #book-filter-sheet) { --bg: var(--sheet-bg); }
 
 html {
   font-size: 18px;
@@ -4227,7 +4231,7 @@ a.search-tab:active { opacity: 0.7; }
   flex-direction: column;
   height: 70vh;
   max-height: 85vh;
-  background: var(--bg);
+  background: var(--sheet-bg);
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   box-shadow: var(--shadow-sheet);
   padding-bottom: env(safe-area-inset-bottom);
@@ -6383,7 +6387,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   margin-inline: auto;
   max-width: var(--max-width);
   z-index: 60;
-  background: var(--bg);
+  background: var(--sheet-bg);
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   box-shadow: var(--shadow-sheet);
   display: flex;
@@ -8775,7 +8779,7 @@ body.verse-select-active .cite-chip {
   height: 70vh;
   max-height: 85vh;
   z-index: 71;
-  background: var(--bg);
+  background: var(--sheet-bg);
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   box-shadow: var(--shadow-sheet);
   flex-direction: column;
@@ -10373,6 +10377,14 @@ body.bm-select-active .bm-reading-folder a {
 [data-theme="dark"] :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
   background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
   --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
+}
+/* The player sheet stands at the large screen's right edge beside a usable screen too (its own place is #1012): the same
+   floating layer's colour in dark (issue #1037). */
+@media (min-width: 700px) and (min-height: 600px) {
+  [data-theme="dark"] #audio-sheet {
+    background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
+    --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
+  }
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="cover"] {
   top: calc(var(--side-panel-gap) + env(safe-area-inset-top));
