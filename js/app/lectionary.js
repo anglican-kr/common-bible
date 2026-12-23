@@ -2410,6 +2410,14 @@ function buildOfficeHeader(o, marks = false) {
  */
 function buildTabInfo(info, rite = false, open = false, always = false) {
   const panelId = info.id;
+  // 이 안내의 설정 링크로 설정 화면에 갔다가 ‹ 단추로 돌아온 그리기는 안내를 연 채 그린다. 표시는 한 번만 쓰고 지워, 그 뒤에 이 기록을 다시
+  // 그릴 때(동기화, 화면 크기)는 닫힌 처음 모습이다
+  const st = currentState();
+  if (st[REOPEN_INFO] === info.id) {
+    open = true;
+    const { [REOPEN_INFO]: _, ...rest } = st;
+    history.replaceState(rest, "");
+  }
   const button = /** @type {HTMLButtonElement} */ (el("button", {
     className: "lect-info-btn", type: "button", "aria-label": info.label, "aria-expanded": String(open), "aria-controls": panelId,
     "data-focus-key": info.focusKey,
@@ -2427,7 +2435,9 @@ function buildTabInfo(info, rite = false, open = false, always = false) {
     if (!isLargeLayout()) {
       if (!window.enterScreen) return;
       e.preventDefault();
-      window.enterScreen("/settings", false);
+      // 돌아오면 이 안내를 연 채 그리고(`buildTabInfo`), 포커스는 이 링크로 돌아온다(#1053: 앞 화면으로 그대로 돌아간다)
+      history.replaceState({ ...currentState(), [REOPEN_INFO]: info.id }, "");
+      window.enterScreen("/settings", false, `${info.focusKey}-settings`);
       return;
     }
     // 큰 화면의 설정은 상단 바의 프로필 단추 아래에 여는 팝오버다(ADR-092 §3). 주소로 가면 성서 목록을 그리고 팝오버를 열어 보던 탭을 떠난다
@@ -4065,6 +4075,9 @@ function eucharistBodyOf(urlForm, date) {
   const { form, followed } = followSetting(prev, "eucharistBody", urlForm, loadEucharistBodyOn(date));
   return { form, state: { ...prev, eucharistBody: followed } };
 }
+
+/** 이 기록에서 다시 열 ⓘ 안내의 id(`buildTabInfo`). 설정 링크를 누를 때 적는다(#1053). */
+const REOPEN_INFO = "reopenInfo";
 
 /** 이 기록의 `history.state`(객체가 아니면 빈 객체). @returns {Record<string, unknown>} */
 function currentState() {

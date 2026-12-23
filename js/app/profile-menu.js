@@ -308,17 +308,20 @@ const BACK_MARK = "backTo";
  * Open a screen that has a ‹ button, as a new history entry marked with the screen it came from.
  * @param {string} path
  * @param {boolean} viaMenu  opened from the profile menu on the home: the ‹ button reopens the menu there
+ * @param {string | null} [returnFocus]  the `data-focus-key` of the control that opened it on the screen it came from.
+ *   The ‹ button gives that control the focus again once it is back (not from the menu: the menu item takes it then).
+ *   What else that screen had open it keeps itself, in its own history entry (lectionary.js `buildTabInfo`).
  */
-function enterScreen(path, viaMenu) {
-  history.pushState({ [BACK_MARK]: location.pathname + location.search, viaMenu }, "", path);
+function enterScreen(path, viaMenu, returnFocus = null) {
+  history.pushState({ [BACK_MARK]: location.pathname + location.search, viaMenu, returnFocus }, "", path);
   window.route();
 }
 
-/** @returns {{ from: string, viaMenu: boolean } | null} the mark of this history entry, if `enterScreen` opened it */
+/** @returns {{ from: string, viaMenu: boolean, returnFocus: string | null } | null} the mark of this history entry, if `enterScreen` opened it */
 function backMark() {
   const st = history.state;
   if (!st || typeof st !== "object" || typeof st[BACK_MARK] !== "string") return null;
-  return { from: st[BACK_MARK], viaMenu: st.viaMenu === true };
+  return { from: st[BACK_MARK], viaMenu: st.viaMenu === true, returnFocus: typeof st.returnFocus === "string" ? st.returnFocus : null };
 }
 
 /** @param {number} n @returns {Promise<void>} after `n` animation frames */
@@ -360,6 +363,11 @@ async function goBack(itemHref) {
     let menu = true;
     if (mark && await goBackOne()) {
       menu = mark.viaMenu;
+      if (!menu && mark.returnFocus) {
+        // After the restored scroll's second frame (below), so focusing does not move the page.
+        await frames(2);
+        /** @type {HTMLElement | null} */ (document.querySelector(`[data-focus-key="${CSS.escape(mark.returnFocus)}"]`))?.focus({ preventScroll: true });
+      }
     } else if (location.pathname + location.search !== here) {
       // The popstate came after the wait: the page has already gone back, and the router draws that screen. Putting the
       // home in place of it would overwrite the screen gone back to.

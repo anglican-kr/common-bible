@@ -241,8 +241,8 @@ def test_settings_opened_by_its_address_goes_back_to_the_home_with_the_menu_open
 
 
 def test_settings_opened_from_the_lectionary_goes_back_to_it(browser):
-    """전례독서 ⓘ 안내의 설정 링크로 들어간 설정 화면에서 ‹을 누르면 그 전례독서로 돌아간다. 내려 둔 자리 그대로이고 메뉴는 열지 않는다
-    (사용자 결정 2026-12-23, #1053: ‹이 있는 화면은 앞 화면으로 돌아간다)."""
+    """전례독서 ⓘ 안내의 설정 링크로 들어간 설정 화면에서 ‹을 누르면 그 전례독서로 돌아간다. 내려 둔 자리 그대로이고, ⓘ 안내는 연 채이며
+    포커스는 「설정 열기」 링크다. 메뉴는 열지 않는다(사용자 결정 2026-12-23, #1053: ‹이 있는 화면은 앞 화면으로 그대로 돌아간다)."""
     ctx = browser.new_context(viewport={"width": 390, "height": 400}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -269,6 +269,16 @@ def test_settings_opened_from_the_lectionary_goes_back_to_it(browser):
         assert abs(page.evaluate("() => window.scrollY") - y) <= 2
         assert page.evaluate("() => history.length") == length + 1
         assert page.locator(MENU).is_hidden()
+        # 열어 둔 ⓘ 안내도 연 채이고, 포커스는 누른 「설정 열기」 링크다(사용자 결정 2026-12-23, #1053)
+        assert page.locator(".lect-info").is_visible()
+        assert page.locator(".lect-info-btn").get_attribute("aria-expanded") == "true"
+        page.wait_for_function("() => document.activeElement?.matches('.lect-info-link')")
+        assert abs(page.evaluate("() => window.scrollY") - y) <= 2   # 포커스를 옮겨도 자리는 그대로다
+        # 표시는 한 번만 쓴다. 안내를 닫고 같은 기록을 다시 그리면 닫힌 채다
+        page.locator(".lect-info-btn").click()
+        page.evaluate("() => window.route()")
+        page.wait_for_timeout(400)
+        assert page.locator(".lect-info").is_hidden()
     finally:
         ctx.close()
 
