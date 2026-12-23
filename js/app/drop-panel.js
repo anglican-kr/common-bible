@@ -82,10 +82,16 @@
       const top = Math.floor(Math.max(rowBottom() - barShift(), 0));
       panel.style.left = "";
       panel.style.top = `${top}px`;
+      // 화면에 고정한 그라디언트(이슈 #1049)를 패널의 자리에 맞춰 그리는 데 쓴다(css/style.css `--drop-panel-bg`). CSS는 `top`을 읽을 수 없다
+      panel.style.setProperty("--drop-top", `${top}px`);
       // 바탕은 내림하지 않는다. 바탕의 아래 끝(위 끝과 밀어 낸 길이)이 밀려난 화면의 위 끝(상단 바의 아래 끝과 같은 길이)과 같아야, 패널의 높이가
       // 바뀌어 화면이 따라가는 동안 둘 사이로 상단 바에 가려져 있던 줄이 비치지 않는다. 바탕의 위 끝은 상단 바 뒤라 보이지 않는다. 탭 줄이 있으면
       // 바탕은 탭 줄 밑에서 시작한다. 밀려나는 탭 줄은 상단 바 묶음 안이라 바탕보다 위에 그려진다
-      if (backing) backing.style.top = `${Math.max(barBottom() - barShift(), 0)}px`;
+      if (backing) {
+        const backingTop = Math.max(barBottom() - barShift(), 0);
+        backing.style.top = `${backingTop}px`;
+        backing.style.setProperty("--drop-top", `${backingTop}px`);
+      }
       // 화면이 낮으면 패널이 화면 아래까지 온다. 홈 표시줄의 자리는 비운다
       const room = Math.max(window.innerHeight - top - POPOVER_GAP, 0);
       panel.style.maxHeight = `min(${Math.min(room, maxHeight)}px, calc(${room}px - env(safe-area-inset-bottom, 0px)))`;
@@ -110,6 +116,7 @@
   /** 자리와 높이 제한을 지운다. 다음에 열 때 다시 잰다. @param {HTMLElement} panel */
   function clearPlace(panel) {
     panel.style.top = "";
+    panel.style.removeProperty("--drop-top");
     panel.style.left = "";
     panel.style.maxHeight = "";
   }
