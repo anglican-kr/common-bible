@@ -8,6 +8,7 @@ import re
 import time
 
 import pytest
+from playwright.sync_api import expect
 
 from .conftest import CLEAR_APP_STORAGE, FONT_CDN_URL, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
 
@@ -111,9 +112,39 @@ def test_설정의_두_줄은_화면_글꼴_일곱과_본문_글꼴_열둘이고
     ctx.close()
 
 
-def test_장_화면의_글자_단추는_북마크_목록_단추_왼쪽이고_패널에서_본문_글꼴을_고른다(browser):
-    ctx = _mobile(browser)
+# 설정 「모양」 카드의 앞 네 줄(ADR-101 §6, #1080): 줄마다 [이름, 컨트롤의 글, 줄 높이]. 안내 글은 줄이 아니다
+ROWS_FACTS = """(root) => {
+  const base = root === 'settings'
+    ? [...document.querySelectorAll('.settings-view .settings-section')].find((s) => s.querySelector('h2').textContent === '모양')
+    : document.querySelector(root);
+  const card = base.querySelector('.settings-card');
+  const rows = [...card.querySelectorAll(':scope > .settings-row')].filter((r) => r.getClientRects().length > 0);
+  return rows.map((r) => {
+    const s = r.querySelector('select');
+    const control = s ? [s.value, ...[...s.options].map((o) => o.textContent)] : [...r.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-label')]);
+    return [r.querySelector('.settings-label').textContent, control, Math.round(r.getBoundingClientRect().height)];
+  });
+}"""
+
+
+# 저장소를 컨텍스트에서 한 번만 지운다(다음 `goto`에서도 고른 값이 남는다)
+_ONCE = "if (!sessionStorage.getItem('e2e-cleared')) { sessionStorage.setItem('e2e-cleared', '1'); %s }"
+
+
+def _appearance_rows(page):
+    """설정 화면 「모양」의 앞 네 줄."""
+    return page.evaluate(ROWS_FACTS, "settings")[:4]
+
+
+def test_장_화면의_글자_단추는_북마크_목록_단추_왼쪽이고_패널은_설정_모양의_네_줄이다(browser):
+    """글자 패널은 설정 「모양」 카드의 앞 네 줄(글자 크기, 화면 글꼴, 본문 글꼴, 테마)을 같은 순서, 같은 컨트롤, 같은 줄 높이로 보인다(사용자
+    결정 2026-12-24, ADR-101 §6, #1080). 「절기에 맞춰 바탕색 적용」과 「화면 꺼짐 방지」는 설정에만 있다."""
+    ctx = browser.new_context(viewport={"width": 402, "height": 874}, user_agent=IPHONE_UA)
+    ctx.add_init_script(_ONCE % CLEAR_APP_STORAGE)
     page = ctx.new_page()
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view .btn-group")
+    in_settings = _appearance_rows(page)
     page.goto(f"{BASE}/ps/23")
     wait_app_ready(page)
     btn = page.locator("#page-title > .title-type-btn")
@@ -125,22 +156,31 @@ def test_장_화면의_글자_단추는_북마크_목록_단추_왼쪽이고_패
     sheet = page.locator("#type-sheet")
     sheet.wait_for(state="visible")
     assert btn.get_attribute("aria-expanded") == "true"
-    # 글자 크기, 테마, 본문 글꼴 열두 가지(시스템 글꼴, 명조, 고딕)
-    assert sheet.locator(".settings-label").all_text_contents() == ["글자 크기", "테마"]
-    assert sheet.locator(".type-font-group").all_text_contents() == ["명조", "고딕"]
-    assert sheet.locator("input[name=type-body-font]").count() == 12
-    assert sheet.locator("input[name=type-body-font]:checked").get_attribute("value") == "noto-serif"
-    assert sheet.locator(".type-font-note").text_content() == OFFLINE_NOTE
-    # 화면 글꼴은 설정에서만 고른다
-    assert sheet.get_by_text("화면 글꼴").count() == 0
+    in_panel = page.evaluate(ROWS_FACTS, "#type-sheet")
+    assert in_panel == in_settings, (in_panel, in_settings)
+    assert [r[0] for r in in_panel] == ["글자 크기 18pt", "화면 글꼴", "본문 글꼴", "테마"]
+    assert in_panel[0][1] == [["가-", "글자 작게"], ["가", "글자 크기 초기화"], ["가+", "글자 크게"]]
+    assert [r[2] for r in in_panel] == [52, 52, 52, 52], in_panel
+    assert sheet.get_by_role("switch").count() == 0
+    # 글꼴은 설정과 같은 선택 상자이고, 조각 글꼴의 안내도 같다. 열두 칸의 격자는 없다
+    body = sheet.get_by_label("본문 글꼴", exact=True)
+    assert body.evaluate("s => [...s.children].map(c => c.tagName === 'OPTGROUP' ? c.label : c.textContent)") == ["시스템 글꼴", "명조", "고딕"]
+    note = sheet.locator(".settings-font-note").nth(1)
+    assert note.text_content() == OFFLINE_NOTE and body.get_attribute("aria-describedby") == note.get_attribute("id")
+    assert sheet.locator("input[type=radio]").count() == 0
     # 뒤를 덮지 않는다: 본문을 누를 수 있다
     assert page.evaluate("() => !document.querySelector('main#app').inert")
-    sheet.get_by_text("마루 부리", exact=True).click()
+    body.focus()
+    body.select_option("maruburi")
     page.wait_for_function("() => document.documentElement.dataset.bodyFont === 'maruburi'")
-    assert not sheet.locator(".type-font-note").is_visible()
+    page.wait_for_timeout(300)
+    assert not note.is_visible()
+    # 글꼴을 받은 뒤의 알림(`font-size:change`) 뒤에도 고른 상자에 포커스가 남는다
+    assert body.evaluate("s => s === document.activeElement")
     # 운문의 내어 쓰는 따옴표는 그 글꼴의 폭이다
     assert page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--hang-curly').trim()") == "0.471em"
-    # 글자 크기는 설정과 같은 줄이다
+    sheet.get_by_label("화면 글꼴", exact=True).select_option("pretendard")
+    page.wait_for_function("() => document.documentElement.dataset.uiFont === 'pretendard'")
     sheet.get_by_role("button", name="글자 크게").click()
     assert page.evaluate("() => localStorage.getItem('bible-font-size')") == "20"
     assert sheet.get_by_role("button", name="글자 크게").evaluate("b => b === document.activeElement")
@@ -148,6 +188,114 @@ def test_장_화면의_글자_단추는_북마크_목록_단추_왼쪽이고_패
     sheet.wait_for(state="hidden")
     assert btn.get_attribute("aria-expanded") == "false"
     assert btn.evaluate("b => b === document.activeElement")
+    # 패널에서 바꾼 값이 설정에 그대로 보인다
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view .btn-group")
+    rows = _appearance_rows(page)
+    assert rows[0][0] == "글자 크기 20pt" and rows[1][1][0] == "pretendard" and rows[2][1][0] == "maruburi", rows
+    ctx.close()
+
+
+def test_설정에서_바꾼_값이_다시_연_글자_패널에_보인다(browser):
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(_ONCE % CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-view .btn-group")
+    page.get_by_role("button", name="글자 작게").click()
+    page.get_by_label("본문 글꼴", exact=True).select_option("gowun-batang")
+    page.get_by_role("button", name="다크").click()
+    page.goto(f"{BASE}/ps/23")
+    wait_app_ready(page)
+    page.locator("#page-title > .title-type-btn").click()
+    sheet = page.locator("#type-sheet")
+    sheet.wait_for(state="visible")
+    rows = page.evaluate(ROWS_FACTS, "#type-sheet")
+    assert rows[0][0] == "글자 크기 16pt" and rows[2][1][0] == "gowun-batang", rows
+    assert sheet.get_by_role("button", name="글자 작게").is_disabled()
+    assert sheet.get_by_role("button", name="다크").get_attribute("aria-pressed") == "true"
+    ctx.close()
+
+
+@pytest.mark.parametrize("root", ["settings", "panel"])
+def test_글자_크기의_pt_값은_본문에_걸리는_크기이고_누르면_바뀌어_한_번_알린다(browser, root):
+    """「글자 크기」 옆의 값은 본문(`.chapter-text`)의 글자 크기다. CSS px과 iOS의 pt는 같은 크기라 그 수를 pt로 적는다(ADR-101 §6). 값은
+    단추 묶음의 이름에 들어 화면 읽기 프로그램은 이름과 함께 읽고, 값 자체는 알림 영역이 아니다. 누르면 바뀐 값을 한 번 알린다."""
+    ctx = _mobile(browser)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/ps/23")
+    wait_app_ready(page)
+    if root == "panel":
+        page.locator("#page-title > .title-type-btn").click()
+        scope = page.locator("#type-sheet")
+        scope.wait_for(state="visible")
+    else:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        scope = page.locator(".settings-view")
+    value = scope.locator(".settings-size-value")
+    group = scope.get_by_role("group", name=re.compile(r"^글자 크기 \d+pt$"))
+    assert group.count() == 1
+    assert value.evaluate("v => !v.closest('[aria-live]')")
+    seen = []
+    for name, expected in [("글자 작게", 16), ("글자 크게", 18), ("글자 크게", 20), ("글자 크게", 22), ("글자 크게", 24), ("글자 크기 초기화", 18)]:
+        scope.get_by_role("button", name=name).click()
+        expect(value).to_have_text(f"{expected}pt")
+        expect(scope.get_by_role("group", name=f"글자 크기 {expected}pt")).to_have_count(1)
+        page.wait_for_function("(t) => document.getElementById('a11y-announce').textContent.includes(t)", arg=f"{expected}pt")
+        seen.append(page.inner_text("#a11y-announce"))
+        if root == "settings":
+            continue
+        assert page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('.chapter-text')).fontSize)") == expected
+    assert seen == ["글자 크기 16pt", "글자 크기 18pt", "글자 크기 20pt", "글자 크기 22pt", "글자 크기 24pt", "글자 크기 초기화 18pt"], seen
+    ctx.close()
+
+
+@pytest.mark.parametrize("root", ["settings", "panel"])
+def test_폭_320px_가장_큰_글자에서_글자_크기의_줄이_넘치지_않는다(browser, root):
+    """폭 320px, 글자 24pt에서 이름과 값은 한 줄이고, 단추 셋은 그 아랫줄의 카드 안에 선다(설정의 다른 줄처럼 큰 글자에서는 아랫줄로 간다).
+    가로로 넘치지 않는다(#1080)."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-font-size', '24');")
+    page = ctx.new_page()
+    if root == "panel":
+        page.goto(f"{BASE}/ps/23")
+        wait_app_ready(page)
+        page.locator("#page-title > .title-type-btn").click()
+        page.locator("#type-sheet").wait_for(state="visible")
+        sel = "#type-sheet"
+    else:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        sel = ".settings-view"
+    f = page.evaluate("""(sel) => {
+      const root = document.querySelector(sel), v = root.querySelector('.settings-size-value'), row = v.closest('.settings-row');
+      const card = row.closest('.settings-card').getBoundingClientRect(), name = row.querySelector('.settings-label');
+      const range = document.createRange(); range.selectNodeContents(name);
+      const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      const btns = [...row.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+      return { lines, rowOver: row.scrollWidth - row.clientWidth, page: document.documentElement.scrollWidth - innerWidth,
+               inCard: btns.every((b) => b.left >= card.left - 0.5 && b.right <= card.right + 0.5),
+               oneRow: new Set(btns.map((b) => Math.round(b.top))).size, panelOver: root.scrollWidth - root.clientWidth };
+    }""", sel)
+    assert f["lines"] == 1 and f["oneRow"] == 1 and f["inCard"], f
+    assert f["rowOver"] <= 0 and f["page"] <= 0 and f["panelOver"] <= 0, f
+    ctx.close()
+
+
+def test_휴대폰의_글자_시트는_내용만큼의_높이다(browser):
+    """시트는 네 줄의 카드만큼이라 본문이 많이 보인다(#1080). 402x874에서 화면의 절반보다 낮고, 안을 스크롤하지 않는다."""
+    ctx = browser.new_context(viewport={"width": 402, "height": 874}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/ps/23")
+    wait_app_ready(page)
+    page.locator("#page-title > .title-type-btn").click()
+    page.locator("#type-sheet").wait_for(state="visible")
+    page.wait_for_timeout(500)
+    f = page.evaluate("""() => { const s = document.getElementById('type-sheet'), b = document.getElementById('type-sheet-body');
+      return { h: s.getBoundingClientRect().height, vh: innerHeight, scroll: b.scrollHeight - b.clientHeight }; }""")
+    assert f["h"] < f["vh"] / 2 and f["scroll"] <= 0, f
     ctx.close()
 
 
@@ -209,7 +357,7 @@ def test_본문_글꼴을_바꿔도_읽던_절이_같은_자리에_있다(browse
     before = page.evaluate(probe)
     page.locator("#page-title > .title-type-btn").click()
     page.locator("#type-sheet").wait_for(state="visible")
-    page.locator("#type-sheet").get_by_text("시스템 글꼴", exact=True).click()
+    page.locator("#type-sheet").get_by_label("본문 글꼴", exact=True).select_option("system")
     page.wait_for_function("() => document.documentElement.dataset.bodyFont === 'system'")
     page.wait_for_timeout(300)
     after = page.evaluate(probe)

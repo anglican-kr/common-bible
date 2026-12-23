@@ -1558,37 +1558,44 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   // ── 모양의 줄: 글자 크기, 글꼴, 테마 ──
-  // 설정의 「모양」과 장 화면의 글자 패널(type-panel.js, ADR-101 §6)이 같은 줄을 쓴다. `rerender`는 누른 뒤 그 표면을 다시 그린다
-  // (단추의 눌림과 쓸 수 없는 단추를 맞춘다).
+  // 설정의 「모양」과 장 화면의 글자 패널(type-panel.js)이 같은 줄을 같은 함수(`makeAppearanceRows`)로 만든다(ADR-101 §6, 사용자 결정
+  // 2026-12-24, #1080). `rerender`는 누른 뒤 그 표면을 다시 그린다(단추의 눌림과 쓸 수 없는 단추를 맞춘다).
 
-  /** @param {() => void} rerender @returns {HTMLElement} */
+  /**
+   * The 글자 크기 row: 「가-」, 「가」, 「가+」 and the size in pt beside the name (ADR-101 §6). The size is the root's px, which
+   * the body text (`.chapter-text`, 1rem) is drawn at; an iOS pt is a CSS px, so the number is written as pt. The value is
+   * part of the name the button group is labelled by, so a screen reader reads it once with the name; a press announces
+   * the new size once (the value itself is not a live region).
+   * @param {() => void} rerender @returns {HTMLElement}
+   */
   function makeFontSizeRow(rerender) {
     const sizeRow = el("div", { className: "settings-row" });
     const labelId = `settings-size-${++_toggleIdSeq}`;
-    sizeRow.appendChild(el("span", { className: "settings-label", id: labelId }, "글자 크기"));
     const size = loadFontSize();
+    sizeRow.appendChild(el("span", { className: "settings-label", id: labelId },
+      "글자 크기 ", el("span", { className: "settings-size-value" }, `${size}pt`)));
     const idx = FONT_SIZES.indexOf(size);
 
-    const btnMinus = el("button", { className: "toolbar-btn", "aria-label": "글자 작게" }, "A-");
-    const btnReset = el("button", { className: "toolbar-btn", "aria-label": "글자 크기 초기화" }, "A");
-    const btnPlus = el("button", { className: "toolbar-btn", "aria-label": "글자 크게" }, "A+");
+    const btnMinus = el("button", { className: "toolbar-btn", "aria-label": "글자 작게" }, "가-");
+    const btnReset = el("button", { className: "toolbar-btn", "aria-label": "글자 크기 초기화" }, "가");
+    const btnPlus = el("button", { className: "toolbar-btn", "aria-label": "글자 크게" }, "가+");
     if (idx <= 0) btnMinus.disabled = true;
     if (idx >= FONT_SIZES.length - 1) btnPlus.disabled = true;
     if (size === DEFAULT_FONT_SIZE) btnReset.disabled = true;
 
     btnMinus.addEventListener("click", () => {
       const cur = FONT_SIZES.indexOf(loadFontSize());
-      if (cur > 0) { const ns = FONT_SIZES[cur - 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}px`); }
+      if (cur > 0) { const ns = FONT_SIZES[cur - 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}pt`); }
     });
     btnReset.addEventListener("click", () => {
       saveFontSize(DEFAULT_FONT_SIZE);
       applyFontSize(DEFAULT_FONT_SIZE);
       rerender();
-      announce("글자 크기 초기화");
+      announce(`글자 크기 초기화 ${DEFAULT_FONT_SIZE}pt`);
     });
     btnPlus.addEventListener("click", () => {
       const cur = FONT_SIZES.indexOf(loadFontSize());
-      if (cur < FONT_SIZES.length - 1) { const ns = FONT_SIZES[cur + 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}px`); }
+      if (cur < FONT_SIZES.length - 1) { const ns = FONT_SIZES[cur + 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}pt`); }
     });
 
     const sizeGroup = el("div", { className: "btn-group", role: "group", "aria-labelledby": labelId });
@@ -1655,10 +1662,20 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         },
       });
       select.setAttribute("aria-describedby", note.id);
+      select.dataset.fontRole = role;   // the 글자 패널 sets it again when a font changes while open (type-panel.js)
       showNote();
       nodes.push(row, note);
     }
     return nodes;
+  }
+
+  /**
+   * The first four rows of 「모양」, in order: 글자 크기, 화면 글꼴, 본문 글꼴 (each font row with its offline note), 테마. The
+   * settings card and the chapter screen's 글자 패널 both draw these, so neither can drift from the other (ADR-101 §6).
+   * @param {() => void} rerender @returns {HTMLElement[]}
+   */
+  function makeAppearanceRows(rerender) {
+    return [makeFontSizeRow(rerender), ...makeFontRows(), makeThemeRow(rerender)];
   }
 
   // ── Settings section builder (shared) ──
@@ -1808,10 +1825,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // ── Section: 모양 ──
     const appearanceSection = makeSection("모양");
 
-    appearanceSection.appendChild(makeFontSizeRow(rerender));
-    // 화면 글꼴과 본문 글꼴(ADR-101). 글자 패널(type-panel.js)은 본문 글꼴만 고른다
-    for (const node of makeFontRows()) appearanceSection.appendChild(node);
-    appearanceSection.appendChild(makeThemeRow(rerender));
+    // 글자 크기, 화면 글꼴, 본문 글꼴, 테마. 글자 패널(type-panel.js)도 이 네 줄을 그대로 쓴다(ADR-101 §6)
+    for (const node of makeAppearanceRows(rerender)) appearanceSection.appendChild(node);
 
     // 「절기에 맞춰 바탕색 적용」(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
     appearanceSection.appendChild(makeToggleRow({
@@ -2083,8 +2098,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     updateThemeMetaColor,
     loadParishOptions,
     fillSelect,
-    makeFontSizeRow,
-    makeThemeRow,
+    makeAppearanceRows,
   };
 })();
 

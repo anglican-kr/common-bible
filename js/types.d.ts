@@ -2162,10 +2162,8 @@ export interface AppSettings {
   /** 설정의 교회 목록(교구별 묶음, ADR-041 §6). 검색 결과의 안내 카드도 쓴다(ADR-044 §3). 받지 못하면 오류로 끝나고 다음 호출에 다시 받는다. */
   loadParishOptions: () => Promise<SelectOption[]>;
   fillSelect: (select: HTMLSelectElement, options: SelectOption[], value: string) => void;
-  /** 「모양」의 글자 크기 줄. 장 화면의 글자 패널도 쓴다(ADR-101 §6). `rerender`는 누른 뒤 그 표면을 다시 그린다. */
-  makeFontSizeRow: (rerender: () => void) => HTMLElement;
-  /** 「모양」의 테마 줄. 글자 패널도 쓴다. */
-  makeThemeRow: (rerender: () => void) => HTMLElement;
+  /** 「모양」의 앞 네 줄(글자 크기, 화면 글꼴, 본문 글꼴과 그 안내, 테마). 장 화면의 글자 패널도 같은 줄을 쓴다(ADR-101 §6). `rerender`는 누른 뒤 그 표면을 다시 그린다. */
+  makeAppearanceRows: (rerender: () => void) => HTMLElement[];
 }
 
 /** A settings <select> entry: [value, visible text], or a labelled group of them (settings-ui.js). */
