@@ -2417,6 +2417,14 @@ function buildOfficeHeader(o, marks = false) {
  */
 function buildTabInfo(info, rite = false, open = false, always = false) {
   const panelId = info.id;
+  // 이 안내의 설정 링크로 설정 화면에 갔다가 ‹ 단추로 돌아온 그리기는 안내를 연 채 그린다. 표시는 한 번만 쓰고 지워, 그 뒤에 이 기록을 다시
+  // 그릴 때(동기화, 화면 크기)는 닫힌 처음 모습이다
+  const st = currentState();
+  if (st[REOPEN_INFO] === info.id) {
+    open = true;
+    const { [REOPEN_INFO]: _, ...rest } = st;
+    history.replaceState(rest, "");
+  }
   const button = /** @type {HTMLButtonElement} */ (el("button", {
     className: "lect-info-btn", type: "button", "aria-label": info.label, "aria-expanded": String(open), "aria-controls": panelId,
     "data-focus-key": info.focusKey,
@@ -2429,7 +2437,16 @@ function buildTabInfo(info, rite = false, open = false, always = false) {
   const desc = el("p", { className: "lect-info-desc" }, `${always && info.text.always ? info.text.always : loadOfficeBody() === "rite" ? info.text.on : info.text.off} `);
   const link = el("a", { className: "lect-info-link", href: "/settings", "data-focus-key": `${info.focusKey}-settings` }, OFFICE_INFO_LINK);
   link.addEventListener("click", (e) => {
-    if (e.defaultPrevented || isModifiedClick(e) || !isLargeLayout()) return;
+    if (e.defaultPrevented || isModifiedClick(e)) return;
+    // 휴대폰은 설정 화면이다. 그 화면의 ‹ 단추가 보던 탭으로 돌아오게 들어온 곳을 방문 기록에 남긴다(ADR-092 §3, #1053)
+    if (!isLargeLayout()) {
+      if (!window.enterScreen) return;
+      e.preventDefault();
+      // 돌아오면 이 안내를 연 채 그리고(`buildTabInfo`), 포커스는 이 링크로 돌아온다(#1053: 앞 화면으로 그대로 돌아간다)
+      history.replaceState({ ...currentState(), [REOPEN_INFO]: info.id }, "");
+      window.enterScreen("/settings", false, `${info.focusKey}-settings`);
+      return;
+    }
     // 큰 화면의 설정은 상단 바의 프로필 단추 아래에 여는 팝오버다(ADR-092 §3). 주소로 가면 성서 목록을 그리고 팝오버를 열어 보던 탭을 떠난다
     if (!window.openSettings) return;
     e.preventDefault();
@@ -4068,6 +4085,9 @@ function eucharistBodyOf(urlForm, date) {
   return { form, state: { ...prev, eucharistBody: followed } };
 }
 
+/** 이 기록에서 다시 열 ⓘ 안내의 id(`buildTabInfo`). 설정 링크를 누를 때 적는다(#1053). */
+const REOPEN_INFO = "reopenInfo";
+
 /** 이 기록의 `history.state`(객체가 아니면 빈 객체). @returns {Record<string, unknown>} */
 function currentState() {
   return history.state && typeof history.state === "object" ? /** @type {Record<string, unknown>} */ (history.state) : {};
@@ -4411,7 +4431,10 @@ async function renderLectionaryView(parsed) {
   const current = history.state && typeof history.state === "object" ? history.state : null;
   if (path + search !== location.pathname + location.search || !current || !Object.hasOwn(current, "eucharistBody")
     || current.eucharistBody !== euBody.state.eucharistBody) {
-    history.replaceState(euBody.state, "", path + search);
+    // `euBody.state` was taken before the draw, so it may still carry the ⓘ reopen mark the draw has just used
+    // (`buildTabInfo`): leave it out, or the next redraw of this entry opens the note again.
+    const { [REOPEN_INFO]: _used, ...state } = euBody.state;
+    history.replaceState(state, "", path + search);
   }
   // 여기서 캘린더 탭을 누르면 이 날로 간다(ADR-038 §1, `commitOffice`의 끝과 같다). 주소를 고쳐 쓴 뒤에 적는다. WebKit은 기록 예산을 넘기면
   // `replaceState`에서 던져 실패 화면이 되는데, 그 앞에서 적으면 실패 화면에서도 이 날로 간다

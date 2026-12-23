@@ -2429,6 +2429,10 @@ declare global {
     openSettings?: (focusFirst?: boolean, returnTo?: HTMLElement | null) => void;
     /** 프로필 메뉴를 닫는다(profile-menu.js, ADR-092 §2). 열려 있지 않으면 false. app.js의 Esc가 부른다. */
     closeProfileMenu?: () => boolean;
+    /** ‹ 단추가 있는 화면을 들어온 곳의 표시와 함께 연다(profile-menu.js `enterScreen`, ADR-092 §3). */
+    enterScreen?: (path: string, viaMenu: boolean, returnFocus?: string | null) => void;
+    /** 뒤로 가기(popstate)가 시작한 라우트. 다 그리면 풀린다(routing.js). */
+    poppedRoute: () => Promise<void>;
     // profile.js (ADR-094): the account's name and photo, the app's own name and photo. state-machine.js hands it what
     // userinfo gave (onAccountInfo, or `_pendingAccountInfo` before profile.js ran) and asks it to redraw after a merge.
     appProfile?: AppProfileApi;

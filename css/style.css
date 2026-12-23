@@ -10301,16 +10301,19 @@ body.bm-select-active .bm-reading-folder a {
   background: none;
   border: none;
   border-radius: 50%;
-  color: var(--text);
+  color: var(--on-solid);
   cursor: pointer;
 }
+/* 채움: 본문 색의 바탕에 종이 색 카메라(ADR-088 §6, 오디오 재생 단추와 같다. 사용자 요청 2026-12-23, #1053). 다크에서는 밝은 바탕에 짙은
+   카메라다. 바탕색(--bg) 2px 테두리가 원을 사진과 떼어 놓는다. 사진이 원과 같은 밝기여도 가장자리가 보인다 */
 .profile-edit-camera::before {
   content: "";
   position: absolute;
   inset: calc((var(--touch-target) - 2.25rem) / 2);
-  background: var(--bg-card);
-  border: 1.5px solid var(--text);
+  background: var(--solid);
+  border: 2px solid var(--bg);
   border-radius: 50%;
+  box-shadow: var(--shadow-1);
 }
 .profile-edit-camera-icon {
   position: relative;
