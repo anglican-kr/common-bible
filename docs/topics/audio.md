@@ -46,7 +46,7 @@
 - **재생한 장이면 제목 줄 아래 선이 재생 위치를 보인다**(ADR-100 §3). 바가 재생 위치를 그릴 때 제목 줄에 `audio-started`와 `--audio-fill`을 적고, 장 화면을 떠나면 지운다.
 - **mp3를 불러오지 못한 안내**는 큰 화면에서 플레이어의 처음 자리에 뜨는 띠다(`#audio-bar:has(.audio-unavailable)`). 이때 헤드폰 단추는 없다.
 - **자동 업데이트를 미루지 않는다.** 큰 화면의 플레이어는 늘 열려 있는 장 화면의 일부라, 업데이트가 미루는 「열린 창」에 넣지 않는다(app.js `largePlayer`, ADR-067 §2). 재생 중이면 지금처럼 미룬다.
-- 테스트: 유닛(`overlay.test.js`의 플레이어와 패널 시험 셋, `storage.test.js`의 `loadAudioPlayerPrefs` 시험 셋), e2e(`test_audio_large_player.py`).
+- 테스트: 유닛(`overlay.test.js`의 플레이어와 패널 시험 셋, `storage.test.js`의 `loadAudioPlayerPrefs` 시험 셋), e2e(`test_audio_large_player.py`, `test_season_background.py`의 `test_large_screen_player_sheet_is_a_floating_panel`).
 
 ### 타이머
 

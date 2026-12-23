@@ -196,19 +196,16 @@ def test_sheets_take_the_season_background(browser, scheme, season_bg):
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_large_screen_player_sheet_is_a_floating_panel(browser, scheme):
-    """큰 화면의 플레이어 시트는 떠 있는 오른쪽 패널과 같은 바탕이다. 라이트는 절기의 바탕색, 다크는 그 색에 흰색 10%다(이슈 #1037,
-    ADR-097 §3)."""
+    """큰 화면의 플레이어는 떠 있는 오른쪽 패널과 같은 바탕이다. 라이트는 절기의 바탕색, 다크는 그 색에 흰색 10%다(이슈 #1037,
+    ADR-097 §3, ADR-100 §4). 장을 열면 떠 있고(ADR-100 §2), 북마크 패널을 열어도 닫히지 않는다(ADR-100 §6)."""
     ctx = _context(browser, scheme, viewport={"width": 1280, "height": 800}, service_workers="block")
     ctx.add_init_script(_STUB_AUDIO)
     page = ctx.new_page()
     look = "(sel) => [getComputedStyle(document.querySelector(sel)).backgroundColor, getComputedStyle(document.querySelector(sel)).getPropertyValue('--bg').trim()]"
     try:
         _open(page, "2026-12-22", "/matt/16")
-        page.locator("#audio-bar .audio-open-btn").click()
-        page.locator("#audio-sheet:not([hidden])").wait_for()
+        page.locator("#audio-sheet[data-place]:not([hidden])").wait_for()
         player = page.evaluate(look, "#audio-sheet")
-        page.locator("#audio-sheet-close").click()
-        page.locator("#audio-sheet").wait_for(state="hidden")
         page.evaluate("() => window.openBookmarkDrawer(null, null)")
         page.locator("#bookmark-drawer[data-side-mode]").wait_for()
         assert player == page.evaluate(look, "#bookmark-drawer")

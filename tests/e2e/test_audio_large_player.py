@@ -19,7 +19,6 @@
 
 import json
 
-import pytest
 from playwright.sync_api import expect
 
 from .test_audio import BASE, UNAVAILABLE_NOTICE, _STUB_AUDIO
@@ -342,24 +341,4 @@ def test_mp3를_불러오지_못하면_헤드폰_단추를_빼고_안내를_처�
     bar = _box(page, "#audio-bar")
     assert bar["width"] > 0 and abs(bar["bottom"] - (PC["height"] - 12)) < 1, bar
     assert abs((bar["left"] + bar["right"]) / 2 - PC["width"] / 2) < 1, bar
-    ctx.close()
-
-
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_플레이어의_바탕은_시트의_바탕색이다(browser, theme):
-    """바탕은 `--sheet-bg`이고, 다크에서는 오른쪽 패널처럼 흰색 10%를 섞는다(ADR-100 §4, ADR-097 §3)."""
-    ctx, page = _open(browser)
-    page.evaluate(f"() => document.documentElement.setAttribute('data-theme', '{theme}')")
-    colours = page.evaluate("""() => {
-      const probe = document.createElement('div');
-      probe.style.background = getComputedStyle(document.documentElement).getPropertyValue('--sheet-bg');
-      document.body.appendChild(probe);
-      const sheetBg = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      return { player: getComputedStyle(document.getElementById('audio-sheet')).backgroundColor, sheetBg };
-    }""")
-    if theme == "light":
-        assert colours["player"] == colours["sheetBg"], colours
-    else:
-        assert colours["player"] != colours["sheetBg"], colours
     ctx.close()

@@ -10378,8 +10378,8 @@ body.bm-select-active .bm-reading-folder a {
   background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
   --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
 }
-/* The player sheet stands at the large screen's right edge beside a usable screen too (its own place is #1012): the same
-   floating layer's colour in dark (issue #1037). */
+/* The large layout's player floats over a usable screen or stands at its right edge (ADR-100 §4, §6): the same floating
+   layer's colour in dark (issue #1037). */
 @media (min-width: 700px) and (min-height: 600px) {
   [data-theme="dark"] #audio-sheet {
     background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
@@ -10459,8 +10459,8 @@ html.side-docked #chapter-ribbon {
 
 /* ── 큰 화면의 플레이어(ADR-100) ──
    큰 화면에는 오디오 바가 없다. 제목 줄 왼쪽 끝의 헤드폰 단추(audio-player.js)가 플레이어(#audio-sheet)를 보이고 숨긴다. audio-sheet.js가
-   자리를 `data-place`에 적는다: 떠 있는 한 줄짜리 바(float, 태블릿과 PC), PC의 오른쪽 끝에 붙인 패널(dock). 바탕은 시트와 같은 절기의
-   바탕색이고(`--sheet-bg`), 다크에서는 오른쪽 패널처럼 흰색 10%를 섞는다(ADR-097 §3). 상단 바 아래(z 19)에 서서 그 위의 창과 시트가 덮는다. */
+   자리를 `data-place`에 적는다: 떠 있는 한 줄짜리 바(float, 태블릿과 PC), PC의 오른쪽 끝에 붙인 패널(dock). 바탕은 시트의 규칙대로 절기의
+   바탕색이고(`--sheet-bg`), 다크에서는 오른쪽 패널처럼 흰색 10%를 섞는다(이슈 #1037, ADR-097 §3). 상단 바 아래(z 19)에 서서 그 위의 창과 시트가 덮는다. */
 :root { --player-float-w: min(40rem, calc(100vw - 2 * var(--side-panel-gap))); }
 html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(--side-panel-gap)); }
 
@@ -10531,19 +10531,14 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
     padding-bottom: calc(var(--touch-target) + 2 * var(--space-1) + 2 * var(--side-panel-gap));
   }
 
-  /* Both places. */
+  /* Both places. The background is the sheet's (`--sheet-bg`, the dark floating layer's colour on the large layout: above
+     the panels' rules). */
   #audio-sheet[data-place] {
     margin: 0;
     max-width: none;
     z-index: 19;
     padding-bottom: 0;
-    background: var(--sheet-bg);
     border: 1px solid var(--border);
-    --bg: var(--sheet-bg);
-  }
-  [data-theme="dark"] #audio-sheet[data-place] {
-    background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
-    --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
   }
   #audio-sheet[data-place] #audio-sheet-handle { display: none; }
   #audio-sheet[data-place] .audio-sheet-close-text {
