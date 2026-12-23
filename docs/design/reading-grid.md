@@ -155,8 +155,8 @@ unitReadCounts(reading, bookId, chapter, n) // → number[]
 
 통계 화면을 열 때마다(그리고 화면이 보이는 동안 동기화가 읽기 기록을 바꿀 때마다) 아래를 한다.
 
-1. `R`을 계산하고 `rounds[R]`이 그림 기록이면 그 그림을 보인다(§8 「기기의 저장」에서 꺼내고, 없으면 받는다). 끝.
-2. **완독 직후**: `rounds[R-1]`이 그림 기록이고 `done`이 있으며, 읽은 때의 기록(`window.readingLog.all()`)에 그 `done`보다 늦은 건이 없으면, 정하지 않고 앞 회차의 그림을 다 드러난 채로 보인다. 끝. 앞 회차에 더 읽어 둔 장(이번 회차의 칸이 이미 칠해진 곳)은 이 판단에 들어가지 않는다. `done`이 없으면(옛 버전 기기가 마친 경우 셋째 줄이 적기 전) 이 단계를 건너뛴다.
+1. `R`을 계산하고 `rounds[R]`이 그림 기록이면 그 그림을 보인다(§8 「기기의 저장」에서 꺼내고, 없으면 받는다). 끝. 다만 그 기록이 「올리지 않은 고르기」 표시(7단계)와 같으면 보이지 않고 「그림을 받는 중」 상태로 두어 10단계의 결과를 기다린다. 10단계가 동기화를 기다리는 사이 받기만 하는 동기화가 화면을 다시 그려도, 올린 것을 확인하지 못한 그림은 보이지 않는다.
+2. **완독 직후**: `rounds[R-1]`이 그림 기록이고 `done`이 있으며, 읽은 때의 기록에 그 `done`보다 늦은 건이 없으면, 정하지 않고 앞 회차의 그림을 다 드러난 채로 보인다. 끝. 앞 회차에 더 읽어 둔 장(이번 회차의 칸이 이미 칠해진 곳)은 이 판단에 들어가지 않는다. `done`이 없으면(옛 버전 기기가 마친 경우 셋째 줄이 적기 전) 이 단계를 건너뛴다. 읽은 때의 기록은 사용자 자료 DB의 건(`window.readingLog.all()`)과 동기화 문서의 옛 필드 `reading.log`의 건을 함께 본다. 새 건은 장 횟수와 함께 옛 필드에 먼저 저장되고 DB로 옮겨진 뒤 빠지며(ADR-078 §4), IndexedDB를 쓸 수 없는 기기에서는 옛 필드에만 남는다. DB만 보면 그런 기기는 장을 읽어도 완독 직후 상태에서 벗어나지 못한다.
 3. 인터넷에 연결되지 않았으면(`navigator.onLine === false`) 정하지 않는다. 「오프라인」 상태(§12)로 두 가지 색의 격자를 보인다. 끝. `online` 이벤트가 오면 1부터 다시 한다.
 4. Google 계정을 연결했고 이번 시도에서 아직 동기화하지 않았으면 동기화 한 번을 요청하고 그 결과를 기다린다(아래 「동기화를 기다리는 함수」). 실패하면 정하지 않고 「동기화 실패」 상태로 둔다. 끝. 성공하면 「이번 시도에서 동기화함」을 표시하고 기록을 다시 읽어 1부터 한다(다른 기기가 이미 정했으면 1에서 끝난다). 표시는 이번 시도에만 있고, 다음에 화면을 열거나 「다시 시도」를 누르면 지운다.
 5. 목록 `/data/art.json`을 받는다. 받지 못했거나 형식이 맞지 않으면 「받기 실패」 상태로 둔다. 끝.
@@ -548,7 +548,7 @@ PR 하나로 검증할 수 있는 크기로 나눈다. 앱의 PR은 `release/3.0
 | 2 | 앱 | 회차 기록과 병합, `done` 적기, `pickPicture`(순수 함수만). 화면은 바뀌지 않는다 | `js/sync/store-v2.js`, `js/types.d.ts`, `js/app/reading-rounds.js`(순수 블록만), `js/app/reading-progress.js`, `docs/topics/sync.md`(「읽기 기록을 동기화한다」), `docs/topics/bookmark.md`(소유 코드), 유닛 | 유닛과 타입 검사 통과. `done`이 축하와 함께 저장된다 | 1 | 머지는 PM |
 | 3a | 서버 | 데이터 배포 목록 세 줄, (선택) `verify_data` | `scripts/data-deploy-manifest.txt`, README | 머지 | 1 | **머지는 사용자 확인. 머지한 뒤 바로 3b를 머지한다** |
 | 3b | 데이터 | `bible-units.json` 생성, `art-sources.json`, `art-src/`, `scripts/gen_art.py`, `scripts/add_art.py`, 「돌아온 탕자」(미리보기를 보고 `focus`를 정한다), `build.yml`의 `paths`와 `git add`, 시험, README의 「그림을 더하는 절차」(§11) | 데이터 저장소 | 데이터 CI가 dev.anglican.kr에 배포하고 `/data/art.json`, `/data/art/<식별자>.json`, `/data/bible-units.json`이 200 | 3a | **커밋 메시지는 사용자에게 먼저 보인다. 머지는 사용자 확인** |
-| 3c | 앱 | `.github/server-commit`을 3a의 커밋으로(`dev`로 가는 PR, 그다음 `release/3.0`에도) | `.github/server-commit` | 운영 데이터 배포가 새 목록을 쓴다 | 3a | 머지는 사용자 확인 |
+| 3c | 앱 | `.github/server-commit`을 3a의 커밋으로(`dev`로 가는 PR, 그다음 `release/3.0`에도) | `.github/server-commit` | 운영 데이터 배포가 새 목록을 쓴다 | 3a | 머지는 사용자 확인. **`.github/server-commit`은 빌드를 바꾸는 파일이라(`deploy-paths.yml`, `docs/workflow.md` 「dev 배포」) `dev`에 머지하면 `deploy-dev.yml`이 dev.anglican.kr에 `dev`의 빌드(2.4.x)를 배포한다. dev.anglican.kr이 3.0을 보이고 있었으면 바뀌므로, PM은 머지를 물을 때 이 일을 함께 알리고 머지한 뒤 `release/3.0`을 다시 배포할지 묻는다** |
 | 4 | 앱 | 격자 계산(`reading-grid.js` 순수 블록), 서비스 워커의 경로, 데이터 포인터를 3b의 커밋으로(`release/3.0`은 손으로) | `js/app/reading-grid.js`, `sw.js`, `data`, 유닛 | 유닛, 실데이터 유닛, 타입 검사 통과 | 2, 3b | 머지는 PM |
 | 5 | 앱 | 통계 화면, 메뉴의 줄, 경로, 정하기와 받기, 기기의 저장, 동기화를 기다리는 함수, 두 가지 색의 격자와 그림(확대 없이 전체 보기), 숫자, 상태, 접근성의 대체 글과 목록, 가림 색 토큰, 개인정보 처리방침, ADR-102 상태와 주제 문서 | `js/app/stats.js`, `js/app/reading-rounds.js`, `js/app/reading-grid.js`(그리기), `js/app/profile-menu.js`, `js/app/routing.js`, `js/app/tab-history.js`, `js/sync/state-machine.js`, `js/drive-sync.js`, `css/`, `privacy.html`, `DESIGN.md`, 주제 문서, e2e | 휴대폰과 큰 화면에서 메뉴로 들어가 그림을 보고 돌아온다. e2e 통과 | 4 | 머지는 PM. dev.anglican.kr 배포 뒤 실제 아이폰 확인을 사용자에게 부탁 |
 | 6 | 앱 | 확대와 옮기기, 확대 단추, 칸 누르기, 단계별 선과 글자, 키보드 | `js/app/reading-grid.js`, `css/`, e2e | 실제 아이폰에서 두 손가락 확대와 스크롤이 함께 동작 | 5 | 머지는 PM. 실제 아이폰 확인 |
