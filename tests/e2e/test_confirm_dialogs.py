@@ -12,7 +12,8 @@ from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, w
 # 창마다 위에서 아래로 놓일 단추: (id, 모양)
 DIALOGS = {
     "drive-disconnect-modal": [("drive-disconnect-keep", "fill"), ("drive-disconnect-delete", "danger"), ("drive-disconnect-cancel", "text")],
-    "bm-confirm-modal": [("bm-confirm-ok", "danger"), ("bm-confirm-cancel", "text")],
+    # 지우는 동작과 「취소」만 있는 창은 「취소」가 채움이다(사용자 결정 2026-12-24, #1072)
+    "bm-confirm-modal": [("bm-confirm-ok", "danger"), ("bm-confirm-cancel", "fill")],
     "bm-merge-modal": [("bm-merge-yes", "fill"), ("bm-merge-no", "outline"), ("bm-merge-cancel", "text")],
     "bm-import-modal": [("bm-import-merge", "fill"), ("bm-import-overwrite", "danger"), ("bm-import-cancel", "text")],
     "update-modal": [("update-modal-update", "fill"), ("update-modal-later", "text")],
@@ -78,10 +79,12 @@ def test_filled_and_danger_buttons_use_the_visual_system_colors(browser, theme):
             delBg: cs('drive-disconnect-delete').backgroundColor, delFg: cs('drive-disconnect-delete').color,
             delBorder: cs('drive-disconnect-delete').borderTopColor, danger: color(root.getPropertyValue('--danger-text')),
             cancelBorder: cs('drive-disconnect-cancel').borderTopColor, cancelBg: cs('drive-disconnect-cancel').backgroundColor,
+            modalBg: cs('drive-disconnect-modal').backgroundColor,
           };
         }""")
         assert style["keepBg"] == style["solid"] and style["keepFg"] == style["onSolid"]
-        assert style["delBg"] == "rgba(0, 0, 0, 0)", "되돌릴 수 없는 삭제는 채우지 않는다"
+        # 되돌릴 수 없는 삭제는 채우지 않는다. 바탕은 창과 같은 카드 색이다(ADR-028 §11, #1072)
+        assert style["delBg"] == style["modalBg"], style
         assert style["delFg"] == style["danger"] and style["delBorder"] == style["danger"]
         assert style["cancelBg"] == "rgba(0, 0, 0, 0)" and style["cancelBorder"] == "rgba(0, 0, 0, 0)"
     finally:
@@ -123,6 +126,12 @@ def test_delete_confirm_focuses_cancel_and_notice_hides_it(browser):
         assert page.evaluate("() => document.getElementById('bm-confirm-modal').scrollWidth <= document.getElementById('bm-confirm-modal').clientWidth")
         ok, cancel = page.locator("#bm-confirm-ok").bounding_box(), page.locator("#bm-confirm-cancel").bounding_box()
         assert ok["y"] < cancel["y"]
+        # 「취소」는 채움 단추의 색이고 「삭제」는 채우지 않는다(#1072)
+        fills = page.evaluate("""() => { const bg = (id) => getComputedStyle(document.getElementById(id)).backgroundColor;
+          const probe = document.createElement('span'); probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--solid');
+          document.body.appendChild(probe); const solid = getComputedStyle(probe).color; probe.remove();
+          return { cancel: bg('bm-confirm-cancel'), ok: bg('bm-confirm-ok'), solid }; }""")
+        assert fills["cancel"] == fills["solid"] and fills["ok"] != fills["solid"], fills
         page.keyboard.press("Escape")
         page.wait_for_selector("#bm-confirm-modal", state="hidden")
 
@@ -323,5 +332,57 @@ def test_input_dialog_buttons_with_the_keyboard_up(browser, which, size):
         page.evaluate(f"() => document.getElementById('{want[1][0]}').scrollIntoView({{ block: 'nearest' }})")
         cancel = page.locator(f"#{want[1][0]}").bounding_box()
         assert cancel["y"] + cancel["height"] <= box["y"] + box["height"] + 0.5, "「취소」는 창 안을 스크롤해 닿는다"
+    finally:
+        ctx.close()
+
+
+# ── 되돌리기 어려운 동작의 단추는 한 가지 모양이다(ADR-028 §11, 이슈 #1072) ──
+
+SIGNED_IN = """() => {
+  window.driveSync.isAuthenticated = () => true;
+  window.driveSync.getUserEmail = () => 'test.user@example.com';
+  window.appProfile.onAccountInfo({ hash: window.syncAccounts.rememberedHash() ?? 'e2e-hash', email: 'test.user@example.com', name: '시험', picture: null });
+  window.rebuildDriveSyncSection();
+}"""
+
+DANGER_LOOK = """(b) => { const cs = getComputedStyle(b);
+  const probe = document.createElement('span'); probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--danger-text');
+  document.body.appendChild(probe); const danger = getComputedStyle(probe).color; probe.remove();
+  const card = document.createElement('span'); card.style.color = getComputedStyle(document.documentElement).getPropertyValue('--bg-card');
+  document.body.appendChild(card); const bgCard = getComputedStyle(card).color; card.remove();
+  return { fg: cs.color, border: cs.borderTopColor, width: cs.borderTopWidth, bg: cs.backgroundColor, danger, bgCard, icons: b.querySelectorAll('svg').length }; }"""
+
+
+def _assert_danger(look, where, width):
+    assert look["fg"] == look["danger"] and look["border"] == look["danger"], (where, look)
+    # 1.5px. 브라우저가 기기의 화소에 맞춰 내린 값이 확인 창의 「파일도 삭제」와 같다
+    assert look["width"] == width, (where, look, width)
+    assert look["bg"] in (look["bgCard"], "rgba(0, 0, 0, 0)"), (where, look)   # 채우지 않는다
+    assert look["icons"] == 0, (where, look)   # 경고 아이콘은 없다
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_irreversible_buttons_share_one_look(browser, theme):
+    """설정의 「초기화」(캐시)와 「로그아웃」, 프로필 편집의 「로그아웃」, 확인 창의 「파일도 삭제」는 모두 삭제 색의 1.5px 테두리와 같은 색의
+    글자이고 채우지 않는다. 경고 아이콘은 없다(ADR-028 §11, 사용자 결정 2026-12-24, #1072)."""
+    ctx, page = _phone(browser, theme=theme)
+    try:
+        page.goto(f"{BASE_URL}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        page.evaluate(SIGNED_IN)
+        view = page.locator(".settings-view")
+        view.get_by_role("button", name="로그아웃").wait_for()
+        reference = page.locator("#drive-disconnect-delete").evaluate(DANGER_LOOK)
+        _assert_danger(reference, "파일도 삭제", reference["width"])
+        assert page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--danger-text').trim()") in ("#c0392b", "#f19595")
+        for name in ("캐시 비우기", "로그아웃"):
+            btn = view.get_by_role("button", name=name, exact=True)
+            assert "settings-action-btn--danger" in (btn.get_attribute("class") or ""), name
+            _assert_danger(btn.evaluate(DANGER_LOOK), name, reference["width"])
+        page.goto(f"{BASE_URL}/profile")
+        wait_app_ready(page)
+        page.evaluate(SIGNED_IN)
+        page.locator(".profile-edit-logout").wait_for()
+        _assert_danger(page.locator(".profile-edit-logout").evaluate(DANGER_LOOK), "프로필 편집의 로그아웃", reference["width"])
     finally:
         ctx.close()
