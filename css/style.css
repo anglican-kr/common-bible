@@ -7736,7 +7736,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
    before it); the side cells share the leftover width equally, so the field sits at the window's centre. The title row
    under it (#page-title) holds the screen's title and buttons over the window's whole width: its left end (`.title-back-btn`,
    `.title-start`) and right end (the bookmark list button, `.lect-bar-end`, `.title-end`) stand at its edges, the rest in
-   the middle, kept clear of the ends by `--title-side` (views.js fitTitleRow). The home and the book list have no title
+   the middle, kept clear of the ends by `--title-side` (views.js fitTopBar). The home and the book list have no title
    row: its heading stays for screen readers. */
 @media (min-width: 700px) and (min-height: 600px) {
   #app-header {
@@ -7803,9 +7803,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
     border: 0;
   }
   html.book-list-view #page-title > .title-bookmark-btn { display: none; }
-  /* A title that still does not fit after views.js fitTitleRow (a long search query, a bookmark folder's name) is cut
+  /* A title that still does not fit after views.js fitTopBar (a long search query, a bookmark folder's name) is cut
      with an ellipsis. Not where the chapter picker hangs from the title (it would be clipped) and not the date row
-     (fitTitleRow makes room for it). The padding keeps the buttons' focus rings inside the clip. */
+     (fitTopBar makes room for it). The padding keeps the buttons' focus rings inside the clip. */
   #page-title:not(:has(> .title-picker-btn:not(.cal-title-btn), > .lect-bar-mid)) {
     display: block;
     overflow: hidden;
@@ -7816,7 +7816,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
     align-items: center;
     gap: var(--space-1);
   }
-  /* `.tight` is set by views.js fitTitleRow when the tabs do not fit beside the centred search field: they keep only
+  /* `.tight` is set by views.js fitTopBar when the tabs do not fit beside the centred search field: they keep only
      their icons (the label stays for screen readers) and the field narrows. */
   #app-header.tight .header-nav-link { padding: 0 var(--space-2); }
   #app-header.tight .header-nav-label {
@@ -7831,7 +7831,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 /* Narrow large layout (ADR-043 §8): the tabs keep only their icons; the label stays for screen readers and
-   views.js fitTitleRow gives the tab a title for the hover name. */
+   views.js fitTopBar gives the tab a title for the hover name. */
 @media (min-width: 700px) and (min-height: 600px) {
   @media (max-width: 899px) {
     .header-nav-link { padding: 0 var(--space-2); }

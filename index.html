@@ -131,10 +131,10 @@
   <div id="sticky-group">
     <header id="app-header">
       <!-- ADR-097 §1, §2: 큰 화면의 상단 바는 왼쪽 목적지 탭, 가운데 검색 창, 오른쪽 끝 프로필 단추(성서 목록에서는 그 왼쪽에 북마크 목록 단추)이고,
-           그 아래 줄이 제목 줄(#page-title)이다. 휴대폰은 탭 바가 목적지를 맡아 #header-nav 와 #header-actions 를 CSS 가 숨기고 제목 표시줄만
-           남는다. 코드의 차례는 상단 바, 제목 줄이다(스크린 리더와 Tab). 탭의 동작은 탭 바와 같다(tabbar.js 가 같은 클릭 처리기를 단다 —
-           성서는 enterHomeTab, 캘린더는 enterCalendarTab). 아이콘은 탭 바의 글리프를 가리킨다(<use> — 그림은 #tab-bar 에 한 벌만 있다).
-           글자가 숨는 좁은 폭에서는 views.js fitTitleRow 가 탭에 title 을 단다. -->
+           그 아래 줄이 제목 줄(#page-title)이다. 휴대폰은 탭 바가 목적지를 맡아 CSS가 #header-nav, #header-actions를 숨기고 제목 표시줄만
+           남는다. 코드의 차례는 상단 바, 제목 줄이다(스크린 리더와 Tab). 탭의 동작은 탭 바와 같다. tabbar.js가 같은 클릭 처리기를 단다(성서는
+           enterHomeTab, 캘린더는 enterCalendarTab). 아이콘은 탭 바의 글리프를 가리킨다(<use>, 그림은 #tab-bar에 한 벌만 있다).
+           글자가 숨는 좁은 폭에서는 views.js의 fitTopBar가 탭에 title을 단다. -->
       <nav id="header-nav" aria-label="주 내비게이션">
         <!-- ADR-090 §1, ADR-096 §6: 홈, 성서, 캘린더 -->
         <a id="header-home" class="header-nav-link" href="/" data-nav="home">
