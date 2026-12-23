@@ -1,7 +1,7 @@
 ---
 date: 2026-12-23
 branch: feat/bookmark-ribbon-997
-title: "feat: 북마크 리본과 시트 (anglican-kr/common-bible#997)"
+title: "feat: 북마크 리본과 시트, 북마크 탭 없애기(ADR-096)"
 ---
 
 ## 요약
