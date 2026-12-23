@@ -80,7 +80,7 @@
   - 설정 패널은 다시 그릴 때 포커스가 패널 안에 있었을 때만 패널로 포커스를 옮긴다. 덮지 않는 동안 다른 곳에서 입력하던 포커스를 빼앗지 않는다.
   - 북마크: PC(`isTouchInput`이 거짓)의 덮지 않는 패널은 성서 탭 안에서 화면을 옮겨도 열려 있다(`staysOnNavigate`, `bookmark.js`의 `drawerStays`). 목록에서 북마크를 골라도 그 주소로 물어 남는다. 큰 화면의 패널은 페이지를 고정하지 않고 리본을 숨기지 않는다(`bm-list-open`은 시트일 때만).
   - 책 선택: 두 열이고 검색 결과 옆에 서면 책을 누를 때마다 결과를 다시 찾고(`search.js`의 `atOnce`, `applyAtOnce`), `.book-filter-at-once`가 「적용」을 숨긴다. 패널이 열린 동안 검색 창 아래 패널의 「책 선택」 줄을 CSS가 숨긴다.
-  - 옛 오른쪽 패널의 폭을 끄는 손잡이(`#…-resize`, `.book-filter-resize`)는 떠 있는 패널에서 숨긴다. 플레이어 시트(`#audio-sheet`)는 #1012까지 옛 오른쪽 패널이되, 제목 줄 오른쪽 끝의 단추를 가리지 않게 상단 바 아래(`--top-bar-h`)에서 시작한다.
+  - 옛 오른쪽 패널의 폭을 끄는 손잡이(`#…-resize`, `.book-filter-resize`)는 떠 있는 패널에서 숨긴다. 큰 화면의 플레이어(`#audio-sheet`)는 이 패널이 아니고 폭을 끄는 손잡이도 없다. 떠 있는 바와 PC에 붙인 패널이다(ADR-100, `docs/topics/audio.md` 「큰 화면의 플레이어」).
   - 제목 줄(`#page-title`)은 큰 화면에서 `contain: inline-size`다. 세 칸을 걸치는 줄이라, 긴 제목의 한 줄 폭이 양옆 칸을 넓혀 줄이 창 밖으로 넘쳤다(크기만 가둔다. 배치나 그리기를 가두면 고정 위치의 기준이 된다).
   - 테스트: 유닛 `overlay.test.js`의 `sidePanel` 6과 `staysOnNavigate`, e2e `test_side_panel.py`.
 - **확인 창** (2026-12-23, ADR-095, 이슈 #1027과 #1039. 버전 3.0부터).
