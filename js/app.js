@@ -103,7 +103,8 @@ document.addEventListener("keydown", (e) => {
     ).forEach((b) => {
       const controls = b.getAttribute("aria-controls");
       const panel = controls ? document.getElementById(controls) : null;
-      if (panel && !panel.hidden) return;
+      // Only a right panel: an open ⓘ description in the settings is visible too, and must fold (ADR-041 §7).
+      if (panel && !panel.hidden && panel.classList.contains("side-panel")) return;
       b.setAttribute("aria-expanded", "false");
       b.focus();
     });
