@@ -1,4 +1,5 @@
 ---
+pr: 1050
 date: 2026-12-23
 branch: feat/audio-player-1012
 title: "feat: 오디오 바와 큰 화면의 플레이어(ADR-100)"
