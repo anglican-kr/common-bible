@@ -242,6 +242,18 @@ function buildAbout() {
   return about;
 }
 
+/**
+ * Whether the button stays where it is while the page scrolls: one in the top bar, or the phone home's greeting row,
+ * which is pinned under the status bar (css/style.css `.home-greeting`, #1067). On the large layout the greeting row
+ * scrolls with the page, but its button is hidden there.
+ * @param {Element} trigger
+ */
+function isPinned(trigger) {
+  if (trigger.closest("#sticky-group")) return true;
+  const row = trigger.closest(".home-greeting");
+  return !!row && getComputedStyle(row).position === "sticky";
+}
+
 /** Put the menu just below its button, its right edge on the button's (inside the window). */
 function positionMenu() {
   if (!_panel || !_trigger) return;
@@ -249,9 +261,9 @@ function positionMenu() {
   // menu has nothing to hang from. Close it rather than leave it off screen with the focus trapped inside.
   if (isOpen() && _trigger.getClientRects().length === 0) { closeProfileMenu(); return; }
   const rect = _trigger.getBoundingClientRect();
-  // A button in the top bar is moved down while iOS has slid the visible page (known-issues §88); CSS moves the menu by
-  // the same `--vv-shift`, as the settings popover. The home's button is in the page, which is not moved.
-  const fromBar = !!_trigger.closest("#sticky-group");
+  // A pinned button (the top bar, the phone home's greeting row) is moved down while iOS has slid the visible page
+  // (known-issues §88); CSS moves the menu by the same `--vv-shift`, as the settings popover.
+  const fromBar = isPinned(_trigger);
   _panel.classList.toggle("from-bar", fromBar);
   const shift = fromBar ? window.appBars.barShift() : 0;
   _panel.style.top = `${Math.round(rect.bottom - shift + 6)}px`;
@@ -447,13 +459,14 @@ function initProfileMenu() {
   });
 }
 
-// The menu is fixed under its button; the page scrolling (the home's button moves with it) closes it, as the browser's
-// own pop-up menus do.
+// The menu is fixed under its button. A button that scrolls with the page would leave the menu behind, so the page
+// scrolling closes it, as the browser's own pop-up menus do; a pinned button (`isPinned`) stays under its menu, and the
+// menu stays open.
 // A scroll event that reports no move is a late one from before the menu opened: the home drawn by a ‹ button scrolls to
 // its place, and that event can arrive after the menu is open (`goBack`).
 function onScroll() {
   if (Math.abs(window.scrollY - _openScrollY) < 1) return;
-  if (_trigger && !_trigger.closest("#sticky-group")) closeProfileMenu();
+  if (_trigger && !isPinned(_trigger)) closeProfileMenu();
 }
 
 window.closeProfileMenu = () => { if (!isOpen()) return false; closeProfileMenu(); return true; };
