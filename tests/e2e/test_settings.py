@@ -1265,7 +1265,7 @@ def test_info_description_closes_with_its_info_button_only(browser):
     try:
         page.goto(f"{BASE}/settings")
         view = page.locator(".settings-view")
-        view.locator(".settings-drive-info-btn").first.wait_for()
+        page.wait_for_selector(".settings-view .btn-group")
         assert view.get_by_text("✕").count() == 0
         for name in ("오프라인 저장 안내", "백업 및 동기화 안내", "소속교회 안내", "세례명 안내"):
             btn = view.get_by_role("button", name=name, exact=True)
