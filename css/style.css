@@ -8071,33 +8071,17 @@ body.cites-shown .note-anchor--variant:focus-visible {
   animation: toast-in var(--duration-base) ease-out;
 }
 
-/* 단추가 있는 알림(리본의 되돌리기, ADR-096 §3): 글 오른쪽에 글자 단추 하나. 누르는 자리는 44px이다. */
-.snackbar-action {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding-block: var(--space-1);
-  padding-inline-end: var(--space-2);
-  text-align: start;
+/* 알림이 사라질 때(drive-sync.js _leaveSnackbar): 3.5초 보인 뒤 투명해지며 조금 내려간다. 나타날 때(toast-in)와 같은
+   시간이다. 사라지는 동안에는 누름을 받지 않는다. 움직임 줄이기 설정이면 스크립트가 전환 없이 바로 지운다(ADR-096 §3). */
+.snackbar {
+  transition: opacity var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
 }
-.snackbar-action-btn {
-  flex-shrink: 0;
-  min-height: var(--touch-target);
-  padding: 0 var(--space-3);
-  background: none;
-  border: none;
-  border-radius: var(--radius);
-  font: inherit;
-  font-weight: 700;
-  color: var(--text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.snackbar-action-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.snackbar-action-btn:active { opacity: 0.6; }
-@media (hover: hover) {
-  .snackbar-action-btn:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+/* `#notice-stack > *`의 pointer-events: auto보다 앞서도록 열의 이름을 붙인다 */
+.snackbar.leaving,
+#notice-stack > .snackbar.leaving {
+  opacity: 0;
+  transform: translateY(0.5rem);
+  pointer-events: none;
 }
 
 @keyframes toast-in {
@@ -8186,8 +8170,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
    코드에서는 제목 표시줄 안(#app-header, 제목 다음)이고, 화면에서는 #sticky-group의 아래 끝에 매달린다. #app-header는 자리를
    잡지 않으므로 기준은 #sticky-group(sticky)이고, 장 화면에서는 그 아래 끝이 제목 표시줄의 아래 끝이다(구분 탭과 전례독서 탭의 칸이
    비어 있다). 오른쪽 끝은 읽기 칸의 오른쪽 끝(본문과 제목 표시줄이 같은 --max-width와 --space-4 여백을 쓴다)이고, 휴대폰에서는 곧 목록
-   단추 그림의 오른쪽 끝이다(그 단추는 그림이 제목의 왼쪽 여백과 같은 자리에서 끝나게 밀려 있다). 누르는 자리는 44px이고 리본(14×30)은
-   그 위쪽 가운데에 있다. 빈 리본은 윤곽선만 약한 표시 색, 채운 리본은 본문 색으로 채운다(ADR-088 §6). 둘은 채움으로도 다르다(WCAG 1.4.1). */
+   단추 그림의 오른쪽 끝이다(그 단추는 그림이 제목의 왼쪽 여백과 같은 자리에서 끝나게 밀려 있다). 누르는 자리는 44px이고 리본(14×20, 꼬리의
+   세 꼭짓점은 둥글다)은 그 위쪽 가운데에 있다. 빈 리본은 옅은 회색으로, 채운 리본은 본문 색으로 채운다(ADR-088 §6, ADR-096 §1). 빈 리본의
+   회색은 본문 색을 바탕에 섞어 바탕과의 대비가 2:1 둘레다(라이트 34%, 다크 24%. 사용자 결정 2026-12-23, 3:1 기준(WCAG 1.4.11)에는
+   못 미친다). 두 상태는 aria-pressed로도 알린다. */
 #chapter-ribbon {
   --ribbon-w: 14px;
   --ribbon-right: calc((100% - var(--max-width)) / 2 + var(--space-4));
@@ -8204,31 +8190,27 @@ body.cites-shown .note-anchor--variant:focus-visible {
   background: none;
   border: none;
   cursor: pointer;
-  color: var(--text-tertiary);
+  --ribbon-empty: color-mix(in srgb, var(--text) 34%, var(--bg));
+  color: var(--ribbon-empty);
   -webkit-tap-highlight-color: transparent;
 }
+[data-theme="dark"] #chapter-ribbon { --ribbon-empty: color-mix(in srgb, var(--text) 24%, var(--bg)); }
 #chapter-ribbon[hidden] { display: none; }
 #chapter-ribbon svg {
   display: block;
   width: var(--ribbon-w);
-  height: 30px;
-  overflow: visible;
+  height: 20px;
 }
-#chapter-ribbon .ribbon-shape {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-}
+#chapter-ribbon .ribbon-shape { fill: currentColor; }
 #chapter-ribbon[aria-pressed="true"] { color: var(--text); }
-#chapter-ribbon[aria-pressed="true"] .ribbon-shape { fill: currentColor; }
 #chapter-ribbon:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
   border-radius: var(--radius);
 }
 @media (hover: hover) {
-  #chapter-ribbon:hover { color: var(--text-secondary); }
+  /* 빈 리본은 한 단계 짙게(본문 색을 더 섞어), 채운 리본은 조금 옅게 해 누를 수 있음을 보인다 */
+  #chapter-ribbon:hover { color: color-mix(in srgb, var(--text) 50%, var(--bg)); }
   #chapter-ribbon[aria-pressed="true"]:hover { color: var(--text); opacity: 0.8; }
 }
 /* 북마크 목록과 장 고르기 패널이 열린 동안 숨긴다(ADR-096 §1). 패널이 열리면 제목 단추가 aria-expanded="true"다 */

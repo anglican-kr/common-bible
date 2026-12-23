@@ -9,8 +9,10 @@
 - **장 화면의 리본과 북마크 목록** (2026-12-23, ADR-096, #997). 북마크 탭과 전체 화면 북마크 화면은 없다.
   - 리본(`#chapter-ribbon`, `bookmark-ribbon.js`)은 `index.html`에서 제목 줄(`#page-title`) 바로 다음이라 스크린 리더가 제목, 목록 단추, 리본 차례로 읽는다. 화면에서는 `#sticky-group`(sticky라 자리의 기준이다)의 아래 끝에 매달린다. 오른쪽 끝은 `calc((100% - var(--max-width)) / 2 + var(--space-4))`로, 본문과 제목 줄의 오른쪽 끝이다. 리본 그림은 14×30px, 누르는 자리는 44px이다. 빈 리본은 `--text-tertiary` 윤곽선, 채운 리본은 `--text`로 채운다. 장 화면을 그릴 때 `views.js setTitleWithChapterPicker`가 `setRibbonChapter`로 보이고, 다른 제목(`setTitle`)과 장이 아닌 주소로 가는 라우트가 숨긴다. 목록이 열린 동안(`body.bm-list-open`)과 장 고르기 패널이 열린 동안(`.title-picker-btn[aria-expanded="true"]`)은 `visibility: hidden`이다.
   - 채워지는 조건과 지우는 대상은 `bookmark-core.js chapterWholeBookmarks`(그 장의 `verseSpec: "all"` 북마크, 목록 차례)다. 빈 리본은 `{ verseSpec: "all", label: defaultBookmarkLabel, note: "", at?, createdAt }`을 최상위의 맨 끝에 넣고 라이브 영역에 「북마크에 저장했습니다」를 알린다. `at`은 `flushReadingScroll` 뒤의 읽던 자리(`loadReadingPosition`)가 이 장일 때의 절이다.
-  - 채운 리본은 `removeBookmarksWithPlaces`로 지우며 자리(폴더 식별자, 그 폴더 안의 순서, 북마크의 사본)를 남기고, 「북마크를 해제했습니다」와 「되돌리기」의 알림(`showUndoNotice`, `.snackbar-action`)을 5초(`UNDO_NOTICE_MS`) 보인다(사용자 결정 2026-12-23, 처음에는 8초였다). 포커스나 포인터가 알림에 있는 동안은 사라지지 않는다. 「되돌리기」는 `restoreBookmarkPlaces`로 같은 식별자를 같은 자리에 넣는다(없어진 폴더는 최상위의 끝, 이미 있는 식별자는 건너뛴다). 되돌리지 않고 알림이 사라지면 지운 북마크의 「최근에 본」 시각(`bible-bookmark-viewed`)을 지운다. 새 알림이 오면 앞의 알림은 되돌릴 수 없다.
-  - 보던 절은 북마크의 `at` 칸이다. 목록의 링크(`_bookmarkHref`)는 장 전체 북마크에 `?at=`을 붙이고, 공유 주소와 「지금 보는 북마크」의 비교는 경로(`_bookmarkPath`)만 쓴다. 동기화의 내용 비교(`store-v2.js _contentKey`)에 `at`을 넣었다. 옛 버전은 이 칸을 몰라도 지우지 않는다(`_flattenTree`, `bookmarkTreeFromFlat`). ADR-096 §4의 경우는 `tests/unit/store-v2.test.js`의 「리본 되돌리기」 시험들과 `tests/unit/bookmark.test.js`의 `BOOKMARK_RIBBON` 시험들이 지킨다.
+  - 채운 리본은 그 장의 장 전체 북마크를 모두 지우고(`removeItemById`), 지운 북마크의 「최근에 본」 시각(`bible-bookmark-viewed`)을 지운 뒤 글만 있는 알림 「북마크를 삭제했습니다」를 띄운다(`_showSyncSnackbar`, 3.5초, 라이브 영역에도 알린다. 문구는 `bookmark-ribbon.js`의 `RIBBON_CLEARED_TEXT` 한 곳이고, 사용자 결정 2026-12-23으로 「해제했습니다」에서 바꿨다). 되돌리기는 없다(사용자 결정 2026-12-23. 12-23 하루 동안 「되돌리기」 단추가 있는 알림을 8초, 뒤에 5초 두었다).
+  - 리본은 14×20px의 채운 모양이고 꼬리의 세 꼭짓점이 둥글다(`index.html`의 `path`). 빈 리본은 `--ribbon-empty`(본문 색을 바탕에 섞음, 라이트 34%, 다크 24%)로, 바탕과의 대비는 다섯 절기와 종이 색, 두 테마에서 1.99-2.04:1이다(사용자 결정 2026-12-23). 채운 리본과 빈 리본의 대비는 5.7:1 이상이다.
+  - 글만 있는 알림은 3.5초 뒤 `.leaving`을 붙여 투명해지며 사라지고, 전환이 끝나거나(`transitionend`) 전환 시간에 0.1초를 더한 타이머가 지나면 지운다. 움직임 줄이기 설정이면 바로 지운다(`drive-sync.js _leaveSnackbar`). 그전에는 3.5초에 뚝 사라졌다.
+  - 보던 절은 북마크의 `at` 칸이다. 목록의 링크(`_bookmarkHref`)는 장 전체 북마크에 `?at=`을 붙이고, 공유 주소와 「지금 보는 북마크」의 비교는 경로(`_bookmarkPath`)만 쓴다. 동기화의 내용 비교(`store-v2.js _contentKey`)에 `at`을 넣었다. 옛 버전은 이 칸을 몰라도 지우지 않는다(`_flattenTree`, `bookmarkTreeFromFlat`). ADR-096 §4의 경우는 `tests/unit/store-v2.test.js`의 보던 절과 두 기기의 저장 시험들, `tests/unit/bookmark.test.js`의 `BOOKMARK_RIBBON` 시험이 지킨다.
   - 목록 단추(`.title-bookmark-btn`, `bookmark.js buildBookmarkListBtn`)는 성서 목록, 장 목록, 장, 머리말, 북마크 모아 읽기의 제목 줄 끝에 있다. 누르면 `openBookmarkDrawer`가 목록을 연다. 장 화면에서 연 목록만 「더 보기」의 「절 선택」을 켠다.
   - 목록의 머리(`#bookmark-drawer-header`)는 제목, 「새 폴더」(`#bm-add-folder-btn`, 새 폴더 대화상자), 「더 보기」(`bookmark-menu.js buildBmViewActions`: 선택, 절 선택, 내보내기, 가져오기, 정렬 기준과 순서), 「닫기」다. 선택 모드에서는 두 단추 자리에 「전체 선택」이 서고, 선택 바(`#bm-select-bar`)는 목록의 아래 끝에 놓인다. 목록을 닫으면 선택 모드가 끝난다.
   - `/bookmarks` 주소는 성서 목록의 첫 구분을 그리고 주소를 그 구분으로 바꾼 뒤 목록을 연다(`routing.js`). 홈의 「모두 보기」는 홈 위에 목록을 연다.
@@ -112,7 +114,7 @@
 - ADR-035 「북마크 모아 읽기」: 폴더 단위 연속 읽기.
 - ADR-040 「북마크 가져오기의 항목 검사」: 가져오기 검사와 크기 예산.
 - ADR-069 「장마다 읽은 횟수를 세어 통독을 기록하고, 책마다 읽던 위치를 북마크 폴더로 보인다」: 읽은 장을 세는 때(§1), 장마다 읽은 횟수(§2), 완독과 통독과 축하(§3), 읽던 위치(§4), 「읽던 위치」 폴더(§5).
-- ADR-096 「장은 리본으로 저장하고 해제하며, 북마크 목록은 성서 탭의 시트로 연다」: 리본(§1), 보던 절(§2), 되돌리기(§3), 동기화의 경우(§4), 목록 단추와 시트(§5), 북마크 탭 없애기(§6), 절 선택 바(§7), 줄의 수정과 삭제(§8), 큰 화면에서 #1009로 미룬 것(§9).
+- ADR-096 「장은 리본으로 저장하고 해제하며, 북마크 목록은 성서 탭의 시트로 연다」: 리본(§1), 보던 절(§2), 해제 알림(§3), 동기화의 경우(§4), 목록 단추와 시트(§5), 북마크 탭 없애기(§6), 절 선택 바(§7), 줄의 수정과 삭제(§8), 큰 화면에서 #1009로 미룬 것(§9).
 - 다른 주제의 ADR 가운데 북마크와 관련된 것: ADR-011 「북마크 디바이스 간 동기화」의 Phase 2a(폴더 병합), ADR-015 「클라이언트 스토리지 전략」의 D7(저장이 거절될 때).
 
 ## 함정

@@ -202,9 +202,8 @@ function _descendantIds(node, out = []) {
 // ── END BOOKMARK_QUERY ──
 
 // ── BEGIN BOOKMARK_RIBBON ──
-// Exercised by tests/unit/bookmark.test.js, with the BOOKMARK_QUERY block (_walkBookmarks, _findItemInStore). The
-// ribbon on the chapter screen saves and clears the chapter's whole-chapter bookmarks only (ADR-096 §1); clearing keeps
-// where each one was, so 되돌리기 puts it back at the same place (§3).
+// Exercised by tests/unit/bookmark.test.js, with the BOOKMARK_QUERY block (_walkBookmarks). The ribbon on the chapter
+// screen saves and clears the chapter's whole-chapter bookmarks only (ADR-096 §1).
 
 /**
  * The chapter's whole-chapter bookmarks, in list order — what the ribbon shows as filled and clears. A bookmark of
@@ -221,64 +220,6 @@ function chapterWholeBookmarks(store, bookId, chapter) {
   return out;
 }
 
-/**
- * @typedef {{ node: BookmarkTreeBookmark, parentId: string | null, index: number }} BookmarkPlace
- *   a removed bookmark and where it was: its folder (null = the top level) and its index among that folder's items
- */
-
-/**
- * Take the bookmarks of these ids out of `store` (in place) and say where each was. The places are recorded before
- * anything moves, in list order, so restoring them in that order puts every one back at its index.
- * @param {BookmarkTreeNode[]} store @param {string[]} ids
- * @returns {BookmarkPlace[]}
- */
-function removeBookmarksWithPlaces(store, ids) {
-  /** @type {BookmarkPlace[]} */
-  const places = [];
-  const wanted = new Set(ids);
-  /** @param {BookmarkTreeNode[]} list @param {string | null} parentId */
-  const walk = (list, parentId) => {
-    list.forEach((item, index) => {
-      if (item.type === "bookmark" && wanted.has(item.id)) {
-        places.push({ node: JSON.parse(JSON.stringify(item)), parentId, index });
-      } else if (item.type === "folder") {
-        walk(item.children || [], item.id);
-      }
-    });
-  };
-  walk(store, null);
-  for (const { node } of places) {
-    const found = _findItemInStore(store, node.id);
-    if (found) found.parent.splice(found.index, 1);
-  }
-  return places;
-}
-
-/**
- * Put removed bookmarks back (in place) with their ids, names, notes and times, each in its folder at its index.
- * A folder that is gone since (deleted here or by a sync) gives the top level's end. An id the list already holds
- * (a sync brought the bookmark back meanwhile) is not added twice (ADR-096 §3, §4).
- * @param {BookmarkTreeNode[]} store @param {BookmarkPlace[]} places  as removeBookmarksWithPlaces gave them
- * @returns {number} how many were put back
- */
-function restoreBookmarkPlaces(store, places) {
-  let restored = 0;
-  // Ascending index per folder: an earlier one goes in first, so a later index counts it as it did before.
-  const ordered = [...places].sort((a, b) => a.index - b.index);
-  for (const { node, parentId, index } of ordered) {
-    if (_findItemInStore(store, node.id)) continue;
-    const copy = JSON.parse(JSON.stringify(node));
-    const folder = parentId == null ? null : _findItemInStore(store, parentId);
-    if (parentId != null && !(folder && folder.item.type === "folder")) {
-      store.push(copy);
-    } else {
-      const list = folder && folder.item.type === "folder" ? folder.item.children : store;
-      list.splice(Math.min(index, list.length), 0, copy);
-    }
-    restored++;
-  }
-  return restored;
-}
 // ── END BOOKMARK_RIBBON ──
 
 // ── BEGIN BOOKMARK_HREF ──
@@ -625,7 +566,7 @@ function commitBookmarks(store) {
 export {
   BOOKMARK_ADD_HELP,
   _bookmarkHref, _bookmarkPath, _buildSharePayload,
-  chapterWholeBookmarks, removeBookmarksWithPlaces, restoreBookmarkPlaces,
+  chapterWholeBookmarks,
   getBookmarkSort, setBookmarkSort, getBookmarkSortDir, setBookmarkSortDir,
   markBookmarkViewed, _forgetViewed,
   sortBookmarkNodes,

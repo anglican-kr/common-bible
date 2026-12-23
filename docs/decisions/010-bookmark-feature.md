@@ -453,7 +453,7 @@ li.bm-bookmark                       (role="treeitem", data-id)
 #### 모바일 헤더 북마크를 토글로(저장과 삭제)
 - 2026-06-06에 장이 북마크돼 있지 않으면 「이 장 저장」 모달을, 이미 북마크된 장이면 삭제 확인 모달(`#bm-confirm-modal`)을 열어 그 장의 북마크를 모두 지웠다(채워진 아이콘은 장 단위 토글이라, 한 장에 장 전체와 절 범위처럼 북마크가 여럿이면 함께 삭제했다). 클릭 핸들러는 그려질 때의 상태가 아니라 클릭할 때 `findExistingChapterBookmarks()`로 다시 확인했고, 확인 메시지 문구는 순수 함수 `_chapterDeleteMessage()`가 만들었다.
 - 채택 안 함(2026-06-09). 이유: 탭 바에 북마크 탭이 있으니 탐색과 관리는 탭 바로 통일하고, 헤더는 탭 바가 하지 못하는 맥락 동작(「지금 이 장 추가」)만 맡는다. 재검토: 없음
-- ADR-096 §1이 되살렸다(2026-12-23). 북마크 탭이 없어져 위의 까닭이 사라졌다. 무엇을 지울지 모호하던 문제는 리본이 장 전체 북마크만 다루는 것으로 풀고, 확인 창 대신 되돌리기를 둔다.
+- ADR-096 §1이 되살렸다(2026-12-23). 북마크 탭이 없어져 위의 까닭이 사라졌다. 무엇을 지울지 모호하던 문제는 리본이 장 전체 북마크만 다루는 것으로 푼다. 확인 창과 되돌리기는 두지 않는다(ADR-096 §3).
 
 #### 장 북마크 선택 삭제 선택기(`#bm-chapter-delete-modal`)
 - 2026-06-06 — 헤더 토글-오프의 단일 「이 장 전부 삭제」 확인을, 장 안의 북마크를 체크박스 목록(라벨 + 참조 `창세 1:1-3`)으로 골라 지우는 모달로 바꿨다. 「전체 선택」(`#bm-chapter-delete-all`)은 tri-state 토글(순수 함수 `_selectAllState(sel, total)`), 기본은 미선택, 삭제 버튼은 선택 0이면 `disabled`, 선택 시 `삭제 (N)`(순수 함수 `_deleteBtnLabel(count)`) — 목록 선택이 곧 확인이라 중첩 확인 없음(iOS 다중 선택 삭제 idiom). `openChapterDeleteModal(candidates)` / `closeChapterDeleteModal()` — 삭제색 `#c0392b` 확인 버튼, 체크박스 `accent-color`, 기본 포커스는 안전한 「취소」, `trapFocus` + Escape + scrim 탭 닫기 + `route()`가 네비 시 dismiss(`window.closeChapterDeleteModal`). 모바일 전용이었고, 구 `confirmRemoveChapterBookmarks()`, `_chapterDeleteMessage()`를 대체했다. e2e는 토글-삭제(전체 선택), 취소, 선택 삭제 3종.
