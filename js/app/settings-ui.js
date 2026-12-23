@@ -1779,7 +1779,19 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         systemSection.appendChild(installRow);
       }
 
-      // 「백업 & 동기화」 위, 「앱 설치」가 있으면 그 아래(ADR-045 §2).
+      // 「앱 설치」 바로 아래(ADR-092 §5). 「앱 설치」가 없으면(설치했거나 설치할 수 없는 브라우저) 그 자리, 곧 섹션의 맨 위다. 모든 기기에 둔다(ADR-091 §8). 기기마다 따로라 동기화하지 않는다(사용자 결정 2026-12-23).
+      systemSection.appendChild(makeToggleRow({
+        labelText: "키보드 단축키",
+        checked: loadKeyShortcuts(),
+        getCaption: () => KEY_SHORTCUTS_CAPTION,
+        onToggle: (on) => {
+          saveKeyShortcuts(on);
+          applyKeyShortcuts(on);
+          announce(on ? "키보드 단축키 켜기" : "키보드 단축키 끄기");
+        },
+      }));
+
+      // 「백업 & 동기화」 위, 「키보드 단축키」 아래(ADR-045 §2).
       if (showOffline) {
         for (const node of makeOfflineRows(dismiss)) systemSection.appendChild(node);
       }
@@ -1865,19 +1877,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         systemSection.appendChild(cacheRow);
       }
 
-      // 「캐시」와 「디버그 모드」 사이(ADR-092 §5). 모든 기기에 둔다(ADR-091 §8). 기기마다 따로라 동기화하지 않는다(사용자 결정 2026-12-23).
-      systemSection.appendChild(makeToggleRow({
-        labelText: "키보드 단축키",
-        checked: loadKeyShortcuts(),
-        getCaption: () => KEY_SHORTCUTS_CAPTION,
-        onToggle: (on) => {
-          saveKeyShortcuts(on);
-          applyKeyShortcuts(on);
-          announce(on ? "키보드 단축키 켜기" : "키보드 단축키 끄기");
-        },
-      }));
-
-      // 「키보드 단축키」 아래, 섹션의 맨 끝(ADR-077 §1).
+      // 「캐시」 아래, 섹션의 맨 끝(ADR-077 §1).
       for (const node of makeDebugRows(dismiss)) systemSection.appendChild(node);
 
       appendSection(target, systemSection);
