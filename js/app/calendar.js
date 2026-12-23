@@ -341,8 +341,9 @@ function cellOthersOf(d, row) {
   const bare = (/** @type {string} */ text) => text.split(" · ")[0].replace(/\([^()]*\)/g, "").trim();
   // 「1월 31일로 옮겨 지킬 수 있음」 같은 안내는 사람의 이름이 아니라 적지 않는다(목록 줄과 전례독서 화면에 있다)
   const status = / 옮겨 (?:지킬 수 있음|옴)$/;
-  // 「연중 4주 · 주의 봉헌 축일 대체 독서」처럼 절기와 주의 이름으로 시작하는 줄은 기리는 이가 아니라 독서의 안내다
-  const week = /^\S+ \d+주(?:일)?$/;
+  // 「연중 4주 · 주의 봉헌 축일 대체 독서」처럼 절기와 주의 이름으로 시작하는 줄은 기리는 이가 아니라 독서의 안내이고, 「1992년 9월 29일 관구설립일」처럼
+  // 날짜로 시작하는 줄은 설립일의 안내다
+  const week = /^(?:\S+ \d+주(?:일)?|\d{4}년 .*)$/;
   const names = (row ? [...row.feasts, ...row.lines].filter((line) => !status.test(line)).map(bare)
     : d.others.filter((o) => !o.away).map((o) => bare(o.name))).filter((name) => !week.test(name));
   const own = new Set([d.cellName, d.cellTitle, bare(d.cellTitle)].filter(Boolean));

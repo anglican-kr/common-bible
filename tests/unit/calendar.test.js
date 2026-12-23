@@ -173,7 +173,7 @@ test("weekCellOf: 다른 성인은 목록 줄의 축일과 그 밖의 줄에서 
   const cell = ctx.weekCellOf("2026-12-03", "2026-10-15", resolved, row);
   same(cell.saints, ["암브로스", "삼일절"]);
   // 절기와 주의 이름으로 시작하는 줄(대체 독서의 안내)은 기리는 이가 아니다
-  same(ctx.weekCellOf("2026-12-03", "2026-10-15", resolved, { ...row, lines: ["연중 4주 · 주의 봉헌 축일 대체 독서"] }).saints, ["암브로스"]);
+  same(ctx.weekCellOf("2026-12-03", "2026-10-15", resolved, { ...row, lines: ["연중 4주 · 주의 봉헌 축일 대체 독서", "1992년 9월 29일 관구설립일"] }).saints, ["암브로스"]);
   // 독서는 감사성찬례만 칸에 적는다. 아침기도와 저녁기도는 미리 보기에 있다
   same(cell.readings.map((r) => r.name), ["감사성찬례"]);
   // 링크 이름에 보이는 글을 모두 싣는다(WCAG 2.5.3)
