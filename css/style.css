@@ -10757,7 +10757,9 @@ html.side-docked #chapter-ribbon {
   justify-content: center;
   width: var(--touch-target);
   height: var(--touch-target);
-  margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2);
+  /* 누르는 자리는 44px이되 줄의 높이는 늘리지 않는다. 반 픽셀을 더 빼 둔다. 음수 여백이 배치 단위(1/64px)로 반올림되면 제목 줄이 1/64px
+     높아져, 상단 바의 아래 끝으로 보이는 절을 재는 읽기 기록(ADR-069 §1)의 경계가 달라졌다 */
+  margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2 - 0.5px);
   border-radius: var(--radius-pill);
   color: var(--accent);
   text-decoration: none;
@@ -10784,7 +10786,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
   line-height: 2.25rem;
   min-height: 2.25rem;
   /* 제목 줄의 높이를 바꾸지 않게 한 줄 높이 안에 둔다. 바뀌면 패널이 열고 닫힐 때 상단 바와 본문이 그만큼 뛴다 */
-  margin-block: calc((var(--font-lg) * var(--leading-snug) - 2.25rem) / 2);
+  margin-block: calc((var(--font-lg) * var(--leading-snug) - 2.25rem) / 2 - 0.5px);
   padding: 0 0.625rem;
   border: none;
   border-radius: var(--radius-md);
@@ -10808,7 +10810,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
   justify-content: center;
   width: var(--touch-target);
   height: var(--touch-target);
-  margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2);
+  margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2 - 0.5px);
   padding: 0;
   border: none;
   border-radius: var(--radius-pill);
