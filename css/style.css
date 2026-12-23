@@ -86,6 +86,11 @@
   --accent: #3a3a42;
   --accent-light: #56565f;
   --border: #e6e1d9;
+  /* 화면에 바로 놓이는 가는 선(큰 화면의 상단 바와 제목 줄, 탭 줄, 내려오는 패널과 예식문의 구분선). 본문 색을 15% 섞어 어느 바탕에서도 바탕보다
+     조금 어둡다(다크는 밝다). --border는 바탕보다 밝아, 절기의 그라디언트(대림, 사순의 맨 위 색) 위에서 긁힌 자국처럼 보였다(이슈 #1049,
+     사용자 의견 2026-12-23). [data-theme="dark"]의 --text가 같은 요소(html)에서 바뀌므로 테마마다 따로 두지 않는다. 카드와 입력 칸의 테두리는
+     --border 그대로다 */
+  --hairline: color-mix(in srgb, var(--text) 15%, transparent);
   /* 채움 단추(오디오 재생 단추, 이어 읽기 배너): 본문 색의 바탕에 종이 색 글자(ADR-088 §6) */
   --solid: #2a2520;
   --on-solid: #faf8f5;
@@ -402,18 +407,12 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   background: var(--bg);
   border-bottom: none;
-  padding: var(--space-3) var(--space-4) 0;
+  /* 작은 화면의 제목 표시줄 아래에는 선을 두지 않는다. 경계는 스크롤 그림자(#sticky-group.scrolled)와 탭 줄의 선이 보인다. 늘 보이던 가는 선
+     (::after, 1px)은 절기의 그라디언트 위에서 바탕보다 밝은 자국이 되었다(사용자 의견 2026-12-23, 이슈 #1049, ADR-025 §3). 아래 여백은 그 선과
+     여백(12px과 1px)을 합한 것이라 상단 바의 높이는 그대로다 */
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + 1px);
   max-width: var(--max-width);
   margin: 0 auto;
-}
-
-/* 늘 보이는 헤더 경계선. 스크롤 그림자와 역할이 다르다(ADR-025). */
-#app-header::after {
-  content: "";
-  display: block;
-  height: 1px;
-  margin-top: var(--space-3);
-  background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1062,7 +1061,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 #lect-tabs-slot,
 #division-tabs-slot {
   background: var(--bg);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--hairline);
   transition: box-shadow var(--duration-fast) ease;
 }
 #lect-tabs-slot:empty,
@@ -1407,7 +1406,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--hairline);
 }
 .rite-part-h {
   flex: 1 1 auto;
@@ -2002,7 +2001,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
    맨 위 줄을 라벨 아래에서 찾는다. */
 :root { --cal-week-h: calc(var(--font-sm) * var(--leading-snug) + 2 * var(--space-2) + 1px); }
 .cal-week-group { padding-top: var(--space-3); }
-/* 날 사이의 선은 상단 바 아래의 선(#app-header::after)처럼 양 끝으로 갈수록 투명해진다(사용자 결정 2026-11-27).
+/* 날 사이의 선은 양 끝으로 갈수록 투명해진다(사용자 결정 2026-11-27, 작은 화면의 제목 표시줄 아래에 있던 선과 같은 모양이었다).
    No z-index: auto already paints above the row's date-cell and hover backgrounds, and z-index 1 would tie with the
    sticky .cal-week and paint over it (later in the DOM) as rows scroll under the label. */
 .cal-list .cal-rows > li { position: relative; border-top: 0; }
@@ -2228,7 +2227,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
     right: 0;
     bottom: 0;
     height: 1px;
-    background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
+    background: linear-gradient(to right, transparent, var(--hairline) 20%, var(--hairline) 80%, transparent);
     pointer-events: none;
   }
   /* 장 고르기 패널만 아래 선이 양 끝까지 이어지고, 패널 아래에 스크롤한 상단 바와 같은 그림자를 둔다(사용자 결정 2026-12-05). 달력은 위와 같다.
@@ -2246,7 +2245,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
     max-width: none;
     padding-inline: calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-left))) calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-right)));
   }
-  .chapter-popover.drop-panel::after { background: var(--border); }
+  .chapter-popover.drop-panel::after { background: var(--hairline); }
 }
 .cal-picker-head { flex-shrink: 0; }
 /* 칸의 포커스 테두리가 스크롤 상자에 잘리지 않게 안쪽 여백을 두고, 같은 크기의 바깥 여백을 음수로 두어 자리는 그대로 둔다. 좌우는 패널의 여백만큼이라
@@ -2429,7 +2428,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 /* 선은 요일 머리와 날짜 사이에만 둔다(사용자 결정 2026-11-28). 표의 줄(tr)에는 바탕을 그리지 못하는 브라우저가 있어, 요일 칸마다 일곱 칸 너비의
    그라디언트를 아래 끝에 깔고 칸의 자리만큼 옮겨 한 줄로 잇는다 */
 .cal-picker-days thead th {
-  background-image: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
+  background-image: linear-gradient(to right, transparent, var(--hairline) 20%, var(--hairline) 80%, transparent);
   background-size: 700% 1px;
   background-repeat: no-repeat;
 }
@@ -5278,8 +5277,8 @@ a.search-page:active,
 
 /* 전례일 줄: 캘린더 목록의 줄(.cal-row)에서 날짜 칸을 뺐다. */
 .lect-rows { margin: 0; padding: 0; list-style: none; }
-.lect-rows > li { border-top: 1px solid var(--border); }
-.lect-rows > li:last-child { border-bottom: 1px solid var(--border); }
+.lect-rows > li { border-top: 1px solid var(--hairline); }
+.lect-rows > li:last-child { border-bottom: 1px solid var(--hairline); }
 .lect-row-found {
   font-size: var(--font-sm);
   color: var(--text);
@@ -7701,10 +7700,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
     column-gap: var(--space-4);
     max-width: none;
     padding: 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--hairline);
   }
-  /* The hairline is the header's own border here: a generated box would be a grid cell (ADR-043 §1). */
-  #app-header::after { display: none; }
   #header-nav { grid-area: nav; justify-self: start; padding: var(--space-2) 0 var(--space-2) var(--space-6); }
   #header-actions { display: contents; }
   #search-bar { grid-area: search; }
@@ -7730,7 +7727,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
     margin: 0;
     padding-block: var(--space-1);
     padding-inline: calc(var(--space-6) + var(--title-side, 0px));
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--hairline);
     text-align: center;
     white-space: nowrap;
     /* The row spans the bar's three columns: without this a long title's one-line width widens the side columns and the

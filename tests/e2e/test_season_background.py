@@ -758,3 +758,40 @@ def test_fixed_gradient_follows_the_visible_screen_when_ios_shifts_it(browser, s
         assert _seamless(above, below, slack=3), (above, below)
     finally:
         ctx.close()
+
+
+# 화면의 바탕이 아니라 선의 색이 바탕보다 어두운지(다크는 밝은지) 본다. 밝기는 사람 눈의 비중(WCAG 상대 휘도의 계수)으로 셈한다
+def _luma(rgb):
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("day,season,light,dark", SEASONS)
+def test_bar_lines_stand_out_from_the_gradient(browser, day, season, light, dark, scheme):
+    """작은 화면의 제목 표시줄 아래에는 선이 없다. 큰 화면의 상단 바와 제목 줄 사이, 제목 줄 아래, 탭 줄 아래의 선은 본문 색을 섞은 색(--hairline)이라
+    절기의 그라디언트 맨 위 색 위에서도 바탕보다 어둡다(다크는 밝다). 전에는 --border가 대림과 사순의 맨 위 색보다 밝아 긁힌 자국처럼 보였다
+    (사용자 의견 2026-12-23, 이슈 #1049)."""
+    ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    try:
+        _open(page, day, "/mark/2")
+        page.wait_for_selector(".verse-num")
+        assert page.evaluate("() => getComputedStyle(document.getElementById('app-header'), '::after').content") == "none"
+    finally:
+        ctx.close()
+    ctx = _context(browser, scheme, viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    try:
+        _open(page, day, "/lectionary/2026-12-22")
+        page.wait_for_selector(".lect-date-label")
+        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+        ys = page.evaluate("""() => { const t = document.getElementById('page-title').getBoundingClientRect();
+          const h = document.getElementById('app-header').getBoundingClientRect(), s = document.getElementById('lect-tabs-slot').getBoundingClientRect();
+          return [t.top, h.bottom - 1, s.bottom - 1]; }""")
+        x = 640
+        for where, y in zip(("제목 줄 위", "제목 줄 아래", "탭 줄 아래"), ys):
+            (line, _), (_, bare) = _against_layer(page, [(x, y), (x, y)])
+            darker = _luma(line) < _luma(bare)
+            assert darker == (scheme == "light") and abs(_luma(line) - _luma(bare)) >= 8, (where, line, bare)
+    finally:
+        ctx.close()
