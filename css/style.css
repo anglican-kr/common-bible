@@ -247,13 +247,13 @@
   --paper: #232229;
   --launch-cross: #faf8f5;
   --bg-card: #2e2d35;
-  --text: #ece7df;
+  --text: #d3cec6;
   --text-secondary: #b5ada1;
   --text-tertiary: #9d958b;
   --accent: #b8b8c2;
   --accent-light: #cecdd7;
   --border: #403f48;
-  --solid: #f4f0e9;
+  --solid: #d9d4cc;
   --on-solid: #232229;
   /* 떠 있는 층은 그 절기의 바탕보다 조금 밝은 색이다. 종이 색에서는 차콜 #39383e다(사용자 결정 2026-12-22) */
   --glass-bg: color-mix(in srgb, color-mix(in srgb, #ffffff 10%, var(--bg)) 88%, transparent);
@@ -2792,7 +2792,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-/* 주된 동작: 채움 단추의 색(히어로의 단추와 같다). */
+/* 주된 동작: 채움 단추의 색(--solid. 오디오 재생 단추와 같다). */
 .confirm-btn--fill {
   background: var(--solid);
   color: var(--on-solid);
@@ -5377,19 +5377,19 @@ a.search-page:active,
 [data-hero="lent"] { --hero-1: #f0eaee; --hero-2: #ddd0da; --hero-3: #ccb8c7; }
 [data-hero="easter"] { --hero-1: #fdfaef; --hero-2: #f6eecf; --hero-3: #dfecd0; }
 [data-hero="ordinary"] { --hero-1: #eaf0e3; --hero-2: #d6e1c9; --hero-3: #c0d2ae; }
-[data-theme="dark"] [data-hero="advent"] { --hero-1: #282a48; --hero-2: #353364; --hero-3: #423d80; }
-[data-theme="dark"] [data-hero="christmas"] { --hero-1: #222640; --hero-2: #353553; --hero-3: #5d4c35; }
-[data-theme="dark"] [data-hero="lent"] { --hero-1: #2e2732; --hero-2: #3e3342; --hero-3: #503c4f; }
-[data-theme="dark"] [data-hero="easter"] { --hero-1: #272d3c; --hero-2: #3d4036; --hero-3: #4f593a; }
-[data-theme="dark"] [data-hero="ordinary"] { --hero-1: #212e24; --hero-2: #283e31; --hero-3: #334e3c; }
+[data-theme="dark"] [data-hero="advent"] { --hero-1: #282a48; --hero-2: #353364; --hero-3: #423d80; --hero-btn-white: 14%; }
+[data-theme="dark"] [data-hero="christmas"] { --hero-1: #222640; --hero-2: #353553; --hero-3: #5d4c35; --hero-btn-white: 12%; }
+[data-theme="dark"] [data-hero="lent"] { --hero-1: #2e2732; --hero-2: #3e3342; --hero-3: #503c4f; --hero-btn-white: 14%; }
+[data-theme="dark"] [data-hero="easter"] { --hero-1: #272d3c; --hero-2: #3d4036; --hero-3: #4f593a; --hero-btn-white: 8%; }
+[data-theme="dark"] [data-hero="ordinary"] { --hero-1: #212e24; --hero-2: #283e31; --hero-3: #334e3c; --hero-btn-white: 12%; }
 :root {
   --hero-text: #231f1a;
   --hero-text-secondary: #433c33;
   --home-card-shadow: 0 4px 16px rgba(40, 30, 10, 0.08);
 }
 [data-theme="dark"] {
-  --hero-text: #f4f0e9;
-  --hero-text-secondary: #d8d0c3;
+  --hero-text: #d9d4cc;
+  --hero-text-secondary: #c4bcb0;
   --home-card-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
@@ -5538,6 +5538,19 @@ html.home-view #app-header { background: var(--home-top); }
 @media (hover: hover) {
   .home-prayer:hover { opacity: 0.88; }
 }
+/* 다크 테마의 기도 단추는 채우지 않고 흰색을 조금 섞은 반투명 바탕에 히어로의 글자색이다. 채운 단추가 화면에서 가장 밝은 면이라 너무
+   도드라졌다(사용자 결정 2026-12-23, 이슈 #1054, ADR-088 §2). 흰색은 16%로 정했으나, 히어로의 끝 색이 밝은 절기에서 글자 대비가 4.5:1에
+   못 미쳐 절기마다 줄였다(--hero-btn-white, 위의 data-hero 규칙). 누르거나 포인터를 올리면 흰색을 절반으로 줄여 어두워진다. 흰색을 더하면
+   글자 대비가 떨어진다. 값과 대비는 docs/design/seasonal-visual-system.md 「대비」 */
+[data-theme="dark"] .home-prayer {
+  background: color-mix(in srgb, #ffffff var(--hero-btn-white, 16%), transparent);
+  color: var(--hero-text);
+}
+[data-theme="dark"] .home-prayer:active { background: color-mix(in srgb, #ffffff calc(var(--hero-btn-white, 16%) / 2), transparent); }
+@media (hover: hover) {
+  [data-theme="dark"] .home-prayer:hover { opacity: 1; background: color-mix(in srgb, #ffffff calc(var(--hero-btn-white, 16%) / 2), transparent); }
+}
+[data-theme="dark"] .home-prayer:focus-visible { outline: 2px solid var(--hero-text); outline-offset: 2px; }
 
 /* 읽던 위치와 최근 북마크 */
 .home-below {
@@ -8015,7 +8028,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
    비어 있다). 오른쪽 끝은 읽기 칸의 오른쪽 끝(본문과 제목 표시줄이 같은 --max-width와 --space-4 여백을 쓴다)이고, 휴대폰에서는 곧 목록
    단추 그림의 오른쪽 끝이다(그 단추는 그림이 제목의 왼쪽 여백과 같은 자리에서 끝나게 밀려 있다). 누르는 자리는 44px이고 리본(14×20, 꼬리의
    세 꼭짓점은 둥글다)은 그 위쪽 가운데에 있다. 빈 리본은 옅은 회색으로, 채운 리본은 본문 색으로 채운다(ADR-088 §6, ADR-096 §1). 빈 리본의
-   회색은 본문 색을 바탕에 섞어 바탕과의 대비가 2:1 둘레다(라이트 34%, 다크 24%. 사용자 결정 2026-12-23, 3:1 기준(WCAG 1.4.11)에는
+   회색은 본문 색을 바탕에 섞어 바탕과의 대비가 2:1 둘레다(라이트 34%, 다크 27%. 사용자 결정 2026-12-23, 3:1 기준(WCAG 1.4.11)에는
    못 미친다). 두 상태는 aria-pressed로도 알린다. */
 #chapter-ribbon {
   --ribbon-w: 14px;
@@ -8042,7 +8055,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   color: var(--ribbon-empty);
   -webkit-tap-highlight-color: transparent;
 }
-[data-theme="dark"] #chapter-ribbon { --ribbon-empty: color-mix(in srgb, var(--text) 24%, transparent); }
+/* 다크는 27%다. 본문 색을 낮춘 뒤(#1054)에도 바탕과의 대비가 2:1 둘레(1.96-1.98:1)로 남는 비율이다(ADR-088 §6) */
+[data-theme="dark"] #chapter-ribbon { --ribbon-empty: color-mix(in srgb, var(--text) 27%, transparent); }
 #chapter-ribbon[hidden] { display: none; }
 #chapter-ribbon svg {
   display: block;
