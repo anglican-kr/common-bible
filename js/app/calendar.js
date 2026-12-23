@@ -1808,7 +1808,7 @@ function ensurePicker() {
         finalizeHide();
         // A close, a reopen and a close again before the first fade ended: only the last one clears, after its fade
         clearTimeout(clearPlaceTimer);
-        clearPlaceTimer = setTimeout(() => { if (p.hidden) window.appDropPanel.clearPlace(p); }, 400);   // > --popover-out-duration
+        clearPlaceTimer = setTimeout(() => { if (p.hidden) window.appDropPanel.clearPlace(p); }, 500);   // > --popover-out-duration (0.4s)
         return;
       }
       if (layoutSwitching || large.matches || reduceMotion.matches) {

@@ -522,7 +522,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * edge), the ribbon at the reading column's right end. */
   // While it moves (0.25s) the screen has a transform and so is the containing block of fixed elements inside it: none
   // is shown then but the month table's preview of a day (calendar.js `.cal-peek`), which a hover shows.
-  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon";
+  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon, #audio-bar";
   /** @type {Animation[]} */
   let _shiftAnims = [];
 
@@ -531,7 +531,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const docked = _overlayRegistry.some(({ panel, controller, relayout }) =>
       relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock");
     const root = document.documentElement;
-    if (root.classList.contains("side-docked") === docked) return;
+    if (root.classList.contains("side-docked") === docked) {
+      // Already beside the screen: a resize or another panel only places the two again, without a move.
+      if (docked) placeTwoColumns();
+      return;
+    }
     const moving = animate && !reducedMotion() && typeof Element.prototype.animate === "function"
       ? /** @type {HTMLElement[]} */ ([...document.querySelectorAll(SHIFTED)]).filter((el) => el.getClientRects().length > 0)
       : [];
@@ -539,6 +543,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const from = moving.map((el) => el.getBoundingClientRect().left);
     for (const a of _shiftAnims) a.cancel();
     _shiftAnims = [];
+    // Placed before the class goes on. Going off, the places stay: the panel slides out from where it stood.
+    if (docked) placeTwoColumns();
     root.classList.toggle("side-docked", docked);
     if (!moving.length) return;
     const { duration, easing } = sideMotion(docked ? "in" : "out");
@@ -551,6 +557,56 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       _shiftAnims.push(anim);
       anim.addEventListener("finish", () => { _shiftAnims = _shiftAnims.filter((a) => a !== anim); });
     });
+  }
+
+  /** The least space between the screen's column and the panel beside it (ADR-097 §4). */
+  const TWO_COLUMN_GAP = 40;
+
+  /**
+   * Where the screen and the docked panel stand (ADR-097 §4), set as the root's `--two-col-*` (css/style.css). The screen's
+   * own width (its `max-width`: the 720px reading column, the home's or the month table's) decides, with the window's:
+   * - "still": the margin beside the centred screen holds the panel, its 12px from the window's edge and the least gap. The
+   *   screen does not move; the panel stands at the window's right edge.
+   * - "bundle": it does not, but the screen, the gap and the panel together fit the window: the three stand in the middle
+   *   as one, the screen's left margin as wide as the panel's right one.
+   * - "beside": not even those fit (a wide screen, a large font): the screen fills what is left beside the panel at the
+   *   window's edge, in its middle.
+   */
+  function placeTwoColumns() {
+    const root = document.documentElement;
+    const app = typeof document.getElementById === "function" ? document.getElementById("app") : null;
+    const entry = _overlayRegistry.find(({ panel, controller, relayout }) =>
+      relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock");
+    if (!app || !entry || typeof root.style?.setProperty !== "function") return;
+    const vw = root.clientWidth;
+    const rootStyle = getComputedStyle(root);
+    const edge = parseFloat(rootStyle.getPropertyValue("--side-panel-gap")) || 12;
+    // The panel is placed as it opens, before it shows: its width in CSS (rem, so it follows the font size), as wide as the
+    // window allows.
+    const raw = rootStyle.getPropertyValue("--side-panel-w").trim();
+    const fromCss = raw.endsWith("rem") ? parseFloat(raw) * (parseFloat(rootStyle.fontSize) || 16) : parseFloat(raw);
+    const panelW = entry.panel.offsetWidth || Math.min(Number.isFinite(fromCss) ? fromCss : 400, vw - 2 * edge);
+    const maxW = parseFloat(getComputedStyle(app).maxWidth);
+    const width = Number.isFinite(maxW) ? Math.min(maxW, vw) : vw;
+    const centred = (vw - width) / 2;
+    const bundle = (vw - width - TWO_COLUMN_GAP - panelW) / 2;
+    let mode, left, panelRight;
+    if (centred >= panelW + edge + TWO_COLUMN_GAP) {
+      mode = "still"; left = centred; panelRight = edge;
+    } else if (bundle >= 0) {
+      mode = "bundle"; left = bundle; panelRight = bundle;
+    } else {
+      // The old second column: the panel's space (its width, the edge and 16px to the screen) is taken off the window.
+      const room = vw - panelW - edge - 16;
+      mode = "beside"; left = Math.max(0, (room - width) / 2); panelRight = edge;
+    }
+    const shown = Math.min(width, vw - left - (mode === "beside" ? panelW + edge + 16 : 0));
+    const set = (/** @type {string} */ name, /** @type {number} */ v) => root.style.setProperty(name, `${Math.round(v * 100) / 100}px`);
+    set("--two-col-left", left);
+    set("--two-col-right", vw - left - shown);
+    set("--two-col-panel-right", panelRight);
+    set("--two-col-panel-edge", panelRight + panelW);
+    root.dataset.twoCol = mode;
   }
 
   function reducedMotion() {
@@ -616,6 +672,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen) entry.relayout();
       syncDockedRoot(false);
     };
+    // Between those widths the window and the screen's own width still move the two columns' places (at once).
+    const replace = () => { if (document.documentElement.classList?.contains("side-docked")) placeTwoColumns(); };
+    window.addEventListener?.("resize", replace);
+    const app = typeof document.getElementById === "function" ? document.getElementById("app") : null;
+    if (app && typeof ResizeObserver === "function") new ResizeObserver(replace).observe(app);
     // Turning a tablet that stays below 1180px both ways (an iPad mini: 744 ↔ 1133px) crosses neither width.
     for (const q of [LARGE_LAYOUT_QUERY, TWO_COLUMN_QUERY, "(orientation: portrait)"]) window.matchMedia(q).addEventListener?.("change", relayoutAll);
   }

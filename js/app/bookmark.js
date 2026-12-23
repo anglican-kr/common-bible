@@ -257,7 +257,7 @@ function refreshBookmarkHeaderBtn() {
 // (ADR-032). Its one bespoke trait — an animated slide-out dismiss — is carried
 // by closeTransition: the logical close (scrim, inert, trap, focus restore)
 // happens immediately while `drawer-closing` plays, then finalizeHide hides the
-// panel on animationend (350ms fallback). The controller's seq guard cancels a
+// panel on animationend (500ms fallback: the large layout's panel slides out in 0.4s). The controller's seq guard cancels a
 // pending hide if the drawer is reopened mid-animation; we still clear the
 // fallback timer + the drawer-closing class on (re)open so the in-animation
 // can take over and a stale timer never resets a freshly dragged height.
@@ -357,7 +357,7 @@ const drawerOverlay = createOverlay({
       panel.style.width = "";
     };
     panel.addEventListener("animationend", done, { once: true });
-    _bookmarkDrawerCloseTimer = setTimeout(done, 350); // fallback
+    _bookmarkDrawerCloseTimer = setTimeout(done, 500); // fallback, past the large layout's 0.4s slide
   },
 });
 

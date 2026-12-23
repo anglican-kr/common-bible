@@ -88,7 +88,8 @@ def test_two_columns_lay_the_screen_beside_the_panel(browser):
     assert _mode(page, DRAWER) == "dock"
     assert page.evaluate("() => document.documentElement.classList.contains('side-docked')")
     panel, bar, title = _box(page, DRAWER), _box(page, "#sticky-group"), _box(page, "#page-title")
-    assert abs((1280 - panel["right"]) - 12) <= 1
+    # 1280px: the column and the panel stand in the middle as one (§4): the screen's left margin is the panel's right one.
+    assert abs((1280 - panel["right"]) - _box(page, "main#app")["left"]) <= 1
     assert abs(panel["top"] - (title["bottom"] + 12)) <= 2
     assert abs(bar["left"]) <= 0.5 and abs(bar["right"] - 1280) <= 0.5, "the top bar keeps the window's width"
     text = _box(page, ".chapter-text")
@@ -149,7 +150,7 @@ def test_profile_editor_covers_an_upright_tablet_and_a_press_outside_closes_it(b
     assert _box(page, PROFILE)["top"] <= 13, "a covering panel covers the top bar too"
     page.mouse.click(100, 600)
     page.wait_for_timeout(400)
-    assert page.locator(PROFILE).is_hidden()
+    page.locator(PROFILE).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     assert not _inert(page)
     assert page.evaluate("() => document.activeElement.matches('#settings-anchor .profile-btn')")
     ctx.close()
@@ -179,7 +180,7 @@ def test_opening_settings_closes_the_bookmark_panel(browser):
     _open_chapter(page)
     _open_list(page)
     _open_settings(page)
-    assert page.locator(DRAWER).is_hidden()
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     assert _mode(page, SETTINGS) == "dock"
     assert page.evaluate("() => document.documentElement.classList.contains('side-docked')")
     ctx.close()
@@ -233,7 +234,7 @@ def test_settings_become_the_settings_screen_on_the_small_layout(browser):
     page.set_viewport_size({"width": 400, "height": 800})
     page.wait_for_url("**/settings", timeout=5_000)
     page.wait_for_selector(".settings-view", timeout=5_000)
-    assert page.locator(SETTINGS).is_hidden()
+    page.locator(SETTINGS).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     ctx.close()
 
 
@@ -253,7 +254,7 @@ def test_pc_bookmark_panel_stays_while_turning_chapters_and_closes_at_home(brows
     page.click("#header-home")
     page.wait_for_selector(".home", timeout=10_000)
     page.wait_for_timeout(400)
-    assert page.locator(DRAWER).is_hidden()
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     assert not page.evaluate("() => document.documentElement.classList.contains('side-docked')")
     ctx.close()
 
@@ -271,7 +272,7 @@ def test_tablet_bookmark_panel_closes_on_a_new_screen(browser):
     page.evaluate("() => window.navigate('/gen/2')")
     page.wait_for_function("() => location.pathname === '/gen/2'")
     page.wait_for_timeout(400)
-    assert page.locator(DRAWER).is_hidden()
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     ctx.close()
 
 
@@ -338,7 +339,9 @@ def test_citations_open_as_sheet_on_an_upright_tablet_and_as_panel_otherwise(bro
         assert abs(box["bottom"] - height) <= 1, "the bottom sheet sits on the window's bottom edge"
         assert page.get_attribute(CITE, "role") == "dialog"
     else:
-        assert abs((width - box["right"]) - 12) <= 1
+        # Docked, the panel and the column stand in the middle as one (§4); floating, it is 12px from the window's edge.
+        right = _box(page, "main#app")["left"] if mode == "dock" else 12
+        assert abs((width - box["right"]) - right) <= 1
         assert page.get_attribute(CITE, "role") == "region"
     ctx.close()
 
@@ -357,7 +360,7 @@ def test_escape_closes_a_floating_panel_and_gives_focus_back(browser):
     assert page.evaluate("(s) => document.querySelector(s).contains(document.activeElement)", DRAWER)
     page.keyboard.press("Escape")
     page.wait_for_timeout(400)
-    assert page.locator(DRAWER).is_hidden()
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     assert page.evaluate("() => document.activeElement.matches('#page-title .title-bookmark-btn')")
     ctx.close()
 
@@ -497,7 +500,7 @@ def test_closing_a_panel_kept_over_a_new_screen_gives_focus_to_its_new_button(br
     page.focus(f"{DRAWER} #bookmark-drawer-close")
     page.keyboard.press("Escape")
     page.wait_for_timeout(400)
-    assert page.locator(DRAWER).is_hidden()
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     assert page.evaluate("() => document.activeElement.matches('#page-title .title-bookmark-btn')")
     assert page.get_attribute("#page-title .title-bookmark-btn", "aria-expanded") == "false"
     ctx.close()
@@ -518,7 +521,7 @@ def test_one_escape_closes_the_chapter_picker_above_the_panel_only(browser):
     page.focus("#bookmark-drawer-close")
     page.keyboard.press("Escape")
     page.wait_for_timeout(400)
-    assert page.locator(DRAWER).is_hidden()
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     ctx.close()
 
 
@@ -536,7 +539,7 @@ def test_one_escape_closes_the_profile_menu_above_the_settings_panel_only(browse
     assert page.locator(SETTINGS).is_visible()
     page.keyboard.press("Escape")
     page.wait_for_timeout(300)
-    assert page.locator(SETTINGS).is_hidden()
+    page.locator(SETTINGS).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     ctx.close()
 
 
@@ -579,7 +582,7 @@ def _docked(page):
 
 
 def test_two_columns_move_the_screen_with_the_panel_as_one_motion_both_ways(browser):
-    """⑩ 두 열: 패널이 들어오는 동안 화면이 같은 시간(0.25초)과 같은 감속 곡선으로 왼쪽 칸으로 옮겨 가고, 닫으면 패널이 나가는 동안 같은 시간과
+    """⑩ 두 열: 패널이 들어오는 동안 화면이 같은 시간(0.25초)과 같은 감속 곡선으로 옮겨 가고, 닫으면 패널이 나가는 동안 같은 시간(0.4초)과
     곡선으로 돌아온다. 읽기 칸의 폭은 그대로라 줄바꿈이 바뀌지 않고, 맨 위에 읽던 절은 그 자리에 있다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
@@ -605,10 +608,10 @@ def test_two_columns_move_the_screen_with_the_panel_as_one_motion_both_ways(brow
     page.click("#bookmark-drawer-close")
     out = [a for a in _anims(page, DRAWER) if a["name"] == "side-panel-out"]
     back = _anims(page, "main#app")
-    assert out and out[0]["duration"] == 250 and out[0]["easing"] == EASE_STANDARD, out
-    assert back and back[0]["duration"] == 250 and back[0]["easing"] == EASE_STANDARD, back
+    assert out and out[0]["duration"] == 400 and out[0]["easing"] == EASE_STANDARD, out
+    assert back and back[0]["duration"] == 400 and back[0]["easing"] == EASE_STANDARD, back
     page.wait_for_timeout(400)
-    assert page.locator(DRAWER).is_hidden()
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     assert abs(_box(page, ".chapter-text")["left"] - before["left"]) <= 1
     assert abs(page.evaluate("() => document.querySelector('.chapter-text .verse:nth-of-type(12)').getBoundingClientRect().top") - top) <= 1
     ctx.close()
@@ -625,7 +628,7 @@ def test_a_closing_panel_takes_no_press_and_gives_focus_back_at_once(browser):
         pointer: getComputedStyle(p).pointerEvents, focus: document.activeElement.matches('#settings-anchor .profile-btn') }; }""", SETTINGS)
     assert state == {"shown": True, "inert": True, "pointer": "none", "focus": True}, state
     page.wait_for_timeout(400)
-    assert page.locator(SETTINGS).is_hidden()
+    page.locator(SETTINGS).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     assert not page.evaluate("(s) => document.querySelector(s).inert", SETTINGS)
     ctx.close()
 
@@ -650,7 +653,7 @@ def test_reopening_or_swapping_a_panel_while_it_slides_out_never_leaves_it_stuck
     page.click("#profile-menu .profile-menu-item:has-text('설정')")
     assert _anims(page, "main#app") == []
     page.wait_for_timeout(500)
-    assert page.locator(DRAWER).is_hidden() and page.locator(SETTINGS).is_visible()
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11) and page.locator(SETTINGS).is_visible()
     assert _docked(page) and abs(_box(page, ".chapter-text")["left"] - docked_left) <= 1
     ctx.close()
 
@@ -667,7 +670,7 @@ def test_reduced_motion_switches_the_columns_and_panels_at_once(browser):
     assert _docked(page)
     page.click("#bookmark-drawer-close")
     page.wait_for_timeout(60)
-    assert page.locator(DRAWER).is_hidden()
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     # The profile menu, a popover, also goes at once.
     page.click("#settings-anchor .profile-btn")
     page.wait_for_selector("#profile-menu:not([hidden])")
@@ -697,8 +700,8 @@ def test_turning_the_tablet_switches_between_two_columns_without_motion(browser)
 # ── ⑪ 큰 화면의 팝오버, 메뉴, 확인 창 ──
 
 def test_popovers_grow_in_and_fade_out_with_hidden_set_at_once(browser):
-    """⑪ 프로필 메뉴는 0.15초(메뉴), 날짜 고르기는 0.25초(팝오버) 동안 커지며 나타나고, 닫으면 `hidden`이 바로 서고 그 시간 동안 누를 수 없게
-    사라진다. 날짜 고르기는 선 자리에서 사라진다."""
+    """⑪ 프로필 메뉴는 0.15초(메뉴), 날짜 고르기는 0.25초(팝오버) 동안 커지며 나타나고, 닫으면 `hidden`이 바로 서고 메뉴는 0.15초, 날짜
+    고르기는 0.4초 동안 누를 수 없게 사라진다. 날짜 고르기는 선 자리에서 사라진다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     _open_chapter(page)
@@ -722,8 +725,7 @@ def test_popovers_grow_in_and_fade_out_with_hidden_set_at_once(browser):
     page.keyboard.press("Escape")
     leaving = _box(page, ".cal-picker")
     assert abs(leaving["top"] - place["top"]) <= 2, "it fades where it stood"
-    page.wait_for_timeout(500)
-    assert page.locator(".cal-picker").is_hidden()
+    page.locator(".cal-picker").wait_for(state="hidden")
     ctx.close()
 
 
@@ -748,7 +750,7 @@ def test_a_confirm_dialog_and_its_scrim_fade_out(browser):
 
 def test_search_helper_comes_in_once_while_typing_and_fades_out_on_escape(browser):
     """⑪ 상단 바의 검색 창 아래 패널(검색 도우미)은 0.25초 동안 커지며 나타난다. 글자를 쳐 내용과 높이가 바뀌어도 다시 재생되지 않는다.
-    Esc를 누르면 `hidden`이 바로 서고 포커스는 검색 창에 남으며, 0.25초 동안 누를 수 없게 사라진다."""
+    Esc를 누르면 `hidden`이 바로 서고 포커스는 검색 창에 남으며, 0.4초 동안 누를 수 없게 사라진다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     _open_chapter(page)
@@ -766,7 +768,7 @@ def test_search_helper_comes_in_once_while_typing_and_fades_out_on_escape(browse
         focus: document.activeElement?.id }; }""")
     assert state == {"hidden": True, "shown": True, "pointer": "none", "focus": "search-input"}, state
     out = [(a["name"], a["duration"]) for a in _anims(page, "#search-panel")]
-    assert ("opacity", 250) in out, out
+    assert ("opacity", 400) in out, out
     page.wait_for_timeout(400)
     assert page.evaluate("() => document.getElementById('search-panel').getClientRects().length") == 0
     ctx.close()
@@ -802,44 +804,46 @@ def test_a_screen_that_rewraps_in_two_columns_keeps_the_row_read_at_the_top(brow
     ctx.close()
 
 
-_COLUMN = """() => { const t = document.querySelector('.chapter-text').getBoundingClientRect();
+_PLACES = """() => { const a = document.getElementById('app').getBoundingClientRect();
     const p = document.getElementById('bookmark-drawer').getBoundingClientRect();
-    const r = document.querySelector('#chapter-ribbon svg').getBoundingClientRect();
-    return { left: t.left, right: t.right, width: t.width, panel: p.left, ribbonLeft: r.left, ribbonRight: r.right }; }"""
+    return { left: a.left, width: a.width, gap: p.left - a.right, panelRight: innerWidth - p.right, mode: document.documentElement.dataset.twoCol }; }"""
 
 
-@pytest.mark.parametrize("width", [1180, 1330])
-def test_two_columns_stand_the_reading_column_nearer_the_panel(browser, width):
-    """§4: 두 열에서 장 화면의 읽기 칸은 폭이 그대로이고, 남는 폭을 왼쪽과 오른쪽에 3:1로 나눠 패널 쪽에 선다(사용자 결정 2026-12-23: 본문
-    오른쪽 여백을 절반으로). 글과 패널 사이에는 읽기 칸의 안쪽 여백(16px)과 패널과의 틈(16px)이 늘 남는다. 리본은 패널에 닿지
-    않는다. 성서 목록(PC에서 패널이 열린 채 옮겨 간다)은 왼쪽 칸의 가운데다."""
+@pytest.mark.parametrize("width,mode,left", [(1180, "bundle", 10), (1330, "bundle", 85), (1500, "bundle", 170), (1700, "still", None)])
+def test_two_columns_leave_a_wide_screen_and_centre_the_column_with_the_panel(browser, width, mode, left):
+    """§4: 두 열에서 화면은 폭이 그대로다(줄바꿈이 바뀌지 않는다). 가운데에 둔 화면의 오른쪽 여백이 패널, 창 가장자리와의 12px, 화면과의
+    40px을 담으면(1624px부터) 화면은 그 자리에 있고 패널은 창의 오른쪽 가장자리에 뜬다. 담지 못하면 화면, 40px, 패널을 더한 묶음이 창의
+    가운데에 서서 화면의 왼쪽 여백과 패널의 오른쪽 여백이 같다(사용자 결정 2026-12-23, 이슈 #1052). 리본은 패널에 닿지 않는다. 같은 폭의
+    성서 목록으로 옮겨도(PC에서 패널이 열려 있다) 화면은 같은 자리다."""
     ctx = _ctx(browser, width, 820)
     page = ctx.new_page()
     _open_chapter(page, "mark/3")
-    before = page.evaluate("() => document.querySelector('.chapter-text').getBoundingClientRect().width")
+    before = _box(page, "main#app")
     _open_list(page)
-    c = page.evaluate(_COLUMN)
-    assert c["width"] == before, "the column keeps its width: its lines do not wrap anew"
-    left_space = c["left"] - 16                 # the column's padding
-    right_space = c["panel"] - c["right"] - 32  # the column's padding and the gap to the panel
-    assert right_space >= -0.5, c
-    assert abs(left_space - 3 * right_space) <= 2, c
-    assert c["ribbonRight"] <= c["panel"] - 16, "and keeps off the panel"
-    # The book list is a list: in the middle of the left column (the PC keeps the panel open in the Bible tab, §7).
+    c = page.evaluate(_PLACES)
+    assert c["mode"] == mode, c
+    assert c["width"] == before["width"], "the screen keeps its width: its lines do not wrap anew"
+    if mode == "still":
+        assert abs(c["left"] - before["left"]) <= 0.5, "a wide window leaves the screen where it was"
+        assert abs(c["panelRight"] - 12) <= 1, c
+        assert c["gap"] >= 40 - 0.5, c
+    else:
+        assert abs(c["left"] - left) <= 1 and abs(c["panelRight"] - left) <= 1, c
+        assert abs(c["gap"] - 40) <= 1, c
+    ribbon = page.evaluate("() => document.getElementById('chapter-ribbon').getBoundingClientRect().right")
+    assert ribbon <= width - c["panelRight"] - 400, "the ribbon's target keeps off the panel"
     page.evaluate("() => window.navigate('/old_testament')")   # in the app: a reload would close the panel
     page.wait_for_function("() => location.pathname === '/old_testament'")
     page.wait_for_function("() => !document.querySelector('main#app .chapter-text')")
-    page.wait_for_timeout(400)
+    page.wait_for_timeout(300)
     assert page.locator(DRAWER).is_visible()
-    gaps = page.evaluate("""() => { const a = document.getElementById('app').getBoundingClientRect();
-        const p = document.getElementById('bookmark-drawer').getBoundingClientRect(); return [a.left, p.left - 16 - a.right]; }""")
-    assert abs(gaps[0] - gaps[1]) <= 1, gaps
+    listed = page.evaluate(_PLACES)
+    assert abs(listed["left"] - c["left"]) <= 1 and abs(listed["panelRight"] - c["panelRight"]) <= 1, (c, listed)
     ctx.close()
 
 
 def test_the_docked_reading_column_stays_by_the_panel_while_the_next_chapter_loads(browser):
-    """§4: PC에서 패널을 연 채 장을 넘기면, 새 장을 받는 동안의 「불러오는 중」 화면도 읽기 칸의 자리(패널 쪽)에 있다. 자리는 화면의 내용이 아니라
-    주소로 정한다(`reading-view`). 내용으로 정하면 그 화면이 가운데로 갔다가 돌아온다."""
+    """§4: PC에서 패널을 연 채 장을 넘기면, 새 장을 받는 동안의 「불러오는 중」 화면도 장과 같은 자리에 있다. 둘 다 읽기 칸의 폭이다."""
     ctx = _ctx(browser, 1330, 820)
     held = []
     ctx.route("**/data/bible/gen-2.json", lambda route: held.append(route))
