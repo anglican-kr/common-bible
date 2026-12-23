@@ -2078,10 +2078,10 @@ function buildTodayIcon(href) {
 }
 
 /**
- * 날짜 이동 줄의 「오늘」 자리(ADR-084 §1). 전례독서가 그린 날(`shownDate`)이 기기의 오늘이면 「오늘」과 같은 크기의 빈 칸이라 옆 단추가 움직이지
- * 않는다. 캘린더는 그린 날을 주지 않아 늘 단추다. 빈 칸은 스크린 리더에 숨기고 포커스 열쇠가 없어, 다른 날이나 캘린더에서 누른 「오늘」의 포커스는
- * 날짜 고르기 단추가 넘겨받는다(`data-focus-fallback`, 라우터의 `restoreFocusSpot`). 그린 날과 가는 곳을 적어 두어 날이 바뀌면 바꿔 그린다
- * (아래 `visibilitychange`).
+ * 날짜 이동 줄의 「오늘」 자리(ADR-084 §1). 전례독서가 그린 날(`shownDate`)이 기기의 오늘이면 그리지 않는 빈 요소라(CSS `span.lect-today`) 그
+ * 왼쪽의 글자 단추가 오른쪽으로 붙는다. 날짜의 표기는 이 자리에 「오늘」이 있다고 치고 고른다(views.js `hiddenTodayWidth`). 캘린더는 그린 날을
+ * 주지 않아 늘 단추다. 빈 요소는 스크린 리더에 숨기고 포커스 열쇠가 없어, 다른 날이나 캘린더에서 누른 「오늘」의 포커스는 날짜 고르기 단추가
+ * 넘겨받는다(`data-focus-fallback`, 라우터의 `restoreFocusSpot`). 그린 날과 가는 곳을 적어 두어 날이 바뀌면 바꿔 그린다(아래 `visibilitychange`).
  * @param {string} href @param {string | null} shownDate  "YYYY-MM-DD"
  * @returns {HTMLElement}
  */
@@ -2099,6 +2099,108 @@ function buildTodaySlot(href, shownDate) {
     if (!isModifiedClick(e)) topOnNextDraw = { path: new URL(href, location.origin).pathname, seq: seq === undefined ? null : seq + 1 };
   });
   return today;
+}
+
+/**
+ * @typedef {{ small: boolean, lefts: Map<string, number>, icon: { node: HTMLElement, rect: DOMRect, opacity: number } | null }} DateBarEndSpot
+ * Where the lectionary date bar's right-hand buttons were drawn before a redraw (in which layout), and the 「오늘」 icon that was showing
+ * (or fading out).
+ */
+
+/**
+ * 다시 그리기 전의 오른쪽 칸(ADR-084 §1). 전례독서의 그리기(`commit`, `commitOffice`)가 머리를 비우기 전에(`commitLiturgicalTitle`) 잰다. 머리가
+ * 전례독서의 줄이 아니면(다른 화면에서 들어올 때, 새로 고칠 때) 없고, 그때는 움직이지 않고 제자리에 그린다. 단추의 자리는 화면에 그려진 자리라
+ * 움직이는 중이면 그 중간의 자리다.
+ * @returns {DateBarEndSpot | null}
+ */
+function dateBarEndSpot() {
+  const end = $title.querySelector(":scope > :is(.lect-bar-title, .lect-bar-mid) + .lect-bar-end");
+  // 그린 날(`data-date`)이 있는 「오늘」 자리는 전례독서의 줄에만 있다(캘린더는 그린 날을 주지 않는다)
+  if (!(end instanceof HTMLElement) || !end.querySelector(":scope > .lect-today[data-date]")) return null;
+  /** @type {Map<string, number>} */
+  const lefts = new Map();
+  for (const [key, node] of endButtons(end)) lefts.set(key, node.getBoundingClientRect().left);
+  // 보이던 「오늘」, 또는 사라지는 중인 그림(`lect-today-ghost`). 둘 다 없으면 「오늘」은 보이지 않았다
+  const icon = end.querySelector(":scope > a.lect-today, :scope > .lect-today-ghost");
+  const shown = icon instanceof HTMLElement && icon.getClientRects().length ? icon : null;
+  return {
+    small: !!$title.querySelector(":scope > .lect-bar-title"),
+    lefts,
+    icon: shown ? { node: shown, rect: shown.getBoundingClientRect(), opacity: parseFloat(getComputedStyle(shown).opacity) || 0 } : null,
+  };
+}
+
+/**
+ * The right-hand cell's buttons other than 「오늘」, keyed by class and order (the two view buttons share a class).
+ * @param {HTMLElement} end
+ * @returns {Array<[string, HTMLElement]>}
+ */
+function endButtons(end) {
+  /** @type {Map<string, number>} */
+  const seen = new Map();
+  /** @type {Array<[string, HTMLElement]>} */
+  const out = [];
+  for (const node of end.children) {
+    if (!(node instanceof HTMLElement) || node.matches(".lect-today, .lect-today-ghost") || !node.getClientRects().length) continue;
+    const n = seen.get(node.className) ?? 0;
+    seen.set(node.className, n + 1);
+    out.push([`${node.className}#${n}`, node]);
+  }
+  return out;
+}
+
+/**
+ * 「오늘」이 나타나거나 사라질 때 오른쪽 칸의 움직임(ADR-084 §1, 사용자 결정 2026-12-24). 새 줄은 이미 제자리에 그려져 있고, 단추마다 앞의 자리에서
+ * 새 자리로 옮겨 간다(`transform`). 앞의 줄이 다른 레이아웃이었으면(창의 크기가 경계를 넘었으면) 움직이지 않는다. 나타나는 「오늘」은 서서히 보이고, 사라지는 「오늘」은 그 그림을 잠시 남겨(`lect-today-ghost`, 누를 수 없고 읽히지
+ * 않는다) 서서히 지운다. 움직이는 중에 다시 그리면 그 중간의 자리와 투명도에서 이어 간다. 움직임을 줄인 설정이면 움직이지 않는다.
+ * @param {DateBarEndSpot | null | undefined} before @param {boolean} small @param {HTMLElement} end @param {HTMLElement} today
+ */
+function moveDateBarEnd(before, small, end, today) {
+  if (!before || before.small !== small || typeof end.animate !== "function") return;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const root = getComputedStyle(document.documentElement);
+  const v = root.getPropertyValue("--duration-base").trim();
+  const ms = parseFloat(v) * (v.endsWith("ms") ? 1 : 1000);
+  /** @type {KeyframeAnimationOptions} */
+  const timing = { duration: ms >= 0 ? ms : 250, easing: root.getPropertyValue("--ease-standard").trim() || "ease" };
+  /** @type {Animation[]} */
+  const moves = [];
+  for (const [key, node] of endButtons(end)) {
+    const from = before.lefts.get(key);
+    const dx = from === undefined ? 0 : from - node.getBoundingClientRect().left;
+    if (Math.abs(dx) > 0.5) moves.push(node.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], timing));
+  }
+  const shown = today instanceof HTMLAnchorElement && today.getClientRects().length > 0;
+  const opacity = before.icon?.opacity ?? 0;
+  if (shown && opacity < 1) moves.push(today.animate([{ opacity }, { opacity: 1 }], timing));
+  if (!shown && before.icon && opacity > 0) moves.push(fadeOutToday(before.icon, opacity, end, timing));
+  // The rest of the screen is drawn in the same task and the frames after it can be long (a whole day's readings): held at the start
+  // until two frames have passed, the move is seen from its beginning instead of jumping into its middle.
+  for (const move of moves) move.pause();
+  requestAnimationFrame(() => requestAnimationFrame(() => { for (const move of moves) if (move.playState === "paused") move.play(); }));
+}
+
+/**
+ * The 「오늘」 icon that was showing, left where it was drawn and faded out while the buttons beside it move over (ADR-084 §1).
+ * @param {{ node: HTMLElement, rect: DOMRect }} icon @param {number} opacity @param {HTMLElement} end
+ * @param {KeyframeAnimationOptions} timing
+ * @returns {Animation}
+ */
+function fadeOutToday(icon, opacity, end, timing) {
+  // 사라지는 「오늘」: 그림만 옮겨 두어 이름, 주소, 포커스 열쇠가 없다. 옆 단추 아래에 그리려고 칸의 맨 앞에 둔다
+  const svg = icon.node.querySelector("svg");
+  const ghost = el("span", { className: "lect-today-ghost", "aria-hidden": "true" });
+  if (svg) ghost.appendChild(svg.cloneNode(true));
+  end.prepend(ghost);
+  const box = end.getBoundingClientRect();
+  ghost.style.left = `${icon.rect.left - box.left}px`;
+  ghost.style.top = `${icon.rect.top - box.top}px`;
+  ghost.style.width = `${icon.rect.width}px`;
+  ghost.style.height = `${icon.rect.height}px`;
+  const fade = ghost.animate([{ opacity }, { opacity: 0 }], { ...timing, fill: "forwards" });
+  fade.onfinish = () => ghost.remove();
+  fade.oncancel = () => ghost.remove();
+  return fade;
 }
 
 // 앱을 켜 둔 채 날이 바뀌면 다시 볼 때 「오늘」의 숫자와 이름을 그날로 고친다(ADR-062 §5). 가는 곳(`/lectionary?office=auto`)은 늘 그날이다.
@@ -2138,9 +2240,10 @@ document.addEventListener("visibilitychange", () => {
  * @param {{ title: HTMLElement, todayHref: string, shownDate?: string,
  *   prev: { href: string | null, label: string }, next: { href: string | null, label: string },
  *   view?: { href: string, label: string, icon: string } | { trigger: HTMLElement } | Array<{ href: string, label: string, icon: string }>,
- *   typeButton?: boolean }} o
+ *   typeButton?: boolean, endFrom?: DateBarEndSpot | null }} o
  *   `view`가 여럿이면 그 차례로 둔다(전례독서의 목록과 월간). 같은 `data-focus-key`(view)라, 다른 보기로 가면 그 화면에 남은 보기 단추가 포커스를 받는다
- *   `shownDate`는 전례독서가 그린 날이다. 오늘이면 「오늘」 자리를 비운다(ADR-084 §1, `buildTodaySlot`)
+ *   `shownDate`는 전례독서가 그린 날이다. 오늘이면 「오늘」을 숨겨 그 왼쪽의 단추가 오른쪽으로 붙는다(ADR-084 §1, `buildTodaySlot`).
+ *   `endFrom`은 전례독서의 줄을 다시 그리기 전의 오른쪽 칸이다. 「오늘」이 나타나거나 사라지면 단추가 그 자리에서 옮겨 간다(`moveDateBarEnd`)
  *   `typeButton`이면 오른쪽 칸의 맨 앞에 글자 단추를 둔다(전례독서, ADR-101 §6). 「오늘」과 보기 단추는 캘린더와 같은 자리에 남는다(ADR-085 §1)
  */
 function commitDateBar(o) {
@@ -2166,6 +2269,7 @@ function commitDateBar(o) {
   if (small) $title.append(el("span", { className: "lect-bar-title" }, date, prev, next), end);
   else $title.append(el("span", { className: "lect-bar-mid" }, prev, date, next), end);
   applyTitleCompactness();   // 글자 칸에 들어가는 표기를 고르고(ADR-062 §4), 데스크톱에서는 상단 바에 이 줄이 들어가는지 다시 잰다(views.js fitTopBar)
+  moveDateBarEnd(o.endFrom, small, end, today);   // 「오늘」이 나타나거나 사라지면 옆 단추가 옮겨 간다(ADR-084 §1)
 }
 
 // 앱 화면의 크기가 작은 화면과 큰 화면의 경계를 넘으면(ADR-050 §2) 전례독서의 줄을 그 레이아웃으로 다시 그린다. 본문은 다시 그리지 않으므로 스크롤이
@@ -2195,10 +2299,10 @@ let titleModel = null;
  * 숨긴 글, 큰 화면은 날짜 단추의 이름). 오른쪽 단추는 마지막으로 쓴 보기의 그 날짜로 간다(ADR-038 §2).
  * 큰 화면의 날짜는 날짜 고르기 패널을 여는 단추다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 캘린더의 달 제목과 같은 단추이고 펼침 표시는 없다.
  * 세 탭의 줄이 같다(ADR-060 §1). 성무일과 탭에서는 ‹ ›가 같은 탭으로 가고, 「오늘」은 어느 탭에서나 시각으로 고르는 주소로 간다(모델의 `hrefs`,
- * ADR-084 §2). 그린 날이 오늘이면 「오늘」 자리를 비운다(ADR-084 §1).
- * @param {DateNavModel} m
+ * ADR-084 §2). 그린 날이 오늘이면 「오늘」을 숨긴다(ADR-084 §1).
+ * @param {DateNavModel} m @param {DateBarEndSpot | null} [endFrom]  다시 그리기 전의 오른쪽 칸(`dateBarEndSpot`). 없으면 움직이지 않고 그린다
  */
-function commitTitleDateNav(m) {
+function commitTitleDateNav(m, endFrom = null) {
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(m.date));
   const full = dateLabel(m.date);
   const label = el("time", { className: "lect-date-label", datetime: m.date },
@@ -2214,6 +2318,7 @@ function commitTitleDateNav(m) {
       title: label,
       todayHref: m.hrefs.today,
       shownDate: m.date,
+      endFrom,
       prev: { href: m.hrefs.prev, label: "전날" },
       next: { href: m.hrefs.next, label: "다음날" },
       view: { trigger: drop },
@@ -2234,6 +2339,7 @@ function commitTitleDateNav(m) {
     title: trigger,
     todayHref: m.hrefs.today,
     shownDate: m.date,
+    endFrom,
     prev: { href: m.hrefs.prev, label: "전날" },
     next: { href: m.hrefs.next, label: "다음날" },
     view: [
@@ -3847,8 +3953,9 @@ function commitOffice(o, tabs, chapters, rite) {
   const picks = rite?.picks ?? NO_PICKS;
   const underlineFrom = tabUnderlineSpot($tabs);   // 탭 줄을 비우기 전에(`commitLiturgicalTitle`)
   const rowScroll = $tabs.querySelector(".lect-tabs")?.scrollLeft ?? 0;
+  const endFrom = dateBarEndSpot();   // 머리를 비우기 전에. 「오늘」이 나타나거나 사라지면 옆 단추가 이 자리에서 옮겨 간다(ADR-084 §1)
   commitLiturgicalTitle("lectionary");
-  commitTitleDateNav(o);
+  commitTitleDateNav(o, endFrom);
   commitTabs(tabs, underlineFrom, rowScroll);
   clearNode($app);
   const scrollTop = scrollAfterDraw(startsFromTop(o.date, o.tab, o.rite));
@@ -3918,8 +4025,9 @@ function commit(m, tabs, chapters, rite = null, switchable = false, note = null)
   // 문서 제목 「전례독서」 · 오디오 바(views.js), 머리의 제목 자리에는 날짜 이동 줄(사용자 결정 2026-11-03).
   const underlineFrom = tabUnderlineSpot($tabs);   // 탭 줄을 비우기 전에(`commitLiturgicalTitle`)
   const rowScroll = $tabs.querySelector(".lect-tabs")?.scrollLeft ?? 0;
+  const endFrom = dateBarEndSpot();   // 머리를 비우기 전에(위 `commitOffice`와 같다)
   commitLiturgicalTitle("lectionary");
-  commitTitleDateNav(m);
+  commitTitleDateNav(m, endFrom);
   commitTabs(tabs, underlineFrom, rowScroll);
   clearNode($app);
   const scrollTop = scrollAfterDraw(startsFromTop(m.date, "eucharist", !!rite));

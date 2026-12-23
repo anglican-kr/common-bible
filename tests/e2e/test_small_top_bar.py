@@ -8,7 +8,8 @@
   ④ 달력을 내리면 달력의 머리가 상단 바의 글자와 ‹ › 자리에 들어가고(달력의 ‹ ›는 머리의 제목 바로 오른쪽, ADR-085 §3), ‹ ›는 달력만
      옮기며, 닫으면 돌아온다(§3)
   ⑤ 「오늘」은 오늘의 날을 적은 캘린더 아이콘이고 월간 달력 단추와 크기가 같다(§5). ‹ ›의 그림도 같은 크기다. 큰 화면의 ‹ ›는 캘린더와
-     전례독서에서 같은 자리다. 오늘의 전례독서에서는 「오늘」을 숨기고 자리를 남긴다(ADR-084 §1)
+     전례독서에서 같은 자리다. 오늘의 전례독서에서는 「오늘」을 숨기고 그 왼쪽의 글자 단추가 오른쪽으로 붙으며, 「오늘」이 나타나고 사라질
+     때 단추가 옮겨 간다(ADR-084 §1)
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -412,26 +413,175 @@ def test_today_icon_shows_the_day(browser):
     ctx.close()
 
 
-def test_today_is_hidden_on_todays_lectionary_and_keeps_its_place(browser):
-    """⑤ 전례독서가 오늘이면 어느 탭이든 「오늘」을 숨기고 같은 크기의 빈 칸을 남긴다. 다른 날로 옮겨 「오늘」이 나타나도 ‹ ›와 달력 단추가 움직이지
-    않는다. 캘린더의 「오늘」은 그대로다(ADR-084 §1)."""
-    ctx = _context(browser)
+# 오른쪽 칸의 단추가 옮겨 가는 움직임(lectionary.js `moveDateBarEnd`). 누른 자리에 남은 호버의 투명도 전환(CSS transition)은 세지 않는다
+MOVES = "(n) => n.getAnimations().filter((a) => !(a instanceof CSSTransition))"
+# 전례독서 줄의 오른쪽 칸(ADR-084 §1): 글자 단추와 「오늘」, 보기 단추의 자리, 움직이는 단추, 사라지는 「오늘」의 그림, 날짜와 ‹ ›
+END_STATE = f"""() => {{ const moves = {MOVES};
+  const box = (s) => {{ const n = document.querySelector(s); if (!n || !n.getClientRects().length) return null; const r = n.getBoundingClientRect();
+    return {{ left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10 }}; }};
+  const title = document.getElementById('page-title');
+  const shown = [...title.querySelectorAll('.lect-date-label .fit-len')].find((e) => e.getClientRects().length);
+  const type = title.querySelector('.lect-bar-end > .title-type-btn');
+  return {{ type: box('#page-title .lect-bar-end > .title-type-btn'), today: box('#page-title a.lect-today'),
+           ghost: box('#page-title .lect-today-ghost'), view: box('#page-title .lect-bar-end > .title-view-btn'),
+           next: box("#page-title a[data-focus-key='next']"), dateCell: box('#page-title .lect-date'),
+           date: shown ? shown.textContent : null, noToday: title.classList.contains('title-no-today'),
+           gap: parseFloat(getComputedStyle(title.querySelector('.lect-bar-end')).columnGap) || 0,
+           moving: type ? moves(type).map((a) => a.effect.getKeyframes()[0].transform) : [] }};
+}}"""
+# 오른쪽 칸의 움직임이 모두 끝났다(사라지는 「오늘」의 그림도 지워졌다)
+END_SETTLED = f"""() => !document.querySelector('#page-title .lect-today-ghost')
+  && [...document.querySelectorAll('#page-title .lect-bar-end > *')].every((n) => !({MOVES})(n).length)"""
+
+
+def _step_day(page, key, date):
+    page.locator(f"#page-title a[data-focus-key='{key}']").click()
+    page.wait_for_selector(f"#page-title time[datetime='{date}']")
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_today_is_hidden_on_todays_lectionary_and_the_buttons_close_up(browser, width):
+    """⑤ 전례독서가 오늘이면 어느 탭이든 「오늘」을 숨기고, 숨긴 「오늘」은 자리를 차지하지 않아 글자 단추가 오른쪽으로 붙는다(빈 자리 없음).
+    숨긴 「오늘」은 눌리지 않고 포커스를 받지 않으며 읽히지 않는다. 다른 날에는 「오늘」이 글자 단추와 보기 단추 사이에 선다. 큰 화면의 제목 줄도
+    같다. 캘린더의 「오늘」은 그대로다(ADR-084 §1)."""
+    ctx = _context(browser, width=width)
     page = ctx.new_page()
     page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 12))
     _open(page, "/lectionary", ".lect-day")
     assert page.locator("#page-title a.lect-today").count() == 0
     slot = page.locator("#page-title > .lect-bar-end > span.lect-today")
     assert slot.get_attribute("aria-hidden") == "true" and slot.get_attribute("data-focus-key") is None
-    hidden = [_box(page, s) for s in ("#page-title .lect-today", "#page-title a[data-focus-key='next']", "#page-title .cal-picker-trigger")]
+    assert slot.is_hidden()
+    today = page.evaluate(END_STATE)
+    assert today["today"] is None and abs(today["view"]["left"] - today["type"]["right"] - today["gap"]) <= 0.5, today
     for tab in ("?office=morning", "?office=evening"):
         _open(page, f"/lectionary/2027-01-02{tab}", ".lect-reading .verse")
         assert page.locator("#page-title a.lect-today").count() == 0, tab
+        assert page.evaluate(END_STATE)["type"] == today["type"], tab
     _open(page, "/lectionary/2027-01-03", ".lect-day")
-    assert page.locator("#page-title a.lect-today").count() == 1
-    shown = [_box(page, s) for s in ("#page-title .lect-today", "#page-title a[data-focus-key='next']", "#page-title .cal-picker-trigger")]
-    assert shown == hidden
+    other = page.evaluate(END_STATE)
+    assert other["today"] is not None and other["view"] == today["view"], other
+    assert abs(other["today"]["left"] - other["type"]["right"] - other["gap"]) <= 0.5, other
+    assert abs(other["view"]["left"] - other["today"]["right"] - other["gap"]) <= 0.5, other
     _open(page, "/calendar/list", ".cal-list .cal-row")
     assert page.locator("#page-title a.lect-today").count() == 1
+    ctx.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_type_button_moves_when_today_shows_and_hides(browser, width):
+    """⑤ 다른 날로 옮기면 「오늘」이 서서히 나타나며 글자 단추가 왼쪽으로, 오늘로 돌아오면 「오늘」이 서서히 사라지며 글자 단추가 오른쪽으로 옮겨
+    간다. 사라지는 「오늘」의 그림은 눌리지 않고 읽히지 않으며 움직임이 끝나면 지워진다. 날짜와 ‹ ›, 보기 단추는 움직이지 않는다(ADR-084 §1)."""
+    ctx = _context(browser, width=width)
+    page = ctx.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 12))
+    _open(page, "/lectionary/2027-01-02", ".lect-day")
+    start = page.evaluate(END_STATE)
+    _step_day(page, "next", "2027-01-03")
+    shift = page.locator("#page-title .title-type-btn").bounding_box()["width"] + start["gap"]
+    moving = page.evaluate(END_STATE)
+    # 새 줄은 제자리에 그려지고, 글자 단추는 앞의 자리(오른쪽으로 「오늘」 하나만큼)에서 옮겨 온다. 「오늘」은 투명한 데서 나타난다
+    assert len(moving["moving"]) == 1 and abs(float(moving["moving"][0][len("translateX("):-3]) - shift) <= 0.5, moving
+    assert page.evaluate(f"() => ({MOVES})(document.querySelector('#page-title a.lect-today'))[0].effect.getKeyframes()[0].opacity") == "0"
+    page.wait_for_function(END_SETTLED)
+    other = page.evaluate(END_STATE)
+    assert abs(start["type"]["left"] - other["type"]["left"] - shift) <= 0.5, (start, other)
+    for key in ("view", "next", "dateCell"):
+        assert other[key] == start[key], (key, start, other)
+    _step_day(page, "prev", "2027-01-02")
+    back = page.evaluate(END_STATE)
+    assert len(back["moving"]) == 1 and abs(float(back["moving"][0][len("translateX("):-3]) + shift) <= 0.5, back
+    ghost = page.locator("#page-title .lect-today-ghost")
+    assert ghost.get_attribute("aria-hidden") == "true" and ghost.locator("a, button, [tabindex]").count() == 0
+    assert ghost.evaluate("(n) => getComputedStyle(n).pointerEvents") == "none"
+    assert back["ghost"] == other["today"], back
+    page.wait_for_function(END_SETTLED)
+    assert page.evaluate(END_STATE) == start
+    ctx.close()
+
+
+def test_today_buttons_are_in_place_when_the_row_is_first_drawn(browser):
+    """⑤ 다른 화면에서 들어올 때, 새로 고칠 때, 창이 작은 화면과 큰 화면의 경계를 넘어 줄을 다시 그릴 때는 움직이지 않고 제자리에 그린다. 같은
+    날의 다른 탭으로 옮겨도 움직이지 않는다(ADR-084 §1)."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 12))
+    still = f"() => [...document.querySelectorAll('#page-title .lect-bar-end > *')].every((n) => !({MOVES})(n).length)"
+    _open(page, "/calendar/list", ".cal-list .cal-row")
+    page.locator("#page-title a.lect-today").click()   # 캘린더의 「오늘」로 오늘의 전례독서에 들어온다
+    page.wait_for_selector("#page-title > .lect-bar-end > span.lect-today", state="attached")
+    assert page.evaluate(still)
+    page.locator("#lect-tabs-slot a.lect-tab").nth(1).click()
+    page.wait_for_function("() => document.querySelectorAll('#lect-tabs-slot a.lect-tab')[1].getAttribute('aria-current') === 'page'")
+    page.wait_for_selector(".lect-reading .verse")
+    assert page.evaluate(still)
+    _open(page, "/lectionary/2027-01-03", ".lect-day")   # 새로 고침
+    assert page.evaluate(still)
+    page.set_viewport_size({"width": 1280, "height": 844})
+    page.wait_for_selector("#page-title > .lect-bar-mid + .lect-bar-end > a.lect-today")
+    assert page.evaluate(still)
+    ctx.close()
+
+
+def test_today_buttons_move_at_once_with_reduced_motion(browser):
+    """⑤ 움직임을 줄인 설정이면 「오늘」이 나타나고 사라질 때 단추가 바로 제자리에 선다(ADR-084 §1)."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    page.emulate_media(reduced_motion="reduce")
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 12))
+    _open(page, "/lectionary/2027-01-02", ".lect-day")
+    start = page.evaluate(END_STATE)
+    _step_day(page, "next", "2027-01-03")
+    assert page.evaluate(END_STATE)["moving"] == []
+    assert page.evaluate(f"() => ({MOVES})(document.querySelector('#page-title a.lect-today')).length") == 0
+    _step_day(page, "prev", "2027-01-02")
+    assert page.locator("#page-title .lect-today-ghost").count() == 0
+    assert page.evaluate(END_STATE) == start
+    ctx.close()
+
+
+def test_today_buttons_end_in_place_after_quick_steps(browser):
+    """⑤ ‹ ›를 빠르게 거듭 눌러 오늘을 지나가면(나타남과 사라짐이 겹치면) 움직이던 자리에서 이어 가고, 끝나면 그날의 자리에 선다. 사라지는
+    「오늘」의 그림은 남지 않는다(ADR-084 §1)."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 12))
+    _open(page, "/lectionary/2027-01-02", ".lect-day")
+    start = page.evaluate(END_STATE)
+    # 글자 단추의 자리를 프레임마다 적어 건너뛴 자리가 없는지 본다(움직임이 그 중간의 자리에서 이어 간다)
+    page.evaluate("""() => { window.__typeLefts = []; const tick = () => { const n = document.querySelector('#page-title .title-type-btn');
+      if (n) window.__typeLefts.push(n.getBoundingClientRect().left); window.__typeTick = requestAnimationFrame(tick); }; tick(); }""")
+    for key in ("next", "prev", "next", "next", "prev", "prev"):
+        page.locator(f"#page-title a[data-focus-key='{key}']").click()
+        page.wait_for_timeout(60)
+    page.wait_for_selector("#page-title time[datetime='2027-01-02']")
+    page.wait_for_function(END_SETTLED)
+    lefts = page.evaluate("() => { cancelAnimationFrame(window.__typeTick); return window.__typeLefts; }")
+    assert max(abs(b - a) for a, b in zip(lefts, lefts[1:])) < 44, lefts
+    assert page.evaluate(END_STATE) == start
+    _step_day(page, "next", "2027-01-03")
+    _step_day(page, "next", "2027-01-04")   # 「오늘」이 있는 날에서 다른 날로: 움직이지 않는다
+    page.wait_for_function(END_SETTLED)
+    assert page.evaluate(END_STATE)["type"]["left"] < start["type"]["left"]
+    ctx.close()
+
+
+@pytest.mark.parametrize("width, font", [(320, None), (320, "24"), (402, None), (430, "22")])
+def test_date_keeps_its_length_when_today_shows_and_hides(browser, width, font):
+    """⑤ 날짜의 표기(ADR-062 §4)는 「오늘」이 있다고 치고 고르므로, 오늘과 다른 날의 표기, 날짜 칸, ‹ ›의 자리가 같다. 가장 큰 글자의 320px처럼
+    「오늘」을 숨기는 줄(ADR-101 §6)은 어느 날이든 숨긴다(ADR-084 §1)."""
+    ctx = _context(browser, width=width, font=font)
+    page = ctx.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2027, 12, 22, 12))
+    _open(page, "/lectionary/2027-12-22", ".lect-day")
+    today = page.evaluate(END_STATE)
+    _step_day(page, "next", "2027-12-23")
+    page.wait_for_function(END_SETTLED)
+    other = page.evaluate(END_STATE)
+    assert today["date"].replace("22일", "23일") == other["date"], (today, other)
+    assert (today["next"], today["dateCell"], today["view"], today["noToday"]) == (other["next"], other["dateCell"], other["view"], other["noToday"])
+    if font == "24" and width == 320:
+        assert other["noToday"] and other["today"] is None and other["type"] == today["type"], other
     ctx.close()
 
 

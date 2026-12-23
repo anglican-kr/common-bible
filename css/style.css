@@ -1013,6 +1013,19 @@ a.lect-datenav-btn:focus-visible { background: var(--bg-card); }
   fill: currentColor;
   font-variant-numeric: tabular-nums;
 }
+/* 오늘의 전례독서에서 숨긴 「오늘」(ADR-084 §1)은 자리를 차지하지 않아 그 왼쪽의 글자 단추가 오른쪽으로 붙는다. 날짜의 표기는 「오늘」이 있다고 치고
+   고른다(views.js `hiddenTodayWidth`). */
+span.lect-today { display: none; }
+/* 사라지는 「오늘」의 그림(lectionary.js `moveDateBarEnd`). 옆 단추가 옮겨 오는 동안 그 자리에서 서서히 지워지고, 누를 수 없고 읽히지 않는다 */
+.lect-today-ghost {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  pointer-events: none;
+}
+.lect-bar-end:has(> .lect-today-ghost) { position: relative; }
 a.lect-today:focus-visible { background: var(--bg-card); }
 @media (hover: hover) {
   a.lect-today:hover { background: var(--bg-card); }

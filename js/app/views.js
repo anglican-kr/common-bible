@@ -1095,7 +1095,8 @@ function fitDateCell(cell) {
     steps += b.getBoundingClientRect().width + (parseFloat(cs.marginInlineStart) || 0) + (parseFloat(cs.marginInlineEnd) || 0);
   }
   // The cell's exact width: `clientWidth` rounds it down, and at 320px with 24px letters 「12월 28일」 needs that fraction (ADR-062 §4).
-  const room = cell.getBoundingClientRect().width - steps;
+  // On today's lectionary the cell is wider by the hidden 「오늘」: fit as if it were there, so the date keeps its length (ADR-084 §1).
+  const room = cell.getBoundingClientRect().width - steps - hiddenTodayWidth();
   const fitAll = () => {
     let fits = true;
     // A width held by the last fit (or the last font step) would count as the chevron's room below (`extra`): measure from the natural widths.
@@ -1131,8 +1132,8 @@ function fitDateCell(cell) {
   }
   // The phone lectionary's row also has the 글자 button (ADR-101 §6). When even the smallest font does not fit (「1월 2일」 at 24px on a 320px
   // screen) the date is not cut: 「오늘」 is hidden and the lengths are chosen again from the full size (사용자 결정 2026-12-23). The month
-  // button stays — on a phone it is the only date picker of the screen — and today is a day in its calendar. Viewing today, 「오늘」 is an
-  // empty slot anyway (ADR-084 §1).
+  // button stays — on a phone it is the only date picker of the screen — and today is a day in its calendar. Viewing today, 「오늘」 is
+  // hidden anyway (ADR-084 §1); the row is fitted the same, so it looks the same on every day.
   const today = $title.querySelector(":scope > .lect-bar-end:has(> .title-type-btn) > .lect-today");
   if (today instanceof HTMLElement && !$title.classList.contains(TITLE_NO_TODAY)) {
     const focused = today.contains(document.activeElement);
@@ -1141,6 +1142,20 @@ function fitDateCell(cell) {
     if (focused) /** @type {HTMLElement | null} */ ($title.querySelector(".cal-picker-trigger"))?.focus({ preventScroll: true });
     fitDateCell(cell);
   }
+}
+
+/**
+ * The width a hidden 「오늘」 of today's lectionary (ADR-084 §1, CSS `span.lect-today`) would take in the date bar's right-hand cell, its gap
+ * included. The bar's date is fitted as if it were there, so the date and ‹ › keep their length and place when the day changes and
+ * 「오늘」 shows or hides. 0 where 「오늘」 would not show either (`title-no-today`, the narrowest phone row).
+ */
+function hiddenTodayWidth() {
+  const slot = $title.querySelector(":scope > .lect-bar-end > span.lect-today");
+  if (!(slot instanceof HTMLElement) || $title.classList.contains(TITLE_NO_TODAY) || !slot.parentElement) return 0;
+  const root = getComputedStyle(document.documentElement);
+  const target = parseFloat(root.getPropertyValue("--touch-target")) || 44;
+  const gap = parseFloat(getComputedStyle(slot.parentElement).columnGap) || 0;
+  return target + gap;
 }
 
 /**
@@ -1211,7 +1226,8 @@ function fitTopBar(bar, barStyle) {
     }
     return far ? far - near : 0;
   };
-  const titleSide = Math.max(endWidth(TITLE_START, false), endWidth(TITLE_END, true));
+  // A hidden 「오늘」 (ADR-084 §1) is counted as drawn, so the middle keeps its room and length on every day.
+  const titleSide = Math.max(endWidth(TITLE_START, false), endWidth(TITLE_END, true) + hiddenTodayWidth());
   const sideGap = titleSide ? parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.5 : 0;
   $title.style.setProperty("--title-side", `${Math.ceil(titleSide + sideGap)}px`);
   const titleStyle = getComputedStyle($title);
