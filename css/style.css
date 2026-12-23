@@ -7912,6 +7912,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
   /* 상단 바의 두 단추는 제목 글자 크기를 따르고, 높이는 상단 바의 줄에 맞춘다 */
   .lect-bar-title > .cal-picker-ym .cal-picker-chip { min-height: 2rem; padding: 0 0.5rem; }
+  /* ‹의 누르는 영역이 머리와 8px 겹친다(ADR-085 §2). 그 몫을 달 단추 밖의 여백으로 두어 단추를 누르는 자리가 가려지지 않게 한다 */
+  .lect-bar-title > .cal-picker-ym { padding-inline-end: 8px; }
   .lect-bar-title > .cal-picker-title[hidden] { display: none; }
   .lect-bar-title > .cal-picker-title .title-back-icon { width: 0.7em; height: 0.7em; }
   .lect-bar-title > .cal-picker-step { margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2); }

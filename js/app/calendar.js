@@ -341,8 +341,10 @@ function cellOthersOf(d, row) {
   const bare = (/** @type {string} */ text) => text.split(" · ")[0].replace(/\([^()]*\)/g, "").trim();
   // 「1월 31일로 옮겨 지킬 수 있음」 같은 안내는 사람의 이름이 아니라 적지 않는다(목록 줄과 전례독서 화면에 있다)
   const status = / 옮겨 (?:지킬 수 있음|옴)$/;
-  const names = row ? [...row.feasts, ...row.lines].filter((line) => !status.test(line)).map(bare)
-    : d.others.filter((o) => !o.away).map((o) => bare(o.name));
+  // 「연중 4주 · 주의 봉헌 축일 대체 독서」처럼 절기와 주의 이름으로 시작하는 줄은 기리는 이가 아니라 독서의 안내다
+  const week = /^\S+ \d+주(?:일)?$/;
+  const names = (row ? [...row.feasts, ...row.lines].filter((line) => !status.test(line)).map(bare)
+    : d.others.filter((o) => !o.away).map((o) => bare(o.name))).filter((name) => !week.test(name));
   const own = new Set([d.cellName, d.cellTitle, bare(d.cellTitle)].filter(Boolean));
   return [...new Set(names)].filter((name) => name && !own.has(name));
 }
@@ -2177,10 +2179,16 @@ function followVisibleMonth(list) {
  * @param {ListView} list
  */
 function saveTopMonth(list) {
-  if (list.month === list.top) return;
+  // 맨 위 주의 일요일도 이 기록에 남겨, 뒤로 가기와 새로 고침이 그 주로 돌아온다(`commitWeeks`). 주소의 형식은 그대로다(ADR-093 §1)
+  const week = rowUnderBar(list.root)?.dataset.date ?? null;
+  const state = history.state && typeof history.state === "object" ? history.state : {};
+  if (list.month === list.top && week === state.calWeek) return;
   list.top = list.month;
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(`${list.month}-01`));
-  replaceListAddress(monthPathOf(p.y, p.m, todayKey(new Date())));
+  const path = monthPathOf(p.y, p.m, todayKey(new Date()));
+  history.replaceState({ ...state, calWeek: week }, "", path);
+  window.tabHistory?.recordPath(path);
+  window.tabHistory?.rememberCalendarView();
 }
 
 // ── 월간 표의 미리 보기(ADR-093 §3) ──
@@ -2191,7 +2199,7 @@ function saveTopMonth(list) {
 const PEEK_OPEN_MS = 300;
 /** 마우스가 칸이나 창을 벗어난 뒤 닫기까지(ms). 칸에서 창으로 옮겨 가는 동안 닫히지 않게 한다. */
 const PEEK_CLOSE_MS = 150;
-/** 창과 칸 사이(px). */
+/** 창과 화면 가장자리, 요일 머리 사이(px). 창은 칸에 붙여 두어 마우스가 칸에서 바로 창으로 들어간다(WCAG 1.4.13). */
 const PEEK_GAP_PX = 8;
 
 /**
@@ -2218,8 +2226,9 @@ function attachPeek(list, signal) {
     const box = peek.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
     const top = barBottom() + weekHeadHeight(root);
-    let left = cell.right + PEEK_GAP_PX;
-    if (left + box.width > vw - PEEK_GAP_PX) left = cell.left - PEEK_GAP_PX - box.width;
+    // 칸에 붙인다. 띄우면 그 틈이 이웃 칸 위라 마우스가 창으로 가는 길에 이웃 칸의 창으로 바뀐다
+    let left = cell.right - 1;
+    if (left + box.width > vw - PEEK_GAP_PX) left = cell.left + 1 - box.width;
     left = Math.max(PEEK_GAP_PX, left);
     let y = Math.max(cell.top, top + PEEK_GAP_PX);
     if (y + box.height > window.innerHeight - PEEK_GAP_PX) y = Math.max(top + PEEK_GAP_PX, window.innerHeight - PEEK_GAP_PX - box.height);
@@ -2262,7 +2271,8 @@ function attachPeek(list, signal) {
     clearTimeout(closeTimer);
     if (cell === shownFor) return;
     clearTimeout(openTimer);
-    openTimer = window.setTimeout(() => show(cell), shownFor ? 0 : PEEK_OPEN_MS);
+    // 창이 열린 동안 다른 칸으로 옮기면 잠깐 기다린다. 그사이 마우스가 창에 들어가면 바꾸지 않는다
+    openTimer = window.setTimeout(() => show(cell), shownFor ? PEEK_CLOSE_MS : PEEK_OPEN_MS);
   }, { signal });
   root.addEventListener("pointerout", (e) => {
     if (e.pointerType !== "mouse") return;
@@ -2276,7 +2286,10 @@ function attachPeek(list, signal) {
     clearTimeout(closeTimer);
     closeTimer = window.setTimeout(hide, PEEK_CLOSE_MS);
   }, { signal });
-  peek.addEventListener("pointerover", () => clearTimeout(closeTimer), { signal });
+  peek.addEventListener("pointerover", () => {
+    clearTimeout(closeTimer);
+    clearTimeout(openTimer);
+  }, { signal });
   // 창을 누르면 칸과 같이 그날의 전례독서로 간다
   peek.addEventListener("click", () => {
     const href = shownFor?.getAttribute("href");
@@ -2298,6 +2311,9 @@ function attachPeek(list, signal) {
   // Esc는 창만 닫고 초점과 마우스는 그 자리에 둔다(WCAG 1.4.13). 앱 전체의 Esc 처리(app.js)보다 먼저 받는다
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !shownFor) return;
+    // 다른 곳(검색 창, 날짜 고르기)에 초점이 있으면 그곳의 Esc다
+    const active = document.activeElement;
+    if (active && active !== document.body && !root.contains(active)) return;
     dismissed = shownFor;
     hide();
     e.stopPropagation();
@@ -2791,6 +2807,8 @@ function startListScroll(list) {
   let cutY = null;
   /** 마우스나 펜의 단추를 누르고 있는가. 스크롤 막대를 잡고 있는 동안에는 맞추지 않는다. */
   let pressing = false;
+  /** 그린 뒤 독자가 스크롤한 적이 있는가. 월간 표의 제목 달은 그 뒤에만 보이는 달을 따른다(ADR-093 §1). */
+  let readerMoved = false;
   /** 마지막 입력 뒤에 포커스를 받은 목록 안의 요소. 그 입력(Tab)이 옮긴 포커스다(`snapTop`). @type {Element | null} */
   let focusMoved = null;
 
@@ -2980,6 +2998,7 @@ function startListScroll(list) {
     if (input && (touching || (input === "drag" && pressing) || lastScrollAt - inputAt < LIST_INPUT_MS)) {
       if (!readerScroll && snapTo !== null) cutY = lastY;   // 맞추는 스크롤을 끊었다
       readerScroll = input;
+      readerMoved = true;
     } else if (!readerScroll && snapTo === null) restY = window.scrollY;   // 앱이 옮긴 스크롤
     lastY = window.scrollY;
     armSettle();
@@ -2987,7 +3006,10 @@ function startListScroll(list) {
       frame = 0;
       if (root.isConnected) {
         holdForWidth();   // 상단 바의 달을 고르기 전에. 폭이 바뀐 뒤 resize보다 먼저 온 프레임이면 여기서 되살린다
-        (weeks ? followVisibleMonth : followTopMonth)(list);
+        // 월간 표의 제목 달은 독자가 스크롤한 뒤에만 따라간다. 처음 그린 자리(주소의 달 1일이 있는 주)에서는 다음 달이 더 많이 보여도 주소의 달이다.
+        // 그러지 않으면 높은 화면에서 ‹로 앞 달을 열어도 곧 다음 달로 돌아가 앞으로 갈 수 없다(요구사항 리뷰 2026-12-23)
+        if (!weeks) followTopMonth(list);
+        else if (readerMoved) followVisibleMonth(list);
         markStuckWeek(root);
       }
     });
@@ -3187,8 +3209,15 @@ function commitWeeks(model, today, rowOf, isStale) {
   root.append(above, section, below);
   $app.appendChild(root);
   const first = toKey(model.year, model.month, 1);
-  const anchor = gridDate(first, -dayOfWeek(first));
-  const dates = [...listDatesBefore(anchor, WEEK_DAYS_BEFORE), ...(isComputableDate(anchor) ? [anchor] : []), ...listDatesAfter(anchor, WEEK_DAYS_AFTER)];
+  // 뒤로 가기와 새로 고침은 떠날 때의 맨 위 주로 돌아온다(`saveTopMonth`가 이 기록에 남긴다). 주소의 달에서 여섯 주 안일 때만 믿는다
+  const kept = history.state && typeof history.state === "object" ? /** @type {Record<string, unknown>} */ (history.state).calWeek : null;
+  const firstSunday = gridDate(first, -dayOfWeek(first));
+  const near = typeof kept === "string" && isComputableDate(kept) && dayOfWeek(kept) === 0
+    && [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6].some((w) => addDays(firstSunday, w * 7) === kept);
+  const anchor = near ? /** @type {string} */ (kept) : firstSunday;
+  // 높은 화면에서도 그 주를 요일 머리 바로 아래에 둘 수 있게 화면 높이만큼(주 하나를 짧게 약 90px로 잡는다) 더 그린다
+  const after = Math.max(WEEK_DAYS_AFTER, (Math.ceil(window.innerHeight / 90) + 2) * 7 - 1);
+  const dates = [...listDatesBefore(anchor, WEEK_DAYS_BEFORE), ...(isComputableDate(anchor) ? [anchor] : []), ...listDatesAfter(anchor, after)];
   /** @type {ListView} */
   const list = {
     kind: "weeks", root, above, below, first: dates[0], last: dates[dates.length - 1], month: key, today, top: key, rowOf, isStale,
