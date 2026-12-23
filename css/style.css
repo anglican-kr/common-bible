@@ -73,8 +73,6 @@
   --bg: var(--paper);
   /* 홈의 맨 위 색. 시작 화면과 그동안의 theme-color가 쓰고(ADR-088 §8), 홈의 바탕은 이슈 #942가 쓴다. */
   --home-top: var(--paper);
-  /* 화면 맨 위의 색. settings-ui.js updateThemeMetaColor가 theme-color로 쓴다. 홈과 고정 그라디언트를 깐 화면(이슈 #1049)에서는 홈의 맨 위 색이다 */
-  --status-bg: var(--bg);
   /* 시작 화면의 십자가(ADR-088 §8). 라이트는 앱의 네이비, 다크는 미색이다(사용자 결정 2026-12-22) */
   --launch-cross: #22244a;
   --bg-card: #ffffff;
@@ -2172,7 +2170,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   z-index: 19;
   height: var(--drop-h, 0px);
   margin-top: calc(-1 * var(--drop-h, 0px));
-  background: var(--drop-panel-bg, var(--bg));
+  background: var(--bg);
   pointer-events: none;
 }
 @media not all and (min-width: 700px) and (min-height: 600px) {
@@ -2198,7 +2196,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   left: 0;
   right: 0;
   z-index: 71;
-  background: var(--drop-panel-bg, var(--bg));
+  background: var(--bg);
   border-radius: 0;
 }
 .cal-picker {
@@ -5404,7 +5402,6 @@ html.home-view[data-season] body {
    맨 위 가운데의 고정 요소(#sticky-group)가 없으면 문서의 바탕색(html, 없으면 body의 background-color)을 쓴다. 홈에서는 셋 모두 홈의 맨 위 색이다.
    body의 색 층은 위의 그라디언트가 body 전체를 덮어 보이지 않고, html의 바탕은 body 밖(화면 아래로 더 끌어내린 자리)에만 보인다. 시작 화면이 덮은 동안은
    index.html의 규칙(--launch-bg)을 그대로 둔다. */
-html.home-view { --status-bg: var(--home-top); }
 html.home-view.launch-done { background: var(--home-top); }
 html.home-view #sticky-group,
 html.home-view #app-header { background: var(--home-top); }
@@ -5434,90 +5431,6 @@ html.home-view #app-header { background: var(--home-top); }
     }
   }
 }
-
-/* ── 화면에 고정한 절기 그라디언트(시험, 이슈 #1049, ADR-088 §1) ───────────────────────────────────────────────
-   성서 목록, 책의 장 목록, 장, 머리말, 전례독서(예식문 포함)의 바탕에 홈과 같은 그라디언트를 화면에 고정해 깐다. 본문이 그 위로 지나가고, 제목 표시줄과
-   그 아래의 탭 줄, 작은 화면의 내려오는 패널은 같은 그라디언트의 그 높이의 색이라 띠가 없다. 써 보고 남길지 정한다(사용자 결정 2026-12-23).
-   되돌리기: 이 규칙 묶음(여기부터 「고정 그라디언트 끝」까지)을 지운다. 라우터가 붙이는 html.season-wash(routing.js `SEASON_WASH_VIEWS`)와
-   drop-panel.js의 --drop-top은 이 묶음 밖에서는 아무 일도 하지 않는다. 함께 지울 시험: style.test.js의 「고정 그라디언트를 깐 화면」 시험과
-   test_season_background.py의 `test_reading_screens_lay_the_fixed_gradient`, `test_fixed_gradient_is_off_with_the_season_background_off`,
-   `test_tab_rows_and_drop_panels_have_no_band`, `test_fixed_gradient_stays_put_while_scrolling`,
-   `test_fixed_gradient_follows_the_visible_screen_when_ios_shifts_it`.
-   - 층: iOS Safari는 background-attachment: fixed를 무시하므로 position: fixed인 층(body::after)이다. body::before는 시작 화면의 겹이라 쓰지 않는다.
-     높이는 100lvh라 주소 표시줄이 접히고 펴져도 층의 크기와 색의 자리가 그대로다. html과 body는 iOS 26이 상태 표시줄 자리의 색을 고르는 곳이라
-     html은 홈의 맨 위 색이고, body는 투명해 층이 보인다(known-issues §126).
-   - 화면 맨 위에 붙은 것(상단 바 묶음과 그 안의 제목 표시줄)은 같은 그라디언트를 자기 맨 위부터 그린다. iOS가 상태 표시줄 자리의 색으로 고를 수 있는
-     둘의 바탕색은 홈처럼 홈의 맨 위 색 한 가지로 두고, 그라디언트는 그 위의 배경 그림 층(묶음은 ::before)에 그린다. 화면 중간에서 시작하는 것(내려오는 패널, 밀려난 탭 줄)은 자기 자리만큼 그라디언트를 올려 그린다.
-   - 그라디언트의 색과 자리는 홈과 같다: 맨 위 --home-top, 30lvh에 --season-mid 35%, 62lvh부터 --bg. 설정 「절기 바탕색」을 끄면 data-season이 없어
-     이 묶음이 하나도 맞지 않는다. */
-html.season-wash[data-season] {
-  --status-bg: var(--home-top);
-  --season-wash: linear-gradient(to bottom, var(--home-top) 0, color-mix(in srgb, var(--season-mid) 35%, var(--bg)) 30lvh, var(--bg) 62lvh);
-}
-/* 글자가 놓일 수 있는 가장 짙은 바탕은 그라디언트의 맨 위 색이다(제목 표시줄 바로 아래). 그 위에서 4.5:1에 못 미치는 글자색만 이 화면들에서
-   조금 짙게(다크는 밝게) 한다. 라이트의 약한 글자 3.73:1(대림), 루브릭 4.45:1(대림), 위험 글자 3.84:1(대림), 다크의 약한 글자 3.85:1(부활),
-   루브릭 4.37:1(부활)이었다. 본래 색에 검정(다크는 흰색)을 섞은 값이라 색조는 그대로이고, 다섯 절기 모두 4.5:1 이상이다(style.test.js) */
-html.season-wash:not([data-theme="dark"])[data-season] {
-  --text-tertiary: #635e55;
-  --rubric: #a13f2c;
-  --danger-text: #ad3327;
-}
-html.season-wash[data-theme="dark"][data-season] {
-  --text-tertiary: #a9a299;
-  --rubric: #dd917c;
-}
-html.season-wash[data-season].launch-done { background: var(--home-top); }
-html.season-wash[data-season] body { background: transparent; }
-html.season-wash[data-season] body::after {
-  content: "";
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 100lvh;
-  z-index: -1;
-  background: var(--season-wash) no-repeat, var(--bg);
-  pointer-events: none;
-}
-/* iOS가 보이는 영역만 스크롤하는 동안(known-issues §88) 상단 바 묶음과 패널은 --vv-shift만큼 내려 보이는 화면에 둔다(위의 html.vv-shifted).
-   층도 같이 내려야 묶음의 그라디언트와 그 아래의 층이 이어진다 */
-html.vv-shifted.season-wash[data-season] body::after { translate: 0 var(--vv-shift); }
-html.season-wash[data-season] #sticky-group { background: var(--home-top); }
-html.season-wash[data-season] #sticky-group::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--season-wash) 0 0 / 100% 100lvh no-repeat, var(--home-top);
-  pointer-events: none;
-}
-/* 제목 표시줄(#app-header)도 sticky라 위쪽 안전 영역이 0인 열기에서는 iOS가 이 요소의 바탕색을 고를 수 있다. 바탕색은 홈의 맨 위 색으로 두고,
-   그라디언트는 묶음 안에서 제목 표시줄이 시작하는 자리(위쪽 안전 영역)만큼 올려 그려 묶음의 ::before와 이어지게 한다 */
-html.season-wash[data-season] #app-header {
-  background: var(--season-wash) 0 calc(-1 * env(safe-area-inset-top, 0px)) / 100% 100lvh no-repeat, var(--home-top);
-}
-/* 성서 목록의 탭 줄은 묶음 안에서 움직이지 않으므로 투명하게 두어 묶음의 ::before가 보이게 한다 */
-html.season-wash[data-season] #division-tabs-slot { background: transparent; }
-/* 전례독서의 탭 줄은 상단 바 묶음의 맨 아래라 아래 끝이 상단 바의 높이(--top-bar-h)에 있다. 작은 화면의 달력이 밀어 내면 그만큼(--drop-h) 더
-   내려가 묶음을 벗어난다. 그라디언트의 아래 끝을 그 자리에서 재어 맨 위를 화면 맨 위에 둔다 */
-html.season-wash[data-season] #lect-tabs-slot {
-  background: var(--season-wash) left 0 bottom calc(var(--top-bar-h, 0px) - 100lvh) / 100% 100lvh no-repeat, var(--bg);
-}
-@media not all and (min-width: 700px) and (min-height: 600px) {
-  html.season-wash[data-season].drop-push #lect-tabs-slot {
-    background-position: left 0 bottom calc(var(--top-bar-h, 0px) + var(--drop-h, 0px) - 100lvh);
-  }
-  /* 작은 화면의 내려오는 패널(장 고르기, 달력)과 그 뒤의 바탕. 위 끝(--drop-top)은 drop-panel.js `place`가 잰다. 이 변수는 세 조건이 모두
-     맞을 때만 그라디언트를 자리에 맞춘다: 요소에 .drop-panel(또는 .drop-backing) 클래스가 있고, `place`가 자리를 잡고, 작은 화면이다. 패널을
-     새로 만들면 바탕에 var(--drop-panel-bg, var(--bg))를 쓰고 세 조건을 따른다. 큰 화면의 패널이나 `place`를 쓰지 않는 패널은 여기서
-     따로 정해야 한다(이슈 #1011) */
-  html.season-wash[data-season] :is(.drop-panel, .drop-backing) {
-    --drop-panel-bg: var(--season-wash) 0 calc(-1 * var(--drop-top, 0px)) / 100% 100lvh no-repeat, var(--bg);
-  }
-}
-/* 장의 이중 번호 안내는 바탕을 가릴 까닭이 없다 */
-html.season-wash[data-season] .dual-numbering-note { background: transparent; }
-/* ── 고정 그라디언트 끝 ── */
 
 .home {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
@@ -8946,8 +8859,11 @@ body.verse-select-active .cite-chip {
   height: 1px;
   background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
 }
-#bookmark-drawer-title { flex: 1; min-width: 0; }
+/* The pin (ADR-097 §7) stands right after the title; the other buttons keep the head's right end. */
+#bookmark-drawer-title { flex: 0 1 auto; min-width: 0; }
+#bm-pin-btn[aria-pressed="true"] .bm-pin-head { fill: currentColor; }
 #bookmark-drawer-actions {
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -10507,6 +10423,43 @@ body.bm-select-active .bm-reading-folder a {
   :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .book-filter-closing) {
     animation: side-panel-out 1ms linear both;
   }
+}
+/* The tablet's bookmark popover (ADR-097 §7): the list under the element that opened it (overlay.js `placePopover` sets
+   `--popover-top` and `--popover-right`; without them it stands where a floating panel's top does), as wide as the panel and
+   as tall as the list, down to the panel's gap above the window's bottom edge. It covers nothing. It grows in from the
+   corner by its button as the popovers do, and fades out in the right panel's exit time (the same token, ADR-097 §11). */
+#bookmark-drawer.side-panel[data-side-mode="popover"] {
+  --popover-at: var(--popover-top, calc(var(--top-bar-h, 0px) + var(--side-panel-gap)));
+  top: var(--popover-at);
+  right: var(--popover-right, calc(var(--side-panel-gap) + env(safe-area-inset-right)));
+  bottom: auto;
+  height: auto;
+  max-height: calc(100dvh - var(--popover-at) - var(--side-panel-gap) - env(safe-area-inset-bottom));
+  transform-origin: top right;
+  /* A short list leaves the popover shorter than the 「더 보기」 menu hanging from its head: the menu reaches past its
+     bottom edge instead of being cut there. The list scrolls inside its own rounded box. */
+  overflow: visible;
+}
+#bookmark-drawer.side-panel[data-side-mode="popover"] > #bookmark-drawer-body {
+  border-radius: 0 0 var(--radius-modal) var(--radius-modal);
+}
+#bookmark-drawer.side-panel[data-side-mode="popover"]:not([hidden]) {
+  animation: popover-in var(--popover-in-duration) var(--popover-in-ease) both;
+}
+#bookmark-drawer.side-panel[data-side-mode="popover"].drawer-closing {
+  animation: bm-popover-out var(--side-panel-out-duration) var(--popover-out-ease) both;
+  pointer-events: none;
+}
+@keyframes bm-popover-out {
+  to { opacity: 0; scale: 0.97; }
+}
+/* A resize switched the panel to or from the popover: neither one's entry plays (overlay.js `side-panel-instant`). */
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel.side-panel-instant[data-side-mode]:not([hidden]) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #bookmark-drawer.side-panel[data-side-mode="popover"]:not([hidden]) { animation: none; }
+  #bookmark-drawer.side-panel[data-side-mode="popover"].drawer-closing { animation: bm-popover-out 1ms linear both; }
 }
 /* The head of a panel built in script (helpers.js `buildSidePanel`: the settings, the profile editor), as the sheets' heads
    (#cite-sheet-header). */
