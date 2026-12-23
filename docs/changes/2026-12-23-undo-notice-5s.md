@@ -1,4 +1,5 @@
 ---
+pr: 1036
 date: 2026-12-23
 branch: fix/undo-notice-5s-997
 title: "fix: 리본의 되돌리기 알림을 5초로"
