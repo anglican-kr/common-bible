@@ -3,8 +3,7 @@
 하단 탭 바와 오디오 바는 양 끝을 본문 글자가 시작하고 끝나는 선에 맞춘다(`--dock-left`, `--dock-right`,
 ADR-030 §1). 아래 안전 영역이 있는 휴대폰에서는 화면 끝에서 적어도 18px이다(`--dock-edge`, ADR-088 §7). 본문 칸이 안전 영역 밖에
 있으므로 막대도 그 밖에 있다. 알림 묶음과 북마크 시트는 가운데에 있어, 넓은 쪽 안전
-영역의 두 배를 뺀 폭 안에 있다. 가로의 오디오 바가 좁아 컨트롤이 다 들어가지 않으면 시간 표시를 숨긴다(ADR-030 §5 「가로
-모드」). 안전 영역은 Chromium의 개발자 프로토콜로 흉내 낸다(`conftest.emulate_side_safe_areas`). 실제 iPhone이 아니다.
+영역의 두 배를 뺀 폭 안에 있다. 가로의 오디오 바에는 재생 단추와 진행선만 있어 좁아도 숨기는 것이 없다(ADR-100 §1). 안전 영역은 Chromium의 개발자 프로토콜로 흉내 낸다(`conftest.emulate_side_safe_areas`). 실제 iPhone이 아니다.
 """
 import pytest
 
@@ -200,18 +199,15 @@ def test_phone_bookmark_sheet_is_the_reading_column_width(browser, viewport, ins
 
 
 @pytest.mark.only_browser("chromium")
-@pytest.mark.parametrize("viewport, inset, font, time_shown", [
-    # 탭이 셋(ADR-096 §6)이 되어 막대가 넓어졌다. 812px, 안전 영역 50px, 24px은 이제 시간까지 들어가, 숨기는 경우는 760px로 쟀다
-    ({"width": 760, "height": 375}, 50, 24, False),  # 안전 영역 때문에 좁아져 시간을 숨긴다. 전에는 속도 단추가 검색 원형에 겹쳤다
-    ({"width": 667, "height": 375}, 0, 18, True),    # 탭 셋
-    ({"width": 690, "height": 375}, 0, 18, True),
-    (LANDSCAPE_IPHONE, 62, 22, True),
-    (LANDSCAPE_IPHONE, 62, 16, True),                # 16px에서는 본문 칸이 640px이라 막대가 292px로 좁아진다
-], ids=["760px-50-24px", "667px-18px", "690px-18px", "874px-62-22px", "874px-62-16px"])
-def test_landscape_dock_audio_keeps_every_control(browser, viewport, inset, font, time_shown):
-    """가로의 오디오 바는 늘 독 줄에 있어, 재생 단추, 장 이름, 펼침 표시를 모두 바 안에 둔다. 폭이 모자라면 시간 표시를 숨겨 장
-    이름을 6rem 이상으로 둔다(설계 continuous-audio §4). 바는 검색 원형과 겹치지 않는다. 막대의 폭은 본문 글자의 폭에서 탭 바와 검색
-    원형을 뺀 나머지다(ADR-030 §1)."""
+@pytest.mark.parametrize("viewport, inset, font", [
+    ({"width": 667, "height": 375}, 0, 18),
+    ({"width": 760, "height": 375}, 50, 24),
+    (LANDSCAPE_IPHONE, 62, 16),                # 16px에서는 본문 칸이 640px이라 막대가 292px로 좁아진다
+    (LANDSCAPE_IPHONE, 62, 24),
+], ids=["667px-18px", "760px-50-24px", "874px-62-16px", "874px-62-24px"])
+def test_landscape_dock_audio_keeps_play_and_line(browser, viewport, inset, font):
+    """가로의 오디오 바는 늘 독 줄에 있고 재생 단추와 진행선만 둔다(ADR-100 §1). 둘 다 바 안에 있고, 바는 검색 원형과 겹치지
+    않는다. 막대의 폭은 본문 글자의 폭에서 탭 바와 검색 원형을 뺀 나머지다(ADR-030 §1)."""
     ctx = _ctx(browser, viewport, font)
     try:
         page = _with_audio(ctx)
@@ -219,61 +215,14 @@ def test_landscape_dock_audio_keeps_every_control(browser, viewport, inset, font
         page.goto(f"{BASE_URL}/gen/1")
         page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn", timeout=20_000)
         assert page.evaluate("() => document.documentElement.style.fontSize") == f"{font}px"
-        # The longest time a chapter shows (two-digit minutes) is wider than the readout's 5.5em minimum.
-        page.evaluate("() => { document.querySelector('#audio-bar .audio-time').textContent = '23:45 / 25:10'; }")
         page.wait_for_timeout(300)
-        fits = page.evaluate("""() => [...document.querySelectorAll('#audio-bar .audio-player, #audio-bar .audio-time')]
-          .every((e) => e.scrollWidth <= e.clientWidth + 1)""")
+        fits = page.evaluate("() => { const e = document.querySelector('#audio-bar .audio-player'); return e.scrollWidth <= e.clientWidth + 1; }")
         bar, search = _box(page, "#audio-bar"), _box(page, "#tab-search")
         assert fits, bar
         assert bar["right"] < search["left"], (bar, search)
-        for part in (".audio-play-btn", ".audio-title", ".audio-open-icon"):
+        for part in (".audio-play-btn", ".audio-line"):
             box = _box(page, f"#audio-bar {part}")
             assert box["display"] != "none" and box["width"] > 0 and box["left"] >= bar["left"] - 0.5 \
                 and box["right"] <= bar["right"] + 0.5, (part, box, bar)
-        assert (_box(page, "#audio-bar .audio-time")["display"] != "none") == time_shown
-        if time_shown:
-            assert _box(page, "#audio-bar .audio-title")["width"] >= 6 * font - 0.5
-    finally:
-        ctx.close()
-
-
-@pytest.mark.only_browser("chromium")
-@pytest.mark.parametrize("viewport, inset, font, time_shown, badge_shown", [
-    # 탭이 셋(ADR-096 §6)이 되어 막대가 넓어졌다. 숨기는 경우는 그만큼 좁은 화면으로 쟀다(2026-12-23)
-    ({"width": 812, "height": 375}, 50, 24, False, True),
-    ({"width": 740, "height": 375}, 44, 18, False, True),  # 타이머 표시가 없으면 시간을 보이는 폭이다
-    ({"width": 700, "height": 375}, 44, 24, False, False),  # 시간을 숨겨도 장 이름이 6rem보다 좁아져 타이머 표시도 숨긴다
-    ({"width": 760, "height": 375}, 50, 22, False, True),
-], ids=["812px-50-24px", "740px-44-18px", "700px-44-24px", "760px-50-22px"])
-def test_landscape_dock_audio_with_timer_drops_the_time_first(browser, viewport, inset, font, time_shown, badge_shown):
-    """타이머가 켜진 가로의 오디오 바는 펼침 표시 앞에 달과 남은 분을 보인다. 폭이 모자라면 시간, 타이머 표시 순서로 숨겨 장 이름을
-    6rem 이상으로 둔다(설계 continuous-audio §4). 표시는 가장 긴 「120분」이다."""
-    ctx = _ctx(browser, viewport, font)
-    try:
-        page = _with_audio(ctx)
-        emulate_side_safe_areas(page, inset, inset)
-        page.goto(f"{BASE_URL}/gen/1")
-        page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn", timeout=20_000)
-        page.evaluate("""() => {
-          document.querySelector('#audio-bar .audio-time').textContent = '23:45 / 25:10';
-          const badge = document.querySelector('#audio-bar .audio-timer-badge');
-          badge.hidden = false;
-          badge.querySelector('.audio-timer-badge-text').textContent = '120분';
-        }""")
-        page.wait_for_timeout(300)
-        fits = page.evaluate("""() => [...document.querySelectorAll('#audio-bar .audio-player, #audio-bar .audio-time')]
-          .every((e) => e.scrollWidth <= e.clientWidth + 1)""")
-        bar, search = _box(page, "#audio-bar"), _box(page, "#tab-search")
-        assert fits, bar
-        assert bar["right"] < search["left"], (bar, search)
-        shown = (".audio-play-btn", ".audio-title", ".audio-open-icon") + ((".audio-timer-badge",) if badge_shown else ())
-        for part in shown:
-            box = _box(page, f"#audio-bar {part}")
-            assert box["display"] != "none" and box["width"] > 0 and box["left"] >= bar["left"] - 0.5 \
-                and box["right"] <= bar["right"] + 0.5, (part, box, bar)
-        assert (_box(page, "#audio-bar .audio-time")["display"] != "none") == time_shown
-        assert (_box(page, "#audio-bar .audio-timer-badge")["display"] != "none") == badge_shown
-        assert _box(page, "#audio-bar .audio-title")["width"] >= 6 * font - 0.5
     finally:
         ctx.close()
