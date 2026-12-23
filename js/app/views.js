@@ -549,6 +549,24 @@ function setTitleWithChapterPicker(book, currentCh) {
   applyTitleCompactness();
 }
 
+/**
+ * 제목의 ‹ ›를 지금의 외경 설정으로 다시 만든다(ADR-099 §2). 다른 기기에서 받은 외경 설정이 책의 끝에서 넘어가는 책을 바꾼다. 본문은 다시 그리지
+ * 않는다. 바꾸는 단추에 포커스가 있었으면 새 단추로 옮긴다.
+ */
+function refreshChapterSteps() {
+  const t = chapterPicker?.target;
+  if (!t || !t.btn.isConnected) return;
+  for (const dir of /** @type {const} */ (["prev", "next"])) {
+    const old = $title.querySelector(`:scope > .title-step[data-dir="${dir}"]`);
+    if (!old) continue;
+    const focused = document.activeElement === old;
+    const fresh = buildChapterStep(dir, t.book, t.ch);
+    old.replaceWith(fresh);
+    if (focused && fresh instanceof HTMLElement) fresh.focus({ preventScroll: true });
+  }
+  applyTitleCompactness();
+}
+
 // 왼쪽과 오른쪽 화살표 키는 제목의 ‹ ›와 같다(ADR-099 §1). 글을 쓰는 칸, 화살표 키를 쓰는 위젯, 패널과 대화상자, 절 선택 모드, 다른 키와 함께
 // 누른 때는 듣지 않는다. 본문과 상단 바에서 누른 키만 듣는다. 시트나 떠 있는 패널 안의 키는 그 화면의 것이다.
 /** @param {KeyboardEvent} e */
@@ -2698,6 +2716,7 @@ window.appViewsRouting = appViewsRouting;
 
 window.setTitle = setTitle;
 window.setTitleWithChapterPicker = setTitleWithChapterPicker;
+window.refreshChapterSteps = refreshChapterSteps;   // routing.js — a synced 외경 setting changes the ‹ › targets (ADR-099 §2)
 window.buildDivisionTabs = buildDivisionTabs;
 window.divisionLabels = divisionLabels;
 window.divisionOrder = divisionOrder;

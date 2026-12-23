@@ -844,17 +844,20 @@ def test_synced_setting_redraws_only_the_view_it_changes(browser, fake_drive, fa
         page_b.wait_for_selector(tab, state="detached")
         page_b.wait_for_selector(".settings-popover:not([hidden])")
         from_a("window.appStorage.saveBookOrder('canonical')")
-        page_b.wait_for_selector(tab)
+        page_b.wait_for_selector(tab, state="attached")   # 큰 화면은 구분 탭을 숨기고 묶음으로 보인다(ADR-099 §5)
 
         # 성서 목록 — 외경이 구약에 들어가면 외경 탭이 없어지고 그 주소는 구약으로 옮긴다
         go("/deuterocanon", ".book-list")
         from_a("window.appStorage.saveBookOrder('vulgate')")
         page_b.wait_for_function("() => location.pathname === '/old_testament'")
 
-        # 장 화면은 외경 값을 쓰지 않아 다시 그리지 않는다
-        go("/john/3", ".chapter-text")
+        # 장 화면은 본문을 다시 그리지 않고 제목의 ‹ ›만 외경의 차례로 고친다(ADR-099 §2). 구약에 포함이면 토비트 1장의 이전은 느헤미야 13장,
+        # 따로 보이기면 말라기 3장이다
+        go("/tob/1", ".chapter-text")
+        assert page_b.get_attribute('#page-title .title-step[data-dir="prev"]', "href") == "/neh/13"
         from_a("window.appStorage.saveBookOrder('canonical')")
         assert page_b.evaluate("() => localStorage.getItem('bible-book-order')") == "canonical"
+        page_b.wait_for_selector('#page-title .title-step[data-dir="prev"][href="/mal/3"]')
         assert page_b.locator(".chapter-text[data-keep='1']").count() == 1
     finally:
         page_a.context.close()

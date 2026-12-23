@@ -10742,9 +10742,10 @@ a.title-step:focus-visible { background: var(--bg-card); }
   /* ‹의 누르는 영역이 꺾쇠 뒤의 여백과 겹쳐 제목에 붙어 보인다. 위에 두어 누르는 영역을 지킨다 */
   #page-title > .title-picker-btn + .title-pick-chips + .title-step { margin-inline-start: -6px; }
 }
-/* 큰 화면: 장 끝의 링크를 두지 않는다. 제목 줄의 ‹ ›가 늘 보인다(ADR-099 §1) */
+/* 큰 화면: 장 끝의 링크를 보이지 않는다. 제목 줄의 ‹ ›가 늘 보인다(ADR-099 §1). 자리는 남겨, 본문의 끝 아래 여백이 휴대폰과 같다(마지막 절을
+   골라도 절 선택 바가 절을 덮지 않게 스크롤할 자리가 있다). 숨긴 링크는 포커스와 스크린 리더에서도 빠진다 */
 @media (min-width: 700px) and (min-height: 600px) {
-  #app > .chapter-nav { display: none; }
+  #app > .chapter-nav { visibility: hidden; }
 }
 
 /* ── 장 고르기 패널의 책의 격자(ADR-099 §3) ──

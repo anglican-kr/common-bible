@@ -679,6 +679,11 @@ let _drawnWith = drawnSettings();
  */
 function redrawIfSyncedSettingsChanged() {
   const here = parsePath();
+  // 장 화면의 ‹ ›는 외경의 차례를 따른다(ADR-099 §2). 본문은 그대로이니 다시 그리지 않고 제목의 두 단추만 고친다
+  if ((here.view === "chapter" || here.view === "prologue") && loadBookOrder() !== _drawnWith.bookOrder) {
+    _drawnWith = { ..._drawnWith, bookOrder: loadBookOrder() };
+    window.refreshChapterSteps?.();
+  }
   const parishChanged = loadParish() !== _drawnWith.parish;
   const changed = here.view === "lectionary" || (here.view === "calendar" && here.mode === "list")   // 목록 줄도 전례독서 목록의 글을 싣는다
     ? loadLectionaryAltShow() !== _drawnWith.altShow || parishChanged || loadBaptismalSaint() !== _drawnWith.saint
