@@ -468,9 +468,9 @@ test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리�
   }
 });
 
-// 큰 화면의 오디오 바는 본문 아래에 고정되는(sticky, bottom: 0) 막대라, 상단 바처럼 고정 자리(bottom)를 그 길이만큼 내린다.
-// 옮기기(translate)는 본문 끝까지 스크롤해 제자리에 있을 때도 내려 버린다. 빠지면 iPad에서 오디오 바가 화면 가운데로 올라간다(사용자 보고 2026-12-02).
-test("style.css: 큰 화면의 오디오 바는 어긋난 동안 아래 고정 자리를 그 길이만큼 내리고, 옮기지 않는다", () => {
+// 큰 화면의 플레이어(ADR-100)는 고정 위치다. 화면 아래에 있으면 하단 막대처럼, 상단 바 아래에 자리를 잡았으면 상단 바처럼 옮긴다.
+// 빠지면 iPad에서 플레이어가 화면 가운데로 올라간다(옛 오디오 바의 사용자 보고 2026-12-02, known-issues §88).
+test("style.css: 큰 화면의 플레이어는 어긋난 동안 처음 자리에서는 아래 값으로, 위로 옮기거나 붙였으면 상단 바의 값으로 옮긴다", () => {
   const css = fs.readFileSync(path.resolve(__dirname, "../../css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   /** Bodies of the top-level @media blocks whose condition is exactly `cond`. */
   const mediaBodies = (cond) => {
@@ -490,12 +490,19 @@ test("style.css: 큰 화면의 오디오 바는 어긋난 동안 아래 고정 �
     }
     return bodies;
   };
-  const rulesIn = (body) => [...body.matchAll(/([^{}]*html\.vv-shifted[^{}]*)\{([^{}]*)\}/g)]
-    .filter((m) => m[1].split(",").some((sel) => sel.trim() === "html.vv-shifted #audio-bar"))
+  const rulesIn = (selector) => (body) => [...body.matchAll(/([^{}]*html\.vv-shifted[^{}]*)\{([^{}]*)\}/g)]
+    .filter((m) => m[1].split(",").some((sel) => sel.trim() === `html.vv-shifted ${selector}`))
     .map((m) => m[2].replace(/\s+/g, " "));
-  const large = mediaBodies("(min-width: 700px) and (min-height: 600px)").flatMap(rulesIn);
-  assert.ok(large.some((d) => /bottom: calc\(-1 \* var\(--vv-bottom-shift\)\)/.test(d)), "large-screen #audio-bar bottom");
-  assert.ok(!large.some((d) => /translate:/.test(d)), "large-screen #audio-bar must not translate");
+  const large = (selector) => mediaBodies("(min-width: 700px) and (min-height: 600px)").flatMap(rulesIn(selector));
+  // 처음 자리(화면 아래 가운데, 가운데 맞춤의 -50%)와 mp3 안내는 하단 막대처럼 아래 값으로 옮긴다
+  for (const sel of ['#audio-sheet[data-place="float"]:not([data-at])', "#audio-bar"]) {
+    assert.ok(large(sel).some((d) => /translate: -50% var\(--vv-bottom-shift\)/.test(d)), sel);
+  }
+  // 위로 옮긴 바(가운데 맞춤), 옮긴 자리와 붙인 패널은 상단 바 아래에 자리를 잡으므로 상단 바의 값으로 옮긴다
+  assert.ok(large('#audio-sheet[data-place="float"][data-at="top"]').some((d) => /translate: -50% var\(--vv-shift\)/.test(d)), "top");
+  for (const sel of ['#audio-sheet[data-place="float"][data-at="free"]', '#audio-sheet[data-place="dock"]']) {
+    assert.ok(large(sel).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), sel);
+  }
 });
 
 // ── pageUnderStatusBar · statusBarAction (STATUS_BAR_BLUR, sliced out and run alone) ──────

@@ -395,7 +395,7 @@ def test_profile_menu_opens_settings_in_the_home_tab_without_the_removed_rows(br
         link.click()
         page.wait_for_url(f"{BASE_URL}/settings")
         page.wait_for_selector("#tab-bar [data-tab='home'][aria-current='page']")
-        page.get_by_role("switch", name="절기 바탕색").wait_for()
+        page.get_by_role("switch", name="절기에 맞춰 바탕색 적용").wait_for()
         assert page.get_by_text("시작 화면", exact=True).count() == 0
         assert page.get_by_text("읽던 페이지에서 시작", exact=True).count() == 0
         assert page.get_by_role("switch", name="읽던 페이지에서 시작").count() == 0

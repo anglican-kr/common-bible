@@ -136,6 +136,11 @@ def test_delete_confirm_focuses_cancel_and_notice_hides_it(browser):
         ctx.close()
 
 
+def _settled(page, selector):
+    """큰 화면의 창은 커지며 나타난다(ADR-097 §11). 크기와 자리는 그 움직임이 끝난 뒤에 잰다."""
+    page.evaluate("(s) => Promise.all(document.querySelector(s).getAnimations().map((a) => a.finished))", selector)
+
+
 def _desktop(browser, size=None):
     ctx = browser.new_context(viewport=size or {"width": 1280, "height": 800})
     ctx.add_init_script(CLEAR_APP_STORAGE)
@@ -151,6 +156,7 @@ def test_large_screen_puts_the_buttons_in_one_row_main_action_last(browser, dial
     ctx, page = _desktop(browser)
     try:
         page.evaluate(SHOW, dialog)
+        _settled(page, f"#{dialog}")
         _row_checks(page, dialog)
         page.evaluate(HIDE, dialog)
     finally:
@@ -164,6 +170,7 @@ def test_large_screen_logout_dialog_width_focus_and_tab_order(browser):
     try:
         page.evaluate("() => openDriveDisconnectModal()")
         page.wait_for_selector("#drive-disconnect-modal:not([hidden])")
+        _settled(page, "#drive-disconnect-modal")
         box = page.locator("#drive-disconnect-modal").bounding_box()
         assert abs(box["width"] - 26 * 18) <= 1, box
         assert abs((box["x"] + box["width"] / 2) - 640) <= 1, box
@@ -247,6 +254,7 @@ def _open_input_dialog(page, which):
         page.evaluate("async () => { const m = await import('/js/app/bookmark-modals.js'); m.openNewFolderModal(); }")
     modal, focus, _ = INPUT_DIALOGS[which]
     page.wait_for_selector(f"#{modal}:not([hidden])")
+    _settled(page, f"#{modal}")
     page.wait_for_function(f"() => document.activeElement?.id === '{focus}'")
 
 

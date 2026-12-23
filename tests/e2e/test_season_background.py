@@ -1,4 +1,4 @@
-"""E2E: 절기 바탕색(ADR-088) — 절기마다의 바탕과 theme-color, 설정 「절기 바탕색」, 다시 열 때의 시작 화면 색, 앱을 켜 둔 채 절기가 바뀐 날,
+"""E2E: 절기 바탕색(ADR-088) — 절기마다의 바탕과 theme-color, 설정 「절기에 맞춰 바탕색 적용」, 다시 열 때의 시작 화면 색, 앱을 켜 둔 채 절기가 바뀐 날,
 시트와 팝오버의 바탕(이슈 #1037), 없앤 설정 「색상」의 저장된 값, 홈의 상태 표시줄 자리가 될 수 있는 색(이슈 #1024)과 시작할 때 theme-color의 차례.
 
 색 값은 css/style.css와 DESIGN.md §2의 표다. 대비와 두 곳의 값이 같은지는 tests/unit/style.test.js가 본다.
@@ -49,7 +49,7 @@ def _expect(look, season, color):
     assert look == {"season": season, "bg": color, "header": color, "metas": [color, color]}
 
 
-# 고정 그라디언트(이슈 #1049)을 깔지 않는 화면. 바탕, 제목 표시줄, theme-color가 절기의 옅은 색 한 가지다
+# 고정 그라디언트(이슈 #1049)를 깔지 않는 화면. 바탕, 제목 표시줄, theme-color가 절기의 옅은 색 한 가지다
 FLAT = "/calendar"
 
 
@@ -73,9 +73,9 @@ def test_switch_turns_the_season_off_and_the_choice_stays(browser):
     try:
         _open(page, "2026-12-22", "/settings")
         page.wait_for_function("() => localStorage.getItem('bible-launch-palette') !== null")
-        switch = page.get_by_role("switch", name="절기 바탕색")
+        switch = page.get_by_role("switch", name="절기에 맞춰 바탕색 적용")
         assert switch.is_checked()
-        page.get_by_text("절기 바탕색", exact=True).click()
+        page.get_by_text("절기에 맞춰 바탕색 적용", exact=True).click()
         assert not switch.is_checked()
         _expect(page.evaluate(_LOOK), None, PAPER["light"])
         # 저장한 시작 화면의 색을 바로 지운다. 나중에 지우면 그 전에 닫은 앱이 다음에 절기의 색으로 시작한다
@@ -83,7 +83,7 @@ def test_switch_turns_the_season_off_and_the_choice_stays(browser):
         _open(page, "2026-12-22", "/john/3")
         _expect(page.evaluate(_LOOK), None, PAPER["light"])
         _open(page, "2026-12-22", "/settings")
-        page.get_by_text("절기 바탕색", exact=True).click()
+        page.get_by_text("절기에 맞춰 바탕색 적용", exact=True).click()
         _expect(page.evaluate(_LOOK), "advent", "#f1eff4")
     finally:
         ctx.close()
@@ -160,7 +160,7 @@ _SURFACE = """(sel) => {
 @pytest.mark.parametrize("season_bg", [True, False])
 def test_sheets_take_the_season_background(browser, scheme, season_bg):
     """휴대폰에서 화면 아래에서 올라오는 시트(인용된 구절, 북마크, 플레이어, 「절기에 맞는 다른 글」, 책 선택)의 바탕은 그 절기의 바탕색이다.
-    설정 「절기 바탕색」을 끄면 종이 색이다. 시트 안의 --bg도 같은 색이다(이슈 #1037, ADR-088 §1)."""
+    설정 「절기에 맞춰 바탕색 적용」을 끄면 종이 색이다. 시트 안의 --bg도 같은 색이다(이슈 #1037, ADR-088 §1)."""
     ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True, service_workers="block")
     ctx.add_init_script(_STUB_AUDIO)
     if not season_bg:
@@ -201,19 +201,16 @@ def test_sheets_take_the_season_background(browser, scheme, season_bg):
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_large_screen_player_sheet_is_a_floating_panel(browser, scheme):
-    """큰 화면의 플레이어 시트는 떠 있는 오른쪽 패널과 같은 바탕이다. 라이트는 절기의 바탕색, 다크는 그 색에 흰색 10%다(이슈 #1037,
-    ADR-097 §3)."""
+    """큰 화면의 플레이어는 떠 있는 오른쪽 패널과 같은 바탕이다. 라이트는 절기의 바탕색, 다크는 그 색에 흰색 10%다(이슈 #1037,
+    ADR-097 §3, ADR-100 §4). 장을 열면 떠 있고(ADR-100 §2), 북마크 패널을 열어도 닫히지 않는다(ADR-100 §6)."""
     ctx = _context(browser, scheme, viewport={"width": 1280, "height": 800}, service_workers="block")
     ctx.add_init_script(_STUB_AUDIO)
     page = ctx.new_page()
     look = "(sel) => [getComputedStyle(document.querySelector(sel)).backgroundColor, getComputedStyle(document.querySelector(sel)).getPropertyValue('--bg').trim()]"
     try:
         _open(page, "2026-12-22", "/matt/16")
-        page.locator("#audio-bar .audio-open-btn").click()
-        page.locator("#audio-sheet:not([hidden])").wait_for()
+        page.locator("#audio-sheet[data-place]:not([hidden])").wait_for()
         player = page.evaluate(look, "#audio-sheet")
-        page.locator("#audio-sheet-close").click()
-        page.locator("#audio-sheet").wait_for(state="hidden")
         page.evaluate("() => window.openBookmarkDrawer(null, null)")
         page.locator("#bookmark-drawer[data-side-mode]").wait_for()
         assert player == page.evaluate(look, "#bookmark-drawer")
@@ -374,7 +371,7 @@ def test_home_status_bar_candidates_are_the_home_top(browser, day, season, light
 
 
 def test_home_status_bar_candidates_with_the_season_background_off(browser):
-    """설정 「절기 바탕색」을 끄면 홈에서도 모두 종이 색이다(ADR-088 §3)."""
+    """설정 「절기에 맞춰 바탕색 적용」을 끄면 홈에서도 모두 종이 색이다(ADR-088 §3)."""
     ctx = _context(browser, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
     ctx.add_init_script("localStorage.setItem('bible-season-bg', 'false');")
     page = ctx.new_page()

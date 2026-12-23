@@ -862,7 +862,7 @@ def test_synced_setting_redraws_only_the_view_it_changes(browser, fake_drive, fa
 
 
 def test_synced_settings_show_in_the_open_settings_screen(browser, fake_drive, fake_oauth):
-    """설정 화면을 연 동안 다른 기기에서 바꾼 테마와 절기 바탕색을 받으면, 화면과 함께 고른 표시와 스위치도 바뀐다."""
+    """설정 화면을 연 동안 다른 기기에서 바꾼 테마와 「절기에 맞춰 바탕색 적용」을 받으면, 화면과 함께 고른 표시와 스위치도 바뀐다."""
     fake_drive.reset()
     page_a = _make_page(browser, fake_drive, fake_oauth)
     page_b = _make_page(browser, fake_drive, fake_oauth, viewport={"width": 390, "height": 844})
@@ -872,7 +872,7 @@ def test_synced_settings_show_in_the_open_settings_screen(browser, fake_drive, f
             _enable_sync(page)
             _wait_idle(page)
         page_b.evaluate("() => window.navigate('/settings')")
-        switch = page_b.locator(".settings-view").get_by_role("switch", name="절기 바탕색")
+        switch = page_b.locator(".settings-view").get_by_role("switch", name="절기에 맞춰 바탕색 적용")
         dark = page_b.locator(".settings-view").get_by_role("button", name="다크")
         assert switch.is_checked() and dark.get_attribute("aria-pressed") == "false"
         page_a.evaluate("() => { window.appStorage.saveSeasonBg(false); window.appStorage.saveTheme('dark'); }")
@@ -1802,7 +1802,7 @@ def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
         page.wait_for_function("() => window.syncDebugLog.dump().includes('EMAIL_FETCHED')", timeout=5_000)
 
         open_settings(page)
-        info_btn = page.get_by_role("button", name="백업 및 동기화 안내", exact=True)   # 소속교회에도 ⓘ 단추가 있고, 닫기 단추는 「…안내 닫기」다(ADR-041 §7)
+        info_btn = page.get_by_role("button", name="백업 및 동기화 안내", exact=True)   # 소속교회에도 ⓘ 단추가 있다(ADR-041 §7)
         info_btn.click()
         info_row = page.locator(f"#{info_btn.get_attribute('aria-controls')}")
         info_row.wait_for()

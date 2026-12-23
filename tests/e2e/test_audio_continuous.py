@@ -264,15 +264,15 @@ def test_시트를_연_채_장이_끝나면_시트는_열린_채_다음_장을_�
     _wait_path(page, "/gen/2")
     assert _is_visible(page, "#audio-sheet")
     expect(page.locator("#audio-sheet-title")).to_have_text("창세기 2장")
-    expect(page.locator(".audio-title")).to_have_text("창세기 2장")
+    expect(page.locator("#audio-bar .audio-open-btn")).to_have_attribute("aria-label", re.compile("^플레이어 열기, 창세기 2장, "))
     ctx.close()
 
 
 def test_다른_화면으로_가면_시트가_닫힌다(browser):
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     open_player_sheet(page)
-    # The tab bar on the small layout, the top bar's tab on the large one: the same click handler (tabbar.js).
-    page.locator("#tab-bar [data-tab='home']:visible, #header-home:visible").first.click()
+    # The phone's sheet covers the tab bar: the press is sent to the home tab (its click handler, tabbar.js).
+    page.locator("#tab-bar [data-tab='home']").dispatch_event("click")
     page.wait_for_function("() => document.getElementById('audio-sheet').hidden === true", timeout=3000)
     page.wait_for_function("() => document.getElementById('audio-bar').hidden === true", timeout=3000)
     ctx.close()
@@ -546,7 +546,9 @@ def _lock_title(page):
 def test_잠금_화면에_장_이름을_보인다(browser):
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO + _FAKE_MEDIA_SESSION)
     assert _lock_title(page) == "창세기 1장"
-    assert page.evaluate("() => window.__fakeMediaSession.metadata.artist") == "Via Media"
+    # 장 이름 아래 줄은 번역의 이름, 앨범 줄은 앱의 이름이다(ADR-100 §8)
+    assert page.evaluate("() => window.__fakeMediaSession.metadata.artist") == "공동번역성서"
+    assert page.evaluate("() => window.__fakeMediaSession.metadata.album") == "Via Media"
     ctx.close()
 
 
@@ -772,7 +774,7 @@ def test_재생_기록은_살아_있는_앞_페이지가_새_페이지의_줄을
 
 @pytest.mark.parametrize("shortcuts", [True, False])
 def test_스페이스_키의_재생은_키보드_단축키_설정을_따른다(browser, shortcuts):
-    """스페이스 키로 재생하는 것은 글자 키 하나로 된 단축키다. 설정 「키보드 단축키」를 끄면 동작하지 않는다(ADR-091 §8, WCAG 2.1.4)."""
+    """스페이스 키로 재생하는 것은 글자 키 하나로 된 단축키다. 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」을 끄면 동작하지 않는다(ADR-091 §8, WCAG 2.1.4)."""
     off = "" if shortcuts else "\nlocalStorage.setItem('bible-key-shortcuts', '0');"
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO + off)
     page.evaluate(_NATURAL_PLAYER)

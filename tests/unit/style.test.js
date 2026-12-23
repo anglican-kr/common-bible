@@ -39,7 +39,7 @@ function tokens(source, selector) {
 const TOP = topLevel(CSS);
 const LIGHT = tokens(TOP, ":root");
 const DARK = { ...LIGHT, ...tokens(TOP, '[data-theme="dark"]') };
-/** The tokens of a theme in a season; no season is 「절기 바탕색」 off. */
+/** The tokens of a theme in a season; no season is 「절기에 맞춰 바탕색 적용」 off. */
 function palette(dark, season) {
   const t = { ...(dark ? DARK : LIGHT) };
   if (season) Object.assign(t, tokens(TOP, `${dark ? '[data-theme="dark"]' : ""}[data-season="${season}"]`));

@@ -494,7 +494,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       // first/last stop lets Tab leave the dialog or makes the wrap-around focus() a no-op.
       const focusable = Array.from(/** @type {NodeListOf<HTMLElement>} */ (
         container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
-      )).filter((node) => node.getClientRects().length > 0 && !node.closest("[inert]"));
+      // A `hidden` overlay fading out on the large layout is still drawn for a moment (ADR-097 §11): not a stop either.
+      )).filter((node) => node.getClientRects().length > 0 && !node.closest("[inert], [hidden]"));
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
@@ -586,8 +587,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     chapterNext: "M18 5.5v13M6 5.5v13L15.5 12z",
     // Crescent moon — the timer (the bar's badge and the sheet's timer tile).
     moon: "M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z",
-    // Up chevron — the audio bar's sign that it opens the player sheet.
-    chevronUp: "m6 15 6-6 6 6",
+    // Headphones — the large layout's title row button that shows and hides the player (ADR-100 §2).
+    headphones: "M4 15.5V12a8 8 0 0 1 16 0v3.5M4 15.5a1.5 1.5 0 0 1 1.5-1.5H7a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5.5A1.5 1.5 0 0 1 4 18.5zM20 15.5a1.5 1.5 0 0 0-1.5-1.5H17a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h1.5a1.5 1.5 0 0 0 1.5-1.5z",
   });
 
   /**
@@ -797,7 +798,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     // on a `"` or `\` in a key; colons and Hangul are fine either way).
     // Only rendered elements: a hidden overlay can carry the same key (the date picker's links share the title
     // button's key), and focus() on an element with no boxes does nothing — focus would stay on body.
-    const tagged = Array.from(document.querySelectorAll("[data-focus-key]")).filter((n) => n.getClientRects().length > 0);
+    // A `hidden` one fading out on the large layout still has boxes for a moment (ADR-097 §11).
+    const tagged = Array.from(document.querySelectorAll("[data-focus-key]")).filter((n) => n.getClientRects().length > 0 && !n.closest("[hidden]"));
     const find = (/** @type {string} */ key) =>
       tagged.find((n) => n instanceof HTMLElement && n.dataset.focusKey === key) || null;
     const target = find(spot.key) || (spot.fallback ? find(spot.fallback) : null);

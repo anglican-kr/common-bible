@@ -68,6 +68,8 @@ const $searchBar = _$("search-bar");
 let _scrollTrackCleanup = null;
 /** Runs a scroll-stop still waiting on its timer now, and keeps tracking. @type {(() => void) | null} */
 let _scrollTrackFlush = null;
+/** The views read beside a docked right panel, whose reading column stands nearer the panel (`<html class="reading-view">`). */
+const READING_VIEWS = new Set(["chapter", "prologue", "bookmark-read", "lectionary"]);
 /** Whether `<html>` carries `home-view` (setHomeView). */
 let _homeShown = false;
 /** Whether `<html>` carries `season-wash` (setHomeView). */
@@ -79,7 +81,7 @@ let _washShown = false;
 const SEASON_WASH_VIEWS = new Set(["division", "chapters", "chapter", "prologue", "lectionary"]);
 
 /**
- * 홈의 모습(`<html class="home-view">`, ADR-090 §5)과 고정 그라디언트(`season-wash`, 이슈 #1049)을 켜고 끈다. 바뀔 때만 `theme-color`를
+ * 홈의 모습(`<html class="home-view">`, ADR-090 §5)과 고정 그라디언트(`season-wash`, 이슈 #1049)를 켜고 끈다. 바뀔 때만 `theme-color`를
  * 다시 맞춘다. 두 클래스를 같은 때에 바꿔, 상태 표시줄 자리의 색이 한 박자 늦게 바뀌지 않는다.
  * @param {boolean} on  홈인가
  * @param {string | null} [view]  그리는 화면(`Route`의 `view`). 없으면 고정 그라디언트를 거둔다
@@ -763,6 +765,9 @@ async function route(opts) {
   holdDivisionUnderline(target.view === "division");
   // 홈은 제목 표시줄과 바탕, `theme-color`가 다르다(ADR-090 §5, ADR-088 §2, §8). 그리기를 기다리지 않고 바로 바꾼다
   setHomeView(target.view === "home", target.view);
+  // 본문을 읽는 화면은 두 열에서 읽기 칸을 패널 쪽에 둔다(ADR-097 §4). 그리기를 기다리지 않고 주소로 정한다. 내용(`:has()`)으로 정하면 새 장을 받는
+  // 동안의 「불러오는 중」 화면이 가운데로 갔다가 돌아왔다
+  document.documentElement.classList.toggle("reading-view", READING_VIEWS.has(target.view));
   // 성서 목록의 모습(제목 줄 없음, 상단 바의 북마크 목록 단추, ADR-097 §2)은 그 화면이 그릴 때 다시 붙인다(views.js `commitBookListTitle`)
   document.documentElement.classList.remove("book-list-view");
   document.getElementById("header-list-slot")?.replaceChildren();

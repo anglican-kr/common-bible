@@ -37,7 +37,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const FONT_SIZE_KEY = "bible-font-size";
   const THEME_KEY = "bible-theme";
   const BOOK_ORDER_KEY = "bible-book-order";
-  // 설정 「절기 바탕색」(ADR-088 §3). "1"/"0" 또는 sync가 쓰는 "true"/"false". 키가 없으면 켬이다
+  // 설정 「절기에 맞춰 바탕색 적용」(ADR-088 §3). "1"/"0" 또는 sync가 쓰는 "true"/"false". 키가 없으면 켬이다
   const SEASON_BG_KEY = "bible-season-bg";
   // 다음에 열 때 시작 화면을 칠할 색(ADR-088 §8). settings-ui.js가 적고 js/pre-fetch.js가 첫 화면을 그리기 전에 읽는다. 로컬 전용
   const LAUNCH_PALETTE_KEY = "bible-launch-palette";
@@ -48,6 +48,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 장이 끝나면 다음 장을 이어서 재생할지. 기본은 켬이다(ADR-073 §1). "1"/"0" 또는 sync가 쓰는 "true"/"false"
   const AUDIO_CONTINUOUS_KEY = "bible-audio-continuous";
   const AUDIO_POS_KEY = "bible-audio-pos";
+  // 큰 화면의 플레이어(ADR-100 §2, §5, §6): 숨겼는지, PC에 붙였는지, 옮긴 자리. 기기마다 창이 달라 동기화하지 않는다. 로컬 전용
+  const AUDIO_PLAYER_KEY = "bible-audio-player";
   const AUDIO_HEARD_KEY = "bible-audio-heard"; // heard ranges per chapter; not synced (설계 reading-progress §5)
   const BOOKMARK_KEY = "bible-bookmarks";
   const INSTALL_NUDGE_KEY = "bible-install-nudge";
@@ -75,7 +77,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 설정 「디버그 모드」(ADR-077 §1). "1"은 켬, "0"은 끔이다. 키가 없으면 dev 호스트는 켬, 운영은 끔이다. 기기마다 따로라
   // 동기화하지 않는다. 바뀌면 같은 탭에는 `debug-setting` 이벤트로, 다른 탭에는 storage 이벤트로 알린다(`watchDebug`).
   const DEBUG_KEY = "bible-debug";
-  // 설정 「키보드 단축키」(ADR-091 §8, WCAG 2.1.4). 처음에는 켬이라 키가 없고, 끄면 "0"을 둔다. 기기마다 따로라 동기화하지 않는다.
+  // 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」(ADR-091 §8, WCAG 2.1.4). 처음에는 켬이라 키가 없고, 끄면 "0"을 둔다. 기기마다 따로라 동기화하지 않는다.
   const KEY_SHORTCUTS_KEY = "bible-key-shortcuts";
   // 소속교회(ADR-041 §6, §8). 값은 데이터 본당 표의 교회 식별자(`church_id`, 무작위 6자)이고 빈 문자열은 선택 안 함이다.
   // 해제도 빈 문자열로 저장한다. 동기화가 기기에 쓸 때 `null`은 건너뛰어(`applyToLegacyKeys`) 해제가 다른 기기로 가지 않는다.
@@ -344,6 +346,36 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
       window.syncStoreV2?.saveSetting("audioContinuous", on);
       if (window.driveSync) window.driveSync.scheduleUpload();
     } catch (_) {}
+  }
+
+  // ── The large layout's player (ADR-100) ──
+
+  /**
+   * Read the large layout's player state: hidden, docked on the PC, and where it was moved (`at`: "top", or the floating
+   * bar's centre as fractions of the window). Anything unreadable falls back to the start: shown, floating, in its
+   * first place.
+   * @returns {import("../types.js").AudioPlayerPrefs}
+   */
+  function loadAudioPlayerPrefs() {
+    /** @type {import("../types.js").AudioPlayerPrefs} */
+    const prefs = { hidden: false, docked: false, at: null };
+    try {
+      const raw = JSON.parse(localStorage.getItem(AUDIO_PLAYER_KEY) ?? "null");
+      if (!raw || typeof raw !== "object") return prefs;
+      prefs.hidden = raw.hidden === true;
+      prefs.docked = raw.docked === true;
+      const at = raw.at;
+      if (at === "top") prefs.at = "top";
+      else if (at && typeof at === "object" && Number.isFinite(at.x) && Number.isFinite(at.y)) {
+        prefs.at = { x: Math.min(1, Math.max(0, at.x)), y: Math.min(1, Math.max(0, at.y)) };
+      }
+    } catch { /* unreadable: the start */ }
+    return prefs;
+  }
+
+  /** @param {import("../types.js").AudioPlayerPrefs} prefs */
+  function saveAudioPlayerPrefs(prefs) {
+    try { localStorage.setItem(AUDIO_PLAYER_KEY, JSON.stringify(prefs)); } catch { /* storage blocked: kept until reload */ }
   }
 
   // ── Font size ──
@@ -685,7 +717,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
-   * 설정 「키보드 단축키」(ADR-091 §8). 글자 키 하나로 된 단축키(「/」, 「?」, 오디오의 Space)가 모두 이 값을 읽는다. 처음에는
+   * 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」(ADR-091 §8). 글자 키 하나로 된 단축키(「/」, 「?」, 오디오의 Space)가 모두 이 값을 읽는다. 처음에는
    * 켬이고, 저장값이 정확히 "0"일 때만 끔이다. 읽기에 실패하면 켬으로 본다.
    * @returns {boolean}
    */
@@ -698,7 +730,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
-   * Whether a keydown may run a single-key shortcut (ADR-091 §8): the 「키보드 단축키」 setting is on, and the key is
+   * Whether a keydown may run a single-key shortcut (ADR-091 §8): the 「‘/’와 ‘?’로 검색, 스페이스 재생」 setting is on, and the key is
    * pressed alone — not with Ctrl, Alt or Meta, not while composing Hangul, and not already taken by another handler.
    * Every single-key shortcut asks this; each caller still decides which focus targets type the key instead.
    * @param {KeyboardEvent} e
@@ -961,6 +993,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadCiteShow, saveCiteShow,
     loadAudioShow, saveAudioShow,
     loadAudioContinuous, saveAudioContinuous,
+    loadAudioPlayerPrefs, saveAudioPlayerPrefs,
     loadFontSize, saveFontSize,
     loadSeasonBg, saveSeasonBg, saveLaunchPalette,
     loadTheme, saveTheme,

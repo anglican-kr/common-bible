@@ -10,7 +10,7 @@ timeupdate·ended 테스트는 JS evaluate로 이벤트를 직접 dispatch한다
 from playwright.sync_api import expect
 
 from .conftest import CLEAR_APP_STORAGE
-from .test_audio import open_player_sheet
+from .test_audio import PHONE, open_player_sheet
 
 BASE = "http://localhost:8080"
 
@@ -69,7 +69,7 @@ _SUPPRESS_AUDIO_ERROR = """
 
 
 def _open(browser):
-    ctx = browser.new_context()
+    ctx = browser.new_context(viewport=PHONE)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.add_init_script(_AUDIO_MOCK)
     ctx.add_init_script(_SUPPRESS_AUDIO_ERROR)

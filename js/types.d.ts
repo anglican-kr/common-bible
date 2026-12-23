@@ -85,6 +85,12 @@ export type OfficeCanticles = "printed" | "weekly";
  * 이름(`Intl.DateTimeFormat().resolvedOptions().timeZone`)이다.
  */
 export interface SunsetPlace { lat: number; lon: number; zone: string; }
+
+/**
+ * The large layout's player (ADR-100, storage.js `bible-audio-player`): hidden, docked on the PC's right edge, and where
+ * the floating bar was moved — "top" on a tablet's press, or its centre as fractions of the window; null is its first place.
+ */
+export interface AudioPlayerPrefs { hidden: boolean; docked: boolean; at: null | "top" | { x: number; y: number }; }
 /**
  * 오늘 저녁기도를 여는 시각(자정부터의 분)과 그 까닭(ADR-074 §2). 일몰(`sunset`)이 아니면 17시다. `off`는 설정이 꺼짐, `zone`은 시간대가
  * 저장할 때와 다름, `range`는 그날 일몰이 없거나 14시 전이나 21시부터다.
@@ -1647,8 +1653,8 @@ export interface AppHelpers {
   }) => HTMLElement;
   /** 헤더 아이콘의 SVG — path `d` 만 받는다(규격은 helpers.js 한 곳). 단추 · 링크와 그 동작은 호출 쪽 몫. */
   headerIcon: (d: string) => SVGSVGElement;
-  /** 헤더 아이콘의 path — 글리프마다 하나(`back` 왼쪽 꺾쇠 · `home` 집 · `viewMonth` 칸 아홉 개 · `viewList` 점과 줄 · `stepPrev` `stepNext` 날짜 이동 줄과 날짜 고르기 판의 ‹ › · `chapterPrev` `chapterNext` 플레이어 시트의 앞 장과 다음 장 · `moon` 타이머 · `chevronUp` 오디오 바의 펼침 표시). 같은 글리프를 그리는 곳은 모두 이것을 `headerIcon` 에 넘긴다. */
-  HEADER_ICON_PATHS: Readonly<{ back: string; home: string; viewMonth: string; viewList: string; stepPrev: string; stepNext: string; chapterPrev: string; chapterNext: string; moon: string; chevronUp: string }>;
+  /** 헤더 아이콘의 path — 글리프마다 하나(`back` 왼쪽 꺾쇠 · `home` 집 · `viewMonth` 칸 아홉 개 · `viewList` 점과 줄 · `stepPrev` `stepNext` 날짜 이동 줄과 날짜 고르기 판의 ‹ › · `chapterPrev` `chapterNext` 플레이어 시트의 앞 장과 다음 장 · `moon` 타이머 · `headphones` 큰 화면 제목 줄의 플레이어 단추). 같은 글리프를 그리는 곳은 모두 이것을 `headerIcon` 에 넘긴다. */
+  HEADER_ICON_PATHS: Readonly<{ back: string; home: string; viewMonth: string; viewList: string; stepPrev: string; stepNext: string; chapterPrev: string; chapterNext: string; moon: string; headphones: string }>;
   isModifiedClick: (e: Event) => boolean;
   /** 위쪽 내용이 바뀌어도 브라우저가 보던 내용을 그 자리에 두는가(스크롤 고정 — Chrome · Edge · Firefox, Safari 27+). */
   SCROLL_ANCHORING: boolean;
@@ -1870,6 +1876,8 @@ export interface AppOverlay {
     sheet: HTMLElement,
     opts?: { minWidthRem?: number; maxRatio?: number },
   ) => void;
+  // 큰 화면의 플레이어를 PC의 오른쪽 끝에 붙였는가(ADR-100 §6). 두 열이 되는 창이면 붙인 패널처럼 화면을 왼쪽 칸으로 옮긴다.
+  setPlayerDocked: (on: boolean) => void;
 }
 
 // ── App storage facade (js/app/storage.js) ──────────────────────────────────
@@ -1917,6 +1925,8 @@ export interface AppStorage {
   saveAudioShow: (v: boolean) => void;
   loadAudioContinuous: () => boolean;
   saveAudioContinuous: (v: boolean) => void;
+  loadAudioPlayerPrefs: () => AudioPlayerPrefs;
+  saveAudioPlayerPrefs: (prefs: AudioPlayerPrefs) => void;
 
   // Search history
   normalizeSearchQuery: (q: unknown) => string;
@@ -1965,7 +1975,7 @@ export interface AppStorage {
   /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
   loadAutoUpdate: () => boolean;
   saveAutoUpdate: (on: boolean) => void;
-  /** 설정 「키보드 단축키」(ADR-091 §8). 끄면 글자 키 하나로 된 단축키가 동작하지 않는다. 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
+  /** 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」(ADR-091 §8). 끄면 글자 키 하나로 된 단축키가 동작하지 않는다. 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
   loadKeyShortcuts: () => boolean;
   saveKeyShortcuts: (on: boolean) => void;
   /** 글자 키 하나로 된 단축키를 실행해도 되는 keydown인가(ADR-091 §8): 설정이 켬이고, Ctrl, Alt, Meta 없이, 한글 조합 중이 아니며, 다른 처리기가 받지 않았다. */
@@ -2103,7 +2113,7 @@ export interface AppSettings {
   applyCiteShow: (on: boolean) => void;
   /** 설정 「화면 꺼짐 방지」의 분을 적용한다(ADR-065 §5). 0은 끔이다. 브라우저에 그 기능이 없으면 아무것도 하지 않는다. */
   applyKeepAwake: (minutes: number) => void;
-  /** 설정 「키보드 단축키」를 키 표시에 적용한다(ADR-091 §8). 끄면 검색 창의 「/」와 검색 방법의 「?」를 숨긴다. */
+  /** 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」을 키 표시에 적용한다(ADR-091 §8). 끄면 검색 창의 「/」와 검색 방법의 「?」를 숨긴다. */
   applyKeyShortcuts: (on: boolean) => void;
   dismissLaunchScreen: () => void;
   /** `theme-color`를 지금 화면의 바탕색으로 맞춘다. 홈(`<html class="home-view">`)에서는 홈의 맨 위 색이다(ADR-088 §8, ADR-090 §5). */
@@ -2543,6 +2553,8 @@ declare global {
   function route(opts?: { pageView?: boolean, keepNonBlocking?: boolean, followsAudio?: boolean }): Promise<void>;
   function navigate(path: string): void;
   function setTitle(text: string): void;
+  // views.js — fit the title row again (audio-player.js, after the headphone button joins or leaves its left end, ADR-100 §2).
+  function applyTitleCompactness(): void;
   function hideAudioBar(): void;
   // views.js — the search view's full-screen failure, drawn in the results' place (ADR-048 §6).
   function renderSearchFailure(title: string, target: HTMLElement): void;

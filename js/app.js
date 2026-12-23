@@ -85,7 +85,7 @@ document.addEventListener("keydown", (e) => {
     // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's panel. Its
     // panel is a .settings-popover too, so it goes before the settings check below.
     if (window.closeProfileEdit?.()) return;
-    if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
+    if (document.querySelector(".settings-popover:not([hidden]):not(.side-panel-closing)")) { window.closeSettings?.(); return; }
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.
@@ -103,7 +103,8 @@ document.addEventListener("keydown", (e) => {
     ).forEach((b) => {
       const controls = b.getAttribute("aria-controls");
       const panel = controls ? document.getElementById(controls) : null;
-      if (panel && !panel.hidden) return;
+      // Only a right panel: an open ⓘ description in the settings is visible too, and must fold (ADR-041 §7).
+      if (panel && !panel.hidden && panel.classList.contains("side-panel")) return;
       b.setAttribute("aria-expanded", "false");
       b.focus();
     });
@@ -111,7 +112,7 @@ document.addEventListener("keydown", (e) => {
   // Space to toggle audio playback (when not in an input/button). Audio
   // Player state lives in views.js (Phase 7b) — read via window
   // getter; null while no chapter audio is loaded. A single-key shortcut, so it runs only alone and while the
-  // 「키보드 단축키」 setting is on (ADR-091 §8, WCAG 2.1.4); otherwise the key scrolls the page as it does without audio.
+  // 「‘/’와 ‘?’로 검색, 스페이스 재생」 setting (「키보드 단축키」 before 2026-12-23) is on (ADR-091 §8, WCAG 2.1.4); otherwise the key scrolls the page as it does without audio.
   const audio = window.getCurrentAudio?.();
   const target = e.target;
   // A focused control that takes Space itself (a span role=button such as a cite chip, a tree item, a summary) is not
@@ -317,11 +318,20 @@ function updateBlocked(doc, audio, overlayShown, searchedQuery) {
 }
 // ── END AUTO_UPDATE ──
 
+/**
+ * The large layout's player is part of the chapter screen, open while the user reads (ADR-100 §2), not a window left open
+ * mid-task: it does not hold an update back. A playing chapter does (updateBlocked). The phone's player sheet still does.
+ * @returns {boolean}
+ */
+function largePlayer() {
+  return window.appHelpers?.isLargeLayout() ?? false;
+}
+
 /** @returns {boolean} the app is hidden and nothing is in progress, so it may reload now */
 function idleForUpdate() {
   return document.visibilityState === "hidden"
     && !updateBlocked(document, window.getCurrentAudio?.() ?? null,
-      window.appOverlay?.anyOverlayShown({ exceptPanel: $updateModal }) ?? false, searchedQuery());
+      window.appOverlay?.anyOverlayShown({ exceptPanel: $updateModal, exceptFollowsAudio: largePlayer() }) ?? false, searchedQuery());
 }
 
 /** @returns {string} the query the shown search screen searched; "" on any other screen (routing.js sets the fields so) */
@@ -752,7 +762,8 @@ window.addEventListener("DOMContentLoaded", () => {
       if (window.tabHistory?.saveForUpdate(false)) window.flushPageViews?.();
       window.audioLog?.note("상태 표시줄 자리가 흐린 방식이라 다시 불러옴", document.visibilityState);
       window.location.reload();
-    }, () => updateBlocked(document, window.getCurrentAudio?.() ?? null, window.appOverlay?.anyOverlayShown() ?? false, searchedQuery()));
+    }, () => updateBlocked(document, window.getCurrentAudio?.() ?? null,
+      window.appOverlay?.anyOverlayShown({ exceptFollowsAudio: largePlayer() }) ?? false, searchedQuery()));
   }
 
   // 1. Prioritize UI rendering — once the stored bookmarks' pre-#205 verse ranges are in today's form, so the first

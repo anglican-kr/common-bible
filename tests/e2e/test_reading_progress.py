@@ -361,22 +361,22 @@ def test_가려질_때도_머문_시간을_멈춘_기록에_더한다(desktop_co
 
 
 # 한 화면으로 잘못 보는 자리의 높이. 작은 화면: 상단 바 아래부터 화면 끝까지(화면 아래 막대를 넣는다).
-# 큰 화면: 화면 위 끝부터 오디오 바 위까지(상단 바를 넣는다).
+# 큰 화면: 화면 위 끝부터 화면 아래의 막대(떠 있는 플레이어나 그 자리의 안내, ADR-100 §4) 위까지(상단 바를 넣는다).
 WRONG_SCREEN = {
     "mobile": "() => innerHeight - window.appBars.barBottom()",
-    "desktop": "() => document.getElementById('audio-bar').getBoundingClientRect().top",
+    "desktop": "() => window.appBars.bottomBarsTop()",
 }
 
 
 @pytest.mark.parametrize("layout", ["mobile", "desktop"])
 def test_바에_가린_글은_보인_것이_아니다(request, layout):
-    """상단 바와 화면 아래의 바(작은 화면의 탭 바와 오디오 바, 큰 화면의 오디오 바)가 가린 글은 보인 것이 아니다(설계 §5
+    """상단 바와 화면 아래의 바(작은 화면의 탭 바와 오디오 바, 큰 화면의 떠 있는 플레이어)가 가린 글은 보인 것이 아니다(설계 §5
     「보이는 자리」). 바가 가린 자리까지 한 화면으로 보고 내리면, 그 자리의 글은 다음 화면에서 반대쪽 바 밑으로 들어가 한 번도
     보이지 않는다. 화면마다 10초씩 머물러도 세지 않는다."""
     page = request.getfixturevalue(f"{layout}_context").new_page()
     _open(page, "/gen/1")
     if layout == "desktop":
-        assert page.evaluate("() => !document.getElementById('audio-bar').hidden")
+        assert page.evaluate("() => window.appBars.bottomBarsTop() < innerHeight"), "the player covers the bottom"
     while True:
         page.clock.run_for(10_000)
         if not page.evaluate(SCROLL_BY, page.evaluate(WRONG_SCREEN[layout])):

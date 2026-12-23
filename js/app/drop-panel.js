@@ -79,7 +79,7 @@
       const top = Math.floor(Math.max(rowBottom() - barShift(), 0));
       panel.style.left = "";
       panel.style.top = `${top}px`;
-      // 화면에 고정한 그라디언트(이슈 #1049)을 패널의 자리에 맞춰 그리는 데 쓴다(css/style.css `--drop-panel-bg`). CSS는 `top`을 읽을 수 없다
+      // 화면에 고정한 그라디언트(이슈 #1049)를 패널의 자리에 맞춰 그리는 데 쓴다(css/style.css `--drop-panel-bg`). CSS는 `top`을 읽을 수 없다
       panel.style.setProperty("--drop-top", `${top}px`);
       // 바탕은 내림하지 않는다. 바탕의 아래 끝(위 끝과 밀어 낸 길이)이 밀려난 화면의 위 끝(상단 바의 아래 끝과 같은 길이)과 같아야, 패널의 높이가
       // 바뀌어 화면이 따라가는 동안 둘 사이로 상단 바에 가려져 있던 줄이 비치지 않는다. 바탕의 위 끝은 상단 바 뒤라 보이지 않는다. 탭 줄이 있으면
