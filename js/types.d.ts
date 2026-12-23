@@ -820,7 +820,7 @@ export interface UserInfoResult {
   status: number;
   email: string | null;
   sub: string | null;
-  /** The account's name and photo address: only with the `profile` scope (ADR-094 §1). Missing in older stubs. */
+  /** The account's name (only with the `profile` scope) and photo address (may come without it, #1026). Missing in older stubs. */
   name?: string | null;
   picture?: string | null;
 }

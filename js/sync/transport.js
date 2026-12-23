@@ -341,7 +341,7 @@ async function refreshAccessToken(refreshToken, clientId) {
 // The account the token belongs to (ADR-082 §3): the state machine waits for this before any Drive request, so it never
 // throws and gives up after USERINFO_TIMEOUT_MS. `ok` is a 2xx with a readable body; `status` 0 is a network error, an
 // unreadable body or the time limit. `sub` (Google's stable user id) or `email` may be missing from a 2xx: null then. So may
-// `name` and `picture` (the account's name and photo address), which only a token with the `profile` scope gets.
+// `name` (only a token with the `profile` scope gets it) and `picture` (an `email`-only token may get it too, #1026).
 const USERINFO_TIMEOUT_MS = 15_000;
 
 /**
@@ -370,7 +370,7 @@ async function fetchUserInfo(token) {
       try { info = await r.json(); } catch { return failed(0); }
       /** @param {unknown} v */
       const str = (v) => (typeof v === "string" && v !== "" ? v : null);
-      // name and picture come with the `profile` scope only (ADR-094 §1): a token granted before it gives none.
+      // The name comes with the `profile` scope only; the picture may come without it (ADR-094 §1, #1026).
       return { ok: true, status: r.status, email: str(info?.email), sub: str(info?.sub), name: str(info?.name), picture: str(info?.picture) };
     } catch { return failed(0); }
   })();

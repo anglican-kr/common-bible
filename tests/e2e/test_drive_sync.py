@@ -3113,6 +3113,8 @@ def test_import_declined_keeps_the_app_profile_and_says_so(browser, fake_drive, 
             timeout=15_000)
         assert page.evaluate("() => window.syncStoreV2.loadProfile().name.v") == "별명"
         assert page.evaluate("() => window.driveSync.isAuthenticated()") is True
+        # 연결한 채인 사람에게 「‘연결’을 눌러 주세요」를 함께 띄우지 않는다.
+        assert not page.evaluate("() => [...document.body.children].some((n) => n.textContent.includes('‘연결’을 눌러 주세요'))")
     finally:
         page.context.close()
 

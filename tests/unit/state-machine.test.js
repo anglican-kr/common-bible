@@ -2727,3 +2727,17 @@ test("P2. 프로필 모듈이 아직 없으면 window._pendingAccountInfo에 둔
   assert.equal(ctx._pendingAccountInfo?.email, "test@example.com");
   assert.equal(ctx._pendingAccountInfo?.scope, null);
 });
+
+test("P3. 동의 화면에서 돌아와 코드를 바꾼 토큰도 그 응답의 범위를 프로필에 넘긴다", async () => {
+  const scope = "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
+  const { machine, drain, ctx } = loadMachine({
+    exchangeResult: { ok: true, access_token: "at", refresh_token: "rt", expires_in: 3600, scope },
+  });
+  /** @type {any[]} */
+  const seen = [];
+  ctx.appProfile = { onAccountInfo: (a) => seen.push(JSON.parse(JSON.stringify(a))), refresh: () => {}, forgetAccount: async () => {} };
+  await machine.acceptRedirectCode("c", "v");
+  await drain(10);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].scope, scope);
+});

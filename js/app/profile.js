@@ -111,6 +111,9 @@ const ACCOUNT_KEY = "google-profile";
 const META_STORE = "meta";
 // 「이름과 사진 가져오기」가 동의 화면으로 간 동안의 표시(ADR-094 §4). 탭 하나의 일이라 sessionStorage다.
 const IMPORT_PENDING_KEY = "bible-profile-import";
+// The flag holds when it was set; past this it is dropped unread, so a sign-in later in the tab (an hourly refresh after a
+// return whose account could not be settled) does not report on an import long gone.
+const IMPORT_PENDING_MS = 10 * 60_000;
 const CHANGE_EVENT = "app-profile-change";
 
 /**
@@ -314,7 +317,11 @@ function followAccount() {
 /** @param {AccountProfileInfo} info */
 function onAccountInfo(info) {
   let pending = false;
-  try { pending = sessionStorage.getItem(IMPORT_PENDING_KEY) === "1"; } catch { /* none */ }
+  try {
+    const at = Number(sessionStorage.getItem(IMPORT_PENDING_KEY));
+    pending = Number.isFinite(at) && at > 0 && Date.now() - at >= 0 && Date.now() - at < IMPORT_PENDING_MS;
+    if (sessionStorage.getItem(IMPORT_PENDING_KEY) !== null && !pending) sessionStorage.removeItem(IMPORT_PENDING_KEY);
+  } catch { /* none */ }
   if (pending) {
     try { sessionStorage.removeItem(IMPORT_PENDING_KEY); } catch { /* none */ }
     // Back from the consent screen: followed only when `profile` was granted this time. Declined (or an organisation's
@@ -343,7 +350,7 @@ function importFromAccount() {
     changed();
     return;
   }
-  try { sessionStorage.setItem(IMPORT_PENDING_KEY, "1"); } catch { /* the import then waits for the next press */ }
+  try { sessionStorage.setItem(IMPORT_PENDING_KEY, String(Date.now())); } catch { /* the import then waits for the next press */ }
   window.driveSync?.signIn();
 }
 
