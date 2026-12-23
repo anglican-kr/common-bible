@@ -533,3 +533,20 @@ def test_붙인_플레이어를_숨기면_화면은_플레이어와_함께_돌�
     page.locator(HEADPHONE).click()
     assert page.evaluate(state) == [True, False]
     ctx.close()
+
+
+def test_PC에_붙인_플레이어가_있으면_장_고르기_패널은_그_왼쪽_끝_12px_앞에서_끝난다(browser):
+    """붙인 플레이어도 오른쪽 열이다(ADR-099 §3, 이슈 #1078). 장 고르기 패널이 플레이어를 가리지 않고, 떼면 창 폭으로 돌아간다."""
+    ctx, page = _open(browser)
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    page.click("#page-title .title-picker-btn")
+    page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
+    page.wait_for_timeout(450)
+    picker, player = _box(page, ".chapter-popover"), _box(page, SHEET)
+    assert picker["left"] <= 0.5 and abs(picker["right"] - (player["left"] - 12)) <= 1, (picker, player)
+    hit = """(s) => { const b = document.querySelector(s), r = b.getBoundingClientRect();
+      const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }"""
+    assert page.evaluate(hit, MOVE)
+    ctx.close()

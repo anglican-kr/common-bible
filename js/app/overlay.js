@@ -642,8 +642,56 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** @type {Animation[]} */
   let _shiftAnims = [];
 
+  // ── The chapter picker beside the right column (ADR-099 §3, issue #1078) ──
+  // `side-aside` on the root while something stands in the right column: an open right panel in any mode but the tablet's
+  // popover (beside, over or covering the screen), or the PC's docked player in two columns. CSS then ends the chapter picker
+  // and its backing 12px short of the column's left edge (`--side-aside-right`), so it no longer covers the panel's head.
+  // `side-aside:change` tells the picker to count its grid's columns for the new width. An open or a close moves the
+  // picker's right end in the time and curve the panel comes in and goes out with; a resize sets it at once.
+  /** What narrows beside the right column: the chapter picker and the backing that moves with the screen it pushes. */
+  const NARROWED = ".chapter-popover.drop-panel, .drop-backing";
+  /** @type {Animation[]} */
+  let _asideAnims = [];
+
+  /** Whether something stands in the right column now. */
+  function asideNow() {
+    return _overlayRegistry.some(({ panel, controller, relayout }) => {
+      const mode = controller.sideMode;
+      return relayout && panel.isConnected && !!mode && mode !== "popover";
+    }) || (_playerDocked && isTwoColumn());
+  }
+
   /** @param {boolean} [animate] */
   function syncDockedRoot(animate = false) {
+    const root = document.documentElement;
+    const aside = asideNow();
+    const asideChanged = root.classList.contains("side-aside") !== aside;
+    const narrowing = asideChanged && animate && !reducedMotion() && typeof Element.prototype.animate === "function"
+      ? /** @type {HTMLElement[]} */ ([...document.querySelectorAll(NARROWED)]).filter((el) => el.getClientRects().length > 0)
+      : [];
+    // Where each right end is seen now, partway through the last move when the panel was reopened or swapped during it.
+    const rightFrom = narrowing.map((el) => getComputedStyle(el).right);
+    if (asideChanged) {
+      for (const a of _asideAnims) a.cancel();
+      _asideAnims = [];
+    }
+    syncDockedColumns(animate);
+    // After the two columns' places: the picker's right end reads the docked panel's left edge from them.
+    root.classList.toggle("side-aside", aside);
+    window.dispatchEvent?.(new Event("side-aside:change"));
+    if (!narrowing.length) return;
+    const { duration, easing } = sideMotion(aside ? "in" : "out");
+    narrowing.forEach((el, i) => {
+      const to = getComputedStyle(el).right;
+      if (Math.abs(parseFloat(rightFrom[i]) - parseFloat(to)) < 1) return;
+      const anim = el.animate([{ right: rightFrom[i] }, { right: to }], { duration, easing });
+      _asideAnims.push(anim);
+      anim.addEventListener("finish", () => { _asideAnims = _asideAnims.filter((a) => a !== anim); });
+    });
+  }
+
+  /** @param {boolean} [animate] */
+  function syncDockedColumns(animate = false) {
     const docked = _overlayRegistry.some(({ panel, controller, relayout }) =>
       relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock") || (_playerDocked && isTwoColumn());
     const root = document.documentElement;
@@ -828,7 +876,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     // Between those widths the window, the screen's own width (another screen drawn under a panel kept open, its `max-width`
     // set by what it holds) and the font size still move the two columns' places, at once. Not a ResizeObserver: with both
     // margins fixed a wider `max-width` leaves the screen's box as it was, and it would see nothing.
-    const replace = () => { if (document.documentElement.classList?.contains("side-docked")) placeTwoColumns(); };
+    // The chapter picker beside the right column counts its columns again for the new width (ADR-099 §3).
+    const replace = () => {
+      const classes = document.documentElement.classList;
+      if (classes?.contains("side-docked")) placeTwoColumns();
+      if (classes?.contains("side-aside")) window.dispatchEvent?.(new Event("side-aside:change"));
+    };
     window.addEventListener?.("resize", replace);
     window.addEventListener?.("font-size:change", replace);
     const app = typeof document.getElementById === "function" ? document.getElementById("app") : null;
