@@ -1049,9 +1049,11 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const headerEl = el("div", { className: "cite-sheet-ref-header" });
     headerEl.appendChild(el("h3", { className: "cite-sheet-ref-title" }, refTitle));
     if (onExpand) {
+      // 단추마다 글이 같아, 이름에 인용을 붙여 스크린 리더가 어느 인용인지 알게 한다. 목록에 돌아오면 포커스가 이 단추로 온다(#1062)
       const expandBtn = el("button", {
         type: "button",
         className: "cite-sheet-ref-expand",
+        "aria-label": `${refTitle} 더 보기`,
       }, "› 더 보기");
       expandBtn.addEventListener("click", onExpand);
       headerEl.appendChild(expandBtn);

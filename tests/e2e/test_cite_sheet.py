@@ -163,6 +163,9 @@ def test_back_to_the_list_restores_its_place_and_focus(browser):
                 where = (viewport, how, before, after)
                 assert abs(after["offset"] - before["offset"]) <= 2 and abs(after["top"] - before["top"]) <= 2, where
                 assert after["focus"], where
+                # 단추의 이름에 인용이 있어 스크린 리더가 어느 인용인지 읽는다
+                name = page.evaluate("() => document.activeElement.getAttribute('aria-label')")
+                assert name.endswith(" 더 보기") and name != "› 더 보기", where
                 assert _sheet_open(page), where   # Esc 한 번은 목록으로만 돌아간다
             page.keyboard.press("Escape")
             page.wait_for_selector("#cite-sheet", state="hidden", timeout=8_000)
