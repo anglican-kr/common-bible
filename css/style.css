@@ -2868,6 +2868,9 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   font-size: var(--font-base);
   color: var(--text);
   min-width: 5em;
+  /* A name wraps between words, never inside one: the grid rows' names (「드라이브 확인」 at 320px and 24px text) as the
+     toggle names (#1048). */
+  word-break: keep-all;
 }
 
 /* 묶음마다 카드 하나(ADR-092 §5): 묶음의 이름은 카드 위, 카드 안의 줄 사이에는 가는 선이다. 숨긴 줄은 선을 세지 않는다.
