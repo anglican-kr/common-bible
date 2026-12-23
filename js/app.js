@@ -86,6 +86,8 @@ document.addEventListener("keydown", (e) => {
     // panel is a .settings-popover too, so it goes before the settings check below.
     if (window.closeProfileEdit?.()) return;
     if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
+    // The 글자 panel (ADR-101 §6) opens from the title row, under the layers above.
+    if (window.closeTypePanel?.()) return;
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.

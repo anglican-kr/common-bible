@@ -24,6 +24,7 @@
 import { showAudioPlayer, hideAudioBar } from "./audio-player.js";
 // The book list links each book to its reading place (ADR-069 §4).
 import { bookListHref } from "./reading-progress.js";
+import { buildTypeButton } from "./type-panel.js";
 // The copy citation — its verse part and translation label — shared with the lectionary view and the verse-select bar,
 // and the verse instance keys a tapped verse is looked up by (verse-spec.js).
 import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, verseInstanceKeys } from "./verse-spec.js";
@@ -286,6 +287,8 @@ function setTitleWithChapterPicker(book, currentCh) {
   });
 
   $title.appendChild(btn);
+  // 제목 줄의 오른쪽 끝은 글자 단추, 북마크 목록 단추의 차례다(ADR-101 §6, redesign-screens.md 「장 화면」)
+  $title.appendChild(buildTypeButton());
   $title.appendChild(buildBookmarkHeaderBtn(isPrologue ? null : book.id, isPrologue ? null : currentCh));
   window.setRibbonChapter?.(isPrologue ? null : { bookId: book.id, chapter: currentCh });
   if (mobileText) $title.setAttribute("aria-label", fullText);
@@ -618,7 +621,7 @@ function measureTitleCompactness() {
   const titleRect = $title.getBoundingClientRect();
   let leftReserve = 0;
   let rightReserve = 0;
-  for (const b of $title.querySelectorAll(".title-back-btn, .title-bookmark-btn")) {
+  for (const b of $title.querySelectorAll(".title-back-btn, .title-type-btn, .title-bookmark-btn")) {
     const r = b.getBoundingClientRect();
     if (r.width === 0) continue; // hidden at this breakpoint (e.g. the mobile bookmark on a bookmarked chapter)
     if (r.left - titleRect.left <= titleRect.right - r.right) {
@@ -795,7 +798,7 @@ function pickerNaturalWidth(picker) {
 
 /** The title row's ends (ADR-097 §2): what stands at its left and right edges, out of the middle's flow. */
 const TITLE_START = ":scope > :is(.title-back-btn, .title-start)";
-const TITLE_END = ":scope > :is(.title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end)";
+const TITLE_END = ":scope > :is(.title-type-btn, .title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end)";
 
 /**
  * Fit the large layout's top bar and title row (ADR-097 §1, §2, ADR-043 §8).
@@ -821,9 +824,21 @@ function fitTopBar(bar, barStyle) {
   const rootClasses = document.documentElement.classList;
   if (rootClasses.contains("home-view") || rootClasses.contains("book-list-view")) return;
   // The title row's ends, at their drawn widths.
-  const endWidth = (/** @type {string} */ sel) =>
-    Array.from($title.querySelectorAll(sel)).reduce((w, n) => Math.max(w, n.getBoundingClientRect().width), 0);
-  const titleSide = Math.max(endWidth(TITLE_START), endWidth(TITLE_END));
+  // An end may hold more than one control (the 글자 and the bookmark list buttons, ADR-101 §6): what they take is from
+  // the farthest one's inner edge to the nearest one's outer edge.
+  const rowBox = $title.getBoundingClientRect();
+  const endWidth = (/** @type {string} */ sel, /** @type {boolean} */ atEnd) => {
+    let far = 0;
+    let near = Infinity;
+    for (const n of $title.querySelectorAll(sel)) {
+      const r = n.getBoundingClientRect();
+      if (!r.width) continue;
+      far = Math.max(far, atEnd ? rowBox.right - r.left : r.right - rowBox.left);
+      near = Math.min(near, atEnd ? rowBox.right - r.right : r.left - rowBox.left);
+    }
+    return far ? far - near : 0;
+  };
+  const titleSide = Math.max(endWidth(TITLE_START, false), endWidth(TITLE_END, true));
   const sideGap = titleSide ? parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.5 : 0;
   $title.style.setProperty("--title-side", `${Math.ceil(titleSide + sideGap)}px`);
   const titleStyle = getComputedStyle($title);

@@ -1,0 +1,260 @@
+"""E2E: 글꼴 설정과 글자 패널(ADR-101). 설정의 「화면 글꼴」, 「본문 글꼴」, 장 화면과 전례독서의 글자 단추와 패널, 고르지 않은 글꼴을 받지 않는 것,
+글꼴을 바꿔도 읽던 자리를 지키는 것, 오프라인에서 받아 둔 파일 글꼴을 쓰는 것.
+
+e2e는 바깥 CDN에 기대지 않는다. conftest가 모든 컨텍스트에서 글꼴 요청을 막고, 글꼴을 받는 동작을 보는 시험은 이 기계의 글꼴 파일(DejaVu)로 답한다.
+글자의 모양은 보지 않는다. 파일을 받았는지, 어느 글꼴 이름을 쓰는지, 자리와 상태만 본다."""
+import os
+import re
+
+import pytest
+
+from .conftest import CLEAR_APP_STORAGE, FONT_CDN_URL, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
+
+BASE = "http://localhost:8080"
+
+# 글꼴 요청에 줄 이 기계의 글꼴 파일. 없으면 그 시험을 건너뛴다(글꼴을 받는 동작을 볼 수 없다).
+_FONT_FILES = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+]
+FONT_FILE = next((p for p in _FONT_FILES if os.path.exists(p)), None)
+needs_font_file = pytest.mark.skipif(FONT_FILE is None, reason="no local font file to answer font requests with")
+
+OFFLINE_NOTE = "오프라인에서는 시스템 글꼴이 사용됩니다."
+
+
+def _serve_fonts(ctx, seen=None):
+    """글꼴 CDN의 파일 요청에 로컬 글꼴로 답한다(나중에 등록해 conftest의 막기보다 먼저 적용된다). 스타일시트(Google Fonts)는 막아 둔다.
+    `route`는 `set_offline` 중에도 답하므로, 돌려준 표의 `offline`을 켜면 실패시킨다(`unroute`는 오가던 요청을 멈춘다, pitfalls)."""
+    body = open(FONT_FILE, "rb").read()
+    state = {"offline": False}
+
+    def answer(route):
+        url = route.request.url
+        if seen is not None:
+            seen.append(url)
+        if state["offline"]:
+            route.abort("internetdisconnected")
+        elif re.search(r"\.woff2?$", url):
+            route.fulfill(status=200, body=body, headers={"content-type": "font/ttf", "access-control-allow-origin": "*"})
+        else:
+            route.abort()
+    ctx.route(FONT_CDN_URL, answer)
+    return state
+
+
+def _attrs(page):
+    return page.evaluate("""() => { const r = document.documentElement; return {
+      ui: r.dataset.uiFont, body: r.dataset.bodyFont, uiOff: r.hasAttribute('data-ui-font-off'), bodyOff: r.hasAttribute('data-body-font-off') }; }""")
+
+
+def _mobile(browser, store=""):
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + store)
+    return ctx
+
+
+def test_처음_값은_시스템_글꼴과_본명조이고_고르지_않은_글꼴은_받지_않는다(browser):
+    ctx = _mobile(browser)
+    seen = []
+    ctx.on("request", lambda r: seen.append(r.url) if FONT_CDN_URL.match(r.url) else None)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/gen/1")
+    wait_app_ready(page)
+    page.wait_for_timeout(500)
+    assert _attrs(page) == {"ui": "system", "body": "noto-serif", "uiOff": False, "bodyOff": False}
+    # 본명조의 스타일시트 하나만(시스템 글꼴은 Noto Sans KR을 받지 않는다, 사용자 결정 2026-12-23). jsDelivr와 네이버로는 가지 않는다
+    assert [u for u in seen if "googleapis" in u] == ["https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400..700&display=swap"], seen
+    assert not [u for u in seen if "jsdelivr" in u or "pstatic" in u], seen
+    fonts = page.evaluate("""() => [getComputedStyle(document.querySelector('.verse')).fontFamily,
+                                    getComputedStyle(document.querySelector('.verse-num')).fontFamily]""")
+    assert fonts[0].startswith('"Noto Serif KR"'), fonts
+    assert "Noto Sans KR" not in fonts[1] and "Apple SD Gothic Neo" in fonts[1] and "Malgun Gothic" in fonts[1], fonts
+    ctx.close()
+
+
+def test_설정의_두_줄은_화면_글꼴_일곱과_본문_글꼴_열둘이고_조각_글꼴에는_안내를_보인다(browser):
+    ctx = _mobile(browser)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-section")
+    ui = page.get_by_label("화면 글꼴", exact=True)
+    body = page.get_by_label("본문 글꼴", exact=True)
+    assert ui.evaluate("s => [...s.options].map(o => o.textContent)") == [
+        "시스템 글꼴", "본고딕", "Pretendard", "나눔바른고딕", "나눔스퀘어 네오", "KoPub 돋움 2.0", "스위트"]
+    groups = body.evaluate("s => [...s.children].map(c => c.tagName === 'OPTGROUP' ? [c.label, [...c.children].map(o => o.textContent)] : c.textContent)")
+    assert groups == ["시스템 글꼴",
+                      ["명조", ["본명조", "고운바탕", "KoPub 바탕 2.0", "마루 부리", "나눔명조"]],
+                      ["고딕", ["본고딕", "Pretendard", "나눔바른고딕", "나눔스퀘어 네오", "KoPub 돋움 2.0", "스위트"]]], groups
+    assert ui.input_value() == "system" and body.input_value() == "noto-serif"
+    note = page.locator(".settings-font-note").nth(1)
+    # 처음 값인 본명조는 조각으로 받아 오프라인에서는 시스템 글꼴이다
+    assert note.is_visible() and note.text_content() == OFFLINE_NOTE
+    assert body.get_attribute("aria-describedby") == note.get_attribute("id")
+    assert not page.locator(".settings-font-note").nth(0).is_visible()
+    body.select_option("maruburi")
+    page.wait_for_function("() => document.documentElement.dataset.bodyFont === 'maruburi'")
+    assert not note.is_visible()
+    ui.select_option("noto-sans")
+    page.wait_for_function("() => document.documentElement.dataset.uiFont === 'noto-sans'")
+    assert page.locator(".settings-font-note").nth(0).text_content() == OFFLINE_NOTE
+    assert page.evaluate("() => [localStorage.getItem('bible-ui-font'), localStorage.getItem('bible-body-font')]") == ["noto-sans", "maruburi"]
+    ctx.close()
+
+
+def test_장_화면의_글자_단추는_북마크_목록_단추_왼쪽이고_패널에서_본문_글꼴을_고른다(browser):
+    ctx = _mobile(browser)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/ps/23")
+    wait_app_ready(page)
+    btn = page.locator("#page-title > .title-type-btn")
+    mark = page.locator("#page-title > .title-bookmark-btn")
+    b, m = btn.bounding_box(), mark.bounding_box()
+    assert b["x"] + b["width"] <= m["x"] + 0.5 and abs((b["y"] + b["height"] / 2) - (m["y"] + m["height"] / 2)) < 1, (b, m)
+    assert btn.get_attribute("aria-label") == "글자" and btn.get_attribute("aria-expanded") == "false"
+    btn.click()
+    sheet = page.locator("#type-sheet")
+    sheet.wait_for(state="visible")
+    assert btn.get_attribute("aria-expanded") == "true"
+    # 글자 크기, 테마, 본문 글꼴 열두 가지(시스템 글꼴, 명조, 고딕)
+    assert sheet.locator(".settings-label").all_text_contents() == ["글자 크기", "테마"]
+    assert sheet.locator(".type-font-group").all_text_contents() == ["명조", "고딕"]
+    assert sheet.locator("input[name=type-body-font]").count() == 12
+    assert sheet.locator("input[name=type-body-font]:checked").get_attribute("value") == "noto-serif"
+    assert sheet.locator(".type-font-note").text_content() == OFFLINE_NOTE
+    # 화면 글꼴은 설정에서만 고른다
+    assert sheet.get_by_text("화면 글꼴").count() == 0
+    # 뒤를 덮지 않는다: 본문을 누를 수 있다
+    assert page.evaluate("() => !document.querySelector('main#app').inert")
+    sheet.get_by_text("마루 부리", exact=True).click()
+    page.wait_for_function("() => document.documentElement.dataset.bodyFont === 'maruburi'")
+    assert not sheet.locator(".type-font-note").is_visible()
+    # 운문의 내어 쓰는 따옴표는 그 글꼴의 폭이다
+    assert page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--hang-curly').trim()") == "0.471em"
+    # 글자 크기는 설정과 같은 줄이다
+    sheet.get_by_role("button", name="글자 크게").click()
+    assert page.evaluate("() => localStorage.getItem('bible-font-size')") == "20"
+    assert sheet.get_by_role("button", name="글자 크게").evaluate("b => b === document.activeElement")
+    sheet.get_by_role("button", name="닫기").click()
+    sheet.wait_for(state="hidden")
+    assert btn.get_attribute("aria-expanded") == "false"
+    assert btn.evaluate("b => b === document.activeElement")
+    ctx.close()
+
+
+def test_큰_화면의_글자_패널은_떠_있는_오른쪽_패널이고_Esc로_닫는다(browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/ps/23")
+    wait_app_ready(page)
+    page.locator("#page-title > .title-type-btn").click()
+    sheet = page.locator("#type-sheet")
+    sheet.wait_for(state="visible")
+    assert sheet.get_attribute("data-side-mode") in ("float", "dock")
+    assert page.locator(".side-panel-scrim:visible").count() == 0
+    page.keyboard.press("Escape")
+    sheet.wait_for(state="hidden")
+    ctx.close()
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_전례독서의_글자_단추는_오른쪽_칸의_끝이고_날짜와_겹치지_않는다(browser, width):
+    ctx = browser.new_context(viewport={"width": width, "height": 640}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/lectionary/2026-12-24")
+    page.wait_for_selector("#page-title .lect-bar-end > .title-type-btn")
+    boxes = page.evaluate("""() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      const end = document.querySelector('#page-title .lect-bar-end');
+      return { last: end.lastElementChild.className, title: r('#page-title .lect-bar-title').right, end: r('#page-title .lect-bar-end').left,
+               btn: r('#page-title .lect-bar-end > .title-type-btn').right, row: r('#page-title').right, vw: innerWidth };
+    }""")
+    assert boxes["last"] == "title-type-btn", boxes
+    assert boxes["title"] <= boxes["end"] + 0.5 and boxes["btn"] <= boxes["vw"], boxes
+    ctx.close()
+
+
+def test_본문_글꼴을_바꿔도_읽던_절이_같은_자리에_있다(browser):
+    """글꼴마다 폭이 달라 줄 수가 바뀐다. 이 기계에는 고를 글꼴이 없으므로, 고른 글꼴의 폭 차이를 글자 사이 간격으로 흉내 낸다."""
+    ctx = _mobile(browser)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/gen/1")
+    wait_app_ready(page)
+    # CSP가 인라인 스타일을 막으므로 앱의 스타일시트에 규칙을 더한다
+    page.evaluate("""() => [...document.styleSheets].find((s) => (s.href || '').endsWith('/css/style.css'))
+      .insertRule('[data-body-font="system"] .verse { letter-spacing: 0.25em; }')""")
+    page.evaluate("() => document.querySelector('[data-vref=\"20\"]').scrollIntoView({ block: 'start', behavior: 'instant' })")
+    page.evaluate("() => window.scrollBy({ top: -120, behavior: 'instant' })")
+    page.wait_for_timeout(300)
+    probe = """() => { const line = document.getElementById('app-header').getBoundingClientRect().bottom + 20;
+      const vs = [...document.querySelectorAll('#app .verse[data-vref]')];
+      const v = vs.filter((n) => n.getBoundingClientRect().top <= line).pop();
+      return { ref: v.dataset.vref, top: Math.round(v.getBoundingClientRect().top) }; }"""
+    before = page.evaluate(probe)
+    page.locator("#page-title > .title-type-btn").click()
+    page.locator("#type-sheet").wait_for(state="visible")
+    page.locator("#type-sheet").get_by_text("시스템 글꼴", exact=True).click()
+    page.wait_for_function("() => document.documentElement.dataset.bodyFont === 'system'")
+    page.wait_for_timeout(300)
+    after = page.evaluate(probe)
+    assert after["ref"] == before["ref"] and abs(after["top"] - before["top"]) <= 2, (before, after)
+    ctx.close()
+
+
+@needs_font_file
+def test_파일_글꼴은_고를_때_굵기를_모두_받고_다른_글꼴로_바꾸면_다시_받지_않는다(browser):
+    ctx = _mobile(browser)
+    seen = []
+    _serve_fonts(ctx, seen)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/settings")
+    page.wait_for_selector(".settings-section")
+    page.get_by_label("화면 글꼴", exact=True).select_option("pretendard")
+    page.wait_for_function("() => document.documentElement.dataset.uiFont === 'pretendard'")
+    page.wait_for_function("() => [...document.fonts].filter(f => f.family === 'Pretendard' && f.status === 'loaded').length === 4")
+    weights = sorted(re.search(r"Pretendard-(\w+)\.subset", u).group(1) for u in seen if "pretendard" in u)
+    assert weights == ["Bold", "Medium", "Regular", "SemiBold"], seen
+    assert not [u for u in seen if "pstatic" in u or "SUIT" in u], seen
+    ctx.close()
+
+
+@needs_font_file
+def test_오프라인에서는_굵기를_모두_받아_둔_파일_글꼴만_쓴다(browser):
+    """받아 둔 기기에서는 오프라인에서도 그 글꼴로 그리고(사용자 결정 2026-12-23), 굵기 하나라도 받아 두지 않았으면 그 역할 전체를 대체 목록으로 그린다
+    (굵기를 합성하거나 다른 글꼴과 섞지 않는다, ADR-101 §4)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, service_workers="allow")
+    # 비우기와 같은 스크립트에서 넣는다(다시 불러올 때마다 비우므로 매번 넣는다)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-ui-font', 'pretendard');")
+    net = _serve_fonts(ctx)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/gen/1")
+    wait_app_ready(page)
+    # 처음 방문에서 워커가 설치를 마치고 화면을 넘겨받는다(앱이 그때 화면을 다시 불러올 수 있다)
+    page.wait_for_function("() => !!navigator.serviceWorker.controller", timeout=20_000)
+    page.wait_for_timeout(1500)
+    wait_app_ready(page)
+    # 온라인으로 시작하면 고른 파일 글꼴의 굵기를 모두 받아 글꼴 캐시에 둔다
+    page.wait_for_function("""async () => { const c = await caches.open('fonts');
+      return (await c.keys()).filter((r) => r.url.includes('pretendard')).length === 4; }""", polling=200)
+    ctx.set_offline(True)
+    net["offline"] = True
+    page.reload()
+    wait_app_ready(page)
+    page.wait_for_function("() => !document.documentElement.hasAttribute('data-ui-font-off')")
+    assert _attrs(page)["ui"] == "pretendard"
+    assert page.evaluate("() => getComputedStyle(document.querySelector('.verse-num')).fontFamily").startswith("Pretendard")
+    # 굵기 하나(700)를 지우면 오프라인에서는 화면 글꼴 전체가 시스템 글꼴이다
+    page.evaluate("""async () => { const c = await caches.open('fonts');
+      for (const r of await c.keys()) if (r.url.includes('Pretendard-Bold')) await c.delete(r); }""")
+    # 브라우저의 HTTP 캐시도 비운다. 남아 있으면 워커의 fetch에 그것이 답한다(그때는 오프라인에서도 쓸 수 있으니 맞는 동작이다)
+    ctx.new_cdp_session(page).send("Network.clearBrowserCache")
+    page.reload()
+    wait_app_ready(page)
+    page.wait_for_timeout(1500)
+    assert _attrs(page)["uiOff"] is True
+    assert "Pretendard" not in page.evaluate("() => getComputedStyle(document.querySelector('.verse-num')).fontFamily")
+    ctx.set_offline(False)
+    ctx.close()

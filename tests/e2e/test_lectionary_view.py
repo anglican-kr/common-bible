@@ -353,7 +353,8 @@ def test_reading_cards_sit_above_first_reading_and_list_every_item(desktop_conte
 
 def test_reading_card_marks_differing_refs_and_selected_border(desktop_context):
     """다른 성구는 굵기 500이고 같은 성구는 400이다. 고른 카드의 테두리는 고르지 않은 카드와 같은 1px이고 --accent의 60%이며, 이름 아래에 가로선이 있다.
-    웹 글꼴을 쓰는 기기에서도 500으로 보이도록 글꼴 목록에 500이 있다(사용자 결정 2026-11-05)."""
+    웹 글꼴을 쓰는 기기에서도 500으로 보이도록 화면 글꼴은 400부터 700까지 받는다(사용자 결정 2026-11-05, ADR-101: 본고딕은 `wght@400..700`,
+    pre-fetch.test.js가 본다)."""
     page = desktop_context.new_page()
     _open(page, "lectionary/2026-06-14")
     s = page.evaluate("""() => {
@@ -366,7 +367,6 @@ def test_reading_card_marks_differing_refs_and_selected_border(desktop_context):
             activeColor: active.borderTopColor,
             shadow: active.boxShadow,
             line: cs('.lect-card-name').borderBottomWidth,
-            fonts: document.querySelector('link[rel=stylesheet][href*="fonts.googleapis"]').href,
         };
     }""")
     assert (s["differs"], s["same"]) == ("500", "400"), s
@@ -374,7 +374,6 @@ def test_reading_card_marks_differing_refs_and_selected_border(desktop_context):
     assert s["activeColor"].endswith("/ 0.6)"), s
     assert "inset" not in s["shadow"], s
     assert s["line"] == "1px", s
-    assert "Noto+Sans+KR:wght@400;500;700" in s["fonts"], s
 
 
 def test_reading_cards_fold_into_pills_and_stay_folded_on_every_day(mobile_context):
@@ -1724,7 +1723,7 @@ def test_invalid_date_shows_notice_not_crash(desktop_context):
     assert page.inner_text(".empty-state-title") == "잘못된 날짜입니다"
     assert page.locator(".lect-reading").count() == 0
     fonts = page.eval_on_selector_all(".empty-state-title, .empty-state-subtitle", "els => els.map(e => getComputedStyle(e).fontFamily)")
-    assert fonts and all("Noto Sans KR" in f and "Serif" not in f for f in fonts), fonts
+    assert fonts and all("Apple SD Gothic Neo" in f and "Serif" not in f for f in fonts), fonts
     assert page.inner_text(".empty-state-subtitle") == "‘이번 달 캘린더’를 눌러 다른 날짜를 골라 주세요."
     link = page.locator(".state-action a")
     assert link.inner_text() == "이번 달 캘린더"

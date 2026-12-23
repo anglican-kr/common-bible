@@ -1001,6 +1001,12 @@ function loadPopover({ large = true, mobileNames = {} } = {}) {
       listBtnCalls.push([bookId, chapter]);
       return new dom.RichElement("button");
     },
+    // The 글자 button (type-panel.js, ADR-101 §6) stands before the list button.
+    buildTypeButton: () => {
+      const b = new dom.RichElement("button");
+      b.className = "title-type-btn";
+      return b;
+    },
     // The chapter screen's ribbon (ADR-096 §1): the calls are recorded.
     setRibbonChapter: (c) => { ribbonCalls.push(c); },
     // setTitleWithChapterPicker reads from this map to emit the mobile-shortened
@@ -1053,14 +1059,15 @@ function loadPopover({ large = true, mobileNames = {} } = {}) {
   };
 }
 
-test("setTitleWithChapterPicker: appends picker btn + bookmark btn — no home button (ADR-043 §3)", () => {
+test("setTitleWithChapterPicker: appends picker btn + 글자 btn + bookmark btn — no home button (ADR-043 §3, ADR-101 §6)", () => {
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 50, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 3);
-  // children: btn, bookmarkBtn — the way up to the book list is the 성서 tab, not a title button
-  assert.equal(h.$title.children.length, 2);
+  // children: btn, 글자 btn, bookmarkBtn — the way up to the book list is the 성서 tab, not a title button
+  assert.equal(h.$title.children.length, 3);
   assert.equal(h.$title.children[0].tagName, "BUTTON"); // picker btn
-  assert.equal(h.$title.children[1].tagName, "BUTTON"); // bookmark list btn
+  assert.equal(h.$title.children[1].className, "title-type-btn");
+  assert.equal(h.$title.children[2].tagName, "BUTTON"); // bookmark list btn
   // The list button knows the chapter (its menu's 「절 선택」), and the ribbon stands for it (ADR-096 §1, §5)
   assert.deepEqual(h.listBtnCalls, [["gen", 3]]);
   assert.deepEqual(JSON.parse(JSON.stringify(h.ribbonCalls)), [{ bookId: "gen", chapter: 3 }]);
@@ -1197,8 +1204,8 @@ test("setTitleWithChapterPicker: 머리말 화면의 제목도 장 고르기를 
   const h = loadPopover();
   const book = { id: "sir", name_ko: "집회서", chapter_count: 51, has_prologue: true, division: "deuterocanon" };
   h.setTitleWithChapterPicker(book, 0);
-  // 북마크 목록 단추는 있지만 리본은 없다. 북마크는 장과 절을 담아 머리말을 저장할 수 없다(ADR-096 §1, §5)
-  assert.equal(h.$title.children.length, 2);
+  // 글자 단추와 북마크 목록 단추는 있지만 리본은 없다. 북마크는 장과 절을 담아 머리말을 저장할 수 없다(ADR-096 §1, §5)
+  assert.equal(h.$title.children.length, 3);
   assert.deepEqual(h.listBtnCalls, [[null, null]]);
   assert.deepEqual(h.ribbonCalls, [null]);
   const btn = h.$title.children[0];
@@ -1259,7 +1266,7 @@ test("setTitleWithChapterPicker: clicking the title row's bookmark button closes
   assert.equal(popover.hidden, false);
   // The bookmark button lives *inside* $title next to the picker; a tap on it
   // must still close the chapter popover so the two never overlap.
-  const bookmark = h.$title.children[1];
+  const bookmark = h.$title.children[2];
   assert.ok(bookmark, "setTitleWithChapterPicker appends the bookmark button");
   h.dom.document._dispatch("click", { target: bookmark, composedPath: () => [bookmark, h.$title] });   // a browser click carries its dispatch path
   assert.equal(popover.hidden, true);

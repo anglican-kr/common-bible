@@ -4,6 +4,7 @@
 import { eveningStartOf, eveningCaption } from "./sunset.js";
 import { toKey, seasonOf, seasonStarts } from "./season.js";
 import { makeProfileButton, initProfileMenu, refreshProfile } from "./profile-menu.js";
+import { fontList, offlineNoteFor, chooseFont, initFonts } from "./fonts.js";
 
 // Settings panel + theme/season/font apply + launch screen. Phase 3 of the app.js modularization (ADR-018).
 //
@@ -38,6 +39,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadSunsetPlace, saveSunsetPlace,
     loadParish, saveParish, loadBaptismalSaint, saveBaptismalSaint,
     loadSeasonBg, saveSeasonBg, saveLaunchPalette,
+    loadFontChoice,
     loadTheme, saveTheme,
     loadBookOrder, saveBookOrder,
     loadCiteShow, saveCiteShow,
@@ -1517,6 +1519,110 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     target.appendChild(section);
   }
 
+  // ── 모양의 줄: 글자 크기, 글꼴, 테마 ──
+  // 설정의 「모양」과 장 화면의 글자 패널(type-panel.js, ADR-101 §6)이 같은 줄을 쓴다. `rerender`는 누른 뒤 그 표면을 다시 그린다
+  // (단추의 눌림과 쓸 수 없는 단추를 맞춘다).
+
+  /** @param {() => void} rerender @returns {HTMLElement} */
+  function makeFontSizeRow(rerender) {
+    const sizeRow = el("div", { className: "settings-row" });
+    const labelId = `settings-size-${++_toggleIdSeq}`;
+    sizeRow.appendChild(el("span", { className: "settings-label", id: labelId }, "글자 크기"));
+    const size = loadFontSize();
+    const idx = FONT_SIZES.indexOf(size);
+
+    const btnMinus = el("button", { className: "toolbar-btn", "aria-label": "글자 작게" }, "A-");
+    const btnReset = el("button", { className: "toolbar-btn", "aria-label": "글자 크기 초기화" }, "A");
+    const btnPlus = el("button", { className: "toolbar-btn", "aria-label": "글자 크게" }, "A+");
+    if (idx <= 0) btnMinus.disabled = true;
+    if (idx >= FONT_SIZES.length - 1) btnPlus.disabled = true;
+    if (size === DEFAULT_FONT_SIZE) btnReset.disabled = true;
+
+    btnMinus.addEventListener("click", () => {
+      const cur = FONT_SIZES.indexOf(loadFontSize());
+      if (cur > 0) { const ns = FONT_SIZES[cur - 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}px`); }
+    });
+    btnReset.addEventListener("click", () => {
+      saveFontSize(DEFAULT_FONT_SIZE);
+      applyFontSize(DEFAULT_FONT_SIZE);
+      rerender();
+      announce("글자 크기 초기화");
+    });
+    btnPlus.addEventListener("click", () => {
+      const cur = FONT_SIZES.indexOf(loadFontSize());
+      if (cur < FONT_SIZES.length - 1) { const ns = FONT_SIZES[cur + 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}px`); }
+    });
+
+    const sizeGroup = el("div", { className: "btn-group", role: "group", "aria-labelledby": labelId });
+    sizeGroup.appendChild(btnMinus);
+    sizeGroup.appendChild(btnReset);
+    sizeGroup.appendChild(btnPlus);
+    sizeRow.appendChild(sizeGroup);
+    return sizeRow;
+  }
+
+  /** @param {() => void} rerender @returns {HTMLElement} */
+  function makeThemeRow(rerender) {
+    const themeRow = el("div", { className: "settings-row" });
+    const labelId = `settings-theme-${++_toggleIdSeq}`;
+    themeRow.appendChild(el("span", { className: "settings-label", id: labelId }, "테마"));
+    const current = loadTheme();
+    const themeGroup = el("div", { className: "btn-group", role: "group", "aria-labelledby": labelId });
+    for (const [value, label] of [["light", "라이트"], ["system", "시스템"], ["dark", "다크"]]) {
+      const tbtn = el("button", { className: "toolbar-btn", "aria-pressed": String(current === value) }, label);
+      tbtn.addEventListener("click", () => {
+        saveTheme(value);
+        applyTheme(value);
+        rerender();
+        announce(label + " 테마");
+      });
+      themeGroup.appendChild(tbtn);
+    }
+    themeRow.appendChild(themeGroup);
+    return themeRow;
+  }
+
+  /**
+   * The two font rows of 「모양」 (ADR-101 §6): 「화면 글꼴」 and 「본문 글꼴」, each a native select (the body font's in two
+   * groups, 명조 and 고딕, after 시스템 글꼴) with the offline note under it when the chosen font has one. Picking one
+   * changes it in place, no rebuild, so focus stays on the select.
+   * @returns {HTMLElement[]}
+   */
+  function makeFontRows() {
+    /** @type {HTMLElement[]} */
+    const nodes = [];
+    for (const [role, labelText] of /** @type {const} */ ([["ui", "화면 글꼴"], ["body", "본문 글꼴"]])) {
+      const list = fontList(role);
+      /** @param {"serif" | "sans"} g @returns {[string, string][]} */
+      const of = (g) => list.filter((f) => f.group === g).map((f) => /** @type {[string, string]} */ ([f.id, f.name]));
+      /** @type {SelectOption[]} */
+      const options = [["system", "시스템 글꼴"]];
+      if (role === "body") options.push({ label: "명조", options: of("serif") }, { label: "고딕", options: of("sans") });
+      else options.push(...of("sans"));
+      const note = el("p", { className: "settings-font-note", id: `settings-font-note-${++_toggleIdSeq}` });
+      const showNote = () => {
+        const text = offlineNoteFor(role, loadFontChoice(role));
+        note.textContent = text ?? "";
+        note.hidden = !text;
+      };
+      const { row, select } = makeSelectRow({
+        labelText,
+        value: loadFontChoice(role).id,
+        options,
+        onChange: (id) => {
+          const font = window.fontCatalog.fontFor(role, id);
+          chooseFont(role, font.id).then(showNote);
+          showNote();
+          announce(`${labelText} ${font.name}`);
+        },
+      });
+      select.setAttribute("aria-describedby", note.id);
+      showNote();
+      nodes.push(row, note);
+    }
+    return nodes;
+  }
+
   // ── Settings section builder (shared) ──
   // Builds the settings sections (성서, 전례독서, 모양, 시스템), each a card under its title (ADR-092 §5), into a target
   // container. Reused by BOTH the desktop
@@ -1667,58 +1773,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // ── Section: 모양 ──
     const appearanceSection = makeSection("모양");
 
-    // Font size
-    const sizeRow = el("div", { className: "settings-row" });
-    sizeRow.appendChild(el("span", { className: "settings-label" }, "글자 크기"));
-    const size = loadFontSize();
-    const idx = FONT_SIZES.indexOf(size);
-
-    const btnMinus = el("button", { className: "toolbar-btn", "aria-label": "글자 작게" }, "A-");
-    const btnReset = el("button", { className: "toolbar-btn", "aria-label": "글자 크기 초기화" }, "A");
-    const btnPlus = el("button", { className: "toolbar-btn", "aria-label": "글자 크게" }, "A+");
-    if (idx <= 0) btnMinus.disabled = true;
-    if (idx >= FONT_SIZES.length - 1) btnPlus.disabled = true;
-    if (size === DEFAULT_FONT_SIZE) btnReset.disabled = true;
-
-    btnMinus.addEventListener("click", () => {
-      const cur = FONT_SIZES.indexOf(loadFontSize());
-      if (cur > 0) { const ns = FONT_SIZES[cur - 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}px`); }
-    });
-    btnReset.addEventListener("click", () => {
-      saveFontSize(DEFAULT_FONT_SIZE);
-      applyFontSize(DEFAULT_FONT_SIZE);
-      rerender();
-      announce("글자 크기 초기화");
-    });
-    btnPlus.addEventListener("click", () => {
-      const cur = FONT_SIZES.indexOf(loadFontSize());
-      if (cur < FONT_SIZES.length - 1) { const ns = FONT_SIZES[cur + 1]; saveFontSize(ns); applyFontSize(ns); rerender(); announce(`글자 크기 ${ns}px`); }
-    });
-
-    const sizeGroup = el("div", { className: "btn-group" });
-    sizeGroup.appendChild(btnMinus);
-    sizeGroup.appendChild(btnReset);
-    sizeGroup.appendChild(btnPlus);
-    sizeRow.appendChild(sizeGroup);
-    appearanceSection.appendChild(sizeRow);
-
-    // Theme
-    const themeRow = el("div", { className: "settings-row" });
-    themeRow.appendChild(el("span", { className: "settings-label" }, "테마"));
-    const current = loadTheme();
-    const themeGroup = el("div", { className: "btn-group" });
-    for (const [value, label] of [["light", "라이트"], ["system", "시스템"], ["dark", "다크"]]) {
-      const tbtn = el("button", { className: "toolbar-btn", "aria-pressed": String(current === value) }, label);
-      tbtn.addEventListener("click", () => {
-        saveTheme(value);
-        applyTheme(value);
-        rerender();
-        announce(label + " 테마");
-      });
-      themeGroup.appendChild(tbtn);
-    }
-    themeRow.appendChild(themeGroup);
-    appearanceSection.appendChild(themeRow);
+    appearanceSection.appendChild(makeFontSizeRow(rerender));
+    // 화면 글꼴과 본문 글꼴(ADR-101). 글자 패널(type-panel.js)은 본문 글꼴만 고른다
+    for (const node of makeFontRows()) appearanceSection.appendChild(node);
+    appearanceSection.appendChild(makeThemeRow(rerender));
 
     // 절기 바탕색(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
     appearanceSection.appendChild(makeToggleRow({
@@ -1894,6 +1952,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // ── Settings popover ──
   function initSettings() {
     clearNode($settingsAnchor);
+    // After the stylesheet: an offline start checks the kept font files, an online one downloads every weight (ADR-101 §4)
+    initFonts();
 
     // Tag the document with the OS look so toggle styling can branch in CSS.
     const os = detectOS();
@@ -1999,6 +2059,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     updateThemeMetaColor,
     loadParishOptions,
     fillSelect,
+    makeFontSizeRow,
+    makeThemeRow,
   };
 })();
 

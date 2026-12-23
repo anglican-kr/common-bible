@@ -69,6 +69,7 @@ import {
   riteAvailable, buildEucharistRite, preloadEucharistRite, eucharistDayPropers, eucharistPropersLink, eucharistPropersSheet,
 } from "./eucharist-rite.js";
 import { eveningStartOf, officeTabAt } from "./sunset.js";
+import { buildTypeButton } from "./type-panel.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
@@ -2135,9 +2136,11 @@ document.addEventListener("visibilitychange", () => {
  * 레이아웃이 바뀌면 다시 그린다(캘린더는 화면을, 전례독서는 이 줄을, 아래 `LARGE_LAYOUT_QUERY` 처리).
  * @param {{ title: HTMLElement, todayHref: string, shownDate?: string,
  *   prev: { href: string | null, label: string }, next: { href: string | null, label: string },
- *   view?: { href: string, label: string, icon: string } | { trigger: HTMLElement } | Array<{ href: string, label: string, icon: string }> }} o
+ *   view?: { href: string, label: string, icon: string } | { trigger: HTMLElement } | Array<{ href: string, label: string, icon: string }>,
+ *   typeButton?: boolean }} o
  *   `view`가 여럿이면 그 차례로 둔다(전례독서의 목록과 월간). 같은 `data-focus-key`(view)라, 다른 보기로 가면 그 화면에 남은 보기 단추가 포커스를 받는다
  *   `shownDate`는 전례독서가 그린 날이다. 오늘이면 「오늘」 자리를 비운다(ADR-084 §1, `buildTodaySlot`)
+ *   `typeButton`이면 오른쪽 칸의 끝에 글자 단추를 둔다(전례독서, ADR-101 §6)
  */
 function commitDateBar(o) {
   const small = !isLargeLayout();
@@ -2158,6 +2161,7 @@ function commitDateBar(o) {
   }
   clearNode($title);
   end.append(today, ...views);
+  if (o.typeButton) end.appendChild(buildTypeButton());
   if (small) $title.append(el("span", { className: "lect-bar-title" }, date, prev, next), end);
   else $title.append(el("span", { className: "lect-bar-mid" }, prev, date, next), end);
   applyTitleCompactness();   // 글자 칸에 들어가는 표기를 고르고(ADR-062 §4), 데스크톱에서는 상단 바에 이 줄이 들어가는지 다시 잰다(views.js fitTopBar)
@@ -2212,6 +2216,7 @@ function commitTitleDateNav(m) {
       prev: { href: m.hrefs.prev, label: "전날" },
       next: { href: m.hrefs.next, label: "다음날" },
       view: { trigger: drop },
+      typeButton: true,
     });
     // 달력이 열린 채 같은 화면을 다시 그리면(다른 기기에서 받은 설정) 새 단추가 패널의 단추다(calendar.js `adoptPickerTrigger`)
     window.adoptCalendarPickerTrigger?.(drop, "lectionary");
@@ -2234,6 +2239,7 @@ function commitTitleDateNav(m) {
       { href: `/calendar/list/${m.date}`, label: "목록으로 보기", icon: HEADER_ICON_PATHS.viewList },
       { href: `/calendar/${m.date.slice(0, 7)}`, label: "월간으로 보기", icon: HEADER_ICON_PATHS.viewMonth },
     ],
+    typeButton: true,
   });
 }
 
