@@ -1,5 +1,5 @@
 ---
-pr: null
+pr: 1029
 date: 2026-12-23
 branch: fix/profile-import-1026
 title: "fix: 사진만 받은 계정의 「이름과 사진 가져오기」가 동의 화면을 연다"
