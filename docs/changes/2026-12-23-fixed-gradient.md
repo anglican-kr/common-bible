@@ -1,6 +1,7 @@
 ---
 date: 2026-12-23
 branch: feat/fixed-gradient-1049
+pr: 1060
 title: "feat: 성서 목록, 장, 전례독서에 화면 고정 절기 그라디언트(시험)"
 ---
 
