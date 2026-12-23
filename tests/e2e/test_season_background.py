@@ -434,17 +434,19 @@ _WORST_CHANNEL_DIFF = """async ([a, b]) => {
 }"""
 
 
-@pytest.mark.parametrize("scheme,season_bg,size", [
-    ("light", True, {"width": 360, "height": 480}),
-    ("dark", True, {"width": 360, "height": 480}),
-    ("light", False, {"width": 360, "height": 480}),
-    ("light", True, {"width": 844, "height": 390}),    # 가로 아이폰
+@pytest.mark.parametrize("scheme,season_bg,size,fonts", [
+    ("light", True, {"width": 360, "height": 480}, ""),
+    ("dark", True, {"width": 360, "height": 480}, ""),
+    ("light", False, {"width": 360, "height": 480}, ""),
+    ("light", True, {"width": 844, "height": 390}, ""),    # 가로 아이폰
+    # 고른 화면 글꼴(시험에서는 받지 않아 대체 글꼴로 그린다, ADR-101)과 가장 큰 글자: 줄의 높이가 달라도 바탕은 화면 맨 위에서 잰다
+    ("light", True, {"width": 390, "height": 600}, "localStorage.setItem('bible-ui-font', 'pretendard'); localStorage.setItem('bible-font-size', '24');"),
 ])
-def test_pinned_greeting_row_looks_the_same_at_the_top(browser, scheme, season_bg, size):
+def test_pinned_greeting_row_looks_the_same_at_the_top(browser, scheme, season_bg, size, fonts):
     """맨 위에서는 고정한 인사말 줄이 고정하기 전과 똑같아 보인다. 줄의 바탕이 그 아래의 홈 바탕과 이어져 띠가 없고, 히어로와 카드의 자리도
     그대로다(이슈 #1067)."""
     ctx = _context(browser, scheme, viewport=size, has_touch=True, is_mobile=True, bypass_csp=True)
-    ctx.add_init_script("localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));")
+    ctx.add_init_script("localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));" + fonts)
     if not season_bg:
         ctx.add_init_script("localStorage.setItem('bible-season-bg', 'false');")
     page = ctx.new_page()
