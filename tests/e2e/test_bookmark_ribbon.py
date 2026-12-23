@@ -433,3 +433,22 @@ def test_sort_choice_keeps_focus_in_the_list(browser):
         assert page.evaluate(f"() => document.activeElement.matches(\"{more}\")")
     finally:
         ctx.close()
+
+
+def test_undo_notice_goes_after_five_seconds(browser):
+    """리본으로 해제한 뒤의 「되돌리기」 알림은 5초 보이고 사라진다(사용자 결정 2026-12-23, ADR-096 §3)."""
+    ctx, page = _phone(browser)
+    try:
+        _open_chapter(page, "gen/1")
+        page.click(RIBBON)
+        page.wait_for_selector(f"{RIBBON}[aria-pressed='true']")
+        page.click(RIBBON)
+        notice = page.locator("#notice-stack .snackbar.snackbar-action")
+        notice.wait_for(state="visible")
+        # 포인터가 알림 위에 있으면 사라지지 않으므로 알림 밖으로 옮겨 둔다
+        page.mouse.move(5, 5)
+        page.wait_for_timeout(4000)
+        assert notice.count() == 1, "5초가 되기 전에는 남아 있다"
+        notice.wait_for(state="detached", timeout=2500)
+    finally:
+        ctx.close()

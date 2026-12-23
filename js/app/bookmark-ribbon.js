@@ -24,7 +24,7 @@ const { loadBookmarks, generateId, loadReadingPosition } = window.appStorage;
 const $ribbon = /** @type {HTMLButtonElement} */ (document.getElementById("chapter-ribbon"));
 
 /** How long the undo notice stays (ADR-096 §3): time to read it and reach its button. A text-only notice is 3.5 s. */
-const UNDO_NOTICE_MS = 8000;
+const UNDO_NOTICE_MS = 5000;
 const RIBBON_SAVED_TEXT = "북마크에 저장했습니다";
 const RIBBON_CLEARED_TEXT = "북마크를 해제했습니다";
 const RIBBON_RESTORED_TEXT = "북마크를 되살렸습니다";
