@@ -3,7 +3,6 @@
 
 색 값은 css/style.css와 DESIGN.md §2의 표다. 대비와 두 곳의 값이 같은지는 tests/unit/style.test.js가 본다.
 """
-import base64
 import json
 
 import pytest
@@ -49,18 +48,14 @@ def _expect(look, season, color):
     assert look == {"season": season, "bg": color, "header": color, "metas": [color, color]}
 
 
-# 고정 그라디언트(이슈 #1049)를 깔지 않는 화면. 바탕, 제목 표시줄, theme-color가 절기의 옅은 색 한 가지다
-FLAT = "/calendar"
-
-
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("day,season,light,dark", SEASONS)
 def test_background_follows_the_season(browser, day, season, light, dark, scheme):
-    """화면, 제목 표시줄, theme-color가 그 절기의 옅은 색 한 가지다(ADR-088 §1). 고정 그라디언트를 깐 화면은 아래에서 따로 본다."""
+    """화면, 제목 표시줄, theme-color가 그 절기의 옅은 색 한 가지다(ADR-088 §1)."""
     ctx = _context(browser, scheme)
     page = ctx.new_page()
     try:
-        _open(page, day, FLAT)
+        _open(page, day)
         _expect(page.evaluate(_LOOK), season, light if scheme == "light" else dark)
     finally:
         ctx.close()
@@ -133,7 +128,7 @@ def test_background_changes_when_the_app_is_seen_again_on_another_day(browser):
     ctx = _context(browser)
     page = ctx.new_page()
     try:
-        _open(page, "2026-12-24", FLAT)
+        _open(page, "2026-12-24")
         _expect(page.evaluate(_LOOK), "advent", "#f1eff4")
         page.clock.set_fixed_time("2026-12-25T00:10:00+09:00")
         _expect(page.evaluate(_LOOK), "advent", "#f1eff4")
@@ -292,8 +287,7 @@ def test_theme_change_during_launch_drops_the_old_launch_color(browser):
 def test_retired_color_scheme_is_neither_read_nor_cleared(browser):
     """2.4까지의 설정 「색상」을 고른 사람도 모두 같은 색을 보고, 저장된 값은 남는다(ADR-088 §5)."""
     ctx = _context(browser)
-    # 절기 바탕색을 끈다. 고정 그라디언트를 깐 장 화면은 루브릭 색을 조금 짙게 한다(이슈 #1049)
-    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-color-scheme', 'green'); localStorage.setItem('bible-season-bg', 'false');")
+    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-color-scheme', 'green');")
     page = ctx.new_page()
     try:
         _open(page, "2026-12-22")
@@ -358,8 +352,8 @@ def test_home_status_bar_candidates_are_the_home_top(browser, day, season, light
         look = page.evaluate(_STATUS)
         assert _status_colors(look) == [top] * 5, look
         assert look["groupHeight"] == 8 and look["groupAtTop"] and look["appTop"] == 0, look
-        page.evaluate("navigate('/calendar')")
-        page.wait_for_selector(".calendar")
+        page.evaluate("navigate('/old_testament')")
+        page.wait_for_selector(".book-list")
         look = page.evaluate(_STATUS)
         assert not look["home"] and _status_colors(look) == [bg] * 5, look
         assert look["groupAtTop"] and look["groupHeight"] > 30, look
@@ -513,13 +507,9 @@ def test_home_launch_goes_straight_to_the_home_top(browser, scheme):
         _open_home(page, "2026-12-22")
         log = page.evaluate("() => window.__themeLog")
         assert set(log) == {top}, log
-        _open(page, "2026-12-22", FLAT)
-        log = page.evaluate("() => window.__themeLog")
-        assert set(log) == {top, bg} and log[-1] == bg, log   # 시작 화면 동안은 저장한 홈의 맨 위 색이다
-        # 고정 그라디언트를 깐 화면(이슈 #1049)은 상태 표시줄 자리가 홈의 맨 위 색이라 바뀌지 않는다
         _open(page, "2026-12-22", "/john/3")
         log = page.evaluate("() => window.__themeLog")
-        assert set(log) == {top}, log
+        assert set(log) == {top, bg} and log[-1] == bg, log   # 시작 화면 동안은 저장한 홈의 맨 위 색이다
     finally:
         ctx.close()
 
@@ -537,8 +527,8 @@ def test_status_bar_candidates_change_together_in_one_frame(browser):
           const tick = () => { window.__frames.push(look()); window.__framesId = requestAnimationFrame(tick); };
           tick();
         }""".replace("LOOK", _STATUS))
-        page.evaluate("navigate('/calendar')")
-        page.wait_for_selector(".calendar")
+        page.evaluate("navigate('/old_testament')")
+        page.wait_for_selector(".book-list")
         page.locator("#tab-bar [data-tab='home']").click()
         page.wait_for_selector("#app > .home")
         page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
@@ -547,214 +537,5 @@ def test_status_bar_candidates_change_together_in_one_frame(browser):
         for f in frames:
             want = HOME_TOP["advent"]["light"] if f["home"] else "#f1eff4"
             assert _status_colors(f) == [want] * 5, f
-    finally:
-        ctx.close()
-
-
-# ── 화면에 고정한 절기 그라디언트(시험, 이슈 #1049, ADR-088 §1) ──
-# 성서 목록, 책의 장 목록, 장, 머리말, 전례독서(예식문 포함)의 바탕에 홈과 같은 그라디언트를 화면에 고정해 깐다. 상태 표시줄 자리가 될 수 있는
-# 색(html의 바탕색, 상단 바 묶음, theme-color)은 홈처럼 홈의 맨 위 색이고, body는 투명해 층이 보인다.
-
-WASH_SCREENS = [
-    ("/old_testament", ".book-list"),
-    ("/mark", ".chapter-grid, .chapter-list, #app a[href^='/mark/']"),
-    ("/mark/3", ".verse-num"),
-    ("/sir/prologue", "#app p"),
-    ("/lectionary/2026-12-22", ".lect-date-label"),
-    ("/lectionary/2026-12-22?office=evening&rite=1", ".lect-date-label"),
-]
-FLAT_SCREENS = [("/calendar", ".calendar"), ("/search?q=%EC%82%AC%EB%9E%91", ".search-pick-btn"), ("/settings", "#app .settings-view, #app [role='switch']")]
-
-_WASH = """() => {
-  const hex = (rgb) => rgb === "rgba(0, 0, 0, 0)" ? "transparent" : "#" + rgb.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("");
-  const root = document.documentElement;
-  const layer = getComputedStyle(document.body, "::after");
-  const atTop = document.elementFromPoint(root.clientWidth / 2, 4);
-  return {
-    wash: root.classList.contains("season-wash"),
-    html: hex(getComputedStyle(root).backgroundColor),
-    body: hex(getComputedStyle(document.body).backgroundColor),
-    group: hex(getComputedStyle(document.getElementById("sticky-group")).backgroundColor),
-    header: hex(getComputedStyle(document.getElementById("app-header")).backgroundColor),
-    metas: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content),
-    layer: layer.content !== "none" && layer.position === "fixed" && layer.backgroundImage.startsWith("linear-gradient")
-      && Math.round(parseFloat(layer.height)) === innerHeight && layer.top === "0px" && layer.zIndex === "-1",
-    groupAtTop: !!atTop?.closest("#sticky-group"),
-  };
-}"""
-
-
-def _wait_drawn(page, path, ready):
-    page.evaluate(f"navigate({path!r})")
-    page.wait_for_selector(ready, timeout=20_000)
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-@pytest.mark.parametrize("day,season,light,dark", SEASONS)
-def test_reading_screens_lay_the_fixed_gradient(browser, day, season, light, dark, scheme):
-    """대상 화면마다 화면에 고정한 층이 있고, html의 바탕색, 상단 바 묶음, theme-color가 홈의 맨 위 색이다. body는 투명하다. 대상이 아닌 화면은
-    절기의 바탕 한 가지다. 화면을 옮기는 순간(그리기를 기다리기 전) theme-color가 이미 새 화면의 색이다(이슈 #1049)."""
-    ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
-    page = ctx.new_page()
-    top, bg = HOME_TOP[season][scheme], light if scheme == "light" else dark
-    now = """(path) => { navigate(path); return [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content); }"""
-    try:
-        _open(page, day, "/")
-        for path, ready in WASH_SCREENS:
-            _wait_drawn(page, path, ready)
-            look = page.evaluate(_WASH)
-            assert look == {"wash": True, "html": top, "body": "transparent", "group": top, "header": top, "metas": [top, top], "layer": True, "groupAtTop": True}, (path, look)
-        for path, ready in FLAT_SCREENS:
-            _wait_drawn(page, path, ready)
-            look = page.evaluate(_WASH)
-            assert look == {"wash": False, "html": bg, "body": bg, "group": bg, "header": bg, "metas": [bg, bg], "layer": False, "groupAtTop": True}, (path, look)
-        # 홈, 대상, 대상이 아닌 화면을 오가는 순간의 theme-color
-        for path, color in (("/mark/3", top), ("/calendar", bg), ("/old_testament", top), ("/", top), ("/calendar", bg), ("/", top)):
-            assert page.evaluate(now, path) == [color, color], path
-    finally:
-        ctx.close()
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_fixed_gradient_is_off_with_the_season_background_off(browser, scheme):
-    """설정 「절기 바탕색」을 끄면 대상 화면도 지금처럼 종이 색 한 가지이고 층이 없다(ADR-088 §3)."""
-    ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
-    ctx.add_init_script("localStorage.setItem('bible-season-bg', 'false');")
-    page = ctx.new_page()
-    paper = PAPER[scheme]
-    try:
-        _open(page, "2026-12-22", "/")
-        for path, ready in WASH_SCREENS:
-            _wait_drawn(page, path, ready)
-            look = page.evaluate(_WASH)
-            assert look == {"wash": True, "html": paper, "body": paper, "group": paper, "header": paper, "metas": [paper, paper], "layer": False, "groupAtTop": True}, (path, look)
-    finally:
-        ctx.close()
-
-
-# 찍은 그림(PNG, 화소 비율 1)에서 점들의 색을 읽는다
-_PIXELS = """async ([png, points]) => {
-  const img = new Image();
-  img.src = "data:image/png;base64," + png;
-  await img.decode();
-  const c = document.createElement("canvas");
-  c.width = img.width;
-  c.height = img.height;
-  const g = c.getContext("2d");
-  g.drawImage(img, 0, 0);
-  return points.map(([x, y]) => [...g.getImageData(x, y, 1, 1).data.slice(0, 3)]);
-}"""
-# 화면에 고정한 층만 보이게 그 위의 것을 모두 숨기거나 되돌린다. CSP가 페이지에 넣는 <style>을 막으므로 요소의 style 속성(CSSOM)으로 숨긴다
-_BARE = """(on) => {
-  for (const el of document.querySelectorAll("#sticky-group, #app, .drop-panel, .drop-backing, #tab-dock, #audio-bar, #reading-progress")) {
-    if (on) el.style.setProperty("visibility", "hidden", "important");
-    else el.style.removeProperty("visibility");
-  }
-}"""
-
-
-def _pixels(page, points):
-    png = base64.b64encode(page.screenshot(animations="disabled")).decode()
-    return page.evaluate(_PIXELS, [png, [[round(x), round(y)] for x, y in points]])
-
-
-def _against_layer(page, points):
-    """점마다 화면에 보이는 색과 같은 자리의 고정 층의 색."""
-    shown = _pixels(page, points)
-    page.evaluate(_BARE, True)
-    try:
-        bare = _pixels(page, points)
-    finally:
-        page.evaluate(_BARE, False)
-    return list(zip(shown, bare))
-
-
-def _seamless(a, b, slack=2):
-    return max(abs(x - y) for x, y in zip(a, b)) <= slack
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-@pytest.mark.parametrize("size", [MOBILE_VIEWPORT, {"width": 320, "height": 568}, {"width": 844, "height": 390}, {"width": 1280, "height": 800}])
-def test_tab_rows_and_drop_panels_have_no_band(browser, scheme, size):
-    """제목 표시줄, 그 아래의 탭 줄(성서 목록의 구분 탭, 전례독서의 기도 탭), 작은 화면의 내려오는 패널(장 고르기, 달력)은 화면에 고정한 층의 그
-    높이의 색과 같아 띠가 없다. 화면 왼쪽 끝(글자가 없는 자리)에서 그 면의 색을 같은 자리의 층의 색과 비교한다. 스크롤해 본문이 탭 줄 아래를
-    지나가도 같다. 스크롤한 동안 탭 줄의 그림자는 줄 바깥에 드리워 비교하지 않는다(이슈 #1049)."""
-    small = size["width"] < 700 or size["height"] < 600
-    ctx = _context(browser, scheme, viewport=size, has_touch=small, is_mobile=small)
-    page = ctx.new_page()
-    rect = "(sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }"
-    try:
-        _open(page, "2026-12-22", "/old_testament")
-        page.wait_for_selector(".book-list")
-        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
-        for path, slot, ready in (("/old_testament", "#division-tabs-slot", ".book-list"), ("/lectionary/2026-12-22", "#lect-tabs-slot", ".lect-date-label")):
-            _wait_drawn(page, path, ready)
-            for scroll in (0, 400):
-                page.evaluate(f"() => window.scrollTo({{ top: {scroll}, behavior: 'instant' }})")
-                page.wait_for_timeout(100)
-                r = page.evaluate(rect, slot)
-                for where, (shown, bare) in zip(("제목 표시줄", "탭 줄 위", "탭 줄 아래"), _against_layer(page, [(2, 6), (2, r["top"] + 2), (2, r["bottom"] - 3)])):
-                    assert _seamless(shown, bare), (path, scroll, where, shown, bare)
-        if not small:
-            return
-        # 장 고르기 패널: 제목 표시줄 아래로 내려와 그 높이의 그라디언트와 같다
-        _wait_drawn(page, "/mark/3", ".verse-num")
-        page.locator("#page-title .title-picker-btn").click()
-        page.locator(".chapter-popover").wait_for(state="visible")
-        page.wait_for_timeout(400)
-        r = page.evaluate(rect, ".chapter-popover")
-        for where, (shown, bare) in zip(("장 고르기 위", "장 고르기 아래"), _against_layer(page, [(2, r["top"] + 2), (2, r["bottom"] - 4)])):
-            assert _seamless(shown, bare), (where, shown, bare)
-        page.keyboard.press("Escape")
-        page.locator(".chapter-popover").wait_for(state="hidden")
-        # 전례독서의 달력: 패널이 기도 탭을 밀어 낸다. 패널과 밀려난 탭 줄이 모두 그 높이의 색이다
-        _wait_drawn(page, "/lectionary/2026-12-22", ".lect-date-label")
-        page.locator("#page-title .lect-bar-end button").first.click()
-        page.locator(".cal-picker.drop-panel").wait_for(state="visible")
-        page.wait_for_timeout(500)
-        panel, slot = page.evaluate(rect, ".cal-picker.drop-panel"), page.evaluate(rect, "#lect-tabs-slot")
-        points = [(2, panel["top"] + 2), (2, slot["top"] - 4), (2, slot["top"] + 2), (2, slot["bottom"] - 3)]
-        for where, (shown, bare) in zip(("달력 위", "달력 아래", "밀려난 탭 줄 위", "밀려난 탭 줄 아래"), _against_layer(page, points)):
-            assert _seamless(shown, bare), (where, shown, bare)
-    finally:
-        ctx.close()
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_fixed_gradient_stays_put_while_scrolling(browser, scheme):
-    """층은 화면에 고정되어 스크롤해도 같은 자리의 색이 같다. 화면의 위쪽과 아래쪽에서 맨 위와 스크롤한 뒤의 색이 같다. 스크롤하면 상단 바
-    아래에 그림자가 생기므로 그 아래(40px)부터 본다(이슈 #1049)."""
-    ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
-    page = ctx.new_page()
-    try:
-        _open(page, "2026-12-22", "/mark/3")
-        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
-        bar = page.evaluate("() => document.getElementById('sticky-group').getBoundingClientRect().bottom")
-        points = [(2, bar + 40), (2, 300), (2, 700)]
-        first = _pixels(page, points)
-        page.evaluate("() => window.scrollTo({ top: 1200, behavior: 'instant' })")
-        page.wait_for_timeout(100)
-        assert _pixels(page, points) == first
-        # 그라디언트가 실제로 보인다: 위쪽과 아래쪽의 색이 다르다
-        assert first[0] != first[2]
-    finally:
-        ctx.close()
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_fixed_gradient_follows_the_visible_screen_when_ios_shifts_it(browser, scheme):
-    """iOS가 보이는 영역만 스크롤하는 동안(known-issues §88) bars.js가 붙이는 `vv-shifted`와 `--vv-shift`로 상단 바 묶음이 내려가면 층도 같이
-    내려, 묶음의 맨 아래와 그 바로 아래의 층이 같은 색이다(이슈 #1049)."""
-    ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
-    page = ctx.new_page()
-    try:
-        _open(page, "2026-12-22", "/old_testament")
-        page.wait_for_selector(".book-list")
-        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
-        page.evaluate("() => { const r = document.documentElement; r.style.setProperty('--vv-shift', '200px'); r.classList.add('vv-shifted'); }")
-        page.wait_for_timeout(100)
-        bottom = page.evaluate("() => document.getElementById('sticky-group').getBoundingClientRect().bottom")
-        (above, _), (_, below) = _against_layer(page, [(2, bottom - 3), (2, bottom + 3)])
-        assert _seamless(above, below, slack=3), (above, below)
     finally:
         ctx.close()

@@ -70,27 +70,15 @@ let _scrollTrackCleanup = null;
 let _scrollTrackFlush = null;
 /** Whether `<html>` carries `home-view` (setHomeView). */
 let _homeShown = false;
-/** Whether `<html>` carries `season-wash` (setHomeView). */
-let _washShown = false;
-/**
- * 화면에 고정한 절기 그라디언트를 까는 화면: 성서 목록, 책의 장 목록, 장, 머리말, 전례독서(예식문 포함). 시험이다(이슈 #1049, ADR-088 §1).
- * 모습은 모두 `css/style.css`의 `html.season-wash` 규칙 묶음에 있어, 그 묶음을 지우면 이 클래스는 아무 일도 하지 않는다.
- */
-const SEASON_WASH_VIEWS = new Set(["division", "chapters", "chapter", "prologue", "lectionary"]);
 
 /**
- * 홈의 모습(`<html class="home-view">`, ADR-090 §5)과 고정 그라디언트(`season-wash`, 이슈 #1049)를 켜고 끈다. 바뀔 때만 `theme-color`를
- * 다시 맞춘다. 두 클래스를 같은 때에 바꿔, 상태 표시줄 자리의 색이 한 박자 늦게 바뀌지 않는다.
- * @param {boolean} on  홈인가
- * @param {string | null} [view]  그리는 화면(`Route`의 `view`). 없으면 고정 그라디언트를 거둔다
+ * 홈의 모습(`<html class="home-view">`, ADR-090 §5)을 켜고 끈다. 바뀔 때만 `theme-color`를 다시 맞춘다.
+ * @param {boolean} on
  */
-function setHomeView(on, view = null) {
-  const wash = !on && view !== null && SEASON_WASH_VIEWS.has(view);
-  if (on === _homeShown && wash === _washShown) return;
+function setHomeView(on) {
+  if (on === _homeShown) return;
   _homeShown = on;
-  _washShown = wash;
   document.documentElement.classList.toggle("home-view", on);
-  document.documentElement.classList.toggle("season-wash", wash);
   updateThemeMetaColor();
 }
 // ADR-031: route() 호출마다 증가. 리다이렉트(books→resume 등)로 route 가 재진입하면
@@ -773,7 +761,7 @@ async function route(opts) {
   // 성서 목록 안에서 옮기면(구분 탭, 뒤로 가기) 새 탭 줄의 밑줄이 앞 탭의 자리에서 미끄러진다(ADR-024 §1). 비우기 전에 그 자리를 적는다
   holdDivisionUnderline(target.view === "division");
   // 홈은 제목 표시줄과 바탕, `theme-color`가 다르다(ADR-090 §5, ADR-088 §2, §8). 그리기를 기다리지 않고 바로 바꾼다
-  setHomeView(target.view === "home", target.view);
+  setHomeView(target.view === "home");
   // 성서 목록의 모습(제목 줄 없음, 상단 바의 북마크 목록 단추, ADR-097 §2)은 그 화면이 그릴 때 다시 붙인다(views.js `commitBookListTitle`)
   document.documentElement.classList.remove("book-list-view");
   document.getElementById("header-list-slot")?.replaceChildren();
