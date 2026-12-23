@@ -1,4 +1,4 @@
-"""E2E: 확인 창의 모양과 차례(ADR-095).
+"""E2E: 확인 창의 모양과 차례(ADR-095). 입력 칸이 있는 북마크 저장 창과 새 폴더 창의 단추도 같다(이슈 #1039).
 
 로그아웃, 북마크의 삭제 확인과 알림, 이미 저장된 북마크, 북마크 가져오기, 업데이트, 진단 정보 보내기 창은 단추를 세로로 쌓고 폭을
 채운다. 주된 동작이 맨 위, 「취소」와 「나중에」가 맨 아래다. 큰 화면과 가로로 든 휴대폰에서는 가로 한 줄에 「취소」가 왼쪽, 주된 동작이
@@ -221,5 +221,99 @@ def test_a_phone_held_sideways_keeps_the_buttons_on_screen_in_one_row(browser, d
         assert page.evaluate(f"() => {{ const m = document.getElementById('{dialog}'); return m.scrollHeight <= m.clientHeight; }}"), \
             "창 안을 스크롤하지 않는다"
         page.evaluate(HIDE, dialog)
+    finally:
+        ctx.close()
+
+
+# ── 입력 칸이 있는 창(이슈 #1039): 북마크 저장(수정)과 새 폴더(폴더 수정) ──
+# 단추는 확인 창의 것이다. 저장 창은 열 때마다 단추를 새로 만들므로, 창을 실제로 열어 overlay.js가 연 순간에 차례를 놓는지 본다.
+# 창마다: (창 id, 처음 포커스, 위에서 아래로 놓일 단추)
+INPUT_DIALOGS = {
+    "save": ("bm-save-modal", "bm-label-input", [("bm-save-confirm", "fill"), ("bm-save-cancel", "text")]),
+    "new-folder": ("bm-new-folder-modal", "bm-new-folder-input", [("bm-new-folder-confirm", "fill"), ("bm-new-folder-cancel", "text")]),
+}
+
+
+def _open_input_dialog(page, which):
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
+    if which == "save":
+        # The save dialog opens only from the verse select bar's 북마크 button (ADR-096).
+        page.evaluate("() => enterVerseSelectMode('gen', 1)")
+        page.wait_for_selector("#verse-select-bar:not([hidden])")
+        page.click("#v1")
+        page.click("#verse-select-bookmark-btn")
+    else:
+        page.evaluate("async () => { const m = await import('/js/app/bookmark-modals.js'); m.openNewFolderModal(); }")
+    modal, focus, _ = INPUT_DIALOGS[which]
+    page.wait_for_selector(f"#{modal}:not([hidden])")
+    page.wait_for_function(f"() => document.activeElement?.id === '{focus}'")
+
+
+@pytest.mark.parametrize("which", list(INPUT_DIALOGS))
+def test_input_dialog_stacks_the_buttons_and_keeps_the_field_focus(browser, which):
+    """휴대폰에서는 「저장」(「만들기」)이 위에 채움 48px, 「취소」가 아래에 글자만 44px이고 폭을 채운다. 처음 포커스는 입력 칸 그대로다.
+    Tab은 주된 동작에서 아래의 「취소」로 간다."""
+    ctx, page = _phone(browser, size={"width": 320, "height": 568})
+    try:
+        _open_input_dialog(page, which)
+        modal, _, want = INPUT_DIALOGS[which]
+        boxes = page.evaluate(BOXES, modal)
+        assert [b["id"] for b in boxes] == [w[0] for w in want], "문서의 차례"
+        assert boxes[0]["y"] < boxes[1]["y"], "위에서 아래로"
+        assert {round(b["w"]) for b in boxes} == {round(boxes[0]["w"])} and {round(b["x"]) for b in boxes} == {round(boxes[0]["x"])}
+        for b, (bid, kind) in zip(boxes, want):
+            assert f"confirm-btn--{kind}" in b["cls"], bid
+            assert round(b["h"]) >= (44 if kind == "text" else 48), (bid, b["h"])
+        pad = page.evaluate(f"() => getComputedStyle(document.getElementById('{modal}')).padding")
+        assert pad == "24px", pad
+        page.focus(f"#{want[0][0]}")
+        page.keyboard.press("Tab")
+        assert page.evaluate("() => document.activeElement?.id") == want[1][0]
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("which", list(INPUT_DIALOGS))
+def test_input_dialog_on_a_large_screen_puts_the_buttons_in_one_row(browser, which):
+    """큰 화면은 「취소」가 왼쪽, 「저장」(「만들기」)이 오른쪽 끝인 한 줄이고 문서의 차례도 같다. 처음 포커스는 입력 칸 그대로다."""
+    ctx, page = _desktop(browser)
+    try:
+        _open_input_dialog(page, which)
+        modal, _, want = INPUT_DIALOGS[which]
+        boxes = page.evaluate(BOXES, modal)
+        assert [b["id"] for b in boxes] == [w[0] for w in reversed(want)], "문서의 차례"
+        assert boxes[0]["x"] < boxes[1]["x"] and round(boxes[0]["y"]) == round(boxes[1]["y"]), "왼쪽부터 한 줄"
+        assert all(round(b["h"]) == 48 for b in boxes), boxes
+        box = page.locator(f"#{modal}").bounding_box()
+        assert abs((boxes[-1]["x"] + boxes[-1]["w"]) - (box["x"] + box["width"] - 24)) <= 1.5, "오른쪽 끝에 모인다"
+        page.focus(f"#{want[1][0]}")
+        page.keyboard.press("Tab")
+        assert page.evaluate("() => document.activeElement?.id") == want[0][0], "「취소」 다음이 주된 동작"
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("size", [{"width": 402, "height": 476}, {"width": 390, "height": 508}], ids=["402x812-kb", "390x844-kb"])
+@pytest.mark.parametrize("which", list(INPUT_DIALOGS))
+def test_input_dialog_buttons_with_the_keyboard_up(browser, which, size):
+    """화면 키보드가 보이는 영역을 줄인 경우(아이폰 402×812와 390×844에서 키보드 높이 336을 뺀 것)를 흉내 낸다. 창은 그 영역 안에 있고
+    주된 동작은 스크롤하지 않아도 보인다. 「취소」가 넘치면 창 안을 스크롤해 닿는다(ADR-095 §3). 단추는 세로로 쌓은 그대로다.
+    iOS Safari의 키보드는 화면 높이를 줄이지 않으므로 실제 기기와 같지 않다."""
+    ctx, page = _phone(browser, size={"width": size["width"], "height": size["height"] + 336})
+    try:
+        _open_input_dialog(page, which)
+        modal, _, want = INPUT_DIALOGS[which]
+        page.set_viewport_size(size)
+        page.wait_for_timeout(300)
+        box = page.locator(f"#{modal}").bounding_box()
+        assert box["y"] >= 16 - 0.5 and box["y"] + box["height"] <= size["height"] - 16 + 0.5, box
+        boxes = page.evaluate(BOXES, modal)
+        assert [b["id"] for b in boxes] == [w[0] for w in want], "세로로 쌓은 그대로"
+        main = boxes[0]
+        assert main["y"] + main["h"] <= box["y"] + box["height"], "주된 동작이 보인다"
+        page.evaluate(f"() => document.getElementById('{want[1][0]}').scrollIntoView({{ block: 'nearest' }})")
+        cancel = page.locator(f"#{want[1][0]}").bounding_box()
+        assert cancel["y"] + cancel["height"] <= box["y"] + box["height"] + 0.5, "「취소」는 창 안을 스크롤해 닿는다"
     finally:
         ctx.close()

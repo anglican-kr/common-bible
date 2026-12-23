@@ -142,7 +142,7 @@ def test_refused_save_says_so_and_keeps_the_dialog_with_what_was_typed(browser):
         fill_storage(page, [LEGACY_KEY, SYNC_KEY], grow_only=True)
         _open_save_modal(page, "저장 공간 찬 뒤", "길게 적은 메모")
         _count_announcements(page)
-        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.locator("#bm-save-confirm").click()
 
         _snackbar(page).wait_for(state="visible")
         expect(page.locator("#a11y-announce")).to_have_text(FULL_MSG)
@@ -153,7 +153,7 @@ def test_refused_save_says_so_and_keeps_the_dialog_with_what_was_typed(browser):
         assert page.evaluate(f"localStorage.getItem('{LEGACY_KEY}')") is None
         assert _stored_ids(page) == []
 
-        page.locator("#bm-save-modal .bm-btn-secondary").click()
+        page.locator("#bm-save-cancel").click()
         page.locator("#bm-save-modal").wait_for(state="hidden")
         assert page.locator(".bm-bookmark-link").count() == 0
     finally:
@@ -169,7 +169,7 @@ def test_refused_sync_store_write_leaves_the_legacy_copy_as_it_was(browser):
         _set_store(page, [_BM_B])
         fill_storage(page, [SYNC_KEY])
         _open_save_modal(page, "새 북마크", "")
-        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.locator("#bm-save-confirm").click()
         _snackbar(page).wait_for(state="visible")
 
         assert _ids(_legacy(page)) == ["bm-b"]
@@ -186,7 +186,7 @@ def test_refused_legacy_key_write_alone_still_saves(browser):
         _open_drawer(page)
         fill_storage(page, [LEGACY_KEY])
         _open_save_modal(page, "옛 키만 거절", "")
-        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.locator("#bm-save-confirm").click()
         page.locator("#bm-save-modal").wait_for(state="hidden")
 
         page.locator(".title-bookmark-btn").click()
@@ -356,7 +356,7 @@ def test_refused_edit_keeps_the_dialog_with_what_was_typed(browser):
         page.wait_for_selector("#bm-save-modal:not([hidden])")
         page.locator("#bm-label-input").fill("고친 제목")
         _count_announcements(page)
-        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.locator("#bm-save-confirm").click()
 
         _snackbar(page).wait_for(state="visible")
         assert page.locator("#bm-save-modal").is_visible()
