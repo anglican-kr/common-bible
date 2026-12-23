@@ -725,6 +725,11 @@ function diagLine(e) {
         tabDock: barOf("#tab-dock"),
         stickyGroup: barOf("#sticky-group"),
         audioBar: barOf("#audio-bar"),
+        // 상태 표시줄 자리의 색이 될 수 있는 값(이슈 #1024): theme-color 태그, 문서와 body의 바탕색, 홈인지
+        themeColor: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content")),
+        htmlBackground: getComputedStyle(root).backgroundColor,
+        bodyBackground: getComputedStyle(document.body).backgroundColor,
+        homeView: root.classList.contains("home-view"),
         // 상태 표시줄 자리의 색을 찾는 자리(known-issues §126): 그 자리의 요소들과, 그 자리를 덮는 고정 요소 전부
         topSample: {
           ...point,
