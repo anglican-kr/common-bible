@@ -49,19 +49,9 @@ BASE = "http://localhost:8080"
 _press = press_center   # 좌표로 누른다(conftest.py)
 
 
-@pytest.fixture(autouse=True)
-def _frozen_today(browser, monkeypatch):
-    """이 파일의 모든 시험에서 브라우저의 오늘을 `TODAY`(2026-11-17) 낮 12시로 고정한다(conftest.py `TODAY`). 시험이 만드는 컨텍스트(`desktop_context`,
-    `mobile_context`, `browser.new_context`)가 모두 이 메서드로 만들어지므로 그 자리에서 고정한다. 다른 날이나 시각이 필요한 시험은 페이지에서
-    시계를 다시 고정한다. 시험이 기대하는 오늘도 `TODAY`로 계산해, 시험을 돌리는 날에 따라 결과가 바뀌지 않는다(known-issues §59 · §78 · §91)."""
-    new_context = browser.new_context
-
-    def frozen_new_context(*args, **kwargs):
-        ctx = new_context(*args, **kwargs)
-        freeze_today(ctx)
-        return ctx
-
-    monkeypatch.setattr(browser, "new_context", frozen_new_context)
+# 이 파일의 모든 시험에서 브라우저의 오늘을 `TODAY`(2026-11-17) 낮 12시로 고정한다(conftest.py `frozen_today`). 시험이 기대하는 오늘도 `TODAY`로
+# 계산해, 시험을 돌리는 날에 따라 결과가 바뀌지 않는다(known-issues §59 · §78 · §91)
+pytestmark = pytest.mark.usefixtures("frozen_today")
 
 
 def _open(page, path):

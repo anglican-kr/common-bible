@@ -483,6 +483,22 @@ def freeze_today(target, hour=12) -> None:
     target.clock.set_fixed_time(datetime.datetime.combine(TODAY, datetime.time(hour)))
 
 
+@pytest.fixture
+def frozen_today(browser, monkeypatch):
+    """시험이 만드는 모든 컨텍스트(`desktop_context`, `mobile_context`, `browser.new_context`)의 오늘을 `TODAY` 낮 12시로 고정한다. 그 메서드로
+    만들어지므로 그 자리에서 고정한다. 고정한 날짜를 「오늘이 아닌 날」로 여는 시험(「오늘」 단추가 있어야 하는 날짜 줄 등)이 시험을 돌리는 날에
+    따라 실패하지 않게 한다(이슈 #1063: 2026-12-24에 `lectionary/2026-12-24`가 오늘이 되어 「오늘」 단추가 빠졌다). 파일 머리의
+    `pytestmark = pytest.mark.usefixtures("frozen_today")`로 쓴다. 다른 날이나 시각이 필요한 시험은 페이지에서 시계를 다시 고정한다."""
+    new_context = browser.new_context
+
+    def frozen_new_context(*args, **kwargs):
+        ctx = new_context(*args, **kwargs)
+        freeze_today(ctx)
+        return ctx
+
+    monkeypatch.setattr(browser, "new_context", frozen_new_context)
+
+
 def press_center(page, selector) -> None:
     """좌표로 누른다. Playwright의 click은 누르기 전에 요소를 화면 안으로 스크롤하는데, 목록 화면의 위쪽 여백(scroll-padding-top) 때문에
     상단 바 안의 단추에서도 페이지를 스크롤한다. 사람이 누를 때는 그런 스크롤이 없다."""
