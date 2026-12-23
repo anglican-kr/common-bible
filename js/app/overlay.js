@@ -568,7 +568,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   /**
    * Where the screen and the docked panel stand (ADR-097 §4), set as the root's `--two-col-*` (css/style.css). The screen's
-   * own width (its `max-width`: the 720px reading column, the home's or the month table's) decides, with the window's:
+   * own width (its `max-width`: the 44rem reading column, the home's or the month table's) decides, with the window's:
    * - "still": the margin beside the centred screen holds the panel, its 12px from the window's edge and the least gap. The
    *   screen does not move; the panel stands at the window's right edge.
    * - "bundle": it does not, but the screen, the gap and the panel together fit the window with the panel's 12px on both

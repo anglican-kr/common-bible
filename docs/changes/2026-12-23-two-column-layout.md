@@ -61,3 +61,16 @@ title: "feat: 두 열에서 화면과 패널의 자리, 0.4초의 사라짐, 리
 - `DESIGN.md`: §7의 두 열, §9의 움직임 표
 - `docs/topics/design-system.md`: 두 열의 자리를 정하는 코드, 팝오버와 확인 창의 토큰
 - `docs/topics/bookmark.md`, `docs/design/redesign-screens.md`: 리본 해제 알림
+
+## 리뷰 반영
+
+PR을 열기 전의 리뷰(이슈의 「할 일」과 ADR-097 대조, d0132481).
+
+- 시험 하나에서 일괄 바꾸기가 「설정 패널이 보인다」는 확인을 주석으로 만들었다. 두 줄로 되살렸다.
+- 「동작 줄이기」 시험이 숨기를 기다리게 바뀌어 「바로 숨는다」를 보지 못했다. 60ms 뒤에 숨었는지를 다시 본다.
+- 주제 문서가 오디오 바를 창의 가운데라고 했다. 화면을 따른다고 고쳤다.
+- 묶음의 여백이 0px에서 12px 사이면 패널이 창의 가장자리에 붙었다. 묶음은 12px 이상일 때만 쓴다(위 「확정 · 근거」).
+- 화면을 바꿔 `max-width`가 넓어져도 화면의 상자는 그대로라 `ResizeObserver`가 자리를 다시 정하지 않았다. `#app`의 내용 변화(`MutationObserver`), 창의 크기, 글자 크기로 다시 정한다.
+- 안전 영역(`env(safe-area-inset-right)`)을 자리의 계산에 넣지 않은 것은 그대로 두었다. 오른쪽 안전 영역이 있는 1180px 이상의 기기가 드물다.
+
+PR을 연 뒤의 `/code-review high --fix --include-pre-existing --include-nits` 1회차: important 지적 없음. ADR-097 §4의 「닿지 않는다」를 「겹치지 않는다」로, `placeTwoColumns` 주석의 720px을 44rem으로 고쳤다.
