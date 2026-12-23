@@ -532,3 +532,47 @@ def test_offline_start_still_shows_the_account(browser):
         assert page.locator(f"{HOME_BTN} svg.profile-person").count() == 1
     finally:
         ctx.close()
+
+
+def test_a_record_from_3_0_0_6_with_only_a_photo_still_asks_for_consent(browser):
+    """3.0.0.6은 사진만 받은 계정도 `profile`을 받은 것으로 적었다(#1026). 그 기록이 남은 기기에서도 「이름과 사진 가져오기」는
+    동의 화면으로 간다. 이름이 있는 기록은 받은 것으로 읽는다(ADR-094 §1)."""
+    put = """([hasName]) => new Promise((res, rej) => {
+      const r = indexedDB.open('bible-user-data', 1);
+      r.onupgradeneeded = () => { for (const n of ['reading-log', 'meta', 'uploaded']) r.result.createObjectStore(n); };
+      r.onsuccess = () => {
+        const tx = r.result.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({ hash: 'old-hash', name: hasName ? '김요셉' : null,
+          picture: 'https://lh3.googleusercontent.com/a/x=s96-c', photo: null, hasProfile: true }, 'google-profile');
+        tx.oncomplete = () => { r.result.close(); res(); };
+        tx.onerror = () => rej(tx.error);
+      };
+      r.onerror = () => rej(r.error);
+    })"""
+    for has_name, wants_sign_in in ((False, True), (True, False)):
+        ctx, page = _phone(browser)
+        try:
+            page.route("https://lh3.googleusercontent.com/**", lambda route: route.abort())
+            page.evaluate(put, [has_name])
+            page.reload()
+            wait_app_ready(page)
+            page.evaluate("""() => {
+              window.__signIns = 0;
+              window.driveSync.signIn = () => { window.__signIns++; };
+              window.driveSync.isAuthenticated = () => true;
+              window.driveSync.getUserEmail = () => 'joseph.kim@example.com';
+              window.rebuildDriveSyncSection();
+            }""")
+            page.goto(f"{BASE_URL}/profile")
+            wait_app_ready(page)
+            page.evaluate("""() => {
+              window.__signIns = 0;
+              window.driveSync.signIn = () => { window.__signIns++; };
+              window.driveSync.isAuthenticated = () => true;
+              window.driveSync.getUserEmail = () => 'joseph.kim@example.com';
+              window.rebuildDriveSyncSection();
+            }""")
+            page.locator(EDIT_VIEW).get_by_role("button", name="가져오기").click()
+            assert page.evaluate("() => window.__signIns") == (1 if wants_sign_in else 0), has_name
+        finally:
+            ctx.close()

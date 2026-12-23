@@ -355,6 +355,7 @@ test("19. refreshAccessToken: 정상 갱신 (rotation 없음) → refresh_token=
     access_token: "at-2",
     refresh_token: null, // ← 응답에 없으면 null, 호출자는 기존 값 보존
     expires_in: 3600,
+    scope: "", // 응답에 없으면 빈 글자(ADR-094 §1)
   });
   const body = fetchCalls[0].init.body.toString();
   assert.match(body, /grant_type=refresh_token/);
@@ -362,6 +363,18 @@ test("19. refreshAccessToken: 정상 갱신 (rotation 없음) → refresh_token=
   assert.match(body, /client_id=client-z/);
   // client_secret은 nginx 프록시가 server-side에서 주입 — body에 없어야 함
   assert.doesNotMatch(body, /client_secret/);
+});
+
+test("19b. refreshAccessToken: 응답의 범위를 돌려준다(`profile`을 받았는지, ADR-094 §1)", async () => {
+  const scope = "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile";
+  const { transport } = loadTransport({
+    fetch: async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ access_token: "at-2", expires_in: 3600, scope }) }),
+  });
+  assert.equal((await transport.refreshAccessToken("rt", "c")).scope, scope);
+  const odd = loadTransport({
+    fetch: async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ access_token: "at-2", scope: 3 }) }),
+  });
+  assert.equal((await odd.transport.refreshAccessToken("rt", "c")).scope, "", "글자가 아니면 빈 글자");
 });
 
 test("20. refreshAccessToken: rotation 있음 → 새 refresh_token 반환", async () => {

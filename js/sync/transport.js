@@ -327,6 +327,8 @@ async function refreshAccessToken(refreshToken, clientId) {
         refresh_token: typeof json.refresh_token === "string" && json.refresh_token
           ? json.refresh_token : null,
         expires_in: typeof json.expires_in === "number" ? json.expires_in : 3600,
+        // The scopes this access token holds: whether `profile` was granted (ADR-094 §1).
+        scope: typeof json.scope === "string" ? json.scope : "",
       };
     } catch {
       return network();

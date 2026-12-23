@@ -216,7 +216,7 @@ export interface SyncMachineCtx {
 // the token (`gate`), the token whose account is settled and its hash, why sync is held for the rest of the page, and the
 // settled account's email once remembered.
 export interface SyncSession {
-  gate: { token: string; info: Promise<UserInfoResult> | null } | null;
+  gate: { token: string; info: Promise<UserInfoResult> | null; scope: string | null } | null;
   settledToken: string | null;
   settledHash: string | null;
   held: null | "stopped" | "reloading";
@@ -348,6 +348,8 @@ export type RefreshTokenResponse =
       // refresh token in storage rather than overwriting it.
       refresh_token: string | null;
       expires_in: number;
+      /** The granted scopes, space-separated; "" when the response had none (ADR-094 §1). */
+      scope: string;
     }
   | { ok: false; status: number; error: string };
 
@@ -801,6 +803,8 @@ export interface AccountProfileInfo {
   email: string | null;
   name: string | null;
   picture: string | null;
+  /** The token response's scope (space-separated), null when the response had none (ADR-094 §1). */
+  scope: string | null;
 }
 
 export interface AppProfileApi {
