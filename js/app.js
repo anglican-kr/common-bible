@@ -14,10 +14,10 @@
 const { _$, el, releaseUrl, shownVersion, isDevHost, SHEET_INERT_SELECTORS } = window.appHelpers;
 const { watchBar } = window.appBars;
 const {
-  loadFontSize, loadTheme, loadSeasonBg, loadCiteShow, loadKeepAwakeMinutes, loadAutoUpdate,
+  loadFontSize, loadTheme, loadSeasonBg, loadCiteShow, loadKeepAwakeMinutes, loadAutoUpdate, loadKeyShortcuts,
 } = window.appStorage;
 const {
-  initSettings, applyFontSize, applyTheme, applySeasonBg, applyCiteShow, applyKeepAwake,
+  initSettings, applyFontSize, applyTheme, applySeasonBg, applyCiteShow, applyKeepAwake, applyKeyShortcuts,
 } = window.appSettings;
 
 // Re-expose on window so the sync layer (state-machine.js) can apply Drive
@@ -110,10 +110,11 @@ document.addEventListener("keydown", (e) => {
   }
   // Space to toggle audio playback (when not in an input/button). Audio
   // Player state lives in views.js (Phase 7b) — read via window
-  // getter; null while no chapter audio is loaded.
+  // getter; null while no chapter audio is loaded. A single-key shortcut, so the 「키보드 단축키」 setting turns it off
+  // (ADR-091 §8, WCAG 2.1.4): the key then scrolls the page as it does without audio.
   const audio = window.getCurrentAudio?.();
   const target = e.target;
-  if (e.key === " " && audio && target instanceof Element && !["INPUT", "BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName)
+  if (e.key === " " && audio && loadKeyShortcuts() && target instanceof Element && !["INPUT", "BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName)
     && !target.closest("#update-modal, #diag-modal")) {
     e.preventDefault();
     // The bar's play button: the press is announced and stops an advance still waiting (audio-engine.js `toggle`).
@@ -203,6 +204,7 @@ applyTheme(loadTheme());
 applySeasonBg(loadSeasonBg());
 applyCiteShow(loadCiteShow());
 applyKeepAwake(loadKeepAwakeMinutes());
+applyKeyShortcuts(loadKeyShortcuts());
 initSettings();
 window.appCitations?.initCiteSheet();
 window.appParallels?.initParallels();

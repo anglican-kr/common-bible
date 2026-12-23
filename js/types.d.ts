@@ -1965,6 +1965,9 @@ export interface AppStorage {
   /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
   loadAutoUpdate: () => boolean;
   saveAutoUpdate: (on: boolean) => void;
+  /** 설정 「키보드 단축키」(ADR-091 §8). 끄면 글자 키 하나로 된 단축키가 동작하지 않는다. 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
+  loadKeyShortcuts: () => boolean;
+  saveKeyShortcuts: (on: boolean) => void;
   /** 설정 「디버그 모드」(ADR-077 §1). 저장값이 없으면 dev 호스트는 켬, 운영은 끔이고, 기기마다 따로라 동기화하지 않는다. */
   loadDebug: () => boolean;
   saveDebug: (on: boolean) => void;
@@ -2098,6 +2101,8 @@ export interface AppSettings {
   applyCiteShow: (on: boolean) => void;
   /** 설정 「화면 꺼짐 방지」의 분을 적용한다(ADR-065 §5). 0은 끔이다. 브라우저에 그 기능이 없으면 아무것도 하지 않는다. */
   applyKeepAwake: (minutes: number) => void;
+  /** 설정 「키보드 단축키」를 키 표시에 적용한다(ADR-091 §8). 끄면 검색 창의 「/」와 검색 방법의 「?」를 숨긴다. */
+  applyKeyShortcuts: (on: boolean) => void;
   dismissLaunchScreen: () => void;
   /** `theme-color`를 지금 화면의 바탕색으로 맞춘다. 홈(`<html class="home-view">`)에서는 홈의 맨 위 색이다(ADR-088 §8, ADR-090 §5). */
   updateThemeMetaColor: () => void;

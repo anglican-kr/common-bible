@@ -75,6 +75,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 설정 「디버그 모드」(ADR-077 §1). "1"은 켬, "0"은 끔이다. 키가 없으면 dev 호스트는 켬, 운영은 끔이다. 기기마다 따로라
   // 동기화하지 않는다. 바뀌면 같은 탭에는 `debug-setting` 이벤트로, 다른 탭에는 storage 이벤트로 알린다(`watchDebug`).
   const DEBUG_KEY = "bible-debug";
+  // 설정 「키보드 단축키」(ADR-091 §8, WCAG 2.1.4). 처음에는 켬이라 키가 없고, 끄면 "0"을 둔다. 기기마다 따로라 동기화하지 않는다.
+  const KEY_SHORTCUTS_KEY = "bible-key-shortcuts";
   // 소속교회(ADR-041 §6, §8). 값은 데이터 본당 표의 교회 식별자(`church_id`, 무작위 6자)이고 빈 문자열은 선택 안 함이다.
   // 해제도 빈 문자열로 저장한다. 동기화가 기기에 쓸 때 `null`은 건너뛰어(`applyToLegacyKeys`) 해제가 다른 기기로 가지 않는다.
   const PARISH_KEY = "bible-parish";
@@ -683,6 +685,27 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
+   * 설정 「키보드 단축키」(ADR-091 §8). 글자 키 하나로 된 단축키(「/」, 「?」, 오디오의 Space)가 모두 이 값을 읽는다. 처음에는
+   * 켬이고, 저장값이 정확히 "0"일 때만 끔이다. 읽기에 실패하면 켬으로 본다.
+   * @returns {boolean}
+   */
+  function loadKeyShortcuts() {
+    try {
+      return localStorage.getItem(KEY_SHORTCUTS_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  }
+
+  /** @param {boolean} on  켬이면 키를 지운다 */
+  function saveKeyShortcuts(on) {
+    try {
+      if (on) localStorage.removeItem(KEY_SHORTCUTS_KEY);
+      else localStorage.setItem(KEY_SHORTCUTS_KEY, "0");
+    } catch { /* quota / private mode */ }
+  }
+
+  /**
    * 설정 「디버그 모드」(ADR-077 §1). 저장값이 없으면 dev 호스트는 켬, 운영은 끔이다. 읽기에 실패하면 끔으로 본다.
    * @returns {boolean}
    */
@@ -935,6 +958,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadLectionaryCardsFolded, saveLectionaryCardsFolded,
     loadKeepAwakeMinutes, saveKeepAwakeMinutes, loadKeepAwakeChosen, saveKeepAwakeChosen,
     loadAutoUpdate, saveAutoUpdate,
+    loadKeyShortcuts, saveKeyShortcuts,
     loadDebug, saveDebug, watchDebug,
     loadLectionaryAltShow, saveLectionaryAltShow,
     loadOfficeBody, saveOfficeBody, loadEucharistBodyOn, isRiteAlwaysDay,

@@ -312,6 +312,31 @@ test("saveAutoUpdate: 기기마다 따로라 동기화를 부르지 않는다(AD
   assert.equal(h.driveSync._calls.scheduleUpload, 0);
 });
 
+test("loadKeyShortcuts/saveKeyShortcuts: 처음에는 켬이고, 끄면 \"0\"을 두며, 켜면 키를 지운다(ADR-091 §8)", () => {
+  const h = loadStorage();
+  assert.equal(h.appStorage.loadKeyShortcuts(), true);
+  h.appStorage.saveKeyShortcuts(false);
+  assert.equal(h.localStorage.getItem("bible-key-shortcuts"), "0");
+  assert.equal(h.appStorage.loadKeyShortcuts(), false);
+  h.appStorage.saveKeyShortcuts(true);
+  assert.equal(h.localStorage.getItem("bible-key-shortcuts"), null);
+  assert.equal(h.appStorage.loadKeyShortcuts(), true);
+});
+
+test("loadKeyShortcuts: \"0\"이 아닌 저장값은 켬으로 읽는다", () => {
+  for (const raw of ["1", "x", "", "false"]) {
+    assert.equal(loadStorage({ localStorageInit: { "bible-key-shortcuts": raw } }).appStorage.loadKeyShortcuts(), true, raw);
+  }
+});
+
+test("saveKeyShortcuts: 기기마다 따로라 동기화를 부르지 않는다(사용자 결정 2026-12-23)", () => {
+  const h = loadStorage();
+  h.appStorage.saveKeyShortcuts(false);
+  h.appStorage.saveKeyShortcuts(true);
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
+  assert.equal(h.driveSync._calls.scheduleUpload, 0);
+});
+
 // 「디버그 모드」(ADR-077 §1): the host decides the default, and the window's events carry a change to the other modules.
 function loadDebugStorage({ host = "bible.anglican.kr", localStorageInit = {}, localStorageThrowOn = null } = {}) {
   const h = loadStorage({ localStorageInit, localStorageThrowOn });
