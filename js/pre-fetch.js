@@ -51,7 +51,7 @@ try {
 // The launch screen takes the top-of-home color of today's season in the user's theme, so the app follows it without a
 // jump in color. Neither the stylesheet nor the season calculation has loaded here: settings-ui.js saved the colors and
 // the days the seasons begin at the last launch (`bible-launch-palette`, LaunchPalette). Nothing saved (first launch, the
-// setting 「절기 바탕색」 off, a list that has run out) leaves paper, index.html's default. The browser UI's color
+// setting 「절기에 맞춰 바탕색 적용」 off, a list that has run out) leaves paper, index.html's default. The browser UI's color
 // (theme-color) follows; index.html's two tags only know the OS theme, so an explicit theme overwrites both.
 /**
  * Today's launch color, or null for paper — also when the stored value is broken, so the caller still sets theme-color.

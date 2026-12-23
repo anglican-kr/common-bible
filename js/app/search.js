@@ -2508,7 +2508,7 @@ function funnelIcon() {
 
 /**
  * A small key cap for the keyboard hints (shown on keyboard devices only, CSS `.search-kbd`). A single-key shortcut's
- * cap is hidden too while the 「키보드 단축키」 setting is off (ADR-091 §8).
+ * cap is hidden too while the 「‘/’와 ‘?’로 검색, 스페이스 재생」 setting is off (ADR-091 §8).
  * @param {string} key @param {boolean} [shortcut]
  */
 function kbd(key, shortcut = false) {
@@ -4336,7 +4336,7 @@ _searchFields.push(_headerField);
 // ── Single-key shortcuts (ADR-091 §8) ──
 // 「/」 moves focus to the search field and opens its panel, 「?」 opens the 검색 방법 there. Not while typing in a field,
 // composing Hangul, with Ctrl, Alt or Meta, or while a dialog or sheet is open: the key is a letter then. The setting
-// 「키보드 단축키」 turns these keys off (WCAG 2.1.4; `appStorage.keyShortcutAllowed` checks it with the modifiers), and CSS hides their key hints
+// 「‘/’와 ‘?’로 검색, 스페이스 재생」 turns these keys off (WCAG 2.1.4; `appStorage.keyShortcutAllowed` checks it with the modifiers), and CSS hides their key hints
 // (`.key-shortcut-hint` under `html.key-shortcuts-off`, settings-ui.js applyKeyShortcuts).
 
 /** @param {EventTarget | null} t */

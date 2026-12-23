@@ -3,7 +3,7 @@
 
 import { eveningStartOf, eveningCaption } from "./sunset.js";
 import { toKey, seasonOf, seasonStarts } from "./season.js";
-import { makeProfileButton, initProfileMenu, refreshProfile } from "./profile-menu.js";
+import { makeProfileButton, initProfileMenu, refreshProfile, openHomeProfileMenu } from "./profile-menu.js";
 
 // Settings panel + theme/season/font apply + launch screen. Phase 3 of the app.js modularization (ADR-018).
 //
@@ -27,7 +27,7 @@ import { makeProfileButton, initProfileMenu, refreshProfile } from "./profile-me
 window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").LaunchPalette} LaunchPalette */
 
-  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS, headerIcon, HEADER_ICON_PATHS, buildSidePanel } = window.appHelpers;
+  const { _$, el, clearNode, isModifiedClick, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS, headerIcon, HEADER_ICON_PATHS, buildSidePanel } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
     FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS,
@@ -338,13 +338,16 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const on = loadKeyShortcuts();
     applyKeyShortcuts(on);
     // A settings surface open in this tab shows the other tab's choice too, as 「자동 업데이트」 does.
-    for (const sw of document.querySelectorAll('input[role="switch"][aria-label="키보드 단축키"]')) {
+    for (const sw of document.querySelectorAll(`input[role="switch"][aria-label="${KEY_SHORTCUTS_LABEL}"]`)) {
       if (sw instanceof HTMLInputElement) sw.checked = on;
     }
   });
 
-  // 「키보드 단축키」 줄의 설명. 켜고 끈 상태와 상관없이 같은 한 줄이다.
-  const KEY_SHORTCUTS_CAPTION = "‘/’와 ‘?’로 검색, 스페이스로 재생";
+  // 설정 줄의 이름(사용자 결정 2026-12-23, #1048). 이름이 하는 일을 말하므로 설명 글은 두지 않는다. 스크린 리더의 이름과 알림 글도 이 이름이다.
+  // 2026-12-23 전에는 「키보드 단축키」, 「요일별 송가」, 「절기 바탕색」이었다. 저장 키와 동기화 형식의 이름은 그대로다
+  const KEY_SHORTCUTS_LABEL = "‘/’와 ‘?’로 검색, 스페이스 재생";
+  const CANTICLES_LABEL = "요일과 절기에 맞춘 송가";
+  const SEASON_BG_LABEL = "절기에 맞춰 바탕색 적용";
 
   // ── Launch screen ──
   // Gate fade-out on font readiness so a cold-cache visit does not show
@@ -592,11 +595,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * The description an ⓘ button opens below its row (ADR-041 §7). `head` takes the top line beside the close button
-   * (백업 & 동기화 puts the account there, the text then goes below); without it the text sits there. `extra` follows.
-   * The button's `aria-expanded` is the one source of truth: the buttons only set it, and an observer shows or hides
+   * The description an ⓘ button opens below its row (ADR-041 §7). `head` takes the top line (백업 & 동기화 puts the
+   * account there, the text then goes below); without it the text sits there. `extra` follows. There is no close button:
+   * pressing the ⓘ button again closes it, and so does Escape (사용자 결정 2026-12-23, #1048). Focus stays on the button.
+   * The button's `aria-expanded` is the one source of truth: the button only sets it, and an observer shows or hides
    * the row from it — so the app-wide Escape fallback that collapses expanded triggers (app.js) hides the row too.
-   * Closing hands focus back to the ⓘ button.
    * @param {HTMLButtonElement} infoBtn @param {string} text
    * @param {{ head?: HTMLElement | null, extra?: HTMLElement[] }} [opts]
    * @returns {HTMLDivElement}
@@ -607,9 +610,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const desc = el("div", { className: "settings-drive-info-desc" }, text);
     const top = el("div", { className: "settings-drive-info-top" });
     top.appendChild(head ?? desc);
-    // 두 설명을 함께 열어도 스크린 리더가 어느 것을 닫는지 알게 ⓘ 단추의 이름을 붙인다. 이름이 없는 단추면 「안내 닫기」다.
-    const closeBtn = el("button", { className: "settings-drive-info-close", type: "button", "aria-label": `${infoBtn.getAttribute("aria-label") || "안내"} 닫기` }, "✕");
-    top.appendChild(closeBtn);
     row.appendChild(top);
     if (head) row.appendChild(desc);
     for (const node of extra) row.appendChild(node);
@@ -618,7 +618,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     /** @param {boolean} open */
     const setOpen = (open) => infoBtn.setAttribute("aria-expanded", String(open));
     infoBtn.addEventListener("click", () => setOpen(infoBtn.getAttribute("aria-expanded") !== "true"));
-    closeBtn.addEventListener("click", () => { setOpen(false); infoBtn.focus(); });
     new MutationObserver(() => { row.hidden = infoBtn.getAttribute("aria-expanded") !== "true"; })
       .observe(infoBtn, { attributes: true, attributeFilter: ["aria-expanded"] });
     return row;
@@ -740,7 +739,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * The ⓘ text (ADR-045 §2). The sizes stay in the caption under the switch. The Safari sentence is for an iPhone
+   * The ⓘ text (ADR-045 §2). The sizes stay in the caption beside the name. The Safari sentence is for an iPhone
    * Safari tab only — the home-screen app keeps its data, a Safari tab loses it after 7 days unopened (ADR-045 §5).
    * @returns {string}
    */
@@ -754,7 +753,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * The line under the switch for each state (ADR-045 §2). Sizes are what the device stores.
+   * The text beside the name for each state (ADR-045 §2). Sizes are what the device stores.
    * @param {import("../types.js").OfflineSaveState} s @returns {string}
    */
   function offlineCaption({ status, saved, total }) {
@@ -765,7 +764,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       case "offline": return `인터넷에 연결되면 이어서 저장합니다.${of}`;
       case "failed": return `일부 자료를 받지 못했습니다. 앱을 다시 열면 이어서 저장합니다.${of}`;
       case "no-space": return "기기의 저장 공간이 모자라 저장하지 못했습니다. 공간을 비운 뒤 다시 켜 주세요.";
-      default: return total != null ? `성서 본문과 교회력 자료 ${formatMB(total)}` : "성서 본문과 교회력 자료";
+      // 꺼져 있을 때는 받을 크기만이다(사용자 결정 2026-12-23, #1048). 무엇을 받는지는 ⓘ 설명이 말한다
+      default: return total != null ? formatMB(total) : "";
     }
   }
 
@@ -798,11 +798,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const id = `settings-sunset-${++_toggleIdSeq}`;
     const row = el("div", { className: "settings-row sunset-row" });
 
+    // 이름과 ⓘ 옆에 저녁기도를 여는 시각을 둔다(사용자 결정 2026-12-23, #1048). 들어가지 않으면 이름 아래로 넘어간다(makeToggleRow와 같다)
+    const textWrap = el("div", { className: "settings-toggle-text" });
     const labelWrap = el("span", { className: "settings-label" });
     labelWrap.appendChild(el("label", { for: id }, SUNSET_LABEL));
     const infoBtn = makeInfoButton(`${SUNSET_LABEL} 안내`);
     labelWrap.appendChild(infoBtn);
-    row.appendChild(labelWrap);
+    textWrap.appendChild(labelWrap);
+    row.appendChild(textWrap);
 
     const sw = el("span", { className: "switch" });
     const input = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", role: "switch", className: "switch-input", id, "aria-describedby": `${id}-cap` }));
@@ -813,7 +816,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     row.appendChild(sw);
 
     const caption = el("span", { className: "settings-toggle-caption sunset-caption", id: `${id}-cap` });
-    row.appendChild(caption);
+    textWrap.appendChild(caption);
     const infoRow = makeInfoRow(infoBtn, SUNSET_INFO);
 
     const zoneNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -879,11 +882,15 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const id = `settings-offline-${++_toggleIdSeq}`;
     const row = el("div", { className: "settings-row offline-row" });
 
+    // 이름과 ⓘ 옆에 받을 자료의 크기를 둔다(사용자 결정 2026-12-23, #1048). 저장 중, 멈춤, 공간 부족의 긴 글은 이름 아래로 넘어가고, 진행 막대는
+    // 그 아래 줄 전체다
+    const textWrap = el("div", { className: "settings-toggle-text" });
     const labelWrap = el("span", { className: "settings-label" });
     labelWrap.appendChild(el("label", { for: id, id: `${id}-label` }, "오프라인 저장"));
     const infoBtn = makeInfoButton("오프라인 저장 안내");
     labelWrap.appendChild(infoBtn);
-    row.appendChild(labelWrap);
+    textWrap.appendChild(labelWrap);
+    row.appendChild(textWrap);
 
     const sw = el("span", { className: "switch" });
     const input = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", role: "switch", className: "switch-input", id, "aria-describedby": `${id}-cap` }));
@@ -893,7 +900,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     row.appendChild(sw);
 
     const caption = el("span", { className: "settings-toggle-caption offline-caption", id: `${id}-cap` });
-    row.appendChild(caption);
+    textWrap.appendChild(caption);
     const progress = /** @type {HTMLProgressElement} */ (el("progress", { className: "offline-progress", "aria-labelledby": `${id}-label` }));
     row.appendChild(progress);
 
@@ -903,6 +910,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const render = (s) => {
       input.checked = os.isEnabled();
       caption.textContent = offlineCaption(s);
+      // Before the size is known the text is empty; hidden, it takes no gap beside the name.
+      caption.hidden = !caption.textContent;
       caption.classList.toggle("offline-caption--warn", s.status === "no-space");
       const showBar = (s.status === "saving" || s.status === "offline" || s.status === "failed") && !!s.total;
       progress.hidden = !showBar;
@@ -1563,12 +1572,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // Toggling updates state in place — no rebuild — so focus stays on the switch.
     const bibleSection = makeSection("성서");
 
-    // Deuterocanon placement: ON = mixed into the OT (vulgate order),
-    // OFF = separate section (canonical). Caption reflects the active state.
+    // Deuterocanon placement: ON = mixed into the OT (vulgate order), OFF = separate section (canonical). The name says
+    // what on means, so the row has no caption (사용자 결정 2026-12-23, #1048).
     const orderRow = makeToggleRow({
-      labelText: "외경",
+      labelText: "외경을 구약에 포함",
       checked: loadBookOrder() === "vulgate",
-      getCaption: (on) => (on ? "구약에 포함" : "별도 섹션에 표시"),
       onToggle: (on) => {
         saveBookOrder(on ? "vulgate" : "canonical");
         const { view } = parsePath();
@@ -1608,7 +1616,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const continuousRow = makeToggleRow({
       labelText: "연속 재생",
       checked: loadAudioContinuous(),
-      getCaption: () => "장이 끝나면 다음 장을 이어서 재생",
       onToggle: (on) => {
         saveAudioContinuous(on);
         announce(on ? "연속 재생 켜기" : "연속 재생 끄기");
@@ -1656,12 +1663,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // (아래 `showRiteRows`). 설정을 따라 연 탭과 탭 링크가 바뀌므로 「전례/예식문 보기」 줄과 같이 다시 그린다. 독서만이면 바뀌는 것이 없어 다시 그리지
     // 않는다(다시 그리면 큰 화면의 설정 팝오버가 닫힌다). 줄은 독서만일 때 숨지만, 동기화로 받은 형식이 설정 줄을 다시 그리기 전에 바뀔 수 있어 이 확인을 남긴다
     const canticlesRow = makeToggleRow({
-      labelText: "요일별 송가",
+      labelText: CANTICLES_LABEL,
       checked: loadOfficeCanticles() === "weekly",
-      getCaption: (on) => (on ? "요일과 절기에 맞춘 송가" : "기본 송가만 사용"),
       onToggle: (on) => {
         saveOfficeCanticles(on ? "weekly" : "printed");
-        const result = on ? "요일별 송가 켜기" : "요일별 송가 끄기";
+        const result = on ? `${CANTICLES_LABEL} 켜기` : `${CANTICLES_LABEL} 끄기`;
         if (parsePath().view === "lectionary" && loadOfficeBody() === "rite") redrawThenAnnounce(result, true);
         else announce(result);
       },
@@ -1670,7 +1676,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // 해 질 때 저녁기도(ADR-074 §3). 기도를 여는 시각을 바꾸는 설정이라 전례독서 섹션에 둔다
     const sunsetRows = makeSunsetRows();
     for (const r of sunsetRows) lectionarySection.appendChild(r);
-    // 「요일별 송가」와 「해 질 때 저녁기도」는 「전례/예식문 보기」가 켜졌을 때만 보인다(ADR-059 §1, ADR-074 §3, 사용자 결정 2026-12-11).
+    // 「요일과 절기에 맞춘 송가」와 「해 질 때 저녁기도」는 「전례/예식문 보기」가 켜졌을 때만 보인다(ADR-059 §1, ADR-074 §3, 사용자 결정 2026-12-11).
     // 숨겨도 저장된 값은 그대로다. 해 질 때 저녁기도는 숨긴 동안에도 독서만의 저녁기도와 저녁 전례를 여는 시각에 쓴다(ADR-074 §1, §5).
     // 「읽던 페이지에서 시작」을 숨기는 방식과 같다(ADR-041 §3)
     /** @param {boolean} shown */
@@ -1742,18 +1748,17 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     themeRow.appendChild(themeGroup);
     appearanceSection.appendChild(themeRow);
 
-    // 절기 바탕색(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
+    // 「절기에 맞춰 바탕색 적용」(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
     appearanceSection.appendChild(makeToggleRow({
-      labelText: "절기 바탕색",
+      labelText: SEASON_BG_LABEL,
       checked: loadSeasonBg(),
-      getCaption: (on) => (on ? "절기에 맞춘 바탕색" : "늘 같은 바탕색"),
       onToggle: (on) => {
         saveSeasonBg(on);
         applySeasonBg(on);
-        announce(on ? "절기 바탕색 켜기" : "절기 바탕색 끄기");
+        announce(on ? `${SEASON_BG_LABEL} 켜기` : `${SEASON_BG_LABEL} 끄기`);
       },
     }));
-    // 화면 꺼짐 방지(ADR-065 §1): 「절기 바탕색」 다음, 섹션의 마지막 행. 화면 켜 두기 기능이 없는 브라우저에서는 두지 않는다(§4).
+    // 화면 꺼짐 방지(ADR-065 §1): 「절기에 맞춰 바탕색 적용」 다음, 섹션의 마지막 행. 화면 켜 두기 기능이 없는 브라우저에서는 두지 않는다(§4).
     if (keepAwake.supported) for (const node of makeKeepAwakeRows()) appearanceSection.appendChild(node);
     appendSection(target, appearanceSection);
 
@@ -1781,17 +1786,16 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
       // 「앱 설치」 바로 아래(ADR-092 §5). 「앱 설치」가 없으면(설치했거나 설치할 수 없는 브라우저) 그 자리, 곧 섹션의 맨 위다. 모든 기기에 둔다(ADR-091 §8). 기기마다 따로라 동기화하지 않는다(사용자 결정 2026-12-23).
       systemSection.appendChild(makeToggleRow({
-        labelText: "키보드 단축키",
+        labelText: KEY_SHORTCUTS_LABEL,
         checked: loadKeyShortcuts(),
-        getCaption: () => KEY_SHORTCUTS_CAPTION,
         onToggle: (on) => {
           saveKeyShortcuts(on);
           applyKeyShortcuts(on);
-          announce(on ? "키보드 단축키 켜기" : "키보드 단축키 끄기");
+          announce(on ? `${KEY_SHORTCUTS_LABEL} 켜기` : `${KEY_SHORTCUTS_LABEL} 끄기`);
         },
       }));
 
-      // 「백업 & 동기화」 위, 「키보드 단축키」 아래(ADR-045 §2).
+      // 「백업 & 동기화」 위, 「‘/’와 ‘?’로 검색, 스페이스 재생」 아래(ADR-045 §2).
       if (showOffline) {
         for (const node of makeOfflineRows(dismiss)) systemSection.appendChild(node);
       }
@@ -1901,8 +1905,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
     window.setTitle("설정");
     // 홈으로 돌아가는 ‹ 단추(ADR-092 §3). 설정은 홈의 프로필 메뉴에서만 들어오고, 주소로 바로 열어도 돌아갈 곳이 있도록 브라우저의 뒤로
-    // 가기가 아니라 늘 홈으로 간다. 링크라 라우터가 받는다
+    // 가기가 아니라 늘 홈으로 간다. 홈에는 프로필 메뉴를 열어 둔다(사용자 결정 2026-12-23, #1048). 새 탭으로 여는 누름은 링크대로 홈만 연다.
+    // 브라우저의 뒤로 가기는 그대로 앞 화면으로 간다
     const back = el("a", { className: "title-back-btn settings-back-btn", href: "/", "aria-label": "홈" }, headerIcon(HEADER_ICON_PATHS.back));
+    back.addEventListener("click", (e) => {
+      if (e.defaultPrevented || isModifiedClick(e)) return;
+      e.preventDefault();
+      openHomeProfileMenu();
+    });
     $title.appendChild(back);
     window.hideAudioBar();
     clearNode($app);

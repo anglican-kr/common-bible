@@ -67,7 +67,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 :root {
   /* ── Color ── */
-  /* 종이 색: 절기의 색을 섞기 전의 바탕(ADR-088 §1). 설정 「절기 바탕색」을 끄면 화면의 바탕이고, 팝오버, 메뉴, 대화상자의 바탕은 늘 이 색이다(시트는 --sheet-bg). */
+  /* 종이 색: 절기의 색을 섞기 전의 바탕(ADR-088 §1). 설정 「절기에 맞춰 바탕색 적용」을 끄면 화면의 바탕이고, 팝오버, 메뉴, 대화상자의 바탕은 늘 이 색이다(시트는 --sheet-bg). */
   --paper: #faf8f5;
   /* 화면, 제목 표시줄, 상태 표시줄의 바탕. 절기의 옅은 색이다(아래 [data-season]). */
   --bg: var(--paper);
@@ -288,7 +288,7 @@
 }
 
 /* ── 절기의 바탕 (ADR-088 §1, §2, 값은 DESIGN.md §2) ──
-   settings-ui.js applySeasonBg가 <html>에 data-season을 붙인다. 설정 「절기 바탕색」을 끄면 붙이지 않아 종이 색이 남는다.
+   settings-ui.js applySeasonBg가 <html>에 data-season을 붙인다. 설정 「절기에 맞춰 바탕색 적용」을 끄면 붙이지 않아 종이 색이 남는다.
    --bg는 홈 히어로의 가운데 색(--season-mid)을 종이 색에 라이트 22%, 다크 30%로 섞은 값이고, --home-top은 그 색 75%를 --bg에 섞은 값이다.
    선택자를 html로 한정하지 않는다. settings-ui.js launchPalette가 다른 절기와 테마의 값을 숨은 요소에서 읽는다. */
 [data-season="advent"] { --bg: #f1eff4; --home-top: #d8d6f2; --season-mid: #cfcef2; }
@@ -311,7 +311,7 @@
   .drop-panel { --bg: var(--paper); }
 }
 /* 시트와 큰 화면의 떠 있는 오른쪽 패널의 바탕은 절기의 바탕색이다(이슈 #1037, ADR-088 §1, ADR-097 §3). 문서 뿌리에서 정해, 위에서 종이 색으로 되돌린 --bg와
-   상관없이 절기의 바탕을 물려받는다. 설정 「절기 바탕색」을 끄면 뿌리의 --bg가 종이 색이라 이것도 종이 색이다. */
+   상관없이 절기의 바탕을 물려받는다. 설정 「절기에 맞춰 바탕색 적용」을 끄면 뿌리의 --bg가 종이 색이라 이것도 종이 색이다. */
 :root { --sheet-bg: var(--bg); }
 /* 화면 아래에서 올라오는 시트: 북마크, 인용된 구절, 「절기에 맞는 다른 글」, 플레이어, 책 선택. 안의 고른 줄, 입력 칸, 유리 층이 --bg로 섞이므로
    바탕과 함께 --bg를 시트의 바탕으로 바꾼다. 큰 화면의 떠 있는 패널(.side-panel[data-side-mode])도 같은 값이다(다크는 아래에서 흰색 10%).
@@ -1276,32 +1276,8 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 .lect-info-cross { flex-direction: row; align-items: center; gap: 0; margin-top: var(--space-1); }
 /* 그린 †(`.rite-mark--dagger`)도 원처럼 목록 줄의 가운데에 선다 */
 .lect-info-marks .rite-mark--dagger { margin-top: 0; }
-.lect-info-close {
-  position: relative;
-  flex-shrink: 0;
-  margin-left: auto;
-  padding: 0 0.1em;
-  border: 0;
-  background: none;
-  color: var(--text);
-  opacity: 0.55;
-  font-size: var(--font-md);
-  line-height: 1;
-  cursor: pointer;
-}
-/* 닫기 단추의 누르는 자리를 44px로 넓힌다 */
-.lect-info-close::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: var(--touch-target);
-  height: var(--touch-target);
-  transform: translate(-50%, -50%);
-}
 @media (hover: hover) {
   .lect-info-btn:hover { color: var(--text); }
-  .lect-info-close:hover { opacity: 0.85; }
 }
 
 .rite-section { margin: var(--space-8) 0; }
@@ -2679,10 +2655,9 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   border-radius: 50%;
 }
 
-/* Hit area of the ⓘ button and of the description's ✕. It aims at --touch-target (DESIGN.md §8) and stops short of
-   the label, other controls and the next row's hit area (measurements in ADR-041 §7). */
-.settings-drive-info-btn::after,
-.settings-drive-info-close::after {
+/* Hit area of the ⓘ button. It aims at --touch-target (DESIGN.md §8) and stops short of the label, other controls and
+   the next row's hit area (measurements in ADR-041 §7). */
+.settings-drive-info-btn::after {
   content: "";
   position: absolute;
 }
@@ -2694,14 +2669,6 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   top: 50%;
   height: min(var(--touch-target), calc(var(--leading-relaxed) * 1em + 2 * var(--space-1)));
   transform: translateY(-50%);
-}
-/* Up and down: the paddings up to the neighbouring rows. Right: the popover's padding; any further and the
-   popover would scroll sideways. The rest of the width goes left, over the text. */
-.settings-drive-info-close::after {
-  top: calc(-1 * (var(--space-2) + var(--space-1)));
-  bottom: calc(-2 * var(--space-1));
-  right: calc(-1 * var(--space-2));
-  width: var(--touch-target);
 }
 
 .drive-info-icon { width: 1.1em; height: 1.1em; }
@@ -2715,29 +2682,12 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 }
 .settings-drive-info-row[hidden] { display: none; }
 
-/* The close button (✕) sits beside the first line of the text, also when it wraps (ADR-041 §7). */
+/* The first line: the account of 「백업 & 동기화」, or the text. The ⓘ button closes the description (ADR-041 §7). */
 .settings-drive-info-top {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-}
-
-.settings-drive-info-close {
-  margin-left: auto;
-  background: none;
-  border: none;
-  padding: 0 0.1em;
-  /* Containing block of the ::after hit area (above). */
-  position: relative;
-  cursor: pointer;
-  color: var(--text);
-  opacity: 0.45;
-  font-size: var(--font-md);
-  line-height: 1;
-  flex-shrink: 0;
-}
-@media (hover: hover) {
-  .settings-drive-info-close:hover { opacity: 0.8; }
+  min-width: 0;
 }
 
 .settings-drive-info-email {
@@ -3091,11 +3041,12 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 
 /* ── Settings toggle switch ── */
 
-/* The <label> wraps the text and the switch, so the whole row is the tap target. flex-start keeps the switch at
-   the top when the label wraps. */
+/* The <label> wraps the text and the switch, so the whole row is the tap target. When the name wraps to two lines at
+   320px (「외경을 구약에 포함」, 「‘/’와 ‘?’로 검색, 스페이스 재생」), the switch stays at the right, in the middle of the
+   lines, as in the grid rows below (#1048). */
 .settings-toggle-label {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   width: 100%;
@@ -3110,14 +3061,18 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   min-width: 0;
 }
 
-/* .settings-label's min-width would open a gap between 「외경」 and its caption. */
+/* .settings-label's min-width would open a gap between the name and its caption. */
 .settings-toggle-text .settings-label {
   min-width: 0;
+  /* A long name wraps between words, never inside one (「스페이스 재생」 at 320px, #1048). */
+  word-break: keep-all;
 }
 
-/* Dynamic caption (외경): always present, only the phrase changes on toggle. */
+/* The text beside the name (「해 질 때 저녁기도」's time, 「오프라인 저장」's size). It goes below the name when the line
+   has no room for it. */
 .settings-toggle-caption {
   font-size: var(--font-xs);
+  word-break: keep-all;
   line-height: var(--leading-tight);
   color: var(--text-secondary);
 }
@@ -3212,7 +3167,8 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   color: var(--text-secondary);
 }
 
-/* 「오프라인 저장」 (ADR-045 §2): the caption and the progress bar go across the row below. 「자동 업데이트」 (ADR-067 §3)
+/* 「오프라인 저장」 (ADR-045 §2): the caption sits beside the name (or below it, when long) and the progress bar goes
+   across the row below. 「자동 업데이트」 (ADR-067 §3)
    has no caption; the grid keeps its switch on the label line too, where the wrapping flex row would drop it below. */
 .offline-row,
 .auto-update-row,
@@ -3245,13 +3201,15 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   grid-column: 1 / -1;
   line-height: var(--leading-normal);
 }
-/* 「해 질 때 저녁기도」 (ADR-074 §3): when today's evening prayer opens, across the row below the label and switch. */
-.sunset-row > :last-child { margin-left: 0; }
-.sunset-caption { grid-column: 1 / -1; }
-.offline-caption {
-  grid-column: 1 / -1;
-  line-height: var(--leading-normal);
+/* 「해 질 때 저녁기도」 and 「오프라인 저장」 (#1048): the text sits in the name's cell, so a long one (a failure, 320px)
+   makes the cell taller. The switch stays on the name's first line, as when the text went across the row below: the
+   line is the label's font size × --leading-relaxed, and the switch (31-32px, the os-* rules) is centred on it. */
+.sunset-row .switch,
+.offline-row .switch {
+  align-self: start;
+  margin-top: max(0px, calc((var(--font-base) * var(--leading-relaxed) - 31px) / 2));
 }
+.offline-caption { line-height: var(--leading-normal); }
 .offline-caption--warn { color: var(--danger-text); }
 
 .offline-progress {
@@ -3773,7 +3731,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   .search-kbd,
   .search-keys { display: none; }
 }
-/* 설정 「키보드 단축키」를 끄면 글자 키 하나로 된 단축키의 표시(「/」, 「?」)를 숨긴다(ADR-091 §8). 「Enter」, 「Esc」, 「↑↓」는 그대로다 */
+/* 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」을 끄면 글자 키 하나로 된 단축키의 표시(「/」, 「?」)를 숨긴다(ADR-091 §8). 「Enter」, 「Esc」, 「↑↓」는 그대로다 */
 .key-shortcuts-off .key-shortcut-hint { display: none; }
 
 /* ── The panel under a search field (ADR-091 §1) ──
@@ -5409,7 +5367,7 @@ a.search-page:active,
    인사말, 히어로, 읽던 위치, 최근 북마크. 값은 docs/design/seasonal-visual-system.md다(히어로의 색, 모서리, 카드의 그림자는 제안한 값).
    라우터가 홈을 그리는 동안 <html>에 .home-view를 붙인다(routing.js). */
 
-/* 히어로의 색은 오늘의 절기이고 설정 「절기 바탕색」과 상관없다(ADR-088 §3). data-season은 바탕을 바꾸므로 따로 data-hero를 쓴다. */
+/* 히어로의 색은 오늘의 절기이고 설정 「절기에 맞춰 바탕색 적용」과 상관없다(ADR-088 §3). data-season은 바탕을 바꾸므로 따로 data-hero를 쓴다. */
 [data-hero="advent"] { --hero-1: #e6e7f8; --hero-2: #cfcef2; --hero-3: #b9b5ea; }
 [data-hero="christmas"] { --hero-1: #fcf3dc; --hero-2: #f4e0ad; --hero-3: #eacc87; }
 [data-hero="lent"] { --hero-1: #f0eaee; --hero-2: #ddd0da; --hero-3: #ccb8c7; }
